@@ -39,6 +39,41 @@ class OrchestratorFacadeRedeployPolicyTest {
   private val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
 
   @Test
+  fun fullHealthActionUsesScopeAwareDeployPolicyInsteadOfRawOptionalBooleans() = runBlocking {
+    val scopeHealthy = HealthSnapshot(
+      rootGranted = true,
+      dnsHealthy = false,
+      remoteHealthy = false,
+      managementHealthy = true,
+      sshHealthy = true,
+      vpnHealthy = true,
+      trainBotHealthy = false,
+      satiksmeBotHealthy = false,
+      siteNotifierHealthy = false,
+      subscriptionBotHealthy = false,
+      ddnsHealthy = false,
+      supervisorLoopHealthy = true,
+      managementAuthHealthy = false,
+      deployHealthy = true,
+      supervisorHealthy = true,
+      moduleHealth = mapOf(
+        "ticket_screen" to ModuleHealthState(healthy = true, status = "running")
+      )
+    )
+    val harness = buildHarness(
+      config = StackConfigV1(),
+      healthSnapshots = listOf(scopeHealthy)
+    )
+
+    val result = harness.facade.runHealthCheck(HealthScope.FULL)
+
+    assertTrue(result.message, result.success)
+    assertEquals("Health check complete: required deployment scope is healthy", result.message)
+    assertEquals(scopeHealthy, result.healthSnapshot)
+    assertEquals(1, harness.supervisor.healthCalls)
+  }
+
+  @Test
   fun ticketScreenRuntimeEnvIsWrittenAtomicallyWithoutLineUpsertRaces() {
     val path = listOf(
       Path.of("app/src/main/java/lv/jolkins/pixelorchestrator/app/OrchestratorFacade.kt"),

@@ -2,7 +2,7 @@
 
 `tools/observability/ticket_health_monitor.py` is the repository-owned, read-only Ticket health contract. It checks the public protection boundary, example.invalid containers and local endpoints, narrow public Spacetime state, Pixel-local health, rooted H.264 readiness, stream freshness, and portrait lock. It distinguishes healthy idle from healthy live state instead of treating an intentionally stopped no-viewer stream as an outage.
 
-The checked-in configuration is deliberately paused and has repair mode disabled. The existing Codex heartbeat is also paused; this file does not change or enable that automation. Validate the prepared configuration without touching production:
+The checked-in configuration is enabled for the approved recurring read-only health check and keeps repair mode disabled. Validate it without touching production:
 
 ```bash
 python3 tools/observability/ticket_health_monitor.py \
@@ -10,7 +10,7 @@ python3 tools/observability/ticket_health_monitor.py \
   --check-config
 ```
 
-After an approved scheduler change sets `enabled` to `true`, one read-only run is:
+One read-only run is:
 
 ```bash
 python3 tools/observability/ticket_health_monitor.py \

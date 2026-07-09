@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "enabled": false,
-  "paused_reason": "The existing Codex heartbeat is paused. Enable only through an approved scheduler change after a live read-only dry run.",
+  "enabled": true,
+  "paused_reason": "",
   "repair_mode": "disabled",
   "public": {
     "page_url": "https://example.invalid/",
@@ -20,13 +20,12 @@
     {"name": "arbuzas-ticket_remote-1", "health_required": true},
     {"name": "arbuzas-ticket_remote_spacetime_sidecar-1", "health_required": true},
     {"name": "arbuzas-ticket_remote_tunnel-1", "health_required": false},
-    {"name": "arbuzas-ticket_phone_bridge-1", "health_required": true},
-    {"name": "arbuzas-phone_broker-1", "health_required": true}
+    {"name": "arbuzas-ticket_phone_bridge-1", "health_required": true}
   ],
   "container_endpoints": [
     {"name": "ticket_remote_livez", "container": "arbuzas-ticket_remote-1", "url": "http://127.0.0.1:9338/api/v1/livez"},
     {"name": "spacetime_sidecar_healthz", "container": "arbuzas-ticket_remote_spacetime_sidecar-1", "url": "http://127.0.0.1:9346/healthz"},
-    {"name": "phone_broker_health", "container": "arbuzas-phone_broker-1", "url": "http://127.0.0.1:9398/api/v1/health"}
+    {"name": "ticket_phone_bridge_health", "container": "arbuzas-ticket_phone_bridge-1", "url": "http://127.0.0.1:9388/api/v1/health"}
   ],
   "spacetime": {
     "binary": "spacetime",

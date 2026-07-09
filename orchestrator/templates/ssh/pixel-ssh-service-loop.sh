@@ -93,6 +93,38 @@ pid_matches_loop() {
   esac
 }
 
+find_other_loop_pid() {
+  if ! command -v ps >/dev/null 2>&1; then
+    return 1
+  fi
+
+  ps -A -o PID=,NAME=,ARGS= 2>/dev/null | awk -v target="${SELF_PATH}" -v self_pid="$$" '
+    function starts_with(value, prefix) { return index(value, prefix) == 1 }
+    function next_is_boundary(value, prefix_len) {
+      c = substr(value, prefix_len + 1, 1)
+      return c == "" || c == " "
+    }
+    {
+      pid = $1
+      name = $2
+      if (pid == self_pid) {
+        next
+      }
+      args = $0
+      sub(/^[[:space:]]*[0-9]+[[:space:]]+[^[:space:]]+[[:space:]]+/, "", args)
+      if (name == "pixel-ssh-service-loop" ||
+        args == target ||
+        (starts_with(args, target) && next_is_boundary(args, length(target))) ||
+        (starts_with(args, "sh " target) && next_is_boundary(args, length("sh " target))) ||
+        (starts_with(args, "/bin/sh " target) && next_is_boundary(args, length("/bin/sh " target))) ||
+        (starts_with(args, "/system/bin/sh " target) && next_is_boundary(args, length("/system/bin/sh " target)))) {
+        print pid
+        exit
+      }
+    }
+  '
+}
+
 acquire_lock() {
   if mkdir "${LOCK_DIR}" >/dev/null 2>&1; then
     return 0
@@ -107,6 +139,16 @@ acquire_lock() {
     return 1
   fi
 
+  other_pid="$(find_other_loop_pid || true)"
+  if pid_matches_loop "${other_pid}"; then
+    echo "${other_pid}" > "${PID_FILE}"
+    if [ ! -f "${DUPLICATE_MARK_FILE}" ]; then
+      log "another ${LOOP_NAME} instance is already running (pid=${other_pid})"
+      : > "${DUPLICATE_MARK_FILE}"
+    fi
+    return 1
+  fi
+
   log "stale ${LOOP_NAME} lock detected; resetting lock state"
   rm -f "${DUPLICATE_MARK_FILE}" >/dev/null 2>&1 || true
   rm -f "${PID_FILE}" >/dev/null 2>&1 || true
@@ -116,12 +158,20 @@ acquire_lock() {
 }
 
 release_lock() {
+  current_pid="$(sed -n '1p' "${PID_FILE}" 2>/dev/null | tr -d '\r' || true)"
+  if [ "${current_pid}" != "$$" ]; then
+    return 0
+  fi
   rm -f "${DUPLICATE_MARK_FILE}" >/dev/null 2>&1 || true
   rm -f "${PID_FILE}" >/dev/null 2>&1 || true
   rmdir "${LOCK_DIR}" >/dev/null 2>&1 || true
 }
 
 cleanup() {
+  if [ -n "${child_pid:-}" ] && kill -0 "${child_pid}" >/dev/null 2>&1; then
+    kill "${child_pid}" >/dev/null 2>&1 || true
+    wait "${child_pid}" >/dev/null 2>&1 || true
+  fi
   clear_wifi_tuning
   release_lock
 }
