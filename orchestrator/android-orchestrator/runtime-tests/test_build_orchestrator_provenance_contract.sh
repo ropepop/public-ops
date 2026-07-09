@@ -32,13 +32,13 @@ if ORCHESTRATOR_SOURCE_DIRTY="not-a-boolean" "${BUILD_SCRIPT}" --print-provenanc
   exit 1
 fi
 
-if ! rg -Fq 'val releaseProvenance: OrchestratorReleaseProvenance' "${ACTION_RESULT}"; then
+if ! grep -Fq 'val releaseProvenance: OrchestratorReleaseProvenance' "${ACTION_RESULT}"; then
   echo "FAIL: action result does not carry release provenance" >&2
   exit 1
 fi
 
 for field in ORCHESTRATOR_RELEASE_ID ORCHESTRATOR_SOURCE_COMMIT ORCHESTRATOR_SOURCE_DIRTY ORCHESTRATOR_BUILD_TIME; do
-  if ! rg -Fq "BuildConfig.${field}" "${PROVENANCE_MODEL}"; then
+  if ! grep -Fq "BuildConfig.${field}" "${PROVENANCE_MODEL}"; then
     echo "FAIL: release provenance model is missing ${field}" >&2
     exit 1
   fi
