@@ -15,4 +15,5 @@ export default {
   backendId: __t.string(),
   sessionId: __t.string(),
   digits: __t.string(),
+  expectedFastRevision: __t.string(),
 };
