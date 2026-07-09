@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "enabled": false,
+  "paused_reason": "The existing Codex heartbeat is paused. Enable only through an approved scheduler change after a live read-only dry run.",
+  "repair_mode": "disabled",
+  "public": {
+    "page_url": "https://example.invalid/",
+    "livez_url": "https://example.invalid/api/v1/livez",
+    "protected_health_url": "https://example.invalid/api/v1/health",
+    "timeout_seconds": 10
+  },
+  "ssh": {
+    "binary": "ssh",
+    "host": "example.invalid",
+    "user": "ropepop",
+    "connect_timeout_seconds": 8,
+    "command_timeout_seconds": 12
+  },
+  "containers": [
+    {"name": "arbuzas-ticket_remote-1", "health_required": true},
+    {"name": "arbuzas-ticket_remote_spacetime_sidecar-1", "health_required": true},
+    {"name": "arbuzas-ticket_remote_tunnel-1", "health_required": false},
+    {"name": "arbuzas-ticket_phone_bridge-1", "health_required": true},
+    {"name": "arbuzas-phone_broker-1", "health_required": true}
+  ],
+  "container_endpoints": [
+    {"name": "ticket_remote_livez", "container": "arbuzas-ticket_remote-1", "url": "http://127.0.0.1:9338/api/v1/livez"},
+    {"name": "spacetime_sidecar_healthz", "container": "arbuzas-ticket_remote_spacetime_sidecar-1", "url": "http://127.0.0.1:9346/healthz"},
+    {"name": "phone_broker_health", "container": "arbuzas-phone_broker-1", "url": "http://127.0.0.1:9398/api/v1/health"}
+  ],
+  "spacetime": {
+    "binary": "spacetime",
+    "server": "https://maincloud.spacetimedb.com",
+    "database": "ticket-remote-prod-v3",
+    "ticket_id": "vivi-default",
+    "timeout_seconds": 12
+  },
+  "pixel": {
+    "adb_binary": "adb",
+    "serial": "192.0.2.1:5555",
+    "timeout_seconds": 10,
+    "curl_path": "/data/local/pixel-stack/bin/curl",
+    "health_url": "http://127.0.0.1:9388/api/v1/health"
+  },
+  "thresholds": {
+    "pixel_frame_age_millis": 1500,
+    "relay_frame_age_millis": 1000
+  },
+  "standby_devices": []
+}

@@ -1,109 +1,198 @@
-# Train App
+# Telegram Ride Status Alerts Bot (Latvia MVP)
 
-Train bot, public web app, and Telegram entrypoints for the example.invalid production stack.
+Legal, crowdsourced train ride-status bot for Telegram.
 
-For agent-specific context, test-login rules, and public verification pitfalls, start with [AGENTS.md](./AGENTS.md).
+The train-bot Pixel flow is now:
+- build and test on the workstation
+- package a component release locally
+- deploy and run only in the rooted orchestrator runtime at `/data/local/pixel-stack/apps/train-bot`
 
-## Runtime Shape
+There is no Termux build, repo sync, or schedule-prep path in the supported train-bot workflow.
 
-The runtime is packaged for Docker on example.invalid. Native deployment evidence
-is recorded in [live verification](rust/LIVE_VERIFICATION.md):
+## Supported Commands
 
-1. The Rust `train-scrape` importer writes validated schedule snapshots from ViVi's official GTFS feed. Startup and daily jobs call the same executable. PDF timetables are not merged into live journeys.
-2. Rust `train-bundle` derives and publishes the versioned public schedule files. The runtime job remains the only owner of the active-version database update.
-3. Rust `train-bot` serves the web app and Telegram bot and owns scheduling, state access and notifications. Replaced Go runtime files and the temporary in-image fallback are removed after deployed acceptance; previous release images remain the rollback path.
-4. Persistent state and snapshots live under `/srv/example.invalid/train-bot`.
-
-## Local Development
+### Local Development
 
 ```bash
-make test
-make scrape
-make run
-make build
-make docker-image-build
+cp .env.example .env
+# set BOT_TOKEN
+
+go test ./...
+go run ./cmd/bot
 ```
 
-These targets build the three native executables with Cargo. `make legacy-test`
-materializes the complete frozen old Go module and runs its tests, including
-the importer through its real native process and HTTP boundaries.
-Use `rust/target/release/train-scrape` for the existing `-date`, `-out-dir`,
-`-min-trains`, `-timeout-sec`, and `-vivi-gtfs-url` options. `SCRAPER_*` and `TZ`
-defaults are unchanged. The replaced Go launcher and wrappers are removed; use
-the native executable or `make scrape`. The installed runtime executable defaults to
-`/usr/local/bin/train-scrape`; `SCRAPER_EXECUTABLE` overrides that path for local runs.
-The bundle publisher is installed beside `train-bot`; `TRAIN_BUNDLE_EXECUTABLE`
-overrides its path, and `make run` sets both native paths for local development.
-
-`make runtime-test` materializes the pinned previous Go release from Git into a
-temporary directory, then runs the Go/native HTTP comparison and isolated
-real-database Go → Rust → Go journey. It requires Git history, the existing
-SpacetimeDB CLI, Go, Cargo, Python and module npm dependencies; it never uses
-production state or installs the old runtime.
-See [native runtime verification](docs/rust-runtime-verification.md) for the
-local checks and [live verification](rust/LIVE_VERIFICATION.md) for deployed proof.
-
-The native runtime also provides the bounded operator commands
-`train-bot spacetime-sync`, `train-bot spacetime-profile`, and
-`train-bot test-login-link`. Sync and profile retain their existing flags and
-environment variables. `make test-login-link` builds and invokes that same
-native runtime. See [operator verification](rust/OPERATOR_VERIFICATION.md)
-for the frozen Go comparison and actual disposable database/HTTP proof.
-The replaced Go operator source and dependencies have been removed after that
-comparison. `make legacy-test` recovers their exact original module from Git;
-runtime/HTTP comparison fixtures keep their separate accepted old revision.
-SQL migrations, browser assets, and the HTML shell remain at their existing
-paths because the native runtime consumes them.
-
-`spacetime-sync -dry-run` retains its previous effect: it publishes the runtime
-configuration, but does not replace the schedule. Use a disposable database for
-checks requiring no production writes.
-
-## Important Runtime Config
+### Pixel Native Pipeline
 
 ```bash
-SCHEDULE_DIR=/srv/example.invalid/train-bot/data/schedules
-TRAIN_RUNTIME_CACHE_PATH=/srv/example.invalid/train-bot/state/train-runtime-cache.db
-SCRAPER_OUTPUT_DIR=/srv/example.invalid/train-bot/data/schedules
-TRAIN_WEB_ENABLED=true
-TRAIN_WEB_PUBLIC_BASE_URL=https://vilciens.kontrole.info
-TRAIN_WEB_BUNDLE_DIR=/srv/example.invalid/train-bot/data/public-bundles
-TRAIN_WEB_PUBLIC_EDGE_CACHE_STATE_FILE=/srv/example.invalid/train-bot/state/public-edge-cache.json
-SINGLE_INSTANCE_LOCK_PATH=/srv/example.invalid/train-bot/run/train-bot.lock
+make pixel-native-test
+make pixel-native-build
+../../tools/pixel/redeploy.sh --scope train_bot
+make pixel-release-check
+make pixel-e2e
 ```
 
-## Agent Testing Login
+`make pixel-native-build` packages a train-bot component release locally and prints the staged release dir.
 
-Use the existing signed-in Brave session or normal Telegram login. The native
-server returns 404 for the legacy fixed-user test-login route, as the Go server
-already did in production. `make test-login-link` remains an operator command
-for legacy environments; it does not enable that route in the native service.
-Its original instructions remain in [Agent test login](./docs/agent-test-login.md).
+`../../tools/pixel/redeploy.sh --scope train_bot`:
+- syncs `.env` to the root-owned train-bot env files
+- runs orchestrator bootstrap/preflight
+- builds the Android binary on the workstation
+- generates the same-day Riga schedule locally
+- stages the component release
+- redeploys `train_bot`
+- runs the release parity check
 
-## Canonical Release Flow
+### Full Native Pass
 
-1. Run `make test`.
-2. Run `make scrape`.
-3. Run `make build` or `make docker-image-build`.
-4. Deploy with `../../tools/example.invalid/deploy.sh deploy --ssh-host example.invalid --ssh-user "$USER"`.
-5. Validate with `../../tools/example.invalid/deploy.sh validate --release-id "<release-id>" --ssh-host example.invalid --ssh-user "$USER"`.
-6. Confirm the public incidents homepage renders real content instead of the live-data outage screen.
+```bash
+make pixel-native-all
+```
 
-## Runbooks
+This runs:
+- host-side tests
+- native deploy
+- public, miniapp, and bot e2e smoke checks
 
-- [Release checklist](./docs/release-checklist.md)
-- [Rollback checklist](./docs/rollback-checklist.md)
-- [Daily freshness check](./docs/daily-freshness-check.md)
-- [Missing schedule recovery](./docs/missing-schedule-recovery.md)
-- [Agent test login](./docs/agent-test-login.md)
-- [Rust importer verification](./docs/rust-importer-verification.md)
-- [Rust bundle verification](./docs/rust-bundle-verification.md)
+## Retired Commands
+
+These old train-bot commands now fail intentionally:
+- `make pixel-bootstrap`
+- `make pixel-sync`
+- `make pixel-test`
+- `make pixel-build`
+- `../../tools/pixel/redeploy.sh --scope train_bot`
+- `make pixel-validate`
+- `make pixel-all`
+
+Use the `pixel-native-*` targets instead.
+
+## Prerequisites
+
+| Component | Required | Notes |
+|---|---|---|
+| Go 1.22+ | Yes | Local test, build, and scraper execution. |
+| Tailscale CLI + SSH password env | Preferred | Primary rooted Pixel transport for deploy/release checks. |
+| `adb` | Fallback | Recovery transport when SSH readiness fails or Tailscale is unavailable. |
+| Rooted Pixel + Magisk | Yes | Required for the orchestrator-owned runtime. |
+| `sqlite3` | Yes | Used locally to validate the pulled runtime DB. |
+| Codex Chrome integration | Yes | Required for browser smoke checks; use `chrome:control-chrome` first and fall back to legacy `browser-use` only if the Codex Chrome harness is unavailable or verified unsuitable. |
+| `cloudflared` | Conditional | Required locally when `trainBot.ingressMode=cloudflare_tunnel`. |
+| Telegram bot token | Yes | Set in `.env` as `BOT_TOKEN`. |
+
+SSH-first environment:
+
+```bash
+export PIXEL_TRANSPORT=ssh
+export PIXEL_SSH_HOST="<tailnet-ip>"
+export PIXEL_SSH_PORT=2222
+export PIXEL_DEVICE_SSH_PASSWORD="<root-ssh-password>"
+
+bash ../../tools/pixel/check_ssh_ready.sh --ssh-host "${PIXEL_SSH_HOST}"
+```
+
+Fallback ADB target in scripts:
+- `192.0.2.1:5555`
+
+Override at runtime:
+
+```bash
+export ADB_SERIAL=<your-device-serial>
+```
+
+## Environment and Runtime Paths
+
+Copy `.env.example` to `.env`:
+
+```bash
+cp .env.example .env
+```
+
+The supported Pixel env sync targets are:
+- `/data/local/pixel-stack/conf/apps/train-bot.env`
+- `/data/local/pixel-stack/apps/train-bot/env/train-bot.env`
+
+The rooted runtime lives under:
+- `/data/local/pixel-stack/apps/train-bot`
+
+Important runtime paths:
+- binary symlink: `/data/local/pixel-stack/apps/train-bot/bin/train-bot.current`
+- schedules: `/data/local/pixel-stack/apps/train-bot/data/schedules`
+- database: `/data/local/pixel-stack/apps/train-bot/train_bot.db`
+- logs: `/data/local/pixel-stack/apps/train-bot/logs`
+
+## Daily Operations
+
+### Deploy Current Train-Bot Build
+
+```bash
+../../tools/pixel/redeploy.sh --scope train_bot --transport ssh --ssh-host "${PIXEL_SSH_HOST}"
+```
+
+Expected result:
+- `train-bot.current` points to a fresh release under `releases/`
+- the same-day schedule exists in the runtime schedule dir
+- `make pixel-release-check` passes
+
+### Validate Production Readiness
+
+```bash
+make pixel-native-validate
+```
+
+This runs:
+- runtime asset freshness checks
+- host-side test/build/deploy gates
+- release check
+- public/miniapp/bot smoke checks
+- runtime DB and schedule validation
+
+### Restart Runtime Without Repackaging
+
+```bash
+make pixel-restart-train
+```
+
+### Refresh Orchestrator Runtime Assets
+
+```bash
+make pixel-refresh-runtime
+```
+
+Use this when orchestrator runtime templates or entrypoints changed locally.
+
+## Troubleshooting
+
+| Symptom | Likely Cause | Action |
+|---|---|---|
+| `pixel-native-build` fails | local Go build or local scrape failed | inspect `output/pixel/train-bot-native-build-*.log` |
+| `pixel-native-test` fails | app regression | inspect `output/pixel/train-bot-native-test-*.log` |
+| `tools/pixel/redeploy.sh --scope train_bot` fails before redeploy | bootstrap/env/tunnel preflight failure | rerun with the logged error, then retry |
+| release check fails | public origin is stale or tunnel mismatch | run `make pixel-release-check`, inspect the generated JSON report |
+| miniapp smoke fails | browser session drift | rerun `make pixel-miniapp-smoke` after confirming Telegram Web auth in the Chrome session used for verification |
+| runtime shows no trains | same-day snapshot missing or not loaded | rerun `tools/pixel/redeploy.sh --scope train_bot`, then inspect runtime schedule dir and DB rows |
+
+## Useful Checks
+
+Current runtime process:
+
+```bash
+bash scripts/pixel/validate_prod_readiness.sh --transport ssh --ssh-host "${PIXEL_SSH_HOST}"
+```
+
+Current runtime logs:
+
+```bash
+bash scripts/pixel/release_check.sh --transport ssh --ssh-host "${PIXEL_SSH_HOST}"
+```
+
+Runtime DB and schedule validation:
+
+```bash
+bash scripts/pixel/redeploy_release.sh --validate-only --transport ssh --ssh-host "${PIXEL_SSH_HOST}"
+```
 
 ## Notes
 
-- Public TrainBot URLs are served from `https://vilciens.kontrole.info`.
-- Browser sign-in uses Telegram's current Login library (`telegram-login.js?3`) and server-verified Telegram `id_token` values; Mini App sessions still use Telegram Web App init data.
-- Interactive browser UI uses ArrowJS for changing public incident, route, status, and mini app surfaces. Keep static or no-JS pages simple until they need browser-side interactivity.
-- For UI changes that touch the Arrow runtime, run `(cd web-client && npm run build:arrow)` before the normal tests.
-- The old rooted Pixel deploy flow is rollback-only legacy material now.
-- If train-bot loses outbound name resolution in Docker, fix the train-bot stack first before changing host-wide DNS.
+- The orchestrator component-release contract is unchanged.
+- The train-bot bundle remains a tar artifact with the built binary and schedule data.
+- The supported deploy entrypoint is `../../tools/pixel/redeploy.sh --scope train_bot`.

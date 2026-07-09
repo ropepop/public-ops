@@ -1,5 +1,0 @@
-module github.com/ropepop/ops/workloads/shared-go
-
-go 1.26.0
-
-toolchain go1.26.7

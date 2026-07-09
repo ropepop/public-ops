@@ -3,68 +3,98 @@
 Thumbs.db
 .vscode/
 .idea/
+*.iml
 *.swp
 *.swo
 *~
 
-# Python caches
-__pycache__/
-*.pyc
-.pytest_cache/
-.venv/
+# Local agent/browser state
+.ai/
+.browser-use/
+.codex-tmp/
+.playwright-cli/
+.playwright-mcp/
 
-# Node/build caches
+# Language and build caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+.venv/
 node_modules/
+.cache/
 .gradle/
+.kotlin/
 build/
 out/
 dist/
-**/target/
+target/
+local.properties
+*.apk
+*.aab
 
-# Local runtime scratch
-.browser-use/
-.playwright-cli/
-.playwright-mcp/
-.codex-tmp/
-.tmp-rootfs/
+# Generated release/output scratch
 .artifacts/
-dogfood-output/
-orchestrator/.artifacts/
+.tmp-rootfs/
 output/
-workloads/*/.artifacts/
+orchestrator/.artifacts/
+orchestrator/.tmp-rootfs/
 workloads/*/bin/
-workloads/*/dogfood-output/
-workloads/*/output/
-workloads/*/tmp/
-workloads/*/bot
-orchestrator/android-orchestrator/.kotlin/
-orchestrator/android-orchestrator/runtime-tests/debug-helper.*.sh
-"$TMP"
-infra/example.invalid/docker/env/example.invalid.env
+workloads/satiksme-bot/bot
 
-# Stable local browser session exports and sensitive browser captures
-state/browser-use/
+# Local-first runtime mirrors and generated state. These files remain on disk,
+# but must never be swept into a source commit.
+host-mirror/
 state/
-!workloads/ticket-remote/internal/state/
-!workloads/ticket-remote/internal/state/**
-evidence/
+
+# Evidence and captures can contain private app state, images, identifiers, or
+# raw device output. Sanitized durable conclusions belong in ops/reports/.
+observations/
+ops/evidence/
 security-audit-evidence/
 security-audits/
+/*.png
+/*.log
+
+# Secrets and machine-local configuration
+**/secrets/
+**/.env
+**/.env.*
+**/.envrc
+**/*.env
+**/*.env.*
+!**/.env.example
+!**/*.example.env
+**/local.env
+**/*-session-secret
+**/*-private-key.*
+**/*private*.pem
+**/id_rsa*
+**/id_ed25519*
+**/cloudflare-token
+**/acme/
+**/*.key
+**/*.keystore
+**/*.jks
+**/*.p12
+**/*.pfx
 **/cookies*.json
 **/cookies*.txt
-**/cookie-jar*.json
-**/cookie-jar*.txt
 
-# Local reports and ad hoc screenshots
-/ops/reports/
-/ops/reports/*.db
-/ops/reports/*.log
-/*.png
+# Runtime databases and journals
+**/*.db
+**/*.db-*
+**/*.db.*
+**/*.sqlite
+**/*.sqlite-*
+**/*.sqlite.*
+**/*.sqlite3
+**/*.sqlite3-*
+**/*.sqlite3.*
 
-# Keep evidence tracked by default under ops/evidence.
-# The active private host mirror remains tracked by explicit user decision, but
-# ad hoc history copies and newly split analyzer credentials must never be added.
-infra/example.invalid/host-mirror/etc/example.invalid/env/*.bak*
-infra/example.invalid/host-mirror/etc/example.invalid/env/*.before-*
-infra/example.invalid/host-mirror/etc/example.invalid/env/*.retired-*
-infra/example.invalid/host-mirror/etc/example.invalid/secrets/satiksme-chat-analyzer/
+# Local generated application data
+workloads/train-bot/data/schedules/*.json
+workloads/satiksme-bot/data/catalog/generated/
+workloads/satiksme-bot/data/catalog/source/*.zip
+workloads/satiksme-bot/data/catalog/source/*.txt

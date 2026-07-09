@@ -1,18 +1,19 @@
 schema: 1
 module_id: train_bot
-owner: example.invalid
+owner: pixel-ops
 runtime:
-  type: external
-  healthcheck: curl -fsS https://vilciens.kontrole.info/api/v1/ready >/dev/null
-  run_id_env: ARBUZAS_RELEASE_ID
+  type: service
+  healthcheck: /data/local/pixel-stack/apps/train-bot/run/train-bot.pid
+  run_id_env: PIXEL_RUN_ID
 components:
   - id: train_bot
-    start: docker compose --project-name example.invalid --env-file /etc/example.invalid/current/release.env -f /etc/example.invalid/current/infra/example.invalid/docker/compose.yml up -d train_bot train_tunnel
-    stop: docker compose --project-name example.invalid --env-file /etc/example.invalid/current/release.env -f /etc/example.invalid/current/infra/example.invalid/docker/compose.yml stop train_tunnel train_bot
-    health: curl -fsS http://127.0.0.1:9317/api/v1/ready >/dev/null
+    start: sh /data/local/pixel-stack/bin/pixel-train-start.sh
+    stop: sh /data/local/pixel-stack/bin/pixel-train-stop.sh
+    health: pid=$(cat /data/local/pixel-stack/apps/train-bot/run/train-bot.pid 2>/dev/null || true); [ -n "$pid" ] && kill -0 "$pid" >/dev/null 2>&1
     redeploy:
-      mode: compose_release
-      release_root: /etc/example.invalid/releases
+      mode: artifact_release
+      artifact_id: train-bot-bundle
+      release_root: /data/local/pixel-stack/apps/train-bot/releases
 observability:
   event_source: train_bot
   evidence_root: ops/evidence/train-bot
