@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
 
-VERSION = "1"
+VERSION = "2"
 SAFE_NAME = re.compile(r"^[A-Za-z0-9_.-]+$")
 SAFE_TICKET_ID = re.compile(r"^[A-Za-z0-9_.:-]+$")
 SAFE_IDENTITY = re.compile(r"^[0-9a-f]{64}$")
@@ -43,6 +43,7 @@ PHONE_STREAM_STATES = {
   "idle", "starting", "streaming", "live", "stopped", "control_active", "control_transition",
   "control_exit", "recovering", "unavailable", "capture_blocked", "waiting_keyframe",
   "stale_recovering", "preparing_phone", "browser_decode_recovering", "timing_uncertain", "unknown",
+  "client_disconnected",
 }
 RELAY_STREAM_VERDICTS = {
   "idle", "live", "preparing_phone", "waiting_keyframe", "stale_recovering",
@@ -50,7 +51,7 @@ RELAY_STREAM_VERDICTS = {
 }
 PIXEL_SESSION_STATES = {
   "idle", "starting", "live", "stopped", "control_active", "control_transition", "control_exit",
-  "soft_recovery", "recovering", "needs_attention", "unavailable",
+  "soft_recovery", "recovering", "needs_attention", "unavailable", "client_disconnected",
 }
 PIXEL_STREAM_VERDICTS = {
   "idle", "live", "starting", "waiting_keyframe", "stale_recovering", "recovering",
@@ -61,7 +62,7 @@ HARDWARE_VISIBILITY_STATES = {
 }
 PIXEL_TICKET_STATES = {
   "idle", "starting", "live", "stopped", "control_active", "control_transition", "control_exit",
-  "soft_recovery", "needs_attention", "unavailable",
+  "soft_recovery", "needs_attention", "unavailable", "client_disconnected",
 }
 VIVI_STATES = {
   "TICKET_DETAIL", "TICKET_LIST", "GENERATED_CONTROL_CODE", "CONTROL_CODE_POPUP", "LOGIN",
@@ -84,7 +85,7 @@ SAFE_PIXEL_SERIAL = re.compile(r"^[A-Za-z0-9_.:-]+$")
 DOCKER_CONTAINER_STATES = {"created", "running", "paused", "restarting", "removing", "exited", "dead"}
 DOCKER_HEALTH_STATES = {"starting", "healthy", "unhealthy"}
 ADB_STATES = {"device", "offline", "unauthorized", "unknown"}
-HEALTHY_IDLE_SESSION_STATES = {"idle", "stopped"}
+HEALTHY_IDLE_SESSION_STATES = {"idle", "stopped", "client_disconnected"}
 
 
 @dataclass(frozen=True)
