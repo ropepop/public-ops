@@ -2516,9 +2516,10 @@ class TicketStreamServiceSourceTest {
     assertTrue(helper.contains("TicketControlCodeVisualClassifier.classifyForCleanup(pixels)"))
     assertTrue(helper.contains("TicketControlCodeVisualClassifier.classifySubmitLayout(pixels)"))
     assertTrue(
-      "the submit probe must see the same corrected orange button as the browser stream",
-      helper.contains("Paint paint = submitLayoutProbe ? hardwareColorCorrectionPaint() : new Paint();")
+      "the submit probe must classify the source bitmap before encoder-only color correction",
+      helper.contains("Paint paint = new Paint();")
     )
+    assertFalse(helper.contains("submitLayoutProbe ? hardwareColorCorrectionPaint()"))
     assertFalse("production thresholds must live in the JVM-testable classifier", helper.contains("redRatio >= 0.24"))
     assertFalse("the classifier must remain independent from Android", classifier.contains("android.graphics"))
     assertFalse("the classifier must consume sanitized pixels rather than Android bitmaps", classifier.contains("Bitmap"))

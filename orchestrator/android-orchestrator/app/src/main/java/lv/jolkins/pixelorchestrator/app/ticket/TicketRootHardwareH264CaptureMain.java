@@ -595,11 +595,10 @@ public final class TicketRootHardwareH264CaptureMain {
         copiedSource = true;
       }
       Canvas canvas = new Canvas(probe);
-      // The rooted capture source exposes red and blue in the opposite order from the encoded
-      // browser stream. Submit-layout classification contains a narrow orange-button gate, so
-      // classify that probe through the same channel correction used for the delivered frame.
-      // The older grayscale cleanup/request probes intentionally keep their existing input.
-      Paint paint = submitLayoutProbe ? hardwareColorCorrectionPaint() : new Paint();
+      // Classification reads the capture bitmap before it is drawn into the MediaCodec surface.
+      // The source bitmap already has normal channel order; the red/blue correction belongs only
+      // to the later encoder-surface draw. Applying it here turns ViVi's orange OK button blue.
+      Paint paint = new Paint();
       paint.setFilterBitmap(false);
       paint.setDither(false);
       canvas.drawColor(Color.BLACK);
