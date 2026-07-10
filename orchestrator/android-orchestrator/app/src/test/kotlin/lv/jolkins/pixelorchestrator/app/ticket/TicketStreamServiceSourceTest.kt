@@ -2366,11 +2366,21 @@ class TicketStreamServiceSourceTest {
     val source = ticketStreamServiceSource()
     val fastVerifier = source.substringBetween("private suspend fun waitForCleanTicketSurfaceFast", "private suspend fun completeFastVerifiedTicketDetailControlExitCleanup")
 
-    assertTrue(fastVerifier.contains("requestControlCodeVisualProbe"))
+    assertTrue(fastVerifier.contains("requestControlCodeCleanupVisualProbe"))
     assertTrue(fastVerifier.contains("waitForFreshControlCodeVisualProbe("))
     assertTrue(fastVerifier.contains("TicketControlCodeVisualClassifier.RAW_TICKET"))
     assertTrue(fastVerifier.contains("CONTROL_CODE_FAST_CLEANUP_RAW_VISUAL_PROOF_COUNT"))
-    assertTrue(fastVerifier.contains("nextProbeAfterMillis = visualProbe.atMillis + 1L"))
+    assertTrue(
+      "each cleanup sample must receive a fresh cleanup-scoped probe id",
+      fastVerifier.indexOf("while (SystemClock.elapsedRealtime() <= deadlineMillis)") <
+        fastVerifier.indexOf("requestControlCodeCleanupVisualProbe(")
+    )
+    assertTrue(fastVerifier.contains("visualProbeStartedAtMillis = visualProbeStartedAtMillis"))
+    assertTrue(fastVerifier.contains("CONTROL_CODE_FAST_CLEANUP_VISUAL_SAMPLE_GAP_MILLIS"))
+    assertFalse(
+      "cleanup proof must not use the generic probe that a request-burst stop may cancel",
+      fastVerifier.contains(".requestControlCodeVisualProbe(")
+    )
     assertTrue(fastVerifier.contains("TicketControlCodeCleanupVisualProof("))
     assertTrue(fastVerifier.contains("visualProof.observe(visualProbe.result)"))
     assertTrue(
@@ -2479,6 +2489,14 @@ class TicketStreamServiceSourceTest {
     assertTrue(helper.contains("wakeFrameLoop(frameWaitLock)"))
     assertTrue(helper.contains("cmd.equals(\"control_code_burst_start\")"))
     assertTrue(helper.contains("cmd.equals(\"control_code_burst_stop\")"))
+    val requestBurstStop = helper.substringBetween(
+      "cmd.equals(\"control_code_burst_stop\")",
+      "cmd.startsWith(\"control_code_visual_probe:\")"
+    )
+    assertTrue(
+      "a late request-burst stop must preserve an active cleanup proof",
+      requestBurstStop.contains("if (!current.cleanup)")
+    )
     assertTrue(helper.contains("CONTROL_CODE_REQUEST_BURST_MAX_MILLIS = 20_000L"))
     assertTrue(helper.contains("CONTROL_CODE_BURST state=expired"))
     assertFalse(helper.contains("cmd.equals(\"burst\")"))

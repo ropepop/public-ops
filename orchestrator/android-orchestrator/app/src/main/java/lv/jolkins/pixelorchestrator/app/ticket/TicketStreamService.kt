@@ -11670,22 +11670,30 @@ class TicketStreamService : Service() {
     val deadlineMillis = startedAtMillis + timeoutMillis.coerceAtLeast(CONTROL_CODE_FAST_CLEANUP_POLL_MILLIS)
     var lastState: TicketViviRecoveryState? = null
     val visualProof = TicketControlCodeCleanupVisualProof(CONTROL_CODE_FAST_CLEANUP_RAW_VISUAL_PROOF_COUNT)
-    var nextProbeAfterMillis = startedAtMillis
-    val visualProbeId = rootHardwareH264CaptureEngine
-      .requestControlCodeVisualProbe("control_code_cleanup_visual_verify")
-    if (visualProbeId == null) {
-      phases["cleanup_visual_verify"] = 0L
-      recordTicketEvent("control_code_fast_cleanup_visual_unavailable", "reason=$reason")
-      return null
-    }
     while (SystemClock.elapsedRealtime() <= deadlineMillis) {
+      val visualProbeStartedAtMillis = SystemClock.elapsedRealtime()
+      val visualProbeId = rootHardwareH264CaptureEngine
+        .requestControlCodeCleanupVisualProbe(
+          "control_code_cleanup_visual_verify_${visualProof.consecutiveRawTicketSamples + 1}"
+        )
+      if (visualProbeId == null) {
+        phases["cleanup_visual_verify"] = SystemClock.elapsedRealtime() - startedAtMillis
+        recordTicketEvent("control_code_fast_cleanup_visual_unavailable", "reason=$reason")
+        return null
+      }
       val remainingMillis = (deadlineMillis - SystemClock.elapsedRealtime()).coerceAtLeast(1L)
       val visualProbe = waitForFreshControlCodeVisualProbe(
-        visualProbeStartedAtMillis = nextProbeAfterMillis,
+        visualProbeStartedAtMillis = visualProbeStartedAtMillis,
         expectedProbeId = visualProbeId,
         timeoutMillis = minOf(CONTROL_CODE_VISUAL_STATE_PROBE_WAIT_MILLIS, remainingMillis)
-      ) ?: continue
-      nextProbeAfterMillis = visualProbe.atMillis + 1L
+      )
+      if (visualProbe == null) {
+        recordTicketEvent(
+          "control_code_fast_cleanup_visual_retry",
+          "reason=$reason probe=$visualProbeId result=timeout"
+        )
+        continue
+      }
       val state = when (visualProbe.result) {
         TicketControlCodeVisualClassifier.RAW_TICKET -> TicketViviRecoveryState.TICKET_DETAIL
         TicketControlCodeVisualClassifier.GENERATED -> TicketViviRecoveryState.CONTROL_CODE_RESULT
@@ -11706,10 +11714,20 @@ class TicketStreamService : Service() {
           )
           return state
         }
+        val sampleGapRemainingMillis = CONTROL_CODE_FAST_CLEANUP_VISUAL_SAMPLE_GAP_MILLIS -
+          (SystemClock.elapsedRealtime() - visualProbeStartedAtMillis)
+        if (sampleGapRemainingMillis > 0L && SystemClock.elapsedRealtime() < deadlineMillis) {
+          delay(minOf(sampleGapRemainingMillis, (deadlineMillis - SystemClock.elapsedRealtime()).coerceAtLeast(1L)))
+        }
         continue
       }
       if (state == TicketViviRecoveryState.CONTROL_CODE_RESULT) {
         rememberControlCodeSurface(TicketViviRecoveryState.CONTROL_CODE_RESULT)
+      }
+      val sampleGapRemainingMillis = CONTROL_CODE_FAST_CLEANUP_VISUAL_SAMPLE_GAP_MILLIS -
+        (SystemClock.elapsedRealtime() - visualProbeStartedAtMillis)
+      if (sampleGapRemainingMillis > 0L && SystemClock.elapsedRealtime() < deadlineMillis) {
+        delay(minOf(sampleGapRemainingMillis, (deadlineMillis - SystemClock.elapsedRealtime()).coerceAtLeast(1L)))
       }
     }
     val durationMillis = (SystemClock.elapsedRealtime() - startedAtMillis).coerceAtLeast(0L)
@@ -13886,7 +13904,7 @@ class TicketStreamService : Service() {
     private const val TICKET_SPACETIME_CRITICAL_MESSAGE_TTL_MILLIS = 5 * 60_000L
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
-    const val SERVER_VERSION = "ticket-stream-2026-07-10-four-fps-fast-submit-v250"
+    const val SERVER_VERSION = "ticket-stream-2026-07-10-four-fps-fast-cleanup-v251"
     private const val CONTROL_CODE_MARKER_RESULT_HIERARCHY = "__marker_control_code_result__"
     private const val FRAME_ENVELOPE_VERSION = "tsf2"
     private const val FRAME_ENVELOPE_MAGIC = 0x54534632
@@ -14101,6 +14119,7 @@ class TicketStreamService : Service() {
     private const val CONTROL_CODE_FAST_CLEANUP_VERIFY_TIMEOUT_MILLIS = 900L
     private const val CONTROL_CODE_FAST_CLEANUP_POLL_MILLIS = 75L
     private const val CONTROL_CODE_FAST_CLEANUP_RAW_VISUAL_PROOF_COUNT = 2
+    private const val CONTROL_CODE_FAST_CLEANUP_VISUAL_SAMPLE_GAP_MILLIS = 200L
     private const val CONTROL_CODE_FAST_CLEANUP_ROOT_DUMP_TIMEOUT_MILLIS = 8_000L
     private const val CONTROL_CODE_GENERATED_HEAL_MAX_CLOSE_ATTEMPTS = 2
     private const val CONTROL_EXIT_SECOND_VERIFY_DELAY_MILLIS = 260L
