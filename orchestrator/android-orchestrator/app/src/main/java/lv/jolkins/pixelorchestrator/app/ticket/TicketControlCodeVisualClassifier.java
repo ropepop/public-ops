@@ -88,7 +88,7 @@ public final class TicketControlCodeVisualClassifier {
       dialog.lightRatio >= 0.46 &&
       dialog.darkRatio <= 0.28 &&
       dialog.contrast <= 95.0;
-    return dialogVisible && submitFrameHasOrangeControlCodePopupButton(pixels, 73, 82);
+    return dialogVisible && submitFrameHasEnabledControlCodePopupButton(pixels, 73, 82);
   }
 
   private static boolean submitFrameHasStaticReadyControlCodePopupWithValue(int[] pixels) {
@@ -153,25 +153,27 @@ public final class TicketControlCodeVisualClassifier {
       shiftedDialog.lightRatio >= 0.46 &&
       shiftedDialog.darkRatio <= 0.28 &&
       shiftedDialog.contrast <= 95.0;
-    return shiftedDialogVisible && submitFrameHasOrangeControlCodePopupButton(pixels, 48, 58);
+    return shiftedDialogVisible && submitFrameHasEnabledControlCodePopupButton(pixels, 48, 58);
   }
 
-  private static boolean submitFrameHasOrangeControlCodePopupButton(int[] pixels, int top, int bottom) {
+  private static boolean submitFrameHasEnabledControlCodePopupButton(int[] pixels, int top, int bottom) {
     int sampled = 0;
-    int orange = 0;
+    int chromatic = 0;
     for (int y = top; y < bottom; y++) {
       for (int x = 62; x < 84; x++) {
         int pixel = submitPixelAt(pixels, x, y);
         int red = (pixel >> 16) & 0xff;
         int green = (pixel >> 8) & 0xff;
         int blue = pixel & 0xff;
-        if (red >= 155 && green >= 80 && green <= 190 && blue <= 95 && red - green >= 20 && green - blue >= 25) {
-          orange += 1;
+        int maximum = Math.max(red, Math.max(green, blue));
+        int minimum = Math.min(red, Math.min(green, blue));
+        if (maximum >= 155 && minimum <= 95 && maximum - minimum >= 100) {
+          chromatic += 1;
         }
         sampled += 1;
       }
     }
-    return sampled > 0 && orange / (double) sampled >= 0.18;
+    return sampled > 0 && chromatic / (double) sampled >= 0.18;
   }
 
   private static boolean frameHasControlCodeInputPopup(int[] pixels) {

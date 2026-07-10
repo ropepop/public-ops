@@ -113,6 +113,19 @@ class TicketControlCodeVisualClassifierTest {
   }
 
   @Test
+  fun enabledButtonSurvivesRedBlueChannelSwap() {
+    val entered = SubmitFrame()
+    entered.fill(left = 16, top = 60, right = 80, bottom = 90, color = LIGHT)
+    entered.fill(left = 62, top = 74, right = 84, bottom = 80, color = SWAPPED_ORANGE)
+    entered.fill(left = 46, top = 66, right = 51, bottom = 69, color = DARK)
+
+    assertEquals(
+      TicketControlCodeVisualClassifier.CONTROL_POPUP_VALUE_READY,
+      TicketControlCodeVisualClassifier.classifySubmitLayout(entered.pixels)
+    )
+  }
+
+  @Test
   fun oneDarkCaretColumnCannotImpersonateEnteredDigits() {
     val caret = blankSubmitFrame()
     caret.fill(left = 48, top = 64, right = 49, bottom = 72, color = DARK)
@@ -253,6 +266,7 @@ class TicketControlCodeVisualClassifierTest {
     val LIGHT = rgb(240, 240, 240)
     val MID = rgb(112, 112, 112)
     val ORANGE = rgb(230, 130, 30)
+    val SWAPPED_ORANGE = rgb(30, 130, 230)
     val PLACEHOLDER = rgb(99, 99, 99)
     val RED = rgb(190, 45, 35)
     val RESULT_DARK = rgb(52, 52, 52)
