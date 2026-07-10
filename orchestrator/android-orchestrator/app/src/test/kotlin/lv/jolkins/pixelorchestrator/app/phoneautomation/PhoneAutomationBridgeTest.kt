@@ -425,7 +425,9 @@ class PhoneAutomationBridgeTest {
     assertTrue(validator.contains("input.textValue().trim() != expectedText.trim()"))
     assertTrue(validator.contains("nodePackageMatchesExpected(node, expectedPackageName)"))
     assertTrue(validator.contains("node.isVisibleToUser"))
-    assertTrue(validator.contains("clickableEnabledNodeOrParent"))
+    assertTrue(validator.contains("node.isEnabled"))
+    assertTrue(validator.contains("node.isClickable"))
+    assertFalse(validator.contains("clickableEnabledNodeOrParent"))
     assertTrue(validator.contains("singleOrNull()"))
   }
 

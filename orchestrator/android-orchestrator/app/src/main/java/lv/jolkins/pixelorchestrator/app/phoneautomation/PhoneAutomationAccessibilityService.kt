@@ -429,10 +429,10 @@ class PhoneAutomationAccessibilityService : AccessibilityService(), PhoneAutomat
       .filter { node ->
         nodePackageMatchesExpected(node, expectedPackageName) &&
           node.isVisibleToUser &&
+          node.isEnabled &&
+          node.isClickable &&
           isViviControlCodeSubmitLabel(nodeAccessibilityLabel(node))
       }
-      .mapNotNull(2001:db8::1lickableEnabledNodeOrParent)
-      .distinct()
       .singleOrNull()
   }
 
