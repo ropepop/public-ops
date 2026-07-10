@@ -27,14 +27,17 @@ internal object TicketControlCodeRootInput {
       ticket_ime_lease_dir=$LEASE_DIRECTORY
       ticket_restore_ime_lease() {
         ticket_restore_lease="${'$'}1"
-        ticket_restore_id="${'$'}(head -n 1 \"${'$'}ticket_restore_lease\" 2>/dev/null)"
+        ticket_restore_id="${'$'}(head -n 1 "${'$'}ticket_restore_lease" 2>/dev/null)"
         case "${'$'}ticket_restore_id" in
           */*)
-            ime enable "${'$'}ticket_restore_id" >/dev/null 2>&1 || true
-            ime set "${'$'}ticket_restore_id" >/dev/null 2>&1 || true
+            if ime enable "${'$'}ticket_restore_id" >/dev/null 2>&1 &&
+              ime set "${'$'}ticket_restore_id" >/dev/null 2>&1; then
+              rm -f "${'$'}ticket_restore_lease" >/dev/null 2>&1 || true
+              return 0
+            fi
             ;;
         esac
-        rm -f "${'$'}ticket_restore_lease" >/dev/null 2>&1 || true
+        return 1
       }
       ticket_restore_stale_ime_leases() {
         for ticket_stale_lease in "${'$'}ticket_ime_lease_dir"/$LEASE_PREFIX*; do
@@ -45,11 +48,14 @@ internal object TicketControlCodeRootInput {
       mkdir -p "${'$'}ticket_ime_lease_dir" || exit 40
       ticket_restore_stale_ime_leases
       ticket_ime_id="${'$'}(settings get secure default_input_method 2>/dev/null)"
+      case "${'$'}ticket_ime_id" in
+        */*) ;;
+        *) ticket_ime_id="${'$'}(ime list -s 2>/dev/null | head -n 1)" ;;
+      esac
       case "${'$'}ticket_ime_id" in */*) ;; *) exit 41 ;; esac
       ticket_ime_lease="${'$'}ticket_ime_lease_dir/$LEASE_PREFIX${'$'}${'$'}-${'$'}(date +%s%N)"
       umask 022
       printf '%s\n' "${'$'}ticket_ime_id" > "${'$'}ticket_ime_lease" || exit 42
-      chmod 0644 "${'$'}ticket_ime_lease" >/dev/null 2>&1 || true
       trap 'ticket_restore_ime_lease "${'$'}ticket_ime_lease"' EXIT
       trap 'ticket_restore_ime_lease "${'$'}ticket_ime_lease"; trap - EXIT HUP INT TERM; exit 143' HUP INT TERM
       setsid sh -c '
@@ -58,11 +64,12 @@ internal object TicketControlCodeRootInput {
         ticket_watchdog_id="${'$'}(head -n 1 "${'$'}ticket_watchdog_lease" 2>/dev/null)"
         case "${'$'}ticket_watchdog_id" in
           */*)
-            ime enable "${'$'}ticket_watchdog_id" >/dev/null 2>&1 || true
-            ime set "${'$'}ticket_watchdog_id" >/dev/null 2>&1 || true
+            if ime enable "${'$'}ticket_watchdog_id" >/dev/null 2>&1 &&
+              ime set "${'$'}ticket_watchdog_id" >/dev/null 2>&1; then
+              rm -f "${'$'}ticket_watchdog_lease" >/dev/null 2>&1 || true
+            fi
             ;;
         esac
-        rm -f "${'$'}ticket_watchdog_lease" >/dev/null 2>&1 || true
       ' ticket-control-code-ime-watchdog "${'$'}ticket_ime_lease" </dev/null >/dev/null 2>&1 &
       ticket_ime_watchdog_pid=${'$'}!
       ime disable "${'$'}ticket_ime_id" >/dev/null 2>&1 || exit 43
@@ -73,13 +80,12 @@ internal object TicketControlCodeRootInput {
       input text '$digits' >/dev/null 2>&1 || exit 47
       sleep $VALUE_SETTLE_SECONDS
       input keyevent KEYCODE_TAB >/dev/null 2>&1 || exit 48
-      ticket_restore_ime_lease "${'$'}ticket_ime_lease"
+      ticket_restore_ime_lease "${'$'}ticket_ime_lease" || exit 49
       trap - EXIT HUP INT TERM
       sleep $RESTORE_SETTLE_SECONDS
       input tap $submitX $submitY >/dev/null 2>&1
       ticket_submit_rc=${'$'}?
       kill "${'$'}ticket_ime_watchdog_pid" >/dev/null 2>&1 || true
-      wait "${'$'}ticket_ime_watchdog_pid" >/dev/null 2>&1 || true
       exit "${'$'}ticket_submit_rc"
     """.trimIndent()
   }
@@ -88,14 +94,28 @@ internal object TicketControlCodeRootInput {
     ticket_ime_lease_dir=$LEASE_DIRECTORY
     for ticket_ime_lease in "${'$'}ticket_ime_lease_dir"/$LEASE_PREFIX*; do
       [ -f "${'$'}ticket_ime_lease" ] || continue
-      ticket_ime_id="${'$'}(head -n 1 \"${'$'}ticket_ime_lease\" 2>/dev/null)"
+      ticket_ime_id="${'$'}(head -n 1 "${'$'}ticket_ime_lease" 2>/dev/null)"
       case "${'$'}ticket_ime_id" in
         */*)
-          ime enable "${'$'}ticket_ime_id" >/dev/null 2>&1 || true
-          ime set "${'$'}ticket_ime_id" >/dev/null 2>&1 || true
+          if ime enable "${'$'}ticket_ime_id" >/dev/null 2>&1 &&
+            ime set "${'$'}ticket_ime_id" >/dev/null 2>&1; then
+            rm -f "${'$'}ticket_ime_lease" >/dev/null 2>&1 || true
+          fi
           ;;
       esac
-      rm -f "${'$'}ticket_ime_lease" >/dev/null 2>&1 || true
     done
+    ticket_current_ime="${'$'}(settings get secure default_input_method 2>/dev/null)"
+    case "${'$'}ticket_current_ime" in
+      */*) ;;
+      *)
+        ticket_fallback_ime="${'$'}(ime list -s 2>/dev/null | head -n 1)"
+        case "${'$'}ticket_fallback_ime" in
+          */*)
+            ime enable "${'$'}ticket_fallback_ime" >/dev/null 2>&1 || true
+            ime set "${'$'}ticket_fallback_ime" >/dev/null 2>&1 || true
+            ;;
+        esac
+        ;;
+    esac
   """.trimIndent()
 }

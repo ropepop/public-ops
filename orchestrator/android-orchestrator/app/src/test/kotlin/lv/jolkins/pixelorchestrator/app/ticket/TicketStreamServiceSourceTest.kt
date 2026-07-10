@@ -1812,7 +1812,7 @@ class TicketStreamServiceSourceTest {
     assertTrue(source.contains("CONTROL_CODE_FAST_POPUP_GEOMETRY_SETTLE_MILLIS = 60L"))
     assertTrue(source.contains("CONTROL_CODE_INPUT_FOCUS_SETTLE_MILLIS = 80L"))
     assertTrue(source.contains("CONTROL_CODE_FAST_POPUP_INPUT_X_FRACTION = 0.50f"))
-    assertTrue(source.contains("CONTROL_CODE_FAST_POPUP_INPUT_Y_FRACTION = 0.511f"))
+    assertTrue(source.contains("CONTROL_CODE_FAST_POPUP_INPUT_Y_FRACTION = 0.545f"))
     assertTrue("already-open popup should be reused before any root hierarchy work", source.indexOf("cachedControlCodePopupTargetsForRequest(phases, requestStartedAtMillis)") < source.indexOf("openControlCodePopupImmediateForRequest(phases, requestStartedAtMillis)"))
     assertTrue(source.contains("CONTROL_CODE_FAST_ROOT_DUMP_TIMEOUT_MILLIS = 8_000L"))
     assertTrue(source.contains("CONTROL_CODE_FAST_ROOT_RETRY_COUNT = 1"))
@@ -1859,7 +1859,7 @@ class TicketStreamServiceSourceTest {
     assertFalse("normal request path should not run slow cleanup recovery", source.contains("recoverControlCodeRequestSurface(\"control_code_request_failed_cleanup\")"))
     assertTrue(source.contains("cleanupPending = true"))
     assertFalse("fast generated-result cleanup should not fall back into slow control-exit cleanup", source.substringBetween("private suspend fun finishGeneratedControlCodeResultFastCleanup", "private suspend fun sendFastGeneratedResultCloseTap").contains("runControlExitCleanup(reason)"))
-    assertTrue(source.contains("CONTROL_EXIT_RESULT_CLOSE_Y_FRACTION = 0.568f"))
+    assertTrue(source.contains("CONTROL_EXIT_RESULT_CLOSE_Y_FRACTION = 0.477f"))
     assertFalse("normal request path should not schedule hidden soft cleanup recovery", source.contains("scheduleControlExitSoftSettle(\"control_code_request_cleanup_failed\")"))
   }
 

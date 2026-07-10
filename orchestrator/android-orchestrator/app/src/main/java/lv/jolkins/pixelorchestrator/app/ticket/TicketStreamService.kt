@@ -12357,7 +12357,10 @@ class TicketStreamService : Service() {
     lastInputCommandReason = reason
     lastInputCommandDurationMillis = result.durationMs
     lastInputCommandCompletedAtMillis = SystemClock.elapsedRealtime()
-    recordTicketEvent("input_command", "$reason duration_ms=${result.durationMs} ok=${result.ok}")
+    recordTicketEvent(
+      "input_command",
+      "$reason duration_ms=${result.durationMs} ok=${result.ok} exit_code=${result.exitCode}"
+    )
   }
 
   private suspend fun blockSwipe() {
@@ -13286,7 +13289,7 @@ class TicketStreamService : Service() {
     private const val TICKET_SPACETIME_CRITICAL_MESSAGE_TTL_MILLIS = 5 * 60_000L
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
-    const val SERVER_VERSION = "ticket-stream-2026-07-10-root-control-submit-v259"
+    const val SERVER_VERSION = "ticket-stream-2026-07-10-root-control-submit-v260"
     private const val CONTROL_CODE_MARKER_RESULT_HIERARCHY = "__marker_control_code_result__"
     private const val FRAME_ENVELOPE_VERSION = "tsf2"
     private const val FRAME_ENVELOPE_MAGIC = 0x54534632
@@ -13464,7 +13467,7 @@ class TicketStreamService : Service() {
     private const val CONTROL_CODE_FAST_BUTTON_X_FRACTION = 0.23f
     private const val CONTROL_CODE_FAST_BUTTON_Y_FRACTION = 0.136f
     private const val CONTROL_CODE_FAST_POPUP_INPUT_X_FRACTION = 0.50f
-    private const val CONTROL_CODE_FAST_POPUP_INPUT_Y_FRACTION = 0.511f
+    private const val CONTROL_CODE_FAST_POPUP_INPUT_Y_FRACTION = 0.545f
     private const val CONTROL_CODE_POPUP_TRANSACTION_SUBMIT_X_FRACTION = 0.738f
     private const val CONTROL_CODE_POPUP_TRANSACTION_SUBMIT_Y_FRACTION = 0.573f
     private const val CONTROL_CODE_FAST_POPUP_GEOMETRY_SETTLE_MILLIS = 60L
@@ -13501,7 +13504,7 @@ class TicketStreamService : Service() {
     private const val CONTROL_EXIT_FINAL_CONFIRM_DELAY_MILLIS = 350L
     private const val CONTROL_EXIT_RECENT_SURFACE_MEMORY_MILLIS = 12_000L
     private const val CONTROL_EXIT_RESULT_CLOSE_X_FRACTION = 0.82f
-    private const val CONTROL_EXIT_RESULT_CLOSE_Y_FRACTION = 0.568f
+    private const val CONTROL_EXIT_RESULT_CLOSE_Y_FRACTION = 0.477f
     private const val CONTROL_EXIT_DUPLICATE_SUCCESS_KEEP_MILLIS = 15_000L
     private const val CONTROL_EXIT_CLEANUP_MAX_STEPS = 2
     private const val CONTROL_EXIT_CLEANUP_TIMEOUT_MILLIS = 1_800L
