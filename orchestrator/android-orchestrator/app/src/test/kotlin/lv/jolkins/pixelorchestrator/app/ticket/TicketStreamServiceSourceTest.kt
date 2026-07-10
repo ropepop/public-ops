@@ -162,12 +162,27 @@ class TicketStreamServiceSourceTest {
     assertTrue(start.contains("scheduleCaptureStart = !prepareCaptureWithCurrentPhoneMutationOwnership"))
     assertTrue(start.contains("prepareRootHardwareH264CaptureWithPhoneMutationOwnership("))
     assertTrue(ensure.contains("prepareCaptureWithCurrentPhoneMutationOwnership = true"))
-    assertTrue(ensure.contains("!hardwareCaptureVerified || !hardwareFrameBroadcastAllowed"))
+    assertTrue(ensure.contains("rootCaptureNeedsOwnedPreparation()"))
+    assertTrue(source.contains("private fun rootCaptureNeedsOwnedPreparation()"))
+    assertTrue(source.contains("!hardwareCaptureVerified || !hardwareFrameBroadcastAllowed"))
     assertTrue(generate.indexOf("waitForControlCodeRecoveryWindow(") < generate.indexOf("controlCodePhoneMutationLane.withOwnership"))
     assertFalse(
       generate.substringAfter("controlCodePhoneMutationLane.withOwnership").contains(
         "waitForControlCodeRecoveryWindow("
       )
+    )
+    assertTrue(generate.contains("captureNeedsRequestOwnershipBeforeWait"))
+    assertTrue(generate.contains("ownedCapturePreparationNeeded"))
+    assertTrue(generate.contains("val ownedCapturePrepared = if (ownedCapturePreparationNeeded)"))
+    assertTrue(generate.contains("recoveryBlockBeforeOwnership == \"waiting_for_stream_recovery\""))
+    assertTrue(generate.contains("recoveryBlockAtOwnership == \"waiting_for_stream_recovery\""))
+    assertTrue(generate.contains("val recoveryBlockAfterPreparation"))
+    assertTrue(generate.contains("val ownedCaptureIsTheOnlyRemainingBlock"))
+    assertTrue(generate.contains("!latestTicketReselectRecent(SystemClock.elapsedRealtime())"))
+    assertTrue(generate.contains("ownedCaptureIsTheOnlyRemainingBlock -> null"))
+    assertTrue(
+      generate.indexOf("ensureTicketSessionForControlCodeRequest(phases, startedAtMillis)") <
+        generate.indexOf("val recoveryBlockAfterPreparation")
     )
     assertTrue(ownedPrepare.contains("hardwareCaptureVerified = true"))
     assertTrue(ownedPrepare.contains("hardwareFrameBroadcastAllowed = true"))

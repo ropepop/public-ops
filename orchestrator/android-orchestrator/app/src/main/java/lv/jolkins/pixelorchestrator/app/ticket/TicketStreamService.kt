@@ -8029,24 +8029,6 @@ class TicketStreamService : Service() {
     phases: MutableMap<String, Long>,
     requestStartedAtMillis: Long
   ): Boolean {
-    val rootCaptureNeedsOwnedPreparation =
-      streamActive &&
-        activeCaptureMode == CAPTURE_MODE_ROOT_HARDWARE_H264 &&
-        (!hardwareCaptureVerified || !hardwareFrameBroadcastAllowed)
-    if (!ticketSessionOpen() || rootCaptureNeedsOwnedPreparation) {
-      val response = startTicketSession(
-        prepareCaptureWithCurrentPhoneMutationOwnership = true
-      )
-      markControlCodeRequestPhase(phases, "request_session_started", requestStartedAtMillis)
-      if (!response.ok || !ticketSessionOpen()) {
-        val reason = "control_code_request_session_unavailable:${response.state}"
-        recordInputGateDecision(allowed = false, reason = reason)
-        recordTicketEvent("control_code_request_session_unavailable", "state=${response.state} message=${response.message.take(80)}")
-        return false
-      }
-      recordTicketEvent("control_code_request_session_ready", response.state)
-    }
-
     if (ticketSessionState == TICKET_SESSION_CONTROL_EXIT) {
       recordTicketEvent("control_code_request_control_exit_cleanup", ticketSessionState)
       markControlCodeRequestPhase(phases, "request_control_exit_cleanup_started", requestStartedAtMillis)
@@ -8068,6 +8050,20 @@ class TicketStreamService : Service() {
       }
     }
 
+    if (!ticketSessionOpen() || rootCaptureNeedsOwnedPreparation()) {
+      val response = startTicketSession(
+        prepareCaptureWithCurrentPhoneMutationOwnership = true
+      )
+      markControlCodeRequestPhase(phases, "request_session_started", requestStartedAtMillis)
+      if (!response.ok || !ticketSessionOpen()) {
+        val reason = "control_code_request_session_unavailable:${response.state}"
+        recordInputGateDecision(allowed = false, reason = reason)
+        recordTicketEvent("control_code_request_session_unavailable", "state=${response.state} message=${response.message.take(80)}")
+        return false
+      }
+      recordTicketEvent("control_code_request_session_ready", response.state)
+    }
+
     val foregroundViolation = foregroundViolationReason(allowStartupSystemUi = false)
     cacheForegroundViolation(foregroundViolation)
     if (foregroundViolation != null) {
@@ -8086,6 +8082,12 @@ class TicketStreamService : Service() {
     }
 
     return true
+  }
+
+  private fun rootCaptureNeedsOwnedPreparation(): Boolean {
+    return streamActive &&
+      activeCaptureMode == CAPTURE_MODE_ROOT_HARDWARE_H264 &&
+      (!hardwareCaptureVerified || !hardwareFrameBroadcastAllowed)
   }
 
   private suspend fun recoverTicketDetailForControlCodeRequest(
@@ -8304,7 +8306,18 @@ class TicketStreamService : Service() {
       val startedAtMillis = SystemClock.elapsedRealtime()
       val phases = linkedMapOf<String, Long>()
       val fastReadyBeforeOwnership = !directSpacetimeRequest || controlCodeFastReadyForGenerate(cleanFastRevision)
-      val skipRecoveryBeforeOwnership = directSpacetimeRequest && fastReadyBeforeOwnership
+      val recoveryBlockBeforeOwnership = if (directSpacetimeRequest && fastReadyBeforeOwnership) {
+        null
+      } else {
+        controlCodeRecoveryBlockReason()
+      }
+      val captureNeedsRequestOwnershipBeforeWait =
+        recoveryBlockBeforeOwnership == "waiting_for_stream_recovery" &&
+          !latestTicketReselectRecent(SystemClock.elapsedRealtime()) &&
+          rootCaptureNeedsOwnedPreparation() &&
+          !hardwareMarkedUnreliable()
+      val skipRecoveryBeforeOwnership =
+        (directSpacetimeRequest && fastReadyBeforeOwnership) || captureNeedsRequestOwnershipBeforeWait
       if (!skipRecoveryBeforeOwnership) {
         waitForControlCodeRecoveryWindow(cleanRequestId, phases, startedAtMillis)
       }
@@ -8318,6 +8331,12 @@ class TicketStreamService : Service() {
         }
         val directFastReady = !directSpacetimeRequest || controlCodeFastReadyForGenerate(cleanFastRevision)
         val skipRecoveryForFastPath = directSpacetimeRequest && directFastReady
+        val recoveryBlockAtOwnership = if (skipRecoveryForFastPath) null else controlCodeRecoveryBlockReason()
+        val ownedCapturePreparationNeeded =
+          recoveryBlockAtOwnership == "waiting_for_stream_recovery" &&
+            !latestTicketReselectRecent(SystemClock.elapsedRealtime()) &&
+            rootCaptureNeedsOwnedPreparation() &&
+            !hardwareMarkedUnreliable()
         lastControlCodeRequestId = cleanRequestId
         lastControlCodeRequestStatus = "running"
         lastControlCodeRequestReason = null
@@ -8347,10 +8366,30 @@ class TicketStreamService : Service() {
             handlePrepareControlCode("immediate_submit_warmup")
             markControlCodeRequestPhase(phases, "immediate_submit_warmup_completed", startedAtMillis)
           }
-          val recoveryBlockReason = if (skipRecoveryForFastPath) {
+          val ownedCapturePrepared = if (ownedCapturePreparationNeeded) {
+            ensureTicketSessionForControlCodeRequest(phases, startedAtMillis)
+          } else {
+            true
+          }
+          val recoveryBlockAfterPreparation = if (skipRecoveryForFastPath) {
             null
           } else {
             controlCodeRecoveryBlockReason()
+          }
+          val ownedCaptureIsTheOnlyRemainingBlock =
+            ownedCapturePreparationNeeded &&
+              ownedCapturePrepared &&
+              recoveryBlockAfterPreparation == "waiting_for_stream_recovery" &&
+              !latestTicketReselectRecent(SystemClock.elapsedRealtime()) &&
+              !hardwareMarkedUnreliable() &&
+              streamActive &&
+              activeCaptureMode == CAPTURE_MODE_ROOT_HARDWARE_H264 &&
+              hardwareCaptureVerified &&
+              hardwareFrameBroadcastAllowed
+          val recoveryBlockReason = when {
+            !ownedCapturePrepared -> "control_code_request_session_unavailable"
+            ownedCaptureIsTheOnlyRemainingBlock -> null
+            else -> recoveryBlockAfterPreparation
           }
           if (recoveryBlockReason != null) {
             reason = when (recoveryBlockReason) {
@@ -8358,7 +8397,11 @@ class TicketStreamService : Service() {
               "waiting_for_stream_recovery" -> "control_code_recovery_queue_timeout"
               else -> recoveryBlockReason
             }
-          } else if (!skipRecoveryForFastPath && !ensureTicketSessionForControlCodeRequest(phases, startedAtMillis)) {
+          } else if (
+            !skipRecoveryForFastPath &&
+            !ownedCapturePreparationNeeded &&
+            !ensureTicketSessionForControlCodeRequest(phases, startedAtMillis)
+          ) {
             reason = "control_code_request_session_unavailable"
           } else if (!measureInputPhase(phases, "gate") { canForwardRemoteInput() }) {
             reason = inputGateReason
@@ -13616,7 +13659,7 @@ class TicketStreamService : Service() {
     private const val TICKET_SPACETIME_CRITICAL_MESSAGE_TTL_MILLIS = 5 * 60_000L
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
-    const val SERVER_VERSION = "ticket-stream-2026-07-10-owned-cold-start-v239"
+    const val SERVER_VERSION = "ticket-stream-2026-07-10-relay-cold-takeover-v240"
     private const val CONTROL_CODE_MARKER_RESULT_HIERARCHY = "__marker_control_code_result__"
     private const val FRAME_ENVELOPE_VERSION = "tsf2"
     private const val FRAME_ENVELOPE_MAGIC = 0x54534632
