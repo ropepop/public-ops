@@ -9969,22 +9969,31 @@ class TicketStreamService : Service() {
     phases: MutableMap<String, Long>,
     requestStartedAtMillis: Long
   ): Boolean {
-    val typed = measureInputPhase(phases, "type_digits_keyboard_free") {
-      PhoneAutomationServiceBridge.setViviControlCodeTextWithoutKeyboard(
-        expectedPackageName = TicketScreenConfig.VIVI_PACKAGE,
-        text = digits,
-        timeoutMillis = CONTROL_CODE_KEYBOARD_FREE_TEXT_TIMEOUT_MILLIS
+    return try {
+      val typed = measureInputPhase(phases, "type_digits_keyboard_free") {
+        PhoneAutomationServiceBridge.setViviControlCodeTextWithoutKeyboard(
+          expectedPackageName = TicketScreenConfig.VIVI_PACKAGE,
+          text = digits,
+          timeoutMillis = CONTROL_CODE_KEYBOARD_FREE_TEXT_TIMEOUT_MILLIS
+        )
+      }
+      if (!typed) {
+        recordInputGateDecision(allowed = false, reason = "control_code_keyboard_free_input_unavailable")
+        recordTicketEvent("control_code_keyboard_free_input_failed", "accessibility_focus_set_text_unavailable")
+        return false
+      }
+      markControlCodeRequestPhase(phases, "first_digit_entry", requestStartedAtMillis)
+      markControlCodeRequestPhase(phases, "digits_typed", requestStartedAtMillis)
+      recordTicketEvent("control_code_input_typed_submit_now", "accessibility_focus_set_text_keyboard_suppressed")
+      tapControlCodeSubmitFastForRequest(transaction, digits, phases, requestStartedAtMillis)
+    } finally {
+      val restored = PhoneAutomationServiceBridge.restoreViviControlCodeKeyboardMode(
+        TicketScreenConfig.VIVI_PACKAGE
       )
+      if (!restored) {
+        recordTicketEvent("control_code_keyboard_mode_restore_failed", "accessibility_restore_failed")
+      }
     }
-    if (!typed) {
-      recordInputGateDecision(allowed = false, reason = "control_code_keyboard_free_input_unavailable")
-      recordTicketEvent("control_code_keyboard_free_input_failed", "accessibility_action_set_text_unavailable")
-      return false
-    }
-    markControlCodeRequestPhase(phases, "first_digit_entry", requestStartedAtMillis)
-    markControlCodeRequestPhase(phases, "digits_typed", requestStartedAtMillis)
-    recordTicketEvent("control_code_input_typed_submit_now", "accessibility_set_text_without_keyboard")
-    return tapControlCodeSubmitFastForRequest(transaction, digits, phases, requestStartedAtMillis)
   }
 
   private suspend fun tapControlCodeSubmitFastForRequest(
@@ -13346,7 +13355,7 @@ class TicketStreamService : Service() {
     private const val TICKET_SPACETIME_CRITICAL_MESSAGE_TTL_MILLIS = 5 * 60_000L
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
-    const val SERVER_VERSION = "ticket-stream-2026-07-10-keyboard-free-semantic-submit-v254"
+    const val SERVER_VERSION = "ticket-stream-2026-07-10-keyboard-suppressed-semantic-submit-v255"
     private const val CONTROL_CODE_MARKER_RESULT_HIERARCHY = "__marker_control_code_result__"
     private const val FRAME_ENVELOPE_VERSION = "tsf2"
     private const val FRAME_ENVELOPE_MAGIC = 0x54534632

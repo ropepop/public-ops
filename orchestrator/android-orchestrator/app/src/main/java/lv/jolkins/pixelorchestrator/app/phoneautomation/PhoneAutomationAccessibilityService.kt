@@ -27,6 +27,7 @@ class PhoneAutomationAccessibilityService : AccessibilityService(), PhoneAutomat
   private lateinit var windowManager: WindowManager
   private var blackoutOverlayView: View? = null
   private var blackoutOverlayActivePointerCount = 0
+  private var viviControlCodePreviousKeyboardShowMode: Int? = null
 
   override fun onServiceConnected() {
     super.onServiceConnected()
@@ -66,6 +67,9 @@ class PhoneAutomationAccessibilityService : AccessibilityService(), PhoneAutomat
 
   override fun onUnbind(intent: android.content.Intent?): Boolean {
     syncBlackoutOverlayVisibility(false)
+    if (Looper.myLooper() == Looper.getMainLooper()) {
+      restoreViviControlCodeKeyboardModeOnMainThread(null)
+    }
     PhoneAutomationServiceBridge.unbindAccessibilityService(this)
     return super.onUnbind(intent)
   }
@@ -237,11 +241,23 @@ class PhoneAutomationAccessibilityService : AccessibilityService(), PhoneAutomat
       val updated = withContext(Dispatchers.Main.immediate) {
         val root = rootForPackage(expectedPackageName) ?: return@withContext false
         val target = viviControlCodeEditableNode(root, expectedPackageName) ?: return@withContext false
+        if (!suppressViviControlCodeKeyboardOnMainThread()) {
+          return@withContext false
+        }
+        val focused = target.isFocused || target.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        if (!focused) {
+          restoreViviControlCodeKeyboardModeOnMainThread(expectedPackageName)
+          return@withContext false
+        }
         val args = Bundle().apply {
           putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
         }
-        PhoneAutomationServiceBridge.markNonTouchInput("accessibility_set_first_editable_text_without_keyboard")
-        target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        PhoneAutomationServiceBridge.markNonTouchInput("accessibility_focus_and_set_control_code_without_keyboard")
+        val set = target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        if (!set) {
+          restoreViviControlCodeKeyboardModeOnMainThread(expectedPackageName)
+        }
+        set
       }
       if (updated) {
         return true
@@ -274,6 +290,14 @@ class PhoneAutomationAccessibilityService : AccessibilityService(), PhoneAutomat
       delay(40)
     }
     return false
+  }
+
+  override suspend fun restoreViviControlCodeKeyboardMode(
+    expectedPackageName: String
+  ): Boolean {
+    return withContext(Dispatchers.Main.immediate) {
+      restoreViviControlCodeKeyboardModeOnMainThread(expectedPackageName)
+    }
   }
 
   override suspend fun tapScreenRatio(
@@ -442,6 +466,35 @@ class PhoneAutomationAccessibilityService : AccessibilityService(), PhoneAutomat
       label.contains("apstiprin") ||
       label.contains("izveidot kod") ||
       label.contains("create code")
+  }
+
+  private fun suppressViviControlCodeKeyboardOnMainThread(): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
+      return false
+    }
+    val controller = softKeyboardController
+    if (viviControlCodePreviousKeyboardShowMode == null) {
+      viviControlCodePreviousKeyboardShowMode = controller.showMode
+    }
+    return controller.setShowMode(SHOW_MODE_HIDDEN)
+  }
+
+  private fun restoreViviControlCodeKeyboardModeOnMainThread(
+    expectedPackageName: String?
+  ): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
+      return true
+    }
+    if (!expectedPackageName.isNullOrBlank()) {
+      rootForPackage(expectedPackageName)?.let { root ->
+        editableNodes(root)
+          .filter { node -> node.isFocused }
+          .forEach { node -> node.performAction(AccessibilityNodeInfo.ACTION_CLEAR_FOCUS) }
+      }
+    }
+    val previousMode = viviControlCodePreviousKeyboardShowMode ?: return true
+    viviControlCodePreviousKeyboardShowMode = null
+    return softKeyboardController.setShowMode(previousMode)
   }
 
   private fun nodeAccessibilityLabel(node: AccessibilityNodeInfo): String {

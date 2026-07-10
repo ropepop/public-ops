@@ -385,7 +385,19 @@ class PhoneAutomationBridgeTest {
   }
 
   @Test
-  fun keyboardFreeTextActionDoesNotClickOrFocusTheEditableNode() {
+  fun restoreViviControlCodeKeyboardModeDelegatesToAccessibilityHost() = runTest {
+    PhoneAutomationServiceBridge.resetForTests()
+    val host = FakeAccessibilityHost().apply {
+      restoreControlCodeKeyboardModeResult = true
+    }
+    PhoneAutomationServiceBridge.bindAccessibilityService(host)
+
+    assertTrue(PhoneAutomationServiceBridge.restoreViviControlCodeKeyboardMode("com.pv.vivi"))
+    assertEquals(listOf("com.pv.vivi"), host.restoreControlCodeKeyboardModeRequests)
+  }
+
+  @Test
+  fun keyboardFreeTextActionSuppressesImeBeforeFocusedSetText() {
     val source = readFirstExisting(
       Path.of("app/src/main/java/lv/jolkins/pixelorchestrator/app/phoneautomation/PhoneAutomationAccessibilityService.kt"),
       Path.of("src/main/java/lv/jolkins/pixelorchestrator/app/phoneautomation/PhoneAutomationAccessibilityService.kt")
@@ -398,7 +410,8 @@ class PhoneAutomationBridgeTest {
     assertTrue(method.contains("viviControlCodeEditableNode(root, expectedPackageName)"))
     assertTrue(method.contains("AccessibilityNodeInfo.ACTION_SET_TEXT"))
     assertFalse(method.contains("AccessibilityNodeInfo.ACTION_CLICK"))
-    assertFalse(method.contains("AccessibilityNodeInfo.ACTION_FOCUS"))
+    assertTrue(method.contains("suppressViviControlCodeKeyboardOnMainThread()"))
+    assertTrue(method.contains("AccessibilityNodeInfo.ACTION_FOCUS"))
     assertTrue(validator.contains("nodePackageMatchesExpected(node, expectedPackageName)"))
     assertTrue(validator.contains("label.contains(\"kontroles kod\")"))
     assertTrue(validator.contains("label.contains(\"control code\")"))
@@ -480,6 +493,8 @@ private class FakeAccessibilityHost : PhoneAutomationAccessibilityHost {
   var firstEditableTextWithoutKeyboardResult = false
   val controlCodeSubmitWithoutKeyboardRequests = mutableListOf<Pair<String, String>>()
   var controlCodeSubmitWithoutKeyboardResult = false
+  val restoreControlCodeKeyboardModeRequests = mutableListOf<String>()
+  var restoreControlCodeKeyboardModeResult = true
   var backResult = false
   var backCalls = 0
 
@@ -548,6 +563,11 @@ private class FakeAccessibilityHost : PhoneAutomationAccessibilityHost {
   ): Boolean {
     controlCodeSubmitWithoutKeyboardRequests += expectedPackageName to expectedText
     return controlCodeSubmitWithoutKeyboardResult
+  }
+
+  override suspend fun restoreViviControlCodeKeyboardMode(expectedPackageName: String): Boolean {
+    restoreControlCodeKeyboardModeRequests += expectedPackageName
+    return restoreControlCodeKeyboardModeResult
   }
 
   override suspend fun openFirstEditableInput(
