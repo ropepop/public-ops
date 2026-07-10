@@ -1423,7 +1423,7 @@ class TicketStreamServiceSourceTest {
     assertTrue(worker.contains("ticketremote_update_control_code_fast_state"))
     assertTrue(worker.contains("isControlCodeFastStatePayload(payload)"))
     assertTrue(source.contains("CONTROL_CODE_REQUEST_DIGITS_REGEX"))
-    assertTrue(source.contains("controlCodeRequestMutex.withLock"))
+    assertTrue(source.contains("controlCodePhoneMutationLane.withOwnership"))
 	    assertTrue(source.contains("sendCachedControlCodeResult(cleanRequestId)"))
 	    assertTrue(source.contains("waitForControlCodeRecoveryWindow(cleanRequestId, phases, startedAtMillis)"))
 	    assertTrue(source.contains("CONTROL_CODE_RECOVERY_QUEUE_TIMEOUT_MILLIS = 20_000L"))
@@ -1522,13 +1522,15 @@ class TicketStreamServiceSourceTest {
     assertFalse(waitForResult.contains("controlExitGeneratedResultFastScreencapProbe("))
     assertTrue(waitForResult.contains("controlCodeRequestRootHierarchy("))
     assertTrue(waitForResult.contains("\"wait_result_raw_ticket_root\""))
-    assertFalse(waitForResult.contains("wait_generated_result_final_root"))
-    assertFalse(waitForResult.contains("control_code_request_result_detected_by_final_root"))
+    assertTrue(waitForResult.contains("wait_generated_result_final_root"))
+    assertTrue(waitForResult.contains("control_code_generated_state_final_root"))
+    assertTrue(waitForResult.contains("control_code_submit_still_open"))
+    assertTrue(waitForResult.contains("control_code_not_generated"))
     assertFalse(waitForResult.contains("requestControlCodeVisualProbe(\"control_code_after_ok_visual\")"))
     assertTrue(waitForResult.contains("requestControlCodeVisualProbe(\"control_code_after_ok_visual_state\")"))
     assertTrue(waitForResult.contains("recentControlCodeVisualProbeAfter(visualProbeStartedAtMillis)"))
     assertTrue(source.contains("CONTROL_CODE_MARKER_RESULT_HIERARCHY"))
-    assertTrue(source.contains("CONTROL_CODE_FAST_RESULT_ROOT_DUMP_TIMEOUT_MILLIS = 2_500L"))
+    assertTrue(source.contains("CONTROL_CODE_FAST_RESULT_ROOT_DUMP_TIMEOUT_MILLIS = 8_000L"))
     assertTrue(source.contains("CONTROL_CODE_FAST_RESULT_TIMEOUT_MILLIS = 18_000L"))
     val fastEnter = source.substringBetween("private suspend fun enterControlCodeDigitsFastForRequest", "private suspend fun tapControlCodeSubmitFastForRequest")
     assertTrue(fastEnter.contains("input tap ${'$'}{transaction.input.x} ${'$'}{transaction.input.y}"))
@@ -1579,7 +1581,7 @@ class TicketStreamServiceSourceTest {
     assertTrue(source.contains("CONTROL_CODE_FAST_POPUP_INPUT_X_FRACTION = 0.50f"))
     assertTrue(source.contains("CONTROL_CODE_FAST_POPUP_INPUT_Y_FRACTION = 0.511f"))
     assertTrue("already-open popup should be reused before any root hierarchy work", source.indexOf("cachedControlCodePopupTargetsForRequest(phases, requestStartedAtMillis)") < source.indexOf("openControlCodePopupImmediateForRequest(phases, requestStartedAtMillis)"))
-    assertTrue(source.contains("CONTROL_CODE_FAST_ROOT_DUMP_TIMEOUT_MILLIS = 600L"))
+    assertTrue(source.contains("CONTROL_CODE_FAST_ROOT_DUMP_TIMEOUT_MILLIS = 8_000L"))
     assertTrue(source.contains("CONTROL_CODE_FAST_ROOT_RETRY_COUNT = 1"))
     assertTrue(source.contains("controlCodeInputActionLooseForHierarchy(hierarchy)"))
     assertFalse("normal control-code submit must not fall back to accessibility clicks", fastSubmit.contains("PhoneAutomationServiceBridge.clickSelectors("))
@@ -1616,7 +1618,7 @@ class TicketStreamServiceSourceTest {
     assertTrue(source.contains("finishGeneratedControlCodeResultFastCleanup("))
     assertTrue(source.contains("delivery.generatedHierarchy"))
     assertFalse("normal request path should not run slow cleanup recovery", source.contains("recoverControlCodeRequestSurface(\"control_code_request_failed_cleanup\")"))
-    assertTrue(source.contains("cleanupPending = !cleanupSucceeded"))
+    assertTrue(source.contains("cleanupPending = true"))
     assertFalse("fast generated-result cleanup should not fall back into slow control-exit cleanup", source.substringBetween("private suspend fun finishGeneratedControlCodeResultFastCleanup", "private suspend fun sendFastGeneratedResultCloseTap").contains("runControlExitCleanup(reason)"))
     assertTrue(source.contains("CONTROL_EXIT_RESULT_CLOSE_Y_FRACTION = 0.568f"))
     assertFalse("normal request path should not schedule hidden soft cleanup recovery", source.contains("scheduleControlExitSoftSettle(\"control_code_request_cleanup_failed\")"))
@@ -1657,67 +1659,63 @@ class TicketStreamServiceSourceTest {
   }
 
   @Test
-  fun fastControlCodePrimaryInputUsesSingleRootMacro() {
+  fun fastControlCodePrimaryInputUsesFreshSingleSubmitTap() {
     val source = ticketStreamServiceSource()
     val fastFlow = source.substringBetween("private suspend fun runFastControlCodeDeliveryForRequest", "private suspend fun prepareViviForControlCodeRequest")
     val combined = source.substringBetween("private suspend fun enterAndSubmitControlCodeDigitsFastForRequest", "private suspend fun enterControlCodeDigitsFastForRequest")
+    val submit = source.substringBetween("private suspend fun tapControlCodeSubmitFastForRequest", "private suspend fun resolveControlCodeSubmitAfterDigitsFastForRequest")
 
     assertTrue(fastFlow.contains("enterAndSubmitControlCodeDigitsFastForRequest(cleanDigits, transaction, phases, requestStartedAtMillis)"))
     assertTrue(
-      "primary path should enter digits and tap OK before the result wait without launching separate root commands for each step",
+      "primary path should enter digits and resolve one current OK tap before the result wait",
       fastFlow.indexOf("enterAndSubmitControlCodeDigitsFastForRequest(cleanDigits, transaction, phases, requestStartedAtMillis)") <
         fastFlow.indexOf("waitForGeneratedControlCodeResultAfterSubmit(")
     )
     assertTrue(combined.contains("control_code_request_type_digits_fast"))
-    assertTrue(combined.contains("control_code_request_submit_button_fast"))
     assertTrue(combined.contains("input tap ${'$'}{transaction.input.x} ${'$'}{transaction.input.y}"))
     assertTrue(combined.contains("val digitKeyEvents = controlCodeDigitKeyEvents(digits)"))
     assertTrue(combined.contains("input keyevent ${'$'}digitKeyEvents"))
     assertFalse(combined.contains("input text ${'$'}digits"))
-    assertTrue(combined.contains("input tap ${'$'}{submit.x} ${'$'}{submit.y}"))
-    assertTrue(combined.contains("resolveControlCodeSubmitAfterDigitsFastForRequest(transaction, phases)"))
     assertTrue(combined.contains("markControlCodeRequestPhase(phases, \"digits_typed\", requestStartedAtMillis)"))
-    assertTrue(combined.contains("markControlCodeRequestPhase(phases, \"ok_tapped\", requestStartedAtMillis)"))
-    assertTrue("digits should be typed before resolving the OK tap target", combined.indexOf("input keyevent ${'$'}digitKeyEvents") < combined.indexOf("resolveControlCodeSubmitAfterDigitsFastForRequest(transaction, phases)"))
+    assertTrue(combined.contains("tapControlCodeSubmitFastForRequest(transaction, digits, phases, requestStartedAtMillis)"))
+    assertTrue("digits should be typed before delegating the OK tap", combined.indexOf("input keyevent ${'$'}digitKeyEvents") < combined.indexOf("tapControlCodeSubmitFastForRequest("))
+    assertTrue(submit.contains("control_code_request_submit_button_fast"))
+    assertTrue(submit.contains("input tap ${'$'}{submit.x} ${'$'}{submit.y}"))
+    assertTrue(submit.contains("resolveControlCodeSubmitAfterDigitsFastForRequest(transaction, phases)"))
+    assertTrue(submit.contains("markControlCodeRequestPhase(phases, \"ok_tapped\", requestStartedAtMillis)"))
+    assertTrue("the current popup target must be resolved before the one OK tap", submit.indexOf("resolveControlCodeSubmitAfterDigitsFastForRequest(transaction, phases)") < submit.indexOf("input tap ${'$'}{submit.x} ${'$'}{submit.y}"))
     assertFalse("combined input/submit macro must not use accessibility", combined.contains("PhoneAutomationServiceBridge.clickSelectors("))
+    assertFalse("submit must use one coordinate tap, not a blind double tap", submit.contains("sleep 0.12"))
   }
 
   @Test
-  fun immediateFreshPopupPathOpensTypesAndSubmitsInOneRootCommand() {
+  fun immediateFreshPopupPathResolvesCurrentTargetAfterOpeningAndTyping() {
     val source = ticketStreamServiceSource()
     val fastFlow = source.substringBetween("private suspend fun runFastControlCodeDeliveryForRequest", "private fun requestFreshControlCodeFrameWatermark")
     val immediate = source.substringBetween("private suspend fun runImmediateControlCodeOpenTypeSubmitForRequest", "private suspend fun openControlCodePopupFastForRequest")
 
     assertTrue(
-      "the known-live ticket path should try the one-command open/type/OK macro before the older two-step popup path",
+      "the known-live ticket path should open and type before the older two-step popup path",
       fastFlow.indexOf("runImmediateControlCodeOpenTypeSubmitForRequest(cleanDigits, phases, requestStartedAtMillis)") <
         fastFlow.indexOf("openControlCodePopupFastForRequest(phases, requestStartedAtMillis)")
     )
-    assertTrue(immediate.contains("control_code_request_open_type_submit_fast"))
+    assertTrue(immediate.contains("control_code_request_open_type_fast"))
     assertTrue(immediate.contains("ticket_macro_input_tap ${'$'}{action.x} ${'$'}{action.y}"))
     assertTrue(immediate.contains("ticket_macro_input_tap ${'$'}{transaction.input.x} ${'$'}{transaction.input.y}"))
     assertTrue(immediate.contains("val digitKeyEvents = controlCodeDigitKeyEvents(digits)"))
     assertTrue(immediate.contains("ticket_macro_input_keyevents ${'$'}digitKeyEvents"))
     assertFalse(immediate.contains("ticket_macro_input_text ${'$'}digits"))
-    assertTrue(immediate.contains("ticket_macro_input_tap ${'$'}{submit.x} ${'$'}{submit.y}"))
     assertTrue(immediate.contains("ticket_macro_panel_sysfs_dark"))
-    assertTrue(immediate.contains("ticket_macro_wait_panel_bursts"))
     assertTrue(immediate.contains("CONTROL_CODE_FAST_PANEL_SLEEP_CLAMP_POST_MILLIS"))
     assertTrue(immediate.contains("control_code_macro_phase"))
     assertTrue(immediate.contains("detail=first_digit_start"))
-    assertTrue(immediate.contains("detail=ok_tap_sent"))
-    assertTrue(
-      "the immediate path should settle after typing before its single OK tap, so the button is enabled without adding any post-OK tail",
-      immediate.indexOf("ticket_macro_input_keyevents ${'$'}digitKeyEvents") <
-        immediate.indexOf("sleep 0.060") &&
-        immediate.indexOf("sleep 0.060") <
-        immediate.indexOf("ticket_macro_input_tap ${'$'}{submit.x} ${'$'}{submit.y}")
-    )
+    assertFalse("the moving popup must not be submitted inside the open/type macro", immediate.contains("ticket_macro_input_tap ${'$'}{submit.x} ${'$'}{submit.y}"))
+    assertTrue(immediate.contains("tapControlCodeSubmitFastForRequest(transaction, digits, phases, requestStartedAtMillis)"))
+    assertTrue(immediate.indexOf("ticket_macro_input_keyevents ${'$'}digitKeyEvents") < immediate.indexOf("tapControlCodeSubmitFastForRequest("))
     assertFalse("freshly opened popup should not spend normal-path time clearing an already-empty field", immediate.contains("KEYCODE_DEL"))
     assertFalse("freshly opened popup should not spend normal-path time moving the cursor before first digit", immediate.contains("KEYCODE_MOVE_END"))
     assertFalse("fast macro should not spawn per-tap brightness bursts inside the already-clamped root command", immediate.contains("ticket_macro_start_panel_burst"))
-    assertFalse("normal immediate path must not keep waiting in the shell after OK before generated-result detection can start", immediate.contains("detail=ok_tap_sent'\n      sleep 0.12"))
-    assertFalse("normal immediate path must not send a trailing second OK tap before generated-result detection", immediate.contains("ticket_macro_input_tap ${'$'}{submit.x} ${'$'}{submit.y}\n    \"\"\".trimIndent()"))
+    assertFalse("normal immediate path must not send an OK tap before fresh popup resolution", immediate.contains("detail=ok_tap_sent"))
   }
 
   @Test
@@ -1821,7 +1819,7 @@ class TicketStreamServiceSourceTest {
     assertTrue("after typing, OK tap should use keyboard-open geometry only when the live popup read is unavailable", resolver.contains("return transaction.keyboardOpenSubmit"))
     assertFalse("after typing, OK tap must not reuse the old one-shot target field", fastSubmit.contains("val submit = targets.submit"))
     assertFalse("after typing, OK tap must not spend time on an impossible sub-second root dump", source.contains("CONTROL_CODE_CURRENT_SUBMIT_ROOT_DUMP_TIMEOUT_MILLIS"))
-    assertTrue("digits must be typed before resolving the final OK target", combinedSubmit.indexOf("input keyevent ${'$'}digitKeyEvents") < combinedSubmit.indexOf("resolveControlCodeSubmitAfterDigitsFastForRequest(transaction, phases)"))
+    assertTrue("digits must be typed before delegating final OK resolution", combinedSubmit.indexOf("input keyevent ${'$'}digitKeyEvents") < combinedSubmit.indexOf("tapControlCodeSubmitFastForRequest(transaction, digits, phases, requestStartedAtMillis)"))
     assertFalse("fast submit must not use the slower Android text-entry path", combinedSubmit.contains("input text ${'$'}digits"))
   }
 
@@ -1831,7 +1829,7 @@ class TicketStreamServiceSourceTest {
     val prepare = source.substringBetween("private suspend fun handlePrepareControlCode", "private suspend fun handleGenerateControlCode")
     val recentPrepare = source.substringBetween("private fun recentControlCodePrepareTicketReady", "private suspend fun handleGenerateControlCode")
 
-    assertFalse("dialog prepare must not hold the submit mutex", prepare.contains("controlCodeRequestMutex.withLock"))
+    assertTrue("synchronous prepare must share the phone mutation lane", prepare.contains("controlCodePhoneMutationLane.withOwnership"))
     assertFalse("dialog prepare must not run the full hardware stream readiness loop", prepare.contains("prepareViviForRootHardwareH264Capture("))
     assertTrue(prepare.contains("recentControlCodePrepareTicketReady(cleanReason)"))
     assertTrue(recentPrepare.contains("viviStateMemory.current()"))
@@ -1841,6 +1839,13 @@ class TicketStreamServiceSourceTest {
     assertTrue(prepare.contains("control_code_prepare_deferred_active_wake"))
     assertTrue(prepare.contains("controlCodePrepareShouldStayNonBlocking(cleanReason)"))
     assertTrue(prepare.contains("control_code_prepare_deferred_non_blocking"))
+    assertTrue("non-blocking prepare must schedule real background proof work", prepare.contains("scheduleControlCodePrepare(cleanReason)"))
+    assertTrue(prepare.contains("controlCodeAutomationCoordinator.schedulePrepare"))
+    assertTrue(prepare.contains("controlCodeAutomationCoordinator.requestClaimed()"))
+    assertTrue(prepare.contains("currentCoroutineContext().ensureActive()"))
+    assertTrue(prepare.contains("recoverTicketDetailForControlCodeRequest("))
+    assertTrue(prepare.contains("reason = \"background_prepare:${'$'}cleanReason\""))
+    assertTrue(prepare.contains("markControlCodeFastReady(\"background_prepare:${'$'}cleanReason\")"))
     assertTrue(prepare.contains("reason == \"dialog_open\""))
     assertTrue(prepare.contains("reason == \"spacetime_prepare_control_code\""))
     assertTrue(prepare.contains("reason == \"immediate_submit_warmup\""))
@@ -1850,6 +1855,11 @@ class TicketStreamServiceSourceTest {
       "browser/immediate prepare must return before the long root dump path",
       prepare.indexOf("controlCodePrepareShouldStayNonBlocking(cleanReason)") <
         prepare.indexOf("CONTROL_CODE_PREPARE_ROOT_DUMP_TIMEOUT_MILLIS")
+    )
+    assertTrue(
+      "non-blocking prepare must return before the synchronous mutex path",
+      prepare.indexOf("controlCodePrepareShouldStayNonBlocking(cleanReason)") <
+        prepare.indexOf("controlCodePhoneMutationLane.withOwnership")
     )
     assertFalse("dialog prepare must not open the phone control-code popup before the request is sent", prepare.contains("openControlCodePopup"))
     assertFalse("dialog prepare must not tap the ViVi control-code button before the request is sent", prepare.contains("controlCodeGeometryTarget("))
@@ -1872,6 +1882,8 @@ class TicketStreamServiceSourceTest {
     assertTrue(source.contains("CONTROL_CODE_POST_SUBMIT_FRAME_SETTLE_MILLIS = 0L"))
     assertTrue("post-submit success must wait for the strict phone-side visual state proof", wait.contains("wait_result_phone_visual_generated_state"))
     assertTrue("post-submit proof must actively ask the H.264 helper for a visual state", wait.contains("requestControlCodeVisualProbe(\"control_code_after_ok_visual_state\")"))
+    assertTrue("a failed visual-probe write must fall through to terminal root diagnosis", wait.contains("if (!rootHardwareH264CaptureEngine.requestControlCodeVisualProbe"))
+    assertTrue(wait.contains("control_code_visual_probe_unavailable"))
     assertTrue("post-submit proof must read the fresh visual state returned by the H.264 helper", wait.contains("recentControlCodeVisualProbeAfter(visualProbeStartedAtMillis)"))
     assertTrue("the entry popup must be a negative state, not a successful result", wait.contains("control_code_visual_popup_still_open"))
     assertTrue("visual generated state may confirm the phone marker", wait.contains("visualProbe.result == \"generated\""))
@@ -1885,7 +1897,7 @@ class TicketStreamServiceSourceTest {
     assertTrue(source.contains("CONTROL_CODE_RAW_TICKET_VISUAL_REJECT_LOG_COUNT = 2L"))
     assertFalse("raw-ticket visual state must not be promoted into generated proof", wait.contains("control_code_request_phone_visual_raw_ticket_after_submit"))
     assertFalse("raw-ticket visual state must not be a browser-capture proof", wait.contains("resultProof = \"phone_visual_raw_ticket_after_submit\""))
-    assertTrue(source.contains("CONTROL_CODE_RAW_TICKET_ROOT_CONFIRM_TIMEOUT_MILLIS = 700L"))
+    assertTrue(source.contains("CONTROL_CODE_RAW_TICKET_ROOT_CONFIRM_TIMEOUT_MILLIS = 8_000L"))
     assertFalse("post-submit result proof must not parse or expose the private generated value", waitBody.contains("strictControlCodeResultValueForHierarchy"))
     assertTrue(wait.contains("confirmGeneratedControlCodeResultForBrowser("))
     assertFalse(rootConfirm.contains("requestControlCodeVisualProbe(\"control_code_result_after_root\")"))
@@ -1959,6 +1971,54 @@ class TicketStreamServiceSourceTest {
     assertFalse("fast cleanup must not root-dump before the first close tap", fastCleanup.substringBefore("runFastNonTouchInput").contains("controlExitHierarchy()"))
     assertFalse("fast cleanup should not take the slow second-confirm path on clean visual proof", fastCleanup.contains("completeVerifiedTicketDetailControlExitCleanup("))
     assertFalse("fast cleanup should not wait on the slow second-confirm delay", fastCleanup.contains("CONTROL_EXIT_SECOND_VERIFY_DELAY_MILLIS"))
+  }
+
+  @Test
+  fun failedAndExceptionCleanupRecoverTicketDetail() {
+    val source = ticketStreamServiceSource()
+    val generate = source.substringBetween("private suspend fun handleGenerateControlCode", "private suspend fun handleGenerateRigasSatiksmeMonthlyTicketQr")
+    val failed = generate.substringBetween("} else if (delivery.cleanupRequired) {", "        } catch (cancelled: CancellationException)")
+    val exception = generate.substringBetween("} catch (error: Throwable) {", "\n\n        if (!resultSent)")
+
+    assertTrue(failed.contains("val fastCleanupSucceeded = returnControlCodeSurfaceToRawTicket("))
+    assertTrue(failed.contains("fastCleanupSucceeded || recoverTicketDetailForControlCodeRequest("))
+    assertTrue(failed.contains("reason = \"control_code_failed_cleanup_recover\""))
+    assertTrue(failed.contains("ControlCodeFailureLifecycle.deliverThenCleanup("))
+    assertTrue(failed.contains("cleanupPending = true"))
+    assertTrue(failed.indexOf("sendControlCodeResult(") < failed.indexOf("returnControlCodeSurfaceToRawTicket("))
+    assertTrue(failed.indexOf("sendControlCodeResult(") < failed.indexOf("recoverTicketDetailForControlCodeRequest("))
+    assertTrue(failed.contains("deferredPrepareReason = \"failed_delivery_cleanup_attention\""))
+    assertTrue(exception.contains("val fastCleanupSucceeded = returnControlCodeSurfaceToRawTicket("))
+    assertTrue(exception.contains("fastCleanupSucceeded || recoverTicketDetailForControlCodeRequest("))
+    assertTrue(exception.contains("reason = \"control_code_exception_cleanup_recover\""))
+    assertTrue(exception.contains("terminalResultAlreadyDelivered = resultWasAlreadyDelivered"))
+    assertTrue(exception.contains("cleanupPending = true"))
+    assertTrue(exception.indexOf("sendControlCodeResult(") < exception.indexOf("returnControlCodeSurfaceToRawTicket("))
+    assertTrue(exception.indexOf("sendControlCodeResult(") < exception.indexOf("recoverTicketDetailForControlCodeRequest("))
+    assertTrue(exception.contains("deferredPrepareReason = \"exception_cleanup_attention\""))
+    assertTrue(generate.contains("deferredPrepareReason?.let(::scheduleControlCodePrepare)"))
+    val generateFinally = generate.substringAfter("    } finally {")
+    assertTrue(
+      "blocked-state recovery must be queued before releasing the request claim",
+      generateFinally.indexOf("deferredPrepareReason?.let(::scheduleControlCodePrepare)") <
+        generateFinally.indexOf("releaseControlCodeAutomationForRequest()")
+    )
+  }
+
+  @Test
+  fun everyScheduledPhoneCleanupUsesTheSharedMutationLaneAndShutdownJoinsPreparation() {
+    val source = ticketStreamServiceSource()
+    val exitCleanup = source.substringBetween("private fun scheduleControlExitCleanup", "private fun scheduleControlCodeSoftCheck")
+    val softCheck = source.substringBetween("private fun scheduleControlCodeSoftCheck", "private suspend fun runControlExitCleanup")
+    val detach = source.substringBetween("private suspend fun noteClientDetached", "private suspend fun stopTicketSession")
+    val stop = source.substringBetween("private suspend fun stopTicketSession", "private fun ticketSessionOpen")
+    val destroy = source.substringBetween("override fun onDestroy()", "private fun startServer()")
+
+    assertTrue(exitCleanup.contains("controlCodePhoneMutationLane.withOwnership"))
+    assertTrue(softCheck.contains("controlCodePhoneMutationLane.withOwnership"))
+    assertTrue(detach.contains("controlCodeAutomationCoordinator.cancelPreparationAndJoin()"))
+    assertTrue(stop.contains("controlCodeAutomationCoordinator.cancelPreparationAndJoin()"))
+    assertTrue(destroy.contains("runBlocking { controlCodeAutomationCoordinator.cancelPreparationAndJoin() }"))
   }
 
   @Test
@@ -2073,30 +2133,42 @@ class TicketStreamServiceSourceTest {
   fun hardwareHelperSupportsControlCodeVisualProbe() {
     val engine = rootHardwareH264CaptureEngineSource()
     val helper = rootHardwareH264CaptureMainSource()
-    val visualProbe = helper.substringBetween("private static String classifyControlCodeVisualState", "private static boolean frameHasControlCodeInputPopup")
+    val classifier = readFirstExisting(
+      Path.of("app/src/main/java/lv/jolkins/pixelorchestrator/app/ticket/TicketControlCodeVisualClassifier.java"),
+      Path.of("src/main/java/lv/jolkins/pixelorchestrator/app/ticket/TicketControlCodeVisualClassifier.java")
+    )
+    val visualProbe = classifier.substringBetween("public static String classify", "private static boolean frameHasControlCodeInputPopup")
 
-    assertTrue(engine.contains("fun requestControlCodeVisualProbe(reason: String)"))
+    assertTrue(engine.contains("fun requestControlCodeVisualProbe(reason: String): Boolean"))
+    assertTrue(engine.contains("return writeHardwareCommand(\"control_code_visual_probe\\n\""))
     assertTrue(engine.contains("fun recentControlCodeVisualProbeAfter(startedAtMillis: Long)"))
     assertTrue(engine.contains("line.startsWith(\"CONTROL_CODE_VISUAL \")"))
     assertTrue(engine.contains("lastControlCodeVisualProbeResult"))
     assertTrue(helper.contains("cmd.equals(\"control_code_visual_probe\")"))
     assertTrue(helper.contains("classifyControlCodeVisualState(source.bitmap, sourceCrop)"))
-    assertTrue("popup state must be rejected before generated-result detection", visualProbe.indexOf("frameHasControlCodeInputPopup(probe)") in 0 until visualProbe.indexOf("frameHasGeneratedControlCodeResultHeader(probe)"))
-    assertTrue("generated-result detection must run before raw-ticket detection", visualProbe.indexOf("frameHasGeneratedControlCodeResultHeader(probe)") in 0 until visualProbe.indexOf("frameHasRawTicketCodeGraphic(probe)"))
-    assertTrue(visualProbe.contains("return \"control_popup\";"))
-    assertTrue(visualProbe.contains("return \"generated\";"))
-    assertTrue(visualProbe.contains("return \"raw_ticket\";"))
-    assertTrue(helper.contains("frameHasControlCodeInputPopup(probe)"))
-    assertTrue(helper.contains("frameHasControlCodePopupOrangeOkButton(probe)"))
-    assertTrue(helper.contains("frameHasGeneratedControlCodeResultHeader(probe)"))
-    assertTrue(helper.contains("frameHasGeneratedControlCodeResultChip(probe)"))
-    assertTrue(helper.contains("redRatio >= 0.24"))
-    assertTrue(helper.contains("label.lightRatio >= 0.48"))
-    assertTrue(helper.contains("chipRows >= 3"))
-    assertTrue(helper.contains("rowDark >= 30"))
-    assertTrue(helper.contains("darkRatio >= 0.58"))
-    assertTrue(helper.contains("lightRatio <= 0.42"))
-    assertTrue(helper.contains("contrast >= 60.0"))
+    assertTrue(helper.contains("probe.getPixels("))
+    assertTrue(helper.contains("TicketControlCodeVisualClassifier.classify(pixels)"))
+    assertFalse("production thresholds must live in the JVM-testable classifier", helper.contains("redRatio >= 0.24"))
+    assertFalse("the classifier must remain independent from Android", classifier.contains("android.graphics"))
+    assertFalse("the classifier must consume sanitized pixels rather than Android bitmaps", classifier.contains("Bitmap"))
+    assertTrue("popup state must be rejected before generated-result detection", visualProbe.indexOf("frameHasControlCodeInputPopup(pixels)") in 0 until visualProbe.indexOf("frameHasGeneratedControlCodeResultHeader(pixels)"))
+    assertTrue("generated-result detection must run before raw-ticket detection", visualProbe.indexOf("frameHasGeneratedControlCodeResultHeader(pixels)") in 0 until visualProbe.indexOf("frameHasRawTicketCodeGraphic(pixels)"))
+    assertTrue(visualProbe.contains("return CONTROL_POPUP;"))
+    assertTrue(visualProbe.contains("return GENERATED;"))
+    assertTrue(visualProbe.contains("return RAW_TICKET;"))
+    assertTrue(classifier.contains("frameHasControlCodePopupOrangeOkButton(pixels)"))
+    assertTrue(classifier.contains("frameHasShiftedControlCodePopupOrangeOkButton(pixels)"))
+    assertTrue(classifier.contains("VisualStats shiftedDialog = visualStats(pixels, 8, 16, 40, 30)"))
+    assertTrue(classifier.contains("VisualStats shiftedInputLine = visualStats(pixels, 13, 21, 36, 25)"))
+    assertTrue(classifier.contains("frameHasGeneratedControlCodeResultHeader(pixels)"))
+    assertTrue(classifier.contains("frameHasGeneratedControlCodeResultChip(pixels)"))
+    assertTrue(classifier.contains("redRatio >= 0.24"))
+    assertTrue(classifier.contains("label.lightRatio >= 0.48"))
+    assertTrue(classifier.contains("chipRows >= 3"))
+    assertTrue(classifier.contains("rowDark >= 30"))
+    assertTrue(classifier.contains("darkRatio >= 0.58"))
+    assertTrue(classifier.contains("lightRatio <= 0.42"))
+    assertTrue(classifier.contains("contrast >= 60.0"))
     assertTrue(helper.contains("CONTROL_CODE_VISUAL result=generated"))
     assertTrue(helper.contains("CONTROL_CODE_VISUAL result=\" + state"))
   }
@@ -2599,7 +2671,7 @@ class TicketStreamServiceSourceTest {
     assertFalse("wake command should not wait on dismiss-keyguard in the fast path", wake.contains("wm dismiss-keyguard"))
     assertFalse("wake command should stay minimal and leave shade collapse to launch/prep", wake.contains("cmd statusbar collapse"))
     assertTrue(source.contains("private const val TICKET_WAKE_FAST_INITIAL_TIMEOUT_MILLIS = 0L"))
-    assertTrue(source.contains("private const val TICKET_WAKE_FAST_POST_LAUNCH_TIMEOUT_MILLIS = 600L"))
+    assertTrue(source.contains("private const val TICKET_WAKE_FAST_POST_LAUNCH_TIMEOUT_MILLIS = 8_000L"))
     assertTrue(
       "wrapped wake key/launch commands were observed taking 608-2011ms after long pause; the wake command timeout must include that cushion instead of killing the wake root worker",
       source.contains("private const val TICKET_WAKE_COMMAND_TIMEOUT_MILLIS = 3_000L")
@@ -3319,7 +3391,7 @@ class TicketStreamServiceSourceTest {
     val operation = rigasSatiksmeMonthlyTicketOperationSource()
     val flowFailure = operation.substringBetween("if (!flow.ok) {", "    }\n\n    val imageBytes = captureImage")
     val imageFailure = operation.substringBetween("if (imageBytes == null || imageBytes.isEmpty()) {", "    }\n\n    markPhase")
-    val failureReturn = rsFlow.substringBetween("if (!outcome.ok) {", "return@withLock\n        }")
+    val failureReturn = rsFlow.substringBetween("if (!outcome.ok) {", "return@withOwnership\n        }")
 
     assertTrue(flowFailure.contains("cleanupRequired = true"))
     assertTrue(imageFailure.contains("cleanupRequired = true"))
@@ -3328,8 +3400,9 @@ class TicketStreamServiceSourceTest {
       failureReturn.indexOf("sendControlCodeResult(") < failureReturn.indexOf("pendingImmediateCleanup")
     )
     assertTrue(
-      "RS immediate cleanup should run only after leaving the request mutex",
-      rsFlow.indexOf("} finally {\n      protectedControlClients.remove(replyClient)") < rsFlow.indexOf("returnRigasSatiksmeMonthlyTicketFlowToViviTicket(")
+      "RS immediate cleanup must preserve exclusive phone ownership after result delivery",
+      failureReturn.indexOf("sendControlCodeResult(") >= 0 &&
+        failureReturn.indexOf("completeRigasSatiksmeImmediateCleanup(") > failureReturn.indexOf("sendControlCodeResult(")
     )
   }
 
@@ -3342,12 +3415,13 @@ class TicketStreamServiceSourceTest {
     assertTrue("Broker RS queue hints must be parsed from generate_control_code commands", commandParser.contains("rsQueueHint"))
     assertTrue("RS handler must receive queue context for batch cleanup decisions", handler.contains("queueHint: RigasSatiksmeQueueHint"))
     assertTrue("Queued RS work should schedule idle cleanup instead of blocking the next request on immediate ViVi return", handler.contains("shouldDeferRigasSatiksmeReturnCleanup(queueHint"))
-    assertTrue("Immediate cleanup should run after leaving controlCodeRequestMutex, not inside the hot result path", handler.contains("pendingImmediateCleanup"))
+    assertTrue("Immediate cleanup must stay in the owned phone lane", handler.contains("completeRigasSatiksmeImmediateCleanup(cleanup)"))
     val deferDecision = source.substringBetween("private fun shouldDeferRigasSatiksmeReturnCleanup", "private fun rigasSatiksmeFailureRequiresImmediateCleanup")
     assertTrue("Ticket priority should still force an immediate return to ViVi", deferDecision.contains("queueHint.ticketPriorityActive"))
     assertFalse("Non-critical RS failures should defer cleanup even when later Telegram jobs arrived after the command hint was sent", deferDecision.contains("pendingAfterThis <= 0"))
-    val mutexBody = handler.substringBetween("controlCodeRequestMutex.withLock {", "} finally")
-    assertFalse("Slow ViVi return cleanup must not execute while holding the RS request mutex", mutexBody.contains("returnRigasSatiksmeMonthlyTicketFlowToViviTicket("))
+    val mutexBody = handler.substringBetween("controlCodePhoneMutationLane.withOwnership {", "} finally")
+    assertTrue("Required immediate cleanup must complete before releasing the RS request mutex", mutexBody.contains("completeRigasSatiksmeImmediateCleanup(cleanup)"))
+    assertTrue("Queued non-critical cleanup should remain deferred", mutexBody.contains("scheduleRigasSatiksmeReturnCleanupAfterIdle("))
   }
 
   @Test
@@ -3525,11 +3599,11 @@ class TicketStreamServiceSourceTest {
     assertTrue(
       "duplicate requests must be handled before taking the control-code mutex and running phone input",
       handler.indexOf("replayCachedControlCodeStateEvent(replyClient, cleanRequestId)") <
-        handler.indexOf("controlCodeRequestMutex.withLock")
+        handler.indexOf("controlCodePhoneMutationLane.withOwnership")
     )
     assertTrue(
       "queued duplicates must be checked again after the mutex wait",
-      handler.indexOf("controlCodeRequestMutex.withLock") <
+      handler.indexOf("controlCodePhoneMutationLane.withOwnership") <
         handler.lastIndexOf("replayCachedControlCodeStateEvent(replyClient, cleanRequestId)")
     )
     assertTrue(sender.contains("rememberControlCodeStateEvent(requestId, ticketState, message)"))

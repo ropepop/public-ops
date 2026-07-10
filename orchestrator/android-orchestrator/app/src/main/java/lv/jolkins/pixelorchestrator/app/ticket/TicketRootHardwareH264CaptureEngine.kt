@@ -248,10 +248,10 @@ class TicketRootHardwareH264CaptureEngine(
     }
   }
 
-  fun requestControlCodeVisualProbe(reason: String) {
+  fun requestControlCodeVisualProbe(reason: String): Boolean {
     lastControlCodeVisualProbeResult = "requested"
     lastControlCodeVisualProbeReason = reason
-    writeHardwareCommand("control_code_visual_probe\n", "control_code_visual_probe", reason)
+    return writeHardwareCommand("control_code_visual_probe\n", "control_code_visual_probe", reason)
   }
 
   fun recentControlCodeVisualProbeAfter(startedAtMillis: Long): TicketControlCodeVisualProbe? {

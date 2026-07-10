@@ -1,5 +1,6 @@
 package lv.jolkins.pixelorchestrator.app.ticket;
 
+import android.annotation.TargetApi;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -40,8 +41,6 @@ public final class TicketRootHardwareH264CaptureMain {
   private static final int VISIBILITY_SAMPLE_WIDTH = 12;
   private static final int VISIBILITY_SAMPLE_HEIGHT = 20;
   private static final long VISIBILITY_PROBE_INTERVAL_MILLIS = 2_000L;
-  private static final int CONTROL_CODE_VISUAL_SAMPLE_WIDTH = 48;
-  private static final int CONTROL_CODE_VISUAL_SAMPLE_HEIGHT = 72;
   private static final long CONTROL_CODE_VISUAL_PROBE_MILLIS = 2_500L;
   private static final long CONTROL_CODE_VISUAL_GENERATED_HOLD_MILLIS = 1_200L;
   private static final long CONTROL_CODE_VISUAL_REPORT_INTERVAL_MILLIS = 150L;
@@ -491,7 +490,11 @@ public final class TicketRootHardwareH264CaptureMain {
   private static String classifyControlCodeVisualState(Bitmap source, Rect sourceCrop) {
     Bitmap readableSource = source;
     boolean copiedSource = false;
-    Bitmap probe = Bitmap.createBitmap(CONTROL_CODE_VISUAL_SAMPLE_WIDTH, CONTROL_CODE_VISUAL_SAMPLE_HEIGHT, Bitmap.Config.ARGB_8888);
+    Bitmap probe = Bitmap.createBitmap(
+      TicketControlCodeVisualClassifier.SAMPLE_WIDTH,
+      TicketControlCodeVisualClassifier.SAMPLE_HEIGHT,
+      Bitmap.Config.ARGB_8888
+    );
     try {
       if (source.getConfig() == Bitmap.Config.HARDWARE) {
         readableSource = source.copy(Bitmap.Config.ARGB_8888, false);
@@ -502,183 +505,29 @@ public final class TicketRootHardwareH264CaptureMain {
       paint.setFilterBitmap(false);
       paint.setDither(false);
       canvas.drawColor(Color.BLACK);
-      canvas.drawBitmap(readableSource, sourceCrop, new Rect(0, 0, CONTROL_CODE_VISUAL_SAMPLE_WIDTH, CONTROL_CODE_VISUAL_SAMPLE_HEIGHT), paint);
-
-      if (frameHasControlCodeInputPopup(probe)) {
-        return "control_popup";
-      }
-      if (frameHasGeneratedControlCodeResultHeader(probe) || frameHasGeneratedControlCodeResultChip(probe)) {
-        return "generated";
-      }
-      if (frameHasRawTicketCodeGraphic(probe)) {
-        return "raw_ticket";
-      }
-      return "unknown";
+      canvas.drawBitmap(
+        readableSource,
+        sourceCrop,
+        new Rect(0, 0, TicketControlCodeVisualClassifier.SAMPLE_WIDTH, TicketControlCodeVisualClassifier.SAMPLE_HEIGHT),
+        paint
+      );
+      int[] pixels = new int[TicketControlCodeVisualClassifier.SAMPLE_WIDTH * TicketControlCodeVisualClassifier.SAMPLE_HEIGHT];
+      probe.getPixels(
+        pixels,
+        0,
+        TicketControlCodeVisualClassifier.SAMPLE_WIDTH,
+        0,
+        0,
+        TicketControlCodeVisualClassifier.SAMPLE_WIDTH,
+        TicketControlCodeVisualClassifier.SAMPLE_HEIGHT
+      );
+      return TicketControlCodeVisualClassifier.classify(pixels);
     } finally {
       probe.recycle();
       if (copiedSource && readableSource != null) {
         readableSource.recycle();
       }
     }
-  }
-
-  private static boolean frameHasControlCodeInputPopup(Bitmap probe) {
-    VisualStats dialog = visualStats(probe, 8, 30, 40, 45);
-    VisualStats inputLine = visualStats(probe, 13, 38, 36, 41);
-    boolean dialogVisible = dialog.mean >= 125.0 &&
-      dialog.lightRatio >= 0.46 &&
-      dialog.darkRatio <= 0.28 &&
-      dialog.contrast <= 95.0;
-    boolean inputLineVisible = inputLine.darkRatio >= 0.08 &&
-      inputLine.contrast >= 22.0;
-    return dialogVisible && (frameHasControlCodePopupOrangeOkButton(probe) || inputLineVisible);
-  }
-
-  private static boolean frameHasControlCodePopupOrangeOkButton(Bitmap probe) {
-    int sampled = 0;
-    int orange = 0;
-    for (int y = 39; y < 44; y++) {
-      for (int x = 31; x < 42; x++) {
-        int pixel = probe.getPixel(x, y);
-        int red = (pixel >> 16) & 0xff;
-        int green = (pixel >> 8) & 0xff;
-        int blue = pixel & 0xff;
-        if (red >= 155 && green >= 80 && green <= 190 && blue <= 95 && red - green >= 20 && green - blue >= 25) {
-          orange += 1;
-        }
-        sampled += 1;
-      }
-    }
-    return sampled > 0 && orange / (double) sampled >= 0.08;
-  }
-
-  private static boolean frameHasGeneratedControlCodeResultHeader(Bitmap probe) {
-    VisualStats label = visualStats(probe, 2, 2, 19, 7);
-    VisualStats topBand = visualStats(probe, 0, 0, CONTROL_CODE_VISUAL_SAMPLE_WIDTH, 10);
-    int redSamples = 0;
-    int redPixels = 0;
-    for (int y = 8; y < 15; y++) {
-      for (int x = 1; x < CONTROL_CODE_VISUAL_SAMPLE_WIDTH - 1; x++) {
-        int pixel = probe.getPixel(x, y);
-        int red = (pixel >> 16) & 0xff;
-        int green = (pixel >> 8) & 0xff;
-        int blue = pixel & 0xff;
-        if (red >= 135 && red - green >= 25 && red - blue >= 35 && green <= 110 && blue <= 115) {
-          redPixels += 1;
-        }
-        redSamples += 1;
-      }
-    }
-    double redRatio = redSamples == 0 ? 0.0 : redPixels / (double) redSamples;
-    boolean labelPillVisible = label.mean >= 150.0 &&
-      label.lightRatio >= 0.48 &&
-      label.darkRatio <= 0.34 &&
-      label.contrast <= 115.0;
-    boolean generatedHeaderShape = topBand.lightRatio >= 0.10 &&
-      topBand.darkRatio >= 0.10 &&
-      redRatio >= 0.24;
-    return labelPillVisible && generatedHeaderShape;
-  }
-
-  private static boolean frameHasGeneratedControlCodeResultChip(Bitmap probe) {
-    int sampled = 0;
-    int dark = 0;
-    int light = 0;
-    long sum = 0L;
-    long sumSquares = 0L;
-    int chipRows = 0;
-    for (int y = 36; y < 40; y++) {
-      int rowDark = 0;
-      for (int x = 7; x < CONTROL_CODE_VISUAL_SAMPLE_WIDTH - 7; x++) {
-        int luminance = luminance(probe.getPixel(x, y));
-        sum += luminance;
-        sumSquares += (long) luminance * luminance;
-        if (luminance <= 80) {
-          dark += 1;
-          rowDark += 1;
-        }
-        if (luminance >= 175) {
-          light += 1;
-        }
-        sampled += 1;
-      }
-      if (rowDark >= 30) {
-        chipRows += 1;
-      }
-    }
-    if (sampled == 0) {
-      return false;
-    }
-    double mean = sum / (double) sampled;
-    double variance = (sumSquares / (double) sampled) - (mean * mean);
-    double contrast = Math.sqrt(Math.max(0.0, variance));
-    double darkRatio = dark / (double) sampled;
-    double lightRatio = light / (double) sampled;
-    return darkRatio >= 0.58 &&
-      lightRatio <= 0.42 &&
-      contrast >= 60.0 &&
-      chipRows >= 3;
-  }
-
-  private static boolean frameHasRawTicketCodeGraphic(Bitmap probe) {
-    VisualStats code = visualStats(probe, 8, 14, 40, 34);
-    return code.darkRatio >= 0.14 &&
-      code.lightRatio >= 0.18 &&
-      code.contrast >= 45.0;
-  }
-
-  private static VisualStats visualStats(Bitmap probe, int left, int top, int right, int bottom) {
-    int sampled = 0;
-    int dark = 0;
-    int light = 0;
-    long sum = 0L;
-    long sumSquares = 0L;
-    for (int y = Math.max(0, top); y < Math.min(CONTROL_CODE_VISUAL_SAMPLE_HEIGHT, bottom); y++) {
-      for (int x = Math.max(0, left); x < Math.min(CONTROL_CODE_VISUAL_SAMPLE_WIDTH, right); x++) {
-        int luminance = luminance(probe.getPixel(x, y));
-        sum += luminance;
-        sumSquares += (long) luminance * luminance;
-        if (luminance <= 80) {
-          dark += 1;
-        }
-        if (luminance >= 175) {
-          light += 1;
-        }
-        sampled += 1;
-      }
-    }
-    if (sampled == 0) {
-      return new VisualStats(0.0, 0.0, 0.0, 0.0);
-    }
-    double mean = sum / (double) sampled;
-    double variance = (sumSquares / (double) sampled) - (mean * mean);
-    return new VisualStats(
-      mean,
-      Math.sqrt(Math.max(0.0, variance)),
-      dark / (double) sampled,
-      light / (double) sampled
-    );
-  }
-
-  private static final class VisualStats {
-    final double mean;
-    final double contrast;
-    final double darkRatio;
-    final double lightRatio;
-
-    VisualStats(double mean, double contrast, double darkRatio, double lightRatio) {
-      this.mean = mean;
-      this.contrast = contrast;
-      this.darkRatio = darkRatio;
-      this.lightRatio = lightRatio;
-    }
-  }
-
-  private static int luminance(int pixel) {
-    int red = (pixel >> 16) & 0xff;
-    int green = (pixel >> 8) & 0xff;
-    int blue = pixel & 0xff;
-    return (red * 299 + green * 587 + blue * 114) / 1000;
   }
 
   private static String safeDiagnosticValue(String value) {
@@ -843,6 +692,7 @@ public final class TicketRootHardwareH264CaptureMain {
     }
   }
 
+  @TargetApi(31)
   private static final class SecureScreenCapture implements SurfaceCapture {
     private final Method capture;
     private final Method getHardwareBuffer;
