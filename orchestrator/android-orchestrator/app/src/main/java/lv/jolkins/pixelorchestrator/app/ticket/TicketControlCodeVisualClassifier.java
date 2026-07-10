@@ -46,19 +46,7 @@ public final class TicketControlCodeVisualClassifier {
    * cleanup entry point keeps that recovery contract explicit.</p>
    */
   public static String classifyForCleanup(int[] pixels) {
-    if (pixels == null || pixels.length != SAMPLE_WIDTH * SAMPLE_HEIGHT) {
-      return UNKNOWN;
-    }
-    if (frameHasControlCodeInputPopup(pixels)) {
-      return CONTROL_POPUP;
-    }
-    if (frameHasGeneratedControlCodeResultChip(pixels)) {
-      return GENERATED;
-    }
-    if (frameHasRawTicketCodeGraphic(pixels)) {
-      return RAW_TICKET;
-    }
-    return UNKNOWN;
+    return classify(pixels);
   }
 
   /**
@@ -197,15 +185,6 @@ public final class TicketControlCodeVisualClassifier {
       (shiftedDialogVisible && (frameHasShiftedControlCodePopupOrangeOkButton(pixels) || shiftedInputLineVisible));
   }
 
-  private static boolean frameHasKeyboardReadyControlCodePopup(int[] pixels) {
-    VisualStats shiftedDialog = visualStats(pixels, 8, 16, 40, 30);
-    boolean shiftedDialogVisible = shiftedDialog.mean >= 125.0 &&
-      shiftedDialog.lightRatio >= 0.46 &&
-      shiftedDialog.darkRatio <= 0.28 &&
-      shiftedDialog.contrast <= 95.0;
-    return shiftedDialogVisible && frameHasShiftedControlCodePopupOrangeOkButton(pixels);
-  }
-
   private static boolean frameHasControlCodePopupOrangeOkButton(int[] pixels) {
     return frameHasOrangeControlCodePopupButton(pixels, 39, 44);
   }
@@ -233,47 +212,18 @@ public final class TicketControlCodeVisualClassifier {
   }
 
   private static boolean frameHasGeneratedControlCodeResultChip(int[] pixels) {
-    if (!frameHasTicketDetailBase(pixels)) {
-      return false;
-    }
-    int sampled = 0;
-    int dark = 0;
-    int light = 0;
-    long sum = 0L;
-    long sumSquares = 0L;
+    if (!frameHasTicketDetailBase(pixels)) return false;
+    VisualStats chip = visualStats(pixels, 7, 36, SAMPLE_WIDTH - 7, 40);
     int chipRows = 0;
     for (int y = 36; y < 40; y++) {
       int rowDark = 0;
       for (int x = 7; x < SAMPLE_WIDTH - 7; x++) {
-        int luminance = luminance(pixelAt(pixels, x, y));
-        sum += luminance;
-        sumSquares += (long) luminance * luminance;
-        if (luminance <= 80) {
-          dark += 1;
-          rowDark += 1;
-        }
-        if (luminance >= 175) {
-          light += 1;
-        }
-        sampled += 1;
+        if (luminance(pixelAt(pixels, x, y)) <= 80) rowDark++;
       }
-      if (rowDark >= 30) {
-        chipRows += 1;
-      }
+      if (rowDark >= 30) chipRows++;
     }
-    if (sampled == 0) {
-      return false;
-    }
-    double mean = sum / (double) sampled;
-    double variance = (sumSquares / (double) sampled) - (mean * mean);
-    double contrast = Math.sqrt(Math.max(0.0, variance));
-    double darkRatio = dark / (double) sampled;
-    double lightRatio = light / (double) sampled;
-    return darkRatio >= 0.58 &&
-      lightRatio >= 0.02 &&
-      lightRatio <= 0.42 &&
-      contrast >= 25.0 &&
-      chipRows >= 3;
+    return chip.darkRatio >= 0.58 && chip.lightRatio >= 0.02 &&
+      chip.lightRatio <= 0.42 && chip.contrast >= 25.0 && chipRows >= 3;
   }
 
   private static boolean frameHasRawTicketCodeGraphic(int[] pixels) {

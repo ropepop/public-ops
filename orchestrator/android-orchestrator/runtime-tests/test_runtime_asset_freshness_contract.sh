@@ -27,8 +27,8 @@ if ! printf '%s\n' "${specs}" | rg -Fq '/data/local/pixel-stack/templates/vpn/pi
   exit 1
 fi
 
-if ! printf '%s\n' "${specs}" | rg -Fq '/data/local/pixel-stack/templates/ticket/ticket-web-tunnel-service-loop.sh'; then
-  echo "FAIL: readiness scope is missing Ticket runtime asset checks" >&2
+if printf '%s\n' "${specs}" | rg -Fq 'ticket-web-tunnel-service-loop'; then
+  echo "FAIL: retired Pixel-owned Ticket tunnel is still in runtime asset checks" >&2
   exit 1
 fi
 
@@ -59,6 +59,10 @@ if ! printf '%s\n' "${ticket_specs}" | rg -Fq '/data/local/pixel-stack/bin/pixel
 fi
 if ! printf '%s\n' "${ticket_specs}" | rg -Fq '/data/local/pixel-stack/bin/pixel-ticket-health.sh'; then
   echo "FAIL: ticket_screen scope is missing ticket health entrypoint checks" >&2
+  exit 1
+fi
+if ! printf '%s\n' "${ticket_specs}" | rg -Fq '/data/local/pixel-stack/bin/pixel-ticket-lifecycle-lock.sh'; then
+  echo "FAIL: ticket_screen scope is missing lifecycle lock helper checks" >&2
   exit 1
 fi
 

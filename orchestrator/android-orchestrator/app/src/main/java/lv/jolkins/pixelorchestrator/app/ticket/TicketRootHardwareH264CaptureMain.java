@@ -725,15 +725,6 @@ public final class TicketRootHardwareH264CaptureMain {
     return fallback;
   }
 
-  private static long longArg(String[] args, String name, long fallback) {
-    for (int i = 0; i + 1 < args.length; i++) {
-      if (name.equals(args[i])) {
-        return Long.parseLong(args[i + 1]);
-      }
-    }
-    return fallback;
-  }
-
   private static long parseLong(String value, long fallback) {
     try {
       return Long.parseLong(value);

@@ -92,7 +92,7 @@ The module registry and module manifests are the source of truth for ownership. 
 | `satiksme_bot` | `workloads/satiksme-bot` | rooted service | `artifact_release` | Uses immutable releases under `/apps/satiksme-bot/releases`. |
 | `site_notifier` | `workloads/site-notifications` | rooted service | `artifact_release` | Uses immutable releases under `/apps/site-notifications/releases`. |
 | `subscription_bot` | `workloads/subscription-bot` | rooted service | `artifact_release` | Uses immutable releases under `/apps/subscription-bot/releases`. |
-| `ticket_screen` | `workloads/ticket-screen` | rooted service | `job` | Pixel-side ticket stream and tunnel entrypoints; durable auto-start is controlled by the Android ticket service toggle. |
+| `ticket_screen` | `workloads/ticket-screen` | rooted service | `job` | Private Pixel-side Ticket health, session, and video interfaces; durable auto-start is controlled by the Android ticket service toggle. |
 
 Derived components must not be redeployed as if they were independent owners. New app-style services must own a dedicated runtime root and should use immutable releases with a `current` pointer.
 

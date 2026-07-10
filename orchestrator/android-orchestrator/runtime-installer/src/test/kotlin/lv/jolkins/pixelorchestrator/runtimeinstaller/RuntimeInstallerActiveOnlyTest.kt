@@ -25,10 +25,10 @@ class RuntimeInstallerActiveOnlyTest {
     listOf(
       "/templates/ssh/pixel-ssh-launch.sh",
       "/templates/vpn/pixel-vpn-launch.sh",
-      "/templates/ticket/ticket-web-tunnel-service-loop.sh",
       "/bin/pixel-management-health.sh",
       "/bin/pixel-runtime-cleanup.sh",
       "/bin/pixel-ticket-health.sh",
+      "/bin/pixel-ticket-lifecycle-lock.sh",
       "/bin/pixel-ticket-root-keyboard"
     ).forEach { expected -> assertTrue(commands.contains(expected), "missing active asset $expected") }
     listOf("adguardhome", "pixel-dns", "train-bot", "satiksme", "notifier", "subscription").forEach { retired ->
@@ -45,6 +45,7 @@ class RuntimeInstallerActiveOnlyTest {
     val commands = root.commands.joinToString("\n")
 
     assertTrue(result.success)
+    assertTrue(commands.contains("/bin/pixel-ticket-lifecycle-lock.sh"))
     assertTrue(commands.contains("/bin/pixel-ticket-root-keyboard"))
     assertTrue(commands.contains("chmod 0755"))
     assertFalse(commands.contains("/templates/ssh/"))
@@ -112,7 +113,6 @@ class RuntimeInstallerActiveOnlyTest {
         "runtime/templates/ssh/pixel-ssh-service-loop.sh",
         "runtime/templates/vpn/pixel-vpn-launch.sh",
         "runtime/templates/vpn/pixel-vpn-service-loop.sh",
-        "runtime/templates/ticket/ticket-web-tunnel-service-loop.sh",
         "runtime/entrypoints/pixel-ssh-start.sh",
         "runtime/entrypoints/pixel-ssh-stop.sh",
         "runtime/entrypoints/pixel-vpn-start.sh",
@@ -122,7 +122,8 @@ class RuntimeInstallerActiveOnlyTest {
         "runtime/entrypoints/pixel-runtime-cleanup.sh",
         "runtime/entrypoints/pixel-ticket-start.sh",
         "runtime/entrypoints/pixel-ticket-stop.sh",
-        "runtime/entrypoints/pixel-ticket-health.sh"
+        "runtime/entrypoints/pixel-ticket-health.sh",
+        "runtime/entrypoints/pixel-ticket-lifecycle-lock.sh"
       ).forEach { put(it, "#!/system/bin/sh\n".toByteArray()) }
     }
 

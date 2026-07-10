@@ -747,24 +747,6 @@ class TicketRootHardwareH264CaptureEngine(
     lastControlCodeBurstAtMillis = 0L
   }
 
-  private suspend fun reconcileStaleCaptureProcessesBeforeStart(): HardwareProcessCounts {
-    val before = countMatchingProcesses()
-    updateProcessCounts(before, expectedEncoderProcesses = 0)
-    if (before.encoderProcessCount == 0) {
-      lastCaptureCleanupResult = "start_cleanup_ok:${before.summary()}"
-      return before
-    }
-    cleanupMatchingProcesses()
-    val after = countMatchingProcesses()
-    updateProcessCounts(after, expectedEncoderProcesses = 0)
-    lastCaptureCleanupResult = if (after.encoderProcessCount == 0) {
-      "start_cleanup_ok:before=${before.summary()} after=${after.summary()}"
-    } else {
-      "capture_start_refused_stale_processes:before=${before.summary()} after=${after.summary()}"
-    }
-    return after
-  }
-
   private fun schedulePostStartProcessSanityCheck() {
     scope.launch(Dispatchers.IO) {
       delay(POST_START_PROCESS_SANITY_DELAY_MILLIS)

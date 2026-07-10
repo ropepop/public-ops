@@ -3,25 +3,40 @@ package lv.jolkins.pixelorchestrator.app
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RuntimeEntrypointSpeedSourceTest {
   @Test
-  fun ticketTunnelHasSingleInstanceOwnershipAndSignalCleanup() {
-    val source = template("ticket/ticket-web-tunnel-service-loop.sh")
-    assertTrue(source.contains("LOCK_DIR"))
-    assertTrue(source.contains("acquire_lock"))
-    assertTrue(source.contains("trap cleanup EXIT"))
-    assertTrue(source.contains("trap handle_shutdown HUP INT TERM"))
-    assertTrue(source.contains("TICKET_SCREEN_TUNNEL_START_GRACE_SEC:=0.2"))
+  fun ticketStartOwnsOnlyThePrivateLocalRuntime() {
+    val source = source("app/src/main/assets/runtime/entrypoints/pixel-ticket-start.sh")
+    assertTrue(source.contains("pixel-ticket-health.sh"))
+    assertTrue(source.contains("lv.jolkins.pixelorchestrator.action.TICKET_START_SERVER"))
+    assertTrue(source.contains("wait_ready"))
+    assertTrue(source.contains("pixel-ticket-lifecycle-lock.sh"))
+    assertTrue(source.contains("ticket_lock_acquire \"${'$'}LOCK\""))
+    assertFalse(source.contains("rm -rf \"${'$'}LOCK\""))
+    assertFalse(source.contains("cloudflared"))
+    assertFalse(source.contains("ticket-web-tunnel"))
   }
 
-  private fun template(name: String): String = source("app/src/main/assets/runtime/templates/$name")
+  @Test
+  fun ticketStopRecoversOnlyOwnerCheckedStaleLocks() {
+    val source = source("app/src/main/assets/runtime/entrypoints/pixel-ticket-stop.sh")
+    val lock = source("app/src/main/assets/runtime/entrypoints/pixel-ticket-lifecycle-lock.sh")
+    assertTrue(source.contains("ticket_lock_acquire \"${'$'}LOCK\""))
+    assertTrue(lock.contains("TICKET_LOCK_OWNER=\"${'$'}{TICKET_LOCK_DIR}/owner.pid\""))
+    assertTrue(lock.contains("ticket_lock_owner_active"))
+    assertTrue(lock.contains("kill -0 \"${'$'}owner\""))
+    assertTrue(lock.contains("rmdir \"${'$'}TICKET_LOCK_DIR\""))
+    assertFalse(source.contains("rm -rf \"${'$'}LOCK\""))
+    assertFalse(lock.contains("rm -rf"))
+  }
 
   private fun source(relative: String): String {
     val roots = listOf(Path.of(relative), Path.of("../$relative"), Path.of("../../$relative"))
-    val path = roots.firstOrNull { Files.exists(it) } ?: error("Missing source file for $relative")
+    val path = roots.firstOrNull(Files::exists) ?: error("Missing source file for $relative")
     return String(Files.readAllBytes(path), StandardCharsets.UTF_8)
   }
 }

@@ -405,7 +405,12 @@ class RuntimeInstaller(
         installTemplateGroups(assets, listOf("ticket"))
         installOrchestratorEntrypoints(
           assets,
-          orchestratorEntrypoints("pixel-ticket-start.sh", "pixel-ticket-stop.sh", "pixel-ticket-health.sh")
+          orchestratorEntrypoints(
+            "pixel-ticket-start.sh",
+            "pixel-ticket-stop.sh",
+            "pixel-ticket-health.sh",
+            "pixel-ticket-lifecycle-lock.sh"
+          )
         )
         installTicketRootKeyboard(assets)
       }
@@ -451,7 +456,8 @@ class RuntimeInstaller(
       "runtime/entrypoints/pixel-runtime-cleanup.sh" to "${StackPaths.BIN}/pixel-runtime-cleanup.sh",
       "runtime/entrypoints/pixel-ticket-start.sh" to "${StackPaths.BIN}/pixel-ticket-start.sh",
       "runtime/entrypoints/pixel-ticket-stop.sh" to "${StackPaths.BIN}/pixel-ticket-stop.sh",
-      "runtime/entrypoints/pixel-ticket-health.sh" to "${StackPaths.BIN}/pixel-ticket-health.sh"
+      "runtime/entrypoints/pixel-ticket-health.sh" to "${StackPaths.BIN}/pixel-ticket-health.sh",
+      "runtime/entrypoints/pixel-ticket-lifecycle-lock.sh" to "${StackPaths.BIN}/pixel-ticket-lifecycle-lock.sh"
     )
     if (names.isEmpty()) {
       return scripts

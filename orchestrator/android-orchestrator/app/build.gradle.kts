@@ -84,7 +84,7 @@ val buildTicketRootKeyboard by tasks.registering(Exec::class) {
 
 android.sourceSets.getByName("main").assets.srcDir(ticketRootKeyboardAssetDir)
 tasks.matching { task ->
-  task.name.startsWith("merge") && task.name.endsWith("Assets")
+  task.name.startsWith("merge") && task.name.endsWith("Assets") || task.name.contains("Lint", ignoreCase = true)
 }.configureEach {
   dependsOn(buildTicketRootKeyboard)
 }

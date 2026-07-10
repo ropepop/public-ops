@@ -29,7 +29,7 @@ class TicketServiceSourceTest {
     assertTrue(supervisor.contains("syncTicketService(trigger = \"service_create\""))
     assertTrue(supervisor.contains("facade.startComponent(TICKET_SERVICE_COMPONENT)"))
     assertTrue(supervisor.contains("facade.stopComponent(TICKET_SERVICE_COMPONENT)"))
-    assertTrue(supervisor.contains("probeTicketTunnelReadiness()"))
+    assertTrue(supervisor.contains("public ingress is owned by example.invalid"))
     assertTrue(mainActivity.contains("ticketServiceStore.setEnabled(enabled)"))
     assertTrue(mainActivity.contains("SupervisorService.ACTION_REFRESH_TICKET_SERVICE"))
   }
@@ -40,9 +40,9 @@ class TicketServiceSourceTest {
     val healthScript = source("app/src/main/assets/runtime/entrypoints/pixel-ticket-health.sh")
 
     assertTrue(startScript.contains("TICKET_SCREEN_OPEN_ORCHESTRATOR_ON_START:-0"))
-    assertTrue(startScript.contains("start_tunnel_loop_if_needed"))
-    assertTrue(healthScript.contains("ticket-web-tunnel-service-loop.pid"))
-    assertTrue(healthScript.contains("ticket-screen-cloudflared.pid"))
+    assertTrue(startScript.contains("pixel-ticket-health.sh"))
+    assertTrue(!startScript.contains("cloudflared"))
+    assertTrue(!healthScript.contains("cloudflared"))
   }
 
   private fun source(relative: String): String {

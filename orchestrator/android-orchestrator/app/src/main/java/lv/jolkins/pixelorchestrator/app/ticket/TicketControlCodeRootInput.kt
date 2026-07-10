@@ -5,7 +5,7 @@ internal object TicketControlCodeRootInput {
   const val LEASE_PREFIX = "ticket-control-code-ime-lease-"
   const val HELPER_ASSET = "ticket-root-keyboard"
   const val HELPER_PATH = "/data/local/pixel-stack/bin/pixel-ticket-root-keyboard"
-  private const val IME_RESTORE_WATCHDOG_SECONDS = "5"
+  private const val RESTORE_AFTER_SECONDS = 5
   private val digitsPattern = Regex("^[0-9]{2,8}${'$'}")
 
   fun buildTypeScript(
@@ -16,134 +16,82 @@ internal object TicketControlCodeRootInput {
     openY: Int? = null
   ): String {
     require(digitsPattern.matches(digits)) { "control code must contain 2 to 8 digits" }
-    require(inputX >= 0 && inputY >= 0) {
-      "control-code coordinates must be non-negative"
-    }
-    require((openX == null) == (openY == null)) {
-      "control-code open coordinates must be provided together"
-    }
-    if (openX != null && openY != null) {
-      require(openX >= 0 && openY >= 0) {
-        "control-code open coordinates must be non-negative"
-      }
-    }
-    val openArguments = if (openX != null && openY != null) {
-      "--open-x $openX --open-y $openY "
-    } else {
-      ""
-    }
+    require(inputX >= 0 && inputY >= 0) { "control-code coordinates must be non-negative" }
+    require((openX == null) == (openY == null)) { "control-code open coordinates must be provided together" }
+    require(openX == null || openX >= 0 && openY!! >= 0) { "control-code open coordinates must be non-negative" }
+    val open = if (openX == null) "" else "--open-x $openX --open-y $openY "
     return """
-      set -o pipefail
-      ticket_ime_lease_dir=$LEASE_DIRECTORY
-      ticket_ime_lease=""
-      ticket_ime_watchdog_pid=""
-      ticket_restore_ime_lease() {
-        ticket_restore_lease="${'$'}1"
-        ticket_restore_id="${'$'}(head -n 1 "${'$'}ticket_restore_lease" 2>/dev/null)"
-        case "${'$'}ticket_restore_id" in
-          */*)
-            if ime enable "${'$'}ticket_restore_id" >/dev/null 2>&1 &&
-              ime set "${'$'}ticket_restore_id" >/dev/null 2>&1; then
-              rm -f "${'$'}ticket_restore_lease" >/dev/null 2>&1 || true
-              return 0
-            fi
-            ;;
+      ticket_ime="${'$'}(settings get secure default_input_method 2>/dev/null)"
+      case "${'$'}ticket_ime" in */*) ;; *) ticket_ime="${'$'}(ime list -s 2>/dev/null | head -n 1)" ;; esac
+      case "${'$'}ticket_ime" in */*) ;; *) exit 56 ;; esac
+      ticket_lease=""
+      ticket_restore() {
+        ticket_restore_file="${'$'}1"
+        ticket_restore_ime="${'$'}(sed -n '1p' "${'$'}ticket_restore_file" 2>/dev/null)"
+        ticket_restore_pref="${'$'}(sed -n '2p' "${'$'}ticket_restore_file" 2>/dev/null)"
+        case "${'$'}ticket_restore_ime" in */*) ;; *) return 1 ;; esac
+        ime enable "${'$'}ticket_restore_ime" >/dev/null 2>&1 &&
+          ime set "${'$'}ticket_restore_ime" >/dev/null 2>&1 || return 1
+        case "${'$'}ticket_restore_pref" in
+          ''|__delete__) settings delete secure show_ime_with_hard_keyboard >/dev/null 2>&1 || return 1 ;;
+          *) settings put secure show_ime_with_hard_keyboard "${'$'}ticket_restore_pref" >/dev/null 2>&1 || return 1 ;;
         esac
-        return 1
+        rm -f "${'$'}ticket_restore_file"
       }
-      ticket_restore_stale_ime_leases() {
-        for ticket_stale_lease in "${'$'}ticket_ime_lease_dir"/$LEASE_PREFIX*; do
-          [ -f "${'$'}ticket_stale_lease" ] || continue
-          ticket_restore_ime_lease "${'$'}ticket_stale_lease" || true
-        done
+      ticket_finish() {
+        [ -z "${'$'}ticket_lease" ] || ticket_restore "${'$'}ticket_lease" || true
       }
-      ticket_hardware_keyboard_pref="${'$'}(settings get secure show_ime_with_hard_keyboard 2>/dev/null)"
-      ticket_hardware_keyboard_pref_changed=0
-      ticket_restore_hardware_keyboard_pref() {
-        [ "${'$'}ticket_hardware_keyboard_pref_changed" -eq 1 ] || return 0
-        case "${'$'}ticket_hardware_keyboard_pref" in
-          ''|null) settings delete secure show_ime_with_hard_keyboard >/dev/null 2>&1 ;;
-          *) settings put secure show_ime_with_hard_keyboard "${'$'}ticket_hardware_keyboard_pref" >/dev/null 2>&1 ;;
-        esac
-      }
-      ticket_restore_type_state() {
-        ticket_restore_hardware_keyboard_pref
-        [ -n "${'$'}ticket_ime_lease" ] && ticket_restore_ime_lease "${'$'}ticket_ime_lease" || true
-      }
-      trap 'ticket_restore_type_state' EXIT
-      trap 'ticket_restore_type_state; trap - EXIT HUP INT TERM; exit 143' HUP INT TERM
-      if [ "${'$'}ticket_hardware_keyboard_pref" != "0" ]; then
-        ticket_hardware_keyboard_pref_changed=1
-        settings put secure show_ime_with_hard_keyboard 0 >/dev/null 2>&1 || exit 43
-      fi
       [ -x $HELPER_PATH ] || exit 52
-      mkdir -p "${'$'}ticket_ime_lease_dir" || exit 55
-      ticket_restore_stale_ime_leases
-      ticket_ime_id="${'$'}(settings get secure default_input_method 2>/dev/null)"
-      case "${'$'}ticket_ime_id" in
-        */*) ;;
-        *) ticket_ime_id="${'$'}(ime list -s 2>/dev/null | head -n 1)" ;;
-      esac
-      case "${'$'}ticket_ime_id" in */*) ;; *) exit 56 ;; esac
-      ticket_ime_lease="${'$'}ticket_ime_lease_dir/$LEASE_PREFIX${'$'}${'$'}-${'$'}(date +%s%N)"
+      mkdir -p $LEASE_DIRECTORY || exit 55
+      ticket_pref="${'$'}(settings get secure show_ime_with_hard_keyboard 2>/dev/null)"
+      case "${'$'}ticket_pref" in ''|null) ticket_pref=__delete__ ;; esac
+      ticket_lease=$LEASE_DIRECTORY/$LEASE_PREFIX${'$'}${'$'}-${'$'}(date +%s%N)
       umask 077
-      printf '%s\n' "${'$'}ticket_ime_id" > "${'$'}ticket_ime_lease" || exit 57
+      printf '%s\n%s\n' "${'$'}ticket_ime" "${'$'}ticket_pref" > "${'$'}ticket_lease" || exit 57
       setsid sh -c '
-        sleep $IME_RESTORE_WATCHDOG_SECONDS
-        ticket_watchdog_lease="${'$'}1"
-        ticket_watchdog_id="${'$'}(head -n 1 "${'$'}ticket_watchdog_lease" 2>/dev/null)"
-        case "${'$'}ticket_watchdog_id" in
-          */*)
-            if ime enable "${'$'}ticket_watchdog_id" >/dev/null 2>&1 &&
-              ime set "${'$'}ticket_watchdog_id" >/dev/null 2>&1; then
-              rm -f "${'$'}ticket_watchdog_lease" >/dev/null 2>&1 || true
-            fi
-            ;;
-        esac
-      ' ticket-control-code-ime-watchdog "${'$'}ticket_ime_lease" </dev/null >/dev/null 2>&1 &
-      ticket_ime_watchdog_pid=${'$'}!
-      ime disable "${'$'}ticket_ime_id" >/dev/null 2>&1 || exit 58
-      printf '%s\n' '$digits' | $HELPER_PATH ${openArguments}--input-x $inputX --input-y $inputY >/dev/null 2>&1
-      ticket_root_keyboard_rc=${'$'}?
-      if [ "${'$'}ticket_root_keyboard_rc" -ne 0 ]; then
-        kill "${'$'}ticket_ime_watchdog_pid" >/dev/null 2>&1 || true
-        wait "${'$'}ticket_ime_watchdog_pid" >/dev/null 2>&1 || true
-        exit "${'$'}ticket_root_keyboard_rc"
-      fi
-      ticket_ime_lease=""
-      ticket_restore_hardware_keyboard_pref
-      ticket_hardware_keyboard_pref_changed=0
+        sleep $RESTORE_AFTER_SECONDS
+        f="${'$'}1"; attempts=0
+        while [ "${'$'}attempts" -lt 3 ] && [ -f "${'$'}f" ]; do
+          i="${'$'}(sed -n "1p" "${'$'}f" 2>/dev/null)"; p="${'$'}(sed -n "2p" "${'$'}f" 2>/dev/null)"
+          if ime enable "${'$'}i" >/dev/null 2>&1 && ime set "${'$'}i" >/dev/null 2>&1; then
+            case "${'$'}p" in
+              ''|__delete__) settings delete secure show_ime_with_hard_keyboard >/dev/null 2>&1 && rm -f "${'$'}f" && exit 0 ;;
+              *) settings put secure show_ime_with_hard_keyboard "${'$'}p" >/dev/null 2>&1 && rm -f "${'$'}f" && exit 0 ;;
+            esac
+          fi
+          attempts=${'$'}((attempts + 1))
+          sleep 0.25
+        done
+      ' ticket-ime-watchdog "${'$'}ticket_lease" </dev/null >/dev/null 2>&1 &
+      trap 'ticket_finish' EXIT
+      trap 'ticket_finish; trap - EXIT HUP INT TERM; exit 143' HUP INT TERM
+      settings put secure show_ime_with_hard_keyboard 0 >/dev/null 2>&1 || exit 43
+      ime disable "${'$'}ticket_ime" >/dev/null 2>&1 || exit 58
+      printf '%s\n' '$digits' | $HELPER_PATH ${open}--input-x $inputX --input-y $inputY >/dev/null 2>&1
+      ticket_rc=${'$'}?
+      [ "${'$'}ticket_rc" -eq 0 ] || exit "${'$'}ticket_rc"
+      ticket_lease=""
       trap - EXIT HUP INT TERM
       exit 0
     """.trimIndent()
   }
 
   fun buildRestoreStaleImeLeasesScript(): String = """
-    ticket_ime_lease_dir=$LEASE_DIRECTORY
-    for ticket_ime_lease in "${'$'}ticket_ime_lease_dir"/$LEASE_PREFIX*; do
-      [ -f "${'$'}ticket_ime_lease" ] || continue
-      ticket_ime_id="${'$'}(head -n 1 "${'$'}ticket_ime_lease" 2>/dev/null)"
-      case "${'$'}ticket_ime_id" in
+    for ticket_lease in "$LEASE_DIRECTORY"/$LEASE_PREFIX*; do
+      [ -f "${'$'}ticket_lease" ] || continue
+      ticket_ime="${'$'}(head -n 1 "${'$'}ticket_lease" 2>/dev/null)"
+      ticket_pref="${'$'}(sed -n '2p' "${'$'}ticket_lease" 2>/dev/null)"
+      case "${'$'}ticket_ime" in
         */*)
-          if ime enable "${'$'}ticket_ime_id" >/dev/null 2>&1 &&
-            ime set "${'$'}ticket_ime_id" >/dev/null 2>&1; then
-            rm -f "${'$'}ticket_ime_lease" >/dev/null 2>&1 || true
-          fi
+          ime enable "${'$'}ticket_ime" >/dev/null 2>&1 && ime set "${'$'}ticket_ime" >/dev/null 2>&1 || continue
+          case "${'$'}ticket_pref" in
+            ''|__delete__) settings delete secure show_ime_with_hard_keyboard >/dev/null 2>&1 || continue ;;
+            *) settings put secure show_ime_with_hard_keyboard "${'$'}ticket_pref" >/dev/null 2>&1 || continue ;;
+          esac
           ;;
+        *) continue ;;
       esac
+      rm -f "${'$'}ticket_lease"
     done
-    ticket_current_ime="${'$'}(settings get secure default_input_method 2>/dev/null)"
-    case "${'$'}ticket_current_ime" in
-      */*) ;;
-      *)
-        ticket_fallback_ime="${'$'}(ime list -s 2>/dev/null | head -n 1)"
-        case "${'$'}ticket_fallback_ime" in
-          */*)
-            ime enable "${'$'}ticket_fallback_ime" >/dev/null 2>&1 || true
-            ime set "${'$'}ticket_fallback_ime" >/dev/null 2>&1 || true
-            ;;
-        esac
-        ;;
-    esac
   """.trimIndent()
 }

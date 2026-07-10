@@ -155,7 +155,7 @@ emit_specs() {
         "${APP_ROOT}/app/src/main/assets/runtime/templates/ticket" \
         "/data/local/pixel-stack/templates/ticket" \
         "ticket"
-      append_entrypoint_specs "pixel-ticket-start.sh" "pixel-ticket-stop.sh" "pixel-ticket-health.sh"
+      append_entrypoint_specs "pixel-ticket-start.sh" "pixel-ticket-stop.sh" "pixel-ticket-health.sh" "pixel-ticket-lifecycle-lock.sh"
       printf 'ticket-root-keyboard|%s|%s\n' \
         "${APP_ROOT}/app/build/generated/ticketRootKeyboardAssets/ticket-root-keyboard" \
         "/data/local/pixel-stack/bin/pixel-ticket-root-keyboard"

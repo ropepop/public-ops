@@ -34,17 +34,13 @@ class SupervisorServiceDecisionTest {
     assertTrue(ensureStart >= 0)
     val ensureEnd = source.indexOf("private suspend fun stopTicketServiceReadiness", ensureStart)
     val ensureBlock = source.substring(ensureStart, ensureEnd)
-    val probeStart = source.indexOf("private suspend fun probeTicketTunnelReadiness")
-    assertTrue(probeStart >= 0)
-    val probeEnd = source.indexOf("private fun startPhoneAutomationPrerequisiteMonitor", probeStart)
-    val probeBlock = source.substring(probeStart, probeEnd)
-
     assertTrue(source.contains("private const val TICKET_SERVICE_STABLE_RECHECK_MILLIS = 2 * 60 * 1_000L"))
     assertTrue(source.contains("private fun shouldSkipStableTicketEnsure("))
     assertTrue(ensureBlock.contains("shouldSkipStableTicketEnsure(reason, current)"))
     assertTrue(ensureBlock.indexOf("shouldSkipStableTicketEnsure(reason, current)") < ensureBlock.indexOf("facade.startComponent(TICKET_SERVICE_COMPONENT)"))
-    assertTrue(probeBlock.contains("timeout 1 tr '\\000' ' '"))
-    assertTrue(!probeBlock.contains("\n            tr '\\000' ' '"))
+    assertTrue(ensureBlock.contains("localServerReachable"))
+    assertTrue(ensureBlock.contains("public ingress is owned by example.invalid"))
+    assertTrue(!source.contains("probeTicketTunnelReadiness"))
   }
 
   @Test
