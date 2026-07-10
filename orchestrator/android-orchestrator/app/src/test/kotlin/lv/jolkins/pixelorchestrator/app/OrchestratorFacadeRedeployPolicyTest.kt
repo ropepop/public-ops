@@ -103,51 +103,51 @@ class OrchestratorFacadeRedeployPolicyTest {
       config = testConfig(healthWaitSeconds = 4, healthRetrySeconds = 1, neighborGraceSeconds = 1),
       healthSnapshots = listOf(
         health(),
-        health(trainBot = false),
-        health(trainBot = false),
-        health(),
         health(vpn = false),
+        health(vpn = false),
+        health(),
+        health(ssh = false),
         health()
       )
     )
 
-    val result = harness.facade.redeployComponent("train_bot")
+    val result = harness.facade.redeployComponent("vpn")
 
     assertTrue(result.message, result.success)
-    assertEquals("Redeploy complete for train_bot", result.message)
+    assertEquals("Redeploy complete for vpn", result.message)
     assertEquals(1, harness.runtimeInstaller.installCalls)
     assertEquals(1, harness.runtimeInstaller.pruneCalls)
     assertEquals(0, harness.runtimeInstaller.rollbackCalls)
-    assertEquals(listOf("train_bot"), harness.supervisor.restartCalls)
-    assertEquals(listOf("train_bot"), harness.supervisor.stopCalls)
-    assertTrue(harness.runtimeInstaller.syncedComponents.contains("train_bot"))
+    assertEquals(listOf("vpn"), harness.supervisor.restartCalls)
+    assertTrue(harness.supervisor.stopCalls.isEmpty())
+    assertTrue(harness.runtimeInstaller.syncedComponents.contains("vpn"))
   }
 
   @Test
-  fun redeployRefreshesDisabledDnsWithoutWaitingForAListener() = runBlocking {
-    val disabledDns = health(
-      dns = false,
-      moduleHealth = mapOf("dns" to ModuleHealthState(healthy = false, status = "disabled"))
+  fun redeployRefreshesDisabledVpnWithoutWaitingForAListener() = runBlocking {
+    val disabledVpn = health(
+      vpn = false,
+      moduleHealth = mapOf("vpn" to ModuleHealthState(healthy = false, status = "disabled"))
     )
     val harness = buildHarness(
       config = testConfig(healthWaitSeconds = 2, healthRetrySeconds = 1, neighborGraceSeconds = 0).copy(
-        remote = StackConfigV1().remote.copy(routerLanIp = "192.0.2.1"),
-        modules = mapOf("dns" to ModuleConfig(enabled = false))
+        vpn = StackConfigV1().vpn.copy(enabled = false),
+        modules = mapOf("vpn" to ModuleConfig(enabled = false))
       ),
-      healthSnapshots = listOf(disabledDns, disabledDns),
-      manifestComponent = "dns"
+      healthSnapshots = listOf(disabledVpn, disabledVpn),
+      manifestComponent = "vpn"
     )
 
-    val result = harness.facade.redeployComponent("dns")
+    val result = harness.facade.redeployComponent("vpn")
 
     assertTrue(result.message, result.success)
-    assertEquals("Redeploy complete for dns", result.message)
+    assertEquals("Redeploy complete for vpn", result.message)
     assertEquals(1, harness.runtimeInstaller.installCalls)
     assertTrue(harness.supervisor.restartCalls.isEmpty())
-    assertEquals(listOf("dns"), harness.supervisor.stopCalls)
+    assertEquals(listOf("vpn"), harness.supervisor.stopCalls)
     assertEquals(0, harness.supervisor.healthCalls)
-    assertTrue(harness.rootExecutor.scripts.any { it.contains("pixel-dns-start.sh --stage-only") })
-    assertTrue(harness.runtimeInstaller.syncedComponents.contains("dns"))
+    assertTrue(harness.rootExecutor.scripts.none { it.contains("--stage-only") })
+    assertTrue(harness.runtimeInstaller.syncedComponents.contains("vpn"))
   }
 
   @Test
@@ -182,55 +182,27 @@ class OrchestratorFacadeRedeployPolicyTest {
   }
 
   @Test
-  fun redeployRollsBackWhenTargetNeverRecovers() = runBlocking {
+  fun redeployRejectsRetiredComponentsBeforeRuntimeMutation() = runBlocking {
     val harness = buildHarness(
       config = testConfig(healthWaitSeconds = 2, healthRetrySeconds = 1, neighborGraceSeconds = 1),
-      healthSnapshots = listOf(
-        health(),
-        health(trainBot = false),
-        health(trainBot = false),
-        health(trainBot = false),
-        health()
-      )
+      healthSnapshots = listOf(health())
     )
 
-    val result = harness.facade.redeployComponent("train_bot")
-
-    assertFalse(result.success)
-    assertTrue(result.message.contains("previous release restored"))
-    assertTrue(result.message.contains("health gate failed"))
-    assertEquals(1, harness.runtimeInstaller.installCalls)
-    assertEquals(1, harness.runtimeInstaller.rollbackCalls)
-    assertEquals(0, harness.runtimeInstaller.pruneCalls)
-    assertEquals(listOf("train_bot"), harness.supervisor.startCalls)
-  }
-
-  @Test
-  fun redeployRollsBackWhenNeighborRegressionPersistsPastGraceWindow() = runBlocking {
-    val harness = buildHarness(
-      config = testConfig(healthWaitSeconds = 3, healthRetrySeconds = 1, neighborGraceSeconds = 1),
-      healthSnapshots = listOf(
-        health(),
-        health(vpn = false),
-        health(vpn = false),
-        health()
-      )
-    )
-
-    val result = harness.facade.redeployComponent("train_bot")
-
-    assertFalse(result.success)
-    assertTrue(result.message.contains("previous release restored"))
-    assertTrue(result.message.contains("healthy neighbors regressed: vpn"))
-    assertEquals(1, harness.runtimeInstaller.installCalls)
-    assertEquals(1, harness.runtimeInstaller.rollbackCalls)
-    assertEquals(0, harness.runtimeInstaller.pruneCalls)
+    listOf("train_bot", "dns").forEach { retiredComponent ->
+      val result = harness.facade.redeployComponent(retiredComponent)
+      assertFalse(result.success)
+      assertEquals("Unknown component: $retiredComponent", result.message)
+    }
+    assertEquals(0, harness.runtimeInstaller.installCalls)
+    assertTrue(harness.supervisor.restartCalls.isEmpty())
+    assertTrue(harness.supervisor.stopCalls.isEmpty())
+    assertEquals(0, harness.supervisor.healthCalls)
   }
 
   private fun buildHarness(
     config: StackConfigV1,
     healthSnapshots: List<HealthSnapshot>,
-    manifestComponent: String = "train_bot"
+    manifestComponent: String = "vpn"
   ): TestHarness {
     val configJson = json.encodeToString(StackConfigV1.serializer(), config)
     val manifestJson = json.encodeToString(ComponentReleaseManifest.serializer(), testManifest(manifestComponent))
@@ -259,6 +231,7 @@ class OrchestratorFacadeRedeployPolicyTest {
     neighborGraceSeconds: Int
   ): StackConfigV1 {
     return StackConfigV1(
+      vpn = StackConfigV1().vpn.copy(enabled = true),
       redeploy = RedeployConfig(
         healthWaitSeconds = healthWaitSeconds,
         healthRetrySeconds = healthRetrySeconds,
@@ -268,37 +241,16 @@ class OrchestratorFacadeRedeployPolicyTest {
   }
 
   private fun testManifest(component: String): ComponentReleaseManifest {
-    val artifacts = if (component == "dns") {
-      listOf(
-        lv.jolkins.pixelorchestrator.runtimeinstaller.ArtifactEntry(
-          id = "adguardhome-rootfs",
-          url = "/tmp/adguardhome-rootfs.tar",
-          sha256 = "abc123",
-          fileName = "adguardhome-rootfs.tar",
-          sizeBytes = 1,
-          required = true
-        ),
-        lv.jolkins.pixelorchestrator.runtimeinstaller.ArtifactEntry(
-          id = "dns-runtime-assets",
-          url = "/tmp/dns-runtime-assets.tar",
-          sha256 = "def456",
-          fileName = "dns-runtime-assets.tar",
-          sizeBytes = 1,
-          required = true
-        )
+    val artifacts = listOf(
+      lv.jolkins.pixelorchestrator.runtimeinstaller.ArtifactEntry(
+        id = "tailscale-bundle",
+        url = "/tmp/$component-release-123.tar.gz",
+        sha256 = "abc123",
+        fileName = "$component-release-123.tar.gz",
+        sizeBytes = 1,
+        required = true
       )
-    } else {
-      listOf(
-        lv.jolkins.pixelorchestrator.runtimeinstaller.ArtifactEntry(
-          id = "train-bot-bundle",
-          url = "/tmp/$component-release-123.tar.gz",
-          sha256 = "abc123",
-          fileName = "$component-release-123.tar.gz",
-          sizeBytes = 1,
-          required = true
-        )
-      )
-    }
+    )
     return ComponentReleaseManifest(
       schema = 1,
       componentId = component,
@@ -433,9 +385,9 @@ class OrchestratorFacadeRedeployPolicyTest {
         rollbackMetadata = ReleaseRollbackMetadata(
           component = component,
           releaseId = manifest.releaseId,
-          currentSymlinkPath = "/data/local/pixel-stack/apps/train-bot/bin/train-bot.current",
-          previousTargetPath = "/data/local/pixel-stack/apps/train-bot/releases/train-bot-previous",
-          installedTargetPath = "/data/local/pixel-stack/apps/train-bot/releases/${manifest.releaseId}"
+          currentSymlinkPath = "/data/local/pixel-stack/apps/$component/current",
+          previousTargetPath = "/data/local/pixel-stack/apps/$component/releases/$component-previous",
+          installedTargetPath = "/data/local/pixel-stack/apps/$component/releases/${manifest.releaseId}"
         )
       )
     }
