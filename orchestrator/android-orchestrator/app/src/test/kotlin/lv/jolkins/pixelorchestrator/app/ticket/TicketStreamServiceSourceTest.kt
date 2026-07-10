@@ -429,9 +429,9 @@ class TicketStreamServiceSourceTest {
     assertTrue(
       "after publishing and acknowledging the terminal result, the worker must return immediately so browser capture can be consumed on the next hot scan",
       drainPhoneMessages.indexOf("service.acknowledgeTicketSpacetimePhoneMessage(message)") <
-        drainPhoneMessages.indexOf("if (publishedControlCodeResult)") &&
-        drainPhoneMessages.substringAfter("if (publishedControlCodeResult)").trimStart().startsWith("{") &&
-        drainPhoneMessages.substringAfter("if (publishedControlCodeResult)").contains("return true")
+        drainPhoneMessages.indexOf("if (publishedControlCodeResult || publishedCleanupHandoff)") &&
+        drainPhoneMessages.substringAfter("if (publishedControlCodeResult || publishedCleanupHandoff)").trimStart().startsWith("{") &&
+        drainPhoneMessages.substringAfter("if (publishedControlCodeResult || publishedCleanupHandoff)").contains("return true")
     )
     assertTrue(runCycle.contains("val signalChanged = signalPollDue && signalKey != lastInboxSignalKey"))
     assertTrue(runCycle.contains("lastPhoneReportWriteKey = \"\""))
