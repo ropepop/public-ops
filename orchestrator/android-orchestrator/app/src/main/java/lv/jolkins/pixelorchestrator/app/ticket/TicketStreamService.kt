@@ -167,11 +167,9 @@ class TicketStreamService : Service() {
 
   private data class FastControlCodePopupTransaction(
     val input: TicketViviPageAction,
-    val preKeyboardSubmit: TicketViviPageAction,
-    val keyboardOpenSubmit: TicketViviPageAction,
+    val submit: TicketViviPageAction,
     val inputSource: String,
-    val preKeyboardSubmitSource: String,
-    val keyboardOpenSubmitSource: String
+    val submitSource: String
   )
 
   private data class FastControlCodeDelivery(
@@ -219,13 +217,6 @@ class TicketStreamService : Service() {
     val email: String,
     val secret: String
   )
-
-  private enum class ControlCodeSubmitTransition {
-    GENERATED_RESULT,
-    RETURNED_NO_RESULT,
-    STILL_ON_POPUP,
-    TIMEOUT
-  }
 
   private class TicketVideoSendState {
     var inFlight: Boolean = false
@@ -9574,58 +9565,15 @@ class TicketStreamService : Service() {
     val transaction = openedControlCodePopupTransactionTargets(
       phases = phases,
       requestStartedAtMillis = requestStartedAtMillis,
-      source = "immediate_open_type_submit_macro",
-      eventReason = "control_code_popup_transaction_ready_macro",
+      source = "immediate_keyboard_free_submit",
+      eventReason = "control_code_popup_transaction_ready_keyboard_free",
       announceReady = false
     )
-    val digitKeyEvents = controlCodeDigitKeyEvents(digits)
-    val command = """
-      ticket_macro_panel_dir=""
-      for ticket_macro_candidate in /sys/class/backlight/panel0-backlight /sys/class/backlight/*; do
-        if [ -f "${'$'}ticket_macro_candidate/brightness" ]; then
-          ticket_macro_panel_dir="${'$'}ticket_macro_candidate"
-          break
-        fi
-      done
-      ticket_macro_panel_sysfs_dark() {
-        if [ -n "${'$'}ticket_macro_panel_dir" ]; then
-          echo 0 > "${'$'}ticket_macro_panel_dir/brightness" 2>/dev/null || true
-        fi
-      }
-      ticket_macro_panel_display_dark_once() {
-        if [ -z "${'$'}ticket_macro_panel_dir" ]; then
-          settings put system screen_brightness_mode 0 >/dev/null 2>&1 || true
-          settings put system screen_brightness 0 >/dev/null 2>&1 || true
-        fi
-        ticket_macro_panel_sysfs_dark
-	      }
-      ticket_macro_input_tap() {
-        ticket_macro_panel_sysfs_dark
-        input tap "${'$'}1" "${'$'}2"
-        ticket_macro_panel_sysfs_dark
-      }
-      ticket_macro_input_keyevents() {
-        ticket_macro_panel_sysfs_dark
-        input keyevent "${'$'}@"
-        ticket_macro_panel_sysfs_dark
-      }
-      ticket_macro_panel_display_dark_once
-	      log -p i -t TicketStreamService 'ticket_event event=control_code_macro_phase detail=popup_tap'
-	      ticket_macro_input_tap ${action.x} ${action.y}
-	      sleep 0.070
-	      log -p i -t TicketStreamService 'ticket_event event=control_code_macro_phase detail=popup_ready_after_short_settle'
-	      ticket_macro_input_tap ${transaction.input.x} ${transaction.input.y}
-	      sleep 0.020
-	      log -p i -t TicketStreamService 'ticket_event event=control_code_macro_phase detail=first_digit_start'
-	      ticket_macro_input_keyevents $digitKeyEvents
-	      log -p i -t TicketStreamService 'ticket_event event=control_code_macro_phase detail=digits_typed'
-	      ticket_macro_panel_display_dark_once
-	    """.trimIndent()
-    val typed = measureInputPhase(phases, "open_type_fast") {
-      runFastNonTouchInput(
-        command,
-        "control_code_request_open_type_fast",
-        postMillis = CONTROL_CODE_FAST_PANEL_SLEEP_CLAMP_POST_MILLIS
+    val opened = measureInputPhase(phases, "open_popup_fast") {
+      tapControlCodePointWithoutKeyboard(
+        x = action.x,
+        y = action.y,
+        reason = "control_code_request_open_popup_keyboard_free"
       )
     }
     recordControlCodeSnapAttempt(
@@ -9633,21 +9581,24 @@ class TicketStreamService : Service() {
       rawY = action.y,
       candidateZone = action.candidateZone,
       snapTarget = SNAP_TARGET_CONTROL_CODE_BUTTON,
-      accepted = typed.ok,
-      reason = if (typed.ok) action.reason else "root_command_failed",
+      accepted = opened,
+      reason = if (opened) action.reason else "input_command_failed",
       finalX = action.x,
       finalY = action.y,
       detectedButtonBounds = action.detectedButtonBounds
     )
-    if (!typed.ok) {
-      recordInputGateDecision(allowed = false, reason = "control_code_open_type_failed")
+    if (!opened) {
+      recordInputGateDecision(allowed = false, reason = "control_code_popup_open_failed")
       return false
     }
     markControlCodeRequestPhase(phases, "first_phone_tap", requestStartedAtMillis)
-    markControlCodeRequestPhase(phases, "first_digit_entry", requestStartedAtMillis)
-    markControlCodeRequestPhase(phases, "digits_typed", requestStartedAtMillis)
-    recordTicketEvent("control_code_input_typed_submit_now", "open_type_macro_current_popup_target")
-    return tapControlCodeSubmitFastForRequest(transaction, digits, phases, requestStartedAtMillis)
+    recordTicketEvent("control_code_popup_opened_keyboard_free", "accessibility_or_root_tap")
+    return enterAndSubmitControlCodeDigitsFastForRequest(
+      digits = digits,
+      transaction = transaction,
+      phases = phases,
+      requestStartedAtMillis = requestStartedAtMillis
+    )
   }
 
   private fun requestFreshControlCodeFrameWatermark(reason: String): Pair<Long, Long> {
@@ -9920,12 +9871,11 @@ class TicketStreamService : Service() {
     announceReady: Boolean = true
   ): FastControlCodePopupTransaction {
     val (width, height) = currentDisplaySize()
-    val preKeyboardSubmit = TicketViviPageAction(
+    val staticSubmit = TicketViviPageAction(
       x = (width * CONTROL_CODE_POPUP_TRANSACTION_SUBMIT_X_FRACTION).roundToInt(),
       y = (height * CONTROL_CODE_POPUP_TRANSACTION_SUBMIT_Y_FRACTION).roundToInt(),
-      reason = "submit_control_code_popup_pre_keyboard_geometry"
+      reason = "submit_control_code_popup_keyboard_free_geometry"
     )
-    val keyboardOpenSubmit = fallbackControlCodeKeyboardOpenSubmitAction()
     if (announceReady) {
       markOpenedControlCodePopupTransactionReady(phases, requestStartedAtMillis, source, eventReason)
     }
@@ -9935,11 +9885,9 @@ class TicketStreamService : Service() {
         y = (height * CONTROL_CODE_FAST_POPUP_INPUT_Y_FRACTION).roundToInt(),
         reason = "focus_control_code_input_popup_transaction"
       ),
-      preKeyboardSubmit = preKeyboardSubmit,
-      keyboardOpenSubmit = keyboardOpenSubmit,
+      submit = staticSubmit,
       inputSource = "deterministic_geometry:$source",
-      preKeyboardSubmitSource = "deterministic_geometry:$source",
-      keyboardOpenSubmitSource = "deterministic_keyboard_geometry:$source"
+      submitSource = "deterministic_keyboard_free_geometry:$source"
     )
   }
 
@@ -9957,39 +9905,6 @@ class TicketStreamService : Service() {
       ticketState = TICKET_PIXEL_STATE_CONTROL_POPUP,
       reason = eventReason,
       requestId = lastControlCodeRequestId.orEmpty()
-    )
-  }
-
-  private fun fallbackControlCodePopupTargetsAfterImmediateOpen(
-    phases: MutableMap<String, Long>,
-    requestStartedAtMillis: Long
-  ): FastControlCodePopupTransaction {
-    val (width, height) = currentDisplaySize()
-    val preKeyboardSubmit = TicketViviPageAction(
-      x = (width * CONTROL_CODE_POPUP_TRANSACTION_SUBMIT_X_FRACTION).roundToInt(),
-      y = (height * CONTROL_CODE_POPUP_TRANSACTION_SUBMIT_Y_FRACTION).roundToInt(),
-      reason = "submit_control_code_popup_pre_keyboard_geometry"
-    )
-    controlCodePopupReadyUntilMillis = SystemClock.elapsedRealtime() + CONTROL_CODE_POPUP_READY_CACHE_MILLIS
-    recordInputGateDecision(allowed = true, reason = "control_code_popup_geometry_after_immediate_tap")
-    markControlCodeRequestPhase(phases, "popup_ready", requestStartedAtMillis)
-    markControlCodeModeEntered("control_code_request_popup_ready_immediate_geometry")
-    sendTicketStateEvent(
-      ticketState = TICKET_PIXEL_STATE_CONTROL_POPUP,
-      reason = "control_code_popup_ready_geometry",
-      requestId = lastControlCodeRequestId.orEmpty()
-    )
-    return FastControlCodePopupTransaction(
-      input = TicketViviPageAction(
-        x = (width * CONTROL_CODE_FAST_POPUP_INPUT_X_FRACTION).roundToInt(),
-        y = (height * CONTROL_CODE_FAST_POPUP_INPUT_Y_FRACTION).roundToInt(),
-        reason = "focus_control_code_input_popup_geometry"
-      ),
-      preKeyboardSubmit = preKeyboardSubmit,
-      keyboardOpenSubmit = fallbackControlCodeKeyboardOpenSubmitAction(),
-      inputSource = "deterministic_geometry:immediate_fallback",
-      preKeyboardSubmitSource = "deterministic_geometry:immediate_fallback",
-      keyboardOpenSubmitSource = "deterministic_keyboard_geometry:immediate_fallback"
     )
   }
 
@@ -10054,60 +9969,22 @@ class TicketStreamService : Service() {
     phases: MutableMap<String, Long>,
     requestStartedAtMillis: Long
   ): Boolean {
-    val digitKeyEvents = controlCodeDigitKeyEvents(digits)
-    val typeCommand = """
-      input tap ${transaction.input.x} ${transaction.input.y}
-      sleep 0.08
-      input keyevent KEYCODE_MOVE_END
-      for i in 1 2 3 4 5 6 7 8; do input keyevent KEYCODE_DEL; done
-      input keyevent $digitKeyEvents
-      sleep 0.04
-    """.trimIndent()
-    val typed = measureInputPhase(phases, "type_digits_fast") {
-      runFastNonTouchInput(typeCommand, "control_code_request_type_digits_fast")
-    }
-    if (!typed.ok) {
-      recordInputGateDecision(allowed = false, reason = "control_code_input_set_failed")
-      return false
-    }
-    markControlCodeRequestPhase(phases, "digits_typed", requestStartedAtMillis)
-    recordTicketEvent("control_code_input_typed_submit_now", "split_shell_keyevents_ok")
-    return tapControlCodeSubmitFastForRequest(transaction, digits, phases, requestStartedAtMillis)
-  }
-
-  private suspend fun enterControlCodeDigitsFastForRequest(
-    digits: String,
-    transaction: FastControlCodePopupTransaction,
-    phases: MutableMap<String, Long>,
-    requestStartedAtMillis: Long
-  ): Boolean {
-    val focus = measureInputPhase(phases, "focus_input_fast") {
-      runFastNonTouchInput("input tap ${transaction.input.x} ${transaction.input.y}", "control_code_input_focus_fast")
-    }
-    if (!focus.ok) {
-      recordInputGateDecision(allowed = false, reason = "control_code_input_focus_failed")
-      return false
-    }
-    delay(CONTROL_CODE_INPUT_FOCUS_SETTLE_MILLIS)
-    val digitKeyEvents = controlCodeDigitKeyEvents(digits)
-    val typed = measureInputPhase(phases, "type_digits_fast") {
-      runFastNonTouchInput(
-        """
-        input keyevent KEYCODE_MOVE_END
-        for i in 1 2 3 4 5 6 7 8; do input keyevent KEYCODE_DEL; done
-        input keyevent $digitKeyEvents
-        """.trimIndent(),
-        "control_code_request_type_digits_fast"
+    val typed = measureInputPhase(phases, "type_digits_keyboard_free") {
+      PhoneAutomationServiceBridge.setViviControlCodeTextWithoutKeyboard(
+        expectedPackageName = TicketScreenConfig.VIVI_PACKAGE,
+        text = digits,
+        timeoutMillis = CONTROL_CODE_KEYBOARD_FREE_TEXT_TIMEOUT_MILLIS
       )
     }
-    if (!typed.ok) {
-      recordInputGateDecision(allowed = false, reason = "control_code_input_set_failed")
+    if (!typed) {
+      recordInputGateDecision(allowed = false, reason = "control_code_keyboard_free_input_unavailable")
+      recordTicketEvent("control_code_keyboard_free_input_failed", "accessibility_action_set_text_unavailable")
       return false
     }
-    delay(CONTROL_CODE_DIGITS_TYPED_SUBMIT_SETTLE_MILLIS)
+    markControlCodeRequestPhase(phases, "first_digit_entry", requestStartedAtMillis)
     markControlCodeRequestPhase(phases, "digits_typed", requestStartedAtMillis)
-    recordTicketEvent("control_code_input_typed_submit_now", "shell_keyevents_ok")
-    return true
+    recordTicketEvent("control_code_input_typed_submit_now", "accessibility_set_text_without_keyboard")
+    return tapControlCodeSubmitFastForRequest(transaction, digits, phases, requestStartedAtMillis)
   }
 
   private suspend fun tapControlCodeSubmitFastForRequest(
@@ -10119,6 +9996,7 @@ class TicketStreamService : Service() {
     var submitAttempted = false
     val submit = resolveControlCodeSubmitAfterDigitsFastForRequest(
       transaction,
+      digits,
       phases,
       requestStartedAtMillis
     ) ?: run {
@@ -10130,13 +10008,13 @@ class TicketStreamService : Service() {
     recordTicketEvent("control_code_submit_current_popup_target", submit.reason)
     recordTicketEvent("control_code_submit_target", submit.reason)
     val tap = measureInputPhase(phases, "submit_digits_fast") {
-      runFastNonTouchInput(
-        "input tap ${submit.x} ${submit.y}",
-        "control_code_request_submit_button_fast",
-        postMillis = CONTROL_CODE_FAST_PANEL_SLEEP_CLAMP_POST_MILLIS
+      tapControlCodePointWithoutKeyboard(
+        x = submit.x,
+        y = submit.y,
+        reason = "control_code_request_submit_button_keyboard_free"
       )
     }
-    if (tap.ok) {
+    if (tap) {
       submitAttempted = true
       phases["control_code_submit_attempted"] = 1L
       markControlCodeRequestPhase(phases, "ok_tapped", requestStartedAtMillis)
@@ -10148,49 +10026,112 @@ class TicketStreamService : Service() {
     return submitAttempted
   }
 
-  private suspend fun resolveControlCodeSubmitAfterDigitsFastForRequest(
-    transaction: FastControlCodePopupTransaction,
-    phases: MutableMap<String, Long>,
-    requestStartedAtMillis: Long
-  ): TicketViviPageAction? {
-    if (waitForKeyboardReadyControlCodeSubmitVisualProof(phases)) {
-      markOpenedControlCodePopupTransactionReady(
-        phases = phases,
-        requestStartedAtMillis = requestStartedAtMillis,
-        source = "keyboard_visual_after_digits",
-        eventReason = "control_code_popup_keyboard_visual_ready"
+  private suspend fun tapControlCodePointWithoutKeyboard(
+    x: Int,
+    y: Int,
+    reason: String
+  ): Boolean {
+    recordTicketEvent("control_code_keyboard_free_tap", "reason=$reason source=root_panel_clamped")
+    return runFastNonTouchInput(
+      command = "input tap $x $y",
+      reason = reason,
+      postMillis = CONTROL_CODE_FAST_PANEL_SLEEP_CLAMP_POST_MILLIS
+    ).ok
+  }
+
+  private suspend fun currentKeyboardFreeControlCodeTransactionAfterDigits(
+    digits: String,
+    phases: MutableMap<String, Long>
+  ): FastControlCodePopupTransaction? {
+    val startedAtMillis = SystemClock.elapsedRealtime()
+    val deadlineMillis = startedAtMillis + CONTROL_CODE_KEYBOARD_FREE_SEMANTIC_PROOF_TIMEOUT_MILLIS
+    var previousBounds: String? = null
+    var stableSamples = 0
+    while (SystemClock.elapsedRealtime() < deadlineMillis) {
+      val hierarchy = TicketViviPageEnforcer.hierarchyForVisibleNodes(
+        PhoneAutomationServiceBridge.snapshotVisibleNodes(TicketScreenConfig.VIVI_PACKAGE)
       )
-      phases["ok_tap_target_source_keyboard_visual"] = 1L
-      recordTicketEvent(
-        "control_code_submit_target_source",
-        "keyboard_visual_after_digits input=${transaction.inputSource} keyboard=${transaction.keyboardOpenSubmitSource}"
-      )
-      return transaction.keyboardOpenSubmit
+      val value = TicketViviPageEnforcer.controlCodeInputValueForHierarchy(hierarchy)
+        ?: TicketViviPageEnforcer.controlCodeInputValueLooseForHierarchy(hierarchy)
+      val targets = if (controlCodeDigitsMatch(value, digits)) {
+        controlCodeFastTargetsForHierarchy(hierarchy)
+      } else {
+        null
+      }
+      if (targets != null) {
+        val bounds = "${targets.input.x},${targets.input.y}:${targets.submit.x},${targets.submit.y}"
+        stableSamples = if (bounds == previousBounds) stableSamples + 1 else 1
+        previousBounds = bounds
+        if (stableSamples >= CONTROL_CODE_KEYBOARD_FREE_SEMANTIC_REQUIRED_SAMPLES) {
+          phases["submit_after_digits_accessibility"] =
+            (SystemClock.elapsedRealtime() - startedAtMillis).coerceAtLeast(0L)
+          recordTicketEvent("control_code_keyboard_free_accessibility_ready", "typed_value_and_submit_proven")
+          return targets
+        }
+      } else {
+        previousBounds = null
+        stableSamples = 0
+      }
+      delay(CONTROL_CODE_KEYBOARD_FREE_SEMANTIC_POLL_MILLIS)
     }
-    val current = controlCodeRequestRootHierarchy(phases, "submit_after_digits_root")
-      ?.let { hierarchy -> controlCodeFastTargetsForHierarchy(hierarchy) }
-    if (current != null) {
-      markOpenedControlCodePopupTransactionReady(
-        phases = phases,
-        requestStartedAtMillis = requestStartedAtMillis,
-        source = "root_after_digits",
-        eventReason = "control_code_popup_root_ready_after_digits"
-      )
-      phases["ok_tap_target_source_current_popup_geometry"] = 1L
-      recordTicketEvent(
-        "control_code_submit_target_source",
-        "current_popup_after_digits input=${current.inputSource} pre=${current.preKeyboardSubmitSource} keyboard=${current.keyboardOpenSubmitSource}"
-      )
-      return current.preKeyboardSubmit
-    }
-    recordTicketEvent(
-      "control_code_submit_target_unproved",
-      "visual_and_root_proof_unavailable input=${transaction.inputSource} pre=${transaction.preKeyboardSubmitSource} keyboard=${transaction.keyboardOpenSubmitSource}"
-    )
+    phases["submit_after_digits_accessibility"] =
+      (SystemClock.elapsedRealtime() - startedAtMillis).coerceAtLeast(0L)
+    recordTicketEvent("control_code_keyboard_free_accessibility_fallback", "exact_value_or_submit_not_proven")
     return null
   }
 
-  private suspend fun waitForKeyboardReadyControlCodeSubmitVisualProof(
+  private fun controlCodeDigitsMatch(value: String?, digits: String): Boolean {
+    val normalized = value?.filter(Char::isDigit).orEmpty()
+    return normalized.isNotEmpty() && normalized == digits
+  }
+
+  private suspend fun resolveControlCodeSubmitAfterDigitsFastForRequest(
+    transaction: FastControlCodePopupTransaction,
+    digits: String,
+    phases: MutableMap<String, Long>,
+    requestStartedAtMillis: Long
+  ): TicketViviPageAction? {
+    var proofSource = "accessibility_exact_digits"
+    val exactTransaction = currentKeyboardFreeControlCodeTransactionAfterDigits(digits, phases)
+      ?: controlCodeRequestRootHierarchy(phases, "submit_after_digits_root")?.let { hierarchy ->
+        val value = TicketViviPageEnforcer.controlCodeInputValueForHierarchy(hierarchy)
+          ?: TicketViviPageEnforcer.controlCodeInputValueLooseForHierarchy(hierarchy)
+        if (controlCodeDigitsMatch(value, digits)) {
+          proofSource = "root_exact_digits"
+          controlCodeFastTargetsForHierarchy(hierarchy)
+        } else {
+          null
+        }
+      }
+    if (exactTransaction == null) {
+      recordTicketEvent(
+        "control_code_submit_target_unproved",
+        "exact_digits_or_submit_unavailable input=${transaction.inputSource} submit=${transaction.submitSource}"
+      )
+      return null
+    }
+    if (!waitForStaticReadyControlCodeSubmitVisualProof(phases)) {
+      recordTicketEvent(
+        "control_code_submit_target_unproved",
+        "static_layout_unavailable exact_source=$proofSource"
+      )
+      return null
+    }
+    markOpenedControlCodePopupTransactionReady(
+      phases = phases,
+      requestStartedAtMillis = requestStartedAtMillis,
+      source = "keyboard_free_${proofSource}_static_visual",
+      eventReason = "control_code_popup_keyboard_free_ready"
+    )
+    phases["ok_tap_target_source_keyboard_free"] = 1L
+    recordTicketEvent(
+      "control_code_submit_target_source",
+      "keyboard_free source=$proofSource input=${exactTransaction.inputSource} submit=${exactTransaction.submitSource}"
+    )
+    return exactTransaction.submit
+  }
+
+  private suspend fun waitForStaticReadyControlCodeSubmitVisualProof(
     phases: MutableMap<String, Long>
   ): Boolean {
     val startedAtMillis = SystemClock.elapsedRealtime()
@@ -10218,7 +10159,7 @@ class TicketStreamService : Service() {
         )
         return true
       }
-      if (sample?.result != TicketControlCodeVisualClassifier.CONTROL_POPUP_KEYBOARD_READY) {
+      if (sample?.result != TicketControlCodeVisualClassifier.CONTROL_POPUP_STATIC_READY) {
         phases["submit_after_digits_visual"] = SystemClock.elapsedRealtime() - startedAtMillis
         recordTicketEvent(
           "control_code_submit_visual_fallback",
@@ -10698,16 +10639,12 @@ class TicketStreamService : Service() {
       return controlCodePopupTransactionForSurface(surface, "root_hierarchy_surface")
     }
     val input = TicketViviPageEnforcer.controlCodeInputActionLooseForHierarchy(hierarchy) ?: return null
-    val submit = TicketViviPageEnforcer.controlCodeSubmitActionLooseForHierarchy(hierarchy)
-      ?: cachedControlCodePopupSurface()?.submit
-      ?: fallbackControlCodeShiftedSubmitAction()
+    val submit = TicketViviPageEnforcer.controlCodeSubmitActionLooseForHierarchy(hierarchy) ?: return null
     return FastControlCodePopupTransaction(
       input = input,
-      preKeyboardSubmit = submit,
-      keyboardOpenSubmit = fallbackControlCodeKeyboardOpenSubmitAction(),
+      submit = submit,
       inputSource = "root_hierarchy_loose",
-      preKeyboardSubmitSource = "root_hierarchy_loose",
-      keyboardOpenSubmitSource = "deterministic_keyboard_geometry:loose_root"
+      submitSource = "root_hierarchy_loose"
     )
   }
 
@@ -10717,11 +10654,9 @@ class TicketStreamService : Service() {
   ): FastControlCodePopupTransaction {
     return FastControlCodePopupTransaction(
       input = surface.input,
-      preKeyboardSubmit = surface.submit,
-      keyboardOpenSubmit = fallbackControlCodeKeyboardOpenSubmitAction(),
+      submit = surface.submit,
       inputSource = "root_hierarchy:$source",
-      preKeyboardSubmitSource = "root_hierarchy:$source",
-      keyboardOpenSubmitSource = "deterministic_keyboard_geometry:$source"
+      submitSource = "root_hierarchy:$source"
     )
   }
 
@@ -10828,506 +10763,13 @@ class TicketStreamService : Service() {
     return ControlCodeImmediateStartDecision(false, "control_code_immediate_no_recent_ticket_detail")
   }
 
-  private fun fallbackControlCodeShiftedSubmitAction(): TicketViviPageAction {
-    return fallbackControlCodeKeyboardOpenSubmitAction().copy(reason = "submit_control_code_popup_shifted_geometry")
-  }
-
-  private fun fallbackControlCodeKeyboardOpenSubmitAction(): TicketViviPageAction {
+  private fun fallbackControlCodeStaticSubmitAction(): TicketViviPageAction {
     val (width, height) = currentDisplaySize()
     return TicketViviPageAction(
-      x = (width * CONTROL_CODE_FAST_SHIFTED_OK_X_FRACTION).roundToInt(),
-      y = (height * CONTROL_CODE_FAST_SHIFTED_OK_Y_FRACTION).roundToInt(),
-      reason = "submit_control_code_popup_keyboard_geometry"
+      x = (width * CONTROL_CODE_POPUP_TRANSACTION_SUBMIT_X_FRACTION).roundToInt(),
+      y = (height * CONTROL_CODE_POPUP_TRANSACTION_SUBMIT_Y_FRACTION).roundToInt(),
+      reason = "submit_control_code_popup_keyboard_free_geometry"
     )
-  }
-
-  private suspend fun openControlCodePopupForRequest(phases: MutableMap<String, Long>): Boolean {
-    val hierarchy = measureInputPhase(phases, "find_button") {
-      controlCodeRequestHierarchy()
-    }
-    if (hierarchy.isNullOrBlank()) {
-      recordInputGateDecision(allowed = false, reason = "control_code_phone_state_normalizing")
-      return false
-    }
-    val state = TicketViviPageEnforcer.classifyForRecovery(hierarchy)
-    if (state == TicketViviRecoveryState.CONTROL_CODE_POPUP) {
-      TicketViviPageEnforcer.controlCodePopupSurfaceForHierarchy(hierarchy)?.let { surface ->
-        rememberControlCodePopupSurface(surface)
-      }
-      controlCodePopupReadyUntilMillis = SystemClock.elapsedRealtime() + CONTROL_CODE_POPUP_READY_CACHE_MILLIS
-      markControlCodeModeEntered("control_code_request_popup_already_open")
-      return true
-    }
-    if (state != TicketViviRecoveryState.TICKET_DETAIL) {
-      recordInputGateDecision(allowed = false, reason = "control_code_request_unsafe_state:${state.name}")
-      return false
-    }
-    val action = TicketViviPageEnforcer.controlCodeButtonActionForHierarchy(hierarchy)?.let { detected ->
-      TicketTapTarget(
-        x = detected.x,
-        y = detected.y,
-        reason = detected.reason,
-        candidateZone = "generated_request",
-        detectedButtonBounds = detected.bounds
-      )
-    } ?: streamSize?.let { size ->
-      controlCodeGeometryTarget(size, "generated_request").copy(reason = "control_code_button_request_geometry")
-    }
-    if (action == null) {
-      recordInputGateDecision(allowed = false, reason = "control_code_button_missing")
-      return false
-    }
-    recordInputGateDecision(allowed = true, reason = action.reason)
-    markControlCodeTransition("control_code_request_open_popup")
-    val tap = measureInputPhase(phases, "open_popup") {
-      runFastNonTouchInput("input tap ${action.x} ${action.y}", "control_code_request_open_popup")
-    }
-    recordControlCodeSnapAttempt(
-      rawX = action.x,
-      rawY = action.y,
-      candidateZone = action.candidateZone,
-      snapTarget = SNAP_TARGET_CONTROL_CODE_BUTTON,
-      accepted = tap.ok,
-      reason = if (tap.ok) action.reason else "root_command_failed",
-      finalX = action.x,
-      finalY = action.y,
-      detectedButtonBounds = action.detectedButtonBounds
-    )
-    if (!tap.ok) {
-      recordInputGateDecision(allowed = false, reason = "control_code_popup_open_failed")
-      return false
-    }
-    val deadline = SystemClock.elapsedRealtime() + CONTROL_CODE_REQUEST_POPUP_TIMEOUT_MILLIS
-    while (SystemClock.elapsedRealtime() < deadline) {
-      delay(CONTROL_CODE_REQUEST_POLL_MILLIS)
-      val currentHierarchy = controlCodeRequestHierarchy()
-      val surface = currentHierarchy
-        ?.takeIf { it.isNotBlank() }
-        ?.let { TicketViviPageEnforcer.controlCodePopupSurfaceForHierarchy(it) }
-      if (surface != null) {
-        rememberControlCodePopupSurface(surface)
-        controlCodePopupReadyUntilMillis = SystemClock.elapsedRealtime() + CONTROL_CODE_POPUP_READY_CACHE_MILLIS
-        markControlCodeModeEntered("control_code_request_popup_ready")
-        return true
-      }
-    }
-    recordInputGateDecision(allowed = false, reason = "control_code_popup_timeout")
-    return false
-  }
-
-  private suspend fun enterControlCodeDigitsForRequest(digits: String, phases: MutableMap<String, Long>): Boolean {
-    val initialSubmitAction = cachedControlCodePopupSurface()?.submit
-      ?: findControlCodeSubmitActionForRequest(phases, "find_submit_before_input")
-    if (initialSubmitAction == null) {
-      recordInputGateDecision(allowed = false, reason = "control_code_submit_missing")
-      return false
-    }
-    if (!setControlCodeDigitsForRequest(digits, phases)) {
-      return false
-    }
-    return submitControlCodeDigitsForRequest(initialSubmitAction, digits, phases)
-  }
-
-  private suspend fun tapControlCodeSubmitActionForRequest(
-    action: TicketViviPageAction,
-    phases: MutableMap<String, Long>,
-    phase: String
-  ): Boolean {
-    val submitted = measureInputPhase(phases, phase) {
-      runFastNonTouchInput(
-        "input tap ${action.x} ${action.y}",
-        "control_code_request_submit_button"
-      )
-    }
-    return submitted.ok
-  }
-
-  private suspend fun submitControlCodeDigitsForRequest(
-    initialSubmitAction: TicketViviPageAction,
-    digits: String,
-    phases: MutableMap<String, Long>
-  ): Boolean {
-    var submitAttempted = false
-    val visibleSubmitAction = findControlCodeSubmitActionForRequest(phases, "find_submit_visible")
-      ?: initialSubmitAction
-    if (controlCodePopupStillPresentForCachedSubmit(phases, null)) {
-      if (tapControlCodeSubmitActionForRequest(visibleSubmitAction, phases, "submit_digits_visible")) {
-        submitAttempted = true
-        when (waitForControlCodeSubmitTransition(phases)) {
-          ControlCodeSubmitTransition.GENERATED_RESULT -> {
-            markViewerInput("control_code_request_digits")
-            return true
-          }
-
-          ControlCodeSubmitTransition.RETURNED_NO_RESULT -> {
-            recordInputGateDecision(allowed = false, reason = "control_code_submit_returned_no_result")
-            return false
-          }
-
-          ControlCodeSubmitTransition.STILL_ON_POPUP,
-          ControlCodeSubmitTransition.TIMEOUT -> {
-            if (!controlCodePopupStillPresentForCachedSubmit(phases, null)) {
-              recordInputGateDecision(allowed = false, reason = "control_code_submit_timeout")
-              return false
-            }
-          }
-        }
-      }
-    }
-
-    val keyboardBack = measureInputPhase(phases, "control_code_request_hide_keyboard") {
-      runFastNonTouchInput("input keyevent KEYCODE_BACK", "control_code_request_hide_keyboard")
-    }
-    if (!keyboardBack.ok) {
-      recordTicketEvent("control_code_keyboard_hide_failed", "duration_ms=${keyboardBack.durationMs}")
-    }
-    delay(CONTROL_CODE_INPUT_FOCUS_SETTLE_MILLIS)
-
-    val submitAction = findControlCodeSubmitActionForRequest(phases, "find_submit_after_keyboard")
-      ?: if (controlCodePopupStillPresentForCachedSubmit(phases, null)) initialSubmitAction else null
-    if (submitAction == null) {
-      recordInputGateDecision(
-        allowed = false,
-        reason = if (submitAttempted) "control_code_submit_timeout" else "control_code_submit_missing"
-      )
-      return false
-    } else {
-      val submitted = tapControlCodeSubmitActionForRequest(submitAction, phases, "submit_digits")
-      if (!submitted) {
-        recordInputGateDecision(allowed = false, reason = "control_code_submit_failed")
-        return false
-      } else {
-        submitAttempted = true
-      }
-    }
-    if (!submitAttempted) {
-      recordInputGateDecision(allowed = false, reason = "control_code_submit_missing")
-      return false
-    }
-    return when (waitForControlCodeSubmitTransition(phases)) {
-      ControlCodeSubmitTransition.GENERATED_RESULT -> {
-        markViewerInput("control_code_request_digits")
-        true
-      }
-
-      ControlCodeSubmitTransition.RETURNED_NO_RESULT -> {
-        recordInputGateDecision(allowed = false, reason = "control_code_submit_returned_no_result")
-        false
-      }
-
-      ControlCodeSubmitTransition.STILL_ON_POPUP,
-      ControlCodeSubmitTransition.TIMEOUT -> {
-        recordInputGateDecision(allowed = false, reason = "control_code_submit_timeout")
-        false
-      }
-    }
-  }
-
-  private suspend fun findControlCodeSubmitActionForRequest(
-    phases: MutableMap<String, Long>,
-    phase: String
-  ): TicketViviPageAction? {
-    return measureInputPhase(phases, phase) {
-      val deadline = SystemClock.elapsedRealtime() + CONTROL_CODE_SUBMIT_FIND_TIMEOUT_MILLIS
-      var action: TicketViviPageAction? = null
-      while (SystemClock.elapsedRealtime() < deadline && action == null) {
-        action = controlCodeRequestHierarchy()
-          ?.let { hierarchy ->
-            TicketViviPageEnforcer.controlCodePopupSurfaceForHierarchy(hierarchy)?.also { surface ->
-              rememberControlCodePopupSurface(surface)
-            }?.submit
-          }
-        if (action == null) {
-          delay(CONTROL_CODE_SUBMIT_FIND_POLL_MILLIS)
-        }
-      }
-      action
-    }
-  }
-
-  private suspend fun controlCodePopupStillPresentForCachedSubmit(
-    phases: MutableMap<String, Long>,
-    expectedDigits: String?
-  ): Boolean {
-    return measureInputPhase(phases, "verify_cached_submit_popup") {
-      controlCodeRequestHierarchy()
-        ?.let { hierarchy ->
-          TicketViviPageEnforcer.controlCodePopupSurfaceForHierarchy(hierarchy) != null ||
-            (
-              TicketViviPageEnforcer.hasControlCodeInputForHierarchy(hierarchy) &&
-                (
-                  expectedDigits == null ||
-                    TicketViviPageEnforcer.controlCodeInputValueForHierarchy(hierarchy)
-                      ?.filter { char -> char.isDigit() } == expectedDigits ||
-                    TicketViviPageEnforcer.controlCodeInputValueLooseForHierarchy(hierarchy)
-                      ?.filter { char -> char.isDigit() } == expectedDigits
-                )
-              )
-        } == true
-    }
-  }
-
-  private suspend fun waitForControlCodeSubmitTransition(phases: MutableMap<String, Long>): ControlCodeSubmitTransition {
-    val startedAtMillis = SystemClock.elapsedRealtime()
-    val deadline = startedAtMillis + CONTROL_CODE_REQUEST_SUBMIT_TRANSITION_TIMEOUT_MILLIS
-    var consecutiveTicketDetail = 0
-    var sawPopup = false
-    while (SystemClock.elapsedRealtime() < deadline) {
-      val hierarchy = controlCodeRequestHierarchy()
-      if (!hierarchy.isNullOrBlank()) {
-        val state = TicketViviPageEnforcer.classifyForRecovery(hierarchy)
-        when (state) {
-          TicketViviRecoveryState.CONTROL_CODE_RESULT -> {
-            phases["submit_transition"] = (SystemClock.elapsedRealtime() - startedAtMillis).coerceAtLeast(0L)
-            markControlCodeModeEntered("control_code_request_result_detected")
-            return ControlCodeSubmitTransition.GENERATED_RESULT
-          }
-
-          TicketViviRecoveryState.TICKET_DETAIL -> {
-            consecutiveTicketDetail += 1
-            if (
-              consecutiveTicketDetail >= CONTROL_CODE_REQUEST_NO_RESULT_TICKET_DETAIL_COUNT &&
-              SystemClock.elapsedRealtime() - startedAtMillis >= CONTROL_CODE_REQUEST_NO_RESULT_GRACE_MILLIS
-            ) {
-              phases["submit_transition"] = (SystemClock.elapsedRealtime() - startedAtMillis).coerceAtLeast(0L)
-              recordTicketEvent("control_code_request_not_generated", "ticket_detail_after_submit")
-              return ControlCodeSubmitTransition.RETURNED_NO_RESULT
-            }
-          }
-
-          TicketViviRecoveryState.CONTROL_CODE_POPUP -> {
-            consecutiveTicketDetail = 0
-            sawPopup = true
-          }
-
-          else -> {
-            consecutiveTicketDetail = 0
-          }
-        }
-        if (TicketViviPageEnforcer.hasControlCodeInputForHierarchy(hierarchy)) {
-          sawPopup = true
-        }
-        val value = TicketViviPageEnforcer.strictControlCodeResultValueForHierarchy(hierarchy)
-        if (!value.isNullOrBlank()) {
-          phases["submit_transition"] = (SystemClock.elapsedRealtime() - startedAtMillis).coerceAtLeast(0L)
-          markControlCodeModeEntered("control_code_request_result_detected")
-          recordTicketEvent(
-            "control_code_request_result_detected",
-            "value_present=${value.isNotBlank()} proof=hierarchy"
-          )
-          return ControlCodeSubmitTransition.GENERATED_RESULT
-        }
-      }
-      delay(CONTROL_CODE_REQUEST_POLL_MILLIS)
-    }
-    phases["submit_transition"] = (SystemClock.elapsedRealtime() - startedAtMillis).coerceAtLeast(0L)
-    return if (sawPopup) ControlCodeSubmitTransition.STILL_ON_POPUP else ControlCodeSubmitTransition.TIMEOUT
-  }
-
-  private suspend fun setControlCodeDigitsForRequest(digits: String, phases: MutableMap<String, Long>): Boolean {
-    if (!openControlCodeInputFieldForRequest(phases)) {
-      return false
-    }
-
-    var verifyFailed = false
-
-    val paste = measureInputPhase(phases, "paste_digits") {
-      runFastNonTouchInput(
-        """
-        input keyevent KEYCODE_MOVE_END
-        for i in 1 2 3 4 5 6 7 8 9; do input keyevent KEYCODE_DEL; done
-        cmd clipboard set text ${shellQuote(digits)} >/dev/null 2>&1 && input keyevent KEYCODE_PASTE
-        """.trimIndent(),
-        "control_code_request_paste_digits"
-      )
-    }
-    if (paste.ok) {
-      delay(CONTROL_CODE_INPUT_FOCUS_SETTLE_MILLIS)
-      if (verifyControlCodeDigitsEntered(digits, phases)) {
-        return true
-      }
-      verifyFailed = true
-    }
-
-    val clear = measureInputPhase(phases, "clear_input") {
-      runFastNonTouchInput(
-        "input keyevent KEYCODE_MOVE_END; for i in 1 2 3 4 5 6 7 8 9; do input keyevent KEYCODE_DEL; done",
-        "control_code_request_clear_input"
-      )
-    }
-    if (!clear.ok) {
-      recordInputGateDecision(allowed = false, reason = "control_code_input_clear_failed")
-      return false
-    }
-    val typed = measureInputPhase(phases, "type_digits") {
-      runFastNonTouchInput("input text $digits", "control_code_request_type_digits")
-    }
-    if (typed.ok) {
-      delay(CONTROL_CODE_INPUT_FOCUS_SETTLE_MILLIS)
-      if (verifyControlCodeDigitsEntered(digits, phases)) {
-        return true
-      }
-      if (controlCodeInputStillAvailableForRequest(phases, "verify_type_input_still_open")) {
-        return true
-      }
-      verifyFailed = true
-    }
-    recordInputGateDecision(
-      allowed = false,
-      reason = if (verifyFailed) "control_code_input_verify_failed" else "control_code_input_set_failed"
-    )
-    return false
-  }
-
-  private suspend fun controlCodeInputStillAvailableForRequest(
-    phases: MutableMap<String, Long>,
-    phase: String
-  ): Boolean {
-    return measureInputPhase(phases, phase) {
-      controlCodeRequestHierarchy()
-        ?.let { hierarchy ->
-          TicketViviPageEnforcer.hasControlCodeInputForHierarchy(hierarchy) ||
-            TicketViviPageEnforcer.controlCodePopupSurfaceForHierarchy(hierarchy) != null
-        } == true
-    }
-  }
-
-  private suspend fun openControlCodeInputFieldForRequest(phases: MutableMap<String, Long>): Boolean {
-    val inputAction = cachedControlCodePopupSurface()?.input ?: measureInputPhase(phases, "find_input") {
-      controlCodeRequestHierarchy()
-        ?.let { hierarchy ->
-          TicketViviPageEnforcer.controlCodePopupSurfaceForHierarchy(hierarchy)?.also { surface ->
-            rememberControlCodePopupSurface(surface)
-          }?.input
-        }
-    }
-    if (inputAction == null) {
-      recordInputGateDecision(allowed = false, reason = "control_code_input_missing")
-      return false
-    }
-    val refreshedInputAction = measureInputPhase(phases, "find_input_after_root") {
-      controlCodeRequestHierarchy()
-        ?.let { hierarchy ->
-          TicketViviPageEnforcer.controlCodeInputActionLooseForHierarchy(hierarchy)
-            ?: TicketViviPageEnforcer.controlCodePopupSurfaceForHierarchy(hierarchy)?.input
-        }
-    } ?: inputAction
-    val tapped = measureInputPhase(phases, "focus_input") {
-      runFastNonTouchInput("input tap ${refreshedInputAction.x} ${refreshedInputAction.y}", "control_code_input_focus")
-    }.ok
-    if (!tapped) {
-      recordInputGateDecision(allowed = false, reason = "control_code_input_focus_failed")
-      return false
-    }
-    delay(CONTROL_CODE_INPUT_FOCUS_SETTLE_MILLIS)
-    val popupStillPresent = measureInputPhase(phases, "verify_input_open") {
-      controlCodeRequestHierarchy()
-        ?.let { hierarchy ->
-          TicketViviPageEnforcer.controlCodePopupSurfaceForHierarchy(hierarchy) != null ||
-            TicketViviPageEnforcer.hasControlCodeInputForHierarchy(hierarchy)
-        } == true
-    }
-    if (!popupStillPresent) {
-      recordInputGateDecision(allowed = false, reason = "control_code_input_focus_failed")
-      return false
-    }
-    return true
-  }
-
-  private suspend fun verifyControlCodeDigitsEntered(
-    digits: String,
-    phases: MutableMap<String, Long>,
-    allowHiddenValue: Boolean = false
-  ): Boolean {
-    val verified = measureInputPhase(phases, "verify_digits") {
-      val hierarchy = controlCodeRequestHierarchy()
-      if (hierarchy.isNullOrBlank()) {
-        false
-      } else {
-        val inputValue = TicketViviPageEnforcer.controlCodeInputValueForHierarchy(hierarchy)
-          ?: TicketViviPageEnforcer.controlCodeInputValueLooseForHierarchy(hierarchy)
-        inputValue != null &&
-          (inputValue == digits || inputValue.filter { char -> char.isDigit() } == digits || (allowHiddenValue && inputValue.isBlank()))
-      }
-    }
-    if (!verified) {
-      recordInputGateDecision(allowed = false, reason = "control_code_input_verify_failed")
-    }
-    return verified
-  }
-
-  private suspend fun strictControlCodeResultVisibleForRequest(phases: MutableMap<String, Long>): Boolean {
-    return measureInputPhase(phases, "check_result_after_input") {
-      val hierarchy = controlCodeRequestHierarchy()
-      !hierarchy.isNullOrBlank() &&
-        TicketViviPageEnforcer.classifyForRecovery(hierarchy) == TicketViviRecoveryState.CONTROL_CODE_RESULT &&
-        !TicketViviPageEnforcer.hasControlCodeInputForHierarchy(hierarchy)
-    }
-  }
-
-  private suspend fun waitForGeneratedControlCodeResult(phases: MutableMap<String, Long>): ControlCodeResultWaitOutcome {
-    val startedAtMillis = SystemClock.elapsedRealtime()
-    val deadline = startedAtMillis + CONTROL_CODE_REQUEST_RESULT_TIMEOUT_MILLIS
-    var consecutiveTicketDetail = 0
-    while (SystemClock.elapsedRealtime() < deadline) {
-      val hierarchy = controlCodeRequestHierarchy()
-      if (!hierarchy.isNullOrBlank()) {
-        val state = TicketViviPageEnforcer.classifyForRecovery(hierarchy)
-        viviStateMemory.record(
-          state = state,
-          ticketId = TicketViviPageEnforcer.ticketIdForHierarchy(hierarchy),
-          source = "control_code_request",
-          reason = "control_code_request_wait"
-        )
-        when (state) {
-          TicketViviRecoveryState.CONTROL_CODE_RESULT -> {
-            val value = TicketViviPageEnforcer.controlCodeResultValueForHierarchy(hierarchy).orEmpty()
-            phases["wait_result"] = (SystemClock.elapsedRealtime() - startedAtMillis).coerceAtLeast(0L)
-            markControlCodeModeEntered("control_code_request_result_detected")
-            recordTicketEvent(
-              "control_code_request_result_detected",
-              "value_present=${value.isNotBlank()} proof=result_state"
-            )
-            return ControlCodeResultWaitOutcome(
-              generated = GeneratedControlCodeResult(value = value, hierarchy = hierarchy),
-              failureReason = ""
-            )
-          }
-
-          TicketViviRecoveryState.TICKET_DETAIL -> {
-            consecutiveTicketDetail += 1
-            if (
-              consecutiveTicketDetail >= CONTROL_CODE_REQUEST_NO_RESULT_TICKET_DETAIL_COUNT &&
-              SystemClock.elapsedRealtime() - startedAtMillis >= CONTROL_CODE_REQUEST_NO_RESULT_GRACE_MILLIS
-            ) {
-              phases["wait_result"] = (SystemClock.elapsedRealtime() - startedAtMillis).coerceAtLeast(0L)
-              recordTicketEvent("control_code_request_not_generated", "ticket_detail_after_submit")
-              return ControlCodeResultWaitOutcome(failureReason = "control_code_not_generated")
-            }
-          }
-
-          else -> {
-            consecutiveTicketDetail = 0
-          }
-        }
-        val value = TicketViviPageEnforcer.strictControlCodeResultValueForHierarchy(hierarchy)
-        if (!value.isNullOrBlank()) {
-          phases["wait_result"] = (SystemClock.elapsedRealtime() - startedAtMillis).coerceAtLeast(0L)
-          markControlCodeModeEntered("control_code_request_result_detected")
-          recordTicketEvent(
-            "control_code_request_result_detected",
-            "value_present=${value.isNotBlank()} proof=strict_hierarchy"
-          )
-          return ControlCodeResultWaitOutcome(
-            generated = GeneratedControlCodeResult(value = value, hierarchy = hierarchy),
-            failureReason = ""
-          )
-        }
-      }
-      delay(CONTROL_CODE_REQUEST_POLL_MILLIS)
-    }
-    phases["wait_result"] = (SystemClock.elapsedRealtime() - startedAtMillis).coerceAtLeast(0L)
-    return ControlCodeResultWaitOutcome(failureReason = "control_code_result_timeout")
   }
 
   private suspend fun healGeneratedControlCodeResultForRequest(
@@ -13904,7 +13346,7 @@ class TicketStreamService : Service() {
     private const val TICKET_SPACETIME_CRITICAL_MESSAGE_TTL_MILLIS = 5 * 60_000L
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
-    const val SERVER_VERSION = "ticket-stream-2026-07-10-four-fps-fast-cleanup-v251"
+    const val SERVER_VERSION = "ticket-stream-2026-07-10-keyboard-free-four-fps-v252"
     private const val CONTROL_CODE_MARKER_RESULT_HIERARCHY = "__marker_control_code_result__"
     private const val FRAME_ENVELOPE_VERSION = "tsf2"
     private const val FRAME_ENVELOPE_MAGIC = 0x54534632
@@ -14072,33 +13514,24 @@ class TicketStreamService : Service() {
     private const val CONTROL_CODE_VISUAL_STATE_PROBE_WAIT_MILLIS = 250L
     private const val CONTROL_CODE_VISUAL_STATE_POLL_MILLIS = 40L
     private const val CONTROL_CODE_VISUAL_STATE_RETRY_MILLIS = 50L
-    private const val CONTROL_CODE_DIGITS_TYPED_SUBMIT_SETTLE_MILLIS = 40L
     private const val CONTROL_CODE_SUBMIT_VISUAL_REQUIRED_SAMPLES = 2
     private const val CONTROL_CODE_SUBMIT_VISUAL_PROBE_WAIT_MILLIS = 350L
     private const val CONTROL_CODE_SUBMIT_VISUAL_SAMPLE_GAP_MILLIS = 250L
+    private const val CONTROL_CODE_KEYBOARD_FREE_TEXT_TIMEOUT_MILLIS = 650L
+    private const val CONTROL_CODE_KEYBOARD_FREE_SEMANTIC_PROOF_TIMEOUT_MILLIS = 450L
+    private const val CONTROL_CODE_KEYBOARD_FREE_SEMANTIC_POLL_MILLIS = 40L
+    private const val CONTROL_CODE_KEYBOARD_FREE_SEMANTIC_REQUIRED_SAMPLES = 2
     private const val CONTROL_CODE_FAST_POLL_MILLIS = 90L
     private const val CONTROL_CODE_FAST_BUTTON_X_FRACTION = 0.23f
     private const val CONTROL_CODE_FAST_BUTTON_Y_FRACTION = 0.136f
     private const val CONTROL_CODE_FAST_POPUP_INPUT_X_FRACTION = 0.50f
     private const val CONTROL_CODE_FAST_POPUP_INPUT_Y_FRACTION = 0.511f
-    private const val CONTROL_CODE_FAST_SHIFTED_OK_X_FRACTION = 0.738f
-    private const val CONTROL_CODE_FAST_SHIFTED_OK_Y_FRACTION = 0.422f
     private const val CONTROL_CODE_POPUP_TRANSACTION_SUBMIT_X_FRACTION = 0.738f
     private const val CONTROL_CODE_POPUP_TRANSACTION_SUBMIT_Y_FRACTION = 0.573f
     private const val CONTROL_CODE_FAST_POPUP_GEOMETRY_SETTLE_MILLIS = 60L
     private const val CONTROL_CODE_IMMEDIATE_TICKET_DETAIL_MEMORY_MAX_AGE_MILLIS = 15_000L
     private const val CONTROL_CODE_STALE_PREPARE_TICKET_DETAIL_MEMORY_MAX_AGE_MILLIS = TICKET_WAKE_MEMORY_TICKET_DETAIL_MAX_AGE_MILLIS
-    private const val CONTROL_CODE_REQUEST_PREPARE_MAX_STEPS = 5
-    private const val CONTROL_CODE_REQUEST_PREPARE_TIMEOUT_MILLIS = 8_000L
     private const val CONTROL_CODE_REQUEST_HIERARCHY_TIMEOUT_MILLIS = 8_000L
-    private const val CONTROL_CODE_REQUEST_POPUP_TIMEOUT_MILLIS = 4_000L
-    private const val CONTROL_CODE_REQUEST_SUBMIT_TRANSITION_TIMEOUT_MILLIS = 3_500L
-    private const val CONTROL_CODE_SUBMIT_FIND_TIMEOUT_MILLIS = 1_200L
-    private const val CONTROL_CODE_SUBMIT_FIND_POLL_MILLIS = 120L
-    private const val CONTROL_CODE_REQUEST_RESULT_TIMEOUT_MILLIS = 12_000L
-    private const val CONTROL_CODE_REQUEST_POLL_MILLIS = 180L
-    private const val CONTROL_CODE_REQUEST_NO_RESULT_GRACE_MILLIS = 900L
-    private const val CONTROL_CODE_REQUEST_NO_RESULT_TICKET_DETAIL_COUNT = 2
     private const val CONTROL_CODE_SNAP_MEMORY_MAX_AGE_MILLIS = 5_000L
     private const val CONTROL_CODE_SNAP_UNSAFE_STATE_MEMORY_MAX_AGE_MILLIS = 10_000L
     private const val RECENT_INPUT_RESULT_CACHE_SIZE = 80
@@ -14112,7 +13545,6 @@ class TicketStreamService : Service() {
     private val CONTROL_CODE_REQUEST_DIGITS_REGEX = Regex("""^[0-9]{2,8}$""")
     private const val CONTROL_CODE_SOFT_CHECK_DELAY_MILLIS = 200L
     private const val CONTROL_CODE_SOFT_CHECK_TIMEOUT_MILLIS = 10_000L
-    private const val CONTROL_CODE_SOFT_CHECK_MAX_STEPS = 2
     private const val CONTROL_CODE_POST_CLEANUP_SOFT_CHECK_GRACE_MILLIS = 8_000L
     private const val CONTROL_CODE_EXIT_VERIFY_SETTLE_MILLIS = 220L
     private const val CONTROL_CODE_EXIT_VERIFY_TIMEOUT_MILLIS = 1_200L
@@ -14120,7 +13552,6 @@ class TicketStreamService : Service() {
     private const val CONTROL_CODE_FAST_CLEANUP_POLL_MILLIS = 75L
     private const val CONTROL_CODE_FAST_CLEANUP_RAW_VISUAL_PROOF_COUNT = 2
     private const val CONTROL_CODE_FAST_CLEANUP_VISUAL_SAMPLE_GAP_MILLIS = 200L
-    private const val CONTROL_CODE_FAST_CLEANUP_ROOT_DUMP_TIMEOUT_MILLIS = 8_000L
     private const val CONTROL_CODE_GENERATED_HEAL_MAX_CLOSE_ATTEMPTS = 2
     private const val CONTROL_EXIT_SECOND_VERIFY_DELAY_MILLIS = 260L
     private const val CONTROL_EXIT_RECENT_DIRECT_CLOSE_MILLIS = 1_500L
@@ -14154,8 +13585,6 @@ class TicketStreamService : Service() {
     private const val VIVI_CONTROL_CODE_CLOSE_MAX_Y_FRACTION = 0.75f
     private const val REMOTE_QUICK_CLAIM_MAX_X_FRACTION = 0.25f
     private const val REMOTE_QUICK_CLAIM_MAX_Y_FRACTION = 0.25f
-    private const val CONTROL_CODE_POPUP_CANCEL_X_FRACTION = 0.53f
-    private const val CONTROL_CODE_POPUP_CANCEL_Y_FRACTION = 0.575f
     private const val REMOTE_TOP_SYSTEM_EDGE_FRACTION = 0.055f
     private const val REMOTE_BOTTOM_SYSTEM_EDGE_FRACTION = 0.03f
     private const val REMOTE_SIDE_SYSTEM_EDGE_FRACTION = 0.025f

@@ -6,32 +6,32 @@ import org.junit.Test
 
 class TicketControlCodeSubmitVisualProofTest {
   @Test
-  fun requiresTwoDistinctConsecutiveKeyboardReadySamples() {
+  fun requiresTwoDistinctConsecutiveStaticReadySamples() {
     val proof = TicketControlCodeSubmitVisualProof()
 
-    assertFalse(proof.observe(10L, TicketControlCodeVisualClassifier.CONTROL_POPUP_KEYBOARD_READY))
-    assertFalse(proof.observe(10L, TicketControlCodeVisualClassifier.CONTROL_POPUP_KEYBOARD_READY))
-    assertTrue(proof.observe(11L, TicketControlCodeVisualClassifier.CONTROL_POPUP_KEYBOARD_READY))
+    assertFalse(proof.observe(10L, TicketControlCodeVisualClassifier.CONTROL_POPUP_STATIC_READY))
+    assertFalse(proof.observe(10L, TicketControlCodeVisualClassifier.CONTROL_POPUP_STATIC_READY))
+    assertTrue(proof.observe(11L, TicketControlCodeVisualClassifier.CONTROL_POPUP_STATIC_READY))
   }
 
   @Test
   fun inconclusiveOrOrdinaryPopupSampleResetsReadiness() {
     val proof = TicketControlCodeSubmitVisualProof()
 
-    assertFalse(proof.observe(20L, TicketControlCodeVisualClassifier.CONTROL_POPUP_KEYBOARD_READY))
-    assertFalse(proof.observe(21L, TicketControlCodeVisualClassifier.CONTROL_POPUP))
-    assertFalse(proof.observe(22L, TicketControlCodeVisualClassifier.CONTROL_POPUP_KEYBOARD_READY))
-    assertTrue(proof.observe(23L, TicketControlCodeVisualClassifier.CONTROL_POPUP_KEYBOARD_READY))
+    assertFalse(proof.observe(20L, TicketControlCodeVisualClassifier.CONTROL_POPUP_STATIC_READY))
+    assertFalse(proof.observe(21L, TicketControlCodeVisualClassifier.CONTROL_POPUP_KEYBOARD_READY))
+    assertFalse(proof.observe(22L, TicketControlCodeVisualClassifier.CONTROL_POPUP_STATIC_READY))
+    assertTrue(proof.observe(23L, TicketControlCodeVisualClassifier.CONTROL_POPUP_STATIC_READY))
   }
 
   @Test
   fun staleProbeCannotCompleteProofAfterReset() {
     val proof = TicketControlCodeSubmitVisualProof()
 
-    assertFalse(proof.observe(30L, TicketControlCodeVisualClassifier.CONTROL_POPUP_KEYBOARD_READY))
+    assertFalse(proof.observe(30L, TicketControlCodeVisualClassifier.CONTROL_POPUP_STATIC_READY))
     assertFalse(proof.observe(31L, TicketControlCodeVisualClassifier.UNKNOWN))
-    assertFalse(proof.observe(30L, TicketControlCodeVisualClassifier.CONTROL_POPUP_KEYBOARD_READY))
-    assertFalse(proof.observe(32L, TicketControlCodeVisualClassifier.CONTROL_POPUP_KEYBOARD_READY))
-    assertTrue(proof.observe(33L, TicketControlCodeVisualClassifier.CONTROL_POPUP_KEYBOARD_READY))
+    assertFalse(proof.observe(30L, TicketControlCodeVisualClassifier.CONTROL_POPUP_STATIC_READY))
+    assertFalse(proof.observe(32L, TicketControlCodeVisualClassifier.CONTROL_POPUP_STATIC_READY))
+    assertTrue(proof.observe(33L, TicketControlCodeVisualClassifier.CONTROL_POPUP_STATIC_READY))
   }
 }

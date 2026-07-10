@@ -361,6 +361,41 @@ class PhoneAutomationBridgeTest {
   }
 
   @Test
+  fun setViviControlCodeTextWithoutKeyboardDelegatesToAccessibilityHost() = runTest {
+    PhoneAutomationServiceBridge.resetForTests()
+    val host = FakeAccessibilityHost().apply {
+      firstEditableTextWithoutKeyboardResult = true
+    }
+    PhoneAutomationServiceBridge.bindAccessibilityService(host)
+
+    assertTrue(PhoneAutomationServiceBridge.setViviControlCodeTextWithoutKeyboard("com.pv.vivi", "5555", 650L))
+    assertEquals(listOf("com.pv.vivi" to "5555"), host.firstEditableTextWithoutKeyboardRequests)
+  }
+
+  @Test
+  fun keyboardFreeTextActionDoesNotClickOrFocusTheEditableNode() {
+    val source = readFirstExisting(
+      Path.of("app/src/main/java/lv/jolkins/pixelorchestrator/app/phoneautomation/PhoneAutomationAccessibilityService.kt"),
+      Path.of("src/main/java/lv/jolkins/pixelorchestrator/app/phoneautomation/PhoneAutomationAccessibilityService.kt")
+    )
+    val method = source.substringAfter("override suspend fun setViviControlCodeTextWithoutKeyboard(")
+      .substringBefore("override suspend fun tapScreenRatio(")
+    val validator = source.substringAfter("private fun viviControlCodeEditableNode(")
+      .substringBefore("private fun editableFocusedNode(")
+
+    assertTrue(method.contains("viviControlCodeEditableNode(root, expectedPackageName)"))
+    assertTrue(method.contains("AccessibilityNodeInfo.ACTION_SET_TEXT"))
+    assertFalse(method.contains("AccessibilityNodeInfo.ACTION_CLICK"))
+    assertFalse(method.contains("AccessibilityNodeInfo.ACTION_FOCUS"))
+    assertTrue(validator.contains("nodePackageMatchesExpected(node, expectedPackageName)"))
+    assertTrue(validator.contains("label.contains(\"kontroles kod\")"))
+    assertTrue(validator.contains("label.contains(\"control code\")"))
+    assertTrue(validator.contains("submitPresent"))
+    assertTrue(validator.contains("clickableEnabledNodeOrParent(node)"))
+    assertTrue(validator.contains("editables.singleOrNull()"))
+  }
+
+  @Test
   fun openFirstEditableInputDelegatesToAccessibilityHost() = runTest {
     PhoneAutomationServiceBridge.resetForTests()
     val host = FakeAccessibilityHost().apply {
@@ -405,6 +440,8 @@ private class FakeAccessibilityHost : PhoneAutomationAccessibilityHost {
   var firstEditableOpenResult = false
   val firstEditableTextRequests = mutableListOf<Pair<String, String>>()
   var firstEditableTextResult = false
+  val firstEditableTextWithoutKeyboardRequests = mutableListOf<Pair<String, String>>()
+  var firstEditableTextWithoutKeyboardResult = false
   var backResult = false
   var backCalls = 0
 
@@ -455,6 +492,15 @@ private class FakeAccessibilityHost : PhoneAutomationAccessibilityHost {
   ): Boolean {
     firstEditableTextRequests += expectedPackageName to text
     return firstEditableTextResult
+  }
+
+  override suspend fun setViviControlCodeTextWithoutKeyboard(
+    expectedPackageName: String,
+    text: String,
+    timeoutMillis: Long
+  ): Boolean {
+    firstEditableTextWithoutKeyboardRequests += expectedPackageName to text
+    return firstEditableTextWithoutKeyboardResult
   }
 
   override suspend fun openFirstEditableInput(

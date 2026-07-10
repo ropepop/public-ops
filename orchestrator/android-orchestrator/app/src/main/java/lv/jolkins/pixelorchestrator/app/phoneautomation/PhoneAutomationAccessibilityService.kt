@@ -227,6 +227,30 @@ class PhoneAutomationAccessibilityService : AccessibilityService(), PhoneAutomat
     return false
   }
 
+  override suspend fun setViviControlCodeTextWithoutKeyboard(
+    expectedPackageName: String,
+    text: String,
+    timeoutMillis: Long
+  ): Boolean {
+    val deadline = System.currentTimeMillis() + timeoutMillis.coerceAtLeast(1L)
+    while (System.currentTimeMillis() < deadline) {
+      val updated = withContext(Dispatchers.Main.immediate) {
+        val root = rootForPackage(expectedPackageName) ?: return@withContext false
+        val target = viviControlCodeEditableNode(root, expectedPackageName) ?: return@withContext false
+        val args = Bundle().apply {
+          putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+        }
+        PhoneAutomationServiceBridge.markNonTouchInput("accessibility_set_first_editable_text_without_keyboard")
+        target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+      }
+      if (updated) {
+        return true
+      }
+      delay(40)
+    }
+    return false
+  }
+
   override suspend fun tapScreenRatio(
     expectedPackageName: String,
     xRatio: Double,
@@ -317,6 +341,73 @@ class PhoneAutomationAccessibilityService : AccessibilityService(), PhoneAutomat
   private fun firstEditableNode(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
     return editableNodes(root).firstOrNull { node -> node.isVisibleToUser }
       ?: editableNodes(root).firstOrNull()
+  }
+
+  private fun viviControlCodeEditableNode(
+    root: AccessibilityNodeInfo,
+    expectedPackageName: String
+  ): AccessibilityNodeInfo? {
+    val visibleNodes = flattenNodes(root)
+      .filter { node ->
+        nodePackageMatchesExpected(node, expectedPackageName) &&
+          node.isVisibleToUser &&
+          node.isEnabled
+      }
+      .toList()
+    val promptPresent = visibleNodes.any { node ->
+      val label = nodeAccessibilityLabel(node)
+      label.contains("kontroles kod") ||
+        label.contains("control code") ||
+        label.contains("enter the code manually")
+    }
+    if (!promptPresent) {
+      return null
+    }
+    val submitPresent = visibleNodes.any { node ->
+      val label = nodeAccessibilityLabel(node)
+      val submitLabel =
+        label == "ok" ||
+          label == "labi" ||
+          label.contains("apstiprin") ||
+          label.contains("izveidot kod") ||
+          label.contains("create code")
+      submitLabel && clickableEnabledNodeOrParent(node) != null
+    }
+    if (!submitPresent) {
+      return null
+    }
+    val editables = visibleNodes.filter { node ->
+      node.isEditable || node.className?.toString()?.contains("EditText", ignoreCase = true) == true
+    }
+    val labeled = editables.filter { node ->
+      val label = nodeAccessibilityLabel(node)
+      val resourceId = node.resourceIdValue().lowercase()
+      label.contains("kontroles kod") ||
+        label.contains("control code") ||
+        label.contains("koda cipari") ||
+        resourceId.contains("code") ||
+        resourceId.contains("kod")
+    }
+    return labeled.singleOrNull() ?: editables.singleOrNull()
+  }
+
+  private fun nodeAccessibilityLabel(node: AccessibilityNodeInfo): String {
+    return listOf(
+      node.textValue(),
+      node.contentDescriptionValue(),
+      node.hintText?.toString().orEmpty()
+    ).joinToString(" ").trim().lowercase().replace(Regex("""\s+"""), " ")
+  }
+
+  private fun clickableEnabledNodeOrParent(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+    var current: AccessibilityNodeInfo? = node
+    while (current != null) {
+      if (current.isClickable && current.isEnabled) {
+        return current
+      }
+      current = current.parent
+    }
+    return null
   }
 
   private fun editableFocusedNode(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {

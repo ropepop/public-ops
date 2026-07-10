@@ -133,6 +133,12 @@ internal interface PhoneAutomationAccessibilityHost {
     timeoutMillis: Long
   ): Boolean
 
+  suspend fun setViviControlCodeTextWithoutKeyboard(
+    expectedPackageName: String,
+    text: String,
+    timeoutMillis: Long
+  ): Boolean = false
+
   suspend fun tapScreenRatio(
     expectedPackageName: String,
     xRatio: Double,
@@ -476,6 +482,17 @@ object PhoneAutomationServiceBridge {
     val service = accessibilityService.value ?: return false
     return withTimeoutOrNull(timeoutMillis.accessibilityCallTimeoutMillis()) {
       service.setTextInFirstEditableInput(expectedPackageName, text, timeoutMillis)
+    } ?: false
+  }
+
+  suspend fun setViviControlCodeTextWithoutKeyboard(
+    expectedPackageName: String,
+    text: String,
+    timeoutMillis: Long
+  ): Boolean {
+    val service = accessibilityService.value ?: return false
+    return withTimeoutOrNull(timeoutMillis.accessibilityCallTimeoutMillis()) {
+      service.setViviControlCodeTextWithoutKeyboard(expectedPackageName, text, timeoutMillis)
     } ?: false
   }
 

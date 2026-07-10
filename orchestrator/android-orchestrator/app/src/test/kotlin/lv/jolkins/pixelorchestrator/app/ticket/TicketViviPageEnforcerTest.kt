@@ -358,7 +358,7 @@ class TicketViviPageEnforcerTest {
             <node package="com.pv.vivi" class="android.view.View" content-desc="Ievadi kontroles kodu" focusable="true" focused="false" bounds="[236,1096][845,1149]" />
             <node package="com.pv.vivi" class="android.widget.EditText" clickable="true" focusable="true" focused="false" hint="kontroles kods" bounds="[251,1175][829,1301]" />
             <node package="com.pv.vivi" class="android.widget.Button" content-desc="Atcelt" clickable="true" focusable="true" focused="false" bounds="[464,1327][687,1453]" />
-            <node package="com.pv.vivi" class="android.widget.Button" content-desc="OK" clickable="true" focusable="true" focused="false" bounds="[713,1327][881,1453]" />
+            <node package="com.pv.vivi" class="android.widget.Button" content-desc="OK" clickable="true" enabled="true" focusable="true" focused="false" bounds="[713,1327][881,1453]" />
           </node>
         </node>
       </hierarchy>
@@ -385,7 +385,7 @@ class TicketViviPageEnforcerTest {
     val missingInputXml = """
       <hierarchy>
         <node package="com.pv.vivi" class="android.view.View" content-desc="Ievadi kontroles kodu" bounds="[236,1096][845,1149]" />
-        <node package="com.pv.vivi" class="android.widget.Button" content-desc="OK" clickable="true" bounds="[713,1327][881,1453]" />
+        <node package="com.pv.vivi" class="android.widget.Button" content-desc="OK" clickable="true" enabled="true" bounds="[713,1327][881,1453]" />
       </hierarchy>
     """.trimIndent()
 
@@ -393,6 +393,21 @@ class TicketViviPageEnforcerTest {
     assertNull(TicketViviPageEnforcer.controlCodeInputActionForHierarchy(missingSubmitXml))
     assertNull(TicketViviPageEnforcer.controlCodeSubmitActionForHierarchy(missingInputXml))
     assertFalse(TicketViviPageEnforcer.isControlCodePopup(missingInputXml))
+  }
+
+  @Test
+  fun disabledControlCodeSubmitCannotAuthorizePopupOrSubmit() {
+    val xml = """
+      <hierarchy>
+        <node package="com.pv.vivi" class="android.view.View" content-desc="Ievadi kontroles kodu" bounds="[236,1096][845,1149]" />
+        <node package="com.pv.vivi" class="android.widget.EditText" text="5555" clickable="true" enabled="true" editable="true" hint="kontroles kods" bounds="[251,1175][829,1301]" />
+        <node package="com.pv.vivi" class="android.widget.Button" content-desc="OK" clickable="true" enabled="false" bounds="[713,1327][881,1453]" />
+      </hierarchy>
+    """.trimIndent()
+
+    assertFalse(TicketViviPageEnforcer.isControlCodePopup(xml))
+    assertNull(TicketViviPageEnforcer.controlCodeSubmitActionForHierarchy(xml))
+    assertNull(TicketViviPageEnforcer.controlCodeSubmitActionLooseForHierarchy(xml))
   }
 
   @Test
@@ -416,7 +431,7 @@ class TicketViviPageEnforcerTest {
       <hierarchy>
         <node package="com.pv.vivi" class="android.view.View" content-desc="Ievadi kontroles kodu" bounds="[236,1096][845,1149]" />
         <node package="com.pv.vivi" class="android.view.View" clickable="true" focusable="true" focused="false" hint="Kontroles kods" bounds="[251,1175][829,1301]" />
-        <node package="com.pv.vivi" class="android.widget.Button" content-desc="OK" clickable="true" bounds="[713,1327][881,1453]" />
+        <node package="com.pv.vivi" class="android.widget.Button" content-desc="OK" clickable="true" enabled="true" bounds="[713,1327][881,1453]" />
       </hierarchy>
     """.trimIndent()
 
@@ -440,7 +455,7 @@ class TicketViviPageEnforcerTest {
             <node package="com.pv.vivi" class="android.view.View" content-desc="Ievadi kontroles kodu" focusable="true" focused="false" bounds="[236,1096][845,1149]" />
             <node package="com.pv.vivi" class="android.widget.EditText" clickable="true" focusable="true" focused="true" hint="kontroles kods" bounds="[251,1175][829,1301]" />
             <node package="com.pv.vivi" class="android.widget.Button" content-desc="Atcelt" clickable="true" focusable="true" focused="false" bounds="[464,1327][687,1453]" />
-            <node package="com.pv.vivi" class="android.widget.Button" content-desc="OK" clickable="true" focusable="true" focused="false" bounds="[713,1327][881,1453]" />
+            <node package="com.pv.vivi" class="android.widget.Button" content-desc="OK" clickable="true" enabled="true" focusable="true" focused="false" bounds="[713,1327][881,1453]" />
           </node>
         </node>
       </hierarchy>
@@ -462,7 +477,7 @@ class TicketViviPageEnforcerTest {
             <node package="com.pv.vivi" class="android.view.View" content-desc="Ievadi kontroles kodu" focusable="true" focused="false" bounds="[236,1096][845,1149]" />
             <node package="com.pv.vivi" class="android.widget.EditText" clickable="true" focusable="true" focused="true" hint="kontroles kods" bounds="[251,1175][829,1301]" />
             <node package="com.pv.vivi" class="android.widget.Button" content-desc="Atcelt" clickable="true" bounds="[464,1327][687,1453]" />
-            <node package="com.pv.vivi" class="android.widget.Button" content-desc="OK" clickable="true" bounds="[713,1327][881,1453]" />
+            <node package="com.pv.vivi" class="android.widget.Button" content-desc="OK" clickable="true" enabled="true" bounds="[713,1327][881,1453]" />
           </node>
         </node>
       </hierarchy>
@@ -543,7 +558,7 @@ class TicketViviPageEnforcerTest {
         <node package="com.pv.vivi" content-desc="Ievadi kontroles kodu" focusable="true" bounds="[330,760][750,820]" />
         <node package="com.pv.vivi" class="android.widget.EditText" text="13468" clickable="true" editable="true" focusable="true" focused="true" hint="kontroles kods" bounds="[350,850][730,940]" />
         <node package="com.pv.vivi" class="android.widget.Button" content-desc="Atcelt" clickable="true" bounds="[474,980][642,1070]" />
-        <node package="com.pv.vivi" class="android.widget.Button" content-desc="OK" clickable="true" bounds="[715,980][879,1070]" />
+        <node package="com.pv.vivi" class="android.widget.Button" content-desc="OK" clickable="true" enabled="true" bounds="[715,980][879,1070]" />
         <node package="com.android.inputmethod.latin" text="1" clickable="true" bounds="[260,1660][410,1810]" />
       </hierarchy>
     """.trimIndent()
@@ -1035,7 +1050,7 @@ class TicketViviPageEnforcerTest {
         <node package="com.pv.vivi" text="Kontroles kods" bounds="[124,548][700,604]" />
         <node package="com.pv.vivi" class="android.widget.EditText" text="" editable="true" focusable="true" focused="$inputFocused" bounds="[120,760][960,850]" />
         <node package="com.pv.vivi" content-desc="Aizvērt" clickable="true" bounds="[936,420][1032,516]" />
-        <node package="com.pv.vivi" class="android.widget.Button" content-desc="OK" clickable="true" bounds="[720,890][940,1016]" />
+        <node package="com.pv.vivi" class="android.widget.Button" content-desc="OK" clickable="true" enabled="true" bounds="[720,890][940,1016]" />
       </hierarchy>
     """.trimIndent()
   }

@@ -1,7 +1,8 @@
 package lv.jolkins.pixelorchestrator.app.ticket
 
 internal class TicketControlCodeSubmitVisualProof(
-  private val requiredSamples: Int = 2
+  private val requiredSamples: Int = 2,
+  private val expectedResult: String = TicketControlCodeVisualClassifier.CONTROL_POPUP_STATIC_READY
 ) {
   private var lastProbeId: Long = 0L
   private var consecutiveReadySamples: Int = 0
@@ -12,7 +13,7 @@ internal class TicketControlCodeSubmitVisualProof(
     }
     lastProbeId = probeId
     consecutiveReadySamples = if (
-      result == TicketControlCodeVisualClassifier.CONTROL_POPUP_KEYBOARD_READY
+      result == expectedResult
     ) {
       consecutiveReadySamples + 1
     } else {

@@ -382,23 +382,25 @@ class TicketStreamServiceSourceTest {
         runCycle.indexOf("retirePublishedControlCodeCommands()", runCycle.indexOf("publishedControlCodeTerminalRequestIds.contains(controlCodeRequestId)"))
     )
     assertTrue(desired.contains("WHERE id = ${'$'}{sqlLiteral(\"${'$'}{config.ticketId}:${'$'}{config.backendId}\")}"))
-    assertTrue(runCycle.contains("if (shouldScanPendingCommandsDirectly(null))"))
+    val preDispatch = runCycle.substringBefore("var deferredCommand")
+    assertTrue(preDispatch.contains("val hotCommandLane = service.ticketSpacetimeStreamActive() || service.ticketSpacetimeControlCodeRequestActive()"))
+    assertTrue(preDispatch.contains("var commands = client.pendingCommands(config)"))
     assertTrue(runCycle.contains("pending command hot scan"))
     assertFalse(
       "pending-command pickup must not write a remote safe log before handling a real command",
       runCycle.contains("pixel_direct_pending_command_hot_scan")
     )
-    assertTrue(runCycle.contains("if (commands.isEmpty()) {\n      drainPhoneMessages(config, client, routinePhoneMessageDrainLimit())"))
+    assertTrue(runCycle.contains("if (commands.isEmpty() && !hotCommandLane) {\n      drainPhoneMessages(config, client, routinePhoneMessageDrainLimit())"))
     assertTrue(runCycle.contains("pending command post phone drain hot scan"))
     assertTrue(runCycle.contains("commands = client.pendingCommands(config)"))
     assertTrue(
       "live/control command pickup must happen before routine phone message draining",
-      runCycle.indexOf("if (shouldScanPendingCommandsDirectly(null))") <
+      runCycle.indexOf("var commands = client.pendingCommands(config)") <
         runCycle.indexOf("drainPhoneMessages(config, client, routinePhoneMessageDrainLimit())")
     )
     assertTrue(runCycle.contains("val signalPollIntervalMillis = maxOf(config.pollMillis, SIGNAL_POLL_MIN_MILLIS)"))
     assertTrue(runCycle.contains("val signalPollNowMillis = SystemClock.elapsedRealtime()"))
-    assertTrue(runCycle.contains("val signalPollDue = commands.isEmpty()"))
+    assertTrue(runCycle.contains("val signalPollDue = !hotCommandLane && commands.isEmpty()"))
     assertTrue(runCycle.contains("client.commandSignal(config)"))
     assertTrue(runCycle.contains("lastSignalPollAtMillis = SystemClock.elapsedRealtime()"))
     assertTrue(
@@ -410,8 +412,8 @@ class TicketStreamServiceSourceTest {
     assertTrue(runCycle.contains("val signalChanged = signalPollDue && signalKey != lastInboxSignalKey"))
     assertTrue(
       "live/control command pickup must scan pending commands before slower signal bookkeeping",
-      runCycle.indexOf("if (shouldScanPendingCommandsDirectly(null))") <
-        runCycle.indexOf("val signalPollDue = commands.isEmpty()")
+      runCycle.indexOf("var commands = client.pendingCommands(config)") <
+        runCycle.indexOf("val signalPollDue = !hotCommandLane && commands.isEmpty()")
     )
     assertTrue(worker.contains("private fun nextPollMillis(config: TicketSpacetimeConfig): Long"))
     assertTrue(worker.contains("return minOf(config.pollMillis, HOT_COMMAND_POLL_MILLIS)"))
@@ -445,24 +447,16 @@ class TicketStreamServiceSourceTest {
     )
     assertTrue(runCycle.contains("val signalChanged = signalPollDue && signalKey != lastInboxSignalKey"))
     assertTrue(runCycle.contains("lastPhoneReportWriteKey = \"\""))
-    assertTrue(runCycle.contains("if (commands.isEmpty() && (!cachedDesiredLoaded || signalChanged))"))
+    assertTrue(runCycle.contains("if (!hotCommandLane && commands.isEmpty() && (!cachedDesiredLoaded || signalChanged))"))
     assertTrue(runCycle.contains("cachedDesiredLoaded = true"))
     assertTrue(runCycle.contains("commands = if ((signal?.pendingCount ?: 0) > 0) client.pendingCommands(config) else emptyList()"))
-    assertTrue(runCycle.contains("if (commands.isEmpty() && !directPendingScanAttempted && shouldScanPendingCommandsDirectly(signal))"))
-    assertTrue(worker.contains("private fun shouldScanPendingCommandsDirectly(signal: TicketSpacetimeSignal?): Boolean"))
-    assertTrue(worker.contains("return true"))
+    assertFalse(worker.contains("private fun shouldScanPendingCommandsDirectly"))
     assertTrue(worker.contains("private fun commandCanBePreemptedByControlCode(commandType: String): Boolean"))
     assertTrue(worker.contains("private fun immediateControlCommand(commandType: String): Boolean"))
     assertTrue(worker.contains("commandType == \"generate_control_code\""))
     assertTrue(worker.contains("commandType == \"close_control_code\""))
-    assertFalse(
-      "control command pickup must not depend on a possibly stale stream-active flag",
-      worker.substringBetween(
-        "private fun shouldScanPendingCommandsDirectly",
-        "private fun nextPollMillis"
-      ).contains("ticketSpacetimeStreamActive")
-    )
-    assertTrue(worker.contains("pending command signal bypass"))
+    assertTrue("the active stream lane must skip duplicate pending, signal, and desired reads", preDispatch.contains("commands.isEmpty() && !hotCommandLane") && preDispatch.contains("!hotCommandLane && commands.isEmpty()"))
+    assertFalse(worker.contains("pending command signal bypass"))
     assertTrue(runCycle.contains("desired = maybeStartDesiredStream(config, desired, client)"))
     val desiredStart = worker.substringBetween(
       "private suspend fun maybeStartDesiredStream",
@@ -591,9 +585,8 @@ class TicketStreamServiceSourceTest {
     assertFalse(source.contains("recordTicketEvent(\"control_code_request_result_detected\", value)"))
     assertFalse(source.contains("recordTicketEvent(\"control_code_request_result_detected\", value.ifBlank"))
     assertFalse(source.contains("reason=${'$'}reason value=${'$'}{value.ifBlank"))
-    assertTrue(source.contains("value_present=${'$'}{value.isNotBlank()} proof=hierarchy"))
-    assertTrue(source.contains("value_present=${'$'}{value.isNotBlank()} proof=result_state"))
-    assertTrue(source.contains("value_present=${'$'}{value.isNotBlank()} proof=strict_hierarchy"))
+    assertTrue(source.contains("eventValue = \"phone_visual_generated_after_submit\""))
+    assertTrue(source.contains("eventValue = \"phone_final_root_confirmed_generated_after_submit\""))
     assertTrue(source.contains("reason=${'$'}reason value_present=${'$'}{value.isNotBlank()} duration_ms=${'$'}totalDurationMillis"))
   }
 
@@ -1790,33 +1783,17 @@ class TicketStreamServiceSourceTest {
     assertTrue(source.contains("CONTROL_CODE_FAST_RESULT_ROOT_DUMP_TIMEOUT_MILLIS = 8_000L"))
     assertTrue(source.contains("CONTROL_CODE_FAST_RESULT_TIMEOUT_MILLIS = 18_000L"))
     val reusableFastEntry = source.substringBetween("private suspend fun enterAndSubmitControlCodeDigitsFastForRequest", "private suspend fun tapControlCodeSubmitFastForRequest")
-    val fastEnter = source.substringBetween("private suspend fun enterControlCodeDigitsFastForRequest", "private suspend fun tapControlCodeSubmitFastForRequest")
-    assertTrue(fastEnter.contains("input tap ${'$'}{transaction.input.x} ${'$'}{transaction.input.y}"))
-    assertTrue(fastEnter.contains("val digitKeyEvents = controlCodeDigitKeyEvents(digits)"))
-    assertTrue(fastEnter.contains("input keyevent ${'$'}digitKeyEvents"))
-    assertFalse(fastEnter.contains("input text ${'$'}digits"))
-    assertTrue(
-      "both reusable fast-entry paths must clear the full accepted 8-digit field before typing a shorter replacement",
-      reusableFastEntry.split("for i in 1 2 3 4 5 6 7 8; do input keyevent KEYCODE_DEL; done").size - 1 == 2
-    )
-    assertFalse("fast digit entry should not spend time deleting more characters than the known control-code field can hold", fastEnter.contains("for i in 1 2 3 4 5 6 7 8 9"))
-    assertTrue(fastEnter.contains("control_code_input_typed_submit_now"))
-    assertTrue(fastEnter.contains("delay(CONTROL_CODE_DIGITS_TYPED_SUBMIT_SETTLE_MILLIS)"))
-    assertTrue(
-      "digits_typed should stay on the immediate-submit path after only the short input settle",
-      fastEnter.indexOf("delay(CONTROL_CODE_DIGITS_TYPED_SUBMIT_SETTLE_MILLIS)") <
-        fastEnter.indexOf("markControlCodeRequestPhase(phases, \"digits_typed\", requestStartedAtMillis)")
-    )
-    assertFalse("fast digit entry must not add the 500ms Aztec-marker wait before OK", fastEnter.contains("control_code_input_typed_hold_before_submit"))
-    assertFalse("fast digit entry must not log the Aztec-marker hold before OK", fastEnter.contains("hold_ms=${'$'}CONTROL_CODE_DIGITS_TYPED_SUBMIT_SETTLE_MILLIS"))
-    assertFalse("typed digits should use the short input settle instead of an unrelated root poll delay", fastEnter.contains("delay(CONTROL_CODE_FAST_POLL_MILLIS)"))
-    assertFalse("fast digit entry should not wait on root-dump value verification before OK", fastEnter.contains("verifyControlCodeDigitsEnteredFast"))
-    assertFalse("fast digit entry should not wait on root-dump popup verification before OK", fastEnter.contains("controlCodeInputStillAvailableFastForRequest"))
-    assertFalse("fast digit entry should not abort before OK just because the typed value is not visible in the root dump", fastEnter.contains("control_code_input_verify_failed"))
-    assertFalse("fast digit entry should not use accessibility as the primary route", fastEnter.contains("setTextInFocusedInput("))
-    assertFalse("fast digit entry should not use accessibility as the primary route", fastEnter.contains("setTextInFirstEditableInput("))
+    assertTrue(reusableFastEntry.contains("PhoneAutomationServiceBridge.setViviControlCodeTextWithoutKeyboard("))
+    assertTrue(reusableFastEntry.contains("CONTROL_CODE_KEYBOARD_FREE_TEXT_TIMEOUT_MILLIS"))
+    assertTrue(reusableFastEntry.contains("accessibility_set_text_without_keyboard"))
+    assertTrue(reusableFastEntry.contains("markControlCodeRequestPhase(phases, \"digits_typed\", requestStartedAtMillis)"))
+    assertTrue(reusableFastEntry.contains("tapControlCodeSubmitFastForRequest(transaction, digits, phases, requestStartedAtMillis)"))
+    assertFalse("keyboard-free entry must not tap or focus the input", reusableFastEntry.contains("transaction.input.x"))
+    assertFalse("keyboard-free entry must not use key events", reusableFastEntry.contains("KEYCODE_"))
+    assertFalse("keyboard-free entry must not invoke shell text input", reusableFastEntry.contains("input text"))
+    assertFalse("keyboard-free entry must not wait for an IME animation", reusableFastEntry.contains("CONTROL_CODE_INPUT_FOCUS_SETTLE_MILLIS"))
     val fastSubmit = source.substringBetween("private suspend fun tapControlCodeSubmitFastForRequest", "private suspend fun waitForGeneratedControlCodeResultAfterSubmit")
-    assertTrue(fastSubmit.contains("input tap ${'$'}{submit.x} ${'$'}{submit.y}"))
+    assertTrue(fastSubmit.contains("tapControlCodePointWithoutKeyboard("))
     assertTrue(fastSubmit.contains("val submit = resolveControlCodeSubmitAfterDigitsFastForRequest("))
     assertTrue(fastSubmit.contains("control_code_submit_target"))
     assertTrue(fastSubmit.contains("ok_tap_target_source_popup_transaction"))
@@ -1824,13 +1801,17 @@ class TicketStreamServiceSourceTest {
     assertFalse("fast submit must not re-resolve the popup via root after digits are typed", fastSubmit.contains("rootConfirmedControlCodeSubmitTargetForRequest(phases"))
     assertFalse("fast submit must not hide the keyboard through an extra proof path before using the transaction OK target", fastSubmit.contains("controlCodeSubmitMayNeedKeyboardDismiss(phases)"))
     assertFalse("fast submit must use the root-confirmed popup submit target, not fixed shifted geometry", fastSubmit.contains("fallbackControlCodeShiftedSubmitAction()"))
-    assertFalse("fast submit should not spend time on another root dump before tapping OK", fastSubmit.contains("findControlCodeSubmitActionFastForRequest(phases)"))
+    assertTrue("fast submit must prove exact digits", fastSubmit.contains("controlCodeDigitsMatch(value, digits)"))
+    assertTrue("fast submit must prove the static popup after exact digits", fastSubmit.contains("waitForStaticReadyControlCodeSubmitVisualProof(phases)"))
+    assertTrue("static popup proof must follow exact semantic proof", fastSubmit.indexOf("currentKeyboardFreeControlCodeTransactionAfterDigits(digits, phases)") < fastSubmit.indexOf("waitForStaticReadyControlCodeSubmitVisualProof(phases)"))
     assertTrue(fastSubmit.contains("control_code_submit_attempted"))
     assertFalse("fast submit should not use accessibility click before the coordinate OK tap", fastSubmit.substringBefore("control_code_submit_attempted").contains("PhoneAutomationServiceBridge.clickSelectors("))
-    assertTrue(source.contains("verifyControlCodeDigitsEntered(digits, phases)"))
+    assertFalse(source.contains("enterControlCodeDigitsForRequest("))
+    assertFalse(source.contains("openControlCodeInputFieldForRequest("))
+    assertFalse(source.contains("control_code_request_hide_keyboard"))
+    assertFalse(source.contains("control_code_request_paste_digits"))
+    assertFalse(source.contains("control_code_request_type_digits"))
     assertTrue(source.contains("rememberControlCodePopupSurface(surface)"))
-    assertTrue(source.contains("cachedControlCodePopupSurface()?.input"))
-    assertTrue(source.contains("cachedControlCodePopupSurface()?.submit"))
     assertTrue(fastOpen.contains("cachedControlCodePopupTargetsForRequest(phases, requestStartedAtMillis)"))
     assertTrue(fastOpen.contains("control_code_popup_cached_ready"))
     assertTrue(source.contains("openedControlCodePopupTransactionTargets("))
@@ -1838,28 +1819,33 @@ class TicketStreamServiceSourceTest {
     assertFalse("normal request path should not return the old geometry-only popup fallback after opening the popup", source.substringBetween("private suspend fun openControlCodePopupImmediateForRequest", "private suspend fun openControlCodePopupFromVerifiedStateFastForRequest").contains("fallbackControlCodePopupTargetsAfterImmediateOpen("))
     assertTrue(source.contains("CONTROL_CODE_FAST_POPUP_GEOMETRY_SETTLE_MILLIS = 60L"))
     assertTrue(source.contains("CONTROL_CODE_INPUT_FOCUS_SETTLE_MILLIS = 80L"))
-    assertTrue(source.contains("CONTROL_CODE_DIGITS_TYPED_SUBMIT_SETTLE_MILLIS = 40L"))
     assertTrue(source.contains("CONTROL_CODE_FAST_POPUP_INPUT_X_FRACTION = 0.50f"))
     assertTrue(source.contains("CONTROL_CODE_FAST_POPUP_INPUT_Y_FRACTION = 0.511f"))
     assertTrue("already-open popup should be reused before any root hierarchy work", source.indexOf("cachedControlCodePopupTargetsForRequest(phases, requestStartedAtMillis)") < source.indexOf("openControlCodePopupImmediateForRequest(phases, requestStartedAtMillis)"))
     assertTrue(source.contains("CONTROL_CODE_FAST_ROOT_DUMP_TIMEOUT_MILLIS = 8_000L"))
     assertTrue(source.contains("CONTROL_CODE_FAST_ROOT_RETRY_COUNT = 1"))
     assertTrue(source.contains("controlCodeInputActionLooseForHierarchy(hierarchy)"))
-    assertFalse("normal control-code submit must not fall back to accessibility clicks", fastSubmit.contains("PhoneAutomationServiceBridge.clickSelectors("))
+    val fastTargets = source.substringBetween(
+      "private fun controlCodeFastTargetsForHierarchy",
+      "private fun controlCodePopupTransactionForSurface"
+    )
+    assertTrue(fastTargets.contains("controlCodeSubmitActionLooseForHierarchy(hierarchy) ?: return null"))
+    assertFalse("current exact proof must not reuse a cached submit", fastTargets.contains("cachedControlCodePopupSurface()?.submit"))
+    assertFalse("current exact proof must not use static submit geometry", fastTargets.contains("fallbackControlCodeStaticSubmitAction()"))
+    assertFalse("normal control-code submit must not use an accessibility gesture or selector click", fastSubmit.contains("PhoneAutomationServiceBridge.clickSelectors(") || fastSubmit.contains("tapScreenRatio("))
     assertFalse("normal control-code submit must not use selector discovery", fastSubmit.contains("controlCodeSubmitSelectors()"))
     assertFalse("post-submit browser-frame path should not spend time rechecking the popup", source.contains("controlCodePopupStillPresentAfterSubmit(phases)"))
     assertFalse("normal request path should not include recovered geometry fallback", source.contains("openControlCodePopupFromRecoveredStateFastForRequest"))
     assertFalse("normal request path should not branch into surface recovery", source.contains("controlCodeRequestNeedsSurfaceRecovery()"))
     assertTrue(source.contains("submitAttempted = true"))
     assertTrue(source.contains("if (!submitAttempted)"))
-    assertTrue(source.contains("TicketViviPageEnforcer.strictControlCodeResultValueForHierarchy(hierarchy)"))
-    assertTrue(source.contains("control_code_input_missing"))
-    assertTrue(source.contains("control_code_input_focus_failed"))
-    assertTrue(source.contains("control_code_input_set_failed"))
-    assertTrue(source.contains("control_code_input_verify_failed"))
+    assertTrue(waitForResult.contains("TicketViviPageEnforcer.classifyForRecovery(hierarchy)"))
+    assertTrue(source.contains("control_code_keyboard_free_input_unavailable"))
+    assertTrue(source.contains("control_code_submit_target_unproved"))
+    assertTrue(source.contains("control_code_submit_target_missing"))
     assertTrue(source.contains("control_code_submit_missing"))
-    assertTrue(source.contains("control_code_submit_returned_no_result"))
-    assertTrue(source.contains("control_code_submit_timeout"))
+    assertTrue(source.contains("control_code_submit_still_open"))
+    assertTrue(source.contains("control_code_not_generated"))
     assertTrue(source.contains("ok = delivery.ok"))
     assertFalse(source.contains("PendingBrowserControlCodeCapture("))
     assertFalse(source.contains("pendingBrowserControlCodeCapture = pending"))
@@ -1927,7 +1913,7 @@ class TicketStreamServiceSourceTest {
   fun fastControlCodePrimaryInputUsesFreshSingleSubmitTap() {
     val source = ticketStreamServiceSource()
     val fastFlow = source.substringBetween("private suspend fun runFastControlCodeDeliveryForRequest", "private suspend fun prepareViviForControlCodeRequest")
-    val combined = source.substringBetween("private suspend fun enterAndSubmitControlCodeDigitsFastForRequest", "private suspend fun enterControlCodeDigitsFastForRequest")
+    val combined = source.substringBetween("private suspend fun enterAndSubmitControlCodeDigitsFastForRequest", "private suspend fun tapControlCodeSubmitFastForRequest")
     val submit = source.substringBetween("private suspend fun tapControlCodeSubmitFastForRequest", "private suspend fun resolveControlCodeSubmitAfterDigitsFastForRequest")
 
     assertTrue(fastFlow.contains("enterAndSubmitControlCodeDigitsFastForRequest(cleanDigits, transaction, phases, requestStartedAtMillis)"))
@@ -1936,20 +1922,19 @@ class TicketStreamServiceSourceTest {
       fastFlow.indexOf("enterAndSubmitControlCodeDigitsFastForRequest(cleanDigits, transaction, phases, requestStartedAtMillis)") <
         fastFlow.indexOf("waitForGeneratedControlCodeResultAfterSubmit(")
     )
-    assertTrue(combined.contains("control_code_request_type_digits_fast"))
-    assertTrue(combined.contains("input tap ${'$'}{transaction.input.x} ${'$'}{transaction.input.y}"))
-    assertTrue(combined.contains("val digitKeyEvents = controlCodeDigitKeyEvents(digits)"))
-    assertTrue(combined.contains("input keyevent ${'$'}digitKeyEvents"))
-    assertFalse(combined.contains("input text ${'$'}digits"))
+    assertTrue(combined.contains("setViviControlCodeTextWithoutKeyboard("))
+    assertTrue(combined.contains("type_digits_keyboard_free"))
+    assertFalse(combined.contains("transaction.input.x"))
+    assertFalse(combined.contains("input keyevent"))
+    assertFalse(combined.contains("input text"))
     assertTrue(combined.contains("markControlCodeRequestPhase(phases, \"digits_typed\", requestStartedAtMillis)"))
     assertTrue(combined.contains("tapControlCodeSubmitFastForRequest(transaction, digits, phases, requestStartedAtMillis)"))
-    assertTrue("digits should be typed before delegating the OK tap", combined.indexOf("input keyevent ${'$'}digitKeyEvents") < combined.indexOf("tapControlCodeSubmitFastForRequest("))
-    assertTrue(submit.contains("control_code_request_submit_button_fast"))
-    assertTrue(submit.contains("input tap ${'$'}{submit.x} ${'$'}{submit.y}"))
+    assertTrue("digits should be set before delegating the OK tap", combined.indexOf("setViviControlCodeTextWithoutKeyboard(") < combined.indexOf("tapControlCodeSubmitFastForRequest("))
+    assertTrue(submit.contains("control_code_request_submit_button_keyboard_free"))
+    assertTrue(submit.contains("tapControlCodePointWithoutKeyboard("))
     assertTrue(submit.contains("resolveControlCodeSubmitAfterDigitsFastForRequest("))
     assertTrue(submit.contains("markControlCodeRequestPhase(phases, \"ok_tapped\", requestStartedAtMillis)"))
-    assertTrue("the current popup target must be resolved before the one OK tap", submit.indexOf("resolveControlCodeSubmitAfterDigitsFastForRequest(") < submit.indexOf("input tap ${'$'}{submit.x} ${'$'}{submit.y}"))
-    assertFalse("combined input/submit macro must not use accessibility", combined.contains("PhoneAutomationServiceBridge.clickSelectors("))
+    assertTrue("the current popup target must be resolved before the one OK tap", submit.indexOf("resolveControlCodeSubmitAfterDigitsFastForRequest(") < submit.indexOf("tapControlCodePointWithoutKeyboard("))
     assertFalse("submit must use one coordinate tap, not a blind double tap", submit.contains("sleep 0.12"))
   }
 
@@ -1966,26 +1951,15 @@ class TicketStreamServiceSourceTest {
     )
     assertTrue(immediate.contains("control_code_request_open_type_fast"))
     assertTrue(immediate.contains("announceReady = false"))
-    assertTrue(immediate.contains("ticket_macro_input_tap ${'$'}{action.x} ${'$'}{action.y}"))
-    assertTrue(immediate.contains("ticket_macro_input_tap ${'$'}{transaction.input.x} ${'$'}{transaction.input.y}"))
-    assertTrue(immediate.contains("val digitKeyEvents = controlCodeDigitKeyEvents(digits)"))
-    assertTrue(immediate.contains("ticket_macro_input_keyevents ${'$'}digitKeyEvents"))
-    assertFalse(immediate.contains("ticket_macro_input_text ${'$'}digits"))
-    assertTrue(immediate.contains("ticket_macro_panel_sysfs_dark"))
-    assertTrue(immediate.contains("CONTROL_CODE_FAST_PANEL_SLEEP_CLAMP_POST_MILLIS"))
-    assertTrue(immediate.contains("control_code_macro_phase"))
-    assertTrue(immediate.contains("detail=first_digit_start"))
-    assertFalse("the moving popup must not be submitted inside the open/type macro", immediate.contains("ticket_macro_input_tap ${'$'}{submit.x} ${'$'}{submit.y}"))
-    assertTrue(immediate.contains("tapControlCodeSubmitFastForRequest(transaction, digits, phases, requestStartedAtMillis)"))
-    assertTrue(immediate.indexOf("ticket_macro_input_keyevents ${'$'}digitKeyEvents") < immediate.indexOf("tapControlCodeSubmitFastForRequest("))
-    assertFalse("freshly opened popup should not spend normal-path time clearing an already-empty field", immediate.contains("KEYCODE_DEL"))
-    assertFalse("freshly opened popup should not spend normal-path time moving the cursor before first digit", immediate.contains("KEYCODE_MOVE_END"))
-    assertFalse("fast macro should not spawn per-tap brightness bursts inside the already-clamped root command", immediate.contains("ticket_macro_start_panel_burst"))
-    assertFalse("normal immediate path must not send an OK tap before fresh popup resolution", immediate.contains("detail=ok_tap_sent"))
-    assertFalse(
-      "popup_ready must not be published before the open/type command has actually run",
-      immediate.substringBefore("val typed = measureInputPhase").contains("markControlCodeRequestPhase(phases, \"popup_ready\"")
-    )
+    assertTrue(immediate.contains("tapControlCodePointWithoutKeyboard("))
+    assertTrue(immediate.contains("x = action.x"))
+    assertTrue(immediate.contains("control_code_request_open_popup_keyboard_free"))
+    assertTrue(immediate.contains("enterAndSubmitControlCodeDigitsFastForRequest("))
+    assertTrue(immediate.indexOf("tapControlCodePointWithoutKeyboard(") < immediate.indexOf("enterAndSubmitControlCodeDigitsFastForRequest("))
+    assertFalse("the input field must never be tapped", immediate.contains("transaction.input.x"))
+    assertFalse("the immediate request must not use keyboard key events", immediate.contains("KEYCODE_"))
+    assertFalse("the immediate request must not invoke shell text input", immediate.contains("input text"))
+    assertFalse("popup_ready must not be published before exact digits and static proof", immediate.contains("markControlCodeRequestPhase(phases, \"popup_ready\""))
     val immediateFallback = source.substringBetween(
       "private suspend fun openControlCodePopupImmediateForRequest(",
       "private suspend fun openControlCodePopupFromVerifiedStateFastForRequest("
@@ -2037,7 +2011,7 @@ class TicketStreamServiceSourceTest {
     val source = ticketStreamServiceSource()
     val decision = source.substringBetween(
       "private fun controlCodeImmediateStartDecision()",
-      "private fun fallbackControlCodeShiftedSubmitAction()"
+      "private fun fallbackControlCodeStaticSubmitAction()"
     )
     val liveProof = source.substringBetween(
       "private fun recentLiveRawTicketProofForControlCode",
@@ -2114,34 +2088,36 @@ class TicketStreamServiceSourceTest {
   @Test
   fun fastControlCodeSubmitUsesPopupOkTargetAfterTyping() {
     val source = ticketStreamServiceSource()
-    val combinedSubmit = source.substringBetween("private suspend fun enterAndSubmitControlCodeDigitsFastForRequest", "private suspend fun enterControlCodeDigitsFastForRequest")
-    val fastEnter = source.substringBetween("private suspend fun enterControlCodeDigitsFastForRequest", "private suspend fun tapControlCodeSubmitFastForRequest")
+    val combinedSubmit = source.substringBetween("private suspend fun enterAndSubmitControlCodeDigitsFastForRequest", "private suspend fun tapControlCodeSubmitFastForRequest")
     val fastSubmit = source.substringBetween("private suspend fun tapControlCodeSubmitFastForRequest", "private suspend fun waitForGeneratedControlCodeResultAfterSubmit")
     val resolver = source.substringBetween("private suspend fun resolveControlCodeSubmitAfterDigitsFastForRequest", "private suspend fun waitForGeneratedControlCodeResultAfterSubmit")
-    val transactionBuilder = source.substringBetween("private fun openedControlCodePopupTransaction", "private fun fallbackControlCodePopupTargetsAfterImmediateOpen")
+    val transactionBuilder = source.substringBetween("private fun openedControlCodePopupTransactionTargets", "private fun markOpenedControlCodePopupTransactionReady")
 
     assertTrue(source.contains("private data class FastControlCodePopupTransaction"))
-    assertFalse("fast path should not keep a single static popup target set", source.contains("private data class FastControlCodeTargets"))
-    assertTrue(transactionBuilder.contains("preKeyboardSubmit"))
-    assertTrue(transactionBuilder.contains("keyboardOpenSubmit"))
-    assertTrue(transactionBuilder.contains("fallbackControlCodeKeyboardOpenSubmitAction()"))
-    assertTrue(fastEnter.contains("transaction.input"))
+    assertTrue(transactionBuilder.contains("submit = staticSubmit"))
+    assertTrue(transactionBuilder.contains("deterministic_keyboard_free_geometry"))
+    assertFalse(transactionBuilder.contains("preKeyboardSubmit"))
+    assertFalse(transactionBuilder.contains("keyboardOpenSubmit"))
+    assertTrue(combinedSubmit.contains("setViviControlCodeTextWithoutKeyboard("))
+    assertFalse("keyboard-free entry must not tap the input field", combinedSubmit.contains("transaction.input.x"))
+    assertFalse("keyboard-free entry must not emit key events", combinedSubmit.contains("KEYCODE_"))
     assertTrue(fastSubmit.contains("resolveControlCodeSubmitAfterDigitsFastForRequest("))
     assertTrue(fastSubmit.contains("control_code_submit_current_popup_target"))
-    assertTrue("after typing, OK tap should first require two correlated keyboard-ready visual samples", resolver.contains("waitForKeyboardReadyControlCodeSubmitVisualProof(phases)"))
+    assertTrue("exact digits must be proven before layout authorization", resolver.contains("currentKeyboardFreeControlCodeTransactionAfterDigits(digits, phases)"))
+    assertTrue(resolver.contains("controlCodeDigitsMatch(value, digits)"))
+    assertTrue("after exact digits, OK tap must require two correlated static visual samples", resolver.contains("waitForStaticReadyControlCodeSubmitVisualProof(phases)"))
     assertTrue(resolver.contains("TicketControlCodeSubmitVisualProof()"))
     assertTrue(resolver.contains("requestControlCodeSubmitVisualProbe("))
     assertTrue(resolver.contains("CONTROL_CODE_SUBMIT_VISUAL_REQUIRED_SAMPLES"))
-    assertTrue("after typing, the slow root read must remain only as visual-proof fallback", resolver.indexOf("waitForKeyboardReadyControlCodeSubmitVisualProof(phases)") < resolver.indexOf("controlCodeRequestRootHierarchy(phases, \"submit_after_digits_root\""))
-    assertTrue("after typing, root fallback should still prefer a current visible popup submit target", resolver.contains("current.preKeyboardSubmit"))
-    assertTrue("the proven keyboard-ready popup should use keyboard-open geometry", resolver.contains("return transaction.keyboardOpenSubmit"))
+    assertTrue("root exact-value proof must remain only as semantic fallback", resolver.indexOf("currentKeyboardFreeControlCodeTransactionAfterDigits(digits, phases)") < resolver.indexOf("controlCodeRequestRootHierarchy(phases, \"submit_after_digits_root\""))
+    assertTrue("layout proof must run after exact semantic or root value proof", resolver.indexOf("controlCodeRequestRootHierarchy(phases, \"submit_after_digits_root\"") < resolver.indexOf("waitForStaticReadyControlCodeSubmitVisualProof(phases)"))
+    assertTrue(resolver.contains("return exactTransaction.submit"))
     assertTrue("submit must fail closed when neither visual nor root proof exists", resolver.contains("return null"))
     assertTrue(fastSubmit.contains("control_code_submit_target_unproved"))
     assertTrue("the OK tap should use the short control-code panel clamp", fastSubmit.contains("postMillis = CONTROL_CODE_FAST_PANEL_SLEEP_CLAMP_POST_MILLIS"))
-    assertFalse("after typing, OK tap must not reuse the old one-shot target field", fastSubmit.contains("val submit = targets.submit"))
     assertFalse("after typing, OK tap must not spend time on an impossible sub-second root dump", source.contains("CONTROL_CODE_CURRENT_SUBMIT_ROOT_DUMP_TIMEOUT_MILLIS"))
-    assertTrue("digits must be typed before delegating final OK resolution", combinedSubmit.indexOf("input keyevent ${'$'}digitKeyEvents") < combinedSubmit.indexOf("tapControlCodeSubmitFastForRequest(transaction, digits, phases, requestStartedAtMillis)"))
-    assertFalse("fast submit must not use the slower Android text-entry path", combinedSubmit.contains("input text ${'$'}digits"))
+    assertTrue("digits must be set before delegating final OK resolution", combinedSubmit.indexOf("setViviControlCodeTextWithoutKeyboard(") < combinedSubmit.indexOf("tapControlCodeSubmitFastForRequest(transaction, digits, phases, requestStartedAtMillis)"))
+    assertFalse("fast submit must not contain keyboard layout handling", fastSubmit.contains("keyboardOpenSubmit") || fastSubmit.contains("CONTROL_POPUP_KEYBOARD_READY"))
   }
 
   @Test
@@ -3229,14 +3205,23 @@ class TicketStreamServiceSourceTest {
   }
 
   @Test
-  fun normalTicketFlowHasNoNonRootAccessibilityFallbacks() {
+  fun normalTicketFlowUsesOnlyValidatedKeyboardFreeAccessibilityForEntry() {
     val source = ticketStreamServiceSource()
+    val keyboardFreeEntry = source.substringBetween(
+      "private suspend fun enterAndSubmitControlCodeDigitsFastForRequest",
+      "private suspend fun waitForGeneratedControlCodeResultAfterSubmit"
+    )
+    assertTrue(keyboardFreeEntry.contains("PhoneAutomationServiceBridge.setViviControlCodeTextWithoutKeyboard("))
+    assertTrue(keyboardFreeEntry.contains("PhoneAutomationServiceBridge.snapshotVisibleNodes("))
+    assertFalse(keyboardFreeEntry.contains("PhoneAutomationServiceBridge.setTextInFocusedInput("))
+    assertFalse(keyboardFreeEntry.contains("PhoneAutomationServiceBridge.setTextInFirstEditableInput("))
+    assertFalse(keyboardFreeEntry.contains("PhoneAutomationServiceBridge.openFirstEditableInput("))
+    assertFalse(keyboardFreeEntry.contains("PhoneAutomationServiceBridge.tapScreenRatio("))
+    assertFalse(keyboardFreeEntry.contains("PhoneAutomationServiceBridge.clickSelectors("))
     val forbiddenSections = listOf(
       source.substringBetween("private suspend fun prepareViviForRootHardwareH264Capture", "private fun scheduleRootHardwareH264CaptureStart"),
       source.substringBetween("private suspend fun verifyViviTicketDetailHierarchy", "private fun recentTicketDetailForSecureCapture"),
       source.substringBetween("private suspend fun prepareViviForControlCodeRequest", "private suspend fun openControlCodePopupFastForRequest"),
-      source.substringBetween("private suspend fun tapControlCodeSubmitFastForRequest", "private suspend fun waitForGeneratedControlCodeResultAfterSubmit"),
-      source.substringBetween("private suspend fun waitForGeneratedControlCodeResultAfterSubmit", "private suspend fun controlCodeRequestRootHierarchy"),
       source.substringBetween("private suspend fun controlCodeRequestRootHierarchy", "private fun controlCodeFastTargetsForHierarchy"),
       source.substringBetween("private suspend fun waitForCleanTicketSurfaceFast", "private suspend fun completeFastVerifiedTicketDetailControlExitCleanup"),
       source.substringBetween("private suspend fun observeControlExitVerificationState", "private suspend fun completeVerifiedTicketDetailControlExitCleanup")
@@ -3246,10 +3231,11 @@ class TicketStreamServiceSourceTest {
       "ticketAutopilot.driveToTicketDetail",
       "PhoneAutomationServiceBridge.snapshotVisibleNodes",
       "PhoneAutomationServiceBridge.clickSelectors",
+      "PhoneAutomationServiceBridge.tapScreenRatio",
       "PhoneAutomationServiceBridge.performBack",
-      "PhoneAutomationServiceBridge.setTextInFocusedInput",
-      "PhoneAutomationServiceBridge.setTextInFirstEditableInput",
-      "PhoneAutomationServiceBridge.openFirstEditableInput"
+      "PhoneAutomationServiceBridge.setTextInFocusedInput(",
+      "PhoneAutomationServiceBridge.setTextInFirstEditableInput(",
+      "PhoneAutomationServiceBridge.openFirstEditableInput("
     )
 
     forbiddenSections.forEach { section ->
@@ -3901,7 +3887,8 @@ class TicketStreamServiceSourceTest {
     val source = ticketStreamServiceSource()
 
     assertFalse(source.contains("control_code_request_hierarchy_unavailable"))
-    assertTrue(source.contains("control_code_phone_state_normalizing"))
+    assertFalse(source.contains("control_code_phone_state_normalizing"))
+    assertTrue(source.contains("control_code_keyboard_free_input_unavailable"))
   }
 
   @Test

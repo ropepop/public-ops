@@ -65,14 +65,14 @@ class TicketControlCodeVisualClassifierTest {
   }
 
   @Test
-  fun ordinaryPopupCannotAuthorizeKeyboardSubmitGeometry() {
+  fun ordinaryPopupAuthorizesStaticSubmitGeometryWithoutKeyboard() {
     val frame = rawTicketFrame()
     frame.fill(left = 8, top = 30, right = 40, bottom = 45, color = LIGHT)
     frame.fill(left = 31, top = 39, right = 42, bottom = 44, color = ORANGE)
 
     assertEquals(TicketControlCodeVisualClassifier.CONTROL_POPUP, classify(frame))
     assertEquals(
-      TicketControlCodeVisualClassifier.UNKNOWN,
+      TicketControlCodeVisualClassifier.CONTROL_POPUP_STATIC_READY,
       TicketControlCodeVisualClassifier.classifySubmitLayout(frame.pixels)
     )
   }
