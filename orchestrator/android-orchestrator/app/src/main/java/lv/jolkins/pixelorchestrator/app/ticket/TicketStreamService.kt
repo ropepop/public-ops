@@ -167,6 +167,9 @@ class TicketStreamService : Service() {
   )
 
   private data class FastControlCodePopupTransaction(
+    val open: TicketViviPageAction? = null,
+    val openCandidateZone: String? = null,
+    val openDetectedButtonBounds: String? = null,
     val input: TicketViviPageAction,
     val submit: TicketViviPageAction,
     val inputSource: String,
@@ -9582,31 +9585,20 @@ class TicketStreamService : Service() {
       source = "immediate_keyboard_free_submit",
       eventReason = "control_code_popup_transaction_ready_keyboard_free",
       announceReady = false
-    )
-    val opened = measureInputPhase(phases, "open_popup_fast") {
-      tapControlCodePointWithoutKeyboard(
+    ).copy(
+      open = TicketViviPageAction(
         x = action.x,
         y = action.y,
-        reason = "control_code_request_open_popup_keyboard_free"
-      )
-    }
-    recordControlCodeSnapAttempt(
-      rawX = action.x,
-      rawY = action.y,
-      candidateZone = action.candidateZone,
-      snapTarget = SNAP_TARGET_CONTROL_CODE_BUTTON,
-      accepted = opened,
-      reason = if (opened) action.reason else "input_command_failed",
-      finalX = action.x,
-      finalY = action.y,
-      detectedButtonBounds = action.detectedButtonBounds
+        reason = "open_control_code_popup_with_registered_root_keyboard"
+      ),
+      openCandidateZone = action.candidateZone,
+      openDetectedButtonBounds = action.detectedButtonBounds
     )
-    if (!opened) {
-      recordInputGateDecision(allowed = false, reason = "control_code_popup_open_failed")
-      return false
-    }
-    markControlCodeRequestPhase(phases, "first_phone_tap", requestStartedAtMillis)
-    recordTicketEvent("control_code_popup_opened_keyboard_free", "accessibility_or_root_tap")
+    markControlCodeRequestPhase(phases, "native_open_type_dispatched", requestStartedAtMillis)
+    recordTicketEvent(
+      "control_code_popup_open_and_type_dispatched",
+      "registered_root_keyboard_before_popup"
+    )
     return enterAndSubmitControlCodeDigitsFastForRequest(
       digits = digits,
       transaction = transaction,
@@ -9987,6 +9979,19 @@ class TicketStreamService : Service() {
       executeRootControlCodeType(digits, transaction, "control_code_root_virtual_keyboard_type")
     }
     if (!typeResult.ok) {
+      transaction.open?.let { open ->
+        recordControlCodeSnapAttempt(
+          rawX = open.x,
+          rawY = open.y,
+          candidateZone = transaction.openCandidateZone,
+          snapTarget = SNAP_TARGET_CONTROL_CODE_BUTTON,
+          accepted = false,
+          reason = "native_open_type_failed:${typeResult.exitCode}",
+          finalX = open.x,
+          finalY = open.y,
+          detectedButtonBounds = transaction.openDetectedButtonBounds
+        )
+      }
       recordInputGateDecision(allowed = false, reason = "control_code_root_virtual_keyboard_type_failed")
       recordTicketEvent(
         "control_code_root_virtual_keyboard_type_failed",
@@ -9994,13 +9999,35 @@ class TicketStreamService : Service() {
       )
       return false
     }
+    transaction.open?.let { open ->
+      recordControlCodeSnapAttempt(
+        rawX = open.x,
+        rawY = open.y,
+        candidateZone = transaction.openCandidateZone,
+        snapTarget = SNAP_TARGET_CONTROL_CODE_BUTTON,
+        accepted = true,
+        reason = "native_open_type_completed",
+        finalX = open.x,
+        finalY = open.y,
+        detectedButtonBounds = transaction.openDetectedButtonBounds
+      )
+      markControlCodeRequestPhase(phases, "native_open_type_completed", requestStartedAtMillis)
+      recordTicketEvent(
+        "control_code_popup_opened_keyboard_free",
+        "native_root_keyboard_pre_registered"
+      )
+    }
     markControlCodeRequestPhase(phases, "first_digit_entry", requestStartedAtMillis)
     var valueProof = waitForEnteredControlCodeValueVisualProof(phases)
     if (valueProof == ControlCodeEnteredValueProof.STATIC_BLANK) {
       phases["control_code_root_retype_attempted"] = 1L
       recordTicketEvent("control_code_root_retype_attempted", "blank_unshifted_popup_proved")
       typeResult = measureInputPhase(phases, "root_virtual_keyboard_retype") {
-        executeRootControlCodeType(digits, transaction, "control_code_root_virtual_keyboard_retype")
+        executeRootControlCodeType(
+          digits,
+          transaction.copy(open = null),
+          "control_code_root_virtual_keyboard_retype"
+        )
       }
       valueProof = if (typeResult.ok) {
         waitForEnteredControlCodeValueVisualProof(phases)
@@ -10051,7 +10078,9 @@ class TicketStreamService : Service() {
       command = TicketControlCodeRootInput.buildTypeScript(
         digits = digits,
         inputX = transaction.input.x,
-        inputY = transaction.input.y
+        inputY = transaction.input.y,
+        openX = transaction.open?.x,
+        openY = transaction.open?.y
       ),
       reason = reason,
       timeout = CONTROL_CODE_ROOT_TRANSACTION_TIMEOUT_MILLIS.milliseconds
@@ -13346,7 +13375,7 @@ class TicketStreamService : Service() {
     private const val TICKET_SPACETIME_CRITICAL_MESSAGE_TTL_MILLIS = 5 * 60_000L
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
-    const val SERVER_VERSION = "ticket-stream-2026-07-10-native-root-keyboard-v265"
+    const val SERVER_VERSION = "ticket-stream-2026-07-10-native-root-keyboard-v270"
     private const val CONTROL_CODE_MARKER_RESULT_HIERARCHY = "__marker_control_code_result__"
     private const val FRAME_ENVELOPE_VERSION = "tsf2"
     private const val FRAME_ENVELOPE_MAGIC = 0x54534632
@@ -13562,7 +13591,7 @@ class TicketStreamService : Service() {
     private const val CONTROL_EXIT_FINAL_CONFIRM_DELAY_MILLIS = 350L
     private const val CONTROL_EXIT_RECENT_SURFACE_MEMORY_MILLIS = 12_000L
     private const val CONTROL_EXIT_RESULT_CLOSE_X_FRACTION = 0.82f
-    private const val CONTROL_EXIT_RESULT_CLOSE_Y_FRACTION = 0.477f
+    private const val CONTROL_EXIT_RESULT_CLOSE_Y_FRACTION = 0.565f
     private const val CONTROL_EXIT_DUPLICATE_SUCCESS_KEEP_MILLIS = 15_000L
     private const val CONTROL_EXIT_CLEANUP_MAX_STEPS = 2
     private const val CONTROL_EXIT_CLEANUP_TIMEOUT_MILLIS = 1_800L

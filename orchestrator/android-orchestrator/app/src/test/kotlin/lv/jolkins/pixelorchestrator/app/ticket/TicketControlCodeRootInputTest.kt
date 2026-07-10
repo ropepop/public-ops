@@ -24,11 +24,29 @@ class TicketControlCodeRootInputTest {
     assertFalse(script.contains("input tap"))
     assertFalse(script.contains("| uinput -"))
     assertFalse(script.contains("UI_SET_KEYBIT"))
-    assertFalse(script.contains("ime disable"))
-    assertFalse(script.contains("ime set"))
+    assertTrue(script.contains("ime disable"))
+    assertTrue(script.contains("ime enable"))
+    assertTrue(script.contains("ime set"))
+    assertTrue(script.contains(TicketControlCodeRootInput.LEASE_PREFIX))
+    assertTrue(script.contains("ticket-control-code-ime-watchdog"))
+    assertTrue(script.contains("setsid sh -c"))
+    assertTrue(script.contains("umask 077"))
     assertTrue(script.contains("settings put secure show_ime_with_hard_keyboard 0"))
     assertTrue(script.contains("ticket_restore_hardware_keyboard_pref"))
     assertFalse(script.contains("input tap 797 1389"))
+  }
+
+  @Test
+  fun canRegisterKeyboardBeforeOpeningPopup() {
+    val script = TicketControlCodeRootInput.buildTypeScript(
+      digits = "5555",
+      inputX = 540,
+      inputY = 1241,
+      openX = 210,
+      openY = 304
+    )
+
+    assertTrue(script.contains("--open-x 210 --open-y 304 --input-x 540 --input-y 1241"))
   }
 
   @Test
@@ -44,11 +62,21 @@ class TicketControlCodeRootInputTest {
     assertTrue(source.contains("UI_DEV_DESTROY"))
     assertTrue(source.contains("/proc/bus/input/devices"))
     assertTrue(source.contains("REGISTRATION_TIMEOUT_MS 1500"))
+    assertTrue(source.contains("POPUP_SETTLE_MS 250"))
     assertTrue(source.contains("FOCUS_SETTLE_MS 300"))
     assertTrue(source.contains("VALUE_SETTLE_MS 100"))
+    assertTrue(source.contains("KEYBOARD_LEASE_MS 6000"))
+    assertTrue(source.contains("HELPER_DEADLINE_MS 2700"))
+    assertTrue(source.contains("handoff_keyboard_lease()"))
+    assertTrue(source.contains("ticket-kbd-lease"))
+    assertTrue(source.contains("close(STDOUT_FILENO)"))
+    assertTrue(source.contains("secure_zero(digits, sizeof(digits))"))
+    assertTrue(source.contains("secure_zero(events, sizeof(events))"))
+    assertTrue(source.contains("waitpid(child, &status, WNOHANG)"))
+    assertTrue(source.contains("kill(child, SIGKILL)"))
+    assertFalse(source.contains("memset(digits, 0"))
     assertTrue(source.contains("read(STDIN_FILENO"))
     assertTrue(source.contains("MAX_DIGITS 8"))
-    assertTrue(source.contains("memset(digits, 0"))
     assertFalse(source.contains("printf(\"%s\", digits"))
     assertFalse(source.contains("system("))
     assertTrue("typing must defocus the field before removing the hardware keyboard", source.contains("KEY_TAB"))

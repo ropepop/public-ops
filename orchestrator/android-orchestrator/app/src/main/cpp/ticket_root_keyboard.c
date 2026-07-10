@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/prctl.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -17,8 +18,12 @@
 
 #define REGISTRATION_TIMEOUT_MS 1500
 #define REGISTRATION_POLL_MS 10
+#define POPUP_SETTLE_MS 250
 #define FOCUS_SETTLE_MS 300
 #define VALUE_SETTLE_MS 100
+#define KEYBOARD_LEASE_MS 6000
+#define HELPER_DEADLINE_MS 2700
+#define TAP_POLL_MS 10
 #define CLEAR_KEY_COUNT 8
 #define MAX_DIGITS 8
 #define MAX_EVENTS ((1 + CLEAR_KEY_COUNT + MAX_DIGITS + 1) * 4)
@@ -26,12 +31,48 @@
 static int keyboard_fd = -1;
 static bool keyboard_created = false;
 
+enum tap_result {
+  TAP_RESULT_OK,
+  TAP_RESULT_FAILED,
+  TAP_RESULT_TIMEOUT,
+};
+
 static void sleep_millis(long millis) {
   struct timespec requested = {
     .tv_sec = millis / 1000,
     .tv_nsec = (millis % 1000) * 1000000L,
   };
   while (nanosleep(&requested, &requested) != 0 && errno == EINTR) {
+  }
+}
+
+static long long monotonic_millis(void) {
+  struct timespec now;
+  if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) {
+    return -1;
+  }
+  return (long long)now.tv_sec * 1000LL + now.tv_nsec / 1000000LL;
+}
+
+static bool sleep_before_deadline(long millis, long long deadline_millis) {
+  long long now = monotonic_millis();
+  if (now < 0 || now >= deadline_millis) {
+    return false;
+  }
+  long long remaining = deadline_millis - now;
+  if (remaining < millis) {
+    sleep_millis((long)remaining);
+    return false;
+  }
+  sleep_millis(millis);
+  return true;
+}
+
+static void secure_zero(void *value, size_t size) {
+  volatile unsigned char *cursor = (volatile unsigned char *)value;
+  while (size > 0) {
+    *cursor++ = 0;
+    size--;
   }
 }
 
@@ -51,6 +92,30 @@ static void handle_signal(int signal_number) {
   _exit(128 + signal_number);
 }
 
+static bool handoff_keyboard_lease(void) {
+  pid_t child = fork();
+  if (child < 0) {
+    return false;
+  }
+  if (child == 0) {
+    setsid();
+    prctl(PR_SET_NAME, "ticket-kbd-lease", 0, 0, 0);
+    signal(SIGHUP, SIG_IGN);
+    signal(SIGINT, SIG_IGN);
+    close(STDIN_FILENO);
+    close(STDOUT_FILENO);
+    close(STDERR_FILENO);
+    sleep_millis(KEYBOARD_LEASE_MS);
+    destroy_keyboard();
+    _exit(0);
+  }
+  int parent_fd = keyboard_fd;
+  keyboard_fd = -1;
+  keyboard_created = false;
+  close(parent_fd);
+  return true;
+}
+
 static bool parse_coordinate(const char *value, int *coordinate) {
   char *end = NULL;
   errno = 0;
@@ -64,24 +129,29 @@ static bool parse_coordinate(const char *value, int *coordinate) {
 
 static int read_digits(char digits[MAX_DIGITS + 1]) {
   char input[32];
+  int result = -1;
   ssize_t size = read(STDIN_FILENO, input, sizeof(input) - 1);
   if (size <= 0) {
-    return -1;
+    secure_zero(input, sizeof(input));
+    return result;
   }
   input[size] = '\0';
   size_t length = strcspn(input, "\r\n");
   if (length < 2 || length > MAX_DIGITS) {
-    return -1;
+    secure_zero(input, sizeof(input));
+    return result;
   }
   for (size_t index = 0; index < length; index++) {
     if (input[index] < '0' || input[index] > '9') {
-      return -1;
+      secure_zero(input, sizeof(input));
+      return result;
     }
     digits[index] = input[index];
   }
   digits[length] = '\0';
-  memset(input, 0, sizeof(input));
-  return (int)length;
+  result = (int)length;
+  secure_zero(input, sizeof(input));
+  return result;
 }
 
 static bool configure_key(int key_code) {
@@ -124,9 +194,13 @@ static bool create_keyboard(char device_name[UINPUT_MAX_NAME_SIZE]) {
   return true;
 }
 
-static bool keyboard_registered(const char *device_name) {
+static bool keyboard_registered(const char *device_name, long long helper_deadline_millis) {
   char contents[16384];
-  for (int elapsed = 0; elapsed < REGISTRATION_TIMEOUT_MS; elapsed += REGISTRATION_POLL_MS) {
+  long long registration_deadline_millis = monotonic_millis() + REGISTRATION_TIMEOUT_MS;
+  while (
+    monotonic_millis() < registration_deadline_millis &&
+    monotonic_millis() < helper_deadline_millis
+  ) {
     int fd = open("/proc/bus/input/devices", O_RDONLY | O_CLOEXEC);
     if (fd >= 0) {
       ssize_t size = read(fd, contents, sizeof(contents) - 1);
@@ -138,40 +212,60 @@ static bool keyboard_registered(const char *device_name) {
         }
       }
     }
-    sleep_millis(REGISTRATION_POLL_MS);
+    if (!sleep_before_deadline(REGISTRATION_POLL_MS, helper_deadline_millis)) {
+      break;
+    }
   }
   return false;
 }
 
-static bool run_input_tap(int x, int y) {
+static enum tap_result run_input_tap(int x, int y, long long helper_deadline_millis) {
   char x_value[16];
   char y_value[16];
   snprintf(x_value, sizeof(x_value), "%d", x);
   snprintf(y_value, sizeof(y_value), "%d", y);
   pid_t child = fork();
   if (child < 0) {
-    return false;
+    return TAP_RESULT_FAILED;
   }
   if (child == 0) {
     execl("/system/bin/input", "input", "tap", x_value, y_value, (char *)NULL);
     _exit(127);
   }
   int status = 0;
-  while (waitpid(child, &status, 0) < 0) {
-    if (errno != EINTR) {
-      return false;
+  while (true) {
+    pid_t waited = waitpid(child, &status, WNOHANG);
+    if (waited == child) {
+      return WIFEXITED(status) && WEXITSTATUS(status) == 0
+        ? TAP_RESULT_OK
+        : TAP_RESULT_FAILED;
+    }
+    if (waited < 0 && errno != EINTR) {
+      return TAP_RESULT_FAILED;
+    }
+    long long now = monotonic_millis();
+    if (now < 0 || now >= helper_deadline_millis) {
+      kill(child, SIGKILL);
+      while (waitpid(child, &status, 0) < 0 && errno == EINTR) {
+      }
+      return TAP_RESULT_TIMEOUT;
+    }
+    if (!sleep_before_deadline(TAP_POLL_MS, helper_deadline_millis)) {
+      kill(child, SIGKILL);
+      while (waitpid(child, &status, 0) < 0 && errno == EINTR) {
+      }
+      return TAP_RESULT_TIMEOUT;
     }
   }
-  return WIFEXITED(status) && WEXITSTATUS(status) == 0;
 }
 
 static void append_event(struct input_event events[MAX_EVENTS], int *count, int type, int code, int value) {
-  struct input_event event;
-  memset(&event, 0, sizeof(event));
-  event.type = (__u16)type;
-  event.code = (__u16)code;
-  event.value = value;
-  events[(*count)++] = event;
+  struct input_event *event = &events[*count];
+  memset(event, 0, sizeof(*event));
+  event->type = (__u16)type;
+  event->code = (__u16)code;
+  event->value = value;
+  (*count)++;
 }
 
 static void append_key(struct input_event events[MAX_EVENTS], int *count, int key_code) {
@@ -188,6 +282,7 @@ static int digit_key_code(char digit) {
 static bool inject_value(const char *digits, int digit_count) {
   struct input_event events[MAX_EVENTS];
   int event_count = 0;
+  bool success = true;
   append_key(events, &event_count, KEY_END);
   for (int index = 0; index < CLEAR_KEY_COUNT; index++) {
     append_key(events, &event_count, KEY_BACKSPACE);
@@ -207,19 +302,36 @@ static bool inject_value(const char *digits, int digit_count) {
       if (errno == EINTR) {
         continue;
       }
-      return false;
+      success = false;
+      break;
     }
     cursor += written;
     remaining -= (size_t)written;
   }
-  return true;
+  secure_zero(events, sizeof(events));
+  return success;
 }
 
 int main(int argc, char **argv) {
+  long long started_millis = monotonic_millis();
+  if (started_millis < 0) {
+    return 54;
+  }
+  long long helper_deadline_millis = started_millis + HELPER_DEADLINE_MS;
+  int open_x = -1;
+  int open_y = -1;
   int input_x = -1;
   int input_y = -1;
   for (int index = 1; index < argc; index++) {
-    if (strcmp(argv[index], "--input-x") == 0 && index + 1 < argc) {
+    if (strcmp(argv[index], "--open-x") == 0 && index + 1 < argc) {
+      if (!parse_coordinate(argv[++index], &open_x)) {
+        return 40;
+      }
+    } else if (strcmp(argv[index], "--open-y") == 0 && index + 1 < argc) {
+      if (!parse_coordinate(argv[++index], &open_y)) {
+        return 40;
+      }
+    } else if (strcmp(argv[index], "--input-x") == 0 && index + 1 < argc) {
       if (!parse_coordinate(argv[++index], &input_x)) {
         return 40;
       }
@@ -231,14 +343,14 @@ int main(int argc, char **argv) {
       return 40;
     }
   }
-  if (input_x < 0 || input_y < 0) {
+  if (input_x < 0 || input_y < 0 || ((open_x < 0) != (open_y < 0))) {
     return 40;
   }
 
-  char digits[MAX_DIGITS + 1];
-  memset(digits, 0, sizeof(digits));
+  char digits[MAX_DIGITS + 1] = {0};
   int digit_count = read_digits(digits);
   if (digit_count < 0) {
+    secure_zero(digits, sizeof(digits));
     return 41;
   }
 
@@ -250,19 +362,51 @@ int main(int argc, char **argv) {
   char device_name[UINPUT_MAX_NAME_SIZE];
   memset(device_name, 0, sizeof(device_name));
   if (!create_keyboard(device_name)) {
+    secure_zero(digits, sizeof(digits));
     return 42;
   }
-  if (!keyboard_registered(device_name)) {
-    return 50;
+  if (!keyboard_registered(device_name, helper_deadline_millis)) {
+    secure_zero(digits, sizeof(digits));
+    return monotonic_millis() >= helper_deadline_millis ? 54 : 50;
   }
-  if (!run_input_tap(input_x, input_y)) {
+  if (open_x >= 0) {
+    enum tap_result open_result = run_input_tap(open_x, open_y, helper_deadline_millis);
+    if (open_result == TAP_RESULT_TIMEOUT) {
+      secure_zero(digits, sizeof(digits));
+      return 54;
+    }
+    if (open_result != TAP_RESULT_OK) {
+      secure_zero(digits, sizeof(digits));
+      return 45;
+    }
+    if (!sleep_before_deadline(POPUP_SETTLE_MS, helper_deadline_millis)) {
+      secure_zero(digits, sizeof(digits));
+      return 54;
+    }
+  }
+  enum tap_result input_result = run_input_tap(input_x, input_y, helper_deadline_millis);
+  if (input_result == TAP_RESULT_TIMEOUT) {
+    secure_zero(digits, sizeof(digits));
+    return 54;
+  }
+  if (input_result != TAP_RESULT_OK) {
+    secure_zero(digits, sizeof(digits));
     return 44;
   }
-  sleep_millis(FOCUS_SETTLE_MS);
+  if (!sleep_before_deadline(FOCUS_SETTLE_MS, helper_deadline_millis)) {
+    secure_zero(digits, sizeof(digits));
+    return 54;
+  }
   if (!inject_value(digits, digit_count)) {
+    secure_zero(digits, sizeof(digits));
     return 51;
   }
-  memset(digits, 0, sizeof(digits));
-  sleep_millis(VALUE_SETTLE_MS);
+  secure_zero(digits, sizeof(digits));
+  if (!sleep_before_deadline(VALUE_SETTLE_MS, helper_deadline_millis)) {
+    return 54;
+  }
+  if (!handoff_keyboard_lease()) {
+    return 53;
+  }
   return 0;
 }
