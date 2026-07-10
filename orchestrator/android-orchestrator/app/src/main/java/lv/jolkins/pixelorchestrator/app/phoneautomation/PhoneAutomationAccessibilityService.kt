@@ -246,15 +246,17 @@ class PhoneAutomationAccessibilityService : AccessibilityService(), PhoneAutomat
           restoreViviControlCodeKeyboardModeOnMainThread(expectedPackageName)
           return@withContext false
         }
-        val focused = target.isFocused || target.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
-        if (!focused) {
+        val activated = target.isFocused ||
+          target.performAction(AccessibilityNodeInfo.ACTION_CLICK) ||
+          target.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        if (!activated) {
           restoreViviControlCodeKeyboardModeOnMainThread(expectedPackageName)
           return@withContext false
         }
         val args = Bundle().apply {
           putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
         }
-        PhoneAutomationServiceBridge.markNonTouchInput("accessibility_focus_and_set_control_code_without_keyboard")
+        PhoneAutomationServiceBridge.markNonTouchInput("accessibility_activate_and_set_control_code_without_keyboard")
         val set = target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
         if (!set) {
           restoreViviControlCodeKeyboardModeOnMainThread(expectedPackageName)

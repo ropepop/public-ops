@@ -397,7 +397,7 @@ class PhoneAutomationBridgeTest {
   }
 
   @Test
-  fun keyboardFreeTextActionSuppressesImeBeforeFocusedSetText() {
+  fun keyboardFreeTextActionSuppressesImeBeforeActivatingAndSettingText() {
     val source = readFirstExisting(
       Path.of("app/src/main/java/lv/jolkins/pixelorchestrator/app/phoneautomation/PhoneAutomationAccessibilityService.kt"),
       Path.of("src/main/java/lv/jolkins/pixelorchestrator/app/phoneautomation/PhoneAutomationAccessibilityService.kt")
@@ -409,9 +409,10 @@ class PhoneAutomationBridgeTest {
 
     assertTrue(method.contains("viviControlCodeEditableNode(root, expectedPackageName)"))
     assertTrue(method.contains("AccessibilityNodeInfo.ACTION_SET_TEXT"))
-    assertFalse(method.contains("AccessibilityNodeInfo.ACTION_CLICK"))
     assertTrue(method.contains("suppressViviControlCodeKeyboardOnMainThread(expectedPackageName)"))
+    assertTrue(method.contains("AccessibilityNodeInfo.ACTION_CLICK"))
     assertTrue(method.contains("AccessibilityNodeInfo.ACTION_FOCUS"))
+    assertTrue(method.indexOf("suppressViviControlCodeKeyboardOnMainThread(expectedPackageName)") < method.indexOf("AccessibilityNodeInfo.ACTION_CLICK"))
     assertTrue(validator.contains("nodePackageMatchesExpected(node, expectedPackageName)"))
     assertTrue(validator.contains("label.contains(\"kontroles kod\")"))
     assertTrue(validator.contains("label.contains(\"control code\")"))

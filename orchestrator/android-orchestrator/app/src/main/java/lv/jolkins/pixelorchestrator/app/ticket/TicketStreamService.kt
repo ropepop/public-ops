@@ -9980,12 +9980,12 @@ class TicketStreamService : Service() {
       }
       if (!typed) {
         recordInputGateDecision(allowed = false, reason = "control_code_keyboard_free_input_unavailable")
-        recordTicketEvent("control_code_keyboard_free_input_failed", "accessibility_focus_set_text_unavailable")
+        recordTicketEvent("control_code_keyboard_free_input_failed", "accessibility_activate_set_text_unavailable")
         return false
       }
       markControlCodeRequestPhase(phases, "first_digit_entry", requestStartedAtMillis)
       markControlCodeRequestPhase(phases, "digits_typed", requestStartedAtMillis)
-      recordTicketEvent("control_code_input_typed_submit_now", "accessibility_focus_set_text_keyboard_suppressed")
+      recordTicketEvent("control_code_input_typed_submit_now", "accessibility_activate_set_text_keyboard_suppressed")
       tapControlCodeSubmitFastForRequest(transaction, digits, phases, requestStartedAtMillis)
     } finally {
       val restored = withContext(NonCancellable) {
@@ -13358,7 +13358,7 @@ class TicketStreamService : Service() {
     private const val TICKET_SPACETIME_CRITICAL_MESSAGE_TTL_MILLIS = 5 * 60_000L
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
-    const val SERVER_VERSION = "ticket-stream-2026-07-10-keyboard-suppressed-semantic-submit-v257"
+    const val SERVER_VERSION = "ticket-stream-2026-07-10-keyboard-suppressed-semantic-submit-v258"
     private const val CONTROL_CODE_MARKER_RESULT_HIERARCHY = "__marker_control_code_result__"
     private const val FRAME_ENVELOPE_VERSION = "tsf2"
     private const val FRAME_ENVELOPE_MAGIC = 0x54534632

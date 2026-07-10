@@ -1785,7 +1785,7 @@ class TicketStreamServiceSourceTest {
     val reusableFastEntry = source.substringBetween("private suspend fun enterAndSubmitControlCodeDigitsFastForRequest", "private suspend fun tapControlCodeSubmitFastForRequest")
     assertTrue(reusableFastEntry.contains("PhoneAutomationServiceBridge.setViviControlCodeTextWithoutKeyboard("))
     assertTrue(reusableFastEntry.contains("CONTROL_CODE_KEYBOARD_FREE_TEXT_TIMEOUT_MILLIS"))
-    assertTrue(reusableFastEntry.contains("accessibility_focus_set_text_keyboard_suppressed"))
+    assertTrue(reusableFastEntry.contains("accessibility_activate_set_text_keyboard_suppressed"))
     assertTrue(reusableFastEntry.contains("markControlCodeRequestPhase(phases, \"digits_typed\", requestStartedAtMillis)"))
     assertTrue(reusableFastEntry.contains("tapControlCodeSubmitFastForRequest(transaction, digits, phases, requestStartedAtMillis)"))
     assertFalse("keyboard-free entry must not coordinate-tap the input", reusableFastEntry.contains("transaction.input.x"))
