@@ -23,6 +23,7 @@ internal class TicketRecoveryCoordinator(
   private val returnToOrchestrator: suspend () -> Unit,
   private val loginIfNeeded: suspend (String, String) -> Boolean = { _, _ -> false },
   private val onHardReset: (String) -> Unit = {},
+  private val withPhoneMutationOwnership: suspend (suspend () -> String) -> String = { block -> block() },
   private val onRecoveryResult: (String, TicketRecoveryMode, Boolean) -> Unit = { _, _, _ -> }
 ) {
   private val lock = Any()
@@ -68,8 +69,11 @@ internal class TicketRecoveryCoordinator(
         var nextReason = reason
         var nextMode = mode
         while (true) {
-          val result = run(nextReason, nextMode)
-          onRecoveryResult(nextReason, nextMode, result == RESULT_SUCCEEDED)
+          val result = withPhoneMutationOwnership {
+            val outcome = run(nextReason, nextMode)
+            onRecoveryResult(nextReason, nextMode, outcome == RESULT_SUCCEEDED)
+            outcome
+          }
           val shouldContinue = synchronized(lock) {
             lastResult = result
             state = if (result == RESULT_SUCCEEDED) STATE_SUCCEEDED else STATE_FAILED

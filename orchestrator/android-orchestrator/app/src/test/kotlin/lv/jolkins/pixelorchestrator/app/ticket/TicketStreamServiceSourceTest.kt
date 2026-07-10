@@ -210,9 +210,17 @@ class TicketStreamServiceSourceTest {
   fun pixelSpacetimeWorkerUsesSignalFirstReadsAndSkipsNoopReports() {
     val source = ticketStreamServiceSource()
     val worker = ticketSpacetimeWorkerSource()
+    val outbox = readFirstExisting(
+      Path.of("app/src/main/java/lv/jolkins/pixelorchestrator/app/ticket/TicketSpacetimePhoneOutbox.kt"),
+      Path.of("src/main/java/lv/jolkins/pixelorchestrator/app/ticket/TicketSpacetimePhoneOutbox.kt")
+    )
     val runCycle = worker.substringBetween(
       "private suspend fun runCycle",
       "private suspend fun maybeStartDesiredStream"
+    )
+    val drainPhoneMessages = worker.substringBetween(
+      "private suspend fun drainPhoneMessages",
+      "private fun controlCodeRequestId"
     )
     val report = worker.substringBetween(
       "private suspend fun maybeUpdatePhoneReport",
@@ -276,7 +284,18 @@ class TicketStreamServiceSourceTest {
     assertTrue(
       "warm control-code prepare work must defer while real generation or browser capture is being flushed",
       runCycle.indexOf("command.commandType == \"prepare_control_code\"") <
-        runCycle.indexOf("val result = service.handleTicketSpacetimeCommand(command)")
+        runCycle.indexOf("val result = if (alreadyInFlight)")
+    )
+    assertTrue(worker.contains("private val inFlightControlCodeCommands = linkedMapOf<String, String>()"))
+    assertTrue(worker.contains("private val publishedControlCodeTerminalRequestIds = linkedSetOf<String>()"))
+    assertTrue(runCycle.contains("generate_control_code_awaiting_terminal_publication"))
+    assertTrue(runCycle.contains("publishedControlCodeTerminalRequestIds.contains(controlCodeRequestId)"))
+    assertTrue(runCycle.contains("deferredCommand = true\n          break"))
+    assertTrue(worker.contains("reason = \"pixel_direct_terminal_result_published\""))
+    assertTrue(
+      "generate commands must stay durable until their terminal request update has been published",
+      runCycle.indexOf("publishedControlCodeTerminalRequestIds.contains(controlCodeRequestId)") <
+        runCycle.indexOf("acknowledgePublishedControlCodeCommands(client)", runCycle.indexOf("publishedControlCodeTerminalRequestIds.contains(controlCodeRequestId)"))
     )
     assertTrue(desired.contains("WHERE id = ${'$'}{sqlLiteral(\"${'$'}{config.ticketId}:${'$'}{config.backendId}\")}"))
     assertTrue(runCycle.contains("if (shouldScanPendingCommandsDirectly(null))"))
@@ -304,8 +323,19 @@ class TicketStreamServiceSourceTest {
     assertTrue(worker.contains("HOT_COMMAND_POLL_MILLIS = 75L"))
     assertTrue(worker.contains("NORMAL_PHONE_MESSAGE_DRAIN_LIMIT = 8"))
     assertTrue(worker.contains("PHONE_REPORT_MIN_WRITE_MILLIS = 1_000L"))
-    assertTrue(source.contains("internal fun drainTicketSpacetimePhoneMessages(maxMessages: Int = Int.MAX_VALUE)"))
-    assertTrue(source.contains("removeFirst()"))
+    assertTrue(source.contains("internal fun peekTicketSpacetimePhoneMessages(maxMessages: Int = Int.MAX_VALUE)"))
+    assertTrue(source.contains("internal fun acknowledgeTicketSpacetimePhoneMessage(message: String)"))
+    assertTrue(worker.contains("service.acknowledgeTicketSpacetimePhoneMessage(message)"))
+    assertTrue(source.contains("TicketSpacetimePhoneOutbox("))
+    assertTrue(source.contains("TICKET_SPACETIME_CRITICAL_MESSAGE_TTL_MILLIS = 5 * 60_000L"))
+    assertTrue(
+      "terminal control messages must be acknowledged only after successful publication, while trace pressure stays in the lossy queue",
+      drainPhoneMessages.indexOf("publishPhoneMessage(config, client, message, payload)") <
+        drainPhoneMessages.indexOf("service.acknowledgeTicketSpacetimePhoneMessage(message)") &&
+        source.contains("criticalKey = ::ticketSpacetimeCriticalMessageKey") &&
+        outbox.contains("critical") &&
+        outbox.contains("lossy")
+    )
     assertTrue(runCycle.contains("val signalChanged = signalKey != lastInboxSignalKey"))
     assertTrue(runCycle.contains("lastPhoneReportWriteKey = \"\""))
     assertTrue(runCycle.contains("if (commands.isEmpty() && (!cachedDesiredLoaded || signalChanged))"))
@@ -347,6 +377,11 @@ class TicketStreamServiceSourceTest {
     assertTrue(report.contains("if (key == lastPhoneReportWriteKey)"))
     assertTrue(report.contains("nowMillis - lastPhoneReportWriteAtMillis < PHONE_REPORT_MIN_WRITE_MILLIS"))
     assertTrue(report.contains("lastPhoneReportCommandKey = commandKey"))
+    assertTrue(
+      "a failed report write must remain retryable with identical state",
+      report.indexOf("client.updatePhoneReport(") < report.indexOf("lastPhoneReportWriteKey = key") &&
+        report.indexOf("client.updatePhoneReport(") < report.indexOf("lastPhoneReportWriteAtMillis = nowMillis")
+    )
     assertTrue(report.contains("return"))
   }
 
@@ -404,7 +439,7 @@ class TicketStreamServiceSourceTest {
     val source = ticketStreamServiceSource()
     val compact = source.substringBetween(
       "internal fun ticketSpacetimeCompactHealthJson",
-      "internal fun drainTicketSpacetimePhoneMessages"
+      "internal fun peekTicketSpacetimePhoneMessages"
     )
 
     assertTrue(compact.contains("buildJsonObject"))
@@ -417,6 +452,20 @@ class TicketStreamServiceSourceTest {
     assertFalse(compact.contains("AgeMillis"))
     assertFalse(compact.contains("frameSequence"))
     assertFalse(compact.contains("sentFrames"))
+  }
+
+  @Test
+  fun generatedControlCodeNeverEntersOperationalEventDetails() {
+    val source = ticketStreamServiceSource()
+
+    assertFalse(source.contains("lastControlCodeRequestValue"))
+    assertFalse(source.contains("recordTicketEvent(\"control_code_request_result_detected\", value)"))
+    assertFalse(source.contains("recordTicketEvent(\"control_code_request_result_detected\", value.ifBlank"))
+    assertFalse(source.contains("reason=${'$'}reason value=${'$'}{value.ifBlank"))
+    assertTrue(source.contains("value_present=${'$'}{value.isNotBlank()} proof=hierarchy"))
+    assertTrue(source.contains("value_present=${'$'}{value.isNotBlank()} proof=result_state"))
+    assertTrue(source.contains("value_present=${'$'}{value.isNotBlank()} proof=strict_hierarchy"))
+    assertTrue(source.contains("reason=${'$'}reason value_present=${'$'}{value.isNotBlank()} duration_ms=${'$'}totalDurationMillis"))
   }
 
   @Test
@@ -490,6 +539,7 @@ class TicketStreamServiceSourceTest {
 
     assertTrue(commandHandler.contains("\"force_ticket_reselect\""))
     assertTrue(commandHandler.contains("forceLatestTicketReselect("))
+    assertTrue(commandHandler.indexOf("\"force_ticket_reselect\" -> controlCodePhoneMutationLane.withOwnership") < commandHandler.indexOf("forceLatestTicketReselect("))
     assertTrue(forceReselect.contains("controlSensitiveWindowActive()"))
     assertTrue(forceReselect.contains("reason = \"control_code_active\""))
     assertTrue(forceReselect.contains("markLatestTicketReselectStarted(cleanReason, cleanCommandId)"))
@@ -500,6 +550,13 @@ class TicketStreamServiceSourceTest {
     assertTrue(forceReselect.contains("scheduleLatestTicketReselectRecovery(cleanReason, cleanCommandId)"))
     assertTrue(forceReselect.contains("requestKeyFrame(\"latest_ticket_reselect_requested\")"))
     assertTrue(source.contains("private suspend fun runLatestTicketReselectRecovery"))
+    assertTrue("latest-ticket recovery must own the same phone-mutation lane as control-code and RS work", forceReselect.contains("controlCodePhoneMutationLane.withOwnership"))
+    assertTrue(source.contains("latestTicketReselectGeneration"))
+    assertTrue(source.contains("latestTicketReselectGenerationIsCurrent(generation, commandId)"))
+    assertTrue("replaceable latest-ticket jobs must be assigned before they can run", forceReselect.contains("CoroutineStart.LAZY"))
+    assertTrue("an old recovery completion must not clear its replacement", forceReselect.contains("if (latestTicketReselectRecoveryJob === completingJob)"))
+    assertTrue("an old settle completion must not clear its replacement", forceReselect.contains("if (latestTicketReselectSettleJob === completingJob)"))
+    assertTrue("an old proof-idle completion must not clear its replacement", forceReselect.contains("if (latestTicketReselectProofIdleStopJob === completingJob)"))
     assertTrue(source.contains("latest_ticket_reselect_vivi_opening"))
     assertTrue(source.contains("latest_ticket_reselect_vivi_opened"))
     assertTrue(source.contains("latest_ticket_reselect_ticket_detail_observed"))
@@ -540,7 +597,7 @@ class TicketStreamServiceSourceTest {
     assertTrue(source.contains("proofHoldRemainingMillis = (latestTicketReselectProofHoldUntilMillis - nowMillis).coerceAtLeast(0L)"))
     assertTrue(source.contains("markLatestTicketReselectFreshIfReady(nowMillis)"))
     assertTrue(source.contains("if (latestTicketReselectFreshFrameAtMillis > 0L)"))
-    assertTrue(source.contains("scheduleLatestTicketReselectProofIdleStop(\"latest_ticket_reselect_succeeded\")"))
+    assertTrue(source.contains("reason = \"latest_ticket_reselect_succeeded\""))
     assertTrue(recoveryResult.contains("scheduleLatestTicketReselectSettle("))
     assertTrue(recoveryResult.contains("latest_ticket_reselect_succeeded_after_recovery"))
     assertTrue(recoveryResult.contains("latest_ticket_reselect_stream_unstable"))
@@ -801,6 +858,40 @@ class TicketStreamServiceSourceTest {
   }
 
   @Test
+  fun reconnectAndInactivityStopsRecheckCurrentOwnershipBeforeTeardown() {
+    val source = ticketStreamServiceSource()
+    val accept = source.substringBetween("private suspend fun acceptWebSocket", "private suspend fun handleClientCommand")
+    val disconnect = source.substringBetween("private fun scheduleClientDisconnectGraceLocked", "private fun markViewerInput")
+    val inactivity = source.substringBetween("private fun ensureInactivityTimer", "private suspend fun suppressBlackoutOverlayForRemote")
+    val stop = source.substringBetween("private suspend fun stopTicketSession(reason", "private fun ticketSessionOpen")
+    val stopLocked = source.substringBetween("private suspend fun stopTicketSessionLocked", "private suspend fun completeTicketSessionStop")
+    val stopCompletion = source.substringBetween("private suspend fun completeTicketSessionStop", "private fun ticketSessionOpen")
+
+    assertTrue(accept.contains("sessionMutex.withLock"))
+    assertTrue(accept.contains("clientDisconnectStopJob?.cancel()"))
+    assertTrue(accept.contains("scheduleClientDisconnectGraceLocked()"))
+    assertTrue(accept.contains("markViewerInput(\"client_connected\")"))
+    assertTrue(source.contains("AtomicLong(0L)"))
+    assertTrue(source.contains("clientGenerationCounter.incrementAndGet()"))
+    assertTrue(disconnect.contains("CoroutineStart.LAZY"))
+    assertTrue(disconnect.contains("clientDisconnectStopJob !== runningJob"))
+    assertTrue(disconnect.contains("totalClientCount() == 0 && ticketSessionOpen()"))
+    assertTrue(disconnect.contains("noteClientDetachedLocked(\"browser_left_ticket_screen\")"))
+    assertTrue(inactivity.contains("inactivityJob === runningJob"))
+    assertTrue(inactivity.contains("viewerInputGeneration to lastViewerInputAtMillis"))
+    assertTrue(inactivity.contains("stopTicketSessionIfStillInactive("))
+    assertTrue(inactivity.contains("capturedTimeoutToken"))
+    assertTrue(inactivity.contains("if (!stopped && ticketSessionOpen())"))
+    assertTrue(inactivity.contains("ensureInactivityTimer()"))
+    assertTrue(stop.contains("viewerInputGeneration == expectedViewerInputGeneration"))
+    assertTrue(stop.contains("lastViewerInputAtMillis == expectedLastInputAtMillis"))
+    assertTrue(stop.contains("TicketInactivityPolicy.timedOut(lastViewerInputAtMillis, nowMillis)"))
+    assertTrue(stop.contains("streamActive = false"))
+    assertTrue(stopLocked.contains("closeAllClients(\"session_stop_${'$'}reason\")"))
+    assertFalse(stopCompletion.contains("closeAllClients"))
+  }
+
+  @Test
   fun hardwareProductionPathDoesNotPromoteSoftwareFallback() {
     val source = ticketStreamServiceSource()
     val start = source.substringBetween("private suspend fun startTicketSessionLocked()", "private fun hardwareMarkedUnreliable")
@@ -934,6 +1025,9 @@ class TicketStreamServiceSourceTest {
     assertFalse("normal hardware startup should not run the slow one-shot surface probe before encoder start", start.contains("verifyRootHardwareSecureCaptureVisible(reason)"))
     assertFalse("normal hardware startup should not stop before first frame on a separate secure-capture probe", start.contains("secure_capture_blocked"))
     assertFalse("ticket-screen readiness failures must not mark hardware unreliable", start.contains("noteHardwareReliabilityFailure(\"secure_capture_blocked"))
+    assertTrue(start.contains("controlCodePhoneMutationLane.withOwnership"))
+    assertTrue(start.indexOf("controlCodePhoneMutationLane.withOwnership") < start.indexOf("wakeTicketScreenForSessionStart(reason, wakeStartedAtMillis)"))
+    assertTrue(start.contains("activeCaptureMode != CAPTURE_MODE_ROOT_HARDWARE_H264"))
     assertTrue("hardware startup frames should be allowed only after wake/root proof succeeds", start.indexOf("if (!prepareResult.success)") < start.indexOf("hardwareFrameBroadcastAllowed = true"))
     assertTrue("hardware helper should warm while the phone proves readiness", start.indexOf("prewarmRootHardwareH264CaptureIfPossible(\"session_start_prewarm:\$reason\")") < start.indexOf("prepareViviForRootHardwareH264FastOpen(reason, wakeStartedAtMillis)"))
     assertTrue("normal hardware startup should use the bounded root-hardware prewarm helper", source.contains("private fun prewarmRootHardwareH264CaptureIfPossible(reason: String)"))
@@ -1233,11 +1327,14 @@ class TicketStreamServiceSourceTest {
     val source = ticketStreamServiceSource()
     val handler = source.substringBetween("private suspend fun handleBrowserStopRequest", "private suspend fun noteClientDetached")
 
-    assertTrue(handler.contains("val activeClients = totalClientCount()"))
-    assertTrue(handler.contains("if (activeClients > 0)"))
+    assertTrue(handler.contains("var activeClients = 0"))
+    assertTrue(handler.contains("stopTicketSessionIfAllowed(TicketSessionStopPolicy.BROWSER_EXPLICIT_STOP)"))
+    assertTrue(handler.contains("activeClients = totalClientCount()"))
+    assertTrue(handler.contains("activeClients == 0"))
+    assertTrue(handler.contains("if (stopped == null)"))
     assertTrue(handler.contains("session_stop_ignored_active_clients"))
     assertTrue(handler.contains("TicketSessionResponse(ok = true, state = ticketSessionState, message = lastMessage)"))
-    assertTrue(handler.indexOf("if (activeClients > 0)") < handler.indexOf("stopTicketSession(TicketSessionStopPolicy.BROWSER_EXPLICIT_STOP)"))
+    assertTrue(handler.indexOf("stopTicketSessionIfAllowed(TicketSessionStopPolicy.BROWSER_EXPLICIT_STOP)") < handler.indexOf("if (stopped == null)"))
   }
 
   @Test
@@ -1409,6 +1506,7 @@ class TicketStreamServiceSourceTest {
   fun generatedControlCodeCommandRunsAutomatedPhoneFlow() {
     val source = ticketStreamServiceSource()
     val worker = ticketSpacetimeWorkerSource()
+    val handler = source.substringBetween("private suspend fun handleGenerateControlCode", "private suspend fun handleGenerateRigasSatiksmeMonthlyTicketQr")
 
     assertTrue(source.contains("\"prepare_control_code\" -> {"))
     assertTrue(source.contains("handlePrepareControlCode(reason)"))
@@ -1419,6 +1517,11 @@ class TicketStreamServiceSourceTest {
     assertTrue(source.contains("markControlCodeFastReady("))
     assertTrue(source.contains("markControlCodeFastNotReady("))
     assertTrue(source.contains("controlCodeFastReadyForGenerate(cleanFastRevision)"))
+    assertTrue(
+      "fast readiness must be reevaluated after the request acquires phone ownership, not before a potentially long lane wait",
+      handler.indexOf("controlCodePhoneMutationLane.withOwnership") <
+        handler.indexOf("val directFastReady = !directSpacetimeRequest || controlCodeFastReadyForGenerate(cleanFastRevision)")
+    )
     assertTrue(worker.contains("\"control_code_fast_state\" -> publishControlCodeFastState(config, client, payload)"))
     assertTrue(worker.contains("ticketremote_update_control_code_fast_state"))
     assertTrue(worker.contains("isControlCodeFastStatePayload(payload)"))
@@ -1532,12 +1635,16 @@ class TicketStreamServiceSourceTest {
     assertTrue(source.contains("CONTROL_CODE_MARKER_RESULT_HIERARCHY"))
     assertTrue(source.contains("CONTROL_CODE_FAST_RESULT_ROOT_DUMP_TIMEOUT_MILLIS = 8_000L"))
     assertTrue(source.contains("CONTROL_CODE_FAST_RESULT_TIMEOUT_MILLIS = 18_000L"))
+    val reusableFastEntry = source.substringBetween("private suspend fun enterAndSubmitControlCodeDigitsFastForRequest", "private suspend fun tapControlCodeSubmitFastForRequest")
     val fastEnter = source.substringBetween("private suspend fun enterControlCodeDigitsFastForRequest", "private suspend fun tapControlCodeSubmitFastForRequest")
     assertTrue(fastEnter.contains("input tap ${'$'}{transaction.input.x} ${'$'}{transaction.input.y}"))
     assertTrue(fastEnter.contains("val digitKeyEvents = controlCodeDigitKeyEvents(digits)"))
     assertTrue(fastEnter.contains("input keyevent ${'$'}digitKeyEvents"))
     assertFalse(fastEnter.contains("input text ${'$'}digits"))
-    assertTrue(fastEnter.contains("for i in 1 2 3 4 5 6; do input keyevent KEYCODE_DEL; done"))
+    assertTrue(
+      "both reusable fast-entry paths must clear the full accepted 8-digit field before typing a shorter replacement",
+      reusableFastEntry.split("for i in 1 2 3 4 5 6 7 8; do input keyevent KEYCODE_DEL; done").size - 1 == 2
+    )
     assertFalse("fast digit entry should not spend time deleting more characters than the known control-code field can hold", fastEnter.contains("for i in 1 2 3 4 5 6 7 8 9"))
     assertTrue(fastEnter.contains("control_code_input_typed_submit_now"))
     assertTrue(fastEnter.contains("delay(CONTROL_CODE_DIGITS_TYPED_SUBMIT_SETTLE_MILLIS)"))
@@ -2187,10 +2294,18 @@ class TicketStreamServiceSourceTest {
   @Test
   fun foregroundGuardCannotCloseControlCodeFlowInFlight() {
     val source = ticketStreamServiceSource()
+    val coordinator = readFirstExisting(
+      Path.of("app/src/main/java/lv/jolkins/pixelorchestrator/app/ticket/TicketRecoveryCoordinator.kt"),
+      Path.of("src/main/java/lv/jolkins/pixelorchestrator/app/ticket/TicketRecoveryCoordinator.kt")
+    )
+    val guardLoop = source.substringBetween("private fun startForegroundGuard", "private fun cancelForegroundGuard")
     val guard = source.substringBetween("private suspend fun enforceViviTicketPageIfNeeded", "private suspend fun dumpViviHierarchy")
     val transition = source.substringBetween("private fun markControlCodeTransition", "private fun controlSensitiveWindowActive")
     val sensitive = source.substringBetween("private fun controlSensitiveWindowActive", "private fun markControlCodeModeEntered")
     val result = source.substringBetween("private fun sendControlCodeResult", "private fun sendControlCodeCleanup")
+    val postTapCheck = source.substringBetween("private fun schedulePostRemoteTapForegroundCheck", "private suspend fun refreshControlCodeModeAfterRemoteTap")
+    val remoteTap = source.substringBetween("private suspend fun tap(", "private fun schedulePostRemoteTapForegroundCheck")
+    val remoteKey = source.substringBetween("private suspend fun handleRemoteKey", "private suspend fun handlePrepareControlCode")
 
     assertTrue(sensitive.contains("controlCodeRequestActive()"))
     assertTrue(sensitive.contains("status == \"running\""))
@@ -2208,6 +2323,22 @@ class TicketStreamServiceSourceTest {
     )
     assertTrue(result.contains("foreground_guard_resumed_after_control_code_failure"))
     assertTrue(result.contains("startForegroundGuard()"))
+    assertTrue(guardLoop.contains("controlCodePhoneMutationLane.withOwnership"))
+    assertTrue(guardLoop.indexOf("controlCodePhoneMutationLane.withOwnership") < guardLoop.indexOf("foregroundViolationReason()"))
+    assertTrue(guardLoop.indexOf("controlCodePhoneMutationLane.withOwnership") < guardLoop.indexOf("enforceViviTicketPageIfNeeded(\"foreground_guard\")"))
+    assertTrue(postTapCheck.indexOf("controlCodePhoneMutationLane.withOwnership") < postTapCheck.indexOf("foregroundViolationReason(allowStartupSystemUi = false)"))
+    assertTrue(remoteTap.indexOf("controlCodePhoneMutationLane.withOwnership") < remoteTap.indexOf("tapWithPhoneMutationOwnership"))
+    assertTrue(remoteTap.indexOf("tapWithPhoneMutationOwnership") < remoteTap.indexOf("canForwardRemoteInput()"))
+    assertTrue(remoteKey.indexOf("controlCodePhoneMutationLane.withOwnership") < remoteKey.indexOf("handleRemoteKeyWithPhoneMutationOwnership"))
+    assertTrue(remoteKey.indexOf("handleRemoteKeyWithPhoneMutationOwnership") < remoteKey.indexOf("canForwardRemoteInput()"))
+    assertTrue(source.contains("withPhoneMutationOwnership = { block ->"))
+    assertTrue(coordinator.contains("private val withPhoneMutationOwnership"))
+    assertTrue(coordinator.contains("val result = withPhoneMutationOwnership"))
+    assertTrue(
+      "recovery result state must be committed before releasing phone ownership",
+      coordinator.indexOf("onRecoveryResult(nextReason, nextMode, outcome == RESULT_SUCCEEDED)") <
+        coordinator.indexOf("outcome\n          }")
+    )
   }
 
   @Test
@@ -2417,15 +2548,18 @@ class TicketStreamServiceSourceTest {
   fun staleIdleStopCannotShutDownNewerBrowserSession() {
     val source = ticketStreamServiceSource()
     val stopHandler = source.substringBetween("\"stop\" -> {", "\"activity\" -> {")
+    val guardedStop = source.substringBetween("private suspend fun stopTicketSessionIfAllowed", "private suspend fun stopTicketSessionIfStillInactive")
     val staleStop = source.substringBetween("private fun staleExplicitStopSupersededByNewerClient", "private fun queryParam")
 
+    assertTrue(stopHandler.contains("stopTicketSessionIfAllowed(TicketSessionStopPolicy.BROWSER_EXPLICIT_STOP)"))
     assertTrue(stopHandler.contains("staleExplicitStopSupersededByNewerClient(client, reason)"))
     assertTrue(stopHandler.contains("session_stop_ignored_newer_client"))
+    assertTrue(guardedStop.indexOf("sessionMutex.withLock") < guardedStop.indexOf("shouldStopLocked()"))
     assertTrue(staleStop.contains("if (normalizedReason == \"relay_no_viewers\")"))
     assertTrue(staleStop.contains("if (normalizedReason == \"relay_no_viewers\") {\n      return false\n    }"))
     assertTrue(staleStop.contains("TicketSessionStopPolicy.BROWSER_EXPLICIT_STOP"))
     assertTrue(staleStop.contains("if (totalClientCount() == 0)"))
-    assertTrue(staleStop.contains("clientInfo[client]?.generation"))
+    assertTrue(staleStop.contains("clientInfo[client]?.generation ?: return@synchronized true"))
     assertTrue(staleStop.contains("info.generation > currentGeneration"))
   }
 
@@ -3043,10 +3177,20 @@ class TicketStreamServiceSourceTest {
     assertFalse("Successful RS path must not synchronously return to ViVi after the result while still inside the control-code mutex", successAfterResult.contains("returnRigasSatiksmeMonthlyTicketFlowToViviTicket("))
     assertTrue(source.contains("private var pendingRigasSatiksmeReturnCleanupJob: Job? = null"))
     assertTrue(source.contains("private var pendingRigasSatiksmeReturnCleanupStarted: Boolean = false"))
+    assertTrue(
+      "cleanup cancellation and the transition to started must be atomic with respect to the tracked job",
+      source.contains("pendingRigasSatiksmeReturnCleanupLock") &&
+        source.contains("synchronized(pendingRigasSatiksmeReturnCleanupLock)") &&
+        source.contains("if (pendingRigasSatiksmeReturnCleanupJob === runningJob)") &&
+        source.contains("currentCoroutineContext().ensureActive()")
+    )
+    assertTrue("the delayed cleanup must be assigned before it can run", source.contains("launch(Dispatchers.IO, start = CoroutineStart.LAZY)"))
+    assertTrue("new and active cleanup jobs must both be cancelable", source.contains("val pendingCleanup = !job.isCompleted"))
+    assertTrue("a canceled cleanup completion must not clear its replacement", source.contains("if (pendingRigasSatiksmeReturnCleanupJob === completingJob)"))
     assertTrue(source.contains("TICKET_RS_MONTHLY_IDLE_CLEANUP_DELAY_MILLIS"))
     assertTrue(
       "Only canceling the idle delay before cleanup starts should mark the next RS request as previous-QR reusable; canceling an already-started ViVi return is not a safe direct-Back fast path",
-      source.contains("val reusePreviousQr = canceledActiveCleanup && !cleanupStarted") &&
+      source.contains("val reusePreviousQr = pendingCleanup && !cleanupStarted") &&
         source.contains("pendingRigasSatiksmeReturnCleanupStarted = true")
     )
   }
@@ -3684,6 +3828,7 @@ class TicketStreamServiceSourceTest {
 
     assertTrue(requestTicketScreenWake.contains("runFastNonTouchScript("))
     assertTrue(requestTicketScreenWake.contains("\"wake_request\""))
+    assertTrue(requestTicketScreenWake.contains("controlCodePhoneMutationLane.withOwnership"))
     assertFalse(requestTicketScreenWake.contains("rootExecutor.runScript("))
 
     assertTrue(source.contains("private const val NON_TOUCH_PANEL_SLEEP_CLAMP_INTERVAL_MILLIS = 5L"))
@@ -3751,6 +3896,10 @@ class TicketStreamServiceSourceTest {
       "if the inner timeout fires, do not launch a long background post-clamp that can become another orphaned settings/cmd storm",
       clamp.contains("ticket_command_timed_out=1") && clamp.contains("if [ \"\${'$'}ticket_command_timed_out\" -eq 0 ]; then")
     )
+    assertTrue("sensitive login/code commands must run from the root worker stream instead of a device file", clamp.contains("sh -c ${'$'}quotedCommand"))
+    assertFalse(clamp.contains("pixel-ticket-nontouch-command"))
+    assertFalse(clamp.contains("ticket_command_file"))
+    assertFalse(clamp.contains("printf '%s\\n' ${'$'}quotedCommand >"))
     assertTrue(wakeInput.contains("commandTimeout = TICKET_WAKE_COMMAND_TIMEOUT_MILLIS.milliseconds"))
     assertTrue(wakeScript.contains("commandTimeout = timeout"))
     assertTrue(timedScript.contains("commandTimeout = timeout"))

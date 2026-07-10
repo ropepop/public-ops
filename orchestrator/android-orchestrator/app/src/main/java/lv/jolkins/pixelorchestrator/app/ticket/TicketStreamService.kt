@@ -74,6 +74,7 @@ import java.time.Instant
 import java.util.ArrayDeque
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.roundToInt
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -254,8 +255,12 @@ class TicketStreamService : Service() {
   }
   private var chatgptSpacetimeWorker: ChatGPTSpacetimeWorker? = null
   private var ticketSpacetimeWorker: TicketSpacetimeWorker? = null
-  private val ticketSpacetimePhoneMessages = ArrayDeque<String>()
-  private val ticketSpacetimePhoneMessagesLock = Object()
+  private val ticketSpacetimePhoneOutbox = TicketSpacetimePhoneOutbox(
+    maxLossyMessages = TICKET_SPACETIME_PHONE_MESSAGE_LIMIT,
+    criticalTtlMillis = TICKET_SPACETIME_CRITICAL_MESSAGE_TTL_MILLIS,
+    criticalKey = ::ticketSpacetimeCriticalMessageKey,
+    nowMillis = SystemClock::elapsedRealtime
+  )
   private val serverMutex = Mutex()
   private val controlClients = Collections.synchronizedSet(mutableSetOf<TicketWebSocket>())
   private val protectedControlClients = Collections.synchronizedSet(mutableSetOf<TicketWebSocket>())
@@ -306,6 +311,7 @@ class TicketStreamService : Service() {
   private var postRemoteTapForegroundCheckJob: Job? = null
   private var controlCodeSoftCheckJob: Job? = null
   private var controlExitCleanupJob: Job? = null
+  private val pendingRigasSatiksmeReturnCleanupLock = Any()
   private var pendingRigasSatiksmeReturnCleanupJob: Job? = null
   private var pendingRigasSatiksmeReturnCleanupStarted: Boolean = false
   @Volatile private var lastRigasSatiksmeBatchId: String? = null
@@ -410,6 +416,8 @@ class TicketStreamService : Service() {
   @Volatile private var notificationLockdownActive: Boolean = false
   @Volatile private var notificationLockdownReason: String = "inactive"
   @Volatile private var notificationLockdownChangedAtMillis: Long = 0L
+  private val inactivityStateLock = Any()
+  @Volatile private var viewerInputGeneration: Long = 0L
   @Volatile private var lastViewerInputAtMillis: Long = SystemClock.elapsedRealtime()
   @Volatile private var lastSessionStopReason: String? = null
   @Volatile private var lastForegroundViolationReason: String? = null
@@ -438,7 +446,7 @@ class TicketStreamService : Service() {
   @Volatile private var slowVideoWrites: Long = 0L
   @Volatile private var closedSlowVideoClients: Long = 0L
   @Volatile private var replacedClientSockets: Long = 0L
-  @Volatile private var lastClientGeneration: Long = 0L
+  private val clientGenerationCounter = AtomicLong(0L)
   @Volatile private var streamEpoch: Long = 0L
   @Volatile private var frameSequence: Long = 0L
   @Volatile private var latestKeyFrameStreamEpoch: Long = 0L
@@ -471,7 +479,6 @@ class TicketStreamService : Service() {
   @Volatile private var lastControlCodeRequestId: String? = null
   @Volatile private var lastControlCodeRequestStatus: String = "idle"
   @Volatile private var lastControlCodeRequestReason: String? = null
-  @Volatile private var lastControlCodeRequestValue: String? = null
   @Volatile private var lastControlCodeRequestDurationMillis: Long? = null
   @Volatile private var lastControlCodeRequestPhases: Map<String, Long> = emptyMap()
   @Volatile private var lastControlCodeRequestCompletedAtMillis: Long = 0L
@@ -494,6 +501,8 @@ class TicketStreamService : Service() {
   @Volatile private var latestTicketReselectProofSource: String = ""
   @Volatile private var latestTicketReselectProofHoldUntilMillis: Long = 0L
   @Volatile private var latestTicketReselectLastProofNudgeAtMillis: Long = 0L
+  private val latestTicketReselectStateLock = Any()
+  @Volatile private var latestTicketReselectGeneration: Long = 0L
   private var latestTicketReselectRecoveryJob: Job? = null
   private var latestTicketReselectSettleJob: Job? = null
   private var latestTicketReselectProofIdleStopJob: Job? = null
@@ -591,6 +600,9 @@ class TicketStreamService : Service() {
       returnToOrchestrator = ::returnToOrchestrator,
       loginIfNeeded = ::loginViviIfNeeded,
       onHardReset = ::recordViviHardReset,
+      withPhoneMutationOwnership = { block ->
+        controlCodePhoneMutationLane.withOwnership { block() }
+      },
       onRecoveryResult = ::onTicketRecoveryResult
     )
     restoreViviStateMemory()
@@ -660,9 +672,7 @@ class TicketStreamService : Service() {
     postRemoteTapForegroundCheckJob = null
     controlExitCleanupJob?.cancel()
     controlExitCleanupJob = null
-    pendingRigasSatiksmeReturnCleanupJob?.cancel()
-    pendingRigasSatiksmeReturnCleanupJob = null
-    pendingRigasSatiksmeReturnCleanupStarted = false
+    cancelPendingRigasSatiksmeReturnCleanup("service_destroyed")
     if (::ticketRecoveryCoordinator.isInitialized) {
       ticketRecoveryCoordinator.cancel()
     }
@@ -885,25 +895,32 @@ class TicketStreamService : Service() {
         synchronized(videoSendStates) {
           videoSendStates.remove(client)
         }
-        if (totalClientCount() == 0) {
-          scheduleClientDisconnectGrace()
+        serviceScope.launch {
+          sessionMutex.withLock {
+            if (totalClientCount() == 0) {
+              scheduleClientDisconnectGraceLocked()
+            }
+          }
         }
       }
     )
     extendStartupDisconnectGrace()
-    closeDuplicateViewerClients(info)
-    if (video) {
-      videoClients.add(client)
-      recordTicketEvent("stream_client_opened", streamClientTraceDetail(info, "opened"))
-      lastVideoClientConnectedAtMillis = SystemClock.elapsedRealtime()
-    } else {
-      controlClients.add(client)
+    sessionMutex.withLock {
+      closeDuplicateViewerClients(info)
+      clientDisconnectStopJob?.cancel()
+      clientDisconnectStopJob = null
+      if (video) {
+        videoClients.add(client)
+        recordTicketEvent("stream_client_opened", streamClientTraceDetail(info, "opened"))
+        lastVideoClientConnectedAtMillis = SystemClock.elapsedRealtime()
+      } else {
+        controlClients.add(client)
+      }
+      synchronized(clientInfo) {
+        clientInfo[client] = info
+      }
+      markViewerInput("client_connected")
     }
-    synchronized(clientInfo) {
-      clientInfo[client] = info
-    }
-    clientDisconnectStopJob?.cancel()
-    clientDisconnectStopJob = null
     if (video) {
       startTicketSessionForVideoClientOpen(info)
     }
@@ -969,10 +986,11 @@ class TicketStreamService : Service() {
         val explicit = element["explicit"]?.jsonPrimitive?.booleanOrNull == true ||
           reason == TicketSessionStopPolicy.BROWSER_EXPLICIT_STOP
         if (explicit) {
-          if (staleExplicitStopSupersededByNewerClient(client, reason)) {
+          val stopped = stopTicketSessionIfAllowed(TicketSessionStopPolicy.BROWSER_EXPLICIT_STOP) {
+            !staleExplicitStopSupersededByNewerClient(client, reason)
+          }
+          if (stopped == null) {
             recordTicketEvent("session_stop_ignored_newer_client", reason.ifBlank { TicketSessionStopPolicy.BROWSER_EXPLICIT_STOP })
-          } else {
-            stopTicketSession(TicketSessionStopPolicy.BROWSER_EXPLICIT_STOP)
           }
         } else {
           noteClientDetached("browser_ws_stop_without_explicit")
@@ -1172,10 +1190,12 @@ class TicketStreamService : Service() {
             ).toTicketSpacetimeCommandResult(reason)
           }
         }
-        "force_ticket_reselect" -> forceLatestTicketReselect(
-          reason = reason.ifBlank { "admin_force_latest_ticket_reselect" },
-          commandId = command.id
-        )
+        "force_ticket_reselect" -> controlCodePhoneMutationLane.withOwnership {
+          forceLatestTicketReselect(
+            reason = reason.ifBlank { "admin_force_latest_ticket_reselect" },
+            commandId = command.id
+          )
+        }
         "prepare_control_code" -> {
           val owner = payload?.stringValue("owner").orEmpty()
           val app = payload?.stringValue("app").orEmpty()
@@ -1303,26 +1323,31 @@ class TicketStreamService : Service() {
     }.toString()
   }
 
-  internal fun drainTicketSpacetimePhoneMessages(maxMessages: Int = Int.MAX_VALUE): List<String> {
-    synchronized(ticketSpacetimePhoneMessagesLock) {
-      if (ticketSpacetimePhoneMessages.isEmpty()) {
-        return emptyList()
-      }
-      val count = maxMessages.coerceAtLeast(1).coerceAtMost(ticketSpacetimePhoneMessages.size)
-      val messages = MutableList(count) { ticketSpacetimePhoneMessages.removeFirst() }
-      return messages
-    }
+  internal fun peekTicketSpacetimePhoneMessages(maxMessages: Int = Int.MAX_VALUE): List<String> {
+    return ticketSpacetimePhoneOutbox.peek(maxMessages)
+  }
+
+  internal fun acknowledgeTicketSpacetimePhoneMessage(message: String) {
+    ticketSpacetimePhoneOutbox.acknowledge(message)
   }
 
   private fun enqueueTicketSpacetimePhoneMessage(message: String) {
-    if (message.isBlank()) {
-      return
-    }
-    synchronized(ticketSpacetimePhoneMessagesLock) {
-      ticketSpacetimePhoneMessages.addLast(message)
-      while (ticketSpacetimePhoneMessages.size > TICKET_SPACETIME_PHONE_MESSAGE_LIMIT) {
-        ticketSpacetimePhoneMessages.removeFirst()
-      }
+    ticketSpacetimePhoneOutbox.enqueue(message)
+  }
+
+  private fun ticketSpacetimeCriticalMessageKey(message: String): String? {
+    val payload = runCatching { json.parseToJsonElement(message).jsonObject }.getOrNull() ?: return null
+    val type = payload.stringValue("type")
+    val requestId = payload.stringValue("requestId").trim()
+    return when (type) {
+      "ticket_state_event" -> requestId.takeIf { it.isNotBlank() }
+        ?.let { "$type:$it:${payload.stringValue("ticketState")}" }
+      "control_code_progress",
+      "control_code_result",
+      "control_code_cleanup_complete",
+      "rigassatiksme_qr_result" -> requestId.takeIf { it.isNotBlank() }?.let { "$type:$it" }
+      "control_code_fast_state" -> type
+      else -> null
     }
   }
 
@@ -1494,36 +1519,57 @@ class TicketStreamService : Service() {
   }
 
   private fun markLatestTicketReselectStarted(reason: String, commandId: String) {
-    latestTicketReselectRecoveryJob?.cancel()
-    latestTicketReselectRecoveryJob = null
-    latestTicketReselectSettleJob?.cancel()
-    latestTicketReselectSettleJob = null
-    latestTicketReselectProofIdleStopJob?.cancel()
-    latestTicketReselectProofIdleStopJob = null
-    val nowMillis = SystemClock.elapsedRealtime()
-    latestTicketReselectStatus = "pending"
-    latestTicketReselectReason = reason
-    latestTicketReselectCommandId = commandId
-    latestTicketReselectPhase = "ticket_reselect_requested"
-    latestTicketReselectStartedAtMillis = nowMillis
-    latestTicketReselectTicketDetailAtMillis = 0L
-    latestTicketReselectCompletedAtMillis = 0L
-    latestTicketReselectFreshFrameAtMillis = 0L
-    latestTicketReselectProofSource = ""
-    latestTicketReselectProofHoldUntilMillis = 0L
-    latestTicketReselectLastProofNudgeAtMillis = 0L
+    synchronized(latestTicketReselectStateLock) {
+      latestTicketReselectRecoveryJob?.cancel()
+      latestTicketReselectRecoveryJob = null
+      latestTicketReselectSettleJob?.cancel()
+      latestTicketReselectSettleJob = null
+      latestTicketReselectProofIdleStopJob?.cancel()
+      latestTicketReselectProofIdleStopJob = null
+      val nowMillis = SystemClock.elapsedRealtime()
+      latestTicketReselectStatus = "pending"
+      latestTicketReselectReason = reason
+      latestTicketReselectCommandId = commandId
+      latestTicketReselectPhase = "ticket_reselect_requested"
+      latestTicketReselectStartedAtMillis = nowMillis
+      latestTicketReselectTicketDetailAtMillis = 0L
+      latestTicketReselectCompletedAtMillis = 0L
+      latestTicketReselectFreshFrameAtMillis = 0L
+      latestTicketReselectProofSource = ""
+      latestTicketReselectProofHoldUntilMillis = 0L
+      latestTicketReselectLastProofNudgeAtMillis = 0L
+      latestTicketReselectGeneration += 1L
+    }
     broadcastStatus()
   }
 
   private fun scheduleLatestTicketReselectRecovery(reason: String, commandId: String) {
-    latestTicketReselectRecoveryJob?.cancel()
-    latestTicketReselectRecoveryJob = serviceScope.launch {
-      runLatestTicketReselectRecovery(reason, commandId)
-      latestTicketReselectRecoveryJob = null
+    val recoveryJob = synchronized(latestTicketReselectStateLock) {
+      latestTicketReselectRecoveryJob?.cancel()
+      val generation = latestTicketReselectGeneration
+      val job = serviceScope.launch(start = CoroutineStart.LAZY) {
+        try {
+          controlCodePhoneMutationLane.withOwnership {
+            if (latestTicketReselectGenerationIsCurrent(generation, commandId)) {
+              runLatestTicketReselectRecovery(reason, commandId, generation)
+            }
+          }
+        } finally {
+          val completingJob = coroutineContext[Job]
+          synchronized(latestTicketReselectStateLock) {
+            if (latestTicketReselectRecoveryJob === completingJob) {
+              latestTicketReselectRecoveryJob = null
+            }
+          }
+        }
+      }
+      latestTicketReselectRecoveryJob = job
+      job
     }
+    recoveryJob.start()
   }
 
-  private suspend fun runLatestTicketReselectRecovery(reason: String, commandId: String) {
+  private suspend fun runLatestTicketReselectRecovery(reason: String, commandId: String, generation: Long) {
     val recoveryStartedAtMillis = SystemClock.elapsedRealtime()
     val recoveryReason = "latest_ticket_reselect:${commandId.takeLast(12)}"
     if (streamActive) {
@@ -1546,13 +1592,31 @@ class TicketStreamService : Service() {
       "latest_ticket_reselect_recovery_result",
       "${result.state}:${result.step}:success=${result.success} reason=$reason"
     )
+    val acceptedResult = synchronized(latestTicketReselectStateLock) {
+      if (latestTicketReselectGeneration != generation || latestTicketReselectCommandId != commandId) {
+        false
+      } else {
+        if (result.success) {
+          recordTicketEvent(
+            "latest_ticket_reselect_ticket_detail_observed",
+            "state=${result.state.name} step=${result.step} command=$commandId"
+          )
+          markLatestTicketReselectTicketDetailObserved(result)
+          beginLatestTicketReselectStreamProof(reason, commandId)
+        } else {
+          recordTicketEvent(
+            "latest_ticket_reselect_failed",
+            "state=${result.state.name} step=${result.step} command=$commandId"
+          )
+          latestTicketReselectPhase = "ticket_detail_failed"
+        }
+        true
+      }
+    }
+    if (!acceptedResult) {
+      return
+    }
     if (result.success) {
-      recordTicketEvent(
-        "latest_ticket_reselect_ticket_detail_observed",
-        "state=${result.state.name} step=${result.step} command=$commandId"
-      )
-      markLatestTicketReselectTicketDetailObserved(result)
-      beginLatestTicketReselectStreamProof(reason, commandId)
       if (streamActive) {
         updateTicketSessionState(TICKET_SESSION_LIVE, "latest_ticket_reselect_ticket_detail_ready")
         cacheForegroundViolation(null)
@@ -1564,26 +1628,39 @@ class TicketStreamService : Service() {
       }
       scheduleLatestTicketReselectSettle(
         successReason = "latest_ticket_reselect_succeeded",
-        failureReason = "latest_ticket_reselect_stream_unstable"
+        failureReason = "latest_ticket_reselect_stream_unstable",
+        generation = generation,
+        commandId = commandId
       )
     } else {
-      recordTicketEvent(
-        "latest_ticket_reselect_failed",
-        "state=${result.state.name} step=${result.step} command=$commandId"
-      )
-      latestTicketReselectPhase = "ticket_detail_failed"
       if (streamActive) {
         updateTicketSessionState(TICKET_SESSION_NEEDS_ATTENTION, "latest_ticket_reselect_${result.state.name.lowercase()}")
       }
       scheduleLatestTicketReselectSettle(
         successReason = "latest_ticket_reselect_succeeded_after_recovery",
-        failureReason = "latest_ticket_reselect_failed"
+        failureReason = "latest_ticket_reselect_failed",
+        generation = generation,
+        commandId = commandId
       )
     }
     broadcastStatus()
   }
 
-  private fun markLatestTicketReselectFinished(reason: String, success: Boolean) {
+  private fun latestTicketReselectGenerationIsCurrent(generation: Long, commandId: String): Boolean {
+    return synchronized(latestTicketReselectStateLock) {
+      latestTicketReselectGeneration == generation && latestTicketReselectCommandId == commandId
+    }
+  }
+
+  private fun markLatestTicketReselectFinished(
+    reason: String,
+    success: Boolean,
+    generation: Long,
+    commandId: String
+  ) {
+    if (!latestTicketReselectGenerationIsCurrent(generation, commandId)) {
+      return
+    }
     val nowMillis = SystemClock.elapsedRealtime()
     latestTicketReselectStatus = if (success) "succeeded" else "failed"
     latestTicketReselectReason = reason
@@ -1599,30 +1676,77 @@ class TicketStreamService : Service() {
       "status=${latestTicketReselectStatus} reason=$reason command=$latestTicketReselectCommandId"
     )
     broadcastStatus()
-    scheduleLatestTicketReselectProofIdleStop("latest_ticket_reselect_finished:$reason")
+    scheduleLatestTicketReselectProofIdleStop(
+      reason = "latest_ticket_reselect_finished:$reason",
+      generation = generation,
+      commandId = commandId
+    )
   }
 
-  private fun scheduleLatestTicketReselectSettle(successReason: String, failureReason: String) {
-    latestTicketReselectSettleJob?.cancel()
-    latestTicketReselectSettleJob = serviceScope.launch {
-      val deadlineMillis = SystemClock.elapsedRealtime() + LATEST_TICKET_RESELECT_SETTLE_TIMEOUT_MILLIS
-      while (SystemClock.elapsedRealtime() < deadlineMillis) {
-        if (completeLatestTicketReselectIfFresh(successReason)) {
-          latestTicketReselectSettleJob = null
-          return@launch
+  private fun scheduleLatestTicketReselectSettle(
+    successReason: String,
+    failureReason: String,
+    generation: Long,
+    commandId: String
+  ) {
+    val settleJob = synchronized(latestTicketReselectStateLock) {
+      if (latestTicketReselectGeneration != generation || latestTicketReselectCommandId != commandId) {
+        null
+      } else {
+        latestTicketReselectSettleJob?.cancel()
+        val job = serviceScope.launch(start = CoroutineStart.LAZY) {
+          try {
+            val deadlineMillis = SystemClock.elapsedRealtime() + LATEST_TICKET_RESELECT_SETTLE_TIMEOUT_MILLIS
+            while (
+              latestTicketReselectGenerationIsCurrent(generation, commandId) &&
+              SystemClock.elapsedRealtime() < deadlineMillis
+            ) {
+              val completed = synchronized(latestTicketReselectStateLock) {
+                if (latestTicketReselectGeneration == generation && latestTicketReselectCommandId == commandId) {
+                  completeLatestTicketReselectIfFresh(successReason, generation, commandId)
+                } else {
+                  false
+                }
+              }
+              if (completed) {
+                return@launch
+              }
+              delay(CONTROL_CODE_RECOVERY_QUEUE_POLL_MILLIS)
+            }
+            synchronized(latestTicketReselectStateLock) {
+              if (latestTicketReselectGeneration != generation || latestTicketReselectCommandId != commandId) {
+                return@synchronized
+              }
+              if (completeLatestTicketReselectIfFresh(successReason, generation, commandId)) {
+                return@synchronized
+              }
+              markLatestTicketReselectFinished(
+                reason = failureReason,
+                success = false,
+                generation = generation,
+                commandId = commandId
+              )
+            }
+          } finally {
+            val completingJob = coroutineContext[Job]
+            synchronized(latestTicketReselectStateLock) {
+              if (latestTicketReselectSettleJob === completingJob) {
+                latestTicketReselectSettleJob = null
+              }
+            }
+          }
         }
-        delay(CONTROL_CODE_RECOVERY_QUEUE_POLL_MILLIS)
+        latestTicketReselectSettleJob = job
+        job
       }
-      if (completeLatestTicketReselectIfFresh(successReason)) {
-        latestTicketReselectSettleJob = null
-        return@launch
-      }
-      markLatestTicketReselectFinished(failureReason, success = false)
-      latestTicketReselectSettleJob = null
     }
+    settleJob?.start()
   }
 
-  private fun completeLatestTicketReselectIfFresh(reason: String): Boolean {
+  private fun completeLatestTicketReselectIfFresh(reason: String, generation: Long, commandId: String): Boolean {
+    if (!latestTicketReselectGenerationIsCurrent(generation, commandId)) {
+      return false
+    }
     val nowMillis = SystemClock.elapsedRealtime()
     if (!latestTicketReselectRecent(nowMillis)) {
       return false
@@ -1638,7 +1762,11 @@ class TicketStreamService : Service() {
     latestTicketReselectProofHoldUntilMillis = 0L
     recordTicketEvent(reason, "fresh_frame_ready=true")
     broadcastStatus()
-    scheduleLatestTicketReselectProofIdleStop("latest_ticket_reselect_succeeded")
+    scheduleLatestTicketReselectProofIdleStop(
+      reason = "latest_ticket_reselect_succeeded",
+      generation = generation,
+      commandId = commandId
+    )
     return true
   }
 
@@ -1759,18 +1887,47 @@ class TicketStreamService : Service() {
     }
   }
 
-  private fun scheduleLatestTicketReselectProofIdleStop(reason: String) {
+  private fun scheduleLatestTicketReselectProofIdleStop(
+    reason: String,
+    generation: Long,
+    commandId: String
+  ) {
     if (totalClientCount() > 0 || !streamActive) {
       return
     }
-    latestTicketReselectProofIdleStopJob?.cancel()
-    latestTicketReselectProofIdleStopJob = serviceScope.launch {
-      delay(LATEST_TICKET_RESELECT_PROOF_IDLE_STOP_GRACE_MILLIS)
-      latestTicketReselectProofIdleStopJob = null
-      if (totalClientCount() == 0 && streamActive) {
-        noteClientDetached(reason)
+    val idleStopJob = synchronized(latestTicketReselectStateLock) {
+      if (latestTicketReselectGeneration != generation || latestTicketReselectCommandId != commandId) {
+        null
+      } else {
+        latestTicketReselectProofIdleStopJob?.cancel()
+        val job = serviceScope.launch(start = CoroutineStart.LAZY) {
+          try {
+            delay(LATEST_TICKET_RESELECT_PROOF_IDLE_STOP_GRACE_MILLIS)
+            val runningJob = coroutineContext[Job]
+            sessionMutex.withLock {
+              val currentProofJob = synchronized(latestTicketReselectStateLock) {
+                latestTicketReselectProofIdleStopJob === runningJob &&
+                  latestTicketReselectGeneration == generation &&
+                  latestTicketReselectCommandId == commandId
+              }
+              if (currentProofJob && totalClientCount() == 0 && streamActive) {
+                noteClientDetachedLocked(reason)
+              }
+            }
+          } finally {
+            val completingJob = coroutineContext[Job]
+            synchronized(latestTicketReselectStateLock) {
+              if (latestTicketReselectProofIdleStopJob === completingJob) {
+                latestTicketReselectProofIdleStopJob = null
+              }
+            }
+          }
+        }
+        latestTicketReselectProofIdleStopJob = job
+        job
       }
     }
+    idleStopJob?.start()
   }
 
   private fun JsonObject.stringValue(key: String): String = this[key]?.jsonPrimitive?.contentOrNull.orEmpty()
@@ -2080,13 +2237,17 @@ class TicketStreamService : Service() {
       body.contains("explicit=true") ||
       body.contains(TicketSessionStopPolicy.BROWSER_EXPLICIT_STOP)
     return if (explicit) {
-      val activeClients = totalClientCount()
-      if (activeClients > 0) {
+      var activeClients = 0
+      val stopped = stopTicketSessionIfAllowed(TicketSessionStopPolicy.BROWSER_EXPLICIT_STOP) {
+        activeClients = totalClientCount()
+        activeClients == 0
+      }
+      if (stopped == null) {
         recordTicketEvent("session_stop_ignored_active_clients", "http_browser_stop clients=$activeClients")
         broadcastStatus()
         TicketSessionResponse(ok = true, state = ticketSessionState, message = lastMessage)
       } else {
-        stopTicketSession(TicketSessionStopPolicy.BROWSER_EXPLICIT_STOP)
+        stopped
       }
     } else {
       noteClientDetached("http_stop_without_explicit")
@@ -2188,6 +2349,12 @@ class TicketStreamService : Service() {
   }
 
   private suspend fun noteClientDetached(reason: String): TicketSessionResponse {
+    return sessionMutex.withLock {
+      noteClientDetachedLocked(reason)
+    }
+  }
+
+  private suspend fun noteClientDetachedLocked(reason: String): TicketSessionResponse {
     recordTicketEvent("client_detached", reason)
     if (ticketSessionOpen() || ticketSessionState in setOf(TICKET_SESSION_STARTING, TICKET_SESSION_LIVE, TICKET_SESSION_NEEDS_ATTENTION)) {
       updateTicketSessionState(TICKET_SESSION_CLIENT_DISCONNECTED, reason)
@@ -2224,42 +2391,87 @@ class TicketStreamService : Service() {
   }
 
   private suspend fun stopTicketSession(reason: String): TicketSessionResponse {
+    return requireNotNull(stopTicketSessionIfAllowed(reason) { true })
+  }
+
+  private suspend fun stopTicketSessionIfAllowed(
+    reason: String,
+    shouldStopLocked: () -> Boolean
+  ): TicketSessionResponse? {
     val response = sessionMutex.withLock {
-      clientDisconnectStopJob?.cancel()
-      clientDisconnectStopJob = null
-      startupDisconnectGraceUntilMillis = 0L
-      streamActive = false
-      hardwareCaptureVerified = false
-      hardwareFrameBroadcastAllowed = false
-      activeCaptureMode = CAPTURE_MODE_IDLE
-      rootH264BlankProbeJob?.cancel()
-      rootH264BlankProbeJob = null
-      streamWatchdogJob?.cancel()
-      streamWatchdogJob = null
-      streamWatchdogStage = "idle"
-      updateTicketSessionState(TICKET_SESSION_STOPPED, "session_stop_$reason")
-      resetFrameEpoch("session_stop_$reason", active = false)
-      cancelInactivityTimer()
-      controlCodeAutomationCoordinator.cancelPreparationAndJoin()
-      cancelForegroundGuard()
-      rootHardwareH264CaptureEngine.stop(reason)
-      rootHardwareH264CaptureEngine.cleanupStaleProcesses()
-      disableSecureWindowCaptureBypass()
-      disableNotificationLockdown(reason)
-      resetControlCodeMode("session_stop_$reason", broadcast = false)
-      lastMessage = "Ticket session stopped: $reason"
-      lastSessionStopReason = reason
-      recordTicketEvent("session_stopped", reason)
-      scheduleTicketBrightnessGuard("session_stopped:$reason")
-      releaseBlackoutOverlaySuppression()
-      hideBlackoutOverlay()
-      releaseTicketScreenAwake()
-      broadcastStatus()
-      broadcastInactivityStatus()
-      persistRuntimeState("session_stop_$reason")
-      TicketSessionResponse(ok = true, state = "stopped", message = lastMessage)
-    }
+      if (shouldStopLocked()) stopTicketSessionLocked(reason) else null
+    } ?: return null
+    return completeTicketSessionStop(reason, response)
+  }
+
+  private suspend fun stopTicketSessionIfStillInactive(
+    expectedViewerInputGeneration: Long,
+    expectedLastInputAtMillis: Long
+  ): Boolean {
+    val reason = "viewer_inactivity_timeout"
+    val response = sessionMutex.withLock {
+      val authorized = synchronized(inactivityStateLock) {
+        val nowMillis = SystemClock.elapsedRealtime()
+        val stillInactive = viewerInputGeneration == expectedViewerInputGeneration &&
+          lastViewerInputAtMillis == expectedLastInputAtMillis &&
+          ticketSessionOpen() &&
+          TicketInactivityPolicy.timedOut(lastViewerInputAtMillis, nowMillis)
+        if (stillInactive) {
+          streamActive = false
+        }
+        stillInactive
+      }
+      if (!authorized) {
+        null
+      } else {
+        stopTicketSessionLocked(reason)
+      }
+    } ?: return false
+    completeTicketSessionStop(reason, response)
+    return true
+  }
+
+  private suspend fun stopTicketSessionLocked(reason: String): TicketSessionResponse {
+    clientDisconnectStopJob?.cancel()
+    clientDisconnectStopJob = null
+    startupDisconnectGraceUntilMillis = 0L
+    streamActive = false
+    hardwareCaptureVerified = false
+    hardwareFrameBroadcastAllowed = false
+    activeCaptureMode = CAPTURE_MODE_IDLE
+    rootH264BlankProbeJob?.cancel()
+    rootH264BlankProbeJob = null
+    streamWatchdogJob?.cancel()
+    streamWatchdogJob = null
+    streamWatchdogStage = "idle"
+    updateTicketSessionState(TICKET_SESSION_STOPPED, "session_stop_$reason")
+    resetFrameEpoch("session_stop_$reason", active = false)
+    cancelInactivityTimer()
+    controlCodeAutomationCoordinator.cancelPreparationAndJoin()
+    cancelForegroundGuard()
+    rootHardwareH264CaptureEngine.stop(reason)
+    rootHardwareH264CaptureEngine.cleanupStaleProcesses()
+    disableSecureWindowCaptureBypass()
+    disableNotificationLockdown(reason)
+    resetControlCodeMode("session_stop_$reason", broadcast = false)
+    lastMessage = "Ticket session stopped: $reason"
+    lastSessionStopReason = reason
+    recordTicketEvent("session_stopped", reason)
+    scheduleTicketBrightnessGuard("session_stopped:$reason")
+    releaseBlackoutOverlaySuppression()
+    hideBlackoutOverlay()
+    releaseTicketScreenAwake()
+    broadcastStatus()
+    broadcastInactivityStatus()
+    persistRuntimeState("session_stop_$reason")
     closeAllClients("session_stop_$reason")
+    return TicketSessionResponse(ok = true, state = "stopped", message = lastMessage)
+  }
+
+  private suspend fun completeTicketSessionStop(
+    reason: String,
+    response: TicketSessionResponse
+  ): TicketSessionResponse {
     if (ticketServiceEnabled()) recordTicketEvent("root_hardware_h264_ready_waiting", "session_stop_$reason")
     if (TicketSessionStopPolicy.shouldResetViviToTicket(reason)) {
       val stoppedState = observeRootViviState("session_stop_$reason")
@@ -2334,28 +2546,41 @@ class TicketStreamService : Service() {
     startupDisconnectGraceUntilMillis = 0L
   }
 
-  private fun scheduleClientDisconnectGrace() {
+  private fun scheduleClientDisconnectGraceLocked() {
     val startupGraceMillis = (startupDisconnectGraceUntilMillis - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
     val delayMillis = startupGraceMillis.coerceAtLeast(CLIENT_DISCONNECT_IDLE_GRACE_MILLIS)
     clientDisconnectStopJob?.cancel()
-    clientDisconnectStopJob = serviceScope.launch {
+    val disconnectJob = serviceScope.launch(start = CoroutineStart.LAZY) {
       if (delayMillis > 0L) {
         delay(delayMillis)
       }
-      if (totalClientCount() == 0) {
-        clientDisconnectStopJob = null
-        if (ticketSessionOpen()) {
-          noteClientDetached("browser_left_ticket_screen")
+      val runningJob = coroutineContext[Job]
+      sessionMutex.withLock {
+        if (clientDisconnectStopJob !== runningJob) {
+          return@withLock
         }
-      } else {
-        clientDisconnectStopJob = null
+        try {
+          if (totalClientCount() == 0 && ticketSessionOpen()) {
+            noteClientDetachedLocked("browser_left_ticket_screen")
+          }
+        } finally {
+          if (clientDisconnectStopJob === runningJob) {
+            clientDisconnectStopJob = null
+          }
+        }
       }
     }
+    clientDisconnectStopJob = disconnectJob
+    disconnectJob.start()
   }
 
   private fun markViewerInput(reason: String) {
-    lastViewerInputAtMillis = SystemClock.elapsedRealtime()
-    if (ticketSessionOpen()) {
+    val sessionWasOpen = synchronized(inactivityStateLock) {
+      lastViewerInputAtMillis = SystemClock.elapsedRealtime()
+      viewerInputGeneration += 1L
+      ticketSessionOpen()
+    }
+    if (sessionWasOpen) {
       holdTicketScreenAwake("viewer_input_$reason")
       ensureInactivityTimer()
       broadcastInactivityStatus()
@@ -2363,8 +2588,10 @@ class TicketStreamService : Service() {
   }
 
   private fun cancelInactivityTimer() {
-    inactivityJob?.cancel()
-    inactivityJob = null
+    synchronized(inactivityStateLock) {
+      inactivityJob?.cancel()
+      inactivityJob = null
+    }
   }
 
   private fun startForegroundGuard() {
@@ -2377,18 +2604,21 @@ class TicketStreamService : Service() {
     foregroundGuardJob = serviceScope.launch {
       delay(VIVI_FOREGROUND_INITIAL_DELAY_MILLIS)
       while (streamActive) {
-        val violation = foregroundViolationReason()
-        cacheForegroundViolation(violation)
-        if (violation != null) {
-          handleForegroundViolation(violation)
-        } else if (controlSensitiveWindowActive()) {
-          resetForegroundViolationConfirmation()
-          refreshControlCodeModeAfterRemoteTap()
-        } else if (isBudgetedTicketState(ticketSessionState)) {
-          resetForegroundViolationConfirmation()
-        } else {
-          resetForegroundViolationConfirmation()
-          enforceViviTicketPageIfNeeded("foreground_guard")
+        val violation = controlCodePhoneMutationLane.withOwnership {
+          val currentViolation = foregroundViolationReason()
+          cacheForegroundViolation(currentViolation)
+          if (currentViolation != null) {
+            handleForegroundViolation(currentViolation)
+          } else if (controlSensitiveWindowActive()) {
+            resetForegroundViolationConfirmation()
+            refreshControlCodeModeAfterRemoteTap()
+          } else if (isBudgetedTicketState(ticketSessionState)) {
+            resetForegroundViolationConfirmation()
+          } else {
+            resetForegroundViolationConfirmation()
+            enforceViviTicketPageIfNeeded("foreground_guard")
+          }
+          currentViolation
         }
         delay(foregroundGuardDelayMillis(violation))
       }
@@ -2666,17 +2896,19 @@ class TicketStreamService : Service() {
     }
     lastTicketScreenWakeAtMillis = now
     serviceScope.launch {
-      val result = runFastNonTouchScript(
-        """
-        input keyevent KEYCODE_WAKEUP
-        wm dismiss-keyguard >/dev/null 2>&1 || true
-        cmd statusbar collapse >/dev/null 2>&1 || true
-        """.trimIndent(),
-        "wake_request",
-        TICKET_WAKE_COMMAND_TIMEOUT_MILLIS.milliseconds
-      )
-      PhoneAutomationServiceBridge.markNonTouchInput("ticket:wake_request_complete:$reason")
-      recordTicketEvent("screen_wake", "$reason ok=${result.ok} duration_ms=${result.durationMs}")
+      controlCodePhoneMutationLane.withOwnership {
+        val result = runFastNonTouchScript(
+          """
+          input keyevent KEYCODE_WAKEUP
+          wm dismiss-keyguard >/dev/null 2>&1 || true
+          cmd statusbar collapse >/dev/null 2>&1 || true
+          """.trimIndent(),
+          "wake_request",
+          TICKET_WAKE_COMMAND_TIMEOUT_MILLIS.milliseconds
+        )
+        PhoneAutomationServiceBridge.markNonTouchInput("ticket:wake_request_complete:$reason")
+        recordTicketEvent("screen_wake", "$reason ok=${result.ok} duration_ms=${result.durationMs}")
+      }
     }
   }
 
@@ -3406,33 +3638,64 @@ class TicketStreamService : Service() {
   }
 
   private fun ensureInactivityTimer() {
-    if (inactivityJob?.isActive == true) {
-      return
-    }
-    inactivityJob = serviceScope.launch {
-      while (true) {
-        delay(TicketInactivityPolicy.nextTickMillis(inactivityRemainingMillis()))
-        if (!ticketSessionOpen()) {
-          inactivityJob = null
-          broadcastInactivityStatus()
-          return@launch
-        }
-        broadcastInactivityStatus()
-        if (
-          TicketInactivityPolicy.timedOut(
-            lastInputAtMillis = lastViewerInputAtMillis,
-            nowMillis = SystemClock.elapsedRealtime()
-          )
-        ) {
-          recordTicketEvent("ticket_inactivity_timeout")
-          inactivityJob = null
-          serviceScope.launch {
-            stopTicketSession("viewer_inactivity_timeout")
+    val timerJob = synchronized(inactivityStateLock) {
+      if (inactivityJob?.isCompleted == false) {
+        null
+      } else {
+        val job = serviceScope.launch(start = CoroutineStart.LAZY) {
+          val runningJob = coroutineContext[Job]
+          var capturedTimeoutToken: Pair<Long, Long>? = null
+          try {
+            while (true) {
+              delay(TicketInactivityPolicy.nextTickMillis(inactivityRemainingMillis()))
+              if (!ticketSessionOpen()) {
+                broadcastInactivityStatus()
+                return@launch
+              }
+              broadcastInactivityStatus()
+              val timeoutToken = synchronized(inactivityStateLock) {
+                if (
+                  inactivityJob === runningJob &&
+                  TicketInactivityPolicy.timedOut(
+                    lastInputAtMillis = lastViewerInputAtMillis,
+                    nowMillis = SystemClock.elapsedRealtime()
+                  )
+                ) {
+                  viewerInputGeneration to lastViewerInputAtMillis
+                } else {
+                  null
+                }
+              }
+              if (timeoutToken != null) {
+                recordTicketEvent("ticket_inactivity_timeout")
+                capturedTimeoutToken = timeoutToken
+                break
+              }
+            }
+          } finally {
+            synchronized(inactivityStateLock) {
+              if (inactivityJob === runningJob) {
+                inactivityJob = null
+              }
+            }
           }
-          return@launch
+          capturedTimeoutToken?.let { token ->
+            serviceScope.launch {
+              val stopped = stopTicketSessionIfStillInactive(
+                expectedViewerInputGeneration = token.first,
+                expectedLastInputAtMillis = token.second
+              )
+              if (!stopped && ticketSessionOpen()) {
+                ensureInactivityTimer()
+              }
+            }
+          }
         }
+        inactivityJob = job
+        job
       }
     }
+    timerJob?.start()
   }
 
   private suspend fun suppressBlackoutOverlayForRemote() {
@@ -4244,8 +4507,7 @@ class TicketStreamService : Service() {
   }
 
   private fun nextClientGeneration(): Long {
-    lastClientGeneration += 1L
-    return lastClientGeneration
+    return clientGenerationCounter.incrementAndGet()
   }
 
   private fun staleExplicitStopSupersededByNewerClient(client: TicketWebSocket, reason: String): Boolean {
@@ -4260,7 +4522,7 @@ class TicketStreamService : Service() {
       return false
     }
     return synchronized(clientInfo) {
-      val currentGeneration = clientInfo[client]?.generation ?: return@synchronized false
+      val currentGeneration = clientInfo[client]?.generation ?: return@synchronized true
       clientInfo.values.any { info -> info.generation > currentGeneration }
     }
   }
@@ -4739,7 +5001,7 @@ class TicketStreamService : Service() {
       slowVideoWrites = slowVideoWrites,
       closedSlowVideoClients = closedSlowVideoClients,
       replacedClientSockets = replacedClientSockets,
-      lastClientGeneration = lastClientGeneration,
+      lastClientGeneration = clientGenerationCounter.get(),
       lastEncoderStartAgoMillis = ageMillis(lastEncoderStartAtMillis, nowMillis),
       lastConfigSentAgoMillis = ageMillis(lastConfigSentAtMillis, nowMillis),
       lastFrameEncodedAgoMillis = ageMillis(lastFrameEncodedAtMillis, nowMillis),
@@ -5683,51 +5945,57 @@ class TicketStreamService : Service() {
 
   private fun scheduleRootHardwareH264CaptureStart(reason: String, suppressBlackout: Boolean) {
     serviceScope.launch {
-      if (suppressBlackout) {
-        suppressBlackoutOverlayForRemote()
-      }
-      val modeName = "root_hardware_h264"
-      updateTicketSessionState(TICKET_SESSION_STARTING, "${modeName}_prepare_$reason")
-      val wakeStartedAtMillis = beginTicketWake(reason)
-      prewarmRootHardwareH264CaptureIfPossible("session_start_prewarm:$reason")
-      wakeTicketScreenForSessionStart(reason, wakeStartedAtMillis)
-      val prepareResult = prepareViviForRootHardwareH264FastOpen(reason, wakeStartedAtMillis)
-      if (!streamActive || activeCaptureMode == CAPTURE_MODE_IDLE) {
-        recordTicketEvent("${modeName}_prepare_ignored", "session_inactive:$reason")
+      controlCodePhoneMutationLane.withOwnership {
+        val modeName = "root_hardware_h264"
+        if (!streamActive || activeCaptureMode != CAPTURE_MODE_ROOT_HARDWARE_H264) {
+          recordTicketEvent("${modeName}_prepare_ignored", "session_inactive_before_ownership:$reason")
+          return@withOwnership
+        }
+        if (suppressBlackout) {
+          suppressBlackoutOverlayForRemote()
+        }
+        updateTicketSessionState(TICKET_SESSION_STARTING, "${modeName}_prepare_$reason")
+        val wakeStartedAtMillis = beginTicketWake(reason)
+        prewarmRootHardwareH264CaptureIfPossible("session_start_prewarm:$reason")
+        wakeTicketScreenForSessionStart(reason, wakeStartedAtMillis)
+        val prepareResult = prepareViviForRootHardwareH264FastOpen(reason, wakeStartedAtMillis)
+        if (!streamActive || activeCaptureMode != CAPTURE_MODE_ROOT_HARDWARE_H264) {
+          recordTicketEvent("${modeName}_prepare_ignored", "session_inactive:$reason")
+          broadcastStatus()
+          return@withOwnership
+        }
+        if (!prepareResult.success) {
+          rootHardwareH264CaptureEngine.stop("phone_not_ready:$reason")
+          rootHardwareH264CaptureEngine.cleanupStaleProcesses()
+          streamActive = false
+          hardwareCaptureVerified = false
+          hardwareFrameBroadcastAllowed = false
+          activeCaptureMode = CAPTURE_MODE_IDLE
+          resetFrameEpoch("phone_not_ready:$reason", active = false)
+          lastMessage = "Phone not ready: root could not confirm the ViVi ticket screen"
+          recordTicketEvent("phone_not_ready", prepareResult.step)
+          recordStartupTracePhase("phone_not_ready", prepareResult.step, once = true, complete = true)
+          broadcastStatus()
+          persistRuntimeState("phone_not_ready")
+          return@withOwnership
+        }
+        hardwareCaptureVerified = true
+        hardwareFrameBroadcastAllowed = true
+        recordTicketEvent("hardware_h264_wake_frames_allowed", reason)
+        ensureEncoderIfPossible()
+        requestKeyFrame("vivi_ready_encoder_start:$reason")
+        val watermark = requestFreshTicketStateFrameWatermark("vivi_ready:$reason")
+        sendTicketStateEvent(
+          ticketState = TICKET_PIXEL_STATE_RAW_TICKET,
+          reason = "session_start_raw_ticket_ready",
+          eventStreamEpoch = watermark.first,
+          eventFrameSequence = watermark.second,
+          minFrameSequence = watermark.second
+        )
+        updateTicketSessionState(TICKET_SESSION_STARTING, "${modeName}_waiting_first_visible_frame")
+        lastMessage = "Waiting for the first visible hardware H.264 frame"
         broadcastStatus()
-        return@launch
       }
-      if (!prepareResult.success) {
-        rootHardwareH264CaptureEngine.stop("phone_not_ready:$reason")
-        rootHardwareH264CaptureEngine.cleanupStaleProcesses()
-        streamActive = false
-        hardwareCaptureVerified = false
-        hardwareFrameBroadcastAllowed = false
-        activeCaptureMode = CAPTURE_MODE_IDLE
-        resetFrameEpoch("phone_not_ready:$reason", active = false)
-        lastMessage = "Phone not ready: root could not confirm the ViVi ticket screen"
-        recordTicketEvent("phone_not_ready", prepareResult.step)
-        recordStartupTracePhase("phone_not_ready", prepareResult.step, once = true, complete = true)
-        broadcastStatus()
-        persistRuntimeState("phone_not_ready")
-        return@launch
-      }
-      hardwareCaptureVerified = true
-      hardwareFrameBroadcastAllowed = true
-      recordTicketEvent("hardware_h264_wake_frames_allowed", reason)
-      ensureEncoderIfPossible()
-      requestKeyFrame("vivi_ready_encoder_start:$reason")
-      val watermark = requestFreshTicketStateFrameWatermark("vivi_ready:$reason")
-      sendTicketStateEvent(
-        ticketState = TICKET_PIXEL_STATE_RAW_TICKET,
-        reason = "session_start_raw_ticket_ready",
-        eventStreamEpoch = watermark.first,
-        eventFrameSequence = watermark.second,
-        minFrameSequence = watermark.second
-      )
-      updateTicketSessionState(TICKET_SESSION_STARTING, "${modeName}_waiting_first_visible_frame")
-      lastMessage = "Waiting for the first visible hardware H.264 frame"
-      broadcastStatus()
     }
   }
 
@@ -5829,22 +6097,33 @@ class TicketStreamService : Service() {
       "$reason mode=$mode"
     )
     if (reason.startsWith("admin_force_latest_ticket_reselect")) {
-      scheduleLatestTicketReselectSettle(
-        successReason = if (success) {
-          "latest_ticket_reselect_succeeded"
+      val reselectToken = synchronized(latestTicketReselectStateLock) {
+        if (latestTicketReselectStatus == "pending" && latestTicketReselectReason == reason) {
+          latestTicketReselectGeneration to latestTicketReselectCommandId
         } else {
-          "latest_ticket_reselect_succeeded_after_recovery"
-        },
-        failureReason = if (success) {
-          "latest_ticket_reselect_stream_unstable"
-        } else {
-          "latest_ticket_reselect_failed"
+          null
         }
-      )
-      recordTicketEvent(
-        if (success) "latest_ticket_reselect_ticket_detail_ready" else "latest_ticket_reselect_waiting_for_recovery",
-        "$reason mode=$mode"
-      )
+      }
+      if (reselectToken != null) {
+        scheduleLatestTicketReselectSettle(
+          successReason = if (success) {
+            "latest_ticket_reselect_succeeded"
+          } else {
+            "latest_ticket_reselect_succeeded_after_recovery"
+          },
+          failureReason = if (success) {
+            "latest_ticket_reselect_stream_unstable"
+          } else {
+            "latest_ticket_reselect_failed"
+          },
+          generation = reselectToken.first,
+          commandId = reselectToken.second
+        )
+        recordTicketEvent(
+          if (success) "latest_ticket_reselect_ticket_detail_ready" else "latest_ticket_reselect_waiting_for_recovery",
+          "$reason mode=$mode"
+        )
+      }
     }
     if (streamActive) {
       val currentViviState = viviStateMemory.current().state
@@ -7181,6 +7460,12 @@ class TicketStreamService : Service() {
   }
 
   private suspend fun handleRemoteKey(inputId: String?, key: String) {
+    controlCodePhoneMutationLane.withOwnership {
+      handleRemoteKeyWithPhoneMutationOwnership(inputId, key)
+    }
+  }
+
+  private suspend fun handleRemoteKeyWithPhoneMutationOwnership(inputId: String?, key: String) {
     if (sendCachedInputResult(inputId, "key")) {
       return
     }
@@ -7958,7 +8243,6 @@ class TicketStreamService : Service() {
       return
     }
     val directSpacetimeRequest = replyClient == null
-    val directFastReady = !directSpacetimeRequest || controlCodeFastReadyForGenerate(cleanFastRevision)
     if (replyClient != null) {
       protectedControlClients.add(replyClient)
     }
@@ -7975,12 +8259,12 @@ class TicketStreamService : Service() {
         ) {
           return@withOwnership
         }
+        val directFastReady = !directSpacetimeRequest || controlCodeFastReadyForGenerate(cleanFastRevision)
         val startedAtMillis = SystemClock.elapsedRealtime()
         val phases = linkedMapOf<String, Long>()
         lastControlCodeRequestId = cleanRequestId
         lastControlCodeRequestStatus = "running"
         lastControlCodeRequestReason = null
-        lastControlCodeRequestValue = null
         lastControlCodeRequestDurationMillis = null
         lastControlCodeRequestPhases = emptyMap()
         lastControlCodeRequestCompletedAtMillis = 0L
@@ -8032,7 +8316,6 @@ class TicketStreamService : Service() {
             if (ok) {
               lastControlCodeRequestStatus = "succeeded"
               lastControlCodeRequestReason = "generated"
-              lastControlCodeRequestValue = value.ifBlank { null }
               lastControlCodeRequestDurationMillis = (SystemClock.elapsedRealtime() - startedAtMillis).coerceAtLeast(0L)
               lastControlCodeRequestPhases = phases.toMap()
               lastControlCodeRequestCompletedAtMillis = SystemClock.elapsedRealtime()
@@ -8269,7 +8552,6 @@ class TicketStreamService : Service() {
         lastControlCodeRequestId = cleanRequestId
         lastControlCodeRequestStatus = "running"
         lastControlCodeRequestReason = null
-        lastControlCodeRequestValue = null
         lastControlCodeRequestDurationMillis = null
         lastControlCodeRequestPhases = emptyMap()
         lastControlCodeRequestCompletedAtMillis = 0L
@@ -8331,7 +8613,6 @@ class TicketStreamService : Service() {
         val watermark = requestFreshTicketStateFrameWatermark("rs_monthly_ticket_control_screen")
         lastControlCodeRequestStatus = "succeeded"
         lastControlCodeRequestReason = outcome.reason
-        lastControlCodeRequestValue = null
         lastControlCodeRequestDurationMillis = (SystemClock.elapsedRealtime() - startedAtMillis).coerceAtLeast(0L)
         lastControlCodeRequestPhases = outcome.phases
         lastControlCodeRequestCompletedAtMillis = SystemClock.elapsedRealtime()
@@ -8423,22 +8704,28 @@ class TicketStreamService : Service() {
   }
 
   private fun cancelPendingRigasSatiksmeReturnCleanup(reason: String): Boolean {
-    val job = pendingRigasSatiksmeReturnCleanupJob ?: run {
-      pendingRigasSatiksmeReturnCleanupStarted = false
-      return false
-    }
-    val canceledActiveCleanup = job.isActive
-    val cleanupStarted = pendingRigasSatiksmeReturnCleanupStarted
-    val reusePreviousQr = canceledActiveCleanup && !cleanupStarted
-    if (canceledActiveCleanup) {
+    val snapshot = synchronized(pendingRigasSatiksmeReturnCleanupLock) {
+      val job = pendingRigasSatiksmeReturnCleanupJob
+      if (job == null) {
+        pendingRigasSatiksmeReturnCleanupStarted = false
+        null
+      } else {
+        val pendingCleanup = !job.isCompleted
+        val cleanupStarted = pendingRigasSatiksmeReturnCleanupStarted
+        pendingRigasSatiksmeReturnCleanupJob = null
+        pendingRigasSatiksmeReturnCleanupStarted = false
+        Triple(job, pendingCleanup, cleanupStarted)
+      }
+    } ?: return false
+    val (job, pendingCleanup, cleanupStarted) = snapshot
+    val reusePreviousQr = pendingCleanup && !cleanupStarted
+    if (pendingCleanup) {
       recordTicketEvent(
         "rs_monthly_ticket_idle_cleanup_canceled",
         "reason=$reason started=$cleanupStarted reuse_previous_qr=$reusePreviousQr"
       )
       job.cancel(CancellationException(reason))
     }
-    pendingRigasSatiksmeReturnCleanupJob = null
-    pendingRigasSatiksmeReturnCleanupStarted = false
     return reusePreviousQr
   }
 
@@ -8448,12 +8735,23 @@ class TicketStreamService : Service() {
     reason: String
   ) {
     cancelPendingRigasSatiksmeReturnCleanup("reschedule_rs_monthly_ticket_idle_cleanup")
-    pendingRigasSatiksmeReturnCleanupStarted = false
-    pendingRigasSatiksmeReturnCleanupJob = serviceScope.launch(Dispatchers.IO) {
+    val cleanupJob = serviceScope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
       try {
         delay(TICKET_RS_MONTHLY_IDLE_CLEANUP_DELAY_MILLIS)
         controlCodePhoneMutationLane.withOwnership {
-          pendingRigasSatiksmeReturnCleanupStarted = true
+          val runningJob = coroutineContext[Job]
+          val ownsCleanup = synchronized(pendingRigasSatiksmeReturnCleanupLock) {
+            if (pendingRigasSatiksmeReturnCleanupJob === runningJob) {
+              pendingRigasSatiksmeReturnCleanupStarted = true
+              true
+            } else {
+              false
+            }
+          }
+          if (!ownsCleanup) {
+            return@withOwnership
+          }
+          currentCoroutineContext().ensureActive()
           recordTicketEvent(
             "rs_monthly_ticket_idle_cleanup_started",
             "request=$requestId reason=$reason delay_ms=$TICKET_RS_MONTHLY_IDLE_CLEANUP_DELAY_MILLIS"
@@ -8472,10 +8770,20 @@ class TicketStreamService : Service() {
           )
         }
       } finally {
-        pendingRigasSatiksmeReturnCleanupJob = null
-        pendingRigasSatiksmeReturnCleanupStarted = false
+        val completingJob = coroutineContext[Job]
+        synchronized(pendingRigasSatiksmeReturnCleanupLock) {
+          if (pendingRigasSatiksmeReturnCleanupJob === completingJob) {
+            pendingRigasSatiksmeReturnCleanupJob = null
+            pendingRigasSatiksmeReturnCleanupStarted = false
+          }
+        }
       }
     }
+    synchronized(pendingRigasSatiksmeReturnCleanupLock) {
+      pendingRigasSatiksmeReturnCleanupStarted = false
+      pendingRigasSatiksmeReturnCleanupJob = cleanupJob
+    }
+    cleanupJob.start()
   }
 
   private suspend fun returnRigasSatiksmeMonthlyTicketFlowToViviTicket(
@@ -9576,7 +9884,7 @@ class TicketStreamService : Service() {
       input tap ${transaction.input.x} ${transaction.input.y}
       sleep 0.08
       input keyevent KEYCODE_MOVE_END
-      for i in 1 2 3 4 5 6; do input keyevent KEYCODE_DEL; done
+      for i in 1 2 3 4 5 6 7 8; do input keyevent KEYCODE_DEL; done
       input keyevent $digitKeyEvents
       sleep 0.04
     """.trimIndent()
@@ -9611,7 +9919,7 @@ class TicketStreamService : Service() {
       runFastNonTouchInput(
         """
         input keyevent KEYCODE_MOVE_END
-        for i in 1 2 3 4 5 6; do input keyevent KEYCODE_DEL; done
+        for i in 1 2 3 4 5 6 7 8; do input keyevent KEYCODE_DEL; done
         input keyevent $digitKeyEvents
         """.trimIndent(),
         "control_code_request_type_digits_fast"
@@ -10539,7 +10847,10 @@ class TicketStreamService : Service() {
         if (!value.isNullOrBlank()) {
           phases["submit_transition"] = (SystemClock.elapsedRealtime() - startedAtMillis).coerceAtLeast(0L)
           markControlCodeModeEntered("control_code_request_result_detected")
-          recordTicketEvent("control_code_request_result_detected", value)
+          recordTicketEvent(
+            "control_code_request_result_detected",
+            "value_present=${value.isNotBlank()} proof=hierarchy"
+          )
           return ControlCodeSubmitTransition.GENERATED_RESULT
         }
       }
@@ -10709,7 +11020,10 @@ class TicketStreamService : Service() {
             val value = TicketViviPageEnforcer.controlCodeResultValueForHierarchy(hierarchy).orEmpty()
             phases["wait_result"] = (SystemClock.elapsedRealtime() - startedAtMillis).coerceAtLeast(0L)
             markControlCodeModeEntered("control_code_request_result_detected")
-            recordTicketEvent("control_code_request_result_detected", value.ifBlank { "image_only" })
+            recordTicketEvent(
+              "control_code_request_result_detected",
+              "value_present=${value.isNotBlank()} proof=result_state"
+            )
             return ControlCodeResultWaitOutcome(
               generated = GeneratedControlCodeResult(value = value, hierarchy = hierarchy),
               failureReason = ""
@@ -10736,7 +11050,10 @@ class TicketStreamService : Service() {
         if (!value.isNullOrBlank()) {
           phases["wait_result"] = (SystemClock.elapsedRealtime() - startedAtMillis).coerceAtLeast(0L)
           markControlCodeModeEntered("control_code_request_result_detected")
-          recordTicketEvent("control_code_request_result_detected", value)
+          recordTicketEvent(
+            "control_code_request_result_detected",
+            "value_present=${value.isNotBlank()} proof=strict_hierarchy"
+          )
           return ControlCodeResultWaitOutcome(
             generated = GeneratedControlCodeResult(value = value, hierarchy = hierarchy),
             failureReason = ""
@@ -11207,6 +11524,17 @@ class TicketStreamService : Service() {
   }
 
   private suspend fun tap(inputId: String?, encodedX: Int, encodedY: Int, snapTarget: String? = null) {
+    controlCodePhoneMutationLane.withOwnership {
+      tapWithPhoneMutationOwnership(inputId, encodedX, encodedY, snapTarget)
+    }
+  }
+
+  private suspend fun tapWithPhoneMutationOwnership(
+    inputId: String?,
+    encodedX: Int,
+    encodedY: Int,
+    snapTarget: String? = null
+  ) {
     if (sendCachedInputResult(inputId, "tap")) {
       return
     }
@@ -11334,13 +11662,15 @@ class TicketStreamService : Service() {
     postRemoteTapForegroundCheckJob?.cancel()
     serviceScope.launch {
       delay(REMOTE_TAP_FOREGROUND_SETTLE_MILLIS)
-      val violation = foregroundViolationReason(allowStartupSystemUi = false)
-      cacheForegroundViolation(violation)
-      if (violation == null) {
-        refreshControlCodeModeAfterRemoteTap()
-        return@launch
+      controlCodePhoneMutationLane.withOwnership {
+        val violation = foregroundViolationReason(allowStartupSystemUi = false)
+        cacheForegroundViolation(violation)
+        if (violation == null) {
+          refreshControlCodeModeAfterRemoteTap()
+          return@withOwnership
+        }
+        recordTicketEvent("ticket_post_tap_foreground_violation", violation)
       }
-      recordTicketEvent("ticket_post_tap_foreground_violation", violation)
     }.also { postRemoteTapForegroundCheckJob = it }
   }
 
@@ -11676,7 +12006,6 @@ class TicketStreamService : Service() {
     lastControlCodeRequestId = requestId.takeIf { it.isNotBlank() }
     lastControlCodeRequestStatus = if (ok) "succeeded" else "failed"
     lastControlCodeRequestReason = reason
-    lastControlCodeRequestValue = value.ifBlank { null }
     lastControlCodeRequestDurationMillis = totalDurationMillis
     lastControlCodeRequestPhases = phases.toMap()
     lastControlCodeRequestCompletedAtMillis = nowMillis
@@ -11701,7 +12030,7 @@ class TicketStreamService : Service() {
     controlClientSnapshot().forEach { client -> client.sendText(message) }
     recordTicketEvent(
       "control_code_result",
-      "$requestId ok=$ok reason=$reason value=${value.ifBlank { "empty" }} duration_ms=$totalDurationMillis"
+      "$requestId ok=$ok reason=$reason value_present=${value.isNotBlank()} duration_ms=$totalDurationMillis"
     )
     recordTicketEvent(
       "control_code_final_state",
@@ -11730,7 +12059,6 @@ class TicketStreamService : Service() {
     lastControlCodeRequestId = requestId.takeIf { it.isNotBlank() }
     lastControlCodeRequestStatus = status
     lastControlCodeRequestReason = reason
-    lastControlCodeRequestValue = null
     lastControlCodeRequestDurationMillis = totalDurationMillis
     lastControlCodeRequestPhases = phases.toMap()
     val phaseJson = buildJsonObject {
@@ -12112,32 +12440,31 @@ class TicketStreamService : Service() {
     val quotedCommand = shellQuote(command)
     val commandTimeoutScript = if (commandTimeoutLiteral == null) {
       """
-        sh "${'$'}ticket_command_file"
+        sh -c $quotedCommand
         ticket_command_rc=${'$'}?
       """.trimIndent()
     } else {
       """
         if command -v timeout >/dev/null 2>&1; then
-          timeout -k 0.250s $commandTimeoutLiteral sh "${'$'}ticket_command_file"
+          timeout -k 0.250s $commandTimeoutLiteral sh -c $quotedCommand
           ticket_command_rc=${'$'}?
           if [ "${'$'}ticket_command_rc" -eq 124 ] || [ "${'$'}ticket_command_rc" -eq 137 ]; then
             ticket_command_timed_out=1
           fi
         else
-          sh "${'$'}ticket_command_file"
+          sh -c $quotedCommand
           ticket_command_rc=${'$'}?
         fi
       """.trimIndent()
     }
     return """
       ticket_clamp_stop="/data/local/tmp/pixel-ticket-panel-clamp-${'$'}${'$'}-$(date +%s%N 2>/dev/null || date +%s)"
-      ticket_command_file="/data/local/tmp/pixel-ticket-nontouch-command-${'$'}${'$'}-$(date +%s%N 2>/dev/null || date +%s).sh"
       ticket_sysfs_clamp_pids=""
       ticket_busy_clamp_pid=""
       ticket_display_clamp_pid=""
       ticket_command_rc=0
       ticket_command_timed_out=0
-      rm -f "${'$'}ticket_clamp_stop" "${'$'}ticket_command_file" >/dev/null 2>&1 || true
+      rm -f "${'$'}ticket_clamp_stop" >/dev/null 2>&1 || true
       ticket_panel_dir=""
       for ticket_candidate in /sys/class/backlight/panel0-backlight /sys/class/backlight/*; do
         if [ -f "${'$'}ticket_candidate/brightness" ]; then
@@ -12252,7 +12579,7 @@ class TicketStreamService : Service() {
       ticket_panel_trap_cleanup() {
         ticket_trap_rc="${'$'}1"
         ticket_panel_stop_clamps
-        rm -f "${'$'}ticket_clamp_stop" "${'$'}ticket_command_file" >/dev/null 2>&1 || true
+        rm -f "${'$'}ticket_clamp_stop" >/dev/null 2>&1 || true
         exit "${'$'}ticket_trap_rc"
       }
       trap 'ticket_panel_trap_cleanup 143' HUP INT TERM
@@ -12273,10 +12600,7 @@ class TicketStreamService : Service() {
         ticket_display_clamp_pid=${'$'}!
       fi
       ticket_panel_clamp_sleep
-      printf '%s\n' $quotedCommand > "${'$'}ticket_command_file"
-      chmod 0700 "${'$'}ticket_command_file" >/dev/null 2>&1 || true
       $commandTimeoutScript
-      rm -f "${'$'}ticket_command_file" >/dev/null 2>&1 || true
       ticket_panel_stop_clamps
       if [ "${'$'}ticket_command_timed_out" -eq 0 ]; then
         ticket_panel_post_clamp >/dev/null 2>&1 &
@@ -13234,6 +13558,7 @@ class TicketStreamService : Service() {
     private const val RECENT_CLIENT_TELEMETRY_LIMIT = 80
     private const val RECENT_TICKET_EVENT_LIMIT = 80
     private const val TICKET_SPACETIME_PHONE_MESSAGE_LIMIT = 80
+    private const val TICKET_SPACETIME_CRITICAL_MESSAGE_TTL_MILLIS = 5 * 60_000L
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
     const val SERVER_VERSION = "ticket-stream-2026-07-07-socket-immediate-open-v238"
