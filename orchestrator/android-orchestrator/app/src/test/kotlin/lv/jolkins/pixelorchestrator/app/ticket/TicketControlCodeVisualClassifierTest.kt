@@ -5,22 +5,13 @@ import org.junit.Test
 
 class TicketControlCodeVisualClassifierTest {
   @Test
-  fun generatedHeaderWinsOverRawTicketGraphic() {
+  fun sharedTicketHeaderCannotImpersonateGeneratedResult() {
     val frame = rawTicketFrame()
     frame.fill(left = 0, top = 0, right = 48, bottom = 10, color = DARK)
     frame.fill(left = 2, top = 2, right = 19, bottom = 7, color = LIGHT)
     frame.fill(left = 1, top = 8, right = 47, bottom = 15, color = RED)
 
-    assertEquals(TicketControlCodeVisualClassifier.GENERATED, classify(frame))
-  }
-
-  @Test
-  fun cleanupIgnoresSharedHeaderAndRecognizesRawTicket() {
-    val frame = rawTicketFrame()
-    frame.fill(left = 0, top = 0, right = 48, bottom = 10, color = DARK)
-    frame.fill(left = 2, top = 2, right = 19, bottom = 7, color = LIGHT)
-    frame.fill(left = 1, top = 8, right = 47, bottom = 15, color = RED)
-
+    assertEquals(TicketControlCodeVisualClassifier.RAW_TICKET, classify(frame))
     assertEquals(TicketControlCodeVisualClassifier.RAW_TICKET, classifyForCleanup(frame))
   }
 
@@ -62,6 +53,29 @@ class TicketControlCodeVisualClassifierTest {
   }
 
   @Test
+  fun ticketListCardCannotImpersonateOpenTicketDetail() {
+    val frame = SanitizedFrame()
+    frame.fill(left = 8, top = 14, right = 40, bottom = 34, color = DARK)
+    frame.fill(left = 31, top = 14, right = 40, bottom = 34, color = ORANGE)
+    frame.fill(left = 7, top = 36, right = 41, bottom = 40, color = LIGHT)
+
+    assertEquals(TicketControlCodeVisualClassifier.UNKNOWN, classify(frame))
+    assertEquals(TicketControlCodeVisualClassifier.UNKNOWN, classifyForCleanup(frame))
+  }
+
+  @Test
+  fun almostGeneratedDarkRowCannotFallThroughAsRawTicket() {
+    val frame = rawTicketFrame()
+    for (y in 36 until 40) {
+      for (x in 7 until 41) {
+        frame[x, y] = if (x < 25) DARK else LIGHT
+      }
+    }
+
+    assertEquals(TicketControlCodeVisualClassifier.UNKNOWN, classifyForCleanup(frame))
+  }
+
+  @Test
   fun unrelatedLowContrastFrameStaysUnknown() {
     assertEquals(TicketControlCodeVisualClassifier.UNKNOWN, classify(SanitizedFrame()))
   }
@@ -78,9 +92,17 @@ class TicketControlCodeVisualClassifierTest {
 
   private fun rawTicketFrame(): SanitizedFrame {
     val frame = SanitizedFrame()
+    frame.fill(left = 0, top = 0, right = 48, bottom = 10, color = DARK)
+    frame.fill(left = 2, top = 2, right = 19, bottom = 7, color = LIGHT)
+    frame.fill(left = 1, top = 8, right = 47, bottom = 15, color = RED)
     for (y in 14 until 34) {
       for (x in 8 until 40) {
         frame[x, y] = if ((x + y) % 2 == 0) DARK else LIGHT
+      }
+    }
+    for (y in 36 until 40) {
+      for (x in 7 until 41) {
+        frame[x, y] = if (x % 5 == 0) DARK else LIGHT
       }
     }
     return frame

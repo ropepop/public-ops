@@ -9953,9 +9953,12 @@ class TicketStreamService : Service() {
     eventReason: String
   ): FastControlCodePopupTransaction? {
     val startedAtMillis = SystemClock.elapsedRealtime()
-    rootHardwareH264CaptureEngine.requestControlCodeVisualProbe("control_code_popup_visual_ready")
+    val visualProbeId = rootHardwareH264CaptureEngine
+      .requestControlCodeVisualProbe("control_code_popup_visual_ready")
+      ?: return null
     val visualProbe = waitForFreshControlCodeVisualProbe(
       startedAtMillis,
+      visualProbeId,
       CONTROL_CODE_FAST_POPUP_VISUAL_WAIT_MILLIS
     )
     phases["popup_visual_probe"] = (SystemClock.elapsedRealtime() - startedAtMillis).coerceAtLeast(0L)
@@ -10132,13 +10135,19 @@ class TicketStreamService : Service() {
     var popupRootConfirmationAttempted = false
     while (SystemClock.elapsedRealtime() < deadlineAtMillis) {
       val visualProbeStartedAtMillis = SystemClock.elapsedRealtime()
-      if (!rootHardwareH264CaptureEngine.requestControlCodeVisualProbe("control_code_after_ok_visual_state")) {
+      val visualProbeId = rootHardwareH264CaptureEngine
+        .requestControlCodeVisualProbe("control_code_after_ok_visual_state")
+      if (visualProbeId == null) {
         lastObservedState = "probe_unavailable"
         phases["control_code_visual_probe_unavailable"] = SystemClock.elapsedRealtime() - startedAtMillis
         recordTicketEvent("control_code_visual_probe_unavailable", "fall_back_to_terminal_root")
         break
       }
-      val visualProbe = waitForFreshControlCodeVisualProbe(visualProbeStartedAtMillis, CONTROL_CODE_VISUAL_STATE_PROBE_WAIT_MILLIS)
+      val visualProbe = waitForFreshControlCodeVisualProbe(
+        visualProbeStartedAtMillis,
+        visualProbeId,
+        CONTROL_CODE_VISUAL_STATE_PROBE_WAIT_MILLIS
+      )
       if (visualProbe != null) {
         lastObservedState = visualProbe.result
         when {
@@ -10313,14 +10322,20 @@ class TicketStreamService : Service() {
 
   private suspend fun waitForFreshControlCodeVisualProbe(
     visualProbeStartedAtMillis: Long,
+    expectedProbeId: Long,
     timeoutMillis: Long
   ): TicketControlCodeVisualProbe? {
     val deadlineAtMillis = SystemClock.elapsedRealtime() + timeoutMillis
     while (SystemClock.elapsedRealtime() < deadlineAtMillis) {
-      rootHardwareH264CaptureEngine.recentControlCodeVisualProbeAfter(visualProbeStartedAtMillis)?.let { return it }
+      rootHardwareH264CaptureEngine
+        .recentControlCodeVisualProbeAfter(expectedProbeId, visualProbeStartedAtMillis)
+        ?.let { return it }
       delay(CONTROL_CODE_VISUAL_STATE_POLL_MILLIS)
     }
-    return rootHardwareH264CaptureEngine.recentControlCodeVisualProbeAfter(visualProbeStartedAtMillis)
+    return rootHardwareH264CaptureEngine.recentControlCodeVisualProbeAfter(
+      expectedProbeId,
+      visualProbeStartedAtMillis
+    )
   }
 
   private suspend fun confirmGeneratedControlCodeResultForBrowser(
@@ -11535,7 +11550,9 @@ class TicketStreamService : Service() {
     var lastState: TicketViviRecoveryState? = null
     val visualProof = TicketControlCodeCleanupVisualProof(CONTROL_CODE_FAST_CLEANUP_RAW_VISUAL_PROOF_COUNT)
     var nextProbeAfterMillis = startedAtMillis
-    if (!rootHardwareH264CaptureEngine.requestControlCodeCleanupVisualProbe("control_code_cleanup_visual_verify")) {
+    val visualProbeId = rootHardwareH264CaptureEngine
+      .requestControlCodeCleanupVisualProbe("control_code_cleanup_visual_verify")
+    if (visualProbeId == null) {
       phases["cleanup_visual_verify"] = 0L
       recordTicketEvent("control_code_fast_cleanup_visual_unavailable", "reason=$reason")
       return null
@@ -11544,6 +11561,7 @@ class TicketStreamService : Service() {
       val remainingMillis = (deadlineMillis - SystemClock.elapsedRealtime()).coerceAtLeast(1L)
       val visualProbe = waitForFreshControlCodeVisualProbe(
         visualProbeStartedAtMillis = nextProbeAfterMillis,
+        expectedProbeId = visualProbeId,
         timeoutMillis = minOf(CONTROL_CODE_VISUAL_STATE_PROBE_WAIT_MILLIS, remainingMillis)
       ) ?: continue
       nextProbeAfterMillis = visualProbe.atMillis + 1L
@@ -13712,7 +13730,7 @@ class TicketStreamService : Service() {
     private const val TICKET_SPACETIME_CRITICAL_MESSAGE_TTL_MILLIS = 5 * 60_000L
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
-    const val SERVER_VERSION = "ticket-stream-2026-07-10-inline-result-close-v244"
+    const val SERVER_VERSION = "ticket-stream-2026-07-10-inline-result-proof-v245"
     private const val CONTROL_CODE_MARKER_RESULT_HIERARCHY = "__marker_control_code_result__"
     private const val FRAME_ENVELOPE_VERSION = "tsf2"
     private const val FRAME_ENVELOPE_MAGIC = 0x54534632

@@ -14,10 +14,12 @@ import lv.jolkins.pixelorchestrator.rootexec.RootResult
 import java.io.BufferedInputStream
 import java.io.IOException
 import java.io.InputStream
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
 data class TicketControlCodeVisualProbe(
+  val probeId: Long,
   val result: String,
   val reason: String,
   val atMillis: Long
@@ -42,6 +44,7 @@ class TicketRootHardwareH264CaptureEngine(
 
   private val startupLock = Any()
   private val keyFrameRequestLock = Any()
+  private val controlCodeVisualProbeSequence = AtomicLong(0L)
   @Volatile private var job: Job? = null
   @Volatile private var encoderProcess: Process? = null
   @Volatile private var wanted = false
@@ -77,6 +80,7 @@ class TicketRootHardwareH264CaptureEngine(
   @Volatile private var captureHelperMessage = "Root hardware H.264 helper has not been probed"
   @Volatile private var lastControlCodeVisualProbeResult = "not_run"
   @Volatile private var lastControlCodeVisualProbeReason = ""
+  @Volatile private var lastControlCodeVisualProbeId = 0L
   @Volatile private var lastControlCodeVisualProbeAtMillis = 0L
   @Volatile private var encoderProcessCount = 0
   @Volatile private var staleCaptureProcessCount = 0
@@ -248,29 +252,37 @@ class TicketRootHardwareH264CaptureEngine(
     }
   }
 
-  fun requestControlCodeVisualProbe(reason: String): Boolean {
+  fun requestControlCodeVisualProbe(reason: String): Long? =
+    requestControlCodeVisualProbe("control_code_visual_probe", reason)
+
+  fun requestControlCodeCleanupVisualProbe(reason: String): Long? =
+    requestControlCodeVisualProbe("control_code_cleanup_visual_probe", reason)
+
+  private fun requestControlCodeVisualProbe(command: String, reason: String): Long? {
+    val probeId = controlCodeVisualProbeSequence.incrementAndGet()
     lastControlCodeVisualProbeResult = "requested"
     lastControlCodeVisualProbeReason = reason
-    return writeHardwareCommand("control_code_visual_probe\n", "control_code_visual_probe", reason)
+    lastControlCodeVisualProbeId = probeId
+    return if (writeHardwareCommand("$command:$probeId\n", command, reason)) probeId else null
   }
 
-  fun requestControlCodeCleanupVisualProbe(reason: String): Boolean {
-    lastControlCodeVisualProbeResult = "requested"
-    lastControlCodeVisualProbeReason = reason
-    return writeHardwareCommand(
-      "control_code_cleanup_visual_probe\n",
-      "control_code_cleanup_visual_probe",
-      reason
-    )
-  }
-
-  fun recentControlCodeVisualProbeAfter(startedAtMillis: Long): TicketControlCodeVisualProbe? {
+  fun recentControlCodeVisualProbeAfter(
+    expectedProbeId: Long,
+    startedAtMillis: Long
+  ): TicketControlCodeVisualProbe? {
     val atMillis = lastControlCodeVisualProbeAtMillis
     val result = lastControlCodeVisualProbeResult
-    if (atMillis < startedAtMillis || result == "not_run" || result == "requested") {
+    val probeId = lastControlCodeVisualProbeId
+    if (
+      probeId != expectedProbeId ||
+      atMillis < startedAtMillis ||
+      result == "not_run" ||
+      result == "requested"
+    ) {
       return null
     }
     return TicketControlCodeVisualProbe(
+      probeId = probeId,
       result = result,
       reason = lastControlCodeVisualProbeReason,
       atMillis = atMillis
@@ -609,6 +621,7 @@ class TicketRootHardwareH264CaptureEngine(
       }
       line.startsWith("CONTROL_CODE_VISUAL ") -> {
         val fields = diagnosticFields(line)
+        lastControlCodeVisualProbeId = fields["probe_id"]?.toLongOrNull() ?: 0L
         lastControlCodeVisualProbeResult = fields["result"].orEmpty().ifBlank { "unknown" }
         lastControlCodeVisualProbeReason = fields["reason"].orEmpty()
         lastControlCodeVisualProbeAtMillis = SystemClock.elapsedRealtime()

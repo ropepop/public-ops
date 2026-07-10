@@ -24,7 +24,7 @@ public final class TicketControlCodeVisualClassifier {
     if (frameHasControlCodeInputPopup(pixels)) {
       return CONTROL_POPUP;
     }
-    if (frameHasGeneratedControlCodeResultHeader(pixels) || frameHasGeneratedControlCodeResultChip(pixels)) {
+    if (frameHasGeneratedControlCodeResultChip(pixels)) {
       return GENERATED;
     }
     if (frameHasRawTicketCodeGraphic(pixels)) {
@@ -36,10 +36,9 @@ public final class TicketControlCodeVisualClassifier {
   /**
    * Classifies the surface after the generated control-code row has been closed.
    *
-   * <p>The ordinary ticket and the generated-code view share the same top header. That header is
-   * useful while waiting for generation, but it cannot prove that cleanup is still pending. The
-   * cleanup probe therefore keys generated state only from the inline dark result row that owns
-   * the small close X, then allows the QR ticket underneath to prove recovery.</p>
+   * <p>The ordinary ticket and the generated-code view share the same top header, so only the
+   * inline dark result row that owns the small close X may prove generated state. This dedicated
+   * cleanup entry point keeps that recovery contract explicit.</p>
    */
   public static String classifyForCleanup(int[] pixels) {
     if (pixels == null || pixels.length != SAMPLE_WIDTH * SAMPLE_HEIGHT) {
@@ -104,34 +103,6 @@ public final class TicketControlCodeVisualClassifier {
     return sampled > 0 && orange / (double) sampled >= 0.08;
   }
 
-  private static boolean frameHasGeneratedControlCodeResultHeader(int[] pixels) {
-    VisualStats label = visualStats(pixels, 2, 2, 19, 7);
-    VisualStats topBand = visualStats(pixels, 0, 0, SAMPLE_WIDTH, 10);
-    int redSamples = 0;
-    int redPixels = 0;
-    for (int y = 8; y < 15; y++) {
-      for (int x = 1; x < SAMPLE_WIDTH - 1; x++) {
-        int pixel = pixelAt(pixels, x, y);
-        int red = (pixel >> 16) & 0xff;
-        int green = (pixel >> 8) & 0xff;
-        int blue = pixel & 0xff;
-        if (red >= 135 && red - green >= 25 && red - blue >= 35 && green <= 110 && blue <= 115) {
-          redPixels += 1;
-        }
-        redSamples += 1;
-      }
-    }
-    double redRatio = redSamples == 0 ? 0.0 : redPixels / (double) redSamples;
-    boolean labelPillVisible = label.mean >= 150.0 &&
-      label.lightRatio >= 0.48 &&
-      label.darkRatio <= 0.34 &&
-      label.contrast <= 115.0;
-    boolean generatedHeaderShape = topBand.lightRatio >= 0.10 &&
-      topBand.darkRatio >= 0.10 &&
-      redRatio >= 0.24;
-    return labelPillVisible && generatedHeaderShape;
-  }
-
   private static boolean frameHasGeneratedControlCodeResultChip(int[] pixels) {
     int sampled = 0;
     int dark = 0;
@@ -174,9 +145,43 @@ public final class TicketControlCodeVisualClassifier {
 
   private static boolean frameHasRawTicketCodeGraphic(int[] pixels) {
     VisualStats code = visualStats(pixels, 8, 14, 40, 34);
-    return code.darkRatio >= 0.14 &&
+    VisualStats separator = visualStats(pixels, 7, 36, 41, 40);
+    return frameHasTicketDetailHeader(pixels) &&
+      code.darkRatio >= 0.14 &&
       code.lightRatio >= 0.18 &&
-      code.contrast >= 45.0;
+      code.contrast >= 45.0 &&
+      separator.lightRatio >= 0.50 &&
+      separator.darkRatio >= 0.04 &&
+      separator.darkRatio <= 0.45 &&
+      separator.contrast >= 35.0;
+  }
+
+  private static boolean frameHasTicketDetailHeader(int[] pixels) {
+    VisualStats label = visualStats(pixels, 2, 2, 19, 7);
+    VisualStats topBand = visualStats(pixels, 0, 0, SAMPLE_WIDTH, 10);
+    int redSamples = 0;
+    int redPixels = 0;
+    for (int y = 8; y < 15; y++) {
+      for (int x = 1; x < SAMPLE_WIDTH - 1; x++) {
+        int pixel = pixelAt(pixels, x, y);
+        int red = (pixel >> 16) & 0xff;
+        int green = (pixel >> 8) & 0xff;
+        int blue = pixel & 0xff;
+        if (red >= 135 && red - green >= 25 && red - blue >= 35 && green <= 110 && blue <= 115) {
+          redPixels += 1;
+        }
+        redSamples += 1;
+      }
+    }
+    double redRatio = redSamples == 0 ? 0.0 : redPixels / (double) redSamples;
+    boolean labelPillVisible = label.mean >= 150.0 &&
+      label.lightRatio >= 0.48 &&
+      label.darkRatio <= 0.34 &&
+      label.contrast <= 115.0;
+    boolean ticketHeaderShape = topBand.lightRatio >= 0.10 &&
+      topBand.darkRatio >= 0.10 &&
+      redRatio >= 0.24;
+    return labelPillVisible && ticketHeaderShape;
   }
 
   private static VisualStats visualStats(int[] pixels, int left, int top, int right, int bottom) {
