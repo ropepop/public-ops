@@ -6696,7 +6696,14 @@ class TicketStreamService : Service() {
   }
 
   internal fun ticketSpacetimeControlCodeRequestActive(): Boolean {
-    return controlCodeRequestActive()
+    return controlCodeRequestActive() ||
+      pendingControlCodeBrowserCaptureRequestId != null ||
+      controlCodeModeActive ||
+      ticketSessionState in setOf(
+        TICKET_SESSION_CONTROL_ACTIVE,
+        TICKET_SESSION_CONTROL_TRANSITION,
+        TICKET_SESSION_CONTROL_EXIT
+      )
   }
 
   private fun markControlCodeModeEntered(reason: String) {

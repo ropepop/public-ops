@@ -237,6 +237,10 @@ class TicketStreamServiceSourceTest {
   fun spacetimeDesiredActiveRecoversStaleUnavailableBeforeNormalStart() {
     val source = ticketStreamServiceSource()
     val worker = ticketSpacetimeWorkerSource()
+    val controlCodeHotWindow = source.substringBetween(
+      "internal fun ticketSpacetimeControlCodeRequestActive",
+      "private fun markControlCodeModeEntered"
+    )
     val desired = source.substringBetween(
       "internal suspend fun handleTicketSpacetimeDesiredActive",
       "internal fun ticketSpacetimeStreamActive"
@@ -308,6 +312,9 @@ class TicketStreamServiceSourceTest {
     )
     assertTrue(runCycle.contains("command.commandType == \"prepare_control_code\""))
     assertTrue(runCycle.contains("controlCodeWorkStartedThisCycle || service.ticketSpacetimeControlCodeRequestActive()"))
+    assertTrue(controlCodeHotWindow.contains("pendingControlCodeBrowserCaptureRequestId != null"))
+    assertTrue(controlCodeHotWindow.contains("controlCodeModeActive"))
+    assertTrue(controlCodeHotWindow.contains("TICKET_SESSION_CONTROL_EXIT"))
     assertTrue(runCycle.contains("for (scannedCommand in commands)"))
     assertTrue(runCycle.contains("commandCanBePreemptedByControlCode(command.commandType)"))
     assertTrue(runCycle.contains(".firstOrNull { immediateControlCommand(it.commandType) }"))
