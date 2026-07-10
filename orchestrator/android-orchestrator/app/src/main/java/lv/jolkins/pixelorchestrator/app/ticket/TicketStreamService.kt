@@ -23,6 +23,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
@@ -9987,9 +9988,11 @@ class TicketStreamService : Service() {
       recordTicketEvent("control_code_input_typed_submit_now", "accessibility_focus_set_text_keyboard_suppressed")
       tapControlCodeSubmitFastForRequest(transaction, digits, phases, requestStartedAtMillis)
     } finally {
-      val restored = PhoneAutomationServiceBridge.restoreViviControlCodeKeyboardMode(
-        TicketScreenConfig.VIVI_PACKAGE
-      )
+      val restored = withContext(NonCancellable) {
+        PhoneAutomationServiceBridge.restoreViviControlCodeKeyboardMode(
+          TicketScreenConfig.VIVI_PACKAGE
+        )
+      }
       if (!restored) {
         recordTicketEvent("control_code_keyboard_mode_restore_failed", "accessibility_restore_failed")
       }
@@ -13355,7 +13358,7 @@ class TicketStreamService : Service() {
     private const val TICKET_SPACETIME_CRITICAL_MESSAGE_TTL_MILLIS = 5 * 60_000L
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
-    const val SERVER_VERSION = "ticket-stream-2026-07-10-keyboard-suppressed-semantic-submit-v255"
+    const val SERVER_VERSION = "ticket-stream-2026-07-10-keyboard-suppressed-semantic-submit-v257"
     private const val CONTROL_CODE_MARKER_RESULT_HIERARCHY = "__marker_control_code_result__"
     private const val FRAME_ENVELOPE_VERSION = "tsf2"
     private const val FRAME_ENVELOPE_MAGIC = 0x54534632

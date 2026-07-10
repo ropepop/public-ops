@@ -28,6 +28,7 @@ class PhoneAutomationAccessibilityService : AccessibilityService(), PhoneAutomat
   private var blackoutOverlayView: View? = null
   private var blackoutOverlayActivePointerCount = 0
   private var viviControlCodePreviousKeyboardShowMode: Int? = null
+  private var viviControlCodeKeyboardExpectedPackageName: String? = null
 
   override fun onServiceConnected() {
     super.onServiceConnected()
@@ -241,7 +242,8 @@ class PhoneAutomationAccessibilityService : AccessibilityService(), PhoneAutomat
       val updated = withContext(Dispatchers.Main.immediate) {
         val root = rootForPackage(expectedPackageName) ?: return@withContext false
         val target = viviControlCodeEditableNode(root, expectedPackageName) ?: return@withContext false
-        if (!suppressViviControlCodeKeyboardOnMainThread()) {
+        if (!suppressViviControlCodeKeyboardOnMainThread(expectedPackageName)) {
+          restoreViviControlCodeKeyboardModeOnMainThread(expectedPackageName)
           return@withContext false
         }
         val focused = target.isFocused || target.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
@@ -468,7 +470,9 @@ class PhoneAutomationAccessibilityService : AccessibilityService(), PhoneAutomat
       label.contains("create code")
   }
 
-  private fun suppressViviControlCodeKeyboardOnMainThread(): Boolean {
+  private fun suppressViviControlCodeKeyboardOnMainThread(
+    expectedPackageName: String
+  ): Boolean {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
       return false
     }
@@ -476,6 +480,7 @@ class PhoneAutomationAccessibilityService : AccessibilityService(), PhoneAutomat
     if (viviControlCodePreviousKeyboardShowMode == null) {
       viviControlCodePreviousKeyboardShowMode = controller.showMode
     }
+    viviControlCodeKeyboardExpectedPackageName = expectedPackageName
     return controller.setShowMode(SHOW_MODE_HIDDEN)
   }
 
@@ -485,16 +490,22 @@ class PhoneAutomationAccessibilityService : AccessibilityService(), PhoneAutomat
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
       return true
     }
-    if (!expectedPackageName.isNullOrBlank()) {
-      rootForPackage(expectedPackageName)?.let { root ->
+    val packageToClear = expectedPackageName?.takeIf { it.isNotBlank() }
+      ?: viviControlCodeKeyboardExpectedPackageName
+    if (!packageToClear.isNullOrBlank()) {
+      rootForPackage(packageToClear)?.let { root ->
         editableNodes(root)
           .filter { node -> node.isFocused }
           .forEach { node -> node.performAction(AccessibilityNodeInfo.ACTION_CLEAR_FOCUS) }
       }
     }
     val previousMode = viviControlCodePreviousKeyboardShowMode ?: return true
-    viviControlCodePreviousKeyboardShowMode = null
-    return softKeyboardController.setShowMode(previousMode)
+    val restored = softKeyboardController.setShowMode(previousMode)
+    if (restored) {
+      viviControlCodePreviousKeyboardShowMode = null
+      viviControlCodeKeyboardExpectedPackageName = null
+    }
+    return restored
   }
 
   private fun nodeAccessibilityLabel(node: AccessibilityNodeInfo): String {

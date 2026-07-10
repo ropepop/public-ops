@@ -410,7 +410,7 @@ class PhoneAutomationBridgeTest {
     assertTrue(method.contains("viviControlCodeEditableNode(root, expectedPackageName)"))
     assertTrue(method.contains("AccessibilityNodeInfo.ACTION_SET_TEXT"))
     assertFalse(method.contains("AccessibilityNodeInfo.ACTION_CLICK"))
-    assertTrue(method.contains("suppressViviControlCodeKeyboardOnMainThread()"))
+    assertTrue(method.contains("suppressViviControlCodeKeyboardOnMainThread(expectedPackageName)"))
     assertTrue(method.contains("AccessibilityNodeInfo.ACTION_FOCUS"))
     assertTrue(validator.contains("nodePackageMatchesExpected(node, expectedPackageName)"))
     assertTrue(validator.contains("label.contains(\"kontroles kod\")"))
@@ -442,6 +442,26 @@ class PhoneAutomationBridgeTest {
     assertTrue(validator.contains("node.isClickable"))
     assertFalse(validator.contains("clickableEnabledNodeOrParent"))
     assertTrue(validator.contains("singleOrNull()"))
+  }
+
+  @Test
+  fun keyboardSuppressionLeaseAlwaysAttemptsModeRestoreAndKeepsRetryStateOnFailure() {
+    val source = readFirstExisting(
+      Path.of("app/src/main/java/lv/jolkins/pixelorchestrator/app/phoneautomation/PhoneAutomationAccessibilityService.kt"),
+      Path.of("src/main/java/lv/jolkins/pixelorchestrator/app/phoneautomation/PhoneAutomationAccessibilityService.kt")
+    )
+    val restore = source.substringAfter("private fun restoreViviControlCodeKeyboardModeOnMainThread(")
+      .substringBefore("private fun nodeAccessibilityLabel(")
+
+    assertTrue(source.contains("viviControlCodeKeyboardExpectedPackageName = expectedPackageName"))
+    assertTrue(restore.contains("?: viviControlCodeKeyboardExpectedPackageName"))
+    assertTrue(restore.contains("AccessibilityNodeInfo.ACTION_CLEAR_FOCUS"))
+    assertFalse(restore.contains("rootForPackage(packageToClear) ?: return false"))
+    assertFalse(restore.contains("if (!focusCleared)"))
+    assertTrue(restore.contains("val restored = softKeyboardController.setShowMode(previousMode)"))
+    assertTrue(restore.indexOf("ACTION_CLEAR_FOCUS") < restore.indexOf("softKeyboardController.setShowMode(previousMode)"))
+    assertTrue(restore.indexOf("if (restored)") < restore.indexOf("viviControlCodePreviousKeyboardShowMode = null"))
+    assertTrue(restore.indexOf("if (restored)") < restore.indexOf("viviControlCodeKeyboardExpectedPackageName = null"))
   }
 
   @Test

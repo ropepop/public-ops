@@ -1790,6 +1790,7 @@ class TicketStreamServiceSourceTest {
     assertTrue(reusableFastEntry.contains("tapControlCodeSubmitFastForRequest(transaction, digits, phases, requestStartedAtMillis)"))
     assertFalse("keyboard-free entry must not coordinate-tap the input", reusableFastEntry.contains("transaction.input.x"))
     assertTrue("keyboard suppression must always be restored", reusableFastEntry.contains("restoreViviControlCodeKeyboardMode("))
+    assertTrue("keyboard restoration must survive request cancellation", reusableFastEntry.contains("withContext(NonCancellable)"))
     assertFalse("keyboard-free entry must not use key events", reusableFastEntry.contains("KEYCODE_"))
     assertFalse("keyboard-free entry must not invoke shell text input", reusableFastEntry.contains("input text"))
     assertFalse("keyboard-free entry must not wait for an IME animation", reusableFastEntry.contains("CONTROL_CODE_INPUT_FOCUS_SETTLE_MILLIS"))
