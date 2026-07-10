@@ -366,7 +366,7 @@ class OrchestratorFacadeCleanupTest {
       config: StackConfigV1,
       assets: AssetProvider,
       manifest: ArtifactManifest,
-      rootfsArtifactId: String
+      rootfsArtifactId: String?
     ): BootstrapResult = BootstrapResult(true, true, 0, "bootstrap", emptyList())
 
     override suspend fun syncBundledRuntimeAssets(assets: AssetProvider, component: String?): SyncResult {

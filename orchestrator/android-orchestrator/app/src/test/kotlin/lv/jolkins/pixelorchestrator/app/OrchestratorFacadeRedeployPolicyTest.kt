@@ -411,7 +411,7 @@ class OrchestratorFacadeRedeployPolicyTest {
       config: StackConfigV1,
       assets: AssetProvider,
       manifest: ArtifactManifest,
-      rootfsArtifactId: String
+      rootfsArtifactId: String?
     ): BootstrapResult {
       throw UnsupportedOperationException("bootstrap not used in redeploy tests")
     }
