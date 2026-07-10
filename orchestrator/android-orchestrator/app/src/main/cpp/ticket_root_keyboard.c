@@ -105,7 +105,7 @@ static bool create_keyboard(char device_name[UINPUT_MAX_NAME_SIZE]) {
       return false;
     }
   }
-  if (!configure_key(KEY_BACKSPACE) || !configure_key(KEY_END) || !configure_key(KEY_TAB)) {
+  if (!configure_key(KEY_BACKSPACE) || !configure_key(KEY_END)) {
     return false;
   }
 
@@ -195,8 +195,6 @@ static bool inject_value(const char *digits, int digit_count) {
   for (int index = 0; index < digit_count; index++) {
     append_key(events, &event_count, digit_key_code(digits[index]));
   }
-  append_key(events, &event_count, KEY_TAB);
-
   const unsigned char *cursor = (const unsigned char *)events;
   size_t remaining = (size_t)event_count * sizeof(struct input_event);
   while (remaining > 0) {
