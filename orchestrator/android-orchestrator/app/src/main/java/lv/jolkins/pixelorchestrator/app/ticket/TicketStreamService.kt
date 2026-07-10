@@ -11465,13 +11465,23 @@ class TicketStreamService : Service() {
       recordTicketEvent("control_code_fast_cleanup_fallback", "surface=${cleanupStart.fallbackState?.name ?: "close_failed"}")
       return false
     }
-    markControlCodeRequestPhase(phases, "phone_raw_recovered", requestStartedAtMillis)
     recordTicketEvent("control_code_fast_cleanup_phase", "inline_close_acknowledged")
+    val cleanState = waitForCleanTicketSurfaceFast(
+      reason = reason,
+      phases = phases,
+      requestStartedAtMillis = requestStartedAtMillis,
+      timeoutMillis = CONTROL_CODE_FAST_CLEANUP_VERIFY_TIMEOUT_MILLIS
+    )
+    if (cleanState != TicketViviRecoveryState.TICKET_DETAIL) {
+      recordTicketEvent("control_code_fast_cleanup_fallback", "surface=${cleanState?.name ?: "unavailable"}")
+      return false
+    }
+    markControlCodeRequestPhase(phases, "phone_raw_recovered", requestStartedAtMillis)
     return completeFastVerifiedTicketDetailControlExitCleanup(
       reason = reason,
       closeAction = cleanupStart.closeAction,
       startedAtMillis = cleanupStart.startedAtMillis,
-      firstVerificationResult = "inline_close_tap_acknowledged",
+      firstVerificationResult = "inline_close_h264_verified",
       freshFrameRequested = false
     )
   }
@@ -11490,12 +11500,19 @@ class TicketStreamService : Service() {
     } else {
       "input tap ${action.x} ${action.y}"
     }
+    val inlineResultClose =
+      action.reason == "close_control_code_result" ||
+        action.reason == "geometry_close_control_code_result"
     val tap = measureInputPhase(phases, commandReason) {
-      runFastNonTouchInput(
-        closeCommand,
-        commandReason,
-        postMillis = CONTROL_CODE_FAST_PANEL_SLEEP_CLAMP_POST_MILLIS
-      )
+      if (inlineResultClose) {
+        runFastInlineControlResultCloseInput(closeCommand, commandReason)
+      } else {
+        runFastNonTouchInput(
+          closeCommand,
+          commandReason,
+          postMillis = CONTROL_CODE_FAST_PANEL_SLEEP_CLAMP_POST_MILLIS
+        )
+      }
     }
     if (!tap.ok) {
       recordTicketEvent("control_code_fast_cleanup_close_failed", "reason=$commandReason duration_ms=${tap.durationMs}")
@@ -11531,7 +11548,7 @@ class TicketStreamService : Service() {
     val visualProof = TicketControlCodeCleanupVisualProof(CONTROL_CODE_FAST_CLEANUP_RAW_VISUAL_PROOF_COUNT)
     var nextProbeAfterMillis = startedAtMillis
     val visualProbeId = rootHardwareH264CaptureEngine
-      .requestControlCodeCleanupVisualProbe("control_code_cleanup_visual_verify")
+      .requestControlCodeVisualProbe("control_code_cleanup_visual_verify")
     if (visualProbeId == null) {
       phases["cleanup_visual_verify"] = 0L
       recordTicketEvent("control_code_fast_cleanup_visual_unavailable", "reason=$reason")
@@ -12513,6 +12530,54 @@ class TicketStreamService : Service() {
         postMillis = postMillis,
         commandTimeout = NON_TOUCH_ROOT_COMMAND_TIMEOUT_MILLIS.milliseconds
       )
+    ).also { recordInputCommandResult(reason, it) }
+    PhoneAutomationServiceBridge.markNonTouchInput("ticket:$reason:complete")
+    return result
+  }
+
+  private suspend fun runFastInlineControlResultCloseInput(
+    command: String,
+    reason: String
+  ): RootResult {
+    PhoneAutomationServiceBridge.markNonTouchInput("ticket:$reason")
+    val script = """
+      ticket_clamp_stop="/data/local/tmp/pixel-ticket-inline-close-${'$'}${'$'}-$(date +%s%N 2>/dev/null || date +%s)"
+      ticket_panel_dir=""
+      for ticket_candidate in /sys/class/backlight/panel0-backlight /sys/class/backlight/*; do
+        if [ -f "${'$'}ticket_candidate/brightness" ]; then
+          ticket_panel_dir="${'$'}ticket_candidate"
+          break
+        fi
+      done
+      ticket_panel_dark() {
+        if [ -n "${'$'}ticket_panel_dir" ]; then
+          echo 0 > "${'$'}ticket_panel_dir/brightness" 2>/dev/null || true
+        else
+          settings put system screen_brightness_mode 0 >/dev/null 2>&1 || true
+          settings put system screen_brightness 0 >/dev/null 2>&1 || true
+        fi
+      }
+      rm -f "${'$'}ticket_clamp_stop" >/dev/null 2>&1 || true
+      ticket_panel_dark
+      (
+        while [ ! -f "${'$'}ticket_clamp_stop" ]; do
+          ticket_panel_dark
+          sleep 0.005 2>/dev/null || usleep 5000 2>/dev/null || true
+        done
+      ) >/dev/null 2>&1 &
+      ticket_clamp_pid=${'$'}!
+      usleep 2000 2>/dev/null || sleep 0.002 2>/dev/null || true
+      $command
+      ticket_command_rc=${'$'}?
+      touch "${'$'}ticket_clamp_stop" >/dev/null 2>&1 || true
+      wait "${'$'}ticket_clamp_pid" >/dev/null 2>&1 || true
+      ticket_panel_dark
+      rm -f "${'$'}ticket_clamp_stop" >/dev/null 2>&1 || true
+      exit "${'$'}ticket_command_rc"
+    """.trimIndent()
+    val result = inputRootExecutor.runScript(
+      script,
+      TICKET_INLINE_CLOSE_COMMAND_TIMEOUT_MILLIS.milliseconds
     ).also { recordInputCommandResult(reason, it) }
     PhoneAutomationServiceBridge.markNonTouchInput("ticket:$reason:complete")
     return result
@@ -13710,7 +13775,7 @@ class TicketStreamService : Service() {
     private const val TICKET_SPACETIME_CRITICAL_MESSAGE_TTL_MILLIS = 5 * 60_000L
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
-    const val SERVER_VERSION = "ticket-stream-2026-07-10-inline-result-proof-v247"
+    const val SERVER_VERSION = "ticket-stream-2026-07-10-inline-result-proof-v248"
     private const val CONTROL_CODE_MARKER_RESULT_HIERARCHY = "__marker_control_code_result__"
     private const val FRAME_ENVELOPE_VERSION = "tsf2"
     private const val FRAME_ENVELOPE_MAGIC = 0x54534632
@@ -13813,6 +13878,7 @@ class TicketStreamService : Service() {
     private const val NON_TOUCH_PANEL_SLEEP_CLAMP_POST_DISPLAY_INTERVAL_MILLIS = 1_250L
     private const val TICKET_WAKE_PANEL_SLEEP_CLAMP_POST_MILLIS = 250L
     private const val CONTROL_CODE_FAST_PANEL_SLEEP_CLAMP_POST_MILLIS = 250L
+    private const val TICKET_INLINE_CLOSE_COMMAND_TIMEOUT_MILLIS = 2_000L
     private const val NON_TOUCH_PANEL_SLEEP_CLAMP_POST_MILLIS = 2_500L
     private const val STARTUP_CLIENT_DISCONNECT_GRACE_MILLIS = 5_000L
     private const val CLIENT_DISCONNECT_IDLE_GRACE_MILLIS = 90_000L
