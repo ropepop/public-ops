@@ -87,6 +87,8 @@ class OrchestratorFacadeRedeployPolicyTest {
     assertTrue(writer.contains("<<'EOF_TICKET_SCREEN_ENV'"))
     assertFalse(writer.contains("<<'EOF'"))
     assertTrue(writer.contains("mv"))
+    assertTrue(writer.contains("TICKET_SCREEN_TUNNEL_ENABLED=0"))
+    assertFalse(writer.contains("TICKET_SCREEN_TUNNEL_ENABLED=1"))
     assertTrue(writer.contains("TICKET_SCREEN_SPACETIME_DIRECT_ENABLED=1"))
     assertTrue(writer.contains("TICKET_SCREEN_SPACETIME_DATABASE=ticket-remote-prod-v3"))
     assertTrue(writer.contains("TICKET_SCREEN_SPACETIME_SERVICE_TOKEN_FILE=/data/local/pixel-stack/conf/apps/ticket-screen-spacetime-token"))

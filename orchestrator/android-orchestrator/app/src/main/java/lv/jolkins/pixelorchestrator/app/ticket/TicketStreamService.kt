@@ -1938,12 +1938,16 @@ class TicketStreamService : Service() {
 
   private fun JsonObject.jsonObjectValue(key: String): JsonObject? = runCatching { this[key]?.jsonObject }.getOrNull()
 
-  private suspend fun startTicketSession(): TicketSessionResponse {
-    return withTimeoutOrNull(SESSION_START_TIMEOUT_MILLIS) {
+  private suspend fun startTicketSession(
+    prepareCaptureWithCurrentPhoneMutationOwnership: Boolean = false
+  ): TicketSessionResponse {
+    val response = withTimeoutOrNull(SESSION_START_TIMEOUT_MILLIS) {
       sessionMutex.withLock {
-        startTicketSessionLocked()
+        startTicketSessionLocked(
+          scheduleCaptureStart = !prepareCaptureWithCurrentPhoneMutationOwnership
+        )
       }
-    } ?: run {
+    } ?: return run {
       cleanupInactiveClientsIfNeeded("session_start_timeout")
       recordTicketEvent("session_start_timeout", "timeout_ms=$SESSION_START_TIMEOUT_MILLIS state=$ticketSessionState clients=${totalClientCount()}")
       TicketSessionResponse(
@@ -1952,9 +1956,29 @@ class TicketStreamService : Service() {
         message = "Ticket session start timed out; stale clients were cleared and the next request can retry"
       )
     }
+
+    if (
+      !prepareCaptureWithCurrentPhoneMutationOwnership ||
+      !response.ok ||
+      !streamActive ||
+      activeCaptureMode != CAPTURE_MODE_ROOT_HARDWARE_H264 ||
+      (hardwareCaptureVerified && hardwareFrameBroadcastAllowed)
+    ) {
+      return response
+    }
+
+    val prepared = prepareRootHardwareH264CaptureWithPhoneMutationOwnership(
+      reason = "control_code_request_owned_session_start",
+      suppressBlackout = false
+    )
+    return TicketSessionResponse(
+      ok = prepared,
+      state = ticketSessionState,
+      message = lastMessage
+    )
   }
 
-  private suspend fun startTicketSessionLocked(): TicketSessionResponse {
+  private suspend fun startTicketSessionLocked(scheduleCaptureStart: Boolean): TicketSessionResponse {
     tryReuseActiveHardwareStreamBeforePreflight()?.let { return it }
     beginStartupTrace("session_start")
     PhonePortraitLock.force(inputRootExecutor)
@@ -2071,7 +2095,11 @@ class TicketStreamService : Service() {
     recordStartupTracePhase("capture_mode_selected", "mode=$activeCaptureMode", once = true)
     recordTicketEvent("session_started", "mode=$activeCaptureMode")
     startForegroundGuard()
-    scheduleRootHardwareH264CaptureStart("session_start_root_hardware_h264_capture", suppressBlackout = false)
+    if (scheduleCaptureStart) {
+      scheduleRootHardwareH264CaptureStart("session_start_root_hardware_h264_capture", suppressBlackout = false)
+    } else {
+      recordTicketEvent("root_hardware_h264_prepare_owned", "session_start_root_hardware_h264_capture")
+    }
     scheduleDeferredSessionStartMaintenance("session_start")
     broadcastStatus()
     persistRuntimeState("session_start_${modeLabel}_prepare")
@@ -4095,6 +4123,10 @@ class TicketStreamService : Service() {
     if (!streamWatchdogShouldRun()) {
       return
     }
+    if (!hardwareFrameBroadcastAllowed) {
+      streamWatchdogStage = "waiting_phone_ready"
+      return
+    }
     val nowMillis = SystemClock.elapsedRealtime()
     val frameAgeMillis = ageMillis(lastFrameSentAtMillis, nowMillis)
     if (frameAgeMillis != null && frameAgeMillis <= LIVE_FRAME_MAX_AGE_MILLIS) {
@@ -5946,57 +5978,69 @@ class TicketStreamService : Service() {
   private fun scheduleRootHardwareH264CaptureStart(reason: String, suppressBlackout: Boolean) {
     serviceScope.launch {
       controlCodePhoneMutationLane.withOwnership {
-        val modeName = "root_hardware_h264"
-        if (!streamActive || activeCaptureMode != CAPTURE_MODE_ROOT_HARDWARE_H264) {
-          recordTicketEvent("${modeName}_prepare_ignored", "session_inactive_before_ownership:$reason")
-          return@withOwnership
-        }
-        if (suppressBlackout) {
-          suppressBlackoutOverlayForRemote()
-        }
-        updateTicketSessionState(TICKET_SESSION_STARTING, "${modeName}_prepare_$reason")
-        val wakeStartedAtMillis = beginTicketWake(reason)
-        prewarmRootHardwareH264CaptureIfPossible("session_start_prewarm:$reason")
-        wakeTicketScreenForSessionStart(reason, wakeStartedAtMillis)
-        val prepareResult = prepareViviForRootHardwareH264FastOpen(reason, wakeStartedAtMillis)
-        if (!streamActive || activeCaptureMode != CAPTURE_MODE_ROOT_HARDWARE_H264) {
-          recordTicketEvent("${modeName}_prepare_ignored", "session_inactive:$reason")
-          broadcastStatus()
-          return@withOwnership
-        }
-        if (!prepareResult.success) {
-          rootHardwareH264CaptureEngine.stop("phone_not_ready:$reason")
-          rootHardwareH264CaptureEngine.cleanupStaleProcesses()
-          streamActive = false
-          hardwareCaptureVerified = false
-          hardwareFrameBroadcastAllowed = false
-          activeCaptureMode = CAPTURE_MODE_IDLE
-          resetFrameEpoch("phone_not_ready:$reason", active = false)
-          lastMessage = "Phone not ready: root could not confirm the ViVi ticket screen"
-          recordTicketEvent("phone_not_ready", prepareResult.step)
-          recordStartupTracePhase("phone_not_ready", prepareResult.step, once = true, complete = true)
-          broadcastStatus()
-          persistRuntimeState("phone_not_ready")
-          return@withOwnership
-        }
-        hardwareCaptureVerified = true
-        hardwareFrameBroadcastAllowed = true
-        recordTicketEvent("hardware_h264_wake_frames_allowed", reason)
-        ensureEncoderIfPossible()
-        requestKeyFrame("vivi_ready_encoder_start:$reason")
-        val watermark = requestFreshTicketStateFrameWatermark("vivi_ready:$reason")
-        sendTicketStateEvent(
-          ticketState = TICKET_PIXEL_STATE_RAW_TICKET,
-          reason = "session_start_raw_ticket_ready",
-          eventStreamEpoch = watermark.first,
-          eventFrameSequence = watermark.second,
-          minFrameSequence = watermark.second
-        )
-        updateTicketSessionState(TICKET_SESSION_STARTING, "${modeName}_waiting_first_visible_frame")
-        lastMessage = "Waiting for the first visible hardware H.264 frame"
-        broadcastStatus()
+        prepareRootHardwareH264CaptureWithPhoneMutationOwnership(reason, suppressBlackout)
       }
     }
+  }
+
+  private suspend fun prepareRootHardwareH264CaptureWithPhoneMutationOwnership(
+    reason: String,
+    suppressBlackout: Boolean
+  ): Boolean {
+    val modeName = "root_hardware_h264"
+    if (!streamActive || activeCaptureMode != CAPTURE_MODE_ROOT_HARDWARE_H264) {
+      recordTicketEvent("${modeName}_prepare_ignored", "session_inactive_before_prepare:$reason")
+      return false
+    }
+    if (hardwareCaptureVerified && hardwareFrameBroadcastAllowed) {
+      recordTicketEvent("${modeName}_prepare_reused", reason)
+      return true
+    }
+    if (suppressBlackout) {
+      suppressBlackoutOverlayForRemote()
+    }
+    updateTicketSessionState(TICKET_SESSION_STARTING, "${modeName}_prepare_$reason")
+    val wakeStartedAtMillis = beginTicketWake(reason)
+    prewarmRootHardwareH264CaptureIfPossible("session_start_prewarm:$reason")
+    wakeTicketScreenForSessionStart(reason, wakeStartedAtMillis)
+    val prepareResult = prepareViviForRootHardwareH264FastOpen(reason, wakeStartedAtMillis)
+    if (!streamActive || activeCaptureMode != CAPTURE_MODE_ROOT_HARDWARE_H264) {
+      recordTicketEvent("${modeName}_prepare_ignored", "session_inactive:$reason")
+      broadcastStatus()
+      return false
+    }
+    if (!prepareResult.success) {
+      rootHardwareH264CaptureEngine.stop("phone_not_ready:$reason")
+      rootHardwareH264CaptureEngine.cleanupStaleProcesses()
+      streamActive = false
+      hardwareCaptureVerified = false
+      hardwareFrameBroadcastAllowed = false
+      activeCaptureMode = CAPTURE_MODE_IDLE
+      resetFrameEpoch("phone_not_ready:$reason", active = false)
+      lastMessage = "Phone not ready: root could not confirm the ViVi ticket screen"
+      recordTicketEvent("phone_not_ready", prepareResult.step)
+      recordStartupTracePhase("phone_not_ready", prepareResult.step, once = true, complete = true)
+      broadcastStatus()
+      persistRuntimeState("phone_not_ready")
+      return false
+    }
+    hardwareCaptureVerified = true
+    hardwareFrameBroadcastAllowed = true
+    recordTicketEvent("hardware_h264_wake_frames_allowed", reason)
+    ensureEncoderIfPossible()
+    requestKeyFrame("vivi_ready_encoder_start:$reason")
+    val watermark = requestFreshTicketStateFrameWatermark("vivi_ready:$reason")
+    sendTicketStateEvent(
+      ticketState = TICKET_PIXEL_STATE_RAW_TICKET,
+      reason = "session_start_raw_ticket_ready",
+      eventStreamEpoch = watermark.first,
+      eventFrameSequence = watermark.second,
+      minFrameSequence = watermark.second
+    )
+    updateTicketSessionState(TICKET_SESSION_STARTING, "${modeName}_waiting_first_visible_frame")
+    lastMessage = "Waiting for the first visible hardware H.264 frame"
+    broadcastStatus()
+    return true
   }
 
   private suspend fun verifyRootHardwareSecureCaptureVisible(reason: String): Boolean {
@@ -7985,8 +8029,14 @@ class TicketStreamService : Service() {
     phases: MutableMap<String, Long>,
     requestStartedAtMillis: Long
   ): Boolean {
-    if (!ticketSessionOpen()) {
-      val response = startTicketSession()
+    val rootCaptureNeedsOwnedPreparation =
+      streamActive &&
+        activeCaptureMode == CAPTURE_MODE_ROOT_HARDWARE_H264 &&
+        (!hardwareCaptureVerified || !hardwareFrameBroadcastAllowed)
+    if (!ticketSessionOpen() || rootCaptureNeedsOwnedPreparation) {
+      val response = startTicketSession(
+        prepareCaptureWithCurrentPhoneMutationOwnership = true
+      )
       markControlCodeRequestPhase(phases, "request_session_started", requestStartedAtMillis)
       if (!response.ok || !ticketSessionOpen()) {
         val reason = "control_code_request_session_unavailable:${response.state}"
@@ -8251,6 +8301,13 @@ class TicketStreamService : Service() {
     try {
       automationClaimed = true
       claimControlCodeAutomationForRequest()
+      val startedAtMillis = SystemClock.elapsedRealtime()
+      val phases = linkedMapOf<String, Long>()
+      val fastReadyBeforeOwnership = !directSpacetimeRequest || controlCodeFastReadyForGenerate(cleanFastRevision)
+      val skipRecoveryBeforeOwnership = directSpacetimeRequest && fastReadyBeforeOwnership
+      if (!skipRecoveryBeforeOwnership) {
+        waitForControlCodeRecoveryWindow(cleanRequestId, phases, startedAtMillis)
+      }
       controlCodePhoneMutationLane.withOwnership {
         if (
           sendCachedControlCodeResult(cleanRequestId) ||
@@ -8260,8 +8317,7 @@ class TicketStreamService : Service() {
           return@withOwnership
         }
         val directFastReady = !directSpacetimeRequest || controlCodeFastReadyForGenerate(cleanFastRevision)
-        val startedAtMillis = SystemClock.elapsedRealtime()
-        val phases = linkedMapOf<String, Long>()
+        val skipRecoveryForFastPath = directSpacetimeRequest && directFastReady
         lastControlCodeRequestId = cleanRequestId
         lastControlCodeRequestStatus = "running"
         lastControlCodeRequestReason = null
@@ -8282,7 +8338,6 @@ class TicketStreamService : Service() {
 
         try {
           phases["phone_command_received"] = 0L
-          val skipRecoveryForFastPath = directSpacetimeRequest && directFastReady
           if (directSpacetimeRequest && !directFastReady) {
             markControlCodeRequestPhase(phases, "immediate_submit_warmup_started", startedAtMillis)
             recordTicketEvent(
@@ -8295,7 +8350,7 @@ class TicketStreamService : Service() {
           val recoveryBlockReason = if (skipRecoveryForFastPath) {
             null
           } else {
-            waitForControlCodeRecoveryWindow(cleanRequestId, phases, startedAtMillis)
+            controlCodeRecoveryBlockReason()
           }
           if (recoveryBlockReason != null) {
             reason = when (recoveryBlockReason) {
@@ -13561,7 +13616,7 @@ class TicketStreamService : Service() {
     private const val TICKET_SPACETIME_CRITICAL_MESSAGE_TTL_MILLIS = 5 * 60_000L
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
-    const val SERVER_VERSION = "ticket-stream-2026-07-07-socket-immediate-open-v238"
+    const val SERVER_VERSION = "ticket-stream-2026-07-10-owned-cold-start-v239"
     private const val CONTROL_CODE_MARKER_RESULT_HIERARCHY = "__marker_control_code_result__"
     private const val FRAME_ENVELOPE_VERSION = "tsf2"
     private const val FRAME_ENVELOPE_MAGIC = 0x54534632

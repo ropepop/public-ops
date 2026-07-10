@@ -29,7 +29,7 @@ class TicketStreamServiceSourceTest {
   @Test
   fun publicStreamStartupUsesRootHardwareH264ByDefault() {
     val source = ticketStreamServiceSource()
-    val start = source.substringBetween("private suspend fun startTicketSessionLocked()", "private fun hardwareMarkedUnreliable")
+    val start = source.substringBetween("private suspend fun startTicketSessionLocked(", "private fun hardwareMarkedUnreliable")
 
     assertTrue(start.contains("rootHardwareH264CaptureEngine.probe()"))
     assertTrue(start.contains("refreshHardwareReliabilityIfProbePasses(sourceSize.first, sourceSize.second, hardwareCapture)"))
@@ -53,7 +53,7 @@ class TicketStreamServiceSourceTest {
   fun activeStreamReuseSkipsHeavyPhonePreflightWhenFresh() {
     val source = ticketStreamServiceSource()
     val start = source.substringBetween(
-      "private suspend fun startTicketSessionLocked()",
+      "private suspend fun startTicketSessionLocked(",
       "private fun tryReuseActiveHardwareStreamBeforePreflight"
     )
     val preflight = source.substringBetween(
@@ -133,6 +133,47 @@ class TicketStreamServiceSourceTest {
     assertTrue(helper.contains(": (controlCodeVisualProbeActive ? startupFps : steadyFps);"))
     assertTrue(helper.contains("fps_target=\" + currentTargetFps"))
     assertFalse(config.contains("ROOT_HARDWARE_H264_BURST_HOLD_MILLIS = 5 * 60"))
+  }
+
+  @Test
+  fun controlCodeColdStartPreparesCaptureInsideTheExistingPhoneMutationLane() {
+    val source = ticketStreamServiceSource()
+    val start = source.substringBetween(
+      "private suspend fun startTicketSession(",
+      "private suspend fun startTicketSessionLocked("
+    )
+    val ensure = source.substringBetween(
+      "private suspend fun ensureTicketSessionForControlCodeRequest",
+      "private suspend fun recoverTicketDetailForControlCodeRequest"
+    )
+    val generate = source.substringBetween(
+      "private suspend fun handleGenerateControlCode(",
+      "private fun controlCodeRequestDuplicateActiveOrCompleted"
+    )
+    val watchdog = source.substringBetween(
+      "private fun evaluateStreamWatchdog",
+      "private fun configMessage"
+    )
+    val ownedPrepare = source.substringBetween(
+      "private suspend fun prepareRootHardwareH264CaptureWithPhoneMutationOwnership",
+      "private suspend fun verifyRootHardwareSecureCaptureVisible"
+    )
+
+    assertTrue(start.contains("scheduleCaptureStart = !prepareCaptureWithCurrentPhoneMutationOwnership"))
+    assertTrue(start.contains("prepareRootHardwareH264CaptureWithPhoneMutationOwnership("))
+    assertTrue(ensure.contains("prepareCaptureWithCurrentPhoneMutationOwnership = true"))
+    assertTrue(ensure.contains("!hardwareCaptureVerified || !hardwareFrameBroadcastAllowed"))
+    assertTrue(generate.indexOf("waitForControlCodeRecoveryWindow(") < generate.indexOf("controlCodePhoneMutationLane.withOwnership"))
+    assertFalse(
+      generate.substringAfter("controlCodePhoneMutationLane.withOwnership").contains(
+        "waitForControlCodeRecoveryWindow("
+      )
+    )
+    assertTrue(ownedPrepare.contains("hardwareCaptureVerified = true"))
+    assertTrue(ownedPrepare.contains("hardwareFrameBroadcastAllowed = true"))
+    assertTrue(ownedPrepare.contains("ensureEncoderIfPossible()"))
+    assertTrue(watchdog.contains("if (!hardwareFrameBroadcastAllowed)"))
+    assertTrue(watchdog.indexOf("if (!hardwareFrameBroadcastAllowed)") < watchdog.indexOf("watchdog_no_first_frame"))
   }
 
   @Test
@@ -894,7 +935,7 @@ class TicketStreamServiceSourceTest {
   @Test
   fun hardwareProductionPathDoesNotPromoteSoftwareFallback() {
     val source = ticketStreamServiceSource()
-    val start = source.substringBetween("private suspend fun startTicketSessionLocked()", "private fun hardwareMarkedUnreliable")
+    val start = source.substringBetween("private suspend fun startTicketSessionLocked(", "private fun hardwareMarkedUnreliable")
     val ensure = source.substringBetween("private fun ensureEncoderIfPossible()", "private fun ensureRootHardwareH264CaptureIfPossible")
     val restart = source.substringBetween("private fun restartActiveStreamEngine", "private fun configMessage")
     val health = source.substringBetween("private fun health()", "private fun launchVivi")
@@ -1089,7 +1130,7 @@ class TicketStreamServiceSourceTest {
   @Test
   fun repeatedStartDuringHardwareWakeDoesNotMarkLiveOrStartEncoderBeforeWakeReady() {
     val source = ticketStreamServiceSource()
-    val startLocked = source.substringBetween("private suspend fun startTicketSessionLocked()", "private fun scheduleDeferredSessionStartMaintenance")
+    val startLocked = source.substringBetween("private suspend fun startTicketSessionLocked(", "private fun scheduleDeferredSessionStartMaintenance")
     val activeBranch = startLocked.substringBetween("    if (streamActive) {", "    val sourceSize = currentDisplaySize()")
 
     assertTrue(activeBranch.contains("activeCaptureMode == CAPTURE_MODE_ROOT_HARDWARE_H264"))
@@ -1102,7 +1143,7 @@ class TicketStreamServiceSourceTest {
   @Test
   fun ticketSessionStartRequiresVerifiedPortraitLockBeforeOpeningVivi() {
     val source = ticketStreamServiceSource()
-    val startLocked = source.substringBetween("private suspend fun startTicketSessionLocked()", "    if (!TicketPackageSupport.isInstalled")
+    val startLocked = source.substringBetween("private suspend fun startTicketSessionLocked(", "    if (!TicketPackageSupport.isInstalled")
 
     assertTrue(startLocked.contains("PhonePortraitLock.force(inputRootExecutor)"))
     assertTrue(startLocked.contains("PhonePortraitLock.verify(inputRootExecutor)"))
@@ -1308,7 +1349,7 @@ class TicketStreamServiceSourceTest {
   @Test
   fun stoppedStreamDoesNotCloseFreshViewerSocketsDuringSessionStart() {
     val source = ticketStreamServiceSource()
-    val start = source.substringBetween("private suspend fun startTicketSession()", "private suspend fun startTicketSessionLocked")
+    val start = source.substringBetween("private suspend fun startTicketSession(", "private suspend fun startTicketSessionLocked")
     val cleanup = source.substringBetween("private fun cleanupInactiveClientsIfNeeded", "private fun totalClientCount")
     val health = source.substringBetween("private fun health()", "private fun launchVivi")
 
@@ -1340,7 +1381,7 @@ class TicketStreamServiceSourceTest {
   @Test
   fun rootCaptureIsScheduledBeforeSlowSessionHousekeeping() {
     val source = ticketStreamServiceSource()
-    val start = source.substringBetween("private suspend fun startTicketSession()", "private suspend fun handleBrowserStopRequest")
+    val start = source.substringBetween("private suspend fun startTicketSession(", "private suspend fun handleBrowserStopRequest")
     val maintenance = source.substringBetween("private fun scheduleDeferredSessionStartMaintenance", "private fun hardwareMarkedUnreliable")
 
     assertTrue(start.contains("scheduleDeferredSessionStartMaintenance(\"session_start\")"))
@@ -2407,7 +2448,7 @@ class TicketStreamServiceSourceTest {
   @Test
   fun activeSessionStartReusesFreshHardwareStreamBeforeRootRevalidation() {
     val source = ticketStreamServiceSource()
-    val start = source.substringBetween("private suspend fun startTicketSessionLocked()", "val sourceSize = currentDisplaySize()")
+    val start = source.substringBetween("private suspend fun startTicketSessionLocked(", "val sourceSize = currentDisplaySize()")
     val active = start.substringAfter("if (streamActive) {")
     val reuse = source.substringBetween(
       "private fun canReuseActiveHardwareStreamWithoutRootRevalidation",
