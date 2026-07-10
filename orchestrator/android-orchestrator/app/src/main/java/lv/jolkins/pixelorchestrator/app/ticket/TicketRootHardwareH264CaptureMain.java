@@ -44,6 +44,7 @@ public final class TicketRootHardwareH264CaptureMain {
   private static final long CONTROL_CODE_VISUAL_PROBE_MILLIS = 2_500L;
   private static final long CONTROL_CODE_VISUAL_GENERATED_HOLD_MILLIS = 1_200L;
   private static final long CONTROL_CODE_VISUAL_REPORT_INTERVAL_MILLIS = 150L;
+  private static final long CONTROL_CODE_REQUEST_BURST_MAX_MILLIS = 20_000L;
   private static final String PNG_BASE64_BEGIN = "PNG_BASE64_BEGIN";
   private static final String PNG_BASE64_END = "PNG_BASE64_END";
 
@@ -57,8 +58,9 @@ public final class TicketRootHardwareH264CaptureMain {
     int cropTopSource = intArg(args, "--crop-top-source", 0);
     int steadyFps = Math.max(1, intArg(args, "--fps", 10));
     int startupFps = Math.max(steadyFps, intArg(args, "--startup-fps", steadyFps));
+    int controlCodeRequestFps = Math.max(steadyFps, intArg(args, "--control-code-request-fps", steadyFps));
     int startupFrames = Math.max(0, intArg(args, "--startup-frames", 0));
-    int encoderFps = Math.max(steadyFps, startupFrames > 0 ? startupFps : steadyFps);
+    int encoderFps = Math.max(controlCodeRequestFps, Math.max(steadyFps, startupFrames > 0 ? startupFps : steadyFps));
     int bitrate = Math.max(500_000, intArg(args, "--bitrate", 5_000_000));
     int keyframeMillis = Math.max(1, intArg(args, "--keyframe-interval-millis", 1_000));
     int frames = intArg(args, "--frames", 0);
@@ -81,6 +83,7 @@ public final class TicketRootHardwareH264CaptureMain {
     AtomicBoolean syncFrameRequested = new AtomicBoolean(true);
     AtomicReference<ControlCodeVisualProbeRequest> controlCodeVisualProbeRequest =
       new AtomicReference<>(ControlCodeVisualProbeRequest.idle());
+    AtomicLong controlCodeBurstUntilMillis = new AtomicLong(0L);
     Object frameWaitLock = new Object();
     Thread commandThread = null;
     try {
@@ -108,7 +111,10 @@ public final class TicketRootHardwareH264CaptureMain {
       commandThread = startCommandReader(
         syncFrameRequested,
         controlCodeVisualProbeRequest,
-        frameWaitLock
+        controlCodeBurstUntilMillis,
+        frameWaitLock,
+        controlCodeRequestFps,
+        startupFps
       );
 
       Rect sourceCrop = new Rect(0, cropTopSource, sourceWidth, sourceHeight);
@@ -125,9 +131,20 @@ public final class TicketRootHardwareH264CaptureMain {
         long started = SystemClock.elapsedRealtime();
         ControlCodeVisualProbeRequest visualProbeRequest = controlCodeVisualProbeRequest.get();
         boolean controlCodeVisualProbeActive = started <= visualProbeRequest.untilMillis.get();
-        int currentTargetFps = startupFrames > 0 && sent < startupFrames
-          ? startupFps
-          : (controlCodeVisualProbeActive ? startupFps : steadyFps);
+        long controlCodeBurstUntil = controlCodeBurstUntilMillis.get();
+        boolean controlCodeBurstActive = started <= controlCodeBurstUntil;
+        if (
+          !controlCodeBurstActive &&
+          controlCodeBurstUntil > 0L &&
+          controlCodeBurstUntilMillis.compareAndSet(controlCodeBurstUntil, 0L)
+        ) {
+          System.err.println("CONTROL_CODE_BURST state=expired fps_target=" + controlCodeRequestFps);
+        }
+        int currentTargetFps = controlCodeBurstActive
+          ? controlCodeRequestFps
+          : (startupFrames > 0 && sent < startupFrames
+            ? startupFps
+            : (controlCodeVisualProbeActive ? visualProbeRequest.targetFps : steadyFps));
         long frameIntervalMillis = Math.max(1L, Math.round(1000.0 / currentTargetFps));
         boolean explicitSyncFrame = syncFrameRequested.getAndSet(false);
         if (sent == 0 || allKeyFrames || explicitSyncFrame) {
@@ -165,7 +182,8 @@ public final class TicketRootHardwareH264CaptureMain {
           String state = classifyControlCodeVisualState(
             source.bitmap,
             sourceCrop,
-            visualProbeRequest.cleanup
+            visualProbeRequest.cleanup,
+            visualProbeRequest.submitLayout
           );
           if (state.equals("generated")) {
             if (visualProbeRequest.generated.compareAndSet(false, true)) {
@@ -231,6 +249,7 @@ public final class TicketRootHardwareH264CaptureMain {
               " fps_target=" + currentTargetFps +
               " steady_fps=" + steadyFps +
               " startup_fps=" + startupFps +
+              " control_code_request_fps=" + controlCodeRequestFps +
               " startup_frames=" + startupFrames +
               " visibility=" + (visible ? "visible" : "blocked") +
               " secure_layers=true protected_content=true method=secure_screen_capture"
@@ -260,7 +279,10 @@ public final class TicketRootHardwareH264CaptureMain {
   private static Thread startCommandReader(
     AtomicBoolean syncFrameRequested,
     AtomicReference<ControlCodeVisualProbeRequest> controlCodeVisualProbeRequest,
-    Object frameWaitLock
+    AtomicLong controlCodeBurstUntilMillis,
+    Object frameWaitLock,
+    int controlCodeRequestFps,
+    int startupFps
   ) {
     Thread thread = new Thread(() -> {
       try (BufferedReader reader = new BufferedReader(new InputStreamReader(System.in))) {
@@ -270,8 +292,23 @@ public final class TicketRootHardwareH264CaptureMain {
           if (cmd.equals("keyframe")) {
             syncFrameRequested.set(true);
             wakeFrameLoop(frameWaitLock);
+          } else if (cmd.equals("control_code_burst_start")) {
+            controlCodeBurstUntilMillis.set(SystemClock.elapsedRealtime() + CONTROL_CODE_REQUEST_BURST_MAX_MILLIS);
+            System.err.println("CONTROL_CODE_BURST state=started fps_target=" + controlCodeRequestFps);
+            syncFrameRequested.set(true);
+            wakeFrameLoop(frameWaitLock);
+          } else if (cmd.equals("control_code_burst_stop")) {
+            controlCodeBurstUntilMillis.set(0L);
+            ControlCodeVisualProbeRequest current = controlCodeVisualProbeRequest.get();
+            if (!current.cleanup) {
+              current.untilMillis.set(0L);
+            }
+            System.err.println("CONTROL_CODE_BURST state=stopped fps_target=" + controlCodeRequestFps);
+            wakeFrameLoop(frameWaitLock);
           } else if (
             cmd.startsWith("control_code_visual_probe:") ||
+            cmd.startsWith("control_code_request_visual_probe:") ||
+            cmd.startsWith("control_code_submit_visual_probe:") ||
             cmd.startsWith("control_code_cleanup_visual_probe:")
           ) {
             int separator = cmd.lastIndexOf(':');
@@ -280,10 +317,14 @@ public final class TicketRootHardwareH264CaptureMain {
               continue;
             }
             boolean cleanup = cmd.startsWith("control_code_cleanup_visual_probe:");
+            boolean submitLayout = cmd.startsWith("control_code_submit_visual_probe:");
+            boolean requestCadence = cmd.startsWith("control_code_request_visual_probe:") || submitLayout;
             controlCodeVisualProbeRequest.set(new ControlCodeVisualProbeRequest(
               probeId,
-              cleanup ? "control_code_cleanup" : "control_code_after_ok",
+              cleanup ? "control_code_cleanup" : (submitLayout ? "control_code_submit_layout" : "control_code_after_ok"),
               cleanup,
+              submitLayout,
+              requestCadence ? controlCodeRequestFps : startupFps,
               SystemClock.elapsedRealtime() + CONTROL_CODE_VISUAL_PROBE_MILLIS
             ));
             syncFrameRequested.set(true);
@@ -303,19 +344,30 @@ public final class TicketRootHardwareH264CaptureMain {
     final long id;
     final String reason;
     final boolean cleanup;
+    final boolean submitLayout;
+    final int targetFps;
     final AtomicLong untilMillis;
     final AtomicLong lastReportMillis = new AtomicLong(0L);
     final AtomicBoolean generated = new AtomicBoolean(false);
 
-    ControlCodeVisualProbeRequest(long id, String reason, boolean cleanup, long untilMillis) {
+    ControlCodeVisualProbeRequest(
+      long id,
+      String reason,
+      boolean cleanup,
+      boolean submitLayout,
+      int targetFps,
+      long untilMillis
+    ) {
       this.id = id;
       this.reason = reason;
       this.cleanup = cleanup;
+      this.submitLayout = submitLayout;
+      this.targetFps = Math.max(1, targetFps);
       this.untilMillis = new AtomicLong(untilMillis);
     }
 
     static ControlCodeVisualProbeRequest idle() {
-      return new ControlCodeVisualProbeRequest(0L, "idle", false, 0L);
+      return new ControlCodeVisualProbeRequest(0L, "idle", false, false, 1, 0L);
     }
   }
 
@@ -518,7 +570,12 @@ public final class TicketRootHardwareH264CaptureMain {
     }
   }
 
-  private static String classifyControlCodeVisualState(Bitmap source, Rect sourceCrop, boolean cleanupProbe) {
+  private static String classifyControlCodeVisualState(
+    Bitmap source,
+    Rect sourceCrop,
+    boolean cleanupProbe,
+    boolean submitLayoutProbe
+  ) {
     Bitmap readableSource = source;
     boolean copiedSource = false;
     Bitmap probe = Bitmap.createBitmap(
@@ -552,6 +609,9 @@ public final class TicketRootHardwareH264CaptureMain {
         TicketControlCodeVisualClassifier.SAMPLE_WIDTH,
         TicketControlCodeVisualClassifier.SAMPLE_HEIGHT
       );
+      if (submitLayoutProbe) {
+        return TicketControlCodeVisualClassifier.classifySubmitLayout(pixels);
+      }
       return cleanupProbe
         ? TicketControlCodeVisualClassifier.classifyForCleanup(pixels)
         : TicketControlCodeVisualClassifier.classify(pixels);

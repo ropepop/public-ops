@@ -31,6 +31,7 @@ object TicketScreenConfig {
   const val ROOT_HARDWARE_H264_FPS = 1
   const val ROOT_HARDWARE_H264_STEADY_FPS = 1
   const val ROOT_HARDWARE_H264_STARTUP_FPS = 5
+  const val ROOT_HARDWARE_H264_CONTROL_CODE_REQUEST_FPS = 4
   const val ROOT_HARDWARE_H264_STARTUP_FRAMES = 3
   const val ROOT_HARDWARE_H264_BURST_HOLD_MILLIS = 0L
   const val ROOT_HARDWARE_H264_BITRATE = 1_200_000
@@ -337,6 +338,10 @@ data class TicketHardwareH264Health(
   val fps: Int? = null,
   val steadyFpsTarget: Int? = null,
   val burstFpsTarget: Int? = null,
+  val controlCodeRequestFpsTarget: Int? = null,
+  val controlCodeBurstActive: Boolean = false,
+  val controlCodeBurstState: String = "idle",
+  val lastControlCodeBurstAgoMillis: Long? = null,
   val intervalMode: String = "",
   val currentIntervalMillis: Long? = null,
   val colorCorrection: String = TicketScreenConfig.ROOT_HARDWARE_H264_COLOR_CORRECTION,

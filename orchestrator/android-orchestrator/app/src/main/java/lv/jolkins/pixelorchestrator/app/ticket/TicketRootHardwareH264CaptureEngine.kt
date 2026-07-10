@@ -82,6 +82,9 @@ class TicketRootHardwareH264CaptureEngine(
   @Volatile private var lastControlCodeVisualProbeReason = ""
   @Volatile private var lastControlCodeVisualProbeId = 0L
   @Volatile private var lastControlCodeVisualProbeAtMillis = 0L
+  @Volatile private var controlCodeBurstActive = false
+  @Volatile private var controlCodeBurstState = "idle"
+  @Volatile private var lastControlCodeBurstAtMillis = 0L
   @Volatile private var encoderProcessCount = 0
   @Volatile private var staleCaptureProcessCount = 0
   @Volatile private var lastCaptureCleanupResult = "not_run"
@@ -255,8 +258,20 @@ class TicketRootHardwareH264CaptureEngine(
   fun requestControlCodeVisualProbe(reason: String): Long? =
     requestControlCodeVisualProbe("control_code_visual_probe", reason)
 
+  fun requestControlCodeRequestVisualProbe(reason: String): Long? =
+    requestControlCodeVisualProbe("control_code_request_visual_probe", reason)
+
+  fun requestControlCodeSubmitVisualProbe(reason: String): Long? =
+    requestControlCodeVisualProbe("control_code_submit_visual_probe", reason)
+
   fun requestControlCodeCleanupVisualProbe(reason: String): Long? =
     requestControlCodeVisualProbe("control_code_cleanup_visual_probe", reason)
+
+  fun startControlCodeRequestBurst(reason: String): Boolean =
+    writeHardwareCommand("control_code_burst_start\n", "control_code_burst_start", reason)
+
+  fun stopControlCodeRequestBurst(reason: String): Boolean =
+    writeHardwareCommand("control_code_burst_stop\n", "control_code_burst_stop", reason)
 
   private fun requestControlCodeVisualProbe(command: String, reason: String): Long? {
     val probeId = controlCodeVisualProbeSequence.incrementAndGet()
@@ -352,6 +367,10 @@ class TicketRootHardwareH264CaptureEngine(
       burstFpsTarget = TicketScreenConfig.ROOT_HARDWARE_H264_STARTUP_FPS.takeIf {
         TicketScreenConfig.ROOT_HARDWARE_H264_STARTUP_FRAMES > 0
       },
+      controlCodeRequestFpsTarget = TicketScreenConfig.ROOT_HARDWARE_H264_CONTROL_CODE_REQUEST_FPS,
+      controlCodeBurstActive = controlCodeBurstActive,
+      controlCodeBurstState = controlCodeBurstState,
+      lastControlCodeBurstAgoMillis = ageMillis(lastControlCodeBurstAtMillis, nowMillis),
       intervalMode = hardwareIntervalMode(),
       currentIntervalMillis = hardwareFrameIntervalMillis(),
       colorCorrection = TicketScreenConfig.ROOT_HARDWARE_H264_COLOR_CORRECTION,
@@ -550,7 +569,7 @@ class TicketRootHardwareH264CaptureEngine(
   ): String {
     val cleanStartupFps = startupFps.coerceAtLeast(targetFps)
     val cleanStartupFrames = startupFrameCount.coerceAtLeast(0)
-    val commonArgs = "--source-width $sourceWidth --source-height $sourceHeight --width $width --height $height --crop-top-source ${TicketScreenConfig.TICKET_MEDIA_TOP_CROP_SOURCE_PIXELS} --fps $targetFps --startup-fps $cleanStartupFps --startup-frames $cleanStartupFrames --bitrate $targetBitrate --keyframe-interval-millis ${TicketScreenConfig.ROOT_HARDWARE_H264_KEYFRAME_INTERVAL_MILLIS}"
+    val commonArgs = "--source-width $sourceWidth --source-height $sourceHeight --width $width --height $height --crop-top-source ${TicketScreenConfig.TICKET_MEDIA_TOP_CROP_SOURCE_PIXELS} --fps $targetFps --startup-fps $cleanStartupFps --startup-frames $cleanStartupFrames --control-code-request-fps ${TicketScreenConfig.ROOT_HARDWARE_H264_CONTROL_CODE_REQUEST_FPS} --bitrate $targetBitrate --keyframe-interval-millis ${TicketScreenConfig.ROOT_HARDWARE_H264_KEYFRAME_INTERVAL_MILLIS}"
     return rootCaptureHelperCommand(commonArgs)
   }
 
@@ -626,6 +645,12 @@ class TicketRootHardwareH264CaptureEngine(
         lastControlCodeVisualProbeReason = fields["reason"].orEmpty()
         lastControlCodeVisualProbeAtMillis = SystemClock.elapsedRealtime()
       }
+      line.startsWith("CONTROL_CODE_BURST ") -> {
+        val fields = diagnosticFields(line)
+        controlCodeBurstState = fields["state"].orEmpty().ifBlank { "unknown" }
+        controlCodeBurstActive = controlCodeBurstState == "started"
+        lastControlCodeBurstAtMillis = SystemClock.elapsedRealtime()
+      }
     }
   }
 
@@ -655,16 +680,17 @@ class TicketRootHardwareH264CaptureEngine(
 
   private fun hardwareIntervalMode(): String {
     val request = activeStartRequest ?: desiredStartRequest ?: return ""
-    return if (request.startupFrameCount > 0 && frames < request.startupFrameCount) {
-      "startup_burst"
-    } else {
-      "fixed"
+    return when {
+      controlCodeBurstActive -> "control_code_request_burst"
+      request.startupFrameCount > 0 && frames < request.startupFrameCount -> "startup_burst"
+      else -> "fixed"
     }
   }
 
   private fun hardwareFrameIntervalMillis(): Long? {
     val request = activeStartRequest ?: desiredStartRequest
     val currentFps = when {
+      controlCodeBurstActive -> TicketScreenConfig.ROOT_HARDWARE_H264_CONTROL_CODE_REQUEST_FPS
       request != null && request.startupFrameCount > 0 && frames < request.startupFrameCount -> request.startupFps
       request != null -> request.targetFps
       else -> fps
@@ -716,6 +742,9 @@ class TicketRootHardwareH264CaptureEngine(
     estimatedBitrate = 0L
     bitrateWindowStartedAtMillis = 0L
     bitrateWindowBytes = 0L
+    controlCodeBurstActive = false
+    controlCodeBurstState = "idle"
+    lastControlCodeBurstAtMillis = 0L
   }
 
   private suspend fun reconcileStaleCaptureProcessesBeforeStart(): HardwareProcessCounts {

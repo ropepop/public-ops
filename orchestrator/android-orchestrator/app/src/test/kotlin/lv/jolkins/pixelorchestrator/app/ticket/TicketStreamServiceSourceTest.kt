@@ -113,6 +113,7 @@ class TicketStreamServiceSourceTest {
 
     assertTrue(config.contains("const val ROOT_HARDWARE_H264_STEADY_FPS = 1"))
     assertTrue(config.contains("const val ROOT_HARDWARE_H264_STARTUP_FPS = 5"))
+    assertTrue(config.contains("const val ROOT_HARDWARE_H264_CONTROL_CODE_REQUEST_FPS = 4"))
     assertTrue(config.contains("const val ROOT_HARDWARE_H264_STARTUP_FRAMES = 3"))
     assertTrue(start.contains("targetFps = TicketScreenConfig.ROOT_HARDWARE_H264_STEADY_FPS"))
     assertTrue(start.contains("startupFps = TicketScreenConfig.ROOT_HARDWARE_H264_STARTUP_FPS"))
@@ -130,7 +131,9 @@ class TicketStreamServiceSourceTest {
     assertTrue(helper.contains("AtomicBoolean syncFrameRequested = new AtomicBoolean(true);"))
     assertTrue(helper.contains("boolean controlCodeVisualProbeActive = started <= visualProbeRequest.untilMillis.get();"))
     assertTrue(helper.contains("startupFrames > 0 && sent < startupFrames"))
-    assertTrue(helper.contains(": (controlCodeVisualProbeActive ? startupFps : steadyFps);"))
+    assertTrue(helper.contains("controlCodeBurstActive"))
+    assertTrue(helper.contains("? controlCodeRequestFps"))
+    assertTrue(helper.contains("controlCodeVisualProbeActive ? visualProbeRequest.targetFps : steadyFps"))
     assertTrue(helper.contains("fps_target=\" + currentTargetFps"))
     assertFalse(config.contains("ROOT_HARDWARE_H264_BURST_HOLD_MILLIS = 5 * 60"))
   }
@@ -867,6 +870,7 @@ class TicketStreamServiceSourceTest {
     assertTrue(config.contains("const val ROOT_HARDWARE_H264_FPS = 1"))
     assertTrue(config.contains("const val ROOT_HARDWARE_H264_STEADY_FPS = 1"))
     assertTrue(config.contains("const val ROOT_HARDWARE_H264_STARTUP_FPS = 5"))
+    assertTrue(config.contains("const val ROOT_HARDWARE_H264_CONTROL_CODE_REQUEST_FPS = 4"))
     assertTrue(config.contains("const val ROOT_HARDWARE_H264_STARTUP_FRAMES = 3"))
     assertTrue(config.contains("const val ROOT_HARDWARE_H264_BURST_HOLD_MILLIS = 0L"))
     assertTrue(config.contains("const val ROOT_HARDWARE_H264_BITRATE = 1_200_000"))
@@ -896,13 +900,16 @@ class TicketStreamServiceSourceTest {
     assertFalse(helper.contains("AtomicLong burstUntilMillis"))
     assertTrue(helper.contains("boolean controlCodeVisualProbeActive = started <= visualProbeRequest.untilMillis.get();"))
     assertTrue(helper.contains("startupFrames > 0 && sent < startupFrames"))
-    assertTrue(helper.contains(": (controlCodeVisualProbeActive ? startupFps : steadyFps);"))
+    assertTrue(helper.contains("controlCodeBurstActive"))
+    assertTrue(helper.contains("controlCodeVisualProbeActive ? visualProbeRequest.targetFps : steadyFps"))
     assertTrue(helper.contains("fps_target="))
     assertFalse(helper.contains("cmd.equals(\"burst\")"))
     assertFalse(helper.contains("extendBurst("))
     assertTrue(engine.contains("fields[\"fps_target\"]"))
     assertTrue(engine.contains("steadyFpsTarget = TicketScreenConfig.ROOT_HARDWARE_H264_STEADY_FPS"))
     assertTrue(engine.contains("burstFpsTarget = TicketScreenConfig.ROOT_HARDWARE_H264_STARTUP_FPS.takeIf"))
+    assertTrue(engine.contains("controlCodeRequestFpsTarget = TicketScreenConfig.ROOT_HARDWARE_H264_CONTROL_CODE_REQUEST_FPS"))
+    assertTrue(engine.contains("controlCodeBurstActive = controlCodeBurstActive"))
     assertTrue(engine.contains("intervalMode = hardwareIntervalMode()"))
     assertTrue(engine.contains("currentIntervalMillis = hardwareFrameIntervalMillis()"))
     assertTrue(engine.contains("\"startup_burst\""))
@@ -1777,7 +1784,7 @@ class TicketStreamServiceSourceTest {
     assertTrue(waitForResult.contains("control_code_submit_still_open"))
     assertTrue(waitForResult.contains("control_code_not_generated"))
     assertFalse(waitForResult.contains("requestControlCodeVisualProbe(\"control_code_after_ok_visual\")"))
-    assertTrue(waitForResult.contains("requestControlCodeVisualProbe(\"control_code_after_ok_visual_state\")"))
+    assertTrue(waitForResult.contains("requestControlCodeRequestVisualProbe(\"control_code_after_ok_visual_state\")"))
     assertTrue(waitForResult.contains("recentControlCodeVisualProbeAfter(expectedProbeId, visualProbeStartedAtMillis)"))
     assertTrue(source.contains("CONTROL_CODE_MARKER_RESULT_HIERARCHY"))
     assertTrue(source.contains("CONTROL_CODE_FAST_RESULT_ROOT_DUMP_TIMEOUT_MILLIS = 8_000L"))
@@ -1810,7 +1817,7 @@ class TicketStreamServiceSourceTest {
     assertFalse("fast digit entry should not use accessibility as the primary route", fastEnter.contains("setTextInFirstEditableInput("))
     val fastSubmit = source.substringBetween("private suspend fun tapControlCodeSubmitFastForRequest", "private suspend fun waitForGeneratedControlCodeResultAfterSubmit")
     assertTrue(fastSubmit.contains("input tap ${'$'}{submit.x} ${'$'}{submit.y}"))
-    assertTrue(fastSubmit.contains("val submit = resolveControlCodeSubmitAfterDigitsFastForRequest(transaction, phases)"))
+    assertTrue(fastSubmit.contains("val submit = resolveControlCodeSubmitAfterDigitsFastForRequest("))
     assertTrue(fastSubmit.contains("control_code_submit_target"))
     assertTrue(fastSubmit.contains("ok_tap_target_source_popup_transaction"))
     assertFalse("fast submit must not require a fresh root dump after the popup transaction was built", fastSubmit.contains("resolveRootConfirmedControlCodeSubmitTargetForRequest(phases)"))
@@ -1939,9 +1946,9 @@ class TicketStreamServiceSourceTest {
     assertTrue("digits should be typed before delegating the OK tap", combined.indexOf("input keyevent ${'$'}digitKeyEvents") < combined.indexOf("tapControlCodeSubmitFastForRequest("))
     assertTrue(submit.contains("control_code_request_submit_button_fast"))
     assertTrue(submit.contains("input tap ${'$'}{submit.x} ${'$'}{submit.y}"))
-    assertTrue(submit.contains("resolveControlCodeSubmitAfterDigitsFastForRequest(transaction, phases)"))
+    assertTrue(submit.contains("resolveControlCodeSubmitAfterDigitsFastForRequest("))
     assertTrue(submit.contains("markControlCodeRequestPhase(phases, \"ok_tapped\", requestStartedAtMillis)"))
-    assertTrue("the current popup target must be resolved before the one OK tap", submit.indexOf("resolveControlCodeSubmitAfterDigitsFastForRequest(transaction, phases)") < submit.indexOf("input tap ${'$'}{submit.x} ${'$'}{submit.y}"))
+    assertTrue("the current popup target must be resolved before the one OK tap", submit.indexOf("resolveControlCodeSubmitAfterDigitsFastForRequest(") < submit.indexOf("input tap ${'$'}{submit.x} ${'$'}{submit.y}"))
     assertFalse("combined input/submit macro must not use accessibility", combined.contains("PhoneAutomationServiceBridge.clickSelectors("))
     assertFalse("submit must use one coordinate tap, not a blind double tap", submit.contains("sleep 0.12"))
   }
@@ -1958,6 +1965,7 @@ class TicketStreamServiceSourceTest {
         fastFlow.indexOf("openControlCodePopupFastForRequest(phases, requestStartedAtMillis)")
     )
     assertTrue(immediate.contains("control_code_request_open_type_fast"))
+    assertTrue(immediate.contains("announceReady = false"))
     assertTrue(immediate.contains("ticket_macro_input_tap ${'$'}{action.x} ${'$'}{action.y}"))
     assertTrue(immediate.contains("ticket_macro_input_tap ${'$'}{transaction.input.x} ${'$'}{transaction.input.y}"))
     assertTrue(immediate.contains("val digitKeyEvents = controlCodeDigitKeyEvents(digits)"))
@@ -1974,6 +1982,54 @@ class TicketStreamServiceSourceTest {
     assertFalse("freshly opened popup should not spend normal-path time moving the cursor before first digit", immediate.contains("KEYCODE_MOVE_END"))
     assertFalse("fast macro should not spawn per-tap brightness bursts inside the already-clamped root command", immediate.contains("ticket_macro_start_panel_burst"))
     assertFalse("normal immediate path must not send an OK tap before fresh popup resolution", immediate.contains("detail=ok_tap_sent"))
+    assertFalse(
+      "popup_ready must not be published before the open/type command has actually run",
+      immediate.substringBefore("val typed = measureInputPhase").contains("markControlCodeRequestPhase(phases, \"popup_ready\"")
+    )
+    val immediateFallback = source.substringBetween(
+      "private suspend fun openControlCodePopupImmediateForRequest(",
+      "private suspend fun openControlCodePopupFromVerifiedStateFastForRequest("
+    )
+    val verifiedFallback = source.substringBetween(
+      "private suspend fun openControlCodePopupFromVerifiedStateFastForRequest(",
+      "private suspend fun resolveControlCodeHierarchyForFastRequest("
+    )
+    assertTrue(immediateFallback.contains("announceReady = false"))
+    assertTrue(verifiedFallback.contains("announceReady = false"))
+  }
+
+  @Test
+  fun controlCodeCaptureUsesBoundedFourFpsFromDispatchUntilBrowserFreeze() {
+    val source = ticketStreamServiceSource()
+    val config = ticketScreenConfigSource()
+    val generate = source.substringBetween(
+      "private suspend fun handleGenerateControlCode(",
+      "private suspend fun handleGenerateRigasSatiksmeMonthlyTicketQr("
+    )
+    val captureAck = source.substringBetween(
+      "private fun handleControlCodeBrowserCapture(",
+      "private suspend fun waitForControlCodeBrowserCapture("
+    )
+    val captureWait = source.substringBetween(
+      "private suspend fun waitForControlCodeBrowserCapture(",
+      "private suspend fun handleGenerateRigasSatiksmeMonthlyTicketQr("
+    )
+    val marker = source.substringBetween(
+      "private fun markerFirstControlCodeFrameWatermarkForBrowser(",
+      "private suspend fun captureGeneratedControlCodeImageBytes("
+    )
+
+    assertTrue(config.contains("const val ROOT_HARDWARE_H264_CONTROL_CODE_REQUEST_FPS = 4"))
+    assertTrue(generate.contains("startControlCodeRequestBurst("))
+    assertTrue(generate.indexOf("startControlCodeRequestBurst(") < generate.indexOf("runFastControlCodeDeliveryForRequest("))
+    assertTrue(generate.contains("stopControlCodeRequestBurst(\"control_code_request_finally\")"))
+    assertFalse(
+      "the asynchronous acknowledgement handler must not be able to stop a newer request's burst",
+      captureAck.contains("stopControlCodeRequestBurst(")
+    )
+    assertTrue(captureWait.contains("stopControlCodeRequestBurst(\"browser_capture_acknowledged\")"))
+    assertTrue(marker.contains("requestControlCodeRequestVisualProbe("))
+    assertTrue(marker.indexOf("requestControlCodeRequestVisualProbe(") < marker.indexOf("requestFreshControlCodeFrameWatermark(reason)"))
   }
 
   @Test
@@ -2070,11 +2126,18 @@ class TicketStreamServiceSourceTest {
     assertTrue(transactionBuilder.contains("keyboardOpenSubmit"))
     assertTrue(transactionBuilder.contains("fallbackControlCodeKeyboardOpenSubmitAction()"))
     assertTrue(fastEnter.contains("transaction.input"))
-    assertTrue(fastSubmit.contains("resolveControlCodeSubmitAfterDigitsFastForRequest(transaction, phases)"))
+    assertTrue(fastSubmit.contains("resolveControlCodeSubmitAfterDigitsFastForRequest("))
     assertTrue(fastSubmit.contains("control_code_submit_current_popup_target"))
-    assertTrue("after typing, OK tap should re-read the visible popup when possible", resolver.contains("controlCodeRequestRootHierarchy(phases, \"submit_after_digits_root\""))
-    assertTrue("after typing, OK tap should prefer the current visible popup submit target", resolver.contains("current.preKeyboardSubmit"))
-    assertTrue("after typing, OK tap should use keyboard-open geometry only when the live popup read is unavailable", resolver.contains("return transaction.keyboardOpenSubmit"))
+    assertTrue("after typing, OK tap should first require two correlated keyboard-ready visual samples", resolver.contains("waitForKeyboardReadyControlCodeSubmitVisualProof(phases)"))
+    assertTrue(resolver.contains("TicketControlCodeSubmitVisualProof()"))
+    assertTrue(resolver.contains("requestControlCodeSubmitVisualProbe("))
+    assertTrue(resolver.contains("CONTROL_CODE_SUBMIT_VISUAL_REQUIRED_SAMPLES"))
+    assertTrue("after typing, the slow root read must remain only as visual-proof fallback", resolver.indexOf("waitForKeyboardReadyControlCodeSubmitVisualProof(phases)") < resolver.indexOf("controlCodeRequestRootHierarchy(phases, \"submit_after_digits_root\""))
+    assertTrue("after typing, root fallback should still prefer a current visible popup submit target", resolver.contains("current.preKeyboardSubmit"))
+    assertTrue("the proven keyboard-ready popup should use keyboard-open geometry", resolver.contains("return transaction.keyboardOpenSubmit"))
+    assertTrue("submit must fail closed when neither visual nor root proof exists", resolver.contains("return null"))
+    assertTrue(fastSubmit.contains("control_code_submit_target_unproved"))
+    assertTrue("the OK tap should use the short control-code panel clamp", fastSubmit.contains("postMillis = CONTROL_CODE_FAST_PANEL_SLEEP_CLAMP_POST_MILLIS"))
     assertFalse("after typing, OK tap must not reuse the old one-shot target field", fastSubmit.contains("val submit = targets.submit"))
     assertFalse("after typing, OK tap must not spend time on an impossible sub-second root dump", source.contains("CONTROL_CODE_CURRENT_SUBMIT_ROOT_DUMP_TIMEOUT_MILLIS"))
     assertTrue("digits must be typed before delegating final OK resolution", combinedSubmit.indexOf("input keyevent ${'$'}digitKeyEvents") < combinedSubmit.indexOf("tapControlCodeSubmitFastForRequest(transaction, digits, phases, requestStartedAtMillis)"))
@@ -2139,7 +2202,7 @@ class TicketStreamServiceSourceTest {
     assertTrue("post-submit result proof must poll immediately unless a nonzero settle is configured", preRootWait.contains("if (CONTROL_CODE_POST_SUBMIT_FRAME_SETTLE_MILLIS > 0L)"))
     assertTrue(source.contains("CONTROL_CODE_POST_SUBMIT_FRAME_SETTLE_MILLIS = 0L"))
     assertTrue("post-submit success must wait for the strict phone-side visual state proof", wait.contains("wait_result_phone_visual_generated_state"))
-    assertTrue("post-submit proof must actively ask the H.264 helper for a visual state", wait.contains("requestControlCodeVisualProbe(\"control_code_after_ok_visual_state\")"))
+    assertTrue("post-submit proof must actively ask the 4 FPS H.264 request path for a visual state", wait.contains("requestControlCodeRequestVisualProbe(\"control_code_after_ok_visual_state\")"))
     assertTrue("a failed visual-probe write must fall through to terminal root diagnosis", wait.contains("if (visualProbeId == null)"))
     assertTrue(wait.contains("control_code_visual_probe_unavailable"))
     assertTrue("post-submit proof must read the matching fresh visual state returned by the H.264 helper", wait.contains("recentControlCodeVisualProbeAfter(expectedProbeId, visualProbeStartedAtMillis)"))
@@ -2363,7 +2426,7 @@ class TicketStreamServiceSourceTest {
     assertTrue(source.contains("CONTROL_CODE_POST_SUBMIT_FRAME_SETTLE_MILLIS = 0L"))
     assertTrue(wait.contains("visualProbeStartedAtMillis"))
     assertFalse(wait.contains("requestControlCodeVisualProbe(\"control_code_after_ok_visual\")"))
-    assertTrue(wait.contains("requestControlCodeVisualProbe(\"control_code_after_ok_visual_state\")"))
+    assertTrue(wait.contains("requestControlCodeRequestVisualProbe(\"control_code_after_ok_visual_state\")"))
     assertTrue(wait.contains("recentControlCodeVisualProbeAfter(expectedProbeId, visualProbeStartedAtMillis)"))
     assertFalse(wait.contains("control_code_request_result_detected_by_post_ok_visual"))
     assertTrue(wait.contains("control_code_request_phone_visual_root_confirmed_after_submit"))
@@ -2414,6 +2477,10 @@ class TicketStreamServiceSourceTest {
     assertTrue(helper.contains("if (cmd.equals(\"keyframe\"))"))
     assertTrue(helper.contains("syncFrameRequested.set(true)"))
     assertTrue(helper.contains("wakeFrameLoop(frameWaitLock)"))
+    assertTrue(helper.contains("cmd.equals(\"control_code_burst_start\")"))
+    assertTrue(helper.contains("cmd.equals(\"control_code_burst_stop\")"))
+    assertTrue(helper.contains("CONTROL_CODE_REQUEST_BURST_MAX_MILLIS = 20_000L"))
+    assertTrue(helper.contains("CONTROL_CODE_BURST state=expired"))
     assertFalse(helper.contains("cmd.equals(\"burst\")"))
     assertFalse(helper.contains("extendBurst("))
   }
@@ -2429,19 +2496,26 @@ class TicketStreamServiceSourceTest {
     val visualProbe = classifier.substringBetween("public static String classify", "private static boolean frameHasControlCodeInputPopup")
 
     assertTrue(engine.contains("fun requestControlCodeVisualProbe(reason: String): Long?"))
+    assertTrue(engine.contains("fun requestControlCodeRequestVisualProbe(reason: String): Long?"))
+    assertTrue(engine.contains("fun requestControlCodeSubmitVisualProbe(reason: String): Long?"))
     assertTrue(engine.contains("fun requestControlCodeCleanupVisualProbe(reason: String): Long?"))
+    assertTrue(engine.contains("fun startControlCodeRequestBurst(reason: String): Boolean"))
+    assertTrue(engine.contains("fun stopControlCodeRequestBurst(reason: String): Boolean"))
     assertTrue(engine.contains("writeHardwareCommand(\"${'$'}command:${'$'}probeId\\n\""))
     assertTrue(engine.contains("expectedProbeId: Long"))
     assertTrue(engine.contains("probeId != expectedProbeId"))
     assertTrue(engine.contains("line.startsWith(\"CONTROL_CODE_VISUAL \")"))
     assertTrue(engine.contains("lastControlCodeVisualProbeResult"))
     assertTrue(helper.contains("cmd.startsWith(\"control_code_visual_probe:\")"))
+    assertTrue(helper.contains("cmd.startsWith(\"control_code_request_visual_probe:\")"))
+    assertTrue(helper.contains("cmd.startsWith(\"control_code_submit_visual_probe:\")"))
     assertTrue(helper.contains("cmd.startsWith(\"control_code_cleanup_visual_probe:\")"))
     assertTrue(helper.contains("probe_id=\" + visualProbeRequest.id"))
     assertTrue(helper.contains("classifyControlCodeVisualState("))
     assertTrue(helper.contains("probe.getPixels("))
     assertTrue(helper.contains("TicketControlCodeVisualClassifier.classify(pixels)"))
     assertTrue(helper.contains("TicketControlCodeVisualClassifier.classifyForCleanup(pixels)"))
+    assertTrue(helper.contains("TicketControlCodeVisualClassifier.classifySubmitLayout(pixels)"))
     assertFalse("production thresholds must live in the JVM-testable classifier", helper.contains("redRatio >= 0.24"))
     assertFalse("the classifier must remain independent from Android", classifier.contains("android.graphics"))
     assertFalse("the classifier must consume sanitized pixels rather than Android bitmaps", classifier.contains("Bitmap"))

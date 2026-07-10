@@ -7996,6 +7996,9 @@ class TicketStreamService : Service() {
         pendingControlCodeBrowserCaptureAck?.takeIf { it.requestId == requestId }
       }
       if (ack != null) {
+        rootHardwareH264CaptureEngine.stopControlCodeRequestBurst("browser_capture_acknowledged")
+        markControlCodeRequestPhase(phases, "capture_burst_stopped", requestStartedAtMillis)
+        phases["capture_burst_duration"] = (nowMillis - requestStartedAtMillis).coerceAtLeast(0L)
         phases["browser_capture_ack_wait"] = (nowMillis - startedAtMillis).coerceAtLeast(0L)
         markControlCodeRequestPhase(phases, "browser_capture_ack_received", requestStartedAtMillis)
         recordTicketEvent(
@@ -8006,6 +8009,9 @@ class TicketStreamService : Service() {
       }
       if (nowMillis >= deadlineMillis) {
         val reason = "control_code_browser_capture_ack_timeout"
+        rootHardwareH264CaptureEngine.stopControlCodeRequestBurst(reason)
+        markControlCodeRequestPhase(phases, "capture_burst_stopped", requestStartedAtMillis)
+        phases["capture_burst_duration"] = (nowMillis - requestStartedAtMillis).coerceAtLeast(0L)
         phases["browser_capture_ack_wait"] = (nowMillis - startedAtMillis).coerceAtLeast(0L)
         markControlCodeRequestPhase(phases, "browser_capture_ack_timeout", requestStartedAtMillis)
         lastControlCodeBrowserCaptureReason = reason
@@ -8322,11 +8328,22 @@ class TicketStreamService : Service() {
     }
     var automationClaimed = false
     var deferredPrepareReason: String? = null
+    var controlCodeRequestBurstStarted = false
     try {
       automationClaimed = true
       claimControlCodeAutomationForRequest()
       val startedAtMillis = SystemClock.elapsedRealtime()
       val phases = linkedMapOf<String, Long>()
+      controlCodeRequestBurstStarted = rootHardwareH264CaptureEngine.startControlCodeRequestBurst(
+        "control_code_browser_dispatch"
+      )
+      if (controlCodeRequestBurstStarted) {
+        phases["capture_burst_started"] = 0L
+        recordTicketEvent(
+          "control_code_capture_burst_started",
+          "fps=${TicketScreenConfig.ROOT_HARDWARE_H264_CONTROL_CODE_REQUEST_FPS}"
+        )
+      }
       val fastReadyBeforeOwnership = !directSpacetimeRequest || controlCodeFastReadyForGenerate(cleanFastRevision)
       val recoveryBlockBeforeOwnership = if (directSpacetimeRequest && fastReadyBeforeOwnership) {
         null
@@ -8429,6 +8446,18 @@ class TicketStreamService : Service() {
             reason = inputGateReason
           } else {
             markControlCodeRequestPhase(phases, "request_gate_passed", startedAtMillis)
+            if (!controlCodeRequestBurstStarted) {
+              controlCodeRequestBurstStarted = rootHardwareH264CaptureEngine.startControlCodeRequestBurst(
+                "control_code_gate_ready"
+              )
+              if (controlCodeRequestBurstStarted) {
+                markControlCodeRequestPhase(phases, "capture_burst_started", startedAtMillis)
+                recordTicketEvent(
+                  "control_code_capture_burst_started",
+                  "fps=${TicketScreenConfig.ROOT_HARDWARE_H264_CONTROL_CODE_REQUEST_FPS} source=gate_ready"
+                )
+              }
+            }
             val delivery = runFastControlCodeDeliveryForRequest(cleanDigits, phases, startedAtMillis)
             ok = delivery.ok
             reason = delivery.reason
@@ -8639,6 +8668,9 @@ class TicketStreamService : Service() {
         lastControlCodeRequestPhases = phases.toMap()
       }
     } finally {
+      if (controlCodeRequestBurstStarted) {
+        rootHardwareH264CaptureEngine.stopControlCodeRequestBurst("control_code_request_finally")
+      }
       deferredPrepareReason?.let(::scheduleControlCodePrepare)
       if (automationClaimed) {
         releaseControlCodeAutomationForRequest()
@@ -9543,7 +9575,8 @@ class TicketStreamService : Service() {
       phases = phases,
       requestStartedAtMillis = requestStartedAtMillis,
       source = "immediate_open_type_submit_macro",
-      eventReason = "control_code_popup_transaction_ready_macro"
+      eventReason = "control_code_popup_transaction_ready_macro",
+      announceReady = false
     )
     val digitKeyEvents = controlCodeDigitKeyEvents(digits)
     val command = """
@@ -9705,7 +9738,8 @@ class TicketStreamService : Service() {
       phases = phases,
       requestStartedAtMillis = requestStartedAtMillis,
       source = "immediate_after_tap_settled_geometry",
-      eventReason = "control_code_popup_transaction_ready"
+      eventReason = "control_code_popup_transaction_ready",
+      announceReady = false
     )
   }
 
@@ -9843,7 +9877,8 @@ class TicketStreamService : Service() {
       phases = phases,
       requestStartedAtMillis = requestStartedAtMillis,
       source = "verified_after_tap_settled_geometry",
-      eventReason = "control_code_popup_transaction_ready_verified"
+      eventReason = "control_code_popup_transaction_ready_verified",
+      announceReady = false
     )
   }
 
@@ -9881,7 +9916,8 @@ class TicketStreamService : Service() {
     phases: MutableMap<String, Long>,
     requestStartedAtMillis: Long,
     source: String,
-    eventReason: String
+    eventReason: String,
+    announceReady: Boolean = true
   ): FastControlCodePopupTransaction {
     val (width, height) = currentDisplaySize()
     val preKeyboardSubmit = TicketViviPageAction(
@@ -9890,15 +9926,9 @@ class TicketStreamService : Service() {
       reason = "submit_control_code_popup_pre_keyboard_geometry"
     )
     val keyboardOpenSubmit = fallbackControlCodeKeyboardOpenSubmitAction()
-    controlCodePopupReadyUntilMillis = SystemClock.elapsedRealtime() + CONTROL_CODE_POPUP_READY_CACHE_MILLIS
-    recordInputGateDecision(allowed = true, reason = "control_code_popup_transaction_ready:$source")
-    markControlCodeRequestPhase(phases, "popup_ready", requestStartedAtMillis)
-    markControlCodeModeEntered("control_code_request_popup_transaction_$source")
-    sendTicketStateEvent(
-      ticketState = TICKET_PIXEL_STATE_CONTROL_POPUP,
-      reason = eventReason,
-      requestId = lastControlCodeRequestId.orEmpty()
-    )
+    if (announceReady) {
+      markOpenedControlCodePopupTransactionReady(phases, requestStartedAtMillis, source, eventReason)
+    }
     return FastControlCodePopupTransaction(
       input = TicketViviPageAction(
         x = (width * CONTROL_CODE_FAST_POPUP_INPUT_X_FRACTION).roundToInt(),
@@ -9910,6 +9940,23 @@ class TicketStreamService : Service() {
       inputSource = "deterministic_geometry:$source",
       preKeyboardSubmitSource = "deterministic_geometry:$source",
       keyboardOpenSubmitSource = "deterministic_keyboard_geometry:$source"
+    )
+  }
+
+  private fun markOpenedControlCodePopupTransactionReady(
+    phases: MutableMap<String, Long>,
+    requestStartedAtMillis: Long,
+    source: String,
+    eventReason: String
+  ) {
+    controlCodePopupReadyUntilMillis = SystemClock.elapsedRealtime() + CONTROL_CODE_POPUP_READY_CACHE_MILLIS
+    recordInputGateDecision(allowed = true, reason = "control_code_popup_transaction_ready:$source")
+    markControlCodeRequestPhase(phases, "popup_ready", requestStartedAtMillis)
+    markControlCodeModeEntered("control_code_request_popup_transaction_$source")
+    sendTicketStateEvent(
+      ticketState = TICKET_PIXEL_STATE_CONTROL_POPUP,
+      reason = eventReason,
+      requestId = lastControlCodeRequestId.orEmpty()
     )
   }
 
@@ -10070,12 +10117,24 @@ class TicketStreamService : Service() {
     requestStartedAtMillis: Long
   ): Boolean {
     var submitAttempted = false
-    val submit = resolveControlCodeSubmitAfterDigitsFastForRequest(transaction, phases)
+    val submit = resolveControlCodeSubmitAfterDigitsFastForRequest(
+      transaction,
+      phases,
+      requestStartedAtMillis
+    ) ?: run {
+      recordInputGateDecision(allowed = false, reason = "control_code_submit_target_unproved")
+      recordTicketEvent("control_code_submit_target_missing", "visual_and_root_proof_unavailable")
+      return false
+    }
     phases["ok_tap_target_source_popup_transaction"] = 1L
     recordTicketEvent("control_code_submit_current_popup_target", submit.reason)
     recordTicketEvent("control_code_submit_target", submit.reason)
     val tap = measureInputPhase(phases, "submit_digits_fast") {
-      runFastNonTouchInput("input tap ${submit.x} ${submit.y}", "control_code_request_submit_button_fast")
+      runFastNonTouchInput(
+        "input tap ${submit.x} ${submit.y}",
+        "control_code_request_submit_button_fast",
+        postMillis = CONTROL_CODE_FAST_PANEL_SLEEP_CLAMP_POST_MILLIS
+      )
     }
     if (tap.ok) {
       submitAttempted = true
@@ -10091,11 +10150,32 @@ class TicketStreamService : Service() {
 
   private suspend fun resolveControlCodeSubmitAfterDigitsFastForRequest(
     transaction: FastControlCodePopupTransaction,
-    phases: MutableMap<String, Long>
-  ): TicketViviPageAction {
+    phases: MutableMap<String, Long>,
+    requestStartedAtMillis: Long
+  ): TicketViviPageAction? {
+    if (waitForKeyboardReadyControlCodeSubmitVisualProof(phases)) {
+      markOpenedControlCodePopupTransactionReady(
+        phases = phases,
+        requestStartedAtMillis = requestStartedAtMillis,
+        source = "keyboard_visual_after_digits",
+        eventReason = "control_code_popup_keyboard_visual_ready"
+      )
+      phases["ok_tap_target_source_keyboard_visual"] = 1L
+      recordTicketEvent(
+        "control_code_submit_target_source",
+        "keyboard_visual_after_digits input=${transaction.inputSource} keyboard=${transaction.keyboardOpenSubmitSource}"
+      )
+      return transaction.keyboardOpenSubmit
+    }
     val current = controlCodeRequestRootHierarchy(phases, "submit_after_digits_root")
       ?.let { hierarchy -> controlCodeFastTargetsForHierarchy(hierarchy) }
     if (current != null) {
+      markOpenedControlCodePopupTransactionReady(
+        phases = phases,
+        requestStartedAtMillis = requestStartedAtMillis,
+        source = "root_after_digits",
+        eventReason = "control_code_popup_root_ready_after_digits"
+      )
       phases["ok_tap_target_source_current_popup_geometry"] = 1L
       recordTicketEvent(
         "control_code_submit_target_source",
@@ -10103,12 +10183,53 @@ class TicketStreamService : Service() {
       )
       return current.preKeyboardSubmit
     }
-    phases["ok_tap_target_source_keyboard_geometry"] = 1L
     recordTicketEvent(
-      "control_code_submit_target_source",
-      "keyboard_geometry_after_digits_root_unavailable input=${transaction.inputSource} pre=${transaction.preKeyboardSubmitSource} keyboard=${transaction.keyboardOpenSubmitSource}"
+      "control_code_submit_target_unproved",
+      "visual_and_root_proof_unavailable input=${transaction.inputSource} pre=${transaction.preKeyboardSubmitSource} keyboard=${transaction.keyboardOpenSubmitSource}"
     )
-    return transaction.keyboardOpenSubmit
+    return null
+  }
+
+  private suspend fun waitForKeyboardReadyControlCodeSubmitVisualProof(
+    phases: MutableMap<String, Long>
+  ): Boolean {
+    val startedAtMillis = SystemClock.elapsedRealtime()
+    val proof = TicketControlCodeSubmitVisualProof()
+    repeat(CONTROL_CODE_SUBMIT_VISUAL_REQUIRED_SAMPLES) { sampleIndex ->
+      val probeStartedAtMillis = SystemClock.elapsedRealtime()
+      val probeId = rootHardwareH264CaptureEngine.requestControlCodeSubmitVisualProbe(
+        "control_code_submit_layout_${sampleIndex + 1}"
+      ) ?: run {
+        phases["submit_after_digits_visual"] = SystemClock.elapsedRealtime() - startedAtMillis
+        recordTicketEvent("control_code_submit_visual_fallback", "probe_unavailable")
+        return false
+      }
+      val sample = waitForFreshControlCodeVisualProbe(
+        probeStartedAtMillis,
+        probeId,
+        CONTROL_CODE_SUBMIT_VISUAL_PROBE_WAIT_MILLIS
+      )
+      val ready = sample?.let { proof.observe(it.probeId, it.result) } == true
+      if (ready) {
+        phases["submit_after_digits_visual"] = SystemClock.elapsedRealtime() - startedAtMillis
+        recordTicketEvent(
+          "control_code_submit_visual_ready",
+          "samples=$CONTROL_CODE_SUBMIT_VISUAL_REQUIRED_SAMPLES"
+        )
+        return true
+      }
+      if (sample?.result != TicketControlCodeVisualClassifier.CONTROL_POPUP_KEYBOARD_READY) {
+        phases["submit_after_digits_visual"] = SystemClock.elapsedRealtime() - startedAtMillis
+        recordTicketEvent(
+          "control_code_submit_visual_fallback",
+          "sample=${sampleIndex + 1} result=${sample?.result ?: "timeout"}"
+        )
+        return false
+      }
+      delay(CONTROL_CODE_SUBMIT_VISUAL_SAMPLE_GAP_MILLIS)
+    }
+    phases["submit_after_digits_visual"] = SystemClock.elapsedRealtime() - startedAtMillis
+    return false
   }
 
   private suspend fun waitForGeneratedControlCodeResultAfterSubmit(
@@ -10136,7 +10257,7 @@ class TicketStreamService : Service() {
     while (SystemClock.elapsedRealtime() < deadlineAtMillis) {
       val visualProbeStartedAtMillis = SystemClock.elapsedRealtime()
       val visualProbeId = rootHardwareH264CaptureEngine
-        .requestControlCodeVisualProbe("control_code_after_ok_visual_state")
+        .requestControlCodeRequestVisualProbe("control_code_after_ok_visual_state")
       if (visualProbeId == null) {
         lastObservedState = "probe_unavailable"
         phases["control_code_visual_probe_unavailable"] = SystemClock.elapsedRealtime() - startedAtMillis
@@ -10374,6 +10495,9 @@ class TicketStreamService : Service() {
     phases: MutableMap<String, Long>,
     requestStartedAtMillis: Long
   ): Pair<Long, Long> {
+    rootHardwareH264CaptureEngine.requestControlCodeRequestVisualProbe(
+      "control_code_browser_marker"
+    )
     val watermark = requestFreshControlCodeFrameWatermark(reason)
     phases["wait_result_browser_frame"] = 0L
     markControlCodeRequestPhase(phases, "result_marker_frame_requested", requestStartedAtMillis)
@@ -13762,7 +13886,7 @@ class TicketStreamService : Service() {
     private const val TICKET_SPACETIME_CRITICAL_MESSAGE_TTL_MILLIS = 5 * 60_000L
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
-    const val SERVER_VERSION = "ticket-stream-2026-07-10-inline-result-proof-v249"
+    const val SERVER_VERSION = "ticket-stream-2026-07-10-four-fps-fast-submit-v250"
     private const val CONTROL_CODE_MARKER_RESULT_HIERARCHY = "__marker_control_code_result__"
     private const val FRAME_ENVELOPE_VERSION = "tsf2"
     private const val FRAME_ENVELOPE_MAGIC = 0x54534632
@@ -13931,6 +14055,9 @@ class TicketStreamService : Service() {
     private const val CONTROL_CODE_VISUAL_STATE_POLL_MILLIS = 40L
     private const val CONTROL_CODE_VISUAL_STATE_RETRY_MILLIS = 50L
     private const val CONTROL_CODE_DIGITS_TYPED_SUBMIT_SETTLE_MILLIS = 40L
+    private const val CONTROL_CODE_SUBMIT_VISUAL_REQUIRED_SAMPLES = 2
+    private const val CONTROL_CODE_SUBMIT_VISUAL_PROBE_WAIT_MILLIS = 350L
+    private const val CONTROL_CODE_SUBMIT_VISUAL_SAMPLE_GAP_MILLIS = 250L
     private const val CONTROL_CODE_FAST_POLL_MILLIS = 90L
     private const val CONTROL_CODE_FAST_BUTTON_X_FRACTION = 0.23f
     private const val CONTROL_CODE_FAST_BUTTON_Y_FRACTION = 0.136f

@@ -58,6 +58,23 @@ class TicketControlCodeVisualClassifierTest {
     frame.fill(left = 31, top = 24, right = 42, bottom = 29, color = ORANGE)
 
     assertEquals(TicketControlCodeVisualClassifier.CONTROL_POPUP, classify(frame))
+    assertEquals(
+      TicketControlCodeVisualClassifier.CONTROL_POPUP_KEYBOARD_READY,
+      TicketControlCodeVisualClassifier.classifySubmitLayout(frame.pixels)
+    )
+  }
+
+  @Test
+  fun ordinaryPopupCannotAuthorizeKeyboardSubmitGeometry() {
+    val frame = rawTicketFrame()
+    frame.fill(left = 8, top = 30, right = 40, bottom = 45, color = LIGHT)
+    frame.fill(left = 31, top = 39, right = 42, bottom = 44, color = ORANGE)
+
+    assertEquals(TicketControlCodeVisualClassifier.CONTROL_POPUP, classify(frame))
+    assertEquals(
+      TicketControlCodeVisualClassifier.UNKNOWN,
+      TicketControlCodeVisualClassifier.classifySubmitLayout(frame.pixels)
+    )
   }
 
   @Test
@@ -96,6 +113,10 @@ class TicketControlCodeVisualClassifierTest {
   @Test
   fun malformedProbeStaysUnknown() {
     assertEquals(TicketControlCodeVisualClassifier.UNKNOWN, TicketControlCodeVisualClassifier.classify(IntArray(1)))
+    assertEquals(
+      TicketControlCodeVisualClassifier.UNKNOWN,
+      TicketControlCodeVisualClassifier.classifySubmitLayout(IntArray(1))
+    )
   }
 
   private fun classify(frame: SanitizedFrame): String = TicketControlCodeVisualClassifier.classify(frame.pixels)

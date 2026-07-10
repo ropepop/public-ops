@@ -11,6 +11,7 @@ public final class TicketControlCodeVisualClassifier {
   public static final int SAMPLE_HEIGHT = 72;
 
   public static final String CONTROL_POPUP = "control_popup";
+  public static final String CONTROL_POPUP_KEYBOARD_READY = "control_popup_keyboard_ready";
   public static final String GENERATED = "generated";
   public static final String RAW_TICKET = "raw_ticket";
   public static final String UNKNOWN = "unknown";
@@ -56,6 +57,20 @@ public final class TicketControlCodeVisualClassifier {
     return UNKNOWN;
   }
 
+  /**
+   * Proves that the keyboard-shifted popup and its orange submit button are both visible.
+   * This is intentionally stricter than ordinary popup classification because it authorizes
+   * the deterministic keyboard-open submit coordinate.
+   */
+  public static String classifySubmitLayout(int[] pixels) {
+    if (pixels == null || pixels.length != SAMPLE_WIDTH * SAMPLE_HEIGHT) {
+      return UNKNOWN;
+    }
+    return frameHasKeyboardReadyControlCodePopup(pixels)
+      ? CONTROL_POPUP_KEYBOARD_READY
+      : UNKNOWN;
+  }
+
   private static boolean frameHasControlCodeInputPopup(int[] pixels) {
     VisualStats dialog = visualStats(pixels, 8, 30, 40, 45);
     VisualStats inputLine = visualStats(pixels, 13, 38, 36, 41);
@@ -75,6 +90,15 @@ public final class TicketControlCodeVisualClassifier {
       shiftedInputLine.contrast >= 22.0;
     return (dialogVisible && (frameHasControlCodePopupOrangeOkButton(pixels) || inputLineVisible)) ||
       (shiftedDialogVisible && (frameHasShiftedControlCodePopupOrangeOkButton(pixels) || shiftedInputLineVisible));
+  }
+
+  private static boolean frameHasKeyboardReadyControlCodePopup(int[] pixels) {
+    VisualStats shiftedDialog = visualStats(pixels, 8, 16, 40, 30);
+    boolean shiftedDialogVisible = shiftedDialog.mean >= 125.0 &&
+      shiftedDialog.lightRatio >= 0.46 &&
+      shiftedDialog.darkRatio <= 0.28 &&
+      shiftedDialog.contrast <= 95.0;
+    return shiftedDialogVisible && frameHasShiftedControlCodePopupOrangeOkButton(pixels);
   }
 
   private static boolean frameHasControlCodePopupOrangeOkButton(int[] pixels) {
