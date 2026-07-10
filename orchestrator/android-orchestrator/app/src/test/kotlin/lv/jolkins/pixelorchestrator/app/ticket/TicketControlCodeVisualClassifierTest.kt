@@ -15,6 +15,16 @@ class TicketControlCodeVisualClassifierTest {
   }
 
   @Test
+  fun cleanupIgnoresSharedHeaderAndRecognizesRawTicket() {
+    val frame = rawTicketFrame()
+    frame.fill(left = 0, top = 0, right = 48, bottom = 10, color = DARK)
+    frame.fill(left = 2, top = 2, right = 19, bottom = 7, color = LIGHT)
+    frame.fill(left = 1, top = 8, right = 47, bottom = 15, color = RED)
+
+    assertEquals(TicketControlCodeVisualClassifier.RAW_TICKET, classifyForCleanup(frame))
+  }
+
+  @Test
   fun generatedResultWinsOverRawTicketGraphic() {
     val frame = rawTicketFrame()
     for (y in 36 until 40) {
@@ -24,6 +34,7 @@ class TicketControlCodeVisualClassifierTest {
     }
 
     assertEquals(TicketControlCodeVisualClassifier.GENERATED, classify(frame))
+    assertEquals(TicketControlCodeVisualClassifier.GENERATED, classifyForCleanup(frame))
   }
 
   @Test
@@ -33,6 +44,7 @@ class TicketControlCodeVisualClassifierTest {
     frame.fill(left = 13, top = 39, right = 36, bottom = 40, color = DARK)
 
     assertEquals(TicketControlCodeVisualClassifier.CONTROL_POPUP, classify(frame))
+    assertEquals(TicketControlCodeVisualClassifier.CONTROL_POPUP, classifyForCleanup(frame))
   }
 
   @Test
@@ -60,6 +72,9 @@ class TicketControlCodeVisualClassifierTest {
   }
 
   private fun classify(frame: SanitizedFrame): String = TicketControlCodeVisualClassifier.classify(frame.pixels)
+
+  private fun classifyForCleanup(frame: SanitizedFrame): String =
+    TicketControlCodeVisualClassifier.classifyForCleanup(frame.pixels)
 
   private fun rawTicketFrame(): SanitizedFrame {
     val frame = SanitizedFrame()

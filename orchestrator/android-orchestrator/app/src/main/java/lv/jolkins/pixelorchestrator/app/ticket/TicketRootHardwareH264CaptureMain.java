@@ -83,6 +83,7 @@ public final class TicketRootHardwareH264CaptureMain {
     AtomicLong controlCodeVisualProbeLastReportMillis = new AtomicLong(0L);
     AtomicReference<String> controlCodeVisualProbeReason = new AtomicReference<>("idle");
     AtomicBoolean controlCodeVisualProbeGenerated = new AtomicBoolean(false);
+    AtomicBoolean controlCodeVisualProbeCleanup = new AtomicBoolean(false);
     Object frameWaitLock = new Object();
     Thread commandThread = null;
     try {
@@ -113,6 +114,7 @@ public final class TicketRootHardwareH264CaptureMain {
         controlCodeVisualProbeLastReportMillis,
         controlCodeVisualProbeReason,
         controlCodeVisualProbeGenerated,
+        controlCodeVisualProbeCleanup,
         frameWaitLock
       );
 
@@ -166,7 +168,11 @@ public final class TicketRootHardwareH264CaptureMain {
           }
         }
         if (started <= controlCodeVisualProbeUntilMillis.get()) {
-          String state = classifyControlCodeVisualState(source.bitmap, sourceCrop);
+          String state = classifyControlCodeVisualState(
+            source.bitmap,
+            sourceCrop,
+            controlCodeVisualProbeCleanup.get()
+          );
           if (state.equals("generated")) {
             if (controlCodeVisualProbeGenerated.compareAndSet(false, true)) {
               controlCodeVisualProbeLastReportMillis.set(started);
@@ -260,6 +266,7 @@ public final class TicketRootHardwareH264CaptureMain {
     AtomicLong controlCodeVisualProbeLastReportMillis,
     AtomicReference<String> controlCodeVisualProbeReason,
     AtomicBoolean controlCodeVisualProbeGenerated,
+    AtomicBoolean controlCodeVisualProbeCleanup,
     Object frameWaitLock
   ) {
     Thread thread = new Thread(() -> {
@@ -274,6 +281,15 @@ public final class TicketRootHardwareH264CaptureMain {
             controlCodeVisualProbeReason.set("control_code_after_ok");
             controlCodeVisualProbeLastReportMillis.set(0L);
             controlCodeVisualProbeGenerated.set(false);
+            controlCodeVisualProbeCleanup.set(false);
+            syncFrameRequested.set(true);
+            controlCodeVisualProbeUntilMillis.set(SystemClock.elapsedRealtime() + CONTROL_CODE_VISUAL_PROBE_MILLIS);
+            wakeFrameLoop(frameWaitLock);
+          } else if (cmd.equals("control_code_cleanup_visual_probe")) {
+            controlCodeVisualProbeReason.set("control_code_cleanup");
+            controlCodeVisualProbeLastReportMillis.set(0L);
+            controlCodeVisualProbeGenerated.set(false);
+            controlCodeVisualProbeCleanup.set(true);
             syncFrameRequested.set(true);
             controlCodeVisualProbeUntilMillis.set(SystemClock.elapsedRealtime() + CONTROL_CODE_VISUAL_PROBE_MILLIS);
             wakeFrameLoop(frameWaitLock);
@@ -487,7 +503,7 @@ public final class TicketRootHardwareH264CaptureMain {
     }
   }
 
-  private static String classifyControlCodeVisualState(Bitmap source, Rect sourceCrop) {
+  private static String classifyControlCodeVisualState(Bitmap source, Rect sourceCrop, boolean cleanupProbe) {
     Bitmap readableSource = source;
     boolean copiedSource = false;
     Bitmap probe = Bitmap.createBitmap(
@@ -521,7 +537,9 @@ public final class TicketRootHardwareH264CaptureMain {
         TicketControlCodeVisualClassifier.SAMPLE_WIDTH,
         TicketControlCodeVisualClassifier.SAMPLE_HEIGHT
       );
-      return TicketControlCodeVisualClassifier.classify(pixels);
+      return cleanupProbe
+        ? TicketControlCodeVisualClassifier.classifyForCleanup(pixels)
+        : TicketControlCodeVisualClassifier.classify(pixels);
     } finally {
       probe.recycle();
       if (copiedSource && readableSource != null) {

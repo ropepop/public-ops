@@ -33,6 +33,30 @@ public final class TicketControlCodeVisualClassifier {
     return UNKNOWN;
   }
 
+  /**
+   * Classifies the surface after the generated control-code row has been closed.
+   *
+   * <p>The ordinary ticket and the generated-code view share the same top header. That header is
+   * useful while waiting for generation, but it cannot prove that cleanup is still pending. The
+   * cleanup probe therefore keys generated state only from the inline dark result row that owns
+   * the small close X, then allows the QR ticket underneath to prove recovery.</p>
+   */
+  public static String classifyForCleanup(int[] pixels) {
+    if (pixels == null || pixels.length != SAMPLE_WIDTH * SAMPLE_HEIGHT) {
+      return UNKNOWN;
+    }
+    if (frameHasControlCodeInputPopup(pixels)) {
+      return CONTROL_POPUP;
+    }
+    if (frameHasGeneratedControlCodeResultChip(pixels)) {
+      return GENERATED;
+    }
+    if (frameHasRawTicketCodeGraphic(pixels)) {
+      return RAW_TICKET;
+    }
+    return UNKNOWN;
+  }
+
   private static boolean frameHasControlCodeInputPopup(int[] pixels) {
     VisualStats dialog = visualStats(pixels, 8, 30, 40, 45);
     VisualStats inputLine = visualStats(pixels, 13, 38, 36, 41);

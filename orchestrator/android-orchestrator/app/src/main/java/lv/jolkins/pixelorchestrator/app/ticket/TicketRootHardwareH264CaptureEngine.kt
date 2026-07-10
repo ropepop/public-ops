@@ -254,6 +254,16 @@ class TicketRootHardwareH264CaptureEngine(
     return writeHardwareCommand("control_code_visual_probe\n", "control_code_visual_probe", reason)
   }
 
+  fun requestControlCodeCleanupVisualProbe(reason: String): Boolean {
+    lastControlCodeVisualProbeResult = "requested"
+    lastControlCodeVisualProbeReason = reason
+    return writeHardwareCommand(
+      "control_code_cleanup_visual_probe\n",
+      "control_code_cleanup_visual_probe",
+      reason
+    )
+  }
+
   fun recentControlCodeVisualProbeAfter(startedAtMillis: Long): TicketControlCodeVisualProbe? {
     val atMillis = lastControlCodeVisualProbeAtMillis
     val result = lastControlCodeVisualProbeResult

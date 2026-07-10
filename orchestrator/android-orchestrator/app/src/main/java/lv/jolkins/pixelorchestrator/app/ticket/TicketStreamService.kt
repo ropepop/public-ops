@@ -11535,7 +11535,7 @@ class TicketStreamService : Service() {
     var lastState: TicketViviRecoveryState? = null
     val visualProof = TicketControlCodeCleanupVisualProof(CONTROL_CODE_FAST_CLEANUP_RAW_VISUAL_PROOF_COUNT)
     var nextProbeAfterMillis = startedAtMillis
-    if (!rootHardwareH264CaptureEngine.requestControlCodeVisualProbe("control_code_cleanup_visual_verify")) {
+    if (!rootHardwareH264CaptureEngine.requestControlCodeCleanupVisualProbe("control_code_cleanup_visual_verify")) {
       phases["cleanup_visual_verify"] = 0L
       recordTicketEvent("control_code_fast_cleanup_visual_unavailable", "reason=$reason")
       return null
@@ -13712,7 +13712,7 @@ class TicketStreamService : Service() {
     private const val TICKET_SPACETIME_CRITICAL_MESSAGE_TTL_MILLIS = 5 * 60_000L
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
-    const val SERVER_VERSION = "ticket-stream-2026-07-10-sub2s-control-cleanup-v243"
+    const val SERVER_VERSION = "ticket-stream-2026-07-10-inline-result-close-v244"
     private const val CONTROL_CODE_MARKER_RESULT_HIERARCHY = "__marker_control_code_result__"
     private const val FRAME_ENVELOPE_VERSION = "tsf2"
     private const val FRAME_ENVELOPE_MAGIC = 0x54534632
