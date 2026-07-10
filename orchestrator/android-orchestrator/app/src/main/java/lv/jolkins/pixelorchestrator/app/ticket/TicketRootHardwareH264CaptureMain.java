@@ -595,7 +595,11 @@ public final class TicketRootHardwareH264CaptureMain {
         copiedSource = true;
       }
       Canvas canvas = new Canvas(probe);
-      Paint paint = new Paint();
+      // The rooted capture source exposes red and blue in the opposite order from the encoded
+      // browser stream. Submit-layout classification contains a narrow orange-button gate, so
+      // classify that probe through the same channel correction used for the delivered frame.
+      // The older grayscale cleanup/request probes intentionally keep their existing input.
+      Paint paint = submitLayoutProbe ? hardwareColorCorrectionPaint() : new Paint();
       paint.setFilterBitmap(false);
       paint.setDither(false);
       canvas.drawColor(Color.BLACK);
