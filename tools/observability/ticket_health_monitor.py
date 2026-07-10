@@ -57,7 +57,7 @@ PIXEL_STREAM_VERDICTS = {
   "capture_blocked", "unavailable", "unknown",
 }
 HARDWARE_VISIBILITY_STATES = {
-  "visible", "idle", "unknown", "not_checked", "unavailable", "blocked", "hidden", "black", "error",
+  "visible", "idle", "unknown", "not_checked", "not_run", "unavailable", "blocked", "hidden", "black", "error",
 }
 PIXEL_TICKET_STATES = {
   "idle", "starting", "live", "stopped", "control_active", "control_transition", "control_exit",
