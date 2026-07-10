@@ -100,6 +100,19 @@ class TicketControlCodeVisualClassifierTest {
   }
 
   @Test
+  fun oneOrangeRowCannotAuthorizeEnteredValue() {
+    val entered = SubmitFrame()
+    entered.fill(left = 16, top = 60, right = 80, bottom = 90, color = LIGHT)
+    entered.fill(left = 62, top = 78, right = 84, bottom = 79, color = ORANGE)
+    entered.fill(left = 46, top = 66, right = 51, bottom = 69, color = DARK)
+
+    assertEquals(
+      TicketControlCodeVisualClassifier.UNKNOWN,
+      TicketControlCodeVisualClassifier.classifySubmitLayout(entered.pixels)
+    )
+  }
+
+  @Test
   fun oneDarkCaretColumnCannotImpersonateEnteredDigits() {
     val caret = blankSubmitFrame()
     caret.fill(left = 48, top = 64, right = 49, bottom = 72, color = DARK)
@@ -191,7 +204,8 @@ class TicketControlCodeVisualClassifierTest {
   private fun blankSubmitFrame(): SubmitFrame {
     val frame = SubmitFrame()
     frame.fill(left = 16, top = 60, right = 80, bottom = 90, color = LIGHT)
-    frame.fill(left = 62, top = 78, right = 84, bottom = 88, color = ORANGE)
+    // Matches the static ViVi popup on the Pixel after the 200 px stream crop.
+    frame.fill(left = 62, top = 74, right = 84, bottom = 80, color = ORANGE)
     // Approximate the wide gray ViVi placeholder; it must remain blank authority.
     frame.fill(left = 34, top = 66, right = 60, bottom = 68, color = PLACEHOLDER)
     return frame

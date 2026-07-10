@@ -7162,6 +7162,32 @@ class TicketStreamService : Service() {
       )
       return false
     }
+    val freshState = observeFreshControlCodeCleanupState("control_exit_result_geometry_fallback")
+    if (freshState == TicketViviRecoveryState.TICKET_DETAIL) {
+      return completeVerifiedTicketDetailControlExitCleanup(
+        reason = reason,
+        detectedState = freshState.name,
+        closeAction = "none",
+        startedAtMillis = startedAtMillis,
+        firstVerificationResult = freshState.name
+      )
+    }
+    if (freshState != TicketViviRecoveryState.CONTROL_CODE_RESULT) {
+      recordTicketEvent(
+        "control_exit_result_geometry_blocked_unproved",
+        "state=${freshState?.name ?: "unavailable"} after=$verificationFailure"
+      )
+      recordControlExitCleanup(
+        reason,
+        detectedState,
+        "geometry_close_control_code_result",
+        startedAtMillis,
+        "fresh_result_unproved",
+        false,
+        false
+      )
+      return false
+    }
     val (width, height) = currentDisplaySize()
     val x = (width * CONTROL_EXIT_RESULT_CLOSE_X_FRACTION).roundToInt()
     val y = (height * CONTROL_EXIT_RESULT_CLOSE_Y_FRACTION).roundToInt()
@@ -10048,6 +10074,11 @@ class TicketStreamService : Service() {
       return false
     }
     markControlCodeRequestPhase(phases, "digits_typed", requestStartedAtMillis)
+    markControlCodeRequestPhase(phases, "ok_dispatch_started", requestStartedAtMillis)
+    recordTicketEvent(
+      "control_code_root_value_proved_submit_dispatched",
+      "virtual_hardware_keyboard digits=${digits.length} input=${transaction.inputSource} submit=${transaction.submitSource}"
+    )
     val submitted = measureInputPhase(phases, "root_submit_after_value_proof") {
       tapControlCodePointWithoutKeyboard(
         transaction.submit.x,
@@ -10056,15 +10087,20 @@ class TicketStreamService : Service() {
       )
     }
     if (!submitted) {
-      recordInputGateDecision(allowed = false, reason = "control_code_root_submit_failed")
-      recordTicketEvent("control_code_root_submit_failed", "proved_value_submit_tap_failed")
-      return false
+      recordTicketEvent(
+        "control_code_root_submit_dispatch_uncertain",
+        "proved_value_submit_tap_unacknowledged; reconciling_visual_state"
+      )
     }
     phases["control_code_submit_attempted"] = 1L
-    markControlCodeRequestPhase(phases, "ok_tapped", requestStartedAtMillis)
+    if (submitted) {
+      markControlCodeRequestPhase(phases, "ok_tapped", requestStartedAtMillis)
+    } else {
+      markControlCodeRequestPhase(phases, "ok_tap_unacknowledged", requestStartedAtMillis)
+    }
     recordTicketEvent(
       "control_code_root_value_proved_submit_attempted",
-      "virtual_hardware_keyboard digits=${digits.length} input=${transaction.inputSource} submit=${transaction.submitSource}"
+      "acknowledged=$submitted digits=${digits.length} input=${transaction.inputSource} submit=${transaction.submitSource}"
     )
     return true
   }
@@ -10114,7 +10150,8 @@ class TicketStreamService : Service() {
   ): ControlCodeEnteredValueProof {
     val startedAtMillis = SystemClock.elapsedRealtime()
     val proof = TicketControlCodeSubmitVisualProof()
-    repeat(CONTROL_CODE_SUBMIT_VISUAL_REQUIRED_SAMPLES) { sampleIndex ->
+    var consecutiveStaticBlankSamples = 0
+    repeat(CONTROL_CODE_SUBMIT_VISUAL_MAX_SAMPLES) { sampleIndex ->
       val probeStartedAtMillis = SystemClock.elapsedRealtime()
       val probeId = rootHardwareH264CaptureEngine.requestControlCodeSubmitVisualProbe(
         "control_code_submit_layout_${sampleIndex + 1}"
@@ -10128,7 +10165,8 @@ class TicketStreamService : Service() {
         probeId,
         CONTROL_CODE_SUBMIT_VISUAL_PROBE_WAIT_MILLIS
       )
-      val ready = sample?.let { proof.observe(it.probeId, it.result) } == true
+      val sampleResult = sample?.result ?: TicketControlCodeVisualClassifier.UNKNOWN
+      val ready = proof.observe(probeId, sampleResult)
       if (ready) {
         phases["submit_after_digits_visual"] = SystemClock.elapsedRealtime() - startedAtMillis
         recordTicketEvent(
@@ -10137,25 +10175,42 @@ class TicketStreamService : Service() {
         )
         return ControlCodeEnteredValueProof.VALUE_READY
       }
-      if (sample?.result == TicketControlCodeVisualClassifier.CONTROL_POPUP_STATIC_READY) {
-        phases["submit_after_digits_visual"] = SystemClock.elapsedRealtime() - startedAtMillis
-        recordTicketEvent(
-          "control_code_submit_visual_blank",
-          "sample=${sampleIndex + 1} unshifted_popup=true"
-        )
-        return ControlCodeEnteredValueProof.STATIC_BLANK
-      }
-      if (sample?.result != TicketControlCodeVisualClassifier.CONTROL_POPUP_VALUE_READY) {
+      if (sampleResult == TicketControlCodeVisualClassifier.CONTROL_POPUP_KEYBOARD_READY) {
         phases["submit_after_digits_visual"] = SystemClock.elapsedRealtime() - startedAtMillis
         recordTicketEvent(
           "control_code_submit_visual_fallback",
-          "sample=${sampleIndex + 1} result=${sample?.result ?: "timeout"}"
+          "sample=${sampleIndex + 1} result=keyboard_shifted"
         )
         return ControlCodeEnteredValueProof.UNSAFE
       }
-      delay(CONTROL_CODE_SUBMIT_VISUAL_SAMPLE_GAP_MILLIS)
+      consecutiveStaticBlankSamples = if (
+        sampleResult == TicketControlCodeVisualClassifier.CONTROL_POPUP_STATIC_READY
+      ) {
+        consecutiveStaticBlankSamples + 1
+      } else {
+        0
+      }
+      if (consecutiveStaticBlankSamples >= CONTROL_CODE_SUBMIT_VISUAL_REQUIRED_SAMPLES) {
+        recordTicketEvent(
+          "control_code_submit_visual_blank",
+          "samples=$consecutiveStaticBlankSamples unshifted_popup=true"
+        )
+        phases["submit_after_digits_visual"] = SystemClock.elapsedRealtime() - startedAtMillis
+        return ControlCodeEnteredValueProof.STATIC_BLANK
+      }
+      if (sampleIndex + 1 < CONTROL_CODE_SUBMIT_VISUAL_MAX_SAMPLES) {
+        recordTicketEvent(
+          "control_code_submit_visual_transient",
+          "sample=${sampleIndex + 1} result=$sampleResult"
+        )
+        delay(CONTROL_CODE_SUBMIT_VISUAL_SAMPLE_GAP_MILLIS)
+      }
     }
     phases["submit_after_digits_visual"] = SystemClock.elapsedRealtime() - startedAtMillis
+    recordTicketEvent(
+      "control_code_submit_visual_fallback",
+      "samples=$CONTROL_CODE_SUBMIT_VISUAL_MAX_SAMPLES result=unproved"
+    )
     return ControlCodeEnteredValueProof.UNSAFE
   }
 
@@ -10294,6 +10349,10 @@ class TicketStreamService : Service() {
               )
               submitRetryAttempted = true
               phases["control_code_submit_retry_attempted"] = 1L
+              recordTicketEvent(
+                "control_code_submit_retry_dispatched",
+                "value_samples=$CONTROL_CODE_SUBMIT_VISUAL_REQUIRED_SAMPLES digits=${submittedDigits.length}"
+              )
               val retried = measureInputPhase(phases, "root_submit_retry_after_value_proof") {
                 tapControlCodePointWithoutKeyboard(
                   retryTransaction.submit.x,
@@ -10303,11 +10362,12 @@ class TicketStreamService : Service() {
               }
               recordTicketEvent(
                 "control_code_submit_retry_attempted",
-                "value_samples=$CONTROL_CODE_SUBMIT_VISUAL_REQUIRED_SAMPLES ok=$retried digits=${submittedDigits.length}"
+                "value_samples=$CONTROL_CODE_SUBMIT_VISUAL_REQUIRED_SAMPLES acknowledged=$retried digits=${submittedDigits.length}"
               )
               if (!retried) {
-                return ControlCodeResultWaitOutcome(
-                  failureReason = "control_code_submit_retry_failed"
+                recordTicketEvent(
+                  "control_code_submit_retry_dispatch_uncertain",
+                  "tap_unacknowledged; reconciling_visual_state"
                 )
               }
               popupRejectCountAfterRetry = 0L
@@ -10982,13 +11042,23 @@ class TicketStreamService : Service() {
       requestId = lastControlCodeRequestId.orEmpty()
     )
 
-    val detectedState = if (generatedHierarchy.isBlank()) {
-      TicketViviRecoveryState.UNKNOWN_VIVI
-    } else {
-      TicketViviRecoveryState.CONTROL_CODE_RESULT
+    val detectedState = observeFreshControlCodeCleanupState("control_code_fast_cleanup_before_close")
+      ?: TicketViviRecoveryState.UNKNOWN_VIVI
+    if (detectedState == TicketViviRecoveryState.TICKET_DETAIL) {
+      recordTicketEvent("control_code_fast_cleanup_close_skipped", "fresh_state=ticket_detail")
+      return FastControlCodeCleanupStart(
+        startedAtMillis = startedAtMillis,
+        closeAction = "none",
+        action = null,
+        closeSucceeded = true,
+        fallbackState = null
+      )
     }
     if (detectedState != TicketViviRecoveryState.CONTROL_CODE_RESULT) {
-      recordTicketEvent("control_code_fast_cleanup_fallback", "state=${detectedState.name}")
+      recordTicketEvent(
+        "control_code_fast_cleanup_close_blocked_unproved",
+        "fresh_state=${detectedState.name}"
+      )
       return FastControlCodeCleanupStart(
         startedAtMillis = startedAtMillis,
         closeAction = "none",
@@ -11026,13 +11096,37 @@ class TicketStreamService : Service() {
       recordTicketEvent("control_code_fast_cleanup_fallback", "surface=${cleanupStart.fallbackState?.name ?: "close_failed"}")
       return false
     }
-    recordTicketEvent("control_code_fast_cleanup_phase", "inline_close_acknowledged")
-    val cleanState = waitForCleanTicketSurfaceFast(
+    recordTicketEvent(
+      "control_code_fast_cleanup_phase",
+      if (cleanupStart.action == null) "inline_close_not_needed" else "inline_close_acknowledged"
+    )
+    var cleanState = waitForCleanTicketSurfaceFast(
       reason = reason,
       phases = phases,
       requestStartedAtMillis = requestStartedAtMillis,
       timeoutMillis = CONTROL_CODE_FAST_CLEANUP_VERIFY_TIMEOUT_MILLIS
     )
+    if (cleanState == TicketViviRecoveryState.CONTROL_CODE_RESULT && cleanupStart.action != null) {
+      recordTicketEvent(
+        "control_code_fast_cleanup_close_retry",
+        "fresh_state=control_code_result action=${cleanupStart.action.reason}"
+      )
+      val retrySucceeded = sendFastGeneratedResultCloseTap(
+        action = cleanupStart.action,
+        phases = phases,
+        requestStartedAtMillis = requestStartedAtMillis,
+        commandReason = "control_code_fast_cleanup_close_retry"
+      )
+      if (retrySucceeded) {
+        requestKeyFrame("control_code_fast_cleanup_close_retry")
+        cleanState = waitForCleanTicketSurfaceFast(
+          reason = reason,
+          phases = phases,
+          requestStartedAtMillis = requestStartedAtMillis,
+          timeoutMillis = CONTROL_CODE_FAST_CLEANUP_VERIFY_TIMEOUT_MILLIS
+        )
+      }
+    }
     if (cleanState != TicketViviRecoveryState.TICKET_DETAIL) {
       recordTicketEvent("control_code_fast_cleanup_fallback", "surface=${cleanState?.name ?: "unavailable"}")
       return false
@@ -11053,17 +11147,14 @@ class TicketStreamService : Service() {
     requestStartedAtMillis: Long,
     commandReason: String
   ): Boolean {
-    val closeCommand = if (
-      action.reason == "close_control_code_result" ||
-      action.reason == "geometry_close_control_code_result"
-    ) {
-      "input tap ${action.x} ${action.y}; ticket_panel_dark; sleep 0.080; ticket_panel_dark; input tap ${action.x} ${action.y}"
-    } else {
-      "input tap ${action.x} ${action.y}"
-    }
+    val closeCommand = "input tap ${action.x} ${action.y}"
     val inlineResultClose =
       action.reason == "close_control_code_result" ||
         action.reason == "geometry_close_control_code_result"
+    recordTicketEvent(
+      "control_code_fast_cleanup_close_dispatched",
+      "action=${action.reason} x=${action.x} y=${action.y} bounds=${action.bounds ?: "geometry"}"
+    )
     val tap = measureInputPhase(phases, commandReason) {
       if (inlineResultClose) {
         runFastInlineControlResultCloseInput(closeCommand, commandReason)
@@ -11084,6 +11175,39 @@ class TicketStreamService : Service() {
     markControlCodeRequestPhase(phases, "close_tap_sent", requestStartedAtMillis)
     recordTicketEvent("control_code_fast_cleanup_phase", "close_tap_sent action=${action.reason}")
     return true
+  }
+
+  private suspend fun observeFreshControlCodeCleanupState(reason: String): TicketViviRecoveryState? {
+    var lastState: TicketViviRecoveryState? = null
+    repeat(CONTROL_CODE_FAST_CLOSE_PROOF_MAX_SAMPLES) { sampleIndex ->
+      val probeStartedAtMillis = SystemClock.elapsedRealtime()
+      val probeId = rootHardwareH264CaptureEngine.requestControlCodeCleanupVisualProbe(
+        "${reason}_${sampleIndex + 1}"
+      ) ?: return lastState
+      val visualProbe = waitForFreshControlCodeVisualProbe(
+        visualProbeStartedAtMillis = probeStartedAtMillis,
+        expectedProbeId = probeId,
+        timeoutMillis = CONTROL_CODE_VISUAL_STATE_PROBE_WAIT_MILLIS
+      )
+      val state = when (visualProbe?.result) {
+        TicketControlCodeVisualClassifier.RAW_TICKET -> TicketViviRecoveryState.TICKET_DETAIL
+        TicketControlCodeVisualClassifier.GENERATED -> TicketViviRecoveryState.CONTROL_CODE_RESULT
+        TicketControlCodeVisualClassifier.CONTROL_POPUP -> TicketViviRecoveryState.CONTROL_CODE_POPUP
+        else -> TicketViviRecoveryState.UNKNOWN_VIVI
+      }
+      lastState = state
+      recordTicketEvent(
+        "control_code_cleanup_fresh_visual_state",
+        "reason=$reason sample=${sampleIndex + 1} state=${state.name}"
+      )
+      if (state != TicketViviRecoveryState.UNKNOWN_VIVI) {
+        return state
+      }
+      if (sampleIndex + 1 < CONTROL_CODE_FAST_CLOSE_PROOF_MAX_SAMPLES) {
+        delay(CONTROL_CODE_VISUAL_STATE_POLL_MILLIS)
+      }
+    }
+    return lastState
   }
 
   private fun controlCodeResultGeometryCloseAction(): TicketViviPageAction {
@@ -13375,7 +13499,7 @@ class TicketStreamService : Service() {
     private const val TICKET_SPACETIME_CRITICAL_MESSAGE_TTL_MILLIS = 5 * 60_000L
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
-    const val SERVER_VERSION = "ticket-stream-2026-07-10-native-root-keyboard-v271"
+    const val SERVER_VERSION = "ticket-stream-2026-07-10-native-root-keyboard-v272"
     private const val CONTROL_CODE_MARKER_RESULT_HIERARCHY = "__marker_control_code_result__"
     private const val FRAME_ENVELOPE_VERSION = "tsf2"
     private const val FRAME_ENVELOPE_MAGIC = 0x54534632
@@ -13545,6 +13669,7 @@ class TicketStreamService : Service() {
     private const val CONTROL_CODE_VISUAL_STATE_POLL_MILLIS = 40L
     private const val CONTROL_CODE_VISUAL_STATE_RETRY_MILLIS = 50L
     private const val CONTROL_CODE_SUBMIT_VISUAL_REQUIRED_SAMPLES = 2
+    private const val CONTROL_CODE_SUBMIT_VISUAL_MAX_SAMPLES = 4
     private const val CONTROL_CODE_SUBMIT_VISUAL_PROBE_WAIT_MILLIS = 350L
     private const val CONTROL_CODE_SUBMIT_VISUAL_SAMPLE_GAP_MILLIS = 250L
     private const val CONTROL_CODE_ROOT_TRANSACTION_TIMEOUT_MILLIS = 3_000L
@@ -13578,6 +13703,7 @@ class TicketStreamService : Service() {
     private const val CONTROL_CODE_EXIT_VERIFY_SETTLE_MILLIS = 220L
     private const val CONTROL_CODE_EXIT_VERIFY_TIMEOUT_MILLIS = 1_200L
     private const val CONTROL_CODE_FAST_CLEANUP_VERIFY_TIMEOUT_MILLIS = 900L
+    private const val CONTROL_CODE_FAST_CLOSE_PROOF_MAX_SAMPLES = 2
     private const val CONTROL_CODE_FAST_CLEANUP_POLL_MILLIS = 75L
     private const val CONTROL_CODE_FAST_CLEANUP_RAW_VISUAL_PROOF_COUNT = 2
     private const val CONTROL_CODE_FAST_CLEANUP_VISUAL_SAMPLE_GAP_MILLIS = 200L

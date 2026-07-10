@@ -374,6 +374,18 @@ class TicketViviPageEnforcerTest {
   }
 
   @Test
+  fun editableNumericNodeCannotImpersonateGeneratedResult() {
+    val xml = """
+      <hierarchy>
+        <node package="com.pv.vivi" class="android.widget.EditText" text="5555" clickable="true" enabled="true" editable="true" focusable="true" focused="true" bounds="[251,1175][829,1301]" />
+      </hierarchy>
+    """.trimIndent()
+
+    assertNull(TicketViviPageEnforcer.controlCodeResultValueForHierarchy(xml))
+    assertFalse(TicketViviPageEnforcer.classifyForRecovery(xml) == TicketViviRecoveryState.CONTROL_CODE_RESULT)
+  }
+
+  @Test
   fun popupIsReadyOnlyWhenInputAndSubmitAreBothPresent() {
     val missingSubmitXml = """
       <hierarchy>

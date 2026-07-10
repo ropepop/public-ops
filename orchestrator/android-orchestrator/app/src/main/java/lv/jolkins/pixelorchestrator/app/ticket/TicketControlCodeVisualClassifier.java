@@ -88,7 +88,7 @@ public final class TicketControlCodeVisualClassifier {
       dialog.lightRatio >= 0.46 &&
       dialog.darkRatio <= 0.28 &&
       dialog.contrast <= 95.0;
-    return dialogVisible && submitFrameHasOrangeControlCodePopupButton(pixels, 78, 88);
+    return dialogVisible && submitFrameHasOrangeControlCodePopupButton(pixels, 73, 82);
   }
 
   private static boolean submitFrameHasStaticReadyControlCodePopupWithValue(int[] pixels) {
@@ -171,7 +171,7 @@ public final class TicketControlCodeVisualClassifier {
         sampled += 1;
       }
     }
-    return sampled > 0 && orange / (double) sampled >= 0.08;
+    return sampled > 0 && orange / (double) sampled >= 0.18;
   }
 
   private static boolean frameHasControlCodeInputPopup(int[] pixels) {
