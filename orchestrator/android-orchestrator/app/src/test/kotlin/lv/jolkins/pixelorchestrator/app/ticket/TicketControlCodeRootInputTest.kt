@@ -51,7 +51,7 @@ class TicketControlCodeRootInputTest {
     assertTrue(source.contains("memset(digits, 0"))
     assertFalse(source.contains("printf(\"%s\", digits"))
     assertFalse(source.contains("system("))
-    assertFalse("typing must never implicitly submit the form", source.contains("KEY_TAB"))
+    assertTrue("typing must defocus the field before removing the hardware keyboard", source.contains("KEY_TAB"))
     assertFalse("typing must never implicitly submit the form", source.contains("KEY_ENTER"))
     assertFalse("typing must never implicitly submit the form", source.contains("KEY_KPENTER"))
   }
