@@ -11465,43 +11465,15 @@ class TicketStreamService : Service() {
       recordTicketEvent("control_code_fast_cleanup_fallback", "surface=${cleanupStart.fallbackState?.name ?: "close_failed"}")
       return false
     }
-
-    val firstState = waitForCleanTicketSurfaceFast(
+    markControlCodeRequestPhase(phases, "phone_raw_recovered", requestStartedAtMillis)
+    recordTicketEvent("control_code_fast_cleanup_phase", "inline_close_acknowledged")
+    return completeFastVerifiedTicketDetailControlExitCleanup(
       reason = reason,
-      phases = phases,
-      requestStartedAtMillis = requestStartedAtMillis,
-      timeoutMillis = CONTROL_CODE_FAST_CLEANUP_VERIFY_TIMEOUT_MILLIS
+      closeAction = cleanupStart.closeAction,
+      startedAtMillis = cleanupStart.startedAtMillis,
+      firstVerificationResult = "inline_close_tap_acknowledged",
+      freshFrameRequested = false
     )
-    if (firstState == TicketViviRecoveryState.TICKET_DETAIL) {
-      markControlCodeRequestPhase(phases, "phone_raw_recovered", requestStartedAtMillis)
-      return completeFastVerifiedTicketDetailControlExitCleanup(reason, cleanupStart.closeAction, cleanupStart.startedAtMillis, "surface_clean")
-    }
-
-    if (firstState == TicketViviRecoveryState.CONTROL_CODE_RESULT) {
-      recordTicketEvent("control_code_fast_cleanup_phase", "retry_close_after_dirty_surface")
-      val retrySucceeded = sendFastGeneratedResultCloseTap(
-        action = cleanupStart.action ?: controlCodeResultGeometryCloseAction(),
-        phases = phases,
-        requestStartedAtMillis = requestStartedAtMillis,
-        commandReason = "control_code_fast_cleanup_close_retry"
-      )
-      if (retrySucceeded) {
-        requestKeyFrame("control_code_fast_cleanup_close")
-        val retryState = waitForCleanTicketSurfaceFast(
-          reason = reason,
-          phases = phases,
-          requestStartedAtMillis = requestStartedAtMillis,
-          timeoutMillis = CONTROL_CODE_FAST_CLEANUP_VERIFY_TIMEOUT_MILLIS / 2
-        )
-        if (retryState == TicketViviRecoveryState.TICKET_DETAIL) {
-          markControlCodeRequestPhase(phases, "phone_raw_recovered", requestStartedAtMillis)
-          return completeFastVerifiedTicketDetailControlExitCleanup(reason, cleanupStart.closeAction, cleanupStart.startedAtMillis, "surface_clean_after_retry")
-        }
-      }
-    }
-
-    recordTicketEvent("control_code_fast_cleanup_fallback", "surface=${firstState?.name ?: "unavailable"}")
-    return false
   }
 
   private suspend fun sendFastGeneratedResultCloseTap(
@@ -11510,9 +11482,17 @@ class TicketStreamService : Service() {
     requestStartedAtMillis: Long,
     commandReason: String
   ): Boolean {
+    val closeCommand = if (
+      action.reason == "close_control_code_result" ||
+      action.reason == "geometry_close_control_code_result"
+    ) {
+      "input tap ${action.x} ${action.y}; sleep 0.080; input tap ${action.x} ${action.y}"
+    } else {
+      "input tap ${action.x} ${action.y}"
+    }
     val tap = measureInputPhase(phases, commandReason) {
       runFastNonTouchInput(
-        "input tap ${action.x} ${action.y}",
+        closeCommand,
         commandReason,
         postMillis = CONTROL_CODE_FAST_PANEL_SLEEP_CLAMP_POST_MILLIS
       )
@@ -13730,7 +13710,7 @@ class TicketStreamService : Service() {
     private const val TICKET_SPACETIME_CRITICAL_MESSAGE_TTL_MILLIS = 5 * 60_000L
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
-    const val SERVER_VERSION = "ticket-stream-2026-07-10-inline-result-proof-v246"
+    const val SERVER_VERSION = "ticket-stream-2026-07-10-inline-result-proof-v247"
     private const val CONTROL_CODE_MARKER_RESULT_HIERARCHY = "__marker_control_code_result__"
     private const val FRAME_ENVELOPE_VERSION = "tsf2"
     private const val FRAME_ENVELOPE_MAGIC = 0x54534632

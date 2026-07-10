@@ -1891,6 +1891,9 @@ class TicketStreamServiceSourceTest {
     assertFalse(generate.contains("recoverControlCodeRequestSurface("))
     assertFalse(generate.contains("scheduleControlExitSoftSettle("))
     assertFalse(fastCleanup.contains("runControlExitCleanup("))
+    assertFalse(fastCleanup.contains("waitForCleanTicketSurfaceFast("))
+    assertTrue(fastCleanup.contains("inline_close_tap_acknowledged"))
+    assertTrue(fastCleanup.contains("freshFrameRequested = false"))
   }
 
   @Test
@@ -2187,6 +2190,8 @@ class TicketStreamServiceSourceTest {
     val delivery = source.substringBetween("private suspend fun runFastControlCodeDeliveryForRequest", "private suspend fun prepareViviForControlCodeRequest")
     val returnToRaw = source.substringBetween("private suspend fun returnControlCodeSurfaceToRawTicket", "private suspend fun beginGeneratedControlCodeResultFastClose")
     val fastCleanup = source.substringBetween("private suspend fun beginGeneratedControlCodeResultFastClose", "private suspend fun closeControlCodePopupFromRemote")
+    val finishCleanup = source.substringBetween("private suspend fun finishGeneratedControlCodeResultFastCleanup", "private suspend fun sendFastGeneratedResultCloseTap")
+    val closeTap = source.substringBetween("private suspend fun sendFastGeneratedResultCloseTap", "private fun controlCodeResultGeometryCloseAction")
     val completeCleanup = source.substringBetween("private suspend fun completeControlExitCleanup", "private suspend fun waitForFreshStreamFrameAfterCleanup")
 
     assertFalse(success.contains("sendControlCodeFrameReady("))
@@ -2224,6 +2229,12 @@ class TicketStreamServiceSourceTest {
     assertTrue(fastCleanup.contains("input tap ${'$'}{action.x} ${'$'}{action.y}"))
     assertTrue(fastCleanup.contains("postMillis = CONTROL_CODE_FAST_PANEL_SLEEP_CLAMP_POST_MILLIS"))
     assertTrue(fastCleanup.contains("waitForCleanTicketSurfaceFast("))
+    assertFalse(finishCleanup.contains("waitForCleanTicketSurfaceFast("))
+    assertTrue(finishCleanup.contains("inline_close_tap_acknowledged"))
+    assertTrue(finishCleanup.contains("freshFrameRequested = false"))
+    assertTrue(closeTap.contains("sleep 0.080"))
+    assertTrue(closeTap.contains("action.reason == \"close_control_code_result\""))
+    assertTrue(closeTap.contains("action.reason == \"geometry_close_control_code_result\""))
     assertTrue(fastCleanup.contains("requestKeyFrame(\"control_code_fast_cleanup_close\")"))
     assertFalse("fast cleanup must not root-dump before the first close tap", fastCleanup.substringBefore("runFastNonTouchInput").contains("controlExitHierarchy()"))
     assertFalse("fast cleanup should not take the slow second-confirm path on clean visual proof", fastCleanup.contains("completeVerifiedTicketDetailControlExitCleanup("))
