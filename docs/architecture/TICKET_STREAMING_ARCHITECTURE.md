@@ -182,6 +182,7 @@ Reconnect paths:
 
 - Page reload should replace same-viewer public sockets without interrupting the shared phone stream.
 - If all Pixel-side relay clients disconnect or the public relay goes idle, the service parks capture: it records detach state, stops the root hardware H.264 helper, disables protections, keeps ViVi available, and enforces dim brightness only when touch brightness is disabled. It must not run ViVi recovery loops while no viewer is present.
+- Before cached durable demand may restart an inactive Pixel session, the worker re-reads the authoritative desired-state row. A newer zero-viewer revision suppresses the stale start and refreshes the phone report, so the end of reconnect grace cannot resurrect capture with no viewer.
 - Reload should replace same-viewer sockets and reach a visible frame from the active stream quickly.
 
 Control-code cleanup paths:

@@ -368,15 +368,27 @@ class TicketStreamServiceSourceTest {
       runCycle.indexOf("if (shouldScanPendingCommandsDirectly(null))") <
         runCycle.indexOf("drainPhoneMessages(config, client, NORMAL_PHONE_MESSAGE_DRAIN_LIMIT)")
     )
-    assertTrue(runCycle.contains("val signal = if (commands.isEmpty() && !directPendingScanAttempted) client.commandSignal(config) else null"))
+    assertTrue(runCycle.contains("val signalPollIntervalMillis = maxOf(config.pollMillis, SIGNAL_POLL_MIN_MILLIS)"))
+    assertTrue(runCycle.contains("val signalPollNowMillis = SystemClock.elapsedRealtime()"))
+    assertTrue(runCycle.contains("val signalPollDue = commands.isEmpty()"))
+    assertTrue(runCycle.contains("client.commandSignal(config)"))
+    assertTrue(runCycle.contains("lastSignalPollAtMillis = SystemClock.elapsedRealtime()"))
+    assertTrue(
+      "a failed signal read must not consume the next polling interval",
+      runCycle.indexOf("client.commandSignal(config)") <
+        runCycle.indexOf("lastSignalPollAtMillis = SystemClock.elapsedRealtime()")
+    )
+    assertTrue(runCycle.contains("val signalKey = if (signalPollDue) signal?.key() ?: \"missing\" else lastInboxSignalKey"))
+    assertTrue(runCycle.contains("val signalChanged = signalPollDue && signalKey != lastInboxSignalKey"))
     assertTrue(
       "live/control command pickup must scan pending commands before slower signal bookkeeping",
       runCycle.indexOf("if (shouldScanPendingCommandsDirectly(null))") <
-        runCycle.indexOf("val signal = if (commands.isEmpty() && !directPendingScanAttempted) client.commandSignal(config) else null")
+        runCycle.indexOf("val signalPollDue = commands.isEmpty()")
     )
     assertTrue(worker.contains("private fun nextPollMillis(config: TicketSpacetimeConfig): Long"))
     assertTrue(worker.contains("return minOf(config.pollMillis, HOT_COMMAND_POLL_MILLIS)"))
     assertTrue(worker.contains("HOT_COMMAND_POLL_MILLIS = 75L"))
+    assertTrue(worker.contains("SIGNAL_POLL_MIN_MILLIS = 250L"))
     assertTrue(worker.contains("NORMAL_PHONE_MESSAGE_DRAIN_LIMIT = 8"))
     assertTrue(worker.contains("PHONE_REPORT_MIN_WRITE_MILLIS = 1_000L"))
     assertTrue(source.contains("internal fun peekTicketSpacetimePhoneMessages(maxMessages: Int = Int.MAX_VALUE)"))
@@ -392,7 +404,7 @@ class TicketStreamServiceSourceTest {
         outbox.contains("critical") &&
         outbox.contains("lossy")
     )
-    assertTrue(runCycle.contains("val signalChanged = signalKey != lastInboxSignalKey"))
+    assertTrue(runCycle.contains("val signalChanged = signalPollDue && signalKey != lastInboxSignalKey"))
     assertTrue(runCycle.contains("lastPhoneReportWriteKey = \"\""))
     assertTrue(runCycle.contains("if (commands.isEmpty() && (!cachedDesiredLoaded || signalChanged))"))
     assertTrue(runCycle.contains("cachedDesiredLoaded = true"))
@@ -412,6 +424,20 @@ class TicketStreamServiceSourceTest {
       ).contains("ticketSpacetimeStreamActive")
     )
     assertTrue(worker.contains("pending command signal bypass"))
+    assertTrue(runCycle.contains("desired = maybeStartDesiredStream(config, desired, client)"))
+    val desiredStart = worker.substringBetween(
+      "private suspend fun maybeStartDesiredStream",
+      "private suspend fun drainPhoneMessages"
+    )
+    assertTrue(desiredStart.contains("val currentDesired = client.desiredState(config)"))
+    assertTrue(desiredStart.contains("cachedDesiredState = currentDesired"))
+    assertTrue(desiredStart.contains("if (currentDesired?.desiredActive != true)"))
+    assertTrue(desiredStart.contains("pixel_direct_desired_start_suppressed_stale"))
+    assertTrue(
+      "an inactive stream must revalidate cached demand before it starts the phone",
+      desiredStart.indexOf("val currentDesired = client.desiredState(config)") <
+        desiredStart.indexOf("service.handleTicketSpacetimeDesiredActive")
+    )
     assertFalse(
       "signal-bypass pickup must not write a remote safe log before handling a real command",
       worker.contains("pixel_direct_pending_command_signal_bypass")
