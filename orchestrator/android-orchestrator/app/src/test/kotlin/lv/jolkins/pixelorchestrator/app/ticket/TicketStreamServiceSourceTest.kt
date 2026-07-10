@@ -1549,6 +1549,27 @@ class TicketStreamServiceSourceTest {
     assertTrue(source.contains("controlCodeModeActive -> state"))
     assertTrue(source.contains("ticketSessionState == TICKET_SESSION_CONTROL_EXIT -> state"))
     assertTrue(source.contains("alignControlExitTicketDetailWithSurface"))
+    val softSettle = source.substringBetween(
+      "private fun scheduleControlExitSoftSettle",
+      "private fun scheduleControlExitCleanup"
+    )
+    assertFalse(softSettle.contains("if (!streamActive) {\n      return"))
+    assertTrue(softSettle.contains("if (streamActive) {\n      updateTicketSessionState(TICKET_SESSION_CONTROL_EXIT, reason)"))
+    assertTrue(softSettle.contains("scheduleControlExitCleanup(reason)"))
+    val completeCleanup = source.substringBetween(
+      "private suspend fun completeControlExitCleanup",
+      "private suspend fun waitForFreshStreamFrameAfterCleanup"
+    )
+    assertTrue(completeCleanup.contains("if (streamActive) {\n      updateTicketSessionState(TICKET_SESSION_LIVE, \"control_exit_popup_closed\")"))
+    assertFalse(source.contains("controlExitInactiveReturnSessionState"))
+    val geometryFallback = source.substringBetween(
+      "private suspend fun tryControlExitGeneratedResultGeometryFallback",
+      "private suspend fun hideControlCodeKeyboardForControlExit"
+    )
+    assertTrue(geometryFallback.contains("if (!streamActive && detectedState != TicketViviRecoveryState.CONTROL_CODE_RESULT.name)"))
+    assertTrue(geometryFallback.contains("control_exit_result_geometry_blocked_inactive"))
+    assertTrue(geometryFallback.contains("inactive_state_unverified"))
+    assertTrue(geometryFallback.indexOf("control_exit_result_geometry_blocked_inactive") < geometryFallback.indexOf("runFastNonTouchInput"))
     assertFalse(source.contains("control_exit_initial_surface"))
     assertFalse(source.contains("captureRootSurfaceProbeRaw("))
     assertTrue(source.contains("touch-action: pan-y"))

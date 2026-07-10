@@ -6787,9 +6787,6 @@ class TicketStreamService : Service() {
   }
 
   private fun scheduleControlExitSoftSettle(reason: String) {
-    if (!streamActive) {
-      return
-    }
     val transitionInFlight = SystemClock.elapsedRealtime() < controlCodeTransitionGraceUntilMillis
     controlCodeAutomationCoordinator.cancelPreparation()
     cancelForegroundGuard()
@@ -6797,7 +6794,9 @@ class TicketStreamService : Service() {
     if (::ticketRecoveryCoordinator.isInitialized) {
       ticketRecoveryCoordinator.cancel()
     }
-    updateTicketSessionState(TICKET_SESSION_CONTROL_EXIT, reason)
+    if (streamActive) {
+      updateTicketSessionState(TICKET_SESSION_CONTROL_EXIT, reason)
+    }
     recordTicketEvent("control_exit_soft_settle", reason)
     controlExitPopupLikelyUntilMillis = SystemClock.elapsedRealtime() + CONTROL_CODE_POPUP_READY_CACHE_MILLIS
     if (!transitionInFlight) {
@@ -7132,6 +7131,22 @@ class TicketStreamService : Service() {
     detectedState: String,
     verificationFailure: String
   ): Boolean {
+    if (!streamActive && detectedState != TicketViviRecoveryState.CONTROL_CODE_RESULT.name) {
+      recordTicketEvent(
+        "control_exit_result_geometry_blocked_inactive",
+        "$detectedState after=$verificationFailure"
+      )
+      recordControlExitCleanup(
+        reason,
+        detectedState,
+        "geometry_close_control_code_result",
+        startedAtMillis,
+        "inactive_state_unverified",
+        false,
+        false
+      )
+      return false
+    }
     val (width, height) = currentDisplaySize()
     val x = (width * CONTROL_EXIT_RESULT_CLOSE_X_FRACTION).roundToInt()
     val y = (height * CONTROL_EXIT_RESULT_CLOSE_Y_FRACTION).roundToInt()
@@ -7379,8 +7394,8 @@ class TicketStreamService : Service() {
     )
     recordInputGateDecision(allowed = true, reason = "control_exit_popup_closed")
     recordTicketEvent("control_exit_popup_closed", reason)
-    updateTicketSessionState(TICKET_SESSION_LIVE, "control_exit_popup_closed")
     if (streamActive) {
+      updateTicketSessionState(TICKET_SESSION_LIVE, "control_exit_popup_closed")
       startForegroundGuard()
     }
     recordTicketEvent("control_code_soft_check_ok", verificationResult.lowercase())
@@ -13659,7 +13674,7 @@ class TicketStreamService : Service() {
     private const val TICKET_SPACETIME_CRITICAL_MESSAGE_TTL_MILLIS = 5 * 60_000L
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
-    const val SERVER_VERSION = "ticket-stream-2026-07-10-relay-cold-takeover-v240"
+    const val SERVER_VERSION = "ticket-stream-2026-07-10-durable-control-exit-v241"
     private const val CONTROL_CODE_MARKER_RESULT_HIERARCHY = "__marker_control_code_result__"
     private const val FRAME_ENVELOPE_VERSION = "tsf2"
     private const val FRAME_ENVELOPE_MAGIC = 0x54534632

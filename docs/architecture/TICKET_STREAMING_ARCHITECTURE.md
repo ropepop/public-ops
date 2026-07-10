@@ -190,6 +190,7 @@ Control-code cleanup paths:
 - The Pixel treats popup/result close as one mandatory root-only return-to-raw path. It must not use `FRESH_RESET`, `am force-stop`, navigation back to Orchestrator, accessibility clicks, accessibility text entry, or software/screenshot fallbacks for normal request completion.
 - The cleanup path distinguishes raw ticket detail, the keyboard/input popup, generated control-code Aztec/result screen, and other known ViVi states from fresh root hierarchy reads. It uses the small generated-result close target for generated screens, never the top-right ticket-exit cross.
 - Every success, failure, explicit close/expiry cancellation, and prepare/submit normalization path runs the same return-to-raw routine. For generated ViVi control-code success, that routine starts only after `ticket_remote` acknowledges requester-browser capture of the generated stream frame. Pixel-image acknowledgement is not a ViVi control-code path. A successful cleanup emits `ticket_state_event(raw_ticket)` only after root confirms raw ticket and the hardware stream has produced a fresh raw-ticket frame. A failed cleanup records attention-needed while keeping the stream available and public input blocked.
+- A durable `control_exit` remains actionable after the last viewer disconnects. Pixel must close a leftover ViVi popup/result without restarting capture, then return health to the prior inactive session state; disconnect must not turn the command into an acknowledged no-op.
 
 Tunnel behavior:
 
