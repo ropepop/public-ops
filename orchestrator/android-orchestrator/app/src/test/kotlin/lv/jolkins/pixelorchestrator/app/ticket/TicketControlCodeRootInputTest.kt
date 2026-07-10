@@ -1,5 +1,7 @@
 package lv.jolkins.pixelorchestrator.app.ticket
 
+import java.nio.file.Files
+import java.nio.file.Path
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -8,42 +10,54 @@ import org.junit.Test
 
 class TicketControlCodeRootInputTest {
   @Test
-  fun buildsOneBoundedRootTypeAndSubmitTransaction() {
-    val script = TicketControlCodeRootInput.buildTypeSubmitScript(
+  fun buildsOneBoundedRootVirtualKeyboardTypeTransaction() {
+    val script = TicketControlCodeRootInput.buildTypeScript(
       digits = "5555",
       inputX = 540,
-      inputY = 1321,
-      submitX = 797,
-      submitY = 1389
+      inputY = 1321
     )
 
-    assertEquals(1, Regex("input tap 540 1321").findAll(script).count())
-    assertEquals(1, Regex("input tap 797 1389").findAll(script).count())
-    assertEquals(8, Regex("KEYCODE_DEL").findAll(script).count())
-    assertTrue(script.contains("sleep 0.300"))
-    assertTrue(script.contains("input text '5555'"))
-    assertTrue(script.contains("trap 'ticket_restore_ime_lease"))
-    assertTrue(script.contains("setsid sh -c"))
-    assertTrue(script.contains("sleep 2"))
-    assertTrue(script.contains("input keyevent --delay 4"))
-    assertFalse(script.contains("wait \"${'$'}ticket_ime_watchdog_pid\""))
-    assertFalse(script.contains("chmod 0644"))
-    assertTrue(script.contains("ticket_restore_stale_ime_leases"))
-    assertTrue(script.contains("ime list -s"))
-    assertFalse(script.contains("head -n 1 \\\""))
-    assertTrue(script.indexOf("input keyevent KEYCODE_TAB") < script.lastIndexOf("ticket_restore_ime_lease"))
-    assertTrue(script.lastIndexOf("ticket_restore_ime_lease") < script.indexOf("input tap 797 1389"))
+    assertTrue(script.contains("${TicketControlCodeRootInput.HELPER_PATH} --input-x 540 --input-y 1321"))
+    assertTrue(script.contains("printf '%s\\n' '5555' |"))
+    assertTrue(script.contains("exit 52"))
+    assertFalse(script.contains("input text"))
+    assertFalse(script.contains("input tap"))
+    assertFalse(script.contains("| uinput -"))
+    assertFalse(script.contains("UI_SET_KEYBIT"))
+    assertFalse(script.contains("ime disable"))
+    assertFalse(script.contains("ime set"))
+    assertTrue(script.contains("settings put secure show_ime_with_hard_keyboard 0"))
+    assertTrue(script.contains("ticket_restore_hardware_keyboard_pref"))
+    assertFalse(script.contains("input tap 797 1389"))
+  }
 
-    val leaseWrite = script.lineSequence().first { it.contains("printf '%s\\n'") }
-    assertTrue(leaseWrite.contains("ticket_ime_id"))
-    assertFalse(leaseWrite.contains("5555"))
+  @Test
+  fun nativeHelperIsOneShotBoundedAndKeepsDigitsOnStdin() {
+    val path = listOf(
+      Path.of("app/src/main/cpp/ticket_root_keyboard.c"),
+      Path.of("src/main/cpp/ticket_root_keyboard.c")
+    ).first { Files.exists(it) }
+    val source = String(Files.readAllBytes(path), Charsets.UTF_8)
+
+    assertTrue(source.contains("open(\"/dev/uinput\""))
+    assertTrue(source.contains("UI_DEV_CREATE"))
+    assertTrue(source.contains("UI_DEV_DESTROY"))
+    assertTrue(source.contains("/proc/bus/input/devices"))
+    assertTrue(source.contains("REGISTRATION_TIMEOUT_MS 1500"))
+    assertTrue(source.contains("FOCUS_SETTLE_MS 300"))
+    assertTrue(source.contains("VALUE_SETTLE_MS 100"))
+    assertTrue(source.contains("read(STDIN_FILENO"))
+    assertTrue(source.contains("MAX_DIGITS 8"))
+    assertTrue(source.contains("memset(digits, 0"))
+    assertFalse(source.contains("printf(\"%s\", digits"))
+    assertFalse(source.contains("system("))
   }
 
   @Test
   fun rejectsAnythingOtherThanTwoToEightDigits() {
     listOf("", "1", "123456789", "12 34", "12a4", "-123").forEach { value ->
       try {
-        TicketControlCodeRootInput.buildTypeSubmitScript(value, 1, 2, 3, 4)
+        TicketControlCodeRootInput.buildTypeScript(value, 1, 2)
         fail("expected invalid control code to be rejected")
       } catch (_: IllegalArgumentException) {
         // Expected.
@@ -54,7 +68,7 @@ class TicketControlCodeRootInputTest {
   @Test
   fun generatedScriptsPassPosixShellSyntaxCheck() {
     listOf(
-      TicketControlCodeRootInput.buildTypeSubmitScript("5555", 540, 1239, 797, 1389),
+      TicketControlCodeRootInput.buildTypeScript("5555", 540, 1239),
       TicketControlCodeRootInput.buildRestoreStaleImeLeasesScript()
     ).forEach { script ->
       val process = ProcessBuilder("sh", "-n").start()

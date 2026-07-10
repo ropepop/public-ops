@@ -578,9 +578,15 @@ public final class TicketRootHardwareH264CaptureMain {
   ) {
     Bitmap readableSource = source;
     boolean copiedSource = false;
+    int probeWidth = submitLayoutProbe
+      ? TicketControlCodeVisualClassifier.SUBMIT_SAMPLE_WIDTH
+      : TicketControlCodeVisualClassifier.SAMPLE_WIDTH;
+    int probeHeight = submitLayoutProbe
+      ? TicketControlCodeVisualClassifier.SUBMIT_SAMPLE_HEIGHT
+      : TicketControlCodeVisualClassifier.SAMPLE_HEIGHT;
     Bitmap probe = Bitmap.createBitmap(
-      TicketControlCodeVisualClassifier.SAMPLE_WIDTH,
-      TicketControlCodeVisualClassifier.SAMPLE_HEIGHT,
+      probeWidth,
+      probeHeight,
       Bitmap.Config.ARGB_8888
     );
     try {
@@ -596,18 +602,18 @@ public final class TicketRootHardwareH264CaptureMain {
       canvas.drawBitmap(
         readableSource,
         sourceCrop,
-        new Rect(0, 0, TicketControlCodeVisualClassifier.SAMPLE_WIDTH, TicketControlCodeVisualClassifier.SAMPLE_HEIGHT),
+        new Rect(0, 0, probeWidth, probeHeight),
         paint
       );
-      int[] pixels = new int[TicketControlCodeVisualClassifier.SAMPLE_WIDTH * TicketControlCodeVisualClassifier.SAMPLE_HEIGHT];
+      int[] pixels = new int[probeWidth * probeHeight];
       probe.getPixels(
         pixels,
         0,
-        TicketControlCodeVisualClassifier.SAMPLE_WIDTH,
+        probeWidth,
         0,
         0,
-        TicketControlCodeVisualClassifier.SAMPLE_WIDTH,
-        TicketControlCodeVisualClassifier.SAMPLE_HEIGHT
+        probeWidth,
+        probeHeight
       );
       if (submitLayoutProbe) {
         return TicketControlCodeVisualClassifier.classifySubmitLayout(pixels);

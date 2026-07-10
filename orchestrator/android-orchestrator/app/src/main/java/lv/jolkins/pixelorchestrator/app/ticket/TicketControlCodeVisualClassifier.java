@@ -9,9 +9,12 @@ package lv.jolkins.pixelorchestrator.app.ticket;
 public final class TicketControlCodeVisualClassifier {
   public static final int SAMPLE_WIDTH = 48;
   public static final int SAMPLE_HEIGHT = 72;
+  public static final int SUBMIT_SAMPLE_WIDTH = 96;
+  public static final int SUBMIT_SAMPLE_HEIGHT = 144;
 
   public static final String CONTROL_POPUP = "control_popup";
   public static final String CONTROL_POPUP_STATIC_READY = "control_popup_static_ready";
+  public static final String CONTROL_POPUP_VALUE_READY = "control_popup_value_ready";
   public static final String CONTROL_POPUP_KEYBOARD_READY = "control_popup_keyboard_ready";
   public static final String GENERATED = "generated";
   public static final String RAW_TICKET = "raw_ticket";
@@ -64,25 +67,111 @@ public final class TicketControlCodeVisualClassifier {
    * distinguishable for recovery and diagnostics.
    */
   public static String classifySubmitLayout(int[] pixels) {
-    if (pixels == null || pixels.length != SAMPLE_WIDTH * SAMPLE_HEIGHT) {
+    if (pixels == null || pixels.length != SUBMIT_SAMPLE_WIDTH * SUBMIT_SAMPLE_HEIGHT) {
       return UNKNOWN;
     }
-    if (frameHasStaticReadyControlCodePopup(pixels)) {
+    if (submitFrameHasStaticReadyControlCodePopupWithValue(pixels)) {
+      return CONTROL_POPUP_VALUE_READY;
+    }
+    if (submitFrameHasStaticReadyControlCodePopup(pixels)) {
       return CONTROL_POPUP_STATIC_READY;
     }
-    if (frameHasKeyboardReadyControlCodePopup(pixels)) {
+    if (submitFrameHasKeyboardReadyControlCodePopup(pixels)) {
       return CONTROL_POPUP_KEYBOARD_READY;
     }
     return UNKNOWN;
   }
 
-  private static boolean frameHasStaticReadyControlCodePopup(int[] pixels) {
-    VisualStats dialog = visualStats(pixels, 8, 30, 40, 45);
+  private static boolean submitFrameHasStaticReadyControlCodePopup(int[] pixels) {
+    VisualStats dialog = submitVisualStats(pixels, 16, 60, 80, 90);
     boolean dialogVisible = dialog.mean >= 125.0 &&
       dialog.lightRatio >= 0.46 &&
       dialog.darkRatio <= 0.28 &&
       dialog.contrast <= 95.0;
-    return dialogVisible && frameHasControlCodePopupOrangeOkButton(pixels);
+    return dialogVisible && submitFrameHasOrangeControlCodePopupButton(pixels, 78, 88);
+  }
+
+  private static boolean submitFrameHasStaticReadyControlCodePopupWithValue(int[] pixels) {
+    if (!submitFrameHasStaticReadyControlCodePopup(pixels)) {
+      return false;
+    }
+    // The dedicated 96x144 submit probe preserves the shortest two-digit value. ViVi's empty
+    // placeholder is gray at this resolution, while entered digits retain nearly black strokes.
+    // Two independent columns plus three pixels reject the placeholder, underline and one-column
+    // caret without attempting to OCR or expose the private value.
+    int veryDarkPixels = submitDarkPixelCount(pixels, 28, 64, 68, 72, 60);
+    int veryDarkColumns = submitDarkColumnCount(pixels, 28, 64, 68, 72, 60);
+    return veryDarkPixels >= 3 && veryDarkColumns >= 2;
+  }
+
+  private static int submitDarkPixelCount(
+    int[] pixels,
+    int left,
+    int top,
+    int right,
+    int bottom,
+    int maxLuminance
+  ) {
+    int darkPixels = 0;
+    for (int x = Math.max(0, left); x < Math.min(SUBMIT_SAMPLE_WIDTH, right); x++) {
+      for (int y = Math.max(0, top); y < Math.min(SUBMIT_SAMPLE_HEIGHT, bottom); y++) {
+        if (luminance(submitPixelAt(pixels, x, y)) <= maxLuminance) {
+          darkPixels += 1;
+        }
+      }
+    }
+    return darkPixels;
+  }
+
+  private static int submitDarkColumnCount(
+    int[] pixels,
+    int left,
+    int top,
+    int right,
+    int bottom,
+    int maxLuminance
+  ) {
+    int darkColumns = 0;
+    for (int x = Math.max(0, left); x < Math.min(SUBMIT_SAMPLE_WIDTH, right); x++) {
+      boolean dark = false;
+      for (int y = Math.max(0, top); y < Math.min(SUBMIT_SAMPLE_HEIGHT, bottom); y++) {
+        if (luminance(submitPixelAt(pixels, x, y)) <= maxLuminance) {
+          dark = true;
+          break;
+        }
+      }
+      if (dark) {
+        darkColumns += 1;
+      }
+    }
+    return darkColumns;
+  }
+
+  private static boolean submitFrameHasKeyboardReadyControlCodePopup(int[] pixels) {
+    VisualStats shiftedDialog = submitVisualStats(pixels, 16, 32, 80, 60);
+    boolean shiftedDialogVisible = shiftedDialog.mean >= 125.0 &&
+      shiftedDialog.lightRatio >= 0.46 &&
+      shiftedDialog.darkRatio <= 0.28 &&
+      shiftedDialog.contrast <= 95.0;
+    return shiftedDialogVisible && submitFrameHasOrangeControlCodePopupButton(pixels, 48, 58);
+  }
+
+  private static boolean submitFrameHasOrangeControlCodePopupButton(int[] pixels, int top, int bottom) {
+    int sampled = 0;
+    int orange = 0;
+    for (int y = top; y < bottom; y++) {
+      for (int x = 62; x < 84; x++) {
+        int pixel = submitPixelAt(pixels, x, y);
+        int red = (pixel >> 16) & 0xff;
+        int green = (pixel >> 8) & 0xff;
+        int blue = pixel & 0xff;
+        if (red >= 155 && green >= 80 && green <= 190 && blue <= 95 && red - green >= 20 && green - blue >= 25) {
+          orange += 1;
+        }
+        sampled += 1;
+      }
+    }
+    return sampled > 0 && orange / (double) sampled >= 0.08;
   }
 
   private static boolean frameHasControlCodeInputPopup(int[] pixels) {
@@ -231,14 +320,30 @@ public final class TicketControlCodeVisualClassifier {
   }
 
   private static VisualStats visualStats(int[] pixels, int left, int top, int right, int bottom) {
+    return visualStats(pixels, SAMPLE_WIDTH, SAMPLE_HEIGHT, left, top, right, bottom);
+  }
+
+  private static VisualStats submitVisualStats(int[] pixels, int left, int top, int right, int bottom) {
+    return visualStats(pixels, SUBMIT_SAMPLE_WIDTH, SUBMIT_SAMPLE_HEIGHT, left, top, right, bottom);
+  }
+
+  private static VisualStats visualStats(
+    int[] pixels,
+    int width,
+    int height,
+    int left,
+    int top,
+    int right,
+    int bottom
+  ) {
     int sampled = 0;
     int dark = 0;
     int light = 0;
     long sum = 0L;
     long sumSquares = 0L;
-    for (int y = Math.max(0, top); y < Math.min(SAMPLE_HEIGHT, bottom); y++) {
-      for (int x = Math.max(0, left); x < Math.min(SAMPLE_WIDTH, right); x++) {
-        int luminance = luminance(pixelAt(pixels, x, y));
+    for (int y = Math.max(0, top); y < Math.min(height, bottom); y++) {
+      for (int x = Math.max(0, left); x < Math.min(width, right); x++) {
+        int luminance = luminance(pixels[y * width + x]);
         sum += luminance;
         sumSquares += (long) luminance * luminance;
         if (luminance <= 80) {
@@ -265,6 +370,10 @@ public final class TicketControlCodeVisualClassifier {
 
   private static int pixelAt(int[] pixels, int x, int y) {
     return pixels[y * SAMPLE_WIDTH + x];
+  }
+
+  private static int submitPixelAt(int[] pixels, int x, int y) {
+    return pixels[y * SUBMIT_SAMPLE_WIDTH + x];
   }
 
   private static int luminance(int pixel) {

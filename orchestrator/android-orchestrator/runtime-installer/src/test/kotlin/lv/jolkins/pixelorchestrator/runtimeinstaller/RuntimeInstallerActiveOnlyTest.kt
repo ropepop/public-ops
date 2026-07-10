@@ -28,11 +28,26 @@ class RuntimeInstallerActiveOnlyTest {
       "/templates/ticket/ticket-web-tunnel-service-loop.sh",
       "/bin/pixel-management-health.sh",
       "/bin/pixel-runtime-cleanup.sh",
-      "/bin/pixel-ticket-health.sh"
+      "/bin/pixel-ticket-health.sh",
+      "/bin/pixel-ticket-root-keyboard"
     ).forEach { expected -> assertTrue(commands.contains(expected), "missing active asset $expected") }
     listOf("adguardhome", "pixel-dns", "train-bot", "satiksme", "notifier", "subscription").forEach { retired ->
       assertFalse(commands.contains(retired), "retired asset unexpectedly installed: $retired")
     }
+  }
+
+  @Test
+  fun ticketOnlySyncInstallsNativeRootKeyboard() = runBlocking {
+    val root = RecordingRootExecutor()
+    val installer = RuntimeInstaller(root, ArtifactSyncer(Files.createTempDirectory("ticket-assets")))
+
+    val result = installer.syncBundledRuntimeAssets(ActiveAssetProvider(), component = "ticket_screen")
+    val commands = root.commands.joinToString("\n")
+
+    assertTrue(result.success)
+    assertTrue(commands.contains("/bin/pixel-ticket-root-keyboard"))
+    assertTrue(commands.contains("chmod 0755"))
+    assertFalse(commands.contains("/templates/ssh/"))
   }
 
   @Test
@@ -91,6 +106,7 @@ class RuntimeInstallerActiveOnlyTest {
 
   private class ActiveAssetProvider : AssetProvider {
     private val files = buildMap {
+      put("ticket-root-keyboard", byteArrayOf(0x7f, 'E'.code.toByte(), 'L'.code.toByte(), 'F'.code.toByte()))
       listOf(
         "runtime/templates/ssh/pixel-ssh-launch.sh",
         "runtime/templates/ssh/pixel-ssh-service-loop.sh",

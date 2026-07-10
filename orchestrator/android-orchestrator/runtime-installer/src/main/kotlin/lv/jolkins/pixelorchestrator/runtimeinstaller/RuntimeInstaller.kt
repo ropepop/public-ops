@@ -385,6 +385,7 @@ class RuntimeInstaller(
           listOf("ssh", "vpn", "ticket")
         )
         installOrchestratorEntrypoints(assets, orchestratorEntrypoints())
+        installTicketRootKeyboard(assets)
       }
       "ssh" -> {
         installTemplateGroups(assets, listOf("ssh"))
@@ -406,9 +407,19 @@ class RuntimeInstaller(
           assets,
           orchestratorEntrypoints("pixel-ticket-start.sh", "pixel-ticket-stop.sh", "pixel-ticket-health.sh")
         )
+        installTicketRootKeyboard(assets)
       }
       else -> error("Unsupported component runtime asset sync target: $component")
     }
+  }
+
+  private suspend fun installTicketRootKeyboard(assets: AssetProvider) {
+    installSingleAsset(
+      assets,
+      sourceAssetPath = "ticket-root-keyboard",
+      targetPath = "${StackPaths.BIN}/pixel-ticket-root-keyboard",
+      mode = "0755"
+    )
   }
 
   private suspend fun installTemplateGroups(assets: AssetProvider, groups: List<String>) {

@@ -2,7 +2,7 @@ package lv.jolkins.pixelorchestrator.app.ticket
 
 internal class TicketControlCodeSubmitVisualProof(
   private val requiredSamples: Int = 2,
-  private val expectedResult: String = TicketControlCodeVisualClassifier.CONTROL_POPUP_STATIC_READY
+  private val expectedResult: String = TicketControlCodeVisualClassifier.CONTROL_POPUP_VALUE_READY
 ) {
   private var lastProbeId: Long = 0L
   private var consecutiveReadySamples: Int = 0

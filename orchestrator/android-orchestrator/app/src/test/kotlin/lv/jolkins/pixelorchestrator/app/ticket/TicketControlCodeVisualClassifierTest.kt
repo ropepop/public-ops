@@ -56,11 +56,14 @@ class TicketControlCodeVisualClassifierTest {
     val frame = rawTicketFrame()
     frame.fill(left = 8, top = 16, right = 40, bottom = 30, color = LIGHT)
     frame.fill(left = 31, top = 24, right = 42, bottom = 29, color = ORANGE)
+    val submitFrame = SubmitFrame()
+    submitFrame.fill(left = 16, top = 32, right = 80, bottom = 60, color = LIGHT)
+    submitFrame.fill(left = 62, top = 48, right = 84, bottom = 58, color = ORANGE)
 
     assertEquals(TicketControlCodeVisualClassifier.CONTROL_POPUP, classify(frame))
     assertEquals(
       TicketControlCodeVisualClassifier.CONTROL_POPUP_KEYBOARD_READY,
-      TicketControlCodeVisualClassifier.classifySubmitLayout(frame.pixels)
+      TicketControlCodeVisualClassifier.classifySubmitLayout(submitFrame.pixels)
     )
   }
 
@@ -71,9 +74,52 @@ class TicketControlCodeVisualClassifierTest {
     frame.fill(left = 31, top = 39, right = 42, bottom = 44, color = ORANGE)
 
     assertEquals(TicketControlCodeVisualClassifier.CONTROL_POPUP, classify(frame))
+    val submitFrame = blankSubmitFrame()
     assertEquals(
       TicketControlCodeVisualClassifier.CONTROL_POPUP_STATIC_READY,
-      TicketControlCodeVisualClassifier.classifySubmitLayout(frame.pixels)
+      TicketControlCodeVisualClassifier.classifySubmitLayout(submitFrame.pixels)
+    )
+  }
+
+  @Test
+  fun enteredValueIsRequiredBeforeStaticPopupCanAuthorizeSubmit() {
+    val blank = blankSubmitFrame()
+
+    assertEquals(
+      TicketControlCodeVisualClassifier.CONTROL_POPUP_STATIC_READY,
+      TicketControlCodeVisualClassifier.classifySubmitLayout(blank.pixels)
+    )
+
+    val entered = blankSubmitFrame()
+    entered.fill(left = 46, top = 66, right = 51, bottom = 69, color = DARK)
+
+    assertEquals(
+      TicketControlCodeVisualClassifier.CONTROL_POPUP_VALUE_READY,
+      TicketControlCodeVisualClassifier.classifySubmitLayout(entered.pixels)
+    )
+  }
+
+  @Test
+  fun oneDarkCaretColumnCannotImpersonateEnteredDigits() {
+    val caret = blankSubmitFrame()
+    caret.fill(left = 48, top = 64, right = 49, bottom = 72, color = DARK)
+
+    assertEquals(
+      TicketControlCodeVisualClassifier.CONTROL_POPUP_STATIC_READY,
+      TicketControlCodeVisualClassifier.classifySubmitLayout(caret.pixels)
+    )
+  }
+
+  @Test
+  fun twoSeparatedDigitStrokesAreEnoughForTheShortestAcceptedValue() {
+    val entered = blankSubmitFrame()
+    entered[48, 67] = DARK
+    entered[49, 67] = DARK
+    entered[50, 67] = DARK
+
+    assertEquals(
+      TicketControlCodeVisualClassifier.CONTROL_POPUP_VALUE_READY,
+      TicketControlCodeVisualClassifier.classifySubmitLayout(entered.pixels)
     )
   }
 
@@ -142,6 +188,15 @@ class TicketControlCodeVisualClassifierTest {
     return frame
   }
 
+  private fun blankSubmitFrame(): SubmitFrame {
+    val frame = SubmitFrame()
+    frame.fill(left = 16, top = 60, right = 80, bottom = 90, color = LIGHT)
+    frame.fill(left = 62, top = 78, right = 84, bottom = 88, color = ORANGE)
+    // Approximate the wide gray ViVi placeholder; it must remain blank authority.
+    frame.fill(left = 34, top = 66, right = 60, bottom = 68, color = PLACEHOLDER)
+    return frame
+  }
+
   private class SanitizedFrame {
     val pixels = IntArray(
       TicketControlCodeVisualClassifier.SAMPLE_WIDTH * TicketControlCodeVisualClassifier.SAMPLE_HEIGHT
@@ -160,11 +215,31 @@ class TicketControlCodeVisualClassifierTest {
     }
   }
 
+  private class SubmitFrame {
+    val pixels = IntArray(
+      TicketControlCodeVisualClassifier.SUBMIT_SAMPLE_WIDTH *
+        TicketControlCodeVisualClassifier.SUBMIT_SAMPLE_HEIGHT
+    ) { MID }
+
+    operator fun set(x: Int, y: Int, color: Int) {
+      pixels[y * TicketControlCodeVisualClassifier.SUBMIT_SAMPLE_WIDTH + x] = color
+    }
+
+    fun fill(left: Int, top: Int, right: Int, bottom: Int, color: Int) {
+      for (y in top until bottom) {
+        for (x in left until right) {
+          this[x, y] = color
+        }
+      }
+    }
+  }
+
   private companion object {
     val DARK = rgb(0, 0, 0)
     val LIGHT = rgb(240, 240, 240)
     val MID = rgb(112, 112, 112)
     val ORANGE = rgb(230, 130, 30)
+    val PLACEHOLDER = rgb(99, 99, 99)
     val RED = rgb(190, 45, 35)
     val RESULT_DARK = rgb(52, 52, 52)
 

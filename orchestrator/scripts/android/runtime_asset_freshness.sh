@@ -16,7 +16,7 @@ Options:
   --transport MODE     transport to use (adb|ssh|auto)
   --ssh-host IP        Tailscale or SSH host/IP
   --ssh-port PORT      SSH port (default: 2222)
-  --scope NAME         asset scope to verify (dns|remote|rooted|ssh|vpn|train_bot|satiksme_bot|site_notifier|subscription_bot|readiness)
+  --scope NAME         asset scope to verify (dns|remote|rooted|ssh|vpn|ticket_screen|train_bot|satiksme_bot|site_notifier|subscription_bot|readiness)
   --print-specs        print the local/remote asset mapping for the scope and exit
   --timings-file FILE  append JSONL phase timings to FILE
   -h, --help           show help
@@ -91,7 +91,7 @@ while (( $# > 0 )); do
 done
 
 case "${SCOPE}" in
-  dns|remote|rooted|ssh|vpn|train_bot|satiksme_bot|site_notifier|subscription_bot|readiness) ;;
+  dns|remote|rooted|ssh|vpn|ticket_screen|train_bot|satiksme_bot|site_notifier|subscription_bot|readiness) ;;
   *)
     echo "Unsupported --scope: ${SCOPE}" >&2
     exit 2
@@ -150,6 +150,16 @@ emit_specs() {
         "vpn"
       append_entrypoint_specs "pixel-vpn-start.sh" "pixel-vpn-stop.sh" "pixel-vpn-health.sh" "pixel-management-health.sh"
       ;;
+    ticket_screen)
+      append_template_group_specs \
+        "${APP_ROOT}/app/src/main/assets/runtime/templates/ticket" \
+        "/data/local/pixel-stack/templates/ticket" \
+        "ticket"
+      append_entrypoint_specs "pixel-ticket-start.sh" "pixel-ticket-stop.sh" "pixel-ticket-health.sh"
+      printf 'ticket-root-keyboard|%s|%s\n' \
+        "${APP_ROOT}/app/build/generated/ticketRootKeyboardAssets/ticket-root-keyboard" \
+        "/data/local/pixel-stack/bin/pixel-ticket-root-keyboard"
+      ;;
     train_bot)
       append_template_group_specs \
         "${APP_ROOT}/app/src/main/assets/runtime/templates/train" \
@@ -179,13 +189,10 @@ emit_specs() {
       append_entrypoint_specs "pixel-subscription-start.sh" "pixel-subscription-stop.sh" "pixel-subscription-health.sh"
       ;;
     readiness)
-      SCOPE="dns" emit_specs
       SCOPE="ssh" emit_specs
       SCOPE="vpn" emit_specs
-      SCOPE="train_bot" emit_specs
-      SCOPE="satiksme_bot" emit_specs
-      SCOPE="site_notifier" emit_specs
-      SCOPE="subscription_bot" emit_specs
+      SCOPE="ticket_screen" emit_specs
+      append_entrypoint_specs "pixel-runtime-cleanup.sh"
       SCOPE="readiness"
       ;;
   esac

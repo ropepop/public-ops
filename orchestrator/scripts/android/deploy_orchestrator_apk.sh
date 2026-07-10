@@ -778,6 +778,7 @@ runtime_freshness_scope_for_component() {
     dns|remote) printf 'dns\n' ;;
     ssh) printf 'ssh\n' ;;
     vpn) printf 'vpn\n' ;;
+    ticket_screen) printf 'ticket_screen\n' ;;
     train_bot) printf 'train_bot\n' ;;
     satiksme_bot) printf 'satiksme_bot\n' ;;
     site_notifier) printf 'site_notifier\n' ;;

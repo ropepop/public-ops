@@ -1,4 +1,5 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.gradle.api.tasks.Exec
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 
@@ -65,6 +66,27 @@ android {
     viewBinding = true
     buildConfig = true
   }
+}
+
+val ticketRootKeyboardAssetDir = layout.buildDirectory.dir("generated/ticketRootKeyboardAssets")
+val ticketRootKeyboardAsset = ticketRootKeyboardAssetDir.map { it.file("ticket-root-keyboard") }
+val buildTicketRootKeyboard by tasks.registering(Exec::class) {
+  val sourceFile = layout.projectDirectory.file("src/main/cpp/ticket_root_keyboard.c")
+  val buildScript = layout.projectDirectory.file("../../scripts/android/build_ticket_root_keyboard.sh")
+  inputs.file(sourceFile)
+  inputs.file(buildScript)
+  outputs.file(ticketRootKeyboardAsset)
+  doFirst {
+    ticketRootKeyboardAsset.get().asFile.parentFile.mkdirs()
+  }
+  commandLine(buildScript.asFile.absolutePath, ticketRootKeyboardAsset.get().asFile.absolutePath)
+}
+
+android.sourceSets.getByName("main").assets.srcDir(ticketRootKeyboardAssetDir)
+tasks.matching { task ->
+  task.name.startsWith("merge") && task.name.endsWith("Assets")
+}.configureEach {
+  dependsOn(buildTicketRootKeyboard)
 }
 
 kotlin {
