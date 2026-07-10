@@ -11496,7 +11496,7 @@ class TicketStreamService : Service() {
       action.reason == "close_control_code_result" ||
       action.reason == "geometry_close_control_code_result"
     ) {
-      "input tap ${action.x} ${action.y}; sleep 0.080; input tap ${action.x} ${action.y}"
+      "input tap ${action.x} ${action.y}; ticket_panel_dark; sleep 0.080; ticket_panel_dark; input tap ${action.x} ${action.y}"
     } else {
       "input tap ${action.x} ${action.y}"
     }
@@ -12541,7 +12541,6 @@ class TicketStreamService : Service() {
   ): RootResult {
     PhoneAutomationServiceBridge.markNonTouchInput("ticket:$reason")
     val script = """
-      ticket_clamp_stop="/data/local/tmp/pixel-ticket-inline-close-${'$'}${'$'}-$(date +%s%N 2>/dev/null || date +%s)"
       ticket_panel_dir=""
       for ticket_candidate in /sys/class/backlight/panel0-backlight /sys/class/backlight/*; do
         if [ -f "${'$'}ticket_candidate/brightness" ]; then
@@ -12557,22 +12556,10 @@ class TicketStreamService : Service() {
           settings put system screen_brightness 0 >/dev/null 2>&1 || true
         fi
       }
-      rm -f "${'$'}ticket_clamp_stop" >/dev/null 2>&1 || true
       ticket_panel_dark
-      (
-        while [ ! -f "${'$'}ticket_clamp_stop" ]; do
-          ticket_panel_dark
-          sleep 0.005 2>/dev/null || usleep 5000 2>/dev/null || true
-        done
-      ) >/dev/null 2>&1 &
-      ticket_clamp_pid=${'$'}!
-      usleep 2000 2>/dev/null || sleep 0.002 2>/dev/null || true
       $command
       ticket_command_rc=${'$'}?
-      touch "${'$'}ticket_clamp_stop" >/dev/null 2>&1 || true
-      wait "${'$'}ticket_clamp_pid" >/dev/null 2>&1 || true
       ticket_panel_dark
-      rm -f "${'$'}ticket_clamp_stop" >/dev/null 2>&1 || true
       exit "${'$'}ticket_command_rc"
     """.trimIndent()
     val result = inputRootExecutor.runScript(
@@ -13775,7 +13762,7 @@ class TicketStreamService : Service() {
     private const val TICKET_SPACETIME_CRITICAL_MESSAGE_TTL_MILLIS = 5 * 60_000L
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
-    const val SERVER_VERSION = "ticket-stream-2026-07-10-inline-result-proof-v248"
+    const val SERVER_VERSION = "ticket-stream-2026-07-10-inline-result-proof-v249"
     private const val CONTROL_CODE_MARKER_RESULT_HIERARCHY = "__marker_control_code_result__"
     private const val FRAME_ENVELOPE_VERSION = "tsf2"
     private const val FRAME_ENVELOPE_MAGIC = 0x54534632
