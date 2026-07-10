@@ -8478,6 +8478,7 @@ class TicketStreamService : Service() {
                 requestStartedAtMillis = startedAtMillis,
                 reason = "control_code_success_cleanup_recover"
               )
+              markControlCodeRequestPhase(phases, "cleanup_finished", startedAtMillis)
               sendControlCodeCleanup(
                 requestId = cleanRequestId,
                 ok = recoveredAfterCleanup,
@@ -8532,6 +8533,7 @@ class TicketStreamService : Service() {
                   )
                 }
               )
+              markControlCodeRequestPhase(phases, "cleanup_finished", startedAtMillis)
               if (cleanupSucceeded) {
                 markControlCodeFastReady("failed_delivery_cleanup")
               } else {
@@ -8602,6 +8604,7 @@ class TicketStreamService : Service() {
               )
             }
           )
+          markControlCodeRequestPhase(phases, "cleanup_finished", startedAtMillis)
           if (cleanupSucceeded) {
             markControlCodeFastReady("exception_cleanup")
           } else {
@@ -8625,6 +8628,8 @@ class TicketStreamService : Service() {
             cleanupPending = false
           )
         }
+        lastControlCodeRequestDurationMillis = (SystemClock.elapsedRealtime() - startedAtMillis).coerceAtLeast(0L)
+        lastControlCodeRequestPhases = phases.toMap()
       }
     } finally {
       deferredPrepareReason?.let(::scheduleControlCodePrepare)
@@ -11484,7 +11489,11 @@ class TicketStreamService : Service() {
     commandReason: String
   ): Boolean {
     val tap = measureInputPhase(phases, commandReason) {
-      runFastNonTouchInput("input tap ${action.x} ${action.y}", commandReason)
+      runFastNonTouchInput(
+        "input tap ${action.x} ${action.y}",
+        commandReason,
+        postMillis = CONTROL_CODE_FAST_PANEL_SLEEP_CLAMP_POST_MILLIS
+      )
     }
     if (!tap.ok) {
       recordTicketEvent("control_code_fast_cleanup_close_failed", "reason=$commandReason duration_ms=${tap.durationMs}")
@@ -11517,32 +11526,54 @@ class TicketStreamService : Service() {
     val startedAtMillis = SystemClock.elapsedRealtime()
     val deadlineMillis = startedAtMillis + timeoutMillis.coerceAtLeast(CONTROL_CODE_FAST_CLEANUP_POLL_MILLIS)
     var lastState: TicketViviRecoveryState? = null
+    val visualProof = TicketControlCodeCleanupVisualProof(CONTROL_CODE_FAST_CLEANUP_RAW_VISUAL_PROOF_COUNT)
+    var nextProbeAfterMillis = startedAtMillis
+    if (!rootHardwareH264CaptureEngine.requestControlCodeVisualProbe("control_code_cleanup_visual_verify")) {
+      phases["cleanup_visual_verify"] = 0L
+      recordTicketEvent("control_code_fast_cleanup_visual_unavailable", "reason=$reason")
+      return null
+    }
     while (SystemClock.elapsedRealtime() <= deadlineMillis) {
-      val state = measureInputPhase(phases, "cleanup_root_verify") {
-        val hierarchy = controlExitHierarchy()
-        if (hierarchy.isNullOrBlank()) {
-          TicketViviRecoveryState.UNKNOWN_VIVI
-        } else {
-          TicketViviPageEnforcer.classifyForRecovery(hierarchy)
-        }
+      val remainingMillis = (deadlineMillis - SystemClock.elapsedRealtime()).coerceAtLeast(1L)
+      val visualProbe = waitForFreshControlCodeVisualProbe(
+        visualProbeStartedAtMillis = nextProbeAfterMillis,
+        timeoutMillis = minOf(CONTROL_CODE_VISUAL_STATE_PROBE_WAIT_MILLIS, remainingMillis)
+      ) ?: continue
+      nextProbeAfterMillis = visualProbe.atMillis + 1L
+      val state = when (visualProbe.result) {
+        TicketControlCodeVisualClassifier.RAW_TICKET -> TicketViviRecoveryState.TICKET_DETAIL
+        TicketControlCodeVisualClassifier.GENERATED -> TicketViviRecoveryState.CONTROL_CODE_RESULT
+        TicketControlCodeVisualClassifier.CONTROL_POPUP -> TicketViviRecoveryState.CONTROL_CODE_POPUP
+        else -> TicketViviRecoveryState.UNKNOWN_VIVI
       }
+      val rawTicketConfirmed = visualProof.observe(visualProbe.result)
       lastState = state
       if (state == TicketViviRecoveryState.TICKET_DETAIL) {
-        markControlCodeRequestPhase(phases, "cleanup_clean_surface", requestStartedAtMillis)
-        markControlCodeRequestPhase(phases, "raw_ticket_fast_proof", requestStartedAtMillis)
-        recordTicketEvent(
-          "control_code_fast_cleanup_phase",
-          "clean_surface duration_ms=${(SystemClock.elapsedRealtime() - startedAtMillis).coerceAtLeast(0L)}"
-        )
-        return state
+        if (rawTicketConfirmed) {
+          val durationMillis = (SystemClock.elapsedRealtime() - startedAtMillis).coerceAtLeast(0L)
+          phases["cleanup_visual_verify"] = durationMillis
+          markControlCodeRequestPhase(phases, "cleanup_clean_surface", requestStartedAtMillis)
+          markControlCodeRequestPhase(phases, "raw_ticket_fast_proof", requestStartedAtMillis)
+          recordTicketEvent(
+            "control_code_fast_cleanup_phase",
+            "clean_surface duration_ms=$durationMillis source=root_h264_visual probes=${visualProof.consecutiveRawTicketSamples}"
+          )
+          return state
+        }
+        continue
       }
       if (state == TicketViviRecoveryState.CONTROL_CODE_RESULT) {
         rememberControlCodeSurface(TicketViviRecoveryState.CONTROL_CODE_RESULT)
       }
-      delay(CONTROL_CODE_FAST_CLEANUP_POLL_MILLIS)
     }
-    phases["cleanup_fast_verify"] = (SystemClock.elapsedRealtime() - startedAtMillis).coerceAtLeast(0L)
-    return lastState
+    val durationMillis = (SystemClock.elapsedRealtime() - startedAtMillis).coerceAtLeast(0L)
+    phases["cleanup_visual_verify"] = durationMillis
+    phases["cleanup_fast_verify"] = durationMillis
+    recordTicketEvent(
+      "control_code_fast_cleanup_visual_inconclusive",
+      "reason=$reason state=${lastState?.name ?: "unavailable"} duration_ms=$durationMillis"
+    )
+    return if (lastState == TicketViviRecoveryState.TICKET_DETAIL) null else lastState
   }
 
   private suspend fun completeFastVerifiedTicketDetailControlExitCleanup(
@@ -13674,7 +13705,7 @@ class TicketStreamService : Service() {
     private const val TICKET_SPACETIME_CRITICAL_MESSAGE_TTL_MILLIS = 5 * 60_000L
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
-    const val SERVER_VERSION = "ticket-stream-2026-07-10-authoritative-idle-v242"
+    const val SERVER_VERSION = "ticket-stream-2026-07-10-sub2s-control-cleanup-v243"
     private const val CONTROL_CODE_MARKER_RESULT_HIERARCHY = "__marker_control_code_result__"
     private const val FRAME_ENVELOPE_VERSION = "tsf2"
     private const val FRAME_ENVELOPE_MAGIC = 0x54534632
@@ -13884,6 +13915,7 @@ class TicketStreamService : Service() {
     private const val CONTROL_CODE_EXIT_VERIFY_TIMEOUT_MILLIS = 1_200L
     private const val CONTROL_CODE_FAST_CLEANUP_VERIFY_TIMEOUT_MILLIS = 900L
     private const val CONTROL_CODE_FAST_CLEANUP_POLL_MILLIS = 75L
+    private const val CONTROL_CODE_FAST_CLEANUP_RAW_VISUAL_PROOF_COUNT = 2
     private const val CONTROL_CODE_FAST_CLEANUP_ROOT_DUMP_TIMEOUT_MILLIS = 8_000L
     private const val CONTROL_CODE_GENERATED_HEAL_MAX_CLOSE_ATTEMPTS = 2
     private const val CONTROL_EXIT_SECOND_VERIFY_DELAY_MILLIS = 260L

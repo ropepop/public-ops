@@ -312,7 +312,7 @@ class TicketStreamServiceSourceTest {
     assertTrue(runCycle.contains("commandCanBePreemptedByControlCode(command.commandType)"))
     assertTrue(runCycle.contains(".firstOrNull { immediateControlCommand(it.commandType) }"))
     assertTrue(runCycle.contains("control command preempts background command"))
-    assertTrue(runCycle.contains("drainPhoneMessagesUntilControlCodeResult(config, client)"))
+    assertTrue(runCycle.contains("drainPhoneMessagesUntilControlCodeResult(config, client, controlCodeRequestId)"))
     assertTrue(runCycle.contains("command.commandType == \"generate_control_code\" || command.commandType == \"control_code_browser_capture\""))
     assertTrue(runCycle.contains("var handledCommand = false"))
     assertTrue(runCycle.contains("handledCommand = true"))
@@ -327,9 +327,26 @@ class TicketStreamServiceSourceTest {
     assertTrue(worker.contains("CONTROL_CODE_RESULT_FAST_DRAIN_POLL_MILLIS = 40L"))
     val resultDrain = worker.substringBetween(
       "private suspend fun drainPhoneMessagesUntilControlCodeResult",
+      "private suspend fun drainControlCodeCleanupHandoff"
+    )
+    val cleanupHandoffDrain = worker.substringBetween(
+      "private suspend fun drainControlCodeCleanupHandoff",
       "private suspend fun publishPhoneMessage"
     )
+    val retirePublishedCommands = worker.substringBetween(
+      "private fun retirePublishedControlCodeCommands",
+      "private suspend fun drainPhoneMessagesUntilControlCodeResult"
+    )
+    val remoteCommandLogPolicy = worker.substringBetween(
+      "private fun shouldWriteRemoteCommandLog",
+      "private fun routinePhoneMessageDrainLimit"
+    )
     assertTrue(resultDrain.contains("while (System.currentTimeMillis() < deadline)"))
+    assertTrue(resultDrain.contains("publishedControlCodeTerminalRequestIds.contains(requestId)"))
+    assertTrue(cleanupHandoffDrain.contains("payload.string(\"requestId\") == requestId"))
+    assertTrue(cleanupHandoffDrain.contains("isControlCodeCleanupHandoffPayload(payload)"))
+    assertTrue(cleanupHandoffDrain.contains("payload.string(\"ticketState\") == \"raw_ticket\""))
+    assertTrue(cleanupHandoffDrain.contains("publishPhoneMessage(config, client, message, payload)"))
     assertFalse(
       "generated-result publication must not skip the fast drain when the request-active flag is late",
       resultDrain.contains("while (System.currentTimeMillis() < deadline && service.ticketSpacetimeControlCodeRequestActive())")
@@ -347,11 +364,12 @@ class TicketStreamServiceSourceTest {
     assertTrue(runCycle.contains("generate_control_code_awaiting_terminal_publication"))
     assertTrue(runCycle.contains("publishedControlCodeTerminalRequestIds.contains(controlCodeRequestId)"))
     assertTrue(runCycle.contains("deferredCommand = true\n          break"))
-    assertTrue(worker.contains("reason = \"pixel_direct_terminal_result_published\""))
+    assertTrue(worker.contains("retirePublishedControlCodeCommands()"))
+    assertFalse("terminal request publication already acknowledges generate atomically; local retirement must not add another remote round trip", retirePublishedCommands.contains("client.ack("))
     assertTrue(
       "generate commands must stay durable until their terminal request update has been published",
       runCycle.indexOf("publishedControlCodeTerminalRequestIds.contains(controlCodeRequestId)") <
-        runCycle.indexOf("acknowledgePublishedControlCodeCommands(client)", runCycle.indexOf("publishedControlCodeTerminalRequestIds.contains(controlCodeRequestId)"))
+        runCycle.indexOf("retirePublishedControlCodeCommands()", runCycle.indexOf("publishedControlCodeTerminalRequestIds.contains(controlCodeRequestId)"))
     )
     assertTrue(desired.contains("WHERE id = ${'$'}{sqlLiteral(\"${'$'}{config.ticketId}:${'$'}{config.backendId}\")}"))
     assertTrue(runCycle.contains("if (shouldScanPendingCommandsDirectly(null))"))
@@ -360,13 +378,13 @@ class TicketStreamServiceSourceTest {
       "pending-command pickup must not write a remote safe log before handling a real command",
       runCycle.contains("pixel_direct_pending_command_hot_scan")
     )
-    assertTrue(runCycle.contains("if (commands.isEmpty()) {\n      drainPhoneMessages(config, client, NORMAL_PHONE_MESSAGE_DRAIN_LIMIT)"))
+    assertTrue(runCycle.contains("if (commands.isEmpty()) {\n      drainPhoneMessages(config, client, routinePhoneMessageDrainLimit())"))
     assertTrue(runCycle.contains("pending command post phone drain hot scan"))
     assertTrue(runCycle.contains("commands = client.pendingCommands(config)"))
     assertTrue(
       "live/control command pickup must happen before routine phone message draining",
       runCycle.indexOf("if (shouldScanPendingCommandsDirectly(null))") <
-        runCycle.indexOf("drainPhoneMessages(config, client, NORMAL_PHONE_MESSAGE_DRAIN_LIMIT)")
+        runCycle.indexOf("drainPhoneMessages(config, client, routinePhoneMessageDrainLimit())")
     )
     assertTrue(runCycle.contains("val signalPollIntervalMillis = maxOf(config.pollMillis, SIGNAL_POLL_MIN_MILLIS)"))
     assertTrue(runCycle.contains("val signalPollNowMillis = SystemClock.elapsedRealtime()"))
@@ -390,6 +408,10 @@ class TicketStreamServiceSourceTest {
     assertTrue(worker.contains("HOT_COMMAND_POLL_MILLIS = 75L"))
     assertTrue(worker.contains("SIGNAL_POLL_MIN_MILLIS = 250L"))
     assertTrue(worker.contains("NORMAL_PHONE_MESSAGE_DRAIN_LIMIT = 8"))
+    assertTrue(worker.contains("CONTROL_CODE_HOT_PHONE_MESSAGE_DRAIN_LIMIT = 1"))
+    assertTrue(worker.contains("PHONE_MESSAGE_PRIORITY_PEEK_LIMIT = 32"))
+    assertTrue(worker.contains("CONTROL_CODE_CLEANUP_HANDOFF_DRAIN_MILLIS = 1_200L"))
+    assertTrue(drainPhoneMessages.contains("peekTicketSpacetimePhoneMessages(maxOf(maxMessages, PHONE_MESSAGE_PRIORITY_PEEK_LIMIT))"))
     assertTrue(worker.contains("PHONE_REPORT_MIN_WRITE_MILLIS = 1_000L"))
     assertTrue(source.contains("internal fun peekTicketSpacetimePhoneMessages(maxMessages: Int = Int.MAX_VALUE)"))
     assertTrue(source.contains("internal fun acknowledgeTicketSpacetimePhoneMessage(message: String)"))
@@ -403,6 +425,13 @@ class TicketStreamServiceSourceTest {
         source.contains("criticalKey = ::ticketSpacetimeCriticalMessageKey") &&
         outbox.contains("critical") &&
         outbox.contains("lossy")
+    )
+    assertTrue(
+      "after publishing and acknowledging the terminal result, the worker must return immediately so browser capture can be consumed on the next hot scan",
+      drainPhoneMessages.indexOf("service.acknowledgeTicketSpacetimePhoneMessage(message)") <
+        drainPhoneMessages.indexOf("if (publishedControlCodeResult)") &&
+        drainPhoneMessages.substringAfter("if (publishedControlCodeResult)").trimStart().startsWith("{") &&
+        drainPhoneMessages.substringAfter("if (publishedControlCodeResult)").contains("return true")
     )
     assertTrue(runCycle.contains("val signalChanged = signalPollDue && signalKey != lastInboxSignalKey"))
     assertTrue(runCycle.contains("lastPhoneReportWriteKey = \"\""))
@@ -444,11 +473,19 @@ class TicketStreamServiceSourceTest {
     )
     assertTrue(
       "generated-result publication must be drained before ack/log bookkeeping can block the worker",
-      runCycle.indexOf("drainPhoneMessagesUntilControlCodeResult(config, client)") <
+      runCycle.indexOf("drainPhoneMessagesUntilControlCodeResult(config, client, controlCodeRequestId)") <
         runCycle.indexOf("client.ack(")
     )
     assertTrue(worker.contains("private fun shouldWriteRemoteCommandLog"))
-    assertTrue(worker.contains("\"generate_control_code\", \"control_code_browser_capture\""))
+    assertFalse("successful generate and browser-capture commands must not add remote log writes before the next hot scan", remoteCommandLogPolicy.contains("generate_control_code") || remoteCommandLogPolicy.contains("control_code_browser_capture"))
+    assertTrue(worker.contains("isControlCodeCleanupHandoffPayload"))
+    assertTrue(drainPhoneMessages.contains("publishedControlCodeResult || publishedCleanupHandoff"))
+    assertTrue(runCycle.contains("drainControlCodeCleanupHandoff("))
+    assertTrue(
+      "browser capture must publish the matching raw-ticket handoff before spending a round trip acknowledging the consumed command",
+      runCycle.indexOf("drainControlCodeCleanupHandoff(") <
+        runCycle.indexOf("client.ack(", runCycle.indexOf("drainControlCodeCleanupHandoff("))
+    )
     assertTrue(
       "background start/keyframe/recover successes must not write remote command-ok rows in the hot loop",
       worker.contains("else -> false")
@@ -2163,7 +2200,9 @@ class TicketStreamServiceSourceTest {
     assertTrue(success.indexOf("returnControlCodeSurfaceToRawTicket(") < success.indexOf("recoverTicketDetailForControlCodeRequest("))
     assertTrue(success.indexOf("recoverTicketDetailForControlCodeRequest(") < success.indexOf("sendControlCodeCleanup("))
     assertTrue(success.contains("ok = recoveredAfterCleanup"))
+    assertTrue(success.contains("markControlCodeRequestPhase(phases, \"cleanup_finished\", startedAtMillis)"))
     assertTrue(success.indexOf("returnControlCodeSurfaceToRawTicket(") < success.indexOf("sendControlCodeCleanup("))
+    assertTrue(generate.contains("lastControlCodeRequestPhases = phases.toMap()"))
     assertTrue(source.contains("CONTROL_CODE_MARKER_RESULT_HIERARCHY"))
     assertTrue(returnToRaw.contains("generatedHierarchy == CONTROL_CODE_MARKER_RESULT_HIERARCHY"))
     assertTrue(returnToRaw.indexOf("generatedHierarchy == CONTROL_CODE_MARKER_RESULT_HIERARCHY") < returnToRaw.indexOf("controlExitHierarchy().orEmpty()"))
@@ -2176,6 +2215,7 @@ class TicketStreamServiceSourceTest {
     assertTrue(fastCleanup.contains("?: controlCodeResultGeometryCloseAction()"))
     assertTrue(fastCleanup.indexOf("TicketViviPageEnforcer.controlCodeExitCloseActionForHierarchy(generatedHierarchy)") < fastCleanup.indexOf("controlCodeResultGeometryCloseAction()"))
     assertTrue(fastCleanup.contains("input tap ${'$'}{action.x} ${'$'}{action.y}"))
+    assertTrue(fastCleanup.contains("postMillis = CONTROL_CODE_FAST_PANEL_SLEEP_CLAMP_POST_MILLIS"))
     assertTrue(fastCleanup.contains("waitForCleanTicketSurfaceFast("))
     assertTrue(fastCleanup.contains("requestKeyFrame(\"control_code_fast_cleanup_close\")"))
     assertFalse("fast cleanup must not root-dump before the first close tap", fastCleanup.substringBefore("runFastNonTouchInput").contains("controlExitHierarchy()"))
@@ -2232,12 +2272,25 @@ class TicketStreamServiceSourceTest {
   }
 
   @Test
-  fun fastCleanupUsesRootOnlySurfaceProof() {
+  fun fastCleanupUsesRootHardwareVisualProof() {
     val source = ticketStreamServiceSource()
     val fastVerifier = source.substringBetween("private suspend fun waitForCleanTicketSurfaceFast", "private suspend fun completeFastVerifiedTicketDetailControlExitCleanup")
 
-    assertTrue(fastVerifier.contains("controlExitHierarchy()"))
+    assertTrue(fastVerifier.contains("rootHardwareH264CaptureEngine.requestControlCodeVisualProbe"))
+    assertTrue(fastVerifier.contains("waitForFreshControlCodeVisualProbe("))
+    assertTrue(fastVerifier.contains("TicketControlCodeVisualClassifier.RAW_TICKET"))
+    assertTrue(fastVerifier.contains("CONTROL_CODE_FAST_CLEANUP_RAW_VISUAL_PROOF_COUNT"))
+    assertTrue(fastVerifier.contains("nextProbeAfterMillis = visualProbe.atMillis + 1L"))
+    assertTrue(fastVerifier.contains("TicketControlCodeCleanupVisualProof("))
+    assertTrue(fastVerifier.contains("visualProof.observe(visualProbe.result)"))
+    assertTrue(
+      "one raw-ticket sample must remain inconclusive when the second fresh sample misses the deadline",
+      fastVerifier.contains("return if (lastState == TicketViviRecoveryState.TICKET_DETAIL) null else lastState")
+    )
     assertTrue(fastVerifier.contains("TicketViviRecoveryState.TICKET_DETAIL"))
+    assertFalse("healthy fast cleanup must not block on a full uiautomator dump", fastVerifier.contains("controlExitHierarchy()"))
+    assertFalse("healthy fast cleanup must not use accessibility snapshots", fastVerifier.contains("fastVisibleHierarchy("))
+    assertFalse("healthy fast cleanup must not use accessibility state", fastVerifier.contains("PhoneAutomationServiceBridge"))
     assertFalse("fast verifier should not start the raw root surface app_process probe", fastVerifier.contains("controlExitGeneratedResultFastScreencapProbe("))
     assertFalse("fast verifier should not start the raw root surface app_process probe", fastVerifier.contains("controlExitGeneratedResultSurfaceProbe("))
     assertFalse("fast verifier should not use the removed raw capture helper", fastVerifier.contains("captureRootSurfaceProbeRaw("))
