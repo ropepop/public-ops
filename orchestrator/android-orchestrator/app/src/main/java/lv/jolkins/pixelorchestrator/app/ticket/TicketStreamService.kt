@@ -10007,18 +10007,18 @@ class TicketStreamService : Service() {
     phases["ok_tap_target_source_popup_transaction"] = 1L
     recordTicketEvent("control_code_submit_current_popup_target", submit.reason)
     recordTicketEvent("control_code_submit_target", submit.reason)
-    val tap = measureInputPhase(phases, "submit_digits_fast") {
-      tapControlCodePointWithoutKeyboard(
-        x = submit.x,
-        y = submit.y,
-        reason = "control_code_request_submit_button_keyboard_free"
+    val submitted = measureInputPhase(phases, "submit_digits_fast") {
+      PhoneAutomationServiceBridge.submitViviControlCodeWithoutKeyboard(
+        expectedPackageName = TicketScreenConfig.VIVI_PACKAGE,
+        expectedText = digits,
+        timeoutMillis = CONTROL_CODE_KEYBOARD_FREE_SUBMIT_TIMEOUT_MILLIS
       )
     }
-    if (tap) {
+    if (submitted) {
       submitAttempted = true
       phases["control_code_submit_attempted"] = 1L
       markControlCodeRequestPhase(phases, "ok_tapped", requestStartedAtMillis)
-      recordTicketEvent("control_code_submit_attempted", "coordinate_ok digits=${digits.length}")
+      recordTicketEvent("control_code_submit_attempted", "semantic_ok digits=${digits.length}")
     }
     if (!submitAttempted) {
       recordInputGateDecision(allowed = false, reason = "control_code_submit_missing")
@@ -13346,7 +13346,7 @@ class TicketStreamService : Service() {
     private const val TICKET_SPACETIME_CRITICAL_MESSAGE_TTL_MILLIS = 5 * 60_000L
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
-    const val SERVER_VERSION = "ticket-stream-2026-07-10-keyboard-free-four-fps-v252"
+    const val SERVER_VERSION = "ticket-stream-2026-07-10-keyboard-free-semantic-submit-v253"
     private const val CONTROL_CODE_MARKER_RESULT_HIERARCHY = "__marker_control_code_result__"
     private const val FRAME_ENVELOPE_VERSION = "tsf2"
     private const val FRAME_ENVELOPE_MAGIC = 0x54534632
@@ -13518,6 +13518,7 @@ class TicketStreamService : Service() {
     private const val CONTROL_CODE_SUBMIT_VISUAL_PROBE_WAIT_MILLIS = 350L
     private const val CONTROL_CODE_SUBMIT_VISUAL_SAMPLE_GAP_MILLIS = 250L
     private const val CONTROL_CODE_KEYBOARD_FREE_TEXT_TIMEOUT_MILLIS = 650L
+    private const val CONTROL_CODE_KEYBOARD_FREE_SUBMIT_TIMEOUT_MILLIS = 500L
     private const val CONTROL_CODE_KEYBOARD_FREE_SEMANTIC_PROOF_TIMEOUT_MILLIS = 450L
     private const val CONTROL_CODE_KEYBOARD_FREE_SEMANTIC_POLL_MILLIS = 40L
     private const val CONTROL_CODE_KEYBOARD_FREE_SEMANTIC_REQUIRED_SAMPLES = 2

@@ -251,6 +251,31 @@ class PhoneAutomationAccessibilityService : AccessibilityService(), PhoneAutomat
     return false
   }
 
+  override suspend fun submitViviControlCodeWithoutKeyboard(
+    expectedPackageName: String,
+    expectedText: String,
+    timeoutMillis: Long
+  ): Boolean {
+    val deadline = System.currentTimeMillis() + timeoutMillis.coerceAtLeast(1L)
+    while (System.currentTimeMillis() < deadline) {
+      val submitted = withContext(Dispatchers.Main.immediate) {
+        val root = rootForPackage(expectedPackageName) ?: return@withContext false
+        val target = viviControlCodeSubmitNode(
+          root = root,
+          expectedPackageName = expectedPackageName,
+          expectedText = expectedText
+        ) ?: return@withContext false
+        PhoneAutomationServiceBridge.markNonTouchInput("accessibility_submit_control_code_without_keyboard")
+        target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+      }
+      if (submitted) {
+        return true
+      }
+      delay(40)
+    }
+    return false
+  }
+
   override suspend fun tapScreenRatio(
     expectedPackageName: String,
     xRatio: Double,
@@ -389,6 +414,34 @@ class PhoneAutomationAccessibilityService : AccessibilityService(), PhoneAutomat
         resourceId.contains("kod")
     }
     return labeled.singleOrNull() ?: editables.singleOrNull()
+  }
+
+  private fun viviControlCodeSubmitNode(
+    root: AccessibilityNodeInfo,
+    expectedPackageName: String,
+    expectedText: String
+  ): AccessibilityNodeInfo? {
+    val input = viviControlCodeEditableNode(root, expectedPackageName) ?: return null
+    if (input.textValue().trim() != expectedText.trim() || expectedText.isBlank()) {
+      return null
+    }
+    return flattenNodes(root)
+      .filter { node ->
+        nodePackageMatchesExpected(node, expectedPackageName) &&
+          node.isVisibleToUser &&
+          isViviControlCodeSubmitLabel(nodeAccessibilityLabel(node))
+      }
+      .mapNotNull(2001:db8::1lickableEnabledNodeOrParent)
+      .distinct()
+      .singleOrNull()
+  }
+
+  private fun isViviControlCodeSubmitLabel(label: String): Boolean {
+    return label == "ok" ||
+      label == "labi" ||
+      label.contains("apstiprin") ||
+      label.contains("izveidot kod") ||
+      label.contains("create code")
   }
 
   private fun nodeAccessibilityLabel(node: AccessibilityNodeInfo): String {
