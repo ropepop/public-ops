@@ -237,10 +237,6 @@ class TicketStreamServiceSourceTest {
   fun spacetimeDesiredActiveRecoversStaleUnavailableBeforeNormalStart() {
     val source = ticketStreamServiceSource()
     val worker = ticketSpacetimeWorkerSource()
-    val controlCodeHotWindow = source.substringBetween(
-      "internal fun ticketSpacetimeControlCodeRequestActive",
-      "private fun markControlCodeModeEntered"
-    )
     val desired = source.substringBetween(
       "internal suspend fun handleTicketSpacetimeDesiredActive",
       "internal fun ticketSpacetimeStreamActive"
@@ -270,6 +266,10 @@ class TicketStreamServiceSourceTest {
   fun pixelSpacetimeWorkerUsesSignalFirstReadsAndSkipsNoopReports() {
     val source = ticketStreamServiceSource()
     val worker = ticketSpacetimeWorkerSource()
+    val controlCodeHotWindow = source.substringBetween(
+      "internal fun ticketSpacetimeControlCodeRequestActive",
+      "private fun markControlCodeModeEntered"
+    )
     val outbox = readFirstExisting(
       Path.of("app/src/main/java/lv/jolkins/pixelorchestrator/app/ticket/TicketSpacetimePhoneOutbox.kt"),
       Path.of("src/main/java/lv/jolkins/pixelorchestrator/app/ticket/TicketSpacetimePhoneOutbox.kt")
