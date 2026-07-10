@@ -104,6 +104,9 @@ public final class TicketControlCodeVisualClassifier {
   }
 
   private static boolean frameHasGeneratedControlCodeResultChip(int[] pixels) {
+    if (!frameHasTicketDetailBase(pixels)) {
+      return false;
+    }
     int sampled = 0;
     int dark = 0;
     int light = 0;
@@ -138,22 +141,27 @@ public final class TicketControlCodeVisualClassifier {
     double darkRatio = dark / (double) sampled;
     double lightRatio = light / (double) sampled;
     return darkRatio >= 0.58 &&
+      lightRatio >= 0.02 &&
       lightRatio <= 0.42 &&
-      contrast >= 60.0 &&
+      contrast >= 25.0 &&
       chipRows >= 3;
   }
 
   private static boolean frameHasRawTicketCodeGraphic(int[] pixels) {
-    VisualStats code = visualStats(pixels, 8, 14, 40, 34);
     VisualStats separator = visualStats(pixels, 7, 36, 41, 40);
-    return frameHasTicketDetailHeader(pixels) &&
-      code.darkRatio >= 0.14 &&
-      code.lightRatio >= 0.18 &&
-      code.contrast >= 45.0 &&
+    return frameHasTicketDetailBase(pixels) &&
       separator.lightRatio >= 0.50 &&
       separator.darkRatio >= 0.04 &&
       separator.darkRatio <= 0.45 &&
       separator.contrast >= 35.0;
+  }
+
+  private static boolean frameHasTicketDetailBase(int[] pixels) {
+    VisualStats code = visualStats(pixels, 8, 14, 40, 34);
+    return frameHasTicketDetailHeader(pixels) &&
+      code.darkRatio >= 0.14 &&
+      code.lightRatio >= 0.18 &&
+      code.contrast >= 45.0;
   }
 
   private static boolean frameHasTicketDetailHeader(int[] pixels) {

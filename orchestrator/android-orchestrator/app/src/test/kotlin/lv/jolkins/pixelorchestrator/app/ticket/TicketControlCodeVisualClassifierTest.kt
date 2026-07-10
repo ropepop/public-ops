@@ -29,6 +29,19 @@ class TicketControlCodeVisualClassifierTest {
   }
 
   @Test
+  fun nearSolidGeneratedRowWithSparseWhiteDigitsIsRecognized() {
+    val frame = rawTicketFrame()
+    frame.fill(left = 7, top = 36, right = 41, bottom = 40, color = RESULT_DARK)
+    frame[24, 37] = LIGHT
+    frame[25, 37] = LIGHT
+    frame[36, 38] = LIGHT
+    frame[37, 38] = LIGHT
+
+    assertEquals(TicketControlCodeVisualClassifier.GENERATED, classify(frame))
+    assertEquals(TicketControlCodeVisualClassifier.GENERATED, classifyForCleanup(frame))
+  }
+
+  @Test
   fun normalPopupWinsOverRawTicketBehindDialog() {
     val frame = rawTicketFrame()
     frame.fill(left = 8, top = 30, right = 40, bottom = 45, color = LIGHT)
@@ -132,6 +145,7 @@ class TicketControlCodeVisualClassifierTest {
     val MID = rgb(112, 112, 112)
     val ORANGE = rgb(230, 130, 30)
     val RED = rgb(190, 45, 35)
+    val RESULT_DARK = rgb(52, 52, 52)
 
     fun rgb(red: Int, green: Int, blue: Int): Int =
       (0xff shl 24) or (red shl 16) or (green shl 8) or blue

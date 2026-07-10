@@ -11470,7 +11470,7 @@ class TicketStreamService : Service() {
       reason = reason,
       phases = phases,
       requestStartedAtMillis = requestStartedAtMillis,
-      timeoutMillis = CONTROL_CODE_FAST_CLEANUP_VERIFY_TIMEOUT_MILLIS / 2
+      timeoutMillis = CONTROL_CODE_FAST_CLEANUP_VERIFY_TIMEOUT_MILLIS
     )
     if (firstState == TicketViviRecoveryState.TICKET_DETAIL) {
       markControlCodeRequestPhase(phases, "phone_raw_recovered", requestStartedAtMillis)
@@ -13730,7 +13730,7 @@ class TicketStreamService : Service() {
     private const val TICKET_SPACETIME_CRITICAL_MESSAGE_TTL_MILLIS = 5 * 60_000L
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
-    const val SERVER_VERSION = "ticket-stream-2026-07-10-inline-result-proof-v245"
+    const val SERVER_VERSION = "ticket-stream-2026-07-10-inline-result-proof-v246"
     private const val CONTROL_CODE_MARKER_RESULT_HIERARCHY = "__marker_control_code_result__"
     private const val FRAME_ENVELOPE_VERSION = "tsf2"
     private const val FRAME_ENVELOPE_MAGIC = 0x54534632
