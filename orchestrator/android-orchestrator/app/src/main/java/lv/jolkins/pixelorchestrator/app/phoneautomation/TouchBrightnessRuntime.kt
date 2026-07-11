@@ -682,7 +682,7 @@ internal class TouchBrightnessRuntime(
     stopJob?.cancel()
 
     val snapshot = settingsStore.load()
-    val shouldRestoreBrightness = !snapshot.touchBrightnessEnabled || reason == SERVICE_DESTROYED_REASON
+    val shouldRestoreBrightness = !snapshot.touchBrightnessEnabled
     val restoreState = snapshot.touchBrightnessRestoreState()
     val newStopJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
       powerController.releaseHold("runtime_stop:$reason")
@@ -1178,6 +1178,20 @@ internal class TouchBrightnessRuntime(
     internalMode = InternalTouchBrightnessMode.STARTING
     publishCurrentState()
 
+    val startupRestoreState = startupSnapshot.touchBrightnessRestoreState()
+    if (
+      startupSnapshot.touchBrightnessEnabled &&
+      startupRestoreState != null &&
+      !startupRestoreState.isPanelSleepBrightnessState()
+    ) {
+      val restartClamp = deviceController.setBrightnessPercent(PANEL_SLEEP_PERCENT)
+      if (!restartClamp.success) {
+        val detail = "Panel sleep restart clamp will retry after readiness preparation: ${restartClamp.detail}"
+        runCatching { Log.w(TAG, detail) }
+        settingsStore.updateTouchBrightnessState(TouchBrightnessRuntimeState.STARTING, detail)
+        onSnapshotChanged(settingsStore.load())
+      }
+    }
     val preparation = deviceController.prepare()
     if (!preparation.ready) {
       throw IllegalStateException(preparation.detail)
@@ -1562,7 +1576,6 @@ internal class TouchBrightnessRuntime(
     private const val AUTOMATIC_BRIGHTNESS_MODE_VALUE = 1
     private const val PANEL_SLEEP_DISPLAY_PERCENT_TOLERANCE = 0.5f
     private const val PANEL_SLEEP_PANEL_VALUE_TOLERANCE = 2
-    private const val SERVICE_DESTROYED_REASON = "service_destroyed"
     private const val TAG = "TouchBrightness"
   }
 

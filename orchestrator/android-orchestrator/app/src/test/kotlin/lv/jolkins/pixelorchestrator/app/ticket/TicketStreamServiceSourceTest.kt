@@ -74,6 +74,7 @@ class TicketStreamServiceSourceTest {
     assertTrue(allowlist.contains("event.startsWith(\"control_code_\")"))
     assertTrue(allowlist.contains("event.startsWith(\"spacetime_\")"))
     assertTrue(allowlist.contains("event.startsWith(\"stream_\")"))
+    assertTrue(allowlist.contains("event.startsWith(\"ticket_brightness_\")"))
     assertTrue(allowlist.contains("event == \"ticket_state_event\""))
     assertTrue(safeError.contains("split(Regex(\"\\\\s+\"))"))
     assertTrue(safeError.contains("take(MAX_TICKET_EVENT_DETAIL_BYTES)"))

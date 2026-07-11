@@ -494,6 +494,73 @@ class TouchBrightnessRuntimeTest {
   }
 
   @Test
+  fun serviceDestroyedWhileEnabledPreservesPanelSleepAndSavedRestoreState() = runTest {
+    val store = InMemoryTouchBrightnessSettingsStore(
+      touchBrightnessEnabled = true,
+      initialTouchBrightnessState = TouchBrightnessRuntimeState.PANEL_SLEEP,
+      initialRestoreMode = 1,
+      initialRestoreValue = 127
+    )
+    val deviceController = FakeTouchBrightnessDeviceController().apply {
+      currentBrightnessState = ScreenBrightnessState(mode = 0, value = 0, displayPercentage = 0f)
+    }
+    val runtime = buildRuntime(
+      backgroundScope,
+      store,
+      deviceController,
+      FakeBlackoutOverlayController(),
+      FakeTouchBrightnessEventSource(
+        interactive = true,
+        activeTouchCount = 0,
+        source = touchSource,
+        powerSource = powerSource
+      )
+    ) { testScheduler.currentTime }
+
+    runtime.stop(reason = "service_destroyed")
+    advanceUntilIdle()
+
+    assertTrue(deviceController.restoreBrightnessStateCalls.isEmpty())
+    assertTrue(deviceController.setBrightnessPercentCalls.isEmpty())
+    assertEquals(1, store.load().touchBrightnessRestoreMode)
+    assertEquals(127, store.load().touchBrightnessRestoreValue)
+    assertEquals(TouchBrightnessRuntimeState.STOPPED, store.load().touchBrightnessState)
+  }
+
+  @Test
+  fun restartClampRunsBeforeFailedPrepareAndPreservesSavedRestoreState() = runTest {
+    val store = InMemoryTouchBrightnessSettingsStore(
+      touchBrightnessEnabled = true,
+      initialTouchBrightnessState = TouchBrightnessRuntimeState.STOPPED,
+      initialRestoreMode = 1,
+      initialRestoreValue = 127
+    )
+    val deviceController = FakeTouchBrightnessDeviceController().apply {
+      prepareResult = PhoneAutomationPreparationResult(ready = false, detail = "root unavailable")
+    }
+    val runtime = buildRuntime(
+      backgroundScope,
+      store,
+      deviceController,
+      FakeBlackoutOverlayController(),
+      FakeTouchBrightnessEventSource(
+        interactive = true,
+        activeTouchCount = 0,
+        source = touchSource,
+        powerSource = powerSource
+      )
+    ) { testScheduler.currentTime }
+
+    runtime.start()
+    runCurrent()
+
+    assertEquals(listOf("set:0", "prepare"), deviceController.operationCalls.take(2))
+    assertEquals(TouchBrightnessRuntimeState.ERROR, store.load().touchBrightnessState)
+    assertEquals(1, store.load().touchBrightnessRestoreMode)
+    assertEquals(127, store.load().touchBrightnessRestoreValue)
+  }
+
+  @Test
   fun nonTouchScreenOnDuringPanelSleepStaysDim() = runTest {
     val store = InMemoryTouchBrightnessSettingsStore(touchBrightnessEnabled = true)
     val deviceController = FakeTouchBrightnessDeviceController()
@@ -927,7 +994,7 @@ class TouchBrightnessRuntimeTest {
     runCurrent()
 
     assertEquals(TouchBrightnessRuntimeState.PANEL_SLEEP, store.load().touchBrightnessState)
-    assertEquals(listOf(0), deviceController.setBrightnessPercentCalls)
+    assertEquals(listOf(0, 0), deviceController.setBrightnessPercentCalls)
     assertEquals(emptyList<ScreenBrightnessState>(), deviceController.restoreBrightnessStateCalls)
   }
 
@@ -1118,8 +1185,12 @@ private class FakeTouchBrightnessDeviceController : TouchBrightnessDeviceControl
   var readBrightnessStateCalls = 0
   val setBrightnessPercentCalls = mutableListOf<Int>()
   val restoreBrightnessStateCalls = mutableListOf<ScreenBrightnessState>()
+  val operationCalls = mutableListOf<String>()
 
-  override suspend fun prepare(): PhoneAutomationPreparationResult = prepareResult
+  override suspend fun prepare(): PhoneAutomationPreparationResult {
+    operationCalls += "prepare"
+    return prepareResult
+  }
 
   override suspend fun readBrightnessState(): ScreenBrightnessState? {
     readBrightnessStateCalls += 1
@@ -1127,6 +1198,7 @@ private class FakeTouchBrightnessDeviceController : TouchBrightnessDeviceControl
   }
 
   override suspend fun setBrightnessPercent(percent: Int): PhoneAutomationActionResult {
+    operationCalls += "set:$percent"
     setBrightnessPercentCalls += percent
     currentBrightnessState = ScreenBrightnessState(
       mode = 0,
@@ -1137,6 +1209,7 @@ private class FakeTouchBrightnessDeviceController : TouchBrightnessDeviceControl
   }
 
   override suspend fun restoreBrightnessState(state: ScreenBrightnessState): PhoneAutomationActionResult {
+    operationCalls += "restore"
     restoreBrightnessStateCalls += state
     currentBrightnessState = state
     return restoreBrightnessResult

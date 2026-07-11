@@ -4151,6 +4151,7 @@ class TicketStreamService : Service() {
       event.startsWith("loading_") ||
       event.startsWith("client_") ||
       event.startsWith("keyframe") ||
+      event.startsWith("ticket_brightness_") ||
       event.startsWith("latest_ticket_reselect_") ||
       event.startsWith("control_code_") ||
       event.startsWith("ticket_control_code_") ||
@@ -10350,7 +10351,7 @@ class TicketStreamService : Service() {
     private const val TICKET_SPACETIME_CRITICAL_MESSAGE_TTL_MILLIS = 5 * 60_000L
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
-    const val SERVER_VERSION = "ticket-stream-2026-07-11-spacetime-critical-drain-v286"
+    const val SERVER_VERSION = "ticket-stream-2026-07-11-panel-restart-clamp-v287"
     private const val CONTROL_CODE_MARKER_RESULT_HIERARCHY = "__marker_control_code_result__"
     private const val FRAME_ENVELOPE_VERSION = "tsf2"
     private const val FRAME_ENVELOPE_MAGIC = 0x54534632
