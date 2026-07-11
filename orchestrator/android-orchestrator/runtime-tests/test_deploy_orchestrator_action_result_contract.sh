@@ -103,6 +103,12 @@ if ! rg -Fq 'Fast Ticket redeploy: verifying the restarted local Ticket endpoint
   exit 1
 fi
 
+if ! rg -Fq 'PROFILE="fast"' "${SOURCE_SCRIPT}" ||
+   ! rg -Fq 'PROFILE_EXPLICIT == 0' "${SOURCE_SCRIPT}"; then
+  echo "FAIL: ticket_screen redeploy no longer defaults to the fast profile" >&2
+  exit 1
+fi
+
 if ! rg -Fq 'wait_timeout_sec=40' "${SOURCE_SCRIPT}"; then
   echo "FAIL: fast ticket redeploy lacks a bounded action wait" >&2
   exit 1

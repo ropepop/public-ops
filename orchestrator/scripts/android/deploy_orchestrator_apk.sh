@@ -17,7 +17,11 @@ ACTION_RESULT_REMOTE_DIR="/data/local/pixel-stack/run/orchestrator-action-result
 ADB_SERIAL=""
 ACTION="bootstrap"
 COMPONENT=""
-PROFILE="${ORCHESTRATOR_DEPLOY_PROFILE:-standard}"
+PROFILE="${ORCHESTRATOR_DEPLOY_PROFILE:-}"
+PROFILE_EXPLICIT=0
+if [[ -n "${ORCHESTRATOR_DEPLOY_PROFILE:-}" ]]; then
+  PROFILE_EXPLICIT=1
+fi
 SKIP_BUILD=0
 INSTALL_APK=0
 RUNTIME_BUNDLE_DIR=""
@@ -211,7 +215,8 @@ Options:
   --profile fast|standard|full
                               fast reuses unchanged APK/runtime state and, for ticket_screen redeploys,
                               proves only the local Ticket endpoint; standard preserves normal checks;
-                              full preserves the strict rebuild/install/diagnostic path (default: standard)
+                              full preserves the strict rebuild/install/diagnostic path
+                              (default: fast for ticket_screen redeploy, standard otherwise)
   --runtime-bundle-dir PATH   local runtime bundle dir containing runtime-manifest.json and artifacts/
   --component-release-dir PATH
                               local component release dir containing release-manifest.json and artifacts/
@@ -286,6 +291,7 @@ while (( $# > 0 )); do
     --profile)
       shift
       PROFILE="${1:-}"
+      PROFILE_EXPLICIT=1
       ;;
     --runtime-bundle-dir)
       shift
@@ -364,6 +370,14 @@ while (( $# > 0 )); do
   esac
   shift
 done
+
+if (( PROFILE_EXPLICIT == 0 )); then
+  if [[ "${ACTION}" == "redeploy_component" && "${COMPONENT}" == "ticket_screen" ]]; then
+    PROFILE="fast"
+  else
+    PROFILE="standard"
+  fi
+fi
 
 case "${PROFILE}" in
   fast|standard|full) ;;
