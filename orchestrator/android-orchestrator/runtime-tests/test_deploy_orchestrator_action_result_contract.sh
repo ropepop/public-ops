@@ -119,13 +119,19 @@ if ! rg -Fq 'FAST_TICKET_REDEPLOY_HEALTH_WAIT_MILLIS = 25_000L' "${FACADE}"; the
   exit 1
 fi
 
-if ! rg -Fq 'nohup "${DEPLOY_TIMING_REPORTER}"' "${SOURCE_SCRIPT}"; then
+if ! rg -Fq 'nohup /bin/bash -c' "${SOURCE_SCRIPT}" ||
+   ! rg -Fq '"${ready_file}" "${DEPLOY_TIMING_REPORTER}"' "${SOURCE_SCRIPT}"; then
   echo "FAIL: deployment timing reporter is no longer detached from the deploy path" >&2
   exit 1
 fi
 
 if ! rg -Fq -- '--wait </dev/null' "${SOURCE_SCRIPT}"; then
   echo "FAIL: detached deployment timing worker no longer waits for its Spacetime write" >&2
+  exit 1
+fi
+
+if ! rg -Fq 'deployment-timing-ready.XXXXXX' "${SOURCE_SCRIPT}"; then
+  echo "FAIL: detached timing worker startup is no longer locally acknowledged" >&2
   exit 1
 fi
 
