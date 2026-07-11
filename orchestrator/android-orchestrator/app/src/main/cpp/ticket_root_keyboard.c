@@ -20,6 +20,7 @@
 #define REGISTRATION_POLL_MS 10
 #define POPUP_SETTLE_MS 250
 #define FOCUS_SETTLE_MS 300
+#define IME_HIDE_SETTLE_MS 60
 #define VALUE_SETTLE_MS 100
 #define KEYBOARD_LEASE_MS 6000
 #define HELPER_DEADLINE_MS 2700
@@ -35,6 +36,13 @@ enum tap_result {
   TAP_RESULT_OK,
   TAP_RESULT_FAILED,
   TAP_RESULT_TIMEOUT,
+};
+
+enum ime_visibility_result {
+  IME_VISIBILITY_HIDDEN,
+  IME_VISIBILITY_VISIBLE,
+  IME_VISIBILITY_FAILED,
+  IME_VISIBILITY_TIMEOUT,
 };
 
 static void sleep_millis(long millis) {
@@ -259,6 +267,171 @@ static enum tap_result run_input_tap(int x, int y, long long helper_deadline_mil
   }
 }
 
+static enum tap_result hide_soft_keyboard(long long helper_deadline_millis) {
+  pid_t child = fork();
+  if (child < 0) {
+    return TAP_RESULT_FAILED;
+  }
+  if (child == 0) {
+    execl("/system/bin/input", "input", "keyevent", "4", (char *)NULL);
+    _exit(127);
+  }
+  int status = 0;
+  while (true) {
+    pid_t waited = waitpid(child, &status, WNOHANG);
+    if (waited == child) {
+      return WIFEXITED(status) && WEXITSTATUS(status) == 0
+        ? TAP_RESULT_OK
+        : TAP_RESULT_FAILED;
+    }
+    if (waited < 0 && errno != EINTR) {
+      return TAP_RESULT_FAILED;
+    }
+    long long now = monotonic_millis();
+    if (now < 0 || now >= helper_deadline_millis) {
+      kill(child, SIGKILL);
+      while (waitpid(child, &status, 0) < 0 && errno == EINTR) {
+      }
+      return TAP_RESULT_TIMEOUT;
+    }
+    if (!sleep_before_deadline(TAP_POLL_MS, helper_deadline_millis)) {
+      kill(child, SIGKILL);
+      while (waitpid(child, &status, 0) < 0 && errno == EINTR) {
+      }
+      return TAP_RESULT_TIMEOUT;
+    }
+  }
+}
+
+static enum ime_visibility_result read_soft_keyboard_visibility(long long helper_deadline_millis) {
+  static const char input_shown_marker[] = "mInputShown=true";
+  static const char ime_hidden_marker[] = "mImeWindowVis=0";
+  int output_pipe[2];
+  if (pipe(output_pipe) != 0) {
+    return IME_VISIBILITY_FAILED;
+  }
+  pid_t child = fork();
+  if (child < 0) {
+    close(output_pipe[0]);
+    close(output_pipe[1]);
+    return IME_VISIBILITY_FAILED;
+  }
+  if (child == 0) {
+    close(output_pipe[0]);
+    if (dup2(output_pipe[1], STDOUT_FILENO) < 0) {
+      _exit(127);
+    }
+    close(output_pipe[1]);
+    execl("/system/bin/dumpsys", "dumpsys", "input_method", (char *)NULL);
+    _exit(127);
+  }
+  close(output_pipe[1]);
+  int status = 0;
+  int flags = fcntl(output_pipe[0], F_GETFL, 0);
+  if (flags < 0 || fcntl(output_pipe[0], F_SETFL, flags | O_NONBLOCK) != 0) {
+    kill(child, SIGKILL);
+    while (waitpid(child, &status, 0) < 0 && errno == EINTR) {
+    }
+    close(output_pipe[0]);
+    return IME_VISIBILITY_FAILED;
+  }
+  char contents[4096 + sizeof(input_shown_marker)];
+  size_t carry = 0;
+  bool input_shown = false;
+  bool ime_window_hidden = false;
+  bool child_exited = false;
+  while (!child_exited) {
+    while (true) {
+      ssize_t size = read(output_pipe[0], contents + carry, sizeof(contents) - 1 - carry);
+      if (size > 0) {
+        size_t total = carry + (size_t)size;
+        contents[total] = '\0';
+        if (strstr(contents, input_shown_marker) != NULL) {
+          input_shown = true;
+        }
+        if (strstr(contents, ime_hidden_marker) != NULL) {
+          ime_window_hidden = true;
+        }
+        carry = total < sizeof(input_shown_marker) - 1 ? total : sizeof(input_shown_marker) - 1;
+        memmove(contents, contents + total - carry, carry);
+        continue;
+      } else if (size < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) {
+        kill(child, SIGKILL);
+        while (waitpid(child, &status, 0) < 0 && errno == EINTR) {
+        }
+        close(output_pipe[0]);
+        secure_zero(contents, sizeof(contents));
+        return IME_VISIBILITY_FAILED;
+      }
+      break;
+    }
+    pid_t waited = waitpid(child, &status, WNOHANG);
+    if (waited == child) {
+      child_exited = true;
+      break;
+    }
+    if (waited < 0 && errno != EINTR) {
+      kill(child, SIGKILL);
+      while (waitpid(child, &status, 0) < 0 && errno == EINTR) {
+      }
+      close(output_pipe[0]);
+      secure_zero(contents, sizeof(contents));
+      return IME_VISIBILITY_FAILED;
+    }
+    long long now = monotonic_millis();
+    if (now < 0 || now >= helper_deadline_millis) {
+      kill(child, SIGKILL);
+      while (waitpid(child, &status, 0) < 0 && errno == EINTR) {
+      }
+      close(output_pipe[0]);
+      secure_zero(contents, sizeof(contents));
+      return IME_VISIBILITY_TIMEOUT;
+    }
+    if (!sleep_before_deadline(TAP_POLL_MS, helper_deadline_millis)) {
+      kill(child, SIGKILL);
+      while (waitpid(child, &status, 0) < 0 && errno == EINTR) {
+      }
+      close(output_pipe[0]);
+      secure_zero(contents, sizeof(contents));
+      return IME_VISIBILITY_TIMEOUT;
+    }
+  }
+  while (true) {
+    ssize_t size = read(output_pipe[0], contents + carry, sizeof(contents) - 1 - carry);
+    if (size > 0) {
+      size_t total = carry + (size_t)size;
+      contents[total] = '\0';
+      if (strstr(contents, input_shown_marker) != NULL) {
+        input_shown = true;
+      }
+      if (strstr(contents, ime_hidden_marker) != NULL) {
+        ime_window_hidden = true;
+      }
+      carry = total < sizeof(input_shown_marker) - 1 ? total : sizeof(input_shown_marker) - 1;
+      memmove(contents, contents + total - carry, carry);
+      continue;
+    }
+    if (size < 0 && errno == EINTR) {
+      continue;
+    }
+    if (size < 0 && errno != EAGAIN && errno != EWOULDBLOCK) {
+      close(output_pipe[0]);
+      secure_zero(contents, sizeof(contents));
+      return IME_VISIBILITY_FAILED;
+    }
+    break;
+  }
+  close(output_pipe[0]);
+  bool command_ok = WIFEXITED(status) && WEXITSTATUS(status) == 0;
+  secure_zero(contents, sizeof(contents));
+  if (!command_ok) {
+    return IME_VISIBILITY_FAILED;
+  }
+  return input_shown && !ime_window_hidden
+    ? IME_VISIBILITY_VISIBLE
+    : IME_VISIBILITY_HIDDEN;
+}
+
 static void append_event(struct input_event events[MAX_EVENTS], int *count, int type, int code, int value) {
   struct input_event *event = &events[*count];
   memset(event, 0, sizeof(*event));
@@ -392,6 +565,30 @@ int main(int argc, char **argv) {
   if (!sleep_before_deadline(FOCUS_SETTLE_MS, helper_deadline_millis)) {
     secure_zero(digits, sizeof(digits));
     return 54;
+  }
+  enum ime_visibility_result ime_visibility = read_soft_keyboard_visibility(helper_deadline_millis);
+  if (ime_visibility == IME_VISIBILITY_TIMEOUT) {
+    secure_zero(digits, sizeof(digits));
+    return 54;
+  }
+  if (ime_visibility == IME_VISIBILITY_FAILED) {
+    secure_zero(digits, sizeof(digits));
+    return 46;
+  }
+  if (ime_visibility == IME_VISIBILITY_VISIBLE) {
+    enum tap_result keyboard_hide_result = hide_soft_keyboard(helper_deadline_millis);
+    if (keyboard_hide_result == TAP_RESULT_TIMEOUT) {
+      secure_zero(digits, sizeof(digits));
+      return 54;
+    }
+    if (keyboard_hide_result != TAP_RESULT_OK) {
+      secure_zero(digits, sizeof(digits));
+      return 46;
+    }
+    if (!sleep_before_deadline(IME_HIDE_SETTLE_MS, helper_deadline_millis)) {
+      secure_zero(digits, sizeof(digits));
+      return 54;
+    }
   }
   if (!inject_value(digits, digit_count)) {
     secure_zero(digits, sizeof(digits));

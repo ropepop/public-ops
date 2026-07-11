@@ -109,7 +109,7 @@ Use the narrowest action that matches the intended mutation.
 
 Host-side deployment uses three explicit profiles:
 
-- `fast`: the inner development lane. It defaults to orchestrator-only scope, reuses current APK and runtime artifacts when their content hashes match, performs local readiness checks, and records per-phase timings.
+- `fast`: the inner development lane. It defaults to orchestrator-only scope, reuses current APK and runtime artifacts when their content hashes match, performs local readiness checks, and records per-phase timings. Timing telemetry contains only safe run metadata and is handed to the sibling deployment reporter asynchronously, so it cannot delay or change a deploy result. For `redeploy_component ticket_screen`, it keeps the mutation lock, target asset sync, runtime-input write, restart, and local `/api/v1/health` proof, but intentionally skips unrelated full-system/network probes; use `standard` or `full` when cross-component validation is required.
 - `standard`: the normal targeted deployment lane. It builds and tests the changed scope, applies it, and checks the affected component without running every destructive or external probe.
 - `full`: the release-assurance lane. It packages the complete selected runtime set, runs strict checks, and performs retention cleanup.
 
@@ -171,3 +171,4 @@ Future agents should append short notes here only when a change affects the whol
 - 2026-07-09: Deploy, package, health, start, and stop scripts now share fast, standard, and full lanes. Healthy paths reuse content-addressed artifacts, validate local readiness first, batch bounded work, and expose phase timings; full validation remains the final release gate.
 - 2026-07-10: Orchestrator builds now stamp release id, source commit, dirty-source state, and build time into the APK, and every action-result artifact reports that provenance for deployment and incident traceability.
 - 2026-07-10: Full health and bootstrap deployment gates now ignore disabled optional or retired components, always require the local Ticket core, and treat management authentication drift as an observable warning unless strict auth consistency is explicitly enabled.
+- 2026-07-11: The fast Ticket redeploy lane now proves the restarted local Ticket endpoint under a short bounded wait instead of holding a phone-side code update behind unrelated full-system and public-network checks. Standard and full lanes retain the full cross-component stability policy.

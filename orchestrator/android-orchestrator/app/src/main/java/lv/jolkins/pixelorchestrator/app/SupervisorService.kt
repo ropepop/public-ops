@@ -162,6 +162,11 @@ class SupervisorService : Service() {
     val bootEventToken = intent?.getStringExtra(EXTRA_BOOT_EVENT_TOKEN).orEmpty()
     val pixelRunId = intent?.getStringExtra(EXTRA_PIXEL_RUN_ID).orEmpty()
     val dryRun = intent?.getBooleanExtra(EXTRA_CLEANUP_DRY_RUN, false) ?: false
+    val fastTicketRedeploy =
+      intent?.getBooleanExtra(EXTRA_FAST_TICKET_REDEPLOY, false) == true &&
+        action == ACTION_REDEPLOY_COMPONENT &&
+        commandAction == OrchestratorShellCommand.ACTION_REDEPLOY_COMPONENT &&
+        component.trim().equals(TICKET_SERVICE_COMPONENT, ignoreCase = true)
     val cleanupTrigger = intent?.getStringExtra(EXTRA_CLEANUP_TRIGGER).orEmpty()
     val wakeReason = intent?.getStringExtra(EXTRA_PHONE_AUTOMATION_WAKE_REASON).orEmpty()
     val wakeDeadlineAtMillis = intent?.getLongExtra(EXTRA_PHONE_AUTOMATION_WAKE_DEADLINE_AT_MILLIS, 0L) ?: 0L
@@ -178,6 +183,7 @@ class SupervisorService : Service() {
       syncPhoneAutomation(trigger = action ?: "resume_supervision")
       syncCpuFrequency(trigger = action ?: "resume_supervision")
       if (
+        !fastTicketRedeploy &&
         action != ACTION_REFRESH_TICKET_SERVICE &&
         action != ACTION_TICKET_START_SERVER &&
         action != ACTION_TICKET_STOP_SERVER
@@ -210,7 +216,10 @@ class SupervisorService : Service() {
         ACTION_START_COMPONENT -> facade.startComponent(component)
         ACTION_STOP_COMPONENT -> facade.stopComponent(component)
         ACTION_RESTART_COMPONENT -> facade.restartComponent(component)
-        ACTION_REDEPLOY_COMPONENT -> facade.redeployComponent(component)
+        ACTION_REDEPLOY_COMPONENT -> facade.redeployComponent(
+          component = component,
+          fastTicketScreenRedeploy = fastTicketRedeploy
+        )
         ACTION_HEALTH_COMPONENT -> facade.healthComponent(component)
         ACTION_SYNC_DDNS -> facade.syncDdnsNow()
         ACTION_EXPORT_BUNDLE -> facade.exportSupportBundle(includeSecrets = false)
@@ -392,6 +401,7 @@ class SupervisorService : Service() {
     const val EXTRA_BOOT_EVENT_TOKEN = "orchestrator_boot_event_token"
     const val EXTRA_PIXEL_RUN_ID = OrchestratorShellCommand.EXTRA_PIXEL_RUN_ID
     const val EXTRA_CLEANUP_DRY_RUN = OrchestratorShellCommand.EXTRA_DRY_RUN
+    const val EXTRA_FAST_TICKET_REDEPLOY = OrchestratorShellCommand.EXTRA_FAST_TICKET_REDEPLOY
     const val EXTRA_CLEANUP_TRIGGER = "orchestrator_cleanup_trigger"
     const val EXTRA_PHONE_AUTOMATION_WAKE_REASON = "phone_automation_wake_reason"
     const val EXTRA_PHONE_AUTOMATION_WAKE_DEADLINE_AT_MILLIS = "phone_automation_wake_deadline_at_millis"
@@ -420,6 +430,7 @@ class SupervisorService : Service() {
       pixelRunId: String = "",
       commandAction: String = "",
       dryRun: Boolean = false,
+      fastTicketRedeploy: Boolean = false,
       cleanupTrigger: String = ""
     ) {
       val intent = Intent(context, SupervisorService::class.java).setAction(action)
@@ -437,6 +448,9 @@ class SupervisorService : Service() {
       }
       if (dryRun) {
         intent.putExtra(EXTRA_CLEANUP_DRY_RUN, true)
+      }
+      if (fastTicketRedeploy) {
+        intent.putExtra(EXTRA_FAST_TICKET_REDEPLOY, true)
       }
       if (cleanupTrigger.isNotBlank()) {
         intent.putExtra(EXTRA_CLEANUP_TRIGGER, cleanupTrigger)

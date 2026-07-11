@@ -44,6 +44,21 @@ class SupervisorServiceDecisionTest {
   }
 
   @Test
+  fun fastTicketRedeploySkipsOnlyTheRedundantTicketPresync() {
+    val sourcePath = listOf(
+      Path.of("app/src/main/java/lv/jolkins/pixelorchestrator/app/SupervisorService.kt"),
+      Path.of("src/main/java/lv/jolkins/pixelorchestrator/app/SupervisorService.kt")
+    ).first(Files::exists)
+    val source = String(Files.readAllBytes(sourcePath))
+    val onStart = source.substringBetween("override fun onStartCommand", "  override fun onDestroy")
+
+    assertTrue(source.contains("EXTRA_FAST_TICKET_REDEPLOY"))
+    assertTrue(onStart.contains("val fastTicketRedeploy"))
+    assertTrue(onStart.contains("!fastTicketRedeploy"))
+    assertTrue(onStart.contains("fastTicketScreenRedeploy = fastTicketRedeploy"))
+  }
+
+  @Test
   fun supervisorContinuouslyMaintainsPortraitLock() {
     val sourcePath = listOf(
       Path.of("app/src/main/java/lv/jolkins/pixelorchestrator/app/SupervisorService.kt"),

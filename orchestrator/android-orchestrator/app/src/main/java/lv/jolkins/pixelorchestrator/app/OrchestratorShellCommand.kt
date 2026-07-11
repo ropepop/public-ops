@@ -5,6 +5,7 @@ object OrchestratorShellCommand {
   const val EXTRA_COMPONENT = "orchestrator_component"
   const val EXTRA_PIXEL_RUN_ID = "pixel_run_id"
   const val EXTRA_DRY_RUN = "orchestrator_dry_run"
+  const val EXTRA_FAST_TICKET_REDEPLOY = "orchestrator_fast_ticket_redeploy"
 
   const val ACTION_BOOTSTRAP = "bootstrap"
   const val ACTION_START_ALL = "start_all"

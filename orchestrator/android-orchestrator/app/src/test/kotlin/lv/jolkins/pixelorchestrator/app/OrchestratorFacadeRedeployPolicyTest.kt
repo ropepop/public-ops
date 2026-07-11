@@ -150,6 +150,42 @@ class OrchestratorFacadeRedeployPolicyTest {
   }
 
   @Test
+  fun fastTicketRedeployUsesOnlyTheLocalTicketHealthProbe() = runBlocking {
+    val harness = buildHarness(
+      config = testConfig(healthWaitSeconds = 4, healthRetrySeconds = 1, neighborGraceSeconds = 1),
+      healthSnapshots = listOf(health())
+    )
+
+    val result = harness.facade.redeployComponent(
+      component = "ticket_screen",
+      fastTicketScreenRedeploy = true
+    )
+
+    assertTrue(result.message, result.success)
+    assertEquals("Fast Ticket redeploy complete: local ticket health is ready", result.message)
+    assertEquals(0, harness.supervisor.healthCalls)
+    assertEquals(listOf("ticket_screen"), harness.supervisor.restartCalls)
+    assertTrue(harness.runtimeInstaller.syncedComponents.contains("ticket_screen"))
+    assertTrue(harness.rootExecutor.commands.any { it.contains("pixel-ticket-health.sh") })
+  }
+
+  @Test
+  fun standardTicketRedeployKeepsTheFullCrossComponentHealthPolicy() = runBlocking {
+    val harness = buildHarness(
+      config = testConfig(healthWaitSeconds = 4, healthRetrySeconds = 1, neighborGraceSeconds = 0),
+      healthSnapshots = listOf(health(), health())
+    )
+
+    val result = harness.facade.redeployComponent("ticket_screen")
+
+    assertTrue(result.message, result.success)
+    assertEquals("Redeploy complete for ticket_screen", result.message)
+    assertEquals(2, harness.supervisor.healthCalls)
+    assertEquals(listOf("ticket_screen"), harness.supervisor.restartCalls)
+    assertTrue(harness.rootExecutor.commands.none { it.contains("pixel-ticket-health.sh") })
+  }
+
+  @Test
   fun resumeSupervisionRejectsTailnetRecoveryProfileWhenVpnIsDisabled() = runBlocking {
     val harness = buildHarness(
       config = StackConfigV1(
@@ -321,11 +357,13 @@ class OrchestratorFacadeRedeployPolicyTest {
     private val configJson: String,
     private val releaseManifestJson: String
   ) : RootExecutor {
+    val commands = mutableListOf<String>()
     val scripts = mutableListOf<String>()
 
     override suspend fun isRootAvailable(): Boolean = true
 
     override suspend fun run(command: String, timeout: Duration): RootResult {
+      commands += command
       val stdout = when {
         command.contains("/data/local/pixel-stack/conf/orchestrator-config-v1.json") -> configJson
         command.contains("/data/local/pixel-stack/conf/runtime/components/") -> releaseManifestJson

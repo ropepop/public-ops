@@ -6,6 +6,7 @@ APP_ROOT="${REPO_ROOT}/android-orchestrator"
 WORKSPACE_ROOT="$(cd "${REPO_ROOT}/.." && pwd)"
 # shellcheck source=../../../tools/pixel/transport.sh
 source "${WORKSPACE_ROOT}/tools/pixel/transport.sh"
+DEPLOY_TIMING_REPORTER="${DEPLOY_TIMING_REPORTER:-${WORKSPACE_ROOT}/../ops/workloads/deployment-timing/scripts/report.sh}"
 APK_PATH="${APP_ROOT}/app/build/outputs/apk/debug/app-debug.apk"
 PKG="lv.jolkins.pixelorchestrator"
 RECEIVER="${PKG}/.app.OrchestratorActionReceiver"
@@ -59,15 +60,80 @@ now_ms() {
   fi
 }
 
+deployment_timing_safe_token() {
+  local value="$1"
+  local max_len="$2"
+  [[ -n "${value}" && ${#value} -le "${max_len}" && "${value}" =~ ^[A-Za-z0-9][-A-Za-z0-9._:/@=]*$ ]]
+}
+
+deployment_timing_target() {
+  if [[ -n "${COMPONENT}" ]]; then
+    printf '%s\n' "${COMPONENT}"
+  else
+    printf 'all\n'
+  fi
+}
+
+deployment_timing_metadata_is_safe() {
+  local target=""
+  target="$(deployment_timing_target)"
+  deployment_timing_safe_token "${PIXEL_RUN_ID}" 120 &&
+    deployment_timing_safe_token "${ACTION}" 80 &&
+    deployment_timing_safe_token "${PROFILE}" 48 &&
+    deployment_timing_safe_token "${target}" 160
+}
+
+deployment_timing_total_ms() {
+  local finished_ms="$1"
+  local total_ms=0
+  if [[ -n "${DEPLOY_STARTED_MS}" ]]; then
+    total_ms=$((finished_ms - DEPLOY_STARTED_MS))
+  fi
+  if (( total_ms < 0 )); then
+    total_ms=0
+  fi
+  printf '%s\n' "${total_ms}"
+}
+
+emit_deployment_timing() {
+  local event="$1"
+  shift
+  local target=""
+  [[ -x "${DEPLOY_TIMING_REPORTER}" ]] || return 0
+  deployment_timing_metadata_is_safe || return 0
+  target="$(deployment_timing_target)"
+  # The reporter is launched under nohup and its own default is asynchronous. Timing telemetry
+  # is intentionally never on the deploy command's critical path or allowed to alter its result.
+  nohup "${DEPLOY_TIMING_REPORTER}" "${event}" \
+    --run-id "${PIXEL_RUN_ID}" \
+    --source pixel \
+    --action "${ACTION}" \
+    --profile "${PROFILE}" \
+    --target "${target}" \
+    "$@" </dev/null >/dev/null 2>&1 &
+  return 0
+}
+
 record_phase_timing() {
   local name="$1"
   local started_ms="$2"
+  local status="${3:-ok}"
   local finished_ms=""
   local duration_ms=""
+  local total_ms=""
   finished_ms="$(now_ms)"
   duration_ms=$((finished_ms - started_ms))
+  if (( duration_ms < 0 )); then
+    duration_ms=0
+  fi
+  total_ms="$(deployment_timing_total_ms "${finished_ms}")"
   PHASE_TIMINGS+=("${name}=${duration_ms}")
   printf 'Phase timing: %s=%sms\n' "${name}" "${duration_ms}"
+  emit_deployment_timing phase \
+    --phase "${name}" \
+    --status "${status}" \
+    --duration-ms "${duration_ms}" \
+    --total-duration-ms "${total_ms}"
 }
 
 run_phase() {
@@ -80,12 +146,16 @@ run_phase() {
   "$@"
   rc=$?
   set -e
-  record_phase_timing "${name}" "${started_ms}"
+  if (( rc == 0 )); then
+    record_phase_timing "${name}" "${started_ms}" ok
+  else
+    record_phase_timing "${name}" "${started_ms}" failed
+  fi
   return "${rc}"
 }
 
 print_deploy_timings() {
-  local rc=$?
+  local rc="${1:-$?}"
   local finished_ms=""
   local total_ms=""
   if (( TIMINGS_PRINTED == 1 )) || [[ -z "${DEPLOY_STARTED_MS}" ]]; then
@@ -96,6 +166,23 @@ print_deploy_timings() {
   total_ms=$((finished_ms - DEPLOY_STARTED_MS))
   printf 'Deploy profile: %s\n' "${PROFILE}"
   printf 'Total timing: deploy_orchestrator=%sms\n' "${total_ms}"
+  return "${rc}"
+}
+
+finish_deploy_timing() {
+  local rc=$?
+  local finished_ms=""
+  local total_ms=""
+  local status="ok"
+  print_deploy_timings "${rc}" || true
+  if (( rc != 0 )); then
+    status="failed"
+  fi
+  finished_ms="$(now_ms)"
+  total_ms="$(deployment_timing_total_ms "${finished_ms}")"
+  emit_deployment_timing run-finish \
+    --status "${status}" \
+    --total-duration-ms "${total_ms}"
   return "${rc}"
 }
 
@@ -115,7 +202,8 @@ Options:
   --component NAME            required when action is component-scoped
                               (dns|ssh|vpn|ddns|remote|train_bot|satiksme_bot|site_notifier|subscription_bot|ticket_screen)
   --profile fast|standard|full
-                              fast reuses unchanged APK/runtime state; standard preserves normal checks;
+                              fast reuses unchanged APK/runtime state and, for ticket_screen redeploys,
+                              proves only the local Ticket endpoint; standard preserves normal checks;
                               full preserves the strict rebuild/install/diagnostic path (default: standard)
   --runtime-bundle-dir PATH   local runtime bundle dir containing runtime-manifest.json and artifacts/
   --component-release-dir PATH
@@ -279,6 +367,10 @@ case "${PROFILE}" in
     ;;
 esac
 
+fast_ticket_redeploy_enabled() {
+  [[ "${PROFILE}" == "fast" && "${ACTION}" == "redeploy_component" && "${COMPONENT}" == "ticket_screen" ]]
+}
+
 case "${ACTION}" in
   bootstrap|start_all|stop_all|health|sync_ddns|export_bundle|cleanup|redeploy_component|start_component|stop_component|restart_component|health_component) ;;
   *)
@@ -310,6 +402,10 @@ case "${ACTION}" in
     fi
     ;;
 esac
+
+DEPLOY_STARTED_MS="$(now_ms)"
+trap finish_deploy_timing EXIT
+emit_deployment_timing run-start --total-duration-ms 0
 
 if [[ -n "${RUNTIME_BUNDLE_DIR}" && "${ACTION}" != "bootstrap" ]]; then
   echo "--runtime-bundle-dir is bootstrap-only; use --component-release-dir with redeploy_component" >&2
@@ -380,9 +476,6 @@ orchestrator_apk_needs_build() {
       -newer "${APK_PATH}" -print -quit \
     \) | grep -q .
 }
-
-DEPLOY_STARTED_MS="$(now_ms)"
-trap print_deploy_timings EXIT
 
 if (( SKIP_BUILD == 0 )); then
   if [[ "${PROFILE}" == "fast" ]] && ! orchestrator_apk_needs_build; then
@@ -1317,6 +1410,9 @@ dispatch_orchestrator_action() {
   if [[ -n "${COMPONENT}" ]]; then
     shell_cmd="${shell_cmd} --es orchestrator_component ${COMPONENT}"
   fi
+  if fast_ticket_redeploy_enabled; then
+    shell_cmd="${shell_cmd} --ez orchestrator_fast_ticket_redeploy true"
+  fi
   if (( DRY_RUN == 1 )); then
     shell_cmd="${shell_cmd} --ez orchestrator_dry_run true"
   fi
@@ -1412,6 +1508,9 @@ dispatch_orchestrator_action
 record_phase_timing action_dispatch "${dispatch_started_ms}"
 
 echo "Triggered action: ${ACTION}"
+if fast_ticket_redeploy_enabled; then
+  echo "Fast Ticket redeploy: verifying the restarted local Ticket endpoint; standard/full retain full cross-component validation"
+fi
 if [[ "${PROFILE}" == "full" ]]; then
   echo "Recent app logs:"
   run_phase initial_log_diagnostics pixel_transport_shell "logcat -d -v time | grep -E 'OrchestratorActionReceiver|SupervisorService|OrchestratorMain' | tail -n 120" || true
@@ -1431,6 +1530,9 @@ case "${ACTION}" in
 esac
 if [[ -n "${ORCHESTRATOR_ACTION_TIMEOUT_SEC:-}" ]]; then
   wait_timeout_sec="${ORCHESTRATOR_ACTION_TIMEOUT_SEC}"
+fi
+if fast_ticket_redeploy_enabled && [[ -z "${ORCHESTRATOR_ACTION_TIMEOUT_SEC:-}" ]]; then
+  wait_timeout_sec=40
 fi
 action_wait_rc=0
 run_phase action_wait wait_for_action_result "${wait_timeout_sec}" || action_wait_rc=$?
