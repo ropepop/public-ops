@@ -7,6 +7,7 @@ This is the canonical contract for Pixel touch brightness. Read it before changi
 Touch brightness owns the physical panel brightness whenever the Pixel touch brightness toggle is enabled.
 
 - Panel sleep means the Android display remains awake and interactive, while the real backlight panel brightness is written to `0`.
+- While `panel_sleep` is active, a one-pixel fully transparent, non-touchable application overlay requests window brightness `0`. This prevents the visible ViVi activity from overriding the system and raw-panel zero between guard writes without changing captured pixels or intercepting input. The runtime grants its overlay app-op through root, removes the shield before every physical visible restore or screen-off suspension, and refuses to restore brightness if shield removal fails. Raw panel writes remain the authority and fallback if the shield cannot be shown.
 - Panel sleep is not Android screen-off, doze, keyguard, or a black accessibility overlay.
 - The Android app keeps a screen wake hold active while panel sleep is active so normal app processing, ViVi rendering, ticket capture, and health updates continue.
 - Restoring visible brightness after panel sleep must restore both Android display brightness and raw panel brightness. A visible wake or restore is not valid if Android display brightness remains at `0`, even when the raw panel file briefly reports the expected visible value.
@@ -65,6 +66,7 @@ When touch brightness is disabled, the ticket brightness guard may use its norma
 Primary code paths:
 
 - `TouchBrightnessRuntime.kt`: two-minute timer, panel sleep state, physical touch reset, non-touch reassertion bursts, power-button rebound, and visible brightness restore.
+- `PanelSleepBrightnessShieldController.kt`: root-self-healed, one-pixel transparent application overlay that neutralizes activity window-brightness overrides only during `panel_sleep`.
 - `RootTouchMonitor.kt`: physical touchscreen discovery and touch-count tracking.
 - `RootPowerKeyMonitor.kt`: physical power-button discovery and press events.
 - `TouchScreenPowerController.kt`: ordinary wake and forced wake used during rebound; panel-sleep wake holds must use a non-bright/non-wake-causing display hold (`SCREEN_DIM_WAKE_LOCK`), not `SCREEN_BRIGHT_WAKE_LOCK` or `ACQUIRE_CAUSES_WAKEUP`.
@@ -77,6 +79,7 @@ Stable tests should cover the two-minute timer, physical touch reset, software-i
 
 ## Architecture Update Notes
 
+- 2026-07-11: A root-authorized, one-pixel alpha-zero application overlay now holds the WindowManager brightness override at zero while `panel_sleep` is active. It is non-focusable and non-touchable, and it is removed before any physical visible restore or screen-off suspension. Failure to show it leaves the existing raw sysfs clamp and 30-second guard in control; failure to remove it blocks visible restore and stays tracked for retry.
 - 2026-07-11: Service replacement and reboot now retain panel-sleep ownership while the toggle remains enabled: shutdown does not restore or discard saved brightness, restart best-effort clamps the panel to zero before readiness checks, and initial runtime start is not deferred behind Speedtest recovery. Explicit recovery restarts remain serialized. An uncorrelated screen-off while already in `panel_sleep` now stays dark across the forced wake used to keep remote rendering alive; the old fallback that guessed a missed physical power press and restored visible brightness was removed.
 - 2026-07-02/03: Active ticket-stream profiling found repeated already-dark panel-sleep reassertions running the same 1.5-second raw panel loop used for first darkening, then still showing short 250 ms writes during passive viewing. Routine already-dark guard ticks now read first and skip the write when the panel is still dark; the passive read cadence is 30 seconds because the root read itself shows up in phone cost. If a write fails, the guard retries at 500 ms. Initial panel sleep and visible restore keep their 1.5-second convergence holds.
 - 2026-07-01: The physical-touch wake path now strict-converges visible brightness after `panel_sleep`: saved restores and safe visible fallback writes hold raw panel brightness for 1.5 seconds, re-read both Android display brightness and raw panel brightness, and retry up to four times before reporting a restore failure. This keeps the 2026-06-30 finding as a restore convergence problem, not a raw touchscreen detection problem. Local verification added focused tests for the observed mismatch where Android reports visible brightness while the raw panel stays dark.
