@@ -180,16 +180,8 @@ class SupervisorService : Service() {
       component = component
     )
     val enableTicketService = ticketServiceEnableDecision == TicketServiceEnableRequestDecision.ENABLE
-    val ticketServiceWasEnabled = enableTicketService && if (
-      intent?.hasExtra(EXTRA_TICKET_SERVICE_WAS_ENABLED) == true
-    ) {
-      intent.getBooleanExtra(EXTRA_TICKET_SERVICE_WAS_ENABLED, false)
-    } else {
-      ticketServiceStore.load().enabled
-    }
-    val ticketServiceEnablePersisted =
-      intent?.getBooleanExtra(EXTRA_TICKET_SERVICE_ENABLE_PERSISTED, false) == true
-    if (enableTicketService && !ticketServiceEnablePersisted) {
+    val ticketServiceWasEnabled = enableTicketService && ticketServiceStore.load().enabled
+    if (enableTicketService) {
       val persisted = ticketServiceStore.setEnabled(true)
       Log.i(
         TAG,
@@ -471,8 +463,6 @@ class SupervisorService : Service() {
     const val EXTRA_CLEANUP_DRY_RUN = OrchestratorShellCommand.EXTRA_DRY_RUN
     const val EXTRA_FAST_TICKET_REDEPLOY = OrchestratorShellCommand.EXTRA_FAST_TICKET_REDEPLOY
     const val EXTRA_ENABLE_TICKET_SERVICE = OrchestratorShellCommand.EXTRA_ENABLE_TICKET_SERVICE
-    const val EXTRA_TICKET_SERVICE_WAS_ENABLED = OrchestratorShellCommand.EXTRA_TICKET_SERVICE_WAS_ENABLED
-    const val EXTRA_TICKET_SERVICE_ENABLE_PERSISTED = OrchestratorShellCommand.EXTRA_TICKET_SERVICE_ENABLE_PERSISTED
     const val EXTRA_CLEANUP_TRIGGER = "orchestrator_cleanup_trigger"
     const val EXTRA_PHONE_AUTOMATION_WAKE_REASON = "phone_automation_wake_reason"
     const val EXTRA_PHONE_AUTOMATION_WAKE_DEADLINE_AT_MILLIS = "phone_automation_wake_deadline_at_millis"
@@ -527,8 +517,6 @@ class SupervisorService : Service() {
       dryRun: Boolean = false,
       fastTicketRedeploy: Boolean = false,
       enableTicketService: Boolean = false,
-      ticketServiceWasEnabled: Boolean? = null,
-      ticketServiceEnablePersisted: Boolean = false,
       cleanupTrigger: String = ""
     ) {
       val intent = Intent(context, SupervisorService::class.java).setAction(action)
@@ -552,12 +540,6 @@ class SupervisorService : Service() {
       }
       if (enableTicketService) {
         intent.putExtra(EXTRA_ENABLE_TICKET_SERVICE, true)
-      }
-      if (ticketServiceWasEnabled != null) {
-        intent.putExtra(EXTRA_TICKET_SERVICE_WAS_ENABLED, ticketServiceWasEnabled)
-      }
-      if (ticketServiceEnablePersisted) {
-        intent.putExtra(EXTRA_TICKET_SERVICE_ENABLE_PERSISTED, true)
       }
       if (cleanupTrigger.isNotBlank()) {
         intent.putExtra(EXTRA_CLEANUP_TRIGGER, cleanupTrigger)

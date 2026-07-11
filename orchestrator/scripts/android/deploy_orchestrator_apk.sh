@@ -9,7 +9,6 @@ source "${WORKSPACE_ROOT}/tools/pixel/transport.sh"
 DEPLOY_TIMING_REPORTER="${DEPLOY_TIMING_REPORTER:-${WORKSPACE_ROOT}/../ops/workloads/deployment-timing/scripts/report.sh}"
 APK_PATH="${APP_ROOT}/app/build/outputs/apk/debug/app-debug.apk"
 PKG="lv.jolkins.pixelorchestrator"
-RECEIVER="${PKG}/.app.OrchestratorActionReceiver"
 SUPERVISOR="${PKG}/.app.SupervisorService"
 RUNTIME_ASSET_FRESHNESS_SCRIPT="${REPO_ROOT}/scripts/android/runtime_asset_freshness.sh"
 ACTION_RESULT_REMOTE_DIR="/data/local/pixel-stack/run/orchestrator-action-results"
@@ -1447,11 +1446,7 @@ dispatch_orchestrator_action() {
       ;;
   esac
 
-  if (( ENABLE_TICKET_SERVICE == 1 )); then
-    shell_cmd="am broadcast -n ${RECEIVER} --es orchestrator_action ${ACTION} --es pixel_run_id ${PIXEL_RUN_ID}"
-  else
-    shell_cmd="am start-foreground-service -n ${SUPERVISOR} -a ${supervisor_action} --es orchestrator_action ${ACTION} --es pixel_run_id ${PIXEL_RUN_ID}"
-  fi
+  shell_cmd="am start-foreground-service -n ${SUPERVISOR} -a ${supervisor_action} --es orchestrator_action ${ACTION} --es pixel_run_id ${PIXEL_RUN_ID}"
   if [[ -n "${COMPONENT}" ]]; then
     shell_cmd="${shell_cmd} --es orchestrator_component ${COMPONENT}"
   fi
@@ -1471,12 +1466,7 @@ dispatch_orchestrator_action() {
   set -e
   printf '%s\n' "${dispatch_output}"
 
-  if (( ENABLE_TICKET_SERVICE == 1 )); then
-    if (( rc != 0 )) || ! grep -Eq 'Broadcasting:|Broadcast completed:' <<<"${dispatch_output}"; then
-      echo "Failed to dispatch action ${ACTION} via ${RECEIVER}" >&2
-      return 1
-    fi
-  elif (( rc != 0 )) || ! grep -Eq 'Starting service:|Foreground service' <<<"${dispatch_output}"; then
+  if (( rc != 0 )) || ! grep -Eq 'Starting service:|Foreground service' <<<"${dispatch_output}"; then
     echo "Failed to dispatch action ${ACTION} via ${SUPERVISOR}" >&2
     return 1
   fi

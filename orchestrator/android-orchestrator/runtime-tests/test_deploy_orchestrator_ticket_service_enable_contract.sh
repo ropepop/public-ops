@@ -37,10 +37,15 @@ grep -Fq 'shell_cmd="${shell_cmd} --ez orchestrator_enable_ticket_service true"'
   exit 1
 }
 
-grep -Fq 'shell_cmd="am broadcast -n ${RECEIVER}' "${DEPLOY_SCRIPT}" || {
-  echo "FAIL: Ticket enable must enter through the Android command receiver before service startup" >&2
+grep -Fq 'shell_cmd="am start-foreground-service -n ${SUPERVISOR}' "${DEPLOY_SCRIPT}" || {
+  echo "FAIL: Ticket enable must use the trusted direct SupervisorService dispatch" >&2
   exit 1
 }
+
+if rg -n 'am broadcast -n .*OrchestratorActionReceiver|am broadcast -n \$\{RECEIVER\}' "${DEPLOY_SCRIPT}" >/dev/null; then
+  echo "FAIL: Ticket enable must not use the sender-identity-sensitive broadcast path" >&2
+  exit 1
+fi
 
 if rg -n 'shared_prefs|ticket_service_settings\.xml|ticket_service_enabled.*sed|ticket_service_enabled.*echo' "${DEPLOY_SCRIPT}" >/dev/null; then
   echo "FAIL: deploy script must not edit Android SharedPreferences from shell" >&2

@@ -70,11 +70,6 @@ class SupervisorServiceDecisionTest {
       Path.of("src/main/java/lv/jolkins/pixelorchestrator/app/SupervisorService.kt")
     ).first(Files::exists)
     val source = String(Files.readAllBytes(sourcePath))
-    val receiverPath = listOf(
-      Path.of("app/src/main/java/lv/jolkins/pixelorchestrator/app/OrchestratorActionReceiver.kt"),
-      Path.of("src/main/java/lv/jolkins/pixelorchestrator/app/OrchestratorActionReceiver.kt")
-    ).first(Files::exists)
-    val receiver = String(Files.readAllBytes(receiverPath))
     val onStart = source.substringBetween("override fun onStartCommand", "  override fun onDestroy")
     val stopReadiness = source.substringBetween(
       "private suspend fun stopTicketServiceReadiness",
@@ -83,9 +78,6 @@ class SupervisorServiceDecisionTest {
 
     assertTrue(onStart.contains("ticketServiceStore.setEnabled(true)"))
     assertTrue(onStart.indexOf("ticketServiceStore.setEnabled(true)") < onStart.indexOf("facade.redeployComponent("))
-    assertTrue(receiver.contains("val store = TicketServicePreferencesStore(context)"))
-    assertTrue(receiver.indexOf("store.setEnabled(true)") < receiver.indexOf("SupervisorService.start("))
-    assertTrue(receiver.contains("ticketServiceEnablePersisted = enableTicketService"))
     assertTrue(onStart.contains("syncTicketService(trigger = \"ticket_service_enabled_by_redeploy\""))
     assertTrue(onStart.contains("ticketServiceStore.setEnabled(false)"))
     assertTrue(onStart.contains("syncTicketService(trigger = \"ticket_service_enable_rollback\""))

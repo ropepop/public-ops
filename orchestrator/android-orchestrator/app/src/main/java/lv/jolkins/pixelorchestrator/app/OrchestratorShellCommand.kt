@@ -7,8 +7,6 @@ object OrchestratorShellCommand {
   const val EXTRA_DRY_RUN = "orchestrator_dry_run"
   const val EXTRA_FAST_TICKET_REDEPLOY = "orchestrator_fast_ticket_redeploy"
   const val EXTRA_ENABLE_TICKET_SERVICE = "orchestrator_enable_ticket_service"
-  const val EXTRA_TICKET_SERVICE_WAS_ENABLED = "orchestrator_ticket_service_was_enabled"
-  const val EXTRA_TICKET_SERVICE_ENABLE_PERSISTED = "orchestrator_ticket_service_enable_persisted"
 
   const val ACTION_BOOTSTRAP = "bootstrap"
   const val ACTION_START_ALL = "start_all"
