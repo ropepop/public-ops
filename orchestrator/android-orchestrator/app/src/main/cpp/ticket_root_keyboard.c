@@ -18,7 +18,6 @@
 
 #define REGISTRATION_TIMEOUT_MS 1500
 #define REGISTRATION_POLL_MS 10
-#define OPEN_RETRY_SETTLE_MS 300
 #define POPUP_SETTLE_MS 250
 #define FOCUS_SETTLE_MS 300
 #define VALUE_SETTLE_MS 100
@@ -368,22 +367,6 @@ int main(int argc, char **argv) {
   }
   if (open_x >= 0) {
     enum tap_result open_result = run_input_tap(open_x, open_y, helper_deadline_millis);
-    if (open_result == TAP_RESULT_TIMEOUT) {
-      secure_zero(digits, sizeof(digits));
-      return 54;
-    }
-    if (open_result != TAP_RESULT_OK) {
-      secure_zero(digits, sizeof(digits));
-      return 45;
-    }
-    // With a newly registered hardware keyboard, ViVi can use the first touch to move focus to
-    // the control-code button without activating it. The same point is outside the modal, so a
-    // second bounded touch opens a focused button and is harmless when the first touch opened it.
-    if (!sleep_before_deadline(OPEN_RETRY_SETTLE_MS, helper_deadline_millis)) {
-      secure_zero(digits, sizeof(digits));
-      return 54;
-    }
-    open_result = run_input_tap(open_x, open_y, helper_deadline_millis);
     if (open_result == TAP_RESULT_TIMEOUT) {
       secure_zero(digits, sizeof(digits));
       return 54;
