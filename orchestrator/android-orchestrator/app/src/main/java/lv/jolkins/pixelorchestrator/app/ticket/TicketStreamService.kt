@@ -479,9 +479,6 @@ class TicketStreamService : Service() {
 
   override fun onCreate() {
     super.onCreate()
-    runCatching {
-      runBlocking(Dispatchers.IO) { restoreTicketControlCodeImeLease("startup") }
-    }
     serviceScope.launch(Dispatchers.IO) {
       PhonePortraitLock.force(inputRootExecutor)
       if (!PhonePortraitLock.verify(inputRootExecutor)) {
@@ -564,7 +561,6 @@ class TicketStreamService : Service() {
     runCatching { runBlocking { disableNotificationLockdown("service_destroyed") } }
     releaseTicketScreenAwake()
     stopLocalServer()
-    runCatching { runBlocking { restoreTicketControlCodeImeLease("service_destroyed") } }
     inputRootExecutor.close()
     wakeRootExecutor.close()
     foregroundRootExecutor.close()
@@ -9257,15 +9253,6 @@ class TicketStreamService : Service() {
     }
   }
 
-  private suspend fun restoreTicketControlCodeImeLease(reason: String): Boolean {
-    val result = inputRootExecutor.runScript(
-      TicketControlCodeRootInput.buildRestoreStaleImeLeasesScript(),
-      CONTROL_CODE_IME_RESTORE_TIMEOUT_MILLIS.milliseconds
-    ).copy(command = "[REDACTED]", stdout = "", stderr = "")
-    recordInputCommandResult("control_code_ime_restore_$reason", result)
-    return result.ok
-  }
-
   private suspend fun runFastInlineControlResultCloseInput(
     command: String,
     reason: String
@@ -10233,7 +10220,7 @@ class TicketStreamService : Service() {
     private const val TICKET_SPACETIME_CRITICAL_MESSAGE_TTL_MILLIS = 5 * 60_000L
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
-    const val SERVER_VERSION = "ticket-stream-2026-07-11-fast-inline-cleanup-v276"
+    const val SERVER_VERSION = "ticket-stream-2026-07-11-root-keyboard-deadline-v277"
     private const val CONTROL_CODE_MARKER_RESULT_HIERARCHY = "__marker_control_code_result__"
     private const val FRAME_ENVELOPE_VERSION = "tsf2"
     private const val FRAME_ENVELOPE_MAGIC = 0x54534632
@@ -10389,9 +10376,8 @@ class TicketStreamService : Service() {
     private const val CONTROL_CODE_SUBMIT_VISUAL_MAX_SAMPLES = 4
     private const val CONTROL_CODE_SUBMIT_VISUAL_PROBE_WAIT_MILLIS = 350L
     private const val CONTROL_CODE_SUBMIT_VISUAL_SAMPLE_GAP_MILLIS = 250L
-    private const val CONTROL_CODE_ROOT_TRANSACTION_TIMEOUT_MILLIS = 3_000L
+    private const val CONTROL_CODE_ROOT_TRANSACTION_TIMEOUT_MILLIS = 4_000L
     private const val CONTROL_CODE_ROOT_SUBMIT_TIMEOUT_MILLIS = 2_500L
-    private const val CONTROL_CODE_IME_RESTORE_TIMEOUT_MILLIS = 2_000L
     private const val CONTROL_CODE_FAST_POLL_MILLIS = 90L
     private const val CONTROL_CODE_FAST_BUTTON_X_FRACTION = 0.23f
     private const val CONTROL_CODE_FAST_BUTTON_Y_FRACTION = 0.136f

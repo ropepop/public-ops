@@ -24,16 +24,10 @@ class TicketControlCodeRootInputTest {
     assertFalse(script.contains("input tap"))
     assertFalse(script.contains("| uinput -"))
     assertFalse(script.contains("UI_SET_KEYBIT"))
-    assertTrue(script.contains("ime disable"))
-    assertTrue(script.contains("ime enable"))
-    assertTrue(script.contains("ime set"))
-    assertTrue(script.contains(TicketControlCodeRootInput.LEASE_PREFIX))
-    assertTrue(script.contains("ticket-ime-watchdog"))
-    assertTrue(script.contains("setsid sh -c"))
-    assertTrue(script.contains("umask 077"))
-    assertTrue(script.contains("trap 'ticket_finish' EXIT"))
+    assertFalse(script.contains("ime disable"))
+    assertFalse(script.contains("ime enable"))
+    assertFalse(script.contains("ime set"))
     assertTrue(script.contains("settings put secure show_ime_with_hard_keyboard 0"))
-    assertTrue(script.contains("settings put secure show_ime_with_hard_keyboard \"${'$'}ticket_restore_pref\""))
     assertFalse(script.contains("input tap 797 1389"))
   }
 
@@ -51,33 +45,15 @@ class TicketControlCodeRootInputTest {
   }
 
   @Test
-  fun durableLeaseAndIndependentWatchdogExistBeforeImeDisable() {
+  fun keyboardSuppressionDoesNotDisableOrReplaceTheDefaultIme() {
     val script = TicketControlCodeRootInput.buildTypeScript("5555", 540, 1241)
-    val leaseWrite = script.indexOf("> \"${'$'}ticket_lease\"")
-    val watchdog = script.indexOf("setsid sh -c")
-    val disable = script.indexOf("ime disable")
-    val helper = script.indexOf(TicketControlCodeRootInput.HELPER_PATH, disable)
-    val handoff = script.indexOf("ticket_lease=\"\"", helper)
+    val suppress = script.indexOf("settings put secure show_ime_with_hard_keyboard 0")
+    val helper = script.indexOf(TicketControlCodeRootInput.HELPER_PATH, suppress)
 
-    assertTrue(leaseWrite >= 0 && leaseWrite < watchdog)
-    assertTrue(watchdog < disable)
-    assertTrue(disable < helper)
-    assertTrue(helper < handoff)
-    assertTrue(script.substring(watchdog, disable).contains("sleep 5"))
-  }
-
-  @Test
-  fun immediateRestoreNeverDisarmsTheBoundedRetryWatchdog() {
-    val script = TicketControlCodeRootInput.buildTypeScript("5555", 540, 1241)
-    val finish = script.substringAfter("ticket_finish() {").substringBefore("[ -x ")
-    val watchdog = script.substringAfter("setsid sh -c '").substringBefore("' ticket-ime-watchdog")
-
-    assertTrue(finish.contains("ticket_restore \"${'$'}ticket_lease\""))
-    assertFalse(finish.contains("kill"))
-    assertFalse(finish.contains("wait"))
-    assertTrue(watchdog.contains("while [ \"${'$'}attempts\" -lt 3 ] && [ -f \"${'$'}f\" ]"))
-    assertTrue(watchdog.contains("sleep 0.25"))
-    assertTrue(watchdog.contains("rm -f \"${'$'}f\" && exit 0"))
+    assertTrue(suppress >= 0)
+    assertTrue(suppress < helper)
+    assertFalse(script.contains("default_input_method"))
+    assertFalse(script.contains("ime "))
   }
 
   @Test
@@ -132,8 +108,7 @@ class TicketControlCodeRootInputTest {
   @Test
   fun generatedScriptsPassPosixShellSyntaxCheck() {
     listOf(
-      TicketControlCodeRootInput.buildTypeScript("5555", 540, 1239),
-      TicketControlCodeRootInput.buildRestoreStaleImeLeasesScript()
+      TicketControlCodeRootInput.buildTypeScript("5555", 540, 1239)
     ).forEach { script ->
       val process = ProcessBuilder("sh", "-n").start()
       process.outputStream.bufferedWriter().use { writer -> writer.write(script) }
@@ -141,16 +116,4 @@ class TicketControlCodeRootInputTest {
     }
   }
 
-  @Test
-  fun staleRestoreContainsNoInputOrSubmitAction() {
-    val script = TicketControlCodeRootInput.buildRestoreStaleImeLeasesScript()
-
-    assertTrue(script.contains(TicketControlCodeRootInput.LEASE_PREFIX))
-    assertTrue(script.contains("ime enable"))
-    assertTrue(script.contains("ime set"))
-    assertTrue(script.contains("show_ime_with_hard_keyboard"))
-    assertTrue(script.contains("rm -f \"${'$'}ticket_lease\""))
-    assertFalse(script.contains("input tap"))
-    assertFalse(script.contains("input text"))
-  }
 }

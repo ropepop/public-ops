@@ -226,16 +226,14 @@ class TicketStreamServiceSourceTest {
   }
 
   @Test
-  fun softwareKeyboardIsDisabledAndRestoredAroundNativeTyping() {
+  fun softwareKeyboardIsSuppressedWithoutDisablingTheDefaultIme() {
     assertTrue(rootInput.contains("settings put secure show_ime_with_hard_keyboard 0"))
-    assertTrue(rootInput.contains("ime disable"))
-    assertTrue(rootInput.contains("trap 'ticket_finish' EXIT"))
-    assertTrue(rootInput.contains("setsid sh -c"))
-    assertTrue(rootInput.contains("ticket-ime-watchdog"))
-    assertTrue(rootInput.contains("ime enable"))
-    assertTrue(rootInput.contains("ime set"))
+    assertFalse(rootInput.contains("ime disable"))
+    assertFalse(rootInput.contains("ime enable"))
+    assertFalse(rootInput.contains("ime set"))
     assertFalse(rootInput.contains("input text"))
     assertFalse(rootInput.contains("input tap"))
+    assertTrue(service.contains("CONTROL_CODE_ROOT_TRANSACTION_TIMEOUT_MILLIS = 4_000L"))
   }
 
   @Test
