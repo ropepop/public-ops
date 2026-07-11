@@ -261,6 +261,8 @@ class TicketStreamService : Service() {
     criticalKey = ::ticketSpacetimeCriticalMessageKey,
     nowMillis = SystemClock::elapsedRealtime
   )
+  private val startupTracePhaseLock = Any()
+  private val startupTraceOncePhases = mutableSetOf<String>()
   private val serverMutex = Mutex()
   private val controlClients = Collections.synchronizedSet(mutableSetOf<TicketWebSocket>())
   private val protectedControlClients = Collections.synchronizedSet(mutableSetOf<TicketWebSocket>())
@@ -2384,16 +2386,26 @@ class TicketStreamService : Service() {
   }
 
   private fun beginStartupTrace(reason: String) {
+    synchronized(startupTracePhaseLock) {
+      startupTraceOncePhases.clear()
+    }
     recordTicketEvent("startup_phase_phone_session_start_received", reason)
   }
 
   private fun recordStartupTracePhase(
     name: String,
     detail: String = "",
-    @Suppress("UNUSED_PARAMETER") once: Boolean = false,
+    once: Boolean = false,
     complete: Boolean = false
   ) {
-    recordTicketEvent("startup_phase_${name.take(80)}", if (complete) "$detail complete=true" else detail)
+    val cleanName = name.take(80)
+    if (once) {
+      val first = synchronized(startupTracePhaseLock) {
+        startupTraceOncePhases.add(cleanName)
+      }
+      if (!first) return
+    }
+    recordTicketEvent("startup_phase_$cleanName", if (complete) "$detail complete=true" else detail)
   }
 
   private fun beginTicketWake(reason: String): Long {
@@ -6326,6 +6338,7 @@ class TicketStreamService : Service() {
         lastControlCodeRequestDurationMillis = null
         lastControlCodeRequestPhases = emptyMap()
         lastControlCodeRequestCompletedAtMillis = 0L
+        sendControlCodeProgress(cleanRequestId, "running", "phone_request_started")
         markControlCodeFastNotReady("cleanup", "control_code_request")
         recordTicketEvent("control_code_request_running", "request=$cleanRequestId")
 
@@ -9137,6 +9150,19 @@ class TicketStreamService : Service() {
     broadcastStatus()
   }
 
+  private fun sendControlCodeProgress(requestId: String, status: String, reason: String) {
+    val cleanRequestId = requestId.trim()
+    if (cleanRequestId.isBlank()) return
+    val message = buildJsonObject {
+      put("type", "control_code_progress")
+      put("requestId", cleanRequestId)
+      put("status", status)
+      put("reason", reason)
+    }.toString()
+    enqueueTicketSpacetimePhoneMessage(message)
+    controlClientSnapshot().forEach { client -> client.sendText(message) }
+  }
+
   private fun sendRigassatiksmeQrResult(
     requestId: String,
     ok: Boolean,
@@ -10324,7 +10350,7 @@ class TicketStreamService : Service() {
     private const val TICKET_SPACETIME_CRITICAL_MESSAGE_TTL_MILLIS = 5 * 60_000L
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
-    const val SERVER_VERSION = "ticket-stream-2026-07-11-fast-keyboard-free-cleanup-v285"
+    const val SERVER_VERSION = "ticket-stream-2026-07-11-spacetime-critical-drain-v286"
     private const val CONTROL_CODE_MARKER_RESULT_HIERARCHY = "__marker_control_code_result__"
     private const val FRAME_ENVELOPE_VERSION = "tsf2"
     private const val FRAME_ENVELOPE_MAGIC = 0x54534632

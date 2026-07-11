@@ -21,6 +21,7 @@ class TicketStreamServiceSourceTest {
   private val h264Main by lazy { source("ticket/TicketRootHardwareH264CaptureMain.java") }
   private val rootInput by lazy { source("ticket/TicketControlCodeRootInput.kt") }
   private val viviEnforcer by lazy { source("ticket/TicketViviPageEnforcer.kt") }
+  private val spacetimeWorker by lazy { source("ticket/TicketSpacetimeWorker.kt") }
 
   @Test
   fun runtimeEventsUseOneBoundedSpacetimeSinkWithoutLogcat() {
@@ -43,6 +44,27 @@ class TicketStreamServiceSourceTest {
     assertTrue(sink.contains("put(\"traceId\", traceId)"))
     assertTrue(sink.contains("put(\"correlationId\", traceId)"))
     assertTrue(sink.contains("enqueueTicketSpacetimePhoneMessage(message)"))
+  }
+
+  @Test
+  fun startupTraceOncePhasesAreResetPerSessionAndDeduplicated() {
+    val begin = body(service, "private fun beginStartupTrace", "private fun recordStartupTracePhase")
+    val phase = body(service, "private fun recordStartupTracePhase", "private fun beginTicketWake")
+    assertTrue(begin.contains("startupTraceOncePhases.clear()"))
+    assertTrue(phase.contains("if (once)"))
+    assertTrue(phase.contains("startupTraceOncePhases.add(cleanName)"))
+    assertTrue(phase.contains("if (!first) return"))
+  }
+
+  @Test
+  fun controlResultFastDrainRepeeksAfterOneMessage() {
+    val drain = body(
+      spacetimeWorker,
+      "private suspend fun drainPhoneMessagesUntilControlCodeResult",
+      "private suspend fun drainControlCodeCleanupHandoff"
+    )
+    assertTrue(drain.contains("drainPhoneMessages(config, client, CONTROL_CODE_HOT_PHONE_MESSAGE_DRAIN_LIMIT)"))
+    assertFalse(drain.contains("drainPhoneMessages(config, client)"))
   }
 
   @Test
@@ -139,6 +161,17 @@ class TicketStreamServiceSourceTest {
     assertTrue(generate.contains("controlCodeRequestDuplicateActiveOrCompleted(cleanRequestId)"))
     assertTrue(generate.contains("releaseControlCodeAutomationForRequest()"))
     assertTrue(generate.indexOf("claimControlCodeAutomationForRequest()") < generate.indexOf("controlCodePhoneMutationLane.withOwnership"))
+  }
+
+  @Test
+  fun acceptedControlRequestPublishesCriticalRunningProgressBeforePhoneWork() {
+    val generate = body(service, "private suspend fun handleGenerateControlCode", "private suspend fun handleGenerateRigasSatiksmeMonthlyTicketQr")
+    val progress = body(service, "private fun sendControlCodeProgress", "private fun sendRigassatiksmeQrResult")
+    val running = "sendControlCodeProgress(cleanRequestId, \"running\", \"phone_request_started\")"
+    assertTrue(generate.contains(running))
+    assertTrue(generate.indexOf(running) < generate.indexOf("ensureTicketSessionForControlCodeRequest"))
+    assertTrue(progress.contains("put(\"type\", \"control_code_progress\")"))
+    assertTrue(progress.contains("enqueueTicketSpacetimePhoneMessage(message)"))
   }
 
   @Test

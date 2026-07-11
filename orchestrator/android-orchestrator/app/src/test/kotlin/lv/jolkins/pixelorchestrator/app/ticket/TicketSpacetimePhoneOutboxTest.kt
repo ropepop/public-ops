@@ -49,4 +49,20 @@ class TicketSpacetimePhoneOutboxTest {
     now += 5_001L
     assertFalse(outbox.peek().any { it.startsWith("critical") })
   }
+
+  @Test
+  fun criticalResultOvertakesTraceBacklogOnTheNextBoundedPeek() {
+    val outbox = TicketSpacetimePhoneOutbox(
+      maxLossyMessages = 80,
+      criticalTtlMillis = 5_000L,
+      criticalKey = { message -> "request-1".takeIf { message.startsWith("critical") } },
+      nowMillis = { 3_000L }
+    )
+    repeat(80) { index -> outbox.enqueue("trace:$index") }
+
+    assertEquals(listOf("trace:0"), outbox.peek(maxMessages = 1))
+    outbox.enqueue("critical:result")
+
+    assertEquals(listOf("critical:result"), outbox.peek(maxMessages = 1))
+  }
 }
