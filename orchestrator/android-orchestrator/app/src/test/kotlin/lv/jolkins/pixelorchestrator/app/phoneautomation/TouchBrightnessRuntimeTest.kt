@@ -259,7 +259,7 @@ class TouchBrightnessRuntimeTest {
   }
 
   @Test
-  fun screenOffRaceFromPanelSleepActsLikePowerButtonWakeAndKeepsTimer() = runTest {
+  fun uncorrelatedScreenOffFromPanelSleepWakesDarkAndDoesNotRestoreVisibleBrightness() = runTest {
     val store = InMemoryTouchBrightnessSettingsStore(touchBrightnessEnabled = true)
     val deviceController = FakeTouchBrightnessDeviceController()
     val powerController = FakeTouchScreenPowerController()
@@ -277,25 +277,21 @@ class TouchBrightnessRuntimeTest {
     runCurrent()
     assertEquals(TouchBrightnessRuntimeState.PANEL_SLEEP, store.load().touchBrightnessState)
 
-    val screenOffAtMillis = testScheduler.currentTime
     eventSource.emit(TouchBrightnessEvent.ScreenInteractiveChanged(interactive = false))
     runCurrent()
 
-    assertEquals(TouchBrightnessRuntimeState.BRIGHT, store.load().touchBrightnessState)
-    assertEquals(1, powerController.forceWakeCalls)
-    assertFalse(store.load().touchBrightnessDetail.contains("Suspended"))
-    assertTrue(store.load().touchBrightnessDebugDetail.contains("timer=pending("))
-
-    val remainingMillis = screenOffAtMillis +
-      TouchBrightnessRuntime.IDLE_PANEL_SLEEP_DELAY_MILLIS -
-      testScheduler.currentTime
-    advanceTimeBy(remainingMillis - 1L)
-    runCurrent()
-    assertEquals(TouchBrightnessRuntimeState.BRIGHT, store.load().touchBrightnessState)
-
-    advanceTimeBy(1L)
-    runCurrent()
     assertEquals(TouchBrightnessRuntimeState.PANEL_SLEEP, store.load().touchBrightnessState)
+    assertEquals(1, powerController.forceWakeCalls)
+    assertTrue(deviceController.restoreBrightnessStateCalls.isEmpty())
+    assertEquals(listOf(0, 0, 0), deviceController.setBrightnessPercentCalls)
+    assertFalse(store.load().touchBrightnessDebugDetail.contains("timer=pending("))
+
+    eventSource.emit(TouchBrightnessEvent.ScreenInteractiveChanged(interactive = true))
+    runCurrent()
+
+    assertEquals(TouchBrightnessRuntimeState.PANEL_SLEEP, store.load().touchBrightnessState)
+    assertTrue(deviceController.restoreBrightnessStateCalls.isEmpty())
+    assertEquals(listOf(0, 0, 0, 0), deviceController.setBrightnessPercentCalls)
   }
 
   @Test

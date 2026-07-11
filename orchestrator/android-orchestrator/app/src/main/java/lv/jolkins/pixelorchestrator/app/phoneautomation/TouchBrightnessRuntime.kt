@@ -87,6 +87,7 @@ internal interface TouchBrightnessDeviceController {
   suspend fun prepare(): PhoneAutomationPreparationResult
   suspend fun readBrightnessState(): ScreenBrightnessState?
   suspend fun setBrightnessPercent(percent: Int): PhoneAutomationActionResult
+  suspend fun clampPanelSleepForWake(): PhoneAutomationActionResult = setBrightnessPercent(0)
   suspend fun restoreBrightnessState(state: ScreenBrightnessState): PhoneAutomationActionResult
 }
 
@@ -354,6 +355,40 @@ internal class AndroidTouchBrightnessDeviceController(
       verificationFailurePrefix = "Brightness verification failed",
       successDetail = "Brightness set to $targetPercent%",
       matches = { it.matchesTargetLenient(targetPercent, panelOnly = panelOnly) }
+    )
+  }
+
+  override suspend fun clampPanelSleepForWake(): PhoneAutomationActionResult {
+    val script = """
+      ${ScreenBrightnessControl.buildSetPanelPercentScript(
+        percent = PANEL_SLEEP_TARGET_PERCENT,
+        holdMillis = 0L,
+        holdIntervalMillis = DIM_HOLD_INTERVAL_MILLIS
+      )}
+      settings put system screen_brightness_mode 0
+      ${ScreenBrightnessControl.buildSetPanelPercentScript(
+        percent = PANEL_SLEEP_TARGET_PERCENT,
+        holdMillis = 0L,
+        holdIntervalMillis = DIM_HOLD_INTERVAL_MILLIS
+      )}
+      if ! cmd display set-brightness 0 --unit percentage >/dev/null 2>&1; then
+        settings put system screen_brightness 0
+      fi
+      settings put system screen_brightness 0
+      ${ScreenBrightnessControl.buildSetPanelPercentScript(
+        percent = PANEL_SLEEP_TARGET_PERCENT,
+        holdMillis = PANEL_SLEEP_REASSERT_HOLD_MILLIS,
+        holdIntervalMillis = DIM_HOLD_INTERVAL_MILLIS
+      )}
+    """.trimIndent()
+    return runBrightnessCommandUntilVerified(
+      scriptFactory = { script },
+      panelOnly = true,
+      attempts = 1,
+      commandFailureDetail = "panel sleep wake clamp failed",
+      verificationFailurePrefix = "Panel sleep wake clamp verification failed",
+      successDetail = "Panel sleep wake clamp applied",
+      matches = { it.matchesTargetLenient(PANEL_SLEEP_TARGET_PERCENT, panelOnly = true) }
     )
   }
 
@@ -771,6 +806,7 @@ internal class TouchBrightnessRuntime(
     var idleDeadlineMillis: Long? = null
     var powerReboundDeadlineMillis: Long? = null
     var powerButtonVisibleIdleActive = false
+    var pendingNonTouchPanelWakeClamp = false
     var overlayPointerCount = 0
 
     var idleJob: Job? = null
@@ -1247,6 +1283,9 @@ internal class TouchBrightnessRuntime(
             }
             val physicalTouchStarted = event.activeTouchCount > 0 && currentTouchSnapshot.isRawTouchActive()
             val physicalTouchReleased = previousTouchCount > 0 && event.activeTouchCount == 0
+            if (physicalTouchStarted) {
+              pendingNonTouchPanelWakeClamp = false
+            }
             if (
               PhoneAutomationServiceBridge.isNonTouchInputSuppressed(event.observedAtUptimeMillis) &&
               !physicalTouchStarted &&
@@ -1307,12 +1346,11 @@ internal class TouchBrightnessRuntime(
               val shouldReboundDuringPowerButtonWindow = powerReboundDeadlineMillis?.let { now <= it } == true
               val shouldReboundPowerButtonVisibleIdle =
                 internalMode == InternalTouchBrightnessMode.BRIGHT_IDLE && powerButtonVisibleIdleActive
-              val shouldTreatPanelSleepScreenOffAsPowerWake = internalMode == InternalTouchBrightnessMode.PANEL_SLEEP
               if (
                 shouldReboundDuringPowerButtonWindow ||
-                shouldReboundPowerButtonVisibleIdle ||
-                shouldTreatPanelSleepScreenOffAsPowerWake
+                shouldReboundPowerButtonVisibleIdle
               ) {
+                pendingNonTouchPanelWakeClamp = false
                 val wake = powerController.forceWakeScreen("panel_sleep_power_rebound_screen_off")
                 if (!wake.success) {
                   Log.w(TAG, "touch_screen_force_wake_failed detail=${wake.detail}")
@@ -1323,18 +1361,33 @@ internal class TouchBrightnessRuntime(
                 } else {
                   now
                 }
-                if (shouldTreatPanelSleepScreenOffAsPowerWake) {
-                  schedulePowerButtonRebound(timerStartUptimeMillis)
-                }
                 enterBrightIdle(
                   timerStartUptimeMillis,
                   "panel_sleep_power_rebound_screen_off",
                   powerButtonVisibleIdle = true
                 )
+              } else if (internalMode == InternalTouchBrightnessMode.PANEL_SLEEP) {
+                val clampBeforeWake = deviceController.clampPanelSleepForWake()
+                if (!clampBeforeWake.success) {
+                  throw IllegalStateException("Could not clamp panel sleep before non-touch wake: ${clampBeforeWake.detail}")
+                }
+                pendingNonTouchPanelWakeClamp = true
+                val wake = powerController.forceWakeScreen("panel_sleep_non_touch_screen_off")
+                if (!wake.success) {
+                  pendingNonTouchPanelWakeClamp = false
+                  throw IllegalStateException("Could not recover non-touch screen off: ${wake.detail}")
+                }
+                interactive = true
+                val reassertReason = "screen_off_non_touch_panel_sleep_reasserted"
+                reassertPanelSleepBrightness(reassertReason)
+                schedulePanelSleepReassertBurst(reassertReason)
               } else {
+                pendingNonTouchPanelWakeClamp = false
                 enterSuspendedScreenOff()
               }
             } else {
+              val nonTouchPanelWakePending = pendingNonTouchPanelWakeClamp
+              pendingNonTouchPanelWakeClamp = false
               val liveTouchSnapshot = eventSource.currentTouchSnapshot() ?: currentTouchSnapshot
               val nonTouchInputSuppressed = PhoneAutomationServiceBridge.isNonTouchInputSuppressed(uptimeClock())
               val liveTouchCount = if (nonTouchInputSuppressed && !liveTouchSnapshot.isRawTouchActive()) {
@@ -1363,7 +1416,7 @@ internal class TouchBrightnessRuntime(
               }
               if (
                 activeTouchCount == 0 &&
-                nonTouchInputSuppressed &&
+                (nonTouchInputSuppressed || nonTouchPanelWakePending) &&
                 (
                   internalMode == InternalTouchBrightnessMode.PANEL_SLEEP ||
                     internalMode == InternalTouchBrightnessMode.SUSPENDED_SCREEN_OFF
@@ -1445,6 +1498,7 @@ internal class TouchBrightnessRuntime(
           }
 
           is TouchBrightnessEvent.PowerButtonPressed -> {
+            pendingNonTouchPanelWakeClamp = false
             currentPowerSource = event.device ?: currentPowerSource
             if (internalMode == InternalTouchBrightnessMode.PANEL_SLEEP) {
               val wake = powerController.forceWakeScreen("panel_sleep_power_button")
