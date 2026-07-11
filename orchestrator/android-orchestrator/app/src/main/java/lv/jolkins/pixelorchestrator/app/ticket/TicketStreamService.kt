@@ -6262,7 +6262,11 @@ class TicketStreamService : Service() {
               clearControlCodeBrowserCaptureWait(cleanRequestId)
               val cleanupReason = if (capture.ok) "browser_capture_confirmed" else capture.reason
               val cleaned = returnControlCodeSurfaceToRawTicket(
-                dirtyHierarchy, cleanupReason, phases, startedAtMillis
+                dirtyHierarchy,
+                cleanupReason,
+                phases,
+                startedAtMillis,
+                reuseGeneratedProof = capture.ok
               ) || recoverTicketDetailForControlCodeRequest(
                 phases, startedAtMillis, "control_code_success_cleanup_recover"
               )
@@ -8286,7 +8290,8 @@ class TicketStreamService : Service() {
     generatedHierarchy: String,
     reason: String,
     phases: MutableMap<String, Long>,
-    requestStartedAtMillis: Long
+    requestStartedAtMillis: Long,
+    reuseGeneratedProof: Boolean = false
   ): Boolean {
     val startedAtMillis = SystemClock.elapsedRealtime()
     if (generatedHierarchy == CONTROL_CODE_MARKER_RESULT_HIERARCHY) {
@@ -8295,7 +8300,8 @@ class TicketStreamService : Service() {
         generatedHierarchy = generatedHierarchy,
         reason = reason,
         phases = phases,
-        requestStartedAtMillis = requestStartedAtMillis
+        requestStartedAtMillis = requestStartedAtMillis,
+        reuseGeneratedProof = reuseGeneratedProof
       )
       return finishGeneratedControlCodeResultFastCleanup(cleanupStart, reason, phases, requestStartedAtMillis)
     }
@@ -8331,7 +8337,8 @@ class TicketStreamService : Service() {
           generatedHierarchy = hierarchy,
           reason = reason,
           phases = phases,
-          requestStartedAtMillis = requestStartedAtMillis
+          requestStartedAtMillis = requestStartedAtMillis,
+          reuseGeneratedProof = reuseGeneratedProof
         )
         finishGeneratedControlCodeResultFastCleanup(cleanupStart, reason, phases, requestStartedAtMillis)
       }
@@ -8376,7 +8383,8 @@ class TicketStreamService : Service() {
     generatedHierarchy: String,
     reason: String,
     phases: MutableMap<String, Long>,
-    requestStartedAtMillis: Long
+    requestStartedAtMillis: Long,
+    reuseGeneratedProof: Boolean
   ): FastControlCodeCleanupStart {
     val startedAtMillis = SystemClock.elapsedRealtime()
     markControlCodeRequestPhase(phases, "cleanup_started", requestStartedAtMillis)
@@ -8388,8 +8396,24 @@ class TicketStreamService : Service() {
       requestId = lastControlCodeRequestId.orEmpty()
     )
 
-    val detectedState = observeFreshControlCodeCleanupState("control_code_fast_cleanup_before_close")
-      ?: TicketViviRecoveryState.UNKNOWN_VIVI
+    // This method is only entered after the same request has already produced either a
+    // fresh generated-frame marker or a hierarchy classified as the generated result.
+    // Re-probing before the close used to spend several hundred milliseconds rediscovering
+    // that fact and delayed the inline X after the browser had safely frozen its copy.
+    val detectedState = if (reuseGeneratedProof) {
+      if (generatedHierarchy == CONTROL_CODE_MARKER_RESULT_HIERARCHY) {
+        TicketViviRecoveryState.CONTROL_CODE_RESULT
+      } else {
+        TicketViviPageEnforcer.classifyForRecovery(generatedHierarchy)
+      }
+    } else {
+      observeFreshControlCodeCleanupState("control_code_fast_cleanup_before_close")
+        ?: TicketViviRecoveryState.UNKNOWN_VIVI
+    }
+    recordTicketEvent(
+      if (reuseGeneratedProof) "control_code_fast_cleanup_proof_reused" else "control_code_fast_cleanup_proof_refreshed",
+      "state=${detectedState.name} source=${if (!reuseGeneratedProof) "cleanup_visual" else if (generatedHierarchy == CONTROL_CODE_MARKER_RESULT_HIERARCHY) "phone_visual_marker" else "root_hierarchy"}"
+    )
     if (detectedState == TicketViviRecoveryState.TICKET_DETAIL) {
       recordTicketEvent("control_code_fast_cleanup_close_skipped", "fresh_state=ticket_detail")
       return FastControlCodeCleanupStart(
@@ -8450,7 +8474,8 @@ class TicketStreamService : Service() {
       reason = reason,
       phases = phases,
       requestStartedAtMillis = requestStartedAtMillis,
-      timeoutMillis = CONTROL_CODE_FAST_CLEANUP_VERIFY_TIMEOUT_MILLIS
+      timeoutMillis = CONTROL_CODE_FAST_CLEANUP_VERIFY_TIMEOUT_MILLIS,
+      returnOnFreshGeneratedResult = true
     )
     if (cleanState == TicketViviRecoveryState.CONTROL_CODE_RESULT && cleanupStart.action != null) {
       recordTicketEvent(
@@ -8570,7 +8595,8 @@ class TicketStreamService : Service() {
     reason: String,
     phases: MutableMap<String, Long>,
     requestStartedAtMillis: Long,
-    timeoutMillis: Long
+    timeoutMillis: Long,
+    returnOnFreshGeneratedResult: Boolean = false
   ): TicketViviRecoveryState? {
     val startedAtMillis = SystemClock.elapsedRealtime()
     val deadlineMillis = startedAtMillis + timeoutMillis.coerceAtLeast(CONTROL_CODE_FAST_CLEANUP_POLL_MILLIS)
@@ -8629,6 +8655,15 @@ class TicketStreamService : Service() {
       }
       if (state == TicketViviRecoveryState.CONTROL_CODE_RESULT) {
         rememberControlCodeSurface(TicketViviRecoveryState.CONTROL_CODE_RESULT)
+        if (returnOnFreshGeneratedResult) {
+          val durationMillis = (SystemClock.elapsedRealtime() - startedAtMillis).coerceAtLeast(0L)
+          phases["cleanup_visual_verify"] = durationMillis
+          recordTicketEvent(
+            "control_code_fast_cleanup_result_still_visible",
+            "reason=$reason duration_ms=$durationMillis"
+          )
+          return state
+        }
       }
       val sampleGapRemainingMillis = CONTROL_CODE_FAST_CLEANUP_VISUAL_SAMPLE_GAP_MILLIS -
         (SystemClock.elapsedRealtime() - visualProbeStartedAtMillis)
@@ -10198,7 +10233,7 @@ class TicketStreamService : Service() {
     private const val TICKET_SPACETIME_CRITICAL_MESSAGE_TTL_MILLIS = 5 * 60_000L
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
-    const val SERVER_VERSION = "ticket-stream-2026-07-11-lean-native-root-keyboard-v275"
+    const val SERVER_VERSION = "ticket-stream-2026-07-11-fast-inline-cleanup-v276"
     private const val CONTROL_CODE_MARKER_RESULT_HIERARCHY = "__marker_control_code_result__"
     private const val FRAME_ENVELOPE_VERSION = "tsf2"
     private const val FRAME_ENVELOPE_MAGIC = 0x54534632

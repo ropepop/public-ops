@@ -283,12 +283,29 @@ class TicketStreamServiceSourceTest {
   @Test
   fun cleanupUsesInlineXFirstWithGeometryOnlyAsFallback() {
     val begin = body(service, "private suspend fun beginGeneratedControlCodeResultFastClose", "private suspend fun finishGeneratedControlCodeResultFastCleanup")
-    val send = body(service, "private suspend fun sendFastGeneratedResultCloseTap", "private suspend fun observeFreshControlCodeCleanupState")
+    val send = body(service, "private suspend fun sendFastGeneratedResultCloseTap", "private fun controlCodeResultGeometryCloseAction")
     assertTrue(begin.contains("TicketViviPageEnforcer.controlCodeExitCloseActionForHierarchy(generatedHierarchy)"))
     assertTrue(begin.contains("?: controlCodeResultGeometryCloseAction()"))
     assertTrue(begin.indexOf("controlCodeExitCloseActionForHierarchy") < begin.indexOf("controlCodeResultGeometryCloseAction"))
     assertTrue(send.contains("action.reason == \"close_control_code_result\""))
     assertTrue(send.contains("runFastInlineControlResultCloseInput"))
+  }
+
+  @Test
+  fun cleanupReusesTheGeneratedResultProofBeforeClosing() {
+    val begin = body(service, "private suspend fun beginGeneratedControlCodeResultFastClose", "private suspend fun finishGeneratedControlCodeResultFastCleanup")
+    val request = body(service, "private suspend fun handleGenerateControlCode", "private suspend fun handleGenerateRigasSatiksmeMonthlyTicketQr")
+    val returnRaw = body(service, "private suspend fun returnControlCodeSurfaceToRawTicket", "private suspend fun beginGeneratedControlCodeResultFastClose")
+    assertTrue(request.contains("reuseGeneratedProof = capture.ok"))
+    assertTrue(returnRaw.contains("reuseGeneratedProof: Boolean = false"))
+    assertTrue(begin.contains("reuseGeneratedProof: Boolean"))
+    assertTrue(begin.contains("if (reuseGeneratedProof)"))
+    assertTrue(begin.contains("generatedHierarchy == CONTROL_CODE_MARKER_RESULT_HIERARCHY"))
+    assertTrue(begin.contains("TicketViviRecoveryState.CONTROL_CODE_RESULT"))
+    assertTrue(begin.contains("TicketViviPageEnforcer.classifyForRecovery(generatedHierarchy)"))
+    assertTrue(begin.contains("control_code_fast_cleanup_proof_reused"))
+    assertTrue(begin.contains("observeFreshControlCodeCleanupState"))
+    assertTrue(begin.contains("control_code_fast_cleanup_proof_refreshed"))
   }
 
   @Test
@@ -315,6 +332,20 @@ class TicketStreamServiceSourceTest {
     assertTrue(clean.contains("TicketControlCodeVisualClassifier.RAW_TICKET"))
     assertTrue(clean.contains("rawTicketConfirmed"))
     assertTrue(clean.contains("raw_ticket_fast_proof"))
+  }
+
+  @Test
+  fun cleanupRetriesAsSoonAsAFreshGeneratedResultIsStillVisible() {
+    val finish = body(service, "private suspend fun finishGeneratedControlCodeResultFastCleanup", "private suspend fun sendFastGeneratedResultCloseTap")
+    val clean = body(service, "private suspend fun waitForCleanTicketSurfaceFast", "private suspend fun completeFastVerifiedTicketDetailControlExitCleanup")
+    val generatedBranch = clean.substringAfter("if (state == TicketViviRecoveryState.CONTROL_CODE_RESULT)")
+      .substringBefore("val sampleGapRemainingMillis")
+    assertTrue(finish.contains("returnOnFreshGeneratedResult = true"))
+    assertTrue(finish.indexOf("returnOnFreshGeneratedResult = true") < finish.indexOf("control_code_fast_cleanup_close_retry"))
+    assertTrue(clean.contains("returnOnFreshGeneratedResult: Boolean = false"))
+    assertTrue(generatedBranch.contains("if (returnOnFreshGeneratedResult)"))
+    assertTrue(generatedBranch.contains("control_code_fast_cleanup_result_still_visible"))
+    assertTrue(generatedBranch.contains("return state"))
   }
 
   @Test
