@@ -24,6 +24,99 @@ class SupervisorServiceDecisionTest {
   }
 
   @Test
+  fun ticketServiceEnableIsAcceptedOnlyForTicketRedeploy() {
+    assertEquals(
+      TicketServiceEnableRequestDecision.NOT_REQUESTED,
+      SupervisorService.resolveTicketServiceEnableRequest(
+        requested = false,
+        serviceAction = SupervisorService.ACTION_REDEPLOY_COMPONENT,
+        commandAction = OrchestratorShellCommand.ACTION_REDEPLOY_COMPONENT,
+        component = "ticket_screen"
+      )
+    )
+    assertEquals(
+      TicketServiceEnableRequestDecision.ENABLE,
+      SupervisorService.resolveTicketServiceEnableRequest(
+        requested = true,
+        serviceAction = SupervisorService.ACTION_REDEPLOY_COMPONENT,
+        commandAction = OrchestratorShellCommand.ACTION_REDEPLOY_COMPONENT,
+        component = " ticket_screen "
+      )
+    )
+    assertEquals(
+      TicketServiceEnableRequestDecision.REJECT,
+      SupervisorService.resolveTicketServiceEnableRequest(
+        requested = true,
+        serviceAction = SupervisorService.ACTION_RESTART_COMPONENT,
+        commandAction = OrchestratorShellCommand.ACTION_RESTART_COMPONENT,
+        component = "ticket_screen"
+      )
+    )
+    assertEquals(
+      TicketServiceEnableRequestDecision.REJECT,
+      SupervisorService.resolveTicketServiceEnableRequest(
+        requested = true,
+        serviceAction = SupervisorService.ACTION_REDEPLOY_COMPONENT,
+        commandAction = OrchestratorShellCommand.ACTION_REDEPLOY_COMPONENT,
+        component = "vpn"
+      )
+    )
+  }
+
+  @Test
+  fun ticketServiceEnablePersistsBeforeRedeployAndCancelsStaleStop() {
+    val sourcePath = listOf(
+      Path.of("app/src/main/java/lv/jolkins/pixelorchestrator/app/SupervisorService.kt"),
+      Path.of("src/main/java/lv/jolkins/pixelorchestrator/app/SupervisorService.kt")
+    ).first(Files::exists)
+    val source = String(Files.readAllBytes(sourcePath))
+    val receiverPath = listOf(
+      Path.of("app/src/main/java/lv/jolkins/pixelorchestrator/app/OrchestratorActionReceiver.kt"),
+      Path.of("src/main/java/lv/jolkins/pixelorchestrator/app/OrchestratorActionReceiver.kt")
+    ).first(Files::exists)
+    val receiver = String(Files.readAllBytes(receiverPath))
+    val onStart = source.substringBetween("override fun onStartCommand", "  override fun onDestroy")
+    val stopReadiness = source.substringBetween(
+      "private suspend fun stopTicketServiceReadiness",
+      "  private fun startPhoneAutomationPrerequisiteMonitor"
+    )
+
+    assertTrue(onStart.contains("ticketServiceStore.setEnabled(true)"))
+    assertTrue(onStart.indexOf("ticketServiceStore.setEnabled(true)") < onStart.indexOf("facade.redeployComponent("))
+    assertTrue(receiver.contains("val store = TicketServicePreferencesStore(context)"))
+    assertTrue(receiver.indexOf("store.setEnabled(true)") < receiver.indexOf("SupervisorService.start("))
+    assertTrue(receiver.contains("ticketServiceEnablePersisted = enableTicketService"))
+    assertTrue(onStart.contains("syncTicketService(trigger = \"ticket_service_enabled_by_redeploy\""))
+    assertTrue(onStart.contains("ticketServiceStore.setEnabled(false)"))
+    assertTrue(onStart.contains("syncTicketService(trigger = \"ticket_service_enable_rollback\""))
+    assertTrue(stopReadiness.contains("if (ticketServiceStore.load().enabled)"))
+    assertTrue(stopReadiness.contains("reason=re_enabled"))
+  }
+
+  @Test
+  fun failedTicketRedeployRestoresOnlyAPreviouslyDisabledToggle() {
+    assertTrue(
+      SupervisorService.shouldKeepTicketServiceEnabledAfterRedeploy(
+        wasEnabled = false,
+        redeploySucceeded = true
+      )
+    )
+    assertTrue(
+      SupervisorService.shouldKeepTicketServiceEnabledAfterRedeploy(
+        wasEnabled = true,
+        redeploySucceeded = false
+      )
+    )
+    assertEquals(
+      false,
+      SupervisorService.shouldKeepTicketServiceEnabledAfterRedeploy(
+        wasEnabled = false,
+        redeploySucceeded = false
+      )
+    )
+  }
+
+  @Test
   fun ticketReadinessProbeIsBoundedAndStableChecksAreThrottled() {
     val sourcePath = listOf(
       Path.of("app/src/main/java/lv/jolkins/pixelorchestrator/app/SupervisorService.kt"),

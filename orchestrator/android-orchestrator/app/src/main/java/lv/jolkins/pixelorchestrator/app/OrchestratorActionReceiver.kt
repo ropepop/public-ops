@@ -6,6 +6,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Process
 import android.util.Log
+import lv.jolkins.pixelorchestrator.app.ticket.TicketServicePreferencesStore
 
 class OrchestratorActionReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent?) {
@@ -19,6 +20,8 @@ class OrchestratorActionReceiver : BroadcastReceiver() {
     val dryRun = intent?.getBooleanExtra(OrchestratorShellCommand.EXTRA_DRY_RUN, false) ?: false
     val fastTicketRedeploy =
       intent?.getBooleanExtra(OrchestratorShellCommand.EXTRA_FAST_TICKET_REDEPLOY, false) ?: false
+    val enableTicketService =
+      intent?.getBooleanExtra(OrchestratorShellCommand.EXTRA_ENABLE_TICKET_SERVICE, false) ?: false
     if (action.isBlank()) {
       Log.w(TAG, "command_rejected reason=missing_action component=$component run_id=$pixelRunId")
       return
@@ -28,6 +31,19 @@ class OrchestratorActionReceiver : BroadcastReceiver() {
     if (supervisorAction == null) {
       Log.w(TAG, "command_rejected action=$action component=$component run_id=$pixelRunId reason=unknown_action")
       return
+    }
+    if (enableTicketService && !OrchestratorShellCommand.permitsTicketServiceEnable(action, component)) {
+      Log.w(TAG, "command_rejected action=$action component=$component run_id=$pixelRunId reason=invalid_ticket_service_enable")
+      return
+    }
+
+    val ticketServiceWasEnabled = if (enableTicketService) {
+      val store = TicketServicePreferencesStore(context)
+      val wasEnabled = store.load().enabled
+      store.setEnabled(true)
+      wasEnabled
+    } else {
+      false
     }
 
     Log.i(TAG, "command_accepted action=$action component=$component run_id=$pixelRunId")
@@ -39,6 +55,9 @@ class OrchestratorActionReceiver : BroadcastReceiver() {
       commandAction = action,
       dryRun = dryRun,
       fastTicketRedeploy = fastTicketRedeploy,
+      enableTicketService = enableTicketService,
+      ticketServiceWasEnabled = ticketServiceWasEnabled.takeIf { enableTicketService },
+      ticketServiceEnablePersisted = enableTicketService,
       cleanupTrigger = CleanupTrigger.MANUAL.wireValue()
     )
   }

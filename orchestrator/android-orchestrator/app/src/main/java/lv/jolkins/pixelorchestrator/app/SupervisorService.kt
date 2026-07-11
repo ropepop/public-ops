@@ -77,6 +77,12 @@ import lv.jolkins.pixelorchestrator.app.ticket.TicketStreamService
 import lv.jolkins.pixelorchestrator.rootexec.SuRootExecutor
 import kotlin.time.Duration
 
+internal enum class TicketServiceEnableRequestDecision {
+  NOT_REQUESTED,
+  ENABLE,
+  REJECT
+}
+
 class SupervisorService : Service() {
   private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
   private lateinit var phoneAutomationStore: PhoneAutomationSettingsStore
@@ -167,6 +173,29 @@ class SupervisorService : Service() {
         action == ACTION_REDEPLOY_COMPONENT &&
         commandAction == OrchestratorShellCommand.ACTION_REDEPLOY_COMPONENT &&
         component.trim().equals(TICKET_SERVICE_COMPONENT, ignoreCase = true)
+    val ticketServiceEnableDecision = resolveTicketServiceEnableRequest(
+      requested = intent?.getBooleanExtra(EXTRA_ENABLE_TICKET_SERVICE, false) == true,
+      serviceAction = action,
+      commandAction = commandAction,
+      component = component
+    )
+    val enableTicketService = ticketServiceEnableDecision == TicketServiceEnableRequestDecision.ENABLE
+    val ticketServiceWasEnabled = enableTicketService && if (
+      intent?.hasExtra(EXTRA_TICKET_SERVICE_WAS_ENABLED) == true
+    ) {
+      intent.getBooleanExtra(EXTRA_TICKET_SERVICE_WAS_ENABLED, false)
+    } else {
+      ticketServiceStore.load().enabled
+    }
+    val ticketServiceEnablePersisted =
+      intent?.getBooleanExtra(EXTRA_TICKET_SERVICE_ENABLE_PERSISTED, false) == true
+    if (enableTicketService && !ticketServiceEnablePersisted) {
+      val persisted = ticketServiceStore.setEnabled(true)
+      Log.i(
+        TAG,
+        "ticket_service_reliability_enabled action=$commandAction component=$component enabled=${persisted.enabled}"
+      )
+    }
     val cleanupTrigger = intent?.getStringExtra(EXTRA_CLEANUP_TRIGGER).orEmpty()
     val wakeReason = intent?.getStringExtra(EXTRA_PHONE_AUTOMATION_WAKE_REASON).orEmpty()
     val wakeDeadlineAtMillis = intent?.getLongExtra(EXTRA_PHONE_AUTOMATION_WAKE_DEADLINE_AT_MILLIS, 0L) ?: 0L
@@ -179,11 +208,16 @@ class SupervisorService : Service() {
         wakeDeadlineAtMillis = wakeDeadlineAtMillis,
         wakeToken = wakeToken
       )
-    if (action != ACTION_INTERRUPT_PHONE_AUTOMATION_HANDOFF && !ignorePhoneAutomationWake) {
+    if (
+      ticketServiceEnableDecision != TicketServiceEnableRequestDecision.REJECT &&
+      action != ACTION_INTERRUPT_PHONE_AUTOMATION_HANDOFF &&
+      !ignorePhoneAutomationWake
+    ) {
       syncPhoneAutomation(trigger = action ?: "resume_supervision")
       syncCpuFrequency(trigger = action ?: "resume_supervision")
       if (
         !fastTicketRedeploy &&
+        !enableTicketService &&
         action != ACTION_REFRESH_TICKET_SERVICE &&
         action != ACTION_TICKET_START_SERVER &&
         action != ACTION_TICKET_STOP_SERVER
@@ -193,7 +227,12 @@ class SupervisorService : Service() {
     }
 
     serviceScope.launch {
-      val result = when (action) {
+      val result = if (ticketServiceEnableDecision == TicketServiceEnableRequestDecision.REJECT) {
+        FacadeOperationResult(
+          false,
+          "Ticket service enable request is only valid for redeploy_component:ticket_screen"
+        )
+      } else when (action) {
         null -> facade.resumeSupervision()
 
         ACTION_BOOT_START -> {
@@ -216,10 +255,39 @@ class SupervisorService : Service() {
         ACTION_START_COMPONENT -> facade.startComponent(component)
         ACTION_STOP_COMPONENT -> facade.stopComponent(component)
         ACTION_RESTART_COMPONENT -> facade.restartComponent(component)
-        ACTION_REDEPLOY_COMPONENT -> facade.redeployComponent(
-          component = component,
-          fastTicketScreenRedeploy = fastTicketRedeploy
-        )
+        ACTION_REDEPLOY_COMPONENT -> {
+          val redeployResult = facade.redeployComponent(
+            component = component,
+            fastTicketScreenRedeploy = fastTicketRedeploy
+          )
+          if (enableTicketService) {
+            val keepEnabled = shouldKeepTicketServiceEnabledAfterRedeploy(
+              wasEnabled = ticketServiceWasEnabled,
+              redeploySucceeded = redeployResult.success
+            )
+            if (keepEnabled) {
+              syncTicketService(trigger = "ticket_service_enabled_by_redeploy", facade = facade)
+            } else {
+              ticketServiceStore.setEnabled(false)
+              syncTicketService(trigger = "ticket_service_enable_rollback", facade = facade)
+            }
+            redeployResult.copy(
+              message = when {
+                redeployResult.success -> {
+                  "Ticket service reliability enabled; ${redeployResult.message}"
+                }
+                ticketServiceWasEnabled -> {
+                  "Ticket service reliability remains enabled, but redeploy failed: ${redeployResult.message}"
+                }
+                else -> {
+                  "Ticket service reliability restored to disabled because redeploy failed: ${redeployResult.message}"
+                }
+              }
+            )
+          } else {
+            redeployResult
+          }
+        }
         ACTION_HEALTH_COMPONENT -> facade.healthComponent(component)
         ACTION_SYNC_DDNS -> facade.syncDdnsNow()
         ACTION_EXPORT_BUNDLE -> facade.exportSupportBundle(includeSecrets = false)
@@ -402,6 +470,9 @@ class SupervisorService : Service() {
     const val EXTRA_PIXEL_RUN_ID = OrchestratorShellCommand.EXTRA_PIXEL_RUN_ID
     const val EXTRA_CLEANUP_DRY_RUN = OrchestratorShellCommand.EXTRA_DRY_RUN
     const val EXTRA_FAST_TICKET_REDEPLOY = OrchestratorShellCommand.EXTRA_FAST_TICKET_REDEPLOY
+    const val EXTRA_ENABLE_TICKET_SERVICE = OrchestratorShellCommand.EXTRA_ENABLE_TICKET_SERVICE
+    const val EXTRA_TICKET_SERVICE_WAS_ENABLED = OrchestratorShellCommand.EXTRA_TICKET_SERVICE_WAS_ENABLED
+    const val EXTRA_TICKET_SERVICE_ENABLE_PERSISTED = OrchestratorShellCommand.EXTRA_TICKET_SERVICE_ENABLE_PERSISTED
     const val EXTRA_CLEANUP_TRIGGER = "orchestrator_cleanup_trigger"
     const val EXTRA_PHONE_AUTOMATION_WAKE_REASON = "phone_automation_wake_reason"
     const val EXTRA_PHONE_AUTOMATION_WAKE_DEADLINE_AT_MILLIS = "phone_automation_wake_deadline_at_millis"
@@ -422,6 +493,30 @@ class SupervisorService : Service() {
       }
     }
 
+    internal fun resolveTicketServiceEnableRequest(
+      requested: Boolean,
+      serviceAction: String?,
+      commandAction: String?,
+      component: String?
+    ): TicketServiceEnableRequestDecision {
+      if (!requested) {
+        return TicketServiceEnableRequestDecision.NOT_REQUESTED
+      }
+      return if (
+        serviceAction == ACTION_REDEPLOY_COMPONENT &&
+        OrchestratorShellCommand.permitsTicketServiceEnable(commandAction, component)
+      ) {
+        TicketServiceEnableRequestDecision.ENABLE
+      } else {
+        TicketServiceEnableRequestDecision.REJECT
+      }
+    }
+
+    internal fun shouldKeepTicketServiceEnabledAfterRedeploy(
+      wasEnabled: Boolean,
+      redeploySucceeded: Boolean
+    ): Boolean = wasEnabled || redeploySucceeded
+
     fun start(
       context: Context,
       action: String,
@@ -431,6 +526,9 @@ class SupervisorService : Service() {
       commandAction: String = "",
       dryRun: Boolean = false,
       fastTicketRedeploy: Boolean = false,
+      enableTicketService: Boolean = false,
+      ticketServiceWasEnabled: Boolean? = null,
+      ticketServiceEnablePersisted: Boolean = false,
       cleanupTrigger: String = ""
     ) {
       val intent = Intent(context, SupervisorService::class.java).setAction(action)
@@ -451,6 +549,15 @@ class SupervisorService : Service() {
       }
       if (fastTicketRedeploy) {
         intent.putExtra(EXTRA_FAST_TICKET_REDEPLOY, true)
+      }
+      if (enableTicketService) {
+        intent.putExtra(EXTRA_ENABLE_TICKET_SERVICE, true)
+      }
+      if (ticketServiceWasEnabled != null) {
+        intent.putExtra(EXTRA_TICKET_SERVICE_WAS_ENABLED, ticketServiceWasEnabled)
+      }
+      if (ticketServiceEnablePersisted) {
+        intent.putExtra(EXTRA_TICKET_SERVICE_ENABLE_PERSISTED, true)
       }
       if (cleanupTrigger.isNotBlank()) {
         intent.putExtra(EXTRA_CLEANUP_TRIGGER, cleanupTrigger)
@@ -675,6 +782,10 @@ class SupervisorService : Service() {
 
   private suspend fun stopTicketServiceReadiness(trigger: String, facade: OrchestratorFacade) {
     ticketServiceEnsureMutex.withLock {
+      if (ticketServiceStore.load().enabled) {
+        Log.i(TAG, "ticket_service_stop_skipped trigger=$trigger reason=re_enabled")
+        return
+      }
       ticketServiceStore.updateRuntimeState(
         TicketServiceRuntimeState.STOPPING,
         "Stopping local ticket server and tunnel readiness"

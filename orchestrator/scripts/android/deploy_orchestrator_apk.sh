@@ -39,6 +39,7 @@ SUBSCRIPTION_BOT_ENV_FILE=""
 VPN_AUTH_KEY_FILE=""
 IPINFO_LITE_TOKEN_FILE=""
 DRY_RUN=0
+ENABLE_TICKET_SERVICE=0
 PIXEL_RUN_ID="${PIXEL_RUN_ID:-$(date -u +%Y%m%dT%H%M%SZ)-$RANDOM}"
 RUNTIME_ASSET_REPAIR_REQUIRED=0
 RUNTIME_ASSET_REPAIR_ACTION="none"
@@ -247,6 +248,8 @@ Options:
                               subscription bot env file to copy to /data/local/pixel-stack/conf/apps/subscription-bot.env
   --vpn-auth-key-file PATH    Tailscale auth key file to copy to /data/local/pixel-stack/conf/vpn/tailscale-authkey
   --dry-run                   only valid with --action cleanup; inventory without deleting
+  --enable-ticket-service     persist Ticket service reliability through the Android app;
+                              only valid with --action redeploy_component --component ticket_screen
   --skip-build                do not build APK before deploy
   --install-apk               install the existing APK even when --skip-build is used
   -h, --help                  show help
@@ -360,6 +363,9 @@ while (( $# > 0 )); do
     --dry-run)
       DRY_RUN=1
       ;;
+    --enable-ticket-service)
+      ENABLE_TICKET_SERVICE=1
+      ;;
     --skip-build)
       SKIP_BUILD=1
       ;;
@@ -431,6 +437,12 @@ case "${ACTION}" in
     fi
     ;;
 esac
+
+if (( ENABLE_TICKET_SERVICE == 1 )) &&
+  [[ "${ACTION}" != "redeploy_component" || "${COMPONENT}" != "ticket_screen" ]]; then
+  echo "--enable-ticket-service is only valid with --action redeploy_component --component ticket_screen" >&2
+  exit 2
+fi
 
 DEPLOY_STARTED_MS="$(now_ms)"
 trap finish_deploy_timing EXIT
@@ -1435,12 +1447,19 @@ dispatch_orchestrator_action() {
       ;;
   esac
 
-  shell_cmd="am start-foreground-service -n ${SUPERVISOR} -a ${supervisor_action} --es orchestrator_action ${ACTION} --es pixel_run_id ${PIXEL_RUN_ID}"
+  if (( ENABLE_TICKET_SERVICE == 1 )); then
+    shell_cmd="am broadcast -n ${RECEIVER} --es orchestrator_action ${ACTION} --es pixel_run_id ${PIXEL_RUN_ID}"
+  else
+    shell_cmd="am start-foreground-service -n ${SUPERVISOR} -a ${supervisor_action} --es orchestrator_action ${ACTION} --es pixel_run_id ${PIXEL_RUN_ID}"
+  fi
   if [[ -n "${COMPONENT}" ]]; then
     shell_cmd="${shell_cmd} --es orchestrator_component ${COMPONENT}"
   fi
   if fast_ticket_redeploy_enabled; then
     shell_cmd="${shell_cmd} --ez orchestrator_fast_ticket_redeploy true"
+  fi
+  if (( ENABLE_TICKET_SERVICE == 1 )); then
+    shell_cmd="${shell_cmd} --ez orchestrator_enable_ticket_service true"
   fi
   if (( DRY_RUN == 1 )); then
     shell_cmd="${shell_cmd} --ez orchestrator_dry_run true"
@@ -1452,7 +1471,12 @@ dispatch_orchestrator_action() {
   set -e
   printf '%s\n' "${dispatch_output}"
 
-  if (( rc != 0 )) || ! grep -Eq 'Starting service:|Foreground service' <<<"${dispatch_output}"; then
+  if (( ENABLE_TICKET_SERVICE == 1 )); then
+    if (( rc != 0 )) || ! grep -Eq 'Broadcasting:|Broadcast completed:' <<<"${dispatch_output}"; then
+      echo "Failed to dispatch action ${ACTION} via ${RECEIVER}" >&2
+      return 1
+    fi
+  elif (( rc != 0 )) || ! grep -Eq 'Starting service:|Foreground service' <<<"${dispatch_output}"; then
     echo "Failed to dispatch action ${ACTION} via ${SUPERVISOR}" >&2
     return 1
   fi
