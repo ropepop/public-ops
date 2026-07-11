@@ -33,7 +33,18 @@ class PanelSleepBrightnessShieldControllerSourceTest {
     val failedRemovalBody = hideBody.substringAfter("}.getOrElse { error ->")
 
     assertTrue(hideBody.contains("windowManager.removeViewImmediate(view)"))
-    assertFalse(failedRemovalBody.contains("shieldView = null"))
+    assertFalse(failedRemovalBody.contains("sharedShieldView = null"))
+  }
+
+  @Test
+  fun recreatedControllerAdoptsProcessSharedShieldView() {
+    val source = controllerSource()
+
+    assertTrue(source.contains("@Volatile\n    private var sharedShieldView: View? = null"))
+    assertTrue(source.contains("if (sharedShieldView != null)"))
+    assertTrue(source.contains("val view = sharedShieldView"))
+    assertTrue(source.contains("override fun isVisible(): Boolean = sharedShieldView != null"))
+    assertFalse(source.contains("private var shieldView: View?"))
   }
 
   private fun controllerSource(): String = readFirstExisting(

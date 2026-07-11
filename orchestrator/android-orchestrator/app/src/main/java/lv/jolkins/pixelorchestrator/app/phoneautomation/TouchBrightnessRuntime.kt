@@ -728,14 +728,16 @@ internal class TouchBrightnessRuntime(
       powerController.releaseHold("runtime_stop:$reason")
       overlayController.hide()
 
-      val shieldHidden = panelSleepShieldController.hide()
-      if (!shieldHidden.success) {
-        settingsStore.updateTouchBrightnessState(
-          TouchBrightnessRuntimeState.ERROR,
-          "Brightness shield removal failed: ${shieldHidden.detail}"
-        )
-        onSnapshotChanged(settingsStore.load())
-        return@launch
+      if (!snapshot.touchBrightnessEnabled) {
+        val shieldHidden = panelSleepShieldController.hide()
+        if (!shieldHidden.success) {
+          settingsStore.updateTouchBrightnessState(
+            TouchBrightnessRuntimeState.ERROR,
+            "Brightness shield removal failed: ${shieldHidden.detail}"
+          )
+          onSnapshotChanged(settingsStore.load())
+          return@launch
+        }
       }
 
       if (shouldRestoreBrightness && restoreState != null) {

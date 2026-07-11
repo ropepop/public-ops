@@ -622,13 +622,21 @@ class TouchBrightnessRuntimeTest {
   fun disableRestoresVisibleBrightnessFromPanelSleep() = runTest {
     val store = InMemoryTouchBrightnessSettingsStore(touchBrightnessEnabled = true)
     val deviceController = FakeTouchBrightnessDeviceController()
+    val shieldController = FakePanelSleepBrightnessShieldController(deviceController.operationCalls)
     val eventSource = FakeTouchBrightnessEventSource(
       interactive = true,
       activeTouchCount = 0,
       source = touchSource,
       powerSource = powerSource
     )
-    val runtime = buildRuntime(backgroundScope, store, deviceController, FakeBlackoutOverlayController(), eventSource) {
+    val runtime = buildRuntime(
+      backgroundScope,
+      store,
+      deviceController,
+      FakeBlackoutOverlayController(),
+      eventSource,
+      shieldController = shieldController
+    ) {
       testScheduler.currentTime
     }
 
@@ -640,9 +648,48 @@ class TouchBrightnessRuntimeTest {
     advanceUntilIdle()
 
     assertEquals(TouchBrightnessRuntimeState.DISABLED, store.load().touchBrightnessState)
+    assertFalse(shieldController.isVisible())
+    assertTrue(
+      deviceController.operationCalls.lastIndexOf("shield:hide") <
+        deviceController.operationCalls.lastIndexOf("restore")
+    )
     assertEquals(ScreenBrightnessState(mode = 1, value = 127), deviceController.restoreBrightnessStateCalls.last())
     assertEquals(null, store.load().touchBrightnessRestoreMode)
     assertEquals(null, store.load().touchBrightnessRestoreValue)
+  }
+
+  @Test
+  fun enabledStopKeepsAttachedShieldAndSavedRestoreStateForSupervisorHandoff() = runTest {
+    val store = InMemoryTouchBrightnessSettingsStore(touchBrightnessEnabled = true)
+    val deviceController = FakeTouchBrightnessDeviceController()
+    val shieldController = FakePanelSleepBrightnessShieldController()
+    val runtime = buildRuntime(
+      backgroundScope,
+      store,
+      deviceController,
+      FakeBlackoutOverlayController(),
+      FakeTouchBrightnessEventSource(
+        interactive = true,
+        activeTouchCount = 0,
+        source = touchSource,
+        powerSource = powerSource
+      ),
+      shieldController = shieldController
+    ) { testScheduler.currentTime }
+
+    runtime.start()
+    runCurrent()
+    assertTrue(shieldController.isVisible())
+
+    runtime.stop(reason = "service_destroyed")
+    advanceUntilIdle()
+
+    assertTrue(shieldController.isVisible())
+    assertEquals(0, shieldController.hideCalls)
+    assertTrue(deviceController.restoreBrightnessStateCalls.isEmpty())
+    assertEquals(1, store.load().touchBrightnessRestoreMode)
+    assertEquals(127, store.load().touchBrightnessRestoreValue)
+    assertEquals(TouchBrightnessRuntimeState.STOPPED, store.load().touchBrightnessState)
   }
 
   @Test

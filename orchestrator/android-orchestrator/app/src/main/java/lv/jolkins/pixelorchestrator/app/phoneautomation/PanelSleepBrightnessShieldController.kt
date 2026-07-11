@@ -25,7 +25,6 @@ internal class AndroidPanelSleepBrightnessShieldController(
 ) : PanelSleepBrightnessShieldController {
   private val appContext = context.applicationContext
   private val windowManager = appContext.getSystemService(WindowManager::class.java)
-  private var shieldView: View? = null
 
   override suspend fun prepare(): PhoneAutomationActionResult {
     val packageName = appContext.packageName
@@ -56,7 +55,7 @@ internal class AndroidPanelSleepBrightnessShieldController(
       if (!preparation.success) return preparation
     }
     return withContext(Dispatchers.Main.immediate) {
-      if (shieldView != null) {
+      if (sharedShieldView != null) {
         return@withContext PhoneAutomationActionResult(true, "Panel-sleep brightness shield already shown")
       }
       val view = View(appContext).apply {
@@ -83,30 +82,32 @@ internal class AndroidPanelSleepBrightnessShieldController(
       }
       runCatching {
         windowManager.addView(view, params)
-        shieldView = view
+        sharedShieldView = view
         PhoneAutomationActionResult(true, "Panel-sleep brightness shield shown")
       }.getOrElse { error ->
-        shieldView = null
+        sharedShieldView = null
         PhoneAutomationActionResult(false, "Could not show panel-sleep brightness shield: ${error.message ?: error::class.java.simpleName}")
       }
     }
   }
 
   override suspend fun hide(): PhoneAutomationActionResult = withContext(Dispatchers.Main.immediate) {
-    val view = shieldView
+    val view = sharedShieldView
       ?: return@withContext PhoneAutomationActionResult(true, "Panel-sleep brightness shield already hidden")
     runCatching {
       windowManager.removeViewImmediate(view)
-      shieldView = null
+      sharedShieldView = null
       PhoneAutomationActionResult(true, "Panel-sleep brightness shield hidden")
     }.getOrElse { error ->
       PhoneAutomationActionResult(false, "Could not hide panel-sleep brightness shield: ${error.message ?: error::class.java.simpleName}")
     }
   }
 
-  override fun isVisible(): Boolean = shieldView != null
+  override fun isVisible(): Boolean = sharedShieldView != null
 
   private companion object {
+    @Volatile
+    private var sharedShieldView: View? = null
     private const val SHIELD_SIZE_PX = 1
     private const val SHIELD_WINDOW_TITLE = "PixelPanelSleepBrightnessShield"
   }
