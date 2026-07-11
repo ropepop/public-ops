@@ -58,16 +58,61 @@ public final class TicketControlCodeVisualClassifier {
     if (pixels == null || pixels.length != SUBMIT_SAMPLE_WIDTH * SUBMIT_SAMPLE_HEIGHT) {
       return UNKNOWN;
     }
+    if (submitFrameHasDarkReadyControlCodePopupWithValue(pixels)) {
+      return CONTROL_POPUP_VALUE_READY;
+    }
     if (submitFrameHasStaticReadyControlCodePopupWithValue(pixels)) {
       return CONTROL_POPUP_VALUE_READY;
     }
+    if (submitFrameHasDarkReadyControlCodePopup(pixels)) {
+      return CONTROL_POPUP_STATIC_READY;
+    }
     if (submitFrameHasStaticReadyControlCodePopup(pixels)) {
       return CONTROL_POPUP_STATIC_READY;
+    }
+    if (submitFrameHasDarkKeyboardReadyControlCodePopup(pixels)) {
+      return CONTROL_POPUP_KEYBOARD_READY;
     }
     if (submitFrameHasKeyboardReadyControlCodePopup(pixels)) {
       return CONTROL_POPUP_KEYBOARD_READY;
     }
     return UNKNOWN;
+  }
+
+  /**
+   * The current ViVi control-code sheet is dark: a blue action spans the lower part of the
+   * fixed popup while the entered digits are bright. The old light/orange layout remains below
+   * for devices that have not received that visual theme yet. Both layouts are deliberately
+   * recognized only in their fixed unshifted geometry.
+   */
+  private static boolean submitFrameHasDarkReadyControlCodePopup(int[] pixels) {
+    VisualStats dialog = submitVisualStats(pixels, 8, 52, 88, 86);
+    boolean darkDialogVisible = dialog.mean <= 85.0 &&
+      dialog.darkRatio >= 0.75 &&
+      dialog.lightRatio <= 0.12 &&
+      dialog.contrast <= 90.0;
+    return darkDialogVisible && submitFrameHasBlueControlCodePopupButton(pixels, 68, 78);
+  }
+
+  private static boolean submitFrameHasDarkReadyControlCodePopupWithValue(int[] pixels) {
+    if (!submitFrameHasDarkReadyControlCodePopup(pixels)) {
+      return false;
+    }
+    // This central interior excludes the title, field chrome and button. Dark-theme ViVi renders
+    // entered digits as bright strokes; its empty placeholder is muted gray. Two columns plus
+    // three pixels reject a single bright caret without inspecting or retaining the value.
+    int brightPixels = submitBrightPixelCount(pixels, 30, 60, 66, 68, 190);
+    int brightColumns = submitBrightColumnCount(pixels, 30, 60, 66, 68, 190);
+    return brightPixels >= 3 && brightColumns >= 2;
+  }
+
+  private static boolean submitFrameHasDarkKeyboardReadyControlCodePopup(int[] pixels) {
+    VisualStats shiftedDialog = submitVisualStats(pixels, 8, 24, 88, 62);
+    boolean shiftedDarkDialogVisible = shiftedDialog.mean <= 85.0 &&
+      shiftedDialog.darkRatio >= 0.75 &&
+      shiftedDialog.lightRatio <= 0.12 &&
+      shiftedDialog.contrast <= 90.0;
+    return shiftedDarkDialogVisible && submitFrameHasBlueControlCodePopupButton(pixels, 40, 56);
   }
 
   private static boolean submitFrameHasStaticReadyControlCodePopup(int[] pixels) {
@@ -135,6 +180,49 @@ public final class TicketControlCodeVisualClassifier {
     return darkColumns;
   }
 
+  private static int submitBrightPixelCount(
+    int[] pixels,
+    int left,
+    int top,
+    int right,
+    int bottom,
+    int minLuminance
+  ) {
+    int brightPixels = 0;
+    for (int x = Math.max(0, left); x < Math.min(SUBMIT_SAMPLE_WIDTH, right); x++) {
+      for (int y = Math.max(0, top); y < Math.min(SUBMIT_SAMPLE_HEIGHT, bottom); y++) {
+        if (luminance(submitPixelAt(pixels, x, y)) >= minLuminance) {
+          brightPixels += 1;
+        }
+      }
+    }
+    return brightPixels;
+  }
+
+  private static int submitBrightColumnCount(
+    int[] pixels,
+    int left,
+    int top,
+    int right,
+    int bottom,
+    int minLuminance
+  ) {
+    int brightColumns = 0;
+    for (int x = Math.max(0, left); x < Math.min(SUBMIT_SAMPLE_WIDTH, right); x++) {
+      boolean bright = false;
+      for (int y = Math.max(0, top); y < Math.min(SUBMIT_SAMPLE_HEIGHT, bottom); y++) {
+        if (luminance(submitPixelAt(pixels, x, y)) >= minLuminance) {
+          bright = true;
+          break;
+        }
+      }
+      if (bright) {
+        brightColumns += 1;
+      }
+    }
+    return brightColumns;
+  }
+
   private static boolean submitFrameHasKeyboardReadyControlCodePopup(int[] pixels) {
     VisualStats shiftedDialog = submitVisualStats(pixels, 16, 32, 80, 60);
     boolean shiftedDialogVisible = shiftedDialog.mean >= 125.0 &&
@@ -162,6 +250,26 @@ public final class TicketControlCodeVisualClassifier {
       }
     }
     return sampled > 0 && chromatic / (double) sampled >= 0.18;
+  }
+
+  private static boolean submitFrameHasBlueControlCodePopupButton(int[] pixels, int top, int bottom) {
+    int sampled = 0;
+    int blue = 0;
+    for (int y = top; y < bottom; y++) {
+      for (int x = 8; x < 88; x++) {
+        int pixel = submitPixelAt(pixels, x, y);
+        int red = (pixel >> 16) & 0xff;
+        int green = (pixel >> 8) & 0xff;
+        int blueChannel = pixel & 0xff;
+        // The live dark sheet can be dimmed by the modal scrim, so this intentionally measures
+        // the blue channel's separation instead of relying on an absolute bright Material color.
+        if (blueChannel >= 80 && blueChannel - red >= 35 && blueChannel - green >= 20) {
+          blue += 1;
+        }
+        sampled += 1;
+      }
+    }
+    return sampled > 0 && blue / (double) sampled >= 0.18;
   }
 
   private static boolean frameHasControlCodeInputPopup(int[] pixels) {

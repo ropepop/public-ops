@@ -100,6 +100,51 @@ class TicketControlCodeVisualClassifierTest {
   }
 
   @Test
+  fun currentDarkPopupAuthorizesOnlyAVisiblyEnteredValue() {
+    val blank = darkSubmitFrame()
+    assertEquals(
+      TicketControlCodeVisualClassifier.CONTROL_POPUP_STATIC_READY,
+      TicketControlCodeVisualClassifier.classifySubmitLayout(blank.pixels)
+    )
+
+    val entered = darkSubmitFrame()
+    entered.fill(left = 42, top = 62, right = 47, bottom = 65, color = LIGHT)
+    assertEquals(
+      TicketControlCodeVisualClassifier.CONTROL_POPUP_VALUE_READY,
+      TicketControlCodeVisualClassifier.classifySubmitLayout(entered.pixels)
+    )
+  }
+
+  @Test
+  fun darkPopupPlaceholderAndSingleBrightCaretCannotAuthorizeSubmit() {
+    val placeholder = darkSubmitFrame()
+    placeholder.fill(left = 34, top = 61, right = 62, bottom = 65, color = DARK_PLACEHOLDER)
+    assertEquals(
+      TicketControlCodeVisualClassifier.CONTROL_POPUP_STATIC_READY,
+      TicketControlCodeVisualClassifier.classifySubmitLayout(placeholder.pixels)
+    )
+
+    val caret = darkSubmitFrame()
+    caret.fill(left = 48, top = 60, right = 49, bottom = 68, color = LIGHT)
+    assertEquals(
+      TicketControlCodeVisualClassifier.CONTROL_POPUP_STATIC_READY,
+      TicketControlCodeVisualClassifier.classifySubmitLayout(caret.pixels)
+    )
+  }
+
+  @Test
+  fun darkKeyboardShiftRemainsAHardSubmitRejection() {
+    val shifted = SubmitFrame()
+    shifted.fill(left = 8, top = 24, right = 88, bottom = 62, color = DARK_DIALOG)
+    shifted.fill(left = 8, top = 40, right = 88, bottom = 46, color = DARK_BLUE)
+
+    assertEquals(
+      TicketControlCodeVisualClassifier.CONTROL_POPUP_KEYBOARD_READY,
+      TicketControlCodeVisualClassifier.classifySubmitLayout(shifted.pixels)
+    )
+  }
+
+  @Test
   fun oneOrangeRowCannotAuthorizeEnteredValue() {
     val entered = SubmitFrame()
     entered.fill(left = 16, top = 60, right = 80, bottom = 90, color = LIGHT)
@@ -224,6 +269,14 @@ class TicketControlCodeVisualClassifierTest {
     return frame
   }
 
+  private fun darkSubmitFrame(): SubmitFrame {
+    val frame = SubmitFrame()
+    frame.fill(left = 8, top = 52, right = 88, bottom = 86, color = DARK_DIALOG)
+    // Current ViVi uses a dark sheet with a dimmed blue action from x=11..84 / y=70..74.
+    frame.fill(left = 11, top = 70, right = 85, bottom = 75, color = DARK_BLUE)
+    return frame
+  }
+
   private class SanitizedFrame {
     val pixels = IntArray(
       TicketControlCodeVisualClassifier.SAMPLE_WIDTH * TicketControlCodeVisualClassifier.SAMPLE_HEIGHT
@@ -268,6 +321,9 @@ class TicketControlCodeVisualClassifierTest {
     val ORANGE = rgb(230, 130, 30)
     val SWAPPED_ORANGE = rgb(30, 130, 230)
     val PLACEHOLDER = rgb(99, 99, 99)
+    val DARK_DIALOG = rgb(18, 26, 37)
+    val DARK_BLUE = rgb(23, 58, 114)
+    val DARK_PLACEHOLDER = rgb(115, 115, 120)
     val RED = rgb(190, 45, 35)
     val RESULT_DARK = rgb(52, 52, 52)
 
