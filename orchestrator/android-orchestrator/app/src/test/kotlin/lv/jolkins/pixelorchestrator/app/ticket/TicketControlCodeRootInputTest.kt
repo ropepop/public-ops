@@ -69,7 +69,7 @@ class TicketControlCodeRootInputTest {
     assertTrue(source.contains("UI_DEV_DESTROY"))
     assertTrue(source.contains("/proc/bus/input/devices"))
     assertTrue(source.contains("REGISTRATION_TIMEOUT_MS 1500"))
-    assertTrue(source.contains("OPEN_RETRY_SETTLE_MS 80"))
+    assertTrue(source.contains("OPEN_RETRY_SETTLE_MS 300"))
     assertTrue(source.contains("POPUP_SETTLE_MS 250"))
     assertTrue(source.contains("FOCUS_SETTLE_MS 300"))
     assertTrue(source.contains("VALUE_SETTLE_MS 100"))
