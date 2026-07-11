@@ -129,13 +129,17 @@ record_phase_timing() {
     duration_ms=0
   fi
   total_ms="$(deployment_timing_total_ms "${finished_ms}")"
-  PHASE_TIMINGS+=("${name}=${duration_ms}")
+  PHASE_TIMINGS+=("${name}=${status}=${duration_ms}=${total_ms}")
   printf 'Phase timing: %s=%sms\n' "${name}" "${duration_ms}"
-  emit_deployment_timing phase \
-    --phase "${name}" \
-    --status "${status}" \
-    --duration-ms "${duration_ms}" \
-    --total-duration-ms "${total_ms}"
+}
+
+deployment_timing_phase_bundle() {
+  if (( ${#PHASE_TIMINGS[@]} == 0 )); then
+    printf '-'
+    return 0
+  fi
+  local IFS='@'
+  printf '%s' "${PHASE_TIMINGS[*]}"
 }
 
 run_phase() {
@@ -182,9 +186,10 @@ finish_deploy_timing() {
   fi
   finished_ms="$(now_ms)"
   total_ms="$(deployment_timing_total_ms "${finished_ms}")"
-  emit_deployment_timing run-finish \
+  emit_deployment_timing run-complete \
     --status "${status}" \
-    --total-duration-ms "${total_ms}"
+    --total-duration-ms "${total_ms}" \
+    --phase-bundle "$(deployment_timing_phase_bundle)"
   return "${rc}"
 }
 

@@ -303,11 +303,10 @@ if ! rg -Fq 'Phase timing: action_wait=' "${success_log}"; then
 fi
 
 wait_for_timing_line 'run-start --run-id timing-baseline --source pixel --action redeploy_component --profile fast --target train_bot --total-duration-ms 0'
-wait_for_timing_line 'phase --run-id timing-baseline --source pixel --action redeploy_component --profile fast --target train_bot --phase action_wait --status ok'
-wait_for_timing_line 'run-finish --run-id timing-baseline --source pixel --action redeploy_component --profile fast --target train_bot --status ok'
+wait_for_timing_line 'run-complete --run-id timing-baseline --source pixel --action redeploy_component --profile fast --target train_bot --status ok'
 while IFS= read -r phase_name; do
   [[ -z "${phase_name}" ]] && continue
-  wait_for_timing_line "phase --run-id timing-baseline --source pixel --action redeploy_component --profile fast --target train_bot --phase ${phase_name} --status ok"
+  wait_for_timing_line "${phase_name}=ok="
 done < <(sed -n 's/^Phase timing: \([^=]*\)=.*/\1/p' "${success_log}")
 
 slow_timing_log="${TMP_ROOT}/slow-timing.log"
@@ -329,7 +328,7 @@ if (( slow_elapsed_ms > baseline_elapsed_ms + 1500 )); then
   echo "FAIL: detached timing reporter delayed deploy by $((slow_elapsed_ms - baseline_elapsed_ms))ms" >&2
   exit 1
 fi
-wait_for_timing_line 'run-finish --run-id timing-slow --source pixel --action redeploy_component --profile fast --target train_bot --status ok'
+wait_for_timing_line 'run-complete --run-id timing-slow --source pixel --action redeploy_component --profile fast --target train_bot --status ok'
 
 timeout_log="${TMP_ROOT}/timeout.log"
 set +e
@@ -368,7 +367,7 @@ if ! rg -Fq 'resume_command=' "${timeout_log}"; then
   exit 1
 fi
 
-wait_for_timing_line 'phase --run-id test-run-id --source pixel --action redeploy_component --profile standard --target train_bot --phase action_wait --status failed'
-wait_for_timing_line 'run-finish --run-id test-run-id --source pixel --action redeploy_component --profile standard --target train_bot --status failed'
+wait_for_timing_line 'run-complete --run-id test-run-id --source pixel --action redeploy_component --profile standard --target train_bot --status failed'
+wait_for_timing_line 'action_wait=failed='
 
 echo "PASS: deploy_orchestrator_apk.sh dispatches through the foreground service and prefers artifact-backed results"
