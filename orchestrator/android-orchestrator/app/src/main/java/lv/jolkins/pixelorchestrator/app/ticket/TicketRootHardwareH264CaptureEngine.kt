@@ -267,6 +267,16 @@ class TicketRootHardwareH264CaptureEngine(
   fun requestControlCodeCleanupVisualProbe(reason: String): Long? =
     requestControlCodeVisualProbe("control_code_cleanup_visual_probe", reason)
 
+  /**
+   * Proves the ordinary ticket surface while a public viewer is opening.
+   *
+   * The helper returns only the fixed-size visual classification; no bitmap or ticket contents
+   * leave the Pixel. This is deliberately separate from the control-code probes so a missing
+   * ViVi view hierarchy cannot turn into a synthetic touch or accessibility fallback.
+   */
+  fun requestTicketDetailVisualProbe(reason: String): Long? =
+    requestControlCodeVisualProbe("ticket_detail_visual_probe", reason)
+
   fun startControlCodeRequestBurst(reason: String): Boolean =
     writeHardwareCommand("control_code_burst_start\n", "control_code_burst_start", reason)
 

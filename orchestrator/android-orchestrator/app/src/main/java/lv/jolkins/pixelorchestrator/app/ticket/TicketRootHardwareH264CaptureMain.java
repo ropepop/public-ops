@@ -309,7 +309,8 @@ public final class TicketRootHardwareH264CaptureMain {
             cmd.startsWith("control_code_visual_probe:") ||
             cmd.startsWith("control_code_request_visual_probe:") ||
             cmd.startsWith("control_code_submit_visual_probe:") ||
-            cmd.startsWith("control_code_cleanup_visual_probe:")
+            cmd.startsWith("control_code_cleanup_visual_probe:") ||
+            cmd.startsWith("ticket_detail_visual_probe:")
           ) {
             int separator = cmd.lastIndexOf(':');
             long probeId = parseLong(cmd.substring(separator + 1), 0L);
@@ -318,10 +319,11 @@ public final class TicketRootHardwareH264CaptureMain {
             }
             boolean cleanup = cmd.startsWith("control_code_cleanup_visual_probe:");
             boolean submitLayout = cmd.startsWith("control_code_submit_visual_probe:");
+            boolean ticketDetail = cmd.startsWith("ticket_detail_visual_probe:");
             boolean requestCadence = cmd.startsWith("control_code_request_visual_probe:") || submitLayout;
             controlCodeVisualProbeRequest.set(new ControlCodeVisualProbeRequest(
               probeId,
-              cleanup ? "control_code_cleanup" : (submitLayout ? "control_code_submit_layout" : "control_code_after_ok"),
+              ticketDetail ? "ticket_detail" : (cleanup ? "control_code_cleanup" : (submitLayout ? "control_code_submit_layout" : "control_code_after_ok")),
               cleanup,
               submitLayout,
               requestCadence ? controlCodeRequestFps : startupFps,

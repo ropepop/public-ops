@@ -4967,6 +4967,14 @@ class TicketStreamService : Service() {
     return if (state == TicketViviRecoveryState.TICKET_DETAIL && !observation.hierarchy.isNullOrBlank()) {
       TicketAutopilotResult(true, state, "fast_open_root_ticket_detail")
     } else {
+      val visualFallback = observeTicketDetailForFastPublicOpenRootH264VisualFallback(
+        reason = reason,
+        wakeStartedAtMillis = wakeStartedAtMillis,
+        hierarchyObservation = observation
+      )
+      if (visualFallback != null) {
+        return visualFallback
+      }
       val step = if (observation.hierarchy.isNullOrBlank()) {
         "fast_open_root_unavailable"
       } else {
@@ -4975,6 +4983,111 @@ class TicketStreamService : Service() {
       recordTicketEvent("fast_public_open_root_proof_failed", "reason=$reason state=${state.name} step=$step")
       TicketAutopilotResult(false, state, step)
     }
+  }
+
+  /**
+   * A ViVi ticket can be visibly rendered in its SurfaceView while Android exposes no usable
+   * UiAutomator tree. During the bounded public-open path only, use the already-prewarmed rooted
+   * H.264 helper as a semantic fallback after that empty/unknown tree has been observed.
+   *
+   * This accepts two distinct fresh `raw_ticket` classifications and fails closed for a control
+   * popup or generated result. It never taps, types, enables accessibility, or exports pixels.
+   */
+  private suspend fun observeTicketDetailForFastPublicOpenRootH264VisualFallback(
+    reason: String,
+    wakeStartedAtMillis: Long,
+    hierarchyObservation: RootViviObservation
+  ): TicketAutopilotResult? {
+    if (
+      hierarchyObservation.state != TicketViviRecoveryState.UNKNOWN_VIVI &&
+      hierarchyObservation.state != TicketViviRecoveryState.BLANK
+    ) {
+      return null
+    }
+    if (!viviFocusedForFastPublicOpen("root_h264_visual:$reason")) {
+      recordTicketEvent(
+        "root_hardware_h264_visual_fallback_skipped",
+        "reason=$reason focused_vivi=false state=${hierarchyObservation.state.name}"
+      )
+      return null
+    }
+    val deadlineMillis = wakeStartedAtMillis + TICKET_FAST_PUBLIC_OPEN_BUDGET_MILLIS
+    if (deadlineMillis - SystemClock.elapsedRealtime() < TICKET_FAST_PUBLIC_OPEN_VISUAL_PROOF_MIN_REMAINING_MILLIS) {
+      recordTicketEvent(
+        "root_hardware_h264_visual_fallback_skipped",
+        "reason=$reason remaining_ms=${(deadlineMillis - SystemClock.elapsedRealtime()).coerceAtLeast(0L)}"
+      )
+      return null
+    }
+    val proof = TicketControlCodeCleanupVisualProof(TICKET_FAST_PUBLIC_OPEN_VISUAL_RAW_TICKET_PROOF_COUNT)
+    var lastResult = TicketControlCodeVisualClassifier.UNKNOWN
+    var sampleIndex = 0
+    while (SystemClock.elapsedRealtime() < deadlineMillis) {
+      val capture = rootHardwareH264CaptureEngine.snapshot()
+      if (!capture.active) {
+        delay(TICKET_FAST_PUBLIC_OPEN_VISUAL_PROOF_POLL_MILLIS)
+        continue
+      }
+      val startedAtMillis = SystemClock.elapsedRealtime()
+      val probeId = rootHardwareH264CaptureEngine.requestTicketDetailVisualProbe(
+        "fast_public_open_${sampleIndex + 1}"
+      )
+      if (probeId == null) {
+        delay(TICKET_FAST_PUBLIC_OPEN_VISUAL_PROOF_POLL_MILLIS)
+        continue
+      }
+      sampleIndex += 1
+      val remainingMillis = (deadlineMillis - SystemClock.elapsedRealtime()).coerceAtLeast(1L)
+      val visualProbe = waitForFreshControlCodeVisualProbe(
+        visualProbeStartedAtMillis = startedAtMillis,
+        expectedProbeId = probeId,
+        timeoutMillis = minOf(CONTROL_CODE_VISUAL_STATE_PROBE_WAIT_MILLIS, remainingMillis)
+      )
+      val result = visualProbe?.result ?: TicketControlCodeVisualClassifier.UNKNOWN
+      lastResult = result
+      when (result) {
+        TicketControlCodeVisualClassifier.RAW_TICKET -> {
+          if (proof.observe(result)) {
+            viviStateMemory.record(
+              state = TicketViviRecoveryState.TICKET_DETAIL,
+              ticketId = null,
+              source = "root_h264_visual",
+              reason = "fast_public_open:$reason"
+            )
+            recordTicketEvent(
+              "root_hardware_h264_visual_fallback_ready",
+              "reason=$reason samples=${proof.consecutiveRawTicketSamples}"
+            )
+            return TicketAutopilotResult(
+              success = true,
+              state = TicketViviRecoveryState.TICKET_DETAIL,
+              step = "fast_open_root_h264_visual_ticket_detail"
+            )
+          }
+        }
+        TicketControlCodeVisualClassifier.CONTROL_POPUP -> {
+          proof.observe(result)
+          recordTicketEvent("root_hardware_h264_visual_fallback_rejected", "reason=$reason state=control_popup")
+          return TicketAutopilotResult(false, TicketViviRecoveryState.CONTROL_CODE_POPUP, "fast_open_root_h264_visual_control_popup")
+        }
+        TicketControlCodeVisualClassifier.GENERATED -> {
+          proof.observe(result)
+          recordTicketEvent("root_hardware_h264_visual_fallback_rejected", "reason=$reason state=generated")
+          return TicketAutopilotResult(false, TicketViviRecoveryState.CONTROL_CODE_RESULT, "fast_open_root_h264_visual_generated")
+        }
+        else -> proof.observe(result)
+      }
+      val sampleGapMillis = TICKET_FAST_PUBLIC_OPEN_VISUAL_PROOF_SAMPLE_GAP_MILLIS -
+        (SystemClock.elapsedRealtime() - startedAtMillis)
+      if (sampleGapMillis > 0L && SystemClock.elapsedRealtime() < deadlineMillis) {
+        delay(minOf(sampleGapMillis, (deadlineMillis - SystemClock.elapsedRealtime()).coerceAtLeast(1L)))
+      }
+    }
+    recordTicketEvent(
+      "root_hardware_h264_visual_fallback_inconclusive",
+      "reason=$reason samples=$sampleIndex last=$lastResult"
+    )
+    return null
   }
 
   private suspend fun prepareViviForRootHardwareH264FastOpen(
@@ -10220,7 +10333,7 @@ class TicketStreamService : Service() {
     private const val TICKET_SPACETIME_CRITICAL_MESSAGE_TTL_MILLIS = 5 * 60_000L
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
-    const val SERVER_VERSION = "ticket-stream-2026-07-11-root-keyboard-deadline-v277"
+    const val SERVER_VERSION = "ticket-stream-2026-07-11-root-ticket-visual-fallback-v278"
     private const val CONTROL_CODE_MARKER_RESULT_HIERARCHY = "__marker_control_code_result__"
     private const val FRAME_ENVELOPE_VERSION = "tsf2"
     private const val FRAME_ENVELOPE_MAGIC = 0x54534632
@@ -10283,6 +10396,10 @@ class TicketStreamService : Service() {
     private const val TICKET_FAST_PUBLIC_OPEN_BUDGET_MILLIS = 5_000L
     private const val TICKET_FAST_PUBLIC_OPEN_ROOT_PROOF_TIMEOUT_MILLIS = 2_500L
     private const val TICKET_FAST_PUBLIC_OPEN_MIN_ROOT_PROOF_TIMEOUT_MILLIS = 1_000L
+    private const val TICKET_FAST_PUBLIC_OPEN_VISUAL_PROOF_MIN_REMAINING_MILLIS = 600L
+    private const val TICKET_FAST_PUBLIC_OPEN_VISUAL_PROOF_POLL_MILLIS = 40L
+    private const val TICKET_FAST_PUBLIC_OPEN_VISUAL_PROOF_SAMPLE_GAP_MILLIS = 80L
+    private const val TICKET_FAST_PUBLIC_OPEN_VISUAL_RAW_TICKET_PROOF_COUNT = 2
     private const val TICKET_WAKE_RECOVERY_BUDGET_MILLIS = 60_000L
     private const val TICKET_WAKE_RECOVERY_MAX_ACTIONS = 4
     private const val TICKET_RS_MONTHLY_RETURN_BUDGET_MILLIS = 45_000L

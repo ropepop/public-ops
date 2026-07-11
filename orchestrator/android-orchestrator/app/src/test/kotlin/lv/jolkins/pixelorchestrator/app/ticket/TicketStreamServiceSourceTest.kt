@@ -18,6 +18,7 @@ class TicketStreamServiceSourceTest {
   private val service by lazy { source("ticket/TicketStreamService.kt") }
   private val config by lazy { source("ticket/TicketScreenConfig.kt") }
   private val h264Engine by lazy { source("ticket/TicketRootHardwareH264CaptureEngine.kt") }
+  private val h264Main by lazy { source("ticket/TicketRootHardwareH264CaptureMain.java") }
   private val rootInput by lazy { source("ticket/TicketControlCodeRootInput.kt") }
   private val viviEnforcer by lazy { source("ticket/TicketViviPageEnforcer.kt") }
 
@@ -400,6 +401,29 @@ class TicketStreamServiceSourceTest {
     assertTrue(service.contains("remainingFastPublicOpenBudgetMillis"))
     assertTrue(service.contains("fastWakeReadyFromRecentTicketDetail"))
     assertTrue(service.contains("prepareViviForRootHardwareH264FastOpen"))
+  }
+
+  @Test
+  fun emptyForegroundViviTreeCanUseOnlyFreshRootH264RawTicketProof() {
+    val fallback = body(
+      service,
+      "private suspend fun observeTicketDetailForFastPublicOpenRootH264VisualFallback",
+      "private suspend fun prepareViviForRootHardwareH264FastOpen"
+    )
+    assertTrue(fallback.contains("hierarchyObservation.state != TicketViviRecoveryState.UNKNOWN_VIVI"))
+    assertTrue(fallback.contains("hierarchyObservation.state != TicketViviRecoveryState.BLANK"))
+    assertTrue(fallback.contains("viviFocusedForFastPublicOpen"))
+    assertTrue(fallback.contains("requestTicketDetailVisualProbe"))
+    assertTrue(fallback.contains("TicketControlCodeCleanupVisualProof(TICKET_FAST_PUBLIC_OPEN_VISUAL_RAW_TICKET_PROOF_COUNT)"))
+    assertTrue(fallback.contains("TicketControlCodeVisualClassifier.RAW_TICKET"))
+    assertTrue(fallback.contains("TicketControlCodeVisualClassifier.CONTROL_POPUP"))
+    assertTrue(fallback.contains("TicketControlCodeVisualClassifier.GENERATED"))
+    assertTrue(fallback.contains("source = \"root_h264_visual\""))
+    assertFalse(fallback.contains("runFastNonTouchInput"))
+    assertFalse(fallback.contains("PhoneAutomationServiceBridge"))
+    assertTrue(h264Engine.contains("fun requestTicketDetailVisualProbe"))
+    assertTrue(h264Engine.contains("ticket_detail_visual_probe"))
+    assertTrue(h264Main.contains("cmd.startsWith(\"ticket_detail_visual_probe:\")"))
   }
 
   @Test
