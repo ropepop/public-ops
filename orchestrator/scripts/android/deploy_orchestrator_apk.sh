@@ -103,30 +103,28 @@ emit_deployment_timing() {
   local event="$1"
   shift
   local target=""
-  local ready_file=""
-  local handoff_attempt=0
+  local python_bin=""
   [[ -x "${DEPLOY_TIMING_REPORTER}" ]] || return 0
   deployment_timing_metadata_is_safe || return 0
+  python_bin="${DEPLOY_TIMING_PYTHON_BIN:-/usr/bin/python3}"
+  if [[ ! -x "${python_bin}" ]]; then
+    python_bin="$(command -v python3 || true)"
+  fi
+  [[ -n "${python_bin}" ]] || return 0
   target="$(deployment_timing_target)"
   # The reporter process is detached from the deploy, but it performs its one Spacetime call in
   # the foreground. This avoids losing the final event to a second detach while keeping timing
   # telemetry off the deploy command's critical path and unable to alter its result.
-  ready_file="$(mktemp "${TMPDIR:-/tmp}/deployment-timing-ready.XXXXXX")" || return 0
-  rm -f -- "${ready_file}"
-  nohup /bin/bash -c 'ready_file="$1"; shift; : > "${ready_file}"; exec "$@"' _ \
-    "${ready_file}" "${DEPLOY_TIMING_REPORTER}" "${event}" \
+  "${python_bin}" -c \
+    'import subprocess, sys; subprocess.Popen(sys.argv[1:], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True, start_new_session=True)' \
+    "${DEPLOY_TIMING_REPORTER}" "${event}" \
     --run-id "${PIXEL_RUN_ID}" \
     --source pixel \
     --action "${ACTION}" \
     --profile "${PROFILE}" \
     --target "${target}" \
     "$@" \
-    --wait </dev/null >/dev/null 2>&1 &
-  while (( handoff_attempt < 25 )) && [[ ! -e "${ready_file}" ]]; do
-    sleep 0.01
-    handoff_attempt=$((handoff_attempt + 1))
-  done
-  rm -f -- "${ready_file}"
+    --wait >/dev/null 2>&1 || true
   return 0
 }
 
