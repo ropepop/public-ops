@@ -7332,34 +7332,21 @@ class TicketStreamService : Service() {
       recordTicketEvent("control_code_immediate_open_type_submit_skipped", decision.reason)
       return null
     }
-    val action = streamSize?.let { size ->
-      controlCodeGeometryTarget(size, "generated_request_immediate_macro").copy(reason = decision.reason)
-    } ?: fallbackControlCodeButtonTarget().copy(reason = "${decision.reason}:display_geometry")
-    recordInputGateDecision(allowed = true, reason = action.reason)
-    markControlCodeTransition("control_code_request_open_type_fast")
-    val transaction = openedControlCodePopupTransactionTargets(
-      phases = phases,
-      requestStartedAtMillis = requestStartedAtMillis,
-      source = "immediate_keyboard_free_submit",
-      eventReason = "control_code_popup_transaction_ready_keyboard_free",
-      announceReady = false
-    ).copy(
-      open = TicketViviPageAction(
-        x = action.x,
-        y = action.y,
-        reason = "open_control_code_popup_with_registered_root_keyboard"
-      ),
-      openCandidateZone = action.candidateZone,
-      openDetectedButtonBounds = action.detectedButtonBounds
-    )
+    // A real rooted tap is the authoritative open action.  The one-shot virtual keyboard is
+    // intentionally created only after that tap: on current ViVi builds a newly registered
+    // keyboard can consume the first code-button touch as focus without opening the popup.
+    // Its subsequent input tap still happens after the popup has had the helper-registration
+    // window to settle, and value proof remains mandatory before OK.
+    val transaction = openControlCodePopupImmediateForRequest(phases, requestStartedAtMillis)
+      ?: return false
     markControlCodeRequestPhase(phases, "native_open_type_dispatched", requestStartedAtMillis)
     recordTicketEvent(
-      "control_code_popup_open_and_type_dispatched",
-      "registered_root_keyboard_before_popup"
+      "control_code_popup_open_then_type_dispatched",
+      "root_open_before_registered_keyboard"
     )
     return enterAndSubmitControlCodeDigitsFastForRequest(
       digits = digits,
-      transaction = transaction,
+      transaction = transaction.copy(open = null),
       phases = phases,
       requestStartedAtMillis = requestStartedAtMillis
     )
@@ -7411,7 +7398,11 @@ class TicketStreamService : Service() {
     recordInputGateDecision(allowed = true, reason = action.reason)
     markControlCodeTransition("control_code_request_open_popup_immediate")
     val tap = measureInputPhase(phases, "first_tap_fast") {
-      runFastNonTouchInput("input tap ${action.x} ${action.y}", "control_code_request_open_popup_immediate")
+      runFastNonTouchInput(
+        "input tap ${action.x} ${action.y}",
+        "control_code_request_open_popup_immediate",
+        postMillis = CONTROL_CODE_FAST_PANEL_SLEEP_CLAMP_POST_MILLIS
+      )
     }
     recordControlCodeSnapAttempt(
       rawX = action.x,
@@ -10333,7 +10324,7 @@ class TicketStreamService : Service() {
     private const val TICKET_SPACETIME_CRITICAL_MESSAGE_TTL_MILLIS = 5 * 60_000L
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
-    const val SERVER_VERSION = "ticket-stream-2026-07-11-dark-popup-value-proof-v279"
+    const val SERVER_VERSION = "ticket-stream-2026-07-11-root-open-before-keyboard-v280"
     private const val CONTROL_CODE_MARKER_RESULT_HIERARCHY = "__marker_control_code_result__"
     private const val FRAME_ENVELOPE_VERSION = "tsf2"
     private const val FRAME_ENVELOPE_MAGIC = 0x54534632

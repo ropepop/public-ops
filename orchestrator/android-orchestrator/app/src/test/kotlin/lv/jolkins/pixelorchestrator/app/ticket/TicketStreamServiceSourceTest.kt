@@ -215,12 +215,14 @@ class TicketStreamServiceSourceTest {
   }
 
   @Test
-  fun immediatePathRegistersRootKeyboardBeforePopupAndTypesInOneTransaction() {
+  fun immediatePathOpensWithRootTapBeforeRegisteringTheKeyboard() {
     val immediate = body(service, "private suspend fun runImmediateControlCodeOpenTypeSubmitForRequest", "private fun requestFreshControlCodeFrameWatermark")
     val type = body(service, "private suspend fun executeRootControlCodeType", "private suspend fun tapControlCodePointWithoutKeyboard")
-    assertTrue(immediate.contains("source = \"immediate_keyboard_free_submit\""))
-    assertTrue(immediate.contains("open_control_code_popup_with_registered_root_keyboard"))
-    assertTrue(immediate.contains("registered_root_keyboard_before_popup"))
+    val open = body(service, "private suspend fun openControlCodePopupImmediateForRequest", "private suspend fun openControlCodePopupFromVerifiedStateFastForRequest")
+    assertTrue(immediate.contains("openControlCodePopupImmediateForRequest(phases, requestStartedAtMillis)"))
+    assertTrue(immediate.contains("root_open_before_registered_keyboard"))
+    assertTrue(immediate.contains("transaction.copy(open = null)"))
+    assertTrue(open.contains("postMillis = CONTROL_CODE_FAST_PANEL_SLEEP_CLAMP_POST_MILLIS"))
     assertTrue(type.contains("TicketControlCodeRootInput.buildTypeScript("))
     assertTrue(type.contains("openX = transaction.open?.x"))
     assertTrue(type.contains("openY = transaction.open?.y"))
