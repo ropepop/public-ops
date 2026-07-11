@@ -102,15 +102,17 @@ emit_deployment_timing() {
   [[ -x "${DEPLOY_TIMING_REPORTER}" ]] || return 0
   deployment_timing_metadata_is_safe || return 0
   target="$(deployment_timing_target)"
-  # The reporter is launched under nohup and its own default is asynchronous. Timing telemetry
-  # is intentionally never on the deploy command's critical path or allowed to alter its result.
+  # The reporter process is detached from the deploy, but it performs its one Spacetime call in
+  # the foreground. This avoids losing the final event to a second detach while keeping timing
+  # telemetry off the deploy command's critical path and unable to alter its result.
   nohup "${DEPLOY_TIMING_REPORTER}" "${event}" \
     --run-id "${PIXEL_RUN_ID}" \
     --source pixel \
     --action "${ACTION}" \
     --profile "${PROFILE}" \
     --target "${target}" \
-    "$@" </dev/null >/dev/null 2>&1 &
+    "$@" \
+    --wait </dev/null >/dev/null 2>&1 &
   return 0
 }
 

@@ -118,6 +118,11 @@ if ! rg -Fq 'nohup "${DEPLOY_TIMING_REPORTER}"' "${SOURCE_SCRIPT}"; then
   exit 1
 fi
 
+if ! rg -Fq -- '--wait </dev/null' "${SOURCE_SCRIPT}"; then
+  echo "FAIL: detached deployment timing worker no longer waits for its Spacetime write" >&2
+  exit 1
+fi
+
 TEST_ROOT="${TMP_ROOT}/repo"
 mkdir -p "${TEST_ROOT}/scripts/android" \
   "${TEST_ROOT}/android-orchestrator/app/build/outputs/apk/debug" \
