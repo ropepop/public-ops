@@ -16,6 +16,7 @@ import android.provider.Settings
 import android.util.Log
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import lv.jolkins.pixelorchestrator.BuildConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -74,6 +75,14 @@ import lv.jolkins.pixelorchestrator.app.ticket.TicketServiceRuntimeState
 import lv.jolkins.pixelorchestrator.app.ticket.TicketServiceSettingsSnapshot
 import lv.jolkins.pixelorchestrator.app.ticket.TicketServiceSettingsStore
 import lv.jolkins.pixelorchestrator.app.ticket.TicketStreamService
+import lv.jolkins.pixelorchestrator.app.telemetry.OrchestratorTelemetryComponent
+import lv.jolkins.pixelorchestrator.app.telemetry.OrchestratorTelemetryCleanupCategory
+import lv.jolkins.pixelorchestrator.app.telemetry.OrchestratorTelemetryDraft
+import lv.jolkins.pixelorchestrator.app.telemetry.OrchestratorTelemetryEventType
+import lv.jolkins.pixelorchestrator.app.telemetry.OrchestratorTelemetryPriority
+import lv.jolkins.pixelorchestrator.app.telemetry.OrchestratorTelemetryResult
+import lv.jolkins.pixelorchestrator.app.telemetry.OrchestratorTelemetryRuntime
+import lv.jolkins.pixelorchestrator.app.telemetry.OrchestratorTelemetryStatus
 import lv.jolkins.pixelorchestrator.rootexec.SuRootExecutor
 import kotlin.time.Duration
 
@@ -97,6 +106,7 @@ class SupervisorService : Service() {
   private var prerequisiteMonitorJob: Job? = null
   private var ticketServiceMonitorJob: Job? = null
   private var portraitLockMaintenanceJob: Job? = null
+  private var superuserLogMaintenanceJob: Job? = null
   private val ticketServiceEnsureMutex = Mutex()
   private val ticketReadinessRootExecutor = SuRootExecutor()
   private var deferredTouchBrightnessResumeRequested: Boolean = false
@@ -148,7 +158,9 @@ class SupervisorService : Service() {
       NotificationHelper.ensureChannel(this)
       startPortraitLockMaintenance()
       promoteToForeground()
-      WeeklyCleanupScheduler(this).scheduleNext(reason = "service_create")
+      val cleanupSchedule = WeeklyCleanupScheduler(this).scheduleNext(reason = "service_create")
+      startGeneralTelemetry(cleanupSchedule)
+      startSuperuserLogMaintenance(AppGraph.facade(this))
       reschedulePhoneAutomationWake(reason = "service_create", force = true)
       syncPhoneAutomation(trigger = "service_create")
       syncCpuFrequency(trigger = "service_create")
@@ -194,6 +206,16 @@ class SupervisorService : Service() {
     val wakeToken = intent?.getStringExtra(EXTRA_PHONE_AUTOMATION_WAKE_TOKEN).orEmpty()
     val facade = AppGraph.facade(this)
     val resultAction = commandAction.ifBlank { OrchestratorShellCommand.fromSupervisorAction(action).orEmpty() }
+    val actionStartedAtMillis = System.currentTimeMillis()
+    val telemetryComponent = telemetryComponent(action, component)
+    OrchestratorTelemetryRuntime.enqueueIfReady(
+      OrchestratorTelemetryDraft(
+        eventType = telemetryEventType(action),
+        component = telemetryComponent,
+        status = OrchestratorTelemetryStatus.RUNNING,
+        priority = telemetryPriority(action)
+      )
+    )
     val ignorePhoneAutomationWake = action == ACTION_PHONE_AUTOMATION_WAKE &&
       shouldIgnorePhoneAutomationWake(
         wakeReason = wakeReason,
@@ -363,6 +385,12 @@ class SupervisorService : Service() {
       if (action == ACTION_CLEANUP) {
         WeeklyCleanupScheduler(this@SupervisorService).scheduleNext(reason = "cleanup_complete:${cleanupTrigger.ifBlank { "manual" }}")
       }
+      recordCompletedActionTelemetry(
+        action = action,
+        component = telemetryComponent,
+        result = result,
+        startedAtMillis = actionStartedAtMillis
+      )
     }
 
     return START_STICKY
@@ -372,8 +400,10 @@ class SupervisorService : Service() {
     prerequisiteMonitorJob?.cancel()
     ticketServiceMonitorJob?.cancel()
     portraitLockMaintenanceJob?.cancel()
+    superuserLogMaintenanceJob?.cancel()
     ticketServiceMonitorJob = null
     portraitLockMaintenanceJob = null
+    superuserLogMaintenanceJob = null
     if (this::cpuFrequencyRuntime.isInitialized) {
       cpuFrequencyRuntime.stop(
         reason = "service_destroyed",
@@ -403,6 +433,22 @@ class SupervisorService : Service() {
 
   override fun onBind(intent: Intent?): IBinder? = null
 
+  private fun startSuperuserLogMaintenance(facade: OrchestratorFacade) {
+    superuserLogMaintenanceJob?.cancel()
+    superuserLogMaintenanceJob = serviceScope.launch(Dispatchers.IO) {
+      while (isActive) {
+        delay(SUPERUSER_LOG_MAINTENANCE_INTERVAL_MILLIS)
+        runCatching { facade.maintainSuperuserLogDb() }
+          .onSuccess { result ->
+            Log.i(TAG, "superuser_log_maintenance success=${result.success}")
+          }
+          .onFailure {
+            Log.w(TAG, "superuser_log_maintenance_failed")
+          }
+      }
+    }
+  }
+
   private fun requestTicketStreamService(
     action: String,
     successMessage: String,
@@ -427,6 +473,192 @@ class SupervisorService : Service() {
         }
         delay(PORTRAIT_LOCK_MAINTENANCE_INTERVAL_MILLIS)
       }
+    }
+  }
+
+  private fun telemetryEventType(action: String?): OrchestratorTelemetryEventType {
+    return when (action) {
+      ACTION_START_COMPONENT,
+      ACTION_STOP_COMPONENT,
+      ACTION_RESTART_COMPONENT,
+      ACTION_REDEPLOY_COMPONENT -> OrchestratorTelemetryEventType.COMPONENT_TRANSITION
+      else -> OrchestratorTelemetryEventType.MANUAL_ACTION
+    }
+  }
+
+  private fun telemetryComponent(
+    action: String?,
+    component: String
+  ): OrchestratorTelemetryComponent {
+    return when {
+      action == ACTION_CLEANUP -> OrchestratorTelemetryComponent.CLEANUP
+      action == ACTION_EXPORT_BUNDLE -> OrchestratorTelemetryComponent.DIAGNOSTICS
+      action == ACTION_REFRESH_PHONE_AUTOMATION || action == ACTION_PHONE_AUTOMATION_WAKE ||
+        action == ACTION_INTERRUPT_PHONE_AUTOMATION_HANDOFF ->
+        OrchestratorTelemetryComponent.AUTOMATION
+      action == ACTION_REFRESH_CPU_FREQUENCY -> OrchestratorTelemetryComponent.CPU
+      action == ACTION_REFRESH_TICKET_SERVICE || action == ACTION_TICKET_START_SERVER ||
+        action == ACTION_TICKET_STOP_SERVER || component == TICKET_SERVICE_COMPONENT ->
+        OrchestratorTelemetryComponent.TICKET_READINESS
+      action == ACTION_SYNC_DDNS -> OrchestratorTelemetryComponent.MANAGEMENT
+      action == ACTION_HEALTH -> OrchestratorTelemetryComponent.STACK
+      component == "ssh" -> OrchestratorTelemetryComponent.SSH
+      component == "vpn" -> OrchestratorTelemetryComponent.VPN
+      component == "management" -> OrchestratorTelemetryComponent.MANAGEMENT
+      component == "cpu_frequency" -> OrchestratorTelemetryComponent.CPU
+      else -> OrchestratorTelemetryComponent.SUPERVISOR
+    }
+  }
+
+  private fun telemetryPriority(action: String?): OrchestratorTelemetryPriority {
+    return when (action) {
+      ACTION_BOOTSTRAP,
+      ACTION_STOP_ALL,
+      ACTION_CLEANUP -> OrchestratorTelemetryPriority.HIGH
+      else -> OrchestratorTelemetryPriority.NORMAL
+    }
+  }
+
+  private fun startGeneralTelemetry(cleanupSchedule: CleanupScheduleResult) {
+    serviceScope.launch {
+      val rootExecutor = SuRootExecutor()
+      var sessionRecorded = false
+      var scheduleRecorded = false
+      while (isActive) {
+        val configured = OrchestratorTelemetryRuntime.initialize(
+          rootExecutor = rootExecutor,
+          buildId = BuildConfig.ORCHESTRATOR_RELEASE_ID
+        )
+        if (configured && !sessionRecorded) {
+          OrchestratorTelemetryRuntime.enqueueIfReady(
+            OrchestratorTelemetryDraft(
+              eventType = OrchestratorTelemetryEventType.APP_SESSION,
+              component = OrchestratorTelemetryComponent.ORCHESTRATOR,
+              status = OrchestratorTelemetryStatus.RUNNING,
+              result = OrchestratorTelemetryResult.OK,
+              priority = OrchestratorTelemetryPriority.NORMAL
+            )
+          )
+          sessionRecorded = true
+        }
+        if (configured && !scheduleRecorded &&
+          (!cleanupSchedule.success || cleanupSchedule.mode == CleanupScheduleMode.APPROXIMATE_IDLE)
+        ) {
+          OrchestratorTelemetryRuntime.enqueueIfReady(
+            OrchestratorTelemetryDraft(
+              eventType = OrchestratorTelemetryEventType.SCHEDULING_FAILURE,
+              component = OrchestratorTelemetryComponent.SCHEDULER,
+              status = if (cleanupSchedule.success) {
+                OrchestratorTelemetryStatus.DEGRADED
+              } else {
+                OrchestratorTelemetryStatus.FAILED
+              },
+              result = if (cleanupSchedule.success) {
+                OrchestratorTelemetryResult.RETRYING
+              } else {
+                OrchestratorTelemetryResult.FAILED
+              },
+              priority = OrchestratorTelemetryPriority.HIGH
+            )
+          )
+          scheduleRecorded = true
+        }
+        OrchestratorTelemetryRuntime.drainDue()
+        delay(TELEMETRY_DRAIN_INTERVAL_MILLIS)
+      }
+    }
+  }
+
+  private suspend fun recordCompletedActionTelemetry(
+    action: String?,
+    component: OrchestratorTelemetryComponent,
+    result: FacadeOperationResult,
+    startedAtMillis: Long
+  ) {
+    val durationMillis = (System.currentTimeMillis() - startedAtMillis)
+      .coerceIn(0L, MAX_TELEMETRY_DURATION_MILLIS)
+    OrchestratorTelemetryRuntime.enqueueIfReady(
+      OrchestratorTelemetryDraft(
+        eventType = telemetryEventType(action),
+        component = component,
+        status = if (result.success) {
+          OrchestratorTelemetryStatus.COMPLETED
+        } else {
+          OrchestratorTelemetryStatus.FAILED
+        },
+        result = if (result.success) {
+          OrchestratorTelemetryResult.OK
+        } else {
+          OrchestratorTelemetryResult.FAILED
+        },
+        priority = telemetryPriority(action),
+        durationMillis = durationMillis
+      )
+    )
+    result.healthSnapshot?.let {
+      OrchestratorTelemetryRuntime.enqueueIfReady(
+        OrchestratorTelemetryDraft(
+          eventType = OrchestratorTelemetryEventType.HEALTH_CHANGE,
+          component = OrchestratorTelemetryComponent.STACK,
+          status = if (result.success) {
+            OrchestratorTelemetryStatus.HEALTHY
+          } else {
+            OrchestratorTelemetryStatus.DEGRADED
+          },
+          result = if (result.success) {
+            OrchestratorTelemetryResult.OK
+          } else {
+            OrchestratorTelemetryResult.FAILED
+          },
+          priority = OrchestratorTelemetryPriority.HIGH,
+          durationMillis = durationMillis
+        )
+      )
+    }
+    if (action == ACTION_CLEANUP) {
+      result.cleanupSummary?.categories.orEmpty().forEach { category ->
+        val safeCategory = telemetryCleanupCategory(category.category) ?: return@forEach
+        OrchestratorTelemetryRuntime.enqueueIfReady(
+          OrchestratorTelemetryDraft(
+            eventType = OrchestratorTelemetryEventType.CLEANUP_RESULT,
+            component = OrchestratorTelemetryComponent.CLEANUP,
+            cleanupCategory = safeCategory,
+            status = when {
+              category.failures > 0 -> OrchestratorTelemetryStatus.FAILED
+              category.deleted > 0 -> OrchestratorTelemetryStatus.COMPLETED
+              else -> OrchestratorTelemetryStatus.SKIPPED
+            },
+            result = when {
+              category.failures > 0 -> OrchestratorTelemetryResult.FAILED
+              result.success -> OrchestratorTelemetryResult.OK
+              else -> OrchestratorTelemetryResult.FAILED
+            },
+            priority = OrchestratorTelemetryPriority.HIGH,
+            durationMillis = durationMillis,
+            count = category.deleted.toLong().coerceAtLeast(0L),
+            byteCount = category.deletedBytes.coerceAtLeast(0L)
+          )
+        )
+      }
+    }
+    OrchestratorTelemetryRuntime.drainDue()
+  }
+
+  private fun telemetryCleanupCategory(category: String): OrchestratorTelemetryCleanupCategory? {
+    return when (category) {
+      "ticket_capture_file" -> OrchestratorTelemetryCleanupCategory.TICKET_HIERARCHY_XML
+      "action_result" -> OrchestratorTelemetryCleanupCategory.DEPLOYMENT_ACTION_RESULTS
+      "support_bundle" -> OrchestratorTelemetryCleanupCategory.SUPPORT_BUNDLES
+      "superuser_log_db" -> OrchestratorTelemetryCleanupCategory.ROOT_COMMAND_HISTORY
+      "runtime_log", "runtime_log_rotation", "legacy_log" ->
+        OrchestratorTelemetryCleanupCategory.STACK_LOGS
+      "retired_dns_log" -> OrchestratorTelemetryCleanupCategory.DNS_HISTORY
+      "runtime_artifact", "component_artifact" ->
+        OrchestratorTelemetryCleanupCategory.DEPLOYMENT_ARCHIVES
+      "release_dir", "termux_artifact" ->
+        OrchestratorTelemetryCleanupCategory.RETIRED_ARTIFACTS
+      "app_cache", "tmp_artifact" -> OrchestratorTelemetryCleanupCategory.APP_CACHE
+      else -> null
     }
   }
 
@@ -471,9 +703,12 @@ class SupervisorService : Service() {
     private const val CONNECTION_DROP_DEBOUNCE_MILLIS = 2_000L
     private const val DEFERRED_TOUCH_BRIGHTNESS_RESUME_TRIGGER = "deferred_touch_brightness_resume"
     private const val PORTRAIT_LOCK_MAINTENANCE_INTERVAL_MILLIS = 10_000L
+    private const val SUPERUSER_LOG_MAINTENANCE_INTERVAL_MILLIS = 60L * 60L * 1_000L
     private const val TICKET_SERVICE_COMPONENT = "ticket_screen"
     private const val TICKET_SERVICE_MONITOR_INTERVAL_MILLIS = 30_000L
     private const val TICKET_SERVICE_STABLE_RECHECK_MILLIS = 2 * 60 * 1_000L
+    private const val TELEMETRY_DRAIN_INTERVAL_MILLIS = 60_000L
+    private const val MAX_TELEMETRY_DURATION_MILLIS = 7L * 24L * 60L * 60L * 1_000L
 
     internal fun resolveBootRecoveryMode(shouldHandleFullStart: Boolean): BootRecoveryMode {
       return if (shouldHandleFullStart) {

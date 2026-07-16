@@ -146,7 +146,7 @@ chmod +x "${TEST_ROOT}/scripts/android/deploy_orchestrator_apk.sh"
 cp "${REPO_ROOT}/../tools/pixel/transport.sh" "${TMP_ROOT}/tools/pixel/transport.sh"
 touch "${TEST_ROOT}/android-orchestrator/app/build/outputs/apk/debug/app-debug.apk"
 cat > "${TEST_ROOT}/release/release-manifest.json" <<'EOF_MANIFEST'
-{"releaseId":"train-bot-20260309T105826Z-332599446cd3","artifacts":[{"fileName":"train-bot-bundle.tar","sha256":"1e6ed65d77d6364eeaed5a745ba5c4985ae2b700dd85d7cf7f027bdf294a33fc"}]}
+{"releaseId":"train-bot-20260309T105826Z-332599446cd3","artifacts":[{"fileName":"train-bot-bundle.tar","sha256":"1e6ed65d77d6364eeaed5a745ba5c4985ae2b700dd85d7cf7f027bdf294a33fc","url":"/data/local/pixel-stack/conf/runtime/artifacts/sha256/1e6ed65d77d6364eeaed5a745ba5c4985ae2b700dd85d7cf7f027bdf294a33fc"}]}
 EOF_MANIFEST
 printf 'bundle' > "${TEST_ROOT}/release/artifacts/train-bot-bundle.tar"
 
@@ -195,10 +195,12 @@ case "${cmd}" in
       *"test -s /data/local/pixel-stack/conf/runtime/components/train_bot/release-manifest.json"*)
         ;;
       *"mkdir -p \"/data/local/pixel-stack/run/orchestrator-action-results\" && rm -f \"${result_path}\""*)
+        rm -f "${state_dir}/action-result-consumed-${run_id}"
         ;;
       *"am force-stop "*|*"logcat -c"*)
         ;;
       *"am start-foreground-service -n "*)
+        rm -f "${state_dir}/action-result-consumed-${run_id}"
         printf '%s\n' "Starting service: Intent { cmp=lv.jolkins.pixelorchestrator/.app.SupervisorService }"
         ;;
       *"readlink /data/local/pixel-stack/apps/train-bot/current"*)
@@ -207,8 +209,11 @@ case "${cmd}" in
       *"ps -A | grep -Eq \"train-bot.current|train-bot-service-loop\""*)
         [[ "${FAKE_PROCESS_HEALTHY:-0}" == "1" ]]
         ;;
-      *"/conf/runtime/components/train_bot/artifacts/train-bot-bundle.tar"*)
+      *"/conf/runtime/artifacts/sha256/1e6ed65d77d6364eeaed5a745ba5c4985ae2b700dd85d7cf7f027bdf294a33fc"*)
         printf '%s\n' '1e6ed65d77d6364eeaed5a745ba5c4985ae2b700dd85d7cf7f027bdf294a33fc'
+        ;;
+      *"rm -f ${result_path}"*|*"rm -f \"${result_path}\""*|*"\"rm\" \"-f\" \"${result_path}\""*)
+        touch "${state_dir}/action-result-consumed-${run_id}"
         ;;
       *"logcat -d -v time | grep -E 'OrchestratorActionReceiver|SupervisorService|OrchestratorMain' | tail -n 120"*)
         printf '%s\n' "03-09 12:58:52.867 I/OrchestratorActionReceiver( 5326): command_accepted action=redeploy_component component=train_bot run_id=test-run-id"
@@ -221,7 +226,7 @@ case "${cmd}" in
           if [[ "${shell_cmd}" == *"test -f "* ]]; then
             [[ "${FAKE_ACTION_RESULT_MODE:-}" == "success" ]]
           elif [[ "${shell_cmd}" == *"cat "* || "${shell_cmd}" == *'"cat"'* ]]; then
-            if [[ "${FAKE_ACTION_RESULT_MODE:-}" == "success" ]]; then
+            if [[ "${FAKE_ACTION_RESULT_MODE:-}" == "success" && ! -e "${state_dir}/action-result-consumed-${run_id}" ]]; then
               printf '%s\n' '{"pixelRunId":"'"${run_id}"'","action":"redeploy_component","component":"train_bot","success":true,"message":"artifact success"}'
             else
               exit 1
@@ -306,6 +311,11 @@ fi
 
 if ! rg -Fq 'Action result source: artifact' "${success_log}"; then
   echo "FAIL: success path no longer reports artifact result source" >&2
+  exit 1
+fi
+
+if [[ ! -e "${TMP_ROOT}/state/action-result-consumed-timing-baseline" ]]; then
+  echo "FAIL: host did not remove the consumed action-result artifact" >&2
   exit 1
 fi
 

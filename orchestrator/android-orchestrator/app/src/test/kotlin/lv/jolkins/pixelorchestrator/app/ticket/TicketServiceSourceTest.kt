@@ -23,15 +23,15 @@ class TicketServiceSourceTest {
   @Test
   fun supervisorRefreshStartsAndStopsTicketServiceFromToggle() {
     val supervisor = source("app/src/main/java/lv/jolkins/pixelorchestrator/app/SupervisorService.kt")
-    val mainActivity = source("app/src/main/java/lv/jolkins/pixelorchestrator/app/MainActivity.kt")
+    val dashboard = source("app/src/main/java/lv/jolkins/pixelorchestrator/app/dashboard/DashboardViewModel.kt")
 
     assertTrue(supervisor.contains("ACTION_REFRESH_TICKET_SERVICE"))
     assertTrue(supervisor.contains("syncTicketService(trigger = \"service_create\""))
     assertTrue(supervisor.contains("facade.startComponent(TICKET_SERVICE_COMPONENT)"))
     assertTrue(supervisor.contains("facade.stopComponent(TICKET_SERVICE_COMPONENT)"))
     assertTrue(supervisor.contains("public ingress is owned by example.invalid"))
-    assertTrue(mainActivity.contains("ticketServiceStore.setEnabled(enabled)"))
-    assertTrue(mainActivity.contains("SupervisorService.ACTION_REFRESH_TICKET_SERVICE"))
+    assertTrue(dashboard.contains("ticketServiceStore.setEnabled(action.enabled)"))
+    assertTrue(dashboard.contains("SupervisorService.ACTION_REFRESH_TICKET_SERVICE"))
   }
 
   @Test

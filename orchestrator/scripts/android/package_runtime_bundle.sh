@@ -8,7 +8,6 @@ if [[ -d "${REPO_ROOT}/../workloads" && -d "${REPO_ROOT}/../tools" ]]; then
   WORKSPACE_ROOT="$(cd "${REPO_ROOT}/.." && pwd)"
 fi
 
-ROOTFS_TARBALL="${PIXEL_RUNTIME_ROOTFS_TARBALL:-}"
 DROPBEAR_ARTIFACT_DIR="${PIXEL_RUNTIME_DROPBEAR_ARTIFACT_DIR:-}"
 TAILSCALE_BUNDLE="${PIXEL_RUNTIME_TAILSCALE_BUNDLE:-}"
 TRAIN_BOT_BUNDLE="${PIXEL_RUNTIME_TRAIN_BOT_BUNDLE:-}"
@@ -25,7 +24,6 @@ INCLUDE_WORKLOADS="auto"
 MANIFEST_VERSION=""
 OUT_DIR=""
 PRINT_INPUTS=0
-DNS_RUNTIME_ASSET_SOURCE_ROOT="${APP_ROOT}/app/src/main/assets/runtime"
 FULL_MODE=0
 TIMINGS_FILE="${PIXEL_PHASE_TIMINGS_FILE:-}"
 TIMING_TOTAL_START_MS=""
@@ -38,7 +36,6 @@ Usage: $(basename "$0") [options]
 Builds a local runtime bundle for on-device staging via deploy_orchestrator_apk.sh --runtime-bundle-dir.
 
 Options:
-  --rootfs-tarball FILE          AdGuardHome rootfs tarball file
   --dropbear-artifact-dir DIR    Dropbear prebuilt dir containing dropbearmulti
   --tailscale-bundle FILE        Tailscale runtime bundle tar
   --train-bot-bundle FILE        Train bot runtime bundle tar
@@ -88,10 +85,6 @@ timing_finish() {
 
 while (( $# > 0 )); do
   case "$1" in
-    --rootfs-tarball)
-      shift
-      ROOTFS_TARBALL="${1:-}"
-      ;;
     --dropbear-artifact-dir)
       shift
       DROPBEAR_ARTIFACT_DIR="${1:-}"
@@ -348,10 +341,6 @@ choose_latest_candidate() {
 }
 
 resolve_inputs() {
-  [[ -n "${ROOTFS_TARBALL}" ]] || {
-    echo "Missing rootfs tarball. Pass --rootfs-tarball or set PIXEL_RUNTIME_ROOTFS_TARBALL." >&2
-    exit 1
-  }
   [[ -n "${DROPBEAR_ARTIFACT_DIR}" ]] || DROPBEAR_ARTIFACT_DIR="$(choose_latest_candidate "dropbear artifact dir" emit_dropbear_candidates)"
   [[ -n "${TAILSCALE_BUNDLE}" ]] || TAILSCALE_BUNDLE="$(choose_latest_candidate "tailscale bundle" emit_tailscale_candidates)"
   if (( INCLUDE_TRAIN_BOT_BUNDLE == 1 )); then
@@ -381,7 +370,6 @@ resolve_inputs
 timing_mark "resolve_inputs"
 
 if (( PRINT_INPUTS == 1 )); then
-  printf 'ROOTFS_TARBALL=%s\n' "${ROOTFS_TARBALL}"
   printf 'DROPBEAR_ARTIFACT_DIR=%s\n' "${DROPBEAR_ARTIFACT_DIR}"
   printf 'TAILSCALE_BUNDLE=%s\n' "${TAILSCALE_BUNDLE}"
   printf 'TRAIN_BOT_BUNDLE=%s\n' "${TRAIN_BOT_BUNDLE}"
@@ -392,22 +380,9 @@ if (( PRINT_INPUTS == 1 )); then
   exit 0
 fi
 
-[[ -f "${ROOTFS_TARBALL}" ]] || { echo "Rootfs tarball not found: ${ROOTFS_TARBALL}" >&2; exit 1; }
 [[ -d "${DROPBEAR_ARTIFACT_DIR}" ]] || { echo "Dropbear artifact dir not found: ${DROPBEAR_ARTIFACT_DIR}" >&2; exit 1; }
 [[ -x "${DROPBEAR_ARTIFACT_DIR}/dropbearmulti" ]] || { echo "Missing dropbearmulti in ${DROPBEAR_ARTIFACT_DIR}" >&2; exit 1; }
 [[ -f "${TAILSCALE_BUNDLE}" ]] || { echo "Tailscale bundle not found: ${TAILSCALE_BUNDLE}" >&2; exit 1; }
-[[ -d "${DNS_RUNTIME_ASSET_SOURCE_ROOT}/templates/rooted" ]] || {
-  echo "Missing rooted DNS templates in ${DNS_RUNTIME_ASSET_SOURCE_ROOT}/templates/rooted" >&2
-  exit 1
-}
-[[ -f "${DNS_RUNTIME_ASSET_SOURCE_ROOT}/entrypoints/pixel-dns-start.sh" ]] || {
-  echo "Missing DNS start entrypoint in ${DNS_RUNTIME_ASSET_SOURCE_ROOT}/entrypoints/pixel-dns-start.sh" >&2
-  exit 1
-}
-[[ -f "${DNS_RUNTIME_ASSET_SOURCE_ROOT}/entrypoints/pixel-dns-stop.sh" ]] || {
-  echo "Missing DNS stop entrypoint in ${DNS_RUNTIME_ASSET_SOURCE_ROOT}/entrypoints/pixel-dns-stop.sh" >&2
-  exit 1
-}
 if (( INCLUDE_TRAIN_BOT_BUNDLE == 1 )); then
   [[ -f "${TRAIN_BOT_BUNDLE}" ]] || { echo "Train bot bundle not found: ${TRAIN_BOT_BUNDLE}" >&2; exit 1; }
 fi
@@ -547,8 +522,6 @@ ln -sf "dropbearmulti" "${bundle_stage}/bin/dropbear"
 ln -sf "dropbearmulti" "${bundle_stage}/bin/dropbearkey"
 ln -sf "dropbearmulti" "${bundle_stage}/bin/dbclient"
 
-ROOTFS_NAME="adguardhome-rootfs-arm64.tar"
-DNS_RUNTIME_ASSETS_NAME="dns-runtime-assets.tar"
 DROPBEAR_BUNDLE_NAME="dropbear-bundle.tar"
 TAILSCALE_BUNDLE_NAME="tailscale-bundle.tar"
 TRAIN_BOT_BUNDLE_NAME="train-bot-bundle.tar"
@@ -556,8 +529,6 @@ SATIKSME_BOT_BUNDLE_NAME="satiksme-bot-bundle.tar"
 SITE_NOTIFIER_BUNDLE_NAME="site-notifier-bundle.tar"
 SUBSCRIPTION_BOT_BUNDLE_NAME="subscription-bot-bundle.tar"
 
-ROOTFS_OUT="${OUT_DIR}/artifacts/${ROOTFS_NAME}"
-DNS_RUNTIME_ASSETS_OUT="${OUT_DIR}/artifacts/${DNS_RUNTIME_ASSETS_NAME}"
 DROPBEAR_BUNDLE_OUT="${OUT_DIR}/artifacts/${DROPBEAR_BUNDLE_NAME}"
 TAILSCALE_BUNDLE_OUT="${OUT_DIR}/artifacts/${TAILSCALE_BUNDLE_NAME}"
 TRAIN_BOT_BUNDLE_OUT="${OUT_DIR}/artifacts/${TRAIN_BOT_BUNDLE_NAME}"
@@ -565,14 +536,6 @@ SATIKSME_BOT_BUNDLE_OUT="${OUT_DIR}/artifacts/${SATIKSME_BOT_BUNDLE_NAME}"
 SITE_NOTIFIER_BUNDLE_OUT="${OUT_DIR}/artifacts/${SITE_NOTIFIER_BUNDLE_NAME}"
 SUBSCRIPTION_BOT_BUNDLE_OUT="${OUT_DIR}/artifacts/${SUBSCRIPTION_BOT_BUNDLE_NAME}"
 
-copy_artifact "${ROOTFS_TARBALL}" "${ROOTFS_OUT}"
-dns_bundle_stage="$(mktemp -d)"
-trap 'rm -rf "${bundle_stage}" "${dns_bundle_stage}"' EXIT
-mkdir -p "${dns_bundle_stage}/templates/rooted" "${dns_bundle_stage}/bin"
-cp -a "${DNS_RUNTIME_ASSET_SOURCE_ROOT}/templates/rooted/." "${dns_bundle_stage}/templates/rooted/"
-install -m 0755 "${DNS_RUNTIME_ASSET_SOURCE_ROOT}/entrypoints/pixel-dns-start.sh" "${dns_bundle_stage}/bin/pixel-dns-start.sh"
-install -m 0755 "${DNS_RUNTIME_ASSET_SOURCE_ROOT}/entrypoints/pixel-dns-stop.sh" "${dns_bundle_stage}/bin/pixel-dns-stop.sh"
-create_deterministic_tar "${dns_bundle_stage}" "${DNS_RUNTIME_ASSETS_OUT}"
 create_deterministic_tar "${bundle_stage}" "${DROPBEAR_BUNDLE_OUT}"
 copy_artifact "${TAILSCALE_BUNDLE}" "${TAILSCALE_BUNDLE_OUT}"
 if (( INCLUDE_TRAIN_BOT_BUNDLE == 1 )); then
@@ -589,10 +552,6 @@ if (( INCLUDE_SUBSCRIPTION_BOT_BUNDLE == 1 )); then
 fi
 timing_mark "stage"
 
-ROOTFS_SHA="$(sha256_file "${ROOTFS_OUT}")"
-ROOTFS_SIZE="$(size_bytes "${ROOTFS_OUT}")"
-DNS_RUNTIME_ASSETS_SHA="$(sha256_file "${DNS_RUNTIME_ASSETS_OUT}")"
-DNS_RUNTIME_ASSETS_SIZE="$(size_bytes "${DNS_RUNTIME_ASSETS_OUT}")"
 DROPBEAR_SHA="$(sha256_file "${DROPBEAR_BUNDLE_OUT}")"
 DROPBEAR_SIZE="$(size_bytes "${DROPBEAR_BUNDLE_OUT}")"
 TAILSCALE_SHA="$(sha256_file "${TAILSCALE_BUNDLE_OUT}")"
@@ -628,14 +587,11 @@ export RUNTIME_INPUTS_JSON="${OUT_DIR}/resolved-inputs.json"
 export RUNTIME_MANIFEST_JSON="${MANIFEST_PATH}"
 export INCLUDE_TRAIN_BOT_BUNDLE INCLUDE_SATIKSME_BOT_BUNDLE INCLUDE_SITE_NOTIFIER_BUNDLE INCLUDE_SUBSCRIPTION_BOT_BUNDLE
 export FULL_MODE
-export ROOTFS_NAME DROPBEAR_BUNDLE_NAME TAILSCALE_BUNDLE_NAME
-export DNS_RUNTIME_ASSETS_NAME DNS_RUNTIME_ASSETS_SHA DNS_RUNTIME_ASSETS_SIZE
+export DROPBEAR_BUNDLE_NAME TAILSCALE_BUNDLE_NAME
 export TRAIN_BOT_BUNDLE_NAME SATIKSME_BOT_BUNDLE_NAME SITE_NOTIFIER_BUNDLE_NAME SUBSCRIPTION_BOT_BUNDLE_NAME
-export ROOTFS_SHA ROOTFS_SIZE DROPBEAR_SHA DROPBEAR_SIZE TAILSCALE_SHA TAILSCALE_SIZE
+export DROPBEAR_SHA DROPBEAR_SIZE TAILSCALE_SHA TAILSCALE_SIZE
 export TRAIN_BOT_SHA TRAIN_BOT_SIZE SATIKSME_BOT_SHA SATIKSME_BOT_SIZE SITE_NOTIFIER_SHA SITE_NOTIFIER_SIZE SUBSCRIPTION_BOT_SHA SUBSCRIPTION_BOT_SIZE
 export MANIFEST_VERSION
-export RESOLVED_ROOTFS_TARBALL="${ROOTFS_TARBALL}"
-export RESOLVED_DNS_RUNTIME_ASSET_SOURCE_ROOT="${DNS_RUNTIME_ASSET_SOURCE_ROOT}"
 export RESOLVED_DROPBEAR_ARTIFACT_DIR="${DROPBEAR_ARTIFACT_DIR}"
 export RESOLVED_TAILSCALE_BUNDLE="${TAILSCALE_BUNDLE}"
 export RESOLVED_TRAIN_BOT_BUNDLE="${TRAIN_BOT_BUNDLE}"
@@ -649,24 +605,8 @@ from pathlib import Path
 
 artifacts = [
     {
-        "id": "adguardhome-rootfs",
-        "url": f"/data/local/pixel-stack/conf/runtime/artifacts/{os.environ['ROOTFS_NAME']}",
-        "sha256": os.environ["ROOTFS_SHA"],
-        "fileName": os.environ["ROOTFS_NAME"],
-        "sizeBytes": int(os.environ["ROOTFS_SIZE"]),
-        "required": True,
-    },
-    {
-        "id": "dns-runtime-assets",
-        "url": f"/data/local/pixel-stack/conf/runtime/artifacts/{os.environ['DNS_RUNTIME_ASSETS_NAME']}",
-        "sha256": os.environ["DNS_RUNTIME_ASSETS_SHA"],
-        "fileName": os.environ["DNS_RUNTIME_ASSETS_NAME"],
-        "sizeBytes": int(os.environ["DNS_RUNTIME_ASSETS_SIZE"]),
-        "required": True,
-    },
-    {
         "id": "dropbear-bundle",
-        "url": f"/data/local/pixel-stack/conf/runtime/artifacts/{os.environ['DROPBEAR_BUNDLE_NAME']}",
+        "url": f"/data/local/pixel-stack/conf/runtime/artifacts/sha256/{os.environ['DROPBEAR_SHA']}",
         "sha256": os.environ["DROPBEAR_SHA"],
         "fileName": os.environ["DROPBEAR_BUNDLE_NAME"],
         "sizeBytes": int(os.environ["DROPBEAR_SIZE"]),
@@ -674,7 +614,7 @@ artifacts = [
     },
     {
         "id": "tailscale-bundle",
-        "url": f"/data/local/pixel-stack/conf/runtime/artifacts/{os.environ['TAILSCALE_BUNDLE_NAME']}",
+        "url": f"/data/local/pixel-stack/conf/runtime/artifacts/sha256/{os.environ['TAILSCALE_SHA']}",
         "sha256": os.environ["TAILSCALE_SHA"],
         "fileName": os.environ["TAILSCALE_BUNDLE_NAME"],
         "sizeBytes": int(os.environ["TAILSCALE_SIZE"]),
@@ -685,7 +625,7 @@ artifacts = [
 if os.environ["INCLUDE_TRAIN_BOT_BUNDLE"] == "1":
     artifacts.append({
         "id": "train-bot-bundle",
-        "url": f"/data/local/pixel-stack/conf/runtime/artifacts/{os.environ['TRAIN_BOT_BUNDLE_NAME']}",
+        "url": f"/data/local/pixel-stack/conf/runtime/artifacts/sha256/{os.environ['TRAIN_BOT_SHA']}",
         "sha256": os.environ["TRAIN_BOT_SHA"],
         "fileName": os.environ["TRAIN_BOT_BUNDLE_NAME"],
         "sizeBytes": int(os.environ["TRAIN_BOT_SIZE"]),
@@ -695,7 +635,7 @@ if os.environ["INCLUDE_TRAIN_BOT_BUNDLE"] == "1":
 if os.environ["INCLUDE_SATIKSME_BOT_BUNDLE"] == "1":
     artifacts.append({
         "id": "satiksme-bot-bundle",
-        "url": f"/data/local/pixel-stack/conf/runtime/artifacts/{os.environ['SATIKSME_BOT_BUNDLE_NAME']}",
+        "url": f"/data/local/pixel-stack/conf/runtime/artifacts/sha256/{os.environ['SATIKSME_BOT_SHA']}",
         "sha256": os.environ["SATIKSME_BOT_SHA"],
         "fileName": os.environ["SATIKSME_BOT_BUNDLE_NAME"],
         "sizeBytes": int(os.environ["SATIKSME_BOT_SIZE"]),
@@ -705,7 +645,7 @@ if os.environ["INCLUDE_SATIKSME_BOT_BUNDLE"] == "1":
 if os.environ["INCLUDE_SITE_NOTIFIER_BUNDLE"] == "1":
     artifacts.append({
         "id": "site-notifier-bundle",
-        "url": f"/data/local/pixel-stack/conf/runtime/artifacts/{os.environ['SITE_NOTIFIER_BUNDLE_NAME']}",
+        "url": f"/data/local/pixel-stack/conf/runtime/artifacts/sha256/{os.environ['SITE_NOTIFIER_SHA']}",
         "sha256": os.environ["SITE_NOTIFIER_SHA"],
         "fileName": os.environ["SITE_NOTIFIER_BUNDLE_NAME"],
         "sizeBytes": int(os.environ["SITE_NOTIFIER_SIZE"]),
@@ -715,7 +655,7 @@ if os.environ["INCLUDE_SITE_NOTIFIER_BUNDLE"] == "1":
 if os.environ["INCLUDE_SUBSCRIPTION_BOT_BUNDLE"] == "1":
     artifacts.append({
         "id": "subscription-bot-bundle",
-        "url": f"/data/local/pixel-stack/conf/runtime/artifacts/{os.environ['SUBSCRIPTION_BOT_BUNDLE_NAME']}",
+        "url": f"/data/local/pixel-stack/conf/runtime/artifacts/sha256/{os.environ['SUBSCRIPTION_BOT_SHA']}",
         "sha256": os.environ["SUBSCRIPTION_BOT_SHA"],
         "fileName": os.environ["SUBSCRIPTION_BOT_BUNDLE_NAME"],
         "sizeBytes": int(os.environ["SUBSCRIPTION_BOT_SIZE"]),
@@ -752,8 +692,6 @@ payload = {
         )
         if enabled == "1"
     ],
-    "rootfsTarball": os.environ["RESOLVED_ROOTFS_TARBALL"],
-    "dnsRuntimeAssetSourceRoot": os.environ["RESOLVED_DNS_RUNTIME_ASSET_SOURCE_ROOT"],
     "dropbearArtifactDir": os.environ["RESOLVED_DROPBEAR_ARTIFACT_DIR"],
     "tailscaleBundle": os.environ["RESOLVED_TAILSCALE_BUNDLE"],
     "trainBotBundle": os.environ["RESOLVED_TRAIN_BOT_BUNDLE"] or None,
@@ -774,8 +712,6 @@ Runtime bundle ready:
   ${OUT_DIR}
 
 Resolved inputs:
-  rootfs: ${ROOTFS_TARBALL}
-  dns-runtime-assets: ${DNS_RUNTIME_ASSET_SOURCE_ROOT}
   dropbear: ${DROPBEAR_ARTIFACT_DIR}
   tailscale: ${TAILSCALE_BUNDLE}
   train-bot: ${TRAIN_BOT_BUNDLE}

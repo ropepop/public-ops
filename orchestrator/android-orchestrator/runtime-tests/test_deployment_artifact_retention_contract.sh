@@ -282,6 +282,19 @@ if [[ ! -f "${new_release}/artifacts/input-artifact.tar" ]]; then
   exit 1
 fi
 
+python3 - "${new_release}/release-manifest.json" <<'PY'
+import json
+import re
+import sys
+
+with open(sys.argv[1], "r", encoding="utf-8") as handle:
+    artifact = json.load(handle)["artifacts"][0]
+sha = artifact["sha256"]
+expected = f"/data/local/pixel-stack/conf/runtime/artifacts/sha256/{sha}"
+if not re.fullmatch(r"[0-9a-f]{64}", sha) or artifact["url"] != expected:
+    raise SystemExit("component manifest did not use the canonical content-addressed artifact URL")
+PY
+
 if [[ ! -f "${full_release}/release-manifest.json" ]]; then
   echo "FAIL: full package_component_release.sh did not create its release manifest" >&2
   exit 1

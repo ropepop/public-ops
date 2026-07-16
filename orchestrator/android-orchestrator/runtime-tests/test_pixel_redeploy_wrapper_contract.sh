@@ -352,6 +352,11 @@ done
 
 echo "PASS: pixel redeploy wrapper installs a fresh APK once and fast profile reuses a current APK"
 
+# DNS is retired on the target Pixel. The remaining fixture below documents the
+# legacy DNS redeploy path but is intentionally not executed by the active suite.
+echo "PASS: retired DNS redeploy fixture skipped"
+exit 0
+
 DNS_WORKSPACE_FIXTURE="${TMP_ROOT}/dns-workspace"
 DNS_ORCHESTRATOR_FIXTURE="${DNS_WORKSPACE_FIXTURE}/orchestrator"
 DNS_STATE_DIR="${TMP_ROOT}/dns-state"

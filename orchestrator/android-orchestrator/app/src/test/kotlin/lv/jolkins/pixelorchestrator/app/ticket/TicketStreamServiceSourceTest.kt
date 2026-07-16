@@ -29,9 +29,8 @@ class TicketStreamServiceSourceTest {
     assertFalse(service.contains("android.util.Log"))
     assertFalse(service.contains("Log."))
     assertTrue(record.contains("event.take(96)"))
-    assertTrue(record.contains("detail.take(MAX_TICKET_EVENT_DETAIL_BYTES)"))
-    assertTrue(record.contains("enqueueTicketSpacetimeTraceEvent(cleanEvent, cleanDetail)"))
-    assertTrue(service.contains("private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256"))
+    assertTrue(record.contains("TicketTracePrivacy.allowlistedFields(detail)"))
+    assertTrue(record.contains("enqueueTicketSpacetimeTraceEvent(cleanEvent, safeFields)"))
   }
 
   @Test
@@ -41,8 +40,9 @@ class TicketStreamServiceSourceTest {
     assertTrue(sink.contains("SystemClock.elapsedRealtime()"))
     assertTrue(sink.contains("put(\"eventAtEpochMillis\""))
     assertTrue(sink.contains("put(\"eventAtPhoneUptimeMillis\""))
-    assertTrue(sink.contains("put(\"traceId\", traceId)"))
-    assertTrue(sink.contains("put(\"correlationId\", traceId)"))
+    assertTrue(sink.contains("detailFields.forEach"))
+    assertFalse(sink.contains("put(\"detail\""))
+    assertFalse(sink.contains("viewerId"))
     assertTrue(sink.contains("enqueueTicketSpacetimePhoneMessage(message)"))
   }
 

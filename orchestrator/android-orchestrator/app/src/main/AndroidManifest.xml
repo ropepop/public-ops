@@ -103,6 +103,16 @@
       </intent-filter>
     </service>
 
+    <provider
+      android:name=".app.ExpiringSupportFileProvider"
+      android:authorities="lv.jolkins.pixelorchestrator.support"
+      android:exported="false"
+      android:grantUriPermissions="true">
+      <meta-data
+        android:name="android.support.FILE_PROVIDER_PATHS"
+        android:resource="@xml/support_file_paths" />
+    </provider>
+
   </application>
 
 </manifest>

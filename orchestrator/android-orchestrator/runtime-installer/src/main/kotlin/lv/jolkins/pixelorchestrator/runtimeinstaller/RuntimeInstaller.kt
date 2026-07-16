@@ -56,15 +56,19 @@ class RuntimeInstaller(
       try {
         trace("bootstrap:artifact sync:start id=${entry.id}")
         val file = artifactSyncer.sync(entry)
-        trace("bootstrap:artifact sync:done id=${entry.id} path=${file.fileName}")
-        installed += entry.id
-        installArtifactEntry(
-          entry = entry,
-          file = file,
-          config = config,
-          releaseId = manifest.manifestVersion,
-          rootfsArtifactId = rootfsArtifactId
-        )
+        try {
+          trace("bootstrap:artifact sync:done id=${entry.id} path=${file.fileName}")
+          installed += entry.id
+          installArtifactEntry(
+            entry = entry,
+            file = file,
+            config = config,
+            releaseId = manifest.manifestVersion,
+            rootfsArtifactId = rootfsArtifactId
+          )
+        } finally {
+          artifactSyncer.release(file)
+        }
       } catch (error: Exception) {
         trace("bootstrap:artifact failure id=${entry.id} error=${error::class.java.name}:${error.message ?: "(no message)"}")
         if (rootfsArtifactId != null && entry.id == rootfsArtifactId) {
@@ -106,15 +110,18 @@ class RuntimeInstaller(
       orderedComponentReleaseArtifacts(component, manifest.artifacts).forEach { entry ->
         trace("component-release:artifact sync:start component=$component id=${entry.id}")
         val file = artifactSyncer.sync(entry)
-        trace("component-release:artifact sync:done component=$component id=${entry.id} path=${file.fileName}")
-        val artifactMetadata =
+        val artifactMetadata = try {
+          trace("component-release:artifact sync:done component=$component id=${entry.id} path=${file.fileName}")
           installComponentReleaseArtifact(
-          component = component,
-          entry = entry,
-          file = file,
-          config = config,
-          releaseId = manifest.releaseId
-        )
+            component = component,
+            entry = entry,
+            file = file,
+            config = config,
+            releaseId = manifest.releaseId
+          )
+        } finally {
+          artifactSyncer.release(file)
+        }
         if (artifactMetadata != null) {
           rollbackMetadata = artifactMetadata
         }

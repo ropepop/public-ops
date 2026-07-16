@@ -290,7 +290,7 @@ manifest = {
     "artifacts": [
         {
             "id": "adguardhome-rootfs",
-            "url": f"/data/local/pixel-stack/conf/runtime/components/dns/artifacts/{os.environ['ROOTFS_NAME']}",
+            "url": f"/data/local/pixel-stack/conf/runtime/artifacts/sha256/{os.environ['ROOTFS_SHA']}",
             "sha256": os.environ["ROOTFS_SHA"],
             "fileName": os.environ["ROOTFS_NAME"],
             "sizeBytes": int(os.environ["ROOTFS_SIZE"]),
@@ -298,7 +298,7 @@ manifest = {
         },
         {
             "id": "dns-runtime-assets",
-            "url": f"/data/local/pixel-stack/conf/runtime/components/dns/artifacts/{os.environ['DNS_RUNTIME_ASSETS_NAME']}",
+            "url": f"/data/local/pixel-stack/conf/runtime/artifacts/sha256/{os.environ['DNS_RUNTIME_ASSETS_SHA']}",
             "sha256": os.environ["DNS_RUNTIME_ASSETS_SHA"],
             "fileName": os.environ["DNS_RUNTIME_ASSETS_NAME"],
             "sizeBytes": int(os.environ["DNS_RUNTIME_ASSETS_SIZE"]),

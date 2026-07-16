@@ -482,6 +482,7 @@ class TicketStreamService : Service() {
   override fun onCreate() {
     super.onCreate()
     serviceScope.launch(Dispatchers.IO) {
+      inputRootExecutor.runScript(TicketUiautomatorDump.startupSweepCommand())
       PhonePortraitLock.force(inputRootExecutor)
       if (!PhonePortraitLock.verify(inputRootExecutor)) {
         recordTicketEvent("phone_portrait_lock_unverified", "startup")
@@ -784,7 +785,7 @@ class TicketStreamService : Service() {
       updateTicketSessionState(TICKET_SESSION_LIVE, "client_connected")
       recordTicketEvent(
         "client_connected",
-        "${if (video) "video" else "control"} generation=${info.generation} viewer=${info.viewerId.orEmpty()} page_version=${info.pageVersion.orEmpty()}"
+        "generation=${info.generation} video=$video"
       )
     }
     if (!video && ticketSessionOpen()) {
@@ -813,7 +814,7 @@ class TicketStreamService : Service() {
     val response = startTicketSession()
     recordTicketEvent(
       "stream_client_immediate_start_result",
-      "ok=${response.ok} state=${response.state} generation=${info.generation} viewer=${info.viewerId.orEmpty()}"
+      "ok=${response.ok} generation=${info.generation}"
     )
   }
 
@@ -4017,7 +4018,7 @@ class TicketStreamService : Service() {
       replacedClientSockets += 1
       recordTicketEvent(
         "client_replaced",
-        "${if (info.video) "video" else "control"} viewer=${info.viewerId.orEmpty()} generation=${info.generation}"
+        "generation=${info.generation} video=${info.video}"
       )
       client.close()
     }
@@ -4063,26 +4064,25 @@ class TicketStreamService : Service() {
 
   private fun totalClientCount(): Int = controlClients.size + videoClients.size
 
-  private fun streamClientTraceDetail(info: TicketClientInfo, status: String): String {
+  private fun streamClientTraceDetail(info: TicketClientInfo, @Suppress("UNUSED_PARAMETER") status: String): String {
     val nowMillis = SystemClock.elapsedRealtime()
     val frameAgeMillis = ageMillis(lastFrameSentAtMillis, nowMillis) ?: -1L
     val h264 = hardwareCaptureSnapshot
-    return "status=$status generation=${info.generation} viewer=${info.viewerId.orEmpty()} page_version=${info.pageVersion.orEmpty()} video_clients=${videoClients.size} stream_active=$streamActive capture_mode=$activeCaptureMode frame_age_ms=$frameAgeMillis last_fresh_frame_age_ms=$frameAgeMillis h264_state=${h264.state} h264_active=${h264.active} recovery=$lastStreamRecoveryResult"
+    return "generation=${info.generation} video=${info.video} video_clients=${videoClients.size} stream_active=$streamActive frame_age_ms=$frameAgeMillis h264_active=${h264.active}"
   }
 
   private fun recordTicketEvent(event: String, detail: String = "") {
     val cleanEvent = event.take(96)
-    val cleanDetail = detail.take(MAX_TICKET_EVENT_DETAIL_BYTES)
-    enqueueTicketSpacetimeTraceEvent(cleanEvent, cleanDetail)
+    val safeFields = TicketTracePrivacy.allowlistedFields(detail)
+    enqueueTicketSpacetimeTraceEvent(cleanEvent, safeFields)
   }
 
-  private fun enqueueTicketSpacetimeTraceEvent(event: String, detail: String) {
+  private fun enqueueTicketSpacetimeTraceEvent(event: String, detailFields: Map<String, String>) {
     if (!shouldPublishTicketTraceEvent(event)) {
       return
     }
 	    val nowMillis = SystemClock.elapsedRealtime()
 	    val frameAgeMillis = ageMillis(lastFrameSentAtMillis, nowMillis) ?: -1L
-	    val traceId = lastControlCodeRequestId.orEmpty()
 	    val h264 = hardwareCaptureSnapshot
 	    val eventAtEpochMillis = System.currentTimeMillis()
 	    val message = buildJsonObject {
@@ -4105,9 +4105,7 @@ class TicketStreamService : Service() {
           "info"
         },
       )
-      put("detail", detail)
-      put("traceId", traceId)
-      put("correlationId", traceId)
+      detailFields.forEach { (key, value) -> put("detail_$key", value) }
       put("streamState", ticketSpacetimeStreamState())
       put("sessionState", ticketSessionState)
       put("streamActive", streamActive)
@@ -4123,17 +4121,13 @@ class TicketStreamService : Service() {
 	      put("hardwareH264Frames", h264.frames.toString())
 	      put("hardwareH264KeyFrames", h264.keyFrames.toString())
 	      put("hardwareH264Restarts", h264.restartCount.toString())
-	      put("hardwareH264LastExitReason", h264.lastExitReason.orEmpty())
 	      put("hardwareH264LastFrameAgeMillis", h264.lastFrameAgoMillis?.toString().orEmpty())
 	      put("hardwareH264LastStartAgeMillis", h264.lastStartAgoMillis?.toString().orEmpty())
 	      put("hardwareH264HelperState", h264.captureHelperState)
 	      put("hardwareH264Visibility", h264.lastVisibilityCheckResult)
-	      put("lastStreamRecoveryResult", lastStreamRecoveryResult)
-	      put("lastStreamRecoveryFailureReason", lastStreamRecoveryFailureReason.orEmpty())
 	      put("lastStreamRecoveryAgeMillis", ageMillis(lastStreamRecoveryAtMillis, nowMillis)?.toString().orEmpty())
 	      put("streamWatchdogStage", streamWatchdogStage)
 	      put("lastStreamWatchdogAction", lastStreamWatchdogAction)
-	      put("lastStreamWatchdogReason", lastStreamWatchdogReason.orEmpty())
 	      put("lastVideoClientAgeMillis", ageMillis(lastVideoClientConnectedAtMillis, nowMillis)?.toString().orEmpty())
 	      put("timestampMillis", eventAtEpochMillis.toString())
 	    }.toString()

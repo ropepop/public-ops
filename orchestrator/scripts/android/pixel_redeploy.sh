@@ -314,7 +314,9 @@ pixel_mirror_affected_actions() {
   (( seen_vpn == 1 )) && actions+=("restart_component vpn")
   (( seen_ddns == 1 )) && actions+=("sync_ddns")
   (( seen_dns == 1 )) && actions+=("restart_component dns")
-  printf '%s\n' "${actions[@]}"
+  if (( ${#actions[@]} > 0 )); then
+    printf '%s\n' "${actions[@]}"
+  fi
 }
 
 pixel_mirror_deploy_config() {

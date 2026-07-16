@@ -12,6 +12,7 @@ PKG="lv.jolkins.pixelorchestrator"
 SUPERVISOR="${PKG}/.app.SupervisorService"
 RUNTIME_ASSET_FRESHNESS_SCRIPT="${REPO_ROOT}/scripts/android/runtime_asset_freshness.sh"
 ACTION_RESULT_REMOTE_DIR="/data/local/pixel-stack/run/orchestrator-action-results"
+CANONICAL_ARTIFACT_ROOT="/data/local/pixel-stack/conf/runtime/artifacts/sha256"
 
 ADB_SERIAL=""
 ACTION="bootstrap"
@@ -48,6 +49,8 @@ ACTION_RESULT_REMOTE_PATH=""
 ACTION_RESULT_LOG_MARKER_SEEN=0
 ACTION_RESULT_LOGS=""
 ACTION_RESULT_SUMMARY=""
+ACTION_RESULT_JSON=""
+ACTION_RESULT_OUTPUT_PATH=""
 APK_BUILD_PERFORMED=0
 APK_INSTALLED_THIS_RUN=0
 DEPLOY_STARTED_MS=""
@@ -192,6 +195,7 @@ finish_deploy_timing() {
   local finished_ms=""
   local total_ms=""
   local status="ok"
+  cleanup_remote_deploy_staging
   print_deploy_timings "${rc}" || true
   if (( rc != 0 )); then
     status="failed"
@@ -203,6 +207,23 @@ finish_deploy_timing() {
     --total-duration-ms "${total_ms}" \
     --phase-bundle "$(deployment_timing_phase_bundle)"
   return "${rc}"
+}
+
+cleanup_remote_deploy_staging() {
+  pixel_transport_root_exec rm -rf \
+    "/data/local/tmp/pixel-orchestrator-runtime-${PIXEL_RUN_ID}" \
+    "/data/local/tmp/pixel-orchestrator-component-release-${PIXEL_RUN_ID}" \
+    >/dev/null 2>&1 || true
+  pixel_transport_root_exec find "${CANONICAL_ARTIFACT_ROOT}" \
+    -maxdepth 1 -type f -name ".*.${PIXEL_RUN_ID}.tmp" -delete \
+    >/dev/null 2>&1 || true
+  pixel_transport_root_exec find "/data/local/pixel-stack/conf/runtime" \
+    -maxdepth 4 -type f \
+    \( -name ".runtime-manifest.${PIXEL_RUN_ID}.tmp" \
+       -o -name ".runtime-manifest.previous.${PIXEL_RUN_ID}.tmp" \
+       -o -name ".release-manifest.${PIXEL_RUN_ID}.tmp" \
+       -o -name ".release-manifest.previous.${PIXEL_RUN_ID}.tmp" \) -delete \
+    >/dev/null 2>&1 || true
 }
 
 usage() {
@@ -228,7 +249,7 @@ Options:
   --runtime-bundle-dir PATH   local runtime bundle dir containing runtime-manifest.json and artifacts/
   --component-release-dir PATH
                               local component release dir containing release-manifest.json and artifacts/
-                              (staged alongside bootstrap for DNS/remote, or used directly with redeploy_component)
+                              (staged alongside bootstrap, or used directly with redeploy_component)
   --config-file PATH          orchestrator config JSON to copy to /data/local/pixel-stack/conf/orchestrator-config-v1.json
   --ssh-public-key PATH       SSH authorized_keys source file to copy to /data/local/pixel-stack/conf/ssh/authorized_keys
   --ssh-password-hash-file PATH
@@ -908,7 +929,7 @@ verify_redeploy_fallback() {
 
 runtime_freshness_scope_for_component() {
   case "${1}" in
-    dns|remote) printf 'dns\n' ;;
+    dns) printf 'dns\n' ;;
     ssh) printf 'ssh\n' ;;
     vpn) printf 'vpn\n' ;;
     ticket_screen) printf 'ticket_screen\n' ;;
@@ -1137,10 +1158,7 @@ provision_file() {
 }
 
 component_release_owner_component() {
-  case "${1}" in
-    remote) printf 'dns\n' ;;
-    *) printf '%s\n' "${1}" ;;
-  esac
+  printf '%s\n' "${1}"
 }
 
 component_requires_release_manifest() {
@@ -1179,10 +1197,16 @@ with open(sys.argv[1], "r", encoding="utf-8") as handle:
 for artifact in payload.get("artifacts") or []:
     file_name = str(artifact.get("fileName") or "").strip()
     sha256 = str(artifact.get("sha256") or "").strip().lower()
+    url = str(artifact.get("url") or "").strip()
     if not file_name or file_name != os.path.basename(file_name):
         raise SystemExit(f"invalid component artifact fileName: {file_name!r}")
     if not re.fullmatch(r"[0-9a-f]{64}", sha256):
         raise SystemExit(f"invalid component artifact sha256 for {file_name}")
+    expected_url = f"/data/local/pixel-stack/conf/runtime/artifacts/sha256/{sha256}"
+    if url != expected_url:
+        raise SystemExit(
+            f"component artifact {file_name} must use canonical content-addressed url {expected_url}"
+        )
     print(f"{file_name}\t{sha256}")
 PY
 }
@@ -1194,29 +1218,81 @@ stage_runtime_bundle() {
   local stage_root="/data/local/tmp/pixel-orchestrator-runtime-${PIXEL_RUN_ID}"
   local target_root="/data/local/pixel-stack/conf/runtime"
   local artifact_count=0
+  local transferred_count=0
+  local reused_count=0
+  local artifact_name=""
+  local expected_sha=""
+  local local_artifact=""
+  local remote_artifact=""
+  local local_sha=""
+  local remote_sha=""
 
   pixel_transport_root_exec rm -rf "${stage_root}" >/dev/null
   pixel_transport_root_exec mkdir -p "${stage_root}/artifacts" >/dev/null
   pixel_transport_push "${manifest_path}" "${stage_root}/runtime-manifest.json" >/dev/null
 
-  while IFS= read -r artifact_file; do
-    [[ -f "${artifact_file}" ]] || continue
+  while IFS=$'\t' read -r artifact_name expected_sha; do
+    [[ -n "${artifact_name}" ]] || continue
     artifact_count=$((artifact_count + 1))
-    pixel_transport_push "${artifact_file}" "${stage_root}/artifacts/$(basename "${artifact_file}")" >/dev/null
-  done < <(find "${artifacts_dir}" -maxdepth 1 -type f | sort)
+    local_artifact="${artifacts_dir}/${artifact_name}"
+    [[ -f "${local_artifact}" ]] || {
+      echo "Runtime artifact missing from bundle: ${local_artifact}" >&2
+      exit 1
+    }
+    local_sha="$(sha256_file "${local_artifact}")"
+    if [[ "${local_sha}" != "${expected_sha}" ]]; then
+      echo "Runtime artifact checksum mismatch before staging: ${artifact_name}" >&2
+      exit 1
+    fi
+    remote_artifact="${CANONICAL_ARTIFACT_ROOT}/${expected_sha}"
+    remote_sha="$(remote_sha256_file "${remote_artifact}" 2>/dev/null || true)"
+    if [[ "${remote_sha}" == "${expected_sha}" ]]; then
+      reused_count=$((reused_count + 1))
+      continue
+    fi
+    pixel_transport_push "${local_artifact}" "${stage_root}/artifacts/${artifact_name}" >/dev/null
+    transferred_count=$((transferred_count + 1))
+  done < <(component_release_manifest_artifacts "${manifest_path}")
 
   if (( artifact_count == 0 )); then
     echo "Runtime bundle artifacts/ is empty: ${artifacts_dir}" >&2
     exit 1
   fi
 
-  pixel_transport_root_exec mkdir -p "${target_root}/artifacts" >/dev/null
-  pixel_transport_root_exec cp "${stage_root}/runtime-manifest.json" "${target_root}/runtime-manifest.json"
-  pixel_transport_root_exec find "${target_root}/artifacts" -mindepth 1 -maxdepth 1 -exec rm -rf '{}' '+'
-  pixel_transport_root_exec cp -a "${stage_root}/artifacts/." "${target_root}/artifacts/"
-  pixel_transport_root_exec chmod 600 "${target_root}/runtime-manifest.json" >/dev/null
-  pixel_transport_root_exec find "${target_root}/artifacts" -maxdepth 1 -type f -exec chmod 644 '{}' '+'
+  pixel_transport_root_exec mkdir -p "${target_root}" "${CANONICAL_ARTIFACT_ROOT}" >/dev/null
+  pixel_transport_root_exec cp \
+    "${stage_root}/runtime-manifest.json" \
+    "${target_root}/.runtime-manifest.${PIXEL_RUN_ID}.tmp"
+  pixel_transport_root_exec chmod 600 \
+    "${target_root}/.runtime-manifest.${PIXEL_RUN_ID}.tmp" >/dev/null
+  while IFS=$'\t' read -r artifact_name expected_sha; do
+    [[ -n "${artifact_name}" ]] || continue
+    if pixel_transport_root_exec test -f "${stage_root}/artifacts/${artifact_name}" >/dev/null 2>&1; then
+      pixel_transport_root_exec cp "${stage_root}/artifacts/${artifact_name}" "${CANONICAL_ARTIFACT_ROOT}/.${expected_sha}.${PIXEL_RUN_ID}.tmp"
+      pixel_transport_root_exec chmod 644 "${CANONICAL_ARTIFACT_ROOT}/.${expected_sha}.${PIXEL_RUN_ID}.tmp" >/dev/null
+      pixel_transport_root_exec mv "${CANONICAL_ARTIFACT_ROOT}/.${expected_sha}.${PIXEL_RUN_ID}.tmp" "${CANONICAL_ARTIFACT_ROOT}/${expected_sha}"
+    fi
+    remote_sha="$(remote_sha256_file "${CANONICAL_ARTIFACT_ROOT}/${expected_sha}" 2>/dev/null || true)"
+    if [[ "${remote_sha}" != "${expected_sha}" ]]; then
+      echo "Runtime artifact failed canonical checksum verification: ${artifact_name}" >&2
+      exit 1
+    fi
+  done < <(component_release_manifest_artifacts "${manifest_path}")
+  if pixel_transport_root_exec test -s "${target_root}/runtime-manifest.json" >/dev/null 2>&1; then
+    pixel_transport_root_exec cp \
+      "${target_root}/runtime-manifest.json" \
+      "${target_root}/.runtime-manifest.previous.${PIXEL_RUN_ID}.tmp"
+    pixel_transport_root_exec chmod 600 \
+      "${target_root}/.runtime-manifest.previous.${PIXEL_RUN_ID}.tmp" >/dev/null
+    pixel_transport_root_exec mv \
+      "${target_root}/.runtime-manifest.previous.${PIXEL_RUN_ID}.tmp" \
+      "${target_root}/runtime-manifest.previous.json"
+  fi
+  pixel_transport_root_exec mv \
+    "${target_root}/.runtime-manifest.${PIXEL_RUN_ID}.tmp" \
+    "${target_root}/runtime-manifest.json"
   pixel_transport_root_exec rm -rf "${stage_root}" >/dev/null 2>&1 || true
+  echo "Runtime bundle staged: artifacts=${artifact_count} transferred=${transferred_count} reused=${reused_count}"
 }
 
 stage_component_release() {
@@ -1248,7 +1324,7 @@ stage_component_release() {
     [[ -n "${artifact_name}" ]] || continue
     artifact_count=$((artifact_count + 1))
     local_artifact="${artifacts_dir}/${artifact_name}"
-    remote_artifact="${device_component_root}/artifacts/${artifact_name}"
+    remote_artifact="${CANONICAL_ARTIFACT_ROOT}/${expected_sha}"
 
     if [[ -f "${local_artifact}" ]]; then
       local_sha="$(sha256_file "${local_artifact}")"
@@ -1278,20 +1354,20 @@ stage_component_release() {
   fi
 
   pixel_transport_root_exec mkdir -p "/data/local/pixel-stack/conf/runtime/components" >/dev/null
-  pixel_transport_root_exec mkdir -p "${device_component_root}/artifacts" >/dev/null
+  pixel_transport_root_exec mkdir -p "${device_component_root}" "${CANONICAL_ARTIFACT_ROOT}" >/dev/null
   while IFS=$'\t' read -r artifact_name expected_sha; do
     [[ -n "${artifact_name}" ]] || continue
     if ! pixel_transport_root_exec test -f "${stage_root}/artifacts/${artifact_name}" >/dev/null 2>&1; then
       continue
     fi
-    pixel_transport_root_exec cp "${stage_root}/artifacts/${artifact_name}" "${device_component_root}/artifacts/.${artifact_name}.${PIXEL_RUN_ID}.tmp"
-    pixel_transport_root_exec chmod 644 "${device_component_root}/artifacts/.${artifact_name}.${PIXEL_RUN_ID}.tmp" >/dev/null
-    pixel_transport_root_exec mv "${device_component_root}/artifacts/.${artifact_name}.${PIXEL_RUN_ID}.tmp" "${device_component_root}/artifacts/${artifact_name}"
+    pixel_transport_root_exec cp "${stage_root}/artifacts/${artifact_name}" "${CANONICAL_ARTIFACT_ROOT}/.${expected_sha}.${PIXEL_RUN_ID}.tmp"
+    pixel_transport_root_exec chmod 644 "${CANONICAL_ARTIFACT_ROOT}/.${expected_sha}.${PIXEL_RUN_ID}.tmp" >/dev/null
+    pixel_transport_root_exec mv "${CANONICAL_ARTIFACT_ROOT}/.${expected_sha}.${PIXEL_RUN_ID}.tmp" "${CANONICAL_ARTIFACT_ROOT}/${expected_sha}"
   done < <(component_release_manifest_artifacts "${manifest_path}")
 
   while IFS=$'\t' read -r artifact_name expected_sha; do
     [[ -n "${artifact_name}" ]] || continue
-    remote_sha="$(remote_sha256_file "${device_component_root}/artifacts/${artifact_name}" 2>/dev/null || true)"
+    remote_sha="$(remote_sha256_file "${CANONICAL_ARTIFACT_ROOT}/${expected_sha}" 2>/dev/null || true)"
     if [[ "${remote_sha}" != "${expected_sha}" ]]; then
       echo "Component artifact failed device checksum verification: ${artifact_name}" >&2
       exit 1
@@ -1300,6 +1376,16 @@ stage_component_release() {
 
   pixel_transport_root_exec cp "${stage_root}/release-manifest.json" "${device_component_root}/.release-manifest.${PIXEL_RUN_ID}.tmp"
   pixel_transport_root_exec chmod 600 "${device_component_root}/.release-manifest.${PIXEL_RUN_ID}.tmp" >/dev/null
+  if pixel_transport_root_exec test -s "${device_component_root}/release-manifest.json" >/dev/null 2>&1; then
+    pixel_transport_root_exec cp \
+      "${device_component_root}/release-manifest.json" \
+      "${device_component_root}/.release-manifest.previous.${PIXEL_RUN_ID}.tmp"
+    pixel_transport_root_exec chmod 600 \
+      "${device_component_root}/.release-manifest.previous.${PIXEL_RUN_ID}.tmp" >/dev/null
+    pixel_transport_root_exec mv \
+      "${device_component_root}/.release-manifest.previous.${PIXEL_RUN_ID}.tmp" \
+      "${device_component_root}/release-manifest.previous.json"
+  fi
   pixel_transport_root_exec mv "${device_component_root}/.release-manifest.${PIXEL_RUN_ID}.tmp" "${device_component_root}/release-manifest.json"
   pixel_transport_root_exec rm -rf "${stage_root}" >/dev/null 2>&1 || true
   echo "Component release staged: artifacts=${artifact_count} transferred=${transferred_count} reused=${reused_count}"
@@ -1346,6 +1432,8 @@ wait_for_action_result() {
   ACTION_RESULT_LOG_MARKER_SEEN=0
   ACTION_RESULT_LOGS=""
   ACTION_RESULT_SUMMARY=""
+  ACTION_RESULT_JSON=""
+  ACTION_RESULT_OUTPUT_PATH=""
 
   if [[ "${PROFILE}" == "fast" ]]; then
     poll_ms=200
@@ -1380,6 +1468,11 @@ wait_for_action_result() {
   while (( elapsed_ms < timeout_ms )); do
     if action_result_json="$(load_action_result_json "${ACTION_RESULT_REMOTE_PATH}")"; then
       ACTION_RESULT_LOGS="${ACTION_RESULT_LOGS:-${logs}}"
+      ACTION_RESULT_JSON="${action_result_json}"
+      ACTION_RESULT_OUTPUT_PATH="$(action_result_field "${action_result_json}" "outputPath")"
+      if ! pixel_transport_root_exec rm -f "${ACTION_RESULT_REMOTE_PATH}" >/dev/null 2>&1; then
+        echo "WARN: consumed action result could not be removed; the 24-hour cleanup fallback will remove it" >&2
+      fi
       if [[ "$(action_result_field "${action_result_json}" "success")" == "true" ]]; then
         ACTION_RESULT_SOURCE="artifact"
         ACTION_RESULT_SUMMARY="$(action_result_field "${action_result_json}" "message")"
@@ -1598,14 +1691,8 @@ elif (( action_wait_rc != 0 )); then
 fi
 
 echo "Action result source: ${ACTION_RESULT_SOURCE}"
-if [[ "${ACTION_RESULT_SOURCE}" == "artifact" ]]; then
-  action_result_json="$(load_action_result_json "${ACTION_RESULT_REMOTE_PATH}" || true)"
-  if [[ -n "${action_result_json}" ]]; then
-    action_output_path="$(action_result_field "${action_result_json}" "outputPath")"
-    if [[ -n "${action_output_path}" ]]; then
-      echo "Action output path: ${action_output_path}"
-    fi
-  fi
+if [[ "${ACTION_RESULT_SOURCE}" == "artifact" && -n "${ACTION_RESULT_OUTPUT_PATH}" ]]; then
+  echo "Action output path: ${ACTION_RESULT_OUTPUT_PATH}"
 fi
 
 run_phase runtime_postcheck verify_runtime_assets_after_action

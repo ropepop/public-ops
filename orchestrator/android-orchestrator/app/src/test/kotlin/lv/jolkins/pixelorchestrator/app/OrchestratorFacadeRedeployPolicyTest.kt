@@ -41,6 +41,7 @@ class OrchestratorFacadeRedeployPolicyTest {
   @Test
   fun fullHealthActionUsesScopeAwareDeployPolicyInsteadOfRawOptionalBooleans() = runBlocking {
     val scopeHealthy = HealthSnapshot(
+      generatedEpochSeconds = 1_234L,
       rootGranted = true,
       dnsHealthy = false,
       remoteHealthy = false,
@@ -70,6 +71,8 @@ class OrchestratorFacadeRedeployPolicyTest {
     assertTrue(result.message, result.success)
     assertEquals("Health check complete: required deployment scope is healthy", result.message)
     assertEquals(scopeHealthy, result.healthSnapshot)
+    assertEquals(scopeHealthy, harness.store.lastSavedState.lastHealthSnapshot)
+    assertEquals(scopeHealthy, harness.facade.loadLastHealthSnapshot())
     assertEquals(1, harness.supervisor.healthCalls)
   }
 
@@ -247,8 +250,9 @@ class OrchestratorFacadeRedeployPolicyTest {
     val healthChecker = RuntimeHealthChecker(CommandRunner { _ ->
       CommandResult(ok = true, stdout = "", stderr = "")
     })
+    val store = InMemoryStackStore()
     val facade = OrchestratorFacade(
-      stackStore = InMemoryStackStore(),
+      stackStore = store,
       rootExecutor = rootExecutor,
       runtimeInstaller = runtimeInstaller,
       supervisor = supervisor,
@@ -257,7 +261,7 @@ class OrchestratorFacadeRedeployPolicyTest {
       supportBundleExporter = FakeSupportBundleExporter(),
       json = json
     )
-    return TestHarness(facade, runtimeInstaller, supervisor, rootExecutor)
+    return TestHarness(facade, store, runtimeInstaller, supervisor, rootExecutor)
   }
 
   private fun testConfig(
@@ -327,6 +331,7 @@ class OrchestratorFacadeRedeployPolicyTest {
 
   private data class TestHarness(
     val facade: OrchestratorFacade,
+    val store: InMemoryStackStore,
     val runtimeInstaller: FakeRuntimeInstaller,
     val supervisor: FakeSupervisor,
     val rootExecutor: FakeRootExecutor

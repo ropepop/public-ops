@@ -230,8 +230,8 @@ payload = {
         {
             "id": os.environ["ARTIFACT_ID"],
             "url": (
-                "/data/local/pixel-stack/conf/runtime/components/"
-                f"{os.environ['COMPONENT']}/artifacts/{os.environ['FILE_NAME']}"
+                "/data/local/pixel-stack/conf/runtime/artifacts/sha256/"
+                f"{os.environ['ARTIFACT_SHA']}"
             ),
             "sha256": os.environ["ARTIFACT_SHA"],
             "fileName": os.environ["FILE_NAME"],
