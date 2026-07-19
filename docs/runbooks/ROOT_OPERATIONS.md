@@ -102,7 +102,7 @@ Use `bootstrap` only for first install, clean-room reprovisioning, or intentiona
 <a id="system-context-and-ownership-boundaries"></a>
 ## System Context and Ownership Boundaries
 
-`pixel-ops` monorepo is the orchestration source repo.
+`pixel-phone` is the canonical source repository for device-side orchestration.
 
 In-scope ownership:
 - App/APK orchestration and intent action surface
