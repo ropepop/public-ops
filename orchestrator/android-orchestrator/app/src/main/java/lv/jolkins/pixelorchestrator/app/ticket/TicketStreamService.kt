@@ -436,6 +436,7 @@ class TicketStreamService : Service() {
   @Volatile private var latestTicketReselectProofHoldUntilMillis: Long = 0L
   @Volatile private var latestTicketReselectLastProofNudgeAtMillis: Long = 0L
   private val latestTicketReselectStateLock = Any()
+  private var latestTicketReselectLastDeferredKey: String = ""
   @Volatile private var latestTicketReselectGeneration: Long = 0L
   private var latestTicketReselectRecoveryJob: Job? = null
   private var latestTicketReselectSettleJob: Job? = null
@@ -887,12 +888,10 @@ class TicketStreamService : Service() {
             ).toTicketSpacetimeCommandResult(reason)
           }
         }
-        "force_ticket_reselect" -> controlCodePhoneMutationLane.withOwnership {
-          forceLatestTicketReselect(
-            reason = reason.ifBlank { "admin_force_latest_ticket_reselect" },
-            commandId = command.id
-          )
-        }
+        "force_ticket_reselect" -> forceLatestTicketReselect(
+          reason = reason.ifBlank { "admin_force_latest_ticket_reselect" },
+          commandId = command.id
+        )
         "prepare_control_code" -> {
           val owner = payload?.stringValue("owner").orEmpty()
           val app = payload?.stringValue("app").orEmpty()
@@ -1015,6 +1014,9 @@ class TicketStreamService : Service() {
       put("desiredRecoveryStage", spacetimeDesiredRecoveryStage)
       put("lastDesiredRecoveryResult", lastSpacetimeDesiredRecoveryResult)
       put("controlCodeStatus", lastControlCodeRequestStatus)
+      put("latestTicketReselectStatus", latestTicketReselectStatus)
+      put("latestTicketReselectPhase", latestTicketReselectPhase)
+      put("latestTicketReselectProofSource", latestTicketReselectProofSource)
     }.toString()
   }
 
@@ -1181,16 +1183,40 @@ class TicketStreamService : Service() {
   private fun forceLatestTicketReselect(reason: String, commandId: String): TicketSpacetimeCommandResult {
     val cleanReason = reason.ifBlank { "admin_force_latest_ticket_reselect" }
     val cleanCommandId = commandId.ifBlank { "unknown" }
-    if (controlSensitiveWindowActive()) {
-      recordTicketEvent(
-        "latest_ticket_reselect_blocked",
-        "reason=control_code_active command=$cleanCommandId state=$ticketSessionState"
+    val decision = synchronized(latestTicketReselectStateLock) {
+      TicketLatestTicketReselectCommandPolicy.decide(
+        currentCommandId = latestTicketReselectCommandId,
+        currentStatus = latestTicketReselectStatus,
+        currentPhase = latestTicketReselectPhase,
+        incomingCommandId = cleanCommandId,
+        controlSensitiveWindowActive = controlSensitiveWindowActive()
       )
-      return TicketSpacetimeCommandResult(
-        ok = false,
-        reason = "control_code_active",
-        streamState = ticketSpacetimeStreamState()
-      )
+    }
+    when (decision.disposition) {
+      TicketLatestTicketReselectCommandDisposition.SUCCEEDED -> {
+        return TicketSpacetimeCommandResult(
+          ok = true,
+          reason = latestTicketReselectReason.ifBlank { decision.reason },
+          streamState = ticketSpacetimeStreamState()
+        )
+      }
+      TicketLatestTicketReselectCommandDisposition.FAILED -> {
+        return TicketSpacetimeCommandResult(
+          ok = false,
+          reason = latestTicketReselectReason.ifBlank { decision.reason },
+          streamState = ticketSpacetimeStreamState()
+        )
+      }
+      TicketLatestTicketReselectCommandDisposition.DEFER -> {
+        recordLatestTicketReselectDeferred(decision.reason, cleanCommandId)
+        return TicketSpacetimeCommandResult(
+          ok = true,
+          reason = decision.reason,
+          streamState = ticketSpacetimeStreamState(),
+          terminal = false
+        )
+      }
+      TicketLatestTicketReselectCommandDisposition.START -> Unit
     }
     markLatestTicketReselectStarted(cleanReason, cleanCommandId)
     recordTicketEvent("latest_ticket_reselect_command_received", "reason=$cleanReason command=$cleanCommandId")
@@ -1206,9 +1232,112 @@ class TicketStreamService : Service() {
     }
     return TicketSpacetimeCommandResult(
       ok = true,
-      reason = "latest_ticket_reselect_scheduled",
-      streamState = ticketSpacetimeStreamState()
+      reason = "latest_ticket_reselect_in_progress",
+      streamState = ticketSpacetimeStreamState(),
+      terminal = false
     )
+  }
+
+  internal fun yieldLatestTicketReselectForImmediateControl(controlCommandId: String): Boolean {
+    val jobsToCancel = synchronized(latestTicketReselectStateLock) {
+      if (latestTicketReselectStatus != "pending" || latestTicketReselectCommandId.isBlank()) {
+        return false
+      }
+      val jobs = listOfNotNull(
+        latestTicketReselectRecoveryJob,
+        latestTicketReselectSettleJob,
+        latestTicketReselectProofIdleStopJob
+      )
+      latestTicketReselectGeneration += 1L
+      latestTicketReselectRecoveryJob = null
+      latestTicketReselectSettleJob = null
+      latestTicketReselectProofIdleStopJob = null
+      latestTicketReselectStatus = "yielded"
+      latestTicketReselectReason = "latest_ticket_reselect_yielded_for_control_code"
+      latestTicketReselectPhase = "control_code_yielded"
+      latestTicketReselectTicketDetailAtMillis = 0L
+      latestTicketReselectCompletedAtMillis = 0L
+      latestTicketReselectFreshFrameAtMillis = 0L
+      latestTicketReselectProofSource = ""
+      latestTicketReselectProofHoldUntilMillis = 0L
+      latestTicketReselectLastProofNudgeAtMillis = 0L
+      latestTicketReselectLastDeferredKey = ""
+      jobs
+    }
+    jobsToCancel.forEach { it.cancel() }
+    recordTicketEvent(
+      "latest_ticket_reselect_yielded_for_control_code",
+      "command=${latestTicketReselectCommandId.takeLast(12)} control=${controlCommandId.takeLast(12)}"
+    )
+    broadcastStatus()
+    return true
+  }
+
+  internal fun ticketSpacetimeActiveLatestTicketReselectCommandId(): String? {
+    return synchronized(latestTicketReselectStateLock) {
+      latestTicketReselectCommandId.takeIf {
+        it.isNotBlank() &&
+          (latestTicketReselectStatus == "pending" || latestTicketReselectStatus == "yielded")
+      }
+    }
+  }
+
+  internal fun resetLatestTicketReselectIfCommandAbsent(commandId: String): Boolean {
+    val jobsToCancel = synchronized(latestTicketReselectStateLock) {
+      if (
+        latestTicketReselectCommandId != commandId ||
+        (latestTicketReselectStatus != "pending" && latestTicketReselectStatus != "yielded")
+      ) {
+        return false
+      }
+      val jobs = listOfNotNull(
+        latestTicketReselectRecoveryJob,
+        latestTicketReselectSettleJob,
+        latestTicketReselectProofIdleStopJob
+      )
+      latestTicketReselectGeneration += 1L
+      latestTicketReselectRecoveryJob = null
+      latestTicketReselectSettleJob = null
+      latestTicketReselectProofIdleStopJob = null
+      latestTicketReselectStatus = "idle"
+      latestTicketReselectReason = "latest_ticket_reselect_command_no_longer_pending"
+      latestTicketReselectCommandId = ""
+      latestTicketReselectPhase = "command_absent"
+      latestTicketReselectStartedAtMillis = 0L
+      latestTicketReselectTicketDetailAtMillis = 0L
+      latestTicketReselectCompletedAtMillis = 0L
+      latestTicketReselectFreshFrameAtMillis = 0L
+      latestTicketReselectProofSource = ""
+      latestTicketReselectProofHoldUntilMillis = 0L
+      latestTicketReselectLastProofNudgeAtMillis = 0L
+      latestTicketReselectLastDeferredKey = ""
+      jobs
+    }
+    jobsToCancel.forEach { it.cancel() }
+    recordTicketEvent(
+      "latest_ticket_reselect_command_no_longer_pending",
+      "command=${commandId.takeLast(12)}"
+    )
+    broadcastStatus()
+    return true
+  }
+
+  private fun recordLatestTicketReselectDeferred(reason: String, commandId: String) {
+    val key = "$commandId|$reason"
+    val shouldRecord = synchronized(latestTicketReselectStateLock) {
+      if (latestTicketReselectLastDeferredKey == key) {
+        false
+      } else {
+        latestTicketReselectLastDeferredKey = key
+        true
+      }
+    }
+    if (shouldRecord) {
+      recordTicketEvent(
+        "latest_ticket_reselect_deferred",
+        "reason=$reason command=$commandId state=$ticketSessionState"
+      )
+    }
   }
 
   private fun markLatestTicketReselectStarted(reason: String, commandId: String) {
@@ -1231,6 +1360,7 @@ class TicketStreamService : Service() {
       latestTicketReselectProofSource = ""
       latestTicketReselectProofHoldUntilMillis = 0L
       latestTicketReselectLastProofNudgeAtMillis = 0L
+      latestTicketReselectLastDeferredKey = ""
       latestTicketReselectGeneration += 1L
     }
     broadcastStatus()
@@ -1247,6 +1377,14 @@ class TicketStreamService : Service() {
               runLatestTicketReselectRecovery(reason, commandId, generation)
             }
           }
+        } catch (cancelled: CancellationException) {
+          throw cancelled
+        } catch (_: Throwable) {
+          markLatestTicketReselectFailed(
+            reason = "latest_ticket_reselect_exception",
+            generation = generation,
+            commandId = commandId
+          )
         } finally {
           val completingJob = coroutineContext[Job]
           synchronized(latestTicketReselectStateLock) {
@@ -1347,28 +1485,33 @@ class TicketStreamService : Service() {
     }
   }
 
-  private fun markLatestTicketReselectFinished(
+  private fun markLatestTicketReselectFailed(
     reason: String,
-    success: Boolean,
     generation: Long,
     commandId: String
   ) {
-    if (!latestTicketReselectGenerationIsCurrent(generation, commandId)) {
-      return
-    }
-    val nowMillis = SystemClock.elapsedRealtime()
-    latestTicketReselectStatus = if (success) "succeeded" else "failed"
-    latestTicketReselectReason = reason
-    latestTicketReselectCompletedAtMillis = nowMillis
-    if (!success) {
+    val transitioned = mutateLatestTicketReselectIfCurrent(
+      stateLock = latestTicketReselectStateLock,
+      currentGeneration = { latestTicketReselectGeneration },
+      currentCommandId = { latestTicketReselectCommandId },
+      expectedGeneration = generation,
+      expectedCommandId = commandId
+    ) {
+      val nowMillis = SystemClock.elapsedRealtime()
+      latestTicketReselectStatus = "failed"
+      latestTicketReselectReason = reason
+      latestTicketReselectCompletedAtMillis = nowMillis
       latestTicketReselectPhase = if (latestTicketReselectTicketDetailAtMillis > 0L) "stream_proof_failed" else "failed"
       latestTicketReselectFreshFrameAtMillis = 0L
       latestTicketReselectProofHoldUntilMillis = 0L
     }
-    markLatestTicketReselectFreshIfReady(nowMillis)
+    if (!transitioned) {
+      return
+    }
+    recordTicketEvent("latest_ticket_reselect_failed", "command=$commandId")
     recordTicketEvent(
       "latest_ticket_reselect_finished",
-      "status=${latestTicketReselectStatus} reason=$reason command=$latestTicketReselectCommandId"
+      "status=failed reason=$reason command=$commandId"
     )
     broadcastStatus()
     scheduleLatestTicketReselectProofIdleStop(
@@ -1408,16 +1551,18 @@ class TicketStreamService : Service() {
               }
               delay(CONTROL_CODE_RECOVERY_QUEUE_POLL_MILLIS)
             }
-            synchronized(latestTicketReselectStateLock) {
+            val shouldFailCurrentCommand = synchronized(latestTicketReselectStateLock) {
               if (latestTicketReselectGeneration != generation || latestTicketReselectCommandId != commandId) {
-                return@synchronized
+                false
+              } else if (completeLatestTicketReselectIfFresh(successReason, generation, commandId)) {
+                false
+              } else {
+                true
               }
-              if (completeLatestTicketReselectIfFresh(successReason, generation, commandId)) {
-                return@synchronized
-              }
-              markLatestTicketReselectFinished(
+            }
+            if (shouldFailCurrentCommand) {
+              markLatestTicketReselectFailed(
                 reason = failureReason,
-                success = false,
                 generation = generation,
                 commandId = commandId
               )
@@ -10348,7 +10493,7 @@ class TicketStreamService : Service() {
     private const val TICKET_SPACETIME_CRITICAL_MESSAGE_TTL_MILLIS = 5 * 60_000L
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
-    const val SERVER_VERSION = "ticket-stream-2026-07-22-latest-ticket-hydration-v291"
+    const val SERVER_VERSION = "ticket-stream-2026-07-23-scheduled-ticket-reselect-v292"
     private const val CONTROL_CODE_MARKER_RESULT_HIERARCHY = "__marker_control_code_result__"
     private const val FRAME_ENVELOPE_VERSION = "tsf2"
     private const val FRAME_ENVELOPE_MAGIC = 0x54534632

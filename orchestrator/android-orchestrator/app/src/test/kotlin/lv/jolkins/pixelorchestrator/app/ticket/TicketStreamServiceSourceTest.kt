@@ -549,12 +549,28 @@ class TicketStreamServiceSourceTest {
 
   @Test
   fun latestTicketReselectIsGenerationGuardedAndCannotOverlapControlCode() {
+    val commands = body(service, "internal suspend fun handleTicketSpacetimeCommand", "internal suspend fun handleTicketSpacetimeDesiredActive")
     val force = body(service, "private fun forceLatestTicketReselect", "private fun markLatestTicketReselectStarted")
+    val yielding = body(
+      service,
+      "internal fun yieldLatestTicketReselectForImmediateControl",
+      "private fun recordLatestTicketReselectDeferred"
+    )
+    val scheduling = body(service, "private fun scheduleLatestTicketReselectRecovery", "private suspend fun runLatestTicketReselectRecovery")
     val recovery = body(service, "private suspend fun runLatestTicketReselectRecovery", "private fun latestTicketReselectGenerationIsCurrent")
-    val current = body(service, "private fun latestTicketReselectGenerationIsCurrent", "private fun markLatestTicketReselectFinished")
-    assertTrue(force.contains("controlSensitiveWindowActive()"))
-    assertTrue(force.contains("reason = \"control_code_active\""))
+    val current = body(service, "private fun latestTicketReselectGenerationIsCurrent", "private fun markLatestTicketReselectFailed")
+    val forceDispatch = commands.substringAfter("\"force_ticket_reselect\" ->").substringBefore("\"prepare_control_code\" ->")
+    assertTrue(forceDispatch.contains("forceLatestTicketReselect("))
+    assertFalse(forceDispatch.contains("controlCodePhoneMutationLane.withOwnership"))
+    assertTrue(force.contains("TicketLatestTicketReselectCommandPolicy.decide("))
+    assertTrue(force.contains("terminal = false"))
     assertTrue(force.contains("viviStateMemory.clear"))
+    assertTrue(force.contains("recordLatestTicketReselectDeferred"))
+    assertTrue(yielding.contains("latestTicketReselectGeneration += 1L"))
+    assertTrue(yielding.contains("latestTicketReselectStatus = \"yielded\""))
+    assertTrue(yielding.contains("latestTicketReselectPhase = \"control_code_yielded\""))
+    assertTrue(yielding.contains("jobsToCancel.forEach { it.cancel() }"))
+    assertTrue(scheduling.contains("controlCodePhoneMutationLane.withOwnership"))
     assertTrue(recovery.indexOf("launchViviForWake") < recovery.indexOf("val observationStartedAtMillis"))
     assertTrue(recovery.contains("wakeStartedAtMillis = observationStartedAtMillis"))
     assertTrue(recovery.contains("recoveryActionRepeatCooldownMillis = LATEST_TICKET_RESELECT_REPEAT_ACTION_COOLDOWN_MILLIS"))
@@ -562,6 +578,134 @@ class TicketStreamServiceSourceTest {
     assertTrue(service.contains("LATEST_TICKET_RESELECT_REPEAT_ACTION_COOLDOWN_MILLIS = 30_000L"))
     assertTrue(current.contains("latestTicketReselectGeneration == generation"))
     assertTrue(current.contains("latestTicketReselectCommandId == commandId"))
+  }
+
+  @Test
+  fun latestTicketReselectCommandRemainsPendingUntilTerminalPhoneState() {
+    val cycle = body(
+      spacetimeWorker,
+      "private suspend fun runCycle",
+      "private fun commandCanBePreemptedByControlCode"
+    )
+    val preemption = body(
+      spacetimeWorker,
+      "private fun commandCanBePreemptedByControlCode",
+      "private fun immediateControlCommand"
+    )
+    val priorityControl = body(
+      spacetimeWorker,
+      "private fun immediateControlCommand",
+      "private fun shouldWriteRemoteCommandLog"
+    )
+    val deferredCheck = cycle.indexOf("if (!result.terminal)")
+    val deferredReport = cycle.indexOf("maybeUpdatePhoneReport(client, desired)", deferredCheck)
+    val deferredBreak = cycle.indexOf("break", deferredCheck)
+    val forcedTerminalReport = cycle.indexOf("maybeUpdatePhoneReport(client, desired, force = true)")
+    val acknowledgementAfterForcedReport = cycle.indexOf("client.ack(", forcedTerminalReport)
+    val firstYield = cycle.indexOf("yieldLatestTicketReselectForImmediateControl")
+    val commandLoop = cycle.indexOf("for (scannedCommand in commands)")
+
+    assertTrue(spacetimeWorker.contains("val terminal: Boolean = true"))
+    assertTrue(preemption.contains("commandType == \"force_ticket_reselect\""))
+    assertTrue(priorityControl.contains("commandType == \"prepare_control_code\""))
+    assertTrue(deferredCheck >= 0)
+    assertTrue(deferredReport > deferredCheck)
+    assertTrue(deferredBreak > deferredReport)
+    assertTrue(cycle.substring(deferredCheck, deferredBreak).contains("command.commandType == \"force_ticket_reselect\""))
+    assertTrue(forcedTerminalReport > deferredBreak)
+    assertTrue(acknowledgementAfterForcedReport > forcedTerminalReport)
+    assertTrue(firstYield in 0 until commandLoop)
+  }
+
+  @Test
+  fun latestTicketReselectPollingReturnsToOriginalCommandAfterInterveningWork() {
+    val cycle = body(
+      spacetimeWorker,
+      "private suspend fun runCycle",
+      "private fun commandCanBePreemptedByControlCode"
+    )
+    val pendingCommands = body(
+      spacetimeWorker,
+      "suspend fun pendingCommands",
+      "private fun streamCommandPriority"
+    )
+    val commandPriority = body(
+      spacetimeWorker,
+      "private fun streamCommandPriority",
+      "suspend fun desiredState"
+    )
+
+    assertTrue(cycle.indexOf("var commands = client.pendingCommands(config)") < cycle.indexOf("for (scannedCommand in commands)"))
+    assertTrue(cycle.contains("lastInboxSignalKey = \"\""))
+    assertTrue(pendingCommands.contains(".thenBy { it.createdAt }"))
+    assertTrue(pendingCommands.contains(".thenBy { it.id }"))
+    assertTrue(pendingCommands.contains("!ticketSpacetimeCommandExpired(row.expiresAt, now)"))
+    assertTrue(commandPriority.contains("\"force_ticket_reselect\" -> 3"))
+  }
+
+  @Test
+  fun missingOrExpiredReselectCommandIsConfirmedAndClearsResumablePhoneState() {
+    val cycle = body(
+      spacetimeWorker,
+      "private suspend fun runCycle",
+      "private suspend fun reconcileLatestTicketReselectCommand"
+    )
+    val reconciliation = body(
+      spacetimeWorker,
+      "private suspend fun reconcileLatestTicketReselectCommand",
+      "private fun commandCanBePreemptedByControlCode"
+    )
+    val exactLookup = body(
+      spacetimeWorker,
+      "suspend fun pendingCommandIsDispatchable",
+      "private fun streamCommandPriority"
+    )
+    val reset = body(
+      service,
+      "internal fun resetLatestTicketReselectIfCommandAbsent",
+      "private fun recordLatestTicketReselectDeferred"
+    )
+
+    assertTrue(cycle.contains("reconcileLatestTicketReselectCommand(config, client, commands)"))
+    assertTrue(reconciliation.contains("commands.any { it.id == activeCommandId }"))
+    assertTrue(reconciliation.contains("client.pendingCommandIsDispatchable(config, activeCommandId)"))
+    assertTrue(reconciliation.contains("catch (error: Throwable)"))
+    assertTrue(reconciliation.contains("missingLatestTicketReselectCommand.reset()"))
+    assertTrue(reconciliation.contains("throw error"))
+    assertTrue(reconciliation.contains("resetLatestTicketReselectIfCommandAbsent(activeCommandId)"))
+    assertTrue(exactLookup.contains("WHERE id ="))
+    assertTrue(exactLookup.contains("!ticketSpacetimeCommandExpired"))
+    assertTrue(reset.contains("latestTicketReselectCommandId != commandId"))
+    assertTrue(reset.contains("latestTicketReselectStatus = \"idle\""))
+    assertTrue(reset.contains("latestTicketReselectCommandId = \"\""))
+    assertTrue(reset.contains("jobsToCancel.forEach { it.cancel() }"))
+  }
+
+  @Test
+  fun compactPhoneReportIncludesLatestTicketReselectProgress() {
+    val compactHealth = body(
+      service,
+      "internal fun ticketSpacetimeCompactHealthJson",
+      "internal fun peekTicketSpacetimePhoneMessages"
+    )
+
+    assertTrue(compactHealth.contains("\"latestTicketReselectStatus\""))
+    assertTrue(compactHealth.contains("\"latestTicketReselectPhase\""))
+    assertTrue(compactHealth.contains("\"latestTicketReselectProofSource\""))
+  }
+
+  @Test
+  fun unexpectedReselectFailureBecomesTerminalButServiceCancellationCanRetryAfterRestart() {
+    val scheduling = body(
+      service,
+      "private fun scheduleLatestTicketReselectRecovery",
+      "private suspend fun runLatestTicketReselectRecovery"
+    )
+
+    assertTrue(scheduling.contains("catch (cancelled: CancellationException)"))
+    assertTrue(scheduling.contains("throw cancelled"))
+    assertTrue(scheduling.contains("reason = \"latest_ticket_reselect_exception\""))
+    assertTrue(scheduling.contains("markLatestTicketReselectFailed("))
   }
 
   @Test
