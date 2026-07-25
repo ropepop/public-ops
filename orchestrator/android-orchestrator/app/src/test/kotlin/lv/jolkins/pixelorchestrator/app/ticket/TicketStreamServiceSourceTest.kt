@@ -22,6 +22,7 @@ class TicketStreamServiceSourceTest {
   private val rootInput by lazy { source("ticket/TicketControlCodeRootInput.kt") }
   private val viviEnforcer by lazy { source("ticket/TicketViviPageEnforcer.kt") }
   private val spacetimeWorker by lazy { source("ticket/TicketSpacetimeWorker.kt") }
+  private val reselectCommandPolicy by lazy { source("ticket/TicketLatestTicketReselectCommandPolicy.kt") }
 
   @Test
   fun runtimeEventsUseOneBoundedSpacetimeSinkWithoutLogcat() {
@@ -378,14 +379,86 @@ class TicketStreamServiceSourceTest {
   }
 
   @Test
-  fun cleanupUsesInlineXFirstWithGeometryOnlyAsFallback() {
+  fun cleanupUsesCurrentXFirstWithGeometryFallbackAndAOneShotRootInputPath() {
     val begin = body(service, "private suspend fun beginGeneratedControlCodeResultFastClose", "private suspend fun finishGeneratedControlCodeResultFastCleanup")
     val send = body(service, "private suspend fun sendFastGeneratedResultCloseTap", "private fun controlCodeResultGeometryCloseAction")
+    val oneShot = body(service, "private suspend fun runFastOneShotControlSurfaceCloseInput", "private suspend fun runFastNonTouchWakeScript")
     assertTrue(begin.contains("TicketViviPageEnforcer.controlCodeExitCloseActionForHierarchy(generatedHierarchy)"))
     assertTrue(begin.contains("?: controlCodeResultGeometryCloseAction()"))
     assertTrue(begin.indexOf("controlCodeExitCloseActionForHierarchy") < begin.indexOf("controlCodeResultGeometryCloseAction"))
-    assertTrue(send.contains("action.reason == \"close_control_code_result\""))
-    assertTrue(send.contains("runFastInlineControlResultCloseInput"))
+    assertTrue(send.contains("input tap ${'$'}{action.x} ${'$'}{action.y}"))
+    assertTrue(send.contains("runFastOneShotControlSurfaceCloseInput("))
+    assertFalse(send.contains("runFastNonTouchInput("))
+    assertTrue(service.contains("private val controlSurfaceCloseRootExecutor = SuRootExecutor()"))
+    assertTrue(oneShot.contains("controlSurfaceCloseRootExecutor.run(command, timeout)"))
+    assertFalse(oneShot.contains("wrapNonTouchPanelSleepClamp("))
+    assertFalse(oneShot.contains("runScript("))
+    assertTrue(oneShot.contains("CONTROL_CODE_FAST_CLOSE_COMMAND_TIMEOUT_MILLIS.milliseconds"))
+    assertTrue(service.contains("CONTROL_CODE_FAST_CLOSE_COMMAND_TIMEOUT_MILLIS = 2_000L"))
+    assertFalse(send.contains("runFastInlineControlResultCloseInput"))
+    assertFalse(service.contains("private suspend fun runFastInlineControlResultCloseInput"))
+  }
+
+  @Test
+  fun failedEntryCleanupReinspectsABlankHierarchyBeforeBroaderRecovery() {
+    val cleanup = body(
+      service,
+      "private suspend fun returnControlCodeSurfaceToRawTicket",
+      "private fun isActionableControlCodeExitHierarchy"
+    )
+    assertTrue(cleanup.contains("TicketControlCodeCleanupHierarchyResolver.resolve("))
+    assertTrue(cleanup.contains("CONTROL_CODE_CLEANUP_HIERARCHY_REINSPECT_MAX_READS"))
+    assertTrue(cleanup.contains("controlExitHierarchy().orEmpty()"))
+    assertTrue(cleanup.contains("\"control_code_cleanup_hierarchy_reinspect\""))
+    assertTrue(cleanup.contains("TicketViviRecoveryState.CONTROL_CODE_POPUP"))
+    assertTrue(cleanup.contains("sendFastGeneratedResultCloseTap("))
+  }
+
+  @Test
+  fun finalReselectTraceRequiresConfirmedOperationalWriteBeforePhoneAck() {
+    val drain = body(
+      spacetimeWorker,
+      "private suspend fun drainPhoneMessages",
+      "private fun controlCodeRequestId"
+    )
+    val tracePublisher = body(
+      spacetimeWorker,
+      "private suspend fun publishTicketTraceEvent",
+      "private fun JsonObject.string"
+    )
+    val queue = body(
+      spacetimeWorker,
+      "internal class TicketOperationalLogQueue",
+      "private data class TicketPhoneMessagePublishOutcome"
+    )
+    assertTrue(drain.contains("if (!outcome.acknowledgePhoneMessage)"))
+    assertTrue(drain.indexOf("if (!outcome.acknowledgePhoneMessage)") <
+      drain.indexOf("service.acknowledgeTicketSpacetimePhoneMessage(message)"))
+    assertTrue(tracePublisher.contains("event.startsWith(\"latest_ticket_reselect_final_\")"))
+    assertTrue(tracePublisher.contains("client.safeLogRetained("))
+    assertTrue(tracePublisher.contains("retainedTicketTraceOperationalLogId(payload, event)"))
+    assertTrue(queue.contains("suspend fun sendRetained"))
+    assertTrue(queue.contains("sender(event)"))
+    assertTrue(queue.contains("catch (_: Throwable)"))
+  }
+
+  @Test
+  fun staticBlankProofSettlesAndReprovesBeforeAnyNonOverlappingRetype() {
+    val enter = body(service, "private suspend fun enterAndSubmitControlCodeDigitsFastForRequest", "private suspend fun executeRootControlCodeType")
+    val firstProof = enter.indexOf("var valueProof = waitForEnteredControlCodeValueVisualProof(phases)")
+    val settle = enter.indexOf("delay(CONTROL_CODE_VALUE_RENDER_RECHECK_SETTLE_MILLIS)")
+    val secondProof = enter.indexOf("valueProof = waitForEnteredControlCodeValueVisualProof(phases)", settle)
+    val leaseWait = enter.indexOf("remainingInitialKeyboardLeaseMillis(")
+    val retype = enter.indexOf("\"control_code_root_virtual_keyboard_retype\"")
+    assertTrue(firstProof >= 0)
+    assertTrue(firstProof < settle)
+    assertTrue(settle < secondProof)
+    assertTrue(secondProof < leaseWait)
+    assertTrue(leaseWait < retype)
+    assertTrue(enter.contains("initialTypeCompletedAtMillis = initialTypeCompletedAtMillis"))
+    assertTrue(enter.contains("safetyMarginMillis = CONTROL_CODE_ROOT_RETYPE_LEASE_MARGIN_MILLIS"))
+    assertTrue(service.contains("CONTROL_CODE_VALUE_RENDER_RECHECK_SETTLE_MILLIS = 350L"))
+    assertTrue(service.contains("CONTROL_CODE_ROOT_RETYPE_LEASE_MARGIN_MILLIS = 250L"))
   }
 
   @Test
@@ -558,6 +631,7 @@ class TicketStreamServiceSourceTest {
     )
     val scheduling = body(service, "private fun scheduleLatestTicketReselectRecovery", "private suspend fun runLatestTicketReselectRecovery")
     val recovery = body(service, "private suspend fun runLatestTicketReselectRecovery", "private fun latestTicketReselectGenerationIsCurrent")
+    val observation = body(service, "private suspend fun observeTicketDetailForWakeWithRoot", "private suspend fun attemptWakeRecoveryActionForRootWake")
     val current = body(service, "private fun latestTicketReselectGenerationIsCurrent", "private fun markLatestTicketReselectFailed")
     val forceDispatch = commands.substringAfter("\"force_ticket_reselect\" ->").substringBefore("\"prepare_control_code\" ->")
     assertTrue(forceDispatch.contains("forceLatestTicketReselect("))
@@ -574,8 +648,18 @@ class TicketStreamServiceSourceTest {
     assertTrue(recovery.indexOf("launchViviForWake") < recovery.indexOf("val observationStartedAtMillis"))
     assertTrue(recovery.contains("wakeStartedAtMillis = observationStartedAtMillis"))
     assertTrue(recovery.contains("recoveryActionRepeatCooldownMillis = LATEST_TICKET_RESELECT_REPEAT_ACTION_COOLDOWN_MILLIS"))
+    assertTrue(recovery.contains("ticketCardSelectionGraceMillis = LATEST_TICKET_RESELECT_TICKET_CARD_ACTION_GRACE_MILLIS"))
+    assertTrue(recovery.contains("recordLatestTicketReselectRecoveryTelemetry(result)"))
+    assertTrue(observation.contains("TicketLatestTicketReselectRecoveryPolicy.remainingMillis("))
+    assertTrue(observation.contains("ticketCardSelectionGraceDeadlineMillis("))
+    assertTrue(observation.contains("latest_ticket_reselect_ticket_card_action_grace_started"))
     assertTrue(service.contains("LATEST_TICKET_RESELECT_RECOVERY_BUDGET_MILLIS = 120_000L"))
     assertTrue(service.contains("LATEST_TICKET_RESELECT_REPEAT_ACTION_COOLDOWN_MILLIS = 30_000L"))
+    assertTrue(service.contains("LATEST_TICKET_RESELECT_TICKET_CARD_ACTION_GRACE_MILLIS = 60_000L"))
+    assertTrue(service.contains("LATEST_TICKET_RESELECT_RECOVERY_BUDGET_MILLIS +\n        LATEST_TICKET_RESELECT_TICKET_CARD_ACTION_GRACE_MILLIS"))
+    assertTrue(recovery.contains("TicketLatestTicketReselectRecoveryPolicy.finalTelemetryEvent("))
+    assertFalse(recovery.contains("latest_ticket_reselect_final_state_"))
+    assertFalse(recovery.contains("latest_ticket_reselect_final_action_"))
     assertTrue(current.contains("latestTicketReselectGeneration == generation"))
     assertTrue(current.contains("latestTicketReselectCommandId == commandId"))
   }
@@ -590,11 +674,6 @@ class TicketStreamServiceSourceTest {
     val preemption = body(
       spacetimeWorker,
       "private fun commandCanBePreemptedByControlCode",
-      "private fun immediateControlCommand"
-    )
-    val priorityControl = body(
-      spacetimeWorker,
-      "private fun immediateControlCommand",
       "private fun shouldWriteRemoteCommandLog"
     )
     val deferredCheck = cycle.indexOf("if (!result.terminal)")
@@ -607,7 +686,12 @@ class TicketStreamServiceSourceTest {
 
     assertTrue(spacetimeWorker.contains("val terminal: Boolean = true"))
     assertTrue(preemption.contains("commandType == \"force_ticket_reselect\""))
-    assertTrue(priorityControl.contains("commandType == \"prepare_control_code\""))
+    assertTrue(reselectCommandPolicy.contains("commandType == \"generate_control_code\""))
+    assertTrue(reselectCommandPolicy.contains("commandType == \"control_code_browser_capture\""))
+    assertTrue(reselectCommandPolicy.contains("commandType == \"close_control_code\""))
+    assertFalse(reselectCommandPolicy.contains("commandType == \"prepare_control_code\""))
+    assertTrue(cycle.contains("TicketLatestTicketReselectPreemptionPolicy.shouldYieldFor(it.commandType)"))
+    assertTrue(spacetimeWorker.contains("\"prepare_control_code\" -> 9"))
     assertTrue(deferredCheck >= 0)
     assertTrue(deferredReport > deferredCheck)
     assertTrue(deferredBreak > deferredReport)
@@ -635,7 +719,13 @@ class TicketStreamServiceSourceTest {
       "suspend fun desiredState"
     )
 
-    assertTrue(cycle.indexOf("var commands = client.pendingCommands(config)") < cycle.indexOf("for (scannedCommand in commands)"))
+    assertTrue(cycle.indexOf("var commands = if (eagerCommandLane)") < cycle.indexOf("for (scannedCommand in commands)"))
+    assertTrue(cycle.contains("TicketSpacetimePollingPolicy.shouldReadPendingCommands(signal.pendingCount)"))
+    assertTrue(
+      cycle.indexOf("val signal = client.commandSignal(config)") <
+        cycle.indexOf("drainPhoneMessages(config, client, routinePhoneMessageDrainLimit())")
+    )
+    assertFalse(cycle.contains("pending command post phone drain hot scan"))
     assertTrue(cycle.contains("lastInboxSignalKey = \"\""))
     assertTrue(pendingCommands.contains(".thenBy { it.createdAt }"))
     assertTrue(pendingCommands.contains(".thenBy { it.id }"))

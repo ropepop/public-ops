@@ -95,3 +95,11 @@ internal object TicketLatestTicketReselectCommandPolicy {
     )
   }
 }
+
+internal object TicketLatestTicketReselectPreemptionPolicy {
+  fun shouldYieldFor(commandType: String): Boolean {
+    return commandType == "generate_control_code" ||
+      commandType == "control_code_browser_capture" ||
+      commandType == "close_control_code"
+  }
+}
