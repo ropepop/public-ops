@@ -241,6 +241,7 @@ class TicketStreamService : Service() {
   private val rootExecutor = TicketRootCommandWorker()
   private val inputRootExecutor = TicketRootCommandWorker()
   private val controlSurfaceCloseRootExecutor = SuRootExecutor()
+  private val recoveryInputRootExecutor = SuRootExecutor()
   private val wakeRootExecutor = TicketRootCommandWorker()
   private val foregroundRootExecutor = TicketRootCommandWorker()
   private var ticketSpacetimeWorker: TicketSpacetimeWorker? = null
@@ -2805,9 +2806,9 @@ class TicketStreamService : Service() {
       return false
     }
     val input = if (action.x >= 0 && action.y >= 0) {
-      runFastNonTouchInput("input tap ${action.x} ${action.y}", "active_guard_recovery_action:${action.reason}")
+      runFastRecoveryInput("input tap ${action.x} ${action.y}", "active_guard_recovery_action:${action.reason}")
     } else {
-      runFastNonTouchInput("input keyevent KEYCODE_BACK", "active_guard_recovery_action:${action.reason}")
+      runFastRecoveryInput("input keyevent KEYCODE_BACK", "active_guard_recovery_action:${action.reason}")
     }
     recordTicketEvent(
       "active_guard_recovery_action",
@@ -4243,8 +4244,11 @@ class TicketStreamService : Service() {
       event.startsWith("startup_phase_") ||
       event.startsWith("hardware_") ||
       event.startsWith("stream_") || event.startsWith("recovery_") ||
+      event.startsWith("wake_") ||
+      event.startsWith("fast_public_open_") ||
       event.startsWith("root_hardware") ||
       event.startsWith("root_capture") ||
+      event == "root_readiness" ||
       event.startsWith("loading_") ||
       event.startsWith("client_") ||
       event.startsWith("keyframe") ||
@@ -4688,87 +4692,6 @@ class TicketStreamService : Service() {
     recordTicketEvent("wake_launch_vivi_root", "ok=${result.ok} duration_ms=${result.durationMs} timeout_ms=$boundedTimeoutMillis")
   }
 
-  private suspend fun fastWakeReadyFromRecentTicketDetail(
-    reason: String,
-    wakeStartedAtMillis: Long
-  ): TicketAutopilotResult? {
-    val recent = viviStateMemory.recentTicketDetailWithin(TICKET_WAKE_FOCUSED_TICKET_DETAIL_FAST_READY_MAX_AGE_MILLIS) ?: return null
-    val ageMillis = (SystemClock.elapsedRealtime() - recent.observedAtMillis).coerceAtLeast(0L)
-    val current = viviStateMemory.current()
-    val currentAgeMillis = if (current.observedAtMillis > 0L) {
-      (SystemClock.elapsedRealtime() - current.observedAtMillis).coerceAtLeast(0L)
-    } else {
-      Long.MAX_VALUE
-    }
-    if (
-      current.observedAtMillis > recent.observedAtMillis &&
-      currentStateInvalidatesRecentTicketDetailFastWake(current.state)
-    ) {
-      recordTicketEvent(
-        "wake_recent_ticket_detail_fast_ready_current_non_detail",
-        "reason=$reason current=${current.state.name} age_ms=$currentAgeMillis"
-      )
-      return null
-    }
-    val freshTicketDetail = ageMillis in 0..TICKET_WAKE_RECENT_DETAIL_FAST_READY_MAX_AGE_MILLIS
-    val focusedStaleTicketDetail = ageMillis in 0..TICKET_WAKE_FOCUSED_TICKET_DETAIL_FAST_READY_MAX_AGE_MILLIS
-    if (!freshTicketDetail && !focusedStaleTicketDetail) {
-      recordTicketEvent("wake_recent_ticket_detail_fast_ready_stale", "reason=$reason age_ms=$ageMillis")
-      return null
-    }
-    if (!ticketScreenInteractive()) {
-      return null
-    }
-    val focused = focusedWindowSnapshot() ?: return null
-    if (!focused.contains(TicketScreenConfig.VIVI_PACKAGE)) {
-      recordTicketEvent("wake_recent_ticket_detail_fast_ready_skipped", "reason=$reason focused=${focused.take(120)}")
-      return null
-    }
-    recordTicketWakePhase("vivi_foreground", wakeStartedAtMillis)
-    recordTicketWakePhase("ticket_ready", wakeStartedAtMillis)
-    if (freshTicketDetail) {
-      recordTicketEvent("wake_recent_ticket_detail_fast_ready", "reason=$reason age_ms=$ageMillis")
-      return TicketAutopilotResult(true, TicketViviRecoveryState.TICKET_DETAIL, "wake_recent_ticket_detail_fast_ready")
-    }
-    recordTicketEvent(
-      "wake_focused_stale_ticket_detail_fast_ready",
-      "reason=$reason age_ms=$ageMillis current=${current.state.name}:${current.source}"
-    )
-    return TicketAutopilotResult(true, TicketViviRecoveryState.TICKET_DETAIL, "wake_focused_stale_ticket_detail_fast_ready")
-  }
-
-  private suspend fun fastWakeReadyFromRecentTicketDetailAfterLaunch(
-    reason: String,
-    wakeStartedAtMillis: Long,
-    budgetMillis: Long = TICKET_WAKE_BUDGET_MILLIS
-  ): TicketAutopilotResult? {
-    val deadlineMillis = minOf(
-      SystemClock.elapsedRealtime() + TICKET_WAKE_POST_LAUNCH_FAST_READY_TIMEOUT_MILLIS,
-      wakeStartedAtMillis + budgetMillis
-    )
-    while (SystemClock.elapsedRealtime() <= deadlineMillis) {
-      val result = fastWakeReadyFromRecentTicketDetail("$reason:post_launch", wakeStartedAtMillis)
-      if (result != null) {
-        recordTicketEvent("wake_recent_ticket_detail_fast_ready_after_launch", "reason=$reason")
-        return result
-      }
-      delay(TICKET_WAKE_POST_LAUNCH_FAST_READY_POLL_MILLIS)
-    }
-    recordTicketEvent(
-      "wake_recent_ticket_detail_fast_ready_after_launch_missed",
-      "reason=$reason remaining_ms=${remainingWakeBudgetMillis(wakeStartedAtMillis, budgetMillis)}"
-    )
-    return null
-  }
-
-  private fun currentStateInvalidatesRecentTicketDetailFastWake(
-    state: TicketViviRecoveryState
-  ): Boolean {
-    return state != TicketViviRecoveryState.TICKET_DETAIL &&
-      state != TicketViviRecoveryState.UNKNOWN_VIVI &&
-      state != TicketViviRecoveryState.BLANK
-  }
-
   private fun remainingWakeBudgetMillis(
     wakeStartedAtMillis: Long,
     budgetMillis: Long = TICKET_WAKE_BUDGET_MILLIS
@@ -4779,10 +4702,6 @@ class TicketStreamService : Service() {
 
   private fun remainingFastPublicOpenBudgetMillis(wakeStartedAtMillis: Long): Long {
     return remainingWakeBudgetMillis(wakeStartedAtMillis, TICKET_FAST_PUBLIC_OPEN_BUDGET_MILLIS)
-  }
-
-  private fun recentTicketDetailMemoryAvailableForFastWake(): Boolean {
-    return viviStateMemory.recentTicketDetailWithin(TICKET_WAKE_MEMORY_TICKET_DETAIL_MAX_AGE_MILLIS) != null
   }
 
   private suspend fun viviFocusedForFastPublicOpen(reason: String): Boolean {
@@ -4863,7 +4782,9 @@ class TicketStreamService : Service() {
     budgetMillis: Long = TICKET_WAKE_BUDGET_MILLIS,
     maxRecoveryActions: Int = TICKET_WAKE_RECOVERY_MAX_ACTIONS,
     recoveryActionRepeatCooldownMillis: Long = 0L,
-    ticketCardSelectionGraceMillis: Long = 0L
+    ticketCardSelectionGraceMillis: Long = 0L,
+    extendBudgetAfterRecoveryAction: Boolean = true,
+    requireNewTicketRegistration: Boolean = false
   ): TicketAutopilotResult {
     var lastState = TicketViviRecoveryState.UNKNOWN_VIVI
     var lastStep = "wake_root_unavailable"
@@ -4877,6 +4798,7 @@ class TicketStreamService : Service() {
     var lastRecoveryActionKey = ""
     var lastRecoveryActionAtMillis = 0L
     var ticketCardSelectionGraceDeadlineMillis = 0L
+    var newTicketRegistrationAttempted = false
     fun remainingMillis(activeBudgetMillis: Long): Long {
       return TicketLatestTicketReselectRecoveryPolicy.remainingMillis(
         wakeStartedAtMillis = wakeStartedAtMillis,
@@ -4899,7 +4821,7 @@ class TicketStreamService : Service() {
       )
     }
     while (true) {
-      val activeBudgetMillis = if (wakeRecoveryActions > 0) {
+      val activeBudgetMillis = if (wakeRecoveryActions > 0 && extendBudgetAfterRecoveryAction) {
         maxOf(budgetMillis, TICKET_WAKE_RECOVERY_BUDGET_MILLIS)
       } else {
         budgetMillis
@@ -4921,9 +4843,19 @@ class TicketStreamService : Service() {
         if (state != TicketViviRecoveryState.BLANK && state != TicketViviRecoveryState.OUTSIDE_VIVI) {
           recordTicketWakePhase("vivi_foreground", wakeStartedAtMillis)
         }
-        if (state == TicketViviRecoveryState.TICKET_DETAIL) {
+        if (state == TicketViviRecoveryState.TICKET_DETAIL &&
+          (!requireNewTicketRegistration || newTicketRegistrationAttempted)
+        ) {
           recordTicketWakePhase("ticket_ready", wakeStartedAtMillis)
-          return result(true, state, "wake_root_ticket_detail")
+          return result(
+            true,
+            state,
+            if (requireNewTicketRegistration) {
+              "wake_root_ticket_detail_after_new_registration"
+            } else {
+              "wake_root_ticket_detail"
+            }
+          )
         }
         if (
           state == TicketViviRecoveryState.LOGIN_REQUIRED &&
@@ -4969,7 +4901,13 @@ class TicketStreamService : Service() {
             return result(true, TicketViviRecoveryState.TICKET_DETAIL, lastStep)
           }
         }
-        val recoveryAction = TicketViviPageEnforcer.recoveryActionForHierarchy(observation.hierarchy)
+        val recoveryAction = if (
+          requireNewTicketRegistration && state == TicketViviRecoveryState.TICKET_DETAIL
+        ) {
+          TicketViviPageEnforcer.ticketDetailReturnToListActionForHierarchy(observation.hierarchy)
+        } else {
+          TicketViviPageEnforcer.recoveryActionForHierarchy(observation.hierarchy)
+        }
         val recoveryActionKey = recoveryAction?.let { "${state.name}:${it.reason}:${it.x}:${it.y}" }.orEmpty()
         val actionNowMillis = SystemClock.elapsedRealtime()
         val sameActionCoolingDown = recoveryActionCoolingDown(
@@ -5021,6 +4959,9 @@ class TicketStreamService : Service() {
             lastRecoveryActionAtMillis = actionCompletedAtMillis
           }
           if (actionSucceeded) {
+            if (TicketLatestTicketReselectRecoveryPolicy.actionCategory(action.reason) == "ticket_card_selection") {
+              newTicketRegistrationAttempted = true
+            }
             lastStep = "wake_root_recovery_action_${state.name.lowercase()}"
             val recoveryBudgetMillis = maxOf(budgetMillis, TICKET_WAKE_RECOVERY_BUDGET_MILLIS)
             delay(minOf(TICKET_WAKE_RECOVERY_ACTION_SETTLE_MILLIS, remainingMillis(recoveryBudgetMillis)).coerceAtLeast(0L))
@@ -5058,16 +4999,16 @@ class TicketStreamService : Service() {
       )
     }
     val input = if (action.x >= 0 && action.y >= 0) {
-      runFastNonTouchInput(
+      runFastRecoveryInput(
         "input tap ${action.x} ${action.y}",
         "wake_recovery_action:${action.reason}",
-        timeout = timeoutMillis.milliseconds
+        timeout = minOf(timeoutMillis, TICKET_WAKE_RECOVERY_INPUT_TIMEOUT_MILLIS).milliseconds
       )
     } else {
-      runFastNonTouchInput(
+      runFastRecoveryInput(
         "input keyevent KEYCODE_BACK",
         "wake_recovery_action:${action.reason}",
-        timeout = timeoutMillis.milliseconds
+        timeout = minOf(timeoutMillis, TICKET_WAKE_RECOVERY_INPUT_TIMEOUT_MILLIS).milliseconds
       )
     }
     recordTicketEvent(
@@ -5126,18 +5067,24 @@ class TicketStreamService : Service() {
     val observation = observeFastViviState("fast_public_open:$reason") ?: return null
     val state = observation.state
     return when (state) {
-      TicketViviRecoveryState.TICKET_DETAIL -> {
-        recordTicketEvent(
-          "fast_public_open_visible_proof",
-          "reason=$reason state=${state.name} duration_ms=${observation.durationMillis}"
-        )
-        TicketAutopilotResult(true, state, "fast_open_visible_ticket_detail")
-      }
       TicketViviRecoveryState.UNKNOWN_VIVI,
       TicketViviRecoveryState.BLANK,
       TicketViviRecoveryState.OUTSIDE_VIVI -> {
         recordTicketEvent(
           "fast_public_open_visible_proof_inconclusive",
+          "reason=$reason state=${state.name} duration_ms=${observation.durationMillis}"
+        )
+        null
+      }
+      TicketViviRecoveryState.TICKET_DETAIL,
+      TicketViviRecoveryState.OTHER_VIVI_TAB,
+      TicketViviRecoveryState.TICKET_LIST_WITH_CARD,
+      TicketViviRecoveryState.TICKET_LIST_EMPTY -> {
+        // A visible ViVi page is useful proof that the app is ready, but the
+        // public ticket flow must still use the current rooted hierarchy to
+        // reach the list and tap the nested new-trip registration button.
+        recordTicketEvent(
+          "fast_public_open_visible_proof_deferred",
           "reason=$reason state=${state.name} duration_ms=${observation.durationMillis}"
         )
         null
@@ -5158,17 +5105,75 @@ class TicketStreamService : Service() {
     wakeStartedAtMillis: Long
   ): TicketAutopilotResult {
     val remainingMillis = remainingFastPublicOpenBudgetMillis(wakeStartedAtMillis)
-    if (remainingMillis < TICKET_FAST_PUBLIC_OPEN_MIN_ROOT_PROOF_TIMEOUT_MILLIS) {
+    val focusedForExtendedListRecovery = if (
+      remainingMillis < TICKET_FAST_PUBLIC_OPEN_MIN_ROOT_PROOF_TIMEOUT_MILLIS
+    ) {
+      viviFocusedForFastPublicOpen("root_proof:$reason")
+    } else {
+      true
+    }
+    if (
+      remainingMillis < TICKET_FAST_PUBLIC_OPEN_MIN_ROOT_PROOF_TIMEOUT_MILLIS &&
+      !focusedForExtendedListRecovery
+    ) {
       recordTicketEvent(
         "fast_public_open_root_proof_skipped",
         "reason=$reason remaining_ms=$remainingMillis"
       )
       return TicketAutopilotResult(false, TicketViviRecoveryState.UNKNOWN_VIVI, "fast_public_open_budget_exhausted")
     }
-    val timeoutMillis = minOf(TICKET_FAST_PUBLIC_OPEN_ROOT_PROOF_TIMEOUT_MILLIS, remainingMillis)
+    val timeoutMillis = TICKET_FAST_PUBLIC_OPEN_ROOT_PROOF_TIMEOUT_MILLIS
     recordTicketEvent("fast_public_open_root_proof", "reason=$reason timeout_ms=$timeoutMillis")
-    val observation = observeRootViviStateForWake("fast_open_root:$reason", timeoutMillis = timeoutMillis)
-    val state = observation.state
+    var observation = observeRootViviStateForWake("fast_open_root:$reason", timeoutMillis = timeoutMillis)
+    var state = observation.state
+    if (state == TicketViviRecoveryState.BLANK || state == TicketViviRecoveryState.UNKNOWN_VIVI) {
+      val focusedVivi = viviFocusedForFastPublicOpen("root_settle:$reason")
+      val settleDeadlineMillis = SystemClock.elapsedRealtime() + TICKET_FAST_PUBLIC_OPEN_LIST_RECOVERY_BUDGET_MILLIS
+      while (
+        focusedVivi &&
+          (state == TicketViviRecoveryState.BLANK || state == TicketViviRecoveryState.UNKNOWN_VIVI) &&
+          SystemClock.elapsedRealtime() < settleDeadlineMillis
+      ) {
+        val settleRemainingMillis = (settleDeadlineMillis - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+        delay(minOf(250L, settleRemainingMillis).coerceAtLeast(1L))
+        val settleTimeoutMillis = minOf(
+          TICKET_FAST_PUBLIC_OPEN_ROOT_PROOF_TIMEOUT_MILLIS,
+          (settleDeadlineMillis - SystemClock.elapsedRealtime()).coerceAtLeast(1L)
+        )
+        observation = observeRootViviStateForWake(
+          "fast_open_root_settle:$reason",
+          timeoutMillis = settleTimeoutMillis
+        )
+        state = observation.state
+      }
+    }
+    if (
+      state == TicketViviRecoveryState.OTHER_VIVI_TAB ||
+        state == TicketViviRecoveryState.TICKET_LIST_WITH_CARD ||
+        state == TicketViviRecoveryState.TICKET_LIST_EMPTY ||
+        state == TicketViviRecoveryState.TICKET_DETAIL
+    ) {
+      recordTicketEvent(
+        "fast_public_open_ticket_list_recovery",
+        "reason=$reason initial_state=${state.name} budget_ms=$TICKET_FAST_PUBLIC_OPEN_LIST_RECOVERY_BUDGET_MILLIS"
+      )
+      val listRecoveryStartedAtMillis = SystemClock.elapsedRealtime()
+      val listRecovery = observeTicketDetailForWakeWithRoot(
+        reason = "fast_open_ticket_list:$reason",
+        wakeStartedAtMillis = listRecoveryStartedAtMillis,
+        budgetMillis = TICKET_FAST_PUBLIC_OPEN_LIST_RECOVERY_BUDGET_MILLIS,
+        maxRecoveryActions = 6,
+        recoveryActionRepeatCooldownMillis = 1_500L,
+        ticketCardSelectionGraceMillis = 0L,
+        extendBudgetAfterRecoveryAction = true,
+        requireNewTicketRegistration = true
+      )
+      return if (listRecovery.success) {
+        TicketAutopilotResult(true, TicketViviRecoveryState.TICKET_DETAIL, "fast_open_ticket_list_recovered")
+      } else {
+        TicketAutopilotResult(false, listRecovery.state, "fast_open_ticket_list_recovery_${listRecovery.step}")
+      }
+    }
     return if (state == TicketViviRecoveryState.TICKET_DETAIL && !observation.hierarchy.isNullOrBlank()) {
       TicketAutopilotResult(true, state, "fast_open_root_ticket_detail")
     } else {
@@ -5299,23 +5304,19 @@ class TicketStreamService : Service() {
     reason: String,
     wakeStartedAtMillis: Long
   ): TicketAutopilotResult {
-    var result = fastWakeReadyFromRecentTicketDetail(reason, wakeStartedAtMillis)
-    val launchedViviForWake = result == null && !viviFocusedForFastPublicOpen(reason)
+    var result: TicketAutopilotResult? = null
+    val launchedViviForWake = !viviFocusedForFastPublicOpen(reason)
     if (launchedViviForWake) {
       val launchBudgetMillis = remainingFastPublicOpenBudgetMillis(wakeStartedAtMillis)
       if (launchBudgetMillis > 0L) {
         val launchTimeoutMillis = minOf(TICKET_WAKE_LAUNCH_TIMEOUT_MILLIS, launchBudgetMillis)
         recordTicketEvent("fast_public_open_launch_once", "reason=$reason timeout_ms=$launchTimeoutMillis")
         launchViviForWake(reason, timeoutMillis = launchTimeoutMillis)
-        if (recentTicketDetailMemoryAvailableForFastWake()) {
-          result = fastWakeReadyFromRecentTicketDetailAfterLaunch(
-            reason,
-            wakeStartedAtMillis,
-            budgetMillis = TICKET_FAST_PUBLIC_OPEN_BUDGET_MILLIS
-          )
-        } else {
-          recordTicketEvent("fast_public_open_post_launch_memory_skipped", reason)
-        }
+        // A cold launch can restore ViVi to a different route (including the
+        // updated ticket list). Do not treat the previous in-memory detail
+        // observation as proof after launching the app; the rooted hierarchy
+        // must settle and drive the current list/tab/button flow instead.
+        recordTicketEvent("fast_public_open_post_launch_memory_skipped", "reason=$reason cold_launch=true")
       } else {
         recordTicketEvent("fast_public_open_launch_skipped", "reason=$reason remaining_ms=$launchBudgetMillis")
       }
@@ -8262,21 +8263,55 @@ class TicketStreamService : Service() {
     )
   }
 
-  private fun markerFirstControlCodeFrameWatermarkForBrowser(
+  private suspend fun markerFirstControlCodeFrameWatermarkForBrowser(
     reason: String,
     phases: MutableMap<String, Long>,
     requestStartedAtMillis: Long
   ): Pair<Long, Long> {
-    rootHardwareH264CaptureEngine.requestControlCodeRequestVisualProbe(
-      "control_code_browser_marker"
+    // The generated proof above is a rooted visual proof, but the old marker was published
+    // against the current stream counter immediately. That let the browser receive a valid
+    // marker before the next H.264 frame had actually carried the generated surface. Wait for a
+    // fresh generated probe first, then watermark the following frame. This keeps the browser
+    // capture proof visual and prevents the phone from cleaning the result before it can freeze.
+    var markerProbe: TicketControlCodeVisualProbe? = null
+    val markerWaitStartedAtMillis = SystemClock.elapsedRealtime()
+    for (attempt in 1..CONTROL_CODE_BROWSER_MARKER_PROBE_ATTEMPTS) {
+      val probeStartedAtMillis = SystemClock.elapsedRealtime()
+      val probeId = rootHardwareH264CaptureEngine.requestControlCodeRequestVisualProbe(
+        "control_code_browser_marker"
+      )
+      markerProbe = probeId?.let {
+        waitForFreshControlCodeVisualProbe(
+          visualProbeStartedAtMillis = probeStartedAtMillis,
+          expectedProbeId = it,
+          timeoutMillis = CONTROL_CODE_BROWSER_MARKER_PROBE_WAIT_MILLIS
+        )
+      }
+      if (markerProbe?.result == TicketControlCodeVisualClassifier.GENERATED) {
+        break
+      }
+      if (attempt < CONTROL_CODE_BROWSER_MARKER_PROBE_ATTEMPTS) {
+        delay(CONTROL_CODE_VISUAL_STATE_POLL_MILLIS)
+      }
+    }
+    val markerProbeState = markerProbe?.result ?: "probe_unavailable"
+    val markerGeneratedFrameConfirmed = markerProbeState == TicketControlCodeVisualClassifier.GENERATED
+    phases["wait_result_browser_frame"] =
+      (SystemClock.elapsedRealtime() - markerWaitStartedAtMillis).coerceAtLeast(0L)
+    recordTicketEvent(
+      if (markerGeneratedFrameConfirmed) {
+        "control_code_request_result_marker_visual_ready"
+      } else {
+        "control_code_request_result_marker_visual_unconfirmed"
+      },
+      "state=$markerProbeState probe_id=${markerProbe?.probeId ?: 0L} attempts=$CONTROL_CODE_BROWSER_MARKER_PROBE_ATTEMPTS"
     )
     val watermark = requestFreshControlCodeFrameWatermark(reason)
-    phases["wait_result_browser_frame"] = 0L
     markControlCodeRequestPhase(phases, "result_marker_frame_requested", requestStartedAtMillis)
     markControlCodeRequestPhase(phases, "result_marker_frame_ready", requestStartedAtMillis)
     recordTicketEvent(
       "control_code_request_result_marker_ready",
-      "epoch=${watermark.first} min_sequence=${watermark.second} reason=$reason"
+      "epoch=${watermark.first} min_sequence=${watermark.second} reason=$reason visual_confirmed=$markerGeneratedFrameConfirmed"
     )
     return watermark
   }
@@ -8794,7 +8829,39 @@ class TicketStreamService : Service() {
     }
     rememberControlCodeSurface(TicketViviRecoveryState.CONTROL_CODE_RESULT)
 
-    val action = TicketViviPageEnforcer.controlCodeExitCloseActionForHierarchy(generatedHierarchy)
+    // The browser proof uses a synthetic marker hierarchy so it never carries phone UI
+    // details across the private boundary.  Refresh the real phone hierarchy only for the
+    // local close tap: the ViVi result cross can move while the generated frame is settling,
+    // and the old fixed geometry fallback may otherwise hit the stale row.
+    val closeHierarchy = if (generatedHierarchy == CONTROL_CODE_MARKER_RESULT_HIERARCHY) {
+      controlExitHierarchy().orEmpty()
+    } else {
+      generatedHierarchy
+    }
+    val closeHierarchyState = closeHierarchy
+      .takeIf(String::isNotBlank)
+      ?.let(TicketViviPageEnforcer::classifyForRecovery)
+      ?: TicketViviRecoveryState.UNKNOWN_VIVI
+    recordTicketEvent(
+      "control_code_fast_cleanup_close_target_refreshed",
+      "state=${closeHierarchyState.name} source=${if (generatedHierarchy == CONTROL_CODE_MARKER_RESULT_HIERARCHY) "root_hierarchy" else "root_result"}"
+    )
+    if (generatedHierarchy == CONTROL_CODE_MARKER_RESULT_HIERARCHY && closeHierarchyState == TicketViviRecoveryState.TICKET_DETAIL) {
+      recordTicketEvent("control_code_fast_cleanup_close_skipped", "refreshed_state=ticket_detail")
+      return FastControlCodeCleanupStart(
+        startedAtMillis = startedAtMillis,
+        closeAction = "none",
+        action = null,
+        closeSucceeded = true,
+        fallbackState = null
+      )
+    }
+    val actionHierarchy = if (closeHierarchyState == TicketViviRecoveryState.CONTROL_CODE_RESULT) {
+      closeHierarchy
+    } else {
+      generatedHierarchy
+    }
+    val action = TicketViviPageEnforcer.controlCodeExitCloseActionForHierarchy(actionHierarchy)
       ?: controlCodeResultGeometryCloseAction()
     val closeSucceeded = sendFastGeneratedResultCloseTap(action, phases, requestStartedAtMillis, "control_code_fast_cleanup_close")
     if (closeSucceeded) {
@@ -9628,6 +9695,20 @@ class TicketStreamService : Service() {
     return try {
       val timeout = CONTROL_CODE_FAST_CLOSE_COMMAND_TIMEOUT_MILLIS.milliseconds
       controlSurfaceCloseRootExecutor.run(command, timeout)
+        .also { recordInputCommandResult(reason, it) }
+    } finally {
+      PhoneAutomationServiceBridge.markNonTouchInput("ticket:$reason:complete")
+    }
+  }
+
+  private suspend fun runFastRecoveryInput(
+    command: String,
+    reason: String,
+    timeout: Duration = TICKET_WAKE_RECOVERY_INPUT_TIMEOUT_MILLIS.milliseconds
+  ): RootResult {
+    PhoneAutomationServiceBridge.markNonTouchInput("ticket:$reason")
+    return try {
+      recoveryInputRootExecutor.run(command, timeout)
         .also { recordInputCommandResult(reason, it) }
     } finally {
       PhoneAutomationServiceBridge.markNonTouchInput("ticket:$reason:complete")
@@ -10627,7 +10708,8 @@ class TicketStreamService : Service() {
     private const val VIDEO_CLIENT_SLOW_CLOSE_MILLIS = 250L
     private const val TICKET_WAKE_BUDGET_MILLIS = 3_000L
     private const val TICKET_FAST_PUBLIC_OPEN_BUDGET_MILLIS = 5_000L
-    private const val TICKET_FAST_PUBLIC_OPEN_ROOT_PROOF_TIMEOUT_MILLIS = 2_500L
+    private const val TICKET_FAST_PUBLIC_OPEN_LIST_RECOVERY_BUDGET_MILLIS = 20_000L
+    private const val TICKET_FAST_PUBLIC_OPEN_ROOT_PROOF_TIMEOUT_MILLIS = 6_000L
     private const val TICKET_FAST_PUBLIC_OPEN_MIN_ROOT_PROOF_TIMEOUT_MILLIS = 1_000L
     private const val TICKET_FAST_PUBLIC_OPEN_VISUAL_PROOF_MIN_REMAINING_MILLIS = 600L
     private const val TICKET_FAST_PUBLIC_OPEN_VISUAL_PROOF_POLL_MILLIS = 40L
@@ -10636,6 +10718,7 @@ class TicketStreamService : Service() {
     private const val TICKET_WAKE_RECOVERY_BUDGET_MILLIS = 60_000L
     private const val TICKET_WAKE_RECOVERY_MAX_ACTIONS = 4
     private const val TICKET_WAKE_RECOVERY_MIN_ACTION_TIMEOUT_MILLIS = 4_000L
+    private const val TICKET_WAKE_RECOVERY_INPUT_TIMEOUT_MILLIS = 2_000L
     private const val TICKET_RS_MONTHLY_RETURN_BUDGET_MILLIS = 45_000L
     private const val TICKET_RS_MONTHLY_RETURN_MAX_RECOVERY_ACTIONS = 6
     private const val TICKET_RS_MONTHLY_IDLE_CLEANUP_DELAY_MILLIS = 2_500L
@@ -10656,10 +10739,7 @@ class TicketStreamService : Service() {
     private const val TICKET_WAKE_FAST_POST_LAUNCH_TIMEOUT_MILLIS = 8_000L
     private const val TICKET_WAKE_FAST_ROOT_DUMP_TIMEOUT_MILLIS = 8_000L
     private const val TICKET_WAKE_RECOVERY_ACTION_SETTLE_MILLIS = 450L
-    private const val TICKET_WAKE_POST_LAUNCH_FAST_READY_TIMEOUT_MILLIS = 1_400L
-    private const val TICKET_WAKE_POST_LAUNCH_FAST_READY_POLL_MILLIS = 120L
     private const val TICKET_WAKE_MEMORY_TICKET_DETAIL_MAX_AGE_MILLIS = 10 * 60_000L
-    private const val TICKET_WAKE_FOCUSED_TICKET_DETAIL_FAST_READY_MAX_AGE_MILLIS = 24 * 60 * 60_000L
     private const val TICKET_WAKE_GUARD_GRACE_MILLIS = 1_000L
     private const val TICKET_WAKE_FAST_POLL_MILLIS = 100L
     private const val NON_TOUCH_SCRIPT_REASSERT_INTERVAL_MILLIS = 250L
@@ -10685,7 +10765,6 @@ class TicketStreamService : Service() {
     private const val FOREGROUND_GUARD_RECENT_TICKET_DETAIL_SKIP_MAX_AGE_MILLIS = 3_000L
     private const val ACTIVE_GUARD_RECOVERY_SESSION_RETRY_DELAY_MILLIS = 650L
     private const val ACTIVE_GUARD_RECOVERY_SESSION_RETRY_COOLDOWN_MILLIS = 3_000L
-    private const val TICKET_WAKE_RECENT_DETAIL_FAST_READY_MAX_AGE_MILLIS = TICKET_WAKE_MEMORY_TICKET_DETAIL_MAX_AGE_MILLIS
     private const val TICKET_SCREEN_WAKE_HOLD_MILLIS = 30_000L
     private const val TICKET_SCREEN_WAKE_REQUEST_COOLDOWN_MILLIS = 2_000L
     private const val VIVI_LOGIN_SECRET_FILE = "/data/local/pixel-stack/conf/apps/ticket-screen-vivi-login.env"
@@ -10730,6 +10809,8 @@ class TicketStreamService : Service() {
     private const val CONTROL_CODE_VISUAL_STATE_PROBE_WAIT_MILLIS = 250L
     private const val CONTROL_CODE_VISUAL_STATE_POLL_MILLIS = 40L
     private const val CONTROL_CODE_VISUAL_STATE_RETRY_MILLIS = 50L
+    private const val CONTROL_CODE_BROWSER_MARKER_PROBE_ATTEMPTS = 2
+    private const val CONTROL_CODE_BROWSER_MARKER_PROBE_WAIT_MILLIS = 650L
     private const val CONTROL_CODE_SUBMIT_VISUAL_REQUIRED_SAMPLES = 2
     private const val CONTROL_CODE_SUBMIT_VISUAL_MAX_SAMPLES = 4
     private const val CONTROL_CODE_SUBMIT_VISUAL_PROBE_WAIT_MILLIS = 350L
@@ -10739,8 +10820,8 @@ class TicketStreamService : Service() {
     private const val CONTROL_CODE_ROOT_TRANSACTION_TIMEOUT_MILLIS = 4_000L
     private const val CONTROL_CODE_ROOT_SUBMIT_TIMEOUT_MILLIS = 2_500L
     private const val CONTROL_CODE_FAST_POLL_MILLIS = 90L
-    private const val CONTROL_CODE_FAST_BUTTON_X_FRACTION = 0.23f
-    private const val CONTROL_CODE_FAST_BUTTON_Y_FRACTION = 0.136f
+    private const val CONTROL_CODE_FAST_BUTTON_X_FRACTION = 0.203f
+    private const val CONTROL_CODE_FAST_BUTTON_Y_FRACTION = 0.110f
     private const val CONTROL_CODE_FAST_POPUP_INPUT_X_FRACTION = 0.50f
     private const val CONTROL_CODE_FAST_POPUP_INPUT_Y_FRACTION = 0.512f
     private const val CONTROL_CODE_POPUP_TRANSACTION_SUBMIT_X_FRACTION = 0.738f
@@ -10774,10 +10855,10 @@ class TicketStreamService : Service() {
     private const val CACHED_FOREGROUND_MAX_AGE_MILLIS = 2_000L
     private const val FOREGROUND_RECOVERY_CONFIRMATION_COUNT = 2
     private const val FOREGROUND_RECOVERY_COOLDOWN_MILLIS = 6_000L
-    private const val VIVI_CONTROL_CODE_MIN_X_FRACTION = 0.04f
-    private const val VIVI_CONTROL_CODE_MAX_X_FRACTION = 0.45f
-    private const val VIVI_CONTROL_CODE_MIN_Y_FRACTION = 0.10f
-    private const val VIVI_CONTROL_CODE_MAX_Y_FRACTION = 0.18f
+    private const val VIVI_CONTROL_CODE_MIN_X_FRACTION = 0.117f
+    private const val VIVI_CONTROL_CODE_MAX_X_FRACTION = 0.289f
+    private const val VIVI_CONTROL_CODE_MIN_Y_FRACTION = 0.095f
+    private const val VIVI_CONTROL_CODE_MAX_Y_FRACTION = 0.125f
     private const val DIM_DISPLAY_PERCENT = 1.0f
     private const val MAX_DISPLAY_PERCENT = 99.0f
     private const val DIM_LEGACY_BRIGHTNESS_VALUE = 1

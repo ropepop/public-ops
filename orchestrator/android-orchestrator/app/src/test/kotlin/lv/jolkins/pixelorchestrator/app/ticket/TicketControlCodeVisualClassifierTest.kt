@@ -42,6 +42,49 @@ class TicketControlCodeVisualClassifierTest {
   }
 
   @Test
+  fun shiftedMutedGeneratedRowUnderAztecIsRecognized() {
+    val frame = rawTicketFrame()
+    frame.fill(left = 7, top = 32, right = 41, bottom = 37, color = SHIFTED_RESULT_DARK)
+    frame.fill(left = 23, top = 34, right = 27, bottom = 35, color = SHIFTED_RESULT_TEXT)
+    frame.fill(left = 36, top = 33, right = 40, bottom = 35, color = SHIFTED_RESULT_TEXT)
+
+    assertEquals(TicketControlCodeVisualClassifier.GENERATED, classify(frame))
+    assertEquals(TicketControlCodeVisualClassifier.GENERATED, classifyForCleanup(frame))
+  }
+
+  @Test
+  fun generatedResultMovedUpFromPreviousBandIsRecognized() {
+    val frame = rawTicketFrame()
+    frame.fill(left = 7, top = 27, right = 41, bottom = 31, color = RESULT_DARK)
+    frame[24, 28] = LIGHT
+    frame[25, 28] = LIGHT
+    frame[36, 29] = LIGHT
+    frame[37, 29] = LIGHT
+
+    assertEquals(TicketControlCodeVisualClassifier.GENERATED, classify(frame))
+    assertEquals(TicketControlCodeVisualClassifier.GENERATED, classifyForCleanup(frame))
+  }
+
+  @Test
+  fun currentTicketHeaderWithMovedGeneratedRowIsRecognized() {
+    val frame = SanitizedFrame()
+    frame.fill(left = 0, top = 0, right = 48, bottom = 10, color = RED)
+    for (y in 10 until 26) {
+      for (x in 8 until 40) {
+        frame[x, y] = if ((x + y) % 2 == 0) DARK else LIGHT
+      }
+    }
+    frame.fill(left = 7, top = 27, right = 41, bottom = 31, color = RESULT_DARK)
+    frame[24, 28] = LIGHT
+    frame[25, 28] = LIGHT
+    frame[36, 29] = LIGHT
+    frame[37, 29] = LIGHT
+
+    assertEquals(TicketControlCodeVisualClassifier.GENERATED, classify(frame))
+    assertEquals(TicketControlCodeVisualClassifier.GENERATED, classifyForCleanup(frame))
+  }
+
+  @Test
   fun normalPopupWinsOverRawTicketBehindDialog() {
     val frame = rawTicketFrame()
     frame.fill(left = 8, top = 30, right = 40, bottom = 45, color = LIGHT)
@@ -341,6 +384,8 @@ class TicketControlCodeVisualClassifierTest {
     val LIVE_DIGIT_STROKE_75 = rgb(75, 75, 75)
     val RED = rgb(190, 45, 35)
     val RESULT_DARK = rgb(52, 52, 52)
+    val SHIFTED_RESULT_DARK = rgb(72, 72, 72)
+    val SHIFTED_RESULT_TEXT = rgb(190, 190, 190)
 
     fun rgb(red: Int, green: Int, blue: Int): Int =
       (0xff shl 24) or (red shl 16) or (green shl 8) or blue

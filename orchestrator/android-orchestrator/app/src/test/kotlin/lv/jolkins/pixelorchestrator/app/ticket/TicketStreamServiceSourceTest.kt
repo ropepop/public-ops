@@ -383,7 +383,10 @@ class TicketStreamServiceSourceTest {
     val begin = body(service, "private suspend fun beginGeneratedControlCodeResultFastClose", "private suspend fun finishGeneratedControlCodeResultFastCleanup")
     val send = body(service, "private suspend fun sendFastGeneratedResultCloseTap", "private fun controlCodeResultGeometryCloseAction")
     val oneShot = body(service, "private suspend fun runFastOneShotControlSurfaceCloseInput", "private suspend fun runFastNonTouchWakeScript")
-    assertTrue(begin.contains("TicketViviPageEnforcer.controlCodeExitCloseActionForHierarchy(generatedHierarchy)"))
+    assertTrue(begin.contains("val closeHierarchy = if (generatedHierarchy == CONTROL_CODE_MARKER_RESULT_HIERARCHY)"))
+    assertTrue(begin.contains("controlExitHierarchy().orEmpty()"))
+    assertTrue(begin.contains("val actionHierarchy = if (closeHierarchyState == TicketViviRecoveryState.CONTROL_CODE_RESULT)"))
+    assertTrue(begin.contains("TicketViviPageEnforcer.controlCodeExitCloseActionForHierarchy(actionHierarchy)"))
     assertTrue(begin.contains("?: controlCodeResultGeometryCloseAction()"))
     assertTrue(begin.indexOf("controlCodeExitCloseActionForHierarchy") < begin.indexOf("controlCodeResultGeometryCloseAction"))
     assertTrue(send.contains("input tap ${'$'}{action.x} ${'$'}{action.y}"))
@@ -570,8 +573,19 @@ class TicketStreamServiceSourceTest {
   fun coldOpenHasExplicitFiveSecondPublicBudget() {
     assertTrue(service.contains("TICKET_FAST_PUBLIC_OPEN_BUDGET_MILLIS = 5_000L"))
     assertTrue(service.contains("remainingFastPublicOpenBudgetMillis"))
-    assertTrue(service.contains("fastWakeReadyFromRecentTicketDetail"))
     assertTrue(service.contains("prepareViviForRootHardwareH264FastOpen"))
+    assertTrue(service.contains("requireNewTicketRegistration = true"))
+    assertTrue(service.contains("ticketDetailReturnToListActionForHierarchy"))
+    assertTrue(service.contains("val listRecoveryStartedAtMillis = SystemClock.elapsedRealtime()"))
+    assertFalse(service.contains("fastWakeReadyFromRecentTicketDetail(reason, wakeStartedAtMillis)"))
+  }
+
+  @Test
+  fun publicOpenAndRootWakeNavigationTelemetryIsPublished() {
+    val allowlist = body(service, "private fun shouldPublishTicketTraceEvent", "private fun safeErrorDetail")
+    assertTrue(allowlist.contains("event.startsWith(\"wake_\")"))
+    assertTrue(allowlist.contains("event.startsWith(\"fast_public_open_\")"))
+    assertTrue(allowlist.contains("event == \"root_readiness\""))
   }
 
   @Test
@@ -692,6 +706,8 @@ class TicketStreamServiceSourceTest {
     assertFalse(reselectCommandPolicy.contains("commandType == \"prepare_control_code\""))
     assertTrue(cycle.contains("TicketLatestTicketReselectPreemptionPolicy.shouldYieldFor(it.commandType)"))
     assertTrue(spacetimeWorker.contains("\"prepare_control_code\" -> 9"))
+    assertTrue(cycle.contains("command.commandType == \"prepare_control_code\" && controlCodeWorkStartedThisCycle"))
+    assertFalse(cycle.contains("command.commandType == \"prepare_control_code\" &&\n        (controlCodeWorkStartedThisCycle || service.ticketSpacetimeControlCodeRequestActive())"))
     assertTrue(deferredCheck >= 0)
     assertTrue(deferredReport > deferredCheck)
     assertTrue(deferredBreak > deferredReport)
@@ -807,10 +823,20 @@ class TicketStreamServiceSourceTest {
     assertTrue(observe.contains("actionRemainingMillis"))
     assertTrue(observe.contains("actionSucceeded || recoveryActionRepeatCooldownMillis > 0L"))
     assertTrue(observe.contains("timeoutMillis = minOf(NON_TOUCH_ROOT_COMMAND_TIMEOUT_MILLIS, actionRemainingMillis)"))
-    assertTrue(attempt.contains("timeout = timeoutMillis.milliseconds"))
+    assertTrue(attempt.contains("runFastRecoveryInput("))
+    assertTrue(attempt.contains("minOf(timeoutMillis, TICKET_WAKE_RECOVERY_INPUT_TIMEOUT_MILLIS).milliseconds"))
     assertTrue(input.contains("timeout: Duration = NON_TOUCH_ROOT_COMMAND_TIMEOUT_MILLIS.milliseconds"))
     assertTrue(input.contains("val commandTimeout = (timeout - postMillis.milliseconds).coerceAtLeast(250.milliseconds)"))
     assertTrue(input.contains("commandTimeout = commandTimeout"))
+  }
+
+  @Test
+  fun recoveryTapsUseAnIndependentShortLivedRootLane() {
+    val recovery = body(service, "private suspend fun runFastRecoveryInput", "private suspend fun runFastNonTouchWakeScript")
+    assertTrue(service.contains("private val recoveryInputRootExecutor = SuRootExecutor()"))
+    assertTrue(recovery.contains("recoveryInputRootExecutor.run(command, timeout)"))
+    assertTrue(recovery.contains("TICKET_WAKE_RECOVERY_INPUT_TIMEOUT_MILLIS.milliseconds"))
+    assertFalse(recovery.contains("wrapNonTouchPanelSleepClamp("))
   }
 
   @Test

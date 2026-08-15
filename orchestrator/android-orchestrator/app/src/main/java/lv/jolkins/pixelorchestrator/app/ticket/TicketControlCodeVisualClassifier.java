@@ -20,6 +20,21 @@ public final class TicketControlCodeVisualClassifier {
   public static final String RAW_TICKET = "raw_ticket";
   public static final String UNKNOWN = "unknown";
 
+  // The result strip sits immediately below the Aztec graphic. ViVi has moved it by a few
+  // pixels across recent app releases, so keep the probe tied to the lower ticket body rather
+  // than one absolute four-row band. These are sanitized-probe coordinates, not device pixels.
+  // The current ViVi release places the strip one to two probe rows higher than the previous
+  // layout. Start above both positions so the phone can publish a marker for the fresh H.264
+  // frame instead of cleaning the generated surface while the browser is still waiting.
+  private static final int RESULT_CHIP_SCAN_START_TOP = 20;
+  private static final int RESULT_CHIP_SCAN_END_TOP = 42;
+  private static final int RESULT_CHIP_HEIGHT = 5;
+  // The current strip is three sampled rows high; its middle row is softened by the display
+  // scale and lands at roughly 25 dark cells instead of the old 29-cell full row.
+  private static final int RESULT_CHIP_MIN_DARK_ROW_PIXELS = 22;
+  private static final int RESULT_CHIP_DARK_LUMINANCE = 100;
+  private static final int RESULT_CHIP_LIGHT_LUMINANCE = 145;
+
   private TicketControlCodeVisualClassifier() {}
 
   public static String classify(int[] pixels) {
@@ -347,17 +362,67 @@ public final class TicketControlCodeVisualClassifier {
 
   private static boolean frameHasGeneratedControlCodeResultChip(int[] pixels) {
     if (!frameHasTicketDetailBase(pixels)) return false;
-    VisualStats chip = visualStats(pixels, 7, 36, SAMPLE_WIDTH - 7, 40);
-    int chipRows = 0;
-    for (int y = 36; y < 40; y++) {
+    int chipTop = findGeneratedControlCodeResultChipTop(pixels);
+    if (chipTop < 0) return false;
+    VisualStats chip = visualStats(
+      pixels,
+      SAMPLE_WIDTH,
+      SAMPLE_HEIGHT,
+      7,
+      chipTop,
+      SAMPLE_WIDTH - 7,
+      chipTop + RESULT_CHIP_HEIGHT,
+      RESULT_CHIP_DARK_LUMINANCE,
+      RESULT_CHIP_LIGHT_LUMINANCE
+    );
+    int chipRows = generatedChipDarkRows(pixels, chipTop);
+    return chip.darkRatio >= 0.50 && chip.lightRatio >= 0.01 &&
+      chip.lightRatio <= 0.48 && chip.contrast >= 20.0 && chipRows >= 3;
+  }
+
+  private static int findGeneratedControlCodeResultChipTop(int[] pixels) {
+    int bestTop = -1;
+    int bestScore = Integer.MIN_VALUE;
+    for (int top = RESULT_CHIP_SCAN_START_TOP;
+         top <= RESULT_CHIP_SCAN_END_TOP;
+         top++) {
+      int darkRows = generatedChipDarkRows(pixels, top);
+      if (darkRows < 3) continue;
+      VisualStats chip = visualStats(
+        pixels,
+        SAMPLE_WIDTH,
+        SAMPLE_HEIGHT,
+        7,
+        top,
+        SAMPLE_WIDTH - 7,
+        top + RESULT_CHIP_HEIGHT,
+        RESULT_CHIP_DARK_LUMINANCE,
+        RESULT_CHIP_LIGHT_LUMINANCE
+      );
+      if (chip.darkRatio < 0.50 || chip.lightRatio < 0.01 || chip.lightRatio > 0.48 ||
+          chip.contrast < 20.0) {
+        continue;
+      }
+      int score = darkRows * 100 + (int) Math.round(chip.darkRatio * 50.0) +
+        (int) Math.round(chip.contrast);
+      if (score > bestScore) {
+        bestScore = score;
+        bestTop = top;
+      }
+    }
+    return bestTop;
+  }
+
+  private static int generatedChipDarkRows(int[] pixels, int top) {
+    int darkRows = 0;
+    for (int y = top; y < top + RESULT_CHIP_HEIGHT && y < SAMPLE_HEIGHT; y++) {
       int rowDark = 0;
       for (int x = 7; x < SAMPLE_WIDTH - 7; x++) {
-        if (luminance(pixelAt(pixels, x, y)) <= 80) rowDark++;
+        if (luminance(pixelAt(pixels, x, y)) <= RESULT_CHIP_DARK_LUMINANCE) rowDark++;
       }
-      if (rowDark >= 30) chipRows++;
+      if (rowDark >= RESULT_CHIP_MIN_DARK_ROW_PIXELS) darkRows++;
     }
-    return chip.darkRatio >= 0.58 && chip.lightRatio >= 0.02 &&
-      chip.lightRatio <= 0.42 && chip.contrast >= 25.0 && chipRows >= 3;
+    return darkRows;
   }
 
   private static boolean frameHasRawTicketCodeGraphic(int[] pixels) {
@@ -372,7 +437,9 @@ public final class TicketControlCodeVisualClassifier {
   private static boolean frameHasTicketDetailBase(int[] pixels) {
     VisualStats code = visualStats(pixels, 8, 14, 40, 34);
     return frameHasTicketDetailHeader(pixels) &&
-      code.darkRatio >= 0.14 &&
+      // The current ViVi Aztec is antialiased into a little under 14% dark cells at the
+      // sanitized probe size; retain contrast/light-area checks while allowing that edge.
+      code.darkRatio >= 0.10 &&
       code.lightRatio >= 0.18 &&
       code.contrast >= 45.0;
   }
@@ -380,8 +447,22 @@ public final class TicketControlCodeVisualClassifier {
   private static boolean frameHasTicketDetailHeader(int[] pixels) {
     VisualStats label = visualStats(pixels, 2, 2, 19, 7);
     VisualStats topBand = visualStats(pixels, 0, 0, SAMPLE_WIDTH, 10);
-    int redSamples = 0;
-    int redPixels = 0;
+    int currentRedSamples = 0;
+    int currentRedPixels = 0;
+    int legacyRedSamples = 0;
+    int legacyRedPixels = 0;
+    for (int y = 0; y < 10; y++) {
+      for (int x = 1; x < SAMPLE_WIDTH - 1; x++) {
+        int pixel = pixelAt(pixels, x, y);
+        int red = (pixel >> 16) & 0xff;
+        int green = (pixel >> 8) & 0xff;
+        int blue = pixel & 0xff;
+        if (red >= 135 && red - green >= 25 && red - blue >= 35 && green <= 110 && blue <= 115) {
+          currentRedPixels += 1;
+        }
+        currentRedSamples += 1;
+      }
+    }
     for (int y = 8; y < 15; y++) {
       for (int x = 1; x < SAMPLE_WIDTH - 1; x++) {
         int pixel = pixelAt(pixels, x, y);
@@ -389,20 +470,26 @@ public final class TicketControlCodeVisualClassifier {
         int green = (pixel >> 8) & 0xff;
         int blue = pixel & 0xff;
         if (red >= 135 && red - green >= 25 && red - blue >= 35 && green <= 110 && blue <= 115) {
-          redPixels += 1;
+          legacyRedPixels += 1;
         }
-        redSamples += 1;
+        legacyRedSamples += 1;
       }
     }
-    double redRatio = redSamples == 0 ? 0.0 : redPixels / (double) redSamples;
+    double currentRedRatio = currentRedSamples == 0 ? 0.0 : currentRedPixels / (double) currentRedSamples;
+    double legacyRedRatio = legacyRedSamples == 0 ? 0.0 : legacyRedPixels / (double) legacyRedSamples;
     boolean labelPillVisible = label.mean >= 150.0 &&
       label.lightRatio >= 0.48 &&
       label.darkRatio <= 0.34 &&
       label.contrast <= 115.0;
     boolean ticketHeaderShape = topBand.lightRatio >= 0.10 &&
       topBand.darkRatio >= 0.10 &&
-      redRatio >= 0.24;
-    return labelPillVisible && ticketHeaderShape;
+      legacyRedRatio >= 0.24;
+    // Current ViVi renders the orange ticket header immediately after the stream's top crop;
+    // the old probe expected that band eight rows lower and required a light label pill. Keep
+    // that legacy form, but accept the current red header when the shared ticket code graphic
+    // is present. Popup detection runs first, so this cannot authorize a dialog frame.
+    boolean currentTicketHeaderShape = currentRedRatio >= 0.24;
+    return (labelPillVisible && ticketHeaderShape) || currentTicketHeaderShape;
   }
 
   private static VisualStats visualStats(int[] pixels, int left, int top, int right, int bottom) {
@@ -422,6 +509,20 @@ public final class TicketControlCodeVisualClassifier {
     int right,
     int bottom
   ) {
+    return visualStats(pixels, width, height, left, top, right, bottom, 80, 175);
+  }
+
+  private static VisualStats visualStats(
+    int[] pixels,
+    int width,
+    int height,
+    int left,
+    int top,
+    int right,
+    int bottom,
+    int darkLuminance,
+    int lightLuminance
+  ) {
     int sampled = 0;
     int dark = 0;
     int light = 0;
@@ -432,10 +533,10 @@ public final class TicketControlCodeVisualClassifier {
         int luminance = luminance(pixels[y * width + x]);
         sum += luminance;
         sumSquares += (long) luminance * luminance;
-        if (luminance <= 80) {
+        if (luminance <= darkLuminance) {
           dark += 1;
         }
-        if (luminance >= 175) {
+        if (luminance >= lightLuminance) {
           light += 1;
         }
         sampled += 1;
