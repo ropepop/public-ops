@@ -330,8 +330,20 @@ public final class TicketControlCodeVisualClassifier {
       shiftedDialog.contrast <= 95.0;
     boolean shiftedInputLineVisible = shiftedInputLine.darkRatio >= 0.08 &&
       shiftedInputLine.contrast >= 22.0;
+    VisualStats darkDialog = visualStats(pixels, 4, 26, 44, 43);
+    VisualStats shiftedDarkDialog = visualStats(pixels, 4, 12, 44, 31);
+    boolean darkDialogVisible = darkDialog.mean <= 85.0 &&
+      darkDialog.darkRatio >= 0.65 &&
+      darkDialog.lightRatio <= 0.12 &&
+      darkDialog.contrast <= 90.0;
+    boolean shiftedDarkDialogVisible = shiftedDarkDialog.mean <= 85.0 &&
+      shiftedDarkDialog.darkRatio >= 0.65 &&
+      shiftedDarkDialog.lightRatio <= 0.12 &&
+      shiftedDarkDialog.contrast <= 90.0;
     return (dialogVisible && (frameHasControlCodePopupOrangeOkButton(pixels) || inputLineVisible)) ||
-      (shiftedDialogVisible && (frameHasShiftedControlCodePopupOrangeOkButton(pixels) || shiftedInputLineVisible));
+      (shiftedDialogVisible && (frameHasShiftedControlCodePopupOrangeOkButton(pixels) || shiftedInputLineVisible)) ||
+      (darkDialogVisible && frameHasControlCodePopupBlueButton(pixels, 34, 40)) ||
+      (shiftedDarkDialogVisible && frameHasControlCodePopupBlueButton(pixels, 20, 29));
   }
 
   private static boolean frameHasControlCodePopupOrangeOkButton(int[] pixels) {
@@ -358,6 +370,24 @@ public final class TicketControlCodeVisualClassifier {
       }
     }
     return sampled > 0 && orange / (double) sampled >= 0.08;
+  }
+
+  private static boolean frameHasControlCodePopupBlueButton(int[] pixels, int top, int bottom) {
+    int sampled = 0;
+    int blue = 0;
+    for (int y = top; y < bottom; y++) {
+      for (int x = 4; x < 44; x++) {
+        int pixel = pixelAt(pixels, x, y);
+        int red = (pixel >> 16) & 0xff;
+        int green = (pixel >> 8) & 0xff;
+        int blueChannel = pixel & 0xff;
+        if (blueChannel >= 80 && blueChannel - red >= 35 && blueChannel - green >= 20) {
+          blue += 1;
+        }
+        sampled += 1;
+      }
+    }
+    return sampled > 0 && blue / (double) sampled >= 0.18;
   }
 
   private static boolean frameHasGeneratedControlCodeResultChip(int[] pixels) {

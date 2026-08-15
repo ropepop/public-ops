@@ -360,6 +360,7 @@ class TicketStreamService : Service() {
   @Volatile private var rootH264BlankProbeRecoveries: Long = 0L
   @Volatile private var rootH264BlankProbeFailures: Long = 0L
   @Volatile private var streamWatchdogStage: String = "idle"
+  @Volatile private var controlCodeResultEncoderRefreshActive: Boolean = false
   @Volatile private var lastStreamWatchdogAction: String = "none"
   @Volatile private var lastStreamWatchdogReason: String? = null
   @Volatile private var lastStreamRecoveryResult: String = "none"
@@ -1413,7 +1414,8 @@ class TicketStreamService : Service() {
       budgetMillis = LATEST_TICKET_RESELECT_RECOVERY_BUDGET_MILLIS,
       maxRecoveryActions = LATEST_TICKET_RESELECT_MAX_RECOVERY_ACTIONS,
       recoveryActionRepeatCooldownMillis = LATEST_TICKET_RESELECT_REPEAT_ACTION_COOLDOWN_MILLIS,
-      ticketCardSelectionGraceMillis = LATEST_TICKET_RESELECT_TICKET_CARD_ACTION_GRACE_MILLIS
+      ticketCardSelectionGraceMillis = LATEST_TICKET_RESELECT_TICKET_CARD_ACTION_GRACE_MILLIS,
+      requireNewTicketRegistration = true
     )
     markWakeReadyIfNeeded(recoveryStartedAtMillis, result)
     recordLatestTicketReselectRecoveryTelemetry(result)
@@ -3676,6 +3678,10 @@ class TicketStreamService : Service() {
 
   private fun evaluateStreamWatchdog(trigger: String) {
     if (!streamWatchdogShouldRun()) {
+      return
+    }
+    if (controlCodeResultEncoderRefreshActive) {
+      streamWatchdogStage = "control_code_result_encoder_refresh"
       return
     }
     if (!hardwareFrameBroadcastAllowed || !hardwareCaptureVerified) {
@@ -6270,6 +6276,7 @@ class TicketStreamService : Service() {
     // The request-entry burst can expire while ViVi finishes rendering the generated
     // result. Re-arm the same bounded burst for the browser handoff so the moved result
     // strip reaches the public page promptly without raising the steady-state stream rate.
+    controlCodeResultEncoderRefreshActive = true
     val burstStarted = rootHardwareH264CaptureEngine.startControlCodeRequestBurst(
       "control_code_browser_capture_wait"
     )
@@ -6335,47 +6342,51 @@ class TicketStreamService : Service() {
     phases: MutableMap<String, Long>,
     requestStartedAtMillis: Long
   ): ControlCodeBrowserCaptureAck {
-    val startedAtMillis = SystemClock.elapsedRealtime()
-    val deadlineMillis = startedAtMillis + CONTROL_CODE_BROWSER_CAPTURE_ACK_TIMEOUT_MILLIS
-    markControlCodeRequestPhase(phases, "browser_capture_wait_started", requestStartedAtMillis)
-    while (true) {
-      val nowMillis = SystemClock.elapsedRealtime()
-      val ack = synchronized(controlCodeBrowserCaptureLock) {
-        pendingControlCodeBrowserCaptureAck?.takeIf { it.requestId == requestId }
+    try {
+      val startedAtMillis = SystemClock.elapsedRealtime()
+      val deadlineMillis = startedAtMillis + CONTROL_CODE_BROWSER_CAPTURE_ACK_TIMEOUT_MILLIS
+      markControlCodeRequestPhase(phases, "browser_capture_wait_started", requestStartedAtMillis)
+      while (true) {
+        val nowMillis = SystemClock.elapsedRealtime()
+        val ack = synchronized(controlCodeBrowserCaptureLock) {
+          pendingControlCodeBrowserCaptureAck?.takeIf { it.requestId == requestId }
+        }
+        if (ack != null) {
+          rootHardwareH264CaptureEngine.stopControlCodeRequestBurst("browser_capture_acknowledged")
+          markControlCodeRequestPhase(phases, "capture_burst_stopped", requestStartedAtMillis)
+          phases["capture_burst_duration"] = (nowMillis - requestStartedAtMillis).coerceAtLeast(0L)
+          phases["browser_capture_ack_wait"] = (nowMillis - startedAtMillis).coerceAtLeast(0L)
+          markControlCodeRequestPhase(phases, "browser_capture_ack_received", requestStartedAtMillis)
+          recordTicketEvent(
+            "control_code_browser_capture_accepted",
+            "request=$requestId ok=${ack.ok} reason=${ack.reason} epoch=${ack.frameEpoch} sequence=${ack.frameSequence}"
+          )
+          return ack
+        }
+        if (nowMillis >= deadlineMillis) {
+          val reason = "control_code_browser_capture_ack_timeout"
+          rootHardwareH264CaptureEngine.stopControlCodeRequestBurst(reason)
+          markControlCodeRequestPhase(phases, "capture_burst_stopped", requestStartedAtMillis)
+          phases["capture_burst_duration"] = (nowMillis - requestStartedAtMillis).coerceAtLeast(0L)
+          phases["browser_capture_ack_wait"] = (nowMillis - startedAtMillis).coerceAtLeast(0L)
+          markControlCodeRequestPhase(phases, "browser_capture_ack_timeout", requestStartedAtMillis)
+          lastControlCodeBrowserCaptureReason = reason
+          lastControlCodeBrowserCaptureCompletedAtMillis = nowMillis
+          recordTicketEvent(reason, "request=$requestId")
+          broadcastStatus()
+          return ControlCodeBrowserCaptureAck(
+            requestId = requestId,
+            ok = false,
+            reason = reason,
+            frameEpoch = 0L,
+            frameSequence = 0L,
+            receivedAtMillis = nowMillis
+          )
+        }
+        delay(minOf(CONTROL_CODE_BROWSER_CAPTURE_ACK_POLL_MILLIS, (deadlineMillis - nowMillis).coerceAtLeast(1L)))
       }
-      if (ack != null) {
-        rootHardwareH264CaptureEngine.stopControlCodeRequestBurst("browser_capture_acknowledged")
-        markControlCodeRequestPhase(phases, "capture_burst_stopped", requestStartedAtMillis)
-        phases["capture_burst_duration"] = (nowMillis - requestStartedAtMillis).coerceAtLeast(0L)
-        phases["browser_capture_ack_wait"] = (nowMillis - startedAtMillis).coerceAtLeast(0L)
-        markControlCodeRequestPhase(phases, "browser_capture_ack_received", requestStartedAtMillis)
-        recordTicketEvent(
-          "control_code_browser_capture_accepted",
-          "request=$requestId ok=${ack.ok} reason=${ack.reason} epoch=${ack.frameEpoch} sequence=${ack.frameSequence}"
-        )
-        return ack
-      }
-      if (nowMillis >= deadlineMillis) {
-        val reason = "control_code_browser_capture_ack_timeout"
-        rootHardwareH264CaptureEngine.stopControlCodeRequestBurst(reason)
-        markControlCodeRequestPhase(phases, "capture_burst_stopped", requestStartedAtMillis)
-        phases["capture_burst_duration"] = (nowMillis - requestStartedAtMillis).coerceAtLeast(0L)
-        phases["browser_capture_ack_wait"] = (nowMillis - startedAtMillis).coerceAtLeast(0L)
-        markControlCodeRequestPhase(phases, "browser_capture_ack_timeout", requestStartedAtMillis)
-        lastControlCodeBrowserCaptureReason = reason
-        lastControlCodeBrowserCaptureCompletedAtMillis = nowMillis
-        recordTicketEvent(reason, "request=$requestId")
-        broadcastStatus()
-        return ControlCodeBrowserCaptureAck(
-          requestId = requestId,
-          ok = false,
-          reason = reason,
-          frameEpoch = 0L,
-          frameSequence = 0L,
-          receivedAtMillis = nowMillis
-        )
-      }
-      delay(minOf(CONTROL_CODE_BROWSER_CAPTURE_ACK_POLL_MILLIS, (deadlineMillis - nowMillis).coerceAtLeast(1L)))
+    } finally {
+      controlCodeResultEncoderRefreshActive = false
     }
   }
 
@@ -7634,8 +7645,31 @@ class TicketStreamService : Service() {
     )
   }
 
-  private fun requestFreshControlCodeFrameWatermark(reason: String): Pair<Long, Long> {
-    return requestFreshTicketStateFrameWatermark(reason)
+  private suspend fun requestFreshControlCodeFrameWatermark(reason: String): Pair<Long, Long> {
+    val startedAtMillis = SystemClock.elapsedRealtime()
+    val startingEpoch = streamEpoch
+    val startingSequence = frameSequence
+    requestKeyFrame(reason)
+    val deadlineMillis = startedAtMillis + CONTROL_CODE_BROWSER_MARKER_PROBE_WAIT_MILLIS
+    while (SystemClock.elapsedRealtime() < deadlineMillis) {
+      val currentEpoch = streamEpoch
+      val currentKeyFrameSequence = latestKeyFrameSequence
+      if (
+        currentEpoch > 0L &&
+        currentKeyFrameSequence > 0L &&
+        (currentEpoch != startingEpoch || currentKeyFrameSequence > startingSequence)
+      ) {
+        return currentEpoch to currentKeyFrameSequence
+      }
+      delay(CONTROL_CODE_VISUAL_STATE_POLL_MILLIS)
+    }
+    val fallbackEpoch = streamEpoch
+    val fallbackSequence = latestKeyFrameSequence.takeIf { it > startingSequence } ?: frameSequence
+    recordTicketEvent(
+      "control_code_request_result_marker_frame_wait_timeout",
+      "epoch=$fallbackEpoch sequence=$fallbackSequence start_epoch=$startingEpoch start_sequence=$startingSequence reason=$reason"
+    )
+    return fallbackEpoch to fallbackSequence.coerceAtLeast(1L)
   }
 
   private fun requestFreshTicketStateFrameWatermark(reason: String): Pair<Long, Long> {

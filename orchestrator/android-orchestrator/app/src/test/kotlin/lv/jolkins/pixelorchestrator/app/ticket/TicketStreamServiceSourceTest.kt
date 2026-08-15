@@ -253,7 +253,7 @@ class TicketStreamServiceSourceTest {
   @Test
   fun streamRunsOneFpsIdleAndFourFpsDuringControlDispatch() {
     assertTrue(config.contains("const val ROOT_HARDWARE_H264_STEADY_FPS = 1"))
-    assertTrue(config.contains("const val ROOT_HARDWARE_H264_CONTROL_CODE_REQUEST_FPS = 4"))
+    assertTrue(config.contains("const val ROOT_HARDWARE_H264_CONTROL_CODE_REQUEST_FPS = 8"))
     assertTrue(h264Engine.contains("controlCodeRequestFpsTarget = TicketScreenConfig.ROOT_HARDWARE_H264_CONTROL_CODE_REQUEST_FPS"))
     assertTrue(service.contains("targetFps = TicketScreenConfig.ROOT_HARDWARE_H264_STEADY_FPS"))
   }
@@ -303,6 +303,49 @@ class TicketStreamServiceSourceTest {
   }
 
   @Test
+  fun generatedResultKeepsTheCurrentEncoderEpochAndWaitsForARealKeyframe() {
+    val marker = body(
+      service,
+      "private suspend fun markerFirstControlCodeFrameWatermarkForBrowser",
+      "private suspend fun captureGeneratedControlCodeImageBytes"
+    )
+    val watermark = body(
+      service,
+      "private suspend fun requestFreshControlCodeFrameWatermark",
+      "private suspend fun openControlCodePopupFastForRequest"
+    )
+    assertFalse(marker.contains("refreshRootHardwareH264ForControlCodeResult"))
+    assertTrue(marker.contains("requestFreshControlCodeFrameWatermark(reason)"))
+    assertTrue(watermark.contains("val startingEpoch = streamEpoch"))
+    assertTrue(watermark.contains("val startingSequence = frameSequence"))
+    assertTrue(watermark.contains("requestKeyFrame(reason)"))
+    assertTrue(watermark.contains("currentKeyFrameSequence > startingSequence"))
+    assertTrue(watermark.contains("control_code_request_result_marker_frame_wait_timeout"))
+    assertTrue(service.contains("controlCodeResultEncoderRefreshActive"))
+  }
+
+  @Test
+  fun restartedRootEncoderDropsFramesFromThePreviousProcess() {
+    val stop = body(h264Engine, "private fun stopProcesses()", "private fun consumeCleanStopForFastStart")
+    assertTrue(h264Engine.contains("private val captureGeneration = AtomicLong(0L)"))
+    assertTrue(h264Engine.contains("val parserGeneration = captureGeneration.incrementAndGet()"))
+    assertTrue(h264Engine.contains("if (parserGeneration == captureGeneration.get())"))
+    assertTrue(stop.contains("captureGeneration.incrementAndGet()"))
+  }
+
+  @Test
+  fun rootEncoderKeepsHardwareCaptureAliveUntilInputIsDrained() {
+    val loop = body(h264Main, "while (frames <= 0 || sent < frames)", "encoder.signalEndOfInputStream()")
+    val draw = loop.indexOf("drawBitmap(inputSurface")
+    val drain = loop.indexOf("int drained = drainEncoder")
+    val close = loop.indexOf("source.close()")
+    assertTrue(draw >= 0)
+    assertTrue(drain > draw)
+    assertTrue(close > drain)
+    assertTrue(loop.contains("hardware-backed capture result alive until this frame's encoder drain"))
+  }
+
+  @Test
   fun browserCaptureAckIsScopedToTheActiveRequestAndCandidateFrame() {
     val receive = body(service, "private fun handleControlCodeBrowserCapture", "private suspend fun waitForControlCodeBrowserCapture")
     val wait = body(service, "private suspend fun waitForControlCodeBrowserCapture", "private suspend fun ensureTicketSessionForControlCodeRequest")
@@ -310,11 +353,13 @@ class TicketStreamServiceSourceTest {
     assertTrue(receive.contains("frameEpoch = frameEpoch"))
     assertTrue(receive.contains("frameSequence = frameSequence"))
     assertTrue(wait.contains("pendingControlCodeBrowserCaptureAck?.takeIf { it.requestId == requestId }"))
+    assertTrue(service.contains("controlCodeResultEncoderRefreshActive = true"))
+    assertTrue(wait.contains("controlCodeResultEncoderRefreshActive = false"))
   }
 
   @Test
   fun immediatePathOpensWithRootTapBeforeRegisteringTheKeyboard() {
-    val immediate = body(service, "private suspend fun runImmediateControlCodeOpenTypeSubmitForRequest", "private fun requestFreshControlCodeFrameWatermark")
+    val immediate = body(service, "private suspend fun runImmediateControlCodeOpenTypeSubmitForRequest", "private suspend fun requestFreshControlCodeFrameWatermark")
     val type = body(service, "private suspend fun executeRootControlCodeType", "private suspend fun tapControlCodePointWithoutKeyboard")
     val open = body(service, "private suspend fun openControlCodePopupImmediateForRequest", "private suspend fun openControlCodePopupFromVerifiedStateFastForRequest")
     assertTrue(immediate.contains("openControlCodePopupImmediateForRequest(phases, requestStartedAtMillis)"))
@@ -712,6 +757,7 @@ class TicketStreamServiceSourceTest {
     assertTrue(recovery.contains("wakeStartedAtMillis = observationStartedAtMillis"))
     assertTrue(recovery.contains("recoveryActionRepeatCooldownMillis = LATEST_TICKET_RESELECT_REPEAT_ACTION_COOLDOWN_MILLIS"))
     assertTrue(recovery.contains("ticketCardSelectionGraceMillis = LATEST_TICKET_RESELECT_TICKET_CARD_ACTION_GRACE_MILLIS"))
+    assertTrue(recovery.contains("requireNewTicketRegistration = true"))
     assertTrue(recovery.contains("recordLatestTicketReselectRecoveryTelemetry(result)"))
     assertTrue(observation.contains("TicketLatestTicketReselectRecoveryPolicy.remainingMillis("))
     assertTrue(observation.contains("ticketCardSelectionGraceDeadlineMillis("))

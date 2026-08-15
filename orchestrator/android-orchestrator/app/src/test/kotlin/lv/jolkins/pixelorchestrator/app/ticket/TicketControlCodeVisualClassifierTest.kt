@@ -95,6 +95,16 @@ class TicketControlCodeVisualClassifierTest {
   }
 
   @Test
+  fun currentDarkPopupWinsOverGeneratedResultHeuristics() {
+    val frame = rawTicketFrame()
+    frame.fill(left = 4, top = 26, right = 44, bottom = 43, color = DARK_DIALOG)
+    frame.fill(left = 6, top = 35, right = 43, bottom = 38, color = DARK_BLUE)
+
+    assertEquals(TicketControlCodeVisualClassifier.CONTROL_POPUP, classify(frame))
+    assertEquals(TicketControlCodeVisualClassifier.CONTROL_POPUP, classifyForCleanup(frame))
+  }
+
+  @Test
   fun keyboardShiftedPopupWinsOverRawTicketBehindDialog() {
     val frame = rawTicketFrame()
     frame.fill(left = 8, top = 16, right = 40, bottom = 30, color = LIGHT)
