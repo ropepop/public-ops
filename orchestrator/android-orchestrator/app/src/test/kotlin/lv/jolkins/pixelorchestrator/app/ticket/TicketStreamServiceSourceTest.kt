@@ -550,6 +550,16 @@ class TicketStreamServiceSourceTest {
   }
 
   @Test
+  fun duplicateBrowserCloseCannotReenterControlExitAfterRawCleanup() {
+    val exit = body(service, "private fun scheduleControlExitSoftSettle", "private fun scheduleControlExitCleanup")
+    assertTrue(exit.contains("ticketSessionState == TICKET_SESSION_LIVE"))
+    assertTrue(exit.contains("!controlCodeModeActive"))
+    assertTrue(exit.contains("lastControlCodeSurfaceState == null"))
+    assertTrue(exit.contains("control_exit_already_clean"))
+    assertTrue(exit.indexOf("control_exit_already_clean") < exit.indexOf("updateTicketSessionState(TICKET_SESSION_CONTROL_EXIT"))
+  }
+
+  @Test
   fun nextRequestIsReleasedAndMarkedReadyAfterSuccessfulCleanup() {
     val generate = body(service, "private suspend fun handleGenerateControlCode", "private suspend fun handleGenerateRigasSatiksmeMonthlyTicketQr")
     assertTrue(generate.contains("markControlCodeFastReady(\"cleanup:${'$'}cleanupReason\")"))

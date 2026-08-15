@@ -5966,6 +5966,22 @@ class TicketStreamService : Service() {
   }
 
   private fun scheduleControlExitSoftSettle(reason: String) {
+    if (
+      streamActive &&
+      ticketSessionState == TICKET_SESSION_LIVE &&
+      !controlCodeModeActive &&
+      controlCodeModeEnteredAtMillis == 0L &&
+      lastControlCodeSurfaceState == null &&
+      lastControlExitDirtySurfaceState == null
+    ) {
+      // The phone may already have completed its automatic generated-result
+      // cleanup before the browser's later close acknowledgement arrives.
+      // Treat that acknowledgement as idempotent instead of re-entering the
+      // control-exit state after the raw ticket is already restored.
+      recordTicketEvent("control_exit_already_clean", reason)
+      broadcastStatus()
+      return
+    }
     cancelForegroundGuard()
     postRemoteTapForegroundCheckJob?.cancel()
     cancelTicketRecovery("control_exit:$reason")
