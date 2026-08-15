@@ -109,8 +109,24 @@ class TicketViviPageEnforcerTest {
     assertEquals(540, action?.x)
     assertEquals(1233, action?.y)
     assertEquals("[68,1160][1012,1307]", action?.bounds)
+    assertTrue(TicketViviPageEnforcer.isTicketListWithCardAndRegistrationButton(xml))
     assertEquals("open_fresh_time_ticket_registration_button", TicketViviPageEnforcer.recoveryActionForHierarchy(xml)?.reason)
     assertTrue(TicketViviPageEnforcer.ticketCardSelectionSummaryForHierarchy(xml).contains("target=new_ticket_registration_button"))
+  }
+
+  @Test
+  fun plainTicketCardDoesNotProveTheRegistrationButtonRestingState() {
+    val currentRange = currentTicketDateRange()
+    val xml = """
+      <hierarchy>
+        <node package="com.pv.vivi" content-desc="Manas biļetes" bounds="[288,158][792,270]" />
+        <node package="com.pv.vivi" class="android.widget.ImageView" content-desc="Cena–Rīga&#10;30 dienu biļete&#10;Derīga&#10;$currentRange&#10;Cena&#10;46.00€&#10;Biļete reģistrēta" clickable="true" bounds="[0,536][1080,1793]" />
+        <node package="com.pv.vivi" content-desc="Tickets&#10;2. cilne no 4" clickable="true" selected="true" bounds="[270,2209][540,2361]" />
+      </hierarchy>
+    """.trimIndent()
+
+    assertEquals(TicketViviRecoveryState.TICKET_LIST_WITH_CARD, TicketViviPageEnforcer.classifyForRecovery(xml))
+    assertFalse(TicketViviPageEnforcer.isTicketListWithCardAndRegistrationButton(xml))
   }
 
   @Test

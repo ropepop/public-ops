@@ -430,7 +430,8 @@ class TicketStreamServiceSourceTest {
     val send = body(service, "private suspend fun sendFastGeneratedResultCloseTap", "private fun controlCodeResultGeometryCloseAction")
     val oneShot = body(service, "private suspend fun runFastOneShotControlSurfaceCloseInput", "private suspend fun runFastNonTouchWakeScript")
     assertTrue(begin.contains("val closeHierarchy = if (generatedHierarchy == CONTROL_CODE_MARKER_RESULT_HIERARCHY)"))
-    assertTrue(begin.contains("controlExitHierarchy().orEmpty()"))
+    assertTrue(begin.contains("source=${'$'}{if (generatedHierarchy == CONTROL_CODE_MARKER_RESULT_HIERARCHY) \"geometry\""))
+    assertFalse(begin.contains("fastVisibleHierarchy("))
     assertTrue(begin.contains("val actionHierarchy = if (closeHierarchyState == TicketViviRecoveryState.CONTROL_CODE_RESULT)"))
     assertTrue(begin.contains("TicketViviPageEnforcer.controlCodeExitCloseActionForHierarchy(actionHierarchy)"))
     assertTrue(begin.contains("?: controlCodeResultGeometryCloseAction()"))
@@ -531,8 +532,8 @@ class TicketStreamServiceSourceTest {
   fun inlineCloseCoordinatesStillComeFromTheViviResultCross() {
     assertTrue(viviEnforcer.contains("close_control_code_result"))
     assertTrue(viviEnforcer.contains("controlCodeExitCloseActionForHierarchy"))
-    assertTrue(service.contains("CONTROL_EXIT_RESULT_CLOSE_X_FRACTION = 0.82f"))
-    assertTrue(service.contains("CONTROL_EXIT_RESULT_CLOSE_Y_FRACTION = 0.565f"))
+    assertTrue(service.contains("CONTROL_EXIT_RESULT_CLOSE_X_FRACTION = 0.865f"))
+    assertTrue(service.contains("CONTROL_EXIT_RESULT_CLOSE_Y_FRACTION = 0.11f"))
   }
 
   @Test
@@ -541,7 +542,43 @@ class TicketStreamServiceSourceTest {
     assertTrue(service.contains("CONTROL_CODE_FAST_CLEANUP_POLL_MILLIS = 75L"))
     assertTrue(service.contains("CONTROL_CODE_FAST_CLEANUP_VISUAL_SAMPLE_GAP_MILLIS = 200L"))
     assertTrue(service.contains("CONTROL_CODE_FAST_CLEANUP_RAW_VISUAL_PROOF_COUNT = 2"))
-    assertTrue(service.contains("CONTROL_CODE_FAST_PANEL_SLEEP_CLAMP_POST_MILLIS = 5L"))
+    assertTrue(service.contains("CONTROL_CODE_FAST_PANEL_SLEEP_CLAMP_POST_MILLIS = 250L"))
+    assertTrue(service.contains("CONTROL_CODE_FAST_CLEANUP_ROOT_DUMP_TIMEOUT_MILLIS = 1_000L"))
+  }
+
+  @Test
+  fun successfulBrowserCaptureTargetsTicketListRegistrationButtonWithoutPressingIt() {
+    val generate = body(service, "private suspend fun handleGenerateControlCode", "private suspend fun handleGenerateRigasSatiksmeMonthlyTicketQr")
+    val returnRaw = body(service, "private suspend fun returnControlCodeSurfaceToRawTicket", "private fun isActionableControlCodeExitHierarchy")
+    val target = body(service, "private suspend fun completeFastVerifiedTicketRegistrationListControlExitCleanup", "private suspend fun waitForTicketListWithRegistrationButtonAfterFastCleanup")
+    val wait = body(service, "private suspend fun waitForTicketListWithRegistrationButtonAfterFastCleanup", "private suspend fun observeFreshControlCodeCleanupState")
+    assertTrue(generate.contains("returnToTicketListWithRegistrationButton = capture.ok"))
+    assertTrue(generate.contains("recoverTicketRegistrationListForControlCodeRequest"))
+    assertTrue(returnRaw.contains("returnToTicketListWithRegistrationButton"))
+    assertTrue(target.contains("waitForTicketListWithRegistrationButtonAfterFastCleanup"))
+    assertTrue(wait.contains("ticketDetailReturnToListActionForHierarchy"))
+    assertTrue(wait.contains("control_code_fast_cleanup_ticket_list_return_dispatched"))
+    assertTrue(wait.contains("runFastOneShotControlSurfaceCloseInput"))
+    assertTrue(wait.contains("cleanup_ticket_list_return_tap_failed"))
+    assertFalse(wait.contains("bestTicketCardActionForHierarchy"))
+    assertTrue(service.contains("isTicketListWithCardAndRegistrationButton"))
+  }
+
+  @Test
+  fun registrationListRecoveryStopsOnNestedButtonProof() {
+    val recovery = body(service, "private suspend fun observeTicketDetailForWakeWithRoot", "private suspend fun attemptWakeRecoveryActionForRootWake")
+    assertTrue(recovery.contains("requireTicketListWithRegistrationButton"))
+    assertTrue(recovery.contains("isTicketListWithCardAndRegistrationButton"))
+    assertTrue(recovery.contains("wake_root_ticket_list_with_registration_button"))
+    assertTrue(recovery.contains("ticketDetailReturnToListActionForHierarchy"))
+  }
+
+  @Test
+  fun activeGuardDoesNotPressTheRegistrationButtonOnTheRestingList() {
+    val guard = body(service, "private suspend fun enforceViviTicketPageIfNeeded", "private suspend fun attemptActiveGuardRecoveryAction")
+    assertTrue(guard.contains("active_guard_ticket_list_ready"))
+    assertTrue(guard.contains("isTicketListWithCardAndRegistrationButton"))
+    assertTrue(guard.indexOf("active_guard_ticket_list_ready") < guard.indexOf("attemptActiveGuardRecoveryAction"))
   }
 
   @Test

@@ -18,6 +18,8 @@ public final class TicketControlCodeVisualClassifier {
   public static final String CONTROL_POPUP_KEYBOARD_READY = "control_popup_keyboard_ready";
   public static final String GENERATED = "generated";
   public static final String RAW_TICKET = "raw_ticket";
+  public static final String TICKET_LIST_WITH_REGISTRATION_BUTTON =
+    "ticket_list_with_registration_button";
   public static final String UNKNOWN = "unknown";
 
   // The result strip sits immediately below the Aztec graphic. ViVi has moved it by a few
@@ -61,7 +63,88 @@ public final class TicketControlCodeVisualClassifier {
    * cleanup entry point keeps that recovery contract explicit.</p>
    */
   public static String classifyForCleanup(int[] pixels) {
-    return classify(pixels);
+    if (frameHasTicketListWithRegistrationButton(pixels)) {
+      return TICKET_LIST_WITH_REGISTRATION_BUTTON;
+    }
+    // The generated result is already on the cleanup lane. ViVi can leave its dark result row
+    // under the same geometry that the popup heuristic samples while the row is being cleared;
+    // preserve the generated-result proof here so the post-ACK verifier waits for the actual
+    // transition instead of treating that still-visible result as a popup.
+    if (frameHasGeneratedControlCodeResultChip(pixels) &&
+        !frameHasStrongDarkControlCodeInputPopup(pixels)) {
+      return GENERATED;
+    }
+    if (frameHasRegisteredTicketDetailSurface(pixels)) {
+      return RAW_TICKET;
+    }
+    // The ordinary popup heuristic intentionally stays out of this lane. Its broad white-card
+    // checks also match the registered-detail surface after ViVi clears the result row, so an
+    // ambiguous cleanup frame must remain unknown and use the bounded safe fallback.
+    return UNKNOWN;
+  }
+
+  /**
+   * Proves the post-cleanup ticket list from the existing fixed-size rooted H.264 probe.
+   *
+   * <p>The current ViVi ticket list has a wide yellow "Reģistrēt biļeti" band immediately
+   * below the card body. The registered-ticket detail places its yellow confirmation slider
+   * lower, so the narrow band window distinguishes the two without OCR or exported pixels.</p>
+   */
+  private static boolean frameHasTicketListWithRegistrationButton(int[] pixels) {
+    if (pixels == null || pixels.length != SAMPLE_WIDTH * SAMPLE_HEIGHT) {
+      return false;
+    }
+    int qualifyingRows = 0;
+    int widestYellowRow = 0;
+    for (int y = 28; y <= 39; y++) {
+      int yellowPixels = 0;
+      for (int x = 2; x < SAMPLE_WIDTH - 2; x++) {
+        int pixel = pixelAt(pixels, x, y);
+        int red = (pixel >> 16) & 0xff;
+        int green = (pixel >> 8) & 0xff;
+        int blue = pixel & 0xff;
+        if (red >= 180 && green >= 110 && green <= 235 && blue <= 90 && red - green >= 25) {
+          yellowPixels += 1;
+        }
+      }
+      widestYellowRow = Math.max(widestYellowRow, yellowPixels);
+      if (yellowPixels >= 24) {
+        qualifyingRows += 1;
+      }
+    }
+    return qualifyingRows >= 3 && widestYellowRow >= 30;
+  }
+
+  /**
+   * Proves the registered-ticket surface needed for the single detail-to-list return tap.
+   *
+   * <p>The current layout keeps the Aztec graphic in the upper ticket body and the yellow
+   * confirmation slider below it. The slider is deliberately sampled outside the list proof
+   * band, so this cannot authorize the resting list or press its registration button.</p>
+   */
+  private static boolean frameHasRegisteredTicketDetailSurface(int[] pixels) {
+    if (!frameHasTicketDetailBase(pixels)) {
+      return false;
+    }
+    int qualifyingRows = 0;
+    int widestYellowRow = 0;
+    for (int y = 41; y <= 49; y++) {
+      int yellowPixels = 0;
+      for (int x = 2; x < SAMPLE_WIDTH - 2; x++) {
+        int pixel = pixelAt(pixels, x, y);
+        int red = (pixel >> 16) & 0xff;
+        int green = (pixel >> 8) & 0xff;
+        int blue = pixel & 0xff;
+        if (red >= 180 && green >= 110 && green <= 235 && blue <= 90 && red - green >= 25) {
+          yellowPixels += 1;
+        }
+      }
+      widestYellowRow = Math.max(widestYellowRow, yellowPixels);
+      if (yellowPixels >= 24) {
+        qualifyingRows += 1;
+      }
+    }
+    return qualifyingRows >= 3 && widestYellowRow >= 30;
   }
 
   /**
@@ -343,6 +426,21 @@ public final class TicketControlCodeVisualClassifier {
     return (dialogVisible && (frameHasControlCodePopupOrangeOkButton(pixels) || inputLineVisible)) ||
       (shiftedDialogVisible && (frameHasShiftedControlCodePopupOrangeOkButton(pixels) || shiftedInputLineVisible)) ||
       (darkDialogVisible && frameHasControlCodePopupBlueButton(pixels, 34, 40)) ||
+      (shiftedDarkDialogVisible && frameHasControlCodePopupBlueButton(pixels, 20, 29));
+  }
+
+  private static boolean frameHasStrongDarkControlCodeInputPopup(int[] pixels) {
+    VisualStats darkDialog = visualStats(pixels, 4, 26, 44, 43);
+    VisualStats shiftedDarkDialog = visualStats(pixels, 4, 12, 44, 31);
+    boolean darkDialogVisible = darkDialog.mean <= 85.0 &&
+      darkDialog.darkRatio >= 0.65 &&
+      darkDialog.lightRatio <= 0.12 &&
+      darkDialog.contrast <= 90.0;
+    boolean shiftedDarkDialogVisible = shiftedDarkDialog.mean <= 85.0 &&
+      shiftedDarkDialog.darkRatio >= 0.65 &&
+      shiftedDarkDialog.lightRatio <= 0.12 &&
+      shiftedDarkDialog.contrast <= 90.0;
+    return (darkDialogVisible && frameHasControlCodePopupBlueButton(pixels, 34, 40)) ||
       (shiftedDarkDialogVisible && frameHasControlCodePopupBlueButton(pixels, 20, 29));
   }
 

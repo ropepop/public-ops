@@ -12,7 +12,7 @@ class TicketControlCodeVisualClassifierTest {
     frame.fill(left = 1, top = 8, right = 47, bottom = 15, color = RED)
 
     assertEquals(TicketControlCodeVisualClassifier.RAW_TICKET, classify(frame))
-    assertEquals(TicketControlCodeVisualClassifier.RAW_TICKET, classifyForCleanup(frame))
+    assertEquals(TicketControlCodeVisualClassifier.UNKNOWN, classifyForCleanup(frame))
   }
 
   @Test
@@ -91,7 +91,7 @@ class TicketControlCodeVisualClassifierTest {
     frame.fill(left = 13, top = 39, right = 36, bottom = 40, color = DARK)
 
     assertEquals(TicketControlCodeVisualClassifier.CONTROL_POPUP, classify(frame))
-    assertEquals(TicketControlCodeVisualClassifier.CONTROL_POPUP, classifyForCleanup(frame))
+    assertEquals(TicketControlCodeVisualClassifier.UNKNOWN, classifyForCleanup(frame))
   }
 
   @Test
@@ -101,7 +101,7 @@ class TicketControlCodeVisualClassifierTest {
     frame.fill(left = 6, top = 35, right = 43, bottom = 38, color = DARK_BLUE)
 
     assertEquals(TicketControlCodeVisualClassifier.CONTROL_POPUP, classify(frame))
-    assertEquals(TicketControlCodeVisualClassifier.CONTROL_POPUP, classifyForCleanup(frame))
+    assertEquals(TicketControlCodeVisualClassifier.UNKNOWN, classifyForCleanup(frame))
   }
 
   @Test
@@ -277,6 +277,38 @@ class TicketControlCodeVisualClassifierTest {
   }
 
   @Test
+  fun ticketListRegistrationButtonIsASeparateCleanupProof() {
+    val frame = SanitizedFrame()
+    frame.fill(left = 0, top = 0, right = 48, bottom = 10, color = DARK)
+    frame.fill(left = 1, top = 10, right = 47, bottom = 15, color = RED)
+    frame.fill(left = 4, top = 31, right = 44, bottom = 36, color = YELLOW)
+
+    assertEquals(TicketControlCodeVisualClassifier.UNKNOWN, classify(frame))
+    assertEquals(
+      TicketControlCodeVisualClassifier.TICKET_LIST_WITH_REGISTRATION_BUTTON,
+      classifyForCleanup(frame)
+    )
+  }
+
+  @Test
+  fun registeredDetailSliderDoesNotImpersonateTicketListRegistrationButton() {
+    val frame = SanitizedFrame()
+    frame.fill(left = 0, top = 0, right = 48, bottom = 10, color = DARK)
+    frame.fill(left = 1, top = 5, right = 47, bottom = 9, color = RED)
+    frame.fill(left = 4, top = 43, right = 44, bottom = 47, color = YELLOW)
+
+    assertEquals(TicketControlCodeVisualClassifier.UNKNOWN, classifyForCleanup(frame))
+  }
+
+  @Test
+  fun registeredDetailWithAztecAndSliderIsASeparateCleanupProof() {
+    val frame = rawTicketFrame()
+    frame.fill(left = 4, top = 43, right = 44, bottom = 47, color = YELLOW)
+
+    assertEquals(TicketControlCodeVisualClassifier.RAW_TICKET, classifyForCleanup(frame))
+  }
+
+  @Test
   fun almostGeneratedDarkRowCannotFallThroughAsRawTicket() {
     val frame = rawTicketFrame()
     for (y in 36 until 40) {
@@ -385,6 +417,7 @@ class TicketControlCodeVisualClassifierTest {
     val LIGHT = rgb(240, 240, 240)
     val MID = rgb(112, 112, 112)
     val ORANGE = rgb(230, 130, 30)
+    val YELLOW = rgb(255, 190, 0)
     val SWAPPED_ORANGE = rgb(30, 130, 230)
     val PLACEHOLDER = rgb(99, 99, 99)
     val DARK_DIALOG = rgb(18, 26, 37)
