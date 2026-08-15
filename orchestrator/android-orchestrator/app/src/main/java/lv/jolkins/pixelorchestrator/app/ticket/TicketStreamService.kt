@@ -10853,7 +10853,11 @@ class TicketStreamService : Service() {
     private const val CONTROL_CODE_FAST_ROOT_RETRY_COUNT = 1
     private const val CONTROL_CODE_FAST_RESULT_TIMEOUT_MILLIS = 18_000L
     private const val CONTROL_CODE_BROWSER_CAPTURE_ACK_POLL_MILLIS = 40L
-    private const val CONTROL_CODE_BROWSER_CAPTURE_ACK_TIMEOUT_MILLIS = 10_000L
+    // Updated ViVi builds can publish the generated-result row and finish the
+    // browser paint handshake after the phone marker, while still staying on
+    // the normal user-facing path. Keep the acknowledgement bounded, but give
+    // that public handoff enough time to arrive before using fallback cleanup.
+    private const val CONTROL_CODE_BROWSER_CAPTURE_ACK_TIMEOUT_MILLIS = 20_000L
     private const val CONTROL_CODE_RECOVERY_QUEUE_POLL_MILLIS = 250L
     private const val CONTROL_CODE_RESELECT_FRESH_TICKET_MAX_AGE_MILLIS = 5_000L
     private const val LATEST_TICKET_RESELECT_RELAUNCH_DELAY_MILLIS = 300L

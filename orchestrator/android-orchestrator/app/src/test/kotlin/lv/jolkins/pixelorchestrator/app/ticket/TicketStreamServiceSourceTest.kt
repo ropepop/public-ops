@@ -275,6 +275,7 @@ class TicketStreamServiceSourceTest {
     assertTrue(wait.contains("stopControlCodeRequestBurst(reason)"))
     assertTrue(wait.contains("control_code_browser_capture_ack_timeout"))
     assertTrue(generate.contains("stopControlCodeRequestBurst(\"control_code_request_finally\")"))
+    assertTrue(service.contains("CONTROL_CODE_BROWSER_CAPTURE_ACK_TIMEOUT_MILLIS = 20_000L"))
   }
 
   @Test
