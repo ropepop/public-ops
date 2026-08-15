@@ -3620,6 +3620,7 @@ class TicketStreamService : Service() {
     if (!streamActive) {
       return
     }
+    val verifiedBeforeRestart = hardwareCaptureVerified
     lastStreamWatchdogAction = "restart_capture_engine"
     lastStreamWatchdogReason = reason
     lastStreamRecoveryResult = "started"
@@ -3635,7 +3636,7 @@ class TicketStreamService : Service() {
     when (activeCaptureMode) {
       CAPTURE_MODE_ROOT_HARDWARE_H264 -> {
         rootHardwareH264CaptureEngine.restart(reason)
-        hardwareCaptureVerified = true
+        hardwareCaptureVerified = verifiedBeforeRestart
         ensureRootHardwareH264CaptureIfPossible()
       }
     }
@@ -3677,8 +3678,12 @@ class TicketStreamService : Service() {
     if (!streamWatchdogShouldRun()) {
       return
     }
-    if (!hardwareFrameBroadcastAllowed) {
-      streamWatchdogStage = "waiting_phone_ready"
+    if (!hardwareFrameBroadcastAllowed || !hardwareCaptureVerified) {
+      streamWatchdogStage = if (hardwareFrameBroadcastAllowed) {
+        "waiting_ticket_ready"
+      } else {
+        "waiting_phone_ready"
+      }
       return
     }
     val nowMillis = SystemClock.elapsedRealtime()
@@ -5306,12 +5311,24 @@ class TicketStreamService : Service() {
   ): TicketAutopilotResult {
     var result: TicketAutopilotResult? = null
     val launchedViviForWake = !viviFocusedForFastPublicOpen(reason)
+    if (!launchedViviForWake) {
+      allowProvisionalHardwareH264FramesForFocusedVivi(
+        reason = "preflight_focused:$reason",
+        focusedVivi = true
+      )
+    }
     if (launchedViviForWake) {
       val launchBudgetMillis = remainingFastPublicOpenBudgetMillis(wakeStartedAtMillis)
       if (launchBudgetMillis > 0L) {
         val launchTimeoutMillis = minOf(TICKET_WAKE_LAUNCH_TIMEOUT_MILLIS, launchBudgetMillis)
         recordTicketEvent("fast_public_open_launch_once", "reason=$reason timeout_ms=$launchTimeoutMillis")
         launchViviForWake(reason, timeoutMillis = launchTimeoutMillis)
+        if (viviFocusedForFastPublicOpen("post_launch_stream:$reason")) {
+          allowProvisionalHardwareH264FramesForFocusedVivi(
+            reason = "post_launch_focused:$reason",
+            focusedVivi = true
+          )
+        }
         // A cold launch can restore ViVi to a different route (including the
         // updated ticket list). Do not treat the previous in-memory detail
         // observation as proof after launching the app; the rooted hierarchy
@@ -5343,7 +5360,35 @@ class TicketStreamService : Service() {
     return prepareResult
   }
 
+  /**
+   * Forward only fresh root H.264 frames while the current ViVi foreground is
+   * still being verified. This never marks the ticket ready and never unlocks
+   * control-code input; the rooted new-ticket registration proof below remains
+   * the authority for both of those decisions.
+   */
+  private fun allowProvisionalHardwareH264FramesForFocusedVivi(
+    reason: String,
+    focusedVivi: Boolean
+  ) {
+    if (
+      !focusedVivi ||
+      !streamActive ||
+      activeCaptureMode != CAPTURE_MODE_ROOT_HARDWARE_H264 ||
+      hardwareCaptureVerified ||
+      hardwareFrameBroadcastAllowed
+    ) {
+      return
+    }
+    hardwareFrameBroadcastAllowed = true
+    recordTicketEvent("hardware_h264_provisional_frames_allowed", reason)
+    broadcastStatus()
+  }
+
   private fun scheduleRootHardwareH264CaptureStart(reason: String, suppressBlackout: Boolean) {
+    // Starting the root encoder does not mutate ViVi. Begin it before the
+    // serialized phone-mutation lane starts its potentially slow hierarchy
+    // proof so fresh frames can be ready as soon as foreground is confirmed.
+    prewarmRootHardwareH264CaptureIfPossible("scheduled:$reason")
     serviceScope.launch {
       controlCodePhoneMutationLane.withOwnership {
         prepareRootHardwareH264CaptureWithPhoneMutationOwnership(reason, suppressBlackout)

@@ -581,6 +581,37 @@ class TicketStreamServiceSourceTest {
   }
 
   @Test
+  fun coldOpenCanShowProvisionalRootFramesWithoutUnlockingTicketControls() {
+    val prepare = body(
+      service,
+      "private suspend fun prepareViviForRootHardwareH264FastOpen",
+      "private fun scheduleRootHardwareH264CaptureStart"
+    )
+    val schedule = body(
+      service,
+      "private fun scheduleRootHardwareH264CaptureStart",
+      "private suspend fun prepareRootHardwareH264CaptureWithPhoneMutationOwnership"
+    )
+    assertTrue(prepare.contains("allowProvisionalHardwareH264FramesForFocusedVivi"))
+    assertTrue(prepare.contains("post_launch_stream"))
+    assertTrue(prepare.contains("fast_public_open_post_launch_memory_skipped"))
+    assertTrue(service.contains("hardware_h264_provisional_frames_allowed"))
+    assertTrue(schedule.indexOf("prewarmRootHardwareH264CaptureIfPossible") < schedule.indexOf("controlCodePhoneMutationLane.withOwnership"))
+    assertTrue(service.contains("hardwareCaptureVerified = true"))
+    assertTrue(service.contains("hardwareFrameBroadcastAllowed = true"))
+  }
+
+  @Test
+  fun watchdogDoesNotRestartOrVerifyAProvisionalTicketStream() {
+    val restart = body(service, "private fun restartActiveStreamEngine", "private fun scheduleStreamWatchdog")
+    val watchdog = body(service, "private fun evaluateStreamWatchdog", "private fun configMessage")
+    assertTrue(restart.contains("val verifiedBeforeRestart = hardwareCaptureVerified"))
+    assertTrue(restart.contains("hardwareCaptureVerified = verifiedBeforeRestart"))
+    assertTrue(watchdog.contains("!hardwareFrameBroadcastAllowed || !hardwareCaptureVerified"))
+    assertTrue(watchdog.contains("waiting_ticket_ready"))
+  }
+
+  @Test
   fun publicOpenAndRootWakeNavigationTelemetryIsPublished() {
     val allowlist = body(service, "private fun shouldPublishTicketTraceEvent", "private fun safeErrorDetail")
     assertTrue(allowlist.contains("event.startsWith(\"wake_\")"))
