@@ -6267,13 +6267,22 @@ class TicketStreamService : Service() {
   }
 
   private fun beginControlCodeBrowserCaptureWait(requestId: String) {
+    // The request-entry burst can expire while ViVi finishes rendering the generated
+    // result. Re-arm the same bounded burst for the browser handoff so the moved result
+    // strip reaches the public page promptly without raising the steady-state stream rate.
+    val burstStarted = rootHardwareH264CaptureEngine.startControlCodeRequestBurst(
+      "control_code_browser_capture_wait"
+    )
     synchronized(controlCodeBrowserCaptureLock) {
       pendingControlCodeBrowserCaptureRequestId = requestId.takeIf { it.isNotBlank() }
       pendingControlCodeBrowserCaptureAck = null
     }
     lastControlCodeBrowserCaptureReason = "waiting"
     lastControlCodeBrowserCaptureCompletedAtMillis = 0L
-    recordTicketEvent("control_code_browser_capture_wait_started", "request=$requestId")
+    recordTicketEvent(
+      "control_code_browser_capture_wait_started",
+      "request=$requestId burst_rearmed=$burstStarted"
+    )
     broadcastStatus()
   }
 
