@@ -560,6 +560,13 @@ class TicketStreamServiceSourceTest {
   }
 
   @Test
+  fun lateControlSurfaceResetCannotReenterControlExitAfterLiveCleanup() {
+    val reset = body(service, "private fun resetControlCodeMode", "private fun rememberControlCodeSurface")
+    assertTrue(reset.contains("ticketSessionState != TICKET_SESSION_LIVE"))
+    assertTrue(reset.indexOf("ticketSessionState != TICKET_SESSION_LIVE") < reset.indexOf("updateTicketSessionState(TICKET_SESSION_CONTROL_EXIT"))
+  }
+
+  @Test
   fun nextRequestIsReleasedAndMarkedReadyAfterSuccessfulCleanup() {
     val generate = body(service, "private suspend fun handleGenerateControlCode", "private suspend fun handleGenerateRigasSatiksmeMonthlyTicketQr")
     assertTrue(generate.contains("markControlCodeFastReady(\"cleanup:${'$'}cleanupReason\")"))

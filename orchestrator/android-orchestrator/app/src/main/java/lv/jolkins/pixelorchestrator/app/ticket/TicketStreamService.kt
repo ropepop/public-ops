@@ -5935,7 +5935,12 @@ class TicketStreamService : Service() {
     controlCodeModeEnteredAtMillis = 0L
     controlCodePopupReadyUntilMillis = 0L
     clearControlCodePopupSurfaceCache()
-    if (streamActive && !reason.startsWith("session_stop_") && reason != "foreground_guard_cancelled") {
+    if (
+      streamActive &&
+      ticketSessionState != TICKET_SESSION_LIVE &&
+      !reason.startsWith("session_stop_") &&
+      reason != "foreground_guard_cancelled"
+    ) {
       updateTicketSessionState(TICKET_SESSION_CONTROL_EXIT, reason)
     }
     recordTicketEvent("control_code_reset", reason)
