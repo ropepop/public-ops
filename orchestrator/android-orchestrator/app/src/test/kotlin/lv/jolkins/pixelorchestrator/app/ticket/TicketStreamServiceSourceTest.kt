@@ -24,6 +24,9 @@ class TicketStreamServiceSourceTest {
   private val viviEnforcer by lazy { source("ticket/TicketViviPageEnforcer.kt") }
   private val spacetimeWorker by lazy { source("ticket/TicketSpacetimeWorker.kt") }
   private val reselectCommandPolicy by lazy { source("ticket/TicketLatestTicketReselectCommandPolicy.kt") }
+  private val phoneAutomationAccessibilityService by lazy {
+    source("phoneautomation/PhoneAutomationAccessibilityService.kt")
+  }
 
   @Test
   fun runtimeEventsUseOneBoundedSpacetimeSinkWithoutLogcat() {
@@ -1275,7 +1278,7 @@ class TicketStreamServiceSourceTest {
     assertTrue(recovery.contains("activated.status != \"activated\""))
     assertTrue(recovery.contains("activationRevision = activated.activationRevision"))
     assertTrue(recovery.contains("latestTicketReselectRequireUnactivatedRegistration = false"))
-    assertTrue(activation.contains("initialProgress = 10_000"))
+    assertTrue(activation.contains("initialProgress = 0"))
     assertTrue(activation.contains("latestInputPhase = \"up\""))
     assertTrue(activation.contains("latestProgress = 10_000"))
   }
@@ -1358,6 +1361,24 @@ class TicketStreamServiceSourceTest {
     assertTrue(publish.contains("client.ticketInteraction(config) ?: return false"))
     assertTrue(proofAccess.contains("currentTicketRegistrationProof?.takeIf"))
     assertTrue(proofAccess.contains("it.interactionRevision == cleanRevision"))
+  }
+
+  @Test
+  fun instantActivationSweepsTheWholeTrackAtAFlutterReliableCadence() {
+    val instant = body(
+      service,
+      "private suspend fun handleInstantTicketSliderActivation",
+      "private suspend fun startTicketSliderInteraction"
+    )
+    val resetActivation = body(
+      service,
+      "private suspend fun activateTicketImmediatelyAfterReset",
+      "private suspend fun runInAppUnactivatedRegistrationReset"
+    )
+    assertTrue(instant.contains("startTicketSliderInteraction(cleanRevision, cleanControlId, 0)"))
+    assertTrue(resetActivation.contains("initialProgress = 0"))
+    assertTrue(service.contains("TICKET_SLIDER_COMPLETION_DURATION_MILLIS = 800L"))
+    assertTrue(phoneAutomationAccessibilityService.contains("durationMillis.coerceIn(32L, 1_000L)"))
   }
 
   @Test

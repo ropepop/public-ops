@@ -530,7 +530,10 @@ class PhoneAutomationAccessibilityService : AccessibilityService(), PhoneAutomat
         moveTo(ticketSliderLastX.toFloat(), ticketSliderLastY.toFloat())
         lineTo(x.toFloat(), y.toFloat())
       }
-      val next = current.continueStroke(path, 0L, durationMillis.coerceIn(32L, 180L), false)
+      // ViVi's Flutter slider intermittently ignores a fast synthetic fling even though Android
+      // accepts the gesture. Permit the caller's bounded human-like terminal sweep; ordinary
+      // interactive continuation segments retain their separate 100 ms cap above.
+      val next = current.continueStroke(path, 0L, durationMillis.coerceIn(32L, 1_000L), false)
       val generation = ++ticketSliderDispatchGeneration
       ticketSliderStroke = next
       val ok = dispatchTicketSliderStroke(next, "ticket_slider_end", generation)

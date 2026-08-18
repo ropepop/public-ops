@@ -1335,7 +1335,10 @@ class TicketStreamService : Service() {
         activationAt = java.time.Instant.now().toString()
       )
     } else {
-      val started = startTicketSliderInteraction(cleanRevision, cleanControlId, initialProgress)
+      // The button represents the terminal intent, not a pre-positioned pointer. Keep the
+      // continued stroke at the left thumb until completion so the final segment traverses the
+      // whole track at ViVi's reliable human-like cadence.
+      val started = startTicketSliderInteraction(cleanRevision, cleanControlId, 0)
       if (!started.ok) return started
       applyTicketSliderInteraction(
         TicketSpacetimeInteractionSnapshot(
@@ -2379,7 +2382,7 @@ class TicketStreamService : Service() {
     val started = startTicketSliderInteraction(
       interactionRevision = cleanRevision,
       controlId = cleanControlId,
-      initialProgress = 10_000
+      initialProgress = 0
     )
     if (!started.ok) return null
     return applyTicketSliderInteraction(
@@ -12796,7 +12799,7 @@ class TicketStreamService : Service() {
     private const val MAX_INSTANT_SLIDER_RESULTS = 8
     private const val NON_TOUCH_INPUT_SUPPRESSION_MILLIS = 4_000L
     private const val TICKET_SLIDER_GESTURE_TIMEOUT_MILLIS = 450L
-    private const val TICKET_SLIDER_COMPLETION_DURATION_MILLIS = 150L
+    private const val TICKET_SLIDER_COMPLETION_DURATION_MILLIS = 800L
     // ViVi commits the registration before its Flutter accessibility tree finishes replacing
     // the slider with the activated status/countdown. A rooted hierarchy read on the production
     // Pixel can itself take about three seconds after that transition. Keep this bounded, but
