@@ -1318,6 +1318,19 @@ class TicketStreamServiceSourceTest {
   }
 
   @Test
+  fun activatedSliderProofAllowsTheRootedHierarchyToSettleWithoutWeakeningItsGates() {
+    val proof = body(
+      service,
+      "private suspend fun awaitActivatedTicketProof",
+      "internal suspend fun handleTicketSpacetimeDesiredActive"
+    )
+    assertTrue(service.contains("TICKET_SLIDER_ACTIVATED_PROOF_TIMEOUT_MILLIS = 8_000L"))
+    assertTrue(proof.contains("observation.state == TicketViviRecoveryState.TICKET_DETAIL"))
+    assertTrue(proof.contains("TicketViviPageEnforcer.isActivatedTicketDetail(hierarchy)"))
+    assertTrue(proof.contains("verifyFreshTicketDetailVisualProof(\"ticket_slider_activated_visual\")"))
+  }
+
+  @Test
   fun browserCriticalResetAndSliderActionsUseNoGenericDarkClampTail() {
     val reset = body(
       service,

@@ -12784,7 +12784,12 @@ class TicketStreamService : Service() {
     private const val NON_TOUCH_INPUT_SUPPRESSION_MILLIS = 4_000L
     private const val TICKET_SLIDER_GESTURE_TIMEOUT_MILLIS = 450L
     private const val TICKET_SLIDER_COMPLETION_DURATION_MILLIS = 150L
-    private const val TICKET_SLIDER_ACTIVATED_PROOF_TIMEOUT_MILLIS = 2_000L
+    // ViVi commits the registration before its Flutter accessibility tree finishes replacing
+    // the slider with the activated status/countdown. A rooted hierarchy read on the production
+    // Pixel can itself take about three seconds after that transition. Keep this bounded, but
+    // leave enough time for a second fresh observation; the caller still requires both explicit
+    // activated-detail semantics and a fresh rooted H.264 Aztec/detail proof.
+    private const val TICKET_SLIDER_ACTIVATED_PROOF_TIMEOUT_MILLIS = 8_000L
     private const val TICKET_SLIDER_COMPLETION_PROGRESS = 5_000
     private const val TICKET_WAKE_RECOVERY_BUDGET_MILLIS = 60_000L
     private const val TICKET_WAKE_RECOVERY_MAX_ACTIONS = 4
