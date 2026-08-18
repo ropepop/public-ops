@@ -1154,7 +1154,9 @@ class TicketStreamServiceSourceTest {
     assertTrue(yielding.contains("jobsToCancel.forEach { it.cancel() }"))
     assertTrue(scheduling.contains("controlCodePhoneMutationLane.withOwnership"))
     assertTrue(recovery.contains("latest_ticket_reselect_in_app_reset_started"))
-    assertTrue(recovery.contains("return@run runInAppUnactivatedRegistrationReset("))
+    assertTrue(recovery.contains("val inAppResult = runInAppUnactivatedRegistrationReset("))
+    assertTrue(recovery.contains("return@run inAppResult"))
+    assertTrue(recovery.contains("latest_ticket_reselect_in_app_reset_reobserve_started"))
     assertTrue(recovery.contains("ticketSpacetimeBackgroundStreamAlreadyHealthy()"))
     assertTrue(recovery.indexOf("if (requireUnactivatedRegistration)") < recovery.indexOf("recordViviHardReset"))
     assertTrue(recovery.indexOf("recordViviHardReset") < recovery.indexOf("launchViviForWake"))
@@ -1404,6 +1406,27 @@ class TicketStreamServiceSourceTest {
     assertTrue(fallback.contains("hardwareCaptureVerified"))
     assertTrue(fallback.contains("rootHardwareH264CaptureEngine.snapshot(nowMillis).active"))
     assertTrue(fallback.contains("freshFrameAgeMillis <= TICKET_ACTIVATED_ROOTED_FRAME_MAX_AGE_MILLIS"))
+  }
+
+  @Test
+  fun recoveryProvedUnactivatedResetStillRunsRequestedActivation() {
+    val recovery = body(
+      service,
+      "private suspend fun runLatestTicketReselectRecovery",
+      "private suspend fun activateTicketImmediatelyAfterReset"
+    )
+    assertTrue(recovery.contains("latestTicketReselectFinalUnactivatedProved"))
+    assertTrue(recovery.contains("val inAppResult = runInAppUnactivatedRegistrationReset("))
+    assertTrue(recovery.contains("if (inAppResult.success)"))
+    assertTrue(recovery.contains("latest_ticket_reselect_in_app_reset_reobserve_started"))
+    assertTrue(recovery.contains("observeTicketDetailForWakeWithRoot("))
+    assertTrue(recovery.contains("requireUnactivatedRegistration = requireUnactivatedRegistration"))
+    assertTrue(recovery.contains("val terminalTicketReady = result.success ||"))
+    assertTrue(recovery.contains("requireUnactivatedRegistration && finalUnactivatedReady"))
+    assertTrue(recovery.contains("if (!terminalTicketReady)"))
+    assertTrue(recovery.contains("if (requireUnactivatedRegistration && activateAfterReset)"))
+    assertFalse(recovery.contains("if (result.success && requireUnactivatedRegistration && activateAfterReset)"))
+    assertTrue(recovery.contains("if (terminalTicketReady)"))
   }
 
   @Test

@@ -2258,9 +2258,19 @@ class TicketStreamService : Service() {
     }
     val result = quickExistingUnactivatedProof ?: run {
       if (requireUnactivatedRegistration) {
-        return@run runInAppUnactivatedRegistrationReset(
+        val inAppResult = runInAppUnactivatedRegistrationReset(
           reason = recoveryReason,
           commandId = commandId
+        )
+        if (inAppResult.success) {
+          return@run inAppResult
+        }
+        // The last in-app tap can succeed just as its bounded action loop expires. Re-observe
+        // the resulting screen through the normal rooted recovery lane before deciding failure;
+        // this is also the proof that owns a requested reset-and-activate continuation.
+        recordTicketEvent(
+          "latest_ticket_reselect_in_app_reset_reobserve_started",
+          "state=${inAppResult.state.name} step=${inAppResult.step} command=$commandId"
         )
       } else {
         recordTicketEvent("latest_ticket_reselect_vivi_opening", "reason=$reason command=$commandId")
@@ -2353,7 +2363,26 @@ class TicketStreamService : Service() {
       )
       return
     }
-    if (result.success && requireUnactivatedRegistration && activateAfterReset) {
+    // The in-app action can exhaust its own step budget just before the recovery observer records
+    // the final rooted unactivated slider proof. Bind all terminal behavior to that final proof,
+    // not solely to the first action's success bit. The flag is command-generation scoped and is
+    // reset at admission, so an older reset cannot satisfy this command.
+    val finalUnactivatedReady = synchronized(latestTicketReselectStateLock) {
+      latestTicketReselectGeneration == generation &&
+        latestTicketReselectCommandId == commandId &&
+        latestTicketReselectFinalUnactivatedProved
+    }
+    val terminalTicketReady = result.success ||
+      (requireUnactivatedRegistration && finalUnactivatedReady)
+    if (!terminalTicketReady) {
+      markLatestTicketReselectFailed(
+        reason = "unactivated_registration_unproved",
+        generation = generation,
+        commandId = commandId
+      )
+      return
+    }
+    if (requireUnactivatedRegistration && activateAfterReset) {
       val activated = activateTicketImmediatelyAfterReset(
         interactionRevision = interactionRevision,
         controlId = activationControlId.ifBlank { commandId.takeLast(64) }
@@ -2390,7 +2419,7 @@ class TicketStreamService : Service() {
         "success=true duration_ms=${(SystemClock.elapsedRealtime() - recoveryStartedAtMillis).coerceAtLeast(0L)}"
       )
     }
-    if (result.success) {
+    if (terminalTicketReady) {
       if (streamActive) {
         updateTicketSessionState(TICKET_SESSION_LIVE, "latest_ticket_reselect_ticket_detail_ready")
         cacheForegroundViolation(null)
