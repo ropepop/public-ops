@@ -1368,10 +1368,27 @@ class TicketStreamServiceSourceTest {
     assertTrue(deferred > publishCall)
     assertTrue(acknowledge > deferred)
     assertTrue(publish.contains("service.ticketRegistrationProofForRevision(cleanRevision)"))
-    assertTrue(publish.contains("current.interactionRevision != cleanRevision"))
+    assertTrue(publish.contains("current.interactionRevision == cleanRevision"))
     assertTrue(publish.contains("client.ticketInteraction(config) ?: return false"))
     assertTrue(proofAccess.contains("currentTicketRegistrationProof?.takeIf"))
     assertTrue(proofAccess.contains("it.interactionRevision == cleanRevision"))
+    assertTrue(publish.contains("RESET_TERMINAL_REVISION_REPAIRABLE_STATUSES"))
+    assertTrue(publish.contains("current.copy(interactionRevision = cleanRevision)"))
+  }
+
+  @Test
+  fun resetTerminalProofRepairsOnlyAbandonedResetRevisions() {
+    val repairable = body(
+      spacetimeWorker,
+      "private val RESET_TERMINAL_REVISION_REPAIRABLE_STATUSES",
+      "private data class TicketSpacetimeConfig"
+    )
+    listOf("reset_queued", "preparing", "needs_attention", "failed").forEach {
+      assertTrue(repairable.contains("\"$it\""))
+    }
+    listOf("control_active", "activated", "unactivated_ready").forEach {
+      assertFalse(repairable.contains("\"$it\""))
+    }
   }
 
   @Test
