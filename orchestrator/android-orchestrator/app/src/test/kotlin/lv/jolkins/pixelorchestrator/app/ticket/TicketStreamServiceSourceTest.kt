@@ -1382,6 +1382,31 @@ class TicketStreamServiceSourceTest {
   }
 
   @Test
+  fun activatedVisualFallbackRequiresExactHierarchyAndANewerSameEpochRootedFrame() {
+    val proof = body(
+      service,
+      "private suspend fun awaitActivatedTicketProof",
+      "internal suspend fun handleTicketSpacetimeDesiredActive"
+    )
+    val fallback = body(
+      service,
+      "private suspend fun verifyFreshRootedFrameAfterActivatedHierarchy",
+      "internal suspend fun handleTicketSpacetimeDesiredActive"
+    )
+    val exactHierarchy = proof.indexOf("TicketViviPageEnforcer.isActivatedTicketDetail(hierarchy)")
+    val fallbackCall = proof.indexOf("verifyFreshRootedFrameAfterActivatedHierarchy(")
+    assertTrue(exactHierarchy >= 0)
+    assertTrue(fallbackCall > exactHierarchy)
+    assertTrue(proof.contains("observation.state == TicketViviRecoveryState.TICKET_DETAIL"))
+    assertTrue(fallback.contains("streamEpoch == expectedEpoch"))
+    assertTrue(fallback.contains("frameSequence > afterFrameSequence"))
+    assertTrue(fallback.contains("activeCaptureMode == CAPTURE_MODE_ROOT_HARDWARE_H264"))
+    assertTrue(fallback.contains("hardwareCaptureVerified"))
+    assertTrue(fallback.contains("rootHardwareH264CaptureEngine.snapshot(nowMillis).active"))
+    assertTrue(fallback.contains("freshFrameAgeMillis <= TICKET_ACTIVATED_ROOTED_FRAME_MAX_AGE_MILLIS"))
+  }
+
+  @Test
   fun browserCriticalResetAndSliderActionsUseNoGenericDarkClampTail() {
     val reset = body(
       service,

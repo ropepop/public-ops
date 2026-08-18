@@ -1664,9 +1664,63 @@ class TicketStreamService : Service() {
       val hierarchy = observation.hierarchy.orEmpty()
       if (
         observation.state == TicketViviRecoveryState.TICKET_DETAIL &&
-        TicketViviPageEnforcer.isActivatedTicketDetail(hierarchy) &&
-        verifyFreshTicketDetailVisualProof("ticket_slider_activated_visual")
+        TicketViviPageEnforcer.isActivatedTicketDetail(hierarchy)
       ) {
+        val hierarchyProofEpoch = streamEpoch
+        val hierarchyProofFrameSequence = frameSequence
+        if (verifyFreshTicketDetailVisualProof("ticket_slider_activated_visual")) {
+          return true
+        }
+        // The fixed-size activated classifier is deliberately conservative and can return
+        // UNKNOWN for ViVi layout/color revisions. It must never turn a blank or conflicting
+        // hierarchy into success. Once a fresh rooted hierarchy has explicitly proved the
+        // activated detail, a newer rooted H.264 frame in the same epoch is the bounded fallback
+        // proving that the browser stream has advanced past that observation.
+        if (
+          verifyFreshRootedFrameAfterActivatedHierarchy(
+            expectedEpoch = hierarchyProofEpoch,
+            afterFrameSequence = hierarchyProofFrameSequence
+          )
+        ) {
+          return true
+        }
+      }
+      delay(TICKET_SLIDER_PROOF_POLL_MILLIS)
+    }
+    return false
+  }
+
+  private suspend fun verifyFreshRootedFrameAfterActivatedHierarchy(
+    expectedEpoch: Long,
+    afterFrameSequence: Long
+  ): Boolean {
+    if (
+      !streamActive ||
+      activeCaptureMode != CAPTURE_MODE_ROOT_HARDWARE_H264 ||
+      !hardwareCaptureVerified ||
+      !rootHardwareH264CaptureEngine.snapshot().active
+    ) {
+      return false
+    }
+    requestKeyFrame("ticket_slider_activated_hierarchy_fallback")
+    val deadlineMillis = SystemClock.elapsedRealtime() + TICKET_ACTIVATED_ROOTED_FRAME_FALLBACK_TIMEOUT_MILLIS
+    while (SystemClock.elapsedRealtime() < deadlineMillis) {
+      val nowMillis = SystemClock.elapsedRealtime()
+      val freshFrameAgeMillis = ageMillis(lastFrameSentAtMillis, nowMillis)
+      if (
+        streamActive &&
+        streamEpoch == expectedEpoch &&
+        activeCaptureMode == CAPTURE_MODE_ROOT_HARDWARE_H264 &&
+        hardwareCaptureVerified &&
+        rootHardwareH264CaptureEngine.snapshot(nowMillis).active &&
+        frameSequence > afterFrameSequence &&
+        freshFrameAgeMillis != null &&
+        freshFrameAgeMillis <= TICKET_ACTIVATED_ROOTED_FRAME_MAX_AGE_MILLIS
+      ) {
+        recordTicketEvent(
+          "ticket_slider_activated_rooted_frame_proved",
+          "epoch=$expectedEpoch after_sequence=$afterFrameSequence frame_sequence=$frameSequence frame_age_ms=$freshFrameAgeMillis"
+        )
         return true
       }
       delay(TICKET_SLIDER_PROOF_POLL_MILLIS)
@@ -12806,6 +12860,8 @@ class TicketStreamService : Service() {
     // leave enough time for a second fresh observation; the caller still requires both explicit
     // activated-detail semantics and a fresh rooted H.264 Aztec/detail proof.
     private const val TICKET_SLIDER_ACTIVATED_PROOF_TIMEOUT_MILLIS = 8_000L
+    private const val TICKET_ACTIVATED_ROOTED_FRAME_FALLBACK_TIMEOUT_MILLIS = 1_500L
+    private const val TICKET_ACTIVATED_ROOTED_FRAME_MAX_AGE_MILLIS = 750L
     private const val TICKET_SLIDER_COMPLETION_PROGRESS = 5_000
     private const val TICKET_WAKE_RECOVERY_BUDGET_MILLIS = 60_000L
     private const val TICKET_WAKE_RECOVERY_MAX_ACTIONS = 4
