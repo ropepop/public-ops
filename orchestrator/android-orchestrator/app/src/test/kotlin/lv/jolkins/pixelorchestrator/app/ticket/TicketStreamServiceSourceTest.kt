@@ -3,6 +3,7 @@ package lv.jolkins.pixelorchestrator.app.ticket
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -620,6 +621,28 @@ class TicketStreamServiceSourceTest {
   }
 
   @Test
+  fun rootEncoderUsesTruthfulHighBrightnessSdrColorProfile() {
+    val paint = body(h264Main, "private static Paint hardwareColorCorrectionPaint()", "private static void drawBitmapOnCanvas")
+    assertTrue(h264Main.contains("MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT709"))
+    assertTrue(h264Main.contains("MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED"))
+    assertTrue(h264Main.contains("MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO"))
+    assertTrue(h264Main.contains("HIGH_BRIGHTNESS_SDR_RED_GAIN = 1.08f"))
+    assertTrue(h264Main.contains("HIGH_BRIGHTNESS_SDR_GREEN_GAIN = 1.05f"))
+    assertTrue(h264Main.contains("HIGH_BRIGHTNESS_SDR_BLUE_GAIN = 1.03f"))
+    assertTrue(paint.contains("0f, 0f, HIGH_BRIGHTNESS_SDR_RED_GAIN, 0f, 0f"))
+    assertTrue(paint.contains("0f, HIGH_BRIGHTNESS_SDR_GREEN_GAIN, 0f, 0f, 0f"))
+    assertTrue(paint.contains("HIGH_BRIGHTNESS_SDR_BLUE_GAIN, 0f, 0f, 0f, 0f"))
+    assertTrue(paint.contains("Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG"))
+    assertTrue(paint.contains("paint.setFilterBitmap(true)"))
+    assertTrue(paint.contains("paint.setDither(true)"))
+    assertFalse(paint.contains("0f, 0f, 1f, 0f, 0f"))
+
+    val screenConfig = source("ticket/TicketScreenConfig.kt")
+    assertTrue(screenConfig.contains("red_blue_swap_high_brightness_sdr_gpu_paint_r1.08_g1.05_b1.03"))
+    assertTrue(screenConfig.contains("ROOT_HARDWARE_H264_COLOR_STANDARD = \"bt709_limited_sdr\""))
+  }
+
+  @Test
   fun browserCaptureAckIsScopedToTheActiveRequestAndCandidateFrame() {
     val receive = body(service, "private fun handleControlCodeBrowserCapture", "private suspend fun waitForControlCodeBrowserCapture")
     val wait = body(service, "private suspend fun waitForControlCodeBrowserCapture", "private suspend fun ensureTicketSessionForControlCodeRequest")
@@ -712,7 +735,7 @@ class TicketStreamServiceSourceTest {
   fun cleanupUsesTheFreshDetectedBadgeCrossAndAOneShotRootInputPath() {
     val begin = body(service, "private suspend fun beginGeneratedControlCodeResultFastClose", "private suspend fun finishGeneratedControlCodeResultFastCleanup")
     val send = body(service, "private suspend fun sendFastGeneratedResultCloseTap", "private suspend fun waitForCleanTicketSurfaceFast")
-    val oneShot = body(service, "private suspend fun runFastOneShotControlSurfaceCloseInput", "private suspend fun runFastNonTouchWakeScript")
+    val oneShot = body(service, "private suspend fun runFastOneShotControlSurfaceCloseInput", "private suspend fun runFastRecoveryInput")
     assertTrue(begin.contains("var closeHierarchy = \"\""))
     assertTrue(begin.contains("for (attempt in 1..CONTROL_CODE_CLEANUP_HIERARCHY_REINSPECT_MAX_READS)"))
     assertTrue(begin.contains("delay(CONTROL_CODE_CLEANUP_HIERARCHY_REINSPECT_GAP_MILLIS)"))
@@ -1214,6 +1237,107 @@ class TicketStreamServiceSourceTest {
   }
 
   @Test
+  fun ticketSliderStartUsesOnlyRecentRootedProofWhenAccessibilityIsTransientlyBlank() {
+    val start = body(
+      service,
+      "private suspend fun startTicketSliderInteraction",
+      "internal suspend fun applyTicketSliderInteraction"
+    )
+    assertTrue(start.contains("proof.provedAtUptimeMillis > 0L"))
+    assertTrue(start.contains("TICKET_SLIDER_TRANSIENT_PROOF_MAX_AGE_MILLIS"))
+    assertTrue(start.contains("val hierarchyUnavailable = hierarchy.isBlank()"))
+    assertTrue(start.contains("val conflictingObservation = !hierarchyUnavailable"))
+    assertTrue(start.contains("hierarchyUnavailable && reusedProof == null"))
+    assertTrue(start.contains("semanticBounds ?: reusedProof?.toGraphicBounds()"))
+    assertTrue(start.contains("detectFreshTicketRegistrationSliderBounds("))
+  }
+
+  @Test
+  fun browserResetAndActivateRemainsPhoneOwnedThroughActivatedProof() {
+    val command = body(
+      service,
+      "internal suspend fun handleTicketSpacetimeCommand",
+      "internal suspend fun handleTicketSpacetimeDesiredActive"
+    )
+    val recovery = body(
+      service,
+      "private suspend fun runLatestTicketReselectRecovery",
+      "private suspend fun activateTicketImmediatelyAfterReset"
+    )
+    val activation = body(
+      service,
+      "private suspend fun activateTicketImmediatelyAfterReset",
+      "private suspend fun runInAppUnactivatedRegistrationReset"
+    )
+    assertTrue(command.contains("activateAfterReset"))
+    assertTrue(command.contains("correlationId"))
+    assertTrue(recovery.contains("activateTicketImmediatelyAfterReset("))
+    assertTrue(recovery.contains("activated.status != \"activated\""))
+    assertTrue(recovery.contains("activationRevision = activated.activationRevision"))
+    assertTrue(recovery.contains("latestTicketReselectRequireUnactivatedRegistration = false"))
+    assertTrue(activation.contains("initialProgress = 10_000"))
+    assertTrue(activation.contains("latestInputPhase = \"up\""))
+    assertTrue(activation.contains("latestProgress = 10_000"))
+  }
+
+  @Test
+  fun instantButtonActivationIsProofedPublishedThenAcknowledgedAndReplaySafe() {
+    val command = body(
+      service,
+      "private suspend fun handleInstantTicketSliderActivation",
+      "private suspend fun startTicketSliderInteraction"
+    )
+    val cycle = body(
+      spacetimeWorker,
+      "private suspend fun runCycle",
+      "private fun shouldMeasureBrowserCriticalCommand"
+    )
+    val publish = body(
+      spacetimeWorker,
+      "private suspend fun publishInstantTicketSliderApplication",
+      "private suspend fun publishTicketRegistrationProof"
+    )
+    assertTrue(command.contains("instantSliderApplicationResults[commandId]"))
+    assertTrue(command.contains("inputPhase != \"up\""))
+    assertTrue(command.contains("inputSequence <= 0L"))
+    assertTrue(command.contains("applyTicketSliderInteraction("))
+    assertTrue(command.contains("TicketViviPageEnforcer.isActivatedTicketDetail"))
+    assertTrue(command.contains("sliderApplication = application"))
+    assertTrue(command.contains("instantSliderActivationRevision(commandId, cleanRevision)"))
+    assertTrue(command.contains("copy(activationRevision = deterministicActivationRevision)"))
+    val publishCall = cycle.indexOf("publishInstantTicketSliderApplication(")
+    val deferred = cycle.indexOf("if (!published)", publishCall)
+    val acknowledge = cycle.indexOf("client.ack(", deferred)
+    assertTrue(publishCall >= 0)
+    assertTrue(deferred > publishCall)
+    assertTrue(acknowledge > deferred)
+    assertTrue(publish.contains("instantSliderPublicationDecision("))
+    assertTrue(publish.contains("InstantSliderPublicationDecision.ALREADY_PUBLISHED -> return true"))
+    assertTrue(publish.contains("InstantSliderPublicationDecision.WAIT_FOR_INTERACTION -> return false"))
+    assertTrue(publish.contains("client.updateTicketInteraction("))
+  }
+
+  @Test
+  fun browserCriticalResetAndSliderActionsUseNoGenericDarkClampTail() {
+    val reset = body(
+      service,
+      "private suspend fun runInAppUnactivatedRegistrationReset",
+      "private fun recordLatestTicketReselectRecoveryTelemetry"
+    )
+    val recoveryInput = body(
+      service,
+      "private suspend fun runFastRecoveryInput",
+      "private suspend fun runFastNonTouchWakeScript"
+    )
+    val accessibility = source("phoneautomation/PhoneAutomationAccessibilityService.kt")
+    assertTrue(reset.contains("zeroTailPanelClamp = true"))
+    assertTrue(recoveryInput.contains("postMillis = 0L"))
+    assertTrue(recoveryInput.contains("if (zeroTailPanelClamp) 0L"))
+    assertTrue(accessibility.contains("clearNonTouchInputTailForBrowserCriticalAction(reason)"))
+    assertTrue(recoveryInput.contains("clearNonTouchInputTailForBrowserCriticalAction"))
+  }
+
+  @Test
   fun ticketSliderCaptureBurstStopsWhenTheStrokeEnds() {
     val apply = body(
       service,
@@ -1237,11 +1361,11 @@ class TicketStreamServiceSourceTest {
     val cycle = body(
       spacetimeWorker,
       "private suspend fun runCycle",
-      "private fun commandCanBePreemptedByControlCode"
+      "private fun shouldMeasureBrowserCriticalCommand"
     )
-    val preemption = body(
+    val measuredCommands = body(
       spacetimeWorker,
-      "private fun commandCanBePreemptedByControlCode",
+      "private fun shouldMeasureBrowserCriticalCommand",
       "private fun shouldWriteRemoteCommandLog"
     )
     val deferredCheck = cycle.indexOf("if (!result.terminal)")
@@ -1253,7 +1377,7 @@ class TicketStreamServiceSourceTest {
     val commandLoop = cycle.indexOf("for (scannedCommand in commands)")
 
     assertTrue(spacetimeWorker.contains("val terminal: Boolean = true"))
-    assertTrue(preemption.contains("commandType == \"force_ticket_reselect\""))
+    assertTrue(measuredCommands.contains("commandType == \"force_ticket_reselect\""))
     assertTrue(reselectCommandPolicy.contains("commandType == \"generate_control_code\""))
     assertTrue(reselectCommandPolicy.contains("commandType == \"control_code_browser_capture\""))
     assertTrue(reselectCommandPolicy.contains("commandType == \"close_control_code\""))
@@ -1275,7 +1399,7 @@ class TicketStreamServiceSourceTest {
     val cycle = body(
       spacetimeWorker,
       "private suspend fun runCycle",
-      "private fun commandCanBePreemptedByControlCode"
+      "private fun shouldMeasureBrowserCriticalCommand"
     )
     val pendingCommands = body(
       spacetimeWorker,
@@ -1299,7 +1423,19 @@ class TicketStreamServiceSourceTest {
     assertTrue(pendingCommands.contains(".thenBy { it.createdAt }"))
     assertTrue(pendingCommands.contains(".thenBy { it.id }"))
     assertTrue(pendingCommands.contains("!ticketSpacetimeCommandExpired(row.expiresAt, now)"))
-    assertTrue(commandPriority.contains("\"force_ticket_reselect\", \"reset_ticket_registration\", \"slider_control_start\" -> 3"))
+    assertTrue(commandPriority.contains("\"force_ticket_reselect\", \"reset_ticket_registration\", \"slider_control_start\" -> 2"))
+    assertTrue(commandPriority.contains("\"keyframe\", \"recover_stream\", \"start\" -> 3"))
+    // One fetch occurs on each mutually exclusive eager/signaled branch; there is no
+    // second pre-handle fetch inside the command loop.
+    assertEquals(2, Regex("client\\.pendingCommands\\(config\\)").findAll(cycle).count())
+    val commandLoop = cycle.substring(cycle.indexOf("for (scannedCommand in commands)"))
+    assertFalse(commandLoop.contains("client.pendingCommands(config)"))
+    assertTrue(cycle.contains("pixel_direct_command_received"))
+    assertTrue(cycle.contains("pixel_direct_command_handler_finished"))
+    assertTrue(cycle.contains("pixel_direct_command_committed"))
+    assertTrue(cycle.contains("databaseToPhoneMillis"))
+    assertTrue(cycle.contains("browserCriticalCommandStartedAtMillis"))
+    assertTrue(cycle.contains("result.terminal"))
   }
 
   @Test
@@ -1312,7 +1448,7 @@ class TicketStreamServiceSourceTest {
     val reconciliation = body(
       spacetimeWorker,
       "private suspend fun reconcileLatestTicketReselectCommand",
-      "private fun commandCanBePreemptedByControlCode"
+      "private fun shouldMeasureBrowserCriticalCommand"
     )
     val exactLookup = body(
       spacetimeWorker,
@@ -1389,7 +1525,9 @@ class TicketStreamServiceSourceTest {
     assertTrue(service.contains("private val recoveryInputRootExecutor = SuRootExecutor()"))
     assertTrue(recovery.contains("recoveryInputRootExecutor.run(command, timeout)"))
     assertTrue(recovery.contains("TICKET_WAKE_RECOVERY_INPUT_TIMEOUT_MILLIS.milliseconds"))
-    assertFalse(recovery.contains("wrapNonTouchPanelSleepClamp("))
+    assertTrue(recovery.contains("if (zeroTailPanelClamp)"))
+    assertTrue(recovery.contains("wrapNonTouchPanelSleepClamp(command, postMillis = 0L"))
+    assertTrue(recovery.contains("recoveryInputRootExecutor.run(command, timeout)"))
   }
 
   @Test

@@ -462,6 +462,7 @@ class TicketStreamService : Service() {
   @Volatile private var currentTicketRegistrationProof: TicketRegistrationProof? = null
   @Volatile private var ticketSliderBurstActive: Boolean = false
   @Volatile private var pendingActivationRevision: String? = null
+  private val instantSliderApplicationResults = linkedMapOf<String, TicketSliderApplicationResult>()
   private val controlCodeBrowserCaptureLock = Object()
   private val running = AtomicBoolean(false)
   private val rootHardwareH264CaptureEngine = TicketRootHardwareH264CaptureEngine(
@@ -1167,13 +1168,30 @@ class TicketStreamService : Service() {
         "reset_ticket_registration" -> forceLatestTicketReselect(
           reason = reason.ifBlank { "ticket_reset_registration" },
           commandId = command.id,
-          requireUnactivatedRegistration = true
+          requireUnactivatedRegistration = true,
+          interactionRevision = command.revision,
+          activateAfterReset = payload?.booleanValue("activateAfterReset") == true,
+          activationControlId = payload?.stringValue("correlationId").orEmpty()
         )
-        "slider_control_start" -> startTicketSliderInteraction(
-          interactionRevision = payload?.stringValue("interactionRevision").orEmpty(),
-          controlId = payload?.stringValue("controlId").orEmpty(),
-          initialProgress = payload?.longValue("initialProgress")?.toInt() ?: 0
-        )
+        "slider_control_start" -> {
+          val instantActivation = payload?.booleanValue("instantActivation") == true
+          if (instantActivation) {
+            handleInstantTicketSliderActivation(
+              commandId = command.id,
+              interactionRevision = payload?.stringValue("interactionRevision").orEmpty(),
+              controlId = payload?.stringValue("controlId").orEmpty(),
+              inputSequence = payload?.longValue("initialInputSequence") ?: 0L,
+              inputPhase = payload?.stringValue("initialInputPhase").orEmpty(),
+              initialProgress = payload?.longValue("initialProgress")?.toInt() ?: 0
+            )
+          } else {
+            startTicketSliderInteraction(
+              interactionRevision = payload?.stringValue("interactionRevision").orEmpty(),
+              controlId = payload?.stringValue("controlId").orEmpty(),
+              initialProgress = payload?.longValue("initialProgress")?.toInt() ?: 0
+            )
+          }
+        }
         "generate_control_code" -> {
           serviceScope.launch(start = CoroutineStart.UNDISPATCHED) {
             handleGenerateControlCode(
@@ -1255,6 +1273,104 @@ class TicketStreamService : Service() {
     }
   }
 
+  private suspend fun handleInstantTicketSliderActivation(
+    commandId: String,
+    interactionRevision: String,
+    controlId: String,
+    inputSequence: Long,
+    inputPhase: String,
+    initialProgress: Int
+  ): TicketSpacetimeCommandResult {
+    synchronized(ticketSliderStateLock) {
+      instantSliderApplicationResults[commandId]?.let { cached ->
+        return TicketSpacetimeCommandResult(
+          ok = cached.ok,
+          reason = cached.reason,
+          streamState = ticketSpacetimeStreamState(),
+          sliderApplication = cached
+        )
+      }
+    }
+    val cleanRevision = interactionRevision.trim()
+    val cleanControlId = controlId.trim()
+    if (
+      cleanRevision.isBlank() || cleanControlId.isBlank() || inputSequence <= 0L ||
+      inputPhase != "up" || initialProgress < TICKET_SLIDER_COMPLETION_PROGRESS
+    ) {
+      return TicketSpacetimeCommandResult(false, "instant_slider_input_invalid", ticketSpacetimeStreamState())
+    }
+    val deterministicActivationRevision = instantSliderActivationRevision(commandId, cleanRevision)
+
+    val currentObservation = observeRootViviStateForWake(
+      reason = "ticket_slider_instant_replay",
+      timeoutMillis = TICKET_WAKE_FAST_POST_LAUNCH_TIMEOUT_MILLIS
+    )
+    val currentHierarchy = currentObservation.hierarchy.orEmpty()
+    val application = if (
+      currentObservation.state == TicketViviRecoveryState.TICKET_DETAIL &&
+      TicketViviPageEnforcer.isActivatedTicketDetail(currentHierarchy)
+    ) {
+      pendingActivationRevision = deterministicActivationRevision
+      sliderApplied(
+        ok = true,
+        reason = "activated_aztec_reproved",
+        status = "activated",
+        sequence = inputSequence,
+        progress = 10_000,
+        leasePhase = "none",
+        activationRevision = deterministicActivationRevision,
+        activationAt = java.time.Instant.now().toString()
+      )
+    } else {
+      val started = startTicketSliderInteraction(cleanRevision, cleanControlId, initialProgress)
+      if (!started.ok) return started
+      applyTicketSliderInteraction(
+        TicketSpacetimeInteractionSnapshot(
+          status = "control_active",
+          interactionRevision = cleanRevision,
+          activationRevision = "",
+          activationAt = "",
+          scheduledResetAt = "",
+          resetRequestId = "",
+          streamEpoch = streamEpoch,
+          frameSequence = frameSequence,
+          phoneDisplayWidth = resources.displayMetrics.widthPixels,
+          phoneDisplayHeight = resources.displayMetrics.heightPixels,
+          sliderLeft = currentTicketRegistrationProof?.sliderLeft ?: 0,
+          sliderTop = currentTicketRegistrationProof?.sliderTop ?: 0,
+          sliderRight = currentTicketRegistrationProof?.sliderRight ?: 0,
+          sliderBottom = currentTicketRegistrationProof?.sliderBottom ?: 0,
+          ownerPublicId = cleanControlId,
+          controlId = cleanControlId,
+          leasePhase = "active",
+          leaseExpiresAt = "",
+          latestInputSequence = inputSequence.toString(),
+          latestInputPhase = inputPhase,
+          latestProgress = initialProgress,
+          lastAppliedSequence = "0",
+          lastAppliedProgress = 0,
+          reason = "slider_button_activation_queued",
+          updatedAt = "",
+          expiresAt = ""
+        )
+      )?.copy(activationRevision = deterministicActivationRevision)
+        ?.also { pendingActivationRevision = deterministicActivationRevision }
+        ?: return TicketSpacetimeCommandResult(false, "instant_slider_application_missing", ticketSpacetimeStreamState())
+    }
+    synchronized(ticketSliderStateLock) {
+      while (instantSliderApplicationResults.size >= MAX_INSTANT_SLIDER_RESULTS) {
+        instantSliderApplicationResults.remove(instantSliderApplicationResults.keys.first())
+      }
+      instantSliderApplicationResults[commandId] = application
+    }
+    return TicketSpacetimeCommandResult(
+      ok = application.ok,
+      reason = application.reason,
+      streamState = ticketSpacetimeStreamState(),
+      sliderApplication = application
+    )
+  }
+
   private suspend fun startTicketSliderInteraction(
     interactionRevision: String,
     controlId: String,
@@ -1273,24 +1389,31 @@ class TicketStreamService : Service() {
     val reusedProof = currentTicketRegistrationProof?.takeIf { proof ->
       proof.status == "unactivated_ready" &&
         proof.hasSliderBounds &&
-        proof.streamEpoch == streamEpoch
+        proof.streamEpoch == streamEpoch &&
+        proof.provedAtUptimeMillis > 0L &&
+        SystemClock.elapsedRealtime() - proof.provedAtUptimeMillis in
+          0L..TICKET_SLIDER_TRANSIENT_PROOF_MAX_AGE_MILLIS
     }
     val observation = observeAccessibilityViviState("ticket_slider_start")
     val hierarchy = observation.hierarchy.orEmpty()
-    if (
+    val hierarchyUnavailable = hierarchy.isBlank()
+    val conflictingObservation = !hierarchyUnavailable && (
       observation.state != TicketViviRecoveryState.TICKET_DETAIL ||
-      !TicketViviPageEnforcer.isUnactivatedRegistrationDetail(hierarchy)
-    ) {
+        !TicketViviPageEnforcer.isUnactivatedRegistrationDetail(hierarchy)
+      )
+    if (conflictingObservation || (hierarchyUnavailable && reusedProof == null)) {
       recordTicketEvent("ticket_slider_start_rejected", "reason=unactivated_detail_unproved state=${observation.state.name}")
       return TicketSpacetimeCommandResult(false, "unactivated_detail_unproved", ticketSpacetimeStreamState())
     }
-    val semanticBounds = TicketViviPageEnforcer.ticketRegistrationSliderBoundsForHierarchy(hierarchy)
-    if (semanticBounds == null) {
+    val semanticBounds = hierarchy.takeIf { it.isNotBlank() }
+      ?.let(TicketViviPageEnforcer::ticketRegistrationSliderBoundsForHierarchy)
+    if (semanticBounds == null && reusedProof == null) {
       recordTicketEvent("ticket_slider_start_rejected", "reason=slider_semantic_anchor_unproved")
       return TicketSpacetimeCommandResult(false, "slider_semantic_anchor_unproved", ticketSpacetimeStreamState())
     }
     val bounds = if (
       reusedProof != null &&
+      semanticBounds != null &&
       sliderGeometryAgrees(
         hierarchyBounds = semanticBounds,
         visualBounds = reusedProof.toGraphicBounds(),
@@ -1300,8 +1423,10 @@ class TicketStreamService : Service() {
     ) {
       reusedProof.toGraphicBounds()
     } else {
+      val requiredSemanticBounds = semanticBounds ?: reusedProof?.toGraphicBounds()
+        ?: return TicketSpacetimeCommandResult(false, "slider_semantic_anchor_unproved", ticketSpacetimeStreamState())
       detectFreshTicketRegistrationSliderBounds(
-        hierarchyBounds = semanticBounds,
+        hierarchyBounds = requiredSemanticBounds,
         reason = "ticket_slider_start_visual"
       )
     }
@@ -1356,9 +1481,10 @@ class TicketStreamService : Service() {
       reason = "unactivated_registration_proved",
       interactionRevision = cleanRevision,
       streamEpoch = streamEpoch,
-      frameSequence = frameSequence,
-      phoneDisplayWidth = resources.displayMetrics.widthPixels,
-      phoneDisplayHeight = resources.displayMetrics.heightPixels,
+        frameSequence = frameSequence,
+        phoneDisplayWidth = resources.displayMetrics.widthPixels,
+        phoneDisplayHeight = resources.displayMetrics.heightPixels,
+        provedAtUptimeMillis = SystemClock.elapsedRealtime(),
       sliderLeft = bounds.left,
       sliderTop = bounds.top,
       sliderRight = bounds.right,
@@ -1756,7 +1882,10 @@ class TicketStreamService : Service() {
   private fun forceLatestTicketReselect(
     reason: String,
     commandId: String,
-    requireUnactivatedRegistration: Boolean = false
+    requireUnactivatedRegistration: Boolean = false,
+    interactionRevision: String = "",
+    activateAfterReset: Boolean = false,
+    activationControlId: String = ""
   ): TicketSpacetimeCommandResult {
     val cleanReason = reason.ifBlank { "admin_force_latest_ticket_reselect" }
     val cleanCommandId = commandId.ifBlank { "unknown" }
@@ -1803,7 +1932,14 @@ class TicketStreamService : Service() {
       "command=$cleanCommandId stale_memory_bypass=true"
     )
     recordTicketEvent("latest_ticket_reselect_requested", "reason=$cleanReason command=$cleanCommandId")
-    scheduleLatestTicketReselectRecovery(cleanReason, cleanCommandId, requireUnactivatedRegistration)
+    scheduleLatestTicketReselectRecovery(
+      cleanReason,
+      cleanCommandId,
+      requireUnactivatedRegistration,
+      interactionRevision,
+      activateAfterReset,
+      activationControlId
+    )
     if (streamActive) {
       requestKeyFrame("latest_ticket_reselect_requested")
     }
@@ -1956,7 +2092,10 @@ class TicketStreamService : Service() {
   private fun scheduleLatestTicketReselectRecovery(
     reason: String,
     commandId: String,
-    requireUnactivatedRegistration: Boolean
+    requireUnactivatedRegistration: Boolean,
+    interactionRevision: String,
+    activateAfterReset: Boolean,
+    activationControlId: String
   ) {
     val recoveryJob = synchronized(latestTicketReselectStateLock) {
       latestTicketReselectRecoveryJob?.cancel()
@@ -1969,7 +2108,10 @@ class TicketStreamService : Service() {
                 reason = reason,
                 commandId = commandId,
                 generation = generation,
-                requireUnactivatedRegistration = requireUnactivatedRegistration
+                requireUnactivatedRegistration = requireUnactivatedRegistration,
+                interactionRevision = interactionRevision,
+                activateAfterReset = activateAfterReset,
+                activationControlId = activationControlId
               )
             }
           }
@@ -2000,7 +2142,10 @@ class TicketStreamService : Service() {
     reason: String,
     commandId: String,
     generation: Long,
-    requireUnactivatedRegistration: Boolean
+    requireUnactivatedRegistration: Boolean,
+    interactionRevision: String,
+    activateAfterReset: Boolean,
+    activationControlId: String
   ) {
     val recoveryStartedAtMillis = SystemClock.elapsedRealtime()
     val recoveryReason = "latest_ticket_reselect:${commandId.takeLast(12)}"
@@ -2098,11 +2243,12 @@ class TicketStreamService : Service() {
                 TicketRegistrationProof(
                 status = "unactivated_ready",
                 reason = "unactivated_registration_proved",
-                interactionRevision = "reset_${SystemClock.elapsedRealtime()}",
+                interactionRevision = interactionRevision.ifBlank { "reset_${SystemClock.elapsedRealtime()}" },
                 streamEpoch = streamEpoch,
                 frameSequence = frameSequence,
                 phoneDisplayWidth = resources.displayMetrics.widthPixels,
                 phoneDisplayHeight = resources.displayMetrics.heightPixels,
+                provedAtUptimeMillis = SystemClock.elapsedRealtime(),
                 sliderLeft = sliderBounds.left,
                 sliderTop = sliderBounds.top,
                 sliderRight = sliderBounds.right,
@@ -2136,6 +2282,43 @@ class TicketStreamService : Service() {
         commandId = commandId
       )
       return
+    }
+    if (result.success && requireUnactivatedRegistration && activateAfterReset) {
+      val activated = activateTicketImmediatelyAfterReset(
+        interactionRevision = interactionRevision,
+        controlId = activationControlId.ifBlank { commandId.takeLast(64) }
+      )
+      if (activated == null || !activated.ok || activated.status != "activated") {
+        markLatestTicketReselectFailed(
+          reason = activated?.reason ?: "reset_activation_failed",
+          generation = generation,
+          commandId = commandId
+        )
+        return
+      }
+      val currentProof = currentTicketRegistrationProof
+      if (currentProof != null) {
+        rememberTicketRegistrationProof(
+          currentProof.copy(
+            status = "activated",
+            reason = activated.reason,
+            activationRevision = activated.activationRevision,
+            activationAt = activated.activationAt
+          )
+        )
+      }
+      // The reset proof has already been consumed and the same serialized command now
+      // owns an activated ticket. Final stream freshness must therefore validate the
+      // current ticket detail, rather than requiring the superseded unactivated screen.
+      synchronized(latestTicketReselectStateLock) {
+        if (latestTicketReselectGeneration == generation && latestTicketReselectCommandId == commandId) {
+          latestTicketReselectRequireUnactivatedRegistration = false
+        }
+      }
+      recordTicketEvent(
+        "latest_ticket_reselect_activation_finished",
+        "success=true duration_ms=${(SystemClock.elapsedRealtime() - recoveryStartedAtMillis).coerceAtLeast(0L)}"
+      )
     }
     if (result.success) {
       if (streamActive) {
@@ -2171,6 +2354,51 @@ class TicketStreamService : Service() {
       )
     }
     broadcastStatus()
+  }
+
+  private suspend fun activateTicketImmediatelyAfterReset(
+    interactionRevision: String,
+    controlId: String
+  ): TicketSliderApplicationResult? {
+    val cleanRevision = interactionRevision.trim()
+    val cleanControlId = controlId.trim()
+    if (cleanRevision.isBlank() || cleanControlId.isBlank()) return null
+    val started = startTicketSliderInteraction(
+      interactionRevision = cleanRevision,
+      controlId = cleanControlId,
+      initialProgress = 10_000
+    )
+    if (!started.ok) return null
+    return applyTicketSliderInteraction(
+      TicketSpacetimeInteractionSnapshot(
+        status = "control_active",
+        interactionRevision = cleanRevision,
+        activationRevision = "",
+        activationAt = "",
+        scheduledResetAt = "",
+        resetRequestId = cleanControlId,
+        streamEpoch = streamEpoch,
+        frameSequence = frameSequence,
+        phoneDisplayWidth = resources.displayMetrics.widthPixels,
+        phoneDisplayHeight = resources.displayMetrics.heightPixels,
+        sliderLeft = currentTicketRegistrationProof?.sliderLeft ?: 0,
+        sliderTop = currentTicketRegistrationProof?.sliderTop ?: 0,
+        sliderRight = currentTicketRegistrationProof?.sliderRight ?: 0,
+        sliderBottom = currentTicketRegistrationProof?.sliderBottom ?: 0,
+        ownerPublicId = cleanControlId,
+        controlId = cleanControlId,
+        leasePhase = "active",
+        leaseExpiresAt = "",
+        latestInputSequence = "1",
+        latestInputPhase = "up",
+        latestProgress = 10_000,
+        lastAppliedSequence = "0",
+        lastAppliedProgress = 0,
+        reason = "browser_reset_and_activate",
+        updatedAt = "",
+        expiresAt = ""
+      )
+    )
   }
 
 
@@ -2260,7 +2488,8 @@ class TicketStreamService : Service() {
         hierarchy = hierarchy,
         action = action,
         reason = reason,
-        timeoutMillis = minOf(TICKET_WAKE_RECOVERY_INPUT_TIMEOUT_MILLIS, remainingMillis)
+        timeoutMillis = minOf(TICKET_WAKE_RECOVERY_INPUT_TIMEOUT_MILLIS, remainingMillis),
+        zeroTailPanelClamp = true
       )
       lastActionKey = actionKey
       lastActionAtMillis = SystemClock.elapsedRealtime()
@@ -6085,7 +6314,8 @@ class TicketStreamService : Service() {
     hierarchy: String,
     action: TicketViviPageAction,
     reason: String,
-    timeoutMillis: Long
+    timeoutMillis: Long,
+    zeroTailPanelClamp: Boolean = false
   ): Boolean {
     if (state == TicketViviRecoveryState.TICKET_LIST_WITH_CARD || action.reason.contains("ticket_card")) {
       recordTicketEvent(
@@ -6097,13 +6327,15 @@ class TicketStreamService : Service() {
       runFastRecoveryInput(
         "input tap ${action.x} ${action.y}",
         "wake_recovery_action:${action.reason}",
-        timeout = minOf(timeoutMillis, TICKET_WAKE_RECOVERY_INPUT_TIMEOUT_MILLIS).milliseconds
+        timeout = minOf(timeoutMillis, TICKET_WAKE_RECOVERY_INPUT_TIMEOUT_MILLIS).milliseconds,
+        zeroTailPanelClamp = zeroTailPanelClamp
       )
     } else {
       runFastRecoveryInput(
         "input keyevent KEYCODE_BACK",
         "wake_recovery_action:${action.reason}",
-        timeout = minOf(timeoutMillis, TICKET_WAKE_RECOVERY_INPUT_TIMEOUT_MILLIS).milliseconds
+        timeout = minOf(timeoutMillis, TICKET_WAKE_RECOVERY_INPUT_TIMEOUT_MILLIS).milliseconds,
+        zeroTailPanelClamp = zeroTailPanelClamp
       )
     }
     recordTicketEvent(
@@ -11517,14 +11749,31 @@ class TicketStreamService : Service() {
   private suspend fun runFastRecoveryInput(
     command: String,
     reason: String,
-    timeout: Duration = TICKET_WAKE_RECOVERY_INPUT_TIMEOUT_MILLIS.milliseconds
+    timeout: Duration = TICKET_WAKE_RECOVERY_INPUT_TIMEOUT_MILLIS.milliseconds,
+    zeroTailPanelClamp: Boolean = false
   ): RootResult {
-    PhoneAutomationServiceBridge.markNonTouchInput("ticket:$reason")
+    val suppressionTailMillis = if (zeroTailPanelClamp) 0L else NON_TOUCH_INPUT_SUPPRESSION_MILLIS
+    if (zeroTailPanelClamp) {
+      PhoneAutomationServiceBridge.clearNonTouchInputTailForBrowserCriticalAction("ticket:$reason")
+    } else {
+      PhoneAutomationServiceBridge.markNonTouchInput("ticket:$reason", suppressionTailMillis)
+    }
     return try {
-      recoveryInputRootExecutor.run(command, timeout)
+      if (zeroTailPanelClamp) {
+        recoveryInputRootExecutor.runScript(
+          wrapNonTouchPanelSleepClamp(command, postMillis = 0L, commandTimeout = timeout),
+          timeout
+        )
+      } else {
+        recoveryInputRootExecutor.run(command, timeout)
+      }
         .also { recordInputCommandResult(reason, it) }
     } finally {
-      PhoneAutomationServiceBridge.markNonTouchInput("ticket:$reason:complete")
+      if (zeroTailPanelClamp) {
+        PhoneAutomationServiceBridge.clearNonTouchInputTailForBrowserCriticalAction("ticket:$reason:complete")
+      } else {
+        PhoneAutomationServiceBridge.markNonTouchInput("ticket:$reason:complete", suppressionTailMillis)
+      }
     }
   }
 
@@ -12530,6 +12779,9 @@ class TicketStreamService : Service() {
     private const val TICKET_DETAIL_VISUAL_PROOF_SAMPLE_COUNT = 2
     private const val TICKET_SLIDER_PROOF_TIMEOUT_MILLIS = 1_500L
     private const val TICKET_SLIDER_PROOF_POLL_MILLIS = 80L
+    private const val TICKET_SLIDER_TRANSIENT_PROOF_MAX_AGE_MILLIS = 15_000L
+    private const val MAX_INSTANT_SLIDER_RESULTS = 8
+    private const val NON_TOUCH_INPUT_SUPPRESSION_MILLIS = 4_000L
     private const val TICKET_SLIDER_GESTURE_TIMEOUT_MILLIS = 450L
     private const val TICKET_SLIDER_COMPLETION_DURATION_MILLIS = 150L
     private const val TICKET_SLIDER_ACTIVATED_PROOF_TIMEOUT_MILLIS = 2_000L

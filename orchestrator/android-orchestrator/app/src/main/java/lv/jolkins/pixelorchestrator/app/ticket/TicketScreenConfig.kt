@@ -39,7 +39,7 @@ object TicketScreenConfig {
   const val ROOT_HARDWARE_H264_KEYFRAME_INTERVAL_MILLIS = 1000
   const val ROOT_HARDWARE_H264_CAPTURE_SOURCE = "root_display_capture"
   const val ROOT_HARDWARE_H264_CAPTURE_METHOD = "app_process_mediacodec_surface_secure_screen_capture"
-  const val ROOT_HARDWARE_H264_COLOR_CORRECTION = "red_blue_swap_gpu_paint"
+  const val ROOT_HARDWARE_H264_COLOR_CORRECTION = "red_blue_swap_high_brightness_sdr_gpu_paint_r1.08_g1.05_b1.03"
   const val ROOT_HARDWARE_H264_COLOR_STANDARD = "bt709_limited_sdr"
   const val TICKET_MEDIA_TOP_CROP_SOURCE_PIXELS = 200
   const val ROOT_CAPTURE_QUALITY_PROFILE = ROOT_HARDWARE_H264_QUALITY_PROFILE

@@ -115,6 +115,24 @@ class PhoneAutomationBridgeTest {
   }
 
   @Test
+  fun browserCriticalNoTailExplicitlyClearsAnOlderSuppressionDeadline() = runTest {
+    PhoneAutomationServiceBridge.resetForTests()
+    PhoneAutomationServiceBridge.markNonTouchInput(
+      reason = "older_operation",
+      durationMillis = 4_000L,
+      observedAtUptimeMillis = 1_000L
+    )
+    assertTrue(PhoneAutomationServiceBridge.isNonTouchInputSuppressed(1_100L))
+
+    PhoneAutomationServiceBridge.clearNonTouchInputTailForBrowserCriticalAction(
+      reason = "ticket_slider",
+      observedAtUptimeMillis = 1_100L
+    )
+
+    assertFalse(PhoneAutomationServiceBridge.isNonTouchInputSuppressed(1_101L))
+  }
+
+  @Test
   fun blackoutWakeStoresWallClockTimestamp() {
     PhoneAutomationServiceBridge.resetForTests()
     val before = System.currentTimeMillis()

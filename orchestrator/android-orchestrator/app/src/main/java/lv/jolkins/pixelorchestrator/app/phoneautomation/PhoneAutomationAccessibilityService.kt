@@ -559,7 +559,9 @@ class PhoneAutomationAccessibilityService : AccessibilityService(), PhoneAutomat
     reason: String,
     generation: Long
   ): Boolean {
-    PhoneAutomationServiceBridge.markNonTouchInput(reason)
+    // Browser-owned slider segments should keep the panel dark only for the
+    // accepted segment, without the generic four-second suppression tail.
+    PhoneAutomationServiceBridge.clearNonTouchInputTailForBrowserCriticalAction(reason)
     val gesture = GestureDescription.Builder().addStroke(stroke).build()
     val dispatched = runCatching {
       dispatchGesture(

@@ -354,6 +354,22 @@ object PhoneAutomationServiceBridge {
     )
   }
 
+  fun clearNonTouchInputTailForBrowserCriticalAction(
+    reason: String,
+    observedAtUptimeMillis: Long = SystemClock.uptimeMillis()
+  ) {
+    nonTouchInputSuppressedUntilUptimeMillis.update { current ->
+      if (current > observedAtUptimeMillis) observedAtUptimeMillis else current
+    }
+    rawNonTouchInputEvents.tryEmit(
+      PhoneAutomationNonTouchInputEvent(
+        reason = reason,
+        observedAtUptimeMillis = observedAtUptimeMillis,
+        suppressedUntilUptimeMillis = observedAtUptimeMillis
+      )
+    )
+  }
+
   fun isNonTouchInputSuppressed(
     observedAtUptimeMillis: Long = SystemClock.uptimeMillis()
   ): Boolean {

@@ -46,6 +46,12 @@ public final class TicketRootHardwareH264CaptureMain {
   private static final long CONTROL_CODE_VISUAL_GENERATED_HOLD_MILLIS = 1_200L;
   private static final long CONTROL_CODE_VISUAL_REPORT_INTERVAL_MILLIS = 150L;
   private static final long CONTROL_CODE_REQUEST_BURST_MAX_MILLIS = 20_000L;
+  // The public viewer is an SDR canvas. Keep the encoder metadata truthful and apply only a
+  // conservative display-referred lift here, after correcting the capture surface's R/B order.
+  // No offset is used so black UI surfaces remain black instead of turning gray.
+  private static final float HIGH_BRIGHTNESS_SDR_RED_GAIN = 1.08f;
+  private static final float HIGH_BRIGHTNESS_SDR_GREEN_GAIN = 1.05f;
+  private static final float HIGH_BRIGHTNESS_SDR_BLUE_GAIN = 1.03f;
   private static final String PNG_BASE64_BEGIN = "PNG_BASE64_BEGIN";
   private static final String PNG_BASE64_END = "PNG_BASE64_END";
 
@@ -446,13 +452,13 @@ public final class TicketRootHardwareH264CaptureMain {
   }
 
   private static Paint hardwareColorCorrectionPaint() {
-    Paint paint = new Paint();
-    paint.setFilterBitmap(false);
-    paint.setDither(false);
+    Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
+    paint.setFilterBitmap(true);
+    paint.setDither(true);
     paint.setColorFilter(new ColorMatrixColorFilter(new ColorMatrix(new float[] {
-      0f, 0f, 1f, 0f, 0f,
-      0f, 1f, 0f, 0f, 0f,
-      1f, 0f, 0f, 0f, 0f,
+      0f, 0f, HIGH_BRIGHTNESS_SDR_RED_GAIN, 0f, 0f,
+      0f, HIGH_BRIGHTNESS_SDR_GREEN_GAIN, 0f, 0f, 0f,
+      HIGH_BRIGHTNESS_SDR_BLUE_GAIN, 0f, 0f, 0f, 0f,
       0f, 0f, 0f, 1f, 0f
     })));
     return paint;

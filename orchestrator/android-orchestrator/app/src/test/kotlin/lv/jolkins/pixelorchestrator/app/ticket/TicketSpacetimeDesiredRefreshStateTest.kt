@@ -137,7 +137,7 @@ class TicketSpacetimeDesiredRefreshStateTest {
   fun workerResolvesTheActiveOrSignaledCommandLaneBeforeCanonicalDesiredRefresh() {
     val worker = source("ticket/TicketSpacetimeWorker.kt")
     val connection = body(worker, "private fun onSpacetimeClientConnected", "private suspend fun runCycle")
-    val cycle = body(worker, "private suspend fun runCycle", "private fun commandCanBePreemptedByControlCode")
+    val cycle = body(worker, "private suspend fun runCycle", "private fun shouldMeasureBrowserCriticalCommand")
     val register = worker.indexOf("client.register()")
     val connected = worker.indexOf("onSpacetimeClientConnected()", register)
     val eagerLane = cycle.indexOf("val eagerCommandLane = eagerCommandLaneActive()")
