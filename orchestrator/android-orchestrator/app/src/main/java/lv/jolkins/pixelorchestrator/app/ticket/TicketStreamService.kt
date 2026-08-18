@@ -1659,7 +1659,7 @@ class TicketStreamService : Service() {
     while (SystemClock.elapsedRealtime() < deadline) {
       val observation = observeRootViviStateForWake(
         reason = "ticket_slider_activated_proof",
-        timeoutMillis = minOf(TICKET_SLIDER_PROOF_TIMEOUT_MILLIS, (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(1L))
+        timeoutMillis = minOf(TICKET_ACTIVATED_HIERARCHY_PROOF_TIMEOUT_MILLIS, (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(1L))
       )
       val hierarchy = observation.hierarchy.orEmpty()
       if (
@@ -12877,6 +12877,10 @@ class TicketStreamService : Service() {
     private const val TICKET_DETAIL_VISUAL_PROOF_TIMEOUT_MILLIS = 2_000L
     private const val TICKET_DETAIL_VISUAL_PROOF_SAMPLE_COUNT = 2
     private const val TICKET_SLIDER_PROOF_TIMEOUT_MILLIS = 1_500L
+    // Production rooted UiAutomator reads settle in roughly 2.5-3s after ViVi's Flutter
+    // activation transition. Keep slider-geometry probes fast, but give activated semantics a
+    // dedicated bounded read that can actually return the nonblank hierarchy.
+    private const val TICKET_ACTIVATED_HIERARCHY_PROOF_TIMEOUT_MILLIS = 4_000L
     private const val TICKET_SLIDER_PROOF_POLL_MILLIS = 80L
     private const val TICKET_SLIDER_TRANSIENT_PROOF_MAX_AGE_MILLIS = 15_000L
     private const val MAX_INSTANT_SLIDER_RESULTS = 8
