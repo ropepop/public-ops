@@ -1329,10 +1329,14 @@ class TicketStreamServiceSourceTest {
       "private suspend fun awaitActivatedTicketProof",
       "internal suspend fun handleTicketSpacetimeDesiredActive"
     )
-    assertTrue(service.contains("TICKET_SLIDER_ACTIVATED_PROOF_TIMEOUT_MILLIS = 8_000L"))
+    assertTrue(service.contains("TICKET_SLIDER_ACTIVATED_PROOF_TIMEOUT_MILLIS = 16_000L"))
     assertTrue(proof.contains("observation.state == TicketViviRecoveryState.TICKET_DETAIL"))
     assertTrue(proof.contains("TicketViviPageEnforcer.isActivatedTicketDetail(hierarchy)"))
     assertTrue(proof.contains("verifyFreshTicketDetailVisualProof(\"ticket_slider_activated_visual\")"))
+    // Two production rooted reads can each take about 3s including helper cancellation/settling.
+    // Both still fit with their activated visual and rooted-frame fallback stages.
+    val twoFullProofCyclesMillis = 2 * (3_000L + 2_000L + 1_500L)
+    assertTrue(16_000L >= twoFullProofCyclesMillis)
   }
 
   @Test
