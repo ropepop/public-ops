@@ -1215,7 +1215,7 @@ class TicketStreamServiceSourceTest {
     )
     assertTrue(publish.contains("emptyTicketInteraction()"))
     assertTrue(status.contains("emptyTicketInteraction()"))
-    assertFalse(publish.contains("ticketInteraction(config) ?: return"))
+    assertTrue(publish.contains("emptyTicketInteraction().copy(interactionRevision = cleanRevision)"))
     assertTrue(spacetimeWorker.contains("internal fun emptyTicketInteraction()"))
   }
 
@@ -1328,6 +1328,36 @@ class TicketStreamServiceSourceTest {
     assertTrue(proof.contains("observation.state == TicketViviRecoveryState.TICKET_DETAIL"))
     assertTrue(proof.contains("TicketViviPageEnforcer.isActivatedTicketDetail(hierarchy)"))
     assertTrue(proof.contains("verifyFreshTicketDetailVisualProof(\"ticket_slider_activated_visual\")"))
+  }
+
+  @Test
+  fun successfulResetPublishesItsExactTerminalProofBeforeAcknowledgement() {
+    val cycle = body(
+      spacetimeWorker,
+      "private suspend fun runCycle",
+      "private fun shouldMeasureBrowserCriticalCommand"
+    )
+    val publish = body(
+      spacetimeWorker,
+      "private suspend fun publishTicketRegistrationProof",
+      "private suspend fun processTicketSliderInteraction"
+    )
+    val proofAccess = body(
+      service,
+      "internal fun ticketRegistrationProofForRevision",
+      "internal fun takePendingActivationRevision"
+    )
+    val publishCall = cycle.indexOf("publishTicketRegistrationProof(")
+    val deferred = cycle.indexOf("if (!published)", publishCall)
+    val acknowledge = cycle.indexOf("client.ack(", deferred)
+    assertTrue(publishCall >= 0)
+    assertTrue(deferred > publishCall)
+    assertTrue(acknowledge > deferred)
+    assertTrue(publish.contains("service.ticketRegistrationProofForRevision(cleanRevision)"))
+    assertTrue(publish.contains("current.interactionRevision != cleanRevision"))
+    assertTrue(publish.contains("client.ticketInteraction(config) ?: return false"))
+    assertTrue(proofAccess.contains("currentTicketRegistrationProof?.takeIf"))
+    assertTrue(proofAccess.contains("it.interactionRevision == cleanRevision"))
   }
 
   @Test

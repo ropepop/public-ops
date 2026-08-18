@@ -1254,6 +1254,19 @@ class TicketStreamService : Service() {
     return proof
   }
 
+  /**
+   * Returns the durable terminal reset proof without consuming it. The Spacetime worker may need
+   * more than one publish attempt when the interaction row or network is briefly unavailable.
+   * Exact revision binding prevents an older successful reset from completing a newer command.
+   */
+  internal fun ticketRegistrationProofForRevision(
+    interactionRevision: String
+  ): TicketRegistrationProof? {
+    val cleanRevision = interactionRevision.trim()
+    if (cleanRevision.isBlank()) return null
+    return currentTicketRegistrationProof?.takeIf { it.interactionRevision == cleanRevision }
+  }
+
   private fun rememberTicketRegistrationProof(proof: TicketRegistrationProof) {
     currentTicketRegistrationProof = proof
     lastTicketRegistrationProof = proof
