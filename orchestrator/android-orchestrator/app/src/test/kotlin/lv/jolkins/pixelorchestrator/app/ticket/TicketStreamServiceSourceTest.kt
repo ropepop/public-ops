@@ -1161,6 +1161,24 @@ class TicketStreamServiceSourceTest {
   }
 
   @Test
+  fun unactivatedReselectRootedProofSurvivesTransientEmptyAccessibilityHierarchy() {
+    val streamProof = body(
+      service,
+      "private fun noteLatestTicketReselectFreshStreamReady",
+      "private fun markLatestTicketReselectTicketDetailObserved"
+    )
+
+    // Accessibility may report a fresh detail state while its replacement window has no
+    // hierarchy yet. That observation is unavailable evidence, not a conflicting ticket;
+    // a fresh conflicting non-empty hierarchy must still reject the rooted proof.
+    assertTrue(streamProof.contains("val currentHierarchy = current.hierarchy.orEmpty()"))
+    assertTrue(streamProof.contains("currentHierarchy.isNotBlank()"))
+    assertTrue(streamProof.contains("val currentHasConflictingFreshObservation"))
+    assertTrue(streamProof.contains("if (currentHasConflictingFreshObservation)"))
+    assertTrue(streamProof.contains("latestTicketReselectFinalUnactivatedProved"))
+  }
+
+  @Test
   fun ticketRegistrationProofIsPublishedEvenWithoutAnExistingInteractionRow() {
     val publish = body(
       spacetimeWorker,

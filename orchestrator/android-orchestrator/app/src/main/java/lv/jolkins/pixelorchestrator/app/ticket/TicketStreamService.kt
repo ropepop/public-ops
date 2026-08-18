@@ -2472,18 +2472,23 @@ class TicketStreamService : Service() {
     if (latestTicketReselectRequireUnactivatedRegistration) {
       val currentIsFresh = currentAgeMillis != null &&
         currentAgeMillis <= CONTROL_CODE_RESELECT_FRESH_TICKET_MAX_AGE_MILLIS
+      val currentHierarchy = current.hierarchy.orEmpty()
       // A fresh conflicting observation must still win. When there is no fresh conflicting
       // event, the recovery's own fresh hierarchy + rooted slider proof is authoritative for
-      // this serialized reset operation.
-      if (currentIsFresh &&
-        (current.state != TicketViviRecoveryState.TICKET_DETAIL ||
-          !TicketViviPageEnforcer.isUnactivatedRegistrationDetail(current.hierarchy.orEmpty()))
-      ) {
+      // this serialized reset operation. Accessibility can briefly publish a fresh detail
+      // state with an empty hierarchy while the window is being replaced; that is unavailable
+      // evidence, rather than a conflicting ticket, and must not invalidate rooted proof.
+      val currentHasConflictingFreshObservation = currentIsFresh && (
+        current.state != TicketViviRecoveryState.TICKET_DETAIL ||
+          (currentHierarchy.isNotBlank() &&
+            !TicketViviPageEnforcer.isUnactivatedRegistrationDetail(currentHierarchy))
+        )
+      if (currentHasConflictingFreshObservation) {
         return false
       }
       if (!latestTicketReselectFinalUnactivatedProved &&
         (!currentIsFresh || current.state != TicketViviRecoveryState.TICKET_DETAIL ||
-          !TicketViviPageEnforcer.isUnactivatedRegistrationDetail(current.hierarchy.orEmpty()))
+          !TicketViviPageEnforcer.isUnactivatedRegistrationDetail(currentHierarchy))
       ) {
         return false
       }
