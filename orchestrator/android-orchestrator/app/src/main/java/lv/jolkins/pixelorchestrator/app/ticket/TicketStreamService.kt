@@ -12880,7 +12880,7 @@ class TicketStreamService : Service() {
     // Production rooted UiAutomator reads settle in roughly 2.5-3s after ViVi's Flutter
     // activation transition. Keep slider-geometry probes fast, but give activated semantics a
     // dedicated bounded read that can actually return the nonblank hierarchy.
-    private const val TICKET_ACTIVATED_HIERARCHY_PROOF_TIMEOUT_MILLIS = 4_000L
+    private const val TICKET_ACTIVATED_HIERARCHY_PROOF_TIMEOUT_MILLIS = 5_000L
     private const val TICKET_SLIDER_PROOF_POLL_MILLIS = 80L
     private const val TICKET_SLIDER_TRANSIENT_PROOF_MAX_AGE_MILLIS = 15_000L
     private const val MAX_INSTANT_SLIDER_RESULTS = 8
