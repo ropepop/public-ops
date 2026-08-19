@@ -549,6 +549,7 @@ class TicketStreamService : Service() {
   @Volatile private var hardwareCaptureVerified: Boolean = false
   @Volatile private var hardwareFrameBroadcastAllowed: Boolean = false
   @Volatile private var activeCaptureMode: String = CAPTURE_MODE_IDLE
+  @Volatile private var lifecycleCadenceFps: Int? = null
   @Volatile private var fallbackReason: String? = null
   @Volatile private var hardwareReliabilityFailures: Int = 0
   @Volatile private var hardwareMarkedUnreliableAtMillis: Long = 0L
@@ -804,6 +805,7 @@ class TicketStreamService : Service() {
       PhoneAutomationServiceBridge.setRemoteScreenBrightnessState(null)
     }
     PhoneAutomationServiceBridge.setBlackoutOverlaySuppressed(false)
+    requestSteadyHardwareCadenceBeforeStop("service_destroyed")
     rootHardwareH264CaptureEngine.stop("service_destroyed")
     runCatching { runBlocking { rootHardwareH264CaptureEngine.cleanupStaleProcesses() } }
     closeAllClients("service_destroyed")
@@ -999,6 +1001,7 @@ class TicketStreamService : Service() {
         serviceScope.launch {
           sessionMutex.withLock {
             if (totalClientCount() == 0) {
+              requestSteadyHardwareCadenceBeforeStop("all_clients_disconnected")
               scheduleClientDisconnectGraceLocked()
             }
           }
@@ -1045,6 +1048,9 @@ class TicketStreamService : Service() {
       }
     }
     ensureEncoderIfPossible()
+    if (video) {
+      requestActiveHardwareCadence("video_client_connected")
+    }
     scheduleStreamWatchdog("client_connected")
     client.readLoop()
   }
@@ -1112,6 +1118,7 @@ class TicketStreamService : Service() {
   }
 
   private fun handleVideoClientCommand(client: TicketWebSocket, message: String) {
+    requestActiveHardwareCadence("video_client_activity")
     val element = runCatching { json.parseToJsonElement(message).jsonObject }.getOrNull() ?: return
     when (element["type"]?.jsonPrimitive?.contentOrNull) {
       "keyframe" -> sendCachedKeyFrameOrRequest(client, element["reason"]?.jsonPrimitive?.contentOrNull ?: "video_client_request")
@@ -1150,6 +1157,34 @@ class TicketStreamService : Service() {
             requestKeyFrame(reason.ifBlank { "spacetime_keyframe" })
             TicketSpacetimeCommandResult(ok = true, reason = "keyframe_requested", streamState = ticketSpacetimeStreamState())
           }
+        }
+        "stream_cadence" -> {
+          // Relay feedback is an advisory demand signal.  It may arrive while the
+          // helper is starting, so requestCadence() persists the supported tier and
+          // replays it when the helper becomes available.  A slow client asks for
+          // independent keyframes only; a full client may use the configured 1/5/10
+          // FPS ceiling without restarting MediaCodec.
+          val demand = payload?.stringValue("demand").orEmpty().trim().lowercase()
+          val requestedFps = payload?.longValue("maxFps")?.toInt() ?: 0
+          val targetFps = when (demand) {
+            "keyframe_only" -> TicketScreenConfig.ROOT_HARDWARE_H264_STEADY_FPS
+            "full" -> requestedFps
+            else -> 0
+          }
+          val accepted = targetFps > 0 &&
+            TicketCaptureCadenceScheduler.isSupportedFps(targetFps) &&
+            rootHardwareH264CaptureEngine.requestCadence(
+              targetFps,
+              "relay_stream_cadence_${demand.ifBlank { "invalid" }}"
+            )
+          if (!accepted) {
+            recordTicketEvent("spacetime_stream_cadence_rejected", "demand=$demand fps=$requestedFps")
+          }
+          TicketSpacetimeCommandResult(
+            ok = accepted,
+            reason = if (accepted) "stream_cadence_applied" else "unsupported_stream_cadence",
+            streamState = ticketSpacetimeStreamState()
+          )
         }
         "recover_stream" -> {
           if (ticketSpacetimeBackgroundStreamAlreadyHealthy()) {
@@ -1788,6 +1823,11 @@ class TicketStreamService : Service() {
       put("hardwareH264Available", h264.available)
       put("hardwareH264HelperState", h264.captureHelperState)
       put("hardwareH264Visibility", h264.lastVisibilityCheckResult)
+      put("hardwareH264CadenceFps", h264.cadenceFpsTarget ?: -1)
+      put("hardwareH264CadenceTier", h264.cadenceTier)
+      put("hardwareH264CadenceChanges", h264.cadenceChanges)
+      put("hardwareH264CadenceDeadlineMisses", h264.cadenceDeadlineMisses)
+      put("hardwareH264CadenceSkippedTicks", h264.cadenceSkippedTicks)
       put("lastStreamRecoveryResult", lastStreamRecoveryResult)
       put("streamWatchdogStage", streamWatchdogStage)
       put("lastStreamWatchdogAction", lastStreamWatchdogAction)
@@ -3353,6 +3393,7 @@ class TicketStreamService : Service() {
       resetFrameEpoch("client_detached_$reason", active = false)
       cancelInactivityTimer()
       cancelForegroundGuard()
+      requestSteadyHardwareCadenceBeforeStop("client_detached:$reason")
       rootHardwareH264CaptureEngine.stop(reason)
       rootHardwareH264CaptureEngine.cleanupStaleProcesses()
       disableSecureWindowCaptureBypass()
@@ -3424,6 +3465,7 @@ class TicketStreamService : Service() {
     resetFrameEpoch("session_stop_$reason", active = false)
     cancelInactivityTimer()
     cancelForegroundGuard()
+    requestSteadyHardwareCadenceBeforeStop("session_stop:$reason")
     rootHardwareH264CaptureEngine.stop(reason)
     rootHardwareH264CaptureEngine.cleanupStaleProcesses()
     disableSecureWindowCaptureBypass()
@@ -3532,9 +3574,30 @@ class TicketStreamService : Service() {
       ticketSessionOpen()
     }
     if (sessionWasOpen) {
+      requestActiveHardwareCadence("viewer_input:$reason")
       holdTicketScreenAwake("viewer_input_$reason")
       ensureInactivityTimer()
       broadcastInactivityStatus()
+    }
+  }
+
+  private fun requestActiveHardwareCadence(reason: String) {
+    if (!streamActive || activeCaptureMode != CAPTURE_MODE_ROOT_HARDWARE_H264) {
+      return
+    }
+    val activeFps = TicketScreenConfig.ROOT_HARDWARE_H264_ACTIVE_FPS
+    if (lifecycleCadenceFps == activeFps) {
+      return
+    }
+    rootHardwareH264CaptureEngine.requestCadence(activeFps, reason)
+    lifecycleCadenceFps = activeFps
+  }
+
+  private fun requestSteadyHardwareCadenceBeforeStop(reason: String) {
+    val steadyFps = TicketScreenConfig.ROOT_HARDWARE_H264_STEADY_FPS
+    if (lifecycleCadenceFps != steadyFps) {
+      rootHardwareH264CaptureEngine.requestCadence(steadyFps, reason)
+      lifecycleCadenceFps = steadyFps
     }
   }
 
@@ -4892,13 +4955,19 @@ class TicketStreamService : Service() {
     val captureSource = hardware.captureSource
     val captureMethod = hardware.captureMethod
     val bitrate = TicketScreenConfig.ROOT_HARDWARE_H264_BITRATE
-    val fps = TicketScreenConfig.ROOT_HARDWARE_H264_FPS
+    // Advertise the configured source ceiling, not the idle cadence.  The
+    // helper changes cadence in-process (1/5/10 FPS), so this remains stable
+    // while the relay uses feedback to decide how much of the stream to show.
+    val fps = TicketScreenConfig.ROOT_HARDWARE_H264_ACTIVE_FPS
+    val feedbackVersion = 1
+    val sourceFps = TicketScreenConfig.ROOT_HARDWARE_H264_ACTIVE_FPS
+    val keyframeIntervalFrames = TicketScreenConfig.ROOT_HARDWARE_H264_ACTIVE_FPS
     val keyFrameInterval = TicketScreenConfig.ROOT_HARDWARE_H264_KEYFRAME_INTERVAL_MILLIS
     val colorCorrection = TicketScreenConfig.ROOT_HARDWARE_H264_COLOR_CORRECTION
     val colorStandard = TicketScreenConfig.ROOT_HARDWARE_H264_COLOR_STANDARD
     val phoneUptimeMillis = SystemClock.elapsedRealtime()
     return """
-      {"type":"config","serverVersion":"$SERVER_VERSION","codec":"$codec","transport":"$transport","captureMode":"$activeCaptureMode","captureSource":${json.encodeToString(captureSource)},"captureMethod":${json.encodeToString(captureMethod)},"rootCapture":true,"frameEnvelope":"$FRAME_ENVELOPE_VERSION","streamEpoch":$streamEpoch,"phoneUptimeMillis":$phoneUptimeMillis,"qualityProfile":"$qualityProfile","colorCorrection":${json.encodeToString(colorCorrection)},"colorStandard":${json.encodeToString(colorStandard)},"width":${size.width},"height":${size.height},"sourceWidth":${size.sourceWidth},"sourceHeight":${size.sourceHeight},"sourceTopCrop":${size.sourceTopCrop},"sourceVisibleHeight":${size.sourceVisibleHeight},"bitrate":$bitrate,"fps":$fps,"keyFrameIntervalMillis":$keyFrameInterval}
+      {"type":"config","serverVersion":"$SERVER_VERSION","codec":"$codec","transport":"$transport","captureMode":"$activeCaptureMode","captureSource":${json.encodeToString(captureSource)},"captureMethod":${json.encodeToString(captureMethod)},"rootCapture":true,"frameEnvelope":"$FRAME_ENVELOPE_VERSION","streamEpoch":$streamEpoch,"phoneUptimeMillis":$phoneUptimeMillis,"qualityProfile":"$qualityProfile","colorCorrection":${json.encodeToString(colorCorrection)},"colorStandard":${json.encodeToString(colorStandard)},"width":${size.width},"height":${size.height},"sourceWidth":${size.sourceWidth},"sourceHeight":${size.sourceHeight},"sourceTopCrop":${size.sourceTopCrop},"sourceVisibleHeight":${size.sourceVisibleHeight},"bitrate":$bitrate,"fps":$fps,"sourceFps":$sourceFps,"keyframeIntervalFrames":$keyframeIntervalFrames,"feedbackVersion":$feedbackVersion,"keyFrameIntervalMillis":$keyFrameInterval}
     """.trimIndent()
   }
 

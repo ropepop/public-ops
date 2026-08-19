@@ -227,10 +227,24 @@ class TicketStreamServiceSourceTest {
     val commands = body(service, "internal suspend fun handleTicketSpacetimeCommand", "internal suspend fun handleTicketSpacetimeDesiredActive")
     listOf(
       "\"start\" ->", "\"activity\" ->", "\"keyframe\" ->", "\"recover_stream\" ->",
+      "\"stream_cadence\" ->",
       "\"force_ticket_reselect\" ->", "\"generate_control_code\" ->",
       "\"control_code_browser_capture\" ->", "\"control_exit\" ->"
     ).forEach { assertTrue("missing retained Spacetime command $it", commands.contains(it)) }
     assertTrue(commands.contains("spacetime_command_unsupported"))
+  }
+
+  @Test
+  fun relayCadenceDemandUsesOnlySupportedTiersAndKeepsTheCodecAlive() {
+    val commands = body(service, "internal suspend fun handleTicketSpacetimeCommand", "internal suspend fun handleTicketSpacetimeDesiredActive")
+    val cadence = commands.substringAfter("\"stream_cadence\" ->").substringBefore("\"recover_stream\" ->")
+    assertTrue(cadence.contains("payload?.stringValue(\"demand\")"))
+    assertTrue(cadence.contains("payload?.longValue(\"maxFps\")"))
+    assertTrue(cadence.contains("TicketCaptureCadenceScheduler.isSupportedFps(targetFps)"))
+    assertTrue(cadence.contains("rootHardwareH264CaptureEngine.requestCadence("))
+    assertTrue(cadence.contains("keyframe_only"))
+    assertFalse(cadence.contains("rootHardwareH264CaptureEngine.restart"))
+    assertFalse(cadence.contains("rootHardwareH264CaptureEngine.stop"))
   }
 
   @Test
@@ -498,15 +512,15 @@ class TicketStreamServiceSourceTest {
   }
 
   @Test
-  fun streamRunsOneFpsIdleAndFourFpsDuringControlDispatch() {
+  fun streamRunsOneFpsIdleAndTenFpsDuringControlDispatch() {
     assertTrue(config.contains("const val ROOT_HARDWARE_H264_STEADY_FPS = 1"))
-    assertTrue(config.contains("const val ROOT_HARDWARE_H264_CONTROL_CODE_REQUEST_FPS = 8"))
+    assertTrue(config.contains("const val ROOT_HARDWARE_H264_CONTROL_CODE_REQUEST_FPS = ROOT_HARDWARE_H264_ACTIVE_FPS"))
     assertTrue(h264Engine.contains("controlCodeRequestFpsTarget = TicketScreenConfig.ROOT_HARDWARE_H264_CONTROL_CODE_REQUEST_FPS"))
     assertTrue(service.contains("targetFps = TicketScreenConfig.ROOT_HARDWARE_H264_STEADY_FPS"))
   }
 
   @Test
-  fun fourFpsBurstBeginsAtBrowserDispatchBeforePhoneOwnershipWait() {
+  fun tenFpsBurstBeginsAtBrowserDispatchBeforePhoneOwnershipWait() {
     val generate = body(service, "private suspend fun handleGenerateControlCode", "private suspend fun handleGenerateRigasSatiksmeMonthlyTicketQr")
     val burst = "startControlCodeRequestBurst(\"control_code_browser_dispatch\")"
     assertTrue(generate.contains(burst))
@@ -515,7 +529,7 @@ class TicketStreamServiceSourceTest {
   }
 
   @Test
-  fun fourFpsBurstStopsOnBrowserAckTimeoutAndFinally() {
+  fun tenFpsBurstStopsOnBrowserAckTimeoutAndFinally() {
     val wait = body(service, "private suspend fun waitForControlCodeBrowserCapture", "private suspend fun ensureTicketSessionForControlCodeRequest")
     val generate = body(service, "private suspend fun handleGenerateControlCode", "private suspend fun handleGenerateRigasSatiksmeMonthlyTicketQr")
     assertTrue(wait.contains("stopControlCodeRequestBurst(\"browser_capture_acknowledged\")"))
