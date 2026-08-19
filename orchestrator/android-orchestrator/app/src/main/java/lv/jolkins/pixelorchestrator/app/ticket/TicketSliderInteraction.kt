@@ -99,6 +99,29 @@ internal data class TicketRegistrationProof(
   val sliderBottom: Int = 0
 )
 
+/**
+ * The browser binds an unactivated slider to the stream epoch/frame that proved its geometry.
+ * A reset can finish before the rooted H.264 stream settles on its final epoch, so a stale row
+ * must be revalidated before it is exposed to the browser again.
+ */
+internal fun ticketRegistrationProofRequiresRefresh(
+  status: String,
+  interactionRevision: String,
+  proofRevision: String,
+  proofEpoch: Long,
+  proofFrameSequence: Long,
+  currentEpoch: Long,
+  currentFrameSequence: Long,
+  hasSliderBounds: Boolean
+): Boolean {
+  if (status != "unactivated_ready") return false
+  if (interactionRevision.isBlank() || proofRevision != interactionRevision) return true
+  if (!hasSliderBounds) return true
+  if (proofEpoch <= 0L || proofFrameSequence <= 0L) return true
+  if (currentEpoch <= 0L || currentFrameSequence <= 0L) return true
+  return proofEpoch != currentEpoch || proofFrameSequence > currentFrameSequence
+}
+
 internal val TicketRegistrationProof.hasSliderBounds: Boolean
   get() = sliderRight > sliderLeft && sliderBottom > sliderTop
 

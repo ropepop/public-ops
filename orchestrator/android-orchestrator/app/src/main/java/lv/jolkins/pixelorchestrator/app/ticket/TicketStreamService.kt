@@ -472,6 +472,7 @@ class TicketStreamService : Service() {
   @Volatile private var pendingTicketSliderApplication: PendingTicketSliderApplication? = null
   @Volatile private var lastTicketRegistrationProof: TicketRegistrationProof? = null
   @Volatile private var currentTicketRegistrationProof: TicketRegistrationProof? = null
+  @Volatile private var lastUnactivatedProofRefreshAttemptAtMillis: Long = 0L
   @Volatile private var ticketSliderBurstActive: Boolean = false
   @Volatile private var pendingActivationRevision: String? = null
   private val instantSliderApplicationResults = linkedMapOf<String, TicketSliderApplicationResult>()
@@ -1318,6 +1319,68 @@ class TicketStreamService : Service() {
     if (cleanRevision.isBlank()) return null
     return currentTicketRegistrationProof?.takeIf { it.interactionRevision == cleanRevision }
   }
+
+  /**
+   * Re-proves the currently displayed unused ticket after the encoder has moved to a new
+   * stream epoch.  The browser deliberately rejects a proof from an older epoch, so the only
+   * safe recovery is to inspect the live ViVi surface again and bind fresh geometry to the
+   * current epoch/frame.  This method never reuses old geometry and never sends pixels off-phone.
+   */
+  internal suspend fun refreshUnactivatedTicketRegistrationProofForCurrentStream(
+    interactionRevision: String
+  ): Boolean {
+    val cleanRevision = interactionRevision.trim()
+    if (cleanRevision.isBlank()) return false
+    val nowMillis = SystemClock.elapsedRealtime()
+    if (nowMillis - lastUnactivatedProofRefreshAttemptAtMillis < 1_500L) return false
+    lastUnactivatedProofRefreshAttemptAtMillis = nowMillis
+    if (
+      !streamActive ||
+      activeCaptureMode != CAPTURE_MODE_ROOT_HARDWARE_H264 ||
+      !hardwareCaptureVerified ||
+      streamEpoch <= 0L ||
+      frameSequence <= 0L
+    ) {
+      return false
+    }
+    val observation = observeTicketDetailForWakeWithRoot(
+      reason = "stream_epoch_slider_proof_refresh",
+      wakeStartedAtMillis = nowMillis,
+      budgetMillis = 5_000L,
+      maxRecoveryActions = 0,
+      extendBudgetAfterRecoveryAction = false,
+      requireUnactivatedRegistration = true
+    )
+    val bounds = observation.finalSliderBounds ?: return false
+    val proofEpoch = streamEpoch
+    val proofSequence = frameSequence
+    if (proofEpoch <= 0L || proofSequence <= 0L) return false
+    rememberTicketRegistrationProof(
+      TicketRegistrationProof(
+        status = "unactivated_ready",
+        reason = "unactivated_registration_proved",
+        interactionRevision = cleanRevision,
+        streamEpoch = proofEpoch,
+        frameSequence = proofSequence,
+        phoneDisplayWidth = resources.displayMetrics.widthPixels,
+        phoneDisplayHeight = resources.displayMetrics.heightPixels,
+        provedAtUptimeMillis = SystemClock.elapsedRealtime(),
+        sliderLeft = bounds.left,
+        sliderTop = bounds.top,
+        sliderRight = bounds.right,
+        sliderBottom = bounds.bottom
+      )
+    )
+    recordTicketEvent(
+      "ticket_slider_proof_refreshed",
+      "reason=stream_epoch_changed epoch=$proofEpoch sequence=$proofSequence"
+    )
+    return true
+  }
+
+  internal fun ticketStreamEpoch(): Long = streamEpoch
+
+  internal fun ticketFrameSequence(): Long = frameSequence
 
   private fun rememberTicketRegistrationProof(proof: TicketRegistrationProof) {
     currentTicketRegistrationProof = proof

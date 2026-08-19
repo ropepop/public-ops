@@ -1463,6 +1463,73 @@ class TicketStreamServiceSourceTest {
   }
 
   @Test
+  fun staleUnactivatedProofIsRevalidatedBeforeBrowserCanUseTheSlider() {
+    val cycle = body(
+      spacetimeWorker,
+      "private suspend fun runCycle",
+      "private fun shouldMeasureBrowserCriticalCommand"
+    )
+    val refresh = body(
+      spacetimeWorker,
+      "private suspend fun refreshStaleTicketRegistrationProof",
+      "private fun ticketInteractionHasUnappliedInput"
+    )
+    val serviceRefresh = body(
+      service,
+      "internal suspend fun refreshUnactivatedTicketRegistrationProofForCurrentStream",
+      "internal fun ticketStreamEpoch"
+    )
+    assertTrue(cycle.contains("val sliderProofFollowUp = refreshStaleTicketRegistrationProof(config, client)"))
+    assertTrue(
+      cycle.indexOf("val sliderProofFollowUp") <
+        cycle.indexOf("val sliderFollowUp = processTicketSliderInteraction(config, client)")
+    )
+    assertTrue(refresh.contains("ticketRegistrationProofRequiresRefresh("))
+    assertTrue(refresh.contains("publishStaleTicketRegistrationProofNeedsAttention("))
+    assertTrue(refresh.contains("if (liveEpoch <= 0L || liveSequence <= 0L) return false"))
+    assertTrue(refresh.contains("publishTicketRegistrationProof(config, client, revision)"))
+    assertTrue(refresh.contains("status != \"unactivated_ready\""))
+    assertTrue(refresh.contains("interactionRevision != interactionRevision"))
+    assertTrue(serviceRefresh.contains("observeTicketDetailForWakeWithRoot("))
+    assertTrue(serviceRefresh.contains("requireUnactivatedRegistration = true"))
+    assertTrue(serviceRefresh.contains("finalSliderBounds"))
+    assertTrue(serviceRefresh.contains("rememberTicketRegistrationProof("))
+    assertTrue(serviceRefresh.contains("stream_epoch_slider_proof_refresh"))
+  }
+
+  @Test
+  fun staleProofFailureOpensTheSafeResetRecoveryState() {
+    val failure = body(
+      spacetimeWorker,
+      "private suspend fun publishStaleTicketRegistrationProofNeedsAttention",
+      "private fun ticketInteractionHasUnappliedInput"
+    )
+    assertTrue(failure.contains("current.status != \"unactivated_ready\""))
+    assertTrue(failure.contains("status = \"needs_attention\""))
+    assertTrue(failure.contains("leasePhase = \"none\""))
+    assertTrue(failure.contains("latestInputSequence = \"0\""))
+    assertTrue(failure.contains("lastAppliedSequence = \"0\""))
+  }
+
+  @Test
+  fun scheduledResetStillFlowsThroughTerminalProofPublication() {
+    val schedule = body(
+      service,
+      "private suspend fun runLatestTicketReselectRecovery",
+      "private suspend fun activateTicketImmediatelyAfterReset"
+    )
+    val workerSchedule = body(
+      spacetimeWorker,
+      "private suspend fun ensurePendingTicketActivationSchedule",
+      "private suspend fun publishTicketInteractionStatus"
+    )
+    assertTrue(schedule.contains("beginLatestTicketReselectStreamProof"))
+    assertTrue(schedule.contains("rememberTicketRegistrationProof("))
+    assertTrue(workerSchedule.contains("scheduleActivationExpiryReset("))
+    assertTrue(workerSchedule.contains("pendingTicketActivationRevision"))
+  }
+
+  @Test
   fun resetTerminalProofRepairsOnlyAbandonedResetRevisions() {
     val repairable = body(
       spacetimeWorker,
