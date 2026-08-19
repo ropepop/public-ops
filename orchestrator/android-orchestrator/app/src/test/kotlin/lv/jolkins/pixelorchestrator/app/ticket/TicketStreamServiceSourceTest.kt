@@ -1263,11 +1263,13 @@ class TicketStreamServiceSourceTest {
       "internal suspend fun applyTicketSliderInteraction"
     )
     assertTrue(start.contains("proof.provedAtUptimeMillis > 0L"))
+    assertTrue(start.contains("proof.interactionRevision == cleanRevision"))
     assertTrue(start.contains("TICKET_SLIDER_TRANSIENT_PROOF_MAX_AGE_MILLIS"))
     assertTrue(start.contains("val hierarchyUnavailable = hierarchy.isBlank()"))
     assertTrue(start.contains("val conflictingObservation = !hierarchyUnavailable"))
     assertTrue(start.contains("hierarchyUnavailable && reusedProof == null"))
-    assertTrue(start.contains("semanticBounds ?: reusedProof?.toGraphicBounds()"))
+    assertTrue(start.contains("hierarchyUnavailable && reusedProof != null"))
+    assertTrue(start.contains("reusedProof.toGraphicBounds()"))
     assertTrue(start.contains("detectFreshTicketRegistrationSliderBounds("))
   }
 
@@ -1334,6 +1336,71 @@ class TicketStreamServiceSourceTest {
     assertTrue(publish.contains("InstantSliderPublicationDecision.ALREADY_PUBLISHED -> return true"))
     assertTrue(publish.contains("InstantSliderPublicationDecision.WAIT_FOR_INTERACTION -> return false"))
     assertTrue(publish.contains("client.updateTicketInteraction("))
+  }
+
+  @Test
+  fun sliderStartPublishesInteractionBeforeAcknowledgingTheCommand() {
+    val cycle = body(
+      spacetimeWorker,
+      "private suspend fun runCycle",
+      "private suspend fun ensurePendingTicketActivationSchedule"
+    )
+    val barrier = cycle.indexOf(
+      "command.commandType == \"slider_control_start\" &&\n          result.ok &&\n          result.sliderApplication == null"
+    )
+    val publication = cycle.indexOf("processTicketSliderInteraction(config, client)", barrier)
+    val acknowledgement = cycle.indexOf("client.ack(", publication)
+    assertTrue(barrier >= 0)
+    assertTrue(publication > barrier)
+    assertTrue(acknowledgement > publication)
+    assertTrue(cycle.contains("ticketInteractionHasUnappliedInput(client.ticketInteraction(config))"))
+    assertTrue(cycle.contains("if (!published) {\n            deferredCommand = true\n            break\n          }"))
+
+    val start = body(
+      service,
+      "private suspend fun startTicketSliderInteraction",
+      "internal suspend fun applyTicketSliderInteraction"
+    )
+    assertTrue(start.contains("slider_stroke_already_started"))
+    assertTrue(start.contains("active.interactionRevision == cleanRevision"))
+    assertTrue(start.contains("active.controlId == cleanControlId"))
+  }
+
+  @Test
+  fun normalSliderApplicationIsRetainedUntilItsDatabaseUpdateSucceeds() {
+    val process = body(
+      spacetimeWorker,
+      "private suspend fun processTicketSliderInteraction",
+      "private fun ticketInteractionHasUnappliedInput"
+    )
+    val retained = body(
+      service,
+      "internal suspend fun ticketSliderApplicationForPublication",
+      "private suspend fun completeTicketSliderInteraction"
+    )
+    val update = process.indexOf("client.updateTicketInteraction(")
+    val confirm = process.indexOf("service.markTicketSliderApplicationPublished(")
+    assertTrue(process.contains("service.ticketSliderApplicationForPublication(interaction)"))
+    assertTrue(update >= 0)
+    assertTrue(confirm > update)
+    assertTrue(retained.contains("pendingTicketSliderApplication?.let"))
+    assertTrue(retained.contains("return pending.application"))
+    assertTrue(retained.contains("pendingTicketSliderApplication = PendingTicketSliderApplication("))
+    assertTrue(retained.contains("pending.application.lastAppliedSequence == lastAppliedSequence"))
+    assertTrue(retained.contains("pendingTicketSliderApplication = null"))
+  }
+
+  @Test
+  fun terminalSliderCompletionWaitsLongerThanItsSweepBeforeActivationProof() {
+    val completion = body(
+      service,
+      "private suspend fun completeTicketSliderInteraction",
+      "private fun nullResultForSlider"
+    )
+    assertTrue(service.contains("TICKET_SLIDER_COMPLETION_DURATION_MILLIS = 800L"))
+    assertTrue(service.contains("TICKET_SLIDER_GESTURE_TIMEOUT_MILLIS = 1_500L"))
+    assertTrue(completion.indexOf("endTicketSliderGesture(") < completion.indexOf("awaitActivatedTicketProof()"))
+    assertTrue(completion.contains("currentTicketRegistrationProof = null"))
   }
 
   @Test

@@ -203,6 +203,12 @@ class TicketStreamService : Service() {
     var completing: Boolean = false
   )
 
+  private data class PendingTicketSliderApplication(
+    val interactionRevision: String,
+    val controlId: String,
+    val application: TicketSliderApplicationResult
+  )
+
   /**
    * Owns the request-lifetime IME suppression without making request admission
    * wait for the root command to report readiness. The critical field tap is
@@ -463,6 +469,7 @@ class TicketStreamService : Service() {
   private val controlCodePhoneMutationLane = ControlCodePhoneMutationLane()
   private val ticketSliderStateLock = Any()
   @Volatile private var activeTicketSliderGesture: ActiveTicketSliderGesture? = null
+  @Volatile private var pendingTicketSliderApplication: PendingTicketSliderApplication? = null
   @Volatile private var lastTicketRegistrationProof: TicketRegistrationProof? = null
   @Volatile private var currentTicketRegistrationProof: TicketRegistrationProof? = null
   @Volatile private var ticketSliderBurstActive: Boolean = false
@@ -1442,13 +1449,23 @@ class TicketStreamService : Service() {
     if (cleanRevision.isBlank() || cleanControlId.isBlank()) {
       return TicketSpacetimeCommandResult(false, "slider_identity_missing", ticketSpacetimeStreamState())
     }
-    if (activeTicketSliderGesture != null) {
+    activeTicketSliderGesture?.let { active ->
+      if (
+        active.interactionRevision == cleanRevision &&
+        active.controlId == cleanControlId
+      ) {
+        // The worker may defer the command acknowledgement until the first durable
+        // interaction publication. Replaying the still-pending command must not try to
+        // start a second Android stroke or clear the valid lease as a false failure.
+        return TicketSpacetimeCommandResult(true, "slider_stroke_already_started", ticketSpacetimeStreamState())
+      }
       return TicketSpacetimeCommandResult(false, "slider_already_active", ticketSpacetimeStreamState())
     }
     beginTicketSliderCaptureBurst("ticket_slider_claim_received")
     val startedAtMillis = SystemClock.elapsedRealtime()
     val reusedProof = currentTicketRegistrationProof?.takeIf { proof ->
       proof.status == "unactivated_ready" &&
+        proof.interactionRevision == cleanRevision &&
         proof.hasSliderBounds &&
         proof.streamEpoch == streamEpoch &&
         proof.provedAtUptimeMillis > 0L &&
@@ -1472,7 +1489,9 @@ class TicketStreamService : Service() {
       recordTicketEvent("ticket_slider_start_rejected", "reason=slider_semantic_anchor_unproved")
       return TicketSpacetimeCommandResult(false, "slider_semantic_anchor_unproved", ticketSpacetimeStreamState())
     }
-    val bounds = if (
+    val bounds = if (hierarchyUnavailable && reusedProof != null) {
+      reusedProof.toGraphicBounds()
+    } else if (
       reusedProof != null &&
       semanticBounds != null &&
       sliderGeometryAgrees(
@@ -1609,12 +1628,54 @@ class TicketStreamService : Service() {
       return sliderApplied(false, "accessibility_gesture_dispatch_failed", "unactivated_ready", sequence, progress, "cooldown", interaction.leaseExpiresAt, interaction.ownerPublicId, interaction.controlId)
     }
     if (phase == "up" || phase == "cancel") {
+      currentTicketRegistrationProof = null
       activeTicketSliderGesture = null
       endTicketSliderCaptureBurst("ticket_slider_stroke_ended")
       recordTicketEvent("ticket_slider_stroke_ended", "phase=$phase progress=$progress")
       return sliderApplied(true, if (phase == "cancel") "slider_cancelled" else "slider_released_below_completion", "unactivated_ready", sequence, progress, "cooldown", interaction.leaseExpiresAt)
     }
     return sliderApplied(true, "slider_input_applied", "control_active", sequence, progress, interaction.leasePhase, interaction.leaseExpiresAt, interaction.ownerPublicId, interaction.controlId)
+  }
+
+  internal suspend fun ticketSliderApplicationForPublication(
+    interaction: TicketSpacetimeInteractionSnapshot
+  ): TicketSliderApplicationResult? {
+    synchronized(ticketSliderStateLock) {
+      pendingTicketSliderApplication?.let { pending ->
+        if (
+          pending.interactionRevision == interaction.interactionRevision &&
+          pending.controlId == interaction.controlId
+        ) {
+          return pending.application
+        }
+      }
+    }
+    val application = applyTicketSliderInteraction(interaction) ?: return null
+    synchronized(ticketSliderStateLock) {
+      pendingTicketSliderApplication = PendingTicketSliderApplication(
+        interactionRevision = interaction.interactionRevision,
+        controlId = interaction.controlId,
+        application = application
+      )
+    }
+    return application
+  }
+
+  internal fun markTicketSliderApplicationPublished(
+    interactionRevision: String,
+    controlId: String,
+    lastAppliedSequence: String
+  ) {
+    synchronized(ticketSliderStateLock) {
+      val pending = pendingTicketSliderApplication ?: return
+      if (
+        pending.interactionRevision == interactionRevision &&
+        pending.controlId == controlId &&
+        pending.application.lastAppliedSequence == lastAppliedSequence
+      ) {
+        pendingTicketSliderApplication = null
+      }
+    }
   }
 
   private suspend fun completeTicketSliderInteraction(
@@ -1626,6 +1687,7 @@ class TicketStreamService : Service() {
   ): TicketSliderApplicationResult {
     if (active.completing) return nullResultForSlider(active, sequence, progress)
     active.completing = true
+    currentTicketRegistrationProof = null
     recordTicketEvent("ticket_slider_completion_started", "progress=$progress")
     val ended = PhoneAutomationServiceBridge.endTicketSliderGesture(
       endX = usableRight,
@@ -12981,7 +13043,7 @@ class TicketStreamService : Service() {
     private const val TICKET_SLIDER_TRANSIENT_PROOF_MAX_AGE_MILLIS = 15_000L
     private const val MAX_INSTANT_SLIDER_RESULTS = 8
     private const val NON_TOUCH_INPUT_SUPPRESSION_MILLIS = 4_000L
-    private const val TICKET_SLIDER_GESTURE_TIMEOUT_MILLIS = 450L
+    private const val TICKET_SLIDER_GESTURE_TIMEOUT_MILLIS = 1_500L
     private const val TICKET_SLIDER_COMPLETION_DURATION_MILLIS = 800L
     // ViVi commits the registration before its Flutter accessibility tree finishes replacing
     // the slider with the activated status/countdown. A rooted hierarchy read on the production

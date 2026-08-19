@@ -20,7 +20,10 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.resume
 
 class PhoneAutomationAccessibilityService : AccessibilityService(), PhoneAutomationAccessibilityHost {
   private lateinit var windowManager: WindowManager
@@ -536,7 +539,12 @@ class PhoneAutomationAccessibilityService : AccessibilityService(), PhoneAutomat
       val next = current.continueStroke(path, 0L, durationMillis.coerceIn(32L, 1_000L), false)
       val generation = ++ticketSliderDispatchGeneration
       ticketSliderStroke = next
-      val ok = dispatchTicketSliderStroke(next, "ticket_slider_end", generation)
+      val ok = dispatchTerminalTicketSliderStroke(
+        stroke = next,
+        reason = "ticket_slider_end",
+        generation = generation,
+        timeoutMillis = timeoutMillis
+      )
       if (ok) {
         ticketSliderStroke = null
         ticketSliderNextDispatchAtMillis = 0L
@@ -548,6 +556,44 @@ class PhoneAutomationAccessibilityService : AccessibilityService(), PhoneAutomat
       }
       ok
     }
+  }
+
+  /** Waits for Android to finish the terminal segment before ViVi state proof begins. */
+  private suspend fun dispatchTerminalTicketSliderStroke(
+    stroke: GestureDescription.StrokeDescription,
+    reason: String,
+    generation: Long,
+    timeoutMillis: Long
+  ): Boolean {
+    PhoneAutomationServiceBridge.clearNonTouchInputTailForBrowserCriticalAction(reason)
+    val gesture = GestureDescription.Builder().addStroke(stroke).build()
+    return withTimeoutOrNull(timeoutMillis.coerceAtLeast(1L)) {
+      suspendCancellableCoroutine { continuation ->
+        fun finish(completed: Boolean) {
+          if (continuation.isActive) continuation.resume(completed)
+        }
+        val dispatched = runCatching {
+          dispatchGesture(
+            gesture,
+            object : GestureResultCallback() {
+              override fun onCompleted(gestureDescription: GestureDescription?) {
+                finish(true)
+              }
+
+              override fun onCancelled(gestureDescription: GestureDescription?) {
+                if (ticketSliderDispatchGeneration == generation) {
+                  ticketSliderStroke = null
+                  ticketSliderNextDispatchAtMillis = 0L
+                }
+                finish(false)
+              }
+            },
+            null
+          )
+        }.getOrDefault(false)
+        if (!dispatched) finish(false)
+      }
+    } ?: false
   }
 
   /**

@@ -505,6 +505,25 @@ class PhoneAutomationBridgeTest {
   }
 
   @Test
+  fun ticketSliderTerminalSegmentWaitsForAndroidCompletion() {
+    val source = readFirstExisting(
+      Path.of("app/src/main/java/lv/jolkins/pixelorchestrator/app/phoneautomation/PhoneAutomationAccessibilityService.kt"),
+      Path.of("src/main/java/lv/jolkins/pixelorchestrator/app/phoneautomation/PhoneAutomationAccessibilityService.kt")
+    )
+    val end = source.substringAfter("override suspend fun endTicketSliderGesture(")
+      .substringBefore("private suspend fun dispatchTerminalTicketSliderStroke(")
+    val terminal = source.substringAfter("private suspend fun dispatchTerminalTicketSliderStroke(")
+      .substringBefore("private fun dispatchTicketSliderStroke(")
+
+    assertTrue(end.contains("dispatchTerminalTicketSliderStroke("))
+    assertTrue(terminal.contains("withTimeoutOrNull(timeoutMillis.coerceAtLeast(1L))"))
+    assertTrue(terminal.contains("override fun onCompleted"))
+    assertTrue(terminal.contains("finish(true)"))
+    assertTrue(terminal.contains("override fun onCancelled"))
+    assertTrue(terminal.contains("finish(false)"))
+  }
+
+  @Test
   fun accessibilityServiceDeclaresGestureCapability() {
     val xml = readFirstExisting(
       Path.of("app/src/main/res/xml/phone_automation_accessibility_service.xml"),
