@@ -74,6 +74,11 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
+internal data class TicketLatestTicketReselectAbsentState(
+  val interactionRevision: String,
+  val requireUnactivatedRegistration: Boolean
+)
+
 class TicketStreamService : Service() {
   private data class TicketClientInfo(
     val video: Boolean,
@@ -646,6 +651,7 @@ class TicketStreamService : Service() {
   @Volatile private var latestTicketReselectProofHoldUntilMillis: Long = 0L
   @Volatile private var latestTicketReselectLastProofNudgeAtMillis: Long = 0L
   @Volatile private var latestTicketReselectRequireUnactivatedRegistration: Boolean = false
+  @Volatile private var latestTicketReselectInteractionRevision: String = ""
   // The recovery result already contains a fresh rooted hierarchy/slider proof. Keep that
   // proof for the short stream-settle window instead of invalidating a successful reset merely
   // because no later accessibility event refreshed the memory snapshot.
@@ -1195,11 +1201,15 @@ class TicketStreamService : Service() {
             ).toTicketSpacetimeCommandResult(reason)
           }
         }
-        "force_ticket_reselect" -> forceLatestTicketReselect(
-          reason = reason.ifBlank { "admin_force_latest_ticket_reselect" },
-          commandId = command.id,
-          requireUnactivatedRegistration = payload?.stringValue("flow") == "activation_expiry_reset"
-        )
+        "force_ticket_reselect" -> {
+          val activationExpiryReset = payload?.stringValue("flow") == "activation_expiry_reset"
+          forceLatestTicketReselect(
+            reason = reason.ifBlank { "admin_force_latest_ticket_reselect" },
+            commandId = command.id,
+            requireUnactivatedRegistration = activationExpiryReset,
+            interactionRevision = command.revision.takeIf { activationExpiryReset }.orEmpty()
+          )
+        }
         "reset_ticket_registration" -> forceLatestTicketReselect(
           reason = reason.ifBlank { "ticket_reset_registration" },
           commandId = command.id,
@@ -2034,7 +2044,12 @@ class TicketStreamService : Service() {
       }
       TicketLatestTicketReselectCommandDisposition.START -> Unit
     }
-    markLatestTicketReselectStarted(cleanReason, cleanCommandId, requireUnactivatedRegistration)
+    markLatestTicketReselectStarted(
+      reason = cleanReason,
+      commandId = cleanCommandId,
+      requireUnactivatedRegistration = requireUnactivatedRegistration,
+      interactionRevision = interactionRevision
+    )
     recordTicketEvent("latest_ticket_reselect_command_received", "reason=$cleanReason command=$cleanCommandId")
     viviStateMemory.clear("root", "force_ticket_reselect:$cleanCommandId")
     recordTicketEvent(
@@ -2085,6 +2100,7 @@ class TicketStreamService : Service() {
       latestTicketReselectProofHoldUntilMillis = 0L
       latestTicketReselectLastProofNudgeAtMillis = 0L
       latestTicketReselectRequireUnactivatedRegistration = false
+      latestTicketReselectInteractionRevision = ""
       latestTicketReselectFinalUnactivatedProved = false
       latestTicketReselectLastDeferredKey = ""
       jobs
@@ -2107,14 +2123,20 @@ class TicketStreamService : Service() {
     }
   }
 
-  internal fun resetLatestTicketReselectIfCommandAbsent(commandId: String): Boolean {
-    val jobsToCancel = synchronized(latestTicketReselectStateLock) {
+  internal fun resetLatestTicketReselectIfCommandAbsent(
+    commandId: String
+  ): TicketLatestTicketReselectAbsentState? {
+    val resetState = synchronized(latestTicketReselectStateLock) {
       if (
         latestTicketReselectCommandId != commandId ||
         (latestTicketReselectStatus != "pending" && latestTicketReselectStatus != "yielded")
       ) {
-        return false
+        return null
       }
+      val state = TicketLatestTicketReselectAbsentState(
+        interactionRevision = latestTicketReselectInteractionRevision,
+        requireUnactivatedRegistration = latestTicketReselectRequireUnactivatedRegistration
+      )
       val jobs = listOfNotNull(
         latestTicketReselectRecoveryJob,
         latestTicketReselectSettleJob,
@@ -2136,17 +2158,19 @@ class TicketStreamService : Service() {
       latestTicketReselectProofHoldUntilMillis = 0L
       latestTicketReselectLastProofNudgeAtMillis = 0L
       latestTicketReselectRequireUnactivatedRegistration = false
+      latestTicketReselectInteractionRevision = ""
       latestTicketReselectFinalUnactivatedProved = false
       latestTicketReselectLastDeferredKey = ""
-      jobs
+      state to jobs
     }
+    val (state, jobsToCancel) = resetState
     jobsToCancel.forEach { it.cancel() }
     recordTicketEvent(
       "latest_ticket_reselect_command_no_longer_pending",
       "command=${commandId.takeLast(12)}"
     )
     broadcastStatus()
-    return true
+    return state
   }
 
   private fun recordLatestTicketReselectDeferred(reason: String, commandId: String) {
@@ -2170,7 +2194,8 @@ class TicketStreamService : Service() {
   private fun markLatestTicketReselectStarted(
     reason: String,
     commandId: String,
-    requireUnactivatedRegistration: Boolean
+    requireUnactivatedRegistration: Boolean,
+    interactionRevision: String
   ) {
     synchronized(latestTicketReselectStateLock) {
       latestTicketReselectRecoveryJob?.cancel()
@@ -2192,6 +2217,7 @@ class TicketStreamService : Service() {
       latestTicketReselectProofHoldUntilMillis = 0L
       latestTicketReselectLastProofNudgeAtMillis = 0L
       latestTicketReselectRequireUnactivatedRegistration = requireUnactivatedRegistration
+      latestTicketReselectInteractionRevision = interactionRevision.trim()
       latestTicketReselectFinalUnactivatedProved = false
       latestTicketReselectLastDeferredKey = ""
       latestTicketReselectGeneration += 1L
@@ -2452,6 +2478,7 @@ class TicketStreamService : Service() {
       synchronized(latestTicketReselectStateLock) {
         if (latestTicketReselectGeneration == generation && latestTicketReselectCommandId == commandId) {
           latestTicketReselectRequireUnactivatedRegistration = false
+          latestTicketReselectInteractionRevision = ""
         }
       }
       recordTicketEvent(

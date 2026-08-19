@@ -1632,6 +1632,38 @@ class TicketStreamServiceSourceTest {
   }
 
   @Test
+  fun expiredRegistrationReselectCarriesRevisionAndRepairsDurableInteraction() {
+    val dispatch = body(
+      service,
+      "internal suspend fun handleTicketSpacetimeCommand",
+      "private suspend fun handleInstantTicketSliderActivation"
+    )
+    val absentState = source("ticket/TicketStreamService.kt")
+    val reconciliation = body(
+      spacetimeWorker,
+      "private suspend fun reconcileLatestTicketReselectCommand",
+      "private fun shouldMeasureBrowserCriticalCommand"
+    )
+    val attention = body(
+      spacetimeWorker,
+      "private suspend fun publishTicketInteractionNeedsAttention",
+      "private suspend fun clearFailedTicketSliderClaim"
+    )
+
+    assertTrue(dispatch.contains("interactionRevision = command.revision.takeIf { activationExpiryReset }.orEmpty()"))
+    assertTrue(absentState.contains("TicketLatestTicketReselectAbsentState"))
+    assertTrue(absentState.contains("latestTicketReselectInteractionRevision"))
+    assertTrue(reconciliation.contains("publishTicketRegistrationProof("))
+    assertTrue(reconciliation.contains("publishTicketInteractionNeedsAttention("))
+    assertTrue(reconciliation.contains("details(\"outcomeCategory\" to \"unactivated_ready\")"))
+    assertTrue(attention.contains("RESET_TERMINAL_REVISION_REPAIRABLE_STATUSES"))
+    assertTrue(attention.contains("interactionRevision = cleanRevision.ifBlank { current.interactionRevision }"))
+    assertTrue(attention.contains("ownerPublicId = \"\""))
+    assertTrue(attention.contains("leasePhase = \"none\""))
+    assertTrue(attention.contains("latestProgress = 0"))
+  }
+
+  @Test
   fun compactPhoneReportIncludesLatestTicketReselectProgress() {
     val compactHealth = body(
       service,
