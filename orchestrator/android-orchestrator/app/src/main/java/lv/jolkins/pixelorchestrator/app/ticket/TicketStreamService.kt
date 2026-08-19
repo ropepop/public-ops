@@ -1479,7 +1479,12 @@ class TicketStreamService : Service() {
       observation.state != TicketViviRecoveryState.TICKET_DETAIL ||
         !TicketViviPageEnforcer.isUnactivatedRegistrationDetail(hierarchy)
       )
-    if (conflictingObservation || (hierarchyUnavailable && reusedProof == null)) {
+    // A fresh, exact-revision proof is authoritative for this reset generation. The
+    // accessibility tree can briefly expose the outgoing Flutter frame while the rooted
+    // capture/proof already shows the new registration screen. Do not reject that transient
+    // mismatch; the proof is still bound to the same stream epoch, frame, revision, and age.
+    val trustedCachedProof = reusedProof != null && (hierarchyUnavailable || conflictingObservation)
+    if ((!trustedCachedProof && conflictingObservation) || (hierarchyUnavailable && reusedProof == null)) {
       recordTicketEvent("ticket_slider_start_rejected", "reason=unactivated_detail_unproved state=${observation.state.name}")
       return TicketSpacetimeCommandResult(false, "unactivated_detail_unproved", ticketSpacetimeStreamState())
     }
@@ -1489,7 +1494,7 @@ class TicketStreamService : Service() {
       recordTicketEvent("ticket_slider_start_rejected", "reason=slider_semantic_anchor_unproved")
       return TicketSpacetimeCommandResult(false, "slider_semantic_anchor_unproved", ticketSpacetimeStreamState())
     }
-    val bounds = if (hierarchyUnavailable && reusedProof != null) {
+    val bounds = if (trustedCachedProof) {
       reusedProof.toGraphicBounds()
     } else if (
       reusedProof != null &&

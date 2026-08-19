@@ -1267,8 +1267,10 @@ class TicketStreamServiceSourceTest {
     assertTrue(start.contains("TICKET_SLIDER_TRANSIENT_PROOF_MAX_AGE_MILLIS"))
     assertTrue(start.contains("val hierarchyUnavailable = hierarchy.isBlank()"))
     assertTrue(start.contains("val conflictingObservation = !hierarchyUnavailable"))
+    assertTrue(start.contains("val trustedCachedProof = reusedProof != null"))
+    assertTrue(start.contains("!trustedCachedProof && conflictingObservation"))
     assertTrue(start.contains("hierarchyUnavailable && reusedProof == null"))
-    assertTrue(start.contains("hierarchyUnavailable && reusedProof != null"))
+    assertTrue(start.contains("if (trustedCachedProof)"))
     assertTrue(start.contains("reusedProof.toGraphicBounds()"))
     assertTrue(start.contains("detectFreshTicketRegistrationSliderBounds("))
   }
