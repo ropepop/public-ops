@@ -1403,6 +1403,9 @@ class TicketStreamServiceSourceTest {
     assertTrue(service.contains("TICKET_SLIDER_GESTURE_TIMEOUT_MILLIS = 1_500L"))
     assertTrue(completion.indexOf("endTicketSliderGesture(") < completion.indexOf("awaitActivatedTicketProof()"))
     assertTrue(completion.contains("currentTicketRegistrationProof = null"))
+    assertTrue(completion.contains("slider_completion_gesture_failed"))
+    assertTrue(completion.contains("sequence, progress, \"none\")"))
+    assertFalse(completion.contains("ownerPublicId = active.controlId, controlId = active.controlId"))
   }
 
   @Test

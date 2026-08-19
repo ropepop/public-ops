@@ -1768,7 +1768,10 @@ class TicketStreamService : Service() {
     if (!ended) {
       activeTicketSliderGesture = null
       endTicketSliderCaptureBurst("ticket_slider_completion_gesture_failed")
-      return sliderApplied(false, "slider_completion_gesture_failed", "unactivated_ready", sequence, progress, "cooldown", ownerPublicId = active.controlId, controlId = active.controlId)
+      // A failed terminal stroke must release the browser's lease identity. Keeping the old
+      // owner/control id with a cooldown that has no expiry makes the visible oval permanently
+      // locked and prevents a retry, even though the ticket is safely unactivated.
+      return sliderApplied(false, "slider_completion_gesture_failed", "unactivated_ready", sequence, progress, "none")
     }
     val activated = awaitActivatedTicketProof()
     activeTicketSliderGesture = null
