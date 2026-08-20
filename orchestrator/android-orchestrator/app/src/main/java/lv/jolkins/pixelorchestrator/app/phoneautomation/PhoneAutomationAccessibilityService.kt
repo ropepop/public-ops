@@ -260,7 +260,16 @@ class PhoneAutomationAccessibilityService : AccessibilityService(), PhoneAutomat
       // can block the phone lane for seconds on ViVi's Flutter tree. The
       // registration fast path only needs the active ViVi root and a handful
       // of semantic anchors, so keep this lookup direct and bounded.
-      val root = fastRootForPackage(expectedPackageName) ?: return@withContext emptyList()
+      // Flutter can briefly expose a non-package active root while the ViVi
+      // window is already foreground. Keep the cheap exact-root lookup as the
+      // normal path, but fall back to the existing bounded package-root
+      // resolver before declaring the registration proof unavailable. The
+      // caller still requires the same deterministic markers and rooted frame
+      // proof; this only prevents a transient accessibility-root mismatch from
+      // turning a visible registration screen into a false failure.
+      val root = fastRootForPackage(expectedPackageName)
+        ?: rootForPackage(expectedPackageName)
+        ?: return@withContext emptyList()
       val semanticTerms = listOf(
         "reģistrēt biļeti",
         "reģistrēt bileti",
