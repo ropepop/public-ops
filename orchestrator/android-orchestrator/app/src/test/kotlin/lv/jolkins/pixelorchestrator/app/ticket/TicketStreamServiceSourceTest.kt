@@ -1516,6 +1516,25 @@ class TicketStreamServiceSourceTest {
   }
 
   @Test
+  fun freshTicketProofRetainsDurableInputWatermarkForAtomicDatabaseReset() {
+    val publish = body(
+      spacetimeWorker,
+      "private suspend fun publishTicketRegistrationProof",
+      "private suspend fun processTicketSliderInteraction"
+    )
+    assertTrue(publish.contains("if (!proof.hasSliderBounds) return false"))
+    assertTrue(publish.contains("publicationBase.hasSliderBounds"))
+    assertTrue(publish.contains("latestInputSequence = publicationBase.latestInputSequence"))
+    assertTrue(publish.contains("latestInputPhase = publicationBase.latestInputPhase"))
+    assertTrue(publish.contains("latestProgress = publicationBase.latestProgress"))
+    assertTrue(publish.contains("lastAppliedSequence = publicationBase.lastAppliedSequence"))
+    assertTrue(publish.contains("lastAppliedProgress = publicationBase.lastAppliedProgress"))
+    assertTrue(publish.contains("published.hasSliderBounds"))
+    assertFalse(publish.contains("latestInputSequence = \"0\""))
+    assertFalse(publish.contains("lastAppliedSequence = \"0\""))
+  }
+
+  @Test
   fun staleUnactivatedProofIsRevalidatedBeforeBrowserCanUseTheSlider() {
     val cycle = body(
       spacetimeWorker,
