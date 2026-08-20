@@ -103,6 +103,27 @@ internal data class TicketRegistrationProof(
   val sliderBottom: Int = 0
 )
 
+internal data class TicketSliderGestureContract(
+  val startX: Int,
+  val endX: Int,
+  val durationMillis: Long
+)
+
+/** One activation stroke: thumb-down, full usable-track movement, and one release. */
+internal fun ticketSliderGestureContract(
+  bounds: TicketViviGraphicBounds,
+  durationMillis: Long = 800L
+): TicketSliderGestureContract {
+  val thumbRadius = ((bounds.bottom - bounds.top) / 2).coerceAtLeast(12)
+  val startX = bounds.left + thumbRadius
+  val endX = (bounds.right - thumbRadius).coerceAtLeast(startX)
+  return TicketSliderGestureContract(
+    startX = startX,
+    endX = endX,
+    durationMillis = durationMillis.coerceAtLeast(1L)
+  )
+}
+
 /**
  * The browser binds an unactivated slider to the stream epoch/frame that proved its geometry.
  * A reset can finish before the rooted H.264 stream settles on its final epoch, so a stale row
@@ -144,4 +165,21 @@ internal fun instantSliderActivationRevision(commandId: String, interactionRevis
     .toString()
     .replace("-", "")
   return "activation_button_$uuid"
+}
+
+/**
+ * Stable activation identity for a command attempt.  It is derived only from identifiers that
+ * already belong to the admitted action, so a process restart cannot manufacture a new physical
+ * gesture identity from uptime, frame number, or another transient value.
+ */
+internal fun ticketActivationRevision(
+  commandId: String,
+  interactionRevision: String,
+  activationAttemptId: String
+): String {
+  val identity = "${commandId.trim()}|${interactionRevision.trim()}|${activationAttemptId.trim()}"
+  val uuid = UUID.nameUUIDFromBytes(identity.toByteArray(StandardCharsets.UTF_8))
+    .toString()
+    .replace("-", "")
+  return "activation_ticket_$uuid"
 }
