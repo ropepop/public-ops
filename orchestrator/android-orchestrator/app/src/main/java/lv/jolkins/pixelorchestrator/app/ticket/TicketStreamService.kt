@@ -2491,7 +2491,9 @@ class TicketStreamService : Service() {
         currentStatus = latestTicketReselectStatus,
         currentPhase = latestTicketReselectPhase,
         incomingCommandId = cleanCommandId,
-        controlSensitiveWindowActive = controlSensitiveWindowActive()
+        controlSensitiveWindowActive = controlSensitiveWindowActive(),
+        incomingRequireUnactivatedRegistration = requireUnactivatedRegistration,
+        currentFinalUnactivatedProved = latestTicketReselectFinalUnactivatedProved
       )
     }
     when (decision.disposition) {
