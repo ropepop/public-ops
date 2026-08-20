@@ -1070,10 +1070,7 @@ class TicketStreamService : Service() {
       markViewerInput("client_connected")
     }
     if (video) {
-      recordTicketEvent(
-        "stream_client_attached_without_session_start",
-        streamClientTraceDetail(info, "spacetime_start_authority")
-      )
+      startTicketSessionForVideoClientOpen(info)
     }
     if (ticketSessionOpen()) {
       updateTicketSessionState(TICKET_SESSION_LIVE, "client_connected")
@@ -1097,6 +1094,28 @@ class TicketStreamService : Service() {
     }
     scheduleStreamWatchdog("client_connected")
     client.readLoop()
+  }
+
+  private suspend fun startTicketSessionForVideoClientOpen(info: TicketClientInfo) {
+    if (streamActive) {
+      return
+    }
+    if (controlCodeRequestActive()) {
+      recordTicketEvent(
+        "stream_client_start_deferred_for_control_code",
+        streamClientTraceDetail(info, "control_code_active")
+      )
+      return
+    }
+    recordTicketEvent(
+      "stream_client_immediate_start",
+      streamClientTraceDetail(info, "video_socket_open")
+    )
+    val response = startTicketSession()
+    recordTicketEvent(
+      "stream_client_immediate_start_result",
+      "ok=${response.ok} generation=${info.generation}"
+    )
   }
 
   private suspend fun handleClientCommand(client: TicketWebSocket, message: String) {

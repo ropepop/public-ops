@@ -282,6 +282,49 @@ class TicketStreamServiceSourceTest {
   }
 
   @Test
+  fun privateVideoSocketStartsCaptureImmediatelyAndKeepsSpacetimeAsDurableBackup() {
+    val socket = body(
+      service,
+      "private suspend fun acceptWebSocket",
+      "private suspend fun handleClientCommand"
+    )
+    val immediateStart = body(
+      service,
+      "private suspend fun startTicketSessionForVideoClientOpen",
+      "private suspend fun handleClientCommand"
+    )
+    val commands = body(
+      service,
+      "internal suspend fun handleTicketSpacetimeCommand",
+      "internal suspend fun handleTicketSpacetimeDesiredActive"
+    )
+    val durableStart = commands.substringAfter("\"start\" ->").substringBefore("\"activity\" ->")
+    val streamActiveGuard = immediateStart
+      .substringAfter("if (streamActive) {")
+      .substringBefore("if (controlCodeRequestActive())")
+    val controlCodeGuard = immediateStart
+      .substringAfter("if (controlCodeRequestActive()) {")
+      .substringBefore("recordTicketEvent(\n      \"stream_client_immediate_start\"")
+
+    assertTrue(socket.contains("if (video) {\n      startTicketSessionForVideoClientOpen(info)"))
+    assertFalse(socket.contains("stream_client_attached_without_session_start"))
+    assertTrue(immediateStart.contains("if (streamActive)"))
+    assertTrue(streamActiveGuard.contains("return"))
+    assertTrue(immediateStart.contains("if (controlCodeRequestActive())"))
+    assertTrue(immediateStart.contains("stream_client_start_deferred_for_control_code"))
+    assertTrue(controlCodeGuard.contains("return"))
+    assertTrue(immediateStart.contains("stream_client_immediate_start"))
+    assertTrue(immediateStart.contains("val response = startTicketSession()"))
+    assertTrue(immediateStart.contains("stream_client_immediate_start_result"))
+    assertTrue(
+      immediateStart.indexOf("controlCodeRequestActive()") <
+        immediateStart.indexOf("val response = startTicketSession()")
+    )
+    assertTrue(durableStart.contains("ticketSpacetimeBackgroundStreamAlreadyHealthy()"))
+    assertTrue(durableStart.contains("startTicketSession().toTicketSpacetimeCommandResult(reason)"))
+  }
+
+  @Test
   fun relayCadenceDemandUsesOnlySupportedTiersAndKeepsTheCodecAlive() {
     val commands = body(service, "internal suspend fun handleTicketSpacetimeCommand", "internal suspend fun handleTicketSpacetimeDesiredActive")
     val cadence = commands.substringAfter("\"stream_cadence\" ->").substringBefore("\"recover_stream\" ->")
