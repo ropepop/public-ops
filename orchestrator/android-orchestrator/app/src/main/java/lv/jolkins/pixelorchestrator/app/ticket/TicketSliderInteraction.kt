@@ -51,7 +51,8 @@ internal data class TicketSliderApplicationResult(
   val controlId: String,
   val activationRevision: String = "",
   val activationAt: String = "",
-  val scheduledResetAt: String = ""
+  val scheduledResetAt: String = "",
+  val activationAttemptId: String = ""
 )
 
 internal fun sliderApplied(
@@ -66,7 +67,8 @@ internal fun sliderApplied(
   controlId: String = "",
   activationRevision: String = "",
   activationAt: String = "",
-  scheduledResetAt: String = ""
+  scheduledResetAt: String = "",
+  activationAttemptId: String = ""
 ) = TicketSliderApplicationResult(
   ok = ok,
   reason = reason,
@@ -79,7 +81,8 @@ internal fun sliderApplied(
   controlId = controlId,
   activationRevision = activationRevision,
   activationAt = activationAt,
-  scheduledResetAt = scheduledResetAt
+  scheduledResetAt = scheduledResetAt,
+  activationAttemptId = activationAttemptId
 )
 
 internal data class TicketRegistrationProof(
@@ -93,6 +96,7 @@ internal data class TicketRegistrationProof(
   val provedAtUptimeMillis: Long = 0L,
   val activationRevision: String = "",
   val activationAt: String = "",
+  val activationAttemptId: String = "",
   val sliderLeft: Int = 0,
   val sliderTop: Int = 0,
   val sliderRight: Int = 0,

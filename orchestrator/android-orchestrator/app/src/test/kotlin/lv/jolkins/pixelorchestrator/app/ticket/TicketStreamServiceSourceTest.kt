@@ -27,6 +27,7 @@ class TicketStreamServiceSourceTest {
   private val phoneAutomationAccessibilityService by lazy {
     source("phoneautomation/PhoneAutomationAccessibilityService.kt")
   }
+  private val phoneAutomationBridge by lazy { source("phoneautomation/PhoneAutomationBridge.kt") }
 
   @Test
   fun runtimeEventsUseOneBoundedSpacetimeSinkWithoutLogcat() {
@@ -1239,6 +1240,29 @@ class TicketStreamServiceSourceTest {
   }
 
   @Test
+  fun failedSliderStartClearsAStaleClaimAfterStateAlreadyReturnedToReady() {
+    val cleanup = body(
+      spacetimeWorker,
+      "private suspend fun clearFailedTicketSliderClaim",
+      "private suspend fun publishInstantTicketSliderApplication"
+    )
+
+    assertTrue(cleanup.contains("current.status !in setOf(\"control_active\", \"unactivated_ready\")"))
+    assertTrue(cleanup.contains("current.interactionRevision != expectedRevision"))
+    assertTrue(cleanup.contains("current.controlId != expectedControlId"))
+    assertTrue(cleanup.contains("ownerPublicId = \"\""))
+    assertTrue(cleanup.contains("controlId = \"\""))
+    assertTrue(cleanup.contains("leasePhase = \"none\""))
+    assertTrue(cleanup.contains("latestInputSequence = current.latestInputSequence"))
+    assertTrue(cleanup.contains("latestInputPhase = current.latestInputPhase"))
+    assertTrue(cleanup.contains("latestProgress = current.latestProgress"))
+    assertTrue(cleanup.contains("lastAppliedSequence = current.lastAppliedSequence"))
+    assertTrue(cleanup.contains("lastAppliedProgress = current.lastAppliedProgress"))
+    assertFalse(cleanup.contains("latestInputSequence = \"0\""))
+    assertFalse(cleanup.contains("lastAppliedSequence = \"0\""))
+  }
+
+  @Test
   fun ticketSliderStartReusesCurrentProofThenChasesFingerProgress() {
     val start = body(
       service,
@@ -1296,7 +1320,15 @@ class TicketStreamServiceSourceTest {
     assertTrue(command.contains("correlationId"))
     assertTrue(recovery.contains("activateTicketImmediatelyAfterReset("))
     assertTrue(recovery.contains("activated.status != \"activated\""))
+    assertTrue(recovery.contains("currentTicketRegistrationProof?.takeIf"))
+    assertTrue(recovery.contains("lastTicketRegistrationProof?.takeIf"))
+    assertTrue(recovery.contains("it.interactionRevision == cleanInteractionRevision"))
+    assertTrue(recovery.contains("rememberTicketRegistrationProof("))
+    assertTrue(recovery.contains("status = \"activated\""))
     assertTrue(recovery.contains("activationRevision = activated.activationRevision"))
+    assertTrue(recovery.contains("activationAt = activated.activationAt"))
+    assertTrue(recovery.contains("streamEpoch = streamEpoch"))
+    assertTrue(recovery.contains("frameSequence = frameSequence"))
     assertTrue(recovery.contains("latestTicketReselectRequireUnactivatedRegistration = false"))
     assertTrue(activation.contains("initialProgress = 0"))
     assertTrue(activation.contains("latestInputPhase = \"up\""))
@@ -1327,7 +1359,8 @@ class TicketStreamServiceSourceTest {
     assertTrue(command.contains("TicketViviPageEnforcer.isActivatedTicketDetail"))
     assertTrue(command.contains("sliderApplication = application"))
     assertTrue(command.contains("instantSliderActivationRevision(commandId, cleanRevision)"))
-    assertTrue(command.contains("copy(activationRevision = deterministicActivationRevision)"))
+    assertTrue(command.contains("activationRevision = deterministicActivationRevision"))
+    assertTrue(command.contains("activationAttemptId = activationAttemptId.ifBlank { cleanControlId }"))
     val publishCall = cycle.indexOf("publishInstantTicketSliderApplication(")
     val deferred = cycle.indexOf("if (!published)", publishCall)
     val acknowledge = cycle.indexOf("client.ack(", deferred)
@@ -1381,7 +1414,7 @@ class TicketStreamServiceSourceTest {
       "private suspend fun completeTicketSliderInteraction"
     )
     val update = process.indexOf("client.updateTicketInteraction(")
-    val confirm = process.indexOf("service.markTicketSliderApplicationPublished(")
+    val confirm = process.lastIndexOf("service.markTicketSliderApplicationPublished(")
     assertTrue(process.contains("service.ticketSliderApplicationForPublication(interaction)"))
     assertTrue(update >= 0)
     assertTrue(confirm > update)
@@ -1402,10 +1435,27 @@ class TicketStreamServiceSourceTest {
     assertTrue(service.contains("TICKET_SLIDER_COMPLETION_DURATION_MILLIS = 800L"))
     assertTrue(service.contains("TICKET_SLIDER_GESTURE_TIMEOUT_MILLIS = 1_500L"))
     assertTrue(completion.indexOf("endTicketSliderGesture(") < completion.indexOf("awaitActivatedTicketProof()"))
+    assertTrue(completion.indexOf("awaitActivatedTicketProof()") < completion.indexOf("if (!activated)"))
+    assertTrue(completion.contains("ticket_slider_completion_callback_unproved"))
+    assertTrue(completion.contains("if (!ended)"))
     assertTrue(completion.contains("currentTicketRegistrationProof = null"))
     assertTrue(completion.contains("slider_completion_gesture_failed"))
-    assertTrue(completion.contains("sequence, progress, \"none\")"))
+    assertTrue(completion.contains("activationAttemptId = active.activationAttemptId"))
     assertFalse(completion.contains("ownerPublicId = active.controlId, controlId = active.controlId"))
+  }
+
+  @Test
+  fun terminalSliderDoesNotRedispatchASecondAcceptedFullStroke() {
+    val completion = body(
+      service,
+      "private suspend fun completeTicketSliderInteraction",
+      "private fun nullResultForSlider"
+    )
+    assertTrue(completion.indexOf("endTicketSliderGesture(") < completion.indexOf("awaitActivatedTicketProof()"))
+    assertFalse(completion.contains("retryTicketSliderAfterFreshUnactivatedProof"))
+    assertFalse(completion.contains("retryTicketSliderFullStroke"))
+    assertTrue(service.contains("awaitActivatedTicketProof()"))
+    assertTrue(phoneAutomationBridge.contains("retryTicketSliderFullStroke"))
   }
 
   @Test
@@ -1521,15 +1571,16 @@ class TicketStreamServiceSourceTest {
       "private suspend fun runLatestTicketReselectRecovery",
       "private suspend fun activateTicketImmediatelyAfterReset"
     )
-    val workerSchedule = body(
+    val workerCycle = body(
       spacetimeWorker,
-      "private suspend fun ensurePendingTicketActivationSchedule",
-      "private suspend fun publishTicketInteractionStatus"
+      "private suspend fun runCycle",
+      "private suspend fun ensurePendingTicketActivationSchedule"
     )
     assertTrue(schedule.contains("beginLatestTicketReselectStreamProof"))
     assertTrue(schedule.contains("rememberTicketRegistrationProof("))
-    assertTrue(workerSchedule.contains("scheduleActivationExpiryReset("))
-    assertTrue(workerSchedule.contains("pendingTicketActivationRevision"))
+    assertTrue(workerCycle.contains("activationRefreshRevision"))
+    assertTrue(workerCycle.contains("publishTicketRegistrationProof("))
+    assertFalse(workerCycle.contains("ensurePendingTicketActivationSchedule("))
   }
 
   @Test
@@ -1559,7 +1610,8 @@ class TicketStreamServiceSourceTest {
       "private suspend fun activateTicketImmediatelyAfterReset",
       "private suspend fun runInAppUnactivatedRegistrationReset"
     )
-    assertTrue(instant.contains("startTicketSliderInteraction(cleanRevision, cleanControlId, 0)"))
+    assertTrue(instant.contains("val started = startTicketSliderInteraction("))
+    assertTrue(instant.contains("initialProgress,\n        activationAttemptId"))
     assertTrue(resetActivation.contains("initialProgress = 0"))
     assertTrue(service.contains("TICKET_SLIDER_COMPLETION_DURATION_MILLIS = 800L"))
     assertTrue(phoneAutomationAccessibilityService.contains("durationMillis.coerceIn(32L, 1_000L)"))
@@ -1645,7 +1697,8 @@ class TicketStreamServiceSourceTest {
     )
     assertTrue(apply.contains("endTicketSliderCaptureBurst(\"ticket_slider_stroke_failed\")"))
     assertTrue(apply.contains("endTicketSliderCaptureBurst(\"ticket_slider_stroke_ended\")"))
-    assertTrue(complete.contains("endTicketSliderCaptureBurst(\"ticket_slider_completion_finished\")"))
+    assertTrue(complete.contains("\"ticket_slider_completion_finished\""))
+    assertTrue(complete.contains("\"ticket_slider_completion_gesture_failed\""))
     assertTrue(service.contains("startControlCodeRequestBurst(reason)"))
     assertTrue(service.contains("stopControlCodeRequestBurst(reason)"))
   }
@@ -1777,6 +1830,9 @@ class TicketStreamServiceSourceTest {
       "internal suspend fun handleTicketSpacetimeCommand",
       "private suspend fun handleInstantTicketSliderActivation"
     )
+    val expiryResetDispatch = dispatch
+      .substringAfter("\"force_ticket_reselect\" ->")
+      .substringBefore("\"reset_ticket_registration\" ->")
     val absentState = source("ticket/TicketStreamService.kt")
     val reconciliation = body(
       spacetimeWorker,
@@ -1790,6 +1846,8 @@ class TicketStreamServiceSourceTest {
     )
 
     assertTrue(dispatch.contains("interactionRevision = command.revision.takeIf { activationExpiryReset }.orEmpty()"))
+    assertTrue(expiryResetDispatch.contains("requireUnactivatedRegistration = activationExpiryReset"))
+    assertFalse(expiryResetDispatch.contains("activateAfterReset"))
     assertTrue(absentState.contains("TicketLatestTicketReselectAbsentState"))
     assertTrue(absentState.contains("latestTicketReselectInteractionRevision"))
     assertTrue(reconciliation.contains("publishTicketRegistrationProof("))
@@ -1799,7 +1857,9 @@ class TicketStreamServiceSourceTest {
     assertTrue(attention.contains("interactionRevision = cleanRevision.ifBlank { current.interactionRevision }"))
     assertTrue(attention.contains("ownerPublicId = \"\""))
     assertTrue(attention.contains("leasePhase = \"none\""))
-    assertTrue(attention.contains("latestProgress = 0"))
+    assertTrue(attention.contains("latestInputSequence = current.latestInputSequence"))
+    assertTrue(attention.contains("latestInputPhase = current.latestInputPhase"))
+    assertTrue(attention.contains("latestProgress = current.latestProgress"))
   }
 
   @Test
