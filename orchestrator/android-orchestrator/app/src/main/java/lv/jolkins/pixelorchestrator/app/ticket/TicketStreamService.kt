@@ -461,6 +461,7 @@ class TicketStreamService : Service() {
   }
   private val startupTracePhaseLock = Any()
   private val startupTraceOncePhases = mutableSetOf<String>()
+  @Volatile private var startupTraceCorrelationId: String = ""
   private val serverMutex = Mutex()
   private val controlClients = Collections.synchronizedSet(mutableSetOf<TicketWebSocket>())
   private val protectedControlClients = Collections.synchronizedSet(mutableSetOf<TicketWebSocket>())
@@ -722,11 +723,11 @@ class TicketStreamService : Service() {
     }
   }
 
-  private suspend fun awaitRootHardwareH264StartupReadinessForControlCodeRequest(): TicketHardwareH264Health {
-    val job = synchronized(rootHardwareH264StartupReadinessLock) {
+  private suspend fun awaitRootHardwareH264StartupReadiness(reason: String): TicketHardwareH264Health {
+    val existingJob = synchronized(rootHardwareH264StartupReadinessLock) {
       rootHardwareH264StartupReadinessJob
     }
-    if (job == null) {
+    if (existingJob == null) {
       startRootHardwareH264StartupReadiness()
     }
     val waitJob = synchronized(rootHardwareH264StartupReadinessLock) {
@@ -734,12 +735,36 @@ class TicketStreamService : Service() {
     }
     val startedAtMillis = SystemClock.elapsedRealtime()
     waitJob?.join()
-    val health = rootHardwareH264CaptureEngine.snapshot()
+    var health = rootHardwareH264CaptureEngine.snapshot()
+    var retried = false
+    if (!health.available) {
+      // A failed service-start probe is not a readiness result. Retry through the
+      // same serialized job so a viewer arriving during the first probe cannot
+      // launch a competing cleanup/probe pair, while a later start can recover
+      // from a transient root/APK failure.
+      retried = true
+      startRootHardwareH264StartupReadiness()
+      val retryJob = synchronized(rootHardwareH264StartupReadinessLock) {
+        rootHardwareH264StartupReadinessJob
+      }
+      if (retryJob !== waitJob) {
+        retryJob?.join()
+      }
+      health = rootHardwareH264CaptureEngine.snapshot()
+    }
     recordTicketEvent(
-      "control_code_root_capture_readiness_wait",
-      "wait_ms=${(SystemClock.elapsedRealtime() - startedAtMillis).coerceAtLeast(0L)} available=${health.available} state=${health.state} helper=${health.captureHelperState}"
+      if (reason == "control_code_request") {
+        "control_code_root_capture_readiness_wait"
+      } else {
+        "root_hardware_h264_startup_readiness_wait"
+      },
+      "reason=$reason wait_ms=${(SystemClock.elapsedRealtime() - startedAtMillis).coerceAtLeast(0L)} retry=$retried available=${health.available} state=${health.state} helper=${health.captureHelperState}"
     )
     return health
+  }
+
+  private suspend fun awaitRootHardwareH264StartupReadinessForControlCodeRequest(): TicketHardwareH264Health {
+    return awaitRootHardwareH264StartupReadiness("control_code_request")
   }
 
   override fun onCreate() {
@@ -1146,6 +1171,10 @@ class TicketStreamService : Service() {
 
   internal suspend fun handleTicketSpacetimeCommand(command: TicketSpacetimeCommand): TicketSpacetimeCommandResult {
     val payload = runCatching { json.parseToJsonElement(command.payloadJson).jsonObject }.getOrNull()
+    val payloadTraceId = payload?.stringValue("traceId").orEmpty()
+    if (payloadTraceId.isNotBlank() || command.commandType == "start") {
+      bindStartupTraceCorrelationId(payloadTraceId)
+    }
     val reason = payload?.stringValue("reason")
       ?: payload?.stringValue("acceptedReason")
       ?: command.reason.ifBlank { command.commandType }
@@ -3532,6 +3561,13 @@ class TicketStreamService : Service() {
     idleStopJob?.start()
   }
 
+  private fun boundedStartupTraceCorrelationId(value: String): String {
+    val clean = value.trim()
+    if (clean.length != 16 || !clean.startsWith("startup_")) return ""
+    if (!clean.removePrefix("startup_").all { it in '0'..'9' || it in 'a'..'f' }) return ""
+    return clean
+  }
+
   private fun JsonObject.stringValue(key: String): String = this[key]?.jsonPrimitive?.contentOrNull.orEmpty()
 
   private fun JsonObject.booleanValue(key: String): Boolean? = this[key]?.jsonPrimitive?.booleanOrNull
@@ -3644,17 +3680,18 @@ class TicketStreamService : Service() {
       )
     }
     val sourceSize = currentDisplaySize()
-    val controlCodeCaptureDemand = streamCaptureNeededForControlCodeRequest()
     var hardwareCapture = rootHardwareH264CaptureEngine.snapshot()
-    if (!hardwareCapture.available && controlCodeCaptureDemand) {
+    if (!hardwareCapture.available) {
       // The service-start probe is the one owner of helper/classpath
-      // readiness. Do not race it by launching an encoder while the helper is
-      // still unresolved; that produces an active-but-empty stream on cold
-      // starts and makes visual proof fail later in the request.
-      hardwareCapture = awaitRootHardwareH264StartupReadinessForControlCodeRequest()
-    } else if (!hardwareCapture.available) {
-      rootHardwareH264CaptureEngine.probe()
-      hardwareCapture = rootHardwareH264CaptureEngine.snapshot()
+      // readiness. Every cold viewer, not only control-code work, must join
+      // that job before deciding that capture is unavailable; otherwise a
+      // normal viewer can launch a competing probe while startup is still
+      // cleaning up and leave an active-but-empty stream behind.
+      hardwareCapture = if (streamCaptureNeededForControlCodeRequest()) {
+        awaitRootHardwareH264StartupReadinessForControlCodeRequest()
+      } else {
+        awaitRootHardwareH264StartupReadiness("session_start")
+      }
     }
     hardwareCapture = refreshHardwareReliabilityIfProbePasses(sourceSize.first, sourceSize.second, hardwareCapture)
     val hardwareUnavailableReason = when {
@@ -4024,6 +4061,7 @@ class TicketStreamService : Service() {
     lastMessage = "Ticket session stopped: $reason"
     lastSessionStopReason = reason
     recordTicketEvent("session_stopped", reason)
+    bindStartupTraceCorrelationId("")
     scheduleTicketBrightnessGuard("session_stopped:$reason")
     releaseBlackoutOverlaySuppression()
     hideBlackoutOverlay()
@@ -4255,6 +4293,25 @@ class TicketStreamService : Service() {
       startupTraceOncePhases.clear()
     }
     recordTicketEvent("startup_phase_phone_session_start_received", reason)
+  }
+
+  internal fun bindStartupTraceCorrelationId(value: String) {
+    val clean = boundedStartupTraceCorrelationId(value)
+    synchronized(startupTracePhaseLock) {
+      startupTraceCorrelationId = clean
+    }
+  }
+
+  internal fun noteStartupStartCommandReceived(
+    commandId: String,
+    traceId: String,
+    databaseToPhoneMillis: Long
+  ) {
+    bindStartupTraceCorrelationId(traceId)
+    recordTicketEvent(
+      "startup_phase_pixel_start_command_received",
+      "command_hash=${hashedOperationalIdentifier(commandId)} database_to_phone_ms=${databaseToPhoneMillis.coerceAtLeast(-1L)}"
+    )
   }
 
   private fun recordStartupTracePhase(
@@ -5311,6 +5368,18 @@ class TicketStreamService : Service() {
 
   private fun handleRootHardwareH264CaptureStateChanged(health: TicketHardwareH264Health) {
     hardwareCaptureSnapshot = health
+    if (
+      streamActive &&
+      activeCaptureMode == CAPTURE_MODE_ROOT_HARDWARE_H264 &&
+      health.active &&
+      health.state == "active"
+    ) {
+      recordStartupTracePhase(
+        "capture_helper_active",
+        "state=${health.state} helper=${health.captureHelperState}",
+        once = true
+      )
+    }
     if (health.restartCount > lastObservedHardwareRestartCount) {
       lastObservedHardwareRestartCount = health.restartCount
       if (unexpectedHardwareEncoderRestart(health)) {
@@ -5966,13 +6035,15 @@ class TicketStreamService : Service() {
     if (!shouldPublishTicketTraceEvent(event)) {
       return
     }
-	    val nowMillis = SystemClock.elapsedRealtime()
-	    val frameAgeMillis = ageMillis(lastFrameSentAtMillis, nowMillis) ?: -1L
-	    val h264 = hardwareCaptureSnapshot
-	    val eventAtEpochMillis = System.currentTimeMillis()
-	    val message = buildJsonObject {
-	      put("type", "ticket_trace_event")
-	      put("event", event)
+    val nowMillis = SystemClock.elapsedRealtime()
+    val frameAgeMillis = ageMillis(lastFrameSentAtMillis, nowMillis) ?: -1L
+    val h264 = hardwareCaptureSnapshot
+    val eventAtEpochMillis = System.currentTimeMillis()
+    val traceId = startupTraceCorrelationId
+    val message = buildJsonObject {
+      put("type", "ticket_trace_event")
+      put("event", event)
+      if (traceId.isNotBlank()) put("traceId", traceId)
       put("eventAtEpochMillis", eventAtEpochMillis.toString())
       put("eventAtPhoneUptimeMillis", nowMillis.toString())
       put(
@@ -6640,6 +6711,12 @@ class TicketStreamService : Service() {
     val focusedVivi = focused?.contains(TicketScreenConfig.VIVI_PACKAGE) == true
     if (!focusedVivi) {
       recordTicketEvent("fast_public_open_vivi_focus_missed", "reason=$reason focused=${focused.orEmpty().take(120)}")
+    } else {
+      recordStartupTracePhase(
+        "vivi_foreground_confirmed",
+        "interactive=true reason=$reason",
+        once = true
+      )
     }
     return focusedVivi
   }

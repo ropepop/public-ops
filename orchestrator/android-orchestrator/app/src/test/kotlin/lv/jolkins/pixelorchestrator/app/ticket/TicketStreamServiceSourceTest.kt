@@ -63,6 +63,31 @@ class TicketStreamServiceSourceTest {
   }
 
   @Test
+  fun startupTraceHasAuthoritativePixelCaptureAndForegroundPhases() {
+    val capture = body(
+      service,
+      "private fun handleRootHardwareH264CaptureStateChanged",
+      "private fun unexpectedHardwareEncoderRestart"
+    )
+    val foreground = body(
+      service,
+      "private suspend fun viviFocusedForFastPublicOpen",
+      "private fun wakeRootDumpTimeoutMillis"
+    )
+    val keyFrame = body(
+      service,
+      "private fun handleRootHardwareH264CaptureFrame",
+      "private suspend fun observeTicketDetailForWakeWithRoot"
+    )
+    assertTrue(capture.contains("health.active"))
+    assertTrue(capture.contains("health.state == \"active\""))
+    assertTrue(capture.contains("recordStartupTracePhase(\n        \"capture_helper_active\""))
+    assertTrue(foreground.contains("focusedVivi"))
+    assertTrue(foreground.contains("recordStartupTracePhase(\n        \"vivi_foreground_confirmed\""))
+    assertTrue(keyFrame.contains("recordStartupTracePhase(\"first_keyframe_encoded\""))
+  }
+
+  @Test
   fun controlResultFastDrainRepeeksAfterOneMessage() {
     val drain = body(
       spacetimeWorker,
@@ -112,6 +137,7 @@ class TicketStreamServiceSourceTest {
     assertTrue(spacetimeWorker.contains("events.trySend(event)"))
     assertTrue(spacetimeWorker.contains("TICKET_OPERATIONAL_LOG_HTTP_TIMEOUT_MILLIS = 1_500"))
     assertTrue(tracePublisher.contains("ticketTraceOperationalDetailJson("))
+    assertTrue(tracePublisher.contains("payload.string(\"traceId\")"))
     assertFalse(tracePublisher.contains("eventAtEpochMillis.toString()"))
     assertTrue(sender.contains("connectTimeout = httpTimeoutMillis"))
     assertTrue(sender.contains("readTimeout = httpTimeoutMillis"))
@@ -164,7 +190,27 @@ class TicketStreamServiceSourceTest {
     assertFalse(spacetimeWorker.contains("safeDetail("))
     assertFalse(spacetimeWorker.contains("error.message"))
     assertTrue(spacetimeWorker.contains("ticketOperationalErrorCategory(error)"))
-    assertTrue(spacetimeWorker.contains("hashedOperationalIdentifier(correlationId)"))
+    assertTrue(spacetimeWorker.contains("safeOperationalCorrelationId(correlationId)"))
+  }
+
+  @Test
+  fun startupTraceCorrelationTravelsFromCommandToPixelTraceEvents() {
+    val command = body(
+      service,
+      "internal suspend fun handleTicketSpacetimeCommand",
+      "internal fun ticketSpacetimeSliderActive"
+    )
+    val trace = body(
+      service,
+      "private fun enqueueTicketSpacetimeTraceEvent",
+      "private fun shouldPublishTicketTraceEvent"
+    )
+    assertTrue(command.contains("payload?.stringValue(\"traceId\")"))
+    assertTrue(command.contains("bindStartupTraceCorrelationId(payloadTraceId)"))
+    assertTrue(trace.contains("put(\"traceId\", traceId)"))
+    assertTrue(spacetimeWorker.contains("noteStartupStartCommandReceived"))
+    assertTrue(spacetimeWorker.contains("commandTraceId"))
+    assertTrue(spacetimeWorker.contains("startup_"))
   }
 
   @Test
@@ -286,6 +332,30 @@ class TicketStreamServiceSourceTest {
     assertTrue(service.contains("root_hardware_h264_startup_readiness_completed"))
     assertTrue(service.contains("control_code_root_capture_readiness_wait"))
     assertTrue(generate.contains("lastControlCodeRequestStatus = \"queued\""))
+  }
+
+  @Test
+  fun everyColdStartSharesReadinessAndRetriesOnlyAfterAFailedProbe() {
+    val start = body(
+      service,
+      "private suspend fun startTicketSessionLocked",
+      "private fun tryReuseActiveHardwareStreamBeforePreflight"
+    )
+    val readiness = body(
+      service,
+      "private suspend fun awaitRootHardwareH264StartupReadiness(",
+      "private suspend fun awaitRootHardwareH264StartupReadinessForControlCodeRequest"
+    )
+
+    assertTrue(start.contains("awaitRootHardwareH264StartupReadinessForControlCodeRequest()"))
+    assertTrue(start.contains("awaitRootHardwareH264StartupReadiness(\"session_start\")"))
+    assertFalse(start.contains("rootHardwareH264CaptureEngine.probe()"))
+    assertTrue(readiness.contains("waitJob?.join()"))
+    assertTrue(readiness.contains("if (!health.available)"))
+    assertTrue(readiness.contains("startRootHardwareH264StartupReadiness()"))
+    assertTrue(readiness.contains("retryJob?.join()"))
+    assertTrue(readiness.contains("retryJob !== waitJob"))
+    assertTrue(readiness.contains("root_hardware_h264_startup_readiness_wait"))
   }
 
   @Test
@@ -1015,7 +1085,8 @@ class TicketStreamServiceSourceTest {
   @Test
   fun rootHardwareH264IsTheOnlyTicketCaptureMode() {
     val start = body(service, "private suspend fun startTicketSessionLocked", "private fun tryReuseActiveHardwareStreamBeforePreflight")
-    assertTrue(start.contains("rootHardwareH264CaptureEngine.probe()"))
+    assertTrue(start.contains("awaitRootHardwareH264StartupReadiness"))
+    assertTrue(service.contains("rootHardwareH264CaptureEngine.probe()"))
     assertTrue(start.contains("activeCaptureMode = CAPTURE_MODE_ROOT_HARDWARE_H264"))
     assertTrue(start.contains("scheduleRootHardwareH264CaptureStart"))
     assertFalse(start.contains("MediaProjection"))
