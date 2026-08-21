@@ -36,6 +36,9 @@ class TicketCaptureCadenceSourceTest {
     assertTrue(helper.contains("new TicketCaptureCadenceScheduler"))
     assertTrue(helper.contains("cadenceScheduler.beginCapture(started)"))
     assertTrue(helper.contains("cadenceScheduler.waitMillis(started)"))
+    assertTrue(helper.contains("requestImmediateSyncFrame(syncFrameRequested, cadenceScheduler, frameWaitLock)"))
+    assertTrue(helper.contains("cadenceScheduler.requestImmediateCapture(SystemClock.elapsedRealtime())"))
+    assertTrue(helper.contains("if (!cadenceScheduler.hasImmediateCapturePending())"))
     assertTrue(helper.contains("MOTION_THUMBNAIL_SIZE"))
     assertTrue(helper.contains("MOTION_SAMPLE_INTERVAL_MILLIS = 1_000L"))
     assertTrue(helper.contains("MOTION_SAMPLE_MAX_DURATION_MILLIS"))
@@ -48,6 +51,14 @@ class TicketCaptureCadenceSourceTest {
     assertTrue(helper.contains("TicketMotionCadenceController"))
     assertFalse(helper.contains("for (int catchUp"))
     assertFalse(helper.contains("while (.*catch"))
+  }
+
+  @Test
+  fun helperWaitsForMediaOutputWhenTheFirstDrainOnlyReturnsCodecConfiguration() {
+    assertTrue(helper.contains("int encodedFrameOutputs = drainEncoder"))
+    assertTrue(helper.contains("if (encodedFrameOutputs == 0 && sent == 0)"))
+    assertTrue(helper.contains("TicketEncoderDrainProgress.isEncodedFrameOutput(info.size, codecConfig)"))
+    assertFalse(helper.contains("int drained = drainEncoder"))
   }
 
   @Test

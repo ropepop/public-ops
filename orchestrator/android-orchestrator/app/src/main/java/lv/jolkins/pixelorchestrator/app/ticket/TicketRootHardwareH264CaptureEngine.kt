@@ -36,11 +36,12 @@ data class TicketControlCodeVisualBounds(
   val height: Int get() = (bottom - top).coerceAtLeast(0)
 }
 
-class TicketRootHardwareH264CaptureEngine(
+class TicketRootHardwareH264CaptureEngine internal constructor(
   private val scope: CoroutineScope,
   private val rootExecutor: RootExecutor,
   private val onFrame: (TicketRootCaptureFrame) -> Unit,
-  private val onStateChanged: (TicketHardwareH264Health) -> Unit
+  private val onStateChanged: (TicketHardwareH264Health) -> Unit,
+  private val pendingKeyFrameRequest: TicketPendingKeyFrameRequest = TicketPendingKeyFrameRequest()
 ) {
   private data class HardwareH264StartRequest(
     val sourceWidth: Int,
@@ -115,7 +116,6 @@ class TicketRootHardwareH264CaptureEngine(
   @Volatile private var lastCaptureCleanupResult = "not_run"
   @Volatile private var cleanStopReadyForNextStart = false
   @Volatile private var helperClasspath: String? = null
-  @Volatile private var pendingKeyFrameReason: String? = null
   @Volatile private var desiredStartRequest: HardwareH264StartRequest? = null
   @Volatile private var activeStartRequest: HardwareH264StartRequest? = null
   @Volatile private var pendingCaptureRestartReason: String? = null
@@ -273,11 +273,8 @@ class TicketRootHardwareH264CaptureEngine(
   }
 
   fun requestKeyFrame(reason: String) {
-    if (!writeHardwareKeyFrameRequest(reason)) {
-      synchronized(keyFrameRequestLock) {
-        pendingKeyFrameReason = reason
-      }
-    }
+    pendingKeyFrameRequest.offer(reason)
+    flushPendingKeyFrameRequest("request")
   }
 
   fun requestControlCodeVisualProbe(reason: String): Long? =
@@ -388,15 +385,9 @@ class TicketRootHardwareH264CaptureEngine(
   }
 
   private fun flushPendingKeyFrameRequest(reason: String) {
-    val pending = synchronized(keyFrameRequestLock) {
-      val value = pendingKeyFrameReason
-      pendingKeyFrameReason = null
-      value
-    } ?: return
-    if (!writeHardwareKeyFrameRequest("$reason:$pending")) {
-      synchronized(keyFrameRequestLock) {
-        pendingKeyFrameReason = pending
-      }
+    val pending = pendingKeyFrameRequest.take() ?: return
+    if (!writeHardwareKeyFrameRequest("$reason:${pending.reason}")) {
+      pendingKeyFrameRequest.restoreIfEmpty(pending)
     }
   }
 

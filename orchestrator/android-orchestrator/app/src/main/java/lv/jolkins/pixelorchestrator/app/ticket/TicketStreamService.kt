@@ -85,6 +85,7 @@ class TicketStreamService : Service() {
     val viewerId: String?,
     val pageId: String?,
     val pageVersion: String?,
+    val startupTraceCorrelationId: String,
     val generation: Long
   )
 
@@ -432,16 +433,17 @@ class TicketStreamService : Service() {
   )
 
   private class TicketVideoSendState {
+    var configReady: Boolean = false
     var inFlight: Boolean = false
     var inFlightSinceMillis: Long = 0L
     var pendingFrame: ByteArray? = null
     var pendingKeyFrame: Boolean = false
     var pendingQueuedAtMillis: Long = 0L
-    var waitingForKeyFrame: Boolean = false
+    var waitingForKeyFrame: Boolean = true
   }
 
   private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-  private val controlCodeAutomationClaims = AtomicLong(0L)
+  private val streamStartAdmission = TicketStreamStartAdmission()
   private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
   private val rootExecutor = TicketRootCommandWorker()
   private val inputRootExecutor = TicketRootCommandWorker()
@@ -452,8 +454,10 @@ class TicketStreamService : Service() {
   private var ticketSpacetimeWorker: TicketSpacetimeWorker? = null
   private val ticketSpacetimePhoneOutbox = TicketSpacetimePhoneOutbox(
     maxLossyMessages = TICKET_SPACETIME_PHONE_MESSAGE_LIMIT,
+    maxCriticalMessages = TICKET_SPACETIME_PHONE_MESSAGE_LIMIT,
     criticalTtlMillis = TICKET_SPACETIME_CRITICAL_MESSAGE_TTL_MILLIS,
     criticalKey = ::ticketSpacetimeCriticalMessageKey,
+    criticalReplacement = ::ticketSpacetimeCriticalMessageReplacement,
     nowMillis = SystemClock::elapsedRealtime
   )
   private val ticketActivationCheckpointStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
@@ -461,7 +465,7 @@ class TicketStreamService : Service() {
   }
   private val startupTracePhaseLock = Any()
   private val startupTraceOncePhases = mutableSetOf<String>()
-  @Volatile private var startupTraceCorrelationId: String = ""
+  private val startupTraceCorrelation = TicketStartupTraceCorrelation()
   private val serverMutex = Mutex()
   private val controlClients = Collections.synchronizedSet(mutableSetOf<TicketWebSocket>())
   private val protectedControlClients = Collections.synchronizedSet(mutableSetOf<TicketWebSocket>())
@@ -484,13 +488,15 @@ class TicketStreamService : Service() {
   private val instantSliderApplicationResults = linkedMapOf<String, TicketSliderApplicationResult>()
   private val controlCodeBrowserCaptureLock = Object()
   private val running = AtomicBoolean(false)
+  private val pendingRootHardwareH264KeyFrame = TicketPendingKeyFrameRequest()
   private val rootHardwareH264CaptureEngine = TicketRootHardwareH264CaptureEngine(
     scope = serviceScope,
     rootExecutor = rootExecutor,
     onFrame = ::handleRootHardwareH264CaptureFrame,
     onStateChanged = { health ->
       handleRootHardwareH264CaptureStateChanged(health)
-    }
+    },
+    pendingKeyFrameRequest = pendingRootHardwareH264KeyFrame
   )
 
   private var serverJob: Job? = null
@@ -618,7 +624,6 @@ class TicketStreamService : Service() {
   @Volatile private var lastKeyFrameEncodedAtMillis: Long = 0L
   @Volatile private var lastFrameSentAtMillis: Long = 0L
   @Volatile private var lastKeyFrameRequestedAtMillis: Long = 0L
-  @Volatile private var pendingStartupKeyFrameReason: String? = null
   @Volatile private var lastVideoClientConnectedAtMillis: Long = 0L
   @Volatile private var secureWindowCaptureBypassActive: Boolean = false
   @Volatile private var secureWindowCaptureBypassMessage: String = "Secure-window capture bypass is inactive"
@@ -1015,6 +1020,7 @@ class TicketStreamService : Service() {
       viewerId = queryParam(query, "viewer"),
       pageId = queryParam(query, "page"),
       pageVersion = queryParam(query, "pageVersion") ?: queryParam(query, "page_version"),
+      startupTraceCorrelationId = boundedStartupTraceCorrelationId(headers["x-ticket-startup-trace"].orEmpty()),
       generation = nextClientGeneration()
     )
     client = TicketWebSocket(
@@ -1031,7 +1037,12 @@ class TicketStreamService : Service() {
       onClose = {
         if (video) {
           videoClients.remove(client)
-          recordTicketEvent("stream_client_closed", streamClientTraceDetail(info, "closed"))
+          recordTicketEventForTrace(
+            "stream_client_closed",
+            streamClientTraceDetail(info, "closed"),
+            info.startupTraceCorrelationId
+          )
+          startupTraceCorrelation.releaseVideoSocket(info.generation)
         } else {
           controlClients.remove(client)
           protectedControlClients.remove(client)
@@ -1050,16 +1061,32 @@ class TicketStreamService : Service() {
             }
           }
         }
-      }
+      },
+      binaryFramesInitiallyAllowed = !video
     )
     extendStartupDisconnectGrace()
+    var acceptedClientGeneration = true
     sessionMutex.withLock {
+      if (video) {
+        acceptedClientGeneration = bindStartupTraceCorrelationIdFromVideoSocket(
+          info.startupTraceCorrelationId,
+          info.generation
+        )
+        if (!acceptedClientGeneration) return@withLock
+      }
       closeDuplicateViewerClients(info)
       clientDisconnectStopJob?.cancel()
       clientDisconnectStopJob = null
       if (video) {
+        synchronized(videoSendStates) {
+          videoSendStates[client] = TicketVideoSendState()
+        }
         videoClients.add(client)
-        recordTicketEvent("stream_client_opened", streamClientTraceDetail(info, "opened"))
+        recordTicketEventForCurrentVideoSocket(
+          "stream_client_opened",
+          streamClientTraceDetail(info, "opened"),
+          info
+        )
         lastVideoClientConnectedAtMillis = SystemClock.elapsedRealtime()
       } else {
         controlClients.add(client)
@@ -1069,8 +1096,12 @@ class TicketStreamService : Service() {
       }
       markViewerInput("client_connected")
     }
-    if (video) {
-      startTicketSessionForVideoClientOpen(info)
+    if (!acceptedClientGeneration) {
+      client.close()
+      return
+    }
+    if (video && !startTicketSessionForVideoClientOpen(info)) {
+      return
     }
     if (ticketSessionOpen()) {
       updateTicketSessionState(TICKET_SESSION_LIVE, "client_connected")
@@ -1096,26 +1127,64 @@ class TicketStreamService : Service() {
     client.readLoop()
   }
 
-  private suspend fun startTicketSessionForVideoClientOpen(info: TicketClientInfo) {
-    if (streamActive) {
-      return
-    }
-    if (controlCodeRequestActive()) {
-      recordTicketEvent(
-        "stream_client_start_deferred_for_control_code",
-        streamClientTraceDetail(info, "control_code_active")
+  private suspend fun startTicketSessionForVideoClientOpen(info: TicketClientInfo): Boolean {
+    val traceId = boundedStartupTraceCorrelationId(info.startupTraceCorrelationId)
+    var decision = "pending"
+    val response = startTicketSession(
+      lockedStartDecision = {
+        startupTraceCorrelation.resolveVideoSocketStart(
+          value = traceId,
+          generation = info.generation,
+          superseded = {
+            decision = "superseded"
+            TicketSessionResponse(
+              ok = true,
+              state = ticketSessionState,
+              message = "Video socket was superseded before startup"
+            )
+          },
+          current = {
+            when {
+              streamActive -> {
+                decision = "coalesced"
+                TicketSessionResponse(ok = true, state = ticketSessionState, message = lastMessage)
+              }
+              controlCodeRequestActive() -> {
+                decision = "control_code_deferred"
+                recordTicketEventForTrace(
+                  "stream_client_start_deferred_for_control_code",
+                  streamClientTraceDetail(info, "control_code_active"),
+                  info.startupTraceCorrelationId
+                )
+                TicketSessionResponse(ok = false, state = ticketSessionState, message = "Control-code work owns the phone")
+              }
+              else -> {
+                decision = "started"
+                recordTicketEventForCurrentVideoSocket(
+                  "stream_client_immediate_start",
+                  streamClientTraceDetail(info, "video_socket_open"),
+                  info
+                )
+                null
+              }
+            }
+          }
+        )
+      }
+    )
+    when (decision) {
+      "started" -> recordTicketEventForCurrentVideoSocket(
+        "stream_client_immediate_start_result",
+        "ok=${response.ok} generation=${info.generation}",
+        info
       )
-      return
+      "coalesced" -> recordTicketEventForCurrentVideoSocket(
+        "stream_client_immediate_start_coalesced",
+        "generation=${info.generation} state=${response.state}",
+        info
+      )
     }
-    recordTicketEvent(
-      "stream_client_immediate_start",
-      streamClientTraceDetail(info, "video_socket_open")
-    )
-    val response = startTicketSession()
-    recordTicketEvent(
-      "stream_client_immediate_start_result",
-      "ok=${response.ok} generation=${info.generation}"
-    )
+    return decision != "superseded"
   }
 
   private suspend fun handleClientCommand(client: TicketWebSocket, message: String) {
@@ -1190,10 +1259,6 @@ class TicketStreamService : Service() {
 
   internal suspend fun handleTicketSpacetimeCommand(command: TicketSpacetimeCommand): TicketSpacetimeCommandResult {
     val payload = runCatching { json.parseToJsonElement(command.payloadJson).jsonObject }.getOrNull()
-    val payloadTraceId = payload?.stringValue("traceId").orEmpty()
-    if (payloadTraceId.isNotBlank() || command.commandType == "start") {
-      bindStartupTraceCorrelationId(payloadTraceId)
-    }
     val reason = payload?.stringValue("reason")
       ?: payload?.stringValue("acceptedReason")
       ?: command.reason.ifBlank { command.commandType }
@@ -2381,13 +2446,18 @@ class TicketStreamService : Service() {
     ticketSpacetimePhoneOutbox.acknowledge(message)
   }
 
-  private fun enqueueTicketSpacetimePhoneMessage(message: String) {
+  internal fun enqueueTicketSpacetimePhoneMessage(message: String) {
     ticketSpacetimePhoneOutbox.enqueue(message)
   }
 
   private fun ticketSpacetimeCriticalMessageKey(message: String): String? {
     val payload = runCatching { json.parseToJsonElement(message).jsonObject }.getOrNull() ?: return null
     return TicketSpacetimeCriticalMessagePolicy.key(payload)
+  }
+
+  private fun ticketSpacetimeCriticalMessageReplacement(message: String): TicketSpacetimeCriticalReplacement? {
+    val payload = runCatching { json.parseToJsonElement(message).jsonObject }.getOrNull() ?: return null
+    return TicketSpacetimeCriticalMessagePolicy.replacement(payload)
   }
 
   private fun TicketSessionResponse.toTicketSpacetimeCommandResult(reason: String): TicketSpacetimeCommandResult {
@@ -3597,12 +3667,14 @@ class TicketStreamService : Service() {
 
   private suspend fun startTicketSession(
     prepareCaptureWithCurrentPhoneMutationOwnership: Boolean = false,
-    timeoutMillis: Long = SESSION_START_TIMEOUT_MILLIS
+    timeoutMillis: Long = SESSION_START_TIMEOUT_MILLIS,
+    lockedStartDecision: (() -> TicketSessionResponse?)? = null
   ): TicketSessionResponse {
     val response = withTimeoutOrNull(timeoutMillis.coerceAtLeast(1L)) {
       sessionMutex.withLock {
-        startTicketSessionLocked(
-          scheduleCaptureStart = !prepareCaptureWithCurrentPhoneMutationOwnership
+        lockedStartDecision?.invoke() ?: startTicketSessionLocked(
+          scheduleCaptureStart = !prepareCaptureWithCurrentPhoneMutationOwnership,
+          controlCodeOwnsStart = prepareCaptureWithCurrentPhoneMutationOwnership
         )
       }
     } ?: return run {
@@ -3636,11 +3708,33 @@ class TicketStreamService : Service() {
     )
   }
 
-  private suspend fun startTicketSessionLocked(scheduleCaptureStart: Boolean): TicketSessionResponse {
+  private suspend fun startTicketSessionLocked(
+    scheduleCaptureStart: Boolean,
+    controlCodeOwnsStart: Boolean
+  ): TicketSessionResponse {
     tryReuseActiveHardwareStreamBeforePreflight()?.let { return it }
+    if (
+      shouldCoalescePreparingTicketStreamBeforePreflight(
+        streamActive = streamActive,
+        rootHardwareCaptureMode = activeCaptureMode == CAPTURE_MODE_ROOT_HARDWARE_H264,
+        hardwareCaptureVerified = hardwareCaptureVerified
+      )
+    ) {
+      recordTicketEvent(
+        "session_start_already_preparing",
+        "state=$ticketSessionState frame_sequence=$frameSequence reason=$ticketSessionStateReason"
+      )
+      lastSessionStopReason = null
+      markViewerInput("session_start_already_preparing")
+      lastMessage = "Preparing ViVi for secure H.264 capture"
+      scheduleTicketBrightnessGuard("session_start_already_preparing")
+      startForegroundGuard()
+      broadcastStatus()
+      recordStartupTracePhase("session_already_preparing", "state=$ticketSessionState frame_sequence=$frameSequence", once = true)
+      return TicketSessionResponse(ok = true, state = "starting", message = lastMessage)
+    }
     beginStartupTrace("session_start")
-    PhonePortraitLock.force(inputRootExecutor)
-    if (!PhonePortraitLock.verify(inputRootExecutor)) {
+    if (!PhonePortraitLock.ensureVerified(inputRootExecutor)) {
       recordTicketEvent("phone_portrait_lock_unverified", "session_start")
       recordStartupTracePhase("portrait_lock_failed", "session_start", complete = true)
       return TicketSessionResponse(
@@ -3658,20 +3752,6 @@ class TicketStreamService : Service() {
       )
     }
     if (streamActive) {
-      if (activeCaptureMode == CAPTURE_MODE_ROOT_HARDWARE_H264 && !hardwareCaptureVerified) {
-        recordTicketEvent(
-          "session_start_already_preparing",
-          "state=$ticketSessionState frame_sequence=$frameSequence reason=$ticketSessionStateReason"
-        )
-        lastSessionStopReason = null
-        markViewerInput("session_start_already_preparing")
-        lastMessage = "Preparing ViVi for secure H.264 capture"
-        scheduleTicketBrightnessGuard("session_start_already_preparing")
-        startForegroundGuard()
-        broadcastStatus()
-        recordStartupTracePhase("session_already_preparing", "state=$ticketSessionState frame_sequence=$frameSequence", once = true)
-        return TicketSessionResponse(ok = true, state = "starting", message = lastMessage)
-      }
       if (canReuseActiveHardwareStreamWithoutRootRevalidation("session_start_already_active")) {
         return reuseActiveHardwareStream(
           reason = "session_start_already_active",
@@ -3746,26 +3826,40 @@ class TicketStreamService : Service() {
         message = lastMessage
       )
     }
-    fallbackReason = null
-    streamActive = true
-    hardwareCaptureVerified = false
-    hardwareFrameBroadcastAllowed = false
-    activeCaptureMode = CAPTURE_MODE_ROOT_HARDWARE_H264
-    val modeLabel = "root_hardware_h264"
-    updateTicketSessionState(TICKET_SESSION_STARTING, "session_start_${modeLabel}_prepare")
-    markViewerInput("session_start_${modeLabel}_prepare")
-    lastMessage = "Preparing ViVi for secure H.264 capture"
-    recordTicketEvent("session_capture_mode_selected", "mode=$activeCaptureMode fallback=${fallbackReason.orEmpty()}")
-    recordStartupTracePhase("capture_mode_selected", "mode=$activeCaptureMode", once = true)
-    recordTicketEvent("session_started", "mode=$activeCaptureMode")
-    startForegroundGuard()
-    if (scheduleCaptureStart) {
-      scheduleRootHardwareH264CaptureStart("session_start_root_hardware_h264_capture", suppressBlackout = false)
-    } else {
-      recordTicketEvent("root_hardware_h264_prepare_owned", "session_start_root_hardware_h264_capture")
-    }
-    broadcastStatus()
-    return TicketSessionResponse(ok = true, state = "starting", message = lastMessage)
+    return streamStartAdmission.admit(
+      controlCodeOwnsStart = controlCodeOwnsStart,
+      additionalControlOwnershipActive = ::ticketSpacetimeControlCodeRequestActive,
+      blocked = {
+        recordTicketEvent("session_start_coalesced_control_code", "state=$ticketSessionState")
+        TicketSessionResponse(
+          ok = true,
+          state = ticketSessionState,
+          message = "Control-code work owns the phone"
+        )
+      },
+      admitted = {
+        fallbackReason = null
+        streamActive = true
+        hardwareCaptureVerified = false
+        hardwareFrameBroadcastAllowed = false
+        activeCaptureMode = CAPTURE_MODE_ROOT_HARDWARE_H264
+        val modeLabel = "root_hardware_h264"
+        updateTicketSessionState(TICKET_SESSION_STARTING, "session_start_${modeLabel}_prepare")
+        markViewerInput("session_start_${modeLabel}_prepare")
+        lastMessage = "Preparing ViVi for secure H.264 capture"
+        recordTicketEvent("session_capture_mode_selected", "mode=$activeCaptureMode fallback=${fallbackReason.orEmpty()}")
+        recordStartupTracePhase("capture_mode_selected", "mode=$activeCaptureMode", once = true)
+        recordTicketEvent("session_started", "mode=$activeCaptureMode")
+        startForegroundGuard()
+        if (scheduleCaptureStart) {
+          scheduleRootHardwareH264CaptureStart("session_start_root_hardware_h264_capture", suppressBlackout = false)
+        } else {
+          recordTicketEvent("root_hardware_h264_prepare_owned", "session_start_root_hardware_h264_capture")
+        }
+        broadcastStatus()
+        TicketSessionResponse(ok = true, state = "starting", message = lastMessage)
+      }
+    )
   }
 
   private fun tryReuseActiveHardwareStreamBeforePreflight(): TicketSessionResponse? {
@@ -4080,7 +4174,7 @@ class TicketStreamService : Service() {
     lastMessage = "Ticket session stopped: $reason"
     lastSessionStopReason = reason
     recordTicketEvent("session_stopped", reason)
-    bindStartupTraceCorrelationId("")
+    startupTraceCorrelation.clear()
     scheduleTicketBrightnessGuard("session_stopped:$reason")
     releaseBlackoutOverlaySuppression()
     hideBlackoutOverlay()
@@ -4160,7 +4254,11 @@ class TicketStreamService : Service() {
           return@withLock
         }
         try {
-          if (totalClientCount() == 0 && ticketSessionOpen()) {
+          if (
+            totalClientCount() == 0 &&
+            ticketSessionOpen() &&
+            streamStartAdmission.claimCount() == 0L
+          ) {
             noteClientDetachedLocked("browser_left_ticket_screen")
           }
         } finally {
@@ -4314,11 +4412,14 @@ class TicketStreamService : Service() {
     recordTicketEvent("startup_phase_phone_session_start_received", reason)
   }
 
-  internal fun bindStartupTraceCorrelationId(value: String) {
+  internal fun bindStartupTraceCorrelationIdFromVideoSocket(value: String, generation: Long): Boolean {
     val clean = boundedStartupTraceCorrelationId(value)
-    synchronized(startupTracePhaseLock) {
-      startupTraceCorrelationId = clean
-    }
+    return startupTraceCorrelation.bindVideoSocket(clean, generation)
+  }
+
+  internal fun bindStartupTraceCorrelationIdFromCommand(value: String): Boolean {
+    val clean = boundedStartupTraceCorrelationId(value)
+    return startupTraceCorrelation.bindCommand(clean)
   }
 
   internal fun noteStartupStartCommandReceived(
@@ -4326,10 +4427,20 @@ class TicketStreamService : Service() {
     traceId: String,
     databaseToPhoneMillis: Long
   ) {
-    bindStartupTraceCorrelationId(traceId)
-    recordTicketEvent(
+    val cleanTraceId = boundedStartupTraceCorrelationId(traceId)
+    val adopted = bindStartupTraceCorrelationIdFromCommand(cleanTraceId)
+    if (cleanTraceId.isNotBlank() && !adopted) {
+      recordTicketEventForTrace(
+        "startup_start_command_trace_ignored",
+        "command_hash=${hashedOperationalIdentifier(commandId)} database_to_phone_ms=${databaseToPhoneMillis.coerceAtLeast(-1L)}",
+        ""
+      )
+      return
+    }
+    recordTicketEventForTrace(
       "startup_phase_pixel_start_command_received",
-      "command_hash=${hashedOperationalIdentifier(commandId)} database_to_phone_ms=${databaseToPhoneMillis.coerceAtLeast(-1L)}"
+      "command_hash=${hashedOperationalIdentifier(commandId)} database_to_phone_ms=${databaseToPhoneMillis.coerceAtLeast(-1L)}",
+      cleanTraceId
     )
   }
 
@@ -5320,7 +5431,7 @@ class TicketStreamService : Service() {
    */
   private fun streamCaptureNeededForControlCodeRequest(): Boolean {
     return streamCaptureNeededForLatestTicketReselectProof() ||
-      controlCodeAutomationClaims.get() > 0L ||
+      streamStartAdmission.claimCount() > 0L ||
       controlCodeRequestActive()
   }
 
@@ -5360,11 +5471,6 @@ class TicketStreamService : Service() {
         startupFps = TicketScreenConfig.ROOT_HARDWARE_H264_STARTUP_FPS,
         startupFrameCount = TicketScreenConfig.ROOT_HARDWARE_H264_STARTUP_FRAMES
       )
-      val pendingStartupKeyFrame = pendingStartupKeyFrameReason
-      pendingStartupKeyFrameReason = null
-      if (!pendingStartupKeyFrame.isNullOrBlank()) {
-        rootHardwareH264CaptureEngine.requestKeyFrame("startup_pending:$pendingStartupKeyFrame")
-      }
       hardwareCaptureSnapshot = rootHardwareH264CaptureEngine.snapshot()
       recordStartupTracePhase("root_capture_start_requested", "width=${size.width} height=${size.height} fps=${TicketScreenConfig.ROOT_HARDWARE_H264_STEADY_FPS} startup_fps=${TicketScreenConfig.ROOT_HARDWARE_H264_STARTUP_FPS} startup_frames=${TicketScreenConfig.ROOT_HARDWARE_H264_STARTUP_FRAMES}", once = true)
       scheduleStreamWatchdog("root_capture_start_requested")
@@ -5614,14 +5720,28 @@ class TicketStreamService : Service() {
     lastConfigSentAtMillis = SystemClock.elapsedRealtime()
     recordStartupTracePhase("stream_config_sent", "width=${size.width} height=${size.height} clients=${videoClients.size}", once = true)
     videoClientSnapshot().forEach { client ->
-      client.sendText(message)
+      if (client.sendConfigAndAllowBinary(message)) {
+        markVideoClientConfigReady(client)
+      }
     }
   }
 
   private fun sendConfigAndWarmStart(client: TicketWebSocket, size: TicketStreamSize) {
-    client.sendText(configMessage(size))
+    if (!client.sendConfigAndAllowBinary(configMessage(size)) || !markVideoClientConfigReady(client)) {
+      return
+    }
     lastConfigSentAtMillis = SystemClock.elapsedRealtime()
     sendCachedKeyFrameOrRequest(client, "video_client_warm_start")
+  }
+
+  private fun markVideoClientConfigReady(client: TicketWebSocket): Boolean {
+    val sendState = synchronized(videoSendStates) {
+      videoSendStates[client]
+    } ?: return false
+    synchronized(sendState) {
+      sendState.configReady = true
+    }
+    return true
   }
 
   private fun sendCachedKeyFrameOrRequest(client: TicketWebSocket, reason: String = "video_client_request"): Boolean {
@@ -5678,12 +5798,17 @@ class TicketStreamService : Service() {
 
   private fun sendVideoFrame(client: TicketWebSocket, frame: ByteArray, keyFrame: Boolean) {
     val sendState = synchronized(videoSendStates) {
-      videoSendStates.getOrPut(client) { TicketVideoSendState() }
-    }
+      videoSendStates[client]
+    } ?: return
     val nowMillis = SystemClock.elapsedRealtime()
     var requestFreshKeyFrame = false
     var shouldSend = true
     synchronized(sendState) {
+      if (!sendState.configReady) {
+        droppedVideoFrames += 1
+        shouldSend = false
+        return@synchronized
+      }
       if (sendState.waitingForKeyFrame && !keyFrame) {
         droppedVideoFrames += 1
         requestFreshKeyFrame = true
@@ -5898,7 +6023,7 @@ class TicketStreamService : Service() {
     lastKeyFrameRequestedAtMillis = nowMillis
     recordStartupTracePhase("keyframe_requested", reason, once = true)
     if (!streamActive || activeCaptureMode == CAPTURE_MODE_IDLE) {
-      pendingStartupKeyFrameReason = reason
+      pendingRootHardwareH264KeyFrame.offer(reason)
       recordTicketEvent("keyframe_held_for_startup", reason)
       return
     }
@@ -6045,12 +6170,33 @@ class TicketStreamService : Service() {
   }
 
   private fun recordTicketEvent(event: String, detail: String = "") {
-    val cleanEvent = event.take(96)
-    val safeFields = TicketTracePrivacy.allowlistedFields(detail)
-    enqueueTicketSpacetimeTraceEvent(cleanEvent, safeFields)
+    recordTicketEventForTrace(event, detail, startupTraceCorrelation.current())
   }
 
-  private fun enqueueTicketSpacetimeTraceEvent(event: String, detailFields: Map<String, String>) {
+  private fun recordTicketEventForCurrentVideoSocket(
+    event: String,
+    detail: String,
+    info: TicketClientInfo
+  ): Boolean {
+    val traceId = boundedStartupTraceCorrelationId(info.startupTraceCorrelationId)
+    if (!startupTraceCorrelation.isCurrentVideoSocket(traceId, info.generation)) {
+      return false
+    }
+    recordTicketEventForTrace(event, detail, traceId)
+    return true
+  }
+
+  private fun recordTicketEventForTrace(event: String, detail: String = "", traceId: String) {
+    val cleanEvent = event.take(96)
+    val safeFields = TicketTracePrivacy.allowlistedFields(detail)
+    enqueueTicketSpacetimeTraceEvent(cleanEvent, safeFields, boundedStartupTraceCorrelationId(traceId))
+  }
+
+  private fun enqueueTicketSpacetimeTraceEvent(
+    event: String,
+    detailFields: Map<String, String>,
+    traceId: String
+  ) {
     if (!shouldPublishTicketTraceEvent(event)) {
       return
     }
@@ -6058,7 +6204,6 @@ class TicketStreamService : Service() {
     val frameAgeMillis = ageMillis(lastFrameSentAtMillis, nowMillis) ?: -1L
     val h264 = hardwareCaptureSnapshot
     val eventAtEpochMillis = System.currentTimeMillis()
-    val traceId = startupTraceCorrelationId
     val message = buildJsonObject {
       put("type", "ticket_trace_event")
       put("event", event)
@@ -8272,18 +8417,16 @@ class TicketStreamService : Service() {
 
   private fun controlCodeRequestActive(): Boolean {
     val status = lastControlCodeRequestStatus
-    return status == "running" || status == "queued" || controlCodeAutomationClaims.get() > 0L
+    return status == "running" || status == "queued" || streamStartAdmission.claimCount() > 0L
   }
 
   internal fun ticketSpacetimeControlCodeRequestActive(): Boolean {
-    return controlCodeRequestActive() ||
-      pendingControlCodeBrowserCaptureRequestId != null ||
-      controlCodeModeActive ||
-      ticketSessionState in setOf(
-        TICKET_SESSION_CONTROL_ACTIVE,
-        TICKET_SESSION_CONTROL_TRANSITION,
-        TICKET_SESSION_CONTROL_EXIT
-      )
+    return streamStartAdmission.claimCount() > 0L || ticketControlOwnershipActive(
+      requestStatus = lastControlCodeRequestStatus,
+      pendingBrowserCapture = pendingControlCodeBrowserCaptureRequestId != null,
+      controlModeActive = controlCodeModeActive,
+      sessionState = ticketSessionState
+    )
   }
 
   private fun markControlCodeModeEntered(reason: String) {
@@ -8521,7 +8664,7 @@ class TicketStreamService : Service() {
   }
 
   private suspend fun claimControlCodeAutomationForRequest() {
-    controlCodeAutomationClaims.incrementAndGet()
+    streamStartAdmission.claim()
     // A request is the sole phone-control authority while it is admitted. Stop
     // obsolete foreground work before the request enters the serialized
     // mutation lane. A background root-capture preparation may be inside the
@@ -8540,8 +8683,25 @@ class TicketStreamService : Service() {
     )
   }
 
-  private fun releaseControlCodeAutomationForRequest() {
-    controlCodeAutomationClaims.updateAndGet { (it - 1L).coerceAtLeast(0L) }
+  private suspend fun releaseControlCodeAutomationForRequest() {
+    val remainingClaims = streamStartAdmission.release()
+    if (remainingClaims != 0L) return
+    withContext(NonCancellable) {
+      sessionMutex.withLock {
+        val currentClaims = streamStartAdmission.claimCount()
+        if (
+          shouldScheduleDisconnectAfterFinalControlClaim(
+            remainingClaims = currentClaims,
+            clientCount = totalClientCount(),
+            sessionOpen = ticketSessionOpen()
+          )
+        ) {
+          requestSteadyHardwareCadenceBeforeStop("control_automation_released_without_clients")
+          scheduleClientDisconnectGraceLocked()
+          recordTicketEvent("client_disconnect_cleanup_rescheduled", "reason=control_automation_released")
+        }
+      }
+    }
   }
 
   private fun recordControlCodeCommandEnvelope(owner: String, app: String, flow: String) {

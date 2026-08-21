@@ -43,6 +43,29 @@ class TicketCaptureCadenceSchedulerTest {
     assertEquals(5, scheduler.targetFps())
   }
 
+  @Test
+  fun immediateCaptureRequestCoalescesAndResumesTheSelectedCadence() {
+    val scheduler = TicketCaptureCadenceScheduler(
+      TicketCaptureCadenceScheduler.STATIC_FPS,
+      10_000L
+    )
+    scheduler.beginCapture(10_000L)
+    assertEquals(1_000L, scheduler.waitMillis(10_000L))
+
+    assertTrue(scheduler.requestImmediateCapture(10_100L))
+    assertFalse(scheduler.requestImmediateCapture(10_101L))
+    assertTrue(scheduler.hasImmediateCapturePending())
+    assertEquals(0L, scheduler.waitMillis(10_101L))
+
+    scheduler.beginCapture(10_101L)
+    assertFalse(scheduler.hasImmediateCapturePending())
+    assertEquals(TicketCaptureCadenceScheduler.STATIC_FPS, scheduler.targetFps())
+    assertEquals(999L, scheduler.waitMillis(10_101L))
+
+    assertTrue(scheduler.requestImmediateCapture(10_150L))
+    assertEquals(0L, scheduler.waitMillis(10_150L))
+  }
+
   @Test(expected = IllegalArgumentException::class)
   fun constructorRejectsUnsupportedCadence() {
     TicketCaptureCadenceScheduler(2, 0L)

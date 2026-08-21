@@ -104,6 +104,10 @@ public final class TicketRootHardwareH264CaptureMain {
         : TicketCaptureCadenceScheduler.STATIC_FPS
     );
     Object frameWaitLock = new Object();
+    TicketCaptureCadenceScheduler cadenceScheduler = new TicketCaptureCadenceScheduler(
+      requestedCadenceFps.get(),
+      SystemClock.elapsedRealtime()
+    );
     Thread commandThread = null;
     MotionSampler motionSampler = new MotionSampler();
     try {
@@ -135,7 +139,8 @@ public final class TicketRootHardwareH264CaptureMain {
         frameWaitLock,
         controlCodeRequestFps,
         startupFps,
-        requestedCadenceFps
+        requestedCadenceFps,
+        cadenceScheduler
       );
 
       Rect sourceCrop = new Rect(0, cropTopSource, sourceWidth, sourceHeight);
@@ -151,10 +156,6 @@ public final class TicketRootHardwareH264CaptureMain {
       boolean lastVisibilityVisible = true;
       int adaptiveMotionFps = TicketMotionCadenceController.STATIC_FPS;
       TicketMotionCadenceController motionCadence = new TicketMotionCadenceController();
-      TicketCaptureCadenceScheduler cadenceScheduler = new TicketCaptureCadenceScheduler(
-        requestedCadenceFps.get(),
-        SystemClock.elapsedRealtime()
-      );
       int scheduledTargetFps = -1;
       while (frames <= 0 || sent < frames) {
         long started = SystemClock.elapsedRealtime();
@@ -183,13 +184,16 @@ public final class TicketRootHardwareH264CaptureMain {
         }
         long waitMillis = cadenceScheduler.waitMillis(started);
         if (waitMillis > 0L) {
-          waitForNextFrame(frameWaitLock, waitMillis);
+          waitForNextFrame(frameWaitLock, cadenceScheduler, waitMillis);
           continue;
         }
-        TicketCaptureCadenceScheduler.CaptureDecision cadenceDecision =
-          cadenceScheduler.beginCapture(started);
+        TicketCaptureCadenceScheduler.CaptureDecision cadenceDecision;
+        boolean explicitSyncFrame;
+        synchronized (frameWaitLock) {
+          cadenceDecision = cadenceScheduler.beginCapture(started);
+          explicitSyncFrame = syncFrameRequested.getAndSet(false);
+        }
         long frameIntervalMillis = cadenceScheduler.intervalMillis();
-        boolean explicitSyncFrame = syncFrameRequested.getAndSet(false);
         if (sent == 0 || allKeyFrames || explicitSyncFrame) {
           requestSyncFrame(encoder);
         }
@@ -319,13 +323,13 @@ public final class TicketRootHardwareH264CaptureMain {
             ? Math.min(80_000L, Math.max(25_000L, frameIntervalMillis * 1_000L))
             : 10_000L;
           encodeStarted = SystemClock.elapsedRealtime();
-          int drained = drainEncoder(encoder, output, false, drainTimeoutUs);
-          if (drained == 0 && sent == 0) {
+          int encodedFrameOutputs = drainEncoder(encoder, output, false, drainTimeoutUs);
+          if (encodedFrameOutputs == 0 && sent == 0) {
             long remainingFrameBudgetMillis = Math.max(1L, frameIntervalMillis - (SystemClock.elapsedRealtime() - started));
             long startupDrainDeadline = SystemClock.elapsedRealtime() + Math.min(300L, Math.max(80L, remainingFrameBudgetMillis));
-            while (drained == 0 && SystemClock.elapsedRealtime() < startupDrainDeadline) {
+            while (encodedFrameOutputs == 0 && SystemClock.elapsedRealtime() < startupDrainDeadline) {
               long remainingUs = Math.max(1L, (startupDrainDeadline - SystemClock.elapsedRealtime()) * 1_000L);
-              drained += drainEncoder(encoder, output, false, Math.min(80_000L, remainingUs));
+              encodedFrameOutputs += drainEncoder(encoder, output, false, Math.min(80_000L, remainingUs));
             }
           }
           output.flush();
@@ -389,7 +393,8 @@ public final class TicketRootHardwareH264CaptureMain {
     Object frameWaitLock,
     int controlCodeRequestFps,
     int startupFps,
-    AtomicInteger requestedCadenceFps
+    AtomicInteger requestedCadenceFps,
+    TicketCaptureCadenceScheduler cadenceScheduler
   ) {
     Thread thread = new Thread(() -> {
       try (BufferedReader reader = new BufferedReader(new InputStreamReader(System.in))) {
@@ -397,8 +402,7 @@ public final class TicketRootHardwareH264CaptureMain {
         while ((line = reader.readLine()) != null) {
           String cmd = line.trim();
           if (cmd.equals("keyframe")) {
-            syncFrameRequested.set(true);
-            wakeFrameLoop(frameWaitLock);
+            requestImmediateSyncFrame(syncFrameRequested, cadenceScheduler, frameWaitLock);
           } else if (cmd.equals("control_code_burst_start")) {
             controlCodeBurstUntilMillis.set(SystemClock.elapsedRealtime() + CONTROL_CODE_REQUEST_BURST_MAX_MILLIS);
             System.err.println("CONTROL_CODE_BURST state=started fps_target=" + controlCodeRequestFps);
@@ -506,9 +510,28 @@ public final class TicketRootHardwareH264CaptureMain {
     }
   }
 
-  private static void waitForNextFrame(Object frameWaitLock, long millis) throws InterruptedException {
+  private static void waitForNextFrame(
+    Object frameWaitLock,
+    TicketCaptureCadenceScheduler cadenceScheduler,
+    long millis
+  ) throws InterruptedException {
     synchronized (frameWaitLock) {
-      frameWaitLock.wait(millis);
+      if (!cadenceScheduler.hasImmediateCapturePending()) {
+        frameWaitLock.wait(millis);
+      }
+    }
+  }
+
+  private static void requestImmediateSyncFrame(
+    AtomicBoolean syncFrameRequested,
+    TicketCaptureCadenceScheduler cadenceScheduler,
+    Object frameWaitLock
+  ) {
+    synchronized (frameWaitLock) {
+      syncFrameRequested.set(true);
+      if (cadenceScheduler.requestImmediateCapture(SystemClock.elapsedRealtime())) {
+        frameWaitLock.notifyAll();
+      }
     }
   }
 
@@ -922,14 +945,14 @@ public final class TicketRootHardwareH264CaptureMain {
   private static int drainEncoder(MediaCodec encoder, OutputStream output, boolean endOfStream, long timeoutUs)
     throws Exception {
     MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
-    int drained = 0;
+    int encodedFrameOutputs = 0;
     while (true) {
       int index = encoder.dequeueOutputBuffer(info, timeoutUs);
       if (index == MediaCodec.INFO_TRY_AGAIN_LATER) {
         if (endOfStream) {
           continue;
         }
-        return drained;
+        return encodedFrameOutputs;
       }
       if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED || index == MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED) {
         continue;
@@ -943,17 +966,20 @@ public final class TicketRootHardwareH264CaptureMain {
         buffer.limit(info.offset + info.size);
         byte[] data = new byte[info.size];
         buffer.get(data);
+        boolean codecConfig = (info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0;
         boolean keyFrame = (info.flags & MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0;
-        if ((info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0 || keyFrame || info.size > 0) {
+        if (codecConfig || keyFrame || info.size > 0) {
           writeAnnexB(output, data);
           output.write(ACCESS_UNIT_DELIMITER);
-          drained += 1;
+          if (TicketEncoderDrainProgress.isEncodedFrameOutput(info.size, codecConfig)) {
+            encodedFrameOutputs += 1;
+          }
         }
       }
       boolean eos = (info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
       encoder.releaseOutputBuffer(index, false);
       if (eos) {
-        return drained;
+        return encodedFrameOutputs;
       }
       if (!endOfStream) {
         timeoutUs = 0L;

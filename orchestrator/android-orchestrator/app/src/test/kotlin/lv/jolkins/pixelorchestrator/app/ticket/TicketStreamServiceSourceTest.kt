@@ -36,7 +36,7 @@ class TicketStreamServiceSourceTest {
     assertFalse(service.contains("Log."))
     assertTrue(record.contains("event.take(96)"))
     assertTrue(record.contains("TicketTracePrivacy.allowlistedFields(detail)"))
-    assertTrue(record.contains("enqueueTicketSpacetimeTraceEvent(cleanEvent, safeFields)"))
+    assertTrue(record.contains("enqueueTicketSpacetimeTraceEvent(cleanEvent, safeFields,"))
   }
 
   @Test
@@ -205,12 +205,199 @@ class TicketStreamServiceSourceTest {
       "private fun enqueueTicketSpacetimeTraceEvent",
       "private fun shouldPublishTicketTraceEvent"
     )
-    assertTrue(command.contains("payload?.stringValue(\"traceId\")"))
-    assertTrue(command.contains("bindStartupTraceCorrelationId(payloadTraceId)"))
+    assertFalse(command.contains("bindStartupTraceCorrelationIdFromCommand"))
     assertTrue(trace.contains("put(\"traceId\", traceId)"))
     assertTrue(spacetimeWorker.contains("noteStartupStartCommandReceived"))
     assertTrue(spacetimeWorker.contains("commandTraceId"))
+    assertTrue(spacetimeWorker.contains("json.parseToJsonElement(command.payloadJson)"))
     assertTrue(spacetimeWorker.contains("startup_"))
+  }
+
+  @Test
+  fun privateVideoSocketBindsOnlyBoundedStartupTraceBeforeOpenAndImmediateStart() {
+    val socket = body(
+      service,
+      "private suspend fun acceptWebSocket",
+      "private suspend fun startTicketSessionForVideoClientOpen"
+    )
+    val validator = body(
+      service,
+      "private fun boundedStartupTraceCorrelationId",
+      "private fun JsonObject.stringValue"
+    )
+    val binding = body(
+      service,
+      "internal fun bindStartupTraceCorrelationIdFromVideoSocket",
+      "internal fun noteStartupStartCommandReceived"
+    )
+    val currentSocketRecorder = body(
+      service,
+      "private fun recordTicketEventForCurrentVideoSocket",
+      "private fun recordTicketEventForTrace"
+    )
+    val headerRead =
+      "startupTraceCorrelationId = boundedStartupTraceCorrelationId(headers[\"x-ticket-startup-trace\"].orEmpty())"
+    val duplicateClose = socket.indexOf("closeDuplicateViewerClients(info)")
+    val bind = socket.indexOf(
+      "bindStartupTraceCorrelationIdFromVideoSocket(\n          info.startupTraceCorrelationId,\n          info.generation"
+    )
+    val opened = socket.indexOf("recordTicketEventForCurrentVideoSocket(\n          \"stream_client_opened\"")
+    val immediate = socket.indexOf("startTicketSessionForVideoClientOpen(info)")
+
+    assertTrue(socket.contains(headerRead))
+    assertTrue(validator.contains("clean.length != 16"))
+    assertTrue(validator.contains("clean.startsWith(\"startup_\")"))
+    assertTrue(validator.contains("it in '0'..'9' || it in 'a'..'f'"))
+    assertTrue(binding.contains("val clean = boundedStartupTraceCorrelationId(value)"))
+    assertTrue(binding.contains("startupTraceCorrelation.bindVideoSocket(clean, generation)"))
+    assertTrue(binding.contains("startupTraceCorrelation.bindCommand(clean)"))
+    assertTrue(currentSocketRecorder.contains("startupTraceCorrelation.isCurrentVideoSocket(traceId, info.generation)"))
+    assertTrue(currentSocketRecorder.contains("return false"))
+    listOf(duplicateClose, bind, opened, immediate).forEach { assertTrue(it >= 0) }
+    assertTrue(bind < duplicateClose)
+    assertTrue(bind < opened)
+    assertTrue(bind < immediate)
+  }
+
+  @Test
+  fun videoClientConfigIsFlushedBeforeAnyBinaryFrameCanBeScheduled() {
+    val accept = body(
+      service,
+      "private suspend fun acceptWebSocket",
+      "private suspend fun startTicketSessionForVideoClientOpen"
+    )
+    val broadcastConfig = body(
+      service,
+      "private fun broadcastConfig",
+      "private fun sendConfigAndWarmStart"
+    )
+    val warmConfig = body(
+      service,
+      "private fun sendConfigAndWarmStart",
+      "private fun markVideoClientConfigReady"
+    )
+    val markReady = body(
+      service,
+      "private fun markVideoClientConfigReady",
+      "private fun sendCachedKeyFrameOrRequest"
+    )
+    val sendFrame = body(
+      service,
+      "private fun sendVideoFrame",
+      "private fun handleRootHardwareH264CaptureFrame"
+    )
+    val webSocket = source("ticket/TicketWebSocket.kt")
+    val socketWrite = body(
+      webSocket,
+      "private fun sendFrame(",
+      "private fun BufferedInputStream.readRequired"
+    )
+    val stateCreated = accept.indexOf("videoSendStates[client] = TicketVideoSendState()")
+    val clientPublished = accept.indexOf("videoClients.add(client)")
+    val configCheck = sendFrame.indexOf("if (!sendState.configReady)")
+    val binaryLaunch = sendFrame.indexOf("serviceScope.launch(Dispatchers.IO)")
+
+    assertTrue(accept.contains("binaryFramesInitiallyAllowed = !video"))
+    assertTrue(stateCreated >= 0)
+    assertTrue(stateCreated < clientPublished)
+    assertTrue(broadcastConfig.contains("client.sendConfigAndAllowBinary(message)"))
+    assertTrue(broadcastConfig.contains("markVideoClientConfigReady(client)"))
+    assertTrue(warmConfig.contains("client.sendConfigAndAllowBinary(configMessage(size))"))
+    assertTrue(warmConfig.indexOf("sendConfigAndAllowBinary") < warmConfig.indexOf("markVideoClientConfigReady"))
+    assertTrue(markReady.contains("videoSendStates[client]"))
+    assertFalse(markReady.contains("getOrPut"))
+    assertTrue(markReady.contains("sendState.configReady = true"))
+    listOf(configCheck, binaryLaunch).forEach { assertTrue(it >= 0) }
+    assertTrue(configCheck < binaryLaunch)
+    assertFalse(sendFrame.contains("videoSendStates.getOrPut"))
+    assertTrue(webSocket.contains("requireBinaryAllowed && !binaryFramesAllowed"))
+    assertTrue(socketWrite.indexOf("output.flush()") < socketWrite.indexOf("binaryFramesAllowed = true"))
+  }
+
+  @Test
+  fun pendingStartupKeyFrameIsCoalescedAndConsumedOnceAfterEncoderStart() {
+    val serviceRequest = body(
+      service,
+      "private fun requestKeyFrame",
+      "private fun activeStreamStaleForRecovery"
+    )
+    val engineRequest = body(
+      h264Engine,
+      "fun requestKeyFrame",
+      "fun requestControlCodeVisualProbe"
+    )
+    val engineFlush = body(
+      h264Engine,
+      "private fun flushPendingKeyFrameRequest",
+      "suspend fun cleanupStaleProcesses"
+    )
+    val captureLoop = body(
+      h264Engine,
+      "private suspend fun runCaptureLoop",
+      "private fun consumePendingCaptureRestartReason"
+    )
+    val engineConstruction = body(
+      service,
+      "private val pendingRootHardwareH264KeyFrame",
+      "private var serverJob"
+    )
+
+    assertTrue(serviceRequest.contains("pendingRootHardwareH264KeyFrame.offer(reason)"))
+    assertTrue(serviceRequest.contains("return"))
+    assertTrue(engineConstruction.contains("pendingKeyFrameRequest = pendingRootHardwareH264KeyFrame"))
+    assertTrue(engineRequest.contains("pendingKeyFrameRequest.offer(reason)"))
+    assertTrue(engineRequest.contains("flushPendingKeyFrameRequest(\"request\")"))
+    assertTrue(engineRequest.indexOf("pendingKeyFrameRequest.offer(reason)") <
+      engineRequest.indexOf("flushPendingKeyFrameRequest(\"request\")"))
+    assertTrue(engineFlush.contains("pendingKeyFrameRequest.take()"))
+    assertEquals(1, engineFlush.split("writeHardwareKeyFrameRequest(").size - 1)
+    assertTrue(engineFlush.contains("if (!writeHardwareKeyFrameRequest"))
+    assertTrue(engineFlush.contains("pendingKeyFrameRequest.restoreIfEmpty(pending)"))
+    assertTrue(captureLoop.indexOf("encoderProcess = localEncoder") < captureLoop.indexOf("flushPendingKeyFrameRequest(\"encoder_started\")"))
+  }
+
+  @Test
+  fun sameCaptureConfigurationDoesNotRestartAnEncoderThatIsAlreadyStarting() {
+    val start = body(
+      h264Engine,
+      "fun start(",
+      "fun restart(reason: String)"
+    )
+    val activeJob = start.substringAfter("if (job?.isActive == true) {")
+      .substringBefore("fps = targetFps\n      job = scope.launch")
+
+    assertTrue(activeJob.contains("if (previousRequest != null && previousRequest != request)"))
+    assertTrue(activeJob.contains("requestCaptureRestartLocked(\"capture_config_changed\")"))
+    assertTrue(activeJob.contains("else {\n          publish()"))
+    assertTrue(activeJob.contains("return"))
+    assertEquals(1, activeJob.split("requestCaptureRestartLocked(").size - 1)
+  }
+
+  @Test
+  fun firstAcceptedFrameUsesTheNewEpochAndIncreasingSequence() {
+    val reset = body(service, "private fun resetFrameEpoch", "private fun ensureFrameEpoch")
+    val receive = body(
+      service,
+      "private fun handleRootHardwareH264CaptureFrame",
+      "private suspend fun observeTicketDetailForWakeWithRoot"
+    )
+    val envelope = body(service, "private fun broadcastFrame", "private fun sendVideoFrame")
+    val initialDeltaGuard = receive.indexOf("if (!frame.keyFrame && latestKeyFrameEnvelope == null)")
+    val initialDeltaReturn = receive.indexOf("return", initialDeltaGuard)
+    val acceptedBroadcast = receive.indexOf("broadcastFrame(")
+
+    assertTrue(reset.contains("SystemClock.elapsedRealtime().coerceAtLeast(streamEpoch + 1)"))
+    assertTrue(reset.contains("frameSequence = 0L"))
+    assertTrue(reset.contains("latestKeyFrameEnvelope = null"))
+    listOf(initialDeltaGuard, initialDeltaReturn, acceptedBroadcast).forEach { assertTrue(it >= 0) }
+    assertTrue(initialDeltaGuard < initialDeltaReturn)
+    assertTrue(initialDeltaReturn < acceptedBroadcast)
+    assertTrue(envelope.contains("val epoch = ensureFrameEpoch(\"frame\")"))
+    assertTrue(envelope.contains("frameSequence += 1"))
+    assertTrue(envelope.contains("buffer.putLong(epoch)"))
+    assertTrue(envelope.contains("buffer.putLong(sequence)"))
+    assertTrue(envelope.contains("latestKeyFrameStreamEpoch = epoch"))
+    assertTrue(envelope.contains("latestKeyFrameSequence = sequence"))
   }
 
   @Test
@@ -299,27 +486,33 @@ class TicketStreamServiceSourceTest {
       "internal suspend fun handleTicketSpacetimeDesiredActive"
     )
     val durableStart = commands.substringAfter("\"start\" ->").substringBefore("\"activity\" ->")
-    val streamActiveGuard = immediateStart
-      .substringAfter("if (streamActive) {")
-      .substringBefore("if (controlCodeRequestActive())")
-    val controlCodeGuard = immediateStart
-      .substringAfter("if (controlCodeRequestActive()) {")
-      .substringBefore("recordTicketEvent(\n      \"stream_client_immediate_start\"")
-
-    assertTrue(socket.contains("if (video) {\n      startTicketSessionForVideoClientOpen(info)"))
-    assertFalse(socket.contains("stream_client_attached_without_session_start"))
-    assertTrue(immediateStart.contains("if (streamActive)"))
-    assertTrue(streamActiveGuard.contains("return"))
-    assertTrue(immediateStart.contains("if (controlCodeRequestActive())"))
-    assertTrue(immediateStart.contains("stream_client_start_deferred_for_control_code"))
-    assertTrue(controlCodeGuard.contains("return"))
-    assertTrue(immediateStart.contains("stream_client_immediate_start"))
-    assertTrue(immediateStart.contains("val response = startTicketSession()"))
-    assertTrue(immediateStart.contains("stream_client_immediate_start_result"))
-    assertTrue(
-      immediateStart.indexOf("controlCodeRequestActive()") <
-        immediateStart.indexOf("val response = startTicketSession()")
+    val serializedStart = body(
+      service,
+      "private suspend fun startTicketSession(",
+      "private suspend fun startTicketSessionLocked"
     )
+
+    assertTrue(socket.contains("if (video && !startTicketSessionForVideoClientOpen(info)) {\n      return"))
+    assertFalse(socket.contains("stream_client_attached_without_session_start"))
+    assertTrue(immediateStart.contains("lockedStartDecision = {"))
+    assertTrue(immediateStart.contains("startupTraceCorrelation.resolveVideoSocketStart("))
+    assertTrue(immediateStart.contains("decision = \"superseded\""))
+    assertTrue(immediateStart.contains("streamActive ->"))
+    assertTrue(immediateStart.contains("stream_client_immediate_start_coalesced"))
+    assertTrue(immediateStart.contains("controlCodeRequestActive() ->"))
+    assertTrue(immediateStart.contains("stream_client_start_deferred_for_control_code"))
+    assertTrue(immediateStart.contains("stream_client_immediate_start"))
+    assertTrue(immediateStart.contains("val response = startTicketSession("))
+    assertTrue(immediateStart.contains("stream_client_immediate_start_result"))
+    assertTrue(immediateStart.contains("recordTicketEventForCurrentVideoSocket("))
+    assertTrue(immediateStart.contains("return decision != \"superseded\""))
+    assertTrue(
+      immediateStart.indexOf("startupTraceCorrelation.resolveVideoSocketStart(") <
+        immediateStart.indexOf("streamActive ->")
+    )
+    assertTrue(serializedStart.contains("sessionMutex.withLock"))
+    assertTrue(serializedStart.contains("lockedStartDecision?.invoke() ?: startTicketSessionLocked("))
+    assertTrue(socket.indexOf("startTicketSessionForVideoClientOpen(info)") < socket.indexOf("ensureEncoderIfPossible()"))
     assertTrue(durableStart.contains("ticketSpacetimeBackgroundStreamAlreadyHealthy()"))
     assertTrue(durableStart.contains("startTicketSession().toTicketSpacetimeCommandResult(reason)"))
   }
@@ -402,6 +595,44 @@ class TicketStreamServiceSourceTest {
   }
 
   @Test
+  fun preparingSocketStartCoalescesBeforeTheSharedStartupTraceCanBeReset() {
+    val start = body(
+      service,
+      "private suspend fun startTicketSessionLocked",
+      "private fun tryReuseActiveHardwareStreamBeforePreflight"
+    )
+    val coalesce = start.indexOf("shouldCoalescePreparingTicketStreamBeforePreflight")
+    val traceReset = start.indexOf("beginStartupTrace(\"session_start\")")
+
+    assertTrue(coalesce >= 0)
+    assertTrue(traceReset > coalesce)
+    assertTrue(start.substring(coalesce, traceReset).contains("return TicketSessionResponse"))
+  }
+
+  @Test
+  fun coldCaptureAdmissionIsAtomicWithAllControlOwnershipStates() {
+    val start = body(
+      service,
+      "private suspend fun startTicketSessionLocked",
+      "private fun tryReuseActiveHardwareStreamBeforePreflight"
+    )
+    val controlOwnership = body(
+      service,
+      "internal fun ticketSpacetimeControlCodeRequestActive",
+      "private fun markControlCodeModeEntered"
+    )
+
+    assertTrue(start.contains("streamStartAdmission.admit("))
+    assertTrue(start.contains("controlCodeOwnsStart = controlCodeOwnsStart"))
+    assertTrue(start.contains("additionalControlOwnershipActive = ::ticketSpacetimeControlCodeRequestActive"))
+    assertTrue(start.indexOf("streamStartAdmission.admit(") < start.indexOf("scheduleRootHardwareH264CaptureStart("))
+    assertTrue(controlOwnership.contains("ticketControlOwnershipActive("))
+    assertTrue(controlOwnership.contains("pendingControlCodeBrowserCaptureRequestId != null"))
+    assertTrue(controlOwnership.contains("controlModeActive = controlCodeModeActive"))
+    assertTrue(controlOwnership.contains("sessionState = ticketSessionState"))
+  }
+
+  @Test
   fun interactionBoundariesUseTheFastAccessibilityTreeAndRetainRootVisualProof() {
     val preparation = body(
       service,
@@ -433,7 +664,7 @@ class TicketStreamServiceSourceTest {
 
   @Test
   fun controlCodeAdmissionPreemptsBackgroundRootPreparationBeforeTakingTheLane() {
-    val claim = body(service, "private suspend fun claimControlCodeAutomationForRequest", "private fun releaseControlCodeAutomationForRequest")
+    val claim = body(service, "private suspend fun claimControlCodeAutomationForRequest", "private suspend fun releaseControlCodeAutomationForRequest")
     assertTrue(claim.contains("clientDisconnectStopJob?.cancel()"))
     assertTrue(claim.contains("cancelForegroundGuard()"))
     assertTrue(claim.contains("cancelTicketRecovery(\"control_code_request_admitted\")"))
@@ -743,7 +974,7 @@ class TicketStreamServiceSourceTest {
   fun rootEncoderKeepsHardwareCaptureAliveUntilInputIsDrained() {
     val loop = body(h264Main, "while (frames <= 0 || sent < frames)", "encoder.signalEndOfInputStream()")
     val draw = loop.indexOf("drawBitmap(inputSurface")
-    val drain = loop.indexOf("int drained = drainEncoder")
+    val drain = loop.indexOf("int encodedFrameOutputs = drainEncoder")
     val close = loop.indexOf("source.close()")
     assertTrue(draw >= 0)
     assertTrue(drain > draw)
@@ -955,11 +1186,31 @@ class TicketStreamServiceSourceTest {
     assertTrue(drain.indexOf("if (!outcome.acknowledgePhoneMessage)") <
       drain.indexOf("service.acknowledgeTicketSpacetimePhoneMessage(message)"))
     assertTrue(tracePublisher.contains("event.startsWith(\"latest_ticket_reselect_final_\")"))
-    assertTrue(tracePublisher.contains("client.safeLogRetained("))
+    assertTrue(tracePublisher.contains("client.safeLogRetainedAsync("))
+    assertTrue(tracePublisher.contains("service.enqueueTicketSpacetimePhoneMessage(originalPhoneMessage)"))
+    assertFalse(tracePublisher.contains("client.safeLogRetained("))
     assertTrue(tracePublisher.contains("retainedTicketTraceOperationalLogId(payload, event)"))
-    assertTrue(queue.contains("suspend fun sendRetained"))
+    assertTrue(queue.contains("fun enqueueRetained("))
+    assertTrue(queue.contains("restoreUndelivered()"))
     assertTrue(queue.contains("sender(event)"))
     assertTrue(queue.contains("catch (_: Throwable)"))
+  }
+
+  @Test
+  fun requiredStartupTracePhasesRemainRetainedUntilConfirmedOperationalWrite() {
+    val tracePublisher = body(
+      spacetimeWorker,
+      "private suspend fun publishTicketTraceEvent",
+      "private fun JsonObject.string"
+    )
+    assertTrue(service.contains("criticalReplacement = ::ticketSpacetimeCriticalMessageReplacement"))
+    assertTrue(tracePublisher.contains("TicketSpacetimeCriticalMessagePolicy.replacement(payload)"))
+    assertTrue(tracePublisher.contains("stableId = retainedTicketTraceOperationalLogId(payload, event)"))
+    assertTrue(tracePublisher.contains("correlationId = startupReplacement.generation"))
+    assertTrue(tracePublisher.contains("replacementSocketGeneration = startupReplacement.socketGeneration ?: 0L"))
+    assertTrue(tracePublisher.contains("return client.safeLogRetainedAsync("))
+    assertTrue(spacetimeWorker.contains("fun enqueueRetained("))
+    assertTrue(spacetimeWorker.contains("retainedWake.trySend(Unit)"))
   }
 
   @Test
@@ -1239,8 +1490,23 @@ class TicketStreamServiceSourceTest {
     val start = body(service, "private suspend fun startTicketSessionLocked", "private fun tryReuseActiveHardwareStreamBeforePreflight")
     val reuse = body(service, "private fun tryReuseActiveHardwareStreamBeforePreflight", "private fun reuseActiveHardwareStream")
     assertTrue(start.contains("tryReuseActiveHardwareStreamBeforePreflight()?.let { return it }"))
-    assertTrue(start.indexOf("tryReuseActiveHardwareStreamBeforePreflight") < start.indexOf("PhonePortraitLock.force"))
+    assertTrue(start.indexOf("tryReuseActiveHardwareStreamBeforePreflight") < start.indexOf("PhonePortraitLock.ensureVerified"))
     assertTrue(reuse.contains("canReuseActiveHardwareStreamWithoutRootRevalidation"))
+  }
+
+  @Test
+  fun coldStartUsesOneFailClosedPortraitEnsureBeforeSessionWork() {
+    val start = body(service, "private suspend fun startTicketSessionLocked", "private fun tryReuseActiveHardwareStreamBeforePreflight")
+    val ensure = "PhonePortraitLock.ensureVerified(inputRootExecutor)"
+
+    assertEquals(1, start.windowed(ensure.length, 1).count { it == ensure })
+    assertTrue(start.contains("if (!$ensure)"))
+    assertFalse(start.contains("PhonePortraitLock.force("))
+    assertFalse(start.contains("PhonePortraitLock.verify("))
+    assertTrue(start.indexOf(ensure) < start.indexOf("TicketPackageSupport.isInstalled"))
+    assertTrue(start.indexOf(ensure) < start.indexOf("currentDisplaySize()"))
+    assertTrue(start.contains("recordStartupTracePhase(\"portrait_lock_failed\""))
+    assertTrue(start.contains("state = \"portrait_lock_failed\""))
   }
 
   @Test
@@ -1920,6 +2186,28 @@ class TicketStreamServiceSourceTest {
   }
 
   @Test
+  fun startCommandIsRevalidatedImmediatelyBeforeReceiptAndDispatch() {
+    val cycle = body(
+      spacetimeWorker,
+      "private suspend fun runCycle",
+      "private suspend fun reconcileLatestTicketReselectCommand"
+    )
+    val commandLoop = cycle.substring(cycle.indexOf("for (scannedCommand in commands)"))
+    val revalidate = commandLoop.indexOf("client.pendingCommandIsDispatchable(config, command.id)")
+    val receipt = commandLoop.indexOf("service.noteStartupStartCommandReceived(")
+    val dispatch = commandLoop.indexOf("service.handleTicketSpacetimeCommand(command)")
+    val ack = commandLoop.indexOf("client.ack(")
+
+    assertTrue(revalidate >= 0)
+    assertTrue(receipt > revalidate)
+    assertTrue(dispatch > receipt)
+    assertTrue(ack > dispatch)
+    assertTrue(commandLoop.substring(revalidate, receipt).contains("continue"))
+    assertTrue(commandLoop.substring(revalidate, receipt).contains("Instant.now()"))
+    assertTrue(cycle.contains("!staleStartCommandSkipped"))
+  }
+
+  @Test
   fun missingOrExpiredReselectCommandIsConfirmedAndClearsResumablePhoneState() {
     val cycle = body(
       spacetimeWorker,
@@ -2064,7 +2352,31 @@ class TicketStreamServiceSourceTest {
     val disconnect = body(service, "private fun scheduleClientDisconnectGraceLocked", "private fun markViewerInput")
     assertTrue(disconnect.contains("val runningJob = coroutineContext[Job]"))
     assertTrue(disconnect.contains("clientDisconnectStopJob !== runningJob"))
-    assertTrue(disconnect.contains("totalClientCount() == 0 && ticketSessionOpen()"))
+    assertTrue(disconnect.contains("totalClientCount() == 0"))
+    assertTrue(disconnect.contains("ticketSessionOpen()"))
+    assertTrue(disconnect.contains("streamStartAdmission.claimCount() == 0L"))
+  }
+
+  @Test
+  fun finalControlClaimReleaseRestoresNoClientDisconnectCleanupUnderSessionLock() {
+    val claim = body(
+      service,
+      "private suspend fun claimControlCodeAutomationForRequest",
+      "private suspend fun releaseControlCodeAutomationForRequest"
+    )
+    val release = body(
+      service,
+      "private suspend fun releaseControlCodeAutomationForRequest",
+      "private fun recordControlCodeCommandEnvelope"
+    )
+
+    assertTrue(claim.contains("streamStartAdmission.claim()"))
+    assertTrue(claim.contains("clientDisconnectStopJob?.cancel()"))
+    assertTrue(release.contains("val remainingClaims = streamStartAdmission.release()"))
+    assertTrue(release.contains("withContext(NonCancellable)"))
+    assertTrue(release.contains("sessionMutex.withLock"))
+    assertTrue(release.contains("val currentClaims = streamStartAdmission.claimCount()"))
+    assertTrue(release.contains("scheduleClientDisconnectGraceLocked()"))
   }
 
   @Test
