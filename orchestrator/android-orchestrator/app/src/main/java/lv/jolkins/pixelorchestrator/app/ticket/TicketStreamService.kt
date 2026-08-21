@@ -4128,7 +4128,11 @@ class TicketStreamService : Service() {
         val stillInactive = viewerInputGeneration == expectedViewerInputGeneration &&
           lastViewerInputAtMillis == expectedLastInputAtMillis &&
           ticketSessionOpen() &&
-          TicketInactivityPolicy.timedOut(lastViewerInputAtMillis, nowMillis)
+          TicketInactivityPolicy.shouldStop(
+            lastInputAtMillis = lastViewerInputAtMillis,
+            nowMillis = nowMillis,
+            activeViewerDemand = videoClients.isNotEmpty()
+          )
         if (stillInactive) {
           streamActive = false
         }
@@ -5194,11 +5198,25 @@ class TicketStreamService : Service() {
               }
               broadcastInactivityStatus()
               val timeoutToken = synchronized(inactivityStateLock) {
+                val nowMillis = SystemClock.elapsedRealtime()
+                val activeViewerDemand = videoClients.isNotEmpty()
                 if (
                   inactivityJob === runningJob &&
-                  TicketInactivityPolicy.timedOut(
+                  TicketInactivityPolicy.shouldRetain(
                     lastInputAtMillis = lastViewerInputAtMillis,
-                    nowMillis = SystemClock.elapsedRealtime()
+                    nowMillis = nowMillis,
+                    activeViewerDemand = activeViewerDemand
+                  )
+                ) {
+                  lastViewerInputAtMillis = nowMillis
+                  viewerInputGeneration += 1L
+                  null
+                } else if (
+                  inactivityJob === runningJob &&
+                  TicketInactivityPolicy.shouldStop(
+                    lastInputAtMillis = lastViewerInputAtMillis,
+                    nowMillis = nowMillis,
+                    activeViewerDemand = activeViewerDemand
                   )
                 ) {
                   viewerInputGeneration to lastViewerInputAtMillis

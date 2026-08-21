@@ -400,6 +400,24 @@ internal object TicketInactivityPolicy {
     ) <= 0L
   }
 
+  fun shouldRetain(
+    lastInputAtMillis: Long,
+    nowMillis: Long,
+    activeViewerDemand: Boolean,
+    timeoutMillis: Long = TIMEOUT_MILLIS
+  ): Boolean {
+    return activeViewerDemand && timedOut(lastInputAtMillis, nowMillis, timeoutMillis)
+  }
+
+  fun shouldStop(
+    lastInputAtMillis: Long,
+    nowMillis: Long,
+    activeViewerDemand: Boolean,
+    timeoutMillis: Long = TIMEOUT_MILLIS
+  ): Boolean {
+    return !activeViewerDemand && timedOut(lastInputAtMillis, nowMillis, timeoutMillis)
+  }
+
   fun nextTickMillis(remainingMillis: Long): Long {
     return if (remainingMillis <= URGENT_WINDOW_MILLIS) {
       URGENT_BROADCAST_MILLIS

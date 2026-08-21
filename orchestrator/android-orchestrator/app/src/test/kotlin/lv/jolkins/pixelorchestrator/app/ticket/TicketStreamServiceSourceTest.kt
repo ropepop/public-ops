@@ -2356,8 +2356,27 @@ class TicketStreamServiceSourceTest {
     val stop = body(service, "private suspend fun stopTicketSessionIfStillInactive", "private suspend fun stopTicketSessionLocked")
     assertTrue(stop.contains("viewerInputGeneration == expectedViewerInputGeneration"))
     assertTrue(stop.contains("lastViewerInputAtMillis == expectedLastInputAtMillis"))
-    assertTrue(stop.contains("TicketInactivityPolicy.timedOut"))
+    assertTrue(stop.contains("TicketInactivityPolicy.shouldStop"))
+    assertTrue(stop.contains("activeViewerDemand = videoClients.isNotEmpty()"))
     assertTrue(stop.contains("if (!authorized)"))
+  }
+
+  @Test
+  fun activeVideoViewerRetainsInactivityLeaseWhileDisconnectStillUsesBoundedCleanup() {
+    val timer = body(service, "private fun ensureInactivityTimer", "private suspend fun suppressBlackoutOverlayForRemote")
+    val accept = body(service, "private suspend fun acceptWebSocket", "private suspend fun startTicketSessionForVideoClientOpen")
+    val disconnect = body(service, "private fun scheduleClientDisconnectGraceLocked", "private fun markViewerInput")
+
+    assertTrue(timer.contains("TicketInactivityPolicy.shouldRetain"))
+    assertTrue(timer.contains("activeViewerDemand = videoClients.isNotEmpty()"))
+    assertTrue(timer.contains("lastViewerInputAtMillis = nowMillis"))
+    assertTrue(timer.contains("viewerInputGeneration += 1L"))
+    assertTrue(accept.contains("if (totalClientCount() == 0)"))
+    assertTrue(accept.contains("scheduleClientDisconnectGraceLocked()"))
+    assertTrue(disconnect.contains("totalClientCount() == 0"))
+    assertTrue(disconnect.contains("streamStartAdmission.claimCount() == 0L"))
+    assertTrue(disconnect.contains("CLIENT_DISCONNECT_IDLE_GRACE_MILLIS"))
+    assertTrue(disconnect.contains("noteClientDetachedLocked(\"browser_left_ticket_screen\")"))
   }
 
   @Test
