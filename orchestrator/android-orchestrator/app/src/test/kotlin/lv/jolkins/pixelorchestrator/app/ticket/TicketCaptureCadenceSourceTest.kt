@@ -13,6 +13,7 @@ class TicketCaptureCadenceSourceTest {
   private val helper by lazy { source("TicketRootHardwareH264CaptureMain.java") }
   private val service by lazy { source("TicketStreamService.kt") }
   private val scheduler by lazy { source("TicketCaptureCadenceScheduler.java") }
+  private val outputLiveness by lazy { source("TicketEncoderOutputLiveness.java") }
 
   @Test
   fun configDefinesOnlyTheThreeAdaptiveTiersAndKeepsTheSdrPipeline() {
@@ -65,6 +66,30 @@ class TicketCaptureCadenceSourceTest {
     assertTrue(helper.contains("if (eos && data.length == 0)"))
     assertTrue(helper.contains("outputAssembler.reset()"))
     assertFalse(helper.contains("int drained = drainEncoder"))
+  }
+
+  @Test
+  fun helperUsesOneCoalescedImmediateSyncRecoveryForAStaticOutputDrought() {
+    assertTrue(helper.contains("TicketEncoderOutputLiveness outputLiveness"))
+    assertTrue(helper.contains("outputLiveness.noteDrain(currentTargetFps, steadyEncoderDrain, encodedFrameOutputs)"))
+    assertTrue(helper.contains("requestImmediateSyncFrame(syncFrameRequested, cadenceScheduler, frameWaitLock)"))
+    assertTrue(helper.contains("ENCODER_LIVENESS state=sync_requested"))
+    assertTrue(outputLiveness.contains("STATIC_EMPTY_DRAIN_THRESHOLD = 2"))
+    assertTrue(outputLiveness.contains("targetFps != TicketCaptureCadenceScheduler.STATIC_FPS"))
+    assertTrue(outputLiveness.contains("if (recoveryArmed)"))
+    assertTrue(outputLiveness.contains("if (encodedFrameOutputs > 0)"))
+    assertTrue(engine.contains("line.startsWith(\"ENCODER_LIVENESS \")"))
+    assertTrue(engine.contains("fields[\"state\"] == \"sync_requested\""))
+    assertTrue(engine.contains("if (cleanLine.startsWith(\"ENCODER_LIVENESS \"))"))
+    assertTrue(engine.contains("encoderLivenessRecoveryCount = encoderLivenessRecoveryCountSnapshot"))
+    assertTrue(engine.contains("lastEncoderLivenessRecoveryAgoMillis = lastEncoderLivenessRecoveryAgoMillisSnapshot"))
+    assertTrue(engine.contains("synchronized(encoderLivenessRecoveryLock)"))
+    assertTrue(engine.contains("sourceGeneration != captureGeneration.get()"))
+    assertTrue(engine.contains("resetEncoderLivenessRecoveryMetrics()"))
+    assertTrue(engine.contains("encoderLivenessRecoveryCount = 0L"))
+    assertTrue(engine.contains("lastEncoderLivenessRecoveryAtMillis = 0L"))
+    assertTrue(config.contains("val encoderLivenessRecoveryCount: Long = 0L"))
+    assertTrue(config.contains("val lastEncoderLivenessRecoveryAgoMillis: Long? = null"))
   }
 
   @Test

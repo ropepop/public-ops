@@ -531,6 +531,19 @@ class TicketStreamServiceSourceTest {
   }
 
   @Test
+  fun durableKeyframeAlwaysReachesTheCoalescedEncoderRequestPath() {
+    val commands = body(service, "internal suspend fun handleTicketSpacetimeCommand", "internal suspend fun handleTicketSpacetimeDesiredActive")
+    val keyframe = commands.substringAfter("\"keyframe\" ->").substringBefore("\"stream_cadence\" ->")
+
+    assertTrue(keyframe.contains("requestKeyFrame(reason.ifBlank { \"spacetime_keyframe\" })"))
+    assertTrue(keyframe.contains("reason = \"keyframe_requested\""))
+    assertFalse(keyframe.contains("ticketSpacetimeBackgroundStreamAlreadyHealthy()"))
+    assertFalse(keyframe.contains("stream_already_healthy"))
+    assertTrue(h264Engine.contains("pendingKeyFrameRequest.offer(reason)"))
+    assertTrue(h264Main.contains("requestImmediateSyncFrame(syncFrameRequested, cadenceScheduler, frameWaitLock)"))
+  }
+
+  @Test
   fun generateStartsWithoutAPreparationCommand() {
     val commands = body(service, "internal suspend fun handleTicketSpacetimeCommand", "internal suspend fun handleTicketSpacetimeDesiredActive")
     val generate = commands.substringAfter("\"generate_control_code\" ->").substringBefore("\"control_code_browser_capture\" ->")
@@ -965,9 +978,9 @@ class TicketStreamServiceSourceTest {
   fun restartedRootEncoderDropsFramesFromThePreviousProcess() {
     val stop = body(h264Engine, "private fun stopProcesses()", "private fun consumeCleanStopForFastStart")
     assertTrue(h264Engine.contains("private val captureGeneration = AtomicLong(0L)"))
-    assertTrue(h264Engine.contains("val parserGeneration = captureGeneration.incrementAndGet()"))
+    assertTrue(h264Engine.contains("val parserGeneration = advanceCaptureGeneration()"))
     assertTrue(h264Engine.contains("if (parserGeneration == captureGeneration.get())"))
-    assertTrue(stop.contains("captureGeneration.incrementAndGet()"))
+    assertTrue(stop.contains("advanceCaptureGeneration()"))
   }
 
   @Test

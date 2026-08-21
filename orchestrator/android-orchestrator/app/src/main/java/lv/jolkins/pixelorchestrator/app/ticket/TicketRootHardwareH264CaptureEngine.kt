@@ -109,6 +109,9 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
   @Volatile private var lastCadenceCommand: String? = null
   @Volatile private var lastCadenceCommandAccepted: Boolean? = null
   @Volatile private var lastCadenceCommandAtMillis = 0L
+  private val encoderLivenessRecoveryLock = Any()
+  private var encoderLivenessRecoveryCount = 0L
+  private var lastEncoderLivenessRecoveryAtMillis = 0L
   /** The latest service-selected tier, replayed when a restarted helper is ready. */
   @Volatile private var desiredCadenceFps: Int? = null
   @Volatile private var encoderProcessCount = 0
@@ -401,6 +404,10 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
   }
 
   fun snapshot(nowMillis: Long = SystemClock.elapsedRealtime()): TicketHardwareH264Health {
+    val (encoderLivenessRecoveryCountSnapshot, lastEncoderLivenessRecoveryAgoMillisSnapshot) =
+      synchronized(encoderLivenessRecoveryLock) {
+        encoderLivenessRecoveryCount to ageMillis(lastEncoderLivenessRecoveryAtMillis, nowMillis)
+      }
     return TicketHardwareH264Health(
       available = available,
       active = job?.isActive == true && encoderProcess?.isAlive == true,
@@ -431,6 +438,8 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
       lastCadenceCommand = lastCadenceCommand,
       lastCadenceCommandAccepted = lastCadenceCommandAccepted,
       lastCadenceCommandAgoMillis = ageMillis(lastCadenceCommandAtMillis, nowMillis),
+      encoderLivenessRecoveryCount = encoderLivenessRecoveryCountSnapshot,
+      lastEncoderLivenessRecoveryAgoMillis = lastEncoderLivenessRecoveryAgoMillisSnapshot,
       controlCodeBurstActive = controlCodeBurstActive,
       controlCodeBurstState = controlCodeBurstState,
       lastControlCodeBurstAgoMillis = ageMillis(lastControlCodeBurstAtMillis, nowMillis),
@@ -467,7 +476,7 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
     while (wanted) {
       val request = desiredStartRequest ?: break
       activeStartRequest = request
-      val parserGeneration = captureGeneration.incrementAndGet()
+      val parserGeneration = advanceCaptureGeneration()
       val parser = TicketH264AnnexBParser { payload, keyFrame ->
         if (parserGeneration == captureGeneration.get()) {
           val now = SystemClock.elapsedRealtime()
@@ -516,7 +525,7 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
         encoderProcess = localEncoder
         flushDesiredCadenceCommand("encoder_started")
         flushPendingKeyFrameRequest("encoder_started")
-        readStderrTail(localEncoder)
+        readStderrTail(localEncoder, parserGeneration)
         schedulePostStartProcessSanityCheck()
         state = "active"
         message = "Hardware H.264 capture is active"
@@ -668,19 +677,34 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
     return "'" + value.replace("'", "'\"'\"'") + "'"
   }
 
-  private fun readStderrTail(process: Process) {
+  private fun readStderrTail(process: Process, sourceGeneration: Long) {
     scope.launch(Dispatchers.IO) {
       runCatching {
         process.errorStream.bufferedReader().forEachLine { line ->
-          if (line.isNotBlank()) appendStderr(line)
+          if (line.isNotBlank()) appendStderr(line, sourceGeneration)
         }
       }
     }
   }
 
   private fun appendStderr(line: String) {
+    ingestStderrLine(line, SystemClock.elapsedRealtime(), sourceGeneration = null)
+  }
+
+  private fun appendStderr(line: String, sourceGeneration: Long) {
+    ingestStderrLine(line, SystemClock.elapsedRealtime(), sourceGeneration)
+  }
+
+  internal fun ingestStderrLine(
+    line: String,
+    nowMillis: Long,
+    sourceGeneration: Long? = null
+  ) {
     val cleanLine = sanitizeStderrLine(line)
-    parseHelperDiagnostic(cleanLine)
+    parseHelperDiagnostic(cleanLine, nowMillis, sourceGeneration)
+    if (cleanLine.startsWith("ENCODER_LIVENESS ")) {
+      return
+    }
     stderrTail = (stderrTail + "\n" + cleanLine).trim().takeLast(STDERR_TAIL_CHARS)
   }
 
@@ -688,7 +712,7 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
     return line.filter { ch -> ch == '\t' || ch >= ' ' }.take(STDERR_LINE_CHARS)
   }
 
-  private fun parseHelperDiagnostic(line: String) {
+  private fun parseHelperDiagnostic(line: String, nowMillis: Long, sourceGeneration: Long?) {
     when {
       line.startsWith("METRIC ") -> {
         val fields = diagnosticFields(line)
@@ -718,19 +742,19 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
         lastControlCodeVisualProbeResult = fields["result"].orEmpty().ifBlank { "unknown" }
         lastControlCodeVisualProbeReason = fields["reason"].orEmpty()
         lastControlCodeVisualSliderBounds = parseVisualBounds(fields["slider_bounds"])
-        lastControlCodeVisualProbeAtMillis = SystemClock.elapsedRealtime()
+        lastControlCodeVisualProbeAtMillis = nowMillis
       }
       line.startsWith("CONTROL_CODE_BURST ") -> {
         val fields = diagnosticFields(line)
         controlCodeBurstState = fields["state"].orEmpty().ifBlank { "unknown" }
         controlCodeBurstActive = controlCodeBurstState == "started"
-        lastControlCodeBurstAtMillis = SystemClock.elapsedRealtime()
+        lastControlCodeBurstAtMillis = nowMillis
       }
       line.startsWith("CADENCE ") -> {
         val fields = diagnosticFields(line)
         fields["command"]?.takeIf { it.isNotBlank() }?.let { lastCadenceCommand = it }
         fields["accepted"]?.toBooleanStrictOrNull()?.let { lastCadenceCommandAccepted = it }
-        lastCadenceCommandAtMillis = SystemClock.elapsedRealtime()
+        lastCadenceCommandAtMillis = nowMillis
         fields["fps"]?.toIntOrNull()?.let { cadenceFpsTarget = it }
         fields["tier"]?.takeIf { it.isNotBlank() }?.let { cadenceTier = it }
         fields["changes"]?.toLongOrNull()?.let { cadenceChanges = it }
@@ -738,6 +762,20 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
         fields["skipped_ticks"]?.toLongOrNull()?.let { cadenceSkippedTicks = it }
         fields["last_lateness_ms"]?.toLongOrNull()?.let { cadenceLastLatenessMillis = it }
         fields["last_skipped_ticks"]?.toLongOrNull()?.let { cadenceLastSkippedTicks = it }
+      }
+      line.startsWith("ENCODER_LIVENESS ") -> {
+        val fields = diagnosticFields(line)
+        if (fields["state"] == "sync_requested") {
+          synchronized(encoderLivenessRecoveryLock) {
+            if (sourceGeneration != null && sourceGeneration != captureGeneration.get()) {
+              return@synchronized
+            }
+            if (encoderLivenessRecoveryCount < Long.MAX_VALUE) {
+              encoderLivenessRecoveryCount += 1L
+            }
+            lastEncoderLivenessRecoveryAtMillis = nowMillis
+          }
+        }
       }
     }
   }
@@ -797,7 +835,7 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
   }
 
   private fun stopProcesses() {
-    captureGeneration.incrementAndGet()
+    advanceCaptureGeneration()
     val encoder = encoderProcess
     encoderProcess = null
     runCatching { encoder?.inputStream?.close() }
@@ -854,8 +892,18 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
     lastCadenceCommand = null
     lastCadenceCommandAccepted = null
     lastCadenceCommandAtMillis = 0L
+    resetEncoderLivenessRecoveryMetrics()
     desiredCadenceFps = null
   }
+
+  internal fun resetEncoderLivenessRecoveryMetrics() {
+    synchronized(encoderLivenessRecoveryLock) {
+      encoderLivenessRecoveryCount = 0L
+      lastEncoderLivenessRecoveryAtMillis = 0L
+    }
+  }
+
+  internal fun advanceCaptureGeneration(): Long = captureGeneration.incrementAndGet()
 
   private fun flushDesiredCadenceCommand(reason: String) {
     val fps = desiredCadenceFps ?: return

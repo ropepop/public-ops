@@ -107,6 +107,7 @@ public final class TicketRootHardwareH264CaptureMain {
       requestedCadenceFps.get(),
       SystemClock.elapsedRealtime()
     );
+    TicketEncoderOutputLiveness outputLiveness = new TicketEncoderOutputLiveness();
     Thread commandThread = null;
     MotionSampler motionSampler = new MotionSampler();
     try {
@@ -336,6 +337,14 @@ public final class TicketRootHardwareH264CaptureMain {
                 Math.min(80_000L, remainingUs)
               );
             }
+          }
+          boolean steadyEncoderDrain = sent >= Math.max(3, startupFrames);
+          if (outputLiveness.noteDrain(currentTargetFps, steadyEncoderDrain, encodedFrameOutputs)) {
+            requestImmediateSyncFrame(syncFrameRequested, cadenceScheduler, frameWaitLock);
+            System.err.println(
+              "ENCODER_LIVENESS state=sync_requested fps_target=" + currentTargetFps +
+                " consecutive_empty_drains=" + outputLiveness.consecutiveStaticEmptyDrains()
+            );
           }
           output.flush();
         } finally {

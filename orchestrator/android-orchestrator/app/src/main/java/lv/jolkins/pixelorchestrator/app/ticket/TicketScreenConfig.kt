@@ -180,6 +180,8 @@ data class TicketHardwareH264Health(
   val lastCadenceCommand: String? = null,
   val lastCadenceCommandAccepted: Boolean? = null,
   val lastCadenceCommandAgoMillis: Long? = null,
+  val encoderLivenessRecoveryCount: Long = 0L,
+  val lastEncoderLivenessRecoveryAgoMillis: Long? = null,
   val controlCodeBurstActive: Boolean = false,
   val controlCodeBurstState: String = "idle",
   val lastControlCodeBurstAgoMillis: Long? = null,

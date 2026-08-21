@@ -1283,12 +1283,8 @@ class TicketStreamService : Service() {
           TicketSpacetimeCommandResult(ok = true, reason = "activity_recorded", streamState = ticketSpacetimeStreamState())
         }
         "keyframe" -> {
-          if (ticketSpacetimeBackgroundStreamAlreadyHealthy()) {
-            TicketSpacetimeCommandResult(ok = true, reason = "stream_already_healthy", streamState = ticketSpacetimeStreamState())
-          } else {
-            requestKeyFrame(reason.ifBlank { "spacetime_keyframe" })
-            TicketSpacetimeCommandResult(ok = true, reason = "keyframe_requested", streamState = ticketSpacetimeStreamState())
-          }
+          requestKeyFrame(reason.ifBlank { "spacetime_keyframe" })
+          TicketSpacetimeCommandResult(ok = true, reason = "keyframe_requested", streamState = ticketSpacetimeStreamState())
         }
         "stream_cadence" -> {
           // Relay feedback is an advisory demand signal.  It may arrive while the

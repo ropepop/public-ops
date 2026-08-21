@@ -11,10 +11,10 @@ class TicketPendingKeyFrameRequestTest {
   fun repeatedOffersCoalesceToTheLatestRequestAndConsumeOnce() {
     val pending = TicketPendingKeyFrameRequest()
 
-    pending.offer("first")
-    pending.offer("latest")
+    pending.offer("viewer_sequence_gap_while_source_healthy")
+    pending.offer("decoder_reset_while_source_healthy")
 
-    assertEquals("latest", pending.take()?.reason)
+    assertEquals("decoder_reset_while_source_healthy", pending.take()?.reason)
     assertNull(pending.take())
   }
 
