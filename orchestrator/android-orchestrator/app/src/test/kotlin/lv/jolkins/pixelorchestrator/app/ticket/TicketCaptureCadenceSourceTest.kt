@@ -56,9 +56,9 @@ class TicketCaptureCadenceSourceTest {
 
   @Test
   fun helperWaitsForMediaOutputWhenTheFirstDrainOnlyReturnsCodecConfiguration() {
-    assertTrue(helper.contains("int encodedFrameOutputs = drainEncoder"))
-    assertTrue(helper.contains("if (encodedFrameOutputs == 0 && sent == 0)"))
-    assertTrue(helper.contains("TicketEncoderDrainProgress.isEncodedFrameOutput("))
+    assertTrue(helper.contains("TicketEncoderDrainProgress drainProgress"))
+    assertTrue(helper.contains("if (drainProgress.encodedFrameOutputs == 0 && sent == 0)"))
+    assertTrue(helper.contains("TicketEncoderDrainProgress.fromDequeuedOutput("))
     assertTrue(helper.contains("emitted.codecConfig,"))
     assertTrue(helper.contains("emitted.keyFrame"))
     assertTrue(helper.contains("TicketH264EncoderOutputAssembler"))
@@ -71,13 +71,17 @@ class TicketCaptureCadenceSourceTest {
   @Test
   fun helperUsesOneCoalescedImmediateSyncRecoveryForAStaticOutputDrought() {
     assertTrue(helper.contains("TicketEncoderOutputLiveness outputLiveness"))
-    assertTrue(helper.contains("outputLiveness.noteDrain(currentTargetFps, steadyEncoderDrain, encodedFrameOutputs)"))
+    assertTrue(helper.contains("!cadenceTransitionCapture && !cadenceDecision.immediate && !explicitSyncFrame"))
+    assertTrue(helper.contains("scheduledCadenceDrain,"))
     assertTrue(helper.contains("requestImmediateSyncFrame(syncFrameRequested, cadenceScheduler, frameWaitLock)"))
     assertTrue(helper.contains("ENCODER_LIVENESS state=sync_requested"))
     assertTrue(outputLiveness.contains("STATIC_EMPTY_DRAIN_THRESHOLD = 2"))
     assertTrue(outputLiveness.contains("targetFps != TicketCaptureCadenceScheduler.STATIC_FPS"))
     assertTrue(outputLiveness.contains("if (recoveryArmed)"))
     assertTrue(outputLiveness.contains("if (encodedFrameOutputs > 0)"))
+    assertTrue(outputLiveness.contains("if (madeCodecProgress && !completeMediaOverdue)"))
+    assertTrue(outputLiveness.contains("MIN_STATIC_EVIDENCE_INTERVAL_MILLIS"))
+    assertTrue(outputLiveness.contains("MAX_PROGRESS_WITHOUT_MEDIA_MILLIS"))
     assertTrue(engine.contains("line.startsWith(\"ENCODER_LIVENESS \")"))
     assertTrue(engine.contains("fields[\"state\"] == \"sync_requested\""))
     assertTrue(engine.contains("if (cleanLine.startsWith(\"ENCODER_LIVENESS \"))"))

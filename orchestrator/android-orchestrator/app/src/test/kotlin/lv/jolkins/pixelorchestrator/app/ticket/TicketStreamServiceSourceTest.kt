@@ -987,7 +987,7 @@ class TicketStreamServiceSourceTest {
   fun rootEncoderKeepsHardwareCaptureAliveUntilInputIsDrained() {
     val loop = body(h264Main, "while (frames <= 0 || sent < frames)", "encoder.signalEndOfInputStream()")
     val draw = loop.indexOf("drawBitmap(inputSurface")
-    val drain = loop.indexOf("int encodedFrameOutputs = drainEncoder")
+    val drain = loop.indexOf("TicketEncoderDrainProgress drainProgress")
     val close = loop.indexOf("source.close()")
     assertTrue(draw >= 0)
     assertTrue(drain > draw)

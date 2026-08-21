@@ -88,6 +88,7 @@ public final class TicketCaptureCadenceScheduler {
    * The returned decision is never a request for more than one capture.
    */
   public synchronized CaptureDecision beginCapture(long nowMillis) {
+    boolean immediate = immediateCapturePending;
     long lateness = Math.max(0L, nowMillis - nextDeadlineMillis);
     long expiredTicks = lateness == 0L
       ? 0L
@@ -104,7 +105,7 @@ public final class TicketCaptureCadenceScheduler {
     long intervalsToAdvance = (lateness / intervalMillis()) + 1L;
     nextDeadlineMillis += intervalsToAdvance * intervalMillis();
     immediateCapturePending = false;
-    return new CaptureDecision(lateness, expiredTicks);
+    return new CaptureDecision(lateness, expiredTicks, immediate);
   }
 
   public synchronized long cadenceChanges() {
@@ -130,10 +131,12 @@ public final class TicketCaptureCadenceScheduler {
   public static final class CaptureDecision {
     public final long latenessMillis;
     public final long skippedTicks;
+    public final boolean immediate;
 
-    CaptureDecision(long latenessMillis, long skippedTicks) {
+    CaptureDecision(long latenessMillis, long skippedTicks, boolean immediate) {
       this.latenessMillis = latenessMillis;
       this.skippedTicks = skippedTicks;
+      this.immediate = immediate;
     }
   }
 }

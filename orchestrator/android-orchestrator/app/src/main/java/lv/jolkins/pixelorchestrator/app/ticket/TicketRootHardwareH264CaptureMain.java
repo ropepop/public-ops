@@ -178,7 +178,8 @@ public final class TicketRootHardwareH264CaptureMain {
         if (!TicketCaptureCadenceScheduler.isSupportedFps(currentTargetFps)) {
           currentTargetFps = TicketCaptureCadenceScheduler.STATIC_FPS;
         }
-        if (scheduledTargetFps != currentTargetFps) {
+        boolean cadenceTransitionCapture = scheduledTargetFps != currentTargetFps;
+        if (cadenceTransitionCapture) {
           cadenceScheduler.setTargetFps(currentTargetFps, started);
           scheduledTargetFps = currentTargetFps;
         }
@@ -323,23 +324,37 @@ public final class TicketRootHardwareH264CaptureMain {
             ? Math.min(80_000L, Math.max(25_000L, frameIntervalMillis * 1_000L))
             : 10_000L;
           encodeStarted = SystemClock.elapsedRealtime();
-          int encodedFrameOutputs = drainEncoder(encoder, output, outputAssembler, false, drainTimeoutUs);
-          if (encodedFrameOutputs == 0 && sent == 0) {
+          TicketEncoderDrainProgress drainProgress =
+            drainEncoder(encoder, output, outputAssembler, false, drainTimeoutUs);
+          if (drainProgress.encodedFrameOutputs == 0 && sent == 0) {
             long remainingFrameBudgetMillis = Math.max(1L, frameIntervalMillis - (SystemClock.elapsedRealtime() - started));
             long startupDrainDeadline = SystemClock.elapsedRealtime() + Math.min(300L, Math.max(80L, remainingFrameBudgetMillis));
-            while (encodedFrameOutputs == 0 && SystemClock.elapsedRealtime() < startupDrainDeadline) {
+            while (drainProgress.encodedFrameOutputs == 0 && SystemClock.elapsedRealtime() < startupDrainDeadline) {
               long remainingUs = Math.max(1L, (startupDrainDeadline - SystemClock.elapsedRealtime()) * 1_000L);
-              encodedFrameOutputs += drainEncoder(
-                encoder,
-                output,
-                outputAssembler,
-                false,
-                Math.min(80_000L, remainingUs)
+              drainProgress = drainProgress.plus(
+                drainEncoder(
+                  encoder,
+                  output,
+                  outputAssembler,
+                  false,
+                  Math.min(80_000L, remainingUs)
+                )
               );
             }
           }
           boolean steadyEncoderDrain = sent >= Math.max(3, startupFrames);
-          if (outputLiveness.noteDrain(currentTargetFps, steadyEncoderDrain, encodedFrameOutputs)) {
+          boolean scheduledCadenceDrain =
+            !cadenceTransitionCapture && !cadenceDecision.immediate && !explicitSyncFrame;
+          if (
+            outputLiveness.noteDrain(
+              currentTargetFps,
+              steadyEncoderDrain,
+              scheduledCadenceDrain,
+              drainProgress.madeCodecProgress,
+              drainProgress.encodedFrameOutputs,
+              SystemClock.elapsedRealtime()
+            )
+          ) {
             requestImmediateSyncFrame(syncFrameRequested, cadenceScheduler, frameWaitLock);
             System.err.println(
               "ENCODER_LIVENESS state=sync_requested fps_target=" + currentTargetFps +
@@ -957,7 +972,7 @@ public final class TicketRootHardwareH264CaptureMain {
     return value.replace(' ', '_').replace('\n', '_').replace('\r', '_');
   }
 
-  private static int drainEncoder(
+  private static TicketEncoderDrainProgress drainEncoder(
     MediaCodec encoder,
     OutputStream output,
     TicketH264EncoderOutputAssembler outputAssembler,
@@ -966,14 +981,14 @@ public final class TicketRootHardwareH264CaptureMain {
   )
     throws Exception {
     MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
-    int encodedFrameOutputs = 0;
+    TicketEncoderDrainProgress drainProgress = TicketEncoderDrainProgress.empty();
     while (true) {
       int index = encoder.dequeueOutputBuffer(info, timeoutUs);
       if (index == MediaCodec.INFO_TRY_AGAIN_LATER) {
         if (endOfStream) {
           continue;
         }
-        return encodedFrameOutputs;
+        return drainProgress;
       }
       if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED || index == MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED) {
         continue;
@@ -1005,23 +1020,22 @@ public final class TicketRootHardwareH264CaptureMain {
         );
         if (emitted != null) {
           output.write(emitted.payload);
-          if (
-            TicketEncoderDrainProgress.isEncodedFrameOutput(
-              emitted.payload.length,
-              emitted.codecConfig,
-              emitted.keyFrame
-            )
-          ) {
-            encodedFrameOutputs += 1;
-          }
         }
+        drainProgress = drainProgress.plus(
+          TicketEncoderDrainProgress.fromDequeuedOutput(
+            data.length,
+            emitted == null ? 0 : emitted.payload.length,
+            emitted != null && emitted.codecConfig,
+            emitted != null && emitted.keyFrame
+          )
+        );
         if (eos) {
           outputAssembler.reset();
         }
       }
       encoder.releaseOutputBuffer(index, false);
       if (eos) {
-        return encodedFrameOutputs;
+        return drainProgress;
       }
       if (!endOfStream) {
         timeoutUs = 0L;

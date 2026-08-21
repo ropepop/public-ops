@@ -126,21 +126,29 @@ class TicketH264EncoderOutputAssemblerTest {
     val assembler = TicketH264EncoderOutputAssembler()
     latchLengthPrefixed(assembler)
 
-    assertNull(assembler.accept(first, true, true, true))
-    assertNull(assembler.accept(middle, true, false, false))
+    val firstEmitted = assembler.accept(first, true, true, true)
+    val middleEmitted = assembler.accept(middle, true, false, false)
+    assertNull(firstEmitted)
+    assertNull(middleEmitted)
     val emitted = assembler.accept(last, false, false, false)
 
     assertTrue(emitted != null)
     assertArrayEquals(annexB(idr) + aud(), emitted!!.payload)
     assertTrue(emitted.codecConfig)
     assertTrue(emitted.keyFrame)
-    assertTrue(
-      TicketEncoderDrainProgress.isEncodedFrameOutput(
-        emitted.payload.size,
-        emitted.codecConfig,
-        emitted.keyFrame
+    val drainProgress = TicketEncoderDrainProgress
+      .fromDequeuedOutput(first.size, 0, false, false)
+      .plus(TicketEncoderDrainProgress.fromDequeuedOutput(middle.size, 0, false, false))
+      .plus(
+        TicketEncoderDrainProgress.fromDequeuedOutput(
+          last.size,
+          emitted.payload.size,
+          emitted.codecConfig,
+          emitted.keyFrame
+        )
       )
-    )
+    assertTrue(drainProgress.madeCodecProgress)
+    assertEquals(1, drainProgress.encodedFrameOutputs)
     assertEquals(1, countOccurrences(emitted.payload, aud()))
   }
 
