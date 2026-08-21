@@ -57,7 +57,13 @@ class TicketCaptureCadenceSourceTest {
   fun helperWaitsForMediaOutputWhenTheFirstDrainOnlyReturnsCodecConfiguration() {
     assertTrue(helper.contains("int encodedFrameOutputs = drainEncoder"))
     assertTrue(helper.contains("if (encodedFrameOutputs == 0 && sent == 0)"))
-    assertTrue(helper.contains("TicketEncoderDrainProgress.isEncodedFrameOutput(info.size, codecConfig)"))
+    assertTrue(helper.contains("TicketEncoderDrainProgress.isEncodedFrameOutput("))
+    assertTrue(helper.contains("emitted.codecConfig,"))
+    assertTrue(helper.contains("emitted.keyFrame"))
+    assertTrue(helper.contains("TicketH264EncoderOutputAssembler"))
+    assertTrue(helper.contains("MediaCodec.BUFFER_FLAG_PARTIAL_FRAME"))
+    assertTrue(helper.contains("if (eos && data.length == 0)"))
+    assertTrue(helper.contains("outputAssembler.reset()"))
     assertFalse(helper.contains("int drained = drainEncoder"))
   }
 

@@ -36,8 +36,6 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
 public final class TicketRootHardwareH264CaptureMain {
-  private static final byte[] START_CODE = new byte[] { 0, 0, 0, 1 };
-  private static final byte[] ACCESS_UNIT_DELIMITER = new byte[] { 0, 0, 0, 1, 9, 16 };
   private static final int SCREEN_CAPTURE_POLICY_CAPTURE = 1;
   private static final int SCREEN_CAPTURE_MODE_REQUIRE_OPTIMIZED = 1;
   private static final int VISIBILITY_SAMPLE_WIDTH = 12;
@@ -104,6 +102,7 @@ public final class TicketRootHardwareH264CaptureMain {
         : TicketCaptureCadenceScheduler.STATIC_FPS
     );
     Object frameWaitLock = new Object();
+    TicketH264EncoderOutputAssembler outputAssembler = new TicketH264EncoderOutputAssembler();
     TicketCaptureCadenceScheduler cadenceScheduler = new TicketCaptureCadenceScheduler(
       requestedCadenceFps.get(),
       SystemClock.elapsedRealtime()
@@ -323,13 +322,19 @@ public final class TicketRootHardwareH264CaptureMain {
             ? Math.min(80_000L, Math.max(25_000L, frameIntervalMillis * 1_000L))
             : 10_000L;
           encodeStarted = SystemClock.elapsedRealtime();
-          int encodedFrameOutputs = drainEncoder(encoder, output, false, drainTimeoutUs);
+          int encodedFrameOutputs = drainEncoder(encoder, output, outputAssembler, false, drainTimeoutUs);
           if (encodedFrameOutputs == 0 && sent == 0) {
             long remainingFrameBudgetMillis = Math.max(1L, frameIntervalMillis - (SystemClock.elapsedRealtime() - started));
             long startupDrainDeadline = SystemClock.elapsedRealtime() + Math.min(300L, Math.max(80L, remainingFrameBudgetMillis));
             while (encodedFrameOutputs == 0 && SystemClock.elapsedRealtime() < startupDrainDeadline) {
               long remainingUs = Math.max(1L, (startupDrainDeadline - SystemClock.elapsedRealtime()) * 1_000L);
-              encodedFrameOutputs += drainEncoder(encoder, output, false, Math.min(80_000L, remainingUs));
+              encodedFrameOutputs += drainEncoder(
+                encoder,
+                output,
+                outputAssembler,
+                false,
+                Math.min(80_000L, remainingUs)
+              );
             }
           }
           output.flush();
@@ -370,7 +375,8 @@ public final class TicketRootHardwareH264CaptureMain {
         }
       }
       encoder.signalEndOfInputStream();
-      drainEncoder(encoder, output, true, 100_000L);
+      drainEncoder(encoder, output, outputAssembler, true, 100_000L);
+      outputAssembler.reset();
       output.flush();
     } finally {
       if (commandThread != null) {
@@ -942,7 +948,13 @@ public final class TicketRootHardwareH264CaptureMain {
     return value.replace(' ', '_').replace('\n', '_').replace('\r', '_');
   }
 
-  private static int drainEncoder(MediaCodec encoder, OutputStream output, boolean endOfStream, long timeoutUs)
+  private static int drainEncoder(
+    MediaCodec encoder,
+    OutputStream output,
+    TicketH264EncoderOutputAssembler outputAssembler,
+    boolean endOfStream,
+    long timeoutUs
+  )
     throws Exception {
     MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
     int encodedFrameOutputs = 0;
@@ -961,22 +973,43 @@ public final class TicketRootHardwareH264CaptureMain {
         continue;
       }
       ByteBuffer buffer = encoder.getOutputBuffer(index);
+      byte[] data = new byte[0];
       if (buffer != null && info.size > 0) {
         buffer.position(info.offset);
         buffer.limit(info.offset + info.size);
-        byte[] data = new byte[info.size];
+        data = new byte[info.size];
         buffer.get(data);
-        boolean codecConfig = (info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0;
-        boolean keyFrame = (info.flags & MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0;
-        if (codecConfig || keyFrame || info.size > 0) {
-          writeAnnexB(output, data);
-          output.write(ACCESS_UNIT_DELIMITER);
-          if (TicketEncoderDrainProgress.isEncodedFrameOutput(info.size, codecConfig)) {
+      }
+      boolean eos = (info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
+      boolean codecConfig = (info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0;
+      boolean keyFrame = (info.flags & MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0;
+      boolean partialFrame = (info.flags & MediaCodec.BUFFER_FLAG_PARTIAL_FRAME) != 0;
+      if (eos && data.length == 0) {
+        // EOS with no bytes must not turn an unfinished partial access unit into a frame.
+        outputAssembler.reset();
+      } else {
+        TicketH264EncoderOutputAssembler.EmittedAccessUnit emitted = outputAssembler.accept(
+          data,
+          partialFrame,
+          codecConfig,
+          keyFrame
+        );
+        if (emitted != null) {
+          output.write(emitted.payload);
+          if (
+            TicketEncoderDrainProgress.isEncodedFrameOutput(
+              emitted.payload.length,
+              emitted.codecConfig,
+              emitted.keyFrame
+            )
+          ) {
             encodedFrameOutputs += 1;
           }
         }
+        if (eos) {
+          outputAssembler.reset();
+        }
       }
-      boolean eos = (info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
       encoder.releaseOutputBuffer(index, false);
       if (eos) {
         return encodedFrameOutputs;
@@ -985,41 +1018,6 @@ public final class TicketRootHardwareH264CaptureMain {
         timeoutUs = 0L;
       }
     }
-  }
-
-  private static void writeAnnexB(OutputStream output, byte[] data) throws Exception {
-    if (data.length == 0) {
-      return;
-    }
-    if (startsWithStartCode(data)) {
-      output.write(data);
-      return;
-    }
-    int offset = 0;
-    boolean converted = false;
-    while (offset + 4 <= data.length) {
-      int length = ByteBuffer.wrap(data, offset, 4).getInt();
-      offset += 4;
-      if (length <= 0 || offset + length > data.length) {
-        converted = false;
-        break;
-      }
-      output.write(START_CODE);
-      output.write(data, offset, length);
-      offset += length;
-      converted = true;
-    }
-    if (!converted || offset != data.length) {
-      output.write(START_CODE);
-      output.write(data);
-    }
-  }
-
-  private static boolean startsWithStartCode(byte[] data) {
-    return data.length >= 4 &&
-      data[0] == 0 &&
-      data[1] == 0 &&
-      ((data[2] == 1) || (data[2] == 0 && data[3] == 1));
   }
 
   private static int intArg(String[] args, String name, int fallback) {

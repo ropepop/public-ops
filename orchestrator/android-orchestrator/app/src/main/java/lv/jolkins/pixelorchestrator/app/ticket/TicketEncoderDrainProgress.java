@@ -5,7 +5,7 @@ final class TicketEncoderDrainProgress {
   private TicketEncoderDrainProgress() {
   }
 
-  static boolean isEncodedFrameOutput(int size, boolean codecConfig) {
-    return size > 0 && !codecConfig;
+  static boolean isEncodedFrameOutput(int size, boolean codecConfig, boolean keyFrame) {
+    return size > 0 && (!codecConfig || keyFrame);
   }
 }
