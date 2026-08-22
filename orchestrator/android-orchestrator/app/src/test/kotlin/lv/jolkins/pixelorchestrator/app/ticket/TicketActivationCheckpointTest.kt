@@ -163,10 +163,25 @@ class TicketSliderGestureContractTest {
       displayHeight = 2424
     )
 
-    assertEquals(TicketViviGraphicBounds(left = 45, top = 1543, right = 1035, bottom = 1654), result)
+    assertEquals(TicketViviGraphicBounds(left = 45, top = 1490, right = 1035, bottom = 1707), result)
     val contract = ticketSliderGestureContract(requireNotNull(result))
-    assertEquals(100, contract.startX)
-    assertEquals(980, contract.endX)
+    assertEquals(153, contract.startX)
+    assertEquals(927, contract.endX)
+    assertEquals(1598, (result.top + result.bottom) / 2)
+  }
+
+  @Test
+  fun semanticRowHeightCannotChangeTheVisuallyProvedHorizontalTravel() {
+    val visual = TicketViviGraphicBounds(left = 45, top = 1497, right = 1035, bottom = 1714)
+    val tallSemantic = TicketViviGraphicBounds(left = 362, top = 1543, right = 718, bottom = 1654)
+    val shortSemantic = TicketViviGraphicBounds(left = 396, top = 1568, right = 684, bottom = 1629)
+
+    val tall = requireNotNull(ticketSliderGestureBoundsAfterVisualProof(tallSemantic, visual, 1080, 2424))
+    val short = requireNotNull(ticketSliderGestureBoundsAfterVisualProof(shortSemantic, visual, 1080, 2424))
+
+    assertEquals(ticketSliderGestureContract(tall), ticketSliderGestureContract(short))
+    assertEquals(1598, (tall.top + tall.bottom) / 2)
+    assertEquals(1598, (short.top + short.bottom) / 2)
   }
 
   @Test

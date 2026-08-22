@@ -126,9 +126,11 @@ internal fun ticketSliderGestureContract(
 
 /**
  * A rooted visual probe confirms that the current frame still contains the registration
- * control and its full horizontal travel, while the accessibility hierarchy supplies the
- * precise slider row. The visual classifier may conservatively include surrounding ticket-card
- * height, so it must never determine the gesture Y position or thumb radius by itself.
+ * control and its full horizontal travel. Its dark-thumb check makes the visual registration
+ * band's height a proven symmetric horizontal-inset proxy; the accessibility hierarchy supplies
+ * the precise slider-row center. Preserve that visual height while translating the rectangle
+ * onto the semantic center, so split Flutter text nodes cannot move the gesture above the real
+ * control or shrink its horizontal travel.
  */
 internal fun ticketSliderGestureBoundsAfterVisualProof(
   hierarchyBounds: TicketViviGraphicBounds,
@@ -162,11 +164,14 @@ internal fun ticketSliderGestureBoundsAfterVisualProof(
   if (hierarchyCenterY !in visualBounds.top..visualBounds.bottom && verticalOverlap < requiredVerticalOverlap) {
     return null
   }
+  val translatedTop = hierarchyCenterY - visualBounds.height / 2
+  val translatedBottom = translatedTop + visualBounds.height
+  if (translatedTop < 0 || translatedBottom > displayHeight) return null
   return TicketViviGraphicBounds(
     left = visualBounds.left,
-    top = hierarchyBounds.top,
+    top = translatedTop,
     right = visualBounds.right,
-    bottom = hierarchyBounds.bottom
+    bottom = translatedBottom
   )
 }
 

@@ -220,10 +220,10 @@ class TicketViviPageEnforcerTest {
       displayWidth = 1080,
       displayHeight = 2424
     )
-    assertEquals(TicketViviGraphicBounds(left = 45, top = 1543, right = 1035, bottom = 1654), gesture)
+    assertEquals(TicketViviGraphicBounds(left = 45, top = 1490, right = 1035, bottom = 1707), gesture)
     val contract = ticketSliderGestureContract(requireNotNull(gesture))
-    assertEquals(100, contract.startX)
-    assertEquals(980, contract.endX)
+    assertEquals(153, contract.startX)
+    assertEquals(927, contract.endX)
     assertEquals(1598, (gesture.top + gesture.bottom) / 2)
   }
 
