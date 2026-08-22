@@ -1775,7 +1775,8 @@ class TicketStreamService : Service() {
       controlId = cleanControlId,
       initialProgress = 0,
       activationAttemptId = cleanAttemptId,
-      activationCommandId = commandId
+      activationCommandId = commandId,
+      prevalidatedUnactivatedHierarchy = currentHierarchy
     )
     if (!started.ok) {
       if (started.reason == "accessibility_gesture_start_failed") {
@@ -1836,7 +1837,8 @@ class TicketStreamService : Service() {
     controlId: String,
     initialProgress: Int,
     activationAttemptId: String = "",
-    activationCommandId: String = ""
+    activationCommandId: String = "",
+    prevalidatedUnactivatedHierarchy: String = ""
   ): TicketSpacetimeCommandResult {
     val cleanRevision = interactionRevision.trim()
     val cleanControlId = controlId.trim()
@@ -1868,11 +1870,19 @@ class TicketStreamService : Service() {
         SystemClock.elapsedRealtime() - proof.provedAtUptimeMillis in
           0L..TICKET_SLIDER_TRANSIENT_PROOF_MAX_AGE_MILLIS
     }
-    val observation = observeAccessibilityViviState("ticket_slider_start")
-    val hierarchy = observation.hierarchy.orEmpty()
+    val callerProvedHierarchy = prevalidatedUnactivatedHierarchy.trim().takeIf { hierarchy ->
+      TicketViviPageEnforcer.isUnactivatedRegistrationDetail(hierarchy)
+    }
+    val observation = if (callerProvedHierarchy == null) {
+      observeAccessibilityViviState("ticket_slider_start")
+    } else {
+      null
+    }
+    val hierarchy = callerProvedHierarchy ?: observation?.hierarchy.orEmpty()
+    val observationState = observation?.state ?: TicketViviRecoveryState.TICKET_DETAIL
     val hierarchyUnavailable = hierarchy.isBlank()
     val conflictingObservation = !hierarchyUnavailable && (
-      observation.state != TicketViviRecoveryState.TICKET_DETAIL ||
+      observationState != TicketViviRecoveryState.TICKET_DETAIL ||
         !TicketViviPageEnforcer.isUnactivatedRegistrationDetail(hierarchy)
       )
     // A fresh, exact-revision proof is authoritative for this reset generation. The
@@ -1881,7 +1891,7 @@ class TicketStreamService : Service() {
     // mismatch; the proof is still bound to the same stream epoch, frame, revision, and age.
     val trustedCachedProof = reusedProof != null && (hierarchyUnavailable || conflictingObservation)
     if ((!trustedCachedProof && conflictingObservation) || (hierarchyUnavailable && reusedProof == null)) {
-      recordTicketEvent("ticket_slider_start_rejected", "reason=unactivated_detail_unproved state=${observation.state.name}")
+      recordTicketEvent("ticket_slider_start_rejected", "reason=unactivated_detail_unproved state=${observationState.name}")
       return TicketSpacetimeCommandResult(false, "unactivated_detail_unproved", ticketSpacetimeStreamState())
     }
     val semanticBounds = hierarchy.takeIf { it.isNotBlank() }

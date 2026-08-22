@@ -1770,6 +1770,12 @@ class TicketStreamServiceSourceTest {
     assertTrue(start.contains("proof.provedAtUptimeMillis > 0L"))
     assertTrue(start.contains("proof.interactionRevision == cleanRevision"))
     assertTrue(start.contains("TICKET_SLIDER_TRANSIENT_PROOF_MAX_AGE_MILLIS"))
+    assertTrue(start.contains("prevalidatedUnactivatedHierarchy"))
+    assertTrue(start.contains("val callerProvedHierarchy"))
+    assertTrue(
+      start.indexOf("val callerProvedHierarchy") <
+        start.indexOf("observeAccessibilityViviState(\"ticket_slider_start\")")
+    )
     assertTrue(start.contains("val hierarchyUnavailable = hierarchy.isBlank()"))
     assertTrue(start.contains("val conflictingObservation = !hierarchyUnavailable"))
     assertTrue(start.contains("val trustedCachedProof = reusedProof != null"))
@@ -1842,6 +1848,15 @@ class TicketStreamServiceSourceTest {
     assertTrue(command.contains("ticketActivationRevision(commandId, cleanRevision, cleanAttemptId)"))
     assertTrue(command.contains("activationRevision = deterministicActivationRevision"))
     assertTrue(command.contains("activationAttemptId = cleanAttemptId"))
+    assertTrue(command.contains("prevalidatedUnactivatedHierarchy = currentHierarchy"))
+    assertTrue(
+      command.indexOf("val currentObservation = observeRootViviStateForWake(") <
+        command.indexOf("prevalidatedUnactivatedHierarchy = currentHierarchy")
+    )
+    assertTrue(
+      command.indexOf("if (screen != TicketActivationRecoveryScreen.UNUSED)") <
+        command.indexOf("prevalidatedUnactivatedHierarchy = currentHierarchy")
+    )
     val publishCall = cycle.indexOf("publishInstantTicketSliderApplication(")
     val deferred = cycle.indexOf("if (!published)", publishCall)
     val acknowledge = cycle.indexOf("client.ack(", deferred)
