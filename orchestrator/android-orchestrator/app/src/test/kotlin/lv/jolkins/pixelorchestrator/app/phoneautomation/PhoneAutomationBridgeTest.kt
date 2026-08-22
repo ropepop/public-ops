@@ -1,6 +1,7 @@
 package lv.jolkins.pixelorchestrator.app.phoneautomation
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
@@ -53,6 +54,35 @@ class PhoneAutomationBridgeTest {
     runCurrent()
 
     assertTrue(pending.await())
+    PhoneAutomationServiceBridge.unbindAccessibilityService(host)
+  }
+
+  @Test
+  fun ticketSliderStartDistinguishesAcceptedRejectedAndUnknownResults() = runTest {
+    PhoneAutomationServiceBridge.resetForTests()
+    assertEquals(
+      TicketSliderGestureStartResult.REJECTED,
+      PhoneAutomationServiceBridge.startTicketSliderGesture(10, 20, 10L)
+    )
+
+    val host = FakeAccessibilityHost()
+    PhoneAutomationServiceBridge.bindAccessibilityService(host)
+    host.ticketSliderStartResult = true
+    assertEquals(
+      TicketSliderGestureStartResult.ACCEPTED,
+      PhoneAutomationServiceBridge.startTicketSliderGesture(10, 20, 10L)
+    )
+    host.ticketSliderStartResult = false
+    assertEquals(
+      TicketSliderGestureStartResult.REJECTED,
+      PhoneAutomationServiceBridge.startTicketSliderGesture(10, 20, 10L)
+    )
+    host.ticketSliderStartNeverReturns = true
+    assertEquals(
+      TicketSliderGestureStartResult.UNKNOWN,
+      PhoneAutomationServiceBridge.startTicketSliderGesture(10, 20, 10L)
+    )
+    assertEquals(3, host.ticketSliderStartCalls)
     PhoneAutomationServiceBridge.unbindAccessibilityService(host)
   }
 
@@ -698,6 +728,9 @@ private class FakeAccessibilityHost : PhoneAutomationAccessibilityHost {
   var restoreControlCodeKeyboardModeResult = true
   var backResult = false
   var backCalls = 0
+  var ticketSliderStartResult = false
+  var ticketSliderStartNeverReturns = false
+  var ticketSliderStartCalls = 0
 
   override fun syncBlackoutOverlayVisibility(visible: Boolean): Boolean {
     syncedVisibility += visible
@@ -785,6 +818,16 @@ private class FakeAccessibilityHost : PhoneAutomationAccessibilityHost {
     yRatio: Double,
     timeoutMillis: Long
   ): Boolean = false
+
+  override suspend fun startTicketSliderGesture(
+    startX: Int,
+    startY: Int,
+    timeoutMillis: Long
+  ): Boolean {
+    ticketSliderStartCalls += 1
+    if (ticketSliderStartNeverReturns) awaitCancellation()
+    return ticketSliderStartResult
+  }
 
   override suspend fun performBack(): Boolean {
     backCalls += 1

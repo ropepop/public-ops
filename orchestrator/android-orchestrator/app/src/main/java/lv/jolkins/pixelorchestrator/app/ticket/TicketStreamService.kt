@@ -48,6 +48,7 @@ import lv.jolkins.pixelorchestrator.app.MainActivity
 import lv.jolkins.pixelorchestrator.app.SupervisorService
 import lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationPreferencesStore
 import lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationServiceBridge
+import lv.jolkins.pixelorchestrator.app.phoneautomation.TicketSliderGestureStartResult
 import lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationVisibleNode
 import lv.jolkins.pixelorchestrator.app.phoneautomation.PhonePortraitLock
 import lv.jolkins.pixelorchestrator.app.phoneautomation.ScreenBrightnessControl
@@ -1956,12 +1957,24 @@ class TicketStreamService : Service() {
     } else {
       null
     }
-    val started = PhoneAutomationServiceBridge.startTicketSliderGesture(
+    val startResult = PhoneAutomationServiceBridge.startTicketSliderGesture(
       startX = startX,
       startY = startY,
       timeoutMillis = TICKET_SLIDER_GESTURE_TIMEOUT_MILLIS
     )
-    if (!started) {
+    if (startResult == TicketSliderGestureStartResult.UNKNOWN) {
+      dispatchingCheckpoint?.let { checkpoint ->
+        ticketActivationCheckpointStore.recordNeedsAttention(checkpoint)
+      }
+      PhoneAutomationServiceBridge.logTicketSliderDiagnostic("start_result accepted=unknown")
+      recordTicketEvent("ticket_slider_start_unknown", "reason=accessibility_gesture_start_unknown")
+      return TicketSpacetimeCommandResult(
+        false,
+        "accessibility_gesture_start_unknown",
+        ticketSpacetimeStreamState()
+      )
+    }
+    if (startResult == TicketSliderGestureStartResult.REJECTED) {
       dispatchingCheckpoint?.let { checkpoint ->
         recordTicketActivationFreshProof(
           checkpoint.commandId,

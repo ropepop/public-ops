@@ -1835,6 +1835,9 @@ class TicketStreamServiceSourceTest {
     assertTrue(
       start.indexOf("recordTicketActivationFreshProof(", stroke) > stroke
     )
+    assertTrue(start.contains("TicketSliderGestureStartResult.UNKNOWN"))
+    assertTrue(start.contains("ticketActivationCheckpointStore.recordNeedsAttention(checkpoint)"))
+    assertTrue(start.contains("accessibility_gesture_start_unknown"))
   }
 
   @Test

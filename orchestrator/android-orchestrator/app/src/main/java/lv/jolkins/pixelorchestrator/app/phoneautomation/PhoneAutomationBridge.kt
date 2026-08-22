@@ -70,6 +70,12 @@ sealed interface PhoneAutomationBlackoutOverlayEvent {
   ) : PhoneAutomationBlackoutOverlayEvent
 }
 
+enum class TicketSliderGestureStartResult {
+  ACCEPTED,
+  REJECTED,
+  UNKNOWN
+}
+
 data class PhoneAutomationNonTouchInputEvent(
   val reason: String,
   val observedAtUptimeMillis: Long,
@@ -603,11 +609,20 @@ object PhoneAutomationServiceBridge {
     } ?: false
   }
 
-  suspend fun startTicketSliderGesture(startX: Int, startY: Int, timeoutMillis: Long): Boolean {
-    val service = accessibilityService.value ?: return false
-    return withTimeoutOrNull(timeoutMillis.accessibilityCallTimeoutMillis()) {
+  suspend fun startTicketSliderGesture(
+    startX: Int,
+    startY: Int,
+    timeoutMillis: Long
+  ): TicketSliderGestureStartResult {
+    val service = accessibilityService.value ?: return TicketSliderGestureStartResult.REJECTED
+    val accepted = withTimeoutOrNull(timeoutMillis.accessibilityCallTimeoutMillis()) {
       service.startTicketSliderGesture(startX, startY, timeoutMillis)
-    } ?: false
+    }
+    return when (accepted) {
+      true -> TicketSliderGestureStartResult.ACCEPTED
+      false -> TicketSliderGestureStartResult.REJECTED
+      null -> TicketSliderGestureStartResult.UNKNOWN
+    }
   }
 
   suspend fun continueTicketSliderGesture(
