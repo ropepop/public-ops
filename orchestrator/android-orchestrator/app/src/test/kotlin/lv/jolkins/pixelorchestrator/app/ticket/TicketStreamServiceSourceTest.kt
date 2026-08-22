@@ -1863,12 +1863,13 @@ class TicketStreamServiceSourceTest {
     val barrier = cycle.indexOf(
       "command.commandType == \"slider_control_start\" &&\n          result.ok &&\n          result.sliderApplication == null"
     )
-    val publication = cycle.indexOf("processTicketSliderInteraction(config, client)", barrier)
+    val publication = cycle.indexOf("processTicketSliderInteraction(config, client, interaction)", barrier)
     val acknowledgement = cycle.indexOf("client.ack(", publication)
     assertTrue(barrier >= 0)
     assertTrue(publication > barrier)
     assertTrue(acknowledgement > publication)
-    assertTrue(cycle.contains("ticketInteractionHasUnappliedInput(client.ticketInteraction(config))"))
+    assertTrue(cycle.contains("val interaction = client.ticketInteraction(config)"))
+    assertTrue(cycle.contains("interaction != null && ticketInteractionHasUnappliedInput(interaction)"))
     assertTrue(cycle.contains("if (!published) {\n            deferredCommand = true\n            break\n          }"))
 
     val start = body(
@@ -2031,15 +2032,21 @@ class TicketStreamServiceSourceTest {
       "internal suspend fun refreshUnactivatedTicketRegistrationProofForCurrentStream",
       "internal fun ticketStreamEpoch"
     )
-    assertTrue(cycle.contains("val sliderProofFollowUp = refreshStaleTicketRegistrationProof(config, client)"))
+    val maintenance = cycle
+      .substringAfter("val interactionMaintenance = interactionMaintenanceState.plan(")
+      .substringBefore("val startOwnedByControlCode")
+    assertTrue(maintenance.contains("if (interactionMaintenance.refreshRegistrationProof)"))
+    assertTrue(maintenance.contains("val proofMaintenance = refreshStaleTicketRegistrationProof(config, client, interaction)"))
+    assertTrue(maintenance.contains("sliderProofFollowUp = proofMaintenance.followUp"))
     assertTrue(
-      cycle.indexOf("val sliderProofFollowUp") <
-        cycle.indexOf("val sliderFollowUp = processTicketSliderInteraction(config, client)")
+      maintenance.indexOf("sliderFollowUp = processTicketSliderInteraction") <
+        maintenance.indexOf("refreshStaleTicketRegistrationProof(config, client, interaction)")
     )
     assertTrue(refresh.contains("ticketRegistrationProofRequiresRefresh("))
     assertTrue(refresh.contains("publishStaleTicketRegistrationProofNeedsAttention("))
-    assertTrue(refresh.contains("if (liveEpoch <= 0L || liveSequence <= 0L) return false"))
     assertTrue(refresh.contains("publishTicketRegistrationProof(config, client, revision)"))
+    assertTrue(refresh.contains("completed = false"))
+    assertTrue(refresh.contains("completed = published"))
     assertTrue(refresh.contains("status != \"unactivated_ready\""))
     assertTrue(refresh.contains("interactionRevision != interactionRevision"))
     assertTrue(serviceRefresh.contains("observeTicketDetailForWakeWithRoot("))
@@ -2047,6 +2054,75 @@ class TicketStreamServiceSourceTest {
     assertTrue(serviceRefresh.contains("finalSliderBounds"))
     assertTrue(serviceRefresh.contains("rememberTicketRegistrationProof("))
     assertTrue(serviceRefresh.contains("stream_epoch_slider_proof_refresh"))
+  }
+
+  @Test
+  fun interactionMaintenanceIsLocallyGatedAndReusesOneSnapshotAfterCommands() {
+    val connection = body(
+      spacetimeWorker,
+      "private fun onSpacetimeClientConnected",
+      "private suspend fun runCycle"
+    )
+    val cycle = body(
+      spacetimeWorker,
+      "private suspend fun runCycle",
+      "private suspend fun ensurePendingTicketActivationSchedule"
+    )
+    val maintenance = cycle
+      .substringAfter("val interactionMaintenance = interactionMaintenanceState.plan(")
+      .substringBefore("val startOwnedByControlCode")
+    val sliderPublication = body(
+      spacetimeWorker,
+      "private suspend fun processTicketSliderInteraction",
+      "private suspend fun refreshStaleTicketRegistrationProof"
+    )
+    val proofRefresh = body(
+      spacetimeWorker,
+      "private suspend fun refreshStaleTicketRegistrationProof",
+      "private suspend fun publishStaleTicketRegistrationProofNeedsAttention"
+    )
+    val pendingSliderState = body(
+      service,
+      "internal fun ticketSpacetimeSliderApplicationPending",
+      "internal fun takeTicketRegistrationProof"
+    )
+
+    assertTrue(connection.contains("interactionMaintenanceState.onClientConnected()"))
+    assertTrue(cycle.indexOf("for (scannedCommand in commands)") < cycle.indexOf("val interactionMaintenance"))
+    assertTrue(cycle.indexOf("service.handleTicketSpacetimeCommand(command)") < cycle.indexOf("val interactionMaintenance"))
+    assertTrue(cycle.contains("ticketSpacetimeCommandInvalidatesInteractionMaintenance(command.commandType)"))
+    assertTrue(cycle.contains("interactionMaintenanceState.invalidateRegistrationProofCheck()"))
+    assertTrue(maintenance.contains("streamEpoch = service.ticketStreamEpoch()"))
+    assertTrue(maintenance.contains("streamFrameSequence = service.ticketFrameSequence()"))
+    assertTrue(maintenance.contains("sliderActive = service.ticketSpacetimeSliderActive()"))
+    assertTrue(maintenance.contains("sliderApplicationPending = service.ticketSpacetimeSliderApplicationPending()"))
+    assertTrue(maintenance.contains("if (interactionMaintenance.interactionQueryRequired)"))
+    assertEquals(1, Regex("client\\.ticketInteraction\\(config\\)").findAll(maintenance).count())
+    assertTrue(maintenance.contains("recordMaintenanceResult("))
+    assertTrue(maintenance.contains("interactionSnapshotAvailable = interaction != null"))
+    assertTrue(maintenance.contains("registrationProofCompleted = registrationProofCompleted"))
+    assertTrue(maintenance.contains("refreshStaleTicketRegistrationProof(config, client, interaction)"))
+    assertTrue(maintenance.contains("processTicketSliderInteraction(config, client, interaction)"))
+    assertTrue(maintenance.contains("if (interactionMaintenance.publishSliderApplication)"))
+    assertTrue(maintenance.contains("if (sliderFollowUp)"))
+    assertTrue(maintenance.contains("interactionMaintenanceState.invalidateRegistrationProofCheck()"))
+    assertTrue(maintenance.contains("if (!sliderFollowUp && interactionMaintenance.inspectRegistrationProof)"))
+    assertTrue(
+      maintenance.indexOf("processTicketSliderInteraction(config, client, interaction)") <
+        maintenance.indexOf("refreshStaleTicketRegistrationProof(config, client, interaction)")
+    )
+    assertTrue(
+      maintenance.indexOf("refreshStaleTicketRegistrationProof(config, client, interaction)") <
+        maintenance.indexOf("recordMaintenanceResult(")
+    )
+    assertTrue(
+      maintenance.indexOf("processTicketSliderInteraction(config, client, interaction)") <
+        maintenance.indexOf("recordMaintenanceResult(")
+    )
+    assertFalse(sliderPublication.contains("client.ticketInteraction(config)"))
+    assertFalse(proofRefresh.contains("client.ticketInteraction(config)"))
+    assertTrue(pendingSliderState.contains("synchronized(ticketSliderStateLock)"))
+    assertTrue(pendingSliderState.contains("pendingTicketSliderApplication != null"))
   }
 
   @Test
@@ -2224,6 +2300,7 @@ class TicketStreamServiceSourceTest {
     val commandLoop = cycle.indexOf("for (scannedCommand in commands)")
 
     assertTrue(spacetimeWorker.contains("val terminal: Boolean = true"))
+    assertTrue(measuredCommands.contains("commandType == \"keyframe\""))
     assertTrue(measuredCommands.contains("commandType == \"force_ticket_reselect\""))
     assertTrue(reselectCommandPolicy.contains("commandType == \"generate_control_code\""))
     assertTrue(reselectCommandPolicy.contains("commandType == \"control_code_browser_capture\""))

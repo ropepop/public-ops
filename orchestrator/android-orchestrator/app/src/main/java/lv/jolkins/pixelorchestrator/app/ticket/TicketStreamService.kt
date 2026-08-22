@@ -1430,6 +1430,12 @@ class TicketStreamService : Service() {
     return activeTicketSliderGesture != null
   }
 
+  internal fun ticketSpacetimeSliderApplicationPending(): Boolean {
+    return synchronized(ticketSliderStateLock) {
+      pendingTicketSliderApplication != null
+    }
+  }
+
   internal fun takeTicketRegistrationProof(): TicketRegistrationProof? {
     val proof = lastTicketRegistrationProof
     lastTicketRegistrationProof = null
