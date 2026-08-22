@@ -1787,6 +1787,57 @@ class TicketStreamServiceSourceTest {
   }
 
   @Test
+  fun ticketSliderWaitsForAccessibilityToReturnAfterRootedProofBeforeStartingAStroke() {
+    val start = body(
+      service,
+      "private suspend fun startTicketSliderInteraction",
+      "internal suspend fun applyTicketSliderInteraction"
+    )
+    val proof = start.indexOf("if (bounds == null)")
+    val reconnect = start.indexOf("PhoneAutomationServiceBridge.awaitAccessibilityConnection(")
+    val stroke = start.indexOf("PhoneAutomationServiceBridge.startTicketSliderGesture(")
+
+    assertTrue(service.contains("TICKET_SLIDER_ACCESSIBILITY_RECONNECT_TIMEOUT_MILLIS = 5_000L"))
+    assertTrue(reconnect > proof)
+    assertTrue(stroke > reconnect)
+    assertTrue(start.contains("accessibility_service_unavailable_after_proof"))
+    assertEquals(
+      stroke,
+      start.lastIndexOf("PhoneAutomationServiceBridge.startTicketSliderGesture(")
+    )
+  }
+
+  @Test
+  fun ticketActivationMarksDispatchAfterReconnectAndBeforeTheSingleStroke() {
+    val activation = body(
+      service,
+      "private suspend fun handleInstantTicketSliderActivation",
+      "private suspend fun startTicketSliderInteraction"
+    )
+    val start = body(
+      service,
+      "private suspend fun startTicketSliderInteraction",
+      "internal suspend fun applyTicketSliderInteraction"
+    )
+    val fresh = activation.indexOf("checkpoint ?: recordTicketActivationFreshProof(")
+    val startInteraction = activation.indexOf("val started = startTicketSliderInteraction(")
+    val reconnect = start.indexOf("PhoneAutomationServiceBridge.awaitAccessibilityConnection(")
+    val unavailable = start.indexOf("accessibility_service_unavailable_after_proof")
+    val stroke = start.indexOf("PhoneAutomationServiceBridge.startTicketSliderGesture(")
+    val dispatching = start.indexOf("recordTicketActivationDispatching(checkpoint)")
+
+    assertTrue(fresh >= 0)
+    assertTrue(startInteraction > fresh)
+    assertFalse(activation.contains("recordTicketActivationDispatching("))
+    assertTrue(unavailable > reconnect)
+    assertTrue(dispatching > unavailable)
+    assertTrue(stroke > dispatching)
+    assertTrue(
+      start.indexOf("recordTicketActivationFreshProof(", stroke) > stroke
+    )
+  }
+
+  @Test
   fun browserResetAndActivateRemainsPhoneOwnedThroughActivatedProof() {
     val command = body(
       service,

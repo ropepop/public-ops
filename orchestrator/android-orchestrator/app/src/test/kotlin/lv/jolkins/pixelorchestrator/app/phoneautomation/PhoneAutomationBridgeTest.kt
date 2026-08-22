@@ -39,6 +39,24 @@ class PhoneAutomationBridgeTest {
   }
 
   @Test
+  fun accessibilityConnectionWaitsForATransientServiceRebind() = runTest {
+    PhoneAutomationServiceBridge.resetForTests()
+    val host = FakeAccessibilityHost()
+    val pending = async {
+      PhoneAutomationServiceBridge.awaitAccessibilityConnection(timeoutMillis = 5_000L)
+    }
+
+    runCurrent()
+    assertFalse(pending.isCompleted)
+
+    PhoneAutomationServiceBridge.bindAccessibilityService(host)
+    runCurrent()
+
+    assertTrue(pending.await())
+    PhoneAutomationServiceBridge.unbindAccessibilityService(host)
+  }
+
+  @Test
   fun touchEventsArePublishedAndUpdateSharedState() = runTest {
     PhoneAutomationServiceBridge.resetForTests()
     val observedEvents = mutableListOf<PhoneAutomationTouchEvent>()

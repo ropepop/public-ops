@@ -1765,11 +1765,10 @@ class TicketStreamService : Service() {
       checkpoint?.let { ticketActivationCheckpointStore.recordNeedsAttention(it) }
       return TicketSpacetimeCommandResult(false, "ticket_activation_screen_ambiguous", ticketSpacetimeStreamState())
     }
-    val freshCheckpoint = checkpoint ?: recordTicketActivationFreshProof(commandId, cleanRevision, cleanAttemptId)
+    checkpoint ?: recordTicketActivationFreshProof(commandId, cleanRevision, cleanAttemptId)
     // Both menu activation paths use one full-track accessibility gesture. The server payload
     // still records the terminal input, but the phone starts at the thumb and releases once at
     // the usable right edge; it never chases an already-complete progress value first.
-    recordTicketActivationDispatching(freshCheckpoint)
     val started = startTicketSliderInteraction(
       interactionRevision = cleanRevision,
       controlId = cleanControlId,
@@ -1779,9 +1778,6 @@ class TicketStreamService : Service() {
       prevalidatedUnactivatedHierarchy = currentHierarchy
     )
     if (!started.ok) {
-      if (started.reason == "accessibility_gesture_start_failed") {
-        recordTicketActivationFreshProof(commandId, cleanRevision, cleanAttemptId)
-      }
       return started
     }
     val application = applyTicketSliderInteraction(
@@ -1926,29 +1922,59 @@ class TicketStreamService : Service() {
       recordTicketEvent("ticket_slider_start_rejected", "reason=slider_visual_unproved")
       return TicketSpacetimeCommandResult(false, "slider_visual_unproved", ticketSpacetimeStreamState())
     }
+    // Rooted UiAutomator proof can briefly suppress Android accessibility services while it
+    // owns the hierarchy connection. Do not turn that normal handoff into a failed admitted
+    // activation: wait only for the already-enabled service to reconnect, then dispatch the
+    // same single physical stroke. This does not retry a gesture because no stroke exists yet.
+    val accessibilityReady = PhoneAutomationServiceBridge.awaitAccessibilityConnection(
+      TICKET_SLIDER_ACCESSIBILITY_RECONNECT_TIMEOUT_MILLIS
+    )
+    if (!accessibilityReady) {
+      PhoneAutomationServiceBridge.logTicketSliderDiagnostic(
+        "start_result accessibility_ready=false"
+      )
+      recordTicketEvent(
+        "ticket_slider_start_rejected",
+        "reason=accessibility_service_unavailable_after_proof"
+      )
+      return TicketSpacetimeCommandResult(
+        false,
+        "accessibility_service_unavailable_after_proof",
+        ticketSpacetimeStreamState()
+      )
+    }
     val gestureContract = ticketSliderGestureContract(bounds)
     val startX = gestureContract.startX.coerceIn(bounds.left, (bounds.right - 1).coerceAtLeast(bounds.left))
     val startY = ((bounds.top + bounds.bottom) / 2)
     PhoneAutomationServiceBridge.logTicketSliderDiagnostic(
       "start_geometry bounds=${bounds.left},${bounds.top},${bounds.right},${bounds.bottom} semantic=${semanticBounds?.let { "${it.left},${it.top},${it.right},${it.bottom}" } ?: "none"} start=$startX,$startY end=${gestureContract.endX} duration_ms=${gestureContract.durationMillis} display=${resources.displayMetrics.widthPixels}x${resources.displayMetrics.heightPixels} reused=${reusedProof != null} trusted_cached=$trustedCachedProof"
     )
+    val dispatchingCheckpoint = if (cleanCommandId.isNotBlank() && cleanAttemptId.isNotBlank()) {
+      val checkpoint = ticketActivationCheckpoint(cleanCommandId, cleanRevision, cleanAttemptId)
+        ?: recordTicketActivationFreshProof(cleanCommandId, cleanRevision, cleanAttemptId)
+      recordTicketActivationDispatching(checkpoint)
+    } else {
+      null
+    }
     val started = PhoneAutomationServiceBridge.startTicketSliderGesture(
       startX = startX,
       startY = startY,
       timeoutMillis = TICKET_SLIDER_GESTURE_TIMEOUT_MILLIS
     )
     if (!started) {
+      dispatchingCheckpoint?.let { checkpoint ->
+        recordTicketActivationFreshProof(
+          checkpoint.commandId,
+          checkpoint.interactionRevision,
+          checkpoint.activationAttemptId
+        )
+      }
       PhoneAutomationServiceBridge.logTicketSliderDiagnostic("start_result accepted=false")
       recordTicketEvent("ticket_slider_start_failed", "reason=accessibility_gesture_start_failed")
       return TicketSpacetimeCommandResult(false, "accessibility_gesture_start_failed", ticketSpacetimeStreamState())
     }
     PhoneAutomationServiceBridge.logTicketSliderDiagnostic("start_result accepted=true")
     beginTicketSliderCaptureBurst("ticket_slider_stroke_started")
-    if (cleanCommandId.isNotBlank() && cleanAttemptId.isNotBlank()) {
-      val checkpoint = ticketActivationCheckpoint(cleanCommandId, cleanRevision, cleanAttemptId)
-        ?: recordTicketActivationFreshProof(cleanCommandId, cleanRevision, cleanAttemptId)
-      recordTicketActivationDispatching(checkpoint)
-    }
     synchronized(ticketSliderStateLock) {
       activeTicketSliderGesture = ActiveTicketSliderGesture(
         activationCommandId = cleanCommandId,
@@ -14002,6 +14028,7 @@ class TicketStreamService : Service() {
     private const val TICKET_SLIDER_TRANSIENT_PROOF_MAX_AGE_MILLIS = 15_000L
     private const val MAX_INSTANT_SLIDER_RESULTS = 8
     private const val NON_TOUCH_INPUT_SUPPRESSION_MILLIS = 4_000L
+    private const val TICKET_SLIDER_ACCESSIBILITY_RECONNECT_TIMEOUT_MILLIS = 5_000L
     private const val TICKET_SLIDER_GESTURE_TIMEOUT_MILLIS = 1_500L
     private const val TICKET_SLIDER_COMPLETION_DURATION_MILLIS = 800L
     // ViVi commits the registration before its Flutter accessibility tree finishes replacing
