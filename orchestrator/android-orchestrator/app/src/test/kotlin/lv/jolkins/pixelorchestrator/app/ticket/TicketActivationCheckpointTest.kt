@@ -152,8 +152,8 @@ class TicketSliderGestureContractTest {
   }
 
   @Test
-  fun broadVisualTicketStripUsesItsFullTrackAtThePreciseSemanticSliderRow() {
-    val semantic = TicketViviGraphicBounds(left = 396, top = 1543, right = 684, bottom = 1604)
+  fun broadVisualTicketStripUsesItsFullTrackAtTheCompleteSemanticSliderRow() {
+    val semantic = TicketViviGraphicBounds(left = 362, top = 1543, right = 718, bottom = 1654)
     val broadVisual = TicketViviGraphicBounds(left = 45, top = 1497, right = 1035, bottom = 1714)
 
     val result = ticketSliderGestureBoundsAfterVisualProof(
@@ -163,10 +163,10 @@ class TicketSliderGestureContractTest {
       displayHeight = 2424
     )
 
-    assertEquals(TicketViviGraphicBounds(left = 45, top = 1543, right = 1035, bottom = 1604), result)
+    assertEquals(TicketViviGraphicBounds(left = 45, top = 1543, right = 1035, bottom = 1654), result)
     val contract = ticketSliderGestureContract(requireNotNull(result))
-    assertEquals(75, contract.startX)
-    assertEquals(1005, contract.endX)
+    assertEquals(100, contract.startX)
+    assertEquals(980, contract.endX)
   }
 
   @Test

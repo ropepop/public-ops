@@ -199,6 +199,89 @@ class TicketViviPageEnforcerTest {
   }
 
   @Test
+  fun splitRegistrationLabelsDefineTheWholeSliderRow() {
+    val registration = """
+      <hierarchy>
+        <node package="com.pv.vivi" content-desc="30 dienu biļete" bounds="[396,1123][684,1184]" />
+        <node package="com.pv.vivi" content-desc="Derīga" bounds="[81,1339][191,1391]" />
+        <node package="com.pv.vivi" content-desc="24.07.2026–22.08.2026" bounds="[81,1402][601,1470]" />
+        <node package="com.pv.vivi" content-desc="Reģistrēt biļeti" bounds="[396,1543][684,1604]" />
+        <node package="com.pv.vivi" content-desc="Pavelc, lai apstiprinātu" bounds="[362,1604][718,1654]" />
+        <node package="com.pv.vivi" content-desc="AS Pasažieru Vilciens PVN Reģ. Nr. LV40003567907" bounds="[81,1777][769,1816]" />
+      </hierarchy>
+    """.trimIndent()
+
+    val semantic = TicketViviPageEnforcer.ticketRegistrationSliderBoundsForHierarchy(registration)
+    assertEquals(TicketViviGraphicBounds(left = 362, top = 1543, right = 718, bottom = 1654), semantic)
+
+    val gesture = ticketSliderGestureBoundsAfterVisualProof(
+      hierarchyBounds = requireNotNull(semantic),
+      visualBounds = TicketViviGraphicBounds(left = 45, top = 1497, right = 1035, bottom = 1714),
+      displayWidth = 1080,
+      displayHeight = 2424
+    )
+    assertEquals(TicketViviGraphicBounds(left = 45, top = 1543, right = 1035, bottom = 1654), gesture)
+    val contract = ticketSliderGestureContract(requireNotNull(gesture))
+    assertEquals(100, contract.startX)
+    assertEquals(980, contract.endX)
+    assertEquals(1598, (gesture.top + gesture.bottom) / 2)
+  }
+
+  @Test
+  fun missingOrDistantSwipeInstructionCannotDefineARegistrationSlider() {
+    val missingInstruction = """
+      <hierarchy>
+        <node package="com.pv.vivi" content-desc="30 dienu biļete" bounds="[396,1123][684,1184]" />
+        <node package="com.pv.vivi" content-desc="Derīga" bounds="[81,1339][191,1391]" />
+        <node package="com.pv.vivi" content-desc="24.07.2026–22.08.2026" bounds="[81,1402][601,1470]" />
+        <node package="com.pv.vivi" content-desc="Reģistrēt biļeti" bounds="[396,1543][684,1604]" />
+        <node package="com.pv.vivi" content-desc="AS Pasažieru Vilciens PVN Reģ. Nr. LV40003567907" bounds="[81,1777][769,1816]" />
+      </hierarchy>
+    """.trimIndent()
+    val distantInstruction = missingInstruction.replace(
+      "<node package=\"com.pv.vivi\" content-desc=\"AS Pasažieru Vilciens",
+      "<node package=\"com.pv.vivi\" content-desc=\"Pavelc, lai apstiprinātu\" bounds=\"[362,1800][718,1850]\" />\n        <node package=\"com.pv.vivi\" content-desc=\"AS Pasažieru Vilciens"
+    )
+
+    assertNull(TicketViviPageEnforcer.ticketRegistrationSliderBoundsForHierarchy(missingInstruction))
+    assertNull(TicketViviPageEnforcer.ticketRegistrationSliderBoundsForHierarchy(distantInstruction))
+  }
+
+  @Test
+  fun ambiguousSplitRegistrationLabelsFailClosed() {
+    val registration = """
+      <hierarchy>
+        <node package="com.pv.vivi" content-desc="30 dienu biļete" bounds="[396,1123][684,1184]" />
+        <node package="com.pv.vivi" content-desc="Derīga" bounds="[81,1339][191,1391]" />
+        <node package="com.pv.vivi" content-desc="24.07.2026–22.08.2026" bounds="[81,1402][601,1470]" />
+        <node package="com.pv.vivi" content-desc="Reģistrēt biļeti" bounds="[396,1543][684,1604]" />
+        <node package="com.pv.vivi" content-desc="Pavelc, lai apstiprinātu" bounds="[362,1604][718,1654]" />
+        <node package="com.pv.vivi" content-desc="Pavelc lai apstiprinatu" bounds="[300,1600][650,1650]" />
+        <node package="com.pv.vivi" content-desc="AS Pasažieru Vilciens PVN Reģ. Nr. LV40003567907" bounds="[81,1777][769,1816]" />
+      </hierarchy>
+    """.trimIndent()
+
+    assertNull(TicketViviPageEnforcer.ticketRegistrationSliderBoundsForHierarchy(registration))
+  }
+
+  @Test
+  fun disabledCombinedRegistrationControlFailsClosed() {
+    val registration = """
+      <hierarchy>
+        <node package="com.pv.vivi" content-desc="30 dienu biļete" bounds="[396,1123][684,1184]" />
+        <node package="com.pv.vivi" content-desc="Derīga" bounds="[81,1339][191,1391]" />
+        <node package="com.pv.vivi" content-desc="24.07.2026–22.08.2026" bounds="[81,1402][601,1470]" />
+        <node package="com.pv.vivi" class="android.widget.Button" clickable="true" enabled="false" content-desc="Reģistrēt biļeti&#10;Pavelc, lai apstiprinātu" bounds="[68,1543][1012,1654]" />
+        <node package="com.pv.vivi" content-desc="Reģistrēt biļeti" bounds="[396,1543][684,1604]" />
+        <node package="com.pv.vivi" content-desc="Pavelc, lai apstiprinātu" bounds="[362,1604][718,1654]" />
+        <node package="com.pv.vivi" content-desc="AS Pasažieru Vilciens PVN Reģ. Nr. LV40003567907" bounds="[81,1777][769,1816]" />
+      </hierarchy>
+    """.trimIndent()
+
+    assertNull(TicketViviPageEnforcer.ticketRegistrationSliderBoundsForHierarchy(registration))
+  }
+
+  @Test
   fun activatedDetailIsTheOnlyRestingLifecycleProof() {
     val activated = """
       <hierarchy>
