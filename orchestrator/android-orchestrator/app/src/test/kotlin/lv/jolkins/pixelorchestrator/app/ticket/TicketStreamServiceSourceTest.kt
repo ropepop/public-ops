@@ -278,7 +278,7 @@ class TicketStreamServiceSourceTest {
     )
     val markReady = body(
       service,
-      "private fun markVideoClientConfigReady",
+      "private fun newVideoClientDeliveryState",
       "private fun sendCachedKeyFrameOrRequest"
     )
     val sendFrame = body(
@@ -286,32 +286,92 @@ class TicketStreamServiceSourceTest {
       "private fun sendVideoFrame",
       "private fun handleRootHardwareH264CaptureFrame"
     )
+    val writer = body(
+      service,
+      "private fun launchVideoFrameWriter",
+      "private fun applyVideoDeliveryEffects"
+    )
+    val delivery = source("ticket/TicketVideoClientDeliveryState.kt")
+    val writerPump = source("ticket/TicketVideoClientWriterPump.kt")
+    val configPump = source("ticket/TicketVideoClientConfigWriterPump.kt")
+    val registry = source("ticket/TicketVideoClientDeliveryRegistry.kt")
     val webSocket = source("ticket/TicketWebSocket.kt")
     val socketWrite = body(
       webSocket,
       "private fun sendFrame(",
       "private fun BufferedInputStream.readRequired"
     )
-    val stateCreated = accept.indexOf("videoSendStates[client] = TicketVideoSendState()")
+    val stateCreated = accept.indexOf("videoSendStates.add(client, newVideoClientDeliveryState())")
     val clientPublished = accept.indexOf("videoClients.add(client)")
-    val configCheck = sendFrame.indexOf("if (!sendState.configReady)")
-    val binaryLaunch = sendFrame.indexOf("serviceScope.launch(Dispatchers.IO)")
 
     assertTrue(accept.contains("binaryFramesInitiallyAllowed = !video"))
     assertTrue(stateCreated >= 0)
     assertTrue(stateCreated < clientPublished)
-    assertTrue(broadcastConfig.contains("client.sendConfigAndAllowBinary(message)"))
-    assertTrue(broadcastConfig.contains("markVideoClientConfigReady(client)"))
-    assertTrue(warmConfig.contains("client.sendConfigAndAllowBinary(configMessage(size))"))
-    assertTrue(warmConfig.indexOf("sendConfigAndAllowBinary") < warmConfig.indexOf("markVideoClientConfigReady"))
-    assertTrue(markReady.contains("videoSendStates[client]"))
+    assertTrue(broadcastConfig.contains("launchVideoClientConfigWriter(client, sendState, config"))
+    assertTrue(warmConfig.contains("launchVideoClientConfigWriter(client, sendState, config"))
+    assertTrue(markReady.contains("videoSendStates.replace(client, replacement)"))
+    assertTrue(markReady.contains("return synchronized(encoderLock)"))
+    assertTrue(markReady.indexOf("streamEpoch != expectedEpoch") < markReady.indexOf("videoSendStates.replace(client, replacement)"))
+    assertTrue(markReady.contains("videoSendStates.ifCurrent(client, expectedState)"))
+    assertTrue(registry.contains("previous.close()"))
+    assertTrue(registry.contains("replacement.expectedEpoch < previous.expectedEpoch"))
     assertFalse(markReady.contains("getOrPut"))
-    assertTrue(markReady.contains("sendState.configReady = true"))
-    listOf(configCheck, binaryLaunch).forEach { assertTrue(it >= 0) }
-    assertTrue(configCheck < binaryLaunch)
+    assertTrue(markReady.contains("expectedState.markConfigReady()"))
+    assertTrue(markReady.contains("client.sendConfigAndAllowBinaryIf(config.message)"))
+    assertTrue(markReady.contains("sendState.canAcceptConfig()"))
+    assertTrue(markReady.contains("recordStartupTracePhase(\n          \"stream_config_sent\""))
+    assertTrue(markReady.contains("if (videoDeliveryStateIsCurrent(client, sendState))"))
+    assertTrue(markReady.contains("if (warmStart) \"video_client_warm_start\" else \"video_client_config_ready\""))
+    assertFalse(markReady.contains("if (warmStart && videoDeliveryStateIsCurrent"))
+    assertFalse(broadcastConfig.contains("recordStartupTracePhase(\"stream_config_sent\""))
+    assertTrue(configPump.contains("durationMillis >= slowCloseMillis"))
+    assertTrue(configPump.contains("onExpired(durationMillis)"))
+    assertTrue(delivery.contains("if (!configReady)"))
+    assertTrue(delivery.contains("frame.epoch != expectedEpoch"))
+    assertTrue(sendFrame.contains("sendState.offer("))
+    assertTrue(writer.contains("TicketVideoClientWriterPump("))
+    assertTrue(writerPump.contains("state.canWrite(currentWriteToken)"))
     assertFalse(sendFrame.contains("videoSendStates.getOrPut"))
     assertTrue(webSocket.contains("requireBinaryAllowed && !binaryFramesAllowed"))
+    assertTrue(webSocket.contains("|| !canSend()"))
     assertTrue(socketWrite.indexOf("output.flush()") < socketWrite.indexOf("binaryFramesAllowed = true"))
+  }
+
+  @Test
+  fun videoFanoutUsesOneBoundedOrderedPumpPerClient() {
+    val delivery = source("ticket/TicketVideoClientDeliveryState.kt")
+    val writerPump = source("ticket/TicketVideoClientWriterPump.kt")
+    val registry = source("ticket/TicketVideoClientDeliveryRegistry.kt")
+    val sendFrame = body(service, "private fun sendVideoFrame", "private fun handleRootHardwareH264CaptureFrame")
+    val writer = body(service, "private fun launchVideoFrameWriter", "private fun applyVideoDeliveryEffects")
+    val effects = body(service, "private fun applyVideoDeliveryEffects", "private fun handleRootHardwareH264CaptureFrame")
+    val cached = body(service, "private fun sendCachedKeyFrameOrRequest", "private fun broadcastFrame")
+
+    assertTrue(delivery.contains("private val queued = ArrayDeque<QueuedFrame>()"))
+    assertTrue(delivery.contains("queued.size < maxQueuedFrames"))
+    assertTrue(delivery.contains("queuedBytes + frame.bytes.size <= maxQueuedBytes"))
+    assertTrue(delivery.contains("nowMillis - oldest.queuedAtMillis > pendingMaxAgeMillis"))
+    assertTrue(delivery.contains("frame.sequence != lastAdmittedSequence + 1L"))
+    assertTrue(delivery.contains("lastAdmittedEpoch != frame.epoch"))
+    assertTrue(delivery.contains("frame.sequence <= lastAdmittedSequence"))
+    assertTrue(delivery.contains("requestKeyFrame = armKeyFrameRequest()"))
+    assertTrue(delivery.contains("DROP_QUEUE_OVERFLOW"))
+    assertTrue(sendFrame.contains("launchVideoFrameWriter(client, sendState, firstFrame, decision.writeToken)"))
+    assertTrue(writer.contains("TicketVideoClientWriterPump("))
+    assertTrue(writerPump.contains("while (nextFrame != null)"))
+    assertTrue(writerPump.contains("state.completeWrite("))
+    assertTrue(writerPump.contains("delay(slowCloseMillis)"))
+    assertTrue(writerPump.contains("state.timeoutWrite("))
+    assertTrue(writerPump.contains("writeFinished.compareAndSet(false, true)"))
+    assertTrue(writerPump.contains("onWriteExpired("))
+    assertTrue(writerPump.contains("currentWriteToken"))
+    assertTrue(registry.contains("states[client] !== expectedState"))
+    assertTrue(effects.contains("video_client_queue_drop"))
+    assertTrue(effects.contains("video_client_sequence_gap"))
+    assertTrue(cached.contains("cached.sequence == sourceTail.second"))
+    assertTrue(cached.contains("cached.epoch == sourceTail.first"))
+    assertTrue(service.contains("VIDEO_CLIENT_PENDING_MAX_FRAMES = 12"))
+    assertTrue(service.contains("VIDEO_CLIENT_PENDING_MAX_BYTES = 5 * 1024 * 1024"))
   }
 
   @Test
@@ -382,22 +442,49 @@ class TicketStreamServiceSourceTest {
       "private suspend fun observeTicketDetailForWakeWithRoot"
     )
     val envelope = body(service, "private fun broadcastFrame", "private fun sendVideoFrame")
-    val initialDeltaGuard = receive.indexOf("if (!frame.keyFrame && latestKeyFrameEnvelope == null)")
+    val initialDeltaGuard = receive.indexOf("if (!frame.keyFrame && latestKeyFrame == null)")
     val initialDeltaReturn = receive.indexOf("return", initialDeltaGuard)
     val acceptedBroadcast = receive.indexOf("broadcastFrame(")
 
     assertTrue(reset.contains("SystemClock.elapsedRealtime().coerceAtLeast(streamEpoch + 1)"))
     assertTrue(reset.contains("frameSequence = 0L"))
-    assertTrue(reset.contains("latestKeyFrameEnvelope = null"))
+    assertTrue(reset.contains("latestKeyFrame = null"))
+    assertTrue(
+      reset.contains(
+        "sendBitrateWindowBytes = 0L\n      invalidateVideoDeliveryStatesForEpoch(streamEpoch)\n    }"
+      )
+    )
     listOf(initialDeltaGuard, initialDeltaReturn, acceptedBroadcast).forEach { assertTrue(it >= 0) }
     assertTrue(initialDeltaGuard < initialDeltaReturn)
     assertTrue(initialDeltaReturn < acceptedBroadcast)
-    assertTrue(envelope.contains("val epoch = ensureFrameEpoch(\"frame\")"))
+    assertTrue(envelope.contains("!streamActive ||"))
+    assertTrue(envelope.contains("activeCaptureMode != CAPTURE_MODE_ROOT_HARDWARE_H264 ||"))
+    assertTrue(receive.contains("ensureFrameEpoch(\"frame\")"))
+    assertTrue(envelope.contains("!acceptedGeneration.matches("))
+    assertTrue(envelope.contains("currentEpoch = streamEpoch"))
+    assertTrue(envelope.contains("currentWidth = currentSize?.width"))
+    assertTrue(envelope.contains("currentHeight = currentSize?.height"))
+    assertTrue(envelope.contains("val epoch = streamEpoch"))
     assertTrue(envelope.contains("frameSequence += 1"))
     assertTrue(envelope.contains("buffer.putLong(epoch)"))
     assertTrue(envelope.contains("buffer.putLong(sequence)"))
-    assertTrue(envelope.contains("latestKeyFrameStreamEpoch = epoch"))
-    assertTrue(envelope.contains("latestKeyFrameSequence = sequence"))
+    assertTrue(envelope.contains("latestKeyFrame = TicketCachedKeyFrame("))
+    assertTrue(envelope.contains("epoch = epoch"))
+    assertTrue(envelope.contains("sequence = sequence"))
+    val frameMetric = envelope.indexOf("lastFrameSentAtMillis = sentAtMillis")
+    val frameBarrierEnd = envelope.indexOf("    } ?: return")
+    assertTrue(frameMetric >= 0)
+    assertTrue(frameMetric < frameBarrierEnd)
+    assertTrue(reset.contains("lastFrameSentAtMillis = 0L"))
+    assertTrue(reset.contains("lastFrameBytes = 0"))
+    assertTrue(receive.contains("val acceptedGeneration = synchronized(encoderLock)"))
+    assertTrue(receive.contains("TicketVideoFrameGeneration("))
+    assertTrue(receive.contains("lastKeyFrameEncodedAtMillis = encodedAtMillis"))
+    val rejectedBroadcast = receive.indexOf(") ?: run {\n      hardwareCaptureSnapshot")
+    val firstVisibleTrace = receive.indexOf("recordStartupTracePhase(\"first_visible_frame_sent\"")
+    assertTrue(rejectedBroadcast >= 0)
+    assertTrue(rejectedBroadcast < firstVisibleTrace)
+    assertTrue(receive.contains("sequence=${'$'}{deliveredFrame.sequence}"))
   }
 
   @Test

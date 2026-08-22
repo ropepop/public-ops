@@ -31,12 +31,32 @@ internal class TicketWebSocket(
     )
   }
 
+  fun sendConfigAndAllowBinaryIf(value: String, canSend: () -> Boolean): Boolean {
+    return sendFrame(
+      opcode = OPCODE_TEXT,
+      payload = value.toByteArray(Charsets.UTF_8),
+      allowBinaryAfterSend = true,
+      canSend = canSend,
+      closeOnFailure = false
+    )
+  }
+
   fun binaryFramesAllowed(): Boolean = synchronized(writeLock) {
     open.get() && binaryFramesAllowed
   }
 
   fun sendBinary(payload: ByteArray): Boolean {
     return sendFrame(opcode = OPCODE_BINARY, payload = payload, requireBinaryAllowed = true)
+  }
+
+  fun sendBinaryIf(payload: ByteArray, canSend: () -> Boolean): Boolean {
+    return sendFrame(
+      opcode = OPCODE_BINARY,
+      payload = payload,
+      requireBinaryAllowed = true,
+      canSend = canSend,
+      closeOnFailure = false
+    )
   }
 
   suspend fun readLoop() {
@@ -91,25 +111,28 @@ internal class TicketWebSocket(
     }
   }
 
-  fun close() {
+  fun close(): Boolean {
     if (!open.getAndSet(false)) {
-      return
+      return false
     }
     runCatching { socket.close() }
     onClose()
+    return true
   }
 
   private fun sendFrame(
     opcode: Int,
     payload: ByteArray,
     requireBinaryAllowed: Boolean = false,
-    allowBinaryAfterSend: Boolean = false
+    allowBinaryAfterSend: Boolean = false,
+    canSend: () -> Boolean = { true },
+    closeOnFailure: Boolean = true
   ): Boolean {
     if (!open.get()) {
       return false
     }
     return synchronized(writeLock) {
-      if (!open.get() || (requireBinaryAllowed && !binaryFramesAllowed)) {
+      if (!open.get() || (requireBinaryAllowed && !binaryFramesAllowed) || !canSend()) {
         return@synchronized false
       }
       runCatching {
@@ -139,7 +162,7 @@ internal class TicketWebSocket(
           true
         },
         onFailure = {
-          close()
+          if (closeOnFailure) close()
           false
         }
       )

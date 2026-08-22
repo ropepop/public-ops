@@ -79,6 +79,21 @@ internal data class TicketLatestTicketReselectAbsentState(
   val requireUnactivatedRegistration: Boolean
 )
 
+private data class TicketCachedKeyFrame(
+  val epoch: Long,
+  val sequence: Long,
+  val envelope: ByteArray,
+  val cachedAtMillis: Long,
+  val timestampUs: Long
+)
+
+private data class TicketVideoConfigSnapshot(
+  val epoch: Long,
+  val width: Int,
+  val height: Int,
+  val message: String
+)
+
 class TicketStreamService : Service() {
   private data class TicketClientInfo(
     val video: Boolean,
@@ -432,16 +447,6 @@ class TicketStreamService : Service() {
     val secret: String
   )
 
-  private class TicketVideoSendState {
-    var configReady: Boolean = false
-    var inFlight: Boolean = false
-    var inFlightSinceMillis: Long = 0L
-    var pendingFrame: ByteArray? = null
-    var pendingKeyFrame: Boolean = false
-    var pendingQueuedAtMillis: Long = 0L
-    var waitingForKeyFrame: Boolean = true
-  }
-
   private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private val streamStartAdmission = TicketStreamStartAdmission()
   private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
@@ -472,7 +477,7 @@ class TicketStreamService : Service() {
   private val canceledRigasSatiksmeBatchIds = Collections.synchronizedSet(mutableSetOf<String>())
   private val videoClients = Collections.synchronizedSet(mutableSetOf<TicketWebSocket>())
   private val clientInfo = mutableMapOf<TicketWebSocket, TicketClientInfo>()
-  private val videoSendStates = mutableMapOf<TicketWebSocket, TicketVideoSendState>()
+  private val videoSendStates = TicketVideoClientDeliveryRegistry<TicketWebSocket>()
   private val encoderLock = Any()
   private val sessionMutex = Mutex()
 
@@ -637,11 +642,7 @@ class TicketStreamService : Service() {
   private val clientGenerationCounter = AtomicLong(0L)
   @Volatile private var streamEpoch: Long = 0L
   @Volatile private var frameSequence: Long = 0L
-  @Volatile private var latestKeyFrameStreamEpoch: Long = 0L
-  @Volatile private var latestKeyFrameSequence: Long = 0L
-  @Volatile private var latestKeyFrameEnvelope: ByteArray? = null
-  @Volatile private var latestKeyFrameAtMillis: Long = 0L
-  @Volatile private var latestKeyFrameTimestampUs: Long = 0L
+  @Volatile private var latestKeyFrame: TicketCachedKeyFrame? = null
   @Volatile private var lastFrameBytes: Int = 0
   @Volatile private var lastKeyFrameBytes: Int = 0
   @Volatile private var estimatedSendBitrate: Long = 0L
@@ -1050,9 +1051,7 @@ class TicketStreamService : Service() {
         synchronized(clientInfo) {
           clientInfo.remove(client)
         }
-        synchronized(videoSendStates) {
-          videoSendStates.remove(client)
-        }
+        videoSendStates.remove(client)?.close()
         serviceScope.launch {
           sessionMutex.withLock {
             if (totalClientCount() == 0) {
@@ -1078,9 +1077,7 @@ class TicketStreamService : Service() {
       clientDisconnectStopJob?.cancel()
       clientDisconnectStopJob = null
       if (video) {
-        synchronized(videoSendStates) {
-          videoSendStates[client] = TicketVideoSendState()
-        }
+        videoSendStates.add(client, newVideoClientDeliveryState())
         videoClients.add(client)
         recordTicketEventForCurrentVideoSocket(
           "stream_client_opened",
@@ -5705,7 +5702,7 @@ class TicketStreamService : Service() {
     restartActiveStreamEngine(recoveryReason)
   }
 
-  private fun configMessage(size: TicketStreamSize): String {
+  private fun configMessage(size: TicketStreamSize, configuredEpoch: Long): String {
     val hardware = rootHardwareH264CaptureEngine.snapshot()
     val codec = TicketScreenConfig.ROOT_HARDWARE_H264_CODEC_STRING
     val transport = TicketScreenConfig.ROOT_HARDWARE_H264_TRANSPORT
@@ -5725,37 +5722,167 @@ class TicketStreamService : Service() {
     val colorStandard = TicketScreenConfig.ROOT_HARDWARE_H264_COLOR_STANDARD
     val phoneUptimeMillis = SystemClock.elapsedRealtime()
     return """
-      {"type":"config","serverVersion":"$SERVER_VERSION","codec":"$codec","transport":"$transport","captureMode":"$activeCaptureMode","captureSource":${json.encodeToString(captureSource)},"captureMethod":${json.encodeToString(captureMethod)},"rootCapture":true,"frameEnvelope":"$FRAME_ENVELOPE_VERSION","streamEpoch":$streamEpoch,"phoneUptimeMillis":$phoneUptimeMillis,"qualityProfile":"$qualityProfile","colorCorrection":${json.encodeToString(colorCorrection)},"colorStandard":${json.encodeToString(colorStandard)},"width":${size.width},"height":${size.height},"sourceWidth":${size.sourceWidth},"sourceHeight":${size.sourceHeight},"sourceTopCrop":${size.sourceTopCrop},"sourceVisibleHeight":${size.sourceVisibleHeight},"bitrate":$bitrate,"fps":$fps,"sourceFps":$sourceFps,"keyframeIntervalFrames":$keyframeIntervalFrames,"feedbackVersion":$feedbackVersion,"keyFrameIntervalMillis":$keyFrameInterval}
+      {"type":"config","serverVersion":"$SERVER_VERSION","codec":"$codec","transport":"$transport","captureMode":"$activeCaptureMode","captureSource":${json.encodeToString(captureSource)},"captureMethod":${json.encodeToString(captureMethod)},"rootCapture":true,"frameEnvelope":"$FRAME_ENVELOPE_VERSION","streamEpoch":$configuredEpoch,"phoneUptimeMillis":$phoneUptimeMillis,"qualityProfile":"$qualityProfile","colorCorrection":${json.encodeToString(colorCorrection)},"colorStandard":${json.encodeToString(colorStandard)},"width":${size.width},"height":${size.height},"sourceWidth":${size.sourceWidth},"sourceHeight":${size.sourceHeight},"sourceTopCrop":${size.sourceTopCrop},"sourceVisibleHeight":${size.sourceVisibleHeight},"bitrate":$bitrate,"fps":$fps,"sourceFps":$sourceFps,"keyframeIntervalFrames":$keyframeIntervalFrames,"feedbackVersion":$feedbackVersion,"keyFrameIntervalMillis":$keyFrameInterval}
     """.trimIndent()
   }
 
+  private fun videoConfigSnapshot(size: TicketStreamSize): TicketVideoConfigSnapshot? {
+    return synchronized(encoderLock) {
+      val epoch = streamEpoch
+      if (epoch <= 0L) return@synchronized null
+      TicketVideoConfigSnapshot(
+        epoch = epoch,
+        width = size.width,
+        height = size.height,
+        message = configMessage(size, epoch)
+      )
+    }
+  }
+
   private fun broadcastConfig(size: TicketStreamSize) {
-    val message = configMessage(size)
-    lastConfigSentAtMillis = SystemClock.elapsedRealtime()
-    recordStartupTracePhase("stream_config_sent", "width=${size.width} height=${size.height} clients=${videoClients.size}", once = true)
+    val config = videoConfigSnapshot(size) ?: return
     videoClientSnapshot().forEach { client ->
-      if (client.sendConfigAndAllowBinary(message)) {
-        markVideoClientConfigReady(client)
-      }
+      val sendState = replaceVideoDeliveryStateForConfig(client, config.epoch) ?: return@forEach
+      launchVideoClientConfigWriter(client, sendState, config, warmStart = false)
     }
   }
 
   private fun sendConfigAndWarmStart(client: TicketWebSocket, size: TicketStreamSize) {
-    if (!client.sendConfigAndAllowBinary(configMessage(size)) || !markVideoClientConfigReady(client)) {
-      return
-    }
-    lastConfigSentAtMillis = SystemClock.elapsedRealtime()
-    sendCachedKeyFrameOrRequest(client, "video_client_warm_start")
+    val config = videoConfigSnapshot(size) ?: return
+    val sendState = replaceVideoDeliveryStateForConfig(client, config.epoch) ?: return
+    launchVideoClientConfigWriter(client, sendState, config, warmStart = true)
   }
 
-  private fun markVideoClientConfigReady(client: TicketWebSocket): Boolean {
-    val sendState = synchronized(videoSendStates) {
-      videoSendStates[client]
-    } ?: return false
-    synchronized(sendState) {
-      sendState.configReady = true
+  private fun newVideoClientDeliveryState(expectedEpoch: Long = 0L): TicketVideoClientDeliveryState {
+    return TicketVideoClientDeliveryState(
+      expectedEpoch = expectedEpoch,
+      maxQueuedFrames = VIDEO_CLIENT_PENDING_MAX_FRAMES,
+      maxQueuedBytes = VIDEO_CLIENT_PENDING_MAX_BYTES,
+      pendingMaxAgeMillis = VIDEO_CLIENT_PENDING_MAX_AGE_MILLIS,
+      slowCloseMillis = VIDEO_CLIENT_SLOW_CLOSE_MILLIS
+    )
+  }
+
+  private fun replaceVideoDeliveryStateForConfig(
+    client: TicketWebSocket,
+    expectedEpoch: Long
+  ): TicketVideoClientDeliveryState? {
+    return synchronized(encoderLock) {
+      if (expectedEpoch <= 0L || streamEpoch != expectedEpoch) {
+        return@synchronized null
+      }
+      val replacement = newVideoClientDeliveryState(expectedEpoch)
+      if (videoSendStates.replace(client, replacement) != null) replacement else null
     }
-    return true
+  }
+
+  private fun markVideoClientConfigReady(
+    client: TicketWebSocket,
+    expectedState: TicketVideoClientDeliveryState
+  ): Boolean {
+    var ready = false
+    videoSendStates.ifCurrent(client, expectedState) {
+      ready = expectedState.markConfigReady()
+    }
+    return ready
+  }
+
+  private fun launchVideoClientConfigWriter(
+    client: TicketWebSocket,
+    sendState: TicketVideoClientDeliveryState,
+    config: TicketVideoConfigSnapshot,
+    warmStart: Boolean
+  ) {
+    TicketVideoClientConfigWriterPump(
+      scope = serviceScope,
+      slowCloseMillis = VIDEO_CLIENT_SLOW_CLOSE_MILLIS,
+      nowMillis = SystemClock::elapsedRealtime,
+      isCurrent = { videoDeliveryStateIsCurrent(client, sendState) },
+      sendConfig = { isCurrent ->
+        client.sendConfigAndAllowBinaryIf(config.message) {
+          isCurrent() && sendState.canAcceptConfig()
+        }
+      },
+      markReady = { markVideoClientConfigReady(client, sendState) },
+      onConfigured = {
+        lastConfigSentAtMillis = SystemClock.elapsedRealtime()
+        recordStartupTracePhase(
+          "stream_config_sent",
+          "width=${config.width} height=${config.height} clients=${videoClients.size}",
+          once = true
+        )
+        if (videoDeliveryStateIsCurrent(client, sendState)) {
+          sendCachedKeyFrameOrRequest(
+            client,
+            if (warmStart) "video_client_warm_start" else "video_client_config_ready"
+          )
+        }
+      },
+      onExpired = { blockedMillis ->
+        closeVideoClientAfterExpiredWrite(
+          client = client,
+          expectedState = sendState,
+          event = "video_client_config_timeout",
+          detail = "blocked_ms=$blockedMillis epoch=${config.epoch}"
+        )
+      },
+      onRejectedCurrent = {
+        closeVideoClientIfCurrent(
+          client = client,
+          expectedState = sendState,
+          slow = false,
+          event = "video_client_config_failed",
+          detail = "epoch=${config.epoch}"
+        )
+      }
+    ).start()
+  }
+
+  private fun videoDeliveryStateIsCurrent(
+    client: TicketWebSocket,
+    expectedState: TicketVideoClientDeliveryState
+  ): Boolean {
+    return videoSendStates.isCurrent(client, expectedState)
+  }
+
+  private fun closeVideoClientIfCurrent(
+    client: TicketWebSocket,
+    expectedState: TicketVideoClientDeliveryState,
+    slow: Boolean,
+    event: String,
+    detail: String
+  ): Boolean {
+    val closed = videoSendStates.ifCurrent(client, expectedState) {
+        videoSendStates.remove(client)
+        expectedState.close()
+        if (slow) closedSlowVideoClients += 1L
+        client.close()
+    }
+    if (closed) recordTicketEvent(event, detail)
+    return closed
+  }
+
+  private fun closeVideoClientAfterExpiredWrite(
+    client: TicketWebSocket,
+    expectedState: TicketVideoClientDeliveryState,
+    event: String,
+    detail: String
+  ) {
+    if (
+      closeVideoClientIfCurrent(
+        client = client,
+        expectedState = expectedState,
+        slow = true,
+        event = event,
+        detail = detail
+      )
+    ) {
+      return
+    }
+    if (client.close()) {
+      closedSlowVideoClients += 1L
+      recordTicketEvent(event, detail)
+    }
   }
 
   private fun sendCachedKeyFrameOrRequest(client: TicketWebSocket, reason: String = "video_client_request"): Boolean {
@@ -5763,171 +5890,262 @@ class TicketStreamService : Service() {
       requestKeyFrame(reason)
       return false
     }
-    val frame = latestKeyFrameEnvelope
-    val ageMillis = ageMillis(latestKeyFrameAtMillis, SystemClock.elapsedRealtime())
+    val cached = latestKeyFrame
+    val sourceTail = synchronized(encoderLock) {
+      streamEpoch to frameSequence
+    }
+    val ageMillis = cached?.let { ageMillis(it.cachedAtMillis, SystemClock.elapsedRealtime()) }
     if (
-      frame != null &&
-      latestKeyFrameStreamEpoch == streamEpoch &&
+      cached != null &&
+      cached.epoch == sourceTail.first &&
+      cached.sequence == sourceTail.second &&
       ageMillis != null &&
       ageMillis <= ROOT_KEYFRAME_CACHE_MAX_AGE_MILLIS
     ) {
       sentFrames += 1
       lastFrameSentAtMillis = SystemClock.elapsedRealtime()
-      sendVideoFrame(client, frame, keyFrame = true)
+      sendVideoFrame(
+        client = client,
+        frame = cached.envelope,
+        keyFrame = true,
+        epoch = cached.epoch,
+        sequence = cached.sequence
+      )
       return true
     }
     requestKeyFrame(reason)
     return false
   }
 
-  private fun broadcastFrame(keyFrame: Boolean, timestampUs: Long, payload: ByteArray) {
-    clearStartupDisconnectGrace()
-    val epoch = ensureFrameEpoch("frame")
-    val sequence = synchronized(encoderLock) {
+  private fun broadcastFrame(
+    keyFrame: Boolean,
+    timestampUs: Long,
+    payload: ByteArray,
+    acceptedGeneration: TicketVideoFrameGeneration
+  ): TicketVideoDeliveryFrame? {
+    val sentAtMillis = SystemClock.elapsedRealtime()
+    val deliveryFrame = synchronized(encoderLock) {
+      val currentSize = streamSize
+      if (
+        !streamActive ||
+        activeCaptureMode != CAPTURE_MODE_ROOT_HARDWARE_H264 ||
+        !acceptedGeneration.matches(
+          currentEpoch = streamEpoch,
+          currentWidth = currentSize?.width,
+          currentHeight = currentSize?.height
+        )
+      ) {
+        return@synchronized null
+      }
+      val epoch = streamEpoch
+      if (epoch <= 0L) return@synchronized null
       frameSequence += 1
-      frameSequence
-    }
-    val buffer = ByteBuffer.allocate(FRAME_ENVELOPE_HEADER_BYTES + payload.size)
-    buffer.putInt(FRAME_ENVELOPE_MAGIC)
-    buffer.put(if (keyFrame) FRAME_FLAG_KEYFRAME else 0.toByte())
-    buffer.putLong(epoch)
-    buffer.putLong(sequence)
-    buffer.putLong(timestampUs)
-    buffer.put(payload)
-    val frame = buffer.array()
+      val sequence = frameSequence
+      val buffer = ByteBuffer.allocate(FRAME_ENVELOPE_HEADER_BYTES + payload.size)
+      buffer.putInt(FRAME_ENVELOPE_MAGIC)
+      buffer.put(if (keyFrame) FRAME_FLAG_KEYFRAME else 0.toByte())
+      buffer.putLong(epoch)
+      buffer.putLong(sequence)
+      buffer.putLong(timestampUs)
+      buffer.put(payload)
+      val frame = buffer.array()
+      clearStartupDisconnectGrace()
+      lastFrameBytes = frame.size
+      lastFrameSentAtMillis = sentAtMillis
+      noteFrameBytes(frame.size, sentAtMillis)
+      if (keyFrame) {
+        lastKeyFrameBytes = frame.size
+        latestKeyFrame = TicketCachedKeyFrame(
+          epoch = epoch,
+          sequence = sequence,
+          envelope = frame,
+          cachedAtMillis = sentAtMillis,
+          timestampUs = timestampUs
+        )
+      }
+      TicketVideoDeliveryFrame(
+        bytes = frame,
+        keyFrame = keyFrame,
+        epoch = epoch,
+        sequence = sequence
+      )
+    } ?: return null
     sentFrames += 1
-    lastFrameBytes = frame.size
-    lastFrameSentAtMillis = SystemClock.elapsedRealtime()
-    noteFrameBytes(frame.size, lastFrameSentAtMillis)
-    if (keyFrame) {
-      latestKeyFrameStreamEpoch = epoch
-      latestKeyFrameSequence = sequence
-      latestKeyFrameEnvelope = frame
-      latestKeyFrameAtMillis = lastFrameSentAtMillis
-      latestKeyFrameTimestampUs = timestampUs
-      lastKeyFrameBytes = frame.size
+    videoClientSnapshot().forEach { client ->
+      sendVideoFrame(
+        client = client,
+        frame = deliveryFrame.bytes,
+        keyFrame = deliveryFrame.keyFrame,
+        epoch = deliveryFrame.epoch,
+        sequence = deliveryFrame.sequence
+      )
     }
-    videoClientSnapshot().forEach { client -> sendVideoFrame(client, frame, keyFrame) }
+    return deliveryFrame
   }
 
-  private fun sendVideoFrame(client: TicketWebSocket, frame: ByteArray, keyFrame: Boolean) {
-    val sendState = synchronized(videoSendStates) {
-      videoSendStates[client]
-    } ?: return
-    val nowMillis = SystemClock.elapsedRealtime()
-    var requestFreshKeyFrame = false
-    var shouldSend = true
-    synchronized(sendState) {
-      if (!sendState.configReady) {
-        droppedVideoFrames += 1
-        shouldSend = false
-        return@synchronized
+  private fun sendVideoFrame(
+    client: TicketWebSocket,
+    frame: ByteArray,
+    keyFrame: Boolean,
+    epoch: Long,
+    sequence: Long
+  ) {
+    val sendState = videoSendStates.current(client) ?: return
+    val decision = sendState.offer(
+      frame = TicketVideoDeliveryFrame(
+        bytes = frame,
+        keyFrame = keyFrame,
+        epoch = epoch,
+        sequence = sequence
+      ),
+      nowMillis = SystemClock.elapsedRealtime()
+    )
+    applyVideoDeliveryEffects(client, sendState, decision)
+    if (decision.closeSlowClient) return
+    decision.frameToWrite?.let { firstFrame ->
+      launchVideoFrameWriter(client, sendState, firstFrame, decision.writeToken)
+    }
+  }
+
+  private fun launchVideoFrameWriter(
+    client: TicketWebSocket,
+    sendState: TicketVideoClientDeliveryState,
+    firstFrame: TicketVideoDeliveryFrame,
+    firstWriteToken: Long
+  ) {
+    TicketVideoClientWriterPump(
+      scope = serviceScope,
+      state = sendState,
+      slowWriteMillis = VIDEO_CLIENT_SLOW_WRITE_MILLIS,
+      slowCloseMillis = VIDEO_CLIENT_SLOW_CLOSE_MILLIS,
+      nowMillis = SystemClock::elapsedRealtime,
+      isCurrent = { videoDeliveryStateIsCurrent(client, sendState) },
+      sendBinary = { frame, canSend ->
+        client.sendBinaryIf(frame.bytes, canSend)
+      },
+      onDecision = { decision ->
+        applyVideoDeliveryEffects(client, sendState, decision)
+      },
+      onSlowWrite = { frame, durationMillis ->
+        val current = videoSendStates.ifCurrent(client, sendState) {
+          slowVideoWrites += 1L
+        }
+        if (current) {
+          recordTicketEvent(
+            "video_write_slow",
+            "duration_ms=$durationMillis key=${frame.keyFrame} sequence=${frame.sequence}"
+          )
+        }
+      },
+      onWriteExpired = { frame, blockedMillis ->
+        closeVideoClientAfterExpiredWrite(
+          client = client,
+          expectedState = sendState,
+          event = "video_client_write_timeout",
+          detail = "blocked_ms=$blockedMillis key=${frame.keyFrame} sequence=${frame.sequence}"
+        )
+      },
+      onRejectedCurrent = {
+        closeVideoClientIfCurrent(
+          client = client,
+          expectedState = sendState,
+          slow = false,
+          event = "video_client_write_failed",
+          detail = "sequence=${firstFrame.sequence}"
+        )
       }
-      if (sendState.waitingForKeyFrame && !keyFrame) {
-        droppedVideoFrames += 1
-        requestFreshKeyFrame = true
-        shouldSend = false
-        return@synchronized
-      }
-      if (keyFrame) {
-        sendState.waitingForKeyFrame = false
-      }
-      if (sendState.inFlight) {
-        val inFlightFor = nowMillis - sendState.inFlightSinceMillis
-        if (inFlightFor > VIDEO_CLIENT_SLOW_CLOSE_MILLIS) {
-          closedSlowVideoClients += 1
-          recordTicketEvent("video_client_closed_slow", "blocked_ms=$inFlightFor key=$keyFrame")
+    ).start(
+      firstFrame = firstFrame,
+      firstWriteToken = firstWriteToken
+    )
+  }
+
+  private fun applyVideoDeliveryEffects(
+    client: TicketWebSocket,
+    expectedState: TicketVideoClientDeliveryState,
+    decision: TicketVideoDeliveryDecision
+  ) {
+    val accepted = videoSendStates.ifCurrent(client, expectedState) {
+        if (decision.droppedFrames > 0) {
+          droppedVideoFrames += decision.droppedFrames.toLong()
+        }
+        if (decision.closeSlowClient) {
+          videoSendStates.remove(client)
+          expectedState.close()
+          closedSlowVideoClients += 1L
           client.close()
-          sendState.inFlight = false
-          sendState.inFlightSinceMillis = 0L
-        } else {
-          if (keyFrame) {
-            if (sendState.pendingFrame != null) {
-              droppedVideoFrames += 1
-            }
-            sendState.pendingFrame = frame
-            sendState.pendingKeyFrame = true
-            sendState.pendingQueuedAtMillis = nowMillis
-          } else if (sendState.pendingFrame == null) {
-            sendState.pendingFrame = frame
-            sendState.pendingKeyFrame = false
-            sendState.pendingQueuedAtMillis = nowMillis
-          } else {
-            droppedVideoFrames += 1
-            sendState.pendingFrame = null
-            sendState.pendingKeyFrame = false
-            sendState.pendingQueuedAtMillis = 0L
-            sendState.waitingForKeyFrame = true
-            requestFreshKeyFrame = true
-          }
         }
-        shouldSend = false
-        return@synchronized
+    }
+    if (!accepted) return
+    if (
+      decision.dropReason == TicketVideoClientDeliveryState.DROP_QUEUE_OVERFLOW ||
+      decision.dropReason == TicketVideoClientDeliveryState.DROP_QUEUE_STALE ||
+      decision.dropReason == TicketVideoClientDeliveryState.DROP_SEQUENCE_GAP ||
+      decision.dropReason == TicketVideoClientDeliveryState.DROP_EPOCH_MISMATCH ||
+      decision.dropReason == TicketVideoClientDeliveryState.DROP_STALE_KEYFRAME
+    ) {
+      recordTicketEvent(
+        "video_client_queue_drop",
+        "reason=${decision.dropReason} dropped=${decision.droppedFrames} request_keyframe=${decision.requestKeyFrame}"
+      )
+    }
+    if (decision.requestKeyFrame) {
+      val reason = when (decision.dropReason) {
+        TicketVideoClientDeliveryState.DROP_QUEUE_OVERFLOW -> "video_client_queue_overflow"
+        TicketVideoClientDeliveryState.DROP_QUEUE_STALE -> "video_client_queue_stale"
+        TicketVideoClientDeliveryState.DROP_SEQUENCE_GAP -> "video_client_sequence_gap"
+        TicketVideoClientDeliveryState.DROP_EPOCH_MISMATCH -> "video_client_epoch_mismatch"
+        TicketVideoClientDeliveryState.DROP_STALE_KEYFRAME -> "video_client_stale_keyframe"
+        else -> "video_client_waiting_keyframe"
       }
-      sendState.inFlight = true
-      sendState.inFlightSinceMillis = nowMillis
+      requestKeyFrame(reason)
     }
-    if (requestFreshKeyFrame) {
-      requestKeyFrame("slow_video_client_latest_frame_drop")
-    }
-    if (!shouldSend) {
-      return
-    }
-    serviceScope.launch(Dispatchers.IO) {
-      val startMillis = SystemClock.elapsedRealtime()
-      try {
-        client.sendBinary(frame)
-        val durationMillis = SystemClock.elapsedRealtime() - startMillis
-        if (durationMillis > VIDEO_CLIENT_SLOW_WRITE_MILLIS) {
-          slowVideoWrites += 1
-          recordTicketEvent("video_write_slow", "duration_ms=$durationMillis key=$keyFrame")
-        }
-      } finally {
-        var pendingFrame: ByteArray? = null
-        var pendingKeyFrame = false
-        synchronized(sendState) {
-          sendState.inFlight = false
-          sendState.inFlightSinceMillis = 0L
-          pendingFrame = sendState.pendingFrame
-          pendingKeyFrame = sendState.pendingKeyFrame
-          if (pendingFrame != null && sendState.pendingQueuedAtMillis > 0L &&
-            SystemClock.elapsedRealtime() - sendState.pendingQueuedAtMillis > VIDEO_CLIENT_PENDING_MAX_AGE_MILLIS
-          ) {
-            droppedVideoFrames += 1
-            pendingFrame = null
-            pendingKeyFrame = false
-            sendState.waitingForKeyFrame = true
-            requestFreshKeyFrame = true
-          }
-          sendState.pendingFrame = null
-          sendState.pendingKeyFrame = false
-          sendState.pendingQueuedAtMillis = 0L
-        }
-        if (requestFreshKeyFrame) {
-          requestKeyFrame("video_client_pending_frame_stale")
-        }
-        if (pendingFrame != null) {
-          sendVideoFrame(client, pendingFrame!!, pendingKeyFrame)
-        }
-      }
+    if (decision.closeSlowClient) {
+      recordTicketEvent(
+        "video_client_closed_slow",
+        "blocked_ms=${decision.blockedMillis} dropped=${decision.droppedFrames}"
+      )
     }
   }
 
   private fun handleRootHardwareH264CaptureFrame(frame: TicketRootCaptureFrame) {
-    if (!streamActive || activeCaptureMode != CAPTURE_MODE_ROOT_HARDWARE_H264) {
+    val encodedAtMillis = SystemClock.elapsedRealtime()
+    val acceptedGeneration = synchronized(encoderLock) {
+      if (!streamActive || activeCaptureMode != CAPTURE_MODE_ROOT_HARDWARE_H264) {
+        null
+      } else {
+        ensureFrameEpoch("frame")
+        val currentSize = streamSize
+        if (
+          currentSize == null ||
+          currentSize.width != frame.width ||
+          currentSize.height != frame.height
+        ) {
+          return@synchronized null
+        }
+        encodedFrames += 1
+        lastFrameEncodedAtMillis = encodedAtMillis
+        if (frame.keyFrame) {
+          keyFrames += 1
+          lastKeyFrameEncodedAtMillis = encodedAtMillis
+        }
+        TicketVideoFrameGeneration(
+          epoch = streamEpoch,
+          width = frame.width,
+          height = frame.height
+        )
+      }
+    }
+    if (acceptedGeneration == null) {
       return
     }
-    encodedFrames += 1
-    lastFrameEncodedAtMillis = SystemClock.elapsedRealtime()
-    if (!frame.keyFrame && latestKeyFrameEnvelope == null) {
+    if (!frame.keyFrame && latestKeyFrame == null) {
       droppedVideoFrames += 1
       requestKeyFrame("hardware_h264_waiting_initial_key_frame")
       hardwareCaptureSnapshot = rootHardwareH264CaptureEngine.snapshot()
       return
     }
     if (frame.keyFrame) {
-      keyFrames += 1
-      lastKeyFrameEncodedAtMillis = lastFrameEncodedAtMillis
       recordStartupTracePhase("first_keyframe_encoded", "encoded_frames=$encodedFrames", once = true)
     }
     if (!hardwareFrameBroadcastAllowed) {
@@ -5935,14 +6153,18 @@ class TicketStreamService : Service() {
       return
     }
     val firstVisibleFrame = sentFrames == 0L
-    broadcastFrame(
+    val deliveredFrame = broadcastFrame(
       keyFrame = frame.keyFrame,
       timestampUs = frame.timestampUs,
-      payload = frame.payload
-    )
+      payload = frame.payload,
+      acceptedGeneration = acceptedGeneration
+    ) ?: run {
+      hardwareCaptureSnapshot = rootHardwareH264CaptureEngine.snapshot()
+      return
+    }
     hardwareCaptureSnapshot = rootHardwareH264CaptureEngine.snapshot()
     if (hardwareCaptureVerified || firstVisibleFrame) {
-      recordStartupTracePhase("first_visible_frame_sent", "sequence=$frameSequence keyframe=${frame.keyFrame}", once = true, complete = hardwareCaptureVerified)
+      recordStartupTracePhase("first_visible_frame_sent", "sequence=${deliveredFrame.sequence} keyframe=${frame.keyFrame}", once = true, complete = hardwareCaptureVerified)
       if (lastStreamRecoveryResult == "started") {
         lastStreamRecoveryResult = "succeeded"
         lastStreamRecoveryFailureReason = null
@@ -5951,7 +6173,7 @@ class TicketStreamService : Service() {
         recordTicketEvent("stream_watchdog_recovery_succeeded", lastStreamWatchdogReason.orEmpty())
         recordTicketEvent(
           "stream_recovery_completed",
-          "reason=${lastStreamWatchdogReason.orEmpty()} frame_sequence=$frameSequence keyframe=${frame.keyFrame} clients=${videoClients.size}"
+          "reason=${lastStreamWatchdogReason.orEmpty()} frame_sequence=${deliveredFrame.sequence} keyframe=${frame.keyFrame} clients=${videoClients.size}"
         )
       }
     }
@@ -6323,11 +6545,7 @@ class TicketStreamService : Service() {
         0L
       }
       frameSequence = 0L
-      latestKeyFrameStreamEpoch = 0L
-      latestKeyFrameSequence = 0L
-      latestKeyFrameEnvelope = null
-      latestKeyFrameAtMillis = 0L
-      latestKeyFrameTimestampUs = 0L
+      latestKeyFrame = null
       lastFrameSentAtMillis = 0L
       lastKeyFrameEncodedAtMillis = 0L
       lastFrameBytes = 0
@@ -6335,8 +6553,13 @@ class TicketStreamService : Service() {
       estimatedSendBitrate = 0L
       sendBitrateWindowStartedAtMillis = 0L
       sendBitrateWindowBytes = 0L
+      invalidateVideoDeliveryStatesForEpoch(streamEpoch)
     }
     recordTicketEvent("stream_epoch_reset", reason)
+  }
+
+  private fun invalidateVideoDeliveryStatesForEpoch(expectedEpoch: Long) {
+    videoSendStates.replaceAll { newVideoClientDeliveryState(expectedEpoch) }
   }
 
   private fun ensureFrameEpoch(reason: String): Long {
@@ -6378,7 +6601,7 @@ class TicketStreamService : Service() {
       frameEnvelope = FRAME_ENVELOPE_VERSION,
       streamEpoch = streamEpoch,
       frameSequence = frameSequence,
-      lastKeyFrameSequence = latestKeyFrameSequence,
+      lastKeyFrameSequence = latestKeyFrame?.sequence ?: 0L,
       qualityProfile = when (activeCaptureMode) {
         CAPTURE_MODE_ROOT_HARDWARE_H264 -> TicketScreenConfig.ROOT_HARDWARE_H264_QUALITY_PROFILE
         else -> "idle"
@@ -10453,7 +10676,7 @@ class TicketStreamService : Service() {
     val deadlineMillis = startedAtMillis + CONTROL_CODE_BROWSER_MARKER_PROBE_WAIT_MILLIS
     while (SystemClock.elapsedRealtime() < deadlineMillis) {
       val currentEpoch = streamEpoch
-      val currentKeyFrameSequence = latestKeyFrameSequence
+      val currentKeyFrameSequence = latestKeyFrame?.sequence ?: 0L
       if (
         currentEpoch > 0L &&
         currentKeyFrameSequence > 0L &&
@@ -13752,6 +13975,10 @@ class TicketStreamService : Service() {
     private const val KEY_VIVI_MEMORY_TICKET_WALL_MILLIS = "ticket_detail_wall_millis"
     private const val SEND_BITRATE_WINDOW_MILLIS = 1_000L
     private const val VIDEO_CLIENT_SLOW_WRITE_MILLIS = 100L
+    // Bound short encoder bursts by frame count and bytes. The stricter age limit keeps latency
+    // low; overflow discards dependent deltas and resumes only from a fresh keyframe.
+    private const val VIDEO_CLIENT_PENDING_MAX_FRAMES = 12
+    private const val VIDEO_CLIENT_PENDING_MAX_BYTES = 5 * 1024 * 1024
     private const val VIDEO_CLIENT_PENDING_MAX_AGE_MILLIS = 150L
     private const val VIDEO_CLIENT_SLOW_CLOSE_MILLIS = 250L
     private const val TICKET_WAKE_BUDGET_MILLIS = 3_000L
