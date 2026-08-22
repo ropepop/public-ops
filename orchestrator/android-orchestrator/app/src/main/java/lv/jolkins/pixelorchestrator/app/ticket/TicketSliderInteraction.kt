@@ -125,6 +125,52 @@ internal fun ticketSliderGestureContract(
 }
 
 /**
+ * A rooted visual probe confirms that the current frame still contains the registration
+ * control and its full horizontal travel, while the accessibility hierarchy supplies the
+ * precise slider row. The visual classifier may conservatively include surrounding ticket-card
+ * height, so it must never determine the gesture Y position or thumb radius by itself.
+ */
+internal fun ticketSliderGestureBoundsAfterVisualProof(
+  hierarchyBounds: TicketViviGraphicBounds,
+  visualBounds: TicketViviGraphicBounds,
+  displayWidth: Int,
+  displayHeight: Int
+): TicketViviGraphicBounds? {
+  if (
+    displayWidth <= 0 || displayHeight <= 0 ||
+    hierarchyBounds.left < 0 || hierarchyBounds.top < 0 ||
+    hierarchyBounds.right > displayWidth || hierarchyBounds.bottom > displayHeight ||
+    hierarchyBounds.width < 220 || hierarchyBounds.height < 24 ||
+    hierarchyBounds.width < hierarchyBounds.height * 2 ||
+    visualBounds.left < 0 || visualBounds.top < 0 ||
+    visualBounds.right > displayWidth || visualBounds.bottom > displayHeight ||
+    visualBounds.width < 220 || visualBounds.height < 24 ||
+    visualBounds.width < visualBounds.height * 3
+  ) {
+    return null
+  }
+  val horizontalOverlap = minOf(hierarchyBounds.right, visualBounds.right) -
+    maxOf(hierarchyBounds.left, visualBounds.left)
+  val requiredHorizontalOverlap = (minOf(hierarchyBounds.width, visualBounds.width) + 1) / 2
+  if (horizontalOverlap < requiredHorizontalOverlap) return null
+  val hierarchyCenterX = (hierarchyBounds.left + hierarchyBounds.right) / 2
+  if (hierarchyCenterX !in visualBounds.left..visualBounds.right) return null
+  val hierarchyCenterY = (hierarchyBounds.top + hierarchyBounds.bottom) / 2
+  val verticalOverlap = minOf(hierarchyBounds.bottom, visualBounds.bottom) -
+    maxOf(hierarchyBounds.top, visualBounds.top)
+  val requiredVerticalOverlap = (minOf(hierarchyBounds.height, visualBounds.height) + 1) / 2
+  if (hierarchyCenterY !in visualBounds.top..visualBounds.bottom && verticalOverlap < requiredVerticalOverlap) {
+    return null
+  }
+  return TicketViviGraphicBounds(
+    left = visualBounds.left,
+    top = hierarchyBounds.top,
+    right = visualBounds.right,
+    bottom = hierarchyBounds.bottom
+  )
+}
+
+/**
  * The browser binds an unactivated slider to the stream epoch/frame that proved its geometry.
  * A reset can finish before the rooted H.264 stream settles on its final epoch, so a stale row
  * must be revalidated before it is exposed to the browser again.

@@ -1890,19 +1890,20 @@ class TicketStreamService : Service() {
       recordTicketEvent("ticket_slider_start_rejected", "reason=slider_semantic_anchor_unproved")
       return TicketSpacetimeCommandResult(false, "slider_semantic_anchor_unproved", ticketSpacetimeStreamState())
     }
-    val bounds = if (trustedCachedProof) {
-      reusedProof.toGraphicBounds()
-    } else if (
-      reusedProof != null &&
-      semanticBounds != null &&
-      sliderGeometryAgrees(
+    val reusedGestureBounds = if (reusedProof != null && semanticBounds != null) {
+      ticketSliderGestureBoundsAfterVisualProof(
         hierarchyBounds = semanticBounds,
         visualBounds = reusedProof.toGraphicBounds(),
         displayWidth = resources.displayMetrics.widthPixels.coerceAtLeast(1),
         displayHeight = resources.displayMetrics.heightPixels.coerceAtLeast(1)
       )
-    ) {
+    } else {
+      null
+    }
+    val bounds = if (trustedCachedProof) {
       reusedProof.toGraphicBounds()
+    } else if (reusedGestureBounds != null) {
+      reusedGestureBounds
     } else {
       val requiredSemanticBounds = semanticBounds ?: reusedProof?.toGraphicBounds()
         ?: return TicketSpacetimeCommandResult(false, "slider_semantic_anchor_unproved", ticketSpacetimeStreamState())
@@ -7809,7 +7810,8 @@ class TicketStreamService : Service() {
 
   /**
    * Requires fresh rooted H.264 geometry to agree with the semantic registration anchors.
-   * The helper returns only the mapped rectangle; no captured image leaves the phone.
+   * The visual probe confirms the live frame and full horizontal track, while the semantic
+   * rectangle supplies the precise gesture row. No captured image leaves the phone.
    */
   private suspend fun detectFreshTicketRegistrationSliderBounds(
     hierarchyBounds: TicketViviGraphicBounds,
@@ -7866,7 +7868,15 @@ class TicketStreamService : Service() {
       } else {
         null
       }
-      if (mapped != null && sliderGeometryAgrees(hierarchyBounds, mapped, displayWidth, displayHeight)) {
+      val gestureBounds = mapped?.let {
+        ticketSliderGestureBoundsAfterVisualProof(
+          hierarchyBounds = hierarchyBounds,
+          visualBounds = it,
+          displayWidth = displayWidth,
+          displayHeight = displayHeight
+        )
+      }
+      if (mapped != null && gestureBounds != null) {
         stableSamples = if (previous != null && sliderGeometryClose(previous, mapped)) {
           stableSamples + 1
         } else {
@@ -7876,9 +7886,9 @@ class TicketStreamService : Service() {
         if (stableSamples >= TICKET_DETAIL_VISUAL_PROOF_SAMPLE_COUNT) {
           recordTicketEvent(
             "ticket_registration_slider_visual_proofed",
-            "reason=$reason samples=$sampleCount bounds=${mapped.left},${mapped.top},${mapped.right},${mapped.bottom}"
+            "reason=$reason samples=$sampleCount visual_bounds=${mapped.left},${mapped.top},${mapped.right},${mapped.bottom} gesture_bounds=${gestureBounds.left},${gestureBounds.top},${gestureBounds.right},${gestureBounds.bottom}"
           )
-          return mapped
+          return gestureBounds
         }
       } else {
         stableSamples = 0
@@ -7891,31 +7901,6 @@ class TicketStreamService : Service() {
       "reason=$reason samples=$sampleCount"
     )
     return null
-  }
-
-  private fun sliderGeometryAgrees(
-    hierarchyBounds: TicketViviGraphicBounds,
-    visualBounds: TicketViviGraphicBounds,
-    displayWidth: Int,
-    displayHeight: Int
-  ): Boolean {
-    if (
-      visualBounds.left < 0 || visualBounds.top < 0 ||
-      visualBounds.right > displayWidth || visualBounds.bottom > displayHeight ||
-      visualBounds.width < 220 || visualBounds.height < 24 ||
-      visualBounds.width < visualBounds.height * 3
-    ) {
-      return false
-    }
-    val horizontalOverlap = minOf(hierarchyBounds.right, visualBounds.right) -
-      maxOf(hierarchyBounds.left, visualBounds.left)
-    val hierarchyCenterY = (hierarchyBounds.top + hierarchyBounds.bottom) / 2
-    val verticalDistance = when {
-      hierarchyCenterY < visualBounds.top -> visualBounds.top - hierarchyCenterY
-      hierarchyCenterY > visualBounds.bottom -> hierarchyCenterY - visualBounds.bottom
-      else -> 0
-    }
-    return horizontalOverlap >= 1 && verticalDistance <= maxOf(visualBounds.height, 120)
   }
 
   private fun sliderGeometryClose(

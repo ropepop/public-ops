@@ -150,4 +150,54 @@ class TicketSliderGestureContractTest {
     assertEquals(40, contract.endX)
     assertTrue(contract.durationMillis > 0L)
   }
+
+  @Test
+  fun broadVisualTicketStripUsesItsFullTrackAtThePreciseSemanticSliderRow() {
+    val semantic = TicketViviGraphicBounds(left = 396, top = 1543, right = 684, bottom = 1604)
+    val broadVisual = TicketViviGraphicBounds(left = 45, top = 1497, right = 1035, bottom = 1714)
+
+    val result = ticketSliderGestureBoundsAfterVisualProof(
+      hierarchyBounds = semantic,
+      visualBounds = broadVisual,
+      displayWidth = 1080,
+      displayHeight = 2424
+    )
+
+    assertEquals(TicketViviGraphicBounds(left = 45, top = 1543, right = 1035, bottom = 1604), result)
+    val contract = ticketSliderGestureContract(requireNotNull(result))
+    assertEquals(75, contract.startX)
+    assertEquals(1005, contract.endX)
+  }
+
+  @Test
+  fun trivialVisualOverlapCannotAuthorizeAStrokeOutsideTheSemanticSlider() {
+    val semantic = TicketViviGraphicBounds(left = 396, top = 1543, right = 684, bottom = 1604)
+    val onePixelOverlap = TicketViviGraphicBounds(left = 683, top = 1497, right = 1035, bottom = 1585)
+
+    assertEquals(
+      null,
+      ticketSliderGestureBoundsAfterVisualProof(
+        hierarchyBounds = semantic,
+        visualBounds = onePixelOverlap,
+        displayWidth = 1080,
+        displayHeight = 2424
+      )
+    )
+  }
+
+  @Test
+  fun verticallyDistantVisualStripCannotAuthorizeTheSemanticSlider() {
+    val semantic = TicketViviGraphicBounds(left = 396, top = 1543, right = 684, bottom = 1604)
+    val distantVisual = TicketViviGraphicBounds(left = 45, top = 1800, right = 1035, bottom = 1900)
+
+    assertEquals(
+      null,
+      ticketSliderGestureBoundsAfterVisualProof(
+        hierarchyBounds = semantic,
+        visualBounds = distantVisual,
+        displayWidth = 1080,
+        displayHeight = 2424
+      )
+    )
+  }
 }
