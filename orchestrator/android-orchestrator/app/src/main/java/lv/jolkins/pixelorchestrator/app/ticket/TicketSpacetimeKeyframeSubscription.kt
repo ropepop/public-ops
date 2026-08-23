@@ -15,6 +15,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
@@ -280,7 +281,7 @@ internal fun parseTicketSpacetimeKeyframeSubscriptionMessage(
         if (commands.size >= MAX_KEYFRAME_COMMANDS_PER_MESSAGE) break
         val rowText = (rowElement as? JsonPrimitive)?.contentOrNull ?: continue
         if (rowText.toByteArray(Charsets.UTF_8).size > MAX_KEYFRAME_ROW_BYTES) continue
-        val row = runCatching { json.parseToJsonElement(rowText) as? JsonObject }.getOrNull() ?: continue
+        val row = runCatching { json.parseToJsonElement(rowText) }.getOrNull() ?: continue
         val command = row.toKeyframeCommandOrNull(expectedTicketId, expectedBackendId, now) ?: continue
         commands += command
       }
@@ -528,18 +529,35 @@ internal class TicketSpacetimeKeyframeSubscription(
   }
 }
 
-private fun JsonObject.toKeyframeCommandOrNull(
+private fun JsonElement.toKeyframeCommandOrNull(
   expectedTicketId: String,
   expectedBackendId: String,
   now: Instant
 ): TicketSpacetimeCommand? {
-  val id = string("id")
-  val ticketId = string("ticketId")
-  val backendId = string("backendId")
-  val commandType = string("commandType")
-  val status = string("status")
-  val payloadJson = string("payloadJson")
-  val expiresAt = string("expiresAt")
+  val fields = when (this) {
+    is JsonObject -> KEYFRAME_COMMAND_FIELD_NAMES.associateWith { field ->
+      val value = this[field] as? JsonPrimitive ?: return null
+      if (!value.isString) return null
+      value.content
+    }
+    is JsonArray -> {
+      if (size != KEYFRAME_COMMAND_FIELD_NAMES.size) return null
+      val values = map {
+        val value = it as? JsonPrimitive ?: return null
+        if (!value.isString) return null
+        value.content
+      }
+      KEYFRAME_COMMAND_FIELD_NAMES.zip(values).toMap()
+    }
+    else -> return null
+  }
+  val id = fields.getValue("id")
+  val ticketId = fields.getValue("ticketId")
+  val backendId = fields.getValue("backendId")
+  val commandType = fields.getValue("commandType")
+  val status = fields.getValue("status")
+  val payloadJson = fields.getValue("payloadJson")
+  val expiresAt = fields.getValue("expiresAt")
   if (
     id.isBlank() || id.length > 512 ||
     ticketId != expectedTicketId || backendId != expectedBackendId ||
@@ -555,11 +573,11 @@ private fun JsonObject.toKeyframeCommandOrNull(
     backendId = backendId,
     commandType = commandType,
     status = status,
-    revision = string("revision"),
-    reason = string("reason"),
+    revision = fields.getValue("revision"),
+    reason = fields.getValue("reason"),
     payloadJson = payloadJson.ifBlank { "{}" },
-    createdAt = string("createdAt"),
-    updatedAt = string("updatedAt"),
+    createdAt = fields.getValue("createdAt"),
+    updatedAt = fields.getValue("updatedAt"),
     expiresAt = expiresAt
   )
 }
@@ -605,6 +623,19 @@ private val LONG_SUBSCRIPTION_BACKOFF_CATEGORIES = setOf(
 )
 private val LOCAL_SUBSCRIPTION_HOSTS = setOf("localhost", "127.0.0.1", "::1")
 private const val KEYFRAME_SUBSCRIPTION_PROTOCOL = "v1.json.spacetimedb"
+private val KEYFRAME_COMMAND_FIELD_NAMES = listOf(
+  "id",
+  "ticketId",
+  "backendId",
+  "commandType",
+  "status",
+  "revision",
+  "reason",
+  "payloadJson",
+  "createdAt",
+  "updatedAt",
+  "expiresAt"
+)
 private const val KEYFRAME_SUBSCRIPTION_TABLE = "ticketremote_service_stream_command"
 private const val KEYFRAME_SUBSCRIPTION_REQUEST_ID = 0
 private const val MAX_KEYFRAME_COMMANDS_PER_MESSAGE = 32
