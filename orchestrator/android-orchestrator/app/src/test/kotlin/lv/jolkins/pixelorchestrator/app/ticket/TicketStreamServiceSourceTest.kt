@@ -1660,8 +1660,27 @@ class TicketStreamServiceSourceTest {
     assertTrue(recovery.contains("LATEST_TICKET_RESELECT_IN_APP_ACTION_GRACE_MILLIS"))
     assertTrue(recovery.contains("LATEST_TICKET_RESELECT_TICKET_CARD_ACTION_GRACE_MILLIS"))
     assertTrue(recovery.contains("requireNewTicketRegistration = requireUnactivatedRegistration"))
+    assertTrue(recovery.contains("requireLatestTicketSelection = !requireUnactivatedRegistration"))
     assertTrue(recovery.contains("recordLatestTicketReselectRecoveryTelemetry(result)"))
     assertTrue(observation.contains("TicketLatestTicketReselectRecoveryPolicy.remainingMillis("))
+    assertTrue(observation.contains("latestTicketSelectionAction"))
+    assertTrue(observation.contains("ticketCardDetailActionForHierarchy"))
+    assertTrue(observation.contains("ticketDetailProofAccepted("))
+    assertTrue(observation.contains("isUpcomingPreValidityTicketDetail"))
+    assertTrue(observation.contains("wake_root_latest_ticket_semantic_proved"))
+    assertTrue(observation.contains("val canAcceptHealedTicketDetail"))
+    assertEquals(
+      2,
+      Regex("if \\(canAcceptHealedTicketDetail\\)").findAll(observation).count()
+    )
+    val popupHeal = observation
+      .substringAfter("state == TicketViviRecoveryState.CONTROL_CODE_POPUP")
+      .substringBefore("state == TicketViviRecoveryState.CONTROL_CODE_RESULT")
+    val resultHeal = observation
+      .substringAfter("state == TicketViviRecoveryState.CONTROL_CODE_RESULT")
+      .substringBefore("val recoveryAction = if")
+    assertTrue(popupHeal.substringAfter("if (returnedRaw)").contains("continue"))
+    assertTrue(resultHeal.substringAfter("if (healed)").contains("continue"))
     val inAppReset = body(service, "private suspend fun runInAppUnactivatedRegistrationReset", "private fun recordLatestTicketReselectRecoveryTelemetry")
     assertTrue(inAppReset.contains("ticketDetailReturnToListActionForHierarchy"))
     assertTrue(inAppReset.contains("bestTicketCardActionForHierarchy"))

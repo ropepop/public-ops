@@ -3024,7 +3024,8 @@ class TicketStreamService : Service() {
         },
         requireNewTicketRegistration = requireUnactivatedRegistration,
         requireUnactivatedRegistration = requireUnactivatedRegistration,
-        requireFreshAztecVisualProof = !requireUnactivatedRegistration
+        requireFreshAztecVisualProof = !requireUnactivatedRegistration,
+        requireLatestTicketSelection = !requireUnactivatedRegistration
       )
     }
     markWakeReadyIfNeeded(recoveryStartedAtMillis, result)
@@ -7250,7 +7251,8 @@ class TicketStreamService : Service() {
     requireNewTicketRegistration: Boolean = false,
     requireTicketListWithRegistrationButton: Boolean = false,
     requireFreshAztecVisualProof: Boolean = false,
-    requireUnactivatedRegistration: Boolean = false
+    requireUnactivatedRegistration: Boolean = false,
+    requireLatestTicketSelection: Boolean = false
   ): TicketAutopilotResult {
     var lastState = TicketViviRecoveryState.UNKNOWN_VIVI
     var lastStep = "wake_root_unavailable"
@@ -7265,6 +7267,15 @@ class TicketStreamService : Service() {
     var lastRecoveryActionAtMillis = 0L
     var ticketCardSelectionGraceDeadlineMillis = 0L
     var newTicketRegistrationAttempted = false
+    var latestTicketSelectionAction = ""
+    val canAcceptHealedTicketDetail =
+      TicketLatestTicketReselectRecoveryPolicy.canAcceptHealedTicketDetail(
+        requireNewTicketRegistration = requireNewTicketRegistration,
+        requireTicketListWithRegistrationButton = requireTicketListWithRegistrationButton,
+        requireFreshAztecVisualProof = requireFreshAztecVisualProof,
+        requireUnactivatedRegistration = requireUnactivatedRegistration,
+        requireLatestTicketSelection = requireLatestTicketSelection
+      )
     fun remainingMillis(activeBudgetMillis: Long): Long {
       return TicketLatestTicketReselectRecoveryPolicy.remainingMillis(
         wakeStartedAtMillis = wakeStartedAtMillis,
@@ -7321,10 +7332,13 @@ class TicketStreamService : Service() {
           recordTicketWakePhase("ticket_ready", wakeStartedAtMillis)
           return result(true, state, "wake_root_ticket_list_with_registration_button")
         }
-        val alreadyUnactivatedRegistration = requireUnactivatedRegistration &&
+        val unactivatedRegistrationDetail =
           TicketViviPageEnforcer.isUnactivatedRegistrationDetail(observation.hierarchy.orEmpty())
+        val alreadyUnactivatedRegistration =
+          requireUnactivatedRegistration && unactivatedRegistrationDetail
         if (state == TicketViviRecoveryState.TICKET_DETAIL &&
           !requireTicketListWithRegistrationButton &&
+          (!requireLatestTicketSelection || latestTicketSelectionAction.isNotBlank()) &&
           ((!requireNewTicketRegistration || newTicketRegistrationAttempted) || alreadyUnactivatedRegistration)
         ) {
           if (requireUnactivatedRegistration &&
@@ -7349,14 +7363,45 @@ class TicketStreamService : Service() {
             lastStep = "wake_root_unactivated_visual_unproved"
           }
           if (!requireUnactivatedRegistration) {
-            val aztecVisualProofed = !requireFreshAztecVisualProof ||
+            val upcomingPreValidityTicketDetail =
+              TicketViviPageEnforcer.isUpcomingPreValidityTicketDetail(observation.hierarchy.orEmpty())
+            val unactivatedDetailSelected =
+              requireLatestTicketSelection &&
+              TicketLatestTicketReselectRecoveryPolicy.isTicketDetailSelectionAction(
+                latestTicketSelectionAction
+              ) && unactivatedRegistrationDetail
+            val upcomingPreValidityDetailSelected =
+              requireLatestTicketSelection &&
+                latestTicketSelectionAction == "open_upcoming_time_ticket_detail_card" &&
+                upcomingPreValidityTicketDetail
+            val freshAztecVisualProofed = if (
+              requireFreshAztecVisualProof &&
+              !unactivatedDetailSelected &&
+              !upcomingPreValidityDetailSelected
+            ) {
               verifyFreshTicketDetailVisualProof("wake_root:$reason")
-            if (aztecVisualProofed) {
+            } else {
+              false
+            }
+            val ticketDetailProofed = TicketLatestTicketReselectRecoveryPolicy.ticketDetailProofAccepted(
+              requireFreshAztecVisualProof = requireFreshAztecVisualProof,
+              requireLatestTicketSelection = requireLatestTicketSelection,
+              latestTicketSelectionAction = latestTicketSelectionAction,
+              unactivatedRegistrationDetail = unactivatedRegistrationDetail,
+              upcomingPreValidityTicketDetail = upcomingPreValidityTicketDetail,
+              freshAztecVisualProofed = freshAztecVisualProofed
+            )
+            if (ticketDetailProofed) {
               recordTicketWakePhase("ticket_ready", wakeStartedAtMillis)
               return result(
                 true,
                 state,
-                if (requireNewTicketRegistration) {
+                if (
+                  requireLatestTicketSelection &&
+                  (unactivatedDetailSelected || upcomingPreValidityDetailSelected)
+                ) {
+                  "wake_root_latest_ticket_semantic_proved"
+                } else if (requireNewTicketRegistration) {
                   "wake_root_ticket_detail_after_new_registration"
                 } else {
                   "wake_root_ticket_detail_aztec_proved"
@@ -7390,10 +7435,11 @@ class TicketStreamService : Service() {
           if (returnedRaw) {
             lastStep = "wake_root_popup_returned_raw"
             recordTicketEvent("wake_root_popup_returned_raw", reason)
-            if (!requireTicketListWithRegistrationButton) {
+            if (canAcceptHealedTicketDetail) {
               recordTicketWakePhase("ticket_ready", wakeStartedAtMillis)
               return result(true, TicketViviRecoveryState.TICKET_DETAIL, lastStep)
             }
+            continue
           }
         }
         if (state == TicketViviRecoveryState.CONTROL_CODE_RESULT && !attemptedGeneratedWakeHeal) {
@@ -7409,16 +7455,27 @@ class TicketStreamService : Service() {
           if (healed) {
             lastStep = "wake_root_generated_healed"
             recordTicketEvent("wake_root_generated_healed", reason)
-            if (!requireTicketListWithRegistrationButton) {
+            if (canAcceptHealedTicketDetail) {
               recordTicketWakePhase("ticket_ready", wakeStartedAtMillis)
               return result(true, TicketViviRecoveryState.TICKET_DETAIL, lastStep)
             }
+            continue
           }
         }
         val recoveryAction = if (
           requireTicketListWithRegistrationButton && state == TicketViviRecoveryState.TICKET_DETAIL
         ) {
           TicketViviPageEnforcer.ticketDetailReturnToListActionForHierarchy(observation.hierarchy)
+        } else if (
+          requireLatestTicketSelection &&
+          latestTicketSelectionAction.isBlank() &&
+          state == TicketViviRecoveryState.TICKET_DETAIL
+        ) {
+          TicketViviPageEnforcer.ticketDetailReturnToListActionForHierarchy(observation.hierarchy)
+        } else if (
+          requireLatestTicketSelection && state == TicketViviRecoveryState.TICKET_LIST_WITH_CARD
+        ) {
+          TicketViviPageEnforcer.ticketCardDetailActionForHierarchy(observation.hierarchy)
         } else if (
           requireNewTicketRegistration && state == TicketViviRecoveryState.TICKET_DETAIL
         ) {
@@ -7489,6 +7546,9 @@ class TicketStreamService : Service() {
           if (actionSucceeded) {
             if (TicketLatestTicketReselectRecoveryPolicy.actionCategory(action.reason) == "ticket_card_selection") {
               newTicketRegistrationAttempted = true
+            }
+            if (TicketLatestTicketReselectRecoveryPolicy.isTicketDetailSelectionAction(action.reason)) {
+              latestTicketSelectionAction = action.reason
             }
             if (
               parallelTicketDetailProofAfterTicketCardSelection &&
