@@ -117,28 +117,18 @@ public final class TicketVisualActionClassifier {
     String slider = TicketControlCodeVisualClassifier.registrationSliderBounds(compact);
     String detailAnchor = detailVisualAnchor(geometryPixels);
     Bounds back = detectDetailCloseBounds(headerGeometryPixels);
+    List<Bounds> registrationBands = yellowBands(geometryPixels);
+    boolean strongListChrome = hasStrongTicketListChrome(geometryPixels);
+    boolean hasTicketDetailBase = activated.equals(TicketControlCodeVisualClassifier.RAW_TICKET);
+    boolean hasStrongDetailChrome = hasTicketDetailBase || back != null;
 
-    // registrationSliderBounds already requires the ticket-detail base plus a
-    // wide orange track and its separate dark thumb. That is the authoritative
-    // unactivated distinction; the redesigned detail moved the old separator
-    // outside the ordinary raw-ticket band.
-    if (!slider.isEmpty()) {
-      return new Result(
-        "unactivated_detail",
-        detailAnchor,
-        scaleBounds(slider),
-        detectControlCodeButton(headerGeometryPixels),
-        back,
-        new ArrayList<>()
-      );
-    }
-    if (!resolveTicketList && !yellowBands(geometryPixels).isEmpty()) {
-      // prove_current reports list presence from layout geometry only. It intentionally does not
-      // resolve card identity, ordering, or dates because this target can never tap a card.
+    // The current list can contain a large ticket card whose orange action button and nearby dark
+    // marker resemble the detail slider after reduction. Prove the separated tab underline and
+    // card-header bands first, then keep all list-shaped frames out of the detail fallback.
+    if (strongListChrome && !resolveTicketList) {
       return new Result("ticket_list", "", null, null, back, new ArrayList<>());
     }
-    if (resolveTicketList) {
-      List<Bounds> registrationBands = yellowBands(geometryPixels);
+    if (strongListChrome) {
       List<TicketVisualDateGlyphRecognizer.DateRange> dates = registrationBands.isEmpty()
         ? Collections.emptyList()
         : (pixels.length == PROBE_WIDTH * PROBE_HEIGHT
@@ -149,15 +139,30 @@ public final class TicketVisualActionClassifier {
           )
           : TicketVisualDateGlyphRecognizer.recognize(pixels, SAMPLE_WIDTH, SAMPLE_HEIGHT));
       List<Card> cards = detectCards(geometryPixels, dates, registrationBands);
-      // A date range alone is shared by both ticket detail and ticket-list cards.
-      // Require at least one detected list registration band before the dates can
-      // establish list context; retain non-registration cards only after that
-      // context is visually proved so the activated-card switch still works.
       boolean hasListRegistrationGeometry = cards.stream()
         .anyMatch(card -> card.registrationBounds != null);
       if (!cards.isEmpty() && hasListRegistrationGeometry) {
         return new Result("ticket_list", "", null, null, back, cards);
       }
+      return unknown();
+    }
+
+    // A wide orange band and nearby dark patch are not detail authority on their own. The same
+    // fresh frame must also contain the ticket-detail graphic or its unique top-right close;
+    // otherwise an incomplete/redesigned list remains unknown and cannot publish authorization.
+    // The close alternative preserves proof while ViVi rotates the dynamic code graphic.
+    if (!slider.isEmpty() && hasStrongDetailChrome) {
+      return new Result(
+        "unactivated_detail",
+        detailAnchor,
+        scaleBounds(slider),
+        detectControlCodeButton(headerGeometryPixels),
+        back,
+        new ArrayList<>()
+      );
+    }
+    if (!slider.isEmpty()) {
+      return unknown();
     }
     // The compatibility activated-detail classifier deliberately tolerates the old dark status
     // strip. A proved close glyph inside that strip is instead an already-open generated result
@@ -532,6 +537,56 @@ public final class TicketVisualActionClassifier {
       }
     }
     return values;
+  }
+
+  /**
+   * Proves current ViVi list chrome without OCR or card content.
+   *
+   * <p>The list has a short selected-tab underline followed, after a neutral gap, by a much wider
+   * orange card-header band. Ticket detail may have one continuous colored route strip in the same
+   * upper area, so neither color nor one band is sufficient. These ranges are sanitized action-
+   * probe coordinates and deliberately exclude the card body and registration button.</p>
+   */
+  private static boolean hasStrongTicketListChrome(int[] pixels) {
+    if (pixels == null || pixels.length != SAMPLE_WIDTH * SAMPLE_HEIGHT) return false;
+    int underlineRow = -1;
+    for (int y = 32; y <= 40; y++) {
+      int run = longestRegistrationRun(pixels, y);
+      if (run >= 10 && run <= 112) {
+        underlineRow = y;
+        break;
+      }
+    }
+    if (underlineRow < 0) return false;
+
+    int gapRows = 0;
+    for (int y = Math.max(underlineRow + 1, 39); y <= 44; y++) {
+      if (longestRegistrationRun(pixels, y) < 8) gapRows += 1;
+    }
+    if (gapRows < 2) return false;
+
+    int wideHeaderRows = 0;
+    int widestHeaderRun = 0;
+    for (int y = 44; y <= 64; y++) {
+      int run = longestRegistrationRun(pixels, y);
+      widestHeaderRun = Math.max(widestHeaderRun, run);
+      if (run >= 80) wideHeaderRows += 1;
+    }
+    return wideHeaderRows >= 6 && widestHeaderRun >= 120;
+  }
+
+  private static int longestRegistrationRun(int[] pixels, int y) {
+    int longest = 0;
+    int current = 0;
+    for (int x = 5; x < SAMPLE_WIDTH - 5; x++) {
+      if (isRegistrationColor(pixels[y * SAMPLE_WIDTH + x])) {
+        current += 1;
+        longest = Math.max(longest, current);
+      } else {
+        current = 0;
+      }
+    }
+    return longest;
   }
 
   private static Bounds detectDetailCloseBounds(int[] pixels) {

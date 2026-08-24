@@ -112,6 +112,7 @@ class TicketVisualActionClassifierTest {
   @Test
   fun rotatingTicketCodeDoesNotReplaceTheStaticDetailIdentity() {
     val original = unactivatedDetailFrame()
+    drawDetailClose(original)
     val originalAnchor = TicketVisualActionClassifier.classify(original).currentAnchor
     val rotatedCode = original.copyOf()
     fill(
@@ -233,8 +234,8 @@ class TicketVisualActionClassifierTest {
     fill(refreshingDetailLow, 11, 46, 44, 52, YELLOW)
     fill(refreshingDetailLow, 4, 46, 11, 52, DARK)
     val refreshingDetail = TicketVisualActionClassifier.classify(scale(refreshingDetailLow))
-    assertEquals("unactivated_detail", refreshingDetail.state)
-    assertTrue(refreshingDetail.sliderBounds != null)
+    assertEquals("unknown", refreshingDetail.state)
+    assertTrue(refreshingDetail.sliderBounds == null)
 
     val blockedLow = rawTicketFrame()
     fill(blockedLow, 8, 30, 40, 45, LIGHT)
@@ -481,6 +482,39 @@ class TicketVisualActionClassifierTest {
   }
 
   @Test
+  fun currentListChromeWinsBeforeSliderLikeCardGeometry() {
+    val frame = unactivatedDetailFrame()
+    drawListChrome(frame)
+    // Production-shaped list action geometry: a wide orange button with a separate dark marker.
+    // It deliberately overlaps the detail slider scan window and retains an Aztec-like card body.
+    fill(frame, 12, 148, 180, 168, YELLOW, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(frame, 16, 151, 34, 165, DARK, TicketVisualActionClassifier.SAMPLE_WIDTH)
+
+    val current = TicketVisualActionClassifier.classifyCurrent(frame)
+
+    assertEquals("ticket_list", current.state)
+    assertTrue(current.sliderBounds == null)
+    assertTrue(current.cards.isEmpty())
+  }
+
+  @Test
+  fun sliderLikeBandWithoutListChromeOrTicketDetailBaseFailsClosed() {
+    val frame = IntArray(
+      TicketVisualActionClassifier.SAMPLE_WIDTH * TicketVisualActionClassifier.SAMPLE_HEIGHT
+    ) { LIGHT }
+    // Preserve only the broad current colored header plus the misleading list action geometry.
+    // With no ticket-code graphic this is not sufficient proof of an unactivated detail.
+    fill(frame, 4, 0, 188, 40, RED, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(frame, 12, 148, 180, 168, YELLOW, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(frame, 16, 151, 34, 165, DARK, TicketVisualActionClassifier.SAMPLE_WIDTH)
+
+    val current = TicketVisualActionClassifier.classifyCurrent(frame)
+
+    assertEquals("unknown", current.state)
+    assertTrue(current.sliderBounds == null)
+  }
+
+  @Test
   fun activatedJourneyMarkerKeepsTheSeparateNextJourneyControlEligible() {
     val today = LocalDate.now()
     val center = 120
@@ -523,6 +557,7 @@ class TicketVisualActionClassifierTest {
     registrationCenters: Set<Int>
   ): IntArray {
     val pixels = IntArray(TicketVisualActionClassifier.SAMPLE_WIDTH * TicketVisualActionClassifier.SAMPLE_HEIGHT) { LIGHT }
+    drawListChrome(pixels)
     ranges.forEach { (from, until, center) ->
       renderDateRange(pixels, from, until, center - 3)
       if (center in registrationCenters) {
@@ -530,6 +565,14 @@ class TicketVisualActionClassifierTest {
       }
     }
     return pixels
+  }
+
+  private fun drawListChrome(pixels: IntArray) {
+    // Sanitized current-layout chrome only: selected-tab underline, separated top card header,
+    // and the fixed lower navigation divider. No ticket text, dates, pixels, or identifiers.
+    fill(pixels, 62, 36, 126, 38, YELLOW, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(pixels, 8, 45, 184, 60, YELLOW, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(pixels, 0, 260, 192, 262, MID, TicketVisualActionClassifier.SAMPLE_WIDTH)
   }
 
   private fun renderDateRange(pixels: IntArray, from: LocalDate, until: LocalDate, top: Int) {
