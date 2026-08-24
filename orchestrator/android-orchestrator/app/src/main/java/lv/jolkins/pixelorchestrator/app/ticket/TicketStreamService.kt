@@ -12532,7 +12532,10 @@ class TicketStreamService : Service() {
             phase = "wait_result_phone_visual_signature",
             modeReason = "control_code_request_phone_visual_signature_after_submit",
             eventValue = "phone_visual_signature_changed_after_submit",
-            resultProof = "phone_visual_signature",
+            // This is a rooted, multi-frame visual-signature proof. Publish the
+            // shared sanitized proof token accepted by Spacetime and the browser;
+            // the internal diagnostic event may keep its more specific name.
+            resultProof = "phone_visual_root_confirmed",
             expectedVisualSignature = changedVisualSignature.signature,
             expectedVisualSignatureEpoch = changedVisualSignature.epoch
           ) ?: return ControlCodeResultWaitOutcome(
