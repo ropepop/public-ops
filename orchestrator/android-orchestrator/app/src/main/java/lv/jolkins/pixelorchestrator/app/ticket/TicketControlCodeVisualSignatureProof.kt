@@ -5,6 +5,26 @@ internal data class TicketControlCodeVisualSignatureAnchor(
   val epoch: String
 )
 
+/**
+ * The redesigned result and baseline are both ticket-detail surfaces, but the older cleanup
+ * classifier can label either one unknown. Exact same-epoch signature equality may bridge only
+ * that narrow RAW/UNKNOWN layout gap. A legacy GENERATED strip must keep its detected-X path,
+ * while popup, list, and other contradictory states remain ineligible.
+ */
+internal fun ticketControlCodeExpectedDetailSignatureMatches(
+  probe: TicketControlCodeVisualProbe?,
+  expectedSignature: String,
+  expectedEpoch: String
+): Boolean = probe != null &&
+  probe.result in setOf(
+    TicketControlCodeVisualClassifier.RAW_TICKET,
+    TicketControlCodeVisualClassifier.UNKNOWN
+  ) &&
+  expectedSignature.matches(Regex("[0-9a-f]{24}")) &&
+  expectedEpoch.matches(Regex("[0-9a-f]{12}")) &&
+  probe.visualSignature == expectedSignature &&
+  probe.visualSignatureEpoch == expectedEpoch
+
 /** Requires independent, consecutive visual probes to agree on one same-epoch signature. */
 internal class TicketControlCodeVisualSignatureProof(
   private val rejectedSignature: String = "",

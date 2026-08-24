@@ -1446,6 +1446,8 @@ class TicketStreamServiceSourceTest {
     val send = body(service, "private suspend fun sendFastGeneratedResultCloseTap", "private suspend fun waitForCleanTicketSurfaceFast")
     val oneShot = body(service, "private suspend fun runFastOneShotControlSurfaceCloseInput", "private suspend fun runFastRecoveryInput")
     assertTrue(begin.contains("awaitStableGeneratedControlCodeCloseProbe()"))
+    assertTrue(begin.contains("ticketControlCodeExpectedDetailSignatureMatches("))
+    assertFalse(begin.contains("closeProbe?.result == TicketControlCodeVisualClassifier.RAW_TICKET"))
     assertTrue(begin.contains("closeProbe?.closeBounds"))
     assertTrue(begin.contains("controlCodeVisualBoundsToDevice(closeBounds)"))
     assertTrue(begin.contains("control_code_generated_close_visual"))
@@ -1461,6 +1463,26 @@ class TicketStreamServiceSourceTest {
     assertTrue(service.contains("CONTROL_CODE_FAST_CLOSE_COMMAND_TIMEOUT_MILLIS = 2_000L"))
     assertFalse(send.contains("runFastInlineControlResultCloseInput"))
     assertFalse(service.contains("private suspend fun runFastInlineControlResultCloseInput"))
+  }
+
+  @Test
+  fun redesignedControlResultCleanupUsesExactGeneratedAndBaselineSignatures() {
+    val stable = body(
+      service,
+      "private suspend fun awaitStableGeneratedControlCodeCloseProbe",
+      "private fun controlCodeVisualBoundsToDevice"
+    )
+    val clean = body(
+      service,
+      "private suspend fun waitForCleanTicketSurfaceFast",
+      "private suspend fun completeFastVerifiedTicketDetailControlExitCleanup"
+    )
+    assertTrue(stable.contains("ticketControlCodeExpectedDetailSignatureMatches("))
+    assertTrue(stable.contains("previous?.visualSignature == current?.visualSignature"))
+    assertFalse(stable.contains("current?.result == TicketControlCodeVisualClassifier.RAW_TICKET"))
+    assertTrue(clean.contains("val baselineSignatureMatches"))
+    assertTrue(clean.contains("controlCodeSignatureCleanupRequired && baselineSignatureMatches"))
+    assertFalse(clean.contains("visualProbe.result == TicketControlCodeVisualClassifier.RAW_TICKET &&\n        !signatureStillGenerated"))
   }
 
   @Test
@@ -1653,8 +1675,9 @@ class TicketStreamServiceSourceTest {
     assertTrue(clean.contains("TicketControlCodeVisualClassifier.RAW_TICKET"))
     assertTrue(clean.contains("rawTicketConfirmed"))
     assertTrue(clean.contains("raw_ticket_fast_proof"))
-    assertTrue(clean.contains("visualProbe.visualSignature == activeControlCodeRawVisualSignature"))
-    assertTrue(clean.contains("visualProbe.visualSignatureEpoch == activeControlCodeVisualSignatureEpoch"))
+    assertTrue(clean.contains("ticketControlCodeExpectedDetailSignatureMatches("))
+    assertTrue(clean.contains("activeControlCodeRawVisualSignature"))
+    assertTrue(clean.contains("activeControlCodeVisualSignatureEpoch"))
     assertTrue(clean.contains("controlCodeSignatureCleanupRequired &&"))
     assertTrue(clean.contains("TicketControlCodeVisualClassifier.UNKNOWN"))
   }

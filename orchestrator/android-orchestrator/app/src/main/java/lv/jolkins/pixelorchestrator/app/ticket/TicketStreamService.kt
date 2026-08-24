@@ -1821,9 +1821,7 @@ class TicketStreamService : Service() {
     if (exactRegistrationProof == null && observation.currentAnchor != expectedAnchor) {
       return ticketVisualActionTerminal(request, false, "failed", "ticket_action_selected_anchor_conflict", observation)
     }
-    val provenTicketAnchor = observation.currentAnchor.ifBlank {
-      exactRegistrationProof?.ticketAnchor.orEmpty()
-    }
+    val provenTicketAnchor = ticketVisualProvenTicketAnchor(observation, exactRegistrationProof)
     if (observation.state == TicketVisualPhoneState.UNACTIVATED_DETAIL && provenTicketAnchor.isNotBlank()) {
       updateTicketVisualSwitchAnchors(ticketVisualSwitchAnchors.copy(
         latestUnactivatedAnchor = provenTicketAnchor,
@@ -1835,6 +1833,15 @@ class TicketStreamService : Service() {
       request.target == TicketVisualActionTarget.OPEN_LATEST_AND_REGISTER ||
       request.target == TicketVisualActionTarget.RETURN_TO_LATEST_UNACTIVATED
     ) {
+      if (selectedDetailAnchor.isBlank()) {
+        return ticketVisualActionTerminal(
+          request,
+          false,
+          "failed",
+          "ticket_action_detail_identity_unproved",
+          observation
+        )
+      }
       val slider = observation.sliderBounds
         ?: return ticketVisualActionTerminal(request, false, "failed", "ticket_action_slider_unproved", observation)
       val deviceBounds = ticketVisualProbeBoundsToDevice(slider)
@@ -1860,7 +1867,7 @@ class TicketStreamService : Service() {
           phoneDisplayHeight = resources.displayMetrics.heightPixels,
           provedAtUptimeMillis = SystemClock.elapsedRealtime(),
           ticketAnchor = observation.currentAnchor,
-          detailAnchor = selectedDetailAnchor.ifBlank { observation.currentAnchor },
+          detailAnchor = selectedDetailAnchor,
           sliderLeft = deviceBounds.left,
           sliderTop = deviceBounds.top,
           sliderRight = deviceBounds.right,
@@ -1971,9 +1978,9 @@ class TicketStreamService : Service() {
         phoneDisplayHeight = resources.displayMetrics.heightPixels,
         provedAtUptimeMillis = SystemClock.elapsedRealtime(),
         ticketAnchor = provenObservation.currentAnchor,
-        detailAnchor = exactRegistrationProof?.detailAnchor.orEmpty().ifBlank {
-          provenObservation.currentAnchor
-        },
+        detailAnchor = exactRegistrationProof?.detailAnchor.orEmpty()
+          .ifBlank { preparedRegistrationProof?.detailAnchor.orEmpty() }
+          .ifBlank { provenObservation.currentAnchor },
         sliderLeft = deviceBounds.left,
         sliderTop = deviceBounds.top,
         sliderRight = deviceBounds.right,
@@ -13151,11 +13158,11 @@ class TicketStreamService : Service() {
 
     val closeProbe = awaitStableGeneratedControlCodeCloseProbe()
     val closeBounds = closeProbe?.closeBounds
-    val signatureResultProved = activeControlCodeGeneratedVisualSignature.isNotBlank() &&
-      activeControlCodeVisualSignatureEpoch.isNotBlank() &&
-      closeProbe?.result == TicketControlCodeVisualClassifier.RAW_TICKET &&
-      closeProbe.visualSignature == activeControlCodeGeneratedVisualSignature &&
-      closeProbe.visualSignatureEpoch == activeControlCodeVisualSignatureEpoch
+    val signatureResultProved = ticketControlCodeExpectedDetailSignatureMatches(
+      closeProbe,
+      activeControlCodeGeneratedVisualSignature,
+      activeControlCodeVisualSignatureEpoch
+    )
     if (signatureResultProved) {
       val closeAcknowledged = measureInputPhase(phases, "control_code_generated_signature_back") {
         runFastOneShotControlSurfaceCloseInput(
@@ -13229,14 +13236,14 @@ class TicketStreamService : Service() {
       val legacyGeneratedAgrees = current?.result == TicketControlCodeVisualClassifier.GENERATED &&
         current.closeBounds != null && previous?.probeId != current.probeId &&
         previous?.result == current.result && previous?.closeBounds == current.closeBounds
-      val signatureGeneratedAgrees = activeControlCodeGeneratedVisualSignature.isNotBlank() &&
-        activeControlCodeVisualSignatureEpoch.isNotBlank() &&
-        current?.result == TicketControlCodeVisualClassifier.RAW_TICKET &&
-        current.visualSignature == activeControlCodeGeneratedVisualSignature &&
-        current.visualSignatureEpoch == activeControlCodeVisualSignatureEpoch &&
-        previous?.probeId != current.probeId && previous?.result == current.result &&
-        previous?.visualSignature == current.visualSignature &&
-        previous?.visualSignatureEpoch == current.visualSignatureEpoch
+      val signatureGeneratedAgrees = ticketControlCodeExpectedDetailSignatureMatches(
+        current,
+        activeControlCodeGeneratedVisualSignature,
+        activeControlCodeVisualSignatureEpoch
+      ) &&
+        previous?.probeId != current?.probeId &&
+        previous?.visualSignature == current?.visualSignature &&
+        previous?.visualSignatureEpoch == current?.visualSignatureEpoch
       if (legacyGeneratedAgrees || signatureGeneratedAgrees) return current
       previous = current
       delay(CONTROL_CODE_FAST_POLL_MILLIS)
@@ -13376,19 +13383,21 @@ class TicketStreamService : Service() {
         )
         continue
       }
-      val signatureStillGenerated = activeControlCodeGeneratedVisualSignature.isNotBlank() &&
-        activeControlCodeVisualSignatureEpoch.isNotBlank() &&
-        visualProbe.result == TicketControlCodeVisualClassifier.RAW_TICKET &&
-        visualProbe.visualSignature == activeControlCodeGeneratedVisualSignature &&
-        visualProbe.visualSignatureEpoch == activeControlCodeVisualSignatureEpoch
-      val baselineRawTicket = visualProbe.result == TicketControlCodeVisualClassifier.RAW_TICKET &&
-        !signatureStillGenerated && (
-          !controlCodeSignatureCleanupRequired ||
-            activeControlCodeRawVisualSignature.isNotBlank() &&
-            activeControlCodeVisualSignatureEpoch.isNotBlank() &&
-            visualProbe.visualSignature == activeControlCodeRawVisualSignature &&
-            visualProbe.visualSignatureEpoch == activeControlCodeVisualSignatureEpoch
-          )
+      val signatureStillGenerated = ticketControlCodeExpectedDetailSignatureMatches(
+        visualProbe,
+        activeControlCodeGeneratedVisualSignature,
+        activeControlCodeVisualSignatureEpoch
+      )
+      val baselineSignatureMatches = ticketControlCodeExpectedDetailSignatureMatches(
+        visualProbe,
+        activeControlCodeRawVisualSignature,
+        activeControlCodeVisualSignatureEpoch
+      )
+      val baselineRawTicket = !signatureStillGenerated && (
+        !controlCodeSignatureCleanupRequired &&
+          visualProbe.result == TicketControlCodeVisualClassifier.RAW_TICKET ||
+          controlCodeSignatureCleanupRequired && baselineSignatureMatches
+        )
       val proofResult = when {
         signatureStillGenerated -> TicketControlCodeVisualClassifier.GENERATED
         baselineRawTicket -> TicketControlCodeVisualClassifier.RAW_TICKET

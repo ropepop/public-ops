@@ -97,7 +97,7 @@ class TicketVisualActionClassifierTest {
     val highResolution = TicketVisualActionClassifier.classify(upscaleToProbe(sampleFrame))
 
     assertEquals("unactivated_detail", highResolution.state)
-    assertTrue(highResolution.currentAnchor.isBlank())
+    assertTrue(highResolution.currentAnchor.matches(Regex("d_[0-9a-f]{28}")))
     assertEquals(sample.currentAnchor, highResolution.currentAnchor)
     assertBoundsNear(sample.sliderBounds!!, highResolution.sliderBounds!!)
     assertBoundsInSampleSpace(highResolution.sliderBounds)
@@ -157,7 +157,7 @@ class TicketVisualActionClassifierTest {
     assertEquals(1, TicketVisualDateGlyphRecognizer.recognize(activated, 192, 288).size)
     val activatedResult = TicketVisualActionClassifier.classify(activated)
     assertEquals("activated_detail", activatedResult.state)
-    assertTrue(activatedResult.currentAnchor.isBlank())
+    assertTrue(activatedResult.currentAnchor.matches(Regex("d_[0-9a-f]{28}")))
 
     val unactivatedLow = rawTicketFrame()
     fill(unactivatedLow, 4, 43, 44, 47, YELLOW)
@@ -168,7 +168,7 @@ class TicketVisualActionClassifierTest {
     val unactivated = TicketVisualActionClassifier.classify(unactivatedPixels)
     assertEquals("unactivated_detail", unactivated.state)
     assertTrue(unactivated.sliderBounds != null)
-    assertTrue(unactivated.currentAnchor.isBlank())
+    assertTrue(unactivated.currentAnchor.matches(Regex("d_[0-9a-f]{28}")))
 
     val redesignedLow = rawTicketFrame()
     fill(redesignedLow, 7, 36, 41, 40, MID)

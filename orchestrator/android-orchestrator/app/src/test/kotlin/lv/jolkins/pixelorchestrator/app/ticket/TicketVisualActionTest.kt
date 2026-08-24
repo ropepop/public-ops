@@ -118,12 +118,16 @@ class TicketVisualActionTest {
     )
     val smallRasterDrift = first.copy(
       probeId = 2,
-      currentAnchor = "",
+      currentAnchor = "opaque-a",
       sliderBounds = TicketVisualProbeBounds(11, 19, 181, 43),
       backBounds = TicketVisualProbeBounds(164, 3, 185, 21)
     )
 
     assertTrue(ticketVisualObservationsAgree(first, smallRasterDrift))
+    assertFalse(ticketVisualObservationsAgree(
+      first,
+      smallRasterDrift.copy(currentAnchor = "")
+    ))
     assertFalse(ticketVisualObservationsAgree(
       first,
       smallRasterDrift.copy(currentAnchor = "opaque-b")
@@ -227,13 +231,36 @@ class TicketVisualActionTest {
     assertTrue(ticketRegistrationProofMatchesVisualAnchor(proof, "card-a"))
     assertFalse(ticketRegistrationProofMatchesVisualAnchor(proof, "card-b"))
     assertTrue(ticketRegistrationProofMatchesVisualDetail(proof, "detail-a"))
-    assertTrue(ticketRegistrationProofMatchesVisualDetail(proof, ""))
+    assertFalse(ticketRegistrationProofMatchesVisualDetail(proof, ""))
     assertFalse(ticketRegistrationProofMatchesVisualDetail(proof, "detail-b"))
     assertFalse(ticketRegistrationProofMatchesVisualDetail(proof.copy(ticketAnchor = ""), "detail-a"))
   }
 
   @Test
-  fun registerCurrentBindsBlankDetailToFreshProofButUsesFreshGeometry() {
+  fun delayedRegisterKeepsTheCardAnchorSeparateFromTheDetailSignature() {
+    val detail = TicketVisualActionObservation(
+      probeId = 2,
+      state = TicketVisualPhoneState.UNACTIVATED_DETAIL,
+      currentAnchor = "d_detail_signature"
+    )
+    val proof = TicketRegistrationProof(
+      status = "unactivated_ready",
+      reason = "test",
+      interactionRevision = "revision",
+      streamEpoch = 7,
+      frameSequence = 10,
+      phoneDisplayWidth = 1080,
+      phoneDisplayHeight = 2400,
+      ticketAnchor = "card-a",
+      detailAnchor = "d_detail_signature"
+    )
+
+    assertEquals("card-a", ticketVisualProvenTicketAnchor(detail, proof))
+    assertEquals("d_detail_signature", ticketVisualProvenTicketAnchor(detail, null))
+  }
+
+  @Test
+  fun registerCurrentRequiresTheSameFreshDetailIdentityAndUsesFreshGeometry() {
     val request = parse(
       """{"version":3,"actionId":"a","target":"register_current","source":"test","reason":"test","attemptId":"a","expectedInteractionRevision":"revision"}"""
     )!!
@@ -250,10 +277,10 @@ class TicketVisualActionTest {
       detailAnchor = "detail-a"
       // Prior geometry is intentionally absent. The fresh observation owns gesture geometry.
     )
-    val blankAnchorDetail = TicketVisualActionObservation(
+    val currentDetail = TicketVisualActionObservation(
       probeId = 11,
       state = TicketVisualPhoneState.UNACTIVATED_DETAIL,
-      currentAnchor = "",
+      currentAnchor = "detail-a",
       sliderBounds = TicketVisualProbeBounds(10, 20, 180, 42)
     )
 
@@ -262,7 +289,7 @@ class TicketVisualActionTest {
       ticketRegistrationProofForCurrentVisualAction(
         proof,
         request,
-        blankAnchorDetail,
+        currentDetail,
         currentStreamEpoch = 7,
         currentFrameSequence = 12
       )
@@ -270,7 +297,14 @@ class TicketVisualActionTest {
     assertNull(ticketRegistrationProofForCurrentVisualAction(
       proof,
       request,
-      blankAnchorDetail.copy(currentAnchor = "different-detail"),
+      currentDetail.copy(currentAnchor = "different-detail"),
+      7,
+      12
+    ))
+    assertNull(ticketRegistrationProofForCurrentVisualAction(
+      proof,
+      request,
+      currentDetail.copy(currentAnchor = ""),
       7,
       12
     ))
@@ -281,14 +315,14 @@ class TicketVisualActionTest {
     assertEquals(idleIdentityProof, ticketRegistrationProofForCurrentVisualAction(
       idleIdentityProof,
       request,
-      blankAnchorDetail,
+      currentDetail,
       7,
       12
     ))
     assertNull(ticketRegistrationProofForCurrentVisualAction(
       proof.copy(streamEpoch = 0, frameSequence = 0),
       request,
-      blankAnchorDetail,
+      currentDetail,
       7,
       12
     ))
@@ -353,12 +387,13 @@ class TicketVisualActionTest {
       navigationToState = "unactivated_detail",
       navigationAnchor = "anchor-a"
     )
-    val matching = TicketVisualActionObservation(2, TicketVisualPhoneState.UNACTIVATED_DETAIL, "anchor-a")
+    val matching = TicketVisualActionObservation(2, TicketVisualPhoneState.UNACTIVATED_DETAIL, "detail-a")
     assertTrue(ticketVisualJournalReconciled(journal, request, matching))
-    // Detail classification may intentionally omit identity. The unique persisted list tap is
-    // the causal identity and is rebound by the executor after this typed-state reconciliation.
-    assertTrue(ticketVisualJournalReconciled(journal, request, matching.copy(currentAnchor = "")))
-    assertFalse(ticketVisualJournalReconciled(journal, request, matching.copy(currentAnchor = "anchor-b")))
+    // The unique persisted list tap is the causal card identity. A separate non-empty salted
+    // detail identity proves that a real detail was reached without being mistaken for the card
+    // anchor itself; it is retained separately before the executor rebinds the card identity.
+    assertFalse(ticketVisualJournalReconciled(journal, request, matching.copy(currentAnchor = "")))
+    assertTrue(ticketVisualJournalReconciled(journal, request, matching.copy(currentAnchor = "detail-b")))
     assertFalse(ticketVisualJournalReconciled(journal.copy(actionId = "other"), request, matching))
   }
 

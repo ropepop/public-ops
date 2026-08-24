@@ -106,6 +106,7 @@ public final class TicketVisualActionClassifier {
     String activated = TicketControlCodeVisualClassifier.classifyForActivatedTicket(compact);
     String generatedClose = TicketControlCodeVisualClassifier.generatedResultCloseBounds(compact);
     String slider = TicketControlCodeVisualClassifier.registrationSliderBounds(compact);
+    String detailAnchor = detailVisualAnchor(compact);
     Bounds back = detectDetailCloseBounds(headerGeometryPixels);
 
     // registrationSliderBounds already requires the ticket-detail base plus a
@@ -115,7 +116,7 @@ public final class TicketVisualActionClassifier {
     if (!slider.isEmpty()) {
       return new Result(
         "unactivated_detail",
-        "",
+        detailAnchor,
         scaleBounds(slider),
         detectControlCodeButton(headerGeometryPixels),
         back,
@@ -149,7 +150,7 @@ public final class TicketVisualActionClassifier {
       return new Result("blocked", "", null, null, null, new ArrayList<>());
     }
     if (activated.equals(TicketControlCodeVisualClassifier.RAW_TICKET)) {
-      return new Result("activated_detail", "", null, detectControlCodeButton(headerGeometryPixels), back, new ArrayList<>());
+      return new Result("activated_detail", detailAnchor, null, detectControlCodeButton(headerGeometryPixels), back, new ArrayList<>());
     }
     if (looksLikeLogin(geometryPixels)) {
       return new Result("login_required", "", null, null, null, new ArrayList<>());
@@ -228,6 +229,19 @@ public final class TicketVisualActionClassifier {
 
   private static Result unknown() {
     return new Result("unknown", "", null, null, null, new ArrayList<>());
+  }
+
+  /**
+   * Keeps detail identity phone-local and content-free. The salted signature is stable only for
+   * this rooted capture-helper process, so a helper restart or a visually different open ticket
+   * invalidates an idle registration proof instead of silently rebinding it.
+   */
+  private static String detailVisualAnchor(int[] compactPixels) {
+    String signature = TicketControlCodeVisualClassifier.ticketCodeVisualSignature(compactPixels);
+    String epoch = TicketControlCodeVisualClassifier.ticketCodeVisualSignatureEpoch();
+    return signature.length() < 16 || epoch.length() < 12
+      ? ""
+      : "d_" + signature.substring(0, 16) + epoch.substring(0, 12);
   }
 
   private static Bounds detectControlCodeButton(int[] pixels) {

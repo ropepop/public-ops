@@ -165,8 +165,7 @@ internal fun ticketVisualJournalReconciled(
       TicketVisualPhoneState.UNACTIVATED_DETAIL,
       TicketVisualPhoneState.ACTIVATED_DETAIL ->
         journal.navigationAnchor.isNotBlank() &&
-          (observation.currentAnchor.isBlank() ||
-            observation.currentAnchor == journal.navigationAnchor)
+          observation.currentAnchor.isNotBlank()
       else -> false
     }
   }
@@ -304,11 +303,7 @@ internal fun ticketVisualObservationsAgree(
   geometryTolerance: Int = 3
 ): Boolean {
   if (first.state != second.state) return false
-  val anchorsAgree = first.currentAnchor == second.currentAnchor ||
-    (first.state in setOf(
-      TicketVisualPhoneState.UNACTIVATED_DETAIL,
-      TicketVisualPhoneState.ACTIVATED_DETAIL
-    ) && (first.currentAnchor.isBlank() || second.currentAnchor.isBlank()))
+  val anchorsAgree = first.currentAnchor == second.currentAnchor
   if (!anchorsAgree) return false
   if (!boundsAgree(first.sliderBounds, second.sliderBounds, geometryTolerance) ||
     !boundsAgree(first.controlCodeBounds, second.controlCodeBounds, geometryTolerance) ||
@@ -391,9 +386,18 @@ internal fun ticketRegistrationProofMatchesVisualDetail(
   proof: TicketRegistrationProof,
   visualAnchor: String
 ): Boolean {
-  if (proof.ticketAnchor.isBlank()) return false
-  if (visualAnchor.isBlank()) return true
-  return proof.detailAnchor.ifBlank { proof.ticketAnchor } == visualAnchor
+  return proof.ticketAnchor.isNotBlank() &&
+    proof.detailAnchor.isNotBlank() &&
+    visualAnchor.isNotBlank() &&
+    proof.detailAnchor == visualAnchor
+}
+
+/** Keeps the durable list-card identity separate from the fresh phone-local detail signature. */
+internal fun ticketVisualProvenTicketAnchor(
+  observation: TicketVisualActionObservation,
+  exactRegistrationProof: TicketRegistrationProof?
+): String = exactRegistrationProof?.ticketAnchor.orEmpty().ifBlank {
+  observation.currentAnchor
 }
 
 /**

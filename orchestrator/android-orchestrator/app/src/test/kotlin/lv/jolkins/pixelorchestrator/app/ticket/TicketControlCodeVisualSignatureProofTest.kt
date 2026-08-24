@@ -1,10 +1,68 @@
 package lv.jolkins.pixelorchestrator.app.ticket
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TicketControlCodeVisualSignatureProofTest {
+  @Test
+  fun exactCleanupSignatureBridgesOnlyRawAndUnknownDetailStates() {
+    val signature = "222222222222222222222222"
+    val epoch = "aaaaaaaaaaaa"
+    fun probe(
+      result: String,
+      visualSignature: String = signature,
+      visualEpoch: String = epoch,
+      closeBounds: TicketControlCodeVisualBounds? = null
+    ) = TicketControlCodeVisualProbe(
+      probeId = 1,
+      result = result,
+      reason = "test",
+      atMillis = 1,
+      closeBounds = closeBounds,
+      visualSignature = visualSignature,
+      visualSignatureEpoch = visualEpoch
+    )
+
+    assertTrue(ticketControlCodeExpectedDetailSignatureMatches(
+      probe(TicketControlCodeVisualClassifier.RAW_TICKET), signature, epoch
+    ))
+    assertTrue(ticketControlCodeExpectedDetailSignatureMatches(
+      probe(TicketControlCodeVisualClassifier.UNKNOWN), signature, epoch
+    ))
+    assertFalse(ticketControlCodeExpectedDetailSignatureMatches(
+      probe(
+        TicketControlCodeVisualClassifier.GENERATED,
+        closeBounds = TicketControlCodeVisualBounds(38, 30, 44, 35)
+      ),
+      signature,
+      epoch
+    ))
+    assertFalse(ticketControlCodeExpectedDetailSignatureMatches(
+      probe(TicketControlCodeVisualClassifier.CONTROL_POPUP), signature, epoch
+    ))
+    assertFalse(ticketControlCodeExpectedDetailSignatureMatches(
+      probe(TicketControlCodeVisualClassifier.TICKET_LIST_WITH_REGISTRATION_BUTTON),
+      signature,
+      epoch
+    ))
+    assertFalse(ticketControlCodeExpectedDetailSignatureMatches(
+      probe(TicketControlCodeVisualClassifier.UNKNOWN, ""), signature, epoch
+    ))
+    assertFalse(ticketControlCodeExpectedDetailSignatureMatches(
+      probe(TicketControlCodeVisualClassifier.UNKNOWN, "333333333333333333333333"),
+      signature,
+      epoch
+    ))
+    assertFalse(ticketControlCodeExpectedDetailSignatureMatches(
+      probe(TicketControlCodeVisualClassifier.UNKNOWN, visualEpoch = "bbbbbbbbbbbb"),
+      signature,
+      epoch
+    ))
+  }
+
   @Test
   fun requiresTwoFreshMatchingRawTicketSignatures() {
     val before = "111111111111111111111111"
