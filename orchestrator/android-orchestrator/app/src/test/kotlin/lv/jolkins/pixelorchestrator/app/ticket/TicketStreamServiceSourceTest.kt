@@ -199,6 +199,9 @@ class TicketStreamServiceSourceTest {
     assertTrue(worker > cleanup)
     assertTrue(workerStart > worker)
     assertTrue(startup.contains("ticketActionPanelDarkLeaseFailures.incrementAndGet()"))
+    val cleanupFailure = startup.substringAfter("if (!staleClampCleanup.ok) {")
+      .substringBefore("} else if")
+    assertTrue(cleanupFailure.contains("return@launch"))
   }
 
   @Test

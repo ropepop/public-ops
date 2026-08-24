@@ -282,14 +282,19 @@ internal class TicketActionPanelDarkLease(
       (PANEL_DARK_ACQUIRE_TIMEOUT_MILLIS / PANEL_DARK_ACQUIRE_POLL_MILLIS).toInt() + 1
     internal const val PANEL_DARK_VERIFY_TIMEOUT_MILLIS = 750L
     internal const val PANEL_DARK_MAX_HOLD_MILLIS = 90_000L
+    internal const val MAX_HELPER_READINESS_FILES = 16
 
     internal const val HELPER_PROCESS_MARKER = "pixel_ticket_action_panel_dark"
+    internal const val HELPER_READINESS_DIRECTORY =
+      "/data/local/pixel-stack/run/ticket-action-panel-dark"
 
     internal fun panelDarkHoldScript(ownerProcessId: Int, helperToken: String): String {
       require(helperToken.matches(Regex("[A-Za-z0-9._-]+"))) { "unsafe helper token" }
       return """
       owner_pid=${ownerProcessId.coerceAtLeast(1)}
       helper_token='$helperToken'
+      readiness_dir='$HELPER_READINESS_DIRECTORY'
+      readiness_file="${'$'}readiness_dir/${'$'}helper_token.ready"
       owner_start="${'$'}(
         line="${'$'}(cat "/proc/${'$'}owner_pid/stat" 2>/dev/null)" || exit 77
         rest="${'$'}{line#*) }"
@@ -301,12 +306,30 @@ internal class TicketActionPanelDarkLease(
       exec sh -c '
         owner_pid="${'$'}1"
         owner_start="${'$'}2"
+        helper_token="${'$'}3"
+        readiness_dir="${'$'}4"
+        readiness_file="${'$'}readiness_dir/${'$'}helper_token.ready"
+        helper_pid="${'$'}${'$'}"
+        helper_start="${'$'}(
+          line="${'$'}(cat "/proc/${'$'}helper_pid/stat" 2>/dev/null)" || exit 77
+          rest="${'$'}{line#*) }"
+          set -- ${'$'}rest
+          shift 19
+          printf "%s" "${'$'}{1:-}"
+        )"
+        [ -n "${'$'}helper_start" ] || exit 77
+        mkdir -p "${'$'}readiness_dir" 2>/dev/null || exit 78
+        chmod 700 "${'$'}readiness_dir" 2>/dev/null || exit 78
+        umask 077
+        cleanup_readiness() { rm -f "${'$'}readiness_file" 2>/dev/null || true; }
+        trap "cleanup_readiness; exit 0" HUP INT TERM
+        trap cleanup_readiness EXIT
         panel=""
         for candidate in /sys/class/backlight/panel0-backlight /sys/class/backlight/*; do
           if [ -f "${'$'}candidate/brightness" ]; then panel="${'$'}candidate"; break; fi
         done
         [ -n "${'$'}panel" ] || exit 75
-        trap "exit 0" HUP INT TERM
+        readiness_published=0
         while true; do
           line="${'$'}(cat "/proc/${'$'}owner_pid/stat" 2>/dev/null)" || exit 0
           rest="${'$'}{line#*) }"
@@ -314,46 +337,144 @@ internal class TicketActionPanelDarkLease(
           shift 19
           [ "${'$'}{1:-}" = "${'$'}owner_start" ] || exit 0
           echo 0 > "${'$'}panel/brightness" 2>/dev/null || exit 76
+          if [ "${'$'}readiness_published" != "1" ]; then
+            printf "helper_pid=%s\nhelper_start=%s\nowner_pid=%s\nowner_start=%s\n" \
+              "${'$'}helper_pid" "${'$'}helper_start" "${'$'}owner_pid" "${'$'}owner_start" \
+              > "${'$'}readiness_file" 2>/dev/null || exit 78
+            readiness_published=1
+          fi
           usleep ${PANEL_DARK_WRITE_INTERVAL_MILLIS * 1_000L} 2>/dev/null || sleep 0.025
         done
-      ' $HELPER_PROCESS_MARKER "${'$'}owner_pid" "${'$'}owner_start" "${'$'}helper_token"
+      ' $HELPER_PROCESS_MARKER "${'$'}owner_pid" "${'$'}owner_start" \
+        "${'$'}helper_token" "${'$'}readiness_dir"
       """.trimIndent()
     }
 
     internal val CLEANUP_STALE_HELPERS_SCRIPT = """
+      readiness_dir='$HELPER_READINESS_DIRECTORY'
       cleaned=0
-      for cmdline in /proc/[0-9]*/cmdline; do
-        [ -r "${'$'}cmdline" ] || continue
-        if tr '\000' '\n' < "${'$'}cmdline" 2>/dev/null | grep -Fqx '$HELPER_PROCESS_MARKER'; then
-          helper_pid="${'$'}{cmdline#/proc/}"
-          helper_pid="${'$'}{helper_pid%/cmdline}"
-          [ "${'$'}helper_pid" = "${'$'}${'$'}" ] && continue
-          [ "${'$'}helper_pid" = "${'$'}PPID" ] && continue
-          kill -TERM "${'$'}helper_pid" >/dev/null 2>&1 || true
+      stale_removed=0
+      cleanup_failed=0
+      candidate_count=0
+      for readiness_file in "${'$'}readiness_dir"/*.ready; do
+        [ -f "${'$'}readiness_file" ] || continue
+        candidate_count=${'$'}((candidate_count + 1))
+        if [ "${'$'}candidate_count" -gt $MAX_HELPER_READINESS_FILES ]; then
+          echo candidate_limit_exceeded=${'$'}candidate_count
+          exit 78
+        fi
+      done
+
+      read_proc_start() {
+        line="${'$'}(cat "/proc/${'$'}1/stat" 2>/dev/null)" || return 1
+        rest="${'$'}{line#*) }"
+        set -- ${'$'}rest
+        shift 19
+        [ -n "${'$'}{1:-}" ] || return 1
+        printf '%s' "${'$'}1"
+      }
+      load_readiness() {
+        helper_pid=""; helper_start=""; owner_pid=""; owner_start=""
+        while IFS='=' read -r key value; do
+          case "${'$'}key" in
+            helper_pid) [ -z "${'$'}helper_pid" ] || return 1; helper_pid="${'$'}value" ;;
+            helper_start) [ -z "${'$'}helper_start" ] || return 1; helper_start="${'$'}value" ;;
+            owner_pid) [ -z "${'$'}owner_pid" ] || return 1; owner_pid="${'$'}value" ;;
+            owner_start) [ -z "${'$'}owner_start" ] || return 1; owner_start="${'$'}value" ;;
+            *) return 1 ;;
+          esac
+        done < "${'$'}readiness_file"
+        for numeric in "${'$'}helper_pid" "${'$'}helper_start" "${'$'}owner_pid" "${'$'}owner_start"; do
+          case "${'$'}numeric" in ''|*[!0-9]*) return 1 ;; esac
+        done
+      }
+      exact_helper_matches() {
+        cmdline="/proc/${'$'}helper_pid/cmdline"
+        [ -r "${'$'}cmdline" ] || return 1
+        grep -Fzqx '$HELPER_PROCESS_MARKER' "${'$'}cmdline" 2>/dev/null || return 1
+        grep -Fzqx "${'$'}helper_token" "${'$'}cmdline" 2>/dev/null || return 1
+        grep -Fzqx "${'$'}owner_pid" "${'$'}cmdline" 2>/dev/null || return 1
+        grep -Fzqx "${'$'}owner_start" "${'$'}cmdline" 2>/dev/null || return 1
+        [ "${'$'}(read_proc_start "${'$'}helper_pid")" = "${'$'}helper_start" ] || return 1
+        [ "${'$'}(read_proc_start "${'$'}owner_pid")" = "${'$'}owner_start" ] || return 1
+      }
+
+      for readiness_file in "${'$'}readiness_dir"/*.ready; do
+        [ -f "${'$'}readiness_file" ] || continue
+        filename="${'$'}{readiness_file##*/}"
+        helper_token="${'$'}{filename%.ready}"
+        case "${'$'}helper_token" in ''|*[!A-Za-z0-9._-]*)
+          rm -f "${'$'}readiness_file" 2>/dev/null || cleanup_failed=1
+          stale_removed=${'$'}((stale_removed + 1))
+          continue
+          ;;
+        esac
+        if ! load_readiness ||
+           [ "${'$'}helper_pid" = "${'$'}${'$'}" ] ||
+           [ "${'$'}helper_pid" = "${'$'}PPID" ] ||
+           ! exact_helper_matches; then
+          rm -f "${'$'}readiness_file" 2>/dev/null || cleanup_failed=1
+          stale_removed=${'$'}((stale_removed + 1))
+          continue
+        fi
+        if kill -TERM "${'$'}helper_pid" >/dev/null 2>&1; then
           cleaned=${'$'}((cleaned + 1))
+          rm -f "${'$'}readiness_file" 2>/dev/null || cleanup_failed=1
+        elif [ ! -d "/proc/${'$'}helper_pid" ]; then
+          stale_removed=${'$'}((stale_removed + 1))
+          rm -f "${'$'}readiness_file" 2>/dev/null || cleanup_failed=1
+        else
+          cleanup_failed=1
         fi
       done
       echo cleaned=${'$'}cleaned
+      echo stale_removed=${'$'}stale_removed
+      [ "${'$'}cleanup_failed" = "0" ] || exit 76
     """.trimIndent()
 
     internal fun panelDarkVerifyScript(helperToken: String): String {
       require(helperToken.matches(Regex("[A-Za-z0-9._-]+"))) { "unsafe helper token" }
       return """
-      helper_ready=0
-      for cmdline in /proc/[0-9]*/cmdline; do
-        [ -r "${'$'}cmdline" ] || continue
-        arguments="${'$'}(tr '\000' '\n' < "${'$'}cmdline" 2>/dev/null)"
-        if printf '%s\n' "${'$'}arguments" | grep -Fqx '$HELPER_PROCESS_MARKER' &&
-           printf '%s\n' "${'$'}arguments" | grep -Fqx '$helperToken'; then
-          helper_ready=1
-          break
-        fi
-      done
-      echo helper_ready=${'$'}helper_ready
-      if [ "${'$'}helper_ready" != "1" ]; then
+      helper_token='$helperToken'
+      readiness_file='$HELPER_READINESS_DIRECTORY/$helperToken.ready'
+      fail_readiness() {
+        echo helper_ready=0
         echo panel_dark=0
         exit 74
-      fi
+      }
+      read_proc_start() {
+        line="${'$'}(cat "/proc/${'$'}1/stat" 2>/dev/null)" || return 1
+        rest="${'$'}{line#*) }"
+        set -- ${'$'}rest
+        shift 19
+        [ -n "${'$'}{1:-}" ] || return 1
+        printf '%s' "${'$'}1"
+      }
+      helper_pid=""; helper_start=""; owner_pid=""; owner_start=""
+      [ -f "${'$'}readiness_file" ] || fail_readiness
+      while IFS='=' read -r key value; do
+        case "${'$'}key" in
+          helper_pid) [ -z "${'$'}helper_pid" ] || fail_readiness; helper_pid="${'$'}value" ;;
+          helper_start) [ -z "${'$'}helper_start" ] || fail_readiness; helper_start="${'$'}value" ;;
+          owner_pid) [ -z "${'$'}owner_pid" ] || fail_readiness; owner_pid="${'$'}value" ;;
+          owner_start) [ -z "${'$'}owner_start" ] || fail_readiness; owner_start="${'$'}value" ;;
+          *) fail_readiness ;;
+        esac
+      done < "${'$'}readiness_file"
+      for numeric in "${'$'}helper_pid" "${'$'}helper_start" "${'$'}owner_pid" "${'$'}owner_start"; do
+        case "${'$'}numeric" in ''|*[!0-9]*) fail_readiness ;; esac
+      done
+      [ "${'$'}helper_pid" != "${'$'}${'$'}" ] || fail_readiness
+      [ "${'$'}helper_pid" != "${'$'}PPID" ] || fail_readiness
+      cmdline="/proc/${'$'}helper_pid/cmdline"
+      [ -r "${'$'}cmdline" ] || fail_readiness
+      grep -Fzqx '$HELPER_PROCESS_MARKER' "${'$'}cmdline" 2>/dev/null || fail_readiness
+      grep -Fzqx "${'$'}helper_token" "${'$'}cmdline" 2>/dev/null || fail_readiness
+      grep -Fzqx "${'$'}owner_pid" "${'$'}cmdline" 2>/dev/null || fail_readiness
+      grep -Fzqx "${'$'}owner_start" "${'$'}cmdline" 2>/dev/null || fail_readiness
+      [ "${'$'}(read_proc_start "${'$'}helper_pid")" = "${'$'}helper_start" ] || fail_readiness
+      [ "${'$'}(read_proc_start "${'$'}owner_pid")" = "${'$'}owner_start" ] || fail_readiness
+      echo helper_ready=1
       panel=""
       for candidate in /sys/class/backlight/panel0-backlight /sys/class/backlight/*; do
         if [ -f "${'$'}candidate/brightness" ]; then panel="${'$'}candidate"; break; fi

@@ -807,6 +807,7 @@ class TicketStreamService : Service() {
       if (!staleClampCleanup.ok) {
         ticketActionPanelDarkLeaseFailures.incrementAndGet()
         recordTicketEvent("ticket_action_panel_dark_stale_cleanup_failed", "startup")
+        return@launch
       } else if (staleClampCleanup.stdout.lineSequence().none { it.trim() == "cleaned=0" }) {
         recordTicketEvent("ticket_action_panel_dark_stale_helper_cleaned", "startup")
       }
