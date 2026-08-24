@@ -371,10 +371,13 @@ class TicketStreamServiceSourceTest {
     )
     val tap = action.indexOf("tapTicketVisualProbeBounds(tapBounds")
     val observe = action.indexOf("ticket_action_v3_after_navigation_\$mutations")
+    val convergence = action.indexOf("ticket_action_v3_final_convergence_\$mutations")
     val reconcile = action.indexOf("ticketVisualJournalReconciled(navigationJournal")
     assertTrue(tap >= 0)
     assertTrue(observe > tap)
-    assertTrue(reconcile > observe)
+    assertTrue(convergence > observe)
+    assertTrue(reconcile > convergence)
+    assertEquals(1, Regex("tapTicketVisualProbeBounds\\(tapBounds").findAll(action).count())
     assertFalse(action.contains("if (!tapTicketVisualProbeBounds(tapBounds"))
   }
 

@@ -1931,12 +1931,24 @@ class TicketStreamService : Service() {
       panelLease.markMutationMayHaveDispatched()
       tapTicketVisualProbeBounds(tapBounds, "ticket_action_v3_${request.target.wireName}")
       mutations += 1
-      observation = awaitStableTicketVisualActionObservation(
+      val postNavigationObservation = awaitStableTicketVisualActionObservation(
         "ticket_action_v3_after_navigation_$mutations",
         TICKET_ACTION_V3_VISUAL_TIMEOUT_MILLIS,
         redetectListIdentityOnly = request.target == TicketVisualActionTarget.REDETECT_LATEST,
         captureRecoveryBudget = captureRecoveryBudget
-      ) ?: return ticketVisualActionTerminal(request, false, "needs_attention", "ticket_action_visual_transition_unproved")
+      ) ?: awaitStableTicketVisualActionObservation(
+        "ticket_action_v3_final_convergence_$mutations",
+        TICKET_ACTION_V3_FINAL_CONVERGENCE_MILLIS,
+        redetectListIdentityOnly = request.target == TicketVisualActionTarget.REDETECT_LATEST,
+        captureRecoveryBudget = captureRecoveryBudget
+      )
+      observation = postNavigationObservation
+        ?: return ticketVisualActionTerminal(
+          request,
+          false,
+          "needs_attention",
+          "ticket_action_visual_transition_unproved"
+        )
       if (!ticketVisualJournalReconciled(navigationJournal, request, observation)) {
         return ticketVisualActionTerminal(
           request,
@@ -15510,7 +15522,7 @@ class TicketStreamService : Service() {
     private const val TICKET_SPACETIME_CRITICAL_MESSAGE_TTL_MILLIS = 5 * 60_000L
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
-    const val SERVER_VERSION = "ticket-stream-2026-08-25-native-edge-action-clamp-proof-v307"
+    const val SERVER_VERSION = "ticket-stream-2026-08-25-native-edge-action-clamp-proof-v308"
     private const val CONTROL_CODE_MARKER_RESULT_HIERARCHY = "__marker_control_code_result__"
     private const val FRAME_ENVELOPE_VERSION = "tsf2"
     private const val FRAME_ENVELOPE_MAGIC = 0x54534632
@@ -15593,6 +15605,7 @@ class TicketStreamService : Service() {
     private const val TICKET_ACTION_V3_SAMPLE_WIDTH = 192
     private const val TICKET_ACTION_V3_SAMPLE_HEIGHT = 288
     private const val TICKET_ACTION_V3_VISUAL_TIMEOUT_MILLIS = 5_000L
+    private const val TICKET_ACTION_V3_FINAL_CONVERGENCE_MILLIS = 8_000L
     private const val TICKET_ACTION_V3_CAPTURE_RECOVERY_TIMEOUT_MILLIS = 15_000L
     private const val TICKET_ACTION_V3_FRAME_WATERMARK_TIMEOUT_MILLIS = 15_000L
     private const val TICKET_ACTION_V3_ACTIVATION_PROOF_TIMEOUT_MILLIS = 16_000L
