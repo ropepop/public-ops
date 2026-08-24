@@ -608,6 +608,14 @@ public final class TicketVisualActionClassifier {
     int radius,
     int polarity
   ) {
+    // The template search intentionally considers centres close to the header edge, while the
+    // larger candidate radii can extend outside the 192x288 sample. Reject that candidate before
+    // any direct axis sample; clamping it would duplicate edge pixels and could manufacture an X.
+    if (pixels == null || pixels.length != SAMPLE_WIDTH * SAMPLE_HEIGHT || radius < 1 ||
+      centerX - radius < 0 || centerX + radius >= SAMPLE_WIDTH ||
+      centerY - radius < 0 || centerY + radius >= SAMPLE_HEIGHT) {
+      return 0;
+    }
     int[] arms = new int[4];
     int contrastScore = 0;
     for (int step = 1; step <= radius; step++) {

@@ -267,6 +267,15 @@ class TicketVisualActionTest {
       16_001,
       15_000
     ))
+    assertNull(ticketRegistrationProofForCurrentVisualAction(
+      proof.copy(streamEpoch = 0, frameSequence = 0),
+      request,
+      blankAnchorDetail,
+      7,
+      12,
+      1_500,
+      15_000
+    ))
   }
 
   @Test
@@ -385,6 +394,8 @@ class TicketVisualActionTest {
       target = "open_latest_and_register",
       phase = "terminal",
       intendedAnchor = "opaque-anchor",
+      streamEpoch = 9,
+      frameSequence = 12,
       terminalStatus = "succeeded",
       terminalReason = "ticket_action_registered",
       terminalView = "activated_current",
@@ -403,6 +414,32 @@ class TicketVisualActionTest {
     assertTrue(replay.switchAvailable)
     assertEquals("2026-08-24T00:15:00Z", replay.switchExpiresAt)
     assertFalse(retained.navigationDispatchUncertain)
+  }
+
+  @Test
+  fun retainedSuccessWithoutAnEncodedFrameWatermarkFailsClosed() {
+    val request = parse(
+      """{"version":3,"actionId":"a","target":"open_latest_unactivated","source":"test","reason":"test","attemptId":""}"""
+    )!!
+    val retained = TicketVisualActionJournalState(
+      actionId = "a",
+      target = "open_latest_unactivated",
+      phase = "terminal",
+      terminalStatus = "succeeded",
+      terminalReason = "ticket_action_target_visible",
+      terminalOk = true,
+      switchAvailable = true,
+      switchExpiresAt = "2026-08-24T00:15:00Z"
+    )
+
+    val replay = retainedTicketVisualTerminalSnapshot(retained, request, 14, 0)!!
+
+    assertFalse(replay.ok)
+    assertEquals("needs_attention", replay.status)
+    assertEquals("ticket_action_frame_watermark_unproved", replay.reason)
+    assertEquals(0, replay.frameSequence)
+    assertFalse(replay.switchAvailable)
+    assertEquals("", replay.switchExpiresAt)
   }
 
   @Test

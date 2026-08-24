@@ -86,6 +86,9 @@ internal data class TicketVisualActionJournalState(
   val navigationToState: String = "",
   /** Required only for list-to-detail taps; detail-to-list deliberately leaves this blank. */
   val navigationAnchor: String = "",
+  /** Exact encoded-frame watermark attached to a successful terminal visual proof. */
+  val streamEpoch: Long = 0L,
+  val frameSequence: Long = 0L,
   val terminalStatus: String = "",
   val terminalReason: String = "",
   val terminalView: String = "",
@@ -113,25 +116,37 @@ internal fun retainedTicketVisualTerminalSnapshot(
   if (!journal.hasRetainedTerminal || journal.actionId != request.actionId ||
     journal.target != request.target.wireName
   ) return null
+  val successfulWatermarkValid = !journal.terminalOk ||
+    journal.streamEpoch > 0L && journal.frameSequence > 0L
   return TicketVisualActionSnapshot(
     actionId = journal.actionId,
     target = journal.target,
-    status = journal.terminalStatus,
-    phase = if (journal.terminalOk) "complete" else journal.terminalStatus,
+    status = if (successfulWatermarkValid) journal.terminalStatus else "needs_attention",
+    phase = if (journal.terminalOk && successfulWatermarkValid) {
+      "complete"
+    } else if (successfulWatermarkValid) {
+      journal.terminalStatus
+    } else {
+      "needs_attention"
+    },
     currentView = TicketVisualActionView.entries.firstOrNull {
       it.wireName == journal.terminalView
     } ?: TicketVisualActionView.UNKNOWN,
-    streamEpoch = streamEpoch,
-    frameSequence = frameSequence,
-    switchAvailable = journal.switchAvailable,
-    switchExpiresAt = journal.switchExpiresAt,
-    reason = journal.terminalReason,
+    streamEpoch = journal.streamEpoch.takeIf { it > 0L } ?: streamEpoch,
+    frameSequence = journal.frameSequence.takeIf { it > 0L } ?: frameSequence,
+    switchAvailable = successfulWatermarkValid && journal.switchAvailable,
+    switchExpiresAt = if (successfulWatermarkValid) journal.switchExpiresAt else "",
+    reason = if (successfulWatermarkValid) {
+      journal.terminalReason
+    } else {
+      "ticket_action_frame_watermark_unproved"
+    },
     completedAt = journal.completedAt,
     interactionRevision = journal.interactionRevision,
     activationRevision = journal.activationRevision,
     activationAttemptId = journal.activationAttemptId,
     terminal = true,
-    ok = journal.terminalOk
+    ok = journal.terminalOk && successfulWatermarkValid
   )
 }
 
@@ -394,6 +409,8 @@ internal fun ticketRegistrationProofForCurrentVisualAction(
       it.status == "unactivated_ready" &&
       it.interactionRevision == request.expectedInteractionRevision &&
       it.ticketAnchor.isNotBlank() &&
+      it.streamEpoch > 0L &&
+      it.frameSequence > 0L &&
       it.streamEpoch == currentStreamEpoch &&
       it.frameSequence <= currentFrameSequence &&
       proofAge in 0L..maxProofAgeMillis &&

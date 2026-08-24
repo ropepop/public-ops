@@ -41,7 +41,7 @@ class TicketStreamServiceSourceTest {
     val activation = body(
       service,
       "private suspend fun activateTicketFromVisualAction",
-      "private fun ticketVisualActivationSuccess"
+      "private suspend fun ticketVisualActivationSuccess"
     )
     assertTrue(executor.contains("awaitStableTicketVisualActionObservation"))
     assertTrue(executor.contains("interactionRevision = command.revision"))
@@ -136,10 +136,50 @@ class TicketStreamServiceSourceTest {
       "private fun persistTicketVisualActionJournal",
       "private fun clearTicketVisualActionJournal"
     )
-    listOf("navigation_from_state", "navigation_to_state", "navigation_anchor").forEach { key ->
+    listOf(
+      "navigation_from_state",
+      "navigation_to_state",
+      "navigation_anchor",
+      "stream_epoch",
+      "frame_sequence"
+    ).forEach { key ->
       assertTrue(load.contains(key))
       assertTrue(persist.contains(key))
     }
+  }
+
+  @Test
+  fun everySuccessfulV3TerminalUsesARealEncodedFrameWatermark() {
+    val action = body(
+      service,
+      "private suspend fun runTicketVisualActionV3WithCaptureLease",
+      "private suspend fun activateTicketFromVisualAction"
+    )
+    val activation = body(
+      service,
+      "private suspend fun ticketVisualActivationSuccess",
+      "private fun rememberTicketVisualActivatedAnchor"
+    )
+    val success = body(
+      service,
+      "private suspend fun ticketVisualActionSuccess",
+      "private fun ticketVisualActionTerminal"
+    )
+    val terminal = body(
+      service,
+      "private fun ticketVisualActionTerminal",
+      "private fun persistTicketVisualTerminalSnapshot"
+    )
+    assertFalse(action.contains("ticketVisualActionTerminal(request, true"))
+    assertTrue(action.contains("ticketVisualActionSuccess("))
+    assertTrue(activation.contains("awaitTicketVisualActionFrameWatermark"))
+    assertTrue(activation.contains("proofWatermark = watermark"))
+    assertTrue(success.contains("awaitTicketVisualActionFrameWatermark"))
+    assertTrue(success.contains("bindTicketRegistrationProofToCurrentWatermark"))
+    assertTrue(terminal.contains("successfulWatermarkCurrent"))
+    assertTrue(terminal.contains("ticket_action_frame_watermark_unproved"))
+    assertTrue(terminal.contains("val terminalSwitchAvailable = terminalOk && switchAvailable"))
+    assertTrue(terminal.contains("switchAvailable = terminalSwitchAvailable"))
   }
 
   @Test

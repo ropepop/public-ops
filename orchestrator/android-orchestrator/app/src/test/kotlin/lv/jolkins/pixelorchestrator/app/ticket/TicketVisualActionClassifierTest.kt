@@ -303,6 +303,31 @@ class TicketVisualActionClassifierTest {
   }
 
   @Test
+  fun detailCloseTemplateRejectsNegativeAndBottomEdgeSamplesBeforeIndexing() {
+    listOf(
+      100 to 5,
+      100 to (TicketVisualActionClassifier.SAMPLE_HEIGHT - 6),
+      5 to 100,
+      (TicketVisualActionClassifier.SAMPLE_WIDTH - 6) to 100
+    ).forEach { (centerX, centerY) ->
+      val pixels = IntArray(
+        TicketVisualActionClassifier.SAMPLE_WIDTH * TicketVisualActionClassifier.SAMPLE_HEIGHT
+      ) { DARK }
+      val radius = 9
+      pixels[centerY * TicketVisualActionClassifier.SAMPLE_WIDTH + centerX] = LIGHT
+      for (step in 1..radius) {
+        listOf(-step to -step, step to -step, -step to step, step to step).forEach { (dx, dy) ->
+          val x = (centerX + dx).coerceIn(0, TicketVisualActionClassifier.SAMPLE_WIDTH - 1)
+          val y = (centerY + dy).coerceIn(0, TicketVisualActionClassifier.SAMPLE_HEIGHT - 1)
+          pixels[y * TicketVisualActionClassifier.SAMPLE_WIDTH + x] = LIGHT
+        }
+      }
+
+      assertEquals(0, invokeDetailCloseTemplateScore(pixels, centerX, centerY, radius))
+    }
+  }
+
+  @Test
   fun currentFarRightCompactCloseIsProvedAfterActionProbeScaling() {
     val pixels = unactivatedDetailFrame()
     fill(pixels, 144, 2, 190, 34, rgb(54, 55, 56), TicketVisualActionClassifier.SAMPLE_WIDTH)
@@ -530,6 +555,25 @@ class TicketVisualActionClassifierTest {
     fill(pixels, 25, top, 28, top + height, color, TicketVisualActionClassifier.SAMPLE_WIDTH)
     drawV(32)
     fill(pixels, 45, top, 48, top + height, color, TicketVisualActionClassifier.SAMPLE_WIDTH)
+  }
+
+  private fun invokeDetailCloseTemplateScore(
+    pixels: IntArray,
+    centerX: Int,
+    centerY: Int,
+    radius: Int
+  ): Int {
+    val method = TicketVisualActionClassifier::class.java.getDeclaredMethod(
+      "detailCloseTemplateScore",
+      IntArray::class.java,
+      Int::class.javaPrimitiveType,
+      Int::class.javaPrimitiveType,
+      Int::class.javaPrimitiveType,
+      Int::class.javaPrimitiveType,
+      Int::class.javaPrimitiveType
+    )
+    method.isAccessible = true
+    return method.invoke(null, pixels, 0, centerX, centerY, radius, 1) as Int
   }
 
   private fun fill(pixels: IntArray, left: Int, top: Int, right: Int, bottom: Int, color: Int, width: Int = 48) {

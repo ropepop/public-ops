@@ -1779,7 +1779,7 @@ class TicketStreamService : Service() {
         latestUnactivatedAnchor = latest.anchor,
         latestUnactivatedAtMillis = now
       ))
-      return ticketVisualActionTerminal(request, true, "succeeded", "ticket_action_latest_redetected", observation)
+      return ticketVisualActionSuccess(request, "ticket_action_latest_redetected", observation)
     }
 
     val expectedState = if (request.target == TicketVisualActionTarget.SHOW_RECENT_ACTIVATED) {
@@ -1831,6 +1831,7 @@ class TicketStreamService : Service() {
         latestUnactivatedAtMillis = System.currentTimeMillis()
       ))
     }
+    var actionRegistrationProof: TicketRegistrationProof? = null
     if (request.target == TicketVisualActionTarget.OPEN_LATEST_UNACTIVATED ||
       request.target == TicketVisualActionTarget.OPEN_LATEST_AND_REGISTER ||
       request.target == TicketVisualActionTarget.RETURN_TO_LATEST_UNACTIVATED
@@ -1841,13 +1842,21 @@ class TicketStreamService : Service() {
       if (command.revision.isBlank() || deviceBounds.width < 220 || deviceBounds.height < 20) {
         return ticketVisualActionTerminal(request, false, "failed", "ticket_action_interaction_proof_invalid", observation)
       }
-      rememberTicketRegistrationProof(
-        TicketRegistrationProof(
+      val registrationWatermark = awaitTicketVisualActionFrameWatermark(
+        "ticket_action_v3_unactivated_registration_proof"
+      ) ?: return ticketVisualActionTerminal(
+        request,
+        false,
+        "needs_attention",
+        "ticket_action_frame_watermark_unproved",
+        observation
+      )
+      val unboundRegistrationProof = TicketRegistrationProof(
           status = "unactivated_ready",
           reason = "ticket_action_visual_proof",
           interactionRevision = command.revision,
-          streamEpoch = streamEpoch,
-          frameSequence = frameSequence,
+          streamEpoch = registrationWatermark.first,
+          frameSequence = registrationWatermark.second,
           phoneDisplayWidth = resources.displayMetrics.widthPixels,
           phoneDisplayHeight = resources.displayMetrics.heightPixels,
           provedAtUptimeMillis = SystemClock.elapsedRealtime(),
@@ -1857,7 +1866,16 @@ class TicketStreamService : Service() {
           sliderTop = deviceBounds.top,
           sliderRight = deviceBounds.right,
           sliderBottom = deviceBounds.bottom
-        )
+      )
+      actionRegistrationProof = bindTicketRegistrationProofToCurrentWatermark(
+        unboundRegistrationProof,
+        registrationWatermark
+      ) ?: return ticketVisualActionTerminal(
+        request,
+        false,
+        "needs_attention",
+        "ticket_action_frame_watermark_unproved",
+        observation
       )
     }
     if (!request.target.activatesTicket) {
@@ -1880,16 +1898,28 @@ class TicketStreamService : Service() {
           )
         }
       }
-      return ticketVisualActionTerminal(request, true, "succeeded", "ticket_action_target_visible", observation)
+      return ticketVisualActionSuccess(
+        request,
+        "ticket_action_target_visible",
+        observation,
+        actionRegistrationProof
+      )
     }
-    return activateTicketFromVisualAction(command, request, observation, exactRegistrationProof)
+    return activateTicketFromVisualAction(
+      command,
+      request,
+      observation,
+      exactRegistrationProof,
+      actionRegistrationProof
+    )
   }
 
   private suspend fun activateTicketFromVisualAction(
     command: TicketSpacetimeCommand,
     request: TicketVisualActionRequest,
     observation: TicketVisualActionObservation,
-    boundRegistrationProof: TicketRegistrationProof?
+    boundRegistrationProof: TicketRegistrationProof?,
+    preparedRegistrationProof: TicketRegistrationProof?
   ): TicketVisualActionSnapshot {
     val slider = observation.sliderBounds
       ?: return ticketVisualActionTerminal(request, false, "failed", "ticket_action_slider_unproved", observation)
@@ -1917,13 +1947,29 @@ class TicketStreamService : Service() {
     if (deviceBounds.width < 220 || deviceBounds.height < 20) {
       return ticketVisualActionTerminal(request, false, "failed", "ticket_action_slider_geometry_invalid", observation)
     }
-    rememberTicketRegistrationProof(
-      TicketRegistrationProof(
+    val preparedWatermark = preparedRegistrationProof?.let {
+      it.streamEpoch to it.frameSequence
+    }
+    val registrationWatermark = if (preparedWatermark != null) {
+      preparedWatermark.takeIf { watermark ->
+        synchronized(encoderLock) { ticketVisualActionWatermarkCurrentLocked(watermark) }
+      }
+    } else {
+      awaitTicketVisualActionFrameWatermark("ticket_action_v3_registration_proof")
+    }
+      ?: return ticketVisualActionTerminal(
+        request,
+        false,
+        "needs_attention",
+        "ticket_action_frame_watermark_unproved",
+        observation
+      )
+    val unboundRegistrationProof = TicketRegistrationProof(
         status = "unactivated_ready",
         reason = "ticket_action_visual_proof",
         interactionRevision = revision,
-        streamEpoch = streamEpoch,
-        frameSequence = frameSequence,
+        streamEpoch = registrationWatermark.first,
+        frameSequence = registrationWatermark.second,
         phoneDisplayWidth = resources.displayMetrics.widthPixels,
         phoneDisplayHeight = resources.displayMetrics.heightPixels,
         provedAtUptimeMillis = SystemClock.elapsedRealtime(),
@@ -1936,6 +1982,15 @@ class TicketStreamService : Service() {
         sliderRight = deviceBounds.right,
         sliderBottom = deviceBounds.bottom
       )
+    bindTicketRegistrationProofToCurrentWatermark(
+      unboundRegistrationProof,
+      registrationWatermark
+    ) ?: return ticketVisualActionTerminal(
+      request,
+      false,
+      "needs_attention",
+      "ticket_action_frame_watermark_unproved",
+      observation
     )
     val prior = ticketActivationCheckpoint(command.id, revision, request.attemptId)
     if (prior?.stage == TicketActivationCheckpointStage.ACTIVATION_DISPATCHING ||
@@ -1958,6 +2013,18 @@ class TicketStreamService : Service() {
     val checkpoint = prior ?: recordTicketActivationFreshProof(command.id, revision, request.attemptId)
     if (!PhoneAutomationServiceBridge.awaitAccessibilityConnection(TICKET_SLIDER_ACCESSIBILITY_RECONNECT_TIMEOUT_MILLIS)) {
       return ticketVisualActionTerminal(request, false, "failed", "ticket_action_accessibility_unavailable", observation)
+    }
+    if (!synchronized(encoderLock) {
+        ticketVisualActionWatermarkCurrentLocked(registrationWatermark)
+      }
+    ) {
+      return ticketVisualActionTerminal(
+        request,
+        false,
+        "needs_attention",
+        "ticket_action_frame_watermark_unproved",
+        observation
+      )
     }
     updateTicketVisualActionPhase(request, "dispatching_registration_gesture")
     val dispatching = recordTicketActivationDispatching(checkpoint)
@@ -2011,7 +2078,7 @@ class TicketStreamService : Service() {
     )
   }
 
-  private fun ticketVisualActivationSuccess(
+  private suspend fun ticketVisualActivationSuccess(
     request: TicketVisualActionRequest,
     observation: TicketVisualActionObservation,
     interactionRevision: String,
@@ -2026,12 +2093,22 @@ class TicketStreamService : Service() {
       state = TicketVisualPhoneState.UNKNOWN,
       currentAnchor = ""
     )
+    val watermark = awaitTicketVisualActionFrameWatermark(
+      "ticket_action_v3_activation_terminal"
+    ) ?: return ticketVisualActionTerminal(
+      request = request,
+      ok = false,
+      status = "needs_attention",
+      reason = "ticket_action_frame_watermark_unproved",
+      observation = publishedObservation
+    )
     val snapshot = ticketVisualActionTerminal(
       request = request,
       ok = true,
       status = "succeeded",
       reason = "ticket_action_registered",
-      observation = publishedObservation
+      observation = publishedObservation,
+      proofWatermark = watermark
     ).copy(
       interactionRevision = interactionRevision,
       activationRevision = activationRevision,
@@ -2128,6 +2205,44 @@ class TicketStreamService : Service() {
     }
   }
 
+  /**
+   * Binds a terminal visual proof to a real encoded frame after that proof. A classifier result
+   * can arrive before MediaCodec emits the first frame of a restarted epoch, so publishing the
+   * service counters directly can otherwise expose sequence zero to the browser.
+   */
+  private suspend fun awaitTicketVisualActionFrameWatermark(reason: String): Pair<Long, Long>? {
+    val startedAtMillis = SystemClock.elapsedRealtime()
+    val starting = synchronized(encoderLock) { streamEpoch to frameSequence }
+    requestKeyFrame(reason)
+    val deadlineMillis = startedAtMillis + TICKET_ACTION_V3_FRAME_WATERMARK_TIMEOUT_MILLIS
+    while (SystemClock.elapsedRealtime() < deadlineMillis) {
+      val watermark = synchronized(encoderLock) {
+        val currentEpoch = streamEpoch
+        val currentSequence = frameSequence
+        latestKeyFrame?.takeIf { keyFrame ->
+          currentEpoch > 0L && currentSequence > 0L &&
+            keyFrame.epoch == currentEpoch && keyFrame.sequence > 0L &&
+            (currentEpoch != starting.first || keyFrame.sequence > starting.second)
+        }?.let { keyFrame -> keyFrame.epoch to keyFrame.sequence }
+      }
+      if (watermark != null) return watermark
+      delay(TICKET_ACTION_V3_PROBE_GAP_MILLIS)
+    }
+    recordTicketEvent(
+      "ticket_action_frame_watermark_unproved",
+      "reason=$reason epoch=$streamEpoch sequence=$frameSequence"
+    )
+    return null
+  }
+
+  private fun ticketVisualActionWatermarkCurrentLocked(
+    watermark: Pair<Long, Long>
+  ): Boolean = watermark.first > 0L && watermark.second > 0L &&
+    streamEpoch == watermark.first && frameSequence >= watermark.second &&
+    latestKeyFrame?.let { keyFrame ->
+      keyFrame.epoch == watermark.first && keyFrame.sequence >= watermark.second
+    } == true
+
   private fun TicketVisualActionObservation.toRecoveryState(): TicketViviRecoveryState = when (state) {
     TicketVisualPhoneState.ACTIVATED_DETAIL,
     TicketVisualPhoneState.UNACTIVATED_DETAIL -> TicketViviRecoveryState.TICKET_DETAIL
@@ -2168,31 +2283,83 @@ class TicketStreamService : Service() {
     }
   }
 
+  private suspend fun ticketVisualActionSuccess(
+    request: TicketVisualActionRequest,
+    reason: String,
+    observation: TicketVisualActionObservation,
+    registrationProof: TicketRegistrationProof? = null
+  ): TicketVisualActionSnapshot {
+    val watermark = awaitTicketVisualActionFrameWatermark(
+      "ticket_action_v3_${request.target.wireName}_terminal"
+    ) ?: return ticketVisualActionTerminal(
+      request,
+      false,
+      "needs_attention",
+      "ticket_action_frame_watermark_unproved",
+      observation
+    )
+    if (registrationProof != null &&
+      bindTicketRegistrationProofToCurrentWatermark(registrationProof, watermark) == null
+    ) {
+      return ticketVisualActionTerminal(
+        request,
+        false,
+        "needs_attention",
+        "ticket_action_frame_watermark_unproved",
+        observation
+      )
+    }
+    return ticketVisualActionTerminal(
+      request,
+      true,
+      "succeeded",
+      reason,
+      observation,
+      watermark
+    )
+  }
+
   private fun ticketVisualActionTerminal(
     request: TicketVisualActionRequest,
     ok: Boolean,
     status: String,
     reason: String,
-    observation: TicketVisualActionObservation? = null
+    observation: TicketVisualActionObservation? = null,
+    proofWatermark: Pair<Long, Long>? = null
   ): TicketVisualActionSnapshot {
     val now = System.currentTimeMillis()
     val switchAvailable = ticketVisualSwitchAnchors.switchAvailable(now, TICKET_ACTION_V3_SWITCH_WINDOW_MILLIS)
+    val currentWatermark = synchronized(encoderLock) { streamEpoch to frameSequence }
+    val successfulWatermarkCurrent = !ok || proofWatermark?.let { watermark ->
+      synchronized(encoderLock) {
+        ticketVisualActionWatermarkCurrentLocked(watermark)
+      }
+    } == true
+    val terminalOk = ok && successfulWatermarkCurrent
+    val terminalStatus = if (ok && !successfulWatermarkCurrent) "needs_attention" else status
+    val terminalReason = if (ok && !successfulWatermarkCurrent) {
+      "ticket_action_frame_watermark_unproved"
+    } else {
+      reason
+    }
+    val terminalSwitchAvailable = terminalOk && switchAvailable
+    val terminalWatermark = proofWatermark.takeIf { terminalOk } ?: currentWatermark
     val snapshot = TicketVisualActionSnapshot(
       actionId = request.actionId,
       target = request.target.wireName,
-      status = status,
-      phase = if (ok) "complete" else status,
+      status = terminalStatus,
+      phase = if (terminalOk) "complete" else terminalStatus,
       currentView = observation?.let { ticketVisualResultView(request.target, it.state) } ?: TicketVisualActionView.UNKNOWN,
-      switchAvailable = switchAvailable,
-      switchExpiresAt = if (switchAvailable) {
+      switchAvailable = terminalSwitchAvailable,
+      switchExpiresAt = if (terminalSwitchAvailable) {
         Instant.ofEpochMilli(ticketVisualSwitchAnchors.expiresAtMillis(TICKET_ACTION_V3_SWITCH_WINDOW_MILLIS)).toString()
       } else "",
-      streamEpoch = streamEpoch,
-      frameSequence = frameSequence,
-      reason = reason,
+      streamEpoch = terminalWatermark.first,
+      frameSequence = terminalWatermark.second,
+      reason = terminalReason,
       completedAt = Instant.now().toString(),
       terminal = true,
-      ok = ok
+      ok = terminalOk
     )
     persistTicketVisualTerminalSnapshot(request, snapshot, observation)
     return snapshot
@@ -2216,6 +2383,8 @@ class TicketStreamService : Service() {
         navigationFromState = sameActionPrior.navigationFromState,
         navigationToState = sameActionPrior.navigationToState,
         navigationAnchor = sameActionPrior.navigationAnchor,
+        streamEpoch = snapshot.streamEpoch,
+        frameSequence = snapshot.frameSequence,
         terminalStatus = snapshot.status,
         terminalReason = snapshot.reason,
         terminalView = snapshot.currentView.wireName,
@@ -2243,6 +2412,8 @@ class TicketStreamService : Service() {
       navigationFromState = preferences.getString("navigation_from_state", "").orEmpty(),
       navigationToState = preferences.getString("navigation_to_state", "").orEmpty(),
       navigationAnchor = preferences.getString("navigation_anchor", "").orEmpty(),
+      streamEpoch = preferences.getLong("stream_epoch", 0L),
+      frameSequence = preferences.getLong("frame_sequence", 0L),
       terminalStatus = preferences.getString("terminal_status", "").orEmpty(),
       terminalReason = preferences.getString("terminal_reason", "").orEmpty(),
       terminalView = preferences.getString("terminal_view", "").orEmpty(),
@@ -2266,6 +2437,8 @@ class TicketStreamService : Service() {
       .putString("navigation_from_state", value.navigationFromState)
       .putString("navigation_to_state", value.navigationToState)
       .putString("navigation_anchor", value.navigationAnchor)
+      .putLong("stream_epoch", value.streamEpoch)
+      .putLong("frame_sequence", value.frameSequence)
       .putString("terminal_status", value.terminalStatus)
       .putString("terminal_reason", value.terminalReason)
       .putString("terminal_view", value.terminalView)
@@ -2418,6 +2591,18 @@ class TicketStreamService : Service() {
   private fun rememberTicketRegistrationProof(proof: TicketRegistrationProof) {
     currentTicketRegistrationProof = proof
     lastTicketRegistrationProof = proof
+  }
+
+  private fun bindTicketRegistrationProofToCurrentWatermark(
+    proof: TicketRegistrationProof,
+    watermark: Pair<Long, Long>
+  ): TicketRegistrationProof? = synchronized(encoderLock) {
+    if (!ticketVisualActionWatermarkCurrentLocked(watermark)) return@synchronized null
+    proof.copy(
+      streamEpoch = watermark.first,
+      frameSequence = watermark.second,
+      provedAtUptimeMillis = SystemClock.elapsedRealtime()
+    ).also(::rememberTicketRegistrationProof)
   }
 
   internal fun takePendingActivationRevision(): String? {
@@ -14996,6 +15181,7 @@ class TicketStreamService : Service() {
     private const val TICKET_ACTION_V3_SAMPLE_HEIGHT = 288
     private const val TICKET_ACTION_V3_VISUAL_TIMEOUT_MILLIS = 5_000L
     private const val TICKET_ACTION_V3_CAPTURE_RECOVERY_TIMEOUT_MILLIS = 15_000L
+    private const val TICKET_ACTION_V3_FRAME_WATERMARK_TIMEOUT_MILLIS = 15_000L
     private const val TICKET_ACTION_V3_ACTIVATION_PROOF_TIMEOUT_MILLIS = 16_000L
     private const val TICKET_ACTION_V3_PROBE_WAIT_MILLIS = 2_500L
     private const val TICKET_ACTION_V3_PROBE_GAP_MILLIS = 90L
