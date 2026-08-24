@@ -11817,12 +11817,13 @@ class TicketStreamService : Service() {
       )
     }
     return runSensitiveFastNonTouchScript(
+      // The popup and its input geometry were already proved on two fresh visual frames.
+      // Re-tapping the header here can dismiss the current modal through its scrim, so the
+      // one-shot keyboard helper must focus only the proved input before entering the value.
       command = TicketControlCodeRootInput.buildTypeScript(
         digits = digits,
         inputX = transaction.input.x,
-        inputY = transaction.input.y,
-        openX = transaction.open?.x,
-        openY = transaction.open?.y
+        inputY = transaction.input.y
       ),
       reason = reason,
       timeout = CONTROL_CODE_ROOT_TRANSACTION_TIMEOUT_MILLIS.milliseconds

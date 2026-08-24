@@ -1281,8 +1281,8 @@ class TicketStreamServiceSourceTest {
     assertFalse(open.contains("fallbackControlCodeButtonTarget"))
     assertTrue(open.contains("postMillis = CONTROL_CODE_FAST_PANEL_SLEEP_CLAMP_POST_MILLIS"))
     assertTrue(type.contains("TicketControlCodeRootInput.buildTypeScript("))
-    assertTrue(type.contains("openX = transaction.open?.x"))
-    assertTrue(type.contains("openY = transaction.open?.y"))
+    assertFalse(type.contains("openX = transaction.open?.x"))
+    assertFalse(type.contains("openY = transaction.open?.y"))
   }
 
   @Test
