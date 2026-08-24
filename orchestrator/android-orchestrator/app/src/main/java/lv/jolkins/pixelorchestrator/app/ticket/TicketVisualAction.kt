@@ -81,6 +81,11 @@ internal data class TicketVisualActionJournalState(
   val target: String = "",
   val phase: String = "",
   val intendedAnchor: String = "",
+  /** The typed transition surrounding the last physical navigation tap. */
+  val navigationFromState: String = "",
+  val navigationToState: String = "",
+  /** Required only for list-to-detail taps; detail-to-list deliberately leaves this blank. */
+  val navigationAnchor: String = "",
   val terminalStatus: String = "",
   val terminalReason: String = "",
   val terminalView: String = "",
@@ -136,8 +141,25 @@ internal fun ticketVisualJournalReconciled(
   observation: TicketVisualActionObservation
 ): Boolean {
   if (!journal.navigationDispatchUncertain || journal.actionId != request.actionId ||
-    journal.target != request.target.wireName || journal.intendedAnchor.isBlank()
+    journal.target != request.target.wireName
   ) return false
+  val recordedToState = TicketVisualPhoneState.fromWireName(journal.navigationToState)
+  if (recordedToState != TicketVisualPhoneState.UNKNOWN) {
+    if (observation.state != recordedToState) return false
+    return when (recordedToState) {
+      TicketVisualPhoneState.TICKET_LIST -> true
+      TicketVisualPhoneState.UNACTIVATED_DETAIL,
+      TicketVisualPhoneState.ACTIVATED_DETAIL ->
+        journal.navigationAnchor.isNotBlank() &&
+          (observation.currentAnchor.isBlank() ||
+            observation.currentAnchor == journal.navigationAnchor)
+      else -> false
+    }
+  }
+
+  // Backward compatibility for the pre-transition journal. That journal could only describe
+  // list-to-detail taps and always required the intended card identity.
+  if (journal.intendedAnchor.isBlank()) return false
   val expectedState = when (request.target) {
     TicketVisualActionTarget.SHOW_RECENT_ACTIVATED -> TicketVisualPhoneState.ACTIVATED_DETAIL
     TicketVisualActionTarget.OPEN_LATEST_UNACTIVATED,
@@ -146,6 +168,28 @@ internal fun ticketVisualJournalReconciled(
     else -> return false
   }
   return observation.state == expectedState && observation.currentAnchor == journal.intendedAnchor
+}
+
+internal class TicketVisualCaptureRecoveryBudget {
+  var consumed: Boolean = false
+    private set
+
+  fun consumeIfCaptureWasInterrupted(
+    baselineStreamEpoch: Long,
+    currentStreamEpoch: Long,
+    baselineRestartCount: Long,
+    currentRestartCount: Long,
+    completedProbeSeen: Boolean
+  ): Boolean {
+    if (consumed) return false
+    val interrupted = !completedProbeSeen ||
+      currentRestartCount > baselineRestartCount ||
+      baselineStreamEpoch > 0L && currentStreamEpoch > 0L &&
+      currentStreamEpoch != baselineStreamEpoch
+    if (!interrupted) return false
+    consumed = true
+    return true
+  }
 }
 
 internal fun parseTicketVisualActionRequest(payload: JsonObject): TicketVisualActionRequest? {
@@ -327,6 +371,34 @@ internal fun ticketRegistrationProofMatchesVisualDetail(
   if (proof.ticketAnchor.isBlank()) return false
   if (visualAnchor.isBlank()) return true
   return proof.detailAnchor.ifBlank { proof.ticketAnchor } == visualAnchor
+}
+
+/**
+ * Binds register_current to the exact short-lived proof named by the browser command. The old
+ * card anchor is identity only: the gesture geometry must come from the new detail observation.
+ */
+internal fun ticketRegistrationProofForCurrentVisualAction(
+  proof: TicketRegistrationProof?,
+  request: TicketVisualActionRequest,
+  observation: TicketVisualActionObservation,
+  currentStreamEpoch: Long,
+  currentFrameSequence: Long,
+  nowUptimeMillis: Long,
+  maxProofAgeMillis: Long
+): TicketRegistrationProof? {
+  if (request.target != TicketVisualActionTarget.REGISTER_CURRENT || proof == null) return null
+  val proofAge = nowUptimeMillis - proof.provedAtUptimeMillis
+  return proof.takeIf {
+    observation.state == TicketVisualPhoneState.UNACTIVATED_DETAIL &&
+      observation.sliderBounds != null &&
+      it.status == "unactivated_ready" &&
+      it.interactionRevision == request.expectedInteractionRevision &&
+      it.ticketAnchor.isNotBlank() &&
+      it.streamEpoch == currentStreamEpoch &&
+      it.frameSequence <= currentFrameSequence &&
+      proofAge in 0L..maxProofAgeMillis &&
+      ticketRegistrationProofMatchesVisualDetail(it, observation.currentAnchor)
+  }
 }
 
 /**

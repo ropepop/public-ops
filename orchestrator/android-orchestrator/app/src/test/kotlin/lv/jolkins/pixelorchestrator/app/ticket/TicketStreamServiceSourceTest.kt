@@ -125,6 +125,40 @@ class TicketStreamServiceSourceTest {
   }
 
   @Test
+  fun v3JournalPersistsTransitionDirectionAndPrivateAnchor() {
+    val load = body(
+      service,
+      "private fun loadTicketVisualActionJournal",
+      "private fun persistTicketVisualActionJournal"
+    )
+    val persist = body(
+      service,
+      "private fun persistTicketVisualActionJournal",
+      "private fun clearTicketVisualActionJournal"
+    )
+    listOf("navigation_from_state", "navigation_to_state", "navigation_anchor").forEach { key ->
+      assertTrue(load.contains(key))
+      assertTrue(persist.contains(key))
+    }
+  }
+
+  @Test
+  fun v3NavigationObservesOneDispatchedTapInsteadOfRetryingAnUncertainResult() {
+    val action = body(
+      service,
+      "private suspend fun runTicketVisualActionV3WithCaptureLease",
+      "private suspend fun activateTicketFromVisualAction"
+    )
+    val tap = action.indexOf("tapTicketVisualProbeBounds(tapBounds")
+    val observe = action.indexOf("ticket_action_v3_after_navigation_\$mutations")
+    val reconcile = action.indexOf("ticketVisualJournalReconciled(navigationJournal")
+    assertTrue(tap >= 0)
+    assertTrue(observe > tap)
+    assertTrue(reconcile > observe)
+    assertFalse(action.contains("if (!tapTicketVisualProbeBounds(tapBounds"))
+  }
+
+  @Test
   fun subscribedTerminalV3WaitsForPollCommitBeforePublicTerminalUpdate() {
     val subscribed = body(
       spacetimeWorker,

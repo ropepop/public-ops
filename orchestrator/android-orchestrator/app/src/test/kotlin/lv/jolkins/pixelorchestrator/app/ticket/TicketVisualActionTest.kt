@@ -213,6 +213,63 @@ class TicketVisualActionTest {
   }
 
   @Test
+  fun registerCurrentBindsBlankDetailToFreshProofButUsesFreshGeometry() {
+    val request = parse(
+      """{"version":3,"actionId":"a","target":"register_current","source":"test","reason":"test","attemptId":"a","expectedInteractionRevision":"revision"}"""
+    )!!
+    val proof = TicketRegistrationProof(
+      status = "unactivated_ready",
+      reason = "test",
+      interactionRevision = "revision",
+      streamEpoch = 7,
+      frameSequence = 10,
+      phoneDisplayWidth = 1080,
+      phoneDisplayHeight = 2400,
+      provedAtUptimeMillis = 1_000,
+      ticketAnchor = "card-a",
+      detailAnchor = "detail-a"
+      // Prior geometry is intentionally absent. The fresh observation owns gesture geometry.
+    )
+    val blankAnchorDetail = TicketVisualActionObservation(
+      probeId = 11,
+      state = TicketVisualPhoneState.UNACTIVATED_DETAIL,
+      currentAnchor = "",
+      sliderBounds = TicketVisualProbeBounds(10, 20, 180, 42)
+    )
+
+    assertEquals(
+      proof,
+      ticketRegistrationProofForCurrentVisualAction(
+        proof,
+        request,
+        blankAnchorDetail,
+        currentStreamEpoch = 7,
+        currentFrameSequence = 12,
+        nowUptimeMillis = 1_500,
+        maxProofAgeMillis = 15_000
+      )
+    )
+    assertNull(ticketRegistrationProofForCurrentVisualAction(
+      proof,
+      request,
+      blankAnchorDetail.copy(currentAnchor = "different-detail"),
+      7,
+      12,
+      1_500,
+      15_000
+    ))
+    assertNull(ticketRegistrationProofForCurrentVisualAction(
+      proof,
+      request,
+      blankAnchorDetail,
+      7,
+      12,
+      16_001,
+      15_000
+    ))
+  }
+
+  @Test
   fun exactCardSelectionCarriesItsOpaqueIdentityIntoTheTypedDetailView() {
     val detail = TicketVisualActionObservation(
       probeId = 8,
@@ -262,11 +319,60 @@ class TicketVisualActionTest {
     val request = parse(
       """{"version":3,"actionId":"a","target":"open_latest_unactivated","source":"test","reason":"test","attemptId":""}"""
     )!!
-    val journal = TicketVisualActionJournalState("a", "open_latest_unactivated", "navigation_dispatched", "anchor-a")
+    val journal = TicketVisualActionJournalState(
+      actionId = "a",
+      target = "open_latest_unactivated",
+      phase = "navigation_dispatched",
+      intendedAnchor = "anchor-a",
+      navigationFromState = "ticket_list",
+      navigationToState = "unactivated_detail",
+      navigationAnchor = "anchor-a"
+    )
     val matching = TicketVisualActionObservation(2, TicketVisualPhoneState.UNACTIVATED_DETAIL, "anchor-a")
     assertTrue(ticketVisualJournalReconciled(journal, request, matching))
+    // Detail classification may intentionally omit identity. The unique persisted list tap is
+    // the causal identity and is rebound by the executor after this typed-state reconciliation.
+    assertTrue(ticketVisualJournalReconciled(journal, request, matching.copy(currentAnchor = "")))
     assertFalse(ticketVisualJournalReconciled(journal, request, matching.copy(currentAnchor = "anchor-b")))
     assertFalse(ticketVisualJournalReconciled(journal.copy(actionId = "other"), request, matching))
+  }
+
+  @Test
+  fun restartJournalReconcilesDetailToListWithoutInventingAnAnchor() {
+    val request = parse(
+      """{"version":3,"actionId":"a","target":"open_latest_unactivated","source":"test","reason":"test","attemptId":""}"""
+    )!!
+    val journal = TicketVisualActionJournalState(
+      actionId = "a",
+      target = "open_latest_unactivated",
+      phase = "navigation_dispatched",
+      navigationFromState = "activated_detail",
+      navigationToState = "ticket_list",
+      navigationAnchor = ""
+    )
+    assertTrue(ticketVisualJournalReconciled(
+      journal,
+      request,
+      TicketVisualActionObservation(3, TicketVisualPhoneState.TICKET_LIST)
+    ))
+    assertFalse(ticketVisualJournalReconciled(
+      journal,
+      request,
+      TicketVisualActionObservation(4, TicketVisualPhoneState.UNACTIVATED_DETAIL)
+    ))
+  }
+
+  @Test
+  fun captureRecoveryBudgetIsOneShotAndRequiresStarvationOrGenerationChange() {
+    val budget = TicketVisualCaptureRecoveryBudget()
+    assertFalse(budget.consumeIfCaptureWasInterrupted(5, 5, 2, 2, completedProbeSeen = true))
+    assertFalse(budget.consumed)
+    assertTrue(budget.consumeIfCaptureWasInterrupted(5, 6, 2, 2, completedProbeSeen = true))
+    assertTrue(budget.consumed)
+    assertFalse(budget.consumeIfCaptureWasInterrupted(6, 6, 2, 3, completedProbeSeen = true))
+
+    val starved = TicketVisualCaptureRecoveryBudget()
+    assertTrue(starved.consumeIfCaptureWasInterrupted(5, 5, 2, 2, completedProbeSeen = false))
   }
 
   @Test
