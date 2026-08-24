@@ -5,6 +5,15 @@ internal data class TicketControlCodeVisualSignatureAnchor(
   val epoch: String
 )
 
+internal enum class TicketControlCodeVisualResultMode {
+  NONE,
+  REDESIGNED_DETAIL_ALREADY_CLEAN,
+  LEGACY_GENERATED_WITH_CLOSE
+}
+
+internal fun ticketControlCodeDetailAnchorIsValid(anchor: String): Boolean =
+  anchor.matches(Regex("d_[0-9a-f]{28}"))
+
 /**
  * The redesigned result and baseline are both ticket-detail surfaces, but the older cleanup
  * classifier can label either one unknown. Exact same-epoch signature equality may bridge only
@@ -24,6 +33,26 @@ internal fun ticketControlCodeExpectedDetailSignatureMatches(
   expectedEpoch.matches(Regex("[0-9a-f]{12}")) &&
   probe.visualSignature == expectedSignature &&
   probe.visualSignatureEpoch == expectedEpoch
+
+/**
+ * The current ViVi design closes its code-entry sheet back onto the same ticket detail instead
+ * of opening a separate generated-result surface. The large QR/Aztec region keeps rotating, so
+ * full-frame signature equality cannot authorize or reject cleanup. Two fresh action probes have
+ * already agreed before this predicate is called; bind the no-input cleanup only to the exact
+ * phone-local static detail identity and state observed before the sheet was opened.
+ */
+internal fun ticketControlCodeReturnedToSameDetail(
+  observation: TicketVisualActionObservation?,
+  expectedAnchor: String,
+  expectedState: TicketVisualPhoneState,
+  resultMode: TicketControlCodeVisualResultMode
+): Boolean = observation != null &&
+  resultMode == TicketControlCodeVisualResultMode.REDESIGNED_DETAIL_ALREADY_CLEAN &&
+  ticketControlCodeDetailAnchorIsValid(expectedAnchor) &&
+  expectedState == TicketVisualPhoneState.ACTIVATED_DETAIL &&
+  observation.state == expectedState &&
+  observation.currentAnchor == expectedAnchor &&
+  observation.controlCodeBounds != null
 
 /** Requires independent, consecutive visual probes to agree on one same-epoch signature. */
 internal class TicketControlCodeVisualSignatureProof(

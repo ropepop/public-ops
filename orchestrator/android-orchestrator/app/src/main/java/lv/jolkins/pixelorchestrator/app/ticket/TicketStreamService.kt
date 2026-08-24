@@ -182,8 +182,8 @@ class TicketStreamService : Service() {
     val submit: TicketViviPageAction,
     val inputSource: String,
     val submitSource: String,
-    val preSubmitVisualSignature: String = "",
-    val preSubmitVisualSignatureEpoch: String = ""
+    val preSubmitDetailAnchor: String = "",
+    val preSubmitDetailState: TicketVisualPhoneState = TicketVisualPhoneState.UNKNOWN
   )
 
   private data class FastControlCodeDelivery(
@@ -529,6 +529,10 @@ class TicketStreamService : Service() {
   @Volatile private var activeControlCodeRawVisualSignature: String = ""
   @Volatile private var activeControlCodeGeneratedVisualSignature: String = ""
   @Volatile private var activeControlCodeVisualSignatureEpoch: String = ""
+  @Volatile private var activeControlCodeRawDetailAnchor: String = ""
+  @Volatile private var activeControlCodeRawDetailState: TicketVisualPhoneState = TicketVisualPhoneState.UNKNOWN
+  @Volatile private var activeControlCodeVisualResultMode: TicketControlCodeVisualResultMode =
+    TicketControlCodeVisualResultMode.NONE
   @Volatile private var activeControlCodeVisualSignatureExpiresAtMillis: Long = 0L
   @Volatile private var controlCodeSignatureCleanupRequired: Boolean = false
   private val pendingRigasSatiksmeReturnCleanupLock = Any()
@@ -10098,6 +10102,9 @@ class TicketStreamService : Service() {
     activeControlCodeRawVisualSignature = ""
     activeControlCodeGeneratedVisualSignature = ""
     activeControlCodeVisualSignatureEpoch = ""
+    activeControlCodeRawDetailAnchor = ""
+    activeControlCodeRawDetailState = TicketVisualPhoneState.UNKNOWN
+    activeControlCodeVisualResultMode = TicketControlCodeVisualResultMode.NONE
     activeControlCodeVisualSignatureExpiresAtMillis = 0L
     persistControlCodeSignatureCleanupRequired(false)
     viviStateMemory.record(
@@ -10789,6 +10796,9 @@ class TicketStreamService : Service() {
     activeControlCodeRawVisualSignature = ""
     activeControlCodeGeneratedVisualSignature = ""
     activeControlCodeVisualSignatureEpoch = ""
+    activeControlCodeRawDetailAnchor = ""
+    activeControlCodeRawDetailState = TicketVisualPhoneState.UNKNOWN
+    activeControlCodeVisualResultMode = TicketControlCodeVisualResultMode.NONE
     activeControlCodeVisualSignatureExpiresAtMillis = 0L
     persistControlCodeSignatureCleanupRequired(false)
     if (replyClient != null) protectedControlClients.add(replyClient)
@@ -11829,8 +11839,8 @@ class TicketStreamService : Service() {
       phases = phases,
       requestStartedAtMillis = requestStartedAtMillis,
       submittedDigits = cleanDigits,
-      preSubmitVisualSignature = transaction.preSubmitVisualSignature,
-      preSubmitVisualSignatureEpoch = transaction.preSubmitVisualSignatureEpoch,
+      preSubmitDetailAnchor = transaction.preSubmitDetailAnchor,
+      preSubmitDetailState = transaction.preSubmitDetailState,
       timeoutMillis = CONTROL_CODE_FAST_RESULT_TIMEOUT_MILLIS,
       rootDumpTimeoutMillis = CONTROL_CODE_FAST_RESULT_ROOT_DUMP_TIMEOUT_MILLIS
     )
@@ -11930,6 +11940,13 @@ class TicketStreamService : Service() {
       recordTicketEvent("control_code_request_fast_fail", "reason=ticket_reopen_unproved")
       return null
     }
+    if (visualDetail.state != TicketVisualPhoneState.ACTIVATED_DETAIL ||
+      !ticketControlCodeDetailAnchorIsValid(visualDetail.currentAnchor)
+    ) {
+      recordInputGateDecision(allowed = false, reason = "control_code_detail_identity_unproved")
+      recordTicketEvent("control_code_request_fast_fail", "reason=detail_identity_unproved")
+      return null
+    }
     val detectedControlBounds = visualDetail?.controlCodeBounds ?: run {
       recordInputGateDecision(allowed = false, reason = "control_code_button_bounds_unproved")
       return null
@@ -11944,12 +11961,18 @@ class TicketStreamService : Service() {
     activeControlCodeRawVisualSignature = preSubmitVisualAnchor.signature
     activeControlCodeGeneratedVisualSignature = ""
     activeControlCodeVisualSignatureEpoch = preSubmitVisualAnchor.epoch
+    activeControlCodeRawDetailAnchor = visualDetail.currentAnchor
+    activeControlCodeRawDetailState = visualDetail.state
+    activeControlCodeVisualResultMode = TicketControlCodeVisualResultMode.NONE
     activeControlCodeVisualSignatureExpiresAtMillis = SystemClock.elapsedRealtime() +
       CONTROL_CODE_VISUAL_SIGNATURE_TTL_MILLIS
     if (!persistControlCodeSignatureCleanupRequired(true)) {
       activeControlCodeRawVisualSignature = ""
       activeControlCodeGeneratedVisualSignature = ""
       activeControlCodeVisualSignatureEpoch = ""
+      activeControlCodeRawDetailAnchor = ""
+      activeControlCodeRawDetailState = TicketVisualPhoneState.UNKNOWN
+      activeControlCodeVisualResultMode = TicketControlCodeVisualResultMode.NONE
       activeControlCodeVisualSignatureExpiresAtMillis = 0L
       recordInputGateDecision(allowed = false, reason = "control_code_cleanup_checkpoint_failed")
       return null
@@ -11995,10 +12018,10 @@ class TicketStreamService : Service() {
         open = action,
         input = transaction.input,
         submit = transaction.submit,
-        inputSource = "rooted_visual_probe",
-        submitSource = "rooted_visual_probe",
-        preSubmitVisualSignature = preSubmitVisualAnchor.signature,
-        preSubmitVisualSignatureEpoch = preSubmitVisualAnchor.epoch
+      inputSource = "rooted_visual_probe",
+      submitSource = "rooted_visual_probe",
+      preSubmitDetailAnchor = visualDetail.currentAnchor,
+      preSubmitDetailState = visualDetail.state
       )
     }
     recordInputGateDecision(allowed = false, reason = "control_code_popup_bounds_unavailable")
@@ -12095,6 +12118,9 @@ class TicketStreamService : Service() {
         activeControlCodeRawVisualSignature = ""
         activeControlCodeGeneratedVisualSignature = ""
         activeControlCodeVisualSignatureEpoch = ""
+        activeControlCodeRawDetailAnchor = ""
+        activeControlCodeRawDetailState = TicketVisualPhoneState.UNKNOWN
+        activeControlCodeVisualResultMode = TicketControlCodeVisualResultMode.NONE
         activeControlCodeVisualSignatureExpiresAtMillis = 0L
       }
     }
@@ -12468,8 +12494,8 @@ class TicketStreamService : Service() {
     phases: MutableMap<String, Long>,
     requestStartedAtMillis: Long,
     submittedDigits: String,
-    preSubmitVisualSignature: String,
-    preSubmitVisualSignatureEpoch: String,
+    preSubmitDetailAnchor: String,
+    preSubmitDetailState: TicketVisualPhoneState,
     timeoutMillis: Long,
     rootDumpTimeoutMillis: Long
   ): ControlCodeResultWaitOutcome {
@@ -12486,10 +12512,7 @@ class TicketStreamService : Service() {
     var popupRejectCount = 0L
     var lastObservedState = "not_run"
     var rawTicketVisualCount = 0L
-    val changedVisualProof = TicketControlCodeVisualSignatureProof(
-      rejectedSignature = preSubmitVisualSignature,
-      expectedEpoch = preSubmitVisualSignatureEpoch
-    )
+    var previousLegacyGeneratedProbe: TicketControlCodeVisualProbe? = null
     var submitRetryAttempted = false
     var popupRejectCountAfterRetry = 0L
     while (SystemClock.elapsedRealtime() < deadlineAtMillis) {
@@ -12509,44 +12532,76 @@ class TicketStreamService : Service() {
       )
       if (visualProbe != null) {
         lastObservedState = visualProbe.result
-        val changedVisualSignature = changedVisualProof.observe(
-          probeId = visualProbe.probeId,
-          result = if (visualProbe.result in setOf(
-              TicketControlCodeVisualClassifier.RAW_TICKET,
-              TicketControlCodeVisualClassifier.GENERATED
-            ) && visualProbe.visualSignature.isNotBlank()
-          ) {
-            TicketControlCodeVisualClassifier.RAW_TICKET
-          } else {
-            visualProbe.result
-          },
-          visualSignature = visualProbe.visualSignature,
-          visualSignatureEpoch = visualProbe.visualSignatureEpoch
-        )
-        if (changedVisualSignature != null) {
-          activeControlCodeGeneratedVisualSignature = changedVisualSignature.signature
-          activeControlCodeVisualSignatureEpoch = changedVisualSignature.epoch
+        val legacyGeneratedAgrees = visualProbe.result == TicketControlCodeVisualClassifier.GENERATED &&
+          visualProbe.closeBounds != null &&
+          previousLegacyGeneratedProbe?.probeId != visualProbe.probeId &&
+          previousLegacyGeneratedProbe?.result == visualProbe.result &&
+          previousLegacyGeneratedProbe?.closeBounds == visualProbe.closeBounds
+        if (legacyGeneratedAgrees) {
+          activeControlCodeGeneratedVisualSignature = visualProbe.visualSignature
+          activeControlCodeVisualSignatureEpoch = visualProbe.visualSignatureEpoch
+          activeControlCodeVisualResultMode = TicketControlCodeVisualResultMode.LEGACY_GENERATED_WITH_CLOSE
           val visualMarker = confirmGeneratedControlCodeResultForBrowser(
             value = "",
             hierarchy = CONTROL_CODE_MARKER_RESULT_HIERARCHY,
             phases = phases,
             requestStartedAtMillis = requestStartedAtMillis,
             waitStartedAtMillis = startedAtMillis,
-            phase = "wait_result_phone_visual_signature",
-            modeReason = "control_code_request_phone_visual_signature_after_submit",
-            eventValue = "phone_visual_signature_changed_after_submit",
-            // This is a rooted, multi-frame visual-signature proof. Publish the
-            // shared sanitized proof token accepted by Spacetime and the browser;
-            // the internal diagnostic event may keep its more specific name.
+            phase = "wait_result_phone_visual_legacy_generated",
+            modeReason = "control_code_request_legacy_generated_after_submit",
+            eventValue = "phone_visual_legacy_generated_after_submit",
             resultProof = "phone_visual_root_confirmed",
-            expectedVisualSignature = changedVisualSignature.signature,
-            expectedVisualSignatureEpoch = changedVisualSignature.epoch
+            expectedResultMode = activeControlCodeVisualResultMode,
+            expectedDetailAnchor = preSubmitDetailAnchor,
+            expectedDetailState = preSubmitDetailState
           ) ?: return ControlCodeResultWaitOutcome(
             failureReason = "control_code_generated_frame_watermark_unavailable"
           )
           phases["control_code_visual_popup_reject_count"] = popupRejectCount
           return ControlCodeResultWaitOutcome(generated = visualMarker, failureReason = "")
         }
+        val redesignedCandidate = visualProbe.result in setOf(
+          TicketControlCodeVisualClassifier.RAW_TICKET,
+          TicketControlCodeVisualClassifier.UNKNOWN
+        ) && visualProbe.closeBounds == null
+        if (redesignedCandidate) {
+          val remainingMillis = (deadlineAtMillis - SystemClock.elapsedRealtime()).coerceAtLeast(1L)
+          val returnedDetail = awaitStableTicketVisualActionObservation(
+            "control_code_after_submit_same_detail",
+            minOf(TICKET_DETAIL_VISUAL_PROOF_TIMEOUT_MILLIS, remainingMillis)
+          )
+          val proposedMode = TicketControlCodeVisualResultMode.REDESIGNED_DETAIL_ALREADY_CLEAN
+          if (ticketControlCodeReturnedToSameDetail(
+              returnedDetail,
+              preSubmitDetailAnchor,
+              preSubmitDetailState,
+              proposedMode
+            )) {
+            activeControlCodeVisualResultMode = proposedMode
+            val visualMarker = confirmGeneratedControlCodeResultForBrowser(
+              value = "",
+              hierarchy = CONTROL_CODE_MARKER_RESULT_HIERARCHY,
+              phases = phases,
+              requestStartedAtMillis = requestStartedAtMillis,
+              waitStartedAtMillis = startedAtMillis,
+              phase = "wait_result_phone_visual_same_detail",
+              modeReason = "control_code_request_same_detail_after_submit",
+              eventValue = "phone_visual_same_detail_after_submit",
+              resultProof = "phone_visual_root_confirmed",
+              expectedResultMode = activeControlCodeVisualResultMode,
+              expectedDetailAnchor = preSubmitDetailAnchor,
+              expectedDetailState = preSubmitDetailState
+            ) ?: return ControlCodeResultWaitOutcome(
+              failureReason = "control_code_generated_frame_watermark_unavailable"
+            )
+            phases["control_code_visual_popup_reject_count"] = popupRejectCount
+            return ControlCodeResultWaitOutcome(generated = visualMarker, failureReason = "")
+          }
+        }
+        previousLegacyGeneratedProbe = if (
+          visualProbe.result == TicketControlCodeVisualClassifier.GENERATED &&
+          visualProbe.closeBounds != null
+        ) visualProbe else null
         when {
           visualProbe.result in setOf("generated", "raw_ticket") -> {
             rawTicketVisualCount += 1L
@@ -12690,8 +12745,9 @@ class TicketStreamService : Service() {
     modeReason: String,
     eventValue: String,
     resultProof: String = "phone_visual",
-    expectedVisualSignature: String = "",
-    expectedVisualSignatureEpoch: String = ""
+    expectedResultMode: TicketControlCodeVisualResultMode = TicketControlCodeVisualResultMode.NONE,
+    expectedDetailAnchor: String = "",
+    expectedDetailState: TicketVisualPhoneState = TicketVisualPhoneState.UNKNOWN
   ): GeneratedControlCodeResult? {
     phases[phase] = (SystemClock.elapsedRealtime() - waitStartedAtMillis).coerceAtLeast(0L)
     markControlCodeRequestPhase(phases, "result_first_visible", requestStartedAtMillis)
@@ -12702,8 +12758,9 @@ class TicketStreamService : Service() {
       reason = "control_code_result_after_phone_visual_proof",
       phases = phases,
       requestStartedAtMillis = requestStartedAtMillis,
-      expectedVisualSignature = expectedVisualSignature,
-      expectedVisualSignatureEpoch = expectedVisualSignatureEpoch
+      expectedResultMode = expectedResultMode,
+      expectedDetailAnchor = expectedDetailAnchor,
+      expectedDetailState = expectedDetailState
     ) ?: return null
     return GeneratedControlCodeResult(
       value = value,
@@ -12719,8 +12776,9 @@ class TicketStreamService : Service() {
     reason: String,
     phases: MutableMap<String, Long>,
     requestStartedAtMillis: Long,
-    expectedVisualSignature: String = "",
-    expectedVisualSignatureEpoch: String = ""
+    expectedResultMode: TicketControlCodeVisualResultMode = TicketControlCodeVisualResultMode.NONE,
+    expectedDetailAnchor: String = "",
+    expectedDetailState: TicketVisualPhoneState = TicketVisualPhoneState.UNKNOWN
   ): Pair<Long, Long>? {
     // The generated proof above is a rooted visual proof, but the old marker was published
     // against the current stream counter immediately. That let the browser receive a valid
@@ -12736,41 +12794,35 @@ class TicketStreamService : Service() {
     measureInputPhase(phases, "result_marker_delay") {
       delay(CONTROL_CODE_GENERATED_RESULT_MARKER_DELAY_MILLIS)
     }
-    fun matchesExpectedMarker(probe: TicketControlCodeVisualProbe?): Boolean {
-      if (expectedVisualSignature.isNotBlank()) {
-        return expectedVisualSignatureEpoch.isNotBlank() &&
-          probe?.result in setOf(
-            TicketControlCodeVisualClassifier.RAW_TICKET,
-            TicketControlCodeVisualClassifier.GENERATED
-          ) &&
-          probe?.visualSignature == expectedVisualSignature &&
-          probe.visualSignatureEpoch == expectedVisualSignatureEpoch
-      }
-      return probe?.result == TicketControlCodeVisualClassifier.GENERATED
-    }
-    var markerProbe: TicketControlCodeVisualProbe? = null
     val markerWaitStartedAtMillis = SystemClock.elapsedRealtime()
-    for (attempt in 1..CONTROL_CODE_BROWSER_MARKER_PROBE_ATTEMPTS) {
-      val probeStartedAtMillis = SystemClock.elapsedRealtime()
-      val probeId = rootHardwareH264CaptureEngine.requestControlCodeRequestVisualProbe(
-        "control_code_browser_marker"
-      )
-      markerProbe = probeId?.let {
-        waitForFreshControlCodeVisualProbe(
-          visualProbeStartedAtMillis = probeStartedAtMillis,
-          expectedProbeId = it,
-          timeoutMillis = CONTROL_CODE_BROWSER_MARKER_PROBE_WAIT_MILLIS
+    var markerProbeId = 0L
+    val markerProbeState: String
+    val markerGeneratedFrameConfirmed = when (expectedResultMode) {
+      TicketControlCodeVisualResultMode.REDESIGNED_DETAIL_ALREADY_CLEAN -> {
+        val detail = awaitStableTicketVisualActionObservation(
+          "control_code_browser_marker_same_detail",
+          TICKET_DETAIL_VISUAL_PROOF_TIMEOUT_MILLIS
+        )
+        markerProbeId = detail?.probeId ?: 0L
+        markerProbeState = detail?.state?.wireName ?: "probe_unavailable"
+        ticketControlCodeReturnedToSameDetail(
+          detail,
+          expectedDetailAnchor,
+          expectedDetailState,
+          expectedResultMode
         )
       }
-      if (matchesExpectedMarker(markerProbe)) {
-        break
+      TicketControlCodeVisualResultMode.LEGACY_GENERATED_WITH_CLOSE -> {
+        val legacy = awaitStableLegacyGeneratedControlCodeCloseProbe()
+        markerProbeId = legacy?.probeId ?: 0L
+        markerProbeState = legacy?.result ?: "probe_unavailable"
+        legacy?.result == TicketControlCodeVisualClassifier.GENERATED && legacy.closeBounds != null
       }
-      if (attempt < CONTROL_CODE_BROWSER_MARKER_PROBE_ATTEMPTS) {
-        delay(CONTROL_CODE_VISUAL_STATE_POLL_MILLIS)
+      TicketControlCodeVisualResultMode.NONE -> {
+        markerProbeState = "result_mode_unproved"
+        false
       }
     }
-    val markerProbeState = markerProbe?.result ?: "probe_unavailable"
-    val markerGeneratedFrameConfirmed = matchesExpectedMarker(markerProbe)
     phases["wait_result_browser_frame"] =
       (SystemClock.elapsedRealtime() - markerWaitStartedAtMillis).coerceAtLeast(0L)
     recordTicketEvent(
@@ -12779,7 +12831,7 @@ class TicketStreamService : Service() {
       } else {
         "control_code_request_result_marker_visual_unconfirmed"
       },
-      "state=$markerProbeState probe_id=${markerProbe?.probeId ?: 0L} attempts=$CONTROL_CODE_BROWSER_MARKER_PROBE_ATTEMPTS"
+      "state=$markerProbeState probe_id=$markerProbeId mode=${expectedResultMode.name.lowercase()}"
     )
     if (!markerGeneratedFrameConfirmed) {
       markControlCodeRequestPhase(phases, "result_marker_failed", requestStartedAtMillis)
@@ -13156,36 +13208,61 @@ class TicketStreamService : Service() {
       requestId = lastControlCodeRequestId.orEmpty()
     )
 
-    val closeProbe = awaitStableGeneratedControlCodeCloseProbe()
-    val closeBounds = closeProbe?.closeBounds
-    val signatureResultProved = ticketControlCodeExpectedDetailSignatureMatches(
-      closeProbe,
-      activeControlCodeGeneratedVisualSignature,
-      activeControlCodeVisualSignatureEpoch
-    )
-    if (signatureResultProved) {
-      val closeAcknowledged = measureInputPhase(phases, "control_code_generated_signature_back") {
-        runFastOneShotControlSurfaceCloseInput(
-          command = "input keyevent KEYCODE_BACK",
-          reason = "control_code_generated_signature_back"
-        ).ok
+    if (activeControlCodeVisualResultMode ==
+      TicketControlCodeVisualResultMode.REDESIGNED_DETAIL_ALREADY_CLEAN
+    ) {
+      val returnedDetail = awaitStableTicketVisualActionObservation(
+        "control_code_cleanup_same_detail",
+        TICKET_DETAIL_VISUAL_PROOF_TIMEOUT_MILLIS
+      )
+      if (ticketControlCodeReturnedToSameDetail(
+          returnedDetail,
+          activeControlCodeRawDetailAnchor,
+          activeControlCodeRawDetailState,
+          activeControlCodeVisualResultMode
+        )) {
+        recordTicketEvent(
+          "control_code_fast_cleanup_phase",
+          "same_detail_no_input source=rooted_visual_probe"
+        )
+        return FastControlCodeCleanupStart(
+          startedAtMillis = startedAtMillis,
+          closeAction = "control_code_same_detail_noop",
+          action = null,
+          closeSucceeded = true,
+          fallbackState = TicketViviRecoveryState.TICKET_DETAIL
+        )
       }
-      // The input acknowledgement is not authority for repeating BACK. Request one fresh frame
-      // and reconcile the exact generated/baseline anchors regardless of acknowledgement.
-      requestKeyFrame("control_code_generated_signature_back")
-      markControlCodeRequestPhase(phases, "cleanup_keyframe_requested", requestStartedAtMillis)
       recordTicketEvent(
-        "control_code_fast_cleanup_phase",
-        "signature_result_back_sent acknowledged=$closeAcknowledged"
+        "control_code_fast_cleanup_close_blocked_unproved",
+        "fresh_state=same_detail_mismatch source=rooted_visual_probe"
       )
       return FastControlCodeCleanupStart(
         startedAtMillis = startedAtMillis,
-        closeAction = "control_code_generated_signature_back",
+        closeAction = "none",
         action = null,
-        closeSucceeded = true,
-        fallbackState = null
+        closeSucceeded = false,
+        fallbackState = TicketViviRecoveryState.UNKNOWN_VIVI
       )
     }
+    if (activeControlCodeVisualResultMode !=
+      TicketControlCodeVisualResultMode.LEGACY_GENERATED_WITH_CLOSE
+    ) {
+      recordTicketEvent(
+        "control_code_fast_cleanup_close_blocked_unproved",
+        "fresh_state=result_mode_unproved source=rooted_visual_probe"
+      )
+      return FastControlCodeCleanupStart(
+        startedAtMillis = startedAtMillis,
+        closeAction = "none",
+        action = null,
+        closeSucceeded = false,
+        fallbackState = TicketViviRecoveryState.UNKNOWN_VIVI
+      )
+    }
+
+    val closeProbe = awaitStableLegacyGeneratedControlCodeCloseProbe()
+    val closeBounds = closeProbe?.closeBounds
     if (closeProbe?.result != TicketControlCodeVisualClassifier.GENERATED || closeBounds == null) {
       recordTicketEvent(
         "control_code_fast_cleanup_close_blocked_unproved",
@@ -13221,7 +13298,7 @@ class TicketStreamService : Service() {
     )
   }
 
-  private suspend fun awaitStableGeneratedControlCodeCloseProbe(): TicketControlCodeVisualProbe? {
+  private suspend fun awaitStableLegacyGeneratedControlCodeCloseProbe(): TicketControlCodeVisualProbe? {
     var previous: TicketControlCodeVisualProbe? = null
     repeat(CONTROL_CODE_FAST_INTERACTION_RETRY_COUNT + 2) { attempt ->
       val started = SystemClock.elapsedRealtime()
@@ -13236,15 +13313,7 @@ class TicketStreamService : Service() {
       val legacyGeneratedAgrees = current?.result == TicketControlCodeVisualClassifier.GENERATED &&
         current.closeBounds != null && previous?.probeId != current.probeId &&
         previous?.result == current.result && previous?.closeBounds == current.closeBounds
-      val signatureGeneratedAgrees = ticketControlCodeExpectedDetailSignatureMatches(
-        current,
-        activeControlCodeGeneratedVisualSignature,
-        activeControlCodeVisualSignatureEpoch
-      ) &&
-        previous?.probeId != current?.probeId &&
-        previous?.visualSignature == current?.visualSignature &&
-        previous?.visualSignatureEpoch == current?.visualSignatureEpoch
-      if (legacyGeneratedAgrees || signatureGeneratedAgrees) return current
+      if (legacyGeneratedAgrees) return current
       previous = current
       delay(CONTROL_CODE_FAST_POLL_MILLIS)
     }
@@ -13274,6 +13343,19 @@ class TicketStreamService : Service() {
     if (!cleanupStart.closeSucceeded) {
       recordTicketEvent("control_code_fast_cleanup_fallback", "surface=${cleanupStart.fallbackState?.name ?: "close_failed"}")
       return false
+    }
+    if (cleanupStart.closeAction == "control_code_same_detail_noop" &&
+      cleanupStart.fallbackState == TicketViviRecoveryState.TICKET_DETAIL
+    ) {
+      markControlCodeRequestPhase(phases, "phone_raw_recovered", requestStartedAtMillis)
+      return completeFastVerifiedTicketDetailControlExitCleanup(
+        reason = reason,
+        closeAction = cleanupStart.closeAction,
+        startedAtMillis = cleanupStart.startedAtMillis,
+        firstVerificationResult = "same_detail_h264_verified",
+        freshFrameRequested = true,
+        detectedState = TicketViviRecoveryState.TICKET_DETAIL.name
+      )
     }
     recordTicketEvent(
       "control_code_fast_cleanup_phase",

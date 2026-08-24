@@ -8,6 +8,55 @@ import org.junit.Test
 
 class TicketControlCodeVisualSignatureProofTest {
   @Test
+  fun redesignedResultMayCleanUpOnlyOnTheExactSameStableDetail() {
+    val anchor = "d_1111111111111111aaaaaaaaaaaa"
+    val control = TicketVisualProbeBounds(4, 5, 12, 13)
+    val mode = TicketControlCodeVisualResultMode.REDESIGNED_DETAIL_ALREADY_CLEAN
+    fun observation(
+      state: TicketVisualPhoneState = TicketVisualPhoneState.ACTIVATED_DETAIL,
+      currentAnchor: String = anchor,
+      controlBounds: TicketVisualProbeBounds? = control
+    ) = TicketVisualActionObservation(
+      probeId = 2,
+      state = state,
+      currentAnchor = currentAnchor,
+      controlCodeBounds = controlBounds,
+      atMillis = 2
+    )
+
+    assertTrue(ticketControlCodeReturnedToSameDetail(
+      observation(), anchor, TicketVisualPhoneState.ACTIVATED_DETAIL, mode
+    ))
+    assertFalse(ticketControlCodeReturnedToSameDetail(
+      observation(currentAnchor = "d_2222222222222222aaaaaaaaaaaa"),
+      anchor,
+      TicketVisualPhoneState.ACTIVATED_DETAIL,
+      mode
+    ))
+    assertFalse(ticketControlCodeReturnedToSameDetail(
+      observation(state = TicketVisualPhoneState.UNACTIVATED_DETAIL),
+      anchor,
+      TicketVisualPhoneState.ACTIVATED_DETAIL,
+      mode
+    ))
+    assertFalse(ticketControlCodeReturnedToSameDetail(
+      observation(controlBounds = null), anchor, TicketVisualPhoneState.ACTIVATED_DETAIL, mode
+    ))
+    assertFalse(ticketControlCodeReturnedToSameDetail(
+      observation(), "", TicketVisualPhoneState.ACTIVATED_DETAIL, mode
+    ))
+    assertFalse(ticketControlCodeReturnedToSameDetail(
+      observation(), anchor, TicketVisualPhoneState.UNKNOWN, mode
+    ))
+    assertFalse(ticketControlCodeReturnedToSameDetail(
+      observation(),
+      anchor,
+      TicketVisualPhoneState.ACTIVATED_DETAIL,
+      TicketControlCodeVisualResultMode.NONE
+    ))
+  }
+
+  @Test
   fun exactCleanupSignatureBridgesOnlyRawAndUnknownDetailStates() {
     val signature = "222222222222222222222222"
     val epoch = "aaaaaaaaaaaa"
