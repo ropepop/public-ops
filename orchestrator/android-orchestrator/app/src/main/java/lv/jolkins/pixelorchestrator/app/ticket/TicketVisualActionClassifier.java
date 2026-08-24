@@ -96,7 +96,7 @@ public final class TicketVisualActionClassifier {
     } else {
       return unknown();
     }
-    int[] closeGeometryPixels = pixels.length == PROBE_WIDTH * PROBE_HEIGHT
+    int[] headerGeometryPixels = pixels.length == PROBE_WIDTH * PROBE_HEIGHT
       ? preserveProbeHeaderContrast(pixels, geometryPixels)
       : geometryPixels;
     int[] compact = downsample(geometryPixels, SAMPLE_WIDTH, SAMPLE_HEIGHT,
@@ -105,7 +105,7 @@ public final class TicketVisualActionClassifier {
     String ordinary = TicketControlCodeVisualClassifier.classify(compact);
     String activated = TicketControlCodeVisualClassifier.classifyForActivatedTicket(compact);
     String slider = TicketControlCodeVisualClassifier.registrationSliderBounds(compact);
-    Bounds back = detectDetailCloseBounds(closeGeometryPixels);
+    Bounds back = detectDetailCloseBounds(headerGeometryPixels);
 
     // registrationSliderBounds already requires the ticket-detail base plus a
     // wide orange track and its separate dark thumb. That is the authoritative
@@ -116,7 +116,7 @@ public final class TicketVisualActionClassifier {
         "unactivated_detail",
         "",
         scaleBounds(slider),
-        detectControlCodeButton(geometryPixels),
+        detectControlCodeButton(headerGeometryPixels),
         back,
         new ArrayList<>()
       );
@@ -142,7 +142,7 @@ public final class TicketVisualActionClassifier {
       return new Result("ticket_list", "", null, null, back, cards);
     }
     if (activated.equals(TicketControlCodeVisualClassifier.RAW_TICKET)) {
-      return new Result("activated_detail", "", null, detectControlCodeButton(geometryPixels), back, new ArrayList<>());
+      return new Result("activated_detail", "", null, detectControlCodeButton(headerGeometryPixels), back, new ArrayList<>());
     }
     if (looksLikeLogin(geometryPixels)) {
       return new Result("login_required", "", null, null, null, new ArrayList<>());
@@ -224,6 +224,11 @@ public final class TicketVisualActionClassifier {
   }
 
   private static Bounds detectControlCodeButton(int[] pixels) {
+    Bounds legacyButton = detectLegacyControlCodeButton(pixels);
+    return legacyButton != null ? legacyButton : detectViviLogoButton(pixels);
+  }
+
+  private static Bounds detectLegacyControlCodeButton(int[] pixels) {
     int start = -1;
     int left = SAMPLE_WIDTH;
     int right = -1;
@@ -250,6 +255,85 @@ public final class TicketVisualActionClassifier {
       }
     }
     return null;
+  }
+
+  /**
+   * Current ViVi uses its top-left wordmark as the control-code entry. Detect the neutral,
+   * sparse multi-letter mark against either a dark or light header and return only its bounded
+   * visual geometry. This is evaluated only after the surrounding frame has already been typed
+   * as a ticket detail, so a similarly shaped mark on another page cannot authorize a tap.
+   */
+  private static Bounds detectViviLogoButton(int[] pixels) {
+    final int searchLeft = 4;
+    final int searchTop = 2;
+    final int searchRight = SAMPLE_WIDTH / 2;
+    final int searchBottom = 34;
+    int[] luminances = new int[(searchRight - searchLeft) * (searchBottom - searchTop)];
+    int luminanceIndex = 0;
+    for (int y = searchTop; y < searchBottom; y++) {
+      for (int x = searchLeft; x < searchRight; x++) {
+        luminances[luminanceIndex++] = luminance(pixels[y * SAMPLE_WIDTH + x]);
+      }
+    }
+    Arrays.sort(luminances);
+    int background = luminances[luminances.length / 2];
+    int left = searchRight;
+    int top = searchBottom;
+    int right = -1;
+    int bottom = -1;
+    int foregroundCount = 0;
+    int[] rowCounts = new int[searchBottom - searchTop];
+    int[] columnCounts = new int[searchRight - searchLeft];
+    for (int y = searchTop; y < searchBottom; y++) {
+      for (int x = searchLeft; x < searchRight; x++) {
+        int pixel = pixels[y * SAMPLE_WIDTH + x];
+        int red = (pixel >> 16) & 0xff;
+        int green = (pixel >> 8) & 0xff;
+        int blue = pixel & 0xff;
+        int saturation = Math.max(red, Math.max(green, blue)) -
+          Math.min(red, Math.min(green, blue));
+        if (saturation > 92 || Math.abs(luminance(pixel) - background) < 28) continue;
+        foregroundCount += 1;
+        rowCounts[y - searchTop] += 1;
+        columnCounts[x - searchLeft] += 1;
+        left = Math.min(left, x);
+        top = Math.min(top, y);
+        right = Math.max(right, x + 1);
+        bottom = Math.max(bottom, y + 1);
+      }
+    }
+    if (right <= left || bottom <= top) return null;
+    int width = right - left;
+    int height = bottom - top;
+    int area = width * height;
+    if (width < 18 || width > 72 || height < 5 || height > 24 ||
+      left > 30 || top > 16 || right > 90 || bottom > 30 ||
+      width * 100 < height * 170 || width * 100 > height * 800 ||
+      foregroundCount < 28 || foregroundCount * 100 < area * 8 ||
+      foregroundCount * 100 > area * 68
+    ) return null;
+
+    int activeRows = 0;
+    int activeColumns = 0;
+    for (int count : rowCounts) if (count > 0) activeRows += 1;
+    for (int count : columnCounts) if (count > 0) activeColumns += 1;
+    if (activeRows * 3 < height * 2 || activeColumns * 2 < width) return null;
+
+    int[] quartiles = new int[4];
+    for (int x = left; x < right; x++) {
+      int count = columnCounts[x - searchLeft];
+      int quartile = Math.min(3, (x - left) * 4 / Math.max(1, width));
+      quartiles[quartile] += count;
+    }
+    int minimumQuartileInk = Math.max(3, foregroundCount / 24);
+    for (int count : quartiles) if (count < minimumQuartileInk) return null;
+
+    return new Bounds(
+      Math.max(searchLeft, left - 4),
+      Math.max(searchTop, top - 4),
+      Math.min(searchRight, right + 4),
+      Math.min(searchBottom, bottom + 4)
+    );
   }
 
   private static List<Card> detectCards(
@@ -693,18 +777,29 @@ public final class TicketVisualActionClassifier {
     return output;
   }
 
-  /**
-   * Preserve a thin neutral close glyph from the native action probe without broadening the
-   * detector to arbitrary header controls. The rest of the classifier continues to use the
-   * ordinary bounded downsample; only the exact-X proof receives the strongest neutral contrast
-   * found in each 2x2 top-right probe cell.
-   */
+  /** Preserve thin neutral header controls from the native probe in both bounded corners. */
   private static int[] preserveProbeHeaderContrast(int[] probe, int[] geometryPixels) {
     int[] output = geometryPixels.clone();
-    final int left = SAMPLE_WIDTH * 3 / 4;
-    final int top = 2;
-    final int right = SAMPLE_WIDTH - 2;
-    final int bottom = 34;
+    preserveProbeHeaderRegion(probe, output, 4, 2, SAMPLE_WIDTH / 2, 34);
+    preserveProbeHeaderRegion(
+      probe,
+      output,
+      SAMPLE_WIDTH * 3 / 4,
+      2,
+      SAMPLE_WIDTH - 2,
+      34
+    );
+    return output;
+  }
+
+  private static void preserveProbeHeaderRegion(
+    int[] probe,
+    int[] output,
+    int left,
+    int top,
+    int right,
+    int bottom
+  ) {
     int[] luminances = new int[(right - left) * 2 * (bottom - top) * 2];
     int index = 0;
     for (int y = top * 2; y < bottom * 2; y++) {
@@ -737,7 +832,6 @@ public final class TicketVisualActionClassifier {
         output[y * SAMPLE_WIDTH + x] = strongest;
       }
     }
-    return output;
   }
 
   private static boolean isRegistrationColor(int pixel) {

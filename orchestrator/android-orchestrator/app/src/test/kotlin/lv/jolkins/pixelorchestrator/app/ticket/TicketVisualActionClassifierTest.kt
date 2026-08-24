@@ -110,6 +110,42 @@ class TicketVisualActionClassifierTest {
   }
 
   @Test
+  fun currentViviWordmarkProvidesControlCodeGeometryInBothHeaderThemes() {
+    listOf(
+      DARK to LIGHT,
+      LIGHT to DARK
+    ).forEach { (header, logo) ->
+      val frame = unactivatedDetailFrame()
+      fill(frame, 4, 2, 96, 34, header, TicketVisualActionClassifier.SAMPLE_WIDTH)
+      drawViviWordmark(frame, logo)
+      drawDetailClose(frame, if (header == DARK) LIGHT else DARK)
+
+      val sample = TicketVisualActionClassifier.classify(frame)
+      val highResolution = TicketVisualActionClassifier.classify(upscaleToProbe(frame))
+
+      assertEquals("unactivated_detail", sample.state)
+      assertTrue(sample.controlCodeBounds != null)
+      assertBoundsInSampleSpace(sample.controlCodeBounds!!)
+      assertBoundsNear(sample.controlCodeBounds!!, highResolution.controlCodeBounds!!)
+      assertTrue(sample.controlCodeBounds!!.right <= TicketVisualActionClassifier.SAMPLE_WIDTH / 2)
+      assertTrue(sample.controlCodeBounds!!.bottom <= 34)
+    }
+  }
+
+  @Test
+  fun arbitraryTopLeftHeaderInkCannotAuthorizeControlCodeTap() {
+    val solid = unactivatedDetailFrame()
+    fill(solid, 4, 2, 96, 34, DARK, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(solid, 12, 7, 58, 20, LIGHT, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    assertTrue(TicketVisualActionClassifier.classify(solid).controlCodeBounds == null)
+
+    val singleIcon = unactivatedDetailFrame()
+    fill(singleIcon, 4, 2, 96, 34, DARK, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(singleIcon, 14, 8, 25, 19, LIGHT, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    assertTrue(TicketVisualActionClassifier.classify(singleIcon).controlCodeBounds == null)
+  }
+
+  @Test
   fun detailFixturesSeparateActivatedUnactivatedAndBlockedStates() {
     val activated = scale(rawTicketFrame())
     fill(activated, 0, 164, 192, 288, LIGHT, TicketVisualActionClassifier.SAMPLE_WIDTH)
@@ -466,6 +502,24 @@ class TicketVisualActionClassifierTest {
       pixels[(centerY + offset) * TicketVisualActionClassifier.SAMPLE_WIDTH + centerX + offset] = color
       pixels[(centerY + offset) * TicketVisualActionClassifier.SAMPLE_WIDTH + centerX - offset] = color
     }
+  }
+
+  private fun drawViviWordmark(pixels: IntArray, color: Int) {
+    val top = 7
+    val height = 11
+    fun drawV(left: Int) {
+      for (row in 0 until height) {
+        val inset = row / 3
+        for (stroke in 0..1) {
+          pixels[(top + row) * TicketVisualActionClassifier.SAMPLE_WIDTH + left + inset + stroke] = color
+          pixels[(top + row) * TicketVisualActionClassifier.SAMPLE_WIDTH + left + 9 - inset - stroke] = color
+        }
+      }
+    }
+    drawV(12)
+    fill(pixels, 25, top, 28, top + height, color, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    drawV(32)
+    fill(pixels, 45, top, 48, top + height, color, TicketVisualActionClassifier.SAMPLE_WIDTH)
   }
 
   private fun fill(pixels: IntArray, left: Int, top: Int, right: Int, bottom: Int, color: Int, width: Int = 48) {
