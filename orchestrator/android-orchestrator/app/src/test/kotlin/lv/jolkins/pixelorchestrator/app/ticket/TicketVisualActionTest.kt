@@ -111,6 +111,57 @@ class TicketVisualActionTest {
   }
 
   @Test
+  fun redetectionAcceptsStableOpaqueIdentityWhileListGeometrySettles() {
+    val latest = TicketVisualCardAnchor(
+      anchor = "opaque-latest",
+      bounds = TicketVisualProbeBounds(8, 40, 184, 120),
+      registrationBounds = TicketVisualProbeBounds(12, 100, 180, 116),
+      latest = true
+    )
+    val older = TicketVisualCardAnchor(
+      anchor = "opaque-older",
+      bounds = TicketVisualProbeBounds(8, 150, 184, 230),
+      registrationBounds = null,
+      latest = false
+    )
+    val first = TicketVisualActionObservation(
+      1,
+      TicketVisualPhoneState.TICKET_LIST,
+      cards = listOf(latest, older)
+    )
+    val settled = TicketVisualActionObservation(
+      2,
+      TicketVisualPhoneState.TICKET_LIST,
+      cards = listOf(
+        older.copy(bounds = TicketVisualProbeBounds(8, 143, 184, 223)),
+        latest.copy(
+          bounds = TicketVisualProbeBounds(8, 33, 184, 113),
+          registrationBounds = TicketVisualProbeBounds(12, 93, 180, 109)
+        )
+      )
+    )
+
+    assertFalse(ticketVisualObservationsAgree(first, settled))
+    assertTrue(ticketVisualRedetectionObservationsAgree(first, settled))
+    assertFalse(ticketVisualRedetectionObservationsAgree(
+      first,
+      settled.copy(cards = settled.cards.map {
+        if (it.anchor == "opaque-latest") it.copy(anchor = "conflict") else it
+      })
+    ))
+    assertFalse(ticketVisualRedetectionObservationsAgree(
+      first,
+      settled.copy(cards = settled.cards + settled.cards.first())
+    ))
+    assertFalse(ticketVisualRedetectionObservationsAgree(
+      first,
+      settled.copy(cards = settled.cards.map {
+        if (it.anchor == "opaque-latest") it.copy(registrationBounds = null) else it
+      })
+    ))
+  }
+
+  @Test
   fun registrationProofCannotAuthorizeAVisuallyDifferentTicket() {
     val proof = TicketRegistrationProof(
       status = "unactivated_ready",

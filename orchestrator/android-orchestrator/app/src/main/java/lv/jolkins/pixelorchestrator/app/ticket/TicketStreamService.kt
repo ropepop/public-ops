@@ -1540,7 +1540,8 @@ class TicketStreamService : Service() {
     ensureRootHardwareH264CaptureIfPossible()
     var observation = awaitStableTicketVisualActionObservation(
       "ticket_action_v3_initial",
-      TICKET_ACTION_V3_VISUAL_TIMEOUT_MILLIS
+      TICKET_ACTION_V3_VISUAL_TIMEOUT_MILLIS,
+      redetectListIdentityOnly = request.target == TicketVisualActionTarget.REDETECT_LATEST
     ) ?: return ticketVisualActionTerminal(request, false, "failed", "ticket_action_visual_unproved")
     if (request.target.activatesTicket) {
       val checkpointRevision = if (request.target == TicketVisualActionTarget.REGISTER_CURRENT) {
@@ -1664,7 +1665,8 @@ class TicketStreamService : Service() {
       mutations += 1
       observation = awaitStableTicketVisualActionObservation(
         "ticket_action_v3_after_navigation_$mutations",
-        TICKET_ACTION_V3_VISUAL_TIMEOUT_MILLIS
+        TICKET_ACTION_V3_VISUAL_TIMEOUT_MILLIS,
+        redetectListIdentityOnly = request.target == TicketVisualActionTarget.REDETECT_LATEST
       ) ?: return ticketVisualActionTerminal(request, false, "needs_attention", "ticket_action_visual_transition_unproved")
       if (observation.state in setOf(
           TicketVisualPhoneState.UNACTIVATED_DETAIL,
@@ -1931,7 +1933,8 @@ class TicketStreamService : Service() {
 
   private suspend fun awaitStableTicketVisualActionObservation(
     reason: String,
-    timeoutMillis: Long
+    timeoutMillis: Long,
+    redetectListIdentityOnly: Boolean = false
   ): TicketVisualActionObservation? {
     val deadline = SystemClock.elapsedRealtime() + timeoutMillis
     var previous: TicketVisualActionObservation? = null
@@ -1956,8 +1959,12 @@ class TicketStreamService : Service() {
           delay(TICKET_ACTION_V3_PROBE_GAP_MILLIS)
           continue
         }
-        if (previous != null && previous.probeId != current.probeId &&
-          ticketVisualObservationsAgree(previous, current)
+        val agrees = previous != null && previous.probeId != current.probeId && (
+          ticketVisualObservationsAgree(previous, current) ||
+            redetectListIdentityOnly &&
+            ticketVisualRedetectionObservationsAgree(previous, current)
+          )
+        if (agrees
         ) {
           return if (current.currentAnchor.isBlank() && previous.currentAnchor.isNotBlank()) {
             current.copy(currentAnchor = previous.currentAnchor)

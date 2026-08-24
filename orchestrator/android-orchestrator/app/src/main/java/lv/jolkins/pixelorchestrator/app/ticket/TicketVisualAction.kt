@@ -259,6 +259,39 @@ internal fun ticketVisualObservationsAgree(
   }
 }
 
+/**
+ * Redetection never taps a card. It only needs two fresh list frames to agree on the complete
+ * opaque card identity set and on one uniquely latest unused card. Geometry can still settle for
+ * a few frames after closing a detail page, so requiring tap-grade bounds here would turn a
+ * correct visual redetection into a false needs-attention result. Navigation actions continue to
+ * use [ticketVisualObservationsAgree] and therefore retain strict geometry proof before a tap.
+ */
+internal fun ticketVisualRedetectionObservationsAgree(
+  first: TicketVisualActionObservation,
+  second: TicketVisualActionObservation
+): Boolean {
+  if (first.state != TicketVisualPhoneState.TICKET_LIST ||
+    second.state != TicketVisualPhoneState.TICKET_LIST
+  ) return false
+  val firstLatest = first.latestRegistrationCard() ?: return false
+  val secondLatest = second.latestRegistrationCard() ?: return false
+  if (firstLatest.anchor != secondLatest.anchor) return false
+
+  fun identitySet(observation: TicketVisualActionObservation): List<Triple<String, Boolean, Boolean>>? {
+    val identities = observation.cards.map { card ->
+      Triple(card.anchor, card.latest, card.registrationBounds != null)
+    }.sortedWith(compareBy<Triple<String, Boolean, Boolean>> { it.first }
+      .thenBy { it.second }
+      .thenBy { it.third })
+    if (identities.any { it.first.isBlank() } ||
+      identities.map { it.first }.distinct().size != identities.size
+    ) return null
+    return identities
+  }
+
+  return identitySet(first) == identitySet(second)
+}
+
 private fun boundsAgree(
   first: TicketVisualProbeBounds?,
   second: TicketVisualProbeBounds?,
