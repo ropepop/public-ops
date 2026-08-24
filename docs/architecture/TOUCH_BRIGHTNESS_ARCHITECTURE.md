@@ -23,6 +23,7 @@ Root input monitors are the source of truth:
 
 - `AndroidRootTouchMonitor` watches the selected hardware touchscreen device and emits physical display touch counts.
 - `AndroidRootPowerKeyMonitor` watches the physical power-button device, preferring `gpio_keys`/`gpio-keys` over fingerprint fallback devices.
+- Input-source discovery enumerates the existing `/dev/input/event*` nodes and queries each node directly. It does not depend on `getevent`'s global `/dev/input` watcher, because that watcher can fail while the individual rooted device nodes remain healthy and readable.
 - Remote browser taps, ADB `input tap`, accessibility actions, and other software input do not count as physical display touch and must not reset the timer.
 - Root-confirmed physical display touch always wins over software/non-touch suppression. Non-touch suppression only applies to touch-like events that do not have raw physical touchscreen evidence.
 
@@ -81,6 +82,8 @@ An enabled touch-brightness runtime in persisted `STOPPED` or `ERROR` state star
 Stable tests should cover the two-minute timer, physical touch reset, software-input non-reset, panel `0`, visible Android display brightness restore, restore verification that fails while Android display brightness remains `0`, non-touch panel-sleep reassertion, long-script non-touch heartbeats, power-button wake rebound, ordinary screen-off suspension, disable restore, and ticket guard parking.
 
 ## Architecture Update Notes
+
+- 2026-08-24: Root touch and power-key discovery stopped relying on the global `getevent -lp` watcher. Runtime startup now queries each existing event node directly, preserving strict physical-touch gating across APK/service replacement even when Android rejects the global `/dev/input` watch.
 
 - 2026-08-24: Unified Ticket v3 actions gained an action-wide raw-panel-dark lease with independent zero confirmation and root-confirmed physical-touch preemption. The helper is bound to the Android owner's PID/start time, publishes a root-only readiness file after its first successful zero write, and acquisition requires exact process validation plus two consecutive zero confirmations before any mutation is authorized. Startup cleanup is limited to capped readiness-file candidates and blocks command subscription on failure. Health exposes only owner/age/confirmation/failure/preemption/release metadata.
 
