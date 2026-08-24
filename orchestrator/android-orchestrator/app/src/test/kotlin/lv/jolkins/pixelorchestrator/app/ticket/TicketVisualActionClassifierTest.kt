@@ -34,6 +34,8 @@ class TicketVisualActionClassifierTest {
         assertTrue(result.cards.isEmpty())
       }
       assertBoundsNear(sample.ticketsTabBounds!!, highResolution.ticketsTabBounds!!)
+      assertTrue(sample.ticketsTabBounds!!.left >= 60)
+      assertTrue(sample.ticketsTabBounds!!.right <= 84)
     }
   }
 
@@ -625,8 +627,8 @@ class TicketVisualActionClassifierTest {
     fill(pixels, 14, 180, 178, 204, YELLOW, TicketVisualActionClassifier.SAMPLE_WIDTH)
     fill(pixels, 0, 255, 192, 257, MID, TicketVisualActionClassifier.SAMPLE_WIDTH)
     fill(pixels, 12, 262, 30, 279, YELLOW, TicketVisualActionClassifier.SAMPLE_WIDTH)
-    fill(pixels, 52, 261, 72, 279, neutral, TicketVisualActionClassifier.SAMPLE_WIDTH)
-    fill(pixels, 56, 265, 68, 275, background, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(pixels, 64, 266, 80, 274, neutral, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(pixels, 65, 267, 79, 273, background, TicketVisualActionClassifier.SAMPLE_WIDTH)
     return pixels
   }
 

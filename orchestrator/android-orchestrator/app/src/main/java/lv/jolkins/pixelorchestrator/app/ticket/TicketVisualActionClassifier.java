@@ -601,7 +601,6 @@ public final class TicketVisualActionClassifier {
       }
       if (contrastingNeutral >= SAMPLE_WIDTH * 3 / 4) {
         separatorRow = y;
-        break;
       }
     }
     if (separatorRow < 0) return null;
@@ -631,6 +630,7 @@ public final class TicketVisualActionClassifier {
     if (selectedTicketPixels > 6) return null;
 
     boolean[] visited = new boolean[neutralTicket.length];
+    boolean[] ticketGlyph = new boolean[neutralTicket.length];
     int[] queue = new int[(82 - 46) * (283 - ticketTop)];
     int ticketGlyphComponents = 0;
     for (int y = ticketTop; y < 283; y++) {
@@ -639,20 +639,12 @@ public final class TicketVisualActionClassifier {
         if (!neutralTicket[start] || visited[start]) continue;
         int head = 0;
         int tail = 0;
-        int left = x;
-        int top = y;
-        int right = x + 1;
-        int bottom = y + 1;
         visited[start] = true;
         queue[tail++] = start;
         while (head < tail) {
           int current = queue[head++];
           int currentX = current % SAMPLE_WIDTH;
           int currentY = current / SAMPLE_WIDTH;
-          left = Math.min(left, currentX);
-          top = Math.min(top, currentY);
-          right = Math.max(right, currentX + 1);
-          bottom = Math.max(bottom, currentY + 1);
           int[] neighbors = {
             currentX > 46 ? current - 1 : -1,
             currentX + 1 < 82 ? current + 1 : -1,
@@ -666,16 +658,68 @@ public final class TicketVisualActionClassifier {
             }
           }
         }
-        int width = right - left;
-        int height = bottom - top;
-        if (tail >= 12 && width >= 8 && width <= 30 && height >= 6 && height <= 24) {
+        // The current anti-aliased ticket outline can become several short components after the
+        // bounded 384-to-192 action-probe reduction. Retain real strokes while discarding isolated
+        // one-pixel noise, then prove the aggregate horizontal ticket silhouette below.
+        if (tail >= 2) {
           ticketGlyphComponents += 1;
+          for (int index = 0; index < tail; index++) ticketGlyph[queue[index]] = true;
         }
       }
     }
-    if (ticketGlyphComponents != 1) return null;
+    if (ticketGlyphComponents < 1 || ticketGlyphComponents > 6) return null;
 
-    return new Bounds(46, 254, 82, 283);
+    int glyphPixels = 0;
+    int glyphLeft = 82;
+    int glyphTop = 283;
+    int glyphRight = -1;
+    int glyphBottom = -1;
+    int[] glyphRows = new int[283 - ticketTop];
+    int[] glyphColumns = new int[82 - 46];
+    for (int y = ticketTop; y < 283; y++) {
+      for (int x = 46; x < 82; x++) {
+        if (!ticketGlyph[y * SAMPLE_WIDTH + x]) continue;
+        glyphPixels += 1;
+        glyphLeft = Math.min(glyphLeft, x);
+        glyphTop = Math.min(glyphTop, y);
+        glyphRight = Math.max(glyphRight, x + 1);
+        glyphBottom = Math.max(glyphBottom, y + 1);
+        glyphRows[y - ticketTop] += 1;
+        glyphColumns[x - 46] += 1;
+      }
+    }
+    if (glyphRight <= glyphLeft || glyphBottom <= glyphTop) return null;
+    int glyphWidth = glyphRight - glyphLeft;
+    int glyphHeight = glyphBottom - glyphTop;
+    int glyphArea = glyphWidth * glyphHeight;
+    if (glyphPixels < 12 || glyphWidth < 14 || glyphWidth > 30 ||
+      glyphHeight < 5 || glyphHeight > 14 ||
+      glyphWidth * 100 < glyphHeight * 160 ||
+      glyphWidth * 100 > glyphHeight * 500 ||
+      glyphPixels * 100 < glyphArea * 8 ||
+      glyphPixels * 100 > glyphArea * 65
+    ) return null;
+
+    int activeRows = 0;
+    int activeColumns = 0;
+    int leftThirdInk = 0;
+    int rightThirdInk = 0;
+    int firstThirdEnd = glyphLeft + Math.max(1, glyphWidth / 3);
+    int lastThirdStart = glyphRight - Math.max(1, glyphWidth / 3);
+    for (int count : glyphRows) if (count > 0) activeRows += 1;
+    for (int x = glyphLeft; x < glyphRight; x++) {
+      int count = glyphColumns[x - 46];
+      if (count > 0) activeColumns += 1;
+      if (x < firstThirdEnd) leftThirdInk += count;
+      if (x >= lastThirdStart) rightThirdInk += count;
+    }
+    if (activeRows < 5 || activeColumns < 4 ||
+      leftThirdInk < 3 || rightThirdInk < 3
+    ) return null;
+
+    // Input uses the box centre. Returning the proved silhouette rather than the whole tab keeps
+    // the mapped device tap centred on the live Tickets glyph (about x=405 on the current Pixel).
+    return new Bounds(glyphLeft, glyphTop, glyphRight, glyphBottom);
   }
 
   /**
