@@ -8,6 +8,72 @@ import org.junit.Test
 
 class TicketControlCodeVisualSignatureProofTest {
   @Test
+  fun restoredCleanupCheckpointCannotUseGenericCleanupWithoutVolatileIdentity() {
+    assertTrue(ticketControlCodeCleanupRequiresVisualReopen(
+      cleanupRequired = true,
+      resultMode = TicketControlCodeVisualResultMode.NONE,
+      rawDetailAnchor = ""
+    ))
+    assertTrue(ticketControlCodeCleanupRequiresVisualReopen(
+      cleanupRequired = true,
+      resultMode = TicketControlCodeVisualResultMode.NONE,
+      rawDetailAnchor = "d_invalid"
+    ))
+    assertFalse(ticketControlCodeCleanupRequiresVisualReopen(
+      cleanupRequired = true,
+      resultMode = TicketControlCodeVisualResultMode.NONE,
+      rawDetailAnchor = "d_1111111111111111aaaaaaaaaaaa"
+    ))
+    assertFalse(ticketControlCodeCleanupRequiresVisualReopen(
+      cleanupRequired = true,
+      resultMode = TicketControlCodeVisualResultMode.REDESIGNED_DETAIL_ALREADY_CLEAN,
+      rawDetailAnchor = ""
+    ))
+    assertFalse(ticketControlCodeCleanupRequiresVisualReopen(
+      cleanupRequired = true,
+      resultMode = TicketControlCodeVisualResultMode.LEGACY_GENERATED_WITH_CLOSE,
+      rawDetailAnchor = ""
+    ))
+    assertFalse(ticketControlCodeCleanupRequiresVisualReopen(
+      cleanupRequired = false,
+      resultMode = TicketControlCodeVisualResultMode.NONE,
+      rawDetailAnchor = ""
+    ))
+  }
+
+  @Test
+  fun compactGeneratedWithoutACloseBadgeMayEnterOnlyTheSameDetailProof() {
+    fun probe(result: String, close: TicketControlCodeVisualBounds? = null) =
+      TicketControlCodeVisualProbe(
+        probeId = 1,
+        result = result,
+        reason = "test",
+        atMillis = 1,
+        closeBounds = close
+      )
+
+    assertTrue(ticketControlCodeRedesignedDetailCandidate(
+      probe(TicketControlCodeVisualClassifier.GENERATED)
+    ))
+    assertTrue(ticketControlCodeRedesignedDetailCandidate(
+      probe(TicketControlCodeVisualClassifier.RAW_TICKET)
+    ))
+    assertTrue(ticketControlCodeRedesignedDetailCandidate(
+      probe(TicketControlCodeVisualClassifier.UNKNOWN)
+    ))
+    assertFalse(ticketControlCodeRedesignedDetailCandidate(
+      probe(
+        TicketControlCodeVisualClassifier.GENERATED,
+        TicketControlCodeVisualBounds(38, 30, 44, 35)
+      )
+    ))
+    assertFalse(ticketControlCodeRedesignedDetailCandidate(
+      probe(TicketControlCodeVisualClassifier.CONTROL_POPUP)
+    ))
+    assertFalse(ticketControlCodeRedesignedDetailCandidate(null))
+  }
+
+  @Test
   fun redesignedResultMayCleanUpOnlyOnTheExactSameStableDetail() {
     val anchor = "d_1111111111111111aaaaaaaaaaaa"
     val control = TicketVisualProbeBounds(4, 5, 12, 13)

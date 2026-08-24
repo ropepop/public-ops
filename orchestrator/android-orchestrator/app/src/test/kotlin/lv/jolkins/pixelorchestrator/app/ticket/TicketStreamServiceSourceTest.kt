@@ -1436,6 +1436,7 @@ class TicketStreamServiceSourceTest {
     assertTrue(wait.contains("ticketControlCodeReturnedToSameDetail("))
     assertTrue(wait.contains("REDESIGNED_DETAIL_ALREADY_CLEAN"))
     assertTrue(wait.contains("LEGACY_GENERATED_WITH_CLOSE"))
+    assertTrue(wait.contains("ticketControlCodeRedesignedDetailCandidate(visualProbe)"))
     assertTrue(wait.contains("previousLegacyGeneratedProbe?.closeBounds == visualProbe.closeBounds"))
     assertFalse(wait.contains("TicketControlCodeVisualSignatureProof"))
     assertFalse(wait.contains("changedVisualProof"))
@@ -1783,6 +1784,13 @@ class TicketStreamServiceSourceTest {
   @Test
   fun controlExitCommandUsesTheSameReturnToRawLifecycle() {
     val exit = body(service, "private suspend fun runControlExitCleanup", "private suspend fun completeControlExitCleanup")
+    assertTrue(exit.contains("ticketControlCodeCleanupRequiresVisualReopen("))
+    assertTrue(exit.contains("controlCodeSignatureCleanupRequired"))
+    assertTrue(exit.contains("activeControlCodeVisualResultMode"))
+    assertTrue(exit.contains("activeControlCodeRawDetailAnchor"))
+    assertTrue(exit.contains("control_exit_cleanup_requires_visual_reopen"))
+    assertTrue(exit.contains("volatile_visual_identity_unavailable"))
+    assertTrue(exit.indexOf("ticketControlCodeCleanupRequiresVisualReopen(") < exit.indexOf("returnControlCodeSurfaceToRawTicket"))
     assertTrue(exit.contains("returnControlCodeSurfaceToRawTicket"))
     assertTrue(exit.contains("prepareTicketDetailForControlCodeRequest"))
     assertTrue(exit.contains("TICKET_SESSION_NEEDS_ATTENTION"))

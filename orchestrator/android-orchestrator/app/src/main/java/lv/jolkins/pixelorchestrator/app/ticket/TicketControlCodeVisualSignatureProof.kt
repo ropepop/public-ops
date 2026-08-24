@@ -14,6 +14,30 @@ internal enum class TicketControlCodeVisualResultMode {
 internal fun ticketControlCodeDetailAnchorIsValid(anchor: String): Boolean =
   anchor.matches(Regex("d_[0-9a-f]{28}"))
 
+/** Compact activated-detail compatibility may resemble GENERATED without a result badge. */
+internal fun ticketControlCodeRedesignedDetailCandidate(
+  probe: TicketControlCodeVisualProbe?
+): Boolean = probe != null &&
+  probe.closeBounds == null &&
+  probe.result in setOf(
+    TicketControlCodeVisualClassifier.RAW_TICKET,
+    TicketControlCodeVisualClassifier.UNKNOWN,
+    TicketControlCodeVisualClassifier.GENERATED
+  )
+
+/**
+ * The durable pending bit survives a process restart, while the private visual result identity
+ * intentionally does not. Without that volatile identity, generic cleanup must not inspect or
+ * mutate the phone; only the explicit list-to-detail visual reopen may clear the checkpoint.
+ */
+internal fun ticketControlCodeCleanupRequiresVisualReopen(
+  cleanupRequired: Boolean,
+  resultMode: TicketControlCodeVisualResultMode,
+  rawDetailAnchor: String
+): Boolean = cleanupRequired &&
+  resultMode == TicketControlCodeVisualResultMode.NONE &&
+  !ticketControlCodeDetailAnchorIsValid(rawDetailAnchor)
+
 /**
  * The redesigned result and baseline are both ticket-detail surfaces, but the older cleanup
  * classifier can label either one unknown. Exact same-epoch signature equality may bridge only

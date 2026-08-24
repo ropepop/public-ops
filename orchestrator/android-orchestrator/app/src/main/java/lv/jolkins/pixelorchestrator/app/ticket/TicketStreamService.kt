@@ -10055,6 +10055,20 @@ class TicketStreamService : Service() {
   private suspend fun runControlExitCleanup(reason: String): Boolean {
     val startedAtMillis = SystemClock.elapsedRealtime()
     val phases = linkedMapOf<String, Long>()
+    if (ticketControlCodeCleanupRequiresVisualReopen(
+        controlCodeSignatureCleanupRequired,
+        activeControlCodeVisualResultMode,
+        activeControlCodeRawDetailAnchor
+      )) {
+      recordInputGateDecision(false, "control_exit_cleanup_requires_visual_reopen")
+      updateTicketSessionState(TICKET_SESSION_NEEDS_ATTENTION, "control_exit_cleanup_requires_visual_reopen")
+      recordControlExitCleanup(
+        reason, controlCodeSurfaceMemoryState() ?: "UNKNOWN", "none",
+        startedAtMillis, "volatile_visual_identity_unavailable", false, false
+      )
+      broadcastStatus()
+      return false
+    }
     if (withTimeoutOrNull(CONTROL_CODE_SOFT_CHECK_TIMEOUT_MILLIS) {
         returnControlCodeSurfaceToRawTicket("", reason, phases, startedAtMillis)
       } == true
@@ -12560,10 +12574,7 @@ class TicketStreamService : Service() {
           phases["control_code_visual_popup_reject_count"] = popupRejectCount
           return ControlCodeResultWaitOutcome(generated = visualMarker, failureReason = "")
         }
-        val redesignedCandidate = visualProbe.result in setOf(
-          TicketControlCodeVisualClassifier.RAW_TICKET,
-          TicketControlCodeVisualClassifier.UNKNOWN
-        ) && visualProbe.closeBounds == null
+        val redesignedCandidate = ticketControlCodeRedesignedDetailCandidate(visualProbe)
         if (redesignedCandidate) {
           val remainingMillis = (deadlineAtMillis - SystemClock.elapsedRealtime()).coerceAtLeast(1L)
           val returnedDetail = awaitStableTicketVisualActionObservation(
