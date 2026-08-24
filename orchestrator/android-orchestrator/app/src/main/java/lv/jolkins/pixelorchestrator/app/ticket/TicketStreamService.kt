@@ -6252,6 +6252,16 @@ class TicketStreamService : Service() {
       }
       return
     }
+    if (result.state == TicketViviRecoveryState.TICKET_LIST_WITH_CARD) {
+      resetForegroundViolationConfirmation()
+      recordTicketEvent("active_guard_ticket_list_ready", reason)
+      if (streamActive && ticketSessionState != TICKET_SESSION_LIVE) {
+        updateTicketSessionState(TICKET_SESSION_LIVE, "active_guard_ticket_list_$reason")
+        lastMessage = "Ticket session is active through hardware H.264 capture"
+        broadcastStatus()
+      }
+      return
+    }
     if (controlSensitiveWindowActive()) {
       recordTicketEvent("active_guard_deferred_after_observe", "$reason state=${result.state.name} control_sensitive=true")
       return
@@ -15477,7 +15487,7 @@ class TicketStreamService : Service() {
     private const val TICKET_SPACETIME_CRITICAL_MESSAGE_TTL_MILLIS = 5 * 60_000L
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
-    const val SERVER_VERSION = "ticket-stream-2026-08-24-native-edge-action-clamp-proof-v301"
+    const val SERVER_VERSION = "ticket-stream-2026-08-24-native-edge-action-clamp-proof-v302"
     private const val CONTROL_CODE_MARKER_RESULT_HIERARCHY = "__marker_control_code_result__"
     private const val FRAME_ENVELOPE_VERSION = "tsf2"
     private const val FRAME_ENVELOPE_MAGIC = 0x54534632

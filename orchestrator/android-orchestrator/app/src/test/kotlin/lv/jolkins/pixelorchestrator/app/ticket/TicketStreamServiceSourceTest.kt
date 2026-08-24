@@ -1871,12 +1871,12 @@ class TicketStreamServiceSourceTest {
   }
 
   @Test
-  fun activeGuardOpensTheCardBodyInsteadOfAcceptingTheRegistrationList() {
+  fun activeGuardKeepsAVisuallyProvedTicketListLiveWithoutLegacyNavigation() {
     val guard = body(service, "private suspend fun enforceViviTicketPageIfNeeded", "private suspend fun attemptActiveGuardRecoveryAction")
-    assertFalse(guard.contains("active_guard_ticket_list_ready"))
+    assertTrue(guard.contains("active_guard_ticket_list_ready"))
+    assertTrue(guard.contains("updateTicketSessionState(TICKET_SESSION_LIVE, \"active_guard_ticket_list_\$reason\")"))
     assertFalse(guard.contains("isTicketListWithCardAndRegistrationButton"))
-    assertTrue(service.contains("ticketCardDetailActionForHierarchy"))
-    assertTrue(service.contains("state == TicketViviRecoveryState.TICKET_LIST_WITH_CARD"))
+    assertFalse(guard.contains("ticketCardDetailActionForHierarchy"))
   }
 
   @Test
