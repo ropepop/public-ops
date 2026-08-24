@@ -1,6 +1,7 @@
 package lv.jolkins.pixelorchestrator.app.ticket
 
 import android.os.SystemClock
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
@@ -39,7 +40,8 @@ internal class TicketActionPanelDarkLease(
   private val physicalTouchState: () -> PhoneAutomationRootPhysicalTouchState,
   private val onSnapshotChanged: (TicketActionPanelDarkLeaseSnapshot) -> Unit,
   private val ownerProcessId: Int,
-  private val uptimeClock: () -> Long = SystemClock::uptimeMillis
+  private val uptimeClock: () -> Long = SystemClock::uptimeMillis,
+  private val helperToken: String = "ticket-panel-${UUID.randomUUID()}"
 ) {
   private val released = AtomicBoolean(false)
   private val stateLock = Any()
@@ -74,7 +76,7 @@ internal class TicketActionPanelDarkLease(
 
     helperJob = scope.launch {
       val result = clampRootExecutor.runScript(
-        panelDarkHoldScript(ownerProcessId),
+        panelDarkHoldScript(ownerProcessId, helperToken),
         PANEL_DARK_MAX_HOLD_MILLIS.milliseconds
       )
       currentCoroutineContext().ensureActive()
@@ -90,7 +92,13 @@ internal class TicketActionPanelDarkLease(
     }
 
     val readyDeadline = uptimeClock() + PANEL_DARK_ACQUIRE_TIMEOUT_MILLIS
-    while (uptimeClock() < readyDeadline) {
+    var consecutiveReadyZeroConfirmations = 0
+    var acquireAttempts = 0
+    while (
+      uptimeClock() < readyDeadline &&
+      acquireAttempts < PANEL_DARK_ACQUIRE_MAX_ATTEMPTS
+    ) {
+      acquireAttempts += 1
       val currentTouch = physicalTouchState()
       if (!currentTouch.available) {
         failForLostPhysicalTouchSource("physical_touch_source_lost_during_acquire")
@@ -100,7 +108,13 @@ internal class TicketActionPanelDarkLease(
         preemptForPhysicalTouch("physical_touch_during_acquire")
         return false
       }
-      if (verifyZero()) {
+      val helperReadyAndZero = helperJob?.isActive == true && verifyHelperReadyAndZero()
+      if (helperReadyAndZero) {
+        consecutiveReadyZeroConfirmations += 1
+      } else {
+        consecutiveReadyZeroConfirmations = 0
+      }
+      if (consecutiveReadyZeroConfirmations >= PANEL_DARK_REQUIRED_ACQUIRE_CONFIRMATIONS) {
         val now = uptimeClock()
         updateState {
           it.copy(
@@ -119,7 +133,7 @@ internal class TicketActionPanelDarkLease(
     updateState {
       it.copy(
         active = false,
-        failure = "panel_dark_zero_unproved",
+        failure = "panel_dark_helper_unready_or_zero_unproved",
         releaseReason = "acquire_failed"
       )
     }
@@ -200,7 +214,7 @@ internal class TicketActionPanelDarkLease(
     verifyJob = scope.launch {
       while (true) {
         delay(PANEL_DARK_VERIFY_INTERVAL_MILLIS)
-        if (!verifyZero()) {
+        if (helperJob?.isActive != true || !verifyHelperReadyAndZero()) {
           updateState {
             it.copy(
               active = false,
@@ -240,12 +254,14 @@ internal class TicketActionPanelDarkLease(
     helperJob?.cancelAndJoin()
   }
 
-  private suspend fun verifyZero(): Boolean {
+  private suspend fun verifyHelperReadyAndZero(): Boolean {
     val result = verifyRootExecutor.runScript(
-      PANEL_DARK_VERIFY_SCRIPT,
+      panelDarkVerifyScript(helperToken),
       PANEL_DARK_VERIFY_TIMEOUT_MILLIS.milliseconds
     )
-    return result.ok && result.stdout.lineSequence().any { it.trim() == "panel_dark=1" }
+    if (!result.ok) return false
+    val outputLines = result.stdout.lineSequence().map(String::trim).toSet()
+    return "helper_ready=1" in outputLines && "panel_dark=1" in outputLines
   }
 
   private fun updateState(transform: (TicketActionPanelDarkLeaseSnapshot) -> TicketActionPanelDarkLeaseSnapshot) {
@@ -261,13 +277,19 @@ internal class TicketActionPanelDarkLease(
     internal const val PANEL_DARK_VERIFY_INTERVAL_MILLIS = 250L
     internal const val PANEL_DARK_ACQUIRE_TIMEOUT_MILLIS = 1_500L
     internal const val PANEL_DARK_ACQUIRE_POLL_MILLIS = 25L
+    internal const val PANEL_DARK_REQUIRED_ACQUIRE_CONFIRMATIONS = 2
+    internal const val PANEL_DARK_ACQUIRE_MAX_ATTEMPTS =
+      (PANEL_DARK_ACQUIRE_TIMEOUT_MILLIS / PANEL_DARK_ACQUIRE_POLL_MILLIS).toInt() + 1
     internal const val PANEL_DARK_VERIFY_TIMEOUT_MILLIS = 750L
     internal const val PANEL_DARK_MAX_HOLD_MILLIS = 90_000L
 
     internal const val HELPER_PROCESS_MARKER = "pixel_ticket_action_panel_dark"
 
-    internal fun panelDarkHoldScript(ownerProcessId: Int): String = """
+    internal fun panelDarkHoldScript(ownerProcessId: Int, helperToken: String): String {
+      require(helperToken.matches(Regex("[A-Za-z0-9._-]+"))) { "unsafe helper token" }
+      return """
       owner_pid=${ownerProcessId.coerceAtLeast(1)}
+      helper_token='$helperToken'
       owner_start="${'$'}(
         line="${'$'}(cat "/proc/${'$'}owner_pid/stat" 2>/dev/null)" || exit 77
         rest="${'$'}{line#*) }"
@@ -294,8 +316,9 @@ internal class TicketActionPanelDarkLease(
           echo 0 > "${'$'}panel/brightness" 2>/dev/null || exit 76
           usleep ${PANEL_DARK_WRITE_INTERVAL_MILLIS * 1_000L} 2>/dev/null || sleep 0.025
         done
-      ' $HELPER_PROCESS_MARKER "${'$'}owner_pid" "${'$'}owner_start"
-    """.trimIndent()
+      ' $HELPER_PROCESS_MARKER "${'$'}owner_pid" "${'$'}owner_start" "${'$'}helper_token"
+      """.trimIndent()
+    }
 
     internal val CLEANUP_STALE_HELPERS_SCRIPT = """
       cleaned=0
@@ -313,7 +336,24 @@ internal class TicketActionPanelDarkLease(
       echo cleaned=${'$'}cleaned
     """.trimIndent()
 
-    internal val PANEL_DARK_VERIFY_SCRIPT = """
+    internal fun panelDarkVerifyScript(helperToken: String): String {
+      require(helperToken.matches(Regex("[A-Za-z0-9._-]+"))) { "unsafe helper token" }
+      return """
+      helper_ready=0
+      for cmdline in /proc/[0-9]*/cmdline; do
+        [ -r "${'$'}cmdline" ] || continue
+        arguments="${'$'}(tr '\000' '\n' < "${'$'}cmdline" 2>/dev/null)"
+        if printf '%s\n' "${'$'}arguments" | grep -Fqx '$HELPER_PROCESS_MARKER' &&
+           printf '%s\n' "${'$'}arguments" | grep -Fqx '$helperToken'; then
+          helper_ready=1
+          break
+        fi
+      done
+      echo helper_ready=${'$'}helper_ready
+      if [ "${'$'}helper_ready" != "1" ]; then
+        echo panel_dark=0
+        exit 74
+      fi
       panel=""
       for candidate in /sys/class/backlight/panel0-backlight /sys/class/backlight/*; do
         if [ -f "${'$'}candidate/brightness" ]; then panel="${'$'}candidate"; break; fi
@@ -330,6 +370,7 @@ internal class TicketActionPanelDarkLease(
       fi
       echo panel_dark=0
       exit 1
-    """.trimIndent()
+      """.trimIndent()
+    }
   }
 }

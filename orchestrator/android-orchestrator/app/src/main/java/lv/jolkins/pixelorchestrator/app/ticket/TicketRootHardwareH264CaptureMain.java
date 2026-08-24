@@ -815,12 +815,22 @@ public final class TicketRootHardwareH264CaptureMain {
     Canvas canvas = null;
     try {
       canvas = surface.lockHardwareCanvas();
-      canvas.drawBitmap(source, sourceCrop, destination, paint);
+      drawScaledCrop(canvas, source, sourceCrop, destination, paint);
     } finally {
       if (canvas != null) {
         surface.unlockCanvasAndPost(canvas);
       }
     }
+  }
+
+  static void drawScaledCrop(
+    Canvas canvas,
+    Bitmap source,
+    Rect sourceCrop,
+    Rect destination,
+    Paint paint
+  ) {
+    canvas.drawBitmap(source, sourceCrop, destination, paint);
   }
 
   private static void captureSecurePngBase64(

@@ -161,8 +161,77 @@ class TicketActionPanelDarkLeaseTest {
   }
 
   @Test
+  fun acquisitionWaitsForHelperReadinessAndTwoDistinctZeroConfirmations() = runTest {
+    val helper = HoldingRootExecutor()
+    val verifier = SequencedVerifyRootExecutor(listOf(
+      "helper_ready=0\npanel_dark=1\n",
+      "helper_ready=1\npanel_dark=1\n",
+      "helper_ready=1\npanel_dark=1\n"
+    ))
+    val lease = TicketActionPanelDarkLease(
+      actionId = "action-readiness",
+      scope = backgroundScope,
+      clampRootExecutor = helper,
+      verifyRootExecutor = verifier,
+      physicalTouchState = {
+        PhoneAutomationRootPhysicalTouchState(
+          available = true,
+          active = false,
+          observedAtUptimeMillis = 5_000L
+        )
+      },
+      onSnapshotChanged = {},
+      ownerProcessId = 4321,
+      uptimeClock = { 5_000L },
+      helperToken = "test-readiness-token"
+    )
+
+    assertTrue(lease.acquire())
+    assertEquals(3, verifier.calls)
+    assertTrue(helper.started.isCompleted)
+    assertTrue(lease.snapshot().active)
+
+    lease.release("test_complete")
+  }
+
+  @Test
+  fun acquisitionFailsClosedWhenBrightnessIsZeroButHelperNeverBecomesReady() = runTest {
+    val helper = HoldingRootExecutor()
+    val verifier = SequencedVerifyRootExecutor(listOf("helper_ready=0\npanel_dark=1\n"))
+    var now = 6_000L
+    val lease = TicketActionPanelDarkLease(
+      actionId = "action-no-helper",
+      scope = backgroundScope,
+      clampRootExecutor = helper,
+      verifyRootExecutor = verifier,
+      physicalTouchState = {
+        PhoneAutomationRootPhysicalTouchState(
+          available = true,
+          active = false,
+          observedAtUptimeMillis = now
+        )
+      },
+      onSnapshotChanged = {},
+      ownerProcessId = 4321,
+      uptimeClock = { now.also { now += TicketActionPanelDarkLease.PANEL_DARK_ACQUIRE_POLL_MILLIS } },
+      helperToken = "test-never-ready-token"
+    )
+
+    assertFalse(lease.acquire())
+    runCurrent()
+
+    assertTrue(verifier.calls > 1)
+    assertTrue(helper.cancelled)
+    assertFalse(lease.snapshot().active)
+    assertEquals("panel_dark_helper_unready_or_zero_unproved", lease.snapshot().failure)
+    assertEquals("acquire_failed", lease.snapshot().releaseReason)
+  }
+
+  @Test
   fun rootHelperIsOwnerBoundAndStartupCleanupTargetsOnlyItsExactMarker() {
-    val helper = TicketActionPanelDarkLease.panelDarkHoldScript(4321)
+    val helperToken = "test-helper-token"
+    val helper = TicketActionPanelDarkLease.panelDarkHoldScript(4321, helperToken)
+    val readiness = TicketActionPanelDarkLease.panelDarkVerifyScript(helperToken)
     val cleanup = TicketActionPanelDarkLease.CLEANUP_STALE_HELPERS_SCRIPT
 
     assertTrue(helper.contains("owner_pid=4321"))
@@ -170,8 +239,15 @@ class TicketActionPanelDarkLeaseTest {
     assertTrue(helper.contains("owner_start"))
     assertTrue(helper.contains("shift 19"))
     assertTrue(helper.contains(TicketActionPanelDarkLease.HELPER_PROCESS_MARKER))
+    assertTrue(helper.contains(helperToken))
     assertTrue(helper.contains("trap \"exit 0\" HUP INT TERM"))
     assertFalse(helper.contains("/data/local/tmp"))
+
+    assertTrue(readiness.contains("/proc/[0-9]*/cmdline"))
+    assertTrue(readiness.contains("grep -Fqx '${TicketActionPanelDarkLease.HELPER_PROCESS_MARKER}'"))
+    assertTrue(readiness.contains("grep -Fqx '$helperToken'"))
+    assertTrue(readiness.contains("echo helper_ready="))
+    assertTrue(readiness.contains("echo panel_dark="))
 
     assertTrue(cleanup.contains("/proc/[0-9]*/cmdline"))
     assertTrue(cleanup.contains("grep -Fqx '${TicketActionPanelDarkLease.HELPER_PROCESS_MARKER}'"))
@@ -209,10 +285,33 @@ class TicketActionPanelDarkLeaseTest {
 
     override suspend fun runScript(script: String, timeout: Duration): RootResult = RootResult(
       exitCode = 0,
-      stdout = "panel_dark=1\n",
+      stdout = "helper_ready=1\npanel_dark=1\n",
       stderr = "",
       command = "script",
       durationMs = 0L
     )
+  }
+
+  private class SequencedVerifyRootExecutor(
+    private val outputs: List<String>
+  ) : RootExecutor {
+    var calls: Int = 0
+
+    override suspend fun isRootAvailable(): Boolean = true
+
+    override suspend fun run(command: String, timeout: Duration): RootResult =
+      error("run should not be called")
+
+    override suspend fun runScript(script: String, timeout: Duration): RootResult {
+      val output = outputs.getOrElse(calls) { outputs.last() }
+      calls += 1
+      return RootResult(
+        exitCode = 0,
+        stdout = output,
+        stderr = "",
+        command = "script",
+        durationMs = 0L
+      )
+    }
   }
 }
