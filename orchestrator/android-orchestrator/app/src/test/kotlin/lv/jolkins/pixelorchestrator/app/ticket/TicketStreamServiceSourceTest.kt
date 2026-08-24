@@ -137,6 +137,59 @@ class TicketStreamServiceSourceTest {
   }
 
   @Test
+  fun physicalTouchAfterRegistrationStartsIsVisuallyReconciledWithoutAnotherGesture() {
+    val wrapper = body(
+      service,
+      "private suspend fun runTicketVisualActionV3(",
+      "private suspend fun runTicketVisualActionV3WithCaptureLease"
+    )
+    val activation = body(
+      service,
+      "private suspend fun activateTicketFromVisualAction",
+      "private suspend fun reconcileTicketRegistrationAfterUncertainDispatch"
+    )
+    val reconciliation = body(
+      service,
+      "private suspend fun reconcileTicketRegistrationAfterUncertainDispatch",
+      "private suspend fun ticketVisualActivationSuccess"
+    )
+    val start = activation.indexOf("startTicketSliderGesture(")
+    val firstReconciliation = activation.indexOf(
+      "return reconcileTicketRegistrationAfterUncertainDispatch(",
+      start
+    )
+    val end = activation.indexOf("endTicketSliderGesture(", start)
+    assertTrue(start >= 0)
+    assertTrue(firstReconciliation > start)
+    assertTrue(firstReconciliation < end)
+    assertTrue(Regex("reconcileTicketRegistrationAfterUncertainDispatch\\(")
+      .findAll(activation).count() >= 3)
+    assertTrue(reconciliation.contains("awaitStableTicketVisualActionObservation("))
+    assertTrue(reconciliation.contains("allowUnknown = true"))
+    assertTrue(reconciliation.contains("recordTicketActivationProven(checkpoint, activationRevision)"))
+    assertTrue(reconciliation.contains("ticketActivationCheckpointStore.recordNeedsAttention(checkpoint)"))
+    assertTrue(reconciliation.contains("status = \"needs_attention\""))
+    assertTrue(reconciliation.contains("reasonPrefix: String = \"ticket_action_physical_touch_preempted_after_dispatch\""))
+    assertTrue(reconciliation.contains("if (reconciled == null) \"visual_unproved\" else \"reconciled\""))
+    assertFalse(reconciliation.contains("startTicketSliderGesture("))
+    assertFalse(reconciliation.contains("endTicketSliderGesture("))
+    assertFalse(reconciliation.contains("retryTicketSliderFullStroke("))
+    assertFalse(reconciliation.contains("tapTicketVisualProbeBounds("))
+    assertTrue(wrapper.contains("result.reason.startsWith(\"ticket_action_physical_touch_preempted_after_dispatch_\")"))
+    assertTrue(wrapper.contains("reconcileTicketRegistrationAfterUncertainDispatch("))
+    assertTrue(wrapper.contains("ticketVisualSwitchAnchors.recentActivatedAnchor"))
+    val unknownStart = activation.substringAfter("TicketSliderGestureStartResult.UNKNOWN ->")
+      .substringBefore("TicketSliderGestureStartResult.REJECTED ->")
+    assertTrue(unknownStart.contains("reconcileTicketRegistrationAfterUncertainDispatch("))
+    assertTrue(unknownStart.contains("reasonPrefix = \"ticket_action_gesture_start_uncertain\""))
+    val uncertainEnd = activation.substringAfter("if (!ended) {")
+      .substringBefore("val activationObservation")
+    assertTrue(uncertainEnd.contains("reconcileTicketRegistrationAfterUncertainDispatch("))
+    assertTrue(uncertainEnd.contains("reasonPrefix = \"ticket_action_gesture_completion_uncertain\""))
+    assertFalse(reconciliation.contains("stableObservation"))
+  }
+
+  @Test
   fun startupFinishesStaleClampCleanupBeforeSubscribingToTicketActions() {
     val startup = body(service, "override fun onCreate()", "override fun onStartCommand")
     val cleanup = startup.indexOf("TicketActionPanelDarkLease.CLEANUP_STALE_HELPERS_SCRIPT")

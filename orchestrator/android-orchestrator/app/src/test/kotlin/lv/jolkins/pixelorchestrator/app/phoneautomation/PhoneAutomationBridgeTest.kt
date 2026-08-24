@@ -621,7 +621,7 @@ class PhoneAutomationBridgeTest {
       Path.of("src/main/java/lv/jolkins/pixelorchestrator/app/phoneautomation/PhoneAutomationAccessibilityService.kt")
     )
     val end = source.substringAfter("override suspend fun endTicketSliderGesture(")
-      .substringBefore("private suspend fun dispatchTerminalTicketSliderStroke(")
+      .substringBefore("override suspend fun retryTicketSliderFullStroke(")
     val terminal = source.substringAfter("private suspend fun dispatchTerminalTicketSliderStroke(")
       .substringBefore("private suspend fun awaitTerminalTicketSliderStroke(")
     val callbackWait = source.substringAfter("private suspend fun awaitTerminalTicketSliderStroke(")
@@ -652,23 +652,21 @@ class PhoneAutomationBridgeTest {
   }
 
   @Test
-  fun ticketSliderTerminalSegmentRetriesWithFreshStrokeAfterContinuationFailure() {
+  fun ticketSliderTerminalSegmentNeverDispatchesASecondStroke() {
     val source = readFirstExisting(
       Path.of("app/src/main/java/lv/jolkins/pixelorchestrator/app/phoneautomation/PhoneAutomationAccessibilityService.kt"),
       Path.of("src/main/java/lv/jolkins/pixelorchestrator/app/phoneautomation/PhoneAutomationAccessibilityService.kt")
     )
     val end = source.substringAfter("override suspend fun endTicketSliderGesture(")
-      .substringBefore("private suspend fun dispatchTerminalTicketSliderStroke(")
+      .substringBefore("override suspend fun retryTicketSliderFullStroke(")
 
-    assertTrue(end.contains("dispatchResult == TicketSliderTerminalDispatchResult.REJECTED"))
-    assertTrue(end.contains("TICKET_SLIDER_TERMINAL_RETRY_DELAY_MILLIS"))
-    assertTrue(end.contains("ticketSliderStroke = null"))
-    assertTrue(end.contains("val retryPath = Path().apply"))
-    assertTrue(end.contains("moveTo(ticketSliderStartX.toFloat(), ticketSliderStartY.toFloat())"))
-    assertTrue(end.contains("reason = \"ticket_slider_end_retry\""))
-    assertTrue(end.contains("generation = generation"))
-    assertFalse(end.contains("dispatchResult == TicketSliderTerminalDispatchResult.CANCELLED ||"))
-    assertFalse(end.contains("dispatchResult == TicketSliderTerminalDispatchResult.TIMED_OUT ||"))
+    assertEquals(1, Regex("dispatchTerminalTicketSliderStroke\\(").findAll(end).count())
+    assertTrue(end.contains("reason = \"ticket_slider_end\""))
+    assertFalse(end.contains("TicketSliderTerminalDispatchResult.REJECTED"))
+    assertFalse(end.contains("TICKET_SLIDER_TERMINAL_RETRY_DELAY_MILLIS"))
+    assertFalse(end.contains("val retryPath = Path().apply"))
+    assertFalse(end.contains("moveTo(ticketSliderStartX.toFloat(), ticketSliderStartY.toFloat())"))
+    assertFalse(end.contains("ticket_slider_end_retry"))
     assertTrue(source.contains("TICKET_SLIDER_CONTINUATION_HANDOFF_GRACE_MILLIS"))
   }
 
@@ -690,19 +688,18 @@ class PhoneAutomationBridgeTest {
   }
 
   @Test
-  fun ticketSliderBridgeBudgetAllowsTwoBoundedTerminalAttempts() {
+  fun ticketSliderBridgeBudgetAllowsExactlyOneTerminalAttempt() {
     val source = readFirstExisting(
       Path.of("app/src/main/java/lv/jolkins/pixelorchestrator/app/phoneautomation/PhoneAutomationBridge.kt"),
       Path.of("src/main/java/lv/jolkins/pixelorchestrator/app/phoneautomation/PhoneAutomationBridge.kt")
     )
     val bridge = source.substringAfter("object PhoneAutomationServiceBridge")
     val end = bridge.substringAfter("suspend fun endTicketSliderGesture(")
-      .substringBefore("suspend fun performBack()")
-    val budget = bridge.substringAfter("private fun Long.terminalGestureCallTimeoutMillis()")
-      .substringBefore("private fun Int.isInInclusiveRange")
+      .substringBefore("suspend fun retryTicketSliderFullStroke(")
 
-    assertTrue(end.contains("timeoutMillis.terminalGestureCallTimeoutMillis()"))
-    assertTrue(budget.contains("coerceAtLeast(1L) * 2L"))
+    assertTrue(end.contains("timeoutMillis.accessibilityCallTimeoutMillis()"))
+    assertFalse(bridge.contains("terminalGestureCallTimeoutMillis"))
+    assertFalse(end.contains("* 2L"))
     assertTrue(source.contains("private const val TICKET_SLIDER_DIAGNOSTIC_TAG = \"PixelTicketSlider\""))
     assertTrue(source.contains("Log.i(TICKET_SLIDER_DIAGNOSTIC_TAG, message.take(800))"))
   }

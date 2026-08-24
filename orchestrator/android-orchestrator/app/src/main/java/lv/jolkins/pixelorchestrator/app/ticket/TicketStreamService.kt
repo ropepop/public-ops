@@ -1610,12 +1610,41 @@ class TicketStreamService : Service() {
         val leaseState = panelLease.snapshot()
         when {
           leaseState.physicalTouchPreempted && leaseState.mutationMayHaveDispatched ->
-            ticketVisualActionTerminal(
-              request,
-              ok = false,
-              status = "needs_attention",
-              reason = "ticket_action_physical_touch_preempted_after_dispatch"
-            )
+            if (result.reason.startsWith("ticket_action_physical_touch_preempted_after_dispatch_")) {
+              result
+            } else {
+              val checkpointRevision = if (request.target == TicketVisualActionTarget.REGISTER_CURRENT) {
+                request.expectedInteractionRevision
+              } else {
+                command.revision
+              }
+              val checkpoint = if (request.target.activatesTicket) {
+                ticketActivationCheckpoint(command.id, checkpointRevision, request.attemptId)
+                  ?.takeUnless { it.stage == TicketActivationCheckpointStage.FRESH_TICKET_PROVEN }
+              } else {
+                null
+              }
+              if (checkpoint != null) {
+                val rememberedActivatedAnchor = checkpoint.takeIf {
+                  it.stage == TicketActivationCheckpointStage.ACTIVATION_PROVEN ||
+                    it.stage == TicketActivationCheckpointStage.ACTIVATION_COMMITTED
+                }?.let { ticketVisualSwitchAnchors.recentActivatedAnchor }.orEmpty()
+                reconcileTicketRegistrationAfterUncertainDispatch(
+                  command = command,
+                  request = request,
+                  checkpoint = checkpoint,
+                  interactionRevision = checkpointRevision,
+                  provenAnchor = rememberedActivatedAnchor
+                )
+              } else {
+                ticketVisualActionTerminal(
+                  request,
+                  ok = false,
+                  status = "needs_attention",
+                  reason = "ticket_action_physical_touch_preempted_after_dispatch"
+                )
+              }
+            }
           leaseState.physicalTouchPreempted ->
             ticketVisualActionTerminal(
               request,
@@ -2268,8 +2297,14 @@ class TicketStreamService : Service() {
     panelLease.markMutationMayHaveDispatched()
     when (PhoneAutomationServiceBridge.startTicketSliderGesture(contract.startX, y, TICKET_SLIDER_GESTURE_TIMEOUT_MILLIS)) {
       TicketSliderGestureStartResult.UNKNOWN -> {
-        ticketActivationCheckpointStore.recordNeedsAttention(dispatching)
-        return ticketVisualActionTerminal(request, false, "needs_attention", "ticket_action_gesture_start_uncertain", observation)
+        return reconcileTicketRegistrationAfterUncertainDispatch(
+          command = command,
+          request = request,
+          checkpoint = dispatching,
+          interactionRevision = revision,
+          provenAnchor = provenObservation.currentAnchor,
+          reasonPrefix = "ticket_action_gesture_start_uncertain"
+        )
       }
       TicketSliderGestureStartResult.REJECTED -> {
         ticketActivationCheckpointStore.recordNeedsAttention(dispatching)
@@ -2278,13 +2313,17 @@ class TicketStreamService : Service() {
       TicketSliderGestureStartResult.ACCEPTED -> Unit
     }
     if (!panelLease.beforeMutationAllowed()) {
-      ticketActivationCheckpointStore.recordNeedsAttention(dispatching)
-      return ticketVisualActionTerminal(
-        request,
-        false,
-        "needs_attention",
-        "ticket_action_physical_touch_preempted_after_dispatch",
-        observation
+      return reconcileTicketRegistrationAfterUncertainDispatch(
+        command = command,
+        request = request,
+        checkpoint = dispatching,
+        interactionRevision = revision,
+        provenAnchor = provenObservation.currentAnchor,
+        reasonPrefix = if (panelLease.snapshot().physicalTouchPreempted) {
+          "ticket_action_physical_touch_preempted_after_dispatch"
+        } else {
+          "ticket_action_panel_dark_preempted_after_dispatch"
+        }
       )
     }
     val ended = PhoneAutomationServiceBridge.endTicketSliderGesture(
@@ -2293,24 +2332,60 @@ class TicketStreamService : Service() {
       contract.durationMillis,
       TICKET_SLIDER_GESTURE_TIMEOUT_MILLIS
     )
-    if (!ended) {
-      ticketActivationCheckpointStore.recordNeedsAttention(dispatching)
-      return ticketVisualActionTerminal(request, false, "needs_attention", "ticket_action_gesture_completion_uncertain", observation)
+    // This is a read-only safety boundary. If a real finger arrived while Android owned either
+    // half of the held stroke, stop here and prove the resulting screen; never finish or replay
+    // another stroke on the user's behalf.
+    panelLease.beforeMutationAllowed()
+    if (panelLease.snapshot().physicalTouchPreempted) {
+      return reconcileTicketRegistrationAfterUncertainDispatch(
+        command = command,
+        request = request,
+        checkpoint = dispatching,
+        interactionRevision = revision,
+        provenAnchor = provenObservation.currentAnchor
+      )
     }
-    val activated = awaitStableTicketVisualActionObservation(
+    if (!ended) {
+      return reconcileTicketRegistrationAfterUncertainDispatch(
+        command = command,
+        request = request,
+        checkpoint = dispatching,
+        interactionRevision = revision,
+        provenAnchor = provenObservation.currentAnchor,
+        reasonPrefix = "ticket_action_gesture_completion_uncertain"
+      )
+    }
+    val activationObservation = awaitStableTicketVisualActionObservation(
       "ticket_action_v3_activation_result",
       TICKET_ACTION_V3_ACTIVATION_PROOF_TIMEOUT_MILLIS
-    )?.takeIf { it.state == TicketVisualPhoneState.ACTIVATED_DETAIL }
-      ?.let { visual ->
+    )?.let { visual ->
         if (provenObservation.currentAnchor.isNotBlank()) {
           visual.copy(currentAnchor = provenObservation.currentAnchor)
         } else {
           visual
         }
       }
+    panelLease.beforeMutationAllowed()
+    if (panelLease.snapshot().physicalTouchPreempted) {
+      return reconcileTicketRegistrationAfterUncertainDispatch(
+        command = command,
+        request = request,
+        checkpoint = dispatching,
+        interactionRevision = revision,
+        provenAnchor = provenObservation.currentAnchor
+      )
+    }
+    val activated = activationObservation
+      ?.takeIf { it.state == TicketVisualPhoneState.ACTIVATED_DETAIL }
       ?: run {
         ticketActivationCheckpointStore.recordNeedsAttention(dispatching)
-        return ticketVisualActionTerminal(request, false, "needs_attention", "ticket_action_activation_visual_unproved")
+        return ticketVisualActionTerminal(
+          request,
+          false,
+          "needs_attention",
+          "ticket_action_activation_visual_unproved",
+          activationObservation
+        )
       }
     val activationRevision = ticketActivationRevision(command.id, revision, request.attemptId)
     rememberTicketVisualActivatedAnchor(activated)
@@ -2322,6 +2397,62 @@ class TicketStreamService : Service() {
       activationRevision,
       updateActivatedAnchor = false
     )
+  }
+
+  private suspend fun reconcileTicketRegistrationAfterUncertainDispatch(
+    command: TicketSpacetimeCommand,
+    request: TicketVisualActionRequest,
+    checkpoint: TicketActivationCheckpoint,
+    interactionRevision: String,
+    provenAnchor: String = "",
+    reasonPrefix: String = "ticket_action_physical_touch_preempted_after_dispatch"
+  ): TicketVisualActionSnapshot {
+    updateTicketVisualActionPhase(request, "reconciling_registration_result")
+    val observed = awaitStableTicketVisualActionObservation(
+      reason = "ticket_action_v3_registration_reconciliation",
+      timeoutMillis = TICKET_ACTION_V3_ACTIVATION_PROOF_TIMEOUT_MILLIS,
+      allowUnknown = true
+    )
+    val reconciled = observed?.let { visual ->
+      if (visual.state == TicketVisualPhoneState.ACTIVATED_DETAIL && provenAnchor.isNotBlank()) {
+        visual.copy(currentAnchor = provenAnchor)
+      } else {
+        visual
+      }
+    }
+    val alreadyActivationProven = checkpoint.stage == TicketActivationCheckpointStage.ACTIVATION_PROVEN ||
+      checkpoint.stage == TicketActivationCheckpointStage.ACTIVATION_COMMITTED
+    val visuallyActivated = reconciled?.state == TicketVisualPhoneState.ACTIVATED_DETAIL
+    val activationRevision = checkpoint.activationRevision.ifBlank {
+      if (visuallyActivated) {
+        ticketActivationRevision(command.id, interactionRevision, request.attemptId)
+      } else {
+        ""
+      }
+    }
+    if (visuallyActivated) {
+      if (provenAnchor.isNotBlank()) {
+        rememberTicketVisualActivatedAnchor(requireNotNull(reconciled))
+      }
+      if (!alreadyActivationProven) {
+        recordTicketActivationProven(checkpoint, activationRevision)
+      }
+    } else if (!alreadyActivationProven) {
+      ticketActivationCheckpointStore.recordNeedsAttention(checkpoint)
+    }
+    val snapshot = ticketVisualActionTerminal(
+      request = request,
+      ok = false,
+      status = "needs_attention",
+      reason = "${reasonPrefix}_${if (reconciled == null) "visual_unproved" else "reconciled"}",
+      observation = reconciled
+    ).copy(
+      interactionRevision = interactionRevision,
+      activationRevision = activationRevision,
+      activationAttemptId = request.attemptId
+    )
+    persistTicketVisualTerminalSnapshot(request, snapshot, reconciled)
+    return snapshot
   }
 
   private suspend fun ticketVisualActivationSuccess(

@@ -673,10 +673,9 @@ object PhoneAutomationServiceBridge {
     timeoutMillis: Long
   ): Boolean {
     val service = accessibilityService.value ?: return false
-    // A terminal continuation rejected before Android accepts it gets one fresh-stroke retry
-    // in the accessibility service. Keep the outer bridge budget large enough for both bounded
-    // attempts; cancellation and timeout are not replayed.
-    return withTimeoutOrNull(timeoutMillis.terminalGestureCallTimeoutMillis()) {
+    // V3 registration is one held gesture. Every terminal outcome is reconciled visually by the
+    // caller and must never receive an automatic second full-track stroke here.
+    return withTimeoutOrNull(timeoutMillis.accessibilityCallTimeoutMillis()) {
       service.endTicketSliderGesture(endX, endY, durationMillis, timeoutMillis)
     } ?: false
   }
@@ -709,10 +708,6 @@ object PhoneAutomationServiceBridge {
 
   private fun Long.accessibilityCallTimeoutMillis(): Long {
     return coerceAtLeast(1L) + ACCESSIBILITY_CALL_GRACE_TIMEOUT_MILLIS
-  }
-
-  private fun Long.terminalGestureCallTimeoutMillis(): Long {
-    return coerceAtLeast(1L) * 2L + ACCESSIBILITY_CALL_GRACE_TIMEOUT_MILLIS
   }
 
   suspend fun awaitNotificationPostedAfter(
