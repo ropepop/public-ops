@@ -118,6 +118,9 @@ class TicketVisualActionClassifierTest {
       val frame = unactivatedDetailFrame()
       fill(frame, 4, 2, 96, 34, header, TicketVisualActionClassifier.SAMPLE_WIDTH)
       drawViviWordmark(frame, logo)
+      // The current route strip can leave a neutral two-pixel separator at the bottom of the
+      // bounded header probe. It must not stretch or suppress the wordmark geometry.
+      fill(frame, 16, 20, 96, 22, logo, TicketVisualActionClassifier.SAMPLE_WIDTH)
       drawDetailClose(frame, if (header == DARK) LIGHT else DARK)
 
       val sample = TicketVisualActionClassifier.classify(frame)
@@ -142,6 +145,7 @@ class TicketVisualActionClassifierTest {
     val singleIcon = unactivatedDetailFrame()
     fill(singleIcon, 4, 2, 96, 34, DARK, TicketVisualActionClassifier.SAMPLE_WIDTH)
     fill(singleIcon, 14, 8, 25, 19, LIGHT, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(singleIcon, 16, 20, 96, 22, LIGHT, TicketVisualActionClassifier.SAMPLE_WIDTH)
     assertTrue(TicketVisualActionClassifier.classify(singleIcon).controlCodeBounds == null)
   }
 

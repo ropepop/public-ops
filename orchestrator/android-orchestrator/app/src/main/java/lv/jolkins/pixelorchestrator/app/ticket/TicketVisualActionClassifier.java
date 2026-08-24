@@ -279,13 +279,7 @@ public final class TicketVisualActionClassifier {
     }
     Arrays.sort(luminances);
     int background = luminances[luminances.length / 2];
-    int left = searchRight;
-    int top = searchBottom;
-    int right = -1;
-    int bottom = -1;
-    int foregroundCount = 0;
-    int[] rowCounts = new int[searchBottom - searchTop];
-    int[] columnCounts = new int[searchRight - searchLeft];
+    boolean[] foreground = new boolean[SAMPLE_WIDTH * SAMPLE_HEIGHT];
     for (int y = searchTop; y < searchBottom; y++) {
       for (int x = searchLeft; x < searchRight; x++) {
         int pixel = pixels[y * SAMPLE_WIDTH + x];
@@ -294,14 +288,79 @@ public final class TicketVisualActionClassifier {
         int blue = pixel & 0xff;
         int saturation = Math.max(red, Math.max(green, blue)) -
           Math.min(red, Math.min(green, blue));
-        if (saturation > 92 || Math.abs(luminance(pixel) - background) < 28) continue;
-        foregroundCount += 1;
+        foreground[y * SAMPLE_WIDTH + x] = saturation <= 92 &&
+          Math.abs(luminance(pixel) - background) >= 28;
+      }
+    }
+
+    // A thin neutral edge from the colored route strip can appear in this bounded header band.
+    // Build the wordmark from glyph-height connected components so that separator never stretches
+    // the proved tap geometry. Multiple components are required by some antialiased/theme variants,
+    // while the current production wordmark can rasterize as one connected component.
+    boolean[] visited = new boolean[foreground.length];
+    boolean[] glyphForeground = new boolean[foreground.length];
+    int[] component = new int[(searchRight - searchLeft) * (searchBottom - searchTop)];
+    int candidateComponents = 0;
+    int foregroundCount = 0;
+    int left = searchRight;
+    int top = searchBottom;
+    int right = -1;
+    int bottom = -1;
+    for (int y = searchTop; y < searchBottom; y++) {
+      for (int x = searchLeft; x < searchRight; x++) {
+        int start = y * SAMPLE_WIDTH + x;
+        if (!foreground[start] || visited[start]) continue;
+        int head = 0;
+        int tail = 0;
+        int componentLeft = x;
+        int componentTop = y;
+        int componentRight = x + 1;
+        int componentBottom = y + 1;
+        component[tail++] = start;
+        visited[start] = true;
+        while (head < tail) {
+          int current = component[head++];
+          int currentX = current % SAMPLE_WIDTH;
+          int currentY = current / SAMPLE_WIDTH;
+          componentLeft = Math.min(componentLeft, currentX);
+          componentTop = Math.min(componentTop, currentY);
+          componentRight = Math.max(componentRight, currentX + 1);
+          componentBottom = Math.max(componentBottom, currentY + 1);
+          for (int offsetY = -1; offsetY <= 1; offsetY++) {
+            for (int offsetX = -1; offsetX <= 1; offsetX++) {
+              if (offsetX == 0 && offsetY == 0) continue;
+              int adjacentX = currentX + offsetX;
+              int adjacentY = currentY + offsetY;
+              if (adjacentX < searchLeft || adjacentX >= searchRight ||
+                adjacentY < searchTop || adjacentY >= searchBottom) continue;
+              int adjacent = adjacentY * SAMPLE_WIDTH + adjacentX;
+              if (!foreground[adjacent] || visited[adjacent]) continue;
+              visited[adjacent] = true;
+              component[tail++] = adjacent;
+            }
+          }
+        }
+        int componentWidth = componentRight - componentLeft;
+        int componentHeight = componentBottom - componentTop;
+        if (componentWidth < 2 || componentHeight < 4 || tail < 6) continue;
+        candidateComponents += 1;
+        foregroundCount += tail;
+        left = Math.min(left, componentLeft);
+        top = Math.min(top, componentTop);
+        right = Math.max(right, componentRight);
+        bottom = Math.max(bottom, componentBottom);
+        for (int index = 0; index < tail; index++) glyphForeground[component[index]] = true;
+      }
+    }
+    if (candidateComponents == 0 || candidateComponents > 8) return null;
+
+    int[] rowCounts = new int[searchBottom - searchTop];
+    int[] columnCounts = new int[searchRight - searchLeft];
+    for (int y = searchTop; y < searchBottom; y++) {
+      for (int x = searchLeft; x < searchRight; x++) {
+        if (!glyphForeground[y * SAMPLE_WIDTH + x]) continue;
         rowCounts[y - searchTop] += 1;
         columnCounts[x - searchLeft] += 1;
-        left = Math.min(left, x);
-        top = Math.min(top, y);
-        right = Math.max(right, x + 1);
-        bottom = Math.max(bottom, y + 1);
       }
     }
     if (right <= left || bottom <= top) return null;
