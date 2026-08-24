@@ -267,7 +267,9 @@ public final class TicketVisualActionClassifier {
     final int searchLeft = 4;
     final int searchTop = 2;
     final int searchRight = SAMPLE_WIDTH / 2;
-    final int searchBottom = 34;
+    // The current wordmark is entirely above the colored route strip. Keeping the search in
+    // this narrow header band prevents route text/icons below it from merging into the mark.
+    final int searchBottom = 22;
     int[] luminances = new int[(searchRight - searchLeft) * (searchBottom - searchTop)];
     int luminanceIndex = 0;
     for (int y = searchTop; y < searchBottom; y++) {
@@ -306,11 +308,11 @@ public final class TicketVisualActionClassifier {
     int width = right - left;
     int height = bottom - top;
     int area = width * height;
-    if (width < 18 || width > 72 || height < 5 || height > 24 ||
-      left > 30 || top > 16 || right > 90 || bottom > 30 ||
+    if (width < 14 || width > 72 || height < 4 || height > 18 ||
+      left > 30 || top > 14 || right > 90 || bottom > 22 ||
       width * 100 < height * 170 || width * 100 > height * 800 ||
-      foregroundCount < 28 || foregroundCount * 100 < area * 8 ||
-      foregroundCount * 100 > area * 68
+      foregroundCount < 14 || foregroundCount * 100 < area * 7 ||
+      foregroundCount * 100 > area * 75
     ) return null;
 
     int activeRows = 0;
