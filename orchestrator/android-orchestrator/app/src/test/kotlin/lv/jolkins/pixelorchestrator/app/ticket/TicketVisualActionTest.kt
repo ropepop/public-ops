@@ -131,6 +131,44 @@ class TicketVisualActionTest {
   }
 
   @Test
+  fun controlCodeUsesOnlyTheExactRememberedActivatedCardAfterTheShortSwitchWindow() {
+    val unactivated = TicketVisualCardAnchor(
+      "latest-current",
+      TicketVisualProbeBounds(0, 40, 10, 50),
+      registrationBounds = TicketVisualProbeBounds(0, 48, 10, 55),
+      latest = true
+    )
+    val activated = TicketVisualCardAnchor("activated", TicketVisualProbeBounds(0, 0, 10, 10))
+    val list = TicketVisualActionObservation(
+      probeId = 4,
+      state = TicketVisualPhoneState.TICKET_LIST,
+      cards = listOf(activated, unactivated)
+    )
+
+    assertNull(list.activatedCardForControlCode(TicketVisualSwitchAnchors()))
+    assertEquals(
+      activated,
+      list.activatedCardForControlCode(
+        TicketVisualSwitchAnchors(recentActivatedAnchor = "activated")
+      )
+    )
+    assertNull(list.copy(cards = listOf(
+      activated,
+      activated.copy(anchor = "other"),
+      unactivated
+    )).activatedCardForControlCode(
+      TicketVisualSwitchAnchors(recentActivatedAnchor = "missing")
+    ))
+    assertNull(list.copy(cards = listOf(
+      activated,
+      activated.copy(bounds = TicketVisualProbeBounds(20, 0, 30, 10)),
+      unactivated
+    )).activatedCardForControlCode(
+      TicketVisualSwitchAnchors(recentActivatedAnchor = "activated")
+    ))
+  }
+
+  @Test
   fun freshDetailFramesAllowSmallGeometryDriftButRejectConflictingAnchors() {
     val first = TicketVisualActionObservation(
       probeId = 1,

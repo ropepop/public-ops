@@ -12338,19 +12338,12 @@ class TicketStreamService : Service() {
     requestStartedAtMillis: Long
   ): TicketVisualActionObservation? {
     loadTicketVisualSwitchAnchorsIfNeeded()
-    val recentActivatedCardAvailable = ticketVisualSwitchAnchors.switchAvailable(
-      System.currentTimeMillis(),
-      TICKET_ACTION_V3_SWITCH_WINDOW_MILLIS
-    )
-    if (!recentActivatedCardAvailable) {
-      // Older activated tickets can legitimately outlive the 15-minute switch context. Preserve
-      // that ordinary flow when the current surface is freshly proved activated and there is no
-      // durable dirty-result checkpoint; unactivated detail still fails closed here.
-      return initial.takeIf {
-        it.state == TicketVisualPhoneState.ACTIVATED_DETAIL &&
-          !controlCodeSignatureCleanupRequired
-      }
+    if (initial.state == TicketVisualPhoneState.ACTIVATED_DETAIL &&
+      !controlCodeSignatureCleanupRequired
+    ) {
+      return initial
     }
+    if (initial.state != TicketVisualPhoneState.UNACTIVATED_DETAIL) return null
     val back = initial.backBounds ?: return null
     if (!measureInputPhase(phases, "control_code_visual_reopen_to_list") {
         tapTicketVisualProbeBounds(back, "control_code_visual_reopen_to_list")
@@ -12360,10 +12353,8 @@ class TicketStreamService : Service() {
       TICKET_ACTION_V3_VISUAL_TIMEOUT_MILLIS,
       redetectListIdentityOnly = true
     )?.takeIf { it.state == TicketVisualPhoneState.TICKET_LIST } ?: return null
-    val activatedCard = list.cardFor(
-      TicketVisualActionTarget.SHOW_RECENT_ACTIVATED,
-      ticketVisualSwitchAnchors
-    ) ?: return null
+    val activatedCard = list.activatedCardForControlCode(ticketVisualSwitchAnchors)
+      ?: return null
     if (!measureInputPhase(phases, "control_code_visual_reopen_card") {
         tapTicketVisualProbeBounds(activatedCard.bounds, "control_code_visual_reopen_card")
       }) return null
@@ -15487,7 +15478,7 @@ class TicketStreamService : Service() {
     private const val TICKET_SPACETIME_CRITICAL_MESSAGE_TTL_MILLIS = 5 * 60_000L
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
-    const val SERVER_VERSION = "ticket-stream-2026-08-24-native-edge-action-clamp-proof-v302"
+    const val SERVER_VERSION = "ticket-stream-2026-08-24-native-edge-action-clamp-proof-v303"
     private const val CONTROL_CODE_MARKER_RESULT_HIERARCHY = "__marker_control_code_result__"
     private const val FRAME_ENVELOPE_VERSION = "tsf2"
     private const val FRAME_ENVELOPE_MAGIC = 0x54534632

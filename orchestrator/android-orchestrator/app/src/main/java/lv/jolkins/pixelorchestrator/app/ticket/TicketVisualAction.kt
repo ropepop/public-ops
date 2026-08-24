@@ -337,6 +337,13 @@ internal data class TicketVisualActionObservation(
   fun latestRegistrationCard(): TicketVisualCardAnchor? = cards.singleOrNull {
     it.latest && it.registrationBounds != null
   }
+
+  fun activatedCardForControlCode(
+    anchors: TicketVisualSwitchAnchors
+  ): TicketVisualCardAnchor? = cardFor(
+    TicketVisualActionTarget.SHOW_RECENT_ACTIVATED,
+    anchors
+  )
 }
 
 internal fun ticketVisualObservationsAgree(
