@@ -281,12 +281,25 @@ public final class TicketRootHardwareH264CaptureMain {
               visualProbeRequest.submitLayout,
               "ticket_detail".equals(visualProbeRequest.reason) ||
                 visualProbeRequest.activatedTicket,
-              visualProbeRequest.activatedTicket
+              visualProbeRequest.activatedTicket,
+              visualProbeRequest.ticketAction
             );
             String state = visual.state;
             String boundsDiagnostic = visual.sliderBounds.isEmpty()
               ? ""
               : " slider_bounds=" + visual.sliderBounds;
+            if (!visual.closeBounds.isEmpty()) {
+              boundsDiagnostic += " close_bounds=" + visual.closeBounds;
+            }
+            if (!visual.inputBounds.isEmpty()) {
+              boundsDiagnostic += " input_bounds=" + visual.inputBounds;
+            }
+            if (!visual.submitBounds.isEmpty()) {
+              boundsDiagnostic += " submit_bounds=" + visual.submitBounds;
+            }
+            String methodDiagnostic = visualProbeRequest.ticketAction
+              ? " method=ticket_action_visual_probe " + visual.extraDiagnostic
+              : " method=h264_bitmap_probe";
             if (state.equals("generated")) {
               if (visualProbeRequest.generated.compareAndSet(false, true)) {
                 visualProbeRequest.lastReportMillis.set(started);
@@ -294,14 +307,14 @@ public final class TicketRootHardwareH264CaptureMain {
                 System.err.println(
                   "CONTROL_CODE_VISUAL result=generated reason=" + safeDiagnosticValue(visualProbeRequest.reason) +
                     " probe_id=" + visualProbeRequest.id +
-                    " method=h264_bitmap_probe" + boundsDiagnostic
+                    methodDiagnostic + boundsDiagnostic
                 );
               } else if (started - visualProbeRequest.lastReportMillis.get() >= CONTROL_CODE_VISUAL_REPORT_INTERVAL_MILLIS) {
                 visualProbeRequest.lastReportMillis.set(started);
                 System.err.println(
                   "CONTROL_CODE_VISUAL result=generated reason=" + safeDiagnosticValue(visualProbeRequest.reason) +
                     " probe_id=" + visualProbeRequest.id +
-                    " method=h264_bitmap_probe" + boundsDiagnostic
+                    methodDiagnostic + boundsDiagnostic
                 );
               }
             } else if (started - visualProbeRequest.lastReportMillis.get() >= CONTROL_CODE_VISUAL_REPORT_INTERVAL_MILLIS) {
@@ -310,8 +323,14 @@ public final class TicketRootHardwareH264CaptureMain {
                 "CONTROL_CODE_VISUAL result=" + state +
                   " reason=" + safeDiagnosticValue(visualProbeRequest.reason) +
                   " probe_id=" + visualProbeRequest.id +
-                  " method=h264_bitmap_probe" + boundsDiagnostic
+                  methodDiagnostic + boundsDiagnostic
               );
+              if (visualProbeRequest.ticketAction) {
+                // Ticket action probes are explicit, one-frame observations. Keeping the request
+                // active would rerun the date recognizer on every burst frame even though the
+                // action executor can consume only one result for this probe id.
+                visualProbeRequest.untilMillis.set(0L);
+              }
             }
           }
           inputPosts = sent == 0 ? startupPrimeInputs : 1;
@@ -472,7 +491,8 @@ public final class TicketRootHardwareH264CaptureMain {
             cmd.startsWith("control_code_submit_visual_probe:") ||
             cmd.startsWith("control_code_cleanup_visual_probe:") ||
             cmd.startsWith("ticket_detail_visual_probe:") ||
-            cmd.startsWith("ticket_activated_visual_probe:")
+            cmd.startsWith("ticket_activated_visual_probe:") ||
+            cmd.startsWith("ticket_action_visual_probe:")
           ) {
             int separator = cmd.lastIndexOf(':');
             long probeId = parseLong(cmd.substring(separator + 1), 0L);
@@ -483,13 +503,15 @@ public final class TicketRootHardwareH264CaptureMain {
             boolean submitLayout = cmd.startsWith("control_code_submit_visual_probe:");
             boolean ticketDetail = cmd.startsWith("ticket_detail_visual_probe:");
             boolean activatedTicket = cmd.startsWith("ticket_activated_visual_probe:");
+            boolean ticketAction = cmd.startsWith("ticket_action_visual_probe:");
             boolean requestCadence = cmd.startsWith("control_code_request_visual_probe:") || submitLayout;
             controlCodeVisualProbeRequest.set(new ControlCodeVisualProbeRequest(
               probeId,
-              activatedTicket ? "ticket_activated" : (ticketDetail ? "ticket_detail" : (cleanup ? "control_code_cleanup" : (submitLayout ? "control_code_submit_layout" : "control_code_after_ok"))),
+              ticketAction ? "ticket_action" : (activatedTicket ? "ticket_activated" : (ticketDetail ? "ticket_detail" : (cleanup ? "control_code_cleanup" : (submitLayout ? "control_code_submit_layout" : "control_code_after_ok")))),
               cleanup,
               submitLayout,
               activatedTicket,
+              ticketAction,
               requestCadence ? controlCodeRequestFps : startupFps,
               SystemClock.elapsedRealtime() + CONTROL_CODE_VISUAL_PROBE_MILLIS
             ));
@@ -512,6 +534,7 @@ public final class TicketRootHardwareH264CaptureMain {
     final boolean cleanup;
     final boolean submitLayout;
     final boolean activatedTicket;
+    final boolean ticketAction;
     final int targetFps;
     final AtomicLong untilMillis;
     final AtomicLong lastReportMillis = new AtomicLong(0L);
@@ -523,6 +546,7 @@ public final class TicketRootHardwareH264CaptureMain {
       boolean cleanup,
       boolean submitLayout,
       boolean activatedTicket,
+      boolean ticketAction,
       int targetFps,
       long untilMillis
     ) {
@@ -531,12 +555,13 @@ public final class TicketRootHardwareH264CaptureMain {
       this.cleanup = cleanup;
       this.submitLayout = submitLayout;
       this.activatedTicket = activatedTicket;
+      this.ticketAction = ticketAction;
       this.targetFps = Math.max(1, targetFps);
       this.untilMillis = new AtomicLong(untilMillis);
     }
 
     static ControlCodeVisualProbeRequest idle() {
-      return new ControlCodeVisualProbeRequest(0L, "idle", false, false, false, 1, 0L);
+      return new ControlCodeVisualProbeRequest(0L, "idle", false, false, false, false, 1, 0L);
     }
   }
 
@@ -884,14 +909,19 @@ public final class TicketRootHardwareH264CaptureMain {
     boolean cleanupProbe,
     boolean submitLayoutProbe,
     boolean ticketDetailProbe,
-    boolean activatedTicketProbe
+    boolean activatedTicketProbe,
+    boolean ticketActionProbe
   ) {
     Bitmap readableSource = source;
     boolean copiedSource = false;
-    int probeWidth = submitLayoutProbe
+    int probeWidth = ticketActionProbe
+      ? TicketVisualActionClassifier.PROBE_WIDTH
+      : submitLayoutProbe
       ? TicketControlCodeVisualClassifier.SUBMIT_SAMPLE_WIDTH
       : TicketControlCodeVisualClassifier.SAMPLE_WIDTH;
-    int probeHeight = submitLayoutProbe
+    int probeHeight = ticketActionProbe
+      ? TicketVisualActionClassifier.PROBE_HEIGHT
+      : submitLayoutProbe
       ? TicketControlCodeVisualClassifier.SUBMIT_SAMPLE_HEIGHT
       : TicketControlCodeVisualClassifier.SAMPLE_HEIGHT;
     Bitmap probe = Bitmap.createBitmap(
@@ -909,7 +939,10 @@ public final class TicketRootHardwareH264CaptureMain {
       // The source bitmap already has normal channel order; the red/blue correction belongs only
       // to the later encoder-surface draw. Applying it here turns ViVi's orange OK button blue.
       Paint paint = new Paint();
-      paint.setFilterBitmap(false);
+      // The action detector intentionally uses a larger one-shot probe. Bilinear shrinking keeps
+      // the ViVi card's thin date strokes represented while the bounded classifier still fails
+      // closed on ambiguous glyphs. The continuous video path is unchanged.
+      paint.setFilterBitmap(ticketActionProbe);
       paint.setDither(false);
       canvas.drawColor(Color.BLACK);
       canvas.drawBitmap(
@@ -931,7 +964,37 @@ public final class TicketRootHardwareH264CaptureMain {
       if (submitLayoutProbe) {
         return new VisualProbeClassification(
           TicketControlCodeVisualClassifier.classifySubmitLayout(pixels),
+          "",
+          "",
+          TicketControlCodeVisualClassifier.submitInputBounds(pixels),
+          TicketControlCodeVisualClassifier.submitButtonBounds(pixels),
           ""
+        );
+      }
+      if (ticketActionProbe) {
+        TicketVisualActionClassifier.Result result = TicketVisualActionClassifier.classify(pixels);
+        String wire = result.wire();
+        long registrationCards = result.cards.stream()
+          .filter(card -> card.registrationBounds != null)
+          .count();
+        long latestCards = result.cards.stream().filter(card -> card.latest).count();
+        String safeActionDiagnostic = result.state.equals("unknown")
+          ? TicketVisualActionClassifier.visualDiagnostic(pixels)
+          : result.state.equals("ticket_list")
+          ? "list_cards_" + result.cards.size() +
+            "_registration_" + registrationCards + "_latest_" + latestCards +
+            "_" + TicketVisualActionClassifier.registrationDiagnostic(pixels)
+          : (result.state.endsWith("_detail") && result.backBounds == null)
+          ? "detail_close_unproved"
+          : "state_proved";
+        String diagnostic = " diagnostic=" + safeActionDiagnostic;
+        return new VisualProbeClassification(
+          result.state,
+          "",
+          "",
+          "",
+          "",
+          (wire.substring(("state=" + result.state).length()).trim() + diagnostic).trim()
         );
       }
       String state;
@@ -946,7 +1009,10 @@ public final class TicketRootHardwareH264CaptureMain {
       if (ticketDetailProbe) {
         sliderBounds = TicketControlCodeVisualClassifier.registrationSliderBounds(pixels);
       }
-      return new VisualProbeClassification(state, sliderBounds);
+      String closeBounds = cleanupProbe
+        ? TicketControlCodeVisualClassifier.generatedResultCloseBounds(pixels)
+        : "";
+      return new VisualProbeClassification(state, sliderBounds, closeBounds, "", "", "");
     } finally {
       probe.recycle();
       if (copiedSource && readableSource != null) {
@@ -958,10 +1024,25 @@ public final class TicketRootHardwareH264CaptureMain {
   private static final class VisualProbeClassification {
     final String state;
     final String sliderBounds;
+    final String closeBounds;
+    final String inputBounds;
+    final String submitBounds;
+    final String extraDiagnostic;
 
-    VisualProbeClassification(String state, String sliderBounds) {
+    VisualProbeClassification(
+      String state,
+      String sliderBounds,
+      String closeBounds,
+      String inputBounds,
+      String submitBounds,
+      String extraDiagnostic
+    ) {
       this.state = state;
       this.sliderBounds = sliderBounds == null ? "" : sliderBounds;
+      this.closeBounds = closeBounds == null ? "" : closeBounds;
+      this.inputBounds = inputBounds == null ? "" : inputBounds;
+      this.submitBounds = submitBounds == null ? "" : submitBounds;
+      this.extraDiagnostic = extraDiagnostic == null ? "" : extraDiagnostic;
     }
   }
 

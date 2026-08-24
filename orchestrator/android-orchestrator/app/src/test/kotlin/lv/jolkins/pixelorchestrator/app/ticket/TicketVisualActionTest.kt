@@ -1,0 +1,241 @@
+package lv.jolkins.pixelorchestrator.app.ticket
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class TicketVisualActionTest {
+  private val json = Json
+
+  @Test
+  fun parsesAllSixV3TargetsWithExactActivationIdentity() {
+    TicketVisualActionTarget.entries.forEach { target ->
+      val actionId = "action-${target.wireName}"
+      val expectedRevision = if (target == TicketVisualActionTarget.REGISTER_CURRENT) "revision-7" else ""
+      val payload = json.parseToJsonElement(
+        """{"version":3,"actionId":"$actionId","target":"${target.wireName}","source":"button","reason":"test","attemptId":"${if (target.activatesTicket) actionId else ""}","expectedInteractionRevision":"$expectedRevision"}"""
+      ).jsonObject
+      assertEquals(target, parseTicketVisualActionRequest(payload)?.target)
+    }
+  }
+
+  @Test
+  fun rejectsWrongVersionAttemptAndMissingExactRevision() {
+    assertNull(parse("""{"version":2,"actionId":"a","target":"redetect_latest"}"""))
+    assertNull(parse("""{"version":3,"actionId":"a","target":"open_latest_and_register","attemptId":"b"}"""))
+    assertNull(parse("""{"version":3,"actionId":"a","target":"register_current","attemptId":"a"}"""))
+  }
+
+  @Test
+  fun switchRequiresNewerDifferentUnactivatedProofInsideFifteenMinutes() {
+    val base = 1_000_000L
+    val ready = TicketVisualSwitchAnchors("activated", base, "unused", base + 1)
+    assertTrue(ready.switchAvailable(base + 899_999L, 900_000L))
+    assertFalse(ready.switchAvailable(base + 900_001L, 900_000L))
+    assertFalse(ready.copy(latestUnactivatedAnchor = "activated").switchAvailable(base + 1, 900_000L))
+    assertFalse(ready.copy(latestUnactivatedAtMillis = base).switchAvailable(base + 1, 900_000L))
+  }
+
+  @Test
+  fun duplicateVisualAnchorsFailClosed() {
+    val observation = TicketVisualActionObservation(
+      probeId = 2,
+      state = TicketVisualPhoneState.TICKET_LIST,
+      cards = listOf(
+        TicketVisualCardAnchor("same", TicketVisualProbeBounds(0, 0, 10, 10), latest = true),
+        TicketVisualCardAnchor("same", TicketVisualProbeBounds(0, 20, 10, 30), latest = true)
+      )
+    )
+    assertNull(observation.latestCard())
+    assertNull(observation.cardFor(
+      TicketVisualActionTarget.SHOW_RECENT_ACTIVATED,
+      TicketVisualSwitchAnchors(recentActivatedAnchor = "same")
+    ))
+  }
+
+  @Test
+  fun freshDetailFramesAllowSmallGeometryDriftButRejectConflictingAnchors() {
+    val first = TicketVisualActionObservation(
+      probeId = 1,
+      state = TicketVisualPhoneState.UNACTIVATED_DETAIL,
+      currentAnchor = "opaque-a",
+      sliderBounds = TicketVisualProbeBounds(10, 20, 180, 42),
+      backBounds = TicketVisualProbeBounds(165, 2, 184, 20)
+    )
+    val smallRasterDrift = first.copy(
+      probeId = 2,
+      currentAnchor = "",
+      sliderBounds = TicketVisualProbeBounds(11, 19, 181, 43),
+      backBounds = TicketVisualProbeBounds(164, 3, 185, 21)
+    )
+
+    assertTrue(ticketVisualObservationsAgree(first, smallRasterDrift))
+    assertFalse(ticketVisualObservationsAgree(
+      first,
+      smallRasterDrift.copy(currentAnchor = "opaque-b")
+    ))
+    assertFalse(ticketVisualObservationsAgree(
+      first,
+      smallRasterDrift.copy(sliderBounds = TicketVisualProbeBounds(20, 19, 181, 43))
+    ))
+  }
+
+  @Test
+  fun ticketListAgreementRequiresTheSameAnchorsLatestChoiceAndGeometry() {
+    val card = TicketVisualCardAnchor(
+      anchor = "opaque-latest",
+      bounds = TicketVisualProbeBounds(8, 40, 184, 120),
+      registrationBounds = TicketVisualProbeBounds(12, 100, 180, 116),
+      latest = true
+    )
+    val first = TicketVisualActionObservation(1, TicketVisualPhoneState.TICKET_LIST, cards = listOf(card))
+    val second = TicketVisualActionObservation(
+      2,
+      TicketVisualPhoneState.TICKET_LIST,
+      cards = listOf(card.copy(
+        bounds = TicketVisualProbeBounds(9, 39, 185, 121),
+        registrationBounds = TicketVisualProbeBounds(11, 101, 181, 117)
+      ))
+    )
+
+    assertTrue(ticketVisualObservationsAgree(first, second))
+    assertFalse(ticketVisualObservationsAgree(first, second.copy(cards = emptyList())))
+    assertFalse(ticketVisualObservationsAgree(
+      first,
+      second.copy(cards = listOf(second.cards.single().copy(anchor = "different")))
+    ))
+  }
+
+  @Test
+  fun registrationProofCannotAuthorizeAVisuallyDifferentTicket() {
+    val proof = TicketRegistrationProof(
+      status = "unactivated_ready",
+      reason = "test",
+      interactionRevision = "revision",
+      streamEpoch = 1,
+      frameSequence = 2,
+      phoneDisplayWidth = 1080,
+      phoneDisplayHeight = 2400,
+      ticketAnchor = "card-a",
+      detailAnchor = "detail-a"
+    )
+    assertTrue(ticketRegistrationProofMatchesVisualAnchor(proof, "card-a"))
+    assertFalse(ticketRegistrationProofMatchesVisualAnchor(proof, "card-b"))
+    assertTrue(ticketRegistrationProofMatchesVisualDetail(proof, "detail-a"))
+    assertTrue(ticketRegistrationProofMatchesVisualDetail(proof, ""))
+    assertFalse(ticketRegistrationProofMatchesVisualDetail(proof, "detail-b"))
+    assertFalse(ticketRegistrationProofMatchesVisualDetail(proof.copy(ticketAnchor = ""), "detail-a"))
+  }
+
+  @Test
+  fun exactCardSelectionCarriesItsOpaqueIdentityIntoTheTypedDetailView() {
+    val detail = TicketVisualActionObservation(
+      probeId = 8,
+      state = TicketVisualPhoneState.UNACTIVATED_DETAIL,
+      currentAnchor = "detail-date",
+      sliderBounds = TicketVisualProbeBounds(10, 20, 180, 42)
+    )
+    val selected = ticketVisualObservationAfterCardSelection(detail, "card-date")
+    assertEquals("card-date", selected.currentAnchor)
+    assertEquals(detail.sliderBounds, selected.sliderBounds)
+    assertEquals("detail-date", detail.currentAnchor)
+    assertEquals(detail, ticketVisualObservationAfterCardSelection(detail, ""))
+    assertEquals(
+      "",
+      ticketVisualObservationAfterCardSelection(
+        TicketVisualActionObservation(9, TicketVisualPhoneState.TICKET_LIST),
+        "card-date"
+      ).currentAnchor
+    )
+  }
+
+  @Test
+  fun terminalFailureKeepsTheSelectedCardIdentityForReconciliation() {
+    val prior = TicketVisualActionJournalState(
+      actionId = "a",
+      target = "open_latest_unactivated",
+      phase = "navigation_reconciled",
+      intendedAnchor = "selected-card"
+    )
+    val conflictingDetail = TicketVisualActionObservation(
+      probeId = 10,
+      state = TicketVisualPhoneState.UNACTIVATED_DETAIL,
+      currentAnchor = "unrelated-detail-date"
+    )
+    assertEquals(
+      "selected-card",
+      ticketVisualTerminalIntendedAnchor(prior, conflictingDetail)
+    )
+    assertEquals(
+      "unrelated-detail-date",
+      ticketVisualTerminalIntendedAnchor(prior.copy(intendedAnchor = ""), conflictingDetail)
+    )
+  }
+
+  @Test
+  fun restartJournalOnlyAcceptsExactPostTapVisualReconciliation() {
+    val request = parse(
+      """{"version":3,"actionId":"a","target":"open_latest_unactivated","source":"test","reason":"test","attemptId":""}"""
+    )!!
+    val journal = TicketVisualActionJournalState("a", "open_latest_unactivated", "navigation_dispatched", "anchor-a")
+    val matching = TicketVisualActionObservation(2, TicketVisualPhoneState.UNACTIVATED_DETAIL, "anchor-a")
+    assertTrue(ticketVisualJournalReconciled(journal, request, matching))
+    assertFalse(ticketVisualJournalReconciled(journal, request, matching.copy(currentAnchor = "anchor-b")))
+    assertFalse(ticketVisualJournalReconciled(journal.copy(actionId = "other"), request, matching))
+  }
+
+  @Test
+  fun terminalAckLossRestartReturnsRetainedOutcomeWithoutRedispatchState() {
+    val request = parse(
+      """{"version":3,"actionId":"a","target":"open_latest_and_register","source":"test","reason":"test","attemptId":"a"}"""
+    )!!
+    val retained = TicketVisualActionJournalState(
+      actionId = "a",
+      target = "open_latest_and_register",
+      phase = "terminal",
+      intendedAnchor = "opaque-anchor",
+      terminalStatus = "succeeded",
+      terminalReason = "ticket_action_registered",
+      terminalView = "activated_current",
+      interactionRevision = "revision",
+      activationRevision = "activation",
+      activationAttemptId = "a",
+      completedAt = "2026-08-24T00:00:00Z",
+      terminalOk = true,
+      switchAvailable = true,
+      switchExpiresAt = "2026-08-24T00:15:00Z"
+    )
+    val replay = retainedTicketVisualTerminalSnapshot(retained, request, 9, 12)!!
+    assertTrue(replay.terminal)
+    assertTrue(replay.ok)
+    assertEquals("activation", replay.activationRevision)
+    assertTrue(replay.switchAvailable)
+    assertEquals("2026-08-24T00:15:00Z", replay.switchExpiresAt)
+    assertFalse(retained.navigationDispatchUncertain)
+  }
+
+  @Test
+  fun provenCheckpointDoesNotReplaceActivatedAnchorFromDifferentCurrentTicket() {
+    val original = TicketVisualSwitchAnchors(
+      recentActivatedAnchor = "activated-original",
+      recentActivatedAtMillis = 100
+    )
+    val differentUnused = TicketVisualActionObservation(
+      probeId = 4,
+      state = TicketVisualPhoneState.UNACTIVATED_DETAIL,
+      currentAnchor = "unused-different"
+    )
+    assertFalse(ticketVisualCheckpointMatchesActivatedAnchor(differentUnused, original))
+    assertEquals("activated-original", original.recentActivatedAnchor)
+    assertTrue(ticketVisualCheckpointMatchesActivatedAnchor(
+      differentUnused.copy(state = TicketVisualPhoneState.ACTIVATED_DETAIL, currentAnchor = "activated-original"),
+      original
+    ))
+  }
+
+  private fun parse(value: String) = parseTicketVisualActionRequest(json.parseToJsonElement(value).jsonObject)
+}

@@ -210,6 +210,7 @@ data class TicketHardwareH264Health(
   val restartCount: Long = 0L,
   val lastExitReason: String? = null,
   val lastExitAgoMillis: Long? = null,
+  val lastTicketActionDiagnostic: String = "",
   val stderrTail: String = ""
 )
 

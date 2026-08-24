@@ -15,7 +15,6 @@ import android.view.WindowManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -204,11 +203,6 @@ class TicketStreamService : Service() {
     val action: TicketViviPageAction?,
     val closeSucceeded: Boolean,
     val fallbackState: TicketViviRecoveryState? = null
-  )
-
-  private data class FastControlCodeCloseHierarchyPrefetch(
-    val hierarchy: String,
-    val completedAtMillis: Long
   )
 
   private data class ActiveTicketSliderGesture(
@@ -417,7 +411,8 @@ class TicketStreamService : Service() {
     val state: TicketViviRecoveryState,
     val hierarchy: String?,
     val durationMillis: Long,
-    val error: String = ""
+    val error: String = "",
+    val visual: TicketVisualActionObservation? = null
   )
 
   private data class TicketAutopilotResult(
@@ -683,6 +678,12 @@ class TicketStreamService : Service() {
   private var latestTicketReselectRecoveryJob: Job? = null
   private var latestTicketReselectSettleJob: Job? = null
   private var latestTicketReselectProofIdleStopJob: Job? = null
+  private val ticketActionV3Lock = Any()
+  @Volatile private var ticketActionV3Snapshot = TicketVisualActionSnapshot()
+  @Volatile private var ticketActionV3Generation: Long = 0L
+  private var ticketActionV3Job: Job? = null
+  @Volatile private var ticketVisualSwitchAnchors = TicketVisualSwitchAnchors()
+  @Volatile private var ticketVisualSwitchAnchorsLoaded = false
   @Volatile private var pendingControlCodeBrowserCaptureRequestId: String? = null
   @Volatile private var pendingControlCodeBrowserCaptureAck: ControlCodeBrowserCaptureAck? = null
   @Volatile private var lastControlCodeBrowserCaptureReason: String? = null
@@ -1321,6 +1322,15 @@ class TicketStreamService : Service() {
             ).toTicketSpacetimeCommandResult(reason)
           }
         }
+        "ticket_action_v3" -> {
+          val request = payload?.let(::parseTicketVisualActionRequest)
+            ?: return TicketSpacetimeCommandResult(
+              ok = false,
+              reason = "ticket_action_v3_payload_invalid",
+              streamState = ticketSpacetimeStreamState()
+            )
+          handleTicketVisualActionV3(command, request)
+        }
         "force_ticket_reselect" -> {
           val activationExpiryReset = payload?.stringValue("flow") == "activation_expiry_reset"
           forceLatestTicketReselect(
@@ -1423,8 +1433,727 @@ class TicketStreamService : Service() {
       throw cancelled
     } catch (error: Throwable) {
       recordTicketEvent("spacetime_command_failed", "${command.commandType}:${safeErrorDetail(error)}")
-      TicketSpacetimeCommandResult(ok = false, reason = safeErrorDetail(error).ifBlank { "command_failed" }, streamState = ticketSpacetimeStreamState())
+      val publicReason = if (command.commandType == "ticket_action_v3") {
+        "ticket_action_v3_internal_failure"
+      } else {
+        safeErrorDetail(error).ifBlank { "command_failed" }
+      }
+      TicketSpacetimeCommandResult(ok = false, reason = publicReason, streamState = ticketSpacetimeStreamState())
     }
+  }
+
+  /**
+   * Executes every v3 Ticket action through one visual state machine.  This path deliberately
+   * does not read the accessibility hierarchy: the rooted capture helper returns only opaque
+   * card anchors and bounded controls, and every mutation requires two distinct agreeing probes.
+   */
+  private fun handleTicketVisualActionV3(
+    command: TicketSpacetimeCommand,
+    request: TicketVisualActionRequest
+  ): TicketSpacetimeCommandResult {
+    synchronized(ticketActionV3Lock) {
+      if (ticketActionV3Snapshot.actionId == request.actionId) {
+        return TicketSpacetimeCommandResult(
+          ok = ticketActionV3Snapshot.ok,
+          reason = ticketActionV3Snapshot.reason.ifBlank { "ticket_action_v3_running" },
+          streamState = ticketSpacetimeStreamState(),
+          terminal = ticketActionV3Snapshot.terminal,
+          ticketActionV3 = ticketActionV3Snapshot
+        )
+      }
+      if (ticketActionV3Job?.isActive == true) {
+        val busy = TicketVisualActionSnapshot(
+          actionId = request.actionId,
+          target = request.target.wireName,
+          status = "pending",
+          phase = "waiting_for_phone_lane",
+          reason = "ticket_action_v3_phone_lane_busy"
+        )
+        return TicketSpacetimeCommandResult(
+          ok = false,
+          reason = busy.reason,
+          streamState = ticketSpacetimeStreamState(),
+          terminal = false,
+          ticketActionV3 = busy
+        )
+      }
+      ticketActionV3Generation += 1L
+      val generation = ticketActionV3Generation
+      ticketActionV3Snapshot = TicketVisualActionSnapshot(
+        actionId = request.actionId,
+        target = request.target.wireName,
+        status = "running",
+        phase = "awaiting_visual_proof",
+        reason = "ticket_action_v3_admitted"
+      )
+      ticketActionV3Job = serviceScope.launch {
+        val terminal = runCatching {
+          controlCodePhoneMutationLane.withOwnership {
+            runTicketVisualActionV3(command, request, generation)
+          }
+        }.getOrElse {
+          ticketVisualActionTerminal(
+            request,
+            ok = false,
+            status = "failed",
+            reason = "ticket_action_v3_internal_failure"
+          )
+        }
+        synchronized(ticketActionV3Lock) {
+          if (ticketActionV3Generation == generation &&
+            ticketActionV3Snapshot.actionId == request.actionId
+          ) {
+            ticketActionV3Snapshot = terminal
+          }
+        }
+        broadcastStatus()
+      }
+      return TicketSpacetimeCommandResult(
+        ok = false,
+        reason = "ticket_action_v3_running",
+        streamState = ticketSpacetimeStreamState(),
+        terminal = false,
+        ticketActionV3 = ticketActionV3Snapshot
+      )
+    }
+  }
+
+  private suspend fun runTicketVisualActionV3(
+    command: TicketSpacetimeCommand,
+    request: TicketVisualActionRequest,
+    generation: Long
+  ): TicketVisualActionSnapshot {
+    loadTicketVisualSwitchAnchorsIfNeeded()
+    val retainedJournal = loadTicketVisualActionJournal()
+    retainedTicketVisualTerminalSnapshot(
+      retainedJournal,
+      request,
+      streamEpoch,
+      frameSequence
+    )?.let { return it }
+    if (ticketActionV3Generation != generation) {
+      return ticketVisualActionTerminal(request, false, "failed", "ticket_action_v3_superseded")
+    }
+    updateTicketVisualActionPhase(request, "starting_visual_stream")
+    if (!streamActive) startTicketSession()
+    launchViviForWake("ticket_action_v3:${request.target.wireName}")
+    ensureRootHardwareH264CaptureIfPossible()
+    var observation = awaitStableTicketVisualActionObservation(
+      "ticket_action_v3_initial",
+      TICKET_ACTION_V3_VISUAL_TIMEOUT_MILLIS
+    ) ?: return ticketVisualActionTerminal(request, false, "failed", "ticket_action_visual_unproved")
+    if (request.target.activatesTicket) {
+      val checkpointRevision = if (request.target == TicketVisualActionTarget.REGISTER_CURRENT) {
+        request.expectedInteractionRevision
+      } else {
+        command.revision
+      }
+      val checkpoint = ticketActivationCheckpoint(command.id, checkpointRevision, request.attemptId)
+      when (checkpoint?.stage) {
+        TicketActivationCheckpointStage.ACTIVATION_PROVEN,
+        TicketActivationCheckpointStage.ACTIVATION_COMMITTED ->
+          return ticketVisualActivationSuccess(
+            request,
+            observation,
+            checkpointRevision,
+            checkpoint.activationRevision,
+            checkpointRecovery = true
+          )
+        TicketActivationCheckpointStage.ACTIVATION_DISPATCHING,
+        TicketActivationCheckpointStage.NEEDS_ATTENTION -> {
+          checkpoint.let(ticketActivationCheckpointStore::recordNeedsAttention)
+          return ticketVisualActionTerminal(
+            request,
+            false,
+            "needs_attention",
+            "ticket_action_activation_dispatch_uncertain",
+            observation
+          )
+        }
+        TicketActivationCheckpointStage.FRESH_TICKET_PROVEN,
+        null -> Unit
+      }
+    }
+
+    var mutations = 0
+    var selectedDetailAnchor = ""
+    val journal = retainedJournal
+    var selectedAnchor = journal.intendedAnchor.takeIf {
+      journal.actionId == request.actionId && journal.target == request.target.wireName
+    }.orEmpty()
+    if (journal.navigationDispatchUncertain) {
+      if (journal.actionId != request.actionId || !ticketVisualJournalReconciled(journal, request, observation)) {
+        return ticketVisualActionTerminal(
+          request, false, "needs_attention", "ticket_action_navigation_dispatch_uncertain", observation
+        )
+      }
+      persistTicketVisualActionJournal(journal.copy(phase = "navigation_reconciled"))
+    }
+    while (mutations < TICKET_ACTION_V3_MAX_NAVIGATION_MUTATIONS) {
+      if (ticketActionV3Generation != generation) {
+        return ticketVisualActionTerminal(request, false, "failed", "ticket_action_v3_superseded")
+      }
+      val desiredState = when (request.target) {
+        TicketVisualActionTarget.OPEN_LATEST_UNACTIVATED,
+        TicketVisualActionTarget.OPEN_LATEST_AND_REGISTER,
+        TicketVisualActionTarget.RETURN_TO_LATEST_UNACTIVATED -> TicketVisualPhoneState.UNACTIVATED_DETAIL
+        TicketVisualActionTarget.REGISTER_CURRENT -> TicketVisualPhoneState.UNACTIVATED_DETAIL
+        TicketVisualActionTarget.SHOW_RECENT_ACTIVATED -> TicketVisualPhoneState.ACTIVATED_DETAIL
+        TicketVisualActionTarget.REDETECT_LATEST -> null
+      }
+      val requiredAnchor = when (request.target) {
+        TicketVisualActionTarget.SHOW_RECENT_ACTIVATED -> ticketVisualSwitchAnchors.recentActivatedAnchor
+        TicketVisualActionTarget.RETURN_TO_LATEST_UNACTIVATED -> ticketVisualSwitchAnchors.latestUnactivatedAnchor
+        TicketVisualActionTarget.OPEN_LATEST_UNACTIVATED,
+        TicketVisualActionTarget.OPEN_LATEST_AND_REGISTER -> selectedAnchor
+        else -> ""
+      }
+      val targetProved = desiredState != null && observation.state == desiredState && when (request.target) {
+        TicketVisualActionTarget.REGISTER_CURRENT -> true
+        else -> requiredAnchor.isNotBlank() && observation.currentAnchor == requiredAnchor
+      }
+      if (targetProved) break
+      if (request.target == TicketVisualActionTarget.REDETECT_LATEST &&
+        observation.state == TicketVisualPhoneState.TICKET_LIST
+      ) break
+      if (observation.state == TicketVisualPhoneState.LOGIN_REQUIRED ||
+        observation.state == TicketVisualPhoneState.BLOCKED ||
+        observation.state == TicketVisualPhoneState.UNKNOWN
+      ) {
+        return ticketVisualActionTerminal(request, false, "failed", "ticket_action_visual_state_${observation.state.wireName}")
+      }
+      var selectedAnchorForTransition = ""
+      val tapBounds = if (observation.state == TicketVisualPhoneState.TICKET_LIST) {
+        val selectedCard = when (request.target) {
+          TicketVisualActionTarget.SHOW_RECENT_ACTIVATED,
+          TicketVisualActionTarget.RETURN_TO_LATEST_UNACTIVATED ->
+            observation.cardFor(request.target, ticketVisualSwitchAnchors)
+          TicketVisualActionTarget.OPEN_LATEST_UNACTIVATED,
+          TicketVisualActionTarget.OPEN_LATEST_AND_REGISTER ->
+            observation.latestRegistrationCard()
+          TicketVisualActionTarget.REDETECT_LATEST -> observation.latestCard()
+          TicketVisualActionTarget.REGISTER_CURRENT -> null
+        }
+        selectedAnchor = selectedCard?.anchor.orEmpty()
+        selectedAnchorForTransition = selectedAnchor
+        if (request.target == TicketVisualActionTarget.REDETECT_LATEST && selectedCard != null) {
+          break
+        }
+        // Both open targets must first enter the proved card detail. The registration band is
+        // deliberately kept as detected geometry, but tapping it would invoke ViVi's separate
+        // list-button behaviour and bypass the single slider-drag executor required by v3.
+        selectedCard?.bounds
+      } else {
+        observation.backBounds
+      } ?: return ticketVisualActionTerminal(request, false, "failed", "ticket_action_visual_target_ambiguous")
+      updateTicketVisualActionPhase(request, "applying_visual_navigation")
+      persistTicketVisualActionJournal(
+        TicketVisualActionJournalState(
+          actionId = request.actionId,
+          target = request.target.wireName,
+          phase = "navigation_dispatched",
+          intendedAnchor = selectedAnchor.ifBlank { requiredAnchor }
+        )
+      )
+      if (!tapTicketVisualProbeBounds(tapBounds, "ticket_action_v3_${request.target.wireName}")) {
+        // The root input process can fail after Android accepted the tap. Keep
+        // the durable journal and force visual reconciliation instead of ever
+        // treating this action as safe to replay.
+        return ticketVisualActionTerminal(request, false, "needs_attention", "ticket_action_visual_tap_uncertain")
+      }
+      mutations += 1
+      observation = awaitStableTicketVisualActionObservation(
+        "ticket_action_v3_after_navigation_$mutations",
+        TICKET_ACTION_V3_VISUAL_TIMEOUT_MILLIS
+      ) ?: return ticketVisualActionTerminal(request, false, "needs_attention", "ticket_action_visual_transition_unproved")
+      if (observation.state in setOf(
+          TicketVisualPhoneState.UNACTIVATED_DETAIL,
+          TicketVisualPhoneState.ACTIVATED_DETAIL
+        ) && selectedAnchorForTransition.isNotBlank()
+      ) {
+        // The card and geometry agreed in two fresh list frames, and this is the typed detail
+        // reached by that one tap. Preserve both identities: the card anchor is used across views,
+        // while the detail anchor still guards a later register_current action.
+        selectedDetailAnchor = observation.currentAnchor
+        observation = ticketVisualObservationAfterCardSelection(
+          observation,
+          selectedAnchorForTransition
+        )
+      }
+      persistTicketVisualActionJournal(
+        TicketVisualActionJournalState(
+          actionId = request.actionId,
+          target = request.target.wireName,
+          phase = "navigation_reconciled",
+          intendedAnchor = selectedAnchor
+        )
+      )
+    }
+
+    if (request.target == TicketVisualActionTarget.REDETECT_LATEST) {
+      val latest = observation.takeIf { it.state == TicketVisualPhoneState.TICKET_LIST }
+        ?.latestRegistrationCard()
+        ?: return ticketVisualActionTerminal(request, false, "failed", "ticket_action_latest_not_detected")
+      val now = System.currentTimeMillis()
+      updateTicketVisualSwitchAnchors(ticketVisualSwitchAnchors.copy(
+        latestUnactivatedAnchor = latest.anchor,
+        latestUnactivatedAtMillis = now
+      ))
+      return ticketVisualActionTerminal(request, true, "succeeded", "ticket_action_latest_redetected", observation)
+    }
+
+    val expectedState = if (request.target == TicketVisualActionTarget.SHOW_RECENT_ACTIVATED) {
+      TicketVisualPhoneState.ACTIVATED_DETAIL
+    } else {
+      TicketVisualPhoneState.UNACTIVATED_DETAIL
+    }
+    if (observation.state != expectedState) {
+      return ticketVisualActionTerminal(request, false, "failed", "ticket_action_target_not_reached", observation)
+    }
+    val expectedAnchor = when (request.target) {
+      TicketVisualActionTarget.SHOW_RECENT_ACTIVATED -> ticketVisualSwitchAnchors.recentActivatedAnchor
+      TicketVisualActionTarget.RETURN_TO_LATEST_UNACTIVATED -> ticketVisualSwitchAnchors.latestUnactivatedAnchor
+      TicketVisualActionTarget.OPEN_LATEST_UNACTIVATED,
+      TicketVisualActionTarget.OPEN_LATEST_AND_REGISTER -> selectedAnchor
+      TicketVisualActionTarget.REGISTER_CURRENT -> observation.currentAnchor
+      TicketVisualActionTarget.REDETECT_LATEST -> ""
+    }
+    if (expectedAnchor.isBlank()) {
+      return ticketVisualActionTerminal(request, false, "failed", "ticket_action_selected_anchor_missing", observation)
+    }
+    if (observation.currentAnchor.isBlank()) {
+      return ticketVisualActionTerminal(request, false, "failed", "ticket_action_transition_anchor_missing", observation)
+    }
+    if (observation.currentAnchor != expectedAnchor) {
+      return ticketVisualActionTerminal(request, false, "failed", "ticket_action_selected_anchor_conflict", observation)
+    }
+    if (observation.state == TicketVisualPhoneState.UNACTIVATED_DETAIL && observation.currentAnchor.isNotBlank()) {
+      updateTicketVisualSwitchAnchors(ticketVisualSwitchAnchors.copy(
+        latestUnactivatedAnchor = observation.currentAnchor,
+        latestUnactivatedAtMillis = System.currentTimeMillis()
+      ))
+    }
+    if (request.target == TicketVisualActionTarget.OPEN_LATEST_UNACTIVATED ||
+      request.target == TicketVisualActionTarget.OPEN_LATEST_AND_REGISTER ||
+      request.target == TicketVisualActionTarget.RETURN_TO_LATEST_UNACTIVATED
+    ) {
+      val slider = observation.sliderBounds
+        ?: return ticketVisualActionTerminal(request, false, "failed", "ticket_action_slider_unproved", observation)
+      val deviceBounds = ticketVisualProbeBoundsToDevice(slider)
+      if (command.revision.isBlank() || deviceBounds.width < 220 || deviceBounds.height < 20) {
+        return ticketVisualActionTerminal(request, false, "failed", "ticket_action_interaction_proof_invalid", observation)
+      }
+      rememberTicketRegistrationProof(
+        TicketRegistrationProof(
+          status = "unactivated_ready",
+          reason = "ticket_action_visual_proof",
+          interactionRevision = command.revision,
+          streamEpoch = streamEpoch,
+          frameSequence = frameSequence,
+          phoneDisplayWidth = resources.displayMetrics.widthPixels,
+          phoneDisplayHeight = resources.displayMetrics.heightPixels,
+          provedAtUptimeMillis = SystemClock.elapsedRealtime(),
+          ticketAnchor = observation.currentAnchor,
+          detailAnchor = selectedDetailAnchor.ifBlank { observation.currentAnchor },
+          sliderLeft = deviceBounds.left,
+          sliderTop = deviceBounds.top,
+          sliderRight = deviceBounds.right,
+          sliderBottom = deviceBounds.bottom
+        )
+      )
+    }
+    if (!request.target.activatesTicket) {
+      return ticketVisualActionTerminal(request, true, "succeeded", "ticket_action_target_visible", observation)
+    }
+    return activateTicketFromVisualAction(command, request, observation)
+  }
+
+  private suspend fun activateTicketFromVisualAction(
+    command: TicketSpacetimeCommand,
+    request: TicketVisualActionRequest,
+    observation: TicketVisualActionObservation
+  ): TicketVisualActionSnapshot {
+    val slider = observation.sliderBounds
+      ?: return ticketVisualActionTerminal(request, false, "failed", "ticket_action_slider_unproved", observation)
+    val exactRegistrationProof = if (request.target == TicketVisualActionTarget.REGISTER_CURRENT) {
+      val proof = currentTicketRegistrationProof?.takeIf {
+        it.interactionRevision == request.expectedInteractionRevision &&
+          it.streamEpoch == streamEpoch && it.frameSequence <= frameSequence && it.hasSliderBounds &&
+          ticketRegistrationProofMatchesVisualDetail(it, observation.currentAnchor)
+      } ?: return ticketVisualActionTerminal(
+        request, false, "failed", "ticket_action_interaction_revision_unproved", observation
+      )
+      proof
+    } else {
+      null
+    }
+    val provenObservation = exactRegistrationProof?.let { proof ->
+      observation.copy(currentAnchor = proof.ticketAnchor)
+    } ?: observation
+    val revision = exactRegistrationProof?.interactionRevision ?: command.revision
+    val deviceBounds = ticketVisualProbeBoundsToDevice(slider)
+    if (deviceBounds.width < 220 || deviceBounds.height < 20) {
+      return ticketVisualActionTerminal(request, false, "failed", "ticket_action_slider_geometry_invalid", observation)
+    }
+    rememberTicketRegistrationProof(
+      TicketRegistrationProof(
+        status = "unactivated_ready",
+        reason = "ticket_action_visual_proof",
+        interactionRevision = revision,
+        streamEpoch = streamEpoch,
+        frameSequence = frameSequence,
+        phoneDisplayWidth = resources.displayMetrics.widthPixels,
+        phoneDisplayHeight = resources.displayMetrics.heightPixels,
+        provedAtUptimeMillis = SystemClock.elapsedRealtime(),
+        ticketAnchor = provenObservation.currentAnchor,
+        detailAnchor = exactRegistrationProof?.detailAnchor.orEmpty().ifBlank {
+          provenObservation.currentAnchor
+        },
+        sliderLeft = deviceBounds.left,
+        sliderTop = deviceBounds.top,
+        sliderRight = deviceBounds.right,
+        sliderBottom = deviceBounds.bottom
+      )
+    )
+    val prior = ticketActivationCheckpoint(command.id, revision, request.attemptId)
+    if (prior?.stage == TicketActivationCheckpointStage.ACTIVATION_DISPATCHING ||
+      prior?.stage == TicketActivationCheckpointStage.NEEDS_ATTENTION
+    ) {
+      prior?.let(ticketActivationCheckpointStore::recordNeedsAttention)
+      return ticketVisualActionTerminal(request, false, "needs_attention", "ticket_action_activation_dispatch_uncertain", observation)
+    }
+    if (prior?.stage == TicketActivationCheckpointStage.ACTIVATION_PROVEN ||
+      prior?.stage == TicketActivationCheckpointStage.ACTIVATION_COMMITTED
+    ) {
+      return ticketVisualActivationSuccess(
+        request,
+        observation,
+        revision,
+        prior.activationRevision,
+        checkpointRecovery = true
+      )
+    }
+    val checkpoint = prior ?: recordTicketActivationFreshProof(command.id, revision, request.attemptId)
+    if (!PhoneAutomationServiceBridge.awaitAccessibilityConnection(TICKET_SLIDER_ACCESSIBILITY_RECONNECT_TIMEOUT_MILLIS)) {
+      return ticketVisualActionTerminal(request, false, "failed", "ticket_action_accessibility_unavailable", observation)
+    }
+    updateTicketVisualActionPhase(request, "dispatching_registration_gesture")
+    val dispatching = recordTicketActivationDispatching(checkpoint)
+    val contract = ticketSliderGestureContract(deviceBounds)
+    val y = (deviceBounds.top + deviceBounds.bottom) / 2
+    when (PhoneAutomationServiceBridge.startTicketSliderGesture(contract.startX, y, TICKET_SLIDER_GESTURE_TIMEOUT_MILLIS)) {
+      TicketSliderGestureStartResult.UNKNOWN -> {
+        ticketActivationCheckpointStore.recordNeedsAttention(dispatching)
+        return ticketVisualActionTerminal(request, false, "needs_attention", "ticket_action_gesture_start_uncertain", observation)
+      }
+      TicketSliderGestureStartResult.REJECTED -> {
+        ticketActivationCheckpointStore.recordNeedsAttention(dispatching)
+        return ticketVisualActionTerminal(request, false, "needs_attention", "ticket_action_gesture_start_rejected", observation)
+      }
+      TicketSliderGestureStartResult.ACCEPTED -> Unit
+    }
+    val ended = PhoneAutomationServiceBridge.endTicketSliderGesture(
+      contract.endX,
+      y,
+      contract.durationMillis,
+      TICKET_SLIDER_GESTURE_TIMEOUT_MILLIS
+    )
+    if (!ended) {
+      ticketActivationCheckpointStore.recordNeedsAttention(dispatching)
+      return ticketVisualActionTerminal(request, false, "needs_attention", "ticket_action_gesture_completion_uncertain", observation)
+    }
+    val activated = awaitStableTicketVisualActionObservation(
+      "ticket_action_v3_activation_result",
+      TICKET_ACTION_V3_ACTIVATION_PROOF_TIMEOUT_MILLIS
+    )?.takeIf { it.state == TicketVisualPhoneState.ACTIVATED_DETAIL }
+      ?.let { visual ->
+        if (provenObservation.currentAnchor.isNotBlank()) {
+          visual.copy(currentAnchor = provenObservation.currentAnchor)
+        } else {
+          visual
+        }
+      }
+      ?: run {
+        ticketActivationCheckpointStore.recordNeedsAttention(dispatching)
+        return ticketVisualActionTerminal(request, false, "needs_attention", "ticket_action_activation_visual_unproved")
+      }
+    val activationRevision = ticketActivationRevision(command.id, revision, request.attemptId)
+    rememberTicketVisualActivatedAnchor(activated)
+    recordTicketActivationProven(dispatching, activationRevision)
+    return ticketVisualActivationSuccess(
+      request,
+      activated,
+      revision,
+      activationRevision,
+      updateActivatedAnchor = false
+    )
+  }
+
+  private fun ticketVisualActivationSuccess(
+    request: TicketVisualActionRequest,
+    observation: TicketVisualActionObservation,
+    interactionRevision: String,
+    activationRevision: String,
+    updateActivatedAnchor: Boolean = true,
+    checkpointRecovery: Boolean = false
+  ): TicketVisualActionSnapshot {
+    if (updateActivatedAnchor) rememberTicketVisualActivatedAnchor(observation)
+    val checkpointVisualMatches = !checkpointRecovery ||
+      ticketVisualCheckpointMatchesActivatedAnchor(observation, ticketVisualSwitchAnchors)
+    val publishedObservation = if (checkpointVisualMatches) observation else observation.copy(
+      state = TicketVisualPhoneState.UNKNOWN,
+      currentAnchor = ""
+    )
+    val snapshot = ticketVisualActionTerminal(
+      request = request,
+      ok = true,
+      status = "succeeded",
+      reason = "ticket_action_registered",
+      observation = publishedObservation
+    ).copy(
+      interactionRevision = interactionRevision,
+      activationRevision = activationRevision,
+      activationAttemptId = request.attemptId
+    ).let { value ->
+      if (checkpointVisualMatches) value else value.copy(switchAvailable = false, switchExpiresAt = "")
+    }
+    persistTicketVisualTerminalSnapshot(request, snapshot, publishedObservation)
+    return snapshot
+  }
+
+  private fun rememberTicketVisualActivatedAnchor(observation: TicketVisualActionObservation) {
+    if (observation.state != TicketVisualPhoneState.ACTIVATED_DETAIL || observation.currentAnchor.isBlank()) return
+    updateTicketVisualSwitchAnchors(ticketVisualSwitchAnchors.copy(
+      recentActivatedAnchor = observation.currentAnchor,
+      recentActivatedAtMillis = System.currentTimeMillis()
+    ))
+  }
+
+  private suspend fun awaitStableTicketVisualActionObservation(
+    reason: String,
+    timeoutMillis: Long
+  ): TicketVisualActionObservation? {
+    val deadline = SystemClock.elapsedRealtime() + timeoutMillis
+    var previous: TicketVisualActionObservation? = null
+    while (SystemClock.elapsedRealtime() < deadline) {
+      val started = SystemClock.elapsedRealtime()
+      val probeId = rootHardwareH264CaptureEngine.requestTicketActionVisualProbe(reason)
+      if (probeId == null) {
+        delay(TICKET_ACTION_V3_PROBE_GAP_MILLIS)
+        continue
+      }
+      val remainingMillis = (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(1L)
+      val probe = waitForFreshControlCodeVisualProbe(
+        started,
+        probeId,
+        minOf(TICKET_ACTION_V3_PROBE_WAIT_MILLIS, remainingMillis)
+      )
+      val current = probe?.ticketActionObservation
+      if (current != null && current.probeId == probeId) {
+        // A navigation animation is intentionally UNKNOWN. It is absence of usable evidence,
+        // not a terminal visual state and not one of the two agreeing frames required here.
+        if (current.state == TicketVisualPhoneState.UNKNOWN) {
+          delay(TICKET_ACTION_V3_PROBE_GAP_MILLIS)
+          continue
+        }
+        if (previous != null && previous.probeId != current.probeId &&
+          ticketVisualObservationsAgree(previous, current)
+        ) {
+          return if (current.currentAnchor.isBlank() && previous.currentAnchor.isNotBlank()) {
+            current.copy(currentAnchor = previous.currentAnchor)
+          } else {
+            current
+          }
+        }
+        previous = current
+      }
+      delay(TICKET_ACTION_V3_PROBE_GAP_MILLIS)
+    }
+    return null
+  }
+
+  private fun TicketVisualActionObservation.toRecoveryState(): TicketViviRecoveryState = when (state) {
+    TicketVisualPhoneState.ACTIVATED_DETAIL,
+    TicketVisualPhoneState.UNACTIVATED_DETAIL -> TicketViviRecoveryState.TICKET_DETAIL
+    TicketVisualPhoneState.TICKET_LIST -> TicketViviRecoveryState.TICKET_LIST_WITH_CARD
+    TicketVisualPhoneState.LOGIN_REQUIRED -> TicketViviRecoveryState.LOGIN_REQUIRED
+    TicketVisualPhoneState.BLOCKED -> TicketViviRecoveryState.DISMISSIBLE_BLOCKER
+    TicketVisualPhoneState.UNKNOWN -> TicketViviRecoveryState.UNKNOWN_VIVI
+  }
+
+  private suspend fun tapTicketVisualProbeBounds(bounds: TicketVisualProbeBounds, reason: String): Boolean {
+    val mapped = ticketVisualProbeBoundsToDevice(bounds)
+    if (mapped.width <= 0 || mapped.height <= 0) return false
+    return runFastRecoveryInput(
+      "input tap ${(mapped.left + mapped.right) / 2} ${(mapped.top + mapped.bottom) / 2}",
+      reason
+    ).ok
+  }
+
+  private fun ticketVisualProbeBoundsToDevice(bounds: TicketVisualProbeBounds): TicketViviGraphicBounds {
+    val displayWidth = resources.displayMetrics.widthPixels.coerceAtLeast(1)
+    val displayHeight = resources.displayMetrics.heightPixels.coerceAtLeast(1)
+    val topCrop = TicketScreenConfig.TICKET_MEDIA_TOP_CROP_SOURCE_PIXELS
+      .coerceIn(0, (displayHeight - 1).coerceAtLeast(0))
+    val visibleHeight = (displayHeight - topCrop).coerceAtLeast(1)
+    return TicketViviGraphicBounds(
+      left = (bounds.left / TICKET_ACTION_V3_SAMPLE_WIDTH.toFloat() * displayWidth).roundToInt().coerceIn(0, displayWidth),
+      top = (topCrop + bounds.top / TICKET_ACTION_V3_SAMPLE_HEIGHT.toFloat() * visibleHeight).roundToInt().coerceIn(topCrop, displayHeight),
+      right = (bounds.right / TICKET_ACTION_V3_SAMPLE_WIDTH.toFloat() * displayWidth).roundToInt().coerceIn(0, displayWidth),
+      bottom = (topCrop + bounds.bottom / TICKET_ACTION_V3_SAMPLE_HEIGHT.toFloat() * visibleHeight).roundToInt().coerceIn(topCrop, displayHeight)
+    )
+  }
+
+  private fun updateTicketVisualActionPhase(request: TicketVisualActionRequest, phase: String) {
+    synchronized(ticketActionV3Lock) {
+      if (ticketActionV3Snapshot.actionId == request.actionId) {
+        ticketActionV3Snapshot = ticketActionV3Snapshot.copy(phase = phase, reason = phase)
+      }
+    }
+  }
+
+  private fun ticketVisualActionTerminal(
+    request: TicketVisualActionRequest,
+    ok: Boolean,
+    status: String,
+    reason: String,
+    observation: TicketVisualActionObservation? = null
+  ): TicketVisualActionSnapshot {
+    val now = System.currentTimeMillis()
+    val switchAvailable = ticketVisualSwitchAnchors.switchAvailable(now, TICKET_ACTION_V3_SWITCH_WINDOW_MILLIS)
+    val snapshot = TicketVisualActionSnapshot(
+      actionId = request.actionId,
+      target = request.target.wireName,
+      status = status,
+      phase = if (ok) "complete" else status,
+      currentView = observation?.let { ticketVisualResultView(request.target, it.state) } ?: TicketVisualActionView.UNKNOWN,
+      switchAvailable = switchAvailable,
+      switchExpiresAt = if (switchAvailable) {
+        Instant.ofEpochMilli(ticketVisualSwitchAnchors.expiresAtMillis(TICKET_ACTION_V3_SWITCH_WINDOW_MILLIS)).toString()
+      } else "",
+      streamEpoch = streamEpoch,
+      frameSequence = frameSequence,
+      reason = reason,
+      completedAt = Instant.now().toString(),
+      terminal = true,
+      ok = ok
+    )
+    persistTicketVisualTerminalSnapshot(request, snapshot, observation)
+    return snapshot
+  }
+
+  private fun persistTicketVisualTerminalSnapshot(
+    request: TicketVisualActionRequest,
+    snapshot: TicketVisualActionSnapshot,
+    observation: TicketVisualActionObservation?
+  ) {
+    val prior = loadTicketVisualActionJournal()
+    persistTicketVisualActionJournal(
+      TicketVisualActionJournalState(
+        actionId = request.actionId,
+        target = request.target.wireName,
+        phase = "terminal",
+        intendedAnchor = ticketVisualTerminalIntendedAnchor(prior, observation),
+        terminalStatus = snapshot.status,
+        terminalReason = snapshot.reason,
+        terminalView = snapshot.currentView.wireName,
+        interactionRevision = snapshot.interactionRevision,
+        activationRevision = snapshot.activationRevision,
+        activationAttemptId = snapshot.activationAttemptId,
+        completedAt = snapshot.completedAt,
+        terminalOk = snapshot.ok,
+        switchAvailable = snapshot.switchAvailable,
+        switchExpiresAt = snapshot.switchExpiresAt
+      )
+    )
+  }
+
+  private fun loadTicketVisualActionJournal(): TicketVisualActionJournalState {
+    val preferences = applicationContext.getSharedPreferences(
+      TICKET_ACTION_V3_JOURNAL_PREFERENCES,
+      Context.MODE_PRIVATE
+    )
+    return TicketVisualActionJournalState(
+      actionId = preferences.getString("action_id", "").orEmpty(),
+      target = preferences.getString("target", "").orEmpty(),
+      phase = preferences.getString("phase", "").orEmpty(),
+      intendedAnchor = preferences.getString("intended_anchor", "").orEmpty(),
+      terminalStatus = preferences.getString("terminal_status", "").orEmpty(),
+      terminalReason = preferences.getString("terminal_reason", "").orEmpty(),
+      terminalView = preferences.getString("terminal_view", "").orEmpty(),
+      interactionRevision = preferences.getString("interaction_revision", "").orEmpty(),
+      activationRevision = preferences.getString("activation_revision", "").orEmpty(),
+      activationAttemptId = preferences.getString("activation_attempt_id", "").orEmpty(),
+      completedAt = preferences.getString("completed_at", "").orEmpty(),
+      terminalOk = preferences.getBoolean("terminal_ok", false),
+      switchAvailable = preferences.getBoolean("switch_available", false),
+      switchExpiresAt = preferences.getString("switch_expires_at", "").orEmpty()
+    )
+  }
+
+  private fun persistTicketVisualActionJournal(value: TicketVisualActionJournalState) {
+    applicationContext.getSharedPreferences(TICKET_ACTION_V3_JOURNAL_PREFERENCES, Context.MODE_PRIVATE)
+      .edit()
+      .putString("action_id", value.actionId)
+      .putString("target", value.target)
+      .putString("phase", value.phase)
+      .putString("intended_anchor", value.intendedAnchor)
+      .putString("terminal_status", value.terminalStatus)
+      .putString("terminal_reason", value.terminalReason)
+      .putString("terminal_view", value.terminalView)
+      .putString("interaction_revision", value.interactionRevision)
+      .putString("activation_revision", value.activationRevision)
+      .putString("activation_attempt_id", value.activationAttemptId)
+      .putString("completed_at", value.completedAt)
+      .putBoolean("terminal_ok", value.terminalOk)
+      .putBoolean("switch_available", value.switchAvailable)
+      .putString("switch_expires_at", value.switchExpiresAt)
+      .commit()
+  }
+
+  internal fun acknowledgeTicketVisualActionV3(actionId: String) {
+    if (actionId.isBlank()) return
+    val succeeded = synchronized(ticketActionV3Lock) {
+      ticketActionV3Snapshot.actionId == actionId && ticketActionV3Snapshot.ok
+    }
+    if (succeeded) clearTicketVisualActionJournal(actionId)
+  }
+
+  private fun clearTicketVisualActionJournal(actionId: String) {
+    val preferences = applicationContext.getSharedPreferences(
+      TICKET_ACTION_V3_JOURNAL_PREFERENCES,
+      Context.MODE_PRIVATE
+    )
+    if (preferences.getString("action_id", "") == actionId) preferences.edit().clear().commit()
+  }
+
+  private fun loadTicketVisualSwitchAnchorsIfNeeded() {
+    if (ticketVisualSwitchAnchorsLoaded) return
+    synchronized(ticketActionV3Lock) {
+      if (ticketVisualSwitchAnchorsLoaded) return
+      val preferences = applicationContext.getSharedPreferences(
+        TICKET_ACTION_V3_SWITCH_PREFERENCES,
+        Context.MODE_PRIVATE
+      )
+      ticketVisualSwitchAnchors = TicketVisualSwitchAnchors(
+        recentActivatedAnchor = preferences.getString("recent_activated_anchor", "").orEmpty(),
+        recentActivatedAtMillis = preferences.getLong("recent_activated_at", 0L),
+        latestUnactivatedAnchor = preferences.getString("latest_unactivated_anchor", "").orEmpty(),
+        latestUnactivatedAtMillis = preferences.getLong("latest_unactivated_at", 0L)
+      )
+      ticketVisualSwitchAnchorsLoaded = true
+    }
+  }
+
+  private fun updateTicketVisualSwitchAnchors(value: TicketVisualSwitchAnchors) {
+    ticketVisualSwitchAnchors = value
+    applicationContext.getSharedPreferences(TICKET_ACTION_V3_SWITCH_PREFERENCES, Context.MODE_PRIVATE)
+      .edit()
+      .putString("recent_activated_anchor", value.recentActivatedAnchor)
+      .putLong("recent_activated_at", value.recentActivatedAtMillis)
+      .putString("latest_unactivated_anchor", value.latestUnactivatedAnchor)
+      .putLong("latest_unactivated_at", value.latestUnactivatedAtMillis)
+      .commit()
   }
 
   internal fun ticketSpacetimeSliderActive(): Boolean {
@@ -5137,10 +5866,12 @@ class TicketStreamService : Service() {
     @Suppress("UNUSED_PARAMETER") fresh: Boolean = false,
     timeoutMillis: Long? = null
   ): RootResult {
-    val boundedTimeout = timeoutMillis ?: TICKET_HIERARCHY_DEFAULT_TIMEOUT_MILLIS
-    return wakeRootExecutor.runScript(
-      TicketUiautomatorDump.command("/sdcard/pixel-ticket-window.xml", boundedTimeout),
-      boundedTimeout.milliseconds
+    return RootResult(
+      exitCode = 126,
+      stdout = "",
+      stderr = "ticket_hierarchy_detection_retired",
+      command = "visual_ticket_detection_only",
+      durationMs = 0L
     )
   }
 
@@ -5157,30 +5888,35 @@ class TicketStreamService : Service() {
     timeoutMillis: Long? = null
   ): RootViviObservation {
     val startedAtMillis = SystemClock.elapsedRealtime()
-    val dump = dumpViviHierarchy(fresh = true, timeoutMillis = timeoutMillis)
+    val visual = awaitStableTicketVisualActionObservation(
+      reason = "legacy_visual_observation:$reason",
+      timeoutMillis = timeoutMillis ?: TICKET_HIERARCHY_DEFAULT_TIMEOUT_MILLIS
+    )
     val durationMillis = (SystemClock.elapsedRealtime() - startedAtMillis).coerceAtLeast(0L)
-    val hierarchy = dump.stdout.takeIf { dump.ok && it.isNotBlank() }
-    if (hierarchy.isNullOrBlank()) {
-      val error = dump.stderr.takeLast(160).ifBlank { "hierarchy_unavailable" }
+    if (visual == null) {
       viviStateMemory.record(
         state = TicketViviRecoveryState.UNKNOWN_VIVI,
         ticketId = null,
-        source = "root_empty",
+        source = "root_visual_empty",
         reason = reason
       )
       recordRootReadiness("$reason:UNKNOWN_VIVI", durationMillis)
-      return RootViviObservation(TicketViviRecoveryState.UNKNOWN_VIVI, null, durationMillis, error)
+      return RootViviObservation(
+        TicketViviRecoveryState.UNKNOWN_VIVI,
+        null,
+        durationMillis,
+        "visual_detection_unavailable"
+      )
     }
-    val state = TicketViviPageEnforcer.classifyForRecovery(hierarchy)
+    val state = visual.toRecoveryState()
     viviStateMemory.record(
       state = state,
-      ticketId = TicketViviPageEnforcer.ticketIdForHierarchy(hierarchy),
-      source = "root",
-      reason = reason,
-      hierarchy = hierarchy
+      ticketId = null,
+      source = "root_visual",
+      reason = reason
     )
     recordRootReadiness("$reason:${state.name}", durationMillis)
-    return RootViviObservation(state, hierarchy, durationMillis)
+    return RootViviObservation(state, null, durationMillis, visual = visual)
   }
 
   private suspend fun controlExitHierarchy(): String? {
@@ -6973,7 +7709,9 @@ class TicketStreamService : Service() {
   private fun controlCodeFastVisualMarkerFresh(
     nowMillis: Long = SystemClock.elapsedRealtime()
   ): Boolean {
-    return recentRootedTicketDetailProofForControlCode(nowMillis) != null
+    return streamActive && activeCaptureMode == CAPTURE_MODE_ROOT_HARDWARE_H264 &&
+      hardwareCaptureVerified && lastPixelTicketState == TICKET_PIXEL_STATE_RAW_TICKET &&
+      (ageMillis(lastFrameSentAtMillis, nowMillis) ?: Long.MAX_VALUE) <= LIVE_FRAME_MAX_AGE_MILLIS
   }
 
   private fun controlCodeFastStateRevisionAccepted(
@@ -7016,15 +7754,15 @@ class TicketStreamService : Service() {
     val revisionAccepted = fastStateAcceptedAtAdmission ||
       controlCodeFastStateRevisionAccepted(requestedFastRevision, nowMillis)
     if (revisionAccepted) {
-      val ticketDetailHierarchy = viviStateMemory.recentTicketDetailHierarchyWithin(
-        CONTROL_CODE_IMMEDIATE_TICKET_DETAIL_MEMORY_MAX_AGE_MILLIS
-      )?.hierarchy
-      if (
-        ticketDetailHierarchy.isNullOrBlank() ||
-        TicketViviPageEnforcer.classifyForRecovery(ticketDetailHierarchy) != TicketViviRecoveryState.TICKET_DETAIL ||
-        !TicketViviPageEnforcer.isTicketDetail(ticketDetailHierarchy)
-      ) {
-        recordTicketEvent("control_code_fast_state_revision_rejected", "reason=ticket_detail_hierarchy_unproved")
+      val visualDetail = awaitStableTicketVisualActionObservation(
+        "control_code_fast_state_revision",
+        CONTROL_CODE_RECENT_DETAIL_VISUAL_PROOF_TIMEOUT_MILLIS
+      )
+      if (visualDetail?.state !in setOf(
+          TicketVisualPhoneState.ACTIVATED_DETAIL,
+          TicketVisualPhoneState.UNACTIVATED_DETAIL
+        )) {
+        recordTicketEvent("control_code_fast_state_revision_rejected", "reason=ticket_detail_visual_unproved")
         return ControlCodeFastPreflight(ready = false)
       }
       markControlCodeRequestPhase(phases, "fast_state_revision_accepted", requestStartedAtMillis)
@@ -7032,7 +7770,7 @@ class TicketStreamService : Service() {
         "control_code_fast_state_revision_accepted",
         "revision_present=${requestedFastRevision.isNotBlank()} epoch=$streamEpoch sequence=$frameSequence"
       )
-      return ControlCodeFastPreflight(ready = true, ticketDetailHierarchy = ticketDetailHierarchy)
+      return ControlCodeFastPreflight(ready = true, ticketDetailHierarchy = "visual_ticket_detail")
     }
 
     markControlCodeRequestPhase(phases, "fast_state_revision_missed", requestStartedAtMillis)
@@ -7040,13 +7778,13 @@ class TicketStreamService : Service() {
       "control_code_fast_state_revision_missed",
       "revision_present=${requestedFastRevision.isNotBlank()}"
     )
-    reuseRecentTicketDetailForControlCode(phases, requestStartedAtMillis)?.let { hierarchy ->
+    reuseRecentTicketDetailForControlCode(phases, requestStartedAtMillis)?.let { visualMarker ->
       markControlCodeRequestPhase(phases, "fast_state_inline_preparation_accepted", requestStartedAtMillis)
       recordTicketEvent(
         "control_code_fast_state_inline_preparation_accepted",
         "source=root_h264_recent_detail_visual_proof epoch=$streamEpoch sequence=$frameSequence"
       )
-      return ControlCodeFastPreflight(ready = true, ticketDetailHierarchy = hierarchy)
+      return ControlCodeFastPreflight(ready = true, ticketDetailHierarchy = visualMarker)
     }
     val ticketDetailHierarchy = ensureTicketSessionForControlCodeRequest(phases, requestStartedAtMillis)
     if (ticketDetailHierarchy.isNullOrBlank()) {
@@ -7083,20 +7821,14 @@ class TicketStreamService : Service() {
     ) {
       return null
     }
-    val hierarchy = viviStateMemory.recentTicketDetailHierarchyWithin(
-      CONTROL_CODE_IMMEDIATE_TICKET_DETAIL_MEMORY_MAX_AGE_MILLIS
-    )?.hierarchy ?: return null
-    if (
-      TicketViviPageEnforcer.classifyForRecovery(hierarchy) != TicketViviRecoveryState.TICKET_DETAIL ||
-      !TicketViviPageEnforcer.isTicketDetail(hierarchy)
-    ) {
-      return null
-    }
-    val visualProofed = verifyFreshTicketDetailVisualProof(
+    val visualProofed = awaitStableTicketVisualActionObservation(
       reason = "control_code_stale_revision_recent_detail",
       timeoutMillis = CONTROL_CODE_RECENT_DETAIL_VISUAL_PROOF_TIMEOUT_MILLIS
     )
-    if (!visualProofed) {
+    if (visualProofed?.state !in setOf(
+        TicketVisualPhoneState.ACTIVATED_DETAIL,
+        TicketVisualPhoneState.UNACTIVATED_DETAIL
+      )) {
       recordTicketEvent(
         "control_code_stale_revision_recent_detail_rejected",
         "reason=aztec_visual_not_proven"
@@ -7111,7 +7843,7 @@ class TicketStreamService : Service() {
       "control_code_request_ticket_detail_reused",
       "source=root_h264_recent_detail_visual_proof fast_revision_missed=true epoch=$streamEpoch sequence=$frameSequence"
     )
-    return hierarchy
+    return "visual_ticket_detail"
   }
 
   private fun markTicketNonTouchAction(reason: String) {
@@ -7199,12 +7931,12 @@ class TicketStreamService : Service() {
   }
 
   private suspend fun dumpViviHierarchyForWake(timeoutMillis: Long): RootResult {
-    return wakeRootExecutor.runScript(
-      TicketUiautomatorDump.command(
-        path = "/sdcard/pixel-ticket-window.xml",
-        timeoutMillis = timeoutMillis
-      ),
-      timeoutMillis.milliseconds
+    return RootResult(
+      exitCode = 126,
+      stdout = "",
+      stderr = "ticket_hierarchy_detection_retired",
+      command = "visual_ticket_detection_only",
+      durationMs = 0L
     )
   }
 
@@ -7213,30 +7945,35 @@ class TicketStreamService : Service() {
     timeoutMillis: Long
   ): RootViviObservation {
     val startedAtMillis = SystemClock.elapsedRealtime()
-    val dump = dumpViviHierarchyForWake(timeoutMillis = timeoutMillis)
+    val visual = awaitStableTicketVisualActionObservation(
+      reason = "wake_visual_observation:$reason",
+      timeoutMillis = timeoutMillis
+    )
     val durationMillis = (SystemClock.elapsedRealtime() - startedAtMillis).coerceAtLeast(0L)
-    val hierarchy = dump.stdout.takeIf { dump.ok && it.isNotBlank() }
-    if (hierarchy.isNullOrBlank()) {
-      val error = dump.stderr.takeLast(160).ifBlank { "hierarchy_unavailable" }
+    if (visual == null) {
       viviStateMemory.record(
         state = TicketViviRecoveryState.UNKNOWN_VIVI,
         ticketId = null,
-        source = "root_empty",
+        source = "root_visual_empty",
         reason = reason
       )
       recordRootReadiness("$reason:UNKNOWN_VIVI", durationMillis)
-      return RootViviObservation(TicketViviRecoveryState.UNKNOWN_VIVI, null, durationMillis, error)
+      return RootViviObservation(
+        TicketViviRecoveryState.UNKNOWN_VIVI,
+        null,
+        durationMillis,
+        "visual_detection_unavailable"
+      )
     }
-    val state = TicketViviPageEnforcer.classifyForRecovery(hierarchy)
+    val state = visual.toRecoveryState()
     viviStateMemory.record(
       state = state,
-      ticketId = TicketViviPageEnforcer.ticketIdForHierarchy(hierarchy),
-      source = "root",
-      reason = reason,
-      hierarchy = hierarchy
+      ticketId = null,
+      source = "root_visual",
+      reason = reason
     )
     recordRootReadiness("$reason:${state.name}", durationMillis)
-    return RootViviObservation(state, hierarchy, durationMillis)
+    return RootViviObservation(state, null, durationMillis, visual = visual)
   }
 
   private suspend fun observeTicketDetailForWakeWithRoot(
@@ -7315,9 +8052,96 @@ class TicketStreamService : Service() {
       val observation = observeRootViviStateForWake("wake_root:$reason", timeoutMillis = timeoutMillis)
       val state = observation.state
       lastState = state
+      val visual = observation.visual
+      if (visual != null) {
+        rootUnavailableAttempts = 0
+        lastStep = "wake_visual_${visual.state.wireName}"
+        if (visual.state != TicketVisualPhoneState.UNKNOWN) {
+          recordTicketWakePhase("vivi_foreground", wakeStartedAtMillis)
+        }
+        if (requireTicketListWithRegistrationButton &&
+          visual.state == TicketVisualPhoneState.TICKET_LIST &&
+          visual.latestRegistrationCard() != null
+        ) {
+          recordTicketWakePhase("ticket_ready", wakeStartedAtMillis)
+          return result(true, state, "wake_visual_ticket_list_with_registration_button")
+        }
+        if (visual.state == TicketVisualPhoneState.UNACTIVATED_DETAIL &&
+          !requireTicketListWithRegistrationButton &&
+          (!requireLatestTicketSelection || latestTicketSelectionAction.isNotBlank()) &&
+          (!requireNewTicketRegistration || newTicketRegistrationAttempted || visual.sliderBounds != null)
+        ) {
+          val sliderBounds = visual.sliderBounds?.let(::ticketVisualProbeBoundsToDevice)
+          if (!requireUnactivatedRegistration || sliderBounds != null) {
+            recordTicketWakePhase("ticket_ready", wakeStartedAtMillis)
+            return result(
+              true,
+              TicketViviRecoveryState.TICKET_DETAIL,
+              if (sliderBounds != null) "wake_visual_unactivated_registration_ready" else "wake_visual_ticket_detail_ready",
+              finalSliderBounds = sliderBounds
+            )
+          }
+        }
+        if (visual.state == TicketVisualPhoneState.ACTIVATED_DETAIL &&
+          !requireTicketListWithRegistrationButton &&
+          !requireUnactivatedRegistration &&
+          (!requireLatestTicketSelection || latestTicketSelectionAction.isNotBlank()) &&
+          (!requireNewTicketRegistration || newTicketRegistrationAttempted)
+        ) {
+          recordTicketWakePhase("ticket_ready", wakeStartedAtMillis)
+          return result(true, TicketViviRecoveryState.TICKET_DETAIL, "wake_visual_ticket_detail_ready")
+        }
+        if (wakeRecoveryActions < maxRecoveryActions) {
+          val visualTarget = when (visual.state) {
+            TicketVisualPhoneState.TICKET_LIST -> if (
+              requireNewTicketRegistration || requireUnactivatedRegistration || requireLatestTicketSelection
+            ) {
+              visual.latestRegistrationCard()?.bounds
+            } else {
+              visual.latestCard()?.bounds
+            }
+            TicketVisualPhoneState.ACTIVATED_DETAIL,
+            TicketVisualPhoneState.UNACTIVATED_DETAIL,
+            TicketVisualPhoneState.BLOCKED -> visual.backBounds
+            else -> null
+          }
+          if (visualTarget != null) {
+            val actionKey = "${visual.state.wireName}:${visualTarget.left}:${visualTarget.top}:${visualTarget.right}:${visualTarget.bottom}"
+            val nowMillis = SystemClock.elapsedRealtime()
+            if (!recoveryActionCoolingDown(
+                actionKey,
+                lastRecoveryActionKey,
+                nowMillis,
+                lastRecoveryActionAtMillis,
+                recoveryActionRepeatCooldownMillis
+              )
+            ) {
+              val tapped = tapTicketVisualProbeBounds(visualTarget, "wake_visual_recovery:$reason")
+              lastRecoveryActionKey = actionKey
+              lastRecoveryActionAtMillis = nowMillis
+              wakeRecoveryActions += 1
+              finalActionCategory = if (visual.state == TicketVisualPhoneState.TICKET_LIST) {
+                "ticket_card_selection"
+              } else {
+                "visual_navigation"
+              }
+              finalActionOutcome = if (tapped) "succeeded" else "failed"
+              if (tapped && visual.state == TicketVisualPhoneState.TICKET_LIST) {
+                newTicketRegistrationAttempted = requireNewTicketRegistration || requireUnactivatedRegistration
+                latestTicketSelectionAction = "visual_latest_ticket_card"
+              }
+              lastStep = "wake_visual_action_${if (tapped) "sent" else "failed"}"
+              if (tapped) {
+                delay(TICKET_WAKE_RECOVERY_ACTION_SETTLE_MILLIS)
+                continue
+              }
+            }
+          }
+        }
+      }
       if (observation.hierarchy.isNullOrBlank()) {
         rootUnavailableAttempts += 1
-        lastStep = "wake_root_unavailable"
+        if (visual == null) lastStep = "wake_visual_unavailable"
       } else {
         rootUnavailableAttempts = 0
         lastStep = "wake_root_${state.name.lowercase()}"
@@ -7729,14 +8553,19 @@ class TicketStreamService : Service() {
       TicketViviRecoveryState.OTHER_VIVI_TAB,
       TicketViviRecoveryState.TICKET_LIST_WITH_CARD,
       TicketViviRecoveryState.TICKET_LIST_EMPTY -> {
-        // A visible ViVi page is useful proof that the app is ready, but the
-        // public ticket flow must still use the current rooted hierarchy to
-        // reach the selected ticket card and then prove the Aztec detail view.
-        recordTicketEvent(
-          "fast_public_open_visible_proof_deferred",
-          "reason=$reason state=${state.name} duration_ms=${observation.durationMillis}"
-        )
-        null
+        if (state == TicketViviRecoveryState.TICKET_DETAIL && observation.visual != null) {
+          recordTicketEvent(
+            "fast_public_open_visual_proof_ready",
+            "reason=$reason state=${state.name} duration_ms=${observation.durationMillis}"
+          )
+          TicketAutopilotResult(true, state, "fast_open_visual_ticket_detail_ready")
+        } else {
+          recordTicketEvent(
+            "fast_public_open_visual_proof_deferred",
+            "reason=$reason state=${state.name} duration_ms=${observation.durationMillis}"
+          )
+          null
+        }
       }
       else -> {
         val step = "fast_open_visible_${state.name.lowercase()}"
@@ -7796,7 +8625,7 @@ class TicketStreamService : Service() {
         state = observation.state
       }
     }
-    if (state == TicketViviRecoveryState.TICKET_DETAIL && !observation.hierarchy.isNullOrBlank()) {
+    if (state == TicketViviRecoveryState.TICKET_DETAIL && observation.visual != null) {
       val visualProofed = verifyFreshTicketDetailVisualProof(
         reason = "fast_open_root:$reason",
         timeoutMillis = TICKET_DETAIL_VISUAL_PROOF_TIMEOUT_MILLIS
@@ -8693,15 +9522,6 @@ class TicketStreamService : Service() {
     return false
   }
 
-  private fun controlCodeGeometryTarget(size: TicketStreamSize, candidateZone: String): TicketTapTarget {
-    return TicketTapTarget(
-      x = (size.sourceWidth * ((VIVI_CONTROL_CODE_MIN_X_FRACTION + VIVI_CONTROL_CODE_MAX_X_FRACTION) / 2f)).roundToInt(),
-      y = (size.sourceHeight * ((VIVI_CONTROL_CODE_MIN_Y_FRACTION + VIVI_CONTROL_CODE_MAX_Y_FRACTION) / 2f)).roundToInt(),
-      reason = "control_code_button_snap_geometry",
-      candidateZone = candidateZone
-    )
-  }
-
   private fun recordControlCodeSnapAttempt(
     rawX: Int,
     rawY: Int,
@@ -8747,6 +9567,7 @@ class TicketStreamService : Service() {
     val now = SystemClock.elapsedRealtime()
     return controlCodeModeActive ||
       controlCodeRequestActive() ||
+      ticketActionV3Job?.isActive == true ||
       activeTicketSliderGesture != null ||
       now < controlCodeTransitionGraceUntilMillis ||
       ticketSessionState == TICKET_SESSION_CONTROL_EXIT
@@ -9435,109 +10256,60 @@ class TicketStreamService : Service() {
     return prepareTicketDetailForControlCodeRequest(phases, requestStartedAtMillis)
   }
 
-  /**
-   * The only control-code preparation path.  It reads a fresh rooted
-   * hierarchy, performs one detected action for a recognized stale surface,
-   * and finishes only after both hierarchy and rooted H.264 Aztec proof agree.
-   */
+  /** Visual-only preparation for the Ticket control-code path. */
   private suspend fun prepareTicketDetailForControlCodeRequest(
     phases: MutableMap<String, Long>,
     requestStartedAtMillis: Long
   ): String? {
-    val startedAtMillis = SystemClock.elapsedRealtime()
-    val deadlineMillis = startedAtMillis + CONTROL_CODE_INLINE_PREPARATION_TIMEOUT_MILLIS
+    val deadlineMillis = SystemClock.elapsedRealtime() + CONTROL_CODE_INLINE_PREPARATION_TIMEOUT_MILLIS
     var viviLaunchAttempted = false
     var staleSurfaceActionAttempted = false
-    var detailProofRetryAttempted = false
-
     while (SystemClock.elapsedRealtime() < deadlineMillis) {
-      val hierarchy = controlCodeRequestFastInteractionHierarchy(
-        phases,
-        "control_code_inline_preparation_${if (staleSurfaceActionAttempted) "after_action" else "initial"}"
-      ).orEmpty()
-      val state = hierarchy
-        .takeIf(String::isNotBlank)
-        ?.let(TicketViviPageEnforcer::classifyForRecovery)
-        ?: TicketViviRecoveryState.UNKNOWN_VIVI
-
-      when (state) {
-        TicketViviRecoveryState.TICKET_DETAIL -> {
-          if (!TicketViviPageEnforcer.isTicketDetail(hierarchy)) {
-            if (detailProofRetryAttempted) {
-              recordTicketEvent("control_code_inline_preparation_failed", "reason=detail_hierarchy_not_proven")
-              return null
-            }
-            detailProofRetryAttempted = true
-            recordTicketEvent(
-              "control_code_inline_preparation_detail_proof_retry",
-              "reason=detail_hierarchy_not_proven"
-            )
-            delay(minOf(CONTROL_CODE_FAST_POLL_MILLIS, (deadlineMillis - SystemClock.elapsedRealtime()).coerceAtLeast(1L)))
-            continue
-          }
-          val visualProofed = verifyFreshTicketDetailVisualProof(
-            reason = "control_code_inline_preparation",
-            timeoutMillis = minOf(
-              TICKET_DETAIL_VISUAL_PROOF_TIMEOUT_MILLIS,
-              (deadlineMillis - SystemClock.elapsedRealtime()).coerceAtLeast(1L)
-            )
-          )
-          if (!visualProofed) {
-            recordTicketEvent("control_code_inline_preparation_failed", "reason=aztec_visual_not_proven")
-            return null
-          }
+      val observation = awaitStableTicketVisualActionObservation(
+        "control_code_inline_preparation",
+        minOf(TICKET_DETAIL_VISUAL_PROOF_TIMEOUT_MILLIS,
+          (deadlineMillis - SystemClock.elapsedRealtime()).coerceAtLeast(1L))
+      )
+      when (observation?.state) {
+        TicketVisualPhoneState.ACTIVATED_DETAIL,
+        TicketVisualPhoneState.UNACTIVATED_DETAIL -> {
           updateTicketSessionState(TICKET_SESSION_LIVE, "control_code_inline_ticket_detail_ready")
           cacheForegroundViolation(null)
           markControlCodeRequestPhase(phases, "request_ticket_detail_ready", requestStartedAtMillis)
-          return hierarchy
+          return "visual_ticket_detail"
         }
-        TicketViviRecoveryState.OUTSIDE_VIVI,
-        TicketViviRecoveryState.BLANK,
-        TicketViviRecoveryState.UNKNOWN_VIVI -> {
+        TicketVisualPhoneState.UNKNOWN -> {
           if (viviLaunchAttempted) {
-            recordTicketEvent("control_code_inline_preparation_failed", "reason=unrecognized_vivi_state:${state.name}")
+            recordTicketEvent("control_code_inline_preparation_failed", "reason=visual_state_unknown")
             return null
           }
           viviLaunchAttempted = true
           launchViviForWake("control_code_inline_preparation_launch")
           markControlCodeRequestPhase(phases, "request_vivi_launch", requestStartedAtMillis)
         }
-        TicketViviRecoveryState.TICKET_LIST_WITH_CARD,
-        TicketViviRecoveryState.CONTROL_CODE_POPUP,
-        TicketViviRecoveryState.CONTROL_CODE_RESULT -> {
+        TicketVisualPhoneState.TICKET_LIST,
+        TicketVisualPhoneState.BLOCKED -> {
           if (staleSurfaceActionAttempted) {
-            recordTicketEvent("control_code_inline_preparation_failed", "reason=stale_surface_persisted:${state.name}")
+            recordTicketEvent("control_code_inline_preparation_failed", "reason=stale_visual_surface_persisted")
             return null
           }
-          val action = when (state) {
-            TicketViviRecoveryState.TICKET_LIST_WITH_CARD ->
-              TicketViviPageEnforcer.ticketCardDetailActionForHierarchy(hierarchy)
-            TicketViviRecoveryState.CONTROL_CODE_POPUP,
-            TicketViviRecoveryState.CONTROL_CODE_RESULT ->
-              TicketViviPageEnforcer.controlCodeExitCloseActionForHierarchy(hierarchy)
-            else -> null
+          val bounds = if (observation.state == TicketVisualPhoneState.TICKET_LIST) {
+            observation.latestCard()?.bounds
+          } else {
+            observation.backBounds
           } ?: run {
-            recordTicketEvent("control_code_inline_preparation_failed", "reason=missing_detected_action:${state.name}")
+            recordTicketEvent("control_code_inline_preparation_failed", "reason=missing_visual_action")
             return null
           }
           staleSurfaceActionAttempted = true
-          recordTicketEvent(
-            "control_code_inline_preparation_action",
-            "state=${state.name} action=${action.reason} x=${action.x} y=${action.y} bounds=${action.bounds}"
-          )
-          val tap = runFastNonTouchInput(
-            "input tap ${action.x} ${action.y}",
-            "control_code_inline_preparation:${action.reason}",
-            postMillis = 0L
-          )
-          if (!tap.ok) {
-            recordTicketEvent("control_code_inline_preparation_failed", "reason=action_failed:${action.reason}")
+          if (!tapTicketVisualProbeBounds(bounds, "control_code_inline_preparation_visual_action")) {
+            recordTicketEvent("control_code_inline_preparation_failed", "reason=visual_action_failed")
             return null
           }
           markControlCodeRequestPhase(phases, "request_preparation_action_sent", requestStartedAtMillis)
         }
         else -> {
-          recordTicketEvent("control_code_inline_preparation_failed", "reason=unrecognized_state:${state.name}")
+          recordTicketEvent("control_code_inline_preparation_failed", "reason=unrecognized_visual_state")
           return null
         }
       }
@@ -9637,7 +10409,6 @@ class TicketStreamService : Service() {
     var requestPhases: MutableMap<String, Long>? = null
     var requestStartedAtMillis = 0L
     var keyboardClampLease: RequestScopedKeyboardClampLease? = null
-    var closeHierarchyPrefetch: Deferred<FastControlCodeCloseHierarchyPrefetch?>? = null
     claimControlCodeAutomationForRequest()
     try {
       val startedAtMillis = SystemClock.elapsedRealtime()
@@ -9706,7 +10477,6 @@ class TicketStreamService : Service() {
             value = delivery.value
             dirtyHierarchy = delivery.generatedHierarchy
             if (delivery.ok) {
-              closeHierarchyPrefetch = startControlCodeCleanupCloseHierarchyPrefetch(phases)
               val duration = (SystemClock.elapsedRealtime() - startedAtMillis).coerceAtLeast(0L)
               lastControlCodeRequestStatus = "succeeded"
               lastControlCodeRequestReason = "generated"
@@ -9741,8 +10511,7 @@ class TicketStreamService : Service() {
                 dirtyHierarchy,
                 cleanupReason,
                 phases,
-                startedAtMillis,
-                closeHierarchyPrefetch
+                startedAtMillis
               )
               val requestSucceeded = capture.ok && cleaned
               markControlCodeRequestPhase(phases, "cleanup_finished", startedAtMillis)
@@ -9802,8 +10571,7 @@ class TicketStreamService : Service() {
               dirtyHierarchy,
               "control_code_request_exception_return_raw",
               phases,
-              startedAtMillis,
-              closeHierarchyPrefetch
+              startedAtMillis
             )
           }.getOrDefault(false)
           sendControlCodeCleanup(
@@ -9828,7 +10596,6 @@ class TicketStreamService : Service() {
         )
       }
     } finally {
-      closeHierarchyPrefetch?.cancel()
       if (burstStarted) rootHardwareH264CaptureEngine.stopControlCodeRequestBurst("control_code_request_finally")
       withContext(NonCancellable) {
         keyboardClampLease?.release("control_code_request_finally")
@@ -10424,8 +11191,7 @@ class TicketStreamService : Service() {
   private suspend fun snapshotRigasSatiksmeUiAutomatorNodes(reason: String): List<PhoneAutomationVisibleNode> {
     val startedAt = SystemClock.elapsedRealtime()
     val result = inputRootExecutor.runScript(
-      TicketUiautomatorDump.command(
-        path = "/data/local/tmp/rs-direct-window.xml",
+      TicketUiautomatorDump.commandForRigasSatiksme(
         timeoutMillis = RIGAS_SATIKSME_DIRECT_UI_DUMP_TIMEOUT_MILLIS
       ),
       RIGAS_SATIKSME_DIRECT_UI_DUMP_TIMEOUT_MILLIS.milliseconds
@@ -10485,6 +11251,13 @@ class TicketStreamService : Service() {
   }
 
   private suspend fun fastVisibleHierarchy(expectedPackageName: String, reason: String): String {
+    if (expectedPackageName == TicketScreenConfig.VIVI_PACKAGE) {
+      recordTicketEvent(
+        "ticket_hierarchy_read_rejected",
+        "reason=$reason source=accessibility_visual_only"
+      )
+      return ""
+    }
     val startedAt = SystemClock.elapsedRealtime()
     val nodes = PhoneAutomationServiceBridge.snapshotVisibleNodes(expectedPackageName)
     val durationMs = SystemClock.elapsedRealtime() - startedAt
@@ -10496,19 +11269,11 @@ class TicketStreamService : Service() {
   }
 
   private suspend fun fastTicketRegistrationHierarchy(reason: String): String {
-    val startedAt = SystemClock.elapsedRealtime()
-    val nodes = PhoneAutomationServiceBridge.snapshotTicketRegistrationNodes(
-      TicketScreenConfig.VIVI_PACKAGE
+    recordTicketEvent(
+      "ticket_hierarchy_read_rejected",
+      "reason=$reason source=accessibility_visual_only"
     )
-    val durationMs = SystemClock.elapsedRealtime() - startedAt
-    if (nodes.isEmpty()) {
-      recordTicketEvent(
-        "fast_ticket_registration_hierarchy_empty",
-        "reason=$reason duration_ms=$durationMs"
-      )
-      return ""
-    }
-    return buildFastVisibleHierarchy(nodes, TicketScreenConfig.VIVI_PACKAGE, reason, durationMs)
+    return ""
   }
 
   private fun buildFastVisibleHierarchy(
@@ -10543,68 +11308,15 @@ class TicketStreamService : Service() {
   }
 
   private suspend fun observeAccessibilityViviState(reason: String): RootViviObservation {
-    val startedAtMillis = SystemClock.elapsedRealtime()
-    val hierarchy = fastTicketRegistrationHierarchy(reason).takeIf(String::isNotBlank)
-    if (hierarchy == null) {
-      val durationMillis = (SystemClock.elapsedRealtime() - startedAtMillis).coerceAtLeast(0L)
-      return RootViviObservation(
-        state = TicketViviRecoveryState.UNKNOWN_VIVI,
-        hierarchy = null,
-        durationMillis = durationMillis,
-        error = "accessibility_hierarchy_unavailable"
-      )
-    }
-    val state = TicketViviPageEnforcer.classifyForRecovery(hierarchy)
-    val durationMillis = (SystemClock.elapsedRealtime() - startedAtMillis).coerceAtLeast(0L)
-    viviStateMemory.record(
-      state = state,
-      ticketId = TicketViviPageEnforcer.ticketIdForHierarchy(hierarchy),
-      source = "accessibility",
-      reason = reason
-    )
-    recordRootReadiness("accessibility:$reason:${state.name}", durationMillis)
-    return RootViviObservation(state, hierarchy, durationMillis)
+    return observeRootViviState(reason = "accessibility_retired:$reason")
   }
 
   private suspend fun dumpVisibleHierarchyWithRoot(path: String, reason: String): String {
-    val result = runFastNonTouchWakeScript(
-      TicketUiautomatorDump.command(
-        path = path,
-        timeoutMillis = TICKET_ROOT_HIERARCHY_DUMP_TIMEOUT_MILLIS
-      ),
-      "root_visible_hierarchy_dump:$reason",
-      TICKET_ROOT_HIERARCHY_DUMP_TIMEOUT_MILLIS.milliseconds
-    )
     recordTicketEvent(
-      "root_visible_hierarchy_dumped",
-      "reason=$reason ok=${result.ok} duration_ms=${result.durationMs} stdout_len=${result.stdout.length} stderr_tail=${result.stderr.takeLast(120).replace('\n', ' ').replace('\r', ' ')}"
+      "ticket_hierarchy_read_rejected",
+      "reason=$reason path=${path.substringAfterLast('/')} source=visual_only"
     )
-    val hierarchy = if (result.stdout.isBlank()) {
-      val directFileHierarchy = runCatching {
-        java.io.File(path).takeIf { it.exists() && it.length() > 0L }?.readText().orEmpty()
-      }.getOrDefault("")
-      if (directFileHierarchy.isNotBlank()) {
-        recordTicketEvent(
-          "root_visible_hierarchy_file_read",
-          "reason=$reason mode=direct stdout_len=${directFileHierarchy.length}"
-        )
-        directFileHierarchy
-      } else {
-        val fileResult = runFastNonTouchWakeScript(
-          "/system/bin/cat $path 2>/dev/null || true",
-          "root_visible_hierarchy_file_read:$reason",
-          2_000.milliseconds
-        )
-        recordTicketEvent(
-          "root_visible_hierarchy_file_read",
-          "reason=$reason mode=root_cat ok=${fileResult.ok} duration_ms=${fileResult.durationMs} stdout_len=${fileResult.stdout.length}"
-        )
-        fileResult.stdout
-      }
-    } else {
-      result.stdout
-    }
-    return hierarchy.trim()
+    return ""
   }
 
   private fun classifyRigasSatiksmeMonthlyTicketHierarchy(hierarchy: String, cleanDigits: String): String {
@@ -10805,22 +11517,29 @@ class TicketStreamService : Service() {
     phases: MutableMap<String, Long>,
     requestStartedAtMillis: Long
   ): FastControlCodePopupTransaction? {
-    val hierarchy = ticketDetailHierarchy?.takeIf(String::isNotBlank)
-      ?: controlCodeRequestFastInteractionHierarchy(phases, "control_code_root_before_button").orEmpty()
-    if (
-      hierarchy.isBlank() ||
-      TicketViviPageEnforcer.classifyForRecovery(hierarchy) != TicketViviRecoveryState.TICKET_DETAIL ||
-      !TicketViviPageEnforcer.isTicketDetail(hierarchy)
-    ) {
-      recordInputGateDecision(allowed = false, reason = "control_code_button_hierarchy_unproved")
-      recordTicketEvent("control_code_request_fast_fail", "reason=button_hierarchy_unproved")
+    val visualDetail = awaitStableTicketVisualActionObservation(
+      "control_code_before_button",
+      TICKET_DETAIL_VISUAL_PROOF_TIMEOUT_MILLIS
+    )
+    if (visualDetail?.state !in setOf(
+        TicketVisualPhoneState.ACTIVATED_DETAIL,
+        TicketVisualPhoneState.UNACTIVATED_DETAIL
+      )) {
+      recordInputGateDecision(allowed = false, reason = "control_code_button_visual_unproved")
+      recordTicketEvent("control_code_request_fast_fail", "reason=button_visual_unproved")
       return null
     }
-    val action = TicketViviPageEnforcer.controlCodeButtonActionForHierarchy(hierarchy) ?: run {
-      recordInputGateDecision(allowed = false, reason = "control_code_button_bounds_unavailable")
-      recordTicketEvent("control_code_request_fast_fail", "reason=button_bounds_unavailable")
+    val detectedControlBounds = visualDetail?.controlCodeBounds ?: run {
+      recordInputGateDecision(allowed = false, reason = "control_code_button_bounds_unproved")
       return null
     }
+    val mappedControlBounds = ticketVisualProbeBoundsToDevice(detectedControlBounds)
+    val action = TicketViviPageAction(
+      x = (mappedControlBounds.left + mappedControlBounds.right) / 2,
+      y = (mappedControlBounds.top + mappedControlBounds.bottom) / 2,
+      reason = "control_code_visual_anchor",
+      bounds = "${mappedControlBounds.left},${mappedControlBounds.top},${mappedControlBounds.right},${mappedControlBounds.bottom}"
+    )
     recordInputGateDecision(allowed = true, reason = action.reason)
     markControlCodeTransition("control_code_request_open_popup_detected")
     val tap = measureInputPhase(phases, "first_tap_fast") {
@@ -10836,29 +11555,91 @@ class TicketStreamService : Service() {
     }
     markControlCodeRequestPhase(phases, "first_phone_tap", requestStartedAtMillis)
 
-    val attempts = CONTROL_CODE_FAST_INTERACTION_RETRY_COUNT + 1
-    for (attempt in 0 until attempts) {
-      val popupHierarchy = controlCodeRequestFastInteractionHierarchy(
-        phases,
-        "control_code_popup_after_button_${attempt + 1}"
-      ).orEmpty()
-      val surface = TicketViviPageEnforcer.controlCodePopupSurfaceForHierarchy(popupHierarchy)
-      if (surface != null) {
-        markOpenedControlCodePopupTransactionReady(
-          phases = phases,
-          requestStartedAtMillis = requestStartedAtMillis,
-          source = "fresh_accessibility_hierarchy",
-          eventReason = "control_code_popup_transaction_ready"
-        )
-        return controlCodePopupTransactionForSurface(surface, "fresh_accessibility_hierarchy")
+    val layoutProbe = awaitStableControlCodeSubmitLayout()
+    val layout = layoutProbe?.result
+    if (layout == TicketControlCodeVisualClassifier.CONTROL_POPUP_STATIC_READY ||
+      layout == TicketControlCodeVisualClassifier.CONTROL_POPUP_VALUE_READY
+    ) {
+      val transaction = visualControlCodePopupTransaction(layoutProbe) ?: run {
+        recordInputGateDecision(allowed = false, reason = "control_code_popup_geometry_unproved")
+        return null
       }
-      if (attempt + 1 < attempts) {
-        delay(CONTROL_CODE_FAST_POLL_MILLIS)
-      }
+      markOpenedControlCodePopupTransactionReady(
+        phases = phases,
+        requestStartedAtMillis = requestStartedAtMillis,
+        source = "rooted_visual_probe",
+        eventReason = "control_code_popup_transaction_ready"
+      )
+      return FastControlCodePopupTransaction(
+        open = action,
+        input = transaction.input,
+        submit = transaction.submit,
+        inputSource = "rooted_visual_probe",
+        submitSource = "rooted_visual_probe"
+      )
     }
     recordInputGateDecision(allowed = false, reason = "control_code_popup_bounds_unavailable")
     recordTicketEvent("control_code_request_fast_fail", "reason=popup_bounds_unavailable")
     return null
+  }
+
+  private suspend fun awaitStableControlCodeSubmitLayout(
+    requireGeometry: Boolean = true
+  ): TicketControlCodeVisualProbe? {
+    var previous: TicketControlCodeVisualProbe? = null
+    repeat(CONTROL_CODE_FAST_INTERACTION_RETRY_COUNT + 2) { attempt ->
+      val started = SystemClock.elapsedRealtime()
+      val probeId = rootHardwareH264CaptureEngine.requestControlCodeSubmitVisualProbe(
+        "control_code_popup_visual_${attempt + 1}"
+      ) ?: return@repeat
+      val current = waitForFreshControlCodeVisualProbe(
+        started,
+        probeId,
+        CONTROL_CODE_SUBMIT_VISUAL_PROBE_WAIT_MILLIS
+      )
+      val result = current?.result ?: TicketControlCodeVisualClassifier.UNKNOWN
+      val supportedResult = result in setOf(
+          TicketControlCodeVisualClassifier.CONTROL_POPUP_STATIC_READY,
+          TicketControlCodeVisualClassifier.CONTROL_POPUP_VALUE_READY,
+          TicketControlCodeVisualClassifier.CONTROL_POPUP_KEYBOARD_READY
+        )
+      val geometryAgrees = !requireGeometry || (
+        current?.inputBounds != null && current.submitBounds != null &&
+          previous?.inputBounds == current.inputBounds && previous?.submitBounds == current.submitBounds
+        )
+      if (previous != null && previous.probeId != probeId && result == previous.result &&
+        supportedResult && geometryAgrees
+      ) return current
+      previous = current
+      delay(CONTROL_CODE_FAST_POLL_MILLIS)
+    }
+    return null
+  }
+
+  private fun visualControlCodePopupTransaction(
+    probe: TicketControlCodeVisualProbe
+  ): FastControlCodePopupTransaction? {
+    val inputBounds = probe.inputBounds ?: return null
+    val submitBounds = probe.submitBounds ?: return null
+    val displayWidth = resources.displayMetrics.widthPixels.coerceAtLeast(1)
+    val displayHeight = resources.displayMetrics.heightPixels.coerceAtLeast(1)
+    val topCrop = TicketScreenConfig.TICKET_MEDIA_TOP_CROP_SOURCE_PIXELS
+      .coerceIn(0, (displayHeight - 1).coerceAtLeast(0))
+    val visibleHeight = (displayHeight - topCrop).coerceAtLeast(1)
+    fun action(bounds: TicketControlCodeVisualBounds, reason: String) = TicketViviPageAction(
+      x = ((bounds.left + bounds.right) / 2f /
+        TicketControlCodeVisualClassifier.SUBMIT_SAMPLE_WIDTH * displayWidth).roundToInt(),
+      y = (topCrop + (bounds.top + bounds.bottom) / 2f /
+        TicketControlCodeVisualClassifier.SUBMIT_SAMPLE_HEIGHT * visibleHeight).roundToInt(),
+      reason = reason,
+      bounds = "${bounds.left},${bounds.top},${bounds.right},${bounds.bottom}"
+    )
+    return FastControlCodePopupTransaction(
+      input = action(inputBounds, "control_code_visual_input"),
+      submit = action(submitBounds, "control_code_visual_submit"),
+      inputSource = "rooted_visual_probe",
+      submitSource = "rooted_visual_probe"
+    )
   }
 
   private fun markOpenedControlCodePopupTransactionReady(
@@ -11171,7 +11952,6 @@ class TicketStreamService : Service() {
     var popupRejectCount = 0L
     var lastObservedState = "not_run"
     var rawTicketVisualCount = 0L
-    var rawTicketRootConfirmationAttempted = false
     var submitRetryAttempted = false
     var popupRejectCountAfterRetry = 0L
     while (SystemClock.elapsedRealtime() < deadlineAtMillis) {
@@ -11212,40 +11992,6 @@ class TicketStreamService : Service() {
           visualProbe.result == "raw_ticket" -> {
             rawTicketVisualCount += 1L
             phases["control_code_visual_raw_ticket_state"] = SystemClock.elapsedRealtime() - startedAtMillis
-            if (!rawTicketRootConfirmationAttempted) {
-              rawTicketRootConfirmationAttempted = true
-              val hierarchy = controlCodeRequestRootHierarchy(
-                phases,
-                "wait_result_raw_ticket_root",
-                timeoutMillis = maxOf(rootDumpTimeoutMillis, CONTROL_CODE_RAW_TICKET_ROOT_CONFIRM_TIMEOUT_MILLIS)
-              ).orEmpty()
-              val state = if (hierarchy.isBlank()) {
-                TicketViviRecoveryState.UNKNOWN_VIVI
-              } else {
-                TicketViviPageEnforcer.classifyForRecovery(hierarchy)
-              }
-              recordTicketEvent(
-                "control_code_visual_raw_ticket_root_confirm",
-                "state=${state.name} hierarchy_len=${hierarchy.length}"
-              )
-              if (state == TicketViviRecoveryState.CONTROL_CODE_RESULT) {
-                val visualMarker = confirmGeneratedControlCodeResultForBrowser(
-                  value = "",
-                  hierarchy = hierarchy,
-                  phases = phases,
-                  requestStartedAtMillis = requestStartedAtMillis,
-                  waitStartedAtMillis = startedAtMillis,
-                  phase = "wait_result_phone_visual_generated_state",
-                  modeReason = "control_code_request_phone_visual_root_confirmed_after_submit",
-                  eventValue = "phone_visual_raw_ticket_root_confirmed_after_submit",
-                  resultProof = "phone_visual_root_confirmed"
-                ) ?: return ControlCodeResultWaitOutcome(
-                  failureReason = "control_code_generated_frame_watermark_unavailable"
-                )
-                phases["control_code_visual_popup_reject_count"] = popupRejectCount
-                return ControlCodeResultWaitOutcome(generated = visualMarker, failureReason = "")
-              }
-            }
             if (rawTicketVisualCount == CONTROL_CODE_RAW_TICKET_VISUAL_REJECT_LOG_COUNT) {
               phases["control_code_visual_raw_ticket_after_submit_rejected"] = SystemClock.elapsedRealtime() - startedAtMillis
               recordTicketEvent(
@@ -11281,24 +12027,21 @@ class TicketStreamService : Service() {
                   failureReason = "control_code_submit_retry_target_unproved"
                 )
               }
-              val retryHierarchy = controlCodeRequestRootHierarchy(
-                phases,
-                "control_code_submit_retry_root"
-              ).orEmpty()
-              val retrySurface = TicketViviPageEnforcer.controlCodePopupSurfaceForHierarchy(retryHierarchy)
-              if (retrySurface == null) {
+              val retryProbe = awaitStableControlCodeSubmitLayout()
+              val retryLayout = retryProbe?.result
+              val retryTransaction = retryProbe?.let(::visualControlCodePopupTransaction)
+              if (retryLayout !in setOf(
+                  TicketControlCodeVisualClassifier.CONTROL_POPUP_STATIC_READY,
+                  TicketControlCodeVisualClassifier.CONTROL_POPUP_VALUE_READY
+                ) || retryTransaction == null) {
                 recordTicketEvent(
                   "control_code_submit_retry_not_attempted",
-                  "fresh_popup_bounds_unavailable"
+                  "fresh_popup_visual_bounds_unavailable"
                 )
                 return ControlCodeResultWaitOutcome(
                   failureReason = "control_code_submit_retry_target_unproved"
                 )
               }
-              val retryTransaction = controlCodePopupTransactionForSurface(
-                retrySurface,
-                "fresh_root_submit_retry_value_visual"
-              )
               submitRetryAttempted = true
               phases["control_code_submit_retry_attempted"] = 1L
               recordTicketEvent(
@@ -11343,51 +12086,20 @@ class TicketStreamService : Service() {
       }
       delay(CONTROL_CODE_VISUAL_STATE_RETRY_MILLIS)
     }
-    val finalHierarchy = controlCodeRequestRootHierarchy(
-      phases,
-      "wait_generated_result_final_root",
-      timeoutMillis = maxOf(rootDumpTimeoutMillis, CONTROL_CODE_FAST_RESULT_FINAL_ROOT_DUMP_TIMEOUT_MILLIS)
-    ).orEmpty()
-    val finalState = if (finalHierarchy.isBlank()) {
-      TicketViviRecoveryState.UNKNOWN_VIVI
-    } else {
-      TicketViviPageEnforcer.classifyForRecovery(finalHierarchy)
-    }
-    recordTicketEvent(
-      "control_code_generated_state_final_root",
-      "state=${finalState.name} hierarchy_len=${finalHierarchy.length} last_visual=$lastObservedState"
-    )
-    if (finalState == TicketViviRecoveryState.CONTROL_CODE_RESULT) {
-      val rootMarker = confirmGeneratedControlCodeResultForBrowser(
-        value = "",
-        hierarchy = finalHierarchy,
-        phases = phases,
-        requestStartedAtMillis = requestStartedAtMillis,
-        waitStartedAtMillis = startedAtMillis,
-        phase = "wait_result_phone_root_generated_state",
-        modeReason = "control_code_request_phone_final_root_confirmed",
-        eventValue = "phone_final_root_confirmed_generated_after_submit",
-        resultProof = "phone_visual_root_confirmed"
-      ) ?: return ControlCodeResultWaitOutcome(
-        failureReason = "control_code_generated_frame_watermark_unavailable"
-      )
-      phases["control_code_visual_popup_reject_count"] = popupRejectCount
-      return ControlCodeResultWaitOutcome(generated = rootMarker, failureReason = "")
-    }
     phases["wait_result_phone_visual_generated_state"] = (SystemClock.elapsedRealtime() - startedAtMillis).coerceAtLeast(0L)
     phases["control_code_visual_popup_reject_count"] = popupRejectCount
-    val failureReason = when (finalState) {
-      TicketViviRecoveryState.CONTROL_CODE_POPUP -> "control_code_submit_still_open"
-      TicketViviRecoveryState.TICKET_DETAIL -> "control_code_not_generated"
+    val failureReason = when (lastObservedState) {
+      TicketControlCodeVisualClassifier.CONTROL_POPUP -> "control_code_submit_still_open"
+      TicketControlCodeVisualClassifier.RAW_TICKET -> "control_code_not_generated"
       else -> "control_code_generated_state_timeout"
     }
     recordTicketEvent(
       "control_code_generated_state_timeout",
-      "last_state=$lastObservedState final_state=${finalState.name} popup_rejects=$popupRejectCount digits=${submittedDigits.length} root_dump_timeout_ms=$rootDumpTimeoutMillis"
+      "last_state=$lastObservedState popup_rejects=$popupRejectCount digits=${submittedDigits.length} visual_only=true"
     )
     return ControlCodeResultWaitOutcome(
       failureReason = failureReason,
-      failureHierarchy = finalHierarchy
+      failureHierarchy = ""
     )
   }
 
@@ -11680,67 +12392,6 @@ class TicketStreamService : Service() {
       bytes[7] == 0x0A.toByte()
   }
 
-  private suspend fun controlCodeRequestRootHierarchy(
-    phases: MutableMap<String, Long>,
-    phase: String,
-    timeoutMillis: Long = CONTROL_CODE_FAST_ROOT_DUMP_TIMEOUT_MILLIS
-  ): String? {
-    return measureInputPhase(phases, phase) {
-      observeRootViviState(
-        reason = "control_code_request:$phase",
-        timeoutMillis = timeoutMillis
-      ).hierarchy
-    }
-  }
-
-  /**
-   * The accessibility service already owns the current rooted ViVi node tree.
-   * Use that tree for the preflight and popup interaction boundaries instead of
-   * starting a multi-second shell uiautomator dump. Root H.264 remains the
-   * independent visual proof for ticket detail and generated result.
-   */
-  private suspend fun controlCodeRequestFastInteractionHierarchy(
-    phases: MutableMap<String, Long>,
-    phase: String
-  ): String? {
-    return measureInputPhase(phases, phase) {
-      val hierarchy = fastVisibleHierarchy(
-        expectedPackageName = TicketScreenConfig.VIVI_PACKAGE,
-        reason = "control_code_request:$phase"
-      )
-      if (hierarchy.isBlank()) {
-        recordTicketEvent("control_code_fast_interaction_hierarchy_empty", "phase=$phase")
-        null
-      } else {
-        val popupSurface = TicketViviPageEnforcer.controlCodePopupSurfaceForHierarchy(hierarchy)
-        val normalizedHierarchy = hierarchy.lowercase()
-        recordTicketEvent(
-          "control_code_fast_interaction_hierarchy_observed",
-            "nodes=${Regex("<node\\b").findAll(hierarchy).count()} " +
-            "hierarchy_len=${hierarchy.length} " +
-            "popup_label_present=${normalizedHierarchy.contains("kontroles kod")} " +
-            "popup_edit_text_present=${normalizedHierarchy.contains("edittext")} " +
-            "popup_surface_proved=${popupSurface != null} " +
-            "popup_input_present=${TicketViviPageEnforcer.hasControlCodeInputForHierarchy(hierarchy)} " +
-            "popup_submit_present=${TicketViviPageEnforcer.controlCodeSubmitActionLooseForHierarchy(hierarchy) != null}"
-        )
-        hierarchy
-      }
-    }
-  }
-
-  private fun controlCodePopupTransactionForSurface(
-    surface: TicketViviControlCodePopupSurface,
-    source: String
-  ): FastControlCodePopupTransaction {
-    return FastControlCodePopupTransaction(
-      input = surface.input,
-      submit = surface.submit,
-      inputSource = "root_hierarchy:$source",
-      submitSource = "root_hierarchy:$source"
-    )
-  }
-
   private suspend fun healGeneratedControlCodeResultForRequest(
     generatedHierarchy: String,
     reason: String,
@@ -11748,61 +12399,52 @@ class TicketStreamService : Service() {
     requestStartedAtMillis: Long,
     freshFrameRequired: Boolean = true
   ): Boolean {
-    var hierarchy = generatedHierarchy
-    // CONTROL_CODE_GENERATED_HEAL_MAX_CLOSE_ATTEMPTS = 2 keeps request-time healing bounded.
     repeat(CONTROL_CODE_GENERATED_HEAL_MAX_CLOSE_ATTEMPTS) { attempt ->
-      if (hierarchy.isBlank()) {
-        recordInputGateDecision(allowed = false, reason = "phone_stuck_on_generated_code")
-        recordTicketEvent("control_code_generated_heal_failed", "hierarchy_unavailable")
-        return false
-      }
-      val state = TicketViviPageEnforcer.classifyForRecovery(hierarchy)
-      if (state == TicketViviRecoveryState.TICKET_DETAIL) {
+      val cleanState = waitForCleanTicketSurfaceFast(
+        reason = reason,
+        phases = phases,
+        requestStartedAtMillis = requestStartedAtMillis,
+        timeoutMillis = CONTROL_CODE_FAST_CLEANUP_VERIFY_TIMEOUT_MILLIS,
+        returnOnFreshGeneratedResult = true
+      )
+      if (cleanState == TicketViviRecoveryState.TICKET_DETAIL) {
         recordTicketEvent("control_code_generated_heal_ready", "already_ticket_detail")
         return true
       }
-      if (state != TicketViviRecoveryState.CONTROL_CODE_RESULT) {
+      if (cleanState != TicketViviRecoveryState.CONTROL_CODE_RESULT) {
         recordInputGateDecision(allowed = false, reason = "phone_stuck_on_generated_code")
-        recordTicketEvent("control_code_generated_heal_failed", "state=${state.name}")
+        recordTicketEvent("control_code_generated_heal_failed", "state=${cleanState?.name ?: "unknown"}")
         return false
       }
-      val action = TicketViviPageEnforcer.controlCodeExitCloseActionForHierarchy(hierarchy)
-        ?: run {
-          recordInputGateDecision(allowed = false, reason = "generated_result_badge_cross_unavailable")
-          recordTicketEvent("control_code_generated_heal_failed", "badge_cross_unavailable")
-          return false
-        }
       val closeStartedAtMillis = SystemClock.elapsedRealtime()
-      val closeSucceeded = sendFastGeneratedResultCloseTap(
-        action = action,
+      val cleanup = beginGeneratedControlCodeResultFastClose(
+        generatedHierarchy = CONTROL_CODE_MARKER_RESULT_HIERARCHY,
+        reason = reason,
         phases = phases,
-        requestStartedAtMillis = requestStartedAtMillis,
-        commandReason = "control_code_generated_heal_close_${attempt + 1}"
+        requestStartedAtMillis = requestStartedAtMillis
       )
-      if (!closeSucceeded) {
+      if (!cleanup.closeSucceeded) {
         recordInputGateDecision(allowed = false, reason = "phone_stuck_on_generated_code")
         recordTicketEvent("control_code_generated_heal_failed", "close_failed_${attempt + 1}")
         return false
       }
-      requestKeyFrame("control_code_generated_heal_close")
-      val cleanState = waitForCleanTicketSurfaceFast(
+      val afterClose = waitForCleanTicketSurfaceFast(
         reason = reason,
         phases = phases,
         requestStartedAtMillis = requestStartedAtMillis,
         timeoutMillis = CONTROL_CODE_FAST_CLEANUP_VERIFY_TIMEOUT_MILLIS
       )
-      if (cleanState == TicketViviRecoveryState.TICKET_DETAIL) {
+      if (afterClose == TicketViviRecoveryState.TICKET_DETAIL) {
         markControlCodeRequestPhase(phases, "phone_raw_recovered", requestStartedAtMillis)
         recordTicketEvent("control_code_generated_heal_ready", "closed_after_${attempt + 1}")
         return completeFastVerifiedTicketDetailControlExitCleanup(
           reason = reason,
-          closeAction = action.reason,
+          closeAction = cleanup.closeAction,
           startedAtMillis = closeStartedAtMillis,
           firstVerificationResult = "generated_heal_surface_clean",
           freshFrameRequested = freshFrameRequired
         )
       }
-      hierarchy = controlCodeRequestRootHierarchy(phases, "generated_heal_verify_${attempt + 1}").orEmpty()
     }
     recordInputGateDecision(allowed = false, reason = "phone_stuck_on_generated_code")
     recordTicketEvent("control_code_generated_heal_failed", "phone_stuck_on_generated_code")
@@ -11813,8 +12455,7 @@ class TicketStreamService : Service() {
     generatedHierarchy: String,
     reason: String,
     phases: MutableMap<String, Long>,
-    requestStartedAtMillis: Long,
-    closeHierarchyPrefetch: Deferred<FastControlCodeCloseHierarchyPrefetch?>? = null
+    requestStartedAtMillis: Long
   ): Boolean {
     val startedAtMillis = SystemClock.elapsedRealtime()
     if (generatedHierarchy == CONTROL_CODE_MARKER_RESULT_HIERARCHY) {
@@ -11822,8 +12463,7 @@ class TicketStreamService : Service() {
         generatedHierarchy = generatedHierarchy,
         reason = reason,
         phases = phases,
-        requestStartedAtMillis = requestStartedAtMillis,
-        closeHierarchyPrefetch = closeHierarchyPrefetch
+        requestStartedAtMillis = requestStartedAtMillis
       )
       return finishGeneratedControlCodeResultFastCleanup(
         cleanupStart = cleanupStart,
@@ -11845,95 +12485,31 @@ class TicketStreamService : Service() {
         startedAtMillis = startedAtMillis
       )?.let { return it }
     }
-    val hierarchy = TicketControlCodeCleanupHierarchyResolver.resolve(
-      initialHierarchy = generatedHierarchy,
-      maxFreshReads = CONTROL_CODE_CLEANUP_HIERARCHY_REINSPECT_MAX_READS,
-      isUsable = ::isActionableControlCodeExitHierarchy,
-      readFresh = { attempt ->
-        val freshHierarchy = controlExitHierarchy().orEmpty()
-        val state = freshHierarchy
-          .takeIf(String::isNotBlank)
-          ?.let(TicketViviPageEnforcer::classifyForRecovery)
-          ?: TicketViviRecoveryState.UNKNOWN_VIVI
-        recordTicketEvent(
-          "control_code_cleanup_hierarchy_reinspect",
-          "attempt=$attempt state=${state.name}"
-        )
-        freshHierarchy
-      },
-      waitBeforeRetry = {
-        delay(CONTROL_CODE_CLEANUP_HIERARCHY_REINSPECT_GAP_MILLIS)
-      }
+    val cleanState = waitForCleanTicketSurfaceFast(
+      reason = reason,
+      phases = phases,
+      requestStartedAtMillis = requestStartedAtMillis,
+      timeoutMillis = CONTROL_CODE_FAST_CLEANUP_VERIFY_TIMEOUT_MILLIS,
+      returnOnFreshGeneratedResult = true
     )
-    if (hierarchy.isBlank()) {
-      val cleanState = waitForCleanTicketSurfaceFast(
+    if (cleanState == TicketViviRecoveryState.TICKET_DETAIL) {
+      return completeFastVerifiedTicketDetailControlExitCleanup(reason, "none", startedAtMillis, "surface_clean")
+    }
+    if (cleanState == TicketViviRecoveryState.CONTROL_CODE_RESULT) {
+      val cleanupStart = beginGeneratedControlCodeResultFastClose(
+        generatedHierarchy = CONTROL_CODE_MARKER_RESULT_HIERARCHY,
         reason = reason,
         phases = phases,
-        requestStartedAtMillis = requestStartedAtMillis,
-        timeoutMillis = CONTROL_CODE_FAST_CLEANUP_VERIFY_TIMEOUT_MILLIS
+        requestStartedAtMillis = requestStartedAtMillis
       )
-      return if (cleanState == TicketViviRecoveryState.TICKET_DETAIL) {
-        completeFastVerifiedTicketDetailControlExitCleanup(reason, "none", startedAtMillis, "surface_clean")
-      } else {
-        false
-      }
-    }
-
-    return when (val state = TicketViviPageEnforcer.classifyForRecovery(hierarchy)) {
-      TicketViviRecoveryState.TICKET_DETAIL -> completeFastVerifiedTicketDetailControlExitCleanup(
+      return finishGeneratedControlCodeResultFastCleanup(
+        cleanupStart = cleanupStart,
         reason = reason,
-        closeAction = "none",
-        startedAtMillis = startedAtMillis,
-        firstVerificationResult = state.name
+        phases = phases,
+        requestStartedAtMillis = requestStartedAtMillis
       )
-      TicketViviRecoveryState.CONTROL_CODE_RESULT -> {
-        val cleanupStart = beginGeneratedControlCodeResultFastClose(
-          generatedHierarchy = hierarchy,
-          reason = reason,
-          phases = phases,
-          requestStartedAtMillis = requestStartedAtMillis
-        )
-        finishGeneratedControlCodeResultFastCleanup(
-          cleanupStart = cleanupStart,
-          reason = reason,
-          phases = phases,
-          requestStartedAtMillis = requestStartedAtMillis
-        )
-      }
-      TicketViviRecoveryState.CONTROL_CODE_POPUP -> {
-        rememberControlCodeSurface(TicketViviRecoveryState.CONTROL_CODE_POPUP)
-        val action = TicketViviPageEnforcer.controlCodeExitCloseActionForHierarchy(hierarchy)
-          ?: return false
-        val closeSucceeded = sendFastGeneratedResultCloseTap(
-          action = action,
-          phases = phases,
-          requestStartedAtMillis = requestStartedAtMillis,
-          commandReason = "control_code_return_raw_popup_close"
-        )
-        if (!closeSucceeded) {
-          return false
-        }
-        requestKeyFrame("control_code_return_raw_popup_close")
-        val cleanState = waitForCleanTicketSurfaceFast(
-          reason = reason,
-          phases = phases,
-          requestStartedAtMillis = requestStartedAtMillis,
-          timeoutMillis = CONTROL_CODE_FAST_CLEANUP_VERIFY_TIMEOUT_MILLIS
-        )
-        if (cleanState == TicketViviRecoveryState.TICKET_DETAIL) {
-          completeFastVerifiedTicketDetailControlExitCleanup(
-            reason = reason,
-            closeAction = action.reason,
-            startedAtMillis = startedAtMillis,
-            firstVerificationResult = "surface_clean",
-            detectedState = TicketViviRecoveryState.CONTROL_CODE_POPUP.name
-          )
-        } else {
-          false
-        }
-      }
-      else -> false
     }
+    return false
   }
 
   private suspend fun tryDismissOpenControlCodePopupAfterInputFailure(
@@ -11942,16 +12518,8 @@ class TicketStreamService : Service() {
     requestStartedAtMillis: Long,
     startedAtMillis: Long
   ): Boolean? {
-    val probeStartedAtMillis = SystemClock.elapsedRealtime()
-    val probeId = rootHardwareH264CaptureEngine.requestControlCodeSubmitVisualProbe(
-      "control_code_failed_entry_popup_probe"
-    ) ?: return null
-    val visualProbe = waitForFreshControlCodeVisualProbe(
-      visualProbeStartedAtMillis = probeStartedAtMillis,
-      expectedProbeId = probeId,
-      timeoutMillis = CONTROL_CODE_VISUAL_STATE_PROBE_WAIT_MILLIS
-    ) ?: return null
-    val popupProof = visualProbe.result in setOf(
+    val visualResult = awaitStableControlCodeSubmitLayout(requireGeometry = false)?.result
+    val popupProof = visualResult in setOf(
       TicketControlCodeVisualClassifier.CONTROL_POPUP_STATIC_READY,
       TicketControlCodeVisualClassifier.CONTROL_POPUP_VALUE_READY,
       TicketControlCodeVisualClassifier.CONTROL_POPUP_KEYBOARD_READY
@@ -11962,7 +12530,7 @@ class TicketStreamService : Service() {
     markControlCodeRequestPhase(phases, "failed_entry_popup_proved", requestStartedAtMillis)
     recordTicketEvent(
       "control_code_failed_entry_popup_proved",
-      "reason=$reason result=${visualProbe.result}"
+      "reason=$reason result=$visualResult"
     )
     val dismissed = measureInputPhase(phases, "failed_entry_popup_back") {
       runFastOneShotControlSurfaceCloseInput(
@@ -11997,55 +12565,11 @@ class TicketStreamService : Service() {
     )
   }
 
-  private fun isActionableControlCodeExitHierarchy(hierarchy: String): Boolean {
-    return TicketViviPageEnforcer.classifyForRecovery(hierarchy) in setOf(
-      TicketViviRecoveryState.TICKET_DETAIL,
-      TicketViviRecoveryState.CONTROL_CODE_RESULT,
-      TicketViviRecoveryState.CONTROL_CODE_POPUP
-    )
-  }
-
-  private fun startControlCodeCleanupCloseHierarchyPrefetch(
-    phases: MutableMap<String, Long>
-  ): Deferred<FastControlCodeCloseHierarchyPrefetch?> {
-    // Dispatch immediately so the rooted close-target read cannot block the
-    // caller before the browser starts its frozen-frame acknowledgement wait.
-    return serviceScope.async(Dispatchers.IO, CoroutineStart.DEFAULT) {
-      val hierarchy = try {
-        controlCodeRequestRootHierarchy(
-          phases,
-          "control_code_cleanup_close_target_prefetch"
-        ).orEmpty()
-      } catch (cancelled: CancellationException) {
-        throw cancelled
-      } catch (error: Throwable) {
-        recordTicketEvent(
-          "control_code_fast_cleanup_close_target_prefetch_failed",
-          safeErrorDetail(error)
-        )
-        ""
-      }
-      val state = hierarchy
-        .takeIf(String::isNotBlank)
-        ?.let(TicketViviPageEnforcer::classifyForRecovery)
-        ?: TicketViviRecoveryState.UNKNOWN_VIVI
-      recordTicketEvent(
-        "control_code_fast_cleanup_close_target_prefetched",
-        "state=${state.name} source=root_hierarchy before_browser_ack=true"
-      )
-      FastControlCodeCloseHierarchyPrefetch(
-        hierarchy = hierarchy,
-        completedAtMillis = SystemClock.elapsedRealtime()
-      )
-    }
-  }
-
   private suspend fun beginGeneratedControlCodeResultFastClose(
     generatedHierarchy: String,
     reason: String,
     phases: MutableMap<String, Long>,
-    requestStartedAtMillis: Long,
-    closeHierarchyPrefetch: Deferred<FastControlCodeCloseHierarchyPrefetch?>? = null
+    requestStartedAtMillis: Long
   ): FastControlCodeCleanupStart {
     val startedAtMillis = SystemClock.elapsedRealtime()
     markControlCodeRequestPhase(phases, "cleanup_started", requestStartedAtMillis)
@@ -12057,91 +12581,28 @@ class TicketStreamService : Service() {
       requestId = lastControlCodeRequestId.orEmpty()
     )
 
-    // The browser marker deliberately contains no phone bounds.  After the ACK,
-    // read the live rooted hierarchy and take the actual badge cross beside the
-    // generated code.  The ticket header close and synthesized coordinates are
-    // never valid cleanup targets.
-    var closeHierarchy = ""
-    var detectedState = TicketViviRecoveryState.UNKNOWN_VIVI
-    val prefetched = closeHierarchyPrefetch?.let { deferred ->
-      try {
-        deferred.await()
-      } catch (cancelled: CancellationException) {
-        throw cancelled
-      } catch (error: Throwable) {
-        recordTicketEvent(
-          "control_code_fast_cleanup_close_target_prefetch_failed",
-          safeErrorDetail(error)
-        )
-        null
-      }
-    }
-    if (prefetched != null) {
-      val ageMillis = (SystemClock.elapsedRealtime() - prefetched.completedAtMillis).coerceAtLeast(0L)
-      val prefetchedState = prefetched.hierarchy
-        .takeIf(String::isNotBlank)
-        ?.let(TicketViviPageEnforcer::classifyForRecovery)
-        ?: TicketViviRecoveryState.UNKNOWN_VIVI
-      if (
-        ageMillis <= CONTROL_CODE_CLEANUP_CLOSE_HIERARCHY_PREFETCH_MAX_AGE_MILLIS &&
-        prefetchedState == TicketViviRecoveryState.CONTROL_CODE_RESULT
-      ) {
-        closeHierarchy = prefetched.hierarchy
-        detectedState = prefetchedState
-        recordTicketEvent(
-          "control_code_fast_cleanup_close_target_reused",
-          "age_ms=$ageMillis state=${detectedState.name} source=pre_ack_root_hierarchy"
-        )
-      } else {
-        recordTicketEvent(
-          "control_code_fast_cleanup_close_target_prefetch_rejected",
-          "age_ms=$ageMillis state=${prefetchedState.name} max_age_ms=$CONTROL_CODE_CLEANUP_CLOSE_HIERARCHY_PREFETCH_MAX_AGE_MILLIS"
-        )
-      }
-    }
-    if (detectedState != TicketViviRecoveryState.CONTROL_CODE_RESULT) {
-      for (attempt in 1..CONTROL_CODE_CLEANUP_HIERARCHY_REINSPECT_MAX_READS) {
-        closeHierarchy = controlExitHierarchy().orEmpty()
-        detectedState = closeHierarchy
-          .takeIf(String::isNotBlank)
-          ?.let(TicketViviPageEnforcer::classifyForRecovery)
-          ?: TicketViviRecoveryState.UNKNOWN_VIVI
-        recordTicketEvent(
-          "control_code_fast_cleanup_close_target_refreshed",
-          "attempt=$attempt state=${detectedState.name} source=root_hierarchy generated_marker=${generatedHierarchy == CONTROL_CODE_MARKER_RESULT_HIERARCHY}"
-        )
-        if (detectedState == TicketViviRecoveryState.CONTROL_CODE_RESULT) {
-          break
-        }
-        if (attempt < CONTROL_CODE_CLEANUP_HIERARCHY_REINSPECT_MAX_READS) {
-          delay(CONTROL_CODE_CLEANUP_HIERARCHY_REINSPECT_GAP_MILLIS)
-        }
-      }
-    }
-    if (detectedState != TicketViviRecoveryState.CONTROL_CODE_RESULT) {
+    val closeProbe = awaitStableGeneratedControlCodeCloseProbe()
+    val closeBounds = closeProbe?.closeBounds
+    if (closeProbe?.result != TicketControlCodeVisualClassifier.GENERATED || closeBounds == null) {
       recordTicketEvent(
         "control_code_fast_cleanup_close_blocked_unproved",
-        "fresh_state=${detectedState.name}"
+        "fresh_state=${closeProbe?.result ?: "unknown"} source=rooted_visual_probe"
       )
       return FastControlCodeCleanupStart(
         startedAtMillis = startedAtMillis,
         closeAction = "none",
         action = null,
         closeSucceeded = false,
-        fallbackState = detectedState
+        fallbackState = TicketViviRecoveryState.UNKNOWN_VIVI
       )
     }
-    val action = TicketViviPageEnforcer.controlCodeExitCloseActionForHierarchy(closeHierarchy)
-      ?: run {
-        recordTicketEvent("control_code_fast_cleanup_close_blocked_unproved", "reason=badge_cross_unavailable")
-        return FastControlCodeCleanupStart(
-          startedAtMillis = startedAtMillis,
-          closeAction = "none",
-          action = null,
-          closeSucceeded = false,
-          fallbackState = TicketViviRecoveryState.CONTROL_CODE_RESULT
-        )
-      }
+    val mapped = controlCodeVisualBoundsToDevice(closeBounds)
+    val action = TicketViviPageAction(
+      x = (mapped.left + mapped.right) / 2,
+      y = (mapped.top + mapped.bottom) / 2,
+      reason = "control_code_generated_close_visual",
+      bounds = "${mapped.left},${mapped.top},${mapped.right},${mapped.bottom}"
+    )
     val closeSucceeded = sendFastGeneratedResultCloseTap(action, phases, requestStartedAtMillis, "control_code_fast_cleanup_close")
     if (closeSucceeded) {
       requestKeyFrame("control_code_fast_cleanup_close")
@@ -12154,6 +12615,42 @@ class TicketStreamService : Service() {
       action = action,
       closeSucceeded = closeSucceeded,
       fallbackState = if (closeSucceeded) null else TicketViviRecoveryState.CONTROL_CODE_RESULT
+    )
+  }
+
+  private suspend fun awaitStableGeneratedControlCodeCloseProbe(): TicketControlCodeVisualProbe? {
+    var previous: TicketControlCodeVisualProbe? = null
+    repeat(CONTROL_CODE_FAST_INTERACTION_RETRY_COUNT + 2) { attempt ->
+      val started = SystemClock.elapsedRealtime()
+      val probeId = rootHardwareH264CaptureEngine.requestControlCodeCleanupVisualProbe(
+        "control_code_generated_close_${attempt + 1}"
+      ) ?: return@repeat
+      val current = waitForFreshControlCodeVisualProbe(
+        started,
+        probeId,
+        CONTROL_CODE_VISUAL_STATE_PROBE_WAIT_MILLIS
+      )
+      if (current?.result == TicketControlCodeVisualClassifier.GENERATED && current.closeBounds != null &&
+        previous?.probeId != current.probeId && previous?.result == current.result &&
+        previous?.closeBounds == current.closeBounds
+      ) return current
+      previous = current
+      delay(CONTROL_CODE_FAST_POLL_MILLIS)
+    }
+    return null
+  }
+
+  private fun controlCodeVisualBoundsToDevice(bounds: TicketControlCodeVisualBounds): TicketViviGraphicBounds {
+    val displayWidth = resources.displayMetrics.widthPixels.coerceAtLeast(1)
+    val displayHeight = resources.displayMetrics.heightPixels.coerceAtLeast(1)
+    val topCrop = TicketScreenConfig.TICKET_MEDIA_TOP_CROP_SOURCE_PIXELS
+      .coerceIn(0, (displayHeight - 1).coerceAtLeast(0))
+    val visibleHeight = (displayHeight - topCrop).coerceAtLeast(1)
+    return TicketViviGraphicBounds(
+      left = (bounds.left / TicketControlCodeVisualClassifier.SAMPLE_WIDTH.toFloat() * displayWidth).roundToInt(),
+      top = (topCrop + bounds.top / TicketControlCodeVisualClassifier.SAMPLE_HEIGHT.toFloat() * visibleHeight).roundToInt(),
+      right = (bounds.right / TicketControlCodeVisualClassifier.SAMPLE_WIDTH.toFloat() * displayWidth).roundToInt(),
+      bottom = (topCrop + bounds.bottom / TicketControlCodeVisualClassifier.SAMPLE_HEIGHT.toFloat() * visibleHeight).roundToInt()
     )
   }
 
@@ -12247,23 +12744,6 @@ class TicketStreamService : Service() {
     timeoutMillis: Long,
     returnOnFreshGeneratedResult: Boolean = false
   ): TicketViviRecoveryState? {
-    val finalHierarchyPrefetch = serviceScope.async(Dispatchers.IO, CoroutineStart.UNDISPATCHED) {
-      try {
-        controlCodeRequestRootHierarchy(
-          phases,
-          "control_code_cleanup_final_ticket_detail_prefetch"
-        ).orEmpty()
-      } catch (cancelled: CancellationException) {
-        throw cancelled
-      } catch (error: Throwable) {
-        recordTicketEvent(
-          "control_code_fast_cleanup_final_detail_prefetch_failed",
-          safeErrorDetail(error)
-        )
-        ""
-      }
-    }
-    try {
       val startedAtMillis = SystemClock.elapsedRealtime()
       val deadlineMillis = startedAtMillis + timeoutMillis.coerceAtLeast(CONTROL_CODE_FAST_CLEANUP_POLL_MILLIS)
       var lastState: TicketViviRecoveryState? = null
@@ -12304,34 +12784,6 @@ class TicketStreamService : Service() {
       lastState = state
       if (state == TicketViviRecoveryState.TICKET_DETAIL) {
         if (rawTicketConfirmed) {
-          val prefetchedHierarchy = finalHierarchyPrefetch.await()
-          val finalHierarchy = if (
-            prefetchedHierarchy.isNotBlank() &&
-            TicketViviPageEnforcer.classifyForRecovery(prefetchedHierarchy) == TicketViviRecoveryState.TICKET_DETAIL &&
-            TicketViviPageEnforcer.isTicketDetail(prefetchedHierarchy)
-          ) {
-            recordTicketEvent(
-              "control_code_fast_cleanup_final_detail_reused",
-              "source=parallel_root_hierarchy"
-            )
-            prefetchedHierarchy
-          } else {
-            controlCodeRequestRootHierarchy(
-              phases,
-              "control_code_cleanup_final_ticket_detail"
-            ).orEmpty()
-          }
-          val hierarchyProved = finalHierarchy.isNotBlank() &&
-            TicketViviPageEnforcer.classifyForRecovery(finalHierarchy) == TicketViviRecoveryState.TICKET_DETAIL &&
-            TicketViviPageEnforcer.isTicketDetail(finalHierarchy)
-          if (!hierarchyProved) {
-            recordTicketEvent(
-              "control_code_fast_cleanup_final_detail_rejected",
-              "reason=hierarchy_not_ticket_detail state=${finalHierarchy.takeIf(String::isNotBlank)?.let(TicketViviPageEnforcer::classifyForRecovery)?.name ?: "unknown"}"
-            )
-            lastState = TicketViviRecoveryState.UNKNOWN_VIVI
-            continue
-          }
           val durationMillis = (SystemClock.elapsedRealtime() - startedAtMillis).coerceAtLeast(0L)
           phases["cleanup_visual_verify"] = durationMillis
           markControlCodeRequestPhase(phases, "cleanup_clean_surface", requestStartedAtMillis)
@@ -12375,9 +12827,6 @@ class TicketStreamService : Service() {
       "reason=$reason state=${lastState?.name ?: "unavailable"} duration_ms=$durationMillis"
     )
       return if (lastState == TicketViviRecoveryState.TICKET_DETAIL) null else lastState
-    } finally {
-      finalHierarchyPrefetch.cancel()
-    }
   }
 
   private suspend fun completeFastVerifiedTicketDetailControlExitCleanup(
@@ -14103,6 +14552,16 @@ class TicketStreamService : Service() {
     private const val NON_TOUCH_INPUT_SUPPRESSION_MILLIS = 4_000L
     private const val TICKET_SLIDER_ACCESSIBILITY_RECONNECT_TIMEOUT_MILLIS = 5_000L
     private const val TICKET_SLIDER_GESTURE_TIMEOUT_MILLIS = 1_500L
+    private const val TICKET_ACTION_V3_SAMPLE_WIDTH = 192
+    private const val TICKET_ACTION_V3_SAMPLE_HEIGHT = 288
+    private const val TICKET_ACTION_V3_VISUAL_TIMEOUT_MILLIS = 5_000L
+    private const val TICKET_ACTION_V3_ACTIVATION_PROOF_TIMEOUT_MILLIS = 16_000L
+    private const val TICKET_ACTION_V3_PROBE_WAIT_MILLIS = 2_500L
+    private const val TICKET_ACTION_V3_PROBE_GAP_MILLIS = 90L
+    private const val TICKET_ACTION_V3_MAX_NAVIGATION_MUTATIONS = 4
+    private const val TICKET_ACTION_V3_SWITCH_WINDOW_MILLIS = 15 * 60_000L
+    private const val TICKET_ACTION_V3_SWITCH_PREFERENCES = "ticket_action_v3_switch"
+    private const val TICKET_ACTION_V3_JOURNAL_PREFERENCES = "ticket_action_v3_journal"
     private const val TICKET_SLIDER_COMPLETION_DURATION_MILLIS = 800L
     // ViVi commits the registration before its Flutter accessibility tree finishes replacing
     // the slider with the activated status/countdown. A rooted hierarchy read on the production
@@ -14151,8 +14610,6 @@ class TicketStreamService : Service() {
     private const val CONTROL_CODE_FAST_PANEL_SLEEP_CLAMP_POST_MILLIS = 0L
     private const val CONTROL_CODE_FAST_CLOSE_COMMAND_TIMEOUT_MILLIS = 2_000L
     private const val CONTROL_CODE_KEYBOARD_CLAMP_COMMAND_TIMEOUT_MILLIS = 2_500L
-    private const val CONTROL_CODE_CLEANUP_HIERARCHY_REINSPECT_MAX_READS = 2
-    private const val CONTROL_CODE_CLEANUP_HIERARCHY_REINSPECT_GAP_MILLIS = 90L
     private const val NON_TOUCH_PANEL_SLEEP_CLAMP_POST_MILLIS = 2_500L
     private const val STARTUP_CLIENT_DISCONNECT_GRACE_MILLIS = 5_000L
     private const val CLIENT_DISCONNECT_IDLE_GRACE_MILLIS = 90_000L
@@ -14250,8 +14707,6 @@ class TicketStreamService : Service() {
   private const val CONTROL_CODE_FAST_CLEANUP_POLL_MILLIS = 75L
   private const val CONTROL_CODE_FAST_CLEANUP_RAW_VISUAL_PROOF_COUNT = 2
     private const val CONTROL_CODE_FAST_CLEANUP_VISUAL_SAMPLE_GAP_MILLIS = 200L
-    private const val CONTROL_CODE_FAST_CLEANUP_ROOT_DUMP_TIMEOUT_MILLIS = 1_000L
-    private const val CONTROL_CODE_CLEANUP_CLOSE_HIERARCHY_PREFETCH_MAX_AGE_MILLIS = 3_500L
     private const val CONTROL_CODE_GENERATED_HEAL_MAX_CLOSE_ATTEMPTS = 2
     private const val TICKET_HIERARCHY_DEFAULT_TIMEOUT_MILLIS = 3_000L
     private const val CONTROL_EXIT_ROOT_DUMP_TIMEOUT_MILLIS = 8_000L
@@ -14261,10 +14716,6 @@ class TicketStreamService : Service() {
     private const val CACHED_FOREGROUND_MAX_AGE_MILLIS = 2_000L
     private const val FOREGROUND_RECOVERY_CONFIRMATION_COUNT = 2
     private const val FOREGROUND_RECOVERY_COOLDOWN_MILLIS = 6_000L
-    private const val VIVI_CONTROL_CODE_MIN_X_FRACTION = 0.117f
-    private const val VIVI_CONTROL_CODE_MAX_X_FRACTION = 0.289f
-    private const val VIVI_CONTROL_CODE_MIN_Y_FRACTION = 0.095f
-    private const val VIVI_CONTROL_CODE_MAX_Y_FRACTION = 0.125f
     private const val DIM_DISPLAY_PERCENT = 1.0f
     private const val MAX_DISPLAY_PERCENT = 99.0f
     private const val DIM_LEGACY_BRIGHTNESS_VALUE = 1

@@ -1,0 +1,328 @@
+package lv.jolkins.pixelorchestrator.app.ticket
+
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonPrimitive
+
+internal enum class TicketVisualActionTarget(val wireName: String, val activatesTicket: Boolean = false) {
+  OPEN_LATEST_UNACTIVATED("open_latest_unactivated"),
+  OPEN_LATEST_AND_REGISTER("open_latest_and_register", activatesTicket = true),
+  REGISTER_CURRENT("register_current", activatesTicket = true),
+  SHOW_RECENT_ACTIVATED("show_recent_activated"),
+  RETURN_TO_LATEST_UNACTIVATED("return_to_latest_unactivated"),
+  REDETECT_LATEST("redetect_latest");
+
+  companion object {
+    fun fromWireName(value: String): TicketVisualActionTarget? = entries.firstOrNull {
+      it.wireName == value.trim().lowercase()
+    }
+  }
+}
+
+internal enum class TicketVisualActionView(val wireName: String) {
+  LATEST_UNACTIVATED("latest_unactivated"),
+  RECENT_ACTIVATED("recent_activated"),
+  ACTIVATED_CURRENT("activated_current"),
+  UNKNOWN("unknown")
+}
+
+internal data class TicketVisualActionRequest(
+  val actionId: String,
+  val target: TicketVisualActionTarget,
+  val source: String,
+  val reason: String,
+  val attemptId: String,
+  val expectedInteractionRevision: String,
+  val scheduleId: String
+)
+
+internal data class TicketVisualActionSnapshot(
+  val actionId: String = "",
+  val target: String = "",
+  val status: String = "idle",
+  val phase: String = "idle",
+  val currentView: TicketVisualActionView = TicketVisualActionView.UNKNOWN,
+  val switchAvailable: Boolean = false,
+  val switchExpiresAt: String = "",
+  val streamEpoch: Long = 0L,
+  val frameSequence: Long = 0L,
+  val reason: String = "",
+  val completedAt: String = "",
+  val interactionRevision: String = "",
+  val activationRevision: String = "",
+  val activationAttemptId: String = "",
+  val terminal: Boolean = false,
+  val ok: Boolean = false
+)
+
+internal data class TicketVisualSwitchAnchors(
+  val recentActivatedAnchor: String = "",
+  val recentActivatedAtMillis: Long = 0L,
+  val latestUnactivatedAnchor: String = "",
+  val latestUnactivatedAtMillis: Long = 0L
+) {
+  fun switchAvailable(nowMillis: Long, windowMillis: Long): Boolean =
+    recentActivatedAnchor.isNotBlank() &&
+      latestUnactivatedAnchor.isNotBlank() &&
+      recentActivatedAnchor != latestUnactivatedAnchor &&
+      latestUnactivatedAtMillis > recentActivatedAtMillis &&
+      nowMillis - recentActivatedAtMillis in 0..windowMillis
+
+  fun expiresAtMillis(windowMillis: Long): Long = if (recentActivatedAtMillis > 0L) {
+    recentActivatedAtMillis + windowMillis
+  } else {
+    0L
+  }
+}
+
+internal data class TicketVisualActionJournalState(
+  val actionId: String = "",
+  val target: String = "",
+  val phase: String = "",
+  val intendedAnchor: String = "",
+  val terminalStatus: String = "",
+  val terminalReason: String = "",
+  val terminalView: String = "",
+  val interactionRevision: String = "",
+  val activationRevision: String = "",
+  val activationAttemptId: String = "",
+  val completedAt: String = "",
+  val terminalOk: Boolean = false,
+  val switchAvailable: Boolean = false,
+  val switchExpiresAt: String = ""
+) {
+  val navigationDispatchUncertain: Boolean
+    get() = actionId.isNotBlank() && phase == "navigation_dispatched"
+
+  val hasRetainedTerminal: Boolean
+    get() = actionId.isNotBlank() && phase == "terminal" && terminalStatus.isNotBlank()
+}
+
+internal fun retainedTicketVisualTerminalSnapshot(
+  journal: TicketVisualActionJournalState,
+  request: TicketVisualActionRequest,
+  streamEpoch: Long,
+  frameSequence: Long
+): TicketVisualActionSnapshot? {
+  if (!journal.hasRetainedTerminal || journal.actionId != request.actionId ||
+    journal.target != request.target.wireName
+  ) return null
+  return TicketVisualActionSnapshot(
+    actionId = journal.actionId,
+    target = journal.target,
+    status = journal.terminalStatus,
+    phase = if (journal.terminalOk) "complete" else journal.terminalStatus,
+    currentView = TicketVisualActionView.entries.firstOrNull {
+      it.wireName == journal.terminalView
+    } ?: TicketVisualActionView.UNKNOWN,
+    streamEpoch = streamEpoch,
+    frameSequence = frameSequence,
+    switchAvailable = journal.switchAvailable,
+    switchExpiresAt = journal.switchExpiresAt,
+    reason = journal.terminalReason,
+    completedAt = journal.completedAt,
+    interactionRevision = journal.interactionRevision,
+    activationRevision = journal.activationRevision,
+    activationAttemptId = journal.activationAttemptId,
+    terminal = true,
+    ok = journal.terminalOk
+  )
+}
+
+internal fun ticketVisualJournalReconciled(
+  journal: TicketVisualActionJournalState,
+  request: TicketVisualActionRequest,
+  observation: TicketVisualActionObservation
+): Boolean {
+  if (!journal.navigationDispatchUncertain || journal.actionId != request.actionId ||
+    journal.target != request.target.wireName || journal.intendedAnchor.isBlank()
+  ) return false
+  val expectedState = when (request.target) {
+    TicketVisualActionTarget.SHOW_RECENT_ACTIVATED -> TicketVisualPhoneState.ACTIVATED_DETAIL
+    TicketVisualActionTarget.OPEN_LATEST_UNACTIVATED,
+    TicketVisualActionTarget.OPEN_LATEST_AND_REGISTER,
+    TicketVisualActionTarget.RETURN_TO_LATEST_UNACTIVATED -> TicketVisualPhoneState.UNACTIVATED_DETAIL
+    else -> return false
+  }
+  return observation.state == expectedState && observation.currentAnchor == journal.intendedAnchor
+}
+
+internal fun parseTicketVisualActionRequest(payload: JsonObject): TicketVisualActionRequest? {
+  val version = payload["version"]?.jsonPrimitive?.intOrNull ?: return null
+  if (version != 3) return null
+  val actionId = payload.string("actionId").trim()
+  val target = TicketVisualActionTarget.fromWireName(payload.string("target")) ?: return null
+  val attemptId = payload.string("attemptId").trim()
+  val expectedRevision = payload.string("expectedInteractionRevision").trim()
+  if (actionId.isBlank() || actionId.length > 128) return null
+  if (target.activatesTicket && attemptId != actionId) return null
+  if (target == TicketVisualActionTarget.REGISTER_CURRENT && expectedRevision.isBlank()) return null
+  return TicketVisualActionRequest(
+    actionId = actionId,
+    target = target,
+    source = payload.string("source").take(64),
+    reason = payload.string("reason").take(160),
+    attemptId = attemptId,
+    expectedInteractionRevision = expectedRevision.take(128),
+    scheduleId = payload.string("scheduleId").take(128)
+  )
+}
+
+private fun JsonObject.string(key: String): String =
+  this[key]?.jsonPrimitive?.contentOrNull.orEmpty()
+
+internal data class TicketVisualProbeBounds(
+  val left: Int,
+  val top: Int,
+  val right: Int,
+  val bottom: Int
+) {
+  val width: Int get() = (right - left).coerceAtLeast(0)
+  val height: Int get() = (bottom - top).coerceAtLeast(0)
+  val centerX: Int get() = (left + right) / 2
+  val centerY: Int get() = (top + bottom) / 2
+}
+
+internal data class TicketVisualCardAnchor(
+  val anchor: String,
+  val bounds: TicketVisualProbeBounds,
+  val registrationBounds: TicketVisualProbeBounds? = null,
+  val latest: Boolean = false
+)
+
+internal enum class TicketVisualPhoneState(val wireName: String) {
+  ACTIVATED_DETAIL("activated_detail"),
+  UNACTIVATED_DETAIL("unactivated_detail"),
+  TICKET_LIST("ticket_list"),
+  LOGIN_REQUIRED("login_required"),
+  BLOCKED("blocked"),
+  UNKNOWN("unknown");
+
+  companion object {
+    fun fromWireName(value: String): TicketVisualPhoneState = entries.firstOrNull {
+      it.wireName == value
+    } ?: UNKNOWN
+  }
+}
+
+internal data class TicketVisualActionObservation(
+  val probeId: Long,
+  val state: TicketVisualPhoneState,
+  val currentAnchor: String = "",
+  val sliderBounds: TicketVisualProbeBounds? = null,
+  val controlCodeBounds: TicketVisualProbeBounds? = null,
+  val backBounds: TicketVisualProbeBounds? = null,
+  val cards: List<TicketVisualCardAnchor> = emptyList(),
+  val atMillis: Long = 0L
+) {
+  fun cardFor(target: TicketVisualActionTarget, anchors: TicketVisualSwitchAnchors): TicketVisualCardAnchor? {
+    val anchor = when (target) {
+      TicketVisualActionTarget.SHOW_RECENT_ACTIVATED -> anchors.recentActivatedAnchor
+      TicketVisualActionTarget.RETURN_TO_LATEST_UNACTIVATED -> anchors.latestUnactivatedAnchor
+      else -> ""
+    }
+    return if (anchor.isNotBlank()) cards.singleOrNull { it.anchor == anchor } else null
+  }
+
+  fun latestCard(): TicketVisualCardAnchor? = cards.singleOrNull { it.latest }
+  fun latestRegistrationCard(): TicketVisualCardAnchor? = cards.singleOrNull {
+    it.latest && it.registrationBounds != null
+  }
+}
+
+internal fun ticketVisualObservationsAgree(
+  first: TicketVisualActionObservation,
+  second: TicketVisualActionObservation,
+  geometryTolerance: Int = 3
+): Boolean {
+  if (first.state != second.state) return false
+  val anchorsAgree = first.currentAnchor == second.currentAnchor ||
+    (first.state in setOf(
+      TicketVisualPhoneState.UNACTIVATED_DETAIL,
+      TicketVisualPhoneState.ACTIVATED_DETAIL
+    ) && (first.currentAnchor.isBlank() || second.currentAnchor.isBlank()))
+  if (!anchorsAgree) return false
+  if (!boundsAgree(first.sliderBounds, second.sliderBounds, geometryTolerance) ||
+    !boundsAgree(first.controlCodeBounds, second.controlCodeBounds, geometryTolerance) ||
+    !boundsAgree(first.backBounds, second.backBounds, geometryTolerance)
+  ) return false
+  val firstCards = first.cards.sortedWith(compareBy<TicketVisualCardAnchor> { it.anchor }
+    .thenBy { it.bounds.top })
+  val secondCards = second.cards.sortedWith(compareBy<TicketVisualCardAnchor> { it.anchor }
+    .thenBy { it.bounds.top })
+  if (firstCards.size != secondCards.size) return false
+  return firstCards.zip(secondCards).all { (left, right) ->
+    left.anchor == right.anchor && left.latest == right.latest &&
+      boundsAgree(left.bounds, right.bounds, geometryTolerance) &&
+      boundsAgree(left.registrationBounds, right.registrationBounds, geometryTolerance)
+  }
+}
+
+private fun boundsAgree(
+  first: TicketVisualProbeBounds?,
+  second: TicketVisualProbeBounds?,
+  tolerance: Int
+): Boolean {
+  if (first == null || second == null) return first == second
+  return kotlin.math.abs(first.left - second.left) <= tolerance &&
+    kotlin.math.abs(first.top - second.top) <= tolerance &&
+    kotlin.math.abs(first.right - second.right) <= tolerance &&
+    kotlin.math.abs(first.bottom - second.bottom) <= tolerance
+}
+
+internal fun ticketVisualResultView(
+  target: TicketVisualActionTarget,
+  finalState: TicketVisualPhoneState
+): TicketVisualActionView = when {
+  finalState == TicketVisualPhoneState.UNACTIVATED_DETAIL -> TicketVisualActionView.LATEST_UNACTIVATED
+  target == TicketVisualActionTarget.SHOW_RECENT_ACTIVATED &&
+    finalState == TicketVisualPhoneState.ACTIVATED_DETAIL -> TicketVisualActionView.RECENT_ACTIVATED
+  finalState == TicketVisualPhoneState.ACTIVATED_DETAIL -> TicketVisualActionView.ACTIVATED_CURRENT
+  else -> TicketVisualActionView.UNKNOWN
+}
+
+internal fun ticketRegistrationProofMatchesVisualAnchor(
+  proof: TicketRegistrationProof,
+  visualAnchor: String
+): Boolean = proof.ticketAnchor.isNotBlank() && proof.ticketAnchor == visualAnchor
+
+internal fun ticketRegistrationProofMatchesVisualDetail(
+  proof: TicketRegistrationProof,
+  visualAnchor: String
+): Boolean {
+  if (proof.ticketAnchor.isBlank()) return false
+  if (visualAnchor.isBlank()) return true
+  return proof.detailAnchor.ifBlank { proof.ticketAnchor } == visualAnchor
+}
+
+/**
+ * A stable ticket-list observation proves the exact card and its tap bounds. Once that single
+ * tap produces the expected typed detail view, keep the card's opaque identity as the cross-view
+ * identity while retaining the independently recognized detail identity in the registration proof.
+ */
+internal fun ticketVisualObservationAfterCardSelection(
+  observation: TicketVisualActionObservation,
+  selectedAnchor: String
+): TicketVisualActionObservation = if (
+  selectedAnchor.isNotBlank() && observation.state in setOf(
+    TicketVisualPhoneState.UNACTIVATED_DETAIL,
+    TicketVisualPhoneState.ACTIVATED_DETAIL
+  )
+) {
+  observation.copy(currentAnchor = selectedAnchor)
+} else {
+  observation
+}
+
+internal fun ticketVisualTerminalIntendedAnchor(
+  prior: TicketVisualActionJournalState,
+  observation: TicketVisualActionObservation?
+): String = prior.intendedAnchor.ifBlank { observation?.currentAnchor.orEmpty() }
+
+internal fun ticketVisualCheckpointMatchesActivatedAnchor(
+  observation: TicketVisualActionObservation,
+  anchors: TicketVisualSwitchAnchors
+): Boolean = observation.state == TicketVisualPhoneState.ACTIVATED_DETAIL &&
+  observation.currentAnchor.isNotBlank() &&
+  observation.currentAnchor == anchors.recentActivatedAnchor

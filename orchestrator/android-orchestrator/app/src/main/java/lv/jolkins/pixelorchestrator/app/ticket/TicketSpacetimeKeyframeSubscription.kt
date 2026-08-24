@@ -78,6 +78,161 @@ internal data class TicketSpacetimeKeyframeDispatchOutcome(
 )
 
 /**
+ * Shared warm-subscription/poll handoff. Terminal results survive acknowledgement as bounded
+ * tombstones, so an already-fetched pending row can be acknowledged again without re-entering the
+ * phone handler. Running results are consumed once so polling can advance the same state machine.
+ * Active entries are never evicted; only acknowledged tombstones are TTL/capacity pruned.
+ */
+internal class TicketSpacetimeSubscribedCommandLedger(
+  private val acknowledgedCapacity: Int = SUBSCRIBED_COMMAND_ACK_TOMBSTONE_CAPACITY,
+  private val acknowledgedTtlMillis: Long = SUBSCRIBED_COMMAND_ACK_TOMBSTONE_TTL_MILLIS,
+  private val nowMillis: () -> Long = { System.nanoTime() / 1_000_000L }
+) {
+  private val results = linkedMapOf<String, TicketSpacetimeCommandResult>()
+  private val owned = linkedSetOf<String>()
+  private val acknowledgedAtMillis = linkedMapOf<String, Long>()
+
+  init {
+    require(acknowledgedCapacity > 0)
+    require(acknowledgedTtlMillis > 0L)
+  }
+
+  @Synchronized fun record(commandId: String, result: TicketSpacetimeCommandResult) {
+    require(commandId.isNotBlank())
+    pruneAcknowledged(nowMillis())
+    owned.add(commandId)
+    results[commandId] = result
+    acknowledgedAtMillis.remove(commandId)
+  }
+
+  @Synchronized fun hasResult(commandId: String): Boolean {
+    pruneAcknowledged(nowMillis())
+    return results.containsKey(commandId)
+  }
+
+  @Synchronized fun owns(commandId: String): Boolean {
+    pruneAcknowledged(nowMillis())
+    return owned.contains(commandId)
+  }
+
+  @Synchronized fun claim(commandId: String): Boolean {
+    require(commandId.isNotBlank())
+    pruneAcknowledged(nowMillis())
+    return owned.add(commandId)
+  }
+
+  @Synchronized fun release(commandId: String) {
+    results.remove(commandId)
+    owned.remove(commandId)
+    acknowledgedAtMillis.remove(commandId)
+  }
+
+  @Synchronized fun peek(commandId: String): TicketSpacetimeCommandResult? {
+    pruneAcknowledged(nowMillis())
+    return results[commandId]
+  }
+
+  @Synchronized fun takeForPoll(commandId: String): TicketSpacetimeCommandResult? {
+    pruneAcknowledged(nowMillis())
+    val result = results[commandId] ?: return null
+    if (!result.terminal) results.remove(commandId)
+    return result
+  }
+
+  @Synchronized fun acknowledge(commandId: String) {
+    val now = nowMillis()
+    pruneAcknowledged(now)
+    val result = results[commandId]
+    if (result?.terminal == true) {
+      owned.add(commandId)
+      acknowledgedAtMillis.remove(commandId)
+      acknowledgedAtMillis[commandId] = now
+      pruneAcknowledged(now)
+    } else {
+      release(commandId)
+    }
+  }
+
+  @Synchronized internal fun size(): Int {
+    pruneAcknowledged(nowMillis())
+    return results.size
+  }
+
+  @Synchronized internal fun acknowledgedSize(): Int {
+    pruneAcknowledged(nowMillis())
+    return acknowledgedAtMillis.size
+  }
+
+  private fun pruneAcknowledged(now: Long) {
+    val expired = acknowledgedAtMillis.entries
+      .takeWhile { now - it.value >= acknowledgedTtlMillis }
+      .map { it.key }
+    expired.forEach(::removeAcknowledged)
+    while (acknowledgedAtMillis.size > acknowledgedCapacity) {
+      removeAcknowledged(acknowledgedAtMillis.keys.first())
+    }
+  }
+
+  private fun removeAcknowledged(commandId: String) {
+    acknowledgedAtMillis.remove(commandId)
+    results.remove(commandId)
+    owned.remove(commandId)
+  }
+}
+
+/**
+ * Atomically hands a pending command between the live subscription and reconnect poller.
+ * The result is recorded before the phone-dispatch mutex is released, closing the small race in
+ * which the other lane could acquire the mutex after the phone mutation but before ledger record.
+ */
+internal class TicketSpacetimeSubscribedCommandHandoff(
+  private val ledger: TicketSpacetimeSubscribedCommandLedger,
+  private val dispatchMutex: Mutex
+) {
+  suspend fun fromSubscription(
+    commandId: String,
+    applyToPhone: suspend () -> TicketSpacetimeCommandResult
+  ): TicketSpacetimeCommandResult = dispatchMutex.withLock {
+    ledger.peek(commandId) ?: if (!ledger.claim(commandId)) {
+      TicketSpacetimeCommandResult(
+        ok = false,
+        reason = "subscription_command_owned_by_poller",
+        streamState = "",
+        terminal = false
+      )
+    } else {
+      try {
+        applyToPhone().also { ledger.record(commandId, it) }
+      } catch (error: Throwable) {
+        ledger.release(commandId)
+        throw error
+      }
+    }
+  }
+
+  suspend fun fromPoll(
+    commandId: String,
+    applyToPhone: suspend () -> TicketSpacetimeCommandResult
+  ): TicketSpacetimeCommandResult {
+    ledger.takeForPoll(commandId)?.let { return it }
+    return dispatchMutex.withLock {
+      ledger.takeForPoll(commandId) ?: run {
+        ledger.claim(commandId)
+        try {
+          applyToPhone().also { result ->
+            ledger.record(commandId, result)
+            if (!result.terminal) ledger.takeForPoll(commandId)
+          }
+        } catch (error: Throwable) {
+          ledger.release(commandId)
+          throw error
+        }
+      }
+    }
+  }
+}
+
+/**
  * Gives the live-subscription and durable-polling paths one owner for the entire keyframe
  * transaction. A failed acknowledgement remains ACK_PENDING, so the durable poller can retry it
  * without applying a second phone keyframe request. Only completed ACKED entries expire.
@@ -203,7 +358,7 @@ internal fun ticketSpacetimeKeyframeSubscriptionQuery(ticketId: String, backendI
   return "SELECT * FROM ticketremote_service_stream_command " +
     "WHERE ticketId = ${ticketSpacetimeSubscriptionSqlLiteral(ticketId)} " +
     "AND backendId = ${ticketSpacetimeSubscriptionSqlLiteral(backendId)} " +
-    "AND status = 'pending' AND commandType = 'keyframe'"
+    "AND status = 'pending'"
 }
 
 internal fun ticketSpacetimeKeyframeSubscribeMessage(query: String): String {
@@ -561,7 +716,7 @@ private fun JsonElement.toKeyframeCommandOrNull(
   if (
     id.isBlank() || id.length > 512 ||
     ticketId != expectedTicketId || backendId != expectedBackendId ||
-    commandType != "keyframe" || status != "pending" ||
+    commandType !in LIVE_TICKET_COMMAND_TYPES || status != "pending" ||
     payloadJson.toByteArray(Charsets.UTF_8).size > MAX_KEYFRAME_PAYLOAD_BYTES ||
     ticketSpacetimeCommandExpired(expiresAt, now)
   ) {
@@ -623,6 +778,17 @@ private val LONG_SUBSCRIPTION_BACKOFF_CATEGORIES = setOf(
 )
 private val LOCAL_SUBSCRIPTION_HOSTS = setOf("localhost", "127.0.0.1", "::1")
 private const val KEYFRAME_SUBSCRIPTION_PROTOCOL = "v1.json.spacetimedb"
+private const val SUBSCRIBED_COMMAND_ACK_TOMBSTONE_CAPACITY = 1_024
+// Ticket action commands live for at most ten minutes. Keep their acknowledged ownership longer
+// than that so neither an already-fetched poll row nor a delayed subscription frame can reapply it.
+private const val SUBSCRIBED_COMMAND_ACK_TOMBSTONE_TTL_MILLIS = 15 * 60_000L
+private val LIVE_TICKET_COMMAND_TYPES = setOf(
+  "start", "activity", "keyframe", "recover_stream", "ticket_action_v3",
+  "force_ticket_reselect", "reset_ticket_registration", "slider_control_start",
+  "generate_control_code", "control_code_browser_capture", "control_code_result_ack",
+  "control_exit", "generate_rigassatiksme_qr_batch", "rigassatiksme_login_start",
+  "rigassatiksme_login_sms", "cancel_rigassatiksme_login"
+)
 private val KEYFRAME_COMMAND_FIELD_NAMES = listOf(
   "id",
   "ticketId",

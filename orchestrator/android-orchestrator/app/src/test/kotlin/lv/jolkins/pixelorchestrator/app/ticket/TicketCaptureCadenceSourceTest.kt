@@ -50,6 +50,8 @@ class TicketCaptureCadenceSourceTest {
     assertTrue(helper.contains("motion_disabled="))
     assertTrue(helper.contains("Math.abs(currentLuma - previousLuma) > 8"))
     assertTrue(helper.contains("TicketMotionCadenceController"))
+    assertTrue(helper.contains("if (visualProbeRequest.ticketAction)"))
+    assertTrue(helper.contains("visualProbeRequest.untilMillis.set(0L)"))
     assertFalse(helper.contains("for (int catchUp"))
     assertFalse(helper.contains("while (.*catch"))
   }
@@ -84,7 +86,7 @@ class TicketCaptureCadenceSourceTest {
     assertTrue(outputLiveness.contains("MAX_PROGRESS_WITHOUT_MEDIA_MILLIS"))
     assertTrue(engine.contains("line.startsWith(\"ENCODER_LIVENESS \")"))
     assertTrue(engine.contains("fields[\"state\"] == \"sync_requested\""))
-    assertTrue(engine.contains("if (cleanLine.startsWith(\"ENCODER_LIVENESS \"))"))
+    assertTrue(engine.contains("cleanLine.startsWith(\"ENCODER_LIVENESS \") || cleanLine.startsWith(\"CONTROL_CODE_VISUAL \")"))
     assertTrue(engine.contains("encoderLivenessRecoveryCount = encoderLivenessRecoveryCountSnapshot"))
     assertTrue(engine.contains("lastEncoderLivenessRecoveryAgoMillis = lastEncoderLivenessRecoveryAgoMillisSnapshot"))
     assertTrue(engine.contains("synchronized(encoderLivenessRecoveryLock)"))

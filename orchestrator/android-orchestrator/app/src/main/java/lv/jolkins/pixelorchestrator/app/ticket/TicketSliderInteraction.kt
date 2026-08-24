@@ -94,6 +94,10 @@ internal data class TicketRegistrationProof(
   val phoneDisplayWidth: Int,
   val phoneDisplayHeight: Int,
   val provedAtUptimeMillis: Long = 0L,
+  /** Phone-private opaque visual identity; never included in Spacetime publication. */
+  val ticketAnchor: String = "",
+  /** Phone-private detail-view identity used to reject a stale proof after navigation. */
+  val detailAnchor: String = "",
   val activationRevision: String = "",
   val activationAt: String = "",
   val activationAttemptId: String = "",

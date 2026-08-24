@@ -1,0 +1,767 @@
+package lv.jolkins.pixelorchestrator.app.ticket;
+
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
+
+/** Fixed-size, phone-local visual state and action-anchor classifier for Ticket action v3. */
+public final class TicketVisualActionClassifier {
+  public static final int PROBE_WIDTH = 384;
+  public static final int PROBE_HEIGHT = 576;
+  public static final int SAMPLE_WIDTH = 192;
+  public static final int SAMPLE_HEIGHT = 288;
+
+  public static final class Bounds {
+    public final int left;
+    public final int top;
+    public final int right;
+    public final int bottom;
+
+    Bounds(int left, int top, int right, int bottom) {
+      this.left = left;
+      this.top = top;
+      this.right = right;
+      this.bottom = bottom;
+    }
+
+    String wire() { return left + "," + top + "," + right + "," + bottom; }
+  }
+
+  public static final class Card {
+    public final Bounds bounds;
+    public final Bounds registrationBounds;
+    public final String anchor;
+    public final boolean latest;
+
+    Card(Bounds bounds, Bounds registrationBounds, String anchor, boolean latest) {
+      this.bounds = bounds;
+      this.registrationBounds = registrationBounds;
+      this.anchor = anchor;
+      this.latest = latest;
+    }
+  }
+
+  public static final class Result {
+    public final String state;
+    public final String currentAnchor;
+    public final Bounds sliderBounds;
+    public final Bounds controlCodeBounds;
+    public final Bounds backBounds;
+    public final List<Card> cards;
+
+    Result(String state, String currentAnchor, Bounds sliderBounds, Bounds controlCodeBounds, Bounds backBounds, List<Card> cards) {
+      this.state = state;
+      this.currentAnchor = currentAnchor;
+      this.sliderBounds = sliderBounds;
+      this.controlCodeBounds = controlCodeBounds;
+      this.backBounds = backBounds;
+      this.cards = cards;
+    }
+
+    public String wire() {
+      StringBuilder value = new StringBuilder();
+      value.append("state=").append(state);
+      if (!currentAnchor.isEmpty()) value.append(" anchor=").append(currentAnchor);
+      if (sliderBounds != null) value.append(" slider=").append(sliderBounds.wire());
+      if (controlCodeBounds != null) value.append(" control=").append(controlCodeBounds.wire());
+      if (backBounds != null) value.append(" back=").append(backBounds.wire());
+      if (!cards.isEmpty()) {
+        value.append(" cards=");
+        for (int index = 0; index < cards.size(); index++) {
+          if (index > 0) value.append(';');
+          Card card = cards.get(index);
+          value.append(card.anchor).append('@').append(card.bounds.wire()).append('@');
+          value.append(card.registrationBounds == null ? "-" : card.registrationBounds.wire());
+          value.append('@').append(card.latest ? '1' : '0');
+        }
+      }
+      return value.toString();
+    }
+  }
+
+  private TicketVisualActionClassifier() {}
+
+  public static Result classify(int[] pixels) {
+    if (pixels == null) {
+      return unknown();
+    }
+    int[] geometryPixels;
+    if (pixels.length == PROBE_WIDTH * PROBE_HEIGHT) {
+      geometryPixels = downsample(pixels, PROBE_WIDTH, PROBE_HEIGHT, SAMPLE_WIDTH, SAMPLE_HEIGHT);
+    } else if (pixels.length == SAMPLE_WIDTH * SAMPLE_HEIGHT) {
+      geometryPixels = pixels;
+    } else {
+      return unknown();
+    }
+    int[] closeGeometryPixels = pixels.length == PROBE_WIDTH * PROBE_HEIGHT
+      ? preserveProbeHeaderContrast(pixels, geometryPixels)
+      : geometryPixels;
+    int[] compact = downsample(geometryPixels, SAMPLE_WIDTH, SAMPLE_HEIGHT,
+      TicketControlCodeVisualClassifier.SAMPLE_WIDTH,
+      TicketControlCodeVisualClassifier.SAMPLE_HEIGHT);
+    String ordinary = TicketControlCodeVisualClassifier.classify(compact);
+    String activated = TicketControlCodeVisualClassifier.classifyForActivatedTicket(compact);
+    String slider = TicketControlCodeVisualClassifier.registrationSliderBounds(compact);
+    Bounds back = detectDetailCloseBounds(closeGeometryPixels);
+
+    // registrationSliderBounds already requires the ticket-detail base plus a
+    // wide orange track and its separate dark thumb. That is the authoritative
+    // unactivated distinction; the redesigned detail moved the old separator
+    // outside the ordinary raw-ticket band.
+    if (!slider.isEmpty()) {
+      return new Result(
+        "unactivated_detail",
+        "",
+        scaleBounds(slider),
+        detectControlCodeButton(geometryPixels),
+        back,
+        new ArrayList<>()
+      );
+    }
+    List<Bounds> registrationBands = yellowBands(geometryPixels);
+    List<TicketVisualDateGlyphRecognizer.DateRange> dates = registrationBands.isEmpty()
+      ? Collections.emptyList()
+      : (pixels.length == PROBE_WIDTH * PROBE_HEIGHT
+        ? scaleDateRanges(
+          TicketVisualDateGlyphRecognizer.recognize(pixels, PROBE_WIDTH, PROBE_HEIGHT),
+          PROBE_HEIGHT,
+          SAMPLE_HEIGHT
+        )
+        : TicketVisualDateGlyphRecognizer.recognize(pixels, SAMPLE_WIDTH, SAMPLE_HEIGHT));
+    List<Card> cards = detectCards(geometryPixels, dates, registrationBands);
+    // A date range alone is shared by both ticket detail and ticket-list cards.
+    // Require at least one detected list registration band before the dates can
+    // establish list context; retain non-registration cards only after that
+    // context is visually proved so the activated-card switch still works.
+    boolean hasListRegistrationGeometry = cards.stream()
+      .anyMatch(card -> card.registrationBounds != null);
+    if (!cards.isEmpty() && hasListRegistrationGeometry) {
+      return new Result("ticket_list", "", null, null, back, cards);
+    }
+    if (activated.equals(TicketControlCodeVisualClassifier.RAW_TICKET)) {
+      return new Result("activated_detail", "", null, detectControlCodeButton(geometryPixels), back, new ArrayList<>());
+    }
+    if (looksLikeLogin(geometryPixels)) {
+      return new Result("login_required", "", null, null, null, new ArrayList<>());
+    }
+    if (ordinary.equals(TicketControlCodeVisualClassifier.CONTROL_POPUP) ||
+      ordinary.equals(TicketControlCodeVisualClassifier.GENERATED)) {
+      return new Result("blocked", "", null, null, null, new ArrayList<>());
+    }
+    return unknown();
+  }
+
+  /** Content-free phone-local explanation for an unrecognized registration surface. */
+  public static String registrationDiagnostic(int[] pixels) {
+    int[] geometryPixels = geometryPixels(pixels);
+    if (geometryPixels == null) {
+      return "invalid_action_probe";
+    }
+    int[] compact = downsample(
+      geometryPixels,
+      SAMPLE_WIDTH,
+      SAMPLE_HEIGHT,
+      TicketControlCodeVisualClassifier.SAMPLE_WIDTH,
+      TicketControlCodeVisualClassifier.SAMPLE_HEIGHT
+    );
+    return TicketControlCodeVisualClassifier.registrationSliderDiagnostic(compact);
+  }
+
+  /** Aggregate phone-local diagnostics with no ticket content or coordinates. */
+  public static String visualDiagnostic(int[] pixels) {
+    int[] geometryPixels = geometryPixels(pixels);
+    if (geometryPixels == null) {
+      return "invalid_action_probe";
+    }
+    int[] compact = downsample(
+      geometryPixels,
+      SAMPLE_WIDTH,
+      SAMPLE_HEIGHT,
+      TicketControlCodeVisualClassifier.SAMPLE_WIDTH,
+      TicketControlCodeVisualClassifier.SAMPLE_HEIGHT
+    );
+    int registrationBands = yellowBands(geometryPixels).size();
+    String dateDiagnostic = "date_probe_not_list";
+    if (registrationBands > 0) {
+      int dateWidth = pixels.length == PROBE_WIDTH * PROBE_HEIGHT ? PROBE_WIDTH : SAMPLE_WIDTH;
+      int dateHeight = pixels.length == PROBE_WIDTH * PROBE_HEIGHT ? PROBE_HEIGHT : SAMPLE_HEIGHT;
+      dateDiagnostic = TicketVisualDateGlyphRecognizer.safeDiagnostic(pixels, dateWidth, dateHeight);
+    }
+    return TicketControlCodeVisualClassifier.registrationSliderDiagnostic(compact) + "_" +
+      dateDiagnostic + "_registration_bands_" + Math.min(registrationBands, 9);
+  }
+
+  private static int[] geometryPixels(int[] pixels) {
+    if (pixels == null) return null;
+    if (pixels.length == SAMPLE_WIDTH * SAMPLE_HEIGHT) return pixels;
+    if (pixels.length == PROBE_WIDTH * PROBE_HEIGHT) {
+      return downsample(pixels, PROBE_WIDTH, PROBE_HEIGHT, SAMPLE_WIDTH, SAMPLE_HEIGHT);
+    }
+    return null;
+  }
+
+  private static List<TicketVisualDateGlyphRecognizer.DateRange> scaleDateRanges(
+    List<TicketVisualDateGlyphRecognizer.DateRange> ranges,
+    int sourceHeight,
+    int targetHeight
+  ) {
+    List<TicketVisualDateGlyphRecognizer.DateRange> scaled = new ArrayList<>();
+    for (TicketVisualDateGlyphRecognizer.DateRange range : ranges) {
+      scaled.add(new TicketVisualDateGlyphRecognizer.DateRange(
+        range.from,
+        range.until,
+        Math.max(0, Math.min(targetHeight - 1, range.centerY * targetHeight / sourceHeight))
+      ));
+    }
+    return scaled;
+  }
+
+  private static Result unknown() {
+    return new Result("unknown", "", null, null, null, new ArrayList<>());
+  }
+
+  private static Bounds detectControlCodeButton(int[] pixels) {
+    int start = -1;
+    int left = SAMPLE_WIDTH;
+    int right = -1;
+    for (int y = 8; y < 60; y++) {
+      int rowLeft = SAMPLE_WIDTH;
+      int rowRight = -1;
+      int colored = 0;
+      for (int x = 4; x < SAMPLE_WIDTH / 2; x++) {
+        if (isRegistrationColor(pixels[y * SAMPLE_WIDTH + x])) {
+          colored += 1;
+          rowLeft = Math.min(rowLeft, x);
+          rowRight = Math.max(rowRight, x);
+        }
+      }
+      if (colored >= 12) {
+        if (start < 0) start = y;
+        left = Math.min(left, rowLeft);
+        right = Math.max(right, rowRight);
+      } else if (start >= 0) {
+        if (y - start >= 3 && right - left >= 12) return new Bounds(left, start, right + 1, y);
+        start = -1;
+        left = SAMPLE_WIDTH;
+        right = -1;
+      }
+    }
+    return null;
+  }
+
+  private static List<Card> detectCards(
+    int[] pixels,
+    List<TicketVisualDateGlyphRecognizer.DateRange> dates,
+    List<Bounds> registrationBands
+  ) {
+    List<Card> cards = new ArrayList<>();
+    for (TicketVisualDateGlyphRecognizer.DateRange date : dates) {
+      int top = Math.max(38, date.centerY - 34);
+      int bottom = Math.min(SAMPLE_HEIGHT - 24, date.centerY + 58);
+      Bounds cardBounds = new Bounds(8, top, SAMPLE_WIDTH - 8, bottom);
+      Bounds registration = registrationBands.stream()
+        .filter(value -> value.top >= top && value.bottom <= bottom + 12)
+        .min(Comparator.comparingInt(value -> Math.abs(value.top - (date.centerY + 20))))
+        .orElse(null);
+      cards.add(new Card(
+        cardBounds,
+        registration,
+        date.anchor,
+        false
+      ));
+    }
+    LocalDate latestEligibleDate = null;
+    int latestEligibleIndex = -1;
+    boolean latestAmbiguous = false;
+    for (int index = 0; index < cards.size(); index++) {
+      Card card = cards.get(index);
+      TicketVisualDateGlyphRecognizer.DateRange date = dates.get(index);
+      if (card.registrationBounds == null || date.until.isBefore(LocalDate.now())) continue;
+      int comparison = latestEligibleDate == null ? 1 : date.from.compareTo(latestEligibleDate);
+      if (comparison > 0) {
+        latestEligibleDate = date.from;
+        latestEligibleIndex = index;
+        latestAmbiguous = false;
+      } else if (comparison == 0) {
+        latestAmbiguous = true;
+      }
+    }
+    if (latestEligibleIndex >= 0 && !latestAmbiguous) {
+      Card selected = cards.get(latestEligibleIndex);
+      cards.set(latestEligibleIndex, new Card(
+        selected.bounds,
+        selected.registrationBounds,
+        selected.anchor,
+        true
+      ));
+    }
+    return cards;
+  }
+
+  private static List<Bounds> yellowBands(int[] pixels) {
+    List<Bounds> values = new ArrayList<>();
+    int start = -1;
+    int left = SAMPLE_WIDTH;
+    int right = -1;
+    for (int y = 40; y < SAMPLE_HEIGHT - 28; y++) {
+      int rowLeft = SAMPLE_WIDTH;
+      int rowRight = -1;
+      int yellow = 0;
+      for (int x = 5; x < SAMPLE_WIDTH - 5; x++) {
+        if (isRegistrationColor(pixels[y * SAMPLE_WIDTH + x])) {
+          yellow += 1;
+          rowLeft = Math.min(rowLeft, x);
+          rowRight = Math.max(rowRight, x);
+        }
+      }
+      if (yellow >= SAMPLE_WIDTH / 3) {
+        if (start < 0) start = y;
+        left = Math.min(left, rowLeft);
+        right = Math.max(right, rowRight);
+      } else if (start >= 0) {
+        if (y - start >= 4) values.add(new Bounds(left, start, right + 1, y));
+        start = -1;
+        left = SAMPLE_WIDTH;
+        right = -1;
+      }
+    }
+    return values;
+  }
+
+  private static Bounds detectDetailCloseBounds(int[] pixels) {
+    final int searchLeft = SAMPLE_WIDTH * 3 / 4;
+    final int searchTop = 2;
+    final int searchRight = SAMPLE_WIDTH - 2;
+    final int searchBottom = 34;
+    int[] headerLuminance = new int[(searchRight - searchLeft) * (searchBottom - searchTop)];
+    int headerIndex = 0;
+    for (int y = searchTop; y < searchBottom; y++) {
+      for (int x = searchLeft; x < searchRight; x++) {
+        headerLuminance[headerIndex++] = luminance(pixels[y * SAMPLE_WIDTH + x]);
+      }
+    }
+    Arrays.sort(headerLuminance);
+    int backgroundLuminance = headerLuminance[headerLuminance.length / 2];
+
+    List<Bounds> closeGlyphs = new ArrayList<>();
+    findDetailCloseComponents(
+      pixels,
+      backgroundLuminance,
+      true,
+      searchLeft,
+      searchTop,
+      searchRight,
+      searchBottom,
+      closeGlyphs
+    );
+    findDetailCloseComponents(
+      pixels,
+      backgroundLuminance,
+      false,
+      searchLeft,
+      searchTop,
+      searchRight,
+      searchBottom,
+      closeGlyphs
+    );
+    if (closeGlyphs.size() > 1) return null;
+    int centerX;
+    int centerY;
+    if (closeGlyphs.size() == 1) {
+      Bounds glyph = closeGlyphs.get(0);
+      centerX = (glyph.left + glyph.right - 1) / 2;
+      centerY = (glyph.top + glyph.bottom - 1) / 2;
+    } else {
+      Bounds template = detectDetailCloseTemplate(
+        pixels,
+        backgroundLuminance,
+        searchLeft,
+        searchTop,
+        searchRight,
+        searchBottom
+      );
+      if (template == null) return null;
+      centerX = (template.left + template.right - 1) / 2;
+      centerY = (template.top + template.bottom - 1) / 2;
+    }
+    // The action path taps the center of this box. Keep that center on the visually proved X;
+    // the previous fixed box was centred 8 sample pixels to its left and could miss the button.
+    int horizontalRadius = Math.min(14, Math.min(centerX, SAMPLE_WIDTH - centerX));
+    int verticalRadius = Math.min(14, Math.min(centerY, 36 - centerY));
+    if (horizontalRadius < 8 || verticalRadius < 8) return null;
+    return new Bounds(
+      centerX - horizontalRadius,
+      centerY - verticalRadius,
+      centerX + horizontalRadius,
+      centerY + verticalRadius
+    );
+  }
+
+  private static Bounds detectDetailCloseTemplate(
+    int[] pixels,
+    int backgroundLuminance,
+    int searchLeft,
+    int searchTop,
+    int searchRight,
+    int searchBottom
+  ) {
+    int bestScore = 0;
+    int bestX = -1;
+    int bestY = -1;
+    int competingScore = 0;
+    for (int centerY = searchTop + 5; centerY < searchBottom - 5; centerY++) {
+      for (int centerX = searchLeft + 5; centerX < searchRight - 5; centerX++) {
+        for (int polarity : new int[] {1, -1}) {
+          // The current ViVi header renders a compact 12-14 source-pixel X. After the
+          // bounded two-stage action probe that is only a 5-7 pixel glyph, so include
+          // the two smaller radii while retaining four-arm, centre, clear-axis and
+          // unique-candidate proof.
+          for (int radius = 2; radius <= 9; radius++) {
+            int score = detailCloseTemplateScore(
+              pixels,
+              backgroundLuminance,
+              centerX,
+              centerY,
+              radius,
+              polarity
+            );
+            if (score <= 0) continue;
+            if (score > bestScore) {
+              if (bestX >= 0 && (Math.abs(centerX - bestX) > 5 || Math.abs(centerY - bestY) > 5)) {
+                competingScore = Math.max(competingScore, bestScore);
+              }
+              bestScore = score;
+              bestX = centerX;
+              bestY = centerY;
+            } else if (bestX >= 0 &&
+              (Math.abs(centerX - bestX) > 5 || Math.abs(centerY - bestY) > 5)) {
+              competingScore = Math.max(competingScore, score);
+            }
+          }
+        }
+      }
+    }
+    if (bestScore < 120 || competingScore * 100 >= bestScore * 88) return null;
+    return new Bounds(bestX - 1, bestY - 1, bestX + 2, bestY + 2);
+  }
+
+  private static int detailCloseTemplateScore(
+    int[] pixels,
+    int backgroundLuminance,
+    int centerX,
+    int centerY,
+    int radius,
+    int polarity
+  ) {
+    int[] arms = new int[4];
+    int contrastScore = 0;
+    for (int step = 1; step <= radius; step++) {
+      int[][] points = {
+        {centerX - step, centerY - step},
+        {centerX + step, centerY - step},
+        {centerX - step, centerY + step},
+        {centerX + step, centerY + step},
+      };
+      for (int arm = 0; arm < points.length; arm++) {
+        int contrast = localDirectionalContrast(
+          pixels,
+          points[arm][0],
+          points[arm][1],
+          backgroundLuminance,
+          polarity
+        );
+        if (contrast >= 12) {
+          arms[arm] += 1;
+          contrastScore += Math.min(contrast, 48);
+        }
+      }
+    }
+    int requiredArmSamples = Math.max(2, radius * 2 / 3);
+    for (int arm : arms) if (arm < requiredArmSamples) return 0;
+    if (localDirectionalContrast(
+      pixels, centerX, centerY, backgroundLuminance, polarity
+    ) < 10) return 0;
+
+    int clearAxisSamples = 0;
+    for (int distance : new int[] {Math.max(3, radius / 2), radius}) {
+      int[][] axisPoints = {
+        {centerX - distance, centerY},
+        {centerX + distance, centerY},
+        {centerX, centerY - distance},
+        {centerX, centerY + distance},
+      };
+      for (int[] point : axisPoints) {
+        int contrast = polarity * (
+          luminance(pixels[point[1] * SAMPLE_WIDTH + point[0]]) - backgroundLuminance
+        );
+        if (contrast < 12) clearAxisSamples += 1;
+      }
+    }
+    if (clearAxisSamples < 6) return 0;
+    int balancePenalty = (Arrays.stream(arms).max().orElse(0) -
+      Arrays.stream(arms).min().orElse(0)) * 12;
+    return contrastScore - balancePenalty;
+  }
+
+  private static int localDirectionalContrast(
+    int[] pixels,
+    int x,
+    int y,
+    int backgroundLuminance,
+    int polarity
+  ) {
+    int best = Integer.MIN_VALUE;
+    for (int offsetY = -1; offsetY <= 1; offsetY++) {
+      for (int offsetX = -1; offsetX <= 1; offsetX++) {
+        int sampleX = Math.max(0, Math.min(SAMPLE_WIDTH - 1, x + offsetX));
+        int sampleY = Math.max(0, Math.min(SAMPLE_HEIGHT - 1, y + offsetY));
+        int contrast = polarity * (
+          luminance(pixels[sampleY * SAMPLE_WIDTH + sampleX]) - backgroundLuminance
+        );
+        best = Math.max(best, contrast);
+      }
+    }
+    return best;
+  }
+
+  private static void findDetailCloseComponents(
+    int[] pixels,
+    int backgroundLuminance,
+    boolean brightForeground,
+    int searchLeft,
+    int searchTop,
+    int searchRight,
+    int searchBottom,
+    List<Bounds> closeGlyphs
+  ) {
+    boolean[] foreground = new boolean[SAMPLE_WIDTH * SAMPLE_HEIGHT];
+    boolean[] visited = new boolean[foreground.length];
+    for (int y = searchTop; y < searchBottom; y++) {
+      for (int x = searchLeft; x < searchRight; x++) {
+        int index = y * SAMPLE_WIDTH + x;
+        int pixel = pixels[index];
+        int red = (pixel >> 16) & 0xff;
+        int green = (pixel >> 8) & 0xff;
+        int blue = pixel & 0xff;
+        int maximum = Math.max(red, Math.max(green, blue));
+        int minimum = Math.min(red, Math.min(green, blue));
+        int delta = luminance(pixel) - backgroundLuminance;
+        // ViVi's current anti-aliased close glyph is intentionally subdued in both themes.
+        // Geometry remains the authority: the lower contrast threshold is still gated by a
+        // nearly neutral color, a sparse square component, both diagonals, all four arms, a
+        // covered centre, and exactly one candidate in the header-only search region.
+        foreground[index] = maximum - minimum <= 112 &&
+          (brightForeground ? delta >= 24 : delta <= -24);
+      }
+    }
+
+    int[] component = new int[(searchRight - searchLeft) * (searchBottom - searchTop)];
+    for (int y = searchTop; y < searchBottom; y++) {
+      for (int x = searchLeft; x < searchRight; x++) {
+        int start = y * SAMPLE_WIDTH + x;
+        if (!foreground[start] || visited[start]) continue;
+        int head = 0;
+        int tail = 0;
+        int left = x;
+        int top = y;
+        int right = x + 1;
+        int bottom = y + 1;
+        component[tail++] = start;
+        visited[start] = true;
+        while (head < tail) {
+          int current = component[head++];
+          int currentX = current % SAMPLE_WIDTH;
+          int currentY = current / SAMPLE_WIDTH;
+          left = Math.min(left, currentX);
+          top = Math.min(top, currentY);
+          right = Math.max(right, currentX + 1);
+          bottom = Math.max(bottom, currentY + 1);
+          for (int offsetY = -1; offsetY <= 1; offsetY++) {
+            for (int offsetX = -1; offsetX <= 1; offsetX++) {
+              if (offsetX == 0 && offsetY == 0) continue;
+              int adjacentX = currentX + offsetX;
+              int adjacentY = currentY + offsetY;
+              if (adjacentX < searchLeft || adjacentX >= searchRight ||
+                adjacentY < searchTop || adjacentY >= searchBottom) continue;
+              int adjacent = adjacentY * SAMPLE_WIDTH + adjacentX;
+              if (!foreground[adjacent] || visited[adjacent]) continue;
+              visited[adjacent] = true;
+              component[tail++] = adjacent;
+            }
+          }
+        }
+        Bounds bounds = new Bounds(left, top, right, bottom);
+        if (looksLikeDetailCloseX(component, tail, bounds)) closeGlyphs.add(bounds);
+      }
+    }
+  }
+
+  private static boolean looksLikeDetailCloseX(int[] component, int count, Bounds bounds) {
+    int width = bounds.right - bounds.left;
+    int height = bounds.bottom - bounds.top;
+    if (width < 5 || height < 5 || width > 19 || height > 19 ||
+      Math.abs(width - height) > 4 || count < 7 || count * 100 > width * height * 58) {
+      return false;
+    }
+    int centerX = (bounds.left + bounds.right - 1) / 2;
+    int centerY = (bounds.top + bounds.bottom - 1) / 2;
+    if (centerX < 158 || centerX > SAMPLE_WIDTH - 5 || centerY < 7 || centerY > 26) {
+      return false;
+    }
+
+    int mainDiagonal = 0;
+    int antiDiagonal = 0;
+    boolean mainTopLeft = false;
+    boolean mainBottomRight = false;
+    boolean antiTopRight = false;
+    boolean antiBottomLeft = false;
+    boolean centerCovered = false;
+    int diagonalTolerance = Math.max(width, height) * 2;
+    int diagonalScale = (width - 1) * (height - 1);
+    for (int index = 0; index < count; index++) {
+      int x = component[index] % SAMPLE_WIDTH;
+      int y = component[index] / SAMPLE_WIDTH;
+      int relativeX = x - bounds.left;
+      int relativeY = y - bounds.top;
+      int mainDistance = Math.abs(relativeX * (height - 1) - relativeY * (width - 1));
+      int antiDistance = Math.abs(
+        relativeX * (height - 1) + relativeY * (width - 1) - diagonalScale
+      );
+      if (mainDistance <= diagonalTolerance) {
+        mainDiagonal += 1;
+        if (relativeX * 3 <= width && relativeY * 3 <= height) mainTopLeft = true;
+        if (relativeX * 3 >= width * 2 && relativeY * 3 >= height * 2) mainBottomRight = true;
+      }
+      if (antiDistance <= diagonalTolerance) {
+        antiDiagonal += 1;
+        if (relativeX * 3 >= width * 2 && relativeY * 3 <= height) antiTopRight = true;
+        if (relativeX * 3 <= width && relativeY * 3 >= height * 2) antiBottomLeft = true;
+      }
+      if (Math.abs(x - centerX) <= 1 && Math.abs(y - centerY) <= 1) centerCovered = true;
+    }
+    int minimumDiagonalEvidence = Math.max(4, Math.min(width, height) * 2 / 3);
+    return mainDiagonal >= minimumDiagonalEvidence && antiDiagonal >= minimumDiagonalEvidence &&
+      mainTopLeft && mainBottomRight && antiTopRight && antiBottomLeft && centerCovered;
+  }
+
+  private static boolean looksLikeLogin(int[] pixels) {
+    int editableWhite = 0;
+    int blueButton = 0;
+    for (int y = SAMPLE_HEIGHT / 3; y < SAMPLE_HEIGHT * 4 / 5; y++) {
+      for (int x = SAMPLE_WIDTH / 8; x < SAMPLE_WIDTH * 7 / 8; x++) {
+        int pixel = pixels[y * SAMPLE_WIDTH + x];
+        int red = (pixel >> 16) & 0xff;
+        int green = (pixel >> 8) & 0xff;
+        int blue = pixel & 0xff;
+        if (red > 220 && green > 220 && blue > 220) editableWhite += 1;
+        if (blue > 125 && blue - red > 30 && blue - green > 15) blueButton += 1;
+      }
+    }
+    return editableWhite > 2_000 && blueButton > 300;
+  }
+
+  private static Bounds scaleBounds(String wire) {
+    String[] values = wire.split(",");
+    if (values.length != 4) return null;
+    try {
+      int left = Integer.parseInt(values[0]) * SAMPLE_WIDTH /
+        TicketControlCodeVisualClassifier.SAMPLE_WIDTH;
+      int top = Integer.parseInt(values[1]) * SAMPLE_HEIGHT /
+        TicketControlCodeVisualClassifier.SAMPLE_HEIGHT;
+      int right = Integer.parseInt(values[2]) * SAMPLE_WIDTH /
+        TicketControlCodeVisualClassifier.SAMPLE_WIDTH;
+      int bottom = Integer.parseInt(values[3]) * SAMPLE_HEIGHT /
+        TicketControlCodeVisualClassifier.SAMPLE_HEIGHT;
+      return new Bounds(left, top, right, bottom);
+    } catch (NumberFormatException ignored) {
+      return null;
+    }
+  }
+
+  private static int[] downsample(int[] source, int sourceWidth, int sourceHeight, int width, int height) {
+    int[] output = new int[width * height];
+    for (int y = 0; y < height; y++) {
+      for (int x = 0; x < width; x++) {
+        int sourceX = Math.min(sourceWidth - 1, x * sourceWidth / width);
+        int sourceY = Math.min(sourceHeight - 1, y * sourceHeight / height);
+        output[y * width + x] = source[sourceY * sourceWidth + sourceX];
+      }
+    }
+    return output;
+  }
+
+  /**
+   * Preserve a thin neutral close glyph from the native action probe without broadening the
+   * detector to arbitrary header controls. The rest of the classifier continues to use the
+   * ordinary bounded downsample; only the exact-X proof receives the strongest neutral contrast
+   * found in each 2x2 top-right probe cell.
+   */
+  private static int[] preserveProbeHeaderContrast(int[] probe, int[] geometryPixels) {
+    int[] output = geometryPixels.clone();
+    final int left = SAMPLE_WIDTH * 3 / 4;
+    final int top = 2;
+    final int right = SAMPLE_WIDTH - 2;
+    final int bottom = 34;
+    int[] luminances = new int[(right - left) * 2 * (bottom - top) * 2];
+    int index = 0;
+    for (int y = top * 2; y < bottom * 2; y++) {
+      for (int x = left * 2; x < right * 2; x++) {
+        luminances[index++] = luminance(probe[y * PROBE_WIDTH + x]);
+      }
+    }
+    Arrays.sort(luminances);
+    int background = luminances[luminances.length / 2];
+    for (int y = top; y < bottom; y++) {
+      for (int x = left; x < right; x++) {
+        int strongest = output[y * SAMPLE_WIDTH + x];
+        int strongestContrast = -1;
+        for (int offsetY = 0; offsetY < 2; offsetY++) {
+          for (int offsetX = 0; offsetX < 2; offsetX++) {
+            int pixel = probe[(y * 2 + offsetY) * PROBE_WIDTH + x * 2 + offsetX];
+            int red = (pixel >> 16) & 0xff;
+            int green = (pixel >> 8) & 0xff;
+            int blue = pixel & 0xff;
+            int saturation = Math.max(red, Math.max(green, blue)) -
+              Math.min(red, Math.min(green, blue));
+            if (saturation > 112) continue;
+            int contrast = Math.abs(luminance(pixel) - background);
+            if (contrast > strongestContrast) {
+              strongestContrast = contrast;
+              strongest = pixel;
+            }
+          }
+        }
+        output[y * SAMPLE_WIDTH + x] = strongest;
+      }
+    }
+    return output;
+  }
+
+  private static boolean isRegistrationColor(int pixel) {
+    int red = (pixel >> 16) & 0xff;
+    int green = (pixel >> 8) & 0xff;
+    int blue = pixel & 0xff;
+    return red >= 175 && green >= 95 && green <= 238 && blue <= 110 && red - green >= 22;
+  }
+
+  private static int luminance(int pixel) {
+    int red = (pixel >> 16) & 0xff;
+    int green = (pixel >> 8) & 0xff;
+    int blue = pixel & 0xff;
+    return (red * 54 + green * 183 + blue * 19) >> 8;
+  }
+
+  private static String visualHash(int[] pixels, Bounds bounds) {
+    long hash = 0xcbf29ce484222325L;
+    for (int y = bounds.top; y < bounds.bottom; y += 4) {
+      for (int x = bounds.left; x < bounds.right; x += 4) {
+        hash ^= (luminance(pixels[y * SAMPLE_WIDTH + x]) / 32);
+        hash *= 0x100000001b3L;
+      }
+    }
+    return Long.toUnsignedString(hash, 36);
+  }
+}

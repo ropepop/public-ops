@@ -1,0 +1,131 @@
+package lv.jolkins.pixelorchestrator.app.ticket
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import lv.jolkins.pixelorchestrator.rootexec.RootExecutor
+import lv.jolkins.pixelorchestrator.rootexec.RootResult
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.time.Duration
+
+class TicketVisualProbeTransportTest {
+  @Test
+  fun parsesTheExactUnactivatedDetailWireShapeUsedByTheHelper() = withEngine { engine ->
+    engine.ingestStderrLine(
+      "CONTROL_CODE_VISUAL result=unactivated_detail reason=ticket_action probe_id=81 " +
+        "method=ticket_action_visual_probe anchor=00112233445566778899aabb " +
+        "slider=14,231,178,250 control=135,206,180,226 back=166,4,187,24",
+      nowMillis = 4_200L
+    )
+
+    val probe = engine.recentControlCodeVisualProbeAfter(81L, 4_000L)
+    val observation = probe?.ticketActionObservation
+    assertEquals(TicketVisualPhoneState.UNACTIVATED_DETAIL, observation?.state)
+    assertEquals("00112233445566778899aabb", observation?.currentAnchor)
+    assertEquals(TicketVisualProbeBounds(14, 231, 178, 250), observation?.sliderBounds)
+    assertEquals(TicketVisualProbeBounds(135, 206, 180, 226), observation?.controlCodeBounds)
+    assertEquals(TicketVisualProbeBounds(166, 4, 187, 24), observation?.backBounds)
+    assertFalse(engine.snapshot(nowMillis = 4_300L).stderrTail.contains("00112233445566778899aabb"))
+  }
+
+  @Test
+  fun rejectsWrongProbeIdAndPreRequestObservation() = withEngine { engine ->
+    engine.ingestStderrLine(
+      "CONTROL_CODE_VISUAL result=unactivated_detail reason=ticket_action probe_id=82 " +
+        "method=ticket_action_visual_probe slider=14,231,178,250 back=166,4,187,24",
+      nowMillis = 5_000L
+    )
+
+    assertNull(engine.recentControlCodeVisualProbeAfter(83L, 4_900L))
+    assertNull(engine.recentControlCodeVisualProbeAfter(82L, 5_001L))
+    assertTrue(engine.recentControlCodeVisualProbeAfter(82L, 5_000L)?.ticketActionObservation != null)
+  }
+
+  @Test
+  fun rejectsTheWholeObservationWhenAnyAdvertisedCardIsMalformed() = withEngine { engine ->
+    engine.ingestStderrLine(
+      "CONTROL_CODE_VISUAL result=ticket_list reason=ticket_action probe_id=84 " +
+        "method=ticket_action_visual_probe " +
+        "cards=00112233445566778899aabb@8,40,184,120@10,95,182,112@1;truncated",
+      nowMillis = 5_200L
+    )
+
+    assertNull(engine.recentControlCodeVisualProbeAfter(84L, 5_000L)?.ticketActionObservation)
+  }
+
+  @Test
+  fun lateOlderResultCannotReplaceAnAlreadyReceivedExpectedProbe() = withEngine { engine ->
+    engine.ingestStderrLine(
+      "CONTROL_CODE_VISUAL result=unactivated_detail reason=ticket_action probe_id=92 " +
+        "method=ticket_action_visual_probe slider=14,231,178,250 back=166,4,187,24",
+      nowMillis = 6_200L
+    )
+    engine.ingestStderrLine(
+      "CONTROL_CODE_VISUAL result=unknown reason=ticket_action probe_id=91 " +
+        "method=ticket_action_visual_probe",
+      nowMillis = 6_250L
+    )
+
+    val expected = engine.recentControlCodeVisualProbeAfter(92L, 6_000L)
+    assertEquals(TicketVisualPhoneState.UNACTIVATED_DETAIL, expected?.ticketActionObservation?.state)
+    assertEquals(6_200L, expected?.atMillis)
+  }
+
+  @Test
+  fun ignoresVisualResultsFromAnOldCaptureGeneration() = withEngine { engine ->
+    val currentGeneration = engine.advanceCaptureGeneration()
+    engine.ingestStderrLine(
+      "CONTROL_CODE_VISUAL result=unactivated_detail reason=ticket_action probe_id=101 " +
+        "method=ticket_action_visual_probe slider=14,231,178,250 back=166,4,187,24",
+      nowMillis = 7_200L,
+      sourceGeneration = currentGeneration
+    )
+    engine.ingestStderrLine(
+      "CONTROL_CODE_VISUAL result=unknown reason=ticket_action probe_id=100 " +
+        "method=ticket_action_visual_probe",
+      nowMillis = 7_250L,
+      sourceGeneration = currentGeneration - 1L
+    )
+
+    assertNull(engine.recentControlCodeVisualProbeAfter(100L, 7_000L))
+    assertEquals(
+      TicketVisualPhoneState.UNACTIVATED_DETAIL,
+      engine.recentControlCodeVisualProbeAfter(101L, 7_000L)?.ticketActionObservation?.state
+    )
+  }
+
+  private fun withEngine(block: (TicketRootHardwareH264CaptureEngine) -> Unit) {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+    try {
+      block(TicketRootHardwareH264CaptureEngine(
+        scope = scope,
+        rootExecutor = UnusedRootExecutor,
+        onFrame = {},
+        onStateChanged = {}
+      ))
+    } finally {
+      scope.cancel()
+    }
+  }
+
+  private object UnusedRootExecutor : RootExecutor {
+    override suspend fun isRootAvailable(): Boolean = false
+
+    override suspend fun run(command: String, timeout: Duration): RootResult = unused(command)
+
+    override suspend fun runScript(script: String, timeout: Duration): RootResult = unused(script)
+
+    private fun unused(command: String) = RootResult(
+      exitCode = 1,
+      stdout = "",
+      stderr = "unused",
+      command = command,
+      durationMs = 0L
+    )
+  }
+}

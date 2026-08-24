@@ -1,0 +1,499 @@
+package lv.jolkins.pixelorchestrator.app.ticket
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+
+class TicketVisualActionClassifierTest {
+  @Test
+  fun unknownAndOrientationDriftFailClosed() {
+    val neutral = IntArray(TicketVisualActionClassifier.SAMPLE_WIDTH * TicketVisualActionClassifier.SAMPLE_HEIGHT) {
+      0xff777777.toInt()
+    }
+    assertEquals("unknown", TicketVisualActionClassifier.classify(neutral).state)
+    assertEquals("unknown", TicketVisualActionClassifier.classify(IntArray(100)).state)
+  }
+
+  @Test
+  fun unreadableYellowCardNeverBecomesAnonymousLatestTicket() {
+    val pixels = IntArray(TicketVisualActionClassifier.SAMPLE_WIDTH * TicketVisualActionClassifier.SAMPLE_HEIGHT) {
+      0xfff5f5f5.toInt()
+    }
+    for (y in 145 until 158) {
+      for (x in 12 until TicketVisualActionClassifier.SAMPLE_WIDTH - 12) {
+        pixels[y * TicketVisualActionClassifier.SAMPLE_WIDTH + x] = 0xffe4a21c.toInt()
+      }
+    }
+    assertTrue(TicketVisualActionClassifier.classify(pixels).cards.isEmpty())
+  }
+
+  @Test
+  fun classifierAndGlyphLoopStayInsideProbeBudget() {
+    val today = LocalDate.now()
+    val highResolution = upscaleToProbe(
+      listFrame(
+        listOf(
+          Triple(today.minusDays(2), today.minusDays(1), 60),
+          Triple(today, today.plusDays(1), 135),
+          Triple(today.plusDays(1), today.plusDays(2), 215)
+        ),
+        registrationCenters = setOf(60, 135, 215)
+      )
+    )
+    repeat(3) { TicketVisualActionClassifier.classify(highResolution) }
+    val highResolutionSamples = LongArray(20) {
+      val started = System.nanoTime()
+      TicketVisualActionClassifier.classify(highResolution)
+      (System.nanoTime() - started) / 1_000_000L
+    }
+    assertTrue(
+      "high-resolution visual probe p95 was ${highResolutionSamples.sorted()[18]}ms",
+      highResolutionSamples.sorted()[18] < 250L
+    )
+  }
+
+  @Test
+  fun highResolutionListPreservesSelectionAndSampleSpaceGeometry() {
+    val today = LocalDate.now()
+    val sampleFrame = listFrame(
+      listOf(
+        Triple(today, today.plusDays(1), 100),
+        Triple(today.plusDays(1), today.plusDays(2), 205)
+      ),
+      registrationCenters = setOf(100, 205)
+    )
+
+    val sample = TicketVisualActionClassifier.classify(sampleFrame)
+    val highResolution = TicketVisualActionClassifier.classify(upscaleToProbe(sampleFrame))
+
+    assertEquals("ticket_list", highResolution.state)
+    assertEquals(sample.cards.size, highResolution.cards.size)
+    assertEquals(1, highResolution.cards.count { it.latest })
+    assertEquals(sample.cards.single { it.latest }.anchor, highResolution.cards.single { it.latest }.anchor)
+    sample.cards.zip(highResolution.cards).forEach { (expected, actual) ->
+      assertEquals(expected.anchor, actual.anchor)
+      assertEquals(expected.latest, actual.latest)
+      assertBoundsNear(expected.bounds, actual.bounds)
+      assertBoundsInSampleSpace(actual.bounds)
+      assertBoundsNear(expected.registrationBounds!!, actual.registrationBounds!!)
+      assertBoundsInSampleSpace(actual.registrationBounds)
+    }
+  }
+
+  @Test
+  fun highResolutionUnactivatedDetailKeepsDatesOutOfIdentityAndPreservesGeometry() {
+    val low = rawTicketFrame()
+    fill(low, 4, 43, 44, 47, YELLOW)
+    fill(low, 8, 43, 12, 47, DARK)
+    val sampleFrame = scale(low)
+    fill(sampleFrame, 0, 196, 192, 288, LIGHT, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    renderDateRange(sampleFrame, LocalDate.now(), LocalDate.now().plusDays(1), 220)
+    drawDetailClose(sampleFrame)
+
+    val sample = TicketVisualActionClassifier.classify(sampleFrame)
+    val highResolution = TicketVisualActionClassifier.classify(upscaleToProbe(sampleFrame))
+
+    assertEquals("unactivated_detail", highResolution.state)
+    assertTrue(highResolution.currentAnchor.isBlank())
+    assertEquals(sample.currentAnchor, highResolution.currentAnchor)
+    assertBoundsNear(sample.sliderBounds!!, highResolution.sliderBounds!!)
+    assertBoundsInSampleSpace(highResolution.sliderBounds)
+    assertBoundsNear(sample.backBounds!!, highResolution.backBounds!!)
+    assertBoundsInSampleSpace(highResolution.backBounds)
+    sample.controlCodeBounds?.let { expected ->
+      assertBoundsNear(expected, highResolution.controlCodeBounds!!)
+      assertBoundsInSampleSpace(highResolution.controlCodeBounds)
+    }
+  }
+
+  @Test
+  fun detailFixturesSeparateActivatedUnactivatedAndBlockedStates() {
+    val activated = scale(rawTicketFrame())
+    fill(activated, 0, 164, 192, 288, LIGHT, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    renderDateRange(activated, LocalDate.now(), LocalDate.now().plusDays(1), 205)
+    assertEquals(1, TicketVisualDateGlyphRecognizer.recognize(activated, 192, 288).size)
+    val activatedResult = TicketVisualActionClassifier.classify(activated)
+    assertEquals("activated_detail", activatedResult.state)
+    assertTrue(activatedResult.currentAnchor.isBlank())
+
+    val unactivatedLow = rawTicketFrame()
+    fill(unactivatedLow, 4, 43, 44, 47, YELLOW)
+    fill(unactivatedLow, 8, 43, 12, 47, DARK)
+    val unactivatedPixels = scale(unactivatedLow)
+    fill(unactivatedPixels, 0, 196, 192, 288, LIGHT, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    renderDateRange(unactivatedPixels, LocalDate.now(), LocalDate.now().plusDays(1), 220)
+    val unactivated = TicketVisualActionClassifier.classify(unactivatedPixels)
+    assertEquals("unactivated_detail", unactivated.state)
+    assertTrue(unactivated.sliderBounds != null)
+    assertTrue(unactivated.currentAnchor.isBlank())
+
+    val redesignedLow = rawTicketFrame()
+    fill(redesignedLow, 7, 36, 41, 40, MID)
+    fill(redesignedLow, 4, 43, 44, 47, YELLOW)
+    fill(redesignedLow, 8, 43, 12, 47, DARK)
+    val redesigned = scale(redesignedLow)
+    drawDetailClose(redesigned)
+    assertFalse(
+      TicketControlCodeVisualClassifier.classify(redesignedLow) ==
+        TicketControlCodeVisualClassifier.RAW_TICKET
+    )
+    val redesignedResult = TicketVisualActionClassifier.classify(redesigned)
+    assertEquals("unactivated_detail", redesignedResult.state)
+    assertTrue(redesignedResult.sliderBounds != null)
+    assertTrue(redesignedResult.backBounds != null)
+    assertEquals(160, redesignedResult.backBounds!!.left)
+    assertEquals(0, redesignedResult.backBounds!!.top)
+    assertEquals(188, redesignedResult.backBounds!!.right)
+    assertEquals(24, redesignedResult.backBounds!!.bottom)
+
+    val currentThumbBeforeTrackLow = rawTicketFrame()
+    fill(currentThumbBeforeTrackLow, 11, 46, 44, 52, YELLOW)
+    fill(currentThumbBeforeTrackLow, 4, 46, 11, 52, DARK)
+    val currentThumbBeforeTrack = TicketVisualActionClassifier.classify(scale(currentThumbBeforeTrackLow))
+    assertEquals("unactivated_detail", currentThumbBeforeTrack.state)
+    assertTrue(currentThumbBeforeTrack.sliderBounds != null)
+    assertTrue(currentThumbBeforeTrack.sliderBounds!!.left <= 16)
+
+    val refreshingDetailLow = IntArray(48 * 72) { MID }
+    fill(refreshingDetailLow, 0, 0, 48, 6, DARK)
+    fill(refreshingDetailLow, 1, 6, 47, 13, RED)
+    fill(refreshingDetailLow, 11, 46, 44, 52, YELLOW)
+    fill(refreshingDetailLow, 4, 46, 11, 52, DARK)
+    val refreshingDetail = TicketVisualActionClassifier.classify(scale(refreshingDetailLow))
+    assertEquals("unactivated_detail", refreshingDetail.state)
+    assertTrue(refreshingDetail.sliderBounds != null)
+
+    val blockedLow = rawTicketFrame()
+    fill(blockedLow, 8, 30, 40, 45, LIGHT)
+    fill(blockedLow, 13, 39, 36, 40, DARK)
+    fill(blockedLow, 31, 39, 42, 44, ORANGE)
+    assertEquals("blocked", TicketVisualActionClassifier.classify(scale(blockedLow)).state)
+  }
+
+  @Test
+  fun detailCloseDetectorSupportsLightAndDarkHeadersAndCentersTheSafeTap() {
+    val darkHeader = unactivatedDetailFrame()
+    fill(darkHeader, 144, 2, 190, 34, DARK, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    drawDetailClose(darkHeader, LIGHT)
+    val darkHeaderResult = TicketVisualActionClassifier.classify(darkHeader)
+
+    assertEquals("unactivated_detail", darkHeaderResult.state)
+    assertEquals(174, (darkHeaderResult.backBounds!!.left + darkHeaderResult.backBounds!!.right) / 2)
+    assertEquals(12, (darkHeaderResult.backBounds!!.top + darkHeaderResult.backBounds!!.bottom) / 2)
+
+    val lightHeader = unactivatedDetailFrame()
+    fill(lightHeader, 144, 2, 190, 34, LIGHT, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    drawDetailClose(lightHeader, DARK)
+    val lightHeaderResult = TicketVisualActionClassifier.classify(lightHeader)
+
+    assertEquals("unactivated_detail", lightHeaderResult.state)
+    assertEquals(174, (lightHeaderResult.backBounds!!.left + lightHeaderResult.backBounds!!.right) / 2)
+    assertEquals(12, (lightHeaderResult.backBounds!!.top + lightHeaderResult.backBounds!!.bottom) / 2)
+    assertBoundsNear(
+      lightHeaderResult.backBounds!!,
+      TicketVisualActionClassifier.classify(upscaleToProbe(lightHeader)).backBounds!!
+    )
+
+    val shifted = unactivatedDetailFrame()
+    fill(shifted, 144, 2, 190, 34, DARK, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    drawDetailClose(shifted, LIGHT, 166, 16)
+    val shiftedBounds = TicketVisualActionClassifier.classify(shifted).backBounds!!
+    assertEquals(166, (shiftedBounds.left + shiftedBounds.right) / 2)
+    assertEquals(16, (shiftedBounds.top + shiftedBounds.bottom) / 2)
+  }
+
+  @Test
+  fun detailCloseDetectorFailsClosedForNonXAndAmbiguousHeaderControls() {
+    val solidControl = unactivatedDetailFrame()
+    fill(solidControl, 144, 2, 190, 34, DARK, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(solidControl, 169, 7, 180, 18, LIGHT, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    assertTrue(TicketVisualActionClassifier.classify(solidControl).backBounds == null)
+
+    val singleSlash = unactivatedDetailFrame()
+    fill(singleSlash, 144, 2, 190, 34, DARK, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    for (offset in -5..5) {
+      singleSlash[(12 + offset) * TicketVisualActionClassifier.SAMPLE_WIDTH + 174 + offset] = LIGHT
+    }
+    assertTrue(TicketVisualActionClassifier.classify(singleSlash).backBounds == null)
+
+    val ambiguous = unactivatedDetailFrame()
+    fill(ambiguous, 144, 2, 190, 34, DARK, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    drawDetailClose(ambiguous, LIGHT, 160, 12)
+    drawDetailClose(ambiguous, LIGHT, 178, 12)
+    assertTrue(TicketVisualActionClassifier.classify(ambiguous).backBounds == null)
+  }
+
+  @Test
+  fun detailCloseDetectorAcceptsCurrentLowContrastAntialiasing() {
+    val pixels = unactivatedDetailFrame()
+    val header = rgb(54, 55, 56)
+    val close = rgb(86, 87, 88)
+    fill(pixels, 144, 2, 190, 34, header, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    drawDetailClose(pixels, close, 174, 12)
+
+    val result = TicketVisualActionClassifier.classify(pixels)
+
+    assertEquals("unactivated_detail", result.state)
+    assertEquals(174, (result.backBounds!!.left + result.backBounds!!.right) / 2)
+    assertEquals(12, (result.backBounds!!.top + result.backBounds!!.bottom) / 2)
+  }
+
+  @Test
+  fun detailCloseTemplateAcceptsFragmentedAntialiasingButKeepsExactCentre() {
+    val pixels = unactivatedDetailFrame()
+    fill(pixels, 144, 2, 190, 34, DARK, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    for (offset in -6..6 step 2) {
+      pixels[(12 + offset) * TicketVisualActionClassifier.SAMPLE_WIDTH + 174 + offset] = LIGHT
+      pixels[(12 + offset) * TicketVisualActionClassifier.SAMPLE_WIDTH + 174 - offset] = LIGHT
+    }
+
+    val bounds = TicketVisualActionClassifier.classify(pixels).backBounds!!
+
+    assertEquals(174, (bounds.left + bounds.right) / 2)
+    assertEquals(12, (bounds.top + bounds.bottom) / 2)
+  }
+
+  @Test
+  fun currentFarRightCompactCloseIsProvedAfterActionProbeScaling() {
+    val pixels = unactivatedDetailFrame()
+    fill(pixels, 144, 2, 190, 34, rgb(54, 55, 56), TicketVisualActionClassifier.SAMPLE_WIDTH)
+    for (offset in -2..2) {
+      pixels[(9 + offset) * TicketVisualActionClassifier.SAMPLE_WIDTH + 166 + offset] = LIGHT
+      pixels[(9 + offset) * TicketVisualActionClassifier.SAMPLE_WIDTH + 166 - offset] = LIGHT
+    }
+
+    val bounds = TicketVisualActionClassifier.classify(pixels).backBounds!!
+
+    assertEquals(166, (bounds.left + bounds.right) / 2)
+    assertEquals(9, (bounds.top + bounds.bottom) / 2)
+  }
+
+  @Test
+  fun twoCompactFarRightClosesRemainAmbiguous() {
+    val pixels = unactivatedDetailFrame()
+    fill(pixels, 144, 2, 190, 34, DARK, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    for (centerX in listOf(160, 176)) {
+      for (offset in -2..2) {
+        pixels[(9 + offset) * TicketVisualActionClassifier.SAMPLE_WIDTH + centerX + offset] = LIGHT
+        pixels[(9 + offset) * TicketVisualActionClassifier.SAMPLE_WIDTH + centerX - offset] = LIGHT
+      }
+    }
+
+    assertTrue(TicketVisualActionClassifier.classify(pixels).backBounds == null)
+  }
+
+  @Test
+  fun unrelatedLeftHeaderInkIsNeverAcceptedAsTheCloseControl() {
+    val pixels = unactivatedDetailFrame()
+    fill(pixels, 2, 2, 190, 34, DARK, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    for (offset in -5..5) {
+      pixels[(14 + offset) * TicketVisualActionClassifier.SAMPLE_WIDTH + 18 + kotlin.math.abs(offset)] = LIGHT
+    }
+    for (x in 18..29) pixels[14 * TicketVisualActionClassifier.SAMPLE_WIDTH + x] = LIGHT
+
+    assertTrue(TicketVisualActionClassifier.classify(pixels).backBounds == null)
+
+    drawDetailClose(pixels, LIGHT, 174, 12)
+    val exactClose = TicketVisualActionClassifier.classify(pixels).backBounds!!
+    assertEquals(174, (exactClose.left + exactClose.right) / 2)
+  }
+
+  @Test
+  fun nativeProbePreservesTheThinCurrentCloseThatNearestSamplingMisses() {
+    val probe = upscaleToProbe(unactivatedDetailFrame())
+    fill(probe, 288, 4, 380, 68, rgb(54, 55, 56), TicketVisualActionClassifier.PROBE_WIDTH)
+    for (offset in -6..6) {
+      probe[(18 + offset) * TicketVisualActionClassifier.PROBE_WIDTH + 333 + offset] = LIGHT
+      probe[(18 + offset) * TicketVisualActionClassifier.PROBE_WIDTH + 333 - offset] = LIGHT
+    }
+
+    val bounds = TicketVisualActionClassifier.classify(probe).backBounds!!
+
+    assertEquals(166, (bounds.left + bounds.right) / 2)
+    assertEquals(9, (bounds.top + bounds.bottom) / 2)
+  }
+
+  @Test
+  fun loginFixtureIsRecognizedButDesignDriftStillFailsClosed() {
+    val login = IntArray(TicketVisualActionClassifier.SAMPLE_WIDTH * TicketVisualActionClassifier.SAMPLE_HEIGHT) { DARK }
+    fill(login, 30, 105, 162, 170, LIGHT, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(login, 35, 185, 157, 205, BLUE, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    assertEquals("login_required", TicketVisualActionClassifier.classify(login).state)
+
+    val drift = login.copyOf()
+    fill(drift, 35, 185, 157, 205, MID, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    assertEquals("unknown", TicketVisualActionClassifier.classify(drift).state)
+  }
+
+  @Test
+  fun latestSelectionIgnoresExpiredAndNonRegistrationCardsAcrossMidnight() {
+    val today = LocalDate.now()
+    val expired = today.minusDays(2) to today.minusDays(1)
+    val current = today to today.plusDays(1)
+    val upcoming = today.plusDays(1) to today.plusDays(2)
+    val frame = listFrame(
+      listOf(
+        Triple(expired.first, expired.second, 60),
+        Triple(current.first, current.second, 135),
+        Triple(upcoming.first, upcoming.second, 215)
+      ),
+      registrationCenters = setOf(60, 135, 215)
+    )
+    val result = TicketVisualActionClassifier.classify(frame)
+    assertEquals("ticket_list", result.state)
+    assertEquals(3, result.cards.size)
+    assertEquals(1, result.cards.count { it.latest })
+    assertTrue(result.cards.single { it.latest }.bounds.top > 150)
+
+    val newerWithoutRegistration = listFrame(
+      listOf(
+        Triple(current.first, current.second, 100),
+        Triple(upcoming.first, upcoming.second, 205)
+      ),
+      registrationCenters = setOf(100)
+    )
+    val eligible = TicketVisualActionClassifier.classify(newerWithoutRegistration)
+    assertEquals(1, eligible.cards.count { it.latest })
+    assertTrue(eligible.cards.single { it.latest }.registrationBounds != null)
+    assertTrue(eligible.cards.single { it.latest }.bounds.top < 100)
+  }
+
+  @Test
+  fun identicalLatestDatesStayAmbiguous() {
+    val tomorrow = LocalDate.now().plusDays(1)
+    val frame = listFrame(
+      listOf(
+        Triple(tomorrow, tomorrow.plusDays(1), 85),
+        Triple(tomorrow, tomorrow.plusDays(1), 205)
+      ),
+      registrationCenters = setOf(85, 205)
+    )
+    val result = TicketVisualActionClassifier.classify(frame)
+    assertEquals("ticket_list", result.state)
+    assertEquals(2, result.cards.size)
+    assertFalse(result.cards.any { it.latest })
+  }
+
+  private fun listFrame(
+    ranges: List<Triple<LocalDate, LocalDate, Int>>,
+    registrationCenters: Set<Int>
+  ): IntArray {
+    val pixels = IntArray(TicketVisualActionClassifier.SAMPLE_WIDTH * TicketVisualActionClassifier.SAMPLE_HEIGHT) { LIGHT }
+    ranges.forEach { (from, until, center) ->
+      renderDateRange(pixels, from, until, center - 3)
+      if (center in registrationCenters) {
+        fill(pixels, 12, center + 18, 180, center + 25, YELLOW, TicketVisualActionClassifier.SAMPLE_WIDTH)
+      }
+    }
+    return pixels
+  }
+
+  private fun renderDateRange(pixels: IntArray, from: LocalDate, until: LocalDate, top: Int) {
+    val format = DateTimeFormatter.ofPattern("ddMMyyyy")
+    val value = from.format(format) + until.format(format)
+    value.forEachIndexed { index, character ->
+      templates.getValue(character).forEachIndexed { y, row ->
+        row.forEachIndexed { x, bit ->
+          if (bit == '#') pixels[(top + y) * TicketVisualActionClassifier.SAMPLE_WIDTH + 30 + index * 6 + x] = DARK
+        }
+      }
+    }
+  }
+
+  private fun rawTicketFrame(): IntArray {
+    val pixels = IntArray(48 * 72) { MID }
+    fill(pixels, 0, 0, 48, 10, DARK, 48)
+    fill(pixels, 2, 2, 19, 7, LIGHT, 48)
+    fill(pixels, 1, 8, 47, 15, RED, 48)
+    for (y in 14 until 34) for (x in 8 until 40) pixels[y * 48 + x] = if ((x + y) % 2 == 0) DARK else LIGHT
+    for (y in 36 until 40) for (x in 7 until 41) pixels[y * 48 + x] = if (x % 5 == 0) DARK else LIGHT
+    return pixels
+  }
+
+  private fun scale(source: IntArray): IntArray = IntArray(
+    TicketVisualActionClassifier.SAMPLE_WIDTH * TicketVisualActionClassifier.SAMPLE_HEIGHT
+  ) { index ->
+    val x = index % TicketVisualActionClassifier.SAMPLE_WIDTH
+    val y = index / TicketVisualActionClassifier.SAMPLE_WIDTH
+    source[(y / 4) * 48 + x / 4]
+  }
+
+  private fun upscaleToProbe(source: IntArray): IntArray = IntArray(
+    TicketVisualActionClassifier.PROBE_WIDTH * TicketVisualActionClassifier.PROBE_HEIGHT
+  ) { index ->
+    val x = index % TicketVisualActionClassifier.PROBE_WIDTH
+    val y = index / TicketVisualActionClassifier.PROBE_WIDTH
+    source[(y / 2) * TicketVisualActionClassifier.SAMPLE_WIDTH + x / 2]
+  }
+
+  private fun assertBoundsNear(
+    expected: TicketVisualActionClassifier.Bounds,
+    actual: TicketVisualActionClassifier.Bounds,
+    tolerance: Int = 1
+  ) {
+    assertTrue(kotlin.math.abs(expected.left - actual.left) <= tolerance)
+    assertTrue(kotlin.math.abs(expected.top - actual.top) <= tolerance)
+    assertTrue(kotlin.math.abs(expected.right - actual.right) <= tolerance)
+    assertTrue(kotlin.math.abs(expected.bottom - actual.bottom) <= tolerance)
+  }
+
+  private fun assertBoundsInSampleSpace(bounds: TicketVisualActionClassifier.Bounds) {
+    assertTrue(bounds.left >= 0)
+    assertTrue(bounds.top >= 0)
+    assertTrue(bounds.right <= TicketVisualActionClassifier.SAMPLE_WIDTH)
+    assertTrue(bounds.bottom <= TicketVisualActionClassifier.SAMPLE_HEIGHT)
+    assertTrue(bounds.right > bounds.left)
+    assertTrue(bounds.bottom > bounds.top)
+  }
+
+  private fun unactivatedDetailFrame(): IntArray {
+    val low = rawTicketFrame()
+    fill(low, 4, 43, 44, 47, YELLOW)
+    fill(low, 8, 43, 12, 47, DARK)
+    return scale(low)
+  }
+
+  private fun drawDetailClose(
+    pixels: IntArray,
+    color: Int = LIGHT,
+    centerX: Int = 174,
+    centerY: Int = 12
+  ) {
+    for (offset in -5..5) {
+      pixels[(centerY + offset) * TicketVisualActionClassifier.SAMPLE_WIDTH + centerX + offset] = color
+      pixels[(centerY + offset) * TicketVisualActionClassifier.SAMPLE_WIDTH + centerX - offset] = color
+    }
+  }
+
+  private fun fill(pixels: IntArray, left: Int, top: Int, right: Int, bottom: Int, color: Int, width: Int = 48) {
+    for (y in top until bottom) for (x in left until right) pixels[y * width + x] = color
+  }
+
+  private val templates = mapOf(
+    '0' to listOf(".###.", "##.##", "##.##", "##.##", "##.##", "##.##", ".###."),
+    '1' to listOf("..##.", ".###.", "..##.", "..##.", "..##.", "..##.", ".####"),
+    '2' to listOf(".###.", "##.##", "...##", "..##.", ".##..", "##...", "#####"),
+    '3' to listOf("####.", "...##", "...##", ".###.", "...##", "...##", "####."),
+    '4' to listOf("...##", "..###", ".#.##", "##.##", "#####", "...##", "...##"),
+    '5' to listOf("#####", "##...", "##...", "####.", "...##", "...##", "####."),
+    '6' to listOf(".###.", "##...", "##...", "####.", "##.##", "##.##", ".###."),
+    '7' to listOf("#####", "...##", "..##.", "..##.", ".##..", ".##..", ".##.."),
+    '8' to listOf(".###.", "##.##", "##.##", ".###.", "##.##", "##.##", ".###."),
+    '9' to listOf(".###.", "##.##", "##.##", ".####", "...##", "...##", ".###.")
+  )
+
+  private companion object {
+    fun rgb(red: Int, green: Int, blue: Int): Int =
+      (0xff shl 24) or (red shl 16) or (green shl 8) or blue
+    val DARK = rgb(0, 0, 0)
+    val LIGHT = rgb(240, 240, 240)
+    val MID = rgb(112, 112, 112)
+    val RED = rgb(190, 45, 35)
+    val ORANGE = rgb(230, 130, 30)
+    val YELLOW = rgb(255, 190, 0)
+    val BLUE = rgb(30, 60, 180)
+  }
+}
