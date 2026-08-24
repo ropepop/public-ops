@@ -166,6 +166,24 @@ class TicketVisualActionTest {
     )).activatedCardForControlCode(
       TicketVisualSwitchAnchors(recentActivatedAnchor = "activated")
     ))
+
+    val detailOnlyAnchor = TicketVisualSwitchAnchors(
+      recentActivatedAnchor = "d_detail_only_identity",
+      recentActivatedAtMillis = 1L
+    )
+    assertEquals(unactivated, list.activatedCardForControlCode(detailOnlyAnchor))
+    assertNull(list.activatedCardForControlCode(detailOnlyAnchor.copy(recentActivatedAtMillis = 0L)))
+    assertNull(list.activatedCardForControlCode(
+      TicketVisualSwitchAnchors(
+        recentActivatedAnchor = "missing-date-card-anchor",
+        recentActivatedAtMillis = 1L
+      )
+    ))
+    assertNull(list.copy(cards = listOf(
+      activated,
+      unactivated,
+      unactivated.copy(anchor = "another-latest")
+    )).activatedCardForControlCode(detailOnlyAnchor))
   }
 
   @Test

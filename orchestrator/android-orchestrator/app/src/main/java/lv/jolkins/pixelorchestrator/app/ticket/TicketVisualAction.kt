@@ -340,10 +340,18 @@ internal data class TicketVisualActionObservation(
 
   fun activatedCardForControlCode(
     anchors: TicketVisualSwitchAnchors
-  ): TicketVisualCardAnchor? = cardFor(
-    TicketVisualActionTarget.SHOW_RECENT_ACTIVATED,
-    anchors
-  )
+  ): TicketVisualCardAnchor? {
+    cardFor(TicketVisualActionTarget.SHOW_RECENT_ACTIVATED, anchors)?.let { return it }
+    // register_current can begin from prove_current without first visiting the list. That safe
+    // path retains a detail-only identity (d_...) rather than the card's date-derived identity.
+    // Current ViVi exposes the latest registration on a separate button while the same card body
+    // opens the recently activated journey. Use only that one unique card body, never its button,
+    // and let the caller require a fresh activated-detail proof after the tap.
+    if (!anchors.recentActivatedAnchor.startsWith("d_") ||
+      anchors.recentActivatedAtMillis <= 0L
+    ) return null
+    return latestRegistrationCard()
+  }
 }
 
 internal fun ticketVisualObservationsAgree(
