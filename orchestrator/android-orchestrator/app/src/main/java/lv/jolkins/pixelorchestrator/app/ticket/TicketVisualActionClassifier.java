@@ -543,7 +543,7 @@ public final class TicketVisualActionClassifier {
    * Proves current ViVi list chrome without OCR or card content.
    *
    * <p>The list has a short selected-tab underline followed, after a neutral gap, by a much wider
-   * orange card-header band. Ticket detail may have one continuous colored route strip in the same
+   * red/orange card-header band. Ticket detail may have one continuous colored route strip in the same
    * upper area, so neither color nor one band is sufficient. These ranges are sanitized action-
    * probe coordinates and deliberately exclude the card body and registration button.</p>
    */
@@ -568,7 +568,7 @@ public final class TicketVisualActionClassifier {
     int wideHeaderRows = 0;
     int widestHeaderRun = 0;
     for (int y = 44; y <= 64; y++) {
-      int run = longestRegistrationRun(pixels, y);
+      int run = longestListHeaderRun(pixels, y);
       widestHeaderRun = Math.max(widestHeaderRun, run);
       if (run >= 80) wideHeaderRows += 1;
     }
@@ -580,6 +580,20 @@ public final class TicketVisualActionClassifier {
     int current = 0;
     for (int x = 5; x < SAMPLE_WIDTH - 5; x++) {
       if (isRegistrationColor(pixels[y * SAMPLE_WIDTH + x])) {
+        current += 1;
+        longest = Math.max(longest, current);
+      } else {
+        current = 0;
+      }
+    }
+    return longest;
+  }
+
+  private static int longestListHeaderRun(int[] pixels, int y) {
+    int longest = 0;
+    int current = 0;
+    for (int x = 5; x < SAMPLE_WIDTH - 5; x++) {
+      if (isTicketListHeaderColor(pixels[y * SAMPLE_WIDTH + x])) {
         current += 1;
         longest = Math.max(longest, current);
       } else {
@@ -1021,6 +1035,15 @@ public final class TicketVisualActionClassifier {
     int green = (pixel >> 8) & 0xff;
     int blue = pixel & 0xff;
     return red >= 175 && green >= 95 && green <= 238 && blue <= 110 && red - green >= 22;
+  }
+
+  private static boolean isTicketListHeaderColor(int pixel) {
+    int red = (pixel >> 16) & 0xff;
+    int green = (pixel >> 8) & 0xff;
+    int blue = pixel & 0xff;
+    return isRegistrationColor(pixel) ||
+      (red >= 165 && green >= 40 && green <= 150 && blue <= 120 &&
+        red - green >= 50 && red - blue >= 50);
   }
 
   private static int luminance(int pixel) {

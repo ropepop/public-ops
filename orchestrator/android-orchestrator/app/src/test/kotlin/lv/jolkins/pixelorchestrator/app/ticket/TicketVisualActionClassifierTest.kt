@@ -498,6 +498,19 @@ class TicketVisualActionClassifierTest {
   }
 
   @Test
+  fun currentProductionRedListHeaderWinsBeforeSliderLikeCardGeometry() {
+    val frame = unactivatedDetailFrame()
+    drawListChrome(frame, RED)
+    fill(frame, 12, 148, 180, 168, YELLOW, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(frame, 16, 151, 34, 165, DARK, TicketVisualActionClassifier.SAMPLE_WIDTH)
+
+    val current = TicketVisualActionClassifier.classifyCurrent(frame)
+
+    assertEquals("ticket_list", current.state)
+    assertTrue(current.sliderBounds == null)
+  }
+
+  @Test
   fun sliderLikeBandWithoutListChromeOrTicketDetailBaseFailsClosed() {
     val frame = IntArray(
       TicketVisualActionClassifier.SAMPLE_WIDTH * TicketVisualActionClassifier.SAMPLE_HEIGHT
@@ -567,11 +580,11 @@ class TicketVisualActionClassifierTest {
     return pixels
   }
 
-  private fun drawListChrome(pixels: IntArray) {
+  private fun drawListChrome(pixels: IntArray, cardHeader: Int = YELLOW) {
     // Sanitized current-layout chrome only: selected-tab underline, separated top card header,
     // and the fixed lower navigation divider. No ticket text, dates, pixels, or identifiers.
     fill(pixels, 62, 36, 126, 38, YELLOW, TicketVisualActionClassifier.SAMPLE_WIDTH)
-    fill(pixels, 8, 45, 184, 60, YELLOW, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(pixels, 8, 45, 184, 60, cardHeader, TicketVisualActionClassifier.SAMPLE_WIDTH)
     fill(pixels, 0, 260, 192, 262, MID, TicketVisualActionClassifier.SAMPLE_WIDTH)
   }
 
