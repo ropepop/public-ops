@@ -492,7 +492,10 @@ internal class AndroidTouchBrightnessDeviceController(
 
   private suspend fun readTouchDevices(): List<RootTouchDevice> {
     return runCatching {
-      val result = rootExecutor.run("getevent -lp", timeout = 5.seconds)
+      val result = rootExecutor.runScript(
+        RootInputDeviceCapabilities.PER_NODE_DISCOVERY_COMMAND,
+        timeout = 5.seconds
+      )
       if (result.ok) {
         RootTouchDeviceDiscovery.parseTouchDevices(result.stdout)
       } else {
@@ -503,7 +506,10 @@ internal class AndroidTouchBrightnessDeviceController(
 
   private suspend fun readPowerKeyDevices(): List<RootPowerKeyDevice> {
     return runCatching {
-      val result = rootExecutor.run("getevent -lp", timeout = 5.seconds)
+      val result = rootExecutor.runScript(
+        RootInputDeviceCapabilities.PER_NODE_DISCOVERY_COMMAND,
+        timeout = 5.seconds
+      )
       if (result.ok) {
         RootPowerKeyDeviceDiscovery.parsePowerKeyDevices(result.stdout)
       } else {
