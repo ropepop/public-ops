@@ -9348,151 +9348,73 @@ class TicketStreamService : Service() {
     }
   }
 
-  private suspend fun observeTicketDetailForFastPublicOpenVisibleProof(
-    reason: String,
-    wakeStartedAtMillis: Long
-  ): TicketAutopilotResult? {
-    val observation = observeFastViviState("fast_public_open:$reason") ?: return null
-    val state = observation.state
-    return when (state) {
-      TicketViviRecoveryState.UNKNOWN_VIVI,
-      TicketViviRecoveryState.BLANK,
-      TicketViviRecoveryState.OUTSIDE_VIVI -> {
-        recordTicketEvent(
-          "fast_public_open_visible_proof_inconclusive",
-          "reason=$reason state=${state.name} duration_ms=${observation.durationMillis}"
-        )
-        null
-      }
-      TicketViviRecoveryState.TICKET_DETAIL,
-      TicketViviRecoveryState.OTHER_VIVI_TAB,
-      TicketViviRecoveryState.TICKET_LIST_WITH_CARD,
-      TicketViviRecoveryState.TICKET_LIST_EMPTY -> {
-        if (state == TicketViviRecoveryState.TICKET_DETAIL && observation.visual != null) {
-          recordTicketEvent(
-            "fast_public_open_visual_proof_ready",
-            "reason=$reason state=${state.name} duration_ms=${observation.durationMillis}"
-          )
-          TicketAutopilotResult(true, state, "fast_open_visual_ticket_detail_ready")
-        } else {
-          recordTicketEvent(
-            "fast_public_open_visual_proof_deferred",
-            "reason=$reason state=${state.name} duration_ms=${observation.durationMillis}"
-          )
-          null
-        }
-      }
-      else -> {
-        val step = "fast_open_visible_${state.name.lowercase()}"
-        recordTicketEvent(
-          "fast_public_open_visible_proof_failed",
-          "reason=$reason state=${state.name} step=$step duration_ms=${observation.durationMillis}"
-        )
-        TicketAutopilotResult(false, state, step)
-      }
-    }
-  }
-
-  private suspend fun observeTicketDetailForFastPublicOpenRootProof(
-    reason: String,
-    wakeStartedAtMillis: Long
+  /**
+   * Uses the same current-view visual classifier as Ticket action v3 as the complete public-open
+   * state authority. Two distinct fresh frames may prove either detail layout or the ticket list
+   * without requiring Back/control geometry, because viewing the stream performs no phone
+   * mutation. Login, blocker, and unknown frames remain terminal startup failures.
+   */
+  private suspend fun observeTicketDetailForFastPublicOpenCurrentVisualProof(
+    reason: String
   ): TicketAutopilotResult {
-    val remainingMillis = remainingFastPublicOpenBudgetMillis(wakeStartedAtMillis)
-    val focusedForExtendedListRecovery = if (
-      remainingMillis < TICKET_FAST_PUBLIC_OPEN_MIN_ROOT_PROOF_TIMEOUT_MILLIS
-    ) {
-      viviFocusedForFastPublicOpen("root_proof:$reason")
-    } else {
-      true
-    }
-    if (
-      remainingMillis < TICKET_FAST_PUBLIC_OPEN_MIN_ROOT_PROOF_TIMEOUT_MILLIS &&
-      !focusedForExtendedListRecovery
-    ) {
-      recordTicketEvent(
-        "fast_public_open_root_proof_skipped",
-        "reason=$reason remaining_ms=$remainingMillis"
+    if (!viviFocusedForFastPublicOpen("current_visual:$reason")) {
+      return TicketAutopilotResult(
+        false,
+        TicketViviRecoveryState.OUTSIDE_VIVI,
+        "fast_open_current_visual_outside_vivi"
       )
-      return TicketAutopilotResult(false, TicketViviRecoveryState.UNKNOWN_VIVI, "fast_public_open_budget_exhausted")
     }
-    val timeoutMillis = TICKET_FAST_PUBLIC_OPEN_ROOT_PROOF_TIMEOUT_MILLIS
-    recordTicketEvent("fast_public_open_root_proof", "reason=$reason timeout_ms=$timeoutMillis")
-    var observation = observeRootViviStateForWake("fast_open_root:$reason", timeoutMillis = timeoutMillis)
-    var state = observation.state
-    if (state == TicketViviRecoveryState.BLANK || state == TicketViviRecoveryState.UNKNOWN_VIVI) {
-      val focusedVivi = viviFocusedForFastPublicOpen("root_settle:$reason")
-      val settleDeadlineMillis = SystemClock.elapsedRealtime() + TICKET_FAST_PUBLIC_OPEN_LIST_RECOVERY_BUDGET_MILLIS
-      while (
-        focusedVivi &&
-          (state == TicketViviRecoveryState.BLANK || state == TicketViviRecoveryState.UNKNOWN_VIVI) &&
-          SystemClock.elapsedRealtime() < settleDeadlineMillis
-      ) {
-        val settleRemainingMillis = (settleDeadlineMillis - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
-        delay(minOf(250L, settleRemainingMillis).coerceAtLeast(1L))
-        val settleTimeoutMillis = minOf(
-          TICKET_FAST_PUBLIC_OPEN_ROOT_PROOF_TIMEOUT_MILLIS,
-          (settleDeadlineMillis - SystemClock.elapsedRealtime()).coerceAtLeast(1L)
-        )
-        observation = observeRootViviStateForWake(
-          "fast_open_root_settle:$reason",
-          timeoutMillis = settleTimeoutMillis
-        )
-        state = observation.state
-      }
-    }
-    if (state == TicketViviRecoveryState.TICKET_DETAIL && observation.visual != null) {
-      val visualProofed = verifyFreshTicketDetailVisualProof(
-        reason = "fast_open_root:$reason",
-        timeoutMillis = TICKET_DETAIL_VISUAL_PROOF_TIMEOUT_MILLIS
-      )
-      return if (visualProofed) {
-        TicketAutopilotResult(true, state, "fast_open_root_ticket_detail_aztec_proved")
-      } else {
-        TicketAutopilotResult(false, state, "fast_open_root_ticket_detail_aztec_visual_unproved")
-      }
-    }
-    if (
-      state == TicketViviRecoveryState.OTHER_VIVI_TAB ||
-        state == TicketViviRecoveryState.TICKET_LIST_WITH_CARD ||
-        state == TicketViviRecoveryState.TICKET_LIST_EMPTY
-    ) {
-      recordTicketEvent(
-        "fast_public_open_ticket_list_recovery",
-        "reason=$reason initial_state=${state.name} budget_ms=$TICKET_FAST_PUBLIC_OPEN_LIST_RECOVERY_BUDGET_MILLIS"
-      )
-      val listRecoveryStartedAtMillis = SystemClock.elapsedRealtime()
-      val listRecovery = observeTicketDetailForWakeWithRoot(
-        reason = "fast_open_ticket_list:$reason",
-        wakeStartedAtMillis = listRecoveryStartedAtMillis,
-        budgetMillis = TICKET_FAST_PUBLIC_OPEN_LIST_RECOVERY_BUDGET_MILLIS,
-        maxRecoveryActions = 1,
-        recoveryActionRepeatCooldownMillis = 0L,
-        ticketCardSelectionGraceMillis = 0L,
-        extendBudgetAfterRecoveryAction = false,
-        parallelTicketDetailProofAfterTicketCardSelection = true,
-        requireFreshAztecVisualProof = true
-      )
-      return if (listRecovery.success) {
-        TicketAutopilotResult(true, TicketViviRecoveryState.TICKET_DETAIL, "fast_open_ticket_list_recovered")
-      } else {
-        TicketAutopilotResult(false, listRecovery.state, "fast_open_ticket_list_recovery_${listRecovery.step}")
-      }
-    }
-    val visualFallback = observeTicketDetailForFastPublicOpenRootH264VisualFallback(
-      reason = reason,
-      wakeStartedAtMillis = wakeStartedAtMillis,
-      hierarchyObservation = observation
+    val observation = awaitStableTicketVisualActionObservation(
+      reason = "fast_open_current_visual:$reason",
+      timeoutMillis = TICKET_DETAIL_VISUAL_PROOF_TIMEOUT_MILLIS,
+      allowUnknown = true,
+      currentOnly = true
+    ) ?: return TicketAutopilotResult(
+      false,
+      TicketViviRecoveryState.UNKNOWN_VIVI,
+      "fast_open_current_visual_unproved"
     )
-    if (visualFallback != null) {
-      return visualFallback
+    return when (observation.state) {
+      TicketVisualPhoneState.ACTIVATED_DETAIL,
+      TicketVisualPhoneState.UNACTIVATED_DETAIL -> {
+        viviStateMemory.record(
+          state = TicketViviRecoveryState.TICKET_DETAIL,
+          ticketId = null,
+          source = "ticket_action_v3_current_visual",
+          reason = "fast_public_open:$reason"
+        )
+        recordTicketEvent(
+          "fast_public_open_current_visual_ready",
+          "reason=$reason view=${observation.state.wireName}"
+        )
+        TicketAutopilotResult(
+          true,
+          TicketViviRecoveryState.TICKET_DETAIL,
+          "fast_open_current_visual_detail_ready"
+        )
+      }
+      TicketVisualPhoneState.TICKET_LIST -> {
+        viviStateMemory.record(
+          state = TicketViviRecoveryState.TICKET_LIST_WITH_CARD,
+          ticketId = null,
+          source = "ticket_action_v3_current_visual",
+          reason = "fast_public_open:$reason"
+        )
+        recordTicketEvent("fast_public_open_current_visual_ready", "reason=$reason view=ticket_list")
+        TicketAutopilotResult(
+          true,
+          TicketViviRecoveryState.TICKET_LIST_WITH_CARD,
+          "fast_open_current_visual_ticket_list_ready"
+        )
+      }
+      TicketVisualPhoneState.LOGIN_REQUIRED,
+      TicketVisualPhoneState.BLOCKED,
+      TicketVisualPhoneState.UNKNOWN -> TicketAutopilotResult(
+        false,
+        observation.toRecoveryState(),
+        "fast_open_current_visual_${observation.state.wireName}"
+      )
     }
-    val step = if (observation.hierarchy.isNullOrBlank()) {
-      "fast_open_root_unavailable"
-    } else {
-      "fast_open_root_${state.name.lowercase()}"
-    }
-    recordTicketEvent("fast_public_open_root_proof_failed", "reason=$reason state=${state.name} step=$step")
-    return TicketAutopilotResult(false, state, step)
   }
 
   /**
@@ -9662,116 +9584,10 @@ class TicketStreamService : Service() {
       kotlin.math.abs(previous.bottom - current.bottom) <= 48
   }
 
-  /**
-   * A ViVi ticket can be visibly rendered in its SurfaceView while Android exposes no usable
-   * UiAutomator tree. During the bounded public-open path only, use the already-prewarmed rooted
-   * H.264 helper as a semantic fallback after that empty/unknown tree has been observed.
-   *
-   * This accepts two distinct fresh `raw_ticket` classifications and fails closed for a control
-   * popup or generated result. It never taps, types, enables accessibility, or exports pixels.
-   */
-  private suspend fun observeTicketDetailForFastPublicOpenRootH264VisualFallback(
-    reason: String,
-    wakeStartedAtMillis: Long,
-    hierarchyObservation: RootViviObservation
-  ): TicketAutopilotResult? {
-    if (
-      hierarchyObservation.state != TicketViviRecoveryState.UNKNOWN_VIVI &&
-      hierarchyObservation.state != TicketViviRecoveryState.BLANK
-    ) {
-      return null
-    }
-    if (!viviFocusedForFastPublicOpen("root_h264_visual:$reason")) {
-      recordTicketEvent(
-        "root_hardware_h264_visual_fallback_skipped",
-        "reason=$reason focused_vivi=false state=${hierarchyObservation.state.name}"
-      )
-      return null
-    }
-    val deadlineMillis = wakeStartedAtMillis + TICKET_FAST_PUBLIC_OPEN_BUDGET_MILLIS
-    if (deadlineMillis - SystemClock.elapsedRealtime() < TICKET_FAST_PUBLIC_OPEN_VISUAL_PROOF_MIN_REMAINING_MILLIS) {
-      recordTicketEvent(
-        "root_hardware_h264_visual_fallback_skipped",
-        "reason=$reason remaining_ms=${(deadlineMillis - SystemClock.elapsedRealtime()).coerceAtLeast(0L)}"
-      )
-      return null
-    }
-    val proof = TicketControlCodeCleanupVisualProof(TICKET_FAST_PUBLIC_OPEN_VISUAL_RAW_TICKET_PROOF_COUNT)
-    var lastResult = TicketControlCodeVisualClassifier.UNKNOWN
-    var sampleIndex = 0
-    while (SystemClock.elapsedRealtime() < deadlineMillis) {
-      val capture = rootHardwareH264CaptureEngine.snapshot()
-      if (!capture.active) {
-        delay(TICKET_FAST_PUBLIC_OPEN_VISUAL_PROOF_POLL_MILLIS)
-        continue
-      }
-      val startedAtMillis = SystemClock.elapsedRealtime()
-      val probeId = rootHardwareH264CaptureEngine.requestTicketDetailVisualProbe(
-        "fast_public_open_${sampleIndex + 1}"
-      )
-      if (probeId == null) {
-        delay(TICKET_FAST_PUBLIC_OPEN_VISUAL_PROOF_POLL_MILLIS)
-        continue
-      }
-      sampleIndex += 1
-      val remainingMillis = (deadlineMillis - SystemClock.elapsedRealtime()).coerceAtLeast(1L)
-      val visualProbe = waitForFreshControlCodeVisualProbe(
-        visualProbeStartedAtMillis = startedAtMillis,
-        expectedProbeId = probeId,
-        timeoutMillis = minOf(CONTROL_CODE_VISUAL_STATE_PROBE_WAIT_MILLIS, remainingMillis)
-      )
-      val result = visualProbe?.result ?: TicketControlCodeVisualClassifier.UNKNOWN
-      lastResult = result
-      when (result) {
-        TicketControlCodeVisualClassifier.RAW_TICKET -> {
-          if (proof.observe(result)) {
-            viviStateMemory.record(
-              state = TicketViviRecoveryState.TICKET_DETAIL,
-              ticketId = null,
-              source = "root_h264_visual",
-              reason = "fast_public_open:$reason"
-            )
-            recordTicketEvent(
-              "root_hardware_h264_visual_fallback_ready",
-              "reason=$reason samples=${proof.consecutiveRawTicketSamples}"
-            )
-            return TicketAutopilotResult(
-              success = true,
-              state = TicketViviRecoveryState.TICKET_DETAIL,
-              step = "fast_open_root_h264_visual_ticket_detail"
-            )
-          }
-        }
-        TicketControlCodeVisualClassifier.CONTROL_POPUP -> {
-          proof.observe(result)
-          recordTicketEvent("root_hardware_h264_visual_fallback_rejected", "reason=$reason state=control_popup")
-          return TicketAutopilotResult(false, TicketViviRecoveryState.CONTROL_CODE_POPUP, "fast_open_root_h264_visual_control_popup")
-        }
-        TicketControlCodeVisualClassifier.GENERATED -> {
-          proof.observe(result)
-          recordTicketEvent("root_hardware_h264_visual_fallback_rejected", "reason=$reason state=generated")
-          return TicketAutopilotResult(false, TicketViviRecoveryState.CONTROL_CODE_RESULT, "fast_open_root_h264_visual_generated")
-        }
-        else -> proof.observe(result)
-      }
-      val sampleGapMillis = TICKET_FAST_PUBLIC_OPEN_VISUAL_PROOF_SAMPLE_GAP_MILLIS -
-        (SystemClock.elapsedRealtime() - startedAtMillis)
-      if (sampleGapMillis > 0L && SystemClock.elapsedRealtime() < deadlineMillis) {
-        delay(minOf(sampleGapMillis, (deadlineMillis - SystemClock.elapsedRealtime()).coerceAtLeast(1L)))
-      }
-    }
-    recordTicketEvent(
-      "root_hardware_h264_visual_fallback_inconclusive",
-      "reason=$reason samples=$sampleIndex last=$lastResult"
-    )
-    return null
-  }
-
   private suspend fun prepareViviForRootHardwareH264FastOpen(
     reason: String,
     wakeStartedAtMillis: Long
   ): TicketAutopilotResult {
-    var result: TicketAutopilotResult? = null
     val launchedViviForWake = !viviFocusedForFastPublicOpen(reason)
     if (!launchedViviForWake) {
       allowProvisionalHardwareH264FramesForFocusedVivi(
@@ -9791,22 +9607,19 @@ class TicketStreamService : Service() {
             focusedVivi = true
           )
         }
-        // A cold launch can restore ViVi to a different route (including the
-        // updated ticket list). Do not treat the previous in-memory detail
-        // observation as proof after launching the app; the rooted hierarchy
-        // must settle and drive the current list/tab/button flow instead.
+        // A cold launch can restore ViVi to a different route, including the ticket list. The
+        // fresh V3 current-view frames below are the authority; explicit V3 actions own any
+        // later navigation.
         recordTicketEvent("fast_public_open_post_launch_memory_skipped", "reason=$reason cold_launch=true")
       } else {
         recordTicketEvent("fast_public_open_launch_skipped", "reason=$reason remaining_ms=$launchBudgetMillis")
       }
     }
-    // The rooted observation in the fast-open proof is already the authoritative
-    // foreground/state read.  Do not spend another 2-3 seconds on a preliminary
-    // visible-tree observation that only defers the same hierarchy to the root
-    // proof below.  The root proof still requires the fresh H.264 Aztec samples
-    // before the session becomes usable.
-    val prepareResult = result ?: observeTicketDetailForFastPublicOpenRootProof(reason, wakeStartedAtMillis)
-    markWakeReadyIfNeeded(wakeStartedAtMillis, prepareResult)
+    // The same two-frame current-view classifier as Ticket action v3 is the complete startup
+    // authority. Details and lists remain viewable without hierarchy, legacy Aztec proof, Back
+    // geometry, or startup navigation; explicit V3 actions own any later phone mutation.
+    val prepareResult = observeTicketDetailForFastPublicOpenCurrentVisualProof(reason)
+    markWakeReadyIfNeeded(wakeStartedAtMillis, prepareResult, allowTicketList = true)
     recordTicketEvent(
       "root_hardware_h264_fast_open_prepare",
       "${prepareResult.state}:${prepareResult.step}:success=${prepareResult.success}"
@@ -9829,8 +9642,7 @@ class TicketStreamService : Service() {
   /**
    * Forward only fresh root H.264 frames while the current ViVi foreground is
    * still being verified. This never marks the ticket ready and never unlocks
-   * control-code input; the rooted ticket-detail hierarchy plus fresh Aztec
-   * visual proof below remains the authority for both decisions.
+   * control-code input; the two-frame V3 current-view proof remains the authority.
    */
   private fun allowProvisionalHardwareH264FramesForFocusedVivi(
     reason: String,
@@ -9947,9 +9759,18 @@ class TicketStreamService : Service() {
     ensureEncoderIfPossible()
     requestKeyFrame("vivi_ready_encoder_start:$reason")
     val watermark = requestFreshTicketStateFrameWatermark("vivi_ready:$reason")
+    val ticketPixelState = if (prepareResult.state == TicketViviRecoveryState.TICKET_DETAIL) {
+      TICKET_PIXEL_STATE_RAW_TICKET
+    } else {
+      TICKET_PIXEL_STATE_TICKET_LIST
+    }
     sendTicketStateEvent(
-      ticketState = TICKET_PIXEL_STATE_RAW_TICKET,
-      reason = "session_start_raw_ticket_ready",
+      ticketState = ticketPixelState,
+      reason = if (ticketPixelState == TICKET_PIXEL_STATE_RAW_TICKET) {
+        "session_start_raw_ticket_ready"
+      } else {
+        "session_start_ticket_list_ready"
+      },
       eventStreamEpoch = watermark.first,
       eventFrameSequence = watermark.second,
       minFrameSequence = watermark.second
@@ -15677,6 +15498,7 @@ class TicketStreamService : Service() {
     private const val CAPTURE_MODE_IDLE = "idle"
     private const val CAPTURE_MODE_ROOT_HARDWARE_H264 = TicketScreenConfig.ROOT_HARDWARE_H264_CAPTURE_MODE
     private const val TICKET_PIXEL_STATE_RAW_TICKET = "raw_ticket"
+    private const val TICKET_PIXEL_STATE_TICKET_LIST = "ticket_list"
     private const val TICKET_PIXEL_STATE_CONTROL_POPUP = "control_popup"
     private const val TICKET_PIXEL_STATE_GENERATED_RESULT = "generated_result"
     private const val TICKET_PIXEL_STATE_RETURNING_RAW = "returning_raw"
@@ -15719,13 +15541,9 @@ class TicketStreamService : Service() {
     private const val VIDEO_CLIENT_SLOW_CLOSE_MILLIS = 250L
     private const val TICKET_WAKE_BUDGET_MILLIS = 3_000L
     private const val TICKET_FAST_PUBLIC_OPEN_BUDGET_MILLIS = 5_000L
-    private const val TICKET_FAST_PUBLIC_OPEN_LIST_RECOVERY_BUDGET_MILLIS = 8_000L
     private const val TICKET_FAST_PUBLIC_OPEN_ROOT_PROOF_TIMEOUT_MILLIS = 6_000L
-    private const val TICKET_FAST_PUBLIC_OPEN_MIN_ROOT_PROOF_TIMEOUT_MILLIS = 1_000L
-    private const val TICKET_FAST_PUBLIC_OPEN_VISUAL_PROOF_MIN_REMAINING_MILLIS = 600L
     private const val TICKET_FAST_PUBLIC_OPEN_VISUAL_PROOF_POLL_MILLIS = 40L
     private const val TICKET_FAST_PUBLIC_OPEN_VISUAL_PROOF_SAMPLE_GAP_MILLIS = 80L
-    private const val TICKET_FAST_PUBLIC_OPEN_VISUAL_RAW_TICKET_PROOF_COUNT = 2
     private const val TICKET_DETAIL_VISUAL_PROOF_TIMEOUT_MILLIS = 2_000L
     private const val TICKET_DETAIL_VISUAL_PROOF_SAMPLE_COUNT = 2
     private const val TICKET_SLIDER_PROOF_TIMEOUT_MILLIS = 1_500L

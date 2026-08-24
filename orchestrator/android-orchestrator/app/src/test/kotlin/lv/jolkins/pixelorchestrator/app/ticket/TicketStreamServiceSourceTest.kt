@@ -1206,26 +1206,26 @@ class TicketStreamServiceSourceTest {
   }
 
   @Test
-  fun coldTicketPreparationUsesOneCardTapAndParallelFinalProof() {
-    val fastOpen = body(
+  fun coldTicketPreparationUsesOnlyFreshV3CurrentVisualState() {
+    val currentVisual = body(
       service,
-      "private suspend fun observeTicketDetailForFastPublicOpenRootProof",
+      "private suspend fun observeTicketDetailForFastPublicOpenCurrentVisualProof",
       "private suspend fun verifyFreshTicketDetailVisualProof"
     )
-    assertTrue(fastOpen.contains("maxRecoveryActions = 1"))
-    assertTrue(fastOpen.contains("extendBudgetAfterRecoveryAction = false"))
-    assertTrue(fastOpen.contains("parallelTicketDetailProofAfterTicketCardSelection = true"))
-    assertTrue(fastOpen.contains("state == TicketViviRecoveryState.TICKET_DETAIL && observation.visual != null"))
-    assertTrue(fastOpen.contains("fast_open_root_ticket_detail_aztec_proved"))
-    assertTrue(service.contains("private const val TICKET_FAST_PUBLIC_OPEN_LIST_RECOVERY_BUDGET_MILLIS = 8_000L"))
-    val proof = body(
-      service,
-      "private suspend fun proveTicketDetailAfterFastCardSelection",
-      "private suspend fun attemptWakeRecoveryActionForRootWake"
-    )
-    assertTrue(proof.contains("val hierarchyDeferred = async"))
-    assertTrue(proof.contains("val visualProofDeferred = async"))
-    assertTrue(proof.contains("fast_open_ticket_card_detail_parallel_proof"))
+    assertTrue(currentVisual.contains("currentOnly = true"))
+    assertTrue(currentVisual.contains("allowUnknown = true"))
+    assertTrue(currentVisual.contains("TicketVisualPhoneState.ACTIVATED_DETAIL"))
+    assertTrue(currentVisual.contains("TicketVisualPhoneState.UNACTIVATED_DETAIL"))
+    assertTrue(currentVisual.contains("TicketVisualPhoneState.TICKET_LIST"))
+    assertTrue(currentVisual.contains("fast_open_current_visual_detail_ready"))
+    assertTrue(currentVisual.contains("fast_open_current_visual_ticket_list_ready"))
+    assertTrue(currentVisual.contains("TicketVisualPhoneState.LOGIN_REQUIRED"))
+    assertTrue(currentVisual.contains("TicketVisualPhoneState.BLOCKED"))
+    assertTrue(currentVisual.contains("TicketVisualPhoneState.UNKNOWN"))
+    assertFalse(currentVisual.contains("backBounds"))
+    assertFalse(currentVisual.contains("verifyFreshTicketDetailVisualProof"))
+    assertFalse(currentVisual.contains("observeRootViviStateForWake"))
+    assertFalse(currentVisual.contains("runFastNonTouchInput"))
   }
 
   @Test
@@ -2028,20 +2028,23 @@ class TicketStreamServiceSourceTest {
     assertTrue(service.contains("prepareViviForRootHardwareH264FastOpen"))
     assertTrue(service.contains("requireUnactivatedRegistration = requireUnactivatedRegistration"))
     assertTrue(service.contains("ticketDetailReturnToListActionForHierarchy"))
-    assertTrue(service.contains("val listRecoveryStartedAtMillis = SystemClock.elapsedRealtime()"))
+    assertTrue(service.contains("TICKET_DETAIL_VISUAL_PROOF_TIMEOUT_MILLIS = 2_000L"))
     assertFalse(service.contains("fastWakeReadyFromRecentTicketDetail(reason, wakeStartedAtMillis)"))
   }
 
   @Test
-  fun coldOpenUsesOneAuthoritativeRootHierarchyProof() {
+  fun coldOpenUsesOnlyCurrentV3VisualProof() {
     val prepare = body(
       service,
       "private suspend fun prepareViviForRootHardwareH264FastOpen",
       "private fun scheduleRootHardwareH264CaptureStart"
     )
-    assertTrue(prepare.contains("observeTicketDetailForFastPublicOpenRootProof"))
+    assertTrue(prepare.contains("observeTicketDetailForFastPublicOpenCurrentVisualProof"))
+    assertFalse(prepare.contains("observeTicketDetailForFastPublicOpenRootProof"))
     assertFalse(prepare.contains("observeTicketDetailForFastPublicOpenVisibleProof"))
-    assertTrue(prepare.contains("fresh H.264 Aztec samples"))
+    assertFalse(prepare.contains("verifyFreshTicketDetailVisualProof"))
+    assertTrue(prepare.contains("allowTicketList = true"))
+    assertTrue(prepare.contains("Details and lists remain viewable without hierarchy"))
   }
 
   @Test
@@ -2093,29 +2096,16 @@ class TicketStreamServiceSourceTest {
   }
 
   @Test
-  fun emptyForegroundViviTreeCanUseOnlyFreshRootH264RawTicketProof() {
-    val fallback = body(
+  fun publicOpenPublishesTicketListWithoutClaimingRawTicketReadiness() {
+    val prepare = body(
       service,
-      "private suspend fun observeTicketDetailForFastPublicOpenRootH264VisualFallback",
-      "private suspend fun prepareViviForRootHardwareH264FastOpen"
+      "private suspend fun prepareRootHardwareH264CaptureWithPhoneMutationOwnership",
+      "private suspend fun verifyRootHardwareSecureCapturePixelsVisible"
     )
-    assertTrue(fallback.contains("hierarchyObservation.state != TicketViviRecoveryState.UNKNOWN_VIVI"))
-    assertTrue(fallback.contains("hierarchyObservation.state != TicketViviRecoveryState.BLANK"))
-    assertTrue(fallback.contains("viviFocusedForFastPublicOpen"))
-    assertTrue(fallback.contains("requestTicketDetailVisualProbe"))
-    assertTrue(fallback.contains("TicketControlCodeCleanupVisualProof(TICKET_FAST_PUBLIC_OPEN_VISUAL_RAW_TICKET_PROOF_COUNT)"))
-    assertTrue(fallback.contains("TicketControlCodeVisualClassifier.RAW_TICKET"))
-    assertTrue(fallback.contains("TicketControlCodeVisualClassifier.CONTROL_POPUP"))
-    assertTrue(fallback.contains("TicketControlCodeVisualClassifier.GENERATED"))
-    assertTrue(fallback.contains("source = \"root_h264_visual\""))
-    assertFalse(fallback.contains("runFastNonTouchInput"))
-    assertFalse(fallback.contains("PhoneAutomationServiceBridge"))
-    assertTrue(h264Engine.contains("fun requestTicketDetailVisualProbe"))
-    assertTrue(h264Engine.contains("fun requestActivatedTicketVisualProbe"))
-    assertTrue(h264Engine.contains("ticket_detail_visual_probe"))
-    assertTrue(h264Engine.contains("ticket_activated_visual_probe"))
-    assertTrue(h264Main.contains("cmd.startsWith(\"ticket_detail_visual_probe:\")"))
-    assertTrue(h264Main.contains("cmd.startsWith(\"ticket_activated_visual_probe:\")"))
+    assertTrue(prepare.contains("prepareResult.state == TicketViviRecoveryState.TICKET_DETAIL"))
+    assertTrue(prepare.contains("TICKET_PIXEL_STATE_TICKET_LIST"))
+    assertTrue(prepare.contains("session_start_ticket_list_ready"))
+    assertTrue(service.contains("private const val TICKET_PIXEL_STATE_TICKET_LIST = \"ticket_list\""))
   }
 
   @Test

@@ -162,6 +162,22 @@ class TicketVisualActionTest {
   }
 
   @Test
+  fun freshActivatedDetailAgreementDoesNotRequireBackGeometryForViewing() {
+    val first = TicketVisualActionObservation(
+      probeId = 1,
+      state = TicketVisualPhoneState.ACTIVATED_DETAIL,
+      currentAnchor = "opaque-activated"
+    )
+    val second = first.copy(probeId = 2)
+
+    assertTrue(ticketVisualObservationsAgree(first, second))
+    assertFalse(ticketVisualObservationsAgree(
+      first,
+      second.copy(state = TicketVisualPhoneState.UNKNOWN)
+    ))
+  }
+
+  @Test
   fun ticketListAgreementRequiresTheSameAnchorsLatestChoiceAndGeometry() {
     val card = TicketVisualCardAnchor(
       anchor = "opaque-latest",
