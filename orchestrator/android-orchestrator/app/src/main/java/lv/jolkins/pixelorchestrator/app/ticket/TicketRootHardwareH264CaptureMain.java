@@ -156,10 +156,10 @@ public final class TicketRootHardwareH264CaptureMain {
       );
 
       // The native Android display composition can carry a one-pixel colored ring at the
-      // physical left, right, and bottom edges. The configured rectangle also leaves one
-      // source-pixel sampling guard around that ring. Use the same rectangle for encoding,
-      // motion, visibility, and every Ticket visual classifier so proof geometry and visible
-      // media always describe the same cropped source.
+      // physical left, right, and bottom edges. The configured rectangle also leaves two source
+      // pixels of sampling guard on the live-proven left edge and one on the right and bottom.
+      // Use the same rectangle for encoding, motion, visibility, and every Ticket visual
+      // classifier so proof geometry and visible media always describe the same cropped source.
       Rect sourceCrop = new Rect(
         cropLeftSource,
         cropTopSource,

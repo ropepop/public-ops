@@ -10,15 +10,15 @@ class TicketStreamSizingTest {
 
     assertEquals(720, size.width)
     assertEquals(1482, size.height)
-    assertEquals(2, size.sourceLeftCrop)
+    assertEquals(3, size.sourceLeftCrop)
     assertEquals(200, size.sourceTopCrop)
     assertEquals(2, size.sourceRightCrop)
     assertEquals(2, size.sourceBottomCrop)
     assertEquals(1080, size.sourceWidth)
     assertEquals(2424, size.sourceHeight)
-    assertEquals(1076, size.sourceVisibleWidth)
+    assertEquals(1075, size.sourceVisibleWidth)
     assertEquals(2222, size.sourceVisibleHeight)
-    assertEquals(2, size.sourceX(0))
+    assertEquals(3, size.sourceX(0))
     assertEquals(200, size.sourceY(0))
     assertEquals(1078, size.sourceX(size.width))
     assertEquals(2422, size.sourceY(size.height))
@@ -54,6 +54,7 @@ class TicketStreamSizingTest {
       pixels[y * width] = saturated
       pixels[y * width + width - 1] = saturated
       pixels[y * width + 1] = fringe
+      pixels[y * width + 2] = fringe
       pixels[y * width + width - 2] = fringe
     }
     for (x in 0 until width) {
@@ -70,7 +71,7 @@ class TicketStreamSizingTest {
       for (x in crop.left until crop.right) add(pixels[(crop.bottom - 1) * width + x])
     }
 
-    assertEquals(2, crop.left)
+    assertEquals(3, crop.left)
     assertEquals(width - 2, crop.right)
     assertEquals(height - 2, crop.bottom)
     assertEquals(false, croppedOuterRing.contains(saturated))
@@ -87,7 +88,7 @@ class TicketStreamSizingTest {
       sourceWidth = 1080,
       sourceHeight = 2424
     )
-    assertEquals(2, mapped.left)
+    assertEquals(3, mapped.left)
     assertEquals(200, mapped.top)
     assertEquals(1078, mapped.right)
     assertEquals(2422, mapped.bottom)

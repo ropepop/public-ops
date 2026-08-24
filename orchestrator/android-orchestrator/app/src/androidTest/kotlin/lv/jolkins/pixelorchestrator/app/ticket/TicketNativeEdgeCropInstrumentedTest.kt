@@ -31,6 +31,7 @@ class TicketNativeEdgeCropInstrumentedTest {
       source.setPixel(0, y, nativeEdge)
       source.setPixel(sourceWidth - 1, y, nativeEdge)
       source.setPixel(1, y, samplingFringe)
+      source.setPixel(2, y, samplingFringe)
       source.setPixel(sourceWidth - 2, y, samplingFringe)
     }
     for (x in 0 until sourceWidth) {

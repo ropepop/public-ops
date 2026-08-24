@@ -45,10 +45,10 @@ object TicketScreenConfig {
   const val ROOT_HARDWARE_H264_CAPTURE_METHOD = "app_process_mediacodec_surface_secure_screen_capture"
   const val ROOT_HARDWARE_H264_COLOR_CORRECTION = "red_blue_swap_high_brightness_sdr_gpu_paint_r1.08_g1.05_b1.03"
   const val ROOT_HARDWARE_H264_COLOR_STANDARD = "bt709_limited_sdr"
-  // ScreenCapture exposes a one-pixel native display ring. Keep one additional source pixel
-  // outside the sent rectangle so filtered 1080-to-720 sampling and 4:2:0 chroma cannot carry
-  // that saturated edge into the encoded outer pixels.
-  const val TICKET_MEDIA_LEFT_CROP_SOURCE_PIXELS = 2
+  // ScreenCapture exposes a one-pixel native display ring. Live encoded-frame proof requires
+  // two additional source pixels on the left and one on the right/bottom so filtered 1080-to-720
+  // sampling and 4:2:0 chroma cannot carry that saturated edge into the encoded outer pixels.
+  const val TICKET_MEDIA_LEFT_CROP_SOURCE_PIXELS = 3
   const val TICKET_MEDIA_TOP_CROP_SOURCE_PIXELS = 200
   const val TICKET_MEDIA_RIGHT_CROP_SOURCE_PIXELS = 2
   const val TICKET_MEDIA_BOTTOM_CROP_SOURCE_PIXELS = 2
