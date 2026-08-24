@@ -31,13 +31,33 @@ class TicketVisualActionTest {
   }
 
   @Test
-  fun switchRequiresNewerDifferentUnactivatedProofInsideFifteenMinutes() {
+  fun switchRequiresNewerUnactivatedProofInsideFifteenMinutes() {
     val base = 1_000_000L
     val ready = TicketVisualSwitchAnchors("activated", base, "unused", base + 1)
     assertTrue(ready.switchAvailable(base + 899_999L, 900_000L))
     assertFalse(ready.switchAvailable(base + 900_001L, 900_000L))
-    assertFalse(ready.copy(latestUnactivatedAnchor = "activated").switchAvailable(base + 1, 900_000L))
+    assertTrue(ready.copy(latestUnactivatedAnchor = "activated").switchAvailable(base + 1, 900_000L))
     assertFalse(ready.copy(latestUnactivatedAtMillis = base).switchAvailable(base + 1, 900_000L))
+  }
+
+  @Test
+  fun listNavigationUsesRegistrationControlOnlyForUnactivatedTargets() {
+    val cardBody = TicketVisualProbeBounds(8, 40, 184, 120)
+    val registrationControl = TicketVisualProbeBounds(12, 100, 180, 116)
+    val card = TicketVisualCardAnchor(
+      anchor = "monthly-pass",
+      bounds = cardBody,
+      registrationBounds = registrationControl,
+      latest = true
+    )
+
+    assertEquals(registrationControl, card.navigationBoundsFor(TicketVisualActionTarget.OPEN_LATEST_UNACTIVATED))
+    assertEquals(registrationControl, card.navigationBoundsFor(TicketVisualActionTarget.OPEN_LATEST_AND_REGISTER))
+    assertEquals(registrationControl, card.navigationBoundsFor(TicketVisualActionTarget.RETURN_TO_LATEST_UNACTIVATED))
+    assertEquals(cardBody, card.navigationBoundsFor(TicketVisualActionTarget.SHOW_RECENT_ACTIVATED))
+    assertNull(card.navigationBoundsFor(TicketVisualActionTarget.REGISTER_CURRENT))
+    assertNull(card.navigationBoundsFor(TicketVisualActionTarget.REDETECT_LATEST))
+    assertNull(card.copy(registrationBounds = null).navigationBoundsFor(TicketVisualActionTarget.OPEN_LATEST_UNACTIVATED))
   }
 
   @Test

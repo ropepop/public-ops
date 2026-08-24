@@ -1700,10 +1700,11 @@ class TicketStreamService : Service() {
         if (request.target == TicketVisualActionTarget.REDETECT_LATEST && selectedCard != null) {
           break
         }
-        // Both open targets must first enter the proved card detail. The registration band is
-        // deliberately kept as detected geometry, but tapping it would invoke ViVi's separate
-        // list-button behaviour and bypass the single slider-drag executor required by v3.
-        selectedCard?.bounds
+        // Current ViVi cards keep the most recently activated journey on the card body and expose
+        // a separate registration control for preparing the next journey. Opening or returning to
+        // an unactivated view must use that proved control; viewing the recent activation uses the
+        // card body. Registration itself remains exclusively owned by the later held slider drag.
+        selectedCard?.navigationBoundsFor(request.target)
       } else {
         observation.backBounds
       } ?: return ticketVisualActionTerminal(request, false, "failed", "ticket_action_visual_target_ambiguous")

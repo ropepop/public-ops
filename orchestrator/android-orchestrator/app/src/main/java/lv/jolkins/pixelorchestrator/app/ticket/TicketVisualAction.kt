@@ -65,7 +65,6 @@ internal data class TicketVisualSwitchAnchors(
   fun switchAvailable(nowMillis: Long, windowMillis: Long): Boolean =
     recentActivatedAnchor.isNotBlank() &&
       latestUnactivatedAnchor.isNotBlank() &&
-      recentActivatedAnchor != latestUnactivatedAnchor &&
       latestUnactivatedAtMillis > recentActivatedAtMillis &&
       nowMillis - recentActivatedAtMillis in 0..windowMillis
 
@@ -248,7 +247,16 @@ internal data class TicketVisualCardAnchor(
   val bounds: TicketVisualProbeBounds,
   val registrationBounds: TicketVisualProbeBounds? = null,
   val latest: Boolean = false
-)
+) {
+  fun navigationBoundsFor(target: TicketVisualActionTarget): TicketVisualProbeBounds? = when (target) {
+    TicketVisualActionTarget.OPEN_LATEST_UNACTIVATED,
+    TicketVisualActionTarget.OPEN_LATEST_AND_REGISTER,
+    TicketVisualActionTarget.RETURN_TO_LATEST_UNACTIVATED -> registrationBounds
+    TicketVisualActionTarget.SHOW_RECENT_ACTIVATED -> bounds
+    TicketVisualActionTarget.REGISTER_CURRENT,
+    TicketVisualActionTarget.REDETECT_LATEST -> null
+  }
+}
 
 internal enum class TicketVisualPhoneState(val wireName: String) {
   ACTIVATED_DETAIL("activated_detail"),

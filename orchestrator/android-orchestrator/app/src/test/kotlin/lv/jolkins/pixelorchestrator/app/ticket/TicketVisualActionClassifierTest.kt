@@ -433,6 +433,28 @@ class TicketVisualActionClassifierTest {
   }
 
   @Test
+  fun activatedJourneyMarkerKeepsTheSeparateNextJourneyControlEligible() {
+    val today = LocalDate.now()
+    val center = 120
+    val frame = listFrame(
+      listOf(Triple(today, today.plusDays(30), center)),
+      registrationCenters = setOf(center)
+    )
+    // Current ViVi paints a pale registered-status band with a compact orange check marker above
+    // the full-width orange control for preparing the next journey on the same monthly card.
+    fill(frame, 10, center + 5, 182, center + 17, rgb(230, 245, 245), TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(frame, 160, center + 7, 174, center + 16, ORANGE, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(frame, 12, center + 18, 180, center + 25, YELLOW, TicketVisualActionClassifier.SAMPLE_WIDTH)
+
+    val result = TicketVisualActionClassifier.classify(frame)
+
+    assertEquals("ticket_list", result.state)
+    assertEquals(1, result.cards.size)
+    assertTrue(result.cards.single().latest)
+    assertTrue(result.cards.single().registrationBounds != null)
+  }
+
+  @Test
   fun identicalLatestDatesStayAmbiguous() {
     val tomorrow = LocalDate.now().plusDays(1)
     val frame = listFrame(

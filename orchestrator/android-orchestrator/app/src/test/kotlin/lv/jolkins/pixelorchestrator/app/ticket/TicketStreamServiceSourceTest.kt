@@ -199,6 +199,17 @@ class TicketStreamServiceSourceTest {
   }
 
   @Test
+  fun v3ListNavigationUsesTargetSpecificProvedGeometry() {
+    val action = body(
+      service,
+      "private suspend fun runTicketVisualActionV3WithCaptureLease",
+      "private suspend fun activateTicketFromVisualAction"
+    )
+    assertTrue(action.contains("selectedCard?.navigationBoundsFor(request.target)"))
+    assertFalse(action.contains("selectedCard?.bounds"))
+  }
+
+  @Test
   fun subscribedTerminalV3WaitsForPollCommitBeforePublicTerminalUpdate() {
     val subscribed = body(
       spacetimeWorker,
