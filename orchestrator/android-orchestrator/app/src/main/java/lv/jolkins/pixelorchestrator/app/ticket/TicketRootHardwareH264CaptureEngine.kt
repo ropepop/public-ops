@@ -327,6 +327,9 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
   fun requestTicketActionVisualProbe(reason: String): Long? =
     requestControlCodeVisualProbe("ticket_action_visual_probe", reason)
 
+  fun requestTicketCurrentVisualProbe(reason: String): Long? =
+    requestControlCodeVisualProbe("ticket_current_visual_probe", reason)
+
   fun startControlCodeRequestBurst(reason: String): Boolean =
     writeHardwareCommand("control_code_burst_start\n", "control_code_burst_start", reason)
 
@@ -659,7 +662,14 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
   ): String {
     val cleanStartupFps = startupFps.coerceAtLeast(targetFps)
     val cleanStartupFrames = startupFrameCount.coerceAtLeast(0)
-    val commonArgs = "--source-width $sourceWidth --source-height $sourceHeight --width $width --height $height --crop-top-source ${TicketScreenConfig.TICKET_MEDIA_TOP_CROP_SOURCE_PIXELS} --fps $targetFps --startup-fps $cleanStartupFps --startup-frames $cleanStartupFrames --control-code-request-fps ${TicketScreenConfig.ROOT_HARDWARE_H264_CONTROL_CODE_REQUEST_FPS} --bitrate $targetBitrate --keyframe-interval-millis ${TicketScreenConfig.ROOT_HARDWARE_H264_KEYFRAME_INTERVAL_MILLIS}"
+    val commonArgs = "--source-width $sourceWidth --source-height $sourceHeight --width $width --height $height " +
+      "--crop-left-source ${TicketScreenConfig.TICKET_MEDIA_LEFT_CROP_SOURCE_PIXELS} " +
+      "--crop-top-source ${TicketScreenConfig.TICKET_MEDIA_TOP_CROP_SOURCE_PIXELS} " +
+      "--crop-right-source ${TicketScreenConfig.TICKET_MEDIA_RIGHT_CROP_SOURCE_PIXELS} " +
+      "--crop-bottom-source ${TicketScreenConfig.TICKET_MEDIA_BOTTOM_CROP_SOURCE_PIXELS} " +
+      "--fps $targetFps --startup-fps $cleanStartupFps --startup-frames $cleanStartupFrames " +
+      "--control-code-request-fps ${TicketScreenConfig.ROOT_HARDWARE_H264_CONTROL_CODE_REQUEST_FPS} " +
+      "--bitrate $targetBitrate --keyframe-interval-millis ${TicketScreenConfig.ROOT_HARDWARE_H264_KEYFRAME_INTERVAL_MILLIS}"
     return rootCaptureHelperCommand(commonArgs)
   }
 

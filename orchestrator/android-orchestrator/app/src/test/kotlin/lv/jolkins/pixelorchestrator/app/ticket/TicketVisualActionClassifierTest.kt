@@ -463,6 +463,24 @@ class TicketVisualActionClassifierTest {
   }
 
   @Test
+  fun currentOnlyProofRecognizesListLayoutWithoutResolvingDatesOrCards() {
+    val today = LocalDate.now()
+    val frame = listFrame(
+      listOf(
+        Triple(today, today.plusDays(1), 100),
+        Triple(today.plusDays(1), today.plusDays(2), 205)
+      ),
+      registrationCenters = setOf(100, 205)
+    )
+
+    val result = TicketVisualActionClassifier.classifyCurrent(frame)
+
+    assertEquals("ticket_list", result.state)
+    assertTrue(result.cards.isEmpty())
+    assertTrue(TicketVisualActionClassifier.currentVisualDiagnostic(frame).contains("date_probe_disabled"))
+  }
+
+  @Test
   fun activatedJourneyMarkerKeepsTheSeparateNextJourneyControlEligible() {
     val today = LocalDate.now()
     val center = 120

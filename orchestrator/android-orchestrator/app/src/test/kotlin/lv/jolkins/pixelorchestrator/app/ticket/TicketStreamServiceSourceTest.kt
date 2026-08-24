@@ -20,6 +20,7 @@ class TicketStreamServiceSourceTest {
   private val config by lazy { source("ticket/TicketScreenConfig.kt") }
   private val h264Engine by lazy { source("ticket/TicketRootHardwareH264CaptureEngine.kt") }
   private val h264Main by lazy { source("ticket/TicketRootHardwareH264CaptureMain.java") }
+  private val panelDarkLease by lazy { source("ticket/TicketActionPanelDarkLease.kt") }
   private val rootInput by lazy { source("ticket/TicketControlCodeRootInput.kt") }
   private val viviEnforcer by lazy { source("ticket/TicketViviPageEnforcer.kt") }
   private val uiautomatorDump by lazy { source("ticket/TicketUiautomatorDump.kt") }
@@ -60,6 +61,91 @@ class TicketStreamServiceSourceTest {
     assertTrue(checkpointGate >= 0)
     assertTrue(checkpointGate < navigationLoop)
     assertTrue(checkpointGate < navigationTap)
+  }
+
+  @Test
+  fun nativeEdgeCropIsSharedByEncodingMotionVisibilityAndVisualClassification() {
+    listOf(
+      "TICKET_MEDIA_LEFT_CROP_SOURCE_PIXELS = 1",
+      "TICKET_MEDIA_RIGHT_CROP_SOURCE_PIXELS = 1",
+      "TICKET_MEDIA_BOTTOM_CROP_SOURCE_PIXELS = 1"
+    ).forEach { assertTrue(config.contains(it)) }
+    listOf(
+      "--crop-left-source",
+      "--crop-top-source",
+      "--crop-right-source",
+      "--crop-bottom-source"
+    ).forEach { assertTrue(h264Engine.contains(it)) }
+    assertTrue(h264Main.contains("Rect sourceCrop = new Rect("))
+    assertTrue(h264Main.contains("MotionSample sample = motionSampler.sample(source.bitmap, sourceCrop)"))
+    assertTrue(h264Main.contains("visible = frameLooksVisible(source.bitmap, sourceCrop)"))
+    assertTrue(h264Main.contains("classifyControlCodeVisualState(\n              source.bitmap,\n              sourceCrop,"))
+    assertTrue(h264Main.contains("drawBitmap(inputSurface, source.bitmap, sourceCrop, destination, paint)"))
+    assertEquals(1, Regex("Rect sourceCrop = new Rect\\(").findAll(h264Main).count())
+  }
+
+  @Test
+  fun proveCurrentUsesTwoFreshVisualFramesWithoutLaunchingOrNavigating() {
+    val action = body(
+      service,
+      "private suspend fun runTicketVisualActionV3WithCaptureLease",
+      "private suspend fun activateTicketFromVisualAction"
+    )
+    val proof = body(
+      service,
+      "private suspend fun proveCurrentTicketVisualAction",
+      "private suspend fun activateTicketFromVisualAction"
+    )
+    val proveBranch = action.substring(
+      action.indexOf("if (request.target == TicketVisualActionTarget.PROVE_CURRENT)"),
+      action.indexOf("if (!panelLease.beforeMutationAllowed())")
+    )
+    assertTrue(proveBranch.contains("awaitStableTicketVisualActionObservation"))
+    assertTrue(proveBranch.contains("currentOnly = true"))
+    assertTrue(h264Engine.contains("requestTicketCurrentVisualProbe"))
+    assertTrue(h264Main.contains("TicketVisualActionClassifier.classifyCurrent(pixels)"))
+    assertTrue(h264Main.contains("TicketVisualActionClassifier.currentVisualDiagnostic(pixels)"))
+    assertTrue(proveBranch.contains("return proveCurrentTicketVisualAction"))
+    assertFalse(proveBranch.contains("launchViviForWake"))
+    assertFalse(proveBranch.contains("tapTicketVisualProbeBounds"))
+    assertTrue(proof.contains("TicketVisualPhoneState.UNACTIVATED_DETAIL"))
+    assertTrue(proof.contains("ticket_action_current_unactivated_proved"))
+    assertTrue(proof.contains("interactionRevision = command.revision"))
+    assertFalse(proof.contains("selectedAnchor"))
+    assertFalse(proof.contains("launchViviForWake"))
+    assertFalse(proof.contains("tapTicketVisualProbeBounds"))
+  }
+
+  @Test
+  fun v3ActionClampCoversExecutionAndCleansUpOnEveryExit() {
+    val wrapper = body(
+      service,
+      "private suspend fun runTicketVisualActionV3(",
+      "private suspend fun runTicketVisualActionV3WithCaptureLease"
+    )
+    assertTrue(wrapper.contains("TicketActionPanelDarkLease("))
+    assertTrue(wrapper.contains("ownerProcessId = android.os.Process.myPid()"))
+    assertTrue(wrapper.indexOf("panelLease.acquire()") <
+      wrapper.indexOf("runTicketVisualActionV3WithCaptureLease("))
+    assertTrue(wrapper.contains("finally"))
+    assertTrue(wrapper.contains("withContext(NonCancellable)"))
+    assertTrue(wrapper.contains("panelLease.release(\"ticket_action_terminal\")"))
+    assertTrue(wrapper.contains("ticket_action_physical_touch_preempted_after_dispatch"))
+    assertTrue(panelDarkLease.contains("physical_touch_at_mutation_boundary"))
+    assertTrue(panelDarkLease.contains("/proc/\${'$'}owner_pid/stat"))
+    assertTrue(panelDarkLease.contains("CLEANUP_STALE_HELPERS_SCRIPT"))
+  }
+
+  @Test
+  fun startupFinishesStaleClampCleanupBeforeSubscribingToTicketActions() {
+    val startup = body(service, "override fun onCreate()", "override fun onStartCommand")
+    val cleanup = startup.indexOf("TicketActionPanelDarkLease.CLEANUP_STALE_HELPERS_SCRIPT")
+    val worker = startup.indexOf("TicketSpacetimeWorker(")
+    val workerStart = startup.indexOf("worker.start()")
+    assertTrue(cleanup >= 0)
+    assertTrue(worker > cleanup)
+    assertTrue(workerStart > worker)
+    assertTrue(startup.contains("ticketActionPanelDarkLeaseFailures.incrementAndGet()"))
   }
 
   @Test
@@ -141,7 +227,11 @@ class TicketStreamServiceSourceTest {
       "navigation_to_state",
       "navigation_anchor",
       "stream_epoch",
-      "frame_sequence"
+      "frame_sequence",
+      "slider_left_basis_points",
+      "slider_top_basis_points",
+      "slider_right_basis_points",
+      "slider_bottom_basis_points"
     ).forEach { key ->
       assertTrue(load.contains(key))
       assertTrue(persist.contains(key))
@@ -180,6 +270,34 @@ class TicketStreamServiceSourceTest {
     assertTrue(terminal.contains("ticket_action_frame_watermark_unproved"))
     assertTrue(terminal.contains("val terminalSwitchAvailable = terminalOk && switchAvailable"))
     assertTrue(terminal.contains("switchAvailable = terminalSwitchAvailable"))
+  }
+
+  @Test
+  fun terminalReducerPrecedesSliderGeometryAndTheJournalRetainsTheRetryPayload() {
+    val cycle = body(
+      spacetimeWorker,
+      "private suspend fun runCycle",
+      "private suspend fun ensurePendingTicketActivationSchedule"
+    )
+    val terminalUpdate = cycle.indexOf("client.updateTicketActionV3(config, action)")
+    val geometryUpdate = cycle.indexOf("client.updateTicketSliderRegionV3(config, region)")
+    assertTrue(terminalUpdate >= 0)
+    assertTrue(geometryUpdate > terminalUpdate)
+
+    val success = body(
+      service,
+      "private suspend fun ticketVisualActionSuccess",
+      "private fun ticketVisualActionTerminal"
+    )
+    val persist = body(
+      service,
+      "private fun persistTicketVisualTerminalSnapshot",
+      "private fun loadTicketVisualActionJournal"
+    )
+    assertTrue(success.contains("sliderRegion = sliderRegion"))
+    assertTrue(success.contains("Terminal proof and normalized geometry enter the local journal atomically"))
+    assertTrue(persist.contains("snapshot.sliderRegion?.leftBasisPoints"))
+    assertTrue(persist.contains("snapshot.sliderRegion?.bottomBasisPoints"))
   }
 
   @Test

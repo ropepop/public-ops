@@ -12,7 +12,7 @@ class TicketVisualActionTest {
   private val json = Json
 
   @Test
-  fun parsesAllSixV3TargetsWithExactActivationIdentity() {
+  fun parsesAllSevenV3TargetsWithExactActivationIdentity() {
     TicketVisualActionTarget.entries.forEach { target ->
       val actionId = "action-${target.wireName}"
       val expectedRevision = if (target == TicketVisualActionTarget.REGISTER_CURRENT) "revision-7" else ""
@@ -75,6 +75,29 @@ class TicketVisualActionTest {
       TicketVisualActionTarget.SHOW_RECENT_ACTIVATED,
       TicketVisualSwitchAnchors(recentActivatedAnchor = "same")
     ))
+  }
+
+  @Test
+  fun proveCurrentIsNonActivatingAndNeverSelectsAListCard() {
+    val request = parse(
+      """{"version":3,"actionId":"proof-a","target":"prove_current","source":"browser_auto_proof","reason":"stream_epoch","attemptId":""}"""
+    )!!
+    val card = TicketVisualCardAnchor(
+      anchor = "opaque-latest",
+      bounds = TicketVisualProbeBounds(8, 40, 184, 120),
+      registrationBounds = TicketVisualProbeBounds(12, 100, 180, 116),
+      latest = true
+    )
+    val list = TicketVisualActionObservation(
+      probeId = 3,
+      state = TicketVisualPhoneState.TICKET_LIST,
+      cards = listOf(card)
+    )
+
+    assertEquals(TicketVisualActionTarget.PROVE_CURRENT, request.target)
+    assertFalse(request.target.activatesTicket)
+    assertNull(list.cardFor(request.target, TicketVisualSwitchAnchors()))
+    assertNull(card.navigationBoundsFor(request.target))
   }
 
   @Test
@@ -465,6 +488,74 @@ class TicketVisualActionTest {
     assertTrue(replay.switchAvailable)
     assertEquals("2026-08-24T00:15:00Z", replay.switchExpiresAt)
     assertFalse(retained.navigationDispatchUncertain)
+  }
+
+  @Test
+  fun restartBetweenTerminalAndGeometryReducerRetainsSafeSliderRegionWithoutRedispatch() {
+    val request = parse(
+      """{"version":3,"actionId":"proof-a","target":"prove_current","source":"browser_auto_proof","reason":"stream_epoch","attemptId":""}"""
+    )!!
+    val retained = TicketVisualActionJournalState(
+      actionId = "proof-a",
+      target = "prove_current",
+      phase = "terminal",
+      streamEpoch = 9,
+      frameSequence = 12,
+      terminalStatus = "succeeded",
+      terminalReason = "ticket_action_current_unactivated_proved",
+      terminalView = "latest_unactivated",
+      completedAt = "2026-08-24T00:00:00Z",
+      terminalOk = true,
+      sliderLeftBasisPoints = 900,
+      sliderTopBasisPoints = 5_000,
+      sliderRightBasisPoints = 9_100,
+      sliderBottomBasisPoints = 6_100
+    )
+
+    val replay = retainedTicketVisualTerminalSnapshot(retained, request, 10, 20)!!
+
+    assertTrue(replay.ok)
+    assertEquals("proof-a", replay.sliderRegion?.proofActionId)
+    assertEquals(9L, replay.sliderRegion?.streamEpoch)
+    assertEquals(12L, replay.sliderRegion?.frameSequence)
+    assertEquals(900, replay.sliderRegion?.leftBasisPoints)
+    assertEquals(6_100, replay.sliderRegion?.bottomBasisPoints)
+    assertFalse(retained.navigationDispatchUncertain)
+  }
+
+  @Test
+  fun retainedSliderRegionFailsClosedForWrongViewTargetOrBounds() {
+    val request = parse(
+      """{"version":3,"actionId":"proof-a","target":"prove_current","source":"browser_auto_proof","reason":"stream_epoch","attemptId":""}"""
+    )!!
+    val valid = TicketVisualActionJournalState(
+      actionId = "proof-a",
+      target = "prove_current",
+      phase = "terminal",
+      streamEpoch = 9,
+      frameSequence = 12,
+      terminalStatus = "succeeded",
+      terminalReason = "ticket_action_current_unactivated_proved",
+      terminalView = "latest_unactivated",
+      terminalOk = true,
+      sliderLeftBasisPoints = 900,
+      sliderTopBasisPoints = 5_000,
+      sliderRightBasisPoints = 9_100,
+      sliderBottomBasisPoints = 6_100
+    )
+
+    assertNull(retainedTicketVisualTerminalSnapshot(
+      valid.copy(sliderRightBasisPoints = 900),
+      request,
+      9,
+      12
+    )?.sliderRegion)
+    assertNull(retainedTicketVisualTerminalSnapshot(
+      valid.copy(terminalView = "recent_activated"),
+      request,
+      9,
+      12
+    )?.sliderRegion)
   }
 
   @Test

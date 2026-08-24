@@ -11,7 +11,8 @@ internal enum class TicketVisualActionTarget(val wireName: String, val activates
   REGISTER_CURRENT("register_current", activatesTicket = true),
   SHOW_RECENT_ACTIVATED("show_recent_activated"),
   RETURN_TO_LATEST_UNACTIVATED("return_to_latest_unactivated"),
-  REDETECT_LATEST("redetect_latest");
+  REDETECT_LATEST("redetect_latest"),
+  PROVE_CURRENT("prove_current");
 
   companion object {
     fun fromWireName(value: String): TicketVisualActionTarget? = entries.firstOrNull {
@@ -52,8 +53,19 @@ internal data class TicketVisualActionSnapshot(
   val interactionRevision: String = "",
   val activationRevision: String = "",
   val activationAttemptId: String = "",
+  val sliderRegion: TicketSliderRegionV3? = null,
   val terminal: Boolean = false,
   val ok: Boolean = false
+)
+
+internal data class TicketSliderRegionV3(
+  val proofActionId: String,
+  val streamEpoch: Long,
+  val frameSequence: Long,
+  val leftBasisPoints: Int,
+  val topBasisPoints: Int,
+  val rightBasisPoints: Int,
+  val bottomBasisPoints: Int
 )
 
 internal data class TicketVisualSwitchAnchors(
@@ -97,7 +109,12 @@ internal data class TicketVisualActionJournalState(
   val completedAt: String = "",
   val terminalOk: Boolean = false,
   val switchAvailable: Boolean = false,
-  val switchExpiresAt: String = ""
+  val switchExpiresAt: String = "",
+  /** Privacy-safe encoded-frame geometry retained until both terminal reducers are acknowledged. */
+  val sliderLeftBasisPoints: Int = -1,
+  val sliderTopBasisPoints: Int = -1,
+  val sliderRightBasisPoints: Int = -1,
+  val sliderBottomBasisPoints: Int = -1
 ) {
   val navigationDispatchUncertain: Boolean
     get() = actionId.isNotBlank() && phase == "navigation_dispatched"
@@ -144,8 +161,32 @@ internal fun retainedTicketVisualTerminalSnapshot(
     interactionRevision = journal.interactionRevision,
     activationRevision = journal.activationRevision,
     activationAttemptId = journal.activationAttemptId,
+    sliderRegion = journal.retainedSliderRegionOrNull(),
     terminal = true,
     ok = journal.terminalOk && successfulWatermarkValid
+  )
+}
+
+private fun TicketVisualActionJournalState.retainedSliderRegionOrNull(): TicketSliderRegionV3? {
+  if (!terminalOk || terminalView != TicketVisualActionView.LATEST_UNACTIVATED.wireName ||
+    target !in setOf(
+      TicketVisualActionTarget.PROVE_CURRENT.wireName,
+      TicketVisualActionTarget.OPEN_LATEST_UNACTIVATED.wireName,
+      TicketVisualActionTarget.RETURN_TO_LATEST_UNACTIVATED.wireName
+    ) || streamEpoch <= 0L || frameSequence <= 0L ||
+    sliderLeftBasisPoints !in 0..10_000 || sliderTopBasisPoints !in 0..10_000 ||
+    sliderRightBasisPoints !in 0..10_000 || sliderBottomBasisPoints !in 0..10_000 ||
+    sliderLeftBasisPoints >= sliderRightBasisPoints ||
+    sliderTopBasisPoints >= sliderBottomBasisPoints
+  ) return null
+  return TicketSliderRegionV3(
+    proofActionId = actionId,
+    streamEpoch = streamEpoch,
+    frameSequence = frameSequence,
+    leftBasisPoints = sliderLeftBasisPoints,
+    topBasisPoints = sliderTopBasisPoints,
+    rightBasisPoints = sliderRightBasisPoints,
+    bottomBasisPoints = sliderBottomBasisPoints
   )
 }
 
@@ -253,7 +294,8 @@ internal data class TicketVisualCardAnchor(
     TicketVisualActionTarget.RETURN_TO_LATEST_UNACTIVATED -> registrationBounds
     TicketVisualActionTarget.SHOW_RECENT_ACTIVATED -> bounds
     TicketVisualActionTarget.REGISTER_CURRENT,
-    TicketVisualActionTarget.REDETECT_LATEST -> null
+    TicketVisualActionTarget.REDETECT_LATEST,
+    TicketVisualActionTarget.PROVE_CURRENT -> null
   }
 }
 

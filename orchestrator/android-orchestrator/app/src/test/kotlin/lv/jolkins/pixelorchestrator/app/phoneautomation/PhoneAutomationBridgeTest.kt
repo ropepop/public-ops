@@ -111,6 +111,49 @@ class PhoneAutomationBridgeTest {
   }
 
   @Test
+  fun rootConfirmedPhysicalTouchProjectionIsPublishedAndReset() = runTest {
+    PhoneAutomationServiceBridge.resetForTests()
+    val observed = mutableListOf<PhoneAutomationRootPhysicalTouchState>()
+    val job = backgroundScope.launch {
+      PhoneAutomationServiceBridge.rootPhysicalTouchStates.take(2).toList(observed)
+    }
+    runCurrent()
+
+    PhoneAutomationServiceBridge.recordRootPhysicalTouchState(
+      active = true,
+      observedAtUptimeMillis = 55L
+    )
+    runCurrent()
+
+    assertEquals(
+      PhoneAutomationRootPhysicalTouchState(
+        available = true,
+        active = true,
+        observedAtUptimeMillis = 55L
+      ),
+      PhoneAutomationServiceBridge.currentRootPhysicalTouchState()
+    )
+    assertEquals(
+      listOf(
+        PhoneAutomationRootPhysicalTouchState(),
+        PhoneAutomationRootPhysicalTouchState(
+          available = true,
+          active = true,
+          observedAtUptimeMillis = 55L
+        )
+      ),
+      observed
+    )
+
+    PhoneAutomationServiceBridge.resetForTests()
+    assertEquals(
+      PhoneAutomationRootPhysicalTouchState(),
+      PhoneAutomationServiceBridge.currentRootPhysicalTouchState()
+    )
+    job.cancel()
+  }
+
+  @Test
   fun blackoutWakeEventsArePublished() = runTest {
     PhoneAutomationServiceBridge.resetForTests()
     val observedEvents = mutableListOf<PhoneAutomationBlackoutOverlayEvent>()

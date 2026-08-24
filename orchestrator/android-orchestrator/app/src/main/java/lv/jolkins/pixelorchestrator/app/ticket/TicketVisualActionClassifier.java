@@ -85,6 +85,15 @@ public final class TicketVisualActionClassifier {
   private TicketVisualActionClassifier() {}
 
   public static Result classify(int[] pixels) {
+    return classify(pixels, true);
+  }
+
+  /** Detail-only proof path: deliberately skips ticket-list glyph/date recognition. */
+  public static Result classifyCurrent(int[] pixels) {
+    return classify(pixels, false);
+  }
+
+  private static Result classify(int[] pixels, boolean resolveTicketList) {
     if (pixels == null) {
       return unknown();
     }
@@ -123,25 +132,32 @@ public final class TicketVisualActionClassifier {
         new ArrayList<>()
       );
     }
-    List<Bounds> registrationBands = yellowBands(geometryPixels);
-    List<TicketVisualDateGlyphRecognizer.DateRange> dates = registrationBands.isEmpty()
-      ? Collections.emptyList()
-      : (pixels.length == PROBE_WIDTH * PROBE_HEIGHT
-        ? scaleDateRanges(
-          TicketVisualDateGlyphRecognizer.recognize(pixels, PROBE_WIDTH, PROBE_HEIGHT),
-          PROBE_HEIGHT,
-          SAMPLE_HEIGHT
-        )
-        : TicketVisualDateGlyphRecognizer.recognize(pixels, SAMPLE_WIDTH, SAMPLE_HEIGHT));
-    List<Card> cards = detectCards(geometryPixels, dates, registrationBands);
-    // A date range alone is shared by both ticket detail and ticket-list cards.
-    // Require at least one detected list registration band before the dates can
-    // establish list context; retain non-registration cards only after that
-    // context is visually proved so the activated-card switch still works.
-    boolean hasListRegistrationGeometry = cards.stream()
-      .anyMatch(card -> card.registrationBounds != null);
-    if (!cards.isEmpty() && hasListRegistrationGeometry) {
-      return new Result("ticket_list", "", null, null, back, cards);
+    if (!resolveTicketList && !yellowBands(geometryPixels).isEmpty()) {
+      // prove_current reports list presence from layout geometry only. It intentionally does not
+      // resolve card identity, ordering, or dates because this target can never tap a card.
+      return new Result("ticket_list", "", null, null, back, new ArrayList<>());
+    }
+    if (resolveTicketList) {
+      List<Bounds> registrationBands = yellowBands(geometryPixels);
+      List<TicketVisualDateGlyphRecognizer.DateRange> dates = registrationBands.isEmpty()
+        ? Collections.emptyList()
+        : (pixels.length == PROBE_WIDTH * PROBE_HEIGHT
+          ? scaleDateRanges(
+            TicketVisualDateGlyphRecognizer.recognize(pixels, PROBE_WIDTH, PROBE_HEIGHT),
+            PROBE_HEIGHT,
+            SAMPLE_HEIGHT
+          )
+          : TicketVisualDateGlyphRecognizer.recognize(pixels, SAMPLE_WIDTH, SAMPLE_HEIGHT));
+      List<Card> cards = detectCards(geometryPixels, dates, registrationBands);
+      // A date range alone is shared by both ticket detail and ticket-list cards.
+      // Require at least one detected list registration band before the dates can
+      // establish list context; retain non-registration cards only after that
+      // context is visually proved so the activated-card switch still works.
+      boolean hasListRegistrationGeometry = cards.stream()
+        .anyMatch(card -> card.registrationBounds != null);
+      if (!cards.isEmpty() && hasListRegistrationGeometry) {
+        return new Result("ticket_list", "", null, null, back, cards);
+      }
     }
     // The compatibility activated-detail classifier deliberately tolerates the old dark status
     // strip. A proved close glyph inside that strip is instead an already-open generated result
@@ -200,6 +216,23 @@ public final class TicketVisualActionClassifier {
     }
     return TicketControlCodeVisualClassifier.registrationSliderDiagnostic(compact) + "_" +
       dateDiagnostic + "_registration_bands_" + Math.min(registrationBands, 9);
+  }
+
+  /** Content-free diagnostic for prove_current; never invokes the date glyph recognizer. */
+  public static String currentVisualDiagnostic(int[] pixels) {
+    int[] geometryPixels = geometryPixels(pixels);
+    if (geometryPixels == null) {
+      return "invalid_action_probe";
+    }
+    int[] compact = downsample(
+      geometryPixels,
+      SAMPLE_WIDTH,
+      SAMPLE_HEIGHT,
+      TicketControlCodeVisualClassifier.SAMPLE_WIDTH,
+      TicketControlCodeVisualClassifier.SAMPLE_HEIGHT
+    );
+    return TicketControlCodeVisualClassifier.registrationSliderDiagnostic(compact) +
+      "_date_probe_disabled_registration_bands_" + Math.min(yellowBands(geometryPixels).size(), 9);
   }
 
   private static int[] geometryPixels(int[] pixels) {

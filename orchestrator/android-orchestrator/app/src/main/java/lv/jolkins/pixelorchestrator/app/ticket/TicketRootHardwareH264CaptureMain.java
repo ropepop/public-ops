@@ -67,7 +67,10 @@ public final class TicketRootHardwareH264CaptureMain {
     int height = intArg(args, "--height", 0);
     int sourceWidth = intArg(args, "--source-width", width);
     int sourceHeight = intArg(args, "--source-height", height);
+    int cropLeftSource = intArg(args, "--crop-left-source", 0);
     int cropTopSource = intArg(args, "--crop-top-source", 0);
+    int cropRightSource = intArg(args, "--crop-right-source", 0);
+    int cropBottomSource = intArg(args, "--crop-bottom-source", 0);
     int steadyFps = Math.max(1, intArg(args, "--fps", 10));
     int startupFps = Math.max(steadyFps, intArg(args, "--startup-fps", steadyFps));
     int controlCodeRequestFps = Math.max(steadyFps, intArg(args, "--control-code-request-fps", steadyFps));
@@ -80,7 +83,16 @@ public final class TicketRootHardwareH264CaptureMain {
     if (width <= 0 || height <= 0 || sourceWidth <= 0 || sourceHeight <= 0) {
       throw new IllegalArgumentException("source and target dimensions are required");
     }
+    cropLeftSource = Math.max(0, Math.min(cropLeftSource, Math.max(0, sourceWidth - 1)));
+    cropRightSource = Math.max(
+      0,
+      Math.min(cropRightSource, Math.max(0, sourceWidth - cropLeftSource - 1))
+    );
     cropTopSource = Math.max(0, Math.min(cropTopSource, Math.max(0, sourceHeight - 1)));
+    cropBottomSource = Math.max(
+      0,
+      Math.min(cropBottomSource, Math.max(0, sourceHeight - cropTopSource - 1))
+    );
 
     exemptHiddenApis();
     if (pngBase64) {
@@ -143,7 +155,16 @@ public final class TicketRootHardwareH264CaptureMain {
         cadenceScheduler
       );
 
-      Rect sourceCrop = new Rect(0, cropTopSource, sourceWidth, sourceHeight);
+      // The native Android display composition can carry a one-pixel colored ring at the
+      // physical left, right, and bottom edges. Use this one rectangle for encoding, motion,
+      // visibility, and every Ticket visual classifier so proof geometry and visible media
+      // always describe the same cropped source.
+      Rect sourceCrop = new Rect(
+        cropLeftSource,
+        cropTopSource,
+        sourceWidth - cropRightSource,
+        sourceHeight - cropBottomSource
+      );
       Rect destination = new Rect(0, 0, width, height);
       Paint paint = hardwareColorCorrectionPaint();
       int sent = 0;
@@ -282,7 +303,8 @@ public final class TicketRootHardwareH264CaptureMain {
               "ticket_detail".equals(visualProbeRequest.reason) ||
                 visualProbeRequest.activatedTicket,
               visualProbeRequest.activatedTicket,
-              visualProbeRequest.ticketAction
+              visualProbeRequest.ticketAction,
+              visualProbeRequest.ticketCurrentOnly
             );
             String state = visual.state;
             String boundsDiagnostic = visual.sliderBounds.isEmpty()
@@ -500,7 +522,8 @@ public final class TicketRootHardwareH264CaptureMain {
             cmd.startsWith("control_code_cleanup_visual_probe:") ||
             cmd.startsWith("ticket_detail_visual_probe:") ||
             cmd.startsWith("ticket_activated_visual_probe:") ||
-            cmd.startsWith("ticket_action_visual_probe:")
+            cmd.startsWith("ticket_action_visual_probe:") ||
+            cmd.startsWith("ticket_current_visual_probe:")
           ) {
             int separator = cmd.lastIndexOf(':');
             long probeId = parseLong(cmd.substring(separator + 1), 0L);
@@ -511,7 +534,8 @@ public final class TicketRootHardwareH264CaptureMain {
             boolean submitLayout = cmd.startsWith("control_code_submit_visual_probe:");
             boolean ticketDetail = cmd.startsWith("ticket_detail_visual_probe:");
             boolean activatedTicket = cmd.startsWith("ticket_activated_visual_probe:");
-            boolean ticketAction = cmd.startsWith("ticket_action_visual_probe:");
+            boolean ticketCurrentOnly = cmd.startsWith("ticket_current_visual_probe:");
+            boolean ticketAction = cmd.startsWith("ticket_action_visual_probe:") || ticketCurrentOnly;
             boolean requestCadence = cmd.startsWith("control_code_request_visual_probe:") || submitLayout;
             controlCodeVisualProbeRequest.set(new ControlCodeVisualProbeRequest(
               probeId,
@@ -520,6 +544,7 @@ public final class TicketRootHardwareH264CaptureMain {
               submitLayout,
               activatedTicket,
               ticketAction,
+              ticketCurrentOnly,
               requestCadence ? controlCodeRequestFps : startupFps,
               SystemClock.elapsedRealtime() + CONTROL_CODE_VISUAL_PROBE_MILLIS
             ));
@@ -543,6 +568,7 @@ public final class TicketRootHardwareH264CaptureMain {
     final boolean submitLayout;
     final boolean activatedTicket;
     final boolean ticketAction;
+    final boolean ticketCurrentOnly;
     final int targetFps;
     final AtomicLong untilMillis;
     final AtomicLong lastReportMillis = new AtomicLong(0L);
@@ -555,6 +581,7 @@ public final class TicketRootHardwareH264CaptureMain {
       boolean submitLayout,
       boolean activatedTicket,
       boolean ticketAction,
+      boolean ticketCurrentOnly,
       int targetFps,
       long untilMillis
     ) {
@@ -564,12 +591,13 @@ public final class TicketRootHardwareH264CaptureMain {
       this.submitLayout = submitLayout;
       this.activatedTicket = activatedTicket;
       this.ticketAction = ticketAction;
+      this.ticketCurrentOnly = ticketCurrentOnly;
       this.targetFps = Math.max(1, targetFps);
       this.untilMillis = new AtomicLong(untilMillis);
     }
 
     static ControlCodeVisualProbeRequest idle() {
-      return new ControlCodeVisualProbeRequest(0L, "idle", false, false, false, false, 1, 0L);
+      return new ControlCodeVisualProbeRequest(0L, "idle", false, false, false, false, false, 1, 0L);
     }
   }
 
@@ -918,7 +946,8 @@ public final class TicketRootHardwareH264CaptureMain {
     boolean submitLayoutProbe,
     boolean ticketDetailProbe,
     boolean activatedTicketProbe,
-    boolean ticketActionProbe
+    boolean ticketActionProbe,
+    boolean ticketCurrentOnly
   ) {
     Bitmap readableSource = source;
     boolean copiedSource = false;
@@ -982,14 +1011,18 @@ public final class TicketRootHardwareH264CaptureMain {
         );
       }
       if (ticketActionProbe) {
-        TicketVisualActionClassifier.Result result = TicketVisualActionClassifier.classify(pixels);
+        TicketVisualActionClassifier.Result result = ticketCurrentOnly
+          ? TicketVisualActionClassifier.classifyCurrent(pixels)
+          : TicketVisualActionClassifier.classify(pixels);
         String wire = result.wire();
         long registrationCards = result.cards.stream()
           .filter(card -> card.registrationBounds != null)
           .count();
         long latestCards = result.cards.stream().filter(card -> card.latest).count();
         String safeActionDiagnostic = result.state.equals("unknown")
-          ? TicketVisualActionClassifier.visualDiagnostic(pixels)
+          ? (ticketCurrentOnly
+            ? TicketVisualActionClassifier.currentVisualDiagnostic(pixels)
+            : TicketVisualActionClassifier.visualDiagnostic(pixels))
           : result.state.equals("ticket_list")
           ? "list_cards_" + result.cards.size() +
             "_registration_" + registrationCards + "_latest_" + latestCards +

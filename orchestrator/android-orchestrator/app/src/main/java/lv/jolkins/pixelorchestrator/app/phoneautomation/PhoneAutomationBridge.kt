@@ -82,6 +82,12 @@ data class PhoneAutomationNonTouchInputEvent(
   val suppressedUntilUptimeMillis: Long
 )
 
+data class PhoneAutomationRootPhysicalTouchState(
+  val available: Boolean = false,
+  val active: Boolean = false,
+  val observedAtUptimeMillis: Long = 0L
+)
+
 @Serializable
 data class PhoneAutomationVisibleNode(
   val text: String,
@@ -225,6 +231,7 @@ object PhoneAutomationServiceBridge {
   private val blackoutOverlaySuppressed = MutableStateFlow(false)
   private val remoteScreenBrightnessState = MutableStateFlow<ScreenBrightnessState?>(null)
   private val nonTouchInputSuppressedUntilUptimeMillis = MutableStateFlow(0L)
+  private val rootPhysicalTouchState = MutableStateFlow(PhoneAutomationRootPhysicalTouchState())
   private val activeNotifications = MutableStateFlow<Map<String, PhoneAutomationObservedNotification>>(emptyMap())
   private val rawNotificationEvents =
     MutableSharedFlow<PhoneAutomationNotificationEvent>(extraBufferCapacity = 64)
@@ -238,6 +245,8 @@ object PhoneAutomationServiceBridge {
   val touchEvents: Flow<PhoneAutomationTouchEvent> = rawTouchEvents.asSharedFlow()
   val blackoutOverlayEvents: Flow<PhoneAutomationBlackoutOverlayEvent> = rawBlackoutOverlayEvents.asSharedFlow()
   val nonTouchInputEvents: Flow<PhoneAutomationNonTouchInputEvent> = rawNonTouchInputEvents.asSharedFlow()
+  val rootPhysicalTouchStates: Flow<PhoneAutomationRootPhysicalTouchState> =
+    rootPhysicalTouchState
   val accessibilityAvailability: Flow<Boolean> = accessibilityService
     .map { it != null }
     .distinctUntilChanged()
@@ -318,6 +327,26 @@ object PhoneAutomationServiceBridge {
   }
 
   fun isTouchInteractionActive(): Boolean = touchInteractionActive.value
+
+  /**
+   * RootTouchMonitor is the physical-input authority. Ticket action clamps consume only this
+   * bounded boolean/timestamp projection so synthetic Accessibility input cannot masquerade as
+   * a person touching the shared phone.
+   */
+  internal fun recordRootPhysicalTouchState(
+    active: Boolean,
+    observedAtUptimeMillis: Long = SystemClock.uptimeMillis(),
+    available: Boolean = true
+  ) {
+    rootPhysicalTouchState.value = PhoneAutomationRootPhysicalTouchState(
+      available = available,
+      active = active,
+      observedAtUptimeMillis = observedAtUptimeMillis
+    )
+  }
+
+  fun currentRootPhysicalTouchState(): PhoneAutomationRootPhysicalTouchState =
+    rootPhysicalTouchState.value
 
   fun recordBlackoutOverlayWakeRequested(
     observedAtUptimeMillis: Long,
@@ -791,6 +820,7 @@ object PhoneAutomationServiceBridge {
     blackoutOverlaySuppressed.value = false
     remoteScreenBrightnessState.value = null
     nonTouchInputSuppressedUntilUptimeMillis.value = 0L
+    rootPhysicalTouchState.value = PhoneAutomationRootPhysicalTouchState()
     activeNotifications.value = emptyMap()
   }
 

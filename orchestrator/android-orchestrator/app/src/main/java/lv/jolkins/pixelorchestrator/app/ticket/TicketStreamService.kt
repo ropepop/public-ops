@@ -452,6 +452,8 @@ class TicketStreamService : Service() {
   private val inputRootExecutor = TicketRootCommandWorker()
   private val controlSurfaceCloseRootExecutor = SuRootExecutor()
   private val recoveryInputRootExecutor = SuRootExecutor()
+  private val ticketActionPanelDarkRootExecutor = SuRootExecutor()
+  private val ticketActionPanelDarkVerifyRootExecutor = SuRootExecutor()
   private val wakeRootExecutor = TicketRootCommandWorker()
   private val foregroundRootExecutor = TicketRootCommandWorker()
   private var ticketSpacetimeWorker: TicketSpacetimeWorker? = null
@@ -488,6 +490,9 @@ class TicketStreamService : Service() {
   @Volatile private var lastUnactivatedProofRefreshAttemptAtMillis: Long = 0L
   @Volatile private var ticketSliderBurstActive: Boolean = false
   @Volatile private var ticketVisualActionCaptureLeaseActive: Boolean = false
+  @Volatile private var ticketActionPanelDarkLeaseSnapshot = TicketActionPanelDarkLeaseSnapshot()
+  private val ticketActionPanelDarkLeaseFailures = AtomicLong(0L)
+  @Volatile private var activeTicketActionPanelDarkLease: TicketActionPanelDarkLease? = null
   @Volatile private var pendingActivationRevision: String? = null
   private val instantSliderApplicationResults = linkedMapOf<String, TicketSliderApplicationResult>()
   private val controlCodeBrowserCaptureLock = Object()
@@ -795,18 +800,32 @@ class TicketStreamService : Service() {
     ).getBoolean(CONTROL_CODE_VISUAL_CHECKPOINT_PENDING_KEY, false)
     startRootHardwareH264StartupReadiness()
     serviceScope.launch(Dispatchers.IO) {
+      val staleClampCleanup = ticketActionPanelDarkRootExecutor.runScript(
+        TicketActionPanelDarkLease.CLEANUP_STALE_HELPERS_SCRIPT,
+        2.seconds
+      )
+      if (!staleClampCleanup.ok) {
+        ticketActionPanelDarkLeaseFailures.incrementAndGet()
+        recordTicketEvent("ticket_action_panel_dark_stale_cleanup_failed", "startup")
+      } else if (staleClampCleanup.stdout.lineSequence().none { it.trim() == "cleaned=0" }) {
+        recordTicketEvent("ticket_action_panel_dark_stale_helper_cleaned", "startup")
+      }
+      currentCoroutineContext().ensureActive()
+      // Do not subscribe to durable actions until the prior-process helper sweep is complete.
+      // Otherwise a freshly admitted action could create a current helper while the sweep is
+      // still scanning and have that helper mistaken for an orphan.
+      ticketSpacetimeWorker = TicketSpacetimeWorker(
+        scope = serviceScope,
+        rootExecutor = inputRootExecutor,
+        service = this@TicketStreamService
+      ).also { worker ->
+        worker.start()
+      }
       inputRootExecutor.runScript(TicketUiautomatorDump.startupSweepCommand())
       PhonePortraitLock.force(inputRootExecutor)
       if (!PhonePortraitLock.verify(inputRootExecutor)) {
         recordTicketEvent("phone_portrait_lock_unverified", "startup")
       }
-    }
-    ticketSpacetimeWorker = TicketSpacetimeWorker(
-      scope = serviceScope,
-      rootExecutor = inputRootExecutor,
-      service = this
-    ).also { worker ->
-      worker.start()
     }
   }
 
@@ -863,6 +882,16 @@ class TicketStreamService : Service() {
         }
       }
       activeControlCodeKeyboardClamp = null
+    }
+    activeTicketActionPanelDarkLease?.let { lease ->
+      runCatching {
+        runBlocking {
+          withContext(NonCancellable) {
+            lease.release("service_destroyed")
+          }
+        }
+      }
+      activeTicketActionPanelDarkLease = null
     }
     if (serviceEnabled && !touchBrightnessOwnsTicketBrightness()) {
       runCatching { runBlocking { enforceTicketSafeBrightness("service_destroyed_service_enabled") } }
@@ -1540,12 +1569,83 @@ class TicketStreamService : Service() {
     generation: Long
   ): TicketVisualActionSnapshot {
     ticketVisualActionCaptureLeaseActive = true
+    val panelLease = TicketActionPanelDarkLease(
+      actionId = request.actionId,
+      scope = serviceScope,
+      clampRootExecutor = ticketActionPanelDarkRootExecutor,
+      verifyRootExecutor = ticketActionPanelDarkVerifyRootExecutor,
+      physicalTouchState = PhoneAutomationServiceBridge::currentRootPhysicalTouchState,
+      ownerProcessId = android.os.Process.myPid(),
+      onSnapshotChanged = { snapshot ->
+        val prior = ticketActionPanelDarkLeaseSnapshot
+        if (snapshot.failure.isNotBlank() &&
+          (prior.ownerActionId != snapshot.ownerActionId || prior.failure.isBlank())
+        ) {
+          ticketActionPanelDarkLeaseFailures.incrementAndGet()
+        }
+        ticketActionPanelDarkLeaseSnapshot = snapshot
+        broadcastStatus()
+      }
+    )
+    activeTicketActionPanelDarkLease = panelLease
+    PhoneAutomationServiceBridge.markNonTouchInput(
+      reason = "ticket:ticket_action_panel_dark:${request.actionId.takeLast(24)}",
+      durationMillis = TICKET_ACTION_V3_PANEL_DARK_LEASE_MILLIS
+    )
     return try {
-      runTicketVisualActionV3WithCaptureLease(command, request, generation)
+      if (!panelLease.acquire()) {
+        ticketVisualActionTerminal(
+          request,
+          ok = false,
+          status = "failed",
+          reason = panelLease.snapshot().failure.ifBlank { "ticket_action_panel_dark_unavailable" }
+        )
+      } else {
+        val result = runTicketVisualActionV3WithCaptureLease(
+          command,
+          request,
+          generation,
+          panelLease
+        )
+        val leaseState = panelLease.snapshot()
+        when {
+          leaseState.physicalTouchPreempted && leaseState.mutationMayHaveDispatched ->
+            ticketVisualActionTerminal(
+              request,
+              ok = false,
+              status = "needs_attention",
+              reason = "ticket_action_physical_touch_preempted_after_dispatch"
+            )
+          leaseState.physicalTouchPreempted ->
+            ticketVisualActionTerminal(
+              request,
+              ok = false,
+              status = "failed",
+              reason = "ticket_action_physical_touch_preempted_before_dispatch"
+            )
+          leaseState.failure.isNotBlank() ->
+            ticketVisualActionTerminal(
+              request,
+              ok = false,
+              status = if (leaseState.mutationMayHaveDispatched) "needs_attention" else "failed",
+              reason = leaseState.failure
+            )
+          else -> result
+        }
+      }
     } finally {
-      ticketVisualActionCaptureLeaseActive = false
-      if (!controlCodeRequestActive() && !ticketSliderBurstActive) {
-        rootHardwareH264CaptureEngine.stopControlCodeRequestBurst("ticket_action_v3_capture_lease_released")
+      withContext(NonCancellable) {
+        panelLease.release("ticket_action_terminal")
+        if (activeTicketActionPanelDarkLease === panelLease) {
+          activeTicketActionPanelDarkLease = null
+        }
+        PhoneAutomationServiceBridge.clearNonTouchInputTailForBrowserCriticalAction(
+          "ticket:ticket_action_panel_dark:${request.actionId.takeLast(24)}:released"
+        )
+        ticketVisualActionCaptureLeaseActive = false
+        if (!controlCodeRequestActive() && !ticketSliderBurstActive) {
+          rootHardwareH264CaptureEngine.stopControlCodeRequestBurst("ticket_action_v3_capture_lease_released")
+        }
       }
     }
   }
@@ -1553,7 +1653,8 @@ class TicketStreamService : Service() {
   private suspend fun runTicketVisualActionV3WithCaptureLease(
     command: TicketSpacetimeCommand,
     request: TicketVisualActionRequest,
-    generation: Long
+    generation: Long,
+    panelLease: TicketActionPanelDarkLease
   ): TicketVisualActionSnapshot {
     loadTicketVisualSwitchAnchorsIfNeeded()
     val recoveringControlCodeCheckpoint = controlCodeSignatureCleanupRequired
@@ -1578,7 +1679,42 @@ class TicketStreamService : Service() {
       return ticketVisualActionTerminal(request, false, "failed", "ticket_action_v3_superseded")
     }
     updateTicketVisualActionPhase(request, "starting_visual_stream")
-    if (!streamActive) startTicketSession()
+    if (request.target == TicketVisualActionTarget.PROVE_CURRENT) {
+      if (!streamActive || !rootHardwareH264CaptureEngine.snapshot().active) {
+        return ticketVisualActionTerminal(
+          request,
+          false,
+          "failed",
+          "ticket_action_current_stream_unavailable"
+        )
+      }
+      rootHardwareH264CaptureEngine.startControlCodeRequestBurst("ticket_action_v3_capture_lease")
+      val current = awaitStableTicketVisualActionObservation(
+        reason = "ticket_action_v3_prove_current",
+        timeoutMillis = TICKET_ACTION_V3_VISUAL_TIMEOUT_MILLIS,
+        allowUnknown = true,
+        currentOnly = true
+      ) ?: return ticketVisualActionTerminal(
+        request,
+        false,
+        "failed",
+        "ticket_action_visual_unproved"
+      )
+      return proveCurrentTicketVisualAction(command, request, current)
+    }
+    if (!panelLease.beforeMutationAllowed()) {
+      return ticketVisualActionTerminal(
+        request,
+        false,
+        "failed",
+        "ticket_action_panel_dark_unavailable"
+      )
+    }
+    if (!streamActive) {
+      panelLease.markMutationMayHaveDispatched()
+      startTicketSession()
+    }
+    panelLease.markMutationMayHaveDispatched()
     launchViviForWake("ticket_action_v3:${request.target.wireName}")
     ensureRootHardwareH264CaptureIfPossible()
     rootHardwareH264CaptureEngine.startControlCodeRequestBurst("ticket_action_v3_capture_lease")
@@ -1662,7 +1798,8 @@ class TicketStreamService : Service() {
         TicketVisualActionTarget.RETURN_TO_LATEST_UNACTIVATED -> TicketVisualPhoneState.UNACTIVATED_DETAIL
         TicketVisualActionTarget.REGISTER_CURRENT -> TicketVisualPhoneState.UNACTIVATED_DETAIL
         TicketVisualActionTarget.SHOW_RECENT_ACTIVATED -> TicketVisualPhoneState.ACTIVATED_DETAIL
-        TicketVisualActionTarget.REDETECT_LATEST -> null
+        TicketVisualActionTarget.REDETECT_LATEST,
+        TicketVisualActionTarget.PROVE_CURRENT -> null
       }
       val requiredAnchor = when (request.target) {
         TicketVisualActionTarget.SHOW_RECENT_ACTIVATED -> ticketVisualSwitchAnchors.recentActivatedAnchor
@@ -1697,7 +1834,8 @@ class TicketStreamService : Service() {
           TicketVisualActionTarget.OPEN_LATEST_AND_REGISTER ->
             observation.latestRegistrationCard()
           TicketVisualActionTarget.REDETECT_LATEST -> observation.latestCard()
-          TicketVisualActionTarget.REGISTER_CURRENT -> null
+          TicketVisualActionTarget.REGISTER_CURRENT,
+          TicketVisualActionTarget.PROVE_CURRENT -> null
         }
         selectedAnchor = selectedCard?.anchor.orEmpty()
         selectedAnchorForTransition = selectedAnchor
@@ -1730,9 +1868,19 @@ class TicketStreamService : Service() {
           ""
         }
       )
+      if (!panelLease.beforeMutationAllowed()) {
+        return ticketVisualActionTerminal(
+          request,
+          false,
+          if (panelLease.snapshot().mutationMayHaveDispatched) "needs_attention" else "failed",
+          "ticket_action_panel_dark_preempted",
+          observation
+        )
+      }
       persistTicketVisualActionJournal(navigationJournal)
       // A failed root result can arrive after Android accepted the tap. In either case this is
       // now one dispatched physical attempt: observe its typed result and never resend it.
+      panelLease.markMutationMayHaveDispatched()
       tapTicketVisualProbeBounds(tapBounds, "ticket_action_v3_${request.target.wireName}")
       mutations += 1
       observation = awaitStableTicketVisualActionObservation(
@@ -1814,7 +1962,8 @@ class TicketStreamService : Service() {
       TicketVisualActionTarget.OPEN_LATEST_UNACTIVATED,
       TicketVisualActionTarget.OPEN_LATEST_AND_REGISTER -> selectedAnchor
       TicketVisualActionTarget.REGISTER_CURRENT -> exactRegistrationProof?.ticketAnchor.orEmpty()
-      TicketVisualActionTarget.REDETECT_LATEST -> ""
+      TicketVisualActionTarget.REDETECT_LATEST,
+      TicketVisualActionTarget.PROVE_CURRENT -> ""
     }
     if (expectedAnchor.isBlank()) {
       return ticketVisualActionTerminal(request, false, "failed", "ticket_action_selected_anchor_missing", observation)
@@ -1920,7 +2069,75 @@ class TicketStreamService : Service() {
       request,
       observation,
       exactRegistrationProof,
-      actionRegistrationProof
+      actionRegistrationProof,
+      panelLease
+    )
+  }
+
+  private suspend fun proveCurrentTicketVisualAction(
+    command: TicketSpacetimeCommand,
+    request: TicketVisualActionRequest,
+    observation: TicketVisualActionObservation
+  ): TicketVisualActionSnapshot {
+    if (observation.state != TicketVisualPhoneState.UNACTIVATED_DETAIL) {
+      val reason = when (observation.state) {
+        TicketVisualPhoneState.ACTIVATED_DETAIL -> "ticket_action_current_activated"
+        TicketVisualPhoneState.TICKET_LIST -> "ticket_action_current_list"
+        TicketVisualPhoneState.LOGIN_REQUIRED -> "ticket_action_current_login_required"
+        TicketVisualPhoneState.BLOCKED -> "ticket_action_current_blocked"
+        TicketVisualPhoneState.UNKNOWN -> "ticket_action_current_unknown"
+        TicketVisualPhoneState.UNACTIVATED_DETAIL -> error("handled above")
+      }
+      return ticketVisualActionSuccess(request, reason, observation)
+    }
+    val slider = observation.sliderBounds
+      ?: return ticketVisualActionTerminal(
+        request,
+        false,
+        "failed",
+        "ticket_action_slider_unproved",
+        observation
+      )
+    if (observation.currentAnchor.isBlank() || command.revision.isBlank()) {
+      return ticketVisualActionTerminal(
+        request,
+        false,
+        "failed",
+        "ticket_action_current_detail_identity_unproved",
+        observation
+      )
+    }
+    val deviceBounds = ticketVisualProbeBoundsToDevice(slider)
+    if (deviceBounds.width < 220 || deviceBounds.height < 20) {
+      return ticketVisualActionTerminal(
+        request,
+        false,
+        "failed",
+        "ticket_action_slider_geometry_invalid",
+        observation
+      )
+    }
+    val proof = TicketRegistrationProof(
+      status = "unactivated_ready",
+      reason = "ticket_action_visual_current_proof",
+      interactionRevision = command.revision,
+      streamEpoch = 0L,
+      frameSequence = 0L,
+      phoneDisplayWidth = resources.displayMetrics.widthPixels,
+      phoneDisplayHeight = resources.displayMetrics.heightPixels,
+      provedAtUptimeMillis = SystemClock.elapsedRealtime(),
+      ticketAnchor = observation.currentAnchor,
+      detailAnchor = observation.currentAnchor,
+      sliderLeft = deviceBounds.left,
+      sliderTop = deviceBounds.top,
+      sliderRight = deviceBounds.right,
+      sliderBottom = deviceBounds.bottom
+    )
+    return ticketVisualActionSuccess(
+      request,
+      "ticket_action_current_unactivated_proved",
+      observation,
+      proof
     )
   }
 
@@ -1929,7 +2146,8 @@ class TicketStreamService : Service() {
     request: TicketVisualActionRequest,
     observation: TicketVisualActionObservation,
     boundRegistrationProof: TicketRegistrationProof?,
-    preparedRegistrationProof: TicketRegistrationProof?
+    preparedRegistrationProof: TicketRegistrationProof?,
+    panelLease: TicketActionPanelDarkLease
   ): TicketVisualActionSnapshot {
     val slider = observation.sliderBounds
       ?: return ticketVisualActionTerminal(request, false, "failed", "ticket_action_slider_unproved", observation)
@@ -2035,9 +2253,19 @@ class TicketStreamService : Service() {
       )
     }
     updateTicketVisualActionPhase(request, "dispatching_registration_gesture")
+    if (!panelLease.beforeMutationAllowed()) {
+      return ticketVisualActionTerminal(
+        request,
+        false,
+        if (panelLease.snapshot().mutationMayHaveDispatched) "needs_attention" else "failed",
+        "ticket_action_panel_dark_preempted",
+        observation
+      )
+    }
     val dispatching = recordTicketActivationDispatching(checkpoint)
     val contract = ticketSliderGestureContract(deviceBounds)
     val y = (deviceBounds.top + deviceBounds.bottom) / 2
+    panelLease.markMutationMayHaveDispatched()
     when (PhoneAutomationServiceBridge.startTicketSliderGesture(contract.startX, y, TICKET_SLIDER_GESTURE_TIMEOUT_MILLIS)) {
       TicketSliderGestureStartResult.UNKNOWN -> {
         ticketActivationCheckpointStore.recordNeedsAttention(dispatching)
@@ -2048,6 +2276,16 @@ class TicketStreamService : Service() {
         return ticketVisualActionTerminal(request, false, "needs_attention", "ticket_action_gesture_start_rejected", observation)
       }
       TicketSliderGestureStartResult.ACCEPTED -> Unit
+    }
+    if (!panelLease.beforeMutationAllowed()) {
+      ticketActivationCheckpointStore.recordNeedsAttention(dispatching)
+      return ticketVisualActionTerminal(
+        request,
+        false,
+        "needs_attention",
+        "ticket_action_physical_touch_preempted_after_dispatch",
+        observation
+      )
     }
     val ended = PhoneAutomationServiceBridge.endTicketSliderGesture(
       contract.endX,
@@ -2140,6 +2378,8 @@ class TicketStreamService : Service() {
     reason: String,
     timeoutMillis: Long,
     redetectListIdentityOnly: Boolean = false,
+    allowUnknown: Boolean = false,
+    currentOnly: Boolean = false,
     captureRecoveryBudget: TicketVisualCaptureRecoveryBudget? = null
   ): TicketVisualActionObservation? {
     val startedAtMillis = SystemClock.elapsedRealtime()
@@ -2174,7 +2414,11 @@ class TicketStreamService : Service() {
         continue
       }
       val started = SystemClock.elapsedRealtime()
-      val probeId = rootHardwareH264CaptureEngine.requestTicketActionVisualProbe(reason)
+      val probeId = if (currentOnly) {
+        rootHardwareH264CaptureEngine.requestTicketCurrentVisualProbe(reason)
+      } else {
+        rootHardwareH264CaptureEngine.requestTicketActionVisualProbe(reason)
+      }
       if (probeId == null) {
         delay(TICKET_ACTION_V3_PROBE_GAP_MILLIS)
         continue
@@ -2190,7 +2434,7 @@ class TicketStreamService : Service() {
       if (current != null && current.probeId == probeId) {
         // A navigation animation is intentionally UNKNOWN. It is absence of usable evidence,
         // not a terminal visual state and not one of the two agreeing frames required here.
-        if (current.state == TicketVisualPhoneState.UNKNOWN) {
+        if (current.state == TicketVisualPhoneState.UNKNOWN && !allowUnknown) {
           delay(TICKET_ACTION_V3_PROBE_GAP_MILLIS)
           continue
         }
@@ -2272,14 +2516,12 @@ class TicketStreamService : Service() {
   private fun ticketVisualProbeBoundsToDevice(bounds: TicketVisualProbeBounds): TicketViviGraphicBounds {
     val displayWidth = resources.displayMetrics.widthPixels.coerceAtLeast(1)
     val displayHeight = resources.displayMetrics.heightPixels.coerceAtLeast(1)
-    val topCrop = TicketScreenConfig.TICKET_MEDIA_TOP_CROP_SOURCE_PIXELS
-      .coerceIn(0, (displayHeight - 1).coerceAtLeast(0))
-    val visibleHeight = (displayHeight - topCrop).coerceAtLeast(1)
-    return TicketViviGraphicBounds(
-      left = (bounds.left / TICKET_ACTION_V3_SAMPLE_WIDTH.toFloat() * displayWidth).roundToInt().coerceIn(0, displayWidth),
-      top = (topCrop + bounds.top / TICKET_ACTION_V3_SAMPLE_HEIGHT.toFloat() * visibleHeight).roundToInt().coerceIn(topCrop, displayHeight),
-      right = (bounds.right / TICKET_ACTION_V3_SAMPLE_WIDTH.toFloat() * displayWidth).roundToInt().coerceIn(0, displayWidth),
-      bottom = (topCrop + bounds.bottom / TICKET_ACTION_V3_SAMPLE_HEIGHT.toFloat() * visibleHeight).roundToInt().coerceIn(topCrop, displayHeight)
+    return TicketCaptureGeometry.mapProbeBoundsToDevice(
+      bounds = bounds,
+      probeWidth = TICKET_ACTION_V3_SAMPLE_WIDTH,
+      probeHeight = TICKET_ACTION_V3_SAMPLE_HEIGHT,
+      sourceWidth = displayWidth,
+      sourceHeight = displayHeight
     )
   }
 
@@ -2317,13 +2559,48 @@ class TicketStreamService : Service() {
         observation
       )
     }
+    val publishesSliderRegion = registrationProof != null &&
+      request.target in setOf(
+        TicketVisualActionTarget.PROVE_CURRENT,
+        TicketVisualActionTarget.OPEN_LATEST_UNACTIVATED,
+        TicketVisualActionTarget.RETURN_TO_LATEST_UNACTIVATED
+      )
+    val sliderRegion = if (publishesSliderRegion) {
+      val normalized = observation.sliderBounds?.let {
+        TicketCaptureGeometry.normalizeProbeBounds(
+          bounds = it,
+          probeWidth = TICKET_ACTION_V3_SAMPLE_WIDTH,
+          probeHeight = TICKET_ACTION_V3_SAMPLE_HEIGHT
+        )
+      } ?: return ticketVisualActionTerminal(
+        request,
+        false,
+        "needs_attention",
+        "ticket_action_slider_geometry_invalid",
+        observation
+      )
+      TicketSliderRegionV3(
+        proofActionId = request.actionId,
+        streamEpoch = watermark.first,
+        frameSequence = watermark.second,
+        leftBasisPoints = normalized.leftBasisPoints,
+        topBasisPoints = normalized.topBasisPoints,
+        rightBasisPoints = normalized.rightBasisPoints,
+        bottomBasisPoints = normalized.bottomBasisPoints
+      )
+    } else {
+      null
+    }
+    // Terminal proof and normalized geometry enter the local journal atomically. The worker then
+    // sends the action reducer before the geometry reducer; a restart safely repeats metadata.
     return ticketVisualActionTerminal(
-      request,
-      true,
-      "succeeded",
-      reason,
-      observation,
-      watermark
+      request = request,
+      ok = true,
+      status = "succeeded",
+      reason = reason,
+      observation = observation,
+      proofWatermark = watermark,
+      sliderRegion = sliderRegion
     )
   }
 
@@ -2333,7 +2610,8 @@ class TicketStreamService : Service() {
     status: String,
     reason: String,
     observation: TicketVisualActionObservation? = null,
-    proofWatermark: Pair<Long, Long>? = null
+    proofWatermark: Pair<Long, Long>? = null,
+    sliderRegion: TicketSliderRegionV3? = null
   ): TicketVisualActionSnapshot {
     val now = System.currentTimeMillis()
     val switchAvailable = ticketVisualSwitchAnchors.switchAvailable(now, TICKET_ACTION_V3_SWITCH_WINDOW_MILLIS)
@@ -2366,6 +2644,11 @@ class TicketStreamService : Service() {
       frameSequence = terminalWatermark.second,
       reason = terminalReason,
       completedAt = Instant.now().toString(),
+      sliderRegion = sliderRegion?.takeIf {
+        terminalOk && it.proofActionId == request.actionId &&
+          it.streamEpoch == terminalWatermark.first &&
+          it.frameSequence == terminalWatermark.second
+      },
       terminal = true,
       ok = terminalOk
     )
@@ -2402,7 +2685,11 @@ class TicketStreamService : Service() {
         completedAt = snapshot.completedAt,
         terminalOk = snapshot.ok,
         switchAvailable = snapshot.switchAvailable,
-        switchExpiresAt = snapshot.switchExpiresAt
+        switchExpiresAt = snapshot.switchExpiresAt,
+        sliderLeftBasisPoints = snapshot.sliderRegion?.leftBasisPoints ?: -1,
+        sliderTopBasisPoints = snapshot.sliderRegion?.topBasisPoints ?: -1,
+        sliderRightBasisPoints = snapshot.sliderRegion?.rightBasisPoints ?: -1,
+        sliderBottomBasisPoints = snapshot.sliderRegion?.bottomBasisPoints ?: -1
       )
     )
   }
@@ -2431,7 +2718,11 @@ class TicketStreamService : Service() {
       completedAt = preferences.getString("completed_at", "").orEmpty(),
       terminalOk = preferences.getBoolean("terminal_ok", false),
       switchAvailable = preferences.getBoolean("switch_available", false),
-      switchExpiresAt = preferences.getString("switch_expires_at", "").orEmpty()
+      switchExpiresAt = preferences.getString("switch_expires_at", "").orEmpty(),
+      sliderLeftBasisPoints = preferences.getInt("slider_left_basis_points", -1),
+      sliderTopBasisPoints = preferences.getInt("slider_top_basis_points", -1),
+      sliderRightBasisPoints = preferences.getInt("slider_right_basis_points", -1),
+      sliderBottomBasisPoints = preferences.getInt("slider_bottom_basis_points", -1)
     )
   }
 
@@ -2457,6 +2748,10 @@ class TicketStreamService : Service() {
       .putBoolean("terminal_ok", value.terminalOk)
       .putBoolean("switch_available", value.switchAvailable)
       .putString("switch_expires_at", value.switchExpiresAt)
+      .putInt("slider_left_basis_points", value.sliderLeftBasisPoints)
+      .putInt("slider_top_basis_points", value.sliderTopBasisPoints)
+      .putInt("slider_right_basis_points", value.sliderRightBasisPoints)
+      .putInt("slider_bottom_basis_points", value.sliderBottomBasisPoints)
       .commit()
   }
 
@@ -6649,12 +6944,18 @@ class TicketStreamService : Service() {
       previous.height != next.height ||
       previous.sourceWidth != next.sourceWidth ||
       previous.sourceHeight != next.sourceHeight ||
+      previous.sourceLeftCrop != next.sourceLeftCrop ||
       previous.sourceTopCrop != next.sourceTopCrop ||
+      previous.sourceRightCrop != next.sourceRightCrop ||
+      previous.sourceBottomCrop != next.sourceBottomCrop ||
+      previous.sourceVisibleWidth != next.sourceVisibleWidth ||
       previous.sourceVisibleHeight != next.sourceVisibleHeight
   }
 
   private fun streamSizeSummary(size: TicketStreamSize): String {
-    return "${size.width}x${size.height}/source=${size.sourceWidth}x${size.sourceHeight}/crop=${size.sourceTopCrop}/visible=${size.sourceVisibleHeight}"
+    return "${size.width}x${size.height}/source=${size.sourceWidth}x${size.sourceHeight}/" +
+      "crop=${size.sourceLeftCrop},${size.sourceTopCrop},${size.sourceRightCrop},${size.sourceBottomCrop}/" +
+      "visible=${size.sourceVisibleWidth}x${size.sourceVisibleHeight}"
   }
 
   private fun handleRootHardwareH264CaptureStateChanged(health: TicketHardwareH264Health) {
@@ -6877,7 +7178,7 @@ class TicketStreamService : Service() {
     val colorStandard = TicketScreenConfig.ROOT_HARDWARE_H264_COLOR_STANDARD
     val phoneUptimeMillis = SystemClock.elapsedRealtime()
     return """
-      {"type":"config","serverVersion":"$SERVER_VERSION","codec":"$codec","transport":"$transport","captureMode":"$activeCaptureMode","captureSource":${json.encodeToString(captureSource)},"captureMethod":${json.encodeToString(captureMethod)},"rootCapture":true,"frameEnvelope":"$FRAME_ENVELOPE_VERSION","streamEpoch":$configuredEpoch,"phoneUptimeMillis":$phoneUptimeMillis,"qualityProfile":"$qualityProfile","colorCorrection":${json.encodeToString(colorCorrection)},"colorStandard":${json.encodeToString(colorStandard)},"width":${size.width},"height":${size.height},"sourceWidth":${size.sourceWidth},"sourceHeight":${size.sourceHeight},"sourceTopCrop":${size.sourceTopCrop},"sourceVisibleHeight":${size.sourceVisibleHeight},"bitrate":$bitrate,"fps":$fps,"sourceFps":$sourceFps,"keyframeIntervalFrames":$keyframeIntervalFrames,"feedbackVersion":$feedbackVersion,"keyFrameIntervalMillis":$keyFrameInterval}
+      {"type":"config","serverVersion":"$SERVER_VERSION","codec":"$codec","transport":"$transport","captureMode":"$activeCaptureMode","captureSource":${json.encodeToString(captureSource)},"captureMethod":${json.encodeToString(captureMethod)},"rootCapture":true,"frameEnvelope":"$FRAME_ENVELOPE_VERSION","streamEpoch":$configuredEpoch,"phoneUptimeMillis":$phoneUptimeMillis,"qualityProfile":"$qualityProfile","colorCorrection":${json.encodeToString(colorCorrection)},"colorStandard":${json.encodeToString(colorStandard)},"width":${size.width},"height":${size.height},"sourceWidth":${size.sourceWidth},"sourceHeight":${size.sourceHeight},"sourceLeftCrop":${size.sourceLeftCrop},"sourceTopCrop":${size.sourceTopCrop},"sourceRightCrop":${size.sourceRightCrop},"sourceBottomCrop":${size.sourceBottomCrop},"sourceVisibleWidth":${size.sourceVisibleWidth},"sourceVisibleHeight":${size.sourceVisibleHeight},"bitrate":$bitrate,"fps":$fps,"sourceFps":$sourceFps,"keyframeIntervalFrames":$keyframeIntervalFrames,"feedbackVersion":$feedbackVersion,"keyFrameIntervalMillis":$keyFrameInterval}
     """.trimIndent()
   }
 
@@ -7765,7 +8066,11 @@ class TicketStreamService : Service() {
       configuredHeight = streamSize?.height,
       configuredSourceWidth = streamSize?.sourceWidth,
       configuredSourceHeight = streamSize?.sourceHeight,
+      sourceLeftCrop = streamSize?.sourceLeftCrop ?: TicketScreenConfig.TICKET_MEDIA_LEFT_CROP_SOURCE_PIXELS,
       sourceTopCrop = streamSize?.sourceTopCrop ?: TicketScreenConfig.TICKET_MEDIA_TOP_CROP_SOURCE_PIXELS,
+      sourceRightCrop = streamSize?.sourceRightCrop ?: TicketScreenConfig.TICKET_MEDIA_RIGHT_CROP_SOURCE_PIXELS,
+      sourceBottomCrop = streamSize?.sourceBottomCrop ?: TicketScreenConfig.TICKET_MEDIA_BOTTOM_CROP_SOURCE_PIXELS,
+      sourceVisibleWidth = streamSize?.sourceVisibleWidth,
       sourceVisibleHeight = streamSize?.sourceVisibleHeight,
       configuredBitrate = when (activeCaptureMode) {
         CAPTURE_MODE_ROOT_HARDWARE_H264 -> TicketScreenConfig.ROOT_HARDWARE_H264_BITRATE
@@ -7968,6 +8273,21 @@ class TicketStreamService : Service() {
         lastReason = ticketBrightnessGuardLastReason,
         message = ticketBrightnessGuardLastMessage
       ),
+      actionPanelDarkLease = ticketActionPanelDarkLeaseSnapshot.let { lease ->
+        TicketActionPanelDarkLeaseHealth(
+          active = lease.active,
+          ownerActionId = lease.ownerActionId,
+          ageMillis = ageMillis(lease.acquiredAtUptimeMillis, nowMillis),
+          lastZeroConfirmationAgoMillis = ageMillis(
+            lease.lastZeroConfirmedAtUptimeMillis,
+            nowMillis
+          ),
+          failure = lease.failure,
+          failures = ticketActionPanelDarkLeaseFailures.get(),
+          physicalTouchPreempted = lease.physicalTouchPreempted,
+          releaseReason = lease.releaseReason
+        )
+      },
       visibleFrame = TicketVisibleFrameHealth(
         codec = visibleFrameCodec,
         lastFrameAgoMillis = ageMillis(lastFrameSentAtMillis, nowMillis),
@@ -9120,9 +9440,6 @@ class TicketStreamService : Service() {
   ): TicketViviGraphicBounds? {
     val displayWidth = resources.displayMetrics.widthPixels.coerceAtLeast(1)
     val displayHeight = resources.displayMetrics.heightPixels.coerceAtLeast(1)
-    val sourceTopCrop = TicketScreenConfig.TICKET_MEDIA_TOP_CROP_SOURCE_PIXELS
-      .coerceIn(0, (displayHeight - 1).coerceAtLeast(0))
-    val sourceVisibleHeight = (displayHeight - sourceTopCrop).coerceAtLeast(1)
     val deadlineMillis = SystemClock.elapsedRealtime() + timeoutMillis.coerceAtLeast(1L)
     var previous: TicketViviGraphicBounds? = null
     var stableSamples = 0
@@ -9151,19 +9468,17 @@ class TicketStreamService : Service() {
       val mapped = if (
         visualProbe?.result == TicketControlCodeVisualClassifier.RAW_TICKET && rawBounds != null
       ) {
-        TicketViviGraphicBounds(
-          left = (rawBounds.left / TicketControlCodeVisualClassifier.SAMPLE_WIDTH.toFloat() * displayWidth)
-            .roundToInt()
-            .coerceIn(0, displayWidth),
-          top = (sourceTopCrop + rawBounds.top / TicketControlCodeVisualClassifier.SAMPLE_HEIGHT.toFloat() * sourceVisibleHeight)
-            .roundToInt()
-            .coerceIn(sourceTopCrop, displayHeight),
-          right = (rawBounds.right / TicketControlCodeVisualClassifier.SAMPLE_WIDTH.toFloat() * displayWidth)
-            .roundToInt()
-            .coerceIn(0, displayWidth),
-          bottom = (sourceTopCrop + rawBounds.bottom / TicketControlCodeVisualClassifier.SAMPLE_HEIGHT.toFloat() * sourceVisibleHeight)
-            .roundToInt()
-            .coerceIn(sourceTopCrop, displayHeight)
+        TicketCaptureGeometry.mapProbeBoundsToDevice(
+          bounds = TicketVisualProbeBounds(
+            rawBounds.left,
+            rawBounds.top,
+            rawBounds.right,
+            rawBounds.bottom
+          ),
+          probeWidth = TicketControlCodeVisualClassifier.SAMPLE_WIDTH,
+          probeHeight = TicketControlCodeVisualClassifier.SAMPLE_HEIGHT,
+          sourceWidth = displayWidth,
+          sourceHeight = displayHeight
         ).takeIf { it.width >= 220 && it.height >= 24 && it.width >= it.height * 3 }
       } else {
         null
@@ -15206,7 +15521,7 @@ class TicketStreamService : Service() {
     private const val TICKET_SPACETIME_CRITICAL_MESSAGE_TTL_MILLIS = 5 * 60_000L
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
-    const val SERVER_VERSION = "ticket-stream-2026-07-25-spacetime-idle-poll-v294"
+    const val SERVER_VERSION = "ticket-stream-2026-08-24-native-edge-action-clamp-proof-v295"
     private const val CONTROL_CODE_MARKER_RESULT_HIERARCHY = "__marker_control_code_result__"
     private const val FRAME_ENVELOPE_VERSION = "tsf2"
     private const val FRAME_ENVELOPE_MAGIC = 0x54534632
@@ -15297,6 +15612,7 @@ class TicketStreamService : Service() {
     private const val TICKET_ACTION_V3_ACTIVATION_PROOF_TIMEOUT_MILLIS = 16_000L
     private const val TICKET_ACTION_V3_PROBE_WAIT_MILLIS = 2_500L
     private const val TICKET_ACTION_V3_PROBE_GAP_MILLIS = 90L
+    private const val TICKET_ACTION_V3_PANEL_DARK_LEASE_MILLIS = 90_000L
     private const val TICKET_ACTION_V3_MAX_NAVIGATION_MUTATIONS = 4
     private const val TICKET_ACTION_V3_SWITCH_WINDOW_MILLIS = 15 * 60_000L
     private const val TICKET_ACTION_V3_SWITCH_PREFERENCES = "ticket_action_v3_switch"
