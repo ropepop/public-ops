@@ -12,7 +12,10 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationRootPhysicalTouchState
 import lv.jolkins.pixelorchestrator.rootexec.RootExecutor
 
@@ -44,10 +47,13 @@ internal class TicketActionPanelDarkLease(
   private val helperToken: String = "ticket-panel-${UUID.randomUUID()}"
 ) {
   private val released = AtomicBoolean(false)
+  private val emergencyHelperStopScheduled = AtomicBoolean(false)
+  private val helperStopMutex = Mutex()
   private val stateLock = Any()
   @Volatile private var helperJob: Job? = null
   @Volatile private var touchMonitorJob: Job? = null
   @Volatile private var verifyJob: Job? = null
+  @Volatile private var helperStopProven = false
   @Volatile private var state = TicketActionPanelDarkLeaseSnapshot(ownerActionId = actionId)
 
   fun snapshot(): TicketActionPanelDarkLeaseSnapshot = state
@@ -137,7 +143,7 @@ internal class TicketActionPanelDarkLease(
         releaseReason = "acquire_failed"
       )
     }
-    helperJob?.cancelAndJoin()
+    stopHelperAndJoinBounded()
     return false
   }
 
@@ -155,7 +161,7 @@ internal class TicketActionPanelDarkLease(
         )
       }
       verifyJob?.cancel()
-      helperJob?.cancel()
+      requestEmergencyHelperStop()
       return false
     }
     if (currentTouch.active) {
@@ -167,7 +173,7 @@ internal class TicketActionPanelDarkLease(
         )
       }
       verifyJob?.cancel()
-      helperJob?.cancel()
+      requestEmergencyHelperStop()
       return false
     }
     return snapshot().active && !snapshot().physicalTouchPreempted && snapshot().failure.isBlank()
@@ -182,7 +188,7 @@ internal class TicketActionPanelDarkLease(
     withContext(NonCancellable) {
       touchMonitorJob?.cancelAndJoin()
       verifyJob?.cancelAndJoin()
-      helperJob?.cancelAndJoin()
+      stopHelperAndJoinBounded()
       updateState {
         it.copy(
           active = false,
@@ -222,7 +228,7 @@ internal class TicketActionPanelDarkLease(
               releaseReason = "panel_dark_zero_lost"
             )
           }
-          helperJob?.cancel()
+          stopHelperAndJoinBounded()
           return@launch
         }
         updateState { it.copy(lastZeroConfirmedAtUptimeMillis = uptimeClock()) }
@@ -239,7 +245,7 @@ internal class TicketActionPanelDarkLease(
       )
     }
     verifyJob?.cancel()
-    helperJob?.cancelAndJoin()
+    stopHelperAndJoinBounded()
   }
 
   private suspend fun failForLostPhysicalTouchSource(reason: String) {
@@ -251,7 +257,63 @@ internal class TicketActionPanelDarkLease(
       )
     }
     verifyJob?.cancel()
-    helperJob?.cancelAndJoin()
+    stopHelperAndJoinBounded()
+  }
+
+  private fun requestEmergencyHelperStop() {
+    if (!emergencyHelperStopScheduled.compareAndSet(false, true)) return
+    scope.launch {
+      stopHelperAndJoinBounded()
+    }
+  }
+
+  private suspend fun stopHelperAndJoinBounded(): Boolean = helperStopMutex.withLock {
+    if (helperStopProven) return@withLock true
+    val job = helperJob ?: run {
+      helperStopProven = true
+      return@withLock true
+    }
+    val initiallyCompleted = job.isCompleted
+    // Mark the coroutine cancelled before terminating the exact root helper. Once the independent
+    // stop command makes the blocking executor return, ensureActive() must not publish a spurious
+    // helper-exited failure over the action's real terminal/preemption state.
+    job.cancel()
+    var stopProven = stopHelperProcess(allowMissingReadiness = initiallyCompleted)
+    val joined = withTimeoutOrNull(PANEL_DARK_HELPER_JOIN_TIMEOUT_MILLIS) {
+      job.join()
+      true
+    } ?: false
+    if (!stopProven && joined) {
+      // A helper that exited between the strict identity read and cancellation can already have
+      // removed its own file. Re-run only in the now-completed state so missing readiness is safe.
+      stopProven = stopHelperProcess(allowMissingReadiness = true)
+    }
+    val stopped = stopProven && joined
+    if (stopped) {
+      helperStopProven = true
+    } else {
+      updateState {
+        it.copy(
+          active = false,
+          failure = it.failure.ifBlank { "panel_dark_helper_stop_unproved" },
+          releaseReason = when {
+            it.physicalTouchPreempted || it.failure.isNotBlank() -> it.releaseReason
+            else -> "panel_dark_helper_stop_unproved"
+          }
+        )
+      }
+    }
+    stopped
+  }
+
+  private suspend fun stopHelperProcess(allowMissingReadiness: Boolean): Boolean {
+    val result = verifyRootExecutor.runScript(
+      panelDarkStopScript(helperToken, allowMissingReadiness),
+      PANEL_DARK_STOP_TIMEOUT_MILLIS.milliseconds
+    )
+    if (!result.ok) return false
+    val outputLines = result.stdout.lineSequence().map(String::trim).toSet()
+    return "helper_stopped=1" in outputLines && "readiness_removed=1" in outputLines
   }
 
   private suspend fun verifyHelperReadyAndZero(): Boolean {
@@ -282,6 +344,11 @@ internal class TicketActionPanelDarkLease(
       (PANEL_DARK_ACQUIRE_TIMEOUT_MILLIS / PANEL_DARK_ACQUIRE_POLL_MILLIS).toInt() + 1
     internal const val PANEL_DARK_VERIFY_TIMEOUT_MILLIS = 750L
     internal const val PANEL_DARK_MAX_HOLD_MILLIS = 90_000L
+    internal const val PANEL_DARK_STOP_TIMEOUT_MILLIS = 2_000L
+    internal const val PANEL_DARK_HELPER_JOIN_TIMEOUT_MILLIS = 1_000L
+    internal const val PANEL_DARK_STOP_POLL_MILLIS = 25L
+    internal const val PANEL_DARK_STOP_WAIT_ATTEMPTS = 20
+    internal const val PANEL_DARK_READINESS_WAIT_ATTEMPTS = 20
     internal const val MAX_HELPER_READINESS_FILES = 16
 
     internal const val HELPER_PROCESS_MARKER = "pixel_ticket_action_panel_dark"
@@ -431,6 +498,95 @@ internal class TicketActionPanelDarkLease(
       echo stale_removed=${'$'}stale_removed
       [ "${'$'}cleanup_failed" = "0" ] || exit 76
     """.trimIndent()
+
+    internal fun panelDarkStopScript(
+      helperToken: String,
+      allowMissingReadiness: Boolean = false
+    ): String {
+      require(helperToken.matches(Regex("[A-Za-z0-9._-]+"))) { "unsafe helper token" }
+      return """
+      helper_token='$helperToken'
+      readiness_file='$HELPER_READINESS_DIRECTORY/$helperToken.ready'
+      allow_missing=${if (allowMissingReadiness) 1 else 0}
+      stop_failed() {
+        echo helper_stopped=0
+        echo readiness_removed=0
+        exit 74
+      }
+      read_proc_start() {
+        line="${'$'}(cat "/proc/${'$'}1/stat" 2>/dev/null)" || return 1
+        rest="${'$'}{line#*) }"
+        set -- ${'$'}rest
+        shift 19
+        [ -n "${'$'}{1:-}" ] || return 1
+        printf '%s' "${'$'}1"
+      }
+      readiness_attempt=0
+      while [ ! -f "${'$'}readiness_file" ] &&
+            [ "${'$'}readiness_attempt" -lt $PANEL_DARK_READINESS_WAIT_ATTEMPTS ]; do
+        readiness_attempt=${'$'}((readiness_attempt + 1))
+        usleep ${PANEL_DARK_STOP_POLL_MILLIS * 1_000L} 2>/dev/null || sleep 0.025
+      done
+      if [ ! -f "${'$'}readiness_file" ]; then
+        if [ "${'$'}allow_missing" = "1" ]; then
+          echo helper_stopped=1
+          echo readiness_removed=1
+          exit 0
+        fi
+        stop_failed
+      fi
+      helper_pid=""; helper_start=""; owner_pid=""; owner_start=""
+      while IFS='=' read -r key value; do
+        case "${'$'}key" in
+          helper_pid) [ -z "${'$'}helper_pid" ] || stop_failed; helper_pid="${'$'}value" ;;
+          helper_start) [ -z "${'$'}helper_start" ] || stop_failed; helper_start="${'$'}value" ;;
+          owner_pid) [ -z "${'$'}owner_pid" ] || stop_failed; owner_pid="${'$'}value" ;;
+          owner_start) [ -z "${'$'}owner_start" ] || stop_failed; owner_start="${'$'}value" ;;
+          *) stop_failed ;;
+        esac
+      done < "${'$'}readiness_file"
+      for numeric in "${'$'}helper_pid" "${'$'}helper_start" "${'$'}owner_pid" "${'$'}owner_start"; do
+        case "${'$'}numeric" in ''|*[!0-9]*) stop_failed ;; esac
+      done
+      [ "${'$'}helper_pid" != "${'$'}${'$'}" ] || stop_failed
+      [ "${'$'}helper_pid" != "${'$'}PPID" ] || stop_failed
+      original_helper_alive() {
+        [ "${'$'}(read_proc_start "${'$'}helper_pid")" = "${'$'}helper_start" ]
+      }
+      exact_helper_matches() {
+        cmdline="/proc/${'$'}helper_pid/cmdline"
+        [ -r "${'$'}cmdline" ] || return 1
+        grep -Fzqx '$HELPER_PROCESS_MARKER' "${'$'}cmdline" 2>/dev/null || return 1
+        grep -Fzqx "${'$'}helper_token" "${'$'}cmdline" 2>/dev/null || return 1
+        grep -Fzqx "${'$'}owner_pid" "${'$'}cmdline" 2>/dev/null || return 1
+        grep -Fzqx "${'$'}owner_start" "${'$'}cmdline" 2>/dev/null || return 1
+        original_helper_alive
+      }
+      if original_helper_alive; then
+        exact_helper_matches || stop_failed
+        kill -TERM "${'$'}helper_pid" >/dev/null 2>&1 || true
+        stop_attempt=0
+        while original_helper_alive && [ "${'$'}stop_attempt" -lt $PANEL_DARK_STOP_WAIT_ATTEMPTS ]; do
+          stop_attempt=${'$'}((stop_attempt + 1))
+          usleep ${PANEL_DARK_STOP_POLL_MILLIS * 1_000L} 2>/dev/null || sleep 0.025
+        done
+      fi
+      if original_helper_alive; then
+        exact_helper_matches || stop_failed
+        kill -KILL "${'$'}helper_pid" >/dev/null 2>&1 || stop_failed
+        stop_attempt=0
+        while original_helper_alive && [ "${'$'}stop_attempt" -lt $PANEL_DARK_STOP_WAIT_ATTEMPTS ]; do
+          stop_attempt=${'$'}((stop_attempt + 1))
+          usleep ${PANEL_DARK_STOP_POLL_MILLIS * 1_000L} 2>/dev/null || sleep 0.025
+        done
+      fi
+      original_helper_alive && stop_failed
+      rm -f "${'$'}readiness_file" 2>/dev/null || stop_failed
+      [ ! -e "${'$'}readiness_file" ] || stop_failed
+      echo helper_stopped=1
+      echo readiness_removed=1
+      """.trimIndent()
+    }
 
     internal fun panelDarkVerifyScript(helperToken: String): String {
       require(helperToken.matches(Regex("[A-Za-z0-9._-]+"))) { "unsafe helper token" }

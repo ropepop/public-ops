@@ -3,10 +3,12 @@ package lv.jolkins.pixelorchestrator.app.ticket
 import kotlin.time.Duration
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationRootPhysicalTouchState
 import lv.jolkins.pixelorchestrator.rootexec.RootExecutor
 import lv.jolkins.pixelorchestrator.rootexec.RootResult
@@ -20,13 +22,14 @@ class TicketActionPanelDarkLeaseTest {
   @Test
   fun leaseHoldsAcrossAnActionAndAlwaysCancelsItsRootHelperOnRelease() = runTest {
     val helper = HoldingRootExecutor()
+    val verifier = ZeroRootExecutor()
     val snapshots = mutableListOf<TicketActionPanelDarkLeaseSnapshot>()
     var now = 1_000L
     val lease = TicketActionPanelDarkLease(
       actionId = "action-1",
       scope = backgroundScope,
       clampRootExecutor = helper,
-      verifyRootExecutor = ZeroRootExecutor(),
+      verifyRootExecutor = verifier,
       physicalTouchState = {
         PhoneAutomationRootPhysicalTouchState(available = true, active = false, observedAtUptimeMillis = now)
       },
@@ -46,6 +49,7 @@ class TicketActionPanelDarkLeaseTest {
 
     assertTrue(helper.cancelled)
     assertFalse(helper.active)
+    assertEquals(1, verifier.stopCalls)
     assertFalse(lease.snapshot().active)
     assertTrue(lease.snapshot().mutationMayHaveDispatched)
     assertEquals("terminal_complete", lease.snapshot().releaseReason)
@@ -266,6 +270,99 @@ class TicketActionPanelDarkLeaseTest {
     assertFalse(cleanup.contains("pidof sh"))
   }
 
+  @Test
+  fun releaseStopsExactHelperBeforeJoiningACancellationIgnoringRootCommand() = runTest {
+    val stopSignal = CompletableDeferred<Unit>()
+    val helper = NonCancellableHoldingRootExecutor(stopSignal)
+    val verifier = StopSignallingVerifyRootExecutor(stopSignal)
+    val lease = TicketActionPanelDarkLease(
+      actionId = "action-noncancellable-helper",
+      scope = backgroundScope,
+      clampRootExecutor = helper,
+      verifyRootExecutor = verifier,
+      physicalTouchState = {
+        PhoneAutomationRootPhysicalTouchState(
+          available = true,
+          active = false,
+          observedAtUptimeMillis = 7_000L
+        )
+      },
+      onSnapshotChanged = {},
+      ownerProcessId = 4321,
+      uptimeClock = { 7_000L },
+      helperToken = "exact-release-token"
+    )
+
+    assertTrue(lease.acquire())
+    runCurrent()
+    assertTrue(helper.active)
+
+    lease.release("terminal_complete")
+    runCurrent()
+
+    assertEquals(1, verifier.stopCalls)
+    assertTrue(verifier.helperWasActiveWhenStopRequested)
+    assertTrue(helper.completed.isCompleted)
+    assertFalse(helper.active)
+    assertFalse(lease.snapshot().active)
+    assertEquals("terminal_complete", lease.snapshot().releaseReason)
+    assertEquals("", lease.snapshot().failure)
+  }
+
+  @Test
+  fun exactStopScriptValidatesIdentityThenRemovesOnlyItsReadinessFile() {
+    val helperToken = "exact-stop-token"
+    val stop = TicketActionPanelDarkLease.panelDarkStopScript(helperToken)
+
+    assertTrue(stop.contains("$helperToken.ready"))
+    assertTrue(stop.contains("read_proc_start \"\$helper_pid\""))
+    assertTrue(stop.contains("grep -Fzqx '${TicketActionPanelDarkLease.HELPER_PROCESS_MARKER}'"))
+    assertTrue(stop.contains("grep -Fzqx \"\$helper_token\""))
+    assertTrue(stop.contains("grep -Fzqx \"\$owner_pid\""))
+    assertTrue(stop.contains("grep -Fzqx \"\$owner_start\""))
+    assertTrue(stop.indexOf("exact_helper_matches || stop_failed") < stop.indexOf("kill -TERM"))
+    assertTrue(stop.contains("kill -KILL"))
+    assertTrue(stop.contains("rm -f \"\$readiness_file\""))
+    assertTrue(stop.contains("[ ! -e \"\$readiness_file\" ]"))
+    assertTrue(stop.contains("echo helper_stopped=1"))
+    assertTrue(stop.contains("echo readiness_removed=1"))
+    assertFalse(stop.contains("/proc/[0-9]*/cmdline"))
+    assertFalse(stop.contains("pidof"))
+  }
+
+  @Test
+  fun unprovedExactStopFailsClosedEvenWhenCoroutineCancellationCompletes() = runTest {
+    val helper = HoldingRootExecutor()
+    val verifier = FailingStopVerifyRootExecutor()
+    val lease = TicketActionPanelDarkLease(
+      actionId = "action-stop-unproved",
+      scope = backgroundScope,
+      clampRootExecutor = helper,
+      verifyRootExecutor = verifier,
+      physicalTouchState = {
+        PhoneAutomationRootPhysicalTouchState(
+          available = true,
+          active = false,
+          observedAtUptimeMillis = 8_000L
+        )
+      },
+      onSnapshotChanged = {},
+      ownerProcessId = 4321,
+      uptimeClock = { 8_000L },
+      helperToken = "unproved-stop-token"
+    )
+
+    assertTrue(lease.acquire())
+    lease.release("terminal_complete")
+    runCurrent()
+
+    assertTrue(helper.cancelled)
+    assertTrue(verifier.stopCalls >= 1)
+    assertFalse(lease.snapshot().active)
+    assertEquals("panel_dark_helper_stop_unproved", lease.snapshot().failure)
+    assertEquals("panel_dark_helper_stop_unproved", lease.snapshot().releaseReason)
+  }
+
   private class HoldingRootExecutor : RootExecutor {
     val started = CompletableDeferred<Unit>()
     var active = false
@@ -289,18 +386,28 @@ class TicketActionPanelDarkLeaseTest {
   }
 
   private class ZeroRootExecutor : RootExecutor {
+    var stopCalls = 0
+
     override suspend fun isRootAvailable(): Boolean = true
 
     override suspend fun run(command: String, timeout: Duration): RootResult =
       error("run should not be called")
 
-    override suspend fun runScript(script: String, timeout: Duration): RootResult = RootResult(
-      exitCode = 0,
-      stdout = "helper_ready=1\npanel_dark=1\n",
-      stderr = "",
-      command = "script",
-      durationMs = 0L
-    )
+    override suspend fun runScript(script: String, timeout: Duration): RootResult {
+      val isStop = script.contains("echo helper_stopped=1")
+      if (isStop) stopCalls += 1
+      return RootResult(
+        exitCode = 0,
+        stdout = if (isStop) {
+          "helper_stopped=1\nreadiness_removed=1\n"
+        } else {
+          "helper_ready=1\npanel_dark=1\n"
+        },
+        stderr = "",
+        command = "script",
+        durationMs = 0L
+      )
+    }
   }
 
   private class SequencedVerifyRootExecutor(
@@ -314,6 +421,15 @@ class TicketActionPanelDarkLeaseTest {
       error("run should not be called")
 
     override suspend fun runScript(script: String, timeout: Duration): RootResult {
+      if (script.contains("echo helper_stopped=1")) {
+        return RootResult(
+          exitCode = 0,
+          stdout = "helper_stopped=1\nreadiness_removed=1\n",
+          stderr = "",
+          command = "script",
+          durationMs = 0L
+        )
+      }
       val output = outputs.getOrElse(calls) { outputs.last() }
       calls += 1
       return RootResult(
@@ -325,4 +441,95 @@ class TicketActionPanelDarkLeaseTest {
       )
     }
   }
+
+  private class NonCancellableHoldingRootExecutor(
+    private val stopSignal: CompletableDeferred<Unit>
+  ) : RootExecutor {
+    val started = CompletableDeferred<Unit>()
+    val completed = CompletableDeferred<Unit>()
+    var active = false
+
+    override suspend fun isRootAvailable(): Boolean = true
+
+    override suspend fun run(command: String, timeout: Duration): RootResult =
+      error("run should not be called")
+
+    override suspend fun runScript(script: String, timeout: Duration): RootResult {
+      active = true
+      started.complete(Unit)
+      return try {
+        withContext(NonCancellable) {
+          stopSignal.await()
+        }
+        RootResult(
+          exitCode = 0,
+          stdout = "",
+          stderr = "",
+          command = "script",
+          durationMs = 0L
+        )
+      } finally {
+        active = false
+        completed.complete(Unit)
+      }
+    }
+  }
+
+  private class StopSignallingVerifyRootExecutor(
+    private val stopSignal: CompletableDeferred<Unit>
+  ) : RootExecutor {
+    var stopCalls = 0
+    var helperWasActiveWhenStopRequested = false
+
+    override suspend fun isRootAvailable(): Boolean = true
+
+    override suspend fun run(command: String, timeout: Duration): RootResult =
+      error("run should not be called")
+
+    override suspend fun runScript(script: String, timeout: Duration): RootResult {
+      val isStop = script.contains("echo helper_stopped=1")
+      if (isStop) {
+        stopCalls += 1
+        helperWasActiveWhenStopRequested = !stopSignal.isCompleted
+        stopSignal.complete(Unit)
+      }
+      return RootResult(
+        exitCode = 0,
+        stdout = if (isStop) {
+          "helper_stopped=1\nreadiness_removed=1\n"
+        } else {
+          "helper_ready=1\npanel_dark=1\n"
+        },
+        stderr = "",
+        command = "script",
+        durationMs = 0L
+      )
+    }
+  }
+
+  private class FailingStopVerifyRootExecutor : RootExecutor {
+    var stopCalls = 0
+
+    override suspend fun isRootAvailable(): Boolean = true
+
+    override suspend fun run(command: String, timeout: Duration): RootResult =
+      error("run should not be called")
+
+    override suspend fun runScript(script: String, timeout: Duration): RootResult {
+      val isStop = script.contains("echo helper_stopped=1")
+      if (isStop) stopCalls += 1
+      return RootResult(
+        exitCode = if (isStop) 74 else 0,
+        stdout = if (isStop) {
+          "helper_stopped=0\nreadiness_removed=0\n"
+        } else {
+          "helper_ready=1\npanel_dark=1\n"
+        },
+        stderr = "",
+        command = "script",
+        durationMs = 0L
+      )
+    }
+  }
+
 }
