@@ -264,9 +264,7 @@ class TicketVisualActionTest {
         request,
         blankAnchorDetail,
         currentStreamEpoch = 7,
-        currentFrameSequence = 12,
-        nowUptimeMillis = 1_500,
-        maxProofAgeMillis = 15_000
+        currentFrameSequence = 12
       )
     )
     assertNull(ticketRegistrationProofForCurrentVisualAction(
@@ -274,27 +272,25 @@ class TicketVisualActionTest {
       request,
       blankAnchorDetail.copy(currentAnchor = "different-detail"),
       7,
-      12,
-      1_500,
-      15_000
+      12
     ))
-    assertNull(ticketRegistrationProofForCurrentVisualAction(
-      proof,
+    // The old proof contributes only the exact durable revision and opaque ticket identity.
+    // A fresh two-frame detail observation and a new encoded watermark provide action-time
+    // freshness, so an otherwise idle open view must not make the Register button fail.
+    val idleIdentityProof = proof.copy(provedAtUptimeMillis = 1)
+    assertEquals(idleIdentityProof, ticketRegistrationProofForCurrentVisualAction(
+      idleIdentityProof,
       request,
       blankAnchorDetail,
       7,
-      12,
-      16_001,
-      15_000
+      12
     ))
     assertNull(ticketRegistrationProofForCurrentVisualAction(
       proof.copy(streamEpoch = 0, frameSequence = 0),
       request,
       blankAnchorDetail,
       7,
-      12,
-      1_500,
-      15_000
+      12
     ))
   }
 

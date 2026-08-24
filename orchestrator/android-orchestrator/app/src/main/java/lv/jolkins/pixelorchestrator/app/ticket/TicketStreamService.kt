@@ -1797,9 +1797,7 @@ class TicketStreamService : Service() {
         request = request,
         observation = observation,
         currentStreamEpoch = streamEpoch,
-        currentFrameSequence = frameSequence,
-        nowUptimeMillis = SystemClock.elapsedRealtime(),
-        maxProofAgeMillis = TICKET_SLIDER_TRANSIENT_PROOF_MAX_AGE_MILLIS
+        currentFrameSequence = frameSequence
       ) ?: return ticketVisualActionTerminal(
         request, false, "failed", "ticket_action_interaction_revision_unproved", observation
       )
@@ -1930,9 +1928,7 @@ class TicketStreamService : Service() {
         request = request,
         observation = observation,
         currentStreamEpoch = streamEpoch,
-        currentFrameSequence = frameSequence,
-        nowUptimeMillis = SystemClock.elapsedRealtime(),
-        maxProofAgeMillis = TICKET_SLIDER_TRANSIENT_PROOF_MAX_AGE_MILLIS
+        currentFrameSequence = frameSequence
       ) ?: return ticketVisualActionTerminal(
         request, false, "failed", "ticket_action_interaction_revision_unproved", observation
       )

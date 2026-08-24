@@ -397,20 +397,19 @@ internal fun ticketRegistrationProofMatchesVisualDetail(
 }
 
 /**
- * Binds register_current to the exact short-lived proof named by the browser command. The old
- * card anchor is identity only: the gesture geometry must come from the new detail observation.
+ * Binds register_current to the exact proof named by the browser command. The retained proof is
+ * identity only: the gesture geometry and freshness come from the new agreeing detail
+ * observation, and the executor binds a new positive frame watermark before any drag. The
+ * durable reducer separately rejects an expired or replaced action revision.
  */
 internal fun ticketRegistrationProofForCurrentVisualAction(
   proof: TicketRegistrationProof?,
   request: TicketVisualActionRequest,
   observation: TicketVisualActionObservation,
   currentStreamEpoch: Long,
-  currentFrameSequence: Long,
-  nowUptimeMillis: Long,
-  maxProofAgeMillis: Long
+  currentFrameSequence: Long
 ): TicketRegistrationProof? {
   if (request.target != TicketVisualActionTarget.REGISTER_CURRENT || proof == null) return null
-  val proofAge = nowUptimeMillis - proof.provedAtUptimeMillis
   return proof.takeIf {
     observation.state == TicketVisualPhoneState.UNACTIVATED_DETAIL &&
       observation.sliderBounds != null &&
@@ -421,7 +420,6 @@ internal fun ticketRegistrationProofForCurrentVisualAction(
       it.frameSequence > 0L &&
       it.streamEpoch == currentStreamEpoch &&
       it.frameSequence <= currentFrameSequence &&
-      proofAge in 0L..maxProofAgeMillis &&
       ticketRegistrationProofMatchesVisualDetail(it, observation.currentAnchor)
   }
 }
