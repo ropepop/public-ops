@@ -50,14 +50,20 @@ public final class TicketVisualActionClassifier {
     public final Bounds sliderBounds;
     public final Bounds controlCodeBounds;
     public final Bounds backBounds;
+    public final Bounds ticketsTabBounds;
     public final List<Card> cards;
 
     Result(String state, String currentAnchor, Bounds sliderBounds, Bounds controlCodeBounds, Bounds backBounds, List<Card> cards) {
+      this(state, currentAnchor, sliderBounds, controlCodeBounds, backBounds, null, cards);
+    }
+
+    Result(String state, String currentAnchor, Bounds sliderBounds, Bounds controlCodeBounds, Bounds backBounds, Bounds ticketsTabBounds, List<Card> cards) {
       this.state = state;
       this.currentAnchor = currentAnchor;
       this.sliderBounds = sliderBounds;
       this.controlCodeBounds = controlCodeBounds;
       this.backBounds = backBounds;
+      this.ticketsTabBounds = ticketsTabBounds;
       this.cards = cards;
     }
 
@@ -68,6 +74,7 @@ public final class TicketVisualActionClassifier {
       if (sliderBounds != null) value.append(" slider=").append(sliderBounds.wire());
       if (controlCodeBounds != null) value.append(" control=").append(controlCodeBounds.wire());
       if (backBounds != null) value.append(" back=").append(backBounds.wire());
+      if (ticketsTabBounds != null) value.append(" tickets=").append(ticketsTabBounds.wire());
       if (!cards.isEmpty()) {
         value.append(" cards=");
         for (int index = 0; index < cards.size(); index++) {
@@ -145,6 +152,19 @@ public final class TicketVisualActionClassifier {
         return new Result("ticket_list", "", null, null, back, cards);
       }
       return unknown();
+    }
+
+    Bounds homeTicketsTab = detectViviHomeTicketsTabBounds(geometryPixels);
+    if (homeTicketsTab != null) {
+      return new Result(
+        "vivi_home",
+        "",
+        null,
+        null,
+        null,
+        homeTicketsTab,
+        new ArrayList<>()
+      );
     }
 
     // A wide orange band and nearby dark patch are not detail authority on their own. The same
@@ -537,6 +557,125 @@ public final class TicketVisualActionClassifier {
       }
     }
     return values;
+  }
+
+  /**
+   * Proves the current ViVi route-planning home and returns only the bottom Tickets-tab target.
+   *
+   * <p>The proof is deliberately independent of text: it requires the wide route-search action,
+   * the full-width lower navigation separator, a selected orange home glyph, and a separate
+   * neutral ticket glyph in its expected tab. A ticket-selected bar, a partial redraw, or an
+   * arbitrary orange content band therefore cannot authorize this navigation tap.</p>
+   */
+  private static Bounds detectViviHomeTicketsTabBounds(int[] pixels) {
+    if (pixels == null || pixels.length != SAMPLE_WIDTH * SAMPLE_HEIGHT) return null;
+
+    int wideRouteActionRows = 0;
+    for (int y = 160; y <= 224; y++) {
+      if (longestRegistrationRun(pixels, y) >= SAMPLE_WIDTH * 3 / 5) {
+        wideRouteActionRows += 1;
+      }
+    }
+    if (wideRouteActionRows < 6) return null;
+
+    int[] bottomLuminances = new int[SAMPLE_WIDTH * 22];
+    int bottomIndex = 0;
+    for (int y = 262; y < 284; y++) {
+      for (int x = 0; x < SAMPLE_WIDTH; x++) {
+        bottomLuminances[bottomIndex++] = luminance(pixels[y * SAMPLE_WIDTH + x]);
+      }
+    }
+    Arrays.sort(bottomLuminances);
+    int navigationBackground = bottomLuminances[bottomLuminances.length / 2];
+
+    int separatorRow = -1;
+    for (int y = 250; y <= 260; y++) {
+      int contrastingNeutral = 0;
+      for (int x = 2; x < SAMPLE_WIDTH - 2; x++) {
+        int pixel = pixels[y * SAMPLE_WIDTH + x];
+        if (saturation(pixel) <= 64 &&
+          Math.abs(luminance(pixel) - navigationBackground) >= 24
+        ) {
+          contrastingNeutral += 1;
+        }
+      }
+      if (contrastingNeutral >= SAMPLE_WIDTH * 3 / 4) {
+        separatorRow = y;
+        break;
+      }
+    }
+    if (separatorRow < 0) return null;
+
+    int selectedHomePixels = 0;
+    for (int y = 258; y < 283; y++) {
+      for (int x = 8; x < 38; x++) {
+        if (isRegistrationColor(pixels[y * SAMPLE_WIDTH + x])) selectedHomePixels += 1;
+      }
+    }
+    if (selectedHomePixels < 12) return null;
+
+    int ticketTop = Math.max(258, separatorRow + 2);
+    int selectedTicketPixels = 0;
+    boolean[] neutralTicket = new boolean[SAMPLE_WIDTH * SAMPLE_HEIGHT];
+    for (int y = ticketTop; y < 283; y++) {
+      for (int x = 46; x < 82; x++) {
+        int pixel = pixels[y * SAMPLE_WIDTH + x];
+        if (isRegistrationColor(pixel)) selectedTicketPixels += 1;
+        if (saturation(pixel) <= 64 &&
+          Math.abs(luminance(pixel) - navigationBackground) >= 28
+        ) {
+          neutralTicket[y * SAMPLE_WIDTH + x] = true;
+        }
+      }
+    }
+    if (selectedTicketPixels > 6) return null;
+
+    boolean[] visited = new boolean[neutralTicket.length];
+    int[] queue = new int[(82 - 46) * (283 - ticketTop)];
+    int ticketGlyphComponents = 0;
+    for (int y = ticketTop; y < 283; y++) {
+      for (int x = 46; x < 82; x++) {
+        int start = y * SAMPLE_WIDTH + x;
+        if (!neutralTicket[start] || visited[start]) continue;
+        int head = 0;
+        int tail = 0;
+        int left = x;
+        int top = y;
+        int right = x + 1;
+        int bottom = y + 1;
+        visited[start] = true;
+        queue[tail++] = start;
+        while (head < tail) {
+          int current = queue[head++];
+          int currentX = current % SAMPLE_WIDTH;
+          int currentY = current / SAMPLE_WIDTH;
+          left = Math.min(left, currentX);
+          top = Math.min(top, currentY);
+          right = Math.max(right, currentX + 1);
+          bottom = Math.max(bottom, currentY + 1);
+          int[] neighbors = {
+            currentX > 46 ? current - 1 : -1,
+            currentX + 1 < 82 ? current + 1 : -1,
+            currentY > ticketTop ? current - SAMPLE_WIDTH : -1,
+            currentY + 1 < 283 ? current + SAMPLE_WIDTH : -1
+          };
+          for (int neighbor : neighbors) {
+            if (neighbor >= 0 && neutralTicket[neighbor] && !visited[neighbor]) {
+              visited[neighbor] = true;
+              queue[tail++] = neighbor;
+            }
+          }
+        }
+        int width = right - left;
+        int height = bottom - top;
+        if (tail >= 12 && width >= 8 && width <= 30 && height >= 6 && height <= 24) {
+          ticketGlyphComponents += 1;
+        }
+      }
+    }
+    if (ticketGlyphComponents != 1) return null;
+
+    return new Bounds(46, 254, 82, 283);
   }
 
   /**
@@ -1035,6 +1174,13 @@ public final class TicketVisualActionClassifier {
     int green = (pixel >> 8) & 0xff;
     int blue = pixel & 0xff;
     return red >= 175 && green >= 95 && green <= 238 && blue <= 110 && red - green >= 22;
+  }
+
+  private static int saturation(int pixel) {
+    int red = (pixel >> 16) & 0xff;
+    int green = (pixel >> 8) & 0xff;
+    int blue = pixel & 0xff;
+    return Math.max(red, Math.max(green, blue)) - Math.min(red, Math.min(green, blue));
   }
 
   private static boolean isTicketListHeaderColor(int pixel) {

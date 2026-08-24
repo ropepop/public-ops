@@ -18,6 +18,42 @@ class TicketVisualActionClassifierTest {
   }
 
   @Test
+  fun routePlanningHomeProvesOnlyTheTicketsTabInBothProbeSizes() {
+    listOf(DARK to LIGHT, LIGHT to DARK).forEach { (background, neutral) ->
+      val frame = viviHomeFrame(background, neutral)
+      val sample = TicketVisualActionClassifier.classify(frame)
+      val current = TicketVisualActionClassifier.classifyCurrent(frame)
+      val highResolution = TicketVisualActionClassifier.classify(upscaleToProbe(frame))
+
+      for (result in listOf(sample, current, highResolution)) {
+        assertEquals("vivi_home", result.state)
+        assertTrue(result.ticketsTabBounds != null)
+        assertBoundsInSampleSpace(result.ticketsTabBounds!!)
+        assertTrue(result.sliderBounds == null)
+        assertTrue(result.backBounds == null)
+        assertTrue(result.cards.isEmpty())
+      }
+      assertBoundsNear(sample.ticketsTabBounds!!, highResolution.ticketsTabBounds!!)
+    }
+  }
+
+  @Test
+  fun ticketSelectedOrIncompleteBottomNavigationCannotMasqueradeAsHome() {
+    val ticketSelected = viviHomeFrame(DARK, LIGHT)
+    fill(ticketSelected, 8, 258, 38, 283, DARK, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(ticketSelected, 50, 260, 74, 280, YELLOW, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    assertEquals("unknown", TicketVisualActionClassifier.classifyCurrent(ticketSelected).state)
+
+    val missingSeparator = viviHomeFrame(DARK, LIGHT)
+    fill(missingSeparator, 0, 250, 192, 261, DARK, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    assertEquals("unknown", TicketVisualActionClassifier.classifyCurrent(missingSeparator).state)
+
+    val missingTicketGlyph = viviHomeFrame(DARK, LIGHT)
+    fill(missingTicketGlyph, 46, 258, 82, 283, DARK, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    assertEquals("unknown", TicketVisualActionClassifier.classifyCurrent(missingTicketGlyph).state)
+  }
+
+  @Test
   fun unreadableYellowCardNeverBecomesAnonymousLatestTicket() {
     val pixels = IntArray(TicketVisualActionClassifier.SAMPLE_WIDTH * TicketVisualActionClassifier.SAMPLE_HEIGHT) {
       0xfff5f5f5.toInt()
@@ -577,6 +613,20 @@ class TicketVisualActionClassifierTest {
         fill(pixels, 12, center + 18, 180, center + 25, YELLOW, TicketVisualActionClassifier.SAMPLE_WIDTH)
       }
     }
+    return pixels
+  }
+
+  private fun viviHomeFrame(background: Int, neutral: Int): IntArray {
+    val pixels = IntArray(
+      TicketVisualActionClassifier.SAMPLE_WIDTH * TicketVisualActionClassifier.SAMPLE_HEIGHT
+    ) { background }
+    // Sanitized route-home chrome only: wide Search action, bottom separator, selected Home
+    // mark, and the neutral Tickets glyph. It contains no app text, journey, or ticket data.
+    fill(pixels, 14, 180, 178, 204, YELLOW, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(pixels, 0, 255, 192, 257, MID, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(pixels, 12, 262, 30, 279, YELLOW, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(pixels, 52, 261, 72, 279, neutral, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(pixels, 56, 265, 68, 275, background, TicketVisualActionClassifier.SAMPLE_WIDTH)
     return pixels
   }
 

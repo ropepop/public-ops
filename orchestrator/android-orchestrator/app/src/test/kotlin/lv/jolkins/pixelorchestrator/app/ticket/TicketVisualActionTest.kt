@@ -234,6 +234,26 @@ class TicketVisualActionTest {
   }
 
   @Test
+  fun viviHomeAgreementRequiresTheSameTicketsTabGeometry() {
+    val first = TicketVisualActionObservation(
+      probeId = 1,
+      state = TicketVisualPhoneState.VIVI_HOME,
+      ticketsTabBounds = TicketVisualProbeBounds(46, 254, 82, 283)
+    )
+    val settled = first.copy(
+      probeId = 2,
+      ticketsTabBounds = TicketVisualProbeBounds(45, 255, 83, 282)
+    )
+
+    assertTrue(ticketVisualObservationsAgree(first, settled))
+    assertFalse(ticketVisualObservationsAgree(
+      first,
+      settled.copy(ticketsTabBounds = TicketVisualProbeBounds(55, 255, 90, 282))
+    ))
+    assertFalse(ticketVisualObservationsAgree(first, settled.copy(ticketsTabBounds = null)))
+  }
+
+  @Test
   fun ticketListAgreementRequiresTheSameAnchorsLatestChoiceAndGeometry() {
     val card = TicketVisualCardAnchor(
       anchor = "opaque-latest",
@@ -514,6 +534,31 @@ class TicketVisualActionTest {
       journal,
       request,
       TicketVisualActionObservation(4, TicketVisualPhoneState.UNACTIVATED_DETAIL)
+    ))
+  }
+
+  @Test
+  fun restartJournalReconcilesTheOneHomeToTicketsTabTap() {
+    val request = parse(
+      """{"version":3,"actionId":"a","target":"open_latest_unactivated","source":"test","reason":"test","attemptId":""}"""
+    )!!
+    val journal = TicketVisualActionJournalState(
+      actionId = "a",
+      target = "open_latest_unactivated",
+      phase = "navigation_dispatched",
+      navigationFromState = "vivi_home",
+      navigationToState = "ticket_list"
+    )
+
+    assertTrue(ticketVisualJournalReconciled(
+      journal,
+      request,
+      TicketVisualActionObservation(3, TicketVisualPhoneState.TICKET_LIST)
+    ))
+    assertFalse(ticketVisualJournalReconciled(
+      journal,
+      request,
+      TicketVisualActionObservation(4, TicketVisualPhoneState.VIVI_HOME)
     ))
   }
 

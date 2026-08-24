@@ -936,6 +936,7 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
       sliderBounds = parseVisualBounds(fields["slider"])?.toActionBounds(),
       controlCodeBounds = parseVisualBounds(fields["control"])?.toActionBounds(),
       backBounds = parseVisualBounds(fields["back"])?.toActionBounds(),
+      ticketsTabBounds = parseVisualBounds(fields["tickets"])?.toActionBounds(),
       cards = cards,
       atMillis = atMillis
     )

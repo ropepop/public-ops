@@ -1849,6 +1849,16 @@ class TicketStreamService : Service() {
       if (request.target == TicketVisualActionTarget.REDETECT_LATEST &&
         observation.state == TicketVisualPhoneState.TICKET_LIST
       ) break
+      if (request.target == TicketVisualActionTarget.REGISTER_CURRENT &&
+        observation.state == TicketVisualPhoneState.VIVI_HOME
+      ) {
+        return ticketVisualActionTerminal(
+          request,
+          false,
+          "failed",
+          "ticket_action_register_current_requires_unactivated_detail"
+        )
+      }
       if (observation.state == TicketVisualPhoneState.LOGIN_REQUIRED ||
         observation.state == TicketVisualPhoneState.BLOCKED ||
         observation.state == TicketVisualPhoneState.UNKNOWN
@@ -1856,30 +1866,32 @@ class TicketStreamService : Service() {
         return ticketVisualActionTerminal(request, false, "failed", "ticket_action_visual_state_${observation.state.wireName}")
       }
       var selectedAnchorForTransition = ""
-      val tapBounds = if (observation.state == TicketVisualPhoneState.TICKET_LIST) {
-        val selectedCard = when (request.target) {
-          TicketVisualActionTarget.SHOW_RECENT_ACTIVATED,
-          TicketVisualActionTarget.RETURN_TO_LATEST_UNACTIVATED ->
-            observation.cardFor(request.target, ticketVisualSwitchAnchors)
-          TicketVisualActionTarget.OPEN_LATEST_UNACTIVATED,
-          TicketVisualActionTarget.OPEN_LATEST_AND_REGISTER ->
-            observation.latestRegistrationCard()
-          TicketVisualActionTarget.REDETECT_LATEST -> observation.latestCard()
-          TicketVisualActionTarget.REGISTER_CURRENT,
-          TicketVisualActionTarget.PROVE_CURRENT -> null
+      val tapBounds = when (observation.state) {
+        TicketVisualPhoneState.TICKET_LIST -> {
+          val selectedCard = when (request.target) {
+            TicketVisualActionTarget.SHOW_RECENT_ACTIVATED,
+            TicketVisualActionTarget.RETURN_TO_LATEST_UNACTIVATED ->
+              observation.cardFor(request.target, ticketVisualSwitchAnchors)
+            TicketVisualActionTarget.OPEN_LATEST_UNACTIVATED,
+            TicketVisualActionTarget.OPEN_LATEST_AND_REGISTER ->
+              observation.latestRegistrationCard()
+            TicketVisualActionTarget.REDETECT_LATEST -> observation.latestCard()
+            TicketVisualActionTarget.REGISTER_CURRENT,
+            TicketVisualActionTarget.PROVE_CURRENT -> null
+          }
+          selectedAnchor = selectedCard?.anchor.orEmpty()
+          selectedAnchorForTransition = selectedAnchor
+          if (request.target == TicketVisualActionTarget.REDETECT_LATEST && selectedCard != null) {
+            break
+          }
+          // Current ViVi cards keep the most recently activated journey on the card body and expose
+          // a separate registration control for preparing the next journey. Opening or returning to
+          // an unactivated view must use that proved control; viewing the recent activation uses the
+          // card body. Registration itself remains exclusively owned by the later held slider drag.
+          selectedCard?.navigationBoundsFor(request.target)
         }
-        selectedAnchor = selectedCard?.anchor.orEmpty()
-        selectedAnchorForTransition = selectedAnchor
-        if (request.target == TicketVisualActionTarget.REDETECT_LATEST && selectedCard != null) {
-          break
-        }
-        // Current ViVi cards keep the most recently activated journey on the card body and expose
-        // a separate registration control for preparing the next journey. Opening or returning to
-        // an unactivated view must use that proved control; viewing the recent activation uses the
-        // card body. Registration itself remains exclusively owned by the later held slider drag.
-        selectedCard?.navigationBoundsFor(request.target)
-      } else {
-        observation.backBounds
+        TicketVisualPhoneState.VIVI_HOME -> observation.ticketsTabBounds
+        else -> observation.backBounds
       } ?: return ticketVisualActionTerminal(request, false, "failed", "ticket_action_visual_target_ambiguous")
       updateTicketVisualActionPhase(request, "applying_visual_navigation")
       val navigationJournal = TicketVisualActionJournalState(
@@ -2114,6 +2126,7 @@ class TicketStreamService : Service() {
       val reason = when (observation.state) {
         TicketVisualPhoneState.ACTIVATED_DETAIL -> "ticket_action_current_activated"
         TicketVisualPhoneState.TICKET_LIST -> "ticket_action_current_list"
+        TicketVisualPhoneState.VIVI_HOME -> "ticket_action_current_vivi_home"
         TicketVisualPhoneState.LOGIN_REQUIRED -> "ticket_action_current_login_required"
         TicketVisualPhoneState.BLOCKED -> "ticket_action_current_blocked"
         TicketVisualPhoneState.UNKNOWN -> "ticket_action_current_unknown"
@@ -2632,6 +2645,7 @@ class TicketStreamService : Service() {
     TicketVisualPhoneState.ACTIVATED_DETAIL,
     TicketVisualPhoneState.UNACTIVATED_DETAIL -> TicketViviRecoveryState.TICKET_DETAIL
     TicketVisualPhoneState.TICKET_LIST -> TicketViviRecoveryState.TICKET_LIST_WITH_CARD
+    TicketVisualPhoneState.VIVI_HOME -> TicketViviRecoveryState.OTHER_VIVI_TAB
     TicketVisualPhoneState.LOGIN_REQUIRED -> TicketViviRecoveryState.LOGIN_REQUIRED
     TicketVisualPhoneState.BLOCKED -> TicketViviRecoveryState.DISMISSIBLE_BLOCKER
     TicketVisualPhoneState.UNKNOWN -> TicketViviRecoveryState.UNKNOWN_VIVI
@@ -9417,6 +9431,11 @@ class TicketStreamService : Service() {
           "fast_open_current_visual_ticket_list_ready"
         )
       }
+      TicketVisualPhoneState.VIVI_HOME -> TicketAutopilotResult(
+        false,
+        TicketViviRecoveryState.OTHER_VIVI_TAB,
+        "fast_open_current_visual_vivi_home"
+      )
       TicketVisualPhoneState.LOGIN_REQUIRED,
       TicketVisualPhoneState.BLOCKED,
       TicketVisualPhoneState.UNKNOWN -> TicketAutopilotResult(
@@ -15478,7 +15497,7 @@ class TicketStreamService : Service() {
     private const val TICKET_SPACETIME_CRITICAL_MESSAGE_TTL_MILLIS = 5 * 60_000L
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
-    const val SERVER_VERSION = "ticket-stream-2026-08-24-native-edge-action-clamp-proof-v304"
+    const val SERVER_VERSION = "ticket-stream-2026-08-24-native-edge-action-clamp-proof-v305"
     private const val CONTROL_CODE_MARKER_RESULT_HIERARCHY = "__marker_control_code_result__"
     private const val FRAME_ENVELOPE_VERSION = "tsf2"
     private const val FRAME_ENVELOPE_MAGIC = 0x54534632

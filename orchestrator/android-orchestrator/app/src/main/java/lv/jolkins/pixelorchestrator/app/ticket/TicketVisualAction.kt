@@ -303,6 +303,7 @@ internal enum class TicketVisualPhoneState(val wireName: String) {
   ACTIVATED_DETAIL("activated_detail"),
   UNACTIVATED_DETAIL("unactivated_detail"),
   TICKET_LIST("ticket_list"),
+  VIVI_HOME("vivi_home"),
   LOGIN_REQUIRED("login_required"),
   BLOCKED("blocked"),
   UNKNOWN("unknown");
@@ -321,6 +322,7 @@ internal data class TicketVisualActionObservation(
   val sliderBounds: TicketVisualProbeBounds? = null,
   val controlCodeBounds: TicketVisualProbeBounds? = null,
   val backBounds: TicketVisualProbeBounds? = null,
+  val ticketsTabBounds: TicketVisualProbeBounds? = null,
   val cards: List<TicketVisualCardAnchor> = emptyList(),
   val atMillis: Long = 0L
 ) {
@@ -364,7 +366,8 @@ internal fun ticketVisualObservationsAgree(
   if (!anchorsAgree) return false
   if (!boundsAgree(first.sliderBounds, second.sliderBounds, geometryTolerance) ||
     !boundsAgree(first.controlCodeBounds, second.controlCodeBounds, geometryTolerance) ||
-    !boundsAgree(first.backBounds, second.backBounds, geometryTolerance)
+    !boundsAgree(first.backBounds, second.backBounds, geometryTolerance) ||
+    !boundsAgree(first.ticketsTabBounds, second.ticketsTabBounds, geometryTolerance)
   ) return false
   val firstCards = first.cards.sortedWith(compareBy<TicketVisualCardAnchor> { it.anchor }
     .thenBy { it.bounds.top })
