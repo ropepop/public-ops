@@ -34,6 +34,23 @@ class TicketVisualProbeTransportTest {
   }
 
   @Test
+  fun parsesOnlyTheSanitizedTimeTabGeometryForTheEmptySingleUseShell() = withEngine { engine ->
+    engine.ingestStderrLine(
+      "CONTROL_CODE_VISUAL result=tickets_single_use_empty reason=ticket_action probe_id=85 " +
+        "method=ticket_action_visual_probe time=114,22,164,33",
+      nowMillis = 4_400L
+    )
+
+    val observation = engine.recentControlCodeVisualProbeAfter(85L, 4_300L)
+      ?.ticketActionObservation
+    assertEquals(TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY, observation?.state)
+    assertEquals(TicketVisualProbeBounds(114, 22, 164, 33), observation?.timeTicketsTabBounds)
+    assertNull(observation?.ticketsTabBounds)
+    assertNull(observation?.sliderBounds)
+    assertTrue(observation?.cards?.isEmpty() == true)
+  }
+
+  @Test
   fun rejectsWrongProbeIdAndPreRequestObservation() = withEngine { engine ->
     engine.ingestStderrLine(
       "CONTROL_CODE_VISUAL result=unactivated_detail reason=ticket_action probe_id=82 " +

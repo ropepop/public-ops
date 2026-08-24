@@ -927,16 +927,22 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
         )
       }
     }
+    val state = TicketVisualPhoneState.fromWireName(
+      fields["state"].orEmpty().ifBlank { fields["result"].orEmpty() }
+    )
+    val timeTicketsTabBounds = parseVisualBounds(fields["time"])?.toActionBounds()
+    if ((state == TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY) !=
+      (timeTicketsTabBounds != null)
+    ) return null
     return TicketVisualActionObservation(
       probeId = probeId,
-      state = TicketVisualPhoneState.fromWireName(
-        fields["state"].orEmpty().ifBlank { fields["result"].orEmpty() }
-      ),
+      state = state,
       currentAnchor = fields["anchor"].orEmpty().take(32),
       sliderBounds = parseVisualBounds(fields["slider"])?.toActionBounds(),
       controlCodeBounds = parseVisualBounds(fields["control"])?.toActionBounds(),
       backBounds = parseVisualBounds(fields["back"])?.toActionBounds(),
       ticketsTabBounds = parseVisualBounds(fields["tickets"])?.toActionBounds(),
+      timeTicketsTabBounds = timeTicketsTabBounds,
       cards = cards,
       atMillis = atMillis
     )

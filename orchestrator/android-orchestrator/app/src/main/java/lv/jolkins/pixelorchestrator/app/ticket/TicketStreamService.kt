@@ -1850,7 +1850,10 @@ class TicketStreamService : Service() {
         observation.state == TicketVisualPhoneState.TICKET_LIST
       ) break
       if (request.target == TicketVisualActionTarget.REGISTER_CURRENT &&
-        observation.state == TicketVisualPhoneState.VIVI_HOME
+        observation.state in setOf(
+          TicketVisualPhoneState.VIVI_HOME,
+          TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY
+        )
       ) {
         return ticketVisualActionTerminal(
           request,
@@ -1891,6 +1894,8 @@ class TicketStreamService : Service() {
           selectedCard?.navigationBoundsFor(request.target)
         }
         TicketVisualPhoneState.VIVI_HOME -> observation.ticketsTabBounds
+        TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY ->
+          observation.timeTicketsNavigationBoundsFor(request.target)
         else -> observation.backBounds
       } ?: return ticketVisualActionTerminal(request, false, "failed", "ticket_action_visual_target_ambiguous")
       updateTicketVisualActionPhase(request, "applying_visual_navigation")
@@ -2126,6 +2131,8 @@ class TicketStreamService : Service() {
       val reason = when (observation.state) {
         TicketVisualPhoneState.ACTIVATED_DETAIL -> "ticket_action_current_activated"
         TicketVisualPhoneState.TICKET_LIST -> "ticket_action_current_list"
+        TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY ->
+          "ticket_action_current_tickets_single_use_empty"
         TicketVisualPhoneState.VIVI_HOME -> "ticket_action_current_vivi_home"
         TicketVisualPhoneState.LOGIN_REQUIRED -> "ticket_action_current_login_required"
         TicketVisualPhoneState.BLOCKED -> "ticket_action_current_blocked"
@@ -2645,6 +2652,7 @@ class TicketStreamService : Service() {
     TicketVisualPhoneState.ACTIVATED_DETAIL,
     TicketVisualPhoneState.UNACTIVATED_DETAIL -> TicketViviRecoveryState.TICKET_DETAIL
     TicketVisualPhoneState.TICKET_LIST -> TicketViviRecoveryState.TICKET_LIST_WITH_CARD
+    TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY -> TicketViviRecoveryState.TICKET_LIST_EMPTY
     TicketVisualPhoneState.VIVI_HOME -> TicketViviRecoveryState.OTHER_VIVI_TAB
     TicketVisualPhoneState.LOGIN_REQUIRED -> TicketViviRecoveryState.LOGIN_REQUIRED
     TicketVisualPhoneState.BLOCKED -> TicketViviRecoveryState.DISMISSIBLE_BLOCKER
@@ -9431,10 +9439,15 @@ class TicketStreamService : Service() {
           "fast_open_current_visual_ticket_list_ready"
         )
       }
+      TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY -> TicketAutopilotResult(
+        false,
+        TicketViviRecoveryState.TICKET_LIST_EMPTY,
+        "fast_open_current_visual_${observation.state.wireName}"
+      )
       TicketVisualPhoneState.VIVI_HOME -> TicketAutopilotResult(
         false,
         TicketViviRecoveryState.OTHER_VIVI_TAB,
-        "fast_open_current_visual_vivi_home"
+        "fast_open_current_visual_${observation.state.wireName}"
       )
       TicketVisualPhoneState.LOGIN_REQUIRED,
       TicketVisualPhoneState.BLOCKED,
@@ -15497,7 +15510,7 @@ class TicketStreamService : Service() {
     private const val TICKET_SPACETIME_CRITICAL_MESSAGE_TTL_MILLIS = 5 * 60_000L
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
-    const val SERVER_VERSION = "ticket-stream-2026-08-24-native-edge-action-clamp-proof-v306"
+    const val SERVER_VERSION = "ticket-stream-2026-08-25-native-edge-action-clamp-proof-v307"
     private const val CONTROL_CODE_MARKER_RESULT_HIERARCHY = "__marker_control_code_result__"
     private const val FRAME_ENVELOPE_VERSION = "tsf2"
     private const val FRAME_ENVELOPE_MAGIC = 0x54534632

@@ -56,6 +56,91 @@ class TicketVisualActionClassifierTest {
   }
 
   @Test
+  fun emptySingleUseTicketsShellProvesOnlyTheTimeTabInBothThemesAndProbeSizes() {
+    listOf(
+      Triple(DARK, LIGHT, MID),
+      Triple(LIGHT, DARK, MID)
+    ).forEach { (background, foreground, muted) ->
+      val frame = emptySingleUseTicketsFrame(background, foreground, muted)
+      val sample = TicketVisualActionClassifier.classify(frame)
+      val current = TicketVisualActionClassifier.classifyCurrent(frame)
+      val highResolution = TicketVisualActionClassifier.classify(upscaleToProbe(frame))
+
+      for ((source, result) in listOf(
+        "sample" to sample,
+        "current" to current,
+        "probe" to highResolution
+      )) {
+        assertEquals("background=$background source=$source", "tickets_single_use_empty", result.state)
+        assertTrue(result.timeTicketsTabBounds != null)
+        assertBoundsInSampleSpace(result.timeTicketsTabBounds!!)
+        assertTrue(result.ticketsTabBounds == null)
+        assertTrue(result.sliderBounds == null)
+        assertTrue(result.backBounds == null)
+        assertTrue(result.cards.isEmpty())
+      }
+      assertBoundsNear(sample.timeTicketsTabBounds!!, highResolution.timeTicketsTabBounds!!)
+
+      val target = sample.timeTicketsTabBounds!!
+      val mapped = TicketCaptureGeometry.mapProbeBoundsToDevice(
+        TicketVisualProbeBounds(target.left, target.top, target.right, target.bottom),
+        TicketVisualActionClassifier.SAMPLE_WIDTH,
+        TicketVisualActionClassifier.SAMPLE_HEIGHT,
+        1080,
+        2424
+      )
+      val centerX = (mapped.left + mapped.right) / 2
+      val centerY = (mapped.top + mapped.bottom) / 2
+      assertTrue(centerX in 540..1017)
+      assertTrue(centerY in 349..475)
+    }
+  }
+
+  @Test
+  fun selectedTimeTabWrongBottomSelectionAndNonemptyOrRedesignedShellFailClosed() {
+    val timeSelected = emptySingleUseTicketsFrame(DARK, LIGHT, MID)
+    fill(timeSelected, 5, 33, 187, 41, DARK, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(timeSelected, 96, 36, 181, 38, YELLOW, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    assertEquals("unknown", TicketVisualActionClassifier.classifyCurrent(timeSelected).state)
+
+    val shiftedUnderline = emptySingleUseTicketsFrame(DARK, LIGHT, MID)
+    fill(shiftedUnderline, 5, 33, 100, 41, DARK, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(shiftedUnderline, 25, 36, 90, 38, YELLOW, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    assertEquals("unknown", TicketVisualActionClassifier.classifyCurrent(shiftedUnderline).state)
+
+    val ticketsUnselected = emptySingleUseTicketsFrame(DARK, LIGHT, MID)
+    fill(ticketsUnselected, 8, 262, 84, 280, DARK, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(ticketsUnselected, 18, 265, 31, 274, YELLOW, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(ticketsUnselected, 64, 266, 80, 274, LIGHT, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(ticketsUnselected, 65, 267, 79, 273, DARK, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    assertEquals("unknown", TicketVisualActionClassifier.classifyCurrent(ticketsUnselected).state)
+
+    val oversizedTicketSelection = emptySingleUseTicketsFrame(DARK, LIGHT, MID)
+    fill(oversizedTicketSelection, 46, 262, 84, 280, YELLOW, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    assertEquals("unknown", TicketVisualActionClassifier.classifyCurrent(oversizedTicketSelection).state)
+
+    val noLongerEmpty = emptySingleUseTicketsFrame(DARK, LIGHT, MID)
+    fill(noLongerEmpty, 20, 90, 172, 104, YELLOW, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    assertEquals("unknown", TicketVisualActionClassifier.classifyCurrent(noLongerEmpty).state)
+
+    val missingEmptySilhouette = emptySingleUseTicketsFrame(DARK, LIGHT, MID)
+    fill(missingEmptySilhouette, 24, 125, 170, 170, DARK, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    assertEquals("unknown", TicketVisualActionClassifier.classifyCurrent(missingEmptySilhouette).state)
+
+    val missingTimeLabel = emptySingleUseTicketsFrame(DARK, LIGHT, MID)
+    fill(missingTimeLabel, 100, 18, 184, 34, DARK, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    assertEquals("unknown", TicketVisualActionClassifier.classifyCurrent(missingTimeLabel).state)
+
+    val missingNavigationSeparator = emptySingleUseTicketsFrame(DARK, LIGHT, MID)
+    fill(missingNavigationSeparator, 0, 255, 192, 263, DARK, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    assertEquals("unknown", TicketVisualActionClassifier.classifyCurrent(missingNavigationSeparator).state)
+
+    val redesignedOverlay = emptySingleUseTicketsFrame(DARK, LIGHT, MID)
+    fill(redesignedOverlay, 24, 125, 170, 170, LIGHT, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    assertEquals("unknown", TicketVisualActionClassifier.classifyCurrent(redesignedOverlay).state)
+  }
+
+  @Test
   fun unreadableYellowCardNeverBecomesAnonymousLatestTicket() {
     val pixels = IntArray(TicketVisualActionClassifier.SAMPLE_WIDTH * TicketVisualActionClassifier.SAMPLE_HEIGHT) {
       0xfff5f5f5.toInt()
@@ -629,6 +714,39 @@ class TicketVisualActionClassifierTest {
     fill(pixels, 12, 262, 30, 279, YELLOW, TicketVisualActionClassifier.SAMPLE_WIDTH)
     fill(pixels, 64, 266, 80, 274, neutral, TicketVisualActionClassifier.SAMPLE_WIDTH)
     fill(pixels, 65, 267, 79, 273, background, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    return pixels
+  }
+
+  private fun emptySingleUseTicketsFrame(
+    background: Int,
+    foreground: Int,
+    muted: Int
+  ): IntArray {
+    val pixels = IntArray(
+      TicketVisualActionClassifier.SAMPLE_WIDTH * TicketVisualActionClassifier.SAMPLE_HEIGHT
+    ) { background }
+    // Sanitized Tickets-shell chrome only. These strokes preserve the current selected-tab,
+    // empty-state, and bottom-navigation silhouettes without retaining any app text or ticket data.
+    fill(pixels, 20, 25, 87, 27, foreground, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(pixels, 20, 27, 26, 30, foreground, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(pixels, 80, 27, 87, 30, foreground, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(pixels, 118, 26, 150, 28, muted, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(pixels, 118, 28, 124, 29, muted, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(pixels, 144, 28, 150, 29, muted, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(pixels, 11, 36, 96, 38, YELLOW, TicketVisualActionClassifier.SAMPLE_WIDTH)
+
+    fill(pixels, 34, 147, 159, 150, muted, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(pixels, 34, 144, 40, 155, muted, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(pixels, 153, 144, 159, 155, muted, TicketVisualActionClassifier.SAMPLE_WIDTH)
+
+    fill(pixels, 0, 260, 192, 262, muted, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(pixels, 19, 265, 31, 274, foreground, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(pixels, 21, 267, 29, 274, background, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(pixels, 64, 266, 80, 274, YELLOW, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(pixels, 65, 267, 79, 273, background, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(pixels, 115, 265, 126, 274, foreground, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(pixels, 163, 266, 177, 268, foreground, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(pixels, 163, 271, 177, 273, foreground, TicketVisualActionClassifier.SAMPLE_WIDTH)
     return pixels
   }
 

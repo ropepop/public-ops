@@ -200,6 +200,10 @@ internal fun ticketVisualJournalReconciled(
   ) return false
   val recordedToState = TicketVisualPhoneState.fromWireName(journal.navigationToState)
   if (recordedToState != TicketVisualPhoneState.UNKNOWN) {
+    if (recordedToState == TicketVisualPhoneState.TICKET_LIST &&
+      journal.navigationFromState == TicketVisualPhoneState.VIVI_HOME.wireName &&
+      observation.state == TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY
+    ) return true
     if (observation.state != recordedToState) return false
     return when (recordedToState) {
       TicketVisualPhoneState.TICKET_LIST -> true
@@ -303,6 +307,7 @@ internal enum class TicketVisualPhoneState(val wireName: String) {
   ACTIVATED_DETAIL("activated_detail"),
   UNACTIVATED_DETAIL("unactivated_detail"),
   TICKET_LIST("ticket_list"),
+  TICKETS_SINGLE_USE_EMPTY("tickets_single_use_empty"),
   VIVI_HOME("vivi_home"),
   LOGIN_REQUIRED("login_required"),
   BLOCKED("blocked"),
@@ -323,9 +328,21 @@ internal data class TicketVisualActionObservation(
   val controlCodeBounds: TicketVisualProbeBounds? = null,
   val backBounds: TicketVisualProbeBounds? = null,
   val ticketsTabBounds: TicketVisualProbeBounds? = null,
+  val timeTicketsTabBounds: TicketVisualProbeBounds? = null,
   val cards: List<TicketVisualCardAnchor> = emptyList(),
   val atMillis: Long = 0L
 ) {
+  fun timeTicketsNavigationBoundsFor(target: TicketVisualActionTarget): TicketVisualProbeBounds? =
+    timeTicketsTabBounds.takeIf {
+      state == TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY && target in setOf(
+        TicketVisualActionTarget.OPEN_LATEST_UNACTIVATED,
+        TicketVisualActionTarget.OPEN_LATEST_AND_REGISTER,
+        TicketVisualActionTarget.SHOW_RECENT_ACTIVATED,
+        TicketVisualActionTarget.RETURN_TO_LATEST_UNACTIVATED,
+        TicketVisualActionTarget.REDETECT_LATEST
+      )
+    }
+
   fun cardFor(target: TicketVisualActionTarget, anchors: TicketVisualSwitchAnchors): TicketVisualCardAnchor? {
     val anchor = when (target) {
       TicketVisualActionTarget.SHOW_RECENT_ACTIVATED -> anchors.recentActivatedAnchor
@@ -367,7 +384,8 @@ internal fun ticketVisualObservationsAgree(
   if (!boundsAgree(first.sliderBounds, second.sliderBounds, geometryTolerance) ||
     !boundsAgree(first.controlCodeBounds, second.controlCodeBounds, geometryTolerance) ||
     !boundsAgree(first.backBounds, second.backBounds, geometryTolerance) ||
-    !boundsAgree(first.ticketsTabBounds, second.ticketsTabBounds, geometryTolerance)
+    !boundsAgree(first.ticketsTabBounds, second.ticketsTabBounds, geometryTolerance) ||
+    !boundsAgree(first.timeTicketsTabBounds, second.timeTicketsTabBounds, geometryTolerance)
   ) return false
   val firstCards = first.cards.sortedWith(compareBy<TicketVisualCardAnchor> { it.anchor }
     .thenBy { it.bounds.top })

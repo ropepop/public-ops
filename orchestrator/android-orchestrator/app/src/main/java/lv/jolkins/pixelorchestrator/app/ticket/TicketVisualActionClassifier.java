@@ -51,19 +51,25 @@ public final class TicketVisualActionClassifier {
     public final Bounds controlCodeBounds;
     public final Bounds backBounds;
     public final Bounds ticketsTabBounds;
+    public final Bounds timeTicketsTabBounds;
     public final List<Card> cards;
 
     Result(String state, String currentAnchor, Bounds sliderBounds, Bounds controlCodeBounds, Bounds backBounds, List<Card> cards) {
-      this(state, currentAnchor, sliderBounds, controlCodeBounds, backBounds, null, cards);
+      this(state, currentAnchor, sliderBounds, controlCodeBounds, backBounds, null, null, cards);
     }
 
     Result(String state, String currentAnchor, Bounds sliderBounds, Bounds controlCodeBounds, Bounds backBounds, Bounds ticketsTabBounds, List<Card> cards) {
+      this(state, currentAnchor, sliderBounds, controlCodeBounds, backBounds, ticketsTabBounds, null, cards);
+    }
+
+    Result(String state, String currentAnchor, Bounds sliderBounds, Bounds controlCodeBounds, Bounds backBounds, Bounds ticketsTabBounds, Bounds timeTicketsTabBounds, List<Card> cards) {
       this.state = state;
       this.currentAnchor = currentAnchor;
       this.sliderBounds = sliderBounds;
       this.controlCodeBounds = controlCodeBounds;
       this.backBounds = backBounds;
       this.ticketsTabBounds = ticketsTabBounds;
+      this.timeTicketsTabBounds = timeTicketsTabBounds;
       this.cards = cards;
     }
 
@@ -75,6 +81,7 @@ public final class TicketVisualActionClassifier {
       if (controlCodeBounds != null) value.append(" control=").append(controlCodeBounds.wire());
       if (backBounds != null) value.append(" back=").append(backBounds.wire());
       if (ticketsTabBounds != null) value.append(" tickets=").append(ticketsTabBounds.wire());
+      if (timeTicketsTabBounds != null) value.append(" time=").append(timeTicketsTabBounds.wire());
       if (!cards.isEmpty()) {
         value.append(" cards=");
         for (int index = 0; index < cards.size(); index++) {
@@ -152,6 +159,24 @@ public final class TicketVisualActionClassifier {
         return new Result("ticket_list", "", null, null, back, cards);
       }
       return unknown();
+    }
+
+    Bounds timeTicketsTab = detectEmptySingleUseTicketsTimeTabBounds(geometryPixels);
+    if (timeTicketsTab != null && slider.isEmpty() && !hasStrongDetailChrome &&
+      !looksLikeLogin(geometryPixels) &&
+      !ordinary.equals(TicketControlCodeVisualClassifier.CONTROL_POPUP) &&
+      !ordinary.equals(TicketControlCodeVisualClassifier.GENERATED)
+    ) {
+      return new Result(
+        "tickets_single_use_empty",
+        "",
+        null,
+        null,
+        null,
+        null,
+        timeTicketsTab,
+        new ArrayList<>()
+      );
     }
 
     Bounds homeTicketsTab = detectViviHomeTicketsTabBounds(geometryPixels);
@@ -557,6 +582,201 @@ public final class TicketVisualActionClassifier {
       }
     }
     return values;
+  }
+
+  /**
+   * Proves the current empty Single-use Tickets shell and returns only the Time-tickets tab.
+   *
+   * <p>This is a bounded chrome/silhouette proof, not text recognition. It requires the left-only
+   * selected underline, both tab-label silhouettes, the short wide empty-state silhouette, the
+   * full lower navigation separator, and the selected Tickets glyph. Any card/action color below
+   * the tabs, a selected Time tab, a selected Home tab, an overlay, or redesigned geometry fails
+   * closed. The returned bounds are centred on the proved unselected right-tab label.</p>
+   */
+  private static Bounds detectEmptySingleUseTicketsTimeTabBounds(int[] pixels) {
+    if (pixels == null || pixels.length != SAMPLE_WIDTH * SAMPLE_HEIGHT) return null;
+
+    int[] backgroundLuminances = new int[SAMPLE_WIDTH * 24];
+    int backgroundIndex = 0;
+    for (int y = 218; y < 242; y++) {
+      for (int x = 0; x < SAMPLE_WIDTH; x++) {
+        backgroundLuminances[backgroundIndex++] = luminance(pixels[y * SAMPLE_WIDTH + x]);
+      }
+    }
+    Arrays.sort(backgroundLuminances);
+    int background = backgroundLuminances[backgroundLuminances.length / 2];
+
+    int selectedSingleUseRows = 0;
+    int selectedTimePixels = 0;
+    for (int y = 33; y <= 40; y++) {
+      int longestLeftRun = 0;
+      int longestLeftRunStart = -1;
+      int currentLeftRun = 0;
+      int currentLeftRunStart = -1;
+      for (int x = 5; x < 100; x++) {
+        if (isRegistrationColor(pixels[y * SAMPLE_WIDTH + x])) {
+          if (currentLeftRun == 0) currentLeftRunStart = x;
+          currentLeftRun += 1;
+          if (currentLeftRun > longestLeftRun) {
+            longestLeftRun = currentLeftRun;
+            longestLeftRunStart = currentLeftRunStart;
+          }
+        } else {
+          currentLeftRun = 0;
+          currentLeftRunStart = -1;
+        }
+      }
+      int longestLeftRunEnd = longestLeftRunStart + longestLeftRun;
+      if (longestLeftRun >= 60 && longestLeftRun <= 95 &&
+        longestLeftRunStart >= 8 && longestLeftRunStart <= 18 &&
+        longestLeftRunEnd >= 90 && longestLeftRunEnd <= 102
+      ) selectedSingleUseRows += 1;
+      for (int x = 100; x < SAMPLE_WIDTH - 5; x++) {
+        if (isRegistrationColor(pixels[y * SAMPLE_WIDTH + x])) selectedTimePixels += 1;
+      }
+    }
+    if (selectedSingleUseRows < 1 || selectedSingleUseRows > 4 || selectedTimePixels > 8) {
+      return null;
+    }
+
+    int leftLabelPixels = 0;
+    int leftLabelLeft = 100;
+    int leftLabelTop = 34;
+    int leftLabelRight = -1;
+    int leftLabelBottom = -1;
+    int timeLabelPixels = 0;
+    int timeLabelLeft = 184;
+    int timeLabelTop = 34;
+    int timeLabelRight = -1;
+    int timeLabelBottom = -1;
+    for (int y = 18; y < 34; y++) {
+      for (int x = 10; x < 100; x++) {
+        int pixel = pixels[y * SAMPLE_WIDTH + x];
+        if (saturation(pixel) <= 64 && Math.abs(luminance(pixel) - background) >= 24) {
+          leftLabelPixels += 1;
+          leftLabelLeft = Math.min(leftLabelLeft, x);
+          leftLabelTop = Math.min(leftLabelTop, y);
+          leftLabelRight = Math.max(leftLabelRight, x + 1);
+          leftLabelBottom = Math.max(leftLabelBottom, y + 1);
+        }
+      }
+      for (int x = 100; x < 184; x++) {
+        int pixel = pixels[y * SAMPLE_WIDTH + x];
+        if (saturation(pixel) <= 64 && Math.abs(luminance(pixel) - background) >= 24) {
+          timeLabelPixels += 1;
+          timeLabelLeft = Math.min(timeLabelLeft, x);
+          timeLabelTop = Math.min(timeLabelTop, y);
+          timeLabelRight = Math.max(timeLabelRight, x + 1);
+          timeLabelBottom = Math.max(timeLabelBottom, y + 1);
+        }
+      }
+    }
+    if (leftLabelRight <= leftLabelLeft || leftLabelBottom <= leftLabelTop ||
+      timeLabelRight <= timeLabelLeft || timeLabelBottom <= timeLabelTop ||
+      leftLabelPixels < 70 || leftLabelPixels > 420 ||
+      leftLabelRight - leftLabelLeft < 50 || leftLabelRight - leftLabelLeft > 82 ||
+      leftLabelBottom - leftLabelTop < 3 || leftLabelBottom - leftLabelTop > 9 ||
+      timeLabelPixels < 40 || timeLabelPixels > 300 ||
+      timeLabelRight - timeLabelLeft < 30 || timeLabelRight - timeLabelLeft > 72 ||
+      timeLabelBottom - timeLabelTop < 3 || timeLabelBottom - timeLabelTop > 9
+    ) return null;
+
+    int emptyPixels = 0;
+    int emptyLeft = 170;
+    int emptyTop = 170;
+    int emptyRight = -1;
+    int emptyBottom = -1;
+    boolean[] emptyRows = new boolean[45];
+    boolean[] emptyColumns = new boolean[146];
+    for (int y = 125; y < 170; y++) {
+      for (int x = 24; x < 170; x++) {
+        int pixel = pixels[y * SAMPLE_WIDTH + x];
+        if (saturation(pixel) <= 64 && Math.abs(luminance(pixel) - background) >= 24) {
+          emptyPixels += 1;
+          emptyLeft = Math.min(emptyLeft, x);
+          emptyTop = Math.min(emptyTop, y);
+          emptyRight = Math.max(emptyRight, x + 1);
+          emptyBottom = Math.max(emptyBottom, y + 1);
+          emptyRows[y - 125] = true;
+          emptyColumns[x - 24] = true;
+        }
+      }
+    }
+    if (emptyRight <= emptyLeft || emptyBottom <= emptyTop) return null;
+    int emptyWidth = emptyRight - emptyLeft;
+    int emptyHeight = emptyBottom - emptyTop;
+    int emptyArea = emptyWidth * emptyHeight;
+    int activeEmptyRows = 0;
+    int activeEmptyColumns = 0;
+    for (boolean active : emptyRows) if (active) activeEmptyRows += 1;
+    for (boolean active : emptyColumns) if (active) activeEmptyColumns += 1;
+    if (emptyPixels < 220 || emptyPixels > 900 ||
+      emptyWidth < 100 || emptyWidth > 145 ||
+      emptyHeight < 8 || emptyHeight > 20 ||
+      activeEmptyRows < 8 || activeEmptyColumns < 80 ||
+      emptyPixels * 100 < emptyArea * 12 ||
+      emptyPixels * 100 > emptyArea * 65
+    ) return null;
+
+    int unexpectedActionPixels = 0;
+    for (int y = 45; y < 255; y++) {
+      for (int x = 5; x < SAMPLE_WIDTH - 5; x++) {
+        if (isRegistrationColor(pixels[y * SAMPLE_WIDTH + x])) unexpectedActionPixels += 1;
+      }
+    }
+    if (unexpectedActionPixels > 8) return null;
+
+    int navigationSeparatorRows = 0;
+    int separatorRow = -1;
+    for (int y = 255; y <= 262; y++) {
+      int contrastingNeutral = 0;
+      for (int x = 2; x < SAMPLE_WIDTH - 2; x++) {
+        int pixel = pixels[y * SAMPLE_WIDTH + x];
+        if (saturation(pixel) <= 64 &&
+          Math.abs(luminance(pixel) - background) >= 24
+        ) contrastingNeutral += 1;
+      }
+      if (contrastingNeutral >= SAMPLE_WIDTH * 3 / 4) {
+        navigationSeparatorRows += 1;
+        separatorRow = y;
+      }
+    }
+    if (navigationSeparatorRows < 1 || navigationSeparatorRows > 4 || separatorRow < 0) {
+      return null;
+    }
+
+    int navigationTop = Math.max(262, separatorRow + 2);
+    int selectedTicketsPixels = 0;
+    int selectedHomePixels = 0;
+    int neutralHomePixels = 0;
+    int otherSelectedPixels = 0;
+    for (int y = navigationTop; y < 280; y++) {
+      for (int x = 8; x < 40; x++) {
+        int pixel = pixels[y * SAMPLE_WIDTH + x];
+        if (isRegistrationColor(pixel)) selectedHomePixels += 1;
+        if (saturation(pixel) <= 64 &&
+          Math.abs(luminance(pixel) - background) >= 28
+        ) neutralHomePixels += 1;
+      }
+      for (int x = 46; x < 84; x++) {
+        if (isRegistrationColor(pixels[y * SAMPLE_WIDTH + x])) selectedTicketsPixels += 1;
+      }
+      for (int x = 108; x < 184; x++) {
+        if (isRegistrationColor(pixels[y * SAMPLE_WIDTH + x])) otherSelectedPixels += 1;
+      }
+    }
+    if (selectedTicketsPixels < 8 || selectedTicketsPixels > 120 ||
+      selectedHomePixels > 4 || neutralHomePixels < 12 || otherSelectedPixels > 4
+    ) {
+      return null;
+    }
+
+    return new Bounds(
+      Math.max(100, timeLabelLeft - 4),
+      Math.max(18, timeLabelTop - 4),
+      Math.min(184, timeLabelRight + 4),
+      Math.min(34, timeLabelBottom + 4)
+    );
   }
 
   /**

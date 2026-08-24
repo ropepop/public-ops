@@ -254,6 +254,53 @@ class TicketVisualActionTest {
   }
 
   @Test
+  fun emptySingleUseTicketsAgreementRequiresTheSameTimeTabGeometry() {
+    val bounds = TicketVisualProbeBounds(114, 22, 164, 33)
+    val first = TicketVisualActionObservation(
+      probeId = 1,
+      state = TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY,
+      timeTicketsTabBounds = bounds
+    )
+    val settled = first.copy(
+      probeId = 2,
+      timeTicketsTabBounds = TicketVisualProbeBounds(113, 23, 165, 32)
+    )
+
+    assertTrue(ticketVisualObservationsAgree(first, settled))
+    assertFalse(ticketVisualObservationsAgree(
+      first,
+      settled.copy(timeTicketsTabBounds = TicketVisualProbeBounds(102, 23, 153, 32))
+    ))
+    assertFalse(ticketVisualObservationsAgree(first, settled.copy(timeTicketsTabBounds = null)))
+  }
+
+  @Test
+  fun emptySingleUseTicketsShellAllowsOnlyNavigationTargetsToUseTheTimeTab() {
+    val bounds = TicketVisualProbeBounds(114, 22, 164, 33)
+    val observation = TicketVisualActionObservation(
+      probeId = 1,
+      state = TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY,
+      timeTicketsTabBounds = bounds
+    )
+    val allowed = setOf(
+      TicketVisualActionTarget.OPEN_LATEST_UNACTIVATED,
+      TicketVisualActionTarget.OPEN_LATEST_AND_REGISTER,
+      TicketVisualActionTarget.SHOW_RECENT_ACTIVATED,
+      TicketVisualActionTarget.RETURN_TO_LATEST_UNACTIVATED,
+      TicketVisualActionTarget.REDETECT_LATEST
+    )
+
+    TicketVisualActionTarget.entries.forEach { target ->
+      assertEquals(
+        if (target in allowed) bounds else null,
+        observation.timeTicketsNavigationBoundsFor(target)
+      )
+    }
+    assertNull(observation.copy(state = TicketVisualPhoneState.UNKNOWN)
+      .timeTicketsNavigationBoundsFor(TicketVisualActionTarget.OPEN_LATEST_UNACTIVATED))
+  }
+
+  @Test
   fun ticketListAgreementRequiresTheSameAnchorsLatestChoiceAndGeometry() {
     val card = TicketVisualCardAnchor(
       anchor = "opaque-latest",
@@ -555,10 +602,40 @@ class TicketVisualActionTest {
       request,
       TicketVisualActionObservation(3, TicketVisualPhoneState.TICKET_LIST)
     ))
+    assertTrue(ticketVisualJournalReconciled(
+      journal,
+      request,
+      TicketVisualActionObservation(4, TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY)
+    ))
     assertFalse(ticketVisualJournalReconciled(
       journal,
       request,
-      TicketVisualActionObservation(4, TicketVisualPhoneState.VIVI_HOME)
+      TicketVisualActionObservation(5, TicketVisualPhoneState.VIVI_HOME)
+    ))
+  }
+
+  @Test
+  fun restartJournalRequiresARealTicketListAfterTheTimeTabTap() {
+    val request = parse(
+      """{"version":3,"actionId":"a","target":"open_latest_unactivated","source":"test","reason":"test","attemptId":""}"""
+    )!!
+    val journal = TicketVisualActionJournalState(
+      actionId = "a",
+      target = "open_latest_unactivated",
+      phase = "navigation_dispatched",
+      navigationFromState = "tickets_single_use_empty",
+      navigationToState = "ticket_list"
+    )
+
+    assertTrue(ticketVisualJournalReconciled(
+      journal,
+      request,
+      TicketVisualActionObservation(3, TicketVisualPhoneState.TICKET_LIST)
+    ))
+    assertFalse(ticketVisualJournalReconciled(
+      journal,
+      request,
+      TicketVisualActionObservation(4, TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY)
     ))
   }
 

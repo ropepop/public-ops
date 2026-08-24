@@ -909,39 +909,17 @@ public final class TicketRootHardwareH264CaptureMain {
       paint.setDither(false);
       canvas.drawColor(Color.BLACK);
       canvas.drawBitmap(readableSource, sourceCrop, new Rect(0, 0, VISIBILITY_SAMPLE_WIDTH, VISIBILITY_SAMPLE_HEIGHT), paint);
-      int sampled = 0;
-      int bright = 0;
-      int dark = 0;
-      int min = 255;
-      int max = 0;
-      long sum = 0L;
-      for (int y = 0; y < VISIBILITY_SAMPLE_HEIGHT; y++) {
-        for (int x = 0; x < VISIBILITY_SAMPLE_WIDTH; x++) {
-          int pixel = probe.getPixel(x, y);
-          int red = (pixel >> 16) & 0xff;
-          int green = (pixel >> 8) & 0xff;
-          int blue = pixel & 0xff;
-          int luminance = (red * 299 + green * 587 + blue * 114) / 1000;
-          min = Math.min(min, luminance);
-          max = Math.max(max, luminance);
-          sum += luminance;
-          if (luminance >= 180) {
-            bright += 1;
-          }
-          if (luminance <= 60) {
-            dark += 1;
-          }
-          sampled += 1;
-        }
-      }
-      if (sampled == 0) {
-        return false;
-      }
-      double mean = sum / (double) sampled;
-      double brightRatio = bright / (double) sampled;
-      double darkRatio = dark / (double) sampled;
-      int range = max - min;
-      return range >= 35 && brightRatio >= 0.08 && darkRatio >= 0.02 && mean >= 35.0;
+      int[] pixels = new int[VISIBILITY_SAMPLE_WIDTH * VISIBILITY_SAMPLE_HEIGHT];
+      probe.getPixels(
+        pixels,
+        0,
+        VISIBILITY_SAMPLE_WIDTH,
+        0,
+        0,
+        VISIBILITY_SAMPLE_WIDTH,
+        VISIBILITY_SAMPLE_HEIGHT
+      );
+      return TicketCaptureVisibilityClassifier.looksVisible(pixels);
     } finally {
       probe.recycle();
       if (copiedSource && readableSource != null) {
