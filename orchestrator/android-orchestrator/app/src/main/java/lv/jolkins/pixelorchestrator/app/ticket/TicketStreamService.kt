@@ -10073,6 +10073,16 @@ class TicketStreamService : Service() {
         returnControlCodeSurfaceToRawTicket("", reason, phases, startedAtMillis)
       } == true
     ) return true
+    if (controlCodeSignatureCleanupRequired) {
+      recordInputGateDecision(false, "control_exit_strict_visual_cleanup_unproved")
+      updateTicketSessionState(TICKET_SESSION_NEEDS_ATTENTION, "control_exit_strict_visual_cleanup_unproved")
+      recordControlExitCleanup(
+        reason, controlCodeSurfaceMemoryState() ?: "UNKNOWN", "none",
+        startedAtMillis, "strict_visual_identity_unproved", false, false
+      )
+      broadcastStatus()
+      return false
+    }
     val preparedHierarchy = withTimeoutOrNull(CONTROL_CODE_SOFT_CHECK_TIMEOUT_MILLIS) {
       prepareTicketDetailForControlCodeRequest(phases, startedAtMillis)
     }
