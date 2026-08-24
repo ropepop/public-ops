@@ -125,6 +125,77 @@ public final class TicketControlCodeVisualClassifier {
     return hexPrefix(digest.digest(), 12);
   }
 
+  /**
+   * Returns a phone-local identity for the static portions of a ticket detail.
+   *
+   * <p>ViVi rotates the large ticket-code graphic while the same unactivated detail remains
+   * open. Registration identity therefore samples only the bounded route header and lower
+   * route/date metadata bands, excluding that rotating graphic, the slider, and the control-code
+   * result area. The digest is salted for this helper process and contains no OCR output or
+   * reversible pixels.</p>
+   */
+  public static String ticketDetailStaticVisualSignature(int[] pixels, int width, int height) {
+    if (pixels == null || width < 48 || height < 72 || pixels.length != width * height) {
+      return "";
+    }
+    MessageDigest digest = sha256Digest();
+    if (digest == null) return "";
+    digest.update(VISUAL_SIGNATURE_SALT);
+    digest.update((byte) 0x54);
+    digest.update((byte) 0x44);
+    updateStaticDetailSignatureRegion(
+      digest,
+      pixels,
+      width,
+      height,
+      width / 24,
+      0,
+      width - width / 24,
+      height * 10 / 72
+    );
+    updateStaticDetailSignatureRegion(
+      digest,
+      pixels,
+      width,
+      height,
+      width / 12,
+      height * 35 / 72,
+      width - width / 12,
+      height * 42 / 72
+    );
+    return hexPrefix(digest.digest(), 12);
+  }
+
+  private static void updateStaticDetailSignatureRegion(
+    MessageDigest digest,
+    int[] pixels,
+    int width,
+    int height,
+    int left,
+    int top,
+    int right,
+    int bottom
+  ) {
+    int blockWidth = Math.max(2, width / 48);
+    int blockHeight = Math.max(2, height / 72);
+    int boundedRight = Math.min(width, Math.max(left, right));
+    int boundedBottom = Math.min(height, Math.max(top, bottom));
+    for (int y = Math.max(0, top); y < boundedBottom; y += blockHeight) {
+      for (int x = Math.max(0, left); x < boundedRight; x += blockWidth) {
+        int luminanceSum = 0;
+        int samples = 0;
+        for (int sampleY = y; sampleY < Math.min(boundedBottom, y + blockHeight); sampleY++) {
+          for (int sampleX = x; sampleX < Math.min(boundedRight, x + blockWidth); sampleX++) {
+            luminanceSum += luminance(pixels[sampleY * width + sampleX]);
+            samples += 1;
+          }
+        }
+        int average = samples == 0 ? 0 : luminanceSum / samples;
+        digest.update((byte) (average / 16));
+      }
+    }
+  }
+
   /** Identifies the in-memory salt generation so a helper restart always fails closed. */
   public static String ticketCodeVisualSignatureEpoch() {
     return VISUAL_SIGNATURE_EPOCH;

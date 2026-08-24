@@ -110,6 +110,36 @@ class TicketVisualActionClassifierTest {
   }
 
   @Test
+  fun rotatingTicketCodeDoesNotReplaceTheStaticDetailIdentity() {
+    val original = unactivatedDetailFrame()
+    val originalAnchor = TicketVisualActionClassifier.classify(original).currentAnchor
+    val rotatedCode = original.copyOf()
+    fill(
+      rotatedCode,
+      32,
+      56,
+      160,
+      136,
+      RED,
+      TicketVisualActionClassifier.SAMPLE_WIDTH
+    )
+    val changedMetadata = original.copyOf()
+    fill(
+      changedMetadata,
+      40,
+      144,
+      72,
+      160,
+      DARK,
+      TicketVisualActionClassifier.SAMPLE_WIDTH
+    )
+
+    assertTrue(originalAnchor.matches(Regex("d_[0-9a-f]{28}")))
+    assertEquals(originalAnchor, TicketVisualActionClassifier.classify(rotatedCode).currentAnchor)
+    assertFalse(originalAnchor == TicketVisualActionClassifier.classify(changedMetadata).currentAnchor)
+  }
+
+  @Test
   fun currentViviWordmarkProvidesControlCodeGeometryInBothHeaderThemes() {
     listOf(
       DARK to LIGHT,

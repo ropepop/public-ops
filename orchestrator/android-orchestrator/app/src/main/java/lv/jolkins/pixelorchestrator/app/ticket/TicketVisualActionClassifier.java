@@ -106,7 +106,7 @@ public final class TicketVisualActionClassifier {
     String activated = TicketControlCodeVisualClassifier.classifyForActivatedTicket(compact);
     String generatedClose = TicketControlCodeVisualClassifier.generatedResultCloseBounds(compact);
     String slider = TicketControlCodeVisualClassifier.registrationSliderBounds(compact);
-    String detailAnchor = detailVisualAnchor(compact);
+    String detailAnchor = detailVisualAnchor(geometryPixels);
     Bounds back = detectDetailCloseBounds(headerGeometryPixels);
 
     // registrationSliderBounds already requires the ticket-detail base plus a
@@ -236,8 +236,12 @@ public final class TicketVisualActionClassifier {
    * this rooted capture-helper process, so a helper restart or a visually different open ticket
    * invalidates an idle registration proof instead of silently rebinding it.
    */
-  private static String detailVisualAnchor(int[] compactPixels) {
-    String signature = TicketControlCodeVisualClassifier.ticketCodeVisualSignature(compactPixels);
+  private static String detailVisualAnchor(int[] geometryPixels) {
+    String signature = TicketControlCodeVisualClassifier.ticketDetailStaticVisualSignature(
+      geometryPixels,
+      SAMPLE_WIDTH,
+      SAMPLE_HEIGHT
+    );
     String epoch = TicketControlCodeVisualClassifier.ticketCodeVisualSignatureEpoch();
     return signature.length() < 16 || epoch.length() < 12
       ? ""
