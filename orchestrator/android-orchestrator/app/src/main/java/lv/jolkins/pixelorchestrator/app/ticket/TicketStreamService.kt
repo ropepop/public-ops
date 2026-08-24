@@ -453,7 +453,7 @@ class TicketStreamService : Service() {
   private val controlSurfaceCloseRootExecutor = SuRootExecutor()
   private val recoveryInputRootExecutor = SuRootExecutor()
   private val ticketActionPanelDarkRootExecutor = SuRootExecutor()
-  private val ticketActionPanelDarkVerifyRootExecutor = SuRootExecutor()
+  private val ticketActionPanelDarkVerifyRootExecutor = TicketRootCommandWorker()
   private val wakeRootExecutor = TicketRootCommandWorker()
   private val foregroundRootExecutor = TicketRootCommandWorker()
   private var ticketSpacetimeWorker: TicketSpacetimeWorker? = null
@@ -800,7 +800,7 @@ class TicketStreamService : Service() {
     ).getBoolean(CONTROL_CODE_VISUAL_CHECKPOINT_PENDING_KEY, false)
     startRootHardwareH264StartupReadiness()
     serviceScope.launch(Dispatchers.IO) {
-      val staleClampCleanup = ticketActionPanelDarkRootExecutor.runScript(
+      val staleClampCleanup = ticketActionPanelDarkVerifyRootExecutor.runScript(
         TicketActionPanelDarkLease.CLEANUP_STALE_HELPERS_SCRIPT,
         2.seconds
       )
@@ -912,6 +912,7 @@ class TicketStreamService : Service() {
     releaseTicketScreenAwake()
     stopLocalServer()
     inputRootExecutor.close()
+    ticketActionPanelDarkVerifyRootExecutor.close()
     wakeRootExecutor.close()
     foregroundRootExecutor.close()
     rootExecutor.close()
@@ -15655,7 +15656,7 @@ class TicketStreamService : Service() {
     private const val TICKET_SPACETIME_CRITICAL_MESSAGE_TTL_MILLIS = 5 * 60_000L
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
-    const val SERVER_VERSION = "ticket-stream-2026-08-24-native-edge-action-clamp-proof-v297"
+    const val SERVER_VERSION = "ticket-stream-2026-08-24-native-edge-action-clamp-proof-v298"
     private const val CONTROL_CODE_MARKER_RESULT_HIERARCHY = "__marker_control_code_result__"
     private const val FRAME_ENVELOPE_VERSION = "tsf2"
     private const val FRAME_ENVELOPE_MAGIC = 0x54534632

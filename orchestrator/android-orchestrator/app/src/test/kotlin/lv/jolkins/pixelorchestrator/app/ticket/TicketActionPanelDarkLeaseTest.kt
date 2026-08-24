@@ -363,6 +363,131 @@ class TicketActionPanelDarkLeaseTest {
     assertEquals("panel_dark_helper_stop_unproved", lease.snapshot().releaseReason)
   }
 
+  @Test
+  fun oneUnavailableVerificationKeepsARecentlyProvenLeaseActiveAndCanRecover() = runTest {
+    val helper = HoldingRootExecutor()
+    val verifier = ResultSequencedVerifyRootExecutor(
+      listOf(
+        provenZeroResult(),
+        provenZeroResult(),
+        unavailableResult(),
+        provenZeroResult()
+      )
+    )
+    val lease = TicketActionPanelDarkLease(
+      actionId = "action-transient-verifier",
+      scope = backgroundScope,
+      clampRootExecutor = helper,
+      verifyRootExecutor = verifier,
+      physicalTouchState = { readyNoTouch(testScheduler.currentTime + 10_000L) },
+      onSnapshotChanged = {},
+      ownerProcessId = 4321,
+      uptimeClock = { testScheduler.currentTime + 10_000L },
+      helperToken = "transient-verifier-token"
+    )
+
+    assertTrue(lease.acquire())
+    advanceTimeBy(TicketActionPanelDarkLease.PANEL_DARK_VERIFY_INTERVAL_MILLIS)
+    runCurrent()
+    assertTrue(lease.snapshot().active)
+    assertEquals("", lease.snapshot().failure)
+
+    advanceTimeBy(TicketActionPanelDarkLease.PANEL_DARK_VERIFY_INTERVAL_MILLIS)
+    runCurrent()
+    assertTrue(lease.snapshot().active)
+    assertEquals(testScheduler.currentTime + 10_000L, lease.snapshot().lastZeroConfirmedAtUptimeMillis)
+
+    lease.release("test_complete")
+  }
+
+  @Test
+  fun verifierUnavailabilityFailsClosedOnceTheLastZeroProofIsStale() = runTest {
+    val helper = HoldingRootExecutor()
+    val verifier = ResultSequencedVerifyRootExecutor(
+      listOf(provenZeroResult(), provenZeroResult(), unavailableResult())
+    )
+    val lease = TicketActionPanelDarkLease(
+      actionId = "action-stale-verifier",
+      scope = backgroundScope,
+      clampRootExecutor = helper,
+      verifyRootExecutor = verifier,
+      physicalTouchState = { readyNoTouch(testScheduler.currentTime + 20_000L) },
+      onSnapshotChanged = {},
+      ownerProcessId = 4321,
+      uptimeClock = { testScheduler.currentTime + 20_000L },
+      helperToken = "stale-verifier-token"
+    )
+
+    assertTrue(lease.acquire())
+    advanceTimeBy(
+      TicketActionPanelDarkLease.PANEL_DARK_MAX_ZERO_CONFIRMATION_AGE_MILLIS +
+        TicketActionPanelDarkLease.PANEL_DARK_VERIFY_INTERVAL_MILLIS + 1L
+    )
+    runCurrent()
+
+    assertFalse(lease.snapshot().active)
+    assertEquals("panel_dark_verifier_unavailable", lease.snapshot().failure)
+    assertEquals("panel_dark_zero_proof_stale", lease.snapshot().releaseReason)
+    assertTrue(helper.cancelled)
+    lease.release("test_complete")
+  }
+
+  @Test
+  fun aDefinitiveNonzeroPanelReadingStillFailsImmediately() = runTest {
+    val helper = HoldingRootExecutor()
+    val verifier = ResultSequencedVerifyRootExecutor(
+      listOf(provenZeroResult(), provenZeroResult(), nonzeroPanelResult())
+    )
+    val lease = TicketActionPanelDarkLease(
+      actionId = "action-panel-nonzero",
+      scope = backgroundScope,
+      clampRootExecutor = helper,
+      verifyRootExecutor = verifier,
+      physicalTouchState = { readyNoTouch(testScheduler.currentTime + 30_000L) },
+      onSnapshotChanged = {},
+      ownerProcessId = 4321,
+      uptimeClock = { testScheduler.currentTime + 30_000L },
+      helperToken = "panel-nonzero-token"
+    )
+
+    assertTrue(lease.acquire())
+    advanceTimeBy(TicketActionPanelDarkLease.PANEL_DARK_VERIFY_INTERVAL_MILLIS)
+    runCurrent()
+
+    assertFalse(lease.snapshot().active)
+    assertEquals("panel_dark_zero_lost", lease.snapshot().failure)
+    assertEquals("panel_dark_zero_lost", lease.snapshot().releaseReason)
+    assertTrue(helper.cancelled)
+    lease.release("test_complete")
+  }
+
+  @Test
+  fun aStaleZeroProofBlocksTheNextMutationEvenBeforeTheMonitorRuns() = runTest {
+    val helper = HoldingRootExecutor()
+    var now = 40_000L
+    val lease = TicketActionPanelDarkLease(
+      actionId = "action-stale-mutation",
+      scope = backgroundScope,
+      clampRootExecutor = helper,
+      verifyRootExecutor = ZeroRootExecutor(),
+      physicalTouchState = { readyNoTouch(now) },
+      onSnapshotChanged = {},
+      ownerProcessId = 4321,
+      uptimeClock = { now },
+      helperToken = "stale-mutation-token"
+    )
+
+    assertTrue(lease.acquire())
+    now += TicketActionPanelDarkLease.PANEL_DARK_MAX_ZERO_CONFIRMATION_AGE_MILLIS + 1L
+    assertFalse(lease.beforeMutationAllowed())
+    runCurrent()
+
+    assertEquals("panel_dark_verifier_unavailable", lease.snapshot().failure)
+    assertEquals("panel_dark_zero_proof_stale_at_mutation_boundary", lease.snapshot().releaseReason)
+    assertTrue(helper.cancelled)
+    lease.release("test_complete")
+  }
+
   private class HoldingRootExecutor : RootExecutor {
     val started = CompletableDeferred<Unit>()
     var active = false
@@ -530,6 +655,62 @@ class TicketActionPanelDarkLeaseTest {
         durationMs = 0L
       )
     }
+  }
+
+  private class ResultSequencedVerifyRootExecutor(
+    private val results: List<RootResult>
+  ) : RootExecutor {
+    private var verificationCalls = 0
+
+    override suspend fun isRootAvailable(): Boolean = true
+
+    override suspend fun run(command: String, timeout: Duration): RootResult =
+      error("run should not be called")
+
+    override suspend fun runScript(script: String, timeout: Duration): RootResult {
+      if (script.contains("echo helper_stopped=1")) {
+        return RootResult(
+          exitCode = 0,
+          stdout = "helper_stopped=1\nreadiness_removed=1\n",
+          stderr = "",
+          command = "script",
+          durationMs = 0L
+        )
+      }
+      return results.getOrElse(verificationCalls++) { results.last() }
+    }
+  }
+
+  private companion object {
+    fun readyNoTouch(now: Long) = PhoneAutomationRootPhysicalTouchState(
+      available = true,
+      active = false,
+      observedAtUptimeMillis = now
+    )
+
+    fun provenZeroResult() = RootResult(
+      exitCode = 0,
+      stdout = "helper_ready=1\npanel_dark=1\n",
+      stderr = "",
+      command = "script",
+      durationMs = 1L
+    )
+
+    fun unavailableResult() = RootResult(
+      exitCode = 124,
+      stdout = "",
+      stderr = "root command timed out",
+      command = "script",
+      durationMs = TicketActionPanelDarkLease.PANEL_DARK_VERIFY_TIMEOUT_MILLIS
+    )
+
+    fun nonzeroPanelResult() = RootResult(
+      exitCode = 1,
+      stdout = "helper_ready=1\npanel_dark=0\n",
+      stderr = "",
+      command = "script",
+      durationMs = 1L
+    )
   }
 
 }

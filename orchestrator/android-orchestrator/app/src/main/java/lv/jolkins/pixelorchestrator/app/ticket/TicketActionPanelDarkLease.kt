@@ -30,6 +30,13 @@ internal data class TicketActionPanelDarkLeaseSnapshot(
   val mutationMayHaveDispatched: Boolean = false
 )
 
+private enum class TicketPanelDarkVerification {
+  PROVEN,
+  HELPER_UNREADY,
+  PANEL_NOT_DARK,
+  VERIFIER_UNAVAILABLE
+}
+
 /**
  * Holds the physical backlight at zero for one Ticket action. TouchBrightnessRuntime remains the
  * physical-input authority: its root-confirmed touch projection cancels this helper immediately,
@@ -100,6 +107,7 @@ internal class TicketActionPanelDarkLease(
     val readyDeadline = uptimeClock() + PANEL_DARK_ACQUIRE_TIMEOUT_MILLIS
     var consecutiveReadyZeroConfirmations = 0
     var acquireAttempts = 0
+    var lastVerification = TicketPanelDarkVerification.VERIFIER_UNAVAILABLE
     while (
       uptimeClock() < readyDeadline &&
       acquireAttempts < PANEL_DARK_ACQUIRE_MAX_ATTEMPTS
@@ -114,8 +122,13 @@ internal class TicketActionPanelDarkLease(
         preemptForPhysicalTouch("physical_touch_during_acquire")
         return false
       }
-      val helperReadyAndZero = helperJob?.isActive == true && verifyHelperReadyAndZero()
-      if (helperReadyAndZero) {
+      val verification = if (helperJob?.isActive == true) {
+        verifyHelperReadyAndZero()
+      } else {
+        TicketPanelDarkVerification.HELPER_UNREADY
+      }
+      lastVerification = verification
+      if (verification == TicketPanelDarkVerification.PROVEN) {
         consecutiveReadyZeroConfirmations += 1
       } else {
         consecutiveReadyZeroConfirmations = 0
@@ -139,7 +152,11 @@ internal class TicketActionPanelDarkLease(
     updateState {
       it.copy(
         active = false,
-        failure = "panel_dark_helper_unready_or_zero_unproved",
+        failure = when (lastVerification) {
+          TicketPanelDarkVerification.PANEL_NOT_DARK -> "panel_dark_zero_unproved"
+          TicketPanelDarkVerification.VERIFIER_UNAVAILABLE -> "panel_dark_verifier_unavailable"
+          else -> "panel_dark_helper_unready_or_zero_unproved"
+        },
         releaseReason = "acquire_failed"
       )
     }
@@ -176,7 +193,25 @@ internal class TicketActionPanelDarkLease(
       requestEmergencyHelperStop()
       return false
     }
-    return snapshot().active && !snapshot().physicalTouchPreempted && snapshot().failure.isBlank()
+    val current = snapshot()
+    val zeroProofAge = if (current.lastZeroConfirmedAtUptimeMillis > 0L) {
+      (uptimeClock() - current.lastZeroConfirmedAtUptimeMillis).coerceAtLeast(0L)
+    } else {
+      Long.MAX_VALUE
+    }
+    if (current.active && zeroProofAge > PANEL_DARK_MAX_ZERO_CONFIRMATION_AGE_MILLIS) {
+      updateState {
+        it.copy(
+          active = false,
+          failure = "panel_dark_verifier_unavailable",
+          releaseReason = "panel_dark_zero_proof_stale_at_mutation_boundary"
+        )
+      }
+      verifyJob?.cancel()
+      requestEmergencyHelperStop()
+      return false
+    }
+    return current.active && !current.physicalTouchPreempted && current.failure.isBlank()
   }
 
   fun markMutationMayHaveDispatched() {
@@ -220,20 +255,60 @@ internal class TicketActionPanelDarkLease(
     verifyJob = scope.launch {
       while (true) {
         delay(PANEL_DARK_VERIFY_INTERVAL_MILLIS)
-        if (helperJob?.isActive != true || !verifyHelperReadyAndZero()) {
-          updateState {
-            it.copy(
-              active = false,
+        if (helperJob?.isActive != true) {
+          failForPanelVerification(
+            failure = "panel_dark_helper_exited",
+            releaseReason = "panel_dark_helper_ended"
+          )
+          return@launch
+        }
+        when (verifyHelperReadyAndZero()) {
+          TicketPanelDarkVerification.PROVEN -> {
+            updateState { it.copy(lastZeroConfirmedAtUptimeMillis = uptimeClock()) }
+          }
+          TicketPanelDarkVerification.HELPER_UNREADY -> {
+            failForPanelVerification(
+              failure = "panel_dark_helper_identity_lost",
+              releaseReason = "panel_dark_helper_identity_lost"
+            )
+            return@launch
+          }
+          TicketPanelDarkVerification.PANEL_NOT_DARK -> {
+            failForPanelVerification(
               failure = "panel_dark_zero_lost",
               releaseReason = "panel_dark_zero_lost"
             )
+            return@launch
           }
-          stopHelperAndJoinBounded()
-          return@launch
+          TicketPanelDarkVerification.VERIFIER_UNAVAILABLE -> {
+            val lastConfirmed = snapshot().lastZeroConfirmedAtUptimeMillis
+            val proofAge = if (lastConfirmed > 0L) {
+              (uptimeClock() - lastConfirmed).coerceAtLeast(0L)
+            } else {
+              Long.MAX_VALUE
+            }
+            if (proofAge > PANEL_DARK_MAX_ZERO_CONFIRMATION_AGE_MILLIS) {
+              failForPanelVerification(
+                failure = "panel_dark_verifier_unavailable",
+                releaseReason = "panel_dark_zero_proof_stale"
+              )
+              return@launch
+            }
+          }
         }
-        updateState { it.copy(lastZeroConfirmedAtUptimeMillis = uptimeClock()) }
       }
     }
+  }
+
+  private suspend fun failForPanelVerification(failure: String, releaseReason: String) {
+    updateState {
+      it.copy(
+        active = false,
+        failure = failure,
+        releaseReason = releaseReason
+      )
+    }
+    stopHelperAndJoinBounded()
   }
 
   private suspend fun preemptForPhysicalTouch(reason: String) {
@@ -316,14 +391,21 @@ internal class TicketActionPanelDarkLease(
     return "helper_stopped=1" in outputLines && "readiness_removed=1" in outputLines
   }
 
-  private suspend fun verifyHelperReadyAndZero(): Boolean {
+  private suspend fun verifyHelperReadyAndZero(): TicketPanelDarkVerification {
     val result = verifyRootExecutor.runScript(
       panelDarkVerifyScript(helperToken),
       PANEL_DARK_VERIFY_TIMEOUT_MILLIS.milliseconds
     )
-    if (!result.ok) return false
     val outputLines = result.stdout.lineSequence().map(String::trim).toSet()
-    return "helper_ready=1" in outputLines && "panel_dark=1" in outputLines
+    return when {
+      result.ok && "helper_ready=1" in outputLines && "panel_dark=1" in outputLines ->
+        TicketPanelDarkVerification.PROVEN
+      "helper_ready=0" in outputLines ->
+        TicketPanelDarkVerification.HELPER_UNREADY
+      result.exitCode == 1 && "helper_ready=1" in outputLines && "panel_dark=0" in outputLines ->
+        TicketPanelDarkVerification.PANEL_NOT_DARK
+      else -> TicketPanelDarkVerification.VERIFIER_UNAVAILABLE
+    }
   }
 
   private fun updateState(transform: (TicketActionPanelDarkLeaseSnapshot) -> TicketActionPanelDarkLeaseSnapshot) {
@@ -337,12 +419,13 @@ internal class TicketActionPanelDarkLease(
     internal const val PANEL_DARK_WRITE_INTERVAL_MILLIS = 25L
     internal const val PHYSICAL_TOUCH_POLL_MILLIS = 20L
     internal const val PANEL_DARK_VERIFY_INTERVAL_MILLIS = 250L
-    internal const val PANEL_DARK_ACQUIRE_TIMEOUT_MILLIS = 1_500L
+    internal const val PANEL_DARK_ACQUIRE_TIMEOUT_MILLIS = 3_000L
     internal const val PANEL_DARK_ACQUIRE_POLL_MILLIS = 25L
     internal const val PANEL_DARK_REQUIRED_ACQUIRE_CONFIRMATIONS = 2
     internal const val PANEL_DARK_ACQUIRE_MAX_ATTEMPTS =
       (PANEL_DARK_ACQUIRE_TIMEOUT_MILLIS / PANEL_DARK_ACQUIRE_POLL_MILLIS).toInt() + 1
-    internal const val PANEL_DARK_VERIFY_TIMEOUT_MILLIS = 750L
+    internal const val PANEL_DARK_VERIFY_TIMEOUT_MILLIS = 1_000L
+    internal const val PANEL_DARK_MAX_ZERO_CONFIRMATION_AGE_MILLIS = 2_000L
     internal const val PANEL_DARK_MAX_HOLD_MILLIS = 90_000L
     internal const val PANEL_DARK_STOP_TIMEOUT_MILLIS = 2_000L
     internal const val PANEL_DARK_HELPER_JOIN_TIMEOUT_MILLIS = 1_000L

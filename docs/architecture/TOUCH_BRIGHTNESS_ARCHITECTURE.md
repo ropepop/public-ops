@@ -83,6 +83,8 @@ Stable tests should cover the two-minute timer, physical touch reset, software-i
 
 ## Architecture Update Notes
 
+- 2026-08-24: Ticket action zero verification now reuses one dedicated persistent root shell instead of starting a new root process every 250 ms. A definitive exact-helper mismatch or nonzero panel reading still fails immediately. A root transport timeout is tracked separately, may use only the last fresh zero proof for a bounded two-second window, and blocks the next mutation as soon as that proof is stale.
+
 - 2026-08-24: Ticket action lease release now terminates and verifies the exact root panel-dark helper through its independent verifier executor before a bounded coroutine join. This removes the prior terminal-publication delay where coroutine cancellation waited for the helper's 90-second root-command timeout, while retaining exact identity validation, readiness-file removal proof, and fail-closed behavior when shutdown cannot be proven.
 
 - 2026-08-24: Root touch and power-key readiness and monitoring stopped relying on the global `getevent -lp` watcher. Both the startup gate and the long-lived monitors now query each existing event node directly, preserving strict physical-touch gating across APK/service replacement even when Android rejects the global `/dev/input` watch.
