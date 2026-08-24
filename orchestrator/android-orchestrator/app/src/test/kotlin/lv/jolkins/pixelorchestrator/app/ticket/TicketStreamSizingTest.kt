@@ -10,18 +10,18 @@ class TicketStreamSizingTest {
 
     assertEquals(720, size.width)
     assertEquals(1482, size.height)
-    assertEquals(1, size.sourceLeftCrop)
+    assertEquals(2, size.sourceLeftCrop)
     assertEquals(200, size.sourceTopCrop)
-    assertEquals(1, size.sourceRightCrop)
-    assertEquals(1, size.sourceBottomCrop)
+    assertEquals(2, size.sourceRightCrop)
+    assertEquals(2, size.sourceBottomCrop)
     assertEquals(1080, size.sourceWidth)
     assertEquals(2424, size.sourceHeight)
-    assertEquals(1078, size.sourceVisibleWidth)
-    assertEquals(2223, size.sourceVisibleHeight)
-    assertEquals(1, size.sourceX(0))
+    assertEquals(1076, size.sourceVisibleWidth)
+    assertEquals(2222, size.sourceVisibleHeight)
+    assertEquals(2, size.sourceX(0))
     assertEquals(200, size.sourceY(0))
-    assertEquals(1079, size.sourceX(size.width))
-    assertEquals(2423, size.sourceY(size.height))
+    assertEquals(1078, size.sourceX(size.width))
+    assertEquals(2422, size.sourceY(size.height))
   }
 
   @Test
@@ -31,7 +31,7 @@ class TicketStreamSizingTest {
 
     assertEquals(false, size.sourceY(0) in syntheticTopBand)
     assertEquals(200, size.sourceY(0))
-    assertEquals(202, size.sourceY(1))
+    assertEquals(201, size.sourceY(1))
   }
 
   @Test
@@ -39,21 +39,27 @@ class TicketStreamSizingTest {
     val size = TicketStreamSizing.rootHardwareH264(sourceWidth = 1080, sourceHeight = 2424)
 
     assertEquals(1080, size.sourceWidth)
-    assertEquals(2223, size.sourceVisibleHeight)
+    assertEquals(2222, size.sourceVisibleHeight)
   }
 
   @Test
-  fun saturatedOnePixelOuterRingIsOutsideTheSharedCaptureRectangle() {
+  fun saturatedOuterRingAndOnePixelSamplingFringeAreOutsideTheSharedCaptureRectangle() {
     val width = 8
     val height = 210
     val saturated = 0x00ffff00
+    val fringe = 0x0000ff00
     val inner = 0x00112233
     val pixels = IntArray(width * height) { inner }
     for (y in 0 until height) {
       pixels[y * width] = saturated
       pixels[y * width + width - 1] = saturated
+      pixels[y * width + 1] = fringe
+      pixels[y * width + width - 2] = fringe
     }
-    for (x in 0 until width) pixels[(height - 1) * width + x] = saturated
+    for (x in 0 until width) {
+      pixels[(height - 1) * width + x] = saturated
+      pixels[(height - 2) * width + x] = fringe
+    }
 
     val crop = TicketCaptureGeometry.sourceCrop(width, height)
     val croppedOuterRing = buildList {
@@ -64,10 +70,11 @@ class TicketStreamSizingTest {
       for (x in crop.left until crop.right) add(pixels[(crop.bottom - 1) * width + x])
     }
 
-    assertEquals(1, crop.left)
-    assertEquals(width - 1, crop.right)
-    assertEquals(height - 1, crop.bottom)
+    assertEquals(2, crop.left)
+    assertEquals(width - 2, crop.right)
+    assertEquals(height - 2, crop.bottom)
     assertEquals(false, croppedOuterRing.contains(saturated))
+    assertEquals(false, croppedOuterRing.contains(fringe))
   }
 
   @Test
@@ -80,10 +87,10 @@ class TicketStreamSizingTest {
       sourceWidth = 1080,
       sourceHeight = 2424
     )
-    assertEquals(1, mapped.left)
+    assertEquals(2, mapped.left)
     assertEquals(200, mapped.top)
-    assertEquals(1079, mapped.right)
-    assertEquals(2423, mapped.bottom)
+    assertEquals(1078, mapped.right)
+    assertEquals(2422, mapped.bottom)
 
     val normalized = TicketCaptureGeometry.normalizeProbeBounds(
       TicketVisualProbeBounds(19, 144, 173, 176),

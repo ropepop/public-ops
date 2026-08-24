@@ -15,9 +15,10 @@ import kotlin.math.abs
 class TicketNativeEdgeCropInstrumentedTest {
   @Test
   fun actualScaledDrawKeepsNativeDisplayRingOutOfTheOutputOuterRing() {
-    val sourceWidth = 12
-    val sourceHeight = TicketScreenConfig.TICKET_MEDIA_TOP_CROP_SOURCE_PIXELS + 12
+    val sourceWidth = 1080
+    val sourceHeight = 2424
     val nativeEdge = Color.rgb(255, 255, 0)
+    val samplingFringe = Color.rgb(0, 255, 0)
     val croppedTopBand = Color.rgb(255, 0, 255)
     val cleanContent = Color.rgb(35, 74, 111)
     val source = Bitmap.createBitmap(sourceWidth, sourceHeight, Bitmap.Config.ARGB_8888)
@@ -29,11 +30,16 @@ class TicketNativeEdgeCropInstrumentedTest {
     for (y in 0 until sourceHeight) {
       source.setPixel(0, y, nativeEdge)
       source.setPixel(sourceWidth - 1, y, nativeEdge)
+      source.setPixel(1, y, samplingFringe)
+      source.setPixel(sourceWidth - 2, y, samplingFringe)
     }
-    for (x in 0 until sourceWidth) source.setPixel(x, sourceHeight - 1, nativeEdge)
+    for (x in 0 until sourceWidth) {
+      source.setPixel(x, sourceHeight - 1, nativeEdge)
+      source.setPixel(x, sourceHeight - 2, samplingFringe)
+    }
 
     val crop = TicketCaptureGeometry.sourceCrop(sourceWidth, sourceHeight)
-    val output = Bitmap.createBitmap(29, 31, Bitmap.Config.ARGB_8888)
+    val output = Bitmap.createBitmap(720, 1482, Bitmap.Config.ARGB_8888)
     val outputBounds = Rect(0, 0, output.width, output.height)
     TicketRootHardwareH264CaptureMain.drawScaledCrop(
       Canvas(output),
@@ -63,6 +69,7 @@ class TicketNativeEdgeCropInstrumentedTest {
     val outputPixels = IntArray(output.width * output.height)
     output.getPixels(outputPixels, 0, output.width, 0, 0, output.width, output.height)
     assertTrue("native yellow edge reached output", outputPixels.none { colorsNear(it, nativeEdge) })
+    assertTrue("native edge sampling fringe reached output", outputPixels.none { colorsNear(it, samplingFringe) })
     assertTrue("cropped top band reached output", outputPixels.none { colorsNear(it, croppedTopBand) })
 
     source.recycle()

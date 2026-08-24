@@ -12649,19 +12649,19 @@ class TicketStreamService : Service() {
   ): FastControlCodePopupTransaction? {
     val inputBounds = probe.inputBounds ?: return null
     val submitBounds = probe.submitBounds ?: return null
-    val displayWidth = resources.displayMetrics.widthPixels.coerceAtLeast(1)
-    val displayHeight = resources.displayMetrics.heightPixels.coerceAtLeast(1)
-    val topCrop = TicketScreenConfig.TICKET_MEDIA_TOP_CROP_SOURCE_PIXELS
-      .coerceIn(0, (displayHeight - 1).coerceAtLeast(0))
-    val visibleHeight = (displayHeight - topCrop).coerceAtLeast(1)
-    fun action(bounds: TicketControlCodeVisualBounds, reason: String) = TicketViviPageAction(
-      x = ((bounds.left + bounds.right) / 2f /
-        TicketControlCodeVisualClassifier.SUBMIT_SAMPLE_WIDTH * displayWidth).roundToInt(),
-      y = (topCrop + (bounds.top + bounds.bottom) / 2f /
-        TicketControlCodeVisualClassifier.SUBMIT_SAMPLE_HEIGHT * visibleHeight).roundToInt(),
-      reason = reason,
-      bounds = "${bounds.left},${bounds.top},${bounds.right},${bounds.bottom}"
-    )
+    fun action(bounds: TicketControlCodeVisualBounds, reason: String): TicketViviPageAction {
+      val mapped = controlCodeVisualBoundsToDevice(
+        bounds = bounds,
+        probeWidth = TicketControlCodeVisualClassifier.SUBMIT_SAMPLE_WIDTH,
+        probeHeight = TicketControlCodeVisualClassifier.SUBMIT_SAMPLE_HEIGHT
+      )
+      return TicketViviPageAction(
+        x = (mapped.left + mapped.right) / 2,
+        y = (mapped.top + mapped.bottom) / 2,
+        reason = reason,
+        bounds = "${bounds.left},${bounds.top},${bounds.right},${bounds.bottom}"
+      )
+    }
     return FastControlCodePopupTransaction(
       input = action(inputBounds, "control_code_visual_input"),
       submit = action(submitBounds, "control_code_visual_submit"),
@@ -13788,17 +13788,19 @@ class TicketStreamService : Service() {
     return null
   }
 
-  private fun controlCodeVisualBoundsToDevice(bounds: TicketControlCodeVisualBounds): TicketViviGraphicBounds {
+  private fun controlCodeVisualBoundsToDevice(
+    bounds: TicketControlCodeVisualBounds,
+    probeWidth: Int = TicketControlCodeVisualClassifier.SAMPLE_WIDTH,
+    probeHeight: Int = TicketControlCodeVisualClassifier.SAMPLE_HEIGHT
+  ): TicketViviGraphicBounds {
     val displayWidth = resources.displayMetrics.widthPixels.coerceAtLeast(1)
     val displayHeight = resources.displayMetrics.heightPixels.coerceAtLeast(1)
-    val topCrop = TicketScreenConfig.TICKET_MEDIA_TOP_CROP_SOURCE_PIXELS
-      .coerceIn(0, (displayHeight - 1).coerceAtLeast(0))
-    val visibleHeight = (displayHeight - topCrop).coerceAtLeast(1)
-    return TicketViviGraphicBounds(
-      left = (bounds.left / TicketControlCodeVisualClassifier.SAMPLE_WIDTH.toFloat() * displayWidth).roundToInt(),
-      top = (topCrop + bounds.top / TicketControlCodeVisualClassifier.SAMPLE_HEIGHT.toFloat() * visibleHeight).roundToInt(),
-      right = (bounds.right / TicketControlCodeVisualClassifier.SAMPLE_WIDTH.toFloat() * displayWidth).roundToInt(),
-      bottom = (topCrop + bounds.bottom / TicketControlCodeVisualClassifier.SAMPLE_HEIGHT.toFloat() * visibleHeight).roundToInt()
+    return TicketCaptureGeometry.mapProbeBoundsToDevice(
+      bounds = TicketVisualProbeBounds(bounds.left, bounds.top, bounds.right, bounds.bottom),
+      probeWidth = probeWidth,
+      probeHeight = probeHeight,
+      sourceWidth = displayWidth,
+      sourceHeight = displayHeight
     )
   }
 
@@ -15653,7 +15655,7 @@ class TicketStreamService : Service() {
     private const val TICKET_SPACETIME_CRITICAL_MESSAGE_TTL_MILLIS = 5 * 60_000L
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
-    const val SERVER_VERSION = "ticket-stream-2026-08-24-native-edge-action-clamp-proof-v295"
+    const val SERVER_VERSION = "ticket-stream-2026-08-24-native-edge-action-clamp-proof-v296"
     private const val CONTROL_CODE_MARKER_RESULT_HIERARCHY = "__marker_control_code_result__"
     private const val FRAME_ENVELOPE_VERSION = "tsf2"
     private const val FRAME_ENVELOPE_MAGIC = 0x54534632

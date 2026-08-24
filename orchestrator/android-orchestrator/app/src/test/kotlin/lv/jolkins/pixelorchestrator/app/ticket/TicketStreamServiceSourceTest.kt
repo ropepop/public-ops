@@ -66,9 +66,9 @@ class TicketStreamServiceSourceTest {
   @Test
   fun nativeEdgeCropIsSharedByEncodingMotionVisibilityAndVisualClassification() {
     listOf(
-      "TICKET_MEDIA_LEFT_CROP_SOURCE_PIXELS = 1",
-      "TICKET_MEDIA_RIGHT_CROP_SOURCE_PIXELS = 1",
-      "TICKET_MEDIA_BOTTOM_CROP_SOURCE_PIXELS = 1"
+      "TICKET_MEDIA_LEFT_CROP_SOURCE_PIXELS = 2",
+      "TICKET_MEDIA_RIGHT_CROP_SOURCE_PIXELS = 2",
+      "TICKET_MEDIA_BOTTOM_CROP_SOURCE_PIXELS = 2"
     ).forEach { assertTrue(config.contains(it)) }
     listOf(
       "--crop-left-source",
