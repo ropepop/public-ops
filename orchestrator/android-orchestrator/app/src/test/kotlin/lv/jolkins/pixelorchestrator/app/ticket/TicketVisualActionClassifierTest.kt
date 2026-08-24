@@ -211,6 +211,12 @@ class TicketVisualActionClassifierTest {
     fill(blockedLow, 13, 39, 36, 40, DARK)
     fill(blockedLow, 31, 39, 42, 44, ORANGE)
     assertEquals("blocked", TicketVisualActionClassifier.classify(scale(blockedLow)).state)
+
+    val oldGeneratedResult = rawTicketFrame()
+    fill(oldGeneratedResult, 7, 36, 41, 40, DARK)
+    fill(oldGeneratedResult, 36, 37, 40, 39, LIGHT)
+    assertTrue(TicketControlCodeVisualClassifier.generatedResultCloseBounds(oldGeneratedResult).isNotBlank())
+    assertEquals("blocked", TicketVisualActionClassifier.classify(scale(oldGeneratedResult)).state)
   }
 
   @Test

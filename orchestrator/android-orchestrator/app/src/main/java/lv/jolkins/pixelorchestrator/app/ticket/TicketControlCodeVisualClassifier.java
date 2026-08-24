@@ -1,5 +1,9 @@
 package lv.jolkins.pixelorchestrator.app.ticket;
 
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
+
 /**
  * Classifies the fixed-size, sanitized visual probe produced by the rooted ticket capture helper.
  *
@@ -38,6 +42,13 @@ public final class TicketControlCodeVisualClassifier {
   private static final int RESULT_CHIP_MIN_LONG_RUN_ROWS = 2;
   private static final int RESULT_CHIP_DARK_LUMINANCE = 100;
   private static final int RESULT_CHIP_LIGHT_LUMINANCE = 145;
+  private static final byte[] VISUAL_SIGNATURE_SALT = new byte[32];
+  private static final String VISUAL_SIGNATURE_EPOCH;
+
+  static {
+    new SecureRandom().nextBytes(VISUAL_SIGNATURE_SALT);
+    VISUAL_SIGNATURE_EPOCH = hexPrefix(sha256(VISUAL_SIGNATURE_SALT), 6);
+  }
 
   private static final class Bounds {
     final int left;
@@ -71,6 +82,74 @@ public final class TicketControlCodeVisualClassifier {
       return RAW_TICKET;
     }
     return UNKNOWN;
+  }
+
+  /**
+   * Returns a phone-local, one-way signature of the bounded ticket code graphic.
+   *
+   * <p>The current ViVi design replaces the central graphic after a control-code submit instead
+   * of adding the older result strip. The signature contains only heavily quantized luminance
+   * samples from that graphic. It is used transiently to prove a stable visual transition and is
+   * never a screenshot, OCR output, ticket identifier, or reversible pixel payload.</p>
+   */
+  public static String ticketCodeVisualSignature(int[] pixels) {
+    if (pixels == null || pixels.length != SAMPLE_WIDTH * SAMPLE_HEIGHT ||
+        !frameHasTicketDetailBase(pixels) || frameHasControlCodeInputPopup(pixels)) {
+      return "";
+    }
+    int globalLuminance = 0;
+    for (int y = 14; y < 34; y++) {
+      for (int x = 8; x < 40; x++) {
+        globalLuminance += luminance(pixelAt(pixels, x, y));
+      }
+    }
+    int globalAverage = globalLuminance / (32 * 20);
+    MessageDigest digest = sha256Digest();
+    if (digest == null) return "";
+    digest.update(VISUAL_SIGNATURE_SALT);
+    // Twenty coarse, relative-luminance blocks ignore isolated rooted-frame noise and global
+    // brightness changes while retaining the redesigned code graphic's spatial structure.
+    for (int top = 14; top < 34; top += 4) {
+      for (int left = 8; left < 40; left += 8) {
+        int blockLuminance = 0;
+        for (int y = top; y < top + 4; y++) {
+          for (int x = left; x < left + 8; x++) {
+            blockLuminance += luminance(pixelAt(pixels, x, y));
+          }
+        }
+        int delta = blockLuminance / 32 - globalAverage;
+        int bucket = delta < -48 ? 0 : delta < -16 ? 1 : delta <= 16 ? 2 : delta <= 48 ? 3 : 4;
+        digest.update((byte) bucket);
+      }
+    }
+    return hexPrefix(digest.digest(), 12);
+  }
+
+  /** Identifies the in-memory salt generation so a helper restart always fails closed. */
+  public static String ticketCodeVisualSignatureEpoch() {
+    return VISUAL_SIGNATURE_EPOCH;
+  }
+
+  private static MessageDigest sha256Digest() {
+    try {
+      return MessageDigest.getInstance("SHA-256");
+    } catch (NoSuchAlgorithmException impossible) {
+      return null;
+    }
+  }
+
+  private static byte[] sha256(byte[] value) {
+    MessageDigest digest = sha256Digest();
+    return digest == null ? new byte[0] : digest.digest(value);
+  }
+
+  private static String hexPrefix(byte[] value, int bytes) {
+    if (value.length < bytes) return "";
+    StringBuilder output = new StringBuilder(bytes * 2);
+    for (int index = 0; index < bytes; index++) {
+      output.append(String.format("%02x", value[index] & 0xff));
+    }
+    return output.toString();
   }
 
   /**

@@ -35,7 +35,8 @@ class TicketEncoderLivenessHealthTest {
       engine.ingestStderrLine("OTHER state=sync_requested", nowMillis = 950L)
       engine.ingestStderrLine(
         "CONTROL_CODE_VISUAL result=ticket_list probe_id=77 method=ticket_action_visual_probe " +
-          "cards=private-anchor@1,2,3,4@5,6,7,8@1 slider_bounds=9,10,11,12",
+          "cards=private-anchor@1,2,3,4@5,6,7,8@1 slider_bounds=9,10,11,12 " +
+          "visual_signature=0123456789abcdef01234567 visual_signature_epoch=abcdef012345",
         nowMillis = 975L
       )
       val visualProbe = engine.recentControlCodeVisualProbeAfter(77L, 900L)
@@ -50,6 +51,7 @@ class TicketEncoderLivenessHealthTest {
       assertFalse(health.stderrTail.contains("CONTROL_CODE_VISUAL"))
       assertFalse(health.stderrTail.contains("private-anchor"))
       assertFalse(health.stderrTail.contains("9,10,11,12"))
+      assertFalse(Json.encodeToString(health).contains("0123456789abcdef01234567"))
 
       engine.ingestStderrLine(
         "ENCODER_LIVENESS state=sync_requested fps_target=1 consecutive_empty_drains=2 raw_detail=first",

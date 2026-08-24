@@ -311,6 +311,34 @@ class TicketControlCodeVisualClassifierTest {
   }
 
   @Test
+  fun ticketCodeVisualSignatureIsStableIgnoresNoiseAndChangesWithTheBoundedGraphic() {
+    val before = rawTicketFrame()
+    val same = rawTicketFrame()
+    val noisy = rawTicketFrame().also { it[12, 20] = MID }
+    val after = rawTicketFrame().also {
+      it.fill(left = 8, top = 14, right = 24, bottom = 22, color = LIGHT)
+    }
+
+    val beforeSignature = TicketControlCodeVisualClassifier.ticketCodeVisualSignature(before.pixels)
+    assertTrue(beforeSignature.matches(Regex("[0-9a-f]{24}")))
+    assertTrue(TicketControlCodeVisualClassifier.ticketCodeVisualSignatureEpoch().matches(Regex("[0-9a-f]{12}")))
+    assertEquals(beforeSignature, TicketControlCodeVisualClassifier.ticketCodeVisualSignature(same.pixels))
+    assertEquals(beforeSignature, TicketControlCodeVisualClassifier.ticketCodeVisualSignature(noisy.pixels))
+    assertTrue(beforeSignature != TicketControlCodeVisualClassifier.ticketCodeVisualSignature(after.pixels))
+  }
+
+  @Test
+  fun popupAndMalformedFramesDoNotYieldATicketCodeSignature() {
+    val popup = rawTicketFrame()
+    popup.fill(left = 8, top = 30, right = 40, bottom = 45, color = LIGHT)
+    popup.fill(left = 13, top = 39, right = 36, bottom = 40, color = DARK)
+    popup.fill(left = 31, top = 39, right = 42, bottom = 44, color = ORANGE)
+
+    assertEquals("", TicketControlCodeVisualClassifier.ticketCodeVisualSignature(popup.pixels))
+    assertEquals("", TicketControlCodeVisualClassifier.ticketCodeVisualSignature(IntArray(1)))
+  }
+
+  @Test
   fun denseAztecRowsWithoutAContinuousResultStripRemainRawTicket() {
     val frame = rawTicketFrame()
     for (y in 20 until 27) {

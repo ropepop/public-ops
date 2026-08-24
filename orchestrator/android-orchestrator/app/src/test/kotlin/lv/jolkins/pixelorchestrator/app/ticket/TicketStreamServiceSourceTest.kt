@@ -1208,11 +1208,15 @@ class TicketStreamServiceSourceTest {
       "private suspend fun captureGeneratedControlCodeImageBytes"
     )
     val delayEvent = "control_code_request_result_marker_delay"
+    val finalVisualProbe = "requestControlCodeRequestVisualProbe("
     val watermarkCall = "requestFreshControlCodeFrameWatermark(reason)"
     assertTrue(service.contains("CONTROL_CODE_GENERATED_RESULT_MARKER_DELAY_MILLIS = 200L"))
     assertTrue(marker.contains(delayEvent))
     assertTrue(marker.contains("measureInputPhase(phases, \"result_marker_delay\")"))
-    assertTrue(marker.indexOf(delayEvent) < marker.indexOf(watermarkCall))
+    assertTrue(marker.indexOf(delayEvent) < marker.indexOf(finalVisualProbe))
+    assertTrue(marker.indexOf(finalVisualProbe) < marker.indexOf(watermarkCall))
+    assertTrue(marker.contains("probe?.visualSignature == expectedVisualSignature"))
+    assertTrue(marker.contains("probe.visualSignatureEpoch == expectedVisualSignatureEpoch"))
   }
 
   @Test
@@ -1340,7 +1344,9 @@ class TicketStreamServiceSourceTest {
   @Test
   fun generatedResultRequiresFreshVisualOrRootProof() {
     val wait = body(service, "private suspend fun waitForGeneratedControlCodeResultAfterSubmit", "private suspend fun waitForFreshControlCodeVisualProbe")
-    assertTrue(wait.contains("visualProbe.result == \"generated\""))
+    assertTrue(wait.contains("TicketControlCodeVisualSignatureProof"))
+    assertTrue(wait.contains("expectedEpoch = preSubmitVisualSignatureEpoch"))
+    assertTrue(wait.contains("resultProof = \"phone_visual_signature\""))
     assertTrue(wait.contains("CONTROL_CODE_MARKER_RESULT_HIERARCHY"))
     assertTrue(wait.contains("visual_only=true"))
     assertFalse(wait.contains("controlExitHierarchy"))
@@ -1561,6 +1567,43 @@ class TicketStreamServiceSourceTest {
     assertTrue(clean.contains("TicketControlCodeVisualClassifier.RAW_TICKET"))
     assertTrue(clean.contains("rawTicketConfirmed"))
     assertTrue(clean.contains("raw_ticket_fast_proof"))
+    assertTrue(clean.contains("visualProbe.visualSignature == activeControlCodeRawVisualSignature"))
+    assertTrue(clean.contains("visualProbe.visualSignatureEpoch == activeControlCodeVisualSignatureEpoch"))
+    assertTrue(clean.contains("controlCodeSignatureCleanupRequired &&"))
+    assertTrue(clean.contains("TicketControlCodeVisualClassifier.UNKNOWN"))
+  }
+
+  @Test
+  fun visualSignatureAnchorsStayPrivateAndCleanupPendingSurvivesAProcessRestart() {
+    val create = body(service, "override fun onCreate()", "override fun onStartCommand")
+    val generate = body(service, "private suspend fun handleGenerateControlCode", "private suspend fun handleGenerateRigasSatiksmeMonthlyTicketQr")
+    val requestFinally = generate.substringAfter("} finally {").substringBefore("releaseControlCodeAutomationForRequest")
+    val complete = body(service, "private suspend fun completeControlExitCleanup", "private suspend fun waitForFreshStreamFrameAfterCleanup")
+    assertTrue(create.contains("CONTROL_CODE_VISUAL_CHECKPOINT_PENDING_KEY"))
+    assertTrue(service.contains("persistControlCodeSignatureCleanupRequired(true)"))
+    assertTrue(service.contains("if (!editor.commit()) return false"))
+    assertTrue(complete.contains("persistControlCodeSignatureCleanupRequired(false)"))
+    assertTrue(generate.contains("scheduleControlCodeVisualSignatureExpiry()"))
+    assertFalse(requestFinally.contains("activeControlCodeRawVisualSignature = \"\""))
+    assertFalse(requestFinally.contains("activeControlCodeGeneratedVisualSignature = \"\""))
+    assertFalse(service.contains("recordTicketEvent(\"visual_signature"))
+    assertFalse(service.contains("sendTicketStateEvent(visualSignature"))
+  }
+
+  @Test
+  fun controlCodeBaselineIsCanonicalizedByAVisualListReopen() {
+    val open = body(service, "private suspend fun openControlCodePopupFastForRequest", "private suspend fun canonicalizeControlCodeTicketDetail")
+    val canonicalize = body(service, "private suspend fun canonicalizeControlCodeTicketDetail", "private suspend fun awaitStableControlCodeRawVisualSignature")
+    assertTrue(open.contains("canonicalizeControlCodeTicketDetail("))
+    assertTrue(canonicalize.contains("initial.backBounds"))
+    assertTrue(canonicalize.contains("TicketVisualPhoneState.TICKET_LIST"))
+    assertTrue(canonicalize.contains("TicketVisualActionTarget.SHOW_RECENT_ACTIVATED"))
+    assertTrue(canonicalize.contains("ticketVisualSwitchAnchors"))
+    assertTrue(canonicalize.contains("ticketVisualSwitchAnchors.switchAvailable("))
+    assertTrue(canonicalize.contains("TICKET_ACTION_V3_SWITCH_WINDOW_MILLIS"))
+    assertTrue(canonicalize.contains("TicketVisualPhoneState.ACTIVATED_DETAIL"))
+    assertFalse(canonicalize.contains("UiAutomator"))
+    assertFalse(canonicalize.contains("dumpViviHierarchy"))
   }
 
   @Test

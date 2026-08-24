@@ -99,6 +99,52 @@ class TicketVisualProbeTransportTest {
     )
   }
 
+  @Test
+  fun parsesOnlyExactOpaqueSignatureFieldsAndNeverRetainsThemInHealth() = withEngine { engine ->
+    val signature = "0123456789abcdef01234567"
+    val epoch = "abcdef012345"
+    engine.ingestStderrLine(
+      "CONTROL_CODE_VISUAL result=raw_ticket reason=signature probe_id=110 " +
+        "method=h264_bitmap_probe visual_signature=$signature visual_signature_epoch=$epoch",
+      nowMillis = 8_000L
+    )
+    val valid = engine.recentControlCodeVisualProbeAfter(110L, 7_900L)
+    assertEquals(signature, valid?.visualSignature)
+    assertEquals(epoch, valid?.visualSignatureEpoch)
+    assertFalse(engine.snapshot(nowMillis = 8_100L).stderrTail.contains(signature))
+
+    engine.ingestStderrLine(
+      "CONTROL_CODE_VISUAL result=raw_ticket reason=signature probe_id=111 " +
+        "method=h264_bitmap_probe visual_signature=short visual_signature_epoch=$epoch",
+      nowMillis = 8_200L
+    )
+    val malformed = engine.recentControlCodeVisualProbeAfter(111L, 8_100L)
+    assertEquals("", malformed?.visualSignature)
+    assertEquals("", malformed?.visualSignatureEpoch)
+  }
+
+  @Test
+  fun transientSignatureProbesArePurgedByAgeGenerationAndExplicitClear() = withEngine { engine ->
+    val signature = "0123456789abcdef01234567"
+    val epoch = "abcdef012345"
+    fun ingest(id: Long, at: Long) = engine.ingestStderrLine(
+      "CONTROL_CODE_VISUAL result=raw_ticket reason=signature probe_id=$id " +
+        "method=h264_bitmap_probe visual_signature=$signature visual_signature_epoch=$epoch",
+      nowMillis = at
+    )
+
+    ingest(120L, 9_000L)
+    ingest(121L, 20_001L)
+    assertNull(engine.recentControlCodeVisualProbeAfter(120L, 0L))
+    assertTrue(engine.recentControlCodeVisualProbeAfter(121L, 20_000L) != null)
+
+    engine.advanceCaptureGeneration()
+    assertNull(engine.recentControlCodeVisualProbeAfter(121L, 0L))
+    ingest(122L, 21_000L)
+    engine.clearTransientControlCodeVisualProbes()
+    assertNull(engine.recentControlCodeVisualProbeAfter(122L, 0L))
+  }
+
   private fun withEngine(block: (TicketRootHardwareH264CaptureEngine) -> Unit) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
     try {

@@ -58,6 +58,36 @@ class TicketVisualActionTest {
   }
 
   @Test
+  fun activatedCardSelectionPreservesExactIdentityAcrossMultipleCards() {
+    val activated = TicketVisualCardAnchor(
+      "activated-exact",
+      TicketVisualProbeBounds(0, 20, 10, 30)
+    )
+    val observation = TicketVisualActionObservation(
+      probeId = 3,
+      state = TicketVisualPhoneState.TICKET_LIST,
+      cards = listOf(
+        TicketVisualCardAnchor("older", TicketVisualProbeBounds(0, 0, 10, 10)),
+        activated,
+        TicketVisualCardAnchor(
+          "new-unused",
+          TicketVisualProbeBounds(0, 40, 10, 50),
+          registrationBounds = TicketVisualProbeBounds(0, 48, 10, 55),
+          latest = true
+        )
+      )
+    )
+
+    assertEquals(
+      activated,
+      observation.cardFor(
+        TicketVisualActionTarget.SHOW_RECENT_ACTIVATED,
+        TicketVisualSwitchAnchors(recentActivatedAnchor = "activated-exact")
+      )
+    )
+  }
+
+  @Test
   fun freshDetailFramesAllowSmallGeometryDriftButRejectConflictingAnchors() {
     val first = TicketVisualActionObservation(
       probeId = 1,

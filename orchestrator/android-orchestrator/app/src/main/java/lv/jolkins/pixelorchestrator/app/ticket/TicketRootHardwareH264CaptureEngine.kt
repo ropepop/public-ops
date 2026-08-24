@@ -27,6 +27,8 @@ internal data class TicketControlCodeVisualProbe(
   val closeBounds: TicketControlCodeVisualBounds? = null,
   val inputBounds: TicketControlCodeVisualBounds? = null,
   val submitBounds: TicketControlCodeVisualBounds? = null,
+  val visualSignature: String = "",
+  val visualSignatureEpoch: String = "",
   val ticketActionObservation: TicketVisualActionObservation? = null
 )
 
@@ -769,6 +771,12 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
         val closeBounds = parseVisualBounds(fields["close_bounds"])
         val inputBounds = parseVisualBounds(fields["input_bounds"])
         val submitBounds = parseVisualBounds(fields["submit_bounds"])
+        val rawVisualSignature = fields["visual_signature"].orEmpty()
+        val rawVisualSignatureEpoch = fields["visual_signature_epoch"].orEmpty()
+        val signatureFieldsValid = rawVisualSignature.matches(VISUAL_SIGNATURE_PATTERN) &&
+          rawVisualSignatureEpoch.matches(VISUAL_SIGNATURE_EPOCH_PATTERN)
+        val visualSignature = rawVisualSignature.takeIf { signatureFieldsValid }.orEmpty()
+        val visualSignatureEpoch = rawVisualSignatureEpoch.takeIf { signatureFieldsValid }.orEmpty()
         val ticketActionObservation = parseTicketActionObservation(
           probeId = probeId,
           fields = fields,
@@ -794,6 +802,8 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
               closeBounds = closeBounds,
               inputBounds = inputBounds,
               submitBounds = submitBounds,
+              visualSignature = visualSignature,
+              visualSignatureEpoch = visualSignatureEpoch,
               ticketActionObservation = ticketActionObservation
             )
           )
@@ -859,6 +869,11 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
 
   private fun rememberControlCodeVisualProbeResult(probe: TicketControlCodeVisualProbe) {
     synchronized(controlCodeVisualProbeResultLock) {
+      val expiredBeforeMillis = probe.atMillis - CONTROL_CODE_VISUAL_PROBE_TTL_MILLIS
+      val iterator = controlCodeVisualProbeResults.entries.iterator()
+      while (iterator.hasNext()) {
+        if (iterator.next().value.atMillis < expiredBeforeMillis) iterator.remove()
+      }
       controlCodeVisualProbeResults[probe.probeId] = probe
       while (controlCodeVisualProbeResults.size > CONTROL_CODE_VISUAL_PROBE_RESULT_CAPACITY) {
         val oldest = controlCodeVisualProbeResults.entries.iterator()
@@ -867,6 +882,12 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
           oldest.remove()
         }
       }
+    }
+  }
+
+  internal fun clearTransientControlCodeVisualProbes() {
+    synchronized(controlCodeVisualProbeResultLock) {
+      controlCodeVisualProbeResults.clear()
     }
   }
 
@@ -1017,7 +1038,10 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
     }
   }
 
-  internal fun advanceCaptureGeneration(): Long = captureGeneration.incrementAndGet()
+  internal fun advanceCaptureGeneration(): Long {
+    clearTransientControlCodeVisualProbes()
+    return captureGeneration.incrementAndGet()
+  }
 
   private fun flushDesiredCadenceCommand(reason: String) {
     val fps = desiredCadenceFps ?: return
@@ -1175,6 +1199,9 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
     private const val STDERR_TAIL_CHARS = 4_000
     private const val STDERR_LINE_CHARS = 800
     private const val CONTROL_CODE_VISUAL_PROBE_RESULT_CAPACITY = 16
+    private const val CONTROL_CODE_VISUAL_PROBE_TTL_MILLIS = 10_000L
+    private val VISUAL_SIGNATURE_PATTERN = Regex("[0-9a-f]{24}")
+    private val VISUAL_SIGNATURE_EPOCH_PATTERN = Regex("[0-9a-f]{12}")
     private const val DIRECT_CLEANUP_WAIT_MILLIS = 700L
     private const val POST_START_PROCESS_SANITY_DELAY_MILLIS = 250L
   }

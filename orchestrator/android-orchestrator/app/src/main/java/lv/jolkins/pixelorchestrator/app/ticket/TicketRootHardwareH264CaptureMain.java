@@ -297,9 +297,17 @@ public final class TicketRootHardwareH264CaptureMain {
             if (!visual.submitBounds.isEmpty()) {
               boundsDiagnostic += " submit_bounds=" + visual.submitBounds;
             }
+            String extraDiagnostic = visual.extraDiagnostic.isEmpty()
+              ? ""
+              : " " + visual.extraDiagnostic;
+            String visualSignatureDiagnostic = visual.visualSignature.isEmpty() ||
+              visual.visualSignatureEpoch.isEmpty()
+              ? ""
+              : " visual_signature=" + visual.visualSignature +
+                " visual_signature_epoch=" + visual.visualSignatureEpoch;
             String methodDiagnostic = visualProbeRequest.ticketAction
-              ? " method=ticket_action_visual_probe " + visual.extraDiagnostic
-              : " method=h264_bitmap_probe";
+              ? " method=ticket_action_visual_probe" + extraDiagnostic
+              : " method=h264_bitmap_probe" + visualSignatureDiagnostic + extraDiagnostic;
             if (state.equals("generated")) {
               if (visualProbeRequest.generated.compareAndSet(false, true)) {
                 visualProbeRequest.lastReportMillis.set(started);
@@ -968,6 +976,8 @@ public final class TicketRootHardwareH264CaptureMain {
           "",
           TicketControlCodeVisualClassifier.submitInputBounds(pixels),
           TicketControlCodeVisualClassifier.submitButtonBounds(pixels),
+          "",
+          "",
           ""
         );
       }
@@ -994,6 +1004,8 @@ public final class TicketRootHardwareH264CaptureMain {
           "",
           "",
           "",
+          "",
+          "",
           (wire.substring(("state=" + result.state).length()).trim() + diagnostic).trim()
         );
       }
@@ -1012,7 +1024,20 @@ public final class TicketRootHardwareH264CaptureMain {
       String closeBounds = cleanupProbe
         ? TicketControlCodeVisualClassifier.generatedResultCloseBounds(pixels)
         : "";
-      return new VisualProbeClassification(state, sliderBounds, closeBounds, "", "", "");
+      String visualSignature = TicketControlCodeVisualClassifier.ticketCodeVisualSignature(pixels);
+      String visualSignatureEpoch = visualSignature.isEmpty()
+        ? ""
+        : TicketControlCodeVisualClassifier.ticketCodeVisualSignatureEpoch();
+      return new VisualProbeClassification(
+        state,
+        sliderBounds,
+        closeBounds,
+        "",
+        "",
+        visualSignature,
+        visualSignatureEpoch,
+        ""
+      );
     } finally {
       probe.recycle();
       if (copiedSource && readableSource != null) {
@@ -1027,6 +1052,8 @@ public final class TicketRootHardwareH264CaptureMain {
     final String closeBounds;
     final String inputBounds;
     final String submitBounds;
+    final String visualSignature;
+    final String visualSignatureEpoch;
     final String extraDiagnostic;
 
     VisualProbeClassification(
@@ -1035,6 +1062,8 @@ public final class TicketRootHardwareH264CaptureMain {
       String closeBounds,
       String inputBounds,
       String submitBounds,
+      String visualSignature,
+      String visualSignatureEpoch,
       String extraDiagnostic
     ) {
       this.state = state;
@@ -1042,6 +1071,8 @@ public final class TicketRootHardwareH264CaptureMain {
       this.closeBounds = closeBounds == null ? "" : closeBounds;
       this.inputBounds = inputBounds == null ? "" : inputBounds;
       this.submitBounds = submitBounds == null ? "" : submitBounds;
+      this.visualSignature = visualSignature == null ? "" : visualSignature;
+      this.visualSignatureEpoch = visualSignatureEpoch == null ? "" : visualSignatureEpoch;
       this.extraDiagnostic = extraDiagnostic == null ? "" : extraDiagnostic;
     }
   }

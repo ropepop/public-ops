@@ -104,6 +104,7 @@ public final class TicketVisualActionClassifier {
       TicketControlCodeVisualClassifier.SAMPLE_HEIGHT);
     String ordinary = TicketControlCodeVisualClassifier.classify(compact);
     String activated = TicketControlCodeVisualClassifier.classifyForActivatedTicket(compact);
+    String generatedClose = TicketControlCodeVisualClassifier.generatedResultCloseBounds(compact);
     String slider = TicketControlCodeVisualClassifier.registrationSliderBounds(compact);
     Bounds back = detectDetailCloseBounds(headerGeometryPixels);
 
@@ -140,6 +141,12 @@ public final class TicketVisualActionClassifier {
       .anyMatch(card -> card.registrationBounds != null);
     if (!cards.isEmpty() && hasListRegistrationGeometry) {
       return new Result("ticket_list", "", null, null, back, cards);
+    }
+    // The compatibility activated-detail classifier deliberately tolerates the old dark status
+    // strip. A proved close glyph inside that strip is instead an already-open generated result
+    // and must block a new popup transaction.
+    if (ordinary.equals(TicketControlCodeVisualClassifier.GENERATED) && !generatedClose.isEmpty()) {
+      return new Result("blocked", "", null, null, null, new ArrayList<>());
     }
     if (activated.equals(TicketControlCodeVisualClassifier.RAW_TICKET)) {
       return new Result("activated_detail", "", null, detectControlCodeButton(headerGeometryPixels), back, new ArrayList<>());
