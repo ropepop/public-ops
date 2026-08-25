@@ -539,6 +539,25 @@ internal fun ticketRegistrationProofMatchesVisualDetail(
     proof.detailAnchor == visualAnchor
 }
 
+/**
+ * Legacy interaction maintenance may refresh geometry for the same exact visual-action revision.
+ * Keep the already-proved phone-local ticket identity in that case; a geometry-only refresh must
+ * never erase the identity that register_current is required to reconcile before dispatch.
+ */
+internal fun ticketRegistrationProofPreservingExactIdentity(
+  prior: TicketRegistrationProof?,
+  next: TicketRegistrationProof
+): TicketRegistrationProof {
+  val exactPrior = prior?.takeIf {
+    it.interactionRevision.isNotBlank() &&
+      it.interactionRevision == next.interactionRevision
+  } ?: return next
+  return next.copy(
+    ticketAnchor = next.ticketAnchor.ifBlank { exactPrior.ticketAnchor },
+    detailAnchor = next.detailAnchor.ifBlank { exactPrior.detailAnchor }
+  )
+}
+
 /** Keeps the durable list-card identity separate from the fresh phone-local detail signature. */
 internal fun ticketVisualProvenTicketAnchor(
   observation: TicketVisualActionObservation,

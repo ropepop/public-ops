@@ -31,6 +31,49 @@ class TicketControlCodeVisualClassifierTest {
   }
 
   @Test
+  fun liveGeneratedResultXSurvivesOnlyTheHighResolutionCleanupProbe() {
+    val compact = rawTicketFrame().also {
+      it.fill(left = 7, top = 27, right = 41, bottom = 31, color = RESULT_DARK)
+    }
+    val high = upscaleForSubmitProbe(compact)
+    // Sanitized live v324 aggregate: the result X is only three retained 96x144 samples and
+    // disappears entirely from the ordinary 48x72 point sample.
+    high[76, 57] = LIGHT
+    high[78, 57] = LIGHT
+    high[77, 58] = LIGHT
+
+    assertEquals(
+      TicketControlCodeVisualClassifier.GENERATED,
+      TicketControlCodeVisualClassifier.classifyForCleanupHighResolution(high.pixels)
+    )
+    assertEquals(
+      "36,27,41,31",
+      TicketControlCodeVisualClassifier.generatedResultCloseBoundsHighResolution(high.pixels)
+    )
+    assertTrue(
+      TicketControlCodeVisualClassifier.ticketCodeVisualSignatureHighResolution(high.pixels)
+        .matches(Regex("[0-9a-f]{24}"))
+    )
+  }
+
+  @Test
+  fun highResolutionResultStripWithoutAProvedXHasNoCloseTarget() {
+    val compact = rawTicketFrame().also {
+      it.fill(left = 7, top = 27, right = 41, bottom = 31, color = RESULT_DARK)
+    }
+    val high = upscaleForSubmitProbe(compact)
+
+    assertEquals(
+      TicketControlCodeVisualClassifier.GENERATED,
+      TicketControlCodeVisualClassifier.classifyForCleanupHighResolution(high.pixels)
+    )
+    assertEquals(
+      "",
+      TicketControlCodeVisualClassifier.generatedResultCloseBoundsHighResolution(high.pixels)
+    )
+  }
+
+  @Test
   fun ambiguousBrightGeneratedStripDoesNotYieldCloseGeometry() {
     val frame = rawTicketFrame()
     frame.fill(left = 7, top = 36, right = 41, bottom = 41, color = RESULT_DARK)
@@ -161,6 +204,10 @@ class TicketControlCodeVisualClassifierTest {
     )
     assertTrue(TicketControlCodeVisualClassifier.submitInputBounds(submitFrame.pixels).isNotBlank())
     assertTrue(TicketControlCodeVisualClassifier.submitButtonBounds(submitFrame.pixels).isNotBlank())
+    assertEquals(
+      "28,64,68,72",
+      TicketControlCodeVisualClassifier.submitInputBounds(submitFrame.pixels)
+    )
   }
 
   @Test
@@ -272,6 +319,34 @@ class TicketControlCodeVisualClassifierTest {
     // only the two sampled stroke positions and luminances, never the entered value or image.
     entered[46, 68] = LIVE_DIGIT_STROKE_60
     entered[48, 67] = LIVE_DIGIT_STROKE_75
+
+    assertEquals(
+      TicketControlCodeVisualClassifier.CONTROL_POPUP_VALUE_READY,
+      TicketControlCodeVisualClassifier.classifySubmitLayout(entered.pixels)
+    )
+  }
+
+  @Test
+  fun liveLatvianPlaceholderAggregateCannotImpersonateEnteredDigits() {
+    val placeholder = blankSubmitFrame()
+    // Sanitized aggregate from the live v323 rooted submit probe: no text or pixels are retained,
+    // only the ten dark sample locations and the 25-column first-to-last extent that caused the
+    // old false VALUE_READY result.
+    listOf(34, 36, 38, 40, 45, 48, 51, 54, 57, 59).forEachIndexed { index, x ->
+      placeholder[x, 66 + index % 2] = LIVE_DIGIT_STROKE_60
+    }
+
+    assertEquals(
+      TicketControlCodeVisualClassifier.CONTROL_POPUP_STATIC_READY,
+      TicketControlCodeVisualClassifier.classifySubmitLayout(placeholder.pixels)
+    )
+  }
+
+  @Test
+  fun longestBoundedDigitAggregateRemainsEligible() {
+    val entered = blankSubmitFrame()
+    entered[34, 67] = LIVE_DIGIT_STROKE_60
+    entered[54, 68] = LIVE_DIGIT_STROKE_75
 
     assertEquals(
       TicketControlCodeVisualClassifier.CONTROL_POPUP_VALUE_READY,
@@ -533,6 +608,17 @@ class TicketControlCodeVisualClassifierTest {
     // Current ViVi uses a dark sheet with a dimmed blue action from x=11..84 / y=70..74.
     frame.fill(left = 11, top = 70, right = 85, bottom = 75, color = DARK_BLUE)
     return frame
+  }
+
+  private fun upscaleForSubmitProbe(frame: SanitizedFrame): SubmitFrame {
+    val high = SubmitFrame()
+    for (y in 0 until TicketControlCodeVisualClassifier.SAMPLE_HEIGHT) {
+      for (x in 0 until TicketControlCodeVisualClassifier.SAMPLE_WIDTH) {
+        val color = frame.pixels[y * TicketControlCodeVisualClassifier.SAMPLE_WIDTH + x]
+        high.fill(x * 2, y * 2, x * 2 + 2, y * 2 + 2, color)
+      }
+    }
+    return high
   }
 
   private class SanitizedFrame {

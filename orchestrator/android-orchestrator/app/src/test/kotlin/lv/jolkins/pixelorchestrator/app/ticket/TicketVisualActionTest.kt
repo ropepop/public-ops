@@ -1208,5 +1208,38 @@ class TicketVisualActionTest {
     ))
   }
 
+  @Test
+  fun exactRevisionGeometryRefreshPreservesPhoneLocalTicketIdentityOnlyForThatRevision() {
+    val prior = TicketRegistrationProof(
+      status = "unactivated_ready",
+      reason = "visual",
+      interactionRevision = "proof-7",
+      streamEpoch = 7,
+      frameSequence = 11,
+      phoneDisplayWidth = 1080,
+      phoneDisplayHeight = 2424,
+      ticketAnchor = "card-anchor",
+      detailAnchor = "d_detail-anchor"
+    )
+    val refreshed = prior.copy(
+      reason = "geometry_refresh",
+      streamEpoch = 8,
+      frameSequence = 3,
+      ticketAnchor = "",
+      detailAnchor = ""
+    )
+    val retained = ticketRegistrationProofPreservingExactIdentity(prior, refreshed)
+    assertEquals("card-anchor", retained.ticketAnchor)
+    assertEquals("d_detail-anchor", retained.detailAnchor)
+    assertEquals(8, retained.streamEpoch)
+
+    val differentRevision = ticketRegistrationProofPreservingExactIdentity(
+      prior,
+      refreshed.copy(interactionRevision = "proof-8")
+    )
+    assertEquals("", differentRevision.ticketAnchor)
+    assertEquals("", differentRevision.detailAnchor)
+  }
+
   private fun parse(value: String) = parseTicketVisualActionRequest(json.parseToJsonElement(value).jsonObject)
 }

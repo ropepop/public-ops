@@ -95,28 +95,36 @@ class TicketStreamServiceSourceTest {
 
   @Test
   fun proveCurrentUsesTwoFreshVisualFramesWithoutLaunchingOrNavigating() {
+    val dispatch = body(
+      service,
+      "private fun handleTicketVisualActionV3",
+      "private suspend fun runReadOnlyTicketVisualProofV3"
+    )
     val action = body(
       service,
-      "private suspend fun runTicketVisualActionV3WithCaptureLease",
-      "private suspend fun activateTicketFromVisualAction"
+      "private suspend fun runReadOnlyTicketVisualProofV3",
+      "private suspend fun runTicketVisualActionV3"
     )
     val proof = body(
       service,
       "private suspend fun proveCurrentTicketVisualAction",
       "private suspend fun activateTicketFromVisualAction"
     )
-    val proveBranch = action.substring(
-      action.indexOf("if (request.target == TicketVisualActionTarget.PROVE_CURRENT)"),
-      action.indexOf("if (!panelLease.beforeMutationAllowed())")
-    )
-    assertTrue(proveBranch.contains("awaitStableTicketVisualActionObservation"))
-    assertTrue(proveBranch.contains("currentOnly = true"))
+    assertTrue(action.contains("awaitStableTicketVisualActionObservation"))
+    assertTrue(action.contains("currentOnly = true"))
     assertTrue(h264Engine.contains("requestTicketCurrentVisualProbe"))
     assertTrue(h264Main.contains("TicketVisualActionClassifier.classifyCurrent(pixels)"))
     assertTrue(h264Main.contains("TicketVisualActionClassifier.currentVisualDiagnostic(pixels)"))
-    assertTrue(proveBranch.contains("return proveCurrentTicketVisualAction"))
-    assertFalse(proveBranch.contains("launchViviForWake"))
-    assertFalse(proveBranch.contains("tapTicketVisualProbeBounds"))
+    assertTrue(action.contains("proveCurrentTicketVisualAction(command, request, current)"))
+    assertTrue(action.contains("ticketActionV3MutationGeneration"))
+    assertTrue(action.contains("currentRootPhysicalTouchState"))
+    assertFalse(action.contains("TicketActionPanelDarkLease"))
+    assertFalse(action.contains("controlCodePhoneMutationLane"))
+    assertFalse(action.contains("launchViviForWake"))
+    assertFalse(action.contains("tapTicketVisualProbeBounds"))
+    assertTrue(dispatch.contains("explicitActionSupersedesProof"))
+    assertTrue(dispatch.contains("priorJob?.cancel()"))
+    assertTrue(dispatch.contains("priorJob?.join()"))
     assertTrue(proof.contains("TicketVisualPhoneState.UNACTIVATED_DETAIL"))
     assertTrue(proof.contains("ticket_action_current_unactivated_proved"))
     assertTrue(proof.contains("interactionRevision = command.revision"))
@@ -539,16 +547,31 @@ class TicketStreamServiceSourceTest {
   }
 
   @Test
-  fun terminalReducerPrecedesSliderGeometryAndTheJournalRetainsTheRetryPayload() {
+  fun terminalReducerAtomicallyPublishesSliderGeometryWithCompatibilityFallback() {
     val cycle = body(
       spacetimeWorker,
       "private suspend fun runCycle",
       "private fun commandUsesLegacyRegistrationInteraction"
     )
-    val terminalUpdate = cycle.indexOf("client.updateTicketActionV3(config, action)")
-    val geometryUpdate = cycle.indexOf("client.updateTicketSliderRegionV3(config, region)")
-    assertTrue(terminalUpdate >= 0)
-    assertTrue(geometryUpdate > terminalUpdate)
+    val client = body(
+      spacetimeWorker,
+      "suspend fun updateTicketActionV3TerminalProjection",
+      "suspend fun finalizeTicketActivationRefresh"
+    )
+    assertTrue(cycle.contains("client.updateTicketActionV3TerminalProjection(config, action)"))
+    assertTrue(client.contains("ticketremote_update_ticket_action_v3_with_slider_region"))
+    assertTrue(client.contains("region != null"))
+    assertTrue(client.indexOf("updateTicketActionV3(config, action)") <
+      client.indexOf("updateTicketSliderRegionV3(config, it)"))
+    assertTrue(cycle.contains("compatibility_fallback"))
+    val subscription = body(
+      spacetimeWorker,
+      "private suspend fun handleSubscribedTicketCommand",
+      "private suspend fun handleKeyframeCommand"
+    )
+    assertTrue(subscription.contains("pixel_direct_subscription_command_observed"))
+    assertTrue(subscription.contains("databaseToPhoneMillis"))
+    assertTrue(subscription.contains("priority_subscription"))
 
     val success = body(
       service,
@@ -629,9 +652,9 @@ class TicketStreamServiceSourceTest {
       "private suspend fun runTicketVisualActionV3WithCaptureLease",
       "private suspend fun proveCurrentTicketVisualAction"
     )
-    val canonicalize = body(
+    val openControlCode = body(
       service,
-      "private suspend fun canonicalizeControlCodeTicketDetail",
+      "private suspend fun openControlCodePopupFastForRequest",
       "private suspend fun awaitStableControlCodeRawVisualSignature"
     )
     val inline = body(
@@ -639,8 +662,11 @@ class TicketStreamServiceSourceTest {
       "private suspend fun prepareTicketDetailForControlCodeRequest",
       "private fun rootCaptureNeedsOwnedPreparation"
     )
-    assertTrue(canonicalize.contains("activatedCard.activatedDetailBounds"))
-    assertFalse(canonicalize.contains("activatedCard.bounds"))
+    assertTrue(openControlCode.contains("TicketVisualPhoneState.ACTIVATED_DETAIL"))
+    assertTrue(openControlCode.contains("TicketVisualPhoneState.UNACTIVATED_DETAIL"))
+    assertTrue(openControlCode.contains("visualDetail?.controlCodeBounds"))
+    assertFalse(openControlCode.contains("TicketVisualPhoneState.TICKET_LIST"))
+    assertFalse(openControlCode.contains("backBounds"))
     assertTrue(inline.contains("?.activatedDetailBounds"))
     assertFalse(inline.contains("latestCard()?.bounds"))
     assertTrue(action.contains("observation.activatedCardForRecentDetail(ticketVisualSwitchAnchors)"))
@@ -684,7 +710,7 @@ class TicketStreamServiceSourceTest {
     assertFalse(action.contains("UiAutomator"))
     assertFalse(action.contains("dumpViviHierarchy"))
     assertTrue(service.contains(
-      "ticket-stream-2026-08-25-native-edge-action-clamp-proof-v322"
+      "ticket-stream-2026-08-25-native-edge-action-clamp-proof-v325"
     ))
     assertFalse(service.contains(
       "ticket-stream-2026-08-25-native-edge-action-clamp-proof-v320"
@@ -1880,15 +1906,15 @@ class TicketStreamServiceSourceTest {
       "private suspend fun captureGeneratedControlCodeImageBytes"
     )
     val delayEvent = "control_code_request_result_marker_delay"
-    val finalVisualProbe = "awaitStableTicketVisualActionObservation("
+    val finalVisualProbe = "awaitStableGeneratedControlCodeCloseProbe()"
     val watermarkCall = "requestFreshControlCodeFrameWatermark(reason)"
     assertTrue(service.contains("CONTROL_CODE_GENERATED_RESULT_MARKER_DELAY_MILLIS = 200L"))
     assertTrue(marker.contains(delayEvent))
     assertTrue(marker.contains("measureInputPhase(phases, \"result_marker_delay\")"))
     assertTrue(marker.indexOf(delayEvent) < marker.indexOf(finalVisualProbe))
     assertTrue(marker.indexOf(finalVisualProbe) < marker.indexOf(watermarkCall))
-    assertTrue(marker.contains("ticketControlCodeReturnedToSameDetail("))
-    assertTrue(marker.contains("TicketControlCodeVisualResultMode.LEGACY_GENERATED_WITH_CLOSE"))
+    assertTrue(marker.contains("TicketControlCodeVisualResultMode.GENERATED_WITH_CLOSE"))
+    assertFalse(marker.contains("same_detail"))
     assertFalse(marker.contains("expectedVisualSignature"))
   }
 
@@ -1990,6 +2016,10 @@ class TicketStreamServiceSourceTest {
     assertTrue(enter.contains(proof))
     assertTrue(enter.contains("valueProof != ControlCodeEnteredValueProof.VALUE_READY"))
     assertTrue(enter.contains("submit_blocked"))
+    assertTrue(enter.contains("val submitProbe = awaitStableControlCodeSubmitLayout()"))
+    assertTrue(enter.contains("it.result == TicketControlCodeVisualClassifier.CONTROL_POPUP_VALUE_READY"))
+    assertTrue(enter.contains("control_code_submit_target_unproved"))
+    assertTrue(enter.contains("submitTransaction.submit.x"))
     assertTrue(enter.contains(submit))
     assertTrue(enter.indexOf(proof) < enter.indexOf(submit))
   }
@@ -2017,17 +2047,18 @@ class TicketStreamServiceSourceTest {
   @Test
   fun generatedResultRequiresFreshVisualOrRootProof() {
     val wait = body(service, "private suspend fun waitForGeneratedControlCodeResultAfterSubmit", "private suspend fun waitForFreshControlCodeVisualProbe")
-    assertTrue(wait.contains("preSubmitDetailAnchor"))
-    assertTrue(wait.contains("preSubmitDetailState"))
-    assertTrue(wait.contains("awaitStableTicketVisualActionObservation("))
-    assertTrue(wait.contains("ticketControlCodeReturnedToSameDetail("))
-    assertTrue(wait.contains("REDESIGNED_DETAIL_ALREADY_CLEAN"))
-    assertTrue(wait.contains("LEGACY_GENERATED_WITH_CLOSE"))
-    assertTrue(wait.contains("ticketControlCodeRedesignedDetailCandidate(visualProbe)"))
-    assertTrue(wait.contains("previousLegacyGeneratedProbe?.closeBounds == visualProbe.closeBounds"))
+    assertFalse(wait.contains("preSubmitDetailAnchor"))
+    assertFalse(wait.contains("preSubmitDetailState"))
+    assertFalse(wait.contains("awaitStableTicketVisualActionObservation("))
+    assertFalse(wait.contains("ticketControlCodeReturnedToSameDetail("))
+    assertFalse(wait.contains("same_detail"))
+    assertTrue(wait.contains("GENERATED_WITH_CLOSE"))
+    assertTrue(wait.contains("generatedWithCloseProof.observe(visualProbe)"))
+    assertTrue(wait.contains("requestControlCodeCleanupVisualProbe("))
+    assertFalse(wait.contains("requestControlCodeRequestVisualProbe("))
     assertFalse(wait.contains("TicketControlCodeVisualSignatureProof"))
     assertFalse(wait.contains("changedVisualProof"))
-    assertTrue(wait.contains("resultProof = \"phone_visual_root_confirmed\""))
+    assertTrue(wait.contains("resultProof = \"phone_visual_generated_with_close\""))
     assertFalse(wait.contains("resultProof = \"phone_visual_signature\""))
     assertTrue(wait.contains("CONTROL_CODE_MARKER_RESULT_HIERARCHY"))
     assertTrue(wait.contains("visual_only=true"))
@@ -2041,12 +2072,10 @@ class TicketStreamServiceSourceTest {
     val begin = body(service, "private suspend fun beginGeneratedControlCodeResultFastClose", "private suspend fun finishGeneratedControlCodeResultFastCleanup")
     val send = body(service, "private suspend fun sendFastGeneratedResultCloseTap", "private suspend fun waitForCleanTicketSurfaceFast")
     val oneShot = body(service, "private suspend fun runFastOneShotControlSurfaceCloseInput", "private suspend fun runFastRecoveryInput")
-    assertTrue(begin.contains("awaitStableLegacyGeneratedControlCodeCloseProbe()"))
-    assertTrue(begin.contains("ticketControlCodeReturnedToSameDetail("))
-    assertTrue(begin.contains("control_code_same_detail_noop"))
-    assertTrue(begin.indexOf("ticketControlCodeReturnedToSameDetail(") < begin.indexOf("awaitStableLegacyGeneratedControlCodeCloseProbe()"))
-    assertTrue(begin.contains("TicketControlCodeVisualResultMode.REDESIGNED_DETAIL_ALREADY_CLEAN"))
-    assertTrue(begin.contains("TicketControlCodeVisualResultMode.LEGACY_GENERATED_WITH_CLOSE"))
+    assertTrue(begin.contains("awaitStableGeneratedControlCodeCloseProbe()"))
+    assertFalse(begin.contains("ticketControlCodeReturnedToSameDetail("))
+    assertFalse(begin.contains("control_code_same_detail_noop"))
+    assertTrue(begin.contains("TicketControlCodeVisualResultMode.GENERATED_WITH_CLOSE"))
     assertFalse(begin.contains("ticketControlCodeExpectedDetailSignatureMatches("))
     assertFalse(begin.contains("KEYCODE_BACK"))
     assertFalse(begin.contains("closeProbe?.result == TicketControlCodeVisualClassifier.RAW_TICKET"))
@@ -2068,10 +2097,10 @@ class TicketStreamServiceSourceTest {
   }
 
   @Test
-  fun redesignedControlResultUsesExplicitSameDetailModeAndNeverSignatureBack() {
+  fun generatedControlResultRequiresTwoFreshBadgeProbesAndNeverSameDetailFallback() {
     val stable = body(
       service,
-      "private suspend fun awaitStableLegacyGeneratedControlCodeCloseProbe",
+      "private suspend fun awaitStableGeneratedControlCodeCloseProbe",
       "private fun controlCodeVisualBoundsToDevice"
     )
     val clean = body(
@@ -2089,14 +2118,18 @@ class TicketStreamServiceSourceTest {
       "private suspend fun beginGeneratedControlCodeResultFastClose",
       "private suspend fun finishGeneratedControlCodeResultFastCleanup"
     )
-    assertTrue(stable.contains("legacyGeneratedAgrees"))
-    assertTrue(stable.contains("previous?.closeBounds == current.closeBounds"))
+    assertTrue(stable.contains("TicketGeneratedWithCloseProof()"))
+    assertTrue(stable.contains("proof.observe(current)"))
     assertFalse(stable.contains("visualSignature =="))
-    assertTrue(clean.contains("val baselineSignatureMatches"))
-    assertTrue(clean.contains("controlCodeSignatureCleanupRequired && baselineSignatureMatches"))
-    assertFalse(clean.contains("visualProbe.result == TicketControlCodeVisualClassifier.RAW_TICKET &&\n        !signatureStillGenerated"))
-    assertTrue(finish.contains("control_code_same_detail_noop"))
-    assertTrue(finish.contains("same_detail_h264_verified"))
+    assertTrue(clean.contains("val proofResult = visualProbe.result"))
+    assertFalse(clean.contains("baselineSignatureMatches"))
+    assertFalse(clean.contains("signatureStillGenerated"))
+    assertFalse(clean.contains("activeControlCodeRawVisualSignature"))
+    assertFalse(finish.contains("control_code_same_detail_noop"))
+    assertFalse(finish.contains("same_detail_h264_verified"))
+    assertTrue(finish.contains("ticketControlCodeRestoredOriginalDetailMismatch("))
+    assertTrue(finish.contains("activeControlCodeRawDetailState"))
+    assertTrue(finish.contains("dimension=\$restoredDetailMismatch"))
     assertTrue(begin.contains("activeControlCodeVisualResultMode"))
     assertFalse(begin.contains("control_code_generated_signature_back"))
     assertFalse(begin.contains("KEYCODE_BACK"))
@@ -2225,7 +2258,7 @@ class TicketStreamServiceSourceTest {
     assertFalse(request.contains("reuseGeneratedProof"))
     assertFalse(returnRaw.contains("reuseGeneratedProof"))
     assertFalse(begin.contains("reuseGeneratedProof"))
-    assertTrue(begin.contains("awaitStableLegacyGeneratedControlCodeCloseProbe()"))
+    assertTrue(begin.contains("awaitStableGeneratedControlCodeCloseProbe()"))
     assertTrue(begin.contains("closeProbe?.closeBounds"))
     assertTrue(begin.contains("controlCodeVisualBoundsToDevice(closeBounds)"))
     assertFalse(begin.contains("controlExitHierarchy"))
@@ -2293,11 +2326,10 @@ class TicketStreamServiceSourceTest {
     assertTrue(clean.contains("TicketControlCodeVisualClassifier.RAW_TICKET"))
     assertTrue(clean.contains("rawTicketConfirmed"))
     assertTrue(clean.contains("raw_ticket_fast_proof"))
-    assertTrue(clean.contains("ticketControlCodeExpectedDetailSignatureMatches("))
-    assertTrue(clean.contains("activeControlCodeRawVisualSignature"))
-    assertTrue(clean.contains("activeControlCodeVisualSignatureEpoch"))
-    assertTrue(clean.contains("controlCodeSignatureCleanupRequired &&"))
-    assertTrue(clean.contains("TicketControlCodeVisualClassifier.UNKNOWN"))
+    assertFalse(clean.contains("ticketControlCodeExpectedDetailSignatureMatches("))
+    assertFalse(clean.contains("activeControlCodeRawVisualSignature"))
+    assertTrue(clean.contains("val proofResult = visualProbe.result"))
+    assertTrue(clean.contains("static detail anchor"))
   }
 
   @Test
@@ -2319,31 +2351,16 @@ class TicketStreamServiceSourceTest {
   }
 
   @Test
-  fun controlCodeBaselineIsCanonicalizedByAVisualListReopen() {
-    val open = body(service, "private suspend fun openControlCodePopupFastForRequest", "private suspend fun canonicalizeControlCodeTicketDetail")
-    val canonicalize = body(service, "private suspend fun canonicalizeControlCodeTicketDetail", "private suspend fun awaitStableControlCodeRawVisualSignature")
-    assertTrue(open.contains("canonicalizeControlCodeTicketDetail("))
-    assertTrue(canonicalize.contains("initial.backBounds"))
-    assertTrue(canonicalize.contains("TicketVisualPhoneState.TICKET_LIST"))
-    assertTrue(canonicalize.contains("ticketVisualSwitchAnchors"))
-    assertTrue(canonicalize.contains("TicketVisualPhoneState.ACTIVATED_DETAIL"))
-    assertTrue(canonicalize.contains("activatedCardForControlCode("))
-    assertTrue(canonicalize.contains("ticketVisualControlCodeActivatedDetailProved("))
-    assertTrue(canonicalize.contains("restoreControlCodeUnactivatedDetailFromList("))
-    assertTrue(canonicalize.contains("control_code_recent_activated_unavailable"))
-    val restore = body(
-      service,
-      "private suspend fun restoreControlCodeUnactivatedDetailFromList",
-      "private suspend fun awaitStableControlCodeRawVisualSignature"
-    )
-    assertTrue(restore.contains("list.latestRegistrationCard()?.registrationBounds"))
-    assertTrue(restore.contains("ticketVisualControlCodeUnactivatedDetailRestored(initial, restored)"))
-    assertFalse(restore.contains("activatedDetailBounds"))
-    assertFalse(restore.contains("repeat("))
-    assertFalse(canonicalize.contains("latestCard()"))
-    assertFalse(canonicalize.contains("switchAvailable("))
-    assertFalse(canonicalize.contains("UiAutomator"))
-    assertFalse(canonicalize.contains("dumpViviHierarchy"))
+  fun controlCodeUsesTheAlreadyOpenActivatedOrUnactivatedDetailDirectly() {
+    val open = body(service, "private suspend fun openControlCodePopupFastForRequest", "private suspend fun awaitStableControlCodeRawVisualSignature")
+    assertTrue(open.contains("TicketVisualPhoneState.ACTIVATED_DETAIL"))
+    assertTrue(open.contains("TicketVisualPhoneState.UNACTIVATED_DETAIL"))
+    assertTrue(open.contains("visualDetail?.controlCodeBounds"))
+    assertFalse(open.contains("canonicalizeControlCodeTicketDetail("))
+    assertFalse(open.contains("TicketVisualPhoneState.TICKET_LIST"))
+    assertFalse(open.contains("backBounds"))
+    assertFalse(service.contains("private suspend fun canonicalizeControlCodeTicketDetail"))
+    assertFalse(service.contains("private suspend fun restoreControlCodeUnactivatedDetailFromList"))
   }
 
   @Test
