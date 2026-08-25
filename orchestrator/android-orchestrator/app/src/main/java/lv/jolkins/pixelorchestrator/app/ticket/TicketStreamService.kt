@@ -436,6 +436,7 @@ class TicketStreamService : Service() {
   @Volatile private var lastTicketRegistrationProof: TicketRegistrationProof? = null
   @Volatile private var currentTicketRegistrationProof: TicketRegistrationProof? = null
   @Volatile private var ticketVisualActionCaptureLeaseActive: Boolean = false
+  @Volatile private var ticketActionV3CleanupCheckpointRecoveryActive: Boolean = false
   @Volatile private var ticketActionPanelDarkLeaseSnapshot = TicketActionPanelDarkLeaseSnapshot()
   private val ticketActionPanelDarkLeaseFailures = AtomicLong(0L)
   @Volatile private var activeTicketActionPanelDarkLease: TicketActionPanelDarkLease? = null
@@ -1463,9 +1464,13 @@ class TicketStreamService : Service() {
           ticketActionV3 = ticketActionV3Snapshot
         )
       }
+      val cleanupCheckpointRecoveryProof =
+        request.target == TicketVisualActionTarget.PROVE_CURRENT &&
+          controlCodeSignatureCleanupRequired
       val priorJob = ticketActionV3Job?.takeIf { it.isActive }
       val priorWasReadOnlyProof = priorJob != null &&
-        ticketActionV3Snapshot.target == TicketVisualActionTarget.PROVE_CURRENT.wireName
+        ticketActionV3Snapshot.target == TicketVisualActionTarget.PROVE_CURRENT.wireName &&
+        !ticketActionV3CleanupCheckpointRecoveryActive
       val explicitActionSupersedesProof = priorWasReadOnlyProof &&
         request.target != TicketVisualActionTarget.PROVE_CURRENT
       if (priorJob != null && !explicitActionSupersedesProof) {
@@ -1486,9 +1491,12 @@ class TicketStreamService : Service() {
       }
       ticketActionV3Generation += 1L
       val generation = ticketActionV3Generation
-      if (request.target != TicketVisualActionTarget.PROVE_CURRENT) {
+      if (request.target != TicketVisualActionTarget.PROVE_CURRENT ||
+        cleanupCheckpointRecoveryProof
+      ) {
         ticketActionV3MutationGeneration += 1L
       }
+      ticketActionV3CleanupCheckpointRecoveryActive = cleanupCheckpointRecoveryProof
       ticketActionV3Snapshot = TicketVisualActionSnapshot(
         actionId = request.actionId,
         target = request.target.wireName,
@@ -1502,11 +1510,18 @@ class TicketStreamService : Service() {
           priorJob?.join()
         }
         val terminal = runCatching {
-          if (request.target == TicketVisualActionTarget.PROVE_CURRENT) {
+          if (request.target == TicketVisualActionTarget.PROVE_CURRENT &&
+            !cleanupCheckpointRecoveryProof
+          ) {
             runReadOnlyTicketVisualProofV3(command, request, generation)
           } else {
             controlCodePhoneMutationLane.withOwnership {
-              runTicketVisualActionV3(command, request, generation)
+              runTicketVisualActionV3(
+                command,
+                request,
+                generation,
+                readOnlyCleanupCheckpointRecovery = cleanupCheckpointRecoveryProof
+              )
             }
           }
         }.getOrElse {
@@ -1522,6 +1537,7 @@ class TicketStreamService : Service() {
             ticketActionV3Snapshot.actionId == request.actionId
           ) {
             ticketActionV3Snapshot = terminal
+            ticketActionV3CleanupCheckpointRecoveryActive = false
           }
         }
         broadcastStatus()
@@ -1537,14 +1553,17 @@ class TicketStreamService : Service() {
   }
 
   /**
-   * `prove_current` observes the rooted capture only. It deliberately does not acquire the phone
-   * mutation lane, launch ViVi, write brightness, or take the panel-dark lease. The action and
-   * physical-touch generations fence both fresh observations and the final encoded watermark.
+   * `prove_current` observes the rooted capture only. Its ordinary caller deliberately does not
+   * acquire the phone mutation lane, launch ViVi, write brightness, or take the panel-dark lease.
+   * A retained cleanup checkpoint may wrap this same no-input proof in the lane and panel lease so
+   * the durable fence can be cleared only after a safe final tail. The action and physical-touch
+   * generations fence both fresh observations and the final encoded watermark.
    */
   private suspend fun runReadOnlyTicketVisualProofV3(
     command: TicketSpacetimeCommand,
     request: TicketVisualActionRequest,
-    generation: Long
+    generation: Long,
+    requireFreshRawDetail: Boolean = false
   ): TicketVisualActionSnapshot {
     val mutationGeneration = ticketActionV3MutationGeneration
     val initialTouch = PhoneAutomationServiceBridge.currentRootPhysicalTouchState()
@@ -1567,10 +1586,28 @@ class TicketStreamService : Service() {
     updateTicketVisualActionPhase(request, "read_only_capture")
     rootHardwareH264CaptureEngine.startControlCodeRequestBurst("ticket_action_v3_read_only_proof")
     return try {
+      val rawDetailProofEpoch = streamEpoch
+      val rawDetailProofRestartCount = rootHardwareH264CaptureEngine.snapshot().restartCount
+      if (requireFreshRawDetail && !verifyFreshTicketDetailVisualProof(
+          reason = "control_code_cleanup_checkpoint_recovery",
+          probeWaitMillis = CONTROL_CODE_CLEAN_SURFACE_PROBE_WAIT_MILLIS
+        )
+      ) {
+        recordTicketEvent(
+          "control_code_cleanup_checkpoint_visual_recovery_rejected",
+          "dimension=raw_ticket_unproved"
+        )
+        return ticketVisualActionTerminal(
+          request,
+          false,
+          "needs_attention",
+          "control_code_cleanup_pending_requires_visual_reopen"
+        )
+      }
       val current = awaitStableTicketVisualActionObservation(
         reason = "ticket_action_v3_prove_current",
         timeoutMillis = TICKET_ACTION_V3_VISUAL_TIMEOUT_MILLIS,
-        allowUnknown = true,
+        allowUnknown = !requireFreshRawDetail,
         currentOnly = true
       ) ?: return ticketVisualActionTerminal(
         request,
@@ -1578,6 +1615,28 @@ class TicketStreamService : Service() {
         "failed",
         "ticket_action_visual_unproved"
       )
+      if (requireFreshRawDetail) {
+        val captureGenerationChanged = streamEpoch != rawDetailProofEpoch ||
+          rootHardwareH264CaptureEngine.snapshot().restartCount != rawDetailProofRestartCount
+        val mismatch = if (captureGenerationChanged) {
+          "capture_generation_changed"
+        } else {
+          ticketControlCodeFreshRawDetailMismatch(current)
+        }
+        if (mismatch != null) {
+          recordTicketEvent(
+            "control_code_cleanup_checkpoint_visual_recovery_rejected",
+            "dimension=$mismatch view=${current.state.wireName}"
+          )
+          return ticketVisualActionTerminal(
+            request,
+            false,
+            "needs_attention",
+            "control_code_cleanup_pending_requires_visual_reopen",
+            current
+          )
+        }
+      }
       val finalTouch = PhoneAutomationServiceBridge.currentRootPhysicalTouchState()
       if (ticketActionV3Generation != generation ||
         ticketActionV3MutationGeneration != mutationGeneration ||
@@ -1623,9 +1682,14 @@ class TicketStreamService : Service() {
   private suspend fun runTicketVisualActionV3(
     command: TicketSpacetimeCommand,
     request: TicketVisualActionRequest,
-    generation: Long
+    generation: Long,
+    readOnlyCleanupCheckpointRecovery: Boolean = false
   ): TicketVisualActionSnapshot {
     val recoveringControlCodeCheckpointAtStart = controlCodeSignatureCleanupRequired
+    val readOnlyCleanupCheckpointPendingInsideLane =
+      readOnlyCleanupCheckpointRecovery &&
+        request.target == TicketVisualActionTarget.PROVE_CURRENT &&
+        recoveringControlCodeCheckpointAtStart
     ticketVisualActionCaptureLeaseActive = true
     synchronized(ticketActionV3Lock) {
       deferredTicketVisualTerminalActionId = ""
@@ -1675,6 +1739,15 @@ class TicketStreamService : Service() {
           // The detailed clamp failure remains available in privacy-safe Pixel health. Publish the
           // existing allowlisted pre-dispatch reason so Spacetime never collapses this terminal.
           reason = "ticket_action_failed"
+        )
+      } else if (readOnlyCleanupCheckpointRecovery &&
+        request.target == TicketVisualActionTarget.PROVE_CURRENT
+      ) {
+        runReadOnlyTicketVisualProofV3(
+          command,
+          request,
+          generation,
+          requireFreshRawDetail = readOnlyCleanupCheckpointPendingInsideLane
         )
       } else {
         val result = runTicketVisualActionV3WithCaptureLease(
@@ -1777,11 +1850,25 @@ class TicketStreamService : Service() {
         )
       }
     }
-    val recoveredControlCodeSurface = recoveringControlCodeCheckpointAtStart &&
-      request.target == TicketVisualActionTarget.OPEN_LATEST_UNACTIVATED && provisional.ok
+    val cleanupRecoveryTailCurrent = !readOnlyCleanupCheckpointPendingInsideLane ||
+      (!controlCodeRequestActive() &&
+        pendingControlCodeBrowserCaptureRequestId == null &&
+        activeControlCodeKeyboardClamp == null &&
+        activeTicketActionPanelDarkLease == null)
+    val recoveredControlCodeSurface = recoveringControlCodeCheckpointAtStart && provisional.ok &&
+      when (request.target) {
+        TicketVisualActionTarget.OPEN_LATEST_UNACTIVATED ->
+          provisional.currentView == TicketVisualActionView.LATEST_UNACTIVATED
+        TicketVisualActionTarget.PROVE_CURRENT -> readOnlyCleanupCheckpointRecovery &&
+          provisional.currentView in setOf(
+            TicketVisualActionView.ACTIVATED_CURRENT,
+            TicketVisualActionView.LATEST_UNACTIVATED
+          )
+        else -> false
+      }
     val recoveredControlCodeCleanupCommitted = if (!recoveredControlCodeSurface) {
       true
-    } else if (successfulProofCurrent &&
+    } else if (successfulProofCurrent && cleanupRecoveryTailCurrent &&
       ticketControlCodeCleanupMayCommitAfterPanelFinalization(
         phoneSurfaceCleaned = true,
         finalization = completedLease
@@ -3118,7 +3205,8 @@ class TicketStreamService : Service() {
       ok = terminalOk
     )
     val deferSuccessfulMutationTerminal = snapshot.ok &&
-      request.target != TicketVisualActionTarget.PROVE_CURRENT
+      (request.target != TicketVisualActionTarget.PROVE_CURRENT ||
+        ticketVisualActionCaptureLeaseActive)
     if (deferSuccessfulMutationTerminal) {
       synchronized(ticketActionV3Lock) {
         deferredTicketVisualTerminalActionId = request.actionId
@@ -7842,7 +7930,8 @@ class TicketStreamService : Service() {
    */
   private suspend fun verifyFreshTicketDetailVisualProof(
     reason: String,
-    timeoutMillis: Long = TICKET_DETAIL_VISUAL_PROOF_TIMEOUT_MILLIS
+    timeoutMillis: Long = TICKET_DETAIL_VISUAL_PROOF_TIMEOUT_MILLIS,
+    probeWaitMillis: Long = CONTROL_CODE_VISUAL_STATE_PROBE_WAIT_MILLIS
   ): Boolean {
     val startedAtMillis = SystemClock.elapsedRealtime()
     val deadlineMillis = startedAtMillis + timeoutMillis.coerceAtLeast(1L)
@@ -7867,7 +7956,7 @@ class TicketStreamService : Service() {
       val visualProbe = waitForFreshControlCodeVisualProbe(
         visualProbeStartedAtMillis = probeStartedAtMillis,
         expectedProbeId = probeId,
-        timeoutMillis = minOf(CONTROL_CODE_VISUAL_STATE_PROBE_WAIT_MILLIS, remainingMillis)
+        timeoutMillis = minOf(probeWaitMillis.coerceAtLeast(1L), remainingMillis)
       )
       lastResult = visualProbe?.result ?: TicketControlCodeVisualClassifier.UNKNOWN
       if (proof.observe(lastResult)) {

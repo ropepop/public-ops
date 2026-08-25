@@ -174,6 +174,55 @@ class TicketControlCodeVisualSignatureProofTest {
   }
 
   @Test
+  fun staleCheckpointRecoveryRequiresACompletePixelOnlyRawDetail() {
+    val anchor = "d_1111111111111111aaaaaaaaaaaa"
+    val control = TicketVisualProbeBounds(4, 5, 12, 13)
+    val slider = TicketVisualProbeBounds(3, 15, 16, 18)
+    fun observation(
+      state: TicketVisualPhoneState,
+      currentAnchor: String = anchor,
+      controlBounds: TicketVisualProbeBounds? = control,
+      sliderBounds: TicketVisualProbeBounds? = when (state) {
+        TicketVisualPhoneState.UNACTIVATED_DETAIL -> slider
+        else -> null
+      }
+    ) = TicketVisualActionObservation(
+      probeId = 9L,
+      state = state,
+      currentAnchor = currentAnchor,
+      sliderBounds = sliderBounds,
+      controlCodeBounds = controlBounds,
+      atMillis = 9L
+    )
+
+    assertNull(ticketControlCodeFreshRawDetailMismatch(
+      observation(TicketVisualPhoneState.ACTIVATED_DETAIL)
+    ))
+    assertNull(ticketControlCodeFreshRawDetailMismatch(
+      observation(TicketVisualPhoneState.UNACTIVATED_DETAIL)
+    ))
+    assertEquals("observation_missing", ticketControlCodeFreshRawDetailMismatch(null))
+    assertEquals("detail_state_unproved", ticketControlCodeFreshRawDetailMismatch(
+      observation(TicketVisualPhoneState.TICKET_LIST)
+    ))
+    assertEquals("detail_state_unproved", ticketControlCodeFreshRawDetailMismatch(
+      observation(TicketVisualPhoneState.UNKNOWN)
+    ))
+    assertEquals("static_anchor_invalid", ticketControlCodeFreshRawDetailMismatch(
+      observation(TicketVisualPhoneState.ACTIVATED_DETAIL, currentAnchor = "")
+    ))
+    assertEquals("vivi_control_missing", ticketControlCodeFreshRawDetailMismatch(
+      observation(TicketVisualPhoneState.ACTIVATED_DETAIL, controlBounds = null)
+    ))
+    assertEquals("slider_missing", ticketControlCodeFreshRawDetailMismatch(
+      observation(TicketVisualPhoneState.UNACTIVATED_DETAIL, sliderBounds = null)
+    ))
+    assertEquals("slider_unexpected", ticketControlCodeFreshRawDetailMismatch(
+      observation(TicketVisualPhoneState.ACTIVATED_DETAIL, sliderBounds = slider)
+    ))
+  }
+
+  @Test
   fun restoredCleanupCheckpointCannotUseGenericCleanupWithoutVolatileIdentity() {
     assertTrue(ticketControlCodeCleanupRequiresVisualReopen(
       cleanupRequired = true,

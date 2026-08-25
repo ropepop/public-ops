@@ -134,6 +134,58 @@ class TicketStreamServiceSourceTest {
   }
 
   @Test
+  fun staleControlCleanupCheckpointUsesAProtectedFreshPixelOnlyProveCurrentRecovery() {
+    val dispatch = body(
+      service,
+      "private fun handleTicketVisualActionV3",
+      "private suspend fun runReadOnlyTicketVisualProofV3"
+    )
+    val proof = body(
+      service,
+      "private suspend fun runReadOnlyTicketVisualProofV3",
+      "private suspend fun runTicketVisualActionV3"
+    )
+    val wrapper = body(
+      service,
+      "private suspend fun runTicketVisualActionV3(",
+      "private suspend fun runTicketVisualActionV3WithCaptureLease"
+    )
+    val terminal = body(
+      service,
+      "private fun ticketVisualActionTerminal",
+      "private fun persistTicketVisualTerminalSnapshot"
+    )
+
+    assertTrue(dispatch.contains("cleanupCheckpointRecoveryProof"))
+    assertTrue(dispatch.contains("controlCodeSignatureCleanupRequired"))
+    assertTrue(dispatch.contains("!ticketActionV3CleanupCheckpointRecoveryActive"))
+    assertTrue(dispatch.contains("cleanupCheckpointRecoveryProof\n      ) {\n        ticketActionV3MutationGeneration += 1L"))
+    assertTrue(dispatch.contains("controlCodePhoneMutationLane.withOwnership"))
+    assertTrue(dispatch.contains("readOnlyCleanupCheckpointRecovery = cleanupCheckpointRecoveryProof"))
+    assertTrue(wrapper.contains("readOnlyCleanupCheckpointPendingInsideLane"))
+    assertTrue(wrapper.contains("recoveringControlCodeCheckpointAtStart"))
+    assertTrue(wrapper.contains("runReadOnlyTicketVisualProofV3("))
+    assertTrue(wrapper.contains("requireFreshRawDetail = readOnlyCleanupCheckpointPendingInsideLane"))
+    assertTrue(proof.contains("verifyFreshTicketDetailVisualProof("))
+    assertTrue(proof.contains("probeWaitMillis = CONTROL_CODE_CLEAN_SURFACE_PROBE_WAIT_MILLIS"))
+    assertTrue(proof.contains("ticketControlCodeFreshRawDetailMismatch(current)"))
+    assertTrue(proof.contains("capture_generation_changed"))
+    assertTrue(proof.contains("currentOnly = true"))
+    assertFalse(proof.contains("TicketViviPageEnforcer"))
+    assertFalse(proof.contains("dumpViviHierarchy"))
+    assertFalse(proof.contains("launchViviForWake"))
+    assertFalse(proof.contains("tapTicketVisualProbeBounds"))
+    assertTrue(wrapper.contains("ticketVisualSuccessProofCurrentAfterPanelFinalization("))
+    assertTrue(wrapper.contains("!controlCodeRequestActive()"))
+    assertTrue(wrapper.contains("pendingControlCodeBrowserCaptureRequestId == null"))
+    assertTrue(wrapper.contains("activeControlCodeKeyboardClamp == null"))
+    assertTrue(wrapper.contains("activeTicketActionPanelDarkLease == null"))
+    assertTrue(wrapper.indexOf("panelLease.releaseAfterFinalConvergence") <
+      wrapper.indexOf("commitControlCodeCleanStateAfterPanelFinalization"))
+    assertTrue(terminal.contains("ticketVisualActionCaptureLeaseActive"))
+  }
+
+  @Test
   fun v3ActionClampCoversExecutionAndCleansUpOnEveryExit() {
     val wrapper = body(
       service,
@@ -376,7 +428,8 @@ class TicketStreamServiceSourceTest {
       "private fun persistTicketVisualTerminalSnapshot"
     )
     assertTrue(terminal.contains("deferSuccessfulMutationTerminal"))
-    assertTrue(terminal.contains("request.target != TicketVisualActionTarget.PROVE_CURRENT"))
+    assertTrue(terminal.contains("request.target != TicketVisualActionTarget.PROVE_CURRENT ||"))
+    assertTrue(terminal.contains("ticketVisualActionCaptureLeaseActive"))
   }
 
   @Test

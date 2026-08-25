@@ -13,6 +13,33 @@ internal enum class TicketControlCodeVisualResultMode {
 internal fun ticketControlCodeDetailAnchorIsValid(anchor: String): Boolean =
   anchor.matches(Regex("d_[0-9a-f]{28}"))
 
+/**
+ * Proves that a fresh current-view observation is an ordinary ViVi Aztec detail, rather than a
+ * generated control-code result, popup, list, or transition frame. This deliberately consumes
+ * only the rooted pixel classifier's typed state and geometry.
+ */
+internal fun ticketControlCodeFreshRawDetailMismatch(
+  observation: TicketVisualActionObservation?
+): String? {
+  if (observation == null) return "observation_missing"
+  if (observation.state !in setOf(
+      TicketVisualPhoneState.ACTIVATED_DETAIL,
+      TicketVisualPhoneState.UNACTIVATED_DETAIL
+    )
+  ) return "detail_state_unproved"
+  if (!ticketControlCodeDetailAnchorIsValid(observation.currentAnchor)) {
+    return "static_anchor_invalid"
+  }
+  if (observation.controlCodeBounds == null) return "vivi_control_missing"
+  if (observation.state == TicketVisualPhoneState.UNACTIVATED_DETAIL &&
+    observation.sliderBounds == null
+  ) return "slider_missing"
+  if (observation.state == TicketVisualPhoneState.ACTIVATED_DETAIL &&
+    observation.sliderBounds != null
+  ) return "slider_unexpected"
+  return null
+}
+
 internal fun ticketControlCodeRestoredOriginalDetailMismatch(
   observation: TicketVisualActionObservation?,
   expectedAnchor: String,
@@ -28,15 +55,7 @@ internal fun ticketControlCodeRestoredOriginalDetailMismatch(
   // The proven strip X only closes an inline result; it cannot navigate to another ticket.
   // The ordinary Aztec rotates independently, so cleanup uses continuity of that one tap plus
   // a valid, two-frame-stable static anchor rather than equality with the pre-submit hash.
-  if (!ticketControlCodeDetailAnchorIsValid(observation.currentAnchor)) return "static_anchor_invalid"
-  if (observation.controlCodeBounds == null) return "vivi_control_missing"
-  if (expectedState == TicketVisualPhoneState.UNACTIVATED_DETAIL && observation.sliderBounds == null) {
-    return "slider_missing"
-  }
-  if (expectedState == TicketVisualPhoneState.ACTIVATED_DETAIL && observation.sliderBounds != null) {
-    return "slider_unexpected"
-  }
-  return null
+  return ticketControlCodeFreshRawDetailMismatch(observation)
 }
 
 internal fun ticketControlCodeRestoredOriginalDetail(
