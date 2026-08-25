@@ -2411,6 +2411,13 @@ class TicketStreamServiceSourceTest {
     assertFalse(clean.contains("baselineSignatureMatches"))
     assertFalse(clean.contains("signatureStillGenerated"))
     assertFalse(clean.contains("activeControlCodeRawVisualSignature"))
+    assertTrue(clean.contains("CONTROL_CODE_CLEAN_SURFACE_PROBE_WAIT_MILLIS"))
+    assertTrue(clean.contains("minOf(CONTROL_CODE_CLEAN_SURFACE_PROBE_WAIT_MILLIS, remainingMillis)"))
+    assertFalse(clean.contains("minOf(CONTROL_CODE_VISUAL_STATE_PROBE_WAIT_MILLIS, remainingMillis)"))
+    assertTrue(service.contains("CONTROL_CODE_CLEAN_SURFACE_PROBE_WAIT_MILLIS = 700L"))
+    assertTrue(service.contains("CONTROL_CODE_FAST_CLEANUP_VERIFY_TIMEOUT_MILLIS = 3_200L"))
+    assertTrue(clean.contains("TicketControlCodeCleanupVisualProof(CONTROL_CODE_FAST_CLEANUP_RAW_VISUAL_PROOF_COUNT)"))
+    assertTrue(service.contains("CONTROL_CODE_FAST_CLEANUP_RAW_VISUAL_PROOF_COUNT = 2"))
     assertFalse(finish.contains("control_code_same_detail_noop"))
     assertFalse(finish.contains("same_detail_h264_verified"))
     assertTrue(finish.contains("ticketControlCodeRestoredOriginalDetailMismatch("))
@@ -2561,8 +2568,9 @@ class TicketStreamServiceSourceTest {
   }
 
   @Test
-  fun fastCleanupProofBudgetStaysBelowTwoSeconds() {
-    assertTrue(service.contains("CONTROL_CODE_FAST_CLEANUP_VERIFY_TIMEOUT_MILLIS = 1_400L"))
+  fun fastCleanupProofBudgetStaysBoundedWhileAllowingMultiFrameProbeReplies() {
+    assertTrue(service.contains("CONTROL_CODE_CLEAN_SURFACE_PROBE_WAIT_MILLIS = 700L"))
+    assertTrue(service.contains("CONTROL_CODE_FAST_CLEANUP_VERIFY_TIMEOUT_MILLIS = 3_200L"))
     assertTrue(service.contains("CONTROL_CODE_FAST_CLEANUP_POLL_MILLIS = 75L"))
     assertTrue(service.contains("CONTROL_CODE_FAST_CLEANUP_VISUAL_SAMPLE_GAP_MILLIS = 200L"))
     assertTrue(service.contains("CONTROL_CODE_FAST_CLEANUP_RAW_VISUAL_PROOF_COUNT = 2"))

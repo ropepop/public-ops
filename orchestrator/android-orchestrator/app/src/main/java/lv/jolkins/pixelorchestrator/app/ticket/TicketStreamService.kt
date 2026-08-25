@@ -12359,7 +12359,7 @@ class TicketStreamService : Service() {
       val visualProbe = waitForFreshControlCodeVisualProbe(
         visualProbeStartedAtMillis = visualProbeStartedAtMillis,
         expectedProbeId = visualProbeId,
-        timeoutMillis = minOf(CONTROL_CODE_VISUAL_STATE_PROBE_WAIT_MILLIS, remainingMillis)
+        timeoutMillis = minOf(CONTROL_CODE_CLEAN_SURFACE_PROBE_WAIT_MILLIS, remainingMillis)
       )
       if (visualProbe == null) {
         recordTicketEvent(
@@ -14390,7 +14390,12 @@ class TicketStreamService : Service() {
     private const val SNAP_TARGET_CONTROL_CODE_BUTTON = "control_code_button"
     private val CONTROL_CODE_REQUEST_DIGITS_REGEX = Regex("""^[0-9]{2,8}$""")
     private const val CONTROL_CODE_SOFT_CHECK_TIMEOUT_MILLIS = 10_000L
-    private const val CONTROL_CODE_FAST_CLEANUP_VERIFY_TIMEOUT_MILLIS = 1_400L
+    // Cleanup probes share the rooted capture helper with the live stream. Keep each exact probe
+    // id outstanding across multiple 5 FPS frame opportunities so a healthy delayed reply is not
+    // discarded and replaced. The proof still requires two distinct consecutive RAW_TICKET
+    // samples; this only enlarges the bounded transport window used to receive them.
+    private const val CONTROL_CODE_CLEAN_SURFACE_PROBE_WAIT_MILLIS = 700L
+    private const val CONTROL_CODE_FAST_CLEANUP_VERIFY_TIMEOUT_MILLIS = 3_200L
   private const val CONTROL_CODE_FAST_CLEANUP_POLL_MILLIS = 75L
   private const val CONTROL_CODE_FAST_CLEANUP_RAW_VISUAL_PROOF_COUNT = 2
     private const val CONTROL_CODE_FAST_CLEANUP_VISUAL_SAMPLE_GAP_MILLIS = 200L
