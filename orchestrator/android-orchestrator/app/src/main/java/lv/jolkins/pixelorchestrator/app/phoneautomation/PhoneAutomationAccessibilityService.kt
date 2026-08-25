@@ -82,6 +82,7 @@ class PhoneAutomationAccessibilityService : AccessibilityService(), PhoneAutomat
 
   private lateinit var windowManager: WindowManager
   private var blackoutOverlayView: View? = null
+  private var panelSleepBrightnessShieldView: View? = null
   private var blackoutOverlayActivePointerCount = 0
   private var viviControlCodePreviousKeyboardShowMode: Int? = null
   private var viviControlCodeKeyboardExpectedPackageName: String? = null
@@ -126,6 +127,7 @@ class PhoneAutomationAccessibilityService : AccessibilityService(), PhoneAutomat
 
   override fun onUnbind(intent: android.content.Intent?): Boolean {
     syncBlackoutOverlayVisibility(false)
+    syncPanelSleepBrightnessShieldVisibility(false)
     ticketSliderDispatchGeneration += 1L
     ticketSliderStroke = null
     if (Looper.myLooper() == Looper.getMainLooper()) {
@@ -138,6 +140,20 @@ class PhoneAutomationAccessibilityService : AccessibilityService(), PhoneAutomat
   override suspend fun setBlackoutOverlayVisible(visible: Boolean): Boolean {
     return withContext(Dispatchers.Main.immediate) {
       setBlackoutOverlayVisibleOnMainThread(visible)
+    }
+  }
+
+  override suspend fun setPanelSleepBrightnessShieldVisible(visible: Boolean): Boolean {
+    return withContext(Dispatchers.Main.immediate) {
+      setPanelSleepBrightnessShieldVisibleOnMainThread(visible)
+    }
+  }
+
+  override fun syncPanelSleepBrightnessShieldVisibility(visible: Boolean): Boolean {
+    return if (Looper.myLooper() == Looper.getMainLooper()) {
+      setPanelSleepBrightnessShieldVisibleOnMainThread(visible)
+    } else {
+      false
     }
   }
 
@@ -910,6 +926,58 @@ class PhoneAutomationAccessibilityService : AccessibilityService(), PhoneAutomat
     }
   }
 
+  private fun setPanelSleepBrightnessShieldVisibleOnMainThread(visible: Boolean): Boolean {
+    return if (visible) {
+      showPanelSleepBrightnessShield()
+    } else {
+      hidePanelSleepBrightnessShield()
+    }
+  }
+
+  private fun showPanelSleepBrightnessShield(): Boolean {
+    if (panelSleepBrightnessShieldView != null) return true
+    val shield = View(this).apply {
+      setBackgroundColor(Color.TRANSPARENT)
+      isClickable = false
+      importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+    val layoutParams = WindowManager.LayoutParams(
+      WindowManager.LayoutParams.MATCH_PARENT,
+      WindowManager.LayoutParams.MATCH_PARENT,
+      WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+      WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+        WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+        WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+      PixelFormat.TRANSLUCENT
+    ).apply {
+      gravity = Gravity.TOP or Gravity.START
+      // The surface itself is fully transparent, so this non-zero window alpha changes no pixels.
+      // It does keep WindowManager from transiently dropping the zero-brightness override while a
+      // short-lived hardware keyboard changes the display configuration under ViVi.
+      alpha = PANEL_SLEEP_BRIGHTNESS_SHIELD_WINDOW_ALPHA
+      screenBrightness = 0f
+      title = PANEL_SLEEP_BRIGHTNESS_SHIELD_WINDOW_TITLE
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+      }
+    }
+    return runCatching {
+      windowManager.addView(shield, layoutParams)
+      panelSleepBrightnessShieldView = shield
+      true
+    }.getOrElse { false }
+  }
+
+  private fun hidePanelSleepBrightnessShield(): Boolean {
+    val shield = panelSleepBrightnessShieldView ?: return true
+    return runCatching {
+      windowManager.removeViewImmediate(shield)
+      panelSleepBrightnessShieldView = null
+      true
+    }.getOrElse { false }
+  }
+
   private fun showBlackoutOverlay(): Boolean {
     if (blackoutOverlayView != null) {
       return true
@@ -1000,5 +1068,8 @@ class PhoneAutomationAccessibilityService : AccessibilityService(), PhoneAutomat
     private const val TICKET_SLIDER_DIAGNOSTIC_TAG = "PixelTicketSlider"
     private const val OVERLAY_WAKE_REFRESH_MILLIS = 250L
     private const val TICKET_SLIDER_CONTINUATION_HANDOFF_GRACE_MILLIS = 80L
+    private const val PANEL_SLEEP_BRIGHTNESS_SHIELD_WINDOW_ALPHA = 0.001f
+    private const val PANEL_SLEEP_BRIGHTNESS_SHIELD_WINDOW_TITLE =
+      "PixelPanelSleepAccessibilityBrightnessShield"
   }
 }

@@ -279,6 +279,27 @@ class PhoneAutomationBridgeTest {
   }
 
   @Test
+  fun panelSleepBrightnessShieldRequestSurvivesAccessibilityReconnect() = runTest {
+    PhoneAutomationServiceBridge.resetForTests()
+
+    assertFalse(PhoneAutomationServiceBridge.setPanelSleepBrightnessShieldVisible(true))
+
+    val firstHost = FakeAccessibilityHost()
+    PhoneAutomationServiceBridge.bindAccessibilityService(firstHost)
+    assertEquals(listOf(true), firstHost.syncedPanelSleepBrightnessShieldVisibility)
+    assertTrue(PhoneAutomationServiceBridge.setPanelSleepBrightnessShieldVisible(true))
+    assertEquals(listOf(true), firstHost.requestedPanelSleepBrightnessShieldVisibility)
+
+    PhoneAutomationServiceBridge.unbindAccessibilityService(firstHost)
+
+    val secondHost = FakeAccessibilityHost()
+    PhoneAutomationServiceBridge.bindAccessibilityService(secondHost)
+    assertEquals(listOf(true), secondHost.syncedPanelSleepBrightnessShieldVisibility)
+    assertTrue(PhoneAutomationServiceBridge.setPanelSleepBrightnessShieldVisible(false))
+    assertEquals(listOf(false), secondHost.requestedPanelSleepBrightnessShieldVisibility)
+  }
+
+  @Test
   fun blackoutSuppressionHidesOverlayAndIgnoresShowRequests() = runTest {
     PhoneAutomationServiceBridge.resetForTests()
     val host = FakeAccessibilityHost()
@@ -703,6 +724,8 @@ private data class RecordedTicketSliderFullStroke(
 private class FakeAccessibilityHost : PhoneAutomationAccessibilityHost {
   val syncedVisibility = mutableListOf<Boolean>()
   val requestedVisibility = mutableListOf<Boolean>()
+  val syncedPanelSleepBrightnessShieldVisibility = mutableListOf<Boolean>()
+  val requestedPanelSleepBrightnessShieldVisibility = mutableListOf<Boolean>()
   val selectorPresencePackages = mutableListOf<String>()
   var selectorPresence = false
   var visibleNodes: List<PhoneAutomationVisibleNode> = emptyList()
@@ -730,6 +753,16 @@ private class FakeAccessibilityHost : PhoneAutomationAccessibilityHost {
 
   override suspend fun setBlackoutOverlayVisible(visible: Boolean): Boolean {
     requestedVisibility += visible
+    return true
+  }
+
+  override fun syncPanelSleepBrightnessShieldVisibility(visible: Boolean): Boolean {
+    syncedPanelSleepBrightnessShieldVisibility += visible
+    return true
+  }
+
+  override suspend fun setPanelSleepBrightnessShieldVisible(visible: Boolean): Boolean {
+    requestedPanelSleepBrightnessShieldVisibility += visible
     return true
   }
 

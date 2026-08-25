@@ -108,6 +108,15 @@ internal interface PhoneAutomationAccessibilityHost {
 
   suspend fun setBlackoutOverlayVisible(visible: Boolean): Boolean
 
+  /**
+   * A pixel-transparent, non-interactive accessibility window that keeps Android's window-level
+   * brightness authority at zero while panel sleep is active. This is deliberately independent of
+   * the touch-capturing blackout overlay so Ticket streaming can remain visible to the encoder.
+   */
+  fun syncPanelSleepBrightnessShieldVisibility(visible: Boolean): Boolean = !visible
+
+  suspend fun setPanelSleepBrightnessShieldVisible(visible: Boolean): Boolean = !visible
+
   suspend fun clickFirstMatching(
     expectedPackageName: String,
     selectors: List<PhoneAutomationSelector>,
@@ -209,6 +218,7 @@ object PhoneAutomationServiceBridge {
   private val lastExpectedOrchestratorForegroundAtMillis = MutableStateFlow(0L)
   private val blackoutOverlayRequested = MutableStateFlow(false)
   private val blackoutOverlaySuppressed = MutableStateFlow(false)
+  private val panelSleepBrightnessShieldRequested = MutableStateFlow(false)
   private val remoteScreenBrightnessState = MutableStateFlow<ScreenBrightnessState?>(null)
   private val nonTouchInputSuppressedUntilUptimeMillis = MutableStateFlow(0L)
   private val rootPhysicalTouchState = MutableStateFlow(PhoneAutomationRootPhysicalTouchState())
@@ -235,6 +245,7 @@ object PhoneAutomationServiceBridge {
   internal fun bindAccessibilityService(service: PhoneAutomationAccessibilityHost) {
     accessibilityService.value = service
     service.syncBlackoutOverlayVisibility(blackoutOverlayRequested.value && !blackoutOverlaySuppressed.value)
+    service.syncPanelSleepBrightnessShieldVisibility(panelSleepBrightnessShieldRequested.value)
   }
 
   internal fun unbindAccessibilityService(service: PhoneAutomationAccessibilityHost) {
@@ -431,6 +442,12 @@ object PhoneAutomationServiceBridge {
     }
     val service = accessibilityService.value ?: return true
     return service.setBlackoutOverlayVisible(visible)
+  }
+
+  suspend fun setPanelSleepBrightnessShieldVisible(visible: Boolean): Boolean {
+    panelSleepBrightnessShieldRequested.value = visible
+    val service = accessibilityService.value ?: return !visible
+    return service.setPanelSleepBrightnessShieldVisible(visible)
   }
 
   suspend fun awaitAccessibilityConnection(timeoutMillis: Long): Boolean {
@@ -752,6 +769,7 @@ object PhoneAutomationServiceBridge {
     lastExpectedOrchestratorForegroundAtMillis.value = 0L
     blackoutOverlayRequested.value = false
     blackoutOverlaySuppressed.value = false
+    panelSleepBrightnessShieldRequested.value = false
     remoteScreenBrightnessState.value = null
     nonTouchInputSuppressedUntilUptimeMillis.value = 0L
     rootPhysicalTouchState.value = PhoneAutomationRootPhysicalTouchState()
