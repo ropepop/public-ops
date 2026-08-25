@@ -70,8 +70,8 @@ sealed interface PhoneAutomationBlackoutOverlayEvent {
   ) : PhoneAutomationBlackoutOverlayEvent
 }
 
-enum class TicketSliderGestureStartResult {
-  ACCEPTED,
+enum class TicketSliderGestureDispatchResult {
+  COMPLETED,
   REJECTED,
   UNKNOWN
 }
@@ -131,7 +131,7 @@ internal interface PhoneAutomationAccessibilityHost {
 
   /**
    * Returns only the small set of ViVi registration semantic nodes needed by
-   * the ticket reset/slider fast path.  This deliberately does not walk the
+   * the visual registration readiness path. This deliberately does not walk the
    * entire accessibility tree.
    */
   suspend fun snapshotTicketRegistrationNodes(
@@ -178,34 +178,14 @@ internal interface PhoneAutomationAccessibilityHost {
     timeoutMillis: Long
   ): Boolean
 
-  suspend fun startTicketSliderGesture(
-    startX: Int,
-    startY: Int,
-    timeoutMillis: Long
-  ): Boolean = false
-
-  suspend fun continueTicketSliderGesture(
-    endX: Int,
-    endY: Int,
-    durationMillis: Long,
-    timeoutMillis: Long
-  ): Boolean = false
-
-  suspend fun endTicketSliderGesture(
-    endX: Int,
-    endY: Int,
-    durationMillis: Long,
-    timeoutMillis: Long
-  ): Boolean = false
-
-  suspend fun retryTicketSliderFullStroke(
+  suspend fun performTicketSliderFullStroke(
     startX: Int,
     startY: Int,
     endX: Int,
     endY: Int,
     durationMillis: Long,
     timeoutMillis: Long
-  ): Boolean = false
+  ): TicketSliderGestureDispatchResult = TicketSliderGestureDispatchResult.REJECTED
 
   suspend fun performBack(): Boolean
 }
@@ -638,59 +618,18 @@ object PhoneAutomationServiceBridge {
     } ?: false
   }
 
-  suspend fun startTicketSliderGesture(
-    startX: Int,
-    startY: Int,
-    timeoutMillis: Long
-  ): TicketSliderGestureStartResult {
-    val service = accessibilityService.value ?: return TicketSliderGestureStartResult.REJECTED
-    val accepted = withTimeoutOrNull(timeoutMillis.accessibilityCallTimeoutMillis()) {
-      service.startTicketSliderGesture(startX, startY, timeoutMillis)
-    }
-    return when (accepted) {
-      true -> TicketSliderGestureStartResult.ACCEPTED
-      false -> TicketSliderGestureStartResult.REJECTED
-      null -> TicketSliderGestureStartResult.UNKNOWN
-    }
-  }
-
-  suspend fun continueTicketSliderGesture(
-    endX: Int,
-    endY: Int,
-    durationMillis: Long,
-    timeoutMillis: Long
-  ): Boolean {
-    val service = accessibilityService.value ?: return false
-    return withTimeoutOrNull(timeoutMillis.accessibilityCallTimeoutMillis()) {
-      service.continueTicketSliderGesture(endX, endY, durationMillis, timeoutMillis)
-    } ?: false
-  }
-
-  suspend fun endTicketSliderGesture(
-    endX: Int,
-    endY: Int,
-    durationMillis: Long,
-    timeoutMillis: Long
-  ): Boolean {
-    val service = accessibilityService.value ?: return false
-    // V3 registration is one held gesture. Every terminal outcome is reconciled visually by the
-    // caller and must never receive an automatic second full-track stroke here.
-    return withTimeoutOrNull(timeoutMillis.accessibilityCallTimeoutMillis()) {
-      service.endTicketSliderGesture(endX, endY, durationMillis, timeoutMillis)
-    } ?: false
-  }
-
-  suspend fun retryTicketSliderFullStroke(
+  suspend fun performTicketSliderFullStroke(
     startX: Int,
     startY: Int,
     endX: Int,
     endY: Int,
     durationMillis: Long,
     timeoutMillis: Long
-  ): Boolean {
-    val service = accessibilityService.value ?: return false
+  ): TicketSliderGestureDispatchResult {
+    val service = accessibilityService.value
+      ?: return TicketSliderGestureDispatchResult.REJECTED
     return withTimeoutOrNull(timeoutMillis.accessibilityCallTimeoutMillis()) {
-      service.retryTicketSliderFullStroke(
+      service.performTicketSliderFullStroke(
         startX,
         startY,
         endX,
@@ -698,7 +637,7 @@ object PhoneAutomationServiceBridge {
         durationMillis,
         timeoutMillis
       )
-    } ?: false
+    } ?: TicketSliderGestureDispatchResult.UNKNOWN
   }
 
   suspend fun performBack(): Boolean {

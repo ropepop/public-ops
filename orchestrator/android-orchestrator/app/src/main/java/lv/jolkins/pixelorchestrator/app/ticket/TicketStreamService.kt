@@ -48,7 +48,7 @@ import lv.jolkins.pixelorchestrator.app.MainActivity
 import lv.jolkins.pixelorchestrator.app.SupervisorService
 import lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationPreferencesStore
 import lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationServiceBridge
-import lv.jolkins.pixelorchestrator.app.phoneautomation.TicketSliderGestureStartResult
+import lv.jolkins.pixelorchestrator.app.phoneautomation.TicketSliderGestureDispatchResult
 import lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationVisibleNode
 import lv.jolkins.pixelorchestrator.app.phoneautomation.PhonePortraitLock
 import lv.jolkins.pixelorchestrator.app.phoneautomation.ScreenBrightnessControl
@@ -204,23 +204,6 @@ class TicketStreamService : Service() {
     val action: TicketViviPageAction?,
     val closeSucceeded: Boolean,
     val fallbackState: TicketViviRecoveryState? = null
-  )
-
-  private data class ActiveTicketSliderGesture(
-    val activationCommandId: String = "",
-    val interactionRevision: String,
-    val controlId: String,
-    val activationAttemptId: String = "",
-    val bounds: TicketViviGraphicBounds,
-    var lastAppliedSequence: Long = 0L,
-    var lastAppliedProgress: Int = 0,
-    var completing: Boolean = false
-  )
-
-  private data class PendingTicketSliderApplication(
-    val interactionRevision: String,
-    val controlId: String,
-    val application: TicketSliderApplicationResult
   )
 
   /**
@@ -491,18 +474,12 @@ class TicketStreamService : Service() {
   private val sessionMutex = Mutex()
 
   private val controlCodePhoneMutationLane = ControlCodePhoneMutationLane()
-  private val ticketSliderStateLock = Any()
-  @Volatile private var activeTicketSliderGesture: ActiveTicketSliderGesture? = null
-  @Volatile private var pendingTicketSliderApplication: PendingTicketSliderApplication? = null
   @Volatile private var lastTicketRegistrationProof: TicketRegistrationProof? = null
   @Volatile private var currentTicketRegistrationProof: TicketRegistrationProof? = null
-  @Volatile private var lastUnactivatedProofRefreshAttemptAtMillis: Long = 0L
-  @Volatile private var ticketSliderBurstActive: Boolean = false
   @Volatile private var ticketVisualActionCaptureLeaseActive: Boolean = false
   @Volatile private var ticketActionPanelDarkLeaseSnapshot = TicketActionPanelDarkLeaseSnapshot()
   private val ticketActionPanelDarkLeaseFailures = AtomicLong(0L)
   @Volatile private var activeTicketActionPanelDarkLease: TicketActionPanelDarkLease? = null
-  private val instantSliderApplicationResults = linkedMapOf<String, TicketSliderApplicationResult>()
   private val controlCodeBrowserCaptureLock = Object()
   private val running = AtomicBoolean(false)
   private val pendingRootHardwareH264KeyFrame = TicketPendingKeyFrameRequest()
@@ -678,29 +655,6 @@ class TicketStreamService : Service() {
   @Volatile private var lastControlCodeCommandOwner: String? = null
   @Volatile private var lastControlCodeCommandApp: String? = null
   @Volatile private var lastControlCodeCommandFlow: String? = null
-  @Volatile private var latestTicketReselectStatus: String = "idle"
-  @Volatile private var latestTicketReselectReason: String = ""
-  @Volatile private var latestTicketReselectCommandId: String = ""
-  @Volatile private var latestTicketReselectPhase: String = "idle"
-  @Volatile private var latestTicketReselectStartedAtMillis: Long = 0L
-  @Volatile private var latestTicketReselectTicketDetailAtMillis: Long = 0L
-  @Volatile private var latestTicketReselectCompletedAtMillis: Long = 0L
-  @Volatile private var latestTicketReselectFreshFrameAtMillis: Long = 0L
-  @Volatile private var latestTicketReselectProofSource: String = ""
-  @Volatile private var latestTicketReselectProofHoldUntilMillis: Long = 0L
-  @Volatile private var latestTicketReselectLastProofNudgeAtMillis: Long = 0L
-  @Volatile private var latestTicketReselectRequireUnactivatedRegistration: Boolean = false
-  @Volatile private var latestTicketReselectInteractionRevision: String = ""
-  // The recovery result already contains a fresh rooted hierarchy/slider proof. Keep that
-  // proof for the short stream-settle window instead of invalidating a successful reset merely
-  // because no later accessibility event refreshed the memory snapshot.
-  @Volatile private var latestTicketReselectFinalUnactivatedProved: Boolean = false
-  private val latestTicketReselectStateLock = Any()
-  private var latestTicketReselectLastDeferredKey: String = ""
-  @Volatile private var latestTicketReselectGeneration: Long = 0L
-  private var latestTicketReselectRecoveryJob: Job? = null
-  private var latestTicketReselectSettleJob: Job? = null
-  private var latestTicketReselectProofIdleStopJob: Job? = null
   private val ticketActionV3Lock = Any()
   @Volatile private var ticketActionV3Snapshot = TicketVisualActionSnapshot()
   @Volatile private var ticketActionV3Generation: Long = 0L
@@ -894,12 +848,6 @@ class TicketStreamService : Service() {
     ticketBrightnessGuardActive = false
     clientDisconnectStopJob?.cancel()
     clientDisconnectStopJob = null
-    latestTicketReselectRecoveryJob?.cancel()
-    latestTicketReselectRecoveryJob = null
-    latestTicketReselectSettleJob?.cancel()
-    latestTicketReselectSettleJob = null
-    latestTicketReselectProofIdleStopJob?.cancel()
-    latestTicketReselectProofIdleStopJob = null
     ticketSpacetimeWorker?.stop()
     ticketSpacetimeWorker = null
     rootH264BlankProbeJob?.cancel()
@@ -1449,60 +1397,6 @@ class TicketStreamService : Service() {
             )
           handleTicketVisualActionV3(command, request)
         }
-        "force_ticket_reselect" -> {
-          val activationExpiryReset = payload?.stringValue("flow") == "activation_expiry_reset"
-          forceLatestTicketReselect(
-            reason = reason.ifBlank { "admin_force_latest_ticket_reselect" },
-            commandId = command.id,
-            requireUnactivatedRegistration = activationExpiryReset,
-            interactionRevision = command.revision.takeIf { activationExpiryReset }.orEmpty(),
-            activationAttemptId = payload?.stringValue("activationAttemptId").orEmpty()
-          )
-        }
-        "reset_ticket_registration" -> {
-          val activationAttemptId = payload?.stringValue("activationAttemptId").orEmpty()
-          val activateAfterReset = payload?.booleanValue("activateAfterReset") == true
-          val checkpointRecovery = if (activateAfterReset) {
-            recoverTicketActivationCheckpointForReset(
-              commandId = command.id,
-              interactionRevision = command.revision,
-              activationAttemptId = activationAttemptId
-            )
-          } else {
-            null
-          }
-          checkpointRecovery ?: forceLatestTicketReselect(
-            reason = reason.ifBlank { "ticket_reset_registration" },
-            commandId = command.id,
-            requireUnactivatedRegistration = true,
-            interactionRevision = command.revision,
-            activateAfterReset = activateAfterReset,
-            activationControlId = payload?.stringValue("correlationId").orEmpty(),
-            activationAttemptId = activationAttemptId
-          )
-        }
-        "slider_control_start" -> {
-          val instantActivation = payload?.booleanValue("instantActivation") == true
-          if (instantActivation) {
-            handleInstantTicketSliderActivation(
-              commandId = command.id,
-              interactionRevision = payload?.stringValue("interactionRevision").orEmpty(),
-              controlId = payload?.stringValue("controlId").orEmpty(),
-              inputSequence = payload?.longValue("initialInputSequence") ?: 0L,
-              inputPhase = payload?.stringValue("initialInputPhase").orEmpty(),
-              initialProgress = payload?.longValue("initialProgress")?.toInt() ?: 0,
-              activationAttemptId = payload?.stringValue("activationAttemptId").orEmpty()
-            )
-          } else {
-            startTicketSliderInteraction(
-              interactionRevision = payload?.stringValue("interactionRevision").orEmpty(),
-              controlId = payload?.stringValue("controlId").orEmpty(),
-              initialProgress = payload?.longValue("initialProgress")?.toInt() ?: 0,
-              activationAttemptId = payload?.stringValue("activationAttemptId").orEmpty(),
-              activationCommandId = command.id
-            )
-          }
-        }
         "generate_control_code" -> {
           serviceScope.launch(start = CoroutineStart.UNDISPATCHED) {
             handleGenerateControlCode(
@@ -1749,9 +1643,7 @@ class TicketStreamService : Service() {
         }
       }
     } finally {
-      if (ticketActionV3Generation == generation &&
-        !controlCodeRequestActive() && !ticketSliderBurstActive
-      ) {
+      if (ticketActionV3Generation == generation && !controlCodeRequestActive()) {
         rootHardwareH264CaptureEngine.stopControlCodeRequestBurst(
           "ticket_action_v3_read_only_proof_released"
         )
@@ -1868,7 +1760,7 @@ class TicketStreamService : Service() {
           "ticket:ticket_action_panel_dark:${request.actionId.takeLast(24)}:released"
         )
         ticketVisualActionCaptureLeaseActive = false
-        if (!controlCodeRequestActive() && !ticketSliderBurstActive) {
+        if (!controlCodeRequestActive()) {
           rootHardwareH264CaptureEngine.stopControlCodeRequestBurst("ticket_action_v3_capture_lease_released")
         }
       }
@@ -1927,6 +1819,20 @@ class TicketStreamService : Service() {
     launchViviForWake("ticket_action_v3:${request.target.wireName}")
     ensureRootHardwareH264CaptureIfPossible()
     rootHardwareH264CaptureEngine.startControlCodeRequestBurst("ticket_action_v3_capture_lease")
+    if (request.target.activatesTicket) {
+      updateTicketVisualActionPhase(request, "preparing_registration_input")
+      if (!PhoneAutomationServiceBridge.awaitAccessibilityConnection(
+          TICKET_SLIDER_ACCESSIBILITY_RECONNECT_TIMEOUT_MILLIS
+        )
+      ) {
+        return ticketVisualActionTerminal(
+          request,
+          false,
+          "failed",
+          "ticket_action_accessibility_unavailable"
+        )
+      }
+    }
     val captureRecoveryBudget = TicketVisualCaptureRecoveryBudget()
     var observation = awaitStableTicketVisualActionObservation(
       "ticket_action_v3_initial",
@@ -2431,6 +2337,18 @@ class TicketStreamService : Service() {
     if (deviceBounds.width < 220 || deviceBounds.height < 20) {
       return ticketVisualActionTerminal(request, false, "failed", "ticket_action_slider_geometry_invalid", observation)
     }
+    // Accessibility must be ready before the final frame/geometry proof is bound. If it drops
+    // after the earlier bounded readiness wait, fail before dispatch rather than waiting here and
+    // letting the visual proof age underneath a reconnect.
+    if (!PhoneAutomationServiceBridge.isAccessibilityServiceConnected()) {
+      return ticketVisualActionTerminal(
+        request,
+        false,
+        "failed",
+        "ticket_action_accessibility_unavailable",
+        observation
+      )
+    }
     val preparedWatermark = preparedRegistrationProof?.let {
       it.streamEpoch to it.frameSequence
     }
@@ -2502,9 +2420,6 @@ class TicketStreamService : Service() {
         "ticket_action_activation_checkpoint_unproved",
         observation
       )
-    if (!PhoneAutomationServiceBridge.awaitAccessibilityConnection(TICKET_SLIDER_ACCESSIBILITY_RECONNECT_TIMEOUT_MILLIS)) {
-      return ticketVisualActionTerminal(request, false, "failed", "ticket_action_accessibility_unavailable", observation)
-    }
     if (!synchronized(encoderLock) {
         ticketVisualActionWatermarkCurrentLocked(registrationWatermark)
       }
@@ -2538,96 +2453,93 @@ class TicketStreamService : Service() {
     val contract = ticketSliderGestureContract(deviceBounds)
     val y = (deviceBounds.top + deviceBounds.bottom) / 2
     panelLease.markMutationMayHaveDispatched()
-    when (PhoneAutomationServiceBridge.startTicketSliderGesture(contract.startX, y, TICKET_SLIDER_GESTURE_TIMEOUT_MILLIS)) {
-      TicketSliderGestureStartResult.UNKNOWN -> {
-        return reconcileTicketRegistrationAfterUncertainDispatch(
-          command = command,
-          request = request,
-          checkpoint = dispatching,
-          interactionRevision = revision,
-          provenAnchor = provenObservation.currentAnchor,
-          reasonPrefix = "ticket_action_gesture_start_uncertain"
-        )
-      }
-      TicketSliderGestureStartResult.REJECTED -> {
-        ticketActivationCheckpointStore.recordNeedsAttention(dispatching)
-        return ticketVisualActionTerminal(request, false, "needs_attention", "ticket_action_gesture_start_rejected", observation)
-      }
-      TicketSliderGestureStartResult.ACCEPTED -> Unit
-    }
-    if (!panelLease.beforeMutationAllowed()) {
+    val gestureResult = PhoneAutomationServiceBridge.performTicketSliderFullStroke(
+      startX = contract.startX,
+      startY = y,
+      endX = contract.endX,
+      endY = y,
+      durationMillis = contract.durationMillis,
+      timeoutMillis = TICKET_SLIDER_GESTURE_TIMEOUT_MILLIS
+    )
+    // A root-confirmed finger can preempt while Android owns the uninterrupted 800 ms stroke.
+    // Reconcile the resulting screen once; never dispatch a completion segment or another stroke.
+    val postGestureLeaseReady = panelLease.beforeMutationAllowed()
+    val postGestureLease = panelLease.snapshot()
+    if (!postGestureLeaseReady || postGestureLease.physicalTouchPreempted) {
       return reconcileTicketRegistrationAfterUncertainDispatch(
         command = command,
         request = request,
         checkpoint = dispatching,
         interactionRevision = revision,
         provenAnchor = provenObservation.currentAnchor,
-        reasonPrefix = if (panelLease.snapshot().physicalTouchPreempted) {
+        reasonPrefix = if (postGestureLease.physicalTouchPreempted) {
           "ticket_action_physical_touch_preempted_after_dispatch"
         } else {
           "ticket_action_panel_dark_preempted_after_dispatch"
         }
       )
     }
-    val ended = PhoneAutomationServiceBridge.endTicketSliderGesture(
-      contract.endX,
-      y,
-      contract.durationMillis,
-      TICKET_SLIDER_GESTURE_TIMEOUT_MILLIS
-    )
-    // This is a read-only safety boundary. If a real finger arrived while Android owned either
-    // half of the held stroke, stop here and prove the resulting screen; never finish or replay
-    // another stroke on the user's behalf.
-    panelLease.beforeMutationAllowed()
-    if (panelLease.snapshot().physicalTouchPreempted) {
-      return reconcileTicketRegistrationAfterUncertainDispatch(
-        command = command,
-        request = request,
-        checkpoint = dispatching,
-        interactionRevision = revision,
-        provenAnchor = provenObservation.currentAnchor
-      )
+    when (gestureResult) {
+      TicketSliderGestureDispatchResult.UNKNOWN -> {
+        return reconcileTicketRegistrationAfterUncertainDispatch(
+          command = command,
+          request = request,
+          checkpoint = dispatching,
+          interactionRevision = revision,
+          provenAnchor = provenObservation.currentAnchor,
+          reasonPrefix = "ticket_action_gesture_completion_uncertain"
+        )
+      }
+      TicketSliderGestureDispatchResult.REJECTED -> {
+        ticketActivationCheckpointStore.recordNeedsAttention(dispatching)
+        return ticketVisualActionTerminal(
+          request,
+          false,
+          "needs_attention",
+          "ticket_action_gesture_rejected",
+          observation
+        )
+      }
+      TicketSliderGestureDispatchResult.COMPLETED -> Unit
     }
-    if (!ended) {
+    val postGestureObservation = awaitStableTicketVisualActionObservation(
+      "ticket_action_v3_activation_result",
+      TICKET_ACTION_V3_ACTIVATION_PROOF_TIMEOUT_MILLIS
+    )
+    val activationObservation = ticketVisualActivationObservationAfterCompletedGesture(
+      postGestureObservation,
+      provenObservation.currentAnchor
+    )
+    val postProofLeaseReady = panelLease.beforeMutationAllowed()
+    val postProofLease = panelLease.snapshot()
+    if (!postProofLeaseReady || postProofLease.physicalTouchPreempted) {
       return reconcileTicketRegistrationAfterUncertainDispatch(
         command = command,
         request = request,
         checkpoint = dispatching,
         interactionRevision = revision,
         provenAnchor = provenObservation.currentAnchor,
-        reasonPrefix = "ticket_action_gesture_completion_uncertain"
-      )
-    }
-    val activationObservation = awaitStableTicketVisualActionObservation(
-      "ticket_action_v3_activation_result",
-      TICKET_ACTION_V3_ACTIVATION_PROOF_TIMEOUT_MILLIS
-    )?.let { visual ->
-        if (provenObservation.currentAnchor.isNotBlank()) {
-          visual.copy(currentAnchor = provenObservation.currentAnchor)
+        reasonPrefix = if (postProofLease.physicalTouchPreempted) {
+          "ticket_action_physical_touch_preempted_after_dispatch"
         } else {
-          visual
+          "ticket_action_panel_dark_preempted_after_dispatch"
         }
-      }
-    panelLease.beforeMutationAllowed()
-    if (panelLease.snapshot().physicalTouchPreempted) {
-      return reconcileTicketRegistrationAfterUncertainDispatch(
-        command = command,
-        request = request,
-        checkpoint = dispatching,
-        interactionRevision = revision,
-        provenAnchor = provenObservation.currentAnchor
       )
     }
-    val activated = activationObservation
-      ?.takeIf { it.state == TicketVisualPhoneState.ACTIVATED_DETAIL }
-      ?: run {
+    val activated = activationObservation?.takeIf {
+      it.state == TicketVisualPhoneState.ACTIVATED_DETAIL
+    } ?: run {
         ticketActivationCheckpointStore.recordNeedsAttention(dispatching)
+        val reason = ticketVisualPostGestureFailureReason(
+          postGestureObservation,
+          provenObservation.currentAnchor
+        )
         return ticketVisualActionTerminal(
           request,
           false,
           "needs_attention",
-          "ticket_action_activation_visual_unproved",
-          activationObservation
+          reason,
+          postGestureObservation
         )
       }
     val activationRevision = ticketActivationRevision(command.id, revision, request.attemptId)
@@ -3237,97 +3149,6 @@ class TicketStreamService : Service() {
       .commit()
   }
 
-  internal fun ticketSpacetimeSliderActive(): Boolean {
-    return activeTicketSliderGesture != null
-  }
-
-  internal fun ticketSpacetimeSliderApplicationPending(): Boolean {
-    return synchronized(ticketSliderStateLock) {
-      pendingTicketSliderApplication != null
-    }
-  }
-
-  internal fun takeTicketRegistrationProof(): TicketRegistrationProof? {
-    val proof = lastTicketRegistrationProof
-    lastTicketRegistrationProof = null
-    return proof
-  }
-
-  /**
-   * Returns the durable terminal reset proof without consuming it. The Spacetime worker may need
-   * more than one publish attempt when the interaction row or network is briefly unavailable.
-   * Exact revision binding prevents an older successful reset from completing a newer command.
-   */
-  internal fun ticketRegistrationProofForRevision(
-    interactionRevision: String
-  ): TicketRegistrationProof? {
-    val cleanRevision = interactionRevision.trim()
-    if (cleanRevision.isBlank()) return null
-    return currentTicketRegistrationProof?.takeIf { it.interactionRevision == cleanRevision }
-  }
-
-  /**
-   * Re-proves the currently displayed unused ticket after the encoder has moved to a new
-   * stream epoch.  The browser deliberately rejects a proof from an older epoch, so the only
-   * safe recovery is to inspect the live ViVi surface again and bind fresh geometry to the
-   * current epoch/frame.  This method never reuses old geometry and never sends pixels off-phone.
-   */
-  internal suspend fun refreshUnactivatedTicketRegistrationProofForCurrentStream(
-    interactionRevision: String
-  ): Boolean {
-    val cleanRevision = interactionRevision.trim()
-    if (cleanRevision.isBlank()) return false
-    val nowMillis = SystemClock.elapsedRealtime()
-    if (nowMillis - lastUnactivatedProofRefreshAttemptAtMillis < 1_500L) return false
-    lastUnactivatedProofRefreshAttemptAtMillis = nowMillis
-    if (
-      !streamActive ||
-      activeCaptureMode != CAPTURE_MODE_ROOT_HARDWARE_H264 ||
-      !hardwareCaptureVerified ||
-      streamEpoch <= 0L ||
-      frameSequence <= 0L
-    ) {
-      return false
-    }
-    val observation = observeTicketDetailForWakeWithRoot(
-      reason = "stream_epoch_slider_proof_refresh",
-      wakeStartedAtMillis = nowMillis,
-      budgetMillis = 5_000L,
-      maxRecoveryActions = 0,
-      extendBudgetAfterRecoveryAction = false,
-      requireUnactivatedRegistration = true
-    )
-    val bounds = observation.finalSliderBounds ?: return false
-    val proofEpoch = streamEpoch
-    val proofSequence = frameSequence
-    if (proofEpoch <= 0L || proofSequence <= 0L) return false
-    rememberTicketRegistrationProof(
-      TicketRegistrationProof(
-        status = "unactivated_ready",
-        reason = "unactivated_registration_proved",
-        interactionRevision = cleanRevision,
-        streamEpoch = proofEpoch,
-        frameSequence = proofSequence,
-        phoneDisplayWidth = resources.displayMetrics.widthPixels,
-        phoneDisplayHeight = resources.displayMetrics.heightPixels,
-        provedAtUptimeMillis = SystemClock.elapsedRealtime(),
-        sliderLeft = bounds.left,
-        sliderTop = bounds.top,
-        sliderRight = bounds.right,
-        sliderBottom = bounds.bottom
-      )
-    )
-    recordTicketEvent(
-      "ticket_slider_proof_refreshed",
-      "reason=stream_epoch_changed epoch=$proofEpoch sequence=$proofSequence"
-    )
-    return true
-  }
-
-  internal fun ticketStreamEpoch(): Long = streamEpoch
-
-  internal fun ticketFrameSequence(): Long = frameSequence
-
   private fun rememberTicketRegistrationProof(proof: TicketRegistrationProof) {
     val retained = ticketRegistrationProofPreservingExactIdentity(
       currentTicketRegistrationProof,
@@ -3415,822 +3236,6 @@ class TicketStreamService : Service() {
     return ticketActivationCheckpointStore.clearIfMatches(commandId, activationAttemptId)
   }
 
-  private suspend fun recoverTicketActivationCheckpointForReset(
-    commandId: String,
-    interactionRevision: String,
-    activationAttemptId: String
-  ): TicketSpacetimeCommandResult? {
-    val checkpoint = ticketActivationCheckpoint(commandId, interactionRevision, activationAttemptId) ?: return null
-    if (checkpoint.stage == TicketActivationCheckpointStage.ACTIVATION_COMMITTED) {
-      return TicketSpacetimeCommandResult(
-        ok = true,
-        reason = "ticket_activation_checkpoint_committed",
-        streamState = ticketSpacetimeStreamState()
-      )
-    }
-    if (checkpoint.stage == TicketActivationCheckpointStage.ACTIVATION_PROVEN) {
-      return TicketSpacetimeCommandResult(
-        ok = true,
-        reason = "ticket_activation_checkpoint_proven",
-        streamState = ticketSpacetimeStreamState()
-      )
-    }
-    if (checkpoint.stage == TicketActivationCheckpointStage.NEEDS_ATTENTION) {
-      return TicketSpacetimeCommandResult(
-        ok = false,
-        reason = "ticket_activation_needs_attention",
-        streamState = ticketSpacetimeStreamState()
-      )
-    }
-    if (checkpoint.stage != TicketActivationCheckpointStage.ACTIVATION_DISPATCHING) return null
-    if (ticketSpacetimeSliderActive()) return null
-    val observation = observeRootViviStateForWake(
-      reason = "ticket_activation_checkpoint_recovery",
-      timeoutMillis = TICKET_WAKE_FAST_POST_LAUNCH_TIMEOUT_MILLIS
-    )
-    val hierarchy = observation.hierarchy.orEmpty()
-    val screen = if (
-      observation.state == TicketViviRecoveryState.TICKET_DETAIL &&
-      TicketViviPageEnforcer.isActivatedTicketDetail(hierarchy)
-    ) {
-      TicketActivationRecoveryScreen.ACTIVATED
-    } else {
-      TicketActivationRecoveryScreen.AMBIGUOUS
-    }
-    return when (ticketActivationRecoveryAction(checkpoint, screen)) {
-      TicketActivationRecoveryAction.COMMIT_PROVEN_RESULT -> {
-        val activationRevision = checkpoint.activationRevision.ifBlank {
-          ticketActivationRevision(commandId, interactionRevision, activationAttemptId)
-        }
-        recordTicketActivationProven(checkpoint, activationRevision)
-        TicketSpacetimeCommandResult(
-          ok = true,
-          reason = "ticket_activation_checkpoint_proven",
-          streamState = ticketSpacetimeStreamState()
-        )
-      }
-      TicketActivationRecoveryAction.NEEDS_ATTENTION -> {
-        ticketActivationCheckpointStore.recordNeedsAttention(checkpoint)
-        TicketSpacetimeCommandResult(
-          ok = false,
-          reason = "ticket_activation_needs_attention",
-          streamState = ticketSpacetimeStreamState()
-        )
-      }
-      else -> null
-    }
-  }
-
-  private suspend fun handleInstantTicketSliderActivation(
-    commandId: String,
-    interactionRevision: String,
-    controlId: String,
-    inputSequence: Long,
-    inputPhase: String,
-    initialProgress: Int,
-    activationAttemptId: String = ""
-  ): TicketSpacetimeCommandResult {
-    synchronized(ticketSliderStateLock) {
-      instantSliderApplicationResults[commandId]?.let { cached ->
-        return TicketSpacetimeCommandResult(
-          ok = cached.ok,
-          reason = cached.reason,
-          streamState = ticketSpacetimeStreamState(),
-          sliderApplication = cached
-        )
-      }
-    }
-    val cleanRevision = interactionRevision.trim()
-    val cleanControlId = controlId.trim()
-    val cleanAttemptId = activationAttemptId.trim().ifBlank { cleanControlId }
-    if (
-      cleanRevision.isBlank() || cleanControlId.isBlank() || inputSequence <= 0L ||
-      inputPhase != "up" || initialProgress < TICKET_SLIDER_COMPLETION_PROGRESS
-    ) {
-      return TicketSpacetimeCommandResult(false, "instant_slider_input_invalid", ticketSpacetimeStreamState())
-    }
-    val deterministicActivationRevision = ticketActivationRevision(commandId, cleanRevision, cleanAttemptId)
-
-    val currentObservation = observeRootViviStateForWake(
-      reason = "ticket_slider_instant_replay",
-      timeoutMillis = TICKET_WAKE_FAST_POST_LAUNCH_TIMEOUT_MILLIS
-    )
-    val currentHierarchy = currentObservation.hierarchy.orEmpty()
-    val screen = when {
-      currentObservation.state == TicketViviRecoveryState.TICKET_DETAIL &&
-      TicketViviPageEnforcer.isActivatedTicketDetail(currentHierarchy) -> TicketActivationRecoveryScreen.ACTIVATED
-      currentObservation.state == TicketViviRecoveryState.TICKET_DETAIL &&
-        TicketViviPageEnforcer.isUnactivatedRegistrationDetail(currentHierarchy) -> TicketActivationRecoveryScreen.UNUSED
-      else -> TicketActivationRecoveryScreen.AMBIGUOUS
-    }
-    val checkpoint = ticketActivationCheckpoint(commandId, cleanRevision, cleanAttemptId)
-    val recoveryAction = ticketActivationRecoveryAction(checkpoint, screen)
-    when (recoveryAction) {
-      TicketActivationRecoveryAction.NEEDS_ATTENTION -> {
-        checkpoint?.let { ticketActivationCheckpointStore.recordNeedsAttention(it) }
-        return TicketSpacetimeCommandResult(false, "ticket_activation_needs_attention", ticketSpacetimeStreamState())
-      }
-      TicketActivationRecoveryAction.ACKNOWLEDGE_ONLY,
-      TicketActivationRecoveryAction.COMMIT_PROVEN_RESULT -> {
-        if (recoveryAction == TicketActivationRecoveryAction.COMMIT_PROVEN_RESULT &&
-          screen != TicketActivationRecoveryScreen.ACTIVATED
-        ) {
-          checkpoint?.let { ticketActivationCheckpointStore.recordNeedsAttention(it) }
-          return TicketSpacetimeCommandResult(false, "ticket_activation_needs_attention", ticketSpacetimeStreamState())
-        }
-        val activationRevision = checkpoint?.activationRevision.orEmpty().ifBlank { deterministicActivationRevision }
-        val provenCheckpoint = checkpoint ?: recordTicketActivationFreshProof(commandId, cleanRevision, cleanAttemptId)
-          ?: return TicketSpacetimeCommandResult(
-            false,
-            "ticket_activation_checkpoint_unproved",
-            ticketSpacetimeStreamState()
-          )
-        if (provenCheckpoint.stage != TicketActivationCheckpointStage.ACTIVATION_COMMITTED) {
-          if (recordTicketActivationProven(provenCheckpoint, activationRevision) == null) {
-            return TicketSpacetimeCommandResult(
-              false,
-              "ticket_activation_checkpoint_unproved",
-              ticketSpacetimeStreamState()
-            )
-          }
-        }
-        val application = sliderApplied(
-          ok = true,
-          reason = "activated_aztec_reproved",
-          status = "activated",
-          sequence = inputSequence,
-          progress = 10_000,
-          leasePhase = "none",
-          activationRevision = activationRevision,
-          activationAt = java.time.Instant.now().toString(),
-          activationAttemptId = cleanAttemptId
-        )
-        synchronized(ticketSliderStateLock) {
-          while (instantSliderApplicationResults.size >= MAX_INSTANT_SLIDER_RESULTS) {
-            instantSliderApplicationResults.remove(instantSliderApplicationResults.keys.first())
-          }
-          instantSliderApplicationResults[commandId] = application
-        }
-        return TicketSpacetimeCommandResult(
-          ok = true,
-          reason = "activated_aztec_reproved",
-          streamState = ticketSpacetimeStreamState(),
-          sliderApplication = application
-        )
-      }
-      TicketActivationRecoveryAction.RESUME_ACTIVATION,
-      TicketActivationRecoveryAction.NONE -> Unit
-    }
-    if (screen != TicketActivationRecoveryScreen.UNUSED) {
-      checkpoint?.let { ticketActivationCheckpointStore.recordNeedsAttention(it) }
-      return TicketSpacetimeCommandResult(false, "ticket_activation_screen_ambiguous", ticketSpacetimeStreamState())
-    }
-    checkpoint ?: recordTicketActivationFreshProof(commandId, cleanRevision, cleanAttemptId)
-    // Both menu activation paths use one full-track accessibility gesture. The server payload
-    // still records the terminal input, but the phone starts at the thumb and releases once at
-    // the usable right edge; it never chases an already-complete progress value first.
-    val started = startTicketSliderInteraction(
-      interactionRevision = cleanRevision,
-      controlId = cleanControlId,
-      initialProgress = 0,
-      activationAttemptId = cleanAttemptId,
-      activationCommandId = commandId,
-      prevalidatedUnactivatedHierarchy = currentHierarchy
-    )
-    if (!started.ok) {
-      return started
-    }
-    val application = applyTicketSliderInteraction(
-      TicketSpacetimeInteractionSnapshot(
-        status = "control_active",
-        interactionRevision = cleanRevision,
-        activationRevision = "",
-        activationAt = "",
-        scheduledResetAt = "",
-        resetRequestId = "",
-        streamEpoch = streamEpoch,
-        frameSequence = frameSequence,
-        phoneDisplayWidth = resources.displayMetrics.widthPixels,
-        phoneDisplayHeight = resources.displayMetrics.heightPixels,
-        sliderLeft = currentTicketRegistrationProof?.sliderLeft ?: 0,
-        sliderTop = currentTicketRegistrationProof?.sliderTop ?: 0,
-        sliderRight = currentTicketRegistrationProof?.sliderRight ?: 0,
-        sliderBottom = currentTicketRegistrationProof?.sliderBottom ?: 0,
-        ownerPublicId = cleanControlId,
-        controlId = cleanControlId,
-        leasePhase = "active",
-        leaseExpiresAt = "",
-        latestInputSequence = inputSequence.toString(),
-        latestInputPhase = inputPhase,
-        latestProgress = initialProgress,
-        lastAppliedSequence = "0",
-        lastAppliedProgress = 0,
-        reason = "slider_button_activation_queued",
-        updatedAt = "",
-        expiresAt = ""
-      )
-    )?.copy(
-      activationRevision = deterministicActivationRevision,
-      activationAttemptId = cleanAttemptId
-    )
-      ?: return TicketSpacetimeCommandResult(false, "instant_slider_application_missing", ticketSpacetimeStreamState())
-    synchronized(ticketSliderStateLock) {
-      while (instantSliderApplicationResults.size >= MAX_INSTANT_SLIDER_RESULTS) {
-        instantSliderApplicationResults.remove(instantSliderApplicationResults.keys.first())
-      }
-      instantSliderApplicationResults[commandId] = application
-    }
-    return TicketSpacetimeCommandResult(
-      ok = application.ok,
-      reason = application.reason,
-      streamState = ticketSpacetimeStreamState(),
-      sliderApplication = application
-    )
-  }
-
-  private suspend fun startTicketSliderInteraction(
-    interactionRevision: String,
-    controlId: String,
-    initialProgress: Int,
-    activationAttemptId: String = "",
-    activationCommandId: String = "",
-    prevalidatedUnactivatedHierarchy: String = ""
-  ): TicketSpacetimeCommandResult {
-    val cleanRevision = interactionRevision.trim()
-    val cleanControlId = controlId.trim()
-    val cleanAttemptId = activationAttemptId.trim().ifBlank { cleanControlId }
-    val cleanCommandId = activationCommandId.trim()
-    if (cleanRevision.isBlank() || cleanControlId.isBlank()) {
-      return TicketSpacetimeCommandResult(false, "slider_identity_missing", ticketSpacetimeStreamState())
-    }
-    activeTicketSliderGesture?.let { active ->
-      if (
-        active.interactionRevision == cleanRevision &&
-        active.controlId == cleanControlId
-      ) {
-        // The worker may defer the command acknowledgement until the first durable
-        // interaction publication. Replaying the still-pending command must not try to
-        // start a second Android stroke or clear the valid lease as a false failure.
-        return TicketSpacetimeCommandResult(true, "slider_stroke_already_started", ticketSpacetimeStreamState())
-      }
-      return TicketSpacetimeCommandResult(false, "slider_already_active", ticketSpacetimeStreamState())
-    }
-    beginTicketSliderCaptureBurst("ticket_slider_claim_received")
-    val startedAtMillis = SystemClock.elapsedRealtime()
-    val reusedProof = currentTicketRegistrationProof?.takeIf { proof ->
-      proof.status == "unactivated_ready" &&
-        proof.interactionRevision == cleanRevision &&
-        proof.hasSliderBounds &&
-        proof.streamEpoch == streamEpoch &&
-        proof.provedAtUptimeMillis > 0L &&
-        SystemClock.elapsedRealtime() - proof.provedAtUptimeMillis in
-          0L..TICKET_SLIDER_TRANSIENT_PROOF_MAX_AGE_MILLIS
-    }
-    val callerProvedHierarchy = prevalidatedUnactivatedHierarchy.trim().takeIf { hierarchy ->
-      TicketViviPageEnforcer.isUnactivatedRegistrationDetail(hierarchy)
-    }
-    val observation = if (callerProvedHierarchy == null) {
-      observeAccessibilityViviState("ticket_slider_start")
-    } else {
-      null
-    }
-    val hierarchy = callerProvedHierarchy ?: observation?.hierarchy.orEmpty()
-    val observationState = observation?.state ?: TicketViviRecoveryState.TICKET_DETAIL
-    val hierarchyUnavailable = hierarchy.isBlank()
-    val conflictingObservation = !hierarchyUnavailable && (
-      observationState != TicketViviRecoveryState.TICKET_DETAIL ||
-        !TicketViviPageEnforcer.isUnactivatedRegistrationDetail(hierarchy)
-      )
-    // A fresh, exact-revision proof is authoritative for this reset generation. The
-    // accessibility tree can briefly expose the outgoing Flutter frame while the rooted
-    // capture/proof already shows the new registration screen. Do not reject that transient
-    // mismatch; the proof is still bound to the same stream epoch, frame, revision, and age.
-    val trustedCachedProof = reusedProof != null && (hierarchyUnavailable || conflictingObservation)
-    if ((!trustedCachedProof && conflictingObservation) || (hierarchyUnavailable && reusedProof == null)) {
-      recordTicketEvent("ticket_slider_start_rejected", "reason=unactivated_detail_unproved state=${observationState.name}")
-      return TicketSpacetimeCommandResult(false, "unactivated_detail_unproved", ticketSpacetimeStreamState())
-    }
-    val semanticBounds = hierarchy.takeIf { it.isNotBlank() }
-      ?.let(TicketViviPageEnforcer::ticketRegistrationSliderBoundsForHierarchy)
-    if (semanticBounds == null && reusedProof == null) {
-      recordTicketEvent("ticket_slider_start_rejected", "reason=slider_semantic_anchor_unproved")
-      return TicketSpacetimeCommandResult(false, "slider_semantic_anchor_unproved", ticketSpacetimeStreamState())
-    }
-    val reusedGestureBounds = if (reusedProof != null && semanticBounds != null) {
-      ticketSliderGestureBoundsAfterVisualProof(
-        hierarchyBounds = semanticBounds,
-        visualBounds = reusedProof.toGraphicBounds(),
-        displayWidth = resources.displayMetrics.widthPixels.coerceAtLeast(1),
-        displayHeight = resources.displayMetrics.heightPixels.coerceAtLeast(1)
-      )
-    } else {
-      null
-    }
-    val bounds = if (trustedCachedProof) {
-      reusedProof.toGraphicBounds()
-    } else if (reusedGestureBounds != null) {
-      reusedGestureBounds
-    } else {
-      val requiredSemanticBounds = semanticBounds ?: reusedProof?.toGraphicBounds()
-        ?: return TicketSpacetimeCommandResult(false, "slider_semantic_anchor_unproved", ticketSpacetimeStreamState())
-      detectFreshTicketRegistrationSliderBounds(
-        hierarchyBounds = requiredSemanticBounds,
-        reason = "ticket_slider_start_visual"
-      )
-    }
-    if (bounds == null) {
-      recordTicketEvent("ticket_slider_start_rejected", "reason=slider_visual_unproved")
-      return TicketSpacetimeCommandResult(false, "slider_visual_unproved", ticketSpacetimeStreamState())
-    }
-    // Rooted UiAutomator proof can briefly suppress Android accessibility services while it
-    // owns the hierarchy connection. Do not turn that normal handoff into a failed admitted
-    // activation: wait only for the already-enabled service to reconnect, then dispatch the
-    // same single physical stroke. This does not retry a gesture because no stroke exists yet.
-    val accessibilityReady = PhoneAutomationServiceBridge.awaitAccessibilityConnection(
-      TICKET_SLIDER_ACCESSIBILITY_RECONNECT_TIMEOUT_MILLIS
-    )
-    if (!accessibilityReady) {
-      PhoneAutomationServiceBridge.logTicketSliderDiagnostic(
-        "start_result accessibility_ready=false"
-      )
-      recordTicketEvent(
-        "ticket_slider_start_rejected",
-        "reason=accessibility_service_unavailable_after_proof"
-      )
-      return TicketSpacetimeCommandResult(
-        false,
-        "accessibility_service_unavailable_after_proof",
-        ticketSpacetimeStreamState()
-      )
-    }
-    val gestureContract = ticketSliderGestureContract(bounds)
-    val startX = gestureContract.startX.coerceIn(bounds.left, (bounds.right - 1).coerceAtLeast(bounds.left))
-    val startY = ((bounds.top + bounds.bottom) / 2)
-    PhoneAutomationServiceBridge.logTicketSliderDiagnostic(
-      "start_geometry bounds=${bounds.left},${bounds.top},${bounds.right},${bounds.bottom} semantic=${semanticBounds?.let { "${it.left},${it.top},${it.right},${it.bottom}" } ?: "none"} start=$startX,$startY end=${gestureContract.endX} duration_ms=${gestureContract.durationMillis} display=${resources.displayMetrics.widthPixels}x${resources.displayMetrics.heightPixels} reused=${reusedProof != null} trusted_cached=$trustedCachedProof"
-    )
-    val dispatchingCheckpoint = if (cleanCommandId.isNotBlank() && cleanAttemptId.isNotBlank()) {
-      val checkpoint = ticketActivationCheckpoint(cleanCommandId, cleanRevision, cleanAttemptId)
-        ?: recordTicketActivationFreshProof(cleanCommandId, cleanRevision, cleanAttemptId)
-        ?: return TicketSpacetimeCommandResult(
-          false,
-          "ticket_activation_checkpoint_unproved",
-          ticketSpacetimeStreamState()
-        )
-      recordTicketActivationDispatching(checkpoint)
-        ?: return TicketSpacetimeCommandResult(
-          false,
-          "ticket_activation_dispatch_checkpoint_unproved",
-          ticketSpacetimeStreamState()
-        )
-    } else {
-      null
-    }
-    val startResult = PhoneAutomationServiceBridge.startTicketSliderGesture(
-      startX = startX,
-      startY = startY,
-      timeoutMillis = TICKET_SLIDER_GESTURE_TIMEOUT_MILLIS
-    )
-    if (startResult == TicketSliderGestureStartResult.UNKNOWN) {
-      dispatchingCheckpoint?.let { checkpoint ->
-        ticketActivationCheckpointStore.recordNeedsAttention(checkpoint)
-      }
-      PhoneAutomationServiceBridge.logTicketSliderDiagnostic("start_result accepted=unknown")
-      recordTicketEvent("ticket_slider_start_unknown", "reason=accessibility_gesture_start_unknown")
-      return TicketSpacetimeCommandResult(
-        false,
-        "accessibility_gesture_start_unknown",
-        ticketSpacetimeStreamState()
-      )
-    }
-    if (startResult == TicketSliderGestureStartResult.REJECTED) {
-      dispatchingCheckpoint?.let { checkpoint ->
-        recordTicketActivationFreshProof(
-          checkpoint.commandId,
-          checkpoint.interactionRevision,
-          checkpoint.activationAttemptId
-        )
-      }
-      PhoneAutomationServiceBridge.logTicketSliderDiagnostic("start_result accepted=false")
-      recordTicketEvent("ticket_slider_start_failed", "reason=accessibility_gesture_start_failed")
-      return TicketSpacetimeCommandResult(false, "accessibility_gesture_start_failed", ticketSpacetimeStreamState())
-    }
-    PhoneAutomationServiceBridge.logTicketSliderDiagnostic("start_result accepted=true")
-    beginTicketSliderCaptureBurst("ticket_slider_stroke_started")
-    synchronized(ticketSliderStateLock) {
-      activeTicketSliderGesture = ActiveTicketSliderGesture(
-        activationCommandId = cleanCommandId,
-        interactionRevision = cleanRevision,
-        controlId = cleanControlId,
-        activationAttemptId = cleanAttemptId,
-        bounds = bounds,
-        lastAppliedProgress = 0
-      )
-    }
-    val chaseProgress = initialProgress.coerceIn(0, 10_000)
-    if (chaseProgress > 0) {
-      val chaseX = ticketSliderTargetX(bounds, chaseProgress)
-      val chased = PhoneAutomationServiceBridge.continueTicketSliderGesture(
-        endX = chaseX,
-        endY = startY,
-        durationMillis = sliderSegmentDurationMillis(0, chaseProgress),
-        timeoutMillis = TICKET_SLIDER_GESTURE_TIMEOUT_MILLIS
-      )
-      if (chased) {
-        synchronized(ticketSliderStateLock) {
-          activeTicketSliderGesture?.lastAppliedProgress = chaseProgress
-        }
-      } else {
-        endTicketSliderCaptureBurst("ticket_slider_initial_chase_failed")
-        activeTicketSliderGesture = null
-        recordTicketEvent("ticket_slider_start_failed", "reason=accessibility_gesture_chase_failed")
-        return TicketSpacetimeCommandResult(false, "accessibility_gesture_chase_failed", ticketSpacetimeStreamState())
-      }
-    }
-    rememberTicketRegistrationProof(
-      TicketRegistrationProof(
-      status = "unactivated_ready",
-      reason = "unactivated_registration_proved",
-      interactionRevision = cleanRevision,
-      streamEpoch = streamEpoch,
-        frameSequence = frameSequence,
-        phoneDisplayWidth = resources.displayMetrics.widthPixels,
-        phoneDisplayHeight = resources.displayMetrics.heightPixels,
-        provedAtUptimeMillis = SystemClock.elapsedRealtime(),
-      sliderLeft = bounds.left,
-      sliderTop = bounds.top,
-      sliderRight = bounds.right,
-      sliderBottom = bounds.bottom
-      )
-    )
-    recordTicketEvent(
-      "ticket_slider_stroke_started",
-      "duration_ms=${(SystemClock.elapsedRealtime() - startedAtMillis).coerceAtLeast(0L)} reused_proof=${reusedProof != null} bounds=${bounds.left},${bounds.top},${bounds.right},${bounds.bottom}"
-    )
-    return TicketSpacetimeCommandResult(true, "slider_stroke_started", ticketSpacetimeStreamState())
-  }
-
-  internal suspend fun applyTicketSliderInteraction(
-    interaction: TicketSpacetimeInteractionSnapshot
-  ): TicketSliderApplicationResult? {
-    val active = activeTicketSliderGesture ?: return null
-    if (
-      active.interactionRevision != interaction.interactionRevision ||
-      active.controlId != interaction.controlId
-    ) {
-      return null
-    }
-    val sequence = interaction.latestInputSequence.toLongOrNull() ?: return null
-    if (sequence <= active.lastAppliedSequence) return null
-    val progress = interaction.latestProgress.coerceIn(0, 10_000)
-    val phase = interaction.latestInputPhase
-    val sliderY = (active.bounds.top + active.bounds.bottom) / 2
-    val targetX = ticketSliderTargetX(active.bounds, progress)
-    val usableRight = ticketSliderGestureContract(active.bounds).endX
-
-    PhoneAutomationServiceBridge.logTicketSliderDiagnostic(
-      "input sequence=$sequence phase=$phase progress=$progress target=$targetX,$sliderY usable_right=$usableRight bounds=${active.bounds.left},${active.bounds.top},${active.bounds.right},${active.bounds.bottom} previous_progress=${active.lastAppliedProgress}"
-    )
-
-    if (progress >= TICKET_SLIDER_COMPLETION_PROGRESS && phase != "cancel") {
-      return completeTicketSliderInteraction(active, sequence, progress, sliderY)
-    }
-    if (phase == "heartbeat") {
-      active.lastAppliedSequence = sequence
-      return sliderApplied(true, "slider_heartbeat_applied", "control_active", sequence, progress, "active", interaction.leaseExpiresAt, interaction.ownerPublicId, interaction.controlId)
-    }
-    val duration = sliderSegmentDurationMillis(active.lastAppliedProgress, progress)
-    val moved = if (phase == "up" || phase == "cancel") {
-      PhoneAutomationServiceBridge.endTicketSliderGesture(
-        endX = targetX,
-        endY = sliderY,
-        durationMillis = duration,
-        timeoutMillis = TICKET_SLIDER_GESTURE_TIMEOUT_MILLIS
-      )
-    } else {
-      PhoneAutomationServiceBridge.continueTicketSliderGesture(
-        endX = targetX,
-        endY = sliderY,
-        durationMillis = duration,
-        timeoutMillis = TICKET_SLIDER_GESTURE_TIMEOUT_MILLIS
-      )
-    }
-    active.lastAppliedSequence = sequence
-    active.lastAppliedProgress = progress
-    if (!moved) {
-      activeTicketSliderGesture = null
-      endTicketSliderCaptureBurst("ticket_slider_stroke_failed")
-      recordTicketEvent("ticket_slider_stroke_failed", "reason=accessibility_gesture_dispatch_failed")
-      return sliderApplied(
-        false,
-        "accessibility_gesture_dispatch_failed",
-        "unactivated_ready",
-        sequence,
-        progress,
-        "cooldown",
-        interaction.leaseExpiresAt,
-        interaction.ownerPublicId,
-        interaction.controlId,
-        activationAttemptId = active.activationAttemptId
-      )
-    }
-    if (phase == "up" || phase == "cancel") {
-      currentTicketRegistrationProof = null
-      activeTicketSliderGesture = null
-      endTicketSliderCaptureBurst("ticket_slider_stroke_ended")
-      recordTicketEvent("ticket_slider_stroke_ended", "phase=$phase progress=$progress")
-      return sliderApplied(
-        true,
-        if (phase == "cancel") "slider_cancelled" else "slider_released_below_completion",
-        "unactivated_ready",
-        sequence,
-        progress,
-        "cooldown",
-        interaction.leaseExpiresAt,
-        activationAttemptId = active.activationAttemptId
-      )
-    }
-    return sliderApplied(true, "slider_input_applied", "control_active", sequence, progress, interaction.leasePhase, interaction.leaseExpiresAt, interaction.ownerPublicId, interaction.controlId)
-  }
-
-  internal suspend fun ticketSliderApplicationForPublication(
-    interaction: TicketSpacetimeInteractionSnapshot
-  ): TicketSliderApplicationResult? {
-    synchronized(ticketSliderStateLock) {
-      pendingTicketSliderApplication?.let { pending ->
-        if (
-          pending.interactionRevision == interaction.interactionRevision &&
-          pending.controlId == interaction.controlId
-        ) {
-          return pending.application
-        }
-      }
-    }
-    val application = applyTicketSliderInteraction(interaction) ?: return null
-    synchronized(ticketSliderStateLock) {
-      pendingTicketSliderApplication = PendingTicketSliderApplication(
-        interactionRevision = interaction.interactionRevision,
-        controlId = interaction.controlId,
-        application = application
-      )
-    }
-    return application
-  }
-
-  internal fun markTicketSliderApplicationPublished(
-    interactionRevision: String,
-    controlId: String,
-    lastAppliedSequence: String
-  ) {
-    synchronized(ticketSliderStateLock) {
-      val pending = pendingTicketSliderApplication ?: return
-      if (
-        pending.interactionRevision == interactionRevision &&
-        pending.controlId == controlId &&
-        pending.application.lastAppliedSequence == lastAppliedSequence
-      ) {
-        pendingTicketSliderApplication = null
-      }
-    }
-  }
-
-  private suspend fun completeTicketSliderInteraction(
-    active: ActiveTicketSliderGesture,
-    sequence: Long,
-    progress: Int,
-    sliderY: Int
-  ): TicketSliderApplicationResult {
-    if (active.completing) return nullResultForSlider(active, sequence, progress)
-    active.completing = true
-    currentTicketRegistrationProof = null
-    val gestureContract = ticketSliderGestureContract(active.bounds)
-    recordTicketEvent("ticket_slider_completion_started", "progress=$progress")
-    PhoneAutomationServiceBridge.logTicketSliderDiagnostic(
-      "completion_start sequence=$sequence progress=$progress from_progress=${active.lastAppliedProgress} bounds=${active.bounds.left},${active.bounds.top},${active.bounds.right},${active.bounds.bottom} terminal_end=${gestureContract.endX},$sliderY duration_ms=${gestureContract.durationMillis} timeout_ms=$TICKET_SLIDER_GESTURE_TIMEOUT_MILLIS"
-    )
-    val ended = PhoneAutomationServiceBridge.endTicketSliderGesture(
-      endX = gestureContract.endX,
-      endY = sliderY,
-      durationMillis = gestureContract.durationMillis,
-      timeoutMillis = TICKET_SLIDER_GESTURE_TIMEOUT_MILLIS
-    )
-    active.lastAppliedSequence = sequence
-    active.lastAppliedProgress = progress
-    PhoneAutomationServiceBridge.logTicketSliderDiagnostic("completion_terminal_callback completed=$ended")
-    if (!ended) {
-      recordTicketEvent(
-        "ticket_slider_completion_callback_unproved",
-        "reason=terminal_gesture_not_completed"
-      )
-    }
-    val activated = awaitActivatedTicketProof()
-    PhoneAutomationServiceBridge.logTicketSliderDiagnostic("completion_proof activated=$activated")
-    activeTicketSliderGesture = null
-    endTicketSliderCaptureBurst(
-      if (ended || activated) {
-        "ticket_slider_completion_finished"
-      } else {
-        "ticket_slider_completion_gesture_failed"
-      }
-    )
-    if (!activated) {
-      if (!ended) {
-        // A failed terminal stroke must release the browser's lease identity. Keeping the old
-        // owner/control id with a cooldown that has no expiry makes the visible oval permanently
-        // locked and prevents a retry, even though activation could not be proved.
-        if (active.activationCommandId.isNotBlank()) {
-          recordTicketActivationFreshProof(
-            commandId = active.activationCommandId,
-            interactionRevision = active.interactionRevision,
-            activationAttemptId = active.activationAttemptId
-          )
-        }
-        return sliderApplied(
-          false,
-          "slider_completion_gesture_failed",
-          "unactivated_ready",
-          sequence,
-          progress,
-          "none",
-          activationAttemptId = active.activationAttemptId
-        )
-      }
-      recordTicketEvent("ticket_slider_activation_failed", "reason=activated_detail_unproved")
-      if (active.activationCommandId.isNotBlank()) {
-        ticketActivationCheckpoint(
-          commandId = active.activationCommandId,
-          interactionRevision = active.interactionRevision,
-          activationAttemptId = active.activationAttemptId
-        )?.let { ticketActivationCheckpointStore.recordNeedsAttention(it) }
-      }
-      return sliderApplied(
-        false,
-        "activated_detail_unproved",
-        "needs_attention",
-        sequence,
-        progress,
-        "cooldown",
-        activationAttemptId = active.activationAttemptId
-      )
-    }
-    val activationRevision = if (active.activationCommandId.isNotBlank()) {
-      ticketActivationRevision(
-        commandId = active.activationCommandId,
-        interactionRevision = active.interactionRevision,
-        activationAttemptId = active.activationAttemptId
-      )
-    } else {
-      ticketActivationRevision(
-        commandId = active.controlId,
-        interactionRevision = active.interactionRevision,
-        activationAttemptId = active.activationAttemptId
-      )
-    }
-    if (active.activationCommandId.isNotBlank()) {
-      val checkpoint = ticketActivationCheckpoint(
-        commandId = active.activationCommandId,
-        interactionRevision = active.interactionRevision,
-        activationAttemptId = active.activationAttemptId
-      ) ?: recordTicketActivationFreshProof(
-        commandId = active.activationCommandId,
-        interactionRevision = active.interactionRevision,
-        activationAttemptId = active.activationAttemptId
-      )
-      if (checkpoint == null || recordTicketActivationProven(checkpoint, activationRevision) == null) {
-        return sliderApplied(
-          false,
-          "ticket_activation_checkpoint_unproved",
-          "needs_attention",
-          sequence,
-          progress,
-          "cooldown",
-          activationAttemptId = active.activationAttemptId
-        )
-      }
-    }
-    recordTicketEvent("ticket_slider_activation_proved", "activation_revision=$activationRevision")
-    requestKeyFrame("ticket_slider_activation_proved")
-    return sliderApplied(
-      true,
-      "activated_aztec_proved",
-      "activated",
-      sequence,
-      progress,
-      "none",
-      activationRevision = activationRevision,
-      activationAt = java.time.Instant.now().toString(),
-      activationAttemptId = active.activationAttemptId
-    )
-  }
-
-  private fun nullResultForSlider(
-    active: ActiveTicketSliderGesture,
-    sequence: Long,
-    progress: Int
-  ): TicketSliderApplicationResult {
-    return sliderApplied(true, "slider_completion_in_progress", "completing", sequence, progress, "active", controlId = active.controlId)
-  }
-
-  private fun sliderSegmentDurationMillis(previousProgress: Int, progress: Int): Long {
-    val distance = kotlin.math.abs(progress - previousProgress)
-    return (32L + (distance / 10000f * 68f).roundToInt()).coerceIn(32L, 100L)
-  }
-
-  private fun beginTicketSliderCaptureBurst(reason: String) {
-    if (controlCodeRequestActive()) return
-    val started = rootHardwareH264CaptureEngine.startControlCodeRequestBurst(reason)
-    ticketSliderBurstActive = true
-    recordTicketEvent("ticket_slider_capture_burst_started", "reason=$reason started=$started")
-  }
-
-  private fun endTicketSliderCaptureBurst(reason: String) {
-    if (!ticketSliderBurstActive) return
-    ticketSliderBurstActive = false
-    if (controlCodeRequestActive()) return
-    rootHardwareH264CaptureEngine.stopControlCodeRequestBurst(reason)
-    recordTicketEvent("ticket_slider_capture_burst_stopped", "reason=$reason")
-  }
-
-  private suspend fun awaitActivatedTicketProof(): Boolean {
-    val deadline = SystemClock.elapsedRealtime() + TICKET_SLIDER_ACTIVATED_PROOF_TIMEOUT_MILLIS
-    while (SystemClock.elapsedRealtime() < deadline) {
-      val observation = observeRootViviStateForWake(
-        reason = "ticket_slider_activated_proof",
-        timeoutMillis = minOf(TICKET_ACTIVATED_HIERARCHY_PROOF_TIMEOUT_MILLIS, (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(1L))
-      )
-      val hierarchy = observation.hierarchy.orEmpty()
-      val hierarchyActivated =
-        observation.state == TicketViviRecoveryState.TICKET_DETAIL &&
-        TicketViviPageEnforcer.isActivatedTicketDetail(hierarchy)
-      PhoneAutomationServiceBridge.logTicketSliderDiagnostic(
-        "activated_proof_hierarchy state=${observation.state.name} hierarchy_present=${hierarchy.isNotBlank()} activated=$hierarchyActivated"
-      )
-      if (hierarchyActivated) {
-        val hierarchyProofEpoch = streamEpoch
-        val hierarchyProofFrameSequence = frameSequence
-        val visualProofed = verifyFreshTicketDetailVisualProof("ticket_slider_activated_visual")
-        PhoneAutomationServiceBridge.logTicketSliderDiagnostic("activated_proof_visual result=$visualProofed")
-        if (visualProofed) {
-          return true
-        }
-        // The fixed-size activated classifier is deliberately conservative and can return
-        // UNKNOWN for ViVi layout/color revisions. It must never turn a blank or conflicting
-        // hierarchy into success. Once a fresh rooted hierarchy has explicitly proved the
-        // activated detail, a newer rooted H.264 frame in the same epoch is the bounded fallback
-        // proving that the browser stream has advanced past that observation.
-        val rootedFrameProofed = verifyFreshRootedFrameAfterActivatedHierarchy(
-            expectedEpoch = hierarchyProofEpoch,
-            afterFrameSequence = hierarchyProofFrameSequence
-          )
-        PhoneAutomationServiceBridge.logTicketSliderDiagnostic("activated_proof_rooted_frame result=$rootedFrameProofed")
-        if (rootedFrameProofed) {
-          return true
-        }
-      }
-      delay(TICKET_SLIDER_PROOF_POLL_MILLIS)
-    }
-    PhoneAutomationServiceBridge.logTicketSliderDiagnostic("activated_proof_result activated=false reason=deadline")
-    return false
-  }
-
-  private suspend fun verifyFreshRootedFrameAfterActivatedHierarchy(
-    expectedEpoch: Long,
-    afterFrameSequence: Long
-  ): Boolean {
-    if (
-      !streamActive ||
-      activeCaptureMode != CAPTURE_MODE_ROOT_HARDWARE_H264 ||
-      !hardwareCaptureVerified ||
-      !rootHardwareH264CaptureEngine.snapshot().active
-    ) {
-      return false
-    }
-    requestKeyFrame("ticket_slider_activated_hierarchy_fallback")
-    val deadlineMillis = SystemClock.elapsedRealtime() + TICKET_ACTIVATED_ROOTED_FRAME_FALLBACK_TIMEOUT_MILLIS
-    while (SystemClock.elapsedRealtime() < deadlineMillis) {
-      val nowMillis = SystemClock.elapsedRealtime()
-      val freshFrameAgeMillis = ageMillis(lastFrameSentAtMillis, nowMillis)
-      if (
-        streamActive &&
-        streamEpoch == expectedEpoch &&
-        activeCaptureMode == CAPTURE_MODE_ROOT_HARDWARE_H264 &&
-        hardwareCaptureVerified &&
-        rootHardwareH264CaptureEngine.snapshot(nowMillis).active &&
-        frameSequence > afterFrameSequence &&
-        freshFrameAgeMillis != null &&
-        freshFrameAgeMillis <= TICKET_ACTIVATED_ROOTED_FRAME_MAX_AGE_MILLIS
-      ) {
-        recordTicketEvent(
-          "ticket_slider_activated_rooted_frame_proved",
-          "epoch=$expectedEpoch after_sequence=$afterFrameSequence frame_sequence=$frameSequence frame_age_ms=$freshFrameAgeMillis"
-        )
-        return true
-      }
-      delay(TICKET_SLIDER_PROOF_POLL_MILLIS)
-    }
-    return false
-  }
-
   internal suspend fun handleTicketSpacetimeDesiredActive(reason: String): TicketSpacetimeCommandResult {
     val cleanReason = reason.ifBlank { "spacetime_desired_active" }
     if (controlCodeRequestActive()) {
@@ -4302,9 +3307,9 @@ class TicketStreamService : Service() {
       put("desiredRecoveryStage", spacetimeDesiredRecoveryStage)
       put("lastDesiredRecoveryResult", lastSpacetimeDesiredRecoveryResult)
       put("controlCodeStatus", lastControlCodeRequestStatus)
-      put("latestTicketReselectStatus", latestTicketReselectStatus)
-      put("latestTicketReselectPhase", latestTicketReselectPhase)
-      put("latestTicketReselectProofSource", latestTicketReselectProofSource)
+      put("latestTicketReselectStatus", "retired")
+      put("latestTicketReselectPhase", "ticket_action_v3_only")
+      put("latestTicketReselectProofSource", "visual_action")
     }.toString()
   }
 
@@ -4503,1065 +3508,6 @@ class TicketStreamService : Service() {
     broadcastStatus()
     result
     }
-  }
-
-  private fun forceLatestTicketReselect(
-    reason: String,
-    commandId: String,
-    requireUnactivatedRegistration: Boolean = false,
-    interactionRevision: String = "",
-    activateAfterReset: Boolean = false,
-    activationControlId: String = "",
-    activationAttemptId: String = ""
-  ): TicketSpacetimeCommandResult {
-    val cleanReason = reason.ifBlank { "admin_force_latest_ticket_reselect" }
-    val cleanCommandId = commandId.ifBlank { "unknown" }
-    val decision = synchronized(latestTicketReselectStateLock) {
-      TicketLatestTicketReselectCommandPolicy.decide(
-        currentCommandId = latestTicketReselectCommandId,
-        currentStatus = latestTicketReselectStatus,
-        currentPhase = latestTicketReselectPhase,
-        incomingCommandId = cleanCommandId,
-        controlSensitiveWindowActive = controlSensitiveWindowActive(),
-        incomingRequireUnactivatedRegistration = requireUnactivatedRegistration,
-        currentFinalUnactivatedProved = latestTicketReselectFinalUnactivatedProved
-      )
-    }
-    when (decision.disposition) {
-      TicketLatestTicketReselectCommandDisposition.SUCCEEDED -> {
-        return TicketSpacetimeCommandResult(
-          ok = true,
-          reason = latestTicketReselectReason.ifBlank { decision.reason },
-          streamState = ticketSpacetimeStreamState()
-        )
-      }
-      TicketLatestTicketReselectCommandDisposition.FAILED -> {
-        return TicketSpacetimeCommandResult(
-          ok = false,
-          reason = latestTicketReselectReason.ifBlank { decision.reason },
-          streamState = ticketSpacetimeStreamState()
-        )
-      }
-      TicketLatestTicketReselectCommandDisposition.DEFER -> {
-        recordLatestTicketReselectDeferred(decision.reason, cleanCommandId)
-        return TicketSpacetimeCommandResult(
-          ok = true,
-          reason = decision.reason,
-          streamState = ticketSpacetimeStreamState(),
-          terminal = false
-        )
-      }
-      TicketLatestTicketReselectCommandDisposition.START -> Unit
-    }
-    markLatestTicketReselectStarted(
-      reason = cleanReason,
-      commandId = cleanCommandId,
-      requireUnactivatedRegistration = requireUnactivatedRegistration,
-      interactionRevision = interactionRevision
-    )
-    recordTicketEvent("latest_ticket_reselect_command_received", "reason=$cleanReason command=$cleanCommandId")
-    viviStateMemory.clear("root", "force_ticket_reselect:$cleanCommandId")
-    recordTicketEvent(
-      "latest_ticket_reselect_memory_cleared",
-      "command=$cleanCommandId stale_memory_bypass=true"
-    )
-    recordTicketEvent("latest_ticket_reselect_requested", "reason=$cleanReason command=$cleanCommandId")
-    scheduleLatestTicketReselectRecovery(
-      cleanReason,
-      cleanCommandId,
-      requireUnactivatedRegistration,
-      interactionRevision,
-      activateAfterReset,
-      activationControlId,
-      activationAttemptId
-    )
-    if (streamActive) {
-      requestKeyFrame("latest_ticket_reselect_requested")
-    }
-    return TicketSpacetimeCommandResult(
-      ok = true,
-      reason = "latest_ticket_reselect_in_progress",
-      streamState = ticketSpacetimeStreamState(),
-      terminal = false
-    )
-  }
-
-  internal fun yieldLatestTicketReselectForImmediateControl(controlCommandId: String): Boolean {
-    val jobsToCancel = synchronized(latestTicketReselectStateLock) {
-      if (latestTicketReselectStatus != "pending" || latestTicketReselectCommandId.isBlank()) {
-        return false
-      }
-      val jobs = listOfNotNull(
-        latestTicketReselectRecoveryJob,
-        latestTicketReselectSettleJob,
-        latestTicketReselectProofIdleStopJob
-      )
-      latestTicketReselectGeneration += 1L
-      latestTicketReselectRecoveryJob = null
-      latestTicketReselectSettleJob = null
-      latestTicketReselectProofIdleStopJob = null
-      latestTicketReselectStatus = "yielded"
-      latestTicketReselectReason = "latest_ticket_reselect_yielded_for_control_code"
-      latestTicketReselectPhase = "control_code_yielded"
-      latestTicketReselectTicketDetailAtMillis = 0L
-      latestTicketReselectCompletedAtMillis = 0L
-      latestTicketReselectFreshFrameAtMillis = 0L
-      latestTicketReselectProofSource = ""
-      latestTicketReselectProofHoldUntilMillis = 0L
-      latestTicketReselectLastProofNudgeAtMillis = 0L
-      latestTicketReselectRequireUnactivatedRegistration = false
-      latestTicketReselectInteractionRevision = ""
-      latestTicketReselectFinalUnactivatedProved = false
-      latestTicketReselectLastDeferredKey = ""
-      jobs
-    }
-    jobsToCancel.forEach { it.cancel() }
-    recordTicketEvent(
-      "latest_ticket_reselect_yielded_for_control_code",
-      "command=${latestTicketReselectCommandId.takeLast(12)} control=${controlCommandId.takeLast(12)}"
-    )
-    broadcastStatus()
-    return true
-  }
-
-  internal fun ticketSpacetimeActiveLatestTicketReselectCommandId(): String? {
-    return synchronized(latestTicketReselectStateLock) {
-      latestTicketReselectCommandId.takeIf {
-        it.isNotBlank() &&
-          (latestTicketReselectStatus == "pending" || latestTicketReselectStatus == "yielded")
-      }
-    }
-  }
-
-  internal fun resetLatestTicketReselectIfCommandAbsent(
-    commandId: String
-  ): TicketLatestTicketReselectAbsentState? {
-    val resetState = synchronized(latestTicketReselectStateLock) {
-      if (
-        latestTicketReselectCommandId != commandId ||
-        (latestTicketReselectStatus != "pending" && latestTicketReselectStatus != "yielded")
-      ) {
-        return null
-      }
-      val state = TicketLatestTicketReselectAbsentState(
-        interactionRevision = latestTicketReselectInteractionRevision,
-        requireUnactivatedRegistration = latestTicketReselectRequireUnactivatedRegistration
-      )
-      val jobs = listOfNotNull(
-        latestTicketReselectRecoveryJob,
-        latestTicketReselectSettleJob,
-        latestTicketReselectProofIdleStopJob
-      )
-      latestTicketReselectGeneration += 1L
-      latestTicketReselectRecoveryJob = null
-      latestTicketReselectSettleJob = null
-      latestTicketReselectProofIdleStopJob = null
-      latestTicketReselectStatus = "idle"
-      latestTicketReselectReason = "latest_ticket_reselect_command_no_longer_pending"
-      latestTicketReselectCommandId = ""
-      latestTicketReselectPhase = "command_absent"
-      latestTicketReselectStartedAtMillis = 0L
-      latestTicketReselectTicketDetailAtMillis = 0L
-      latestTicketReselectCompletedAtMillis = 0L
-      latestTicketReselectFreshFrameAtMillis = 0L
-      latestTicketReselectProofSource = ""
-      latestTicketReselectProofHoldUntilMillis = 0L
-      latestTicketReselectLastProofNudgeAtMillis = 0L
-      latestTicketReselectRequireUnactivatedRegistration = false
-      latestTicketReselectInteractionRevision = ""
-      latestTicketReselectFinalUnactivatedProved = false
-      latestTicketReselectLastDeferredKey = ""
-      state to jobs
-    }
-    val (state, jobsToCancel) = resetState
-    jobsToCancel.forEach { it.cancel() }
-    recordTicketEvent(
-      "latest_ticket_reselect_command_no_longer_pending",
-      "command=${commandId.takeLast(12)}"
-    )
-    broadcastStatus()
-    return state
-  }
-
-  private fun recordLatestTicketReselectDeferred(reason: String, commandId: String) {
-    val key = "$commandId|$reason"
-    val shouldRecord = synchronized(latestTicketReselectStateLock) {
-      if (latestTicketReselectLastDeferredKey == key) {
-        false
-      } else {
-        latestTicketReselectLastDeferredKey = key
-        true
-      }
-    }
-    if (shouldRecord) {
-      recordTicketEvent(
-        "latest_ticket_reselect_deferred",
-        "reason=$reason command=$commandId state=$ticketSessionState"
-      )
-    }
-  }
-
-  private fun markLatestTicketReselectStarted(
-    reason: String,
-    commandId: String,
-    requireUnactivatedRegistration: Boolean,
-    interactionRevision: String
-  ) {
-    synchronized(latestTicketReselectStateLock) {
-      latestTicketReselectRecoveryJob?.cancel()
-      latestTicketReselectRecoveryJob = null
-      latestTicketReselectSettleJob?.cancel()
-      latestTicketReselectSettleJob = null
-      latestTicketReselectProofIdleStopJob?.cancel()
-      latestTicketReselectProofIdleStopJob = null
-      val nowMillis = SystemClock.elapsedRealtime()
-      latestTicketReselectStatus = "pending"
-      latestTicketReselectReason = reason
-      latestTicketReselectCommandId = commandId
-      latestTicketReselectPhase = "ticket_reselect_requested"
-      latestTicketReselectStartedAtMillis = nowMillis
-      latestTicketReselectTicketDetailAtMillis = 0L
-      latestTicketReselectCompletedAtMillis = 0L
-      latestTicketReselectFreshFrameAtMillis = 0L
-      latestTicketReselectProofSource = ""
-      latestTicketReselectProofHoldUntilMillis = 0L
-      latestTicketReselectLastProofNudgeAtMillis = 0L
-      latestTicketReselectRequireUnactivatedRegistration = requireUnactivatedRegistration
-      latestTicketReselectInteractionRevision = interactionRevision.trim()
-      latestTicketReselectFinalUnactivatedProved = false
-      latestTicketReselectLastDeferredKey = ""
-      latestTicketReselectGeneration += 1L
-    }
-    broadcastStatus()
-  }
-
-  private fun scheduleLatestTicketReselectRecovery(
-    reason: String,
-    commandId: String,
-    requireUnactivatedRegistration: Boolean,
-    interactionRevision: String,
-    activateAfterReset: Boolean,
-    activationControlId: String,
-    activationAttemptId: String
-  ) {
-    val recoveryJob = synchronized(latestTicketReselectStateLock) {
-      latestTicketReselectRecoveryJob?.cancel()
-      val generation = latestTicketReselectGeneration
-      val job = serviceScope.launch(start = CoroutineStart.LAZY) {
-        try {
-          controlCodePhoneMutationLane.withOwnership {
-            if (latestTicketReselectGenerationIsCurrent(generation, commandId)) {
-              runLatestTicketReselectRecovery(
-                reason = reason,
-                commandId = commandId,
-                generation = generation,
-                requireUnactivatedRegistration = requireUnactivatedRegistration,
-                interactionRevision = interactionRevision,
-                activateAfterReset = activateAfterReset,
-                activationControlId = activationControlId,
-                activationAttemptId = activationAttemptId
-              )
-            }
-          }
-        } catch (cancelled: CancellationException) {
-          throw cancelled
-        } catch (_: Throwable) {
-          markLatestTicketReselectFailed(
-            reason = "latest_ticket_reselect_exception",
-            generation = generation,
-            commandId = commandId
-          )
-        } finally {
-          val completingJob = coroutineContext[Job]
-          synchronized(latestTicketReselectStateLock) {
-            if (latestTicketReselectRecoveryJob === completingJob) {
-              latestTicketReselectRecoveryJob = null
-            }
-          }
-        }
-      }
-      latestTicketReselectRecoveryJob = job
-      job
-    }
-    recoveryJob.start()
-  }
-
-  private suspend fun runLatestTicketReselectRecovery(
-    reason: String,
-    commandId: String,
-    generation: Long,
-    requireUnactivatedRegistration: Boolean,
-    interactionRevision: String,
-    activateAfterReset: Boolean,
-    activationControlId: String,
-    activationAttemptId: String
-  ) {
-    val recoveryStartedAtMillis = SystemClock.elapsedRealtime()
-    val recoveryReason = "latest_ticket_reselect:${commandId.takeLast(12)}"
-    val activationCheckpoint = if (activateAfterReset) {
-      ticketActivationCheckpoint(commandId, interactionRevision, activationAttemptId)
-    } else {
-      null
-    }
-    if (streamActive) {
-      updateTicketSessionState(TICKET_SESSION_STARTING, "latest_ticket_reselect_recovery_started")
-    }
-    val quickExistingUnactivatedProof = if (requireUnactivatedRegistration) {
-      // When the ticket is already on the registration screen, use the live
-      // accessibility hierarchy for the semantic check and keep rooted H.264
-      // as the visual proof. This avoids spending the reset command budget on
-      // a slow uiautomator window dump.
-      val existing = observeAccessibilityViviState("ticket_registration_existing:$reason")
-      val existingHierarchy = existing.hierarchy.orEmpty()
-      val existingSemanticBounds = TicketViviPageEnforcer.ticketRegistrationSliderBoundsForHierarchy(existingHierarchy)
-      val existingVisualBounds = if (
-        existing.state == TicketViviRecoveryState.TICKET_DETAIL &&
-        existingSemanticBounds != null &&
-        TicketViviPageEnforcer.isUnactivatedRegistrationDetail(existingHierarchy)
-      ) {
-        detectFreshTicketRegistrationSliderBounds(
-          hierarchyBounds = existingSemanticBounds,
-          reason = "ticket_registration_existing_visual"
-        )
-      } else {
-        null
-      }
-      if (existingVisualBounds != null) {
-        TicketAutopilotResult(
-          success = true,
-          state = existing.state,
-          step = "existing_unactivated_registration_reproved",
-          finalHierarchy = existingHierarchy,
-          finalSliderBounds = existingVisualBounds
-        )
-      } else {
-        null
-      }
-    } else {
-      null
-    }
-    val result = quickExistingUnactivatedProof ?: run {
-      if (activationCheckpoint?.stage == TicketActivationCheckpointStage.FRESH_TICKET_PROVEN) {
-        // The fresh screen was already proven before the process stopped. If it is no longer
-        // provable, stop safely; reopening another ticket would turn one admitted action into a
-        // second physical mutation.
-        return@run TicketAutopilotResult(
-          success = false,
-          state = TicketViviRecoveryState.UNKNOWN_VIVI,
-          step = "activation_checkpoint_screen_unproved"
-        )
-      }
-      if (requireUnactivatedRegistration) {
-        val inAppResult = runInAppUnactivatedRegistrationReset(
-          reason = recoveryReason,
-          commandId = commandId
-        )
-        if (inAppResult.success) {
-          return@run inAppResult
-        }
-        // The last in-app tap can succeed just as its bounded action loop expires. Re-observe
-        // the resulting screen through the normal rooted recovery lane before deciding failure;
-        // this is also the proof that owns a requested reset-and-activate continuation.
-        recordTicketEvent(
-          "latest_ticket_reselect_in_app_reset_reobserve_started",
-          "state=${inAppResult.state.name} step=${inAppResult.step} command=$commandId"
-        )
-      } else {
-        recordTicketEvent("latest_ticket_reselect_vivi_opening", "reason=$reason command=$commandId")
-        recordViviHardReset("recovery:$reason")
-        wakeRootExecutor.run("am force-stop ${TicketScreenConfig.VIVI_PACKAGE}", 1_500.milliseconds)
-        delay(LATEST_TICKET_RESELECT_RELAUNCH_DELAY_MILLIS)
-        launchViviForWake(recoveryReason)
-        recordTicketEvent("latest_ticket_reselect_vivi_opened", "reason=$reason command=$commandId")
-      }
-      val observationStartedAtMillis = SystemClock.elapsedRealtime()
-      observeTicketDetailForWakeWithRoot(
-        reason = recoveryReason,
-        wakeStartedAtMillis = observationStartedAtMillis,
-        budgetMillis = LATEST_TICKET_RESELECT_RECOVERY_BUDGET_MILLIS,
-        maxRecoveryActions = LATEST_TICKET_RESELECT_MAX_RECOVERY_ACTIONS,
-        recoveryActionRepeatCooldownMillis = LATEST_TICKET_RESELECT_REPEAT_ACTION_COOLDOWN_MILLIS,
-        ticketCardSelectionGraceMillis = if (requireUnactivatedRegistration) {
-          LATEST_TICKET_RESELECT_IN_APP_ACTION_GRACE_MILLIS
-        } else {
-          LATEST_TICKET_RESELECT_TICKET_CARD_ACTION_GRACE_MILLIS
-        },
-        requireNewTicketRegistration = requireUnactivatedRegistration,
-        requireUnactivatedRegistration = requireUnactivatedRegistration,
-        requireFreshAztecVisualProof = !requireUnactivatedRegistration,
-        requireLatestTicketSelection = !requireUnactivatedRegistration
-      )
-    }
-    markWakeReadyIfNeeded(recoveryStartedAtMillis, result)
-    recordLatestTicketReselectRecoveryTelemetry(result)
-    recordTicketEvent(
-      "latest_ticket_reselect_recovery_result",
-      "${result.state}:${result.step}:success=${result.success} reason=$reason"
-    )
-    val acceptedResult = synchronized(latestTicketReselectStateLock) {
-      if (latestTicketReselectGeneration != generation || latestTicketReselectCommandId != commandId) {
-        false
-      } else {
-        if (result.success) {
-          recordTicketEvent(
-            "latest_ticket_reselect_ticket_detail_observed",
-            "state=${result.state.name} step=${result.step} command=$commandId"
-          )
-          if (requireUnactivatedRegistration) {
-            val sliderBounds = result.finalSliderBounds
-            if (sliderBounds == null) {
-              latestTicketReselectPhase = "unactivated_slider_bounds_failed"
-              false
-            } else {
-              latestTicketReselectFinalUnactivatedProved = true
-              rememberTicketRegistrationProof(
-                TicketRegistrationProof(
-                status = "unactivated_ready",
-                reason = "unactivated_registration_proved",
-                interactionRevision = interactionRevision.ifBlank { "reset_${SystemClock.elapsedRealtime()}" },
-                streamEpoch = streamEpoch,
-                frameSequence = frameSequence,
-                phoneDisplayWidth = resources.displayMetrics.widthPixels,
-                phoneDisplayHeight = resources.displayMetrics.heightPixels,
-                provedAtUptimeMillis = SystemClock.elapsedRealtime(),
-                sliderLeft = sliderBounds.left,
-                sliderTop = sliderBounds.top,
-                sliderRight = sliderBounds.right,
-                sliderBottom = sliderBounds.bottom
-                )
-              )
-              if (activateAfterReset && activationAttemptId.isNotBlank()) {
-                recordTicketActivationFreshProof(
-                  commandId = commandId,
-                  interactionRevision = interactionRevision.ifBlank { commandId },
-                  activationAttemptId = activationAttemptId
-                )
-              }
-              markLatestTicketReselectTicketDetailObserved(result)
-              beginLatestTicketReselectStreamProof(reason, commandId)
-              beginTicketSliderCaptureBurst("unused_ticket_reset_ready")
-              true
-            }
-          } else {
-            markLatestTicketReselectTicketDetailObserved(result)
-            beginLatestTicketReselectStreamProof(reason, commandId)
-            true
-          }
-        } else {
-          recordTicketEvent(
-            "latest_ticket_reselect_failed",
-            "state=${result.state.name} step=${result.step} command=$commandId"
-          )
-          latestTicketReselectPhase = "ticket_detail_failed"
-        }
-        true
-      }
-    }
-    if (!acceptedResult) {
-      markLatestTicketReselectFailed(
-        reason = "unactivated_slider_bounds_failed",
-        generation = generation,
-        commandId = commandId
-      )
-      return
-    }
-    // The in-app action can exhaust its own step budget just before the recovery observer records
-    // the final rooted unactivated slider proof. Bind all terminal behavior to that final proof,
-    // not solely to the first action's success bit. The flag is command-generation scoped and is
-    // reset at admission, so an older reset cannot satisfy this command.
-    val finalUnactivatedReady = synchronized(latestTicketReselectStateLock) {
-      latestTicketReselectGeneration == generation &&
-        latestTicketReselectCommandId == commandId &&
-        latestTicketReselectFinalUnactivatedProved
-    }
-    val terminalTicketReady = result.success ||
-      (requireUnactivatedRegistration && finalUnactivatedReady)
-    if (!terminalTicketReady) {
-      markLatestTicketReselectFailed(
-        reason = "unactivated_registration_unproved",
-        generation = generation,
-        commandId = commandId
-      )
-      return
-    }
-    if (requireUnactivatedRegistration && activateAfterReset) {
-      val activated = activateTicketImmediatelyAfterReset(
-        commandId = commandId,
-        interactionRevision = interactionRevision,
-        controlId = activationControlId.ifBlank { commandId.takeLast(64) },
-        activationAttemptId = activationAttemptId
-      )
-      if (activated == null || !activated.ok || activated.status != "activated") {
-        markLatestTicketReselectFailed(
-          reason = activated?.reason ?: "reset_activation_failed",
-          generation = generation,
-          commandId = commandId
-        )
-        return
-      }
-      // Completion consumes currentTicketRegistrationProof before it proves the activated
-      // hierarchy. Rebind the exact-revision registration geometry retained in the last-proof
-      // slot to the fresh activated frame so the worker can publish the terminal result and ack
-      // this same reset command. Never borrow geometry from another interaction revision.
-      val cleanInteractionRevision = interactionRevision.trim()
-      val activationProofBase = currentTicketRegistrationProof?.takeIf {
-        it.interactionRevision == cleanInteractionRevision
-      }
-        ?: lastTicketRegistrationProof?.takeIf {
-          it.interactionRevision == cleanInteractionRevision
-        }
-      if (activationProofBase != null) {
-        rememberTicketRegistrationProof(
-          activationProofBase.copy(
-            status = "activated",
-            reason = activated.reason,
-            activationRevision = activated.activationRevision,
-            activationAt = activated.activationAt,
-            activationAttemptId = activated.activationAttemptId,
-            streamEpoch = streamEpoch,
-            frameSequence = frameSequence
-          )
-        )
-      }
-      // The reset proof has already been consumed and the same serialized command now
-      // owns an activated ticket. Final stream freshness must therefore validate the
-      // current ticket detail, rather than requiring the superseded unactivated screen.
-      synchronized(latestTicketReselectStateLock) {
-        if (latestTicketReselectGeneration == generation && latestTicketReselectCommandId == commandId) {
-          latestTicketReselectRequireUnactivatedRegistration = false
-          latestTicketReselectInteractionRevision = ""
-        }
-      }
-      recordTicketEvent(
-        "latest_ticket_reselect_activation_finished",
-        "success=true duration_ms=${(SystemClock.elapsedRealtime() - recoveryStartedAtMillis).coerceAtLeast(0L)}"
-      )
-    }
-    if (terminalTicketReady) {
-      if (streamActive) {
-        updateTicketSessionState(TICKET_SESSION_LIVE, "latest_ticket_reselect_ticket_detail_ready")
-        cacheForegroundViolation(null)
-        startForegroundGuard()
-        if (requireUnactivatedRegistration) {
-          requestKeyFrame("latest_ticket_reselect_ticket_detail_ready")
-        } else if (ticketSpacetimeBackgroundStreamAlreadyHealthy()) {
-          requestKeyFrame("latest_ticket_reselect_ticket_detail_ready")
-        } else {
-          restartActiveStreamEngine("latest_ticket_reselect")
-          requestKeyFrame("latest_ticket_reselect_ticket_detail_ready")
-        }
-      } else {
-        startTicketSession()
-      }
-      scheduleLatestTicketReselectSettle(
-        successReason = "latest_ticket_reselect_succeeded",
-        failureReason = "latest_ticket_reselect_stream_unstable",
-        generation = generation,
-        commandId = commandId
-      )
-    } else {
-      if (streamActive) {
-        updateTicketSessionState(TICKET_SESSION_NEEDS_ATTENTION, "latest_ticket_reselect_${result.state.name.lowercase()}")
-      }
-      scheduleLatestTicketReselectSettle(
-        successReason = "latest_ticket_reselect_succeeded_after_recovery",
-        failureReason = "latest_ticket_reselect_failed",
-        generation = generation,
-        commandId = commandId
-      )
-    }
-    broadcastStatus()
-  }
-
-  private suspend fun activateTicketImmediatelyAfterReset(
-    commandId: String,
-    interactionRevision: String,
-    controlId: String,
-    activationAttemptId: String
-  ): TicketSliderApplicationResult? {
-    val cleanRevision = interactionRevision.trim()
-    val cleanControlId = controlId.trim()
-    if (cleanRevision.isBlank() || cleanControlId.isBlank()) return null
-    val started = startTicketSliderInteraction(
-      interactionRevision = cleanRevision,
-      controlId = cleanControlId,
-      initialProgress = 0,
-      activationAttemptId = activationAttemptId,
-      activationCommandId = commandId
-    )
-    if (!started.ok) return null
-    return applyTicketSliderInteraction(
-      TicketSpacetimeInteractionSnapshot(
-        status = "control_active",
-        interactionRevision = cleanRevision,
-        activationRevision = "",
-        activationAt = "",
-        scheduledResetAt = "",
-        resetRequestId = cleanControlId,
-        streamEpoch = streamEpoch,
-        frameSequence = frameSequence,
-        phoneDisplayWidth = resources.displayMetrics.widthPixels,
-        phoneDisplayHeight = resources.displayMetrics.heightPixels,
-        sliderLeft = currentTicketRegistrationProof?.sliderLeft ?: 0,
-        sliderTop = currentTicketRegistrationProof?.sliderTop ?: 0,
-        sliderRight = currentTicketRegistrationProof?.sliderRight ?: 0,
-        sliderBottom = currentTicketRegistrationProof?.sliderBottom ?: 0,
-        ownerPublicId = cleanControlId,
-        controlId = cleanControlId,
-        leasePhase = "active",
-        leaseExpiresAt = "",
-        latestInputSequence = "1",
-        latestInputPhase = "up",
-        latestProgress = 10_000,
-        lastAppliedSequence = "0",
-        lastAppliedProgress = 0,
-        reason = "browser_reset_and_activate",
-        updatedAt = "",
-        expiresAt = ""
-      )
-    )?.copy(activationAttemptId = activationAttemptId.ifBlank { cleanControlId })
-  }
-
-
-  private suspend fun runInAppUnactivatedRegistrationReset(
-    reason: String,
-    commandId: String
-  ): TicketAutopilotResult {
-    recordTicketEvent(
-      "latest_ticket_reselect_in_app_reset_started",
-      "reason=$reason command=$commandId"
-    )
-    val startedAtMillis = SystemClock.elapsedRealtime()
-    val deadlineMillis = startedAtMillis + LATEST_TICKET_RESELECT_IN_APP_RESET_BUDGET_MILLIS
-    var lastState = TicketViviRecoveryState.UNKNOWN_VIVI
-    var lastStep = "in_app_reset_unobserved"
-    var closedActivatedDetail = false
-    var pressedNewRideButton = false
-    var lastActionKey = ""
-    var lastActionAtMillis = 0L
-    while (SystemClock.elapsedRealtime() < deadlineMillis) {
-      val remainingMillis = (deadlineMillis - SystemClock.elapsedRealtime()).coerceAtLeast(1L)
-      val observation = observeRootViviStateForWake(
-        reason = "in_app_reset:$reason",
-        timeoutMillis = minOf(TICKET_WAKE_FAST_POST_LAUNCH_TIMEOUT_MILLIS, remainingMillis)
-      )
-      val hierarchy = observation.hierarchy.orEmpty()
-      lastState = observation.state
-      if (hierarchy.isBlank()) {
-        lastStep = "in_app_reset_hierarchy_unavailable"
-        delay(TICKET_SLIDER_PROOF_POLL_MILLIS)
-        continue
-      }
-      if (
-        observation.state == TicketViviRecoveryState.TICKET_DETAIL &&
-        TicketViviPageEnforcer.isUnactivatedRegistrationDetail(hierarchy)
-      ) {
-        val semanticBounds = TicketViviPageEnforcer.ticketRegistrationSliderBoundsForHierarchy(hierarchy)
-        val sliderBounds = semanticBounds?.let {
-          detectFreshTicketRegistrationSliderBounds(
-            hierarchyBounds = it,
-            reason = "in_app_reset_slider:$reason"
-          )
-        }
-        if (sliderBounds != null) {
-          recordTicketEvent(
-            "latest_ticket_reselect_in_app_reset_ready",
-            "closed=$closedActivatedDetail yellow=$pressedNewRideButton"
-          )
-          return TicketAutopilotResult(
-            success = true,
-            state = observation.state,
-            step = "in_app_reset_unactivated_registration_ready",
-            finalActionCategory = if (pressedNewRideButton) "ticket_card_selection" else "none",
-            finalActionOutcome = if (pressedNewRideButton) "succeeded" else "not_attempted",
-            finalHierarchy = hierarchy,
-            finalSliderBounds = sliderBounds
-          )
-        }
-        lastStep = "in_app_reset_slider_unproved"
-        delay(TICKET_SLIDER_PROOF_POLL_MILLIS)
-        continue
-      }
-      val action = when {
-        observation.state == TicketViviRecoveryState.TICKET_DETAIL ->
-          TicketViviPageEnforcer.ticketDetailReturnToListActionForHierarchy(hierarchy)
-        observation.state == TicketViviRecoveryState.TICKET_LIST_WITH_CARD ->
-          TicketViviPageEnforcer.bestTicketCardActionForHierarchy(hierarchy)
-        else -> TicketViviPageEnforcer.recoveryActionForHierarchy(hierarchy)
-      }
-      if (action == null) {
-        lastStep = "in_app_reset_no_action_${observation.state.name.lowercase()}"
-        delay(TICKET_SLIDER_PROOF_POLL_MILLIS)
-        continue
-      }
-      val actionKey = "${observation.state.name}:${action.reason}:${action.x}:${action.y}"
-      val nowMillis = SystemClock.elapsedRealtime()
-      if (
-        actionKey == lastActionKey &&
-        nowMillis - lastActionAtMillis < LATEST_TICKET_RESELECT_IN_APP_ACTION_COOLDOWN_MILLIS
-      ) {
-        lastStep = "in_app_reset_action_cooling"
-        delay(TICKET_SLIDER_PROOF_POLL_MILLIS)
-        continue
-      }
-      val tapped = attemptWakeRecoveryActionForRootWake(
-        state = observation.state,
-        hierarchy = hierarchy,
-        action = action,
-        reason = reason,
-        timeoutMillis = minOf(TICKET_WAKE_RECOVERY_INPUT_TIMEOUT_MILLIS, remainingMillis),
-        zeroTailPanelClamp = true
-      )
-      lastActionKey = actionKey
-      lastActionAtMillis = SystemClock.elapsedRealtime()
-      if (action.reason == "return_to_ticket_list_for_registration") {
-        closedActivatedDetail = closedActivatedDetail || tapped
-      }
-      if (TicketLatestTicketReselectRecoveryPolicy.actionCategory(action.reason) == "ticket_card_selection") {
-        pressedNewRideButton = pressedNewRideButton || tapped
-      }
-      lastStep = "in_app_reset_${action.reason}_${if (tapped) "ok" else "failed"}"
-      delay(LATEST_TICKET_RESELECT_IN_APP_ACTION_SETTLE_MILLIS)
-    }
-    recordTicketEvent(
-      "latest_ticket_reselect_in_app_reset_failed",
-      "state=${lastState.name} step=$lastStep closed=$closedActivatedDetail yellow=$pressedNewRideButton"
-    )
-    return TicketAutopilotResult(
-      success = false,
-      state = lastState,
-      step = lastStep,
-      finalActionCategory = if (pressedNewRideButton) "ticket_card_selection" else "other_recovery",
-      finalActionOutcome = "failed"
-    )
-  }
-
-  private fun recordLatestTicketReselectRecoveryTelemetry(result: TicketAutopilotResult) {
-    recordTicketEvent(
-      TicketLatestTicketReselectRecoveryPolicy.finalTelemetryEvent(
-        state = result.state,
-        actionCategory = result.finalActionCategory,
-        actionOutcome = result.finalActionOutcome
-      ),
-      "success=${result.success}"
-    )
-  }
-
-  private fun latestTicketReselectGenerationIsCurrent(generation: Long, commandId: String): Boolean {
-    return synchronized(latestTicketReselectStateLock) {
-      latestTicketReselectGeneration == generation && latestTicketReselectCommandId == commandId
-    }
-  }
-
-  private fun markLatestTicketReselectFailed(
-    reason: String,
-    generation: Long,
-    commandId: String
-  ) {
-    val transitioned = mutateLatestTicketReselectIfCurrent(
-      stateLock = latestTicketReselectStateLock,
-      currentGeneration = { latestTicketReselectGeneration },
-      currentCommandId = { latestTicketReselectCommandId },
-      expectedGeneration = generation,
-      expectedCommandId = commandId
-    ) {
-      val nowMillis = SystemClock.elapsedRealtime()
-      latestTicketReselectStatus = "failed"
-      latestTicketReselectReason = reason
-      latestTicketReselectCompletedAtMillis = nowMillis
-      latestTicketReselectPhase = if (latestTicketReselectTicketDetailAtMillis > 0L) "stream_proof_failed" else "failed"
-      latestTicketReselectFreshFrameAtMillis = 0L
-      latestTicketReselectProofHoldUntilMillis = 0L
-    }
-    if (!transitioned) {
-      return
-    }
-    recordTicketEvent("latest_ticket_reselect_failed", "command=$commandId")
-    recordTicketEvent(
-      "latest_ticket_reselect_finished",
-      "status=failed reason=$reason command=$commandId"
-    )
-    broadcastStatus()
-    scheduleLatestTicketReselectProofIdleStop(
-      reason = "latest_ticket_reselect_finished:$reason",
-      generation = generation,
-      commandId = commandId
-    )
-  }
-
-  private fun scheduleLatestTicketReselectSettle(
-    successReason: String,
-    failureReason: String,
-    generation: Long,
-    commandId: String
-  ) {
-    val settleJob = synchronized(latestTicketReselectStateLock) {
-      if (latestTicketReselectGeneration != generation || latestTicketReselectCommandId != commandId) {
-        null
-      } else {
-        latestTicketReselectSettleJob?.cancel()
-        val job = serviceScope.launch(start = CoroutineStart.LAZY) {
-          try {
-            val deadlineMillis = SystemClock.elapsedRealtime() + LATEST_TICKET_RESELECT_SETTLE_TIMEOUT_MILLIS
-            while (
-              latestTicketReselectGenerationIsCurrent(generation, commandId) &&
-              SystemClock.elapsedRealtime() < deadlineMillis
-            ) {
-              val completed = synchronized(latestTicketReselectStateLock) {
-                if (latestTicketReselectGeneration == generation && latestTicketReselectCommandId == commandId) {
-                  completeLatestTicketReselectIfFresh(successReason, generation, commandId)
-                } else {
-                  false
-                }
-              }
-              if (completed) {
-                return@launch
-              }
-              delay(CONTROL_CODE_RECOVERY_QUEUE_POLL_MILLIS)
-            }
-            val shouldFailCurrentCommand = synchronized(latestTicketReselectStateLock) {
-              if (latestTicketReselectGeneration != generation || latestTicketReselectCommandId != commandId) {
-                false
-              } else if (completeLatestTicketReselectIfFresh(successReason, generation, commandId)) {
-                false
-              } else {
-                true
-              }
-            }
-            if (shouldFailCurrentCommand) {
-              markLatestTicketReselectFailed(
-                reason = failureReason,
-                generation = generation,
-                commandId = commandId
-              )
-            }
-          } finally {
-            val completingJob = coroutineContext[Job]
-            synchronized(latestTicketReselectStateLock) {
-              if (latestTicketReselectSettleJob === completingJob) {
-                latestTicketReselectSettleJob = null
-              }
-            }
-          }
-        }
-        latestTicketReselectSettleJob = job
-        job
-      }
-    }
-    settleJob?.start()
-  }
-
-  private fun completeLatestTicketReselectIfFresh(reason: String, generation: Long, commandId: String): Boolean {
-    if (!latestTicketReselectGenerationIsCurrent(generation, commandId)) {
-      return false
-    }
-    val nowMillis = SystemClock.elapsedRealtime()
-    if (!latestTicketReselectRecent(nowMillis)) {
-      return false
-    }
-    if (!noteLatestTicketReselectFreshStreamReady(nowMillis)) {
-      nudgeLatestTicketReselectStreamProof(nowMillis)
-      return false
-    }
-    latestTicketReselectStatus = "succeeded"
-    latestTicketReselectReason = reason
-    latestTicketReselectPhase = "ready"
-    latestTicketReselectCompletedAtMillis = nowMillis
-    latestTicketReselectProofHoldUntilMillis = 0L
-    recordTicketEvent(reason, "fresh_frame_ready=true")
-    broadcastStatus()
-    scheduleLatestTicketReselectProofIdleStop(
-      reason = "latest_ticket_reselect_succeeded",
-      generation = generation,
-      commandId = commandId
-    )
-    return true
-  }
-
-  private fun latestTicketReselectActive(nowMillis: Long): Boolean {
-    val startedAtMillis = latestTicketReselectStartedAtMillis
-    if (startedAtMillis <= 0L) {
-      return false
-    }
-    val ageMillis = nowMillis - startedAtMillis
-    return latestTicketReselectStatus == "pending" &&
-      ageMillis in 0..LATEST_TICKET_RESELECT_ACTIVE_WINDOW_MILLIS
-  }
-
-  private fun latestTicketReselectRecent(nowMillis: Long): Boolean {
-    val startedAtMillis = latestTicketReselectStartedAtMillis
-    return startedAtMillis > 0L &&
-      nowMillis - startedAtMillis in 0..LATEST_TICKET_RESELECT_ACTIVE_WINDOW_MILLIS
-  }
-
-  private fun markLatestTicketReselectFreshIfReady(nowMillis: Long = SystemClock.elapsedRealtime()): Boolean {
-    if (latestTicketReselectFreshFrameAtMillis > 0L) {
-      return true
-    }
-    if (!latestTicketReselectRecent(nowMillis) || latestTicketReselectStatus != "succeeded") {
-      return false
-    }
-    return noteLatestTicketReselectFreshStreamReady(nowMillis)
-  }
-
-  private fun noteLatestTicketReselectFreshStreamReady(nowMillis: Long = SystemClock.elapsedRealtime()): Boolean {
-    if (
-      !streamActive ||
-      activeCaptureMode != CAPTURE_MODE_ROOT_HARDWARE_H264 ||
-      !hardwareCaptureVerified ||
-      ticketSessionState != TICKET_SESSION_LIVE
-    ) {
-      return false
-    }
-    val frameAgeMillis = ageMillis(lastFrameSentAtMillis, nowMillis) ?: return false
-    if (frameAgeMillis > LIVE_FRAME_MAX_AGE_MILLIS) {
-      return false
-    }
-    val current = viviStateMemory.current()
-    val currentAgeMillis = ageMillis(current.observedAtMillis, nowMillis)
-    if (latestTicketReselectRequireUnactivatedRegistration) {
-      val currentIsFresh = currentAgeMillis != null &&
-        currentAgeMillis <= CONTROL_CODE_RESELECT_FRESH_TICKET_MAX_AGE_MILLIS
-      val currentHierarchy = current.hierarchy.orEmpty()
-      // A fresh conflicting observation must still win. When there is no fresh conflicting
-      // event, the recovery's own fresh hierarchy + rooted slider proof is authoritative for
-      // this serialized reset operation. Accessibility can briefly publish a fresh detail
-      // state with an empty hierarchy while the window is being replaced; that is unavailable
-      // evidence, rather than a conflicting ticket, and must not invalidate rooted proof.
-      val currentHasConflictingFreshObservation = currentIsFresh && (
-        current.state != TicketViviRecoveryState.TICKET_DETAIL ||
-          (currentHierarchy.isNotBlank() &&
-            !TicketViviPageEnforcer.isUnactivatedRegistrationDetail(currentHierarchy))
-        )
-      if (currentHasConflictingFreshObservation) {
-        return false
-      }
-      if (!latestTicketReselectFinalUnactivatedProved &&
-        (!currentIsFresh || current.state != TicketViviRecoveryState.TICKET_DETAIL ||
-          !TicketViviPageEnforcer.isUnactivatedRegistrationDetail(currentHierarchy))
-      ) {
-        return false
-      }
-    } else {
-      if (
-        current.state != TicketViviRecoveryState.TICKET_DETAIL ||
-        currentAgeMillis == null ||
-        currentAgeMillis > CONTROL_CODE_RESELECT_FRESH_TICKET_MAX_AGE_MILLIS
-      ) {
-        return false
-      }
-    }
-    if (latestTicketReselectFreshFrameAtMillis == 0L) {
-      latestTicketReselectFreshFrameAtMillis = nowMillis
-      latestTicketReselectProofSource = if (videoClients.isEmpty()) "self_proof_root_hardware_h264" else "viewer_root_hardware_h264"
-      latestTicketReselectPhase = "stream_proof_ready"
-      recordTicketEvent(
-        "latest_ticket_reselect_fresh_stream_ready",
-        "frame_age_ms=$frameAgeMillis ticket_age_ms=$currentAgeMillis proof=${latestTicketReselectProofSource}"
-      )
-    }
-    return true
-  }
-
-  private fun markLatestTicketReselectTicketDetailObserved(result: TicketAutopilotResult) {
-    latestTicketReselectPhase = "ticket_detail_observed"
-    latestTicketReselectTicketDetailAtMillis = SystemClock.elapsedRealtime()
-    recordTicketEvent(
-      "latest_ticket_reselect_ticket_detail_ready",
-      "state=${result.state.name} step=${result.step} command=$latestTicketReselectCommandId"
-    )
-  }
-
-  private fun beginLatestTicketReselectStreamProof(reason: String, commandId: String) {
-    val nowMillis = SystemClock.elapsedRealtime()
-    latestTicketReselectPhase = "stream_proof_pending"
-    latestTicketReselectProofSource = ""
-    latestTicketReselectProofHoldUntilMillis = nowMillis + LATEST_TICKET_RESELECT_PROOF_HOLD_MILLIS
-    latestTicketReselectLastProofNudgeAtMillis = 0L
-    recordTicketEvent(
-      "latest_ticket_reselect_stream_proof_started",
-      "reason=$reason command=$commandId clients=${videoClients.size} hold_ms=$LATEST_TICKET_RESELECT_PROOF_HOLD_MILLIS"
-    )
-  }
-
-  private fun latestTicketReselectProofHoldActive(nowMillis: Long = SystemClock.elapsedRealtime()): Boolean {
-    return latestTicketReselectStatus == "pending" &&
-      latestTicketReselectProofHoldUntilMillis > nowMillis &&
-      latestTicketReselectTicketDetailAtMillis > 0L
-  }
-
-  private fun streamCaptureNeededForLatestTicketReselectProof(nowMillis: Long = SystemClock.elapsedRealtime()): Boolean {
-    return videoClients.isEmpty() && latestTicketReselectProofHoldActive(nowMillis)
-  }
-
-  private fun nudgeLatestTicketReselectStreamProof(nowMillis: Long) {
-    if (!latestTicketReselectProofHoldActive(nowMillis)) {
-      return
-    }
-    if (nowMillis - latestTicketReselectLastProofNudgeAtMillis < LATEST_TICKET_RESELECT_PROOF_NUDGE_MILLIS) {
-      return
-    }
-    latestTicketReselectLastProofNudgeAtMillis = nowMillis
-    if (!streamActive || activeCaptureMode != CAPTURE_MODE_ROOT_HARDWARE_H264) {
-      recordTicketEvent("latest_ticket_reselect_stream_proof_waiting", "stream_inactive")
-      return
-    }
-    val frameAgeMillis = ageMillis(lastFrameSentAtMillis, nowMillis)
-    if (
-      hardwareCaptureVerified &&
-      frameAgeMillis != null &&
-      frameAgeMillis > STREAM_STALE_ENGINE_RESTART_MILLIS
-    ) {
-      restartActiveStreamEngine("latest_ticket_reselect_self_proof_stale")
-      return
-    }
-    if (hardwareCaptureVerified) {
-      ensureRootHardwareH264CaptureIfPossible()
-      requestKeyFrame("latest_ticket_reselect_self_proof")
-    }
-  }
-
-  private fun scheduleLatestTicketReselectProofIdleStop(
-    reason: String,
-    generation: Long,
-    commandId: String
-  ) {
-    if (totalClientCount() > 0 || !streamActive) {
-      return
-    }
-    val idleStopJob = synchronized(latestTicketReselectStateLock) {
-      if (latestTicketReselectGeneration != generation || latestTicketReselectCommandId != commandId) {
-        null
-      } else {
-        latestTicketReselectProofIdleStopJob?.cancel()
-        val job = serviceScope.launch(start = CoroutineStart.LAZY) {
-          try {
-            delay(LATEST_TICKET_RESELECT_PROOF_IDLE_STOP_GRACE_MILLIS)
-            val runningJob = coroutineContext[Job]
-            sessionMutex.withLock {
-              val currentProofJob = synchronized(latestTicketReselectStateLock) {
-                latestTicketReselectProofIdleStopJob === runningJob &&
-                  latestTicketReselectGeneration == generation &&
-                  latestTicketReselectCommandId == commandId
-              }
-              if (currentProofJob && totalClientCount() == 0 && streamActive) {
-                noteClientDetachedLocked(reason)
-              }
-            }
-          } finally {
-            val completingJob = coroutineContext[Job]
-            synchronized(latestTicketReselectStateLock) {
-              if (latestTicketReselectProofIdleStopJob === completingJob) {
-                latestTicketReselectProofIdleStopJob = null
-              }
-            }
-          }
-        }
-        latestTicketReselectProofIdleStopJob = job
-        job
-      }
-    }
-    idleStopJob?.start()
   }
 
   private fun boundedStartupTraceCorrelationId(value: String): String {
@@ -7361,8 +5307,7 @@ class TicketStreamService : Service() {
    * whole preparation budget waiting for visual proof that can never arrive.
    */
   private fun streamCaptureNeededForControlCodeRequest(): Boolean {
-    return streamCaptureNeededForLatestTicketReselectProof() ||
-      streamStartAdmission.claimCount() > 0L ||
+    return streamStartAdmission.claimCount() > 0L ||
       ticketVisualActionCaptureLeaseActive ||
       controlCodeRequestActive()
   }
@@ -7545,7 +5490,7 @@ class TicketStreamService : Service() {
     if (
       !streamActive ||
       activeCaptureMode != CAPTURE_MODE_ROOT_HARDWARE_H264 ||
-      (videoClients.isEmpty() && !streamCaptureNeededForLatestTicketReselectProof())
+      (videoClients.isEmpty() && !streamCaptureNeededForControlCodeRequest())
     ) {
       return
     }
@@ -7564,9 +5509,9 @@ class TicketStreamService : Service() {
   }
 
   private fun streamWatchdogShouldRun(): Boolean {
-    return streamActive &&
+      return streamActive &&
       activeCaptureMode == CAPTURE_MODE_ROOT_HARDWARE_H264 &&
-      (videoClients.isNotEmpty() || streamCaptureNeededForLatestTicketReselectProof()) &&
+      (videoClients.isNotEmpty() || streamCaptureNeededForControlCodeRequest()) &&
       ticketSessionState != TICKET_SESSION_NEEDS_ATTENTION &&
       lastRootH264BlankProbeResult != "secure_capture_blocked"
   }
@@ -8204,7 +6149,7 @@ class TicketStreamService : Service() {
     if (
       !streamActive ||
       activeCaptureMode == CAPTURE_MODE_IDLE ||
-      (videoClients.isEmpty() && !streamCaptureNeededForLatestTicketReselectProof(nowMillis))
+      (videoClients.isEmpty() && !streamCaptureNeededForControlCodeRequest())
     ) {
       return false
     }
@@ -8709,17 +6654,9 @@ class TicketStreamService : Service() {
         lastDuplicateAgoMillis = ageMillis(lastDuplicateControlCodeResultAtMillis, nowMillis)
       ),
       latestTicketReselect = TicketLatestTicketReselectHealth(
-        status = latestTicketReselectStatus,
-        active = latestTicketReselectActive(nowMillis),
-        reason = latestTicketReselectReason,
-        commandId = latestTicketReselectCommandId.takeLast(24),
-        phase = latestTicketReselectPhase,
-        ticketDetailAgoMillis = ageMillis(latestTicketReselectTicketDetailAtMillis, nowMillis),
-        proofSource = latestTicketReselectProofSource,
-        proofHoldRemainingMillis = (latestTicketReselectProofHoldUntilMillis - nowMillis).coerceAtLeast(0L),
-        startedAgoMillis = ageMillis(latestTicketReselectStartedAtMillis, nowMillis),
-        completedAgoMillis = ageMillis(latestTicketReselectCompletedAtMillis, nowMillis),
-        freshFrameAgoMillis = ageMillis(latestTicketReselectFreshFrameAtMillis, nowMillis)
+        status = "retired",
+        active = false,
+        reason = "ticket_action_v3_only"
       ),
       rigasSatiksmeBatch = TicketRigasSatiksmeBatchHealth(
         batchId = lastRigasSatiksmeBatchId,
@@ -10239,35 +8176,6 @@ class TicketStreamService : Service() {
       if (success) "recovery_succeeded" else "recovery_failed",
       "$reason mode=$mode"
     )
-    if (reason.startsWith("admin_force_latest_ticket_reselect")) {
-      val reselectToken = synchronized(latestTicketReselectStateLock) {
-        if (latestTicketReselectStatus == "pending" && latestTicketReselectReason == reason) {
-          latestTicketReselectGeneration to latestTicketReselectCommandId
-        } else {
-          null
-        }
-      }
-      if (reselectToken != null) {
-        scheduleLatestTicketReselectSettle(
-          successReason = if (success) {
-            "latest_ticket_reselect_succeeded"
-          } else {
-            "latest_ticket_reselect_succeeded_after_recovery"
-          },
-          failureReason = if (success) {
-            "latest_ticket_reselect_stream_unstable"
-          } else {
-            "latest_ticket_reselect_failed"
-          },
-          generation = reselectToken.first,
-          commandId = reselectToken.second
-        )
-        recordTicketEvent(
-          if (success) "latest_ticket_reselect_ticket_detail_ready" else "latest_ticket_reselect_waiting_for_recovery",
-          "$reason mode=$mode"
-        )
-      }
-    }
     if (streamActive) {
       val currentViviState = viviStateMemory.current().state
       updateTicketSessionState(
@@ -10562,7 +8470,6 @@ class TicketStreamService : Service() {
     return controlCodeModeActive ||
       controlCodeRequestActive() ||
       ticketActionV3Job?.isActive == true ||
-      activeTicketSliderGesture != null ||
       now < controlCodeTransitionGraceUntilMillis ||
       ticketSessionState == TICKET_SESSION_CONTROL_EXIT
   }

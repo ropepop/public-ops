@@ -807,7 +807,6 @@ private const val SUBSCRIBED_COMMAND_ACK_TOMBSTONE_CAPACITY = 1_024
 private const val SUBSCRIBED_COMMAND_ACK_TOMBSTONE_TTL_MILLIS = 15 * 60_000L
 private val LIVE_TICKET_COMMAND_TYPES = setOf(
   "start", "activity", "keyframe", "recover_stream", "ticket_action_v3",
-  "force_ticket_reselect", "reset_ticket_registration", "slider_control_start",
   "generate_control_code", "control_code_browser_capture", "control_code_result_ack",
   "control_exit", "generate_rigassatiksme_qr_batch", "rigassatiksme_login_start",
   "rigassatiksme_login_sms", "cancel_rigassatiksme_login"

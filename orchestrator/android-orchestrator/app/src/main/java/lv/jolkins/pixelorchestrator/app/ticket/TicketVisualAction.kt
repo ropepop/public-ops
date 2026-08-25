@@ -540,9 +540,9 @@ internal fun ticketRegistrationProofMatchesVisualDetail(
 }
 
 /**
- * Legacy interaction maintenance may refresh geometry for the same exact visual-action revision.
- * Keep the already-proved phone-local ticket identity in that case; a geometry-only refresh must
- * never erase the identity that register_current is required to reconcile before dispatch.
+ * A geometry refresh for the same exact visual-action revision must retain the already-proved
+ * phone-local ticket identity. A geometry-only update must never erase the identity that
+ * register_current is required to reconcile before dispatch.
  */
 internal fun ticketRegistrationProofPreservingExactIdentity(
   prior: TicketRegistrationProof?,
@@ -611,6 +611,37 @@ internal fun ticketVisualObservationAfterCardSelection(
   observation.copy(currentAnchor = selectedAnchor)
 } else {
   observation
+}
+
+/**
+ * Activated-detail recognition intentionally reuses the exact pre-gesture identity because the
+ * activated layout cannot independently expose that detail identity. Every other post-gesture
+ * state keeps its detector-provided anchor so an unrelated or unproved detail is never mistaken
+ * for the ticket that was swiped.
+ */
+internal fun ticketVisualActivationObservationAfterCompletedGesture(
+  observation: TicketVisualActionObservation?,
+  provenAnchor: String
+): TicketVisualActionObservation? = if (
+  observation?.state == TicketVisualPhoneState.ACTIVATED_DETAIL && provenAnchor.isNotBlank()
+) {
+  observation.copy(currentAnchor = provenAnchor)
+} else {
+  observation
+}
+
+internal fun ticketVisualPostGestureFailureReason(
+  observation: TicketVisualActionObservation?,
+  provenAnchor: String
+): String = if (
+  observation?.state == TicketVisualPhoneState.UNACTIVATED_DETAIL &&
+  provenAnchor.isNotBlank() &&
+  observation.currentAnchor.isNotBlank() &&
+  observation.currentAnchor == provenAnchor
+) {
+  "ticket_action_gesture_completed_no_transition"
+} else {
+  "ticket_action_post_gesture_visual_unproved"
 }
 
 /**

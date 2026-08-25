@@ -744,6 +744,72 @@ class TicketVisualActionTest {
   }
 
   @Test
+  fun postGestureClassificationRequiresTheSameFreshUnactivatedIdentity() {
+    val sameUnactivated = TicketVisualActionObservation(
+      probeId = 20,
+      state = TicketVisualPhoneState.UNACTIVATED_DETAIL,
+      currentAnchor = "detail-a"
+    )
+    val differentUnactivated = sameUnactivated.copy(
+      probeId = 21,
+      currentAnchor = "detail-b"
+    )
+    val blankUnactivated = sameUnactivated.copy(
+      probeId = 22,
+      currentAnchor = ""
+    )
+    val unknown = sameUnactivated.copy(
+      probeId = 23,
+      state = TicketVisualPhoneState.UNKNOWN,
+      currentAnchor = "detail-a"
+    )
+
+    assertEquals(
+      "ticket_action_gesture_completed_no_transition",
+      ticketVisualPostGestureFailureReason(sameUnactivated, "detail-a")
+    )
+    listOf(differentUnactivated, blankUnactivated, unknown).forEach { observation ->
+      assertEquals(
+        "ticket_action_post_gesture_visual_unproved",
+        ticketVisualPostGestureFailureReason(observation, "detail-a")
+      )
+    }
+    assertEquals(
+      "ticket_action_post_gesture_visual_unproved",
+      ticketVisualPostGestureFailureReason(null, "detail-a")
+    )
+
+    assertEquals(
+      "detail-b",
+      ticketVisualActivationObservationAfterCompletedGesture(
+        differentUnactivated,
+        "detail-a"
+      )?.currentAnchor
+    )
+    assertEquals(
+      "",
+      ticketVisualActivationObservationAfterCompletedGesture(
+        blankUnactivated,
+        "detail-a"
+      )?.currentAnchor
+    )
+    assertEquals(
+      "detail-a",
+      ticketVisualActivationObservationAfterCompletedGesture(
+        unknown,
+        "detail-a"
+      )?.currentAnchor
+    )
+    assertEquals(
+      "detail-a",
+      ticketVisualActivationObservationAfterCompletedGesture(
+        sameUnactivated.copy(state = TicketVisualPhoneState.ACTIVATED_DETAIL, currentAnchor = ""),
+        "detail-a"
+      )?.currentAnchor
+    )
+  }
+
+  @Test
   fun terminalFailureKeepsTheSelectedCardIdentityForReconciliation() {
     val prior = TicketVisualActionJournalState(
       actionId = "a",
