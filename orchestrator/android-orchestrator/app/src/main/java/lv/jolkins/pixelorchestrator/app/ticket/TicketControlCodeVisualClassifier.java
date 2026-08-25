@@ -243,6 +243,11 @@ public final class TicketControlCodeVisualClassifier {
         !frameHasStrongDarkControlCodeInputPopup(pixels)) {
       return GENERATED;
     }
+    // The strong dark-sheet proof does not overlap the pale activated status. Reject it before
+    // evaluating the compact check so a popup over an otherwise valid detail stays fail-closed.
+    if (frameHasStrongDarkControlCodeInputPopup(pixels)) {
+      return UNKNOWN;
+    }
     if (frameHasRegisteredTicketDetailSurface(pixels)) {
       return RAW_TICKET;
     }
@@ -443,14 +448,22 @@ public final class TicketControlCodeVisualClassifier {
   /**
    * Proves the registered-ticket surface needed for the single detail-to-list return tap.
    *
-   * <p>The current layout keeps the Aztec graphic in the upper ticket body and the yellow
-   * confirmation slider below it. The slider is deliberately sampled outside the list proof
-   * band, so this cannot authorize the resting list or press its registration button.</p>
+   * <p>The older layout keeps the Aztec graphic in the upper ticket body and a wide yellow
+   * confirmation band below it. The current layout instead uses a pale status strip with one
+   * compact round yellow check at its right edge. Both proofs stay outside the list registration
+   * band, and both require the full ticket-detail base.</p>
    */
   private static boolean frameHasRegisteredTicketDetailSurface(int[] pixels) {
     if (!frameHasTicketDetailBase(pixels)) {
       return false;
     }
+    if (frameHasLegacyRegisteredTicketStatusBand(pixels)) {
+      return true;
+    }
+    return frameHasCurrentRegisteredTicketStatus(pixels);
+  }
+
+  private static boolean frameHasLegacyRegisteredTicketStatusBand(int[] pixels) {
     int qualifyingRows = 0;
     int widestYellowRow = 0;
     for (int y = 41; y <= 49; y++) {
@@ -470,6 +483,76 @@ public final class TicketControlCodeVisualClassifier {
       }
     }
     return qualifyingRows >= 3 && widestYellowRow >= 30;
+  }
+
+  /**
+   * Recognizes only the compact confirmation badge embedded in the current pale activated strip.
+   * A wide orange registration control or popup button fails the bounded badge shape, while an
+   * isolated colored icon without the pale strip fails the surrounding-status proof.
+   */
+  private static boolean frameHasCurrentRegisteredTicketStatus(int[] pixels) {
+    int badgeLeft = SAMPLE_WIDTH;
+    int badgeTop = SAMPLE_HEIGHT;
+    int badgeRight = -1;
+    int badgeBottom = -1;
+    int badgePixels = 0;
+    int badgeRows = 0;
+    int widestBadgeRow = 0;
+    for (int y = 38; y <= 55; y++) {
+      int rowPixels = 0;
+      for (int x = 33; x < SAMPLE_WIDTH - 1; x++) {
+        if (!isActivatedStatusCheckColor(pixelAt(pixels, x, y))) continue;
+        badgeLeft = Math.min(badgeLeft, x);
+        badgeTop = Math.min(badgeTop, y);
+        badgeRight = Math.max(badgeRight, x);
+        badgeBottom = Math.max(badgeBottom, y);
+        badgePixels += 1;
+        rowPixels += 1;
+      }
+      if (rowPixels >= 2) badgeRows += 1;
+      widestBadgeRow = Math.max(widestBadgeRow, rowPixels);
+    }
+    if (badgeRight < badgeLeft || badgeBottom < badgeTop) return false;
+    int badgeWidth = badgeRight - badgeLeft + 1;
+    int badgeHeight = badgeBottom - badgeTop + 1;
+    if (badgeLeft < 36 || badgeRight < 39 || badgeWidth < 2 || badgeWidth > 8 ||
+        badgeHeight < 2 || badgeHeight > 8 || badgePixels < 6 || badgeRows < 2 ||
+        widestBadgeRow > 8) {
+      return false;
+    }
+
+    int paleRows = 0;
+    int widestPaleRow = 0;
+    int paleTop = Math.max(38, badgeTop - 2);
+    int paleBottom = Math.min(56, badgeBottom + 3);
+    for (int y = paleTop; y < paleBottom; y++) {
+      int palePixels = 0;
+      for (int x = 3; x < 35; x++) {
+        if (isPaleActivatedStatusPixel(pixelAt(pixels, x, y))) palePixels += 1;
+      }
+      if (palePixels >= 18) paleRows += 1;
+      widestPaleRow = Math.max(widestPaleRow, palePixels);
+    }
+    return paleRows >= 2 && widestPaleRow >= 22;
+  }
+
+  private static boolean isActivatedStatusCheckColor(int pixel) {
+    if (isRegistrationOrange(pixel)) return true;
+    int red = (pixel >> 16) & 0xff;
+    int green = (pixel >> 8) & 0xff;
+    int blue = pixel & 0xff;
+    // Rooted capture can expose the display surface with red/blue channels exchanged.
+    return blue >= 175 && green >= 95 && green <= 240 && red <= 120 && blue - green >= 22;
+  }
+
+  private static boolean isPaleActivatedStatusPixel(int pixel) {
+    int red = (pixel >> 16) & 0xff;
+    int green = (pixel >> 8) & 0xff;
+    int blue = pixel & 0xff;
+    int maximum = Math.max(red, Math.max(green, blue));
+    int minimum = Math.min(red, Math.min(green, blue));
+    return luminance(pixel) >= 165 && red >= 145 && green >= 155 && blue >= 155 &&
+      maximum - minimum <= 70;
   }
 
   /**

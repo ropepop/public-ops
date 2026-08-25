@@ -469,11 +469,78 @@ class TicketControlCodeVisualClassifierTest {
   }
 
   @Test
-  fun registeredDetailWithAztecAndSliderIsASeparateCleanupProof() {
+  fun legacyRegisteredDetailWithAztecAndWideStatusBandIsASeparateCleanupProof() {
     val frame = rawTicketFrame()
     frame.fill(left = 4, top = 43, right = 44, bottom = 47, color = YELLOW)
 
     assertEquals(TicketControlCodeVisualClassifier.RAW_TICKET, classifyForCleanup(frame))
+  }
+
+  @Test
+  fun currentPaleActivatedStatusWithCompactCheckIsCleanupProofInBothChannelOrders() {
+    val normal = currentTicketFrame().also { addCurrentActivatedStatus(it, YELLOW) }
+    val swapped = currentTicketFrame(headerColor = SWAPPED_RED).also {
+      addCurrentActivatedStatus(it, SWAPPED_ORANGE)
+    }
+
+    assertEquals(TicketControlCodeVisualClassifier.RAW_TICKET, classifyForCleanup(normal))
+    assertEquals(TicketControlCodeVisualClassifier.RAW_TICKET, classifyForCleanup(swapped))
+    assertEquals(
+      TicketControlCodeVisualClassifier.RAW_TICKET,
+      TicketControlCodeVisualClassifier.classifyForCleanupHighResolution(
+        upscaleForSubmitProbe(normal).pixels
+      )
+    )
+  }
+
+  @Test
+  fun compactCheckWithoutThePaleActivatedStripFailsClosed() {
+    val frame = currentTicketFrame()
+    addCurrentActivatedCheck(frame, YELLOW)
+
+    assertEquals(TicketControlCodeVisualClassifier.UNKNOWN, classifyForCleanup(frame))
+  }
+
+  @Test
+  fun generatedResultStillWinsOverTheCurrentActivatedStatus() {
+    val frame = currentTicketFrame().also { addCurrentActivatedStatus(it, YELLOW) }
+    frame.fill(left = 7, top = 27, right = 41, bottom = 31, color = RESULT_DARK)
+    frame[24, 28] = LIGHT
+    frame[25, 28] = LIGHT
+    frame[36, 29] = LIGHT
+    frame[37, 29] = LIGHT
+
+    assertEquals(TicketControlCodeVisualClassifier.GENERATED, classifyForCleanup(frame))
+  }
+
+  @Test
+  fun popupOverTheCurrentActivatedStatusStillFailsClosed() {
+    val lightPopup = currentTicketFrame().also { addCurrentActivatedStatus(it, YELLOW) }
+    lightPopup.fill(left = 8, top = 30, right = 40, bottom = 45, color = LIGHT)
+    lightPopup.fill(left = 13, top = 39, right = 36, bottom = 40, color = DARK)
+    lightPopup.fill(left = 31, top = 39, right = 42, bottom = 44, color = ORANGE)
+
+    val darkPopup = currentTicketFrame().also { addCurrentActivatedStatus(it, YELLOW) }
+    darkPopup.fill(left = 4, top = 26, right = 44, bottom = 43, color = DARK_DIALOG)
+    darkPopup.fill(left = 6, top = 35, right = 43, bottom = 38, color = DARK_BLUE)
+
+    assertEquals(TicketControlCodeVisualClassifier.UNKNOWN, classifyForCleanup(lightPopup))
+    assertEquals(TicketControlCodeVisualClassifier.UNKNOWN, classifyForCleanup(darkPopup))
+  }
+
+  @Test
+  fun ticketListWithACompactStatusCheckNeverBecomesRawDetail() {
+    val frame = SanitizedFrame()
+    frame.fill(left = 0, top = 0, right = 48, bottom = 10, color = DARK)
+    frame.fill(left = 1, top = 10, right = 47, bottom = 15, color = RED)
+    frame.fill(left = 4, top = 31, right = 44, bottom = 36, color = YELLOW)
+    frame.fill(left = 4, top = 43, right = 44, bottom = 50, color = PALE_STATUS)
+    addCurrentActivatedCheck(frame, YELLOW)
+
+    assertEquals(
+      TicketControlCodeVisualClassifier.TICKET_LIST_WITH_REGISTRATION_BUTTON,
+      classifyForCleanup(frame)
+    )
   }
 
   @Test
@@ -592,6 +659,36 @@ class TicketControlCodeVisualClassifierTest {
     return frame
   }
 
+  private fun currentTicketFrame(headerColor: Int = RED): SanitizedFrame {
+    val frame = SanitizedFrame()
+    frame.fill(left = 0, top = 0, right = 48, bottom = 7, color = DARK)
+    frame.fill(left = 1, top = 6, right = 47, bottom = 13, color = headerColor)
+    for (y in 14 until 34) {
+      for (x in 8 until 40) {
+        frame[x, y] = if ((x + y) % 2 == 0) DARK else LIGHT
+      }
+    }
+    for (y in 36 until 40) {
+      for (x in 7 until 41) {
+        frame[x, y] = if (x % 5 == 0) DARK else LIGHT
+      }
+    }
+    return frame
+  }
+
+  private fun addCurrentActivatedStatus(frame: SanitizedFrame, checkColor: Int) {
+    frame.fill(left = 4, top = 42, right = 44, bottom = 50, color = PALE_STATUS)
+    addCurrentActivatedCheck(frame, checkColor)
+  }
+
+  private fun addCurrentActivatedCheck(frame: SanitizedFrame, color: Int) {
+    frame.fill(left = 40, top = 42, right = 43, bottom = 43, color = color)
+    frame.fill(left = 38, top = 43, right = 45, bottom = 44, color = color)
+    frame.fill(left = 37, top = 44, right = 45, bottom = 48, color = color)
+    frame.fill(left = 38, top = 48, right = 45, bottom = 49, color = color)
+    frame.fill(left = 40, top = 49, right = 43, bottom = 50, color = color)
+  }
+
   private fun blankSubmitFrame(): SubmitFrame {
     val frame = SubmitFrame()
     frame.fill(left = 16, top = 60, right = 80, bottom = 90, color = LIGHT)
@@ -664,6 +761,7 @@ class TicketControlCodeVisualClassifierTest {
     val MID = rgb(112, 112, 112)
     val ORANGE = rgb(230, 130, 30)
     val YELLOW = rgb(255, 190, 0)
+    val PALE_STATUS = rgb(226, 246, 245)
     val SWAPPED_ORANGE = rgb(30, 130, 230)
     val SWAPPED_RED = rgb(35, 45, 190)
     val PLACEHOLDER = rgb(99, 99, 99)
