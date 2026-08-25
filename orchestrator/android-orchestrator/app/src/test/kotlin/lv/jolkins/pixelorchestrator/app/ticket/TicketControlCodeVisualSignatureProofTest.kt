@@ -39,6 +39,25 @@ class TicketControlCodeVisualSignatureProofTest {
   }
 
   @Test
+  fun generatedProofKeepsOneValidSampleAcrossAProbeTransportTimeout() {
+    val bounds = TicketControlCodeVisualBounds(38, 30, 44, 35)
+    fun probe(id: Long) = TicketControlCodeVisualProbe(
+      probeId = id,
+      result = TicketControlCodeVisualClassifier.GENERATED,
+      reason = "test",
+      atMillis = id,
+      closeBounds = bounds,
+      visualSignature = "222222222222222222222222",
+      visualSignatureEpoch = "aaaaaaaaaaaa"
+    )
+
+    val proof = TicketGeneratedWithCloseProof()
+    assertFalse(proof.observe(probe(1)))
+    assertFalse(proof.observe(null))
+    assertTrue(proof.observe(probe(3)))
+  }
+
+  @Test
   fun generatedProofRejectsOrdinaryDetailAndGeneratedLabelWithoutBadge() {
     fun probe(id: Long, result: String, close: TicketControlCodeVisualBounds? = null) =
       TicketControlCodeVisualProbe(

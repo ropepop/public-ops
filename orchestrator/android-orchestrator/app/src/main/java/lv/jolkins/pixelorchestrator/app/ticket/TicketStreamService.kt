@@ -12195,7 +12195,11 @@ class TicketStreamService : Service() {
 
   private suspend fun awaitStableGeneratedControlCodeCloseProbe(): TicketControlCodeVisualProbe? {
     val proof = TicketGeneratedWithCloseProof()
+    val deadlineMillis = SystemClock.elapsedRealtime() +
+      CONTROL_CODE_GENERATED_CLOSE_PROOF_TIMEOUT_MILLIS
     repeat(CONTROL_CODE_FAST_INTERACTION_RETRY_COUNT + 2) { attempt ->
+      val remainingMillis = deadlineMillis - SystemClock.elapsedRealtime()
+      if (remainingMillis <= 0L) return null
       val started = SystemClock.elapsedRealtime()
       val probeId = rootHardwareH264CaptureEngine.requestControlCodeCleanupVisualProbe(
         "control_code_generated_close_${attempt + 1}"
@@ -12203,10 +12207,13 @@ class TicketStreamService : Service() {
       val current = waitForFreshControlCodeVisualProbe(
         started,
         probeId,
-        CONTROL_CODE_VISUAL_STATE_PROBE_WAIT_MILLIS
+        minOf(CONTROL_CODE_GENERATED_CLOSE_PROBE_WAIT_MILLIS, remainingMillis)
       )
       if (proof.observe(current)) return current
-      delay(CONTROL_CODE_FAST_POLL_MILLIS)
+      val remainingAfterProbeMillis = deadlineMillis - SystemClock.elapsedRealtime()
+      if (remainingAfterProbeMillis > 0L) {
+        delay(minOf(CONTROL_CODE_FAST_POLL_MILLIS, remainingAfterProbeMillis))
+      }
     }
     return null
   }
@@ -14351,6 +14358,12 @@ class TicketStreamService : Service() {
     private const val CONTROL_CODE_VISUAL_STATE_PROBE_WAIT_MILLIS = 250L
     private const val CONTROL_CODE_VISUAL_STATE_POLL_MILLIS = 40L
     private const val CONTROL_CODE_VISUAL_STATE_RETRY_MILLIS = 50L
+    // The rooted helper can spend more than 250 ms capturing and classifying a frame while the
+    // stream remains healthy. Do not overwrite that exact probe id before its reply has had a
+    // bounded multi-frame opportunity to arrive. The two-frame generated signature proof still
+    // remains mandatory; this only enlarges the transport wait inside one final proof window.
+    private const val CONTROL_CODE_GENERATED_CLOSE_PROBE_WAIT_MILLIS = 700L
+    private const val CONTROL_CODE_GENERATED_CLOSE_PROOF_TIMEOUT_MILLIS = 3_200L
     private const val CONTROL_CODE_BROWSER_MARKER_PROBE_ATTEMPTS = 2
     private const val CONTROL_CODE_BROWSER_MARKER_PROBE_WAIT_MILLIS = 1_800L
     private const val CONTROL_CODE_GENERATED_RESULT_MARKER_DELAY_MILLIS = 200L
