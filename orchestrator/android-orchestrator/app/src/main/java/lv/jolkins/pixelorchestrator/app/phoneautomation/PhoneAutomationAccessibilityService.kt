@@ -86,6 +86,7 @@ class PhoneAutomationAccessibilityService : AccessibilityService(), PhoneAutomat
   private var blackoutOverlayActivePointerCount = 0
   private var viviControlCodePreviousKeyboardShowMode: Int? = null
   private var viviControlCodeKeyboardExpectedPackageName: String? = null
+  private var viviControlCodeKeyboardRecoveryReady: Boolean = false
   private var ticketSliderStroke: GestureDescription.StrokeDescription? = null
   private var ticketSliderDispatchGeneration: Long = 0L
 
@@ -104,7 +105,11 @@ class PhoneAutomationAccessibilityService : AccessibilityService(), PhoneAutomat
         AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
       notificationTimeout = 100
     }
+    // Bind first so the already-requested panel-sleep brightness shield is synchronized before a
+    // crash marker can restore a focused ViVi field to a keyboard-visible mode. Suppression itself
+    // remains blocked on recoveryReady until the marker has been resolved.
     PhoneAutomationServiceBridge.bindAccessibilityService(this)
+    viviControlCodeKeyboardRecoveryReady = recoverOwnedViviControlCodeKeyboardModeOnMainThread()
   }
 
   override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -126,13 +131,16 @@ class PhoneAutomationAccessibilityService : AccessibilityService(), PhoneAutomat
   override fun onInterrupt() = Unit
 
   override fun onUnbind(intent: android.content.Intent?): Boolean {
-    syncBlackoutOverlayVisibility(false)
-    syncPanelSleepBrightnessShieldVisibility(false)
     ticketSliderDispatchGeneration += 1L
     ticketSliderStroke = null
     if (Looper.myLooper() == Looper.getMainLooper()) {
       restoreViviControlCodeKeyboardModeOnMainThread(null)
     }
+    // Restore while the transparent panel-sleep brightness authority is still attached. The
+    // window must be removed afterward because Android is unbinding this Accessibility service.
+    syncBlackoutOverlayVisibility(false)
+    syncPanelSleepBrightnessShieldVisibility(false)
+    viviControlCodeKeyboardRecoveryReady = false
     PhoneAutomationServiceBridge.unbindAccessibilityService(this)
     return super.onUnbind(intent)
   }
@@ -449,6 +457,26 @@ class PhoneAutomationAccessibilityService : AccessibilityService(), PhoneAutomat
       delay(40)
     }
     return false
+  }
+
+  override suspend fun suppressViviControlCodeKeyboardMode(
+    expectedPackageName: String
+  ): Boolean {
+    return withContext(Dispatchers.Main.immediate) {
+      suppressViviControlCodeKeyboardOnMainThread(expectedPackageName)
+    }
+  }
+
+  override suspend fun isViviControlCodeKeyboardModeSuppressed(
+    expectedPackageName: String
+  ): Boolean {
+    return withContext(Dispatchers.Main.immediate) {
+      Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
+        viviControlCodeKeyboardRecoveryReady &&
+        viviControlCodePreviousKeyboardShowMode != null &&
+        viviControlCodeKeyboardExpectedPackageName == expectedPackageName &&
+        softKeyboardController.showMode == SHOW_MODE_HIDDEN
+    }
   }
 
   override suspend fun submitViviControlCodeWithoutKeyboard(
@@ -777,12 +805,90 @@ class PhoneAutomationAccessibilityService : AccessibilityService(), PhoneAutomat
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
       return false
     }
-    val controller = softKeyboardController
-    if (viviControlCodePreviousKeyboardShowMode == null) {
-      viviControlCodePreviousKeyboardShowMode = controller.showMode
+    if (!viviControlCodeKeyboardRecoveryReady) {
+      // A later Ticket request reaches this method only after acquiring the panel-dark lane. That
+      // gives a stale crash marker one safe retry once ViVi's rooted window is available again.
+      viviControlCodeKeyboardRecoveryReady = recoverOwnedViviControlCodeKeyboardModeOnMainThread()
     }
+    if (!viviControlCodeKeyboardRecoveryReady ||
+      viviControlCodePreviousKeyboardShowMode != null
+    ) return false
+    val preferences = getSharedPreferences(
+      VIVI_CONTROL_CODE_KEYBOARD_MODE_PREFERENCES,
+      MODE_PRIVATE
+    )
+    if (preferences.getBoolean(VIVI_CONTROL_CODE_KEYBOARD_MODE_OWNED_KEY, false)) {
+      viviControlCodeKeyboardRecoveryReady = false
+      return false
+    }
+    val controller = softKeyboardController
+    val previousMode = controller.showMode
+    val markerSaved = preferences.edit()
+      .putBoolean(VIVI_CONTROL_CODE_KEYBOARD_MODE_OWNED_KEY, true)
+      .putInt(VIVI_CONTROL_CODE_KEYBOARD_MODE_PREVIOUS_KEY, previousMode)
+      .commit()
+    if (!markerSaved) {
+      return false
+    }
+    viviControlCodePreviousKeyboardShowMode = previousMode
     viviControlCodeKeyboardExpectedPackageName = expectedPackageName
-    return controller.setShowMode(SHOW_MODE_HIDDEN)
+    val applied = controller.setShowMode(SHOW_MODE_HIDDEN) &&
+      controller.showMode == SHOW_MODE_HIDDEN
+    if (!applied) {
+      restoreViviControlCodeKeyboardModeOnMainThread(expectedPackageName)
+    }
+    return applied
+  }
+
+  private fun clearOwnedViviControlCodeKeyboardModeMarker(): Boolean {
+    return getSharedPreferences(VIVI_CONTROL_CODE_KEYBOARD_MODE_PREFERENCES, MODE_PRIVATE)
+      .edit()
+      .remove(VIVI_CONTROL_CODE_KEYBOARD_MODE_OWNED_KEY)
+      .remove(VIVI_CONTROL_CODE_KEYBOARD_MODE_PREVIOUS_KEY)
+      .commit()
+  }
+
+  private fun clearFocusedViviControlCodeInputOnMainThread(expectedPackageName: String): Boolean {
+    val root = rootForPackage(expectedPackageName) ?: return false
+    val focused = editableNodes(root).filter { node -> node.isFocused }.toList()
+    if (focused.isEmpty()) {
+      return true
+    }
+    return focused.all { node ->
+      node.performAction(AccessibilityNodeInfo.ACTION_CLEAR_FOCUS) &&
+        runCatching {
+          node.refresh()
+          !node.isFocused
+        }.getOrDefault(false)
+    }
+  }
+
+  private fun recoverOwnedViviControlCodeKeyboardModeOnMainThread(): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
+      return true
+    }
+    val preferences = getSharedPreferences(
+      VIVI_CONTROL_CODE_KEYBOARD_MODE_PREFERENCES,
+      MODE_PRIVATE
+    )
+    if (!preferences.getBoolean(VIVI_CONTROL_CODE_KEYBOARD_MODE_OWNED_KEY, false)) {
+      return true
+    }
+    val previousMode = preferences.getInt(
+      VIVI_CONTROL_CODE_KEYBOARD_MODE_PREVIOUS_KEY,
+      SHOW_MODE_AUTO
+    )
+    val controller = softKeyboardController
+    if (controller.showMode != SHOW_MODE_HIDDEN) {
+      return clearOwnedViviControlCodeKeyboardModeMarker()
+    }
+    if (!clearFocusedViviControlCodeInputOnMainThread(VIVI_CONTROL_CODE_PACKAGE)) {
+      return false
+    }
+    if (!controller.setShowMode(previousMode) || controller.showMode != previousMode) {
+      return false
+    }
+    return clearOwnedViviControlCodeKeyboardModeMarker()
   }
 
   private fun restoreViviControlCodeKeyboardModeOnMainThread(
@@ -791,22 +897,37 @@ class PhoneAutomationAccessibilityService : AccessibilityService(), PhoneAutomat
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
       return true
     }
+    val previousMode = viviControlCodePreviousKeyboardShowMode ?: return !getSharedPreferences(
+      VIVI_CONTROL_CODE_KEYBOARD_MODE_PREFERENCES,
+      MODE_PRIVATE
+    ).getBoolean(VIVI_CONTROL_CODE_KEYBOARD_MODE_OWNED_KEY, false)
+    val controller = softKeyboardController
+    if (controller.showMode != SHOW_MODE_HIDDEN) {
+      // Another accessibility service or the user took ownership after our last verified gate.
+      // Do not overwrite that newer choice with this request's stale prior mode.
+      val markerCleared = clearOwnedViviControlCodeKeyboardModeMarker()
+      if (markerCleared) {
+        viviControlCodePreviousKeyboardShowMode = null
+        viviControlCodeKeyboardExpectedPackageName = null
+        viviControlCodeKeyboardRecoveryReady = true
+      }
+      return markerCleared
+    }
     val packageToClear = expectedPackageName?.takeIf { it.isNotBlank() }
       ?: viviControlCodeKeyboardExpectedPackageName
-    if (!packageToClear.isNullOrBlank()) {
-      rootForPackage(packageToClear)?.let { root ->
-        editableNodes(root)
-          .filter { node -> node.isFocused }
-          .forEach { node -> node.performAction(AccessibilityNodeInfo.ACTION_CLEAR_FOCUS) }
-      }
+    if (packageToClear.isNullOrBlank() ||
+      !clearFocusedViviControlCodeInputOnMainThread(packageToClear)
+    ) {
+      return false
     }
-    val previousMode = viviControlCodePreviousKeyboardShowMode ?: return true
-    val restored = softKeyboardController.setShowMode(previousMode)
-    if (restored) {
+    val restored = controller.setShowMode(previousMode) && controller.showMode == previousMode
+    val markerCleared = restored && clearOwnedViviControlCodeKeyboardModeMarker()
+    if (markerCleared) {
       viviControlCodePreviousKeyboardShowMode = null
       viviControlCodeKeyboardExpectedPackageName = null
+      viviControlCodeKeyboardRecoveryReady = true
     }
-    return restored
+    return markerCleared
   }
 
   private fun nodeAccessibilityLabel(node: AccessibilityNodeInfo): String {
@@ -1071,5 +1192,10 @@ class PhoneAutomationAccessibilityService : AccessibilityService(), PhoneAutomat
     private const val PANEL_SLEEP_BRIGHTNESS_SHIELD_WINDOW_ALPHA = 0.001f
     private const val PANEL_SLEEP_BRIGHTNESS_SHIELD_WINDOW_TITLE =
       "PixelPanelSleepAccessibilityBrightnessShield"
+    private const val VIVI_CONTROL_CODE_KEYBOARD_MODE_PREFERENCES =
+      "vivi_control_code_keyboard_mode"
+    private const val VIVI_CONTROL_CODE_KEYBOARD_MODE_OWNED_KEY = "owned"
+    private const val VIVI_CONTROL_CODE_KEYBOARD_MODE_PREVIOUS_KEY = "previous"
+    private const val VIVI_CONTROL_CODE_PACKAGE = "com.pv.vivi"
   }
 }

@@ -553,6 +553,28 @@ class PhoneAutomationBridgeTest {
   }
 
   @Test
+  fun controlCodeKeyboardModeAcquireAndValidationDelegateToAccessibilityHost() = runTest {
+    PhoneAutomationServiceBridge.resetForTests()
+    val host = FakeAccessibilityHost().apply {
+      suppressControlCodeKeyboardModeResult = true
+      controlCodeKeyboardModeSuppressed = true
+    }
+    PhoneAutomationServiceBridge.bindAccessibilityService(host)
+
+    assertTrue(PhoneAutomationServiceBridge.suppressViviControlCodeKeyboardMode("com.pv.vivi"))
+    assertTrue(PhoneAutomationServiceBridge.isViviControlCodeKeyboardModeSuppressed("com.pv.vivi"))
+    assertEquals(listOf("com.pv.vivi"), host.suppressControlCodeKeyboardModeRequests)
+    assertEquals(listOf("com.pv.vivi"), host.validateControlCodeKeyboardModeRequests)
+  }
+
+  @Test
+  fun controlCodeKeyboardModeRestoreFailsClosedWithoutAccessibilityHost() = runTest {
+    PhoneAutomationServiceBridge.resetForTests()
+
+    assertFalse(PhoneAutomationServiceBridge.restoreViviControlCodeKeyboardMode("com.pv.vivi"))
+  }
+
+  @Test
   fun keyboardFreeTextActionSuppressesImeBeforeActivatingAndSettingText() {
     val source = readFirstExisting(
       Path.of("app/src/main/java/lv/jolkins/pixelorchestrator/app/phoneautomation/PhoneAutomationAccessibilityService.kt"),
@@ -609,16 +631,51 @@ class PhoneAutomationBridgeTest {
     )
     val restore = source.substringAfter("private fun restoreViviControlCodeKeyboardModeOnMainThread(")
       .substringBefore("private fun nodeAccessibilityLabel(")
+    val restoredBranch = restore.substringAfter("if (markerCleared) {")
+      .substringBefore("return markerCleared")
+    val focusCleanup = source.substringAfter("private fun clearFocusedViviControlCodeInputOnMainThread(")
+      .substringBefore("private fun recoverOwnedViviControlCodeKeyboardModeOnMainThread(")
 
     assertTrue(source.contains("viviControlCodeKeyboardExpectedPackageName = expectedPackageName"))
     assertTrue(restore.contains("?: viviControlCodeKeyboardExpectedPackageName"))
-    assertTrue(restore.contains("AccessibilityNodeInfo.ACTION_CLEAR_FOCUS"))
+    assertTrue(restore.contains("clearFocusedViviControlCodeInputOnMainThread(packageToClear)"))
+    assertTrue(focusCleanup.contains("AccessibilityNodeInfo.ACTION_CLEAR_FOCUS"))
+    assertTrue(focusCleanup.contains("node.refresh()"))
+    assertTrue(focusCleanup.contains("!node.isFocused"))
+    assertTrue(focusCleanup.contains("?: return false"))
     assertFalse(restore.contains("rootForPackage(packageToClear) ?: return false"))
     assertFalse(restore.contains("if (!focusCleared)"))
-    assertTrue(restore.contains("val restored = softKeyboardController.setShowMode(previousMode)"))
-    assertTrue(restore.indexOf("ACTION_CLEAR_FOCUS") < restore.indexOf("softKeyboardController.setShowMode(previousMode)"))
-    assertTrue(restore.indexOf("if (restored)") < restore.indexOf("viviControlCodePreviousKeyboardShowMode = null"))
-    assertTrue(restore.indexOf("if (restored)") < restore.indexOf("viviControlCodeKeyboardExpectedPackageName = null"))
+    assertTrue(restore.contains("if (controller.showMode != SHOW_MODE_HIDDEN)"))
+    assertTrue(restore.contains("clearOwnedViviControlCodeKeyboardModeMarker()"))
+    assertTrue(restore.contains("val restored = controller.setShowMode(previousMode)"))
+    assertTrue(restore.indexOf("clearFocusedViviControlCodeInputOnMainThread(packageToClear)") < restore.indexOf("controller.setShowMode(previousMode)"))
+    assertTrue(restoredBranch.contains("viviControlCodePreviousKeyboardShowMode = null"))
+    assertTrue(restoredBranch.contains("viviControlCodeKeyboardExpectedPackageName = null"))
+  }
+
+  @Test
+  fun keyboardSuppressionBlocksNewRequestsUntilCrashRecoveryIsResolved() {
+    val source = readFirstExisting(
+      Path.of("app/src/main/java/lv/jolkins/pixelorchestrator/app/phoneautomation/PhoneAutomationAccessibilityService.kt"),
+      Path.of("src/main/java/lv/jolkins/pixelorchestrator/app/phoneautomation/PhoneAutomationAccessibilityService.kt")
+    )
+    val connected = source.substringAfter("override fun onServiceConnected()")
+      .substringBefore("override fun onAccessibilityEvent")
+    val unbind = source.substringAfter("override fun onUnbind(")
+      .substringBefore("override suspend fun setBlackoutOverlayVisible")
+    val suppress = source.substringAfter("private fun suppressViviControlCodeKeyboardOnMainThread(")
+      .substringBefore("private fun clearOwnedViviControlCodeKeyboardModeMarker")
+    val recover = source.substringAfter("private fun recoverOwnedViviControlCodeKeyboardModeOnMainThread()")
+      .substringBefore("private fun restoreViviControlCodeKeyboardModeOnMainThread(")
+
+    assertTrue(connected.indexOf("bindAccessibilityService(this)") < connected.indexOf("recoverOwnedViviControlCodeKeyboardModeOnMainThread()"))
+    assertTrue(suppress.contains("!viviControlCodeKeyboardRecoveryReady"))
+    assertTrue(suppress.contains("VIVI_CONTROL_CODE_KEYBOARD_MODE_OWNED_KEY"))
+    assertTrue(suppress.indexOf("VIVI_CONTROL_CODE_KEYBOARD_MODE_OWNED_KEY") < suppress.indexOf(".putBoolean("))
+    assertTrue(recover.contains("clearFocusedViviControlCodeInputOnMainThread(VIVI_CONTROL_CODE_PACKAGE)"))
+    assertTrue(recover.indexOf("clearFocusedViviControlCodeInputOnMainThread") < recover.indexOf("controller.setShowMode(previousMode)"))
+    assertTrue(recover.contains("return false"))
+    assertTrue(unbind.indexOf("restoreViviControlCodeKeyboardModeOnMainThread(null)") < unbind.indexOf("syncPanelSleepBrightnessShieldVisibility(false)"))
   }
 
   @Test
@@ -737,6 +794,10 @@ private class FakeAccessibilityHost : PhoneAutomationAccessibilityHost {
   var firstEditableTextWithoutKeyboardResult = false
   val controlCodeSubmitWithoutKeyboardRequests = mutableListOf<Pair<String, String>>()
   var controlCodeSubmitWithoutKeyboardResult = false
+  val suppressControlCodeKeyboardModeRequests = mutableListOf<String>()
+  var suppressControlCodeKeyboardModeResult = false
+  val validateControlCodeKeyboardModeRequests = mutableListOf<String>()
+  var controlCodeKeyboardModeSuppressed = false
   val restoreControlCodeKeyboardModeRequests = mutableListOf<String>()
   var restoreControlCodeKeyboardModeResult = true
   var backResult = false
@@ -821,6 +882,16 @@ private class FakeAccessibilityHost : PhoneAutomationAccessibilityHost {
   ): Boolean {
     controlCodeSubmitWithoutKeyboardRequests += expectedPackageName to expectedText
     return controlCodeSubmitWithoutKeyboardResult
+  }
+
+  override suspend fun suppressViviControlCodeKeyboardMode(expectedPackageName: String): Boolean {
+    suppressControlCodeKeyboardModeRequests += expectedPackageName
+    return suppressControlCodeKeyboardModeResult
+  }
+
+  override suspend fun isViviControlCodeKeyboardModeSuppressed(expectedPackageName: String): Boolean {
+    validateControlCodeKeyboardModeRequests += expectedPackageName
+    return controlCodeKeyboardModeSuppressed
   }
 
   override suspend fun restoreViviControlCodeKeyboardMode(expectedPackageName: String): Boolean {

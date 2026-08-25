@@ -170,6 +170,14 @@ internal interface PhoneAutomationAccessibilityHost {
     timeoutMillis: Long
   ): Boolean = false
 
+  suspend fun suppressViviControlCodeKeyboardMode(
+    expectedPackageName: String
+  ): Boolean = false
+
+  suspend fun isViviControlCodeKeyboardModeSuppressed(
+    expectedPackageName: String
+  ): Boolean = false
+
   suspend fun submitViviControlCodeWithoutKeyboard(
     expectedPackageName: String,
     expectedText: String,
@@ -605,6 +613,20 @@ object PhoneAutomationServiceBridge {
     } ?: false
   }
 
+  suspend fun suppressViviControlCodeKeyboardMode(expectedPackageName: String): Boolean {
+    val service = accessibilityService.value ?: return false
+    return withTimeoutOrNull(ACCESSIBILITY_CALL_GRACE_TIMEOUT_MILLIS) {
+      service.suppressViviControlCodeKeyboardMode(expectedPackageName)
+    } ?: false
+  }
+
+  suspend fun isViviControlCodeKeyboardModeSuppressed(expectedPackageName: String): Boolean {
+    val service = accessibilityService.value ?: return false
+    return withTimeoutOrNull(ACCESSIBILITY_CALL_GRACE_TIMEOUT_MILLIS) {
+      service.isViviControlCodeKeyboardModeSuppressed(expectedPackageName)
+    } ?: false
+  }
+
   suspend fun submitViviControlCodeWithoutKeyboard(
     expectedPackageName: String,
     expectedText: String,
@@ -617,7 +639,7 @@ object PhoneAutomationServiceBridge {
   }
 
   suspend fun restoreViviControlCodeKeyboardMode(expectedPackageName: String): Boolean {
-    val service = accessibilityService.value ?: return true
+    val service = accessibilityService.value ?: return false
     return withTimeoutOrNull(ACCESSIBILITY_CALL_GRACE_TIMEOUT_MILLIS) {
       service.restoreViviControlCodeKeyboardMode(expectedPackageName)
     } ?: false

@@ -172,7 +172,7 @@ class TicketStreamServiceSourceTest {
     val laneStart = request.indexOf("controlCodePhoneMutationLane.withOwnership {")
     val outerFinally = request.lastIndexOf("\n    } finally {")
     val laneKeyboardRelease = request.indexOf(
-      "keyboardClampLease?.release(\"control_code_request_finally\")",
+      "keyboardClampReleased = keyboardClampLease?.release(",
       laneStart
     )
     val lanePanelTailRelease = request.indexOf(
@@ -189,7 +189,7 @@ class TicketStreamServiceSourceTest {
     assertTrue(lanePanelTailRelease in laneKeyboardRelease until outerFinally)
     assertTrue(readyPublication in lanePanelTailRelease until outerFinally)
     assertFalse(request.substring(outerFinally).contains(
-      "keyboardClampLease?.release(\"control_code_request_finally\")"
+      "keyboardClampReleased = keyboardClampLease?.release("
     ))
     assertFalse(request.substring(outerFinally).contains("panelDarkLease?.release("))
   }
@@ -249,7 +249,7 @@ class TicketStreamServiceSourceTest {
     )
     val laneStart = request.indexOf("controlCodePhoneMutationLane.withOwnership {")
     val keyboardRelease = request.indexOf(
-      "keyboardClampLease?.release(\"control_code_request_finally\")",
+      "keyboardClampReleased = keyboardClampLease?.release(",
       laneStart
     )
     val tail = request.indexOf(
@@ -284,9 +284,7 @@ class TicketStreamServiceSourceTest {
     assertTrue(request.contains("cleanupPending = afterPossibleDispatch"))
     assertTrue(request.contains("control_code_cleanup_attention_needed"))
     assertTrue(request.contains("control_code_panel_dark_unavailable"))
-    assertTrue(request.contains(
-      "preserveControlCodeCleanupCheckpoint(\"control_code_request_unsafe_finalization\")"
-    ))
+    assertTrue(request.contains("\"control_code_request_unsafe_finalization\""))
   }
 
   @Test
@@ -988,7 +986,7 @@ class TicketStreamServiceSourceTest {
     assertFalse(action.contains("UiAutomator"))
     assertFalse(action.contains("dumpViviHierarchy"))
     assertTrue(service.contains(
-      "ticket-stream-2026-08-25-native-edge-action-clamp-proof-v325"
+      "ticket-stream-2026-08-26-inputmanager-keyevents-v326"
     ))
     assertFalse(service.contains(
       "ticket-stream-2026-08-25-native-edge-action-clamp-proof-v320"
@@ -2018,21 +2016,55 @@ class TicketStreamServiceSourceTest {
   }
 
   @Test
-  fun requestLaneStartsKeyboardClampAsynchronouslyAndReleasesItInFinally() {
+  fun requestLaneAcquiresKeyboardClampBeforePreflightAndReleasesItInFinally() {
     val generate = body(service, "private suspend fun handleGenerateControlCode", "private suspend fun handleGenerateRigasSatiksmeMonthlyTicketQr")
     assertTrue(generate.contains("RequestScopedKeyboardClampLease"))
-    assertTrue(generate.contains("lease.startAsync()"))
+    assertTrue(generate.contains("keyboardClampLease?.acquire() == true"))
     assertTrue(service.contains("awaitControlCodeKeyboardClamp"))
-    assertTrue(service.contains("CoroutineStart.DEFAULT"))
     assertTrue(service.contains("keyboard_clamp_requested"))
     assertTrue(service.contains("keyboard_clamp_applied"))
     assertTrue(service.contains("keyboard_clamp_released"))
     assertTrue(generate.contains("withContext(NonCancellable)"))
-    assertTrue(generate.indexOf("lease.startAsync()") < generate.indexOf("ensureControlCodeRequestPreflight("))
-    assertTrue(service.contains("TicketControlCodeKeyboardClamp.buildAcquireScript()"))
-    assertTrue(service.contains("TicketControlCodeKeyboardClamp.buildRestoreScript(state"))
+    assertTrue(generate.indexOf("keyboardClampLease?.acquire() == true") < generate.indexOf("ensureControlCodeRequestPreflight("))
+    assertTrue(generate.contains("reason = \"control_code_keyboard_clamp_unavailable\""))
+    assertTrue(generate.contains("keyboardClampReleased = keyboardClampLease?.release("))
+    assertTrue(generate.contains("panelFinalization?.safe == true && keyboardClampReleased"))
+    assertTrue(generate.contains("control_code_keyboard_restore_failed"))
+    assertTrue(generate.contains("control_code_keyboard_cleanup_pending"))
+    assertTrue(service.contains("suppressionMayBeOwned = true"))
+    assertTrue(service.contains("if (acquired || suppressionMayBeOwned)"))
+    assertFalse(generate.contains("startAsync()"))
+    assertFalse(service.contains("acquireJob"))
+    assertTrue(service.contains("PhoneAutomationServiceBridge.suppressViviControlCodeKeyboardMode"))
+    assertTrue(service.contains("PhoneAutomationServiceBridge.isViviControlCodeKeyboardModeSuppressed"))
+    assertTrue(service.contains("PhoneAutomationServiceBridge.restoreViviControlCodeKeyboardMode"))
+    assertFalse(service.contains("TicketControlCodeKeyboardClamp"))
     assertTrue(service.contains("keyboard_clamp_restore_failed"))
-    assertTrue(service.contains("keyboard_clamp_late_apply_reverted"))
+  }
+
+  @Test
+  fun serviceDestructionRetainsDurableCleanupWhenKeyboardRestoreIsUnproved() {
+    val destroy = body(service, "override fun onDestroy()", "private fun startServer")
+    assertTrue(destroy.contains("clamp.release(\"service_destroyed\")"))
+    assertTrue(destroy.contains("if (keyboardClampReleased)"))
+    assertTrue(destroy.contains("service_destroy_keyboard_restore_unproved"))
+    assertTrue(destroy.contains("durable_cleanup_checkpoint_retained=true"))
+  }
+
+  @Test
+  fun sensitiveControlCodeEntryCancelsItsExactRootCommandOnPhysicalTouch() {
+    val sensitive = body(
+      service,
+      "private suspend fun runSensitiveFastNonTouchScript",
+      "private suspend fun runFastOneShotControlSurfaceCloseInput"
+    )
+    assertTrue(sensitive.contains("supervisorScope"))
+    assertTrue(sensitive.contains("currentRootPhysicalTouchState()"))
+    assertTrue(sensitive.contains("touch.active"))
+    assertTrue(sensitive.contains("rootCommand.cancel("))
+    assertTrue(sensitive.contains("lease?.beforeMutationAllowed()"))
+    assertTrue(sensitive.contains("physical_touch_during:${'$'}reason"))
+    assertTrue(service.contains("CONTROL_CODE_SENSITIVE_INPUT_TOUCH_POLL_MILLIS = 5L"))
   }
 
   @Test
@@ -2241,17 +2273,18 @@ class TicketStreamServiceSourceTest {
   }
 
   @Test
-  fun requestLeaseDisablesTheImeBeforeHelperFocusAndRestoresIt() {
-    assertTrue(rootInput.contains("settings put secure show_ime_with_hard_keyboard 0"))
+  fun requestLeaseSuppressesSoftKeyboardWithoutMutatingImeSettingsOrDevices() {
+    assertFalse(rootInput.contains("settings "))
     assertFalse(rootInput.contains("ime disable"))
     assertFalse(rootInput.contains("input text"))
     assertFalse(rootInput.contains("input tap"))
-    val clamp = source("ticket/TicketControlCodeKeyboardClamp.kt")
-    assertTrue(clamp.contains("ime disable"))
-    assertTrue(clamp.contains("ime enable"))
-    assertTrue(clamp.contains("ime set"))
-    assertTrue(clamp.contains("enabled_input_methods"))
-    assertTrue(clamp.contains("default_input_method"))
+    assertTrue(phoneAutomationBridge.contains("suppressViviControlCodeKeyboardMode"))
+    assertTrue(phoneAutomationBridge.contains("isViviControlCodeKeyboardModeSuppressed"))
+    assertTrue(phoneAutomationAccessibilityService.contains("controller.setShowMode(SHOW_MODE_HIDDEN)"))
+    assertTrue(phoneAutomationAccessibilityService.contains("controller.showMode == SHOW_MODE_HIDDEN"))
+    assertTrue(phoneAutomationAccessibilityService.contains("VIVI_CONTROL_CODE_KEYBOARD_MODE_OWNED_KEY"))
+    assertFalse(phoneAutomationAccessibilityService.contains("settings put secure show_ime_with_hard_keyboard"))
+    assertFalse(phoneAutomationAccessibilityService.contains("ime disable"))
     assertTrue(service.contains("CONTROL_CODE_ROOT_TRANSACTION_TIMEOUT_MILLIS = 4_000L"))
   }
 
@@ -2479,22 +2512,19 @@ class TicketStreamServiceSourceTest {
   }
 
   @Test
-  fun staticBlankProofSettlesAndReprovesBeforeAnyNonOverlappingRetype() {
+  fun staticBlankProofSettlesAndReprovesBeforeOneInputManagerRetype() {
     val enter = body(service, "private suspend fun enterAndSubmitControlCodeDigitsFastForRequest", "private suspend fun executeRootControlCodeType")
     val firstProof = enter.indexOf("var valueProof = waitForEnteredControlCodeValueVisualProof(phases)")
     val settle = enter.indexOf("delay(CONTROL_CODE_VALUE_RENDER_RECHECK_SETTLE_MILLIS)")
     val secondProof = enter.indexOf("valueProof = waitForEnteredControlCodeValueVisualProof(phases)", settle)
-    val leaseWait = enter.indexOf("remainingInitialKeyboardLeaseMillis(")
-    val retype = enter.indexOf("\"control_code_root_virtual_keyboard_retype\"")
+    val retype = enter.indexOf("\"control_code_root_input_manager_retype\"")
     assertTrue(firstProof >= 0)
     assertTrue(firstProof < settle)
     assertTrue(settle < secondProof)
-    assertTrue(secondProof < leaseWait)
-    assertTrue(leaseWait < retype)
-    assertTrue(enter.contains("initialTypeCompletedAtMillis = initialTypeCompletedAtMillis"))
-    assertTrue(enter.contains("safetyMarginMillis = CONTROL_CODE_ROOT_RETYPE_LEASE_MARGIN_MILLIS"))
+    assertTrue(secondProof < retype)
+    assertFalse(enter.contains("remainingInitialKeyboardLeaseMillis"))
+    assertFalse(enter.contains("CONTROL_CODE_ROOT_RETYPE_LEASE_MARGIN_MILLIS"))
     assertTrue(service.contains("CONTROL_CODE_VALUE_RENDER_RECHECK_SETTLE_MILLIS = 350L"))
-    assertTrue(service.contains("CONTROL_CODE_ROOT_RETYPE_LEASE_MARGIN_MILLIS = 250L"))
   }
 
   @Test

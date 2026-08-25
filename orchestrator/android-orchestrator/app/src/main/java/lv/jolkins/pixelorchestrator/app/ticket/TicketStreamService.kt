@@ -28,6 +28,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -207,175 +208,133 @@ class TicketStreamService : Service() {
   )
 
   /**
-   * Owns the request-lifetime IME suppression without making request admission
-   * wait for the root command to report readiness. The critical field tap is
-   * gated on this lease before it can reach ViVi, so the IME is disabled before
-   * focus is requested rather than being hidden after it has already appeared.
+   * Owns request-lifetime soft-keyboard suppression without disabling an IME or registering a
+   * hardware keyboard. The critical field tap is gated on the Accessibility controller's verified
+   * hidden mode, so control-code entry cannot trigger an Android display-configuration change.
    */
   private class RequestScopedKeyboardClampLease(
     private val requestId: String,
-    private val rootExecutor: TicketRootCommandWorker,
-    private val scope: CoroutineScope,
+    private val expectedPackageName: String,
     private val commandTimeoutMillis: Long,
     private val onPhase: (String) -> Unit,
     private val onEvent: (String, String) -> Unit
   ) {
     private val releaseMutex = Mutex()
-    @Volatile private var acquireJob: Job? = null
-    @Volatile private var previousState: TicketControlCodeKeyboardClamp.PreviousState? = null
+    @Volatile private var suppressionMayBeOwned: Boolean = false
     @Volatile private var acquired: Boolean = false
     @Volatile private var released: Boolean = false
-    private val restoreStarted = AtomicBoolean(false)
 
-    fun startAsync() {
-      synchronized(this) {
-        if (acquireJob != null) {
-          return
-        }
-        onPhase("keyboard_clamp_requested")
-        acquireJob = scope.launch(start = CoroutineStart.DEFAULT) {
-          val result = runCatching {
-            rootExecutor.runScript(
-              TicketControlCodeKeyboardClamp.buildAcquireScript(),
-              commandTimeoutMillis.milliseconds
-            )
-          }.getOrElse { error ->
-            onEvent(
-              "keyboard_clamp_apply_failed",
-              "request=$requestId error=${error::class.java.simpleName}"
-            )
-            return@launch
-          }
-          if (!result.ok) {
-            onEvent(
-              "keyboard_clamp_apply_failed",
-              "request=$requestId exit_code=${result.exitCode} duration_ms=${result.durationMs}"
-            )
-            return@launch
-          }
-          val previous = runCatching {
-            TicketControlCodeKeyboardClamp.parseAcquiredState(result.stdout)
-          }.getOrElse { error ->
-            onEvent(
-              "keyboard_clamp_apply_failed",
-              "request=$requestId invalid_acquire_output=${error::class.java.simpleName}"
-            )
-            return@launch
-          }
-          val restoreAfterLateAcquire = synchronized(this) {
-            if (released) {
-              true
-            } else {
-              previousState = previous
-              acquired = true
-              false
-            }
-          }
-          if (restoreAfterLateAcquire) {
-            onEvent(
-              "keyboard_clamp_late_apply_reverted",
-              "request=$requestId"
-            )
-            restoreState(previous, "late_acquire_after_release")
-            return@launch
-          }
-          onPhase("keyboard_clamp_applied")
-          onEvent(
-            "keyboard_clamp_applied",
-            "request=$requestId previous_hard_keyboard=${previous.hardKeyboardSetting ?: "absent"} " +
-              "previous_enabled_imes=${previous.enabledInputMethods ?: "absent"} " +
-              "previous_default_ime=${previous.defaultInputMethod ?: "absent"} " +
-              "duration_ms=${result.durationMs}"
-          )
-        }
+    suspend fun acquire(): Boolean = releaseMutex.withLock {
+      if (released) {
+        return false
       }
+      if (acquired) {
+        return PhoneAutomationServiceBridge.isViviControlCodeKeyboardModeSuppressed(
+          expectedPackageName
+        )
+      }
+      val startedAtMillis = SystemClock.elapsedRealtime()
+      onPhase("keyboard_clamp_requested")
+      val applied = runCatching {
+        val connected = PhoneAutomationServiceBridge.awaitAccessibilityConnection(
+          commandTimeoutMillis
+        )
+        if (!connected) {
+          false
+        } else {
+          // From this call boundary onward, a failed Boolean may still mean HIDDEN was applied but
+          // its inline rollback could not be proved. Finalization must therefore verify restore.
+          suppressionMayBeOwned = true
+          PhoneAutomationServiceBridge.suppressViviControlCodeKeyboardMode(expectedPackageName)
+        }
+      }.getOrElse { error ->
+        onEvent(
+          "keyboard_clamp_apply_failed",
+          "request=$requestId error=${error::class.java.simpleName}"
+        )
+        false
+      }
+      if (!applied) {
+        onEvent(
+          "keyboard_clamp_apply_failed",
+          "request=$requestId authority=accessibility_soft_keyboard unavailable=true"
+        )
+        return false
+      }
+      acquired = true
+      onPhase("keyboard_clamp_applied")
+      onEvent(
+        "keyboard_clamp_applied",
+        "request=$requestId authority=accessibility_soft_keyboard " +
+          "duration_ms=${SystemClock.elapsedRealtime() - startedAtMillis}"
+      )
+      true
     }
 
-    /** Waits only at the last safe point before the field can be touched. */
+    /** Revalidates the exact owned mode at the last safe point before the field can be touched. */
     suspend fun awaitApplied(): Boolean {
-      val job = synchronized(this) { acquireJob } ?: return false
-      withTimeoutOrNull(commandTimeoutMillis) {
-        runCatching { job.join() }
-      }
-      val ready = acquired
+      val ready = !released && acquired && runCatching {
+        PhoneAutomationServiceBridge.isViviControlCodeKeyboardModeSuppressed(expectedPackageName)
+      }.getOrDefault(false)
       if (!ready) {
         onEvent(
           "keyboard_clamp_gate_failed",
-          "request=$requestId acquire_did_not_complete"
+          "request=$requestId owned_hidden_mode_not_confirmed"
         )
       }
       return ready
     }
 
-    private suspend fun restoreState(
-      state: TicketControlCodeKeyboardClamp.PreviousState,
-      reason: String
-    ) {
-      if (!restoreStarted.compareAndSet(false, true)) {
-        return
+    private suspend fun restoreMode(reason: String): Boolean {
+      var restored = false
+      var lastError = ""
+      for (attempt in 0 until 2) {
+        restored = runCatching {
+          PhoneAutomationServiceBridge.restoreViviControlCodeKeyboardMode(expectedPackageName)
+        }.getOrElse { error ->
+          lastError = error::class.java.simpleName
+          false
+        }
+        if (restored) {
+          break
+        }
+        if (attempt == 0) {
+          delay(40L)
+        }
       }
-      val result = runCatching {
-        rootExecutor.runScript(
-          TicketControlCodeKeyboardClamp.buildRestoreScript(state),
-          commandTimeoutMillis.milliseconds
-        )
-      }.getOrElse { error ->
+      if (!restored) {
         onPhase("keyboard_clamp_restore_failed")
         onEvent(
           "keyboard_clamp_restore_failed",
-          "request=$requestId reason=$reason error=${error::class.java.simpleName}"
-        )
-        return
-      }
-      if (!result.ok) {
-        onPhase("keyboard_clamp_restore_failed")
-        onEvent(
-          "keyboard_clamp_restore_failed",
-          "request=$requestId reason=$reason exit_code=${result.exitCode} duration_ms=${result.durationMs}"
+          "request=$requestId reason=$reason authority=accessibility_soft_keyboard " +
+            "error=${lastError.ifBlank { "unavailable" }}"
         )
       } else {
         onEvent(
           "keyboard_clamp_restored",
-          "request=$requestId reason=$reason " +
-            "previous_hard_keyboard=${state.hardKeyboardSetting ?: "absent"} " +
-            "previous_enabled_imes=${state.enabledInputMethods ?: "absent"} " +
-            "previous_default_ime=${state.defaultInputMethod ?: "absent"} " +
-            "duration_ms=${result.durationMs}"
+          "request=$requestId reason=$reason authority=accessibility_soft_keyboard"
         )
       }
+      return restored
     }
 
-    suspend fun release(reason: String) {
-      releaseMutex.withLock {
-        synchronized(this) {
-          if (released) {
-            return
-          }
-          // Mark this before waiting so a late asynchronous acquire knows it
-          // must restore itself instead of leaving the IME disabled.
-          released = true
-        }
-        acquireJob?.let { job ->
-          withTimeoutOrNull(commandTimeoutMillis) {
-            runCatching { job.join() }
-          }
-        }
-        if (acquired) {
-          val state = previousState
-          if (state == null) {
-            onPhase("keyboard_clamp_restore_failed")
-            onEvent(
-              "keyboard_clamp_restore_failed",
-              "request=$requestId reason=$reason previous_state_unavailable"
-            )
-          } else {
-            restoreState(state, reason)
-          }
-        } else {
-          onEvent("keyboard_clamp_release_noop", "request=$requestId reason=$reason")
-        }
+    suspend fun release(reason: String): Boolean = releaseMutex.withLock {
+      if (released) {
+        return true
+      }
+      val restored = if (acquired || suppressionMayBeOwned) {
+        restoreMode(reason)
+      } else {
+        onEvent("keyboard_clamp_release_noop", "request=$requestId reason=$reason")
+        true
+      }
+      if (restored) {
+        suppressionMayBeOwned = false
+        acquired = false
+        released = true
         onPhase("keyboard_clamp_released")
       }
+      restored
     }
   }
 
@@ -884,14 +843,22 @@ class TicketStreamService : Service() {
       recordTicketEvent("ticket_service_destroy_join_timeout", "secure_capture_admission_fenced=true")
     }
     activeControlCodeKeyboardClamp?.let { clamp ->
-      runCatching {
+      val keyboardClampReleased = runCatching {
         runBlocking {
           withContext(NonCancellable) {
             clamp.release("service_destroyed")
           }
         }
+      }.getOrDefault(false)
+      if (keyboardClampReleased) {
+        activeControlCodeKeyboardClamp = null
+      } else {
+        preserveControlCodeCleanupCheckpoint("service_destroy_keyboard_restore_unproved")
+        recordTicketEvent(
+          "keyboard_clamp_restore_failed",
+          "reason=service_destroyed durable_cleanup_checkpoint_retained=true"
+        )
       }
-      activeControlCodeKeyboardClamp = null
     }
     activeTicketActionPanelDarkLease?.let { lease ->
       runCatching {
@@ -9697,6 +9664,25 @@ class TicketStreamService : Service() {
       )
       return
     }
+    if (activeControlCodeKeyboardClamp != null) {
+      recordRejectedControlCodeCommand(
+        cleanRequestId,
+        requestedOwner,
+        requestedApp,
+        requestedFlow,
+        "control_code_keyboard_cleanup_pending"
+      )
+      sendControlCodeResult(
+        cleanRequestId,
+        false,
+        "control_code_keyboard_cleanup_pending",
+        "",
+        0L,
+        emptyMap(),
+        cleanupPending = true
+      )
+      return
+    }
 
     // Publish ownership before any session-start command can race this request.
     // The Spacetime desired-start lane will then coalesce onto the same phone
@@ -9794,17 +9780,16 @@ class TicketStreamService : Service() {
 
         keyboardClampLease = RequestScopedKeyboardClampLease(
           requestId = cleanRequestId,
-          rootExecutor = inputRootExecutor,
-          scope = serviceScope,
+          expectedPackageName = TicketScreenConfig.VIVI_PACKAGE,
           commandTimeoutMillis = CONTROL_CODE_KEYBOARD_CLAMP_COMMAND_TIMEOUT_MILLIS,
           onPhase = { phase -> markControlCodeRequestPhase(phases, phase, startedAtMillis) },
           onEvent = ::recordTicketEvent
         ).also { lease ->
-          // The action-wide raw-panel lease is already confirmed before keyboard suppression can
-          // change display settings. Root typing reasserts suppression before digit entry.
-          lease.startAsync()
+          // The action-wide raw-panel lease is already confirmed before soft-keyboard suppression.
+          // The final field-tap gate validates the already-owned hidden mode immediately before entry.
           activeControlCodeKeyboardClamp = lease
         }
+        val keyboardClampAcquired = keyboardClampLease?.acquire() == true
         lastControlCodeRequestId = cleanRequestId
         lastControlCodeRequestStatus = "running"
         lastControlCodeRequestReason = null
@@ -9816,6 +9801,9 @@ class TicketStreamService : Service() {
         markControlCodeFastNotReady("cleanup", "control_code_request")
         recordTicketEvent("control_code_request_running", "request=$cleanRequestId")
         try {
+          if (!keyboardClampAcquired) {
+            reason = "control_code_keyboard_clamp_unavailable"
+          } else {
           val preflight = ensureControlCodeRequestPreflight(
             requestedFastRevision = cleanFastRevision,
             fastStateAcceptedAtAdmission = fastStateAcceptedAtAdmission,
@@ -9903,6 +9891,7 @@ class TicketStreamService : Service() {
           } else {
             reason = inputGateReason.ifBlank { reason }
           }
+          }
         } catch (cancelled: CancellationException) {
           throw cancelled
         } catch (error: Throwable) {
@@ -9940,9 +9929,12 @@ class TicketStreamService : Service() {
           totalDurationMillis = lastControlCodeRequestDurationMillis
         )
         } finally {
+          var keyboardClampReleased = true
           val panelFinalization = withContext(NonCancellable) {
-            keyboardClampLease?.release("control_code_request_finally")
-            if (activeControlCodeKeyboardClamp === keyboardClampLease) {
+            keyboardClampReleased = keyboardClampLease?.release(
+              "control_code_request_finally"
+            ) ?: true
+            if (keyboardClampReleased && activeControlCodeKeyboardClamp === keyboardClampLease) {
               activeControlCodeKeyboardClamp = null
             }
             val completed = if (panelDarkLeaseAcquired) {
@@ -9961,7 +9953,7 @@ class TicketStreamService : Service() {
           if (panelDarkLeaseAcquired) {
             val leaseState = panelFinalization?.snapshot ?: panelDarkLease?.snapshot()
               ?: TicketActionPanelDarkLeaseSnapshot()
-            if (panelFinalization?.safe == true) {
+            if (panelFinalization?.safe == true && keyboardClampReleased) {
               val localCleanupCommitted = if (
                 ticketControlCodeCleanupMayCommitAfterPanelFinalization(
                   deferredPhoneSurfaceCleaned,
@@ -10018,16 +10010,23 @@ class TicketStreamService : Service() {
               }
             } else {
               val afterPossibleDispatch = leaseState.mutationMayHaveDispatched
-              if (afterPossibleDispatch ||
+              if (!keyboardClampReleased ||
+                afterPossibleDispatch ||
                 deferredCleanupOk != null ||
                 controlCodeSignatureCleanupRequired
               ) {
-                preserveControlCodeCleanupCheckpoint("control_code_request_unsafe_finalization")
+                preserveControlCodeCleanupCheckpoint(
+                  if (keyboardClampReleased) {
+                    "control_code_request_unsafe_finalization"
+                  } else {
+                    "control_code_keyboard_restore_unproved"
+                  }
+                )
               }
-              val failureReason = if (afterPossibleDispatch) {
-                "control_code_cleanup_attention_needed"
-              } else {
-                "control_code_panel_dark_unavailable"
+              val failureReason = when {
+                !keyboardClampReleased -> "control_code_keyboard_restore_failed"
+                afterPossibleDispatch -> "control_code_cleanup_attention_needed"
+                else -> "control_code_panel_dark_unavailable"
               }
               lastControlCodeRequestStatus = "failed"
               lastControlCodeRequestReason = failureReason
@@ -10035,13 +10034,13 @@ class TicketStreamService : Service() {
               if (!resultSent) {
                 sendControlCodeResult(
                   cleanRequestId, false, failureReason, value, startedAtMillis, phases,
-                  cleanupPending = afterPossibleDispatch
+                  cleanupPending = afterPossibleDispatch || !keyboardClampReleased
                 )
                 resultSent = true
               }
-              if (afterPossibleDispatch || deferredCleanupOk != null) {
+              if (!keyboardClampReleased || afterPossibleDispatch || deferredCleanupOk != null) {
                 sendControlCodeCleanup(
-                  cleanRequestId, false, "control_code_cleanup_attention_needed", startedAtMillis
+                  cleanRequestId, false, failureReason, startedAtMillis
                 )
               }
               markControlCodeFastNotReady("blocked", failureReason)
@@ -11226,10 +11225,9 @@ class TicketStreamService : Service() {
     phases: MutableMap<String, Long>,
     requestStartedAtMillis: Long
   ): Boolean {
-    var typeResult = measureInputPhase(phases, "root_virtual_keyboard_type") {
-      executeRootControlCodeType(digits, transaction, "control_code_root_virtual_keyboard_type")
+    var typeResult = measureInputPhase(phases, "root_input_manager_type") {
+      executeRootControlCodeType(digits, transaction, "control_code_root_input_manager_type")
     }
-    val initialTypeCompletedAtMillis = SystemClock.elapsedRealtime()
     if (!typeResult.ok) {
       transaction.open?.let { open ->
         recordControlCodeSnapAttempt(
@@ -11244,9 +11242,9 @@ class TicketStreamService : Service() {
           detectedButtonBounds = transaction.openDetectedButtonBounds
         )
       }
-      recordInputGateDecision(allowed = false, reason = "control_code_root_virtual_keyboard_type_failed")
+      recordInputGateDecision(allowed = false, reason = "control_code_root_input_manager_type_failed")
       recordTicketEvent(
-        "control_code_root_virtual_keyboard_type_failed",
+        "control_code_root_input_manager_type_failed",
         "exit_code=${typeResult.exitCode} timeout=${typeResult.exitCode == 124} duration_ms=${typeResult.durationMs}"
       )
       return false
@@ -11266,7 +11264,7 @@ class TicketStreamService : Service() {
       markControlCodeRequestPhase(phases, "native_open_type_completed", requestStartedAtMillis)
       recordTicketEvent(
         "control_code_popup_opened_keyboard_free",
-        "native_root_keyboard_pre_registered"
+        "input_manager_no_device_lifecycle"
       )
     }
     markControlCodeRequestPhase(phases, "first_digit_entry", requestStartedAtMillis)
@@ -11282,35 +11280,23 @@ class TicketStreamService : Service() {
       markControlCodeRequestPhase(phases, "value_render_recheck_finished", requestStartedAtMillis)
     }
     if (valueProof == ControlCodeEnteredValueProof.STATIC_BLANK) {
-      val leaseWaitMillis = TicketControlCodeRootInput.remainingInitialKeyboardLeaseMillis(
-        initialTypeCompletedAtMillis = initialTypeCompletedAtMillis,
-        nowMillis = SystemClock.elapsedRealtime(),
-        safetyMarginMillis = CONTROL_CODE_ROOT_RETYPE_LEASE_MARGIN_MILLIS
-      )
-      if (leaseWaitMillis > 0L) {
-        recordTicketEvent(
-          "control_code_root_retype_waiting_for_lease",
-          "wait_ms=$leaseWaitMillis"
-        )
-        delay(leaseWaitMillis)
-      }
       phases["control_code_root_retype_attempted"] = 1L
       recordTicketEvent(
         "control_code_root_retype_attempted",
-        "blank_unshifted_popup_reproved lease_expired=true"
+        "blank_unshifted_popup_reproved input_manager_retry=true"
       )
-      typeResult = measureInputPhase(phases, "root_virtual_keyboard_retype") {
+      typeResult = measureInputPhase(phases, "root_input_manager_retype") {
         executeRootControlCodeType(
           digits,
           transaction.copy(open = null),
-          "control_code_root_virtual_keyboard_retype"
+          "control_code_root_input_manager_retype"
         )
       }
       valueProof = if (typeResult.ok) {
         waitForEnteredControlCodeValueVisualProof(phases)
       } else {
         recordTicketEvent(
-          "control_code_root_virtual_keyboard_retype_failed",
+          "control_code_root_input_manager_retype_failed",
           "exit_code=${typeResult.exitCode} timeout=${typeResult.exitCode == 124} duration_ms=${typeResult.durationMs}"
         )
         ControlCodeEnteredValueProof.UNSAFE
@@ -11342,7 +11328,7 @@ class TicketStreamService : Service() {
     markControlCodeRequestPhase(phases, "ok_dispatch_started", requestStartedAtMillis)
     recordTicketEvent(
       "control_code_root_value_proved_submit_dispatched",
-      "virtual_hardware_keyboard digits=${digits.length} input=${transaction.inputSource} submit=${submitTransaction.submitSource} fresh_target=true"
+      "input_manager_keyevents digits=${digits.length} input=${transaction.inputSource} submit=${submitTransaction.submitSource} fresh_target=true"
     )
     val submitted = measureInputPhase(phases, "root_submit_after_value_proof") {
       tapControlCodePointWithoutKeyboard(
@@ -11387,7 +11373,7 @@ class TicketStreamService : Service() {
     return runSensitiveFastNonTouchScript(
       // The popup and its input geometry were already proved on two fresh visual frames.
       // Re-tapping the header here can dismiss the current modal through its scrim, so the
-      // one-shot keyboard helper must focus only the proved input before entering the value.
+      // one-shot InputManager helper must focus only the proved input before entering the value.
       command = TicketControlCodeRootInput.buildTypeScript(
         digits = digits,
         inputX = transaction.input.x,
@@ -13121,14 +13107,42 @@ class TicketStreamService : Service() {
     }
     PhoneAutomationServiceBridge.markNonTouchInput("ticket:$reason")
     return try {
-      val rawResult = inputRootExecutor.runScript(
-        wrapNonTouchPanelSleepClamp(
-          command,
-          postMillis = CONTROL_CODE_FAST_PANEL_SLEEP_CLAMP_POST_MILLIS,
-          commandTimeout = timeout
-        ),
-        timeout
-      )
+      val rawResult = supervisorScope {
+        val rootCommand = async {
+          inputRootExecutor.runScript(
+            wrapNonTouchPanelSleepClamp(
+              command,
+              postMillis = CONTROL_CODE_FAST_PANEL_SLEEP_CLAMP_POST_MILLIS,
+              commandTimeout = timeout
+            ),
+            timeout
+          )
+        }
+        var preempted = false
+        while (!rootCommand.isCompleted) {
+          val touch = PhoneAutomationServiceBridge.currentRootPhysicalTouchState()
+          val lease = activeTicketActionPanelDarkLease
+          val leaseState = lease?.snapshot()
+          if (!touch.available || touch.active ||
+            leaseState?.physicalTouchPreempted == true ||
+            !leaseState?.failure.isNullOrBlank()
+          ) {
+            lease?.beforeMutationAllowed()
+            rootCommand.cancel(
+              CancellationException("control-code input preempted by physical-touch authority")
+            )
+            runCatching { rootCommand.await() }
+            preempted = true
+            break
+          }
+          delay(CONTROL_CODE_SENSITIVE_INPUT_TOUCH_POLL_MILLIS)
+        }
+        if (preempted) {
+          controlCodePanelDarkMutationBlockedResult("physical_touch_during:$reason")
+        } else {
+          rootCommand.await()
+        }
+      }
       rawResult.copy(command = "[REDACTED]", stdout = "", stderr = "")
         .also { recordInputCommandResult(reason, it) }
     } finally {
@@ -14126,7 +14140,7 @@ class TicketStreamService : Service() {
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
     private const val SERVICE_DESTROY_JOIN_TIMEOUT_MILLIS = 12_000L
-    const val SERVER_VERSION = "ticket-stream-2026-08-25-native-edge-action-clamp-proof-v325"
+    const val SERVER_VERSION = "ticket-stream-2026-08-26-inputmanager-keyevents-v326"
     private const val CONTROL_CODE_MARKER_RESULT_HIERARCHY = "__marker_control_code_result__"
     private const val FRAME_ENVELOPE_VERSION = "tsf2"
     private const val FRAME_ENVELOPE_MAGIC = 0x54534632
@@ -14345,8 +14359,8 @@ class TicketStreamService : Service() {
     private const val CONTROL_CODE_SUBMIT_VISUAL_PROBE_WAIT_MILLIS = 350L
     private const val CONTROL_CODE_SUBMIT_VISUAL_SAMPLE_GAP_MILLIS = 250L
     private const val CONTROL_CODE_VALUE_RENDER_RECHECK_SETTLE_MILLIS = 350L
-    private const val CONTROL_CODE_ROOT_RETYPE_LEASE_MARGIN_MILLIS = 250L
     private const val CONTROL_CODE_ROOT_TRANSACTION_TIMEOUT_MILLIS = 4_000L
+    private const val CONTROL_CODE_SENSITIVE_INPUT_TOUCH_POLL_MILLIS = 5L
     private const val CONTROL_CODE_ROOT_SUBMIT_TIMEOUT_MILLIS = 2_500L
     private const val CONTROL_CODE_FAST_POLL_MILLIS = 90L
     // A rooted hierarchy read can take about three seconds after an idle
