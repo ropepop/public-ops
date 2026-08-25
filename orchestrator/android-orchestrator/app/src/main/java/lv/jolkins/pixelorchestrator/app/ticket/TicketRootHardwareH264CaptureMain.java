@@ -96,7 +96,16 @@ public final class TicketRootHardwareH264CaptureMain {
 
     exemptHiddenApis();
     if (pngBase64) {
-      captureSecurePngBase64(sourceWidth, sourceHeight, width, height);
+      captureSecurePngBase64(
+        sourceWidth,
+        sourceHeight,
+        width,
+        height,
+        cropLeftSource,
+        cropTopSource,
+        cropRightSource,
+        cropBottomSource
+      );
       return;
     }
 
@@ -160,11 +169,13 @@ public final class TicketRootHardwareH264CaptureMain {
       // pixels of sampling guard on the live-proven left edge and one on the right and bottom.
       // Use the same rectangle for encoding, motion, visibility, and every Ticket visual
       // classifier so proof geometry and visible media always describe the same cropped source.
-      Rect sourceCrop = new Rect(
+      Rect sourceCrop = sourceCropRect(
         cropLeftSource,
         cropTopSource,
-        sourceWidth - cropRightSource,
-        sourceHeight - cropBottomSource
+        cropRightSource,
+        cropBottomSource,
+        sourceWidth,
+        sourceHeight
       );
       Rect destination = new Rect(0, 0, width, height);
       Paint paint = hardwareColorCorrectionPaint();
@@ -834,11 +845,31 @@ public final class TicketRootHardwareH264CaptureMain {
     canvas.drawBitmap(source, sourceCrop, destination, paint);
   }
 
+  static Rect sourceCropRect(
+    int cropLeftSource,
+    int cropTopSource,
+    int cropRightSource,
+    int cropBottomSource,
+    int sourceWidth,
+    int sourceHeight
+  ) {
+    return new Rect(
+      cropLeftSource,
+      cropTopSource,
+      sourceWidth - cropRightSource,
+      sourceHeight - cropBottomSource
+    );
+  }
+
   private static void captureSecurePngBase64(
       int sourceWidth,
       int sourceHeight,
       int targetWidth,
-      int targetHeight) throws Exception {
+      int targetHeight,
+      int cropLeftSource,
+      int cropTopSource,
+      int cropRightSource,
+      int cropBottomSource) throws Exception {
     SurfaceCapture capture = new SecureScreenCapture(sourceWidth, sourceHeight);
     CapturedFrame frame = capture.capture();
     if (frame == null || frame.bitmap == null) {
@@ -852,14 +883,26 @@ public final class TicketRootHardwareH264CaptureMain {
         readableSource = frame.bitmap.copy(Bitmap.Config.ARGB_8888, false);
         copiedSource = true;
       }
+      Rect sourceCrop = sourceCropRect(
+        cropLeftSource,
+        cropTopSource,
+        cropRightSource,
+        cropBottomSource,
+        sourceWidth,
+        sourceHeight
+      );
+      boolean wholeSource = sourceCrop.left == 0 && sourceCrop.top == 0 &&
+        sourceCrop.right == readableSource.getWidth() &&
+        sourceCrop.bottom == readableSource.getHeight();
       if (targetWidth > 0 && targetHeight > 0 &&
-          (targetWidth != readableSource.getWidth() || targetHeight != readableSource.getHeight())) {
+          (targetWidth != readableSource.getWidth() || targetHeight != readableSource.getHeight() ||
+            !wholeSource)) {
         encodedSource = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(encodedSource);
         Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
         canvas.drawBitmap(
           readableSource,
-          new Rect(0, 0, readableSource.getWidth(), readableSource.getHeight()),
+          sourceCrop,
           new Rect(0, 0, targetWidth, targetHeight),
           paint
         );

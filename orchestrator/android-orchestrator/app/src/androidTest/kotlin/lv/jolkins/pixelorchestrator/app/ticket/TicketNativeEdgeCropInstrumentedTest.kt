@@ -30,13 +30,16 @@ class TicketNativeEdgeCropInstrumentedTest {
     for (y in 0 until sourceHeight) {
       source.setPixel(0, y, nativeEdge)
       source.setPixel(sourceWidth - 1, y, nativeEdge)
-      source.setPixel(1, y, samplingFringe)
-      source.setPixel(2, y, samplingFringe)
-      source.setPixel(sourceWidth - 2, y, samplingFringe)
+      for (x in 1..3) source.setPixel(x, y, samplingFringe)
+      for (x in sourceWidth - 3 until sourceWidth - 1) {
+        source.setPixel(x, y, samplingFringe)
+      }
     }
     for (x in 0 until sourceWidth) {
       source.setPixel(x, sourceHeight - 1, nativeEdge)
-      source.setPixel(x, sourceHeight - 2, samplingFringe)
+      for (y in sourceHeight - 3 until sourceHeight - 1) {
+        source.setPixel(x, y, samplingFringe)
+      }
     }
 
     val crop = TicketCaptureGeometry.sourceCrop(sourceWidth, sourceHeight)

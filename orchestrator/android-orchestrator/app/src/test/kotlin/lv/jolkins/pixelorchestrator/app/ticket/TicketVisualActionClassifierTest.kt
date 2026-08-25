@@ -40,6 +40,102 @@ class TicketVisualActionClassifierTest {
   }
 
   @Test
+  fun currentRouteRootWithoutWideActionUsesTheCompleteBottomNavigationInBothThemes() {
+    listOf(DARK to LIGHT, LIGHT to DARK).forEach { (background, neutral) ->
+      val frame = viviRootHomeFrame(background, neutral)
+      val sample = TicketVisualActionClassifier.classify(frame)
+      val current = TicketVisualActionClassifier.classifyCurrent(frame)
+      val highResolution = TicketVisualActionClassifier.classify(upscaleToProbe(frame))
+
+      for (result in listOf(sample, current, highResolution)) {
+        assertEquals("background=$background", "vivi_home", result.state)
+        assertTrue(result.ticketsTabBounds != null)
+        assertBoundsInSampleSpace(result.ticketsTabBounds!!)
+        assertTrue(result.sliderBounds == null)
+        assertTrue(result.cards.isEmpty())
+      }
+      assertBoundsNear(sample.ticketsTabBounds!!, highResolution.ticketsTabBounds!!)
+
+      val target = sample.ticketsTabBounds!!
+      val mapped = TicketCaptureGeometry.mapProbeBoundsToDevice(
+        TicketVisualProbeBounds(target.left, target.top, target.right, target.bottom),
+        TicketVisualActionClassifier.SAMPLE_WIDTH,
+        TicketVisualActionClassifier.SAMPLE_HEIGHT,
+        1080,
+        2424
+      )
+      val centerX = (mapped.left + mapped.right) / 2
+      val centerY = (mapped.top + mapped.bottom) / 2
+      assertTrue("mapped ticket x=$centerX", centerX in 350..470)
+      assertTrue("mapped ticket y=$centerY", centerY in 2200..2370)
+    }
+  }
+
+  @Test
+  fun livePixelRouteRootKeepsTheThinSelectedHomeProofAfterProbeReduction() {
+    val frame = livePixelRouteRootFrame()
+    val sample = TicketVisualActionClassifier.classifyCurrent(frame)
+    val highResolution = TicketVisualActionClassifier.classifyCurrent(upscaleToProbe(frame))
+
+    for (result in listOf(sample, highResolution)) {
+      assertEquals("vivi_home", result.state)
+      assertTrue(result.ticketsTabBounds != null)
+      assertTrue(result.sliderBounds == null)
+      assertTrue(result.cards.isEmpty())
+    }
+    assertBoundsNear(sample.ticketsTabBounds!!, highResolution.ticketsTabBounds!!)
+
+    val mapped = TicketCaptureGeometry.mapProbeBoundsToDevice(
+      TicketVisualProbeBounds(
+        sample.ticketsTabBounds!!.left,
+        sample.ticketsTabBounds!!.top,
+        sample.ticketsTabBounds!!.right,
+        sample.ticketsTabBounds!!.bottom
+      ),
+      TicketVisualActionClassifier.SAMPLE_WIDTH,
+      TicketVisualActionClassifier.SAMPLE_HEIGHT,
+      1080,
+      2424
+    )
+    val centerX = (mapped.left + mapped.right) / 2
+    val centerY = (mapped.top + mapped.bottom) / 2
+    assertTrue("mapped ticket x=$centerX", centerX in 390..425)
+    assertTrue("mapped ticket y=$centerY", centerY in 2260..2310)
+  }
+
+  @Test
+  fun sparseSelectedHomeNeverAuthorizesWithoutTheIndependentRouteAction() {
+    val frame = livePixelRouteRootFrame()
+    fill(frame, 14, 218, 178, 249, DARK, TicketVisualActionClassifier.SAMPLE_WIDTH)
+
+    assertEquals("unknown", TicketVisualActionClassifier.classifyCurrent(frame).state)
+  }
+
+  @Test
+  fun incompleteAmbiguousOrSelectedTicketBottomNavigationCannotAuthorizeRootRecovery() {
+    val missingProfile = viviRootHomeFrame(DARK, LIGHT)
+    fill(missingProfile, 106, 258, 140, 283, DARK, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    assertEquals("unknown", TicketVisualActionClassifier.classifyCurrent(missingProfile).state)
+
+    val missingMenu = viviRootHomeFrame(DARK, LIGHT)
+    fill(missingMenu, 152, 258, 186, 283, DARK, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    assertEquals("unknown", TicketVisualActionClassifier.classifyCurrent(missingMenu).state)
+
+    val ticketSelected = viviRootHomeFrame(DARK, LIGHT)
+    fill(ticketSelected, 60, 263, 82, 278, YELLOW, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    assertEquals("unknown", TicketVisualActionClassifier.classifyCurrent(ticketSelected).state)
+
+    val shiftedTicket = viviRootHomeFrame(DARK, LIGHT)
+    fill(shiftedTicket, 46, 258, 84, 283, DARK, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(shiftedTicket, 86, 266, 102, 274, LIGHT, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    assertEquals("unknown", TicketVisualActionClassifier.classifyCurrent(shiftedTicket).state)
+
+    val overlay = viviRootHomeFrame(DARK, LIGHT)
+    fill(overlay, 0, 250, 192, 288, MID, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    assertEquals("unknown", TicketVisualActionClassifier.classifyCurrent(overlay).state)
+  }
+
+  @Test
   fun ticketSelectedOrIncompleteBottomNavigationCannotMasqueradeAsHome() {
     val ticketSelected = viviHomeFrame(DARK, LIGHT)
     fill(ticketSelected, 8, 258, 38, 283, DARK, TicketVisualActionClassifier.SAMPLE_WIDTH)
@@ -53,6 +149,163 @@ class TicketVisualActionClassifierTest {
     val missingTicketGlyph = viviHomeFrame(DARK, LIGHT)
     fill(missingTicketGlyph, 46, 258, 82, 283, DARK, TicketVisualActionClassifier.SAMPLE_WIDTH)
     assertEquals("unknown", TicketVisualActionClassifier.classifyCurrent(missingTicketGlyph).state)
+  }
+
+  @Test
+  fun currentDiagnosticNamesTheExactHomeProofGateWithoutContentOrCoordinates() {
+    val proved = livePixelRouteRootFrame()
+    assertEquals("proved", homeDiagnostic(proved))
+
+    val missingSeparator = viviRootHomeFrame(DARK, LIGHT)
+    fill(missingSeparator, 0, 250, 192, 262, DARK, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    assertEquals("reject_separator_unproved", homeDiagnostic(missingSeparator))
+
+    val sparseSelectedHome = livePixelRouteRootFrame()
+    fill(sparseSelectedHome, 8, 258, 38, 283, DARK, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    assertEquals("reject_selected_home_sparse_route", homeDiagnostic(sparseSelectedHome))
+
+    val selectedTicket = livePixelRouteRootFrame()
+    fill(selectedTicket, 60, 263, 82, 278, YELLOW, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    assertEquals("reject_selected_ticket_conflict", homeDiagnostic(selectedTicket))
+
+    val missingTicketGlyph = livePixelRouteRootFrame()
+    fill(missingTicketGlyph, 46, 258, 82, 283, DARK, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    assertEquals("reject_ticket_components_missing", homeDiagnostic(missingTicketGlyph))
+
+    listOf(
+      proved,
+      missingSeparator,
+      sparseSelectedHome,
+      selectedTicket,
+      missingTicketGlyph
+    ).forEach { frame ->
+      val code = homeDiagnostic(frame)
+      assertTrue("unsafe diagnostic=$code", code.matches(Regex("[a-z_]{1,48}")))
+    }
+  }
+
+  @Test
+  fun actionlessHomeDiagnosticSeparatesPeerShellRejections() {
+    val peerTabConflict = viviRootHomeFrame(DARK, LIGHT)
+    fill(peerTabConflict, 12, 35, 42, 37, YELLOW, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    assertEquals("reject_peer_tab_conflict", homeDiagnostic(peerTabConflict))
+
+    val missingProfile = viviRootHomeFrame(DARK, LIGHT)
+    fill(missingProfile, 106, 258, 140, 283, DARK, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    assertEquals("reject_peer_profile_missing", homeDiagnostic(missingProfile))
+
+    val missingMenu = viviRootHomeFrame(DARK, LIGHT)
+    fill(missingMenu, 152, 258, 186, 283, DARK, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    assertEquals("reject_peer_menu_rows", homeDiagnostic(missingMenu))
+  }
+
+  @Test
+  fun strongShellFallbackSurvivesAnOddPhaseLostSeparatorInBothThemes() {
+    listOf(DARK to LIGHT, LIGHT to DARK).forEach { (background, neutral) ->
+      val probe = lostSeparatorStrongShellProbeFrame(background, neutral)
+      val result = TicketVisualActionClassifier.classifyCurrent(probe)
+
+      assertEquals("background=$background", "vivi_home", result.state)
+      assertTrue(result.ticketsTabBounds != null)
+      assertBoundsInSampleSpace(result.ticketsTabBounds!!)
+      assertTrue(result.sliderBounds == null)
+      assertTrue(result.cards.isEmpty())
+      assertEquals("proved_strong_shell_fallback", homeDiagnostic(probe))
+    }
+  }
+
+  @Test
+  fun strongShellFallbackDoesNotMistakeTheTallFragmentedNewsBannerForATabUnderline() {
+    listOf(DARK to LIGHT, LIGHT to DARK).forEach { (background, neutral) ->
+      val probe = lostSeparatorStrongShellProbeFrame(background, neutral)
+      // Sanitized aggregate geometry from the live Home banner. It crosses the bounded tab rows,
+      // but it is tall and fragmented: five short qualifying rows sit between wider orange rows.
+      // No text or live pixels are retained in this fixture.
+      fill(probe, 0, 66, 288, 68, YELLOW, TicketVisualActionClassifier.PROBE_WIDTH)
+      fill(probe, 80, 68, 146, 70, YELLOW, TicketVisualActionClassifier.PROBE_WIDTH)
+      fill(probe, 100, 70, 148, 76, YELLOW, TicketVisualActionClassifier.PROBE_WIDTH)
+      fill(probe, 20, 76, 224, 78, YELLOW, TicketVisualActionClassifier.PROBE_WIDTH)
+      fill(probe, 0, 78, 288, 80, YELLOW, TicketVisualActionClassifier.PROBE_WIDTH)
+      fill(probe, 0, 80, 254, 82, YELLOW, TicketVisualActionClassifier.PROBE_WIDTH)
+
+      val result = TicketVisualActionClassifier.classifyCurrent(probe)
+      assertEquals("background=$background", "vivi_home", result.state)
+      assertTrue(result.ticketsTabBounds != null)
+      assertEquals("proved_strong_shell_fallback", homeDiagnostic(probe))
+    }
+  }
+
+  @Test
+  fun strongShellFallbackRejectsThreeHomeSamplesAndEveryMissingIndependentCue() {
+    val background = DARK
+    val neutral = LIGHT
+    val missingRoute = lostSeparatorStrongShellProbeFrame(background, neutral).also {
+      fill(it, 28, 436, 356, 498, background, TicketVisualActionClassifier.PROBE_WIDTH)
+    }
+    val threeHomeSamples = lostSeparatorStrongShellProbeFrame(
+      background,
+      neutral,
+      selectedHomeSamples = 3
+    )
+    val missingTicket = lostSeparatorStrongShellProbeFrame(background, neutral).also {
+      fill(it, 92, 516, 164, 566, background, TicketVisualActionClassifier.PROBE_WIDTH)
+    }
+    val missingProfile = lostSeparatorStrongShellProbeFrame(background, neutral).also {
+      fill(it, 212, 516, 280, 566, background, TicketVisualActionClassifier.PROBE_WIDTH)
+    }
+    val missingMenu = lostSeparatorStrongShellProbeFrame(background, neutral).also {
+      fill(it, 304, 516, 372, 566, background, TicketVisualActionClassifier.PROBE_WIDTH)
+    }
+    val ticketsUnderline = lostSeparatorStrongShellProbeFrame(background, neutral).also {
+      fill(it, 24, 70, 84, 74, YELLOW, TicketVisualActionClassifier.PROBE_WIDTH)
+    }
+    val competingSelectedIcon = lostSeparatorStrongShellProbeFrame(background, neutral).also {
+      fill(it, 212, 516, 280, 566, YELLOW, TicketVisualActionClassifier.PROBE_WIDTH)
+    }
+    val navigationOverlay = lostSeparatorStrongShellProbeFrame(background, neutral).also {
+      fill(it, 0, 500, 384, 576, MID, TicketVisualActionClassifier.PROBE_WIDTH)
+    }
+
+    listOf(
+      "route" to missingRoute,
+      "home" to threeHomeSamples,
+      "ticket" to missingTicket,
+      "profile" to missingProfile,
+      "menu" to missingMenu,
+      "underline" to ticketsUnderline,
+      "selected_peer" to competingSelectedIcon,
+      "overlay" to navigationOverlay
+    ).forEach { (cue, probe) ->
+      assertEquals("cue=$cue diagnostic=${homeDiagnostic(probe)}", "unknown",
+        TicketVisualActionClassifier.classifyCurrent(probe).state)
+    }
+    assertEquals("reject_selected_home_sparse_fallback", homeDiagnostic(threeHomeSamples))
+    assertEquals("reject_peer_tab_conflict", homeDiagnostic(ticketsUnderline))
+  }
+
+  @Test
+  fun strongShellFallbackNeverOverridesARecognizedBlockerOrExistingView() {
+    val blockedLow = rawTicketFrame()
+    fill(blockedLow, 8, 30, 40, 45, LIGHT)
+    fill(blockedLow, 13, 39, 36, 40, DARK)
+    fill(blockedLow, 31, 39, 42, 44, ORANGE)
+    val blockedWithShell = lostSeparatorStrongShellProbeFrame(
+      DARK,
+      LIGHT,
+      base = scale(blockedLow)
+    )
+    assertEquals("blocked", TicketVisualActionClassifier.classifyCurrent(blockedWithShell).state)
+    assertEquals("reject_strong_shell_blocked", homeDiagnostic(blockedWithShell))
+
+    val today = LocalDate.now()
+    val existingViews = listOf(
+      IntArray(TicketVisualActionClassifier.SAMPLE_WIDTH * TicketVisualActionClassifier.SAMPLE_HEIGHT) { MID },
+      listFrame(listOf(Triple(today, today.plusDays(1), 100)), setOf(100)),
+      unactivatedDetailFrame()
+    )
+    existingViews.forEach { frame ->
+      assertFalse(TicketVisualActionClassifier.classifyCurrent(frame).state == "vivi_home")
+    }
   }
 
   @Test
@@ -133,7 +386,76 @@ class TicketVisualActionClassifierTest {
 
     val missingNavigationSeparator = emptySingleUseTicketsFrame(DARK, LIGHT, MID)
     fill(missingNavigationSeparator, 0, 255, 192, 263, DARK, TicketVisualActionClassifier.SAMPLE_WIDTH)
-    assertEquals("unknown", TicketVisualActionClassifier.classifyCurrent(missingNavigationSeparator).state)
+    assertEquals(
+      "tickets_single_use_empty",
+      TicketVisualActionClassifier.classifyCurrent(missingNavigationSeparator).state
+    )
+
+    val missingSeparatorAndProfile = missingNavigationSeparator.clone()
+    fill(missingSeparatorAndProfile, 106, 262, 140, 283, DARK, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    assertEquals("unknown", TicketVisualActionClassifier.classifyCurrent(missingSeparatorAndProfile).state)
+
+    val missingSeparatorAndMenu = missingNavigationSeparator.clone()
+    fill(missingSeparatorAndMenu, 152, 262, 186, 283, DARK, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    assertEquals("unknown", TicketVisualActionClassifier.classifyCurrent(missingSeparatorAndMenu).state)
+
+    val missingSeparatorWithPeerSelection = missingNavigationSeparator.clone()
+    fill(missingSeparatorWithPeerSelection, 108, 266, 139, 274, YELLOW, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    assertEquals("unknown", TicketVisualActionClassifier.classifyCurrent(missingSeparatorWithPeerSelection).state)
+
+    val liveShapedTimeLabelSample = emptySingleUseTicketsFrame(DARK, LIGHT, MID)
+    fill(
+      liveShapedTimeLabelSample,
+      150,
+      26,
+      160,
+      28,
+      MID,
+      TicketVisualActionClassifier.SAMPLE_WIDTH
+    )
+    fill(
+      liveShapedTimeLabelSample,
+      154,
+      28,
+      160,
+      29,
+      MID,
+      TicketVisualActionClassifier.SAMPLE_WIDTH
+    )
+    val timeLabelResemblesDetailClose = upscaleToProbe(liveShapedTimeLabelSample)
+    drawProbeTimeLabelAliasStrokes(timeLabelResemblesDetailClose, MID)
+    assertTrue(preservedHeaderHasDetailClose(timeLabelResemblesDetailClose))
+    assertFalse(nativeProbeHasDetailClose(timeLabelResemblesDetailClose))
+    assertEquals(
+      "tickets_single_use_empty",
+      TicketVisualActionClassifier.classifyCurrent(timeLabelResemblesDetailClose).state
+    )
+
+    val genuineCloseOverTimeLabel = timeLabelResemblesDetailClose.clone()
+    drawProbeHeaderCloseOnOddSamples(genuineCloseOverTimeLabel, LIGHT, 152, 27)
+    assertTrue(nativeProbeHasDetailClose(genuineCloseOverTimeLabel))
+    assertEquals(
+      "unknown",
+      TicketVisualActionClassifier.classifyCurrent(genuineCloseOverTimeLabel).state
+    )
+
+    val genuineCloseOverlay = emptySingleUseTicketsFrame(DARK, LIGHT, MID)
+    drawDetailClose(genuineCloseOverlay)
+    assertEquals("unknown", TicketVisualActionClassifier.classifyCurrent(genuineCloseOverlay).state)
+
+    val aliasedCloseWithPartialShellSample = liveShapedTimeLabelSample.clone()
+    fill(
+      aliasedCloseWithPartialShellSample,
+      24,
+      125,
+      170,
+      170,
+      DARK,
+      TicketVisualActionClassifier.SAMPLE_WIDTH
+    )
+    val aliasedCloseWithPartialShell = upscaleToProbe(aliasedCloseWithPartialShellSample)
+    drawProbeTimeLabelAliasStrokes(aliasedCloseWithPartialShell, MID)
+    assertEquals("unknown", TicketVisualActionClassifier.classifyCurrent(aliasedCloseWithPartialShell).state)
 
     val redesignedOverlay = emptySingleUseTicketsFrame(DARK, LIGHT, MID)
     fill(redesignedOverlay, 24, 125, 170, 170, LIGHT, TicketVisualActionClassifier.SAMPLE_WIDTH)
@@ -651,25 +973,54 @@ class TicketVisualActionClassifierTest {
   }
 
   @Test
-  fun activatedJourneyMarkerKeepsTheSeparateNextJourneyControlEligible() {
+  fun activatedJourneyStatusTargetIsSeparateFromTheCardAndRegistrationControlInBothThemes() {
+    val today = LocalDate.now()
+    val center = 120
+    listOf(
+      Triple(LIGHT, DARK, rgb(230, 245, 245)),
+      Triple(DARK, LIGHT, rgb(36, 55, 55))
+    ).forEach { (background, glyph, statusBackground) ->
+      val frame = listFrame(
+        listOf(Triple(today, today.plusDays(30), center)),
+        registrationCenters = setOf(center),
+        background = background,
+        glyph = glyph
+      )
+      // Current ViVi paints a registered-status row with a compact orange check marker above
+      // the full-width orange control for preparing the next journey on the same monthly card.
+      fill(frame, 10, center + 5, 182, center + 17, statusBackground, TicketVisualActionClassifier.SAMPLE_WIDTH)
+      fill(frame, 160, center + 7, 174, center + 16, ORANGE, TicketVisualActionClassifier.SAMPLE_WIDTH)
+      fill(frame, 12, center + 18, 180, center + 25, YELLOW, TicketVisualActionClassifier.SAMPLE_WIDTH)
+
+      val result = TicketVisualActionClassifier.classify(frame)
+
+      assertEquals("ticket_list", result.state)
+      assertEquals(1, result.cards.size)
+      val card = result.cards.single()
+      assertTrue(card.latest)
+      assertTrue(card.registrationBounds != null)
+      assertTrue(card.activatedDetailBounds != null)
+      assertFalse(card.activatedDetailBounds === card.bounds)
+      assertTrue(card.activatedDetailBounds!!.left >= 150)
+      assertTrue(card.activatedDetailBounds!!.bottom <= card.registrationBounds!!.top)
+    }
+  }
+
+  @Test
+  fun duplicateActivatedStatusMarkersFailClosedWithoutFallingBackToTheCardBody() {
     val today = LocalDate.now()
     val center = 120
     val frame = listFrame(
       listOf(Triple(today, today.plusDays(30), center)),
       registrationCenters = setOf(center)
     )
-    // Current ViVi paints a pale registered-status band with a compact orange check marker above
-    // the full-width orange control for preparing the next journey on the same monthly card.
-    fill(frame, 10, center + 5, 182, center + 17, rgb(230, 245, 245), TicketVisualActionClassifier.SAMPLE_WIDTH)
-    fill(frame, 160, center + 7, 174, center + 16, ORANGE, TicketVisualActionClassifier.SAMPLE_WIDTH)
-    fill(frame, 12, center + 18, 180, center + 25, YELLOW, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(frame, 145, center + 7, 153, center + 15, ORANGE, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(frame, 166, center + 7, 174, center + 15, ORANGE, TicketVisualActionClassifier.SAMPLE_WIDTH)
 
-    val result = TicketVisualActionClassifier.classify(frame)
+    val card = TicketVisualActionClassifier.classify(frame).cards.single()
 
-    assertEquals("ticket_list", result.state)
-    assertEquals(1, result.cards.size)
-    assertTrue(result.cards.single().latest)
-    assertTrue(result.cards.single().registrationBounds != null)
+    assertTrue(card.registrationBounds != null)
+    assertTrue(card.activatedDetailBounds == null)
   }
 
   @Test
@@ -690,12 +1041,14 @@ class TicketVisualActionClassifierTest {
 
   private fun listFrame(
     ranges: List<Triple<LocalDate, LocalDate, Int>>,
-    registrationCenters: Set<Int>
+    registrationCenters: Set<Int>,
+    background: Int = LIGHT,
+    glyph: Int = DARK
   ): IntArray {
-    val pixels = IntArray(TicketVisualActionClassifier.SAMPLE_WIDTH * TicketVisualActionClassifier.SAMPLE_HEIGHT) { LIGHT }
+    val pixels = IntArray(TicketVisualActionClassifier.SAMPLE_WIDTH * TicketVisualActionClassifier.SAMPLE_HEIGHT) { background }
     drawListChrome(pixels)
     ranges.forEach { (from, until, center) ->
-      renderDateRange(pixels, from, until, center - 3)
+      renderDateRange(pixels, from, until, center - 3, glyph)
       if (center in registrationCenters) {
         fill(pixels, 12, center + 18, 180, center + 25, YELLOW, TicketVisualActionClassifier.SAMPLE_WIDTH)
       }
@@ -715,6 +1068,105 @@ class TicketVisualActionClassifierTest {
     fill(pixels, 64, 266, 80, 274, neutral, TicketVisualActionClassifier.SAMPLE_WIDTH)
     fill(pixels, 65, 267, 79, 273, background, TicketVisualActionClassifier.SAMPLE_WIDTH)
     return pixels
+  }
+
+  private fun homeDiagnostic(pixels: IntArray): String =
+    TicketVisualActionClassifier.currentVisualDiagnostic(pixels).substringAfter("_vivi_home_gate_")
+
+  private fun viviRootHomeFrame(background: Int, neutral: Int): IntArray {
+    val pixels = IntArray(
+      TicketVisualActionClassifier.SAMPLE_WIDTH * TicketVisualActionClassifier.SAMPLE_HEIGHT
+    ) { background }
+    // Sanitized current route-root chrome. There is deliberately no route text or wide action:
+    // authority comes from the full separator and four stable bottom-navigation silhouettes.
+    fill(pixels, 0, 255, 192, 257, MID, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(pixels, 12, 262, 30, 279, YELLOW, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(pixels, 64, 266, 80, 274, neutral, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(pixels, 65, 267, 79, 273, background, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(pixels, 115, 264, 127, 278, neutral, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(pixels, 117, 266, 125, 276, background, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(pixels, 163, 264, 179, 266, neutral, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(pixels, 163, 269, 179, 271, neutral, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(pixels, 163, 274, 179, 276, neutral, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    return pixels
+  }
+
+  private fun livePixelRouteRootFrame(): IntArray {
+    val pixels = IntArray(
+      TicketVisualActionClassifier.SAMPLE_WIDTH * TicketVisualActionClassifier.SAMPLE_HEIGHT
+    ) { DARK }
+    // Sanitized from the current rooted route-planning frame after the production 4/200/3/3
+    // crop and bounded probe reduction. Content and text are omitted; only the route-action and
+    // four bottom-navigation silhouettes needed for semantic proof remain.
+    // Seven rows intersect the bounded route-action scan, matching the current reduced frame.
+    fill(pixels, 14, 218, 178, 249, YELLOW, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(pixels, 0, 260, 192, 261, MID, TicketVisualActionClassifier.SAMPLE_WIDTH)
+
+    // The live anti-aliased selected Home outline retains eight orange samples at 192x288.
+    listOf(
+      18 to 271,
+      19 to 270,
+      20 to 269,
+      21 to 268,
+      22 to 269,
+      23 to 270,
+      24 to 271,
+      18 to 272
+    ).forEach { (x, y) -> pixels[y * TicketVisualActionClassifier.SAMPLE_WIDTH + x] = YELLOW }
+
+    fill(pixels, 64, 265, 81, 274, LIGHT, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(pixels, 65, 266, 80, 273, DARK, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(pixels, 115, 265, 127, 278, LIGHT, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(pixels, 117, 267, 125, 276, DARK, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(pixels, 163, 265, 179, 267, LIGHT, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(pixels, 163, 270, 179, 272, LIGHT, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(pixels, 163, 275, 179, 277, LIGHT, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    return pixels
+  }
+
+  private fun lostSeparatorStrongShellProbeFrame(
+    background: Int,
+    neutral: Int,
+    selectedHomeSamples: Int = 4,
+    base: IntArray? = null
+  ): IntArray {
+    val sample = base?.copyOf() ?: IntArray(
+      TicketVisualActionClassifier.SAMPLE_WIDTH * TicketVisualActionClassifier.SAMPLE_HEIGHT
+    ) { background }
+    require(sample.size == TicketVisualActionClassifier.SAMPLE_WIDTH * TicketVisualActionClassifier.SAMPLE_HEIGHT)
+
+    // Sanitized shell-only fixture. The divider exists only on an odd native-probe row, so the
+    // production 384-to-192 point reduction intentionally loses it. No live pixels are retained.
+    fill(sample, 14, 218, 178, 249, YELLOW, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(sample, 0, 250, 192, 288, background, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    val homeOutline = listOf(
+      18 to 271,
+      19 to 270,
+      20 to 269,
+      21 to 268
+    )
+    homeOutline.take(selectedHomeSamples.coerceIn(0, homeOutline.size)).forEach { (x, y) ->
+      sample[y * TicketVisualActionClassifier.SAMPLE_WIDTH + x] = YELLOW
+    }
+    fill(sample, 64, 265, 81, 274, neutral, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(sample, 65, 266, 80, 273, background, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(sample, 115, 265, 127, 278, neutral, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(sample, 117, 267, 125, 276, background, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(sample, 163, 265, 179, 267, neutral, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(sample, 163, 270, 179, 272, neutral, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(sample, 163, 275, 179, 277, neutral, TicketVisualActionClassifier.SAMPLE_WIDTH)
+
+    return upscaleToProbe(sample).also { probe ->
+      fill(
+        probe,
+        0,
+        521,
+        TicketVisualActionClassifier.PROBE_WIDTH,
+        522,
+        MID,
+        TicketVisualActionClassifier.PROBE_WIDTH
+      )
+    }
   }
 
   private fun emptySingleUseTicketsFrame(
@@ -758,13 +1210,19 @@ class TicketVisualActionClassifierTest {
     fill(pixels, 0, 260, 192, 262, MID, TicketVisualActionClassifier.SAMPLE_WIDTH)
   }
 
-  private fun renderDateRange(pixels: IntArray, from: LocalDate, until: LocalDate, top: Int) {
+  private fun renderDateRange(
+    pixels: IntArray,
+    from: LocalDate,
+    until: LocalDate,
+    top: Int,
+    color: Int = DARK
+  ) {
     val format = DateTimeFormatter.ofPattern("ddMMyyyy")
     val value = from.format(format) + until.format(format)
     value.forEachIndexed { index, character ->
       templates.getValue(character).forEachIndexed { y, row ->
         row.forEachIndexed { x, bit ->
-          if (bit == '#') pixels[(top + y) * TicketVisualActionClassifier.SAMPLE_WIDTH + 30 + index * 6 + x] = DARK
+          if (bit == '#') pixels[(top + y) * TicketVisualActionClassifier.SAMPLE_WIDTH + 30 + index * 6 + x] = color
         }
       }
     }
@@ -833,6 +1291,131 @@ class TicketVisualActionClassifierTest {
       pixels[(centerY + offset) * TicketVisualActionClassifier.SAMPLE_WIDTH + centerX + offset] = color
       pixels[(centerY + offset) * TicketVisualActionClassifier.SAMPLE_WIDTH + centerX - offset] = color
     }
+  }
+
+  private fun drawProbeHeaderCloseOnOddSamples(
+    pixels: IntArray,
+    color: Int,
+    centerX: Int,
+    centerY: Int
+  ) {
+    for (offset in -5..5) {
+      val y = (centerY + offset) * 2 + 1
+      val firstX = (centerX + offset) * 2 + 1
+      val secondX = (centerX - offset) * 2 + 1
+      pixels[y * TicketVisualActionClassifier.PROBE_WIDTH + firstX] = color
+      pixels[y * TicketVisualActionClassifier.PROBE_WIDTH + secondX] = color
+    }
+  }
+
+  private fun drawProbeTimeLabelAliasStrokes(pixels: IntArray, color: Int) {
+    // Sanitized anonymous label strokes shaped like the current high-resolution header band.
+    // No phase contains an X, but selecting the strongest pixel from each native 2x2 cell forms
+    // the same compact false X that the live Time-tickets label produced after header preservation.
+    fill(
+      pixels,
+      142 * 2,
+      20 * 2,
+      170 * 2,
+      34 * 2,
+      DARK,
+      TicketVisualActionClassifier.PROBE_WIDTH
+    )
+    fun drawPhase(offsetX: Int, offsetY: Int, rows: List<String>) {
+      rows.forEachIndexed { row, pattern ->
+        pattern.forEachIndexed { column, value ->
+          if (value != '#') return@forEachIndexed
+          val x = (144 + column) * 2 + offsetX
+          val y = (25 + row) * 2 + offsetY
+          pixels[y * TicketVisualActionClassifier.PROBE_WIDTH + x] = color
+        }
+      }
+    }
+    drawPhase(
+      0,
+      0,
+      listOf(
+        "..........................",
+        "..##########.###...........",
+        "..###.##.###.##............",
+        "..#...##.#...#.#...........",
+        "#........................."
+      )
+    )
+    drawPhase(
+      1,
+      0,
+      listOf(
+        "..........................",
+        ".#######.######............",
+        ".###..#..######............",
+        ".##...#..#..#.##...........",
+        ".........................."
+      )
+    )
+    drawPhase(
+      0,
+      1,
+      listOf(
+        "..###.###.##...............",
+        "..#...##.#...#.#...........",
+        "..###.##.###..##...........",
+        "#####.##.###.###...........",
+        ".........................."
+      )
+    )
+    drawPhase(
+      1,
+      1,
+      listOf(
+        "..##.###.##................",
+        ".##...#..#..####...........",
+        ".###..#..##..##............",
+        "#####.#..######............",
+        ".........................."
+      )
+    )
+    val faintAntialias = rgb(18, 18, 18)
+    pixels[(29 * 2) * TicketVisualActionClassifier.PROBE_WIDTH + 149 * 2] = faintAntialias
+    pixels[(29 * 2 + 1) * TicketVisualActionClassifier.PROBE_WIDTH + 155 * 2 + 1] = faintAntialias
+  }
+
+  private fun preservedHeaderHasDetailClose(probe: IntArray): Boolean {
+    val downsample = TicketVisualActionClassifier::class.java.getDeclaredMethod(
+      "downsample",
+      IntArray::class.java,
+      Int::class.javaPrimitiveType,
+      Int::class.javaPrimitiveType,
+      Int::class.javaPrimitiveType,
+      Int::class.javaPrimitiveType
+    ).also { it.isAccessible = true }
+    val sample = downsample.invoke(
+      null,
+      probe,
+      TicketVisualActionClassifier.PROBE_WIDTH,
+      TicketVisualActionClassifier.PROBE_HEIGHT,
+      TicketVisualActionClassifier.SAMPLE_WIDTH,
+      TicketVisualActionClassifier.SAMPLE_HEIGHT
+    ) as IntArray
+    val preserve = TicketVisualActionClassifier::class.java.getDeclaredMethod(
+      "preserveProbeHeaderContrast",
+      IntArray::class.java,
+      IntArray::class.java
+    ).also { it.isAccessible = true }
+    val preserved = preserve.invoke(null, probe, sample) as IntArray
+    val detect = TicketVisualActionClassifier::class.java.getDeclaredMethod(
+      "detectDetailCloseBounds",
+      IntArray::class.java
+    ).also { it.isAccessible = true }
+    return detect.invoke(null, preserved) != null
+  }
+
+  private fun nativeProbeHasDetailClose(probe: IntArray): Boolean {
+    val method = TicketVisualActionClassifier::class.java.getDeclaredMethod(
+      "hasNativeProbeDetailClose",
+      IntArray::class.java
+    ).also { it.isAccessible = true }
+    return method.invoke(null, probe) as Boolean
   }
 
   private fun drawViviWordmark(pixels: IntArray, color: Int) {

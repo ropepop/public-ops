@@ -282,17 +282,33 @@ public final class TicketVisualDateGlyphRecognizer {
 
   /** Testable glyph entry point used by synthetic visual fixtures. */
   static char recognizeGlyph(boolean[] dark, int width, int height) {
+    return recognizeGlyph(dark, width, height, true);
+  }
+
+  /** Test-only view of the unchanged rendered/fixed template confidence gate. */
+  static char recognizeGlyphWithoutTopologyForTest(boolean[] dark, int width, int height) {
+    return recognizeGlyph(dark, width, height, false);
+  }
+
+  /** Test-only entry point for fail-closed zero topology fixtures. */
+  static boolean looksLikeTopologyZeroForTest(boolean[] dark, int width, int height) {
+    return looksLikeTopologyZero(dark, width, height);
+  }
+
+  private static char recognizeGlyph(boolean[] dark, int width, int height, boolean allowTopology) {
     if (dark == null || width <= 0 || height <= 0 || dark.length != width * height) return '?';
     char runtimeMatch = recognizeRenderedGlyph(dark, width, height);
     if (runtimeMatch != '?') return runtimeMatch;
     char best = '?';
     double bestError = Double.MAX_VALUE;
     double runnerUpError = Double.MAX_VALUE;
+    double zeroError = Double.MAX_VALUE;
     for (Map.Entry<Character, List<String[]>> entry : DIGITS.entrySet()) {
       double error = entry.getValue().stream()
         .mapToDouble(template -> templateError(dark, width, height, template))
         .min()
         .orElse(Double.MAX_VALUE);
+      if (entry.getKey() == '0') zeroError = error;
       if (error < bestError) {
         runnerUpError = bestError;
         bestError = error;
@@ -301,7 +317,408 @@ public final class TicketVisualDateGlyphRecognizer {
         runnerUpError = error;
       }
     }
-    return bestError <= 0.34 && runnerUpError - bestError >= 0.06 ? best : '?';
+    if (bestError > 0.34) return '?';
+    if (runnerUpError - bestError >= 0.06) return best;
+    if (!allowTopology) return '?';
+    // The exact Android bilinear probe can leave a zero and a nine within two normalized pixels.
+    // A zero may be recovered only when its bounded template score is itself within the existing
+    // ambiguity margin of the best digit and the full-resolution component retains balanced side
+    // strokes with no middle crossbar. This distinguishes the current phase-shifted zero from the
+    // same font's nine without reducing the general template margin.
+    if (zeroError <= 0.34 && zeroError - bestError <= 0.06 &&
+      looksLikeTopologyZero(dark, width, height)
+    ) return '0';
+    // Bilinear reduction can soften the current thin-font eight enough that its bitmap-template
+    // margin becomes inconclusive even though its two closed counters remain exact. Topology may
+    // only corroborate the same bounded best template candidate; it never invents a digit from
+    // unrelated letter-like components after an unrestricted rejection.
+    if (best == '8' && looksLikeTopologyEight(dark, width, height)) return '8';
+    return best == '9' && looksLikeTopologyNine(dark, width, height) ? '9' : '?';
+  }
+
+  private static boolean looksLikeTopologyZero(boolean[] foreground, int width, int height) {
+    if (foreground == null || width < 5 || height < 7 ||
+      foreground.length != width * height ||
+      width * 100 < height * 45 || width * 100 > height * 140
+    ) return false;
+    if (!hasSingleCenteredEnclosedCounter(foreground, width, height)) return false;
+    int foregroundCount = 0;
+    int strongestTopRow = 0;
+    int strongestMiddleRow = 0;
+    int strongestBottomRow = 0;
+    int middleLeftInk = 0;
+    int middleRightInk = 0;
+    int lowerLeftInk = 0;
+    int lowerRightInk = 0;
+    for (int y = 0; y < height; y++) {
+      int rowCount = 0;
+      for (int x = 0; x < width; x++) {
+        if (!foreground[y * width + x]) continue;
+        foregroundCount += 1;
+        rowCount += 1;
+        if (y >= height / 3 && y <= height * 2 / 3) {
+          if (x < width / 2) middleLeftInk += 1;
+          else middleRightInk += 1;
+        }
+        if (y >= height * 2 / 3) {
+          if (x < width / 2) lowerLeftInk += 1;
+          else lowerRightInk += 1;
+        }
+      }
+      if (y < Math.max(1, height / 3)) strongestTopRow = Math.max(strongestTopRow, rowCount);
+      if (y >= height / 3 && y <= height * 2 / 3) {
+        strongestMiddleRow = Math.max(strongestMiddleRow, rowCount);
+      }
+      if (y >= height * 2 / 3) strongestBottomRow = Math.max(strongestBottomRow, rowCount);
+    }
+    int area = width * height;
+    return foregroundCount * 100 >= area * 25 && foregroundCount * 100 <= area * 65 &&
+      strongestTopRow * 100 >= width * 35 && strongestBottomRow * 100 >= width * 35 &&
+      strongestMiddleRow * 100 <= width * 60 &&
+      middleLeftInk >= 2 && middleRightInk >= 2 &&
+      lowerLeftInk >= 2 && lowerRightInk >= 2 &&
+      lowerLeftInk <= lowerRightInk * 2 && lowerRightInk <= lowerLeftInk * 2;
+  }
+
+  private static boolean hasSingleCenteredEnclosedCounter(
+    boolean[] foreground,
+    int width,
+    int height
+  ) {
+    if (foreground == null || width < 3 || height < 5 ||
+      foreground.length != width * height
+    ) return false;
+    int counterCenterY = singleEnclosedCounterCenterY(foreground, width, height);
+    return counterCenterY >= 0 && counterCenterY * 100 >= height * 25 &&
+      counterCenterY * 100 <= height * 75;
+  }
+
+  /**
+   * Returns the vertical center of one adequately sized, four-connected enclosed background
+   * counter. Any open outline, tiny enclosed speck, or second counter fails closed.
+   */
+  private static int singleEnclosedCounterCenterY(boolean[] foreground, int width, int height) {
+    int area = width * height;
+    boolean[] exterior = new boolean[area];
+    int[] queue = new int[area];
+    int head = 0;
+    int tail = 0;
+    for (int y = 0; y < height; y++) {
+      for (int x = 0; x < width; x++) {
+        if (x != 0 && x != width - 1 && y != 0 && y != height - 1) continue;
+        int index = y * width + x;
+        if (!foreground[index] && !exterior[index]) {
+          exterior[index] = true;
+          queue[tail++] = index;
+        }
+      }
+    }
+    while (head < tail) {
+      int current = queue[head++];
+      int x = current % width;
+      int y = current / width;
+      int[] neighbors = {
+        x > 0 ? current - 1 : -1,
+        x + 1 < width ? current + 1 : -1,
+        y > 0 ? current - width : -1,
+        y + 1 < height ? current + width : -1,
+      };
+      for (int neighbor : neighbors) {
+        if (neighbor >= 0 && !foreground[neighbor] && !exterior[neighbor]) {
+          exterior[neighbor] = true;
+          queue[tail++] = neighbor;
+        }
+      }
+    }
+
+    boolean[] visited = new boolean[area];
+    int counterCount = 0;
+    int counterCenterY = -1;
+    int minimumCounterArea = Math.max(4, area / 40);
+    for (int start = 0; start < area; start++) {
+      if (foreground[start] || exterior[start] || visited[start]) continue;
+      head = 0;
+      tail = 0;
+      queue[tail++] = start;
+      visited[start] = true;
+      int count = 0;
+      int left = width;
+      int right = -1;
+      int top = height;
+      int bottom = -1;
+      int yTotal = 0;
+      while (head < tail) {
+        int current = queue[head++];
+        int x = current % width;
+        int y = current / width;
+        count += 1;
+        yTotal += y;
+        left = Math.min(left, x);
+        right = Math.max(right, x);
+        top = Math.min(top, y);
+        bottom = Math.max(bottom, y);
+        int[] neighbors = {
+          x > 0 ? current - 1 : -1,
+          x + 1 < width ? current + 1 : -1,
+          y > 0 ? current - width : -1,
+          y + 1 < height ? current + width : -1,
+        };
+        for (int neighbor : neighbors) {
+          if (neighbor >= 0 && !foreground[neighbor] && !exterior[neighbor] &&
+            !visited[neighbor]
+          ) {
+            visited[neighbor] = true;
+            queue[tail++] = neighbor;
+          }
+        }
+      }
+      int counterWidth = right - left + 1;
+      int counterHeight = bottom - top + 1;
+      if (count < minimumCounterArea || counterWidth < Math.max(2, (width + 3) / 4) ||
+        counterHeight < Math.max(3, (height + 3) / 4)
+      ) return -1;
+      counterCount += 1;
+      if (counterCount > 1) return -1;
+      counterCenterY = yTotal / Math.max(1, count);
+    }
+    return counterCount == 1 ? counterCenterY : -1;
+  }
+
+  private static boolean looksLikeTopologyEight(boolean[] foreground, int width, int height) {
+    if (foreground == null || width < 5 || height < 7 ||
+      foreground.length != width * height ||
+      width * 100 < height * 45 || width * 100 > height * 140
+    ) return false;
+    int foregroundCount = 0;
+    for (boolean value : foreground) if (value) foregroundCount += 1;
+    int area = width * height;
+    if (foregroundCount * 100 < area * 25 || foregroundCount * 100 > area * 75) return false;
+
+    int strongestWaistRow = 0;
+    int strongestTopRow = 0;
+    int strongestBottomRow = 0;
+    for (int y = 0; y < height; y++) {
+      int rowCount = 0;
+      for (int x = 0; x < width; x++) if (foreground[y * width + x]) rowCount += 1;
+      if (y >= height / 3 && y <= height * 2 / 3) {
+        strongestWaistRow = Math.max(strongestWaistRow, rowCount);
+      }
+      if (y < Math.max(1, height / 3)) strongestTopRow = Math.max(strongestTopRow, rowCount);
+      if (y >= height * 2 / 3) strongestBottomRow = Math.max(strongestBottomRow, rowCount);
+    }
+    if (strongestWaistRow * 100 < width * 55 ||
+      strongestTopRow * 100 < width * 45 ||
+      strongestBottomRow * 100 < width * 45
+    ) return false;
+
+    boolean[] exterior = new boolean[area];
+    int[] queue = new int[area];
+    int head = 0;
+    int tail = 0;
+    for (int y = 0; y < height; y++) {
+      for (int x = 0; x < width; x++) {
+        if (x != 0 && x != width - 1 && y != 0 && y != height - 1) continue;
+        int index = y * width + x;
+        if (!foreground[index] && !exterior[index]) {
+          exterior[index] = true;
+          queue[tail++] = index;
+        }
+      }
+    }
+    while (head < tail) {
+      int current = queue[head++];
+      int x = current % width;
+      int y = current / width;
+      int[] neighbors = {
+        x > 0 ? current - 1 : -1,
+        x + 1 < width ? current + 1 : -1,
+        y > 0 ? current - width : -1,
+        y + 1 < height ? current + width : -1,
+      };
+      for (int neighbor : neighbors) {
+        if (neighbor >= 0 && !foreground[neighbor] && !exterior[neighbor]) {
+          exterior[neighbor] = true;
+          queue[tail++] = neighbor;
+        }
+      }
+    }
+
+    boolean[] visitedHole = new boolean[area];
+    int[] holeCenters = new int[2];
+    int holeCount = 0;
+    int minimumHoleArea = Math.max(2, area / 40);
+    for (int start = 0; start < area; start++) {
+      if (foreground[start] || exterior[start] || visitedHole[start]) continue;
+      head = 0;
+      tail = 0;
+      queue[tail++] = start;
+      visitedHole[start] = true;
+      int count = 0;
+      int left = width;
+      int right = -1;
+      int top = height;
+      int bottom = -1;
+      int yTotal = 0;
+      while (head < tail) {
+        int current = queue[head++];
+        int x = current % width;
+        int y = current / width;
+        count += 1;
+        yTotal += y;
+        left = Math.min(left, x);
+        right = Math.max(right, x);
+        top = Math.min(top, y);
+        bottom = Math.max(bottom, y);
+        int[] neighbors = {
+          x > 0 ? current - 1 : -1,
+          x + 1 < width ? current + 1 : -1,
+          y > 0 ? current - width : -1,
+          y + 1 < height ? current + width : -1,
+        };
+        for (int neighbor : neighbors) {
+          if (neighbor >= 0 && !foreground[neighbor] && !exterior[neighbor] &&
+            !visitedHole[neighbor]
+          ) {
+            visitedHole[neighbor] = true;
+            queue[tail++] = neighbor;
+          }
+        }
+      }
+      int holeWidth = right - left + 1;
+      int holeHeight = bottom - top + 1;
+      if (count < minimumHoleArea || holeWidth < Math.max(1, width / 4) ||
+        holeHeight < Math.max(1, height / 7)
+      ) return false;
+      if (holeCount >= holeCenters.length) return false;
+      holeCenters[holeCount++] = yTotal / Math.max(1, count);
+    }
+    if (holeCount != 2) return false;
+    Arrays.sort(holeCenters);
+    return holeCenters[0] < height / 2 && holeCenters[1] >= height / 2 &&
+      holeCenters[1] - holeCenters[0] >= Math.max(2, height / 4);
+  }
+
+  private static boolean looksLikeTopologyNine(boolean[] foreground, int width, int height) {
+    if (foreground == null || width < 5 || height < 7 ||
+      foreground.length != width * height ||
+      width * 100 < height * 45 || width * 100 > height * 140
+    ) return false;
+    int area = width * height;
+    int foregroundCount = 0;
+    int strongestTopRow = 0;
+    int strongestMiddleRow = 0;
+    int upperLeftInk = 0;
+    int upperRightInk = 0;
+    int lowerLeftInk = 0;
+    int lowerRightInk = 0;
+    for (int y = 0; y < height; y++) {
+      int rowCount = 0;
+      for (int x = 0; x < width; x++) {
+        if (!foreground[y * width + x]) continue;
+        foregroundCount += 1;
+        rowCount += 1;
+        if (y < height * 2 / 3) {
+          if (x < width / 2) upperLeftInk += 1;
+          else upperRightInk += 1;
+        } else {
+          if (x < width / 2) lowerLeftInk += 1;
+          else lowerRightInk += 1;
+        }
+      }
+      if (y < Math.max(1, height / 3)) strongestTopRow = Math.max(strongestTopRow, rowCount);
+      if (y >= height / 3 && y <= height * 2 / 3) {
+        strongestMiddleRow = Math.max(strongestMiddleRow, rowCount);
+      }
+    }
+    if (foregroundCount * 100 < area * 25 || foregroundCount * 100 > area * 75 ||
+      strongestTopRow * 100 < width * 45 || strongestMiddleRow * 100 < width * 55 ||
+      upperLeftInk < 3 || upperRightInk < 3 ||
+      lowerRightInk < 3 || lowerRightInk < lowerLeftInk * 2
+    ) return false;
+
+    boolean[] exterior = new boolean[area];
+    boolean[] visitedHole = new boolean[area];
+    int[] queue = new int[area];
+    int head = 0;
+    int tail = 0;
+    for (int y = 0; y < height; y++) {
+      for (int x = 0; x < width; x++) {
+        if (x != 0 && x != width - 1 && y != 0 && y != height - 1) continue;
+        int index = y * width + x;
+        if (!foreground[index] && !exterior[index]) {
+          exterior[index] = true;
+          queue[tail++] = index;
+        }
+      }
+    }
+    while (head < tail) {
+      int current = queue[head++];
+      int x = current % width;
+      int y = current / width;
+      int[] neighbors = {
+        x > 0 ? current - 1 : -1,
+        x + 1 < width ? current + 1 : -1,
+        y > 0 ? current - width : -1,
+        y + 1 < height ? current + width : -1,
+      };
+      for (int neighbor : neighbors) {
+        if (neighbor >= 0 && !foreground[neighbor] && !exterior[neighbor]) {
+          exterior[neighbor] = true;
+          queue[tail++] = neighbor;
+        }
+      }
+    }
+
+    int holeCount = 0;
+    int holeCenterY = -1;
+    int minimumHoleArea = Math.max(2, area / 40);
+    for (int start = 0; start < area; start++) {
+      if (foreground[start] || exterior[start] || visitedHole[start]) continue;
+      head = 0;
+      tail = 0;
+      queue[tail++] = start;
+      visitedHole[start] = true;
+      int count = 0;
+      int left = width;
+      int right = -1;
+      int top = height;
+      int bottom = -1;
+      int yTotal = 0;
+      while (head < tail) {
+        int current = queue[head++];
+        int x = current % width;
+        int y = current / width;
+        count += 1;
+        yTotal += y;
+        left = Math.min(left, x);
+        right = Math.max(right, x);
+        top = Math.min(top, y);
+        bottom = Math.max(bottom, y);
+        int[] neighbors = {
+          x > 0 ? current - 1 : -1,
+          x + 1 < width ? current + 1 : -1,
+          y > 0 ? current - width : -1,
+          y + 1 < height ? current + width : -1,
+        };
+        for (int neighbor : neighbors) {
+          if (neighbor >= 0 && !foreground[neighbor] && !exterior[neighbor] &&
+            !visitedHole[neighbor]
+          ) {
+            visitedHole[neighbor] = true;
+            queue[tail++] = neighbor;
+          }
+        }
+      }
+      int holeWidth = right - left + 1;
+      int holeHeight = bottom - top + 1;
+      if (count < minimumHoleArea || holeWidth < Math.max(1, width / 4) ||
+        holeHeight < Math.max(1, height / 7)
+      ) return false;
+      holeCount += 1;
+      if (holeCount > 1) return false;
+      holeCenterY = yTotal / Math.max(1, count);
+    }
+    return holeCount == 1 && holeCenterY >= 0 && holeCenterY * 100 < height * 55;
   }
 
   private static char recognizeRenderedGlyph(boolean[] source, int width, int height) {
@@ -598,11 +1015,13 @@ public final class TicketVisualDateGlyphRecognizer {
     ));
     values.put('8', variants(
       rows(".###.", "##.##", "##.##", ".###.", "##.##", "##.##", ".###."),
-      rows(".###.", "#...#", "#...#", ".###.", "#...#", "#...#", ".###.")
+      rows(".###.", "#...#", "#...#", ".###.", "#...#", "#...#", ".###."),
+      rows("..##.", ".####", ".#..#", ".###.", ".#..#", ".#..#", ".####")
     ));
     values.put('9', variants(
       rows(".###.", "##.##", "##.##", ".####", "...##", "...##", ".###."),
-      rows(".###.", "#...#", "#...#", ".####", "....#", "....#", ".###.")
+      rows(".###.", "#...#", "#...#", ".####", "....#", "....#", ".###."),
+      rows(".##..", ".###.", "#...#", "#...#", ".####", "...#.", ".###.")
     ));
     return values;
   }

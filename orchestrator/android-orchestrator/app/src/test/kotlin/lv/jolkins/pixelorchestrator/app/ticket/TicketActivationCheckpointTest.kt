@@ -92,13 +92,33 @@ class TicketActivationCheckpointTest {
   fun storeKeepsOnlyOpaqueCheckpointAndClearsMatchingAction() {
     val backend = InMemoryTicketActivationCheckpointBackend()
     val store = TicketActivationCheckpointStore(backend)
-    val fresh = store.recordFreshTicketProven("command", "revision", "attempt")
-    val dispatching = store.recordActivationDispatching(fresh)
-    val proven = store.recordActivationProven(dispatching, "activation")
+    val fresh = requireNotNull(store.recordFreshTicketProven("command", "revision", "attempt"))
+    val dispatching = requireNotNull(store.recordActivationDispatching(fresh))
+    val proven = requireNotNull(store.recordActivationProven(dispatching, "activation"))
     assertEquals(proven, store.loadFor("command", "revision", "attempt"))
     assertNull(store.loadFor("other-command", "revision", "attempt"))
     assertFalse(store.clearIfMatches("command", "other-attempt"))
     assertTrue(store.clearIfMatches("command", "attempt"))
+    assertNull(store.load())
+  }
+
+  @Test
+  fun failedDurableCommitNeverAdmitsDispatchingCheckpoint() {
+    val backend = InMemoryTicketActivationCheckpointBackend(commitSucceeds = false)
+    val store = TicketActivationCheckpointStore(backend)
+    val fresh = checkpoint(TicketActivationCheckpointStage.FRESH_TICKET_PROVEN)
+
+    assertNull(store.recordActivationDispatching(fresh))
+    assertNull(store.load())
+  }
+
+  @Test
+  fun successfulCommitWithoutMatchingReadbackIsStillUnproved() {
+    val backend = InMemoryTicketActivationCheckpointBackend(persistCommittedValue = false)
+    val store = TicketActivationCheckpointStore(backend)
+    val fresh = checkpoint(TicketActivationCheckpointStage.FRESH_TICKET_PROVEN)
+
+    assertNull(store.recordActivationDispatching(fresh))
     assertNull(store.load())
   }
 
@@ -114,17 +134,22 @@ class TicketActivationCheckpointTest {
   )
 }
 
-private class InMemoryTicketActivationCheckpointBackend : TicketActivationCheckpointBackend {
+private class InMemoryTicketActivationCheckpointBackend(
+  private val commitSucceeds: Boolean = true,
+  private val persistCommittedValue: Boolean = true
+) : TicketActivationCheckpointBackend {
   private var value: TicketActivationCheckpoint? = null
 
   override fun load(): TicketActivationCheckpoint? = value
 
-  override fun save(checkpoint: TicketActivationCheckpoint) {
-    value = checkpoint
+  override fun save(checkpoint: TicketActivationCheckpoint): Boolean {
+    if (commitSucceeds && persistCommittedValue) value = checkpoint
+    return commitSucceeds
   }
 
-  override fun clear() {
-    value = null
+  override fun clear(): Boolean {
+    if (commitSucceeds) value = null
+    return commitSucceeds
   }
 }
 
@@ -135,8 +160,8 @@ class TicketSliderGestureContractTest {
       TicketViviGraphicBounds(left = 100, top = 400, right = 500, bottom = 500),
       durationMillis = 800L
     )
-    assertEquals(150, contract.startX)
-    assertEquals(450, contract.endX)
+    assertEquals(137, contract.startX)
+    assertEquals(463, contract.endX)
     assertEquals(800L, contract.durationMillis)
     assertTrue(contract.endX > contract.startX)
   }
@@ -146,9 +171,19 @@ class TicketSliderGestureContractTest {
     val contract = ticketSliderGestureContract(
       TicketViviGraphicBounds(left = 10, top = 20, right = 30, bottom = 80)
     )
-    assertEquals(40, contract.startX)
-    assertEquals(40, contract.endX)
+    assertEquals(32, contract.startX)
+    assertEquals(32, contract.endX)
     assertTrue(contract.durationMillis > 0L)
+  }
+
+  @Test
+  fun shortVisualBandKeepsTheMinimumSafeThumbCentreInset() {
+    val bounds = TicketViviGraphicBounds(left = 10, top = 20, right = 100, bottom = 40)
+
+    val contract = ticketSliderGestureContract(bounds)
+
+    assertEquals(22, contract.startX)
+    assertEquals(88, contract.endX)
   }
 
   @Test
@@ -165,9 +200,34 @@ class TicketSliderGestureContractTest {
 
     assertEquals(TicketViviGraphicBounds(left = 45, top = 1490, right = 1035, bottom = 1707), result)
     val contract = ticketSliderGestureContract(requireNotNull(result))
-    assertEquals(153, contract.startX)
-    assertEquals(927, contract.endX)
+    assertEquals(126, contract.startX)
+    assertEquals(954, contract.endX)
     assertEquals(1598, (result.top + result.bottom) / 2)
+  }
+
+  @Test
+  fun liveProvenSliderBandReachesBothThumbCentresSymmetrically() {
+    val bounds = TicketViviGraphicBounds(left = 4, top = 1496, right = 1032, bottom = 1712)
+
+    val contract = ticketSliderGestureContract(bounds)
+
+    assertEquals(85, contract.startX)
+    assertEquals(951, contract.endX)
+    assertEquals(contract.startX - bounds.left, bounds.right - contract.endX)
+    assertEquals(85, ticketSliderTargetX(bounds, -1))
+    assertEquals(518, ticketSliderTargetX(bounds, 5_000))
+    assertEquals(951, ticketSliderTargetX(bounds, 10_001))
+  }
+
+  @Test
+  fun oddHeightUsesDeterministicIntegerInsetAndKeepsSymmetricTravel() {
+    val bounds = TicketViviGraphicBounds(left = 20, top = 100, right = 520, bottom = 201)
+
+    val contract = ticketSliderGestureContract(bounds)
+
+    assertEquals(57, contract.startX)
+    assertEquals(483, contract.endX)
+    assertEquals(contract.startX - bounds.left, bounds.right - contract.endX)
   }
 
   @Test

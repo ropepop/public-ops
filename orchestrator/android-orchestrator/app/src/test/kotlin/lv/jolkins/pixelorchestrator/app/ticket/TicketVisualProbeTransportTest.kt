@@ -15,6 +15,26 @@ import kotlin.time.Duration
 
 class TicketVisualProbeTransportTest {
   @Test
+  fun parsesDedicatedActivatedDetailGeometryWithoutReplacingTheGenericCardBounds() = withEngine { engine ->
+    engine.ingestStderrLine(
+      "CONTROL_CODE_VISUAL result=ticket_list reason=ticket_action probe_id=80 " +
+        "method=ticket_action_visual_probe " +
+        "cards=opaque-card@8,40,184,120@10,95,182,112@154,72,181,92@1",
+      nowMillis = 4_100L
+    )
+
+    val card = engine.recentControlCodeVisualProbeAfter(80L, 4_000L)
+      ?.ticketActionObservation?.cards?.single()
+    assertEquals(TicketVisualProbeBounds(8, 40, 184, 120), card?.bounds)
+    assertEquals(TicketVisualProbeBounds(10, 95, 182, 112), card?.registrationBounds)
+    assertEquals(TicketVisualProbeBounds(154, 72, 181, 92), card?.activatedDetailBounds)
+    assertEquals(
+      card?.activatedDetailBounds,
+      card?.navigationBoundsFor(TicketVisualActionTarget.SHOW_RECENT_ACTIVATED)
+    )
+  }
+
+  @Test
   fun parsesTheExactUnactivatedDetailWireShapeUsedByTheHelper() = withEngine { engine ->
     engine.ingestStderrLine(
       "CONTROL_CODE_VISUAL result=unactivated_detail reason=ticket_action probe_id=81 " +

@@ -87,6 +87,191 @@ class TicketVisualDateGlyphRecognizerTest {
   }
 
   @Test
+  fun bilinearThinEightMatchesSanitizedCurrentTemplateBeforeTopology() {
+    val rows = listOf(
+      "...###..",
+      ".#######",
+      ".##...##",
+      ".##...##",
+      "..#####.",
+      ".##...##",
+      "##.....#",
+      ".##...##",
+      ".#######"
+    )
+    val glyph = glyph(rows)
+
+    assertEquals('8', TicketVisualDateGlyphRecognizer
+      .recognizeGlyphWithoutTopologyForTest(glyph, 8, rows.size))
+    assertEquals('8', TicketVisualDateGlyphRecognizer.recognizeGlyph(glyph, 8, rows.size))
+  }
+
+  @Test
+  fun bilinearThinNineMatchesSanitizedCurrentTemplateBeforeTopology() {
+    val phaseVariants = listOf(
+      listOf(
+        "..###...", ".######.", "##....##", "##....##", "##....##",
+        ".#######", "......##", ".....##.", "..####.."
+      ),
+      listOf(
+        "...##...", ".##..##.", "##....#.", "##....##", "##....##",
+        ".#######", "......#.", ".....##.", "..####.."
+      )
+    )
+
+    phaseVariants.forEach { rows ->
+      val candidate = glyph(rows)
+      assertEquals('9', TicketVisualDateGlyphRecognizer
+        .recognizeGlyphWithoutTopologyForTest(candidate, 8, rows.size))
+      assertEquals('9', TicketVisualDateGlyphRecognizer.recognizeGlyph(candidate, 8, rows.size))
+    }
+  }
+
+  @Test
+  fun androidBilinearZeroUsesBalancedSidesWithoutWeakeningTemplateMargin() {
+    val phaseVariants = listOf(
+      listOf(
+        "...##..", ".##..##", "##....#", "#.....#", "#.....#",
+        "#.....#", "#.....#", "##...##", ".#####."
+      ),
+      listOf(
+        "...##...", ".##..##.", ".#....##", "##....##", "##.....#",
+        "##.....#", ".#....##", ".#....##", "..#####."
+      )
+    )
+
+    phaseVariants.forEach { rows ->
+      val candidate = glyph(rows)
+      assertEquals('?', TicketVisualDateGlyphRecognizer.recognizeGlyphWithoutTopologyForTest(
+        candidate, rows.first().length, rows.size
+      ))
+      assertEquals('0', TicketVisualDateGlyphRecognizer.recognizeGlyph(
+        candidate, rows.first().length, rows.size
+      ))
+    }
+  }
+
+  @Test
+  fun zeroTopologyRejectsOpenZeroAndLetterLikeOutlines() {
+    val rejects = listOf(
+      // Current phase zero with a one-pixel opening through the top cap.
+      listOf(
+        "...#...", ".##..##", "##....#", "#.....#", "#.....#",
+        "#.....#", "#.....#", "##...##", ".#####."
+      ),
+      // H-like balanced sides: strong top/bottom rows are not a closed counter.
+      listOf(
+        "##...##", "##...##", "##...##", "#######", "##...##",
+        "##...##", "##...##", "##...##", "##...##"
+      ),
+      // C-like/open-zero outline with no closed right side.
+      listOf(
+        "..#####", ".##....", "##.....", "##.....", "##.....",
+        "##.....", "##.....", ".##....", "..#####"
+      )
+    )
+
+    rejects.forEachIndexed { index, rows ->
+      assertEquals(
+        "open zero impostor $index",
+        '?',
+        TicketVisualDateGlyphRecognizer.recognizeGlyph(
+          glyph(rows), rows.first().length, rows.size
+        )
+      )
+    }
+  }
+
+  @Test
+  fun zeroTopologyRejectsOpenOutlineWithTinyAntialiasPinhole() {
+    val rows = listOf(
+      "###.###.", ".##..##.", "##....##", "#..#...#", "#.#.#..#",
+      "#.#.#..#", "#..#...#", "#......#", ".######."
+    )
+
+    assertFalse(TicketVisualDateGlyphRecognizer.looksLikeTopologyZeroForTest(
+      glyph(rows), rows.first().length, rows.size
+    ))
+    assertEquals('?', TicketVisualDateGlyphRecognizer.recognizeGlyph(
+      glyph(rows), rows.first().length, rows.size
+    ))
+  }
+
+  @Test
+  fun zeroTopologyDoesNotCaptureTheCurrentSix() {
+    val rows = thinTemplates.getValue('6')
+    assertEquals('6', TicketVisualDateGlyphRecognizer.recognizeGlyph(
+      glyph(rows), rows.first().length, rows.size
+    ))
+  }
+
+  @Test
+  fun topologyDoesNotInventDigitsFromImpostorsOrDamagedCounters() {
+    val impostors = listOf(
+      // Two-counter letter shape whose best bounded decimal template is not an eight.
+      listOf(
+        "######..", "##....##", "##....##", "######..", "##....##",
+        "##....##", "##....##", "######..", "........"
+      ),
+      // Symmetric zero: one centred counter and no right-heavy tail.
+      listOf(
+        "..####..", ".##..##.", "##....##", "##....##", "##....##",
+        "##....##", "##....##", ".##..##.", "..####.."
+      ),
+      // Lower-counter six: the only counter is not in the upper half.
+      listOf(
+        "..####..", ".##.....", "##......", "######..", "##....##",
+        "##....##", "##....##", ".##..##.", "..####.."
+      ),
+      // Damaged eight with both counters opened by the same edge cut.
+      listOf(
+        "...###..", ".######.", ".##.....", ".##.....", "..#####.",
+        ".##.....", ".##.....", ".######.", "...###.."
+      ),
+      // Upper-loop shape with a left rather than right lower tail.
+      listOf(
+        "..####..", ".##..##.", "##....##", "##....##", ".######.",
+        ".##.....", ".##.....", ".##.....", "..####.."
+      )
+    )
+
+    impostors.forEachIndexed { index, rows ->
+      val recognized = TicketVisualDateGlyphRecognizer.recognizeGlyph(
+        glyph(rows), rows.first().length, rows.size
+      )
+      assertFalse("impostor $index recognized as $recognized", recognized == '8' || recognized == '9')
+    }
+  }
+
+  @Test
+  fun damagedEightInFullDateRowFailsClosed() {
+    val damaged = thinTemplates + ('8' to listOf(
+      "###..", "#....", "#....", "###..", "#....", "#....", "###.."
+    ))
+
+    assertTrue(TicketVisualDateGlyphRecognizer.recognize(
+      render("2408202622092026", brightGlyph = false, glyphs = damaged),
+      96,
+      7
+    ).isEmpty())
+  }
+
+  @Test
+  fun openZeroInFullDateRowFailsClosed() {
+    val closedZero = listOf(
+      "...##..", ".##..##", "##....#", "#.....#", "#.....#",
+      "#.....#", "#.....#", "##...##", ".#####."
+    )
+    val openZero = closedZero.toMutableList().also { it[0] = "...#..." }
+    val value = "2408202622092026"
+    val closed = renderMixedHeightDate(value, closedZero)
+    val open = renderMixedHeightDate(value, openZero)
+
+    assertEquals(1, TicketVisualDateGlyphRecognizer.recognize(closed, value.length * 10, 9).size)
+    assertTrue(TicketVisualDateGlyphRecognizer.recognize(open, value.length * 10, 9).isEmpty())
+  }
+
+  @Test
   fun opaqueAnchorUsesDurablePrivateSaltAndAtomicReplacement() {
     val source = String(Files.readAllBytes(Paths.get(
       "src/main/java/lv/jolkins/pixelorchestrator/app/ticket/TicketVisualDateGlyphRecognizer.java"
@@ -126,6 +311,31 @@ class TicketVisualDateGlyphRecognizerTest {
         }
       }
     }
+  }
+
+  private fun glyph(rows: List<String>): BooleanArray {
+    val width = rows.first().length
+    return BooleanArray(width * rows.size).also { result ->
+      rows.forEachIndexed { y, row ->
+        require(row.length == width)
+        row.forEachIndexed { x, value -> result[y * width + x] = value == '#' }
+      }
+    }
+  }
+
+  private fun renderMixedHeightDate(value: String, zeroRows: List<String>): IntArray {
+    val width = value.length * 10
+    val pixels = IntArray(width * 9) { 0xfff8f8f8.toInt() }
+    value.forEachIndexed { index, character ->
+      val rows = if (character == '0') zeroRows else thinTemplates.getValue(character)
+      val top = if (rows.size == 9) 0 else 1
+      rows.forEachIndexed { y, row ->
+        row.forEachIndexed { x, bit ->
+          if (bit == '#') pixels[(top + y) * width + index * 10 + x] = 0xff101010.toInt()
+        }
+      }
+    }
+    return pixels
   }
 
   private val templates = mapOf(

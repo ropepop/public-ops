@@ -2,7 +2,6 @@ package lv.jolkins.pixelorchestrator.app.ticket
 
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.core.content.edit
 
 /**
  * The only durable phone state for an admitted ticket activation.  It contains opaque command
@@ -83,8 +82,8 @@ internal fun ticketActivationRecoveryAction(
 
 internal interface TicketActivationCheckpointBackend {
   fun load(): TicketActivationCheckpoint?
-  fun save(checkpoint: TicketActivationCheckpoint)
-  fun clear()
+  fun save(checkpoint: TicketActivationCheckpoint): Boolean
+  fun clear(): Boolean
 }
 
 internal class TicketActivationCheckpointStore internal constructor(
@@ -115,7 +114,7 @@ internal class TicketActivationCheckpointStore internal constructor(
     commandId: String,
     interactionRevision: String,
     activationAttemptId: String
-  ): TicketActivationCheckpoint {
+  ): TicketActivationCheckpoint? {
     return save(
       TicketActivationCheckpoint(
         commandId = commandId.trim(),
@@ -126,14 +125,14 @@ internal class TicketActivationCheckpointStore internal constructor(
     )
   }
 
-  fun recordActivationDispatching(checkpoint: TicketActivationCheckpoint): TicketActivationCheckpoint {
+  fun recordActivationDispatching(checkpoint: TicketActivationCheckpoint): TicketActivationCheckpoint? {
     return save(checkpoint.copy(stage = TicketActivationCheckpointStage.ACTIVATION_DISPATCHING))
   }
 
   fun recordActivationProven(
     checkpoint: TicketActivationCheckpoint,
     activationRevision: String
-  ): TicketActivationCheckpoint {
+  ): TicketActivationCheckpoint? {
     return save(
       checkpoint.copy(
         activationRevision = activationRevision.trim(),
@@ -142,11 +141,11 @@ internal class TicketActivationCheckpointStore internal constructor(
     )
   }
 
-  fun recordActivationCommitted(checkpoint: TicketActivationCheckpoint): TicketActivationCheckpoint {
+  fun recordActivationCommitted(checkpoint: TicketActivationCheckpoint): TicketActivationCheckpoint? {
     return save(checkpoint.copy(stage = TicketActivationCheckpointStage.ACTIVATION_COMMITTED))
   }
 
-  fun recordNeedsAttention(checkpoint: TicketActivationCheckpoint): TicketActivationCheckpoint {
+  fun recordNeedsAttention(checkpoint: TicketActivationCheckpoint): TicketActivationCheckpoint? {
     return save(checkpoint.copy(stage = TicketActivationCheckpointStage.NEEDS_ATTENTION))
   }
 
@@ -155,16 +154,15 @@ internal class TicketActivationCheckpointStore internal constructor(
     if (current.commandId != commandId.trim() || current.activationAttemptId != activationAttemptId.trim()) {
       return false
     }
-    backend.clear()
-    return true
+    return backend.clear() && backend.load() == null
   }
 
-  private fun save(checkpoint: TicketActivationCheckpoint): TicketActivationCheckpoint {
+  private fun save(checkpoint: TicketActivationCheckpoint): TicketActivationCheckpoint? {
     require(checkpoint.commandId.isNotBlank()) { "activation checkpoint command id is required" }
     require(checkpoint.interactionRevision.isNotBlank()) { "activation checkpoint interaction revision is required" }
     require(checkpoint.activationAttemptId.isNotBlank()) { "activation checkpoint attempt id is required" }
-    backend.save(checkpoint)
-    return checkpoint
+    if (!backend.save(checkpoint)) return null
+    return checkpoint.takeIf { backend.load() == checkpoint }
   }
 
   private companion object {
@@ -194,19 +192,17 @@ private class SharedPreferencesTicketActivationCheckpointBackend(
     )
   }
 
-  override fun save(checkpoint: TicketActivationCheckpoint) {
-    preferences.edit(commit = true) {
-      putString(KEY_COMMAND_ID, checkpoint.commandId)
-      putString(KEY_INTERACTION_REVISION, checkpoint.interactionRevision)
-      putString(KEY_ATTEMPT_ID, checkpoint.activationAttemptId)
-      putString(KEY_ACTIVATION_REVISION, checkpoint.activationRevision)
-      putString(KEY_STAGE, checkpoint.stage.wireName)
-    }
+  override fun save(checkpoint: TicketActivationCheckpoint): Boolean {
+    return preferences.edit()
+      .putString(KEY_COMMAND_ID, checkpoint.commandId)
+      .putString(KEY_INTERACTION_REVISION, checkpoint.interactionRevision)
+      .putString(KEY_ATTEMPT_ID, checkpoint.activationAttemptId)
+      .putString(KEY_ACTIVATION_REVISION, checkpoint.activationRevision)
+      .putString(KEY_STAGE, checkpoint.stage.wireName)
+      .commit()
   }
 
-  override fun clear() {
-    preferences.edit(commit = true) { clear() }
-  }
+  override fun clear(): Boolean = preferences.edit().clear().commit()
 
   private companion object {
     const val KEY_COMMAND_ID = "command_id"

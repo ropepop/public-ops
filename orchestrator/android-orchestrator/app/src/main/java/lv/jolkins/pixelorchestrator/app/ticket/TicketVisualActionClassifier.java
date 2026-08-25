@@ -30,15 +30,33 @@ public final class TicketVisualActionClassifier {
     String wire() { return left + "," + top + "," + right + "," + bottom; }
   }
 
+  private static final class EmptySingleUseTicketsDetection {
+    final Bounds timeTabTarget;
+    final Bounds timeLabelGlyph;
+
+    EmptySingleUseTicketsDetection(Bounds timeTabTarget, Bounds timeLabelGlyph) {
+      this.timeTabTarget = timeTabTarget;
+      this.timeLabelGlyph = timeLabelGlyph;
+    }
+  }
+
   public static final class Card {
     public final Bounds bounds;
     public final Bounds registrationBounds;
+    public final Bounds activatedDetailBounds;
     public final String anchor;
     public final boolean latest;
 
-    Card(Bounds bounds, Bounds registrationBounds, String anchor, boolean latest) {
+    Card(
+      Bounds bounds,
+      Bounds registrationBounds,
+      Bounds activatedDetailBounds,
+      String anchor,
+      boolean latest
+    ) {
       this.bounds = bounds;
       this.registrationBounds = registrationBounds;
+      this.activatedDetailBounds = activatedDetailBounds;
       this.anchor = anchor;
       this.latest = latest;
     }
@@ -89,10 +107,24 @@ public final class TicketVisualActionClassifier {
           Card card = cards.get(index);
           value.append(card.anchor).append('@').append(card.bounds.wire()).append('@');
           value.append(card.registrationBounds == null ? "-" : card.registrationBounds.wire());
+          value.append('@');
+          value.append(card.activatedDetailBounds == null ? "-" : card.activatedDetailBounds.wire());
           value.append('@').append(card.latest ? '1' : '0');
         }
       }
       return value.toString();
+    }
+  }
+
+  private static final class ViviHomeDetection {
+    final Bounds ticketsTabBounds;
+    final String diagnostic;
+    final boolean strongShellFallback;
+
+    ViviHomeDetection(Bounds ticketsTabBounds, String diagnostic, boolean strongShellFallback) {
+      this.ticketsTabBounds = ticketsTabBounds;
+      this.diagnostic = diagnostic;
+      this.strongShellFallback = strongShellFallback;
     }
   }
 
@@ -161,8 +193,20 @@ public final class TicketVisualActionClassifier {
       return unknown();
     }
 
-    Bounds timeTicketsTab = detectEmptySingleUseTicketsTimeTabBounds(geometryPixels);
-    if (timeTicketsTab != null && slider.isEmpty() && !hasStrongDetailChrome &&
+    EmptySingleUseTicketsDetection emptySingleUseTickets =
+      detectEmptySingleUseTicketsTimeTab(geometryPixels);
+    Bounds timeTicketsTab = emptySingleUseTickets == null
+      ? null
+      : emptySingleUseTickets.timeTabTarget;
+    // The right Time-tickets label can resemble the compact detail X after the high-resolution
+    // header contrast pass. Suppress that conflict only when the candidate's centre stays inside
+    // the unpadded label glyph and no native sample phase proves a real X. A genuine X at the same
+    // location or elsewhere remains a blocker, as do popup, result, login, slider, and every shell
+    // conflict.
+    boolean closeIsAbsentOrTimeLabelAlias = back == null ||
+      isTimeTicketsLabelCloseAlias(pixels, back, emptySingleUseTickets);
+    if (timeTicketsTab != null && slider.isEmpty() && !hasTicketDetailBase &&
+      closeIsAbsentOrTimeLabelAlias &&
       !looksLikeLogin(geometryPixels) &&
       !ordinary.equals(TicketControlCodeVisualClassifier.CONTROL_POPUP) &&
       !ordinary.equals(TicketControlCodeVisualClassifier.GENERATED)
@@ -179,15 +223,21 @@ public final class TicketVisualActionClassifier {
       );
     }
 
-    Bounds homeTicketsTab = detectViviHomeTicketsTabBounds(geometryPixels);
-    if (homeTicketsTab != null) {
+    ViviHomeDetection home = detectViviHome(geometryPixels);
+    boolean homeFallbackBlocked = home.strongShellFallback && blocksViviHomeStrongShellFallback(
+      ordinary,
+      activated,
+      slider,
+      geometryPixels
+    );
+    if (home.ticketsTabBounds != null && !homeFallbackBlocked) {
       return new Result(
         "vivi_home",
         "",
         null,
         null,
         null,
-        homeTicketsTab,
+        home.ticketsTabBounds,
         new ArrayList<>()
       );
     }
@@ -281,8 +331,16 @@ public final class TicketVisualActionClassifier {
       TicketControlCodeVisualClassifier.SAMPLE_WIDTH,
       TicketControlCodeVisualClassifier.SAMPLE_HEIGHT
     );
+    ViviHomeDetection home = detectViviHome(geometryPixels);
+    String homeDiagnostic = home.strongShellFallback && blocksViviHomeStrongShellFallback(
+      TicketControlCodeVisualClassifier.classify(compact),
+      TicketControlCodeVisualClassifier.classifyForActivatedTicket(compact),
+      TicketControlCodeVisualClassifier.registrationSliderBounds(compact),
+      geometryPixels
+    ) ? "reject_strong_shell_blocked" : home.diagnostic;
     return TicketControlCodeVisualClassifier.registrationSliderDiagnostic(compact) +
-      "_date_probe_disabled_registration_bands_" + Math.min(yellowBands(geometryPixels).size(), 9);
+      "_date_probe_disabled_registration_bands_" + Math.min(yellowBands(geometryPixels).size(), 9) +
+      "_vivi_home_gate_" + homeDiagnostic;
   }
 
   private static int[] geometryPixels(int[] pixels) {
@@ -519,9 +577,16 @@ public final class TicketVisualActionClassifier {
         .filter(value -> value.top >= top && value.bottom <= bottom + 12)
         .min(Comparator.comparingInt(value -> Math.abs(value.top - (date.centerY + 20))))
         .orElse(null);
+      Bounds activatedDetail = detectActivatedDetailStatusBounds(
+        pixels,
+        date.centerY,
+        cardBounds,
+        registration
+      );
       cards.add(new Card(
         cardBounds,
         registration,
+        activatedDetail,
         date.anchor,
         false
       ));
@@ -547,11 +612,90 @@ public final class TicketVisualActionClassifier {
       cards.set(latestEligibleIndex, new Card(
         selected.bounds,
         selected.registrationBounds,
+        selected.activatedDetailBounds,
         selected.anchor,
         true
       ));
     }
     return cards;
+  }
+
+  /**
+   * Detects the compact orange confirmation marker inside the registered-status row.
+   *
+   * <p>The marker is intentionally separate from both the generic card body and the wide
+   * registration control below it. A unique compact component in the far-right quarter of the
+   * card authorizes a tap only inside that proved status target. Theme background colors are not
+   * authority, so the same geometry works for ViVi's light and dark ticket-list themes.</p>
+   */
+  private static Bounds detectActivatedDetailStatusBounds(
+    int[] pixels,
+    int dateCenterY,
+    Bounds cardBounds,
+    Bounds registrationBounds
+  ) {
+    int searchLeft = Math.max(cardBounds.left + (cardBounds.right - cardBounds.left) * 3 / 4, 120);
+    int searchRight = Math.max(searchLeft, cardBounds.right - 2);
+    int searchTop = Math.max(cardBounds.top + 2, dateCenterY + 1);
+    int searchBottom = Math.min(
+      cardBounds.bottom - 2,
+      registrationBounds == null ? dateCenterY + 26 : registrationBounds.top
+    );
+    if (searchRight - searchLeft < 6 || searchBottom - searchTop < 4) return null;
+
+    boolean[] visited = new boolean[SAMPLE_WIDTH * SAMPLE_HEIGHT];
+    int[] queue = new int[(searchRight - searchLeft) * (searchBottom - searchTop)];
+    Bounds candidate = null;
+    for (int y = searchTop; y < searchBottom; y++) {
+      for (int x = searchLeft; x < searchRight; x++) {
+        int start = y * SAMPLE_WIDTH + x;
+        if (visited[start] || !isRegistrationColor(pixels[start])) continue;
+        int head = 0;
+        int tail = 0;
+        int left = x;
+        int top = y;
+        int right = x + 1;
+        int bottom = y + 1;
+        queue[tail++] = start;
+        visited[start] = true;
+        while (head < tail) {
+          int current = queue[head++];
+          int currentX = current % SAMPLE_WIDTH;
+          int currentY = current / SAMPLE_WIDTH;
+          left = Math.min(left, currentX);
+          top = Math.min(top, currentY);
+          right = Math.max(right, currentX + 1);
+          bottom = Math.max(bottom, currentY + 1);
+          for (int offsetY = -1; offsetY <= 1; offsetY++) {
+            for (int offsetX = -1; offsetX <= 1; offsetX++) {
+              if (offsetX == 0 && offsetY == 0) continue;
+              int adjacentX = currentX + offsetX;
+              int adjacentY = currentY + offsetY;
+              if (adjacentX < searchLeft || adjacentX >= searchRight ||
+                adjacentY < searchTop || adjacentY >= searchBottom) continue;
+              int adjacent = adjacentY * SAMPLE_WIDTH + adjacentX;
+              if (visited[adjacent] || !isRegistrationColor(pixels[adjacent])) continue;
+              visited[adjacent] = true;
+              queue[tail++] = adjacent;
+            }
+          }
+        }
+        int width = right - left;
+        int height = bottom - top;
+        int area = width * height;
+        if (width < 5 || width > 28 || height < 4 || height > 22 || tail < 12 ||
+          tail * 100 < area * 20 || (left + right) / 2 < cardBounds.right - 44
+        ) continue;
+        if (candidate != null) return null;
+        candidate = new Bounds(
+          Math.max(cardBounds.left + 2, left - 4),
+          Math.max(searchTop, top - 3),
+          Math.min(cardBounds.right - 2, right + 4),
+          Math.min(searchBottom, bottom + 3)
+        );
+      }
+    }
+    return candidate;
   }
 
   private static List<Bounds> yellowBands(int[] pixels) {
@@ -589,11 +733,14 @@ public final class TicketVisualActionClassifier {
    *
    * <p>This is a bounded chrome/silhouette proof, not text recognition. It requires the left-only
    * selected underline, both tab-label silhouettes, the short wide empty-state silhouette, the
-   * full lower navigation separator, and the selected Tickets glyph. Any card/action color below
-   * the tabs, a selected Time tab, a selected Home tab, an overlay, or redesigned geometry fails
-   * closed. The returned bounds are centred on the proved unselected right-tab label.</p>
+   * lower navigation shell, and the selected Tickets glyph. The ordinary path proves the full
+   * lower separator. If source-to-probe sampling loses only that one-pixel divider, a narrow
+   * fallback additionally requires the neutral Home, Profile, and Menu glyphs with no competing
+   * selected glyph. Any card/action color below the tabs, a selected Time tab, a selected Home tab,
+   * an overlay, or redesigned geometry fails closed. The returned bounds are centred on the proved
+   * unselected right-tab label.</p>
    */
-  private static Bounds detectEmptySingleUseTicketsTimeTabBounds(int[] pixels) {
+  private static EmptySingleUseTicketsDetection detectEmptySingleUseTicketsTimeTab(int[] pixels) {
     if (pixels == null || pixels.length != SAMPLE_WIDTH * SAMPLE_HEIGHT) return null;
 
     int[] backgroundLuminances = new int[SAMPLE_WIDTH * 24];
@@ -741,11 +888,12 @@ public final class TicketVisualActionClassifier {
         separatorRow = y;
       }
     }
-    if (navigationSeparatorRows < 1 || navigationSeparatorRows > 4 || separatorRow < 0) {
+    if (navigationSeparatorRows > 4) {
       return null;
     }
 
-    int navigationTop = Math.max(262, separatorRow + 2);
+    boolean navigationSeparatorProved = navigationSeparatorRows >= 1 && separatorRow >= 0;
+    int navigationTop = navigationSeparatorProved ? Math.max(262, separatorRow + 2) : 262;
     int selectedTicketsPixels = 0;
     int selectedHomePixels = 0;
     int neutralHomePixels = 0;
@@ -770,25 +918,86 @@ public final class TicketVisualActionClassifier {
     ) {
       return null;
     }
+    if (!navigationSeparatorProved &&
+      !neutralProfileAndMenuRejection(pixels, background, navigationTop).isEmpty()
+    ) {
+      return null;
+    }
 
-    return new Bounds(
-      Math.max(100, timeLabelLeft - 4),
-      Math.max(18, timeLabelTop - 4),
-      Math.min(184, timeLabelRight + 4),
-      Math.min(34, timeLabelBottom + 4)
+    Bounds timeLabelGlyph = new Bounds(
+      timeLabelLeft,
+      timeLabelTop,
+      timeLabelRight,
+      timeLabelBottom
     );
+    return new EmptySingleUseTicketsDetection(
+      new Bounds(
+        Math.max(100, timeLabelLeft - 4),
+        Math.max(18, timeLabelTop - 4),
+        Math.min(184, timeLabelRight + 4),
+        Math.min(34, timeLabelBottom + 4)
+      ),
+      timeLabelGlyph
+    );
+  }
+
+  private static boolean isTimeTicketsLabelCloseAlias(
+    int[] originalPixels,
+    Bounds close,
+    EmptySingleUseTicketsDetection emptySingleUseTickets
+  ) {
+    if (originalPixels == null || originalPixels.length != PROBE_WIDTH * PROBE_HEIGHT ||
+      close == null || emptySingleUseTickets == null
+    ) return false;
+    Bounds timeLabel = emptySingleUseTickets.timeLabelGlyph;
+    int centerX = (close.left + close.right - 1) / 2;
+    int centerY = (close.top + close.bottom - 1) / 2;
+    if (centerX < timeLabel.left || centerX >= timeLabel.right ||
+      centerY < timeLabel.top || centerY >= timeLabel.bottom
+    ) return false;
+    // Header preservation chooses the strongest of each native 2x2 cell so subdued label strokes
+    // survive action-probe reduction. Separate strokes from adjacent letters can combine into a
+    // low-resolution X even though no X exists in the native frame. A real close glyph remains an
+    // X in at least one of the four native sample phases, so only the absence of every phase proof
+    // permits this narrowly located label alias.
+    return !hasNativeProbeDetailClose(originalPixels);
+  }
+
+  private static boolean hasNativeProbeDetailClose(int[] probe) {
+    if (probe == null || probe.length != PROBE_WIDTH * PROBE_HEIGHT) return false;
+    int[] phase = new int[SAMPLE_WIDTH * SAMPLE_HEIGHT];
+    for (int offsetY = 0; offsetY < 2; offsetY++) {
+      for (int offsetX = 0; offsetX < 2; offsetX++) {
+        for (int y = 0; y < SAMPLE_HEIGHT; y++) {
+          int sourceRow = Math.min(PROBE_HEIGHT - 1, y * 2 + offsetY) * PROBE_WIDTH;
+          int targetRow = y * SAMPLE_WIDTH;
+          for (int x = 0; x < SAMPLE_WIDTH; x++) {
+            phase[targetRow + x] = probe[
+              sourceRow + Math.min(PROBE_WIDTH - 1, x * 2 + offsetX)
+            ];
+          }
+        }
+        if (detectDetailCloseBounds(phase) != null) return true;
+      }
+    }
+    return false;
   }
 
   /**
    * Proves the current ViVi route-planning home and returns only the bottom Tickets-tab target.
    *
-   * <p>The proof is deliberately independent of text: it requires the wide route-search action,
-   * the full-width lower navigation separator, a selected orange home glyph, and a separate
-   * neutral ticket glyph in its expected tab. A ticket-selected bar, a partial redraw, or an
-   * arbitrary orange content band therefore cannot authorize this navigation tap.</p>
+   * <p>The proof is deliberately independent of text. Its ordinary path requires the full-width
+   * lower navigation separator, a selected orange Home glyph, and a separate neutral Tickets
+   * glyph. When source-to-probe scaling loses only that thin separator, the fallback additionally
+   * requires the wide route-search action plus the neutral Profile and Menu glyphs. A selected
+   * Tickets tab, partial redraw, overlay, or arbitrary orange content band therefore cannot
+   * authorize this navigation tap. The returned diagnostic is one bounded gate code with no
+   * pixels, text, coordinates, or ticket data.</p>
    */
-  private static Bounds detectViviHomeTicketsTabBounds(int[] pixels) {
-    if (pixels == null || pixels.length != SAMPLE_WIDTH * SAMPLE_HEIGHT) return null;
+  private static ViviHomeDetection detectViviHome(int[] pixels) {
+    if (pixels == null || pixels.length != SAMPLE_WIDTH * SAMPLE_HEIGHT) {
+      return rejectViviHome("invalid_probe");
+    }
 
     int wideRouteActionRows = 0;
     for (int y = 160; y <= 224; y++) {
@@ -796,7 +1005,7 @@ public final class TicketVisualActionClassifier {
         wideRouteActionRows += 1;
       }
     }
-    if (wideRouteActionRows < 6) return null;
+    boolean hasWideRouteAction = wideRouteActionRows >= 6;
 
     int[] bottomLuminances = new int[SAMPLE_WIDTH * 22];
     int bottomIndex = 0;
@@ -823,7 +1032,10 @@ public final class TicketVisualActionClassifier {
         separatorRow = y;
       }
     }
-    if (separatorRow < 0) return null;
+    boolean separatorProved = separatorRow >= 0;
+    if (!separatorProved && !hasWideRouteAction) {
+      return rejectViviHome("separator_unproved");
+    }
 
     int selectedHomePixels = 0;
     for (int y = 258; y < 283; y++) {
@@ -831,9 +1043,22 @@ public final class TicketVisualActionClassifier {
         if (isRegistrationColor(pixels[y * SAMPLE_WIDTH + x])) selectedHomePixels += 1;
       }
     }
-    if (selectedHomePixels < 12) return null;
+    // The current Pixel route root renders the selected Home control as a thin anti-aliased
+    // outline. After the shared source crop is bilinearly reduced to the 384x576 action probe and
+    // then bounded to 192x288, a live frame can retain only a few orange samples. Four are accepted
+    // only when the separator itself was lost and the independently proved wide route action plus
+    // all neutral peer-navigation glyphs survive. The ordinary strong-route and action-less paths
+    // keep their existing six- and twelve-sample thresholds respectively.
+    int minimumSelectedHomePixels = !separatorProved ? 4 : hasWideRouteAction ? 6 : 12;
+    if (selectedHomePixels < minimumSelectedHomePixels) {
+      return rejectViviHome(
+        !separatorProved
+          ? "selected_home_sparse_fallback"
+          : hasWideRouteAction ? "selected_home_sparse_route" : "selected_home_sparse_shell"
+      );
+    }
 
-    int ticketTop = Math.max(258, separatorRow + 2);
+    int ticketTop = separatorProved ? Math.max(258, separatorRow + 2) : 258;
     int selectedTicketPixels = 0;
     boolean[] neutralTicket = new boolean[SAMPLE_WIDTH * SAMPLE_HEIGHT];
     for (int y = ticketTop; y < 283; y++) {
@@ -847,7 +1072,7 @@ public final class TicketVisualActionClassifier {
         }
       }
     }
-    if (selectedTicketPixels > 6) return null;
+    if (selectedTicketPixels > 6) return rejectViviHome("selected_ticket_conflict");
 
     boolean[] visited = new boolean[neutralTicket.length];
     boolean[] ticketGlyph = new boolean[neutralTicket.length];
@@ -887,7 +1112,8 @@ public final class TicketVisualActionClassifier {
         }
       }
     }
-    if (ticketGlyphComponents < 1 || ticketGlyphComponents > 6) return null;
+    if (ticketGlyphComponents < 1) return rejectViviHome("ticket_components_missing");
+    if (ticketGlyphComponents > 6) return rejectViviHome("ticket_components_ambiguous");
 
     int glyphPixels = 0;
     int glyphLeft = 82;
@@ -908,17 +1134,21 @@ public final class TicketVisualActionClassifier {
         glyphColumns[x - 46] += 1;
       }
     }
-    if (glyphRight <= glyphLeft || glyphBottom <= glyphTop) return null;
+    if (glyphRight <= glyphLeft || glyphBottom <= glyphTop) {
+      return rejectViviHome("ticket_bounds_unproved");
+    }
     int glyphWidth = glyphRight - glyphLeft;
     int glyphHeight = glyphBottom - glyphTop;
     int glyphArea = glyphWidth * glyphHeight;
-    if (glyphPixels < 12 || glyphWidth < 14 || glyphWidth > 30 ||
-      glyphHeight < 5 || glyphHeight > 14 ||
-      glyphWidth * 100 < glyphHeight * 160 ||
-      glyphWidth * 100 > glyphHeight * 500 ||
-      glyphPixels * 100 < glyphArea * 8 ||
-      glyphPixels * 100 > glyphArea * 65
-    ) return null;
+    if (glyphPixels < 12) return rejectViviHome("ticket_pixels_sparse");
+    if (glyphWidth < 14) return rejectViviHome("ticket_width_narrow");
+    if (glyphWidth > 30) return rejectViviHome("ticket_width_wide");
+    if (glyphHeight < 5) return rejectViviHome("ticket_height_short");
+    if (glyphHeight > 14) return rejectViviHome("ticket_height_tall");
+    if (glyphWidth * 100 < glyphHeight * 160) return rejectViviHome("ticket_aspect_tall");
+    if (glyphWidth * 100 > glyphHeight * 500) return rejectViviHome("ticket_aspect_wide");
+    if (glyphPixels * 100 < glyphArea * 8) return rejectViviHome("ticket_density_sparse");
+    if (glyphPixels * 100 > glyphArea * 65) return rejectViviHome("ticket_density_dense");
 
     int activeRows = 0;
     int activeColumns = 0;
@@ -933,13 +1163,149 @@ public final class TicketVisualActionClassifier {
       if (x < firstThirdEnd) leftThirdInk += count;
       if (x >= lastThirdStart) rightThirdInk += count;
     }
-    if (activeRows < 5 || activeColumns < 4 ||
-      leftThirdInk < 3 || rightThirdInk < 3
-    ) return null;
+    if (activeRows < 5) return rejectViviHome("ticket_rows_sparse");
+    if (activeColumns < 4) return rejectViviHome("ticket_columns_sparse");
+    if (leftThirdInk < 3) return rejectViviHome("ticket_left_edge_sparse");
+    if (rightThirdInk < 3) return rejectViviHome("ticket_right_edge_sparse");
+
+    // Require the remaining two neutral navigation glyphs when either the wide action is absent
+    // or its thin separator was lost. One Home/Tickets-like pair is not sufficient authority for
+    // either compatibility path.
+    if (!hasWideRouteAction || !separatorProved) {
+      // A malformed Tickets shell can also show Home selected and all neutral peer glyphs. Its
+      // bounded tab underline remains visible near the top and must never be reinterpreted as the
+      // route root merely because the selected bottom icon changed during a partial redraw.
+      if (hasTicketTabUnderlineConflict(pixels)) {
+        return rejectViviHome("peer_tab_conflict");
+      }
+      String peerRejection = neutralProfileAndMenuRejection(
+        pixels,
+        navigationBackground,
+        ticketTop
+      );
+      if (!peerRejection.isEmpty()) return rejectViviHome(peerRejection);
+    }
 
     // Input uses the box centre. Returning the proved silhouette rather than the whole tab keeps
     // the mapped device tap centred on the live Tickets glyph (about x=405 on the current Pixel).
-    return new Bounds(glyphLeft, glyphTop, glyphRight, glyphBottom);
+    return new ViviHomeDetection(
+      new Bounds(glyphLeft, glyphTop, glyphRight, glyphBottom),
+      separatorProved ? "proved" : "proved_strong_shell_fallback",
+      !separatorProved
+    );
+  }
+
+  private static ViviHomeDetection rejectViviHome(String diagnostic) {
+    return new ViviHomeDetection(null, "reject_" + diagnostic, false);
+  }
+
+  /**
+   * Separates the thin, stable selected Tickets-tab underline from the current tall news banner.
+   * The banner crosses the same bounded rows but contains five or more fragmented orange rows with
+   * sharply different run lengths. Only a short consecutive band with stable width is a conflict.
+   */
+  private static boolean hasTicketTabUnderlineConflict(int[] pixels) {
+    int qualifyingRows = 0;
+    int firstRow = -1;
+    int lastRow = -1;
+    int minimumRun = Integer.MAX_VALUE;
+    int maximumRun = 0;
+    for (int y = 33; y <= 40; y++) {
+      int run = longestRegistrationRun(pixels, y);
+      if (run < 10 || run > 112) continue;
+      if (firstRow < 0) firstRow = y;
+      lastRow = y;
+      qualifyingRows += 1;
+      minimumRun = Math.min(minimumRun, run);
+      maximumRun = Math.max(maximumRun, run);
+    }
+    return qualifyingRows >= 1 && qualifyingRows <= 4 &&
+      lastRow - firstRow + 1 == qualifyingRows &&
+      maximumRun - minimumRun <= 12;
+  }
+
+  private static boolean blocksViviHomeStrongShellFallback(
+    String ordinary,
+    String activated,
+    String slider,
+    int[] geometryPixels
+  ) {
+    return !slider.isEmpty() ||
+      activated.equals(TicketControlCodeVisualClassifier.RAW_TICKET) ||
+      ordinary.equals(TicketControlCodeVisualClassifier.CONTROL_POPUP) ||
+      ordinary.equals(TicketControlCodeVisualClassifier.GENERATED) ||
+      looksLikeLogin(geometryPixels);
+  }
+
+  private static String neutralProfileAndMenuRejection(
+    int[] pixels,
+    int navigationBackground,
+    int navigationTop
+  ) {
+    int profilePixels = 0;
+    int profileLeft = 140;
+    int profileTop = 283;
+    int profileRight = -1;
+    int profileBottom = -1;
+    int selectedOtherPixels = 0;
+    for (int y = navigationTop; y < 283; y++) {
+      for (int x = 106; x < 140; x++) {
+        int pixel = pixels[y * SAMPLE_WIDTH + x];
+        if (isRegistrationColor(pixel)) selectedOtherPixels += 1;
+        if (isNeutralNavigationInk(pixel, navigationBackground)) {
+          profilePixels += 1;
+          profileLeft = Math.min(profileLeft, x);
+          profileTop = Math.min(profileTop, y);
+          profileRight = Math.max(profileRight, x + 1);
+          profileBottom = Math.max(profileBottom, y + 1);
+        }
+      }
+      for (int x = 152; x < 186; x++) {
+        if (isRegistrationColor(pixels[y * SAMPLE_WIDTH + x])) selectedOtherPixels += 1;
+      }
+    }
+    if (selectedOtherPixels > 6 || profileRight <= profileLeft || profileBottom <= profileTop) {
+      return selectedOtherPixels > 6 ? "peer_selected_conflict" : "peer_profile_missing";
+    }
+    int profileWidth = profileRight - profileLeft;
+    int profileHeight = profileBottom - profileTop;
+    if (profilePixels < 10 || profilePixels > 180 ||
+      profileWidth < 7 || profileWidth > 24 ||
+      profileHeight < 7 || profileHeight > 22
+    ) {
+      return "peer_profile_shape";
+    }
+
+    int menuRows = 0;
+    int menuPixels = 0;
+    int menuLeft = 186;
+    int menuRight = -1;
+    for (int y = navigationTop; y < 283; y++) {
+      int run = 0;
+      int longestRun = 0;
+      for (int x = 152; x < 186; x++) {
+        if (isNeutralNavigationInk(pixels[y * SAMPLE_WIDTH + x], navigationBackground)) {
+          run += 1;
+          longestRun = Math.max(longestRun, run);
+          menuPixels += 1;
+          menuLeft = Math.min(menuLeft, x);
+          menuRight = Math.max(menuRight, x + 1);
+        } else {
+          run = 0;
+        }
+      }
+      if (longestRun >= 10) menuRows += 1;
+    }
+    if (menuRows < 2 || menuRows > 8) return "peer_menu_rows";
+    if (menuPixels < 20) return "peer_menu_pixels";
+    if (menuRight <= menuLeft) return "peer_menu_missing";
+    if (menuRight - menuLeft < 10 || menuRight - menuLeft > 30) return "peer_menu_width";
+    return "";
+  }
+
+  private static boolean isNeutralNavigationInk(int pixel, int navigationBackground) {
+    return saturation(pixel) <= 64 &&
+      Math.abs(luminance(pixel) - navigationBackground) >= 28;
   }
 
   /**

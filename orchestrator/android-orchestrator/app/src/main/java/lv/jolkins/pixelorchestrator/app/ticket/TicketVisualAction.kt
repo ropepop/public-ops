@@ -4,6 +4,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
+import java.time.Instant
 
 internal enum class TicketVisualActionTarget(val wireName: String, val activatesTicket: Boolean = false) {
   OPEN_LATEST_UNACTIVATED("open_latest_unactivated"),
@@ -35,8 +36,15 @@ internal data class TicketVisualActionRequest(
   val reason: String,
   val attemptId: String,
   val expectedInteractionRevision: String,
-  val scheduleId: String
-)
+  val scheduleId: String,
+  /** Opaque Spacetime policy revision that admitted a context-switch command. */
+  val policyRevision: String,
+  /** Spacetime-owned business deadline. Pixel echoes it but never derives a local window. */
+  val switchExpiresAt: String
+) {
+  val hasSpacetimeSwitchAuthority: Boolean
+    get() = policyRevision.isNotBlank() && switchExpiresAt.isNotBlank()
+}
 
 internal data class TicketVisualActionSnapshot(
   val actionId: String = "",
@@ -70,21 +78,11 @@ internal data class TicketSliderRegionV3(
 
 internal data class TicketVisualSwitchAnchors(
   val recentActivatedAnchor: String = "",
-  val recentActivatedAtMillis: Long = 0L,
-  val latestUnactivatedAnchor: String = "",
-  val latestUnactivatedAtMillis: Long = 0L
+  val latestUnactivatedAnchor: String = ""
 ) {
-  fun switchAvailable(nowMillis: Long, windowMillis: Long): Boolean =
-    recentActivatedAnchor.isNotBlank() &&
-      latestUnactivatedAnchor.isNotBlank() &&
-      latestUnactivatedAtMillis > recentActivatedAtMillis &&
-      nowMillis - recentActivatedAtMillis in 0..windowMillis
-
-  fun expiresAtMillis(windowMillis: Long): Long = if (recentActivatedAtMillis > 0L) {
-    recentActivatedAtMillis + windowMillis
-  } else {
-    0L
-  }
+  /** Visual readiness only. Spacetime remains the sole switch policy and expiry authority. */
+  val visuallyReady: Boolean
+    get() = recentActivatedAnchor.isNotBlank() && latestUnactivatedAnchor.isNotBlank()
 }
 
 internal data class TicketVisualActionJournalState(
@@ -108,8 +106,6 @@ internal data class TicketVisualActionJournalState(
   val activationAttemptId: String = "",
   val completedAt: String = "",
   val terminalOk: Boolean = false,
-  val switchAvailable: Boolean = false,
-  val switchExpiresAt: String = "",
   /** Privacy-safe encoded-frame geometry retained until both terminal reducers are acknowledged. */
   val sliderLeftBasisPoints: Int = -1,
   val sliderTopBasisPoints: Int = -1,
@@ -123,6 +119,33 @@ internal data class TicketVisualActionJournalState(
     get() = actionId.isNotBlank() && phase == "terminal" && terminalStatus.isNotBlank()
 }
 
+internal fun ticketVisualActionJournalWriteProved(
+  value: TicketVisualActionJournalState,
+  commit: () -> Boolean,
+  readBack: () -> TicketVisualActionJournalState
+): Boolean {
+  if (!commit()) return false
+  return readBack() == value
+}
+
+/**
+ * A retained success is acknowledgement-only replay of an already proved terminal view. Keep
+ * passive prove_current compatible with every sanitized view, but never let an older navigation
+ * journal reintroduce list-only success after the target's terminal contract becomes stricter.
+ */
+internal fun ticketVisualTerminalViewCompatible(
+  target: TicketVisualActionTarget,
+  view: TicketVisualActionView
+): Boolean = when (target) {
+  TicketVisualActionTarget.OPEN_LATEST_UNACTIVATED,
+  TicketVisualActionTarget.RETURN_TO_LATEST_UNACTIVATED,
+  TicketVisualActionTarget.REDETECT_LATEST -> view == TicketVisualActionView.LATEST_UNACTIVATED
+  TicketVisualActionTarget.OPEN_LATEST_AND_REGISTER,
+  TicketVisualActionTarget.REGISTER_CURRENT -> view == TicketVisualActionView.ACTIVATED_CURRENT
+  TicketVisualActionTarget.SHOW_RECENT_ACTIVATED -> view == TicketVisualActionView.RECENT_ACTIVATED
+  TicketVisualActionTarget.PROVE_CURRENT -> true
+}
+
 internal fun retainedTicketVisualTerminalSnapshot(
   journal: TicketVisualActionJournalState,
   request: TicketVisualActionRequest,
@@ -134,36 +157,46 @@ internal fun retainedTicketVisualTerminalSnapshot(
   ) return null
   val successfulWatermarkValid = !journal.terminalOk ||
     journal.streamEpoch > 0L && journal.frameSequence > 0L
+  val retainedView = TicketVisualActionView.entries.firstOrNull {
+    it.wireName == journal.terminalView
+  } ?: TicketVisualActionView.UNKNOWN
+  // Failure journals are already terminal safety decisions and must be replayed unchanged. Only a
+  // retained success needs the target/view compatibility gate.
+  val successfulViewValid = !journal.terminalOk ||
+    ticketVisualTerminalViewCompatible(request.target, retainedView)
+  val retainedTerminalValid = successfulWatermarkValid && successfulViewValid
   return TicketVisualActionSnapshot(
     actionId = journal.actionId,
     target = journal.target,
-    status = if (successfulWatermarkValid) journal.terminalStatus else "needs_attention",
-    phase = if (journal.terminalOk && successfulWatermarkValid) {
+    status = if (retainedTerminalValid) journal.terminalStatus else "needs_attention",
+    phase = if (journal.terminalOk && retainedTerminalValid) {
       "complete"
-    } else if (successfulWatermarkValid) {
+    } else if (retainedTerminalValid) {
       journal.terminalStatus
     } else {
       "needs_attention"
     },
-    currentView = TicketVisualActionView.entries.firstOrNull {
-      it.wireName == journal.terminalView
-    } ?: TicketVisualActionView.UNKNOWN,
+    currentView = retainedView,
     streamEpoch = journal.streamEpoch.takeIf { it > 0L } ?: streamEpoch,
     frameSequence = journal.frameSequence.takeIf { it > 0L } ?: frameSequence,
-    switchAvailable = successfulWatermarkValid && journal.switchAvailable,
-    switchExpiresAt = if (successfulWatermarkValid) journal.switchExpiresAt else "",
-    reason = if (successfulWatermarkValid) {
-      journal.terminalReason
+    switchAvailable = retainedTerminalValid && request.hasSpacetimeSwitchAuthority,
+    switchExpiresAt = if (retainedTerminalValid && request.hasSpacetimeSwitchAuthority) {
+      request.switchExpiresAt
     } else {
-      "ticket_action_frame_watermark_unproved"
+      ""
+    },
+    reason = when {
+      !successfulWatermarkValid -> "ticket_action_frame_watermark_unproved"
+      !successfulViewValid -> "ticket_action_terminal_view_unproved"
+      else -> journal.terminalReason
     },
     completedAt = journal.completedAt,
     interactionRevision = journal.interactionRevision,
     activationRevision = journal.activationRevision,
     activationAttemptId = journal.activationAttemptId,
-    sliderRegion = journal.retainedSliderRegionOrNull(),
+    sliderRegion = journal.retainedSliderRegionOrNull().takeIf { retainedTerminalValid },
     terminal = true,
-    ok = journal.terminalOk && successfulWatermarkValid
+    ok = journal.terminalOk && retainedTerminalValid
   )
 }
 
@@ -172,7 +205,8 @@ private fun TicketVisualActionJournalState.retainedSliderRegionOrNull(): TicketS
     target !in setOf(
       TicketVisualActionTarget.PROVE_CURRENT.wireName,
       TicketVisualActionTarget.OPEN_LATEST_UNACTIVATED.wireName,
-      TicketVisualActionTarget.RETURN_TO_LATEST_UNACTIVATED.wireName
+      TicketVisualActionTarget.RETURN_TO_LATEST_UNACTIVATED.wireName,
+      TicketVisualActionTarget.REDETECT_LATEST.wireName
     ) || streamEpoch <= 0L || frameSequence <= 0L ||
     sliderLeftBasisPoints !in 0..10_000 || sliderTopBasisPoints !in 0..10_000 ||
     sliderRightBasisPoints !in 0..10_000 || sliderBottomBasisPoints !in 0..10_000 ||
@@ -257,9 +291,18 @@ internal fun parseTicketVisualActionRequest(payload: JsonObject): TicketVisualAc
   val target = TicketVisualActionTarget.fromWireName(payload.string("target")) ?: return null
   val attemptId = payload.string("attemptId").trim()
   val expectedRevision = payload.string("expectedInteractionRevision").trim()
+  val policyRevision = payload.string("policyRevision").trim()
+  val switchExpiresAt = payload.string("switchExpiresAt").trim()
   if (actionId.isBlank() || actionId.length > 128) return null
   if (target.activatesTicket && attemptId != actionId) return null
   if (target == TicketVisualActionTarget.REGISTER_CURRENT && expectedRevision.isBlank()) return null
+  val switchesView = target in setOf(
+    TicketVisualActionTarget.SHOW_RECENT_ACTIVATED,
+    TicketVisualActionTarget.RETURN_TO_LATEST_UNACTIVATED
+  )
+  if (switchesView && (policyRevision.isBlank() || switchExpiresAt.isBlank())) return null
+  if (policyRevision.length > 128 || switchExpiresAt.length > 64) return null
+  if (switchExpiresAt.isNotBlank() && runCatching { Instant.parse(switchExpiresAt) }.isFailure) return null
   return TicketVisualActionRequest(
     actionId = actionId,
     target = target,
@@ -267,7 +310,9 @@ internal fun parseTicketVisualActionRequest(payload: JsonObject): TicketVisualAc
     reason = payload.string("reason").take(160),
     attemptId = attemptId,
     expectedInteractionRevision = expectedRevision.take(128),
-    scheduleId = payload.string("scheduleId").take(128)
+    scheduleId = payload.string("scheduleId").take(128),
+    policyRevision = policyRevision,
+    switchExpiresAt = switchExpiresAt
   )
 }
 
@@ -290,15 +335,17 @@ internal data class TicketVisualCardAnchor(
   val anchor: String,
   val bounds: TicketVisualProbeBounds,
   val registrationBounds: TicketVisualProbeBounds? = null,
+  /** Registered-status strip that opens the already-activated Aztec detail. */
+  val activatedDetailBounds: TicketVisualProbeBounds? = null,
   val latest: Boolean = false
 ) {
   fun navigationBoundsFor(target: TicketVisualActionTarget): TicketVisualProbeBounds? = when (target) {
     TicketVisualActionTarget.OPEN_LATEST_UNACTIVATED,
     TicketVisualActionTarget.OPEN_LATEST_AND_REGISTER,
-    TicketVisualActionTarget.RETURN_TO_LATEST_UNACTIVATED -> registrationBounds
-    TicketVisualActionTarget.SHOW_RECENT_ACTIVATED -> bounds
+    TicketVisualActionTarget.RETURN_TO_LATEST_UNACTIVATED,
+    TicketVisualActionTarget.REDETECT_LATEST -> registrationBounds
+    TicketVisualActionTarget.SHOW_RECENT_ACTIVATED -> activatedDetailBounds
     TicketVisualActionTarget.REGISTER_CURRENT,
-    TicketVisualActionTarget.REDETECT_LATEST,
     TicketVisualActionTarget.PROVE_CURRENT -> null
   }
 }
@@ -357,19 +404,41 @@ internal data class TicketVisualActionObservation(
     it.latest && it.registrationBounds != null
   }
 
+  fun uniqueActivatedDetailCard(): TicketVisualCardAnchor? = cards.singleOrNull {
+    it.activatedDetailBounds != null
+  }
+
+  fun activatedCardForRecentDetail(
+    anchors: TicketVisualSwitchAnchors
+  ): TicketVisualCardAnchor? {
+    cardFor(TicketVisualActionTarget.SHOW_RECENT_ACTIVATED, anchors)
+      ?.takeIf { it.activatedDetailBounds != null }
+      ?.let { return it }
+    // register_current can begin from prove_current without first visiting the list. That safe
+    // path retains a detail-only identity (d_...) rather than the card's date-derived identity.
+    // Current ViVi exposes the latest registration on a separate compact status target. Use only
+    // that one unique target, never the generic card body or the registration button, and let the
+    // caller require a fresh activated-detail proof after the tap.
+    if (!anchors.recentActivatedAnchor.startsWith("d_")) return null
+    return uniqueActivatedDetailCard()
+  }
+
+  /**
+   * Control-code recovery may encounter a ticket activated before Pixel began retaining visual
+   * anchors. Only that compatibility case may use one unambiguous registered-status target.
+   * A nonblank card anchor must still match exactly; a detail anchor retains the unique-target
+   * selection and is checked again against the reopened detail signature by the caller.
+   */
   fun activatedCardForControlCode(
     anchors: TicketVisualSwitchAnchors
   ): TicketVisualCardAnchor? {
-    cardFor(TicketVisualActionTarget.SHOW_RECENT_ACTIVATED, anchors)?.let { return it }
-    // register_current can begin from prove_current without first visiting the list. That safe
-    // path retains a detail-only identity (d_...) rather than the card's date-derived identity.
-    // Current ViVi exposes the latest registration on a separate button while the same card body
-    // opens the recently activated journey. Use only that one unique card body, never its button,
-    // and let the caller require a fresh activated-detail proof after the tap.
-    if (!anchors.recentActivatedAnchor.startsWith("d_") ||
-      anchors.recentActivatedAtMillis <= 0L
-    ) return null
-    return latestRegistrationCard()
+    val rememberedAnchor = anchors.recentActivatedAnchor
+    if (rememberedAnchor.isBlank()) return uniqueActivatedDetailCard()
+    cardFor(TicketVisualActionTarget.SHOW_RECENT_ACTIVATED, anchors)
+      ?.takeIf { it.activatedDetailBounds != null }
+      ?.let { return it }
+    if (!rememberedAnchor.startsWith("d_")) return null
+    return uniqueActivatedDetailCard()
   }
 }
 
@@ -395,41 +464,41 @@ internal fun ticketVisualObservationsAgree(
   return firstCards.zip(secondCards).all { (left, right) ->
     left.anchor == right.anchor && left.latest == right.latest &&
       boundsAgree(left.bounds, right.bounds, geometryTolerance) &&
-      boundsAgree(left.registrationBounds, right.registrationBounds, geometryTolerance)
+      boundsAgree(left.registrationBounds, right.registrationBounds, geometryTolerance) &&
+      boundsAgree(left.activatedDetailBounds, right.activatedDetailBounds, geometryTolerance)
   }
 }
 
 /**
- * Redetection never taps a card. It only needs two fresh list frames to agree on the complete
- * opaque card identity set and on one uniquely latest unused card. Geometry can still settle for
- * a few frames after closing a detail page, so requiring tap-grade bounds here would turn a
- * correct visual redetection into a false needs-attention result. Navigation actions continue to
- * use [ticketVisualObservationsAgree] and therefore retain strict geometry proof before a tap.
+ * Retains the last usable visual candidate while a single observation window is extended.
+ * UNKNOWN animation frames never erase a candidate unless the caller explicitly accepts UNKNOWN,
+ * and distinct probe ids plus the existing tap-grade agreement remain mandatory.
  */
-internal fun ticketVisualRedetectionObservationsAgree(
-  first: TicketVisualActionObservation,
-  second: TicketVisualActionObservation
-): Boolean {
-  if (first.state != TicketVisualPhoneState.TICKET_LIST ||
-    second.state != TicketVisualPhoneState.TICKET_LIST
-  ) return false
-  val firstLatest = first.latestRegistrationCard() ?: return false
-  val secondLatest = second.latestRegistrationCard() ?: return false
-  if (firstLatest.anchor != secondLatest.anchor) return false
+internal class TicketVisualObservationConsensus {
+  private var previous: TicketVisualActionObservation? = null
 
-  fun identitySet(observation: TicketVisualActionObservation): List<Triple<String, Boolean, Boolean>>? {
-    val identities = observation.cards.map { card ->
-      Triple(card.anchor, card.latest, card.registrationBounds != null)
-    }.sortedWith(compareBy<Triple<String, Boolean, Boolean>> { it.first }
-      .thenBy { it.second }
-      .thenBy { it.third })
-    if (identities.any { it.first.isBlank() } ||
-      identities.map { it.first }.distinct().size != identities.size
-    ) return null
-    return identities
+  fun reset() {
+    previous = null
   }
 
-  return identitySet(first) == identitySet(second)
+  fun offer(
+    current: TicketVisualActionObservation,
+    allowUnknown: Boolean = false
+  ): TicketVisualActionObservation? {
+    if (current.state == TicketVisualPhoneState.UNKNOWN && !allowUnknown) return null
+    val prior = previous
+    val agrees = prior != null && prior.probeId != current.probeId &&
+      ticketVisualObservationsAgree(prior, current)
+    if (!agrees) {
+      previous = current
+      return null
+    }
+    return if (current.currentAnchor.isBlank() && prior.currentAnchor.isNotBlank()) {
+      current.copy(currentAnchor = prior.currentAnchor)
+    } else {
+      current
+    }
+  }
 }
 
 private fun boundsAgree(
@@ -524,6 +593,42 @@ internal fun ticketVisualObservationAfterCardSelection(
 } else {
   observation
 }
+
+/**
+ * A registration started from prove_current has only the detail signature (d_...) as its recent
+ * activated identity. In that case the unique registered-status target proves which list control
+ * may be tapped, while the freshly reopened detail must retain and match that exact signature.
+ * Date-derived card identities keep the normal cross-view rebinding behavior.
+ */
+internal fun ticketVisualObservationAfterRecentActivatedSelection(
+  observation: TicketVisualActionObservation,
+  selectedCardAnchor: String,
+  recentActivatedAnchor: String
+): TicketVisualActionObservation = if (recentActivatedAnchor.startsWith("d_")) {
+  observation
+} else {
+  ticketVisualObservationAfterCardSelection(observation, selectedCardAnchor)
+}
+
+internal fun ticketVisualControlCodeActivatedDetailProved(
+  observation: TicketVisualActionObservation,
+  anchors: TicketVisualSwitchAnchors
+): Boolean {
+  if (observation.state != TicketVisualPhoneState.ACTIVATED_DETAIL ||
+    observation.currentAnchor.isBlank()
+  ) return false
+  val rememberedAnchor = anchors.recentActivatedAnchor
+  return !rememberedAnchor.startsWith("d_") || observation.currentAnchor == rememberedAnchor
+}
+
+/** A failed control-code lookup may return only to the exact detail it started from. */
+internal fun ticketVisualControlCodeUnactivatedDetailRestored(
+  initial: TicketVisualActionObservation,
+  restored: TicketVisualActionObservation
+): Boolean = initial.state == TicketVisualPhoneState.UNACTIVATED_DETAIL &&
+  restored.state == TicketVisualPhoneState.UNACTIVATED_DETAIL &&
+  initial.currentAnchor.isNotBlank() &&
+  restored.currentAnchor == initial.currentAnchor
 
 internal fun ticketVisualTerminalIntendedAnchor(
   prior: TicketVisualActionJournalState,

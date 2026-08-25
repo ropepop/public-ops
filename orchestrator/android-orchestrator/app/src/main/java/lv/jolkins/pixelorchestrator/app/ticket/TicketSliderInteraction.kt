@@ -2,6 +2,7 @@ package lv.jolkins.pixelorchestrator.app.ticket
 
 import java.nio.charset.StandardCharsets
 import java.util.UUID
+import kotlin.math.roundToInt
 
 /**
  * Current-only interaction state read from SpacetimeDB. Pointer history never
@@ -118,14 +119,26 @@ internal fun ticketSliderGestureContract(
   bounds: TicketViviGraphicBounds,
   durationMillis: Long = 800L
 ): TicketSliderGestureContract {
-  val thumbRadius = ((bounds.bottom - bounds.top) / 2).coerceAtLeast(12)
-  val startX = bounds.left + thumbRadius
-  val endX = (bounds.right - thumbRadius).coerceAtLeast(startX)
+  // The rooted visual band includes the thumb plus ViVi's vertical padding. Live proof showed
+  // that half the full band height inset both endpoints too far; three eighths reaches the
+  // thumb centres while retaining the same symmetric, visually bounded stroke.
+  val thumbCenterInset = (((bounds.bottom - bounds.top) * 3) / 8).coerceAtLeast(12)
+  val startX = bounds.left + thumbCenterInset
+  val endX = (bounds.right - thumbCenterInset).coerceAtLeast(startX)
   return TicketSliderGestureContract(
     startX = startX,
     endX = endX,
     durationMillis = durationMillis.coerceAtLeast(1L)
   )
+}
+
+/** Maps any retained progress input through the exact same endpoints as the one-shot stroke. */
+internal fun ticketSliderTargetX(bounds: TicketViviGraphicBounds, progress: Int): Int {
+  val contract = ticketSliderGestureContract(bounds)
+  return (
+    contract.startX +
+      ((contract.endX - contract.startX) * progress.coerceIn(0, 10_000) / 10_000f).roundToInt()
+    ).coerceIn(contract.startX, contract.endX)
 }
 
 /**

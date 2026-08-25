@@ -48,10 +48,10 @@ object TicketScreenConfig {
   // ScreenCapture exposes a one-pixel native display ring. Live encoded-frame proof requires
   // two additional source pixels on the left and one on the right/bottom so filtered 1080-to-720
   // sampling and 4:2:0 chroma cannot carry that saturated edge into the encoded outer pixels.
-  const val TICKET_MEDIA_LEFT_CROP_SOURCE_PIXELS = 3
+  const val TICKET_MEDIA_LEFT_CROP_SOURCE_PIXELS = 4
   const val TICKET_MEDIA_TOP_CROP_SOURCE_PIXELS = 200
-  const val TICKET_MEDIA_RIGHT_CROP_SOURCE_PIXELS = 2
-  const val TICKET_MEDIA_BOTTOM_CROP_SOURCE_PIXELS = 2
+  const val TICKET_MEDIA_RIGHT_CROP_SOURCE_PIXELS = 3
+  const val TICKET_MEDIA_BOTTOM_CROP_SOURCE_PIXELS = 3
   const val ROOT_CAPTURE_QUALITY_PROFILE = ROOT_HARDWARE_H264_QUALITY_PROFILE
 
   val localStorePackages = listOf(

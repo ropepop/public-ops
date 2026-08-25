@@ -913,17 +913,26 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
     } else {
       cardsWire.split(';').map { raw ->
         val parts = raw.split('@')
-        if (parts.size != 4 || parts[0].isBlank()) return null
+        if (parts.size !in 4..5 || parts[0].isBlank()) return null
         val bounds = parseVisualBounds(parts[1])?.toActionBounds() ?: return null
         val registration = parts[2].takeUnless { it == "-" }
           ?.let(::parseVisualBounds)
           ?.toActionBounds()
         if (parts[2] != "-" && registration == null) return null
+        val activatedDetail = if (parts.size == 5) {
+          parts[3].takeUnless { it == "-" }
+            ?.let(::parseVisualBounds)
+            ?.toActionBounds()
+        } else {
+          null
+        }
+        if (parts.size == 5 && parts[3] != "-" && activatedDetail == null) return null
         TicketVisualCardAnchor(
           anchor = parts[0].take(32),
           bounds = bounds,
           registrationBounds = registration,
-          latest = parts[3] == "1"
+          activatedDetailBounds = activatedDetail,
+          latest = parts.last() == "1"
         )
       }
     }

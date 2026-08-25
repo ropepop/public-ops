@@ -22,6 +22,14 @@ class TicketStreamServiceSourceTest {
   private val h264Main by lazy { source("ticket/TicketRootHardwareH264CaptureMain.java") }
   private val panelDarkLease by lazy { source("ticket/TicketActionPanelDarkLease.kt") }
   private val rootInput by lazy { source("ticket/TicketControlCodeRootInput.kt") }
+  private val visualAction by lazy { source("ticket/TicketVisualAction.kt") }
+  private val activationCheckpoint by lazy { source("ticket/TicketActivationCheckpoint.kt") }
+  private val secureCaptureBypassOwner by lazy {
+    source("ticket/TicketSecureWindowCaptureBypassOwner.kt")
+  }
+  private val fastOpenReadinessPolicy by lazy {
+    source("ticket/TicketFastOpenVisualReadinessPolicy.kt")
+  }
   private val viviEnforcer by lazy { source("ticket/TicketViviPageEnforcer.kt") }
   private val uiautomatorDump by lazy { source("ticket/TicketUiautomatorDump.kt") }
   private val viviStateMemory by lazy { source("ticket/TicketViviStateMemory.kt") }
@@ -66,9 +74,9 @@ class TicketStreamServiceSourceTest {
   @Test
   fun nativeEdgeCropIsSharedByEncodingMotionVisibilityAndVisualClassification() {
     listOf(
-      "TICKET_MEDIA_LEFT_CROP_SOURCE_PIXELS = 3",
-      "TICKET_MEDIA_RIGHT_CROP_SOURCE_PIXELS = 2",
-      "TICKET_MEDIA_BOTTOM_CROP_SOURCE_PIXELS = 2"
+      "TICKET_MEDIA_LEFT_CROP_SOURCE_PIXELS = 4",
+      "TICKET_MEDIA_RIGHT_CROP_SOURCE_PIXELS = 3",
+      "TICKET_MEDIA_BOTTOM_CROP_SOURCE_PIXELS = 3"
     ).forEach { assertTrue(config.contains(it)) }
     listOf(
       "--crop-left-source",
@@ -76,12 +84,13 @@ class TicketStreamServiceSourceTest {
       "--crop-right-source",
       "--crop-bottom-source"
     ).forEach { assertTrue(h264Engine.contains(it)) }
-    assertTrue(h264Main.contains("Rect sourceCrop = new Rect("))
+    assertTrue(h264Main.contains("Rect sourceCrop = sourceCropRect("))
     assertTrue(h264Main.contains("MotionSample sample = motionSampler.sample(source.bitmap, sourceCrop)"))
     assertTrue(h264Main.contains("visible = frameLooksVisible(source.bitmap, sourceCrop)"))
     assertTrue(h264Main.contains("classifyControlCodeVisualState(\n              source.bitmap,\n              sourceCrop,"))
     assertTrue(h264Main.contains("drawBitmap(inputSurface, source.bitmap, sourceCrop, destination, paint)"))
-    assertEquals(1, Regex("Rect sourceCrop = new Rect\\(").findAll(h264Main).count())
+    assertEquals(2, Regex("Rect sourceCrop = sourceCropRect\\(").findAll(h264Main).count())
+    assertEquals(1, Regex("return new Rect\\(").findAll(h264Main).count())
   }
 
   @Test
@@ -134,6 +143,25 @@ class TicketStreamServiceSourceTest {
     assertTrue(panelDarkLease.contains("physical_touch_at_mutation_boundary"))
     assertTrue(panelDarkLease.contains("/proc/\${'$'}owner_pid/stat"))
     assertTrue(panelDarkLease.contains("CLEANUP_STALE_HELPERS_SCRIPT"))
+  }
+
+  @Test
+  fun controlCodeOwnsTheRawPanelDarkLeaseBeforeKeyboardOrPhoneMutation() {
+    val request = body(
+      service,
+      "private suspend fun handleGenerateControlCode(",
+      "private suspend fun handleGenerateRigasSatiksmeMonthlyTicketQr"
+    )
+    val lane = request.substringAfter("controlCodePhoneMutationLane.withOwnership {")
+    assertTrue(lane.contains("TicketActionPanelDarkLease("))
+    assertTrue(lane.contains("panelDarkLease?.acquire()"))
+    assertTrue(lane.indexOf("panelDarkLease?.acquire()") <
+      lane.indexOf("RequestScopedKeyboardClampLease("))
+    assertTrue(lane.indexOf("panelDarkLease?.acquire()") <
+      lane.indexOf("ensureControlCodeRequestPreflight("))
+    assertTrue(request.contains("withContext(NonCancellable)"))
+    assertTrue(request.contains("keyboardClampLease?.release(\"control_code_request_finally\")"))
+    assertTrue(request.contains("panelDarkLease?.release(\"control_code_terminal\")"))
   }
 
   @Test
@@ -192,10 +220,14 @@ class TicketStreamServiceSourceTest {
   @Test
   fun startupFinishesStaleClampCleanupBeforeSubscribingToTicketActions() {
     val startup = body(service, "override fun onCreate()", "override fun onStartCommand")
+    val reconcile = startup.indexOf("disableSecureWindowCaptureBypass(\"service_startup_reconcile\")")
+    val helperReadiness = startup.indexOf("startRootHardwareH264StartupReadiness()")
     val cleanup = startup.indexOf("TicketActionPanelDarkLease.CLEANUP_STALE_HELPERS_SCRIPT")
     val worker = startup.indexOf("TicketSpacetimeWorker(")
     val workerStart = startup.indexOf("worker.start()")
-    assertTrue(cleanup >= 0)
+    assertTrue(reconcile >= 0)
+    assertTrue(helperReadiness > reconcile)
+    assertTrue(cleanup > helperReadiness)
     assertTrue(worker > cleanup)
     assertTrue(workerStart > worker)
     assertTrue(startup.contains("ticketActionPanelDarkLeaseFailures.incrementAndGet()"))
@@ -208,6 +240,174 @@ class TicketStreamServiceSourceTest {
     assertTrue(startup.contains("ticketActionPanelDarkVerifyRootExecutor.runScript("))
     val destroy = body(service, "override fun onDestroy()", "private fun startServer")
     assertTrue(destroy.contains("ticketActionPanelDarkVerifyRootExecutor.close()"))
+  }
+
+  @Test
+  fun startupReconciliationGatesEverySessionAndShutdownQuiescesBeforeFinalRelease() {
+    val startup = body(service, "override fun onCreate()", "override fun onStartCommand")
+    val startCommand = body(service, "override fun onStartCommand", "override fun onBind")
+    val startSession = body(
+      service,
+      "private suspend fun startTicketSession(",
+      "private suspend fun startTicketSessionLocked"
+    )
+    val destroy = body(service, "override fun onDestroy()", "private fun startServer")
+
+    assertTrue(startup.indexOf("disableSecureWindowCaptureBypass(\"service_startup_reconcile\")") <
+      startup.indexOf("startRootHardwareH264StartupReadiness()"))
+    assertTrue(startup.indexOf("disableSecureWindowCaptureBypass(\"service_startup_reconcile\")") <
+      startup.indexOf("TicketSpacetimeWorker("))
+    assertTrue(startSession.indexOf("secureCaptureStartupReconciled.await()") <
+      startSession.indexOf("sessionMutex.withLock"))
+    assertTrue(startSession.contains("if (serviceLifecycleStopping)"))
+    assertTrue(startCommand.indexOf("secureWindowCaptureBypassOwner.stopAcceptingNewOwnership()") <
+      startCommand.indexOf("stopLocalServer()"))
+
+    val fence = destroy.indexOf("secureWindowCaptureBypassOwner.stopAcceptingNewOwnership()")
+    val inactive = destroy.indexOf("streamActive = false")
+    val cancelAction = destroy.indexOf("ticketActionV3Job?.cancel()")
+    val cancelScope = destroy.indexOf("serviceJob.cancel()")
+    val joinScope = destroy.indexOf("serviceJob.join()")
+    val finalRelease = destroy.indexOf("disableSecureWindowCaptureBypass(\"service_destroyed_final\")")
+    assertTrue(fence >= 0)
+    assertTrue(inactive > fence)
+    assertTrue(cancelAction > inactive)
+    assertTrue(cancelScope > cancelAction)
+    assertTrue(joinScope > cancelScope)
+    assertTrue(finalRelease > joinScope)
+  }
+
+  @Test
+  fun duplicateStartReusesEveryKnownViewWithoutLegacyNavigation() {
+    val start = body(
+      service,
+      "private suspend fun startTicketSessionLocked",
+      "private fun tryReuseActiveHardwareStreamBeforePreflight"
+    )
+    val validation = body(
+      service,
+      "private suspend fun validateActiveTicketSessionBeforeReuse",
+      "private suspend fun refreshHardwareReliabilityIfProbePasses"
+    )
+    val unprovedBranch = start.substringAfter(
+      "if (!validateActiveTicketSessionBeforeReuse(\"session_start_already_active\"))"
+    ).substringBefore("return@session reuseActiveHardwareStream(")
+
+    assertTrue(validation.contains("TicketFastOpenVisualReadinessPolicy.isKnownRecoveryState(result.state)"))
+    assertFalse(validation.contains("observeRootViviState("))
+    assertFalse(unprovedBranch.contains("scheduleTicketRecovery("))
+    assertTrue(unprovedBranch.contains("no navigation was attempted"))
+    assertTrue(unprovedBranch.contains("ok = false"))
+  }
+
+  @Test
+  fun detachAndStopNeverReportCleanWhenSecureCaptureReleaseIsUnproved() {
+    val detach = body(service, "private suspend fun noteClientDetachedLocked", "private suspend fun stopTicketSessionIfAllowed")
+    val stop = body(service, "private suspend fun stopTicketSessionLocked", "private suspend fun completeTicketSessionStop")
+    val release = body(
+      service,
+      "private suspend fun disableSecureWindowCaptureBypass(",
+      "private suspend fun enableNotificationLockdown"
+    )
+
+    assertTrue(release.contains("if (!first.ok && first.cleanupRequired)"))
+    assertTrue(release.contains("secureWindowCaptureBypassOwner.release(\"retry:${'$'}reason\")"))
+    assertTrue(detach.contains("if (!bypassRelease.ok)"))
+    assertTrue(detach.contains("ok = bypassRelease.ok"))
+    assertTrue(stop.contains("if (bypassRelease.ok) \"stopped\" else \"needs_attention\""))
+    assertTrue(stop.contains("session_stop_cleanup_unproved"))
+  }
+
+  @Test
+  fun protectedPixelCaptureOwnsAndVerifiesBypassBeforeEveryColdProbe() {
+    val sessionStart = body(
+      service,
+      "private suspend fun startTicketSessionLocked",
+      "private fun tryReuseActiveHardwareStreamBeforePreflight"
+    )
+    val sessionBypass = sessionStart.indexOf(
+      "val captureLease = ensureSecureWindowCaptureBypassForProtectedPixels(\"session_start\")"
+    )
+    assertTrue(sessionBypass >= 0)
+    assertTrue(sessionBypass < sessionStart.indexOf("rootHardwareH264CaptureEngine.snapshot()"))
+    assertTrue(sessionBypass < sessionStart.indexOf("awaitRootHardwareH264StartupReadiness"))
+    val sessionFailure = sessionStart
+      .substringAfter("if (captureLease == null)")
+      .substringBefore("if (streamActive)")
+    assertTrue(sessionFailure.contains("state = \"secure_capture_bypass_unavailable\""))
+    assertTrue(sessionFailure.contains("ok = false"))
+
+    val recovery = body(
+      service,
+      "private suspend fun recoverTicketSpacetimeDesiredStream",
+      "private fun forceLatestTicketReselect"
+    )
+    val recoveryBypass = recovery.indexOf(
+      "val captureLease = ensureSecureWindowCaptureBypassForProtectedPixels(\"spacetime_desired_recovery\")"
+    )
+    assertTrue(recoveryBypass >= 0)
+    assertTrue(recoveryBypass > recovery.indexOf("rootHardwareH264CaptureEngine.cleanupStaleProcesses()"))
+    assertTrue(recoveryBypass < recovery.indexOf("rootHardwareH264CaptureEngine.probe(sourceSize.first, sourceSize.second)"))
+    val recoveryFailure = recovery
+      .substringAfter("if (captureLease == null)")
+      .substringBefore("rootH264BlankProbeJob?.cancel()")
+    assertTrue(recoveryFailure.contains("secure_capture_bypass_unavailable"))
+    assertTrue(recoveryFailure.contains("ok = false"))
+    assertTrue(recovery.contains("secureWindowCaptureBypassOwner.runRetainingOnSuccess("))
+    assertTrue(recovery.contains("lease = captureLease"))
+    val preparation = body(
+      service,
+      "private suspend fun prepareRootHardwareH264CaptureWithPhoneMutationOwnership",
+      "private suspend fun verifyRootHardwareSecureCapturePixelsVisible"
+    )
+    assertTrue(preparation.contains("secureWindowCaptureBypassOwner.runRetainingOnSuccess("))
+    assertTrue(preparation.contains("secureWindowCaptureBypassOwner.currentLease()"))
+    assertTrue(preparation.contains("lease = captureLease"))
+    assertTrue(preparation.contains("it && streamActive && activeCaptureMode == CAPTURE_MODE_ROOT_HARDWARE_H264"))
+    assertTrue(preparation.contains("retainIfCurrent = {"))
+  }
+
+  @Test
+  fun secureCaptureBypassUsesLiveReadbackBoundedWorkersAndProvedDualRestore() {
+    val ensure = body(
+      secureCaptureBypassOwner,
+      "suspend fun ensure(reason: String)",
+      "suspend fun release(reason: String)"
+    )
+    assertTrue(ensure.indexOf("var before = readbackUnlocked()") < ensure.indexOf("if (before.liveActive"))
+    assertFalse(ensure.contains("if (state.active)"))
+    assertTrue(ensure.indexOf("ESTABLISH_ACTIVE_OWNERSHIP_SCRIPT") <
+      ensure.indexOf("if (before.liveActive) {"))
+    assertTrue(ensure.contains("withContext(NonCancellable)"))
+    assertTrue(secureCaptureBypassOwner.contains("primaryRootExecutor.runScript(script, commandTimeout)"))
+    assertTrue(secureCaptureBypassOwner.contains("fallbackRootExecutor.runScript(script, commandTimeout)"))
+    assertFalse(secureCaptureBypassOwner.contains("ProcessBuilder"))
+    assertTrue(secureCaptureBypassOwner.contains("val secureAttempt = runRestoreOperation("))
+    assertTrue(secureCaptureBypassOwner.contains("val debuggableAttempt = runRestoreOperation("))
+    assertTrue(secureCaptureBypassOwner.contains("val bothProved = secureProved && debuggableProved"))
+    assertTrue(secureCaptureBypassOwner.contains("if (bothProved) runRestoreOperation(CLEAR_SAVED_STATE_SCRIPT)"))
+    assertTrue(secureCaptureBypassOwner.contains("if (activeLease != lease)"))
+    assertTrue(secureCaptureBypassOwner.contains("stopAcceptingNewOwnership"))
+    assertTrue(service.contains("secureWindowCaptureBypassFallbackRootExecutor.close()"))
+  }
+
+  @Test
+  fun v3ActionStopsBeforeViviMutationWhenColdStreamStartFails() {
+    val action = body(
+      service,
+      "private suspend fun runTicketVisualActionV3WithCaptureLease",
+      "private suspend fun activateTicketFromVisualAction"
+    )
+    val start = action.indexOf("val startResponse = startTicketSession()")
+    val gate = action.indexOf("if (!startResponse.ok || !streamActive")
+    val unavailable = action.indexOf("ticket_action_visual_stream_unavailable")
+    val dispatched = action.indexOf("panelLease.markMutationMayHaveDispatched()", start)
+    val launch = action.indexOf("launchViviForWake", start)
+    assertTrue(start >= 0)
+    assertTrue(gate > start)
+    assertTrue(unavailable > gate)
+    assertTrue(dispatched > unavailable)
+    assertTrue(launch > dispatched)
   }
 
   @Test
@@ -263,7 +463,7 @@ class TicketStreamServiceSourceTest {
   @Test
   fun terminalV3JournalClearsOnlyAfterDurableAck() {
     val terminal = body(service, "private fun ticketVisualActionTerminal", "private fun persistTicketVisualTerminalSnapshot")
-    val poll = body(spacetimeWorker, "private suspend fun runCycle", "private suspend fun ensurePendingTicketActivationSchedule")
+    val poll = body(spacetimeWorker, "private suspend fun runCycle", "private fun commandUsesLegacyRegistrationInteraction")
     assertTrue(terminal.contains("persistTicketVisualTerminalSnapshot"))
     assertFalse(terminal.contains("clearTicketVisualActionJournal"))
     val ack = poll.indexOf("client.ack(")
@@ -298,6 +498,10 @@ class TicketStreamServiceSourceTest {
       assertTrue(load.contains(key))
       assertTrue(persist.contains(key))
     }
+    assertTrue(persist.contains("return ticketVisualActionJournalWriteProved("))
+    assertTrue(persist.contains("readBack = ::loadTicketVisualActionJournal"))
+    assertTrue(visualAction.contains("if (!commit()) return false"))
+    assertTrue(visualAction.contains("return readBack() == value"))
   }
 
   @Test
@@ -339,7 +543,7 @@ class TicketStreamServiceSourceTest {
     val cycle = body(
       spacetimeWorker,
       "private suspend fun runCycle",
-      "private suspend fun ensurePendingTicketActivationSchedule"
+      "private fun commandUsesLegacyRegistrationInteraction"
     )
     val terminalUpdate = cycle.indexOf("client.updateTicketActionV3(config, action)")
     val geometryUpdate = cycle.indexOf("client.updateTicketSliderRegionV3(config, region)")
@@ -371,14 +575,38 @@ class TicketStreamServiceSourceTest {
     )
     val tap = action.indexOf("tapTicketVisualProbeBounds(tapBounds")
     val observe = action.indexOf("ticket_action_v3_after_navigation_\$mutations")
-    val convergence = action.indexOf("ticket_action_v3_final_convergence_\$mutations")
+    val convergence = action.indexOf(
+      "convergenceExtensionMillis = TICKET_ACTION_V3_FINAL_CONVERGENCE_MILLIS"
+    )
     val reconcile = action.indexOf("ticketVisualJournalReconciled(navigationJournal")
     assertTrue(tap >= 0)
     assertTrue(observe > tap)
     assertTrue(convergence > observe)
     assertTrue(reconcile > convergence)
     assertEquals(1, Regex("tapTicketVisualProbeBounds\\(tapBounds").findAll(action).count())
+    assertFalse(action.contains("ticket_action_v3_final_convergence_\$mutations"))
     assertFalse(action.contains("if (!tapTicketVisualProbeBounds(tapBounds"))
+  }
+
+  @Test
+  fun visualConvergenceKeepsConsensusWhileRecoveringAtTheFiveSecondBoundary() {
+    val wait = body(
+      service,
+      "private suspend fun awaitStableTicketVisualActionObservation",
+      "private suspend fun awaitTicketVisualActionFrameWatermark"
+    )
+    val boundary = wait.indexOf("if (!convergenceExtended)")
+    val extendDeadline = wait.indexOf("deadline += boundedConvergenceExtensionMillis")
+    val recover = wait.indexOf("val recoverAtBoundary")
+    val offer = wait.indexOf("consensus.offer(current, allowUnknown)")
+
+    assertTrue(boundary >= 0)
+    assertTrue(extendDeadline > boundary)
+    assertTrue(recover > extendDeadline)
+    assertTrue(offer > recover)
+    assertTrue(wait.contains("if (recoverAtBoundary)"))
+    assertTrue(wait.contains("beforeProbeStreamEpoch != consensusStreamEpoch"))
+    assertTrue(wait.contains("afterProbeStreamEpoch != beforeProbeStreamEpoch"))
   }
 
   @Test
@@ -390,6 +618,168 @@ class TicketStreamServiceSourceTest {
     )
     assertTrue(action.contains("selectedCard?.navigationBoundsFor(request.target)"))
     assertFalse(action.contains("selectedCard?.bounds"))
+    assertTrue(visualAction.contains("TicketVisualActionTarget.SHOW_RECENT_ACTIVATED -> activatedDetailBounds"))
+    assertTrue(visualAction.contains("TicketVisualActionTarget.REDETECT_LATEST -> registrationBounds"))
+  }
+
+  @Test
+  fun activatedDetailAndControlCodeNavigationNeverTapTheGenericCardBody() {
+    val action = body(
+      service,
+      "private suspend fun runTicketVisualActionV3WithCaptureLease",
+      "private suspend fun proveCurrentTicketVisualAction"
+    )
+    val canonicalize = body(
+      service,
+      "private suspend fun canonicalizeControlCodeTicketDetail",
+      "private suspend fun awaitStableControlCodeRawVisualSignature"
+    )
+    val inline = body(
+      service,
+      "private suspend fun prepareTicketDetailForControlCodeRequest",
+      "private fun rootCaptureNeedsOwnedPreparation"
+    )
+    assertTrue(canonicalize.contains("activatedCard.activatedDetailBounds"))
+    assertFalse(canonicalize.contains("activatedCard.bounds"))
+    assertTrue(inline.contains("?.activatedDetailBounds"))
+    assertFalse(inline.contains("latestCard()?.bounds"))
+    assertTrue(action.contains("observation.activatedCardForRecentDetail(ticketVisualSwitchAnchors)"))
+    assertTrue(action.contains("ticketVisualObservationAfterRecentActivatedSelection("))
+    assertFalse(action.contains(
+      "TicketVisualActionTarget.SHOW_RECENT_ACTIVATED,\n" +
+        "            TicketVisualActionTarget.RETURN_TO_LATEST_UNACTIVATED ->\n" +
+        "              observation.cardFor(request.target, ticketVisualSwitchAnchors)"
+    ))
+  }
+
+  @Test
+  fun v3HomeRecoveryUsesOneJournaledVisualTicketTabTapAndFailsClosedWhenUnproved() {
+    val action = body(
+      service,
+      "private suspend fun runTicketVisualActionV3WithCaptureLease",
+      "private suspend fun proveCurrentTicketVisualAction"
+    )
+    val journalPersist = action.indexOf("persistTicketVisualActionJournal(navigationJournal)")
+    val physicalDispatch = action.indexOf(
+      "tapTicketVisualProbeBounds(tapBounds, \"ticket_action_v3_\${request.target.wireName}\")"
+    )
+    val reconciliation = action.indexOf(
+      "if (!ticketVisualJournalReconciled(navigationJournal, request, observation))"
+    )
+    assertTrue(action.contains(
+      "TicketVisualPhoneState.VIVI_HOME -> observation.ticketsTabBounds"
+    ))
+    assertTrue(journalPersist >= 0)
+    assertTrue(physicalDispatch > journalPersist)
+    val journalFailureGate = action.indexOf("if (!persistTicketVisualActionJournal(navigationJournal))")
+    assertTrue(journalFailureGate >= 0)
+    assertTrue(journalFailureGate < physicalDispatch)
+    assertTrue(action.substring(journalFailureGate, physicalDispatch).contains(
+      "ticket_action_navigation_journal_unproved"
+    ))
+    assertTrue(reconciliation > physicalDispatch)
+    assertTrue(action.substring(reconciliation).contains(
+      "ticket_action_navigation_dispatch_uncertain"
+    ))
+    assertFalse(action.contains("UiAutomator"))
+    assertFalse(action.contains("dumpViviHierarchy"))
+    assertTrue(service.contains(
+      "ticket-stream-2026-08-25-native-edge-action-clamp-proof-v322"
+    ))
+    assertFalse(service.contains(
+      "ticket-stream-2026-08-25-native-edge-action-clamp-proof-v320"
+    ))
+    val afterNavigation = action.substring(
+      action.indexOf("val postNavigationObservation"),
+      action.indexOf("observation = postNavigationObservation")
+    )
+    assertTrue(afterNavigation.contains(
+      "convergenceExtensionMillis = TICKET_ACTION_V3_FINAL_CONVERGENCE_MILLIS"
+    ))
+    assertEquals(1, Regex("awaitStableTicketVisualActionObservation\\(")
+      .findAll(afterNavigation).count())
+    assertFalse(afterNavigation.contains("ticket_action_v3_final_convergence"))
+  }
+
+  @Test
+  fun physicalActivationRequiresProvedDispatchCheckpointBeforeHeldGesture() {
+    val activation = body(
+      service,
+      "private suspend fun activateTicketFromVisualAction",
+      "private suspend fun reconcileTicketRegistrationAfterUncertainDispatch"
+    )
+    val dispatchWrite = activation.indexOf("val dispatching = recordTicketActivationDispatching(checkpoint)")
+    val dispatchFailure = activation.indexOf("ticket_action_activation_dispatch_checkpoint_unproved")
+    val mutationBoundary = activation.indexOf("panelLease.markMutationMayHaveDispatched()")
+    val heldGesture = activation.indexOf("PhoneAutomationServiceBridge.startTicketSliderGesture")
+
+    assertTrue(dispatchWrite >= 0)
+    assertTrue(dispatchFailure > dispatchWrite)
+    assertTrue(mutationBoundary > dispatchFailure)
+    assertTrue(heldGesture > mutationBoundary)
+    assertTrue(activationCheckpoint.contains("fun save(checkpoint: TicketActivationCheckpoint): Boolean"))
+    assertTrue(activationCheckpoint.contains("if (!backend.save(checkpoint)) return null"))
+    assertTrue(activationCheckpoint.contains("backend.load() == checkpoint"))
+    assertTrue(activationCheckpoint.contains(".commit()"))
+  }
+
+  @Test
+  fun controlCodeCleanupNeverPromotesTheViviRouteRootToTicketDetailSuccess() {
+    val prepare = body(
+      service,
+      "private suspend fun prepareTicketDetailForControlCodeRequest",
+      "private fun rootCaptureNeedsOwnedPreparation"
+    )
+    val cleanup = body(
+      service,
+      "private suspend fun runControlExitCleanup",
+      "private suspend fun completeControlExitCleanup"
+    )
+    val homeBranch = prepare.substringAfter("TicketVisualPhoneState.VIVI_HOME ->")
+      .substringBefore("TicketVisualPhoneState.TICKET_LIST")
+    assertTrue(homeBranch.contains("vivi_home_requires_ticket_action"))
+    assertTrue(homeBranch.contains("return null"))
+    assertTrue(cleanup.contains("if (!preparedHierarchy.isNullOrBlank())"))
+    assertTrue(cleanup.contains("updateTicketSessionState(TICKET_SESSION_NEEDS_ATTENTION"))
+    assertTrue(cleanup.contains("return false"))
+  }
+
+  @Test
+  fun redetectionConvergesOnUnactivatedDetailInsteadOfPublishingTheTicketList() {
+    val action = body(
+      service,
+      "private suspend fun runTicketVisualActionV3WithCaptureLease",
+      "private suspend fun proveCurrentTicketVisualAction"
+    )
+    assertTrue(action.contains(
+      "TicketVisualActionTarget.REDETECT_LATEST -> TicketVisualPhoneState.UNACTIVATED_DETAIL"
+    ))
+    assertTrue(action.contains("TicketVisualActionTarget.REDETECT_LATEST -> observation.latestRegistrationCard()"))
+    assertTrue(action.contains("ticket_action_latest_redetected"))
+    assertFalse(service.contains("redetectListIdentityOnly"))
+    assertFalse(action.contains("observation.state == TicketVisualPhoneState.TICKET_LIST\n      ) break"))
+    assertFalse(action.contains("return ticketVisualActionSuccess(request, \"ticket_action_latest_redetected\", observation)"))
+  }
+
+  @Test
+  fun spacetimeOwnsSwitchExpiryAndActivationRefreshScheduling() {
+    val terminal = body(
+      service,
+      "private fun ticketVisualActionTerminal",
+      "private fun persistTicketVisualTerminalSnapshot"
+    )
+    assertTrue(visualAction.contains("val policyRevision: String"))
+    assertTrue(visualAction.contains("val switchExpiresAt: String"))
+    assertTrue(terminal.contains("request.hasSpacetimeSwitchAuthority"))
+    assertTrue(terminal.contains("request.switchExpiresAt"))
+    assertFalse(service.contains("TICKET_ACTION_V3_SWITCH_WINDOW_MILLIS"))
+    assertFalse(visualAction.contains("recentActivatedAtMillis"))
+    assertFalse(visualAction.contains("latestUnactivatedAtMillis"))
+    assertFalse(service.contains("putLong(\"recent_activated_at\""))
+    assertFalse(service.contains("putLong(\"latest_unactivated_at\""))
+    assertFalse(spacetimeWorker.contains("ensurePendingTicketActivationSchedule"))
+    assertFalse(spacetimeWorker.contains("ticketremote_schedule_activation_expiry_reset"))
+    assertTrue(spacetimeWorker.contains("client.commitTicketActivation("))
   }
 
   @Test
@@ -409,7 +799,7 @@ class TicketStreamServiceSourceTest {
     val poll = body(
       spacetimeWorker,
       "private suspend fun runCycle",
-      "private suspend fun ensurePendingTicketActivationSchedule"
+      "private fun commandUsesLegacyRegistrationInteraction"
     )
     val commitIndex = poll.indexOf("client.commitTicketActivation(")
     val updateIndex = poll.indexOf("client.updateTicketActionV3(config, action)", commitIndex)
@@ -422,7 +812,7 @@ class TicketStreamServiceSourceTest {
     val cycle = body(
       spacetimeWorker,
       "private suspend fun runCycle",
-      "private suspend fun ensurePendingTicketActivationSchedule"
+      "private fun commandUsesLegacyRegistrationInteraction"
     )
     val classifier = body(
       spacetimeWorker,
@@ -1216,19 +1606,33 @@ class TicketStreamServiceSourceTest {
       "private suspend fun verifyFreshTicketDetailVisualProof"
     )
     assertTrue(currentVisual.contains("currentOnly = true"))
-    assertTrue(currentVisual.contains("allowUnknown = true"))
+    assertTrue(currentVisual.contains("allowUnknown = false"))
+    assertTrue(currentVisual.contains("remainingFastPublicOpenBudgetMillis(wakeStartedAtMillis)"))
+    assertTrue(currentVisual.contains("timeoutMillis = visualProofBudgetMillis"))
+    assertFalse(currentVisual.contains("timeoutMillis = TICKET_DETAIL_VISUAL_PROOF_TIMEOUT_MILLIS"))
     assertTrue(currentVisual.contains("TicketVisualPhoneState.ACTIVATED_DETAIL"))
     assertTrue(currentVisual.contains("TicketVisualPhoneState.UNACTIVATED_DETAIL"))
     assertTrue(currentVisual.contains("TicketVisualPhoneState.TICKET_LIST"))
-    assertTrue(currentVisual.contains("fast_open_current_visual_detail_ready"))
-    assertTrue(currentVisual.contains("fast_open_current_visual_ticket_list_ready"))
     assertTrue(currentVisual.contains("TicketVisualPhoneState.LOGIN_REQUIRED"))
     assertTrue(currentVisual.contains("TicketVisualPhoneState.BLOCKED"))
     assertTrue(currentVisual.contains("TicketVisualPhoneState.UNKNOWN"))
+    assertTrue(currentVisual.contains("TicketFastOpenVisualReadinessPolicy.decide(observation.state)"))
+    assertTrue(fastOpenReadinessPolicy.contains("TicketVisualPhoneState.VIVI_HOME"))
+    assertTrue(fastOpenReadinessPolicy.contains("success = true"))
+    assertTrue(fastOpenReadinessPolicy.contains("TicketVisualPhoneState.UNKNOWN ->"))
+    assertTrue(fastOpenReadinessPolicy.contains("success = false"))
     assertFalse(currentVisual.contains("backBounds"))
     assertFalse(currentVisual.contains("verifyFreshTicketDetailVisualProof"))
     assertFalse(currentVisual.contains("observeRootViviStateForWake"))
     assertFalse(currentVisual.contains("runFastNonTouchInput"))
+
+    val preparation = body(
+      service,
+      "private suspend fun prepareViviForRootHardwareH264FastOpen",
+      "private fun allowProvisionalHardwareH264FramesForFocusedVivi"
+    )
+    assertTrue(preparation.contains("wakeStartedAtMillis = wakeStartedAtMillis"))
+    assertTrue(service.contains("TICKET_FAST_PUBLIC_OPEN_BUDGET_MILLIS = 5_000L"))
   }
 
   @Test
@@ -1341,7 +1745,7 @@ class TicketStreamServiceSourceTest {
   }
 
   @Test
-  fun requestAdmissionStartsKeyboardClampAsynchronouslyAndReleasesItInFinally() {
+  fun requestLaneStartsKeyboardClampAsynchronouslyAndReleasesItInFinally() {
     val generate = body(service, "private suspend fun handleGenerateControlCode", "private suspend fun handleGenerateRigasSatiksmeMonthlyTicketQr")
     assertTrue(generate.contains("RequestScopedKeyboardClampLease"))
     assertTrue(generate.contains("lease.startAsync()"))
@@ -1351,7 +1755,7 @@ class TicketStreamServiceSourceTest {
     assertTrue(service.contains("keyboard_clamp_applied"))
     assertTrue(service.contains("keyboard_clamp_released"))
     assertTrue(generate.contains("withContext(NonCancellable)"))
-    assertTrue(generate.indexOf("lease.startAsync()") < generate.indexOf("startControlCodeRequestBurst"))
+    assertTrue(generate.indexOf("lease.startAsync()") < generate.indexOf("ensureControlCodeRequestPreflight("))
     assertTrue(service.contains("TicketControlCodeKeyboardClamp.buildAcquireScript()"))
     assertTrue(service.contains("TicketControlCodeKeyboardClamp.buildRestoreScript(state"))
     assertTrue(service.contains("keyboard_clamp_restore_failed"))
@@ -1924,6 +2328,18 @@ class TicketStreamServiceSourceTest {
     assertTrue(canonicalize.contains("ticketVisualSwitchAnchors"))
     assertTrue(canonicalize.contains("TicketVisualPhoneState.ACTIVATED_DETAIL"))
     assertTrue(canonicalize.contains("activatedCardForControlCode("))
+    assertTrue(canonicalize.contains("ticketVisualControlCodeActivatedDetailProved("))
+    assertTrue(canonicalize.contains("restoreControlCodeUnactivatedDetailFromList("))
+    assertTrue(canonicalize.contains("control_code_recent_activated_unavailable"))
+    val restore = body(
+      service,
+      "private suspend fun restoreControlCodeUnactivatedDetailFromList",
+      "private suspend fun awaitStableControlCodeRawVisualSignature"
+    )
+    assertTrue(restore.contains("list.latestRegistrationCard()?.registrationBounds"))
+    assertTrue(restore.contains("ticketVisualControlCodeUnactivatedDetailRestored(initial, restored)"))
+    assertFalse(restore.contains("activatedDetailBounds"))
+    assertFalse(restore.contains("repeat("))
     assertFalse(canonicalize.contains("latestCard()"))
     assertFalse(canonicalize.contains("switchAvailable("))
     assertFalse(canonicalize.contains("UiAutomator"))
@@ -2046,8 +2462,18 @@ class TicketStreamServiceSourceTest {
     assertFalse(prepare.contains("observeTicketDetailForFastPublicOpenRootProof"))
     assertFalse(prepare.contains("observeTicketDetailForFastPublicOpenVisibleProof"))
     assertFalse(prepare.contains("verifyFreshTicketDetailVisualProof"))
-    assertTrue(prepare.contains("allowTicketList = true"))
+    assertTrue(prepare.contains("allowKnownViviState = true"))
     assertTrue(prepare.contains("Details and lists remain viewable without hierarchy"))
+    val capturePreparation = body(
+      service,
+      "private suspend fun prepareRootHardwareH264CaptureWithPhoneMutationOwnership",
+      "private suspend fun verifyRootHardwareSecureCapturePixelsVisible"
+    )
+    assertTrue(capturePreparation.contains(
+      "TicketViviRecoveryState.TICKET_LIST_WITH_CARD -> TICKET_PIXEL_STATE_TICKET_LIST"
+    ))
+    assertTrue(capturePreparation.contains("else -> null"))
+    assertTrue(capturePreparation.contains("session_start_known_non_ticket_view_ready"))
   }
 
   @Test
@@ -2105,8 +2531,9 @@ class TicketStreamServiceSourceTest {
       "private suspend fun prepareRootHardwareH264CaptureWithPhoneMutationOwnership",
       "private suspend fun verifyRootHardwareSecureCapturePixelsVisible"
     )
-    assertTrue(prepare.contains("prepareResult.state == TicketViviRecoveryState.TICKET_DETAIL"))
-    assertTrue(prepare.contains("TICKET_PIXEL_STATE_TICKET_LIST"))
+    assertTrue(prepare.contains("TicketViviRecoveryState.TICKET_DETAIL -> TICKET_PIXEL_STATE_RAW_TICKET"))
+    assertTrue(prepare.contains("TicketViviRecoveryState.TICKET_LIST_WITH_CARD -> TICKET_PIXEL_STATE_TICKET_LIST"))
+    assertTrue(prepare.contains("else -> null"))
     assertTrue(prepare.contains("session_start_ticket_list_ready"))
     assertTrue(service.contains("private const val TICKET_PIXEL_STATE_TICKET_LIST = \"ticket_list\""))
   }
@@ -2473,7 +2900,7 @@ class TicketStreamServiceSourceTest {
     val cycle = body(
       spacetimeWorker,
       "private suspend fun runCycle",
-      "private suspend fun ensurePendingTicketActivationSchedule"
+      "private fun commandUsesLegacyRegistrationInteraction"
     )
     val barrier = cycle.indexOf(
       "command.commandType == \"slider_control_start\" &&\n          result.ok &&\n          result.sliderApplication == null"
@@ -2594,7 +3021,7 @@ class TicketStreamServiceSourceTest {
     val proofAccess = body(
       service,
       "internal fun ticketRegistrationProofForRevision",
-      "internal fun takePendingActivationRevision"
+      "internal fun ticketStreamEpoch"
     )
     val publishCall = cycle.indexOf("publishTicketRegistrationProof(")
     val deferred = cycle.indexOf("if (!published)", publishCall)
@@ -2681,7 +3108,7 @@ class TicketStreamServiceSourceTest {
     val cycle = body(
       spacetimeWorker,
       "private suspend fun runCycle",
-      "private suspend fun ensurePendingTicketActivationSchedule"
+      "private fun commandUsesLegacyRegistrationInteraction"
     )
     val maintenance = cycle
       .substringAfter("val interactionMaintenance = interactionMaintenanceState.plan(")
@@ -2764,13 +3191,14 @@ class TicketStreamServiceSourceTest {
     val workerCycle = body(
       spacetimeWorker,
       "private suspend fun runCycle",
-      "private suspend fun ensurePendingTicketActivationSchedule"
+      "private fun commandUsesLegacyRegistrationInteraction"
     )
     assertTrue(schedule.contains("beginLatestTicketReselectStreamProof"))
     assertTrue(schedule.contains("rememberTicketRegistrationProof("))
     assertTrue(workerCycle.contains("activationRefreshRevision"))
     assertTrue(workerCycle.contains("publishTicketRegistrationProof("))
-    assertFalse(workerCycle.contains("ensurePendingTicketActivationSchedule("))
+    assertFalse(spacetimeWorker.contains("ensurePendingTicketActivationSchedule"))
+    assertFalse(spacetimeWorker.contains("ticketremote_schedule_activation_expiry_reset"))
   }
 
   @Test
