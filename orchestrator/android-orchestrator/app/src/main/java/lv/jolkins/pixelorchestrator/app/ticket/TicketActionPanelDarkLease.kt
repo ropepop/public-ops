@@ -30,6 +30,44 @@ internal data class TicketActionPanelDarkLeaseSnapshot(
   val mutationMayHaveDispatched: Boolean = false
 )
 
+internal data class TicketActionPanelDarkLeaseFinalization(
+  val safe: Boolean,
+  val freshZeroProven: Boolean,
+  val exactHelperStopProven: Boolean,
+  val snapshot: TicketActionPanelDarkLeaseSnapshot
+)
+
+internal fun ticketControlCodeCleanupMayCommitAfterPanelFinalization(
+  phoneSurfaceCleaned: Boolean,
+  finalization: TicketActionPanelDarkLeaseFinalization?
+): Boolean = phoneSurfaceCleaned && finalization?.safe == true
+
+internal fun ticketScheduledControlCleanupFailureReason(
+  leaseAcquired: Boolean,
+  finalizationSafe: Boolean?,
+  mutationMayHaveDispatched: Boolean
+): String = when {
+  mutationMayHaveDispatched -> "control_code_cleanup_attention_needed"
+  !leaseAcquired || finalizationSafe != true -> "control_code_panel_dark_unavailable"
+  else -> "control_code_cleanup_checkpoint_clear_unproved"
+}
+
+internal fun ticketVisualSuccessProofCurrentAfterPanelFinalization(
+  proofActionId: String,
+  expectedActionId: String,
+  proofGeneration: Long,
+  currentGeneration: Long,
+  proofStreamEpoch: Long,
+  proofFrameSequence: Long,
+  currentStreamEpoch: Long,
+  currentFrameSequence: Long,
+  latestKeyFrameEpoch: Long,
+  latestKeyFrameSequence: Long
+): Boolean = proofActionId.isNotBlank() && proofActionId == expectedActionId &&
+  proofGeneration == currentGeneration && proofStreamEpoch > 0L && proofFrameSequence > 0L &&
+  currentStreamEpoch == proofStreamEpoch && currentFrameSequence >= proofFrameSequence &&
+  latestKeyFrameEpoch == proofStreamEpoch && latestKeyFrameSequence >= proofFrameSequence
+
 private enum class TicketPanelDarkVerification {
   PROVEN,
   HELPER_UNREADY,
@@ -56,11 +94,13 @@ internal class TicketActionPanelDarkLease(
   private val released = AtomicBoolean(false)
   private val emergencyHelperStopScheduled = AtomicBoolean(false)
   private val helperStopMutex = Mutex()
+  private val finalizationMutex = Mutex()
   private val stateLock = Any()
   @Volatile private var helperJob: Job? = null
   @Volatile private var touchMonitorJob: Job? = null
   @Volatile private var verifyJob: Job? = null
   @Volatile private var helperStopProven = false
+  @Volatile private var finalization: TicketActionPanelDarkLeaseFinalization? = null
   @Volatile private var state = TicketActionPanelDarkLeaseSnapshot(ownerActionId = actionId)
 
   fun snapshot(): TicketActionPanelDarkLeaseSnapshot = state
@@ -218,22 +258,99 @@ internal class TicketActionPanelDarkLease(
     updateState { it.copy(mutationMayHaveDispatched = true) }
   }
 
-  suspend fun release(reason: String) {
-    if (!released.compareAndSet(false, true)) return
-    withContext(NonCancellable) {
-      touchMonitorJob?.cancelAndJoin()
-      verifyJob?.cancelAndJoin()
-      stopHelperAndJoinBounded()
-      updateState {
-        it.copy(
-          active = false,
-          releaseReason = if (it.physicalTouchPreempted || it.failure.isNotBlank()) {
-            it.releaseReason
-          } else {
-            reason
-          }
-        )
+  /**
+   * Keeps the exact action helper alive while delayed Android/app brightness writes converge.
+   * The physical-touch and zero-verification monitors remain authoritative throughout this tail;
+   * either one can end it early and the normal exact-helper release still runs afterward.
+   */
+  suspend fun releaseAfterFinalConvergence(reason: String): TicketActionPanelDarkLeaseFinalization {
+    return withContext(NonCancellable) {
+      val freshZeroProven = awaitFinalConvergenceTail()
+      releaseInternal(reason, freshZeroProven)
+    }
+  }
+
+  private suspend fun awaitFinalConvergenceTail(): Boolean {
+    var remainingMillis = PANEL_DARK_FINAL_CONVERGENCE_MILLIS
+    while (remainingMillis > 0L) {
+      if (!beforeMutationAllowed()) return false
+      val stepMillis = minOf(PHYSICAL_TOUCH_POLL_MILLIS, remainingMillis)
+      delay(stepMillis)
+      remainingMillis -= stepMillis
+    }
+    if (!beforeMutationAllowed()) return false
+    return when (verifyHelperReadyAndZero()) {
+      TicketPanelDarkVerification.PROVEN -> {
+        updateState { it.copy(lastZeroConfirmedAtUptimeMillis = uptimeClock()) }
+        beforeMutationAllowed()
       }
+      TicketPanelDarkVerification.HELPER_UNREADY -> {
+        failForPanelVerification(
+          failure = "panel_dark_helper_identity_lost",
+          releaseReason = "panel_dark_final_zero_helper_unready"
+        )
+        false
+      }
+      TicketPanelDarkVerification.PANEL_NOT_DARK -> {
+        failForPanelVerification(
+          failure = "panel_dark_zero_lost",
+          releaseReason = "panel_dark_final_zero_lost"
+        )
+        false
+      }
+      TicketPanelDarkVerification.VERIFIER_UNAVAILABLE -> {
+        failForPanelVerification(
+          failure = "panel_dark_verifier_unavailable",
+          releaseReason = "panel_dark_final_zero_unproved"
+        )
+        false
+      }
+    }
+  }
+
+  suspend fun release(reason: String): TicketActionPanelDarkLeaseFinalization {
+    return withContext(NonCancellable) {
+      releaseInternal(reason, freshZeroProven = false)
+    }
+  }
+
+  private suspend fun releaseInternal(
+    reason: String,
+    freshZeroProven: Boolean
+  ): TicketActionPanelDarkLeaseFinalization {
+    finalizationMutex.lock()
+    return try {
+      finalization?.let { return it }
+      released.compareAndSet(false, true)
+      withContext(NonCancellable) {
+        // Keep physical-touch authority live through the identity-checked helper shutdown. A
+        // finger-down racing the last zero proof must still override the provisional terminal.
+        verifyJob?.cancelAndJoin()
+        val exactHelperStopProven = stopHelperAndJoinBounded()
+        val releaseBoundaryClear = if (freshZeroProven) beforeMutationAllowed() else false
+        touchMonitorJob?.cancelAndJoin()
+        updateState {
+          it.copy(
+            active = false,
+            releaseReason = if (it.physicalTouchPreempted || it.failure.isNotBlank()) {
+              it.releaseReason
+            } else {
+              reason
+            }
+          )
+        }
+        val finalSnapshot = snapshot()
+        TicketActionPanelDarkLeaseFinalization(
+          safe = freshZeroProven && releaseBoundaryClear && exactHelperStopProven &&
+            !finalSnapshot.active && !finalSnapshot.physicalTouchPreempted &&
+            finalSnapshot.failure.isBlank(),
+          freshZeroProven = freshZeroProven,
+          exactHelperStopProven = exactHelperStopProven,
+          snapshot = finalSnapshot
+        ).also { finalization = it }
+      }
+    } finally {
+      finalizationMutex.unlock()
     }
   }
 
@@ -416,7 +533,8 @@ internal class TicketActionPanelDarkLease(
   }
 
   companion object {
-    internal const val PANEL_DARK_WRITE_INTERVAL_MILLIS = 25L
+    internal const val PANEL_DARK_WRITE_INTERVAL_MILLIS = 5L
+    internal const val PANEL_DARK_FINAL_CONVERGENCE_MILLIS = 2_500L
     internal const val PHYSICAL_TOUCH_POLL_MILLIS = 20L
     internal const val PANEL_DARK_VERIFY_INTERVAL_MILLIS = 250L
     internal const val PANEL_DARK_ACQUIRE_TIMEOUT_MILLIS = 3_000L
@@ -493,7 +611,7 @@ internal class TicketActionPanelDarkLease(
               > "${'$'}readiness_file" 2>/dev/null || exit 78
             readiness_published=1
           fi
-          usleep ${PANEL_DARK_WRITE_INTERVAL_MILLIS * 1_000L} 2>/dev/null || sleep 0.025
+          usleep ${PANEL_DARK_WRITE_INTERVAL_MILLIS * 1_000L} 2>/dev/null || sleep 0.005
         done
       ' $HELPER_PROCESS_MARKER "${'$'}owner_pid" "${'$'}owner_start" \
         "${'$'}helper_token" "${'$'}readiness_dir"

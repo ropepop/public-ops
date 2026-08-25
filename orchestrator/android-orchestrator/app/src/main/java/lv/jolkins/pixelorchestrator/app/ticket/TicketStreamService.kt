@@ -661,6 +661,8 @@ class TicketStreamService : Service() {
   /** Advances before every mutating V3 action so read-only visual proofs cannot cross a mutation. */
   @Volatile private var ticketActionV3MutationGeneration: Long = 0L
   private var ticketActionV3Job: Job? = null
+  @Volatile private var deferredTicketVisualTerminalActionId: String = ""
+  @Volatile private var deferredTicketVisualTerminalObservation: TicketVisualActionObservation? = null
   @Volatile private var ticketVisualSwitchAnchors = TicketVisualSwitchAnchors()
   @Volatile private var ticketVisualSwitchAnchorsLoaded = false
   @Volatile private var pendingControlCodeBrowserCaptureRequestId: String? = null
@@ -1656,7 +1658,12 @@ class TicketStreamService : Service() {
     request: TicketVisualActionRequest,
     generation: Long
   ): TicketVisualActionSnapshot {
+    val recoveringControlCodeCheckpointAtStart = controlCodeSignatureCleanupRequired
     ticketVisualActionCaptureLeaseActive = true
+    synchronized(ticketActionV3Lock) {
+      deferredTicketVisualTerminalActionId = ""
+      deferredTicketVisualTerminalObservation = null
+    }
     val panelLease = TicketActionPanelDarkLease(
       actionId = request.actionId,
       scope = serviceScope,
@@ -1680,13 +1687,27 @@ class TicketStreamService : Service() {
       reason = "ticket:ticket_action_panel_dark:${request.actionId.takeLast(24)}",
       durationMillis = TICKET_ACTION_V3_PANEL_DARK_LEASE_MILLIS
     )
-    return try {
-      if (!panelLease.acquire()) {
+    var leaseAcquired = false
+    var provisional = TicketVisualActionSnapshot(
+      actionId = request.actionId,
+      target = request.target.wireName,
+      status = "failed",
+      phase = "failed",
+      reason = "ticket_action_failed",
+      terminal = true,
+      ok = false
+    )
+    var finalization: TicketActionPanelDarkLeaseFinalization? = null
+    try {
+      leaseAcquired = panelLease.acquire()
+      provisional = if (!leaseAcquired) {
         ticketVisualActionTerminal(
           request,
           ok = false,
           status = "failed",
-          reason = panelLease.snapshot().failure.ifBlank { "ticket_action_panel_dark_unavailable" }
+          // The detailed clamp failure remains available in privacy-safe Pixel health. Publish the
+          // existing allowlisted pre-dispatch reason so Spacetime never collapses this terminal.
+          reason = "ticket_action_failed"
         )
       } else {
         val result = runTicketVisualActionV3WithCaptureLease(
@@ -1752,7 +1773,11 @@ class TicketStreamService : Service() {
       }
     } finally {
       withContext(NonCancellable) {
-        panelLease.release("ticket_action_terminal")
+        finalization = if (leaseAcquired) {
+          panelLease.releaseAfterFinalConvergence("ticket_action_terminal")
+        } else {
+          panelLease.release("ticket_action_acquire_failed")
+        }
         if (activeTicketActionPanelDarkLease === panelLease) {
           activeTicketActionPanelDarkLease = null
         }
@@ -1765,6 +1790,137 @@ class TicketStreamService : Service() {
         }
       }
     }
+    val completedLease = finalization
+    val successfulProofCurrent = if (!provisional.ok) {
+      true
+    } else {
+      synchronized(encoderLock) {
+        val keyFrame = latestKeyFrame
+        ticketVisualSuccessProofCurrentAfterPanelFinalization(
+          proofActionId = provisional.actionId,
+          expectedActionId = request.actionId,
+          proofGeneration = generation,
+          currentGeneration = ticketActionV3Generation,
+          proofStreamEpoch = provisional.streamEpoch,
+          proofFrameSequence = provisional.frameSequence,
+          currentStreamEpoch = streamEpoch,
+          currentFrameSequence = frameSequence,
+          latestKeyFrameEpoch = keyFrame?.epoch ?: 0L,
+          latestKeyFrameSequence = keyFrame?.sequence ?: 0L
+        )
+      }
+    }
+    val recoveredControlCodeSurface = recoveringControlCodeCheckpointAtStart &&
+      request.target == TicketVisualActionTarget.OPEN_LATEST_UNACTIVATED && provisional.ok
+    val recoveredControlCodeCleanupCommitted = if (!recoveredControlCodeSurface) {
+      true
+    } else if (successfulProofCurrent &&
+      ticketControlCodeCleanupMayCommitAfterPanelFinalization(
+        phoneSurfaceCleaned = true,
+        finalization = completedLease
+      )
+    ) {
+      commitControlCodeCleanStateAfterPanelFinalization("ticket_action_visual_reopen")
+    } else {
+      false
+    }
+    if (recoveredControlCodeSurface && !recoveredControlCodeCleanupCommitted) {
+      preserveControlCodeCleanupCheckpoint("ticket_action_visual_reopen_finalization_unproved")
+    }
+    val terminal = when {
+      leaseAcquired && completedLease?.safe != true -> {
+        val leaseState = completedLease?.snapshot ?: panelLease.snapshot()
+        provisional.copy(
+          status = if (leaseState.mutationMayHaveDispatched) "needs_attention" else "failed",
+          phase = if (leaseState.mutationMayHaveDispatched) "needs_attention" else "failed",
+          reason = ticketActionPanelDarkFinalizationFailureReason(request, leaseState),
+          switchAvailable = false,
+          switchExpiresAt = "",
+          sliderRegion = null,
+          completedAt = Instant.now().toString(),
+          terminal = true,
+          ok = false
+        )
+      }
+      provisional.ok && !successfulProofCurrent -> {
+        val currentWatermark = synchronized(encoderLock) { streamEpoch to frameSequence }
+        provisional.copy(
+          status = "needs_attention",
+          phase = "needs_attention",
+          currentView = TicketVisualActionView.UNKNOWN,
+          switchAvailable = false,
+          switchExpiresAt = "",
+          streamEpoch = currentWatermark.first,
+          frameSequence = currentWatermark.second,
+          reason = "ticket_action_visual_unproved",
+          sliderRegion = null,
+          completedAt = Instant.now().toString(),
+          terminal = true,
+          ok = false
+        )
+      }
+      provisional.ok && !recoveredControlCodeCleanupCommitted -> {
+        val currentWatermark = synchronized(encoderLock) { streamEpoch to frameSequence }
+        provisional.copy(
+          status = "needs_attention",
+          phase = "needs_attention",
+          currentView = TicketVisualActionView.UNKNOWN,
+          switchAvailable = false,
+          switchExpiresAt = "",
+          streamEpoch = currentWatermark.first,
+          frameSequence = currentWatermark.second,
+          reason = "ticket_action_visual_unproved",
+          sliderRegion = null,
+          completedAt = Instant.now().toString(),
+          terminal = true,
+          ok = false
+        )
+      }
+      else -> provisional
+    }
+    val deferredObservation = synchronized(ticketActionV3Lock) {
+      deferredTicketVisualTerminalObservation.takeIf {
+        deferredTicketVisualTerminalActionId == request.actionId
+      }.also {
+        deferredTicketVisualTerminalActionId = ""
+        deferredTicketVisualTerminalObservation = null
+      }
+    }
+    if (terminal.ok || terminal != provisional) {
+      val terminalObservation = deferredObservation.takeIf {
+        terminal.ok && successfulProofCurrent
+      }
+      if (!persistTicketVisualTerminalSnapshot(request, terminal, terminalObservation)) {
+        recordTicketEvent(
+          "ticket_action_terminal_journal_unproved",
+          "action=${request.actionId.takeLast(24)} status=${terminal.status}"
+        )
+        return terminal.copy(
+          status = "needs_attention",
+          phase = "needs_attention",
+          reason = "ticket_action_terminal_journal_unproved",
+          switchAvailable = false,
+          switchExpiresAt = "",
+          sliderRegion = null,
+          ok = false
+        )
+      }
+    }
+    if (terminal.ok && recoveredControlCodeSurface && recoveredControlCodeCleanupCommitted) {
+      publishControlCodeReadyAfterPanelFinalization(lastControlCodeRequestId.orEmpty())
+    }
+    return terminal
+  }
+
+  private fun ticketActionPanelDarkFinalizationFailureReason(
+    request: TicketVisualActionRequest,
+    snapshot: TicketActionPanelDarkLeaseSnapshot
+  ): String = when {
+    !snapshot.mutationMayHaveDispatched -> "ticket_action_failed"
+    request.target.activatesTicket -> "ticket_action_activation_dispatch_uncertain"
+    request.target != TicketVisualActionTarget.PROVE_CURRENT ->
+      "ticket_action_navigation_dispatch_uncertain"
+    else -> "ticket_action_v3_failed"
   }
 
   private suspend fun runTicketVisualActionV3WithCaptureLease(
@@ -1801,7 +1957,7 @@ class TicketStreamService : Service() {
         request,
         false,
         "failed",
-        "ticket_action_panel_dark_unavailable"
+        "ticket_action_failed"
       )
     }
     if (!streamActive) {
@@ -1814,6 +1970,17 @@ class TicketStreamService : Service() {
           "ticket_action_visual_stream_unavailable"
         )
       }
+    }
+    // Session preparation can suspend while the physical-touch monitor remains live. Re-check at
+    // the exact activity-launch boundary so a touch that arrived after the earlier stream gate can
+    // never be followed by a ViVi launch.
+    if (!panelLease.beforeMutationAllowed()) {
+      return ticketVisualActionTerminal(
+        request,
+        false,
+        "failed",
+        "ticket_action_failed"
+      )
     }
     panelLease.markMutationMayHaveDispatched()
     launchViviForWake("ticket_action_v3:${request.target.wireName}")
@@ -2209,7 +2376,7 @@ class TicketStreamService : Service() {
             request,
             false,
             "needs_attention",
-            "control_code_cleanup_visual_reopen_unproved",
+            "ticket_action_visual_unproved",
             observation
           )
         }
@@ -2656,7 +2823,6 @@ class TicketStreamService : Service() {
     ).let { value ->
       if (checkpointVisualMatches) value else value.copy(switchAvailable = false, switchExpiresAt = "")
     }
-    persistTicketVisualTerminalSnapshot(request, snapshot, publishedObservation)
     return snapshot
   }
 
@@ -2984,6 +3150,15 @@ class TicketStreamService : Service() {
       terminal = true,
       ok = terminalOk
     )
+    val deferSuccessfulMutationTerminal = snapshot.ok &&
+      request.target != TicketVisualActionTarget.PROVE_CURRENT
+    if (deferSuccessfulMutationTerminal) {
+      synchronized(ticketActionV3Lock) {
+        deferredTicketVisualTerminalActionId = request.actionId
+        deferredTicketVisualTerminalObservation = observation
+      }
+      return snapshot
+    }
     if (persistTicketVisualTerminalSnapshot(request, snapshot, observation)) return snapshot
     recordTicketEvent(
       "ticket_action_terminal_journal_unproved",
@@ -6960,6 +7135,7 @@ class TicketStreamService : Service() {
     reason: String,
     timeoutMillis: Long = TICKET_WAKE_LAUNCH_TIMEOUT_MILLIS
   ) {
+    if (!beginControlCodePanelDarkMutation("vivi_launch:$reason")) return
     recordTicketEvent("wake_launch_vivi_root", reason)
     val boundedTimeoutMillis = timeoutMillis.coerceAtLeast(1L)
     val startedAtMillis = SystemClock.elapsedRealtime()
@@ -8586,9 +8762,122 @@ class TicketStreamService : Service() {
     controlExitCleanupJob?.cancel()
     controlExitCleanupJob = serviceScope.launch {
       controlCodePhoneMutationLane.withOwnership {
-        runControlExitCleanup(reason)
+        runScheduledControlExitCleanupWithPanelDarkLease(reason)
       }
     }
+  }
+
+  /**
+   * A browser-close cleanup is still a phone action. It therefore owns the same panel-dark lease
+   * and phone lane as an admitted request, and it does not clear the durable cleanup fence until
+   * the cleaned surface, convergence tail, fresh zero, and exact helper shutdown are all proven.
+   */
+  private suspend fun runScheduledControlExitCleanupWithPanelDarkLease(reason: String): Boolean {
+    val ownerSuffix = SystemClock.elapsedRealtime().toString()
+    val panelLease = TicketActionPanelDarkLease(
+      actionId = "control_code:cleanup:$ownerSuffix",
+      scope = serviceScope,
+      clampRootExecutor = ticketActionPanelDarkRootExecutor,
+      verifyRootExecutor = ticketActionPanelDarkVerifyRootExecutor,
+      physicalTouchState = PhoneAutomationServiceBridge::currentRootPhysicalTouchState,
+      ownerProcessId = android.os.Process.myPid(),
+      onSnapshotChanged = { snapshot ->
+        val prior = ticketActionPanelDarkLeaseSnapshot
+        if (snapshot.failure.isNotBlank() &&
+          (prior.ownerActionId != snapshot.ownerActionId || prior.failure.isBlank())
+        ) {
+          ticketActionPanelDarkLeaseFailures.incrementAndGet()
+        }
+        ticketActionPanelDarkLeaseSnapshot = snapshot
+        broadcastStatus()
+      }
+    )
+    activeTicketActionPanelDarkLease = panelLease
+    PhoneAutomationServiceBridge.markNonTouchInput(
+      reason = "ticket:control_code_cleanup_panel_dark:$ownerSuffix",
+      durationMillis = TICKET_ACTION_V3_PANEL_DARK_LEASE_MILLIS
+    )
+    var leaseAcquired = false
+    var phoneSurfaceCleaned = false
+    var cleanupFailure: Throwable? = null
+    var finalization: TicketActionPanelDarkLeaseFinalization? = null
+    try {
+      leaseAcquired = panelLease.acquire()
+      if (leaseAcquired) {
+        phoneSurfaceCleaned = runControlExitCleanup(reason)
+      } else {
+        recordTicketEvent(
+          "control_exit_cleanup_panel_dark_acquire_failed",
+          "reason=$reason lease=${panelLease.snapshot().failure}"
+        )
+      }
+    } catch (error: Throwable) {
+      cleanupFailure = error
+      recordTicketEvent(
+        "control_exit_cleanup_panel_exception",
+        "reason=$reason error=${safeErrorDetail(error)}"
+      )
+    } finally {
+      withContext(NonCancellable) {
+        finalization = if (leaseAcquired) {
+          panelLease.releaseAfterFinalConvergence("control_exit_cleanup_terminal")
+        } else {
+          panelLease.release("control_exit_cleanup_acquire_failed")
+        }
+        if (activeTicketActionPanelDarkLease === panelLease) {
+          activeTicketActionPanelDarkLease = null
+        }
+        PhoneAutomationServiceBridge.clearNonTouchInputTailForBrowserCriticalAction(
+          "ticket:control_code_cleanup_panel_dark:$ownerSuffix:released"
+        )
+      }
+    }
+
+    val cleanupMayCommit = ticketControlCodeCleanupMayCommitAfterPanelFinalization(
+      phoneSurfaceCleaned,
+      finalization
+    )
+    if (cleanupMayCommit &&
+      commitControlCodeCleanStateAfterPanelFinalization("scheduled:$reason")
+    ) {
+      publishControlCodeReadyAfterPanelFinalization(lastControlCodeRequestId.orEmpty())
+      recordTicketEvent("control_exit_cleanup_panel_finalized", "reason=$reason")
+      broadcastStatus()
+      return true
+    }
+
+    preserveControlCodeCleanupCheckpoint("scheduled:$reason")
+    val leaseState = finalization?.snapshot ?: panelLease.snapshot()
+    val failureReason = ticketScheduledControlCleanupFailureReason(
+      leaseAcquired = leaseAcquired,
+      finalizationSafe = finalization?.safe,
+      mutationMayHaveDispatched = leaseState.mutationMayHaveDispatched
+    )
+    updateTicketSessionState(TICKET_SESSION_NEEDS_ATTENTION, failureReason)
+    recordInputGateDecision(false, failureReason)
+    markControlCodeFastNotReady("blocked", failureReason)
+    if (leaseState.mutationMayHaveDispatched) {
+      lastControlCodeRequestStatus = "failed"
+      lastControlCodeRequestReason = "control_code_cleanup_attention_needed"
+      lastControlCodeRequestCompletedAtMillis = SystemClock.elapsedRealtime()
+      lastControlCodeRequestId.orEmpty().takeIf(String::isNotBlank)?.let { requestId ->
+        sendControlCodeCleanup(
+          requestId,
+          false,
+          "control_code_cleanup_attention_needed",
+          startedAtMillis = 0L
+        )
+      }
+    }
+    recordTicketEvent(
+      "control_exit_cleanup_panel_finalization_failed",
+      "reason=$reason failure=$failureReason cleaned=$phoneSurfaceCleaned exception=${cleanupFailure != null}"
+    )
+    broadcastStatus()
+    cleanupFailure?.let { error ->
+      if (error is CancellationException) throw error
+    }
+    return false
   }
 
   private suspend fun runControlExitCleanup(reason: String): Boolean {
@@ -8647,15 +8936,83 @@ class TicketStreamService : Service() {
     closeAction: String,
     startedAtMillis: Long,
     verificationResult: String,
-    freshFrameRequested: Boolean,
-    finalViviState: TicketViviRecoveryState = TicketViviRecoveryState.TICKET_DETAIL
+    freshFrameRequested: Boolean
   ): Boolean {
+    // Every production cleanup now owns an action panel-dark lease (the admitted request, the V3
+    // visual-reopen action, or the scheduled cleanup wrapper). Keep the private identity/checkpoint
+    // intact until that lease proves its final tail and exact shutdown.
+    val deferReadyPublication = activeTicketActionPanelDarkLease != null
     val finalDetectedState = if (detectedState == "UNKNOWN" || detectedState == "CONTROL_SURFACE_LIKELY") {
       controlCodeSurfaceMemoryState() ?: lastControlExitDirtySurfaceState ?: detectedState
     } else {
       detectedState
     }
     val finalCloseAction = closeAction
+    recordTicketEvent("control_code_soft_check_ok", verificationResult.lowercase())
+    val cleanupStartedAtMillis = startedAtMillis
+    val freshFrameVerified = if (freshFrameRequested) {
+      waitForFreshStreamFrameAfterCleanup(reason, cleanupStartedAtMillis)
+    } else {
+      true
+    }
+    if (!deferReadyPublication) {
+      // A legacy/background observer may discover that the phone already looks clean, but it has
+      // no action-scoped final panel proof. Keep the durable fence closed and require the admitted
+      // visual-reopen path instead of clearing private identity on that weaker observation.
+      preserveControlCodeCleanupCheckpoint("cleanup_without_panel_finalization:$reason")
+      updateTicketSessionState(
+        TICKET_SESSION_NEEDS_ATTENTION,
+        "control_code_cleanup_panel_finalization_required"
+      )
+      recordControlExitCleanup(
+        reason,
+        finalDetectedState,
+        finalCloseAction,
+        startedAtMillis,
+        "${verificationResult}_panel_finalization_missing",
+        false,
+        freshFrameRequested,
+        freshFrameVerified
+      )
+      broadcastStatus()
+      return false
+    }
+    if (!freshFrameVerified) {
+      recordTicketEvent("post_cleanup_stream_stale", reason)
+      restartActiveStreamEngine("post_cleanup_stale_$reason")
+    } else {
+      recordTicketEvent(
+        "control_code_ready_publication_deferred",
+        "reason=$reason waiting_for_panel_dark_finalization"
+      )
+    }
+    recordControlExitCleanup(
+      reason,
+      finalDetectedState,
+      finalCloseAction,
+      startedAtMillis,
+      if (deferReadyPublication) "${verificationResult}_panel_finalization_pending" else verificationResult,
+      freshFrameVerified && !deferReadyPublication,
+      freshFrameRequested,
+      freshFrameVerified
+    )
+    broadcastStatus()
+    return freshFrameVerified
+  }
+
+  private fun commitControlCodeCleanStateAfterPanelFinalization(
+    reason: String,
+    finalViviState: TicketViviRecoveryState = TicketViviRecoveryState.TICKET_DETAIL
+  ): Boolean {
+    // Prove the durable fence clear before discarding the private in-memory identity. If this write
+    // fails, the old pending checkpoint and signatures still fence the next control request.
+    if (!persistControlCodeSignatureCleanupRequired(false)) {
+      recordTicketEvent(
+        "control_code_cleanup_checkpoint_clear_unproved",
+        "reason=$reason"
+      )
+      return false
+    }
     controlCodeModeActive = false
     controlCodeModeEnteredAtMillis = 0L
     controlCodePopupReadyUntilMillis = 0L
@@ -8669,7 +9026,6 @@ class TicketStreamService : Service() {
     activeControlCodeRawDetailState = TicketVisualPhoneState.UNKNOWN
     activeControlCodeVisualResultMode = TicketControlCodeVisualResultMode.NONE
     activeControlCodeVisualSignatureExpiresAtMillis = 0L
-    persistControlCodeSignatureCleanupRequired(false)
     viviStateMemory.record(
       state = finalViviState,
       ticketId = null,
@@ -8678,42 +9034,22 @@ class TicketStreamService : Service() {
     )
     recordInputGateDecision(allowed = true, reason = "control_exit_popup_closed")
     recordTicketEvent("control_exit_popup_closed", reason)
+    return true
+  }
+
+  private fun publishControlCodeReadyAfterPanelFinalization(requestId: String) {
     if (streamActive) {
       updateTicketSessionState(TICKET_SESSION_LIVE, "control_exit_popup_closed")
       startForegroundGuard()
     }
-    recordTicketEvent("control_code_soft_check_ok", verificationResult.lowercase())
-    val cleanupStartedAtMillis = startedAtMillis
-    val freshFrameVerified = if (freshFrameRequested) {
-      waitForFreshStreamFrameAfterCleanup(reason, cleanupStartedAtMillis)
-    } else {
-      true
-    }
-    if (!freshFrameVerified) {
-      recordTicketEvent("post_cleanup_stream_stale", reason)
-      restartActiveStreamEngine("post_cleanup_stale_$reason")
-    } else {
-      sendTicketStateEvent(
-        ticketState = TICKET_PIXEL_STATE_RAW_TICKET,
-        reason = "return_to_raw_complete",
-        requestId = lastControlCodeRequestId.orEmpty(),
-        eventStreamEpoch = streamEpoch,
-        eventFrameSequence = frameSequence,
-        minFrameSequence = frameSequence
-      )
-    }
-    recordControlExitCleanup(
-      reason,
-      finalDetectedState,
-      finalCloseAction,
-      startedAtMillis,
-      verificationResult,
-      freshFrameVerified,
-      freshFrameRequested,
-      freshFrameVerified
+    sendTicketStateEvent(
+      ticketState = TICKET_PIXEL_STATE_RAW_TICKET,
+      reason = "return_to_raw_complete",
+      requestId = requestId,
+      eventStreamEpoch = streamEpoch,
+      eventFrameSequence = frameSequence,
+      minFrameSequence = frameSequence
     )
-    broadcastStatus()
-    return freshFrameVerified
   }
 
   private suspend fun waitForFreshStreamFrameAfterCleanup(reason: String, cleanupStartedAtMillis: Long): Boolean {
@@ -9400,6 +9736,17 @@ class TicketStreamService : Service() {
           controlCodeRequestDuplicateActiveOrCompleted(cleanRequestId)
         ) return@withOwnership
 
+        var panelDarkLeaseAcquired = false
+        var resultSent = false
+        var generatedResultDelivered = false
+        var deferredCleanupOk: Boolean? = null
+        var deferredPhoneSurfaceCleaned = false
+        var deferredCleanupReason = ""
+        var reason = "control_code_request_session_unavailable"
+        var value = ""
+        var dirtyHierarchy = ""
+        try {
+
         val panelOwnerId = "control_code:${cleanRequestId.takeLast(24)}"
         panelDarkLease = TicketActionPanelDarkLease(
           actionId = panelOwnerId,
@@ -9423,11 +9770,13 @@ class TicketStreamService : Service() {
           reason = "ticket:control_code_panel_dark:${cleanRequestId.takeLast(24)}",
           durationMillis = TICKET_ACTION_V3_PANEL_DARK_LEASE_MILLIS
         )
-        val acquiredPanelDarkLease = panelDarkLease?.acquire() == true
-        if (!acquiredPanelDarkLease) {
-          val failureReason = panelDarkLease?.snapshot()?.failure
-            ?.ifBlank { "control_code_panel_dark_unavailable" }
-            ?: "control_code_panel_dark_unavailable"
+        panelDarkLeaseAcquired = panelDarkLease?.acquire() == true
+        if (!panelDarkLeaseAcquired) {
+          val failureReason = "control_code_panel_dark_unavailable"
+          recordTicketEvent(
+            "control_code_panel_dark_acquire_failed",
+            "lease=${panelDarkLease?.snapshot()?.failure.orEmpty()}"
+          )
           lastControlCodeRequestStatus = "failed"
           lastControlCodeRequestReason = failureReason
           lastControlCodeRequestCompletedAtMillis = SystemClock.elapsedRealtime()
@@ -9466,10 +9815,6 @@ class TicketStreamService : Service() {
         val fastStateAcceptedAtAdmission = controlCodeFastStateRevisionAccepted(cleanFastRevision)
         markControlCodeFastNotReady("cleanup", "control_code_request")
         recordTicketEvent("control_code_request_running", "request=$cleanRequestId")
-        var reason = "control_code_request_session_unavailable"
-        var value = ""
-        var resultSent = false
-        var dirtyHierarchy = ""
         try {
           val preflight = ensureControlCodeRequestPreflight(
             requestedFastRevision = cleanFastRevision,
@@ -9495,9 +9840,8 @@ class TicketStreamService : Service() {
             dirtyHierarchy = delivery.generatedHierarchy
             if (delivery.ok) {
               val duration = (SystemClock.elapsedRealtime() - startedAtMillis).coerceAtLeast(0L)
-              lastControlCodeRequestStatus = "succeeded"
-              lastControlCodeRequestReason = "generated"
-              lastControlCodeRequestCompletedAtMillis = SystemClock.elapsedRealtime()
+              lastControlCodeRequestStatus = "running"
+              lastControlCodeRequestReason = "generated_cleanup_pending"
               beginControlCodeBrowserCaptureWait(cleanRequestId)
               recordControlCodeTimingSummary(
                 stage = "result_ready",
@@ -9521,6 +9865,7 @@ class TicketStreamService : Service() {
                 phases = phases
               )
               resultSent = true
+              generatedResultDelivered = true
               val capture = waitForControlCodeBrowserCapture(cleanRequestId, phases, startedAtMillis)
               clearControlCodeBrowserCaptureWait(cleanRequestId)
               val cleanupReason = if (capture.ok) "browser_capture_confirmed" else capture.reason
@@ -9532,26 +9877,12 @@ class TicketStreamService : Service() {
               )
               val requestSucceeded = capture.ok && cleaned
               markControlCodeRequestPhase(phases, "cleanup_finished", startedAtMillis)
-              sendControlCodeCleanup(
-                cleanRequestId,
-                requestSucceeded,
-                when {
-                  !capture.ok -> "browser_capture_failed_${capture.reason}"
-                  cleaned -> "return_to_raw_complete"
-                  else -> "control_code_cleanup_attention_needed"
-                },
-                startedAtMillis
-              )
-              if (requestSucceeded) {
-                markControlCodeFastReady("cleanup:$cleanupReason")
-              } else {
-                lastControlCodeRequestStatus = "failed"
-                lastControlCodeRequestReason = if (!capture.ok) {
-                  "browser_capture_failed_${capture.reason}"
-                } else {
-                  "control_code_cleanup_attention_needed"
-                }
-                markControlCodeFastNotReady("blocked", lastControlCodeRequestReason.orEmpty())
+              deferredPhoneSurfaceCleaned = cleaned
+              deferredCleanupOk = requestSucceeded
+              deferredCleanupReason = when {
+                !capture.ok -> "browser_capture_failed_${capture.reason}"
+                cleaned -> "return_to_raw_complete"
+                else -> "control_code_cleanup_attention_needed"
               }
             } else if (delivery.cleanupRequired) {
               sendControlCodeResult(
@@ -9561,13 +9892,13 @@ class TicketStreamService : Service() {
               val cleaned = returnControlCodeSurfaceToRawTicket(
                 dirtyHierarchy, "control_code_request_failed_return_raw", phases, startedAtMillis
               )
-              sendControlCodeCleanup(
-                cleanRequestId, cleaned,
-                if (cleaned) "ticket_detail" else "control_code_cleanup_attention_needed",
-                startedAtMillis
-              )
-              if (cleaned) markControlCodeFastReady("failed_delivery_cleanup")
-              else markControlCodeFastNotReady("blocked", "control_code_cleanup_attention_needed")
+              deferredPhoneSurfaceCleaned = cleaned
+              deferredCleanupOk = cleaned
+              deferredCleanupReason = if (cleaned) {
+                "ticket_detail"
+              } else {
+                "control_code_cleanup_attention_needed"
+              }
             }
           } else {
             reason = inputGateReason.ifBlank { reason }
@@ -9591,16 +9922,13 @@ class TicketStreamService : Service() {
               startedAtMillis
             )
           }.getOrDefault(false)
-          sendControlCodeCleanup(
-            cleanRequestId, cleaned,
-            if (cleaned) "ticket_detail" else "control_code_cleanup_attention_needed",
-            startedAtMillis
-          )
-          if (cleaned) markControlCodeFastReady("exception_cleanup")
-          else markControlCodeFastNotReady("blocked", "control_code_cleanup_attention_needed")
-        }
-        if (!resultSent) {
-          sendControlCodeResult(cleanRequestId, false, reason, value, startedAtMillis, phases, false)
+          deferredPhoneSurfaceCleaned = cleaned
+          deferredCleanupOk = cleaned
+          deferredCleanupReason = if (cleaned) {
+            "ticket_detail"
+          } else {
+            "control_code_cleanup_attention_needed"
+          }
         }
         lastControlCodeRequestDurationMillis = (SystemClock.elapsedRealtime() - startedAtMillis).coerceAtLeast(0L)
         lastControlCodeRequestPhases = phases.toMap()
@@ -9611,25 +9939,121 @@ class TicketStreamService : Service() {
           databaseSubmissionEpochMillis = databaseSubmissionEpochMillis,
           totalDurationMillis = lastControlCodeRequestDurationMillis
         )
+        } finally {
+          val panelFinalization = withContext(NonCancellable) {
+            keyboardClampLease?.release("control_code_request_finally")
+            if (activeControlCodeKeyboardClamp === keyboardClampLease) {
+              activeControlCodeKeyboardClamp = null
+            }
+            val completed = if (panelDarkLeaseAcquired) {
+              panelDarkLease?.releaseAfterFinalConvergence("control_code_terminal")
+            } else {
+              panelDarkLease?.release("control_code_acquire_failed")
+            }
+            if (activeTicketActionPanelDarkLease === panelDarkLease) {
+              activeTicketActionPanelDarkLease = null
+            }
+            PhoneAutomationServiceBridge.clearNonTouchInputTailForBrowserCriticalAction(
+              "ticket:control_code_panel_dark:${cleanRequestId.takeLast(24)}:released"
+            )
+            completed
+          }
+          if (panelDarkLeaseAcquired) {
+            val leaseState = panelFinalization?.snapshot ?: panelDarkLease?.snapshot()
+              ?: TicketActionPanelDarkLeaseSnapshot()
+            if (panelFinalization?.safe == true) {
+              val localCleanupCommitted = if (
+                ticketControlCodeCleanupMayCommitAfterPanelFinalization(
+                  deferredPhoneSurfaceCleaned,
+                  panelFinalization
+                )
+              ) {
+                commitControlCodeCleanStateAfterPanelFinalization(
+                  "control_code_request:$deferredCleanupReason"
+                )
+              } else {
+                false
+              }
+              if (leaseState.mutationMayHaveDispatched && !localCleanupCommitted) {
+                preserveControlCodeCleanupCheckpoint(
+                  "control_code_request_checkpoint_clear_unproved:$deferredCleanupReason"
+                )
+              }
+              if (!resultSent) {
+                val cleanupPending = leaseState.mutationMayHaveDispatched && !localCleanupCommitted
+                sendControlCodeResult(
+                  cleanRequestId, false, reason, value, startedAtMillis, phases,
+                  cleanupPending = cleanupPending
+                )
+                resultSent = true
+              }
+              deferredCleanupOk?.let { cleanupOk ->
+                if (cleanupOk && localCleanupCommitted) {
+                  publishControlCodeReadyAfterPanelFinalization(cleanRequestId)
+                  sendControlCodeCleanup(
+                    cleanRequestId, true, deferredCleanupReason, startedAtMillis
+                  )
+                  markControlCodeFastReady("cleanup:$deferredCleanupReason")
+                  if (generatedResultDelivered) {
+                    lastControlCodeRequestStatus = "succeeded"
+                    lastControlCodeRequestReason = "generated"
+                    lastControlCodeRequestCompletedAtMillis = SystemClock.elapsedRealtime()
+                  }
+                } else {
+                  val cleanupFailureReason = if (
+                    deferredPhoneSurfaceCleaned && !localCleanupCommitted
+                  ) {
+                    "control_code_cleanup_checkpoint_clear_unproved"
+                  } else {
+                    deferredCleanupReason
+                  }
+                  lastControlCodeRequestStatus = "failed"
+                  lastControlCodeRequestReason = cleanupFailureReason
+                  lastControlCodeRequestCompletedAtMillis = SystemClock.elapsedRealtime()
+                  sendControlCodeCleanup(
+                    cleanRequestId, false, cleanupFailureReason, startedAtMillis
+                  )
+                  markControlCodeFastNotReady("blocked", cleanupFailureReason)
+                }
+              }
+            } else {
+              val afterPossibleDispatch = leaseState.mutationMayHaveDispatched
+              if (afterPossibleDispatch ||
+                deferredCleanupOk != null ||
+                controlCodeSignatureCleanupRequired
+              ) {
+                preserveControlCodeCleanupCheckpoint("control_code_request_unsafe_finalization")
+              }
+              val failureReason = if (afterPossibleDispatch) {
+                "control_code_cleanup_attention_needed"
+              } else {
+                "control_code_panel_dark_unavailable"
+              }
+              lastControlCodeRequestStatus = "failed"
+              lastControlCodeRequestReason = failureReason
+              lastControlCodeRequestCompletedAtMillis = SystemClock.elapsedRealtime()
+              if (!resultSent) {
+                sendControlCodeResult(
+                  cleanRequestId, false, failureReason, value, startedAtMillis, phases,
+                  cleanupPending = afterPossibleDispatch
+                )
+                resultSent = true
+              }
+              if (afterPossibleDispatch || deferredCleanupOk != null) {
+                sendControlCodeCleanup(
+                  cleanRequestId, false, "control_code_cleanup_attention_needed", startedAtMillis
+                )
+              }
+              markControlCodeFastNotReady("blocked", failureReason)
+            }
+          }
+        }
       }
     } finally {
       if (burstStarted) rootHardwareH264CaptureEngine.stopControlCodeRequestBurst("control_code_request_finally")
-      withContext(NonCancellable) {
-        keyboardClampLease?.release("control_code_request_finally")
-        panelDarkLease?.release("control_code_terminal")
-      }
       requestPhases?.let { phases ->
         lastControlCodeRequestPhases = synchronized(phases) { phases.toMap() }
       }
-      if (activeControlCodeKeyboardClamp === keyboardClampLease) {
-        activeControlCodeKeyboardClamp = null
-      }
-      if (activeTicketActionPanelDarkLease === panelDarkLease) {
-        activeTicketActionPanelDarkLease = null
-      }
-      PhoneAutomationServiceBridge.clearNonTouchInputTailForBrowserCriticalAction(
-        "ticket:control_code_panel_dark:${cleanRequestId.takeLast(24)}:released"
-      )
       rootHardwareH264CaptureEngine.clearTransientControlCodeVisualProbes()
       scheduleControlCodeVisualSignatureExpiry()
       releaseControlCodeAutomationForRequest()
@@ -10699,13 +11123,25 @@ class TicketStreamService : Service() {
       CONTROL_CODE_VISUAL_CHECKPOINT_PREFERENCES,
       Context.MODE_PRIVATE
     ).edit().putBoolean(CONTROL_CODE_VISUAL_CHECKPOINT_PENDING_KEY, required)
-    if (required) {
-      if (!editor.commit()) return false
-    } else {
-      editor.apply()
-    }
+    // Both setting and clearing this gate are safety decisions. Public readiness may follow a
+    // clear, so an asynchronous apply is not strong enough for the finalization boundary.
+    if (!editor.commit()) return false
     controlCodeSignatureCleanupRequired = required
     return true
+  }
+
+  private fun preserveControlCodeCleanupCheckpoint(reason: String): Boolean {
+    val persisted = persistControlCodeSignatureCleanupRequired(true)
+    if (!persisted) {
+      // Keep the live admission fence closed even if durable storage is temporarily unavailable.
+      // The failed durable write is itself a needs-attention condition and must never reopen input.
+      controlCodeSignatureCleanupRequired = true
+      recordTicketEvent(
+        "control_code_cleanup_checkpoint_set_unproved",
+        "reason=$reason"
+      )
+    }
+    return persisted
   }
 
   private suspend fun awaitStableControlCodeSubmitLayout(
@@ -10986,6 +11422,7 @@ class TicketStreamService : Service() {
     y: Int,
     reason: String
   ): Boolean {
+    if (!beginControlCodePanelDarkMutation(reason)) return false
     recordTicketEvent("control_code_keyboard_free_tap", "reason=$reason source=root_panel_clamped")
     PhoneAutomationServiceBridge.markNonTouchInput("ticket:$reason")
     return try {
@@ -12621,12 +13058,45 @@ class TicketStreamService : Service() {
     kept.forEach { recentControlCodeResultOrder.addLast(it) }
   }
 
+  /**
+   * Every ViVi input in an admitted control-code request crosses the same synchronous physical-
+   * touch and exact-zero boundary. Once this returns false, the lease remains terminally inactive,
+   * so retry/recovery branches can observe but cannot dispatch another phone input.
+   */
+  private fun beginControlCodePanelDarkMutation(reason: String): Boolean {
+    val lease = activeTicketActionPanelDarkLease ?: return true
+    if (!lease.snapshot().ownerActionId.startsWith("control_code:")) return true
+    if (!lease.beforeMutationAllowed()) {
+      recordInputGateDecision(false, "control_code_panel_dark_preempted:$reason")
+      recordTicketEvent(
+        "control_code_panel_dark_mutation_blocked",
+        "reason=$reason release=${lease.snapshot().releaseReason}"
+      )
+      return false
+    }
+    // The root call can be accepted even when its result is lost. Mark the attempt before crossing
+    // that boundary so later touch/zero loss is always terminal and never eligible for replay.
+    lease.markMutationMayHaveDispatched()
+    return true
+  }
+
+  private fun controlCodePanelDarkMutationBlockedResult(reason: String): RootResult = RootResult(
+    exitCode = 46,
+    stdout = "",
+    stderr = "control-code panel-dark mutation gate blocked",
+    command = "panel_dark_gate:$reason",
+    durationMs = 0L
+  )
+
   private suspend fun runFastNonTouchInput(
     command: String,
     reason: String,
     postMillis: Long = NON_TOUCH_PANEL_SLEEP_CLAMP_POST_MILLIS,
     timeout: Duration = NON_TOUCH_ROOT_COMMAND_TIMEOUT_MILLIS.milliseconds
   ): RootResult {
+    if (!beginControlCodePanelDarkMutation(reason)) {
+      return controlCodePanelDarkMutationBlockedResult(reason)
+    }
     PhoneAutomationServiceBridge.markNonTouchInput("ticket:$reason")
     val commandTimeout = (timeout - postMillis.milliseconds).coerceAtLeast(250.milliseconds)
     val result = inputRootExecutor.runScript(
@@ -12646,6 +13116,9 @@ class TicketStreamService : Service() {
     reason: String,
     timeout: Duration
   ): RootResult {
+    if (!beginControlCodePanelDarkMutation(reason)) {
+      return controlCodePanelDarkMutationBlockedResult(reason)
+    }
     PhoneAutomationServiceBridge.markNonTouchInput("ticket:$reason")
     return try {
       val rawResult = inputRootExecutor.runScript(
@@ -12667,6 +13140,9 @@ class TicketStreamService : Service() {
     command: String,
     reason: String
   ): RootResult {
+    if (!beginControlCodePanelDarkMutation(reason)) {
+      return controlCodePanelDarkMutationBlockedResult(reason)
+    }
     PhoneAutomationServiceBridge.markNonTouchInput("ticket:$reason")
     return try {
       val timeout = CONTROL_CODE_FAST_CLOSE_COMMAND_TIMEOUT_MILLIS.milliseconds
@@ -12683,6 +13159,9 @@ class TicketStreamService : Service() {
     timeout: Duration = TICKET_WAKE_RECOVERY_INPUT_TIMEOUT_MILLIS.milliseconds,
     zeroTailPanelClamp: Boolean = false
   ): RootResult {
+    if (!beginControlCodePanelDarkMutation(reason)) {
+      return controlCodePanelDarkMutationBlockedResult(reason)
+    }
     val suppressionTailMillis = if (zeroTailPanelClamp) 0L else NON_TOUCH_INPUT_SUPPRESSION_MILLIS
     if (zeroTailPanelClamp) {
       PhoneAutomationServiceBridge.clearNonTouchInputTailForBrowserCriticalAction("ticket:$reason")
@@ -12709,6 +13188,9 @@ class TicketStreamService : Service() {
   }
 
   private suspend fun runFastNonTouchWakeScript(command: String, reason: String, timeout: Duration): RootResult {
+    if (!beginControlCodePanelDarkMutation(reason)) {
+      return controlCodePanelDarkMutationBlockedResult(reason)
+    }
     PhoneAutomationServiceBridge.markNonTouchInput("ticket:$reason")
     val activeReassertJob = serviceScope.launch {
       while (true) {
@@ -12728,6 +13210,9 @@ class TicketStreamService : Service() {
   }
 
   private suspend fun runFastNonTouchScript(command: String, reason: String, timeout: Duration): RootResult {
+    if (!beginControlCodePanelDarkMutation(reason)) {
+      return controlCodePanelDarkMutationBlockedResult(reason)
+    }
     PhoneAutomationServiceBridge.markNonTouchInput("ticket:$reason")
     val activeReassertJob = serviceScope.launch {
       while (true) {

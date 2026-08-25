@@ -146,7 +146,9 @@ class TicketStreamServiceSourceTest {
       wrapper.indexOf("runTicketVisualActionV3WithCaptureLease("))
     assertTrue(wrapper.contains("finally"))
     assertTrue(wrapper.contains("withContext(NonCancellable)"))
-    assertTrue(wrapper.contains("panelLease.release(\"ticket_action_terminal\")"))
+    assertTrue(wrapper.contains(
+      "panelLease.releaseAfterFinalConvergence(\"ticket_action_terminal\")"
+    ))
     assertTrue(wrapper.contains("ticket_action_physical_touch_preempted_after_dispatch"))
     assertTrue(panelDarkLease.contains("physical_touch_at_mutation_boundary"))
     assertTrue(panelDarkLease.contains("/proc/\${'$'}owner_pid/stat"))
@@ -167,9 +169,252 @@ class TicketStreamServiceSourceTest {
       lane.indexOf("RequestScopedKeyboardClampLease("))
     assertTrue(lane.indexOf("panelDarkLease?.acquire()") <
       lane.indexOf("ensureControlCodeRequestPreflight("))
-    assertTrue(request.contains("withContext(NonCancellable)"))
-    assertTrue(request.contains("keyboardClampLease?.release(\"control_code_request_finally\")"))
-    assertTrue(request.contains("panelDarkLease?.release(\"control_code_terminal\")"))
+    val laneStart = request.indexOf("controlCodePhoneMutationLane.withOwnership {")
+    val outerFinally = request.lastIndexOf("\n    } finally {")
+    val laneKeyboardRelease = request.indexOf(
+      "keyboardClampLease?.release(\"control_code_request_finally\")",
+      laneStart
+    )
+    val lanePanelTailRelease = request.indexOf(
+      "panelDarkLease?.releaseAfterFinalConvergence(\"control_code_terminal\")",
+      laneStart
+    )
+    val readyPublication = request.indexOf(
+      "publishControlCodeReadyAfterPanelFinalization(cleanRequestId)",
+      lanePanelTailRelease
+    )
+    assertTrue(laneStart >= 0)
+    assertTrue(outerFinally > laneStart)
+    assertTrue(laneKeyboardRelease in laneStart until outerFinally)
+    assertTrue(lanePanelTailRelease in laneKeyboardRelease until outerFinally)
+    assertTrue(readyPublication in lanePanelTailRelease until outerFinally)
+    assertFalse(request.substring(outerFinally).contains(
+      "keyboardClampLease?.release(\"control_code_request_finally\")"
+    ))
+    assertFalse(request.substring(outerFinally).contains("panelDarkLease?.release("))
+  }
+
+  @Test
+  fun everyControlCodeViviMutationIsFencedAndBecomesNonReplayableBeforeDispatch() {
+    val gate = body(
+      service,
+      "private fun beginControlCodePanelDarkMutation",
+      "private fun controlCodePanelDarkMutationBlockedResult"
+    )
+    assertTrue(gate.indexOf("lease.beforeMutationAllowed()") <
+      gate.indexOf("lease.markMutationMayHaveDispatched()"))
+    assertTrue(gate.contains("control_code_panel_dark_mutation_blocked"))
+
+    listOf(
+      "private suspend fun runFastNonTouchInput",
+      "private suspend fun runSensitiveFastNonTouchScript",
+      "private suspend fun runFastOneShotControlSurfaceCloseInput",
+      "private suspend fun runFastRecoveryInput",
+      "private suspend fun runFastNonTouchWakeScript",
+      "private suspend fun runFastNonTouchScript"
+    ).forEachIndexed { index, signature ->
+      val next = listOf(
+        "private suspend fun runSensitiveFastNonTouchScript",
+        "private suspend fun runFastOneShotControlSurfaceCloseInput",
+        "private suspend fun runFastRecoveryInput",
+        "private suspend fun runFastNonTouchWakeScript",
+        "private suspend fun runFastNonTouchScript",
+        "private fun wrapNonTouchPanelSleepClamp"
+      )[index]
+      val helper = body(service, signature, next)
+      assertTrue("missing panel-dark gate in $signature", helper.contains(
+        "beginControlCodePanelDarkMutation(reason)"
+      ))
+    }
+    val submitTap = body(
+      service,
+      "private suspend fun tapControlCodePointWithoutKeyboard",
+      "private suspend fun waitForEnteredControlCodeValueVisualProof"
+    )
+    assertTrue(submitTap.contains("if (!beginControlCodePanelDarkMutation(reason)) return false"))
+    val launch = body(
+      service,
+      "private suspend fun launchViviForWake",
+      "private fun remainingWakeBudgetMillis"
+    )
+    assertTrue(launch.indexOf("beginControlCodePanelDarkMutation") < launch.indexOf("launchVivi()"))
+  }
+
+  @Test
+  fun controlCodeTerminalReadinessWaitsForKeyboardTailFreshZeroAndExactShutdownInsideLane() {
+    val request = body(
+      service,
+      "private suspend fun handleGenerateControlCode(",
+      "private suspend fun handleGenerateRigasSatiksmeMonthlyTicketQr"
+    )
+    val laneStart = request.indexOf("controlCodePhoneMutationLane.withOwnership {")
+    val keyboardRelease = request.indexOf(
+      "keyboardClampLease?.release(\"control_code_request_finally\")",
+      laneStart
+    )
+    val tail = request.indexOf(
+      "panelDarkLease?.releaseAfterFinalConvergence(\"control_code_terminal\")",
+      keyboardRelease
+    )
+    val clearOwner = request.indexOf("activeTicketActionPanelDarkLease = null", tail)
+    val clearTail = request.indexOf(
+      "clearNonTouchInputTailForBrowserCriticalAction(",
+      clearOwner
+    )
+    val safeGate = request.indexOf("panelFinalization?.safe == true", clearTail)
+    val localCleanupCommit = request.indexOf(
+      "commitControlCodeCleanStateAfterPanelFinalization(",
+      safeGate
+    )
+    val rawReady = request.indexOf("publishControlCodeReadyAfterPanelFinalization", localCleanupCommit)
+    val cleanupSuccess = request.indexOf("sendControlCodeCleanup(", rawReady)
+    val fastReady = request.indexOf("markControlCodeFastReady(", cleanupSuccess)
+    val laneEnd = request.lastIndexOf("\n      }")
+    assertTrue(laneStart >= 0)
+    assertTrue(keyboardRelease > laneStart)
+    assertTrue(tail > keyboardRelease)
+    assertTrue(clearOwner > tail)
+    assertTrue(clearTail > clearOwner)
+    assertTrue(safeGate > clearTail)
+    assertTrue(localCleanupCommit > safeGate)
+    assertTrue(rawReady > localCleanupCommit)
+    assertTrue(cleanupSuccess > rawReady)
+    assertTrue(fastReady > cleanupSuccess)
+    assertTrue(laneEnd > fastReady)
+    assertTrue(request.contains("cleanupPending = afterPossibleDispatch"))
+    assertTrue(request.contains("control_code_cleanup_attention_needed"))
+    assertTrue(request.contains("control_code_panel_dark_unavailable"))
+    assertTrue(request.contains(
+      "preserveControlCodeCleanupCheckpoint(\"control_code_request_unsafe_finalization\")"
+    ))
+  }
+
+  @Test
+  fun scheduledControlExitCleanupOwnsPanelLeaseAndClearsNothingBeforeSafeFinalization() {
+    val schedule = body(
+      service,
+      "private fun scheduleControlExitCleanup",
+      "private suspend fun runScheduledControlExitCleanupWithPanelDarkLease"
+    )
+    val cleanup = body(
+      service,
+      "private suspend fun runScheduledControlExitCleanupWithPanelDarkLease",
+      "private suspend fun runControlExitCleanup"
+    )
+    val complete = body(
+      service,
+      "private suspend fun completeControlExitCleanup",
+      "private fun commitControlCodeCleanStateAfterPanelFinalization"
+    )
+    assertTrue(schedule.contains("controlCodePhoneMutationLane.withOwnership"))
+    assertTrue(schedule.contains("runScheduledControlExitCleanupWithPanelDarkLease(reason)"))
+    val acquire = cleanup.indexOf("panelLease.acquire()")
+    val mutate = cleanup.indexOf("runControlExitCleanup(reason)", acquire)
+    val tail = cleanup.indexOf("panelLease.releaseAfterFinalConvergence", mutate)
+    val safeGate = cleanup.indexOf(
+      "ticketControlCodeCleanupMayCommitAfterPanelFinalization(",
+      tail
+    )
+    val clearCheckpoint = cleanup.indexOf(
+      "commitControlCodeCleanStateAfterPanelFinalization(\"scheduled:${'$'}reason\")",
+      safeGate
+    )
+    val rawReady = cleanup.indexOf("publishControlCodeReadyAfterPanelFinalization", clearCheckpoint)
+    val failClosed = cleanup.indexOf("preserveControlCodeCleanupCheckpoint", rawReady)
+    assertTrue(acquire >= 0)
+    assertTrue(mutate > acquire)
+    assertTrue(tail > mutate)
+    assertTrue(safeGate > tail)
+    assertTrue(clearCheckpoint > safeGate)
+    assertTrue(rawReady > clearCheckpoint)
+    assertTrue(failClosed > rawReady)
+    assertTrue(cleanup.contains("activeTicketActionPanelDarkLease = panelLease"))
+    assertTrue(cleanup.contains("withContext(NonCancellable)"))
+    assertTrue(cleanup.contains("TICKET_SESSION_NEEDS_ATTENTION"))
+    assertTrue(complete.contains("val deferReadyPublication = activeTicketActionPanelDarkLease != null"))
+    assertFalse(complete.contains("activeControlCodeRawVisualSignature = \"\""))
+    assertFalse(complete.contains("activeControlCodeGeneratedVisualSignature = \"\""))
+  }
+
+  @Test
+  fun v3SuccessJournalAndPublicTerminalCannotPrecedePanelDarkFinalization() {
+    val wrapper = body(
+      service,
+      "private suspend fun runTicketVisualActionV3(",
+      "private suspend fun runTicketVisualActionV3WithCaptureLease"
+    )
+    val tail = wrapper.indexOf("panelLease.releaseAfterFinalConvergence")
+    val finalProof = wrapper.indexOf(
+      "ticketVisualSuccessProofCurrentAfterPanelFinalization(",
+      tail
+    )
+    val finalSafeGate = wrapper.indexOf("completedLease?.safe != true", tail)
+    val terminalPersist = wrapper.indexOf("persistTicketVisualTerminalSnapshot", finalSafeGate)
+    assertTrue(tail >= 0)
+    assertTrue(finalProof > tail)
+    assertTrue(finalSafeGate > tail)
+    assertTrue(terminalPersist > finalSafeGate)
+    listOf(
+      "proofGeneration = generation",
+      "currentGeneration = ticketActionV3Generation",
+      "currentStreamEpoch = streamEpoch",
+      "latestKeyFrameEpoch = keyFrame?.epoch ?: 0L"
+    ).forEach { assertTrue(wrapper.contains(it)) }
+    val staleProofTerminal = wrapper.substringAfter("provisional.ok && !successfulProofCurrent ->")
+      .substringBefore("provisional.ok && !recoveredControlCodeCleanupCommitted ->")
+    assertTrue(staleProofTerminal.contains("status = \"needs_attention\""))
+    assertTrue(staleProofTerminal.contains("currentView = TicketVisualActionView.UNKNOWN"))
+    assertTrue(staleProofTerminal.contains("reason = \"ticket_action_visual_unproved\""))
+    assertTrue(staleProofTerminal.contains("switchAvailable = false"))
+    assertTrue(staleProofTerminal.contains("sliderRegion = null"))
+    assertTrue(wrapper.contains("terminal.ok && successfulProofCurrent"))
+    assertTrue(wrapper.contains("ticket_action_activation_dispatch_uncertain"))
+    assertTrue(wrapper.contains("ticket_action_navigation_dispatch_uncertain"))
+    assertTrue(wrapper.contains("ticket_action_failed"))
+
+    val terminal = body(
+      service,
+      "private fun ticketVisualActionTerminal",
+      "private fun persistTicketVisualTerminalSnapshot"
+    )
+    assertTrue(terminal.contains("deferSuccessfulMutationTerminal"))
+    assertTrue(terminal.contains("request.target != TicketVisualActionTarget.PROVE_CURRENT"))
+  }
+
+  @Test
+  fun v3RechecksPanelImmediatelyBeforeLaunchAndDefersRecoveredControlReadiness() {
+    val wrapper = body(
+      service,
+      "private suspend fun runTicketVisualActionV3(",
+      "private suspend fun runTicketVisualActionV3WithCaptureLease"
+    )
+    val action = body(
+      service,
+      "private suspend fun runTicketVisualActionV3WithCaptureLease",
+      "private suspend fun proveCurrentTicketVisualAction"
+    )
+    val launch = action.indexOf("launchViviForWake(\"ticket_action_v3:")
+    val mark = action.lastIndexOf("panelLease.markMutationMayHaveDispatched()", launch)
+    val immediateGate = action.lastIndexOf("if (!panelLease.beforeMutationAllowed())", mark)
+    assertTrue(launch >= 0)
+    assertTrue(mark in (immediateGate + 1) until launch)
+    assertTrue(immediateGate >= 0)
+
+    val tail = wrapper.indexOf("panelLease.releaseAfterFinalConvergence")
+    val proof = wrapper.indexOf("val successfulProofCurrent", tail)
+    val cleanupCommit = wrapper.indexOf(
+      "commitControlCodeCleanStateAfterPanelFinalization(\"ticket_action_visual_reopen\")",
+      proof
+    )
+    val terminalPersist = wrapper.indexOf("persistTicketVisualTerminalSnapshot", cleanupCommit)
+    val rawReady = wrapper.indexOf("publishControlCodeReadyAfterPanelFinalization", terminalPersist)
+    assertTrue(proof > tail)
+    assertTrue(cleanupCommit > proof)
+    assertTrue(terminalPersist > cleanupCommit)
+    assertTrue(rawReady > terminalPersist)
+    assertTrue(wrapper.contains(
+      "preserveControlCodeCleanupCheckpoint(\"ticket_action_visual_reopen_finalization_unproved\")"
+    ))
   }
 
   @Test
@@ -2441,9 +2686,13 @@ class TicketStreamServiceSourceTest {
   @Test
   fun nextRequestIsReleasedAndMarkedReadyAfterSuccessfulCleanup() {
     val generate = body(service, "private suspend fun handleGenerateControlCode", "private suspend fun handleGenerateRigasSatiksmeMonthlyTicketQr")
-    assertTrue(generate.contains("markControlCodeFastReady(\"cleanup:${'$'}cleanupReason\")"))
-    assertTrue(generate.contains("markControlCodeFastReady(\"failed_delivery_cleanup\")"))
-    assertTrue(generate.contains("markControlCodeFastReady(\"exception_cleanup\")"))
+    val finalZeroAndStop = generate.indexOf(
+      "panelDarkLease?.releaseAfterFinalConvergence(\"control_code_terminal\")"
+    )
+    val ready = generate.indexOf("markControlCodeFastReady(\"cleanup:${'$'}deferredCleanupReason\")")
+    assertTrue(finalZeroAndStop >= 0)
+    assertTrue(ready > finalZeroAndStop)
+    assertTrue(generate.contains("panelFinalization?.safe == true"))
     assertTrue(generate.contains("releaseControlCodeAutomationForRequest()"))
   }
 
