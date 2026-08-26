@@ -479,7 +479,6 @@ class TicketStreamService : Service() {
   private var postRemoteTapForegroundCheckJob: Job? = null
   private var controlExitCleanupJob: Job? = null
   @Volatile private var activeControlCodeKeyboardClamp: RequestScopedKeyboardClampLease? = null
-  @Volatile private var activeControlCodeRawVisualSignature: String = ""
   @Volatile private var activeControlCodeGeneratedVisualSignature: String = ""
   @Volatile private var activeControlCodeVisualSignatureEpoch: String = ""
   @Volatile private var activeControlCodeRawDetailAnchor: String = ""
@@ -9149,7 +9148,6 @@ class TicketStreamService : Service() {
     lastControlCodeSurfaceState = null
     lastControlCodeSurfaceSeenAtMillis = 0L
     lastControlExitDirtySurfaceState = null
-    activeControlCodeRawVisualSignature = ""
     activeControlCodeGeneratedVisualSignature = ""
     activeControlCodeVisualSignatureEpoch = ""
     activeControlCodeRawDetailAnchor = ""
@@ -9853,7 +9851,6 @@ class TicketStreamService : Service() {
     lastControlCodeRequestId = cleanRequestId
     lastControlCodeRequestStatus = "queued"
     lastControlCodeRequestReason = null
-    activeControlCodeRawVisualSignature = ""
     activeControlCodeGeneratedVisualSignature = ""
     activeControlCodeVisualSignatureEpoch = ""
     activeControlCodeRawDetailAnchor = ""
@@ -11150,23 +11147,14 @@ class TicketStreamService : Service() {
       recordInputGateDecision(allowed = false, reason = "control_code_button_bounds_unproved")
       return null
     }
-    val preSubmitVisualAnchor = awaitStableControlCodeRawVisualSignature(
-      "control_code_before_popup_signature"
-    ) ?: run {
-      recordInputGateDecision(allowed = false, reason = "control_code_baseline_visual_unproved")
-      recordTicketEvent("control_code_request_fast_fail", "reason=baseline_visual_unproved")
-      return null
-    }
-    activeControlCodeRawVisualSignature = preSubmitVisualAnchor.signature
     activeControlCodeGeneratedVisualSignature = ""
-    activeControlCodeVisualSignatureEpoch = preSubmitVisualAnchor.epoch
+    activeControlCodeVisualSignatureEpoch = ""
     activeControlCodeRawDetailAnchor = visualDetail.currentAnchor
     activeControlCodeRawDetailState = visualDetail.state
     activeControlCodeVisualResultMode = TicketControlCodeVisualResultMode.NONE
     activeControlCodeVisualSignatureExpiresAtMillis = SystemClock.elapsedRealtime() +
       CONTROL_CODE_VISUAL_SIGNATURE_TTL_MILLIS
     if (!persistControlCodeSignatureCleanupRequired(true)) {
-      activeControlCodeRawVisualSignature = ""
       activeControlCodeGeneratedVisualSignature = ""
       activeControlCodeVisualSignatureEpoch = ""
       activeControlCodeRawDetailAnchor = ""
@@ -11226,39 +11214,6 @@ class TicketStreamService : Service() {
     return null
   }
 
-  private suspend fun awaitStableControlCodeRawVisualSignature(
-    reason: String
-  ): TicketControlCodeVisualSignatureAnchor? {
-    val proof = TicketControlCodeVisualSignatureProof(requiredSamples = 3)
-    repeat(CONTROL_CODE_FAST_INTERACTION_RETRY_COUNT + 3) { attempt ->
-      val started = SystemClock.elapsedRealtime()
-      val probeId = rootHardwareH264CaptureEngine.requestControlCodeRequestVisualProbe(
-        "${reason}_${attempt + 1}"
-      ) ?: return@repeat
-      val current = waitForFreshControlCodeVisualProbe(
-        started,
-        probeId,
-        CONTROL_CODE_VISUAL_STATE_PROBE_WAIT_MILLIS
-      )
-      // The high-resolution action observation already proved ticket detail. Normalize only a
-      // nonblank signature here because an activated ticket's status strip can resemble the old
-      // generated-result marker in the compact compatibility classifier.
-      val stable = proof.observe(
-        probeId = current?.probeId ?: 0L,
-        result = if (current?.visualSignature.isNullOrBlank()) {
-          TicketControlCodeVisualClassifier.UNKNOWN
-        } else {
-          TicketControlCodeVisualClassifier.RAW_TICKET
-        },
-        visualSignature = current?.visualSignature.orEmpty(),
-        visualSignatureEpoch = current?.visualSignatureEpoch.orEmpty()
-      )
-      if (stable != null) return stable
-      delay(CONTROL_CODE_FAST_POLL_MILLIS)
-    }
-    return null
-  }
-
   private fun scheduleControlCodeVisualSignatureExpiry() {
     val expectedExpiry = activeControlCodeVisualSignatureExpiresAtMillis
     if (!controlCodeSignatureCleanupRequired || expectedExpiry <= 0L) return
@@ -11269,7 +11224,6 @@ class TicketStreamService : Service() {
         activeControlCodeVisualSignatureExpiresAtMillis == expectedExpiry &&
         SystemClock.elapsedRealtime() >= expectedExpiry
       ) {
-        activeControlCodeRawVisualSignature = ""
         activeControlCodeGeneratedVisualSignature = ""
         activeControlCodeVisualSignatureEpoch = ""
         activeControlCodeRawDetailAnchor = ""

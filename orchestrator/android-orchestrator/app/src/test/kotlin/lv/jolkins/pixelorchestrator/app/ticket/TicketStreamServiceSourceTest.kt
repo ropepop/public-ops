@@ -1122,7 +1122,7 @@ class TicketStreamServiceSourceTest {
     val openControlCode = body(
       service,
       "private suspend fun openControlCodePopupFastForRequest",
-      "private suspend fun awaitStableControlCodeRawVisualSignature"
+      "private fun scheduleControlCodeVisualSignatureExpiry"
     )
     val inline = body(
       service,
@@ -2834,13 +2834,23 @@ class TicketStreamServiceSourceTest {
 
   @Test
   fun controlCodeUsesTheAlreadyOpenActivatedOrUnactivatedDetailDirectly() {
-    val open = body(service, "private suspend fun openControlCodePopupFastForRequest", "private suspend fun awaitStableControlCodeRawVisualSignature")
+    val open = body(
+      service,
+      "private suspend fun openControlCodePopupFastForRequest",
+      "private fun scheduleControlCodeVisualSignatureExpiry"
+    )
     assertTrue(open.contains("TicketVisualPhoneState.ACTIVATED_DETAIL"))
     assertTrue(open.contains("TicketVisualPhoneState.UNACTIVATED_DETAIL"))
     assertTrue(open.contains("visualDetail?.controlCodeBounds"))
     assertFalse(open.contains("canonicalizeControlCodeTicketDetail("))
     assertFalse(open.contains("TicketVisualPhoneState.TICKET_LIST"))
     assertFalse(open.contains("backBounds"))
+    assertFalse(open.contains("control_code_baseline_visual_unproved"))
+    assertFalse(service.contains("awaitStableControlCodeRawVisualSignature"))
+    val cleanupCheckpoint = open.indexOf("persistControlCodeSignatureCleanupRequired(true)")
+    val popupTap = open.indexOf("runFastNonTouchInput(")
+    assertTrue(cleanupCheckpoint >= 0)
+    assertTrue(popupTap > cleanupCheckpoint)
     assertFalse(service.contains("private suspend fun canonicalizeControlCodeTicketDetail"))
     assertFalse(service.contains("private suspend fun restoreControlCodeUnactivatedDetailFromList"))
   }
