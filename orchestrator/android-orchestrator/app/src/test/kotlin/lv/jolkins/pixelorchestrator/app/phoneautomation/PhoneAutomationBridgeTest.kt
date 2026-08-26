@@ -63,6 +63,7 @@ class PhoneAutomationBridgeTest {
     assertEquals(
       TicketSliderGestureDispatchResult.REJECTED,
       PhoneAutomationServiceBridge.performTicketSliderFullStroke(
+        "com.pv.vivi",
         10, 20, 90, 20, 800L, 10L
       )
     )
@@ -73,6 +74,7 @@ class PhoneAutomationBridgeTest {
     assertEquals(
       TicketSliderGestureDispatchResult.COMPLETED,
       PhoneAutomationServiceBridge.performTicketSliderFullStroke(
+        "com.pv.vivi",
         10, 20, 90, 20, 800L, 10L
       )
     )
@@ -80,6 +82,7 @@ class PhoneAutomationBridgeTest {
     assertEquals(
       TicketSliderGestureDispatchResult.REJECTED,
       PhoneAutomationServiceBridge.performTicketSliderFullStroke(
+        "com.pv.vivi",
         10, 20, 90, 20, 800L, 10L
       )
     )
@@ -87,6 +90,7 @@ class PhoneAutomationBridgeTest {
     assertEquals(
       TicketSliderGestureDispatchResult.UNKNOWN,
       PhoneAutomationServiceBridge.performTicketSliderFullStroke(
+        "com.pv.vivi",
         10, 20, 90, 20, 800L, 10L
       )
     )
@@ -94,6 +98,7 @@ class PhoneAutomationBridgeTest {
     assertEquals(
       List(3) {
         RecordedTicketSliderFullStroke(
+          expectedPackageName = "com.pv.vivi",
           startX = 10,
           startY = 20,
           endX = 90,
@@ -283,6 +288,7 @@ class PhoneAutomationBridgeTest {
     PhoneAutomationServiceBridge.resetForTests()
 
     assertFalse(PhoneAutomationServiceBridge.setPanelSleepBrightnessShieldVisible(true))
+    assertTrue(PhoneAutomationServiceBridge.isPanelSleepBrightnessShieldRequested())
 
     val firstHost = FakeAccessibilityHost()
     PhoneAutomationServiceBridge.bindAccessibilityService(firstHost)
@@ -296,6 +302,7 @@ class PhoneAutomationBridgeTest {
     PhoneAutomationServiceBridge.bindAccessibilityService(secondHost)
     assertEquals(listOf(true), secondHost.syncedPanelSleepBrightnessShieldVisibility)
     assertTrue(PhoneAutomationServiceBridge.setPanelSleepBrightnessShieldVisible(false))
+    assertFalse(PhoneAutomationServiceBridge.isPanelSleepBrightnessShieldRequested())
     assertEquals(listOf(false), secondHost.requestedPanelSleepBrightnessShieldVisibility)
   }
 
@@ -689,7 +696,10 @@ class PhoneAutomationBridgeTest {
 
     assertTrue(fullStroke.contains("if (ticketSliderStroke != null)"))
     assertTrue(fullStroke.contains("TicketSliderGestureDispatchResult.REJECTED"))
-    assertTrue(fullStroke.contains("restorePanelSleepBrightnessShield"))
+    assertTrue(fullStroke.contains("ticketSliderBrightnessShieldSuspended = true"))
+    assertTrue(fullStroke.contains("ticketSliderBrightnessShieldSuspended = false"))
+    assertTrue(fullStroke.contains("isExpectedPackageFocusedForTicketSlider(expectedPackageName)"))
+    assertTrue(fullStroke.contains("PhoneAutomationServiceBridge.isPanelSleepBrightnessShieldRequested()"))
     assertTrue(fullStroke.contains("hidePanelSleepBrightnessShield()"))
     assertTrue(fullStroke.contains("showPanelSleepBrightnessShield()"))
     assertTrue(fullStroke.indexOf("hidePanelSleepBrightnessShield()") < fullStroke.indexOf("dispatchTerminalTicketSliderStroke("))
@@ -697,6 +707,10 @@ class PhoneAutomationBridgeTest {
     assertTrue(fullStroke.indexOf("val result = try {") < fullStroke.indexOf("delay(TICKET_SLIDER_INPUT_WINDOW_SETTLE_MILLIS)"))
     assertTrue(fullStroke.contains("TICKET_SLIDER_INPUT_WINDOW_SETTLE_MILLIS"))
     assertTrue(fullStroke.contains("if (!brightnessShieldRestored)"))
+    val shieldSetter = source.substringAfter("private fun setPanelSleepBrightnessShieldVisibleOnMainThread(")
+      .substringBefore("private fun showPanelSleepBrightnessShield()")
+    assertTrue(shieldSetter.contains("visible && ticketSliderBrightnessShieldSuspended"))
+    assertTrue(shieldSetter.contains("return true"))
     assertEquals(1, Regex("GestureDescription\\.StrokeDescription\\(").findAll(fullStroke).count())
     assertTrue(fullStroke.contains("durationMillis.coerceIn(700L, 1_100L)"))
     assertTrue(fullStroke.contains("lineTo(end.first.toFloat(), end.second.toFloat())"))
@@ -778,6 +792,7 @@ class PhoneAutomationBridgeTest {
 }
 
 private data class RecordedTicketSliderFullStroke(
+  val expectedPackageName: String,
   val startX: Int,
   val startY: Int,
   val endX: Int,
@@ -923,6 +938,7 @@ private class FakeAccessibilityHost : PhoneAutomationAccessibilityHost {
   ): Boolean = false
 
   override suspend fun performTicketSliderFullStroke(
+    expectedPackageName: String,
     startX: Int,
     startY: Int,
     endX: Int,
@@ -932,6 +948,7 @@ private class FakeAccessibilityHost : PhoneAutomationAccessibilityHost {
   ): TicketSliderGestureDispatchResult {
     ticketSliderFullStrokeCalls += 1
     ticketSliderFullStrokeRequests += RecordedTicketSliderFullStroke(
+      expectedPackageName = expectedPackageName,
       startX = startX,
       startY = startY,
       endX = endX,

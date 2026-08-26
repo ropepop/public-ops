@@ -196,6 +196,7 @@ internal interface PhoneAutomationAccessibilityHost {
   ): Boolean
 
   suspend fun performTicketSliderFullStroke(
+    expectedPackageName: String,
     startX: Int,
     startY: Int,
     endX: Int,
@@ -458,6 +459,9 @@ object PhoneAutomationServiceBridge {
     return service.setPanelSleepBrightnessShieldVisible(visible)
   }
 
+  internal fun isPanelSleepBrightnessShieldRequested(): Boolean =
+    panelSleepBrightnessShieldRequested.value
+
   suspend fun awaitAccessibilityConnection(timeoutMillis: Long): Boolean {
     if (accessibilityService.value != null) {
       return true
@@ -658,6 +662,7 @@ object PhoneAutomationServiceBridge {
   }
 
   suspend fun performTicketSliderFullStroke(
+    expectedPackageName: String,
     startX: Int,
     startY: Int,
     endX: Int,
@@ -669,6 +674,7 @@ object PhoneAutomationServiceBridge {
       ?: return TicketSliderGestureDispatchResult.REJECTED
     return withTimeoutOrNull(timeoutMillis.accessibilityCallTimeoutMillis()) {
       service.performTicketSliderFullStroke(
+        expectedPackageName,
         startX,
         startY,
         endX,

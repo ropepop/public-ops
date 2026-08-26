@@ -2029,19 +2029,29 @@ class TicketStreamService : Service() {
         )
       }
     }
-    // Session preparation can suspend while the physical-touch monitor remains live. Re-check at
-    // the exact activity-launch boundary so a touch that arrived after the earlier stream gate can
-    // never be followed by a ViVi launch.
-    if (!panelLease.beforeMutationAllowed()) {
-      return ticketVisualActionTerminal(
-        request,
-        false,
-        "failed",
-        "ticket_action_failed"
+    // Avoid restarting an already-focused Flutter activity immediately before visual proof. A
+    // redundant MAIN launch can create an onActivityRestartAttempt/window-generation transition
+    // that overlaps later input even though ViVi never visibly left the detail page.
+    val viviAlreadyFocused = viviFocusedForFastPublicOpen("ticket_action_v3_prelaunch")
+    if (!viviAlreadyFocused) {
+      // The focus lookup can suspend while the physical-touch monitor remains live. Re-check at
+      // the exact launch boundary so a touch that arrived during it can never be followed by input.
+      if (!panelLease.beforeMutationAllowed()) {
+        return ticketVisualActionTerminal(
+          request,
+          false,
+          "failed",
+          "ticket_action_failed"
+        )
+      }
+      panelLease.markMutationMayHaveDispatched()
+      launchViviForWake("ticket_action_v3:${request.target.wireName}")
+    } else {
+      recordTicketEvent(
+        "ticket_action_v3_vivi_launch_skipped",
+        "target=${request.target.wireName} reason=already_focused"
       )
     }
-    panelLease.markMutationMayHaveDispatched()
-    launchViviForWake("ticket_action_v3:${request.target.wireName}")
     ensureRootHardwareH264CaptureIfPossible()
     rootHardwareH264CaptureEngine.startControlCodeRequestBurst("ticket_action_v3_capture_lease")
     if (request.target.activatesTicket) {
@@ -2688,6 +2698,7 @@ class TicketStreamService : Service() {
     val y = (deviceBounds.top + deviceBounds.bottom) / 2
     panelLease.markMutationMayHaveDispatched()
     val gestureResult = PhoneAutomationServiceBridge.performTicketSliderFullStroke(
+      expectedPackageName = TicketScreenConfig.VIVI_PACKAGE,
       startX = contract.startX,
       startY = y,
       endX = contract.endX,

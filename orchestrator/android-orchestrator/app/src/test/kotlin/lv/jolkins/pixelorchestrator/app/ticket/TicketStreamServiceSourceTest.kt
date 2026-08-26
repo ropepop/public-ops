@@ -466,11 +466,14 @@ class TicketStreamServiceSourceTest {
       "private suspend fun proveCurrentTicketVisualAction"
     )
     val launch = action.indexOf("launchViviForWake(\"ticket_action_v3:")
+    val focus = action.indexOf("viviFocusedForFastPublicOpen(\"ticket_action_v3_prelaunch\")")
     val mark = action.lastIndexOf("panelLease.markMutationMayHaveDispatched()", launch)
     val immediateGate = action.lastIndexOf("if (!panelLease.beforeMutationAllowed())", mark)
     assertTrue(launch >= 0)
+    assertTrue(focus in 0 until immediateGate)
     assertTrue(mark in (immediateGate + 1) until launch)
     assertTrue(immediateGate >= 0)
+    assertTrue(action.contains("ticket_action_v3_vivi_launch_skipped"))
 
     val tail = wrapper.indexOf("panelLease.releaseAfterFinalConvergence")
     val proof = wrapper.indexOf("val successfulProofCurrent", tail)

@@ -89,6 +89,8 @@ class PhoneAutomationAccessibilityService : AccessibilityService(), PhoneAutomat
   private var viviControlCodeKeyboardRecoveryReady: Boolean = false
   private var ticketSliderStroke: GestureDescription.StrokeDescription? = null
   private var ticketSliderDispatchGeneration: Long = 0L
+  /** Main-thread gate that defers concurrent panel-sleep reassertions until a stroke is terminal. */
+  private var ticketSliderBrightnessShieldSuspended: Boolean = false
 
   override fun onServiceConnected() {
     super.onServiceConnected()
@@ -542,6 +544,7 @@ class PhoneAutomationAccessibilityService : AccessibilityService(), PhoneAutomat
   }
 
   override suspend fun performTicketSliderFullStroke(
+    expectedPackageName: String,
     startX: Int,
     startY: Int,
     endX: Int,
@@ -556,14 +559,15 @@ class PhoneAutomationAccessibilityService : AccessibilityService(), PhoneAutomat
       if (ticketSliderStroke != null) {
         return@withContext TicketSliderGestureDispatchResult.REJECTED
       }
-      // Android exposes the full-display brightness shield as the top accessibility window and
-      // reports its region as covering the whole display even though the WindowManager window is
-      // marked NOT_TOUCHABLE.  dispatchGesture() can consequently complete against that window
-      // without ViVi receiving the Flutter drag.  The action-scoped root helper and the separate
-      // one-pixel application shield remain at zero, so remove only this input-obscuring window for
-      // the one stroke and restore it before returning to visual reconciliation.
-      val restorePanelSleepBrightnessShield = panelSleepBrightnessShieldView != null
-      if (restorePanelSleepBrightnessShield && !hidePanelSleepBrightnessShield()) {
+      // A TouchBrightness reassertion can remove/re-add the full-display brightness authority while
+      // MotionEventInjector owns this stroke. Android may report the gesture completed even though
+      // Flutter discarded that mid-gesture window/display-policy transition. Keep the logical
+      // request intact but defer every actual accessibility-shield show until the stroke is
+      // terminal. The action root helper and separate one-pixel application shield remain at zero.
+      ticketSliderBrightnessShieldSuspended = true
+      val shieldWasVisible = panelSleepBrightnessShieldView != null
+      if (shieldWasVisible && !hidePanelSleepBrightnessShield()) {
+        ticketSliderBrightnessShieldSuspended = false
         Log.i(
           TICKET_SLIDER_DIAGNOSTIC_TAG,
           "full_stroke_input_target result=brightness_shield_hide_failed"
@@ -573,10 +577,17 @@ class PhoneAutomationAccessibilityService : AccessibilityService(), PhoneAutomat
       var generation = 0L
       var brightnessShieldRestored = true
       val result = try {
-        if (restorePanelSleepBrightnessShield) {
+        if (shieldWasVisible) {
           // removeViewImmediate() detaches the view synchronously; one main-loop turn lets the input
           // window snapshot converge before MotionEventInjector chooses the gesture target.
           delay(TICKET_SLIDER_INPUT_WINDOW_SETTLE_MILLIS)
+        }
+        if (!isExpectedPackageFocusedForTicketSlider(expectedPackageName)) {
+          Log.i(
+            TICKET_SLIDER_DIAGNOSTIC_TAG,
+            "full_stroke_input_target result=expected_package_not_focused"
+          )
+          return@withContext TicketSliderGestureDispatchResult.REJECTED
         }
         val width = resources.displayMetrics.widthPixels.coerceAtLeast(1)
         val height = resources.displayMetrics.heightPixels.coerceAtLeast(1)
@@ -609,11 +620,17 @@ class PhoneAutomationAccessibilityService : AccessibilityService(), PhoneAutomat
         if (generation > 0L && ticketSliderDispatchGeneration == generation) {
           ticketSliderStroke = null
         }
-        if (restorePanelSleepBrightnessShield) {
-          brightnessShieldRestored = showPanelSleepBrightnessShield()
+        ticketSliderBrightnessShieldSuspended = false
+        val shieldRequested = PhoneAutomationServiceBridge.isPanelSleepBrightnessShieldRequested()
+        brightnessShieldRestored = if (shieldRequested) {
+          showPanelSleepBrightnessShield()
+        } else {
+          hidePanelSleepBrightnessShield()
+        }
+        if (shieldWasVisible || shieldRequested) {
           Log.i(
             TICKET_SLIDER_DIAGNOSTIC_TAG,
-            "full_stroke_input_target result=${if (brightnessShieldRestored) "brightness_shield_restored" else "brightness_shield_restore_failed"}"
+            "full_stroke_input_target result=${if (brightnessShieldRestored) "brightness_shield_converged" else "brightness_shield_convergence_failed"} requested=$shieldRequested"
           )
         }
       }
@@ -708,6 +725,16 @@ class PhoneAutomationAccessibilityService : AccessibilityService(), PhoneAutomat
     return windows.asSequence()
       .mapNotNull { window -> window.root }
       .firstOrNull { root -> rootPackageMatchesExpected(root, expectedPackageName) }
+  }
+
+  /** Final dispatch authority: the expected app must own Android's focused accessibility window. */
+  private fun isExpectedPackageFocusedForTicketSlider(expectedPackageName: String): Boolean {
+    if (expectedPackageName.isBlank()) return false
+    val activePackage = rootInActiveWindow?.packageName?.toString().orEmpty()
+    if (activePackage == expectedPackageName) return true
+    return windows.asSequence().any { window ->
+      window.isFocused && window.root?.packageName?.toString().orEmpty() == expectedPackageName
+    }
   }
 
   private fun fastRootForPackage(expectedPackageName: String): AccessibilityNodeInfo? {
@@ -1079,6 +1106,9 @@ class PhoneAutomationAccessibilityService : AccessibilityService(), PhoneAutomat
   }
 
   private fun setPanelSleepBrightnessShieldVisibleOnMainThread(visible: Boolean): Boolean {
+    if (visible && ticketSliderBrightnessShieldSuspended) {
+      return true
+    }
     return if (visible) {
       showPanelSleepBrightnessShield()
     } else {
