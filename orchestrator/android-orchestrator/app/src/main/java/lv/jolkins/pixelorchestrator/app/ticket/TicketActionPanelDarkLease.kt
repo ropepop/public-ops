@@ -559,6 +559,7 @@ internal class TicketActionPanelDarkLease(
     val outputLines = result.stdout.lineSequence().map(String::trim).toSet()
     return "helper_stopped=1" in outputLines && "readiness_removed=1" in outputLines &&
       "telemetry_removed=1" in outputLines &&
+      "wait_fifo_removed=1" in outputLines &&
       (!removeLaunchMarker || "launch_marker_removed=1" in outputLines)
   }
 
@@ -674,16 +675,20 @@ internal class TicketActionPanelDarkLease(
       launch_file="${'$'}readiness_dir/${'$'}helper_token.launch"
       stage_file="${'$'}readiness_dir/${'$'}helper_token.stage"
       exit_file="${'$'}readiness_dir/${'$'}helper_token.exit"
+      wait_file="${'$'}readiness_dir/${'$'}helper_token.wait"
       command -v nohup >/dev/null 2>&1 || exit 79
       command -v setsid >/dev/null 2>&1 || exit 79
+      command -v mkfifo >/dev/null 2>&1 || exit 79
       mkdir -p "${'$'}readiness_dir" 2>/dev/null || exit 78
       chmod 700 "${'$'}readiness_dir" 2>/dev/null || exit 78
       [ ! -e "${'$'}readiness_file" ] || exit 78
       [ ! -e "${'$'}launch_file" ] || exit 78
       [ ! -e "${'$'}stage_file" ] || exit 78
       [ ! -e "${'$'}exit_file" ] || exit 78
+      [ ! -e "${'$'}wait_file" ] || exit 78
       owner_start="${'$'}(
-        line="${'$'}(cat "/proc/${'$'}owner_pid/stat" 2>/dev/null)" || exit 77
+        line=""
+        IFS= read -r line < "/proc/${'$'}owner_pid/stat" 2>/dev/null || exit 77
         rest="${'$'}{line#*) }"
         set -- ${'$'}rest
         shift 19
@@ -694,6 +699,8 @@ internal class TicketActionPanelDarkLease(
       printf "owner_pid=%s\nowner_start=%s\n" "${'$'}owner_pid" "${'$'}owner_start" \
         > "${'$'}launch_file" 2>/dev/null || exit 78
       printf '%s\n' launch_prepared > "${'$'}stage_file" 2>/dev/null || exit 78
+      mkfifo "${'$'}wait_file" 2>/dev/null || exit 78
+      [ -p "${'$'}wait_file" ] || exit 78
       nohup setsid sh -c '
         owner_pid="${'$'}1"
         owner_start="${'$'}2"
@@ -703,9 +710,12 @@ internal class TicketActionPanelDarkLease(
         launch_file="${'$'}readiness_dir/${'$'}helper_token.launch"
         stage_file="${'$'}readiness_dir/${'$'}helper_token.stage"
         exit_file="${'$'}readiness_dir/${'$'}helper_token.exit"
+        wait_file="${'$'}readiness_dir/${'$'}helper_token.wait"
         helper_pid="${'$'}${'$'}"
         umask 077
-        cleanup_readiness() { rm -f "${'$'}readiness_file" 2>/dev/null || true; }
+        cleanup_helper_runtime() {
+          rm -f "${'$'}readiness_file" "${'$'}wait_file" 2>/dev/null || true
+        }
         write_stage() {
           case "${'$'}1" in
             child_started|identity_ready|panel_ready|zero_written|ready) ;;
@@ -717,17 +727,20 @@ internal class TicketActionPanelDarkLease(
           helper_exit_code="${'$'}?"
           case "${'$'}helper_exit_code" in ''|*[!0-9]*) helper_exit_code=255 ;; esac
           printf '%s\n' "${'$'}helper_exit_code" > "${'$'}exit_file" 2>/dev/null || true
-          cleanup_readiness
+          cleanup_helper_runtime
         }
         # Install lifecycle recording before the first child-side operation. A force kill can
         # intentionally leave the exit file absent; the last allowlisted stage still identifies
         # how far the child reached without publishing commands, paths, or ticket content.
         trap "" HUP
-        trap "cleanup_readiness; exit 0" INT TERM
+        trap "cleanup_helper_runtime; exit 0" INT TERM
         trap record_helper_exit EXIT
         write_stage child_started
+        [ -p "${'$'}wait_file" ] || exit 78
+        exec 9<> "${'$'}wait_file" || exit 78
         helper_start="${'$'}(
-          line="${'$'}(cat "/proc/${'$'}helper_pid/stat" 2>/dev/null)" || exit 77
+          line=""
+          IFS= read -r line < "/proc/${'$'}helper_pid/stat" 2>/dev/null || exit 77
           rest="${'$'}{line#*) }"
           set -- ${'$'}rest
           shift 19
@@ -756,7 +769,8 @@ internal class TicketActionPanelDarkLease(
           [ -f "${'$'}launch_file" ] || exit 0
           helper_current_uptime="${'$'}(read_uptime_seconds)" || exit 77
           [ "${'$'}helper_current_uptime" -lt "${'$'}helper_deadline_uptime" ] || exit 0
-          line="${'$'}(cat "/proc/${'$'}owner_pid/stat" 2>/dev/null)" || exit 0
+          line=""
+          IFS= read -r line < "/proc/${'$'}owner_pid/stat" 2>/dev/null || exit 0
           rest="${'$'}{line#*) }"
           set -- ${'$'}rest
           shift 19
@@ -770,7 +784,8 @@ internal class TicketActionPanelDarkLease(
             write_stage ready
             readiness_published=1
           fi
-          usleep ${PANEL_DARK_WRITE_INTERVAL_MILLIS * 1_000L} 2>/dev/null || sleep 0.005
+          helper_wait_tick=""
+          IFS= read -r -t${PANEL_DARK_WRITE_INTERVAL_MILLIS.toDouble() / 1_000.0} -u9 helper_wait_tick || true
         done
       ' $HELPER_PROCESS_MARKER "${'$'}owner_pid" "${'$'}owner_start" \
         "${'$'}helper_token" "${'$'}readiness_dir" </dev/null >/dev/null 2>&1 &
@@ -814,13 +829,23 @@ internal class TicketActionPanelDarkLease(
         [ -f "${'$'}readiness_dir/${'$'}helper_token.stage" ] && continue
         candidate_count=${'$'}((candidate_count + 1))
       done
+      for wait_file in "${'$'}readiness_dir"/*.wait; do
+        [ -e "${'$'}wait_file" ] || continue
+        helper_token="${'$'}{wait_file##*/}"; helper_token="${'$'}{helper_token%.wait}"
+        [ -f "${'$'}readiness_dir/${'$'}helper_token.launch" ] && continue
+        [ -f "${'$'}readiness_dir/${'$'}helper_token.ready" ] && continue
+        [ -f "${'$'}readiness_dir/${'$'}helper_token.stage" ] && continue
+        [ -f "${'$'}readiness_dir/${'$'}helper_token.exit" ] && continue
+        candidate_count=${'$'}((candidate_count + 1))
+      done
       if [ "${'$'}candidate_count" -gt $MAX_HELPER_READINESS_FILES ]; then
         echo candidate_limit_exceeded=${'$'}candidate_count
         exit 78
       fi
 
       read_proc_start() {
-        line="${'$'}(cat "/proc/${'$'}1/stat" 2>/dev/null)" || return 1
+        line=""
+        IFS= read -r line < "/proc/${'$'}1/stat" 2>/dev/null || return 1
         rest="${'$'}{line#*) }"
         set -- ${'$'}rest
         shift 19
@@ -904,6 +929,7 @@ internal class TicketActionPanelDarkLease(
         launch_file="${'$'}readiness_dir/${'$'}helper_token.launch"
         stage_file="${'$'}readiness_dir/${'$'}helper_token.stage"
         exit_file="${'$'}readiness_dir/${'$'}helper_token.exit"
+        wait_file="${'$'}readiness_dir/${'$'}helper_token.wait"
         case "${'$'}helper_token" in ''|*[!A-Za-z0-9._-]*) cleanup_failed=1; return ;;
         esac
         owner_pid=""; owner_start=""; helper_pid=""; helper_start=""
@@ -932,17 +958,21 @@ internal class TicketActionPanelDarkLease(
           stale_removed=${'$'}((stale_removed + 1))
         fi
         rm -f "${'$'}readiness_file" "${'$'}launch_file" "${'$'}stage_file" \
-          "${'$'}exit_file" 2>/dev/null || cleanup_failed=1
+          "${'$'}exit_file" "${'$'}wait_file" 2>/dev/null || cleanup_failed=1
         [ ! -e "${'$'}readiness_file" ] && [ ! -e "${'$'}launch_file" ] &&
-          [ ! -e "${'$'}stage_file" ] && [ ! -e "${'$'}exit_file" ] || cleanup_failed=1
+          [ ! -e "${'$'}stage_file" ] && [ ! -e "${'$'}exit_file" ] &&
+          [ ! -e "${'$'}wait_file" ] || cleanup_failed=1
       }
-      cleanup_telemetry_only() {
+      cleanup_orphan_files() {
         stage_file="${'$'}readiness_dir/${'$'}helper_token.stage"
         exit_file="${'$'}readiness_dir/${'$'}helper_token.exit"
+        wait_file="${'$'}readiness_dir/${'$'}helper_token.wait"
         case "${'$'}helper_token" in ''|*[!A-Za-z0-9._-]*) cleanup_failed=1; return ;;
         esac
-        rm -f "${'$'}stage_file" "${'$'}exit_file" 2>/dev/null || cleanup_failed=1
-        [ ! -e "${'$'}stage_file" ] && [ ! -e "${'$'}exit_file" ] || cleanup_failed=1
+        rm -f "${'$'}stage_file" "${'$'}exit_file" "${'$'}wait_file" 2>/dev/null ||
+          cleanup_failed=1
+        [ ! -e "${'$'}stage_file" ] && [ ! -e "${'$'}exit_file" ] &&
+          [ ! -e "${'$'}wait_file" ] || cleanup_failed=1
       }
 
       for launch_file in "${'$'}readiness_dir"/*.launch; do
@@ -961,7 +991,7 @@ internal class TicketActionPanelDarkLease(
         helper_token="${'$'}{stage_file##*/}"; helper_token="${'$'}{helper_token%.stage}"
         [ -f "${'$'}readiness_dir/${'$'}helper_token.launch" ] && continue
         [ -f "${'$'}readiness_dir/${'$'}helper_token.ready" ] && continue
-        cleanup_telemetry_only
+        cleanup_orphan_files
       done
       for exit_file in "${'$'}readiness_dir"/*.exit; do
         [ -f "${'$'}exit_file" ] || continue
@@ -969,7 +999,16 @@ internal class TicketActionPanelDarkLease(
         [ -f "${'$'}readiness_dir/${'$'}helper_token.launch" ] && continue
         [ -f "${'$'}readiness_dir/${'$'}helper_token.ready" ] && continue
         [ -f "${'$'}readiness_dir/${'$'}helper_token.stage" ] && continue
-        cleanup_telemetry_only
+        cleanup_orphan_files
+      done
+      for wait_file in "${'$'}readiness_dir"/*.wait; do
+        [ -e "${'$'}wait_file" ] || continue
+        helper_token="${'$'}{wait_file##*/}"; helper_token="${'$'}{helper_token%.wait}"
+        [ -f "${'$'}readiness_dir/${'$'}helper_token.launch" ] && continue
+        [ -f "${'$'}readiness_dir/${'$'}helper_token.ready" ] && continue
+        [ -f "${'$'}readiness_dir/${'$'}helper_token.stage" ] && continue
+        [ -f "${'$'}readiness_dir/${'$'}helper_token.exit" ] && continue
+        cleanup_orphan_files
       done
       echo cleaned=${'$'}cleaned
       echo stale_removed=${'$'}stale_removed
@@ -988,17 +1027,20 @@ internal class TicketActionPanelDarkLease(
       launch_file='$HELPER_READINESS_DIRECTORY/$helperToken.launch'
       stage_file='$HELPER_READINESS_DIRECTORY/$helperToken.stage'
       exit_file='$HELPER_READINESS_DIRECTORY/$helperToken.exit'
+      wait_file='$HELPER_READINESS_DIRECTORY/$helperToken.wait'
       allow_missing=${if (allowMissingReadiness) 1 else 0}
       remove_launch=${if (removeLaunchMarker) 1 else 0}
       stop_failed() {
         echo helper_stopped=0
         echo readiness_removed=0
         echo telemetry_removed=0
+        echo wait_fifo_removed=0
         echo launch_marker_removed=0
         exit 74
       }
       read_proc_start() {
-        line="${'$'}(cat "/proc/${'$'}1/stat" 2>/dev/null)" || return 1
+        line=""
+        IFS= read -r line < "/proc/${'$'}1/stat" 2>/dev/null || return 1
         rest="${'$'}{line#*) }"
         set -- ${'$'}rest
         shift 19
@@ -1066,11 +1108,13 @@ internal class TicketActionPanelDarkLease(
       done
       if [ ! -f "${'$'}readiness_file" ] && [ ! -f "${'$'}launch_file" ]; then
         if [ "${'$'}allow_missing" = "1" ]; then
-          rm -f "${'$'}stage_file" "${'$'}exit_file" 2>/dev/null || stop_failed
-          [ ! -e "${'$'}stage_file" ] && [ ! -e "${'$'}exit_file" ] || stop_failed
+          rm -f "${'$'}stage_file" "${'$'}exit_file" "${'$'}wait_file" 2>/dev/null || stop_failed
+          [ ! -e "${'$'}stage_file" ] && [ ! -e "${'$'}exit_file" ] &&
+            [ ! -e "${'$'}wait_file" ] || stop_failed
           echo helper_stopped=1
           echo readiness_removed=1
           echo telemetry_removed=1
+          echo wait_fifo_removed=1
           echo launch_marker_removed=1
           exit 0
         fi
@@ -1108,9 +1152,10 @@ internal class TicketActionPanelDarkLease(
         done
       fi
       original_helper_alive && stop_failed
-      rm -f "${'$'}readiness_file" "${'$'}stage_file" "${'$'}exit_file" 2>/dev/null || stop_failed
+      rm -f "${'$'}readiness_file" "${'$'}stage_file" "${'$'}exit_file" \
+        "${'$'}wait_file" 2>/dev/null || stop_failed
       [ ! -e "${'$'}readiness_file" ] && [ ! -e "${'$'}stage_file" ] &&
-        [ ! -e "${'$'}exit_file" ] || stop_failed
+        [ ! -e "${'$'}exit_file" ] && [ ! -e "${'$'}wait_file" ] || stop_failed
       if [ "${'$'}remove_launch" = "1" ]; then
         rm -f "${'$'}launch_file" 2>/dev/null || stop_failed
         [ ! -e "${'$'}launch_file" ] || stop_failed
@@ -1118,6 +1163,7 @@ internal class TicketActionPanelDarkLease(
       echo helper_stopped=1
       echo readiness_removed=1
       echo telemetry_removed=1
+      echo wait_fifo_removed=1
       echo launch_marker_removed=${if (removeLaunchMarker) 1 else 0}
       """.trimIndent()
     }
@@ -1163,7 +1209,8 @@ internal class TicketActionPanelDarkLease(
         exit 74
       }
       read_proc_start() {
-        line="${'$'}(cat "/proc/${'$'}1/stat" 2>/dev/null)" || return 1
+        line=""
+        IFS= read -r line < "/proc/${'$'}1/stat" 2>/dev/null || return 1
         rest="${'$'}{line#*) }"
         set -- ${'$'}rest
         shift 19
@@ -1201,8 +1248,10 @@ internal class TicketActionPanelDarkLease(
         echo panel_dark=0
         exit 75
       fi
-      current="${'$'}(cat "${'$'}panel/brightness" 2>/dev/null)"
-      actual="${'$'}(cat "${'$'}panel/actual_brightness" 2>/dev/null)"
+      current=""
+      IFS= read -r current < "${'$'}panel/brightness" 2>/dev/null || current=""
+      actual=""
+      IFS= read -r actual < "${'$'}panel/actual_brightness" 2>/dev/null || actual=""
       if [ "${'$'}current" = "0" ] && { [ -z "${'$'}actual" ] || [ "${'$'}actual" = "0" ]; }; then
         echo panel_dark=1
         exit 0
