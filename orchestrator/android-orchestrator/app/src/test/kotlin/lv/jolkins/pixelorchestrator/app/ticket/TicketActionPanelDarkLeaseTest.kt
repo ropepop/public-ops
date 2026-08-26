@@ -291,7 +291,7 @@ class TicketActionPanelDarkLeaseTest {
     }
 
     assertRejected(
-      RootResult(79, "", "setsid unavailable", "script", 1L),
+      RootResult(79, "", "nohup unavailable", "script", 1L),
       "nonzero"
     )
     assertRejected(
@@ -340,11 +340,12 @@ class TicketActionPanelDarkLeaseTest {
   }
 
   @Test
-  fun detachedLaunchClosesAllRootSessionFileDescriptors() {
+  fun persistentWorkerLaunchClosesAllRootSessionFileDescriptorsWithoutSetsid() {
     val launch = TicketActionPanelDarkLease.panelDarkLaunchScript(4321, "closed-fds-token")
     val detached = "</dev/null >/dev/null 2>&1 &"
 
-    assertTrue(launch.contains("nohup setsid sh -c"))
+    assertTrue(launch.contains("nohup sh -c"))
+    assertFalse(launch.contains("setsid"))
     assertTrue(launch.contains(detached))
     assertEquals(1, Regex(Regex.escape(detached)).findAll(launch).count())
     assertTrue(launch.indexOf(detached) < launch.indexOf("echo helper_launched=1"))
@@ -366,11 +367,11 @@ class TicketActionPanelDarkLeaseTest {
     assertTrue(helper.contains(TicketActionPanelDarkLease.HELPER_PROCESS_MARKER))
     assertTrue(helper.contains(helperToken))
     assertTrue(helper.contains(TicketActionPanelDarkLease.HELPER_READINESS_DIRECTORY))
-    assertTrue(helper.indexOf(".launch\"") < helper.indexOf("nohup setsid sh -c"))
+    assertTrue(helper.indexOf(".launch\"") < helper.indexOf("nohup sh -c"))
     assertTrue(helper.contains("command -v nohup"))
-    assertTrue(helper.contains("command -v setsid"))
     assertTrue(helper.contains("command -v mkfifo"))
-    assertTrue(helper.contains("nohup setsid sh -c"))
+    assertTrue(helper.contains("nohup sh -c"))
+    assertFalse(helper.contains("setsid"))
     assertTrue(helper.contains("</dev/null >/dev/null 2>&1 &"))
     assertTrue(helper.contains("echo helper_launched=1"))
     assertFalse(helper.contains("readiness_attempt="))

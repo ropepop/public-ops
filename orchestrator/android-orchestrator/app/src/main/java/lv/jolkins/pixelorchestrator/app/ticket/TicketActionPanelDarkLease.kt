@@ -677,7 +677,6 @@ internal class TicketActionPanelDarkLease(
       exit_file="${'$'}readiness_dir/${'$'}helper_token.exit"
       wait_file="${'$'}readiness_dir/${'$'}helper_token.wait"
       command -v nohup >/dev/null 2>&1 || exit 79
-      command -v setsid >/dev/null 2>&1 || exit 79
       command -v mkfifo >/dev/null 2>&1 || exit 79
       mkdir -p "${'$'}readiness_dir" 2>/dev/null || exit 78
       chmod 700 "${'$'}readiness_dir" 2>/dev/null || exit 78
@@ -701,7 +700,7 @@ internal class TicketActionPanelDarkLease(
       printf '%s\n' launch_prepared > "${'$'}stage_file" 2>/dev/null || exit 78
       mkfifo "${'$'}wait_file" 2>/dev/null || exit 78
       [ -p "${'$'}wait_file" ] || exit 78
-      nohup setsid sh -c '
+      nohup sh -c '
         owner_pid="${'$'}1"
         owner_start="${'$'}2"
         helper_token="${'$'}3"
@@ -749,7 +748,7 @@ internal class TicketActionPanelDarkLease(
         [ -n "${'$'}helper_start" ] || exit 77
         write_stage identity_ready
         # nohup initially ignores HUP, so retain that disposition after the inner shell starts.
-        # Re-enabling HUP here would couple the helper back to the short su launcher session.
+        # Re-enabling HUP here would unnecessarily couple the helper to transport signals.
         read_uptime_seconds() {
           IFS=" " read -r uptime_value uptime_rest < /proc/uptime || return 1
           uptime_seconds="${'$'}{uptime_value%%.*}"
