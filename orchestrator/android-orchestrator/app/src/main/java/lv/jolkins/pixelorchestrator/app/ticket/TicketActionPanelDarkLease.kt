@@ -75,6 +75,12 @@ private enum class TicketPanelDarkVerification {
   VERIFIER_UNAVAILABLE
 }
 
+private enum class TicketPanelDarkLaunchState {
+  PENDING,
+  SUCCEEDED,
+  FAILED
+}
+
 /**
  * Holds the physical backlight at zero for one Ticket action. TouchBrightnessRuntime remains the
  * physical-input authority: its root-confirmed touch projection cancels this helper immediately,
@@ -96,7 +102,8 @@ internal class TicketActionPanelDarkLease(
   private val helperStopMutex = Mutex()
   private val finalizationMutex = Mutex()
   private val stateLock = Any()
-  @Volatile private var helperJob: Job? = null
+  @Volatile private var helperLaunchJob: Job? = null
+  @Volatile private var helperLaunchState = TicketPanelDarkLaunchState.PENDING
   @Volatile private var touchMonitorJob: Job? = null
   @Volatile private var verifyJob: Job? = null
   @Volatile private var helperStopProven = false
@@ -127,19 +134,30 @@ internal class TicketActionPanelDarkLease(
       return false
     }
 
-    helperJob = scope.launch {
+    helperLaunchJob = scope.launch {
+      // The root command only starts the exact owner-bound helper. The helper itself is detached
+      // from this su session, so an otherwise healthy root transport ending cannot terminate a
+      // 5-16 second Ticket action. Readiness, continued life, and shutdown are all proved through
+      // the helper's exact PID/start-time record below rather than this coroutine's lifetime.
       val result = clampRootExecutor.runScript(
-        panelDarkHoldScript(ownerProcessId, helperToken),
-        PANEL_DARK_MAX_HOLD_MILLIS.milliseconds
+        panelDarkLaunchScript(ownerProcessId, helperToken),
+        PANEL_DARK_LAUNCH_TIMEOUT_MILLIS.milliseconds
       )
       currentCoroutineContext().ensureActive()
-      if (!released.get() && !snapshot().physicalTouchPreempted) {
-        updateState {
-          it.copy(
-            active = false,
-            failure = if (result.ok) "panel_dark_helper_exited" else "panel_dark_helper_failed",
-            releaseReason = "panel_dark_helper_ended"
-          )
+      val outputLines = result.stdout.lineSequence().map(String::trim).toSet()
+      if (result.ok && "helper_launched=1" in outputLines) {
+        helperLaunchState = TicketPanelDarkLaunchState.SUCCEEDED
+      } else {
+        helperLaunchState = TicketPanelDarkLaunchState.FAILED
+        if (!released.get() && !snapshot().physicalTouchPreempted) {
+          updateState {
+            it.copy(
+              active = false,
+              failure = "panel_dark_helper_launch_failed",
+              releaseReason = "panel_dark_helper_launch_failed"
+            )
+          }
+          requestEmergencyHelperStop()
         }
       }
     }
@@ -162,11 +180,8 @@ internal class TicketActionPanelDarkLease(
         preemptForPhysicalTouch("physical_touch_during_acquire")
         return false
       }
-      val verification = if (helperJob?.isActive == true) {
-        verifyHelperReadyAndZero()
-      } else {
-        TicketPanelDarkVerification.HELPER_UNREADY
-      }
+      if (helperLaunchState == TicketPanelDarkLaunchState.FAILED) break
+      val verification = verifyHelperReadyAndZero()
       lastVerification = verification
       if (verification == TicketPanelDarkVerification.PROVEN) {
         consecutiveReadyZeroConfirmations += 1
@@ -190,15 +205,19 @@ internal class TicketActionPanelDarkLease(
       delay(PANEL_DARK_ACQUIRE_POLL_MILLIS)
     }
     updateState {
-      it.copy(
-        active = false,
-        failure = when (lastVerification) {
-          TicketPanelDarkVerification.PANEL_NOT_DARK -> "panel_dark_zero_unproved"
-          TicketPanelDarkVerification.VERIFIER_UNAVAILABLE -> "panel_dark_verifier_unavailable"
-          else -> "panel_dark_helper_unready_or_zero_unproved"
-        },
-        releaseReason = "acquire_failed"
-      )
+      if (it.failure.isNotBlank()) {
+        it.copy(active = false)
+      } else {
+        it.copy(
+          active = false,
+          failure = when (lastVerification) {
+            TicketPanelDarkVerification.PANEL_NOT_DARK -> "panel_dark_zero_unproved"
+            TicketPanelDarkVerification.VERIFIER_UNAVAILABLE -> "panel_dark_verifier_unavailable"
+            else -> "panel_dark_helper_unready_or_zero_unproved"
+          },
+          releaseReason = "acquire_failed"
+        )
+      }
     }
     stopHelperAndJoinBounded()
     return false
@@ -372,13 +391,6 @@ internal class TicketActionPanelDarkLease(
     verifyJob = scope.launch {
       while (true) {
         delay(PANEL_DARK_VERIFY_INTERVAL_MILLIS)
-        if (helperJob?.isActive != true) {
-          failForPanelVerification(
-            failure = "panel_dark_helper_exited",
-            releaseReason = "panel_dark_helper_ended"
-          )
-          return@launch
-        }
         when (verifyHelperReadyAndZero()) {
           TicketPanelDarkVerification.PROVEN -> {
             updateState { it.copy(lastZeroConfirmedAtUptimeMillis = uptimeClock()) }
@@ -419,11 +431,15 @@ internal class TicketActionPanelDarkLease(
 
   private suspend fun failForPanelVerification(failure: String, releaseReason: String) {
     updateState {
-      it.copy(
-        active = false,
-        failure = failure,
-        releaseReason = releaseReason
-      )
+      if (it.failure.isNotBlank()) {
+        it.copy(active = false)
+      } else {
+        it.copy(
+          active = false,
+          failure = failure,
+          releaseReason = releaseReason
+        )
+      }
     }
     stopHelperAndJoinBounded()
   }
@@ -461,26 +477,26 @@ internal class TicketActionPanelDarkLease(
 
   private suspend fun stopHelperAndJoinBounded(): Boolean = helperStopMutex.withLock {
     if (helperStopProven) return@withLock true
-    val job = helperJob ?: run {
+    val job = helperLaunchJob ?: run {
       helperStopProven = true
       return@withLock true
     }
-    val initiallyCompleted = job.isCompleted
-    // Mark the coroutine cancelled before terminating the exact root helper. Once the independent
-    // stop command makes the blocking executor return, ensureActive() must not publish a spurious
-    // helper-exited failure over the action's real terminal/preemption state.
+    // First stop any helper that is already visible, but retain the launch marker because a
+    // cancellation-ignoring launcher could still be between marker creation and detached spawn.
     job.cancel()
-    var stopProven = stopHelperProcess(allowMissingReadiness = initiallyCompleted)
+    stopHelperProcess(allowMissingReadiness = false, removeLaunchMarker = false)
     val joined = withTimeoutOrNull(PANEL_DARK_HELPER_JOIN_TIMEOUT_MILLIS) {
       job.join()
       true
     } ?: false
-    if (!stopProven && joined) {
-      // A helper that exited between the strict identity read and cancellation can already have
-      // removed its own file. Re-run only in the now-completed state so missing readiness is safe.
-      stopProven = stopHelperProcess(allowMissingReadiness = true)
+    // Only after the launcher has quiesced can an exact scan prove that no late helper remains and
+    // remove the root-only launch marker. Missing readiness is never accepted as proof by itself.
+    val finalStopProven = if (joined) {
+      stopHelperProcess(allowMissingReadiness = false, removeLaunchMarker = true)
+    } else {
+      false
     }
-    val stopped = stopProven && joined
+    val stopped = finalStopProven && joined
     if (stopped) {
       helperStopProven = true
     } else {
@@ -498,14 +514,18 @@ internal class TicketActionPanelDarkLease(
     stopped
   }
 
-  private suspend fun stopHelperProcess(allowMissingReadiness: Boolean): Boolean {
+  private suspend fun stopHelperProcess(
+    allowMissingReadiness: Boolean,
+    removeLaunchMarker: Boolean = true
+  ): Boolean {
     val result = verifyRootExecutor.runScript(
-      panelDarkStopScript(helperToken, allowMissingReadiness),
+      panelDarkStopScript(helperToken, allowMissingReadiness, removeLaunchMarker),
       PANEL_DARK_STOP_TIMEOUT_MILLIS.milliseconds
     )
     if (!result.ok) return false
     val outputLines = result.stdout.lineSequence().map(String::trim).toSet()
-    return "helper_stopped=1" in outputLines && "readiness_removed=1" in outputLines
+    return "helper_stopped=1" in outputLines && "readiness_removed=1" in outputLines &&
+      (!removeLaunchMarker || "launch_marker_removed=1" in outputLines)
   }
 
   private suspend fun verifyHelperReadyAndZero(): TicketPanelDarkVerification {
@@ -545,6 +565,7 @@ internal class TicketActionPanelDarkLease(
     internal const val PANEL_DARK_VERIFY_TIMEOUT_MILLIS = 1_000L
     internal const val PANEL_DARK_MAX_ZERO_CONFIRMATION_AGE_MILLIS = 2_000L
     internal const val PANEL_DARK_MAX_HOLD_MILLIS = 90_000L
+    internal const val PANEL_DARK_LAUNCH_TIMEOUT_MILLIS = 2_000L
     internal const val PANEL_DARK_STOP_TIMEOUT_MILLIS = 2_000L
     internal const val PANEL_DARK_HELPER_JOIN_TIMEOUT_MILLIS = 1_000L
     internal const val PANEL_DARK_STOP_POLL_MILLIS = 25L
@@ -556,13 +577,20 @@ internal class TicketActionPanelDarkLease(
     internal const val HELPER_READINESS_DIRECTORY =
       "/data/local/pixel-stack/run/ticket-action-panel-dark"
 
-    internal fun panelDarkHoldScript(ownerProcessId: Int, helperToken: String): String {
+    internal fun panelDarkLaunchScript(ownerProcessId: Int, helperToken: String): String {
       require(helperToken.matches(Regex("[A-Za-z0-9._-]+"))) { "unsafe helper token" }
       return """
       owner_pid=${ownerProcessId.coerceAtLeast(1)}
       helper_token='$helperToken'
       readiness_dir='$HELPER_READINESS_DIRECTORY'
       readiness_file="${'$'}readiness_dir/${'$'}helper_token.ready"
+      launch_file="${'$'}readiness_dir/${'$'}helper_token.launch"
+      command -v nohup >/dev/null 2>&1 || exit 79
+      command -v setsid >/dev/null 2>&1 || exit 79
+      mkdir -p "${'$'}readiness_dir" 2>/dev/null || exit 78
+      chmod 700 "${'$'}readiness_dir" 2>/dev/null || exit 78
+      [ ! -e "${'$'}readiness_file" ] || exit 78
+      [ ! -e "${'$'}launch_file" ] || exit 78
       owner_start="${'$'}(
         line="${'$'}(cat "/proc/${'$'}owner_pid/stat" 2>/dev/null)" || exit 77
         rest="${'$'}{line#*) }"
@@ -571,12 +599,16 @@ internal class TicketActionPanelDarkLease(
         printf '%s' "${'$'}{1:-}"
       )"
       [ -n "${'$'}owner_start" ] || exit 77
-      exec sh -c '
+      umask 077
+      printf "owner_pid=%s\nowner_start=%s\n" "${'$'}owner_pid" "${'$'}owner_start" \
+        > "${'$'}launch_file" 2>/dev/null || exit 78
+      nohup setsid sh -c '
         owner_pid="${'$'}1"
         owner_start="${'$'}2"
         helper_token="${'$'}3"
         readiness_dir="${'$'}4"
         readiness_file="${'$'}readiness_dir/${'$'}helper_token.ready"
+        launch_file="${'$'}readiness_dir/${'$'}helper_token.launch"
         helper_pid="${'$'}${'$'}"
         helper_start="${'$'}(
           line="${'$'}(cat "/proc/${'$'}helper_pid/stat" 2>/dev/null)" || exit 77
@@ -586,19 +618,28 @@ internal class TicketActionPanelDarkLease(
           printf "%s" "${'$'}{1:-}"
         )"
         [ -n "${'$'}helper_start" ] || exit 77
-        mkdir -p "${'$'}readiness_dir" 2>/dev/null || exit 78
-        chmod 700 "${'$'}readiness_dir" 2>/dev/null || exit 78
         umask 077
         cleanup_readiness() { rm -f "${'$'}readiness_file" 2>/dev/null || true; }
         trap "cleanup_readiness; exit 0" HUP INT TERM
         trap cleanup_readiness EXIT
+        read_uptime_seconds() {
+          IFS=" " read -r uptime_value uptime_rest < /proc/uptime || return 1
+          uptime_seconds="${'$'}{uptime_value%%.*}"
+          case "${'$'}uptime_seconds" in ''|*[!0-9]*) return 1 ;; esac
+          printf "%s" "${'$'}uptime_seconds"
+        }
         panel=""
         for candidate in /sys/class/backlight/panel0-backlight /sys/class/backlight/*; do
           if [ -f "${'$'}candidate/brightness" ]; then panel="${'$'}candidate"; break; fi
         done
         [ -n "${'$'}panel" ] || exit 75
         readiness_published=0
+        helper_started_uptime="${'$'}(read_uptime_seconds)" || exit 77
+        helper_deadline_uptime=${'$'}((helper_started_uptime + ${PANEL_DARK_MAX_HOLD_MILLIS / 1_000L}))
         while true; do
+          [ -f "${'$'}launch_file" ] || exit 0
+          helper_current_uptime="${'$'}(read_uptime_seconds)" || exit 77
+          [ "${'$'}helper_current_uptime" -lt "${'$'}helper_deadline_uptime" ] || exit 0
           line="${'$'}(cat "/proc/${'$'}owner_pid/stat" 2>/dev/null)" || exit 0
           rest="${'$'}{line#*) }"
           set -- ${'$'}rest
@@ -614,7 +655,17 @@ internal class TicketActionPanelDarkLease(
           usleep ${PANEL_DARK_WRITE_INTERVAL_MILLIS * 1_000L} 2>/dev/null || sleep 0.005
         done
       ' $HELPER_PROCESS_MARKER "${'$'}owner_pid" "${'$'}owner_start" \
-        "${'$'}helper_token" "${'$'}readiness_dir"
+        "${'$'}helper_token" "${'$'}readiness_dir" </dev/null >/dev/null 2>&1 &
+      helper_launcher_pid=${'$'}!
+      case "${'$'}helper_launcher_pid" in ''|*[!0-9]*) exit 79 ;; esac
+      readiness_attempt=0
+      while [ ! -f "${'$'}readiness_file" ] &&
+            [ "${'$'}readiness_attempt" -lt $PANEL_DARK_READINESS_WAIT_ATTEMPTS ]; do
+        readiness_attempt=${'$'}((readiness_attempt + 1))
+        usleep ${PANEL_DARK_STOP_POLL_MILLIS * 1_000L} 2>/dev/null || sleep 0.025
+      done
+      [ -f "${'$'}readiness_file" ] || exit 74
+      echo helper_launched=1
       """.trimIndent()
     }
 
@@ -624,14 +675,20 @@ internal class TicketActionPanelDarkLease(
       stale_removed=0
       cleanup_failed=0
       candidate_count=0
+      for launch_file in "${'$'}readiness_dir"/*.launch; do
+        [ -f "${'$'}launch_file" ] || continue
+        candidate_count=${'$'}((candidate_count + 1))
+      done
       for readiness_file in "${'$'}readiness_dir"/*.ready; do
         [ -f "${'$'}readiness_file" ] || continue
+        helper_token="${'$'}{readiness_file##*/}"; helper_token="${'$'}{helper_token%.ready}"
+        [ -f "${'$'}readiness_dir/${'$'}helper_token.launch" ] && continue
         candidate_count=${'$'}((candidate_count + 1))
-        if [ "${'$'}candidate_count" -gt $MAX_HELPER_READINESS_FILES ]; then
-          echo candidate_limit_exceeded=${'$'}candidate_count
-          exit 78
-        fi
       done
+      if [ "${'$'}candidate_count" -gt $MAX_HELPER_READINESS_FILES ]; then
+        echo candidate_limit_exceeded=${'$'}candidate_count
+        exit 78
+      fi
 
       read_proc_start() {
         line="${'$'}(cat "/proc/${'$'}1/stat" 2>/dev/null)" || return 1
@@ -640,6 +697,19 @@ internal class TicketActionPanelDarkLease(
         shift 19
         [ -n "${'$'}{1:-}" ] || return 1
         printf '%s' "${'$'}1"
+      }
+      load_launch() {
+        launch_owner_pid=""; launch_owner_start=""
+        while IFS='=' read -r key value; do
+          case "${'$'}key" in
+            owner_pid) [ -z "${'$'}launch_owner_pid" ] || return 1; launch_owner_pid="${'$'}value" ;;
+            owner_start) [ -z "${'$'}launch_owner_start" ] || return 1; launch_owner_start="${'$'}value" ;;
+            *) return 1 ;;
+          esac
+        done < "${'$'}launch_file"
+        for numeric in "${'$'}launch_owner_pid" "${'$'}launch_owner_start"; do
+          case "${'$'}numeric" in ''|*[!0-9]*) return 1 ;; esac
+        done
       }
       load_readiness() {
         helper_pid=""; helper_start=""; owner_pid=""; owner_start=""
@@ -656,103 +726,8 @@ internal class TicketActionPanelDarkLease(
           case "${'$'}numeric" in ''|*[!0-9]*) return 1 ;; esac
         done
       }
-      exact_helper_matches() {
-        cmdline="/proc/${'$'}helper_pid/cmdline"
-        [ -r "${'$'}cmdline" ] || return 1
-        grep -Fzqx '$HELPER_PROCESS_MARKER' "${'$'}cmdline" 2>/dev/null || return 1
-        grep -Fzqx "${'$'}helper_token" "${'$'}cmdline" 2>/dev/null || return 1
-        grep -Fzqx "${'$'}owner_pid" "${'$'}cmdline" 2>/dev/null || return 1
-        grep -Fzqx "${'$'}owner_start" "${'$'}cmdline" 2>/dev/null || return 1
-        [ "${'$'}(read_proc_start "${'$'}helper_pid")" = "${'$'}helper_start" ] || return 1
-        [ "${'$'}(read_proc_start "${'$'}owner_pid")" = "${'$'}owner_start" ] || return 1
-      }
-
-      for readiness_file in "${'$'}readiness_dir"/*.ready; do
-        [ -f "${'$'}readiness_file" ] || continue
-        filename="${'$'}{readiness_file##*/}"
-        helper_token="${'$'}{filename%.ready}"
-        case "${'$'}helper_token" in ''|*[!A-Za-z0-9._-]*)
-          rm -f "${'$'}readiness_file" 2>/dev/null || cleanup_failed=1
-          stale_removed=${'$'}((stale_removed + 1))
-          continue
-          ;;
-        esac
-        if ! load_readiness ||
-           [ "${'$'}helper_pid" = "${'$'}${'$'}" ] ||
-           [ "${'$'}helper_pid" = "${'$'}PPID" ] ||
-           ! exact_helper_matches; then
-          rm -f "${'$'}readiness_file" 2>/dev/null || cleanup_failed=1
-          stale_removed=${'$'}((stale_removed + 1))
-          continue
-        fi
-        if kill -TERM "${'$'}helper_pid" >/dev/null 2>&1; then
-          cleaned=${'$'}((cleaned + 1))
-          rm -f "${'$'}readiness_file" 2>/dev/null || cleanup_failed=1
-        elif [ ! -d "/proc/${'$'}helper_pid" ]; then
-          stale_removed=${'$'}((stale_removed + 1))
-          rm -f "${'$'}readiness_file" 2>/dev/null || cleanup_failed=1
-        else
-          cleanup_failed=1
-        fi
-      done
-      echo cleaned=${'$'}cleaned
-      echo stale_removed=${'$'}stale_removed
-      [ "${'$'}cleanup_failed" = "0" ] || exit 76
-    """.trimIndent()
-
-    internal fun panelDarkStopScript(
-      helperToken: String,
-      allowMissingReadiness: Boolean = false
-    ): String {
-      require(helperToken.matches(Regex("[A-Za-z0-9._-]+"))) { "unsafe helper token" }
-      return """
-      helper_token='$helperToken'
-      readiness_file='$HELPER_READINESS_DIRECTORY/$helperToken.ready'
-      allow_missing=${if (allowMissingReadiness) 1 else 0}
-      stop_failed() {
-        echo helper_stopped=0
-        echo readiness_removed=0
-        exit 74
-      }
-      read_proc_start() {
-        line="${'$'}(cat "/proc/${'$'}1/stat" 2>/dev/null)" || return 1
-        rest="${'$'}{line#*) }"
-        set -- ${'$'}rest
-        shift 19
-        [ -n "${'$'}{1:-}" ] || return 1
-        printf '%s' "${'$'}1"
-      }
-      readiness_attempt=0
-      while [ ! -f "${'$'}readiness_file" ] &&
-            [ "${'$'}readiness_attempt" -lt $PANEL_DARK_READINESS_WAIT_ATTEMPTS ]; do
-        readiness_attempt=${'$'}((readiness_attempt + 1))
-        usleep ${PANEL_DARK_STOP_POLL_MILLIS * 1_000L} 2>/dev/null || sleep 0.025
-      done
-      if [ ! -f "${'$'}readiness_file" ]; then
-        if [ "${'$'}allow_missing" = "1" ]; then
-          echo helper_stopped=1
-          echo readiness_removed=1
-          exit 0
-        fi
-        stop_failed
-      fi
-      helper_pid=""; helper_start=""; owner_pid=""; owner_start=""
-      while IFS='=' read -r key value; do
-        case "${'$'}key" in
-          helper_pid) [ -z "${'$'}helper_pid" ] || stop_failed; helper_pid="${'$'}value" ;;
-          helper_start) [ -z "${'$'}helper_start" ] || stop_failed; helper_start="${'$'}value" ;;
-          owner_pid) [ -z "${'$'}owner_pid" ] || stop_failed; owner_pid="${'$'}value" ;;
-          owner_start) [ -z "${'$'}owner_start" ] || stop_failed; owner_start="${'$'}value" ;;
-          *) stop_failed ;;
-        esac
-      done < "${'$'}readiness_file"
-      for numeric in "${'$'}helper_pid" "${'$'}helper_start" "${'$'}owner_pid" "${'$'}owner_start"; do
-        case "${'$'}numeric" in ''|*[!0-9]*) stop_failed ;; esac
-      done
-      [ "${'$'}helper_pid" != "${'$'}${'$'}" ] || stop_failed
-      [ "${'$'}helper_pid" != "${'$'}PPID" ] || stop_failed
       original_helper_alive() {
-        [ "${'$'}(read_proc_start "${'$'}helper_pid")" = "${'$'}helper_start" ]
+        [ -n "${'$'}helper_pid" ] && [ "${'$'}(read_proc_start "${'$'}helper_pid")" = "${'$'}helper_start" ]
       }
       exact_helper_matches() {
         cmdline="/proc/${'$'}helper_pid/cmdline"
@@ -763,6 +738,209 @@ internal class TicketActionPanelDarkLease(
         grep -Fzqx "${'$'}owner_start" "${'$'}cmdline" 2>/dev/null || return 1
         original_helper_alive
       }
+      find_exact_helper() {
+        helper_pid=""; helper_start=""; exact_count=0
+        for cmdline in /proc/[0-9]*/cmdline; do
+          [ -r "${'$'}cmdline" ] || continue
+          grep -Fzqx '$HELPER_PROCESS_MARKER' "${'$'}cmdline" 2>/dev/null || continue
+          grep -Fzqx "${'$'}helper_token" "${'$'}cmdline" 2>/dev/null || continue
+          grep -Fzqx "${'$'}owner_pid" "${'$'}cmdline" 2>/dev/null || continue
+          grep -Fzqx "${'$'}owner_start" "${'$'}cmdline" 2>/dev/null || continue
+          candidate="${'$'}{cmdline#/proc/}"; candidate="${'$'}{candidate%/cmdline}"
+          case "${'$'}candidate" in ''|*[!0-9]*) return 1 ;; esac
+          [ "${'$'}candidate" != "${'$'}${'$'}" ] || continue
+          [ "${'$'}candidate" != "${'$'}PPID" ] || continue
+          candidate_start="${'$'}(read_proc_start "${'$'}candidate")" || return 1
+          exact_count=${'$'}((exact_count + 1))
+          [ "${'$'}exact_count" -le 1 ] || return 1
+          helper_pid="${'$'}candidate"; helper_start="${'$'}candidate_start"
+        done
+      }
+      stop_exact_helper() {
+        if original_helper_alive; then
+          exact_helper_matches || return 1
+          kill -TERM "${'$'}helper_pid" >/dev/null 2>&1 || true
+          stop_attempt=0
+          while original_helper_alive && [ "${'$'}stop_attempt" -lt $PANEL_DARK_STOP_WAIT_ATTEMPTS ]; do
+            stop_attempt=${'$'}((stop_attempt + 1))
+            usleep ${PANEL_DARK_STOP_POLL_MILLIS * 1_000L} 2>/dev/null || sleep 0.025
+          done
+        fi
+        if original_helper_alive; then
+          exact_helper_matches || return 1
+          kill -KILL "${'$'}helper_pid" >/dev/null 2>&1 || return 1
+          stop_attempt=0
+          while original_helper_alive && [ "${'$'}stop_attempt" -lt $PANEL_DARK_STOP_WAIT_ATTEMPTS ]; do
+            stop_attempt=${'$'}((stop_attempt + 1))
+            usleep ${PANEL_DARK_STOP_POLL_MILLIS * 1_000L} 2>/dev/null || sleep 0.025
+          done
+        fi
+        ! original_helper_alive
+      }
+      cleanup_token() {
+        readiness_file="${'$'}readiness_dir/${'$'}helper_token.ready"
+        launch_file="${'$'}readiness_dir/${'$'}helper_token.launch"
+        case "${'$'}helper_token" in ''|*[!A-Za-z0-9._-]*) cleanup_failed=1; return ;;
+        esac
+        owner_pid=""; owner_start=""; helper_pid=""; helper_start=""
+        launch_owner_pid=""; launch_owner_start=""
+        if [ -f "${'$'}launch_file" ]; then
+          load_launch || { cleanup_failed=1; return; }
+          owner_pid="${'$'}launch_owner_pid"; owner_start="${'$'}launch_owner_start"
+        fi
+        if [ -f "${'$'}readiness_file" ]; then
+          load_readiness || { cleanup_failed=1; return; }
+          if [ -n "${'$'}launch_owner_pid" ]; then
+            [ "${'$'}owner_pid" = "${'$'}launch_owner_pid" ] || { cleanup_failed=1; return; }
+            [ "${'$'}owner_start" = "${'$'}launch_owner_start" ] || { cleanup_failed=1; return; }
+          fi
+          if original_helper_alive && ! exact_helper_matches; then
+            cleanup_failed=1; return
+          fi
+        else
+          [ -n "${'$'}owner_pid" ] || { cleanup_failed=1; return; }
+          find_exact_helper || { cleanup_failed=1; return; }
+        fi
+        if original_helper_alive; then
+          stop_exact_helper || { cleanup_failed=1; return; }
+          cleaned=${'$'}((cleaned + 1))
+        else
+          stale_removed=${'$'}((stale_removed + 1))
+        fi
+        rm -f "${'$'}readiness_file" "${'$'}launch_file" 2>/dev/null || cleanup_failed=1
+        [ ! -e "${'$'}readiness_file" ] && [ ! -e "${'$'}launch_file" ] || cleanup_failed=1
+      }
+
+      for launch_file in "${'$'}readiness_dir"/*.launch; do
+        [ -f "${'$'}launch_file" ] || continue
+        helper_token="${'$'}{launch_file##*/}"; helper_token="${'$'}{helper_token%.launch}"
+        cleanup_token
+      done
+      for readiness_file in "${'$'}readiness_dir"/*.ready; do
+        [ -f "${'$'}readiness_file" ] || continue
+        helper_token="${'$'}{readiness_file##*/}"; helper_token="${'$'}{helper_token%.ready}"
+        [ -f "${'$'}readiness_dir/${'$'}helper_token.launch" ] && continue
+        cleanup_token
+      done
+      echo cleaned=${'$'}cleaned
+      echo stale_removed=${'$'}stale_removed
+      [ "${'$'}cleanup_failed" = "0" ] || exit 76
+    """.trimIndent()
+
+    internal fun panelDarkStopScript(
+      helperToken: String,
+      allowMissingReadiness: Boolean = false,
+      removeLaunchMarker: Boolean = true
+    ): String {
+      require(helperToken.matches(Regex("[A-Za-z0-9._-]+"))) { "unsafe helper token" }
+      return """
+      helper_token='$helperToken'
+      readiness_file='$HELPER_READINESS_DIRECTORY/$helperToken.ready'
+      launch_file='$HELPER_READINESS_DIRECTORY/$helperToken.launch'
+      allow_missing=${if (allowMissingReadiness) 1 else 0}
+      remove_launch=${if (removeLaunchMarker) 1 else 0}
+      stop_failed() {
+        echo helper_stopped=0
+        echo readiness_removed=0
+        echo launch_marker_removed=0
+        exit 74
+      }
+      read_proc_start() {
+        line="${'$'}(cat "/proc/${'$'}1/stat" 2>/dev/null)" || return 1
+        rest="${'$'}{line#*) }"
+        set -- ${'$'}rest
+        shift 19
+        [ -n "${'$'}{1:-}" ] || return 1
+        printf '%s' "${'$'}1"
+      }
+      load_launch() {
+        launch_owner_pid=""; launch_owner_start=""
+        while IFS='=' read -r key value; do
+          case "${'$'}key" in
+            owner_pid) [ -z "${'$'}launch_owner_pid" ] || return 1; launch_owner_pid="${'$'}value" ;;
+            owner_start) [ -z "${'$'}launch_owner_start" ] || return 1; launch_owner_start="${'$'}value" ;;
+            *) return 1 ;;
+          esac
+        done < "${'$'}launch_file"
+        for numeric in "${'$'}launch_owner_pid" "${'$'}launch_owner_start"; do
+          case "${'$'}numeric" in ''|*[!0-9]*) return 1 ;; esac
+        done
+      }
+      load_readiness() {
+        helper_pid=""; helper_start=""; owner_pid=""; owner_start=""
+        while IFS='=' read -r key value; do
+          case "${'$'}key" in
+            helper_pid) [ -z "${'$'}helper_pid" ] || return 1; helper_pid="${'$'}value" ;;
+            helper_start) [ -z "${'$'}helper_start" ] || return 1; helper_start="${'$'}value" ;;
+            owner_pid) [ -z "${'$'}owner_pid" ] || return 1; owner_pid="${'$'}value" ;;
+            owner_start) [ -z "${'$'}owner_start" ] || return 1; owner_start="${'$'}value" ;;
+            *) return 1 ;;
+          esac
+        done < "${'$'}readiness_file"
+        for numeric in "${'$'}helper_pid" "${'$'}helper_start" "${'$'}owner_pid" "${'$'}owner_start"; do
+          case "${'$'}numeric" in ''|*[!0-9]*) return 1 ;; esac
+        done
+      }
+      original_helper_alive() {
+        [ -n "${'$'}helper_pid" ] && [ "${'$'}(read_proc_start "${'$'}helper_pid")" = "${'$'}helper_start" ]
+      }
+      exact_helper_matches() {
+        cmdline="/proc/${'$'}helper_pid/cmdline"
+        [ -r "${'$'}cmdline" ] || return 1
+        grep -Fzqx '$HELPER_PROCESS_MARKER' "${'$'}cmdline" 2>/dev/null || return 1
+        grep -Fzqx "${'$'}helper_token" "${'$'}cmdline" 2>/dev/null || return 1
+        grep -Fzqx "${'$'}owner_pid" "${'$'}cmdline" 2>/dev/null || return 1
+        grep -Fzqx "${'$'}owner_start" "${'$'}cmdline" 2>/dev/null || return 1
+        original_helper_alive
+      }
+      find_exact_helper_from_launch() {
+        helper_pid=""; helper_start=""
+        owner_pid="${'$'}launch_owner_pid"; owner_start="${'$'}launch_owner_start"
+        exact_count=0
+        for cmdline in /proc/[0-9]*/cmdline; do
+          [ -r "${'$'}cmdline" ] || continue
+          grep -Fzqx '$HELPER_PROCESS_MARKER' "${'$'}cmdline" 2>/dev/null || continue
+          grep -Fzqx "${'$'}helper_token" "${'$'}cmdline" 2>/dev/null || continue
+          grep -Fzqx "${'$'}owner_pid" "${'$'}cmdline" 2>/dev/null || continue
+          grep -Fzqx "${'$'}owner_start" "${'$'}cmdline" 2>/dev/null || continue
+          candidate="${'$'}{cmdline#/proc/}"; candidate="${'$'}{candidate%/cmdline}"
+          case "${'$'}candidate" in ''|*[!0-9]*) stop_failed ;; esac
+          [ "${'$'}candidate" != "${'$'}${'$'}" ] || continue
+          [ "${'$'}candidate" != "${'$'}PPID" ] || continue
+          candidate_start="${'$'}(read_proc_start "${'$'}candidate")" || stop_failed
+          exact_count=${'$'}((exact_count + 1))
+          [ "${'$'}exact_count" -le 1 ] || stop_failed
+          helper_pid="${'$'}candidate"; helper_start="${'$'}candidate_start"
+        done
+      }
+      readiness_attempt=0
+      while [ ! -f "${'$'}readiness_file" ] && [ ! -f "${'$'}launch_file" ] &&
+            [ "${'$'}readiness_attempt" -lt $PANEL_DARK_READINESS_WAIT_ATTEMPTS ]; do
+        readiness_attempt=${'$'}((readiness_attempt + 1))
+        usleep ${PANEL_DARK_STOP_POLL_MILLIS * 1_000L} 2>/dev/null || sleep 0.025
+      done
+      if [ ! -f "${'$'}readiness_file" ] && [ ! -f "${'$'}launch_file" ]; then
+        if [ "${'$'}allow_missing" = "1" ]; then
+          echo helper_stopped=1
+          echo readiness_removed=1
+          echo launch_marker_removed=1
+          exit 0
+        fi
+        stop_failed
+      fi
+      if [ -f "${'$'}launch_file" ]; then
+        load_launch || stop_failed
+      fi
+      if [ -f "${'$'}readiness_file" ]; then
+        load_readiness || stop_failed
+        [ ! -f "${'$'}launch_file" ] || {
+          [ "${'$'}owner_pid" = "${'$'}launch_owner_pid" ] || stop_failed
+          [ "${'$'}owner_start" = "${'$'}launch_owner_start" ] || stop_failed
+        }
+      else
+        [ -f "${'$'}launch_file" ] || stop_failed
+        find_exact_helper_from_launch
+      fi
       if original_helper_alive; then
         exact_helper_matches || stop_failed
         kill -TERM "${'$'}helper_pid" >/dev/null 2>&1 || true
@@ -784,8 +962,13 @@ internal class TicketActionPanelDarkLease(
       original_helper_alive && stop_failed
       rm -f "${'$'}readiness_file" 2>/dev/null || stop_failed
       [ ! -e "${'$'}readiness_file" ] || stop_failed
+      if [ "${'$'}remove_launch" = "1" ]; then
+        rm -f "${'$'}launch_file" 2>/dev/null || stop_failed
+        [ ! -e "${'$'}launch_file" ] || stop_failed
+      fi
       echo helper_stopped=1
       echo readiness_removed=1
+      echo launch_marker_removed=${if (removeLaunchMarker) 1 else 0}
       """.trimIndent()
     }
 

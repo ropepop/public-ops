@@ -50,7 +50,7 @@ class TicketActionPanelDarkLeaseTest {
 
     assertTrue(helper.cancelled)
     assertFalse(helper.active)
-    assertEquals(1, verifier.stopCalls)
+    assertEquals(2, verifier.stopCalls)
     assertFalse(lease.snapshot().active)
     assertTrue(lease.snapshot().mutationMayHaveDispatched)
     assertEquals("terminal_complete", lease.snapshot().releaseReason)
@@ -233,9 +233,116 @@ class TicketActionPanelDarkLeaseTest {
   }
 
   @Test
+  fun completedRootLaunchDoesNotEndAnExactlyVerifiedDetachedHelper() = runTest {
+    val launcher = CompletedLaunchRootExecutor()
+    val verifier = ZeroRootExecutor()
+    val lease = TicketActionPanelDarkLease(
+      actionId = "action-detached-helper",
+      scope = backgroundScope,
+      clampRootExecutor = launcher,
+      verifyRootExecutor = verifier,
+      physicalTouchState = { readyNoTouch(testScheduler.currentTime + 7_000L) },
+      onSnapshotChanged = {},
+      ownerProcessId = 4321,
+      uptimeClock = { testScheduler.currentTime + 7_000L },
+      helperToken = "detached-helper-token"
+    )
+
+    assertTrue(lease.acquire())
+    runCurrent()
+    assertTrue(launcher.completed)
+
+    // Both observed live failures occurred before this point. Exact helper verification, not the
+    // completed Java/su launcher, remains the lifetime authority.
+    advanceTimeBy(17_000L)
+    runCurrent()
+
+    assertTrue(lease.snapshot().active)
+    assertEquals("", lease.snapshot().failure)
+    assertTrue(lease.beforeMutationAllowed())
+    lease.release("test_complete")
+    assertEquals(2, verifier.stopCalls)
+  }
+
+  @Test
+  fun nonzeroAndTimeoutLauncherResultsFailClosedBeforeAcquisition() = runTest {
+    suspend fun assertRejected(result: RootResult, suffix: String) {
+      val launcher = ImmediateResultLaunchRootExecutor(result)
+      val verifier = SequencedVerifyRootExecutor(listOf("helper_ready=0\npanel_dark=0\n"))
+      val lease = TicketActionPanelDarkLease(
+        actionId = "action-launch-failure-$suffix",
+        scope = backgroundScope,
+        clampRootExecutor = launcher,
+        verifyRootExecutor = verifier,
+        physicalTouchState = { readyNoTouch(testScheduler.currentTime + 8_000L) },
+        onSnapshotChanged = {},
+        ownerProcessId = 4321,
+        uptimeClock = { testScheduler.currentTime + 8_000L },
+        helperToken = "launch-failure-$suffix"
+      )
+
+      assertFalse(lease.acquire())
+      runCurrent()
+      assertEquals("panel_dark_helper_launch_failed", lease.snapshot().failure)
+      assertEquals("panel_dark_helper_launch_failed", lease.snapshot().releaseReason)
+      assertEquals(TicketActionPanelDarkLease.PANEL_DARK_LAUNCH_TIMEOUT_MILLIS, launcher.timeoutMillis)
+    }
+
+    assertRejected(
+      RootResult(79, "", "setsid unavailable", "script", 1L),
+      "nonzero"
+    )
+    assertRejected(
+      RootResult(124, "", "root command timed out", "script", 2_000L),
+      "timeout"
+    )
+  }
+
+  @Test
+  fun launcherFailureRemainsTheFirstReasonWhenIdentityVerificationAlsoFails() = runTest {
+    val launcher = DeferredLaunchRootExecutor()
+    val verifier = MutableIdentityVerifyRootExecutor()
+    val lease = TicketActionPanelDarkLease(
+      actionId = "action-first-launch-failure",
+      scope = backgroundScope,
+      clampRootExecutor = launcher,
+      verifyRootExecutor = verifier,
+      physicalTouchState = { readyNoTouch(testScheduler.currentTime + 9_000L) },
+      onSnapshotChanged = {},
+      ownerProcessId = 4321,
+      uptimeClock = { testScheduler.currentTime + 9_000L },
+      helperToken = "first-launch-failure"
+    )
+
+    assertTrue(lease.acquire())
+    launcher.complete(
+      RootResult(124, "", "root command timed out", "script", 2_000L)
+    )
+    verifier.helperReady = false
+    runCurrent()
+    advanceTimeBy(TicketActionPanelDarkLease.PANEL_DARK_VERIFY_INTERVAL_MILLIS)
+    runCurrent()
+
+    assertEquals("panel_dark_helper_launch_failed", lease.snapshot().failure)
+    assertEquals("panel_dark_helper_launch_failed", lease.snapshot().releaseReason)
+    lease.release("test_complete")
+  }
+
+  @Test
+  fun detachedLaunchClosesAllRootSessionFileDescriptors() {
+    val launch = TicketActionPanelDarkLease.panelDarkLaunchScript(4321, "closed-fds-token")
+    val detached = "</dev/null >/dev/null 2>&1 &"
+
+    assertTrue(launch.contains("nohup setsid sh -c"))
+    assertTrue(launch.contains(detached))
+    assertEquals(1, Regex(Regex.escape(detached)).findAll(launch).count())
+    assertTrue(launch.indexOf(detached) < launch.indexOf("echo helper_launched=1"))
+  }
+
+  @Test
   fun rootHelperIsOwnerBoundAndStartupCleanupTargetsOnlyItsExactMarker() {
     val helperToken = "test-helper-token"
-    val helper = TicketActionPanelDarkLease.panelDarkHoldScript(4321, helperToken)
+    val helper = TicketActionPanelDarkLease.panelDarkLaunchScript(4321, helperToken)
     val readiness = TicketActionPanelDarkLease.panelDarkVerifyScript(helperToken)
     val cleanup = TicketActionPanelDarkLease.CLEANUP_STALE_HELPERS_SCRIPT
 
@@ -246,12 +353,26 @@ class TicketActionPanelDarkLeaseTest {
     assertTrue(helper.contains(TicketActionPanelDarkLease.HELPER_PROCESS_MARKER))
     assertTrue(helper.contains(helperToken))
     assertTrue(helper.contains(TicketActionPanelDarkLease.HELPER_READINESS_DIRECTORY))
+    assertTrue(helper.indexOf(".launch\"") < helper.indexOf("nohup setsid sh -c"))
+    assertTrue(helper.contains("command -v nohup"))
+    assertTrue(helper.contains("command -v setsid"))
+    assertTrue(helper.contains("nohup setsid sh -c"))
+    assertTrue(helper.contains("</dev/null >/dev/null 2>&1 &"))
+    assertTrue(helper.contains("echo helper_launched=1"))
+    assertTrue(helper.contains("read_uptime_seconds"))
+    assertTrue(helper.contains("< /proc/uptime"))
+    assertTrue(helper.contains("helper_deadline_uptime=\$((helper_started_uptime + 90))"))
+    assertFalse(helper.contains("remaining_writes="))
+    assertFalse(helper.contains("exec sh -c"))
     assertTrue(helper.contains("trap \"cleanup_readiness; exit 0\" HUP INT TERM"))
     assertTrue(helper.indexOf("echo 0 >") < helper.indexOf("printf \"helper_pid="))
     assertEquals(5L, TicketActionPanelDarkLease.PANEL_DARK_WRITE_INTERVAL_MILLIS)
+    assertTrue(
+      TicketActionPanelDarkLease.PANEL_DARK_LAUNCH_TIMEOUT_MILLIS <
+        TicketActionPanelDarkLease.PANEL_DARK_MAX_HOLD_MILLIS
+    )
     assertTrue(helper.contains("usleep 5000"))
     assertTrue(helper.contains("sleep 0.005"))
-    assertFalse(helper.contains("sleep 0.025"))
     assertFalse(helper.contains("/data/local/tmp"))
 
     assertTrue(readiness.contains("$helperToken.ready"))
@@ -263,6 +384,7 @@ class TicketActionPanelDarkLeaseTest {
     assertTrue(readiness.contains("echo panel_dark="))
 
     assertTrue(cleanup.contains("/*.ready"))
+    assertTrue(cleanup.contains("/*.launch"))
     assertTrue(cleanup.contains("candidate_count="))
     assertTrue(cleanup.contains("-gt ${TicketActionPanelDarkLease.MAX_HELPER_READINESS_FILES}"))
     assertTrue(cleanup.indexOf("candidate_limit_exceeded=") < cleanup.indexOf("kill -TERM"))
@@ -270,13 +392,15 @@ class TicketActionPanelDarkLeaseTest {
     assertTrue(cleanup.contains("kill -TERM"))
     assertTrue(cleanup.contains("cleaned="))
     assertFalse(readiness.contains("/proc/[0-9]*/cmdline"))
-    assertFalse(cleanup.contains("/proc/[0-9]*/cmdline"))
+    assertTrue(cleanup.contains("/proc/[0-9]*/cmdline"))
+    assertTrue(cleanup.contains("grep -Fzqx \"\$helper_token\""))
+    assertFalse(cleanup.contains("read_proc_start \"\$owner_pid\""))
     assertFalse(readiness.contains("pidof sh"))
     assertFalse(cleanup.contains("pidof sh"))
   }
 
   @Test
-  fun releaseStopsExactHelperBeforeJoiningACancellationIgnoringRootCommand() = runTest {
+  fun preReadinessCancellationRetainsMarkerUntilLauncherQuiescesAndSecondExactStop() = runTest {
     val stopSignal = CompletableDeferred<Unit>()
     val helper = NonCancellableHoldingRootExecutor(stopSignal)
     val verifier = StopSignallingVerifyRootExecutor(stopSignal)
@@ -305,7 +429,9 @@ class TicketActionPanelDarkLeaseTest {
     lease.release("terminal_complete")
     runCurrent()
 
-    assertEquals(1, verifier.stopCalls)
+    assertEquals(2, verifier.stopCalls)
+    assertEquals(1, verifier.retainedMarkerStopCalls)
+    assertEquals(1, verifier.finalMarkerStopCalls)
     assertTrue(verifier.helperWasActiveWhenStopRequested)
     assertTrue(helper.completed.isCompleted)
     assertFalse(helper.active)
@@ -348,7 +474,7 @@ class TicketActionPanelDarkLeaseTest {
     val finalization = release.await()
     assertTrue(helper.cancelled)
     assertFalse(helper.active)
-    assertEquals(1, verifier.stopCalls)
+    assertEquals(2, verifier.stopCalls)
     assertTrue(finalization.safe)
     assertTrue(finalization.freshZeroProven)
     assertTrue(finalization.exactHelperStopProven)
@@ -501,11 +627,12 @@ class TicketActionPanelDarkLeaseTest {
   }
 
   @Test
-  fun exactStopScriptValidatesIdentityThenRemovesOnlyItsReadinessFile() {
+  fun exactStopScriptValidatesIdentityThenRemovesReadinessAndLaunchMarker() {
     val helperToken = "exact-stop-token"
     val stop = TicketActionPanelDarkLease.panelDarkStopScript(helperToken)
 
     assertTrue(stop.contains("$helperToken.ready"))
+    assertTrue(stop.contains("$helperToken.launch"))
     assertTrue(stop.contains("read_proc_start \"\$helper_pid\""))
     assertTrue(stop.contains("grep -Fzqx '${TicketActionPanelDarkLease.HELPER_PROCESS_MARKER}'"))
     assertTrue(stop.contains("grep -Fzqx \"\$helper_token\""))
@@ -517,7 +644,9 @@ class TicketActionPanelDarkLeaseTest {
     assertTrue(stop.contains("[ ! -e \"\$readiness_file\" ]"))
     assertTrue(stop.contains("echo helper_stopped=1"))
     assertTrue(stop.contains("echo readiness_removed=1"))
-    assertFalse(stop.contains("/proc/[0-9]*/cmdline"))
+    assertTrue(stop.contains("echo launch_marker_removed=1"))
+    assertTrue(stop.contains("/proc/[0-9]*/cmdline"))
+    assertTrue(stop.contains("grep -Fzqx \"\$helper_token\""))
     assertFalse(stop.contains("pidof"))
   }
 
@@ -779,6 +908,81 @@ class TicketActionPanelDarkLeaseTest {
     }
   }
 
+  private class CompletedLaunchRootExecutor : RootExecutor {
+    var completed = false
+
+    override suspend fun isRootAvailable(): Boolean = true
+
+    override suspend fun run(command: String, timeout: Duration): RootResult =
+      error("run should not be called")
+
+    override suspend fun runScript(script: String, timeout: Duration): RootResult {
+      completed = true
+      return RootResult(
+        exitCode = 0,
+        stdout = "helper_launched=1\n",
+        stderr = "",
+        command = "script",
+        durationMs = 1L
+      )
+    }
+  }
+
+  private class ImmediateResultLaunchRootExecutor(
+    private val result: RootResult
+  ) : RootExecutor {
+    var timeoutMillis = 0L
+
+    override suspend fun isRootAvailable(): Boolean = true
+
+    override suspend fun run(command: String, timeout: Duration): RootResult =
+      error("run should not be called")
+
+    override suspend fun runScript(script: String, timeout: Duration): RootResult {
+      timeoutMillis = timeout.inWholeMilliseconds
+      return result
+    }
+  }
+
+  private class DeferredLaunchRootExecutor : RootExecutor {
+    private val result = CompletableDeferred<RootResult>()
+
+    fun complete(value: RootResult) {
+      result.complete(value)
+    }
+
+    override suspend fun isRootAvailable(): Boolean = true
+
+    override suspend fun run(command: String, timeout: Duration): RootResult =
+      error("run should not be called")
+
+    override suspend fun runScript(script: String, timeout: Duration): RootResult = result.await()
+  }
+
+  private class MutableIdentityVerifyRootExecutor : RootExecutor {
+    var helperReady = true
+
+    override suspend fun isRootAvailable(): Boolean = true
+
+    override suspend fun run(command: String, timeout: Duration): RootResult =
+      error("run should not be called")
+
+    override suspend fun runScript(script: String, timeout: Duration): RootResult {
+      val stop = script.contains("echo helper_stopped=1")
+      return RootResult(
+        exitCode = if (stop || helperReady) 0 else 74,
+        stdout = when {
+          stop -> "helper_stopped=1\nreadiness_removed=1\nlaunch_marker_removed=1\n"
+          helperReady -> "helper_ready=1\npanel_dark=1\n"
+          else -> "helper_ready=0\npanel_dark=0\n"
+        },
+        stderr = "",
+        command = "script",
+        durationMs = 1L
+      )
+    }
+  }
+
   private class ZeroRootExecutor : RootExecutor {
     var stopCalls = 0
 
@@ -793,7 +997,7 @@ class TicketActionPanelDarkLeaseTest {
       return RootResult(
         exitCode = 0,
         stdout = if (isStop) {
-          "helper_stopped=1\nreadiness_removed=1\n"
+          "helper_stopped=1\nreadiness_removed=1\nlaunch_marker_removed=1\n"
         } else {
           "helper_ready=1\npanel_dark=1\n"
         },
@@ -819,7 +1023,7 @@ class TicketActionPanelDarkLeaseTest {
       return when {
         isStop -> RootResult(
           exitCode = 0,
-          stdout = "helper_stopped=1\nreadiness_removed=1\n",
+          stdout = "helper_stopped=1\nreadiness_removed=1\nlaunch_marker_removed=1\n",
           stderr = "",
           command = "script",
           durationMs = 0L
@@ -844,7 +1048,7 @@ class TicketActionPanelDarkLeaseTest {
       return RootResult(
         exitCode = 0,
         stdout = if (isStop) {
-          "helper_stopped=1\nreadiness_removed=1\n"
+          "helper_stopped=1\nreadiness_removed=1\nlaunch_marker_removed=1\n"
         } else {
           "helper_ready=1\npanel_dark=1\n"
         },
@@ -869,7 +1073,7 @@ class TicketActionPanelDarkLeaseTest {
       if (script.contains("echo helper_stopped=1")) {
         return RootResult(
           exitCode = 0,
-          stdout = "helper_stopped=1\nreadiness_removed=1\n",
+          stdout = "helper_stopped=1\nreadiness_removed=1\nlaunch_marker_removed=1\n",
           stderr = "",
           command = "script",
           durationMs = 0L
@@ -924,6 +1128,8 @@ class TicketActionPanelDarkLeaseTest {
     private val stopSignal: CompletableDeferred<Unit>
   ) : RootExecutor {
     var stopCalls = 0
+    var retainedMarkerStopCalls = 0
+    var finalMarkerStopCalls = 0
     var helperWasActiveWhenStopRequested = false
 
     override suspend fun isRootAvailable(): Boolean = true
@@ -935,13 +1141,16 @@ class TicketActionPanelDarkLeaseTest {
       val isStop = script.contains("echo helper_stopped=1")
       if (isStop) {
         stopCalls += 1
-        helperWasActiveWhenStopRequested = !stopSignal.isCompleted
+        if (script.contains("remove_launch=0")) retainedMarkerStopCalls += 1
+        if (script.contains("remove_launch=1")) finalMarkerStopCalls += 1
+        helperWasActiveWhenStopRequested =
+          helperWasActiveWhenStopRequested || !stopSignal.isCompleted
         stopSignal.complete(Unit)
       }
       return RootResult(
         exitCode = 0,
         stdout = if (isStop) {
-          "helper_stopped=1\nreadiness_removed=1\n"
+          "helper_stopped=1\nreadiness_removed=1\nlaunch_marker_removed=1\n"
         } else {
           "helper_ready=1\npanel_dark=1\n"
         },
@@ -966,7 +1175,7 @@ class TicketActionPanelDarkLeaseTest {
       return RootResult(
         exitCode = if (isStop) 74 else 0,
         stdout = if (isStop) {
-          "helper_stopped=0\nreadiness_removed=0\n"
+          "helper_stopped=0\nreadiness_removed=0\nlaunch_marker_removed=0\n"
         } else {
           "helper_ready=1\npanel_dark=1\n"
         },
@@ -991,7 +1200,7 @@ class TicketActionPanelDarkLeaseTest {
       if (script.contains("echo helper_stopped=1")) {
         return RootResult(
           exitCode = 0,
-          stdout = "helper_stopped=1\nreadiness_removed=1\n",
+          stdout = "helper_stopped=1\nreadiness_removed=1\nlaunch_marker_removed=1\n",
           stderr = "",
           command = "script",
           durationMs = 0L
