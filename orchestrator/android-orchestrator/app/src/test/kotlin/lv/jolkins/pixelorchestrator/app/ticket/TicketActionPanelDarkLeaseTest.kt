@@ -791,6 +791,39 @@ class TicketActionPanelDarkLeaseTest {
   }
 
   @Test
+  fun slowExactHelperShutdownDoesNotReverifyItsDeletedIdentityFiles() = runTest {
+    val helper = SuccessfulLaunchRootExecutor()
+    var now = 95_000L
+    val verifier = HelperAbsentAfterSlowStopRootExecutor {
+      now += TicketActionPanelDarkLease.PANEL_DARK_MAX_ZERO_CONFIRMATION_AGE_MILLIS + 1L
+    }
+    val lease = TicketActionPanelDarkLease(
+      actionId = "action-slow-final-stop",
+      scope = backgroundScope,
+      clampRootExecutor = helper,
+      verifyRootExecutor = verifier,
+      physicalTouchState = { readyNoTouch(now) },
+      onSnapshotChanged = {},
+      ownerProcessId = 4321,
+      uptimeClock = { now },
+      helperToken = "slow-final-stop-token"
+    )
+
+    assertTrue(lease.acquire())
+    val release = async { lease.releaseAfterFinalConvergence("terminal_complete") }
+    advanceTimeBy(TicketActionPanelDarkLease.PANEL_DARK_FINAL_CONVERGENCE_MILLIS)
+    runCurrent()
+    val finalization = release.await()
+
+    assertTrue(finalization.safe)
+    assertTrue(finalization.freshZeroProven)
+    assertTrue(finalization.exactHelperStopProven)
+    assertEquals(0, verifier.verificationsAfterStop)
+    assertEquals("", finalization.snapshot.failure)
+    assertEquals("terminal_complete", finalization.snapshot.releaseReason)
+  }
+
+  @Test
   fun exactStopScriptValidatesIdentityThenRemovesReadinessAndLaunchMarker() {
     val helperToken = "exact-stop-token"
     val stop = TicketActionPanelDarkLease.panelDarkStopScript(helperToken)
@@ -1344,6 +1377,41 @@ class TicketActionPanelDarkLeaseTest {
         command = "script",
         durationMs = 0L
       )
+    }
+  }
+
+  private class HelperAbsentAfterSlowStopRootExecutor(
+    private val onFirstStop: () -> Unit
+  ) : RootExecutor {
+    private var stopped = false
+    var verificationsAfterStop = 0
+      private set
+
+    override suspend fun isRootAvailable(): Boolean = true
+
+    override suspend fun run(command: String, timeout: Duration): RootResult =
+      error("run should not be called")
+
+    override suspend fun runScript(script: String, timeout: Duration): RootResult {
+      val isStop = script.contains("echo helper_stopped=1")
+      if (isStop) {
+        if (!stopped) {
+          stopped = true
+          onFirstStop()
+        }
+        return RootResult(
+          exitCode = 0,
+          stdout = "helper_stopped=1\nreadiness_removed=1\ntelemetry_removed=1\nwait_fifo_removed=1\nlaunch_marker_removed=1\n",
+          stderr = "",
+          command = "script",
+          durationMs = 0L
+        )
+      }
+      if (stopped) {
+        verificationsAfterStop += 1
+        return helperUnreadyResult()
+      }
+      return provenZeroResult()
     }
   }
 

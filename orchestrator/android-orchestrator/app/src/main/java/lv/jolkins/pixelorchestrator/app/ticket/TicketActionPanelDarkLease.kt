@@ -436,11 +436,20 @@ internal class TicketActionPanelDarkLease(
       finalization?.let { return it }
       released.compareAndSet(false, true)
       withContext(NonCancellable) {
-        // Keep physical-touch authority live through the identity-checked helper shutdown. A
-        // finger-down racing the last zero proof must still override the provisional terminal.
+        // Freeze periodic verification, then require the complete helper-identity/raw-zero gate
+        // while the helper and its root-only identity files still exist. Exact shutdown removes
+        // those files by design, so only the independent physical-touch authority is sampled
+        // afterward. A slow successful shutdown must not be mistaken for helper identity loss.
+        // The touch monitor remains live throughout shutdown, and the synchronous post-stop read
+        // closes the last scheduler window before it is cancelled.
         verifyJob?.cancelAndJoin()
+        val preStopBoundaryClear = if (freshZeroProven) beforeMutationAllowed() else false
         val exactHelperStopProven = stopHelperAndJoinBounded()
-        val releaseBoundaryClear = if (freshZeroProven) beforeMutationAllowed() else false
+        val postStopTouchClear = if (freshZeroProven && preStopBoundaryClear) {
+          physicalTouchClearAtMutationBoundary()
+        } else {
+          false
+        }
         touchMonitorJob?.cancelAndJoin()
         updateState {
           it.copy(
@@ -454,7 +463,8 @@ internal class TicketActionPanelDarkLease(
         }
         val finalSnapshot = snapshot()
         TicketActionPanelDarkLeaseFinalization(
-          safe = freshZeroProven && releaseBoundaryClear && exactHelperStopProven &&
+          safe = freshZeroProven && preStopBoundaryClear && exactHelperStopProven &&
+            postStopTouchClear &&
             !finalSnapshot.active && !finalSnapshot.physicalTouchPreempted &&
             finalSnapshot.failure.isBlank(),
           freshZeroProven = freshZeroProven,
