@@ -34,14 +34,17 @@ internal data class TicketSliderGestureContract(
 /** One activation stroke: thumb-down, full usable-track movement, and one release. */
 internal fun ticketSliderGestureContract(
   bounds: TicketViviGraphicBounds,
-  durationMillis: Long = 800L
+  durationMillis: Long = 1_000L
 ): TicketSliderGestureContract {
   // The rooted visual band includes the thumb plus ViVi's vertical padding. Live proof showed
-  // that half the full band height inset both endpoints too far; three eighths reaches the
-  // thumb centres while retaining the same symmetric, visually bounded stroke.
+  // that three eighths reaches the resting thumb centre. Release past the calculated final thumb
+  // centre to give Flutter a bounded completion margin, while retaining a scale-aware inset inside
+  // the exact visually proved right edge.
   val thumbCenterInset = (((bounds.bottom - bounds.top) * 3) / 8).coerceAtLeast(12)
-  val startX = bounds.left + thumbCenterInset
-  val endX = (bounds.right - thumbCenterInset).coerceAtLeast(startX)
+  val completionInset = ((bounds.bottom - bounds.top) / 8).coerceAtLeast(12)
+  val safeRight = bounds.right.coerceAtLeast(bounds.left)
+  val startX = (bounds.left + thumbCenterInset).coerceAtMost(safeRight)
+  val endX = (safeRight - completionInset).coerceAtLeast(startX)
   return TicketSliderGestureContract(
     startX = startX,
     endX = endX,
