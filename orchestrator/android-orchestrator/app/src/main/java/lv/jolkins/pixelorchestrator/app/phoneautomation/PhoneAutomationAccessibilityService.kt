@@ -1250,7 +1250,9 @@ class PhoneAutomationAccessibilityService : AccessibilityService(), PhoneAutomat
     private const val TICKET_SLIDER_DIAGNOSTIC_TAG = "PixelTicketSlider"
     private const val OVERLAY_WAKE_REFRESH_MILLIS = 250L
     private const val TICKET_SLIDER_CONTINUATION_HANDOFF_GRACE_MILLIS = 80L
-    private const val TICKET_SLIDER_INPUT_WINDOW_SETTLE_MILLIS = 32L
+    // Live WindowManager/DisplayPower tracing measured the zero-to-zero authority handoff at
+    // 48 ms after removeViewImmediate(). Keep it outside the stroke with bounded headroom.
+    private const val TICKET_SLIDER_INPUT_WINDOW_SETTLE_MILLIS = 120L
     private const val PANEL_SLEEP_BRIGHTNESS_SHIELD_WINDOW_ALPHA = 0.001f
     private const val PANEL_SLEEP_BRIGHTNESS_SHIELD_WINDOW_TITLE =
       "PixelPanelSleepAccessibilityBrightnessShield"

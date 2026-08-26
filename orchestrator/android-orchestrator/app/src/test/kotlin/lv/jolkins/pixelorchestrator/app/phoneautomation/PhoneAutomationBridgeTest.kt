@@ -706,6 +706,7 @@ class PhoneAutomationBridgeTest {
     assertTrue(fullStroke.indexOf("dispatchTerminalTicketSliderStroke(") < fullStroke.indexOf("showPanelSleepBrightnessShield()"))
     assertTrue(fullStroke.indexOf("val result = try {") < fullStroke.indexOf("delay(TICKET_SLIDER_INPUT_WINDOW_SETTLE_MILLIS)"))
     assertTrue(fullStroke.contains("TICKET_SLIDER_INPUT_WINDOW_SETTLE_MILLIS"))
+    assertTrue(source.contains("TICKET_SLIDER_INPUT_WINDOW_SETTLE_MILLIS = 120L"))
     assertTrue(fullStroke.contains("if (!brightnessShieldRestored)"))
     val shieldSetter = source.substringAfter("private fun setPanelSleepBrightnessShieldVisibleOnMainThread(")
       .substringBefore("private fun showPanelSleepBrightnessShield()")
