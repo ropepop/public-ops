@@ -403,7 +403,10 @@ class TicketStreamService : Service() {
   private val inputRootExecutor = TicketRootCommandWorker()
   private val controlSurfaceCloseRootExecutor = SuRootExecutor()
   private val recoveryInputRootExecutor = SuRootExecutor()
-  private val ticketActionPanelDarkRootExecutor = SuRootExecutor()
+  // Keep the dedicated root transport alive for the full service lifetime. Magisk tears down
+  // descendants of a short-lived app-owned `su -c` session even after nohup/setsid, which can
+  // remove the exact panel-dark helper between launch acknowledgement and readiness proof.
+  private val ticketActionPanelDarkRootExecutor = TicketRootCommandWorker()
   private val ticketActionPanelDarkVerifyRootExecutor = TicketRootCommandWorker()
   private val wakeRootExecutor = TicketRootCommandWorker()
   private val foregroundRootExecutor = TicketRootCommandWorker()
@@ -901,6 +904,7 @@ class TicketStreamService : Service() {
     releaseTicketScreenAwake()
     stopLocalServer()
     inputRootExecutor.close()
+    ticketActionPanelDarkRootExecutor.close()
     ticketActionPanelDarkVerifyRootExecutor.close()
     wakeRootExecutor.close()
     foregroundRootExecutor.close()

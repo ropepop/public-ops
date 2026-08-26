@@ -576,10 +576,14 @@ class TicketStreamServiceSourceTest {
       .substringBefore("} else if")
     assertTrue(cleanupFailure.contains("return@launch"))
     assertTrue(service.contains(
+      "private val ticketActionPanelDarkRootExecutor = TicketRootCommandWorker()"
+    ))
+    assertTrue(service.contains(
       "private val ticketActionPanelDarkVerifyRootExecutor = TicketRootCommandWorker()"
     ))
     assertTrue(startup.contains("ticketActionPanelDarkVerifyRootExecutor.runScript("))
     val destroy = body(service, "override fun onDestroy()", "private fun startServer")
+    assertTrue(destroy.contains("ticketActionPanelDarkRootExecutor.close()"))
     assertTrue(destroy.contains("ticketActionPanelDarkVerifyRootExecutor.close()"))
   }
 
