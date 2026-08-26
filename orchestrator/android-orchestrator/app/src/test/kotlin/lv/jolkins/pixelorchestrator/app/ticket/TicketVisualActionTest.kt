@@ -677,30 +677,35 @@ class TicketVisualActionTest {
       sliderBounds = TicketVisualProbeBounds(10, 20, 180, 42)
     )
 
-    assertEquals(
+    val admitted = ticketRegistrationProofForCurrentVisualAction(
       proof,
-      ticketRegistrationProofForCurrentVisualAction(
-        proof,
-        request,
-        currentDetail,
-        currentStreamEpoch = 7,
-        currentFrameSequence = 12
-      )
+      request,
+      currentDetail,
+      currentStreamEpoch = 7,
+      currentFrameSequence = 12
     )
-    assertNull(ticketRegistrationProofForCurrentVisualAction(
+    assertEquals(proof, admitted.proof)
+    assertNull(admitted.failureReason)
+
+    val changedIdentity = ticketRegistrationProofForCurrentVisualAction(
       proof,
       request,
       currentDetail.copy(currentAnchor = "different-detail"),
       7,
       12
-    ))
-    assertNull(ticketRegistrationProofForCurrentVisualAction(
+    )
+    assertNull(changedIdentity.proof)
+    assertEquals("ticket_action_detail_identity_conflict", changedIdentity.failureReason)
+
+    val blankIdentity = ticketRegistrationProofForCurrentVisualAction(
       proof,
       request,
       currentDetail.copy(currentAnchor = ""),
       7,
       12
-    ))
+    )
+    assertNull(blankIdentity.proof)
+    assertEquals("ticket_action_detail_identity_conflict", blankIdentity.failureReason)
     // The old proof contributes only the exact durable revision and opaque ticket identity.
     // A fresh two-frame detail observation and a new encoded watermark provide action-time
     // freshness, so an otherwise idle open view must not make the Register button fail.
@@ -711,14 +716,16 @@ class TicketVisualActionTest {
       currentDetail,
       7,
       12
-    ))
-    assertNull(ticketRegistrationProofForCurrentVisualAction(
+    ).proof)
+    val invalidWatermark = ticketRegistrationProofForCurrentVisualAction(
       proof.copy(streamEpoch = 0, frameSequence = 0),
       request,
       currentDetail,
       7,
       12
-    ))
+    )
+    assertNull(invalidWatermark.proof)
+    assertEquals("ticket_action_interaction_revision_unproved", invalidWatermark.failureReason)
   }
 
   @Test

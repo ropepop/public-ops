@@ -539,6 +539,11 @@ internal fun ticketRegistrationProofMatchesVisualDetail(
     proof.detailAnchor == visualAnchor
 }
 
+internal data class TicketRegistrationProofGateResult(
+  val proof: TicketRegistrationProof?,
+  val failureReason: String?
+)
+
 /**
  * A geometry refresh for the same exact visual-action revision must retain the already-proved
  * phone-local ticket identity. A geometry-only update must never erase the identity that
@@ -578,9 +583,15 @@ internal fun ticketRegistrationProofForCurrentVisualAction(
   observation: TicketVisualActionObservation,
   currentStreamEpoch: Long,
   currentFrameSequence: Long
-): TicketRegistrationProof? {
-  if (request.target != TicketVisualActionTarget.REGISTER_CURRENT || proof == null) return null
-  return proof.takeIf {
+): TicketRegistrationProofGateResult {
+  val genericFailure = TicketRegistrationProofGateResult(
+    proof = null,
+    failureReason = "ticket_action_interaction_revision_unproved"
+  )
+  if (request.target != TicketVisualActionTarget.REGISTER_CURRENT || proof == null) {
+    return genericFailure
+  }
+  val candidate = proof.takeIf {
     observation.state == TicketVisualPhoneState.UNACTIVATED_DETAIL &&
       observation.sliderBounds != null &&
       it.status == "unactivated_ready" &&
@@ -589,9 +600,15 @@ internal fun ticketRegistrationProofForCurrentVisualAction(
       it.streamEpoch > 0L &&
       it.frameSequence > 0L &&
       it.streamEpoch == currentStreamEpoch &&
-      it.frameSequence <= currentFrameSequence &&
-      ticketRegistrationProofMatchesVisualDetail(it, observation.currentAnchor)
+      it.frameSequence <= currentFrameSequence
+  } ?: return genericFailure
+  if (!ticketRegistrationProofMatchesVisualDetail(candidate, observation.currentAnchor)) {
+    return TicketRegistrationProofGateResult(
+      proof = null,
+      failureReason = "ticket_action_detail_identity_conflict"
+    )
   }
+  return TicketRegistrationProofGateResult(proof = candidate, failureReason = null)
 }
 
 /**

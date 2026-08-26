@@ -130,10 +130,11 @@ public final class TicketControlCodeVisualClassifier {
    * Returns a phone-local identity for the static portions of a ticket detail.
    *
    * <p>ViVi rotates the large ticket-code graphic while the same unactivated detail remains
-   * open. Registration identity therefore samples only the bounded route header and lower
-   * route/date metadata bands, excluding that rotating graphic, the slider, and the control-code
-   * result area. The digest is salted for this helper process and contains no OCR output or
-   * reversible pixels.</p>
+   * open. Registration identity therefore samples only the bounded lower route/date metadata
+   * band. The upper band is deliberately excluded because the current cropped layout lets the
+   * rotating graphic reach that boundary. The slider and control-code result area are excluded as
+   * well. The digest is salted for this helper process and contains no OCR output or reversible
+   * pixels.</p>
    */
   public static String ticketDetailStaticVisualSignature(int[] pixels, int width, int height) {
     if (pixels == null || width < 48 || height < 72 || pixels.length != width * height) {
@@ -144,16 +145,6 @@ public final class TicketControlCodeVisualClassifier {
     digest.update(VISUAL_SIGNATURE_SALT);
     digest.update((byte) 0x54);
     digest.update((byte) 0x44);
-    updateStaticDetailSignatureRegion(
-      digest,
-      pixels,
-      width,
-      height,
-      width / 24,
-      0,
-      width - width / 24,
-      height * 10 / 72
-    );
     updateStaticDetailSignatureRegion(
       digest,
       pixels,

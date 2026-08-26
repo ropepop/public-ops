@@ -2326,14 +2326,19 @@ class TicketStreamService : Service() {
       return ticketVisualActionTerminal(request, false, "failed", "ticket_action_target_not_reached", observation)
     }
     val exactRegistrationProof = if (request.target == TicketVisualActionTarget.REGISTER_CURRENT) {
-      ticketRegistrationProofForCurrentVisualAction(
+      val registrationProofGate = ticketRegistrationProofForCurrentVisualAction(
         proof = currentTicketRegistrationProof,
         request = request,
         observation = observation,
         currentStreamEpoch = streamEpoch,
         currentFrameSequence = frameSequence
-      ) ?: return ticketVisualActionTerminal(
-        request, false, "failed", "ticket_action_interaction_revision_unproved", observation
+      )
+      registrationProofGate.proof ?: return ticketVisualActionTerminal(
+        request,
+        false,
+        "failed",
+        registrationProofGate.failureReason ?: "ticket_action_interaction_revision_unproved",
+        observation
       )
     } else {
       null
@@ -2541,16 +2546,20 @@ class TicketStreamService : Service() {
     val slider = observation.sliderBounds
       ?: return ticketVisualActionTerminal(request, false, "failed", "ticket_action_slider_unproved", observation)
     val exactRegistrationProof = if (request.target == TicketVisualActionTarget.REGISTER_CURRENT) {
-      val proof = ticketRegistrationProofForCurrentVisualAction(
+      val registrationProofGate = ticketRegistrationProofForCurrentVisualAction(
         proof = currentTicketRegistrationProof?.takeIf { it == boundRegistrationProof },
         request = request,
         observation = observation,
         currentStreamEpoch = streamEpoch,
         currentFrameSequence = frameSequence
-      ) ?: return ticketVisualActionTerminal(
-        request, false, "failed", "ticket_action_interaction_revision_unproved", observation
       )
-      proof
+      registrationProofGate.proof ?: return ticketVisualActionTerminal(
+        request,
+        false,
+        "failed",
+        registrationProofGate.failureReason ?: "ticket_action_interaction_revision_unproved",
+        observation
+      )
     } else {
       null
     }
