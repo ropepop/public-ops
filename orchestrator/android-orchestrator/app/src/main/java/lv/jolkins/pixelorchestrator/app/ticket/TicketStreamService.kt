@@ -6924,7 +6924,9 @@ class TicketStreamService : Service() {
           failure = lease.failure,
           failures = ticketActionPanelDarkLeaseFailures.get(),
           physicalTouchPreempted = lease.physicalTouchPreempted,
-          releaseReason = lease.releaseReason
+          releaseReason = lease.releaseReason,
+          launchExitCode = lease.launchExitCode,
+          launchDurationMillis = lease.launchDurationMillis
         )
       },
       visibleFrame = TicketVisibleFrameHealth(

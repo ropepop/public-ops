@@ -205,6 +205,10 @@ class TicketStreamServiceSourceTest {
     assertTrue(panelDarkLease.contains("physical_touch_at_mutation_boundary"))
     assertTrue(panelDarkLease.contains("/proc/\${'$'}owner_pid/stat"))
     assertTrue(panelDarkLease.contains("CLEANUP_STALE_HELPERS_SCRIPT"))
+    assertTrue(config.contains("val launchExitCode: Int? = null"))
+    assertTrue(config.contains("val launchDurationMillis: Long? = null"))
+    assertTrue(service.contains("launchExitCode = lease.launchExitCode"))
+    assertTrue(service.contains("launchDurationMillis = lease.launchDurationMillis"))
   }
 
   @Test

@@ -5,7 +5,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -21,8 +21,8 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class TicketActionPanelDarkLeaseTest {
   @Test
-  fun leaseHoldsAcrossAnActionAndAlwaysCancelsItsRootHelperOnRelease() = runTest {
-    val helper = HoldingRootExecutor()
+  fun leaseHoldsAcrossAnActionAndExactlyStopsDetachedHelperOnRelease() = runTest {
+    val helper = SuccessfulLaunchRootExecutor()
     val verifier = ZeroRootExecutor()
     val snapshots = mutableListOf<TicketActionPanelDarkLeaseSnapshot>()
     var now = 1_000L
@@ -48,8 +48,7 @@ class TicketActionPanelDarkLeaseTest {
     lease.release("terminal_complete")
     runCurrent()
 
-    assertTrue(helper.cancelled)
-    assertFalse(helper.active)
+    assertTrue(helper.completed)
     assertEquals(2, verifier.stopCalls)
     assertFalse(lease.snapshot().active)
     assertTrue(lease.snapshot().mutationMayHaveDispatched)
@@ -59,7 +58,7 @@ class TicketActionPanelDarkLeaseTest {
 
   @Test
   fun physicalRootTouchPreemptsTheHelperAndBlocksTheNextMutationBoundary() = runTest {
-    val helper = HoldingRootExecutor()
+    val helper = SuccessfulLaunchRootExecutor()
     var now = 2_000L
     var touch = PhoneAutomationRootPhysicalTouchState(
       available = true,
@@ -90,8 +89,7 @@ class TicketActionPanelDarkLeaseTest {
     runCurrent()
     assertTrue(lease.snapshot().physicalTouchPreempted)
     assertEquals("physical_touch_at_mutation_boundary", lease.snapshot().releaseReason)
-    assertTrue(helper.cancelled)
-    assertFalse(helper.active)
+    assertTrue(helper.completed)
 
     lease.release("ignored_after_preemption")
     assertEquals("physical_touch_at_mutation_boundary", lease.snapshot().releaseReason)
@@ -99,7 +97,7 @@ class TicketActionPanelDarkLeaseTest {
 
   @Test
   fun monitorPreemptsARealTouchDuringVisualWaitingWithoutWaitingForMutation() = runTest {
-    val helper = HoldingRootExecutor()
+    val helper = SuccessfulLaunchRootExecutor()
     var now = 3_000L
     var touch = PhoneAutomationRootPhysicalTouchState(
       available = true,
@@ -130,15 +128,16 @@ class TicketActionPanelDarkLeaseTest {
 
     assertTrue(lease.snapshot().physicalTouchPreempted)
     assertEquals("physical_touch_preempted", lease.snapshot().releaseReason)
-    assertTrue(helper.cancelled)
-    assertFalse(helper.active)
+    assertTrue(helper.completed)
     lease.release("test_complete")
   }
 
   @Test
   fun activeOrUnreadyPhysicalTouchSourceFailsClosedBeforeStartingAHelper() = runTest {
-    suspend fun acquireFor(state: PhoneAutomationRootPhysicalTouchState): Pair<Boolean, HoldingRootExecutor> {
-      val helper = HoldingRootExecutor()
+    suspend fun acquireFor(
+      state: PhoneAutomationRootPhysicalTouchState
+    ): Pair<Boolean, SuccessfulLaunchRootExecutor> {
+      val helper = SuccessfulLaunchRootExecutor()
       val lease = TicketActionPanelDarkLease(
         actionId = "action-blocked",
         scope = backgroundScope,
@@ -167,7 +166,7 @@ class TicketActionPanelDarkLeaseTest {
 
   @Test
   fun acquisitionWaitsForHelperReadinessAndTwoDistinctZeroConfirmations() = runTest {
-    val helper = HoldingRootExecutor()
+    val helper = SuccessfulLaunchRootExecutor()
     val verifier = SequencedVerifyRootExecutor(listOf(
       "helper_ready=0\npanel_dark=1\n",
       "helper_ready=1\npanel_dark=1\n",
@@ -201,7 +200,7 @@ class TicketActionPanelDarkLeaseTest {
 
   @Test
   fun acquisitionFailsClosedWhenBrightnessIsZeroButHelperNeverBecomesReady() = runTest {
-    val helper = HoldingRootExecutor()
+    val helper = SuccessfulLaunchRootExecutor()
     val verifier = SequencedVerifyRootExecutor(listOf("helper_ready=0\npanel_dark=1\n"))
     var now = 6_000L
     val lease = TicketActionPanelDarkLease(
@@ -226,7 +225,7 @@ class TicketActionPanelDarkLeaseTest {
     runCurrent()
 
     assertTrue(verifier.calls > 1)
-    assertTrue(helper.cancelled)
+    assertTrue(helper.completed)
     assertFalse(lease.snapshot().active)
     assertEquals("panel_dark_helper_unready_or_zero_unproved", lease.snapshot().failure)
     assertEquals("acquire_failed", lease.snapshot().releaseReason)
@@ -252,8 +251,8 @@ class TicketActionPanelDarkLeaseTest {
     runCurrent()
     assertTrue(launcher.completed)
 
-    // Both observed live failures occurred before this point. Exact helper verification, not the
-    // completed Java/su launcher, remains the lifetime authority.
+    // After a successful handoff, the completed Java/su launcher is no longer the ongoing helper
+    // lifetime authority; exact identity and zero verification remain live for the whole action.
     advanceTimeBy(17_000L)
     runCurrent()
 
@@ -285,6 +284,9 @@ class TicketActionPanelDarkLeaseTest {
       runCurrent()
       assertEquals("panel_dark_helper_launch_failed", lease.snapshot().failure)
       assertEquals("panel_dark_helper_launch_failed", lease.snapshot().releaseReason)
+      assertEquals(result.exitCode, lease.snapshot().launchExitCode)
+      assertEquals(result.durationMs, lease.snapshot().launchDurationMillis ?: -1L)
+      assertEquals(0, verifier.calls)
       assertEquals(TicketActionPanelDarkLease.PANEL_DARK_LAUNCH_TIMEOUT_MILLIS, launcher.timeoutMillis)
     }
 
@@ -296,12 +298,16 @@ class TicketActionPanelDarkLeaseTest {
       RootResult(124, "", "root command timed out", "script", 2_000L),
       "timeout"
     )
+    assertRejected(
+      RootResult(0, "", "", "script", 1L),
+      "missing-ack"
+    )
   }
 
   @Test
-  fun launcherFailureRemainsTheFirstReasonWhenIdentityVerificationAlsoFails() = runTest {
+  fun pendingLauncherCannotAuthorizeAndItsFailureRemainsTheFirstReason() = runTest {
     val launcher = DeferredLaunchRootExecutor()
-    val verifier = MutableIdentityVerifyRootExecutor()
+    val verifier = SequencedVerifyRootExecutor(listOf("helper_ready=0\npanel_dark=0\n"))
     val lease = TicketActionPanelDarkLease(
       actionId = "action-first-launch-failure",
       scope = backgroundScope,
@@ -314,18 +320,23 @@ class TicketActionPanelDarkLeaseTest {
       helperToken = "first-launch-failure"
     )
 
-    assertTrue(lease.acquire())
+    val acquisition = async { lease.acquire() }
+    runCurrent()
+    assertFalse(acquisition.isCompleted)
+    assertEquals(0, verifier.calls)
+
     launcher.complete(
       RootResult(124, "", "root command timed out", "script", 2_000L)
     )
-    verifier.helperReady = false
-    runCurrent()
-    advanceTimeBy(TicketActionPanelDarkLease.PANEL_DARK_VERIFY_INTERVAL_MILLIS)
+    advanceTimeBy(TicketActionPanelDarkLease.PANEL_DARK_ACQUIRE_POLL_MILLIS)
     runCurrent()
 
+    assertFalse(acquisition.await())
     assertEquals("panel_dark_helper_launch_failed", lease.snapshot().failure)
     assertEquals("panel_dark_helper_launch_failed", lease.snapshot().releaseReason)
-    lease.release("test_complete")
+    assertEquals(124, lease.snapshot().launchExitCode)
+    assertEquals(2_000L, lease.snapshot().launchDurationMillis)
+    assertEquals(0, verifier.calls)
   }
 
   @Test
@@ -364,12 +375,18 @@ class TicketActionPanelDarkLeaseTest {
     assertTrue(helper.contains("helper_deadline_uptime=\$((helper_started_uptime + 90))"))
     assertFalse(helper.contains("remaining_writes="))
     assertFalse(helper.contains("exec sh -c"))
-    assertTrue(helper.contains("trap \"cleanup_readiness; exit 0\" HUP INT TERM"))
+    assertTrue(helper.contains("trap \"\" HUP"))
+    assertTrue(helper.contains("trap \"cleanup_readiness; exit 0\" INT TERM"))
+    assertFalse(helper.contains("exit 0\" HUP"))
     assertTrue(helper.indexOf("echo 0 >") < helper.indexOf("printf \"helper_pid="))
     assertEquals(5L, TicketActionPanelDarkLease.PANEL_DARK_WRITE_INTERVAL_MILLIS)
     assertTrue(
       TicketActionPanelDarkLease.PANEL_DARK_LAUNCH_TIMEOUT_MILLIS <
         TicketActionPanelDarkLease.PANEL_DARK_MAX_HOLD_MILLIS
+    )
+    assertTrue(
+      TicketActionPanelDarkLease.PANEL_DARK_HELPER_JOIN_TIMEOUT_MILLIS >
+        TicketActionPanelDarkLease.PANEL_DARK_LAUNCH_TIMEOUT_MILLIS
     )
     assertTrue(helper.contains("usleep 5000"))
     assertTrue(helper.contains("sleep 0.005"))
@@ -400,49 +417,66 @@ class TicketActionPanelDarkLeaseTest {
   }
 
   @Test
-  fun preReadinessCancellationRetainsMarkerUntilLauncherQuiescesAndSecondExactStop() = runTest {
-    val stopSignal = CompletableDeferred<Unit>()
-    val helper = NonCancellableHoldingRootExecutor(stopSignal)
-    val verifier = StopSignallingVerifyRootExecutor(stopSignal)
+  fun preReadinessTouchWaitsForLateLauncherThenPerformsSecondExactStop() = runTest {
+    val helper = DelayedCancellationIgnoringLaunchRootExecutor(delayMillis = 1_500L)
+    val verifier = LateSpawnRecordingVerifyRootExecutor(helper)
+    var touch = readyNoTouch(testScheduler.currentTime + 7_000L)
     val lease = TicketActionPanelDarkLease(
       actionId = "action-noncancellable-helper",
       scope = backgroundScope,
       clampRootExecutor = helper,
       verifyRootExecutor = verifier,
-      physicalTouchState = {
-        PhoneAutomationRootPhysicalTouchState(
-          available = true,
-          active = false,
-          observedAtUptimeMillis = 7_000L
-        )
-      },
+      physicalTouchState = { touch },
       onSnapshotChanged = {},
       ownerProcessId = 4321,
-      uptimeClock = { 7_000L },
+      uptimeClock = { testScheduler.currentTime + 7_000L },
       helperToken = "exact-release-token"
     )
 
-    assertTrue(lease.acquire())
+    val acquisition = async { lease.acquire() }
     runCurrent()
-    assertTrue(helper.active)
+    assertTrue(helper.started.isCompleted)
+    assertFalse(acquisition.isCompleted)
+    assertEquals(0, verifier.verificationCalls)
 
-    lease.release("terminal_complete")
+    touch = PhoneAutomationRootPhysicalTouchState(
+      available = true,
+      active = true,
+      observedAtUptimeMillis = testScheduler.currentTime + 7_001L
+    )
+    advanceTimeBy(TicketActionPanelDarkLease.PANEL_DARK_ACQUIRE_POLL_MILLIS)
     runCurrent()
 
+    assertFalse(acquisition.isCompleted)
+    assertEquals(1, verifier.retainedMarkerStopCalls)
+    assertEquals(0, verifier.finalMarkerStopCalls)
+
+    // The root transport ignores cancellation and spawns after more than the old one-second join
+    // bound. Acquisition must remain blocked until that launcher has quiesced and a second exact
+    // scan has removed the late child and launch marker.
+    advanceTimeBy(1_474L)
+    runCurrent()
+    assertFalse(acquisition.isCompleted)
+    advanceTimeBy(1L)
+    runCurrent()
+
+    assertFalse(acquisition.await())
     assertEquals(2, verifier.stopCalls)
     assertEquals(1, verifier.retainedMarkerStopCalls)
     assertEquals(1, verifier.finalMarkerStopCalls)
-    assertTrue(verifier.helperWasActiveWhenStopRequested)
-    assertTrue(helper.completed.isCompleted)
-    assertFalse(helper.active)
+    assertTrue(verifier.finalStopObservedLateSpawn)
+    assertTrue(helper.completed)
     assertFalse(lease.snapshot().active)
-    assertEquals("terminal_complete", lease.snapshot().releaseReason)
+    assertTrue(lease.snapshot().physicalTouchPreempted)
+    assertEquals("physical_touch_during_acquire", lease.snapshot().releaseReason)
     assertEquals("", lease.snapshot().failure)
+    assertEquals(0, lease.snapshot().launchExitCode)
+    assertEquals(1_500L, lease.snapshot().launchDurationMillis)
   }
 
   @Test
   fun finalConvergenceTailKeepsTheExactHelperActiveBeforeRelease() = runTest {
-    val helper = HoldingRootExecutor()
+    val helper = SuccessfulLaunchRootExecutor()
     val verifier = ZeroRootExecutor()
     val lease = TicketActionPanelDarkLease(
       actionId = "action-final-tail",
@@ -462,18 +496,19 @@ class TicketActionPanelDarkLeaseTest {
     }
     runCurrent()
     assertFalse(release.isCompleted)
-    assertTrue(helper.active)
+    assertTrue(lease.snapshot().active)
+    assertEquals(0, verifier.stopCalls)
 
     advanceTimeBy(TicketActionPanelDarkLease.PANEL_DARK_FINAL_CONVERGENCE_MILLIS - 1L)
     runCurrent()
     assertFalse(release.isCompleted)
-    assertTrue(helper.active)
+    assertTrue(lease.snapshot().active)
+    assertEquals(0, verifier.stopCalls)
 
     advanceTimeBy(1L)
     runCurrent()
     val finalization = release.await()
-    assertTrue(helper.cancelled)
-    assertFalse(helper.active)
+    assertTrue(helper.completed)
     assertEquals(2, verifier.stopCalls)
     assertTrue(finalization.safe)
     assertTrue(finalization.freshZeroProven)
@@ -483,7 +518,7 @@ class TicketActionPanelDarkLeaseTest {
 
   @Test
   fun physicalTouchStillPreemptsTheFinalConvergenceTail() = runTest {
-    val helper = HoldingRootExecutor()
+    val helper = SuccessfulLaunchRootExecutor()
     var touch = readyNoTouch(testScheduler.currentTime + 60_000L)
     val lease = TicketActionPanelDarkLease(
       actionId = "action-tail-touch",
@@ -520,7 +555,7 @@ class TicketActionPanelDarkLeaseTest {
       "physical_touch_preempted",
       "physical_touch_at_mutation_boundary"
     ))
-    assertTrue(helper.cancelled)
+    assertTrue(helper.completed)
     assertTrue(
       testScheduler.currentTime - tailStartedAt <
         TicketActionPanelDarkLease.PANEL_DARK_FINAL_CONVERGENCE_MILLIS
@@ -529,7 +564,7 @@ class TicketActionPanelDarkLeaseTest {
 
   @Test
   fun finalConvergenceRequiresAFreshExactZeroProofAndOverridesEarlierSuccess() = runTest {
-    val helper = HoldingRootExecutor()
+    val helper = SuccessfulLaunchRootExecutor()
     val verifier = ToggleZeroRootExecutor()
     val lease = TicketActionPanelDarkLease(
       actionId = "action-final-zero-loss",
@@ -558,12 +593,12 @@ class TicketActionPanelDarkLeaseTest {
     assertTrue(finalization.exactHelperStopProven)
     assertEquals("panel_dark_zero_lost", finalization.snapshot.failure)
     assertTrue(finalization.snapshot.mutationMayHaveDispatched)
-    assertTrue(helper.cancelled)
+    assertTrue(helper.completed)
   }
 
   @Test
   fun finalConvergenceFailsClosedWhenExactHelperShutdownCannotBeProved() = runTest {
-    val helper = HoldingRootExecutor()
+    val helper = SuccessfulLaunchRootExecutor()
     val verifier = FailingStopVerifyRootExecutor()
     val lease = TicketActionPanelDarkLease(
       actionId = "action-final-stop-unproved",
@@ -591,7 +626,7 @@ class TicketActionPanelDarkLeaseTest {
 
   @Test
   fun physicalTouchDuringExactHelperShutdownStillOverridesTheTerminal() = runTest {
-    val helper = HoldingRootExecutor()
+    val helper = SuccessfulLaunchRootExecutor()
     var touch = readyNoTouch(testScheduler.currentTime + 90_000L)
     val verifier = TouchOnStopVerifyRootExecutor {
       touch = PhoneAutomationRootPhysicalTouchState(
@@ -652,7 +687,7 @@ class TicketActionPanelDarkLeaseTest {
 
   @Test
   fun unprovedExactStopFailsClosedEvenWhenCoroutineCancellationCompletes() = runTest {
-    val helper = HoldingRootExecutor()
+    val helper = SuccessfulLaunchRootExecutor()
     val verifier = FailingStopVerifyRootExecutor()
     val lease = TicketActionPanelDarkLease(
       actionId = "action-stop-unproved",
@@ -676,7 +711,7 @@ class TicketActionPanelDarkLeaseTest {
     lease.release("terminal_complete")
     runCurrent()
 
-    assertTrue(helper.cancelled)
+    assertTrue(helper.completed)
     assertTrue(verifier.stopCalls >= 1)
     assertFalse(lease.snapshot().active)
     assertEquals("panel_dark_helper_stop_unproved", lease.snapshot().failure)
@@ -685,7 +720,7 @@ class TicketActionPanelDarkLeaseTest {
 
   @Test
   fun oneUnavailableVerificationKeepsARecentlyProvenLeaseActiveAndCanRecover() = runTest {
-    val helper = HoldingRootExecutor()
+    val helper = SuccessfulLaunchRootExecutor()
     val verifier = ResultSequencedVerifyRootExecutor(
       listOf(
         provenZeroResult(),
@@ -722,7 +757,7 @@ class TicketActionPanelDarkLeaseTest {
 
   @Test
   fun verifierUnavailabilityFailsClosedOnceTheLastZeroProofIsStale() = runTest {
-    val helper = HoldingRootExecutor()
+    val helper = SuccessfulLaunchRootExecutor()
     val verifier = ResultSequencedVerifyRootExecutor(
       listOf(provenZeroResult(), provenZeroResult(), unavailableResult())
     )
@@ -748,13 +783,13 @@ class TicketActionPanelDarkLeaseTest {
     assertFalse(lease.snapshot().active)
     assertEquals("panel_dark_verifier_unavailable", lease.snapshot().failure)
     assertEquals("panel_dark_zero_proof_stale", lease.snapshot().releaseReason)
-    assertTrue(helper.cancelled)
+    assertTrue(helper.completed)
     lease.release("test_complete")
   }
 
   @Test
   fun aDefinitiveNonzeroPanelReadingStillFailsImmediately() = runTest {
-    val helper = HoldingRootExecutor()
+    val helper = SuccessfulLaunchRootExecutor()
     val verifier = ResultSequencedVerifyRootExecutor(
       listOf(provenZeroResult(), provenZeroResult(), nonzeroPanelResult())
     )
@@ -777,13 +812,13 @@ class TicketActionPanelDarkLeaseTest {
     assertFalse(lease.snapshot().active)
     assertEquals("panel_dark_zero_lost", lease.snapshot().failure)
     assertEquals("panel_dark_zero_lost", lease.snapshot().releaseReason)
-    assertTrue(helper.cancelled)
+    assertTrue(helper.completed)
     lease.release("test_complete")
   }
 
   @Test
   fun aStaleZeroProofBlocksTheNextMutationEvenBeforeTheMonitorRuns() = runTest {
-    val helper = HoldingRootExecutor()
+    val helper = SuccessfulLaunchRootExecutor()
     var now = 40_000L
     val lease = TicketActionPanelDarkLease(
       actionId = "action-stale-mutation",
@@ -804,7 +839,7 @@ class TicketActionPanelDarkLeaseTest {
 
     assertEquals("panel_dark_verifier_unavailable", lease.snapshot().failure)
     assertEquals("panel_dark_zero_proof_stale_at_mutation_boundary", lease.snapshot().releaseReason)
-    assertTrue(helper.cancelled)
+    assertTrue(helper.completed)
     lease.release("test_complete")
   }
 
@@ -886,10 +921,9 @@ class TicketActionPanelDarkLeaseTest {
     assertFalse(current(proofFrameSequence = 0L))
   }
 
-  private class HoldingRootExecutor : RootExecutor {
+  private class SuccessfulLaunchRootExecutor : RootExecutor {
     val started = CompletableDeferred<Unit>()
-    var active = false
-    var cancelled = false
+    var completed = false
 
     override suspend fun isRootAvailable(): Boolean = true
 
@@ -897,14 +931,15 @@ class TicketActionPanelDarkLeaseTest {
       error("run should not be called")
 
     override suspend fun runScript(script: String, timeout: Duration): RootResult {
-      active = true
       started.complete(Unit)
-      try {
-        awaitCancellation()
-      } finally {
-        active = false
-        cancelled = true
-      }
+      completed = true
+      return RootResult(
+        exitCode = 0,
+        stdout = "helper_launched=1\n",
+        stderr = "",
+        command = "script",
+        durationMs = 1L
+      )
     }
   }
 
@@ -957,30 +992,6 @@ class TicketActionPanelDarkLeaseTest {
       error("run should not be called")
 
     override suspend fun runScript(script: String, timeout: Duration): RootResult = result.await()
-  }
-
-  private class MutableIdentityVerifyRootExecutor : RootExecutor {
-    var helperReady = true
-
-    override suspend fun isRootAvailable(): Boolean = true
-
-    override suspend fun run(command: String, timeout: Duration): RootResult =
-      error("run should not be called")
-
-    override suspend fun runScript(script: String, timeout: Duration): RootResult {
-      val stop = script.contains("echo helper_stopped=1")
-      return RootResult(
-        exitCode = if (stop || helperReady) 0 else 74,
-        stdout = when {
-          stop -> "helper_stopped=1\nreadiness_removed=1\nlaunch_marker_removed=1\n"
-          helperReady -> "helper_ready=1\npanel_dark=1\n"
-          else -> "helper_ready=0\npanel_dark=0\n"
-        },
-        stderr = "",
-        command = "script",
-        durationMs = 1L
-      )
-    }
   }
 
   private class ZeroRootExecutor : RootExecutor {
@@ -1091,12 +1102,12 @@ class TicketActionPanelDarkLeaseTest {
     }
   }
 
-  private class NonCancellableHoldingRootExecutor(
-    private val stopSignal: CompletableDeferred<Unit>
+  private class DelayedCancellationIgnoringLaunchRootExecutor(
+    private val delayMillis: Long
   ) : RootExecutor {
     val started = CompletableDeferred<Unit>()
-    val completed = CompletableDeferred<Unit>()
-    var active = false
+    var lateSpawned = false
+    var completed = false
 
     override suspend fun isRootAvailable(): Boolean = true
 
@@ -1104,33 +1115,33 @@ class TicketActionPanelDarkLeaseTest {
       error("run should not be called")
 
     override suspend fun runScript(script: String, timeout: Duration): RootResult {
-      active = true
       started.complete(Unit)
       return try {
         withContext(NonCancellable) {
-          stopSignal.await()
+          delay(delayMillis)
         }
+        lateSpawned = true
         RootResult(
           exitCode = 0,
-          stdout = "",
+          stdout = "helper_launched=1\n",
           stderr = "",
           command = "script",
-          durationMs = 0L
+          durationMs = delayMillis
         )
       } finally {
-        active = false
-        completed.complete(Unit)
+        completed = true
       }
     }
   }
 
-  private class StopSignallingVerifyRootExecutor(
-    private val stopSignal: CompletableDeferred<Unit>
+  private class LateSpawnRecordingVerifyRootExecutor(
+    private val launcher: DelayedCancellationIgnoringLaunchRootExecutor
   ) : RootExecutor {
     var stopCalls = 0
     var retainedMarkerStopCalls = 0
     var finalMarkerStopCalls = 0
-    var helperWasActiveWhenStopRequested = false
+    var verificationCalls = 0
+    var finalStopObservedLateSpawn = false
 
     override suspend fun isRootAvailable(): Boolean = true
 
@@ -1142,10 +1153,12 @@ class TicketActionPanelDarkLeaseTest {
       if (isStop) {
         stopCalls += 1
         if (script.contains("remove_launch=0")) retainedMarkerStopCalls += 1
-        if (script.contains("remove_launch=1")) finalMarkerStopCalls += 1
-        helperWasActiveWhenStopRequested =
-          helperWasActiveWhenStopRequested || !stopSignal.isCompleted
-        stopSignal.complete(Unit)
+        if (script.contains("remove_launch=1")) {
+          finalMarkerStopCalls += 1
+          finalStopObservedLateSpawn = launcher.lateSpawned
+        }
+      } else {
+        verificationCalls += 1
       }
       return RootResult(
         exitCode = 0,

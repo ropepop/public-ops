@@ -27,7 +27,9 @@ internal data class TicketActionPanelDarkLeaseSnapshot(
   val failure: String = "",
   val physicalTouchPreempted: Boolean = false,
   val releaseReason: String = "idle",
-  val mutationMayHaveDispatched: Boolean = false
+  val mutationMayHaveDispatched: Boolean = false,
+  val launchExitCode: Int? = null,
+  val launchDurationMillis: Long? = null
 )
 
 internal data class TicketActionPanelDarkLeaseFinalization(
@@ -143,6 +145,15 @@ internal class TicketActionPanelDarkLease(
         panelDarkLaunchScript(ownerProcessId, helperToken),
         PANEL_DARK_LAUNCH_TIMEOUT_MILLIS.milliseconds
       )
+      // Preserve only bounded, content-free launch diagnostics. Record them even when a physical
+      // touch cancelled this coroutine while an uncooperative root transport was still returning;
+      // the cancellation check below still prevents that late result from authorizing the lease.
+      updateState {
+        it.copy(
+          launchExitCode = result.exitCode,
+          launchDurationMillis = result.durationMs.coerceAtLeast(0L)
+        )
+      }
       currentCoroutineContext().ensureActive()
       val outputLines = result.stdout.lineSequence().map(String::trim).toSet()
       if (result.ok && "helper_launched=1" in outputLines) {
@@ -181,6 +192,14 @@ internal class TicketActionPanelDarkLease(
         return false
       }
       if (helperLaunchState == TicketPanelDarkLaunchState.FAILED) break
+      // The short root launcher and the exact detached-helper verifier are both authorities at
+      // acquisition. Never let a pre-existing zero panel or a stale readiness record authorize an
+      // action while the launcher is pending or after it has failed.
+      if (helperLaunchState != TicketPanelDarkLaunchState.SUCCEEDED) {
+        consecutiveReadyZeroConfirmations = 0
+        delay(PANEL_DARK_ACQUIRE_POLL_MILLIS)
+        continue
+      }
       val verification = verifyHelperReadyAndZero()
       lastVerification = verification
       if (verification == TicketPanelDarkVerification.PROVEN) {
@@ -567,7 +586,11 @@ internal class TicketActionPanelDarkLease(
     internal const val PANEL_DARK_MAX_HOLD_MILLIS = 90_000L
     internal const val PANEL_DARK_LAUNCH_TIMEOUT_MILLIS = 2_000L
     internal const val PANEL_DARK_STOP_TIMEOUT_MILLIS = 2_000L
-    internal const val PANEL_DARK_HELPER_JOIN_TIMEOUT_MILLIS = 1_000L
+    // A cancelled launch can ignore coroutine cancellation until the root executor's own hard
+    // bound. Keep the phone-mutation lane until that bound plus scheduling margin has elapsed and
+    // the second exact cleanup has proved that no late detached child escaped.
+    internal const val PANEL_DARK_HELPER_JOIN_TIMEOUT_MILLIS =
+      PANEL_DARK_LAUNCH_TIMEOUT_MILLIS + 1_000L
     internal const val PANEL_DARK_STOP_POLL_MILLIS = 25L
     internal const val PANEL_DARK_STOP_WAIT_ATTEMPTS = 20
     internal const val PANEL_DARK_READINESS_WAIT_ATTEMPTS = 20
@@ -620,7 +643,10 @@ internal class TicketActionPanelDarkLease(
         [ -n "${'$'}helper_start" ] || exit 77
         umask 077
         cleanup_readiness() { rm -f "${'$'}readiness_file" 2>/dev/null || true; }
-        trap "cleanup_readiness; exit 0" HUP INT TERM
+        # nohup initially ignores HUP, so retain that disposition after the inner shell starts.
+        # Re-enabling HUP here would couple the helper back to the short su launcher session.
+        trap "" HUP
+        trap "cleanup_readiness; exit 0" INT TERM
         trap cleanup_readiness EXIT
         read_uptime_seconds() {
           IFS=" " read -r uptime_value uptime_rest < /proc/uptime || return 1

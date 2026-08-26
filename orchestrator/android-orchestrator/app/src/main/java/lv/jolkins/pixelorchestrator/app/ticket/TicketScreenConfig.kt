@@ -297,7 +297,9 @@ data class TicketActionPanelDarkLeaseHealth(
   val failure: String = "",
   val failures: Long = 0L,
   val physicalTouchPreempted: Boolean = false,
-  val releaseReason: String = "idle"
+  val releaseReason: String = "idle",
+  val launchExitCode: Int? = null,
+  val launchDurationMillis: Long? = null
 )
 
 @Serializable
