@@ -165,7 +165,7 @@ class TicketActionPanelDarkLeaseTest {
   }
 
   @Test
-  fun acquisitionWaitsForHelperReadinessAndTwoDistinctZeroConfirmations() = runTest {
+  fun spawnAcknowledgementStillWaitsForDelayedReadinessAndTwoZeroProofs() = runTest {
     val helper = SuccessfulLaunchRootExecutor()
     val verifier = SequencedVerifyRootExecutor(listOf(
       "helper_ready=0\npanel_dark=1\n",
@@ -199,7 +199,7 @@ class TicketActionPanelDarkLeaseTest {
   }
 
   @Test
-  fun acquisitionFailsClosedWhenBrightnessIsZeroButHelperNeverBecomesReady() = runTest {
+  fun spawnAcknowledgementFailsClosedWhenHelperNeverBecomesReady() = runTest {
     val helper = SuccessfulLaunchRootExecutor()
     val verifier = SequencedVerifyRootExecutor(listOf("helper_ready=0\npanel_dark=1\n"))
     var now = 6_000L
@@ -348,6 +348,8 @@ class TicketActionPanelDarkLeaseTest {
     assertTrue(launch.contains(detached))
     assertEquals(1, Regex(Regex.escape(detached)).findAll(launch).count())
     assertTrue(launch.indexOf(detached) < launch.indexOf("echo helper_launched=1"))
+    assertFalse(launch.contains("readiness_attempt="))
+    assertFalse(launch.contains("[ -f \"\$readiness_file\" ] || exit 74"))
   }
 
   @Test
@@ -370,6 +372,8 @@ class TicketActionPanelDarkLeaseTest {
     assertTrue(helper.contains("nohup setsid sh -c"))
     assertTrue(helper.contains("</dev/null >/dev/null 2>&1 &"))
     assertTrue(helper.contains("echo helper_launched=1"))
+    assertFalse(helper.contains("readiness_attempt="))
+    assertTrue(helper.indexOf("helper_launcher_pid=\$!") < helper.indexOf("echo helper_launched=1"))
     assertTrue(helper.contains("read_uptime_seconds"))
     assertTrue(helper.contains("< /proc/uptime"))
     assertTrue(helper.contains("helper_deadline_uptime=\$((helper_started_uptime + 90))"))

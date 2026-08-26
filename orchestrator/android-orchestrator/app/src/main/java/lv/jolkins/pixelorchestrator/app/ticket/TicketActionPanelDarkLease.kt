@@ -139,8 +139,9 @@ internal class TicketActionPanelDarkLease(
     helperLaunchJob = scope.launch {
       // The root command only starts the exact owner-bound helper. The helper itself is detached
       // from this su session, so an otherwise healthy root transport ending cannot terminate a
-      // 5-16 second Ticket action. Readiness, continued life, and shutdown are all proved through
-      // the helper's exact PID/start-time record below rather than this coroutine's lifetime.
+      // 5-16 second Ticket action. This short launcher acknowledges only that the detached spawn
+      // received a numeric PID. Readiness, continued life, and shutdown are separately proved
+      // through the helper's exact PID/start-time record rather than this coroutine's lifetime.
       val result = clampRootExecutor.runScript(
         panelDarkLaunchScript(ownerProcessId, helperToken),
         PANEL_DARK_LAUNCH_TIMEOUT_MILLIS.milliseconds
@@ -684,13 +685,9 @@ internal class TicketActionPanelDarkLease(
         "${'$'}helper_token" "${'$'}readiness_dir" </dev/null >/dev/null 2>&1 &
       helper_launcher_pid=${'$'}!
       case "${'$'}helper_launcher_pid" in ''|*[!0-9]*) exit 79 ;; esac
-      readiness_attempt=0
-      while [ ! -f "${'$'}readiness_file" ] &&
-            [ "${'$'}readiness_attempt" -lt $PANEL_DARK_READINESS_WAIT_ATTEMPTS ]; do
-        readiness_attempt=${'$'}((readiness_attempt + 1))
-        usleep ${PANEL_DARK_STOP_POLL_MILLIS * 1_000L} 2>/dev/null || sleep 0.025
-      done
-      [ -f "${'$'}readiness_file" ] || exit 74
+      # Do not poll readiness here. Each Android toybox sleep is an external process and the old
+      # 20-poll loop consumed most of the launch timeout under load. Lease acquisition separately
+      # requires two exact helper-identity and raw-zero proofs before authorizing any mutation.
       echo helper_launched=1
       """.trimIndent()
     }
