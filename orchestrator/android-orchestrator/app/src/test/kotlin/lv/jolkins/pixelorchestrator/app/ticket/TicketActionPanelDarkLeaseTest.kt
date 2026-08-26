@@ -354,6 +354,30 @@ class TicketActionPanelDarkLeaseTest {
   }
 
   @Test
+  fun helperBodyCannotBreakItsSingleQuotedShellArgument() {
+    val launch = TicketActionPanelDarkLease.panelDarkLaunchScript(4321, "quoted-body-token")
+    val prefix = "nohup sh -c '"
+    val suffix = "' ${TicketActionPanelDarkLease.HELPER_PROCESS_MARKER}"
+    val bodyStart = launch.indexOf(prefix)
+    val bodyEnd = launch.indexOf(suffix, bodyStart + prefix.length)
+
+    assertTrue(bodyStart >= 0)
+    assertTrue(bodyEnd > bodyStart)
+    val body = launch.substring(bodyStart + prefix.length, bodyEnd)
+    assertFalse(body.contains('\''))
+    assertTrue(body.contains("printf \"%s\\n\" \"\$1\""))
+    assertTrue(body.contains("case \"\$helper_exit_code\" in \"\"|*[!0-9]*)"))
+    assertTrue(body.contains("case \"\$uptime_seconds\" in \"\"|*[!0-9]*)"))
+    listOf("outer launch" to launch, "inner helper" to body).forEach { (label, script) ->
+      val parser = ProcessBuilder("sh", "-n", "-c", script, label)
+        .redirectErrorStream(true)
+        .start()
+      val parserOutput = parser.inputStream.bufferedReader().use { it.readText() }
+      assertEquals("$label syntax: $parserOutput", 0, parser.waitFor())
+    }
+  }
+
+  @Test
   fun rootHelperIsOwnerBoundAndStartupCleanupTargetsOnlyItsExactMarker() {
     val helperToken = "test-helper-token"
     val helper = TicketActionPanelDarkLease.panelDarkLaunchScript(4321, helperToken)

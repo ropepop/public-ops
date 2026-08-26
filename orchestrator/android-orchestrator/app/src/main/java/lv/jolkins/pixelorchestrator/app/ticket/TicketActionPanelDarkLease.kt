@@ -700,6 +700,8 @@ internal class TicketActionPanelDarkLease(
       printf '%s\n' launch_prepared > "${'$'}stage_file" 2>/dev/null || exit 78
       mkfifo "${'$'}wait_file" 2>/dev/null || exit 78
       [ -p "${'$'}wait_file" ] || exit 78
+      # This child program is one single-quoted sh argument. Keep its body free of single quotes;
+      # the generated-script test parses both layers and enforces that delimiter invariant.
       nohup sh -c '
         owner_pid="${'$'}1"
         owner_start="${'$'}2"
@@ -720,12 +722,12 @@ internal class TicketActionPanelDarkLease(
             child_started|identity_ready|panel_ready|zero_written|ready) ;;
             *) exit 78 ;;
           esac
-          printf '%s\n' "${'$'}1" > "${'$'}stage_file" 2>/dev/null || exit 78
+          printf "%s\n" "${'$'}1" > "${'$'}stage_file" 2>/dev/null || exit 78
         }
         record_helper_exit() {
           helper_exit_code="${'$'}?"
-          case "${'$'}helper_exit_code" in ''|*[!0-9]*) helper_exit_code=255 ;; esac
-          printf '%s\n' "${'$'}helper_exit_code" > "${'$'}exit_file" 2>/dev/null || true
+          case "${'$'}helper_exit_code" in ""|*[!0-9]*) helper_exit_code=255 ;; esac
+          printf "%s\n" "${'$'}helper_exit_code" > "${'$'}exit_file" 2>/dev/null || true
           cleanup_helper_runtime
         }
         # Install lifecycle recording before the first child-side operation. A force kill can
@@ -752,7 +754,7 @@ internal class TicketActionPanelDarkLease(
         read_uptime_seconds() {
           IFS=" " read -r uptime_value uptime_rest < /proc/uptime || return 1
           uptime_seconds="${'$'}{uptime_value%%.*}"
-          case "${'$'}uptime_seconds" in ''|*[!0-9]*) return 1 ;; esac
+          case "${'$'}uptime_seconds" in ""|*[!0-9]*) return 1 ;; esac
           printf "%s" "${'$'}uptime_seconds"
         }
         panel=""
