@@ -601,6 +601,28 @@ internal class TicketActionPanelDarkLease(
     internal const val HELPER_READINESS_DIRECTORY =
       "/data/local/pixel-stack/run/ticket-action-panel-dark"
 
+    internal val EXACT_HELPER_CMDLINE_MATCH_FUNCTION = """
+      exact_helper_cmdline_args_match() {
+        cmdline_file="${'$'}1"
+        marker_arg_found=0
+        token_arg_found=0
+        owner_pid_arg_found=0
+        owner_start_arg_found=0
+        [ -r "${'$'}cmdline_file" ] || return 1
+        while IFS= read -r -d '' cmdline_arg; do
+          [ "${'$'}cmdline_arg" = '$HELPER_PROCESS_MARKER' ] && marker_arg_found=1
+          [ "${'$'}cmdline_arg" = "${'$'}helper_token" ] && token_arg_found=1
+          [ "${'$'}cmdline_arg" = "${'$'}owner_pid" ] && owner_pid_arg_found=1
+          [ "${'$'}cmdline_arg" = "${'$'}owner_start" ] && owner_start_arg_found=1
+          if [ "${'$'}marker_arg_found" = "1" ] && [ "${'$'}token_arg_found" = "1" ] &&
+             [ "${'$'}owner_pid_arg_found" = "1" ] && [ "${'$'}owner_start_arg_found" = "1" ]; then
+            return 0
+          fi
+        done < "${'$'}cmdline_file"
+        return 1
+      }
+    """.trimIndent()
+
     internal fun panelDarkLaunchScript(ownerProcessId: Int, helperToken: String): String {
       require(helperToken.matches(Regex("[A-Za-z0-9._-]+"))) { "unsafe helper token" }
       return """
@@ -721,6 +743,7 @@ internal class TicketActionPanelDarkLease(
         [ -n "${'$'}{1:-}" ] || return 1
         printf '%s' "${'$'}1"
       }
+      ${EXACT_HELPER_CMDLINE_MATCH_FUNCTION.prependIndent("      ")}
       load_launch() {
         launch_owner_pid=""; launch_owner_start=""
         while IFS='=' read -r key value; do
@@ -754,21 +777,13 @@ internal class TicketActionPanelDarkLease(
       }
       exact_helper_matches() {
         cmdline="/proc/${'$'}helper_pid/cmdline"
-        [ -r "${'$'}cmdline" ] || return 1
-        grep -Fzqx '$HELPER_PROCESS_MARKER' "${'$'}cmdline" 2>/dev/null || return 1
-        grep -Fzqx "${'$'}helper_token" "${'$'}cmdline" 2>/dev/null || return 1
-        grep -Fzqx "${'$'}owner_pid" "${'$'}cmdline" 2>/dev/null || return 1
-        grep -Fzqx "${'$'}owner_start" "${'$'}cmdline" 2>/dev/null || return 1
+        exact_helper_cmdline_args_match "${'$'}cmdline" || return 1
         original_helper_alive
       }
       find_exact_helper() {
         helper_pid=""; helper_start=""; exact_count=0
         for cmdline in /proc/[0-9]*/cmdline; do
-          [ -r "${'$'}cmdline" ] || continue
-          grep -Fzqx '$HELPER_PROCESS_MARKER' "${'$'}cmdline" 2>/dev/null || continue
-          grep -Fzqx "${'$'}helper_token" "${'$'}cmdline" 2>/dev/null || continue
-          grep -Fzqx "${'$'}owner_pid" "${'$'}cmdline" 2>/dev/null || continue
-          grep -Fzqx "${'$'}owner_start" "${'$'}cmdline" 2>/dev/null || continue
+          exact_helper_cmdline_args_match "${'$'}cmdline" || continue
           candidate="${'$'}{cmdline#/proc/}"; candidate="${'$'}{candidate%/cmdline}"
           case "${'$'}candidate" in ''|*[!0-9]*) return 1 ;; esac
           [ "${'$'}candidate" != "${'$'}${'$'}" ] || continue
@@ -876,6 +891,7 @@ internal class TicketActionPanelDarkLease(
         [ -n "${'$'}{1:-}" ] || return 1
         printf '%s' "${'$'}1"
       }
+      ${EXACT_HELPER_CMDLINE_MATCH_FUNCTION.prependIndent("      ")}
       load_launch() {
         launch_owner_pid=""; launch_owner_start=""
         while IFS='=' read -r key value; do
@@ -909,11 +925,7 @@ internal class TicketActionPanelDarkLease(
       }
       exact_helper_matches() {
         cmdline="/proc/${'$'}helper_pid/cmdline"
-        [ -r "${'$'}cmdline" ] || return 1
-        grep -Fzqx '$HELPER_PROCESS_MARKER' "${'$'}cmdline" 2>/dev/null || return 1
-        grep -Fzqx "${'$'}helper_token" "${'$'}cmdline" 2>/dev/null || return 1
-        grep -Fzqx "${'$'}owner_pid" "${'$'}cmdline" 2>/dev/null || return 1
-        grep -Fzqx "${'$'}owner_start" "${'$'}cmdline" 2>/dev/null || return 1
+        exact_helper_cmdline_args_match "${'$'}cmdline" || return 1
         original_helper_alive
       }
       find_exact_helper_from_launch() {
@@ -921,11 +933,7 @@ internal class TicketActionPanelDarkLease(
         owner_pid="${'$'}launch_owner_pid"; owner_start="${'$'}launch_owner_start"
         exact_count=0
         for cmdline in /proc/[0-9]*/cmdline; do
-          [ -r "${'$'}cmdline" ] || continue
-          grep -Fzqx '$HELPER_PROCESS_MARKER' "${'$'}cmdline" 2>/dev/null || continue
-          grep -Fzqx "${'$'}helper_token" "${'$'}cmdline" 2>/dev/null || continue
-          grep -Fzqx "${'$'}owner_pid" "${'$'}cmdline" 2>/dev/null || continue
-          grep -Fzqx "${'$'}owner_start" "${'$'}cmdline" 2>/dev/null || continue
+          exact_helper_cmdline_args_match "${'$'}cmdline" || continue
           candidate="${'$'}{cmdline#/proc/}"; candidate="${'$'}{candidate%/cmdline}"
           case "${'$'}candidate" in ''|*[!0-9]*) stop_failed ;; esac
           [ "${'$'}candidate" != "${'$'}${'$'}" ] || continue
@@ -1013,6 +1021,7 @@ internal class TicketActionPanelDarkLease(
         [ -n "${'$'}{1:-}" ] || return 1
         printf '%s' "${'$'}1"
       }
+      ${EXACT_HELPER_CMDLINE_MATCH_FUNCTION.prependIndent("      ")}
       helper_pid=""; helper_start=""; owner_pid=""; owner_start=""
       [ -f "${'$'}readiness_file" ] || fail_readiness
       while IFS='=' read -r key value; do
@@ -1030,11 +1039,7 @@ internal class TicketActionPanelDarkLease(
       [ "${'$'}helper_pid" != "${'$'}${'$'}" ] || fail_readiness
       [ "${'$'}helper_pid" != "${'$'}PPID" ] || fail_readiness
       cmdline="/proc/${'$'}helper_pid/cmdline"
-      [ -r "${'$'}cmdline" ] || fail_readiness
-      grep -Fzqx '$HELPER_PROCESS_MARKER' "${'$'}cmdline" 2>/dev/null || fail_readiness
-      grep -Fzqx "${'$'}helper_token" "${'$'}cmdline" 2>/dev/null || fail_readiness
-      grep -Fzqx "${'$'}owner_pid" "${'$'}cmdline" 2>/dev/null || fail_readiness
-      grep -Fzqx "${'$'}owner_start" "${'$'}cmdline" 2>/dev/null || fail_readiness
+      exact_helper_cmdline_args_match "${'$'}cmdline" || fail_readiness
       [ "${'$'}(read_proc_start "${'$'}helper_pid")" = "${'$'}helper_start" ] || fail_readiness
       [ "${'$'}(read_proc_start "${'$'}owner_pid")" = "${'$'}owner_start" ] || fail_readiness
       echo helper_ready=1

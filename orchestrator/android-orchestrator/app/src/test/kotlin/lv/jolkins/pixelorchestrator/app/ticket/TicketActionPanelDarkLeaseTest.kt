@@ -397,8 +397,8 @@ class TicketActionPanelDarkLeaseTest {
     assertFalse(helper.contains("/data/local/tmp"))
 
     assertTrue(readiness.contains("$helperToken.ready"))
-    assertTrue(readiness.contains("grep -Fzqx '${TicketActionPanelDarkLease.HELPER_PROCESS_MARKER}'"))
-    assertTrue(readiness.contains("grep -Fzqx \"\$helper_token\""))
+    assertTrue(readiness.contains("exact_helper_cmdline_args_match \"\$cmdline\" || fail_readiness"))
+    assertFalse(readiness.contains("grep -Fzqx"))
     assertTrue(readiness.contains("read_proc_start \"\$helper_pid\""))
     assertTrue(readiness.contains("read_proc_start \"\$owner_pid\""))
     assertTrue(readiness.contains("echo helper_ready="))
@@ -409,15 +409,41 @@ class TicketActionPanelDarkLeaseTest {
     assertTrue(cleanup.contains("candidate_count="))
     assertTrue(cleanup.contains("-gt ${TicketActionPanelDarkLease.MAX_HELPER_READINESS_FILES}"))
     assertTrue(cleanup.indexOf("candidate_limit_exceeded=") < cleanup.indexOf("kill -TERM"))
-    assertTrue(cleanup.contains("grep -Fzqx '${TicketActionPanelDarkLease.HELPER_PROCESS_MARKER}'"))
+    assertTrue(cleanup.contains("exact_helper_cmdline_args_match \"\$cmdline\" || continue"))
     assertTrue(cleanup.contains("kill -TERM"))
     assertTrue(cleanup.contains("cleaned="))
     assertFalse(readiness.contains("/proc/[0-9]*/cmdline"))
     assertTrue(cleanup.contains("/proc/[0-9]*/cmdline"))
-    assertTrue(cleanup.contains("grep -Fzqx \"\$helper_token\""))
+    assertFalse(cleanup.contains("grep -Fzqx"))
+    val globalScan = cleanup.substringAfter("for cmdline in /proc/[0-9]*/cmdline; do")
+    val exactCandidate = globalScan.indexOf(
+      "exact_helper_cmdline_args_match \"\$cmdline\" || continue"
+    )
+    val candidateStartRead = globalScan.indexOf("read_proc_start \"\$candidate\"")
+    assertTrue(exactCandidate >= 0)
+    assertTrue(candidateStartRead > exactCandidate)
     assertFalse(cleanup.contains("read_proc_start \"\$owner_pid\""))
     assertFalse(readiness.contains("pidof sh"))
     assertFalse(cleanup.contains("pidof sh"))
+  }
+
+  @Test
+  fun exactCmdlineMatcherUsesBuiltinNulArgumentsAndAllFourExactFlags() {
+    val matcher = TicketActionPanelDarkLease.EXACT_HELPER_CMDLINE_MATCH_FUNCTION
+
+    assertTrue(matcher.contains("while IFS= read -r -d '' cmdline_arg"))
+    assertTrue(matcher.contains(
+      "[ \"\$cmdline_arg\" = '${TicketActionPanelDarkLease.HELPER_PROCESS_MARKER}' ]"
+    ))
+    assertTrue(matcher.contains("[ \"\$cmdline_arg\" = \"\$helper_token\" ]"))
+    assertTrue(matcher.contains("[ \"\$cmdline_arg\" = \"\$owner_pid\" ]"))
+    assertTrue(matcher.contains("[ \"\$cmdline_arg\" = \"\$owner_start\" ]"))
+    assertTrue(matcher.contains("[ \"\$marker_arg_found\" = \"1\" ]"))
+    assertTrue(matcher.contains("[ \"\$token_arg_found\" = \"1\" ]"))
+    assertTrue(matcher.contains("[ \"\$owner_pid_arg_found\" = \"1\" ]"))
+    assertTrue(matcher.contains("[ \"\$owner_start_arg_found\" = \"1\" ]"))
+    assertFalse(matcher.contains("grep"))
+    assertFalse(matcher.contains("cat "))
   }
 
   @Test
@@ -673,10 +699,9 @@ class TicketActionPanelDarkLeaseTest {
     assertTrue(stop.contains("$helperToken.ready"))
     assertTrue(stop.contains("$helperToken.launch"))
     assertTrue(stop.contains("read_proc_start \"\$helper_pid\""))
-    assertTrue(stop.contains("grep -Fzqx '${TicketActionPanelDarkLease.HELPER_PROCESS_MARKER}'"))
-    assertTrue(stop.contains("grep -Fzqx \"\$helper_token\""))
-    assertTrue(stop.contains("grep -Fzqx \"\$owner_pid\""))
-    assertTrue(stop.contains("grep -Fzqx \"\$owner_start\""))
+    assertTrue(stop.contains("exact_helper_cmdline_args_match \"\$cmdline\" || return 1"))
+    assertTrue(stop.contains("exact_helper_cmdline_args_match \"\$cmdline\" || continue"))
+    assertFalse(stop.contains("grep -Fzqx"))
     assertTrue(stop.indexOf("exact_helper_matches || stop_failed") < stop.indexOf("kill -TERM"))
     assertTrue(stop.contains("kill -KILL"))
     assertTrue(stop.contains("rm -f \"\$readiness_file\""))
@@ -685,7 +710,13 @@ class TicketActionPanelDarkLeaseTest {
     assertTrue(stop.contains("echo readiness_removed=1"))
     assertTrue(stop.contains("echo launch_marker_removed=1"))
     assertTrue(stop.contains("/proc/[0-9]*/cmdline"))
-    assertTrue(stop.contains("grep -Fzqx \"\$helper_token\""))
+    val globalScan = stop.substringAfter("for cmdline in /proc/[0-9]*/cmdline; do")
+    val exactCandidate = globalScan.indexOf(
+      "exact_helper_cmdline_args_match \"\$cmdline\" || continue"
+    )
+    val candidateStartRead = globalScan.indexOf("read_proc_start \"\$candidate\"")
+    assertTrue(exactCandidate >= 0)
+    assertTrue(candidateStartRead > exactCandidate)
     assertFalse(stop.contains("pidof"))
   }
 
