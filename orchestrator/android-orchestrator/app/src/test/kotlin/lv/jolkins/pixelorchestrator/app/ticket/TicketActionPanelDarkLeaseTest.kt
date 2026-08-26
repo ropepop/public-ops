@@ -381,7 +381,17 @@ class TicketActionPanelDarkLeaseTest {
     assertFalse(helper.contains("exec sh -c"))
     assertTrue(helper.contains("trap \"\" HUP"))
     assertTrue(helper.contains("trap \"cleanup_readiness; exit 0\" INT TERM"))
+    assertTrue(helper.contains("trap record_helper_exit EXIT"))
     assertFalse(helper.contains("exit 0\" HUP"))
+    assertTrue(helper.contains("\$helper_token.stage"))
+    assertTrue(helper.contains("\$helper_token.exit"))
+    assertTrue(helper.contains("printf '%s\\n' launch_prepared"))
+    assertTrue(helper.contains("write_stage child_started"))
+    assertTrue(helper.contains("write_stage identity_ready"))
+    assertTrue(helper.contains("write_stage panel_ready"))
+    assertTrue(helper.contains("write_stage zero_written"))
+    assertTrue(helper.contains("write_stage ready"))
+    assertTrue(helper.contains("helper_exit_code=\"\$?\""))
     assertTrue(helper.indexOf("echo 0 >") < helper.indexOf("printf \"helper_pid="))
     assertEquals(5L, TicketActionPanelDarkLease.PANEL_DARK_WRITE_INTERVAL_MILLIS)
     assertTrue(
@@ -403,9 +413,17 @@ class TicketActionPanelDarkLeaseTest {
     assertTrue(readiness.contains("read_proc_start \"\$owner_pid\""))
     assertTrue(readiness.contains("echo helper_ready="))
     assertTrue(readiness.contains("echo panel_dark="))
+    assertTrue(readiness.contains("emit_helper_telemetry"))
+    assertTrue(readiness.contains("echo helper_stage=\"\$helper_stage\""))
+    assertTrue(readiness.contains("echo helper_exit_code=\"\$helper_exit_value\""))
+    assertFalse(readiness.contains("cat \"\$stage_file\""))
+    assertFalse(readiness.contains("cat \"\$exit_file\""))
 
     assertTrue(cleanup.contains("/*.ready"))
     assertTrue(cleanup.contains("/*.launch"))
+    assertTrue(cleanup.contains("/*.stage"))
+    assertTrue(cleanup.contains("/*.exit"))
+    assertTrue(cleanup.contains("cleanup_telemetry_only"))
     assertTrue(cleanup.contains("candidate_count="))
     assertTrue(cleanup.contains("-gt ${TicketActionPanelDarkLease.MAX_HELPER_READINESS_FILES}"))
     assertTrue(cleanup.indexOf("candidate_limit_exceeded=") < cleanup.indexOf("kill -TERM"))
@@ -444,6 +462,41 @@ class TicketActionPanelDarkLeaseTest {
     assertTrue(matcher.contains("[ \"\$owner_start_arg_found\" = \"1\" ]"))
     assertFalse(matcher.contains("grep"))
     assertFalse(matcher.contains("cat "))
+  }
+
+  @Test
+  fun helperLifecycleAndVerifierDiagnosticsAreSanitizedAndDoNotAuthorizeMutation() = runTest {
+    val helper = SuccessfulLaunchRootExecutor()
+    val verifier = ResultSequencedVerifyRootExecutor(listOf(
+      RootResult(
+        exitCode = 74,
+        stdout = "helper_stage=identity_ready\nhelper_exit_code=77\nhelper_ready=0\npanel_dark=0\n",
+        stderr = "private root failure text",
+        command = "private root command",
+        durationMs = 19L
+      )
+    ))
+    var now = 6_500L
+    val lease = TicketActionPanelDarkLease(
+      actionId = "action-helper-lifecycle",
+      scope = backgroundScope,
+      clampRootExecutor = helper,
+      verifyRootExecutor = verifier,
+      physicalTouchState = { readyNoTouch(now) },
+      onSnapshotChanged = {},
+      ownerProcessId = 4321,
+      uptimeClock = { now.also { now += TicketActionPanelDarkLease.PANEL_DARK_ACQUIRE_POLL_MILLIS } },
+      helperToken = "helper-lifecycle-token"
+    )
+
+    assertFalse(lease.acquire())
+    assertFalse(lease.beforeMutationAllowed())
+    assertEquals("helper_unready", lease.snapshot().lastVerifierClassification)
+    assertEquals(74, lease.snapshot().lastVerifierExitCode)
+    assertEquals(19L, lease.snapshot().lastVerifierDurationMillis)
+    assertEquals("identity_ready", lease.snapshot().helperStage)
+    assertEquals(77, lease.snapshot().helperExitCode)
+    assertFalse(lease.snapshot().toString().contains("private root"))
   }
 
   @Test
@@ -698,6 +751,8 @@ class TicketActionPanelDarkLeaseTest {
 
     assertTrue(stop.contains("$helperToken.ready"))
     assertTrue(stop.contains("$helperToken.launch"))
+    assertTrue(stop.contains("$helperToken.stage"))
+    assertTrue(stop.contains("$helperToken.exit"))
     assertTrue(stop.contains("read_proc_start \"\$helper_pid\""))
     assertTrue(stop.contains("exact_helper_cmdline_args_match \"\$cmdline\" || return 1"))
     assertTrue(stop.contains("exact_helper_cmdline_args_match \"\$cmdline\" || continue"))
@@ -708,6 +763,7 @@ class TicketActionPanelDarkLeaseTest {
     assertTrue(stop.contains("[ ! -e \"\$readiness_file\" ]"))
     assertTrue(stop.contains("echo helper_stopped=1"))
     assertTrue(stop.contains("echo readiness_removed=1"))
+    assertTrue(stop.contains("echo telemetry_removed=1"))
     assertTrue(stop.contains("echo launch_marker_removed=1"))
     assertTrue(stop.contains("/proc/[0-9]*/cmdline"))
     val globalScan = stop.substringAfter("for cmdline in /proc/[0-9]*/cmdline; do")
@@ -1043,7 +1099,7 @@ class TicketActionPanelDarkLeaseTest {
       return RootResult(
         exitCode = 0,
         stdout = if (isStop) {
-          "helper_stopped=1\nreadiness_removed=1\nlaunch_marker_removed=1\n"
+          "helper_stopped=1\nreadiness_removed=1\ntelemetry_removed=1\nlaunch_marker_removed=1\n"
         } else {
           "helper_ready=1\npanel_dark=1\n"
         },
@@ -1069,7 +1125,7 @@ class TicketActionPanelDarkLeaseTest {
       return when {
         isStop -> RootResult(
           exitCode = 0,
-          stdout = "helper_stopped=1\nreadiness_removed=1\nlaunch_marker_removed=1\n",
+          stdout = "helper_stopped=1\nreadiness_removed=1\ntelemetry_removed=1\nlaunch_marker_removed=1\n",
           stderr = "",
           command = "script",
           durationMs = 0L
@@ -1094,7 +1150,7 @@ class TicketActionPanelDarkLeaseTest {
       return RootResult(
         exitCode = 0,
         stdout = if (isStop) {
-          "helper_stopped=1\nreadiness_removed=1\nlaunch_marker_removed=1\n"
+          "helper_stopped=1\nreadiness_removed=1\ntelemetry_removed=1\nlaunch_marker_removed=1\n"
         } else {
           "helper_ready=1\npanel_dark=1\n"
         },
@@ -1119,7 +1175,7 @@ class TicketActionPanelDarkLeaseTest {
       if (script.contains("echo helper_stopped=1")) {
         return RootResult(
           exitCode = 0,
-          stdout = "helper_stopped=1\nreadiness_removed=1\nlaunch_marker_removed=1\n",
+          stdout = "helper_stopped=1\nreadiness_removed=1\ntelemetry_removed=1\nlaunch_marker_removed=1\n",
           stderr = "",
           command = "script",
           durationMs = 0L
@@ -1198,7 +1254,7 @@ class TicketActionPanelDarkLeaseTest {
       return RootResult(
         exitCode = 0,
         stdout = if (isStop) {
-          "helper_stopped=1\nreadiness_removed=1\nlaunch_marker_removed=1\n"
+          "helper_stopped=1\nreadiness_removed=1\ntelemetry_removed=1\nlaunch_marker_removed=1\n"
         } else {
           "helper_ready=1\npanel_dark=1\n"
         },
@@ -1248,7 +1304,7 @@ class TicketActionPanelDarkLeaseTest {
       if (script.contains("echo helper_stopped=1")) {
         return RootResult(
           exitCode = 0,
-          stdout = "helper_stopped=1\nreadiness_removed=1\nlaunch_marker_removed=1\n",
+          stdout = "helper_stopped=1\nreadiness_removed=1\ntelemetry_removed=1\nlaunch_marker_removed=1\n",
           stderr = "",
           command = "script",
           durationMs = 0L

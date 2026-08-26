@@ -6930,7 +6930,12 @@ class TicketStreamService : Service() {
           physicalTouchPreempted = lease.physicalTouchPreempted,
           releaseReason = lease.releaseReason,
           launchExitCode = lease.launchExitCode,
-          launchDurationMillis = lease.launchDurationMillis
+          launchDurationMillis = lease.launchDurationMillis,
+          lastVerifierClassification = lease.lastVerifierClassification,
+          lastVerifierExitCode = lease.lastVerifierExitCode,
+          lastVerifierDurationMillis = lease.lastVerifierDurationMillis,
+          helperStage = lease.helperStage,
+          helperExitCode = lease.helperExitCode
         )
       },
       visibleFrame = TicketVisibleFrameHealth(

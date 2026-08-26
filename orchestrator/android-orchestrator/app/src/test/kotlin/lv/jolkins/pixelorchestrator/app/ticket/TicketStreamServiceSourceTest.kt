@@ -207,8 +207,20 @@ class TicketStreamServiceSourceTest {
     assertTrue(panelDarkLease.contains("CLEANUP_STALE_HELPERS_SCRIPT"))
     assertTrue(config.contains("val launchExitCode: Int? = null"))
     assertTrue(config.contains("val launchDurationMillis: Long? = null"))
+    assertTrue(config.contains("val lastVerifierClassification: String = \"not_run\""))
+    assertTrue(config.contains("val lastVerifierExitCode: Int? = null"))
+    assertTrue(config.contains("val lastVerifierDurationMillis: Long? = null"))
+    assertTrue(config.contains("val helperStage: String = \"not_observed\""))
+    assertTrue(config.contains("val helperExitCode: Int? = null"))
     assertTrue(service.contains("launchExitCode = lease.launchExitCode"))
     assertTrue(service.contains("launchDurationMillis = lease.launchDurationMillis"))
+    assertTrue(service.contains(
+      "lastVerifierClassification = lease.lastVerifierClassification"
+    ))
+    assertTrue(service.contains("lastVerifierExitCode = lease.lastVerifierExitCode"))
+    assertTrue(service.contains("lastVerifierDurationMillis = lease.lastVerifierDurationMillis"))
+    assertTrue(service.contains("helperStage = lease.helperStage"))
+    assertTrue(service.contains("helperExitCode = lease.helperExitCode"))
   }
 
   @Test
