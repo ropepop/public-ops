@@ -116,6 +116,7 @@ internal class TicketActionPanelDarkLease(
   private val emergencyHelperStopScheduled = AtomicBoolean(false)
   private val helperStopMutex = Mutex()
   private val finalizationMutex = Mutex()
+  private val verificationMutex = Mutex()
   private val stateLock = Any()
   @Volatile private var helperLaunchJob: Job? = null
   @Volatile private var helperLaunchState = TicketPanelDarkLaunchState.PENDING
@@ -256,10 +257,62 @@ internal class TicketActionPanelDarkLease(
     return false
   }
 
-  fun beforeMutationAllowed(): Boolean {
+  suspend fun beforeMutationAllowed(): Boolean {
     // Read the physical source synchronously at the mutation boundary as well as via the 20 ms
     // monitor. This closes the scheduler window between a real finger-down event and the monitor
     // coroutine's next turn.
+    if (!physicalTouchClearAtMutationBoundary()) return false
+    val current = snapshot()
+    val zeroProofAge = if (current.lastZeroConfirmedAtUptimeMillis > 0L) {
+      (uptimeClock() - current.lastZeroConfirmedAtUptimeMillis).coerceAtLeast(0L)
+    } else {
+      Long.MAX_VALUE
+    }
+    if (current.active && zeroProofAge > PANEL_DARK_MAX_ZERO_CONFIRMATION_AGE_MILLIS) {
+      // A delayed verifier coroutine must not turn a physically dark, healthy clamp into a false
+      // terminal. Wait for any already-running exact verifier and, if it did not produce a fresh
+      // proof, perform one bounded exact helper-identity/raw-zero refresh at this boundary. The
+      // stale proof itself never authorizes mutation.
+      val verification = refreshStaleZeroProofAtMutationBoundary()
+      // Physical touch remains the highest authority throughout the bounded root read. Re-read it
+      // before considering the new zero proof so a touch during verification always wins.
+      if (!physicalTouchClearAtMutationBoundary()) return false
+      val refreshed = snapshot()
+      if (!refreshed.active || refreshed.physicalTouchPreempted || refreshed.failure.isNotBlank()) {
+        return false
+      }
+      if (verification == TicketPanelDarkVerification.PROVEN) {
+        return true
+      }
+      val failure = when (verification) {
+        TicketPanelDarkVerification.HELPER_UNREADY -> "panel_dark_helper_identity_lost"
+        TicketPanelDarkVerification.PANEL_NOT_DARK -> "panel_dark_zero_lost"
+        TicketPanelDarkVerification.VERIFIER_UNAVAILABLE -> "panel_dark_verifier_unavailable"
+        TicketPanelDarkVerification.PROVEN -> error("handled above")
+      }
+      updateState {
+        if (it.physicalTouchPreempted || it.failure.isNotBlank()) {
+          it.copy(active = false)
+        } else {
+          it.copy(
+            active = false,
+            failure = failure,
+            releaseReason = when (verification) {
+              TicketPanelDarkVerification.VERIFIER_UNAVAILABLE ->
+                "panel_dark_zero_proof_stale_at_mutation_boundary"
+              else -> failure
+            }
+          )
+        }
+      }
+      verifyJob?.cancel()
+      requestEmergencyHelperStop()
+      return false
+    }
+    return current.active && !current.physicalTouchPreempted && current.failure.isBlank()
+  }
+
+  private fun physicalTouchClearAtMutationBoundary(): Boolean {
     val currentTouch = physicalTouchState()
     if (!currentTouch.available) {
       updateState {
@@ -285,25 +338,34 @@ internal class TicketActionPanelDarkLease(
       requestEmergencyHelperStop()
       return false
     }
-    val current = snapshot()
-    val zeroProofAge = if (current.lastZeroConfirmedAtUptimeMillis > 0L) {
-      (uptimeClock() - current.lastZeroConfirmedAtUptimeMillis).coerceAtLeast(0L)
-    } else {
-      Long.MAX_VALUE
-    }
-    if (current.active && zeroProofAge > PANEL_DARK_MAX_ZERO_CONFIRMATION_AGE_MILLIS) {
-      updateState {
-        it.copy(
-          active = false,
-          failure = "panel_dark_verifier_unavailable",
-          releaseReason = "panel_dark_zero_proof_stale_at_mutation_boundary"
-        )
+    return true
+  }
+
+  private suspend fun refreshStaleZeroProofAtMutationBoundary(): TicketPanelDarkVerification {
+    return withTimeoutOrNull(PANEL_DARK_MUTATION_REFRESH_TIMEOUT_MILLIS) {
+      verificationMutex.withLock {
+        val current = snapshot()
+        if (!current.active || current.physicalTouchPreempted || current.failure.isNotBlank()) {
+          return@withLock TicketPanelDarkVerification.VERIFIER_UNAVAILABLE
+        }
+        // The periodic verifier may have completed while this boundary waited for its turn. Reuse
+        // only that newly completed exact proof; otherwise run a fresh exact verification now.
+        val proofAge = if (current.lastZeroConfirmedAtUptimeMillis > 0L) {
+          (uptimeClock() - current.lastZeroConfirmedAtUptimeMillis).coerceAtLeast(0L)
+        } else {
+          Long.MAX_VALUE
+        }
+        when {
+          current.lastVerifierClassification == TicketPanelDarkVerification.HELPER_UNREADY.healthToken ->
+            TicketPanelDarkVerification.HELPER_UNREADY
+          current.lastVerifierClassification == TicketPanelDarkVerification.PANEL_NOT_DARK.healthToken ->
+            TicketPanelDarkVerification.PANEL_NOT_DARK
+          proofAge <= PANEL_DARK_MAX_ZERO_CONFIRMATION_AGE_MILLIS ->
+            TicketPanelDarkVerification.PROVEN
+          else -> verifyHelperReadyAndZeroLocked(recordFreshZero = true)
+        }
       }
-      verifyJob?.cancel()
-      requestEmergencyHelperStop()
-      return false
-    }
-    return current.active && !current.physicalTouchPreempted && current.failure.isBlank()
+    } ?: TicketPanelDarkVerification.VERIFIER_UNAVAILABLE
   }
 
   fun markMutationMayHaveDispatched() {
@@ -331,9 +393,8 @@ internal class TicketActionPanelDarkLease(
       remainingMillis -= stepMillis
     }
     if (!beforeMutationAllowed()) return false
-    return when (verifyHelperReadyAndZero()) {
+    return when (verifyHelperReadyAndZero(recordFreshZero = true)) {
       TicketPanelDarkVerification.PROVEN -> {
-        updateState { it.copy(lastZeroConfirmedAtUptimeMillis = uptimeClock()) }
         beforeMutationAllowed()
       }
       TicketPanelDarkVerification.HELPER_UNREADY -> {
@@ -424,9 +485,9 @@ internal class TicketActionPanelDarkLease(
     verifyJob = scope.launch {
       while (true) {
         delay(PANEL_DARK_VERIFY_INTERVAL_MILLIS)
-        when (verifyHelperReadyAndZero()) {
+        when (verifyHelperReadyAndZero(recordFreshZero = true)) {
           TicketPanelDarkVerification.PROVEN -> {
-            updateState { it.copy(lastZeroConfirmedAtUptimeMillis = uptimeClock()) }
+            // The exact proof timestamp is recorded before the serialized verifier is released.
           }
           TicketPanelDarkVerification.HELPER_UNREADY -> {
             failForPanelVerification(
@@ -563,7 +624,15 @@ internal class TicketActionPanelDarkLease(
       (!removeLaunchMarker || "launch_marker_removed=1" in outputLines)
   }
 
-  private suspend fun verifyHelperReadyAndZero(): TicketPanelDarkVerification {
+  private suspend fun verifyHelperReadyAndZero(
+    recordFreshZero: Boolean = false
+  ): TicketPanelDarkVerification = verificationMutex.withLock {
+    verifyHelperReadyAndZeroLocked(recordFreshZero)
+  }
+
+  private suspend fun verifyHelperReadyAndZeroLocked(
+    recordFreshZero: Boolean
+  ): TicketPanelDarkVerification {
     val result = verifyRootExecutor.runScript(
       panelDarkVerifyScript(helperToken),
       PANEL_DARK_VERIFY_TIMEOUT_MILLIS.milliseconds
@@ -586,6 +655,13 @@ internal class TicketActionPanelDarkLease(
     }.singleOrNull()?.toIntOrNull()?.takeIf { it in 0..255 }
     updateState {
       it.copy(
+        lastZeroConfirmedAtUptimeMillis = if (
+          recordFreshZero && verification == TicketPanelDarkVerification.PROVEN
+        ) {
+          uptimeClock()
+        } else {
+          it.lastZeroConfirmedAtUptimeMillis
+        },
         lastVerifierClassification = verification.healthToken,
         lastVerifierExitCode = result.exitCode,
         lastVerifierDurationMillis = result.durationMs.coerceAtLeast(0L),
@@ -615,6 +691,8 @@ internal class TicketActionPanelDarkLease(
       (PANEL_DARK_ACQUIRE_TIMEOUT_MILLIS / PANEL_DARK_ACQUIRE_POLL_MILLIS).toInt() + 1
     internal const val PANEL_DARK_VERIFY_TIMEOUT_MILLIS = 1_000L
     internal const val PANEL_DARK_MAX_ZERO_CONFIRMATION_AGE_MILLIS = 2_000L
+    internal const val PANEL_DARK_MUTATION_REFRESH_TIMEOUT_MILLIS =
+      (PANEL_DARK_VERIFY_TIMEOUT_MILLIS * 2L) + PANEL_DARK_VERIFY_INTERVAL_MILLIS
     internal const val PANEL_DARK_MAX_HOLD_MILLIS = 90_000L
     internal const val PANEL_DARK_LAUNCH_TIMEOUT_MILLIS = 2_000L
     internal const val PANEL_DARK_STOP_TIMEOUT_MILLIS = 2_000L

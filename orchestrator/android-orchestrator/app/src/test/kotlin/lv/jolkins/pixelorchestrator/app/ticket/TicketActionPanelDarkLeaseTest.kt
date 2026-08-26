@@ -434,6 +434,11 @@ class TicketActionPanelDarkLeaseTest {
       TicketActionPanelDarkLease.PANEL_DARK_HELPER_JOIN_TIMEOUT_MILLIS >
         TicketActionPanelDarkLease.PANEL_DARK_LAUNCH_TIMEOUT_MILLIS
     )
+    assertEquals(
+      (TicketActionPanelDarkLease.PANEL_DARK_VERIFY_TIMEOUT_MILLIS * 2L) +
+        TicketActionPanelDarkLease.PANEL_DARK_VERIFY_INTERVAL_MILLIS,
+      TicketActionPanelDarkLease.PANEL_DARK_MUTATION_REFRESH_TIMEOUT_MILLIS
+    )
     val holdLoop = helper.substringAfter("while true; do").substringBefore("done\n      '")
     assertTrue(holdLoop.contains("read -r -t0.005 -u9 helper_wait_tick"))
     assertFalse(holdLoop.contains("usleep"))
@@ -953,14 +958,15 @@ class TicketActionPanelDarkLeaseTest {
   }
 
   @Test
-  fun aStaleZeroProofBlocksTheNextMutationEvenBeforeTheMonitorRuns() = runTest {
+  fun aStaleZeroProofRequiresFreshExactVerificationAtTheMutationBoundary() = runTest {
     val helper = SuccessfulLaunchRootExecutor()
+    val verifier = ZeroRootExecutor()
     var now = 40_000L
     val lease = TicketActionPanelDarkLease(
       actionId = "action-stale-mutation",
       scope = backgroundScope,
       clampRootExecutor = helper,
-      verifyRootExecutor = ZeroRootExecutor(),
+      verifyRootExecutor = verifier,
       physicalTouchState = { readyNoTouch(now) },
       onSnapshotChanged = {},
       ownerProcessId = 4321,
@@ -969,13 +975,143 @@ class TicketActionPanelDarkLeaseTest {
     )
 
     assertTrue(lease.acquire())
+    assertEquals(2, verifier.verificationCalls)
+    now += TicketActionPanelDarkLease.PANEL_DARK_MAX_ZERO_CONFIRMATION_AGE_MILLIS + 1L
+    assertTrue(lease.beforeMutationAllowed())
+    runCurrent()
+
+    assertEquals(3, verifier.verificationCalls)
+    assertEquals(now, lease.snapshot().lastZeroConfirmedAtUptimeMillis)
+    assertEquals("", lease.snapshot().failure)
+    assertTrue(lease.snapshot().active)
+    lease.release("test_complete")
+  }
+
+  @Test
+  fun staleMutationBoundaryStillFailsClosedWhenFreshVerificationIsUnavailable() = runTest {
+    val helper = SuccessfulLaunchRootExecutor()
+    val verifier = ResultSequencedVerifyRootExecutor(
+      listOf(provenZeroResult(), provenZeroResult(), unavailableResult())
+    )
+    var now = 50_000L
+    val lease = TicketActionPanelDarkLease(
+      actionId = "action-stale-refresh-unavailable",
+      scope = backgroundScope,
+      clampRootExecutor = helper,
+      verifyRootExecutor = verifier,
+      physicalTouchState = { readyNoTouch(now) },
+      onSnapshotChanged = {},
+      ownerProcessId = 4321,
+      uptimeClock = { now },
+      helperToken = "stale-refresh-unavailable-token"
+    )
+
+    assertTrue(lease.acquire())
     now += TicketActionPanelDarkLease.PANEL_DARK_MAX_ZERO_CONFIRMATION_AGE_MILLIS + 1L
     assertFalse(lease.beforeMutationAllowed())
     runCurrent()
 
+    assertEquals(3, verifier.verificationCalls)
     assertEquals("panel_dark_verifier_unavailable", lease.snapshot().failure)
     assertEquals("panel_dark_zero_proof_stale_at_mutation_boundary", lease.snapshot().releaseReason)
-    assertTrue(helper.completed)
+    lease.release("test_complete")
+  }
+
+  @Test
+  fun staleMutationBoundaryStillFailsImmediatelyOnAFreshNonzeroReading() = runTest {
+    val helper = SuccessfulLaunchRootExecutor()
+    val verifier = ResultSequencedVerifyRootExecutor(
+      listOf(provenZeroResult(), provenZeroResult(), nonzeroPanelResult())
+    )
+    var now = 60_000L
+    val lease = TicketActionPanelDarkLease(
+      actionId = "action-stale-refresh-nonzero",
+      scope = backgroundScope,
+      clampRootExecutor = helper,
+      verifyRootExecutor = verifier,
+      physicalTouchState = { readyNoTouch(now) },
+      onSnapshotChanged = {},
+      ownerProcessId = 4321,
+      uptimeClock = { now },
+      helperToken = "stale-refresh-nonzero-token"
+    )
+
+    assertTrue(lease.acquire())
+    now += TicketActionPanelDarkLease.PANEL_DARK_MAX_ZERO_CONFIRMATION_AGE_MILLIS + 1L
+    assertFalse(lease.beforeMutationAllowed())
+    runCurrent()
+
+    assertEquals(3, verifier.verificationCalls)
+    assertEquals("panel_dark_zero_lost", lease.snapshot().failure)
+    assertEquals("panel_dark_zero_lost", lease.snapshot().releaseReason)
+    lease.release("test_complete")
+  }
+
+  @Test
+  fun staleMutationBoundaryStillFailsImmediatelyWhenTheExactHelperIsUnready() = runTest {
+    val helper = SuccessfulLaunchRootExecutor()
+    val verifier = ResultSequencedVerifyRootExecutor(
+      listOf(provenZeroResult(), provenZeroResult(), helperUnreadyResult())
+    )
+    var now = 65_000L
+    val lease = TicketActionPanelDarkLease(
+      actionId = "action-stale-refresh-helper-unready",
+      scope = backgroundScope,
+      clampRootExecutor = helper,
+      verifyRootExecutor = verifier,
+      physicalTouchState = { readyNoTouch(now) },
+      onSnapshotChanged = {},
+      ownerProcessId = 4321,
+      uptimeClock = { now },
+      helperToken = "stale-refresh-helper-unready-token"
+    )
+
+    assertTrue(lease.acquire())
+    now += TicketActionPanelDarkLease.PANEL_DARK_MAX_ZERO_CONFIRMATION_AGE_MILLIS + 1L
+    assertFalse(lease.beforeMutationAllowed())
+    runCurrent()
+
+    assertEquals(3, verifier.verificationCalls)
+    assertEquals("panel_dark_helper_identity_lost", lease.snapshot().failure)
+    assertEquals("panel_dark_helper_identity_lost", lease.snapshot().releaseReason)
+    lease.release("test_complete")
+  }
+
+  @Test
+  fun physicalTouchDuringAStaleBoundaryRefreshOverridesANewZeroProof() = runTest {
+    val helper = SuccessfulLaunchRootExecutor()
+    val verifier = BlockingBoundaryVerifyRootExecutor()
+    var now = 70_000L
+    var touch = readyNoTouch(now)
+    val lease = TicketActionPanelDarkLease(
+      actionId = "action-stale-refresh-touch",
+      scope = backgroundScope,
+      clampRootExecutor = helper,
+      verifyRootExecutor = verifier,
+      physicalTouchState = { touch },
+      onSnapshotChanged = {},
+      ownerProcessId = 4321,
+      uptimeClock = { now },
+      helperToken = "stale-refresh-touch-token"
+    )
+
+    assertTrue(lease.acquire())
+    now += TicketActionPanelDarkLease.PANEL_DARK_MAX_ZERO_CONFIRMATION_AGE_MILLIS + 1L
+    val allowed = async { lease.beforeMutationAllowed() }
+    runCurrent()
+    assertTrue(verifier.boundaryVerificationStarted.isCompleted)
+
+    touch = PhoneAutomationRootPhysicalTouchState(
+      available = true,
+      active = true,
+      observedAtUptimeMillis = now + 1L
+    )
+    verifier.boundaryVerificationResult.complete(provenZeroResult())
+    runCurrent()
+
+    assertFalse(allowed.await())
+    assertTrue(lease.snapshot().physicalTouchPreempted)
+    assertEquals("physical_touch_at_mutation_boundary", lease.snapshot().releaseReason)
     lease.release("test_complete")
   }
 
@@ -1132,6 +1268,7 @@ class TicketActionPanelDarkLeaseTest {
 
   private class ZeroRootExecutor : RootExecutor {
     var stopCalls = 0
+    var verificationCalls = 0
 
     override suspend fun isRootAvailable(): Boolean = true
 
@@ -1140,7 +1277,11 @@ class TicketActionPanelDarkLeaseTest {
 
     override suspend fun runScript(script: String, timeout: Duration): RootResult {
       val isStop = script.contains("echo helper_stopped=1")
-      if (isStop) stopCalls += 1
+      if (isStop) {
+        stopCalls += 1
+      } else {
+        verificationCalls += 1
+      }
       return RootResult(
         exitCode = 0,
         stdout = if (isStop) {
@@ -1338,7 +1479,8 @@ class TicketActionPanelDarkLeaseTest {
   private class ResultSequencedVerifyRootExecutor(
     private val results: List<RootResult>
   ) : RootExecutor {
-    private var verificationCalls = 0
+    var verificationCalls = 0
+      private set
 
     override suspend fun isRootAvailable(): Boolean = true
 
@@ -1356,6 +1498,34 @@ class TicketActionPanelDarkLeaseTest {
         )
       }
       return results.getOrElse(verificationCalls++) { results.last() }
+    }
+  }
+
+  private class BlockingBoundaryVerifyRootExecutor : RootExecutor {
+    var verificationCalls = 0
+      private set
+    val boundaryVerificationStarted = CompletableDeferred<Unit>()
+    val boundaryVerificationResult = CompletableDeferred<RootResult>()
+
+    override suspend fun isRootAvailable(): Boolean = true
+
+    override suspend fun run(command: String, timeout: Duration): RootResult =
+      error("run should not be called")
+
+    override suspend fun runScript(script: String, timeout: Duration): RootResult {
+      if (script.contains("echo helper_stopped=1")) {
+        return RootResult(
+          exitCode = 0,
+          stdout = "helper_stopped=1\nreadiness_removed=1\ntelemetry_removed=1\nwait_fifo_removed=1\nlaunch_marker_removed=1\n",
+          stderr = "",
+          command = "script",
+          durationMs = 0L
+        )
+      }
+      verificationCalls += 1
+      if (verificationCalls <= 2) return provenZeroResult()
+      boundaryVerificationStarted.complete(Unit)
+      return boundaryVerificationResult.await()
     }
   }
 
@@ -1380,6 +1550,14 @@ class TicketActionPanelDarkLeaseTest {
       stderr = "root command timed out",
       command = "script",
       durationMs = TicketActionPanelDarkLease.PANEL_DARK_VERIFY_TIMEOUT_MILLIS
+    )
+
+    fun helperUnreadyResult() = RootResult(
+      exitCode = 74,
+      stdout = "helper_ready=0\npanel_dark=1\n",
+      stderr = "",
+      command = "script",
+      durationMs = 1L
     )
 
     fun nonzeroPanelResult() = RootResult(

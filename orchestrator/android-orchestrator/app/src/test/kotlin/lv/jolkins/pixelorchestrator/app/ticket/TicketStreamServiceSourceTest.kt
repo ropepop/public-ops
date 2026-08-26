@@ -203,6 +203,11 @@ class TicketStreamServiceSourceTest {
     ))
     assertTrue(wrapper.contains("ticket_action_physical_touch_preempted_after_dispatch"))
     assertTrue(panelDarkLease.contains("physical_touch_at_mutation_boundary"))
+    assertTrue(panelDarkLease.contains("suspend fun beforeMutationAllowed()"))
+    assertTrue(panelDarkLease.contains("refreshStaleZeroProofAtMutationBoundary()"))
+    assertEquals(2, Regex(
+      "if \\(!physicalTouchClearAtMutationBoundary\\(\\)\\) return false"
+    ).findAll(panelDarkLease).count())
     assertTrue(panelDarkLease.contains("/proc/\${'$'}owner_pid/stat"))
     assertTrue(panelDarkLease.contains("CLEANUP_STALE_HELPERS_SCRIPT"))
     assertTrue(config.contains("val launchExitCode: Int? = null"))
@@ -266,7 +271,7 @@ class TicketStreamServiceSourceTest {
   fun everyControlCodeViviMutationIsFencedAndBecomesNonReplayableBeforeDispatch() {
     val gate = body(
       service,
-      "private fun beginControlCodePanelDarkMutation",
+      "private suspend fun beginControlCodePanelDarkMutation",
       "private fun controlCodePanelDarkMutationBlockedResult"
     )
     assertTrue(gate.indexOf("lease.beforeMutationAllowed()") <

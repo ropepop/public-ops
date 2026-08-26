@@ -13165,7 +13165,7 @@ class TicketStreamService : Service() {
    * touch and exact-zero boundary. Once this returns false, the lease remains terminally inactive,
    * so retry/recovery branches can observe but cannot dispatch another phone input.
    */
-  private fun beginControlCodePanelDarkMutation(reason: String): Boolean {
+  private suspend fun beginControlCodePanelDarkMutation(reason: String): Boolean {
     val lease = activeTicketActionPanelDarkLease ?: return true
     if (!lease.snapshot().ownerActionId.startsWith("control_code:")) return true
     if (!lease.beforeMutationAllowed()) {
