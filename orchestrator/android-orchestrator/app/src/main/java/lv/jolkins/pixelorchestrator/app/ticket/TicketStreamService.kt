@@ -14531,7 +14531,10 @@ class TicketStreamService : Service() {
     private const val CONTROL_CODE_BROWSER_MARKER_PROBE_WAIT_MILLIS = 1_800L
     private const val CONTROL_CODE_GENERATED_RESULT_MARKER_DELAY_MILLIS = 200L
     private const val CONTROL_CODE_SUBMIT_VISUAL_REQUIRED_SAMPLES = 2
-    private const val CONTROL_CODE_SUBMIT_VISUAL_MAX_SAMPLES = 4
+    // Focus/caret animation can outlive four rooted probe frames even though the field settles
+    // moments later. Extra samples are observation-only: value still needs two agreeing frames,
+    // and retyping remains gated by two freshly proved static-blank frames.
+    private const val CONTROL_CODE_SUBMIT_VISUAL_MAX_SAMPLES = 8
     private const val CONTROL_CODE_SUBMIT_VISUAL_PROBE_WAIT_MILLIS = 350L
     private const val CONTROL_CODE_SUBMIT_VISUAL_SAMPLE_GAP_MILLIS = 250L
     private const val CONTROL_CODE_VALUE_RENDER_RECHECK_SETTLE_MILLIS = 350L

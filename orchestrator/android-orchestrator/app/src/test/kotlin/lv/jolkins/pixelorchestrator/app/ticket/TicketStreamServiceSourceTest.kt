@@ -632,6 +632,22 @@ class TicketStreamServiceSourceTest {
   }
 
   @Test
+  fun controlCodeValueProofOutwaitsFocusAnimationWithoutRelaxingSubmitAuthority() {
+    val proof = body(
+      service,
+      "private suspend fun waitForEnteredControlCodeValueVisualProof",
+      "private suspend fun waitForGeneratedControlCodeResultAfterSubmit"
+    )
+
+    assertTrue(service.contains("CONTROL_CODE_SUBMIT_VISUAL_MAX_SAMPLES = 8"))
+    assertTrue(proof.contains("TicketControlCodeSubmitVisualProof()"))
+    assertTrue(proof.contains("CONTROL_CODE_SUBMIT_VISUAL_REQUIRED_SAMPLES"))
+    assertTrue(proof.contains("ControlCodeEnteredValueProof.STATIC_BLANK"))
+    assertFalse(proof.contains("executeRootControlCodeType("))
+    assertFalse(proof.contains("tapControlCodePointWithoutKeyboard("))
+  }
+
+  @Test
   fun controlCodeCleanupHandoffWaitCoversTheBoundedPhoneCleanupAndMatchesTheRequest() {
     val handoff = body(
       spacetimeWorker,
