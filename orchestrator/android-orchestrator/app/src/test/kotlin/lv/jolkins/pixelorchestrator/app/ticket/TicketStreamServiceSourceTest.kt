@@ -605,6 +605,33 @@ class TicketStreamServiceSourceTest {
   }
 
   @Test
+  fun admittedNoTransitionChildReentersTheFreshProofLaneAndCanDispatchOnlyOneStroke() {
+    val action = body(
+      service,
+      "private suspend fun runTicketVisualActionV3WithCaptureLease",
+      "private suspend fun proveCurrentTicketVisualAction"
+    )
+    val activation = body(
+      service,
+      "private suspend fun activateTicketFromVisualAction",
+      "private suspend fun reconcileTicketRegistrationAfterUncertainDispatch"
+    )
+    val freshObservation = action.indexOf("awaitStableTicketVisualActionObservation(")
+    val childScopedCheckpoint = action.indexOf(
+      "ticketActivationCheckpoint(command.id, checkpointRevision, request.attemptId)"
+    )
+    val freshCheckpoint = activation.indexOf("recordTicketActivationFreshProof(")
+    val stroke = activation.indexOf("PhoneAutomationServiceBridge.performTicketSliderFullStroke(")
+
+    assertTrue(freshObservation >= 0)
+    assertTrue(childScopedCheckpoint > freshObservation)
+    assertTrue(freshCheckpoint >= 0)
+    assertTrue(stroke > freshCheckpoint)
+    assertEquals(1, Regex("performTicketSliderFullStroke\\(").findAll(activation).count())
+    assertFalse(activation.contains("retryTicketSliderFullStroke("))
+  }
+
+  @Test
   fun controlCodeCleanupHandoffWaitCoversTheBoundedPhoneCleanupAndMatchesTheRequest() {
     val handoff = body(
       spacetimeWorker,

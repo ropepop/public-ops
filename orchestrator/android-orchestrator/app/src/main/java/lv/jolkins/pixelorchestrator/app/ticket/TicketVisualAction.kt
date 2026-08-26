@@ -294,7 +294,17 @@ internal fun parseTicketVisualActionRequest(payload: JsonObject): TicketVisualAc
   val policyRevision = payload.string("policyRevision").trim()
   val switchExpiresAt = payload.string("switchExpiresAt").trim()
   if (actionId.isBlank() || actionId.length > 128) return null
-  if (target.activatesTicket && attemptId != actionId) return null
+  if (target.activatesTicket && !ticketVisualActivationAttemptMatchesPayload(
+      actionId = actionId,
+      target = target,
+      attemptId = attemptId,
+      retryOrdinal = payload["retryOrdinal"]?.jsonPrimitive?.intOrNull ?: 0,
+      parentActionId = payload.string("parentActionId").trim(),
+      rootActionId = payload.string("rootActionId").trim(),
+      retryProofStreamEpoch = payload.string("retryProofStreamEpoch").trim(),
+      retryProofFrameSequence = payload.string("retryProofFrameSequence").trim()
+    )
+  ) return null
   if (target == TicketVisualActionTarget.REGISTER_CURRENT && expectedRevision.isBlank()) return null
   val switchesView = target in setOf(
     TicketVisualActionTarget.SHOW_RECENT_ACTIVATED,
@@ -314,6 +324,34 @@ internal fun parseTicketVisualActionRequest(payload: JsonObject): TicketVisualAc
     policyRevision = policyRevision,
     switchExpiresAt = switchExpiresAt
   )
+}
+
+/**
+ * The ordinary activation identity remains exact. The only exception is the deterministic
+ * Spacetime child admitted after a completed stroke freshly proved no visual transition. The
+ * child keeps the original admitted attempt but must carry its exact parent/root identity and a
+ * positive parent proof watermark; it receives no general prefix or arbitrary retry authority.
+ */
+internal fun ticketVisualActivationAttemptMatchesPayload(
+  actionId: String,
+  target: TicketVisualActionTarget,
+  attemptId: String,
+  retryOrdinal: Int,
+  parentActionId: String,
+  rootActionId: String,
+  retryProofStreamEpoch: String,
+  retryProofFrameSequence: String
+): Boolean {
+  if (attemptId == actionId) return true
+  fun positiveOrdinal(value: String): Boolean =
+    value.isNotBlank() && value.all(Char::isDigit) && value.any { it != '0' }
+  return target == TicketVisualActionTarget.REGISTER_CURRENT &&
+    retryOrdinal == 1 &&
+    parentActionId == attemptId &&
+    rootActionId == attemptId &&
+    actionId == "$parentActionId-retry-1" &&
+    positiveOrdinal(retryProofStreamEpoch) &&
+    positiveOrdinal(retryProofFrameSequence)
 }
 
 private fun JsonObject.string(key: String): String =
