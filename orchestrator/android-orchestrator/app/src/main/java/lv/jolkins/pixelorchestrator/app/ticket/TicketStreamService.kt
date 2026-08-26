@@ -2557,19 +2557,20 @@ class TicketStreamService : Service() {
       ?: return ticketVisualActionTerminal(request, false, "failed", "ticket_action_slider_unproved", observation)
     val exactRegistrationProof = if (request.target == TicketVisualActionTarget.REGISTER_CURRENT) {
       val registrationProofGate = ticketRegistrationProofForCurrentVisualAction(
-        proof = currentTicketRegistrationProof?.takeIf { it == boundRegistrationProof },
+        proof = currentTicketRegistrationProof,
         request = request,
         observation = observation,
         currentStreamEpoch = streamEpoch,
         currentFrameSequence = frameSequence
       )
-      registrationProofGate.proof ?: return ticketVisualActionTerminal(
-        request,
-        false,
-        "failed",
-        registrationProofGate.failureReason ?: "ticket_action_interaction_revision_unproved",
-        observation
-      )
+      registrationProofGate.proof?.takeIf { it == boundRegistrationProof }
+        ?: return ticketVisualActionTerminal(
+          request,
+          false,
+          "failed",
+          registrationProofGate.failureReason ?: "ticket_action_interaction_revision_unproved",
+          observation
+        )
     } else {
       null
     }

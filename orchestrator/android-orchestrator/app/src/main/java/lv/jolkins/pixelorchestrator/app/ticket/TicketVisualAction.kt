@@ -544,6 +544,17 @@ internal data class TicketRegistrationProofGateResult(
   val failureReason: String?
 )
 
+/** Converts only the exact scheduled proof alias into the action revision that consumes it. */
+internal fun ticketRegistrationProofRevisionForRegisterCurrent(
+  proofRevision: String,
+  expectedRevision: String
+): String? = expectedRevision.takeIf {
+  it.isNotBlank() && (
+    proofRevision == it ||
+      !it.startsWith("schedule:") && proofRevision == "schedule:$it"
+  )
+}
+
 /**
  * A geometry refresh for the same exact visual-action revision must retain the already-proved
  * phone-local ticket identity. A geometry-only update must never erase the identity that
@@ -572,10 +583,10 @@ internal fun ticketVisualProvenTicketAnchor(
 }
 
 /**
- * Binds register_current to the exact proof named by the browser command. The retained proof is
- * identity only: the gesture geometry and freshness come from the new agreeing detail
- * observation, and the executor binds a new positive frame watermark before any drag. The
- * durable reducer separately rejects an expired or replaced action revision.
+ * Binds register_current to the exact proof named by the browser command or that proof's exact
+ * scheduled alias. The retained proof is identity only: the gesture geometry and freshness come
+ * from the new agreeing detail observation, and the executor binds a new positive frame watermark
+ * before any drag. The durable reducer separately rejects an expired or replaced action revision.
  */
 internal fun ticketRegistrationProofForCurrentVisualAction(
   proof: TicketRegistrationProof?,
@@ -591,11 +602,14 @@ internal fun ticketRegistrationProofForCurrentVisualAction(
   if (request.target != TicketVisualActionTarget.REGISTER_CURRENT || proof == null) {
     return genericFailure
   }
+  val normalizedRevision = ticketRegistrationProofRevisionForRegisterCurrent(
+    proof.interactionRevision,
+    request.expectedInteractionRevision
+  ) ?: return genericFailure
   val candidate = proof.takeIf {
     observation.state == TicketVisualPhoneState.UNACTIVATED_DETAIL &&
       observation.sliderBounds != null &&
       it.status == "unactivated_ready" &&
-      it.interactionRevision == request.expectedInteractionRevision &&
       it.ticketAnchor.isNotBlank() &&
       it.streamEpoch > 0L &&
       it.frameSequence > 0L &&
@@ -608,7 +622,10 @@ internal fun ticketRegistrationProofForCurrentVisualAction(
       failureReason = "ticket_action_detail_identity_conflict"
     )
   }
-  return TicketRegistrationProofGateResult(proof = candidate, failureReason = null)
+  return TicketRegistrationProofGateResult(
+    proof = candidate.copy(interactionRevision = normalizedRevision),
+    failureReason = null
+  )
 }
 
 /**

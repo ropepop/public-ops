@@ -56,6 +56,14 @@ class TicketStreamServiceSourceTest {
     assertTrue(executor.contains("interactionRevision = command.revision"))
     assertTrue(activation.contains("command.revision"))
     assertTrue(activation.contains("recordTicketActivationDispatching"))
+    val normalizedRevision = activation.indexOf(
+      "val revision = exactRegistrationProof?.interactionRevision ?: command.revision"
+    )
+    val freshProofCheckpoint = activation.indexOf(
+      "recordTicketActivationFreshProof(command.id, revision, request.attemptId)"
+    )
+    assertTrue(normalizedRevision >= 0)
+    assertTrue(freshProofCheckpoint > normalizedRevision)
     assertFalse(executor.contains("TicketViviPageEnforcer"))
     assertFalse(executor.contains("observeRootViviState"))
     assertTrue(executor.contains("observation.backBounds"))

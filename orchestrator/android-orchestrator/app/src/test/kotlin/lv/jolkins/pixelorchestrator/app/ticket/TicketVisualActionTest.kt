@@ -687,6 +687,46 @@ class TicketVisualActionTest {
     assertEquals(proof, admitted.proof)
     assertNull(admitted.failureReason)
 
+    val scheduledProof = proof.copy(interactionRevision = "schedule:revision")
+    val admittedScheduledProof = ticketRegistrationProofForCurrentVisualAction(
+      scheduledProof,
+      request,
+      currentDetail,
+      currentStreamEpoch = 7,
+      currentFrameSequence = 12
+    )
+    assertEquals(proof, admittedScheduledProof.proof)
+    assertNull(admittedScheduledProof.failureReason)
+    assertNull(
+      ticketRegistrationProofRevisionForRegisterCurrent(
+        proofRevision = "schedule:schedule:revision",
+        expectedRevision = "schedule:revision"
+      )
+    )
+
+    listOf(
+      "schedule:different",
+      "legacy:revision",
+      "schedule:schedule:revision",
+      "schedule:revision ",
+      "revision-suffix",
+      ""
+    ).forEach { rejectedRevision ->
+      val rejected = ticketRegistrationProofForCurrentVisualAction(
+        proof.copy(interactionRevision = rejectedRevision),
+        request,
+        currentDetail,
+        currentStreamEpoch = 7,
+        currentFrameSequence = 12
+      )
+      assertNull(rejectedRevision, rejected.proof)
+      assertEquals(
+        rejectedRevision,
+        "ticket_action_interaction_revision_unproved",
+        rejected.failureReason
+      )
+    }
+
     val changedIdentity = ticketRegistrationProofForCurrentVisualAction(
       proof,
       request,
