@@ -158,11 +158,11 @@ class TicketSliderGestureContractTest {
   fun activationStartsAtThumbAndReleasesAtTheMatchingUsableEnd() {
     val contract = ticketSliderGestureContract(
       TicketViviGraphicBounds(left = 100, top = 400, right = 500, bottom = 500),
-      durationMillis = 1_000L
+      durationMillis = 800L
     )
     assertEquals(137, contract.startX)
-    assertEquals(488, contract.endX)
-    assertEquals(1_000L, contract.durationMillis)
+    assertEquals(463, contract.endX)
+    assertEquals(800L, contract.durationMillis)
     assertTrue(contract.endX > contract.startX)
   }
 
@@ -171,8 +171,8 @@ class TicketSliderGestureContractTest {
     val contract = ticketSliderGestureContract(
       TicketViviGraphicBounds(left = 10, top = 20, right = 30, bottom = 80)
     )
-    assertEquals(30, contract.startX)
-    assertEquals(30, contract.endX)
+    assertEquals(32, contract.startX)
+    assertEquals(32, contract.endX)
     assertTrue(contract.durationMillis > 0L)
   }
 
@@ -201,35 +201,31 @@ class TicketSliderGestureContractTest {
     assertEquals(TicketViviGraphicBounds(left = 45, top = 1490, right = 1035, bottom = 1707), result)
     val contract = ticketSliderGestureContract(requireNotNull(result))
     assertEquals(126, contract.startX)
-    assertEquals(1008, contract.endX)
+    assertEquals(954, contract.endX)
     assertEquals(1598, (result.top + result.bottom) / 2)
   }
 
   @Test
-  fun liveProvenSliderBandReleasesPastFinalThumbCentreInsideProvedBounds() {
-    val bounds = TicketViviGraphicBounds(left = 43, top = 1548, right = 993, bottom = 1660)
+  fun liveProvenSliderBandReachesBothThumbCentresSymmetrically() {
+    val bounds = TicketViviGraphicBounds(left = 4, top = 1496, right = 1032, bottom = 1712)
 
     val contract = ticketSliderGestureContract(bounds)
 
     assertEquals(85, contract.startX)
-    assertEquals(979, contract.endX)
-    assertEquals(1_000L, contract.durationMillis)
-    assertEquals(42, contract.startX - bounds.left)
-    assertEquals(14, bounds.right - contract.endX)
-    assertTrue(contract.startX in bounds.left..bounds.right)
-    assertTrue(contract.endX in (contract.startX + 1)..bounds.right)
-    assertTrue(contract.endX - contract.startX >= bounds.width * 9 / 10)
+    assertEquals(951, contract.endX)
+    assertEquals(800L, contract.durationMillis)
+    assertEquals(contract.startX - bounds.left, bounds.right - contract.endX)
   }
 
   @Test
-  fun oddHeightUsesDeterministicScaleAwareCompletionInset() {
+  fun oddHeightUsesDeterministicIntegerInsetAndKeepsSymmetricTravel() {
     val bounds = TicketViviGraphicBounds(left = 20, top = 100, right = 520, bottom = 201)
 
     val contract = ticketSliderGestureContract(bounds)
 
     assertEquals(57, contract.startX)
-    assertEquals(508, contract.endX)
-    assertEquals(12, bounds.right - contract.endX)
+    assertEquals(483, contract.endX)
+    assertEquals(contract.startX - bounds.left, bounds.right - contract.endX)
   }
 
   @Test

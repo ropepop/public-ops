@@ -556,28 +556,49 @@ class PhoneAutomationAccessibilityService : AccessibilityService(), PhoneAutomat
       if (ticketSliderStroke != null) {
         return@withContext TicketSliderGestureDispatchResult.REJECTED
       }
-      val width = resources.displayMetrics.widthPixels.coerceAtLeast(1)
-      val height = resources.displayMetrics.heightPixels.coerceAtLeast(1)
-      val start = startX.coerceIn(0, width - 1) to startY.coerceIn(0, height - 1)
-      val end = endX.coerceIn(0, width - 1) to endY.coerceIn(0, height - 1)
-      val fullStrokeDurationMillis = durationMillis.coerceIn(700L, 1_100L)
-      val path = Path().apply {
-        moveTo(start.first.toFloat(), start.second.toFloat())
-        lineTo(end.first.toFloat(), end.second.toFloat())
+      // Android exposes the full-display brightness shield as the top accessibility window and
+      // reports its region as covering the whole display even though the WindowManager window is
+      // marked NOT_TOUCHABLE.  dispatchGesture() can consequently complete against that window
+      // without ViVi receiving the Flutter drag.  The action-scoped root helper and the separate
+      // one-pixel application shield remain at zero, so remove only this input-obscuring window for
+      // the one stroke and restore it before returning to visual reconciliation.
+      val restorePanelSleepBrightnessShield = panelSleepBrightnessShieldView != null
+      if (restorePanelSleepBrightnessShield && !hidePanelSleepBrightnessShield()) {
+        Log.i(
+          TICKET_SLIDER_DIAGNOSTIC_TAG,
+          "full_stroke_input_target result=brightness_shield_hide_failed"
+        )
+        return@withContext TicketSliderGestureDispatchResult.REJECTED
       }
-      val stroke = GestureDescription.StrokeDescription(
-        path,
-        0L,
-        fullStrokeDurationMillis,
-        false
-      )
-      val generation = ++ticketSliderDispatchGeneration
-      ticketSliderStroke = stroke
-      Log.i(
-        TICKET_SLIDER_DIAGNOSTIC_TAG,
-        "full_stroke generation=$generation display=${width}x$height requested_start=$startX,$startY actual_start=${start.first},${start.second} requested_end=$endX,$endY actual_end=${end.first},${end.second} duration_ms=$fullStrokeDurationMillis"
-      )
+      var generation = 0L
+      var brightnessShieldRestored = true
       val result = try {
+        if (restorePanelSleepBrightnessShield) {
+          // removeViewImmediate() detaches the view synchronously; one main-loop turn lets the input
+          // window snapshot converge before MotionEventInjector chooses the gesture target.
+          delay(TICKET_SLIDER_INPUT_WINDOW_SETTLE_MILLIS)
+        }
+        val width = resources.displayMetrics.widthPixels.coerceAtLeast(1)
+        val height = resources.displayMetrics.heightPixels.coerceAtLeast(1)
+        val start = startX.coerceIn(0, width - 1) to startY.coerceIn(0, height - 1)
+        val end = endX.coerceIn(0, width - 1) to endY.coerceIn(0, height - 1)
+        val fullStrokeDurationMillis = durationMillis.coerceIn(700L, 1_100L)
+        val path = Path().apply {
+          moveTo(start.first.toFloat(), start.second.toFloat())
+          lineTo(end.first.toFloat(), end.second.toFloat())
+        }
+        val stroke = GestureDescription.StrokeDescription(
+          path,
+          0L,
+          fullStrokeDurationMillis,
+          false
+        )
+        generation = ++ticketSliderDispatchGeneration
+        ticketSliderStroke = stroke
+        Log.i(
+          TICKET_SLIDER_DIAGNOSTIC_TAG,
+          "full_stroke generation=$generation display=${width}x$height requested_start=$startX,$startY actual_start=${start.first},${start.second} requested_end=$endX,$endY actual_end=${end.first},${end.second} duration_ms=$fullStrokeDurationMillis"
+        )
         dispatchTerminalTicketSliderStroke(
           stroke = stroke,
           reason = "ticket_slider_full_stroke",
@@ -585,14 +606,24 @@ class PhoneAutomationAccessibilityService : AccessibilityService(), PhoneAutomat
           timeoutMillis = timeoutMillis
         )
       } finally {
-        if (ticketSliderDispatchGeneration == generation) {
+        if (generation > 0L && ticketSliderDispatchGeneration == generation) {
           ticketSliderStroke = null
+        }
+        if (restorePanelSleepBrightnessShield) {
+          brightnessShieldRestored = showPanelSleepBrightnessShield()
+          Log.i(
+            TICKET_SLIDER_DIAGNOSTIC_TAG,
+            "full_stroke_input_target result=${if (brightnessShieldRestored) "brightness_shield_restored" else "brightness_shield_restore_failed"}"
+          )
         }
       }
       Log.i(
         TICKET_SLIDER_DIAGNOSTIC_TAG,
         "full_stroke_result generation=$generation result=${result.name.lowercase()}"
       )
+      if (!brightnessShieldRestored) {
+        return@withContext TicketSliderGestureDispatchResult.UNKNOWN
+      }
       when (result) {
         TicketSliderTerminalDispatchResult.COMPLETED ->
           TicketSliderGestureDispatchResult.COMPLETED
@@ -1189,6 +1220,7 @@ class PhoneAutomationAccessibilityService : AccessibilityService(), PhoneAutomat
     private const val TICKET_SLIDER_DIAGNOSTIC_TAG = "PixelTicketSlider"
     private const val OVERLAY_WAKE_REFRESH_MILLIS = 250L
     private const val TICKET_SLIDER_CONTINUATION_HANDOFF_GRACE_MILLIS = 80L
+    private const val TICKET_SLIDER_INPUT_WINDOW_SETTLE_MILLIS = 32L
     private const val PANEL_SLEEP_BRIGHTNESS_SHIELD_WINDOW_ALPHA = 0.001f
     private const val PANEL_SLEEP_BRIGHTNESS_SHIELD_WINDOW_TITLE =
       "PixelPanelSleepAccessibilityBrightnessShield"

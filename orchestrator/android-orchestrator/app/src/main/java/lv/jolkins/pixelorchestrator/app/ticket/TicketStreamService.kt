@@ -2695,7 +2695,7 @@ class TicketStreamService : Service() {
       durationMillis = contract.durationMillis,
       timeoutMillis = TICKET_SLIDER_GESTURE_TIMEOUT_MILLIS
     )
-    // A root-confirmed finger can preempt while Android owns the uninterrupted 1,000 ms stroke.
+    // A root-confirmed finger can preempt while Android owns the uninterrupted 800 ms stroke.
     // Reconcile the resulting screen once; never dispatch a completion segment or another stroke.
     val postGestureLeaseReady = panelLease.beforeMutationAllowed()
     val postGestureLease = panelLease.snapshot()
