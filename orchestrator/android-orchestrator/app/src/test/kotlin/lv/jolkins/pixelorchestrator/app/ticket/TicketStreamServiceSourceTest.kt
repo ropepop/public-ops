@@ -80,6 +80,20 @@ class TicketStreamServiceSourceTest {
   }
 
   @Test
+  fun noTransitionRetryRetiresParentAsHandoffWithoutReportingPhysicalFailure() {
+    val cycle = body(
+      spacetimeWorker,
+      "private suspend fun runCycle",
+      "private fun shouldMeasureBrowserCriticalCommand"
+    )
+    assertTrue(cycle.contains("noTransitionRetryQueued = client.retryTicketActionV3AfterNoTransition"))
+    assertTrue(cycle.contains("result.ok || noTransitionRetryQueued"))
+    assertTrue(cycle.contains("ticket_action_no_transition_retry_queued"))
+    assertTrue(cycle.indexOf("noTransitionRetryQueued = client.retryTicketActionV3AfterNoTransition") <
+      cycle.indexOf("result.ok || noTransitionRetryQueued"))
+  }
+
+  @Test
   fun nativeEdgeCropIsSharedByEncodingMotionVisibilityAndVisualClassification() {
     listOf(
       "TICKET_MEDIA_LEFT_CROP_SOURCE_PIXELS = 4",
@@ -534,6 +548,7 @@ class TicketStreamServiceSourceTest {
     assertTrue(reconciliation.contains("awaitStableTicketVisualActionObservation("))
     assertTrue(reconciliation.contains("allowUnknown = true"))
     assertTrue(reconciliation.contains("recordTicketActivationProven(checkpoint, activationRevision)"))
+    assertTrue(reconciliation.contains("ticketVisualActivationSuccess("))
     assertTrue(reconciliation.contains("ticketActivationCheckpointStore.recordNeedsAttention(checkpoint)"))
     assertTrue(reconciliation.contains("status = \"needs_attention\""))
     assertTrue(reconciliation.contains("reasonPrefix: String = \"ticket_action_physical_touch_preempted_after_dispatch\""))
@@ -584,6 +599,50 @@ class TicketStreamServiceSourceTest {
     assertTrue(activation.contains("ticketVisualPostGestureFailureReason("))
     assertTrue(visualAction.contains("ticket_action_gesture_completed_no_transition"))
     assertTrue(visualAction.contains("ticket_action_post_gesture_visual_unproved"))
+    assertTrue(activation.contains("val provenDetailAnchor"))
+    assertTrue(activation.contains("ticketActivationCheckpointStore.recordNoTransitionProven(dispatching)"))
+    assertTrue(activation.contains("ticket_action_no_transition_checkpoint_unproved"))
+  }
+
+  @Test
+  fun controlCodeCleanupHandoffWaitCoversTheBoundedPhoneCleanupAndMatchesTheRequest() {
+    val handoff = body(
+      spacetimeWorker,
+      "private suspend fun drainControlCodeCleanupHandoff",
+      "private suspend fun publishPhoneMessage"
+    )
+
+    assertTrue(handoff.contains("payload.string(\"requestId\") == requestId"))
+    assertTrue(handoff.contains("isControlCodeCleanupHandoffPayload(payload)"))
+    assertTrue(handoff.contains("CONTROL_CODE_CLEANUP_HANDOFF_DRAIN_MILLIS"))
+    assertTrue(spacetimeWorker.contains("CONTROL_CODE_CLEANUP_HANDOFF_DRAIN_MILLIS = 25_000L"))
+    assertFalse(spacetimeWorker.contains("CONTROL_CODE_CLEANUP_HANDOFF_DRAIN_MILLIS = 1_200L"))
+    val stateEvent = body(
+      spacetimeWorker,
+      "private suspend fun publishTicketStateEvent",
+      "private suspend fun publishControlCodeResult"
+    )
+    assertTrue(stateEvent.contains("client.completeControlCodeCleanupReady("))
+    assertTrue(stateEvent.contains("require(streamEpoch.isNotBlank() && frameSequence.isNotBlank())"))
+    assertTrue(spacetimeWorker.contains("ticketremote_complete_control_code_cleanup_ready"))
+    assertTrue(spacetimeWorker.contains("publicationMode\" to if (atomic) \"atomic\" else \"compatibility_fallback\""))
+  }
+
+  @Test
+  fun exactNoTransitionAsksSpacetimeForOneChildBeforePublishingTheParentTerminal() {
+    val retryCall = spacetimeWorker.indexOf("client.retryTicketActionV3AfterNoTransition(")
+    val terminalProjection = spacetimeWorker.indexOf(
+      "client.updateTicketActionV3TerminalProjection(config, action)",
+      retryCall
+    )
+
+    assertTrue(retryCall >= 0)
+    assertTrue(terminalProjection > retryCall)
+    assertTrue(spacetimeWorker.contains("ticketActionRetryOrdinal(command) == 0"))
+    assertTrue(spacetimeWorker.contains("interactionRevision = command.revision"))
+    assertTrue(spacetimeWorker.contains("ticketremote_retry_ticket_action_v3_after_no_transition"))
+    assertTrue(spacetimeWorker.contains("if (!noTransitionRetryQueued)"))
+    assertTrue(spacetimeWorker.contains("Older modules have no safe retry equivalent"))
   }
 
   @Test

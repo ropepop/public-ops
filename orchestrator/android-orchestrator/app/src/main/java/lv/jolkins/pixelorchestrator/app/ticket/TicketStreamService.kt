@@ -2095,6 +2095,14 @@ class TicketStreamService : Service() {
             checkpoint.activationRevision,
             checkpointRecovery = true
           )
+        TicketActivationCheckpointStage.NO_TRANSITION_PROVEN ->
+          return ticketVisualActionTerminal(
+            request,
+            false,
+            "needs_attention",
+            "ticket_action_gesture_completed_no_transition",
+            observation
+          )
         TicketActivationCheckpointStage.ACTIVATION_DISPATCHING,
         TicketActivationCheckpointStage.NEEDS_ATTENTION -> {
           checkpoint.let(ticketActivationCheckpointStore::recordNeedsAttention)
@@ -2577,6 +2585,9 @@ class TicketStreamService : Service() {
     val provenObservation = exactRegistrationProof?.let { proof ->
       observation.copy(currentAnchor = proof.ticketAnchor)
     } ?: observation
+    val provenDetailAnchor = exactRegistrationProof?.detailAnchor.orEmpty()
+      .ifBlank { preparedRegistrationProof?.detailAnchor.orEmpty() }
+      .ifBlank { observation.currentAnchor }
     val revision = exactRegistrationProof?.interactionRevision ?: command.revision
     val deviceBounds = ticketVisualProbeBoundsToDevice(slider)
     if (deviceBounds.width < 220 || deviceBounds.height < 20) {
@@ -2621,9 +2632,7 @@ class TicketStreamService : Service() {
         phoneDisplayHeight = resources.displayMetrics.heightPixels,
         provedAtUptimeMillis = SystemClock.elapsedRealtime(),
         ticketAnchor = provenObservation.currentAnchor,
-        detailAnchor = exactRegistrationProof?.detailAnchor.orEmpty()
-          .ifBlank { preparedRegistrationProof?.detailAnchor.orEmpty() }
-          .ifBlank { provenObservation.currentAnchor },
+        detailAnchor = provenDetailAnchor,
         sliderLeft = deviceBounds.left,
         sliderTop = deviceBounds.top,
         sliderRight = deviceBounds.right,
@@ -2775,11 +2784,23 @@ class TicketStreamService : Service() {
     val activated = activationObservation?.takeIf {
       it.state == TicketVisualPhoneState.ACTIVATED_DETAIL
     } ?: run {
-        ticketActivationCheckpointStore.recordNeedsAttention(dispatching)
         val reason = ticketVisualPostGestureFailureReason(
           postGestureObservation,
-          provenObservation.currentAnchor
+          provenDetailAnchor
         )
+        if (reason == "ticket_action_gesture_completed_no_transition") {
+          if (ticketActivationCheckpointStore.recordNoTransitionProven(dispatching) == null) {
+            return ticketVisualActionTerminal(
+              request,
+              false,
+              "needs_attention",
+              "ticket_action_no_transition_checkpoint_unproved",
+              postGestureObservation
+            )
+          }
+        } else {
+          ticketActivationCheckpointStore.recordNeedsAttention(dispatching)
+        }
         return ticketVisualActionTerminal(
           request,
           false,
@@ -2843,9 +2864,30 @@ class TicketStreamService : Service() {
       if (provenAnchor.isNotBlank()) {
         rememberTicketVisualActivatedAnchor(requireNotNull(reconciled))
       }
-      if (!alreadyActivationProven) {
-        recordTicketActivationProven(checkpoint, activationRevision)
+      if (!alreadyActivationProven && recordTicketActivationProven(checkpoint, activationRevision) == null) {
+        val failed = ticketVisualActionTerminal(
+          request = request,
+          ok = false,
+          status = "needs_attention",
+          reason = "ticket_action_activation_proven_checkpoint_unproved",
+          observation = reconciled
+        ).copy(
+          interactionRevision = interactionRevision,
+          activationRevision = activationRevision,
+          activationAttemptId = request.attemptId
+        )
+        persistTicketVisualTerminalSnapshot(request, failed, reconciled)
+        return failed
       }
+      val succeeded = ticketVisualActivationSuccess(
+        request = request,
+        observation = requireNotNull(reconciled),
+        interactionRevision = interactionRevision,
+        activationRevision = activationRevision,
+        updateActivatedAnchor = false
+      )
+      persistTicketVisualTerminalSnapshot(request, succeeded, reconciled)
+      return succeeded
     } else if (!alreadyActivationProven) {
       ticketActivationCheckpointStore.recordNeedsAttention(checkpoint)
     }
