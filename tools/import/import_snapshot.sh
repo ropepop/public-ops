@@ -90,7 +90,7 @@ if command -v python3 >/dev/null 2>&1 && python3 - <<'PY' >/dev/null 2>&1
 import yaml
 PY
 then
-  python3 "${REPO_ROOT}/tools/import/sync_component_registry.py" || true
+  python3 "${REPO_ROOT}/tools/import/sync_component_registry.py"
 fi
 
 echo "[import] complete"
