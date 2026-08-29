@@ -132,6 +132,7 @@ class OrchestratorFacadeCleanupTest {
 
     assertTrue(result.success)
     assertTrue(result.message.contains("Cleanup dry-run complete"))
+    assertTrue(rootExecutor.commands.any { it.contains("su -M -c") })
     val report = rootExecutor.decodeCleanupReport(result.outputPath)
     assertEquals(CleanupReportStatus.DRY_RUN.wireValue(), report.status)
     assertTrue(report.protectedPaths.isEmpty())
@@ -240,6 +241,7 @@ class OrchestratorFacadeCleanupTest {
     assertTrue(result.success)
     assertTrue(result.message.contains("limits are satisfied"))
     assertTrue(rootExecutor.commands.any { it.contains("--frequent") })
+    assertTrue(rootExecutor.commands.any { it.contains("su -M -c") })
     assertFalse(rootExecutor.commands.any { it.contains("--retired-dns") })
     assertEquals("runtime_cleanup", runtimeInstaller.lastSyncedComponent)
     val report = rootExecutor.decodeFrequentMaintenanceReport(result.outputPath)

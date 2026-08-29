@@ -45,13 +45,15 @@ internal class NightlyCleanupSupport(
       val protectedListPath = "${StackPaths.RUN}/cleanup-protected-frequent-${System.currentTimeMillis()}.txt"
       writeRootFile(protectedListPath, "\n", mode = "0600")
       try {
-        val result = rootExecutor.runScript(
+        val cleanupCommand =
           buildString {
             append(singleQuote(CLEANUP_SCRIPT_PATH))
             append(" --protected-list ")
             append(singleQuote(protectedListPath))
             append(" --frequent")
           }
+        val result = rootExecutor.runScript(
+          runInMountMaster(cleanupCommand)
         )
         val output = parseScriptOutput(result.stdout)
         val failures =
@@ -599,7 +601,7 @@ internal class NightlyCleanupSupport(
   private fun buildCleanupCommand(protectedListPath: String, dryRun: Boolean, retiredDns: Boolean): String {
     val dryRunArg = if (dryRun) " --dry-run" else ""
     val retiredDnsArg = if (retiredDns) " --retired-dns" else ""
-    return buildString {
+    val cleanupCommand = buildString {
       append(singleQuote(CLEANUP_SCRIPT_PATH))
       append(" --protected-list ")
       append(singleQuote(protectedListPath))
@@ -616,6 +618,14 @@ internal class NightlyCleanupSupport(
       append(retiredDnsArg)
       append(dryRunArg)
     }
+    return runInMountMaster(cleanupCommand)
+  }
+
+  private fun runInMountMaster(command: String): String {
+    // Android app-data isolation hides other packages even after a normal su.
+    // A second, narrow Magisk invocation exposes only the cleanup command to
+    // the global mount namespace where the root-history and Termux paths live.
+    return "su -M -c ${singleQuote(command)}"
   }
 
   private suspend fun writeCleanupReport(config: StackConfigV1, report: CleanupReport): String {
