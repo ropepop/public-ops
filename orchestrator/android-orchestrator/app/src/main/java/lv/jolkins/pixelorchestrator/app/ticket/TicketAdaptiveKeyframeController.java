@@ -35,6 +35,12 @@ final class TicketAdaptiveKeyframeController {
     if (progress.lastDeltaFrameBytes > 0) {
       lastDeltaFrameBytes = progress.lastDeltaFrameBytes;
     }
+    // A keyframe that completed after the large delta has already refreshed the
+    // prediction chain. Do not spend another adaptive request on the next input.
+    // If the drain ends in a delta, the large transition still needs a refresh.
+    if (progress.lastEncodedFrameKeyFrame) {
+      return null;
+    }
     if (progress.largestDeltaFrameBytes <= LARGE_DELTA_FRAME_BYTES) {
       return null;
     }

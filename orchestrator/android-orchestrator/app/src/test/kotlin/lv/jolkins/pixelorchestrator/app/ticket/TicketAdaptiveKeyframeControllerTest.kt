@@ -61,10 +61,21 @@ class TicketAdaptiveKeyframeControllerTest {
     val controller = TicketAdaptiveKeyframeController()
     val keyFrame = TicketEncoderDrainProgress.fromDequeuedOutput(24_000, 24_000, false, true)
 
-    controller.noteDrain(deltaProgress(31 * 1024).plus(keyFrame), 1_000L)
+    assertNull(controller.noteDrain(deltaProgress(31 * 1024).plus(keyFrame), 1_000L))
 
     assertEquals(31 * 1024, controller.lastDeltaFrameBytes())
     assertEquals(24_000, controller.lastKeyFrameBytes())
+  }
+
+  @Test
+  fun largeDeltaAfterAKeyframeStillRequestsASettledRefresh() {
+    val controller = TicketAdaptiveKeyframeController()
+    val keyFrame = TicketEncoderDrainProgress.fromDequeuedOutput(24_000, 24_000, false, true)
+
+    assertEquals(
+      "large_delta_over_30kb",
+      controller.noteDrain(keyFrame.plus(deltaProgress(31 * 1024)), 1_000L)
+    )
   }
 
   private fun deltaProgress(bytes: Int): TicketEncoderDrainProgress =
