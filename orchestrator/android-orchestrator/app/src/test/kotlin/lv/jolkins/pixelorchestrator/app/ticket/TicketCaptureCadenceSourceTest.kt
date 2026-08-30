@@ -13,6 +13,7 @@ class TicketCaptureCadenceSourceTest {
   private val helper by lazy { source("TicketRootHardwareH264CaptureMain.java") }
   private val service by lazy { source("TicketStreamService.kt") }
   private val scheduler by lazy { source("TicketCaptureCadenceScheduler.java") }
+  private val adaptiveKeyframes by lazy { source("TicketAdaptiveKeyframeController.java") }
   private val outputLiveness by lazy { source("TicketEncoderOutputLiveness.java") }
 
   @Test
@@ -48,12 +49,42 @@ class TicketCaptureCadenceSourceTest {
     assertTrue(helper.contains("sample_budget_exceeded"))
     assertTrue(helper.contains("motionSampler.isEnabled()"))
     assertTrue(helper.contains("motion_disabled="))
+    assertTrue(helper.contains("TicketAdaptiveKeyframeController"))
+    assertTrue(helper.contains("requestForCadenceTransition("))
+    assertTrue(
+      Regex("requestImmediateSyncFrame\\(syncFrameRequested, cadenceScheduler, frameWaitLock\\)")
+        .findAll(helper)
+        .count() >= 2
+    )
+    assertTrue(adaptiveKeyframes.contains("large_delta_over_30kb"))
+    assertTrue(adaptiveKeyframes.contains("MIN_REQUEST_INTERVAL_MILLIS = 2_000L"))
+    assertTrue(adaptiveKeyframes.contains("LARGE_DELTA_FRAME_BYTES = 30 * 1024"))
+    assertTrue(helper.contains("keyframe_age_ms="))
+    assertTrue(helper.contains("last_keyframe_bytes="))
+    assertTrue(helper.contains("last_delta_bytes="))
+    assertTrue(helper.contains("ENCODER_CONFIG name="))
     assertTrue(helper.contains("Math.abs(currentLuma - previousLuma) > 8"))
     assertTrue(helper.contains("TicketMotionCadenceController"))
     assertTrue(helper.contains("if (visualProbeRequest.ticketAction)"))
     assertTrue(helper.contains("visualProbeRequest.untilMillis.set(0L)"))
     assertFalse(helper.contains("for (int catchUp"))
     assertFalse(helper.contains("while (.*catch"))
+  }
+
+  @Test
+  fun adaptiveDownshiftPersistsItsSyncRequestBeforeAnySchedulerWait() {
+    val transition = helper.indexOf("adaptiveSyncReason = adaptiveKeyframes.requestForCadenceTransition(")
+    val persistedRequest = helper.indexOf(
+      "requestImmediateSyncFrame(syncFrameRequested, cadenceScheduler, frameWaitLock);",
+      transition
+    )
+    val schedulerWait = helper.indexOf("long waitMillis = cadenceScheduler.waitMillis(started);", transition)
+    val captureConsumesRequest = helper.indexOf("explicitSyncFrame = syncFrameRequested.getAndSet(false);", schedulerWait)
+
+    assertTrue(transition >= 0)
+    assertTrue(persistedRequest > transition)
+    assertTrue(schedulerWait > persistedRequest)
+    assertTrue(captureConsumesRequest > schedulerWait)
   }
 
   @Test
@@ -86,7 +117,8 @@ class TicketCaptureCadenceSourceTest {
     assertTrue(outputLiveness.contains("MAX_PROGRESS_WITHOUT_MEDIA_MILLIS"))
     assertTrue(engine.contains("line.startsWith(\"ENCODER_LIVENESS \")"))
     assertTrue(engine.contains("fields[\"state\"] == \"sync_requested\""))
-    assertTrue(engine.contains("cleanLine.startsWith(\"ENCODER_LIVENESS \") || cleanLine.startsWith(\"CONTROL_CODE_VISUAL \")"))
+    assertTrue(engine.contains("cleanLine.startsWith(\"ENCODER_LIVENESS \")"))
+    assertTrue(engine.contains("cleanLine.startsWith(\"CONTROL_CODE_VISUAL \")"))
     assertTrue(engine.contains("encoderLivenessRecoveryCount = encoderLivenessRecoveryCountSnapshot"))
     assertTrue(engine.contains("lastEncoderLivenessRecoveryAgoMillis = lastEncoderLivenessRecoveryAgoMillisSnapshot"))
     assertTrue(engine.contains("synchronized(encoderLivenessRecoveryLock)"))

@@ -73,6 +73,9 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
   @Volatile private var state = "idle"
   @Volatile private var message = "Hardware H.264 capture is idle"
   @Volatile private var encoderName: String? = "MediaCodec video/avc"
+  @Volatile private var configuredEncoderProfile = "unknown"
+  @Volatile private var configuredEncoderLevel = "unknown"
+  @Volatile private var configuredEncoderBitrateMode = "unknown"
   @Volatile private var width: Int? = null
   @Volatile private var height: Int? = null
   @Volatile private var bitrate: Int? = null
@@ -80,6 +83,12 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
   @Volatile private var frames = 0L
   @Volatile private var keyFrames = 0L
   @Volatile private var lastFrameBytes = 0
+  @Volatile private var lastKeyFrameBytes = 0
+  @Volatile private var lastDeltaFrameBytes = 0
+  @Volatile private var lastKeyFrameAtMillis = 0L
+  @Volatile private var adaptiveKeyFrameRequests = 0L
+  @Volatile private var lastAdaptiveKeyFrameReason = "none"
+  @Volatile private var lastAdaptiveKeyFrameRequestAtMillis = 0L
   @Volatile private var lastFrameAtMillis = 0L
   @Volatile private var lastStartAtMillis = 0L
   @Volatile private var lastFrameTotalDurationMillis: Long? = null
@@ -428,6 +437,9 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
       available = available,
       active = job?.isActive == true && encoderProcess?.isAlive == true,
       encoderName = encoderName,
+      configuredEncoderProfile = configuredEncoderProfile,
+      configuredEncoderLevel = configuredEncoderLevel,
+      configuredEncoderBitrateMode = configuredEncoderBitrateMode,
       captureSource = TicketScreenConfig.ROOT_HARDWARE_H264_CAPTURE_SOURCE,
       captureMethod = TicketScreenConfig.ROOT_HARDWARE_H264_CAPTURE_METHOD,
       captureHelperAvailable = captureHelperAvailable,
@@ -466,6 +478,12 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
       frames = frames,
       keyFrames = keyFrames,
       lastFrameBytes = lastFrameBytes,
+      lastKeyFrameBytes = lastKeyFrameBytes,
+      lastDeltaFrameBytes = lastDeltaFrameBytes,
+      lastKeyFrameAgoMillis = ageMillis(lastKeyFrameAtMillis, nowMillis),
+      adaptiveKeyFrameRequests = adaptiveKeyFrameRequests,
+      lastAdaptiveKeyFrameReason = lastAdaptiveKeyFrameReason,
+      lastAdaptiveKeyFrameRequestAgoMillis = ageMillis(lastAdaptiveKeyFrameRequestAtMillis, nowMillis),
       estimatedBitrate = estimatedBitrate,
       lastFrameAgoMillis = ageMillis(lastFrameAtMillis, nowMillis),
       lastStartAgoMillis = ageMillis(lastStartAtMillis, nowMillis),
@@ -726,7 +744,12 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
   ) {
     val cleanLine = sanitizeStderrLine(line)
     parseHelperDiagnostic(cleanLine, nowMillis, sourceGeneration)
-    if (cleanLine.startsWith("ENCODER_LIVENESS ") || cleanLine.startsWith("CONTROL_CODE_VISUAL ")) {
+    if (
+      cleanLine.startsWith("ENCODER_LIVENESS ") ||
+      cleanLine.startsWith("CONTROL_CODE_VISUAL ") ||
+      cleanLine.startsWith("ENCODER_CONFIG ") ||
+      cleanLine.startsWith("KEYFRAME_POLICY ")
+    ) {
       return
     }
     stderrTail = (stderrTail + "\n" + cleanLine).trim().takeLast(STDERR_TAIL_CHARS)
@@ -738,7 +761,34 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
 
   private fun parseHelperDiagnostic(line: String, nowMillis: Long, sourceGeneration: Long?) {
     when {
+      line.startsWith("ENCODER_CONFIG ") -> {
+        if (sourceGeneration != null && sourceGeneration != captureGeneration.get()) return
+        val fields = diagnosticFields(line)
+        fields["name"]?.takeIf { it.isNotBlank() }?.let { encoderName = it }
+        fields["configured_profile"]?.takeIf { it.isNotBlank() }?.let { configuredEncoderProfile = it }
+        fields["configured_level"]?.takeIf { it.isNotBlank() }?.let { configuredEncoderLevel = it }
+        fields["configured_bitrate_mode"]?.takeIf { it.isNotBlank() }?.let {
+          configuredEncoderBitrateMode = it
+        }
+      }
+      line.startsWith("KEYFRAME_POLICY ") -> {
+        if (sourceGeneration != null && sourceGeneration != captureGeneration.get()) return
+        val fields = diagnosticFields(line)
+        when (fields["state"]) {
+          "requested" -> {
+            fields["request_count"]?.toLongOrNull()?.let { adaptiveKeyFrameRequests = it }
+            fields["reason"]?.takeIf { it.isNotBlank() }?.let { lastAdaptiveKeyFrameReason = it }
+            lastAdaptiveKeyFrameRequestAtMillis = nowMillis
+            fields["delta_bytes"]?.toIntOrNull()?.let { lastDeltaFrameBytes = it }
+          }
+          "produced" -> {
+            lastKeyFrameAtMillis = nowMillis
+            fields["bytes"]?.toIntOrNull()?.let { lastKeyFrameBytes = it }
+          }
+        }
+      }
       line.startsWith("METRIC ") -> {
+        if (sourceGeneration != null && sourceGeneration != captureGeneration.get()) return
         val fields = diagnosticFields(line)
         lastCaptureDurationMillis = fields["capture_ms"]?.toLongOrNull()
         lastDrawDurationMillis = fields["draw_ms"]?.toLongOrNull()
@@ -752,6 +802,12 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
         fields["deadline_late_ms"]?.toLongOrNull()?.let { cadenceLastLatenessMillis = it }
         fields["last_skipped_ticks"]?.toLongOrNull()?.let { cadenceLastSkippedTicks = it }
         fields["visibility"]?.takeIf { it.isNotBlank() }?.let { lastVisibilityCheckResult = it }
+        fields["last_keyframe_bytes"]?.toIntOrNull()?.let { lastKeyFrameBytes = it }
+        fields["last_delta_bytes"]?.toIntOrNull()?.let { lastDeltaFrameBytes = it }
+        fields["adaptive_keyframe_requests"]?.toLongOrNull()?.let { adaptiveKeyFrameRequests = it }
+        fields["adaptive_keyframe_reason"]?.takeIf { it.isNotBlank() }?.let {
+          lastAdaptiveKeyFrameReason = it
+        }
       }
       line.startsWith("VISIBILITY ") -> {
         val fields = diagnosticFields(line)
@@ -1025,6 +1081,15 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
     frames = 0L
     keyFrames = 0L
     lastFrameBytes = 0
+    configuredEncoderProfile = "unknown"
+    configuredEncoderLevel = "unknown"
+    configuredEncoderBitrateMode = "unknown"
+    lastKeyFrameBytes = 0
+    lastDeltaFrameBytes = 0
+    lastKeyFrameAtMillis = 0L
+    adaptiveKeyFrameRequests = 0L
+    lastAdaptiveKeyFrameReason = "none"
+    lastAdaptiveKeyFrameRequestAtMillis = 0L
     lastFrameAtMillis = 0L
     lastStartAtMillis = 0L
     lastFrameTotalDurationMillis = null

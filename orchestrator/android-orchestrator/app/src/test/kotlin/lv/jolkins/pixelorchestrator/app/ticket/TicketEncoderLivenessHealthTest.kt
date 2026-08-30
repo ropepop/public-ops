@@ -17,6 +17,69 @@ import kotlin.time.Duration
 
 class TicketEncoderLivenessHealthTest {
   @Test
+  fun helperDiagnosticsExposeBoundedEncoderAndAdaptiveKeyframeHealth() {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+    try {
+      val engine = TicketRootHardwareH264CaptureEngine(
+        scope = scope,
+        rootExecutor = UnusedRootExecutor,
+        onFrame = {},
+        onStateChanged = {}
+      )
+
+      engine.ingestStderrLine(
+        "ENCODER_CONFIG name=c2.google.avc.encoder configured_profile=baseline configured_level=4 " +
+          "configured_bitrate_mode=cbr bitrate=1200000 configured_fps=10 keyframe_interval_ms=1000",
+        nowMillis = 1_000L
+      )
+      engine.ingestStderrLine(
+        "KEYFRAME_POLICY state=requested reason=large_delta_over_30kb delta_bytes=32768 request_count=1",
+        nowMillis = 1_100L
+      )
+      engine.ingestStderrLine(
+        "KEYFRAME_POLICY state=produced bytes=24576 keyframe_age_ms=0",
+        nowMillis = 1_200L
+      )
+      val health = engine.snapshot(nowMillis = 1_450L)
+
+      assertEquals("c2.google.avc.encoder", health.encoderName)
+      assertEquals("baseline", health.configuredEncoderProfile)
+      assertEquals("4", health.configuredEncoderLevel)
+      assertEquals("cbr", health.configuredEncoderBitrateMode)
+      assertEquals(32_768, health.lastDeltaFrameBytes)
+      assertEquals(24_576, health.lastKeyFrameBytes)
+      assertEquals(250L, health.lastKeyFrameAgoMillis)
+      assertEquals(1L, health.adaptiveKeyFrameRequests)
+      assertEquals("large_delta_over_30kb", health.lastAdaptiveKeyFrameReason)
+      assertEquals(350L, health.lastAdaptiveKeyFrameRequestAgoMillis)
+      assertFalse(health.stderrTail.contains("ENCODER_CONFIG"))
+      assertFalse(health.stderrTail.contains("KEYFRAME_POLICY"))
+
+      val staleGeneration = engine.advanceCaptureGeneration()
+      engine.advanceCaptureGeneration()
+      engine.ingestStderrLine(
+        "KEYFRAME_POLICY state=requested reason=stale_process request_count=99",
+        nowMillis = 1_500L,
+        sourceGeneration = staleGeneration
+      )
+      engine.ingestStderrLine(
+        "METRIC capture_ms=1 last_keyframe_bytes=99999 last_delta_bytes=88888 " +
+          "adaptive_keyframe_requests=77 adaptive_keyframe_reason=stale_metric",
+        nowMillis = 1_525L,
+        sourceGeneration = staleGeneration
+      )
+      val afterStaleDiagnostics = engine.snapshot(nowMillis = 1_550L)
+      assertEquals(1L, afterStaleDiagnostics.adaptiveKeyFrameRequests)
+      assertEquals("large_delta_over_30kb", afterStaleDiagnostics.lastAdaptiveKeyFrameReason)
+      assertEquals(24_576, afterStaleDiagnostics.lastKeyFrameBytes)
+      assertEquals(32_768, afterStaleDiagnostics.lastDeltaFrameBytes)
+      assertNull(afterStaleDiagnostics.lastCaptureDurationMillis)
+    } finally {
+      scope.cancel()
+    }
+  }
+
+  @Test
   fun helperStderrIngestionConsumesLivenessDetailAndUpdatesBoundedHealth() {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
     try {

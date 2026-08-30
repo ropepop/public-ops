@@ -129,6 +129,7 @@ public final class TicketRootHardwareH264CaptureMain {
       SystemClock.elapsedRealtime()
     );
     TicketEncoderOutputLiveness outputLiveness = new TicketEncoderOutputLiveness();
+    TicketAdaptiveKeyframeController adaptiveKeyframes = new TicketAdaptiveKeyframeController();
     Thread commandThread = null;
     MotionSampler motionSampler = new MotionSampler();
     try {
@@ -153,6 +154,14 @@ public final class TicketRootHardwareH264CaptureMain {
       encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
       inputSurface = encoder.createInputSurface();
       encoder.start();
+      System.err.println(
+        "ENCODER_CONFIG name=" + safeDiagnosticValue(encoder.getName()) +
+          " configured_profile=baseline configured_level=4 configured_bitrate_mode=" +
+          (supportsCbrBitrateMode(encoder) ? "cbr" : "encoder_default") +
+          " bitrate=" + bitrate +
+          " configured_fps=" + encoderFps +
+          " keyframe_interval_ms=" + keyframeMillis
+      );
       commandThread = startCommandReader(
         syncFrameRequested,
         controlCodeVisualProbeRequest,
@@ -211,10 +220,29 @@ public final class TicketRootHardwareH264CaptureMain {
         if (!TicketCaptureCadenceScheduler.isSupportedFps(currentTargetFps)) {
           currentTargetFps = TicketCaptureCadenceScheduler.STATIC_FPS;
         }
-        boolean cadenceTransitionCapture = scheduledTargetFps != currentTargetFps;
+        int previousTargetFps = scheduledTargetFps;
+        boolean cadenceTransitionCapture = previousTargetFps != currentTargetFps;
+        String adaptiveSyncReason = null;
         if (cadenceTransitionCapture) {
           cadenceScheduler.setTargetFps(currentTargetFps, started);
           scheduledTargetFps = currentTargetFps;
+          adaptiveSyncReason = adaptiveKeyframes.requestForCadenceTransition(
+            previousTargetFps,
+            currentTargetFps,
+            started
+          );
+          if (adaptiveSyncReason != null) {
+            // Keep the request pending across the cadence scheduler's wait. A downshift can
+            // move the next capture into the future; a loop-local reason would otherwise be
+            // lost before an input frame reaches MediaCodec.
+            requestImmediateSyncFrame(syncFrameRequested, cadenceScheduler, frameWaitLock);
+            System.err.println(
+              "KEYFRAME_POLICY state=requested reason=" + adaptiveSyncReason +
+                " fps_from=" + previousTargetFps +
+                " fps_to=" + currentTargetFps +
+                " request_count=" + adaptiveKeyframes.adaptiveRequestCount()
+            );
+          }
         }
         long waitMillis = cadenceScheduler.waitMillis(started);
         if (waitMillis > 0L) {
@@ -403,6 +431,24 @@ public final class TicketRootHardwareH264CaptureMain {
               );
             }
           }
+          String drainAdaptiveSyncReason = adaptiveKeyframes.noteDrain(
+            drainProgress,
+            SystemClock.elapsedRealtime()
+          );
+          if (drainProgress.keyFrameOutputs > 0) {
+            System.err.println(
+              "KEYFRAME_POLICY state=produced bytes=" + drainProgress.lastKeyFrameBytes +
+                " keyframe_age_ms=0"
+            );
+          }
+          if (drainAdaptiveSyncReason != null) {
+            requestImmediateSyncFrame(syncFrameRequested, cadenceScheduler, frameWaitLock);
+            System.err.println(
+              "KEYFRAME_POLICY state=requested reason=" + drainAdaptiveSyncReason +
+                " delta_bytes=" + drainProgress.largestDeltaFrameBytes +
+                " request_count=" + adaptiveKeyframes.adaptiveRequestCount()
+            );
+          }
           boolean steadyEncoderDrain = sent >= Math.max(3, startupFrames);
           boolean scheduledCadenceDrain =
             !cadenceTransitionCapture && !cadenceDecision.immediate && !explicitSyncFrame;
@@ -451,6 +497,11 @@ public final class TicketRootHardwareH264CaptureMain {
               " startup_fps=" + startupFps +
               " control_code_request_fps=" + controlCodeRequestFps +
               " startup_frames=" + startupFrames +
+              " keyframe_age_ms=" + adaptiveKeyframes.keyFrameAgeMillis(started) +
+              " last_keyframe_bytes=" + adaptiveKeyframes.lastKeyFrameBytes() +
+              " last_delta_bytes=" + adaptiveKeyframes.lastDeltaFrameBytes() +
+              " adaptive_keyframe_requests=" + adaptiveKeyframes.adaptiveRequestCount() +
+              " adaptive_keyframe_reason=" + adaptiveKeyframes.lastAdaptiveRequestReason() +
               " visibility=" + (visible ? "visible" : "blocked") +
               " motion_sample_ms=" + motionSampler.lastSampleDurationMillis() +
               " motion_slow_samples=" + motionSampler.slowSampleCount() +

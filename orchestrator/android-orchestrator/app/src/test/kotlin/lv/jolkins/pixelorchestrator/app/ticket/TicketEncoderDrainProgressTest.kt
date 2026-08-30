@@ -48,5 +48,35 @@ class TicketEncoderDrainProgressTest {
 
     assertTrue(combined.madeCodecProgress)
     assertEquals(1, combined.encodedFrameOutputs)
+    assertEquals(128, combined.lastEncodedFrameBytes)
+    assertFalse(combined.lastEncodedFrameKeyFrame)
+    assertEquals(128, combined.largestDeltaFrameBytes)
+    assertEquals(128, combined.lastDeltaFrameBytes)
+  }
+
+  @Test
+  fun completedFrameMetadataTracksTheLastFrameAndLargestDelta() {
+    val largeDelta = TicketEncoderDrainProgress.fromDequeuedOutput(40_000, 40_000, false, false)
+    val keyFrame = TicketEncoderDrainProgress.fromDequeuedOutput(20_000, 20_000, false, true)
+    val combined = largeDelta.plus(keyFrame)
+
+    assertEquals(2, combined.encodedFrameOutputs)
+    assertEquals(20_000, combined.lastEncodedFrameBytes)
+    assertTrue(combined.lastEncodedFrameKeyFrame)
+    assertEquals(40_000, combined.largestDeltaFrameBytes)
+    assertEquals(40_000, combined.lastDeltaFrameBytes)
+    assertEquals(1, combined.keyFrameOutputs)
+    assertEquals(20_000, combined.lastKeyFrameBytes)
+  }
+
+  @Test
+  fun completedFrameMetadataKeepsTheLastDeltaAcrossMixedDrainOrder() {
+    val firstDelta = TicketEncoderDrainProgress.fromDequeuedOutput(40_000, 40_000, false, false)
+    val keyFrame = TicketEncoderDrainProgress.fromDequeuedOutput(20_000, 20_000, false, true)
+    val lastDelta = TicketEncoderDrainProgress.fromDequeuedOutput(8_000, 8_000, false, false)
+
+    assertEquals(40_000, firstDelta.plus(keyFrame).lastDeltaFrameBytes)
+    assertEquals(8_000, keyFrame.plus(lastDelta).lastDeltaFrameBytes)
+    assertEquals(8_000, firstDelta.plus(keyFrame).plus(lastDelta).lastDeltaFrameBytes)
   }
 }
