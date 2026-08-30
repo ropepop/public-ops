@@ -94,7 +94,7 @@ class TicketStreamServiceSourceTest {
   }
 
   @Test
-  fun nativeEdgeCropIsSharedByEncodingMotionVisibilityAndVisualClassification() {
+  fun nativeEdgeCropIsSharedByEncodingVisibilityAndVisualClassification() {
     listOf(
       "TICKET_MEDIA_LEFT_CROP_SOURCE_PIXELS = 4",
       "TICKET_MEDIA_RIGHT_CROP_SOURCE_PIXELS = 3",
@@ -107,7 +107,7 @@ class TicketStreamServiceSourceTest {
       "--crop-bottom-source"
     ).forEach { assertTrue(h264Engine.contains(it)) }
     assertTrue(h264Main.contains("Rect sourceCrop = sourceCropRect("))
-    assertTrue(h264Main.contains("MotionSample sample = motionSampler.sample(source.bitmap, sourceCrop)"))
+    assertFalse(h264Main.contains("motionSampler"))
     assertTrue(h264Main.contains("visible = frameLooksVisible(source.bitmap, sourceCrop)"))
     assertTrue(h264Main.contains("classifyControlCodeVisualState(\n              source.bitmap,\n              sourceCrop,"))
     assertTrue(h264Main.contains("drawBitmap(inputSurface, source.bitmap, sourceCrop, destination, paint)"))
@@ -1713,7 +1713,7 @@ class TicketStreamServiceSourceTest {
       "private suspend fun observeTicketDetailForWakeWithRoot"
     )
     val envelope = body(service, "private fun broadcastFrame", "private fun sendVideoFrame")
-    val initialDeltaGuard = receive.indexOf("if (!frame.keyFrame && latestKeyFrame == null)")
+    val initialDeltaGuard = receive.indexOf("if (!frame.keyFrame)")
     val initialDeltaReturn = receive.indexOf("return", initialDeltaGuard)
     val acceptedBroadcast = receive.indexOf("broadcastFrame(")
 
@@ -1876,14 +1876,15 @@ class TicketStreamServiceSourceTest {
   }
 
   @Test
-  fun relayCadenceDemandUsesOnlySupportedTiersAndKeepsTheCodecAlive() {
+  fun relayCadenceDemandIsAcceptedAsFixedOneFpsCompatibilityWithoutRestart() {
     val commands = body(service, "internal suspend fun handleTicketSpacetimeCommand", "internal suspend fun handleTicketSpacetimeDesiredActive")
     val cadence = commands.substringAfter("\"stream_cadence\" ->").substringBefore("\"recover_stream\" ->")
     assertTrue(cadence.contains("payload?.stringValue(\"demand\")"))
     assertTrue(cadence.contains("payload?.longValue(\"maxFps\")"))
-    assertTrue(cadence.contains("TicketCaptureCadenceScheduler.isSupportedFps(targetFps)"))
+    assertTrue(cadence.contains("TicketCaptureCadenceScheduler.isLegacyCommandFps(targetFps)"))
+    assertTrue(cadence.contains("\"keyframe_only\" -> TicketScreenConfig.ROOT_HARDWARE_H264_STEADY_FPS"))
     assertTrue(cadence.contains("rootHardwareH264CaptureEngine.requestCadence("))
-    assertTrue(cadence.contains("keyframe_only"))
+    assertTrue(cadence.contains("stream_cadence_accepted_fixed_1fps"))
     assertFalse(cadence.contains("rootHardwareH264CaptureEngine.restart"))
     assertFalse(cadence.contains("rootHardwareH264CaptureEngine.stop"))
   }
@@ -2283,30 +2284,31 @@ class TicketStreamServiceSourceTest {
   }
 
   @Test
-  fun streamRunsOneFpsIdleAndTenFpsDuringControlDispatch() {
+  fun streamRunsOneFpsAllIntraDuringIdleAndControlDispatch() {
     assertTrue(config.contains("const val ROOT_HARDWARE_H264_STEADY_FPS = 1"))
-    assertTrue(config.contains("const val ROOT_HARDWARE_H264_CONTROL_CODE_REQUEST_FPS = ROOT_HARDWARE_H264_ACTIVE_FPS"))
-    assertTrue(h264Engine.contains("controlCodeRequestFpsTarget = TicketScreenConfig.ROOT_HARDWARE_H264_CONTROL_CODE_REQUEST_FPS"))
+    assertTrue(config.contains("const val ROOT_HARDWARE_H264_FRAME_DEPENDENCY_MODE = \"all_intra\""))
+    assertTrue(h264Engine.contains("controlCodeRequestFpsTarget = null"))
     assertTrue(service.contains("targetFps = TicketScreenConfig.ROOT_HARDWARE_H264_STEADY_FPS"))
+    assertTrue(service.contains("val keyframeIntervalFrames = 1"))
   }
 
   @Test
-  fun tenFpsBurstBeginsAtBrowserDispatchBeforePhoneOwnershipWait() {
+  fun oneShotRefreshBeginsAtBrowserDispatchBeforePhoneOwnershipWait() {
     val generate = body(service, "private suspend fun handleGenerateControlCode", "private suspend fun handleGenerateRigasSatiksmeMonthlyTicketQr")
-    val burst = "startControlCodeRequestBurst(\"control_code_browser_dispatch\")"
-    assertTrue(generate.contains(burst))
-    assertTrue(generate.indexOf(burst) < generate.indexOf("controlCodePhoneMutationLane.withOwnership"))
-    assertTrue(generate.contains("capture_burst_started"))
+    val refresh = "requestImmediateRefresh(\"control_code_browser_dispatch\")"
+    assertTrue(generate.contains(refresh))
+    assertTrue(generate.indexOf(refresh) < generate.indexOf("controlCodePhoneMutationLane.withOwnership"))
+    assertTrue(generate.contains("capture_refresh_requested"))
   }
 
   @Test
-  fun tenFpsBurstStopsOnBrowserAckTimeoutAndFinally() {
+  fun browserAckWaitDoesNotOwnAContinuousCaptureBurst() {
     val wait = body(service, "private suspend fun waitForControlCodeBrowserCapture", "private suspend fun ensureTicketSessionForControlCodeRequest")
     val generate = body(service, "private suspend fun handleGenerateControlCode", "private suspend fun handleGenerateRigasSatiksmeMonthlyTicketQr")
-    assertTrue(wait.contains("stopControlCodeRequestBurst(\"browser_capture_acknowledged\")"))
-    assertTrue(wait.contains("stopControlCodeRequestBurst(reason)"))
     assertTrue(wait.contains("control_code_browser_capture_ack_timeout"))
-    assertTrue(generate.contains("stopControlCodeRequestBurst(\"control_code_request_finally\")"))
+    assertFalse(wait.contains("stopControlCodeRequestBurst"))
+    assertFalse(generate.contains("startControlCodeRequestBurst"))
+    assertFalse(generate.contains("stopControlCodeRequestBurst"))
     assertTrue(service.contains("CONTROL_CODE_BROWSER_CAPTURE_ACK_TIMEOUT_MILLIS = 20_000L"))
   }
 
@@ -2595,7 +2597,7 @@ class TicketStreamServiceSourceTest {
     assertTrue(stable.contains("CONTROL_CODE_GENERATED_CLOSE_PROBE_WAIT_MILLIS"))
     assertTrue(stable.contains("minOf(CONTROL_CODE_GENERATED_CLOSE_PROBE_WAIT_MILLIS, remainingMillis)"))
     assertFalse(stable.contains("CONTROL_CODE_VISUAL_STATE_PROBE_WAIT_MILLIS"))
-    assertTrue(service.contains("CONTROL_CODE_GENERATED_CLOSE_PROBE_WAIT_MILLIS = 700L"))
+    assertTrue(service.contains("CONTROL_CODE_GENERATED_CLOSE_PROBE_WAIT_MILLIS = 1_250L"))
     assertTrue(service.contains("CONTROL_CODE_GENERATED_CLOSE_PROOF_TIMEOUT_MILLIS = 3_200L"))
     assertFalse(stable.contains("visualSignature =="))
     assertTrue(clean.contains("val proofResult = visualProbe.result"))
@@ -2605,7 +2607,7 @@ class TicketStreamServiceSourceTest {
     assertTrue(clean.contains("CONTROL_CODE_CLEAN_SURFACE_PROBE_WAIT_MILLIS"))
     assertTrue(clean.contains("minOf(CONTROL_CODE_CLEAN_SURFACE_PROBE_WAIT_MILLIS, remainingMillis)"))
     assertFalse(clean.contains("minOf(CONTROL_CODE_VISUAL_STATE_PROBE_WAIT_MILLIS, remainingMillis)"))
-    assertTrue(service.contains("CONTROL_CODE_CLEAN_SURFACE_PROBE_WAIT_MILLIS = 700L"))
+    assertTrue(service.contains("CONTROL_CODE_CLEAN_SURFACE_PROBE_WAIT_MILLIS = 1_250L"))
     assertTrue(service.contains("CONTROL_CODE_FAST_CLEANUP_VERIFY_TIMEOUT_MILLIS = 3_200L"))
     assertTrue(clean.contains("TicketControlCodeCleanupVisualProof(CONTROL_CODE_FAST_CLEANUP_RAW_VISUAL_PROOF_COUNT)"))
     assertTrue(service.contains("CONTROL_CODE_FAST_CLEANUP_RAW_VISUAL_PROOF_COUNT = 2"))
@@ -2760,7 +2762,7 @@ class TicketStreamServiceSourceTest {
 
   @Test
   fun fastCleanupProofBudgetStaysBoundedWhileAllowingMultiFrameProbeReplies() {
-    assertTrue(service.contains("CONTROL_CODE_CLEAN_SURFACE_PROBE_WAIT_MILLIS = 700L"))
+    assertTrue(service.contains("CONTROL_CODE_CLEAN_SURFACE_PROBE_WAIT_MILLIS = 1_250L"))
     assertTrue(service.contains("CONTROL_CODE_FAST_CLEANUP_VERIFY_TIMEOUT_MILLIS = 3_200L"))
     assertTrue(service.contains("CONTROL_CODE_FAST_CLEANUP_POLL_MILLIS = 75L"))
     assertTrue(service.contains("CONTROL_CODE_FAST_CLEANUP_VISUAL_SAMPLE_GAP_MILLIS = 200L"))
@@ -2960,7 +2962,10 @@ class TicketStreamServiceSourceTest {
     assertTrue(service.contains("prepareViviForRootHardwareH264FastOpen"))
     assertTrue(service.contains("requireUnactivatedRegistration = requireUnactivatedRegistration"))
     assertTrue(service.contains("ticketDetailReturnToListActionForHierarchy"))
-    assertTrue(service.contains("TICKET_DETAIL_VISUAL_PROOF_TIMEOUT_MILLIS = 2_000L"))
+    assertTrue(service.contains("TICKET_DETAIL_VISUAL_PROOF_TIMEOUT_MILLIS = 3_000L"))
+    assertTrue(service.contains("TICKET_SLIDER_PROOF_TIMEOUT_MILLIS = 3_000L"))
+    assertTrue(service.contains("CONTROL_CODE_RECENT_DETAIL_VISUAL_PROOF_TIMEOUT_MILLIS = 3_000L"))
+    assertTrue(service.contains("STREAM_STALE_ENGINE_RESTART_MILLIS = 3_000L"))
     assertFalse(service.contains("fastWakeReadyFromRecentTicketDetail(reason, wakeStartedAtMillis)"))
   }
 

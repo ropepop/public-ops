@@ -24,7 +24,6 @@ final class TicketEncoderOutputLiveness {
   private boolean recoveryArmed;
 
   boolean noteDrain(
-    int targetFps,
     boolean steadyState,
     boolean scheduledCadenceDrain,
     boolean madeCodecProgress,
@@ -47,15 +46,14 @@ final class TicketEncoderOutputLiveness {
       }
       return false;
     }
-    if (!steadyState || targetFps != TicketCaptureCadenceScheduler.STATIC_FPS) {
+    if (!steadyState) {
       if (!recoveryArmed) {
         clearCandidate();
       }
       return false;
     }
-    // Keyframe requests, cadence transitions, and other immediate captures can run several
-    // static-target drains inside one second. They are useful recovery work, not additional
-    // evidence that two scheduled 1 FPS outputs were missed.
+    // A coalesced refresh can add one drain before the newly scheduled one-second deadline.
+    // It is useful recovery work, not additional evidence that two scheduled outputs were missed.
     if (!scheduledCadenceDrain) {
       return false;
     }

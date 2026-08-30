@@ -55,9 +55,7 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
     val targetWidth: Int,
     val targetHeight: Int,
     val targetBitrate: Int,
-    val targetFps: Int,
-    val startupFps: Int,
-    val startupFrameCount: Int
+    val targetFps: Int
   )
 
   private val startupLock = Any()
@@ -98,6 +96,7 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
   @Volatile private var lastVisibilityCheckResult = "not_run"
   @Volatile private var blankFrameFailures = 0L
   @Volatile private var droppedFrames = 0L
+  @Volatile private var unexpectedDeltaFrames = 0L
   @Volatile private var restartCount = 0L
   @Volatile private var lastExitReason: String? = null
   @Volatile private var lastExitAtMillis = 0L
@@ -134,7 +133,7 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
   private val encoderLivenessRecoveryLock = Any()
   private var encoderLivenessRecoveryCount = 0L
   private var lastEncoderLivenessRecoveryAtMillis = 0L
-  /** The latest service-selected tier, replayed when a restarted helper is ready. */
+  /** The latest legacy command, replayed as a fixed-1 FPS no-op during staged rollout. */
   @Volatile private var desiredCadenceFps: Int? = null
   @Volatile private var encoderProcessCount = 0
   @Volatile private var staleCaptureProcessCount = 0
@@ -220,9 +219,7 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
     targetWidth: Int,
     targetHeight: Int,
     targetBitrate: Int,
-    targetFps: Int,
-    startupFps: Int = targetFps,
-    startupFrameCount: Int = 0
+    targetFps: Int
   ) {
     val request = HardwareH264StartRequest(
       sourceWidth = sourceWidth,
@@ -230,9 +227,7 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
       targetWidth = targetWidth,
       targetHeight = targetHeight,
       targetBitrate = targetBitrate,
-      targetFps = targetFps,
-      startupFps = startupFps.coerceAtLeast(targetFps),
-      startupFrameCount = startupFrameCount.coerceAtLeast(0)
+      targetFps = targetFps
     )
     synchronized(startupLock) {
       val previousRequest = desiredStartRequest
@@ -298,8 +293,13 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
   }
 
   fun requestKeyFrame(reason: String) {
+    requestImmediateRefresh(reason)
+  }
+
+  /** Coalesces onto the helper's next immediate all-intra capture. */
+  fun requestImmediateRefresh(reason: String): Boolean {
     pendingKeyFrameRequest.offer(reason)
-    flushPendingKeyFrameRequest("request")
+    return flushPendingKeyFrameRequest("request")
   }
 
   fun requestControlCodeVisualProbe(reason: String): Long? =
@@ -339,19 +339,13 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
   fun requestTicketCurrentVisualProbe(reason: String): Long? =
     requestControlCodeVisualProbe("ticket_current_visual_probe", reason)
 
-  fun startControlCodeRequestBurst(reason: String): Boolean =
-    writeHardwareCommand("control_code_burst_start\n", "control_code_burst_start", reason)
-
-  fun stopControlCodeRequestBurst(reason: String): Boolean =
-    writeHardwareCommand("control_code_burst_stop\n", "control_code_burst_stop", reason)
-
-  /** Change capture cadence in the running helper without restarting MediaCodec. */
+  /** Accept old 1/5/10 commands without changing the fixed 1 FPS capture rate. */
   fun requestCadence(fps: Int, reason: String = "cadence_request"): Boolean {
     val command = "${TicketScreenConfig.ROOT_HARDWARE_H264_CADENCE_COMMAND_PREFIX}$fps\n"
-    val supported = TicketCaptureCadenceScheduler.isSupportedFps(fps)
+    val supported = TicketCaptureCadenceScheduler.isLegacyCommandFps(fps)
     if (supported) {
       // A viewer can attach while the helper process is still starting. Keep the
-      // accepted tier in-process and replay it as soon as the process exists.
+      // harmless command for rolling compatibility and replay it when the process exists.
       desiredCadenceFps = fps
     }
     val accepted = supported && (writeHardwareCommand(command, "cadence", reason) || desiredCadenceFps == fps)
@@ -412,11 +406,13 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
     }
   }
 
-  private fun flushPendingKeyFrameRequest(reason: String) {
-    val pending = pendingKeyFrameRequest.take() ?: return
+  private fun flushPendingKeyFrameRequest(reason: String): Boolean {
+    val pending = pendingKeyFrameRequest.take() ?: return false
     if (!writeHardwareKeyFrameRequest("$reason:${pending.reason}")) {
       pendingKeyFrameRequest.restoreIfEmpty(pending)
+      return false
     }
+    return true
   }
 
   suspend fun cleanupStaleProcesses() {
@@ -451,13 +447,12 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
       height = height,
       bitrate = bitrate,
       fps = fps,
+      frameDependencyMode = TicketScreenConfig.ROOT_HARDWARE_H264_FRAME_DEPENDENCY_MODE,
       steadyFpsTarget = TicketScreenConfig.ROOT_HARDWARE_H264_STEADY_FPS,
-      burstFpsTarget = TicketScreenConfig.ROOT_HARDWARE_H264_STARTUP_FPS.takeIf {
-        TicketScreenConfig.ROOT_HARDWARE_H264_STARTUP_FRAMES > 0
-      },
-      controlCodeRequestFpsTarget = TicketScreenConfig.ROOT_HARDWARE_H264_CONTROL_CODE_REQUEST_FPS,
-      cadenceFpsTarget = cadenceFpsTarget,
-      cadenceTier = cadenceTier,
+      burstFpsTarget = null,
+      controlCodeRequestFpsTarget = null,
+      cadenceFpsTarget = TicketScreenConfig.ROOT_HARDWARE_H264_STEADY_FPS,
+      cadenceTier = "fixed_all_intra",
       cadenceChanges = cadenceChanges,
       cadenceDeadlineMisses = cadenceDeadlineMisses,
       cadenceSkippedTicks = cadenceSkippedTicks,
@@ -499,6 +494,7 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
       staleCaptureProcessCount = staleCaptureProcessCount,
       lastCaptureCleanupResult = lastCaptureCleanupResult,
       droppedFrames = droppedFrames,
+      unexpectedDeltaFrames = unexpectedDeltaFrames,
       restartCount = restartCount,
       lastExitReason = lastExitReason,
       lastExitAgoMillis = ageMillis(lastExitAtMillis, nowMillis),
@@ -515,17 +511,24 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
       val parser = TicketH264AnnexBParser { payload, keyFrame ->
         if (parserGeneration == captureGeneration.get()) {
           val now = SystemClock.elapsedRealtime()
+          if (!keyFrame) {
+            droppedFrames += 1L
+            unexpectedDeltaFrames += 1L
+            lastDeltaFrameBytes = payload.size
+            requestImmediateRefresh("unexpected_delta_all_intra")
+            return@TicketH264AnnexBParser
+          }
           frames += 1
           lastFrameAtMillis = now
           lastFrameBytes = payload.size
+          lastKeyFrameBytes = payload.size
+          lastKeyFrameAtMillis = now
           lastFrameTotalDurationMillis = 0L
           updateEstimatedBitrate(payload.size, now)
-          if (keyFrame) {
-            keyFrames += 1
-          }
+          keyFrames += 1
           onFrame(
             TicketRootCaptureFrame(
-              keyFrame = keyFrame,
+              keyFrame = true,
               timestampUs = SystemClock.elapsedRealtimeNanos() / 1_000L,
               payload = payload,
               width = request.targetWidth,
@@ -550,9 +553,7 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
             request.targetWidth,
             request.targetHeight,
             request.targetBitrate,
-            request.targetFps,
-            request.startupFps,
-            request.startupFrameCount
+            request.targetFps
           )
         )
           .redirectErrorStream(false)
@@ -655,7 +656,7 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
   private suspend fun probeCaptureHelper(sourceWidth: Int, sourceHeight: Int): RootResult {
     val size = TicketStreamSizing.rootHardwareH264(sourceWidth, sourceHeight)
     return rootExecutor.run(
-      "${rootEncoderCommand(sourceWidth, sourceHeight, size.width, size.height, TicketScreenConfig.ROOT_HARDWARE_H264_BITRATE, targetFps = 1, startupFps = 1, startupFrameCount = 0)} --frames 1 >/dev/null",
+      "${rootEncoderCommand(sourceWidth, sourceHeight, size.width, size.height, TicketScreenConfig.ROOT_HARDWARE_H264_BITRATE, targetFps = 1)} --frames 1 >/dev/null",
       timeout = 8.seconds
     )
   }
@@ -674,20 +675,14 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
     width: Int,
     height: Int,
     targetBitrate: Int,
-    targetFps: Int,
-    startupFps: Int = targetFps,
-    startupFrameCount: Int = 0
+    targetFps: Int
   ): String {
-    val cleanStartupFps = startupFps.coerceAtLeast(targetFps)
-    val cleanStartupFrames = startupFrameCount.coerceAtLeast(0)
     val commonArgs = "--source-width $sourceWidth --source-height $sourceHeight --width $width --height $height " +
       "--crop-left-source ${TicketScreenConfig.TICKET_MEDIA_LEFT_CROP_SOURCE_PIXELS} " +
       "--crop-top-source ${TicketScreenConfig.TICKET_MEDIA_TOP_CROP_SOURCE_PIXELS} " +
       "--crop-right-source ${TicketScreenConfig.TICKET_MEDIA_RIGHT_CROP_SOURCE_PIXELS} " +
       "--crop-bottom-source ${TicketScreenConfig.TICKET_MEDIA_BOTTOM_CROP_SOURCE_PIXELS} " +
-      "--fps $targetFps --startup-fps $cleanStartupFps --startup-frames $cleanStartupFrames " +
-      "--control-code-request-fps ${TicketScreenConfig.ROOT_HARDWARE_H264_CONTROL_CODE_REQUEST_FPS} " +
-      "--bitrate $targetBitrate --keyframe-interval-millis ${TicketScreenConfig.ROOT_HARDWARE_H264_KEYFRAME_INTERVAL_MILLIS}"
+      "--fps $targetFps --bitrate $targetBitrate"
     return rootCaptureHelperCommand(commonArgs)
   }
 
@@ -771,22 +766,6 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
           configuredEncoderBitrateMode = it
         }
       }
-      line.startsWith("KEYFRAME_POLICY ") -> {
-        if (sourceGeneration != null && sourceGeneration != captureGeneration.get()) return
-        val fields = diagnosticFields(line)
-        when (fields["state"]) {
-          "requested" -> {
-            fields["request_count"]?.toLongOrNull()?.let { adaptiveKeyFrameRequests = it }
-            fields["reason"]?.takeIf { it.isNotBlank() }?.let { lastAdaptiveKeyFrameReason = it }
-            lastAdaptiveKeyFrameRequestAtMillis = nowMillis
-            fields["delta_bytes"]?.toIntOrNull()?.let { lastDeltaFrameBytes = it }
-          }
-          "produced" -> {
-            lastKeyFrameAtMillis = nowMillis
-            fields["bytes"]?.toIntOrNull()?.let { lastKeyFrameBytes = it }
-          }
-        }
-      }
       line.startsWith("METRIC ") -> {
         if (sourceGeneration != null && sourceGeneration != captureGeneration.get()) return
         val fields = diagnosticFields(line)
@@ -802,12 +781,6 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
         fields["deadline_late_ms"]?.toLongOrNull()?.let { cadenceLastLatenessMillis = it }
         fields["last_skipped_ticks"]?.toLongOrNull()?.let { cadenceLastSkippedTicks = it }
         fields["visibility"]?.takeIf { it.isNotBlank() }?.let { lastVisibilityCheckResult = it }
-        fields["last_keyframe_bytes"]?.toIntOrNull()?.let { lastKeyFrameBytes = it }
-        fields["last_delta_bytes"]?.toIntOrNull()?.let { lastDeltaFrameBytes = it }
-        fields["adaptive_keyframe_requests"]?.toLongOrNull()?.let { adaptiveKeyFrameRequests = it }
-        fields["adaptive_keyframe_reason"]?.takeIf { it.isNotBlank() }?.let {
-          lastAdaptiveKeyFrameReason = it
-        }
       }
       line.startsWith("VISIBILITY ") -> {
         val fields = diagnosticFields(line)
@@ -886,8 +859,8 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
         fields["command"]?.takeIf { it.isNotBlank() }?.let { lastCadenceCommand = it }
         fields["accepted"]?.toBooleanStrictOrNull()?.let { lastCadenceCommandAccepted = it }
         lastCadenceCommandAtMillis = nowMillis
-        fields["fps"]?.toIntOrNull()?.let { cadenceFpsTarget = it }
-        fields["tier"]?.takeIf { it.isNotBlank() }?.let { cadenceTier = it }
+        cadenceFpsTarget = TicketScreenConfig.ROOT_HARDWARE_H264_STEADY_FPS
+        cadenceTier = "fixed_all_intra"
         fields["changes"]?.toLongOrNull()?.let { cadenceChanges = it }
         fields["deadline_misses"]?.toLongOrNull()?.let { cadenceDeadlineMisses = it }
         fields["skipped_ticks"]?.toLongOrNull()?.let { cadenceSkippedTicks = it }
@@ -1027,25 +1000,12 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
   }
 
   private fun hardwareIntervalMode(): String {
-    val request = activeStartRequest ?: desiredStartRequest ?: return ""
-    return when {
-      controlCodeBurstActive -> "control_code_request_burst"
-      request.startupFrameCount > 0 && frames < request.startupFrameCount -> "startup_burst"
-      cadenceFpsTarget != null -> "adaptive_${cadenceTier}"
-      else -> "fixed"
-    }
+    return if (activeStartRequest != null || desiredStartRequest != null) "fixed_all_intra" else ""
   }
 
   private fun hardwareFrameIntervalMillis(): Long? {
-    val request = activeStartRequest ?: desiredStartRequest
-    val currentFps = when {
-      controlCodeBurstActive -> TicketScreenConfig.ROOT_HARDWARE_H264_CONTROL_CODE_REQUEST_FPS
-      cadenceFpsTarget != null -> cadenceFpsTarget
-      request != null && request.startupFrameCount > 0 && frames < request.startupFrameCount -> request.startupFps
-      request != null -> request.targetFps
-      else -> fps
-    }?.takeIf { it > 0 } ?: return null
-    return kotlin.math.round(1000.0 / currentFps).toLong().coerceAtLeast(1L)
+    if (activeStartRequest == null && desiredStartRequest == null && fps == null) return null
+    return 1_000L
   }
 
   private fun stopProcesses() {
@@ -1099,6 +1059,7 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
     lastVisibilityCheckResult = "not_run"
     blankFrameFailures = 0L
     droppedFrames = 0L
+    unexpectedDeltaFrames = 0L
     estimatedBitrate = 0L
     bitrateWindowStartedAtMillis = 0L
     bitrateWindowBytes = 0L

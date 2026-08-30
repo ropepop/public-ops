@@ -9,42 +9,35 @@ class TicketCaptureCadenceSchedulerTest {
   @Test
   fun onlyOneCaptureIsGrantedAndExpiredTicksAreSkipped() {
     val scheduler = TicketCaptureCadenceScheduler(
-      TicketCaptureCadenceScheduler.ACTIVE_FPS,
+      TicketCaptureCadenceScheduler.STATIC_FPS,
       1_000L
     )
 
     assertEquals(0L, scheduler.waitMillis(1_000L))
     scheduler.beginCapture(1_000L)
 
-    // Work finished 250 ms later. The 1,100 and 1,200 deadlines expired, so
-    // the scheduler grants this one capture and advances to 1,300 ms.
-    val decision = scheduler.beginCapture(1_250L)
-    assertEquals(150L, decision.latenessMillis)
-    assertEquals(2L, decision.skippedTicks)
-    assertEquals(2L, scheduler.skippedTicks())
+    // Work finished 1.25 seconds later. The 2,000 deadline expired, so the
+    // scheduler grants one capture and advances to 3,000 ms without catch-up.
+    val decision = scheduler.beginCapture(2_250L)
+    assertEquals(250L, decision.latenessMillis)
+    assertEquals(1L, decision.skippedTicks)
+    assertEquals(1L, scheduler.skippedTicks())
     assertEquals(1L, scheduler.deadlineMisses())
-    assertEquals(1_300L, 1_250L + scheduler.waitMillis(1_250L))
+    assertEquals(3_000L, 2_250L + scheduler.waitMillis(2_250L))
   }
 
   @Test
-  fun cadenceChangeIsImmediateAndResetsTheAbsoluteDeadline() {
-    val scheduler = TicketCaptureCadenceScheduler(
-      TicketCaptureCadenceScheduler.STATIC_FPS,
-      5_000L
-    )
-    scheduler.beginCapture(5_000L)
-    assertEquals(1_000L, scheduler.waitMillis(5_000L))
-
-    assertTrue(scheduler.setTargetFps(TicketCaptureCadenceScheduler.MODERATE_FPS, 5_050L))
-    assertEquals(5, scheduler.targetFps())
-    assertEquals(0L, scheduler.waitMillis(5_050L))
-    assertEquals(1L, scheduler.cadenceChanges())
-    assertFalse(scheduler.setTargetFps(2, 5_050L))
-    assertEquals(5, scheduler.targetFps())
+  fun onlyOneFpsIsAConfigurableRuntimeCadence() {
+    assertTrue(TicketCaptureCadenceScheduler.isSupportedFps(1))
+    assertFalse(TicketCaptureCadenceScheduler.isSupportedFps(5))
+    assertFalse(TicketCaptureCadenceScheduler.isSupportedFps(10))
+    assertTrue(TicketCaptureCadenceScheduler.isLegacyCommandFps(5))
+    assertTrue(TicketCaptureCadenceScheduler.isLegacyCommandFps(10))
+    assertFalse(TicketCaptureCadenceScheduler.isLegacyCommandFps(2))
   }
 
   @Test
-  fun immediateCaptureRequestCoalescesAndResumesTheSelectedCadence() {
+  fun requestAfterPeriodicFrameIsImmediateThenStartsANewOneSecondPeriod() {
     val scheduler = TicketCaptureCadenceScheduler(
       TicketCaptureCadenceScheduler.STATIC_FPS,
       10_000L
@@ -57,28 +50,34 @@ class TicketCaptureCadenceSchedulerTest {
     assertTrue(scheduler.hasImmediateCapturePending())
     assertEquals(0L, scheduler.waitMillis(10_101L))
 
+    // The first request does not wait for the old 11,000 ms periodic deadline.
     assertTrue(scheduler.beginCapture(10_101L).immediate)
     assertFalse(scheduler.hasImmediateCapturePending())
     assertEquals(TicketCaptureCadenceScheduler.STATIC_FPS, scheduler.targetFps())
-    assertEquals(999L, scheduler.waitMillis(10_101L))
+    // Its presentation starts a new period ending at 11,101 ms.
+    assertEquals(1_000L, scheduler.waitMillis(10_101L))
 
-    assertTrue(scheduler.requestImmediateCapture(10_150L))
-    assertEquals(0L, scheduler.waitMillis(10_150L))
-    assertTrue(scheduler.beginCapture(10_150L).immediate)
-    assertFalse(scheduler.beginCapture(11_150L).immediate)
+    // Further requests in that period coalesce onto the refresh and add no frame.
+    assertFalse(scheduler.requestImmediateCapture(10_150L))
+    assertFalse(scheduler.hasImmediateCapturePending())
+    assertEquals(951L, scheduler.waitMillis(10_150L))
+    assertTrue(scheduler.requestImmediateCapture(11_101L))
+    assertTrue(scheduler.beginCapture(11_101L).immediate)
+    assertEquals(1_000L, scheduler.waitMillis(11_101L))
   }
 
   @Test
-  fun cadenceTransitionIsDueNowButIsNotAnExplicitImmediateCapture() {
+  fun periodicCaptureAfterImmediateStartsAtTheNewOneSecondDeadline() {
     val scheduler = TicketCaptureCadenceScheduler(
-      TicketCaptureCadenceScheduler.MODERATE_FPS,
+      TicketCaptureCadenceScheduler.STATIC_FPS,
       20_000L
     )
     assertFalse(scheduler.beginCapture(20_000L).immediate)
-
-    assertTrue(scheduler.setTargetFps(TicketCaptureCadenceScheduler.STATIC_FPS, 20_050L))
+    assertTrue(scheduler.requestImmediateCapture(20_050L))
     assertEquals(0L, scheduler.waitMillis(20_050L))
-    assertFalse(scheduler.beginCapture(20_050L).immediate)
+    assertTrue(scheduler.beginCapture(20_050L).immediate)
+    assertEquals(1_000L, scheduler.waitMillis(20_050L))
+    assertFalse(scheduler.beginCapture(21_050L).immediate)
   }
 
   @Test(expected = IllegalArgumentException::class)

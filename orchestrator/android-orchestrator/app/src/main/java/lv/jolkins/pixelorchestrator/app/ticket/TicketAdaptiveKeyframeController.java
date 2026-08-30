@@ -7,6 +7,9 @@ package lv.jolkins.pixelorchestrator.app.ticket;
  * requests. Its two-second limit applies only to the two quality-driven reasons owned here.</p>
  */
 final class TicketAdaptiveKeyframeController {
+  // Retained only so the staged rollout can delete this dormant policy separately.
+  private static final int RETIRED_MODERATE_FPS = 5;
+  private static final int RETIRED_ACTIVE_FPS = 10;
   static final int LARGE_DELTA_FRAME_BYTES = 30 * 1024;
   static final long MIN_REQUEST_INTERVAL_MILLIS = 2_000L;
 
@@ -81,9 +84,9 @@ final class TicketAdaptiveKeyframeController {
   }
 
   static boolean isSettlingDownshift(int previousFps, int currentFps) {
-    return (previousFps == TicketCaptureCadenceScheduler.ACTIVE_FPS &&
-      currentFps == TicketCaptureCadenceScheduler.MODERATE_FPS) ||
-      (previousFps == TicketCaptureCadenceScheduler.MODERATE_FPS &&
+    return (previousFps == RETIRED_ACTIVE_FPS &&
+      currentFps == RETIRED_MODERATE_FPS) ||
+      (previousFps == RETIRED_MODERATE_FPS &&
         currentFps == TicketCaptureCadenceScheduler.STATIC_FPS);
   }
 }
