@@ -1609,7 +1609,7 @@ class TicketStreamServiceSourceTest {
   }
 
   @Test
-  fun videoFanoutUsesOneBoundedOrderedPumpPerClient() {
+  fun videoFanoutUsesOneInFlightAndOneNewestPendingIndependentFramePerClient() {
     val delivery = source("ticket/TicketVideoClientDeliveryState.kt")
     val writerPump = source("ticket/TicketVideoClientWriterPump.kt")
     val registry = source("ticket/TicketVideoClientDeliveryRegistry.kt")
@@ -1618,15 +1618,14 @@ class TicketStreamServiceSourceTest {
     val effects = body(service, "private fun applyVideoDeliveryEffects", "private fun handleRootHardwareH264CaptureFrame")
     val cached = body(service, "private fun sendCachedKeyFrameOrRequest", "private fun broadcastFrame")
 
-    assertTrue(delivery.contains("private val queued = ArrayDeque<QueuedFrame>()"))
-    assertTrue(delivery.contains("queued.size < maxQueuedFrames"))
-    assertTrue(delivery.contains("queuedBytes + frame.bytes.size <= maxQueuedBytes"))
-    assertTrue(delivery.contains("nowMillis - oldest.queuedAtMillis > pendingMaxAgeMillis"))
-    assertTrue(delivery.contains("frame.sequence != lastAdmittedSequence + 1L"))
-    assertTrue(delivery.contains("lastAdmittedEpoch != frame.epoch"))
-    assertTrue(delivery.contains("frame.sequence <= lastAdmittedSequence"))
-    assertTrue(delivery.contains("requestKeyFrame = armKeyFrameRequest()"))
-    assertTrue(delivery.contains("DROP_QUEUE_OVERFLOW"))
+    assertTrue(delivery.contains("private var pendingFrame: TicketVideoDeliveryFrame? = null"))
+    assertTrue(delivery.contains("if (!frame.keyFrame)"))
+    assertTrue(delivery.contains("frame.sequence <= latestAcceptedSequence"))
+    assertTrue(delivery.contains("pendingFrame = frame"))
+    assertTrue(delivery.contains("DROP_PENDING_REPLACED"))
+    assertTrue(delivery.contains("requestImmediateRefresh = true"))
+    assertFalse(delivery.contains("ArrayDeque"))
+    assertFalse(delivery.contains("frame.sequence != lastAdmittedSequence + 1L"))
     assertTrue(sendFrame.contains("launchVideoFrameWriter(client, sendState, firstFrame, decision.writeToken)"))
     assertTrue(writer.contains("TicketVideoClientWriterPump("))
     assertTrue(writerPump.contains("while (nextFrame != null)"))
@@ -1637,12 +1636,13 @@ class TicketStreamServiceSourceTest {
     assertTrue(writerPump.contains("onWriteExpired("))
     assertTrue(writerPump.contains("currentWriteToken"))
     assertTrue(registry.contains("states[client] !== expectedState"))
-    assertTrue(effects.contains("video_client_queue_drop"))
-    assertTrue(effects.contains("video_client_sequence_gap"))
+    assertTrue(effects.contains("video_client_frame_drop"))
+    assertTrue(effects.contains("video_client_unexpected_delta"))
     assertTrue(cached.contains("cached.sequence == sourceTail.second"))
     assertTrue(cached.contains("cached.epoch == sourceTail.first"))
-    assertTrue(service.contains("VIDEO_CLIENT_PENDING_MAX_FRAMES = 12"))
-    assertTrue(service.contains("VIDEO_CLIENT_PENDING_MAX_BYTES = 5 * 1024 * 1024"))
+    assertTrue(service.contains("VIDEO_CLIENT_MAX_FRAME_BYTES = 5 * 1024 * 1024"))
+    assertFalse(service.contains("VIDEO_CLIENT_PENDING_MAX_FRAMES"))
+    assertFalse(service.contains("VIDEO_CLIENT_PENDING_MAX_AGE"))
   }
 
   @Test
@@ -1819,10 +1819,10 @@ class TicketStreamServiceSourceTest {
     val commands = body(service, "internal suspend fun handleTicketSpacetimeCommand", "internal suspend fun handleTicketSpacetimeDesiredActive")
     listOf(
       "\"start\" ->", "\"activity\" ->", "\"keyframe\" ->", "\"recover_stream\" ->",
-      "\"stream_cadence\" ->",
       "\"ticket_action_v3\" ->", "\"generate_control_code\" ->",
       "\"control_code_browser_capture\" ->", "\"control_exit\" ->"
     ).forEach { assertTrue("missing retained Spacetime command $it", commands.contains(it)) }
+    assertFalse(commands.contains("\"stream_cadence\" ->"))
     assertTrue(commands.contains("spacetime_command_unsupported"))
   }
 
@@ -1876,23 +1876,18 @@ class TicketStreamServiceSourceTest {
   }
 
   @Test
-  fun relayCadenceDemandIsAcceptedAsFixedOneFpsCompatibilityWithoutRestart() {
+  fun expiredRelayCadenceCompatibilityIsRemovedAfterTheDrain() {
     val commands = body(service, "internal suspend fun handleTicketSpacetimeCommand", "internal suspend fun handleTicketSpacetimeDesiredActive")
-    val cadence = commands.substringAfter("\"stream_cadence\" ->").substringBefore("\"recover_stream\" ->")
-    assertTrue(cadence.contains("payload?.stringValue(\"demand\")"))
-    assertTrue(cadence.contains("payload?.longValue(\"maxFps\")"))
-    assertTrue(cadence.contains("TicketCaptureCadenceScheduler.isLegacyCommandFps(targetFps)"))
-    assertTrue(cadence.contains("\"keyframe_only\" -> TicketScreenConfig.ROOT_HARDWARE_H264_STEADY_FPS"))
-    assertTrue(cadence.contains("rootHardwareH264CaptureEngine.requestCadence("))
-    assertTrue(cadence.contains("stream_cadence_accepted_fixed_1fps"))
-    assertFalse(cadence.contains("rootHardwareH264CaptureEngine.restart"))
-    assertFalse(cadence.contains("rootHardwareH264CaptureEngine.stop"))
+    assertFalse(commands.contains("\"stream_cadence\" ->"))
+    assertFalse(h264Engine.contains("requestCadence"))
+    assertFalse(h264Main.contains("cmd.startsWith(\"cadence:\")"))
+    assertFalse(h264Main.contains("isLegacyCommandFps"))
   }
 
   @Test
   fun durableKeyframeAlwaysReachesTheCoalescedEncoderRequestPath() {
     val commands = body(service, "internal suspend fun handleTicketSpacetimeCommand", "internal suspend fun handleTicketSpacetimeDesiredActive")
-    val keyframe = commands.substringAfter("\"keyframe\" ->").substringBefore("\"stream_cadence\" ->")
+    val keyframe = commands.substringAfter("\"keyframe\" ->").substringBefore("\"recover_stream\" ->")
 
     assertTrue(keyframe.contains("requestKeyFrame(reason.ifBlank { \"spacetime_keyframe\" })"))
     assertTrue(keyframe.contains("reason = \"keyframe_requested\""))
@@ -2285,10 +2280,10 @@ class TicketStreamServiceSourceTest {
 
   @Test
   fun streamRunsOneFpsAllIntraDuringIdleAndControlDispatch() {
-    assertTrue(config.contains("const val ROOT_HARDWARE_H264_STEADY_FPS = 1"))
+    assertTrue(config.contains("const val ROOT_HARDWARE_H264_FPS = 1"))
     assertTrue(config.contains("const val ROOT_HARDWARE_H264_FRAME_DEPENDENCY_MODE = \"all_intra\""))
-    assertTrue(h264Engine.contains("controlCodeRequestFpsTarget = null"))
-    assertTrue(service.contains("targetFps = TicketScreenConfig.ROOT_HARDWARE_H264_STEADY_FPS"))
+    assertTrue(h264Engine.contains("--fps ${'$'}{TicketScreenConfig.ROOT_HARDWARE_H264_FPS}"))
+    assertFalse(h264Engine.contains("targetFps"))
     assertTrue(service.contains("val keyframeIntervalFrames = 1"))
   }
 

@@ -54,8 +54,7 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
     val sourceHeight: Int,
     val targetWidth: Int,
     val targetHeight: Int,
-    val targetBitrate: Int,
-    val targetFps: Int
+    val targetBitrate: Int
   )
 
   private val startupLock = Any()
@@ -82,11 +81,7 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
   @Volatile private var keyFrames = 0L
   @Volatile private var lastFrameBytes = 0
   @Volatile private var lastKeyFrameBytes = 0
-  @Volatile private var lastDeltaFrameBytes = 0
   @Volatile private var lastKeyFrameAtMillis = 0L
-  @Volatile private var adaptiveKeyFrameRequests = 0L
-  @Volatile private var lastAdaptiveKeyFrameReason = "none"
-  @Volatile private var lastAdaptiveKeyFrameRequestAtMillis = 0L
   @Volatile private var lastFrameAtMillis = 0L
   @Volatile private var lastStartAtMillis = 0L
   @Volatile private var lastFrameTotalDurationMillis: Long? = null
@@ -117,24 +112,13 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
   @Volatile private var lastControlCodeVisualSubmitBounds: TicketControlCodeVisualBounds? = null
   @Volatile private var lastTicketActionObservation: TicketVisualActionObservation? = null
   @Volatile private var lastTicketActionDiagnostic = ""
-  @Volatile private var controlCodeBurstActive = false
-  @Volatile private var controlCodeBurstState = "idle"
-  @Volatile private var lastControlCodeBurstAtMillis = 0L
-  @Volatile private var cadenceFpsTarget: Int? = null
-  @Volatile private var cadenceTier = "static"
-  @Volatile private var cadenceChanges = 0L
   @Volatile private var cadenceDeadlineMisses = 0L
   @Volatile private var cadenceSkippedTicks = 0L
   @Volatile private var cadenceLastLatenessMillis: Long? = null
   @Volatile private var cadenceLastSkippedTicks = 0L
-  @Volatile private var lastCadenceCommand: String? = null
-  @Volatile private var lastCadenceCommandAccepted: Boolean? = null
-  @Volatile private var lastCadenceCommandAtMillis = 0L
   private val encoderLivenessRecoveryLock = Any()
   private var encoderLivenessRecoveryCount = 0L
   private var lastEncoderLivenessRecoveryAtMillis = 0L
-  /** The latest legacy command, replayed as a fixed-1 FPS no-op during staged rollout. */
-  @Volatile private var desiredCadenceFps: Int? = null
   @Volatile private var encoderProcessCount = 0
   @Volatile private var staleCaptureProcessCount = 0
   @Volatile private var lastCaptureCleanupResult = "not_run"
@@ -218,16 +202,14 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
     sourceHeight: Int,
     targetWidth: Int,
     targetHeight: Int,
-    targetBitrate: Int,
-    targetFps: Int
+    targetBitrate: Int
   ) {
     val request = HardwareH264StartRequest(
       sourceWidth = sourceWidth,
       sourceHeight = sourceHeight,
       targetWidth = targetWidth,
       targetHeight = targetHeight,
-      targetBitrate = targetBitrate,
-      targetFps = targetFps
+      targetBitrate = targetBitrate
     )
     synchronized(startupLock) {
       val previousRequest = desiredStartRequest
@@ -238,14 +220,14 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
       wanted = true
       if (job?.isActive == true) {
         if (previousRequest != null && previousRequest != request) {
-          fps = targetFps
+          fps = TicketScreenConfig.ROOT_HARDWARE_H264_FPS
           requestCaptureRestartLocked("capture_config_changed")
         } else {
           publish()
         }
         return
       }
-      fps = targetFps
+      fps = TicketScreenConfig.ROOT_HARDWARE_H264_FPS
       job = scope.launch(Dispatchers.IO) {
         runCaptureLoop()
       }
@@ -338,22 +320,6 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
 
   fun requestTicketCurrentVisualProbe(reason: String): Long? =
     requestControlCodeVisualProbe("ticket_current_visual_probe", reason)
-
-  /** Accept old 1/5/10 commands without changing the fixed 1 FPS capture rate. */
-  fun requestCadence(fps: Int, reason: String = "cadence_request"): Boolean {
-    val command = "${TicketScreenConfig.ROOT_HARDWARE_H264_CADENCE_COMMAND_PREFIX}$fps\n"
-    val supported = TicketCaptureCadenceScheduler.isLegacyCommandFps(fps)
-    if (supported) {
-      // A viewer can attach while the helper process is still starting. Keep the
-      // harmless command for rolling compatibility and replay it when the process exists.
-      desiredCadenceFps = fps
-    }
-    val accepted = supported && (writeHardwareCommand(command, "cadence", reason) || desiredCadenceFps == fps)
-    lastCadenceCommand = command.trim()
-    lastCadenceCommandAccepted = accepted
-    lastCadenceCommandAtMillis = SystemClock.elapsedRealtime()
-    return accepted
-  }
 
   private fun requestControlCodeVisualProbe(command: String, reason: String): Long? {
     val probeId = controlCodeVisualProbeSequence.incrementAndGet()
@@ -448,24 +414,12 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
       bitrate = bitrate,
       fps = fps,
       frameDependencyMode = TicketScreenConfig.ROOT_HARDWARE_H264_FRAME_DEPENDENCY_MODE,
-      steadyFpsTarget = TicketScreenConfig.ROOT_HARDWARE_H264_STEADY_FPS,
-      burstFpsTarget = null,
-      controlCodeRequestFpsTarget = null,
-      cadenceFpsTarget = TicketScreenConfig.ROOT_HARDWARE_H264_STEADY_FPS,
-      cadenceTier = "fixed_all_intra",
-      cadenceChanges = cadenceChanges,
       cadenceDeadlineMisses = cadenceDeadlineMisses,
       cadenceSkippedTicks = cadenceSkippedTicks,
       cadenceLastLatenessMillis = cadenceLastLatenessMillis,
       cadenceLastSkippedTicks = cadenceLastSkippedTicks,
-      lastCadenceCommand = lastCadenceCommand,
-      lastCadenceCommandAccepted = lastCadenceCommandAccepted,
-      lastCadenceCommandAgoMillis = ageMillis(lastCadenceCommandAtMillis, nowMillis),
       encoderLivenessRecoveryCount = encoderLivenessRecoveryCountSnapshot,
       lastEncoderLivenessRecoveryAgoMillis = lastEncoderLivenessRecoveryAgoMillisSnapshot,
-      controlCodeBurstActive = controlCodeBurstActive,
-      controlCodeBurstState = controlCodeBurstState,
-      lastControlCodeBurstAgoMillis = ageMillis(lastControlCodeBurstAtMillis, nowMillis),
       intervalMode = hardwareIntervalMode(),
       currentIntervalMillis = hardwareFrameIntervalMillis(),
       colorCorrection = TicketScreenConfig.ROOT_HARDWARE_H264_COLOR_CORRECTION,
@@ -474,11 +428,7 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
       keyFrames = keyFrames,
       lastFrameBytes = lastFrameBytes,
       lastKeyFrameBytes = lastKeyFrameBytes,
-      lastDeltaFrameBytes = lastDeltaFrameBytes,
       lastKeyFrameAgoMillis = ageMillis(lastKeyFrameAtMillis, nowMillis),
-      adaptiveKeyFrameRequests = adaptiveKeyFrameRequests,
-      lastAdaptiveKeyFrameReason = lastAdaptiveKeyFrameReason,
-      lastAdaptiveKeyFrameRequestAgoMillis = ageMillis(lastAdaptiveKeyFrameRequestAtMillis, nowMillis),
       estimatedBitrate = estimatedBitrate,
       lastFrameAgoMillis = ageMillis(lastFrameAtMillis, nowMillis),
       lastStartAgoMillis = ageMillis(lastStartAtMillis, nowMillis),
@@ -514,7 +464,6 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
           if (!keyFrame) {
             droppedFrames += 1L
             unexpectedDeltaFrames += 1L
-            lastDeltaFrameBytes = payload.size
             requestImmediateRefresh("unexpected_delta_all_intra")
             return@TicketH264AnnexBParser
           }
@@ -552,14 +501,12 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
             request.sourceHeight,
             request.targetWidth,
             request.targetHeight,
-            request.targetBitrate,
-            request.targetFps
+            request.targetBitrate
           )
         )
           .redirectErrorStream(false)
           .start()
         encoderProcess = localEncoder
-        flushDesiredCadenceCommand("encoder_started")
         flushPendingKeyFrameRequest("encoder_started")
         readStderrTail(localEncoder, parserGeneration)
         schedulePostStartProcessSanityCheck()
@@ -656,7 +603,7 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
   private suspend fun probeCaptureHelper(sourceWidth: Int, sourceHeight: Int): RootResult {
     val size = TicketStreamSizing.rootHardwareH264(sourceWidth, sourceHeight)
     return rootExecutor.run(
-      "${rootEncoderCommand(sourceWidth, sourceHeight, size.width, size.height, TicketScreenConfig.ROOT_HARDWARE_H264_BITRATE, targetFps = 1)} --frames 1 >/dev/null",
+      "${rootEncoderCommand(sourceWidth, sourceHeight, size.width, size.height, TicketScreenConfig.ROOT_HARDWARE_H264_BITRATE)} --frames 1 >/dev/null",
       timeout = 8.seconds
     )
   }
@@ -674,15 +621,14 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
     sourceHeight: Int,
     width: Int,
     height: Int,
-    targetBitrate: Int,
-    targetFps: Int
+    targetBitrate: Int
   ): String {
     val commonArgs = "--source-width $sourceWidth --source-height $sourceHeight --width $width --height $height " +
       "--crop-left-source ${TicketScreenConfig.TICKET_MEDIA_LEFT_CROP_SOURCE_PIXELS} " +
       "--crop-top-source ${TicketScreenConfig.TICKET_MEDIA_TOP_CROP_SOURCE_PIXELS} " +
       "--crop-right-source ${TicketScreenConfig.TICKET_MEDIA_RIGHT_CROP_SOURCE_PIXELS} " +
       "--crop-bottom-source ${TicketScreenConfig.TICKET_MEDIA_BOTTOM_CROP_SOURCE_PIXELS} " +
-      "--fps $targetFps --bitrate $targetBitrate"
+      "--fps ${TicketScreenConfig.ROOT_HARDWARE_H264_FPS} --bitrate $targetBitrate"
     return rootCaptureHelperCommand(commonArgs)
   }
 
@@ -742,8 +688,7 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
     if (
       cleanLine.startsWith("ENCODER_LIVENESS ") ||
       cleanLine.startsWith("CONTROL_CODE_VISUAL ") ||
-      cleanLine.startsWith("ENCODER_CONFIG ") ||
-      cleanLine.startsWith("KEYFRAME_POLICY ")
+      cleanLine.startsWith("ENCODER_CONFIG ")
     ) {
       return
     }
@@ -765,6 +710,7 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
         fields["configured_bitrate_mode"]?.takeIf { it.isNotBlank() }?.let {
           configuredEncoderBitrateMode = it
         }
+        fields["configured_fps"]?.toIntOrNull()?.let { fps = it }
       }
       line.startsWith("METRIC ") -> {
         if (sourceGeneration != null && sourceGeneration != captureGeneration.get()) return
@@ -773,9 +719,6 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
         lastDrawDurationMillis = fields["draw_ms"]?.toLongOrNull()
         lastEncodeDurationMillis = fields["encode_ms"]?.toLongOrNull()
         fields["fps_target"]?.toIntOrNull()?.let { fps = it }
-        fields["cadence_fps"]?.toIntOrNull()?.let { cadenceFpsTarget = it }
-        fields["cadence_tier"]?.takeIf { it.isNotBlank() }?.let { cadenceTier = it }
-        fields["cadence_changes"]?.toLongOrNull()?.let { cadenceChanges = it }
         fields["deadline_misses"]?.toLongOrNull()?.let { cadenceDeadlineMisses = it }
         fields["skipped_ticks"]?.toLongOrNull()?.let { cadenceSkippedTicks = it }
         fields["deadline_late_ms"]?.toLongOrNull()?.let { cadenceLastLatenessMillis = it }
@@ -847,25 +790,6 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
             )
           )
         }
-      }
-      line.startsWith("CONTROL_CODE_BURST ") -> {
-        val fields = diagnosticFields(line)
-        controlCodeBurstState = fields["state"].orEmpty().ifBlank { "unknown" }
-        controlCodeBurstActive = controlCodeBurstState == "started"
-        lastControlCodeBurstAtMillis = nowMillis
-      }
-      line.startsWith("CADENCE ") -> {
-        val fields = diagnosticFields(line)
-        fields["command"]?.takeIf { it.isNotBlank() }?.let { lastCadenceCommand = it }
-        fields["accepted"]?.toBooleanStrictOrNull()?.let { lastCadenceCommandAccepted = it }
-        lastCadenceCommandAtMillis = nowMillis
-        cadenceFpsTarget = TicketScreenConfig.ROOT_HARDWARE_H264_STEADY_FPS
-        cadenceTier = "fixed_all_intra"
-        fields["changes"]?.toLongOrNull()?.let { cadenceChanges = it }
-        fields["deadline_misses"]?.toLongOrNull()?.let { cadenceDeadlineMisses = it }
-        fields["skipped_ticks"]?.toLongOrNull()?.let { cadenceSkippedTicks = it }
-        fields["last_lateness_ms"]?.toLongOrNull()?.let { cadenceLastLatenessMillis = it }
-        fields["last_skipped_ticks"]?.toLongOrNull()?.let { cadenceLastSkippedTicks = it }
       }
       line.startsWith("ENCODER_LIVENESS ") -> {
         val fields = diagnosticFields(line)
@@ -1000,7 +924,11 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
   }
 
   private fun hardwareIntervalMode(): String {
-    return if (activeStartRequest != null || desiredStartRequest != null) "fixed_all_intra" else ""
+    return if (activeStartRequest != null || desiredStartRequest != null || fps != null) {
+      "fixed_all_intra"
+    } else {
+      ""
+    }
   }
 
   private fun hardwareFrameIntervalMillis(): Long? {
@@ -1045,11 +973,7 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
     configuredEncoderLevel = "unknown"
     configuredEncoderBitrateMode = "unknown"
     lastKeyFrameBytes = 0
-    lastDeltaFrameBytes = 0
     lastKeyFrameAtMillis = 0L
-    adaptiveKeyFrameRequests = 0L
-    lastAdaptiveKeyFrameReason = "none"
-    lastAdaptiveKeyFrameRequestAtMillis = 0L
     lastFrameAtMillis = 0L
     lastStartAtMillis = 0L
     lastFrameTotalDurationMillis = null
@@ -1063,24 +987,14 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
     estimatedBitrate = 0L
     bitrateWindowStartedAtMillis = 0L
     bitrateWindowBytes = 0L
-    controlCodeBurstActive = false
-    controlCodeBurstState = "idle"
-    lastControlCodeBurstAtMillis = 0L
-    cadenceFpsTarget = null
-    cadenceTier = "static"
-    cadenceChanges = 0L
     cadenceDeadlineMisses = 0L
     cadenceSkippedTicks = 0L
     cadenceLastLatenessMillis = null
     cadenceLastSkippedTicks = 0L
-    lastCadenceCommand = null
-    lastCadenceCommandAccepted = null
-    lastCadenceCommandAtMillis = 0L
     synchronized(controlCodeVisualProbeResultLock) {
       controlCodeVisualProbeResults.clear()
     }
     resetEncoderLivenessRecoveryMetrics()
-    desiredCadenceFps = null
   }
 
   internal fun resetEncoderLivenessRecoveryMetrics() {
@@ -1093,12 +1007,6 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
   internal fun advanceCaptureGeneration(): Long {
     clearTransientControlCodeVisualProbes()
     return captureGeneration.incrementAndGet()
-  }
-
-  private fun flushDesiredCadenceCommand(reason: String) {
-    val fps = desiredCadenceFps ?: return
-    val command = "${TicketScreenConfig.ROOT_HARDWARE_H264_CADENCE_COMMAND_PREFIX}$fps\n"
-    writeHardwareCommand(command, "cadence", reason)
   }
 
   private fun schedulePostStartProcessSanityCheck() {

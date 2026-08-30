@@ -6,7 +6,7 @@ import org.junit.Test
 
 class TicketEncoderOutputLivenessTest {
   @Test
-  fun secondSpacedScheduledStaticMissRequestsExactlyOneRecoveryUntilOutputResumes() {
+  fun secondSpacedScheduledFixedCadenceMissRequestsExactlyOneRecoveryUntilOutputResumes() {
     val liveness = TicketEncoderOutputLiveness()
 
     assertFalse(note(liveness, atMillis = 1_000L))
@@ -39,7 +39,7 @@ class TicketEncoderOutputLivenessTest {
 
     assertFalse(note(liveness, atMillis = 1_000L))
     assertTrue(note(liveness, atMillis = 2_000L))
-    assertFalse(note(liveness, madeCodecProgress = true, scheduledCadenceDrain = false, atMillis = 2_100L))
+    assertFalse(note(liveness, madeCodecProgress = true, scheduledPeriodicDrain = false, atMillis = 2_100L))
     assertFalse(note(liveness, steadyState = false, atMillis = 2_400L))
     assertFalse(note(liveness, atMillis = 3_000L))
 
@@ -56,7 +56,7 @@ class TicketEncoderOutputLivenessTest {
       assertFalse(
         note(
           liveness,
-          scheduledCadenceDrain = false,
+          scheduledPeriodicDrain = false,
           atMillis = 100L + index * 20L
         )
       )
@@ -66,7 +66,7 @@ class TicketEncoderOutputLivenessTest {
       assertFalse(
         note(
           liveness,
-          scheduledCadenceDrain = false,
+          scheduledPeriodicDrain = false,
           atMillis = 1_010L + index * 20L
         )
       )
@@ -77,7 +77,7 @@ class TicketEncoderOutputLivenessTest {
     assertFalse(
       note(
         liveness,
-        scheduledCadenceDrain = false,
+        scheduledPeriodicDrain = false,
         outputs = 1,
         atMillis = 2_100L
       )
@@ -96,7 +96,7 @@ class TicketEncoderOutputLivenessTest {
     assertFalse(
       note(
         liveness,
-        scheduledCadenceDrain = false,
+        scheduledPeriodicDrain = false,
         madeCodecProgress = true,
         atMillis = 1_600L
       )
@@ -115,13 +115,13 @@ class TicketEncoderOutputLivenessTest {
   private fun note(
     liveness: TicketEncoderOutputLiveness,
     steadyState: Boolean = true,
-    scheduledCadenceDrain: Boolean = true,
+    scheduledPeriodicDrain: Boolean = true,
     madeCodecProgress: Boolean = false,
     outputs: Int = 0,
     atMillis: Long
   ): Boolean = liveness.noteDrain(
     steadyState,
-    scheduledCadenceDrain,
+    scheduledPeriodicDrain,
     madeCodecProgress,
     outputs,
     atMillis

@@ -1317,31 +1317,6 @@ class TicketStreamService : Service() {
           requestKeyFrame(reason.ifBlank { "spacetime_keyframe" })
           TicketSpacetimeCommandResult(ok = true, reason = "keyframe_requested", streamState = ticketSpacetimeStreamState())
         }
-        "stream_cadence" -> {
-          // Rolling relay versions may still send 1/5/10 demand hints. The Pixel
-          // acknowledges that legacy contract without changing its fixed 1 FPS rate.
-          val demand = payload?.stringValue("demand").orEmpty().trim().lowercase()
-          val requestedFps = payload?.longValue("maxFps")?.toInt() ?: 0
-          val targetFps = when (demand) {
-            "keyframe_only" -> TicketScreenConfig.ROOT_HARDWARE_H264_STEADY_FPS
-            "full" -> requestedFps
-            else -> 0
-          }
-          val accepted = targetFps > 0 &&
-            TicketCaptureCadenceScheduler.isLegacyCommandFps(targetFps) &&
-            rootHardwareH264CaptureEngine.requestCadence(
-              targetFps,
-              "relay_stream_cadence_${demand.ifBlank { "invalid" }}"
-            )
-          if (!accepted) {
-            recordTicketEvent("spacetime_stream_cadence_rejected", "demand=$demand fps=$requestedFps")
-          }
-          TicketSpacetimeCommandResult(
-            ok = accepted,
-            reason = if (accepted) "stream_cadence_accepted_fixed_1fps" else "unsupported_stream_cadence",
-            streamState = ticketSpacetimeStreamState()
-          )
-        }
         "recover_stream" -> {
           if (ticketSpacetimeBackgroundStreamAlreadyHealthy()) {
             TicketSpacetimeCommandResult(ok = true, reason = "stream_already_healthy", streamState = ticketSpacetimeStreamState())
@@ -3577,9 +3552,8 @@ class TicketStreamService : Service() {
       put("hardwareH264UnexpectedDeltaFrames", h264.unexpectedDeltaFrames)
       put("hardwareH264HelperState", h264.captureHelperState)
       put("hardwareH264Visibility", h264.lastVisibilityCheckResult)
-      put("hardwareH264CadenceFps", h264.cadenceFpsTarget ?: -1)
-      put("hardwareH264CadenceTier", h264.cadenceTier)
-      put("hardwareH264CadenceChanges", h264.cadenceChanges)
+      put("hardwareH264Fps", h264.fps ?: -1)
+      put("hardwareH264FrameIntervalMillis", h264.currentIntervalMillis ?: -1L)
       put("hardwareH264CadenceDeadlineMisses", h264.cadenceDeadlineMisses)
       put("hardwareH264CadenceSkippedTicks", h264.cadenceSkippedTicks)
       put("lastStreamRecoveryResult", lastStreamRecoveryResult)
@@ -5601,11 +5575,10 @@ class TicketStreamService : Service() {
         sourceHeight = sourceSize.second,
         targetWidth = size.width,
         targetHeight = size.height,
-        targetBitrate = TicketScreenConfig.ROOT_HARDWARE_H264_BITRATE,
-        targetFps = TicketScreenConfig.ROOT_HARDWARE_H264_STEADY_FPS
+        targetBitrate = TicketScreenConfig.ROOT_HARDWARE_H264_BITRATE
       )
       hardwareCaptureSnapshot = rootHardwareH264CaptureEngine.snapshot()
-      recordStartupTracePhase("root_capture_start_requested", "width=${size.width} height=${size.height} fps=${TicketScreenConfig.ROOT_HARDWARE_H264_STEADY_FPS} frame_dependency_mode=${TicketScreenConfig.ROOT_HARDWARE_H264_FRAME_DEPENDENCY_MODE}", once = true)
+      recordStartupTracePhase("root_capture_start_requested", "width=${size.width} height=${size.height} fps=${TicketScreenConfig.ROOT_HARDWARE_H264_FPS} frame_dependency_mode=${TicketScreenConfig.ROOT_HARDWARE_H264_FRAME_DEPENDENCY_MODE}", once = true)
       scheduleStreamWatchdog("root_capture_start_requested")
     }
   }
@@ -5840,9 +5813,9 @@ class TicketStreamService : Service() {
     val captureSource = hardware.captureSource
     val captureMethod = hardware.captureMethod
     val bitrate = TicketScreenConfig.ROOT_HARDWARE_H264_BITRATE
-    val fps = TicketScreenConfig.ROOT_HARDWARE_H264_STEADY_FPS
+    val fps = TicketScreenConfig.ROOT_HARDWARE_H264_FPS
     val feedbackVersion = 1
-    val sourceFps = TicketScreenConfig.ROOT_HARDWARE_H264_STEADY_FPS
+    val sourceFps = TicketScreenConfig.ROOT_HARDWARE_H264_FPS
     val keyframeIntervalFrames = 1
     val frameDependencyMode = TicketScreenConfig.ROOT_HARDWARE_H264_FRAME_DEPENDENCY_MODE
     val keyFrameInterval = TicketScreenConfig.ROOT_HARDWARE_H264_KEYFRAME_INTERVAL_MILLIS
@@ -5884,9 +5857,7 @@ class TicketStreamService : Service() {
   private fun newVideoClientDeliveryState(expectedEpoch: Long = 0L): TicketVideoClientDeliveryState {
     return TicketVideoClientDeliveryState(
       expectedEpoch = expectedEpoch,
-      maxQueuedFrames = VIDEO_CLIENT_PENDING_MAX_FRAMES,
-      maxQueuedBytes = VIDEO_CLIENT_PENDING_MAX_BYTES,
-      pendingMaxAgeMillis = VIDEO_CLIENT_PENDING_MAX_AGE_MILLIS,
+      maxFrameBytes = VIDEO_CLIENT_MAX_FRAME_BYTES,
       slowCloseMillis = VIDEO_CLIENT_SLOW_CLOSE_MILLIS
     )
   }
@@ -6206,27 +6177,24 @@ class TicketStreamService : Service() {
     }
     if (!accepted) return
     if (
-      decision.dropReason == TicketVideoClientDeliveryState.DROP_QUEUE_OVERFLOW ||
-      decision.dropReason == TicketVideoClientDeliveryState.DROP_QUEUE_STALE ||
-      decision.dropReason == TicketVideoClientDeliveryState.DROP_SEQUENCE_GAP ||
+      decision.dropReason == TicketVideoClientDeliveryState.DROP_PENDING_REPLACED ||
       decision.dropReason == TicketVideoClientDeliveryState.DROP_EPOCH_MISMATCH ||
-      decision.dropReason == TicketVideoClientDeliveryState.DROP_STALE_KEYFRAME
+      decision.dropReason == TicketVideoClientDeliveryState.DROP_STALE_FRAME ||
+      decision.dropReason == TicketVideoClientDeliveryState.DROP_UNEXPECTED_DELTA ||
+      decision.dropReason == TicketVideoClientDeliveryState.DROP_FRAME_TOO_LARGE
     ) {
       recordTicketEvent(
-        "video_client_queue_drop",
-        "reason=${decision.dropReason} dropped=${decision.droppedFrames} request_keyframe=${decision.requestKeyFrame}"
+        "video_client_frame_drop",
+        "reason=${decision.dropReason} dropped=${decision.droppedFrames} request_refresh=${decision.requestImmediateRefresh}"
       )
     }
-    if (decision.requestKeyFrame) {
+    if (decision.requestImmediateRefresh) {
       val reason = when (decision.dropReason) {
-        TicketVideoClientDeliveryState.DROP_QUEUE_OVERFLOW -> "video_client_queue_overflow"
-        TicketVideoClientDeliveryState.DROP_QUEUE_STALE -> "video_client_queue_stale"
-        TicketVideoClientDeliveryState.DROP_SEQUENCE_GAP -> "video_client_sequence_gap"
-        TicketVideoClientDeliveryState.DROP_EPOCH_MISMATCH -> "video_client_epoch_mismatch"
-        TicketVideoClientDeliveryState.DROP_STALE_KEYFRAME -> "video_client_stale_keyframe"
-        else -> "video_client_waiting_keyframe"
+        TicketVideoClientDeliveryState.DROP_UNEXPECTED_DELTA -> "video_client_unexpected_delta"
+        TicketVideoClientDeliveryState.DROP_FRAME_TOO_LARGE -> "video_client_frame_too_large"
+        else -> "video_client_refresh"
       }
-      requestKeyFrame(reason)
+      rootHardwareH264CaptureEngine.requestImmediateRefresh(reason)
     }
     if (decision.closeSlowClient) {
       recordTicketEvent(
@@ -14272,11 +14240,7 @@ class TicketStreamService : Service() {
     private const val KEY_VIVI_MEMORY_TICKET_WALL_MILLIS = "ticket_detail_wall_millis"
     private const val SEND_BITRATE_WINDOW_MILLIS = 1_000L
     private const val VIDEO_CLIENT_SLOW_WRITE_MILLIS = 100L
-    // Bound short encoder bursts by frame count and bytes. The stricter age limit keeps latency
-    // low; overflow discards dependent deltas and resumes only from a fresh keyframe.
-    private const val VIDEO_CLIENT_PENDING_MAX_FRAMES = 12
-    private const val VIDEO_CLIENT_PENDING_MAX_BYTES = 5 * 1024 * 1024
-    private const val VIDEO_CLIENT_PENDING_MAX_AGE_MILLIS = 150L
+    private const val VIDEO_CLIENT_MAX_FRAME_BYTES = 5 * 1024 * 1024
     private const val VIDEO_CLIENT_SLOW_CLOSE_MILLIS = 250L
     private const val TICKET_WAKE_BUDGET_MILLIS = 3_000L
     private const val TICKET_FAST_PUBLIC_OPEN_BUDGET_MILLIS = 5_000L

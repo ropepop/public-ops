@@ -7,11 +7,17 @@ import org.junit.Test
 
 class TicketCaptureCadenceSchedulerTest {
   @Test
+  fun fixedCadenceIsExactlyOneFramePerSecond() {
+    val scheduler = TicketCaptureCadenceScheduler(0L)
+
+    assertEquals(1, TicketCaptureCadenceScheduler.FIXED_FPS)
+    assertEquals(1_000L, TicketCaptureCadenceScheduler.INTERVAL_MILLIS)
+    assertEquals(1_000L, scheduler.intervalMillis())
+  }
+
+  @Test
   fun onlyOneCaptureIsGrantedAndExpiredTicksAreSkipped() {
-    val scheduler = TicketCaptureCadenceScheduler(
-      TicketCaptureCadenceScheduler.STATIC_FPS,
-      1_000L
-    )
+    val scheduler = TicketCaptureCadenceScheduler(1_000L)
 
     assertEquals(0L, scheduler.waitMillis(1_000L))
     scheduler.beginCapture(1_000L)
@@ -27,21 +33,8 @@ class TicketCaptureCadenceSchedulerTest {
   }
 
   @Test
-  fun onlyOneFpsIsAConfigurableRuntimeCadence() {
-    assertTrue(TicketCaptureCadenceScheduler.isSupportedFps(1))
-    assertFalse(TicketCaptureCadenceScheduler.isSupportedFps(5))
-    assertFalse(TicketCaptureCadenceScheduler.isSupportedFps(10))
-    assertTrue(TicketCaptureCadenceScheduler.isLegacyCommandFps(5))
-    assertTrue(TicketCaptureCadenceScheduler.isLegacyCommandFps(10))
-    assertFalse(TicketCaptureCadenceScheduler.isLegacyCommandFps(2))
-  }
-
-  @Test
   fun requestAfterPeriodicFrameIsImmediateThenStartsANewOneSecondPeriod() {
-    val scheduler = TicketCaptureCadenceScheduler(
-      TicketCaptureCadenceScheduler.STATIC_FPS,
-      10_000L
-    )
+    val scheduler = TicketCaptureCadenceScheduler(10_000L)
     assertFalse(scheduler.beginCapture(10_000L).immediate)
     assertEquals(1_000L, scheduler.waitMillis(10_000L))
 
@@ -53,7 +46,6 @@ class TicketCaptureCadenceSchedulerTest {
     // The first request does not wait for the old 11,000 ms periodic deadline.
     assertTrue(scheduler.beginCapture(10_101L).immediate)
     assertFalse(scheduler.hasImmediateCapturePending())
-    assertEquals(TicketCaptureCadenceScheduler.STATIC_FPS, scheduler.targetFps())
     // Its presentation starts a new period ending at 11,101 ms.
     assertEquals(1_000L, scheduler.waitMillis(10_101L))
 
@@ -68,20 +60,12 @@ class TicketCaptureCadenceSchedulerTest {
 
   @Test
   fun periodicCaptureAfterImmediateStartsAtTheNewOneSecondDeadline() {
-    val scheduler = TicketCaptureCadenceScheduler(
-      TicketCaptureCadenceScheduler.STATIC_FPS,
-      20_000L
-    )
+    val scheduler = TicketCaptureCadenceScheduler(20_000L)
     assertFalse(scheduler.beginCapture(20_000L).immediate)
     assertTrue(scheduler.requestImmediateCapture(20_050L))
     assertEquals(0L, scheduler.waitMillis(20_050L))
     assertTrue(scheduler.beginCapture(20_050L).immediate)
     assertEquals(1_000L, scheduler.waitMillis(20_050L))
     assertFalse(scheduler.beginCapture(21_050L).immediate)
-  }
-
-  @Test(expected = IllegalArgumentException::class)
-  fun constructorRejectsUnsupportedCadence() {
-    TicketCaptureCadenceScheduler(2, 0L)
   }
 }

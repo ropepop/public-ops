@@ -16,19 +16,20 @@ class TicketCaptureCadenceSourceTest {
 
   @Test
   fun configDefinesOneFpsAllIntraWithoutAdaptiveRuntimeTiers() {
-    assertTrue(config.contains("ROOT_HARDWARE_H264_STEADY_FPS = 1"))
-    assertTrue(config.contains("ROOT_HARDWARE_H264_MAX_FPS = ROOT_HARDWARE_H264_STEADY_FPS"))
+    assertTrue(config.contains("ROOT_HARDWARE_H264_FPS = 1"))
     assertTrue(config.contains("ROOT_HARDWARE_H264_FRAME_DEPENDENCY_MODE = \"all_intra\""))
     assertTrue(config.contains("ROOT_HARDWARE_H264_TRANSPORT = \"hardware-h264-annexb\""))
     assertTrue(config.contains("ROOT_HARDWARE_H264_COLOR_STANDARD = \"bt709_limited_sdr\""))
     assertTrue(config.contains("frameEnvelope: String = \"tsf2\""))
+    assertFalse(config.contains("ROOT_HARDWARE_H264_STEADY_FPS"))
+    assertFalse(config.contains("ROOT_HARDWARE_H264_MAX_FPS"))
     assertFalse(config.contains("ROOT_HARDWARE_H264_MODERATE_FPS"))
     assertFalse(config.contains("ROOT_HARDWARE_H264_ACTIVE_FPS"))
     assertFalse(config.contains("ROOT_HARDWARE_H264_STARTUP_FRAMES"))
   }
 
   @Test
-  fun helperConfiguresOneFpsAllIntraAndHasNoMotionOrBurstPath() {
+  fun helperConfiguresOneFpsAllIntraAndHasNoMotionBurstOrAdaptivePath() {
     assertTrue(helper.contains("fixed all-intra capture requires 1 FPS"))
     assertTrue(helper.contains("MediaFormat.KEY_FRAME_RATE, encoderFps"))
     assertTrue(helper.contains("MediaFormat.KEY_I_FRAME_INTERVAL, 0"))
@@ -44,17 +45,16 @@ class TicketCaptureCadenceSourceTest {
   }
 
   @Test
-  fun immediateRefreshIsCoalescedAndLegacyCadenceIsANoop() {
+  fun immediateRefreshIsCoalescedAndThereIsNoRuntimeCadenceCommand() {
     assertTrue(scheduler.contains("immediateCaptureBlockedUntilMillis"))
     assertTrue(scheduler.contains("nextDeadlineMillis = nowMillis + intervalMillis()"))
-    assertTrue(scheduler.contains("isLegacyCommandFps"))
-    assertTrue(helper.contains("cmd.startsWith(\"cadence:\")"))
-    assertTrue(helper.contains("requested_fps="))
-    assertTrue(helper.contains("fps=1 accepted="))
-    assertTrue(helper.contains("no_op=true"))
-    assertTrue(engine.contains("isLegacyCommandFps(fps)"))
+    assertTrue(scheduler.contains("FIXED_FPS = 1"))
     assertTrue(engine.contains("fun requestImmediateRefresh(reason: String): Boolean"))
     assertTrue(helper.contains("requestImmediateSyncFrame(syncFrameRequested, cadenceScheduler, frameWaitLock)"))
+    assertFalse(scheduler.contains("isLegacyCommandFps"))
+    assertFalse(helper.contains("cmd.startsWith(\"cadence:\")"))
+    assertFalse(engine.contains("requestCadence"))
+    assertFalse(service.contains("\"stream_cadence\" ->"))
   }
 
   @Test
@@ -69,8 +69,8 @@ class TicketCaptureCadenceSourceTest {
 
   @Test
   fun configAndHealthAdvertiseTheExactAllIntraContract() {
-    assertTrue(service.contains("val fps = TicketScreenConfig.ROOT_HARDWARE_H264_STEADY_FPS"))
-    assertTrue(service.contains("val sourceFps = TicketScreenConfig.ROOT_HARDWARE_H264_STEADY_FPS"))
+    assertTrue(service.contains("val fps = TicketScreenConfig.ROOT_HARDWARE_H264_FPS"))
+    assertTrue(service.contains("val sourceFps = TicketScreenConfig.ROOT_HARDWARE_H264_FPS"))
     assertTrue(service.contains("val keyframeIntervalFrames = 1"))
     assertTrue(service.contains("\"frameDependencyMode\":\"\$frameDependencyMode\""))
     assertTrue(service.contains("hardwareH264FrameDependencyMode"))

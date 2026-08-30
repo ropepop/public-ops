@@ -8,9 +8,9 @@ package lv.jolkins.pixelorchestrator.app.ticket;
  * capture decision and never enters a catch-up loop.</p>
  */
 public final class TicketCaptureCadenceScheduler {
-  public static final int STATIC_FPS = 1;
+  public static final int FIXED_FPS = 1;
+  public static final long INTERVAL_MILLIS = 1_000L;
 
-  private final int targetFps;
   private long nextDeadlineMillis;
   private long deadlineMisses;
   private long skippedTicks;
@@ -19,36 +19,12 @@ public final class TicketCaptureCadenceScheduler {
   private boolean immediateCapturePending;
   private long immediateCaptureBlockedUntilMillis;
 
-  public TicketCaptureCadenceScheduler(int initialFps, long nowMillis) {
-    if (!isSupportedFps(initialFps)) {
-      throw new IllegalArgumentException("unsupported cadence: " + initialFps);
-    }
-    targetFps = initialFps;
+  public TicketCaptureCadenceScheduler(long nowMillis) {
     nextDeadlineMillis = nowMillis;
   }
 
-  public static boolean isSupportedFps(int fps) {
-    return fps == STATIC_FPS;
-  }
-
-  /** Old relay versions may still send these values during the staged cutover. */
-  public static boolean isLegacyCommandFps(int fps) {
-    return fps == 1 || fps == 5 || fps == 10;
-  }
-
-  public static long intervalMillisForFps(int fps) {
-    if (!isSupportedFps(fps)) {
-      throw new IllegalArgumentException("unsupported cadence: " + fps);
-    }
-    return Math.max(1L, Math.round(1000.0 / fps));
-  }
-
-  public synchronized int targetFps() {
-    return targetFps;
-  }
-
   public synchronized long intervalMillis() {
-    return intervalMillisForFps(targetFps);
+    return INTERVAL_MILLIS;
   }
 
   public synchronized long waitMillis(long nowMillis) {
@@ -105,10 +81,6 @@ public final class TicketCaptureCadenceScheduler {
     }
     immediateCapturePending = false;
     return new CaptureDecision(lateness, expiredTicks, immediate);
-  }
-
-  public synchronized long cadenceChanges() {
-    return 0L;
   }
 
   public synchronized long deadlineMisses() {

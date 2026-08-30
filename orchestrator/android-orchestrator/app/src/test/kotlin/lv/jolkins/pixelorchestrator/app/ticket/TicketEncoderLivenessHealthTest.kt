@@ -40,12 +40,15 @@ class TicketEncoderLivenessHealthTest {
       assertEquals("4", health.configuredEncoderLevel)
       assertEquals("cbr", health.configuredEncoderBitrateMode)
       assertEquals("all_intra", health.frameDependencyMode)
-      assertEquals(1, health.steadyFpsTarget)
-      assertNull(health.burstFpsTarget)
-      assertNull(health.controlCodeRequestFpsTarget)
+      assertEquals(1, health.fps)
+      assertEquals("fixed_all_intra", health.intervalMode)
+      assertEquals(1_000L, health.currentIntervalMillis)
       assertEquals(0L, health.unexpectedDeltaFrames)
-      assertEquals(0L, health.adaptiveKeyFrameRequests)
       assertFalse(health.stderrTail.contains("ENCODER_CONFIG"))
+      val healthJson = Json.encodeToString(health)
+      assertFalse(healthJson.contains("steadyFpsTarget"))
+      assertFalse(healthJson.contains("burstFpsTarget"))
+      assertFalse(healthJson.contains("adaptiveKeyFrameRequests"))
 
       val staleGeneration = engine.advanceCaptureGeneration()
       engine.advanceCaptureGeneration()
@@ -55,7 +58,6 @@ class TicketEncoderLivenessHealthTest {
         sourceGeneration = staleGeneration
       )
       val afterStaleDiagnostics = engine.snapshot(nowMillis = 1_550L)
-      assertEquals(0L, afterStaleDiagnostics.adaptiveKeyFrameRequests)
       assertNull(afterStaleDiagnostics.lastCaptureDurationMillis)
     } finally {
       scope.cancel()

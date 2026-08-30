@@ -63,11 +63,11 @@ public final class TicketRootHardwareH264CaptureMain {
     int cropTopSource = intArg(args, "--crop-top-source", 0);
     int cropRightSource = intArg(args, "--crop-right-source", 0);
     int cropBottomSource = intArg(args, "--crop-bottom-source", 0);
-    int steadyFps = intArg(args, "--fps", TicketCaptureCadenceScheduler.STATIC_FPS);
-    if (!TicketCaptureCadenceScheduler.isSupportedFps(steadyFps)) {
+    int captureFps = intArg(args, "--fps", TicketCaptureCadenceScheduler.FIXED_FPS);
+    if (captureFps != TicketCaptureCadenceScheduler.FIXED_FPS) {
       throw new IllegalArgumentException("fixed all-intra capture requires 1 FPS");
     }
-    int encoderFps = TicketCaptureCadenceScheduler.STATIC_FPS;
+    int encoderFps = TicketCaptureCadenceScheduler.FIXED_FPS;
     int bitrate = Math.max(500_000, intArg(args, "--bitrate", 5_000_000));
     int frames = intArg(args, "--frames", 0);
     boolean pngBase64 = hasFlag(args, "--png-base64");
@@ -110,7 +110,6 @@ public final class TicketRootHardwareH264CaptureMain {
     Object frameWaitLock = new Object();
     TicketH264EncoderOutputAssembler outputAssembler = new TicketH264EncoderOutputAssembler();
     TicketCaptureCadenceScheduler cadenceScheduler = new TicketCaptureCadenceScheduler(
-      TicketCaptureCadenceScheduler.STATIC_FPS,
       SystemClock.elapsedRealtime()
     );
     TicketEncoderOutputLiveness outputLiveness = new TicketEncoderOutputLiveness();
@@ -187,7 +186,7 @@ public final class TicketRootHardwareH264CaptureMain {
           explicitSyncFrame = syncFrameRequested.getAndSet(false);
         }
         long frameIntervalMillis = cadenceScheduler.intervalMillis();
-        // Ask explicitly on every input in addition to the zero-GOP MediaFormat contract.
+        // Ask explicitly on every input in addition to the all-intra MediaFormat contract.
         requestSyncFrame(encoder);
         long captureStarted = SystemClock.elapsedRealtime();
         CapturedFrame source = capture.capture();
@@ -284,7 +283,7 @@ public final class TicketRootHardwareH264CaptureMain {
               );
               if (visualProbeRequest.ticketAction) {
                 // Ticket action probes are explicit, one-frame observations. Keeping the request
-                // active would rerun the date recognizer on every burst frame even though the
+                // active would rerun the date recognizer on every later fixed-cadence frame even though the
                 // action executor can consume only one result for this probe id.
                 visualProbeRequest.untilMillis.set(0L);
               }
@@ -319,12 +318,12 @@ public final class TicketRootHardwareH264CaptureMain {
             }
           }
           boolean steadyEncoderDrain = sent >= 3;
-          boolean scheduledCadenceDrain =
+          boolean scheduledPeriodicDrain =
             !cadenceDecision.immediate && !explicitSyncFrame;
           if (
             outputLiveness.noteDrain(
               steadyEncoderDrain,
-              scheduledCadenceDrain,
+              scheduledPeriodicDrain,
               drainProgress.madeCodecProgress,
               drainProgress.encodedFrameOutputs,
               SystemClock.elapsedRealtime()
@@ -333,8 +332,8 @@ public final class TicketRootHardwareH264CaptureMain {
             requestImmediateSyncFrame(syncFrameRequested, cadenceScheduler, frameWaitLock);
             System.err.println(
               "ENCODER_LIVENESS state=sync_requested fps_target=" +
-                TicketCaptureCadenceScheduler.STATIC_FPS +
-                " consecutive_empty_drains=" + outputLiveness.consecutiveStaticEmptyDrains()
+                TicketCaptureCadenceScheduler.FIXED_FPS +
+                " consecutive_empty_drains=" + outputLiveness.consecutiveEmptyDrains()
             );
           }
           output.flush();
@@ -354,15 +353,12 @@ public final class TicketRootHardwareH264CaptureMain {
               " draw_ms=" + (drawFinished - drawStarted) +
               " encode_ms=" + (encodeFinished - encodeStarted) +
               " frame_ms=" + elapsed +
-              " fps_target=" + TicketCaptureCadenceScheduler.STATIC_FPS +
-              " cadence_fps=" + cadenceScheduler.targetFps() +
-              " cadence_tier=fixed_all_intra" +
-              " cadence_changes=" + cadenceScheduler.cadenceChanges() +
+              " fps_target=" + TicketCaptureCadenceScheduler.FIXED_FPS +
+              " frame_interval_ms=" + TicketCaptureCadenceScheduler.INTERVAL_MILLIS +
               " deadline_misses=" + cadenceScheduler.deadlineMisses() +
               " skipped_ticks=" + cadenceScheduler.skippedTicks() +
               " deadline_late_ms=" + cadenceDecision.latenessMillis +
               " last_skipped_ticks=" + cadenceDecision.skippedTicks +
-              " steady_fps=" + steadyFps +
               " frame_dependency_mode=all_intra" +
               " visibility=" + (visible ? "visible" : "blocked") +
               " secure_layers=true protected_content=true method=secure_screen_capture"
@@ -399,18 +395,6 @@ public final class TicketRootHardwareH264CaptureMain {
           String cmd = line.trim();
           if (cmd.equals("keyframe")) {
             requestImmediateSyncFrame(syncFrameRequested, cadenceScheduler, frameWaitLock);
-          } else if (cmd.startsWith("cadence:")) {
-            String cadenceValue = cmd.substring("cadence:".length());
-            long parsed = parseLong(cadenceValue, -1L);
-            int requested = parsed > Integer.MAX_VALUE ? -1 : (int) parsed;
-            boolean accepted = TicketCaptureCadenceScheduler.isLegacyCommandFps(requested) &&
-              (cadenceValue.equals("1") || cadenceValue.equals("5") || cadenceValue.equals("10"));
-            System.err.println(
-              "CADENCE state=command command=" + safeDiagnosticValue(cmd) +
-                " requested_fps=" + requested +
-                " fps=1 accepted=" + accepted +
-                " no_op=true"
-            );
           } else if (
             cmd.startsWith("control_code_visual_probe:") ||
             cmd.startsWith("control_code_request_visual_probe:") ||
