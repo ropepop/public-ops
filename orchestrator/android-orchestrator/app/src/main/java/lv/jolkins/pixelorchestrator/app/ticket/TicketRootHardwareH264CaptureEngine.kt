@@ -119,6 +119,12 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
   private val encoderLivenessRecoveryLock = Any()
   private var encoderLivenessRecoveryCount = 0L
   private var lastEncoderLivenessRecoveryAtMillis = 0L
+  @Volatile private var startupPrimerState = "not_run"
+  @Volatile private var startupPrimerResult = ""
+  @Volatile private var startupPrimerInputPosts = 0
+  @Volatile private var startupPrimerMediaOutputs = 0
+  @Volatile private var startupPrimerSuppressedOutputs = 0
+  @Volatile private var startupPrimerFirstKeyFrameMillis: Long? = null
   @Volatile private var encoderProcessCount = 0
   @Volatile private var staleCaptureProcessCount = 0
   @Volatile private var lastCaptureCleanupResult = "not_run"
@@ -420,6 +426,12 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
       cadenceLastSkippedTicks = cadenceLastSkippedTicks,
       encoderLivenessRecoveryCount = encoderLivenessRecoveryCountSnapshot,
       lastEncoderLivenessRecoveryAgoMillis = lastEncoderLivenessRecoveryAgoMillisSnapshot,
+      startupPrimerState = startupPrimerState,
+      startupPrimerResult = startupPrimerResult,
+      startupPrimerInputPosts = startupPrimerInputPosts,
+      startupPrimerMediaOutputs = startupPrimerMediaOutputs,
+      startupPrimerSuppressedOutputs = startupPrimerSuppressedOutputs,
+      startupPrimerFirstKeyFrameMillis = startupPrimerFirstKeyFrameMillis,
       intervalMode = hardwareIntervalMode(),
       currentIntervalMillis = hardwareFrameIntervalMillis(),
       colorCorrection = TicketScreenConfig.ROOT_HARDWARE_H264_COLOR_CORRECTION,
@@ -458,6 +470,7 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
       val request = desiredStartRequest ?: break
       activeStartRequest = request
       val parserGeneration = advanceCaptureGeneration()
+      resetStartupPrimerMetrics()
       val parser = TicketH264AnnexBParser { payload, keyFrame ->
         if (parserGeneration == captureGeneration.get()) {
           val now = SystemClock.elapsedRealtime()
@@ -687,6 +700,7 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
     parseHelperDiagnostic(cleanLine, nowMillis, sourceGeneration)
     if (
       cleanLine.startsWith("ENCODER_LIVENESS ") ||
+      cleanLine.startsWith("ENCODER_STARTUP_PRIMER ") ||
       cleanLine.startsWith("CONTROL_CODE_VISUAL ") ||
       cleanLine.startsWith("ENCODER_CONFIG ")
     ) {
@@ -724,6 +738,20 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
         fields["deadline_late_ms"]?.toLongOrNull()?.let { cadenceLastLatenessMillis = it }
         fields["last_skipped_ticks"]?.toLongOrNull()?.let { cadenceLastSkippedTicks = it }
         fields["visibility"]?.takeIf { it.isNotBlank() }?.let { lastVisibilityCheckResult = it }
+      }
+      line.startsWith("ENCODER_STARTUP_PRIMER ") -> {
+        if (sourceGeneration != null && sourceGeneration != captureGeneration.get()) return
+        val fields = diagnosticFields(line)
+        fields["state"]?.takeIf { it.isNotBlank() }?.let { startupPrimerState = it.take(32) }
+        fields["result"]?.takeIf { it.isNotBlank() }?.let { startupPrimerResult = it.take(48) }
+        fields["input_posts"]?.toIntOrNull()?.let { startupPrimerInputPosts = it.coerceAtLeast(0) }
+        fields["media_outputs"]?.toIntOrNull()?.let { startupPrimerMediaOutputs = it.coerceAtLeast(0) }
+        fields["suppressed_outputs"]?.toIntOrNull()?.let {
+          startupPrimerSuppressedOutputs = it.coerceAtLeast(0)
+        }
+        fields["first_keyframe_ms"]?.toLongOrNull()?.let {
+          startupPrimerFirstKeyFrameMillis = it.takeIf { value -> value >= 0L }
+        }
       }
       line.startsWith("VISIBILITY ") -> {
         val fields = diagnosticFields(line)
@@ -991,6 +1019,7 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
     cadenceSkippedTicks = 0L
     cadenceLastLatenessMillis = null
     cadenceLastSkippedTicks = 0L
+    resetStartupPrimerMetrics()
     synchronized(controlCodeVisualProbeResultLock) {
       controlCodeVisualProbeResults.clear()
     }
@@ -1002,6 +1031,15 @@ class TicketRootHardwareH264CaptureEngine internal constructor(
       encoderLivenessRecoveryCount = 0L
       lastEncoderLivenessRecoveryAtMillis = 0L
     }
+  }
+
+  private fun resetStartupPrimerMetrics() {
+    startupPrimerState = "not_run"
+    startupPrimerResult = ""
+    startupPrimerInputPosts = 0
+    startupPrimerMediaOutputs = 0
+    startupPrimerSuppressedOutputs = 0
+    startupPrimerFirstKeyFrameMillis = null
   }
 
   internal fun advanceCaptureGeneration(): Long {

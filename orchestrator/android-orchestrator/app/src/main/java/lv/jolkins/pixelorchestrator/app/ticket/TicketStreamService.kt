@@ -71,6 +71,7 @@ import java.util.ArrayDeque
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.roundToInt
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -87,6 +88,22 @@ private data class TicketCachedKeyFrame(
   val envelope: ByteArray,
   val cachedAtMillis: Long,
   val timestampUs: Long
+)
+
+private data class TicketSessionStartSafetyPreflight(
+  val portrait: PhonePortraitLock.EnsureResult,
+  val portraitDurationMillis: Long,
+  val secureCapture: TicketSecureWindowCaptureBypassEnsureResult,
+  val secureCaptureDurationMillis: Long,
+  val totalDurationMillis: Long
+)
+
+private data class TicketSessionStartPreflightHealth(
+  val outcome: String = "not_run",
+  val totalMillis: Long? = null,
+  val portraitMillis: Long? = null,
+  val secureCaptureMillis: Long? = null,
+  val completedAtMillis: Long = 0L
 )
 
 private data class TicketVideoConfigSnapshot(
@@ -425,6 +442,7 @@ class TicketStreamService : Service() {
   private val startupTracePhaseLock = Any()
   private val startupTraceOncePhases = mutableSetOf<String>()
   private val startupTraceCorrelation = TicketStartupTraceCorrelation()
+  @Volatile private var lastStartupPreflight = TicketSessionStartPreflightHealth()
   private val serverMutex = Mutex()
   private val controlClients = Collections.synchronizedSet(mutableSetOf<TicketWebSocket>())
   private val protectedControlClients = Collections.synchronizedSet(mutableSetOf<TicketWebSocket>())
@@ -3863,15 +3881,6 @@ class TicketStreamService : Service() {
       return TicketSessionResponse(ok = true, state = "starting", message = lastMessage)
     }
     beginStartupTrace("session_start")
-    if (!PhonePortraitLock.ensureVerified(inputRootExecutor)) {
-      recordTicketEvent("phone_portrait_lock_unverified", "session_start")
-      recordStartupTracePhase("portrait_lock_failed", "session_start", complete = true)
-      return TicketSessionResponse(
-        ok = false,
-        state = "portrait_lock_failed",
-        message = "Phone portrait lock could not be verified"
-      )
-    }
     if (!TicketPackageSupport.isInstalled(this, TicketScreenConfig.VIVI_PACKAGE)) {
       recordStartupTracePhase("vivi_missing", "package=${TicketScreenConfig.VIVI_PACKAGE}", complete = true)
       return TicketSessionResponse(
@@ -3880,7 +3889,75 @@ class TicketStreamService : Service() {
         message = "ViVi is not installed from a local Pixel app store yet"
       )
     }
-    val captureLease = ensureSecureWindowCaptureBypassForProtectedPixels("session_start")
+    val safetyPreflight = runSessionStartSafetyPreflight()
+    val captureLease = safetyPreflight.secureCapture.lease
+    if (!safetyPreflight.portrait.verified) {
+      if (shouldReleaseSessionStartSecureLease(false, safetyPreflight.secureCapture)) {
+        val released = secureWindowCaptureBypassOwner.releaseAcquiredLease(
+          requireNotNull(captureLease),
+          "portrait_lock_failed:session_start"
+        )
+        if (released != null && !released.ok) {
+          recordStartupTracePhase(
+            "secure_capture_cleanup_failed",
+            "duration_ms=${safetyPreflight.totalDurationMillis}",
+            once = true
+          )
+        }
+      }
+      recordTicketEvent("phone_portrait_lock_unverified", "session_start")
+      recordStartupTracePhase("portrait_lock_failed", "session_start", complete = true)
+      return TicketSessionResponse(
+        ok = false,
+        state = "portrait_lock_failed",
+        message = "Phone portrait lock could not be verified"
+      )
+    }
+    if (safetyPreflight.secureCapture.outcome == "ownership_unproved") {
+      recordStartupTracePhase(
+        "secure_capture_ownership_unproved",
+        "duration_ms=${safetyPreflight.secureCaptureDurationMillis}",
+        once = true,
+        complete = true
+      )
+      return TicketSessionResponse(
+        ok = false,
+        state = "secure_capture_ownership_unproved",
+        message = "Secure capture could not be freshly verified; the existing owner was preserved"
+      )
+    }
+    if (safetyPreflight.secureCapture.outcome == "ownership_busy") {
+      tryReuseActiveHardwareStreamBeforePreflight()?.let { return it }
+      val controlOwnershipActive = controlCodeOwnsStart ||
+        streamStartAdmission.claimCount() > 0L ||
+        ticketSpacetimeControlCodeRequestActive()
+      recordStartupTracePhase(
+        "secure_capture_ownership_busy",
+        "duration_ms=${safetyPreflight.secureCaptureDurationMillis} active=$controlOwnershipActive",
+        once = true
+      )
+      if (!controlOwnershipActive) {
+        recordStartupTracePhase(
+          "secure_capture_ownership_retry",
+          "duration_ms=${safetyPreflight.secureCaptureDurationMillis}",
+          once = true,
+          complete = true
+        )
+        return TicketSessionResponse(
+          ok = false,
+          state = "secure_capture_ownership_busy",
+          message = "Secure capture ownership changed; retry the stream start"
+        )
+      }
+      lastMessage = "Another Ticket operation is preparing secure capture"
+      markViewerInput("session_start_secure_capture_ownership_busy")
+      broadcastStatus()
+      return TicketSessionResponse(
+        ok = true,
+        state = "starting",
+        message = lastMessage
+      )
+    }
     if (captureLease == null) {
       fallbackReason = "secure_capture_bypass_unavailable"
       cancelInactivityTimer()
@@ -4022,6 +4099,90 @@ class TicketStreamService : Service() {
       }
     )
     }
+  }
+
+  private suspend fun runSessionStartSafetyPreflight(): TicketSessionStartSafetyPreflight {
+    val totalStartedAtMillis = SystemClock.elapsedRealtime()
+    val acquiredLease = AtomicReference<TicketSecureWindowCaptureBypassLease?>(null)
+    val results = runTicketSessionStartPreflight(
+      portrait = {
+        val startedAtMillis = SystemClock.elapsedRealtime()
+        val result = try {
+          PhonePortraitLock.ensureVerifiedResult(inputRootExecutor)
+        } catch (cancelled: CancellationException) {
+          throw cancelled
+        } catch (_: Throwable) {
+          PhonePortraitLock.EnsureResult(
+            verified = false,
+            outcome = "exception",
+            durationMillis = 0L
+          )
+        }
+        result to (SystemClock.elapsedRealtime() - startedAtMillis).coerceAtLeast(0L)
+      },
+      secureCapture = {
+        val startedAtMillis = SystemClock.elapsedRealtime()
+        val result = ensureSecureWindowCaptureBypassResultForSessionStart("session_start")
+        if (result.acquiredLease) acquiredLease.set(result.lease)
+        result to (SystemClock.elapsedRealtime() - startedAtMillis).coerceAtLeast(0L)
+      },
+      onCancelled = {
+        acquiredLease.getAndSet(null)?.let { lease ->
+          secureWindowCaptureBypassOwner.releaseAcquiredLease(
+            lease,
+            "session_start_preflight_cancelled"
+          )
+        }
+      }
+    )
+    val portrait = results.portrait.getOrElse {
+      PhonePortraitLock.EnsureResult(false, "exception", 0L) to 0L
+    }
+    val secureCapture = results.secureCapture.getOrElse {
+      TicketSecureWindowCaptureBypassEnsureResult(outcome = "exception") to 0L
+    }
+    val totalDurationMillis = (SystemClock.elapsedRealtime() - totalStartedAtMillis).coerceAtLeast(0L)
+    val healthOutcome = when {
+      !portrait.first.verified -> "portrait_${startupPreflightOutcome(portrait.first.outcome)}"
+      secureCapture.first.lease != null -> "ready"
+      else -> startupPreflightOutcome(secureCapture.first.outcome)
+    }
+    lastStartupPreflight = TicketSessionStartPreflightHealth(
+      outcome = healthOutcome,
+      totalMillis = totalDurationMillis,
+      portraitMillis = portrait.second,
+      secureCaptureMillis = secureCapture.second,
+      completedAtMillis = SystemClock.elapsedRealtime()
+    )
+    recordStartupTracePhase(
+      "portrait_lock_${startupPreflightOutcome(portrait.first.outcome)}",
+      "duration_ms=${portrait.second}",
+      once = true
+    )
+    recordStartupTracePhase(
+      "secure_capture_${startupPreflightOutcome(secureCapture.first.outcome)}",
+      "duration_ms=${secureCapture.second}",
+      once = true
+    )
+    recordStartupTracePhase(
+      "session_preflight_complete",
+      "preflight_ms=$totalDurationMillis portrait_ms=${portrait.second} secure_capture_ms=${secureCapture.second}",
+      once = true
+    )
+    return TicketSessionStartSafetyPreflight(
+      portrait = portrait.first,
+      portraitDurationMillis = portrait.second,
+      secureCapture = secureCapture.first,
+      secureCaptureDurationMillis = secureCapture.second,
+      totalDurationMillis = totalDurationMillis
+    )
+  }
+
+  private fun startupPreflightOutcome(value: String): String = when (value) {
+    "already_verified", "repaired", "failed", "exception", "verified", "enabled",
+    "ownership_established", "ownership_busy", "ownership_unproved", "admission_closed",
+    "admission_blocked" -> value
+    else -> "failed"
   }
 
   private fun tryReuseActiveHardwareStreamBeforePreflight(): TicketSessionResponse? {
@@ -5469,6 +5630,22 @@ class TicketStreamService : Service() {
     return secureWindowCaptureBypassOwner.ensure(reason)
   }
 
+  private suspend fun ensureSecureWindowCaptureBypassResultForSessionStart(
+    reason: String
+  ): TicketSecureWindowCaptureBypassEnsureResult {
+    if (serviceLifecycleStopping || !secureCaptureStartupReady) {
+      recordTicketEvent(
+        "secure_window_capture_bypass_admission_blocked",
+        "reason=$reason stopping=$serviceLifecycleStopping startup_ready=$secureCaptureStartupReady"
+      )
+      return TicketSecureWindowCaptureBypassEnsureResult(outcome = "admission_blocked")
+    }
+    return secureWindowCaptureBypassOwner.ensureWithResult(
+      reason = reason,
+      preserveExistingLease = true
+    )
+  }
+
   private suspend fun disableSecureWindowCaptureBypass(
     reason: String = "ticket_session_release"
   ): TicketSecureWindowCaptureBypassReleaseResult {
@@ -6679,6 +6856,7 @@ class TicketStreamService : Service() {
   private fun streamPipelineSnapshot(nowMillis: Long): TicketStreamPipeline {
     val hardwareCapture = rootHardwareH264CaptureEngine.snapshot(nowMillis)
     val secureCaptureBypass = secureWindowCaptureBypassOwner.snapshot()
+    val startupPreflight = lastStartupPreflight
     return TicketStreamPipeline(
       controlClients = controlClients.size,
       videoClients = videoClients.size,
@@ -6749,6 +6927,11 @@ class TicketStreamService : Service() {
       clients = clientConnectionSnapshot(),
       secureWindowCaptureBypassActive = secureCaptureBypass.active,
       secureWindowCaptureBypassMessage = secureCaptureBypass.message,
+      startupPreflightOutcome = startupPreflight.outcome,
+      startupPreflightTotalMillis = startupPreflight.totalMillis,
+      startupPreflightPortraitMillis = startupPreflight.portraitMillis,
+      startupPreflightSecureCaptureMillis = startupPreflight.secureCaptureMillis,
+      lastStartupPreflightAgoMillis = ageMillis(startupPreflight.completedAtMillis, nowMillis),
       rootH264BlankProbeResult = lastRootH264BlankProbeResult,
       rootH264BlankProbeRecoveries = rootH264BlankProbeRecoveries,
       rootH264BlankProbeFailures = rootH264BlankProbeFailures,
@@ -14184,7 +14367,7 @@ class TicketStreamService : Service() {
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
     private const val SERVICE_DESTROY_JOIN_TIMEOUT_MILLIS = 12_000L
-    const val SERVER_VERSION = "ticket-stream-2026-08-31-all-intra-clarity-v328"
+    const val SERVER_VERSION = "ticket-stream-2026-09-01-fast-cold-start-v329"
     private const val CONTROL_CODE_MARKER_RESULT_HIERARCHY = "__marker_control_code_result__"
     private const val FRAME_ENVELOPE_VERSION = "tsf2"
     private const val FRAME_ENVELOPE_MAGIC = 0x54534632
