@@ -18,6 +18,9 @@ class TicketCaptureCadenceSourceTest {
   fun configDefinesOneFpsAllIntraWithoutAdaptiveRuntimeTiers() {
     assertTrue(config.contains("ROOT_HARDWARE_H264_FPS = 1"))
     assertTrue(config.contains("ROOT_HARDWARE_H264_FRAME_DEPENDENCY_MODE = \"all_intra\""))
+    assertTrue(config.contains("ROOT_HARDWARE_H264_QUALITY_PROFILE = \"hardware_h264_crisp_all_intra_1fps\""))
+    assertTrue(config.contains("ROOT_HARDWARE_H264_BITRATE = 8_000_000"))
+    assertTrue(config.contains("ROOT_HARDWARE_H264_TARGET_WIDTH = 1_000"))
     assertTrue(config.contains("ROOT_HARDWARE_H264_TRANSPORT = \"hardware-h264-annexb\""))
     assertTrue(config.contains("ROOT_HARDWARE_H264_COLOR_STANDARD = \"bt709_limited_sdr\""))
     assertTrue(config.contains("frameEnvelope: String = \"tsf2\""))
@@ -33,6 +36,7 @@ class TicketCaptureCadenceSourceTest {
     assertTrue(helper.contains("fixed all-intra capture requires 1 FPS"))
     assertTrue(helper.contains("MediaFormat.KEY_FRAME_RATE, encoderFps"))
     assertTrue(helper.contains("MediaFormat.KEY_I_FRAME_INTERVAL, 0"))
+    assertTrue(helper.contains("MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR"))
     assertTrue(helper.contains("requestSyncFrame(encoder);"))
     assertTrue(helper.contains("frame_dependency_mode=all_intra"))
     assertTrue(helper.contains("new TicketCaptureCadenceScheduler"))
@@ -41,6 +45,8 @@ class TicketCaptureCadenceSourceTest {
     assertFalse(helper.contains("MotionSampler"))
     assertFalse(helper.contains("TicketMotionCadenceController"))
     assertFalse(helper.contains("TicketAdaptiveKeyframeController"))
+    assertFalse(helper.contains("MediaFormat.KEY_QUALITY"))
+    assertFalse(helper.contains("BITRATE_MODE_CQ"))
     assertFalse(helper.contains("CONTROL_CODE_BURST"))
   }
 

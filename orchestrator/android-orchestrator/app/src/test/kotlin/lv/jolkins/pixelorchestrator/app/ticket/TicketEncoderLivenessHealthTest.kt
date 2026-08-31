@@ -29,7 +29,7 @@ class TicketEncoderLivenessHealthTest {
 
       engine.ingestStderrLine(
         "ENCODER_CONFIG name=c2.google.avc.encoder configured_profile=baseline configured_level=4 " +
-          "configured_bitrate_mode=cbr bitrate=1200000 configured_fps=1 " +
+          "configured_bitrate_mode=cbr bitrate=8000000 configured_fps=1 " +
           "keyframe_interval_frames=1 frame_dependency_mode=all_intra",
         nowMillis = 1_000L
       )

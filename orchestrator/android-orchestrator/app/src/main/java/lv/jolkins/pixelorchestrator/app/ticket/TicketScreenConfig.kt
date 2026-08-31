@@ -25,19 +25,19 @@ object TicketScreenConfig {
   const val MAX_EQUIVALENT_PIXELS = 1920 * 1080
   const val ROOT_HARDWARE_H264_CAPTURE_MODE = "root_hardware_h264"
   const val ROOT_HARDWARE_H264_TRANSPORT = "hardware-h264-annexb"
-  const val ROOT_HARDWARE_H264_QUALITY_PROFILE = "hardware_h264_all_intra_1fps"
+  const val ROOT_HARDWARE_H264_QUALITY_PROFILE = "hardware_h264_crisp_all_intra_1fps"
   const val ROOT_HARDWARE_H264_CODEC_STRING = "avc1.42C028"
   const val ROOT_HARDWARE_H264_FPS = 1
   const val ROOT_HARDWARE_H264_FRAME_DEPENDENCY_MODE = "all_intra"
-  const val ROOT_HARDWARE_H264_BITRATE = 1_200_000
-  const val ROOT_HARDWARE_H264_TARGET_WIDTH = 720
+  const val ROOT_HARDWARE_H264_BITRATE = 8_000_000
+  const val ROOT_HARDWARE_H264_TARGET_WIDTH = 1_000
   const val ROOT_HARDWARE_H264_KEYFRAME_INTERVAL_MILLIS = 1000
   const val ROOT_HARDWARE_H264_CAPTURE_SOURCE = "root_display_capture"
   const val ROOT_HARDWARE_H264_CAPTURE_METHOD = "app_process_mediacodec_surface_secure_screen_capture"
   const val ROOT_HARDWARE_H264_COLOR_CORRECTION = "red_blue_swap_high_brightness_sdr_gpu_paint_r1.08_g1.05_b1.03"
   const val ROOT_HARDWARE_H264_COLOR_STANDARD = "bt709_limited_sdr"
   // ScreenCapture exposes a one-pixel native display ring. Live encoded-frame proof requires
-  // two additional source pixels on the left and one on the right/bottom so filtered 1080-to-720
+  // two additional source pixels on the left and one on the right/bottom so filtered 1080-to-1000
   // sampling and 4:2:0 chroma cannot carry that saturated edge into the encoded outer pixels.
   const val TICKET_MEDIA_LEFT_CROP_SOURCE_PIXELS = 4
   const val TICKET_MEDIA_TOP_CROP_SOURCE_PIXELS = 200
@@ -460,8 +460,8 @@ internal object TicketCaptureGeometry {
 object TicketStreamSizing {
   fun rootHardwareH264(sourceWidth: Int, sourceHeight: Int): TicketStreamSize {
     val crop = TicketCaptureGeometry.sourceCrop(sourceWidth, sourceHeight)
-    // Preserve the deployed encoded dimensions. The new native-edge crop is scaled into the
-    // same output rectangle so the H.264/TSF2 and browser layout contracts stay stable.
+    // Keep the stream close to the native ticket width while remaining below both the existing
+    // equivalent-pixel ceiling and the H.264 Level 4 macroblock ceiling on the production Pixel.
     val legacyVisibleSourceHeight = (sourceHeight - crop.top).coerceAtLeast(1)
     val width = minOf(sourceWidth, TicketScreenConfig.ROOT_HARDWARE_H264_TARGET_WIDTH).evenAtLeastTwo()
     val height = ((legacyVisibleSourceHeight / sourceWidth.toFloat()) * width).roundToInt().evenAtLeastTwo()

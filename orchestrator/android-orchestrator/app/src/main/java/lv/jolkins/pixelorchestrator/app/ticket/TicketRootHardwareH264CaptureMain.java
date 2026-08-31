@@ -68,7 +68,10 @@ public final class TicketRootHardwareH264CaptureMain {
       throw new IllegalArgumentException("fixed all-intra capture requires 1 FPS");
     }
     int encoderFps = TicketCaptureCadenceScheduler.FIXED_FPS;
-    int bitrate = Math.max(500_000, intArg(args, "--bitrate", 5_000_000));
+    int bitrate = Math.max(
+      500_000,
+      intArg(args, "--bitrate", TicketScreenConfig.ROOT_HARDWARE_H264_BITRATE)
+    );
     int frames = intArg(args, "--frames", 0);
     boolean pngBase64 = hasFlag(args, "--png-base64");
     if (width <= 0 || height <= 0 || sourceWidth <= 0 || sourceHeight <= 0) {
