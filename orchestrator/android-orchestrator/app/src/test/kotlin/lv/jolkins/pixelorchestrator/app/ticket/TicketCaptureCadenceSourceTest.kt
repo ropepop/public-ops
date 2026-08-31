@@ -20,7 +20,7 @@ class TicketCaptureCadenceSourceTest {
     assertTrue(config.contains("ROOT_HARDWARE_H264_FRAME_DEPENDENCY_MODE = \"all_intra\""))
     assertTrue(config.contains("ROOT_HARDWARE_H264_QUALITY_PROFILE = \"hardware_h264_crisp_all_intra_1fps\""))
     assertTrue(config.contains("ROOT_HARDWARE_H264_BITRATE = 8_000_000"))
-    assertTrue(config.contains("ROOT_HARDWARE_H264_TARGET_WIDTH = 1_000"))
+    assertTrue(config.contains("ROOT_HARDWARE_H264_TARGET_WIDTH = 994"))
     assertTrue(config.contains("ROOT_HARDWARE_H264_TRANSPORT = \"hardware-h264-annexb\""))
     assertTrue(config.contains("ROOT_HARDWARE_H264_COLOR_STANDARD = \"bt709_limited_sdr\""))
     assertTrue(config.contains("frameEnvelope: String = \"tsf2\""))
