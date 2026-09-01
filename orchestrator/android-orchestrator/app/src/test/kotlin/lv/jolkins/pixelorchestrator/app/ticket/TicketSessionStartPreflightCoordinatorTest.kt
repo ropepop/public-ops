@@ -13,6 +13,43 @@ import org.junit.Test
 
 class TicketSessionStartPreflightCoordinatorTest {
   @Test
+  fun portraitCompletionCanArmWhileSecureCaptureIsStillRunning() = runTest {
+    val portraitComplete = CompletableDeferred<Unit>()
+    val secureStarted = CompletableDeferred<Unit>()
+    val releaseSecure = CompletableDeferred<Unit>()
+    val armed = CompletableDeferred<Unit>()
+    val result = async {
+      runTicketSessionStartPreflight(
+        portrait = {
+          portraitComplete.complete(Unit)
+          secureStarted.await()
+          "portrait_ok"
+        },
+        secureCapture = {
+          secureStarted.complete(Unit)
+          releaseSecure.await()
+          "secure_ok"
+        },
+        onPortraitComplete = { portrait ->
+          assertEquals("portrait_ok", portrait.getOrThrow())
+          assertTrue(portraitComplete.isCompleted)
+          assertTrue(secureStarted.isCompleted)
+          assertFalse(releaseSecure.isCompleted)
+          armed.complete(Unit)
+        }
+      )
+    }
+
+    armed.await()
+    assertFalse(result.isCompleted)
+    releaseSecure.complete(Unit)
+
+    val completed = result.await()
+    assertEquals("portrait_ok", completed.portrait.getOrThrow())
+    assertEquals("secure_ok", completed.secureCapture.getOrThrow())
+  }
+
+  @Test
   fun independentChecksStartTogetherAndBothAreAwaited() = runTest {
     val portraitStarted = CompletableDeferred<Unit>()
     val secureStarted = CompletableDeferred<Unit>()

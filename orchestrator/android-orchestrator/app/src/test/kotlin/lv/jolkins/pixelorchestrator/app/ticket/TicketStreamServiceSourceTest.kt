@@ -1181,7 +1181,7 @@ class TicketStreamServiceSourceTest {
     assertFalse(action.contains("UiAutomator"))
     assertFalse(action.contains("dumpViviHierarchy"))
     assertTrue(service.contains(
-      "ticket-stream-2026-09-01-fast-cold-start-v329"
+      "ticket-stream-2026-09-01-armed-cold-start-v330"
     ))
     assertFalse(service.contains(
       "ticket-stream-2026-08-25-native-edge-action-clamp-proof-v320"
@@ -2391,7 +2391,11 @@ class TicketStreamServiceSourceTest {
 
   @Test
   fun restartedRootEncoderDropsFramesFromThePreviousProcess() {
-    val stop = body(h264Engine, "private fun stopProcesses()", "private fun consumeCleanStopForFastStart")
+    val stop = body(
+      h264Engine,
+      "private fun stopProcesses(generation: Long)",
+      "private fun destroyProcessAndWait"
+    )
     assertTrue(h264Engine.contains("private val captureGeneration = AtomicLong(0L)"))
     assertTrue(h264Engine.contains("val parserGeneration = advanceCaptureGeneration()"))
     assertTrue(h264Engine.contains("if (parserGeneration == captureGeneration.get())"))

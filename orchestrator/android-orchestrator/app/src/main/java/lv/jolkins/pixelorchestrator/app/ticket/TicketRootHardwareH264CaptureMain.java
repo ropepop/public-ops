@@ -46,6 +46,7 @@ public final class TicketRootHardwareH264CaptureMain {
   private static final long STARTUP_PRIMER_DRAIN_POLL_MILLIS = 20L;
   private static final long STARTUP_PRIMER_FINAL_DRAIN_MILLIS = 300L;
   private static final long STARTUP_PRIMER_SETTLE_MILLIS = 100L;
+  private static final long ARM_ACTIVATION_TIMEOUT_MILLIS = 5_000L;
   // The public viewer is an SDR canvas. Keep the encoder metadata truthful and apply only a
   // conservative display-referred lift here, after correcting the capture surface's R/B order.
   // No offset is used so black UI surfaces remain black instead of turning gray.
@@ -77,6 +78,17 @@ public final class TicketRootHardwareH264CaptureMain {
     );
     int frames = intArg(args, "--frames", 0);
     boolean pngBase64 = hasFlag(args, "--png-base64");
+    boolean awaitActivation = hasFlag(args, "--await-activation");
+    long activationToken = longArg(args, "--activation-token", 0L);
+    long startupRequestedAtMillis = longArg(
+      args,
+      "--startup-requested-at-millis",
+      SystemClock.elapsedRealtime()
+    );
+    System.err.println(
+      "HELPER_STARTUP phase=main request_elapsed_ms=" +
+        Math.max(0L, SystemClock.elapsedRealtime() - startupRequestedAtMillis)
+    );
     if (width <= 0 || height <= 0 || sourceWidth <= 0 || sourceHeight <= 0) {
       throw new IllegalArgumentException("source and target dimensions are required");
     }
@@ -106,11 +118,15 @@ public final class TicketRootHardwareH264CaptureMain {
       return;
     }
 
+    // Construction only reflects hidden APIs and builds immutable capture parameters. It does
+    // not acquire pixels; the first capture() remains below the exact activation-token gate.
     SurfaceCapture capture = new SecureScreenCapture(sourceWidth, sourceHeight);
     MediaCodec encoder = MediaCodec.createEncoderByType("video/avc");
     Surface inputSurface = null;
     OutputStream output = new BufferedOutputStream(System.out, 256 * 1024);
     AtomicBoolean syncFrameRequested = new AtomicBoolean(true);
+    AtomicBoolean captureActivated = new AtomicBoolean(!awaitActivation);
+    CountDownLatch activationLatch = new CountDownLatch(awaitActivation ? 1 : 0);
     AtomicReference<ControlCodeVisualProbeRequest> controlCodeVisualProbeRequest =
       new AtomicReference<>(ControlCodeVisualProbeRequest.idle());
     Object frameWaitLock = new Object();
@@ -141,6 +157,15 @@ public final class TicketRootHardwareH264CaptureMain {
       inputSurface = encoder.createInputSurface();
       encoder.start();
       System.err.println(
+        "HELPER_STARTUP phase=encoder_started request_elapsed_ms=" +
+          Math.max(0L, SystemClock.elapsedRealtime() - startupRequestedAtMillis)
+      );
+      System.err.println(
+        "HELPER_STARTUP phase=codec_armed request_elapsed_ms=" +
+          Math.max(0L, SystemClock.elapsedRealtime() - startupRequestedAtMillis) +
+          " activation_required=" + awaitActivation
+      );
+      System.err.println(
         "ENCODER_CONFIG name=" + safeDiagnosticValue(encoder.getName()) +
           " configured_profile=baseline configured_level=4 configured_bitrate_mode=" +
           (supportsCbrBitrateMode(encoder) ? "cbr" : "encoder_default") +
@@ -151,9 +176,27 @@ public final class TicketRootHardwareH264CaptureMain {
       commandThread = startCommandReader(
         syncFrameRequested,
         controlCodeVisualProbeRequest,
+        captureActivated,
+        activationLatch,
+        activationToken,
+        startupRequestedAtMillis,
         frameWaitLock,
         cadenceScheduler
       );
+
+      // This is the hard privacy and admission boundary. Before activation the helper may load
+      // classes and configure MediaCodec, but it must not acquire a screen capture, post the
+      // input Surface, dequeue codec output, or write anything to stdout.
+      if (awaitActivation && !activationLatch.await(ARM_ACTIVATION_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS)) {
+        System.err.println(
+          "HELPER_STARTUP phase=activation_timeout request_elapsed_ms=" +
+            Math.max(0L, SystemClock.elapsedRealtime() - startupRequestedAtMillis)
+        );
+        return;
+      }
+      if (!captureActivated.get()) {
+        return;
+      }
 
       // The native Android display composition can carry a one-pixel colored ring at the
       // physical left, right, and bottom edges. The configured rectangle also leaves two source
@@ -200,6 +243,12 @@ public final class TicketRootHardwareH264CaptureMain {
         long captureStarted = SystemClock.elapsedRealtime();
         CapturedFrame source = capture.capture();
         long captureFinished = SystemClock.elapsedRealtime();
+        if (sent == 0) {
+          System.err.println(
+            "HELPER_STARTUP phase=first_capture_done request_elapsed_ms=" +
+              Math.max(0L, captureFinished - startupRequestedAtMillis)
+          );
+        }
         if (source == null) {
           throw new IllegalStateException("ScreenCapture returned no bitmap");
         }
@@ -226,6 +275,12 @@ public final class TicketRootHardwareH264CaptureMain {
               if (failure) {
                 throw new IllegalStateException("secure_screen_capture_blocked_or_blank");
               }
+            }
+            if (sent == 0) {
+              System.err.println(
+                "HELPER_STARTUP phase=visibility_done request_elapsed_ms=" +
+                  Math.max(0L, SystemClock.elapsedRealtime() - startupRequestedAtMillis)
+              );
             }
           }
           if (controlCodeVisualProbeActive) {
@@ -296,6 +351,12 @@ public final class TicketRootHardwareH264CaptureMain {
                 visualProbeRequest.untilMillis.set(0L);
               }
             }
+            if (sent == 0) {
+              System.err.println(
+                "HELPER_STARTUP phase=visual_probe_done request_elapsed_ms=" +
+                  Math.max(0L, SystemClock.elapsedRealtime() - startupRequestedAtMillis)
+              );
+            }
           }
           StartupPrimerRun encoderRun;
           encodeStarted = SystemClock.elapsedRealtime();
@@ -311,6 +372,18 @@ public final class TicketRootHardwareH264CaptureMain {
               outputAssembler,
               startupPrimer
             );
+            if (startupPrimer.inputPosts() > 0) {
+              System.err.println(
+                "HELPER_STARTUP phase=first_input request_elapsed_ms=" +
+                  Math.max(0L, startupPrimer.firstInputAtMillis() - startupRequestedAtMillis)
+              );
+            }
+            if (startupPrimer.firstKeyFrameForwarded()) {
+              System.err.println(
+                "HELPER_STARTUP phase=first_keyframe request_elapsed_ms=" +
+                  Math.max(0L, startupPrimer.firstKeyFrameAtMillis() - startupRequestedAtMillis)
+              );
+            }
             drawStarted = 0L;
             drawFinished = encoderRun.drawDurationMillis;
             if (startupPrimer.firstKeyFrameForwarded()) {
@@ -457,6 +530,10 @@ public final class TicketRootHardwareH264CaptureMain {
   private static Thread startCommandReader(
     AtomicBoolean syncFrameRequested,
     AtomicReference<ControlCodeVisualProbeRequest> controlCodeVisualProbeRequest,
+    AtomicBoolean captureActivated,
+    CountDownLatch activationLatch,
+    long activationToken,
+    long startupRequestedAtMillis,
     Object frameWaitLock,
     TicketCaptureCadenceScheduler cadenceScheduler
   ) {
@@ -465,7 +542,15 @@ public final class TicketRootHardwareH264CaptureMain {
         String line;
         while ((line = reader.readLine()) != null) {
           String cmd = line.trim();
-          if (cmd.equals("keyframe")) {
+          if (cmd.equals("activate:" + activationToken) && activationToken > 0L) {
+            if (captureActivated.compareAndSet(false, true)) {
+              System.err.println(
+                "HELPER_STARTUP phase=activation request_elapsed_ms=" +
+                  Math.max(0L, SystemClock.elapsedRealtime() - startupRequestedAtMillis)
+              );
+              activationLatch.countDown();
+            }
+          } else if (cmd.equals("keyframe")) {
             requestImmediateSyncFrame(syncFrameRequested, cadenceScheduler, frameWaitLock);
           } else if (
             cmd.startsWith("control_code_visual_probe:") ||
@@ -1228,6 +1313,15 @@ public final class TicketRootHardwareH264CaptureMain {
     for (int i = 0; i + 1 < args.length; i++) {
       if (name.equals(args[i])) {
         return Integer.parseInt(args[i + 1]);
+      }
+    }
+    return fallback;
+  }
+
+  private static long longArg(String[] args, String name, long fallback) {
+    for (int i = 0; i + 1 < args.length; i++) {
+      if (name.equals(args[i])) {
+        return parseLong(args[i + 1], fallback);
       }
     }
     return fallback;

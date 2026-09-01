@@ -205,6 +205,10 @@ final class TicketEncoderStartupPrimer {
     return firstKeyFrameAtMillis;
   }
 
+  long firstInputAtMillis() {
+    return firstInputAtMillis;
+  }
+
   long firstKeyFrameLatencyMillis() {
     if (firstInputAtMillis < 0L || firstKeyFrameAtMillis < 0L) {
       return -1L;

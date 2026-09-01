@@ -19,10 +19,13 @@ internal data class TicketSessionStartPreflightResults<P, S>(
 internal suspend fun <P, S> runTicketSessionStartPreflight(
   portrait: suspend () -> P,
   secureCapture: suspend () -> S,
+  onPortraitComplete: suspend (Result<P>) -> Unit = {},
   onCancelled: suspend () -> Unit = {}
 ): TicketSessionStartPreflightResults<P, S> = try {
   supervisorScope {
-    val portraitResult = async { capturePreflightResult(portrait) }
+    val portraitResult = async {
+      capturePreflightResult(portrait).also { onPortraitComplete(it) }
+    }
     val secureCaptureResult = async { capturePreflightResult(secureCapture) }
     TicketSessionStartPreflightResults(
       portrait = portraitResult.await(),
