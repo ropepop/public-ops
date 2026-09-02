@@ -553,6 +553,31 @@ class TicketVisualActionTest {
   }
 
   @Test
+  fun observationConsensusIgnoresTransientUnknownBeforeLoginProof() {
+    val consensus = TicketVisualObservationConsensus()
+
+    assertNull(consensus.offer(
+      TicketVisualActionObservation(1, TicketVisualPhoneState.UNKNOWN),
+      allowUnknown = false
+    ))
+    assertNull(consensus.offer(
+      TicketVisualActionObservation(2, TicketVisualPhoneState.UNKNOWN),
+      allowUnknown = false
+    ))
+    assertNull(consensus.offer(
+      TicketVisualActionObservation(3, TicketVisualPhoneState.LOGIN_REQUIRED),
+      allowUnknown = false
+    ))
+    assertEquals(
+      TicketVisualPhoneState.LOGIN_REQUIRED,
+      consensus.offer(
+        TicketVisualActionObservation(4, TicketVisualPhoneState.LOGIN_REQUIRED),
+        allowUnknown = false
+      )?.state
+    )
+  }
+
+  @Test
   fun observationConsensusRejectsSingleDuplicateAndConflictingListProofs() {
     val card = TicketVisualCardAnchor(
       anchor = "opaque-latest",

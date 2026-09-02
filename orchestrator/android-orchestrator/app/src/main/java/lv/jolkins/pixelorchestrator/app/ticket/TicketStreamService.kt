@@ -1567,7 +1567,7 @@ class TicketStreamService : Service() {
     val login = awaitStableTicketVisualActionObservation(
       reason = "vivi_reauth_login",
       timeoutMillis = VIVI_REAUTH_LOGIN_PROOF_TIMEOUT_MILLIS,
-      allowUnknown = true
+      allowUnknown = false
     )
     if (login?.state != TicketVisualPhoneState.LOGIN_REQUIRED) {
       return reauthAttentionOrFailure(request, "login_screen_not_detected")
@@ -1597,6 +1597,7 @@ class TicketStreamService : Service() {
       VIVI_REAUTH_ACCESSIBILITY_TIMEOUT_MILLIS
     )
     if (!emailSet) return reauthSnapshot(request, "failed", "complete", "login_fields_not_detected")
+    delay(VIVI_REAUTH_FIELD_SETTLE_MILLIS)
 
     if (!persistViviReauthPhase(request, "password_dispatching") ||
       !panelLease.beforeMutationAllowed()
@@ -1609,6 +1610,7 @@ class TicketStreamService : Service() {
       VIVI_REAUTH_ACCESSIBILITY_TIMEOUT_MILLIS
     )
     if (!passwordSet) return reauthSnapshot(request, "failed", "complete", "login_fields_not_detected")
+    delay(VIVI_REAUTH_FIELD_SETTLE_MILLIS)
 
     updateViviReauthPhase(request, "running", "submitting", "running")
     if (!persistViviReauthPhase(request, "submit_dispatching") ||
@@ -14861,6 +14863,7 @@ class TicketStreamService : Service() {
     private const val VIVI_REAUTH_CLEAR_TIMEOUT_MILLIS = 5_000L
     private const val VIVI_REAUTH_LOGIN_PROOF_TIMEOUT_MILLIS = 12_000L
     private const val VIVI_REAUTH_ACCESSIBILITY_TIMEOUT_MILLIS = 3_000L
+    private const val VIVI_REAUTH_FIELD_SETTLE_MILLIS = 150L
     private const val VIVI_REAUTH_VERIFY_TIMEOUT_MILLIS = 15_000L
     private const val VIVI_REAUTH_VERIFY_SLICE_MILLIS = 2_500L
     private const val VIVI_REAUTH_VERIFY_POLL_MILLIS = 200L

@@ -890,6 +890,32 @@ class TicketVisualActionClassifierTest {
   }
 
   @Test
+  fun currentDarkLoginRequiresLogoNeutralFormAndFullWidthGuestBar() {
+    val background = rgb(47, 54, 57)
+    val form = rgb(33, 40, 43)
+    val login = IntArray(TicketVisualActionClassifier.SAMPLE_WIDTH * TicketVisualActionClassifier.SAMPLE_HEIGHT) { background }
+    fill(login, 50, 69, 130, 84, YELLOW, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(login, 10, 90, 182, 175, form, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(login, 0, 257, 192, 281, YELLOW, TicketVisualActionClassifier.SAMPLE_WIDTH)
+
+    assertEquals("login_required", TicketVisualActionClassifier.classify(login).state)
+    assertEquals("login_required", TicketVisualActionClassifier.classify(upscaleToProbe(login)).state)
+
+    val missingLogo = login.copyOf()
+    fill(missingLogo, 38, 55, 158, 102, background, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    assertEquals("unknown", TicketVisualActionClassifier.classify(missingLogo).state)
+
+    val missingNeutralForm = login.copyOf()
+    fill(missingNeutralForm, 10, 90, 182, 175, YELLOW, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    assertTrue(TicketVisualActionClassifier.classify(missingNeutralForm).state != "login_required")
+
+    val insetGuestAction = login.copyOf()
+    fill(insetGuestAction, 0, 240, 192, 283, background, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(insetGuestAction, 20, 257, 172, 281, YELLOW, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    assertEquals("unknown", TicketVisualActionClassifier.classify(insetGuestAction).state)
+  }
+
+  @Test
   fun latestSelectionIgnoresExpiredAndNonRegistrationCardsAcrossMidnight() {
     val today = LocalDate.now()
     val expired = today.minusDays(2) to today.minusDays(1)

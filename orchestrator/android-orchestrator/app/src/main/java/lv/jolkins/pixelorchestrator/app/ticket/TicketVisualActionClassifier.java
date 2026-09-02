@@ -1709,7 +1709,61 @@ public final class TicketVisualActionClassifier {
         if (blue > 125 && blue - red > 30 && blue - green > 15) blueButton += 1;
       }
     }
-    return editableWhite > 2_000 && blueButton > 300;
+    if (editableWhite > 2_000 && blueButton > 300) return true;
+    return looksLikeCurrentDarkLogin(pixels);
+  }
+
+  /**
+   * Proves ViVi 1.0.99's current dark login layout without reading rendered text.
+   *
+   * <p>The screen combines three independently bounded shapes which do not occur together on a
+   * ticket: the compact orange ViVi mark, a large neutral two-field panel with almost no orange,
+   * and the edge-to-edge orange guest bar above the system navigation area. Requiring all three
+   * keeps a ticket card, registration slider, or route-home navigation from becoming login proof.</p>
+   */
+  private static boolean looksLikeCurrentDarkLogin(int[] pixels) {
+    int logoOrange = 0;
+    int logoOrangeRows = 0;
+    for (int y = 55; y < 102; y++) {
+      int rowOrange = 0;
+      for (int x = 38; x < 158; x++) {
+        if (isRegistrationColor(pixels[y * SAMPLE_WIDTH + x])) {
+          logoOrange += 1;
+          rowOrange += 1;
+        }
+      }
+      if (rowOrange >= 10) logoOrangeRows += 1;
+    }
+
+    int neutralDarkForm = 0;
+    int formOrange = 0;
+    for (int y = 90; y < 175; y++) {
+      for (int x = 10; x < 182; x++) {
+        int pixel = pixels[y * SAMPLE_WIDTH + x];
+        int lightness = luminance(pixel);
+        if (saturation(pixel) <= 48 && lightness >= 20 && lightness <= 100) {
+          neutralDarkForm += 1;
+        }
+        if (isRegistrationColor(pixel)) formOrange += 1;
+      }
+    }
+
+    int bottomOrange = 0;
+    int bottomWideRows = 0;
+    for (int y = 240; y < 283; y++) {
+      int rowOrange = 0;
+      for (int x = 0; x < SAMPLE_WIDTH; x++) {
+        if (isRegistrationColor(pixels[y * SAMPLE_WIDTH + x])) {
+          bottomOrange += 1;
+          rowOrange += 1;
+        }
+      }
+      if (rowOrange >= 180) bottomWideRows += 1;
+    }
+
+    return logoOrange >= 600 && logoOrange <= 2_000 && logoOrangeRows >= 10 &&
+      neutralDarkForm >= 11_000 && formOrange <= 200 &&
+      bottomOrange >= 3_200 && bottomWideRows >= 16;
   }
 
   private static Bounds scaleBounds(String wire) {
