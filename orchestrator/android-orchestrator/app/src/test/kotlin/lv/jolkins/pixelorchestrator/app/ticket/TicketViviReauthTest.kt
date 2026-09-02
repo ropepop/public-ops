@@ -343,6 +343,63 @@ class TicketViviReauthTest {
   }
 
   @Test
+  fun v3InitialConsensusCarriesActualUnknownTicketsRouteWithoutWideningLegacyOrBlockers() {
+    val unknownTickets = classifiedLowerNavObservation(TicketViviBottomTab.TICKETS)
+    assertEquals(TicketVisualPhoneState.UNKNOWN, unknownTickets.state)
+    val v3 = TicketViviReauthRequest(
+      "vivi-logout-login-1",
+      "rev",
+      logoutInApp = true
+    )
+    val v3Consensus = TicketVisualObservationConsensus()
+    assertNull(v3Consensus.offer(unknownTickets, allowUnknown = v3.logoutInApp))
+    val stableTickets = v3Consensus.offer(
+      unknownTickets.copy(probeId = unknownTickets.probeId + 1),
+      allowUnknown = v3.logoutInApp
+    )
+    assertEquals(TicketViviBottomTab.TICKETS, stableTickets?.bottomTab)
+    assertTrue(ticketViviLogoutLoginStartObservation(stableTickets))
+
+    listOf(
+      TicketViviReauthRequest("vivi-reauth-1", "rev"),
+      TicketViviReauthRequest("vivi-full-reset-1", "rev", resetAppData = true)
+    ).forEach { request ->
+      val consensus = TicketVisualObservationConsensus()
+      assertNull(consensus.offer(unknownTickets, allowUnknown = request.logoutInApp))
+      assertNull(
+        consensus.offer(
+          unknownTickets.copy(probeId = unknownTickets.probeId + 1),
+          allowUnknown = request.logoutInApp
+        )
+      )
+    }
+
+    val unknownWithoutTab = TicketVisualActionObservation(10, TicketVisualPhoneState.UNKNOWN)
+    val unknownConsensus = TicketVisualObservationConsensus()
+    assertNull(unknownConsensus.offer(unknownWithoutTab, allowUnknown = v3.logoutInApp))
+    val stableUnknown = unknownConsensus.offer(
+      unknownWithoutTab.copy(probeId = 11),
+      allowUnknown = v3.logoutInApp
+    )
+    assertFalse(ticketViviLogoutLoginStartObservation(stableUnknown))
+
+    listOf(
+      TicketVisualPhoneState.LOGIN_REQUIRED,
+      TicketVisualPhoneState.BLOCKED
+    ).forEachIndexed { index, state ->
+      val consensus = TicketVisualObservationConsensus()
+      val first = TicketVisualActionObservation(
+        probeId = 20L + index * 2,
+        state = state,
+        bottomTab = TicketViviBottomTab.TICKETS
+      )
+      assertNull(consensus.offer(first, allowUnknown = v3.logoutInApp))
+      val stable = consensus.offer(first.copy(probeId = first.probeId + 1), allowUnknown = true)
+      assertFalse(state.wireName, ticketViviLogoutLoginStartObservation(stable))
+    }
+  }
+
+  @Test
   fun journalWriteRequiresCommitAndExactReadBack() {
     val expected = TicketViviReauthJournal(
       requestId = "request-1",

@@ -1578,7 +1578,10 @@ class TicketStreamService : Service() {
     var login = awaitStableTicketVisualActionObservation(
       reason = "vivi_reauth_login",
       timeoutMillis = VIVI_REAUTH_LOGIN_PROOF_TIMEOUT_MILLIS,
-      allowUnknown = false
+      // v3 alone admits two agreeing UNKNOWN primary states so its independent, exact four-tab
+      // side channel can prove an otherwise unrecognized Tickets body. The route policy below
+      // still rejects UNKNOWN without a tab and every explicit login or blocker state.
+      allowUnknown = request.logoutInApp
     )
     // v1/v2 retain their legacy prove-or-login behavior. v3 is intentionally different: a
     // currently signed-in surface must first traverse the in-app logout route so the configured
@@ -15043,7 +15046,7 @@ class TicketStreamService : Service() {
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
     private const val SERVICE_DESTROY_JOIN_TIMEOUT_MILLIS = 12_000L
-    const val SERVER_VERSION = "ticket-stream-2026-09-03-vivi-logout-login-v335"
+    const val SERVER_VERSION = "ticket-stream-2026-09-03-vivi-logout-login-v336"
     private const val CONTROL_CODE_MARKER_RESULT_HIERARCHY = "__marker_control_code_result__"
     private const val FRAME_ENVELOPE_VERSION = "tsf2"
     private const val FRAME_ENVELOPE_MAGIC = 0x54534632
