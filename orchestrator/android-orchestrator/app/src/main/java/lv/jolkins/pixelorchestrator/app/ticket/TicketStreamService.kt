@@ -49,6 +49,8 @@ import lv.jolkins.pixelorchestrator.app.MainActivity
 import lv.jolkins.pixelorchestrator.app.SupervisorService
 import lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationPreferencesStore
 import lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationServiceBridge
+import lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationViviAuthSurface
+import lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationViviLoginField
 import lv.jolkins.pixelorchestrator.app.phoneautomation.TicketSliderGestureDispatchResult
 import lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationVisibleNode
 import lv.jolkins.pixelorchestrator.app.phoneautomation.PhonePortraitLock
@@ -399,11 +401,6 @@ class TicketStreamService : Service() {
     val completedAtMillis: Long = 0L
   )
 
-  private data class ViviLoginCredentials(
-    val email: String,
-    val secret: String
-  )
-
   private val serviceJob = SupervisorJob()
   private val serviceScope = CoroutineScope(serviceJob + Dispatchers.IO)
   private val secureCaptureStartupReconciled = CompletableDeferred<Boolean>()
@@ -462,6 +459,8 @@ class TicketStreamService : Service() {
   @Volatile private var ticketActionPanelDarkLeaseSnapshot = TicketActionPanelDarkLeaseSnapshot()
   private val ticketActionPanelDarkLeaseFailures = AtomicLong(0L)
   @Volatile private var activeTicketActionPanelDarkLease: TicketActionPanelDarkLease? = null
+  @Volatile private var viviReauthSnapshot = TicketViviReauthSnapshot()
+  @Volatile private var viviReauthCompletedAtMillis: Long = 0L
   private val controlCodeBrowserCaptureLock = Object()
   private val running = AtomicBoolean(false)
   private val pendingRootHardwareH264KeyFrame = TicketPendingKeyFrameRequest()
@@ -1408,6 +1407,442 @@ class TicketStreamService : Service() {
       }
       TicketSpacetimeCommandResult(ok = false, reason = publicReason, streamState = ticketSpacetimeStreamState())
     }
+  }
+
+  internal suspend fun handleTicketSpacetimeViviReauthCommand(
+    command: TicketSpacetimeCommand,
+    credentials: TicketSpacetimeViviCredentials?
+  ): TicketSpacetimeCommandResult {
+    val request = ticketViviReauthRequest(command)
+      ?: return viviReauthCommandResult(
+        TicketViviReauthSnapshot(
+          status = "failed",
+          phase = "complete",
+          reason = "internal_failure",
+          terminal = true
+        )
+      )
+    reconcileTicketSpacetimeViviReauthCommand(command)?.let { return it }
+    if (credentials == null || !credentials.valid) {
+      return terminalViviReauth(request, "failed", "credential_missing")
+    }
+    if (credentials.revision != request.credentialRevision) {
+      return terminalViviReauth(request, "failed", "credential_revision_stale")
+    }
+    val prior = loadViviReauthJournal()
+    if (prior.requestId.isNotBlank() && !prior.terminal) {
+      val status = if (prior.mutationMayHaveDispatched) "needs_attention" else "failed"
+      return terminalViviReauth(request, status, "visual_proof_failed")
+    }
+    return controlCodePhoneMutationLane.withOwnership {
+      runViviReauth(request, credentials)
+    }.let(::viviReauthCommandResult)
+  }
+
+  /**
+   * Reconciles only durable phone-side evidence for this exact request. The
+   * worker calls this before the database claim so a restart can publish a
+   * retained terminal result or deterministic uncertainty without fetching a
+   * credential or repeating any physical work.
+   */
+  internal fun reconcileTicketSpacetimeViviReauthCommand(
+    command: TicketSpacetimeCommand
+  ): TicketSpacetimeCommandResult? {
+    val request = ticketViviReauthRequest(command) ?: return null
+    val journal = loadViviReauthJournal()
+    retainedTicketViviReauthSnapshot(journal, request)?.let { retained ->
+      viviReauthSnapshot = retained
+      return viviReauthCommandResult(retained)
+    }
+    if (journal.requestId == request.requestId &&
+      journal.credentialRevision == request.credentialRevision &&
+      !journal.terminal && journal.requestId.isNotBlank()
+    ) {
+      val status = if (journal.mutationMayHaveDispatched) "needs_attention" else "failed"
+      return terminalViviReauth(request, status, "visual_proof_failed")
+    }
+    return null
+  }
+
+  private suspend fun runViviReauth(
+    request: TicketViviReauthRequest,
+    credentials: TicketSpacetimeViviCredentials
+  ): TicketViviReauthSnapshot {
+    val panelLease = TicketActionPanelDarkLease(
+      actionId = "vivi_reauth:${request.requestId}",
+      scope = serviceScope,
+      clampRootExecutor = ticketActionPanelDarkRootExecutor,
+      verifyRootExecutor = ticketActionPanelDarkVerifyRootExecutor,
+      physicalTouchState = PhoneAutomationServiceBridge::currentRootPhysicalTouchState,
+      ownerProcessId = android.os.Process.myPid(),
+      onSnapshotChanged = { snapshot ->
+        val prior = ticketActionPanelDarkLeaseSnapshot
+        if (snapshot.failure.isNotBlank() &&
+          (prior.ownerActionId != snapshot.ownerActionId || prior.failure.isBlank())
+        ) ticketActionPanelDarkLeaseFailures.incrementAndGet()
+        ticketActionPanelDarkLeaseSnapshot = snapshot
+        broadcastStatus()
+      }
+    )
+    activeTicketActionPanelDarkLease = panelLease
+    var acquired = false
+    var provisional = reauthSnapshot(request, "failed", "complete", "internal_failure")
+    var finalization: TicketActionPanelDarkLeaseFinalization? = null
+    try {
+      acquired = panelLease.acquire()
+      provisional = if (!acquired) {
+        reauthSnapshot(request, "failed", "complete", "visual_proof_failed")
+      } else {
+        executeViviReauthAttempt(request, credentials, panelLease)
+      }
+    } finally {
+      withContext(NonCancellable) {
+        finalization = if (acquired) {
+          panelLease.releaseAfterFinalConvergence("vivi_reauth_terminal")
+        } else {
+          panelLease.release("vivi_reauth_acquire_failed")
+        }
+        if (activeTicketActionPanelDarkLease === panelLease) activeTicketActionPanelDarkLease = null
+        PhoneAutomationServiceBridge.clearNonTouchInputTailForBrowserCriticalAction(
+          "ticket:vivi_reauth:${request.requestId.takeLast(24)}:released"
+        )
+      }
+    }
+    val safe = finalization?.safe == true
+    val terminal = if (provisional.ok && !safe) {
+      reauthSnapshot(request, "needs_attention", "complete", "visual_proof_failed")
+    } else {
+      provisional
+    }
+    return persistViviReauthTerminal(terminal)
+  }
+
+  private suspend fun executeViviReauthAttempt(
+    request: TicketViviReauthRequest,
+    credentials: TicketSpacetimeViviCredentials,
+    panelLease: TicketActionPanelDarkLease
+  ): TicketViviReauthSnapshot {
+    updateViviReauthPhase(request, "running", "opening_vivi", "running")
+    if (!streamActive ||
+      activeCaptureMode != CAPTURE_MODE_ROOT_HARDWARE_H264 ||
+      !hardwareCaptureVerified ||
+      !hardwareFrameBroadcastAllowed
+    ) {
+      val started = startTicketSession(prepareCaptureWithCurrentPhoneMutationOwnership = true)
+      if (!started.ok || !streamActive ||
+        activeCaptureMode != CAPTURE_MODE_ROOT_HARDWARE_H264 ||
+        !hardwareCaptureVerified ||
+        !hardwareFrameBroadcastAllowed
+      ) {
+        return reauthSnapshot(request, "failed", "complete", "visual_proof_failed")
+      }
+    }
+    if (!persistViviReauthPhase(request, "clear_dispatching")) {
+      return reauthSnapshot(request, "failed", "complete", "internal_failure")
+    }
+    if (!panelLease.beforeMutationAllowed()) {
+      return reauthSnapshot(request, "failed", "complete", "visual_proof_failed")
+    }
+    panelLease.markMutationMayHaveDispatched()
+    val cleared = inputRootExecutor.runScript(
+      "pm clear --user 0 ${TicketScreenConfig.VIVI_PACKAGE}",
+      VIVI_REAUTH_CLEAR_TIMEOUT_MILLIS.milliseconds
+    )
+    recordTicketEvent(
+      "vivi_reauth_package_clear",
+      "ok=${cleared.ok} duration_ms=${cleared.durationMs} exit_code=${cleared.exitCode}"
+    )
+    if (!cleared.ok || !cleared.stdout.lineSequence().any { it.trim() == "Success" }) {
+      return reauthSnapshot(request, "needs_attention", "complete", "visual_proof_failed")
+    }
+    if (!persistViviReauthPhase(request, "opening_vivi") || !panelLease.beforeMutationAllowed()) {
+      return reauthSnapshot(request, "needs_attention", "complete", "visual_proof_failed")
+    }
+    panelLease.markMutationMayHaveDispatched()
+    launchVivi()
+    ensureRootHardwareH264CaptureIfPossible()
+    rootHardwareH264CaptureEngine.requestImmediateRefresh("vivi_reauth_open")
+
+    updateViviReauthPhase(request, "running", "detecting_login", "running")
+    val login = awaitStableTicketVisualActionObservation(
+      reason = "vivi_reauth_login",
+      timeoutMillis = VIVI_REAUTH_LOGIN_PROOF_TIMEOUT_MILLIS,
+      allowUnknown = true
+    )
+    if (login?.state != TicketVisualPhoneState.LOGIN_REQUIRED) {
+      return reauthAttentionOrFailure(request, "login_screen_not_detected")
+    }
+    if (!PhoneAutomationServiceBridge.awaitAccessibilityConnection(
+        VIVI_REAUTH_ACCESSIBILITY_TIMEOUT_MILLIS
+      )
+    ) {
+      return reauthSnapshot(request, "needs_attention", "complete", "login_fields_not_detected")
+    }
+    val loginSurface = PhoneAutomationServiceBridge.classifyViviAuthSurface(
+      TicketScreenConfig.VIVI_PACKAGE
+    )
+    if (loginSurface != PhoneAutomationViviAuthSurface.LOGIN) {
+      return reauthAuthSurfaceResult(request, loginSurface, "login_fields_not_detected")
+    }
+
+    updateViviReauthPhase(request, "running", "entering_credentials", "running")
+    if (!persistViviReauthPhase(request, "email_dispatching") ||
+      !panelLease.beforeMutationAllowed()
+    ) return reauthSnapshot(request, "needs_attention", "complete", "visual_proof_failed")
+    panelLease.markMutationMayHaveDispatched()
+    val emailSet = PhoneAutomationServiceBridge.setViviLoginFieldText(
+      TicketScreenConfig.VIVI_PACKAGE,
+      PhoneAutomationViviLoginField.EMAIL,
+      credentials.email,
+      VIVI_REAUTH_ACCESSIBILITY_TIMEOUT_MILLIS
+    )
+    if (!emailSet) return reauthSnapshot(request, "failed", "complete", "login_fields_not_detected")
+
+    if (!persistViviReauthPhase(request, "password_dispatching") ||
+      !panelLease.beforeMutationAllowed()
+    ) return reauthSnapshot(request, "needs_attention", "complete", "visual_proof_failed")
+    panelLease.markMutationMayHaveDispatched()
+    val passwordSet = PhoneAutomationServiceBridge.setViviLoginFieldText(
+      TicketScreenConfig.VIVI_PACKAGE,
+      PhoneAutomationViviLoginField.PASSWORD,
+      credentials.password,
+      VIVI_REAUTH_ACCESSIBILITY_TIMEOUT_MILLIS
+    )
+    if (!passwordSet) return reauthSnapshot(request, "failed", "complete", "login_fields_not_detected")
+
+    updateViviReauthPhase(request, "running", "submitting", "running")
+    if (!persistViviReauthPhase(request, "submit_dispatching") ||
+      !panelLease.beforeMutationAllowed()
+    ) return reauthSnapshot(request, "needs_attention", "complete", "visual_proof_failed")
+    panelLease.markMutationMayHaveDispatched()
+    val submitted = PhoneAutomationServiceBridge.submitViviLogin(
+      TicketScreenConfig.VIVI_PACKAGE,
+      VIVI_REAUTH_ACCESSIBILITY_TIMEOUT_MILLIS
+    )
+    if (!submitted) return reauthSnapshot(request, "needs_attention", "complete", "visual_proof_failed")
+    if (!persistViviReauthPhase(request, "verifying_signed_in")) {
+      return reauthSnapshot(request, "needs_attention", "complete", "visual_proof_failed")
+    }
+    updateViviReauthPhase(request, "running", "verifying_signed_in", "running")
+    return verifyViviReauthResult(request)
+  }
+
+  private suspend fun verifyViviReauthResult(
+    request: TicketViviReauthRequest
+  ): TicketViviReauthSnapshot {
+    val deadline = SystemClock.elapsedRealtime() + VIVI_REAUTH_VERIFY_TIMEOUT_MILLIS
+    var lastState = TicketVisualPhoneState.UNKNOWN
+    while (SystemClock.elapsedRealtime() < deadline) {
+      rootHardwareH264CaptureEngine.requestImmediateRefresh("vivi_reauth_verify")
+      val remaining = (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(1L)
+      val observed = awaitStableTicketVisualActionObservation(
+        reason = "vivi_reauth_verify",
+        timeoutMillis = minOf(VIVI_REAUTH_VERIFY_SLICE_MILLIS, remaining),
+        allowUnknown = true
+      )
+      if (observed != null) lastState = observed.state
+      if (lastState in setOf(
+          TicketVisualPhoneState.ACTIVATED_DETAIL,
+          TicketVisualPhoneState.UNACTIVATED_DETAIL,
+          TicketVisualPhoneState.TICKET_LIST,
+          TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY,
+          TicketVisualPhoneState.VIVI_HOME
+        )
+      ) {
+        val watermark = awaitTicketVisualActionFrameWatermark("vivi_reauth_signed_in_proof")
+          ?: return reauthSnapshot(
+            request,
+            "needs_attention",
+            "complete",
+            "visual_proof_failed"
+          )
+        return reauthSnapshot(
+          request,
+          "succeeded",
+          "complete",
+          "signed_in_proven",
+          proofSource = "phone_visual",
+          streamEpoch = watermark.first,
+          frameSequence = watermark.second,
+          ok = true
+        )
+      }
+      when (PhoneAutomationServiceBridge.classifyViviAuthSurface(TicketScreenConfig.VIVI_PACKAGE)) {
+        PhoneAutomationViviAuthSurface.ADDITIONAL_VERIFICATION ->
+          return reauthSnapshot(request, "needs_attention", "complete", "additional_verification_required")
+        PhoneAutomationViviAuthSurface.DEVICE_LINK ->
+          return reauthSnapshot(request, "needs_attention", "complete", "device_link_required")
+        PhoneAutomationViviAuthSurface.PROFILE_SELECTION ->
+          return reauthSnapshot(request, "needs_attention", "complete", "profile_selection_required")
+        PhoneAutomationViviAuthSurface.CAPTCHA ->
+          return reauthSnapshot(request, "needs_attention", "complete", "captcha_required")
+        PhoneAutomationViviAuthSurface.ONBOARDING ->
+          return reauthSnapshot(request, "needs_attention", "complete", "onboarding_required")
+        else -> Unit
+      }
+      delay(VIVI_REAUTH_VERIFY_POLL_MILLIS)
+    }
+    return if (lastState == TicketVisualPhoneState.LOGIN_REQUIRED) {
+      reauthSnapshot(request, "failed", "complete", "credentials_rejected")
+    } else {
+      reauthAttentionOrFailure(request, "visual_proof_failed")
+    }
+  }
+
+  private suspend fun reauthAttentionOrFailure(
+    request: TicketViviReauthRequest,
+    fallbackReason: String
+  ): TicketViviReauthSnapshot = when (
+    PhoneAutomationServiceBridge.classifyViviAuthSurface(TicketScreenConfig.VIVI_PACKAGE)
+  ) {
+    PhoneAutomationViviAuthSurface.ADDITIONAL_VERIFICATION ->
+      reauthSnapshot(request, "needs_attention", "complete", "additional_verification_required")
+    PhoneAutomationViviAuthSurface.DEVICE_LINK ->
+      reauthSnapshot(request, "needs_attention", "complete", "device_link_required")
+    PhoneAutomationViviAuthSurface.PROFILE_SELECTION ->
+      reauthSnapshot(request, "needs_attention", "complete", "profile_selection_required")
+    PhoneAutomationViviAuthSurface.CAPTCHA ->
+      reauthSnapshot(request, "needs_attention", "complete", "captcha_required")
+    PhoneAutomationViviAuthSurface.ONBOARDING ->
+      reauthSnapshot(request, "needs_attention", "complete", "onboarding_required")
+    else -> reauthSnapshot(request, "needs_attention", "complete", fallbackReason)
+  }
+
+  private fun reauthAuthSurfaceResult(
+    request: TicketViviReauthRequest,
+    surface: PhoneAutomationViviAuthSurface,
+    fallbackReason: String
+  ): TicketViviReauthSnapshot = when (surface) {
+    PhoneAutomationViviAuthSurface.ADDITIONAL_VERIFICATION ->
+      reauthSnapshot(request, "needs_attention", "complete", "additional_verification_required")
+    PhoneAutomationViviAuthSurface.DEVICE_LINK ->
+      reauthSnapshot(request, "needs_attention", "complete", "device_link_required")
+    PhoneAutomationViviAuthSurface.PROFILE_SELECTION ->
+      reauthSnapshot(request, "needs_attention", "complete", "profile_selection_required")
+    PhoneAutomationViviAuthSurface.CAPTCHA ->
+      reauthSnapshot(request, "needs_attention", "complete", "captcha_required")
+    PhoneAutomationViviAuthSurface.ONBOARDING ->
+      reauthSnapshot(request, "needs_attention", "complete", "onboarding_required")
+    else -> reauthSnapshot(request, "needs_attention", "complete", fallbackReason)
+  }
+
+  private fun reauthSnapshot(
+    request: TicketViviReauthRequest,
+    status: String,
+    phase: String,
+    reason: String,
+    proofSource: String = "",
+    streamEpoch: Long = 0L,
+    frameSequence: Long = 0L,
+    ok: Boolean = false
+  ) = TicketViviReauthSnapshot(
+    requestId = request.requestId,
+    credentialRevision = request.credentialRevision,
+    status = status,
+    phase = phase,
+    reason = reason,
+    proofSource = proofSource,
+    streamEpoch = streamEpoch,
+    frameSequence = frameSequence,
+    terminal = phase == "complete",
+    ok = ok
+  )
+
+  private fun updateViviReauthPhase(
+    request: TicketViviReauthRequest,
+    status: String,
+    phase: String,
+    reason: String
+  ) {
+    viviReauthSnapshot = reauthSnapshot(request, status, phase, reason)
+    broadcastStatus()
+  }
+
+  private fun terminalViviReauth(
+    request: TicketViviReauthRequest,
+    status: String,
+    reason: String
+  ): TicketSpacetimeCommandResult {
+    return viviReauthCommandResult(
+      persistViviReauthTerminal(reauthSnapshot(request, status, "complete", reason))
+    )
+  }
+
+  private fun persistViviReauthTerminal(snapshot: TicketViviReauthSnapshot): TicketViviReauthSnapshot {
+    val value = TicketViviReauthJournal(
+      requestId = snapshot.requestId,
+      credentialRevision = snapshot.credentialRevision,
+      phase = "terminal",
+      terminalStatus = snapshot.status,
+      terminalReason = snapshot.reason,
+      proofSource = snapshot.proofSource,
+      streamEpoch = snapshot.streamEpoch,
+      frameSequence = snapshot.frameSequence,
+      terminalOk = snapshot.ok
+    )
+    val terminal = if (persistViviReauthJournal(value)) snapshot else snapshot.copy(
+      status = "needs_attention",
+      reason = "internal_failure",
+      ok = false
+    )
+    viviReauthSnapshot = terminal
+    viviReauthCompletedAtMillis = SystemClock.elapsedRealtime()
+    broadcastStatus()
+    return terminal
+  }
+
+  private fun viviReauthCommandResult(snapshot: TicketViviReauthSnapshot) =
+    TicketSpacetimeCommandResult(
+      ok = snapshot.ok,
+      reason = snapshot.reason.ifBlank { "internal_failure" },
+      streamState = ticketSpacetimeStreamState(),
+      terminal = snapshot.terminal,
+      viviReauth = snapshot
+    )
+
+  private fun loadViviReauthJournal(): TicketViviReauthJournal {
+    val preferences = applicationContext.getSharedPreferences(VIVI_REAUTH_JOURNAL_PREFERENCES, Context.MODE_PRIVATE)
+    return TicketViviReauthJournal(
+      requestId = preferences.getString("request_id", "").orEmpty(),
+      credentialRevision = preferences.getString("credential_revision", "").orEmpty(),
+      phase = preferences.getString("phase", "").orEmpty(),
+      terminalStatus = preferences.getString("terminal_status", "").orEmpty(),
+      terminalReason = preferences.getString("terminal_reason", "").orEmpty(),
+      proofSource = preferences.getString("proof_source", "").orEmpty(),
+      streamEpoch = preferences.getLong("stream_epoch", 0L),
+      frameSequence = preferences.getLong("frame_sequence", 0L),
+      terminalOk = preferences.getBoolean("terminal_ok", false)
+    )
+  }
+
+  private fun persistViviReauthPhase(request: TicketViviReauthRequest, phase: String): Boolean =
+    persistViviReauthJournal(
+      TicketViviReauthJournal(
+        requestId = request.requestId,
+        credentialRevision = request.credentialRevision,
+        phase = phase
+      )
+    )
+
+  private fun persistViviReauthJournal(value: TicketViviReauthJournal): Boolean {
+    val preferences = applicationContext.getSharedPreferences(VIVI_REAUTH_JOURNAL_PREFERENCES, Context.MODE_PRIVATE)
+    return ticketViviReauthJournalWriteProved(
+      value,
+      commit = {
+        preferences.edit()
+          .putString("request_id", value.requestId)
+          .putString("credential_revision", value.credentialRevision)
+          .putString("phase", value.phase)
+          .putString("terminal_status", value.terminalStatus)
+          .putString("terminal_reason", value.terminalReason)
+          .putString("proof_source", value.proofSource)
+          .putLong("stream_epoch", value.streamEpoch)
+          .putLong("frame_sequence", value.frameSequence)
+          .putBoolean("terminal_ok", value.terminalOk)
+          .commit()
+      },
+      readBack = ::loadViviReauthJournal
+    )
   }
 
   /**
@@ -5179,7 +5614,8 @@ class TicketStreamService : Service() {
       return false
     }
     if (state == TicketViviRecoveryState.LOGIN_REQUIRED) {
-      return loginViviIfNeeded(hierarchy, "active_guard:$reason")
+      recordTicketEvent("vivi_login_owner_action_required", "source=active_guard")
+      return false
     }
     val action = TicketViviPageEnforcer.recoveryActionForHierarchy(hierarchy)
     if (action == null) {
@@ -5252,198 +5688,6 @@ class TicketStreamService : Service() {
       "action=$actionReason reason=$guardReason clients=${totalClientCount()}"
     )
     startTicketSession()
-  }
-
-  private suspend fun loginViviIfNeeded(hierarchy: String, reason: String): Boolean {
-    val cleanReason = sanitizeViviLoginReason(reason)
-    val surface = TicketViviPageEnforcer.loginSurfaceForHierarchy(hierarchy)
-    if (surface == null) {
-      recordViviLoginStatus("screen_not_detected", cleanReason, completed = true)
-      recordTicketEvent("vivi_login_skipped", "screen_not_detected reason=$cleanReason")
-      return false
-    }
-    val credentials = loadViviLoginCredentials(cleanReason) ?: return false
-    recordViviLoginStatus("started", cleanReason)
-    recordTicketEvent("vivi_login_started", "reason=$cleanReason credentials_configured=true")
-    val visibleEmail = surface.visibleEmail.trim()
-    if (visibleEmail != credentials.email) {
-      if (!enterViviLoginText(surface.email, credentials.email, "vivi_login_email")) {
-        recordViviLoginStatus("email_entry_failed", cleanReason, completed = true)
-        recordTicketEvent("vivi_login_failed", "stage=email_entry reason=$cleanReason")
-        return false
-      }
-      delay(VIVI_LOGIN_FIELD_SETTLE_MILLIS)
-    }
-    if (!enterViviLoginText(surface.password, credentials.secret, "vivi_login_secret")) {
-      recordViviLoginStatus("secret_entry_failed", cleanReason, completed = true)
-      recordTicketEvent("vivi_login_failed", "stage=secret_entry reason=$cleanReason")
-      return false
-    }
-    delay(VIVI_LOGIN_FIELD_SETTLE_MILLIS)
-    val submitAction = resolveViviLoginSubmitAfterSecret(surface.submit, cleanReason)
-    val submit = runFastNonTouchInput(
-      "input tap ${submitAction.x} ${submitAction.y}",
-      "vivi_login_submit"
-    )
-    if (!submit.ok) {
-      recordViviLoginStatus("submit_failed", cleanReason, completed = true)
-      recordTicketEvent("vivi_login_failed", "stage=submit reason=$cleanReason duration_ms=${submit.durationMs}")
-      return false
-    }
-    recordTicketEvent("vivi_login_submitted", "reason=$cleanReason")
-    return waitForViviLoginScreenToDisappear(cleanReason)
-  }
-
-  private suspend fun resolveViviLoginSubmitAfterSecret(
-    fallback: TicketViviPageAction,
-    reason: String
-  ): TicketViviPageAction {
-    val refreshed = observeRootViviState(
-      reason = "vivi_login_submit_target:$reason",
-      timeoutMillis = VIVI_LOGIN_ROOT_DUMP_TIMEOUT_MILLIS
-    )
-    TicketViviPageEnforcer.loginSurfaceForHierarchy(refreshed.hierarchy.orEmpty())?.submit?.let { action ->
-      return action
-    }
-    if (refreshed.state == TicketViviRecoveryState.LOGIN_REQUIRED) {
-      runFastNonTouchInput("input keyevent KEYCODE_BACK", "vivi_login_hide_keyboard")
-      delay(VIVI_LOGIN_FIELD_SETTLE_MILLIS)
-      val keyboardHidden = observeRootViviState(
-        reason = "vivi_login_submit_target_keyboard_hidden:$reason",
-        timeoutMillis = VIVI_LOGIN_ROOT_DUMP_TIMEOUT_MILLIS
-      )
-      TicketViviPageEnforcer.loginSurfaceForHierarchy(keyboardHidden.hierarchy.orEmpty())?.submit?.let { action ->
-        return action
-      }
-    }
-    recordTicketEvent("vivi_login_submit_target_fallback", "state=${refreshed.state.name} reason=$reason")
-    return fallback
-  }
-
-  private suspend fun enterViviLoginText(
-    action: TicketViviPageAction,
-    value: String,
-    reason: String
-  ): Boolean {
-    val textEntryCommand =
-      if (reason == "vivi_login_secret") {
-        "input text ${shellQuote(androidInputTextLiteral(value))}"
-      } else {
-        """
-          cmd clipboard set text ${shellQuote(value)} >/dev/null 2>&1
-          input keyevent KEYCODE_PASTE
-        """.trimIndent()
-      }
-    val command = """
-      input tap ${action.x} ${action.y}
-      sleep 0.100
-      input keyevent KEYCODE_MOVE_END
-      for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80; do input keyevent KEYCODE_DEL; done
-      $textEntryCommand
-    """.trimIndent()
-    return runFastNonTouchInput(command, reason).ok
-  }
-
-  private suspend fun waitForViviLoginScreenToDisappear(reason: String): Boolean {
-    val deadlineMillis = SystemClock.elapsedRealtime() + VIVI_LOGIN_POST_SUBMIT_TIMEOUT_MILLIS
-    var lastState = TicketViviRecoveryState.LOGIN_REQUIRED
-    while (SystemClock.elapsedRealtime() < deadlineMillis) {
-      delay(VIVI_LOGIN_POST_SUBMIT_POLL_MILLIS)
-      val observation = observeRootViviState(
-        reason = "vivi_login_wait:$reason",
-        timeoutMillis = VIVI_LOGIN_ROOT_DUMP_TIMEOUT_MILLIS
-      )
-      lastState = observation.state
-      if (observation.state == TicketViviRecoveryState.AUTH_ATTENTION_REQUIRED) {
-        recordViviLoginStatus("attention_required", reason, completed = true)
-        recordTicketEvent("vivi_login_attention_required", "state=${observation.state.name} reason=$reason")
-        return false
-      }
-      if (
-        observation.state != TicketViviRecoveryState.LOGIN_REQUIRED &&
-        observation.state != TicketViviRecoveryState.UNKNOWN_VIVI &&
-        observation.state != TicketViviRecoveryState.BLANK
-      ) {
-        recordViviLoginStatus("succeeded", reason, completed = true)
-        recordTicketEvent("vivi_login_succeeded", "state=${observation.state.name} reason=$reason")
-        return true
-      }
-    }
-    recordViviLoginStatus("timeout", reason, completed = true)
-    recordTicketEvent("vivi_login_failed", "stage=wait state=${lastState.name} reason=$reason")
-    return false
-  }
-
-  private suspend fun loadViviLoginCredentials(reason: String): ViviLoginCredentials? {
-    val path = shellQuote(VIVI_LOGIN_SECRET_FILE)
-    val result = wakeRootExecutor.runScript(
-      """
-        if [ ! -r $path ]; then
-          exit 44
-        fi
-        cat $path
-      """.trimIndent(),
-      VIVI_LOGIN_SECRET_READ_TIMEOUT_MILLIS.milliseconds
-    )
-    if (!result.ok || result.stdout.isBlank()) {
-      recordViviLoginStatus("credentials_missing", reason, completed = true)
-      recordTicketEvent("vivi_login_credentials_missing", "reason=$reason")
-      return null
-    }
-    val credentials = parseViviLoginCredentials(result.stdout)
-    if (credentials == null) {
-      recordViviLoginStatus("credentials_invalid", reason, completed = true)
-      recordTicketEvent("vivi_login_credentials_invalid", "reason=$reason")
-    }
-    return credentials
-  }
-
-  private fun parseViviLoginCredentials(raw: String): ViviLoginCredentials? {
-    var email = ""
-    var secret = ""
-    raw.lineSequence().forEach { line ->
-      val trimmed = line.trim()
-      if (trimmed.isBlank() || trimmed.startsWith("#")) {
-        return@forEach
-      }
-      val separator = trimmed.indexOf('=')
-      if (separator <= 0) {
-        return@forEach
-      }
-      val key = trimmed.substring(0, separator).trim()
-      val value = decodeViviLoginEnvValue(trimmed.substring(separator + 1))
-      when (key) {
-        VIVI_LOGIN_EMAIL_ENV -> email = value
-        VIVI_LOGIN_SECRET_ENV -> secret = value
-      }
-    }
-    return if (email.isNotBlank() && secret.isNotBlank()) {
-      ViviLoginCredentials(email = email, secret = secret)
-    } else {
-      null
-    }
-  }
-
-  private fun decodeViviLoginEnvValue(raw: String): String {
-    val trimmed = raw.trim()
-    if (trimmed.length >= 2) {
-      val first = trimmed.first()
-      val last = trimmed.last()
-      if ((first == '\'' && last == '\'') || (first == '"' && last == '"')) {
-        return trimmed.substring(1, trimmed.length - 1)
-      }
-    }
-    return trimmed
-  }
-
-  private fun recordViviLoginStatus(status: String, reason: String, completed: Boolean = false) {
-    recordTicketEvent("vivi_login_$status", "reason=${sanitizeViviLoginReason(reason)} completed=$completed")
-  }
-
-  private fun sanitizeViviLoginReason(reason: String): String {
-    return reason
-      .take(96)
-      .replace(Regex("""[^A-Za-z0-9_:.=-]"""), "_")
   }
 
   private fun recentForegroundGuardTicketDetailStillFresh(nowMillis: Long): Boolean {
@@ -7156,6 +7400,15 @@ class TicketStreamService : Service() {
         lastDuplicateRequestId = lastDuplicateControlCodeRequestId,
         lastDuplicateAgoMillis = ageMillis(lastDuplicateControlCodeResultAtMillis, nowMillis)
       ),
+      viviReauth = viviReauthSnapshot.let { snapshot ->
+        TicketViviReauthHealth(
+          status = snapshot.status,
+          phase = snapshot.phase,
+          reason = snapshot.reason,
+          credentialRevisionObserved = snapshot.credentialRevision.isNotBlank(),
+          completedAgoMillis = ageMillis(viviReauthCompletedAtMillis, nowMillis)
+        )
+      },
       latestTicketReselect = TicketLatestTicketReselectHealth(
         status = "retired",
         active = false,
@@ -7838,16 +8091,10 @@ class TicketStreamService : Service() {
             lastStep = "wake_root_ticket_detail_aztec_visual_unproved"
           }
         }
-        if (
-          state == TicketViviRecoveryState.LOGIN_REQUIRED &&
-          wakeRecoveryActions < maxRecoveryActions &&
-          loginViviIfNeeded(observation.hierarchy.orEmpty(), "wake_root:$reason")
-        ) {
-          wakeRecoveryActions += 1
-          lastStep = "wake_root_login_submitted"
-          val recoveryBudgetMillis = maxOf(budgetMillis, TICKET_WAKE_RECOVERY_BUDGET_MILLIS)
-          delay(minOf(TICKET_WAKE_RECOVERY_ACTION_SETTLE_MILLIS, remainingMillis(recoveryBudgetMillis)).coerceAtLeast(0L))
-          continue
+        if (state == TicketViviRecoveryState.LOGIN_REQUIRED) {
+          recordTicketEvent("vivi_login_owner_action_required", "source=wake_root")
+          lastStep = "wake_root_login_owner_action_required"
+          break
         }
         if (state == TicketViviRecoveryState.CONTROL_CODE_POPUP && !attemptedPopupWakeReturn) {
           attemptedPopupWakeReturn = true
@@ -8003,6 +8250,7 @@ class TicketStreamService : Service() {
       }
       delay(minOf(TICKET_WAKE_FAST_POLL_MILLIS, remainingMillis(activeBudgetMillis)).coerceAtLeast(0L))
     }
+    return result(false, lastState, lastStep)
   }
 
   private suspend fun proveTicketDetailAfterFastCardSelection(
@@ -8981,6 +9229,7 @@ class TicketStreamService : Service() {
     return controlCodeModeActive ||
       controlCodeRequestActive() ||
       ticketActionV3Job?.isActive == true ||
+      viviReauthSnapshot.status == "running" ||
       now < controlCodeTransitionGraceUntilMillis ||
       ticketSessionState == TICKET_SESSION_CONTROL_EXIT
   }
@@ -13621,12 +13870,6 @@ class TicketStreamService : Service() {
     return "'" + value.replace("'", "'\"'\"'") + "'"
   }
 
-  private fun androidInputTextLiteral(value: String): String {
-    return value
-      .replace("%", "%25")
-      .replace(" ", "%s")
-  }
-
   private fun recordInputCommandResult(reason: String, result: RootResult) {
     recordTicketEvent(
       "input_command",
@@ -14461,7 +14704,7 @@ class TicketStreamService : Service() {
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
     private const val SERVICE_DESTROY_JOIN_TIMEOUT_MILLIS = 12_000L
-    const val SERVER_VERSION = "ticket-stream-2026-09-01-armed-cold-start-v330"
+    const val SERVER_VERSION = "ticket-stream-2026-09-02-vivi-reauth-v331"
     private const val CONTROL_CODE_MARKER_RESULT_HIERARCHY = "__marker_control_code_result__"
     private const val FRAME_ENVELOPE_VERSION = "tsf2"
     private const val FRAME_ENVELOPE_MAGIC = 0x54534632
@@ -14614,14 +14857,13 @@ class TicketStreamService : Service() {
     private const val ACTIVE_GUARD_RECOVERY_SESSION_RETRY_COOLDOWN_MILLIS = 3_000L
     private const val TICKET_SCREEN_WAKE_HOLD_MILLIS = 30_000L
     private const val TICKET_SCREEN_WAKE_REQUEST_COOLDOWN_MILLIS = 2_000L
-    private const val VIVI_LOGIN_SECRET_FILE = "/data/local/pixel-stack/conf/apps/ticket-screen-vivi-login.env"
-    private const val VIVI_LOGIN_EMAIL_ENV = "VIVI_LOGIN_EMAIL"
-    private const val VIVI_LOGIN_SECRET_ENV = "VIVI_LOGIN_PASSWORD"
-    private const val VIVI_LOGIN_SECRET_READ_TIMEOUT_MILLIS = 1_500L
-    private const val VIVI_LOGIN_FIELD_SETTLE_MILLIS = 150L
-    private const val VIVI_LOGIN_POST_SUBMIT_TIMEOUT_MILLIS = 12_000L
-    private const val VIVI_LOGIN_POST_SUBMIT_POLL_MILLIS = 400L
-    private const val VIVI_LOGIN_ROOT_DUMP_TIMEOUT_MILLIS = 3_000L
+    private const val VIVI_REAUTH_JOURNAL_PREFERENCES = "ticket_vivi_reauth_journal_v1"
+    private const val VIVI_REAUTH_CLEAR_TIMEOUT_MILLIS = 5_000L
+    private const val VIVI_REAUTH_LOGIN_PROOF_TIMEOUT_MILLIS = 12_000L
+    private const val VIVI_REAUTH_ACCESSIBILITY_TIMEOUT_MILLIS = 3_000L
+    private const val VIVI_REAUTH_VERIFY_TIMEOUT_MILLIS = 15_000L
+    private const val VIVI_REAUTH_VERIFY_SLICE_MILLIS = 2_500L
+    private const val VIVI_REAUTH_VERIFY_POLL_MILLIS = 200L
     private const val CONTROL_CODE_POPUP_READY_CACHE_MILLIS = 2_000L
     private const val CONTROL_CODE_FAST_ROOT_DUMP_TIMEOUT_MILLIS = 8_000L
     private const val CONTROL_CODE_RAW_TICKET_ROOT_CONFIRM_TIMEOUT_MILLIS = 8_000L

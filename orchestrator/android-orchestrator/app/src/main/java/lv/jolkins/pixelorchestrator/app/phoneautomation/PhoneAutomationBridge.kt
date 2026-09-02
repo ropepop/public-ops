@@ -100,7 +100,8 @@ data class PhoneAutomationVisibleNode(
   val focused: Boolean = false,
   val editable: Boolean = false,
   val focusable: Boolean = false,
-  val hint: String = ""
+  val hint: String = "",
+  val password: Boolean = false
 )
 
 internal interface PhoneAutomationAccessibilityHost {
@@ -163,6 +164,22 @@ internal interface PhoneAutomationAccessibilityHost {
     text: String,
     timeoutMillis: Long
   ): Boolean
+
+  suspend fun setViviLoginFieldText(
+    expectedPackageName: String,
+    field: PhoneAutomationViviLoginField,
+    text: String,
+    timeoutMillis: Long
+  ): Boolean = false
+
+  suspend fun submitViviLogin(
+    expectedPackageName: String,
+    timeoutMillis: Long
+  ): Boolean = false
+
+  suspend fun classifyViviAuthSurface(
+    expectedPackageName: String
+  ): PhoneAutomationViviAuthSurface = PhoneAutomationViviAuthSurface.UNKNOWN
 
   suspend fun setViviControlCodeTextWithoutKeyboard(
     expectedPackageName: String,
@@ -604,6 +621,34 @@ object PhoneAutomationServiceBridge {
     return withTimeoutOrNull(timeoutMillis.accessibilityCallTimeoutMillis()) {
       service.setTextInFirstEditableInput(expectedPackageName, text, timeoutMillis)
     } ?: false
+  }
+
+  suspend fun setViviLoginFieldText(
+    expectedPackageName: String,
+    field: PhoneAutomationViviLoginField,
+    text: String,
+    timeoutMillis: Long
+  ): Boolean {
+    val service = accessibilityService.value ?: return false
+    return withTimeoutOrNull(timeoutMillis.accessibilityCallTimeoutMillis()) {
+      service.setViviLoginFieldText(expectedPackageName, field, text, timeoutMillis)
+    } ?: false
+  }
+
+  suspend fun submitViviLogin(expectedPackageName: String, timeoutMillis: Long): Boolean {
+    val service = accessibilityService.value ?: return false
+    return withTimeoutOrNull(timeoutMillis.accessibilityCallTimeoutMillis()) {
+      service.submitViviLogin(expectedPackageName, timeoutMillis)
+    } ?: false
+  }
+
+  suspend fun classifyViviAuthSurface(
+    expectedPackageName: String
+  ): PhoneAutomationViviAuthSurface {
+    val service = accessibilityService.value ?: return PhoneAutomationViviAuthSurface.UNKNOWN
+    return withTimeoutOrNull(ACCESSIBILITY_SNAPSHOT_TIMEOUT_MILLIS) {
+      service.classifyViviAuthSurface(expectedPackageName)
+    } ?: PhoneAutomationViviAuthSurface.UNKNOWN
   }
 
   suspend fun setViviControlCodeTextWithoutKeyboard(
