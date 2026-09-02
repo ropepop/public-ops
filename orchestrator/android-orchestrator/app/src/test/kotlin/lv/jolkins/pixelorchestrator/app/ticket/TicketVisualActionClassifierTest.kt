@@ -894,7 +894,11 @@ class TicketVisualActionClassifierTest {
     val background = rgb(47, 54, 57)
     val form = rgb(33, 40, 43)
     val login = IntArray(TicketVisualActionClassifier.SAMPLE_WIDTH * TicketVisualActionClassifier.SAMPLE_HEIGHT) { background }
-    fill(login, 50, 69, 130, 84, YELLOW, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    // Production renders the logo as a thin outlined mark rather than a solid rectangle.
+    fill(login, 56, 55, 133, 57, YELLOW, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(login, 56, 68, 133, 70, YELLOW, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(login, 56, 57, 61, 68, YELLOW, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(login, 128, 57, 133, 68, YELLOW, TicketVisualActionClassifier.SAMPLE_WIDTH)
     fill(login, 10, 90, 182, 175, form, TicketVisualActionClassifier.SAMPLE_WIDTH)
     fill(login, 0, 257, 192, 281, YELLOW, TicketVisualActionClassifier.SAMPLE_WIDTH)
 
@@ -904,6 +908,12 @@ class TicketVisualActionClassifierTest {
     val missingLogo = login.copyOf()
     fill(missingLogo, 38, 55, 158, 102, background, TicketVisualActionClassifier.SAMPLE_WIDTH)
     assertEquals("unknown", TicketVisualActionClassifier.classify(missingLogo).state)
+
+    val tooSparseLogo = login.copyOf()
+    fill(tooSparseLogo, 38, 55, 158, 102, background, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(tooSparseLogo, 56, 55, 61, 70, YELLOW, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(tooSparseLogo, 128, 55, 133, 70, YELLOW, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    assertEquals("unknown", TicketVisualActionClassifier.classify(tooSparseLogo).state)
 
     val missingNeutralForm = login.copyOf()
     fill(missingNeutralForm, 10, 90, 182, 175, YELLOW, TicketVisualActionClassifier.SAMPLE_WIDTH)

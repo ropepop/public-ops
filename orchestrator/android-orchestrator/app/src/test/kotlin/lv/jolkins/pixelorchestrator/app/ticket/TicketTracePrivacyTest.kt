@@ -66,6 +66,11 @@ class TicketTracePrivacyTest {
       "ticket_slider_start_unknown",
       TicketTracePrivacy.eventName("ticket_slider_start_unknown")
     )
+    assertEquals(
+      "vivi_reauth_package_clear",
+      TicketTracePrivacy.eventName("vivi_reauth_package_clear")
+    )
+    assertNull(TicketTracePrivacy.eventName("vivi_reauth_package_clear_extra"))
     assertNull(TicketTracePrivacy.eventName("ticket_slider_start_failed"))
     assertNull(TicketTracePrivacy.eventName("viewer_account_42"))
     assertNull(TicketTracePrivacy.eventName("stream_started token=abc"))

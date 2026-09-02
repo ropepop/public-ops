@@ -1761,7 +1761,7 @@ public final class TicketVisualActionClassifier {
       if (rowOrange >= 180) bottomWideRows += 1;
     }
 
-    return logoOrange >= 600 && logoOrange <= 2_000 && logoOrangeRows >= 10 &&
+    return logoOrange >= 400 && logoOrange <= 2_000 && logoOrangeRows >= 10 &&
       neutralDarkForm >= 11_000 && formOrange <= 200 &&
       bottomOrange >= 3_200 && bottomWideRows >= 16;
   }

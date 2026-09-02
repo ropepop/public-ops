@@ -7124,6 +7124,7 @@ class TicketStreamService : Service() {
       event.startsWith("ticket_slider_") ||
       event == "ticket_state_event" ||
       event == "vivi_hard_reset" ||
+      event == "vivi_reauth_package_clear" ||
       event == "secure_capture_blocked"
   }
 
