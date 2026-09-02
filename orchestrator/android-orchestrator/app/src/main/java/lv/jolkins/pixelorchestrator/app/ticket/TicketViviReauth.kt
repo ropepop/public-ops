@@ -19,10 +19,16 @@ internal data class TicketSpacetimeViviCredentials(
 internal data class TicketViviReauthRequest(
   val requestId: String,
   val credentialRevision: String,
-  val resetAppData: Boolean = false
+  val resetAppData: Boolean = false,
+  val logoutInApp: Boolean = false
 )
 
 private const val VIVI_REAUTH_FULL_RESET_REQUEST_PREFIX = "vivi-full-reset-"
+private const val VIVI_REAUTH_LOGOUT_LOGIN_REQUEST_PREFIX = "vivi-logout-login-"
+private const val VIVI_REAUTH_LEGACY_REQUEST_PREFIX = "vivi-reauth-"
+
+private fun ticketViviReauthRequestIdInNamespace(value: String, prefix: String): Boolean =
+  value.startsWith(prefix) && value.length > prefix.length
 
 internal fun ticketViviReauthRequest(command: TicketSpacetimeCommand): TicketViviReauthRequest? {
   if (command.commandType != "vivi_reauth") return null
@@ -30,6 +36,7 @@ internal fun ticketViviReauthRequest(command: TicketSpacetimeCommand): TicketViv
     val payload = Json.parseToJsonElement(command.payloadJson).jsonObject
     val version = payload["version"]?.jsonPrimitive ?: return@runCatching null
     if (version.isString) return@runCatching null
+    var logoutInApp = false
     val resetAppData = when (version.intOrNull) {
       1 -> {
         if (payload.keys != setOf("version", "requestId", "credentialRevision")) {
@@ -45,6 +52,15 @@ internal fun ticketViviReauthRequest(command: TicketSpacetimeCommand): TicketViv
         if (reset.isString || reset.booleanOrNull != true) return@runCatching null
         true
       }
+      3 -> {
+        if (payload.keys != setOf("version", "requestId", "credentialRevision", "logoutInApp")) {
+          return@runCatching null
+        }
+        val logout = payload["logoutInApp"]?.jsonPrimitive ?: return@runCatching null
+        if (logout.isString || logout.booleanOrNull != true) return@runCatching null
+        logoutInApp = true
+        false
+      }
       else -> return@runCatching null
     }
     val requestIdValue = payload["requestId"]?.jsonPrimitive ?: return@runCatching null
@@ -55,10 +71,15 @@ internal fun ticketViviReauthRequest(command: TicketSpacetimeCommand): TicketViv
     if (requestId.isBlank() || credentialRevision.isBlank() || requestId.length > 160 ||
       credentialRevision.length > 160
     ) return@runCatching null
-    if (requestId.startsWith(VIVI_REAUTH_FULL_RESET_REQUEST_PREFIX) != resetAppData) {
+    val requiredPrefix = when {
+      resetAppData -> VIVI_REAUTH_FULL_RESET_REQUEST_PREFIX
+      logoutInApp -> VIVI_REAUTH_LOGOUT_LOGIN_REQUEST_PREFIX
+      else -> VIVI_REAUTH_LEGACY_REQUEST_PREFIX
+    }
+    if (!ticketViviReauthRequestIdInNamespace(requestId, requiredPrefix)) {
       return@runCatching null
     }
-    TicketViviReauthRequest(requestId, credentialRevision, resetAppData)
+    TicketViviReauthRequest(requestId, credentialRevision, resetAppData, logoutInApp)
   }.getOrNull()
 }
 
@@ -66,6 +87,7 @@ internal data class TicketViviReauthSnapshot(
   val requestId: String = "",
   val credentialRevision: String = "",
   val resetAppData: Boolean = false,
+  val logoutInApp: Boolean = false,
   val status: String = "idle",
   val phase: String = "idle",
   val reason: String = "",
@@ -82,16 +104,62 @@ private val TICKET_VIVI_REAUTH_SIGNED_IN_STATES = setOf(
   TicketVisualPhoneState.TICKET_LIST,
   TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY,
   TicketVisualPhoneState.TICKETS_TIME_EMPTY,
-  TicketVisualPhoneState.VIVI_HOME
+  TicketVisualPhoneState.VIVI_HOME,
+  TicketVisualPhoneState.VIVI_PROFILE,
+  TicketVisualPhoneState.VIVI_OTHER_TAB
 )
 
 internal fun ticketViviReauthPreflightAuthenticatedState(
   state: TicketVisualPhoneState?
 ): Boolean = state in TICKET_VIVI_REAUTH_SIGNED_IN_STATES
 
+internal fun ticketViviReauthPreflightAuthenticatedObservation(
+  observation: TicketVisualActionObservation?
+): Boolean = observation != null && (
+  ticketViviReauthPreflightAuthenticatedState(observation.state) ||
+    ticketViviLogoutBottomRouteObservation(observation)
+  )
+
+internal fun ticketViviLogoutLoginStartObservation(
+  observation: TicketVisualActionObservation?
+): Boolean {
+  if (observation == null) return false
+  // A proved detail remains a detail even if stale lower-navigation pixels are visible behind it.
+  // It must take the separately proved close route. Every other accepted start requires the exact
+  // four-glyph side channel and rejects explicit login/blocker authority while allowing an
+  // otherwise unrecognized dynamic page body.
+  if (observation.state in setOf(
+    TicketVisualPhoneState.ACTIVATED_DETAIL,
+    TicketVisualPhoneState.UNACTIVATED_DETAIL
+  )) return observation.backBounds != null
+  return ticketViviLogoutBottomRouteObservation(observation)
+}
+
+internal fun ticketViviLogoutBottomRouteObservation(
+  observation: TicketVisualActionObservation?,
+  expectedTab: TicketViviBottomTab? = null
+): Boolean {
+  if (observation == null || observation.bottomTab == TicketViviBottomTab.NONE ||
+    observation.state in setOf(
+      TicketVisualPhoneState.ACTIVATED_DETAIL,
+      TicketVisualPhoneState.UNACTIVATED_DETAIL,
+      TicketVisualPhoneState.LOGIN_REQUIRED,
+      TicketVisualPhoneState.BLOCKED
+    ) || (expectedTab != null && observation.bottomTab != expectedTab)
+  ) return false
+  return true
+}
+
 internal fun ticketViviReauthPostSubmitSignedInState(
   state: TicketVisualPhoneState?
 ): Boolean = state in TICKET_VIVI_REAUTH_SIGNED_IN_STATES
+
+internal fun ticketViviReauthPostSubmitSignedInObservation(
+  observation: TicketVisualActionObservation?
+): Boolean = observation != null && (
+  ticketViviReauthPostSubmitSignedInState(observation.state) ||
+    ticketViviLogoutBottomRouteObservation(observation)
+  )
 
 /**
  * A stale device-link activity can outlive an operator-side link reset. Only the safe request may
@@ -107,6 +175,7 @@ internal data class TicketViviReauthJournal(
   val requestId: String = "",
   val credentialRevision: String = "",
   val resetAppData: Boolean = false,
+  val logoutInApp: Boolean = false,
   val phase: String = "",
   val terminalStatus: String = "",
   val terminalReason: String = "",
@@ -123,6 +192,12 @@ internal data class TicketViviReauthJournal(
     "opening_vivi",
     "device_link_force_stop_dispatching",
     "device_link_relaunch_dispatching",
+    "detail_close_dispatching",
+    "profile_tab_dispatching",
+    "account_controls_dispatching",
+    "account_scroll_dispatching",
+    "logout_dispatching",
+    "verifying_signed_out",
     "email_dispatching",
     "password_dispatching",
     "submit_dispatching",
@@ -136,12 +211,14 @@ internal fun retainedTicketViviReauthSnapshot(
 ): TicketViviReauthSnapshot? {
   if (!journal.terminal || journal.requestId != request.requestId ||
     journal.credentialRevision != request.credentialRevision ||
-    journal.resetAppData != request.resetAppData
+    journal.resetAppData != request.resetAppData ||
+    journal.logoutInApp != request.logoutInApp
   ) return null
   return TicketViviReauthSnapshot(
     requestId = journal.requestId,
     credentialRevision = journal.credentialRevision,
     resetAppData = journal.resetAppData,
+    logoutInApp = journal.logoutInApp,
     status = journal.terminalStatus,
     phase = "complete",
     reason = journal.terminalReason,

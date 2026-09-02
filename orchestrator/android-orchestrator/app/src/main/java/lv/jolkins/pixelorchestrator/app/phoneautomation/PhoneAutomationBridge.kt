@@ -181,6 +181,20 @@ internal interface PhoneAutomationAccessibilityHost {
     expectedPackageName: String
   ): PhoneAutomationViviAuthSurface = PhoneAutomationViviAuthSurface.UNKNOWN
 
+  suspend fun classifyViviLogoutSurface(
+    expectedPackageName: String
+  ): PhoneAutomationViviLogoutSurface = PhoneAutomationViviLogoutSurface.UNKNOWN
+
+  suspend fun clickViviLogoutRouteTarget(
+    expectedPackageName: String,
+    target: PhoneAutomationViviLogoutClickTarget,
+    timeoutMillis: Long
+  ): Boolean = false
+
+  suspend fun scrollViviAccountDetailsOnce(
+    expectedPackageName: String
+  ): Boolean = false
+
   suspend fun setViviControlCodeTextWithoutKeyboard(
     expectedPackageName: String,
     text: String,
@@ -649,6 +663,33 @@ object PhoneAutomationServiceBridge {
     return withTimeoutOrNull(ACCESSIBILITY_SNAPSHOT_TIMEOUT_MILLIS) {
       service.classifyViviAuthSurface(expectedPackageName)
     } ?: PhoneAutomationViviAuthSurface.UNKNOWN
+  }
+
+  suspend fun classifyViviLogoutSurface(
+    expectedPackageName: String
+  ): PhoneAutomationViviLogoutSurface {
+    val service = accessibilityService.value ?: return PhoneAutomationViviLogoutSurface.UNKNOWN
+    return withTimeoutOrNull(ACCESSIBILITY_SNAPSHOT_TIMEOUT_MILLIS) {
+      service.classifyViviLogoutSurface(expectedPackageName)
+    } ?: PhoneAutomationViviLogoutSurface.UNKNOWN
+  }
+
+  suspend fun clickViviLogoutRouteTarget(
+    expectedPackageName: String,
+    target: PhoneAutomationViviLogoutClickTarget,
+    timeoutMillis: Long
+  ): Boolean {
+    val service = accessibilityService.value ?: return false
+    return withTimeoutOrNull(timeoutMillis.accessibilityCallTimeoutMillis()) {
+      service.clickViviLogoutRouteTarget(expectedPackageName, target, timeoutMillis)
+    } ?: false
+  }
+
+  suspend fun scrollViviAccountDetailsOnce(expectedPackageName: String): Boolean {
+    val service = accessibilityService.value ?: return false
+    return withTimeoutOrNull(ACCESSIBILITY_SNAPSHOT_TIMEOUT_MILLIS) {
+      service.scrollViviAccountDetailsOnce(expectedPackageName)
+    } ?: false
   }
 
   suspend fun setViviControlCodeTextWithoutKeyboard(

@@ -25,6 +25,8 @@ class TicketVisualActionClassifierTest {
       val sample = TicketVisualActionClassifier.classify(frame)
       val current = TicketVisualActionClassifier.classifyCurrent(frame)
       val highResolution = TicketVisualActionClassifier.classify(upscaleToProbe(frame))
+      assertEquals("home", TicketVisualActionClassifier.selectedBottomNavigationTab(frame))
+      assertEquals("home", TicketVisualActionClassifier.selectedBottomNavigationTab(upscaleToProbe(frame)))
 
       for (result in listOf(sample, current, highResolution)) {
         assertEquals("vivi_home", result.state)
@@ -37,6 +39,68 @@ class TicketVisualActionClassifierTest {
       assertBoundsNear(sample.ticketsTabBounds!!, highResolution.ticketsTabBounds!!)
       assertTrue(sample.ticketsTabBounds!!.left >= 60)
       assertTrue(sample.ticketsTabBounds!!.right <= 84)
+    }
+  }
+
+  @Test
+  fun selectedProfileBottomNavigationIgnoresBodyAndRejectsASelectedPeer() {
+    listOf(DARK to LIGHT, LIGHT to DARK).forEach { (background, neutral) ->
+      val frame = viviProfileFrame(background, neutral).also { pixels ->
+        // Dynamic account body colors are irrelevant to the lower-tab authority.
+        fill(pixels, 12, 40, 180, 220, MID, TicketVisualActionClassifier.SAMPLE_WIDTH)
+      }
+      assertEquals("profile", TicketVisualActionClassifier.selectedBottomNavigationTab(frame))
+      for (result in listOf(
+        TicketVisualActionClassifier.classify(frame),
+        TicketVisualActionClassifier.classifyCurrent(frame),
+        TicketVisualActionClassifier.classify(upscaleToProbe(frame))
+      )) {
+        assertEquals("vivi_profile", result.state)
+        assertTrue(result.ticketsTabBounds == null)
+        assertTrue(result.sliderBounds == null)
+        assertTrue(result.cards.isEmpty())
+      }
+
+      val peerSelected = frame.copyOf().also(2001:db8::1rawCurrentSelectedHome)
+      assertEquals("unknown", TicketVisualActionClassifier.classifyCurrent(peerSelected).state)
+      assertEquals("", TicketVisualActionClassifier.selectedBottomNavigationTab(peerSelected))
+    }
+  }
+
+  @Test
+  fun selectedTicketsAndMenuBottomNavigationProveOnlyAProfileRouteAuthority() {
+    listOf(DARK to LIGHT, LIGHT to DARK).forEach { (background, neutral) ->
+      listOf(true, false).forEach { ticketsSelected ->
+        val frame = viviOtherTabFrame(background, neutral, ticketsSelected).also { pixels ->
+          // Page content is intentionally arbitrary: only the four lower glyphs are authority.
+          fill(pixels, 12, 40, 180, 220, MID, TicketVisualActionClassifier.SAMPLE_WIDTH)
+        }
+        assertEquals(
+          if (ticketsSelected) "tickets" else "menu",
+          TicketVisualActionClassifier.selectedBottomNavigationTab(frame)
+        )
+        for (result in listOf(
+          TicketVisualActionClassifier.classify(frame),
+          TicketVisualActionClassifier.classifyCurrent(frame),
+          TicketVisualActionClassifier.classify(upscaleToProbe(frame))
+        )) {
+          assertEquals(
+            "ticketsSelected=$ticketsSelected",
+            if (ticketsSelected) "unknown" else "vivi_other_tab",
+            result.state
+          )
+          assertTrue(result.ticketsTabBounds == null)
+          assertTrue(result.sliderBounds == null)
+          assertTrue(result.cards.isEmpty())
+        }
+
+        val peerSelected = frame.copyOf().also { pixels ->
+          fill(pixels, 115, 264, 127, 278, YELLOW, TicketVisualActionClassifier.SAMPLE_WIDTH)
+          fill(pixels, 117, 266, 125, 276, background, TicketVisualActionClassifier.SAMPLE_WIDTH)
+        }
+        assertEquals("unknown", TicketVisualActionClassifier.classifyCurrent(peerSelected).state)
+        assertEquals("", TicketVisualActionClassifier.selectedBottomNavigationTab(peerSelected))
+      }
     }
   }
 
@@ -315,7 +379,7 @@ class TicketVisualActionClassifierTest {
   }
 
   @Test
-  fun bottomNavigationProofNeverOverridesARecognizedBlockerOrExistingView() {
+  fun bottomNavigationSideChannelNeverOverridesARecognizedBlockerOrExistingView() {
     val blockedLow = rawTicketFrame()
     fill(blockedLow, 8, 30, 40, 45, LIGHT)
     fill(blockedLow, 13, 39, 36, 40, DARK)
@@ -327,6 +391,23 @@ class TicketVisualActionClassifierTest {
     )
     assertEquals("blocked", TicketVisualActionClassifier.classifyCurrent(blockedWithShell).state)
     assertEquals("reject_blocked_surface", homeDiagnostic(blockedWithShell))
+    assertEquals("home", TicketVisualActionClassifier.selectedBottomNavigationTab(blockedWithShell))
+
+    listOf(
+      "profile" to viviProfileFrame(DARK, LIGHT),
+      "tickets" to viviOtherTabFrame(DARK, LIGHT, ticketsSelected = true),
+      "menu" to viviOtherTabFrame(DARK, LIGHT, ticketsSelected = false)
+    ).forEach { (expectedTab, shell) ->
+      val blockerBody = scale(blockedLow)
+      for (y in 0 until 255) {
+        for (x in 0 until TicketVisualActionClassifier.SAMPLE_WIDTH) {
+          shell[y * TicketVisualActionClassifier.SAMPLE_WIDTH + x] =
+            blockerBody[y * TicketVisualActionClassifier.SAMPLE_WIDTH + x]
+        }
+      }
+      assertEquals("tab=$expectedTab", "blocked", TicketVisualActionClassifier.classifyCurrent(shell).state)
+      assertEquals(expectedTab, TicketVisualActionClassifier.selectedBottomNavigationTab(shell))
+    }
 
     val detailWithNavigation = lostSeparatorBottomNavigationProbeFrame(
       DARK,
@@ -338,6 +419,7 @@ class TicketVisualActionClassifierTest {
       TicketVisualActionClassifier.classifyCurrent(detailWithNavigation).state
     )
     assertEquals("reject_blocked_surface", homeDiagnostic(detailWithNavigation))
+    assertEquals("home", TicketVisualActionClassifier.selectedBottomNavigationTab(detailWithNavigation))
 
     val login = IntArray(
       TicketVisualActionClassifier.SAMPLE_WIDTH * TicketVisualActionClassifier.SAMPLE_HEIGHT
@@ -351,6 +433,7 @@ class TicketVisualActionClassifierTest {
     )
     assertEquals("login_required", TicketVisualActionClassifier.classifyCurrent(loginWithNavigation).state)
     assertEquals("reject_blocked_surface", homeDiagnostic(loginWithNavigation))
+    assertEquals("home", TicketVisualActionClassifier.selectedBottomNavigationTab(loginWithNavigation))
 
     val today = LocalDate.now()
     val existingViews = listOf(
@@ -1224,6 +1307,51 @@ class TicketVisualActionClassifierTest {
     return pixels
   }
 
+  private fun viviProfileFrame(background: Int, neutral: Int): IntArray {
+    val pixels = IntArray(
+      TicketVisualActionClassifier.SAMPLE_WIDTH * TicketVisualActionClassifier.SAMPLE_HEIGHT
+    ) { background }
+    fill(pixels, 0, 255, 192, 257, MID, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    drawCurrentHome(pixels, neutral)
+    fill(pixels, 64, 265, 81, 274, neutral, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(pixels, 65, 266, 80, 273, background, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(pixels, 115, 264, 127, 278, YELLOW, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(pixels, 117, 266, 125, 276, background, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(pixels, 163, 264, 179, 266, neutral, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(pixels, 163, 269, 179, 271, neutral, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(pixels, 163, 274, 179, 276, neutral, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    return pixels
+  }
+
+  private fun viviOtherTabFrame(
+    background: Int,
+    neutral: Int,
+    ticketsSelected: Boolean
+  ): IntArray {
+    val pixels = IntArray(
+      TicketVisualActionClassifier.SAMPLE_WIDTH * TicketVisualActionClassifier.SAMPLE_HEIGHT
+    ) { background }
+    fill(pixels, 0, 255, 192, 257, MID, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    drawCurrentHome(pixels, neutral)
+    fill(
+      pixels,
+      64,
+      265,
+      81,
+      274,
+      if (ticketsSelected) YELLOW else neutral,
+      TicketVisualActionClassifier.SAMPLE_WIDTH
+    )
+    fill(pixels, 65, 266, 80, 273, background, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(pixels, 115, 264, 127, 278, neutral, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(pixels, 117, 266, 125, 276, background, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    val menuColor = if (ticketsSelected) neutral else YELLOW
+    fill(pixels, 163, 264, 179, 266, menuColor, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(pixels, 163, 269, 179, 271, menuColor, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    fill(pixels, 163, 274, 179, 276, menuColor, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    return pixels
+  }
+
   private fun homeDiagnostic(pixels: IntArray): String =
     TicketVisualActionClassifier.currentVisualDiagnostic(pixels).substringAfter("_vivi_home_gate_")
 
@@ -1321,7 +1449,9 @@ class TicketVisualActionClassifierTest {
     }
   }
 
-  private fun drawCurrentSelectedHome(pixels: IntArray) {
+  private fun drawCurrentSelectedHome(pixels: IntArray) = drawCurrentHome(pixels, YELLOW)
+
+  private fun drawCurrentHome(pixels: IntArray, color: Int) {
     // The current cropped/reduced frame retains fourteen orange samples spanning the Home outline.
     // Only these content-free coordinates are retained; no live page pixels or text are fixtures.
     listOf(
@@ -1340,7 +1470,7 @@ class TicketVisualActionClassifierTest {
       25 to 272,
       28 to 272
     ).forEach { (x, y) ->
-      pixels[y * TicketVisualActionClassifier.SAMPLE_WIDTH + x] = YELLOW
+      pixels[y * TicketVisualActionClassifier.SAMPLE_WIDTH + x] = color
     }
   }
 

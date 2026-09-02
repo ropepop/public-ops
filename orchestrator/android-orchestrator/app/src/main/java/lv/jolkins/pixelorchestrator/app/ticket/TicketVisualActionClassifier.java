@@ -135,6 +135,45 @@ public final class TicketVisualActionClassifier {
     }
   }
 
+  private static final class ViviProfileDetection {
+    final boolean proved;
+    final String diagnostic;
+
+    ViviProfileDetection(boolean proved, String diagnostic) {
+      this.proved = proved;
+      this.diagnostic = diagnostic;
+    }
+  }
+
+  private static final class ViviOtherTabDetection {
+    final boolean proved;
+
+    ViviOtherTabDetection(boolean proved) {
+      this.proved = proved;
+    }
+  }
+
+  private static final class NavigationGlyphStats {
+    int pixels = 0;
+    int left = SAMPLE_WIDTH;
+    int top = SAMPLE_HEIGHT;
+    int right = -1;
+    int bottom = -1;
+
+    void add(int x, int y) {
+      pixels += 1;
+      left = Math.min(left, x);
+      top = Math.min(top, y);
+      right = Math.max(right, x + 1);
+      bottom = Math.max(bottom, y + 1);
+    }
+
+    int width() { return right - left; }
+    int height() { return bottom - top; }
+    int area() { return width() * height(); }
+    boolean present() { return right > left && bottom > top; }
+  }
+
   private TicketVisualActionClassifier() {}
 
   public static Result classify(int[] pixels) {
@@ -144,6 +183,24 @@ public final class TicketVisualActionClassifier {
   /** Detail-only proof path: deliberately skips ticket-list glyph/date recognition. */
   public static Result classifyCurrent(int[] pixels) {
     return classify(pixels, false);
+  }
+
+  /**
+   * Returns the one proved selected ViVi bottom tab without consulting any page-body pixels.
+   *
+   * <p>Exactly one lower glyph must be orange and the other three must independently retain
+   * their neutral silhouettes. This route-only result is carried beside the richer Ticket view
+   * classification so changing news, cards, headers, and account content cannot redirect the
+   * non-destructive account flow.</p>
+   */
+  public static String selectedBottomNavigationTab(int[] pixels) {
+    int[] geometryPixels = geometryPixels(pixels);
+    if (geometryPixels == null) return "";
+    if (detectViviHome(geometryPixels).ticketsTabBounds != null) return "home";
+    if (detectViviProfile(geometryPixels).proved) return "profile";
+    if (detectViviOtherBottomTab(geometryPixels, false).proved) return "menu";
+    if (detectViviOtherBottomTab(geometryPixels, true).proved) return "tickets";
+    return "";
   }
 
   private static Result classify(int[] pixels, boolean resolveTicketList) {
@@ -175,9 +232,10 @@ public final class TicketVisualActionClassifier {
     boolean hasTicketDetailBase = activated.equals(TicketControlCodeVisualClassifier.RAW_TICKET);
     boolean hasStrongDetailChrome = hasTicketDetailBase || back != null;
 
-    // The selected bottom-navigation icon is the route authority. Evaluate the complete Home +
-    // neutral Tickets/Profile/Menu shell before dynamic page-body classifiers, while retaining the
-    // independent login, popup, generated-result, slider, and ticket-detail blockers.
+    // Preserve the primary classifier's blocker-sensitive precedence for every existing Ticket
+    // action. The body-independent route authority is exposed separately by
+    // selectedBottomNavigationTab() and must never turn a popup, login, or detail view into a
+    // generic navigation state.
     ViviHomeDetection home = detectViviHome(geometryPixels);
     boolean homeBlocked = home.ticketsTabBounds != null && blocksViviHomeProof(
       ordinary,
@@ -283,6 +341,12 @@ public final class TicketVisualActionClassifier {
     if (ordinary.equals(TicketControlCodeVisualClassifier.CONTROL_POPUP) ||
       ordinary.equals(TicketControlCodeVisualClassifier.GENERATED)) {
       return new Result("blocked", "", null, null, null, new ArrayList<>());
+    }
+    if (detectViviProfile(geometryPixels).proved) {
+      return new Result("vivi_profile", "", null, null, null, new ArrayList<>());
+    }
+    if (detectViviOtherBottomTab(geometryPixels, false).proved) {
+      return new Result("vivi_other_tab", "", null, null, null, new ArrayList<>());
     }
     return unknown();
   }
@@ -1209,6 +1273,236 @@ public final class TicketVisualActionClassifier {
 
   private static ViviHomeDetection rejectViviHome(String diagnostic) {
     return new ViviHomeDetection(null, "reject_" + diagnostic);
+  }
+
+  /**
+   * Proves that Profile is the one selected ViVi bottom tab.
+   *
+   * <p>Only the fixed lower navigation participates. The profile glyph must be orange while Home,
+   * Tickets, and Menu remain separately present and neutral; the page body is deliberately ignored.
+   * This is the logout workflow's authority to inspect account controls, not generic Ticket tap
+   * authority.</p>
+   */
+  private static ViviProfileDetection detectViviProfile(int[] pixels) {
+    if (pixels == null || pixels.length != SAMPLE_WIDTH * SAMPLE_HEIGHT) {
+      return rejectViviProfile("invalid_probe");
+    }
+    int navigationTop = 262;
+    int[] bottomLuminances = new int[SAMPLE_WIDTH * 22];
+    int bottomIndex = 0;
+    for (int y = navigationTop; y < 284; y++) {
+      for (int x = 0; x < SAMPLE_WIDTH; x++) {
+        bottomLuminances[bottomIndex++] = luminance(pixels[y * SAMPLE_WIDTH + x]);
+      }
+    }
+    Arrays.sort(bottomLuminances);
+    int navigationBackground = bottomLuminances[bottomLuminances.length / 2];
+
+    NavigationGlyphStats selectedProfile = navigationGlyphStats(
+      pixels,
+      navigationBackground,
+      navigationTop,
+      106,
+      140,
+      true
+    );
+    if (!selectedProfile.present() || selectedProfile.pixels < 8 ||
+      selectedProfile.pixels > 180 || selectedProfile.width() < 7 ||
+      selectedProfile.width() > 24 || selectedProfile.height() < 7 ||
+      selectedProfile.height() > 22 || selectedProfile.area() < 49 ||
+      selectedProfile.pixels * 100 > selectedProfile.area() * 70
+    ) return rejectViviProfile("selected_profile_shape");
+
+    int selectedPeerPixels = selectedNavigationPixels(pixels, navigationTop, 8, 40) +
+      selectedNavigationPixels(pixels, navigationTop, 46, 84) +
+      selectedNavigationPixels(pixels, navigationTop, 152, 186);
+    if (selectedPeerPixels >= 4) return rejectViviProfile("peer_selected_conflict");
+
+    NavigationGlyphStats home = navigationGlyphStats(
+      pixels,
+      navigationBackground,
+      navigationTop,
+      8,
+      40,
+      false
+    );
+    if (!home.present() || home.pixels < 6 || home.pixels > 96 ||
+      home.width() < 4 || home.width() > 24 || home.height() < 3 || home.height() > 20 ||
+      home.area() < 20 || home.pixels * 100 > home.area() * 65
+    ) return rejectViviProfile("peer_home_shape");
+
+    NavigationGlyphStats tickets = navigationGlyphStats(
+      pixels,
+      navigationBackground,
+      navigationTop,
+      46,
+      84,
+      false
+    );
+    if (!tickets.present() || tickets.pixels < 12 || tickets.pixels > 180 ||
+      tickets.width() < 14 || tickets.width() > 30 || tickets.height() < 5 ||
+      tickets.height() > 14 || tickets.area() < 70 ||
+      tickets.pixels * 100 < tickets.area() * 8 ||
+      tickets.pixels * 100 > tickets.area() * 65
+    ) return rejectViviProfile("peer_ticket_shape");
+
+    int menuRows = 0;
+    NavigationGlyphStats menu = new NavigationGlyphStats();
+    for (int y = navigationTop; y < 283; y++) {
+      int run = 0;
+      int longestRun = 0;
+      for (int x = 152; x < 186; x++) {
+        int pixel = pixels[y * SAMPLE_WIDTH + x];
+        if (isNeutralNavigationInk(pixel, navigationBackground)) {
+          run += 1;
+          longestRun = Math.max(longestRun, run);
+          menu.add(x, y);
+        } else {
+          run = 0;
+        }
+      }
+      if (longestRun >= 10) menuRows += 1;
+    }
+    if (!menu.present() || menuRows < 2 || menuRows > 8 || menu.pixels < 20 ||
+      menu.width() < 10 || menu.width() > 30
+    ) return rejectViviProfile("peer_menu_shape");
+    return new ViviProfileDetection(true, "proved_bottom_navigation");
+  }
+
+  private static ViviProfileDetection rejectViviProfile(String diagnostic) {
+    return new ViviProfileDetection(false, "reject_" + diagnostic);
+  }
+
+  /**
+   * Proves either the Tickets or Menu lower tab as selected while the other three glyphs remain
+   * neutral. The two routes deliberately share one state: re-authentication only needs proof that
+   * it may select Profile, and no Ticket action is authorized from this generic state.
+   */
+  private static ViviOtherTabDetection detectViviOtherBottomTab(
+    int[] pixels,
+    boolean ticketsSelected
+  ) {
+    if (pixels == null || pixels.length != SAMPLE_WIDTH * SAMPLE_HEIGHT) {
+      return new ViviOtherTabDetection(false);
+    }
+    int navigationTop = 262;
+    int[] bottomLuminances = new int[SAMPLE_WIDTH * 22];
+    int bottomIndex = 0;
+    for (int y = navigationTop; y < 284; y++) {
+      for (int x = 0; x < SAMPLE_WIDTH; x++) {
+        bottomLuminances[bottomIndex++] = luminance(pixels[y * SAMPLE_WIDTH + x]);
+      }
+    }
+    Arrays.sort(bottomLuminances);
+    int navigationBackground = bottomLuminances[bottomLuminances.length / 2];
+
+    NavigationGlyphStats home = navigationGlyphStats(
+      pixels, navigationBackground, navigationTop, 8, 40, false
+    );
+    NavigationGlyphStats tickets = navigationGlyphStats(
+      pixels, navigationBackground, navigationTop, 46, 84, ticketsSelected
+    );
+    NavigationGlyphStats profile = navigationGlyphStats(
+      pixels, navigationBackground, navigationTop, 106, 140, false
+    );
+    NavigationGlyphStats menu = navigationGlyphStats(
+      pixels, navigationBackground, navigationTop, 152, 186, !ticketsSelected
+    );
+    if (!validHomeNavigationGlyph(home) || !validTicketNavigationGlyph(tickets) ||
+      !validProfileNavigationGlyph(profile) ||
+      !validMenuNavigationGlyph(pixels, menu, navigationBackground, navigationTop, !ticketsSelected)
+    ) return new ViviOtherTabDetection(false);
+
+    int selectedPeers = selectedNavigationPixels(pixels, navigationTop, 8, 40) +
+      selectedNavigationPixels(pixels, navigationTop, 106, 140) +
+      (ticketsSelected
+        ? selectedNavigationPixels(pixels, navigationTop, 152, 186)
+        : selectedNavigationPixels(pixels, navigationTop, 46, 84));
+    return new ViviOtherTabDetection(selectedPeers < 4);
+  }
+
+  private static boolean validHomeNavigationGlyph(NavigationGlyphStats value) {
+    return value.present() && value.pixels >= 6 && value.pixels <= 96 &&
+      value.width() >= 4 && value.width() <= 24 && value.height() >= 3 &&
+      value.height() <= 20 && value.area() >= 20 &&
+      value.pixels * 100 <= value.area() * 65;
+  }
+
+  private static boolean validTicketNavigationGlyph(NavigationGlyphStats value) {
+    return value.present() && value.pixels >= 12 && value.pixels <= 180 &&
+      value.width() >= 14 && value.width() <= 30 && value.height() >= 5 &&
+      value.height() <= 14 && value.area() >= 70 &&
+      value.pixels * 100 >= value.area() * 8 && value.pixels * 100 <= value.area() * 70;
+  }
+
+  private static boolean validProfileNavigationGlyph(NavigationGlyphStats value) {
+    return value.present() && value.pixels >= 10 && value.pixels <= 180 &&
+      value.width() >= 7 && value.width() <= 24 && value.height() >= 7 &&
+      value.height() <= 22;
+  }
+
+  private static boolean validMenuNavigationGlyph(
+    int[] pixels,
+    NavigationGlyphStats value,
+    int navigationBackground,
+    int navigationTop,
+    boolean selected
+  ) {
+    int rows = 0;
+    for (int y = navigationTop; y < 283; y++) {
+      int run = 0;
+      int longestRun = 0;
+      for (int x = 152; x < 186; x++) {
+        int pixel = pixels[y * SAMPLE_WIDTH + x];
+        boolean ink = selected
+          ? isRegistrationColor(pixel)
+          : isNeutralNavigationInk(pixel, navigationBackground);
+        if (ink) {
+          run += 1;
+          longestRun = Math.max(longestRun, run);
+        } else {
+          run = 0;
+        }
+      }
+      if (longestRun >= 10) rows += 1;
+    }
+    return value.present() && rows >= 2 && rows <= 8 && value.pixels >= 20 &&
+      value.width() >= 10 && value.width() <= 30;
+  }
+
+  private static NavigationGlyphStats navigationGlyphStats(
+    int[] pixels,
+    int navigationBackground,
+    int navigationTop,
+    int left,
+    int right,
+    boolean selected
+  ) {
+    NavigationGlyphStats stats = new NavigationGlyphStats();
+    for (int y = navigationTop; y < 283; y++) {
+      for (int x = left; x < right; x++) {
+        int pixel = pixels[y * SAMPLE_WIDTH + x];
+        if (selected ? isRegistrationColor(pixel) :
+          isNeutralNavigationInk(pixel, navigationBackground)
+        ) stats.add(x, y);
+      }
+    }
+    return stats;
+  }
+
+  private static int selectedNavigationPixels(
+    int[] pixels,
+    int navigationTop,
+    int left,
+    int right
+  ) {
+    int selected = 0;
+    for (int y = navigationTop; y < 283; y++) {
+      for (int x = left; x < right; x++) {
+        if (isRegistrationColor(pixels[y * SAMPLE_WIDTH + x])) selected += 1;
+      }
+    }
+    return selected;
   }
 
   private static boolean blocksViviHomeProof(

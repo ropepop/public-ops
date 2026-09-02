@@ -442,6 +442,8 @@ internal enum class TicketVisualPhoneState(val wireName: String) {
   TICKETS_SINGLE_USE_EMPTY("tickets_single_use_empty"),
   TICKETS_TIME_EMPTY("tickets_time_empty"),
   VIVI_HOME("vivi_home"),
+  VIVI_PROFILE("vivi_profile"),
+  VIVI_OTHER_TAB("vivi_other_tab"),
   LOGIN_REQUIRED("login_required"),
   BLOCKED("blocked"),
   UNKNOWN("unknown");
@@ -450,6 +452,20 @@ internal enum class TicketVisualPhoneState(val wireName: String) {
     fun fromWireName(value: String): TicketVisualPhoneState = entries.firstOrNull {
       it.wireName == value
     } ?: UNKNOWN
+  }
+}
+
+internal enum class TicketViviBottomTab(val wireName: String) {
+  HOME("home"),
+  TICKETS("tickets"),
+  PROFILE("profile"),
+  MENU("menu"),
+  NONE("");
+
+  companion object {
+    fun fromWireName(value: String): TicketViviBottomTab = entries.firstOrNull {
+      it.wireName == value
+    } ?: NONE
   }
 }
 
@@ -462,6 +478,7 @@ internal data class TicketVisualActionObservation(
   val backBounds: TicketVisualProbeBounds? = null,
   val ticketsTabBounds: TicketVisualProbeBounds? = null,
   val timeTicketsTabBounds: TicketVisualProbeBounds? = null,
+  val bottomTab: TicketViviBottomTab = TicketViviBottomTab.NONE,
   val cards: List<TicketVisualCardAnchor> = emptyList(),
   val atMillis: Long = 0L
 ) {
@@ -545,6 +562,7 @@ internal fun ticketVisualObservationsAgree(
   geometryTolerance: Int = 3
 ): Boolean {
   if (first.state != second.state) return false
+  if (first.bottomTab != second.bottomTab) return false
   val anchorsAgree = first.currentAnchor == second.currentAnchor
   if (!anchorsAgree) return false
   if (!boundsAgree(first.sliderBounds, second.sliderBounds, geometryTolerance) ||

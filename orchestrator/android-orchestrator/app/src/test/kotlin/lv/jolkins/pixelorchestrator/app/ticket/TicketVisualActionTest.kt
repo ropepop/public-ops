@@ -430,6 +430,24 @@ class TicketVisualActionTest {
   }
 
   @Test
+  fun freshRouteAgreementCannotCombineDifferentSelectedBottomTabs() {
+    val first = TicketVisualActionObservation(
+      probeId = 1,
+      state = TicketVisualPhoneState.VIVI_OTHER_TAB,
+      bottomTab = TicketViviBottomTab.TICKETS
+    )
+    val second = first.copy(probeId = 2)
+
+    assertTrue(ticketVisualObservationsAgree(first, second))
+    assertFalse(
+      ticketVisualObservationsAgree(
+        first,
+        second.copy(bottomTab = TicketViviBottomTab.MENU)
+      )
+    )
+  }
+
+  @Test
   fun viviHomeAgreementRequiresTheSameTicketsTabGeometry() {
     val first = TicketVisualActionObservation(
       probeId = 1,
