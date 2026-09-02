@@ -77,6 +77,16 @@ class TicketTracePrivacyTest {
   }
 
   @Test
+  fun fullResetTraceKeepsOnlyBoundedClearMetadata() {
+    assertEquals(
+      mapOf("ok" to "true", "duration_ms" to "250"),
+      TicketTracePrivacy.allowlistedFields(
+        "ok=true duration_ms=250 exit_code=0 stdout=Success package=com.pv.vivi"
+      )
+    )
+  }
+
+  @Test
   fun durableScalarsAcceptOnlyTypedValues() {
     assertEquals("42", TicketTracePrivacy.numericValue("42"))
     assertEquals("-1", TicketTracePrivacy.numericValue("-1", allowNegative = true))

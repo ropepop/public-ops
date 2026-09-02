@@ -2,6 +2,7 @@ package lv.jolkins.pixelorchestrator.app.ticket
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -16,16 +17,35 @@ internal data class TicketSpacetimeViviCredentials(
 
 internal data class TicketViviReauthRequest(
   val requestId: String,
-  val credentialRevision: String
+  val credentialRevision: String,
+  val resetAppData: Boolean = false
 )
+
+private const val VIVI_REAUTH_FULL_RESET_REQUEST_PREFIX = "vivi-full-reset-"
 
 internal fun ticketViviReauthRequest(command: TicketSpacetimeCommand): TicketViviReauthRequest? {
   if (command.commandType != "vivi_reauth") return null
   return runCatching {
     val payload = Json.parseToJsonElement(command.payloadJson).jsonObject
-    if (payload.keys != setOf("version", "requestId", "credentialRevision")) return@runCatching null
     val version = payload["version"]?.jsonPrimitive ?: return@runCatching null
-    if (version.isString || version.intOrNull != 1) return@runCatching null
+    if (version.isString) return@runCatching null
+    val resetAppData = when (version.intOrNull) {
+      1 -> {
+        if (payload.keys != setOf("version", "requestId", "credentialRevision")) {
+          return@runCatching null
+        }
+        false
+      }
+      2 -> {
+        if (payload.keys != setOf("version", "requestId", "credentialRevision", "resetAppData")) {
+          return@runCatching null
+        }
+        val reset = payload["resetAppData"]?.jsonPrimitive ?: return@runCatching null
+        if (reset.isString || reset.booleanOrNull != true) return@runCatching null
+        true
+      }
+      else -> return@runCatching null
+    }
     val requestIdValue = payload["requestId"]?.jsonPrimitive ?: return@runCatching null
     val credentialRevisionValue = payload["credentialRevision"]?.jsonPrimitive ?: return@runCatching null
     if (!requestIdValue.isString || !credentialRevisionValue.isString) return@runCatching null
@@ -34,13 +54,17 @@ internal fun ticketViviReauthRequest(command: TicketSpacetimeCommand): TicketViv
     if (requestId.isBlank() || credentialRevision.isBlank() || requestId.length > 160 ||
       credentialRevision.length > 160
     ) return@runCatching null
-    TicketViviReauthRequest(requestId, credentialRevision)
+    if (requestId.startsWith(VIVI_REAUTH_FULL_RESET_REQUEST_PREFIX) != resetAppData) {
+      return@runCatching null
+    }
+    TicketViviReauthRequest(requestId, credentialRevision, resetAppData)
   }.getOrNull()
 }
 
 internal data class TicketViviReauthSnapshot(
   val requestId: String = "",
   val credentialRevision: String = "",
+  val resetAppData: Boolean = false,
   val status: String = "idle",
   val phase: String = "idle",
   val reason: String = "",
@@ -51,9 +75,28 @@ internal data class TicketViviReauthSnapshot(
   val ok: Boolean = false
 )
 
+internal fun ticketViviReauthPreflightAuthenticatedState(
+  state: TicketVisualPhoneState?
+): Boolean = state in setOf(
+  TicketVisualPhoneState.ACTIVATED_DETAIL,
+  TicketVisualPhoneState.UNACTIVATED_DETAIL,
+  TicketVisualPhoneState.TICKET_LIST
+)
+
+internal fun ticketViviReauthPostSubmitSignedInState(
+  state: TicketVisualPhoneState?
+): Boolean = state in setOf(
+  TicketVisualPhoneState.ACTIVATED_DETAIL,
+  TicketVisualPhoneState.UNACTIVATED_DETAIL,
+  TicketVisualPhoneState.TICKET_LIST,
+  TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY,
+  TicketVisualPhoneState.VIVI_HOME
+)
+
 internal data class TicketViviReauthJournal(
   val requestId: String = "",
   val credentialRevision: String = "",
+  val resetAppData: Boolean = false,
   val phase: String = "",
   val terminalStatus: String = "",
   val terminalReason: String = "",
@@ -63,6 +106,8 @@ internal data class TicketViviReauthJournal(
   val terminalOk: Boolean = false
 ) {
   val terminal: Boolean get() = terminalStatus.isNotBlank()
+  // Retain this phase for both a current full reset and any unfinished pre-upgrade clear, so
+  // journal reconciliation never downgrades a possibly destructive dispatch to a safe retry.
   val mutationMayHaveDispatched: Boolean get() = phase in setOf(
     "clear_dispatching",
     "opening_vivi",
@@ -78,11 +123,13 @@ internal fun retainedTicketViviReauthSnapshot(
   request: TicketViviReauthRequest
 ): TicketViviReauthSnapshot? {
   if (!journal.terminal || journal.requestId != request.requestId ||
-    journal.credentialRevision != request.credentialRevision
+    journal.credentialRevision != request.credentialRevision ||
+    journal.resetAppData != request.resetAppData
   ) return null
   return TicketViviReauthSnapshot(
     requestId = journal.requestId,
     credentialRevision = journal.credentialRevision,
+    resetAppData = journal.resetAppData,
     status = journal.terminalStatus,
     phase = "complete",
     reason = journal.terminalReason,

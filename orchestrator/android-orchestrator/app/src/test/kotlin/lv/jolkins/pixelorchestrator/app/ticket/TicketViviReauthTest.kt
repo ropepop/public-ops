@@ -8,16 +8,30 @@ import org.junit.Test
 
 class TicketViviReauthTest {
   @Test
-  fun payloadRequiresExactVersionRequestAndCredentialRevision() {
-    val valid = ticketViviReauthRequest(command("""{"version":1,"requestId":"request-1","credentialRevision":"rev-2"}"""))
-    assertEquals("request-1", valid?.requestId)
-    assertEquals("rev-2", valid?.credentialRevision)
+  fun payloadRequiresExactSafeOrFullResetShape() {
+    val safe = ticketViviReauthRequest(command("""{"version":1,"requestId":"request-1","credentialRevision":"rev-2"}"""))
+    assertEquals("request-1", safe?.requestId)
+    assertEquals("rev-2", safe?.credentialRevision)
+    assertFalse(safe?.resetAppData ?: true)
+    val fullReset = ticketViviReauthRequest(
+      command("""{"version":2,"requestId":"vivi-full-reset-request-1","credentialRevision":"rev-2","resetAppData":true}""")
+    )
+    assertEquals("vivi-full-reset-request-1", fullReset?.requestId)
+    assertEquals("rev-2", fullReset?.credentialRevision)
+    assertTrue(fullReset?.resetAppData == true)
     assertNull(ticketViviReauthRequest(command("""{"version":2,"requestId":"request-1","credentialRevision":"rev-2"}""")))
+    assertNull(ticketViviReauthRequest(command("""{"version":2,"requestId":"request-1","credentialRevision":"rev-2","resetAppData":false}""")))
+    assertNull(ticketViviReauthRequest(command("""{"version":2,"requestId":"request-1","credentialRevision":"rev-2","resetAppData":"true"}""")))
+    assertNull(ticketViviReauthRequest(command("""{"version":2,"requestId":"request-1","credentialRevision":"rev-2","resetAppData":true}""")))
+    assertNull(ticketViviReauthRequest(command("""{"version":1,"requestId":"vivi-full-reset-request-1","credentialRevision":"rev-2"}""")))
+    assertNull(ticketViviReauthRequest(command("""{"version":1,"requestId":"request-1","credentialRevision":"rev-2","resetAppData":true}""")))
+    assertNull(ticketViviReauthRequest(command("""{"version":3,"requestId":"request-1","credentialRevision":"rev-2","resetAppData":true}""")))
     assertNull(ticketViviReauthRequest(command("""{"version":"1","requestId":"request-1","credentialRevision":"rev-2"}""")))
     assertNull(ticketViviReauthRequest(command("""{"version":1,"requestId":1,"credentialRevision":"rev-2"}""")))
     assertNull(ticketViviReauthRequest(command("""{"version":1,"requestId":"request-1","credentialRevision":2}""")))
     assertNull(ticketViviReauthRequest(command("""{"version":true,"requestId":"request-1","credentialRevision":"rev-2"}""")))
     assertNull(ticketViviReauthRequest(command("""{"version":1,"requestId":"request-1","credentialRevision":"rev-2","password":"secret"}""")))
+    assertNull(ticketViviReauthRequest(command("""{"version":2,"requestId":"vivi-full-reset-request-1","credentialRevision":"rev-2","resetAppData":true,"extra":1}""")))
     assertNull(ticketViviReauthRequest(command("""{"version":1,"requestId":"","credentialRevision":"rev-2"}""")))
   }
 
@@ -39,10 +53,31 @@ class TicketViviReauthTest {
     assertEquals("phone_visual", retained?.proofSource)
     assertNull(retainedTicketViviReauthSnapshot(journal, TicketViviReauthRequest("request-2", "rev-2")))
     assertNull(retainedTicketViviReauthSnapshot(journal, TicketViviReauthRequest("request-1", "rev-3")))
+    assertNull(
+      retainedTicketViviReauthSnapshot(
+        journal,
+        TicketViviReauthRequest("request-1", "rev-2", resetAppData = true)
+      )
+    )
+    val fullResetJournal = journal.copy(resetAppData = true)
+    assertEquals(
+      true,
+      retainedTicketViviReauthSnapshot(
+        fullResetJournal,
+        TicketViviReauthRequest("request-1", "rev-2", resetAppData = true)
+      )?.resetAppData
+    )
+    assertNull(
+      retainedTicketViviReauthSnapshot(
+        fullResetJournal,
+        TicketViviReauthRequest("request-1", "rev-2")
+      )
+    )
   }
 
   @Test
   fun dispatchCheckpointsAreTreatedAsPossiblyMutated() {
+    assertFalse(TicketViviReauthJournal().resetAppData)
     assertFalse(TicketViviReauthJournal(phase = "").mutationMayHaveDispatched)
     listOf(
       "clear_dispatching",
@@ -55,11 +90,52 @@ class TicketViviReauthTest {
   }
 
   @Test
+  fun preflightSuccessAcceptsOnlyTicketBearingAuthenticatedSurfaces() {
+    listOf(
+      TicketVisualPhoneState.ACTIVATED_DETAIL,
+      TicketVisualPhoneState.UNACTIVATED_DETAIL,
+      TicketVisualPhoneState.TICKET_LIST
+    ).forEach { state -> assertTrue(state.wireName, ticketViviReauthPreflightAuthenticatedState(state)) }
+    assertFalse(ticketViviReauthPreflightAuthenticatedState(TicketVisualPhoneState.VIVI_HOME))
+    assertFalse(ticketViviReauthPreflightAuthenticatedState(TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY))
+    assertFalse(ticketViviReauthPreflightAuthenticatedState(TicketVisualPhoneState.LOGIN_REQUIRED))
+    assertFalse(ticketViviReauthPreflightAuthenticatedState(TicketVisualPhoneState.BLOCKED))
+    assertFalse(ticketViviReauthPreflightAuthenticatedState(TicketVisualPhoneState.UNKNOWN))
+    assertFalse(ticketViviReauthPreflightAuthenticatedState(null))
+  }
+
+  @Test
+  fun postSubmitSuccessRetainsTheBoundedSignedInSurfaceSet() {
+    listOf(
+      TicketVisualPhoneState.ACTIVATED_DETAIL,
+      TicketVisualPhoneState.UNACTIVATED_DETAIL,
+      TicketVisualPhoneState.TICKET_LIST,
+      TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY,
+      TicketVisualPhoneState.VIVI_HOME
+    ).forEach { state -> assertTrue(state.wireName, ticketViviReauthPostSubmitSignedInState(state)) }
+    assertFalse(ticketViviReauthPostSubmitSignedInState(TicketVisualPhoneState.LOGIN_REQUIRED))
+    assertFalse(ticketViviReauthPostSubmitSignedInState(TicketVisualPhoneState.BLOCKED))
+    assertFalse(ticketViviReauthPostSubmitSignedInState(TicketVisualPhoneState.UNKNOWN))
+    assertFalse(ticketViviReauthPostSubmitSignedInState(null))
+  }
+
+  @Test
   fun journalWriteRequiresCommitAndExactReadBack() {
-    val expected = TicketViviReauthJournal(requestId = "request-1", credentialRevision = "rev-2")
+    val expected = TicketViviReauthJournal(
+      requestId = "request-1",
+      credentialRevision = "rev-2",
+      resetAppData = true
+    )
     assertTrue(ticketViviReauthJournalWriteProved(expected, { true }, { expected }))
     assertFalse(ticketViviReauthJournalWriteProved(expected, { false }, { expected }))
     assertFalse(ticketViviReauthJournalWriteProved(expected, { true }, { expected.copy(phase = "changed") }))
+    assertFalse(
+      ticketViviReauthJournalWriteProved(
+        expected,
+        { true },
+        { expected.copy(resetAppData = false) }
+      )
+    )
   }
 
   private fun command(payload: String) = TicketSpacetimeCommand(

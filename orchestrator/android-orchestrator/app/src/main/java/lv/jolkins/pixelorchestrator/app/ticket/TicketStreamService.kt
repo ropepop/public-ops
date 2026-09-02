@@ -1456,6 +1456,7 @@ class TicketStreamService : Service() {
     }
     if (journal.requestId == request.requestId &&
       journal.credentialRevision == request.credentialRevision &&
+      journal.resetAppData == request.resetAppData &&
       !journal.terminal && journal.requestId.isNotBlank()
     ) {
       val status = if (journal.mutationMayHaveDispatched) "needs_attention" else "failed"
@@ -1523,11 +1524,15 @@ class TicketStreamService : Service() {
     panelLease: TicketActionPanelDarkLease
   ): TicketViviReauthSnapshot {
     updateViviReauthPhase(request, "running", "opening_vivi", "running")
-    if (!streamActive ||
+    if (!persistViviReauthPhase(request, "opening_vivi") || !panelLease.beforeMutationAllowed()) {
+      return reauthSnapshot(request, "failed", "complete", "visual_proof_failed")
+    }
+    panelLease.markMutationMayHaveDispatched()
+    val preparedViviDuringSessionStart = !streamActive ||
       activeCaptureMode != CAPTURE_MODE_ROOT_HARDWARE_H264 ||
       !hardwareCaptureVerified ||
       !hardwareFrameBroadcastAllowed
-    ) {
+    if (preparedViviDuringSessionStart) {
       val started = startTicketSession(prepareCaptureWithCurrentPhoneMutationOwnership = true)
       if (!started.ok || !streamActive ||
         activeCaptureMode != CAPTURE_MODE_ROOT_HARDWARE_H264 ||
@@ -1537,29 +1542,32 @@ class TicketStreamService : Service() {
         return reauthSnapshot(request, "failed", "complete", "visual_proof_failed")
       }
     }
-    if (!persistViviReauthPhase(request, "clear_dispatching")) {
-      return reauthSnapshot(request, "failed", "complete", "internal_failure")
+    if (request.resetAppData) {
+      updateViviReauthPhase(request, "running", "resetting_vivi", "running")
+      if (!persistViviReauthPhase(request, "clear_dispatching") ||
+        !panelLease.beforeMutationAllowed()
+      ) return reauthSnapshot(request, "needs_attention", "complete", "visual_proof_failed")
+      panelLease.markMutationMayHaveDispatched()
+      val cleared = inputRootExecutor.runScript(
+        "pm clear --user 0 ${TicketScreenConfig.VIVI_PACKAGE}",
+        VIVI_REAUTH_CLEAR_TIMEOUT_MILLIS.milliseconds
+      )
+      recordTicketEvent(
+        "vivi_reauth_package_clear",
+        "ok=${cleared.ok} duration_ms=${cleared.durationMs} exit_code=${cleared.exitCode}"
+      )
+      if (!cleared.ok || !cleared.stdout.lineSequence().any { it.trim() == "Success" }) {
+        return reauthSnapshot(request, "needs_attention", "complete", "visual_proof_failed")
+      }
+      updateViviReauthPhase(request, "running", "opening_vivi", "running")
+      if (!persistViviReauthPhase(request, "opening_vivi") ||
+        !panelLease.beforeMutationAllowed()
+      ) return reauthSnapshot(request, "needs_attention", "complete", "visual_proof_failed")
+      panelLease.markMutationMayHaveDispatched()
+      launchVivi()
+    } else if (!preparedViviDuringSessionStart) {
+      launchVivi()
     }
-    if (!panelLease.beforeMutationAllowed()) {
-      return reauthSnapshot(request, "failed", "complete", "visual_proof_failed")
-    }
-    panelLease.markMutationMayHaveDispatched()
-    val cleared = inputRootExecutor.runScript(
-      "pm clear --user 0 ${TicketScreenConfig.VIVI_PACKAGE}",
-      VIVI_REAUTH_CLEAR_TIMEOUT_MILLIS.milliseconds
-    )
-    recordTicketEvent(
-      "vivi_reauth_package_clear",
-      "ok=${cleared.ok} duration_ms=${cleared.durationMs} exit_code=${cleared.exitCode}"
-    )
-    if (!cleared.ok || !cleared.stdout.lineSequence().any { it.trim() == "Success" }) {
-      return reauthSnapshot(request, "needs_attention", "complete", "visual_proof_failed")
-    }
-    if (!persistViviReauthPhase(request, "opening_vivi") || !panelLease.beforeMutationAllowed()) {
-      return reauthSnapshot(request, "needs_attention", "complete", "visual_proof_failed")
-    }
-    panelLease.markMutationMayHaveDispatched()
-    launchVivi()
     ensureRootHardwareH264CaptureIfPossible()
     rootHardwareH264CaptureEngine.requestImmediateRefresh("vivi_reauth_open")
 
@@ -1569,6 +1577,9 @@ class TicketStreamService : Service() {
       timeoutMillis = VIVI_REAUTH_LOGIN_PROOF_TIMEOUT_MILLIS,
       allowUnknown = false
     )
+    if (ticketViviReauthPreflightAuthenticatedState(login?.state)) {
+      return provenSignedInViviReauthSnapshot(request)
+    }
     if (login?.state != TicketVisualPhoneState.LOGIN_REQUIRED) {
       return reauthAttentionOrFailure(request, "login_screen_not_detected")
     }
@@ -1629,6 +1640,28 @@ class TicketStreamService : Service() {
     return verifyViviReauthResult(request)
   }
 
+  private suspend fun provenSignedInViviReauthSnapshot(
+    request: TicketViviReauthRequest
+  ): TicketViviReauthSnapshot {
+    val watermark = awaitTicketVisualActionFrameWatermark("vivi_reauth_signed_in_proof")
+      ?: return reauthSnapshot(
+        request,
+        "needs_attention",
+        "complete",
+        "visual_proof_failed"
+      )
+    return reauthSnapshot(
+      request,
+      "succeeded",
+      "complete",
+      "signed_in_proven",
+      proofSource = "phone_visual",
+      streamEpoch = watermark.first,
+      frameSequence = watermark.second,
+      ok = true
+    )
+  }
+
   private suspend fun verifyViviReauthResult(
     request: TicketViviReauthRequest
   ): TicketViviReauthSnapshot {
@@ -1643,31 +1676,8 @@ class TicketStreamService : Service() {
         allowUnknown = true
       )
       if (observed != null) lastState = observed.state
-      if (lastState in setOf(
-          TicketVisualPhoneState.ACTIVATED_DETAIL,
-          TicketVisualPhoneState.UNACTIVATED_DETAIL,
-          TicketVisualPhoneState.TICKET_LIST,
-          TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY,
-          TicketVisualPhoneState.VIVI_HOME
-        )
-      ) {
-        val watermark = awaitTicketVisualActionFrameWatermark("vivi_reauth_signed_in_proof")
-          ?: return reauthSnapshot(
-            request,
-            "needs_attention",
-            "complete",
-            "visual_proof_failed"
-          )
-        return reauthSnapshot(
-          request,
-          "succeeded",
-          "complete",
-          "signed_in_proven",
-          proofSource = "phone_visual",
-          streamEpoch = watermark.first,
-          frameSequence = watermark.second,
-          ok = true
-        )
+      if (ticketViviReauthPostSubmitSignedInState(lastState)) {
+        return provenSignedInViviReauthSnapshot(request)
       }
       when (PhoneAutomationServiceBridge.classifyViviAuthSurface(TicketScreenConfig.VIVI_PACKAGE)) {
         PhoneAutomationViviAuthSurface.ADDITIONAL_VERIFICATION ->
@@ -1740,6 +1750,7 @@ class TicketStreamService : Service() {
   ) = TicketViviReauthSnapshot(
     requestId = request.requestId,
     credentialRevision = request.credentialRevision,
+    resetAppData = request.resetAppData,
     status = status,
     phase = phase,
     reason = reason,
@@ -1774,6 +1785,7 @@ class TicketStreamService : Service() {
     val value = TicketViviReauthJournal(
       requestId = snapshot.requestId,
       credentialRevision = snapshot.credentialRevision,
+      resetAppData = snapshot.resetAppData,
       phase = "terminal",
       terminalStatus = snapshot.status,
       terminalReason = snapshot.reason,
@@ -1807,6 +1819,7 @@ class TicketStreamService : Service() {
     return TicketViviReauthJournal(
       requestId = preferences.getString("request_id", "").orEmpty(),
       credentialRevision = preferences.getString("credential_revision", "").orEmpty(),
+      resetAppData = preferences.getBoolean("reset_app_data", false),
       phase = preferences.getString("phase", "").orEmpty(),
       terminalStatus = preferences.getString("terminal_status", "").orEmpty(),
       terminalReason = preferences.getString("terminal_reason", "").orEmpty(),
@@ -1822,6 +1835,7 @@ class TicketStreamService : Service() {
       TicketViviReauthJournal(
         requestId = request.requestId,
         credentialRevision = request.credentialRevision,
+        resetAppData = request.resetAppData,
         phase = phase
       )
     )
@@ -1834,6 +1848,7 @@ class TicketStreamService : Service() {
         preferences.edit()
           .putString("request_id", value.requestId)
           .putString("credential_revision", value.credentialRevision)
+          .putBoolean("reset_app_data", value.resetAppData)
           .putString("phase", value.phase)
           .putString("terminal_status", value.terminalStatus)
           .putString("terminal_reason", value.terminalReason)
@@ -14707,7 +14722,7 @@ class TicketStreamService : Service() {
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
     private const val SERVICE_DESTROY_JOIN_TIMEOUT_MILLIS = 12_000L
-    const val SERVER_VERSION = "ticket-stream-2026-09-02-vivi-reauth-v331"
+    const val SERVER_VERSION = "ticket-stream-2026-09-02-vivi-full-reset-v332"
     private const val CONTROL_CODE_MARKER_RESULT_HIERARCHY = "__marker_control_code_result__"
     private const val FRAME_ENVELOPE_VERSION = "tsf2"
     private const val FRAME_ENVELOPE_MAGIC = 0x54534632
