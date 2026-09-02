@@ -104,14 +104,15 @@ class TicketViviReauthTest {
   }
 
   @Test
-  fun preflightSuccessAcceptsOnlyTicketBearingAuthenticatedSurfaces() {
+  fun preflightSuccessAcceptsTheExactBoundedSignedInSurfaceSet() {
     listOf(
       TicketVisualPhoneState.ACTIVATED_DETAIL,
       TicketVisualPhoneState.UNACTIVATED_DETAIL,
-      TicketVisualPhoneState.TICKET_LIST
+      TicketVisualPhoneState.TICKET_LIST,
+      TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY,
+      TicketVisualPhoneState.TICKETS_TIME_EMPTY,
+      TicketVisualPhoneState.VIVI_HOME
     ).forEach { state -> assertTrue(state.wireName, ticketViviReauthPreflightAuthenticatedState(state)) }
-    assertFalse(ticketViviReauthPreflightAuthenticatedState(TicketVisualPhoneState.VIVI_HOME))
-    assertFalse(ticketViviReauthPreflightAuthenticatedState(TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY))
     assertFalse(ticketViviReauthPreflightAuthenticatedState(TicketVisualPhoneState.LOGIN_REQUIRED))
     assertFalse(ticketViviReauthPreflightAuthenticatedState(TicketVisualPhoneState.BLOCKED))
     assertFalse(ticketViviReauthPreflightAuthenticatedState(TicketVisualPhoneState.UNKNOWN))

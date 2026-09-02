@@ -76,17 +76,7 @@ internal data class TicketViviReauthSnapshot(
   val ok: Boolean = false
 )
 
-internal fun ticketViviReauthPreflightAuthenticatedState(
-  state: TicketVisualPhoneState?
-): Boolean = state in setOf(
-  TicketVisualPhoneState.ACTIVATED_DETAIL,
-  TicketVisualPhoneState.UNACTIVATED_DETAIL,
-  TicketVisualPhoneState.TICKET_LIST
-)
-
-internal fun ticketViviReauthPostSubmitSignedInState(
-  state: TicketVisualPhoneState?
-): Boolean = state in setOf(
+private val TICKET_VIVI_REAUTH_SIGNED_IN_STATES = setOf(
   TicketVisualPhoneState.ACTIVATED_DETAIL,
   TicketVisualPhoneState.UNACTIVATED_DETAIL,
   TicketVisualPhoneState.TICKET_LIST,
@@ -94,6 +84,14 @@ internal fun ticketViviReauthPostSubmitSignedInState(
   TicketVisualPhoneState.TICKETS_TIME_EMPTY,
   TicketVisualPhoneState.VIVI_HOME
 )
+
+internal fun ticketViviReauthPreflightAuthenticatedState(
+  state: TicketVisualPhoneState?
+): Boolean = state in TICKET_VIVI_REAUTH_SIGNED_IN_STATES
+
+internal fun ticketViviReauthPostSubmitSignedInState(
+  state: TicketVisualPhoneState?
+): Boolean = state in TICKET_VIVI_REAUTH_SIGNED_IN_STATES
 
 /**
  * A stale device-link activity can outlive an operator-side link reset. Only the safe request may
