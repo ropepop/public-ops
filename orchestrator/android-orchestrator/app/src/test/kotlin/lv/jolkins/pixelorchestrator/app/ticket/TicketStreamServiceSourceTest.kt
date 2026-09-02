@@ -453,14 +453,19 @@ class TicketStreamServiceSourceTest {
       "currentStreamEpoch = streamEpoch",
       "latestKeyFrameEpoch = keyFrame?.epoch ?: 0L"
     ).forEach { assertTrue(wrapper.contains(it)) }
-    val staleProofTerminal = wrapper.substringAfter("provisional.ok && !successfulProofCurrent ->")
+    val staleProofTerminal = wrapper.substringAfter(
+      "provisionalHasBoundVisualProof && !successfulProofCurrent ->"
+    )
       .substringBefore("provisional.ok && !recoveredControlCodeCleanupCommitted ->")
     assertTrue(staleProofTerminal.contains("status = \"needs_attention\""))
     assertTrue(staleProofTerminal.contains("currentView = TicketVisualActionView.UNKNOWN"))
-    assertTrue(staleProofTerminal.contains("reason = \"ticket_action_visual_unproved\""))
+    assertTrue(staleProofTerminal.contains("\"ticket_action_frame_watermark_unproved\""))
+    assertTrue(staleProofTerminal.contains("\"ticket_action_visual_unproved\""))
     assertTrue(staleProofTerminal.contains("switchAvailable = false"))
     assertTrue(staleProofTerminal.contains("sliderRegion = null"))
-    assertTrue(wrapper.contains("terminal.ok && successfulProofCurrent"))
+    assertTrue(wrapper.contains(
+      "(terminal.ok || terminalExpectedNegativeProof) && successfulProofCurrent"
+    ))
     assertTrue(wrapper.contains("ticket_action_activation_dispatch_uncertain"))
     assertTrue(wrapper.contains("ticket_action_navigation_dispatch_uncertain"))
     assertTrue(wrapper.contains("ticket_action_failed"))
@@ -470,7 +475,8 @@ class TicketStreamServiceSourceTest {
       "private fun ticketVisualActionTerminal",
       "private fun persistTicketVisualTerminalSnapshot"
     )
-    assertTrue(terminal.contains("deferSuccessfulMutationTerminal"))
+    assertTrue(terminal.contains("deferProvedMutationTerminal"))
+    assertTrue(terminal.contains("ticketVisualLatestNotDetectedTerminalHasBoundProof(snapshot)"))
     assertTrue(terminal.contains("request.target != TicketVisualActionTarget.PROVE_CURRENT ||"))
     assertTrue(terminal.contains("ticketVisualActionCaptureLeaseActive"))
   }
@@ -1181,7 +1187,7 @@ class TicketStreamServiceSourceTest {
     assertFalse(action.contains("UiAutomator"))
     assertFalse(action.contains("dumpViviHierarchy"))
     assertTrue(service.contains(
-      "ticket-stream-2026-09-02-vivi-full-reset-v332"
+      "ticket-stream-2026-09-02-vivi-empty-account-v333"
     ))
     assertFalse(service.contains(
       "ticket-stream-2026-08-25-native-edge-action-clamp-proof-v320"
@@ -1256,6 +1262,62 @@ class TicketStreamServiceSourceTest {
     assertFalse(service.contains("redetectListIdentityOnly"))
     assertFalse(action.contains("observation.state == TicketVisualPhoneState.TICKET_LIST\n      ) break"))
     assertFalse(action.contains("return ticketVisualActionSuccess(request, \"ticket_action_latest_redetected\", observation)"))
+  }
+
+  @Test
+  fun redetectionPublishesNoTicketOnlyAfterTheOwnedTimeTabProofAndSafeTail() {
+    val action = body(
+      service,
+      "private suspend fun runTicketVisualActionV3WithCaptureLease",
+      "private suspend fun activateTicketFromVisualAction"
+    )
+    val expectedNegative = body(
+      service,
+      "private suspend fun ticketVisualActionLatestNotDetectedAfterTimeTab",
+      "private suspend fun ticketVisualActionSuccess"
+    )
+    val wrapper = body(
+      service,
+      "private suspend fun runTicketVisualActionV3(",
+      "private suspend fun runTicketVisualActionV3WithCaptureLease"
+    )
+    val terminal = body(
+      service,
+      "private fun ticketVisualActionTerminal",
+      "private fun persistTicketVisualTerminalSnapshot"
+    )
+
+    assertTrue(action.contains(
+      "TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY ->\n" +
+        "          observation.timeTicketsNavigationBoundsFor(request.target)"
+    ))
+    assertTrue(action.contains(
+      "TicketVisualPhoneState.TICKETS_TIME_EMPTY ->\n" +
+        "          observation.singleUseTicketsNavigationBoundsFor(request.target)"
+    ))
+    assertEquals(
+      2,
+      Regex("ticketVisualActionLatestNotDetectedAfterTimeTab\\(").findAll(action).count()
+    )
+    assertTrue(expectedNegative.contains(
+      "awaitTicketVisualActionFrameWatermark(\n" +
+        "      \"ticket_action_v3_redetect_latest_not_detected\""
+    ))
+    assertTrue(expectedNegative.contains("status = \"failed\""))
+    assertTrue(expectedNegative.contains("reason = \"ticket_action_latest_not_detected\""))
+    assertTrue(expectedNegative.contains("expectedNegativeProof = true"))
+    assertTrue(terminal.contains("observation?.state == TicketVisualPhoneState.TICKETS_TIME_EMPTY"))
+    assertTrue(terminal.contains("ticketVisualLatestNotDetectedTerminalHasBoundProof(snapshot)"))
+
+    val release = wrapper.indexOf("panelLease.releaseAfterFinalConvergence")
+    val proofRecheck = wrapper.indexOf(
+      "ticketVisualSuccessProofCurrentAfterPanelFinalization(",
+      release
+    )
+    val terminalPersist = wrapper.indexOf("persistTicketVisualTerminalSnapshot", proofRecheck)
+    assertTrue(release >= 0 && proofRecheck > release && terminalPersist > proofRecheck)
+    assertTrue(wrapper.contains("provisionalExpectedNegativeProof"))
+    assertTrue(wrapper.contains("terminalExpectedNegativeProof"))
   }
 
   @Test

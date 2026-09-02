@@ -155,7 +155,12 @@ internal fun retainedTicketVisualTerminalSnapshot(
   if (!journal.hasRetainedTerminal || journal.actionId != request.actionId ||
     journal.target != request.target.wireName
   ) return null
-  val successfulWatermarkValid = !journal.terminalOk ||
+  val expectedNegativeCandidate = journal.target == TicketVisualActionTarget.REDETECT_LATEST.wireName &&
+    journal.terminalReason == "ticket_action_latest_not_detected"
+  val expectedNegativeValid = !expectedNegativeCandidate ||
+    ticketVisualLatestNotDetectedJournalHasBoundProof(journal)
+  val storedWatermarkRequired = journal.terminalOk || expectedNegativeCandidate
+  val successfulWatermarkValid = !storedWatermarkRequired ||
     journal.streamEpoch > 0L && journal.frameSequence > 0L
   val retainedView = TicketVisualActionView.entries.firstOrNull {
     it.wireName == journal.terminalView
@@ -164,7 +169,18 @@ internal fun retainedTicketVisualTerminalSnapshot(
   // retained success needs the target/view compatibility gate.
   val successfulViewValid = !journal.terminalOk ||
     ticketVisualTerminalViewCompatible(request.target, retainedView)
-  val retainedTerminalValid = successfulWatermarkValid && successfulViewValid
+  val retainedTerminalValid = successfulWatermarkValid && successfulViewValid &&
+    expectedNegativeValid
+  val retainedStreamEpoch = if (expectedNegativeCandidate && !expectedNegativeValid) {
+    0L
+  } else {
+    journal.streamEpoch.takeIf { it > 0L } ?: streamEpoch
+  }
+  val retainedFrameSequence = if (expectedNegativeCandidate && !expectedNegativeValid) {
+    0L
+  } else {
+    journal.frameSequence.takeIf { it > 0L } ?: frameSequence
+  }
   return TicketVisualActionSnapshot(
     actionId = journal.actionId,
     target = journal.target,
@@ -177,15 +193,20 @@ internal fun retainedTicketVisualTerminalSnapshot(
       "needs_attention"
     },
     currentView = retainedView,
-    streamEpoch = journal.streamEpoch.takeIf { it > 0L } ?: streamEpoch,
-    frameSequence = journal.frameSequence.takeIf { it > 0L } ?: frameSequence,
-    switchAvailable = retainedTerminalValid && request.hasSpacetimeSwitchAuthority,
-    switchExpiresAt = if (retainedTerminalValid && request.hasSpacetimeSwitchAuthority) {
+    streamEpoch = retainedStreamEpoch,
+    frameSequence = retainedFrameSequence,
+    switchAvailable = journal.terminalOk && retainedTerminalValid &&
+      request.hasSpacetimeSwitchAuthority,
+    switchExpiresAt = if (journal.terminalOk && retainedTerminalValid &&
+      request.hasSpacetimeSwitchAuthority
+    ) {
       request.switchExpiresAt
     } else {
       ""
     },
     reason = when {
+      expectedNegativeCandidate && !expectedNegativeValid ->
+        "ticket_action_frame_watermark_unproved"
       !successfulWatermarkValid -> "ticket_action_frame_watermark_unproved"
       !successfulViewValid -> "ticket_action_terminal_view_unproved"
       else -> journal.terminalReason
@@ -199,6 +220,17 @@ internal fun retainedTicketVisualTerminalSnapshot(
     ok = journal.terminalOk && retainedTerminalValid
   )
 }
+
+internal fun ticketVisualLatestNotDetectedJournalHasBoundProof(
+  journal: TicketVisualActionJournalState
+): Boolean = journal.actionId.isNotBlank() && journal.hasRetainedTerminal &&
+  journal.target == TicketVisualActionTarget.REDETECT_LATEST.wireName &&
+  journal.terminalStatus == "failed" &&
+  journal.terminalReason == "ticket_action_latest_not_detected" &&
+  journal.terminalView == TicketVisualActionView.UNKNOWN.wireName &&
+  !journal.terminalOk && journal.streamEpoch > 0L && journal.frameSequence > 0L &&
+  journal.sliderLeftBasisPoints == -1 && journal.sliderTopBasisPoints == -1 &&
+  journal.sliderRightBasisPoints == -1 && journal.sliderBottomBasisPoints == -1
 
 private fun TicketVisualActionJournalState.retainedSliderRegionOrNull(): TicketSliderRegionV3? {
   if (!terminalOk || terminalView != TicketVisualActionView.LATEST_UNACTIVATED.wireName ||
@@ -236,6 +268,21 @@ internal fun ticketVisualJournalReconciled(
   if (recordedToState != TicketVisualPhoneState.UNKNOWN) {
     if (recordedToState == TicketVisualPhoneState.TICKET_LIST &&
       journal.navigationFromState == TicketVisualPhoneState.VIVI_HOME.wireName &&
+      observation.state == TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY
+    ) return true
+    if (recordedToState == TicketVisualPhoneState.TICKET_LIST &&
+      journal.navigationFromState == TicketVisualPhoneState.VIVI_HOME.wireName &&
+      request.target == TicketVisualActionTarget.REDETECT_LATEST &&
+      observation.state == TicketVisualPhoneState.TICKETS_TIME_EMPTY
+    ) return true
+    if (recordedToState == TicketVisualPhoneState.TICKET_LIST &&
+      journal.navigationFromState == TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY.wireName &&
+      request.target == TicketVisualActionTarget.REDETECT_LATEST &&
+      observation.state == TicketVisualPhoneState.TICKETS_TIME_EMPTY
+    ) return true
+    if (recordedToState == TicketVisualPhoneState.TICKET_LIST &&
+      journal.navigationFromState == TicketVisualPhoneState.TICKETS_TIME_EMPTY.wireName &&
+      request.target == TicketVisualActionTarget.REDETECT_LATEST &&
       observation.state == TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY
     ) return true
     if (observation.state != recordedToState) return false
@@ -393,6 +440,7 @@ internal enum class TicketVisualPhoneState(val wireName: String) {
   UNACTIVATED_DETAIL("unactivated_detail"),
   TICKET_LIST("ticket_list"),
   TICKETS_SINGLE_USE_EMPTY("tickets_single_use_empty"),
+  TICKETS_TIME_EMPTY("tickets_time_empty"),
   VIVI_HOME("vivi_home"),
   LOGIN_REQUIRED("login_required"),
   BLOCKED("blocked"),
@@ -426,6 +474,17 @@ internal data class TicketVisualActionObservation(
         TicketVisualActionTarget.RETURN_TO_LATEST_UNACTIVATED,
         TicketVisualActionTarget.REDETECT_LATEST
       )
+    }
+
+  /**
+   * A repeated redetection can begin on the Time-tickets tab left selected by the prior cycle.
+   * Only redetection may use the separately proved opposite-tab target to re-check Single-use
+   * before returning to Time-tickets; no other action inherits this extra navigation authority.
+   */
+  fun singleUseTicketsNavigationBoundsFor(target: TicketVisualActionTarget): TicketVisualProbeBounds? =
+    ticketsTabBounds.takeIf {
+      state == TicketVisualPhoneState.TICKETS_TIME_EMPTY &&
+        target == TicketVisualActionTarget.REDETECT_LATEST
     }
 
   fun cardFor(target: TicketVisualActionTarget, anchors: TicketVisualSwitchAnchors): TicketVisualCardAnchor? {
@@ -561,6 +620,49 @@ internal fun ticketVisualResultView(
   finalState == TicketVisualPhoneState.ACTIVATED_DETAIL -> TicketVisualActionView.ACTIVATED_CURRENT
   else -> TicketVisualActionView.UNKNOWN
 }
+
+/**
+ * The expected negative redetection result is valid only after this command moved from the proved
+ * empty Single-use tab to a separately proved empty Time-tickets tab. Its public view remains
+ * unknown so no caller can mistake absence for a latest-unactivated ticket.
+ */
+internal fun ticketVisualRedetectLatestNotDetectedObservation(
+  target: TicketVisualActionTarget,
+  navigationFromState: TicketVisualPhoneState,
+  observation: TicketVisualActionObservation
+): Boolean = target == TicketVisualActionTarget.REDETECT_LATEST &&
+  navigationFromState == TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY &&
+  observation.state == TicketVisualPhoneState.TICKETS_TIME_EMPTY &&
+  observation.currentAnchor.isBlank() &&
+  observation.sliderBounds == null &&
+  observation.controlCodeBounds == null &&
+  observation.backBounds == null &&
+  observation.ticketsTabBounds != null &&
+  observation.timeTicketsTabBounds == null &&
+  observation.cards.isEmpty()
+
+internal fun ticketVisualRedetectLatestNotDetectedProof(
+  target: TicketVisualActionTarget,
+  navigationFromState: TicketVisualPhoneState,
+  observation: TicketVisualActionObservation,
+  streamEpoch: Long,
+  frameSequence: Long
+): Boolean = ticketVisualRedetectLatestNotDetectedObservation(
+  target,
+  navigationFromState,
+  observation
+) &&
+  streamEpoch > 0L && frameSequence > 0L
+
+internal fun ticketVisualLatestNotDetectedTerminalHasBoundProof(
+  snapshot: TicketVisualActionSnapshot
+): Boolean = !snapshot.ok && snapshot.terminal &&
+  snapshot.target == TicketVisualActionTarget.REDETECT_LATEST.wireName &&
+  snapshot.status == "failed" && snapshot.phase == "failed" &&
+  snapshot.currentView == TicketVisualActionView.UNKNOWN &&
+  snapshot.reason == "ticket_action_latest_not_detected" &&
+  snapshot.streamEpoch > 0L && snapshot.frameSequence > 0L &&
+  snapshot.sliderRegion == null
 
 internal fun ticketRegistrationProofMatchesVisualAnchor(
   proof: TicketRegistrationProof,

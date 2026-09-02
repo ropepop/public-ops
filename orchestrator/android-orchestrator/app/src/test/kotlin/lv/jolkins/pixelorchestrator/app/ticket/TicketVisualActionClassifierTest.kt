@@ -2,6 +2,7 @@ package lv.jolkins.pixelorchestrator.app.ticket
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
@@ -350,11 +351,55 @@ class TicketVisualActionClassifierTest {
   }
 
   @Test
-  fun selectedTimeTabWrongBottomSelectionAndNonemptyOrRedesignedShellFailClosed() {
-    val timeSelected = emptySingleUseTicketsFrame(DARK, LIGHT, MID)
-    fill(timeSelected, 5, 33, 187, 41, DARK, TicketVisualActionClassifier.SAMPLE_WIDTH)
-    fill(timeSelected, 96, 36, 181, 38, YELLOW, TicketVisualActionClassifier.SAMPLE_WIDTH)
-    assertEquals("unknown", TicketVisualActionClassifier.classifyCurrent(timeSelected).state)
+  fun selectedTimeTabEmptyShellHasItsOwnExactTypedStateAndSingleUseTarget() {
+    listOf(
+      Triple(DARK, LIGHT, MID),
+      Triple(LIGHT, DARK, MID)
+    ).forEach { (background, foreground, muted) ->
+      val timeSelected = emptySingleUseTicketsFrame(background, foreground, muted)
+      fill(timeSelected, 5, 33, 187, 41, background, TicketVisualActionClassifier.SAMPLE_WIDTH)
+      fill(timeSelected, 96, 36, 181, 38, YELLOW, TicketVisualActionClassifier.SAMPLE_WIDTH)
+      listOf(
+        "sample" to TicketVisualActionClassifier.classify(timeSelected),
+        "current" to TicketVisualActionClassifier.classifyCurrent(timeSelected),
+        "probe" to TicketVisualActionClassifier.classify(upscaleToProbe(timeSelected))
+      ).forEach { (source, result) ->
+        assertEquals("background=$background source=$source", "tickets_time_empty", result.state)
+        assertNull(result.timeTicketsTabBounds)
+        assertTrue(result.ticketsTabBounds != null)
+        assertBoundsInSampleSpace(result.ticketsTabBounds!!)
+        assertNull(result.sliderBounds)
+        assertTrue(result.cards.isEmpty())
+      }
+      assertBoundsNear(
+        TicketVisualActionClassifier.classify(timeSelected).ticketsTabBounds!!,
+        TicketVisualActionClassifier.classify(upscaleToProbe(timeSelected)).ticketsTabBounds!!
+      )
+
+      val target = TicketVisualActionClassifier.classify(timeSelected).ticketsTabBounds!!
+      val mapped = TicketCaptureGeometry.mapProbeBoundsToDevice(
+        TicketVisualProbeBounds(target.left, target.top, target.right, target.bottom),
+        TicketVisualActionClassifier.SAMPLE_WIDTH,
+        TicketVisualActionClassifier.SAMPLE_HEIGHT,
+        1080,
+        2424
+      )
+      val centerX = (mapped.left + mapped.right) / 2
+      val centerY = (mapped.top + mapped.bottom) / 2
+      assertTrue(centerX in 56..562)
+      assertTrue(centerY in 349..475)
+    }
+  }
+
+  @Test
+  fun wrongTabSelectionAndNonemptyOrRedesignedEmptyShellFailClosed() {
+    val bothTabsSelected = emptySingleUseTicketsFrame(DARK, LIGHT, MID)
+    fill(bothTabsSelected, 96, 36, 181, 38, YELLOW, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    assertEquals("unknown", TicketVisualActionClassifier.classifyCurrent(bothTabsSelected).state)
+
+    val neitherTabSelected = emptySingleUseTicketsFrame(DARK, LIGHT, MID)
+    fill(neitherTabSelected, 5, 33, 187, 41, DARK, TicketVisualActionClassifier.SAMPLE_WIDTH)
+    assertEquals("unknown", TicketVisualActionClassifier.classifyCurrent(neitherTabSelected).state)
 
     val shiftedUnderline = emptySingleUseTicketsFrame(DARK, LIGHT, MID)
     fill(shiftedUnderline, 5, 33, 100, 41, DARK, TicketVisualActionClassifier.SAMPLE_WIDTH)

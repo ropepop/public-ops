@@ -1572,7 +1572,7 @@ class TicketStreamService : Service() {
     rootHardwareH264CaptureEngine.requestImmediateRefresh("vivi_reauth_open")
 
     updateViviReauthPhase(request, "running", "detecting_login", "running")
-    val login = awaitStableTicketVisualActionObservation(
+    var login = awaitStableTicketVisualActionObservation(
       reason = "vivi_reauth_login",
       timeoutMillis = VIVI_REAUTH_LOGIN_PROOF_TIMEOUT_MILLIS,
       allowUnknown = false
@@ -1580,18 +1580,54 @@ class TicketStreamService : Service() {
     if (ticketViviReauthPreflightAuthenticatedState(login?.state)) {
       return provenSignedInViviReauthSnapshot(request)
     }
-    if (login?.state != TicketVisualPhoneState.LOGIN_REQUIRED) {
-      return reauthAttentionOrFailure(request, "login_screen_not_detected")
-    }
     if (!PhoneAutomationServiceBridge.awaitAccessibilityConnection(
         VIVI_REAUTH_ACCESSIBILITY_TIMEOUT_MILLIS
       )
     ) {
       return reauthSnapshot(request, "needs_attention", "complete", "login_fields_not_detected")
     }
-    val loginSurface = PhoneAutomationServiceBridge.classifyViviAuthSurface(
+    var loginSurface = PhoneAutomationServiceBridge.classifyViviAuthSurface(
       TicketScreenConfig.VIVI_PACKAGE
     )
+    if (ticketViviSafeReauthShouldRefreshInitialDeviceLink(
+        request.resetAppData,
+        loginSurface
+      )
+    ) {
+      updateViviReauthPhase(request, "running", "refreshing_device_link", "running")
+      if (!persistViviReauthPhase(request, "device_link_force_stop_dispatching") ||
+        !panelLease.beforeMutationAllowed()
+      ) return reauthSnapshot(request, "needs_attention", "complete", "visual_proof_failed")
+      panelLease.markMutationMayHaveDispatched()
+      val stopped = inputRootExecutor.runScript(
+        "am force-stop --user 0 ${TicketScreenConfig.VIVI_PACKAGE}",
+        VIVI_REAUTH_FORCE_STOP_TIMEOUT_MILLIS.milliseconds
+      )
+      if (!stopped.ok) {
+        return reauthSnapshot(request, "needs_attention", "complete", "visual_proof_failed")
+      }
+      if (!persistViviReauthPhase(request, "device_link_relaunch_dispatching") ||
+        !panelLease.beforeMutationAllowed()
+      ) return reauthSnapshot(request, "needs_attention", "complete", "visual_proof_failed")
+      panelLease.markMutationMayHaveDispatched()
+      launchVivi()
+      rootHardwareH264CaptureEngine.requestImmediateRefresh("vivi_reauth_device_link_refresh")
+      updateViviReauthPhase(request, "running", "detecting_login", "running")
+      login = awaitStableTicketVisualActionObservation(
+        reason = "vivi_reauth_device_link_refresh",
+        timeoutMillis = VIVI_REAUTH_LOGIN_PROOF_TIMEOUT_MILLIS,
+        allowUnknown = false
+      )
+      if (ticketViviReauthPreflightAuthenticatedState(login?.state)) {
+        return provenSignedInViviReauthSnapshot(request)
+      }
+      loginSurface = PhoneAutomationServiceBridge.classifyViviAuthSurface(
+        TicketScreenConfig.VIVI_PACKAGE
+      )
+    }
+    if (login?.state != TicketVisualPhoneState.LOGIN_REQUIRED) {
+      return reauthAuthSurfaceResult(request, loginSurface, "login_screen_not_detected")
+    }
     if (loginSurface != PhoneAutomationViviAuthSurface.LOGIN) {
       return reauthAuthSurfaceResult(request, loginSurface, "login_fields_not_detected")
     }
@@ -2262,7 +2298,10 @@ class TicketStreamService : Service() {
       }
     }
     val completedLease = finalization
-    val successfulProofCurrent = if (!provisional.ok) {
+    val provisionalExpectedNegativeProof =
+      ticketVisualLatestNotDetectedTerminalHasBoundProof(provisional)
+    val provisionalHasBoundVisualProof = provisional.ok || provisionalExpectedNegativeProof
+    val successfulProofCurrent = if (!provisionalHasBoundVisualProof) {
       true
     } else {
       synchronized(encoderLock) {
@@ -2327,7 +2366,7 @@ class TicketStreamService : Service() {
           ok = false
         )
       }
-      provisional.ok && !successfulProofCurrent -> {
+      provisionalHasBoundVisualProof && !successfulProofCurrent -> {
         val currentWatermark = synchronized(encoderLock) { streamEpoch to frameSequence }
         provisional.copy(
           status = "needs_attention",
@@ -2337,7 +2376,11 @@ class TicketStreamService : Service() {
           switchExpiresAt = "",
           streamEpoch = currentWatermark.first,
           frameSequence = currentWatermark.second,
-          reason = "ticket_action_visual_unproved",
+          reason = if (provisionalExpectedNegativeProof) {
+            "ticket_action_frame_watermark_unproved"
+          } else {
+            "ticket_action_visual_unproved"
+          },
           sliderRegion = null,
           completedAt = Instant.now().toString(),
           terminal = true,
@@ -2371,9 +2414,11 @@ class TicketStreamService : Service() {
         deferredTicketVisualTerminalObservation = null
       }
     }
-    if (terminal.ok || terminal != provisional) {
+    val terminalExpectedNegativeProof =
+      ticketVisualLatestNotDetectedTerminalHasBoundProof(terminal)
+    if (terminal.ok || terminalExpectedNegativeProof || terminal != provisional) {
       val terminalObservation = deferredObservation.takeIf {
-        terminal.ok && successfulProofCurrent
+        (terminal.ok || terminalExpectedNegativeProof) && successfulProofCurrent
       }
       if (!persistTicketVisualTerminalSnapshot(request, terminal, terminalObservation)) {
         recordTicketEvent(
@@ -2584,6 +2629,11 @@ class TicketStreamService : Service() {
           observation
         )
       }
+      ticketVisualActionLatestNotDetectedAfterTimeTab(
+        request,
+        TicketVisualPhoneState.fromWireName(journal.navigationFromState),
+        observation
+      )?.let { return it }
     }
     while (mutations < TICKET_ACTION_V3_MAX_NAVIGATION_MUTATIONS) {
       if (ticketActionV3Generation != generation) {
@@ -2616,7 +2666,8 @@ class TicketStreamService : Service() {
       if (request.target == TicketVisualActionTarget.REGISTER_CURRENT &&
         observation.state in setOf(
           TicketVisualPhoneState.VIVI_HOME,
-          TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY
+          TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY,
+          TicketVisualPhoneState.TICKETS_TIME_EMPTY
         )
       ) {
         return ticketVisualActionTerminal(
@@ -2658,6 +2709,8 @@ class TicketStreamService : Service() {
         TicketVisualPhoneState.VIVI_HOME -> observation.ticketsTabBounds
         TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY ->
           observation.timeTicketsNavigationBoundsFor(request.target)
+        TicketVisualPhoneState.TICKETS_TIME_EMPTY ->
+          observation.singleUseTicketsNavigationBoundsFor(request.target)
         else -> observation.backBounds
       } ?: return ticketVisualActionTerminal(request, false, "failed", "ticket_action_visual_target_ambiguous")
       updateTicketVisualActionPhase(request, "applying_visual_navigation")
@@ -2760,6 +2813,11 @@ class TicketStreamService : Service() {
           observation
         )
       }
+      ticketVisualActionLatestNotDetectedAfterTimeTab(
+        request,
+        TicketVisualPhoneState.fromWireName(navigationJournal.navigationFromState),
+        observation
+      )?.let { return it }
     }
 
     val expectedState = if (request.target == TicketVisualActionTarget.SHOW_RECENT_ACTIVATED) {
@@ -2921,6 +2979,8 @@ class TicketStreamService : Service() {
         TicketVisualPhoneState.TICKET_LIST -> "ticket_action_current_list"
         TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY ->
           "ticket_action_current_tickets_single_use_empty"
+        TicketVisualPhoneState.TICKETS_TIME_EMPTY ->
+          "ticket_action_current_tickets_time_empty"
         TicketVisualPhoneState.VIVI_HOME -> "ticket_action_current_vivi_home"
         TicketVisualPhoneState.LOGIN_REQUIRED -> "ticket_action_current_login_required"
         TicketVisualPhoneState.BLOCKED -> "ticket_action_current_blocked"
@@ -3538,7 +3598,8 @@ class TicketStreamService : Service() {
     TicketVisualPhoneState.ACTIVATED_DETAIL,
     TicketVisualPhoneState.UNACTIVATED_DETAIL -> TicketViviRecoveryState.TICKET_DETAIL
     TicketVisualPhoneState.TICKET_LIST -> TicketViviRecoveryState.TICKET_LIST_WITH_CARD
-    TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY -> TicketViviRecoveryState.TICKET_LIST_EMPTY
+    TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY,
+    TicketVisualPhoneState.TICKETS_TIME_EMPTY -> TicketViviRecoveryState.TICKET_LIST_EMPTY
     TicketVisualPhoneState.VIVI_HOME -> TicketViviRecoveryState.OTHER_VIVI_TAB
     TicketVisualPhoneState.LOGIN_REQUIRED -> TicketViviRecoveryState.LOGIN_REQUIRED
     TicketVisualPhoneState.BLOCKED -> TicketViviRecoveryState.DISMISSIBLE_BLOCKER
@@ -3572,6 +3633,53 @@ class TicketStreamService : Service() {
         ticketActionV3Snapshot = ticketActionV3Snapshot.copy(phase = phase, reason = phase)
       }
     }
+  }
+
+  private suspend fun ticketVisualActionLatestNotDetectedAfterTimeTab(
+    request: TicketVisualActionRequest,
+    navigationFromState: TicketVisualPhoneState,
+    observation: TicketVisualActionObservation
+  ): TicketVisualActionSnapshot? {
+    if (!ticketVisualRedetectLatestNotDetectedObservation(
+        request.target,
+        navigationFromState,
+        observation
+      )
+    ) return null
+    val watermark = awaitTicketVisualActionFrameWatermark(
+      "ticket_action_v3_redetect_latest_not_detected"
+    ) ?: return ticketVisualActionTerminal(
+      request,
+      false,
+      "needs_attention",
+      "ticket_action_frame_watermark_unproved",
+      observation
+    )
+    if (!ticketVisualRedetectLatestNotDetectedProof(
+        request.target,
+        navigationFromState,
+        observation,
+        watermark.first,
+        watermark.second
+      )
+    ) {
+      return ticketVisualActionTerminal(
+        request,
+        false,
+        "needs_attention",
+        "ticket_action_visual_unproved",
+        observation
+      )
+    }
+    return ticketVisualActionTerminal(
+      request = request,
+      ok = false,
+      status = "failed",
+      reason = "ticket_action_latest_not_detected",
+      observation = observation,
+      proofWatermark = watermark,
+      expectedNegativeProof = true
+    )
   }
 
   private suspend fun ticketVisualActionSuccess(
@@ -3653,7 +3761,8 @@ class TicketStreamService : Service() {
     reason: String,
     observation: TicketVisualActionObservation? = null,
     proofWatermark: Pair<Long, Long>? = null,
-    sliderRegion: TicketSliderRegionV3? = null
+    sliderRegion: TicketSliderRegionV3? = null,
+    expectedNegativeProof: Boolean = false
   ): TicketVisualActionSnapshot {
     // Spacetime owns switch admission and expiry. Pixel only confirms that both private visual
     // anchors needed to execute an admitted command are locally present and echoes the supplied
@@ -3670,14 +3779,31 @@ class TicketStreamService : Service() {
     } ?: TicketVisualActionView.UNKNOWN
     val successfulViewCurrent = !ok || ticketVisualTerminalViewCompatible(request.target, resultView)
     val terminalOk = ok && successfulWatermarkCurrent && successfulViewCurrent
-    val terminalStatus = if (ok && !terminalOk) "needs_attention" else status
+    val expectedNegativeProofCurrent = expectedNegativeProof && !ok &&
+      request.target == TicketVisualActionTarget.REDETECT_LATEST &&
+      status == "failed" && reason == "ticket_action_latest_not_detected" &&
+      observation?.state == TicketVisualPhoneState.TICKETS_TIME_EMPTY &&
+      proofWatermark?.let { watermark ->
+        synchronized(encoderLock) {
+          ticketVisualActionWatermarkCurrentLocked(watermark)
+        }
+      } == true
+    val terminalStatus = when {
+      expectedNegativeProof && !expectedNegativeProofCurrent -> "needs_attention"
+      ok && !terminalOk -> "needs_attention"
+      else -> status
+    }
     val terminalReason = when {
+      expectedNegativeProof && !expectedNegativeProofCurrent ->
+        "ticket_action_frame_watermark_unproved"
       ok && !successfulWatermarkCurrent -> "ticket_action_frame_watermark_unproved"
       ok && !successfulViewCurrent -> "ticket_action_terminal_view_unproved"
       else -> reason
     }
     val terminalSwitchAvailable = terminalOk && switchAvailable
-    val terminalWatermark = proofWatermark.takeIf { terminalOk } ?: currentWatermark
+    val terminalWatermark = proofWatermark.takeIf {
+      terminalOk || expectedNegativeProofCurrent
+    } ?: currentWatermark
     val snapshot = TicketVisualActionSnapshot(
       actionId = request.actionId,
       target = request.target.wireName,
@@ -3698,10 +3824,11 @@ class TicketStreamService : Service() {
       terminal = true,
       ok = terminalOk
     )
-    val deferSuccessfulMutationTerminal = snapshot.ok &&
+    val deferProvedMutationTerminal =
+      (snapshot.ok || ticketVisualLatestNotDetectedTerminalHasBoundProof(snapshot)) &&
       (request.target != TicketVisualActionTarget.PROVE_CURRENT ||
         ticketVisualActionCaptureLeaseActive)
-    if (deferSuccessfulMutationTerminal) {
+    if (deferProvedMutationTerminal) {
       synchronized(ticketActionV3Lock) {
         deferredTicketVisualTerminalActionId = request.actionId
         deferredTicketVisualTerminalObservation = observation
@@ -8449,6 +8576,7 @@ class TicketStreamService : Service() {
         )
       }
       TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY,
+      TicketVisualPhoneState.TICKETS_TIME_EMPTY,
       TicketVisualPhoneState.VIVI_HOME,
       TicketVisualPhoneState.LOGIN_REQUIRED,
       TicketVisualPhoneState.BLOCKED,
@@ -14722,7 +14850,7 @@ class TicketStreamService : Service() {
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
     private const val SERVICE_DESTROY_JOIN_TIMEOUT_MILLIS = 12_000L
-    const val SERVER_VERSION = "ticket-stream-2026-09-02-vivi-full-reset-v332"
+    const val SERVER_VERSION = "ticket-stream-2026-09-02-vivi-empty-account-v333"
     private const val CONTROL_CODE_MARKER_RESULT_HIERARCHY = "__marker_control_code_result__"
     private const val FRAME_ENVELOPE_VERSION = "tsf2"
     private const val FRAME_ENVELOPE_MAGIC = 0x54534632
@@ -14877,6 +15005,7 @@ class TicketStreamService : Service() {
     private const val TICKET_SCREEN_WAKE_REQUEST_COOLDOWN_MILLIS = 2_000L
     private const val VIVI_REAUTH_JOURNAL_PREFERENCES = "ticket_vivi_reauth_journal_v1"
     private const val VIVI_REAUTH_CLEAR_TIMEOUT_MILLIS = 5_000L
+    private const val VIVI_REAUTH_FORCE_STOP_TIMEOUT_MILLIS = 5_000L
     private const val VIVI_REAUTH_LOGIN_PROOF_TIMEOUT_MILLIS = 12_000L
     private const val VIVI_REAUTH_ACCESSIBILITY_TIMEOUT_MILLIS = 3_000L
     private const val VIVI_REAUTH_FIELD_SETTLE_MILLIS = 150L

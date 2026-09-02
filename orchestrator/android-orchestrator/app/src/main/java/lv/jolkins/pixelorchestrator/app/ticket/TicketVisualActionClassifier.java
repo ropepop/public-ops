@@ -30,13 +30,22 @@ public final class TicketVisualActionClassifier {
     String wire() { return left + "," + top + "," + right + "," + bottom; }
   }
 
-  private static final class EmptySingleUseTicketsDetection {
+  private static final class EmptyTicketsDetection {
+    final Bounds singleUseTabTarget;
     final Bounds timeTabTarget;
     final Bounds timeLabelGlyph;
+    final boolean timeTicketsSelected;
 
-    EmptySingleUseTicketsDetection(Bounds timeTabTarget, Bounds timeLabelGlyph) {
+    EmptyTicketsDetection(
+      Bounds singleUseTabTarget,
+      Bounds timeTabTarget,
+      Bounds timeLabelGlyph,
+      boolean timeTicketsSelected
+    ) {
+      this.singleUseTabTarget = singleUseTabTarget;
       this.timeTabTarget = timeTabTarget;
       this.timeLabelGlyph = timeLabelGlyph;
+      this.timeTicketsSelected = timeTicketsSelected;
     }
   }
 
@@ -193,32 +202,31 @@ public final class TicketVisualActionClassifier {
       return unknown();
     }
 
-    EmptySingleUseTicketsDetection emptySingleUseTickets =
-      detectEmptySingleUseTicketsTimeTab(geometryPixels);
-    Bounds timeTicketsTab = emptySingleUseTickets == null
+    EmptyTicketsDetection emptyTickets = detectEmptyTicketsTabs(geometryPixels);
+    Bounds timeTicketsTab = emptyTickets == null
       ? null
-      : emptySingleUseTickets.timeTabTarget;
+      : emptyTickets.timeTabTarget;
     // The right Time-tickets label can resemble the compact detail X after the high-resolution
     // header contrast pass. Suppress that conflict only when the candidate's centre stays inside
     // the unpadded label glyph and no native sample phase proves a real X. A genuine X at the same
     // location or elsewhere remains a blocker, as do popup, result, login, slider, and every shell
     // conflict.
     boolean closeIsAbsentOrTimeLabelAlias = back == null ||
-      isTimeTicketsLabelCloseAlias(pixels, back, emptySingleUseTickets);
-    if (timeTicketsTab != null && slider.isEmpty() && !hasTicketDetailBase &&
+      isTimeTicketsLabelCloseAlias(pixels, back, emptyTickets);
+    if (emptyTickets != null && slider.isEmpty() && !hasTicketDetailBase &&
       closeIsAbsentOrTimeLabelAlias &&
       !looksLikeLogin(geometryPixels) &&
       !ordinary.equals(TicketControlCodeVisualClassifier.CONTROL_POPUP) &&
       !ordinary.equals(TicketControlCodeVisualClassifier.GENERATED)
     ) {
       return new Result(
-        "tickets_single_use_empty",
+        emptyTickets.timeTicketsSelected ? "tickets_time_empty" : "tickets_single_use_empty",
         "",
         null,
         null,
         null,
-        null,
-        timeTicketsTab,
+        emptyTickets.timeTicketsSelected ? emptyTickets.singleUseTabTarget : null,
+        emptyTickets.timeTicketsSelected ? null : timeTicketsTab,
         new ArrayList<>()
       );
     }
@@ -729,18 +737,20 @@ public final class TicketVisualActionClassifier {
   }
 
   /**
-   * Proves the current empty Single-use Tickets shell and returns only the Time-tickets tab.
+   * Proves an empty Tickets shell and distinguishes the selected tab.
    *
-   * <p>This is a bounded chrome/silhouette proof, not text recognition. It requires the left-only
-   * selected underline, both tab-label silhouettes, the short wide empty-state silhouette, the
+   * <p>This is a bounded chrome/silhouette proof, not text recognition. It requires exactly one
+   * selected tab underline, both tab-label silhouettes, the short wide empty-state silhouette, the
    * lower navigation shell, and the selected Tickets glyph. The ordinary path proves the full
    * lower separator. If source-to-probe sampling loses only that one-pixel divider, a narrow
    * fallback additionally requires the neutral Home, Profile, and Menu glyphs with no competing
-   * selected glyph. Any card/action color below the tabs, a selected Time tab, a selected Home tab,
-   * an overlay, or redesigned geometry fails closed. The returned bounds are centred on the proved
-   * unselected right-tab label.</p>
+   * selected glyph. Any card/action color below the tabs, a selected Home tab, an overlay, or
+   * redesigned geometry fails closed. The returned target is centred on the proved unselected
+   * opposite label: Time-tickets from the Single-use state, or Single-use from the distinct
+   * {@code tickets_time_empty} state. The caller still gates each direction by typed state and
+   * command target.</p>
    */
-  private static EmptySingleUseTicketsDetection detectEmptySingleUseTicketsTimeTab(int[] pixels) {
+  private static EmptyTicketsDetection detectEmptyTicketsTabs(int[] pixels) {
     if (pixels == null || pixels.length != SAMPLE_WIDTH * SAMPLE_HEIGHT) return null;
 
     int[] backgroundLuminances = new int[SAMPLE_WIDTH * 24];
@@ -754,7 +764,7 @@ public final class TicketVisualActionClassifier {
     int background = backgroundLuminances[backgroundLuminances.length / 2];
 
     int selectedSingleUseRows = 0;
-    int selectedTimePixels = 0;
+    int selectedTimeRows = 0;
     for (int y = 33; y <= 40; y++) {
       int longestLeftRun = 0;
       int longestLeftRunStart = -1;
@@ -778,11 +788,32 @@ public final class TicketVisualActionClassifier {
         longestLeftRunStart >= 8 && longestLeftRunStart <= 18 &&
         longestLeftRunEnd >= 90 && longestLeftRunEnd <= 102
       ) selectedSingleUseRows += 1;
-      for (int x = 100; x < SAMPLE_WIDTH - 5; x++) {
-        if (isRegistrationColor(pixels[y * SAMPLE_WIDTH + x])) selectedTimePixels += 1;
+      int longestRightRun = 0;
+      int longestRightRunStart = -1;
+      int currentRightRun = 0;
+      int currentRightRunStart = -1;
+      for (int x = 90; x < SAMPLE_WIDTH - 5; x++) {
+        if (isRegistrationColor(pixels[y * SAMPLE_WIDTH + x])) {
+          if (currentRightRun == 0) currentRightRunStart = x;
+          currentRightRun += 1;
+          if (currentRightRun > longestRightRun) {
+            longestRightRun = currentRightRun;
+            longestRightRunStart = currentRightRunStart;
+          }
+        } else {
+          currentRightRun = 0;
+          currentRightRunStart = -1;
+        }
       }
+      int longestRightRunEnd = longestRightRunStart + longestRightRun;
+      if (longestRightRun >= 60 && longestRightRun <= 95 &&
+        longestRightRunStart >= 90 && longestRightRunStart <= 110 &&
+        longestRightRunEnd >= 175 && longestRightRunEnd <= 187
+      ) selectedTimeRows += 1;
     }
-    if (selectedSingleUseRows < 1 || selectedSingleUseRows > 4 || selectedTimePixels > 8) {
+    boolean singleUseSelected = selectedSingleUseRows >= 1 && selectedSingleUseRows <= 4;
+    boolean timeTicketsSelected = selectedTimeRows >= 1 && selectedTimeRows <= 4;
+    if (singleUseSelected == timeTicketsSelected) {
       return null;
     }
 
@@ -930,26 +961,33 @@ public final class TicketVisualActionClassifier {
       timeLabelRight,
       timeLabelBottom
     );
-    return new EmptySingleUseTicketsDetection(
-      new Bounds(
-        Math.max(100, timeLabelLeft - 4),
-        Math.max(18, timeLabelTop - 4),
-        Math.min(184, timeLabelRight + 4),
-        Math.min(34, timeLabelBottom + 4)
-      ),
-      timeLabelGlyph
+    return new EmptyTicketsDetection(
+      timeTicketsSelected ? new Bounds(
+          Math.max(10, leftLabelLeft - 4),
+          Math.max(18, leftLabelTop - 4),
+          Math.min(100, leftLabelRight + 4),
+          Math.min(34, leftLabelBottom + 4)
+        ) : null,
+      timeTicketsSelected ? null : new Bounds(
+          Math.max(100, timeLabelLeft - 4),
+          Math.max(18, timeLabelTop - 4),
+          Math.min(184, timeLabelRight + 4),
+          Math.min(34, timeLabelBottom + 4)
+        ),
+      timeLabelGlyph,
+      timeTicketsSelected
     );
   }
 
   private static boolean isTimeTicketsLabelCloseAlias(
     int[] originalPixels,
     Bounds close,
-    EmptySingleUseTicketsDetection emptySingleUseTickets
+    EmptyTicketsDetection emptyTickets
   ) {
     if (originalPixels == null || originalPixels.length != PROBE_WIDTH * PROBE_HEIGHT ||
-      close == null || emptySingleUseTickets == null
+      close == null || emptyTickets == null
     ) return false;
-    Bounds timeLabel = emptySingleUseTickets.timeLabelGlyph;
+    Bounds timeLabel = emptyTickets.timeLabelGlyph;
     int centerX = (close.left + close.right - 1) / 2;
     int centerY = (close.top + close.bottom - 1) / 2;
     if (centerX < timeLabel.left || centerX >= timeLabel.right ||

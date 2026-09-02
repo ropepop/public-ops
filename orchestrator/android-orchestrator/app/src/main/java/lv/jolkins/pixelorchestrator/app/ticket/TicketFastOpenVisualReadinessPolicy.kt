@@ -29,6 +29,11 @@ internal object TicketFastOpenVisualReadinessPolicy {
       recoveryState = TicketViviRecoveryState.TICKET_LIST_EMPTY,
       step = "fast_open_current_visual_tickets_single_use_empty_ready"
     )
+    TicketVisualPhoneState.TICKETS_TIME_EMPTY -> TicketFastOpenVisualReadinessDecision(
+      success = true,
+      recoveryState = TicketViviRecoveryState.TICKET_LIST_EMPTY,
+      step = "fast_open_current_visual_tickets_time_empty_ready"
+    )
     TicketVisualPhoneState.VIVI_HOME -> TicketFastOpenVisualReadinessDecision(
       success = true,
       recoveryState = TicketViviRecoveryState.OTHER_VIVI_TAB,

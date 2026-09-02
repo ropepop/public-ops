@@ -6,6 +6,7 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationViviAuthSurface
 
 internal data class TicketSpacetimeViviCredentials(
   val email: String,
@@ -90,8 +91,19 @@ internal fun ticketViviReauthPostSubmitSignedInState(
   TicketVisualPhoneState.UNACTIVATED_DETAIL,
   TicketVisualPhoneState.TICKET_LIST,
   TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY,
+  TicketVisualPhoneState.TICKETS_TIME_EMPTY,
   TicketVisualPhoneState.VIVI_HOME
 )
+
+/**
+ * A stale device-link activity can outlive an operator-side link reset. Only the safe request may
+ * refresh that exact initial surface, and the refresh preserves all ViVi app data. Full reset has
+ * its own destructive one-shot contract and must never inherit this extra lifecycle mutation.
+ */
+internal fun ticketViviSafeReauthShouldRefreshInitialDeviceLink(
+  resetAppData: Boolean,
+  surface: PhoneAutomationViviAuthSurface
+): Boolean = !resetAppData && surface == PhoneAutomationViviAuthSurface.DEVICE_LINK
 
 internal data class TicketViviReauthJournal(
   val requestId: String = "",
@@ -111,6 +123,8 @@ internal data class TicketViviReauthJournal(
   val mutationMayHaveDispatched: Boolean get() = phase in setOf(
     "clear_dispatching",
     "opening_vivi",
+    "device_link_force_stop_dispatching",
+    "device_link_relaunch_dispatching",
     "email_dispatching",
     "password_dispatching",
     "submit_dispatching",

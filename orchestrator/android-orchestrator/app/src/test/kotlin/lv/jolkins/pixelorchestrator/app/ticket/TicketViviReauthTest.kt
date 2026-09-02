@@ -1,5 +1,6 @@
 package lv.jolkins.pixelorchestrator.app.ticket
 
+import lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationViviAuthSurface
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -82,11 +83,24 @@ class TicketViviReauthTest {
     listOf(
       "clear_dispatching",
       "opening_vivi",
+      "device_link_force_stop_dispatching",
+      "device_link_relaunch_dispatching",
       "email_dispatching",
       "password_dispatching",
       "submit_dispatching",
       "verifying_signed_in"
     ).forEach { phase -> assertTrue(phase, TicketViviReauthJournal(phase = phase).mutationMayHaveDispatched) }
+  }
+
+  @Test
+  fun onlySafeInitialDeviceLinkCanRequestTheOneRefresh() {
+    PhoneAutomationViviAuthSurface.entries.forEach { surface ->
+      assertEquals(
+        surface == PhoneAutomationViviAuthSurface.DEVICE_LINK,
+        ticketViviSafeReauthShouldRefreshInitialDeviceLink(false, surface)
+      )
+      assertFalse(ticketViviSafeReauthShouldRefreshInitialDeviceLink(true, surface))
+    }
   }
 
   @Test
@@ -111,6 +125,7 @@ class TicketViviReauthTest {
       TicketVisualPhoneState.UNACTIVATED_DETAIL,
       TicketVisualPhoneState.TICKET_LIST,
       TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY,
+      TicketVisualPhoneState.TICKETS_TIME_EMPTY,
       TicketVisualPhoneState.VIVI_HOME
     ).forEach { state -> assertTrue(state.wireName, ticketViviReauthPostSubmitSignedInState(state)) }
     assertFalse(ticketViviReauthPostSubmitSignedInState(TicketVisualPhoneState.LOGIN_REQUIRED))

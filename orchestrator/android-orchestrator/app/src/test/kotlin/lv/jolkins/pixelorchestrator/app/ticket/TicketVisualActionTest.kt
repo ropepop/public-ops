@@ -497,6 +497,46 @@ class TicketVisualActionTest {
   }
 
   @Test
+  fun emptyTimeTicketsShellAllowsOnlyRedetectionToRecheckSingleUse() {
+    val bounds = TicketVisualProbeBounds(24, 22, 84, 33)
+    val observation = TicketVisualActionObservation(
+      probeId = 1,
+      state = TicketVisualPhoneState.TICKETS_TIME_EMPTY,
+      ticketsTabBounds = bounds
+    )
+
+    TicketVisualActionTarget.entries.forEach { target ->
+      assertEquals(
+        if (target == TicketVisualActionTarget.REDETECT_LATEST) bounds else null,
+        observation.singleUseTicketsNavigationBoundsFor(target)
+      )
+    }
+    assertNull(observation.copy(state = TicketVisualPhoneState.UNKNOWN)
+      .singleUseTicketsNavigationBoundsFor(TicketVisualActionTarget.REDETECT_LATEST))
+  }
+
+  @Test
+  fun emptyTimeTicketsAgreementRequiresTheSameSingleUseTabGeometry() {
+    val bounds = TicketVisualProbeBounds(24, 22, 84, 33)
+    val first = TicketVisualActionObservation(
+      probeId = 1,
+      state = TicketVisualPhoneState.TICKETS_TIME_EMPTY,
+      ticketsTabBounds = bounds
+    )
+    val settled = first.copy(
+      probeId = 2,
+      ticketsTabBounds = TicketVisualProbeBounds(23, 23, 85, 32)
+    )
+
+    assertTrue(ticketVisualObservationsAgree(first, settled))
+    assertFalse(ticketVisualObservationsAgree(
+      first,
+      settled.copy(ticketsTabBounds = TicketVisualProbeBounds(40, 23, 100, 32))
+    ))
+    assertFalse(ticketVisualObservationsAgree(first, settled.copy(ticketsTabBounds = null)))
+  }
+
+  @Test
   fun ticketListAgreementRequiresTheSameAnchorsLatestChoiceAndGeometry() {
     val card = TicketVisualCardAnchor(
       anchor = "opaque-latest",
@@ -1008,16 +1048,38 @@ class TicketVisualActionTest {
       request,
       TicketVisualActionObservation(6, TicketVisualPhoneState.UNKNOWN)
     ))
+
+    val redetect = parse(
+      """{"version":3,"actionId":"a","target":"redetect_latest","source":"test","reason":"test","attemptId":""}"""
+    )!!
+    assertTrue(ticketVisualJournalReconciled(
+      journal.copy(target = redetect.target.wireName),
+      redetect,
+      TicketVisualActionObservation(
+        probeId = 7,
+        state = TicketVisualPhoneState.TICKETS_TIME_EMPTY,
+        ticketsTabBounds = TicketVisualProbeBounds(24, 22, 84, 33)
+      )
+    ))
+    assertFalse(ticketVisualJournalReconciled(
+      journal,
+      request,
+      TicketVisualActionObservation(
+        probeId = 8,
+        state = TicketVisualPhoneState.TICKETS_TIME_EMPTY,
+        ticketsTabBounds = TicketVisualProbeBounds(24, 22, 84, 33)
+      )
+    ))
   }
 
   @Test
-  fun restartJournalRequiresARealTicketListAfterTheTimeTabTap() {
+  fun restartJournalAcceptsOnlyTheDistinctEmptyTimeTabForRedetection() {
     val request = parse(
-      """{"version":3,"actionId":"a","target":"open_latest_unactivated","source":"test","reason":"test","attemptId":""}"""
+      """{"version":3,"actionId":"a","target":"redetect_latest","source":"test","reason":"test","attemptId":""}"""
     )!!
     val journal = TicketVisualActionJournalState(
       actionId = "a",
-      target = "open_latest_unactivated",
+      target = "redetect_latest",
       phase = "navigation_dispatched",
       navigationFromState = "tickets_single_use_empty",
       navigationToState = "ticket_list"
@@ -1033,6 +1095,240 @@ class TicketVisualActionTest {
       request,
       TicketVisualActionObservation(4, TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY)
     ))
+    assertTrue(ticketVisualJournalReconciled(
+      journal,
+      request,
+      TicketVisualActionObservation(5, TicketVisualPhoneState.TICKETS_TIME_EMPTY)
+    ))
+
+    val openRequest = parse(
+      """{"version":3,"actionId":"a","target":"open_latest_unactivated","source":"test","reason":"test","attemptId":""}"""
+    )!!
+    assertFalse(ticketVisualJournalReconciled(
+      journal.copy(target = "open_latest_unactivated"),
+      openRequest,
+      TicketVisualActionObservation(6, TicketVisualPhoneState.TICKETS_TIME_EMPTY)
+    ))
+  }
+
+  @Test
+  fun repeatedRedetectionReprovesBothTabsAndCrashReconcilesEachTap() {
+    val request = parse(
+      """{"version":3,"actionId":"repeat","target":"redetect_latest","source":"test","reason":"test","attemptId":""}"""
+    )!!
+    val backToSingleUse = TicketVisualActionJournalState(
+      actionId = "repeat",
+      target = "redetect_latest",
+      phase = "navigation_dispatched",
+      navigationFromState = "tickets_time_empty",
+      navigationToState = "ticket_list"
+    )
+    assertTrue(ticketVisualJournalReconciled(
+      backToSingleUse,
+      request,
+      TicketVisualActionObservation(
+        probeId = 3,
+        state = TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY,
+        timeTicketsTabBounds = TicketVisualProbeBounds(114, 22, 164, 33)
+      )
+    ))
+    // If a Single-use ticket appeared since the last cycle, the same owned tap may instead prove
+    // a non-empty list and normal latest-card discovery resumes.
+    assertTrue(ticketVisualJournalReconciled(
+      backToSingleUse,
+      request,
+      TicketVisualActionObservation(4, TicketVisualPhoneState.TICKET_LIST)
+    ))
+    assertFalse(ticketVisualJournalReconciled(
+      backToSingleUse,
+      request,
+      TicketVisualActionObservation(
+        probeId = 5,
+        state = TicketVisualPhoneState.TICKETS_TIME_EMPTY,
+        ticketsTabBounds = TicketVisualProbeBounds(24, 22, 84, 33)
+      )
+    ))
+
+    val forwardToTime = backToSingleUse.copy(
+      navigationFromState = "tickets_single_use_empty"
+    )
+    val emptyTime = TicketVisualActionObservation(
+      probeId = 6,
+      state = TicketVisualPhoneState.TICKETS_TIME_EMPTY,
+      ticketsTabBounds = TicketVisualProbeBounds(24, 22, 84, 33)
+    )
+    assertTrue(ticketVisualJournalReconciled(forwardToTime, request, emptyTime))
+    assertTrue(ticketVisualRedetectLatestNotDetectedObservation(
+      request.target,
+      TicketVisualPhoneState.fromWireName(forwardToTime.navigationFromState),
+      emptyTime
+    ))
+
+    val otherRequest = parse(
+      """{"version":3,"actionId":"repeat","target":"open_latest_unactivated","source":"test","reason":"test","attemptId":""}"""
+    )!!
+    assertFalse(ticketVisualJournalReconciled(
+      backToSingleUse.copy(target = otherRequest.target.wireName),
+      otherRequest,
+      TicketVisualActionObservation(
+        probeId = 7,
+        state = TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY,
+        timeTicketsTabBounds = TicketVisualProbeBounds(114, 22, 164, 33)
+      )
+    ))
+  }
+
+  @Test
+  fun latestNotDetectedProofRequiresOwnedTimeTabTransitionExactEmptyStateAndWatermark() {
+    val emptyTime = TicketVisualActionObservation(
+      probeId = 9,
+      state = TicketVisualPhoneState.TICKETS_TIME_EMPTY,
+      ticketsTabBounds = TicketVisualProbeBounds(24, 22, 84, 33)
+    )
+    assertTrue(ticketVisualRedetectLatestNotDetectedObservation(
+      TicketVisualActionTarget.REDETECT_LATEST,
+      TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY,
+      emptyTime
+    ))
+    assertTrue(ticketVisualRedetectLatestNotDetectedProof(
+      TicketVisualActionTarget.REDETECT_LATEST,
+      TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY,
+      emptyTime,
+      streamEpoch = 4,
+      frameSequence = 12
+    ))
+    assertFalse(ticketVisualRedetectLatestNotDetectedProof(
+      TicketVisualActionTarget.REDETECT_LATEST,
+      TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY,
+      emptyTime,
+      streamEpoch = 0,
+      frameSequence = 12
+    ))
+    assertFalse(ticketVisualRedetectLatestNotDetectedObservation(
+      TicketVisualActionTarget.REDETECT_LATEST,
+      TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY,
+      emptyTime.copy(state = TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY)
+    ))
+    assertFalse(ticketVisualRedetectLatestNotDetectedObservation(
+      TicketVisualActionTarget.OPEN_LATEST_UNACTIVATED,
+      TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY,
+      emptyTime
+    ))
+    assertFalse(ticketVisualRedetectLatestNotDetectedObservation(
+      TicketVisualActionTarget.REDETECT_LATEST,
+      TicketVisualPhoneState.VIVI_HOME,
+      emptyTime
+    ))
+    assertFalse(ticketVisualRedetectLatestNotDetectedObservation(
+      TicketVisualActionTarget.REDETECT_LATEST,
+      TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY,
+      emptyTime.copy(cards = listOf(TicketVisualCardAnchor(
+        anchor = "opaque",
+        bounds = TicketVisualProbeBounds(8, 40, 184, 120),
+        latest = true
+      )))
+    ))
+    val conflictingBounds = TicketVisualProbeBounds(10, 10, 20, 20)
+    listOf(
+      emptyTime.copy(controlCodeBounds = conflictingBounds),
+      emptyTime.copy(backBounds = conflictingBounds),
+      emptyTime.copy(ticketsTabBounds = null),
+      emptyTime.copy(timeTicketsTabBounds = conflictingBounds),
+      emptyTime.copy(sliderBounds = conflictingBounds)
+    ).forEach { conflict ->
+      assertFalse(ticketVisualRedetectLatestNotDetectedObservation(
+        TicketVisualActionTarget.REDETECT_LATEST,
+        TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY,
+        conflict
+      ))
+    }
+  }
+
+  @Test
+  fun latestNotDetectedTerminalProofShapeRejectsEveryAdjacentTerminal() {
+    val valid = TicketVisualActionSnapshot(
+      actionId = "redetect-1",
+      target = TicketVisualActionTarget.REDETECT_LATEST.wireName,
+      status = "failed",
+      phase = "failed",
+      currentView = TicketVisualActionView.UNKNOWN,
+      streamEpoch = 4,
+      frameSequence = 12,
+      reason = "ticket_action_latest_not_detected",
+      terminal = true,
+      ok = false
+    )
+    assertTrue(ticketVisualLatestNotDetectedTerminalHasBoundProof(valid))
+    listOf(
+      valid.copy(ok = true),
+      valid.copy(terminal = false),
+      valid.copy(status = "needs_attention"),
+      valid.copy(phase = "needs_attention"),
+      valid.copy(target = TicketVisualActionTarget.OPEN_LATEST_UNACTIVATED.wireName),
+      valid.copy(currentView = TicketVisualActionView.LATEST_UNACTIVATED),
+      valid.copy(reason = "ticket_action_visual_unproved"),
+      valid.copy(streamEpoch = 0),
+      valid.copy(frameSequence = 0),
+      valid.copy(sliderRegion = TicketSliderRegionV3(
+        proofActionId = "redetect-1",
+        streamEpoch = 4,
+        frameSequence = 12,
+        leftBasisPoints = 100,
+        topBasisPoints = 100,
+        rightBasisPoints = 200,
+        bottomBasisPoints = 200
+      ))
+    ).forEach { adjacent ->
+      assertFalse(adjacent.toString(), ticketVisualLatestNotDetectedTerminalHasBoundProof(adjacent))
+    }
+  }
+
+  @Test
+  fun retainedLatestNotDetectedNeverBackfillsOrReplaysMissingProof() {
+    val request = parse(
+      """{"version":3,"actionId":"redetect-1","target":"redetect_latest","source":"test","reason":"test","attemptId":""}"""
+    )!!
+    val valid = TicketVisualActionJournalState(
+      actionId = "redetect-1",
+      target = TicketVisualActionTarget.REDETECT_LATEST.wireName,
+      phase = "terminal",
+      streamEpoch = 4,
+      frameSequence = 12,
+      terminalStatus = "failed",
+      terminalReason = "ticket_action_latest_not_detected",
+      terminalView = TicketVisualActionView.UNKNOWN.wireName,
+      completedAt = "2026-09-02T00:00:00Z",
+      terminalOk = false
+    )
+    assertTrue(ticketVisualLatestNotDetectedJournalHasBoundProof(valid))
+    val replay = retainedTicketVisualTerminalSnapshot(valid, request, 9, 99)!!
+    assertFalse(replay.ok)
+    assertEquals("failed", replay.status)
+    assertEquals("failed", replay.phase)
+    assertEquals("ticket_action_latest_not_detected", replay.reason)
+    assertEquals(4L, replay.streamEpoch)
+    assertEquals(12L, replay.frameSequence)
+    assertFalse(replay.switchAvailable)
+
+    val invalid = listOf(
+      valid.copy(streamEpoch = 0),
+      valid.copy(frameSequence = 0),
+      valid.copy(terminalStatus = "needs_attention"),
+      valid.copy(terminalView = TicketVisualActionView.LATEST_UNACTIVATED.wireName),
+      valid.copy(terminalOk = true),
+      valid.copy(sliderLeftBasisPoints = 100)
+    )
+    invalid.forEach { journal ->
+      assertFalse(journal.toString(), ticketVisualLatestNotDetectedJournalHasBoundProof(journal))
+      val rejected = retainedTicketVisualTerminalSnapshot(journal, request, 9, 99)!!
+      assertFalse(rejected.ok)
+      assertEquals("needs_attention", rejected.status)
+      assertEquals("needs_attention", rejected.phase)
+      assertEquals("ticket_action_frame_watermark_unproved", rejected.reason)
+      assertEquals(0L, rejected.streamEpoch)
+      assertEquals(0L, rejected.frameSequence)
+      assertFalse(rejected.switchAvailable)
+    }
   }
 
   @Test
