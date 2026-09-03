@@ -103,15 +103,38 @@ class PhoneAutomationViviLogoutContractTest {
   }
 
   @Test
+  fun nonFullDisplayCoordinatesCannotAuthorizeAnAccessibilityLogout() {
+    val offsetCoordinates = accountAfterScroll().map { node ->
+      when (node.contentDescription) {
+        "Pievienot papildu e-pastu" -> node.copy(bounds = "[79,1449][1001,1570]")
+        "Iziet" -> node.copy(bounds = "[456,1649][624,1775]")
+        "Dzēst kontu" -> node.copy(bounds = "[270,1814][810,1945]")
+        else -> node
+      }
+    }
+
+    assertEquals(
+      PhoneAutomationViviLogoutSurface.UNKNOWN,
+      PhoneAutomationViviLogoutContract.surface(offsetCoordinates)
+    )
+    assertNull(
+      PhoneAutomationViviLogoutContract.clickIndex(
+        offsetCoordinates,
+        PhoneAutomationViviLogoutClickTarget.LOGOUT
+      )
+    )
+  }
+
+  @Test
   fun accountDeleteCanNeverBecomeTheLogoutTarget() {
     val withoutLogout = accountAfterScroll().filterNot { it.contentDescription == "Iziet" }
     val deleteAtLogoutBounds = accountAfterScroll().map { node ->
-      if (node.contentDescription == "Dzēst kontu") node.copy(bounds = "[456,1649][624,1775]") else node
+      if (node.contentDescription == "Dzēst kontu") node.copy(bounds = "[456,1920][624,2046]") else node
     }
     val duplicateLogout = accountAfterScroll() + node(
       contentDescription = "Iziet",
       className = "android.widget.Button",
-      bounds = "[456,1649][624,1775]",
+      bounds = "[456,1920][624,2046]",
       clickable = true
     )
 
@@ -167,19 +190,19 @@ class PhoneAutomationViviLogoutContractTest {
   private fun accountAfterScroll(): List<PhoneAutomationVisibleNode> = bottomTabs() + listOf(
     node(
       contentDescription = "Pievienot papildu e-pastu",
-      bounds = "[79,1449][1001,1570]",
+      bounds = "[79,1721][1001,1842]",
       clickable = true
     ),
     node(
       contentDescription = "Iziet",
       className = "android.widget.Button",
-      bounds = "[456,1649][624,1775]",
+      bounds = "[456,1920][624,2046]",
       clickable = true
     ),
     node(
       contentDescription = "Dzēst kontu",
       className = "android.widget.Button",
-      bounds = "[270,1814][810,1945]",
+      bounds = "[270,2086][810,2208]",
       clickable = true
     )
   )

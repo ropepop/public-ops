@@ -180,7 +180,9 @@ internal object PhoneAutomationViviLogoutContract {
   private val PROFILE_ACCOUNT_BUTTON_BOUNDS = Bounds(414, 1054, 666, 1306)
   private val ADD_CARD_BOUNDS = Bounds(79, 604, 1001, 724)
   private val ENTER_DISCOUNT_CARD_BOUNDS = Bounds(79, 1916, 1001, 2037)
-  private val ADD_ADDITIONAL_EMAIL_BOUNDS = Bounds(79, 1449, 1001, 1570)
-  private val LOGOUT_BOUNDS = Bounds(456, 1649, 624, 1775)
-  private val DELETE_ACCOUNT_BOUNDS = Bounds(270, 1814, 810, 1945)
+  // Accessibility reports full-display coordinates. Offset or cropped-frame coordinates must
+  // never be used for these account-detail targets.
+  private val ADD_ADDITIONAL_EMAIL_BOUNDS = Bounds(79, 1721, 1001, 1842)
+  private val LOGOUT_BOUNDS = Bounds(456, 1920, 624, 2046)
+  private val DELETE_ACCOUNT_BOUNDS = Bounds(270, 2086, 810, 2208)
 }
