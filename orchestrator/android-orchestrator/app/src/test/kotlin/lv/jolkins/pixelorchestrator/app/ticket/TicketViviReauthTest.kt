@@ -1,5 +1,6 @@
 package lv.jolkins.pixelorchestrator.app.ticket
 
+import kotlinx.coroutines.runBlocking
 import lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationViviAuthSurface
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -8,6 +9,43 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TicketViviReauthTest {
+  @Test
+  fun ambiguousDispatchIsNeverReplayedAndOnlyTheExactSuccessorAdvances() = runBlocking {
+    var acceptedDispatches = 0
+    var acceptedObservations = 0
+    val accepted = ticketViviReauthDispatchOnceThenProve(
+      dispatch = {
+        acceptedDispatches += 1
+        false
+      },
+      observeSuccessor = {
+        acceptedObservations += 1
+        "account_details_before_scroll"
+      },
+      successorProven = { it == "account_details_before_scroll" }
+    )
+    assertEquals("account_details_before_scroll", accepted)
+    assertEquals(1, acceptedDispatches)
+    assertEquals(1, acceptedObservations)
+
+    var rejectedDispatches = 0
+    var rejectedObservations = 0
+    val rejected = ticketViviReauthDispatchOnceThenProve(
+      dispatch = {
+        rejectedDispatches += 1
+        false
+      },
+      observeSuccessor = {
+        rejectedObservations += 1
+        "unchanged"
+      },
+      successorProven = { it == "account_details_before_scroll" }
+    )
+    assertNull(rejected)
+    assertEquals(1, rejectedDispatches)
+    assertEquals(1, rejectedObservations)
+  }
+
   @Test
   fun payloadRequiresExactLegacyFullResetOrInAppLogoutShape() {
     val safe = ticketViviReauthRequest(command("""{"version":1,"requestId":"vivi-reauth-request-1","credentialRevision":"rev-2"}"""))

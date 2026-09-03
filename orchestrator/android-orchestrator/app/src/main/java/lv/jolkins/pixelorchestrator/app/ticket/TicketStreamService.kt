@@ -1742,61 +1742,72 @@ class TicketStreamService : Service() {
         !panelLease.beforeMutationAllowed()
       ) return "logout_action_uncertain"
       panelLease.markMutationMayHaveDispatched()
-      if (!tapTicketVisualProbeBounds(detailClose, "vivi_reauth_close_ticket_detail")) {
-        return "logout_action_uncertain"
-      }
-      rootHardwareH264CaptureEngine.requestImmediateRefresh("vivi_reauth_detail_closed")
-      routeObservation = awaitStableTicketVisualActionObservation(
-        reason = "vivi_reauth_detail_closed",
-        timeoutMillis = VIVI_REAUTH_LOGIN_PROOF_TIMEOUT_MILLIS,
-        allowUnknown = true
+      routeObservation = ticketViviReauthDispatchOnceThenProve(
+        dispatch = {
+          tapTicketVisualProbeBounds(detailClose, "vivi_reauth_close_ticket_detail")
+        },
+        observeSuccessor = {
+          rootHardwareH264CaptureEngine.requestImmediateRefresh("vivi_reauth_detail_closed")
+          awaitStableTicketVisualActionObservation(
+            reason = "vivi_reauth_detail_closed",
+            timeoutMillis = VIVI_REAUTH_LOGIN_PROOF_TIMEOUT_MILLIS,
+            allowUnknown = true
+          )
+        },
+        successorProven = { ticketViviLogoutBottomRouteObservation(it) }
       ) ?: return "logout_action_uncertain"
-      if (!ticketViviLogoutBottomRouteObservation(routeObservation)) {
-        return "logout_action_uncertain"
-      }
     }
+
+    val profileSurfaces = setOf(
+      PhoneAutomationViviLogoutSurface.PROFILE_LANDING,
+      PhoneAutomationViviLogoutSurface.ACCOUNT_DETAILS_BEFORE_SCROLL,
+      PhoneAutomationViviLogoutSurface.ACCOUNT_DETAILS_AFTER_SCROLL
+    )
+    var accountSurface: PhoneAutomationViviLogoutSurface
     if (routeObservation.bottomTab != TicketViviBottomTab.PROFILE) {
       if (!persistViviReauthPhase(request, "profile_tab_dispatching") ||
         !panelLease.beforeMutationAllowed()
       ) return "logout_action_uncertain"
       panelLease.markMutationMayHaveDispatched()
-      if (!PhoneAutomationServiceBridge.clickViviLogoutRouteTarget(
-          TicketScreenConfig.VIVI_PACKAGE,
-          PhoneAutomationViviLogoutClickTarget.PROFILE_TAB,
-          VIVI_REAUTH_ACCESSIBILITY_TIMEOUT_MILLIS
-        )
-      ) return "logout_action_uncertain"
-      rootHardwareH264CaptureEngine.requestImmediateRefresh("vivi_reauth_profile_open")
-      if (!awaitViviProfileRouteProof("vivi_reauth_profile_open")) {
-        return "logout_action_uncertain"
-      }
+      accountSurface = ticketViviReauthDispatchOnceThenProve(
+        dispatch = {
+          PhoneAutomationServiceBridge.clickViviLogoutRouteTarget(
+            TicketScreenConfig.VIVI_PACKAGE,
+            PhoneAutomationViviLogoutClickTarget.PROFILE_TAB,
+            VIVI_REAUTH_ACCESSIBILITY_TIMEOUT_MILLIS
+          )
+        },
+        observeSuccessor = {
+          rootHardwareH264CaptureEngine.requestImmediateRefresh("vivi_reauth_profile_open")
+          awaitViviLogoutSurface(profileSurfaces)
+        },
+        successorProven = profileSurfaces::contains
+      ) ?: return "logout_action_uncertain"
+    } else {
+      accountSurface = awaitViviLogoutSurface(profileSurfaces)
     }
 
-    var accountSurface = awaitViviLogoutSurface(
-      setOf(
-        PhoneAutomationViviLogoutSurface.PROFILE_LANDING,
-        PhoneAutomationViviLogoutSurface.ACCOUNT_DETAILS_BEFORE_SCROLL,
-        PhoneAutomationViviLogoutSurface.ACCOUNT_DETAILS_AFTER_SCROLL
-      )
-    )
     if (accountSurface == PhoneAutomationViviLogoutSurface.PROFILE_LANDING) {
       if (!awaitViviProfileRouteProof("vivi_reauth_profile_landing") ||
         !persistViviReauthPhase(request, "account_controls_dispatching") ||
         !panelLease.beforeMutationAllowed()
       ) return "logout_action_uncertain"
       panelLease.markMutationMayHaveDispatched()
-      if (!PhoneAutomationServiceBridge.clickViviLogoutRouteTarget(
-          TicketScreenConfig.VIVI_PACKAGE,
-          PhoneAutomationViviLogoutClickTarget.ACCOUNT_CONTROLS,
-          VIVI_REAUTH_ACCESSIBILITY_TIMEOUT_MILLIS
-        )
-      ) return "logout_action_uncertain"
-      accountSurface = awaitViviLogoutSurface(
-        setOf(
-          PhoneAutomationViviLogoutSurface.ACCOUNT_DETAILS_BEFORE_SCROLL,
-          PhoneAutomationViviLogoutSurface.ACCOUNT_DETAILS_AFTER_SCROLL
-        )
+      val accountDetailSurfaces = setOf(
+        PhoneAutomationViviLogoutSurface.ACCOUNT_DETAILS_BEFORE_SCROLL,
+        PhoneAutomationViviLogoutSurface.ACCOUNT_DETAILS_AFTER_SCROLL
       )
+      accountSurface = ticketViviReauthDispatchOnceThenProve(
+        dispatch = {
+          PhoneAutomationServiceBridge.clickViviLogoutRouteTarget(
+            TicketScreenConfig.VIVI_PACKAGE,
+            PhoneAutomationViviLogoutClickTarget.ACCOUNT_CONTROLS,
+            VIVI_REAUTH_ACCESSIBILITY_TIMEOUT_MILLIS
+          )
+        },
+        observeSuccessor = { awaitViviLogoutSurface(accountDetailSurfaces) },
+        successorProven = accountDetailSurfaces::contains
+      ) ?: return "logout_action_uncertain"
     }
     if (accountSurface == PhoneAutomationViviLogoutSurface.ACCOUNT_DETAILS_BEFORE_SCROLL) {
       if (!awaitViviProfileRouteProof("vivi_reauth_account_before_scroll") ||
@@ -1804,13 +1815,21 @@ class TicketStreamService : Service() {
         !panelLease.beforeMutationAllowed()
       ) return "logout_action_uncertain"
       panelLease.markMutationMayHaveDispatched()
-      if (!PhoneAutomationServiceBridge.scrollViviAccountDetailsOnce(
-          TicketScreenConfig.VIVI_PACKAGE
-        )
-      ) return "logout_action_uncertain"
-      accountSurface = awaitViviLogoutSurface(
-        setOf(PhoneAutomationViviLogoutSurface.ACCOUNT_DETAILS_AFTER_SCROLL)
-      )
+      accountSurface = ticketViviReauthDispatchOnceThenProve(
+        dispatch = {
+          PhoneAutomationServiceBridge.scrollViviAccountDetailsOnce(
+            TicketScreenConfig.VIVI_PACKAGE
+          )
+        },
+        observeSuccessor = {
+          awaitViviLogoutSurface(
+            setOf(PhoneAutomationViviLogoutSurface.ACCOUNT_DETAILS_AFTER_SCROLL)
+          )
+        },
+        successorProven = {
+          it == PhoneAutomationViviLogoutSurface.ACCOUNT_DETAILS_AFTER_SCROLL
+        }
+      ) ?: return "logout_action_uncertain"
     }
     if (accountSurface != PhoneAutomationViviLogoutSurface.ACCOUNT_DETAILS_AFTER_SCROLL) {
       return "logout_control_not_detected"
@@ -1824,12 +1843,11 @@ class TicketStreamService : Service() {
       !panelLease.beforeMutationAllowed()
     ) return "logout_action_uncertain"
     panelLease.markMutationMayHaveDispatched()
-    if (!PhoneAutomationServiceBridge.clickViviLogoutRouteTarget(
-        TicketScreenConfig.VIVI_PACKAGE,
-        PhoneAutomationViviLogoutClickTarget.LOGOUT,
-        VIVI_REAUTH_ACCESSIBILITY_TIMEOUT_MILLIS
-      )
-    ) return "logout_action_uncertain"
+    PhoneAutomationServiceBridge.clickViviLogoutRouteTarget(
+      TicketScreenConfig.VIVI_PACKAGE,
+      PhoneAutomationViviLogoutClickTarget.LOGOUT,
+      VIVI_REAUTH_ACCESSIBILITY_TIMEOUT_MILLIS
+    )
     if (!persistViviReauthPhase(request, "verifying_signed_out")) {
       return "logout_action_uncertain"
     }
@@ -1838,14 +1856,21 @@ class TicketStreamService : Service() {
   }
 
   private suspend fun awaitViviProfileRouteProof(reason: String): Boolean {
-    rootHardwareH264CaptureEngine.requestImmediateRefresh(reason)
-    return awaitStableTicketVisualActionObservation(
-      reason = reason,
-      timeoutMillis = VIVI_REAUTH_LOGIN_PROOF_TIMEOUT_MILLIS,
-      allowUnknown = true
-    ).let { observation ->
-      ticketViviLogoutBottomRouteObservation(observation, TicketViviBottomTab.PROFILE)
+    val deadline = SystemClock.elapsedRealtime() + VIVI_REAUTH_LOGIN_PROOF_TIMEOUT_MILLIS
+    while (SystemClock.elapsedRealtime() < deadline) {
+      rootHardwareH264CaptureEngine.requestImmediateRefresh(reason)
+      val remaining = (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(1L)
+      val observation = awaitStableTicketVisualActionObservation(
+        reason = reason,
+        timeoutMillis = minOf(VIVI_REAUTH_VERIFY_SLICE_MILLIS, remaining),
+        allowUnknown = true
+      )
+      if (ticketViviLogoutBottomRouteObservation(observation, TicketViviBottomTab.PROFILE)) {
+        return true
+      }
+      delay(VIVI_REAUTH_LOGOUT_POLL_MILLIS)
     }
+    return false
   }
 
   private suspend fun awaitViviLogoutSurface(
@@ -15297,7 +15322,7 @@ class TicketStreamService : Service() {
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
     private const val SERVICE_DESTROY_JOIN_TIMEOUT_MILLIS = 12_000L
-    const val SERVER_VERSION = "ticket-stream-2026-09-03-vivi-logout-login-v336"
+    const val SERVER_VERSION = "ticket-stream-2026-09-03-vivi-logout-login-v337"
     private const val CONTROL_CODE_MARKER_RESULT_HIERARCHY = "__marker_control_code_result__"
     private const val FRAME_ENVELOPE_VERSION = "tsf2"
     private const val FRAME_ENVELOPE_MAGIC = 0x54534632

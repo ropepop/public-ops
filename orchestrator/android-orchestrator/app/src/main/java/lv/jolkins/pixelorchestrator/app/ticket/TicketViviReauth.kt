@@ -139,6 +139,23 @@ internal fun ticketViviLogoutBottomRouteObservation(
   return true
 }
 
+/**
+ * Dispatches one route mutation exactly once and trusts only its proved successor.
+ *
+ * Accessibility and shell actions can report `false` even after ViVi has accepted them. Replaying
+ * such an action would be unsafe, so the immediate acknowledgement is deliberately ignored. The
+ * caller must supply a bounded, exact successor observation and stops if that proof is absent.
+ */
+internal suspend fun <T : Any> ticketViviReauthDispatchOnceThenProve(
+  dispatch: suspend () -> Boolean,
+  observeSuccessor: suspend () -> T?,
+  successorProven: (T) -> Boolean
+): T? {
+  dispatch()
+  val successor = observeSuccessor() ?: return null
+  return successor.takeIf(successorProven)
+}
+
 internal fun ticketViviReauthPostSubmitSignedInState(
   state: TicketVisualPhoneState?
 ): Boolean = state in TICKET_VIVI_REAUTH_SIGNED_IN_STATES
