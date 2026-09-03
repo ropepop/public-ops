@@ -1470,14 +1470,16 @@ class TicketStreamService : Service() {
   ): TicketSpacetimeCommandResult? {
     val request = ticketViviReauthRequest(command) ?: return null
     val journal = loadViviReauthJournal()
+    if (ticketViviReauthRequestIdHasSemanticMismatch(journal, request)) {
+      return viviReauthCommandResult(
+        reauthSnapshot(request, "failed", "complete", "internal_failure")
+      )
+    }
     retainedTicketViviReauthSnapshot(journal, request)?.let { retained ->
       viviReauthSnapshot = retained
       return viviReauthCommandResult(retained)
     }
-    if (journal.requestId == request.requestId &&
-      journal.credentialRevision == request.credentialRevision &&
-      journal.resetAppData == request.resetAppData &&
-      journal.logoutInApp == request.logoutInApp &&
+    if (ticketViviReauthJournalMatchesRequest(journal, request) &&
       !journal.terminal && journal.requestId.isNotBlank()
     ) {
       val status = if (journal.mutationMayHaveDispatched) "needs_attention" else "failed"
@@ -1953,6 +1955,14 @@ class TicketStreamService : Service() {
       )
       if (observed != null) lastState = observed.state
       if (ticketViviReauthPostSubmitSignedInObservation(observed)) {
+        if (request.redetectAfterLogin) {
+          return restoreOrRedetectViviTicketAfterReauth(
+            request,
+            requiredReturnTarget,
+            observed ?: continue,
+            panelLease
+          )
+        }
         if (requiredReturnTarget == null) return provenSignedInViviReauthSnapshot(request)
         val signedInObservation = observed ?: continue
         if (ticketViviReauthRestoredTarget(requiredReturnTarget, signedInObservation) ||
@@ -1992,6 +2002,368 @@ class TicketStreamService : Service() {
     } else {
       reauthAttentionOrFailure(request, "visual_proof_failed")
     }
+  }
+
+  private enum class TicketViviReauthOriginalRestoreDisposition {
+    RESTORED,
+    NO_TICKET_PROVEN,
+    FALLBACK_SAFE,
+    UNCERTAIN
+  }
+
+  private data class TicketViviReauthOriginalRestoreResult(
+    val disposition: TicketViviReauthOriginalRestoreDisposition,
+    val observation: TicketVisualActionObservation
+  )
+
+  /**
+   * Version 4 remains inside the re-authentication lease. It first gives the retained private
+   * detail identity one bounded restoration attempt, then uses the existing latest-ticket visual
+   * route only after that identity is absent or unavailable. No child Ticket action is enqueued.
+   */
+  private suspend fun restoreOrRedetectViviTicketAfterReauth(
+    request: TicketViviReauthRequest,
+    originalTarget: TicketViviReauthReturnTarget?,
+    initialObservation: TicketVisualActionObservation,
+    panelLease: TicketActionPanelDarkLease
+  ): TicketViviReauthSnapshot {
+    updateViviReauthPhase(request, "running", "redetecting_latest_ticket", "running")
+    var observation = initialObservation
+    if (originalTarget != null) {
+      val original = attemptViviOriginalTicketRestoreBeforeRedetect(
+        request,
+        originalTarget,
+        observation,
+        panelLease
+      )
+      observation = original.observation
+      when (original.disposition) {
+        TicketViviReauthOriginalRestoreDisposition.RESTORED ->
+          return provenViviReauthV4TicketSnapshot(
+            request,
+            "saved_credentials_original_ticket_restored",
+            observation,
+            expectedAnchor = originalTarget.detailAnchor,
+            expectedState = originalTarget.state
+          )
+        TicketViviReauthOriginalRestoreDisposition.NO_TICKET_PROVEN ->
+          return provenViviReauthV4NoTicketSnapshot(
+            request,
+            TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY,
+            observation
+          )
+        TicketViviReauthOriginalRestoreDisposition.UNCERTAIN ->
+          return reauthSnapshot(request, "needs_attention", "complete", "visual_proof_failed")
+        TicketViviReauthOriginalRestoreDisposition.FALLBACK_SAFE -> Unit
+      }
+    }
+    return redetectLatestViviTicketAfterReauth(request, observation, panelLease)
+  }
+
+  private suspend fun attemptViviOriginalTicketRestoreBeforeRedetect(
+    request: TicketViviReauthRequest,
+    originalTarget: TicketViviReauthReturnTarget,
+    initialObservation: TicketVisualActionObservation,
+    panelLease: TicketActionPanelDarkLease
+  ): TicketViviReauthOriginalRestoreResult {
+    var observation = initialObservation
+    val dispatchedKinds = mutableSetOf<TicketViviReauthRestoreTargetKind>()
+    repeat(VIVI_REAUTH_TICKET_RESTORE_MAX_MUTATIONS) { mutationIndex ->
+      if (ticketViviReauthRestoredTarget(originalTarget, observation)) {
+        return TicketViviReauthOriginalRestoreResult(
+          TicketViviReauthOriginalRestoreDisposition.RESTORED,
+          observation
+        )
+      }
+      if (observation.state in setOf(
+          TicketVisualPhoneState.ACTIVATED_DETAIL,
+          TicketVisualPhoneState.UNACTIVATED_DETAIL
+        )
+      ) {
+        return TicketViviReauthOriginalRestoreResult(
+          TicketViviReauthOriginalRestoreDisposition.FALLBACK_SAFE,
+          observation
+        )
+      }
+      val target = ticketViviReauthV4OriginalRestoreTarget(originalTarget, observation)
+      if (target == null) {
+        val safeFallback = ticketViviReauthOriginalTargetVisuallyAbsent(
+          originalTarget,
+          observation
+        )
+        return TicketViviReauthOriginalRestoreResult(
+          if (safeFallback) TicketViviReauthOriginalRestoreDisposition.FALLBACK_SAFE
+          else TicketViviReauthOriginalRestoreDisposition.UNCERTAIN,
+          observation
+        )
+      }
+      if (!dispatchedKinds.add(target.kind) ||
+        !persistViviReauthPhase(request, target.kind.journalPhase) ||
+        !panelLease.beforeMutationAllowed()
+      ) {
+        return TicketViviReauthOriginalRestoreResult(
+          TicketViviReauthOriginalRestoreDisposition.UNCERTAIN,
+          observation
+        )
+      }
+      panelLease.markMutationMayHaveDispatched()
+      val before = observation
+      tapTicketVisualProbeBounds(
+        target.bounds,
+        "vivi_reauth_v4_original_${target.kind.name.lowercase()}"
+      )
+      val after = awaitViviReauthV4OriginalTransition(
+        originalTarget,
+        target.kind,
+        before,
+        "vivi_reauth_v4_original_${mutationIndex + 1}"
+      ) ?: return TicketViviReauthOriginalRestoreResult(
+        TicketViviReauthOriginalRestoreDisposition.UNCERTAIN,
+        observation
+      )
+      observation = after
+      if (target.kind == TicketViviReauthRestoreTargetKind.TIME_TICKETS_TAB &&
+        before.state == TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY &&
+        observation.state == TicketVisualPhoneState.TICKETS_TIME_EMPTY
+      ) {
+        return TicketViviReauthOriginalRestoreResult(
+          TicketViviReauthOriginalRestoreDisposition.NO_TICKET_PROVEN,
+          observation
+        )
+      }
+    }
+    return TicketViviReauthOriginalRestoreResult(
+      if (ticketViviReauthRestoredTarget(originalTarget, observation)) {
+        TicketViviReauthOriginalRestoreDisposition.RESTORED
+      } else {
+        TicketViviReauthOriginalRestoreDisposition.UNCERTAIN
+      },
+      observation
+    )
+  }
+
+  private suspend fun awaitViviReauthV4OriginalTransition(
+    originalTarget: TicketViviReauthReturnTarget,
+    dispatchedKind: TicketViviReauthRestoreTargetKind,
+    before: TicketVisualActionObservation,
+    reason: String
+  ): TicketVisualActionObservation? {
+    val deadline = SystemClock.elapsedRealtime() + VIVI_REAUTH_LOGIN_PROOF_TIMEOUT_MILLIS
+    while (SystemClock.elapsedRealtime() < deadline) {
+      rootHardwareH264CaptureEngine.requestImmediateRefresh(reason)
+      val remaining = (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(1L)
+      val observed = awaitStableTicketVisualActionObservation(
+        reason = reason,
+        timeoutMillis = minOf(VIVI_REAUTH_VERIFY_SLICE_MILLIS, remaining),
+        allowUnknown = true
+      )
+      if (observed == null || observed.probeId <= before.probeId ||
+        observed.state == TicketVisualPhoneState.UNKNOWN
+      ) {
+        delay(VIVI_REAUTH_VERIFY_POLL_MILLIS)
+        continue
+      }
+      if (observed.state == before.state && observed.currentAnchor == before.currentAnchor) {
+        delay(VIVI_REAUTH_VERIFY_POLL_MILLIS)
+        continue
+      }
+      if (ticketViviReauthRestoredTarget(originalTarget, observed)) return observed
+      val accepted = when (dispatchedKind) {
+        TicketViviReauthRestoreTargetKind.TICKETS_TAB ->
+          ticketViviLogoutBottomRouteObservation(before) && observed.state in setOf(
+            TicketVisualPhoneState.TICKET_LIST,
+            TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY,
+            TicketVisualPhoneState.TICKETS_TIME_EMPTY
+          )
+        TicketViviReauthRestoreTargetKind.SINGLE_USE_TICKETS_TAB ->
+          before.state == TicketVisualPhoneState.TICKETS_TIME_EMPTY && observed.state in setOf(
+            TicketVisualPhoneState.TICKET_LIST,
+            TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY
+          )
+        TicketViviReauthRestoreTargetKind.TIME_TICKETS_TAB ->
+          before.state == TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY && observed.state in setOf(
+            TicketVisualPhoneState.TICKET_LIST,
+            TicketVisualPhoneState.TICKETS_TIME_EMPTY
+          )
+        TicketViviReauthRestoreTargetKind.LATEST_UNACTIVATED_DETAIL,
+        TicketViviReauthRestoreTargetKind.UNIQUE_ACTIVATED_DETAIL ->
+          before.state == TicketVisualPhoneState.TICKET_LIST && observed.state in setOf(
+            TicketVisualPhoneState.ACTIVATED_DETAIL,
+            TicketVisualPhoneState.UNACTIVATED_DETAIL
+          ) && ticketViviReauthTerminalReadyObservation(observed)
+      }
+      return observed.takeIf { accepted }
+    }
+    return null
+  }
+
+  private suspend fun redetectLatestViviTicketAfterReauth(
+    request: TicketViviReauthRequest,
+    initialObservation: TicketVisualActionObservation,
+    panelLease: TicketActionPanelDarkLease
+  ): TicketViviReauthSnapshot {
+    var observation = initialObservation
+    val dispatchedKinds = mutableSetOf<TicketViviReauthRedetectTargetKind>()
+    repeat(VIVI_REAUTH_TICKET_REDETECT_MAX_MUTATIONS) { mutationIndex ->
+      if (observation.state == TicketVisualPhoneState.LOGIN_REQUIRED ||
+        observation.state == TicketVisualPhoneState.BLOCKED ||
+        observation.state == TicketVisualPhoneState.UNKNOWN &&
+          !ticketViviLogoutBottomRouteObservation(observation)
+      ) return reauthSnapshot(request, "needs_attention", "complete", "visual_proof_failed")
+      val target = ticketViviReauthRedetectTarget(observation)
+        ?: return reauthSnapshot(request, "needs_attention", "complete", "visual_proof_failed")
+      if (!dispatchedKinds.add(target.kind) ||
+        !persistViviReauthPhase(request, target.kind.journalPhase) ||
+        !panelLease.beforeMutationAllowed()
+      ) return reauthSnapshot(request, "needs_attention", "complete", "visual_proof_failed")
+      val before = observation
+      panelLease.markMutationMayHaveDispatched()
+      tapTicketVisualProbeBounds(
+        target.bounds,
+        "vivi_reauth_v4_redetect_${target.kind.name.lowercase()}"
+      )
+      observation = awaitViviReauthV4RedetectTransition(
+        target,
+        before,
+        "vivi_reauth_v4_redetect_${mutationIndex + 1}"
+      ) ?: return reauthSnapshot(request, "needs_attention", "complete", "visual_proof_failed")
+
+      if (target.kind == TicketViviReauthRedetectTargetKind.LATEST_UNACTIVATED_DETAIL) {
+        if (!ticketViviReauthRedetectedLatest(before, target.selectedAnchor, observation)) {
+          return reauthSnapshot(request, "needs_attention", "complete", "visual_proof_failed")
+        }
+        val selectedObservation = ticketVisualObservationAfterCardSelection(
+          observation,
+          target.selectedAnchor
+        )
+        return provenViviReauthV4TicketSnapshot(
+          request,
+          "saved_credentials_latest_ticket_redetected",
+          selectedObservation,
+          expectedAnchor = target.selectedAnchor,
+          expectedState = TicketVisualPhoneState.UNACTIVATED_DETAIL
+        )
+      }
+      if (target.kind == TicketViviReauthRedetectTargetKind.TIME_TICKETS_TAB &&
+        before.state == TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY &&
+        observation.state == TicketVisualPhoneState.TICKETS_TIME_EMPTY
+      ) {
+        return provenViviReauthV4NoTicketSnapshot(request, before.state, observation)
+      }
+    }
+    return reauthSnapshot(request, "needs_attention", "complete", "visual_proof_failed")
+  }
+
+  private suspend fun awaitViviReauthV4RedetectTransition(
+    target: TicketViviReauthRedetectTarget,
+    before: TicketVisualActionObservation,
+    reason: String
+  ): TicketVisualActionObservation? {
+    val deadline = SystemClock.elapsedRealtime() + VIVI_REAUTH_LOGIN_PROOF_TIMEOUT_MILLIS
+    while (SystemClock.elapsedRealtime() < deadline) {
+      rootHardwareH264CaptureEngine.requestImmediateRefresh(reason)
+      val remaining = (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(1L)
+      val observed = awaitStableTicketVisualActionObservation(
+        reason = reason,
+        timeoutMillis = minOf(VIVI_REAUTH_VERIFY_SLICE_MILLIS, remaining),
+        allowUnknown = true
+      )
+      if (observed == null || observed.probeId <= before.probeId ||
+        observed.state == TicketVisualPhoneState.UNKNOWN
+      ) {
+        delay(VIVI_REAUTH_VERIFY_POLL_MILLIS)
+        continue
+      }
+      if (observed.state == before.state && observed.currentAnchor == before.currentAnchor) {
+        delay(VIVI_REAUTH_VERIFY_POLL_MILLIS)
+        continue
+      }
+      val accepted = when (target.kind) {
+        TicketViviReauthRedetectTargetKind.CLOSE_WRONG_DETAIL ->
+          before.state in setOf(
+            TicketVisualPhoneState.ACTIVATED_DETAIL,
+            TicketVisualPhoneState.UNACTIVATED_DETAIL
+          ) && ticketViviLogoutBottomRouteObservation(observed)
+        TicketViviReauthRedetectTargetKind.TICKETS_TAB ->
+          ticketViviLogoutBottomRouteObservation(before) && observed.state in setOf(
+            TicketVisualPhoneState.TICKET_LIST,
+            TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY,
+            TicketVisualPhoneState.TICKETS_TIME_EMPTY
+          )
+        TicketViviReauthRedetectTargetKind.SINGLE_USE_TICKETS_TAB ->
+          before.state == TicketVisualPhoneState.TICKETS_TIME_EMPTY && observed.state in setOf(
+            TicketVisualPhoneState.TICKET_LIST,
+            TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY
+          )
+        TicketViviReauthRedetectTargetKind.TIME_TICKETS_TAB ->
+          before.state == TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY && observed.state in setOf(
+            TicketVisualPhoneState.TICKET_LIST,
+            TicketVisualPhoneState.TICKETS_TIME_EMPTY
+          )
+        TicketViviReauthRedetectTargetKind.LATEST_UNACTIVATED_DETAIL ->
+          ticketViviReauthRedetectedLatest(before, target.selectedAnchor, observed)
+      }
+      return observed.takeIf { accepted }
+    }
+    return null
+  }
+
+  private suspend fun provenViviReauthV4TicketSnapshot(
+    request: TicketViviReauthRequest,
+    reason: String,
+    observation: TicketVisualActionObservation,
+    expectedAnchor: String,
+    expectedState: TicketVisualPhoneState
+  ): TicketViviReauthSnapshot {
+    val exactTarget = expectedAnchor.isNotBlank() && observation.state == expectedState &&
+      observation.currentAnchor == expectedAnchor &&
+      if (expectedState == TicketVisualPhoneState.UNACTIVATED_DETAIL) {
+        observation.sliderBounds != null && observation.backBounds != null
+      } else {
+        expectedState == TicketVisualPhoneState.ACTIVATED_DETAIL &&
+          observation.sliderBounds == null && observation.backBounds != null
+      }
+    if (!exactTarget) {
+      return reauthSnapshot(request, "needs_attention", "complete", "visual_proof_failed")
+    }
+    val watermark = awaitTicketVisualActionFrameWatermark("vivi_reauth_v4_ticket_proof")
+      ?: return reauthSnapshot(request, "needs_attention", "complete", "visual_proof_failed")
+    return reauthSnapshot(
+      request,
+      "succeeded",
+      "complete",
+      reason,
+      proofSource = "phone_visual",
+      streamEpoch = watermark.first,
+      frameSequence = watermark.second,
+      ok = true
+    )
+  }
+
+  private suspend fun provenViviReauthV4NoTicketSnapshot(
+    request: TicketViviReauthRequest,
+    navigationFromState: TicketVisualPhoneState,
+    observation: TicketVisualActionObservation
+  ): TicketViviReauthSnapshot {
+    val watermark = awaitTicketVisualActionFrameWatermark("vivi_reauth_v4_no_ticket_proof")
+      ?: return reauthSnapshot(request, "needs_attention", "complete", "visual_proof_failed")
+    if (!ticketViviReauthNoTicketProven(
+        navigationFromState,
+        observation,
+        watermark.first,
+        watermark.second
+      )
+    ) return reauthSnapshot(request, "needs_attention", "complete", "visual_proof_failed")
+    return reauthSnapshot(
+      request,
+      "succeeded",
+      "complete",
+      "saved_credentials_no_ticket_proven",
+      proofSource = "phone_visual",
+      streamEpoch = watermark.first,
+      frameSequence = watermark.second,
+      ok = true
+    )
   }
 
   /**
@@ -2112,6 +2484,7 @@ class TicketStreamService : Service() {
     credentialRevision = request.credentialRevision,
     resetAppData = request.resetAppData,
     logoutInApp = request.logoutInApp,
+    redetectAfterLogin = request.redetectAfterLogin,
     status = status,
     phase = phase,
     reason = reason,
@@ -2148,6 +2521,7 @@ class TicketStreamService : Service() {
       credentialRevision = snapshot.credentialRevision,
       resetAppData = snapshot.resetAppData,
       logoutInApp = snapshot.logoutInApp,
+      redetectAfterLogin = snapshot.redetectAfterLogin,
       phase = "terminal",
       terminalStatus = snapshot.status,
       terminalReason = snapshot.reason,
@@ -2183,6 +2557,7 @@ class TicketStreamService : Service() {
       credentialRevision = preferences.getString("credential_revision", "").orEmpty(),
       resetAppData = preferences.getBoolean("reset_app_data", false),
       logoutInApp = preferences.getBoolean("logout_in_app", false),
+      redetectAfterLogin = preferences.getBoolean("redetect_after_login", false),
       phase = preferences.getString("phase", "").orEmpty(),
       terminalStatus = preferences.getString("terminal_status", "").orEmpty(),
       terminalReason = preferences.getString("terminal_reason", "").orEmpty(),
@@ -2200,6 +2575,7 @@ class TicketStreamService : Service() {
         credentialRevision = request.credentialRevision,
         resetAppData = request.resetAppData,
         logoutInApp = request.logoutInApp,
+        redetectAfterLogin = request.redetectAfterLogin,
         phase = phase
       )
     )
@@ -2214,6 +2590,7 @@ class TicketStreamService : Service() {
           .putString("credential_revision", value.credentialRevision)
           .putBoolean("reset_app_data", value.resetAppData)
           .putBoolean("logout_in_app", value.logoutInApp)
+          .putBoolean("redetect_after_login", value.redetectAfterLogin)
           .putString("phase", value.phase)
           .putString("terminal_status", value.terminalStatus)
           .putString("terminal_reason", value.terminalReason)
@@ -15322,7 +15699,7 @@ class TicketStreamService : Service() {
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
     private const val SERVICE_DESTROY_JOIN_TIMEOUT_MILLIS = 12_000L
-    const val SERVER_VERSION = "ticket-stream-2026-09-03-vivi-logout-login-v338"
+    const val SERVER_VERSION = "ticket-stream-2026-09-04-vivi-redetect-login-v339"
     private const val CONTROL_CODE_MARKER_RESULT_HIERARCHY = "__marker_control_code_result__"
     private const val FRAME_ENVELOPE_VERSION = "tsf2"
     private const val FRAME_ENVELOPE_MAGIC = 0x54534632
@@ -15486,6 +15863,7 @@ class TicketStreamService : Service() {
     private const val VIVI_REAUTH_VERIFY_POLL_MILLIS = 200L
     private const val VIVI_REAUTH_LOGOUT_POLL_MILLIS = 80L
     private const val VIVI_REAUTH_TICKET_RESTORE_MAX_MUTATIONS = 3
+    private const val VIVI_REAUTH_TICKET_REDETECT_MAX_MUTATIONS = 5
     private const val CONTROL_CODE_POPUP_READY_CACHE_MILLIS = 2_000L
     private const val CONTROL_CODE_FAST_ROOT_DUMP_TIMEOUT_MILLIS = 8_000L
     private const val CONTROL_CODE_RAW_TICKET_ROOT_CONFIRM_TIMEOUT_MILLIS = 8_000L

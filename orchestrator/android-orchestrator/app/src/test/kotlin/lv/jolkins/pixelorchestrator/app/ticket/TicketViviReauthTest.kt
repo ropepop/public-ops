@@ -47,12 +47,13 @@ class TicketViviReauthTest {
   }
 
   @Test
-  fun payloadRequiresExactLegacyFullResetOrInAppLogoutShape() {
+  fun payloadRequiresExactVersionedShapeAndNativeTrueModeFlags() {
     val safe = ticketViviReauthRequest(command("""{"version":1,"requestId":"vivi-reauth-request-1","credentialRevision":"rev-2"}"""))
     assertEquals("vivi-reauth-request-1", safe?.requestId)
     assertEquals("rev-2", safe?.credentialRevision)
     assertFalse(safe?.resetAppData ?: true)
     assertFalse(safe?.logoutInApp ?: true)
+    assertFalse(safe?.redetectAfterLogin ?: true)
     val fullReset = ticketViviReauthRequest(
       command("""{"version":2,"requestId":"vivi-full-reset-request-1","credentialRevision":"rev-2","resetAppData":true}""")
     )
@@ -60,6 +61,7 @@ class TicketViviReauthTest {
     assertEquals("rev-2", fullReset?.credentialRevision)
     assertTrue(fullReset?.resetAppData == true)
     assertFalse(fullReset?.logoutInApp ?: true)
+    assertFalse(fullReset?.redetectAfterLogin ?: true)
     val logoutLogin = ticketViviReauthRequest(
       command("""{"version":3,"requestId":"vivi-logout-login-request-1","credentialRevision":"rev-2","logoutInApp":true}""")
     )
@@ -67,6 +69,15 @@ class TicketViviReauthTest {
     assertEquals("rev-2", logoutLogin?.credentialRevision)
     assertFalse(logoutLogin?.resetAppData ?: true)
     assertTrue(logoutLogin?.logoutInApp == true)
+    assertFalse(logoutLogin?.redetectAfterLogin ?: true)
+    val logoutRedetect = ticketViviReauthRequest(
+      command("""{"version":4,"requestId":"vivi-logout-redetect-login-request-1","credentialRevision":"rev-2","logoutInApp":true,"redetectAfterLogin":true}""")
+    )
+    assertEquals("vivi-logout-redetect-login-request-1", logoutRedetect?.requestId)
+    assertEquals("rev-2", logoutRedetect?.credentialRevision)
+    assertFalse(logoutRedetect?.resetAppData ?: true)
+    assertTrue(logoutRedetect?.logoutInApp == true)
+    assertTrue(logoutRedetect?.redetectAfterLogin == true)
     assertNull(ticketViviReauthRequest(command("""{"version":2,"requestId":"request-1","credentialRevision":"rev-2"}""")))
     assertNull(ticketViviReauthRequest(command("""{"version":2,"requestId":"request-1","credentialRevision":"rev-2","resetAppData":false}""")))
     assertNull(ticketViviReauthRequest(command("""{"version":2,"requestId":"request-1","credentialRevision":"rev-2","resetAppData":"true"}""")))
@@ -88,12 +99,21 @@ class TicketViviReauthTest {
     assertNull(ticketViviReauthRequest(command("""{"version":1,"requestId":"vivi-reauth-request-1","credentialRevision":"rev-2","password":"secret"}""")))
     assertNull(ticketViviReauthRequest(command("""{"version":2,"requestId":"vivi-full-reset-request-1","credentialRevision":"rev-2","resetAppData":true,"extra":1}""")))
     assertNull(ticketViviReauthRequest(command("""{"version":3,"requestId":"vivi-logout-login-request-1","credentialRevision":"rev-2","logoutInApp":true,"extra":1}""")))
+    assertNull(ticketViviReauthRequest(command("""{"version":4,"requestId":"vivi-logout-redetect-login-request-1","credentialRevision":"rev-2","logoutInApp":true}""")))
+    assertNull(ticketViviReauthRequest(command("""{"version":4,"requestId":"vivi-logout-redetect-login-request-1","credentialRevision":"rev-2","logoutInApp":false,"redetectAfterLogin":true}""")))
+    assertNull(ticketViviReauthRequest(command("""{"version":4,"requestId":"vivi-logout-redetect-login-request-1","credentialRevision":"rev-2","logoutInApp":true,"redetectAfterLogin":false}""")))
+    assertNull(ticketViviReauthRequest(command("""{"version":4,"requestId":"vivi-logout-redetect-login-request-1","credentialRevision":"rev-2","logoutInApp":"true","redetectAfterLogin":true}""")))
+    assertNull(ticketViviReauthRequest(command("""{"version":4,"requestId":"vivi-logout-redetect-login-request-1","credentialRevision":"rev-2","logoutInApp":true,"redetectAfterLogin":"true"}""")))
+    assertNull(ticketViviReauthRequest(command("""{"version":4,"requestId":"vivi-logout-login-request-1","credentialRevision":"rev-2","logoutInApp":true,"redetectAfterLogin":true}""")))
+    assertNull(ticketViviReauthRequest(command("""{"version":3,"requestId":"vivi-logout-redetect-login-request-1","credentialRevision":"rev-2","logoutInApp":true}""")))
+    assertNull(ticketViviReauthRequest(command("""{"version":4,"requestId":"vivi-logout-redetect-login-request-1","credentialRevision":"rev-2","logoutInApp":true,"redetectAfterLogin":true,"extra":1}""")))
     listOf(
       """{"version":1,"requestId":"","credentialRevision":"rev-2"}""",
       """{"version":1,"requestId":"request-1","credentialRevision":"rev-2"}""",
       """{"version":1,"requestId":"vivi-reauth-","credentialRevision":"rev-2"}""",
       """{"version":2,"requestId":"vivi-full-reset-","credentialRevision":"rev-2","resetAppData":true}""",
-      """{"version":3,"requestId":"vivi-logout-login-","credentialRevision":"rev-2","logoutInApp":true}"""
+      """{"version":3,"requestId":"vivi-logout-login-","credentialRevision":"rev-2","logoutInApp":true}""",
+      """{"version":4,"requestId":"vivi-logout-redetect-login-","credentialRevision":"rev-2","logoutInApp":true,"redetectAfterLogin":true}"""
     ).forEach { payload -> assertNull(ticketViviReauthRequest(command(payload))) }
   }
 
@@ -157,12 +177,59 @@ class TicketViviReauthTest {
         TicketViviReauthRequest("vivi-logout-login-request-1", "rev-2")
       )
     )
+    val redetectJournal = logoutJournal.copy(
+      requestId = "vivi-logout-redetect-login-request-1",
+      redetectAfterLogin = true,
+      terminalReason = "saved_credentials_latest_ticket_redetected"
+    )
+    val redetectRequest = TicketViviReauthRequest(
+      "vivi-logout-redetect-login-request-1",
+      "rev-2",
+      logoutInApp = true,
+      redetectAfterLogin = true
+    )
+    assertTrue(retainedTicketViviReauthSnapshot(redetectJournal, redetectRequest)?.redetectAfterLogin == true)
+    assertNull(retainedTicketViviReauthSnapshot(redetectJournal, redetectRequest.copy(redetectAfterLogin = false)))
+  }
+
+  @Test
+  fun sameRequestIdRequiresExactSemanticIdentityBeforeAnyReplay() {
+    val request = TicketViviReauthRequest(
+      "vivi-logout-redetect-login-request-1",
+      "rev-2",
+      logoutInApp = true,
+      redetectAfterLogin = true
+    )
+    val matching = TicketViviReauthJournal(
+      requestId = request.requestId,
+      credentialRevision = request.credentialRevision,
+      logoutInApp = true,
+      redetectAfterLogin = true
+    )
+    assertTrue(ticketViviReauthJournalMatchesRequest(matching, request))
+    assertFalse(ticketViviReauthRequestIdHasSemanticMismatch(matching, request))
+    listOf(
+      matching.copy(credentialRevision = "rev-3"),
+      matching.copy(resetAppData = true),
+      matching.copy(logoutInApp = false),
+      matching.copy(redetectAfterLogin = false)
+    ).forEach { mismatch ->
+      assertFalse(ticketViviReauthJournalMatchesRequest(mismatch, request))
+      assertTrue(ticketViviReauthRequestIdHasSemanticMismatch(mismatch, request))
+    }
+    assertFalse(
+      ticketViviReauthRequestIdHasSemanticMismatch(
+        matching.copy(requestId = "vivi-logout-redetect-login-other"),
+        request
+      )
+    )
   }
 
   @Test
   fun dispatchCheckpointsAreTreatedAsPossiblyMutated() {
     assertFalse(TicketViviReauthJournal().resetAppData)
     assertFalse(TicketViviReauthJournal().logoutInApp)
+    assertFalse(TicketViviReauthJournal().redetectAfterLogin)
     assertFalse(TicketViviReauthJournal(phase = "").mutationMayHaveDispatched)
     listOf(
       "clear_dispatching",
@@ -180,8 +247,14 @@ class TicketViviReauthTest {
       "submit_dispatching",
       "verifying_signed_in",
       "ticket_restore_tickets_tab_dispatching",
+      "ticket_restore_single_use_tab_dispatching",
       "ticket_restore_time_tab_dispatching",
-      "ticket_restore_detail_dispatching"
+      "ticket_restore_detail_dispatching",
+      "ticket_redetect_detail_close_dispatching",
+      "ticket_redetect_tickets_tab_dispatching",
+      "ticket_redetect_single_use_tab_dispatching",
+      "ticket_redetect_time_tab_dispatching",
+      "ticket_redetect_latest_detail_dispatching"
     ).forEach { phase -> assertTrue(phase, TicketViviReauthJournal(phase = phase).mutationMayHaveDispatched) }
   }
 
@@ -621,6 +694,255 @@ class TicketViviReauthTest {
   }
 
   @Test
+  fun v4RedetectUsesOnlyFreshUniqueNonActivatingTargets() {
+    val back = TicketVisualProbeBounds(170, 8, 187, 26)
+    val tickets = TicketVisualProbeBounds(48, 260, 96, 286)
+    val timeTickets = TicketVisualProbeBounds(96, 40, 170, 66)
+    val registration = TicketVisualProbeBounds(20, 190, 170, 216)
+    val cardBounds = TicketVisualProbeBounds(10, 70, 182, 224)
+    val card = TicketVisualCardAnchor(
+      anchor = "latest_unused",
+      bounds = cardBounds,
+      registrationBounds = registration,
+      latest = true
+    )
+    val list = TicketVisualActionObservation(
+      10,
+      TicketVisualPhoneState.TICKET_LIST,
+      cards = listOf(card)
+    )
+    assertEquals(
+      TicketViviReauthRedetectTarget(
+        TicketViviReauthRedetectTargetKind.LATEST_UNACTIVATED_DETAIL,
+        registration,
+        card.anchor
+      ),
+      ticketViviReauthRedetectTarget(list)
+    )
+    assertNull(ticketViviReauthRedetectTarget(list.copy(cards = listOf(card, card.copy()))))
+    assertEquals(
+      TicketViviReauthRedetectTargetKind.CLOSE_WRONG_DETAIL,
+      ticketViviReauthRedetectTarget(
+        TicketVisualActionObservation(
+          11,
+          TicketVisualPhoneState.ACTIVATED_DETAIL,
+          currentAnchor = "d_1111111111111111aaaaaaaaaaaa",
+          backBounds = back
+        )
+      )?.kind
+    )
+    TicketViviBottomTab.entries.filterNot { it == TicketViviBottomTab.NONE }.forEach { tab ->
+      assertEquals(
+        tab.wireName,
+        TicketViviReauthRedetectTargetKind.TICKETS_TAB,
+        ticketViviReauthRedetectTarget(
+          TicketVisualActionObservation(
+            12,
+            when (tab) {
+              TicketViviBottomTab.HOME -> TicketVisualPhoneState.VIVI_HOME
+              TicketViviBottomTab.PROFILE -> TicketVisualPhoneState.VIVI_PROFILE
+              TicketViviBottomTab.MENU -> TicketVisualPhoneState.VIVI_OTHER_TAB
+              TicketViviBottomTab.TICKETS -> TicketVisualPhoneState.UNKNOWN
+              TicketViviBottomTab.NONE -> error("filtered")
+            },
+            ticketsTabBounds = tickets,
+            bottomTab = tab
+          )
+        )?.kind
+      )
+    }
+    assertEquals(
+      TicketViviReauthRedetectTargetKind.SINGLE_USE_TICKETS_TAB,
+      ticketViviReauthRedetectTarget(
+        TicketVisualActionObservation(
+          13,
+          TicketVisualPhoneState.TICKETS_TIME_EMPTY,
+          ticketsTabBounds = tickets,
+          bottomTab = TicketViviBottomTab.TICKETS
+        )
+      )?.kind
+    )
+    assertEquals(
+      TicketViviReauthRedetectTargetKind.TIME_TICKETS_TAB,
+      ticketViviReauthRedetectTarget(
+        TicketVisualActionObservation(
+          14,
+          TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY,
+          timeTicketsTabBounds = timeTickets,
+          bottomTab = TicketViviBottomTab.TICKETS
+        )
+      )?.kind
+    )
+
+    val rawDetail = TicketVisualActionObservation(
+      15,
+      TicketVisualPhoneState.UNACTIVATED_DETAIL,
+      currentAnchor = "d_2222222222222222bbbbbbbbbbbb",
+      sliderBounds = TicketVisualProbeBounds(20, 220, 170, 238),
+      backBounds = back
+    )
+    assertTrue(ticketViviReauthRedetectedLatest(list, card.anchor, rawDetail))
+    assertFalse(ticketViviReauthRedetectedLatest(list, "other", rawDetail))
+    assertFalse(ticketViviReauthRedetectedLatest(list, card.anchor, rawDetail.copy(probeId = 10)))
+    assertFalse(
+      ticketViviReauthRedetectedLatest(
+        list.copy(cards = listOf(card, card.copy())),
+        card.anchor,
+        rawDetail
+      )
+    )
+  }
+
+  @Test
+  fun v4OriginalAbsenceAndTwoTabNoTicketProofFailClosed() {
+    val target = TicketViviReauthReturnTarget(
+      TicketVisualPhoneState.UNACTIVATED_DETAIL,
+      "d_1111111111111111aaaaaaaaaaaa"
+    )
+    val tickets = TicketVisualProbeBounds(48, 260, 96, 286)
+    val timeTickets = TicketVisualProbeBounds(96, 40, 170, 66)
+    val emptyList = TicketVisualActionObservation(20, TicketVisualPhoneState.TICKET_LIST)
+    assertTrue(ticketViviReauthOriginalTargetVisuallyAbsent(target, emptyList))
+    val ambiguous = emptyList.copy(cards = listOf(
+      TicketVisualCardAnchor(
+        "latest_unused",
+        TicketVisualProbeBounds(10, 70, 182, 224),
+        registrationBounds = TicketVisualProbeBounds(20, 190, 170, 216),
+        latest = true
+      )
+    ))
+    assertFalse(ticketViviReauthOriginalTargetVisuallyAbsent(target, ambiguous))
+
+    val timeEmpty = TicketVisualActionObservation(
+      22,
+      TicketVisualPhoneState.TICKETS_TIME_EMPTY,
+      ticketsTabBounds = tickets,
+      bottomTab = TicketViviBottomTab.TICKETS
+    )
+    assertTrue(
+      ticketViviReauthNoTicketProven(
+        TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY,
+        timeEmpty,
+        7,
+        11
+      )
+    )
+    assertFalse(
+      ticketViviReauthNoTicketProven(
+        TicketVisualPhoneState.TICKETS_TIME_EMPTY,
+        timeEmpty,
+        7,
+        11
+      )
+    )
+    assertFalse(
+      ticketViviReauthNoTicketProven(
+        TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY,
+        timeEmpty.copy(timeTicketsTabBounds = timeTickets),
+        7,
+        11
+      )
+    )
+    assertFalse(
+      ticketViviReauthNoTicketProven(
+        TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY,
+        timeEmpty,
+        0,
+        11
+      )
+    )
+  }
+
+  @Test
+  fun v4OriginalRestoreCanReachTicketsFromEveryProvedBottomRoute() {
+    val target = TicketViviReauthReturnTarget(
+      TicketVisualPhoneState.UNACTIVATED_DETAIL,
+      "d_1111111111111111aaaaaaaaaaaa"
+    )
+    val tickets = TicketVisualProbeBounds(48, 260, 96, 286)
+    listOf(
+      TicketVisualPhoneState.VIVI_HOME to TicketViviBottomTab.HOME,
+      TicketVisualPhoneState.VIVI_PROFILE to TicketViviBottomTab.PROFILE,
+      TicketVisualPhoneState.VIVI_OTHER_TAB to TicketViviBottomTab.MENU,
+      TicketVisualPhoneState.UNKNOWN to TicketViviBottomTab.TICKETS
+    ).forEachIndexed { index, (state, tab) ->
+      assertEquals(
+        TicketViviReauthRestoreTargetKind.TICKETS_TAB,
+        ticketViviReauthV4OriginalRestoreTarget(
+          target,
+          TicketVisualActionObservation(
+            30L + index,
+            state,
+            ticketsTabBounds = tickets,
+            bottomTab = tab
+          )
+        )?.kind
+      )
+    }
+    assertNull(
+      ticketViviReauthV4OriginalRestoreTarget(
+        target,
+        TicketVisualActionObservation(
+          40,
+          TicketVisualPhoneState.UNKNOWN,
+          ticketsTabBounds = tickets,
+          bottomTab = TicketViviBottomTab.NONE
+        )
+      )
+    )
+    assertEquals(
+      TicketViviReauthRestoreTargetKind.SINGLE_USE_TICKETS_TAB,
+      ticketViviReauthV4OriginalRestoreTarget(
+        target,
+        TicketVisualActionObservation(
+          41,
+          TicketVisualPhoneState.TICKETS_TIME_EMPTY,
+          ticketsTabBounds = tickets,
+          bottomTab = TicketViviBottomTab.TICKETS
+        )
+      )?.kind
+    )
+  }
+
+  @Test
+  fun v4OriginalSearchTraversesTimeToSingleUseAndBackBeforeNoTicketProof() {
+    val target = TicketViviReauthReturnTarget(
+      TicketVisualPhoneState.ACTIVATED_DETAIL,
+      "d_1111111111111111aaaaaaaaaaaa"
+    )
+    val tickets = TicketVisualProbeBounds(48, 260, 96, 286)
+    val timeTickets = TicketVisualProbeBounds(96, 40, 170, 66)
+    val timeEmpty = TicketVisualActionObservation(
+      50,
+      TicketVisualPhoneState.TICKETS_TIME_EMPTY,
+      ticketsTabBounds = tickets,
+      bottomTab = TicketViviBottomTab.TICKETS
+    )
+    assertEquals(
+      TicketViviReauthRestoreTargetKind.SINGLE_USE_TICKETS_TAB,
+      ticketViviReauthV4OriginalRestoreTarget(target, timeEmpty)?.kind
+    )
+    val singleUseEmpty = TicketVisualActionObservation(
+      51,
+      TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY,
+      timeTicketsTabBounds = timeTickets,
+      bottomTab = TicketViviBottomTab.TICKETS
+    )
+    assertEquals(
+      TicketViviReauthRestoreTargetKind.TIME_TICKETS_TAB,
+      ticketViviReauthV4OriginalRestoreTarget(target, singleUseEmpty)?.kind
+    )
+    assertTrue(
+      ticketViviReauthNoTicketProven(
+        singleUseEmpty.state,
+        timeEmpty.copy(probeId = 52),
+        9,
+        13
+      )
+    )
+  }
+
+  @Test
   fun legacyAndFullResetPreflightAcceptActualClassifierProofForEveryLowerNavRoute() {
     val legacyModes = listOf(
       TicketViviReauthRequest("vivi-reauth-1", "rev"),
@@ -763,6 +1085,13 @@ class TicketViviReauthTest {
         expected,
         { true },
         { expected.copy(logoutInApp = true) }
+      )
+    )
+    assertFalse(
+      ticketViviReauthJournalWriteProved(
+        expected,
+        { true },
+        { expected.copy(redetectAfterLogin = true) }
       )
     )
   }
