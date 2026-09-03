@@ -471,7 +471,9 @@ class TicketStreamService : Service() {
   private val controlCodePhoneMutationLane = ControlCodePhoneMutationLane()
   @Volatile private var lastTicketRegistrationProof: TicketRegistrationProof? = null
   @Volatile private var currentTicketRegistrationProof: TicketRegistrationProof? = null
+  @Volatile private var ticketVisualActionJobOwnershipActive: Boolean = false
   @Volatile private var ticketVisualActionCaptureLeaseActive: Boolean = false
+  @Volatile private var viviReauthCaptureLeaseActive: Boolean = false
   @Volatile private var ticketActionV3CleanupCheckpointRecoveryActive: Boolean = false
   @Volatile private var ticketActionPanelDarkLeaseSnapshot = TicketActionPanelDarkLeaseSnapshot()
   private val ticketActionPanelDarkLeaseFailures = AtomicLong(0L)
@@ -571,6 +573,7 @@ class TicketStreamService : Service() {
   @Volatile private var ticketSessionStateChangedAtMillis: Long = SystemClock.elapsedRealtime()
   @Volatile private var ticketSessionStateReason: String = "init"
   @Volatile private var streamActive: Boolean = false
+  @Volatile private var ticketSessionGeneration: Long = 0L
   @Volatile private var hardwareCaptureVerified: Boolean = false
   @Volatile private var hardwareFrameBroadcastAllowed: Boolean = false
   @Volatile private var activeCaptureMode: String = CAPTURE_MODE_IDLE
@@ -1510,14 +1513,25 @@ class TicketStreamService : Service() {
     )
     activeTicketActionPanelDarkLease = panelLease
     var acquired = false
+    var commandStartedProofSessionGeneration: Long? = null
     var provisional = reauthSnapshot(request, "failed", "complete", "internal_failure")
     var finalization: TicketActionPanelDarkLeaseFinalization? = null
+    sessionMutex.withLock {
+      viviReauthCaptureLeaseActive = true
+    }
     try {
       acquired = panelLease.acquire()
       provisional = if (!acquired) {
         reauthSnapshot(request, "failed", "complete", "visual_proof_failed")
       } else {
-        executeViviReauthAttempt(request, credentials, panelLease)
+        executeViviReauthAttempt(
+          request,
+          credentials,
+          panelLease,
+          onNewSessionAdmitted = { generation ->
+            commandStartedProofSessionGeneration = generation
+          }
+        )
       }
     } finally {
       withContext(NonCancellable) {
@@ -1530,6 +1544,15 @@ class TicketStreamService : Service() {
         PhoneAutomationServiceBridge.clearNonTouchInputTailForBrowserCriticalAction(
           "ticket:vivi_reauth:${request.requestId.takeLast(24)}:released"
         )
+        sessionMutex.withLock {
+          viviReauthCaptureLeaseActive = false
+          commandStartedProofSessionGeneration?.let { generation ->
+            scheduleCommandStartedProofStreamCleanupLocked(
+              expectedSessionGeneration = generation,
+              reason = "vivi_reauth_proof_stream_idle"
+            )
+          }
+        }
       }
     }
     val safe = finalization?.safe == true
@@ -1544,7 +1567,8 @@ class TicketStreamService : Service() {
   private suspend fun executeViviReauthAttempt(
     request: TicketViviReauthRequest,
     credentials: TicketSpacetimeViviCredentials,
-    panelLease: TicketActionPanelDarkLease
+    panelLease: TicketActionPanelDarkLease,
+    onNewSessionAdmitted: (Long) -> Unit
   ): TicketViviReauthSnapshot {
     updateViviReauthPhase(request, "running", "opening_vivi", "running")
     if (!persistViviReauthPhase(request, "opening_vivi") || !panelLease.beforeMutationAllowed()) {
@@ -1556,7 +1580,10 @@ class TicketStreamService : Service() {
       !hardwareCaptureVerified ||
       !hardwareFrameBroadcastAllowed
     if (preparedViviDuringSessionStart) {
-      val started = startTicketSession(prepareCaptureWithCurrentPhoneMutationOwnership = true)
+      val started = startTicketSession(
+        prepareCaptureWithCurrentPhoneMutationOwnership = true,
+        onNewSessionAdmitted = onNewSessionAdmitted
+      )
       if (!started.ok || !streamActive ||
         activeCaptureMode != CAPTURE_MODE_ROOT_HARDWARE_H264 ||
         !hardwareCaptureVerified ||
@@ -2609,11 +2636,12 @@ class TicketStreamService : Service() {
    * does not read the accessibility hierarchy: the rooted capture helper returns only opaque
    * card anchors and bounded controls, and every mutation requires two distinct agreeing probes.
    */
-  private fun handleTicketVisualActionV3(
+  private suspend fun handleTicketVisualActionV3(
     command: TicketSpacetimeCommand,
     request: TicketVisualActionRequest
   ): TicketSpacetimeCommandResult {
-    synchronized(ticketActionV3Lock) {
+    return sessionMutex.withLock {
+      synchronized(ticketActionV3Lock) {
       val retainedTerminal = loadTicketVisualActionJournal()
       if (retainedTerminal.hasRetainedTerminal &&
         (retainedTerminal.actionId != request.actionId ||
@@ -2697,59 +2725,68 @@ class TicketStreamService : Service() {
         phase = "awaiting_visual_proof",
         reason = "ticket_action_v3_admitted"
       )
+      ticketVisualActionJobOwnershipActive = true
       ticketActionV3Job = serviceScope.launch {
-        val terminal = runCatching {
-          if (request.target == TicketVisualActionTarget.PROVE_CURRENT &&
-            !cleanupCheckpointRecoveryProof
-          ) {
-            runReadOnlyTicketVisualProofV3(command, request, generation)
-          } else {
-            controlCodePhoneMutationLane.withOwnership {
-              runTicketVisualActionV3(
-                command,
-                request,
-                generation,
-                readOnlyCleanupCheckpointRecovery = cleanupCheckpointRecoveryProof
-              )
-            }
-          }
-        }.getOrElse {
-          val checkpoint = if (request.target.activatesTicket) {
-            val revision = if (request.target == TicketVisualActionTarget.REGISTER_CURRENT) {
-              request.expectedInteractionRevision
+        try {
+          val terminal = runCatching {
+            if (request.target == TicketVisualActionTarget.PROVE_CURRENT &&
+              !cleanupCheckpointRecoveryProof
+            ) {
+              runReadOnlyTicketVisualProofV3(command, request, generation)
             } else {
-              command.revision
+              controlCodePhoneMutationLane.withOwnership {
+                runTicketVisualActionV3(
+                  command,
+                  request,
+                  generation,
+                  readOnlyCleanupCheckpointRecovery = cleanupCheckpointRecoveryProof
+                )
+              }
             }
-            ticketActivationCheckpoint(command.id, revision, request.attemptId)
-          } else {
-            null
+          }.getOrElse {
+            val checkpoint = if (request.target.activatesTicket) {
+              val revision = if (request.target == TicketVisualActionTarget.REGISTER_CURRENT) {
+                request.expectedInteractionRevision
+              } else {
+                command.revision
+              }
+              ticketActivationCheckpoint(command.id, revision, request.attemptId)
+            } else {
+              null
+            }
+            val failurePhase = when {
+              checkpoint?.stage == TicketActivationCheckpointStage.NO_TRANSITION_PROVEN &&
+                checkpoint.dispatchOrdinal >= 2 -> "no_transition"
+              checkpoint?.stage == TicketActivationCheckpointStage.NO_TRANSITION_PROVEN ->
+                "retry_not_dispatched"
+              checkpoint?.dispatchOrdinal?.let { ordinal -> ordinal > 0 } == true ->
+                "outcome_unknown"
+              else -> "not_dispatched"
+            }
+            ticketVisualActionTerminal(
+              request,
+              ok = false,
+              status = if (request.target.activatesTicket) "needs_attention" else "failed",
+              reason = "ticket_action_v3_internal_failure",
+              terminalPhase = failurePhase.takeIf { request.target.activatesTicket }
+            )
           }
-          val failurePhase = when {
-            checkpoint?.stage == TicketActivationCheckpointStage.NO_TRANSITION_PROVEN &&
-              checkpoint.dispatchOrdinal >= 2 -> "no_transition"
-            checkpoint?.stage == TicketActivationCheckpointStage.NO_TRANSITION_PROVEN ->
-              "retry_not_dispatched"
-            checkpoint?.dispatchOrdinal?.let { ordinal -> ordinal > 0 } == true ->
-              "outcome_unknown"
-            else -> "not_dispatched"
+          synchronized(ticketActionV3Lock) {
+            if (ticketActionV3Generation == generation &&
+              ticketActionV3Snapshot.actionId == request.actionId
+            ) {
+              ticketActionV3Snapshot = terminal
+              ticketActionV3CleanupCheckpointRecoveryActive = false
+            }
           }
-          ticketVisualActionTerminal(
-            request,
-            ok = false,
-            status = if (request.target.activatesTicket) "needs_attention" else "failed",
-            reason = "ticket_action_v3_internal_failure",
-            terminalPhase = failurePhase.takeIf { request.target.activatesTicket }
-          )
+          broadcastStatus()
+        } finally {
+          withContext(NonCancellable) {
+            sessionMutex.withLock {
+              ticketVisualActionJobOwnershipActive = false
+            }
+          }
         }
-        synchronized(ticketActionV3Lock) {
-          if (ticketActionV3Generation == generation &&
-            ticketActionV3Snapshot.actionId == request.actionId
-          ) {
-            ticketActionV3Snapshot = terminal
-            ticketActionV3CleanupCheckpointRecoveryActive = false
-          }
-        }
-        broadcastStatus()
       }
       return TicketSpacetimeCommandResult(
         ok = false,
@@ -2758,6 +2795,7 @@ class TicketStreamService : Service() {
         terminal = false,
         ticketActionV3 = ticketActionV3Snapshot
       )
+      }
     }
   }
 
@@ -2895,7 +2933,9 @@ class TicketStreamService : Service() {
       readOnlyCleanupCheckpointRecovery &&
         request.target == TicketVisualActionTarget.PROVE_CURRENT &&
         recoveringControlCodeCheckpointAtStart
-    ticketVisualActionCaptureLeaseActive = true
+    sessionMutex.withLock {
+      ticketVisualActionCaptureLeaseActive = true
+    }
     synchronized(ticketActionV3Lock) {
       deferredTicketVisualTerminalActionId = ""
       deferredTicketVisualTerminalObservation = null
@@ -2924,6 +2964,7 @@ class TicketStreamService : Service() {
       durationMillis = TICKET_ACTION_V3_PANEL_DARK_LEASE_MILLIS
     )
     var leaseAcquired = false
+    var commandStartedProofSessionGeneration: Long? = null
     var provisional = TicketVisualActionSnapshot(
       actionId = request.actionId,
       target = request.target.wireName,
@@ -2959,7 +3000,10 @@ class TicketStreamService : Service() {
           command,
           request,
           generation,
-          panelLease
+          panelLease,
+          onNewSessionAdmitted = { sessionGeneration ->
+            commandStartedProofSessionGeneration = sessionGeneration
+          }
         )
         val leaseState = panelLease.snapshot()
         when {
@@ -3005,7 +3049,15 @@ class TicketStreamService : Service() {
         PhoneAutomationServiceBridge.clearNonTouchInputTailForBrowserCriticalAction(
           "ticket:ticket_action_panel_dark:${request.actionId.takeLast(24)}:released"
         )
-        ticketVisualActionCaptureLeaseActive = false
+        sessionMutex.withLock {
+          ticketVisualActionCaptureLeaseActive = false
+          commandStartedProofSessionGeneration?.let { sessionGeneration ->
+            scheduleCommandStartedProofStreamCleanupLocked(
+              expectedSessionGeneration = sessionGeneration,
+              reason = "ticket_action_v3_proof_stream_idle"
+            )
+          }
+        }
       }
     }
     val completedLease = finalization
@@ -3191,7 +3243,8 @@ class TicketStreamService : Service() {
     command: TicketSpacetimeCommand,
     request: TicketVisualActionRequest,
     generation: Long,
-    panelLease: TicketActionPanelDarkLease
+    panelLease: TicketActionPanelDarkLease,
+    onNewSessionAdmitted: (Long) -> Unit
   ): TicketVisualActionSnapshot {
     loadTicketVisualSwitchAnchorsIfNeeded()
     val recoveringControlCodeCheckpoint = controlCodeSignatureCleanupRequired
@@ -3246,7 +3299,9 @@ class TicketStreamService : Service() {
       )
     }
     if (!streamActive) {
-      val startResponse = startTicketSession()
+      val startResponse = startTicketSession(
+        onNewSessionAdmitted = onNewSessionAdmitted
+      )
       if (!startResponse.ok || !streamActive || activeCaptureMode != CAPTURE_MODE_ROOT_HARDWARE_H264) {
         return ticketVisualActionTerminal(
           request,
@@ -5213,7 +5268,8 @@ class TicketStreamService : Service() {
   private suspend fun startTicketSession(
     prepareCaptureWithCurrentPhoneMutationOwnership: Boolean = false,
     timeoutMillis: Long = SESSION_START_TIMEOUT_MILLIS,
-    lockedStartDecision: (() -> TicketSessionResponse?)? = null
+    lockedStartDecision: (() -> TicketSessionResponse?)? = null,
+    onNewSessionAdmitted: ((Long) -> Unit)? = null
   ): TicketSessionResponse {
     val response = withTimeoutOrNull(timeoutMillis.coerceAtLeast(1L)) {
       if (!secureCaptureStartupReconciled.await()) {
@@ -5233,7 +5289,8 @@ class TicketStreamService : Service() {
       sessionMutex.withLock {
         lockedStartDecision?.invoke() ?: startTicketSessionLocked(
           scheduleCaptureStart = !prepareCaptureWithCurrentPhoneMutationOwnership,
-          controlCodeOwnsStart = prepareCaptureWithCurrentPhoneMutationOwnership
+          controlCodeOwnsStart = prepareCaptureWithCurrentPhoneMutationOwnership,
+          onNewSessionAdmitted = onNewSessionAdmitted
         )
       }
     } ?: return run {
@@ -5269,7 +5326,8 @@ class TicketStreamService : Service() {
 
   private suspend fun startTicketSessionLocked(
     scheduleCaptureStart: Boolean,
-    controlCodeOwnsStart: Boolean
+    controlCodeOwnsStart: Boolean,
+    onNewSessionAdmitted: ((Long) -> Unit)?
   ): TicketSessionResponse {
     tryReuseActiveHardwareStreamBeforePreflight()?.let { return it }
     if (
@@ -5509,7 +5567,9 @@ class TicketStreamService : Service() {
       admitted = {
         admissionGranted = true
         fallbackReason = null
+        ticketSessionGeneration += 1L
         streamActive = true
+        onNewSessionAdmitted?.invoke(ticketSessionGeneration)
         hardwareCaptureVerified = false
         hardwareFrameBroadcastAllowed = false
         activeCaptureMode = CAPTURE_MODE_ROOT_HARDWARE_H264
@@ -5968,6 +6028,7 @@ class TicketStreamService : Service() {
         val stillInactive = viewerInputGeneration == expectedViewerInputGeneration &&
           lastViewerInputAtMillis == expectedLastInputAtMillis &&
           ticketSessionOpen() &&
+          !ticketProofStreamAutomationOwnershipActive() &&
           TicketInactivityPolicy.shouldStop(
             lastInputAtMillis = lastViewerInputAtMillis,
             nowMillis = nowMillis,
@@ -6091,7 +6152,38 @@ class TicketStreamService : Service() {
     startupDisconnectGraceUntilMillis = 0L
   }
 
-  private fun scheduleClientDisconnectGraceLocked() {
+  private fun scheduleCommandStartedProofStreamCleanupLocked(
+    expectedSessionGeneration: Long,
+    reason: String
+  ) {
+    if (!streamActive ||
+      ticketSessionGeneration != expectedSessionGeneration ||
+      totalClientCount() != 0
+    ) {
+      return
+    }
+    // Invalidate an inactivity timeout token captured before the command's final convergence.
+    // The stricter generation-fenced cleanup below still parks this stream after 90 seconds.
+    markViewerInput("command_proof_terminal_cleanup")
+    scheduleClientDisconnectGraceLocked(
+      expectedSessionGeneration = expectedSessionGeneration,
+      stopReason = reason
+    )
+  }
+
+  private fun ticketProofStreamAutomationOwnershipActive(): Boolean {
+    return streamStartAdmission.claimCount() > 0L ||
+      ticketSpacetimeControlCodeRequestActive() ||
+      ticketVisualActionJobOwnershipActive ||
+      ticketVisualActionCaptureLeaseActive ||
+      ticketActionV3Job?.isActive == true ||
+      viviReauthCaptureLeaseActive
+  }
+
+  private fun scheduleClientDisconnectGraceLocked(
+    expectedSessionGeneration: Long? = null,
+    stopReason: String = "browser_left_ticket_screen"
+  ) {
     val startupGraceMillis = (startupDisconnectGraceUntilMillis - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
     val delayMillis = startupGraceMillis.coerceAtLeast(CLIENT_DISCONNECT_IDLE_GRACE_MILLIS)
     clientDisconnectStopJob?.cancel()
@@ -6105,12 +6197,25 @@ class TicketStreamService : Service() {
           return@withLock
         }
         try {
-          if (
-            totalClientCount() == 0 &&
-            ticketSessionOpen() &&
-            streamStartAdmission.claimCount() == 0L
-          ) {
-            noteClientDetachedLocked("browser_left_ticket_screen")
+          val decision = ticketProofStreamCleanupDecision(
+            expectedSessionGeneration = expectedSessionGeneration,
+            currentSessionGeneration = ticketSessionGeneration,
+            streamActive = ticketSessionOpen(),
+            clientCount = totalClientCount(),
+            startOwnershipActive = streamStartAdmission.claimCount() > 0L,
+            controlOwnershipActive = ticketSpacetimeControlCodeRequestActive(),
+            actionOwnershipActive = ticketVisualActionJobOwnershipActive ||
+              ticketVisualActionCaptureLeaseActive ||
+              ticketActionV3Job?.isActive == true,
+            reauthOwnershipActive = viviReauthCaptureLeaseActive
+          )
+          when (decision) {
+            TicketProofStreamCleanupDecision.STOP -> noteClientDetachedLocked(stopReason)
+            TicketProofStreamCleanupDecision.RETRY -> scheduleClientDisconnectGraceLocked(
+              expectedSessionGeneration = expectedSessionGeneration,
+              stopReason = stopReason
+            )
+            TicketProofStreamCleanupDecision.DROP -> Unit
           }
         } finally {
           if (clientDisconnectStopJob === runningJob) {
@@ -7035,7 +7140,9 @@ class TicketStreamService : Service() {
    */
   private fun streamCaptureNeededForControlCodeRequest(): Boolean {
     return streamStartAdmission.claimCount() > 0L ||
+      ticketVisualActionJobOwnershipActive ||
       ticketVisualActionCaptureLeaseActive ||
+      viviReauthCaptureLeaseActive ||
       controlCodeRequestActive()
   }
 
@@ -10656,14 +10763,19 @@ class TicketStreamService : Service() {
   }
 
   private suspend fun claimControlCodeAutomationForRequest() {
-    streamStartAdmission.claim()
+    sessionMutex.withLock {
+      streamStartAdmission.claim()
+      // Admission and disconnect cleanup share the session lock. A cleanup that
+      // already won the lock finishes first; otherwise this claim prevents a
+      // stop from committing while the request begins to reuse the stream.
+      clientDisconnectStopJob?.cancel()
+      clientDisconnectStopJob = null
+    }
     // A request is the sole phone-control authority while it is admitted. Stop
     // obsolete foreground work before the request enters the serialized
     // mutation lane. A background root-capture preparation may be inside the
     // lane's long list-recovery proof; cancel and join it so the request does
     // not wait behind work that is no longer relevant to the user action.
-    clientDisconnectStopJob?.cancel()
-    clientDisconnectStopJob = null
     cancelForegroundGuard()
     cancelTicketRecovery("control_code_request_admitted")
     controlExitCleanupJob?.cancel()
@@ -10676,18 +10788,18 @@ class TicketStreamService : Service() {
   }
 
   private suspend fun releaseControlCodeAutomationForRequest() {
-    val remainingClaims = streamStartAdmission.release()
-    if (remainingClaims != 0L) return
     withContext(NonCancellable) {
       sessionMutex.withLock {
-        val currentClaims = streamStartAdmission.claimCount()
+        val remainingClaims = streamStartAdmission.release()
+        if (remainingClaims != 0L) return@withLock
         if (
           shouldScheduleDisconnectAfterFinalControlClaim(
-            remainingClaims = currentClaims,
+            remainingClaims = remainingClaims,
             clientCount = totalClientCount(),
             sessionOpen = ticketSessionOpen()
           )
         ) {
+          markViewerInput("control_automation_released")
           scheduleClientDisconnectGraceLocked()
           recordTicketEvent("client_disconnect_cleanup_rescheduled", "reason=control_automation_released")
         }
@@ -15699,7 +15811,7 @@ class TicketStreamService : Service() {
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
     private const val SERVICE_DESTROY_JOIN_TIMEOUT_MILLIS = 12_000L
-    const val SERVER_VERSION = "ticket-stream-2026-09-04-vivi-redetect-login-v339"
+    const val SERVER_VERSION = "ticket-stream-2026-09-04-proof-stream-idle-cleanup-v340"
     private const val CONTROL_CODE_MARKER_RESULT_HIERARCHY = "__marker_control_code_result__"
     private const val FRAME_ENVELOPE_VERSION = "tsf2"
     private const val FRAME_ENVELOPE_MAGIC = 0x54534632
