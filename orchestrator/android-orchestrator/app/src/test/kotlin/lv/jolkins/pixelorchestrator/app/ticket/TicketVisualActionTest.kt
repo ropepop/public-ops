@@ -39,25 +39,17 @@ class TicketVisualActionTest {
   }
 
   @Test
-  fun acceptsOnlyTheExactSpacetimeNoTransitionRetryChild() {
+  fun rejectsServerRetryChildrenAndKeepsRetryInsideTheSameAction() {
     val parent = "register-parent"
     val child = "$parent-retry-1"
-    val valid = """{"version":3,"actionId":"$child","target":"register_current","attemptId":"$parent","expectedInteractionRevision":"revision-7","parentActionId":"$parent","rootActionId":"$parent","retryOrdinal":1,"retryProofStreamEpoch":"41","retryProofFrameSequence":"52"}"""
-    val parsed = parse(valid)
+    val childPayload = """{"version":3,"actionId":"$child","target":"register_current","attemptId":"$parent","expectedInteractionRevision":"revision-7","parentActionId":"$parent","retryOrdinal":1}"""
+    assertNull(parse(childPayload))
 
-    assertEquals(child, parsed?.actionId)
-    assertEquals(parent, parsed?.attemptId)
-    assertEquals(TicketVisualActionTarget.REGISTER_CURRENT, parsed?.target)
-
-    listOf(
-      valid.replace("\"retryOrdinal\":1", "\"retryOrdinal\":2"),
-      valid.replace("\"parentActionId\":\"$parent\"", "\"parentActionId\":\"other\""),
-      valid.replace("\"rootActionId\":\"$parent\"", "\"rootActionId\":\"other\""),
-      valid.replace("\"actionId\":\"$child\"", "\"actionId\":\"$parent-arbitrary\""),
-      valid.replace("\"retryProofStreamEpoch\":\"41\"", "\"retryProofStreamEpoch\":\"0\""),
-      valid.replace("\"retryProofFrameSequence\":\"52\"", "\"retryProofFrameSequence\":\"missing\""),
-      valid.replace("\"target\":\"register_current\"", "\"target\":\"open_latest_and_register\"")
-    ).forEach { rejected -> assertNull(parse(rejected)) }
+    val sameAction = parse(
+      """{"version":3,"actionId":"$parent","target":"register_current","attemptId":"$parent","expectedInteractionRevision":"revision-7"}"""
+    )
+    assertEquals(parent, sameAction?.actionId)
+    assertEquals(parent, sameAction?.attemptId)
   }
 
   @Test
@@ -772,14 +764,16 @@ class TicketVisualActionTest {
       phoneDisplayHeight = 2400,
       provedAtUptimeMillis = 1_000,
       ticketAnchor = "card-a",
-      detailAnchor = "detail-a"
+      detailAnchor = "detail-a",
+      bottomTab = TicketViviBottomTab.TICKETS
       // Prior geometry is intentionally absent. The fresh observation owns gesture geometry.
     )
     val currentDetail = TicketVisualActionObservation(
       probeId = 11,
       state = TicketVisualPhoneState.UNACTIVATED_DETAIL,
       currentAnchor = "detail-a",
-      sliderBounds = TicketVisualProbeBounds(10, 20, 180, 42)
+      sliderBounds = TicketVisualProbeBounds(10, 20, 180, 42),
+      bottomTab = TicketViviBottomTab.TICKETS
     )
 
     val admitted = ticketRegistrationProofForCurrentVisualAction(
@@ -1393,6 +1387,82 @@ class TicketVisualActionTest {
   }
 
   @Test
+  fun terminalJournalRebuildsTheExactIdempotentFinalizerEnvelope() {
+    val journal = TicketVisualActionJournalState(
+      commandId = "ticket:pixel:action-a",
+      commandRevision = "command-revision",
+      actionId = "action-a",
+      target = TicketVisualActionTarget.REGISTER_CURRENT.wireName,
+      phase = "terminal",
+      streamEpoch = 9,
+      frameSequence = 12,
+      terminalStatus = "needs_attention",
+      terminalPhase = "outcome_unknown",
+      terminalReason = "ticket_action_gesture_completion_uncertain",
+      terminalView = TicketVisualActionView.UNKNOWN.wireName,
+      activationRevision = "must-not-replay-on-failure",
+      activationAttemptId = "action-a",
+      completedAt = "2026-08-24T00:00:00Z",
+      terminalOk = false
+    )
+
+    val envelope = requireNotNull(ticketActionFinalizationEnvelope(journal))
+    assertEquals("ticket:pixel:action-a", envelope.commandId)
+    assertEquals("command-revision", envelope.commandRevision)
+    assertEquals("outcome_unknown", envelope.action.phase)
+    assertEquals("action-a", envelope.action.activationAttemptId)
+    assertEquals("", envelope.action.activationRevision)
+    assertFalse(envelope.action.ok)
+  }
+
+  @Test
+  fun terminalWithoutAStableCompletionTimeCannotBypassRestaging() {
+    val journal = TicketVisualActionJournalState(
+      commandId = "ticket:pixel:action-a",
+      commandRevision = "command-revision",
+      actionId = "action-a",
+      target = TicketVisualActionTarget.REGISTER_CURRENT.wireName,
+      phase = "terminal",
+      terminalStatus = "needs_attention",
+      terminalPhase = "not_dispatched",
+      terminalReason = "ticket_action_visual_unproved",
+      terminalView = TicketVisualActionView.UNKNOWN.wireName,
+      activationAttemptId = "action-a",
+      completedAt = ""
+    )
+
+    assertEquals(null, ticketActionFinalizationEnvelope(journal))
+  }
+
+  @Test
+  fun activationExpiryRefreshCorrelationSurvivesTerminalNetworkLoss() {
+    val journal = TicketVisualActionJournalState(
+      commandId = "ticket:pixel:refresh-a",
+      commandRevision = "schedule:refresh-a",
+      flow = "activation_expiry_reset",
+      refreshActivationAttemptId = "activation-a",
+      refreshActivationRevision = "activation-revision-a",
+      actionId = "refresh-a",
+      target = TicketVisualActionTarget.OPEN_LATEST_UNACTIVATED.wireName,
+      phase = "terminal",
+      streamEpoch = 9,
+      frameSequence = 12,
+      terminalStatus = "succeeded",
+      terminalPhase = "complete",
+      terminalReason = "ticket_action_target_visible",
+      terminalView = TicketVisualActionView.LATEST_UNACTIVATED.wireName,
+      completedAt = "2026-08-24T00:00:00Z",
+      terminalOk = true
+    )
+
+    val envelope = requireNotNull(ticketActionFinalizationEnvelope(journal))
+    assertEquals("activation_expiry_reset", envelope.flow)
+    assertEquals("activation-a", envelope.refreshActivationAttemptId)
+    assertEquals("activation-revision-a", envelope.refreshActivationRevision)
+    assertEquals("schedule:refresh-a", envelope.commandRevision)
+  }
+
+  @Test
   fun retainedNavigationSuccessRequiresTheTargetSpecificDetailView() {
     val cases = listOf(
       Triple(
@@ -1629,15 +1699,15 @@ class TicketVisualActionTest {
     val original = TicketVisualSwitchAnchors(
       recentActivatedAnchor = "activated-original"
     )
-    val differentUnused = TicketVisualActionObservation(
+    val differentActivated = TicketVisualActionObservation(
       probeId = 4,
-      state = TicketVisualPhoneState.UNACTIVATED_DETAIL,
-      currentAnchor = "unused-different"
+      state = TicketVisualPhoneState.ACTIVATED_DETAIL,
+      currentAnchor = "activated-different"
     )
-    assertFalse(ticketVisualCheckpointMatchesActivatedAnchor(differentUnused, original))
+    assertFalse(ticketVisualCheckpointMatchesActivatedAnchor(differentActivated, original))
     assertEquals("activated-original", original.recentActivatedAnchor)
     assertTrue(ticketVisualCheckpointMatchesActivatedAnchor(
-      differentUnused.copy(state = TicketVisualPhoneState.ACTIVATED_DETAIL, currentAnchor = "activated-original"),
+      differentActivated.copy(currentAnchor = "activated-original"),
       original
     ))
   }

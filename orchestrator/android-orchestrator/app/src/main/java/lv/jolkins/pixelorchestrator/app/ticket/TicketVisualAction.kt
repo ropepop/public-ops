@@ -40,10 +40,18 @@ internal data class TicketVisualActionRequest(
   /** Opaque Spacetime policy revision that admitted a context-switch command. */
   val policyRevision: String,
   /** Spacetime-owned business deadline. Pixel echoes it but never derives a local window. */
-  val switchExpiresAt: String
+  val switchExpiresAt: String,
+  val flow: String = "",
+  val refreshActivationAttemptId: String = "",
+  val refreshActivationRevision: String = "",
+  val commandId: String = "",
+  val commandRevision: String = ""
 ) {
   val hasSpacetimeSwitchAuthority: Boolean
     get() = policyRevision.isNotBlank() && switchExpiresAt.isNotBlank()
+
+  val isActivationExpiryRefresh: Boolean
+    get() = flow == "activation_expiry_reset"
 }
 
 internal data class TicketVisualActionSnapshot(
@@ -76,6 +84,16 @@ internal data class TicketSliderRegionV3(
   val bottomBasisPoints: Int
 )
 
+/** Durable phone-local handoff for one idempotent server settlement. */
+internal data class TicketActionFinalizationEnvelope(
+  val commandId: String,
+  val commandRevision: String,
+  val flow: String,
+  val refreshActivationAttemptId: String,
+  val refreshActivationRevision: String,
+  val action: TicketVisualActionSnapshot
+)
+
 internal data class TicketVisualSwitchAnchors(
   val recentActivatedAnchor: String = "",
   val latestUnactivatedAnchor: String = ""
@@ -86,6 +104,11 @@ internal data class TicketVisualSwitchAnchors(
 }
 
 internal data class TicketVisualActionJournalState(
+  val commandId: String = "",
+  val commandRevision: String = "",
+  val flow: String = "",
+  val refreshActivationAttemptId: String = "",
+  val refreshActivationRevision: String = "",
   val actionId: String = "",
   val target: String = "",
   val phase: String = "",
@@ -99,6 +122,7 @@ internal data class TicketVisualActionJournalState(
   val streamEpoch: Long = 0L,
   val frameSequence: Long = 0L,
   val terminalStatus: String = "",
+  val terminalPhase: String = "",
   val terminalReason: String = "",
   val terminalView: String = "",
   val interactionRevision: String = "",
@@ -184,8 +208,16 @@ internal fun retainedTicketVisualTerminalSnapshot(
   return TicketVisualActionSnapshot(
     actionId = journal.actionId,
     target = journal.target,
-    status = if (retainedTerminalValid) journal.terminalStatus else "needs_attention",
-    phase = if (journal.terminalOk && retainedTerminalValid) {
+    status = when {
+      !retainedTerminalValid -> "needs_attention"
+      request.target.activatesTicket && !journal.terminalOk -> "needs_attention"
+      else -> journal.terminalStatus
+    },
+    phase = if (retainedTerminalValid && journal.terminalPhase.isNotBlank()) {
+      journal.terminalPhase
+    } else if (retainedTerminalValid && request.target.activatesTicket) {
+      if (journal.terminalOk) "activation_proven" else "outcome_unknown"
+    } else if (journal.terminalOk && retainedTerminalValid) {
       "complete"
     } else if (retainedTerminalValid) {
       journal.terminalStatus
@@ -232,7 +264,7 @@ internal fun ticketVisualLatestNotDetectedJournalHasBoundProof(
   journal.sliderLeftBasisPoints == -1 && journal.sliderTopBasisPoints == -1 &&
   journal.sliderRightBasisPoints == -1 && journal.sliderBottomBasisPoints == -1
 
-private fun TicketVisualActionJournalState.retainedSliderRegionOrNull(): TicketSliderRegionV3? {
+internal fun TicketVisualActionJournalState.retainedSliderRegionOrNull(): TicketSliderRegionV3? {
   if (!terminalOk || terminalView != TicketVisualActionView.LATEST_UNACTIVATED.wireName ||
     target !in setOf(
       TicketVisualActionTarget.PROVE_CURRENT.wireName,
@@ -253,6 +285,54 @@ private fun TicketVisualActionJournalState.retainedSliderRegionOrNull(): TicketS
     topBasisPoints = sliderTopBasisPoints,
     rightBasisPoints = sliderRightBasisPoints,
     bottomBasisPoints = sliderBottomBasisPoints
+  )
+}
+
+internal fun ticketActionFinalizationEnvelope(
+  journal: TicketVisualActionJournalState
+): TicketActionFinalizationEnvelope? {
+  if (!journal.hasRetainedTerminal || journal.commandId.isBlank() ||
+    journal.commandRevision.isBlank() || journal.completedAt.isBlank()
+  ) return null
+  val view = TicketVisualActionView.entries.firstOrNull {
+    it.wireName == journal.terminalView
+  } ?: TicketVisualActionView.UNKNOWN
+  val activatesTicket = journal.target == TicketVisualActionTarget.REGISTER_CURRENT.wireName ||
+    journal.target == TicketVisualActionTarget.OPEN_LATEST_AND_REGISTER.wireName
+  return TicketActionFinalizationEnvelope(
+    commandId = journal.commandId,
+    commandRevision = journal.commandRevision,
+    flow = journal.flow,
+    refreshActivationAttemptId = journal.refreshActivationAttemptId,
+    refreshActivationRevision = journal.refreshActivationRevision,
+    action = TicketVisualActionSnapshot(
+      actionId = journal.actionId,
+      target = journal.target,
+      status = if (activatesTicket && !journal.terminalOk) {
+        "needs_attention"
+      } else {
+        journal.terminalStatus
+      },
+      phase = journal.terminalPhase.ifBlank {
+        when {
+          activatesTicket && journal.terminalOk -> "activation_proven"
+          activatesTicket -> "outcome_unknown"
+          journal.terminalOk -> "complete"
+          else -> journal.terminalStatus
+        }
+      },
+      currentView = view,
+      streamEpoch = journal.streamEpoch,
+      frameSequence = journal.frameSequence,
+      reason = journal.terminalReason,
+      completedAt = journal.completedAt,
+      interactionRevision = journal.interactionRevision,
+      activationRevision = journal.activationRevision.takeIf { journal.terminalOk }.orEmpty(),
+      activationAttemptId = journal.activationAttemptId,
+      sliderRegion = journal.retainedSliderRegionOrNull(),
+      terminal = true,
+      ok = journal.terminalOk
+    )
   )
 }
 
@@ -340,18 +420,11 @@ internal fun parseTicketVisualActionRequest(payload: JsonObject): TicketVisualAc
   val expectedRevision = payload.string("expectedInteractionRevision").trim()
   val policyRevision = payload.string("policyRevision").trim()
   val switchExpiresAt = payload.string("switchExpiresAt").trim()
+  val flow = payload.string("flow").trim()
+  val refreshActivationAttemptId = payload.string("activationAttemptId").trim()
+  val refreshActivationRevision = payload.string("activationRevision").trim()
   if (actionId.isBlank() || actionId.length > 128) return null
-  if (target.activatesTicket && !ticketVisualActivationAttemptMatchesPayload(
-      actionId = actionId,
-      target = target,
-      attemptId = attemptId,
-      retryOrdinal = payload["retryOrdinal"]?.jsonPrimitive?.intOrNull ?: 0,
-      parentActionId = payload.string("parentActionId").trim(),
-      rootActionId = payload.string("rootActionId").trim(),
-      retryProofStreamEpoch = payload.string("retryProofStreamEpoch").trim(),
-      retryProofFrameSequence = payload.string("retryProofFrameSequence").trim()
-    )
-  ) return null
+  if (target.activatesTicket && attemptId != actionId) return null
   if (target == TicketVisualActionTarget.REGISTER_CURRENT && expectedRevision.isBlank()) return null
   val switchesView = target in setOf(
     TicketVisualActionTarget.SHOW_RECENT_ACTIVATED,
@@ -360,6 +433,14 @@ internal fun parseTicketVisualActionRequest(payload: JsonObject): TicketVisualAc
   if (switchesView && (policyRevision.isBlank() || switchExpiresAt.isBlank())) return null
   if (policyRevision.length > 128 || switchExpiresAt.length > 64) return null
   if (switchExpiresAt.isNotBlank() && runCatching { Instant.parse(switchExpiresAt) }.isFailure) return null
+  if (flow.length > 64 || refreshActivationAttemptId.length > 128 ||
+    refreshActivationRevision.length > 128
+  ) return null
+  if (flow == "activation_expiry_reset" && (
+      target != TicketVisualActionTarget.OPEN_LATEST_UNACTIVATED ||
+        refreshActivationAttemptId.isBlank() || refreshActivationRevision.isBlank()
+    )
+  ) return null
   return TicketVisualActionRequest(
     actionId = actionId,
     target = target,
@@ -369,36 +450,11 @@ internal fun parseTicketVisualActionRequest(payload: JsonObject): TicketVisualAc
     expectedInteractionRevision = expectedRevision.take(128),
     scheduleId = payload.string("scheduleId").take(128),
     policyRevision = policyRevision,
-    switchExpiresAt = switchExpiresAt
+    switchExpiresAt = switchExpiresAt,
+    flow = flow,
+    refreshActivationAttemptId = refreshActivationAttemptId,
+    refreshActivationRevision = refreshActivationRevision
   )
-}
-
-/**
- * The ordinary activation identity remains exact. The only exception is the deterministic
- * Spacetime child admitted after a completed stroke freshly proved no visual transition. The
- * child keeps the original admitted attempt but must carry its exact parent/root identity and a
- * positive parent proof watermark; it receives no general prefix or arbitrary retry authority.
- */
-internal fun ticketVisualActivationAttemptMatchesPayload(
-  actionId: String,
-  target: TicketVisualActionTarget,
-  attemptId: String,
-  retryOrdinal: Int,
-  parentActionId: String,
-  rootActionId: String,
-  retryProofStreamEpoch: String,
-  retryProofFrameSequence: String
-): Boolean {
-  if (attemptId == actionId) return true
-  fun positiveOrdinal(value: String): Boolean =
-    value.isNotBlank() && value.all(Char::isDigit) && value.any { it != '0' }
-  return target == TicketVisualActionTarget.REGISTER_CURRENT &&
-    retryOrdinal == 1 &&
-    parentActionId == attemptId &&
-    rootActionId == attemptId &&
-    actionId == "$parentActionId-retry-1" &&
-    positiveOrdinal(retryProofStreamEpoch) &&
-    positiveOrdinal(retryProofFrameSequence)
 }
 
 private fun JsonObject.string(key: String): String =
@@ -728,7 +784,9 @@ internal fun ticketRegistrationProofPreservingExactIdentity(
   } ?: return next
   return next.copy(
     ticketAnchor = next.ticketAnchor.ifBlank { exactPrior.ticketAnchor },
-    detailAnchor = next.detailAnchor.ifBlank { exactPrior.detailAnchor }
+    detailAnchor = next.detailAnchor.ifBlank { exactPrior.detailAnchor },
+    bottomTab = next.bottomTab.takeUnless { it == TicketViviBottomTab.NONE }
+      ?: exactPrior.bottomTab
   )
 }
 
@@ -769,6 +827,8 @@ internal fun ticketRegistrationProofForCurrentVisualAction(
       observation.sliderBounds != null &&
       it.status == "unactivated_ready" &&
       it.ticketAnchor.isNotBlank() &&
+      it.bottomTab != TicketViviBottomTab.NONE &&
+      it.bottomTab == observation.bottomTab &&
       it.streamEpoch > 0L &&
       it.frameSequence > 0L &&
       it.streamEpoch == currentStreamEpoch &&
