@@ -16,8 +16,6 @@ internal data class TicketRegistrationProof(
   val ticketAnchor: String = "",
   /** Phone-private detail-view identity used to reject a stale proof after navigation. */
   val detailAnchor: String = "",
-  /** Selected lower ViVi tab proved only from the yellow bottom-navigation glyph. */
-  val bottomTab: TicketViviBottomTab = TicketViviBottomTab.NONE,
   val activationRevision: String = "",
   val activationAt: String = "",
   val activationAttemptId: String = "",

@@ -2168,13 +2168,7 @@ class TicketStreamService : Service() {
       val cleanupCheckpointRecoveryProof =
         request.target == TicketVisualActionTarget.PROVE_CURRENT &&
           controlCodeSignatureCleanupRequired
-      val priorJob = ticketActionV3Job?.takeIf { it.isActive }
-      val priorWasReadOnlyProof = priorJob != null &&
-        ticketActionV3Snapshot.target == TicketVisualActionTarget.PROVE_CURRENT.wireName &&
-        !ticketActionV3CleanupCheckpointRecoveryActive
-      val explicitActionSupersedesProof = priorWasReadOnlyProof &&
-        request.target != TicketVisualActionTarget.PROVE_CURRENT
-      if (priorJob != null && !explicitActionSupersedesProof) {
+      if (ticketActionV3Job?.isActive == true) {
         val busy = TicketVisualActionSnapshot(
           actionId = request.actionId,
           target = request.target.wireName,
@@ -2206,10 +2200,6 @@ class TicketStreamService : Service() {
         reason = "ticket_action_v3_admitted"
       )
       ticketActionV3Job = serviceScope.launch {
-        if (explicitActionSupersedesProof) {
-          priorJob?.cancel()
-          priorJob?.join()
-        }
         val terminal = runCatching {
           if (request.target == TicketVisualActionTarget.PROVE_CURRENT &&
             !cleanupCheckpointRecoveryProof
@@ -3097,9 +3087,7 @@ class TicketStreamService : Service() {
       val registrationProofGate = ticketRegistrationProofForCurrentVisualAction(
         proof = currentTicketRegistrationProof,
         request = request,
-        observation = observation,
-        currentStreamEpoch = streamEpoch,
-        currentFrameSequence = frameSequence
+        observation = observation
       )
       registrationProofGate.proof ?: return ticketVisualActionTerminal(
         request,
@@ -3176,7 +3164,6 @@ class TicketStreamService : Service() {
           provedAtUptimeMillis = SystemClock.elapsedRealtime(),
           ticketAnchor = observation.currentAnchor,
           detailAnchor = selectedDetailAnchor,
-          bottomTab = observation.bottomTab,
           sliderLeft = deviceBounds.left,
           sliderTop = deviceBounds.top,
           sliderRight = deviceBounds.right,
@@ -3296,7 +3283,6 @@ class TicketStreamService : Service() {
       provedAtUptimeMillis = SystemClock.elapsedRealtime(),
       ticketAnchor = observation.currentAnchor,
       detailAnchor = observation.currentAnchor,
-      bottomTab = observation.bottomTab,
       sliderLeft = deviceBounds.left,
       sliderTop = deviceBounds.top,
       sliderRight = deviceBounds.right,
@@ -3323,9 +3309,7 @@ class TicketStreamService : Service() {
       val registrationProofGate = ticketRegistrationProofForCurrentVisualAction(
         proof = currentTicketRegistrationProof,
         request = request,
-        observation = observation,
-        currentStreamEpoch = streamEpoch,
-        currentFrameSequence = frameSequence
+        observation = observation
       )
       registrationProofGate.proof?.takeIf { it == boundRegistrationProof }
         ?: return ticketVisualActionTerminal(
@@ -3345,13 +3329,8 @@ class TicketStreamService : Service() {
     val provenDetailAnchor = exactRegistrationProof?.detailAnchor.orEmpty()
       .ifBlank { preparedRegistrationProof?.detailAnchor.orEmpty() }
       .ifBlank { observation.currentAnchor }
-    val provenBottomTab = exactRegistrationProof?.bottomTab
-      ?.takeUnless { it == TicketViviBottomTab.NONE }
-      ?: preparedRegistrationProof?.bottomTab
-      ?.takeUnless { it == TicketViviBottomTab.NONE }
-      ?: observation.bottomTab
     val revision = exactRegistrationProof?.interactionRevision ?: command.revision
-    if (provenDetailAnchor.isBlank() || provenBottomTab == TicketViviBottomTab.NONE) {
+    if (provenDetailAnchor.isBlank()) {
       return ticketVisualActionTerminal(
         request,
         false,
@@ -3406,7 +3385,6 @@ class TicketStreamService : Service() {
       val preparation = prepareExactTicketActivationDispatch(
         request = request,
         expectedDetailAnchor = provenDetailAnchor,
-        expectedBottomTab = provenBottomTab,
         generation = generation,
         panelLease = panelLease,
         resumeVivi = true
@@ -3539,8 +3517,7 @@ class TicketStreamService : Service() {
         provenObservation.currentAnchor
       )
       val activated = activationObservation?.takeIf {
-        resultGenerationCurrent && it.state == TicketVisualPhoneState.ACTIVATED_DETAIL &&
-          it.bottomTab == provenBottomTab
+        resultGenerationCurrent && it.state == TicketVisualPhoneState.ACTIVATED_DETAIL
       }
       if (activated != null) {
         val activationRevision = ticketActivationRevision(command.id, revision, request.attemptId)
@@ -3561,8 +3538,7 @@ class TicketStreamService : Service() {
       }
       val exactNoTransition = resultGenerationCurrent &&
         postGestureObservation?.state == TicketVisualPhoneState.UNACTIVATED_DETAIL &&
-        postGestureObservation.currentAnchor == provenDetailAnchor &&
-        postGestureObservation.bottomTab == provenBottomTab
+        postGestureObservation.currentAnchor == provenDetailAnchor
       if (!exactNoTransition) {
         ticketActivationCheckpointStore.recordNeedsAttention(dispatching)
         return ticketVisualActionTerminal(
@@ -3589,7 +3565,6 @@ class TicketStreamService : Service() {
   private suspend fun prepareExactTicketActivationDispatch(
     request: TicketVisualActionRequest,
     expectedDetailAnchor: String,
-    expectedBottomTab: TicketViviBottomTab,
     generation: Long,
     panelLease: TicketActionPanelDarkLease,
     resumeVivi: Boolean
@@ -3621,9 +3596,7 @@ class TicketStreamService : Service() {
       currentOnly = true
     ) ?: return TicketActivationPreparationResult(reason = "ticket_action_visual_unproved")
     if (freshObservation.state != TicketVisualPhoneState.UNACTIVATED_DETAIL ||
-      freshObservation.currentAnchor != expectedDetailAnchor ||
-      expectedBottomTab == TicketViviBottomTab.NONE ||
-      freshObservation.bottomTab != expectedBottomTab
+      freshObservation.currentAnchor != expectedDetailAnchor
     ) {
       return TicketActivationPreparationResult(reason = "ticket_action_detail_identity_conflict")
     }

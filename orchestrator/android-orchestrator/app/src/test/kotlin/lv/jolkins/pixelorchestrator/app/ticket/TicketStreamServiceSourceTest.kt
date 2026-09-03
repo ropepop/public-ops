@@ -89,6 +89,12 @@ class TicketStreamServiceSourceTest {
     )
     assertTrue(cycle.contains("client.finalizeTicketActionV3(config, envelope)"))
     assertTrue(cycle.contains("service.completeTicketVisualActionFinalization(envelope)"))
+    assertEquals(
+      1,
+      Regex("client\\.finalizeTicketActionV3\\(config, envelope\\)")
+        .findAll(spacetimeWorker)
+        .count()
+    )
     assertFalse(cycle.contains("retryTicketActionV3AfterNoTransition"))
     assertFalse(spacetimeWorker.contains("ticketremote_retry_ticket_action_v3_after_no_transition"))
   }
@@ -144,9 +150,11 @@ class TicketStreamServiceSourceTest {
     assertFalse(action.contains("controlCodePhoneMutationLane"))
     assertFalse(action.contains("launchViviForWake"))
     assertFalse(action.contains("tapTicketVisualProbeBounds"))
-    assertTrue(dispatch.contains("explicitActionSupersedesProof"))
-    assertTrue(dispatch.contains("priorJob?.cancel()"))
-    assertTrue(dispatch.contains("priorJob?.join()"))
+    assertTrue(dispatch.contains("if (ticketActionV3Job?.isActive == true)"))
+    assertTrue(dispatch.contains("ticket_action_v3_phone_lane_busy"))
+    assertFalse(dispatch.contains("explicitActionSupersedesProof"))
+    assertFalse(dispatch.contains("priorJob?.cancel()"))
+    assertFalse(dispatch.contains("priorJob?.join()"))
     assertTrue(proof.contains("TicketVisualPhoneState.UNACTIVATED_DETAIL"))
     assertTrue(proof.contains("ticket_action_current_unactivated_proved"))
     assertTrue(proof.contains("interactionRevision = command.revision"))
@@ -180,7 +188,7 @@ class TicketStreamServiceSourceTest {
 
     assertTrue(dispatch.contains("cleanupCheckpointRecoveryProof"))
     assertTrue(dispatch.contains("controlCodeSignatureCleanupRequired"))
-    assertTrue(dispatch.contains("!ticketActionV3CleanupCheckpointRecoveryActive"))
+    assertTrue(dispatch.contains("if (ticketActionV3Job?.isActive == true)"))
     assertTrue(dispatch.contains("cleanupCheckpointRecoveryProof\n      ) {\n        ticketActionV3MutationGeneration += 1L"))
     assertTrue(dispatch.contains("controlCodePhoneMutationLane.withOwnership"))
     assertTrue(dispatch.contains("readOnlyCleanupCheckpointRecovery = cleanupCheckpointRecoveryProof"))
@@ -605,6 +613,8 @@ class TicketStreamServiceSourceTest {
     assertTrue(activation.contains("ticket_action_gesture_completed_no_transition"))
     assertTrue(activation.contains("ticket_action_post_gesture_visual_unproved"))
     assertTrue(activation.contains("val provenDetailAnchor"))
+    assertFalse(activation.contains("provenBottomTab"))
+    assertFalse(preparation.contains("bottomTab"))
     assertTrue(activation.contains("ticketActivationCheckpointStore.recordNoTransitionProven(dispatching)"))
     assertTrue(activation.contains("ticket_action_no_transition_checkpoint_unproved"))
   }
@@ -1653,6 +1663,8 @@ class TicketStreamServiceSourceTest {
     assertTrue(boundedOperation.contains("runInterruptible"))
     assertTrue(clientPost.contains("boundedTicketHttpOperation(config.httpTimeoutMillis)"))
     assertTrue(logPost.contains("boundedTicketHttpOperation(httpTimeoutMillis)"))
+    assertTrue(clientPost.contains("CharArray(MAX_TICKET_SPACETIME_ERROR_RESPONSE_CHARS)"))
+    assertEquals(1, Regex("readText\\(\\)").findAll(clientPost).count())
     assertTrue(spacetimeWorker.contains("setFixedLengthStreamingMode(bodyBytes.size)"))
     assertTrue(spacetimeWorker.contains("finally {\n      connection.disconnect()"))
   }

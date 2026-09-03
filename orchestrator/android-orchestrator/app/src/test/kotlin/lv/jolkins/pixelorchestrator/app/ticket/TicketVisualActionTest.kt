@@ -437,6 +437,17 @@ class TicketVisualActionTest {
         second.copy(bottomTab = TicketViviBottomTab.MENU)
       )
     )
+    val detail = first.copy(
+      state = TicketVisualPhoneState.UNACTIVATED_DETAIL,
+      currentAnchor = "detail-a",
+      sliderBounds = TicketVisualProbeBounds(10, 20, 180, 42)
+    )
+    assertTrue(
+      ticketVisualObservationsAgree(
+        detail,
+        detail.copy(bottomTab = TicketViviBottomTab.MENU)
+      )
+    )
   }
 
   @Test
@@ -764,8 +775,7 @@ class TicketVisualActionTest {
       phoneDisplayHeight = 2400,
       provedAtUptimeMillis = 1_000,
       ticketAnchor = "card-a",
-      detailAnchor = "detail-a",
-      bottomTab = TicketViviBottomTab.TICKETS
+      detailAnchor = "detail-a"
       // Prior geometry is intentionally absent. The fresh observation owns gesture geometry.
     )
     val currentDetail = TicketVisualActionObservation(
@@ -779,9 +789,7 @@ class TicketVisualActionTest {
     val admitted = ticketRegistrationProofForCurrentVisualAction(
       proof,
       request,
-      currentDetail,
-      currentStreamEpoch = 7,
-      currentFrameSequence = 12
+      currentDetail
     )
     assertEquals(proof, admitted.proof)
     assertNull(admitted.failureReason)
@@ -790,9 +798,7 @@ class TicketVisualActionTest {
     val admittedScheduledProof = ticketRegistrationProofForCurrentVisualAction(
       scheduledProof,
       request,
-      currentDetail,
-      currentStreamEpoch = 7,
-      currentFrameSequence = 12
+      currentDetail
     )
     assertEquals(proof, admittedScheduledProof.proof)
     assertNull(admittedScheduledProof.failureReason)
@@ -814,9 +820,7 @@ class TicketVisualActionTest {
       val rejected = ticketRegistrationProofForCurrentVisualAction(
         proof.copy(interactionRevision = rejectedRevision),
         request,
-        currentDetail,
-        currentStreamEpoch = 7,
-        currentFrameSequence = 12
+        currentDetail
       )
       assertNull(rejectedRevision, rejected.proof)
       assertEquals(
@@ -829,9 +833,7 @@ class TicketVisualActionTest {
     val changedIdentity = ticketRegistrationProofForCurrentVisualAction(
       proof,
       request,
-      currentDetail.copy(currentAnchor = "different-detail"),
-      7,
-      12
+      currentDetail.copy(currentAnchor = "different-detail")
     )
     assertNull(changedIdentity.proof)
     assertEquals("ticket_action_detail_identity_conflict", changedIdentity.failureReason)
@@ -839,9 +841,7 @@ class TicketVisualActionTest {
     val blankIdentity = ticketRegistrationProofForCurrentVisualAction(
       proof,
       request,
-      currentDetail.copy(currentAnchor = ""),
-      7,
-      12
+      currentDetail.copy(currentAnchor = "")
     )
     assertNull(blankIdentity.proof)
     assertEquals("ticket_action_detail_identity_conflict", blankIdentity.failureReason)
@@ -852,16 +852,24 @@ class TicketVisualActionTest {
     assertEquals(idleIdentityProof, ticketRegistrationProofForCurrentVisualAction(
       idleIdentityProof,
       request,
-      currentDetail,
-      7,
-      12
+      currentDetail
+    ).proof)
+    // Ticket detail is a full-screen overlay with no bottom navigation. A guessed yellow region
+    // must not decide whether the exact browser-authorized ticket can reach the preparation fence.
+    assertEquals(proof, ticketRegistrationProofForCurrentVisualAction(
+      proof,
+      request,
+      currentDetail.copy(bottomTab = TicketViviBottomTab.NONE)
+    ).proof)
+    assertEquals(proof, ticketRegistrationProofForCurrentVisualAction(
+      proof,
+      request,
+      currentDetail.copy(bottomTab = TicketViviBottomTab.HOME)
     ).proof)
     val invalidWatermark = ticketRegistrationProofForCurrentVisualAction(
       proof.copy(streamEpoch = 0, frameSequence = 0),
       request,
-      currentDetail,
-      7,
-      12
+      currentDetail
     )
     assertNull(invalidWatermark.proof)
     assertEquals("ticket_action_interaction_revision_unproved", invalidWatermark.failureReason)

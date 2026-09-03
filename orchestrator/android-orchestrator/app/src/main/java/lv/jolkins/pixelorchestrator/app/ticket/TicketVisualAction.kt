@@ -618,14 +618,18 @@ internal fun ticketVisualObservationsAgree(
   geometryTolerance: Int = 3
 ): Boolean {
   if (first.state != second.state) return false
-  if (first.bottomTab != second.bottomTab) return false
+  val detailOverlay = first.state == TicketVisualPhoneState.UNACTIVATED_DETAIL ||
+    first.state == TicketVisualPhoneState.ACTIVATED_DETAIL
+  if (!detailOverlay && first.bottomTab != second.bottomTab) return false
   val anchorsAgree = first.currentAnchor == second.currentAnchor
   if (!anchorsAgree) return false
   if (!boundsAgree(first.sliderBounds, second.sliderBounds, geometryTolerance) ||
     !boundsAgree(first.controlCodeBounds, second.controlCodeBounds, geometryTolerance) ||
     !boundsAgree(first.backBounds, second.backBounds, geometryTolerance) ||
-    !boundsAgree(first.ticketsTabBounds, second.ticketsTabBounds, geometryTolerance) ||
-    !boundsAgree(first.timeTicketsTabBounds, second.timeTicketsTabBounds, geometryTolerance)
+    !detailOverlay && (
+      !boundsAgree(first.ticketsTabBounds, second.ticketsTabBounds, geometryTolerance) ||
+        !boundsAgree(first.timeTicketsTabBounds, second.timeTicketsTabBounds, geometryTolerance)
+      )
   ) return false
   val firstCards = first.cards.sortedWith(compareBy<TicketVisualCardAnchor> { it.anchor }
     .thenBy { it.bounds.top })
@@ -784,9 +788,7 @@ internal fun ticketRegistrationProofPreservingExactIdentity(
   } ?: return next
   return next.copy(
     ticketAnchor = next.ticketAnchor.ifBlank { exactPrior.ticketAnchor },
-    detailAnchor = next.detailAnchor.ifBlank { exactPrior.detailAnchor },
-    bottomTab = next.bottomTab.takeUnless { it == TicketViviBottomTab.NONE }
-      ?: exactPrior.bottomTab
+    detailAnchor = next.detailAnchor.ifBlank { exactPrior.detailAnchor }
   )
 }
 
@@ -807,9 +809,7 @@ internal fun ticketVisualProvenTicketAnchor(
 internal fun ticketRegistrationProofForCurrentVisualAction(
   proof: TicketRegistrationProof?,
   request: TicketVisualActionRequest,
-  observation: TicketVisualActionObservation,
-  currentStreamEpoch: Long,
-  currentFrameSequence: Long
+  observation: TicketVisualActionObservation
 ): TicketRegistrationProofGateResult {
   val genericFailure = TicketRegistrationProofGateResult(
     proof = null,
@@ -827,12 +827,8 @@ internal fun ticketRegistrationProofForCurrentVisualAction(
       observation.sliderBounds != null &&
       it.status == "unactivated_ready" &&
       it.ticketAnchor.isNotBlank() &&
-      it.bottomTab != TicketViviBottomTab.NONE &&
-      it.bottomTab == observation.bottomTab &&
       it.streamEpoch > 0L &&
-      it.frameSequence > 0L &&
-      it.streamEpoch == currentStreamEpoch &&
-      it.frameSequence <= currentFrameSequence
+      it.frameSequence > 0L
   } ?: return genericFailure
   if (!ticketRegistrationProofMatchesVisualDetail(candidate, observation.currentAnchor)) {
     return TicketRegistrationProofGateResult(
