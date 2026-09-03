@@ -1652,9 +1652,12 @@ class TicketStreamService : Service() {
         TicketScreenConfig.VIVI_PACKAGE
       )
     }
+    var logoutReturnTarget: TicketViviReauthReturnTarget? = null
     val signedOutByV3Logout = if (request.logoutInApp &&
       ticketViviLogoutLoginStartObservation(login)
     ) {
+      logoutReturnTarget = ticketViviReauthReturnTarget(login)
+        ?: return reauthSnapshot(request, "failed", "complete", "visual_proof_failed")
       val logoutFailure = performViviInAppLogout(request, login!!, panelLease)
       if (logoutFailure != null) {
         return reauthSnapshot(request, "needs_attention", "complete", logoutFailure)
@@ -1713,7 +1716,7 @@ class TicketStreamService : Service() {
       return reauthSnapshot(request, "needs_attention", "complete", "visual_proof_failed")
     }
     updateViviReauthPhase(request, "running", "verifying_signed_in", "running")
-    return verifyViviReauthResult(request)
+    return verifyViviReauthResult(request, panelLease, logoutReturnTarget)
   }
 
   /**
@@ -1880,8 +1883,15 @@ class TicketStreamService : Service() {
   }
 
   private suspend fun provenSignedInViviReauthSnapshot(
-    request: TicketViviReauthRequest
+    request: TicketViviReauthRequest,
+    requiredReturnTarget: TicketViviReauthReturnTarget? = null,
+    terminalObservation: TicketVisualActionObservation? = null
   ): TicketViviReauthSnapshot {
+    if (requiredReturnTarget != null &&
+      !ticketViviReauthRestoredTarget(requiredReturnTarget, terminalObservation)
+    ) {
+      return reauthSnapshot(request, "needs_attention", "complete", "visual_proof_failed")
+    }
     val watermark = awaitTicketVisualActionFrameWatermark("vivi_reauth_signed_in_proof")
       ?: return reauthSnapshot(
         request,
@@ -1902,7 +1912,9 @@ class TicketStreamService : Service() {
   }
 
   private suspend fun verifyViviReauthResult(
-    request: TicketViviReauthRequest
+    request: TicketViviReauthRequest,
+    panelLease: TicketActionPanelDarkLease,
+    requiredReturnTarget: TicketViviReauthReturnTarget?
   ): TicketViviReauthSnapshot {
     val deadline = SystemClock.elapsedRealtime() + VIVI_REAUTH_VERIFY_TIMEOUT_MILLIS
     var lastState = TicketVisualPhoneState.UNKNOWN
@@ -1916,7 +1928,24 @@ class TicketStreamService : Service() {
       )
       if (observed != null) lastState = observed.state
       if (ticketViviReauthPostSubmitSignedInObservation(observed)) {
-        return provenSignedInViviReauthSnapshot(request)
+        if (requiredReturnTarget == null) return provenSignedInViviReauthSnapshot(request)
+        val signedInObservation = observed ?: continue
+        if (ticketViviReauthRestoredTarget(requiredReturnTarget, signedInObservation) ||
+          ticketViviReauthRestoreTarget(requiredReturnTarget, signedInObservation) != null
+        ) {
+          val terminalObservation = restoreViviTicketAfterReauth(
+            request,
+            requiredReturnTarget,
+            signedInObservation,
+            panelLease
+          )
+            ?: return reauthSnapshot(request, "needs_attention", "complete", "visual_proof_failed")
+          return provenSignedInViviReauthSnapshot(
+            request,
+            requiredReturnTarget,
+            terminalObservation
+          )
+        }
       }
       when (PhoneAutomationServiceBridge.classifyViviAuthSurface(TicketScreenConfig.VIVI_PACKAGE)) {
         PhoneAutomationViviAuthSurface.ADDITIONAL_VERIFICATION ->
@@ -1938,6 +1967,73 @@ class TicketStreamService : Service() {
     } else {
       reauthAttentionOrFailure(request, "visual_proof_failed")
     }
+  }
+
+  /**
+   * A normal account switch must return the shared viewer to a real ticket before succeeding.
+   * Every transition is visually typed, journaled, and fenced by the existing re-auth lease. A
+   * dispatched transition is observed once and is never replayed after an ambiguous result.
+   */
+  private suspend fun restoreViviTicketAfterReauth(
+    request: TicketViviReauthRequest,
+    returnTarget: TicketViviReauthReturnTarget,
+    initialObservation: TicketVisualActionObservation,
+    panelLease: TicketActionPanelDarkLease
+  ): TicketVisualActionObservation? {
+    var observation = initialObservation
+    val dispatchedKinds = mutableSetOf<TicketViviReauthRestoreTargetKind>()
+    repeat(VIVI_REAUTH_TICKET_RESTORE_MAX_MUTATIONS) { mutationIndex ->
+      if (ticketViviReauthRestoredTarget(returnTarget, observation)) return observation
+      val target = ticketViviReauthRestoreTarget(returnTarget, observation) ?: return null
+      if (!dispatchedKinds.add(target.kind) ||
+        !persistViviReauthPhase(request, target.kind.journalPhase) ||
+        !panelLease.beforeMutationAllowed()
+      ) return null
+      panelLease.markMutationMayHaveDispatched()
+      // A failed shell result can still follow a dispatched tap. Observe and reconcile the exact
+      // successor either way; never repeat this target kind.
+      tapTicketVisualProbeBounds(
+        target.bounds,
+        "vivi_reauth_ticket_restore_${target.kind.name.lowercase()}"
+      )
+      observation = awaitViviReauthRestoreTransition(
+        returnTarget = returnTarget,
+        dispatchedKind = target.kind,
+        before = observation,
+        reason = "vivi_reauth_ticket_restore_${mutationIndex + 1}"
+      ) ?: return null
+    }
+    return observation.takeIf { ticketViviReauthRestoredTarget(returnTarget, it) }
+  }
+
+  private suspend fun awaitViviReauthRestoreTransition(
+    returnTarget: TicketViviReauthReturnTarget,
+    dispatchedKind: TicketViviReauthRestoreTargetKind,
+    before: TicketVisualActionObservation,
+    reason: String
+  ): TicketVisualActionObservation? {
+    val deadline = SystemClock.elapsedRealtime() + VIVI_REAUTH_LOGIN_PROOF_TIMEOUT_MILLIS
+    while (SystemClock.elapsedRealtime() < deadline) {
+      rootHardwareH264CaptureEngine.requestImmediateRefresh(reason)
+      val remaining = (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(1L)
+      val observed = awaitStableTicketVisualActionObservation(
+        reason = reason,
+        timeoutMillis = minOf(VIVI_REAUTH_VERIFY_SLICE_MILLIS, remaining),
+        allowUnknown = true
+      )
+      when (ticketViviReauthRestoreTransitionStatus(
+        returnTarget,
+        dispatchedKind,
+        before,
+        observed
+      )) {
+        TicketViviReauthRestoreTransitionStatus.PROVED -> return observed
+        TicketViviReauthRestoreTransitionStatus.REJECTED -> return null
+        TicketViviReauthRestoreTransitionStatus.WAITING ->
+          delay(VIVI_REAUTH_VERIFY_POLL_MILLIS)
+      }
+    }
+    return null
   }
 
   private suspend fun reauthAttentionOrFailure(
@@ -15364,6 +15460,7 @@ class TicketStreamService : Service() {
     private const val VIVI_REAUTH_VERIFY_SLICE_MILLIS = 2_500L
     private const val VIVI_REAUTH_VERIFY_POLL_MILLIS = 200L
     private const val VIVI_REAUTH_LOGOUT_POLL_MILLIS = 80L
+    private const val VIVI_REAUTH_TICKET_RESTORE_MAX_MUTATIONS = 3
     private const val CONTROL_CODE_POPUP_READY_CACHE_MILLIS = 2_000L
     private const val CONTROL_CODE_FAST_ROOT_DUMP_TIMEOUT_MILLIS = 8_000L
     private const val CONTROL_CODE_RAW_TICKET_ROOT_CONFIRM_TIMEOUT_MILLIS = 8_000L

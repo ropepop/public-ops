@@ -140,7 +140,10 @@ class TicketViviReauthTest {
       "email_dispatching",
       "password_dispatching",
       "submit_dispatching",
-      "verifying_signed_in"
+      "verifying_signed_in",
+      "ticket_restore_tickets_tab_dispatching",
+      "ticket_restore_time_tab_dispatching",
+      "ticket_restore_detail_dispatching"
     ).forEach { phase -> assertTrue(phase, TicketViviReauthJournal(phase = phase).mutationMayHaveDispatched) }
   }
 
@@ -174,9 +177,9 @@ class TicketViviReauthTest {
   }
 
   @Test
-  fun inAppLogoutNeedsEitherOneProvedLowerTabOrAnExactDetailClose() {
+  fun inAppLogoutStartsOnlyFromAnExactRestorableDetail() {
     TicketViviBottomTab.entries.filterNot { it == TicketViviBottomTab.NONE }.forEach { tab ->
-      assertTrue(
+      assertFalse(
         tab.wireName,
         ticketViviLogoutLoginStartObservation(
           TicketVisualActionObservation(
@@ -187,30 +190,21 @@ class TicketViviReauthTest {
         )
       )
     }
-    listOf(
-      TicketVisualPhoneState.ACTIVATED_DETAIL,
-      TicketVisualPhoneState.UNACTIVATED_DETAIL
-    ).forEach { state ->
-      assertTrue(
-        state.wireName,
-        ticketViviLogoutLoginStartObservation(
-          TicketVisualActionObservation(
-            probeId = 1,
-            state = state,
-            backBounds = TicketVisualProbeBounds(170, 8, 187, 26)
-          )
-        )
-      )
-      assertFalse(
-        ticketViviLogoutLoginStartObservation(
-          TicketVisualActionObservation(
-            probeId = 1,
-            state = state,
-            bottomTab = TicketViviBottomTab.PROFILE
-          )
-        )
-      )
-    }
+    val back = TicketVisualProbeBounds(170, 8, 187, 26)
+    val slider = TicketVisualProbeBounds(20, 220, 170, 238)
+    assertTrue(ticketViviLogoutLoginStartObservation(TicketVisualActionObservation(
+      probeId = 1,
+      state = TicketVisualPhoneState.ACTIVATED_DETAIL,
+      currentAnchor = "d_1111111111111111aaaaaaaaaaaa",
+      backBounds = back
+    )))
+    assertTrue(ticketViviLogoutLoginStartObservation(TicketVisualActionObservation(
+      probeId = 2,
+      state = TicketVisualPhoneState.UNACTIVATED_DETAIL,
+      currentAnchor = "d_2222222222222222bbbbbbbbbbbb",
+      sliderBounds = slider,
+      backBounds = back
+    )))
     listOf(
       TicketVisualPhoneState.LOGIN_REQUIRED,
       TicketVisualPhoneState.BLOCKED
@@ -290,6 +284,305 @@ class TicketViviReauthTest {
   }
 
   @Test
+  fun normalLogoutTerminalReadinessRequiresAnExactTicketDetail() {
+    val back = TicketVisualProbeBounds(170, 8, 187, 26)
+    val slider = TicketVisualProbeBounds(20, 220, 170, 238)
+    val activated = TicketVisualActionObservation(
+      probeId = 1,
+      state = TicketVisualPhoneState.ACTIVATED_DETAIL,
+      currentAnchor = "d_1111111111111111aaaaaaaaaaaa",
+      backBounds = back
+    )
+    val unactivated = TicketVisualActionObservation(
+      probeId = 2,
+      state = TicketVisualPhoneState.UNACTIVATED_DETAIL,
+      currentAnchor = "d_2222222222222222bbbbbbbbbbbb",
+      sliderBounds = slider,
+      backBounds = back
+    )
+    assertTrue(ticketViviReauthTerminalReadyObservation(activated))
+    assertTrue(ticketViviReauthTerminalReadyObservation(unactivated))
+    assertFalse(ticketViviReauthTerminalReadyObservation(activated.copy(currentAnchor = "")))
+    assertFalse(ticketViviReauthTerminalReadyObservation(activated.copy(currentAnchor = "card_anchor")))
+    assertFalse(ticketViviReauthTerminalReadyObservation(activated.copy(currentAnchor = "d_zzzzzzzzzzzzzzzzzzzzzzzzzzzz")))
+    assertFalse(ticketViviReauthTerminalReadyObservation(activated.copy(backBounds = null)))
+    assertFalse(ticketViviReauthTerminalReadyObservation(activated.copy(sliderBounds = slider)))
+    assertFalse(ticketViviReauthTerminalReadyObservation(unactivated.copy(sliderBounds = null)))
+    listOf(
+      TicketVisualPhoneState.TICKET_LIST,
+      TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY,
+      TicketVisualPhoneState.TICKETS_TIME_EMPTY,
+      TicketVisualPhoneState.VIVI_HOME,
+      TicketVisualPhoneState.VIVI_PROFILE,
+      TicketVisualPhoneState.VIVI_OTHER_TAB,
+      TicketVisualPhoneState.LOGIN_REQUIRED,
+      TicketVisualPhoneState.BLOCKED,
+      TicketVisualPhoneState.UNKNOWN
+    ).forEach { state ->
+      assertFalse(
+        state.wireName,
+        ticketViviReauthTerminalReadyObservation(
+          TicketVisualActionObservation(
+            3,
+            state,
+            currentAnchor = "d_3333333333333333cccccccccccc",
+            backBounds = back
+          )
+        )
+      )
+    }
+    assertFalse(ticketViviReauthTerminalReadyObservation(null))
+  }
+
+  @Test
+  fun normalLogoutReturnTargetRequiresAndRestoresTheExactOriginalDetail() {
+    val initial = TicketVisualActionObservation(
+      probeId = 1,
+      state = TicketVisualPhoneState.UNACTIVATED_DETAIL,
+      currentAnchor = "d_1111111111111111aaaaaaaaaaaa",
+      sliderBounds = TicketVisualProbeBounds(20, 220, 170, 238),
+      backBounds = TicketVisualProbeBounds(170, 8, 187, 26)
+    )
+    val target = ticketViviReauthReturnTarget(initial)
+    assertEquals(TicketVisualPhoneState.UNACTIVATED_DETAIL, target?.state)
+    assertEquals("d_1111111111111111aaaaaaaaaaaa", target?.detailAnchor)
+    assertTrue(ticketViviReauthRestoredTarget(checkNotNull(target), initial.copy(probeId = 2)))
+    assertFalse(
+      ticketViviReauthRestoredTarget(
+        target,
+        initial.copy(probeId = 3, currentAnchor = "d_2222222222222222bbbbbbbbbbbb")
+      )
+    )
+    assertFalse(
+      ticketViviReauthRestoredTarget(
+        target,
+        initial.copy(probeId = 4, state = TicketVisualPhoneState.ACTIVATED_DETAIL, sliderBounds = null)
+      )
+    )
+    assertNull(
+      ticketViviReauthReturnTarget(
+        TicketVisualActionObservation(5, TicketVisualPhoneState.VIVI_HOME)
+      )
+    )
+  }
+
+  @Test
+  fun normalLogoutRestoreUsesOnlyTypedNonActivatingNavigationTargets() {
+    val tickets = TicketVisualProbeBounds(48, 260, 96, 286)
+    val timeTickets = TicketVisualProbeBounds(96, 40, 170, 66)
+    val registration = TicketVisualProbeBounds(20, 190, 170, 216)
+    val activatedDetail = TicketVisualProbeBounds(20, 90, 170, 116)
+    val cardBounds = TicketVisualProbeBounds(10, 70, 182, 224)
+    val unactivatedTarget = TicketViviReauthReturnTarget(
+      TicketVisualPhoneState.UNACTIVATED_DETAIL,
+      "d_1111111111111111aaaaaaaaaaaa"
+    )
+    val activatedTarget = TicketViviReauthReturnTarget(
+      TicketVisualPhoneState.ACTIVATED_DETAIL,
+      "d_2222222222222222bbbbbbbbbbbb"
+    )
+
+    assertEquals(
+      TicketViviReauthRestoreTarget(
+        TicketViviReauthRestoreTargetKind.TICKETS_TAB,
+        tickets
+      ),
+      ticketViviReauthRestoreTarget(
+        unactivatedTarget,
+        TicketVisualActionObservation(
+          1,
+          TicketVisualPhoneState.VIVI_HOME,
+          ticketsTabBounds = tickets,
+          bottomTab = TicketViviBottomTab.HOME
+        )
+      )
+    )
+    assertEquals(
+      TicketViviReauthRestoreTarget(
+        TicketViviReauthRestoreTargetKind.TIME_TICKETS_TAB,
+        timeTickets
+      ),
+      ticketViviReauthRestoreTarget(
+        unactivatedTarget,
+        TicketVisualActionObservation(
+          2,
+          TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY,
+          timeTicketsTabBounds = timeTickets,
+          bottomTab = TicketViviBottomTab.TICKETS
+        )
+      )
+    )
+    val list = TicketVisualActionObservation(
+      probeId = 3,
+      state = TicketVisualPhoneState.TICKET_LIST,
+      cards = listOf(
+        TicketVisualCardAnchor(
+          anchor = "latest_unused",
+          bounds = cardBounds,
+          registrationBounds = registration,
+          latest = true
+        ),
+        TicketVisualCardAnchor(
+          anchor = "used",
+          bounds = cardBounds,
+          activatedDetailBounds = activatedDetail
+        )
+      )
+    )
+    assertEquals(
+      TicketViviReauthRestoreTarget(
+        TicketViviReauthRestoreTargetKind.LATEST_UNACTIVATED_DETAIL,
+        registration
+      ),
+      ticketViviReauthRestoreTarget(unactivatedTarget, list)
+    )
+    assertEquals(
+      TicketViviReauthRestoreTarget(
+        TicketViviReauthRestoreTargetKind.UNIQUE_ACTIVATED_DETAIL,
+        activatedDetail
+      ),
+      ticketViviReauthRestoreTarget(activatedTarget, list)
+    )
+    assertNull(
+      ticketViviReauthRestoreTarget(
+        unactivatedTarget,
+        list.copy(cards = list.cards + list.cards.first().copy(anchor = "duplicate_latest"))
+      )
+    )
+    assertNull(
+      ticketViviReauthRestoreTarget(
+        activatedTarget,
+        list.copy(cards = list.cards + list.cards.last().copy(anchor = "duplicate_activated"))
+      )
+    )
+    assertNull(
+      ticketViviReauthRestoreTarget(
+        unactivatedTarget,
+        TicketVisualActionObservation(4, TicketVisualPhoneState.TICKETS_TIME_EMPTY)
+      )
+    )
+    listOf(
+      TicketVisualPhoneState.VIVI_PROFILE,
+      TicketVisualPhoneState.VIVI_OTHER_TAB,
+      TicketVisualPhoneState.UNKNOWN
+    ).forEach { state ->
+      assertNull(
+        ticketViviReauthRestoreTarget(
+          unactivatedTarget,
+          TicketVisualActionObservation(5, state, bottomTab = TicketViviBottomTab.PROFILE)
+        )
+      )
+    }
+  }
+
+  @Test
+  fun restoreTransitionsNeverReplayAndAcceptOnlyTheExactSuccessor() {
+    val tickets = TicketVisualProbeBounds(48, 260, 96, 286)
+    val timeTickets = TicketVisualProbeBounds(96, 40, 170, 66)
+    val registration = TicketVisualProbeBounds(20, 190, 170, 216)
+    val cardBounds = TicketVisualProbeBounds(10, 70, 182, 224)
+    val target = TicketViviReauthReturnTarget(
+      TicketVisualPhoneState.UNACTIVATED_DETAIL,
+      "d_1111111111111111aaaaaaaaaaaa"
+    )
+    val home = TicketVisualActionObservation(
+      1,
+      TicketVisualPhoneState.VIVI_HOME,
+      ticketsTabBounds = tickets,
+      bottomTab = TicketViviBottomTab.HOME
+    )
+    assertEquals(
+      TicketViviReauthRestoreTransitionStatus.WAITING,
+      ticketViviReauthRestoreTransitionStatus(
+        target,
+        TicketViviReauthRestoreTargetKind.TICKETS_TAB,
+        home,
+        home.copy(probeId = 2)
+      )
+    )
+    assertEquals(
+      TicketViviReauthRestoreTransitionStatus.REJECTED,
+      ticketViviReauthRestoreTransitionStatus(
+        target,
+        TicketViviReauthRestoreTargetKind.TICKETS_TAB,
+        home,
+        TicketVisualActionObservation(3, TicketVisualPhoneState.VIVI_PROFILE)
+      )
+    )
+    val singleUse = TicketVisualActionObservation(
+      4,
+      TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY,
+      timeTicketsTabBounds = timeTickets,
+      bottomTab = TicketViviBottomTab.TICKETS
+    )
+    assertEquals(
+      TicketViviReauthRestoreTransitionStatus.PROVED,
+      ticketViviReauthRestoreTransitionStatus(
+        target,
+        TicketViviReauthRestoreTargetKind.TICKETS_TAB,
+        home,
+        singleUse
+      )
+    )
+    val list = TicketVisualActionObservation(
+      5,
+      TicketVisualPhoneState.TICKET_LIST,
+      cards = listOf(TicketVisualCardAnchor(
+        anchor = "latest_unused",
+        bounds = cardBounds,
+        registrationBounds = registration,
+        latest = true
+      ))
+    )
+    assertEquals(
+      TicketViviReauthRestoreTransitionStatus.PROVED,
+      ticketViviReauthRestoreTransitionStatus(
+        target,
+        TicketViviReauthRestoreTargetKind.TIME_TICKETS_TAB,
+        singleUse,
+        list
+      )
+    )
+    assertEquals(
+      TicketViviReauthRestoreTransitionStatus.WAITING,
+      ticketViviReauthRestoreTransitionStatus(
+        target,
+        TicketViviReauthRestoreTargetKind.LATEST_UNACTIVATED_DETAIL,
+        list,
+        list.copy(probeId = 6)
+      )
+    )
+    val exactDetail = TicketVisualActionObservation(
+      7,
+      TicketVisualPhoneState.UNACTIVATED_DETAIL,
+      currentAnchor = target.detailAnchor,
+      sliderBounds = TicketVisualProbeBounds(20, 220, 170, 238),
+      backBounds = TicketVisualProbeBounds(170, 8, 187, 26)
+    )
+    assertEquals(
+      TicketViviReauthRestoreTransitionStatus.PROVED,
+      ticketViviReauthRestoreTransitionStatus(
+        target,
+        TicketViviReauthRestoreTargetKind.LATEST_UNACTIVATED_DETAIL,
+        list,
+        exactDetail
+      )
+    )
+    assertEquals(
+      TicketViviReauthRestoreTransitionStatus.REJECTED,
+      ticketViviReauthRestoreTransitionStatus(
+        target,
+        TicketViviReauthRestoreTargetKind.LATEST_UNACTIVATED_DETAIL,
+        list,
+        exactDetail.copy(
+          probeId = 8,
+          currentAnchor = "d_2222222222222222bbbbbbbbbbbb"
+        )
+      )
+    )
+  }
+
+  @Test
   fun legacyAndFullResetPreflightAcceptActualClassifierProofForEveryLowerNavRoute() {
     val legacyModes = listOf(
       TicketViviReauthRequest("vivi-reauth-1", "rev"),
@@ -315,12 +608,22 @@ class TicketViviReauthTest {
 
   @Test
   fun v3PostSubmitAcceptsActualHomeProfileTicketsAndMenuProofButNotBlockedRoutes() {
+    val returnTarget = TicketViviReauthReturnTarget(
+      TicketVisualPhoneState.UNACTIVATED_DETAIL,
+      "d_1111111111111111aaaaaaaaaaaa"
+    )
     TicketViviBottomTab.entries.filterNot { it == TicketViviBottomTab.NONE }.forEach { tab ->
       val observation = classifiedLowerNavObservation(tab)
       assertTrue(
         "${tab.wireName}:${observation.state.wireName}",
         ticketViviReauthPostSubmitSignedInObservation(observation)
       )
+      val restoreTarget = ticketViviReauthRestoreTarget(returnTarget, observation)
+      if (tab == TicketViviBottomTab.HOME) {
+        assertEquals(TicketViviReauthRestoreTargetKind.TICKETS_TAB, restoreTarget?.kind)
+      } else {
+        assertNull("${tab.wireName}:${observation.state.wireName}", restoreTarget)
+      }
     }
     listOf(
       TicketVisualPhoneState.LOGIN_REQUIRED,
@@ -343,7 +646,7 @@ class TicketViviReauthTest {
   }
 
   @Test
-  fun v3InitialConsensusCarriesActualUnknownTicketsRouteWithoutWideningLegacyOrBlockers() {
+  fun v3InitialConsensusCarriesButCannotStartFromAnUnknownTicketsRoute() {
     val unknownTickets = classifiedLowerNavObservation(TicketViviBottomTab.TICKETS)
     assertEquals(TicketVisualPhoneState.UNKNOWN, unknownTickets.state)
     val v3 = TicketViviReauthRequest(
@@ -358,7 +661,7 @@ class TicketViviReauthTest {
       allowUnknown = v3.logoutInApp
     )
     assertEquals(TicketViviBottomTab.TICKETS, stableTickets?.bottomTab)
-    assertTrue(ticketViviLogoutLoginStartObservation(stableTickets))
+    assertFalse(ticketViviLogoutLoginStartObservation(stableTickets))
 
     listOf(
       TicketViviReauthRequest("vivi-reauth-1", "rev"),
@@ -452,6 +755,18 @@ class TicketViviReauthTest {
     return TicketVisualActionObservation(
       probeId = 1,
       state = TicketVisualPhoneState.fromWireName(classified.state),
+      sliderBounds = classified.sliderBounds?.let {
+        TicketVisualProbeBounds(it.left, it.top, it.right, it.bottom)
+      },
+      backBounds = classified.backBounds?.let {
+        TicketVisualProbeBounds(it.left, it.top, it.right, it.bottom)
+      },
+      ticketsTabBounds = classified.ticketsTabBounds?.let {
+        TicketVisualProbeBounds(it.left, it.top, it.right, it.bottom)
+      },
+      timeTicketsTabBounds = classified.timeTicketsTabBounds?.let {
+        TicketVisualProbeBounds(it.left, it.top, it.right, it.bottom)
+      },
       bottomTab = selectedTab
     )
   }

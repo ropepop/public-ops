@@ -122,18 +122,7 @@ internal fun ticketViviReauthPreflightAuthenticatedObservation(
 
 internal fun ticketViviLogoutLoginStartObservation(
   observation: TicketVisualActionObservation?
-): Boolean {
-  if (observation == null) return false
-  // A proved detail remains a detail even if stale lower-navigation pixels are visible behind it.
-  // It must take the separately proved close route. Every other accepted start requires the exact
-  // four-glyph side channel and rejects explicit login/blocker authority while allowing an
-  // otherwise unrecognized dynamic page body.
-  if (observation.state in setOf(
-    TicketVisualPhoneState.ACTIVATED_DETAIL,
-    TicketVisualPhoneState.UNACTIVATED_DETAIL
-  )) return observation.backBounds != null
-  return ticketViviLogoutBottomRouteObservation(observation)
-}
+): Boolean = ticketViviReauthTerminalReadyObservation(observation)
 
 internal fun ticketViviLogoutBottomRouteObservation(
   observation: TicketVisualActionObservation?,
@@ -160,6 +149,140 @@ internal fun ticketViviReauthPostSubmitSignedInObservation(
   ticketViviReauthPostSubmitSignedInState(observation.state) ||
     ticketViviLogoutBottomRouteObservation(observation)
   )
+
+internal fun ticketViviReauthTerminalReadyObservation(
+  observation: TicketVisualActionObservation?
+): Boolean = observation != null &&
+  observation.state in setOf(
+    TicketVisualPhoneState.ACTIVATED_DETAIL,
+    TicketVisualPhoneState.UNACTIVATED_DETAIL
+  ) &&
+  ticketControlCodeDetailAnchorIsValid(observation.currentAnchor) &&
+  observation.backBounds != null &&
+  when (observation.state) {
+    TicketVisualPhoneState.UNACTIVATED_DETAIL -> observation.sliderBounds != null
+    TicketVisualPhoneState.ACTIVATED_DETAIL -> observation.sliderBounds == null
+    else -> false
+  }
+
+internal data class TicketViviReauthReturnTarget(
+  val state: TicketVisualPhoneState,
+  val detailAnchor: String
+)
+
+internal fun ticketViviReauthReturnTarget(
+  observation: TicketVisualActionObservation?
+): TicketViviReauthReturnTarget? = observation
+  ?.takeIf(::ticketViviReauthTerminalReadyObservation)
+  ?.let { TicketViviReauthReturnTarget(it.state, it.currentAnchor) }
+
+internal fun ticketViviReauthRestoredTarget(
+  target: TicketViviReauthReturnTarget,
+  observation: TicketVisualActionObservation?
+): Boolean = ticketViviReauthTerminalReadyObservation(observation) &&
+  observation?.state == target.state &&
+  observation.currentAnchor == target.detailAnchor
+
+internal enum class TicketViviReauthRestoreTargetKind(val journalPhase: String) {
+  TICKETS_TAB("ticket_restore_tickets_tab_dispatching"),
+  TIME_TICKETS_TAB("ticket_restore_time_tab_dispatching"),
+  LATEST_UNACTIVATED_DETAIL("ticket_restore_detail_dispatching"),
+  UNIQUE_ACTIVATED_DETAIL("ticket_restore_detail_dispatching")
+}
+
+internal data class TicketViviReauthRestoreTarget(
+  val kind: TicketViviReauthRestoreTargetKind,
+  val bounds: TicketVisualProbeBounds
+)
+
+/**
+ * Returns only visually proved, non-activating navigation targets. Opening the orange control on
+ * the latest unused card reveals its detail; ticket activation remains a separate slider gesture.
+ */
+internal fun ticketViviReauthRestoreTarget(
+  returnTarget: TicketViviReauthReturnTarget,
+  observation: TicketVisualActionObservation
+): TicketViviReauthRestoreTarget? = when (observation.state) {
+  TicketVisualPhoneState.VIVI_HOME -> observation.ticketsTabBounds?.let {
+    TicketViviReauthRestoreTarget(TicketViviReauthRestoreTargetKind.TICKETS_TAB, it)
+  }
+  TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY ->
+    observation.timeTicketsNavigationBoundsFor(TicketVisualActionTarget.OPEN_LATEST_UNACTIVATED)?.let {
+      TicketViviReauthRestoreTarget(TicketViviReauthRestoreTargetKind.TIME_TICKETS_TAB, it)
+    }
+  TicketVisualPhoneState.TICKET_LIST ->
+    when (returnTarget.state) {
+      TicketVisualPhoneState.UNACTIVATED_DETAIL ->
+        observation.latestRegistrationCard()?.registrationBounds?.let {
+          TicketViviReauthRestoreTarget(
+            TicketViviReauthRestoreTargetKind.LATEST_UNACTIVATED_DETAIL,
+            it
+          )
+        }
+      TicketVisualPhoneState.ACTIVATED_DETAIL ->
+        observation.uniqueActivatedDetailCard()?.activatedDetailBounds?.let {
+          TicketViviReauthRestoreTarget(
+            TicketViviReauthRestoreTargetKind.UNIQUE_ACTIVATED_DETAIL,
+            it
+          )
+        }
+      else -> null
+    }
+  else -> null
+}
+
+internal enum class TicketViviReauthRestoreTransitionStatus {
+  WAITING,
+  PROVED,
+  REJECTED
+}
+
+/**
+ * Reconciles one already-dispatched navigation tap without ever authorizing a replay. An
+ * unchanged or still-unclassified frame may be observed again, but only the exact successor for
+ * that one target kind can advance the flow.
+ */
+internal fun ticketViviReauthRestoreTransitionStatus(
+  returnTarget: TicketViviReauthReturnTarget,
+  dispatchedKind: TicketViviReauthRestoreTargetKind,
+  before: TicketVisualActionObservation,
+  after: TicketVisualActionObservation?
+): TicketViviReauthRestoreTransitionStatus {
+  if (after == null || after.probeId <= before.probeId) {
+    return TicketViviReauthRestoreTransitionStatus.WAITING
+  }
+  val expectedDetailKind = when (returnTarget.state) {
+    TicketVisualPhoneState.UNACTIVATED_DETAIL ->
+      TicketViviReauthRestoreTargetKind.LATEST_UNACTIVATED_DETAIL
+    TicketVisualPhoneState.ACTIVATED_DETAIL ->
+      TicketViviReauthRestoreTargetKind.UNIQUE_ACTIVATED_DETAIL
+    else -> return TicketViviReauthRestoreTransitionStatus.REJECTED
+  }
+  val nextKind = ticketViviReauthRestoreTarget(returnTarget, after)?.kind
+  val proved = when (dispatchedKind) {
+    TicketViviReauthRestoreTargetKind.TICKETS_TAB ->
+      before.state == TicketVisualPhoneState.VIVI_HOME &&
+        nextKind in setOf(TicketViviReauthRestoreTargetKind.TIME_TICKETS_TAB, expectedDetailKind)
+    TicketViviReauthRestoreTargetKind.TIME_TICKETS_TAB ->
+      before.state == TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY &&
+        nextKind == expectedDetailKind
+    TicketViviReauthRestoreTargetKind.LATEST_UNACTIVATED_DETAIL ->
+      before.state == TicketVisualPhoneState.TICKET_LIST &&
+        dispatchedKind == expectedDetailKind &&
+        ticketViviReauthRestoredTarget(returnTarget, after)
+    TicketViviReauthRestoreTargetKind.UNIQUE_ACTIVATED_DETAIL ->
+      before.state == TicketVisualPhoneState.TICKET_LIST &&
+        dispatchedKind == expectedDetailKind &&
+        ticketViviReauthRestoredTarget(returnTarget, after)
+  }
+  if (proved) return TicketViviReauthRestoreTransitionStatus.PROVED
+
+  val unchangedTarget = ticketViviReauthRestoreTarget(returnTarget, after)?.kind == dispatchedKind
+  if (unchangedTarget || after.state == TicketVisualPhoneState.UNKNOWN) {
+    return TicketViviReauthRestoreTransitionStatus.WAITING
+  }
+  return TicketViviReauthRestoreTransitionStatus.REJECTED
+}
 
 /**
  * A stale device-link activity can outlive an operator-side link reset. Only the safe request may
@@ -201,7 +324,10 @@ internal data class TicketViviReauthJournal(
     "email_dispatching",
     "password_dispatching",
     "submit_dispatching",
-    "verifying_signed_in"
+    "verifying_signed_in",
+    "ticket_restore_tickets_tab_dispatching",
+    "ticket_restore_time_tab_dispatching",
+    "ticket_restore_detail_dispatching"
   )
 }
 
