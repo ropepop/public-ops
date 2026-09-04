@@ -42,6 +42,31 @@ class TicketStreamServiceSourceTest {
   private val phoneAutomationBridge by lazy { source("phoneautomation/PhoneAutomationBridge.kt") }
 
   @Test
+  fun streamRecoveryRechecksStartupInsideTheExistingEncoderOwner() {
+    val restart = body(service, "private fun restartActiveStreamEngine", "private fun scheduleStreamWatchdog")
+    assertTrue(restart.contains("TicketStreamStartupRecoveryPolicy.restartIfNeeded("))
+    assertTrue(restart.contains("lock = encoderLock"))
+    assertTrue(restart.contains("streamActive && !activeHardwareStreamStartingForRecovery(SystemClock.elapsedRealtime())"))
+    assertTrue(restart.indexOf("shouldRestart =") < restart.indexOf("resetFrameEpoch("))
+    assertTrue(restart.indexOf("restart = {") < restart.indexOf("rootHardwareH264CaptureEngine.restart(reason)"))
+    assertTrue(restart.indexOf("rootHardwareH264CaptureEngine.restart(reason)") < restart.indexOf("ensureRootHardwareH264CaptureIfPossible()"))
+  }
+
+  @Test
+  fun delayedSourceCallbacksAreFencedBeforeCurrentEpochAndCounters() {
+    val receive = body(service, "private fun handleRootHardwareH264CaptureFrame", "private fun scheduleRootHardwareSecureCaptureProbe")
+    val lock = receive.indexOf("val acceptedGeneration = synchronized(encoderLock)")
+    val fence = receive.indexOf("rootHardwareH264CaptureEngine.isCurrentCaptureGeneration(frame)")
+    assertTrue(lock >= 0)
+    assertTrue(fence > lock)
+    assertTrue(fence < receive.indexOf("droppedVideoFrames += 1L"))
+    assertTrue(fence < receive.indexOf("ensureFrameEpoch(\"frame\")"))
+    assertTrue(fence < receive.indexOf("encodedFrames += 1"))
+    assertTrue(h264Engine.contains("captureGeneration = sourceGeneration"))
+    assertTrue(h264Engine.contains("frame.hasCurrentCaptureGeneration(captureGeneration.get())"))
+  }
+
+  @Test
   fun v3TicketActionsUseVisualProofAndOnlyTheBoundedRegistrationHierarchy() {
     val executor = body(
       service,
@@ -1376,7 +1401,7 @@ class TicketStreamServiceSourceTest {
     assertFalse(action.contains("UiAutomator"))
     assertFalse(action.contains("dumpViviHierarchy"))
     assertTrue(service.contains(
-      "ticket-stream-2026-09-04-semantic-slider-fresh-dispatch-v347"
+      "ticket-stream-2026-09-04-serialized-capture-recovery-v348"
     ))
     assertFalse(service.contains(
       "ticket-stream-2026-08-25-native-edge-action-clamp-proof-v320"

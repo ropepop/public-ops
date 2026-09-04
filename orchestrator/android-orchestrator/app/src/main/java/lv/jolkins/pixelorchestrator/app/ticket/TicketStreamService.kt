@@ -6172,21 +6172,17 @@ class TicketStreamService : Service() {
       return false
     }
     val health = rootHardwareH264CaptureEngine.snapshot(nowMillis)
-    if (health.active && health.ordinaryCaptureDemandGated && !health.captureFrameExpected) {
-      return true
-    }
-    if (hardwareStartupFirstUsefulFramePending(health)) {
-      return true
-    }
-    if (!health.active && health.state != "starting" && health.state != "restarting") {
-      return false
-    }
-    val frameAgeMillis = ageMillis(lastFrameSentAtMillis, nowMillis)
-    if (frameAgeMillis != null && frameAgeMillis <= LIVE_FRAME_MAX_AGE_MILLIS) {
-      return true
-    }
-    val encoderStartAgeMillis = ageMillis(lastEncoderStartAtMillis, nowMillis)
-    return encoderStartAgeMillis == null || encoderStartAgeMillis < STREAM_WATCHDOG_NO_FRAME_RESTART_MILLIS
+    return TicketStreamStartupRecoveryPolicy.canContinueCurrentEncoder(
+      encoderActive = health.active,
+      encoderState = health.state,
+      ordinaryCaptureDemandGated = health.ordinaryCaptureDemandGated,
+      captureFrameExpected = health.captureFrameExpected,
+      firstUsefulFramePending = hardwareStartupFirstUsefulFramePending(health),
+      frameAgeMillis = ageMillis(lastFrameSentAtMillis, nowMillis),
+      encoderStartAgeMillis = ageMillis(lastEncoderStartAtMillis, nowMillis),
+      liveFrameMaxAgeMillis = LIVE_FRAME_MAX_AGE_MILLIS,
+      startupWaitMillis = STREAM_WATCHDOG_NO_FRAME_RESTART_MILLIS
+    )
   }
 
   private fun recoverTicketSessionReason(body: String): String {
@@ -7535,31 +7531,38 @@ class TicketStreamService : Service() {
   }
 
   private fun restartActiveStreamEngine(reason: String) {
-    if (!streamActive) {
-      return
-    }
-    val verifiedBeforeRestart = hardwareCaptureVerified
-    lastStreamWatchdogAction = "restart_capture_engine"
-    lastStreamWatchdogReason = reason
-    lastStreamRecoveryResult = "started"
-    lastStreamRecoveryFailureReason = null
-    lastStreamRecoveryAtMillis = SystemClock.elapsedRealtime()
-    recordTicketEvent(
-      "stream_recovery_started",
-      "reason=$reason mode=$activeCaptureMode clients=${videoClients.size} frame_age_ms=${ageMillis(lastFrameSentAtMillis, lastStreamRecoveryAtMillis) ?: -1L} watchdog=$streamWatchdogStage"
-    )
-    recordTicketEvent("active_stream_engine_restart", "mode=$activeCaptureMode reason=$reason")
-    resetFrameEpoch("active_stream_engine_restart_$reason", active = true)
-    streamSize?.let(2001:db8::1roadcastConfig)
-    when (activeCaptureMode) {
-      CAPTURE_MODE_ROOT_HARDWARE_H264 -> {
-        rootHardwareH264CaptureEngine.restart(reason)
-        hardwareCaptureVerified = verifiedBeforeRestart
-        ensureRootHardwareH264CaptureIfPossible()
+    TicketStreamStartupRecoveryPolicy.restartIfNeeded(
+      lock = encoderLock,
+      shouldRestart = {
+        // A watchdog and a durable recovery may both observe the old stalled encoder.
+        // Recheck after joining its owner: teardown can block before the new start is recorded.
+        streamActive && !activeHardwareStreamStartingForRecovery(SystemClock.elapsedRealtime())
+      },
+      restart = {
+        val verifiedBeforeRestart = hardwareCaptureVerified
+        lastStreamWatchdogAction = "restart_capture_engine"
+        lastStreamWatchdogReason = reason
+        lastStreamRecoveryResult = "started"
+        lastStreamRecoveryFailureReason = null
+        lastStreamRecoveryAtMillis = SystemClock.elapsedRealtime()
+        recordTicketEvent(
+          "stream_recovery_started",
+          "reason=$reason mode=$activeCaptureMode clients=${videoClients.size} frame_age_ms=${ageMillis(lastFrameSentAtMillis, lastStreamRecoveryAtMillis) ?: -1L} watchdog=$streamWatchdogStage"
+        )
+        recordTicketEvent("active_stream_engine_restart", "mode=$activeCaptureMode reason=$reason")
+        resetFrameEpoch("active_stream_engine_restart_$reason", active = true)
+        streamSize?.let(2001:db8::1roadcastConfig)
+        when (activeCaptureMode) {
+          CAPTURE_MODE_ROOT_HARDWARE_H264 -> {
+            rootHardwareH264CaptureEngine.restart(reason)
+            hardwareCaptureVerified = verifiedBeforeRestart
+            ensureRootHardwareH264CaptureIfPossible()
+          }
+        }
+        scheduleStreamWatchdog("engine_restart:$reason")
+        broadcastStatus()
       }
-    }
-    scheduleStreamWatchdog("engine_restart:$reason")
-    broadcastStatus()
+    )
   }
 
   private fun scheduleStreamWatchdog(reason: String) {
@@ -8063,13 +8066,18 @@ class TicketStreamService : Service() {
 
   private fun handleRootHardwareH264CaptureFrame(frame: TicketRootCaptureFrame) {
     val encodedAtMillis = SystemClock.elapsedRealtime()
-    if (!frame.keyFrame) {
-      droppedVideoFrames += 1L
-      rootHardwareH264CaptureEngine.requestImmediateRefresh("service_rejected_unexpected_delta")
-      hardwareCaptureSnapshot = rootHardwareH264CaptureEngine.snapshot()
-      return
-    }
     val acceptedGeneration = synchronized(encoderLock) {
+      // The engine's earlier read-side check can precede a wait behind recovery teardown.
+      // Revalidate the same source fence before this callback can take the replacement epoch.
+      if (!rootHardwareH264CaptureEngine.isCurrentCaptureGeneration(frame)) {
+        return@synchronized null
+      }
+      if (!frame.keyFrame) {
+        droppedVideoFrames += 1L
+        rootHardwareH264CaptureEngine.requestImmediateRefresh("service_rejected_unexpected_delta")
+        hardwareCaptureSnapshot = rootHardwareH264CaptureEngine.snapshot()
+        return@synchronized null
+      }
       if (!streamActive || activeCaptureMode != CAPTURE_MODE_ROOT_HARDWARE_H264) {
         null
       } else {
@@ -16084,7 +16092,7 @@ class TicketStreamService : Service() {
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
     private const val SERVICE_DESTROY_JOIN_TIMEOUT_MILLIS = 12_000L
-    const val SERVER_VERSION = "ticket-stream-2026-09-04-semantic-slider-fresh-dispatch-v347"
+    const val SERVER_VERSION = "ticket-stream-2026-09-04-serialized-capture-recovery-v348"
     private const val CONTROL_CODE_MARKER_RESULT_HIERARCHY = "__marker_control_code_result__"
     private const val FRAME_ENVELOPE_VERSION = "tsf3"
     private const val TICKET_SESSION_IDLE = "idle"
