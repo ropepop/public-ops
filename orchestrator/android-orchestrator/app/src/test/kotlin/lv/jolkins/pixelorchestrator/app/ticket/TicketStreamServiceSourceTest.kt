@@ -1333,7 +1333,7 @@ class TicketStreamServiceSourceTest {
     assertFalse(action.contains("UiAutomator"))
     assertFalse(action.contains("dumpViviHierarchy"))
     assertTrue(service.contains(
-      "ticket-stream-2026-09-04-tsf3-jit-current-input-v343"
+      "ticket-stream-2026-09-04-tsf3-jit-startup-liveness-v344"
     ))
     assertFalse(service.contains(
       "ticket-stream-2026-08-25-native-edge-action-clamp-proof-v320"
@@ -1733,10 +1733,8 @@ class TicketStreamServiceSourceTest {
     val headerRead =
       "startupTraceCorrelationId = boundedStartupTraceCorrelationId(headers[\"x-ticket-startup-trace\"].orEmpty())"
     val duplicateClose = socket.indexOf("closeDuplicateViewerClients(info)")
-    val bind = socket.indexOf(
-      "bindStartupTraceCorrelationIdFromVideoSocket(\n          info.startupTraceCorrelationId,\n          info.generation"
-    )
-    val opened = socket.indexOf("recordTicketEventForCurrentVideoSocket(\n          \"stream_client_opened\"")
+    val bind = socket.indexOf("bindStartupTraceCorrelationIdFromVideoSocket(")
+    val opened = socket.indexOf("recordTicketEventForCurrentVideoSocket(")
     val immediate = socket.indexOf("startTicketSessionForVideoClientOpen(info)")
 
     assertTrue(socket.contains(headerRead))
@@ -2075,7 +2073,22 @@ class TicketStreamServiceSourceTest {
       "private suspend fun startTicketSessionLocked"
     )
 
-    assertTrue(socket.contains("if (video && !startTicketSessionForVideoClientOpen(info)) {\n      return"))
+    assertTrue(socket.contains("val clientLifecycleLock = Any()"))
+    assertTrue(socket.contains("val videoClientRegistered = AtomicBoolean(false)"))
+    assertTrue(socket.contains("val videoReadStarted = if (video) CompletableDeferred<Unit>() else null"))
+    assertTrue(socket.contains("videoReadStarted?.complete(Unit)\n        client.readLoop()"))
+    assertTrue(socket.contains("videoReadStarted?.await()"))
+    assertTrue(socket.indexOf("videoReadStarted?.await()") < socket.indexOf("var acceptedClientGeneration"))
+    assertTrue(socket.contains("if (!client.isOpen())"))
+    assertTrue(socket.contains("videoClientRegistered.set(true)"))
+    assertTrue(socket.contains("mediaCommandsAllowed = videoClientRegistered.get()"))
+    assertTrue(socket.contains("if (video && !startTicketSessionForVideoClientOpen(info)) {\n      client.close()\n      videoReadJob?.await()\n      return"))
+    assertTrue(socket.contains("val currentAfterStart = sessionMutex.withLock"))
+    assertTrue(socket.contains("synchronized(clientLifecycleLock)"))
+    assertTrue(socket.contains("!videoClientRegistered.get() ||"))
+    assertTrue(socket.contains("!client.isOpen() ||"))
+    assertTrue(socket.contains("!videoClients.contains(client) ||"))
+    assertTrue(socket.contains("!startupTraceCorrelation.isCurrentVideoSocket("))
     assertFalse(socket.contains("stream_client_attached_without_session_start"))
     assertTrue(immediateStart.contains("lockedStartDecision = {"))
     assertTrue(immediateStart.contains("startupTraceCorrelation.resolveVideoSocketStart("))
@@ -2096,6 +2109,8 @@ class TicketStreamServiceSourceTest {
     assertTrue(serializedStart.contains("sessionMutex.withLock"))
     assertTrue(serializedStart.contains("lockedStartDecision?.invoke() ?: startTicketSessionLocked("))
     assertTrue(socket.indexOf("startTicketSessionForVideoClientOpen(info)") < socket.indexOf("ensureEncoderIfPossible()"))
+    assertTrue(socket.indexOf("videoReadStarted?.await()") < socket.indexOf("startTicketSessionForVideoClientOpen(info)"))
+    assertTrue(socket.contains("videoReadJob?.await()\n      return"))
     assertTrue(durableStart.contains("ticketSpacetimeBackgroundStreamAlreadyHealthy()"))
     assertTrue(durableStart.contains("startTicketSession().toTicketSpacetimeCommandResult(reason)"))
   }

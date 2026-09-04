@@ -53,6 +53,8 @@ internal class TicketWebSocket(
     open.get() && binaryFramesAllowed
   }
 
+  fun isOpen(): Boolean = open.get()
+
   fun sendBinary(payload: ByteArray): Boolean {
     return sendFrame(opcode = OPCODE_BINARY, payload = payload, requireBinaryAllowed = true)
   }

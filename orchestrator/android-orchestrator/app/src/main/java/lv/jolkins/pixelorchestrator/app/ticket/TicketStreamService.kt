@@ -1093,6 +1093,8 @@ class TicketStreamService : Service() {
     output.flush()
     socket.soTimeout = 0
     lateinit var client: TicketWebSocket
+    val clientLifecycleLock = Any()
+    val videoClientRegistered = AtomicBoolean(false)
     val info = TicketClientInfo(
       video = video,
       viewerId = queryParam(query, "viewer"),
@@ -1107,21 +1109,29 @@ class TicketStreamService : Service() {
       output = output,
       onText = { message ->
         if (video) {
-          handleVideoClientCommand(client, message)
+          handleVideoClientCommand(
+            client,
+            message,
+            mediaCommandsAllowed = videoClientRegistered.get()
+          )
         } else {
           handleClientCommand(client, message)
         }
       },
       onClose = {
         if (video) {
-          videoClients.remove(client)
-          captureDemandSessions.remove(client)
-          recordTicketEventForTrace(
-            "stream_client_closed",
-            streamClientTraceDetail(info, "closed"),
-            info.startupTraceCorrelationId
-          )
-          startupTraceCorrelation.releaseVideoSocket(info.generation)
+          synchronized(clientLifecycleLock) {
+            if (videoClientRegistered.getAndSet(false)) {
+              videoClients.remove(client)
+              captureDemandSessions.remove(client)
+              recordTicketEventForTrace(
+                "stream_client_closed",
+                streamClientTraceDetail(info, "closed"),
+                info.startupTraceCorrelationId
+              )
+              startupTraceCorrelation.releaseVideoSocket(info.generation)
+            }
+          }
         } else {
           controlClients.remove(client)
           protectedControlClients.remove(client)
@@ -1140,59 +1150,118 @@ class TicketStreamService : Service() {
       },
       binaryFramesInitiallyAllowed = !video
     )
+    // Start transport-control handling immediately after the upgrade, including while another
+    // socket still owns serialized phone preflight. This lets every replacement answer Ping and
+    // clock probes without starting media work or weakening the relay's short dead-path timeout.
+    val videoReadStarted = if (video) CompletableDeferred<Unit>() else null
+    val videoReadJob = if (video) {
+      serviceScope.async {
+        videoReadStarted?.complete(Unit)
+        client.readLoop()
+      }
+    } else {
+      null
+    }
+    videoReadStarted?.await()
     extendStartupDisconnectGrace()
     var acceptedClientGeneration = true
     sessionMutex.withLock {
       if (video) {
-        acceptedClientGeneration = bindStartupTraceCorrelationIdFromVideoSocket(
-          info.startupTraceCorrelationId,
-          info.generation
-        )
-        if (!acceptedClientGeneration) return@withLock
-      }
-      closeDuplicateViewerClients(info)
-      clientDisconnectStopJob?.cancel()
-      clientDisconnectStopJob = null
-      if (video) {
-        videoSendStates.add(client, newVideoClientDeliveryState())
-        captureDemandSessions[client] = TicketCaptureDemandSession()
-        videoClients.add(client)
-        recordTicketEventForCurrentVideoSocket(
-          "stream_client_opened",
-          streamClientTraceDetail(info, "opened"),
-          info
-        )
-        lastVideoClientConnectedAtMillis = SystemClock.elapsedRealtime()
+        synchronized(clientLifecycleLock) {
+          if (!client.isOpen()) {
+            acceptedClientGeneration = false
+          } else {
+            acceptedClientGeneration = bindStartupTraceCorrelationIdFromVideoSocket(
+              info.startupTraceCorrelationId,
+              info.generation
+            )
+            if (acceptedClientGeneration) {
+              closeDuplicateViewerClients(info)
+              clientDisconnectStopJob?.cancel()
+              clientDisconnectStopJob = null
+              videoSendStates.add(client, newVideoClientDeliveryState())
+              captureDemandSessions[client] = TicketCaptureDemandSession()
+              videoClients.add(client)
+              synchronized(clientInfo) {
+                clientInfo[client] = info
+              }
+              videoClientRegistered.set(true)
+              recordTicketEventForCurrentVideoSocket(
+                "stream_client_opened",
+                streamClientTraceDetail(info, "opened"),
+                info
+              )
+              lastVideoClientConnectedAtMillis = SystemClock.elapsedRealtime()
+              markViewerInput("client_connected")
+            }
+          }
+        }
       } else {
+        closeDuplicateViewerClients(info)
+        clientDisconnectStopJob?.cancel()
+        clientDisconnectStopJob = null
         controlClients.add(client)
+        synchronized(clientInfo) {
+          clientInfo[client] = info
+        }
+        markViewerInput("client_connected")
       }
-      synchronized(clientInfo) {
-        clientInfo[client] = info
-      }
-      markViewerInput("client_connected")
     }
     if (!acceptedClientGeneration) {
       client.close()
+      videoReadJob?.await()
       return
     }
     if (video && !startTicketSessionForVideoClientOpen(info)) {
+      client.close()
+      videoReadJob?.await()
+      return
+    }
+    if (video) {
+      val currentAfterStart = sessionMutex.withLock {
+        synchronized(clientLifecycleLock) {
+          if (
+            !videoClientRegistered.get() ||
+            !client.isOpen() ||
+            !videoClients.contains(client) ||
+            !startupTraceCorrelation.isCurrentVideoSocket(
+              boundedStartupTraceCorrelationId(info.startupTraceCorrelationId),
+              info.generation
+            )
+          ) {
+            false
+          } else {
+            if (ticketSessionOpen()) {
+              updateTicketSessionState(TICKET_SESSION_LIVE, "client_connected")
+              recordTicketEvent(
+                "client_connected",
+                "generation=${info.generation} video=true"
+              )
+            }
+            streamSize?.let { size ->
+              sendConfigAndWarmStart(client, size)
+            }
+            ensureEncoderIfPossible()
+            scheduleStreamWatchdog("client_connected")
+            true
+          }
+        }
+      }
+      if (!currentAfterStart) {
+        videoReadJob?.await()
+        return
+      }
+      videoReadJob?.await()
       return
     }
     if (ticketSessionOpen()) {
       updateTicketSessionState(TICKET_SESSION_LIVE, "client_connected")
       recordTicketEvent(
         "client_connected",
-        "generation=${info.generation} video=$video"
+        "generation=${info.generation} video=false"
       )
-    }
-    if (!video && ticketSessionOpen()) {
       sendStatus(client)
       sendInactivityStatus(client)
-    }
-    if (video) {
-      streamSize?.let { size ->
-        sendConfigAndWarmStart(client, size)
-      }
     }
     ensureEncoderIfPossible()
     scheduleStreamWatchdog("client_connected")
@@ -1321,13 +1390,20 @@ class TicketStreamService : Service() {
     }
   }
 
-  private fun handleVideoClientCommand(client: TicketWebSocket, message: String) {
+  private fun handleVideoClientCommand(
+    client: TicketWebSocket,
+    message: String,
+    mediaCommandsAllowed: Boolean = true
+  ) {
     val phoneReceiveUptimeMicros = SystemClock.elapsedRealtimeNanos() / 1_000L
     val receivedAtUptimeMillis = phoneReceiveUptimeMicros / 1_000L
     val element = runCatching { json.parseToJsonElement(message).jsonObject }.getOrNull() ?: return
     when (element["type"]?.jsonPrimitive?.contentOrNull) {
-      "keyframe" -> sendCachedKeyFrameOrRequest(client, element["reason"]?.jsonPrimitive?.contentOrNull ?: "video_client_request")
+      "keyframe" -> if (mediaCommandsAllowed) {
+        sendCachedKeyFrameOrRequest(client, element["reason"]?.jsonPrimitive?.contentOrNull ?: "video_client_request")
+      }
       "capture_demand" -> {
+        if (!mediaCommandsAllowed) return
         val request = TicketCaptureDemandProtocol.parseRequest(element) ?: return
         val session = captureDemandSessions[client] ?: return
         val currentEpoch = synchronized(encoderLock) {
@@ -15896,7 +15972,7 @@ class TicketStreamService : Service() {
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
     private const val SERVICE_DESTROY_JOIN_TIMEOUT_MILLIS = 12_000L
-    const val SERVER_VERSION = "ticket-stream-2026-09-04-tsf3-jit-current-input-v343"
+    const val SERVER_VERSION = "ticket-stream-2026-09-04-tsf3-jit-startup-liveness-v344"
     private const val CONTROL_CODE_MARKER_RESULT_HIERARCHY = "__marker_control_code_result__"
     private const val FRAME_ENVELOPE_VERSION = "tsf3"
     private const val TICKET_SESSION_IDLE = "idle"
