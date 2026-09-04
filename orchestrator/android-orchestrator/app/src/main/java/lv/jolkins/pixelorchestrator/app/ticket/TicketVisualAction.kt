@@ -1,5 +1,6 @@
 package lv.jolkins.pixelorchestrator.app.ticket
 
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
@@ -675,6 +676,100 @@ internal class TicketVisualObservationConsensus {
     }
   }
 }
+
+internal enum class TicketSemanticSliderStabilizationStatus {
+  PROVED,
+  MISSING,
+  UNSTABLE,
+  FENCE_CHANGED
+}
+
+internal data class TicketSemanticSliderStabilizationResult(
+  val status: TicketSemanticSliderStabilizationStatus,
+  val bounds: TicketViviGraphicBounds? = null,
+  val readCount: Int = 0
+)
+
+private data class TicketSemanticSliderSample(
+  val bounds: TicketViviGraphicBounds? = null,
+  val fenceCurrent: Boolean
+)
+
+/**
+ * Accepts only two consecutive, identical, non-null semantic slider snapshots. A null sample
+ * breaks consecutiveness, while every read is fenced on both sides so a focus or generation
+ * change can never be hidden by a later matching snapshot.
+ */
+internal suspend fun awaitStableTicketSemanticSliderBounds(
+  timeoutMillis: Long,
+  pollMillis: Long,
+  elapsedRealtimeMillis: () -> Long,
+  stillCurrent: suspend () -> Boolean,
+  readBounds: suspend () -> TicketViviGraphicBounds?,
+  waitForNextSample: suspend (Long) -> Unit
+): TicketSemanticSliderStabilizationResult {
+  val startedAtMillis = elapsedRealtimeMillis()
+  val deadlineMillis = startedAtMillis + timeoutMillis.coerceAtLeast(1L)
+  var previous: TicketViviGraphicBounds? = null
+  var sawNonNull = false
+  var readCount = 0
+  while (elapsedRealtimeMillis() < deadlineMillis) {
+    val sampleBudgetMillis = deadlineMillis - elapsedRealtimeMillis()
+    val sample = withTimeoutOrNull(sampleBudgetMillis.coerceAtLeast(1L)) {
+      if (!stillCurrent()) {
+        return@withTimeoutOrNull TicketSemanticSliderSample(fenceCurrent = false)
+      }
+      readCount += 1
+      val current = readBounds()
+      TicketSemanticSliderSample(
+        bounds = current,
+        fenceCurrent = stillCurrent()
+      )
+    } ?: break
+    if (!sample.fenceCurrent) {
+      return TicketSemanticSliderStabilizationResult(
+        TicketSemanticSliderStabilizationStatus.FENCE_CHANGED,
+        readCount = readCount
+      )
+    }
+    if (elapsedRealtimeMillis() >= deadlineMillis) break
+    val current = sample.bounds
+    if (current == null) {
+      previous = null
+    } else {
+      sawNonNull = true
+      if (current == previous) {
+        return TicketSemanticSliderStabilizationResult(
+          status = TicketSemanticSliderStabilizationStatus.PROVED,
+          bounds = current,
+          readCount = readCount
+        )
+      }
+      previous = current
+    }
+    val remainingMillis = deadlineMillis - elapsedRealtimeMillis()
+    if (remainingMillis <= 0L) break
+    withTimeoutOrNull(remainingMillis.coerceAtLeast(1L)) {
+      waitForNextSample(minOf(pollMillis.coerceAtLeast(1L), remainingMillis))
+    } ?: break
+  }
+  return TicketSemanticSliderStabilizationResult(
+    status = if (sawNonNull) {
+      TicketSemanticSliderStabilizationStatus.UNSTABLE
+    } else {
+      TicketSemanticSliderStabilizationStatus.MISSING
+    },
+    readCount = readCount
+  )
+}
+
+internal fun ticketVisualObservationIsFreshForDispatch(
+  observation: TicketVisualActionObservation,
+  nowMillis: Long,
+  maxAgeMillis: Long
+): Boolean = observation.atMillis > 0L &&
+  nowMillis >= observation.atMillis &&
+  nowMillis - observation.atMillis <= maxAgeMillis.coerceAtLeast(0L)
 
 private fun boundsAgree(
   first: TicketVisualProbeBounds?,

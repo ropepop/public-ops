@@ -394,6 +394,7 @@ class TicketStreamService : Service() {
     val gestureBounds: TicketViviGraphicBounds,
     val watermark: Pair<Long, Long>,
     val inputFence: PhoneAutomationTicketInputFence,
+    val captureStreamEpoch: Long,
     val captureRestartCount: Long,
     val actionMutationGeneration: Long
   )
@@ -4264,7 +4265,56 @@ class TicketStreamService : Service() {
       timeoutMillis = TICKET_SLIDER_ACCESSIBILITY_RECONNECT_TIMEOUT_MILLIS
     ) ?: return TicketActivationPreparationResult(reason = "ticket_action_input_window_unproved")
     val actionMutationGeneration = ticketActionV3MutationGeneration
+    val captureStreamEpoch = streamEpoch
+    if (captureStreamEpoch <= 0L) {
+      return TicketActivationPreparationResult(reason = "ticket_action_visual_unproved")
+    }
     val captureRestartCount = rootHardwareH264CaptureEngine.snapshot().restartCount
+    val semanticStartedAtMillis = SystemClock.elapsedRealtime()
+    var semanticReadOrdinal = 0
+    val semanticProof = awaitStableTicketSemanticSliderBounds(
+      timeoutMillis = TICKET_SLIDER_PROOF_TIMEOUT_MILLIS,
+      pollMillis = TICKET_SLIDER_PROOF_POLL_MILLIS,
+      elapsedRealtimeMillis = SystemClock::elapsedRealtime,
+      stillCurrent = {
+        ticketActivationInputFenceStillCurrent(
+          generation = generation,
+          actionMutationGeneration = actionMutationGeneration,
+          captureStreamEpoch = captureStreamEpoch,
+          captureRestartCount = captureRestartCount,
+          inputFence = inputFence,
+          panelLease = panelLease
+        )
+      },
+      readBounds = {
+        semanticReadOrdinal += 1
+        TicketViviPageEnforcer.ticketRegistrationSliderBoundsForHierarchy(
+          fastTicketRegistrationHierarchy("ticket_action_v3_semantic_slider_$semanticReadOrdinal")
+        )
+      },
+      waitForNextSample = { delay(it) }
+    )
+    if (semanticProof.status != TicketSemanticSliderStabilizationStatus.PROVED) {
+      val event = when (semanticProof.status) {
+        TicketSemanticSliderStabilizationStatus.MISSING -> "ticket_slider_semantic_missing"
+        TicketSemanticSliderStabilizationStatus.UNSTABLE -> "ticket_slider_semantic_unstable"
+        TicketSemanticSliderStabilizationStatus.FENCE_CHANGED -> "ticket_slider_semantic_fence_changed"
+        TicketSemanticSliderStabilizationStatus.PROVED -> error("proved slider handled above")
+      }
+      recordTicketEvent(
+        event,
+        "count=${semanticProof.readCount} duration_ms=${SystemClock.elapsedRealtime() - semanticStartedAtMillis}"
+      )
+      return TicketActivationPreparationResult(
+        reason = if (semanticProof.status == TicketSemanticSliderStabilizationStatus.FENCE_CHANGED) {
+          "ticket_action_exact_input_fence_changed"
+        } else {
+          "ticket_action_slider_unproved"
+        }
+      )
+    }
+    val semanticBounds = semanticProof.bounds
+      ?: return TicketActivationPreparationResult(reason = "ticket_action_slider_unproved")
     rootHardwareH264CaptureEngine.requestImmediateRefresh("ticket_action_v3_exact_input_proof")
     val freshObservation = awaitStableTicketVisualActionObservation(
       reason = "ticket_action_v3_exact_input_proof",
@@ -4278,27 +4328,35 @@ class TicketStreamService : Service() {
     }
     val visualSlider = freshObservation.sliderBounds?.let(::ticketVisualProbeBoundsToDevice)
       ?: return TicketActivationPreparationResult(reason = "ticket_action_slider_unproved")
-    val firstHierarchy = fastTicketRegistrationHierarchy("ticket_action_v3_semantic_slider_1")
-    val firstSemantic = TicketViviPageEnforcer.ticketRegistrationSliderBoundsForHierarchy(firstHierarchy)
-      ?: return TicketActivationPreparationResult(reason = "ticket_action_slider_unproved")
-    delay(TICKET_ACTION_V3_PROBE_GAP_MILLIS)
-    val secondHierarchy = fastTicketRegistrationHierarchy("ticket_action_v3_semantic_slider_2")
-    val secondSemantic = TicketViviPageEnforcer.ticketRegistrationSliderBoundsForHierarchy(secondHierarchy)
-      ?.takeIf { it == firstSemantic }
-      ?: return TicketActivationPreparationResult(reason = "ticket_action_slider_unproved")
     val gestureBounds = ticketSliderGestureBoundsAfterVisualProof(
-      hierarchyBounds = secondSemantic,
+      hierarchyBounds = semanticBounds,
       visualBounds = visualSlider,
       displayWidth = resources.displayMetrics.widthPixels,
       displayHeight = resources.displayMetrics.heightPixels
     ) ?: return TicketActivationPreparationResult(reason = "ticket_action_slider_geometry_invalid")
-    val watermark = awaitTicketVisualActionFrameWatermark("ticket_action_v3_exact_input_watermark")
+    if (!ticketVisualObservationIsFreshForDispatch(
+        freshObservation,
+        SystemClock.elapsedRealtime(),
+        ROOT_KEYFRAME_CACHE_MAX_AGE_MILLIS
+      )
+    ) {
+      return TicketActivationPreparationResult(reason = "ticket_action_visual_unproved")
+    }
+    val visualProofDeadlineMillis = freshObservation.atMillis + ROOT_KEYFRAME_CACHE_MAX_AGE_MILLIS
+    val watermark = awaitTicketVisualActionFrameWatermark(
+      reason = "ticket_action_v3_exact_input_watermark",
+      notAfterMillis = visualProofDeadlineMillis
+    )
       ?: return TicketActivationPreparationResult(reason = "ticket_action_frame_watermark_unproved")
+    if (watermark.first != captureStreamEpoch) {
+      return TicketActivationPreparationResult(reason = "ticket_action_exact_input_fence_changed")
+    }
     val prepared = TicketActivationDispatchPreparation(
       observation = freshObservation,
       gestureBounds = gestureBounds,
       watermark = watermark,
       inputFence = inputFence,
+      captureStreamEpoch = captureStreamEpoch,
       captureRestartCount = captureRestartCount,
       actionMutationGeneration = actionMutationGeneration
     )
@@ -4315,12 +4373,51 @@ class TicketStreamService : Service() {
     generation: Long,
     panelLease: TicketActionPanelDarkLease
   ): Boolean {
+    if (!ticketVisualObservationIsFreshForDispatch(
+        prepared.observation,
+        SystemClock.elapsedRealtime(),
+        ROOT_KEYFRAME_CACHE_MAX_AGE_MILLIS
+      )
+    ) return false
+    if (!ticketActivationInputFenceStillCurrent(
+        generation = generation,
+        actionMutationGeneration = prepared.actionMutationGeneration,
+        captureStreamEpoch = prepared.captureStreamEpoch,
+        captureRestartCount = prepared.captureRestartCount,
+        inputFence = prepared.inputFence,
+        panelLease = panelLease
+      )
+    ) return false
     return ticketActionV3Generation == generation &&
       ticketActionV3MutationGeneration == prepared.actionMutationGeneration &&
+      streamEpoch == prepared.captureStreamEpoch &&
+      prepared.watermark.first == prepared.captureStreamEpoch &&
       rootHardwareH264CaptureEngine.snapshot().restartCount == prepared.captureRestartCount &&
       synchronized(encoderLock) { ticketVisualActionWatermarkCurrentLocked(prepared.watermark) } &&
-      PhoneAutomationServiceBridge.ticketInputFenceIsCurrent(prepared.inputFence) &&
-      panelLease.beforeMutationAllowed()
+      ticketVisualObservationIsFreshForDispatch(
+        prepared.observation,
+        SystemClock.elapsedRealtime(),
+        ROOT_KEYFRAME_CACHE_MAX_AGE_MILLIS
+      )
+  }
+
+  private suspend fun ticketActivationInputFenceStillCurrent(
+    generation: Long,
+    actionMutationGeneration: Long,
+    captureStreamEpoch: Long,
+    captureRestartCount: Long,
+    inputFence: PhoneAutomationTicketInputFence,
+    panelLease: TicketActionPanelDarkLease
+  ): Boolean {
+    fun cheapFenceCurrent(): Boolean = ticketActionV3Generation == generation &&
+      ticketActionV3MutationGeneration == actionMutationGeneration &&
+      captureStreamEpoch > 0L && streamEpoch == captureStreamEpoch &&
+      rootHardwareH264CaptureEngine.snapshot().restartCount == captureRestartCount
+    if (!cheapFenceCurrent()) return false
+    if (!PhoneAutomationServiceBridge.ticketInputFenceIsCurrent(inputFence) ||
+      !panelLease.beforeMutationAllowed()
+    ) return false
+    return cheapFenceCurrent()
   }
 
   private suspend fun ticketVisualActivationSuccess(
@@ -4484,7 +4581,9 @@ class TicketStreamService : Service() {
         continue
       }
       if (probe != null) completedProbeSeen = true
-      val current = probe?.ticketActionObservation
+      // The exact probe id guarantees that this capture starts after the request. Use that request
+      // boundary as a conservative freshness origin instead of the later helper-output parse time.
+      val current = probe?.ticketActionObservation?.copy(atMillis = started)
       if (current != null && current.probeId == probeId) {
         consensus.offer(current, allowUnknown)?.let { return it }
       }
@@ -4497,11 +4596,24 @@ class TicketStreamService : Service() {
    * can arrive before MediaCodec emits the first frame of a restarted epoch, so publishing the
    * service counters directly can otherwise expose sequence zero to the browser.
    */
-  private suspend fun awaitTicketVisualActionFrameWatermark(reason: String): Pair<Long, Long>? {
+  private suspend fun awaitTicketVisualActionFrameWatermark(
+    reason: String,
+    notAfterMillis: Long = Long.MAX_VALUE
+  ): Pair<Long, Long>? {
     val startedAtMillis = SystemClock.elapsedRealtime()
+    val deadlineMillis = minOf(
+      startedAtMillis + TICKET_ACTION_V3_FRAME_WATERMARK_TIMEOUT_MILLIS,
+      notAfterMillis
+    )
+    if (startedAtMillis >= deadlineMillis) {
+      recordTicketEvent(
+        "ticket_action_frame_watermark_unproved",
+        "reason=$reason epoch=$streamEpoch sequence=$frameSequence"
+      )
+      return null
+    }
     val starting = synchronized(encoderLock) { streamEpoch to frameSequence }
     requestKeyFrame(reason)
-    val deadlineMillis = startedAtMillis + TICKET_ACTION_V3_FRAME_WATERMARK_TIMEOUT_MILLIS
     while (SystemClock.elapsedRealtime() < deadlineMillis) {
       val watermark = synchronized(encoderLock) {
         val currentEpoch = streamEpoch
@@ -15972,7 +16084,7 @@ class TicketStreamService : Service() {
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
     private const val SERVICE_DESTROY_JOIN_TIMEOUT_MILLIS = 12_000L
-    const val SERVER_VERSION = "ticket-stream-2026-09-04-tsf3-jit-single-watchdog-brightness-readback-v346"
+    const val SERVER_VERSION = "ticket-stream-2026-09-04-semantic-slider-fresh-dispatch-v347"
     private const val CONTROL_CODE_MARKER_RESULT_HIERARCHY = "__marker_control_code_result__"
     private const val FRAME_ENVELOPE_VERSION = "tsf3"
     private const val TICKET_SESSION_IDLE = "idle"

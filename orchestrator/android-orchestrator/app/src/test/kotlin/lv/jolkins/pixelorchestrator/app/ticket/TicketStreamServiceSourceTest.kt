@@ -601,15 +601,21 @@ class TicketStreamServiceSourceTest {
     val readiness = action.indexOf("PhoneAutomationServiceBridge.awaitAccessibilityConnection(")
     val initialProof = action.indexOf("awaitStableTicketVisualActionObservation(")
     val connectedFence = preparation.indexOf("PhoneAutomationServiceBridge.awaitStableTicketInputFence(")
+    val semanticProof = preparation.indexOf("awaitStableTicketSemanticSliderBounds(")
     val freshExactProof = preparation.indexOf("awaitStableTicketVisualActionObservation(")
     val watermark = preparation.indexOf("awaitTicketVisualActionFrameWatermark(")
 
     assertTrue(readiness >= 0)
     assertTrue(initialProof > readiness)
     assertTrue(connectedFence >= 0)
-    assertTrue(freshExactProof > connectedFence)
+    assertTrue(semanticProof > connectedFence)
+    assertTrue(freshExactProof > semanticProof)
     assertTrue(watermark > freshExactProof)
-    assertEquals(2, Regex("fastTicketRegistrationHierarchy\\(").findAll(preparation).count())
+    assertEquals(1, Regex("fastTicketRegistrationHierarchy\\(").findAll(preparation).count())
+    assertTrue(preparation.contains("TicketSemanticSliderStabilizationStatus.MISSING"))
+    assertTrue(preparation.contains("TicketSemanticSliderStabilizationStatus.UNSTABLE"))
+    assertTrue(preparation.contains("TicketSemanticSliderStabilizationStatus.FENCE_CHANGED"))
+    assertTrue(preparation.contains("notAfterMillis = visualProofDeadlineMillis"))
     assertTrue(activation.contains("ticketVisualActivationObservationAfterCompletedGesture("))
     assertTrue(activation.contains("ticket_action_gesture_completed_no_transition"))
     assertTrue(activation.contains("ticket_action_post_gesture_visual_unproved"))
@@ -618,6 +624,43 @@ class TicketStreamServiceSourceTest {
     assertFalse(preparation.contains("bottomTab"))
     assertTrue(activation.contains("ticketActivationCheckpointStore.recordNoTransitionProven(dispatching)"))
     assertTrue(activation.contains("ticket_action_no_transition_checkpoint_unproved"))
+  }
+
+  @Test
+  fun exactRegistrationFreshnessCannotBeRenewedByALaterGenericWatermark() {
+    val preparation = body(
+      service,
+      "private suspend fun prepareExactTicketActivationDispatch",
+      "private suspend fun ticketActivationPreparationStillCurrent"
+    )
+    val currentness = body(
+      service,
+      "private suspend fun ticketActivationPreparationStillCurrent",
+      "private suspend fun ticketActivationInputFenceStillCurrent"
+    )
+    val observation = body(
+      service,
+      "private suspend fun awaitStableTicketVisualActionObservation",
+      "/**\n   * Binds a terminal visual proof"
+    )
+    val activation = body(
+      service,
+      "private suspend fun activateTicketFromVisualAction",
+      "private suspend fun prepareExactTicketActivationDispatch"
+    )
+
+    assertTrue(observation.contains("copy(atMillis = started)"))
+    assertTrue(preparation.contains(
+      "freshObservation.atMillis + ROOT_KEYFRAME_CACHE_MAX_AGE_MILLIS"
+    ))
+    assertTrue(preparation.contains("notAfterMillis = visualProofDeadlineMillis"))
+    assertTrue(currentness.contains("ticketVisualObservationIsFreshForDispatch("))
+    assertTrue(currentness.contains("streamEpoch == prepared.captureStreamEpoch"))
+    assertTrue(currentness.contains("prepared.watermark.first == prepared.captureStreamEpoch"))
+    assertTrue(activation.indexOf("ticketActivationPreparationStillCurrent(") <
+      activation.indexOf("recordTicketActivationDispatching("))
+    assertTrue(activation.lastIndexOf("ticketActivationPreparationStillCurrent(") <
+      activation.indexOf("performTicketSliderFullStroke("))
   }
 
   @Test
@@ -1333,7 +1376,7 @@ class TicketStreamServiceSourceTest {
     assertFalse(action.contains("UiAutomator"))
     assertFalse(action.contains("dumpViviHierarchy"))
     assertTrue(service.contains(
-      "ticket-stream-2026-09-04-tsf3-jit-single-watchdog-brightness-readback-v346"
+      "ticket-stream-2026-09-04-semantic-slider-fresh-dispatch-v347"
     ))
     assertFalse(service.contains(
       "ticket-stream-2026-08-25-native-edge-action-clamp-proof-v320"
