@@ -77,14 +77,17 @@ class TicketCaptureCadenceSourceTest {
 
   @Test
   fun helperResolvesEachPostPrimerInputBeforeCadenceOrJitCanPark() {
-    assertTrue(helper.contains("CURRENT_INPUT_DRAIN_DEADLINE_MILLIS = 900L"))
     assertTrue(helper.contains("drainEncoderUntilInputResolved("))
     assertTrue(helper.contains("while (codecInputLedger.contains(inputStage))"))
-    assertTrue(helper.contains("monotonicTimeUs() - inputStage.captureStartUs"))
-    assertTrue(helper.contains("current codec input exceeded drain deadline"))
+    assertTrue(helper.contains("STARTUP_PRIMER_DRAIN_POLL_MILLIS * 1_000L"))
+    assertTrue(helper.contains("Encoder liveness belongs to the service watchdog"))
+    assertFalse(helper.contains("CURRENT_INPUT_DRAIN_DEADLINE_MILLIS"))
+    assertFalse(helper.contains("current codec input exceeded drain deadline"))
     assertTrue(helper.contains("if (codecInputLedger.size() == 0)"))
     assertFalse(helper.contains("long drainTimeoutUs = sent < 3"))
     assertTrue(helper.contains("MediaFormat.KEY_OPERATING_RATE, encoderFps"))
+    assertTrue(service.contains("STREAM_WATCHDOG_NO_ENCODER_RESTART_MILLIS = 3_000L"))
+    assertTrue(service.contains("STREAM_WATCHDOG_STALE_FRAME_RESTART_MILLIS = 3_000L"))
 
     val primerStart = helper.indexOf("private static StartupPrimerRun runStartupPrimer(")
     val primerEnd = helper.indexOf("private static void logStartupPrimerComplete(", primerStart)

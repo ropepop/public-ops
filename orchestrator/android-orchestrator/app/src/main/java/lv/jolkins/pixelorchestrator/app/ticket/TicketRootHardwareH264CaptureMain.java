@@ -46,10 +46,6 @@ public final class TicketRootHardwareH264CaptureMain {
   private static final long STARTUP_PRIMER_DRAIN_POLL_MILLIS = 20L;
   private static final long STARTUP_PRIMER_FINAL_DRAIN_MILLIS = 300L;
   private static final long STARTUP_PRIMER_SETTLE_MILLIS = 100L;
-  // Leave 350 ms of the relay's 1.25-second source-age budget for pipe, phone-to-relay,
-  // clock-uncertainty, and relay-to-browser work. If this exact post is still unresolved at
-  // 900 ms, the FIFO can no longer safely attribute later codec output, so restart the generation.
-  private static final long CURRENT_INPUT_DRAIN_DEADLINE_MILLIS = 900L;
   private static final long ARM_ACTIVATION_TIMEOUT_MILLIS = 5_000L;
   // The public viewer is an SDR canvas. Keep the encoder metadata truthful and apply only a
   // conservative display-referred lift here, after correcting the capture surface's R/B order.
@@ -1390,20 +1386,18 @@ public final class TicketRootHardwareH264CaptureMain {
     TicketCodecInputLedger.InputStage inputStage
   ) throws Exception {
     TicketEncoderDrainProgress progress = TicketEncoderDrainProgress.empty();
-    long deadlineUs = CURRENT_INPUT_DRAIN_DEADLINE_MILLIS * 1_000L;
+    // Keep this input as the sole outstanding steady-state post until its complete AU arrives.
+    // Its source timestamps remain truthful, so downstream freshness admission can discard a late
+    // picture without corrupting the FIFO. Encoder liveness belongs to the service watchdog,
+    // which can terminate this helper externally if output genuinely stalls.
     while (codecInputLedger.contains(inputStage)) {
-      long sourceAgeUs = Math.max(0L, monotonicTimeUs() - inputStage.captureStartUs);
-      long remainingUs = deadlineUs - sourceAgeUs;
-      if (remainingUs <= 0L) {
-        throw new IllegalStateException("current codec input exceeded drain deadline");
-      }
       progress = progress.plus(
         drainEncoder(
           encoder,
           output,
           outputAssembler,
           false,
-          Math.min(STARTUP_PRIMER_DRAIN_POLL_MILLIS * 1_000L, remainingUs),
+          STARTUP_PRIMER_DRAIN_POLL_MILLIS * 1_000L,
           startupPrimer,
           codecInputLedger,
           cadenceScheduler
