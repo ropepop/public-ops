@@ -196,6 +196,46 @@ class TicketWebSocketTest {
     assertEquals(1, closeCalls)
   }
 
+  @Test
+  fun generatedTextPayloadIsTimestampedOnlyAfterEarlierWritesReleaseTheLock() {
+    val blockingWriteStarted = CountDownLatch(1)
+    val releaseBlockingWrite = CountDownLatch(1)
+    val payloadBuilt = CountDownLatch(1)
+    val written = BlockingOutputStream(blockingWriteStarted, releaseBlockingWrite)
+    val client = TicketWebSocket(
+      socket = Socket(),
+      input = BufferedInputStream(ByteArrayInputStream(byteArrayOf())),
+      output = BufferedOutputStream(written),
+      onText = {},
+      onClose = {}
+    )
+    val executor = Executors.newFixedThreadPool(2)
+    try {
+      val blocker = executor.submit { client.sendText("blocking") }
+      assertTrue(blockingWriteStarted.await(2, TimeUnit.SECONDS))
+      val generated = executor.submit<Boolean> {
+        client.sendTextAtWrite {
+          payloadBuilt.countDown()
+          "clock-result"
+        }
+      }
+
+      assertFalse(payloadBuilt.await(100, TimeUnit.MILLISECONDS))
+      releaseBlockingWrite.countDown()
+      blocker.get(2, TimeUnit.SECONDS)
+      assertTrue(generated.get(2, TimeUnit.SECONDS))
+      assertTrue(payloadBuilt.await(2, TimeUnit.SECONDS))
+      assertArrayEquals(
+        serverFrame(0x1, "blocking".toByteArray()) +
+          serverFrame(0x1, "clock-result".toByteArray()),
+        written.toByteArray()
+      )
+    } finally {
+      releaseBlockingWrite.countDown()
+      executor.shutdownNow()
+    }
+  }
+
   private fun serverFrame(opcode: Int, payload: ByteArray): ByteArray {
     require(payload.size < 126)
     return byteArrayOf((0x80 or opcode).toByte(), payload.size.toByte()) + payload

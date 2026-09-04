@@ -20,6 +20,7 @@ class TicketStreamServiceSourceTest {
   private val config by lazy { source("ticket/TicketScreenConfig.kt") }
   private val h264Engine by lazy { source("ticket/TicketRootHardwareH264CaptureEngine.kt") }
   private val h264Main by lazy { source("ticket/TicketRootHardwareH264CaptureMain.java") }
+  private val tsf3Envelope by lazy { source("ticket/TicketTsf3FrameEnvelope.java") }
   private val panelDarkLease by lazy { source("ticket/TicketActionPanelDarkLease.kt") }
   private val rootInput by lazy { source("ticket/TicketControlCodeRootInput.kt") }
   private val visualAction by lazy { source("ticket/TicketVisualAction.kt") }
@@ -1332,7 +1333,7 @@ class TicketStreamServiceSourceTest {
     assertFalse(action.contains("UiAutomator"))
     assertFalse(action.contains("dumpViviHierarchy"))
     assertTrue(service.contains(
-      "ticket-stream-2026-09-04-proof-stream-idle-cleanup-v340"
+      "ticket-stream-2026-09-04-tsf3-jit-capture-v341"
     ))
     assertFalse(service.contains(
       "ticket-stream-2026-08-25-native-edge-action-clamp-proof-v320"
@@ -1863,7 +1864,7 @@ class TicketStreamServiceSourceTest {
     assertTrue(effects.contains("video_client_unexpected_delta"))
     assertTrue(cached.contains("cached.sequence == sourceTail.second"))
     assertTrue(cached.contains("cached.epoch == sourceTail.first"))
-    assertTrue(service.contains("VIDEO_CLIENT_MAX_FRAME_BYTES = 5 * 1024 * 1024"))
+    assertTrue(service.contains("TicketH264FrameRecord.MAX_PAYLOAD_BYTES"))
     assertFalse(service.contains("VIDEO_CLIENT_PENDING_MAX_FRAMES"))
     assertFalse(service.contains("VIDEO_CLIENT_PENDING_MAX_AGE"))
   }
@@ -1960,8 +1961,9 @@ class TicketStreamServiceSourceTest {
     assertTrue(envelope.contains("currentHeight = currentSize?.height"))
     assertTrue(envelope.contains("val epoch = streamEpoch"))
     assertTrue(envelope.contains("frameSequence += 1"))
-    assertTrue(envelope.contains("buffer.putLong(epoch)"))
-    assertTrue(envelope.contains("buffer.putLong(sequence)"))
+    assertTrue(envelope.contains("TicketTsf3FrameEnvelope.encode("))
+    assertTrue(tsf3Envelope.contains("buffer.putLong(epoch)"))
+    assertTrue(tsf3Envelope.contains("buffer.putLong(sequence)"))
     assertTrue(envelope.contains("latestKeyFrame = TicketCachedKeyFrame("))
     assertTrue(envelope.contains("epoch = epoch"))
     assertTrue(envelope.contains("sequence = sequence"))
@@ -2616,8 +2618,8 @@ class TicketStreamServiceSourceTest {
       "private fun destroyProcessAndWait"
     )
     assertTrue(h264Engine.contains("private val captureGeneration = AtomicLong(0L)"))
-    assertTrue(h264Engine.contains("val parserGeneration = advanceCaptureGeneration()"))
-    assertTrue(h264Engine.contains("if (parserGeneration == captureGeneration.get())"))
+    assertTrue(h264Engine.contains("val recordGeneration = advanceCaptureGeneration()"))
+    assertTrue(h264Engine.contains("if (sourceGeneration != captureGeneration.get()) continue"))
     assertTrue(stop.contains("advanceCaptureGeneration()"))
   }
 

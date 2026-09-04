@@ -70,7 +70,6 @@ import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.URLDecoder
-import java.nio.ByteBuffer
 import java.time.Instant
 import java.util.ArrayDeque
 import java.util.Collections
@@ -91,8 +90,7 @@ private data class TicketCachedKeyFrame(
   val epoch: Long,
   val sequence: Long,
   val envelope: ByteArray,
-  val cachedAtMillis: Long,
-  val timestampUs: Long
+  val cachedAtMillis: Long
 )
 
 private data class TicketSessionStartSafetyPreflight(
@@ -464,6 +462,9 @@ class TicketStreamService : Service() {
   private val canceledRigasSatiksmeBatchIds = Collections.synchronizedSet(mutableSetOf<String>())
   private val videoClients = Collections.synchronizedSet(mutableSetOf<TicketWebSocket>())
   private val clientInfo = mutableMapOf<TicketWebSocket, TicketClientInfo>()
+  private val captureDemandSessions = Collections.synchronizedMap(
+    mutableMapOf<TicketWebSocket, TicketCaptureDemandSession>()
+  )
   private val videoSendStates = TicketVideoClientDeliveryRegistry<TicketWebSocket>()
   private val encoderLock = Any()
   private val sessionMutex = Mutex()
@@ -1114,6 +1115,7 @@ class TicketStreamService : Service() {
       onClose = {
         if (video) {
           videoClients.remove(client)
+          captureDemandSessions.remove(client)
           recordTicketEventForTrace(
             "stream_client_closed",
             streamClientTraceDetail(info, "closed"),
@@ -1153,6 +1155,7 @@ class TicketStreamService : Service() {
       clientDisconnectStopJob = null
       if (video) {
         videoSendStates.add(client, newVideoClientDeliveryState())
+        captureDemandSessions[client] = TicketCaptureDemandSession()
         videoClients.add(client)
         recordTicketEventForCurrentVideoSocket(
           "stream_client_opened",
@@ -1319,9 +1322,53 @@ class TicketStreamService : Service() {
   }
 
   private fun handleVideoClientCommand(client: TicketWebSocket, message: String) {
+    val phoneReceiveUptimeMicros = SystemClock.elapsedRealtimeNanos() / 1_000L
+    val receivedAtUptimeMillis = phoneReceiveUptimeMicros / 1_000L
     val element = runCatching { json.parseToJsonElement(message).jsonObject }.getOrNull() ?: return
     when (element["type"]?.jsonPrimitive?.contentOrNull) {
       "keyframe" -> sendCachedKeyFrameOrRequest(client, element["reason"]?.jsonPrimitive?.contentOrNull ?: "video_client_request")
+      "capture_demand" -> {
+        val request = TicketCaptureDemandProtocol.parseRequest(element) ?: return
+        val session = captureDemandSessions[client] ?: return
+        val currentEpoch = synchronized(encoderLock) {
+          streamEpoch.takeIf {
+            streamActive &&
+              activeCaptureMode == CAPTURE_MODE_ROOT_HARDWARE_H264 &&
+              videoClients.contains(client)
+          } ?: 0L
+        }
+        session.admit(
+          request = request,
+          currentStreamEpoch = currentEpoch,
+          receivedAtUptimeMillis = receivedAtUptimeMillis,
+          nowUptimeMillis = SystemClock.elapsedRealtime()
+        ) { validUntilUptimeMillis ->
+          synchronized(encoderLock) {
+            if (
+              !streamActive ||
+              activeCaptureMode != CAPTURE_MODE_ROOT_HARDWARE_H264 ||
+              streamEpoch != request.streamEpoch ||
+              !videoClients.contains(client) ||
+              SystemClock.elapsedRealtime() > validUntilUptimeMillis
+            ) {
+              false
+            } else {
+              rootHardwareH264CaptureEngine.requestOrdinaryCaptureDemand(validUntilUptimeMillis)
+            }
+          }
+        }
+      }
+      "clock_probe" -> {
+        val request = TicketClockProbeProtocol.parseRequest(element) ?: return
+        client.sendTextAtWrite {
+          val phoneSendUptimeMicros = SystemClock.elapsedRealtimeNanos() / 1_000L
+          TicketClockProbeProtocol.encodeResult(
+            request,
+            phoneReceiveUptimeMicros,
+            phoneSendUptimeMicros
+          )
+        }
+      }
     }
   }
 
@@ -5937,6 +5984,9 @@ class TicketStreamService : Service() {
       return false
     }
     val health = rootHardwareH264CaptureEngine.snapshot(nowMillis)
+    if (health.active && health.ordinaryCaptureDemandGated && !health.captureFrameExpected) {
+      return true
+    }
     if (!health.active && health.state != "starting" && health.state != "restarting") {
       return false
     }
@@ -7272,6 +7322,8 @@ class TicketStreamService : Service() {
       health.bitrate,
       health.fps,
       health.frameDependencyMode,
+      health.ordinaryCaptureDemandGated,
+      health.captureFrameExpected,
       health.frames == 0L,
       health.frames == 1L,
       health.keyFrames == 0L,
@@ -7385,6 +7437,10 @@ class TicketStreamService : Service() {
       return
     }
     val health = rootHardwareH264CaptureEngine.snapshot(nowMillis)
+    if (health.active && health.ordinaryCaptureDemandGated && !health.captureFrameExpected) {
+      streamWatchdogStage = "demand_idle"
+      return
+    }
     val recoveryReason = when {
       !health.active -> "watchdog_no_encoder"
       lastFrameSentAtMillis == 0L && encoderStartAgeMillis >= STREAM_WATCHDOG_NO_FRAME_RESTART_MILLIS -> "watchdog_no_first_frame"
@@ -7425,7 +7481,7 @@ class TicketStreamService : Service() {
     val colorStandard = TicketScreenConfig.ROOT_HARDWARE_H264_COLOR_STANDARD
     val phoneUptimeMillis = SystemClock.elapsedRealtime()
     return """
-      {"type":"config","serverVersion":"$SERVER_VERSION","codec":"$codec","transport":"$transport","captureMode":"$activeCaptureMode","captureSource":${json.encodeToString(captureSource)},"captureMethod":${json.encodeToString(captureMethod)},"rootCapture":true,"frameEnvelope":"$FRAME_ENVELOPE_VERSION","frameDependencyMode":"$frameDependencyMode","streamEpoch":$configuredEpoch,"phoneUptimeMillis":$phoneUptimeMillis,"qualityProfile":"$qualityProfile","colorCorrection":${json.encodeToString(colorCorrection)},"colorStandard":${json.encodeToString(colorStandard)},"width":${size.width},"height":${size.height},"sourceWidth":${size.sourceWidth},"sourceHeight":${size.sourceHeight},"sourceLeftCrop":${size.sourceLeftCrop},"sourceTopCrop":${size.sourceTopCrop},"sourceRightCrop":${size.sourceRightCrop},"sourceBottomCrop":${size.sourceBottomCrop},"sourceVisibleWidth":${size.sourceVisibleWidth},"sourceVisibleHeight":${size.sourceVisibleHeight},"bitrate":$bitrate,"fps":$fps,"sourceFps":$sourceFps,"keyframeIntervalFrames":$keyframeIntervalFrames,"feedbackVersion":$feedbackVersion,"keyFrameIntervalMillis":$keyFrameInterval}
+      {"type":"config","serverVersion":"$SERVER_VERSION","codec":"$codec","transport":"$transport","captureMode":"$activeCaptureMode","captureSource":${json.encodeToString(captureSource)},"captureMethod":${json.encodeToString(captureMethod)},"rootCapture":true,"frameEnvelope":"$FRAME_ENVELOPE_VERSION","frameDependencyMode":"$frameDependencyMode","streamEpoch":$configuredEpoch,"phoneUptimeMillis":$phoneUptimeMillis,"captureDemandVersion":${TicketCaptureDemandProtocol.VERSION},"captureDemandTtlMillis":${TicketCaptureDemandProtocol.TTL_MILLIS},"qualityProfile":"$qualityProfile","colorCorrection":${json.encodeToString(colorCorrection)},"colorStandard":${json.encodeToString(colorStandard)},"width":${size.width},"height":${size.height},"sourceWidth":${size.sourceWidth},"sourceHeight":${size.sourceHeight},"sourceLeftCrop":${size.sourceLeftCrop},"sourceTopCrop":${size.sourceTopCrop},"sourceRightCrop":${size.sourceRightCrop},"sourceBottomCrop":${size.sourceBottomCrop},"sourceVisibleWidth":${size.sourceVisibleWidth},"sourceVisibleHeight":${size.sourceVisibleHeight},"bitrate":$bitrate,"fps":$fps,"sourceFps":$sourceFps,"keyframeIntervalFrames":$keyframeIntervalFrames,"feedbackVersion":$feedbackVersion,"keyFrameIntervalMillis":$keyFrameInterval}
     """.trimIndent()
   }
 
@@ -7619,9 +7675,7 @@ class TicketStreamService : Service() {
   }
 
   private fun broadcastFrame(
-    keyFrame: Boolean,
-    timestampUs: Long,
-    payload: ByteArray,
+    sourceFrame: TicketRootCaptureFrame,
     acceptedGeneration: TicketVideoFrameGeneration
   ): TicketVideoDeliveryFrame? {
     val sentAtMillis = SystemClock.elapsedRealtime()
@@ -7642,31 +7696,37 @@ class TicketStreamService : Service() {
       if (epoch <= 0L) return@synchronized null
       frameSequence += 1
       val sequence = frameSequence
-      val buffer = ByteBuffer.allocate(FRAME_ENVELOPE_HEADER_BYTES + payload.size)
-      buffer.putInt(FRAME_ENVELOPE_MAGIC)
-      buffer.put(if (keyFrame) FRAME_FLAG_KEYFRAME else 0.toByte())
-      buffer.putLong(epoch)
-      buffer.putLong(sequence)
-      buffer.putLong(timestampUs)
-      buffer.put(payload)
-      val frame = buffer.array()
+      val frame = TicketTsf3FrameEnvelope.encode(
+        sourceFrame.keyFrame,
+        epoch,
+        sequence,
+        sourceFrame.captureAttemptId,
+        sourceFrame.codecGeneration,
+        sourceFrame.captureStartUs,
+        sourceFrame.captureCompleteUs,
+        sourceFrame.codecInputUs,
+        sourceFrame.codecOutputUs,
+        sourceFrame.recordEmissionUs,
+        0L,
+        0L,
+        sourceFrame.payload
+      )
       clearStartupDisconnectGrace()
       lastFrameBytes = frame.size
       lastFrameSentAtMillis = sentAtMillis
       noteFrameBytes(frame.size, sentAtMillis)
-      if (keyFrame) {
+      if (sourceFrame.keyFrame) {
         lastKeyFrameBytes = frame.size
         latestKeyFrame = TicketCachedKeyFrame(
           epoch = epoch,
           sequence = sequence,
           envelope = frame,
-          cachedAtMillis = sentAtMillis,
-          timestampUs = timestampUs
+          cachedAtMillis = sentAtMillis
         )
       }
       TicketVideoDeliveryFrame(
         bytes = frame,
-        keyFrame = keyFrame,
+        keyFrame = sourceFrame.keyFrame,
         epoch = epoch,
         sequence = sequence
       )
@@ -7848,9 +7908,7 @@ class TicketStreamService : Service() {
     }
     val firstVisibleFrame = sentFrames == 0L
     val deliveredFrame = broadcastFrame(
-      keyFrame = true,
-      timestampUs = frame.timestampUs,
-      payload = frame.payload,
+      sourceFrame = frame,
       acceptedGeneration = acceptedGeneration
     ) ?: run {
       hardwareCaptureSnapshot = rootHardwareH264CaptureEngine.snapshot()
@@ -7975,6 +8033,10 @@ class TicketStreamService : Service() {
       return false
     }
     if (hardwareStartupStillPreparing(nowMillis)) {
+      return false
+    }
+    val health = rootHardwareH264CaptureEngine.snapshot(nowMillis)
+    if (health.active && health.ordinaryCaptureDemandGated && !health.captureFrameExpected) {
       return false
     }
     val lastFrameAge = ageMillis(lastFrameSentAtMillis, nowMillis)
@@ -15811,12 +15873,9 @@ class TicketStreamService : Service() {
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
     private const val SERVICE_DESTROY_JOIN_TIMEOUT_MILLIS = 12_000L
-    const val SERVER_VERSION = "ticket-stream-2026-09-04-proof-stream-idle-cleanup-v340"
+    const val SERVER_VERSION = "ticket-stream-2026-09-04-tsf3-jit-capture-v341"
     private const val CONTROL_CODE_MARKER_RESULT_HIERARCHY = "__marker_control_code_result__"
-    private const val FRAME_ENVELOPE_VERSION = "tsf2"
-    private const val FRAME_ENVELOPE_MAGIC = 0x54534632
-    private const val FRAME_ENVELOPE_HEADER_BYTES = 29
-    private const val FRAME_FLAG_KEYFRAME: Byte = 1
+    private const val FRAME_ENVELOPE_VERSION = "tsf3"
     private const val TICKET_SESSION_IDLE = "idle"
     private const val TICKET_SESSION_STARTING = "starting"
     private const val TICKET_SESSION_LIVE = "live"
@@ -15867,8 +15926,9 @@ class TicketStreamService : Service() {
     private const val KEY_VIVI_MEMORY_TICKET_WALL_MILLIS = "ticket_detail_wall_millis"
     private const val SEND_BITRATE_WINDOW_MILLIS = 1_000L
     private const val VIDEO_CLIENT_SLOW_WRITE_MILLIS = 100L
-    private const val VIDEO_CLIENT_MAX_FRAME_BYTES = 5 * 1024 * 1024
-    private const val VIDEO_CLIENT_SLOW_CLOSE_MILLIS = 250L
+    private const val VIDEO_CLIENT_MAX_FRAME_BYTES =
+      TicketTsf3FrameEnvelope.HEADER_BYTES + TicketH264FrameRecord.MAX_PAYLOAD_BYTES
+    private const val VIDEO_CLIENT_SLOW_CLOSE_MILLIS = ROOT_KEYFRAME_CACHE_MAX_AGE_MILLIS
     private const val TICKET_WAKE_BUDGET_MILLIS = 3_000L
     private const val TICKET_FAST_PUBLIC_OPEN_BUDGET_MILLIS = 5_000L
     private const val TICKET_FAST_PUBLIC_OPEN_ROOT_PROOF_TIMEOUT_MILLIS = 6_000L
