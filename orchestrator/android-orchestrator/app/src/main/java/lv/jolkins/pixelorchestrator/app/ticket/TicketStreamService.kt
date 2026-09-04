@@ -5987,6 +5987,9 @@ class TicketStreamService : Service() {
     if (health.active && health.ordinaryCaptureDemandGated && !health.captureFrameExpected) {
       return true
     }
+    if (hardwareStartupFirstUsefulFramePending(health)) {
+      return true
+    }
     if (!health.active && health.state != "starting" && health.state != "restarting") {
       return false
     }
@@ -7441,6 +7444,10 @@ class TicketStreamService : Service() {
       streamWatchdogStage = "demand_idle"
       return
     }
+    if (hardwareStartupFirstUsefulFramePending(health)) {
+      streamWatchdogStage = "waiting_startup_first_useful_frame"
+      return
+    }
     val recoveryReason = when {
       !health.active -> "watchdog_no_encoder"
       lastFrameSentAtMillis == 0L && encoderStartAgeMillis >= STREAM_WATCHDOG_NO_FRAME_RESTART_MILLIS -> "watchdog_no_first_frame"
@@ -8056,11 +8063,27 @@ class TicketStreamService : Service() {
     if (ticketSessionState == TICKET_SESSION_STARTING || !hardwareCaptureVerified) {
       return true
     }
+    val health = rootHardwareH264CaptureEngine.snapshot(nowMillis)
+    if (hardwareStartupFirstUsefulFramePending(health)) {
+      return true
+    }
     if (lastFrameSentAtMillis == 0L) {
       val encoderStartAgeMillis = ageMillis(lastEncoderStartAtMillis, nowMillis)
       return encoderStartAgeMillis == null || encoderStartAgeMillis < STREAM_WATCHDOG_NO_FRAME_RESTART_MILLIS
     }
     return encodedFrames == 0L
+  }
+
+  private fun hardwareStartupFirstUsefulFramePending(health: TicketHardwareH264Health): Boolean {
+    return TicketStreamStartupRecoveryPolicy.waitingForFirstUsefulFrame(
+      encoderActive = health.active,
+      encoderState = health.state,
+      encoderStartAgeMillis = health.lastStartAgoMillis,
+      lastFrameAgeMillis = health.lastFrameAgoMillis,
+      lastFrameSourceToServiceMillis = health.lastFrameSourceToServiceMillis,
+      graceMillis = STREAM_WATCHDOG_STARTUP_FIRST_USEFUL_FRAME_GRACE_MILLIS,
+      sourceUsefulnessMillis = ROOT_KEYFRAME_CACHE_MAX_AGE_MILLIS
+    )
   }
 
   private fun sendStatus(client: TicketWebSocket) {
@@ -15873,7 +15896,7 @@ class TicketStreamService : Service() {
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
     private const val SERVICE_DESTROY_JOIN_TIMEOUT_MILLIS = 12_000L
-    const val SERVER_VERSION = "ticket-stream-2026-09-04-tsf3-jit-capture-v341"
+    const val SERVER_VERSION = "ticket-stream-2026-09-04-tsf3-jit-startup-grace-v342"
     private const val CONTROL_CODE_MARKER_RESULT_HIERARCHY = "__marker_control_code_result__"
     private const val FRAME_ENVELOPE_VERSION = "tsf3"
     private const val TICKET_SESSION_IDLE = "idle"
@@ -15898,11 +15921,14 @@ class TicketStreamService : Service() {
     private const val ROOT_KEYFRAME_CACHE_MAX_AGE_MILLIS = 1_250L
     private const val LIVE_FRAME_MAX_AGE_MILLIS = 2_000L
     private const val ACTIVE_STREAM_REUSE_TICKET_DETAIL_MAX_AGE_MILLIS = 5 * 60_000L
+    private const val TICKET_FAST_PUBLIC_OPEN_ROOT_PROOF_TIMEOUT_MILLIS = 6_000L
     private const val STREAM_STALE_ENGINE_RESTART_MILLIS = 3_000L
     private const val STREAM_WATCHDOG_POLL_MILLIS = 500L
     private const val STREAM_WATCHDOG_NO_ENCODER_RESTART_MILLIS = 3_000L
     private const val STREAM_WATCHDOG_NO_FRAME_RESTART_MILLIS = 3_000L
     private const val STREAM_WATCHDOG_STALE_FRAME_RESTART_MILLIS = 3_000L
+    private const val STREAM_WATCHDOG_STARTUP_FIRST_USEFUL_FRAME_GRACE_MILLIS =
+      TICKET_FAST_PUBLIC_OPEN_ROOT_PROOF_TIMEOUT_MILLIS
     private const val STREAM_WATCHDOG_RECOVERY_COOLDOWN_MILLIS = 1_000L
     private const val SPACETIME_DESIRED_RECOVERY_COOLDOWN_MILLIS = 20_000L
     private const val SPACETIME_DESIRED_RECOVERY_STALE_BLOCK_MILLIS = 15_000L
@@ -15931,7 +15957,6 @@ class TicketStreamService : Service() {
     private const val VIDEO_CLIENT_SLOW_CLOSE_MILLIS = ROOT_KEYFRAME_CACHE_MAX_AGE_MILLIS
     private const val TICKET_WAKE_BUDGET_MILLIS = 3_000L
     private const val TICKET_FAST_PUBLIC_OPEN_BUDGET_MILLIS = 5_000L
-    private const val TICKET_FAST_PUBLIC_OPEN_ROOT_PROOF_TIMEOUT_MILLIS = 6_000L
     private const val TICKET_FAST_PUBLIC_OPEN_VISUAL_PROOF_POLL_MILLIS = 40L
     private const val TICKET_FAST_PUBLIC_OPEN_VISUAL_PROOF_SAMPLE_GAP_MILLIS = 80L
     private const val TICKET_DETAIL_VISUAL_PROOF_TIMEOUT_MILLIS = 3_000L

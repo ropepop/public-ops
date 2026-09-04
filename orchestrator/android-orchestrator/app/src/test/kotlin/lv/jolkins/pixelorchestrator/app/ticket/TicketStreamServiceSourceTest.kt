@@ -1333,7 +1333,7 @@ class TicketStreamServiceSourceTest {
     assertFalse(action.contains("UiAutomator"))
     assertFalse(action.contains("dumpViviHierarchy"))
     assertTrue(service.contains(
-      "ticket-stream-2026-09-04-tsf3-jit-capture-v341"
+      "ticket-stream-2026-09-04-tsf3-jit-startup-grace-v342"
     ))
     assertFalse(service.contains(
       "ticket-stream-2026-08-25-native-edge-action-clamp-proof-v320"
@@ -3256,6 +3256,32 @@ class TicketStreamServiceSourceTest {
     assertTrue(restart.contains("hardwareCaptureVerified = verifiedBeforeRestart"))
     assertTrue(watchdog.contains("!hardwareFrameBroadcastAllowed || !hardwareCaptureVerified"))
     assertTrue(watchdog.contains("waiting_ticket_ready"))
+  }
+
+  @Test
+  fun watchdogKeepsThreeSecondRecoveryButGrantsOnlyCurrentEncoderStartupGrace() {
+    val recover = body(
+      service,
+      "private fun activeHardwareStreamStartingForRecovery",
+      "private fun recoverTicketSessionReason"
+    )
+    val watchdog = body(service, "private fun evaluateStreamWatchdog", "private fun configMessage")
+    val stale = body(
+      service,
+      "private fun activeStreamStaleForRecovery",
+      "private fun sendStatus"
+    )
+    assertTrue(service.contains("STREAM_WATCHDOG_NO_ENCODER_RESTART_MILLIS = 3_000L"))
+    assertTrue(service.contains("STREAM_WATCHDOG_STALE_FRAME_RESTART_MILLIS = 3_000L"))
+    assertTrue(service.contains(
+      "STREAM_WATCHDOG_STARTUP_FIRST_USEFUL_FRAME_GRACE_MILLIS =\n" +
+        "      TICKET_FAST_PUBLIC_OPEN_ROOT_PROOF_TIMEOUT_MILLIS"
+    ))
+    assertTrue(watchdog.contains("hardwareStartupFirstUsefulFramePending(health)"))
+    assertTrue(watchdog.contains("waiting_startup_first_useful_frame"))
+    assertTrue(recover.contains("hardwareStartupFirstUsefulFramePending(health)"))
+    assertTrue(stale.contains("hardwareStartupStillPreparing(nowMillis)"))
+    assertTrue(stale.contains("hardwareStartupFirstUsefulFramePending(health)"))
   }
 
   @Test
