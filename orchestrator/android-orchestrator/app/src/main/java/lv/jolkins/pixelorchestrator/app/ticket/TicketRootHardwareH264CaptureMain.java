@@ -46,6 +46,10 @@ public final class TicketRootHardwareH264CaptureMain {
   private static final long STARTUP_PRIMER_DRAIN_POLL_MILLIS = 20L;
   private static final long STARTUP_PRIMER_FINAL_DRAIN_MILLIS = 300L;
   private static final long STARTUP_PRIMER_SETTLE_MILLIS = 100L;
+  // Leave 350 ms of the relay's 1.25-second source-age budget for pipe, phone-to-relay,
+  // clock-uncertainty, and relay-to-browser work. If this exact post is still unresolved at
+  // 900 ms, the FIFO can no longer safely attribute later codec output, so restart the generation.
+  private static final long CURRENT_INPUT_DRAIN_DEADLINE_MILLIS = 900L;
   private static final long ARM_ACTIVATION_TIMEOUT_MILLIS = 5_000L;
   // The public viewer is an SDR canvas. Keep the encoder metadata truthful and apply only a
   // conservative display-referred lift here, after correcting the capture surface's R/B order.
@@ -253,7 +257,6 @@ public final class TicketRootHardwareH264CaptureMain {
           }
           explicitSyncFrame = syncFrameRequested.getAndSet(false);
         }
-        long frameIntervalMillis = cadenceScheduler.intervalMillis();
         // Ask explicitly on every input in addition to the all-intra MediaFormat contract.
         if (sent > 0) {
           requestSyncFrame(encoder);
@@ -426,27 +429,24 @@ public final class TicketRootHardwareH264CaptureMain {
             drawBitmap(inputSurface, source.bitmap, sourceCrop, destination, paint);
             long codecInputUs = monotonicTimeUs();
             drawFinished = codecInputUs / 1_000L;
-            codecInputLedger.add(new TicketCodecInputLedger.InputStage(
+            TicketCodecInputLedger.InputStage inputStage = new TicketCodecInputLedger.InputStage(
               captureAttemptId,
               codecGeneration,
               captureStartUs,
               captureCompleteUs,
               codecInputUs
-            ));
-            long drainTimeoutUs = sent < 3
-              ? Math.min(80_000L, Math.max(25_000L, frameIntervalMillis * 1_000L))
-              : 10_000L;
+            );
+            codecInputLedger.add(inputStage);
             encoderRun = new StartupPrimerRun(
               drawFinished - drawStarted,
-              drainEncoder(
+              drainEncoderUntilInputResolved(
                 encoder,
                 output,
                 outputAssembler,
-                false,
-                drainTimeoutUs,
                 startupPrimer.finished() ? null : startupPrimer,
                 codecInputLedger,
-                cadenceScheduler
+                cadenceScheduler,
+                inputStage
               )
             );
             if (
@@ -1281,7 +1281,11 @@ public final class TicketRootHardwareH264CaptureMain {
         if (endOfStream) {
           continue;
         }
-        forwardSelectedBoundaryAccessUnit(output, startupPrimer, cadenceScheduler);
+        // A short empty poll can occur between queued primer siblings and the current picture.
+        // Finalize the boundary only after every posted input has produced its complete AU.
+        if (codecInputLedger.size() == 0) {
+          forwardSelectedBoundaryAccessUnit(output, startupPrimer, cadenceScheduler);
+        }
         return drainProgress;
       }
       if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED || index == MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED) {
@@ -1374,6 +1378,39 @@ public final class TicketRootHardwareH264CaptureMain {
         timeoutUs = 0L;
       }
     }
+  }
+
+  private static TicketEncoderDrainProgress drainEncoderUntilInputResolved(
+    MediaCodec encoder,
+    OutputStream output,
+    TicketH264EncoderOutputAssembler outputAssembler,
+    TicketEncoderStartupPrimer startupPrimer,
+    TicketCodecInputLedger codecInputLedger,
+    TicketCaptureCadenceScheduler cadenceScheduler,
+    TicketCodecInputLedger.InputStage inputStage
+  ) throws Exception {
+    TicketEncoderDrainProgress progress = TicketEncoderDrainProgress.empty();
+    long deadlineUs = CURRENT_INPUT_DRAIN_DEADLINE_MILLIS * 1_000L;
+    while (codecInputLedger.contains(inputStage)) {
+      long sourceAgeUs = Math.max(0L, monotonicTimeUs() - inputStage.captureStartUs);
+      long remainingUs = deadlineUs - sourceAgeUs;
+      if (remainingUs <= 0L) {
+        throw new IllegalStateException("current codec input exceeded drain deadline");
+      }
+      progress = progress.plus(
+        drainEncoder(
+          encoder,
+          output,
+          outputAssembler,
+          false,
+          Math.min(STARTUP_PRIMER_DRAIN_POLL_MILLIS * 1_000L, remainingUs),
+          startupPrimer,
+          codecInputLedger,
+          cadenceScheduler
+        )
+      );
+    }
+    return progress;
   }
 
   static void forwardSelectedBoundaryAccessUnit(

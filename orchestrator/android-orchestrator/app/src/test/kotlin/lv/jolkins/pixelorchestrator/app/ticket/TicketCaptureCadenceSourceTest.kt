@@ -76,6 +76,32 @@ class TicketCaptureCadenceSourceTest {
   }
 
   @Test
+  fun helperResolvesEachPostPrimerInputBeforeCadenceOrJitCanPark() {
+    assertTrue(helper.contains("CURRENT_INPUT_DRAIN_DEADLINE_MILLIS = 900L"))
+    assertTrue(helper.contains("drainEncoderUntilInputResolved("))
+    assertTrue(helper.contains("while (codecInputLedger.contains(inputStage))"))
+    assertTrue(helper.contains("monotonicTimeUs() - inputStage.captureStartUs"))
+    assertTrue(helper.contains("current codec input exceeded drain deadline"))
+    assertTrue(helper.contains("if (codecInputLedger.size() == 0)"))
+    assertFalse(helper.contains("long drainTimeoutUs = sent < 3"))
+    assertTrue(helper.contains("MediaFormat.KEY_OPERATING_RATE, encoderFps"))
+
+    val primerStart = helper.indexOf("private static StartupPrimerRun runStartupPrimer(")
+    val primerEnd = helper.indexOf("private static void logStartupPrimerComplete(", primerStart)
+    val primerBody = helper.substring(primerStart, primerEnd)
+    assertTrue(primerBody.contains("STARTUP_PRIMER_DRAIN_POLL_MILLIS * 1_000L"))
+    assertFalse(primerBody.contains("drainEncoderUntilInputResolved("))
+
+    val idleBoundaryGuard = helper.indexOf("if (codecInputLedger.size() == 0)")
+    val idleBoundaryForward = helper.indexOf(
+      "forwardSelectedBoundaryAccessUnit(output, startupPrimer, cadenceScheduler);",
+      idleBoundaryGuard
+    )
+    assertTrue(idleBoundaryGuard >= 0)
+    assertTrue(idleBoundaryForward > idleBoundaryGuard)
+  }
+
+  @Test
   fun startupGateClosesOnlyAfterTheFirstSteadySurfacePostAndDrain() {
     val steadyBranchStart = helper.indexOf(
       "boolean closeStartupPrimerAfterDrain ="

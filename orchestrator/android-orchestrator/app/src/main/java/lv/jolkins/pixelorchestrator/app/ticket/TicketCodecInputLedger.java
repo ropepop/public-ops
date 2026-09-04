@@ -37,6 +37,10 @@ final class TicketCodecInputLedger {
     return stage;
   }
 
+  boolean contains(InputStage stage) {
+    return stage != null && pending.contains(stage);
+  }
+
   void clear() {
     pending.clear();
   }
