@@ -922,6 +922,8 @@ class TicketStreamServiceSourceTest {
       "private fun sqlLiteral"
     )
     assertFalse(client.contains("compatibility_fallback"))
+    assertTrue(client.contains("val action = envelope.action"))
+    assertFalse(client.contains("query("))
   }
 
   @Test
@@ -1430,7 +1432,7 @@ class TicketStreamServiceSourceTest {
     assertFalse(action.contains("UiAutomator"))
     assertFalse(action.contains("dumpViviHierarchy"))
     assertTrue(service.contains(
-      "ticket-stream-2026-09-05-canonical-terminal-capture-age-v350"
+      "ticket-stream-2026-09-05-canonical-terminal-v351"
     ))
     assertFalse(service.contains(
       "ticket-stream-2026-08-25-native-edge-action-clamp-proof-v320"
