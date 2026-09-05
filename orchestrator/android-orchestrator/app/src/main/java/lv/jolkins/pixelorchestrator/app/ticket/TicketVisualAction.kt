@@ -6,6 +6,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import java.time.Instant
+import java.time.temporal.ChronoUnit
 
 internal enum class TicketVisualActionTarget(val wireName: String, val activatesTicket: Boolean = false) {
   OPEN_LATEST_UNACTIVATED("open_latest_unactivated"),
@@ -94,6 +95,36 @@ internal data class TicketActionFinalizationEnvelope(
   val refreshActivationRevision: String,
   val action: TicketVisualActionSnapshot
 )
+
+/** v349 could rewrite a failed combined terminal after the server had already accepted it. */
+internal fun ticketVisualLegacyTerminalAcknowledgment(
+  retained: TicketActionFinalizationEnvelope,
+  durable: TicketVisualActionSnapshot
+): TicketActionFinalizationEnvelope? {
+  val local = retained.action
+  if (!local.terminal || local.ok ||
+    local.target != TicketVisualActionTarget.OPEN_LATEST_AND_REGISTER.wireName ||
+    local.status != "needs_attention" || local.phase != "outcome_unknown" ||
+    local.currentView != TicketVisualActionView.UNKNOWN ||
+    local.reason != "ticket_action_frame_watermark_unproved" ||
+    local.actionId.isBlank() || local.activationAttemptId != local.actionId ||
+    local.activationRevision.isNotBlank() || local.sliderRegion != null ||
+    local.streamEpoch <= 0L || local.frameSequence <= 0L ||
+    durable.phase != "not_dispatched" ||
+    durable.currentView != TicketVisualActionView.LATEST_UNACTIVATED
+  ) return null
+  val sameCompletion = runCatching {
+    Instant.parse(local.completedAt).truncatedTo(ChronoUnit.MICROS) ==
+      Instant.parse(durable.completedAt).truncatedTo(ChronoUnit.MICROS)
+  }.getOrDefault(false)
+  if (!sameCompletion || local.copy(
+      phase = durable.phase,
+      currentView = durable.currentView,
+      completedAt = durable.completedAt
+    ) != durable
+  ) return null
+  return retained.copy(action = durable)
+}
 
 internal data class TicketVisualSwitchAnchors(
   val recentActivatedAnchor: String = "",
@@ -768,9 +799,13 @@ internal fun ticketVisualObservationIsFreshForDispatch(
   observation: TicketVisualActionObservation,
   nowMillis: Long,
   maxAgeMillis: Long
-): Boolean = observation.atMillis > 0L &&
-  nowMillis >= observation.atMillis &&
-  nowMillis - observation.atMillis <= maxAgeMillis.coerceAtLeast(0L)
+): Boolean {
+  val capturedAtMillis = observation.captureStartUs / 1_000L
+  return observation.probeId > 0L && observation.atMillis > 0L &&
+    observation.captureStartUs > 0L && capturedAtMillis >= observation.atMillis &&
+    nowMillis >= capturedAtMillis &&
+    nowMillis - capturedAtMillis <= maxAgeMillis.coerceAtLeast(0L)
+}
 
 /** The encoded picture must be the exact observed capture or later in the same stream. */
 internal fun ticketVisualFrameMatchesRegistrationObservation(
@@ -782,8 +817,6 @@ internal fun ticketVisualFrameMatchesRegistrationObservation(
   maxAgeMillis: Long
 ): Boolean = ticketVisualObservationIsFreshForDispatch(observation, nowMillis, maxAgeMillis) &&
   proofStreamEpoch > 0L && frameEpoch == proofStreamEpoch &&
-  observation.captureStartUs > 0L &&
-  observation.captureStartUs / 1_000L >= observation.atMillis &&
   frameCaptureStartUs >= observation.captureStartUs &&
   frameCaptureStartUs / 1_000L <= nowMillis
 

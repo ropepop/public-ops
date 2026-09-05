@@ -2879,15 +2879,7 @@ class TicketStreamService : Service() {
             } else {
               null
             }
-            val failurePhase = when {
-              checkpoint?.stage == TicketActivationCheckpointStage.NO_TRANSITION_PROVEN &&
-                checkpoint.dispatchOrdinal >= 2 -> "no_transition"
-              checkpoint?.stage == TicketActivationCheckpointStage.NO_TRANSITION_PROVEN ->
-                "retry_not_dispatched"
-              checkpoint?.dispatchOrdinal?.let { ordinal -> ordinal > 0 } == true ->
-                "outcome_unknown"
-              else -> "not_dispatched"
-            }
+            val failurePhase = ticketActivationFailureTerminalPhase(checkpoint)
             ticketVisualActionTerminal(
               request,
               ok = false,
@@ -3295,13 +3287,15 @@ class TicketStreamService : Service() {
       else -> provisional
     }
     val terminal = if (request.target.activatesTicket && !rawTerminal.ok) {
-      val stablePhase = provisional.phase.takeIf {
-        it in setOf("retry_not_dispatched", "no_transition", "outcome_unknown")
-      } ?: if (completedLease?.snapshot?.mutationMayHaveDispatched == true) {
-        "outcome_unknown"
+      val checkpointRevision = if (request.target == TicketVisualActionTarget.REGISTER_CURRENT) {
+        request.expectedInteractionRevision
       } else {
-        "not_dispatched"
+        command.revision
       }
+      val stablePhase = ticketActivationFailureTerminalPhase(
+        ticketActivationCheckpoint(command.id, checkpointRevision, request.attemptId),
+        provisional.phase
+      )
       rawTerminal.copy(
         status = "needs_attention",
         phase = stablePhase,
@@ -3327,25 +3321,23 @@ class TicketStreamService : Service() {
     }
     val terminalExpectedNegativeProof =
       ticketVisualLatestNotDetectedTerminalHasBoundProof(terminal)
-    if (terminal.ok || terminalExpectedNegativeProof || terminal != provisional) {
-      val terminalObservation = deferredObservation.takeIf {
-        (terminal.ok || terminalExpectedNegativeProof) && successfulProofCurrent
-      }
-      if (!persistTicketVisualTerminalSnapshot(request, terminal, terminalObservation)) {
-        recordTicketEvent(
-          "ticket_action_terminal_journal_unproved",
-          "action=${request.actionId.takeLast(24)} status=${terminal.status}"
-        )
-        return terminal.copy(
-          status = "needs_attention",
-          phase = "needs_attention",
-          reason = "ticket_action_terminal_journal_unproved",
-          switchAvailable = false,
-          switchExpiresAt = "",
-          sliderRegion = null,
-          ok = false
-        )
-      }
+    val terminalObservation = deferredObservation.takeIf {
+      (terminal.ok || terminalExpectedNegativeProof) && successfulProofCurrent
+    }
+    if (!persistTicketVisualTerminalSnapshot(request, terminal, terminalObservation)) {
+      recordTicketEvent(
+        "ticket_action_terminal_journal_unproved",
+        "action=${request.actionId.takeLast(24)} status=${terminal.status}"
+      )
+      return terminal.copy(
+        status = "needs_attention",
+        phase = "needs_attention",
+        reason = "ticket_action_terminal_journal_unproved",
+        switchAvailable = false,
+        switchExpiresAt = "",
+        sliderRegion = null,
+        ok = false
+      )
     }
     if (terminal.ok && recoveredControlCodeSurface && recoveredControlCodeCleanupCommitted) {
       publishControlCodeReadyAfterPanelFinalization(lastControlCodeRequestId.orEmpty())
@@ -4343,7 +4335,8 @@ class TicketStreamService : Service() {
     ) {
       return TicketActivationPreparationResult(reason = "ticket_action_visual_unproved")
     }
-    val visualProofDeadlineMillis = freshObservation.atMillis + ROOT_KEYFRAME_CACHE_MAX_AGE_MILLIS
+    val visualProofDeadlineMillis =
+      freshObservation.captureStartUs / 1_000L + ROOT_KEYFRAME_CACHE_MAX_AGE_MILLIS
     val watermark = awaitTicketVisualActionFrameWatermark(
       reason = "ticket_action_v3_exact_input_watermark",
       notAfterMillis = visualProofDeadlineMillis,
@@ -4585,7 +4578,7 @@ class TicketStreamService : Service() {
       }
       if (probe != null) completedProbeSeen = true
       // The exact probe id guarantees that this capture starts after the request. Use that request
-      // boundary as a conservative freshness origin instead of the later helper-output parse time.
+      // boundary to reject an older capture; actual picture age uses the helper's capture start.
       val current = probe?.ticketActionObservation?.copy(atMillis = started)
       if (current != null && current.probeId == probeId) {
         consensus.offer(current, allowUnknown)?.let { return it }
@@ -4906,17 +4899,18 @@ class TicketStreamService : Service() {
       terminal = true,
       ok = terminalOk
     )
-    val deferProvedMutationTerminal =
-      (snapshot.ok || ticketVisualLatestNotDetectedTerminalHasBoundProof(snapshot)) &&
-      (request.target != TicketVisualActionTarget.PROVE_CURRENT ||
-        ticketVisualActionCaptureLeaseActive)
-    if (deferProvedMutationTerminal) {
-      synchronized(ticketActionV3Lock) {
+    val deferred = synchronized(ticketActionV3Lock) {
+      if (ticketVisualActionCaptureLeaseActive &&
+        ticketActionV3Snapshot.actionId == request.actionId
+      ) {
         deferredTicketVisualTerminalActionId = request.actionId
         deferredTicketVisualTerminalObservation = observation
+        true
+      } else {
+        false
       }
-      return snapshot
     }
+    if (deferred) return snapshot
     if (persistTicketVisualTerminalSnapshot(request, snapshot, observation)) return snapshot
     recordTicketEvent(
       "ticket_action_terminal_journal_unproved",
@@ -4946,37 +4940,37 @@ class TicketStreamService : Service() {
     val sameActionPrior = prior.takeIf {
       it.actionId == request.actionId && it.target == request.target.wireName
     } ?: TicketVisualActionJournalState()
-    return persistTicketVisualActionJournal(
-      TicketVisualActionJournalState(
-        commandId = request.commandId,
-        commandRevision = request.commandRevision,
-        flow = request.flow,
-        refreshActivationAttemptId = request.refreshActivationAttemptId,
-        refreshActivationRevision = request.refreshActivationRevision,
-        actionId = request.actionId,
-        target = request.target.wireName,
-        phase = "terminal",
-        intendedAnchor = ticketVisualTerminalIntendedAnchor(sameActionPrior, observation),
-        navigationFromState = sameActionPrior.navigationFromState,
-        navigationToState = sameActionPrior.navigationToState,
-        navigationAnchor = sameActionPrior.navigationAnchor,
-        streamEpoch = snapshot.streamEpoch,
-        frameSequence = snapshot.frameSequence,
-        terminalStatus = snapshot.status,
-        terminalPhase = snapshot.phase,
-        terminalReason = snapshot.reason,
-        terminalView = snapshot.currentView.wireName,
-        interactionRevision = snapshot.interactionRevision,
-        activationRevision = snapshot.activationRevision,
-        activationAttemptId = snapshot.activationAttemptId,
-        completedAt = snapshot.completedAt,
-        terminalOk = snapshot.ok,
-        sliderLeftBasisPoints = snapshot.sliderRegion?.leftBasisPoints ?: -1,
-        sliderTopBasisPoints = snapshot.sliderRegion?.topBasisPoints ?: -1,
-        sliderRightBasisPoints = snapshot.sliderRegion?.rightBasisPoints ?: -1,
-        sliderBottomBasisPoints = snapshot.sliderRegion?.bottomBasisPoints ?: -1
-      )
+    val terminalJournal = TicketVisualActionJournalState(
+      commandId = request.commandId,
+      commandRevision = request.commandRevision,
+      flow = request.flow,
+      refreshActivationAttemptId = request.refreshActivationAttemptId,
+      refreshActivationRevision = request.refreshActivationRevision,
+      actionId = request.actionId,
+      target = request.target.wireName,
+      phase = "terminal",
+      intendedAnchor = ticketVisualTerminalIntendedAnchor(sameActionPrior, observation),
+      navigationFromState = sameActionPrior.navigationFromState,
+      navigationToState = sameActionPrior.navigationToState,
+      navigationAnchor = sameActionPrior.navigationAnchor,
+      streamEpoch = snapshot.streamEpoch,
+      frameSequence = snapshot.frameSequence,
+      terminalStatus = snapshot.status,
+      terminalPhase = snapshot.phase,
+      terminalReason = snapshot.reason,
+      terminalView = snapshot.currentView.wireName,
+      interactionRevision = snapshot.interactionRevision,
+      activationRevision = snapshot.activationRevision,
+      activationAttemptId = snapshot.activationAttemptId,
+      completedAt = snapshot.completedAt,
+      terminalOk = snapshot.ok,
+      sliderLeftBasisPoints = snapshot.sliderRegion?.leftBasisPoints ?: -1,
+      sliderTopBasisPoints = snapshot.sliderRegion?.topBasisPoints ?: -1,
+      sliderRightBasisPoints = snapshot.sliderRegion?.rightBasisPoints ?: -1,
+      sliderBottomBasisPoints = snapshot.sliderRegion?.bottomBasisPoints ?: -1
     )
+    if (prior.hasRetainedTerminal) return prior == terminalJournal
+    return persistTicketVisualActionJournal(terminalJournal)
   }
 
   private fun loadTicketVisualActionJournal(): TicketVisualActionJournalState {
@@ -5063,33 +5057,10 @@ class TicketStreamService : Service() {
     action: TicketVisualActionSnapshot
   ): TicketActionFinalizationEnvelope? {
     if (!action.terminal || commandId.isBlank() || commandRevision.isBlank()) return null
-    val journal = loadTicketVisualActionJournal()
-    if (!journal.hasRetainedTerminal || journal.actionId != action.actionId ||
-      journal.target != action.target
-    ) return null
-    val staged = journal.copy(
-      commandId = commandId,
-      commandRevision = commandRevision,
-      terminalStatus = action.status,
-      terminalPhase = action.phase,
-      terminalReason = action.reason,
-      terminalView = action.currentView.wireName,
-      streamEpoch = action.streamEpoch,
-      frameSequence = action.frameSequence,
-      interactionRevision = action.interactionRevision,
-      activationRevision = action.activationRevision.takeIf { action.ok }.orEmpty(),
-      activationAttemptId = action.activationAttemptId,
-      completedAt = action.completedAt.ifBlank { journal.completedAt }.ifBlank {
-        Instant.now().toString()
-      },
-      terminalOk = action.ok,
-      sliderLeftBasisPoints = action.sliderRegion?.leftBasisPoints ?: -1,
-      sliderTopBasisPoints = action.sliderRegion?.topBasisPoints ?: -1,
-      sliderRightBasisPoints = action.sliderRegion?.rightBasisPoints ?: -1,
-      sliderBottomBasisPoints = action.sliderRegion?.bottomBasisPoints ?: -1
-    )
-    if (!persistTicketVisualActionJournal(staged)) return null
-    return ticketActionFinalizationEnvelope(staged)
+    return pendingTicketVisualActionFinalization()?.takeIf {
+      it.commandId == commandId && it.commandRevision == commandRevision &&
+        it.action == action.copy(switchAvailable = false, switchExpiresAt = "")
+    }
   }
 
   internal fun pendingTicketVisualActionFinalization(): TicketActionFinalizationEnvelope? =
@@ -5100,10 +5071,7 @@ class TicketStreamService : Service() {
   ): Boolean {
     val journal = loadTicketVisualActionJournal()
     if (!journal.hasRetainedTerminal) return journal.actionId.isBlank()
-    if (journal.commandId != envelope.commandId ||
-      journal.commandRevision != envelope.commandRevision ||
-      journal.actionId != envelope.action.actionId
-    ) return false
+    if (ticketActionFinalizationEnvelope(journal) != envelope) return false
     val activationCheckpointReady = if (envelope.action.activationAttemptId.isBlank()) {
       true
     } else {
@@ -16111,7 +16079,7 @@ class TicketStreamService : Service() {
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
     private const val SERVICE_DESTROY_JOIN_TIMEOUT_MILLIS = 12_000L
-    const val SERVER_VERSION = "ticket-stream-2026-09-05-registration-probe-watermark-v349"
+    const val SERVER_VERSION = "ticket-stream-2026-09-05-canonical-terminal-capture-age-v350"
     private const val CONTROL_CODE_MARKER_RESULT_HIERARCHY = "__marker_control_code_result__"
     private const val FRAME_ENVELOPE_VERSION = "tsf3"
     private const val TICKET_SESSION_IDLE = "idle"

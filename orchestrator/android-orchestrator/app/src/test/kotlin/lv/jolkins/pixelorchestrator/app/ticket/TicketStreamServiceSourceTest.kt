@@ -464,7 +464,7 @@ class TicketStreamServiceSourceTest {
   }
 
   @Test
-  fun v3SuccessJournalAndPublicTerminalCannotPrecedePanelDarkFinalization() {
+  fun v3EveryJournalAndPublicTerminalWaitsForPanelDarkFinalization() {
     val wrapper = body(
       service,
       "private suspend fun runTicketVisualActionV3(",
@@ -509,10 +509,24 @@ class TicketStreamServiceSourceTest {
       "private fun ticketVisualActionTerminal",
       "private fun persistTicketVisualTerminalSnapshot"
     )
-    assertTrue(terminal.contains("deferProvedMutationTerminal"))
-    assertTrue(terminal.contains("ticketVisualLatestNotDetectedTerminalHasBoundProof(snapshot)"))
-    assertTrue(terminal.contains("request.target != TicketVisualActionTarget.PROVE_CURRENT ||"))
     assertTrue(terminal.contains("ticketVisualActionCaptureLeaseActive"))
+    assertTrue(terminal.contains("ticketActionV3Snapshot.actionId == request.actionId"))
+    val defer = terminal.indexOf("if (deferred) return snapshot")
+    assertTrue(defer >= 0)
+    assertTrue(terminal.indexOf("persistTicketVisualTerminalSnapshot") > defer)
+    assertFalse(terminal.contains("deferProvedMutationTerminal"))
+    assertFalse(wrapper.contains("terminal != provisional"))
+    assertEquals(1, Regex("persistTicketVisualTerminalSnapshot\\(").findAll(wrapper).count())
+    val phase = wrapper.substringAfter("val stablePhase =").substringBefore("rawTerminal.copy(")
+    assertTrue(phase.contains("ticketActivationFailureTerminalPhase("))
+    assertFalse(phase.contains("mutationMayHaveDispatched"))
+    val staging = body(service, "internal fun stageTicketVisualActionFinalization",
+      "internal fun pendingTicketVisualActionFinalization")
+    assertFalse(staging.contains("persistTicketVisualActionJournal"))
+    assertTrue(staging.contains("it.action == action.copy("))
+    val writer = body(service, "private fun persistTicketVisualTerminalSnapshot",
+      "private fun loadTicketVisualActionJournal")
+    assertTrue(writer.contains("if (prior.hasRetainedTerminal) return prior == terminalJournal"))
   }
 
   @Test
@@ -678,7 +692,7 @@ class TicketStreamServiceSourceTest {
 
     assertTrue(observation.contains("copy(atMillis = started)"))
     assertTrue(preparation.contains(
-      "freshObservation.atMillis + ROOT_KEYFRAME_CACHE_MAX_AGE_MILLIS"
+      "freshObservation.captureStartUs / 1_000L + ROOT_KEYFRAME_CACHE_MAX_AGE_MILLIS"
     ))
     assertTrue(preparation.contains("notAfterMillis = visualProofDeadlineMillis"))
     assertTrue(currentness.contains("ticketVisualObservationIsFreshForDispatch("))
@@ -1416,7 +1430,7 @@ class TicketStreamServiceSourceTest {
     assertFalse(action.contains("UiAutomator"))
     assertFalse(action.contains("dumpViviHierarchy"))
     assertTrue(service.contains(
-      "ticket-stream-2026-09-05-registration-probe-watermark-v349"
+      "ticket-stream-2026-09-05-canonical-terminal-capture-age-v350"
     ))
     assertFalse(service.contains(
       "ticket-stream-2026-08-25-native-edge-action-clamp-proof-v320"
@@ -1539,7 +1553,7 @@ class TicketStreamServiceSourceTest {
     assertTrue(expectedNegative.contains("reason = \"ticket_action_latest_not_detected\""))
     assertTrue(expectedNegative.contains("expectedNegativeProof = true"))
     assertTrue(terminal.contains("observation?.state == TicketVisualPhoneState.TICKETS_TIME_EMPTY"))
-    assertTrue(terminal.contains("ticketVisualLatestNotDetectedTerminalHasBoundProof(snapshot)"))
+    assertTrue(terminal.contains("if (deferred) return snapshot"))
 
     val release = wrapper.indexOf("panelLease.releaseAfterFinalConvergence")
     val proofRecheck = wrapper.indexOf(

@@ -850,7 +850,8 @@ class TicketVisualActionTest {
     val observation = TicketVisualActionObservation(
       probeId = 1L,
       state = TicketVisualPhoneState.UNACTIVATED_DETAIL,
-      atMillis = 100L
+      atMillis = 100L,
+      captureStartUs = 100_000L
     )
 
     assertTrue(ticketVisualObservationIsFreshForDispatch(observation, 1_350L, 1_250L))
