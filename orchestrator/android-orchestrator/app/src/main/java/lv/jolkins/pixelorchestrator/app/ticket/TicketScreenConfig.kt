@@ -303,6 +303,8 @@ data class TicketBrightnessGuardHealth(
 @Serializable
 data class TicketActionPanelDarkLeaseHealth(
   val active: Boolean = false,
+  val protectionMode: String = "dark",
+  val physicalVisibleWindowRemainingMillis: Long = 0L,
   val ownerActionId: String = "",
   val ageMillis: Long? = null,
   val lastZeroConfirmationAgoMillis: Long? = null,

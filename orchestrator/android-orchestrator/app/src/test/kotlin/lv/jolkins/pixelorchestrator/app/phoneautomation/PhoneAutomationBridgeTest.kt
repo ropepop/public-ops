@@ -19,6 +19,166 @@ import java.nio.file.Path
 @OptIn(ExperimentalCoroutinesApi::class)
 class PhoneAutomationBridgeTest {
   @Test
+  fun physicalRevealWaitsForEveryExactHelperOwner() = runTest {
+    PhoneAutomationServiceBridge.resetForTests()
+    PhoneAutomationServiceBridge.registerPhysicalVisibilityBlocker("first")
+    PhoneAutomationServiceBridge.registerPhysicalVisibilityBlocker("second")
+    val reveal = async { PhoneAutomationServiceBridge.awaitPhysicalVisibilityUnblocked() }
+    runCurrent()
+    assertFalse(reveal.isCompleted)
+
+    PhoneAutomationServiceBridge.clearPhysicalVisibilityBlocker("first")
+    PhoneAutomationServiceBridge.clearPhysicalVisibilityBlocker("first")
+    PhoneAutomationServiceBridge.clearPhysicalVisibilityBlocker("unrelated")
+    runCurrent()
+    assertEquals(setOf("second"), PhoneAutomationServiceBridge.currentPhysicalVisibilityBlockers())
+    assertFalse(reveal.isCompleted)
+
+    PhoneAutomationServiceBridge.clearPhysicalVisibilityBlocker("second")
+    runCurrent()
+    assertTrue(reveal.await())
+  }
+
+  @Test
+  fun helperStopTimeoutCannotAuthorizeRevealOrForgetOwnership() = runTest {
+    PhoneAutomationServiceBridge.resetForTests()
+    PhoneAutomationServiceBridge.registerPhysicalVisibilityBlocker("unproved")
+
+    assertFalse(PhoneAutomationServiceBridge.awaitPhysicalVisibilityUnblocked(timeoutMillis = 100L))
+    assertEquals(setOf("unproved"), PhoneAutomationServiceBridge.currentPhysicalVisibilityBlockers())
+  }
+
+  @Test
+  fun visibilitySettingsAndCancelledWaiterDoNotClearLiveHelperOwnership() = runTest {
+    PhoneAutomationServiceBridge.resetForTests()
+    PhoneAutomationServiceBridge.registerPhysicalVisibilityBlocker("owned")
+    val reveal = async { PhoneAutomationServiceBridge.awaitPhysicalVisibilityUnblocked() }
+    runCurrent()
+    reveal.cancel()
+    runCurrent()
+    PhoneAutomationServiceBridge.configurePhysicalVisibility(true)
+    PhoneAutomationServiceBridge.recordPhysicalVisibilityTouch(1_000L)
+    PhoneAutomationServiceBridge.revokePhysicalVisibility(1_100L)
+    PhoneAutomationServiceBridge.configurePhysicalVisibility(false)
+
+    assertEquals(setOf("owned"), PhoneAutomationServiceBridge.currentPhysicalVisibilityBlockers())
+    assertFalse(PhoneAutomationServiceBridge.awaitPhysicalVisibilityUnblocked(timeoutMillis = 0L))
+    PhoneAutomationServiceBridge.clearPhysicalVisibilityBlocker("owned")
+    assertTrue(PhoneAutomationServiceBridge.awaitPhysicalVisibilityUnblocked(timeoutMillis = 0L))
+  }
+
+  @Test
+  fun physicalDownAndUpEachKeepThePhoneVisibleForNinetySeconds() {
+    PhoneAutomationServiceBridge.resetForTests()
+    PhoneAutomationServiceBridge.configurePhysicalVisibility(true)
+    PhoneAutomationServiceBridge.recordRootPhysicalTouchState(true, 1_000L)
+    val down = PhoneAutomationServiceBridge.currentPhysicalVisibleWindow()
+    assertEquals(91_000L, down.deadlineUptimeMillis)
+
+    PhoneAutomationServiceBridge.recordRootPhysicalTouchState(false, 1_075L)
+    val up = PhoneAutomationServiceBridge.currentPhysicalVisibleWindow()
+    assertEquals(91_075L, up.deadlineUptimeMillis)
+    assertEquals(down.generation + 1L, up.generation)
+    assertEquals(1L, PhoneAutomationServiceBridge.currentRootPhysicalTouchState().touchBeginCount)
+  }
+
+  @Test
+  fun duplicateRuntimeDeliveryAndOlderTouchesDoNotMoveTheWindow() {
+    PhoneAutomationServiceBridge.resetForTests()
+    PhoneAutomationServiceBridge.configurePhysicalVisibility(true)
+    PhoneAutomationServiceBridge.recordRootPhysicalTouchState(true, 1_000L)
+    val down = PhoneAutomationServiceBridge.currentPhysicalVisibleWindow()
+    PhoneAutomationServiceBridge.recordPhysicalVisibilityTouch(1_000L, active = true)
+    PhoneAutomationServiceBridge.recordPhysicalVisibilityTouch(900L, active = false)
+    assertEquals(down, PhoneAutomationServiceBridge.currentPhysicalVisibleWindow())
+
+    PhoneAutomationServiceBridge.recordRootPhysicalTouchState(false, 1_075L)
+    val up = PhoneAutomationServiceBridge.currentPhysicalVisibleWindow()
+    PhoneAutomationServiceBridge.recordPhysicalVisibilityTouch(1_075L, active = false)
+    PhoneAutomationServiceBridge.recordRootPhysicalTouchState(false, 1_100L)
+    assertEquals(up, PhoneAutomationServiceBridge.currentPhysicalVisibleWindow())
+  }
+
+  @Test
+  fun syntheticInputAndAccessibilityEventsCannotGrantOrRenewVisibility() {
+    PhoneAutomationServiceBridge.resetForTests()
+    PhoneAutomationServiceBridge.configurePhysicalVisibility(true)
+    val dark = PhoneAutomationServiceBridge.currentPhysicalVisibleWindow()
+    PhoneAutomationServiceBridge.markNonTouchInput("ticket:action", 4_000L, 1_000L)
+    PhoneAutomationServiceBridge.recordTouchInteractionStarted(1_000L)
+    PhoneAutomationServiceBridge.recordTouchInteractionEnded(1_100L)
+    assertEquals(dark, PhoneAutomationServiceBridge.currentPhysicalVisibleWindow())
+
+    PhoneAutomationServiceBridge.recordPhysicalVisibilityTouch(2_000L)
+    val visible = PhoneAutomationServiceBridge.currentPhysicalVisibleWindow()
+    PhoneAutomationServiceBridge.markNonTouchInput("ticket:next", 4_000L, 3_000L)
+    PhoneAutomationServiceBridge.clearNonTouchInputTailForBrowserCriticalAction(3_100L)
+    assertEquals(visible, PhoneAutomationServiceBridge.currentPhysicalVisibleWindow())
+  }
+
+  @Test
+  fun disablingClearsVisibilityAndReenablingNeedsAFreshContact() {
+    PhoneAutomationServiceBridge.resetForTests()
+    PhoneAutomationServiceBridge.recordRootPhysicalTouchState(true, 500L)
+    assertEquals(0L, PhoneAutomationServiceBridge.currentPhysicalVisibleWindow().deadlineUptimeMillis)
+    PhoneAutomationServiceBridge.recordRootPhysicalTouchState(false, 600L)
+    PhoneAutomationServiceBridge.configurePhysicalVisibility(true)
+    PhoneAutomationServiceBridge.recordRootPhysicalTouchState(true, 1_000L)
+    val visible = PhoneAutomationServiceBridge.currentPhysicalVisibleWindow()
+    PhoneAutomationServiceBridge.configurePhysicalVisibility(true)
+    assertEquals(visible, PhoneAutomationServiceBridge.currentPhysicalVisibleWindow())
+
+    PhoneAutomationServiceBridge.configurePhysicalVisibility(false)
+    assertEquals(0L, PhoneAutomationServiceBridge.currentPhysicalVisibleWindow().deadlineUptimeMillis)
+    PhoneAutomationServiceBridge.configurePhysicalVisibility(true)
+    PhoneAutomationServiceBridge.recordRootPhysicalTouchState(false, 1_100L)
+    assertEquals(0L, PhoneAutomationServiceBridge.currentPhysicalVisibleWindow().deadlineUptimeMillis)
+    PhoneAutomationServiceBridge.recordRootPhysicalTouchState(true, 1_200L)
+    assertEquals(91_200L, PhoneAutomationServiceBridge.currentPhysicalVisibleWindow().deadlineUptimeMillis)
+  }
+
+  @Test
+  fun sideButtonRevokesAndTheHeldContactCannotReopenVisibility() {
+    PhoneAutomationServiceBridge.resetForTests()
+    PhoneAutomationServiceBridge.configurePhysicalVisibility(true)
+    PhoneAutomationServiceBridge.recordRootPhysicalTouchState(true, 1_000L)
+    PhoneAutomationServiceBridge.revokePhysicalVisibility(1_100L)
+    val revoked = PhoneAutomationServiceBridge.currentPhysicalVisibleWindow()
+    assertEquals(0L, revoked.deadlineUptimeMillis)
+
+    PhoneAutomationServiceBridge.recordPhysicalVisibilityTouch(1_050L, active = true)
+    PhoneAutomationServiceBridge.recordPhysicalVisibilityTouch(1_100L, active = true)
+    PhoneAutomationServiceBridge.recordRootPhysicalTouchState(true, 1_150L)
+    PhoneAutomationServiceBridge.recordRootPhysicalTouchState(false, 1_200L)
+    PhoneAutomationServiceBridge.recordPhysicalVisibilityTouch(1_200L, active = false)
+    PhoneAutomationServiceBridge.revokePhysicalVisibility(1_100L)
+    PhoneAutomationServiceBridge.revokePhysicalVisibility(1_050L)
+    assertEquals(revoked, PhoneAutomationServiceBridge.currentPhysicalVisibleWindow())
+
+    PhoneAutomationServiceBridge.recordRootPhysicalTouchState(true, 1_300L)
+    assertEquals(91_300L, PhoneAutomationServiceBridge.currentPhysicalVisibleWindow().deadlineUptimeMillis)
+  }
+
+  @Test
+  fun sourceLossDoesNotRenewVisibilityOrUndoPowerRevocation() {
+    PhoneAutomationServiceBridge.resetForTests()
+    PhoneAutomationServiceBridge.configurePhysicalVisibility(true)
+    PhoneAutomationServiceBridge.recordRootPhysicalTouchState(true, 1_000L)
+    val visible = PhoneAutomationServiceBridge.currentPhysicalVisibleWindow()
+    PhoneAutomationServiceBridge.recordRootPhysicalTouchState(false, 1_050L, available = false)
+    PhoneAutomationServiceBridge.recordRootPhysicalTouchState(false, 1_060L)
+    assertEquals(visible, PhoneAutomationServiceBridge.currentPhysicalVisibleWindow())
+
+    PhoneAutomationServiceBridge.revokePhysicalVisibility(1_100L)
+    val revoked = PhoneAutomationServiceBridge.currentPhysicalVisibleWindow()
+    PhoneAutomationServiceBridge.recordRootPhysicalTouchState(false, 1_200L, available = false)
+    PhoneAutomationServiceBridge.recordPhysicalVisibilityTouch(1_300L, active = false)
+    assertEquals(revoked, PhoneAutomationServiceBridge.currentPhysicalVisibleWindow())
+    PhoneAutomationServiceBridge.recordRootPhysicalTouchState(true, 1_400L)
+    assertEquals(91_400L, PhoneAutomationServiceBridge.currentPhysicalVisibleWindow().deadlineUptimeMillis)
+  }
+
+  @Test
   fun rootTouchOccurrenceSurvivesReleaseAndSourceRestart() {
     PhoneAutomationServiceBridge.resetForTests()
     fun record(active: Boolean, available: Boolean = true) =

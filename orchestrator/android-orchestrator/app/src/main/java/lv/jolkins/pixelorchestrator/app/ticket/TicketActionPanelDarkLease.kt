@@ -23,6 +23,11 @@ import kotlinx.coroutines.withTimeoutOrNull
 import lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationRootPhysicalTouchState
 import lv.jolkins.pixelorchestrator.rootexec.RootExecutor
 
+internal data class TicketPhysicalVisibleWindow(
+  val deadlineUptimeMillis: Long = 0L,
+  val generation: Long = 0L
+)
+
 internal data class TicketActionPanelDarkLeaseSnapshot(
   val active: Boolean = false,
   val ownerActionId: String = "",
@@ -38,7 +43,8 @@ internal data class TicketActionPanelDarkLeaseSnapshot(
   val lastVerifierExitCode: Int? = null,
   val lastVerifierDurationMillis: Long? = null,
   val helperStage: String = "not_observed",
-  val helperExitCode: Int? = null
+  val helperExitCode: Int? = null,
+  val protectionMode: String = "dark"
 )
 
 internal data class TicketActionPanelDarkLeaseFinalization(
@@ -102,9 +108,9 @@ private enum class TicketPanelDarkLaunchState {
 
 /**
  * Holds the physical backlight at zero for one Ticket action. TouchBrightnessRuntime remains the
- * physical-input authority: its root-confirmed touch occurrence blocks further mutations and
- * requests bounded helper shutdown when observed, even if the finger has already lifted,
- * after which the action must reconcile any already-dispatched phone mutation and never replay it.
+ * physical-input authority: a trusted visibility grant reveals the same action after exact helper
+ * shutdown. New mutations wait for finger-up; an already-dispatched mutation is never replayed.
+ * Without configured continuation authority or a live grant, physical touch remains fail-closed.
  */
 internal class TicketActionPanelDarkLease(
   private val actionId: String,
@@ -115,7 +121,11 @@ internal class TicketActionPanelDarkLease(
   private val onSnapshotChanged: (TicketActionPanelDarkLeaseSnapshot) -> Unit,
   private val ownerProcessId: Int,
   private val uptimeClock: () -> Long = SystemClock::uptimeMillis,
-  private val helperToken: String = "ticket-panel-${UUID.randomUUID()}"
+  private val helperToken: String = "ticket-panel-${UUID.randomUUID()}",
+  private val physicalVisibleWindow: () -> TicketPhysicalVisibleWindow = { TicketPhysicalVisibleWindow() },
+  private val physicalTouchContinuationEnabled: Boolean = false,
+  private val onDarkWriterStarting: () -> Unit = {},
+  private val onDarkWriterStopped: () -> Unit = {}
 ) {
   private val released = AtomicBoolean(false)
   private val emergencyHelperStopScheduled = AtomicBoolean(false)
@@ -132,6 +142,11 @@ internal class TicketActionPanelDarkLease(
   @Volatile private var finalization: TicketActionPanelDarkLeaseFinalization? = null
   @Volatile private var lastMutationMayHaveDispatchedAtUptimeMillis: Long? = null
   @Volatile private var acquiredTouchBeginCount: Long? = null
+  @Volatile private var acquiredVisibleWindowGeneration: Long? = null
+  @Volatile private var visibleTransitionJob: Job? = null
+  @Volatile private var continuingPhysicalTouch = false
+  @Volatile private var darkTransitionJob: Job? = null
+  @Volatile private var darkTransitionStartedAtUptimeMillis = 0L
   @Volatile private var state = TicketActionPanelDarkLeaseSnapshot(ownerActionId = actionId)
 
   fun snapshot(): TicketActionPanelDarkLeaseSnapshot = state
@@ -159,7 +174,42 @@ internal class TicketActionPanelDarkLease(
     }
 
     acquiredTouchBeginCount = touch.touchBeginCount
-    helperLaunchJob = scope.launch {
+    val visibleWindow = physicalVisibleWindow()
+    startTouchMonitor()
+    if (visibleWindow.deadlineUptimeMillis > uptimeClock()) {
+      acquiredVisibleWindowGeneration = visibleWindow.generation
+      updateState {
+        if (it.physicalTouchPreempted || it.failure.isNotBlank()) it else it.copy(active = true, acquiredAtUptimeMillis = uptimeClock(),
+          releaseReason = "active", protectionMode = "visible_window")
+      }
+      return beforeMutationAllowed()
+    }
+    val acquired = acquireDarkHelper()
+    return if (snapshot().protectionMode in setOf("revealing", "visible_window")) beforeMutationAllowed() else acquired
+  }
+
+  /** Reacquire darkness for the same lease after visibility expires or is revoked. */
+  private suspend fun acquireDarkHelper(): Boolean {
+    if (released.get() || !physicalTouchClearAtMutationBoundary() ||
+      snapshot().physicalTouchPreempted || snapshot().failure.isNotBlank()
+    ) return false
+    val launchJob = synchronized(stateLock) {
+      if (released.get() || state.physicalTouchPreempted || state.failure.isNotBlank()) return false
+      if (state.protectionMode == "revealing") return false
+      helperStopProven = false
+      helperLaunchState = TicketPanelDarkLaunchState.PENDING
+      emergencyHelperStopScheduled.set(false)
+      onDarkWriterStarting()
+      val grantAfterRegistration = physicalVisibleWindow()
+      if (grantAfterRegistration.deadlineUptimeMillis > uptimeClock()) {
+        acquiredVisibleWindowGeneration = grantAfterRegistration.generation
+        helperStopProven = true
+        state = state.copy(active = true, protectionMode = "visible_window",
+          acquiredAtUptimeMillis = state.acquiredAtUptimeMillis.takeIf { it > 0L } ?: uptimeClock())
+        onDarkWriterStopped()
+        return@synchronized null
+      }
+      scope.launch(start = CoroutineStart.LAZY) {
       // The root command only starts the exact owner-bound helper. The helper itself is detached
       // from this su session, so an otherwise healthy root transport ending cannot terminate a
       // 5-16 second Ticket action. This short launcher acknowledges only that the detached spawn
@@ -195,9 +245,13 @@ internal class TicketActionPanelDarkLease(
           requestEmergencyHelperStop()
         }
       }
+      }.also { helperLaunchJob = it }
+    } ?: run {
+      onSnapshotChanged(snapshot())
+      return true
     }
+    launchJob.start()
 
-    startTouchMonitor()
     val readyDeadline = uptimeClock() + PANEL_DARK_ACQUIRE_TIMEOUT_MILLIS
     var consecutiveReadyZeroConfirmations = 0
     var acquireAttempts = 0
@@ -212,10 +266,11 @@ internal class TicketActionPanelDarkLease(
         failForLostPhysicalTouchSource("physical_touch_source_lost_during_acquire")
         return false
       }
-      if (physicalTouchOccurred(currentTouch)) {
-        preemptForPhysicalTouch("physical_touch_during_acquire")
+      if (!physicalTouchClearAtMutationBoundary()) {
+        if (snapshot().physicalTouchPreempted) preemptForPhysicalTouch("physical_touch_during_acquire")
         return false
       }
+      if (snapshot().protectionMode in setOf("revealing", "visible_window")) return false
       if (helperLaunchState == TicketPanelDarkLaunchState.FAILED) break
       // The short root launcher and the exact detached-helper verifier are both authorities at
       // acquisition. Never let a pre-existing zero panel or a stale readiness record authorize an
@@ -234,10 +289,11 @@ internal class TicketActionPanelDarkLease(
         failForLostPhysicalTouchSource("physical_touch_source_lost_during_acquire")
         return false
       }
-      if (physicalTouchOccurred(verifiedTouch)) {
-        preemptForPhysicalTouch("physical_touch_during_acquire")
+      if (!physicalTouchClearAtMutationBoundary()) {
+        if (snapshot().physicalTouchPreempted) preemptForPhysicalTouch("physical_touch_during_acquire")
         return false
       }
+      if (snapshot().protectionMode in setOf("revealing", "visible_window")) return false
       lastVerification = verification
       if (verification == TicketPanelDarkVerification.PROVEN) {
         consecutiveReadyZeroConfirmations += 1
@@ -247,14 +303,16 @@ internal class TicketActionPanelDarkLease(
       if (consecutiveReadyZeroConfirmations >= PANEL_DARK_REQUIRED_ACQUIRE_CONFIRMATIONS) {
         val now = uptimeClock()
         updateState {
-          if (it.physicalTouchPreempted || it.failure.isNotBlank()) it else it.copy(
+          if (released.get() || it.protectionMode in setOf("revealing", "visible_window") || it.physicalTouchPreempted || it.failure.isNotBlank()) it else it.copy(
             active = true,
-            acquiredAtUptimeMillis = now,
+            acquiredAtUptimeMillis = it.acquiredAtUptimeMillis.takeIf { age -> age > 0L } ?: now,
             lastZeroConfirmedAtUptimeMillis = now,
             failure = "",
-            releaseReason = "active"
+            releaseReason = "active",
+            protectionMode = "dark"
           )
         }
+        if (snapshot().protectionMode in setOf("revealing", "visible_window")) return false
         if (!snapshot().active) {
           stopHelperAndJoinBounded()
           return false
@@ -283,6 +341,83 @@ internal class TicketActionPanelDarkLease(
     return false
   }
 
+  /** Revealing changes protection for this lease; it never creates or repeats an action. */
+  private fun ensureVisibleTransitionStarted(window: TicketPhysicalVisibleWindow): Job? {
+    val job = synchronized(stateLock) {
+      if (released.get() || state.failure.isNotBlank() || state.physicalTouchPreempted) return@synchronized null
+      acquiredVisibleWindowGeneration = window.generation
+      if (state.protectionMode == "visible_window") return@synchronized null
+      if (state.protectionMode == "revealing") return@synchronized visibleTransitionJob
+      state = state.copy(active = true, protectionMode = "revealing",
+        acquiredAtUptimeMillis = state.acquiredAtUptimeMillis.takeIf { it > 0L } ?: uptimeClock())
+      // Cancel synchronously before the physical runtime is allowed to restore brightness.
+      verifyJob?.cancel()
+      darkTransitionJob?.cancel()
+      acquisitionVerificationJob?.cancel()
+      scope.launch(start = CoroutineStart.LAZY) {
+        darkTransitionJob?.cancelAndJoin()
+        verifyJob?.cancelAndJoin()
+        acquisitionVerificationJob?.cancelAndJoin()
+        val stopped = stopHelperAndJoinBounded()
+        synchronized(stateLock) {
+          if (stopped && !released.get() && state.failure.isBlank()) {
+            helperLaunchJob = null
+            state = state.copy(protectionMode = "visible_window", lastZeroConfirmedAtUptimeMillis = 0L)
+          }
+        }
+        onSnapshotChanged(snapshot())
+      }.also { visibleTransitionJob = it }
+    }
+    onSnapshotChanged(snapshot())
+    job?.start()
+    return job
+  }
+
+  private fun visibleWindowStillValid(): Boolean {
+    val visibleWindow = physicalVisibleWindow()
+    return visibleWindow.generation == acquiredVisibleWindowGeneration &&
+      visibleWindow.deadlineUptimeMillis > uptimeClock()
+  }
+
+  private fun ensureDarkTransitionStarted(): Job? {
+    var started = false
+    val job = synchronized(stateLock) {
+      if (released.get() || !state.active || state.physicalTouchPreempted || state.failure.isNotBlank()) {
+        return@synchronized null
+      }
+      if (state.protectionMode != "visible_window" || visibleWindowStillValid() || physicalTouchState().active) {
+        return@synchronized darkTransitionJob
+      }
+      darkTransitionStartedAtUptimeMillis = uptimeClock()
+      state = state.copy(protectionMode = "darkening")
+      started = true
+      scope.launch(start = CoroutineStart.LAZY) {
+        var acquired = false
+        try {
+          acquired = withTimeoutOrNull(PANEL_DARK_ACQUIRE_TIMEOUT_MILLIS) { acquireDarkHelper() } == true
+          if (!acquired && !released.get() && snapshot().protectionMode != "revealing" && snapshot().failure.isBlank() && !snapshot().physicalTouchPreempted) {
+            failDarkTransition()
+          }
+        } finally {
+          if (!acquired) withContext(NonCancellable) { stopHelperAndJoinBounded() }
+        }
+      }.also { darkTransitionJob = it }
+    }
+    if (started) onSnapshotChanged(snapshot())
+    job?.start()
+    return job
+  }
+
+  private fun failDarkTransition() {
+    updateState {
+      if (it.failure.isNotBlank() || it.physicalTouchPreempted) it else it.copy(
+        active = false, failure = "panel_dark_transition_unproved", releaseReason = "panel_dark_transition_unproved"
+      )
+    }
+    darkTransitionJob?.cancel()
+    requestEmergencyHelperStop()
+  }
+
   private suspend fun verifyDuringAcquisition(): TicketPanelDarkVerification? = supervisorScope {
     val pending = async(start = CoroutineStart.LAZY) { verifyHelperReadyAndZero() }
     acquisitionVerificationJob = pending
@@ -296,7 +431,7 @@ internal class TicketActionPanelDarkLease(
     } catch (cancelled: CancellationException) {
       currentCoroutineContext().ensureActive()
       val current = snapshot()
-      if (current.physicalTouchPreempted || current.failure.isNotBlank()) null else throw cancelled
+      if (current.protectionMode == "revealing" || current.physicalTouchPreempted || current.failure.isNotBlank()) null else throw cancelled
     } finally {
       if (acquisitionVerificationJob === pending) acquisitionVerificationJob = null
     }
@@ -305,66 +440,105 @@ internal class TicketActionPanelDarkLease(
   /** Check in-flight cancellation without waiting behind a root verifier. */
   fun ongoingCommandAllowed(): Boolean {
     if (!physicalTouchClearAtMutationBoundary()) return false
+    ensureDarkTransitionStarted()
     val current = snapshot()
-    return current.active && !current.physicalTouchPreempted && current.failure.isBlank()
-  }
-
-  suspend fun beforeMutationAllowed(): Boolean {
-    // Read the physical source synchronously at the mutation boundary as well as via the 20 ms
-    // monitor. This closes the scheduler window between a real finger-down event and the monitor
-    // coroutine's next turn.
-    if (!physicalTouchClearAtMutationBoundary()) return false
-    val current = snapshot()
-    val zeroProofAge = if (current.lastZeroConfirmedAtUptimeMillis > 0L) {
-      (uptimeClock() - current.lastZeroConfirmedAtUptimeMillis).coerceAtLeast(0L)
-    } else {
-      Long.MAX_VALUE
-    }
-    if (current.active && zeroProofAge > PANEL_DARK_MAX_ZERO_CONFIRMATION_AGE_MILLIS) {
-      // A delayed verifier coroutine must not turn a physically dark, healthy clamp into a false
-      // terminal. Wait for any already-running exact verifier and, if it did not produce a fresh
-      // proof, perform one bounded exact helper-identity/raw-zero refresh at this boundary. The
-      // stale proof itself never authorizes mutation.
-      val verification = refreshStaleZeroProofAtMutationBoundary()
-      // Physical touch remains the highest authority throughout the bounded root read. Re-read it
-      // before considering the new zero proof so a touch during verification always wins.
-      if (!physicalTouchClearAtMutationBoundary()) return false
-      val refreshed = snapshot()
-      if (!refreshed.active || refreshed.physicalTouchPreempted || refreshed.failure.isNotBlank()) {
-        return false
-      }
-      if (verification == TicketPanelDarkVerification.PROVEN) {
-        return true
-      }
-      val failure = when (verification) {
-        TicketPanelDarkVerification.HELPER_UNREADY -> "panel_dark_helper_identity_lost"
-        TicketPanelDarkVerification.PANEL_NOT_DARK -> "panel_dark_zero_lost"
-        TicketPanelDarkVerification.VERIFIER_UNAVAILABLE -> "panel_dark_verifier_unavailable"
-        TicketPanelDarkVerification.PROVEN -> error("handled above")
-      }
-      updateState {
-        if (it.physicalTouchPreempted || it.failure.isNotBlank()) {
-          it.copy(active = false)
-        } else {
-          it.copy(
-            active = false,
-            failure = failure,
-            releaseReason = when (verification) {
-              TicketPanelDarkVerification.VERIFIER_UNAVAILABLE ->
-                "panel_dark_zero_proof_stale_at_mutation_boundary"
-              else -> failure
-            }
-          )
-        }
-      }
-      verifyJob?.cancel()
-      requestEmergencyHelperStop()
+    if (current.protectionMode == "darkening" &&
+      uptimeClock() - darkTransitionStartedAtUptimeMillis >= PANEL_DARK_ACQUIRE_TIMEOUT_MILLIS
+    ) {
+      failDarkTransition()
       return false
     }
     return current.active && !current.physicalTouchPreempted && current.failure.isBlank()
   }
 
+  suspend fun beforeMutationAllowed(): Boolean {
+    while (true) {
+      // Read the physical source synchronously at the mutation boundary as well as via the 20 ms
+      // monitor. This closes the scheduler window between a real finger-down event and the monitor
+      // coroutine's next turn.
+      if (!physicalTouchClearAtMutationBoundary()) return false
+      val lifted = withTimeoutOrNull(PHYSICAL_TOUCH_RELEASE_TIMEOUT_MILLIS) {
+        while (physicalTouchState().active) {
+          if (!physicalTouchClearAtMutationBoundary()) return@withTimeoutOrNull false
+          delay(PHYSICAL_TOUCH_POLL_MILLIS)
+        }
+        physicalTouchClearAtMutationBoundary()
+      } == true
+      if (!lifted) {
+        if (snapshot().failure.isBlank()) {
+          updateState { it.copy(active = false, failure = "physical_touch_release_timeout", releaseReason = "physical_touch_release_timeout") }
+          verifyJob?.cancel()
+          darkTransitionJob?.cancel()
+          visibleTransitionJob?.cancelAndJoin()
+          stopHelperAndJoinBounded()
+        }
+        return false
+      }
+      visibleTransitionJob?.join()
+      if (!physicalTouchClearAtMutationBoundary()) return false
+      if (physicalTouchState().active || snapshot().protectionMode == "revealing") continue
+      if (snapshot().protectionMode == "visible_window" && visibleWindowStillValid()) {
+        return snapshot().let { it.active && !it.physicalTouchPreempted && it.failure.isBlank() }
+      }
+      ensureDarkTransitionStarted()?.join()
+      if (!physicalTouchClearAtMutationBoundary()) return false
+      if (snapshot().protectionMode in setOf("revealing", "visible_window") || physicalTouchState().active) continue
+      if (snapshot().protectionMode != "dark") return false
+      val current = snapshot()
+      val zeroProofAge = if (current.lastZeroConfirmedAtUptimeMillis > 0L) {
+        (uptimeClock() - current.lastZeroConfirmedAtUptimeMillis).coerceAtLeast(0L)
+      } else {
+        Long.MAX_VALUE
+      }
+      if (current.active && zeroProofAge > PANEL_DARK_MAX_ZERO_CONFIRMATION_AGE_MILLIS) {
+        // A delayed verifier coroutine must not turn a physically dark, healthy clamp into a false
+        // terminal. Wait for any already-running exact verifier and, if it did not produce a fresh
+        // proof, perform one bounded exact helper-identity/raw-zero refresh at this boundary. The
+        // stale proof itself never authorizes mutation.
+        val verification = refreshStaleZeroProofAtMutationBoundary()
+        // Physical touch remains the highest authority throughout the bounded root read. Re-read it
+        // before considering the new zero proof so a touch during verification always wins.
+        if (!physicalTouchClearAtMutationBoundary()) return false
+        if (snapshot().protectionMode != "dark" || physicalTouchState().active) continue
+        val refreshed = snapshot()
+        if (!refreshed.active || refreshed.physicalTouchPreempted || refreshed.failure.isNotBlank()) {
+          return false
+        }
+        if (verification == TicketPanelDarkVerification.PROVEN) {
+          return true
+        }
+        val failure = when (verification) {
+          TicketPanelDarkVerification.HELPER_UNREADY -> "panel_dark_helper_identity_lost"
+          TicketPanelDarkVerification.PANEL_NOT_DARK -> "panel_dark_zero_lost"
+          TicketPanelDarkVerification.VERIFIER_UNAVAILABLE -> "panel_dark_verifier_unavailable"
+          TicketPanelDarkVerification.PROVEN -> error("handled above")
+        }
+        updateState {
+          if (it.physicalTouchPreempted || it.failure.isNotBlank()) {
+            it.copy(active = false)
+          } else {
+            it.copy(
+              active = false,
+              failure = failure,
+              releaseReason = when (verification) {
+                TicketPanelDarkVerification.VERIFIER_UNAVAILABLE ->
+                  "panel_dark_zero_proof_stale_at_mutation_boundary"
+                else -> failure
+              }
+            )
+          }
+        }
+        verifyJob?.cancel()
+        darkTransitionJob?.cancel()
+        requestEmergencyHelperStop()
+        return false
+      }
+      return current.active && !current.physicalTouchPreempted && current.failure.isBlank()
+    }
+  }
+
   private fun physicalTouchClearAtMutationBoundary(): Boolean {
+    if (snapshot().physicalTouchPreempted || snapshot().failure.isNotBlank()) return false
     val currentTouch = physicalTouchState()
     if (!currentTouch.available) {
       updateState {
@@ -375,10 +549,24 @@ internal class TicketActionPanelDarkLease(
         )
       }
       verifyJob?.cancel()
+      darkTransitionJob?.cancel()
       requestEmergencyHelperStop()
       return false
     }
     if (physicalTouchOccurred(currentTouch)) {
+      val window = physicalVisibleWindow()
+      if (window.deadlineUptimeMillis > uptimeClock()) {
+        acquiredTouchBeginCount = currentTouch.touchBeginCount
+        continuingPhysicalTouch = currentTouch.active
+        ensureVisibleTransitionStarted(window)
+        return true
+      }
+      if (physicalTouchContinuationEnabled) {
+        acquiredTouchBeginCount = currentTouch.touchBeginCount
+        continuingPhysicalTouch = currentTouch.active
+        return true
+      }
+      if (continuingPhysicalTouch && acquiredTouchBeginCount == currentTouch.touchBeginCount) return true
       updateState {
         it.copy(
           active = false,
@@ -387,8 +575,14 @@ internal class TicketActionPanelDarkLease(
         )
       }
       verifyJob?.cancel()
+      darkTransitionJob?.cancel()
       requestEmergencyHelperStop()
       return false
+    }
+    continuingPhysicalTouch = false
+    if (snapshot().protectionMode in setOf("visible_window", "revealing")) {
+      val window = physicalVisibleWindow()
+      if (window.deadlineUptimeMillis > uptimeClock()) ensureVisibleTransitionStarted(window)
     }
     return true
   }
@@ -435,8 +629,7 @@ internal class TicketActionPanelDarkLease(
    */
   suspend fun releaseAfterFinalConvergence(reason: String): TicketActionPanelDarkLeaseFinalization {
     return withContext(NonCancellable) {
-      val freshZeroProven = awaitFinalConvergenceTail()
-      releaseInternal(reason, freshZeroProven)
+      releaseInternal(reason, requireSuccessProof = true)
     }
   }
 
@@ -456,7 +649,10 @@ internal class TicketActionPanelDarkLease(
       remainingMillis -= stepMillis
     }
     if (!beforeMutationAllowed()) return false
-    return when (verifyHelperReadyAndZero(recordFreshZero = true)) {
+    if (snapshot().protectionMode != "dark") return false
+    val finalVerification = verifyHelperReadyAndZero(recordFreshZero = true)
+    if (!physicalTouchClearAtMutationBoundary() || snapshot().protectionMode != "dark") return false
+    return when (finalVerification) {
       TicketPanelDarkVerification.PROVEN -> {
         beforeMutationAllowed()
       }
@@ -486,19 +682,54 @@ internal class TicketActionPanelDarkLease(
 
   suspend fun release(reason: String): TicketActionPanelDarkLeaseFinalization {
     return withContext(NonCancellable) {
-      releaseInternal(reason, freshZeroProven = false)
+      releaseInternal(reason, requireSuccessProof = false)
     }
   }
 
+  private fun commitVisibleFinalization(reason: String): TicketActionPanelDarkLeaseFinalization? = synchronized(stateLock) {
+        val touch = physicalTouchState()
+        if (state.protectionMode == "visible_window" && visibleWindowStillValid() &&
+          state.active && state.failure.isBlank() && !state.physicalTouchPreempted &&
+          touch.available && !physicalTouchOccurred(touch) && helperLaunchJob == null
+        ) {
+          released.set(true)
+          state = state.copy(active = false, releaseReason = reason)
+          TicketActionPanelDarkLeaseFinalization(
+            safe = true, freshZeroProven = false, exactHelperStopProven = true, snapshot = state
+          ).also { finalization = it }
+        } else null
+      }
+
   private suspend fun releaseInternal(
     reason: String,
-    freshZeroProven: Boolean
+    requireSuccessProof: Boolean
   ): TicketActionPanelDarkLeaseFinalization {
     finalizationMutex.lock()
     return try {
       finalization?.let { return it }
-      released.compareAndSet(false, true)
+      if (requireSuccessProof) beforeMutationAllowed()
+      // The grant and helper-start decision share this lock: expiry either wins and obtains
+      // normal dark finalization, or a visible terminal wins before any helper can be created.
+      val visibleFinalization = if (requireSuccessProof) commitVisibleFinalization(reason) else null
+      if (visibleFinalization != null) {
+        touchMonitorJob?.cancelAndJoin()
+        onSnapshotChanged(visibleFinalization.snapshot)
+        return visibleFinalization
+      }
+      val freshZeroProven = requireSuccessProof && awaitFinalConvergenceTail()
+      val revealedFinalization = if (requireSuccessProof) {
+        visibleTransitionJob?.join()
+        commitVisibleFinalization(reason)
+      } else null
+      if (revealedFinalization != null) {
+        touchMonitorJob?.cancelAndJoin()
+        onSnapshotChanged(revealedFinalization.snapshot)
+        return revealedFinalization
+      }
+      synchronized(stateLock) { released.compareAndSet(false, true) }
       withContext(NonCancellable) {
+        visibleTransitionJob?.cancelAndJoin()
+        darkTransitionJob?.cancelAndJoin()
         // Freeze periodic verification, then require the complete helper-identity/raw-zero gate
         // while the helper and its root-only identity files still exist. Exact shutdown removes
         // those files by design, so only the independent physical-touch authority is sampled
@@ -509,13 +740,23 @@ internal class TicketActionPanelDarkLease(
         val preStopBoundaryClear = if (freshZeroProven) beforeMutationAllowed() else false
         val exactHelperStopProven = stopHelperAndJoinBounded()
         val postStopTouchClear = if (freshZeroProven && preStopBoundaryClear) {
-          physicalTouchClearAtMutationBoundary()
+          withTimeoutOrNull(PHYSICAL_TOUCH_RELEASE_TIMEOUT_MILLIS) {
+            while (true) {
+              if (!physicalTouchClearAtMutationBoundary()) return@withTimeoutOrNull false
+              if (!physicalTouchState().active) return@withTimeoutOrNull true
+              delay(PHYSICAL_TOUCH_POLL_MILLIS)
+            }
+            @Suppress("UNREACHABLE_CODE") false
+          } == true
         } else {
           false
         }
         touchMonitorJob?.cancelAndJoin()
+        val visibleAfterStop = exactHelperStopProven && postStopTouchClear &&
+          physicalVisibleWindow().deadlineUptimeMillis > uptimeClock()
         updateState {
           it.copy(
+            protectionMode = if (visibleAfterStop) "visible_window" else it.protectionMode,
             active = false,
             releaseReason = if (it.physicalTouchPreempted || it.failure.isNotBlank()) {
               it.releaseReason
@@ -530,7 +771,7 @@ internal class TicketActionPanelDarkLease(
             postStopTouchClear &&
             !finalSnapshot.active && !finalSnapshot.physicalTouchPreempted &&
             finalSnapshot.failure.isBlank(),
-          freshZeroProven = freshZeroProven,
+          freshZeroProven = freshZeroProven && !visibleAfterStop,
           exactHelperStopProven = exactHelperStopProven,
           snapshot = finalSnapshot
         ).also { finalization = it }
@@ -551,13 +792,13 @@ internal class TicketActionPanelDarkLease(
           )
           return@launch
         }
-        if (physicalTouchOccurred(currentTouch)) {
-          preemptForPhysicalTouch(
-            if (snapshot().acquiredAtUptimeMillis == 0L) "physical_touch_during_acquire"
-            else "physical_touch_preempted"
+        if (!physicalTouchClearAtMutationBoundary()) {
+          if (snapshot().physicalTouchPreempted) preemptForPhysicalTouch(
+            if (snapshot().acquiredAtUptimeMillis == 0L) "physical_touch_during_acquire" else "physical_touch_preempted"
           )
           return@launch
         }
+        ensureDarkTransitionStarted()
         delay(PHYSICAL_TOUCH_POLL_MILLIS)
       }
     }
@@ -567,7 +808,10 @@ internal class TicketActionPanelDarkLease(
     verifyJob = scope.launch {
       while (true) {
         delay(PANEL_DARK_VERIFY_INTERVAL_MILLIS)
-        when (verifyHelperReadyAndZero(recordFreshZero = true)) {
+        if (!physicalTouchClearAtMutationBoundary() || snapshot().protectionMode != "dark") return@launch
+        val verification = verifyHelperReadyAndZero(recordFreshZero = true)
+        if (!physicalTouchClearAtMutationBoundary() || snapshot().protectionMode != "dark") return@launch
+        when (verification) {
           TicketPanelDarkVerification.PROVEN -> {
             // The exact proof timestamp is recorded before the serialized verifier is released.
           }
@@ -606,6 +850,7 @@ internal class TicketActionPanelDarkLease(
   }
 
   private suspend fun failForPanelVerification(failure: String, releaseReason: String) {
+    if (!physicalTouchClearAtMutationBoundary() || snapshot().protectionMode != "dark") return
     updateState {
       if (it.failure.isNotBlank()) {
         it.copy(active = false)
@@ -629,6 +874,7 @@ internal class TicketActionPanelDarkLease(
       )
     }
     verifyJob?.cancel()
+    darkTransitionJob?.cancel()
     acquisitionVerificationJob?.cancelAndJoin()
     stopHelperAndJoinBounded()
   }
@@ -642,6 +888,7 @@ internal class TicketActionPanelDarkLease(
       )
     }
     verifyJob?.cancel()
+    darkTransitionJob?.cancel()
     acquisitionVerificationJob?.cancelAndJoin()
     stopHelperAndJoinBounded()
   }
@@ -677,6 +924,7 @@ internal class TicketActionPanelDarkLease(
     }
     if (stopped) {
       helperStopProven = true
+      onDarkWriterStopped()
     } else {
       updateState {
         it.copy(
@@ -766,6 +1014,7 @@ internal class TicketActionPanelDarkLease(
   companion object {
     internal const val PANEL_DARK_WRITE_INTERVAL_MILLIS = 5L
     internal const val PANEL_DARK_FINAL_CONVERGENCE_MILLIS = 2_500L
+    internal const val PHYSICAL_TOUCH_RELEASE_TIMEOUT_MILLIS = 10_000L
     internal const val PHYSICAL_TOUCH_POLL_MILLIS = 20L
     internal const val PANEL_DARK_VERIFY_INTERVAL_MILLIS = 250L
     internal const val PANEL_DARK_ACQUIRE_TIMEOUT_MILLIS = 3_000L

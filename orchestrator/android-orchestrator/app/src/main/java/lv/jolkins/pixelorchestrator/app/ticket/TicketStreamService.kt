@@ -2912,6 +2912,34 @@ class TicketStreamService : Service() {
     requireFreshRawDetail: Boolean = false
   ): TicketVisualActionSnapshot {
     val mutationGeneration = ticketActionV3MutationGeneration
+    var result: TicketVisualActionSnapshot? = null
+    repeat(3) {
+      val released = withTimeoutOrNull(TICKET_ACTION_V3_VISUAL_TIMEOUT_MILLIS) {
+        while (PhoneAutomationServiceBridge.currentRootPhysicalTouchState().active) delay(25L)
+        true
+      } == true
+      if (!released || ticketActionV3Generation != generation ||
+        ticketActionV3MutationGeneration != mutationGeneration
+      ) return ticketVisualActionTerminal(
+        request, false, "failed", "ticket_action_current_proof_fence_changed"
+      )
+      result = runReadOnlyTicketVisualProofV3Once(command, request, generation, requireFreshRawDetail)
+      if (result?.reason !in setOf(
+          "ticket_action_current_physical_touch_active", "ticket_action_current_proof_fence_changed"
+        )
+      ) return requireNotNull(result)
+      // Only observation and watermark binding repeat. This route never sends phone input.
+    }
+    return requireNotNull(result)
+  }
+
+  private suspend fun runReadOnlyTicketVisualProofV3Once(
+    command: TicketSpacetimeCommand,
+    request: TicketVisualActionRequest,
+    generation: Long,
+    requireFreshRawDetail: Boolean = false
+  ): TicketVisualActionSnapshot {
+    val mutationGeneration = ticketActionV3MutationGeneration
     val initialTouch = PhoneAutomationServiceBridge.currentRootPhysicalTouchState()
     if (initialTouch.active) {
       return ticketVisualActionTerminal(
@@ -4022,7 +4050,7 @@ class TicketStreamService : Service() {
         panelLease = panelLease,
         resumeVivi = true
       )
-      val prepared = preparation.prepared
+      var prepared = preparation.prepared
       if (prepared == null) {
         // No new dispatch was admitted. Preserve FRESH_TICKET_PROVEN (first stroke) or
         // NO_TRANSITION_PROVEN (retry) so exact server settlement can retire that certainty.
@@ -4043,6 +4071,14 @@ class TicketStreamService : Service() {
           )
       }
       if (!ticketActivationPreparationStillCurrent(prepared, generation, panelLease)) {
+        prepared = prepareExactTicketActivationDispatch(
+          request, provenDetailAnchor, generation, panelLease, resumeVivi = false
+        ).prepared ?: return ticketVisualActionTerminal(
+          request, false, "needs_attention", "ticket_action_exact_input_fence_changed",
+          observation, terminalPhase = if (ordinal == 1) "not_dispatched" else "retry_not_dispatched"
+        )
+      }
+      if (!ticketActivationPreparationStillCurrent(prepared, generation, panelLease)) {
         // The durable stage still proves that no stroke for this ordinal was admitted.
         return ticketVisualActionTerminal(
           request, false, "needs_attention", "ticket_action_exact_input_fence_changed",
@@ -4050,7 +4086,7 @@ class TicketStreamService : Service() {
           terminalPhase = if (ordinal == 1) "not_dispatched" else "retry_not_dispatched"
         )
       }
-      val physicalTouchFence = ticketActivationPhysicalTouchFence(
+      var physicalTouchFence = ticketActivationPhysicalTouchFence(
         PhoneAutomationServiceBridge.currentRootPhysicalTouchState()
       ) ?: return ticketVisualActionTerminal(
         request, false, "needs_attention", "ticket_action_panel_dark_preempted",
@@ -4068,6 +4104,28 @@ class TicketStreamService : Service() {
           terminalPhase = if (ordinal == 1) "not_dispatched" else "retry_not_dispatched"
         )
       checkpoint = dispatching
+      if (!ticketActivationPreparationStillCurrent(prepared, generation, panelLease) ||
+        !ticketActivationPhysicalTouchFenceIsCurrent(
+          physicalTouchFence, PhoneAutomationServiceBridge.currentRootPhysicalTouchState()
+        )
+      ) {
+        val refreshed = prepareExactTicketActivationDispatch(
+          request, provenDetailAnchor, generation, panelLease, resumeVivi = false
+        ).prepared
+        val refreshedTouch = ticketActivationPhysicalTouchFence(
+          PhoneAutomationServiceBridge.currentRootPhysicalTouchState()
+        )
+        if (refreshed == null || refreshedTouch == null) {
+          ticketActivationCheckpointStore.recordNeedsAttention(dispatching)
+          return ticketVisualActionTerminal(
+            request, false, "needs_attention", "ticket_action_exact_input_fence_changed",
+            prepared.observation,
+            terminalPhase = if (ordinal == 1) "not_dispatched" else "retry_not_dispatched"
+          )
+        }
+        prepared = refreshed
+        physicalTouchFence = refreshedTouch
+      }
       if (!ticketActivationPreparationStillCurrent(prepared, generation, panelLease) ||
         !ticketActivationPhysicalTouchFenceIsCurrent(
           physicalTouchFence,
@@ -4122,16 +4180,27 @@ class TicketStreamService : Service() {
           terminalPhase = "outcome_unknown"
         )
       }
-      val postGestureObservation = awaitStableTicketVisualActionObservation(
-        "ticket_action_v3_activation_result_$ordinal",
-        TICKET_ACTION_V3_ACTIVATION_PROOF_TIMEOUT_MILLIS,
-        currentOnly = true
-      )
-      val postProofLeaseReady = panelLease.beforeMutationAllowed()
-      val postProofPhysicalTouchCurrent = ticketActivationPhysicalTouchFenceIsCurrent(
-        physicalTouchFence,
-        PhoneAutomationServiceBridge.currentRootPhysicalTouchState()
-      )
+      var postGestureObservation: TicketVisualActionObservation? = null
+      var postProofLeaseReady = false
+      var postProofPhysicalTouchCurrent = false
+      for (proofAttempt in 1..3) {
+        if (!panelLease.beforeMutationAllowed()) break
+        val postLiftFence = ticketActivationPhysicalTouchFence(
+          PhoneAutomationServiceBridge.currentRootPhysicalTouchState()
+        ) ?: break
+        postGestureObservation = awaitStableTicketVisualActionObservation(
+          "ticket_action_v3_activation_result_${ordinal}_$proofAttempt",
+          TICKET_ACTION_V3_ACTIVATION_PROOF_TIMEOUT_MILLIS,
+          currentOnly = true
+        )
+        postProofLeaseReady = panelLease.beforeMutationAllowed()
+        postProofPhysicalTouchCurrent = ticketActivationPhysicalTouchFenceIsCurrent(
+          postLiftFence,
+          PhoneAutomationServiceBridge.currentRootPhysicalTouchState()
+        )
+        if (!postProofLeaseReady || postProofPhysicalTouchCurrent) break
+        // The completed stroke never repeats here; only its fresh post-lift outcome is observed.
+      }
       if (!postProofLeaseReady || !postProofPhysicalTouchCurrent) {
         ticketActivationCheckpointStore.recordNeedsAttention(dispatching)
         return ticketVisualActionTerminal(
@@ -4169,7 +4238,11 @@ class TicketStreamService : Service() {
           updateActivatedAnchor = false
         )
       }
+      // A tap may allow fresh proof of success, but cannot authorize another physical stroke.
       val exactNoTransition = resultGenerationCurrent &&
+        ticketActivationPhysicalTouchFenceIsCurrent(
+          physicalTouchFence, PhoneAutomationServiceBridge.currentRootPhysicalTouchState()
+        ) &&
         postGestureObservation?.state == TicketVisualPhoneState.UNACTIVATED_DETAIL &&
         postGestureObservation.currentAnchor == provenDetailAnchor
       if (!exactNoTransition) {
@@ -4196,6 +4269,32 @@ class TicketStreamService : Service() {
   }
 
   private suspend fun prepareExactTicketActivationDispatch(
+    request: TicketVisualActionRequest,
+    expectedDetailAnchor: String,
+    generation: Long,
+    panelLease: TicketActionPanelDarkLease,
+    resumeVivi: Boolean
+  ): TicketActivationPreparationResult {
+    var result = TicketActivationPreparationResult(reason = "ticket_action_exact_input_fence_changed")
+    repeat(3) {
+      if (!panelLease.beforeMutationAllowed()) return result
+      val before = PhoneAutomationServiceBridge.currentRootPhysicalTouchState()
+      result = prepareExactTicketActivationDispatchOnce(
+        request, expectedDetailAnchor, generation, panelLease, resumeVivi
+      )
+      if (result.prepared != null) return result
+      val after = PhoneAutomationServiceBridge.currentRootPhysicalTouchState()
+      val touchChanged = before.touchBeginCount != after.touchBeginCount ||
+        before.observedAtUptimeMillis != after.observedAtUptimeMillis
+      if (!touchChanged || ticketActionV3Generation != generation ||
+        result.reason !in setOf("ticket_action_exact_input_fence_changed", "ticket_action_input_window_unproved")
+      ) return result
+      // No stroke has been dispatched. Re-prove the exact ticket, geometry and input target.
+    }
+    return result
+  }
+
+  private suspend fun prepareExactTicketActivationDispatchOnce(
     request: TicketVisualActionRequest,
     expectedDetailAnchor: String,
     generation: Long,
@@ -4373,8 +4472,8 @@ class TicketStreamService : Service() {
       captureStreamEpoch > 0L && streamEpoch == captureStreamEpoch &&
       rootHardwareH264CaptureEngine.snapshot().restartCount == captureRestartCount
     if (!cheapFenceCurrent()) return false
-    if (!PhoneAutomationServiceBridge.ticketInputFenceIsCurrent(inputFence) ||
-      !panelLease.beforeMutationAllowed()
+    if (!panelLease.beforeMutationAllowed() ||
+      !PhoneAutomationServiceBridge.ticketInputFenceIsCurrent(inputFence)
     ) return false
     return cheapFenceCurrent()
   }
@@ -8758,6 +8857,10 @@ class TicketStreamService : Service() {
       actionPanelDarkLease = ticketActionPanelDarkLeaseSnapshot.let { lease ->
         TicketActionPanelDarkLeaseHealth(
           active = lease.active,
+          protectionMode = lease.protectionMode,
+          physicalVisibleWindowRemainingMillis = (
+            PhoneAutomationServiceBridge.currentPhysicalVisibleWindow().deadlineUptimeMillis - SystemClock.uptimeMillis()
+          ).coerceAtLeast(0L),
           ownerActionId = lease.ownerActionId,
           ageMillis = ageMillis(lease.acquiredAtUptimeMillis, nowMillis),
           lastZeroConfirmationAgoMillis = ageMillis(
@@ -14901,12 +15004,26 @@ class TicketStreamService : Service() {
     kept.forEach { recentControlCodeResultOrder.addLast(it) }
   }
 
-  private fun newTicketPanelDarkLease(actionId: String) = TicketActionPanelDarkLease(
+  private fun newTicketPanelDarkLease(actionId: String): TicketActionPanelDarkLease {
+    val visibilityOwner = java.util.UUID.randomUUID().toString()
+    return TicketActionPanelDarkLease(
     actionId = actionId,
     scope = serviceScope,
     clampRootExecutor = ticketActionPanelDarkRootExecutor,
     verifyRootExecutor = ticketActionPanelDarkVerifyRootExecutor,
     physicalTouchState = PhoneAutomationServiceBridge::currentRootPhysicalTouchState,
+    physicalTouchContinuationEnabled = true,
+    onDarkWriterStarting = {
+      PhoneAutomationServiceBridge.registerPhysicalVisibilityBlocker(visibilityOwner)
+    },
+    onDarkWriterStopped = {
+      PhoneAutomationServiceBridge.clearPhysicalVisibilityBlocker(visibilityOwner)
+    },
+    physicalVisibleWindow = {
+      PhoneAutomationServiceBridge.currentPhysicalVisibleWindow().let {
+        TicketPhysicalVisibleWindow(it.deadlineUptimeMillis, it.generation)
+      }
+    },
     ownerProcessId = android.os.Process.myPid(),
     onSnapshotChanged = { snapshot ->
       val prior = ticketActionPanelDarkLeaseSnapshot
@@ -14916,7 +15033,8 @@ class TicketStreamService : Service() {
       ticketActionPanelDarkLeaseSnapshot = snapshot
       broadcastStatus()
     }
-  )
+    )
+  }
 
   private val panelDarkCommandRunner by lazy {
     TicketPanelDarkCommandRunner(
@@ -15852,7 +15970,7 @@ class TicketStreamService : Service() {
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
     private const val SERVICE_DESTROY_JOIN_TIMEOUT_MILLIS = 12_000L
-    const val SERVER_VERSION = "ticket-stream-2026-09-05-single-touch-release-v354"
+    const val SERVER_VERSION = "ticket-stream-2026-09-06-physical-visible-window-v355"
     private const val CONTROL_CODE_MARKER_RESULT_HIERARCHY = "__marker_control_code_result__"
     private const val FRAME_ENVELOPE_VERSION = "tsf3"
     private const val TICKET_SESSION_IDLE = "idle"

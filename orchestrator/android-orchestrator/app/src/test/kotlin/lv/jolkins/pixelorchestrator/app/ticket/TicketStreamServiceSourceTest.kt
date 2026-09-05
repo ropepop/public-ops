@@ -264,9 +264,9 @@ class TicketStreamServiceSourceTest {
     assertTrue(panelDarkLease.contains("suspend fun beforeMutationAllowed()"))
     assertTrue(panelDarkLease.contains("refreshStaleZeroProofAtMutationBoundary()"))
     val mutationGate = body(panelDarkLease, "suspend fun beforeMutationAllowed()", "private fun physicalTouchClearAtMutationBoundary()")
-    assertEquals(2, Regex(
-      "if \\(!physicalTouchClearAtMutationBoundary\\(\\)\\) return false"
-    ).findAll(mutationGate).count())
+    assertTrue(Regex(
+      "!physicalTouchClearAtMutationBoundary\\(\\)"
+    ).findAll(mutationGate).count() >= 3)
     assertTrue(panelDarkLease.contains("/proc/\${'$'}owner_pid/stat"))
     assertTrue(panelDarkLease.contains("CLEANUP_STALE_HELPERS_SCRIPT"))
     assertTrue(config.contains("val launchExitCode: Int? = null"))
@@ -582,7 +582,7 @@ class TicketStreamServiceSourceTest {
       stroke
     )
     val stoppedBranch = activation.substring(physicalTouchCheck)
-      .substringBefore("val postGestureObservation")
+      .substringBefore("var postGestureObservation")
     assertTrue(stroke >= 0)
     assertTrue(physicalTouchCheck > stroke)
     assertTrue(stoppedBranch.contains("ticketActivationCheckpointStore.recordNeedsAttention(dispatching)"))
@@ -606,7 +606,7 @@ class TicketStreamServiceSourceTest {
     assertFalse(activation.contains("continueTicketSliderGesture("))
     assertFalse(activation.contains("endTicketSliderGesture("))
     assertFalse(activation.contains("retryTicketSliderFullStroke("))
-    val postProofFence = activation.substringAfter("val postGestureObservation")
+    val postProofFence = activation.substringAfter("var postGestureObservation")
       .substringBefore("val resultGenerationCurrent")
     assertTrue(postProofFence.contains("panelLease.beforeMutationAllowed()"))
     assertTrue(postProofFence.contains("ticketActivationPhysicalTouchFenceIsCurrent("))
@@ -614,6 +614,35 @@ class TicketStreamServiceSourceTest {
     assertTrue(postProofFence.contains("terminalPhase = \"outcome_unknown\""))
     assertFalse(postProofFence.contains("recordTicketActivationProven("))
     assertFalse(postProofFence.contains("rememberTicketVisualActivatedAnchor("))
+  }
+
+  @Test
+  fun physicalRevealRefreshesProofWithoutReplayingACompletedStroke() {
+    val activation = body(service, "private suspend fun activateTicketFromVisualAction", "private suspend fun prepareExactTicketActivationDispatch")
+    val preparation = body(service, "private suspend fun prepareExactTicketActivationDispatch(", "private suspend fun prepareExactTicketActivationDispatchOnce(")
+    val postStroke = activation.substringAfter("gestureResult != TicketSliderGestureDispatchResult.COMPLETED")
+    val proof = postStroke.substringAfter("var postGestureObservation").substringBefore("val resultGenerationCurrent")
+    assertTrue(preparation.contains("repeat(3)"))
+    assertTrue(preparation.contains("before.touchBeginCount != after.touchBeginCount"))
+    assertTrue(preparation.contains("prepareExactTicketActivationDispatchOnce("))
+    assertTrue(proof.contains("for (proofAttempt in 1..3)"))
+    assertTrue(proof.indexOf("panelLease.beforeMutationAllowed()") < proof.indexOf("val postLiftFence"))
+    assertTrue(proof.contains("postLiftFence,"))
+    assertFalse(postStroke.contains("performTicketSliderFullStroke("))
+    val retryFence = postStroke.substringAfter("val exactNoTransition").substringBefore("val noTransition")
+    assertTrue(retryFence.contains("physicalTouchFence, PhoneAutomationServiceBridge.currentRootPhysicalTouchState()"))
+    assertTrue(retryFence.contains("postGestureObservation.currentAnchor == provenDetailAnchor"))
+  }
+
+  @Test
+  fun readOnlyPhysicalTouchRestartsOnlyBoundedProofWithSameActionGeneration() {
+    val wrapper = body(service, "private suspend fun runReadOnlyTicketVisualProofV3(", "private suspend fun runReadOnlyTicketVisualProofV3Once(")
+    assertTrue(wrapper.contains("repeat(3)"))
+    assertTrue(wrapper.contains("while (PhoneAutomationServiceBridge.currentRootPhysicalTouchState().active)"))
+    assertTrue(wrapper.contains("ticketActionV3MutationGeneration != mutationGeneration"))
+    assertTrue(wrapper.contains("runReadOnlyTicketVisualProofV3Once(command, request, generation, requireFreshRawDetail)"))
+    assertFalse(wrapper.contains("performTicketSliderFullStroke("))
+    assertFalse(wrapper.contains("launchViviForWake("))
   }
 
   @Test
@@ -756,7 +785,7 @@ class TicketStreamServiceSourceTest {
     val dispatchResult = activation.indexOf(
       "if (gestureResult != TicketSliderGestureDispatchResult.COMPLETED)"
     )
-    val completedProof = activation.indexOf("val postGestureObservation", dispatchResult)
+    val completedProof = activation.indexOf("var postGestureObservation", dispatchResult)
     assertTrue(dispatchResult >= 0)
     assertTrue(completedProof > dispatchResult)
     val rejectedBranch = activation.substring(dispatchResult, completedProof)
@@ -1428,7 +1457,7 @@ class TicketStreamServiceSourceTest {
     assertFalse(action.contains("UiAutomator"))
     assertFalse(action.contains("dumpViviHierarchy"))
     assertTrue(service.contains(
-      "ticket-stream-2026-09-05-single-touch-release-v354"
+      "ticket-stream-2026-09-06-physical-visible-window-v355"
     ))
     assertFalse(service.contains(
       "ticket-stream-2026-08-25-native-edge-action-clamp-proof-v320"

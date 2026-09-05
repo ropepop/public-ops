@@ -20,6 +20,80 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class TicketPanelDarkCommandRunnerTest {
   @Test
+  fun physicalRevealKeepsDispatchedCommandAndWaitsForFingerUpWithoutReplay() = runTest {
+    val fixture = Fixture(this)
+    val lease = fixture.borrowAcquired()
+    var dispatches = 0
+    var commandFinished = false
+    val running = async {
+      fixture.runner.run("reveal_running") {
+        dispatches += 1
+        delay(100L)
+        fixture.window = TicketPhysicalVisibleWindow(testScheduler.currentTime + 91_000L, 1L)
+        fixture.touch = fixture.touch.copy(active = true, touchBeginCount = 1L)
+        delay(100L)
+        commandFinished = true
+        result(0)
+      }
+    }
+    advanceTimeBy(500L)
+    runCurrent()
+    assertTrue(commandFinished)
+    assertFalse(running.isCompleted)
+    assertEquals(1, dispatches)
+    assertFalse(lease.snapshot().physicalTouchPreempted)
+    fixture.touch = fixture.touch.copy(active = false)
+    runCurrent()
+    assertTrue(running.await().ok)
+    assertSame(lease, fixture.active)
+    assertEquals("visible_window", lease.snapshot().protectionMode)
+    assertEquals(1, dispatches)
+    lease.release("test_done")
+  }
+
+  @Test
+  fun visibleStandaloneCommandDoesNotCreateADarkHelper() = runTest {
+    val fixture = Fixture(this)
+    fixture.window = TicketPhysicalVisibleWindow(91_000L, 1L)
+    assertTrue(fixture.runner.run("visible") { result(0) }.ok)
+    assertEquals(0, fixture.root.launches)
+    assertEquals(0, fixture.root.stops)
+    assertEquals("visible_window", fixture.created.single().snapshot().protectionMode)
+  }
+
+  @Test
+  fun longVisibleCommandKeepsRunningAsExpiryAcquiresItsSingleDarkHelper() = runTest {
+    val fixture = Fixture(this)
+    fixture.window = TicketPhysicalVisibleWindow(1_200L, 1L)
+    var completed = false
+    val result = fixture.runner.run("expires") {
+      delay(600L)
+      completed = true
+      result(0)
+    }
+    assertTrue(result.ok)
+    assertTrue(completed)
+    assertEquals(1, fixture.root.launches)
+    assertEquals(1, fixture.root.stops)
+    assertEquals("dark", fixture.created.single().snapshot().protectionMode)
+  }
+
+  @Test
+  fun failedExpiryTransitionCancelsTheAlreadyRunningVisibleCommand() = runTest {
+    val fixture = Fixture(this)
+    fixture.window = TicketPhysicalVisibleWindow(91_000L, 1L)
+    var stopped = false
+    val result = fixture.runner.run("expiry_failed") {
+      fixture.root.helperPresent = false
+      fixture.window = fixture.window.copy(deadlineUptimeMillis = 0L)
+      try { awaitCancellation() } finally { stopped = true }
+    }
+    assertEquals(46, result.exitCode)
+    assertTrue(stopped)
+    assertEquals(1, fixture.root.launches)
+  }
+
+  @Test
   fun standaloneSuccessAcquiresOnceAndFinalizesBeforeReturning() = runTest {
     val fixture = Fixture(this)
     val result = fixture.runner.run("wake") { result(0, "command output") }
@@ -227,6 +301,7 @@ class TicketPanelDarkCommandRunnerTest {
   }
 
   private class Fixture(private val scope: TestScope) {
+    var window = TicketPhysicalVisibleWindow()
     var touch = PhoneAutomationRootPhysicalTouchState(
       available = true, active = false, observedAtUptimeMillis = 1_000L
     )
@@ -242,7 +317,7 @@ class TicketPanelDarkCommandRunnerTest {
       actionId = reason, scope = scope.backgroundScope,
       clampRootExecutor = root, verifyRootExecutor = root,
       physicalTouchState = { touch }, onSnapshotChanged = {}, ownerProcessId = 4321,
-      uptimeClock = { scope.testScheduler.currentTime + 1_000L }
+      uptimeClock = { scope.testScheduler.currentTime + 1_000L }, physicalVisibleWindow = { window }
     ).also { created += it }
 
     suspend fun borrowAcquired(): TicketActionPanelDarkLease = create("borrowed").also {

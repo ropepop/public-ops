@@ -14,12 +14,124 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.Before
 import kotlin.time.Duration
 import lv.jolkins.pixelorchestrator.rootexec.RootExecutor
 import lv.jolkins.pixelorchestrator.rootexec.RootResult
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class TouchBrightnessRuntimeTest {
+  @Before fun resetBridge() { PhoneAutomationServiceBridge.resetForTests() }
+  @Test
+  fun physicalTapWaitsForExactDarkHelperStopBeforeRestoringVisibility() = runTest {
+    val store = InMemoryTouchBrightnessSettingsStore(touchBrightnessEnabled = true)
+    val device = FakeTouchBrightnessDeviceController()
+    val events = FakeTouchBrightnessEventSource(true, 0, source = touchSource, powerSource = powerSource)
+    val runtime = buildRuntime(backgroundScope, store, device, FakeBlackoutOverlayController(), events) { testScheduler.currentTime }
+    runtime.start()
+    runCurrent()
+    PhoneAutomationServiceBridge.registerPhysicalVisibilityBlocker("ticket-helper")
+    advanceTimeBy(1L)
+    events.emit(physicalTouchEvent(1, testScheduler.currentTime))
+    events.emit(physicalTouchEvent(0, testScheduler.currentTime))
+    runCurrent()
+    assertTrue(device.restoreBrightnessStateCalls.isEmpty())
+    assertEquals(TouchBrightnessRuntimeState.PANEL_SLEEP, store.load().touchBrightnessState)
+
+    PhoneAutomationServiceBridge.clearPhysicalVisibilityBlocker("different-helper")
+    advanceTimeBy(100L)
+    runCurrent()
+    assertTrue(device.restoreBrightnessStateCalls.isEmpty())
+    PhoneAutomationServiceBridge.clearPhysicalVisibilityBlocker("ticket-helper")
+    runCurrent()
+
+    assertTrue(device.restoreBrightnessStateCalls.isNotEmpty())
+    assertEquals(TouchBrightnessRuntimeState.BRIGHT, store.load().touchBrightnessState)
+  }
+
+  @Test
+  fun sideButtonDuringHelperStopWaitPreventsEvenATemporaryVisibleRestore() = runTest {
+    val store = InMemoryTouchBrightnessSettingsStore(touchBrightnessEnabled = true)
+    val device = FakeTouchBrightnessDeviceController()
+    val events = FakeTouchBrightnessEventSource(true, 0, source = touchSource, powerSource = powerSource)
+    val runtime = buildRuntime(backgroundScope, store, device, FakeBlackoutOverlayController(), events) { testScheduler.currentTime }
+    runtime.start()
+    runCurrent()
+    PhoneAutomationServiceBridge.registerPhysicalVisibilityBlocker("ticket-helper")
+    advanceTimeBy(1L)
+    events.emit(physicalTouchEvent(1, testScheduler.currentTime))
+    events.emit(physicalTouchEvent(0, testScheduler.currentTime))
+    runCurrent()
+    assertTrue(device.restoreBrightnessStateCalls.isEmpty())
+    advanceTimeBy(1L)
+    events.emit(TouchBrightnessEvent.PowerButtonPressed(testScheduler.currentTime, powerSource))
+    runCurrent()
+    assertEquals(0L, PhoneAutomationServiceBridge.currentPhysicalVisibleWindow().deadlineUptimeMillis)
+
+    PhoneAutomationServiceBridge.clearPhysicalVisibilityBlocker("ticket-helper")
+    runCurrent()
+
+    assertTrue(device.restoreBrightnessStateCalls.isEmpty())
+    assertTrue(device.setBrightnessPercentCalls.all { it == 0 })
+    assertEquals(TouchBrightnessRuntimeState.PANEL_SLEEP, store.load().touchBrightnessState)
+  }
+
+  @Test
+  fun enabledRestartKeepsPhysicalWindowVisibleWithoutRestartClampOrDeadlineExtension() = runTest {
+    val store = InMemoryTouchBrightnessSettingsStore(touchBrightnessEnabled = true)
+    val device = FakeTouchBrightnessDeviceController()
+    val events = FakeTouchBrightnessEventSource(true, 0, source = touchSource, powerSource = powerSource)
+    val runtime = buildRuntime(backgroundScope, store, device, FakeBlackoutOverlayController(), events) { testScheduler.currentTime }
+    runtime.start()
+    runCurrent()
+    advanceTimeBy(1L)
+    events.emit(physicalTouchEvent(1, testScheduler.currentTime))
+    events.emit(physicalTouchEvent(0, testScheduler.currentTime))
+    runCurrent()
+    val deadline = PhoneAutomationServiceBridge.currentPhysicalVisibleWindow().deadlineUptimeMillis
+    advanceTimeBy(30_000L)
+    runtime.stop("supervisor_handoff")
+    runCurrent()
+    device.setBrightnessPercentCalls.clear()
+    runtime.start()
+    runCurrent()
+    assertEquals(TouchBrightnessRuntimeState.BRIGHT, store.load().touchBrightnessState)
+    assertTrue(device.setBrightnessPercentCalls.isEmpty())
+    assertEquals(deadline, PhoneAutomationServiceBridge.currentPhysicalVisibleWindow().deadlineUptimeMillis)
+    advanceTimeBy(deadline - testScheduler.currentTime - 1L)
+    runCurrent()
+    assertEquals(TouchBrightnessRuntimeState.BRIGHT, store.load().touchBrightnessState)
+    advanceTimeBy(1L)
+    runCurrent()
+    assertEquals(TouchBrightnessRuntimeState.PANEL_SLEEP, store.load().touchBrightnessState)
+  }
+
+  @Test
+  fun bufferedPhysicalDownBeforePowerRevocationCannotRestoreVisibility() = runTest {
+    val store = InMemoryTouchBrightnessSettingsStore(touchBrightnessEnabled = true)
+    val device = FakeTouchBrightnessDeviceController()
+    val events = FakeTouchBrightnessEventSource(true, 0, source = touchSource, powerSource = powerSource)
+    val runtime = buildRuntime(backgroundScope, store, device, FakeBlackoutOverlayController(), events) { testScheduler.currentTime }
+    runtime.start()
+    runCurrent()
+    advanceTimeBy(10L)
+    events.emit(TouchBrightnessEvent.PowerButtonPressed(testScheduler.currentTime, powerSource))
+    runCurrent()
+    val restoreCount = device.restoreBrightnessStateCalls.size
+    events.emit(physicalTouchEvent(1, 5L))
+    runCurrent()
+    assertEquals(TouchBrightnessRuntimeState.PANEL_SLEEP, store.load().touchBrightnessState)
+    assertEquals(restoreCount, device.restoreBrightnessStateCalls.size)
+    advanceTimeBy(1L)
+    events.emit(physicalTouchEvent(0, testScheduler.currentTime))
+    runCurrent()
+    assertEquals(TouchBrightnessRuntimeState.PANEL_SLEEP, store.load().touchBrightnessState)
+    advanceTimeBy(1L)
+    events.emit(physicalTouchEvent(1, testScheduler.currentTime))
+    runCurrent()
+    assertEquals(TouchBrightnessRuntimeState.BRIGHT, store.load().touchBrightnessState)
+  }
+
   @Test
   fun unprovedDarkCommandCleanupCancelsSessionBeforeAnyVisibleRestore() = runTest {
     val store = InMemoryTouchBrightnessSettingsStore(touchBrightnessEnabled = true)
@@ -167,9 +279,9 @@ class TouchBrightnessRuntimeTest {
   )
 
   @Test
-  fun panelSleepUsesRealZeroAfterTwoMinutes() {
+  fun panelSleepUsesRealZeroAfterNinetySeconds() {
     assertEquals(0, TouchBrightnessRuntime.PANEL_SLEEP_PERCENT)
-    assertEquals(120_000L, TouchBrightnessRuntime.IDLE_PANEL_SLEEP_DELAY_MILLIS)
+    assertEquals(90_000L, TouchBrightnessRuntime.IDLE_PANEL_SLEEP_DELAY_MILLIS)
   }
 
   @Test
@@ -447,107 +559,62 @@ class TouchBrightnessRuntimeTest {
   }
 
   @Test
-  fun powerButtonDuringPanelSleepRestoresPanelAndStartsTimerAgain() = runTest {
+  fun powerButtonDuringPanelSleepKeepsPanelDarkAndAndroidAwake() = runTest {
     val store = InMemoryTouchBrightnessSettingsStore(touchBrightnessEnabled = true)
     val deviceController = FakeTouchBrightnessDeviceController()
     val powerController = FakeTouchScreenPowerController()
-    val eventSource = FakeTouchBrightnessEventSource(
-      interactive = true,
-      activeTouchCount = 0,
-      source = touchSource,
-      powerSource = powerSource
-    )
-    val runtime = buildRuntime(backgroundScope, store, deviceController, FakeBlackoutOverlayController(), eventSource, powerController) {
-      testScheduler.currentTime
-    }
-
+    val events = FakeTouchBrightnessEventSource(true, 0, source = touchSource, powerSource = powerSource)
+    val runtime = buildRuntime(backgroundScope, store, deviceController, FakeBlackoutOverlayController(), events, powerController) { testScheduler.currentTime }
     runtime.start()
     runCurrent()
-    assertEquals(TouchBrightnessRuntimeState.PANEL_SLEEP, store.load().touchBrightnessState)
-
-    eventSource.emit(
-      TouchBrightnessEvent.PowerButtonPressed(
-        observedAtUptimeMillis = testScheduler.currentTime,
-        device = powerSource
-      )
-    )
+    events.emit(TouchBrightnessEvent.PowerButtonPressed(testScheduler.currentTime, powerSource))
     runCurrent()
+    assertEquals(TouchBrightnessRuntimeState.PANEL_SLEEP, store.load().touchBrightnessState)
+    assertTrue(powerController.wakeHoldActive)
+    assertTrue(deviceController.restoreBrightnessStateCalls.isEmpty())
+    advanceTimeBy(90_000L)
+    runCurrent()
+    assertEquals(TouchBrightnessRuntimeState.PANEL_SLEEP, store.load().touchBrightnessState)
+  }
 
-    assertEquals(TouchBrightnessRuntimeState.BRIGHT, store.load().touchBrightnessState)
+  @Test
+  fun immediateScreenOffAfterPowerPressRecoversDarkWithoutVisibleRebound() = runTest {
+    val store = InMemoryTouchBrightnessSettingsStore(touchBrightnessEnabled = true)
+    val deviceController = FakeTouchBrightnessDeviceController()
+    val powerController = FakeTouchScreenPowerController()
+    val events = FakeTouchBrightnessEventSource(true, 0, source = touchSource, powerSource = powerSource)
+    val runtime = buildRuntime(backgroundScope, store, deviceController, FakeBlackoutOverlayController(), events, powerController) { testScheduler.currentTime }
+    runtime.start()
+    runCurrent()
+    events.emit(TouchBrightnessEvent.PowerButtonPressed(testScheduler.currentTime, powerSource))
+    runCurrent()
+    advanceTimeBy(0L)
+    events.emit(TouchBrightnessEvent.ScreenInteractiveChanged(false))
+    runCurrent()
+    assertEquals(TouchBrightnessRuntimeState.PANEL_SLEEP, store.load().touchBrightnessState)
     assertEquals(1, powerController.forceWakeCalls)
-    assertEquals(ScreenBrightnessState(mode = 1, value = 127), deviceController.restoreBrightnessStateCalls.last())
-
-    advanceTimeBy(TouchBrightnessRuntime.IDLE_PANEL_SLEEP_DELAY_MILLIS)
-    runCurrent()
-    assertEquals(listOf(0, 0), deviceController.setBrightnessPercentCalls)
-    assertEquals(TouchBrightnessRuntimeState.PANEL_SLEEP, store.load().touchBrightnessState)
+    assertTrue(powerController.wakeHoldActive)
+    assertTrue(deviceController.restoreBrightnessStateCalls.isEmpty())
   }
 
   @Test
-  fun screenOffImmediatelyAfterPanelSleepPowerButtonIsReboundedAwake() = runTest {
+  fun delayedScreenOffAfterPowerPressRecoversDarkWithoutVisibleRebound() = runTest {
     val store = InMemoryTouchBrightnessSettingsStore(touchBrightnessEnabled = true)
+    val deviceController = FakeTouchBrightnessDeviceController()
     val powerController = FakeTouchScreenPowerController()
-    val eventSource = FakeTouchBrightnessEventSource(
-      interactive = true,
-      activeTouchCount = 0,
-      source = touchSource,
-      powerSource = powerSource
-    )
-    val runtime = buildRuntime(backgroundScope, store, FakeTouchBrightnessDeviceController(), FakeBlackoutOverlayController(), eventSource, powerController) {
-      testScheduler.currentTime
-    }
-
+    val events = FakeTouchBrightnessEventSource(true, 0, source = touchSource, powerSource = powerSource)
+    val runtime = buildRuntime(backgroundScope, store, deviceController, FakeBlackoutOverlayController(), events, powerController) { testScheduler.currentTime }
     runtime.start()
     runCurrent()
-    eventSource.emit(TouchBrightnessEvent.PowerButtonPressed(testScheduler.currentTime, powerSource))
+    events.emit(TouchBrightnessEvent.PowerButtonPressed(testScheduler.currentTime, powerSource))
     runCurrent()
-    eventSource.emit(TouchBrightnessEvent.ScreenInteractiveChanged(interactive = false))
-    runCurrent()
-
-    assertEquals(TouchBrightnessRuntimeState.BRIGHT, store.load().touchBrightnessState)
-    assertEquals(2, powerController.forceWakeCalls)
-    assertFalse(store.load().touchBrightnessDetail.contains("Suspended"))
-  }
-
-  @Test
-  fun delayedScreenOffAfterPanelSleepPowerButtonKeepsOriginalTwoMinuteTimer() = runTest {
-    val store = InMemoryTouchBrightnessSettingsStore(touchBrightnessEnabled = true)
-    val powerController = FakeTouchScreenPowerController()
-    val eventSource = FakeTouchBrightnessEventSource(
-      interactive = true,
-      activeTouchCount = 0,
-      source = touchSource,
-      powerSource = powerSource
-    )
-    val runtime = buildRuntime(backgroundScope, store, FakeTouchBrightnessDeviceController(), FakeBlackoutOverlayController(), eventSource, powerController) {
-      testScheduler.currentTime
-    }
-
-    runtime.start()
-    runCurrent()
-    val powerPressedAtMillis = testScheduler.currentTime
-    eventSource.emit(TouchBrightnessEvent.PowerButtonPressed(powerPressedAtMillis, powerSource))
-    runCurrent()
-
-    advanceTimeBy(TouchBrightnessRuntime.POWER_BUTTON_REBOUND_WINDOW_MILLIS + 1L)
-    runCurrent()
-    eventSource.emit(TouchBrightnessEvent.ScreenInteractiveChanged(interactive = false))
-    runCurrent()
-
-    assertEquals(TouchBrightnessRuntimeState.BRIGHT, store.load().touchBrightnessState)
-    assertEquals(2, powerController.forceWakeCalls)
-    assertFalse(store.load().touchBrightnessDetail.contains("Suspended"))
-
-    val remainingMillis = powerPressedAtMillis +
-      TouchBrightnessRuntime.IDLE_PANEL_SLEEP_DELAY_MILLIS -
-      testScheduler.currentTime
-    advanceTimeBy(remainingMillis - 1L)
-    runCurrent()
-    assertEquals(TouchBrightnessRuntimeState.BRIGHT, store.load().touchBrightnessState)
-
-    advanceTimeBy(1L)
+    advanceTimeBy(3000L)
+    events.emit(TouchBrightnessEvent.ScreenInteractiveChanged(false))
     runCurrent()
     assertEquals(TouchBrightnessRuntimeState.PANEL_SLEEP, store.load().touchBrightnessState)
+    assertEquals(1, powerController.forceWakeCalls)
+    assertTrue(powerController.wakeHoldActive)
+    assertTrue(deviceController.restoreBrightnessStateCalls.isEmpty())
   }
 
   @Test
@@ -611,53 +678,70 @@ class TouchBrightnessRuntimeTest {
   }
 
   @Test
-  fun powerButtonVisibleIdleIgnoresTicketNonTouchUntilTwoMinuteTimerExpires() = runTest {
+  fun physicalTapWindowIgnoresNewNonTouchInputWithoutExtendingDeadline() = runTest {
     val store = InMemoryTouchBrightnessSettingsStore(touchBrightnessEnabled = true)
     val deviceController = FakeTouchBrightnessDeviceController()
     val powerController = FakeTouchScreenPowerController()
-    val eventSource = FakeTouchBrightnessEventSource(
-      interactive = true,
-      activeTouchCount = 0,
-      source = touchSource,
-      powerSource = powerSource
-    )
-    val runtime = buildRuntime(backgroundScope, store, deviceController, FakeBlackoutOverlayController(), eventSource, powerController) {
-      testScheduler.currentTime
-    }
-
+    val events = FakeTouchBrightnessEventSource(true, 0, source = touchSource, powerSource = powerSource)
+    val runtime = buildRuntime(backgroundScope, store, deviceController, FakeBlackoutOverlayController(), events, powerController) { testScheduler.currentTime }
     runtime.start()
     runCurrent()
-    assertEquals(TouchBrightnessRuntimeState.PANEL_SLEEP, store.load().touchBrightnessState)
-    assertEquals(listOf(0), deviceController.setBrightnessPercentCalls)
-
-    eventSource.emit(TouchBrightnessEvent.PowerButtonPressed(testScheduler.currentTime, powerSource))
+    events.emit(physicalTouchEvent(1, testScheduler.currentTime))
     runCurrent()
-    assertEquals(TouchBrightnessRuntimeState.BRIGHT, store.load().touchBrightnessState)
-    assertTrue(store.load().touchBrightnessDebugDetail.contains("timer=pending("))
-
-    eventSource.emit(
-      TouchBrightnessEvent.NonTouchInput(
-        reason = "ticket:wake_start:manual_power_check",
-        observedAtUptimeMillis = testScheduler.currentTime,
-        suppressedUntilUptimeMillis = testScheduler.currentTime + 2_000L
-      )
-    )
+    advanceTimeBy(5_000L)
+    events.emit(physicalTouchEvent(0, testScheduler.currentTime))
     runCurrent()
-
-    assertEquals(TouchBrightnessRuntimeState.BRIGHT, store.load().touchBrightnessState)
-    assertEquals(listOf(0), deviceController.setBrightnessPercentCalls)
-    assertTrue(store.load().touchBrightnessDebugDetail.contains("timer=pending("))
-
-    advanceTimeBy(TouchBrightnessRuntime.IDLE_PANEL_SLEEP_DELAY_MILLIS - 1L)
+    advanceTimeBy(45_000L)
+    events.emit(TouchBrightnessEvent.NonTouchInput("ticket:new_action", testScheduler.currentTime, testScheduler.currentTime + 2_000L))
     runCurrent()
     assertEquals(TouchBrightnessRuntimeState.BRIGHT, store.load().touchBrightnessState)
     assertEquals(listOf(0), deviceController.setBrightnessPercentCalls)
-
+    advanceTimeBy(44_999L)
+    runCurrent()
+    assertEquals(TouchBrightnessRuntimeState.BRIGHT, store.load().touchBrightnessState)
     advanceTimeBy(1L)
     runCurrent()
-
     assertEquals(TouchBrightnessRuntimeState.PANEL_SLEEP, store.load().touchBrightnessState)
-    assertEquals(listOf(0, 0), deviceController.setBrightnessPercentCalls)
+  }
+
+  @Test
+  fun sideButtonRevokesHeldTouchAndReleaseDoesNotGrantVisibilityAgain() = runTest {
+    val store = InMemoryTouchBrightnessSettingsStore(touchBrightnessEnabled = true)
+    val deviceController = FakeTouchBrightnessDeviceController()
+    val powerController = FakeTouchScreenPowerController()
+    val events = FakeTouchBrightnessEventSource(true, 0, source = touchSource, powerSource = powerSource)
+    val runtime = buildRuntime(backgroundScope, store, deviceController, FakeBlackoutOverlayController(), events, powerController) { testScheduler.currentTime }
+    runtime.start()
+    runCurrent()
+    events.emit(physicalTouchEvent(1, testScheduler.currentTime))
+    runCurrent()
+    assertEquals(TouchBrightnessRuntimeState.BRIGHT, store.load().touchBrightnessState)
+    events.emit(TouchBrightnessEvent.PowerButtonPressed(testScheduler.currentTime, powerSource))
+    runCurrent()
+    assertEquals(TouchBrightnessRuntimeState.PANEL_SLEEP, store.load().touchBrightnessState)
+    assertTrue(powerController.wakeHoldActive)
+    val restores = deviceController.restoreBrightnessStateCalls.size
+    advanceTimeBy(1L)
+    events.emit(physicalTouchEvent(0, testScheduler.currentTime))
+    runCurrent()
+    assertEquals(TouchBrightnessRuntimeState.PANEL_SLEEP, store.load().touchBrightnessState)
+    assertEquals(restores, deviceController.restoreBrightnessStateCalls.size)
+    advanceTimeBy(1L)
+    events.emit(physicalTouchEvent(1, testScheduler.currentTime))
+    runCurrent()
+    assertEquals(TouchBrightnessRuntimeState.BRIGHT, store.load().touchBrightnessState)
+  }
+
+  @Test
+  fun disableRestoresPowerPolicyEvenWithoutStartedSession() = runTest {
+    val store = InMemoryTouchBrightnessSettingsStore(touchBrightnessEnabled = false)
+    val policy = FakeTouchPowerButtonPolicyController()
+    val runtime = buildRuntime(backgroundScope, store, FakeTouchBrightnessDeviceController(), FakeBlackoutOverlayController(),
+      FakeTouchBrightnessEventSource(true, 0, source = touchSource), powerButtonPolicy = policy) { testScheduler.currentTime }
+    runtime.stop("disabled")
+    runCurrent()
+    assertEquals(1, policy.restoreCalls)
+    assertEquals(0, policy.acquireCalls)
   }
 
   @Test
@@ -725,7 +809,7 @@ class TouchBrightnessRuntimeTest {
   }
 
   @Test
-  fun ordinaryScreenOffOutsidePowerReboundSuspendsRuntime() = runTest {
+  fun screenOffDuringPhysicalWindowRecoversVisibleUntilDeadline() = runTest {
     val store = InMemoryTouchBrightnessSettingsStore(touchBrightnessEnabled = true)
     val eventSource = FakeTouchBrightnessEventSource(
       interactive = true,
@@ -751,7 +835,7 @@ class TouchBrightnessRuntimeTest {
     eventSource.emit(TouchBrightnessEvent.ScreenInteractiveChanged(interactive = false))
     runCurrent()
 
-    assertEquals(TouchBrightnessRuntimeState.SUSPENDED_SCREEN_OFF, store.load().touchBrightnessState)
+    assertEquals(TouchBrightnessRuntimeState.BRIGHT, store.load().touchBrightnessState)
   }
 
   @Test
@@ -797,6 +881,7 @@ class TouchBrightnessRuntimeTest {
   @Test
   fun enabledStopKeepsAttachedShieldAndSavedRestoreStateForSupervisorHandoff() = runTest {
     val store = InMemoryTouchBrightnessSettingsStore(touchBrightnessEnabled = true)
+    val policy = FakeTouchPowerButtonPolicyController()
     val deviceController = FakeTouchBrightnessDeviceController()
     val shieldController = FakePanelSleepBrightnessShieldController()
     val runtime = buildRuntime(
@@ -810,7 +895,8 @@ class TouchBrightnessRuntimeTest {
         source = touchSource,
         powerSource = powerSource
       ),
-      shieldController = shieldController
+      shieldController = shieldController,
+      powerButtonPolicy = policy
     ) { testScheduler.currentTime }
 
     runtime.start()
@@ -821,6 +907,8 @@ class TouchBrightnessRuntimeTest {
     advanceUntilIdle()
 
     assertTrue(shieldController.isVisible())
+    assertEquals(0, policy.restoreCalls)
+    assertEquals(1, policy.acquireCalls)
     assertEquals(0, shieldController.hideCalls)
     assertTrue(deviceController.restoreBrightnessStateCalls.isEmpty())
     assertEquals(1, store.load().touchBrightnessRestoreMode)
@@ -981,7 +1069,7 @@ class TouchBrightnessRuntimeTest {
   }
 
   @Test
-  fun ticketNonTouchInputCorrectsBrightIdleLeftByMisclassifiedSoftwareTouch() = runTest {
+  fun ticketNonTouchInputPreservesPhysicalIdleWindow() = runTest {
     val store = InMemoryTouchBrightnessSettingsStore(touchBrightnessEnabled = true)
     val deviceController = FakeTouchBrightnessDeviceController()
     val eventSource = FakeTouchBrightnessEventSource(
@@ -1007,17 +1095,11 @@ class TouchBrightnessRuntimeTest {
     assertEquals(listOf(0), deviceController.setBrightnessPercentCalls)
 
     eventSource.emit(
-      TouchBrightnessEvent.TouchCountChanged(
-        activeTouchCount = 1,
-        observedAtUptimeMillis = testScheduler.currentTime
-      )
+      physicalTouchEvent(1, testScheduler.currentTime)
     )
     runCurrent()
     eventSource.emit(
-      TouchBrightnessEvent.TouchCountChanged(
-        activeTouchCount = 0,
-        observedAtUptimeMillis = testScheduler.currentTime
-      )
+      physicalTouchEvent(0, testScheduler.currentTime)
     )
     runCurrent()
     assertEquals(TouchBrightnessRuntimeState.BRIGHT, store.load().touchBrightnessState)
@@ -1032,13 +1114,13 @@ class TouchBrightnessRuntimeTest {
     )
     runCurrent()
 
-    assertEquals(TouchBrightnessRuntimeState.PANEL_SLEEP, store.load().touchBrightnessState)
-    assertEquals(listOf(0, 0), deviceController.setBrightnessPercentCalls)
-    assertTrue(store.load().touchBrightnessDebugDetail.contains("timer=none"))
+    assertEquals(TouchBrightnessRuntimeState.BRIGHT, store.load().touchBrightnessState)
+    assertEquals(listOf(0), deviceController.setBrightnessPercentCalls)
+    assertTrue(store.load().touchBrightnessDebugDetail.contains("timer=pending("))
   }
 
   @Test
-  fun genericNonTouchInputCorrectsBrightIdleLeftByMisclassifiedSoftwareAction() = runTest {
+  fun genericNonTouchInputPreservesPhysicalIdleWindow() = runTest {
     val store = InMemoryTouchBrightnessSettingsStore(touchBrightnessEnabled = true)
     val deviceController = FakeTouchBrightnessDeviceController()
     val eventSource = FakeTouchBrightnessEventSource(
@@ -1064,17 +1146,11 @@ class TouchBrightnessRuntimeTest {
     assertEquals(listOf(0), deviceController.setBrightnessPercentCalls)
 
     eventSource.emit(
-      TouchBrightnessEvent.TouchCountChanged(
-        activeTouchCount = 1,
-        observedAtUptimeMillis = testScheduler.currentTime
-      )
+      physicalTouchEvent(1, testScheduler.currentTime)
     )
     runCurrent()
     eventSource.emit(
-      TouchBrightnessEvent.TouchCountChanged(
-        activeTouchCount = 0,
-        observedAtUptimeMillis = testScheduler.currentTime
-      )
+      physicalTouchEvent(0, testScheduler.currentTime)
     )
     runCurrent()
     assertEquals(TouchBrightnessRuntimeState.BRIGHT, store.load().touchBrightnessState)
@@ -1089,9 +1165,9 @@ class TouchBrightnessRuntimeTest {
     )
     runCurrent()
 
-    assertEquals(TouchBrightnessRuntimeState.PANEL_SLEEP, store.load().touchBrightnessState)
-    assertEquals(listOf(0, 0), deviceController.setBrightnessPercentCalls)
-    assertTrue(store.load().touchBrightnessDebugDetail.contains("timer=none"))
+    assertEquals(TouchBrightnessRuntimeState.BRIGHT, store.load().touchBrightnessState)
+    assertEquals(listOf(0), deviceController.setBrightnessPercentCalls)
+    assertTrue(store.load().touchBrightnessDebugDetail.contains("timer=pending("))
   }
 
   @Test
@@ -1126,7 +1202,7 @@ class TouchBrightnessRuntimeTest {
   }
 
   @Test
-  fun physicalScreenOnDuringPanelSleepRestoresVisibleBrightness() = runTest {
+  fun screenOnWithoutPhysicalTouchStaysDark() = runTest {
     val store = InMemoryTouchBrightnessSettingsStore(touchBrightnessEnabled = true)
     val deviceController = FakeTouchBrightnessDeviceController()
     val eventSource = FakeTouchBrightnessEventSource(
@@ -1146,9 +1222,9 @@ class TouchBrightnessRuntimeTest {
     eventSource.emit(TouchBrightnessEvent.ScreenInteractiveChanged(interactive = true))
     runCurrent()
 
-    assertEquals(TouchBrightnessRuntimeState.BRIGHT, store.load().touchBrightnessState)
-    assertEquals(restoreCallsAfterPanelSleep + 1, deviceController.restoreBrightnessStateCalls.size)
-    assertTrue(store.load().touchBrightnessDebugDetail.contains("timer=pending("))
+    assertEquals(TouchBrightnessRuntimeState.PANEL_SLEEP, store.load().touchBrightnessState)
+    assertEquals(restoreCallsAfterPanelSleep, deviceController.restoreBrightnessStateCalls.size)
+    assertTrue(store.load().touchBrightnessDebugDetail.contains("timer=none"))
   }
 
   @Test
@@ -1400,6 +1476,7 @@ class TouchBrightnessRuntimeTest {
     powerController: FakeTouchScreenPowerController = FakeTouchScreenPowerController(),
     dimGuardEnabled: Boolean = false,
     shieldController: FakePanelSleepBrightnessShieldController = FakePanelSleepBrightnessShieldController(),
+    powerButtonPolicy: FakeTouchPowerButtonPolicyController = FakeTouchPowerButtonPolicyController(),
     uptimeClock: () -> Long
   ): TouchBrightnessRuntime {
     PhoneAutomationServiceBridge.resetForTests()
@@ -1413,6 +1490,7 @@ class TouchBrightnessRuntimeTest {
       overlayController = overlayController,
       panelSleepShieldController = shieldController,
       powerController = powerController,
+      powerButtonPolicy = powerButtonPolicy,
       eventSourceFactory = { eventSource },
       uptimeClock = uptimeClock,
       dimGuardEnabled = dimGuardEnabled
@@ -1509,7 +1587,10 @@ private class FakeTouchBrightnessEventSource(
       is TouchBrightnessEvent.OverlayAvailabilityChanged -> overlayAvailableState = event.available
       is TouchBrightnessEvent.TouchSourceSelected -> sourceState = event.device
       is TouchBrightnessEvent.PowerSourceSelected -> powerSourceState = event.device
-      is TouchBrightnessEvent.PowerButtonPressed -> powerSourceState = event.device ?: powerSourceState
+      is TouchBrightnessEvent.PowerButtonPressed -> {
+        PhoneAutomationServiceBridge.revokePhysicalVisibility(event.observedAtUptimeMillis)
+        powerSourceState = event.device ?: powerSourceState
+      }
       is TouchBrightnessEvent.BlackoutWakeRequested -> Unit
       is TouchBrightnessEvent.NonTouchInput -> Unit
       is TouchBrightnessEvent.FatalError -> Unit
@@ -1829,4 +1910,11 @@ private class UnusedRootExecutor : RootExecutor {
       durationMs = 0L
     )
   }
+}
+
+private class FakeTouchPowerButtonPolicyController : TouchPowerButtonPolicyController {
+  var acquireCalls = 0
+  var restoreCalls = 0
+  override suspend fun acquire(): Boolean { acquireCalls += 1; return true }
+  override suspend fun restore(): Boolean { restoreCalls += 1; return true }
 }
