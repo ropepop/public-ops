@@ -537,7 +537,8 @@ internal data class TicketVisualActionObservation(
   val timeTicketsTabBounds: TicketVisualProbeBounds? = null,
   val bottomTab: TicketViviBottomTab = TicketViviBottomTab.NONE,
   val cards: List<TicketVisualCardAnchor> = emptyList(),
-  val atMillis: Long = 0L
+  val atMillis: Long = 0L,
+  val captureStartUs: Long = 0L
 ) {
   fun timeTicketsNavigationBoundsFor(target: TicketVisualActionTarget): TicketVisualProbeBounds? =
     timeTicketsTabBounds.takeIf {
@@ -770,6 +771,21 @@ internal fun ticketVisualObservationIsFreshForDispatch(
 ): Boolean = observation.atMillis > 0L &&
   nowMillis >= observation.atMillis &&
   nowMillis - observation.atMillis <= maxAgeMillis.coerceAtLeast(0L)
+
+/** The encoded picture must be the exact observed capture or later in the same stream. */
+internal fun ticketVisualFrameMatchesRegistrationObservation(
+  observation: TicketVisualActionObservation,
+  proofStreamEpoch: Long,
+  frameEpoch: Long,
+  frameCaptureStartUs: Long,
+  nowMillis: Long,
+  maxAgeMillis: Long
+): Boolean = ticketVisualObservationIsFreshForDispatch(observation, nowMillis, maxAgeMillis) &&
+  proofStreamEpoch > 0L && frameEpoch == proofStreamEpoch &&
+  observation.captureStartUs > 0L &&
+  observation.captureStartUs / 1_000L >= observation.atMillis &&
+  frameCaptureStartUs >= observation.captureStartUs &&
+  frameCaptureStartUs / 1_000L <= nowMillis
 
 private fun boundsAgree(
   first: TicketVisualProbeBounds?,

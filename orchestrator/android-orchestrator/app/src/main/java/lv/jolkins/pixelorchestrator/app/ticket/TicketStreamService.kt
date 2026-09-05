@@ -90,7 +90,8 @@ private data class TicketCachedKeyFrame(
   val epoch: Long,
   val sequence: Long,
   val envelope: ByteArray,
-  val cachedAtMillis: Long
+  val cachedAtMillis: Long,
+  val captureStartUs: Long
 )
 
 private data class TicketSessionStartSafetyPreflight(
@@ -4345,7 +4346,9 @@ class TicketStreamService : Service() {
     val visualProofDeadlineMillis = freshObservation.atMillis + ROOT_KEYFRAME_CACHE_MAX_AGE_MILLIS
     val watermark = awaitTicketVisualActionFrameWatermark(
       reason = "ticket_action_v3_exact_input_watermark",
-      notAfterMillis = visualProofDeadlineMillis
+      notAfterMillis = visualProofDeadlineMillis,
+      proofObservation = freshObservation,
+      proofStreamEpoch = captureStreamEpoch
     )
       ?: return TicketActivationPreparationResult(reason = "ticket_action_frame_watermark_unproved")
     if (watermark.first != captureStreamEpoch) {
@@ -4598,7 +4601,9 @@ class TicketStreamService : Service() {
    */
   private suspend fun awaitTicketVisualActionFrameWatermark(
     reason: String,
-    notAfterMillis: Long = Long.MAX_VALUE
+    notAfterMillis: Long = Long.MAX_VALUE,
+    proofObservation: TicketVisualActionObservation? = null,
+    proofStreamEpoch: Long = 0L
   ): Pair<Long, Long>? {
     val startedAtMillis = SystemClock.elapsedRealtime()
     val deadlineMillis = minOf(
@@ -4613,7 +4618,9 @@ class TicketStreamService : Service() {
       return null
     }
     val starting = synchronized(encoderLock) { streamEpoch to frameSequence }
-    requestKeyFrame(reason)
+    // The registration probe already requested this picture. Its encoded output may arrive
+    // before or after its classifier reply; do not force a second one-second capture period.
+    if (proofObservation == null) requestKeyFrame(reason)
     while (SystemClock.elapsedRealtime() < deadlineMillis) {
       val watermark = synchronized(encoderLock) {
         val currentEpoch = streamEpoch
@@ -4621,7 +4628,18 @@ class TicketStreamService : Service() {
         latestKeyFrame?.takeIf { keyFrame ->
           currentEpoch > 0L && currentSequence > 0L &&
             keyFrame.epoch == currentEpoch && keyFrame.sequence > 0L &&
-            (currentEpoch != starting.first || keyFrame.sequence > starting.second)
+            if (proofObservation != null) {
+              ticketVisualFrameMatchesRegistrationObservation(
+                observation = proofObservation,
+                proofStreamEpoch = proofStreamEpoch,
+                frameEpoch = keyFrame.epoch,
+                frameCaptureStartUs = keyFrame.captureStartUs,
+                nowMillis = SystemClock.elapsedRealtime(),
+                maxAgeMillis = ROOT_KEYFRAME_CACHE_MAX_AGE_MILLIS
+              )
+            } else {
+              currentEpoch != starting.first || keyFrame.sequence > starting.second
+            }
         }?.let { keyFrame -> keyFrame.epoch to keyFrame.sequence }
       }
       if (watermark != null) return watermark
@@ -7919,7 +7937,8 @@ class TicketStreamService : Service() {
           epoch = epoch,
           sequence = sequence,
           envelope = frame,
-          cachedAtMillis = sentAtMillis
+          cachedAtMillis = sentAtMillis,
+          captureStartUs = sourceFrame.captureStartUs
         )
       }
       TicketVideoDeliveryFrame(
@@ -16092,7 +16111,7 @@ class TicketStreamService : Service() {
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
     private const val SERVICE_DESTROY_JOIN_TIMEOUT_MILLIS = 12_000L
-    const val SERVER_VERSION = "ticket-stream-2026-09-04-serialized-capture-recovery-v348"
+    const val SERVER_VERSION = "ticket-stream-2026-09-05-registration-probe-watermark-v349"
     private const val CONTROL_CODE_MARKER_RESULT_HIERARCHY = "__marker_control_code_result__"
     private const val FRAME_ENVELOPE_VERSION = "tsf3"
     private const val TICKET_SESSION_IDLE = "idle"

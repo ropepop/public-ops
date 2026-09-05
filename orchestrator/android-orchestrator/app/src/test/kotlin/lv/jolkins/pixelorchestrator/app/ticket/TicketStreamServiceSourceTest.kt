@@ -641,6 +641,8 @@ class TicketStreamServiceSourceTest {
     assertTrue(preparation.contains("TicketSemanticSliderStabilizationStatus.UNSTABLE"))
     assertTrue(preparation.contains("TicketSemanticSliderStabilizationStatus.FENCE_CHANGED"))
     assertTrue(preparation.contains("notAfterMillis = visualProofDeadlineMillis"))
+    assertTrue(preparation.contains("proofObservation = freshObservation"))
+    assertTrue(preparation.contains("proofStreamEpoch = captureStreamEpoch"))
     assertTrue(activation.contains("ticketVisualActivationObservationAfterCompletedGesture("))
     assertTrue(activation.contains("ticket_action_gesture_completed_no_transition"))
     assertTrue(activation.contains("ticket_action_post_gesture_visual_unproved"))
@@ -686,6 +688,19 @@ class TicketStreamServiceSourceTest {
       activation.indexOf("recordTicketActivationDispatching("))
     assertTrue(activation.lastIndexOf("ticketActivationPreparationStillCurrent(") <
       activation.indexOf("performTicketSliderFullStroke("))
+  }
+
+  @Test
+  fun exactRegistrationReusesItsObservedCaptureWithoutRequestingAnExtraFrame() {
+    val watermark = body(service, "private suspend fun awaitTicketVisualActionFrameWatermark", "private fun ticketVisualActionWatermarkCurrentLocked")
+    val broadcast = body(service, "private fun broadcastFrame(", "private fun sendVideoFrame(")
+    assertTrue(watermark.contains("if (proofObservation == null) requestKeyFrame(reason)"))
+    assertTrue(watermark.contains("ticketVisualFrameMatchesRegistrationObservation("))
+    assertTrue(watermark.contains("frameCaptureStartUs = keyFrame.captureStartUs"))
+    assertTrue(watermark.contains("keyFrame.epoch == currentEpoch && keyFrame.sequence > 0L"))
+    assertTrue(watermark.contains("currentEpoch != starting.first || keyFrame.sequence > starting.second"))
+    assertTrue(broadcast.contains("captureStartUs = sourceFrame.captureStartUs"))
+    assertTrue(watermark.indexOf("synchronized(encoderLock)") < watermark.indexOf("ticketVisualFrameMatchesRegistrationObservation("))
   }
 
   @Test
@@ -1401,7 +1416,7 @@ class TicketStreamServiceSourceTest {
     assertFalse(action.contains("UiAutomator"))
     assertFalse(action.contains("dumpViviHierarchy"))
     assertTrue(service.contains(
-      "ticket-stream-2026-09-04-serialized-capture-recovery-v348"
+      "ticket-stream-2026-09-05-registration-probe-watermark-v349"
     ))
     assertFalse(service.contains(
       "ticket-stream-2026-08-25-native-edge-action-clamp-proof-v320"
