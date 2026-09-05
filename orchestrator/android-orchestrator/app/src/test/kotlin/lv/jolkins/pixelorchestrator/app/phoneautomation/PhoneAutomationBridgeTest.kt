@@ -19,6 +19,26 @@ import java.nio.file.Path
 @OptIn(ExperimentalCoroutinesApi::class)
 class PhoneAutomationBridgeTest {
   @Test
+  fun rootTouchOccurrenceSurvivesReleaseAndSourceRestart() {
+    PhoneAutomationServiceBridge.resetForTests()
+    fun record(active: Boolean, available: Boolean = true) =
+      PhoneAutomationServiceBridge.recordRootPhysicalTouchState(active, 100L, available)
+    record(false)
+    record(true)
+    record(true)
+    record(false)
+    assertEquals(1L, PhoneAutomationServiceBridge.currentRootPhysicalTouchState().touchBeginCount)
+    record(false, available = false)
+    record(false)
+    assertEquals(1L, PhoneAutomationServiceBridge.currentRootPhysicalTouchState().touchBeginCount)
+    record(true)
+    record(false)
+    val final = PhoneAutomationServiceBridge.currentRootPhysicalTouchState()
+    assertFalse(final.active)
+    assertEquals(2L, final.touchBeginCount)
+  }
+
+  @Test
   fun accessibilityPermissionRequiresGlobalAccessibilityToggle() {
     assertFalse(
       PhoneAutomationServiceBridge.hasEnabledAccessibilityPermission(
@@ -195,7 +215,8 @@ class PhoneAutomationBridgeTest {
       PhoneAutomationRootPhysicalTouchState(
         available = true,
         active = true,
-        observedAtUptimeMillis = 55L
+        observedAtUptimeMillis = 55L,
+        touchBeginCount = 1L
       ),
       PhoneAutomationServiceBridge.currentRootPhysicalTouchState()
     )
@@ -205,7 +226,8 @@ class PhoneAutomationBridgeTest {
         PhoneAutomationRootPhysicalTouchState(
           available = true,
           active = true,
-          observedAtUptimeMillis = 55L
+          observedAtUptimeMillis = 55L,
+          touchBeginCount = 1L
         )
       ),
       observed

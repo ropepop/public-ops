@@ -28,7 +28,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -1620,22 +1619,7 @@ class TicketStreamService : Service() {
     request: TicketViviReauthRequest,
     credentials: TicketSpacetimeViviCredentials
   ): TicketViviReauthSnapshot {
-    val panelLease = TicketActionPanelDarkLease(
-      actionId = "vivi_reauth:${request.requestId}",
-      scope = serviceScope,
-      clampRootExecutor = ticketActionPanelDarkRootExecutor,
-      verifyRootExecutor = ticketActionPanelDarkVerifyRootExecutor,
-      physicalTouchState = PhoneAutomationServiceBridge::currentRootPhysicalTouchState,
-      ownerProcessId = android.os.Process.myPid(),
-      onSnapshotChanged = { snapshot ->
-        val prior = ticketActionPanelDarkLeaseSnapshot
-        if (snapshot.failure.isNotBlank() &&
-          (prior.ownerActionId != snapshot.ownerActionId || prior.failure.isBlank())
-        ) ticketActionPanelDarkLeaseFailures.incrementAndGet()
-        ticketActionPanelDarkLeaseSnapshot = snapshot
-        broadcastStatus()
-      }
-    )
+    val panelLease = newTicketPanelDarkLease("vivi_reauth:${request.requestId}")
     activeTicketActionPanelDarkLease = panelLease
     var acquired = false
     var commandStartedProofSessionGeneration: Long? = null
@@ -3057,24 +3041,7 @@ class TicketStreamService : Service() {
       deferredTicketVisualTerminalActionId = ""
       deferredTicketVisualTerminalObservation = null
     }
-    val panelLease = TicketActionPanelDarkLease(
-      actionId = request.actionId,
-      scope = serviceScope,
-      clampRootExecutor = ticketActionPanelDarkRootExecutor,
-      verifyRootExecutor = ticketActionPanelDarkVerifyRootExecutor,
-      physicalTouchState = PhoneAutomationServiceBridge::currentRootPhysicalTouchState,
-      ownerProcessId = android.os.Process.myPid(),
-      onSnapshotChanged = { snapshot ->
-        val prior = ticketActionPanelDarkLeaseSnapshot
-        if (snapshot.failure.isNotBlank() &&
-          (prior.ownerActionId != snapshot.ownerActionId || prior.failure.isBlank())
-        ) {
-          ticketActionPanelDarkLeaseFailures.incrementAndGet()
-        }
-        ticketActionPanelDarkLeaseSnapshot = snapshot
-        broadcastStatus()
-      }
-    )
+    val panelLease = newTicketPanelDarkLease(request.actionId)
     activeTicketActionPanelDarkLease = panelLease
     PhoneAutomationServiceBridge.markNonTouchInput(
       reason = "ticket:ticket_action_panel_dark:${request.actionId.takeLast(24)}",
@@ -9077,14 +9044,16 @@ class TicketStreamService : Service() {
     reason: String,
     timeoutMillis: Long = TICKET_WAKE_LAUNCH_TIMEOUT_MILLIS
   ) {
-    if (!beginControlCodePanelDarkMutation("vivi_launch:$reason")) return
     recordTicketEvent("wake_launch_vivi_root", reason)
     val boundedTimeoutMillis = timeoutMillis.coerceAtLeast(1L)
     val startedAtMillis = SystemClock.elapsedRealtime()
-    launchVivi()
+    val result = runPanelDarkCommand("vivi_launch:$reason") {
+      launchVivi()
+      RootResult(exitCode = 0, stdout = "", stderr = "", command = "vivi_launch", durationMs = 0L)
+    }
     recordTicketEvent(
       "wake_launch_vivi_root",
-      "ok=true duration_ms=${(SystemClock.elapsedRealtime() - startedAtMillis).coerceAtLeast(0L)} " +
+      "ok=${result.ok} duration_ms=${(SystemClock.elapsedRealtime() - startedAtMillis).coerceAtLeast(0L)} " +
         "timeout_ms=$boundedTimeoutMillis mode=activity_intent"
     )
   }
@@ -9654,8 +9623,7 @@ class TicketStreamService : Service() {
     hierarchy: String,
     action: TicketViviPageAction,
     reason: String,
-    timeoutMillis: Long,
-    zeroTailPanelClamp: Boolean = false
+    timeoutMillis: Long
   ): Boolean {
     if (state == TicketViviRecoveryState.TICKET_LIST_WITH_CARD || action.reason.contains("ticket_card")) {
       recordTicketEvent(
@@ -9667,15 +9635,13 @@ class TicketStreamService : Service() {
       runFastRecoveryInput(
         "input tap ${action.x} ${action.y}",
         "wake_recovery_action:${action.reason}",
-        timeout = minOf(timeoutMillis, TICKET_WAKE_RECOVERY_INPUT_TIMEOUT_MILLIS).milliseconds,
-        zeroTailPanelClamp = zeroTailPanelClamp
+        timeout = minOf(timeoutMillis, TICKET_WAKE_RECOVERY_INPUT_TIMEOUT_MILLIS).milliseconds
       )
     } else {
       runFastRecoveryInput(
         "input keyevent KEYCODE_BACK",
         "wake_recovery_action:${action.reason}",
-        timeout = minOf(timeoutMillis, TICKET_WAKE_RECOVERY_INPUT_TIMEOUT_MILLIS).milliseconds,
-        zeroTailPanelClamp = zeroTailPanelClamp
+        timeout = minOf(timeoutMillis, TICKET_WAKE_RECOVERY_INPUT_TIMEOUT_MILLIS).milliseconds
       )
     }
     recordTicketEvent(
@@ -10715,24 +10681,7 @@ class TicketStreamService : Service() {
    */
   private suspend fun runScheduledControlExitCleanupWithPanelDarkLease(reason: String): Boolean {
     val ownerSuffix = SystemClock.elapsedRealtime().toString()
-    val panelLease = TicketActionPanelDarkLease(
-      actionId = "control_code:cleanup:$ownerSuffix",
-      scope = serviceScope,
-      clampRootExecutor = ticketActionPanelDarkRootExecutor,
-      verifyRootExecutor = ticketActionPanelDarkVerifyRootExecutor,
-      physicalTouchState = PhoneAutomationServiceBridge::currentRootPhysicalTouchState,
-      ownerProcessId = android.os.Process.myPid(),
-      onSnapshotChanged = { snapshot ->
-        val prior = ticketActionPanelDarkLeaseSnapshot
-        if (snapshot.failure.isNotBlank() &&
-          (prior.ownerActionId != snapshot.ownerActionId || prior.failure.isBlank())
-        ) {
-          ticketActionPanelDarkLeaseFailures.incrementAndGet()
-        }
-        ticketActionPanelDarkLeaseSnapshot = snapshot
-        broadcastStatus()
-      }
-    )
+    val panelLease = newTicketPanelDarkLease("control_code:cleanup:$ownerSuffix")
     activeTicketActionPanelDarkLease = panelLease
     PhoneAutomationServiceBridge.markNonTouchInput(
       reason = "ticket:control_code_cleanup_panel_dark:$ownerSuffix",
@@ -11703,24 +11652,8 @@ class TicketStreamService : Service() {
         try {
 
         val panelOwnerId = "control_code:${cleanRequestId.takeLast(24)}"
-        panelDarkLease = TicketActionPanelDarkLease(
-          actionId = panelOwnerId,
-          scope = serviceScope,
-          clampRootExecutor = ticketActionPanelDarkRootExecutor,
-          verifyRootExecutor = ticketActionPanelDarkVerifyRootExecutor,
-          physicalTouchState = PhoneAutomationServiceBridge::currentRootPhysicalTouchState,
-          ownerProcessId = android.os.Process.myPid(),
-          onSnapshotChanged = { snapshot ->
-            val prior = ticketActionPanelDarkLeaseSnapshot
-            if (snapshot.failure.isNotBlank() &&
-              (prior.ownerActionId != snapshot.ownerActionId || prior.failure.isBlank())
-            ) {
-              ticketActionPanelDarkLeaseFailures.incrementAndGet()
-            }
-            ticketActionPanelDarkLeaseSnapshot = snapshot
-            broadcastStatus()
-          }
-        ).also { lease -> activeTicketActionPanelDarkLease = lease }
+        panelDarkLease = newTicketPanelDarkLease(panelOwnerId)
+          .also { lease -> activeTicketActionPanelDarkLease = lease }
         PhoneAutomationServiceBridge.markNonTouchInput(
           reason = "ticket:control_code_panel_dark:${cleanRequestId.takeLast(24)}",
           durationMillis = TICKET_ACTION_V3_PANEL_DARK_LEASE_MILLIS
@@ -12997,8 +12930,7 @@ class TicketStreamService : Service() {
     val tap = measureInputPhase(phases, "first_tap_fast") {
       runFastNonTouchInput(
         "input tap ${action.x} ${action.y}",
-        "control_code_request_open_popup_detected",
-        postMillis = CONTROL_CODE_FAST_PANEL_SLEEP_CLAMP_POST_MILLIS
+        "control_code_request_open_popup_detected"
       )
     }
     if (!tap.ok) {
@@ -13346,22 +13278,10 @@ class TicketStreamService : Service() {
     y: Int,
     reason: String
   ): Boolean {
-    if (!beginControlCodePanelDarkMutation(reason)) return false
     recordTicketEvent("control_code_keyboard_free_tap", "reason=$reason source=root_panel_clamped")
-    PhoneAutomationServiceBridge.markNonTouchInput("ticket:$reason")
-    return try {
-      val timeout = CONTROL_CODE_ROOT_SUBMIT_TIMEOUT_MILLIS.milliseconds
-      inputRootExecutor.runScript(
-        wrapNonTouchPanelSleepClamp(
-          command = "input tap $x $y",
-          postMillis = CONTROL_CODE_FAST_PANEL_SLEEP_CLAMP_POST_MILLIS,
-          commandTimeout = timeout
-        ),
-        timeout
-      ).also { recordInputCommandResult(reason, it) }.ok
-    } finally {
-      PhoneAutomationServiceBridge.markNonTouchInput("ticket:$reason:complete")
-    }
+    return runFastNonTouchInput(
+      "input tap $x $y", reason, CONTROL_CODE_ROOT_SUBMIT_TIMEOUT_MILLIS.milliseconds
+    ).ok
   }
 
   private suspend fun waitForEnteredControlCodeValueVisualProof(
@@ -14989,256 +14909,119 @@ class TicketStreamService : Service() {
     kept.forEach { recentControlCodeResultOrder.addLast(it) }
   }
 
-  /**
-   * Every ViVi input in an admitted control-code request crosses the same synchronous physical-
-   * touch and exact-zero boundary. Once this returns false, the lease remains terminally inactive,
-   * so retry/recovery branches can observe but cannot dispatch another phone input.
-   */
-  private suspend fun beginControlCodePanelDarkMutation(reason: String): Boolean {
-    val lease = activeTicketActionPanelDarkLease ?: return true
-    if (!lease.snapshot().ownerActionId.startsWith("control_code:")) return true
-    if (!lease.beforeMutationAllowed()) {
-      recordInputGateDecision(false, "control_code_panel_dark_preempted:$reason")
-      recordTicketEvent(
-        "control_code_panel_dark_mutation_blocked",
-        "reason=$reason release=${lease.snapshot().releaseReason}"
-      )
-      return false
+  private fun newTicketPanelDarkLease(actionId: String) = TicketActionPanelDarkLease(
+    actionId = actionId,
+    scope = serviceScope,
+    clampRootExecutor = ticketActionPanelDarkRootExecutor,
+    verifyRootExecutor = ticketActionPanelDarkVerifyRootExecutor,
+    physicalTouchState = PhoneAutomationServiceBridge::currentRootPhysicalTouchState,
+    ownerProcessId = android.os.Process.myPid(),
+    onSnapshotChanged = { snapshot ->
+      val prior = ticketActionPanelDarkLeaseSnapshot
+      if (snapshot.failure.isNotBlank() &&
+        (prior.ownerActionId != snapshot.ownerActionId || prior.failure.isBlank())
+      ) ticketActionPanelDarkLeaseFailures.incrementAndGet()
+      ticketActionPanelDarkLeaseSnapshot = snapshot
+      broadcastStatus()
     }
-    // The root call can be accepted even when its result is lost. Mark the attempt before crossing
-    // that boundary so later touch/zero loss is always terminal and never eligible for replay.
-    lease.markMutationMayHaveDispatched()
-    return true
+  )
+
+  private val panelDarkCommandRunner by lazy {
+    TicketPanelDarkCommandRunner(
+      currentLease = { activeTicketActionPanelDarkLease },
+      createLease = { newTicketPanelDarkLease("phone_command:${SystemClock.elapsedRealtime()}") },
+      onOwnedLeaseChanged = { activeTicketActionPanelDarkLease = it }
+    )
   }
 
-  private fun controlCodePanelDarkMutationBlockedResult(reason: String): RootResult = RootResult(
-    exitCode = 46,
-    stdout = "",
-    stderr = "control-code panel-dark mutation gate blocked",
-    command = "panel_dark_gate:$reason",
-    durationMs = 0L
-  )
+  /**
+   * Callers already own controlCodePhoneMutationLane. An admitted action retains its lease;
+   * a standalone command owns the same helper through convergence and exact shutdown.
+   */
+  private suspend fun runPanelDarkCommand(
+    reason: String,
+    command: suspend () -> RootResult
+  ): RootResult {
+    val standalone = activeTicketActionPanelDarkLease == null
+    // Explicitly disabled touch brightness retains the ordinary Ticket brightness policy.
+    // An unavailable snapshot or lost monitor while enabled must still fail closed.
+    if (standalone && touchBrightnessSnapshot()?.touchBrightnessEnabled == false) return command()
+    if (standalone) {
+      PhoneAutomationServiceBridge.markNonTouchInput(
+        "ticket:$reason", TICKET_ACTION_V3_PANEL_DARK_LEASE_MILLIS
+      )
+    }
+    return try {
+      val result = panelDarkCommandRunner.run(reason, command)
+      if (standalone && result.exitCode == 46) {
+        // Several wake/recovery callers ignore a failed root result or try another path.
+        // Stop the whole coroutine after an unsafe standalone attempt, never reacquire and replay.
+        updateTicketSessionState(TICKET_SESSION_NEEDS_ATTENTION, "panel_dark_operation_stopped")
+        broadcastStatus()
+        throw CancellationException("phone operation stopped by panel-dark authority")
+      }
+      result
+    } finally {
+      if (standalone) {
+        PhoneAutomationServiceBridge.clearNonTouchInputTailForBrowserCriticalAction(
+          "ticket:$reason:complete"
+        )
+      }
+    }
+  }
 
   private suspend fun runFastNonTouchInput(
     command: String,
     reason: String,
-    postMillis: Long = NON_TOUCH_PANEL_SLEEP_CLAMP_POST_MILLIS,
     timeout: Duration = NON_TOUCH_ROOT_COMMAND_TIMEOUT_MILLIS.milliseconds
-  ): RootResult {
-    if (!beginControlCodePanelDarkMutation(reason)) {
-      return controlCodePanelDarkMutationBlockedResult(reason)
-    }
-    PhoneAutomationServiceBridge.markNonTouchInput("ticket:$reason")
-    val commandTimeout = (timeout - postMillis.milliseconds).coerceAtLeast(250.milliseconds)
-    val result = inputRootExecutor.runScript(
-      wrapNonTouchPanelSleepClamp(
-        command,
-        postMillis = postMillis,
-        commandTimeout = commandTimeout
-      ),
-      timeout
-    ).also { recordInputCommandResult(reason, it) }
-    PhoneAutomationServiceBridge.markNonTouchInput("ticket:$reason:complete")
-    return result
-  }
+  ): RootResult = runPanelDarkCommand(reason) {
+    inputRootExecutor.runScript(boundedNonTouchCommand(command, timeout), timeout)
+  }.also { recordInputCommandResult(reason, it) }
 
   private suspend fun runSensitiveFastNonTouchScript(
     command: String,
     reason: String,
     timeout: Duration
-  ): RootResult {
-    if (!beginControlCodePanelDarkMutation(reason)) {
-      return controlCodePanelDarkMutationBlockedResult(reason)
-    }
-    PhoneAutomationServiceBridge.markNonTouchInput("ticket:$reason")
-    return try {
-      val rawResult = supervisorScope {
-        val rootCommand = async {
-          inputRootExecutor.runScript(
-            wrapNonTouchPanelSleepClamp(
-              command,
-              postMillis = CONTROL_CODE_FAST_PANEL_SLEEP_CLAMP_POST_MILLIS,
-              commandTimeout = timeout
-            ),
-            timeout
-          )
-        }
-        var preempted = false
-        while (!rootCommand.isCompleted) {
-          val touch = PhoneAutomationServiceBridge.currentRootPhysicalTouchState()
-          val lease = activeTicketActionPanelDarkLease
-          val leaseState = lease?.snapshot()
-          if (!touch.available || touch.active ||
-            leaseState?.physicalTouchPreempted == true ||
-            !leaseState?.failure.isNullOrBlank()
-          ) {
-            lease?.beforeMutationAllowed()
-            rootCommand.cancel(
-              CancellationException("control-code input preempted by physical-touch authority")
-            )
-            runCatching { rootCommand.await() }
-            preempted = true
-            break
-          }
-          delay(CONTROL_CODE_SENSITIVE_INPUT_TOUCH_POLL_MILLIS)
-        }
-        if (preempted) {
-          controlCodePanelDarkMutationBlockedResult("physical_touch_during:$reason")
-        } else {
-          rootCommand.await()
-        }
-      }
-      rawResult.copy(command = "[REDACTED]", stdout = "", stderr = "")
-        .also { recordInputCommandResult(reason, it) }
-    } finally {
-      PhoneAutomationServiceBridge.markNonTouchInput("ticket:$reason:complete")
-    }
-  }
+  ): RootResult = runPanelDarkCommand(reason) {
+    inputRootExecutor.runScript(boundedNonTouchCommand(command, timeout), timeout)
+  }.copy(command = "[REDACTED]", stdout = "", stderr = "")
+    .also { recordInputCommandResult(reason, it) }
 
   private suspend fun runFastOneShotControlSurfaceCloseInput(
     command: String,
     reason: String
-  ): RootResult {
-    if (!beginControlCodePanelDarkMutation(reason)) {
-      return controlCodePanelDarkMutationBlockedResult(reason)
-    }
-    PhoneAutomationServiceBridge.markNonTouchInput("ticket:$reason")
-    return try {
-      val timeout = CONTROL_CODE_FAST_CLOSE_COMMAND_TIMEOUT_MILLIS.milliseconds
-      controlSurfaceCloseRootExecutor.run(command, timeout)
-        .also { recordInputCommandResult(reason, it) }
-    } finally {
-      PhoneAutomationServiceBridge.markNonTouchInput("ticket:$reason:complete")
-    }
-  }
+  ): RootResult = runPanelDarkCommand(reason) {
+    controlSurfaceCloseRootExecutor.run(
+      command, CONTROL_CODE_FAST_CLOSE_COMMAND_TIMEOUT_MILLIS.milliseconds
+    )
+  }.also { recordInputCommandResult(reason, it) }
 
   private suspend fun runFastRecoveryInput(
     command: String,
     reason: String,
-    timeout: Duration = TICKET_WAKE_RECOVERY_INPUT_TIMEOUT_MILLIS.milliseconds,
-    zeroTailPanelClamp: Boolean = false
-  ): RootResult {
-    if (!beginControlCodePanelDarkMutation(reason)) {
-      return controlCodePanelDarkMutationBlockedResult(reason)
-    }
-    val suppressionTailMillis = if (zeroTailPanelClamp) 0L else NON_TOUCH_INPUT_SUPPRESSION_MILLIS
-    if (zeroTailPanelClamp) {
-      PhoneAutomationServiceBridge.clearNonTouchInputTailForBrowserCriticalAction("ticket:$reason")
-    } else {
-      PhoneAutomationServiceBridge.markNonTouchInput("ticket:$reason", suppressionTailMillis)
-    }
-    return try {
-      if (zeroTailPanelClamp) {
-        recoveryInputRootExecutor.runScript(
-          wrapNonTouchPanelSleepClamp(command, postMillis = 0L, commandTimeout = timeout),
-          timeout
-        )
-      } else {
-        recoveryInputRootExecutor.run(command, timeout)
-      }
-        .also { recordInputCommandResult(reason, it) }
-    } finally {
-      if (zeroTailPanelClamp) {
-        PhoneAutomationServiceBridge.clearNonTouchInputTailForBrowserCriticalAction("ticket:$reason:complete")
-      } else {
-        PhoneAutomationServiceBridge.markNonTouchInput("ticket:$reason:complete", suppressionTailMillis)
-      }
-    }
-  }
+    timeout: Duration = TICKET_WAKE_RECOVERY_INPUT_TIMEOUT_MILLIS.milliseconds
+  ): RootResult = runPanelDarkCommand(reason) {
+    recoveryInputRootExecutor.run(command, timeout)
+  }.also { recordInputCommandResult(reason, it) }
 
-  private suspend fun runFastNonTouchWakeScript(command: String, reason: String, timeout: Duration): RootResult {
-    if (!beginControlCodePanelDarkMutation(reason)) {
-      return controlCodePanelDarkMutationBlockedResult(reason)
-    }
-    PhoneAutomationServiceBridge.markNonTouchInput("ticket:$reason")
-    val activeReassertJob = serviceScope.launch {
-      while (true) {
-        PhoneAutomationServiceBridge.markNonTouchInput("ticket:$reason:active")
-        delay(NON_TOUCH_SCRIPT_REASSERT_INTERVAL_MILLIS)
-      }
-    }
-    return try {
-      wakeRootExecutor.runScript(
-        wrapNonTouchPanelSleepClamp(command, postMillis = TICKET_WAKE_PANEL_SLEEP_CLAMP_POST_MILLIS, commandTimeout = timeout),
-        timeout
-      ).also { recordInputCommandResult(reason, it) }
-    } finally {
-      activeReassertJob.cancel()
-      PhoneAutomationServiceBridge.markNonTouchInput("ticket:$reason:complete")
-    }
-  }
+  private suspend fun runFastNonTouchWakeScript(
+    command: String, reason: String, timeout: Duration
+  ): RootResult = runPanelDarkCommand(reason) {
+    wakeRootExecutor.runScript(boundedNonTouchCommand(command, timeout), timeout)
+  }.also { recordInputCommandResult(reason, it) }
 
-  private suspend fun runFastNonTouchScript(command: String, reason: String, timeout: Duration): RootResult {
-    if (!beginControlCodePanelDarkMutation(reason)) {
-      return controlCodePanelDarkMutationBlockedResult(reason)
-    }
-    PhoneAutomationServiceBridge.markNonTouchInput("ticket:$reason")
-    val activeReassertJob = serviceScope.launch {
-      while (true) {
-        PhoneAutomationServiceBridge.markNonTouchInput("ticket:$reason:active")
-        delay(NON_TOUCH_SCRIPT_REASSERT_INTERVAL_MILLIS)
-      }
-    }
-    return try {
-      inputRootExecutor.runScript(wrapNonTouchPanelSleepClamp(command, commandTimeout = timeout), timeout).also { recordInputCommandResult(reason, it) }
-    } finally {
-      activeReassertJob.cancel()
-      PhoneAutomationServiceBridge.markNonTouchInput("ticket:$reason:complete")
-    }
-  }
+  private suspend fun runFastNonTouchScript(
+    command: String, reason: String, timeout: Duration
+  ): RootResult = runPanelDarkCommand(reason) {
+    inputRootExecutor.runScript(boundedNonTouchCommand(command, timeout), timeout)
+  }.also { recordInputCommandResult(reason, it) }
 
-  private fun wrapNonTouchPanelSleepClamp(
-    command: String,
-    postMillis: Long = NON_TOUCH_PANEL_SLEEP_CLAMP_POST_MILLIS,
-    commandTimeout: Duration? = null
-  ): String {
-    val intervalMicros = NON_TOUCH_PANEL_SLEEP_CLAMP_INTERVAL_MILLIS * 1_000L
-    val postWrites = ((postMillis + NON_TOUCH_PANEL_SLEEP_CLAMP_INTERVAL_MILLIS - 1) /
-      NON_TOUCH_PANEL_SLEEP_CLAMP_INTERVAL_MILLIS).coerceAtLeast(1L)
-    val timeoutMillis = commandTimeout?.inWholeMilliseconds
-      ?.minus(NON_TOUCH_COMMAND_SELF_TIMEOUT_CUSHION_MILLIS)?.coerceAtLeast(250L)
-    val runCommand = timeoutMillis?.let {
-      val literal = "${it / 1_000}.${(it % 1_000).toString().padStart(3, '0')}s"
-      "timeout -k 0.250s $literal sh -c ${shellQuote(command)}"
-    } ?: "sh -c ${shellQuote(command)}"
-    return """
-      ticket_stop="/data/local/tmp/pixel-ticket-panel-clamp-${'$'}${'$'}"
-      ticket_panel=""
-      for candidate in /sys/class/backlight/panel0-backlight /sys/class/backlight/*; do
-        if [ -f "${'$'}candidate/brightness" ]; then ticket_panel="${'$'}candidate"; break; fi
-      done
-      ticket_dark() {
-        if [ -n "${'$'}ticket_panel" ]; then
-          echo 0 > "${'$'}ticket_panel/brightness" 2>/dev/null || true
-        else
-          settings put system screen_brightness_mode 0 >/dev/null 2>&1 || true
-          settings put system screen_brightness 0 >/dev/null 2>&1 || true
-        fi
-      }
-      ticket_dark
-      rm -f "${'$'}ticket_stop"
-      (
-        while [ ! -f "${'$'}ticket_stop" ]; do
-          ticket_dark
-          usleep $intervalMicros 2>/dev/null || sleep 0.005
-        done
-      ) &
-      ticket_clamp_pid=${'$'}!
-      trap 'touch "${'$'}ticket_stop"; wait "${'$'}ticket_clamp_pid" 2>/dev/null || true' HUP INT TERM EXIT
-      $runCommand
-      ticket_rc=${'$'}?
-      touch "${'$'}ticket_stop"
-      wait "${'$'}ticket_clamp_pid" 2>/dev/null || true
-      ticket_post=0
-      while [ "${'$'}ticket_post" -lt "$postWrites" ]; do
-        ticket_dark
-        ticket_post=${'$'}((ticket_post + 1))
-        [ "${'$'}ticket_post" -ge "$postWrites" ] || usleep $intervalMicros 2>/dev/null || sleep 0.005
-      done
-      rm -f "${'$'}ticket_stop"
-      trap - HUP INT TERM EXIT
-      exit "${'$'}ticket_rc"
-    """.trimIndent()
+  // Keep the descendant deadline independently of the root transport deadline.
+  private fun boundedNonTouchCommand(command: String, timeout: Duration): String {
+    val millis = (timeout.inWholeMilliseconds - NON_TOUCH_COMMAND_SELF_TIMEOUT_CUSHION_MILLIS)
+      .coerceAtLeast(250L)
+    val seconds = "${millis / 1_000}.${(millis % 1_000).toString().padStart(3, '0')}s"
+    return "timeout -k 0.250s $seconds sh -c ${shellQuote(command)}"
   }
 
   private fun shellQuote(value: String): String {
@@ -16079,7 +15862,7 @@ class TicketStreamService : Service() {
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
     private const val SERVICE_DESTROY_JOIN_TIMEOUT_MILLIS = 12_000L
-    const val SERVER_VERSION = "ticket-stream-2026-09-05-three-second-freshness-v352"
+    const val SERVER_VERSION = "ticket-stream-2026-09-05-shared-panel-clamp-v353"
     private const val CONTROL_CODE_MARKER_RESULT_HIERARCHY = "__marker_control_code_result__"
     private const val FRAME_ENVELOPE_VERSION = "tsf3"
     private const val TICKET_SESSION_IDLE = "idle"
@@ -16152,7 +15935,6 @@ class TicketStreamService : Service() {
     private const val TICKET_SLIDER_PROOF_POLL_MILLIS = 80L
     private const val TICKET_SLIDER_TRANSIENT_PROOF_MAX_AGE_MILLIS = 15_000L
     private const val MAX_INSTANT_SLIDER_RESULTS = 8
-    private const val NON_TOUCH_INPUT_SUPPRESSION_MILLIS = 4_000L
     private const val TICKET_SLIDER_ACCESSIBILITY_RECONNECT_TIMEOUT_MILLIS = 5_000L
     private const val TICKET_SLIDER_GESTURE_TIMEOUT_MILLIS = 1_500L
     private const val TICKET_ACTION_V3_SAMPLE_WIDTH = 192
@@ -16205,18 +15987,10 @@ class TicketStreamService : Service() {
     private const val TICKET_WAKE_MEMORY_TICKET_DETAIL_MAX_AGE_MILLIS = 10 * 60_000L
     private const val TICKET_WAKE_GUARD_GRACE_MILLIS = 1_000L
     private const val TICKET_WAKE_FAST_POLL_MILLIS = 100L
-    private const val NON_TOUCH_SCRIPT_REASSERT_INTERVAL_MILLIS = 250L
     private const val NON_TOUCH_ROOT_COMMAND_TIMEOUT_MILLIS = 120_000L
-  private const val NON_TOUCH_COMMAND_SELF_TIMEOUT_CUSHION_MILLIS = 250L
-  private const val NON_TOUCH_PANEL_SLEEP_CLAMP_INTERVAL_MILLIS = 5L
-  private const val TICKET_WAKE_PANEL_SLEEP_CLAMP_POST_MILLIS = 250L
-    // Keep the panel clamp active while each command runs, then perform one final
-    // safety write. Repeating slow sysfs brightness writes after every fast tap/type
-    // can turn this nominal post-delay into multiple seconds on the Pixel panel.
-    private const val CONTROL_CODE_FAST_PANEL_SLEEP_CLAMP_POST_MILLIS = 0L
+    private const val NON_TOUCH_COMMAND_SELF_TIMEOUT_CUSHION_MILLIS = 250L
     private const val CONTROL_CODE_FAST_CLOSE_COMMAND_TIMEOUT_MILLIS = 2_000L
     private const val CONTROL_CODE_KEYBOARD_CLAMP_COMMAND_TIMEOUT_MILLIS = 2_500L
-    private const val NON_TOUCH_PANEL_SLEEP_CLAMP_POST_MILLIS = 2_500L
     private const val STARTUP_CLIENT_DISCONNECT_GRACE_MILLIS = 5_000L
     private const val CLIENT_DISCONNECT_IDLE_GRACE_MILLIS = 90_000L
     private const val VIVI_FOREGROUND_INITIAL_DELAY_MILLIS = 1_500L
@@ -16308,7 +16082,6 @@ class TicketStreamService : Service() {
     private const val CONTROL_CODE_SUBMIT_VISUAL_SAMPLE_GAP_MILLIS = 250L
     private const val CONTROL_CODE_VALUE_RENDER_RECHECK_SETTLE_MILLIS = 350L
     private const val CONTROL_CODE_ROOT_TRANSACTION_TIMEOUT_MILLIS = 4_000L
-    private const val CONTROL_CODE_SENSITIVE_INPUT_TOUCH_POLL_MILLIS = 5L
     private const val CONTROL_CODE_ROOT_SUBMIT_TIMEOUT_MILLIS = 2_500L
     private const val CONTROL_CODE_FAST_POLL_MILLIS = 90L
     // A rooted hierarchy read can take about three seconds after an idle

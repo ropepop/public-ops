@@ -21,6 +21,83 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class TicketActionPanelDarkLeaseTest {
   @Test
+  fun completedTouchBetweenSamplesBlocksMutationAndFinalSuccess() = runTest {
+    var touch = readyNoTouch(1_000L).copy(touchBeginCount = 3L)
+    val verifier = ZeroRootExecutor()
+    val lease = TicketActionPanelDarkLease(
+      actionId = "remembered-touch", scope = backgroundScope,
+      clampRootExecutor = SuccessfulLaunchRootExecutor(), verifyRootExecutor = verifier,
+      physicalTouchState = { touch }, onSnapshotChanged = {}, ownerProcessId = 4321,
+      uptimeClock = { testScheduler.currentTime + 1_000L }
+    )
+    assertTrue(lease.acquire())
+    runCurrent()
+    // Both down and up have reached the bridge before either consumer gets another turn.
+    touch = touch.copy(active = false, touchBeginCount = 4L)
+    assertFalse(lease.beforeMutationAllowed())
+    assertTrue(lease.snapshot().physicalTouchPreempted)
+    assertFalse(lease.releaseAfterFinalConvergence("terminal").safe)
+    assertEquals(2, verifier.stopCalls)
+  }
+
+  @Test
+  fun monitorRemembersCompletedTouchDuringVisualWait() = runTest {
+    var touch = readyNoTouch(1_000L)
+    val lease = TicketActionPanelDarkLease(
+      actionId = "remembered-monitor-touch", scope = backgroundScope,
+      clampRootExecutor = SuccessfulLaunchRootExecutor(), verifyRootExecutor = ZeroRootExecutor(),
+      physicalTouchState = { touch }, onSnapshotChanged = {}, ownerProcessId = 4321,
+      uptimeClock = { testScheduler.currentTime + 1_000L }
+    )
+    assertTrue(lease.acquire())
+    runCurrent()
+    touch = touch.copy(active = false, touchBeginCount = 1L)
+    advanceTimeBy(TicketActionPanelDarkLease.PHYSICAL_TOUCH_POLL_MILLIS)
+    runCurrent()
+    assertTrue(lease.snapshot().physicalTouchPreempted)
+    assertFalse(lease.snapshot().active)
+    lease.release("test_complete")
+  }
+
+  @Test
+  fun completedTouchInsideSecondAcquisitionProofCannotAuthorizeLease() = runTest {
+    var touch = readyNoTouch(1_000L)
+    val verifier = ZeroRootExecutor { call ->
+      if (call == 2) touch = touch.copy(active = false, touchBeginCount = 1L)
+    }
+    val lease = TicketActionPanelDarkLease(
+      actionId = "acquire-proof-touch", scope = backgroundScope,
+      clampRootExecutor = SuccessfulLaunchRootExecutor(), verifyRootExecutor = verifier,
+      physicalTouchState = { touch }, onSnapshotChanged = {}, ownerProcessId = 4321,
+      uptimeClock = { testScheduler.currentTime + 1_000L }
+    )
+    assertFalse(lease.acquire())
+    assertTrue(lease.snapshot().physicalTouchPreempted)
+    assertFalse(lease.snapshot().active)
+    assertEquals(2, verifier.stopCalls)
+  }
+
+  @Test
+  fun completedTouchInsideFreshMutationProofCannotAuthorizeMutation() = runTest {
+    var touch = readyNoTouch(1_000L)
+    var now = 1_000L
+    val verifier = ZeroRootExecutor { call ->
+      if (call == 3) touch = touch.copy(active = false, touchBeginCount = 1L)
+    }
+    val lease = TicketActionPanelDarkLease(
+      actionId = "refresh-proof-touch", scope = backgroundScope,
+      clampRootExecutor = SuccessfulLaunchRootExecutor(), verifyRootExecutor = verifier,
+      physicalTouchState = { touch }, onSnapshotChanged = {}, ownerProcessId = 4321,
+      uptimeClock = { now }
+    )
+    assertTrue(lease.acquire())
+    now += TicketActionPanelDarkLease.PANEL_DARK_MAX_ZERO_CONFIRMATION_AGE_MILLIS + 1L
+    assertFalse(lease.beforeMutationAllowed())
+    assertTrue(lease.snapshot().physicalTouchPreempted)
+    lease.release("test_complete")
+  }
+
+  @Test
   fun leaseHoldsAcrossAnActionAndExactlyStopsDetachedHelperOnRelease() = runTest {
     val helper = SuccessfulLaunchRootExecutor()
     val verifier = ZeroRootExecutor()
@@ -859,6 +936,27 @@ class TicketActionPanelDarkLeaseTest {
   }
 
   @Test
+  fun completedTouchDuringExactShutdownCannotPublishSuccess() = runTest {
+    var touch = readyNoTouch(1_000L)
+    val verifier = TouchOnStopVerifyRootExecutor {
+      touch = touch.copy(active = false, touchBeginCount = touch.touchBeginCount + 1L)
+    }
+    val lease = TicketActionPanelDarkLease(
+      actionId = "completed-touch-during-stop", scope = backgroundScope,
+      clampRootExecutor = SuccessfulLaunchRootExecutor(), verifyRootExecutor = verifier,
+      physicalTouchState = { touch }, onSnapshotChanged = {}, ownerProcessId = 4321,
+      uptimeClock = { testScheduler.currentTime + 1_000L }
+    )
+    assertTrue(lease.acquire())
+    lease.markMutationMayHaveDispatched()
+    val finalization = lease.releaseAfterFinalConvergence("terminal_complete")
+    assertFalse(finalization.safe)
+    assertTrue(finalization.freshZeroProven)
+    assertTrue(finalization.exactHelperStopProven)
+    assertTrue(finalization.snapshot.physicalTouchPreempted)
+  }
+
+  @Test
   fun slowExactHelperShutdownDoesNotReverifyItsDeletedIdentityFiles() = runTest {
     val helper = SuccessfulLaunchRootExecutor()
     var now = 95_000L
@@ -1258,6 +1356,35 @@ class TicketActionPanelDarkLeaseTest {
   }
 
   @Test
+  fun ongoingCommandLatchesCompletedTouchWithoutWaitingForSuspendedVerifier() = runTest {
+    val verifier = BlockingBoundaryVerifyRootExecutor()
+    var now = 70_000L
+    var touch = readyNoTouch(now)
+    val lease = TicketActionPanelDarkLease(
+      actionId = "ongoing-touch-during-refresh", scope = backgroundScope,
+      clampRootExecutor = SuccessfulLaunchRootExecutor(), verifyRootExecutor = verifier,
+      physicalTouchState = { touch }, onSnapshotChanged = {}, ownerProcessId = 4321,
+      uptimeClock = { now }
+    )
+    assertTrue(lease.acquire())
+    now += TicketActionPanelDarkLease.PANEL_DARK_MAX_ZERO_CONFIRMATION_AGE_MILLIS + 1L
+    val refreshedBoundary = async { lease.beforeMutationAllowed() }
+    runCurrent()
+    assertTrue(verifier.boundaryVerificationStarted.isCompleted)
+    assertFalse(refreshedBoundary.isCompleted)
+
+    touch = touch.copy(active = false, touchBeginCount = 1L)
+    assertFalse(lease.ongoingCommandAllowed())
+    assertTrue(lease.snapshot().physicalTouchPreempted)
+    assertFalse(refreshedBoundary.isCompleted)
+    assertFalse(verifier.boundaryVerificationResult.isCompleted)
+
+    verifier.boundaryVerificationResult.complete(provenZeroResult())
+    assertFalse(refreshedBoundary.await())
+    lease.release("test_complete")
+  }
+
+  @Test
   fun successfulVisualProofMustStillMatchActionGenerationEpochAndKeyframeAfterTail() {
     fun current(
       proofActionId: String = "action-9",
@@ -1367,7 +1494,7 @@ class TicketActionPanelDarkLeaseTest {
     override suspend fun runScript(script: String, timeout: Duration): RootResult = result.await()
   }
 
-  private class ZeroRootExecutor : RootExecutor {
+  private class ZeroRootExecutor(private val onVerification: (Int) -> Unit = {}) : RootExecutor {
     var stopCalls = 0
     var verificationCalls = 0
 
@@ -1382,6 +1509,7 @@ class TicketActionPanelDarkLeaseTest {
         stopCalls += 1
       } else {
         verificationCalls += 1
+        onVerification(verificationCalls)
       }
       return RootResult(
         exitCode = 0,

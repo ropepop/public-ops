@@ -98,7 +98,8 @@ private enum class TicketPanelDarkLaunchState {
 
 /**
  * Holds the physical backlight at zero for one Ticket action. TouchBrightnessRuntime remains the
- * physical-input authority: its root-confirmed touch projection cancels this helper immediately,
+ * physical-input authority: its root-confirmed touch occurrence blocks further mutations and
+ * requests bounded helper shutdown when observed, even if the finger has already lifted,
  * after which the action must reconcile any already-dispatched phone mutation and never replay it.
  */
 internal class TicketActionPanelDarkLease(
@@ -125,6 +126,7 @@ internal class TicketActionPanelDarkLease(
   @Volatile private var helperStopProven = false
   @Volatile private var finalization: TicketActionPanelDarkLeaseFinalization? = null
   @Volatile private var lastMutationMayHaveDispatchedAtUptimeMillis: Long? = null
+  @Volatile private var acquiredTouchBeginCount: Long? = null
   @Volatile private var state = TicketActionPanelDarkLeaseSnapshot(ownerActionId = actionId)
 
   fun snapshot(): TicketActionPanelDarkLeaseSnapshot = state
@@ -151,6 +153,7 @@ internal class TicketActionPanelDarkLease(
       return false
     }
 
+    acquiredTouchBeginCount = touch.touchBeginCount
     helperLaunchJob = scope.launch {
       // The root command only starts the exact owner-bound helper. The helper itself is detached
       // from this su session, so an otherwise healthy root transport ending cannot terminate a
@@ -203,7 +206,7 @@ internal class TicketActionPanelDarkLease(
         failForLostPhysicalTouchSource("physical_touch_source_lost_during_acquire")
         return false
       }
-      if (currentTouch.active) {
+      if (physicalTouchOccurred(currentTouch)) {
         preemptForPhysicalTouch("physical_touch_during_acquire")
         return false
       }
@@ -217,6 +220,15 @@ internal class TicketActionPanelDarkLease(
         continue
       }
       val verification = verifyHelperReadyAndZero()
+      val verifiedTouch = physicalTouchState()
+      if (!verifiedTouch.available) {
+        failForLostPhysicalTouchSource("physical_touch_source_lost_during_acquire")
+        return false
+      }
+      if (physicalTouchOccurred(verifiedTouch)) {
+        preemptForPhysicalTouch("physical_touch_during_acquire")
+        return false
+      }
       lastVerification = verification
       if (verification == TicketPanelDarkVerification.PROVEN) {
         consecutiveReadyZeroConfirmations += 1
@@ -256,6 +268,13 @@ internal class TicketActionPanelDarkLease(
     }
     stopHelperAndJoinBounded()
     return false
+  }
+
+  /** Check in-flight cancellation without waiting behind a root verifier. */
+  fun ongoingCommandAllowed(): Boolean {
+    if (!physicalTouchClearAtMutationBoundary()) return false
+    val current = snapshot()
+    return current.active && !current.physicalTouchPreempted && current.failure.isBlank()
   }
 
   suspend fun beforeMutationAllowed(): Boolean {
@@ -327,7 +346,7 @@ internal class TicketActionPanelDarkLease(
       requestEmergencyHelperStop()
       return false
     }
-    if (currentTouch.active) {
+    if (physicalTouchOccurred(currentTouch)) {
       updateState {
         it.copy(
           active = false,
@@ -341,6 +360,9 @@ internal class TicketActionPanelDarkLease(
     }
     return true
   }
+
+  private fun physicalTouchOccurred(touch: PhoneAutomationRootPhysicalTouchState): Boolean =
+    touch.active || acquiredTouchBeginCount?.let { it != touch.touchBeginCount } == true
 
   private suspend fun refreshStaleZeroProofAtMutationBoundary(): TicketPanelDarkVerification {
     return withTimeoutOrNull(PANEL_DARK_MUTATION_REFRESH_TIMEOUT_MILLIS) {
@@ -494,7 +516,7 @@ internal class TicketActionPanelDarkLease(
           failForLostPhysicalTouchSource("physical_touch_source_lost")
           return@launch
         }
-        if (currentTouch.active) {
+        if (physicalTouchOccurred(currentTouch)) {
           preemptForPhysicalTouch("physical_touch_preempted")
           return@launch
         }

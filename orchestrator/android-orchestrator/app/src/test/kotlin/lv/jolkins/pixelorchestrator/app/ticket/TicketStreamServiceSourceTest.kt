@@ -248,8 +248,10 @@ class TicketStreamServiceSourceTest {
       "private suspend fun runTicketVisualActionV3(",
       "private suspend fun runTicketVisualActionV3WithCaptureLease"
     )
-    assertTrue(wrapper.contains("TicketActionPanelDarkLease("))
-    assertTrue(wrapper.contains("ownerProcessId = android.os.Process.myPid()"))
+    assertTrue(wrapper.contains("newTicketPanelDarkLease(request.actionId)"))
+    val factory = body(service, "private fun newTicketPanelDarkLease", "private val panelDarkCommandRunner")
+    assertTrue(factory.contains("ownerProcessId = android.os.Process.myPid()"))
+    assertTrue(factory.contains("physicalTouchState = PhoneAutomationServiceBridge::currentRootPhysicalTouchState"))
     assertTrue(wrapper.indexOf("panelLease.acquire()") <
       wrapper.indexOf("runTicketVisualActionV3WithCaptureLease("))
     assertTrue(wrapper.contains("finally"))
@@ -261,9 +263,10 @@ class TicketStreamServiceSourceTest {
     assertTrue(panelDarkLease.contains("physical_touch_at_mutation_boundary"))
     assertTrue(panelDarkLease.contains("suspend fun beforeMutationAllowed()"))
     assertTrue(panelDarkLease.contains("refreshStaleZeroProofAtMutationBoundary()"))
+    val mutationGate = body(panelDarkLease, "suspend fun beforeMutationAllowed()", "private fun physicalTouchClearAtMutationBoundary()")
     assertEquals(2, Regex(
       "if \\(!physicalTouchClearAtMutationBoundary\\(\\)\\) return false"
-    ).findAll(panelDarkLease).count())
+    ).findAll(mutationGate).count())
     assertTrue(panelDarkLease.contains("/proc/\${'$'}owner_pid/stat"))
     assertTrue(panelDarkLease.contains("CLEANUP_STALE_HELPERS_SCRIPT"))
     assertTrue(config.contains("val launchExitCode: Int? = null"))
@@ -292,7 +295,7 @@ class TicketStreamServiceSourceTest {
       "private suspend fun handleGenerateRigasSatiksmeMonthlyTicketQr"
     )
     val lane = request.substringAfter("controlCodePhoneMutationLane.withOwnership {")
-    assertTrue(lane.contains("TicketActionPanelDarkLease("))
+    assertTrue(lane.contains("newTicketPanelDarkLease(panelOwnerId)"))
     assertTrue(lane.contains("panelDarkLease?.acquire()"))
     assertTrue(lane.indexOf("panelDarkLease?.acquire()") <
       lane.indexOf("RequestScopedKeyboardClampLease("))
@@ -324,16 +327,7 @@ class TicketStreamServiceSourceTest {
   }
 
   @Test
-  fun everyControlCodeViviMutationIsFencedAndBecomesNonReplayableBeforeDispatch() {
-    val gate = body(
-      service,
-      "private suspend fun beginControlCodePanelDarkMutation",
-      "private fun controlCodePanelDarkMutationBlockedResult"
-    )
-    assertTrue(gate.indexOf("lease.beforeMutationAllowed()") <
-      gate.indexOf("lease.markMutationMayHaveDispatched()"))
-    assertTrue(gate.contains("control_code_panel_dark_mutation_blocked"))
-
+  fun everyRootInputAndWakeUsesTheSharedPanelDarkCommandBoundary() {
     listOf(
       "private suspend fun runFastNonTouchInput",
       "private suspend fun runSensitiveFastNonTouchScript",
@@ -348,11 +342,11 @@ class TicketStreamServiceSourceTest {
         "private suspend fun runFastRecoveryInput",
         "private suspend fun runFastNonTouchWakeScript",
         "private suspend fun runFastNonTouchScript",
-        "private fun wrapNonTouchPanelSleepClamp"
+        "private fun boundedNonTouchCommand"
       )[index]
       val helper = body(service, signature, next)
       assertTrue("missing panel-dark gate in $signature", helper.contains(
-        "beginControlCodePanelDarkMutation(reason)"
+        "runPanelDarkCommand(reason)"
       ))
     }
     val submitTap = body(
@@ -360,13 +354,15 @@ class TicketStreamServiceSourceTest {
       "private suspend fun tapControlCodePointWithoutKeyboard",
       "private suspend fun waitForEnteredControlCodeValueVisualProof"
     )
-    assertTrue(submitTap.contains("if (!beginControlCodePanelDarkMutation(reason)) return false"))
+    assertTrue(submitTap.contains("runFastNonTouchInput("))
+    assertFalse(submitTap.contains("inputRootExecutor."))
     val launch = body(
       service,
       "private suspend fun launchViviForWake",
       "private fun remainingWakeBudgetMillis"
     )
-    assertTrue(launch.indexOf("beginControlCodePanelDarkMutation") < launch.indexOf("launchVivi()"))
+    assertTrue(launch.contains("runPanelDarkCommand("))
+    assertTrue(launch.indexOf("runPanelDarkCommand(") < launch.indexOf("launchVivi()"))
   }
 
   @Test
@@ -1432,7 +1428,7 @@ class TicketStreamServiceSourceTest {
     assertFalse(action.contains("UiAutomator"))
     assertFalse(action.contains("dumpViviHierarchy"))
     assertTrue(service.contains(
-      "ticket-stream-2026-09-05-three-second-freshness-v352"
+      "ticket-stream-2026-09-05-shared-panel-clamp-v353"
     ))
     assertFalse(service.contains(
       "ticket-stream-2026-08-25-native-edge-action-clamp-proof-v320"
@@ -2578,19 +2574,15 @@ class TicketStreamServiceSourceTest {
   }
 
   @Test
-  fun sensitiveControlCodeEntryCancelsItsExactRootCommandOnPhysicalTouch() {
+  fun sensitiveControlCodeEntryUsesSharedCancellationAndRedactsAllCommandOutput() {
     val sensitive = body(
       service,
       "private suspend fun runSensitiveFastNonTouchScript",
       "private suspend fun runFastOneShotControlSurfaceCloseInput"
     )
-    assertTrue(sensitive.contains("supervisorScope"))
-    assertTrue(sensitive.contains("currentRootPhysicalTouchState()"))
-    assertTrue(sensitive.contains("touch.active"))
-    assertTrue(sensitive.contains("rootCommand.cancel("))
-    assertTrue(sensitive.contains("lease?.beforeMutationAllowed()"))
-    assertTrue(sensitive.contains("physical_touch_during:${'$'}reason"))
-    assertTrue(service.contains("CONTROL_CODE_SENSITIVE_INPUT_TOUCH_POLL_MILLIS = 5L"))
+    assertTrue(sensitive.contains("runPanelDarkCommand(reason)"))
+    assertTrue(sensitive.contains("boundedNonTouchCommand(command, timeout), timeout"))
+    assertTrue(sensitive.contains("copy(command = \"[REDACTED]\", stdout = \"\", stderr = \"\")"))
   }
 
   @Test
@@ -2792,15 +2784,10 @@ class TicketStreamServiceSourceTest {
     assertTrue(open.contains("rooted_visual_probe"))
     assertFalse(open.contains("TicketViviPageEnforcer"))
     assertFalse(open.contains("fallbackControlCodeButtonTarget"))
-    assertTrue(open.contains("postMillis = CONTROL_CODE_FAST_PANEL_SLEEP_CLAMP_POST_MILLIS"))
+    assertTrue(open.contains("runFastNonTouchInput("))
     assertTrue(type.contains("TicketControlCodeRootInput.buildTypeScript("))
     assertFalse(type.contains("openX = transaction.open?.x"))
     assertFalse(type.contains("openY = transaction.open?.y"))
-  }
-
-  @Test
-  fun controlCodeFastPanelClampDoesNotAddASecondPostDelay() {
-    assertTrue(service.contains("CONTROL_CODE_FAST_PANEL_SLEEP_CLAMP_POST_MILLIS = 0L"))
   }
 
   @Test
@@ -2839,7 +2826,7 @@ class TicketStreamServiceSourceTest {
   fun submitIsAnExplicitRootTapAndNotAKeyboardEnterKey() {
     val tap = body(service, "private suspend fun tapControlCodePointWithoutKeyboard", "private suspend fun waitForEnteredControlCodeValueVisualProof")
     assertTrue(tap.contains("input tap ${'$'}x ${'$'}y"))
-    assertTrue(tap.contains("PhoneAutomationServiceBridge.markNonTouchInput"))
+    assertTrue(tap.contains("runFastNonTouchInput("))
     assertTrue(tap.contains("CONTROL_CODE_ROOT_SUBMIT_TIMEOUT_MILLIS"))
     assertFalse(rootInput.contains("KEY_ENTER"))
     assertFalse(rootInput.contains("KEY_KPENTER"))
@@ -2898,7 +2885,8 @@ class TicketStreamServiceSourceTest {
     assertTrue(send.contains("runFastOneShotControlSurfaceCloseInput("))
     assertFalse(send.contains("runFastNonTouchInput("))
     assertTrue(service.contains("private val controlSurfaceCloseRootExecutor = SuRootExecutor()"))
-    assertTrue(oneShot.contains("controlSurfaceCloseRootExecutor.run(command, timeout)"))
+    assertTrue(oneShot.contains("controlSurfaceCloseRootExecutor.run("))
+    assertTrue(oneShot.contains("runPanelDarkCommand(reason)"))
     assertFalse(oneShot.contains("wrapNonTouchPanelSleepClamp("))
     assertFalse(oneShot.contains("runScript("))
     assertTrue(oneShot.contains("CONTROL_CODE_FAST_CLOSE_COMMAND_TIMEOUT_MILLIS.milliseconds"))
@@ -3105,7 +3093,6 @@ class TicketStreamServiceSourceTest {
     assertTrue(service.contains("CONTROL_CODE_FAST_CLEANUP_POLL_MILLIS = 75L"))
     assertTrue(service.contains("CONTROL_CODE_FAST_CLEANUP_VISUAL_SAMPLE_GAP_MILLIS = 200L"))
     assertTrue(service.contains("CONTROL_CODE_FAST_CLEANUP_RAW_VISUAL_PROOF_COUNT = 2"))
-    assertTrue(service.contains("CONTROL_CODE_FAST_PANEL_SLEEP_CLAMP_POST_MILLIS = 0L"))
     assertFalse(service.contains("CONTROL_CODE_FAST_CLEANUP_ROOT_DUMP_TIMEOUT_MILLIS"))
   }
 
@@ -3564,8 +3551,7 @@ class TicketStreamServiceSourceTest {
     assertTrue(attempt.contains("runFastRecoveryInput("))
     assertTrue(attempt.contains("minOf(timeoutMillis, TICKET_WAKE_RECOVERY_INPUT_TIMEOUT_MILLIS).milliseconds"))
     assertTrue(input.contains("timeout: Duration = NON_TOUCH_ROOT_COMMAND_TIMEOUT_MILLIS.milliseconds"))
-    assertTrue(input.contains("val commandTimeout = (timeout - postMillis.milliseconds).coerceAtLeast(250.milliseconds)"))
-    assertTrue(input.contains("commandTimeout = commandTimeout"))
+    assertTrue(input.contains("boundedNonTouchCommand(command, timeout), timeout"))
   }
 
   @Test
@@ -3574,9 +3560,8 @@ class TicketStreamServiceSourceTest {
     assertTrue(service.contains("private val recoveryInputRootExecutor = SuRootExecutor()"))
     assertTrue(recovery.contains("recoveryInputRootExecutor.run(command, timeout)"))
     assertTrue(recovery.contains("TICKET_WAKE_RECOVERY_INPUT_TIMEOUT_MILLIS.milliseconds"))
-    assertTrue(recovery.contains("if (zeroTailPanelClamp)"))
-    assertTrue(recovery.contains("wrapNonTouchPanelSleepClamp(command, postMillis = 0L"))
-    assertTrue(recovery.contains("recoveryInputRootExecutor.run(command, timeout)"))
+    assertTrue(recovery.contains("runPanelDarkCommand(reason)"))
+    assertFalse(service.contains("zeroTailPanelClamp"))
   }
 
   @Test
@@ -3645,14 +3630,31 @@ class TicketStreamServiceSourceTest {
   }
 
   @Test
-  fun nonTouchPanelClampUsesOneBoundedWorkerAndPostWrites() {
-    val clamp = body(service, "private fun wrapNonTouchPanelSleepClamp", "private fun shellQuote")
-    assertTrue(clamp.contains("while [ ! -f"))
-    assertTrue(clamp.contains("ticket_clamp_pid="))
-    assertTrue(clamp.contains("touch"))
-    assertTrue(clamp.contains("wait"))
-    assertTrue(clamp.contains("while [") && clamp.contains("ticket_post") && clamp.contains("postWrites"))
-    assertFalse(clamp.contains("ticket_background_clamp"))
+  fun allPersistentRootScriptsKeepTheirDescendantDeadlineWithoutAnotherClamp() {
+    val command = body(service, "private fun boundedNonTouchCommand", "private fun shellQuote")
+    assertTrue(command.contains("timeout.inWholeMilliseconds - NON_TOUCH_COMMAND_SELF_TIMEOUT_CUSHION_MILLIS"))
+    assertTrue(command.contains("timeout -k 0.250s"))
+    assertTrue(command.contains("shellQuote(command)"))
+    val helpers = body(service, "private suspend fun runFastNonTouchInput", "private fun boundedNonTouchCommand")
+    assertEquals(4, Regex("runScript\\(boundedNonTouchCommand\\(command, timeout\\), timeout\\)").findAll(helpers).count())
+    assertFalse(service.contains("wrapNonTouchPanelSleepClamp"))
+    assertFalse(service.contains("ticket_clamp_pid"))
+    assertFalse(service.contains("PANEL_SLEEP_CLAMP_POST_MILLIS"))
+  }
+
+  @Test
+  fun standaloneAuthorityLossAbortsTheWholeOperationWithoutReacquiringOrNestingTheLane() {
+    val command = body(service, "private suspend fun runPanelDarkCommand", "private suspend fun runFastNonTouchInput")
+    assertTrue(command.indexOf("val standalone = activeTicketActionPanelDarkLease == null") <
+      command.indexOf("panelDarkCommandRunner.run(reason, command)"))
+    assertTrue(command.contains("if (standalone && touchBrightnessSnapshot()?.touchBrightnessEnabled == false) return command()"))
+    assertTrue(command.contains("if (standalone && result.exitCode == 46)"))
+    assertTrue(command.contains("updateTicketSessionState(TICKET_SESSION_NEEDS_ATTENTION"))
+    assertTrue(command.contains("throw CancellationException("))
+    assertTrue(command.contains("finally"))
+    assertTrue(command.contains("clearNonTouchInputTailForBrowserCriticalAction("))
+    assertFalse(command.contains("withOwnership"))
+    assertFalse(command.contains(".acquire()"))
   }
 
   @Test

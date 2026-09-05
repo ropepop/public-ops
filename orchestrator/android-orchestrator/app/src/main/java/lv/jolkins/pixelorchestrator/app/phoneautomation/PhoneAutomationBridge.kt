@@ -87,7 +87,8 @@ data class PhoneAutomationNonTouchInputEvent(
 data class PhoneAutomationRootPhysicalTouchState(
   val available: Boolean = false,
   val active: Boolean = false,
-  val observedAtUptimeMillis: Long = 0L
+  val observedAtUptimeMillis: Long = 0L,
+  val touchBeginCount: Long = 0L
 )
 
 data class PhoneAutomationFocusedInputWindow(
@@ -303,6 +304,7 @@ object PhoneAutomationServiceBridge {
   private val remoteScreenBrightnessState = MutableStateFlow<ScreenBrightnessState?>(null)
   private val nonTouchInputSuppressedUntilUptimeMillis = MutableStateFlow(0L)
   private val rootPhysicalTouchState = MutableStateFlow(PhoneAutomationRootPhysicalTouchState())
+  private val rootPhysicalTouchLock = Any()
   private val activeNotifications = MutableStateFlow<Map<String, PhoneAutomationObservedNotification>>(emptyMap())
   private val rawNotificationEvents =
     MutableSharedFlow<PhoneAutomationNotificationEvent>(extraBufferCapacity = 64)
@@ -414,11 +416,17 @@ object PhoneAutomationServiceBridge {
     observedAtUptimeMillis: Long = SystemClock.uptimeMillis(),
     available: Boolean = true
   ) {
-    rootPhysicalTouchState.value = PhoneAutomationRootPhysicalTouchState(
-      available = available,
-      active = active,
-      observedAtUptimeMillis = observedAtUptimeMillis
-    )
+    synchronized(rootPhysicalTouchLock) {
+      val prior = rootPhysicalTouchState.value
+      // Publish the occurrence and current state atomically. Touch-up and source restarts must
+      // retain the occurrence so a consumer cannot miss a complete tap between its samples.
+      rootPhysicalTouchState.value = PhoneAutomationRootPhysicalTouchState(
+        available = available,
+        active = active,
+        observedAtUptimeMillis = observedAtUptimeMillis,
+        touchBeginCount = prior.touchBeginCount + if (active && !prior.active) 1L else 0L
+      )
+    }
   }
 
   fun currentRootPhysicalTouchState(): PhoneAutomationRootPhysicalTouchState =
