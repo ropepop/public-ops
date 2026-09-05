@@ -2,6 +2,7 @@ package lv.jolkins.pixelorchestrator.app.phoneautomation
 
 import android.content.ContextWrapper
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -19,6 +20,141 @@ import lv.jolkins.pixelorchestrator.rootexec.RootResult
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class TouchBrightnessRuntimeTest {
+  @Test
+  fun unprovedDarkCommandCleanupCancelsSessionBeforeAnyVisibleRestore() = runTest {
+    val store = InMemoryTouchBrightnessSettingsStore(touchBrightnessEnabled = true)
+    val controller = FakeTouchBrightnessDeviceController()
+    val events = FakeTouchBrightnessEventSource(true, 0, source = touchSource, powerSource = powerSource)
+    val runtime = buildRuntime(backgroundScope, store, controller, FakeBlackoutOverlayController(), events,
+      dimGuardEnabled = true) { testScheduler.currentTime }
+    runtime.start()
+    runCurrent()
+    val darkStarted = CompletableDeferred<Unit>()
+    val darkCompletion = CompletableDeferred<Unit>()
+    controller.beforeSetBrightness = { percent ->
+      if (percent == 0) {
+        darkStarted.complete(Unit)
+        try { darkCompletion.await() } finally {
+          throw IllegalStateException("root command cleanup unproved")
+        }
+      }
+    }
+    events.emit(TouchBrightnessEvent.NonTouchInput("ticket:tap", 0L, 4_000L, touchBeginCount = 0L))
+    runCurrent()
+    assertTrue(darkStarted.isCompleted)
+
+    events.emit(physicalTouchEvent(1, 1L))
+    events.emit(physicalTouchEvent(0, 2L))
+    runCurrent()
+
+    assertFalse(darkCompletion.isCompleted)
+    assertEquals(TouchBrightnessRuntimeState.ERROR, store.load().touchBrightnessState)
+    assertTrue(controller.restoreBrightnessStateCalls.isEmpty())
+    assertTrue(controller.setBrightnessPercentCalls.all { it == 0 })
+  }
+
+  @Test
+  fun physicalTapCancelsExpiredTimerDarkWriteBeforeVisibleRestore() = runTest {
+    val store = InMemoryTouchBrightnessSettingsStore(touchBrightnessEnabled = true)
+    val controller = FakeTouchBrightnessDeviceController()
+    val events = FakeTouchBrightnessEventSource(true, 0, source = touchSource, powerSource = powerSource)
+    val runtime = buildRuntime(backgroundScope, store, controller, FakeBlackoutOverlayController(), events,
+      dimGuardEnabled = true) { testScheduler.currentTime }
+    runtime.start()
+    runCurrent()
+    events.emit(physicalTouchEvent(1, 0L))
+    events.emit(physicalTouchEvent(0, 0L))
+    runCurrent()
+    controller.operationCalls.clear()
+    val timerWriteStarted = CompletableDeferred<Unit>()
+    val timerWriteCompletion = CompletableDeferred<Unit>()
+    controller.beforeSetBrightness = { percent ->
+      if (percent == 0) {
+        timerWriteStarted.complete(Unit)
+        try { timerWriteCompletion.await() } finally { controller.operationCalls += "timer_dark_cancelled" }
+      }
+    }
+    advanceTimeBy(TouchBrightnessRuntime.IDLE_PANEL_SLEEP_DELAY_MILLIS)
+    runCurrent()
+    assertTrue(timerWriteStarted.isCompleted)
+    events.emit(physicalTouchEvent(1, testScheduler.currentTime))
+    events.emit(physicalTouchEvent(0, testScheduler.currentTime))
+    runCurrent()
+    assertFalse(timerWriteCompletion.isCompleted)
+    assertEquals(TouchBrightnessRuntimeState.BRIGHT, store.load().touchBrightnessState)
+    assertTrue(controller.operationCalls.indexOf("timer_dark_cancelled") < controller.operationCalls.indexOf("restore"))
+  }
+
+  @Test
+  fun completedTapCancelsPendingNonTouchDarkWriteBeforeRestoreAndRejectsStaleEvent() = runTest {
+    val store = InMemoryTouchBrightnessSettingsStore(touchBrightnessEnabled = true)
+    val controller = FakeTouchBrightnessDeviceController()
+    val events = FakeTouchBrightnessEventSource(true, 0, source = touchSource, powerSource = powerSource)
+    val runtime = buildRuntime(backgroundScope, store, controller, FakeBlackoutOverlayController(), events,
+      dimGuardEnabled = true) { testScheduler.currentTime }
+    runtime.start()
+    runCurrent()
+    val darkStarted = CompletableDeferred<Unit>()
+    val darkCompletion = CompletableDeferred<Unit>()
+    var darkCancelled = false
+    controller.beforeSetBrightness = { percent ->
+      if (percent == 0) {
+        darkStarted.complete(Unit)
+        try { darkCompletion.await() } finally {
+          darkCancelled = true
+          controller.operationCalls += "dark_cancelled"
+        }
+      }
+    }
+    events.emit(TouchBrightnessEvent.NonTouchInput("ticket:tap", 0L, 4_000L, touchBeginCount = 0L))
+    runCurrent()
+    assertTrue(darkStarted.isCompleted)
+
+    events.emit(physicalTouchEvent(1, 1L))
+    events.emit(physicalTouchEvent(0, 2L))
+    runCurrent()
+    assertTrue(darkCancelled)
+    assertFalse(darkCompletion.isCompleted)
+    assertEquals(TouchBrightnessRuntimeState.BRIGHT, store.load().touchBrightnessState)
+    assertTrue(controller.operationCalls.indexOf("dark_cancelled") < controller.operationCalls.indexOf("restore"))
+    val darkWritesAtRestore = controller.setBrightnessPercentCalls.size
+
+    // Even an equal-timestamp stale event cannot undo the completed tap: occurrence wins.
+    events.emit(TouchBrightnessEvent.NonTouchInput("ticket:queued", 2L, 4_000L, touchBeginCount = 0L))
+    advanceTimeBy(2_000L)
+    runCurrent()
+    assertEquals(darkWritesAtRestore, controller.setBrightnessPercentCalls.size)
+    assertEquals(TouchBrightnessRuntimeState.BRIGHT, store.load().touchBrightnessState)
+  }
+
+  @Test
+  fun physicalRestoreJoinsAnInFlightDarkBurstBeforeWritingVisibleBrightness() = runTest {
+    val store = InMemoryTouchBrightnessSettingsStore(touchBrightnessEnabled = true)
+    val controller = FakeTouchBrightnessDeviceController()
+    val events = FakeTouchBrightnessEventSource(true, 0, source = touchSource, powerSource = powerSource)
+    val runtime = buildRuntime(backgroundScope, store, controller, FakeBlackoutOverlayController(), events,
+      dimGuardEnabled = true) { testScheduler.currentTime }
+    runtime.start()
+    runCurrent()
+    events.emit(TouchBrightnessEvent.NonTouchInput("ticket:tap", 0L, 4_000L, touchBeginCount = 0L))
+    runCurrent()
+    val burstStarted = CompletableDeferred<Unit>()
+    val burstCompletion = CompletableDeferred<Unit>()
+    controller.beforeSetBrightness = {
+      burstStarted.complete(Unit)
+      try { burstCompletion.await() } finally { controller.operationCalls += "burst_cancelled" }
+    }
+    advanceTimeBy(100L)
+    runCurrent()
+    assertTrue(burstStarted.isCompleted)
+    events.emit(physicalTouchEvent(1, 101L))
+    events.emit(physicalTouchEvent(0, 102L))
+    runCurrent()
+    assertFalse(burstCompletion.isCompleted)
+    assertEquals(TouchBrightnessRuntimeState.BRIGHT, store.load().touchBrightnessState)
+    assertTrue(controller.operationCalls.indexOf("burst_cancelled") < controller.operationCalls.indexOf("restore"))
+  }
+
   private val touchSource = RootTouchDevice(
     path = "/dev/input/event2",
     name = "synaptics_tcm_touch",
@@ -1343,6 +1479,10 @@ private class FakeTouchBrightnessEventSource(
   fun emit(event: TouchBrightnessEvent) {
     when (event) {
       is TouchBrightnessEvent.TouchCountChanged -> {
+        PhoneAutomationServiceBridge.recordRootPhysicalTouchState(
+          active = event.activeTouchCount > 0 && event.snapshot?.isRawTouchActive() == true,
+          observedAtUptimeMillis = event.observedAtUptimeMillis
+        )
         activeTouchCountState = event.activeTouchCount
         lastEventUptimeMillisState = event.observedAtUptimeMillis
         val snapshot = event.snapshot
@@ -1379,6 +1519,7 @@ private class FakeTouchBrightnessEventSource(
 }
 
 private class FakeTouchBrightnessDeviceController : TouchBrightnessDeviceController {
+  var beforeSetBrightness: suspend (Int) -> Unit = {}
   var prepareResult = PhoneAutomationPreparationResult(ready = true, detail = "ready")
   var currentBrightnessState = ScreenBrightnessState(mode = 1, value = 127)
   var setBrightnessResult = PhoneAutomationActionResult(true, "set")
@@ -1401,6 +1542,7 @@ private class FakeTouchBrightnessDeviceController : TouchBrightnessDeviceControl
   override suspend fun setBrightnessPercent(percent: Int): PhoneAutomationActionResult {
     operationCalls += "set:$percent"
     setBrightnessPercentCalls += percent
+    beforeSetBrightness(percent)
     currentBrightnessState = ScreenBrightnessState(
       mode = 0,
       value = ScreenBrightnessControl.legacySystemValue(percent),

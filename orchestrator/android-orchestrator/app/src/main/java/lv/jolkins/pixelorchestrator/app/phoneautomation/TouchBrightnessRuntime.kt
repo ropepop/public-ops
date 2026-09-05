@@ -16,6 +16,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.awaitClose
@@ -25,6 +26,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import lv.jolkins.pixelorchestrator.rootexec.RootExecutor
 
 internal sealed interface TouchBrightnessEvent {
@@ -47,7 +49,8 @@ internal sealed interface TouchBrightnessEvent {
   data class NonTouchInput(
     val reason: String,
     val observedAtUptimeMillis: Long,
-    val suppressedUntilUptimeMillis: Long
+    val suppressedUntilUptimeMillis: Long,
+    val touchBeginCount: Long? = null
   ) : TouchBrightnessEvent
 
   data class PowerButtonPressed(
@@ -215,7 +218,8 @@ internal class AndroidTouchBrightnessEventSource(
           TouchBrightnessEvent.NonTouchInput(
             reason = event.reason,
             observedAtUptimeMillis = event.observedAtUptimeMillis,
-            suppressedUntilUptimeMillis = event.suppressedUntilUptimeMillis
+            suppressedUntilUptimeMillis = event.suppressedUntilUptimeMillis,
+            touchBeginCount = event.touchBeginCount
           )
         )
       }
@@ -851,6 +855,8 @@ internal class TouchBrightnessRuntime(
     var powerReboundJob: Job? = null
     var panelSleepGuardJob: Job? = null
     var panelSleepReassertBurstJob: Job? = null
+    var nonTouchPanelReassertJob: Job? = null
+    var lastPhysicalTouchAtUptimeMillis: Long? = null
     var panelSleepGuardFailureCount = 0
     val eventSource = eventSourceFactory()
 
@@ -962,9 +968,9 @@ internal class TouchBrightnessRuntime(
       publishDebugState()
     }
 
-    fun cancelIdleJob() {
+    suspend fun cancelIdleJob() {
       val hadPendingTimer = idleDeadlineMillis != null
-      idleJob?.cancel()
+      idleJob?.cancelAndJoin()
       idleJob = null
       idleDeadlineMillis = null
       if (hadPendingTimer) {
@@ -978,14 +984,19 @@ internal class TouchBrightnessRuntime(
       powerReboundDeadlineMillis = null
     }
 
-    fun cancelPanelSleepGuardJob() {
-      panelSleepGuardJob?.cancel()
+    suspend fun cancelPanelSleepGuardJob() {
+      panelSleepGuardJob?.cancelAndJoin()
       panelSleepGuardJob = null
     }
 
-    fun cancelPanelSleepReassertBurstJob() {
-      panelSleepReassertBurstJob?.cancel()
+    suspend fun cancelPanelSleepReassertBurstJob() {
+      panelSleepReassertBurstJob?.cancelAndJoin()
       panelSleepReassertBurstJob = null
+    }
+
+    suspend fun cancelNonTouchPanelReassertJob() {
+      nonTouchPanelReassertJob?.cancelAndJoin()
+      nonTouchPanelReassertJob = null
     }
 
     suspend fun panelSleepBrightnessStillDark(): Boolean {
@@ -1098,7 +1109,7 @@ internal class TouchBrightnessRuntime(
       logTouchState(reason)
     }
 
-    fun schedulePanelSleepReassertBurst(reason: String) {
+    suspend fun schedulePanelSleepReassertBurst(reason: String) {
       if (!dimGuardEnabled) {
         return
       }
@@ -1139,7 +1150,20 @@ internal class TouchBrightnessRuntime(
       }
     }
 
-    fun schedulePanelSleepFrom(observedAtUptimeMillis: Long) {
+    suspend fun scheduleNonTouchPanelReassert(reason: String, touchBeginCount: Long) {
+      cancelNonTouchPanelReassertJob()
+      // Keep the event collector available for a complete down/up while root brightness work
+      // is pending. Physical restore joins this job before making any visible brightness write.
+      nonTouchPanelReassertJob = launch {
+        if (PhoneAutomationServiceBridge.currentRootPhysicalTouchState().touchBeginCount != touchBeginCount ||
+          activeTouchCount > 0 || eventSource.currentTouchSnapshot()?.isRawTouchActive() == true
+        ) return@launch
+        reassertPanelSleepBrightness(reason)
+        schedulePanelSleepReassertBurst(reason)
+      }
+    }
+
+    suspend fun schedulePanelSleepFrom(observedAtUptimeMillis: Long) {
       if (activeTouchCount > 0) {
         publishDebugState()
         logTouchState("panel_sleep_timer_blocked_by_touch")
@@ -1152,7 +1176,8 @@ internal class TouchBrightnessRuntime(
       publishDebugState()
       idleJob = launch {
         delay(maxOf(0L, deadline - uptimeClock()))
-        idleJob = null
+        // Retain ownership through the dark write. A physical touch must be able to cancel and
+        // join an expired timer's work, not just its initial delay. Next scheduling replaces it.
         idleDeadlineMillis = null
         if (!interactive || activeTouchCount > 0) {
           publishDebugState()
@@ -1212,6 +1237,7 @@ internal class TouchBrightnessRuntime(
       reason: String,
       powerButtonVisibleIdle: Boolean = false
     ) {
+      cancelNonTouchPanelReassertJob()
       cancelIdleJob()
       cancelPanelSleepGuardJob()
       cancelPanelSleepReassertBurstJob()
@@ -1234,6 +1260,7 @@ internal class TouchBrightnessRuntime(
     }
 
     suspend fun enterBrightTouchActive() {
+      cancelNonTouchPanelReassertJob()
       cancelIdleJob()
       cancelPanelSleepGuardJob()
       cancelPanelSleepReassertBurstJob()
@@ -1258,6 +1285,7 @@ internal class TouchBrightnessRuntime(
     }
 
     suspend fun enterSuspendedScreenOff() {
+      cancelNonTouchPanelReassertJob()
       cancelIdleJob()
       cancelPanelSleepGuardJob()
       cancelPanelSleepReassertBurstJob()
@@ -1361,6 +1389,7 @@ internal class TouchBrightnessRuntime(
             val physicalTouchReleased = previousTouchCount > 0 && event.activeTouchCount == 0
             if (physicalTouchStarted) {
               pendingNonTouchPanelWakeClamp = false
+              lastPhysicalTouchAtUptimeMillis = event.observedAtUptimeMillis
             }
             if (
               PhoneAutomationServiceBridge.isNonTouchInputSuppressed(event.observedAtUptimeMillis) &&
@@ -1376,8 +1405,10 @@ internal class TouchBrightnessRuntime(
                 activeSlotCount = 0
               )
               if (interactive && internalMode == InternalTouchBrightnessMode.PANEL_SLEEP) {
-                reassertPanelSleepBrightness("non_touch_input_panel_sleep_reasserted")
-                schedulePanelSleepReassertBurst("non_touch_input_panel_sleep_reasserted")
+                scheduleNonTouchPanelReassert(
+                  "non_touch_input_panel_sleep_reasserted",
+                  PhoneAutomationServiceBridge.currentRootPhysicalTouchState().touchBeginCount
+                )
               }
               publishDebugState()
               logTouchState("non_touch_input_ignored")
@@ -1514,6 +1545,13 @@ internal class TouchBrightnessRuntime(
           }
 
           is TouchBrightnessEvent.NonTouchInput -> {
+            val physicalTouch = PhoneAutomationServiceBridge.currentRootPhysicalTouchState()
+            if (event.touchBeginCount?.let { it != physicalTouch.touchBeginCount } == true ||
+              lastPhysicalTouchAtUptimeMillis?.let { event.observedAtUptimeMillis < it } == true
+            ) {
+              logTouchState("non_touch_input_stale_after_physical_touch:${event.reason}")
+              return@collect
+            }
             if (activeTouchCount > 0 || currentTouchSnapshot.isRawTouchActive()) {
               publishDebugState()
               logTouchState("non_touch_input_deferred_physical_touch_active:${event.reason}")
@@ -1529,8 +1567,10 @@ internal class TouchBrightnessRuntime(
               lastEventUptimeMillis = event.observedAtUptimeMillis
             )
             if (interactive && shouldReassertPanelSleepForNonTouch(event.reason)) {
-              reassertPanelSleepBrightness("non_touch_input_panel_sleep_reasserted")
-              schedulePanelSleepReassertBurst("non_touch_input_panel_sleep_reasserted")
+              scheduleNonTouchPanelReassert(
+                "non_touch_input_panel_sleep_reasserted",
+                event.touchBeginCount ?: physicalTouch.touchBeginCount
+              )
             } else {
               publishDebugState()
             }
@@ -1623,12 +1663,15 @@ internal class TouchBrightnessRuntime(
     try {
       awaitCancellation()
     } finally {
-      cancelIdleJob()
-      cancelPanelSleepGuardJob()
-      cancelPanelSleepReassertBurstJob()
-      cancelPowerReboundJob()
-      powerController.releaseHold("session_finished")
-      eventJob.cancelAndJoin()
+      withContext(NonCancellable) {
+        cancelNonTouchPanelReassertJob()
+        cancelIdleJob()
+        cancelPanelSleepGuardJob()
+        cancelPanelSleepReassertBurstJob()
+        cancelPowerReboundJob()
+        powerController.releaseHold("session_finished")
+        eventJob.cancelAndJoin()
+      }
     }
   }
 

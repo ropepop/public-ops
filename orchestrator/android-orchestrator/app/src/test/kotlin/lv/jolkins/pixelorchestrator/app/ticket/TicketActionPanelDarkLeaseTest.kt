@@ -10,6 +10,8 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationRootPhysicalTouchState
 import lv.jolkins.pixelorchestrator.rootexec.RootExecutor
 import lv.jolkins.pixelorchestrator.rootexec.RootResult
@@ -20,6 +22,33 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class TicketActionPanelDarkLeaseTest {
+  @Test
+  fun touchCancelsStalledAcquisitionVerificationBeforeExactStop() = runTest {
+    var touch = readyNoTouch(1_000L)
+    val verifier = SuspendedAcquisitionVerifyRootExecutor()
+    val lease = TicketActionPanelDarkLease(
+      actionId = "touch-during-stalled-acquire", scope = backgroundScope,
+      clampRootExecutor = SuccessfulLaunchRootExecutor(), verifyRootExecutor = verifier,
+      physicalTouchState = { touch }, onSnapshotChanged = {}, ownerProcessId = 4321,
+      uptimeClock = { testScheduler.currentTime + 1_000L }
+    )
+    val acquisition = async { lease.acquire() }
+    advanceTimeBy(TicketActionPanelDarkLease.PANEL_DARK_ACQUIRE_POLL_MILLIS)
+    runCurrent()
+    assertTrue(verifier.verificationStarted.isCompleted)
+    touch = touch.copy(active = false, touchBeginCount = 1L)
+    advanceTimeBy(TicketActionPanelDarkLease.PHYSICAL_TOUCH_POLL_MILLIS)
+    runCurrent()
+    assertTrue(verifier.verificationCancelled)
+    assertTrue(verifier.exactStopStarted.isCompleted)
+    assertFalse(verifier.verificationResult.isCompleted)
+    assertFalse(acquisition.await())
+    assertFalse(lease.snapshot().active)
+    assertTrue(lease.snapshot().physicalTouchPreempted)
+    assertEquals("physical_touch_during_acquire", lease.snapshot().releaseReason)
+    lease.release("test_complete")
+  }
+
   @Test
   fun completedTouchBetweenSamplesBlocksMutationAndFinalSuccess() = runTest {
     var touch = readyNoTouch(1_000L).copy(touchBeginCount = 3L)
@@ -37,7 +66,7 @@ class TicketActionPanelDarkLeaseTest {
     assertFalse(lease.beforeMutationAllowed())
     assertTrue(lease.snapshot().physicalTouchPreempted)
     assertFalse(lease.releaseAfterFinalConvergence("terminal").safe)
-    assertEquals(2, verifier.stopCalls)
+    assertEquals(1, verifier.stopCalls)
   }
 
   @Test
@@ -74,7 +103,7 @@ class TicketActionPanelDarkLeaseTest {
     assertFalse(lease.acquire())
     assertTrue(lease.snapshot().physicalTouchPreempted)
     assertFalse(lease.snapshot().active)
-    assertEquals(2, verifier.stopCalls)
+    assertEquals(1, verifier.stopCalls)
   }
 
   @Test
@@ -126,7 +155,7 @@ class TicketActionPanelDarkLeaseTest {
     runCurrent()
 
     assertTrue(helper.completed)
-    assertEquals(2, verifier.stopCalls)
+    assertEquals(1, verifier.stopCalls)
     assertFalse(lease.snapshot().active)
     assertTrue(lease.snapshot().mutationMayHaveDispatched)
     assertEquals("terminal_complete", lease.snapshot().releaseReason)
@@ -337,7 +366,7 @@ class TicketActionPanelDarkLeaseTest {
     assertEquals("", lease.snapshot().failure)
     assertTrue(lease.beforeMutationAllowed())
     lease.release("test_complete")
-    assertEquals(2, verifier.stopCalls)
+    assertEquals(1, verifier.stopCalls)
   }
 
   @Test
@@ -715,7 +744,7 @@ class TicketActionPanelDarkLeaseTest {
     runCurrent()
     val finalization = release.await()
     assertTrue(helper.completed)
-    assertEquals(2, verifier.stopCalls)
+    assertEquals(1, verifier.stopCalls)
     assertTrue(finalization.safe)
     assertTrue(finalization.freshZeroProven)
     assertTrue(finalization.exactHelperStopProven)
@@ -1492,6 +1521,31 @@ class TicketActionPanelDarkLeaseTest {
       error("run should not be called")
 
     override suspend fun runScript(script: String, timeout: Duration): RootResult = result.await()
+  }
+
+  private class SuspendedAcquisitionVerifyRootExecutor : RootExecutor {
+    private val mutex = Mutex()
+    val verificationStarted = CompletableDeferred<Unit>()
+    val verificationResult = CompletableDeferred<RootResult>()
+    val exactStopStarted = CompletableDeferred<Unit>()
+    var verificationCancelled = false
+    override suspend fun isRootAvailable(): Boolean = true
+    override suspend fun run(command: String, timeout: Duration): RootResult = error("unexpected")
+    override suspend fun runScript(script: String, timeout: Duration): RootResult = mutex.withLock {
+      if (script.contains("echo helper_stopped=1")) {
+        assertTrue(verificationCancelled)
+        assertTrue(script.contains("remove_launch=1"))
+        exactStopStarted.complete(Unit)
+        RootResult(0, "helper_stopped=1\nreadiness_removed=1\ntelemetry_removed=1\nwait_fifo_removed=1\nlaunch_marker_removed=1\n", "", "script", 0L)
+      } else {
+        verificationStarted.complete(Unit)
+        try {
+          verificationResult.await()
+        } finally {
+          verificationCancelled = true
+        }
+      }
+    }
   }
 
   private class ZeroRootExecutor(private val onVerification: (Int) -> Unit = {}) : RootExecutor {

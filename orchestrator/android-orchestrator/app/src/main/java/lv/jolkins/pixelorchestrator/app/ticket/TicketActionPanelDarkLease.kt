@@ -5,13 +5,17 @@ import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -123,6 +127,7 @@ internal class TicketActionPanelDarkLease(
   @Volatile private var helperLaunchState = TicketPanelDarkLaunchState.PENDING
   @Volatile private var touchMonitorJob: Job? = null
   @Volatile private var verifyJob: Job? = null
+  @Volatile private var acquisitionVerificationJob: Job? = null
   @Volatile private var helperStopProven = false
   @Volatile private var finalization: TicketActionPanelDarkLeaseFinalization? = null
   @Volatile private var lastMutationMayHaveDispatchedAtUptimeMillis: Long? = null
@@ -192,6 +197,7 @@ internal class TicketActionPanelDarkLease(
       }
     }
 
+    startTouchMonitor()
     val readyDeadline = uptimeClock() + PANEL_DARK_ACQUIRE_TIMEOUT_MILLIS
     var consecutiveReadyZeroConfirmations = 0
     var acquireAttempts = 0
@@ -219,7 +225,10 @@ internal class TicketActionPanelDarkLease(
         delay(PANEL_DARK_ACQUIRE_POLL_MILLIS)
         continue
       }
-      val verification = verifyHelperReadyAndZero()
+      val verification = verifyDuringAcquisition() ?: run {
+        stopHelperAndJoinBounded()
+        return false
+      }
       val verifiedTouch = physicalTouchState()
       if (!verifiedTouch.available) {
         failForLostPhysicalTouchSource("physical_touch_source_lost_during_acquire")
@@ -238,7 +247,7 @@ internal class TicketActionPanelDarkLease(
       if (consecutiveReadyZeroConfirmations >= PANEL_DARK_REQUIRED_ACQUIRE_CONFIRMATIONS) {
         val now = uptimeClock()
         updateState {
-          it.copy(
+          if (it.physicalTouchPreempted || it.failure.isNotBlank()) it else it.copy(
             active = true,
             acquiredAtUptimeMillis = now,
             lastZeroConfirmedAtUptimeMillis = now,
@@ -246,13 +255,17 @@ internal class TicketActionPanelDarkLease(
             releaseReason = "active"
           )
         }
-        startMonitors()
-        return true
+        if (!snapshot().active) {
+          stopHelperAndJoinBounded()
+          return false
+        }
+        startPeriodicVerifier()
+        return ongoingCommandAllowed()
       }
       delay(PANEL_DARK_ACQUIRE_POLL_MILLIS)
     }
     updateState {
-      if (it.failure.isNotBlank()) {
+      if (it.failure.isNotBlank() || it.physicalTouchPreempted) {
         it.copy(active = false)
       } else {
         it.copy(
@@ -268,6 +281,25 @@ internal class TicketActionPanelDarkLease(
     }
     stopHelperAndJoinBounded()
     return false
+  }
+
+  private suspend fun verifyDuringAcquisition(): TicketPanelDarkVerification? = supervisorScope {
+    val pending = async(start = CoroutineStart.LAZY) { verifyHelperReadyAndZero() }
+    acquisitionVerificationJob = pending
+    try {
+      val current = snapshot()
+      if (current.physicalTouchPreempted || current.failure.isNotBlank()) {
+        pending.cancel()
+        return@supervisorScope null
+      }
+      pending.await()
+    } catch (cancelled: CancellationException) {
+      currentCoroutineContext().ensureActive()
+      val current = snapshot()
+      if (current.physicalTouchPreempted || current.failure.isNotBlank()) null else throw cancelled
+    } finally {
+      if (acquisitionVerificationJob === pending) acquisitionVerificationJob = null
+    }
   }
 
   /** Check in-flight cancellation without waiting behind a root verifier. */
@@ -508,21 +540,30 @@ internal class TicketActionPanelDarkLease(
     }
   }
 
-  private fun startMonitors() {
+  private fun startTouchMonitor() {
     touchMonitorJob = scope.launch {
       while (true) {
         val currentTouch = physicalTouchState()
         if (!currentTouch.available) {
-          failForLostPhysicalTouchSource("physical_touch_source_lost")
+          failForLostPhysicalTouchSource(
+            if (snapshot().acquiredAtUptimeMillis == 0L) "physical_touch_source_lost_during_acquire"
+            else "physical_touch_source_lost"
+          )
           return@launch
         }
         if (physicalTouchOccurred(currentTouch)) {
-          preemptForPhysicalTouch("physical_touch_preempted")
+          preemptForPhysicalTouch(
+            if (snapshot().acquiredAtUptimeMillis == 0L) "physical_touch_during_acquire"
+            else "physical_touch_preempted"
+          )
           return@launch
         }
         delay(PHYSICAL_TOUCH_POLL_MILLIS)
       }
     }
+  }
+
+  private fun startPeriodicVerifier() {
     verifyJob = scope.launch {
       while (true) {
         delay(PANEL_DARK_VERIFY_INTERVAL_MILLIS)
@@ -588,6 +629,7 @@ internal class TicketActionPanelDarkLease(
       )
     }
     verifyJob?.cancel()
+    acquisitionVerificationJob?.cancelAndJoin()
     stopHelperAndJoinBounded()
   }
 
@@ -600,6 +642,7 @@ internal class TicketActionPanelDarkLease(
       )
     }
     verifyJob?.cancel()
+    acquisitionVerificationJob?.cancelAndJoin()
     stopHelperAndJoinBounded()
   }
 
@@ -616,22 +659,22 @@ internal class TicketActionPanelDarkLease(
       helperStopProven = true
       return@withLock true
     }
-    // First stop any helper that is already visible, but retain the launch marker because a
-    // cancellation-ignoring launcher could still be between marker creation and detached spawn.
-    job.cancel()
-    stopHelperProcess(allowMissingReadiness = false, removeLaunchMarker = false)
-    val joined = withTimeoutOrNull(PANEL_DARK_HELPER_JOIN_TIMEOUT_MILLIS) {
-      job.join()
-      true
-    } ?: false
-    // Only after the launcher has quiesced can an exact scan prove that no late helper remains and
-    // remove the root-only launch marker. Missing readiness is never accepted as proof by itself.
-    val finalStopProven = if (joined) {
+    // A completed launcher cannot spawn a late child. Keep its readiness identity and prove
+    // one exact shutdown instead of deleting readiness then scanning all processes a second time.
+    val stopped = if (job.isCompleted) {
       stopHelperProcess(allowMissingReadiness = false, removeLaunchMarker = true)
     } else {
-      false
+      // Retain the marker while a cancellation-ignoring launcher could still spawn a child.
+      job.cancel()
+      stopHelperProcess(allowMissingReadiness = false, removeLaunchMarker = false)
+      val joined = withTimeoutOrNull(PANEL_DARK_HELPER_JOIN_TIMEOUT_MILLIS) {
+        job.join()
+        true
+      } ?: false
+      // Only after launch quiesces can the final exact scan exclude late children and remove
+      // the marker. Missing readiness alone is never accepted as proof.
+      joined && stopHelperProcess(allowMissingReadiness = false, removeLaunchMarker = true)
     }
-    val stopped = finalStopProven && joined
     if (stopped) {
       helperStopProven = true
     } else {

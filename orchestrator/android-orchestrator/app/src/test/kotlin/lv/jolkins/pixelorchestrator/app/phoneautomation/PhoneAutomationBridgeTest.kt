@@ -304,11 +304,35 @@ class PhoneAutomationBridgeTest {
     assertTrue(PhoneAutomationServiceBridge.isNonTouchInputSuppressed(1_100L))
 
     PhoneAutomationServiceBridge.clearNonTouchInputTailForBrowserCriticalAction(
-      reason = "ticket_slider",
       observedAtUptimeMillis = 1_100L
     )
 
     assertFalse(PhoneAutomationServiceBridge.isNonTouchInputSuppressed(1_101L))
+  }
+
+  @Test
+  fun completedPhysicalTouchThenCleanupDoesNotPublishAnotherDarkeningIntent() = runTest {
+    PhoneAutomationServiceBridge.resetForTests()
+    val events = mutableListOf<PhoneAutomationNonTouchInputEvent>()
+    backgroundScope.launch { PhoneAutomationServiceBridge.nonTouchInputEvents.toList(events) }
+    runCurrent()
+    PhoneAutomationServiceBridge.recordRootPhysicalTouchState(false, 900L, true)
+    PhoneAutomationServiceBridge.markNonTouchInput("ticket:action", 4_000L, 1_000L)
+    runCurrent()
+    assertEquals(1, events.size)
+    assertEquals(0L, events.single().touchBeginCount)
+    PhoneAutomationServiceBridge.recordRootPhysicalTouchState(true, 1_050L, true)
+    PhoneAutomationServiceBridge.recordRootPhysicalTouchState(false, 1_075L, true)
+    PhoneAutomationServiceBridge.clearNonTouchInputTailForBrowserCriticalAction(1_100L)
+    runCurrent()
+    assertEquals("cleanup must not undo the completed physical tap", 1, events.size)
+    assertFalse(PhoneAutomationServiceBridge.isNonTouchInputSuppressed(1_101L))
+    assertEquals(1L, PhoneAutomationServiceBridge.currentRootPhysicalTouchState().touchBeginCount)
+    PhoneAutomationServiceBridge.markNonTouchInput("ticket:next_action", 250L, 1_200L)
+    runCurrent()
+    assertEquals(2, events.size)
+    assertEquals(1L, events.last().touchBeginCount)
+    assertEquals(0L, events.first().touchBeginCount)
   }
 
   @Test

@@ -81,7 +81,8 @@ enum class TicketSliderGestureDispatchResult {
 data class PhoneAutomationNonTouchInputEvent(
   val reason: String,
   val observedAtUptimeMillis: Long,
-  val suppressedUntilUptimeMillis: Long
+  val suppressedUntilUptimeMillis: Long,
+  val touchBeginCount: Long = 0L
 )
 
 data class PhoneAutomationRootPhysicalTouchState(
@@ -483,25 +484,19 @@ object PhoneAutomationServiceBridge {
       PhoneAutomationNonTouchInputEvent(
         reason = reason,
         observedAtUptimeMillis = observedAtUptimeMillis,
-        suppressedUntilUptimeMillis = untilMillis
+        suppressedUntilUptimeMillis = untilMillis,
+        touchBeginCount = currentRootPhysicalTouchState().touchBeginCount
       )
     )
   }
 
   fun clearNonTouchInputTailForBrowserCriticalAction(
-    reason: String,
     observedAtUptimeMillis: Long = SystemClock.uptimeMillis()
   ) {
     nonTouchInputSuppressedUntilUptimeMillis.update { current ->
       if (current > observedAtUptimeMillis) observedAtUptimeMillis else current
     }
-    rawNonTouchInputEvents.tryEmit(
-      PhoneAutomationNonTouchInputEvent(
-        reason = reason,
-        observedAtUptimeMillis = observedAtUptimeMillis,
-        suppressedUntilUptimeMillis = observedAtUptimeMillis
-      )
-    )
+    // Releasing software-input suppression must not enqueue another command to darken the panel.
   }
 
   fun isNonTouchInputSuppressed(

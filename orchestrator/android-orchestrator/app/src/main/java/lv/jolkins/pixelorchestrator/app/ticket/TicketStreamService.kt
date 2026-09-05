@@ -1650,9 +1650,7 @@ class TicketStreamService : Service() {
           panelLease.release("vivi_reauth_acquire_failed")
         }
         if (activeTicketActionPanelDarkLease === panelLease) activeTicketActionPanelDarkLease = null
-        PhoneAutomationServiceBridge.clearNonTouchInputTailForBrowserCriticalAction(
-          "ticket:vivi_reauth:${request.requestId.takeLast(24)}:released"
-        )
+        PhoneAutomationServiceBridge.clearNonTouchInputTailForBrowserCriticalAction()
         sessionMutex.withLock {
           viviReauthCaptureLeaseActive = false
           commandStartedProofSessionGeneration?.let { generation ->
@@ -3130,9 +3128,7 @@ class TicketStreamService : Service() {
         if (activeTicketActionPanelDarkLease === panelLease) {
           activeTicketActionPanelDarkLease = null
         }
-        PhoneAutomationServiceBridge.clearNonTouchInputTailForBrowserCriticalAction(
-          "ticket:ticket_action_panel_dark:${request.actionId.takeLast(24)}:released"
-        )
+        PhoneAutomationServiceBridge.clearNonTouchInputTailForBrowserCriticalAction()
         sessionMutex.withLock {
           ticketVisualActionCaptureLeaseActive = false
           commandStartedProofSessionGeneration?.let { sessionGeneration ->
@@ -10717,9 +10713,7 @@ class TicketStreamService : Service() {
         if (activeTicketActionPanelDarkLease === panelLease) {
           activeTicketActionPanelDarkLease = null
         }
-        PhoneAutomationServiceBridge.clearNonTouchInputTailForBrowserCriticalAction(
-          "ticket:control_code_cleanup_panel_dark:$ownerSuffix:released"
-        )
+        PhoneAutomationServiceBridge.clearNonTouchInputTailForBrowserCriticalAction()
       }
     }
 
@@ -11847,9 +11841,7 @@ class TicketStreamService : Service() {
             if (activeTicketActionPanelDarkLease === panelDarkLease) {
               activeTicketActionPanelDarkLease = null
             }
-            PhoneAutomationServiceBridge.clearNonTouchInputTailForBrowserCriticalAction(
-              "ticket:control_code_panel_dark:${cleanRequestId.takeLast(24)}:released"
-            )
+            PhoneAutomationServiceBridge.clearNonTouchInputTailForBrowserCriticalAction()
             completed
           }
           if (panelDarkLeaseAcquired) {
@@ -14963,9 +14955,7 @@ class TicketStreamService : Service() {
       result
     } finally {
       if (standalone) {
-        PhoneAutomationServiceBridge.clearNonTouchInputTailForBrowserCriticalAction(
-          "ticket:$reason:complete"
-        )
+        PhoneAutomationServiceBridge.clearNonTouchInputTailForBrowserCriticalAction()
       }
     }
   }
@@ -15862,7 +15852,7 @@ class TicketStreamService : Service() {
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
     private const val SERVICE_DESTROY_JOIN_TIMEOUT_MILLIS = 12_000L
-    const val SERVER_VERSION = "ticket-stream-2026-09-05-shared-panel-clamp-v353"
+    const val SERVER_VERSION = "ticket-stream-2026-09-05-single-touch-release-v354"
     private const val CONTROL_CODE_MARKER_RESULT_HIERARCHY = "__marker_control_code_result__"
     private const val FRAME_ENVELOPE_VERSION = "tsf3"
     private const val TICKET_SESSION_IDLE = "idle"
