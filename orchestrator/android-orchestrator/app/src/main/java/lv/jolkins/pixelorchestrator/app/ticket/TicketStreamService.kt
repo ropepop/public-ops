@@ -16079,7 +16079,7 @@ class TicketStreamService : Service() {
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
     private const val SERVICE_DESTROY_JOIN_TIMEOUT_MILLIS = 12_000L
-    const val SERVER_VERSION = "ticket-stream-2026-09-05-canonical-terminal-v351"
+    const val SERVER_VERSION = "ticket-stream-2026-09-05-three-second-freshness-v352"
     private const val CONTROL_CODE_MARKER_RESULT_HIERARCHY = "__marker_control_code_result__"
     private const val FRAME_ENVELOPE_VERSION = "tsf3"
     private const val TICKET_SESSION_IDLE = "idle"
@@ -16101,7 +16101,7 @@ class TicketStreamService : Service() {
     private const val TICKET_PIXEL_STATE_CONTROL_POPUP = "control_popup"
     private const val TICKET_PIXEL_STATE_GENERATED_RESULT = "generated_result"
     private const val TICKET_PIXEL_STATE_RETURNING_RAW = "returning_raw"
-    private const val ROOT_KEYFRAME_CACHE_MAX_AGE_MILLIS = 1_250L
+    private const val ROOT_KEYFRAME_CACHE_MAX_AGE_MILLIS = 3_000L
     private const val LIVE_FRAME_MAX_AGE_MILLIS = 2_000L
     private const val ACTIVE_STREAM_REUSE_TICKET_DETAIL_MAX_AGE_MILLIS = 5 * 60_000L
     private const val TICKET_FAST_PUBLIC_OPEN_ROOT_PROOF_TIMEOUT_MILLIS = 6_000L
@@ -16176,7 +16176,7 @@ class TicketStreamService : Service() {
     // caller still requires both explicit activated-detail semantics and fresh rooted H.264.
     private const val TICKET_SLIDER_ACTIVATED_PROOF_TIMEOUT_MILLIS = 16_000L
     private const val TICKET_ACTIVATED_ROOTED_FRAME_FALLBACK_TIMEOUT_MILLIS = 1_500L
-    private const val TICKET_ACTIVATED_ROOTED_FRAME_MAX_AGE_MILLIS = 1_250L
+    private const val TICKET_ACTIVATED_ROOTED_FRAME_MAX_AGE_MILLIS = 3_000L
     private const val TICKET_SLIDER_COMPLETION_PROGRESS = 5_000
     private const val TICKET_WAKE_RECOVERY_BUDGET_MILLIS = 60_000L
     private const val TICKET_WAKE_RECOVERY_MAX_ACTIONS = 4

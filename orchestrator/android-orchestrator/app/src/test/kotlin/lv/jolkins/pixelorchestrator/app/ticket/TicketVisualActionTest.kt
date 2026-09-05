@@ -854,10 +854,10 @@ class TicketVisualActionTest {
       captureStartUs = 100_000L
     )
 
-    assertTrue(ticketVisualObservationIsFreshForDispatch(observation, 1_350L, 1_250L))
-    assertFalse(ticketVisualObservationIsFreshForDispatch(observation, 1_351L, 1_250L))
-    assertFalse(ticketVisualObservationIsFreshForDispatch(observation, 99L, 1_250L))
-    assertFalse(ticketVisualObservationIsFreshForDispatch(observation.copy(atMillis = 0L), 100L, 1_250L))
+    assertTrue(ticketVisualObservationIsFreshForDispatch(observation, 3_100L, 3_000L))
+    assertFalse(ticketVisualObservationIsFreshForDispatch(observation, 3_101L, 3_000L))
+    assertFalse(ticketVisualObservationIsFreshForDispatch(observation, 99L, 3_000L))
+    assertFalse(ticketVisualObservationIsFreshForDispatch(observation.copy(atMillis = 0L), 100L, 3_000L))
   }
 
   @Test

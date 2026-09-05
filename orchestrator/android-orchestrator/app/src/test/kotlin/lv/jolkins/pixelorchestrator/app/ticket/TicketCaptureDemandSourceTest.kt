@@ -73,7 +73,7 @@ class TicketCaptureDemandSourceTest {
     assertTrue(service.contains(
       "private const val VIDEO_CLIENT_SLOW_CLOSE_MILLIS = ROOT_KEYFRAME_CACHE_MAX_AGE_MILLIS"
     ))
-    assertTrue(service.contains("private const val ROOT_KEYFRAME_CACHE_MAX_AGE_MILLIS = 1_250L"))
+    assertTrue(service.contains("private const val ROOT_KEYFRAME_CACHE_MAX_AGE_MILLIS = 3_000L"))
   }
 
   private fun body(text: String, startNeedle: String, endNeedle: String): String {
