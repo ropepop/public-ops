@@ -4,6 +4,8 @@ This is the deep Pixel stream and capture note. It is not the first Ticket docum
 
 ## Independent control observations (v367)
 
+In v368 the compact slider detector still proves the slider shape and detail context. The existing detailed sample then refines its unpadded orange track and attached dark thumb, excluding dark components that meet the bounded search edge. Browser placement and phone geometry use that sample-space rectangle; the change introduces no capture or image publication.
+
 The single capture owner classifies unencoded pixels and supplies the phone-control observer before a bounded newest-frame encoder handoff. It does not open a second capture loop or private startup sampling window. The observer publishes current session/context, normalized geometry, readiness/busy reason, observation sequence and source age directly to Spacetime. The module owns its bounded expiry. Encoder stalls and missing relay/HDR pictures do not prevent this observation or command receipt, progress and terminal publication.
 
 The command worker publishes retained progress and outcomes through an independent result publisher. Its acknowledgement ledger atomically tombstones settled IDs so late callbacks cannot revive execution. Network retry resends the recorded result only. Existing private dispatch journals and the full two-observation pre-input fence remain mandatory. Browser registration binds the current phone-context revision rather than an encoded frame.
