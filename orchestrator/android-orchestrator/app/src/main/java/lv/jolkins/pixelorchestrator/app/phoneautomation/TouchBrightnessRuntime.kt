@@ -93,7 +93,6 @@ internal interface TouchBrightnessDeviceController {
   suspend fun readBrightnessState(): ScreenBrightnessState?
   suspend fun setBrightnessPercent(percent: Int): PhoneAutomationActionResult
   suspend fun clampPanelSleepImmediately(): PhoneAutomationActionResult = setBrightnessPercent(0)
-  suspend fun convergePanelSleepAfterImmediateClamp(): PhoneAutomationActionResult = setBrightnessPercent(0)
   suspend fun clampPanelSleepForWake(): PhoneAutomationActionResult = setBrightnessPercent(0)
   suspend fun restoreBrightnessState(state: ScreenBrightnessState): PhoneAutomationActionResult
 }
@@ -323,132 +322,54 @@ internal class AndroidTouchBrightnessDeviceController(
     }.getOrNull()
   }
 
-  override suspend fun setBrightnessPercent(percent: Int): PhoneAutomationActionResult =
-    setBrightnessPercentVerified(percent, forceFrameworkConvergence = false)
-
-  override suspend fun convergePanelSleepAfterImmediateClamp(): PhoneAutomationActionResult =
-    setBrightnessPercentVerified(PANEL_SLEEP_TARGET_PERCENT, forceFrameworkConvergence = true)
-
-  private suspend fun setBrightnessPercentVerified(
-    percent: Int,
-    forceFrameworkConvergence: Boolean
-  ): PhoneAutomationActionResult {
+  override suspend fun setBrightnessPercent(percent: Int): PhoneAutomationActionResult {
     val targetPercent = percent.coerceIn(0, 100)
-    val panelOnly = targetPercent == PANEL_SLEEP_TARGET_PERCENT
-    val before = readBrightnessStateForVerification(panelOnly)
-    if (
-      targetPercent != PANEL_SLEEP_TARGET_PERCENT &&
-      before != null &&
-      before.matchesTargetLenient(targetPercent, panelOnly = panelOnly)
-    ) {
+    if (targetPercent == PANEL_SLEEP_TARGET_PERCENT) return clampPanelSleepImmediately()
+    val before = readBrightnessStateForVerification(panelOnly = false)
+    if (before != null && before.panelBacklightPower == 0 &&
+      before.matchesTargetLenient(targetPercent, panelOnly = false)) {
       return PhoneAutomationActionResult(true, "Brightness already at $targetPercent%")
     }
-    val panelAlreadySleeping = panelOnly && !forceFrameworkConvergence &&
-      before?.matchesTargetLenient(targetPercent, panelOnly = true) == true
-    val script = if (targetPercent == PANEL_SLEEP_TARGET_PERCENT && panelAlreadySleeping) {
-      ScreenBrightnessControl.buildSetPanelPercentScript(
-        percent = targetPercent,
-        holdMillis = PANEL_SLEEP_REASSERT_HOLD_MILLIS,
-        holdIntervalMillis = DIM_HOLD_INTERVAL_MILLIS
-      )
-    } else if (targetPercent == PANEL_SLEEP_TARGET_PERCENT) {
-      """
-        ${ScreenBrightnessControl.buildSetPanelPercentScript(
-          percent = targetPercent,
-          holdMillis = 0L,
-          holdIntervalMillis = DIM_HOLD_INTERVAL_MILLIS
-        )}
-        settings put system screen_brightness_mode 0
-        ${ScreenBrightnessControl.buildSetPanelPercentScript(
-          percent = targetPercent,
-          holdMillis = 0L,
-          holdIntervalMillis = DIM_HOLD_INTERVAL_MILLIS
-        )}
-        if ! cmd display set-brightness 0 --unit percentage >/dev/null 2>&1; then
-          settings put system screen_brightness 0
-        fi
-        settings put system screen_brightness 0
-        ${ScreenBrightnessControl.buildSetPanelPercentScript(
-          percent = targetPercent,
-          holdMillis = PANEL_SLEEP_HOLD_MILLIS,
-          holdIntervalMillis = DIM_HOLD_INTERVAL_MILLIS
-        )}
-      """.trimIndent()
-    } else {
-      ScreenBrightnessControl.buildSetPercentScript(
-        percent = targetPercent,
-        panelHoldMillis = VISIBLE_HOLD_MILLIS,
-        panelHoldIntervalMillis = DIM_HOLD_INTERVAL_MILLIS
-      )
-    }
     return runBrightnessCommandUntilVerified(
-      scriptFactory = { script },
-      panelOnly = panelOnly,
-      attempts = if (panelOnly) 1 else VISIBLE_RESTORE_ATTEMPTS,
+      scriptFactory = {
+        ScreenBrightnessControl.buildSetPercentScript(
+          percent = targetPercent,
+          panelHoldMillis = VISIBLE_HOLD_MILLIS,
+          panelHoldIntervalMillis = DIM_HOLD_INTERVAL_MILLIS
+        ) + "\n" + ScreenBrightnessControl.buildPanelBlankScript(blank = false)
+      },
+      panelOnly = false,
+      attempts = VISIBLE_RESTORE_ATTEMPTS,
       commandFailureDetail = "brightness command failed",
       verificationFailurePrefix = "Brightness verification failed",
       successDetail = "Brightness set to $targetPercent%",
-      matches = { it.matchesTargetLenient(targetPercent, panelOnly = panelOnly) }
+      matches = { it.panelBacklightPower == 0 && it.matchesTargetLenient(targetPercent, panelOnly = false) }
     )
   }
 
   override suspend fun clampPanelSleepImmediately(): PhoneAutomationActionResult {
     val result = rootExecutor.runScript(
       """
-        ${ScreenBrightnessControl.buildSetPanelPercentScript(percent = 0, holdMillis = 0L)}
-        [ -n "${'$'}panel_dir" ] || exit 1
-        [ "${'$'}(cat "${'$'}panel_dir/brightness" 2>/dev/null)" = 0 ] || exit 1
-        if [ -r "${'$'}panel_dir/actual_brightness" ]; then
-          [ "${'$'}(cat "${'$'}panel_dir/actual_brightness" 2>/dev/null)" = 0 ] || exit 1
-        fi
+        ${ScreenBrightnessControl.buildPanelBlankScript(blank = true)}
+        echo 0 > "${'$'}panel_dir/brightness" || exit 1
+        [ "${'$'}(cat "${'$'}panel_dir/brightness")" = 0 ] || exit 1
+        [ "${'$'}(cat "${'$'}panel_dir/bl_power")" = 4 ] || exit 1
       """.trimIndent(),
       timeout = 2.seconds
     )
     return PhoneAutomationActionResult(
       result.ok,
-      if (result.ok) "Raw panel zero confirmed" else "Immediate raw panel zero was not confirmed"
+      if (result.ok) "Panel blank and requested zero confirmed" else "Panel blank was not confirmed"
     )
   }
 
-  override suspend fun clampPanelSleepForWake(): PhoneAutomationActionResult {
-    val script = """
-      ${ScreenBrightnessControl.buildSetPanelPercentScript(
-        percent = PANEL_SLEEP_TARGET_PERCENT,
-        holdMillis = 0L,
-        holdIntervalMillis = DIM_HOLD_INTERVAL_MILLIS
-      )}
-      settings put system screen_brightness_mode 0
-      ${ScreenBrightnessControl.buildSetPanelPercentScript(
-        percent = PANEL_SLEEP_TARGET_PERCENT,
-        holdMillis = 0L,
-        holdIntervalMillis = DIM_HOLD_INTERVAL_MILLIS
-      )}
-      if ! cmd display set-brightness 0 --unit percentage >/dev/null 2>&1; then
-        settings put system screen_brightness 0
-      fi
-      settings put system screen_brightness 0
-      ${ScreenBrightnessControl.buildSetPanelPercentScript(
-        percent = PANEL_SLEEP_TARGET_PERCENT,
-        holdMillis = PANEL_SLEEP_REASSERT_HOLD_MILLIS,
-        holdIntervalMillis = DIM_HOLD_INTERVAL_MILLIS
-      )}
-    """.trimIndent()
-    return runBrightnessCommandUntilVerified(
-      scriptFactory = { script },
-      panelOnly = true,
-      attempts = 1,
-      commandFailureDetail = "panel sleep wake clamp failed",
-      verificationFailurePrefix = "Panel sleep wake clamp verification failed",
-      successDetail = "Panel sleep wake clamp applied",
-      matches = { it.matchesTargetLenient(PANEL_SLEEP_TARGET_PERCENT, panelOnly = true) }
-    )
-  }
+  override suspend fun clampPanelSleepForWake(): PhoneAutomationActionResult = clampPanelSleepImmediately()
 
   override suspend fun restoreBrightnessState(state: ScreenBrightnessState): PhoneAutomationActionResult {
     val panelOnly = false
     val restoreState = state.withRemotePanelFallback()
     val before = readBrightnessStateForVerification(panelOnly)
-    if (before != null && before.matchesRestoredStateLenient(restoreState, panelOnly = panelOnly)) {
+    if (before != null && before.panelBacklightPower == 0 && before.matchesRestoredStateLenient(restoreState, panelOnly = panelOnly)) {
       return PhoneAutomationActionResult(true, "Brightness already restored")
     }
     val fallbackPanelScript = if (restoreState.hasVisiblePanelBrightnessData()) {
@@ -469,6 +390,7 @@ internal class AndroidTouchBrightnessDeviceController(
             panelHoldIntervalMillis = DIM_HOLD_INTERVAL_MILLIS
           )}
           $fallbackPanelScript
+          ${ScreenBrightnessControl.buildPanelBlankScript(blank = false)}
         """.trimIndent()
       },
       panelOnly = panelOnly,
@@ -476,7 +398,7 @@ internal class AndroidTouchBrightnessDeviceController(
       commandFailureDetail = "brightness restore failed",
       verificationFailurePrefix = "Brightness restore verification failed",
       successDetail = "Brightness restored",
-      matches = { it.matchesRestoredStateLenient(restoreState, panelOnly = panelOnly) }
+      matches = { it.panelBacklightPower == 0 && it.matchesRestoredStateLenient(restoreState, panelOnly = panelOnly) }
     )
   }
 
@@ -560,7 +482,7 @@ internal class AndroidTouchBrightnessDeviceController(
       val result = rootExecutor.runScript(
         """
         for candidate in /sys/class/backlight/*; do
-          if [ -w "${'$'}candidate/brightness" ] && [ -r "${'$'}candidate/max_brightness" ]; then
+          if [ -w "${'$'}candidate/brightness" ] && [ -r "${'$'}candidate/max_brightness" ] && [ -w "${'$'}candidate/bl_power" ]; then
             printf 'ready\n'
             exit 0
           fi
@@ -698,8 +620,6 @@ internal class AndroidTouchBrightnessDeviceController(
   companion object {
     private const val BRIGHTNESS_SETTLE_DELAY_MILLIS = 250L
     private const val PANEL_SLEEP_TARGET_PERCENT = 0
-    private const val PANEL_SLEEP_HOLD_MILLIS = 1_500L
-    private const val PANEL_SLEEP_REASSERT_HOLD_MILLIS = 250L
     private const val DIM_HOLD_INTERVAL_MILLIS = 50L
     private const val VISIBLE_HOLD_MILLIS = 1_500L
     private const val VISIBLE_RESTORE_RETRY_DELAY_MILLIS = 250L
@@ -733,11 +653,6 @@ internal class TouchBrightnessRuntime(
     rootExecutor = rootExecutor
   ),
   private val overlayController: BlackoutOverlayController = BridgeBlackoutOverlayController(),
-  private val panelSleepShieldController: PanelSleepBrightnessShieldController =
-    AndroidPanelSleepBrightnessShieldController(
-      context = context.applicationContext,
-      rootExecutor = rootExecutor
-    ),
   private val powerController: TouchScreenPowerController = AndroidTouchScreenPowerController(
     context = context.applicationContext,
     rootExecutor = rootExecutor
@@ -778,7 +693,8 @@ internal class TouchBrightnessRuntime(
   }
 
   override fun stop(reason: String) {
-    sessionJob?.cancel()
+    val stoppingSession = sessionJob
+    stoppingSession?.cancel()
     sessionJob = null
     stopJob?.cancel()
 
@@ -787,6 +703,7 @@ internal class TouchBrightnessRuntime(
     val shouldRestoreBrightness = !snapshot.touchBrightnessEnabled
     val restoreState = snapshot.touchBrightnessRestoreState()
     val newStopJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+      stoppingSession?.join()
       if (!snapshot.touchBrightnessEnabled && !powerButtonPolicy.restore()) {
         settingsStore.updateTouchBrightnessState(
           TouchBrightnessRuntimeState.ERROR, "Could not restore normal side-button behavior"
@@ -797,20 +714,9 @@ internal class TouchBrightnessRuntime(
       powerController.releaseHold("runtime_stop:$reason")
       overlayController.hide()
 
-      if (!snapshot.touchBrightnessEnabled) {
-        val shieldHidden = panelSleepShieldController.hide()
-        if (!shieldHidden.success) {
-          settingsStore.updateTouchBrightnessState(
-            TouchBrightnessRuntimeState.ERROR,
-            "Brightness shield removal failed: ${shieldHidden.detail}"
-          )
-          onSnapshotChanged(settingsStore.load())
-          return@launch
-        }
-      }
-
-      if (shouldRestoreBrightness && restoreState != null) {
-        val restore = deviceController.restoreBrightnessState(restoreState)
+      if (shouldRestoreBrightness) {
+        val restore = if (restoreState != null) deviceController.restoreBrightnessState(restoreState)
+          else deviceController.setBrightnessPercent(SAFE_VISIBLE_FALLBACK_PERCENT)
         if (restore.success) {
           settingsStore.clearTouchBrightnessRestoreState()
         } else {
@@ -824,8 +730,6 @@ internal class TouchBrightnessRuntime(
           onSnapshotChanged(settingsStore.load())
           return@launch
         }
-      } else if (shouldRestoreBrightness) {
-        settingsStore.clearTouchBrightnessRestoreState()
       }
       if (!snapshot.touchBrightnessEnabled) {
         settingsStore.updateTouchBrightnessDebugDetail("")
@@ -896,7 +800,6 @@ internal class TouchBrightnessRuntime(
 
     var idleJob: Job? = null
     var panelSleepGuardJob: Job? = null
-    var panelSleepReassertBurstJob: Job? = null
     var nonTouchPanelReassertJob: Job? = null
     var lastPhysicalTouchAtUptimeMillis: Long? = null
     var panelSleepGuardFailureCount = 0
@@ -1022,36 +925,14 @@ internal class TouchBrightnessRuntime(
       panelSleepGuardJob = null
     }
 
-    suspend fun cancelPanelSleepReassertBurstJob() {
-      panelSleepReassertBurstJob?.cancelAndJoin()
-      panelSleepReassertBurstJob = null
-    }
-
     suspend fun cancelNonTouchPanelReassertJob() {
       nonTouchPanelReassertJob?.cancelAndJoin()
       nonTouchPanelReassertJob = null
     }
 
     suspend fun panelSleepBrightnessStillDark(): Boolean {
-      return deviceController.readBrightnessState()?.isPanelSleepBrightnessState() == true
-    }
-
-    suspend fun showPanelSleepShield(reason: String) {
-      val shown = panelSleepShieldController.show()
-      if (!shown.success) {
-        runCatching {
-          Log.w(TAG, "panel_sleep_shield_show_failed reason=$reason detail=${shown.detail}")
-        }
-      }
-    }
-
-    suspend fun hidePanelSleepShieldForVisible(reason: String) {
-      val hidden = panelSleepShieldController.hide()
-      if (!hidden.success) {
-        throw IllegalStateException(
-          "Could not remove panel-sleep brightness shield before $reason: ${hidden.detail}"
-        )
-      }
+      val state = deviceController.readBrightnessState() ?: return false
+      return state.panelBacklightPower == 4 && state.isPanelSleepBrightnessState()
     }
 
     fun ensurePanelSleepGuardJob() {
@@ -1076,7 +957,6 @@ internal class TouchBrightnessRuntime(
             return@launch
           }
           powerController.holdScreen("panel_sleep_guard")
-          showPanelSleepShield("panel_sleep_guard")
           if (panelSleepBrightnessStillDark()) {
             panelSleepGuardFailureCount = 0
             publishDebugState()
@@ -1110,7 +990,7 @@ internal class TouchBrightnessRuntime(
         InternalTouchBrightnessMode.BRIGHT_IDLE
       )
 
-    suspend fun reassertPanelSleepBrightness(reason: String, afterImmediateClamp: Boolean = false) {
+    suspend fun reassertPanelSleepBrightness(reason: String) {
       cancelIdleJob()
       powerController.holdScreen("panel_sleep_reassert:$reason")
       overlayPointerCount = 0
@@ -1118,12 +998,7 @@ internal class TouchBrightnessRuntime(
       if (!overlayHidden.success) {
         throw IllegalStateException(overlayHidden.detail)
       }
-      showPanelSleepShield(reason)
-      val brightness = if (afterImmediateClamp) {
-        deviceController.convergePanelSleepAfterImmediateClamp()
-      } else {
-        deviceController.setBrightnessPercent(PANEL_SLEEP_PERCENT)
-      }
+      val brightness = deviceController.setBrightnessPercent(PANEL_SLEEP_PERCENT)
       if (!brightness.success) {
         panelSleepGuardFailureCount += 1
         internalMode = InternalTouchBrightnessMode.PANEL_SLEEP
@@ -1143,47 +1018,6 @@ internal class TouchBrightnessRuntime(
       logTouchState(reason)
     }
 
-    suspend fun schedulePanelSleepReassertBurst(reason: String) {
-      if (!dimGuardEnabled) {
-        return
-      }
-      cancelPanelSleepReassertBurstJob()
-      panelSleepReassertBurstJob = launch {
-        var previousDelayMillis = 0L
-        for (delayMillis in NON_TOUCH_PANEL_REASSERT_DELAYS_MILLIS) {
-          delay(delayMillis - previousDelayMillis)
-          previousDelayMillis = delayMillis
-          if (
-            internalMode != InternalTouchBrightnessMode.PANEL_SLEEP ||
-            !interactive ||
-            activeTouchCount > 0 ||
-            overlayPointerCount > 0 || physicalVisibilityActive()
-          ) {
-            panelSleepReassertBurstJob = null
-            return@launch
-          }
-          showPanelSleepShield("${reason}_burst_${delayMillis}ms")
-          val brightness = deviceController.setBrightnessPercent(PANEL_SLEEP_PERCENT)
-          if (!brightness.success) {
-            panelSleepGuardFailureCount += 1
-            settingsStore.updateTouchBrightnessState(
-              TouchBrightnessRuntimeState.PANEL_SLEEP,
-              "Panel sleep burst retry failed after non-touch input${sourceSuffix()}: ${brightness.detail}"
-            )
-            publishDebugState()
-            if (panelSleepGuardFailureCount >= PANEL_DIM_GUARD_FAILURE_LIMIT) {
-              throw IllegalStateException("Could not reassert panel sleep brightness after non-touch input: ${brightness.detail}")
-            }
-            continue
-          }
-          panelSleepGuardFailureCount = 0
-          publishDebugState()
-          logTouchState("${reason}_burst_${delayMillis}ms")
-        }
-        panelSleepReassertBurstJob = null
-      }
-    }
-
     suspend fun scheduleNonTouchPanelReassert(
       reason: String,
       touchBeginCount: Long,
@@ -1198,8 +1032,7 @@ internal class TouchBrightnessRuntime(
           (!afterImmediateClamp &&
             (activeTouchCount > 0 || eventSource.currentTouchSnapshot()?.isRawTouchActive() == true))
         ) return@launch
-        reassertPanelSleepBrightness(reason, afterImmediateClamp = afterImmediateClamp)
-        schedulePanelSleepReassertBurst(reason)
+        reassertPanelSleepBrightness(reason)
       }
     }
 
@@ -1224,13 +1057,12 @@ internal class TouchBrightnessRuntime(
           return@launch
         }
         powerController.holdScreen("panel_sleep_timer_fired")
-          panelSleepGuardFailureCount = 0
+        panelSleepGuardFailureCount = 0
         val overlayHidden = overlayController.hide()
         if (!overlayHidden.success) {
           throw IllegalStateException(overlayHidden.detail)
         }
         overlayPointerCount = 0
-        showPanelSleepShield("panel_sleep_timer_fired")
         val brightness = deviceController.setBrightnessPercent(PANEL_SLEEP_PERCENT)
         if (!brightness.success) {
           throw IllegalStateException("Could not set panel sleep brightness: ${brightness.detail}")
@@ -1242,7 +1074,7 @@ internal class TouchBrightnessRuntime(
       }
     }
 
-    suspend fun clampImmediatelyThenConverge(reason: String) {
+    suspend fun enterPanelSleepImmediately(reason: String) {
       val immediate = deviceController.clampPanelSleepImmediately()
       if (!immediate.success) {
         logTouchState("${reason}_immediate_clamp_unproved")
@@ -1252,8 +1084,8 @@ internal class TouchBrightnessRuntime(
         internalMode = InternalTouchBrightnessMode.PANEL_SLEEP
         publishCurrentState()
       }
-      // The existing owned writer performs full framework convergence. A new touch can cancel
-      // and join it, so the hold/readback tail never blocks the input collector.
+      // Complete state bookkeeping in the owned writer. Physical restore joins it
+      // before unblanking, including when a side press ended a held contact.
       scheduleNonTouchPanelReassert(
         reason,
         PhoneAutomationServiceBridge.currentRootPhysicalTouchState().touchBeginCount,
@@ -1267,13 +1099,13 @@ internal class TouchBrightnessRuntime(
         if (!physicalVisibilityActive()) {
           // Await exact root-writer cleanup before zeroing; an old visible hold must not rebound.
           restore.cancelAndJoin()
-          clampImmediatelyThenConverge("visibility_revoked_during_restore")
+          enterPanelSleepImmediately("visibility_revoked_during_restore")
           return@coroutineScope false
         }
         val result = withTimeoutOrNull(20L) { restore.await() } ?: continue
         if (!physicalVisibilityActive()) {
           restore.join()
-          clampImmediatelyThenConverge("visibility_revoked_after_restore")
+          enterPanelSleepImmediately("visibility_revoked_after_restore")
           return@coroutineScope false
         }
         check(result.success) { "Could not set bright mode: ${result.detail}" }
@@ -1290,20 +1122,18 @@ internal class TouchBrightnessRuntime(
       cancelNonTouchPanelReassertJob()
       cancelIdleJob()
       cancelPanelSleepGuardJob()
-      cancelPanelSleepReassertBurstJob()
       powerController.holdScreen(reason)
       check(PhoneAutomationServiceBridge.awaitPhysicalVisibilityUnblocked()) {
         "Could not stop Ticket panel-dark writers before $reason"
       }
       if (!physicalVisibilityActive()) {
-        clampImmediatelyThenConverge("visibility_revoked_during_restore")
+        enterPanelSleepImmediately("visibility_revoked_during_restore")
         return
       }
       val overlayHidden = overlayController.hide()
       if (!overlayHidden.success) {
         throw IllegalStateException(overlayHidden.detail)
       }
-      hidePanelSleepShieldForVisible(reason)
       overlayPointerCount = 0
       if (!restoreVisibleWhileAllowed()) return
       internalMode = InternalTouchBrightnessMode.BRIGHT_IDLE
@@ -1316,16 +1146,14 @@ internal class TouchBrightnessRuntime(
       cancelNonTouchPanelReassertJob()
       cancelIdleJob()
       cancelPanelSleepGuardJob()
-      cancelPanelSleepReassertBurstJob()
       powerController.holdScreen("touch_active")
       check(PhoneAutomationServiceBridge.awaitPhysicalVisibilityUnblocked()) {
         "Could not stop Ticket panel-dark writers before physical touch"
       }
       if (!physicalVisibilityActive()) {
-        clampImmediatelyThenConverge("visibility_revoked_during_restore")
+        enterPanelSleepImmediately("visibility_revoked_during_restore")
         return
       }
-      hidePanelSleepShieldForVisible("physical touch")
       if (internalMode != InternalTouchBrightnessMode.BRIGHT_TOUCH_ACTIVE) {
         panelSleepGuardFailureCount = 0
         val overlayHidden = overlayController.hide()
@@ -1344,11 +1172,9 @@ internal class TouchBrightnessRuntime(
       cancelNonTouchPanelReassertJob()
       cancelIdleJob()
       cancelPanelSleepGuardJob()
-      cancelPanelSleepReassertBurstJob()
       powerController.releaseHold("screen_off")
       overlayPointerCount = 0
       overlayController.hide()
-      hidePanelSleepShieldForVisible("screen-off suspension")
       panelSleepGuardFailureCount = 0
       internalMode = InternalTouchBrightnessMode.SUSPENDED_SCREEN_OFF
       publishCurrentState()
@@ -1378,12 +1204,6 @@ internal class TouchBrightnessRuntime(
     val preparation = deviceController.prepare()
     if (!preparation.ready) {
       throw IllegalStateException(preparation.detail)
-    }
-    val shieldPreparation = panelSleepShieldController.prepare()
-    if (!shieldPreparation.success) {
-      runCatching {
-        Log.w(TAG, "panel_sleep_shield_prepare_failed detail=${shieldPreparation.detail}")
-      }
     }
     val capturedBrightnessState = captureRestoreStateIfNeeded()
     val startupBrightnessWasPanelSleep = capturedBrightnessState?.isPanelSleepBrightnessState() == true
@@ -1552,7 +1372,6 @@ internal class TouchBrightnessRuntime(
                 interactive = true
                 val reassertReason = "screen_off_non_touch_panel_sleep_reasserted"
                 reassertPanelSleepBrightness(reassertReason)
-                schedulePanelSleepReassertBurst(reassertReason)
               } else {
                 pendingNonTouchPanelWakeClamp = false
                 enterSuspendedScreenOff()
@@ -1596,7 +1415,6 @@ internal class TouchBrightnessRuntime(
               ) {
                 val reassertReason = "screen_on_non_touch_panel_sleep_reasserted"
                 reassertPanelSleepBrightness(reassertReason)
-                schedulePanelSleepReassertBurst(reassertReason)
               } else if (activeTouchCount > 0) {
                 enterBrightTouchActive()
               } else if (physicalVisibilityActive()) {
@@ -1691,7 +1509,6 @@ internal class TouchBrightnessRuntime(
             cancelNonTouchPanelReassertJob()
             cancelIdleJob()
             cancelPanelSleepGuardJob()
-            cancelPanelSleepReassertBurstJob()
             activeTouchCount = 0
             overlayPointerCount = 0
             currentTouchSnapshot = currentTouchSnapshot.copy(
@@ -1704,7 +1521,7 @@ internal class TouchBrightnessRuntime(
               check(wake.success) { "Could not keep Android awake for panel sleep: ${wake.detail}" }
               interactive = true
             }
-            clampImmediatelyThenConverge("physical_side_button_panel_sleep")
+            enterPanelSleepImmediately("physical_side_button_panel_sleep")
           }
 
           is TouchBrightnessEvent.OverlayAvailabilityChanged -> {
@@ -1738,8 +1555,7 @@ internal class TouchBrightnessRuntime(
         cancelNonTouchPanelReassertJob()
         cancelIdleJob()
         cancelPanelSleepGuardJob()
-        cancelPanelSleepReassertBurstJob()
-          powerController.releaseHold("session_finished")
+        powerController.releaseHold("session_finished")
         eventJob.cancelAndJoin()
       }
     }
@@ -1791,6 +1607,7 @@ internal class TouchBrightnessRuntime(
   }
 
   private fun ScreenBrightnessState.isPanelSleepBrightnessState(): Boolean {
+    if (panelBacklightPower == 4) return true
     val systemBrightness = value
     if (systemBrightness != null && systemBrightness <= 0) {
       return true
@@ -1810,7 +1627,6 @@ internal class TouchBrightnessRuntime(
     internal const val IDLE_PANEL_SLEEP_DELAY_MILLIS = 90_000L
     internal const val PANEL_DIM_GUARD_INTERVAL_MILLIS = 30_000L
     internal const val PANEL_DIM_GUARD_RETRY_INTERVAL_MILLIS = 500L
-    private val NON_TOUCH_PANEL_REASSERT_DELAYS_MILLIS = longArrayOf(100L, 250L, 500L, 1_000L, 1_500L)
     internal const val PANEL_DIM_GUARD_FAILURE_LIMIT = 5
     internal const val SESSION_RETRY_INITIAL_DELAY_MILLIS = 1_000L
     internal const val SESSION_RETRY_MAX_DELAY_MILLIS = 15_000L

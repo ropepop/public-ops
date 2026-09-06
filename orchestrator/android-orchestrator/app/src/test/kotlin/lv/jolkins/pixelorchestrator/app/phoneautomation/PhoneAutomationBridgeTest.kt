@@ -524,28 +524,6 @@ class PhoneAutomationBridgeTest {
     assertEquals(listOf(true), secondHost.syncedVisibility)
   }
 
-  @Test
-  fun panelSleepBrightnessShieldRequestSurvivesAccessibilityReconnect() = runTest {
-    PhoneAutomationServiceBridge.resetForTests()
-
-    assertFalse(PhoneAutomationServiceBridge.setPanelSleepBrightnessShieldVisible(true))
-    assertTrue(PhoneAutomationServiceBridge.isPanelSleepBrightnessShieldRequested())
-
-    val firstHost = FakeAccessibilityHost()
-    PhoneAutomationServiceBridge.bindAccessibilityService(firstHost)
-    assertEquals(listOf(true), firstHost.syncedPanelSleepBrightnessShieldVisibility)
-    assertTrue(PhoneAutomationServiceBridge.setPanelSleepBrightnessShieldVisible(true))
-    assertEquals(listOf(true), firstHost.requestedPanelSleepBrightnessShieldVisibility)
-
-    PhoneAutomationServiceBridge.unbindAccessibilityService(firstHost)
-
-    val secondHost = FakeAccessibilityHost()
-    PhoneAutomationServiceBridge.bindAccessibilityService(secondHost)
-    assertEquals(listOf(true), secondHost.syncedPanelSleepBrightnessShieldVisibility)
-    assertTrue(PhoneAutomationServiceBridge.setPanelSleepBrightnessShieldVisible(false))
-    assertFalse(PhoneAutomationServiceBridge.isPanelSleepBrightnessShieldRequested())
-    assertEquals(listOf(false), secondHost.requestedPanelSleepBrightnessShieldVisibility)
-  }
 
   @Test
   fun blackoutSuppressionHidesOverlayAndIgnoresShowRequests() = runTest {
@@ -923,7 +901,6 @@ class PhoneAutomationBridgeTest {
     assertTrue(recover.contains("clearFocusedViviControlCodeInputOnMainThread(VIVI_CONTROL_CODE_PACKAGE)"))
     assertTrue(recover.indexOf("clearFocusedViviControlCodeInputOnMainThread") < recover.indexOf("controller.setShowMode(previousMode)"))
     assertTrue(recover.contains("return false"))
-    assertTrue(unbind.indexOf("restoreViviControlCodeKeyboardModeOnMainThread(null)") < unbind.indexOf("syncPanelSleepBrightnessShieldVisibility(false)"))
   }
 
   @Test
@@ -937,8 +914,6 @@ class PhoneAutomationBridgeTest {
 
     assertTrue(fullStroke.contains("if (ticketSliderStroke != null)"))
     assertTrue(fullStroke.contains("TicketSliderGestureDispatchResult.REJECTED"))
-    assertTrue(fullStroke.contains("ticketSliderBrightnessShieldSuspended = true"))
-    assertTrue(fullStroke.contains("ticketSliderBrightnessShieldSuspended = false"))
     assertTrue(fullStroke.contains("focusedInputWindow(expectedPackageName)"))
     assertTrue(fullStroke.contains("ticketInputFenceGenerationsAreCurrent("))
     assertTrue(fullStroke.contains("focusedWindow.windowId != expectedWindowId"))
@@ -948,19 +923,6 @@ class PhoneAutomationBridgeTest {
     assertTrue(focusedWindow.contains("window.isFocused"))
     assertTrue(focusedWindow.contains("focused.singleOrNull()"))
     assertFalse(focusedWindow.contains("rootInActiveWindow"))
-    assertTrue(fullStroke.contains("PhoneAutomationServiceBridge.isPanelSleepBrightnessShieldRequested()"))
-    assertTrue(fullStroke.contains("hidePanelSleepBrightnessShield()"))
-    assertTrue(fullStroke.contains("showPanelSleepBrightnessShield()"))
-    assertTrue(fullStroke.indexOf("hidePanelSleepBrightnessShield()") < fullStroke.indexOf("dispatchTerminalTicketSliderStroke("))
-    assertTrue(fullStroke.indexOf("dispatchTerminalTicketSliderStroke(") < fullStroke.indexOf("showPanelSleepBrightnessShield()"))
-    assertTrue(fullStroke.indexOf("val result = try {") < fullStroke.indexOf("delay(TICKET_SLIDER_INPUT_WINDOW_SETTLE_MILLIS)"))
-    assertTrue(fullStroke.contains("TICKET_SLIDER_INPUT_WINDOW_SETTLE_MILLIS"))
-    assertTrue(source.contains("TICKET_SLIDER_INPUT_WINDOW_SETTLE_MILLIS = 120L"))
-    assertTrue(fullStroke.contains("if (!brightnessShieldRestored)"))
-    val shieldSetter = source.substringAfter("private fun setPanelSleepBrightnessShieldVisibleOnMainThread(")
-      .substringBefore("private fun showPanelSleepBrightnessShield()")
-    assertTrue(shieldSetter.contains("visible && ticketSliderBrightnessShieldSuspended"))
-    assertTrue(shieldSetter.contains("return true"))
     assertEquals(1, Regex("GestureDescription\\.StrokeDescription\\(").findAll(fullStroke).count())
     assertTrue(fullStroke.contains("durationMillis.coerceIn(700L, 1_100L)"))
     assertTrue(fullStroke.contains("lineTo(end.first.toFloat(), end.second.toFloat())"))
@@ -1056,8 +1018,6 @@ private data class RecordedTicketSliderFullStroke(
 private class FakeAccessibilityHost : PhoneAutomationAccessibilityHost {
   val syncedVisibility = mutableListOf<Boolean>()
   val requestedVisibility = mutableListOf<Boolean>()
-  val syncedPanelSleepBrightnessShieldVisibility = mutableListOf<Boolean>()
-  val requestedPanelSleepBrightnessShieldVisibility = mutableListOf<Boolean>()
   val selectorPresencePackages = mutableListOf<String>()
   var selectorPresence = false
   var visibleNodes: List<PhoneAutomationVisibleNode> = emptyList()
@@ -1090,16 +1050,6 @@ private class FakeAccessibilityHost : PhoneAutomationAccessibilityHost {
 
   override suspend fun setBlackoutOverlayVisible(visible: Boolean): Boolean {
     requestedVisibility += visible
-    return true
-  }
-
-  override fun syncPanelSleepBrightnessShieldVisibility(visible: Boolean): Boolean {
-    syncedPanelSleepBrightnessShieldVisibility += visible
-    return true
-  }
-
-  override suspend fun setPanelSleepBrightnessShieldVisible(visible: Boolean): Boolean {
-    requestedPanelSleepBrightnessShieldVisibility += visible
     return true
   }
 
