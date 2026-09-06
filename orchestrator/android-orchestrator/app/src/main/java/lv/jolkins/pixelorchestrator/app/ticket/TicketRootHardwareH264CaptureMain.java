@@ -263,6 +263,15 @@ public final class TicketRootHardwareH264CaptureMain {
               );
             }
           }
+          // Ticket recognition and codec work read the same immutable capture.
+          // Publish media promptly instead of waiting for CPU recognition. The
+          // code-generation probe retains its diagnostic-before-media ordering.
+          if (!controlCodeVisualProbeActive || visualProbeRequest.ticketAction) {
+            source.retain();
+            handedToEncoder = true;
+            pendingFrames.offer(new PendingCapture(source, sourceCrop, captureAttemptId,
+              captureStartUs, captureCompleteUs, explicitSyncFrame));
+          }
           if (controlCodeVisualProbeActive) {
             long classificationStarted = SystemClock.elapsedRealtime();
             VisualProbeClassification visual = classifyControlCodeVisualState(
@@ -351,12 +360,16 @@ public final class TicketRootHardwareH264CaptureMain {
               " capture_start_us=" + captureStartUs + " result=" + current.state +
               " " + current.extraDiagnostic);
           }
-          handedToEncoder = true;
-          pendingFrames.offer(new PendingCapture(source, sourceCrop, captureAttemptId,
-            captureStartUs, captureCompleteUs, explicitSyncFrame));
+          if (!handedToEncoder) {
+            source.retain();
+            handedToEncoder = true;
+            pendingFrames.offer(new PendingCapture(source, sourceCrop, captureAttemptId,
+              captureStartUs, captureCompleteUs, explicitSyncFrame));
+          }
         } finally {
-          // An offered picture belongs to the encoder or the replaceable pending slot.
-          if (!handedToEncoder) source.close();
+          // Release the recognition reader; the encoder retains its independent
+          // reference until drain, replacement, shutdown, or codec failure cleanup.
+          source.close();
         }
         // Primer posts are internal encoder work for one captured source picture. Keep --frames
         // probe semantics and the public frame count tied to captured pictures, not primer posts.
@@ -503,7 +516,7 @@ public final class TicketRootHardwareH264CaptureMain {
       );
 
         PendingCapture packet;
-        while ((packet = pendingFrames.takeAfter(output::awaitNextPicture)) != null) {
+        while ((packet = pendingFrames.take()) != null) {
           boolean inputResolved = false;
           try {
             if (restartRequested.getAndSet(false)) throw new IllegalStateException("encoder_restart_requested");
@@ -1629,6 +1642,7 @@ public final class TicketRootHardwareH264CaptureMain {
     private final Bitmap bitmap;
     private final Object result;
     private final HardwareBuffer hardwareBuffer;
+    private final TicketSharedFrameLifetime lifetime = new TicketSharedFrameLifetime(this::releaseResources);
 
     CapturedFrame(Bitmap bitmap, Object result, HardwareBuffer hardwareBuffer) {
       this.bitmap = bitmap;
@@ -1636,8 +1650,11 @@ public final class TicketRootHardwareH264CaptureMain {
       this.hardwareBuffer = hardwareBuffer;
     }
 
-    @Override
-    public void close() {
+    void retain() { lifetime.retain(); }
+
+    @Override public void close() { lifetime.close(); }
+
+    private void releaseResources() {
       if (bitmap != null) {
         bitmap.recycle();
       }

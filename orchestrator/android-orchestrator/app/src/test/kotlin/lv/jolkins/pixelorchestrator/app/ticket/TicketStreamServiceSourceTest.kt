@@ -2732,7 +2732,7 @@ class TicketStreamServiceSourceTest {
 
   @Test
   fun rootEncoderKeepsHardwareCaptureAliveUntilInputIsDrained() {
-    val loop = body(h264Main, "while ((packet = pendingFrames.takeAfter(output::awaitNextPicture)) != null)", "encoder.signalEndOfInputStream()")
+    val loop = body(h264Main, "while ((packet = pendingFrames.take()) != null)", "encoder.signalEndOfInputStream()")
     val draw = loop.indexOf("drawBitmap(inputSurface")
     val drain = loop.indexOf("TicketEncoderDrainProgress drainProgress")
     val close = loop.indexOf("packet.close()")
@@ -2746,7 +2746,9 @@ class TicketStreamServiceSourceTest {
   fun ordinaryCaptureOwnsObservationAndNoPrivateStartupCaptureRemains() {
     val loop = body(h264Main, "while (frames <= 0 || sent < frames)", "private static final class PendingCapture")
     assertEquals(1, Regex("capture.capture\\(\\)").findAll(loop).count())
-    assertTrue(loop.indexOf("classifyControlCodeVisualState(") < loop.indexOf("pendingFrames.offer("))
+    assertTrue(loop.indexOf("pendingFrames.offer(") < loop.indexOf("classifyControlCodeVisualState("))
+    assertTrue(loop.contains("!controlCodeVisualProbeActive || visualProbeRequest.ticketAction"))
+    assertTrue(loop.contains("source.retain()"))
     assertFalse(loop.contains("drainEncoder"))
     assertFalse(loop.contains("drawBitmap(inputSurface"))
     assertFalse(h264Main.contains("privatePreparationCapture"))

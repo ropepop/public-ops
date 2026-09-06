@@ -70,33 +70,33 @@ class TicketNewestFrameHandoffTest {
     assertEquals(0, last.closed)
     last.close()
   }
-  @Test fun pacingWaitLeavesPendingPictureReplaceableUntilTheSendSlot() {
-    val handoff = TicketNewestFrameHandoff<Picture>()
-    val old = Picture()
-    val newest = Picture()
-    handoff.offer(old)
-    val waiting = CountDownLatch(1)
-    val permit = CountDownLatch(1)
-    val worker = Executors.newSingleThreadExecutor()
-    try {
-      val chosen = worker.submit<Picture> {
-        handoff.takeAfter {
-          waiting.countDown()
-          check(permit.await(2, TimeUnit.SECONDS))
+  @Test fun recognitionAndEncoderReleaseTheirSharedCaptureInEitherOrder() {
+    repeat(2) { firstReader ->
+      var releases = 0
+      val lifetime = TicketSharedFrameLifetime { releases++ }
+      lifetime.retain()
+      val worker = Executors.newSingleThreadExecutor()
+      val firstDone = CountDownLatch(1)
+      val finish = CountDownLatch(1)
+      try {
+        val work = worker.submit {
+          if (firstReader == 0) lifetime.close()
+          firstDone.countDown()
+          check(finish.await(2, TimeUnit.SECONDS))
+          if (firstReader == 1) lifetime.close()
         }
+        assertTrue(firstDone.await(2, TimeUnit.SECONDS))
+        assertEquals(0, releases)
+        lifetime.close()
+        assertEquals(if (firstReader == 0) 1 else 0, releases)
+        finish.countDown()
+        work.get(2, TimeUnit.SECONDS)
+        assertEquals(1, releases)
+        assertThrows(IllegalStateException::class.java) { lifetime.retain() }
+      } finally {
+        finish.countDown()
+        worker.shutdownNow()
       }
-      assertTrue(waiting.await(2, TimeUnit.SECONDS))
-      handoff.offer(newest)
-      assertEquals(1, old.closed)
-      permit.countDown()
-      assertSame(newest, chosen.get(2, TimeUnit.SECONDS))
-      assertEquals(0, newest.closed)
-      newest.close()
-    } finally {
-      permit.countDown()
-      worker.shutdownNow()
-      handoff.close()
     }
   }
-
 }
