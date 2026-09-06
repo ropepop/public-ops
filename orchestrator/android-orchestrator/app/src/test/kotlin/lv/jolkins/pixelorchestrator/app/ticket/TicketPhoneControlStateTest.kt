@@ -147,4 +147,27 @@ class TicketPhoneControlStateTest {
     runCurrent()
     assertTrue(backing.published.last().first.sequence > 2L)
   }
+  @Test fun slowClockRenewalDoesNotInterruptFreshObservationPublication() = runTest {
+    val state = TicketPhoneControlState("pc-test")
+    val backing = Transport()
+    var renewals = 0
+    val transport = object : TicketPhoneControlTransport by backing {
+      override suspend fun beginControlSession(sessionId: String, expectedPrevious: String) {
+        if (++renewals > 1) delay(6_000)
+        backing.beginControlSession(sessionId, expectedPrevious)
+      }
+    }
+    val publisher = TicketPhoneControlPublisher(state, { testScheduler.currentTime })
+    backgroundScope.launch { publisher.run(transport) }
+    runCurrent()
+    repeat(23) {
+      advanceTimeBy(1_000)
+      state.observe(observation(testScheduler.currentTime), false)
+      runCurrent()
+    }
+    assertEquals(23, backing.published.size)
+    assertTrue(backing.published.all { it.third })
+    assertTrue(renewals >= 2)
+  }
+
 }

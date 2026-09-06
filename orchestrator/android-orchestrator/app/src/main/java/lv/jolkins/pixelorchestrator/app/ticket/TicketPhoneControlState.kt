@@ -2,8 +2,12 @@ package lv.jolkins.pixelorchestrator.app.ticket
 
 import java.time.Instant
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
 
@@ -119,57 +123,75 @@ internal class TicketPhoneControlPublisher(
 ) {
   private var expectedPrevious: String? = null
   private var established = false
-  private var fenced = false
+  @Volatile private var fenced = false
 
-  suspend fun run(transport: TicketPhoneControlTransport) {
-    var clock: TicketPhoneControlClock? = null
-    // StateFlow conflates pending observations. Finish one bounded RPC, then send
-    // the newest state; cancelling each RPC at capture cadence could starve a
-    // connection whose round trip exceeds one capture interval.
-    state.updates.collect { observation ->
+  suspend fun run(transport: TicketPhoneControlTransport): Unit = coroutineScope {
+    val clock = AtomicReference<TicketPhoneControlClock?>(null)
+    // Clock renewal has its own lane: three network round trips must not stop
+    // fresh observations from replacing the last published state.
+    val renewal = launch(start = CoroutineStart.UNDISPATCHED) {
       while (!fenced) {
         try {
-          val now = nowMillis()
-          if (clock == null || now - clock!!.receivedMonotonicMillis !in 0 until CLOCK_ANCHOR_MAX_AGE_MILLIS) {
-            val current = transport.readControlSession()
-            if (established && current?.sessionId != state.sessionId) {
-              fenced = true
-              state.invalidate("phone_session_replaced")
-              return@collect
-            }
-            if (expectedPrevious == null) expectedPrevious = current?.sessionId.orEmpty()
-            transport.beginControlSession(state.sessionId, expectedPrevious.orEmpty())
-            val anchored = transport.readControlSession()
-            val received = nowMillis()
-            if (anchored?.sessionId != state.sessionId) {
-              fenced = true
-              state.invalidate("phone_session_replaced")
-              return@collect
-            }
-            established = true
-            clock = TicketPhoneControlClock(Instant.parse(anchored.clockAt).toEpochMilli(), received)
+          val current = transport.readControlSession()
+          if (established && current?.sessionId != state.sessionId) {
+            fenced = true
+            state.invalidate("phone_session_replaced")
+            break
           }
-          if (observation.sequence == 0L) return@collect
-          val source = observation.observation
-          val observedAt = source?.let { clock!!.observedAt(it.captureStartUs, nowMillis()) }.orEmpty()
-          val sourceAge = source?.let { nowMillis() - it.captureStartUs / 1_000L }
-          val ready = !observation.busy && source != null && source.currentAnchor.isNotBlank() &&
-            source.state in setOf(TicketVisualPhoneState.UNACTIVATED_DETAIL, TicketVisualPhoneState.ACTIVATED_DETAIL) &&
-            sourceAge != null && sourceAge in 0 until TICKET_CONTROL_OBSERVATION_TTL_MILLIS && observedAt.isNotEmpty() &&
-            (source.state != TicketVisualPhoneState.UNACTIVATED_DETAIL || ticketPhoneControlBounds(source.sliderBounds) != null)
-          transport.publishControlObservation(state.sessionId, observation, observedAt, ready)
-          return@collect
+          if (expectedPrevious == null) expectedPrevious = current?.sessionId.orEmpty()
+          transport.beginControlSession(state.sessionId, expectedPrevious.orEmpty())
+          val anchored = transport.readControlSession()
+          val received = nowMillis()
+          if (anchored?.sessionId != state.sessionId) {
+            fenced = true
+            state.invalidate("phone_session_replaced")
+            break
+          }
+          established = true
+          clock.set(TicketPhoneControlClock(Instant.parse(anchored.clockAt).toEpochMilli(), received))
+          delay(CLOCK_ANCHOR_MAX_AGE_MILLIS / 2)
         } catch (cancelled: CancellationException) {
           throw cancelled
         } catch (_: Exception) {
-          // Renew only the clock on reconnect, never an old observation. New input
-          // immediately replaces this bounded retry, and expiry revokes readiness.
-          clock = null
           onFailure()
-          if (state.updates.value.sequence != observation.sequence) return@collect
           delay(500L)
         }
       }
+    }
+    try {
+      state.updates.collect { pending ->
+        var observation = pending
+        while (!fenced) {
+          try {
+            val anchor = clock.get()
+            if (anchor == null) {
+              delay(50L)
+              observation = state.updates.value
+              continue
+            }
+            if (observation.sequence == 0L) return@collect
+            val source = observation.observation
+            val observedAt = source?.let { anchor.observedAt(it.captureStartUs, nowMillis()) }.orEmpty()
+            val sourceAge = source?.let { nowMillis() - it.captureStartUs / 1_000L }
+            val ready = !observation.busy && source != null && source.currentAnchor.isNotBlank() &&
+              source.state in setOf(TicketVisualPhoneState.UNACTIVATED_DETAIL, TicketVisualPhoneState.ACTIVATED_DETAIL) &&
+              sourceAge != null && sourceAge in 0 until TICKET_CONTROL_OBSERVATION_TTL_MILLIS && observedAt.isNotEmpty() &&
+              (source.state != TicketVisualPhoneState.UNACTIVATED_DETAIL || ticketPhoneControlBounds(source.sliderBounds) != null)
+            transport.publishControlObservation(state.sessionId, observation, observedAt, ready)
+            return@collect
+          } catch (cancelled: CancellationException) {
+            throw cancelled
+          } catch (_: Exception) {
+            // A publication failure does not invalidate a still-current clock.
+            // Retry only recorded state delivery, always selecting the newest input.
+            onFailure()
+            if (state.updates.value.sequence != observation.sequence) return@collect
+            delay(500L)
+          }
+        }
+      }
+    } finally {
+      renewal.cancel()
     }
   }
 }
