@@ -52,11 +52,12 @@ class TicketCaptureCadenceSourceTest {
 
   @Test
   fun immediateRefreshIsCoalescedAndThereIsNoRuntimeCadenceCommand() {
-    assertTrue(scheduler.contains("immediateCaptureBlockedUntilMillis"))
+    assertFalse(scheduler.contains("immediateCapturePending"))
     assertTrue(scheduler.contains("nextDeadlineMillis = nowMillis + intervalMillis()"))
     assertTrue(scheduler.contains("FIXED_FPS = 1"))
     assertTrue(engine.contains("fun requestImmediateRefresh(reason: String): Boolean"))
-    assertTrue(helper.contains("requestImmediateSyncFrame(syncFrameRequested, cadenceScheduler, frameWaitLock)"))
+    assertTrue(helper.contains("requestNextSyncFrame(syncFrameRequested, frameWaitLock)"))
+    assertTrue(helper.contains("cadenceScheduler.restartPeriodFrom((captureStartUs + 999L) / 1_000L)"))
     assertFalse(scheduler.contains("isLegacyCommandFps"))
     assertFalse(helper.contains("cmd.startsWith(\"cadence:\")"))
     assertFalse(engine.contains("requestCadence"))

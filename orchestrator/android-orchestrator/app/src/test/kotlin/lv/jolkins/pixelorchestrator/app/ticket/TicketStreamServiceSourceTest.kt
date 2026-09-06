@@ -2252,7 +2252,7 @@ class TicketStreamServiceSourceTest {
     assertFalse(keyframe.contains("ticketSpacetimeBackgroundStreamAlreadyHealthy()"))
     assertFalse(keyframe.contains("stream_already_healthy"))
     assertTrue(h264Engine.contains("pendingKeyFrameRequest.offer(reason)"))
-    assertTrue(h264Main.contains("requestImmediateSyncFrame(syncFrameRequested, cadenceScheduler, frameWaitLock)"))
+    assertTrue(h264Main.contains("requestNextSyncFrame(syncFrameRequested, frameWaitLock)"))
   }
 
   @Test

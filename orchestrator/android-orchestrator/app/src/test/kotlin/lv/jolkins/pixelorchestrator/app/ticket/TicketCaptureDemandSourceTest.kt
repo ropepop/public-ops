@@ -48,12 +48,12 @@ class TicketCaptureDemandSourceTest {
     assertTrue(helper.contains("cadenceScheduler.notePictureEmitted(SystemClock.elapsedRealtime());"))
     val syncRequest = body(
       helper,
-      "private static void requestImmediateSyncFrame",
+      "private static void requestNextSyncFrame",
       "private static StartupPrimerRun runStartupPrimer"
     )
-    assertTrue(syncRequest.contains("cadenceScheduler.requestImmediateCapture"))
+    assertTrue(syncRequest.contains("syncFrameRequested.set(true)"))
     assertTrue(syncRequest.contains("frameWaitLock.notifyAll();"))
-    assertFalse(syncRequest.contains("if (cadenceScheduler.requestImmediateCapture"))
+    assertFalse(syncRequest.contains("cadenceScheduler"))
   }
 
   @Test

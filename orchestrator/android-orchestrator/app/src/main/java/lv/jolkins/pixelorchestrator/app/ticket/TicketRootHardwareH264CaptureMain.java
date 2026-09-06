@@ -259,6 +259,8 @@ public final class TicketRootHardwareH264CaptureMain {
         }
         long captureAttemptId = captureAttemptSequence.incrementAndGet();
         long captureStartUs = monotonicTimeUs();
+        // Anchor the minimum interval to the actual capture boundary, including sync-call cost.
+        cadenceScheduler.restartPeriodFrom((captureStartUs + 999L) / 1_000L);
         long captureStarted = captureStartUs / 1_000L;
         CapturedFrame source = capture.capture();
         long captureCompleteUs = monotonicTimeUs();
@@ -484,7 +486,7 @@ public final class TicketRootHardwareH264CaptureMain {
           TicketEncoderDrainProgress drainProgress = encoderRun.drainProgress;
           boolean steadyEncoderDrain = sent >= 3;
           boolean scheduledPeriodicDrain =
-            !cadenceDecision.immediate && !explicitSyncFrame;
+            !explicitSyncFrame;
           if (
             outputLiveness.noteDrain(
               steadyEncoderDrain,
@@ -494,7 +496,7 @@ public final class TicketRootHardwareH264CaptureMain {
               SystemClock.elapsedRealtime()
             )
           ) {
-            requestImmediateSyncFrame(syncFrameRequested, cadenceScheduler, frameWaitLock);
+            requestNextSyncFrame(syncFrameRequested, frameWaitLock);
             System.err.println(
               "ENCODER_LIVENESS state=sync_requested fps_target=" +
                 TicketCaptureCadenceScheduler.FIXED_FPS +
@@ -590,7 +592,7 @@ public final class TicketRootHardwareH264CaptureMain {
               activationLatch.countDown();
             }
           } else if (cmd.equals("keyframe")) {
-            requestImmediateSyncFrame(syncFrameRequested, cadenceScheduler, frameWaitLock);
+            requestNextSyncFrame(syncFrameRequested, frameWaitLock);
           } else if (cmd.startsWith("capture_demand:")) {
             long validUntilMillis = parseLong(
               cmd.substring("capture_demand:".length()),
@@ -637,7 +639,7 @@ public final class TicketRootHardwareH264CaptureMain {
               ticketCurrentOnly,
               SystemClock.elapsedRealtime() + CONTROL_CODE_VISUAL_PROBE_MILLIS
             ));
-            requestImmediateSyncFrame(syncFrameRequested, cadenceScheduler, frameWaitLock);
+            requestNextSyncFrame(syncFrameRequested, frameWaitLock);
           }
         }
       } catch (Throwable ignored) {
@@ -686,17 +688,14 @@ public final class TicketRootHardwareH264CaptureMain {
     }
   }
 
-  private static void requestImmediateSyncFrame(
+  private static void requestNextSyncFrame(
     AtomicBoolean syncFrameRequested,
-    TicketCaptureCadenceScheduler cadenceScheduler,
     Object frameWaitLock
   ) {
     synchronized (frameWaitLock) {
       syncFrameRequested.set(true);
-      cadenceScheduler.requestImmediateCapture(SystemClock.elapsedRealtime());
-      // A request inside the post-frame one-second block is intentionally not immediate, but a
-      // demand-gated helper may be parked indefinitely. Wake it so the proof runs at the existing
-      // cadence boundary instead of waiting for ordinary viewer credit.
+      // Wake a parked helper for the next legal cadence boundary. A proof request bypasses
+      // viewer demand only; it never moves the one-second deadline forward.
       frameWaitLock.notifyAll();
     }
   }
