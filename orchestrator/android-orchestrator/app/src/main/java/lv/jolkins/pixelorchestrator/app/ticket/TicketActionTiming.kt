@@ -27,11 +27,6 @@ internal class TicketActionTiming(
 
   private val phases = linkedMapOf<Phase, Long>()
   private val work = linkedMapOf<Work, Long>()
-  private var privateCaptures: Long? = null
-
-  @Synchronized fun recordPrivateCaptures(count: Long) {
-    privateCaptures = count.coerceAtLeast(0L)
-  }
 
   @Synchronized fun mark(phase: Phase) {
     phases.putIfAbsent(phase, (nowMillis() - startedAtMillis).coerceAtLeast(0L))
@@ -41,9 +36,12 @@ internal class TicketActionTiming(
     if (durationMillis != null) work.putIfAbsent(kind, durationMillis.coerceAtLeast(0L))
   }
 
+  @Synchronized fun addWork(kind: Work, durationMillis: Long) {
+    work[kind] = (work[kind] ?: 0L) + durationMillis.coerceAtLeast(0L)
+  }
+
   @Synchronized fun detail(): String = (
     phases.map { (phase, elapsed) -> "${phase.field}=$elapsed" } +
-      work.map { (kind, duration) -> "${kind.field}=$duration" } +
-      listOfNotNull(privateCaptures?.let { "private_captures=$it" })
+      work.map { (kind, duration) -> "${kind.field}=$duration" }
     ).joinToString(" ")
 }
