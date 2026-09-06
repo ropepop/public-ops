@@ -44,6 +44,8 @@ Unexpected Android screen-off while panel sleep is active still follows the exis
 
 ## 4. Ticket Guard Alignment
 
+Ticket dark acquisition performs its two separate identity/readback confirmations inside one bounded root verification call, with 25 ms between observations. Only a complete pair reports acquisition success; no previous or partially successful pair carries forward. The app still independently proves launcher success, monitors physical-touch/visibility changes during verification, and checks the current authority before any input.
+
 When touch brightness is enabled, the ticket brightness guard is parked. After exact helper/owner validation, darkness is proved by `bl_power=4`, or by the existing strict requested/actual zero checks when the gate is not blank. Positive requested brightness under the verified blank gate is not a loss of physical darkness. Missing or invalid gate state cannot substitute for strict raw-zero proof. Existing health fields named `lastZeroConfirmationAgoMillis` retain their key and now age the verified darkness proof; internal finalization uses `freshDarkProven`.
 
 - The Ticket brightness guard must not compete with touch brightness by writing or restoring panel brightness or owning a display-bright wake hold. Ticket automation uses only the shared panel-dark lease described below.

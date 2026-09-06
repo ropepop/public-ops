@@ -348,7 +348,7 @@ class TicketPanelDarkCommandRunnerTest {
       helperPresent -> {
         verificationEntered.complete(Unit)
         if (pauseVerification) awaitCancellation()
-        result(0, "helper_ready=1\npanel_dark=1\n")
+        result(0, "helper_ready=1\npanel_dark=1\npanel_confirmations=2\n")
       }
       else -> result(0, "helper_ready=0\npanel_dark=1\n")
     }

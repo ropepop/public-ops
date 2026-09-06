@@ -3119,6 +3119,8 @@ class TicketStreamService : Service() {
         try {
           leaseAcquired = panelLease.acquire()
           ticketActionTiming?.mark(TicketActionTiming.Phase.PANEL_READY)
+          ticketActionTiming?.recordWork(TicketActionTiming.Work.HELPER_LAUNCH, panelLease.snapshot().launchDurationMillis)
+          ticketActionTiming?.recordWork(TicketActionTiming.Work.PANEL_VERIFICATION, panelLease.snapshot().acquisitionVerificationMillis)
           provisional = if (!leaseAcquired) {
             ticketVisualActionTerminal(
               request,
@@ -16035,7 +16037,7 @@ class TicketStreamService : Service() {
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
     private const val SERVICE_DESTROY_JOIN_TIMEOUT_MILLIS = 12_000L
-    const val SERVER_VERSION = "ticket-stream-2026-09-06-action-preparation-overlap-v359"
+    const val SERVER_VERSION = "ticket-stream-2026-09-06-batched-panel-verification-v360"
     private const val CONTROL_CODE_MARKER_RESULT_HIERARCHY = "__marker_control_code_result__"
     private const val FRAME_ENVELOPE_VERSION = "tsf3"
     private const val TICKET_SESSION_IDLE = "idle"

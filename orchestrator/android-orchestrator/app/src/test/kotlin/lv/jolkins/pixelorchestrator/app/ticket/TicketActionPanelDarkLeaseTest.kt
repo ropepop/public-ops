@@ -89,10 +89,10 @@ class TicketActionPanelDarkLeaseTest {
   }
 
   @Test
-  fun completedTouchInsideSecondAcquisitionProofCannotAuthorizeLease() = runTest {
+  fun completedTouchInsideBatchedAcquisitionProofCannotAuthorizeLease() = runTest {
     var touch = readyNoTouch(1_000L)
     val verifier = ZeroRootExecutor { call ->
-      if (call == 2) touch = touch.copy(active = false, touchBeginCount = 1L)
+      if (call == 1) touch = touch.copy(active = false, touchBeginCount = 1L)
     }
     val lease = TicketActionPanelDarkLease(
       actionId = "acquire-proof-touch", scope = backgroundScope,
@@ -111,7 +111,7 @@ class TicketActionPanelDarkLeaseTest {
     var touch = readyNoTouch(1_000L)
     var now = 1_000L
     val verifier = ZeroRootExecutor { call ->
-      if (call == 3) touch = touch.copy(active = false, touchBeginCount = 1L)
+      if (call == 2) touch = touch.copy(active = false, touchBeginCount = 1L)
     }
     val lease = TicketActionPanelDarkLease(
       actionId = "refresh-proof-touch", scope = backgroundScope,
@@ -275,8 +275,8 @@ class TicketActionPanelDarkLeaseTest {
     val helper = SuccessfulLaunchRootExecutor()
     val verifier = SequencedVerifyRootExecutor(listOf(
       "helper_ready=0\npanel_dark=1\n",
-      "helper_ready=1\npanel_dark=1\n",
-      "helper_ready=1\npanel_dark=1\n"
+      "helper_ready=1\npanel_dark=1\npanel_confirmations=2\n",
+      "helper_ready=1\npanel_dark=1\npanel_confirmations=2\n"
     ))
     val lease = TicketActionPanelDarkLease(
       actionId = "action-readiness",
@@ -297,7 +297,7 @@ class TicketActionPanelDarkLeaseTest {
     )
 
     assertTrue(lease.acquire())
-    assertEquals(3, verifier.calls)
+    assertEquals(2, verifier.calls)
     assertTrue(helper.started.isCompleted)
     assertTrue(lease.snapshot().active)
 
@@ -481,6 +481,37 @@ class TicketActionPanelDarkLeaseTest {
       val parserOutput = parser.inputStream.bufferedReader().use { it.readText() }
       assertEquals("$label syntax: $parserOutput", 0, parser.waitFor())
     }
+  }
+
+  @Test
+  fun batchedAcquisitionNeedsTwoSuccessfulDistinctReadbacks() {
+    val single = TicketActionPanelDarkLease.panelDarkVerifyScript("batch-test")
+    val batch = TicketActionPanelDarkLease.panelDarkVerifyScript("batch-test", 2)
+    assertTrue(batch.contains(single))
+    fun run(observation: String): Pair<Int, String> {
+      val process = ProcessBuilder("sh", "-c", batch.replace(single, observation))
+        .redirectErrorStream(true).start()
+      val output = process.inputStream.bufferedReader().use { it.readText() }
+      return process.waitFor() to output
+    }
+    val good = run("echo helper_ready=1; echo panel_dark=1; exit 0")
+    assertEquals(0, good.first)
+    assertTrue(good.second.contains("panel_confirmations=2"))
+    val secondReadFails = run("""
+      echo helper_ready=1
+      if [ "${'$'}confirmations" -eq 0 ]; then echo panel_dark=1; exit 0; fi
+      echo panel_dark=0
+      exit 1
+    """.trimIndent())
+    assertEquals(1, secondReadFails.first)
+    assertTrue(secondReadFails.second.contains("panel_dark=0"))
+    assertFalse(secondReadFails.second.contains("panel_confirmations="))
+    val changedIdentity = run("""
+      if [ "${'$'}confirmations" -gt 0 ]; then echo helper_ready=0; exit 74; fi
+      echo helper_ready=1; echo panel_dark=1; exit 0
+    """.trimIndent())
+    assertEquals(74, changedIdentity.first)
+    assertFalse(changedIdentity.second.contains("panel_confirmations="))
   }
 
   @Test
@@ -1093,7 +1124,6 @@ class TicketActionPanelDarkLeaseTest {
     val verifier = ResultSequencedVerifyRootExecutor(
       listOf(
         provenZeroResult(),
-        provenZeroResult(),
         unavailableResult(),
         provenZeroResult()
       )
@@ -1128,7 +1158,7 @@ class TicketActionPanelDarkLeaseTest {
   fun verifierUnavailabilityFailsClosedOnceTheLastZeroProofIsStale() = runTest {
     val helper = SuccessfulLaunchRootExecutor()
     val verifier = ResultSequencedVerifyRootExecutor(
-      listOf(provenZeroResult(), provenZeroResult(), unavailableResult())
+      listOf(provenZeroResult(), unavailableResult())
     )
     val lease = TicketActionPanelDarkLease(
       actionId = "action-stale-verifier",
@@ -1160,7 +1190,7 @@ class TicketActionPanelDarkLeaseTest {
   fun aDefinitiveNonzeroPanelReadingStillFailsImmediately() = runTest {
     val helper = SuccessfulLaunchRootExecutor()
     val verifier = ResultSequencedVerifyRootExecutor(
-      listOf(provenZeroResult(), provenZeroResult(), nonzeroPanelResult())
+      listOf(provenZeroResult(), nonzeroPanelResult())
     )
     val lease = TicketActionPanelDarkLease(
       actionId = "action-panel-nonzero",
@@ -1203,12 +1233,12 @@ class TicketActionPanelDarkLeaseTest {
     )
 
     assertTrue(lease.acquire())
-    assertEquals(2, verifier.verificationCalls)
+    assertEquals(1, verifier.verificationCalls)
     now += TicketActionPanelDarkLease.PANEL_DARK_MAX_ZERO_CONFIRMATION_AGE_MILLIS + 1L
     assertTrue(lease.beforeMutationAllowed())
     runCurrent()
 
-    assertEquals(3, verifier.verificationCalls)
+    assertEquals(2, verifier.verificationCalls)
     assertEquals(now, lease.snapshot().lastZeroConfirmedAtUptimeMillis)
     assertEquals("", lease.snapshot().failure)
     assertTrue(lease.snapshot().active)
@@ -1219,7 +1249,7 @@ class TicketActionPanelDarkLeaseTest {
   fun staleMutationBoundaryStillFailsClosedWhenFreshVerificationIsUnavailable() = runTest {
     val helper = SuccessfulLaunchRootExecutor()
     val verifier = ResultSequencedVerifyRootExecutor(
-      listOf(provenZeroResult(), provenZeroResult(), unavailableResult())
+      listOf(provenZeroResult(), unavailableResult())
     )
     var now = 50_000L
     val lease = TicketActionPanelDarkLease(
@@ -1239,7 +1269,7 @@ class TicketActionPanelDarkLeaseTest {
     assertFalse(lease.beforeMutationAllowed())
     runCurrent()
 
-    assertEquals(3, verifier.verificationCalls)
+    assertEquals(2, verifier.verificationCalls)
     assertEquals("panel_dark_verifier_unavailable", lease.snapshot().failure)
     assertEquals("panel_dark_zero_proof_stale_at_mutation_boundary", lease.snapshot().releaseReason)
     lease.release("test_complete")
@@ -1249,7 +1279,7 @@ class TicketActionPanelDarkLeaseTest {
   fun staleMutationBoundaryStillFailsImmediatelyOnAFreshNonzeroReading() = runTest {
     val helper = SuccessfulLaunchRootExecutor()
     val verifier = ResultSequencedVerifyRootExecutor(
-      listOf(provenZeroResult(), provenZeroResult(), nonzeroPanelResult())
+      listOf(provenZeroResult(), nonzeroPanelResult())
     )
     var now = 60_000L
     val lease = TicketActionPanelDarkLease(
@@ -1269,7 +1299,7 @@ class TicketActionPanelDarkLeaseTest {
     assertFalse(lease.beforeMutationAllowed())
     runCurrent()
 
-    assertEquals(3, verifier.verificationCalls)
+    assertEquals(2, verifier.verificationCalls)
     assertEquals("panel_dark_zero_lost", lease.snapshot().failure)
     assertEquals("panel_dark_zero_lost", lease.snapshot().releaseReason)
     lease.release("test_complete")
@@ -1279,7 +1309,7 @@ class TicketActionPanelDarkLeaseTest {
   fun staleMutationBoundaryStillFailsImmediatelyWhenTheExactHelperIsUnready() = runTest {
     val helper = SuccessfulLaunchRootExecutor()
     val verifier = ResultSequencedVerifyRootExecutor(
-      listOf(provenZeroResult(), provenZeroResult(), helperUnreadyResult())
+      listOf(provenZeroResult(), helperUnreadyResult())
     )
     var now = 65_000L
     val lease = TicketActionPanelDarkLease(
@@ -1299,7 +1329,7 @@ class TicketActionPanelDarkLeaseTest {
     assertFalse(lease.beforeMutationAllowed())
     runCurrent()
 
-    assertEquals(3, verifier.verificationCalls)
+    assertEquals(2, verifier.verificationCalls)
     assertEquals("panel_dark_helper_identity_lost", lease.snapshot().failure)
     assertEquals("panel_dark_helper_identity_lost", lease.snapshot().releaseReason)
     lease.release("test_complete")
@@ -1570,7 +1600,7 @@ class TicketActionPanelDarkLeaseTest {
         stdout = if (isStop) {
           "helper_stopped=1\nreadiness_removed=1\ntelemetry_removed=1\nwait_fifo_removed=1\nlaunch_marker_removed=1\n"
         } else {
-          "helper_ready=1\npanel_dark=1\n"
+          "helper_ready=1\npanel_dark=1\npanel_confirmations=2\n"
         },
         stderr = "",
         command = "script",
@@ -1621,7 +1651,7 @@ class TicketActionPanelDarkLeaseTest {
         stdout = if (isStop) {
           "helper_stopped=1\nreadiness_removed=1\ntelemetry_removed=1\nwait_fifo_removed=1\nlaunch_marker_removed=1\n"
         } else {
-          "helper_ready=1\npanel_dark=1\n"
+          "helper_ready=1\npanel_dark=1\npanel_confirmations=2\n"
         },
         stderr = "",
         command = "script",
@@ -1760,7 +1790,7 @@ class TicketActionPanelDarkLeaseTest {
         stdout = if (isStop) {
           "helper_stopped=1\nreadiness_removed=1\ntelemetry_removed=1\nwait_fifo_removed=1\nlaunch_marker_removed=1\n"
         } else {
-          "helper_ready=1\npanel_dark=1\n"
+          "helper_ready=1\npanel_dark=1\npanel_confirmations=2\n"
         },
         stderr = "",
         command = "script",
@@ -1785,7 +1815,7 @@ class TicketActionPanelDarkLeaseTest {
         stdout = if (isStop) {
           "helper_stopped=0\nreadiness_removed=0\nlaunch_marker_removed=0\n"
         } else {
-          "helper_ready=1\npanel_dark=1\n"
+          "helper_ready=1\npanel_dark=1\npanel_confirmations=2\n"
         },
         stderr = "",
         command = "script",
@@ -1841,7 +1871,7 @@ class TicketActionPanelDarkLeaseTest {
         )
       }
       verificationCalls += 1
-      if (verificationCalls <= 2) return provenZeroResult()
+      if (verificationCalls <= 1) return provenZeroResult()
       boundaryVerificationStarted.complete(Unit)
       return boundaryVerificationResult.await()
     }
@@ -1856,7 +1886,7 @@ class TicketActionPanelDarkLeaseTest {
 
     fun provenZeroResult() = RootResult(
       exitCode = 0,
-      stdout = "helper_ready=1\npanel_dark=1\n",
+      stdout = "helper_ready=1\npanel_dark=1\npanel_confirmations=2\n",
       stderr = "",
       command = "script",
       durationMs = 1L

@@ -150,7 +150,7 @@ class TicketActionPanelVisibleWindowTest {
     assertEquals("darkening", lease.snapshot().protectionMode)
     assertTrue(lease.beforeMutationAllowed())
     assertEquals(1, fixture.root.launches)
-    assertTrue(fixture.root.verifications >= 2)
+    assertEquals(1, fixture.root.verifications)
     assertEquals("dark", lease.snapshot().protectionMode)
     assertTrue(lease.beforeMutationAllowed())
     assertEquals(1, fixture.root.launches)
@@ -408,7 +408,7 @@ class TicketActionPanelVisibleWindowTest {
         else -> {
           verifications++
           verifyGate?.await()
-          if (zeroProven) "helper_ready=1\npanel_dark=1\n" else "helper_ready=0\npanel_dark=0\n"
+          if (zeroProven) "helper_ready=1\npanel_dark=1\npanel_confirmations=2\n" else "helper_ready=0\npanel_dark=0\n"
         }
       }
       return RootResult(0, output, "", "test", 0L)

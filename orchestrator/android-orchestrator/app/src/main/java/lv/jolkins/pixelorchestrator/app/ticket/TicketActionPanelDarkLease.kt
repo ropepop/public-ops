@@ -39,6 +39,7 @@ internal data class TicketActionPanelDarkLeaseSnapshot(
   val mutationMayHaveDispatched: Boolean = false,
   val launchExitCode: Int? = null,
   val launchDurationMillis: Long? = null,
+  val acquisitionVerificationMillis: Long? = null,
   val lastVerifierClassification: String = "not_run",
   val lastVerifierExitCode: Int? = null,
   val lastVerifierDurationMillis: Long? = null,
@@ -253,7 +254,6 @@ internal class TicketActionPanelDarkLease(
     launchJob.start()
 
     val readyDeadline = uptimeClock() + PANEL_DARK_ACQUIRE_TIMEOUT_MILLIS
-    var consecutiveReadyZeroConfirmations = 0
     var acquireAttempts = 0
     var lastVerification = TicketPanelDarkVerification.VERIFIER_UNAVAILABLE
     while (
@@ -276,7 +276,6 @@ internal class TicketActionPanelDarkLease(
       // acquisition. Never let a pre-existing zero panel or a stale readiness record authorize an
       // action while the launcher is pending or after it has failed.
       if (helperLaunchState != TicketPanelDarkLaunchState.SUCCEEDED) {
-        consecutiveReadyZeroConfirmations = 0
         delay(PANEL_DARK_ACQUIRE_POLL_MILLIS)
         continue
       }
@@ -296,11 +295,6 @@ internal class TicketActionPanelDarkLease(
       if (snapshot().protectionMode in setOf("revealing", "visible_window")) return false
       lastVerification = verification
       if (verification == TicketPanelDarkVerification.PROVEN) {
-        consecutiveReadyZeroConfirmations += 1
-      } else {
-        consecutiveReadyZeroConfirmations = 0
-      }
-      if (consecutiveReadyZeroConfirmations >= PANEL_DARK_REQUIRED_ACQUIRE_CONFIRMATIONS) {
         val now = uptimeClock()
         updateState {
           if (released.get() || it.protectionMode in setOf("revealing", "visible_window") || it.physicalTouchPreempted || it.failure.isNotBlank()) it else it.copy(
@@ -419,7 +413,9 @@ internal class TicketActionPanelDarkLease(
   }
 
   private suspend fun verifyDuringAcquisition(): TicketPanelDarkVerification? = supervisorScope {
-    val pending = async(start = CoroutineStart.LAZY) { verifyHelperReadyAndZero() }
+    val pending = async(start = CoroutineStart.LAZY) {
+      verifyHelperReadyAndZero(requiredConfirmations = PANEL_DARK_REQUIRED_ACQUIRE_CONFIRMATIONS)
+    }
     acquisitionVerificationJob = pending
     try {
       val current = snapshot()
@@ -957,21 +953,24 @@ internal class TicketActionPanelDarkLease(
   }
 
   private suspend fun verifyHelperReadyAndZero(
-    recordFreshZero: Boolean = false
+    recordFreshZero: Boolean = false,
+    requiredConfirmations: Int = 1
   ): TicketPanelDarkVerification = verificationMutex.withLock {
-    verifyHelperReadyAndZeroLocked(recordFreshZero)
+    verifyHelperReadyAndZeroLocked(recordFreshZero, requiredConfirmations)
   }
 
   private suspend fun verifyHelperReadyAndZeroLocked(
-    recordFreshZero: Boolean
+    recordFreshZero: Boolean,
+    requiredConfirmations: Int = 1
   ): TicketPanelDarkVerification {
     val result = verifyRootExecutor.runScript(
-      panelDarkVerifyScript(helperToken),
+      panelDarkVerifyScript(helperToken, requiredConfirmations),
       PANEL_DARK_VERIFY_TIMEOUT_MILLIS.milliseconds
     )
     val outputLines = result.stdout.lineSequence().map(String::trim).toSet()
     val verification = when {
-      result.ok && "helper_ready=1" in outputLines && "panel_dark=1" in outputLines ->
+      result.ok && "helper_ready=1" in outputLines && "panel_dark=1" in outputLines &&
+        (requiredConfirmations == 1 || "panel_confirmations=$requiredConfirmations" in outputLines) ->
         TicketPanelDarkVerification.PROVEN
       "helper_ready=0" in outputLines ->
         TicketPanelDarkVerification.HELPER_UNREADY
@@ -997,6 +996,9 @@ internal class TicketActionPanelDarkLease(
         lastVerifierClassification = verification.healthToken,
         lastVerifierExitCode = result.exitCode,
         lastVerifierDurationMillis = result.durationMs.coerceAtLeast(0L),
+        acquisitionVerificationMillis = if (requiredConfirmations > 1) {
+          (it.acquisitionVerificationMillis ?: 0L) + result.durationMs.coerceAtLeast(0L)
+        } else it.acquisitionVerificationMillis,
         helperStage = helperStage ?: it.helperStage,
         helperExitCode = helperExitCode ?: it.helperExitCode
       )
@@ -1613,9 +1615,10 @@ internal class TicketActionPanelDarkLease(
       exit 1
     """.trimIndent()
 
-    internal fun panelDarkVerifyScript(helperToken: String): String {
+    internal fun panelDarkVerifyScript(helperToken: String, requiredConfirmations: Int = 1): String {
       require(helperToken.matches(Regex("[A-Za-z0-9._-]+"))) { "unsafe helper token" }
-      return """
+      require(requiredConfirmations in 1..PANEL_DARK_REQUIRED_ACQUIRE_CONFIRMATIONS)
+      val observation = """
       helper_token='$helperToken'
       readiness_file='$HELPER_READINESS_DIRECTORY/$helperToken.ready'
       stage_file='$HELPER_READINESS_DIRECTORY/$helperToken.stage'
@@ -1686,6 +1689,29 @@ internal class TicketActionPanelDarkLease(
       emit_helper_telemetry
       echo helper_ready=1
       ${panelDarkReadbackScript()}
+      """.trimIndent()
+      if (requiredConfirmations == 1) return observation
+      // Two distinct full identity/readback observations share one root transport. A subshell
+      // contains each verifier's exit; only the final successful pair may authorize acquisition.
+      return """
+      verify_once() (
+      $observation
+      )
+      confirmations=0
+      while [ "${'$'}confirmations" -lt "$requiredConfirmations" ]; do
+        observation="${'$'}(verify_once)"
+        status=${'$'}?
+        if [ "${'$'}status" -ne 0 ]; then
+          printf '%s\n' "${'$'}observation"
+          exit "${'$'}status"
+        fi
+        confirmations=${'$'}((confirmations + 1))
+        if [ "${'$'}confirmations" -lt "$requiredConfirmations" ]; then
+          usleep ${PANEL_DARK_ACQUIRE_POLL_MILLIS * 1_000L} 2>/dev/null || sleep 0.025 || exit 76
+        fi
+      done
+      printf '%s\n' "${'$'}observation"
+      echo panel_confirmations=${'$'}confirmations
       """.trimIndent()
     }
   }
