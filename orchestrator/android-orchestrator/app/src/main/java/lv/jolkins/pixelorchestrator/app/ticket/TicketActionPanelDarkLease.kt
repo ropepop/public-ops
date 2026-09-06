@@ -49,7 +49,7 @@ internal data class TicketActionPanelDarkLeaseSnapshot(
 
 internal data class TicketActionPanelDarkLeaseFinalization(
   val safe: Boolean,
-  val freshZeroProven: Boolean,
+  val freshDarkProven: Boolean,
   val exactHelperStopProven: Boolean,
   val snapshot: TicketActionPanelDarkLeaseSnapshot
 )
@@ -695,7 +695,7 @@ internal class TicketActionPanelDarkLease(
           released.set(true)
           state = state.copy(active = false, releaseReason = reason)
           TicketActionPanelDarkLeaseFinalization(
-            safe = true, freshZeroProven = false, exactHelperStopProven = true, snapshot = state
+            safe = true, freshDarkProven = false, exactHelperStopProven = true, snapshot = state
           ).also { finalization = it }
         } else null
       }
@@ -716,7 +716,7 @@ internal class TicketActionPanelDarkLease(
         onSnapshotChanged(visibleFinalization.snapshot)
         return visibleFinalization
       }
-      val freshZeroProven = requireSuccessProof && awaitFinalConvergenceTail()
+      val freshDarkProven = requireSuccessProof && awaitFinalConvergenceTail()
       val revealedFinalization = if (requireSuccessProof) {
         visibleTransitionJob?.join()
         commitVisibleFinalization(reason)
@@ -737,9 +737,9 @@ internal class TicketActionPanelDarkLease(
         // The touch monitor remains live throughout shutdown, and the synchronous post-stop read
         // closes the last scheduler window before it is cancelled.
         verifyJob?.cancelAndJoin()
-        val preStopBoundaryClear = if (freshZeroProven) beforeMutationAllowed() else false
+        val preStopBoundaryClear = if (freshDarkProven) beforeMutationAllowed() else false
         val exactHelperStopProven = stopHelperAndJoinBounded()
-        val postStopTouchClear = if (freshZeroProven && preStopBoundaryClear) {
+        val postStopTouchClear = if (freshDarkProven && preStopBoundaryClear) {
           withTimeoutOrNull(PHYSICAL_TOUCH_RELEASE_TIMEOUT_MILLIS) {
             while (true) {
               if (!physicalTouchClearAtMutationBoundary()) return@withTimeoutOrNull false
@@ -767,11 +767,11 @@ internal class TicketActionPanelDarkLease(
         }
         val finalSnapshot = snapshot()
         TicketActionPanelDarkLeaseFinalization(
-          safe = freshZeroProven && preStopBoundaryClear && exactHelperStopProven &&
+          safe = freshDarkProven && preStopBoundaryClear && exactHelperStopProven &&
             postStopTouchClear &&
             !finalSnapshot.active && !finalSnapshot.physicalTouchPreempted &&
             finalSnapshot.failure.isBlank(),
-          freshZeroProven = freshZeroProven && !visibleAfterStop,
+          freshDarkProven = freshDarkProven && !visibleAfterStop,
           exactHelperStopProven = exactHelperStopProven,
           snapshot = finalSnapshot
         ).also { finalization = it }
@@ -1187,7 +1187,11 @@ internal class TicketActionPanelDarkLease(
           set -- ${'$'}rest
           shift 19
           [ "${'$'}{1:-}" = "${'$'}owner_start" ] || exit 0
-          echo 0 > "${'$'}panel/brightness" 2>/dev/null || exit 76
+          panel_power=""
+          IFS= read -r panel_power < "${'$'}panel/bl_power" 2>/dev/null || panel_power=""
+          if [ "${'$'}readiness_published" != "1" ] || [ "${'$'}panel_power" != "4" ]; then
+            echo 0 > "${'$'}panel/brightness" 2>/dev/null || exit 76
+          fi
           if [ "${'$'}readiness_published" != "1" ]; then
             write_stage zero_written
             printf "helper_pid=%s\nhelper_start=%s\nowner_pid=%s\nowner_start=%s\n" \
@@ -1580,6 +1584,35 @@ internal class TicketActionPanelDarkLease(
       """.trimIndent()
     }
 
+    internal fun panelDarkReadbackScript(): String = """
+      panel=""
+      for candidate in /sys/class/backlight/panel0-backlight /sys/class/backlight/*; do
+        if [ -f "${'$'}candidate/brightness" ]; then panel="${'$'}candidate"; break; fi
+      done
+      if [ -z "${'$'}panel" ]; then
+        echo panel_dark=0
+        exit 75
+      fi
+      # This Pixel driver reports requested brightness even while its blank gate
+      # forces emitted brightness to zero. Exact helper/owner identity is proved above.
+      power=""
+      IFS= read -r power < "${'$'}panel/bl_power" 2>/dev/null || power=""
+      if [ "${'$'}power" = "4" ]; then
+        echo panel_dark=1
+        exit 0
+      fi
+      current=""
+      IFS= read -r current < "${'$'}panel/brightness" 2>/dev/null || current=""
+      actual=""
+      IFS= read -r actual < "${'$'}panel/actual_brightness" 2>/dev/null || actual=""
+      if [ "${'$'}current" = "0" ] && { [ -z "${'$'}actual" ] || [ "${'$'}actual" = "0" ]; }; then
+        echo panel_dark=1
+        exit 0
+      fi
+      echo panel_dark=0
+      exit 1
+    """.trimIndent()
+
     internal fun panelDarkVerifyScript(helperToken: String): String {
       require(helperToken.matches(Regex("[A-Za-z0-9._-]+"))) { "unsafe helper token" }
       return """
@@ -1652,24 +1685,7 @@ internal class TicketActionPanelDarkLease(
       [ "${'$'}(read_proc_start "${'$'}owner_pid")" = "${'$'}owner_start" ] || fail_readiness
       emit_helper_telemetry
       echo helper_ready=1
-      panel=""
-      for candidate in /sys/class/backlight/panel0-backlight /sys/class/backlight/*; do
-        if [ -f "${'$'}candidate/brightness" ]; then panel="${'$'}candidate"; break; fi
-      done
-      if [ -z "${'$'}panel" ]; then
-        echo panel_dark=0
-        exit 75
-      fi
-      current=""
-      IFS= read -r current < "${'$'}panel/brightness" 2>/dev/null || current=""
-      actual=""
-      IFS= read -r actual < "${'$'}panel/actual_brightness" 2>/dev/null || actual=""
-      if [ "${'$'}current" = "0" ] && { [ -z "${'$'}actual" ] || [ "${'$'}actual" = "0" ]; }; then
-        echo panel_dark=1
-        exit 0
-      fi
-      echo panel_dark=0
-      exit 1
+      ${panelDarkReadbackScript()}
       """.trimIndent()
     }
   }

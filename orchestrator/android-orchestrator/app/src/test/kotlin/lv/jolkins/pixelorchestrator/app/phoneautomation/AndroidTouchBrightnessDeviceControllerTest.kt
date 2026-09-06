@@ -242,7 +242,8 @@ class AndroidTouchBrightnessDeviceControllerTest {
     val result = controller.restoreBrightnessState(ScreenBrightnessState(mode = 0, value = 127))
 
     assertTrue(result.success)
-    assertTrue(rootExecutor.scripts.any { it.contains("settings put system screen_brightness") })
+    assertFalse(rootExecutor.scripts.any { it.contains("settings put system screen_brightness") })
+    assertFalse(rootExecutor.scripts.any { it.contains("1500 -gt 0") })
     assertTrue(rootExecutor.scripts.any { it.contains("panel_target") })
   }
 

@@ -746,7 +746,7 @@ class TicketActionPanelDarkLeaseTest {
     assertTrue(helper.completed)
     assertEquals(1, verifier.stopCalls)
     assertTrue(finalization.safe)
-    assertTrue(finalization.freshZeroProven)
+    assertTrue(finalization.freshDarkProven)
     assertTrue(finalization.exactHelperStopProven)
     assertEquals("terminal_complete", lease.snapshot().releaseReason)
   }
@@ -787,7 +787,7 @@ class TicketActionPanelDarkLeaseTest {
     runCurrent()
     val finalization = release.await()
     assertTrue(finalization.safe)
-    assertTrue(finalization.freshZeroProven)
+    assertTrue(finalization.freshDarkProven)
     assertTrue(finalization.exactHelperStopProven)
     assertTrue(helper.completed)
   }
@@ -814,7 +814,7 @@ class TicketActionPanelDarkLeaseTest {
 
     val finalization = lease.releaseAfterFinalConvergence("terminal_complete")
     assertTrue(finalization.safe)
-    assertTrue(finalization.freshZeroProven)
+    assertTrue(finalization.freshDarkProven)
     assertTrue(finalization.exactHelperStopProven)
     assertTrue(helper.completed)
   }
@@ -892,7 +892,7 @@ class TicketActionPanelDarkLeaseTest {
     val finalization = release.await()
 
     assertFalse(finalization.safe)
-    assertFalse(finalization.freshZeroProven)
+    assertFalse(finalization.freshDarkProven)
     assertTrue(finalization.exactHelperStopProven)
     assertEquals("panel_dark_zero_lost", finalization.snapshot.failure)
     assertTrue(finalization.snapshot.mutationMayHaveDispatched)
@@ -922,7 +922,7 @@ class TicketActionPanelDarkLeaseTest {
     val finalization = release.await()
 
     assertFalse(finalization.safe)
-    assertTrue(finalization.freshZeroProven)
+    assertTrue(finalization.freshDarkProven)
     assertFalse(finalization.exactHelperStopProven)
     assertEquals("panel_dark_helper_stop_unproved", finalization.snapshot.failure)
   }
@@ -958,7 +958,7 @@ class TicketActionPanelDarkLeaseTest {
     val finalization = release.await()
 
     assertFalse(finalization.safe)
-    assertTrue(finalization.freshZeroProven)
+    assertTrue(finalization.freshDarkProven)
     assertTrue(finalization.exactHelperStopProven)
     assertTrue(finalization.snapshot.physicalTouchPreempted)
     assertEquals("physical_touch_at_mutation_boundary", finalization.snapshot.releaseReason)
@@ -980,7 +980,7 @@ class TicketActionPanelDarkLeaseTest {
     lease.markMutationMayHaveDispatched()
     val finalization = lease.releaseAfterFinalConvergence("terminal_complete")
     assertFalse(finalization.safe)
-    assertTrue(finalization.freshZeroProven)
+    assertTrue(finalization.freshDarkProven)
     assertTrue(finalization.exactHelperStopProven)
     assertTrue(finalization.snapshot.physicalTouchPreempted)
   }
@@ -1011,7 +1011,7 @@ class TicketActionPanelDarkLeaseTest {
     val finalization = release.await()
 
     assertTrue(finalization.safe)
-    assertTrue(finalization.freshZeroProven)
+    assertTrue(finalization.freshDarkProven)
     assertTrue(finalization.exactHelperStopProven)
     assertEquals(0, verifier.verificationsAfterStop)
     assertEquals("", finalization.snapshot.failure)
@@ -1347,11 +1347,11 @@ class TicketActionPanelDarkLeaseTest {
   fun controlCodeCleanupCanCommitOnlyAfterBothSurfaceAndPanelFinalizationProofs() {
     val safe = TicketActionPanelDarkLeaseFinalization(
       safe = true,
-      freshZeroProven = true,
+      freshDarkProven = true,
       exactHelperStopProven = true,
       snapshot = TicketActionPanelDarkLeaseSnapshot(releaseReason = "terminal")
     )
-    val unsafe = safe.copy(safe = false, freshZeroProven = false)
+    val unsafe = safe.copy(safe = false, freshDarkProven = false)
 
     assertTrue(ticketControlCodeCleanupMayCommitAfterPanelFinalization(true, safe))
     assertFalse(ticketControlCodeCleanupMayCommitAfterPanelFinalization(false, safe))

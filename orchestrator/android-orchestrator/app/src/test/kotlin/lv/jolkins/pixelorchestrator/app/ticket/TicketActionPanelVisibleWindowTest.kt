@@ -26,7 +26,7 @@ class TicketActionPanelVisibleWindowTest {
     lease.markMutationMayHaveDispatched()
     val completed = lease.releaseAfterFinalConvergence("done")
     assertTrue(completed.safe)
-    assertFalse(completed.freshZeroProven)
+    assertFalse(completed.freshDarkProven)
     assertEquals("visible_window", completed.snapshot.protectionMode)
     assertEquals(0L, completed.snapshot.lastZeroConfirmedAtUptimeMillis)
     assertEquals(0, fixture.root.calls)
@@ -157,7 +157,7 @@ class TicketActionPanelVisibleWindowTest {
     lease.markMutationMayHaveDispatched()
     val completed = lease.releaseAfterFinalConvergence("done")
     assertTrue(completed.safe)
-    assertTrue(completed.freshZeroProven)
+    assertTrue(completed.freshDarkProven)
     assertEquals(1, fixture.root.stops)
   }
 
@@ -228,7 +228,7 @@ class TicketActionPanelVisibleWindowTest {
     fixture.window = fixture.window.copy(deadlineUptimeMillis = 0L)
     val completed = lease.releaseAfterFinalConvergence("done")
     assertTrue(completed.safe)
-    assertTrue(completed.freshZeroProven)
+    assertTrue(completed.freshDarkProven)
     assertEquals("dark", completed.snapshot.protectionMode)
     assertEquals(1, fixture.root.launches)
     assertEquals(1, fixture.root.stops)
@@ -298,7 +298,7 @@ class TicketActionPanelVisibleWindowTest {
     runCurrent()
     val result = completed.await()
     assertTrue(result.safe)
-    assertFalse(result.freshZeroProven)
+    assertFalse(result.freshDarkProven)
     assertEquals("visible_window", result.snapshot.protectionMode)
     assertFalse(result.snapshot.physicalTouchPreempted)
   }

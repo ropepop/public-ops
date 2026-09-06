@@ -1,6 +1,7 @@
 package lv.jolkins.pixelorchestrator.app.phoneautomation
 
 import android.content.ContextWrapper
+import lv.jolkins.pixelorchestrator.app.ticket.TicketActionPanelDarkLease
 import java.nio.file.Files
 import java.io.File
 import kotlin.time.Duration
@@ -53,6 +54,28 @@ class PanelBacklightBlankTest {
       val controller = AndroidTouchBrightnessDeviceController(ContextWrapper(null), LocalPanelRoot(root))
       assertFalse(controller.clampPanelSleepForWake().success)
       assertEquals("4", File(panel, "bl_power").readText().trim())
+    }
+  }
+
+  @Test fun actionProofAcceptsBlankGateDespitePositiveBrightnessRequests() {
+    withPanel { root, panel ->
+      File(panel, "bl_power").writeText("4\n")
+      File(panel, "actual_brightness").writeText("1000\n")
+      assertEquals(0, execute(root, TicketActionPanelDarkLease.panelDarkReadbackScript()))
+      File(panel, "bl_power").writeText("0\n")
+      assertNotEquals(0, execute(root, TicketActionPanelDarkLease.panelDarkReadbackScript()))
+      File(panel, "bl_power").writeText("invalid\n")
+      assertNotEquals(0, execute(root, TicketActionPanelDarkLease.panelDarkReadbackScript()))
+    }
+  }
+
+  @Test fun actionProofWithoutBlankStillRequiresBothRawReadbacksToBeZero() {
+    withPanel { root, panel ->
+      File(panel, "brightness").writeText("0\n")
+      File(panel, "actual_brightness").writeText("1\n")
+      assertNotEquals(0, execute(root, TicketActionPanelDarkLease.panelDarkReadbackScript()))
+      File(panel, "actual_brightness").writeText("0\n")
+      assertEquals(0, execute(root, TicketActionPanelDarkLease.panelDarkReadbackScript()))
     }
   }
 

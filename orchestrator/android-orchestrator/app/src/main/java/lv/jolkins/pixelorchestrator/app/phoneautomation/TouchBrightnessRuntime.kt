@@ -372,26 +372,27 @@ internal class AndroidTouchBrightnessDeviceController(
     if (before != null && before.panelBacklightPower == 0 && before.matchesRestoredStateLenient(restoreState, panelOnly = panelOnly)) {
       return PhoneAutomationActionResult(true, "Brightness already restored")
     }
-    val fallbackPanelScript = if (restoreState.hasVisiblePanelBrightnessData()) {
-      ""
+    // Blanking does not change Android brightness. When those settings still match,
+    // restore only the raw request and open the gate; there is no framework ramp to wait for.
+    val androidStateUnchanged = before?.mode == restoreState.mode &&
+      before?.value == restoreState.value && (before?.displayPercentage ?: 0f) > DISPLAY_PERCENT_TOLERANCE
+    val holdMillis = if (androidStateUnchanged) 0L else VISIBLE_HOLD_MILLIS
+    val panelScript = if (restoreState.hasVisiblePanelBrightnessData()) {
+      ScreenBrightnessControl.buildRestorePanelScript(restoreState, holdMillis, DIM_HOLD_INTERVAL_MILLIS)
     } else {
       ScreenBrightnessControl.buildSetPanelPercentScript(
         percent = restoreState.visiblePanelFallbackPercent(),
-        holdMillis = VISIBLE_HOLD_MILLIS,
+        holdMillis = holdMillis,
         holdIntervalMillis = DIM_HOLD_INTERVAL_MILLIS
       )
     }
     return runBrightnessCommandUntilVerified(
       scriptFactory = {
-        """
-          ${ScreenBrightnessControl.buildRestoreScript(
-            state = restoreState,
-            panelHoldMillis = VISIBLE_HOLD_MILLIS,
-            panelHoldIntervalMillis = DIM_HOLD_INTERVAL_MILLIS
-          )}
-          $fallbackPanelScript
-          ${ScreenBrightnessControl.buildPanelBlankScript(blank = false)}
-        """.trimIndent()
+        val prepare = if (androidStateUnchanged) panelScript else {
+          // One panel write sequence, including when the saved state has no raw panel data.
+          ScreenBrightnessControl.buildRestoreScript(restoreState) + "\n" + panelScript
+        }
+        prepare + "\n" + ScreenBrightnessControl.buildPanelBlankScript(blank = false)
       },
       panelOnly = panelOnly,
       attempts = VISIBLE_RESTORE_ATTEMPTS,
