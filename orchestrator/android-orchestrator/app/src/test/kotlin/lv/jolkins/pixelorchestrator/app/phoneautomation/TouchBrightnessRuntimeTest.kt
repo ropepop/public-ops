@@ -23,6 +23,152 @@ import lv.jolkins.pixelorchestrator.rootexec.RootResult
 class TouchBrightnessRuntimeTest {
   @Before fun resetBridge() { PhoneAutomationServiceBridge.resetForTests() }
   @Test
+  fun sideButtonZerosRawPanelBeforeWaitingForShieldOrFullBrightnessCommand() = runTest {
+    val store = InMemoryTouchBrightnessSettingsStore(touchBrightnessEnabled = true)
+    val device = FakeTouchBrightnessDeviceController()
+    val shield = FakePanelSleepBrightnessShieldController(device.operationCalls)
+    val events = FakeTouchBrightnessEventSource(true, 0, source = touchSource, powerSource = powerSource)
+    val runtime = buildRuntime(backgroundScope, store, device, FakeBlackoutOverlayController(), events,
+      shieldController = shield) { testScheduler.currentTime }
+    runtime.start()
+    runCurrent()
+    events.emit(physicalTouchEvent(1, testScheduler.currentTime))
+    runCurrent()
+    device.operationCalls.clear()
+    val shieldBlocked = CompletableDeferred<Unit>()
+    shield.beforeShow = { shieldBlocked.await() }
+    events.emit(TouchBrightnessEvent.PowerButtonPressed(testScheduler.currentTime, powerSource))
+    runCurrent()
+    assertEquals(listOf("raw:zero", "shield:show"), device.operationCalls)
+    shieldBlocked.complete(Unit)
+    runCurrent()
+    assertEquals(listOf("raw:zero", "shield:show", "set:0"), device.operationCalls)
+    assertEquals(TouchBrightnessRuntimeState.PANEL_SLEEP, store.load().touchBrightnessState)
+  }
+
+  @Test
+  fun powerRevocationCancelsAndJoinsSlowVisibleWriterBeforeImmediateZero() = runTest {
+    val store = InMemoryTouchBrightnessSettingsStore(touchBrightnessEnabled = true)
+    val device = FakeTouchBrightnessDeviceController()
+    val events = FakeTouchBrightnessEventSource(true, 0, source = touchSource, powerSource = powerSource)
+    val runtime = buildRuntime(backgroundScope, store, device, FakeBlackoutOverlayController(), events) { testScheduler.currentTime }
+    runtime.start()
+    runCurrent()
+    device.operationCalls.clear()
+    val restoreBlocked = CompletableDeferred<Unit>()
+    val cleanupBlocked = CompletableDeferred<Unit>()
+    device.beforeRestore = {
+      try { restoreBlocked.await() } finally {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+          device.operationCalls += "restore:cleanup_started"
+          cleanupBlocked.await()
+          device.operationCalls += "restore:cleanup_done"
+        }
+      }
+    }
+    events.emit(physicalTouchEvent(1, testScheduler.currentTime))
+    runCurrent()
+    advanceTimeBy(1L)
+    PhoneAutomationServiceBridge.revokePhysicalVisibility(testScheduler.currentTime)
+    events.emit(TouchBrightnessEvent.PowerButtonPressed(testScheduler.currentTime, powerSource))
+    advanceTimeBy(20L)
+    runCurrent()
+    assertTrue(device.operationCalls.contains("restore:cleanup_started"))
+    assertFalse(device.operationCalls.contains("raw:zero"))
+    cleanupBlocked.complete(Unit)
+    runCurrent()
+    assertTrue(device.operationCalls.indexOf("restore:cleanup_done") < device.operationCalls.indexOf("raw:zero"))
+    assertEquals(TouchBrightnessRuntimeState.PANEL_SLEEP, store.load().touchBrightnessState)
+    assertFalse(restoreBlocked.isCompleted)
+  }
+
+  @Test
+  fun newTouchCancelsOwnedSideButtonConvergenceBeforeVisibleRestore() = runTest {
+    val store = InMemoryTouchBrightnessSettingsStore(touchBrightnessEnabled = true)
+    val device = FakeTouchBrightnessDeviceController()
+    val events = FakeTouchBrightnessEventSource(true, 0, source = touchSource, powerSource = powerSource)
+    val runtime = buildRuntime(backgroundScope, store, device, FakeBlackoutOverlayController(), events) { testScheduler.currentTime }
+    runtime.start()
+    runCurrent()
+    val tail = CompletableDeferred<Unit>()
+    device.beforeSetBrightness = {
+      try { tail.await() } finally { device.operationCalls += "side_tail:cleanup_done" }
+    }
+    events.emit(TouchBrightnessEvent.PowerButtonPressed(testScheduler.currentTime, powerSource))
+    runCurrent()
+    assertEquals(TouchBrightnessRuntimeState.PANEL_SLEEP, store.load().touchBrightnessState)
+    advanceTimeBy(1L)
+    events.emit(physicalTouchEvent(1, testScheduler.currentTime))
+    runCurrent()
+    assertTrue(device.operationCalls.indexOf("side_tail:cleanup_done") < device.operationCalls.indexOf("restore"))
+    assertEquals(TouchBrightnessRuntimeState.BRIGHT, store.load().touchBrightnessState)
+    assertFalse(tail.isCompleted)
+  }
+
+  @Test
+  fun failedImmediateZeroStillConvergesWithoutRestoringVisibleBrightness() = runTest {
+    val store = InMemoryTouchBrightnessSettingsStore(touchBrightnessEnabled = true)
+    val device = FakeTouchBrightnessDeviceController()
+    val events = FakeTouchBrightnessEventSource(true, 0, source = touchSource, powerSource = powerSource)
+    val runtime = buildRuntime(backgroundScope, store, device, FakeBlackoutOverlayController(), events) { testScheduler.currentTime }
+    runtime.start()
+    runCurrent()
+    events.emit(physicalTouchEvent(1, testScheduler.currentTime))
+    runCurrent()
+    val restores = device.restoreBrightnessStateCalls.size
+    device.immediateClampResult = PhoneAutomationActionResult(false, "unproved")
+    device.operationCalls.clear()
+    events.emit(TouchBrightnessEvent.PowerButtonPressed(testScheduler.currentTime, powerSource))
+    runCurrent()
+    assertEquals(listOf("raw:zero", "set:0"), device.operationCalls)
+    assertEquals(restores, device.restoreBrightnessStateCalls.size)
+    assertEquals(TouchBrightnessRuntimeState.PANEL_SLEEP, store.load().touchBrightnessState)
+    assertEquals(0L, PhoneAutomationServiceBridge.currentPhysicalVisibleWindow().deadlineUptimeMillis)
+  }
+
+  @Test
+  fun fullConvergenceAfterImmediateZeroStillWritesAndroidSettingsAndInitialHold() = runTest {
+    val scripts = mutableListOf<String>()
+    val root = object : RootExecutor {
+      override suspend fun isRootAvailable() = true
+      override suspend fun run(command: String, timeout: Duration): RootResult = error("unexpected")
+      override suspend fun runScript(script: String, timeout: Duration): RootResult {
+        scripts += script
+        return RootResult(0, "mode=0\nvalue=0\npanel_path=/sys/class/backlight/panel0-backlight\npanel_brightness=0\npanel_actual_brightness=0\npanel_max_brightness=4095\n", "", script, 1L)
+      }
+    }
+    val controller = AndroidTouchBrightnessDeviceController(ContextWrapper(null), root)
+    assertTrue(controller.convergePanelSleepAfterImmediateClamp().success)
+    val command = scripts.first { it.contains("settings put system screen_brightness_mode") }
+    assertTrue(command.contains("cmd display set-brightness 0"))
+    assertTrue(command.contains("settings put system screen_brightness 0"))
+    assertTrue(command.contains("1500 -gt 0"))
+  }
+
+  @Test
+  fun immediatePanelControllerUsesOnlyRawWriteAndReadback() = runTest {
+    val scripts = mutableListOf<String>()
+    var exitCode = 0
+    val root = object : RootExecutor {
+      override suspend fun isRootAvailable() = true
+      override suspend fun run(command: String, timeout: Duration): RootResult = error("unexpected")
+      override suspend fun runScript(script: String, timeout: Duration): RootResult {
+        scripts += script
+        return RootResult(exitCode, "", "", script, 1L)
+      }
+    }
+    val controller = AndroidTouchBrightnessDeviceController(ContextWrapper(null), root)
+    assertTrue(controller.clampPanelSleepImmediately().success)
+    assertEquals(1, scripts.size)
+    assertFalse(scripts.single().contains("settings "))
+    assertFalse(scripts.single().contains("cmd display"))
+    assertTrue(scripts.single().contains("actual_brightness"))
+    assertTrue(scripts.single().contains("|| exit 1"))
+    exitCode = 1
+    assertFalse(controller.clampPanelSleepImmediately().success)
+  }
+
+  @Test
   fun physicalTapWaitsForExactDarkHelperStopBeforeRestoringVisibility() = runTest {
     val store = InMemoryTouchBrightnessSettingsStore(touchBrightnessEnabled = true)
     val device = FakeTouchBrightnessDeviceController()
@@ -1601,6 +1747,8 @@ private class FakeTouchBrightnessEventSource(
 
 private class FakeTouchBrightnessDeviceController : TouchBrightnessDeviceController {
   var beforeSetBrightness: suspend (Int) -> Unit = {}
+  var beforeRestore: suspend () -> Unit = {}
+  var immediateClampResult = PhoneAutomationActionResult(true, "raw zero")
   var prepareResult = PhoneAutomationPreparationResult(ready = true, detail = "ready")
   var currentBrightnessState = ScreenBrightnessState(mode = 1, value = 127)
   var setBrightnessResult = PhoneAutomationActionResult(true, "set")
@@ -1609,6 +1757,11 @@ private class FakeTouchBrightnessDeviceController : TouchBrightnessDeviceControl
   val setBrightnessPercentCalls = mutableListOf<Int>()
   val restoreBrightnessStateCalls = mutableListOf<ScreenBrightnessState>()
   val operationCalls = mutableListOf<String>()
+
+  override suspend fun clampPanelSleepImmediately(): PhoneAutomationActionResult {
+    operationCalls += "raw:zero"
+    return immediateClampResult
+  }
 
   override suspend fun prepare(): PhoneAutomationPreparationResult {
     operationCalls += "prepare"
@@ -1635,6 +1788,7 @@ private class FakeTouchBrightnessDeviceController : TouchBrightnessDeviceControl
   override suspend fun restoreBrightnessState(state: ScreenBrightnessState): PhoneAutomationActionResult {
     operationCalls += "restore"
     restoreBrightnessStateCalls += state
+    beforeRestore()
     currentBrightnessState = state
     return restoreBrightnessResult
   }
@@ -1660,6 +1814,7 @@ private class FakeBlackoutOverlayController : BlackoutOverlayController {
 private class FakePanelSleepBrightnessShieldController(
   private val operationCalls: MutableList<String>? = null
 ) : PanelSleepBrightnessShieldController {
+  var beforeShow: suspend () -> Unit = {}
   var prepareResult = PhoneAutomationActionResult(true, "ready")
   var showResult = PhoneAutomationActionResult(true, "shown")
   var hideResult = PhoneAutomationActionResult(true, "hidden")
@@ -1677,6 +1832,7 @@ private class FakePanelSleepBrightnessShieldController(
   override suspend fun show(): PhoneAutomationActionResult {
     showCalls += 1
     operationCalls?.add("shield:show")
+    beforeShow()
     if (showResult.success) {
       visible = true
     }
