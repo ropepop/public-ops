@@ -27,6 +27,9 @@ internal class TicketActionTiming(
 
   private val phases = linkedMapOf<Phase, Long>()
   private val work = linkedMapOf<Work, Long>()
+  private var privateSamples = 0L
+
+  @Synchronized fun notePrivateSample() { privateSamples += 1L }
 
   @Synchronized fun mark(phase: Phase) {
     phases.putIfAbsent(phase, (nowMillis() - startedAtMillis).coerceAtLeast(0L))
@@ -42,6 +45,7 @@ internal class TicketActionTiming(
 
   @Synchronized fun detail(): String = (
     phases.map { (phase, elapsed) -> "${phase.field}=$elapsed" } +
-      work.map { (kind, duration) -> "${kind.field}=$duration" }
+      work.map { (kind, duration) -> "${kind.field}=$duration" } +
+      listOfNotNull(privateSamples.takeIf { it > 0L }?.let { "private_samples=$it" })
     ).joinToString(" ")
 }

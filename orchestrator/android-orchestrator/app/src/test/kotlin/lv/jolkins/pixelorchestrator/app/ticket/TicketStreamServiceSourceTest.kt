@@ -2765,6 +2765,25 @@ class TicketStreamServiceSourceTest {
   }
 
   @Test
+  fun privateWarmPreparationCannotPublishMediaOrSurviveTheInitialObserver() {
+    val loop = body(h264Main, "while (frames <= 0 || sent < frames)", "encoder.signalEndOfInputStream()")
+    val privateExit = loop.indexOf("if (privatePreparationCapture) continue;")
+    assertTrue(privateExit > loop.indexOf("classifyControlCodeVisualState("))
+    assertTrue(privateExit < loop.indexOf("StartupPrimerRun encoderRun;"))
+    assertTrue(loop.contains("privatePreparationCapture ? 0L : captureAttemptSequence.incrementAndGet()"))
+    assertTrue(loop.contains("if (!privatePreparationCapture) cadenceScheduler.restartPeriodFrom"))
+    assertTrue(loop.contains("waitMillis >= privateWait + 500L"))
+    assertTrue(loop.contains("controlCodeVisualProbeRequest.get() != visualProbeRequest"))
+    assertTrue(loop.contains("!preparationWindow.active("))
+    val action = body(service, "private suspend fun runTicketVisualActionV3(", "private suspend fun runTicketVisualActionV3WithCaptureLease(")
+    assertEquals(1, Regex("beginPreparationWindow").findAll(service).count())
+    assertTrue(action.indexOf("!request.target.activatesTicket") < action.indexOf("beginPreparationWindow"))
+    assertTrue(action.contains("request.target != TicketVisualActionTarget.PROVE_CURRENT"))
+    assertTrue(action.contains("finally {\n            rootHardwareH264CaptureEngine.endPreparationWindow(preparationWindow)"))
+    assertTrue(action.contains("warmObservation?.cancelAndJoin()"))
+  }
+
+  @Test
   fun rootEncoderUsesTruthfulHighBrightnessSdrColorProfile() {
     val paint = body(h264Main, "private static Paint hardwareColorCorrectionPaint()", "private static void drawBitmapOnCanvas")
     assertTrue(h264Main.contains("MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT709"))

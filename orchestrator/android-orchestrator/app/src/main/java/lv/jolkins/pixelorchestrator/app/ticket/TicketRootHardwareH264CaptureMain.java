@@ -133,6 +133,7 @@ public final class TicketRootHardwareH264CaptureMain {
     CountDownLatch activationLatch = new CountDownLatch(awaitActivation ? 1 : 0);
     AtomicReference<ControlCodeVisualProbeRequest> controlCodeVisualProbeRequest =
       new AtomicReference<>(ControlCodeVisualProbeRequest.idle());
+    TicketPreparationCaptureWindow preparationWindow = new TicketPreparationCaptureWindow();
     Object frameWaitLock = new Object();
     TicketH264EncoderOutputAssembler outputAssembler = new TicketH264EncoderOutputAssembler();
     TicketCodecInputLedger codecInputLedger = new TicketCodecInputLedger();
@@ -188,7 +189,8 @@ public final class TicketRootHardwareH264CaptureMain {
         activationToken,
         startupRequestedAtMillis,
         frameWaitLock,
-        cadenceScheduler
+        cadenceScheduler,
+        preparationWindow
       );
 
       // This is the hard privacy and admission boundary. Before activation the helper may load
@@ -231,7 +233,8 @@ public final class TicketRootHardwareH264CaptureMain {
         long started;
         ControlCodeVisualProbeRequest visualProbeRequest;
         boolean controlCodeVisualProbeActive;
-        TicketCaptureCadenceScheduler.CaptureDecision cadenceDecision;
+        TicketCaptureCadenceScheduler.CaptureDecision cadenceDecision = null;
+        boolean privatePreparationCapture = false;
         boolean explicitSyncFrame;
         synchronized (frameWaitLock) {
           while (true) {
@@ -243,7 +246,23 @@ public final class TicketRootHardwareH264CaptureMain {
             long waitMillis = cadenceScheduler.waitMillis(started, proofBypass);
             if (waitMillis == 0L) {
               cadenceDecision = cadenceScheduler.beginCapture(started, proofBypass);
+              preparationWindow.ordinaryCapture(visualProbeRequest.id);
               break;
+            }
+            if (sent > 0 && startupPrimer.finished() && controlCodeVisualProbeActive) {
+              long privateWait = preparationWindow.waitMillis(
+                visualProbeRequest.preparationOwner, visualProbeRequest.id, started
+              );
+              // Leave 500 ms for capture/classification before any due browser work.
+              if (privateWait != TicketPreparationCaptureWindow.UNAVAILABLE && waitMillis >= privateWait + 500L) {
+                if (privateWait == 0L && preparationWindow.take(
+                  visualProbeRequest.preparationOwner, visualProbeRequest.id, started
+                )) {
+                  privatePreparationCapture = true;
+                  break;
+                }
+                if (privateWait > 0L) waitMillis = Math.min(waitMillis, privateWait);
+              }
             }
             if (waitMillis == TicketCaptureCadenceScheduler.WAIT_UNTIL_SIGNAL_MILLIS) {
               frameWaitLock.wait();
@@ -251,16 +270,16 @@ public final class TicketRootHardwareH264CaptureMain {
               frameWaitLock.wait(waitMillis);
             }
           }
-          explicitSyncFrame = syncFrameRequested.getAndSet(false);
+          explicitSyncFrame = !privatePreparationCapture && syncFrameRequested.getAndSet(false);
         }
         // Ask explicitly on every input in addition to the all-intra MediaFormat contract.
-        if (sent > 0) {
+        if (sent > 0 && !privatePreparationCapture) {
           requestSyncFrame(encoder);
         }
-        long captureAttemptId = captureAttemptSequence.incrementAndGet();
+        long captureAttemptId = privatePreparationCapture ? 0L : captureAttemptSequence.incrementAndGet();
         long captureStartUs = monotonicTimeUs();
         // Anchor the minimum interval to the actual capture boundary, including sync-call cost.
-        cadenceScheduler.restartPeriodFrom((captureStartUs + 999L) / 1_000L);
+        if (!privatePreparationCapture) cadenceScheduler.restartPeriodFrom((captureStartUs + 999L) / 1_000L);
         long captureStarted = captureStartUs / 1_000L;
         CapturedFrame source = capture.capture();
         long captureCompleteUs = monotonicTimeUs();
@@ -279,7 +298,11 @@ public final class TicketRootHardwareH264CaptureMain {
         long drawFinished = 0L;
         long encodeStarted = 0L;
         try {
-          boolean shouldProbeVisibility = sent < startupVisibilityFrames || started - lastVisibilityProbeAt >= VISIBILITY_PROBE_INTERVAL_MILLIS;
+          if (privatePreparationCapture && !preparationWindow.active(
+            visualProbeRequest.preparationOwner, SystemClock.elapsedRealtime()
+          )) continue;
+          boolean shouldProbeVisibility = !privatePreparationCapture &&
+            (sent < startupVisibilityFrames || started - lastVisibilityProbeAt >= VISIBILITY_PROBE_INTERVAL_MILLIS);
           if (shouldProbeVisibility) {
             lastVisibilityProbeAt = started;
             visible = frameLooksVisible(source.bitmap, sourceCrop);
@@ -318,6 +341,9 @@ public final class TicketRootHardwareH264CaptureMain {
               visualProbeRequest.ticketAction,
               visualProbeRequest.ticketCurrentOnly
             );
+            if (privatePreparationCapture && (!preparationWindow.active(
+              visualProbeRequest.preparationOwner, SystemClock.elapsedRealtime()
+            ) || controlCodeVisualProbeRequest.get() != visualProbeRequest)) continue;
             String state = visual.state;
             String boundsDiagnostic = visual.sliderBounds.isEmpty()
               ? ""
@@ -343,7 +369,8 @@ public final class TicketRootHardwareH264CaptureMain {
               ? " method=ticket_action_visual_probe capture_start_us=" + captureStartUs + extraDiagnostic
               : " method=h264_bitmap_probe" + visualSignatureDiagnostic + extraDiagnostic;
             methodDiagnostic += " capture_work_ms=" + (captureFinished - captureStarted) +
-              " classify_work_ms=" + (SystemClock.elapsedRealtime() - classificationStarted);
+              " classify_work_ms=" + (SystemClock.elapsedRealtime() - classificationStarted) +
+              " private_preparation=" + (privatePreparationCapture ? 1 : 0);
             if (state.equals("generated")) {
               if (visualProbeRequest.generated.compareAndSet(false, true)) {
                 visualProbeRequest.lastReportMillis.set(started);
@@ -383,6 +410,8 @@ public final class TicketRootHardwareH264CaptureMain {
               );
             }
           }
+          // The existing finally closes private bitmaps before they can reach codec or stdout.
+          if (privatePreparationCapture) continue;
           StartupPrimerRun encoderRun;
           encodeStarted = SystemClock.elapsedRealtime();
           if (sent == 0) {
@@ -576,13 +605,30 @@ public final class TicketRootHardwareH264CaptureMain {
     long activationToken,
     long startupRequestedAtMillis,
     Object frameWaitLock,
-    TicketCaptureCadenceScheduler cadenceScheduler
+    TicketCaptureCadenceScheduler cadenceScheduler,
+    TicketPreparationCaptureWindow preparationWindow
   ) {
     Thread thread = new Thread(() -> {
       try (BufferedReader reader = new BufferedReader(new InputStreamReader(System.in))) {
         String line;
         while ((line = reader.readLine()) != null) {
           String cmd = line.trim();
+          if (cmd.startsWith("ticket_preparation_begin:") || cmd.startsWith("ticket_preparation_end:")) {
+            long owner = parseLong(cmd.substring(cmd.indexOf(':') + 1), 0L);
+            synchronized (frameWaitLock) {
+              if (cmd.startsWith("ticket_preparation_begin:")) preparationWindow.begin(owner, SystemClock.elapsedRealtime());
+              else preparationWindow.end(owner);
+              frameWaitLock.notifyAll();
+            }
+            continue;
+          }
+          long preparationOwner = 0L;
+          if (cmd.startsWith("ticket_preparation_probe:")) {
+            String[] parts = cmd.split(":", 3);
+            if (parts.length != 3) continue;
+            preparationOwner = parseLong(parts[1], 0L);
+            cmd = "ticket_action_visual_probe:" + parts[2];
+          }
           if (cmd.equals("activate:" + activationToken) && activationToken > 0L) {
             if (captureActivated.compareAndSet(false, true)) {
               System.err.println(
@@ -637,8 +683,10 @@ public final class TicketRootHardwareH264CaptureMain {
               activatedTicket,
               ticketAction,
               ticketCurrentOnly,
-              SystemClock.elapsedRealtime() + CONTROL_CODE_VISUAL_PROBE_MILLIS
+              SystemClock.elapsedRealtime() + CONTROL_CODE_VISUAL_PROBE_MILLIS,
+              preparationOwner
             ));
+            preparationWindow.request(preparationOwner, probeId, SystemClock.elapsedRealtime());
             requestNextSyncFrame(syncFrameRequested, frameWaitLock);
           }
         }
@@ -659,6 +707,7 @@ public final class TicketRootHardwareH264CaptureMain {
     final boolean activatedTicket;
     final boolean ticketAction;
     final boolean ticketCurrentOnly;
+    final long preparationOwner;
     final AtomicLong untilMillis;
     final AtomicLong lastReportMillis = new AtomicLong(0L);
     final AtomicBoolean generated = new AtomicBoolean(false);
@@ -671,7 +720,8 @@ public final class TicketRootHardwareH264CaptureMain {
       boolean activatedTicket,
       boolean ticketAction,
       boolean ticketCurrentOnly,
-      long untilMillis
+      long untilMillis,
+      long preparationOwner
     ) {
       this.id = id;
       this.reason = reason;
@@ -681,10 +731,11 @@ public final class TicketRootHardwareH264CaptureMain {
       this.ticketAction = ticketAction;
       this.ticketCurrentOnly = ticketCurrentOnly;
       this.untilMillis = new AtomicLong(untilMillis);
+      this.preparationOwner = preparationOwner;
     }
 
     static ControlCodeVisualProbeRequest idle() {
-      return new ControlCodeVisualProbeRequest(0L, "idle", false, false, false, false, false, 0L);
+      return new ControlCodeVisualProbeRequest(0L, "idle", false, false, false, false, false, 0L, 0L);
     }
   }
 

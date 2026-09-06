@@ -3112,9 +3112,23 @@ class TicketStreamService : Service() {
           streamActive && preparationEpoch > 0L &&
           rootHardwareH264CaptureEngine.snapshot().active
         ) async {
-          awaitStableTicketVisualActionObservation(
-            "ticket_action_v3_initial", TICKET_ACTION_V3_VISUAL_TIMEOUT_MILLIS
-          )
+          val preparationWindow = rootHardwareH264CaptureEngine.beginPreparationWindow {
+            streamEpoch == preparationEpoch && ticketActionV3Generation == generation &&
+              ticketActionV3MutationGeneration == preparationMutation &&
+              rootHardwareH264CaptureEngine.snapshot().restartCount == preparationRestart &&
+              PhoneAutomationServiceBridge.currentPhysicalVisibleWindow().deadlineUptimeMillis <= SystemClock.elapsedRealtime() &&
+              ticketActivationPhysicalTouchFenceIsCurrent(
+                preparationTouch, PhoneAutomationServiceBridge.currentRootPhysicalTouchState()
+              )
+          }
+          try {
+            awaitStableTicketVisualActionObservation(
+              "ticket_action_v3_initial", TICKET_ACTION_V3_VISUAL_TIMEOUT_MILLIS,
+              preparationWindow = preparationWindow
+            )
+          } finally {
+            rootHardwareH264CaptureEngine.endPreparationWindow(preparationWindow)
+          }
         } else null
         try {
           leaseAcquired = panelLease.acquire()
@@ -4633,7 +4647,8 @@ class TicketStreamService : Service() {
     convergenceExtensionMillis: Long = 0L,
     allowUnknown: Boolean = false,
     currentOnly: Boolean = false,
-    captureRecoveryBudget: TicketVisualCaptureRecoveryBudget? = null
+    captureRecoveryBudget: TicketVisualCaptureRecoveryBudget? = null,
+    preparationWindow: TicketRootHardwareH264CaptureEngine.PreparationWindow? = null
   ): TicketVisualActionObservation? {
     val startedAtMillis = SystemClock.elapsedRealtime()
     val baselineStreamEpoch = streamEpoch
@@ -4705,7 +4720,9 @@ class TicketStreamService : Service() {
         consensusRestartCount = beforeProbeRestartCount
       }
       val started = SystemClock.elapsedRealtime()
-      val probeId = if (currentOnly) {
+      val probeId = if (preparationWindow != null) {
+        rootHardwareH264CaptureEngine.requestPreparationVisualProbe(reason, preparationWindow)
+      } else if (currentOnly) {
         rootHardwareH264CaptureEngine.requestTicketCurrentVisualProbe(reason)
       } else {
         rootHardwareH264CaptureEngine.requestTicketActionVisualProbe(reason)
@@ -4737,6 +4754,7 @@ class TicketStreamService : Service() {
         completedProbeSeen = true
         ticketActionTiming?.addWork(TicketActionTiming.Work.CAPTURE, probe.captureWorkMillis)
         ticketActionTiming?.addWork(TicketActionTiming.Work.CLASSIFY, probe.classifyWorkMillis)
+        if (probe.privatePreparation) ticketActionTiming?.notePrivateSample()
       }
       // The exact probe id guarantees that this capture starts after the request. Use that request
       // boundary to reject an older capture; actual picture age uses the helper's capture start.
@@ -15100,6 +15118,9 @@ class TicketStreamService : Service() {
     },
     ownerProcessId = android.os.Process.myPid(),
     onSnapshotChanged = { snapshot ->
+      if (snapshot.physicalTouchPreempted || snapshot.failure.isNotBlank() ||
+        snapshot.protectionMode == "revealing" || snapshot.protectionMode == "visible_window"
+      ) rootHardwareH264CaptureEngine.endPreparationWindow()
       val prior = ticketActionPanelDarkLeaseSnapshot
       if (snapshot.failure.isNotBlank() &&
         (prior.ownerActionId != snapshot.ownerActionId || prior.failure.isBlank())
@@ -16044,7 +16065,7 @@ class TicketStreamService : Service() {
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
     private const val SERVICE_DESTROY_JOIN_TIMEOUT_MILLIS = 12_000L
-    const val SERVER_VERSION = "ticket-stream-2026-09-06-strict-one-second-capture-spacing-v364"
+    const val SERVER_VERSION = "ticket-stream-2026-09-06-bounded-warm-preparation-probes-v365"
     private const val CONTROL_CODE_MARKER_RESULT_HIERARCHY = "__marker_control_code_result__"
     private const val FRAME_ENVELOPE_VERSION = "tsf3"
     private const val TICKET_SESSION_IDLE = "idle"
