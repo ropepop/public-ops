@@ -2732,7 +2732,7 @@ class TicketStreamServiceSourceTest {
 
   @Test
   fun rootEncoderKeepsHardwareCaptureAliveUntilInputIsDrained() {
-    val loop = body(h264Main, "while ((packet = pendingFrames.take()) != null)", "encoder.signalEndOfInputStream()")
+    val loop = body(h264Main, "while ((packet = pendingFrames.takeAfter(output::awaitNextPicture)) != null)", "encoder.signalEndOfInputStream()")
     val draw = loop.indexOf("drawBitmap(inputSurface")
     val drain = loop.indexOf("TicketEncoderDrainProgress drainProgress")
     val close = loop.indexOf("packet.close()")

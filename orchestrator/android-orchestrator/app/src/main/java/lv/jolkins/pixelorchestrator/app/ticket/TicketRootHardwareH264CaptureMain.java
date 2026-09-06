@@ -499,7 +499,7 @@ public final class TicketRootHardwareH264CaptureMain {
       );
 
         PendingCapture packet;
-        while ((packet = pendingFrames.take()) != null) {
+        while ((packet = pendingFrames.takeAfter(output::awaitNextPicture)) != null) {
           boolean inputResolved = false;
           try {
             if (restartRequested.getAndSet(false)) throw new IllegalStateException("encoder_restart_requested");

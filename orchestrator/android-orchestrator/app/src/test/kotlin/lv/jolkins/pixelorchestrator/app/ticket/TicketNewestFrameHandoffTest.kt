@@ -1,5 +1,8 @@
 package lv.jolkins.pixelorchestrator.app.ticket
 
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -67,4 +70,33 @@ class TicketNewestFrameHandoffTest {
     assertEquals(0, last.closed)
     last.close()
   }
+  @Test fun pacingWaitLeavesPendingPictureReplaceableUntilTheSendSlot() {
+    val handoff = TicketNewestFrameHandoff<Picture>()
+    val old = Picture()
+    val newest = Picture()
+    handoff.offer(old)
+    val waiting = CountDownLatch(1)
+    val permit = CountDownLatch(1)
+    val worker = Executors.newSingleThreadExecutor()
+    try {
+      val chosen = worker.submit<Picture> {
+        handoff.takeAfter {
+          waiting.countDown()
+          check(permit.await(2, TimeUnit.SECONDS))
+        }
+      }
+      assertTrue(waiting.await(2, TimeUnit.SECONDS))
+      handoff.offer(newest)
+      assertEquals(1, old.closed)
+      permit.countDown()
+      assertSame(newest, chosen.get(2, TimeUnit.SECONDS))
+      assertEquals(0, newest.closed)
+      newest.close()
+    } finally {
+      permit.countDown()
+      worker.shutdownNow()
+      handoff.close()
+    }
+  }
+
 }

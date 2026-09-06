@@ -218,6 +218,7 @@ data class TicketHardwareH264Health(
   val lastStartAgoMillis: Long? = null,
   val helperFrameRecord: String = "thf1",
   val lastFrameSourceToServiceMillis: Long? = null,
+  val lastFrameStageMillis: Map<String, Long> = emptyMap(),
   val secureLayerCaptureEnabled: Boolean = true,
   val protectedContentCaptureEnabled: Boolean = true,
   val lastCaptureDurationMillis: Long? = null,

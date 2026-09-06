@@ -15,6 +15,15 @@ final class TicketNewestFrameHandoff<T extends AutoCloseable> implements AutoClo
     if (release != null) release.close();
   }
 
+  @FunctionalInterface
+  interface OpportunityWait { void await() throws InterruptedException; }
+
+  /** Leave pictures replaceable while pacing; select the newest only when consumption can start. */
+  T takeAfter(OpportunityWait opportunity) throws InterruptedException {
+    opportunity.await();
+    return take();
+  }
+
   synchronized T take() throws InterruptedException {
     while (pending == null && !closed) wait();
     T value = pending;
