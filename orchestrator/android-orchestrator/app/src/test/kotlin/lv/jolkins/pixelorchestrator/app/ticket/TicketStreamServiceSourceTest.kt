@@ -1457,7 +1457,7 @@ class TicketStreamServiceSourceTest {
     assertFalse(action.contains("UiAutomator"))
     assertFalse(action.contains("dumpViviHierarchy"))
     assertTrue(service.contains(
-      "ticket-stream-2026-09-06-panel-blank-fast-restore-v358"
+      "ticket-stream-2026-09-06-action-preparation-overlap-v359"
     ))
     assertFalse(service.contains(
       "ticket-stream-2026-08-25-native-edge-action-clamp-proof-v320"
@@ -2109,11 +2109,11 @@ class TicketStreamServiceSourceTest {
   fun traceSinkIsAllowlistedAndErrorTextIsBounded() {
     val allowlist = body(service, "private fun shouldPublishTicketTraceEvent", "private fun safeErrorDetail")
     val safeError = body(service, "private fun safeErrorDetail", "private fun safeRootFailure")
-    assertTrue(allowlist.contains("event.startsWith(\"control_code_\")"))
-    assertTrue(allowlist.contains("event.startsWith(\"spacetime_\")"))
-    assertTrue(allowlist.contains("event.startsWith(\"stream_\")"))
-    assertTrue(allowlist.contains("event.startsWith(\"ticket_brightness_\")"))
-    assertTrue(allowlist.contains("event == \"ticket_state_event\""))
+    assertTrue(allowlist.contains("TicketTracePrivacy.eventName(event) != null"))
+    assertEquals("spacetime_test", TicketTracePrivacy.eventName("spacetime_test"))
+    assertEquals("stream_test", TicketTracePrivacy.eventName("stream_test"))
+    assertEquals("ticket_brightness_test", TicketTracePrivacy.eventName("ticket_brightness_test"))
+    assertEquals("ticket_state_event", TicketTracePrivacy.eventName("ticket_state_event"))
     assertTrue(safeError.contains("split(Regex(\"\\\\s+\"))"))
     assertTrue(safeError.contains("take(MAX_TICKET_EVENT_DETAIL_BYTES)"))
   }
@@ -3417,9 +3417,10 @@ class TicketStreamServiceSourceTest {
   @Test
   fun publicOpenAndRootWakeNavigationTelemetryIsPublished() {
     val allowlist = body(service, "private fun shouldPublishTicketTraceEvent", "private fun safeErrorDetail")
-    assertTrue(allowlist.contains("event.startsWith(\"wake_\")"))
-    assertTrue(allowlist.contains("event.startsWith(\"fast_public_open_\")"))
-    assertTrue(allowlist.contains("event == \"root_readiness\""))
+    assertTrue(allowlist.contains("TicketTracePrivacy.eventName(event) != null"))
+    assertEquals("wake_test", TicketTracePrivacy.eventName("wake_test"))
+    assertEquals("fast_public_open_test", TicketTracePrivacy.eventName("fast_public_open_test"))
+    assertEquals("root_readiness", TicketTracePrivacy.eventName("root_readiness"))
   }
 
   @Test
@@ -3495,7 +3496,7 @@ class TicketStreamServiceSourceTest {
     assertTrue(recovery.contains("controlCodePhoneMutationLane.withOwnership"))
     assertTrue(recovery.contains("if (!ownsTicketRecovery(generation, runningJob))"))
     assertTrue(recovery.contains("if (ticketRecoveryJob === runningJob) ticketRecoveryJob = null"))
-    assertTrue(service.contains("event.startsWith(\"recovery_\")"))
+    assertEquals("recovery_test", TicketTracePrivacy.eventName("recovery_test"))
   }
 
   @Test
