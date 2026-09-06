@@ -4,7 +4,7 @@ import kotlinx.serialization.json.JsonPrimitive
 
 /** Keeps durable Ticket traces useful without copying client identity or arbitrary runtime text. */
 internal object TicketTracePrivacy {
-  private val numericFields = setOf(
+  private val numericFields = TicketActionTiming.Phase.entries.map { it.field }.toSet() + setOf(
     "blocked_ms",
     "bytes",
     "clients",
@@ -81,7 +81,7 @@ internal object TicketTracePrivacy {
     "wake_", "fast_public_open_", "root_"
   )
   private val exactEvents = setOf(
-    "ticket_state_event", "ticket_slider_start_unknown", "ticket_slider_semantic_missing",
+    "ticket_action_timing", "ticket_state_event", "ticket_slider_start_unknown", "ticket_slider_semantic_missing",
     "ticket_slider_semantic_unstable", "ticket_slider_semantic_fence_changed",
     "vivi_hard_reset", "vivi_reauth_package_clear", "secure_capture_blocked"
   )

@@ -662,6 +662,7 @@ class TicketStreamService : Service() {
   /** Advances before every mutating V3 action so read-only visual proofs cannot cross a mutation. */
   @Volatile private var ticketActionV3MutationGeneration: Long = 0L
   private var ticketActionV3Job: Job? = null
+  private var ticketActionTiming: TicketActionTiming? = null
   @Volatile private var deferredTicketVisualTerminalActionId: String = ""
   @Volatile private var deferredTicketVisualTerminalObservation: TicketVisualActionObservation? = null
   @Volatile private var ticketVisualSwitchAnchors = TicketVisualSwitchAnchors()
@@ -2747,6 +2748,7 @@ class TicketStreamService : Service() {
     command: TicketSpacetimeCommand,
     request: TicketVisualActionRequest
   ): TicketSpacetimeCommandResult {
+    val timing = TicketActionTiming(SystemClock::elapsedRealtime)
     return sessionMutex.withLock {
       synchronized(ticketActionV3Lock) {
       val retainedTerminal = loadTicketVisualActionJournal()
@@ -2833,6 +2835,8 @@ class TicketStreamService : Service() {
         reason = "ticket_action_v3_admitted"
       )
       ticketVisualActionJobOwnershipActive = true
+      timing.mark(TicketActionTiming.Phase.ADMITTED)
+      ticketActionTiming = timing
       ticketActionV3Job = serviceScope.launch {
         try {
           val terminal = runCatching {
@@ -2842,6 +2846,7 @@ class TicketStreamService : Service() {
               runReadOnlyTicketVisualProofV3(command, request, generation)
             } else {
               controlCodePhoneMutationLane.withOwnership {
+                timing.mark(TicketActionTiming.Phase.LANE_READY)
                 runTicketVisualActionV3(
                   command,
                   request,
@@ -2880,6 +2885,11 @@ class TicketStreamService : Service() {
           }
           broadcastStatus()
         } finally {
+          timing.mark(TicketActionTiming.Phase.TERMINAL)
+          enqueueTicketSpacetimeTraceEvent(
+            "ticket_action_timing", TicketTracePrivacy.allowlistedFields(timing.detail()), command.id
+          )
+          if (ticketActionTiming === timing) ticketActionTiming = null
           withContext(NonCancellable) {
             sessionMutex.withLock {
               ticketVisualActionJobOwnershipActive = false
@@ -3087,6 +3097,7 @@ class TicketStreamService : Service() {
     var finalization: TicketActionPanelDarkLeaseFinalization? = null
     try {
       leaseAcquired = panelLease.acquire()
+      ticketActionTiming?.mark(TicketActionTiming.Phase.PANEL_READY)
       provisional = if (!leaseAcquired) {
         ticketVisualActionTerminal(
           request,
@@ -3457,6 +3468,7 @@ class TicketStreamService : Service() {
       }
     }
     val captureRecoveryBudget = TicketVisualCaptureRecoveryBudget()
+    ticketActionTiming?.mark(TicketActionTiming.Phase.CAPTURE_READY)
     var observation = awaitStableTicketVisualActionObservation(
       "ticket_action_v3_initial",
       TICKET_ACTION_V3_VISUAL_TIMEOUT_MILLIS,
@@ -3466,6 +3478,7 @@ class TicketStreamService : Service() {
           retainedJournal.target == request.target.wireName
       }
     ) ?: return ticketVisualActionTerminal(request, false, "failed", "ticket_action_visual_unproved")
+    ticketActionTiming?.mark(TicketActionTiming.Phase.INITIAL_PROOF)
     if (request.target.activatesTicket) {
       val checkpointRevision = if (request.target == TicketVisualActionTarget.REGISTER_CURRENT) {
         request.expectedInteractionRevision
@@ -3668,7 +3681,9 @@ class TicketStreamService : Service() {
       // A failed root result can arrive after Android accepted the tap. In either case this is
       // now one dispatched physical attempt: observe its typed result and never resend it.
       panelLease.markMutationMayHaveDispatched()
+      ticketActionTiming?.mark(TicketActionTiming.Phase.INPUT_REQUESTED)
       tapTicketVisualProbeBounds(tapBounds, "ticket_action_v3_${request.target.wireName}")
+      ticketActionTiming?.mark(TicketActionTiming.Phase.INPUT_RETURNED)
       mutations += 1
       val postNavigationObservation = awaitStableTicketVisualActionObservation(
         "ticket_action_v3_after_navigation_$mutations",
@@ -4142,6 +4157,7 @@ class TicketStreamService : Service() {
       val contract = ticketSliderGestureContract(prepared.gestureBounds)
       val y = (prepared.gestureBounds.top + prepared.gestureBounds.bottom) / 2
       panelLease.markMutationMayHaveDispatched()
+      ticketActionTiming?.mark(TicketActionTiming.Phase.INPUT_REQUESTED)
       val gestureResult = PhoneAutomationServiceBridge.performTicketSliderFullStroke(
         expectedPackageName = TicketScreenConfig.VIVI_PACKAGE,
         startX = contract.startX,
@@ -4152,6 +4168,7 @@ class TicketStreamService : Service() {
         timeoutMillis = TICKET_SLIDER_GESTURE_TIMEOUT_MILLIS,
         expectedInputFence = prepared.inputFence
       )
+      ticketActionTiming?.mark(TicketActionTiming.Phase.INPUT_RETURNED)
       if (gestureResult != TicketSliderGestureDispatchResult.COMPLETED) {
         ticketActivationCheckpointStore.recordNeedsAttention(dispatching)
         return ticketVisualActionTerminal(
@@ -8514,7 +8531,7 @@ class TicketStreamService : Service() {
   }
 
   private fun shouldPublishTicketTraceEvent(event: String): Boolean {
-    return event.startsWith("session_") ||
+    return event == "ticket_action_timing" || event.startsWith("session_") ||
       event.startsWith("spacetime_") ||
       event.startsWith("startup_phase_") ||
       event.startsWith("hardware_") ||
