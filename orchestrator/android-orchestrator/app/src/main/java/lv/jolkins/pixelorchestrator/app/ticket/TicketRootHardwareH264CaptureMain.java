@@ -466,7 +466,11 @@ public final class TicketRootHardwareH264CaptureMain {
       format.setInteger(MediaFormat.KEY_FRAME_RATE, encoderFps);
       format.setInteger(MediaFormat.KEY_PRIORITY, 0);
       format.setInteger(MediaFormat.KEY_LATENCY, 0);
-      format.setInteger(MediaFormat.KEY_OPERATING_RATE, encoderFps);
+      // Operating rate reserves codec processing capacity, not capture/output cadence.
+      // A 1 fps resource hint lets this vendor encoder spend most of a second on
+      // each picture. Process promptly; the capture scheduler and output pacer
+      // still enforce the single-frame-per-second contract.
+      format.setInteger(MediaFormat.KEY_OPERATING_RATE, 30);
       if (supportsCbrBitrateMode(encoder)) {
         format.setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR);
       }

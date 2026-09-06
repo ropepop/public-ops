@@ -86,7 +86,8 @@ class TicketCaptureCadenceSourceTest {
     assertFalse(helper.contains("current codec input exceeded drain deadline"))
     assertTrue(helper.contains("if (codecInputLedger.size() == 0)"))
     assertFalse(helper.contains("long drainTimeoutUs = sent < 3"))
-    assertTrue(helper.contains("MediaFormat.KEY_OPERATING_RATE, encoderFps"))
+    assertTrue(helper.contains("MediaFormat.KEY_OPERATING_RATE, 30"))
+    assertTrue(helper.contains("MediaFormat.KEY_FRAME_RATE, encoderFps"))
     assertTrue(service.contains("STREAM_WATCHDOG_NO_ENCODER_RESTART_MILLIS = 3_000L"))
     assertTrue(service.contains("STREAM_WATCHDOG_STALE_FRAME_RESTART_MILLIS = 3_000L"))
 
