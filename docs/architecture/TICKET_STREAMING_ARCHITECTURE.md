@@ -2,6 +2,8 @@
 
 This is the deep Pixel stream and capture note. It is not the first Ticket document.
 
+The local read-only [Ticket health monitor](../runbooks/TICKET_HEALTH_MONITOR.md) distinguishes active viewing, bounded page warmth with no browser video client, and settled idle. Warmth is proven from the existing server relay report; it never grants frame/action authority. Absolute capture time, relay report update time, direct phone observation time and monitor report creation time remain separate evidence. The collector is local tooling, not a phone service or another recovery owner.
+
 For live Ticket page work, start from the ops checkout `workloads/ticket-remote/CURRENT.md`. The current product is: open the signed-in page, get a live ticket picture, use one visual action engine to open or register tickets and switch briefly between the newest unactivated and recently activated views, and request a control code when needed. The browser oval is optional local authorization for the same `register_current` action as the button; it is not a second phone-control protocol.
 
 Old Ticket pictures and proof packs now live in `archive/ticket/`. Do not start there.
