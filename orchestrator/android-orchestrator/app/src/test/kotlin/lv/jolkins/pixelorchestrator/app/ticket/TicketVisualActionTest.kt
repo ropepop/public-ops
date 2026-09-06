@@ -1861,6 +1861,29 @@ class TicketVisualActionTest {
   }
 
   @Test
+  fun semanticOutcomeSurvivesRestartWithoutAnyVideoAndStillRequiresTheRightView() {
+    val request = parse(
+      """{"version":3,"actionId":"a","target":"open_latest_unactivated","source":"test","reason":"test","attemptId":""}"""
+    )!!
+    val retained = TicketVisualActionJournalState(
+      commandId = "command-a", commandRevision = "a", actionId = "a",
+      target = "open_latest_unactivated", phase = "terminal", terminalStatus = "succeeded",
+      terminalPhase = "complete", terminalView = "latest_unactivated",
+      terminalReason = "ticket_action_target_visible", completedAt = "2026-09-06T12:00:00Z",
+      terminalOk = true, semanticProof = true
+    )
+    val replay = retainedTicketVisualTerminalSnapshot(retained, request, 0, 0)!!
+    assertTrue(replay.ok)
+    assertTrue(replay.semanticProof)
+    assertEquals(0L, replay.frameSequence)
+    assertTrue(ticketActionFinalizationEnvelope(retained)!!.action.semanticProof)
+    assertFalse(retainedTicketVisualTerminalSnapshot(
+      retained.copy(terminalView = "unknown"), request, 0, 0
+    )!!.ok)
+    assertNull(retainedTicketVisualTerminalSnapshot(retained.copy(actionId = "other"), request, 0, 0))
+  }
+
+  @Test
   fun retainedSuccessWithoutAnEncodedFrameWatermarkFailsClosed() {
     val request = parse(
       """{"version":3,"actionId":"a","target":"open_latest_unactivated","source":"test","reason":"test","attemptId":"","policyRevision":"policy-1","switchExpiresAt":"2026-08-25T02:00:00Z"}"""

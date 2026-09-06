@@ -119,7 +119,7 @@ class TicketCaptureCadenceSourceTest {
     val steadyBranch = helper.substring(steadyBranchStart, steadyBranchEnd)
 
     val surfacePost = steadyBranch.indexOf(
-      "drawBitmap(inputSurface, source.bitmap, sourceCrop, destination, paint);"
+      "drawBitmap(inputSurface, packet.source.bitmap, packet.sourceCrop, destination, paint);"
     )
     val boundaryDrainStart = steadyBranch.indexOf("startupPrimer.beginBoundaryDrain();")
     val gatedDrain = steadyBranch.indexOf(

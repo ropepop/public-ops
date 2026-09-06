@@ -111,10 +111,11 @@ class TicketStreamServiceSourceTest {
     val cycle = body(
       spacetimeWorker,
       "private suspend fun runCycle",
-      "private fun shouldMeasureBrowserCriticalCommand"
+      "private suspend fun publishNextPhoneResult"
     )
-    assertTrue(cycle.contains("client.finalizeTicketActionV3(config, envelope)"))
-    assertTrue(cycle.contains("service.completeTicketVisualActionFinalization(envelope)"))
+    assertTrue(spacetimeWorker.contains("client.finalizeTicketActionV3(config, envelope)"))
+    assertFalse(cycle.contains("client.finalizeTicketActionV3(config, envelope)"))
+    assertTrue(spacetimeWorker.contains("service.completeTicketVisualActionFinalization(envelope)"))
     assertEquals(
       1,
       Regex("client\\.finalizeTicketActionV3\\(config, envelope\\)")
@@ -142,7 +143,8 @@ class TicketStreamServiceSourceTest {
     assertFalse(h264Main.contains("motionSampler"))
     assertTrue(h264Main.contains("visible = frameLooksVisible(source.bitmap, sourceCrop)"))
     assertTrue(h264Main.contains("classifyControlCodeVisualState(\n              source.bitmap,\n              sourceCrop,"))
-    assertTrue(h264Main.contains("drawBitmap(inputSurface, source.bitmap, sourceCrop, destination, paint)"))
+    assertTrue(h264Main.contains("new PendingCapture(source, sourceCrop,"))
+    assertTrue(h264Main.contains("drawBitmap(inputSurface, packet.source.bitmap, packet.sourceCrop, destination, paint)"))
     assertEquals(2, Regex("Rect sourceCrop = sourceCropRect\\(").findAll(h264Main).count())
     assertEquals(1, Regex("return new Rect\\(").findAll(h264Main).count())
   }
@@ -183,7 +185,7 @@ class TicketStreamServiceSourceTest {
     assertFalse(dispatch.contains("priorJob?.join()"))
     assertTrue(proof.contains("TicketVisualPhoneState.UNACTIVATED_DETAIL"))
     assertTrue(proof.contains("ticket_action_current_unactivated_proved"))
-    assertTrue(proof.contains("interactionRevision = command.revision"))
+    assertTrue(proof.contains("command.revision.isBlank()"))
     assertFalse(proof.contains("selectedAnchor"))
     assertFalse(proof.contains("launchViviForWake"))
     assertFalse(proof.contains("tapTicketVisualProbeBounds"))
@@ -231,7 +233,7 @@ class TicketStreamServiceSourceTest {
     assertFalse(proof.contains("dumpViviHierarchy"))
     assertFalse(proof.contains("launchViviForWake"))
     assertFalse(proof.contains("tapTicketVisualProbeBounds"))
-    assertTrue(wrapper.contains("ticketVisualSuccessProofCurrentAfterPanelFinalization("))
+    assertTrue(wrapper.contains("provisional.semanticProof && provisional.actionId == request.actionId"))
     assertTrue(wrapper.contains("!controlCodeRequestActive()"))
     assertTrue(wrapper.contains("pendingControlCodeBrowserCaptureRequestId == null"))
     assertTrue(wrapper.contains("activeControlCodeKeyboardClamp == null"))
@@ -468,7 +470,7 @@ class TicketStreamServiceSourceTest {
     )
     val tail = wrapper.indexOf("panelLease.releaseAfterFinalConvergence")
     val finalProof = wrapper.indexOf(
-      "ticketVisualSuccessProofCurrentAfterPanelFinalization(",
+      "provisional.semanticProof && provisional.actionId == request.actionId",
       tail
     )
     val finalSafeGate = wrapper.indexOf("completedLease?.safe != true", tail)
@@ -478,10 +480,9 @@ class TicketStreamServiceSourceTest {
     assertTrue(finalSafeGate > tail)
     assertTrue(terminalPersist > finalSafeGate)
     listOf(
-      "proofGeneration = generation",
-      "currentGeneration = ticketActionV3Generation",
-      "currentStreamEpoch = streamEpoch",
-      "latestKeyFrameEpoch = keyFrame?.epoch ?: 0L"
+      "provisional.semanticProof",
+      "provisional.actionId == request.actionId",
+      "generation == ticketActionV3Generation"
     ).forEach { assertTrue(wrapper.contains(it)) }
     val staleProofTerminal = wrapper.substringAfter(
       "provisionalHasBoundVisualProof && !successfulProofCurrent ->"
@@ -674,14 +675,13 @@ class TicketStreamServiceSourceTest {
     assertTrue(connectedFence >= 0)
     assertTrue(semanticProof > connectedFence)
     assertTrue(freshExactProof > semanticProof)
-    assertTrue(watermark > freshExactProof)
+    assertEquals(-1, watermark)
     assertEquals(1, Regex("fastTicketRegistrationHierarchy\\(").findAll(preparation).count())
     assertTrue(preparation.contains("TicketSemanticSliderStabilizationStatus.MISSING"))
     assertTrue(preparation.contains("TicketSemanticSliderStabilizationStatus.UNSTABLE"))
     assertTrue(preparation.contains("TicketSemanticSliderStabilizationStatus.FENCE_CHANGED"))
-    assertTrue(preparation.contains("notAfterMillis = visualProofDeadlineMillis"))
-    assertTrue(preparation.contains("proofObservation = freshObservation"))
-    assertTrue(preparation.contains("proofStreamEpoch = captureStreamEpoch"))
+    assertTrue(preparation.contains("ticketVisualObservationIsFreshForDispatch("))
+    assertFalse(preparation.contains("synchronized(encoderLock)"))
     assertTrue(activation.contains("ticketVisualActivationObservationAfterCompletedGesture("))
     assertTrue(activation.contains("ticket_action_gesture_completed_no_transition"))
     assertTrue(activation.contains("ticket_action_post_gesture_visual_unproved"))
@@ -707,7 +707,7 @@ class TicketStreamServiceSourceTest {
     val observation = body(
       service,
       "private suspend fun awaitStableTicketVisualActionObservation",
-      "/**\n   * Binds a terminal visual proof"
+      "private fun TicketVisualActionObservation.toRecoveryState"
     )
     val activation = body(
       service,
@@ -716,13 +716,12 @@ class TicketStreamServiceSourceTest {
     )
 
     assertTrue(observation.contains("copy(atMillis = started)"))
-    assertTrue(preparation.contains(
-      "freshObservation.captureStartUs / 1_000L + ROOT_KEYFRAME_CACHE_MAX_AGE_MILLIS"
-    ))
-    assertTrue(preparation.contains("notAfterMillis = visualProofDeadlineMillis"))
+    assertTrue(preparation.contains("ticketVisualObservationIsFreshForDispatch("))
+    assertFalse(preparation.contains("awaitTicketVisualActionFrameWatermark("))
     assertTrue(currentness.contains("ticketVisualObservationIsFreshForDispatch("))
     assertTrue(currentness.contains("streamEpoch == prepared.captureStreamEpoch"))
-    assertTrue(currentness.contains("prepared.watermark.first == prepared.captureStreamEpoch"))
+    assertFalse(currentness.contains("watermark"))
+    assertFalse(currentness.contains("encoderLock"))
     assertTrue(activation.indexOf("ticketActivationPreparationStillCurrent(") <
       activation.indexOf("recordTicketActivationDispatching("))
     assertTrue(activation.lastIndexOf("ticketActivationPreparationStillCurrent(") <
@@ -731,15 +730,12 @@ class TicketStreamServiceSourceTest {
 
   @Test
   fun exactRegistrationReusesItsObservedCaptureWithoutRequestingAnExtraFrame() {
-    val watermark = body(service, "private suspend fun awaitTicketVisualActionFrameWatermark", "private fun ticketVisualActionWatermarkCurrentLocked")
+    val preparation = body(service, "private suspend fun prepareExactTicketActivationDispatch", "private suspend fun ticketActivationPreparationStillCurrent")
     val broadcast = body(service, "private fun broadcastFrame(", "private fun sendVideoFrame(")
-    assertTrue(watermark.contains("if (proofObservation == null) requestKeyFrame(reason)"))
-    assertTrue(watermark.contains("ticketVisualFrameMatchesRegistrationObservation("))
-    assertTrue(watermark.contains("frameCaptureStartUs = keyFrame.captureStartUs"))
-    assertTrue(watermark.contains("keyFrame.epoch == currentEpoch && keyFrame.sequence > 0L"))
-    assertTrue(watermark.contains("currentEpoch != starting.first || keyFrame.sequence > starting.second"))
+    assertFalse(service.contains("fun awaitTicketVisualActionFrameWatermark"))
+    assertFalse(preparation.contains("requestKeyFrame("))
+    assertFalse(preparation.contains("encoderLock"))
     assertTrue(broadcast.contains("captureStartUs = sourceFrame.captureStartUs"))
-    assertTrue(watermark.indexOf("synchronized(encoderLock)") < watermark.indexOf("ticketVisualFrameMatchesRegistrationObservation("))
   }
 
   @Test
@@ -762,7 +758,6 @@ class TicketStreamServiceSourceTest {
       "ticket_action_detail_identity_conflict",
       "ticket_action_slider_unproved",
       "ticket_action_slider_geometry_invalid",
-      "ticket_action_frame_watermark_unproved",
       "ticket_action_exact_input_fence_changed"
     ).forEach { reason -> assertTrue("missing zero-gesture fence $reason", preparation.contains(reason)) }
     assertFalse(preparation.contains("performTicketSliderFullStroke("))
@@ -866,27 +861,12 @@ class TicketStreamServiceSourceTest {
   }
 
   @Test
-  fun controlCodeCleanupHandoffWaitCoversTheBoundedPhoneCleanupAndMatchesTheRequest() {
-    val handoff = body(
-      spacetimeWorker,
-      "private suspend fun drainControlCodeCleanupHandoff",
-      "private suspend fun publishPhoneMessage"
-    )
-
-    assertTrue(handoff.contains("payload.string(\"requestId\") == requestId"))
-    assertTrue(handoff.contains("isControlCodeCleanupHandoffPayload(payload)"))
-    assertTrue(handoff.contains("CONTROL_CODE_CLEANUP_HANDOFF_DRAIN_MILLIS"))
-    assertTrue(spacetimeWorker.contains("CONTROL_CODE_CLEANUP_HANDOFF_DRAIN_MILLIS = 25_000L"))
-    assertFalse(spacetimeWorker.contains("CONTROL_CODE_CLEANUP_HANDOFF_DRAIN_MILLIS = 1_200L"))
-    val stateEvent = body(
-      spacetimeWorker,
-      "private suspend fun publishTicketStateEvent",
-      "private suspend fun publishControlCodeResult"
-    )
-    assertTrue(stateEvent.contains("client.completeControlCodeCleanupReady("))
-    assertTrue(stateEvent.contains("require(streamEpoch.isNotBlank() && frameSequence.isNotBlank())"))
-    assertTrue(spacetimeWorker.contains("ticketremote_complete_control_code_cleanup_ready"))
-    assertTrue(spacetimeWorker.contains("publicationMode\" to if (atomic) \"atomic\" else \"compatibility_fallback\""))
+  fun controlCodeCleanupDeliveryUsesTheIndependentResultSender() {
+    val publisher = body(spacetimeWorker, "private suspend fun publishNextPhoneResult", "private fun shouldMeasureBrowserCriticalCommand")
+    assertTrue(publisher.contains("isControlCodeCleanupHandoffPayload(payload) -> 0"))
+    assertTrue(spacetimeWorker.contains("notifications = service.ticketSpacetimeResultNotifications"))
+    assertFalse(spacetimeWorker.contains("drainControlCodeCleanupHandoff"))
+    assertFalse(spacetimeWorker.contains("CONTROL_CODE_CLEANUP_HANDOFF_DRAIN"))
   }
 
   @Test
@@ -894,7 +874,7 @@ class TicketStreamServiceSourceTest {
     val cycle = body(
       spacetimeWorker,
       "private suspend fun runCycle",
-      "private fun shouldMeasureBrowserCriticalCommand"
+      "private suspend fun publishNextPhoneResult"
     )
     val finalizerCall = spacetimeWorker.indexOf("client.finalizeTicketActionV3(config, envelope)")
     val localCompletion = spacetimeWorker.indexOf(
@@ -906,7 +886,7 @@ class TicketStreamServiceSourceTest {
     assertTrue(localCompletion > finalizerCall)
     assertTrue(spacetimeWorker.contains("ticketremote_finalize_ticket_action_v3"))
     assertTrue(spacetimeWorker.contains("envelope.commandRevision"))
-    assertTrue(cycle.contains("commandDispatchMutex.withLock"))
+    assertFalse(cycle.contains("commandDispatchMutex.withLock"))
     val subscription = body(
       spacetimeWorker,
       "private suspend fun handleSubscribedTicketCommand",
@@ -1247,14 +1227,15 @@ class TicketStreamServiceSourceTest {
       assertTrue(load.contains(key))
       assertTrue(persist.contains(key))
     }
-    assertTrue(persist.contains("return ticketVisualActionJournalWriteProved("))
+    assertTrue(persist.contains("val persisted = ticketVisualActionJournalWriteProved("))
+    assertTrue(persist.contains("if (persisted && value.hasRetainedTerminal) requestTicketSpacetimeResultPublication()"))
     assertTrue(persist.contains("readBack = ::loadTicketVisualActionJournal"))
     assertTrue(visualAction.contains("if (!commit()) return false"))
     assertTrue(visualAction.contains("return readBack() == value"))
   }
 
   @Test
-  fun everySuccessfulV3TerminalUsesARealEncodedFrameWatermark() {
+  fun successfulTerminalsUseRawObservationsWithoutWaitingForEncoding() {
     val action = body(
       service,
       "private suspend fun runTicketVisualActionV3WithCaptureLease",
@@ -1267,7 +1248,7 @@ class TicketStreamServiceSourceTest {
     )
     val success = body(
       service,
-      "private suspend fun ticketVisualActionSuccess",
+      "private fun ticketVisualActionSuccess",
       "private fun ticketVisualActionTerminal"
     )
     val terminal = body(
@@ -1277,34 +1258,36 @@ class TicketStreamServiceSourceTest {
     )
     assertFalse(action.contains("ticketVisualActionTerminal(request, true"))
     assertTrue(action.contains("ticketVisualActionSuccess("))
-    assertTrue(activation.contains("awaitTicketVisualActionFrameWatermark"))
-    assertTrue(activation.contains("proofWatermark = watermark"))
+    assertFalse(activation.contains("awaitTicketVisualActionFrameWatermark"))
+    assertFalse(activation.contains("proofWatermark = watermark"))
     assertTrue(activation.indexOf("val checkpointVisualMatches") <
       activation.indexOf("rememberTicketVisualActivatedAnchor(observation)"))
     assertTrue(activation.contains("updateActivatedAnchor && !checkpointRecovery"))
     assertTrue(activation.contains("activationRevision.takeIf { value.ok }.orEmpty()"))
     assertTrue(activation.contains("terminalPhase = \"outcome_unknown\".takeIf"))
-    assertTrue(success.contains("awaitTicketVisualActionFrameWatermark"))
-    assertTrue(success.contains("bindTicketRegistrationProofToCurrentWatermark"))
-    assertTrue(terminal.contains("successfulWatermarkCurrent"))
-    assertTrue(terminal.contains("ticket_action_frame_watermark_unproved"))
+    assertFalse(success.contains("awaitTicketVisualActionFrameWatermark"))
+    assertFalse(success.contains("bindTicketRegistrationProofToCurrentWatermark"))
+    assertTrue(terminal.contains("observationProved"))
+    assertTrue(terminal.contains("ticketVisualObservationIsFreshForDispatch("))
+    assertFalse(terminal.contains("encoderLock"))
     assertTrue(terminal.contains("val terminalSwitchAvailable = terminalOk && switchAvailable"))
     assertTrue(terminal.contains("switchAvailable = terminalSwitchAvailable"))
   }
 
   @Test
-  fun terminalReducerAtomicallySettlesCommandActionAndSliderGeometry() {
+  fun terminalReducerSettlesOutcomeWhileCurrentObservationOwnsSliderGeometry() {
     val cycle = body(
       spacetimeWorker,
       "private suspend fun runCycle",
-      "private fun shouldMeasureBrowserCriticalCommand"
+      "private suspend fun publishNextPhoneResult"
     )
     val client = body(
       spacetimeWorker,
       "suspend fun finalizeTicketActionV3",
       "private fun sqlLiteral"
     )
-    assertTrue(cycle.contains("client.finalizeTicketActionV3(config, envelope)"))
+    assertTrue(spacetimeWorker.contains("client.finalizeTicketActionV3(config, envelope)"))
+    assertFalse(cycle.contains("client.finalizeTicketActionV3(config, envelope)"))
     assertTrue(client.contains("ticketremote_finalize_ticket_action_v3"))
     assertTrue(client.contains("region != null"))
     assertTrue(client.contains("envelope.commandRevision"))
@@ -1322,7 +1305,7 @@ class TicketStreamServiceSourceTest {
 
     val success = body(
       service,
-      "private suspend fun ticketVisualActionSuccess",
+      "private fun ticketVisualActionSuccess",
       "private fun ticketVisualActionTerminal"
     )
     val persist = body(
@@ -1330,8 +1313,8 @@ class TicketStreamServiceSourceTest {
       "private fun persistTicketVisualTerminalSnapshot",
       "private fun loadTicketVisualActionJournal"
     )
-    assertTrue(success.contains("sliderRegion = sliderRegion"))
-    assertTrue(success.contains("Terminal proof and normalized geometry enter one local envelope"))
+    assertFalse(success.contains("sliderRegion ="))
+    assertTrue(persist.contains("semanticProof = snapshot.semanticProof"))
     assertTrue(persist.contains("snapshot.sliderRegion?.leftBasisPoints"))
     assertTrue(persist.contains("snapshot.sliderRegion?.bottomBasisPoints"))
   }
@@ -1363,7 +1346,7 @@ class TicketStreamServiceSourceTest {
     val wait = body(
       service,
       "private suspend fun awaitStableTicketVisualActionObservation",
-      "private suspend fun awaitTicketVisualActionFrameWatermark"
+      "private fun TicketVisualActionObservation.toRecoveryState"
     )
     val boundary = wait.indexOf("if (!convergenceExtended)")
     val extendDeadline = wait.indexOf("deadline += boundedConvergenceExtensionMillis")
@@ -1541,7 +1524,7 @@ class TicketStreamServiceSourceTest {
     val expectedNegative = body(
       service,
       "private suspend fun ticketVisualActionLatestNotDetectedAfterTimeTab",
-      "private suspend fun ticketVisualActionSuccess"
+      "private fun ticketVisualActionSuccess"
     )
     val wrapper = body(
       service,
@@ -1566,10 +1549,8 @@ class TicketStreamServiceSourceTest {
       2,
       Regex("ticketVisualActionLatestNotDetectedAfterTimeTab\\(").findAll(action).count()
     )
-    assertTrue(expectedNegative.contains(
-      "awaitTicketVisualActionFrameWatermark(\n" +
-        "      \"ticket_action_v3_redetect_latest_not_detected\""
-    ))
+    assertFalse(expectedNegative.contains("awaitTicketVisualActionFrameWatermark("))
+    assertTrue(expectedNegative.contains("ticketVisualRedetectLatestNotDetectedObservation("))
     assertTrue(expectedNegative.contains("status = \"failed\""))
     assertTrue(expectedNegative.contains("reason = \"ticket_action_latest_not_detected\""))
     assertTrue(expectedNegative.contains("expectedNegativeProof = true"))
@@ -1578,7 +1559,7 @@ class TicketStreamServiceSourceTest {
 
     val release = wrapper.indexOf("panelLease.releaseAfterFinalConvergence")
     val proofRecheck = wrapper.indexOf(
-      "ticketVisualSuccessProofCurrentAfterPanelFinalization(",
+      "provisional.semanticProof && provisional.actionId == request.actionId",
       release
     )
     val terminalPersist = wrapper.indexOf("persistTicketVisualTerminalSnapshot", proofRecheck)
@@ -1613,31 +1594,28 @@ class TicketStreamServiceSourceTest {
   }
 
   @Test
-  fun subscribedTerminalV3WaitsForPollAtomicFinalization() {
-    val subscribed = body(
-      spacetimeWorker,
-      "private suspend fun handleSubscribedTicketCommand",
-      "private suspend fun handleKeyframeCommand"
-    )
-    val terminalGuardIndex = subscribed.indexOf("takeIf { !result.terminal }")
-    val subscriptionUpdateIndex = subscribed.indexOf("client.updateTicketActionV3(config, action)")
-    assertTrue(terminalGuardIndex >= 0)
-    assertTrue(subscriptionUpdateIndex > terminalGuardIndex)
+  fun subscribedTerminalV3NotifiesOneIndependentAtomicFinalizer() {
+    val subscribed = body(spacetimeWorker, "private suspend fun handleSubscribedTicketCommand", "private suspend fun handleKeyframeCommand")
+    assertTrue(subscribed.contains("service.requestTicketSpacetimeResultPublication()"))
     assertTrue(subscribed.contains("subscribedCommandHandoff.fromSubscription(command.id)"))
-    assertFalse(subscribed.contains("subscribedCommandResults.record"))
+    assertFalse(subscribed.contains("client.updateTicketActionV3"))
     assertFalse(subscribed.contains("client.ack("))
-    val poll = body(
-      spacetimeWorker,
-      "private suspend fun runCycle",
-      "private fun shouldMeasureBrowserCriticalCommand"
-    )
-    val finalizeIndex = poll.indexOf("client.finalizeTicketActionV3(config, envelope)")
-    val completeIndex = poll.indexOf(
-      "service.completeTicketVisualActionFinalization(envelope)",
-      finalizeIndex
-    )
-    assertTrue(finalizeIndex >= 0)
-    assertTrue(completeIndex > finalizeIndex)
+    val publisher = body(spacetimeWorker, "private suspend fun publishNextPhoneResult", "private fun shouldMeasureBrowserCriticalCommand")
+    val finalizer = publisher.indexOf("client.finalizeTicketActionV3(config, envelope)")
+    val complete = publisher.indexOf("service.completeTicketVisualActionFinalization(envelope)")
+    assertTrue(finalizer >= 0 && complete > finalizer)
+    assertFalse(publisher.contains("commandDispatchMutex.withLock"))
+    assertTrue(publisher.contains("subscribedCommandResults.settle(envelope.commandId"))
+    assertTrue(publisher.contains("client.updateTicketActionV3(config, progress)"))
+  }
+
+  @Test
+  fun generatedPhoneStatePrecedesTheSeparateBrowserPictureDelivery() {
+    val confirmation = body(service, "private suspend fun confirmGeneratedControlCodeResultForBrowser", "private suspend fun markerFirstControlCodeFrameWatermarkForBrowser")
+    val observed = confirmation.indexOf("sendControlCodeProgress(lastControlCodeRequestId.orEmpty(), \"generated\"")
+    val picture = confirmation.indexOf("val watermark = markerFirstControlCodeFrameWatermarkForBrowser")
+    assertTrue(observed >= 0 && picture > observed)
+    assertTrue(confirmation.contains("generated_waiting_for_picture"))
   }
 
   @Test
@@ -1699,14 +1677,14 @@ class TicketStreamServiceSourceTest {
   }
 
   @Test
-  fun controlResultFastDrainRepeeksAfterOneMessage() {
-    val drain = body(
-      spacetimeWorker,
-      "private suspend fun drainPhoneMessagesUntilControlCodeResult",
-      "private suspend fun drainControlCodeCleanupHandoff"
-    )
-    assertTrue(drain.contains("drainPhoneMessages(config, client, CONTROL_CODE_HOT_PHONE_MESSAGE_DRAIN_LIMIT)"))
-    assertFalse(drain.contains("drainPhoneMessages(config, client)"))
+  fun resultPublisherReselectsPriorityAfterEveryDeliveryWithoutMediaPolling() {
+    val publication = body(spacetimeWorker, "private suspend fun publishNextPhoneResult", "private fun shouldMeasureBrowserCriticalCommand")
+    assertTrue(publication.contains("peekTicketSpacetimePhoneMessages(PHONE_MESSAGE_PRIORITY_PEEK_LIMIT)"))
+    assertTrue(publication.contains(".minByOrNull"))
+    assertTrue(publication.contains("isControlCodeResultPayload(payload) -> 0"))
+    assertTrue(publication.contains("service.acknowledgeTicketSpacetimePhoneMessage(message)"))
+    assertFalse(spacetimeWorker.contains("drainPhoneMessagesUntilControlCodeResult"))
+    assertFalse(spacetimeWorker.contains("routinePhoneMessageDrainLimit"))
   }
 
   @Test
@@ -2754,32 +2732,29 @@ class TicketStreamServiceSourceTest {
 
   @Test
   fun rootEncoderKeepsHardwareCaptureAliveUntilInputIsDrained() {
-    val loop = body(h264Main, "while (frames <= 0 || sent < frames)", "encoder.signalEndOfInputStream()")
+    val loop = body(h264Main, "while ((packet = pendingFrames.take()) != null)", "encoder.signalEndOfInputStream()")
     val draw = loop.indexOf("drawBitmap(inputSurface")
     val drain = loop.indexOf("TicketEncoderDrainProgress drainProgress")
-    val close = loop.indexOf("source.close()")
+    val close = loop.indexOf("packet.close()")
     assertTrue(draw >= 0)
     assertTrue(drain > draw)
     assertTrue(close > drain)
-    assertTrue(loop.contains("hardware-backed capture result alive until this frame's encoder drain"))
+    assertTrue(loop.contains("GPU input retains the bitmap through drain"))
   }
 
   @Test
-  fun privateWarmPreparationCannotPublishMediaOrSurviveTheInitialObserver() {
-    val loop = body(h264Main, "while (frames <= 0 || sent < frames)", "encoder.signalEndOfInputStream()")
-    val privateExit = loop.indexOf("if (privatePreparationCapture) continue;")
-    assertTrue(privateExit > loop.indexOf("classifyControlCodeVisualState("))
-    assertTrue(privateExit < loop.indexOf("StartupPrimerRun encoderRun;"))
-    assertTrue(loop.contains("privatePreparationCapture ? 0L : captureAttemptSequence.incrementAndGet()"))
-    assertTrue(loop.contains("if (!privatePreparationCapture) cadenceScheduler.restartPeriodFrom"))
-    assertTrue(loop.contains("waitMillis >= privateWait + 500L"))
-    assertTrue(loop.contains("controlCodeVisualProbeRequest.get() != visualProbeRequest"))
-    assertTrue(loop.contains("!preparationWindow.active("))
+  fun ordinaryCaptureOwnsObservationAndNoPrivateStartupCaptureRemains() {
+    val loop = body(h264Main, "while (frames <= 0 || sent < frames)", "private static final class PendingCapture")
+    assertEquals(1, Regex("capture.capture\\(\\)").findAll(loop).count())
+    assertTrue(loop.indexOf("classifyControlCodeVisualState(") < loop.indexOf("pendingFrames.offer("))
+    assertFalse(loop.contains("drainEncoder"))
+    assertFalse(loop.contains("drawBitmap(inputSurface"))
+    assertFalse(h264Main.contains("privatePreparationCapture"))
+    assertFalse(h264Main.contains("ticket_preparation_"))
+    assertFalse(h264Engine.contains("PreparationWindow"))
     val action = body(service, "private suspend fun runTicketVisualActionV3(", "private suspend fun runTicketVisualActionV3WithCaptureLease(")
-    assertEquals(1, Regex("beginPreparationWindow").findAll(service).count())
-    assertTrue(action.indexOf("!request.target.activatesTicket") < action.indexOf("beginPreparationWindow"))
+    assertFalse(service.contains("beginPreparationWindow"))
     assertTrue(action.contains("request.target != TicketVisualActionTarget.PROVE_CURRENT"))
-    assertTrue(action.contains("finally {\n            rootHardwareH264CaptureEngine.endPreparationWindow(preparationWindow)"))
     assertTrue(action.contains("warmObservation?.cancelAndJoin()"))
   }
 
@@ -3041,8 +3016,8 @@ class TicketStreamServiceSourceTest {
   fun finalReselectTraceRequiresConfirmedOperationalWriteBeforePhoneAck() {
     val drain = body(
       spacetimeWorker,
-      "private suspend fun drainPhoneMessages",
-      "private fun controlCodeRequestId"
+      "private suspend fun publishNextPhoneResult",
+      "private fun shouldMeasureBrowserCriticalCommand"
     )
     val tracePublisher = body(
       spacetimeWorker,
@@ -3054,8 +3029,8 @@ class TicketStreamServiceSourceTest {
       "internal class TicketOperationalLogQueue",
       "private data class TicketPhoneMessagePublishOutcome"
     )
-    assertTrue(drain.contains("if (!outcome.acknowledgePhoneMessage)"))
-    assertTrue(drain.indexOf("if (!outcome.acknowledgePhoneMessage)") <
+    assertTrue(drain.contains("if (outcome.acknowledgePhoneMessage)"))
+    assertTrue(drain.indexOf("if (outcome.acknowledgePhoneMessage)") <
       drain.indexOf("service.acknowledgeTicketSpacetimePhoneMessage(message)"))
     assertTrue(tracePublisher.contains("event.startsWith(\"latest_ticket_reselect_final_\")"))
     assertTrue(tracePublisher.contains("client.safeLogRetainedAsync("))
@@ -3188,7 +3163,7 @@ class TicketStreamServiceSourceTest {
     val create = body(service, "override fun onCreate()", "override fun onStartCommand")
     val generate = body(service, "private suspend fun handleGenerateControlCode", "private suspend fun handleGenerateRigasSatiksmeMonthlyTicketQr")
     val requestFinally = generate.substringAfter("} finally {").substringBefore("releaseControlCodeAutomationForRequest")
-    val complete = body(service, "private suspend fun completeControlExitCleanup", "private suspend fun waitForFreshStreamFrameAfterCleanup")
+    val complete = body(service, "private suspend fun completeControlExitCleanup", "private fun recordControlExitCleanup")
     assertTrue(create.contains("CONTROL_CODE_VISUAL_CHECKPOINT_PENDING_KEY"))
     assertTrue(service.contains("persistControlCodeSignatureCleanupRequired(true)"))
     assertTrue(service.contains("if (!editor.commit()) return false"))
@@ -3239,14 +3214,17 @@ class TicketStreamServiceSourceTest {
   }
 
   @Test
-  fun cleanupPublishesRawStateOnlyAfterFreshFrameWhenRequired() {
-    val complete = body(service, "private suspend fun completeControlExitCleanup", "private suspend fun waitForFreshStreamFrameAfterCleanup")
-    val fresh = body(service, "private suspend fun waitForFreshStreamFrameAfterCleanup", "private fun recordControlExitCleanup")
-    assertTrue(complete.contains("waitForFreshStreamFrameAfterCleanup(reason, cleanupStartedAtMillis)"))
-    assertTrue(complete.contains("ticketState = TICKET_PIXEL_STATE_RAW_TICKET"))
-    assertTrue(complete.indexOf("waitForFreshStreamFrameAfterCleanup") < complete.indexOf("TICKET_PIXEL_STATE_RAW_TICKET"))
-    assertTrue(fresh.contains("requestKeyFrame(\"control_exit_cleanup\")"))
-    assertTrue(fresh.contains("lastFrameSentAtMillis > baselineFrameAtMillis") || fresh.contains("frameAtMillis > baselineFrameAtMillis"))
+  fun cleanupUsesRawDetailAndFinalPanelProofWithoutAnEncodedFrameWait() {
+    val complete = body(service, "private suspend fun completeControlExitCleanup", "private fun recordControlExitCleanup")
+    assertFalse(service.contains("waitForFreshStreamFrameAfterCleanup"))
+    assertFalse(complete.contains("restartActiveStreamEngine"))
+    assertTrue(complete.contains("activeTicketActionPanelDarkLease != null"))
+    assertTrue(complete.contains("persistControlCodeSignatureCleanupRequired(false)"))
+    assertTrue(complete.contains("cleanupRevision = phoneControlState.updates.value.contextRevision"))
+    assertTrue(complete.contains("eventFrameSequence = 0L"))
+    val publish = body(spacetimeWorker, "private suspend fun publishTicketStateEvent", "private suspend fun publishControlCodeResult")
+    assertTrue(publish.contains("require(revision.startsWith(\"pc-\"))"))
+    assertTrue(publish.contains("client.completeControlCodeCleanupReady("))
   }
 
   @Test
@@ -3550,7 +3528,7 @@ class TicketStreamServiceSourceTest {
     val cycle = body(
       spacetimeWorker,
       "private suspend fun runCycle",
-      "private fun shouldMeasureBrowserCriticalCommand"
+      "private suspend fun publishNextPhoneResult"
     )
     val commandLoop = cycle.substring(cycle.indexOf("for (scannedCommand in commands)"))
     val revalidate = commandLoop.indexOf("client.pendingCommandIsDispatchable(config, command.id)")

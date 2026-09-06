@@ -75,6 +75,13 @@ public final class TicketCaptureCadenceScheduler {
     return ordinaryCaptureDemandGated;
   }
 
+  /** Warm helpers begin parked; an absent viewer must not trigger continuous encoding. */
+  public synchronized void parkOrdinaryCapture() {
+    ordinaryCaptureDemandGated = true;
+    ordinaryCaptureOpportunityPending = false;
+    ordinaryCaptureOpportunityValidUntilMillis = 0L;
+  }
+
   public synchronized boolean ordinaryCaptureOpportunityPending(long nowMillis) {
     expireOrdinaryCaptureOpportunity(nowMillis);
     return ordinaryCaptureOpportunityPending;
