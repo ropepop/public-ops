@@ -279,7 +279,7 @@ internal class TicketActionPanelDarkLease(
         delay(PANEL_DARK_ACQUIRE_POLL_MILLIS)
         continue
       }
-      val verification = verifyDuringAcquisition() ?: run {
+      val verification = verifyDuringAcquisition(readyDeadline) ?: run {
         stopHelperAndJoinBounded()
         return false
       }
@@ -293,6 +293,12 @@ internal class TicketActionPanelDarkLease(
         return false
       }
       if (snapshot().protectionMode in setOf("revealing", "visible_window")) return false
+      if (uptimeClock() >= readyDeadline) {
+        lastVerification = if (verification == TicketPanelDarkVerification.PROVEN) {
+          TicketPanelDarkVerification.VERIFIER_UNAVAILABLE
+        } else verification
+        break
+      }
       lastVerification = verification
       if (verification == TicketPanelDarkVerification.PROVEN) {
         val now = uptimeClock()
@@ -412,9 +418,12 @@ internal class TicketActionPanelDarkLease(
     requestEmergencyHelperStop()
   }
 
-  private suspend fun verifyDuringAcquisition(): TicketPanelDarkVerification? = supervisorScope {
+  private suspend fun verifyDuringAcquisition(readyDeadline: Long): TicketPanelDarkVerification? = supervisorScope {
     val pending = async(start = CoroutineStart.LAZY) {
-      verifyHelperReadyAndZero(requiredConfirmations = PANEL_DARK_REQUIRED_ACQUIRE_CONFIRMATIONS)
+      verifyHelperReadyAndZero(
+        requiredConfirmations = PANEL_DARK_REQUIRED_ACQUIRE_CONFIRMATIONS,
+        deadlineUptimeMillis = readyDeadline
+      )
     }
     acquisitionVerificationJob = pending
     try {
@@ -954,18 +963,26 @@ internal class TicketActionPanelDarkLease(
 
   private suspend fun verifyHelperReadyAndZero(
     recordFreshZero: Boolean = false,
-    requiredConfirmations: Int = 1
+    requiredConfirmations: Int = 1,
+    deadlineUptimeMillis: Long? = null
   ): TicketPanelDarkVerification = verificationMutex.withLock {
-    verifyHelperReadyAndZeroLocked(recordFreshZero, requiredConfirmations)
+    verifyHelperReadyAndZeroLocked(recordFreshZero, requiredConfirmations, deadlineUptimeMillis)
   }
 
   private suspend fun verifyHelperReadyAndZeroLocked(
     recordFreshZero: Boolean,
-    requiredConfirmations: Int = 1
+    requiredConfirmations: Int = 1,
+    deadlineUptimeMillis: Long? = null
   ): TicketPanelDarkVerification {
+    // Batching preserves each observation's existing allowance. It may consume
+    // only the remaining acquisition window and cannot renew that deadline.
+    val remainingMillis = deadlineUptimeMillis?.minus(uptimeClock()) ?: Long.MAX_VALUE
+    if (remainingMillis <= 0L) return TicketPanelDarkVerification.VERIFIER_UNAVAILABLE
+    val timeoutMillis = (PANEL_DARK_VERIFY_TIMEOUT_MILLIS * requiredConfirmations)
+      .coerceAtMost(remainingMillis)
     val result = verifyRootExecutor.runScript(
       panelDarkVerifyScript(helperToken, requiredConfirmations),
-      PANEL_DARK_VERIFY_TIMEOUT_MILLIS.milliseconds
+      timeoutMillis.milliseconds
     )
     val outputLines = result.stdout.lineSequence().map(String::trim).toSet()
     val verification = when {

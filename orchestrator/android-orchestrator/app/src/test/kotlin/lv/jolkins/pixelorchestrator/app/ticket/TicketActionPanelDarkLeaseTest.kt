@@ -10,6 +10,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationRootPhysicalTouchState
@@ -22,6 +23,60 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class TicketActionPanelDarkLeaseTest {
+  @Test
+  fun batchedAcquisitionKeepsTheBudgetForBothObservations() = runTest {
+    val verifier = DelayedBudgetedVerifier(1_200L)
+    val lease = TicketActionPanelDarkLease(
+      actionId = "batched-verifier-budget", scope = backgroundScope,
+      clampRootExecutor = SuccessfulLaunchRootExecutor(), verifyRootExecutor = verifier,
+      physicalTouchState = { readyNoTouch(testScheduler.currentTime + 1_000L) },
+      onSnapshotChanged = {}, ownerProcessId = 4321,
+      uptimeClock = { testScheduler.currentTime + 1_000L }
+    )
+    assertTrue(lease.acquire())
+    assertEquals(listOf(2_000L), verifier.timeouts)
+    assertTrue(testScheduler.currentTime < TicketActionPanelDarkLease.PANEL_DARK_ACQUIRE_TIMEOUT_MILLIS)
+    lease.release("test_complete")
+  }
+
+  @Test
+  fun lateBatchedProofCannotExtendTheAcquisitionDeadline() = runTest {
+    val verifier = DelayedBudgetedVerifier(3_100L, honorTimeout = false)
+    val lease = TicketActionPanelDarkLease(
+      actionId = "batched-verifier-deadline", scope = backgroundScope,
+      clampRootExecutor = SuccessfulLaunchRootExecutor(), verifyRootExecutor = verifier,
+      physicalTouchState = { readyNoTouch(testScheduler.currentTime + 1_000L) },
+      onSnapshotChanged = {}, ownerProcessId = 4321,
+      uptimeClock = { testScheduler.currentTime + 1_000L }
+    )
+    assertFalse(lease.acquire())
+    assertFalse(lease.snapshot().active)
+    lease.release("test_complete")
+  }
+
+  private class DelayedBudgetedVerifier(
+    private val delayMillis: Long,
+    private val honorTimeout: Boolean = true
+  ) : RootExecutor {
+    val timeouts = mutableListOf<Long>()
+    override suspend fun isRootAvailable() = true
+    override suspend fun run(command: String, timeout: Duration): RootResult = error("unexpected run")
+    override suspend fun runScript(script: String, timeout: Duration): RootResult {
+      if (script.contains("echo helper_stopped=1")) return RootResult(
+        exitCode = 0, stdout = "helper_stopped=1\nreadiness_removed=1\ntelemetry_removed=1\nwait_fifo_removed=1\nlaunch_marker_removed=1\n",
+        stderr = "", command = "script", durationMs = 1L
+      )
+      timeouts += timeout.inWholeMilliseconds
+      return if (honorTimeout) {
+        withTimeoutOrNull(timeout.inWholeMilliseconds) { delay(delayMillis); provenZeroResult() }
+          ?: unavailableResult()
+      } else {
+        delay(delayMillis)
+        provenZeroResult()
+      }
+    }
+  }
+
   @Test
   fun touchCancelsStalledAcquisitionVerificationBeforeExactStop() = runTest {
     var touch = readyNoTouch(1_000L)
@@ -308,7 +363,6 @@ class TicketActionPanelDarkLeaseTest {
   fun spawnAcknowledgementFailsClosedWhenHelperNeverBecomesReady() = runTest {
     val helper = SuccessfulLaunchRootExecutor()
     val verifier = SequencedVerifyRootExecutor(listOf("helper_ready=0\npanel_dark=1\n"))
-    var now = 6_000L
     val lease = TicketActionPanelDarkLease(
       actionId = "action-no-helper",
       scope = backgroundScope,
@@ -318,12 +372,12 @@ class TicketActionPanelDarkLeaseTest {
         PhoneAutomationRootPhysicalTouchState(
           available = true,
           active = false,
-          observedAtUptimeMillis = now
+          observedAtUptimeMillis = testScheduler.currentTime + 6_000L
         )
       },
       onSnapshotChanged = {},
       ownerProcessId = 4321,
-      uptimeClock = { now.also { now += TicketActionPanelDarkLease.PANEL_DARK_ACQUIRE_POLL_MILLIS } },
+      uptimeClock = { testScheduler.currentTime + 6_000L },
       helperToken = "test-never-ready-token"
     )
 
