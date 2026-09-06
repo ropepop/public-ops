@@ -14,9 +14,17 @@ import org.junit.Test
 class TicketPhoneControlStateTest {
   private fun observation(capture: Long, anchor: String = "private-a") = TicketVisualActionObservation(
     probeId = 1, state = TicketVisualPhoneState.UNACTIVATED_DETAIL, currentAnchor = anchor,
-    sliderBounds = TicketVisualProbeBounds(20, 280, 180, 310), captureStartUs = capture * 1_000L,
+    sliderBounds = TicketVisualProbeBounds(20, 168, 180, 196), captureStartUs = capture * 1_000L,
     atMillis = capture + 20
   )
+
+  @Test fun controlRegionUsesClassifierOutputDimensionsRatherThanItsLargerInputProbe() {
+    val normalized = ticketPhoneControlBounds(TicketVisualProbeBounds(0, 168, 184, 196))!!
+    assertEquals(0, normalized.leftBasisPoints)
+    assertEquals(5833, normalized.topBasisPoints)
+    assertEquals(9583, normalized.rightBasisPoints)
+    assertEquals(6806, normalized.bottomBasisPoints)
+  }
 
   @Test fun repeatedCaptureCannotRenewAndContextSurvivesNewPictures() {
     val state = TicketPhoneControlState("pc-test")

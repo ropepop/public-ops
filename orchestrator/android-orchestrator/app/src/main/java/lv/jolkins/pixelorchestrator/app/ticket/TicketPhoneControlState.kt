@@ -10,6 +10,12 @@ import kotlinx.coroutines.flow.collect
 internal const val TICKET_CONTROL_OBSERVATION_TTL_MILLIS = 3_000L
 private const val CLOCK_ANCHOR_MAX_AGE_MILLIS = 30_000L
 
+// The classifier downsamples its input probe before reporting slider geometry.
+internal fun ticketPhoneControlBounds(bounds: TicketVisualProbeBounds?) = bounds?.let {
+  TicketCaptureGeometry.normalizeProbeBounds(it,
+    TicketVisualActionClassifier.SAMPLE_WIDTH, TicketVisualActionClassifier.SAMPLE_HEIGHT)
+}
+
 /** Private capture identity stays on the phone; only the opaque revision leaves it. */
 internal data class TicketPhoneControlObservation(
   val contextRevision: String,
@@ -150,10 +156,7 @@ internal class TicketPhoneControlPublisher(
           val ready = !observation.busy && source != null && source.currentAnchor.isNotBlank() &&
             source.state in setOf(TicketVisualPhoneState.UNACTIVATED_DETAIL, TicketVisualPhoneState.ACTIVATED_DETAIL) &&
             sourceAge != null && sourceAge in 0 until TICKET_CONTROL_OBSERVATION_TTL_MILLIS && observedAt.isNotEmpty() &&
-            (source.state != TicketVisualPhoneState.UNACTIVATED_DETAIL || TicketCaptureGeometry.normalizeProbeBounds(
-              source.sliderBounds ?: TicketVisualProbeBounds(0, 0, 0, 0),
-              TicketVisualActionClassifier.PROBE_WIDTH, TicketVisualActionClassifier.PROBE_HEIGHT
-            ) != null)
+            (source.state != TicketVisualPhoneState.UNACTIVATED_DETAIL || ticketPhoneControlBounds(source.sliderBounds) != null)
           transport.publishControlObservation(state.sessionId, observation, observedAt, ready)
           return@collect
         } catch (cancelled: CancellationException) {
