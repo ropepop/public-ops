@@ -3104,6 +3104,9 @@ class TicketStreamService : Service() {
         val preparationTouch = ticketActivationPhysicalTouchFence(
           PhoneAutomationServiceBridge.currentRootPhysicalTouchState()
         )
+        val privateProofAction = if (request.target != TicketVisualActionTarget.PROVE_CURRENT) {
+          beginTicketExecutorProofAction()
+        } else null
         // Read-only observation can overlap display protection on an already-running stream.
         // The protected lane remains exclusive; no launch or input happens before acquisition.
         val warmObservation = if (!request.target.activatesTicket &&
@@ -3198,15 +3201,23 @@ class TicketStreamService : Service() {
           }
         } finally {
           warmObservation?.cancel()
+          rootHardwareH264CaptureEngine.endExecutorProofAction(privateProofAction)
+          privateProofAction?.let {
+            ticketActionTiming?.recordWork(TicketActionTiming.Work.CAPTURE, it.captureMillis.get())
+            ticketActionTiming?.recordWork(TicketActionTiming.Work.CLASSIFY, it.classifyMillis.get())
+            ticketActionTiming?.recordPrivateCaptures(it.privateCaptures.get())
+          }
         }
       }
     } finally {
       withContext(NonCancellable) {
+        ticketActionTiming?.mark(TicketActionTiming.Phase.CLEANUP_STARTED)
         finalization = if (leaseAcquired) {
           panelLease.releaseAfterFinalConvergence("ticket_action_terminal")
         } else {
           panelLease.release("ticket_action_acquire_failed")
         }
+        ticketActionTiming?.mark(TicketActionTiming.Phase.CLEANUP_FINISHED)
         if (activeTicketActionPanelDarkLease === panelLease) {
           activeTicketActionPanelDarkLease = null
         }
@@ -11813,6 +11824,7 @@ class TicketStreamService : Service() {
         var reason = "control_code_request_session_unavailable"
         var value = ""
         var dirtyHierarchy = ""
+        var privateProofAction: TicketRootHardwareH264CaptureEngine.ExecutorProofAction? = null
         try {
 
         val panelOwnerId = "control_code:${cleanRequestId.takeLast(24)}"
@@ -11844,6 +11856,7 @@ class TicketStreamService : Service() {
           return@withOwnership
         }
 
+        privateProofAction = beginTicketExecutorProofAction()
         keyboardClampLease = RequestScopedKeyboardClampLease(
           requestId = cleanRequestId,
           expectedPackageName = TicketScreenConfig.VIVI_PACKAGE,
@@ -11995,6 +12008,7 @@ class TicketStreamService : Service() {
           totalDurationMillis = lastControlCodeRequestDurationMillis
         )
         } finally {
+          rootHardwareH264CaptureEngine.endExecutorProofAction(privateProofAction)
           var keyboardClampReleased = true
           val panelFinalization = withContext(NonCancellable) {
             keyboardClampReleased = keyboardClampLease?.release(
@@ -15093,6 +15107,11 @@ class TicketStreamService : Service() {
     },
     ownerProcessId = android.os.Process.myPid(),
     onSnapshotChanged = { snapshot ->
+      if (snapshot.physicalTouchPreempted || snapshot.failure.isNotBlank() ||
+        snapshot.protectionMode == "revealing" || snapshot.protectionMode == "visible_window"
+      ) {
+        rootHardwareH264CaptureEngine.endExecutorProofAction()
+      }
       val prior = ticketActionPanelDarkLeaseSnapshot
       if (snapshot.failure.isNotBlank() &&
         (prior.ownerActionId != snapshot.ownerActionId || prior.failure.isBlank())
@@ -15101,6 +15120,23 @@ class TicketStreamService : Service() {
       broadcastStatus()
     }
     )
+  }
+
+  /** Only called inside the serialized, explicitly admitted Ticket mutation lane. */
+  private fun beginTicketExecutorProofAction(): TicketRootHardwareH264CaptureEngine.ExecutorProofAction? {
+    if (PhoneAutomationServiceBridge.currentPhysicalVisibleWindow().deadlineUptimeMillis >
+      SystemClock.elapsedRealtime()
+    ) return null
+    val epoch = streamEpoch
+    val touch = ticketActivationPhysicalTouchFence(
+      PhoneAutomationServiceBridge.currentRootPhysicalTouchState()
+    ) ?: return null
+    return rootHardwareH264CaptureEngine.beginExecutorProofAction {
+      streamActive && epoch > 0L && streamEpoch == epoch &&
+        ticketActivationPhysicalTouchFenceIsCurrent(
+          touch, PhoneAutomationServiceBridge.currentRootPhysicalTouchState()
+        )
+    }
   }
 
   private val panelDarkCommandRunner by lazy {
@@ -16037,7 +16073,7 @@ class TicketStreamService : Service() {
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
     private const val SERVICE_DESTROY_JOIN_TIMEOUT_MILLIS = 12_000L
-    const val SERVER_VERSION = "ticket-stream-2026-09-06-compact-action-timings-v361"
+    const val SERVER_VERSION = "ticket-stream-2026-09-06-bounded-executor-proof-captures-v362"
     private const val CONTROL_CODE_MARKER_RESULT_HIERARCHY = "__marker_control_code_result__"
     private const val FRAME_ENVELOPE_VERSION = "tsf3"
     private const val TICKET_SESSION_IDLE = "idle"

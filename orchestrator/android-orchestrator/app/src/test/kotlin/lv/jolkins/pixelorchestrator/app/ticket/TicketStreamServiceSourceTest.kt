@@ -2765,6 +2765,19 @@ class TicketStreamServiceSourceTest {
   }
 
   @Test
+  fun privateClassificationCannotEnterTheMediaLedgerOrEncoder() {
+    val loop = body(h264Main, "while (frames <= 0 || sent < frames)", "encoder.signalEndOfInputStream()")
+    val privateExit = loop.indexOf("if (privateProofCapture) continue;")
+    assertTrue(privateExit > loop.indexOf("classifyControlCodeVisualState("))
+    assertTrue(privateExit < loop.indexOf("StartupPrimerRun encoderRun;"))
+    assertTrue(loop.contains("privateProofCapture ? 0L : captureAttemptSequence.incrementAndGet()"))
+    assertTrue(loop.contains("if (sent > 0 && !privateProofCapture)"))
+    assertTrue(loop.indexOf("cadenceScheduler.beginCapture") < loop.indexOf("executorProofBudget.take("))
+    assertTrue(loop.contains("controlCodeVisualProbeRequest.get() != visualProbeRequest"))
+    assertTrue(loop.contains("!executorProofBudget.active("))
+  }
+
+  @Test
   fun rootEncoderUsesTruthfulHighBrightnessSdrColorProfile() {
     val paint = body(h264Main, "private static Paint hardwareColorCorrectionPaint()", "private static void drawBitmapOnCanvas")
     assertTrue(h264Main.contains("MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT709"))

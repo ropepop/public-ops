@@ -13,16 +13,25 @@ internal class TicketActionTiming(
     INITIAL_PROOF("initial_proof_ms"),
     INPUT_REQUESTED("input_requested_ms"),
     INPUT_RETURNED("input_returned_ms"),
+    CLEANUP_STARTED("cleanup_started_ms"),
+    CLEANUP_FINISHED("cleanup_finished_ms"),
     TERMINAL("terminal_ms")
   }
 
   enum class Work(val field: String) {
     HELPER_LAUNCH("helper_launch_work_ms"),
-    PANEL_VERIFICATION("panel_verification_work_ms")
+    PANEL_VERIFICATION("panel_verification_work_ms"),
+    CAPTURE("capture_work_ms"),
+    CLASSIFY("classify_work_ms")
   }
 
   private val phases = linkedMapOf<Phase, Long>()
   private val work = linkedMapOf<Work, Long>()
+  private var privateCaptures: Long? = null
+
+  @Synchronized fun recordPrivateCaptures(count: Long) {
+    privateCaptures = count.coerceAtLeast(0L)
+  }
 
   @Synchronized fun mark(phase: Phase) {
     phases.putIfAbsent(phase, (nowMillis() - startedAtMillis).coerceAtLeast(0L))
@@ -34,6 +43,7 @@ internal class TicketActionTiming(
 
   @Synchronized fun detail(): String = (
     phases.map { (phase, elapsed) -> "${phase.field}=$elapsed" } +
-      work.map { (kind, duration) -> "${kind.field}=$duration" }
+      work.map { (kind, duration) -> "${kind.field}=$duration" } +
+      listOfNotNull(privateCaptures?.let { "private_captures=$it" })
     ).joinToString(" ")
 }
