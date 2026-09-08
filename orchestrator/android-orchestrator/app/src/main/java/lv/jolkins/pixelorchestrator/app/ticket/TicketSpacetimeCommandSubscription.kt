@@ -20,6 +20,7 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.put
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -50,7 +51,14 @@ internal data class TicketSpacetimeCommandSubscriptionMessage(
   val kind: TicketSpacetimeCommandSubscriptionMessageKind,
   val commands: List<TicketSpacetimeCommand> = emptyList(),
   val requestId: Int? = null,
-  val deleted: List<String> = emptyList()
+  val deleted: List<String> = emptyList(),
+  val desired: TicketSpacetimeDesiredState? = null,
+  val desiredDeleted: Boolean = false
+)
+
+internal data class TicketCommandControlSnapshot(
+  val commands: List<TicketSpacetimeCommand>,
+  val desired: TicketSpacetimeDesiredState?
 )
 
 internal data class TicketSpacetimeCommandSubscriptionConfig(
@@ -65,22 +73,27 @@ internal data class TicketSpacetimeCommandSubscriptionConfig(
 internal class TicketCommandInbox {
   private val commands = linkedMapOf<String, TicketSpacetimeCommand>()
   private var ready = false
+  private var desired: TicketSpacetimeDesiredState? = null
   val changed = Channel<Unit>(Channel.CONFLATED)
 
   @Synchronized fun disconnected() {
     ready = false
     commands.clear()
+    desired = null
     changed.trySend(Unit)
   }
 
   @Synchronized fun apply(message: TicketSpacetimeCommandSubscriptionMessage) {
     if (message.kind == TicketSpacetimeCommandSubscriptionMessageKind.APPLIED) {
       commands.clear()
+      desired = null
       ready = true
     }
     check(ready) { "command_snapshot_not_ready" }
     message.deleted.forEach(commands::remove)
     message.commands.forEach { commands[it.id] = it }
+    if (message.desiredDeleted) desired = null
+    message.desired?.let { desired = it }
     check(commands.size <= 128) { "command_snapshot_capacity" }
     changed.trySend(Unit)
   }
@@ -89,6 +102,9 @@ internal class TicketCommandInbox {
     if (!ready) return null
     return commands.values.filterNot { ticketSpacetimeCommandExpired(it.expiresAt, Instant.now()) }
   }
+
+  @Synchronized fun controlSnapshot(): TicketCommandControlSnapshot? = if (!ready) null else
+    TicketCommandControlSnapshot(commands.values.filterNot { ticketSpacetimeCommandExpired(it.expiresAt, Instant.now()) }, desired)
 
   @Synchronized fun contains(command: TicketSpacetimeCommand): Boolean =
     ready && commands[command.id] == command && !ticketSpacetimeCommandExpired(command.expiresAt, Instant.now())
@@ -113,10 +129,10 @@ internal fun ticketSpacetimeKeyframeSubscriptionQuery(ticketId: String, backendI
     "AND status = 'pending'"
 }
 
-internal fun ticketSpacetimeKeyframeSubscribeMessage(query: String): String {
+internal fun ticketSpacetimeKeyframeSubscribeMessage(query: String, desiredQuery: String? = null): String {
   return buildJsonObject {
     put("Subscribe", buildJsonObject {
-      put("query_strings", buildJsonArray { add(JsonPrimitive(query)) })
+      put("query_strings", buildJsonArray { add(JsonPrimitive(query)); desiredQuery?.let { add(JsonPrimitive(it)) } })
       put("request_id", COMMAND_SUBSCRIPTION_REQUEST_ID)
     })
   }.toString()
@@ -175,11 +191,14 @@ internal fun parseTicketSpacetimeCommandSubscriptionMessage(
 
   val commands = mutableListOf<TicketSpacetimeCommand>()
   val deleted = mutableListOf<String>()
+  var desired: TicketSpacetimeDesiredState? = null
+  var desiredDeleted = false
   val tables = databaseUpdate["tables"] as? JsonArray
     ?: return TicketSpacetimeCommandSubscriptionMessage(TicketSpacetimeCommandSubscriptionMessageKind.ERROR)
   for (tableElement in tables) {
     val table = tableElement as? JsonObject ?: continue
-    if (table.string("table_name") != COMMAND_SUBSCRIPTION_TABLE) continue
+    val tableName = table.string("table_name")
+    if (tableName != COMMAND_SUBSCRIPTION_TABLE && tableName != DESIRED_SUBSCRIPTION_TABLE) continue
     val updates = table["updates"] as? JsonArray ?: continue
     for (updateElement in updates) {
       val rawUpdate = updateElement as? JsonObject ?: continue
@@ -193,7 +212,9 @@ internal fun parseTicketSpacetimeCommandSubscriptionMessage(
           is JsonArray -> row.firstOrNull()
           else -> null
         } as? JsonPrimitive ?: error("invalid_deleted_command")
-        deleted += id.content
+        if (tableName == DESIRED_SUBSCRIPTION_TABLE) {
+          if (id.content == "$expectedTicketId:$expectedBackendId") desiredDeleted = true
+        } else deleted += id.content
       }
       val inserts = update["inserts"] as? JsonArray ?: continue
       for (rowElement in inserts) {
@@ -201,6 +222,10 @@ internal fun parseTicketSpacetimeCommandSubscriptionMessage(
         val rowText = (rowElement as? JsonPrimitive)?.contentOrNull ?: continue
         if (rowText.toByteArray(Charsets.UTF_8).size > MAX_KEYFRAME_ROW_BYTES) continue
         val row = runCatching { json.parseToJsonElement(rowText) }.getOrNull() ?: continue
+        if (tableName == DESIRED_SUBSCRIPTION_TABLE) {
+          row.toStreamDesiredOrNull(expectedTicketId, expectedBackendId)?.let { desired = it }
+          continue
+        }
         val command = row.toKeyframeCommandOrNull(expectedTicketId, expectedBackendId, now) ?: continue
         commands += command
       }
@@ -210,6 +235,8 @@ internal fun parseTicketSpacetimeCommandSubscriptionMessage(
     kind = kind,
     commands = commands,
     deleted = deleted,
+    desired = desired,
+    desiredDeleted = desiredDeleted,
     requestId = if (kind == TicketSpacetimeCommandSubscriptionMessageKind.APPLIED) {
       COMMAND_SUBSCRIPTION_REQUEST_ID
     } else {
@@ -325,7 +352,8 @@ internal class TicketSpacetimeCommandSubscription(
       .header("Sec-WebSocket-Protocol", COMMAND_SUBSCRIPTION_PROTOCOL)
       .build()
     val subscribeMessage = ticketSpacetimeKeyframeSubscribeMessage(
-      ticketSpacetimeKeyframeSubscriptionQuery(config.ticketId, config.backendId)
+      ticketSpacetimeKeyframeSubscriptionQuery(config.ticketId, config.backendId),
+      "SELECT * FROM $DESIRED_SUBSCRIPTION_TABLE WHERE id = ${ticketSpacetimeSubscriptionSqlLiteral("${config.ticketId}:${config.backendId}")}"
     )
     val listener = object : WebSocketListener() {
       override fun onOpen(webSocket: WebSocket, response: Response) {
@@ -424,6 +452,27 @@ internal class TicketSpacetimeCommandSubscription(
       webSocket.cancel()
     }
   }
+}
+
+private fun JsonElement.toStreamDesiredOrNull(ticketId: String, backendId: String): TicketSpacetimeDesiredState? {
+  val fields = when (this) {
+    is JsonObject -> this
+    is JsonArray -> {
+      check(size == STREAM_DESIRED_FIELDS.size) { "invalid_desired_state_shape" }
+      STREAM_DESIRED_FIELDS.zip(this).toMap()
+    }
+    else -> error("invalid_desired_state_shape")
+  }
+  fun string(name: String) = (fields[name] as? JsonPrimitive)?.contentOrNull.orEmpty()
+  if (string("id") != "$ticketId:$backendId" || string("ticketId") != ticketId || string("backendId") != backendId) return null
+  val phase = ticketSpacetimeOptionalString(fields["coldRestartPhase"])
+  check(phase in setOf("", "quiescing", "stopping", "confirmed", "reloading", "asleep", "live", "failed")) { "invalid_cold_restart_phase" }
+  return TicketSpacetimeDesiredState(
+    desiredActive = (fields["desiredActive"] as? JsonPrimitive)?.booleanOrNull ?: error("invalid_desired_active"),
+    viewerCount = (fields["viewerCount"] as? JsonPrimitive)?.intOrNull ?: error("invalid_desired_viewers"),
+    reason = string("reason"), revision = string("revision"), updatedAt = string("updatedAt"),
+    coldRestartId = ticketSpacetimeOptionalString(fields["coldRestartId"]), coldRestartPhase = phase
+  )
 }
 
 private fun JsonElement.toKeyframeCommandOrNull(
@@ -538,6 +587,8 @@ private val KEYFRAME_COMMAND_FIELD_NAMES = listOf(
   "expiresAt"
 )
 private const val COMMAND_SUBSCRIPTION_TABLE = "ticketremote_service_stream_command"
+private const val DESIRED_SUBSCRIPTION_TABLE = "ticketremote_stream_desired_state"
+private val STREAM_DESIRED_FIELDS = listOf("id", "ticketId", "backendId", "desiredActive", "viewerCount", "reason", "revision", "updatedBy", "updatedAt", "coldRestartId", "coldRestartPhase", "coldRestartStartedAt", "coldRestartError")
 private const val COMMAND_SUBSCRIPTION_REQUEST_ID = 0
 private const val MAX_KEYFRAME_COMMANDS_PER_MESSAGE = 128
 private const val MAX_KEYFRAME_MESSAGE_CHARS = 768 * 1024

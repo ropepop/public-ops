@@ -350,15 +350,14 @@ internal class TicketSecureWindowCaptureBypassOwner(
     debuggable: String,
     secureWindows: String
   ): TicketSecureWindowCaptureBypassReleaseResult {
-    // Always attempt both restorations, even when the first command fails or throws.
-    val secureAttempt = runRestoreOperation(restoreSecureWindowsScript(secureWindows))
-    val debuggableAttempt = runRestoreOperation(restoreDebuggableScript(debuggable))
-    val after = runCatchingReadback()
-    val secureProved = after.ok && after.disableSecureWindows == secureWindows
-    val debuggableProved = after.ok && after.debuggable == debuggable
+    // Both writes, independent readback and conditional state removal share one
+    // transaction. A failed first write must never skip the second restoration.
+    val transaction = runRestoreOperation(restoreSettingsTransaction(debuggable, secureWindows))
+    val after = readbackFromResult(transaction)
+    val secureProved = transaction.ok && after.ok && after.disableSecureWindows == secureWindows
+    val debuggableProved = transaction.ok && after.ok && after.debuggable == debuggable
     val bothProved = secureProved && debuggableProved
-    val stateCleared = bothProved &&
-      (!before.stateFilePresent || runRestoreOperation(CLEAR_SAVED_STATE_SCRIPT).ok)
+    val stateCleared = bothProved && !after.stateFilePresent
     val result = TicketSecureWindowCaptureBypassReleaseResult(
       secureWindowsRestored = secureProved,
       debuggableRestored = debuggableProved,
@@ -366,8 +365,6 @@ internal class TicketSecureWindowCaptureBypassOwner(
       cleanupRequired = !stateCleared,
       detail = buildString {
         append("saved_original=").append(before.savedOriginalValid)
-        append(" secure_attempt=").append(secureAttempt.ok)
-        append(" debuggable_attempt=").append(debuggableAttempt.ok)
         append(" secure_proved=").append(secureProved)
         append(" debuggable_proved=").append(debuggableProved)
         append(" state_cleared=").append(stateCleared)
@@ -463,7 +460,8 @@ internal class TicketSecureWindowCaptureBypassOwner(
     val disableSecureWindows = values["disable_secure_windows"].orEmpty()
     val stateFilePresent = values["state_file_present"] == "1"
     return TicketSecureWindowCaptureBypassReadback(
-      ok = debuggable in TicketSecureWindowCaptureBypassReadback.VALID_DEBUGGABLE_VALUES &&
+      ok = values["state_file_present"] in setOf("0", "1") &&
+        debuggable in TicketSecureWindowCaptureBypassReadback.VALID_DEBUGGABLE_VALUES &&
         disableSecureWindows in TicketSecureWindowCaptureBypassReadback.VALID_SECURE_VALUES,
       debuggable = debuggable,
       disableSecureWindows = disableSecureWindows,
@@ -490,13 +488,18 @@ internal class TicketSecureWindowCaptureBypassOwner(
   private fun failureSummary(result: RootResult): String =
     "exit_${result.exitCode}_duration_${result.durationMs.coerceAtLeast(0L)}ms"
 
-  private fun restoreSecureWindowsScript(value: String): String = when (value) {
-    "null" -> "$RESTORE_SECURE_WINDOWS_PREFIX\nsettings delete secure disable_secure_windows\n"
-    else -> "$RESTORE_SECURE_WINDOWS_PREFIX\nsettings put secure disable_secure_windows $value\n"
-  }
-
-  private fun restoreDebuggableScript(value: String): String =
-    "$RESET_DEBUGGABLE_FUNCTION\n# ticket_secure_capture_restore_debuggable\nreset_debuggable $value\n"
+  private fun restoreSettingsTransaction(debuggable: String, secureWindows: String): String = """
+# ticket_secure_capture_restore_transaction
+$RESET_DEBUGGABLE_FUNCTION
+${if (secureWindows == "null") "settings delete secure disable_secure_windows" else "settings put secure disable_secure_windows $secureWindows"} >/dev/null 2>&1 || true
+reset_debuggable $debuggable >/dev/null 2>&1 || true
+$READ_LIVE_STATE
+if [ "${'$'}debuggable" = "$debuggable" ] && [ "${'$'}disable_secure_windows" = "$secureWindows" ]; then
+  rm -f "$STATE_FILE" >/dev/null 2>&1 || true
+fi
+$READ_SAVED_STATE
+$PRINT_READBACK
+""".trimIndent()
 
   private companion object {
     val DEFAULT_COMMAND_TIMEOUT: Duration = 5.seconds
@@ -645,13 +648,5 @@ fi
 save_state || exit 26
 """
 
-    const val RESTORE_SECURE_WINDOWS_PREFIX = "# ticket_secure_capture_restore_secure_windows"
-
-    const val CLEAR_SAVED_STATE_SCRIPT = """
-# ticket_secure_capture_clear_saved_state
-state_file="$STATE_FILE"
-rm -f "${'$'}state_file" || exit 40
-[ ! -e "${'$'}state_file" ] || exit 41
-"""
   }
 }

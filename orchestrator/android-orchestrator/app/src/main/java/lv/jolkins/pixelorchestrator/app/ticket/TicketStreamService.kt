@@ -4177,6 +4177,7 @@ class TicketStreamService : Service() {
     hardwareCaptureVerified = false
     hardwareFrameBroadcastAllowed = false
     activeCaptureMode = CAPTURE_MODE_IDLE
+    if (reason == "owner_cold_restart") cancelAndJoinRootHardwareH264CapturePreparation(reason)
     rootH264BlankProbeJob?.cancel()
     rootH264BlankProbeJob = null
     streamWatchdogJob?.cancel()

@@ -118,6 +118,25 @@ class TicketSpacetimeCommandExpiryTest {
   }
 
   @Test
+  fun desiredStateUpdatesShareTheCommandSnapshotAndClearOnDisconnect() {
+    fun row(phase: String) = JsonPrimitive("""["ticket:pixel","ticket","pixel",false,0,"cold_restart","operation","owner","2026-09-08T00:00:00Z",[0,"operation"],[0,"$phase"],[0,"2026-09-08T00:00:00Z"],[1,[]]]""").toString()
+    fun update(phase: String) = parseTicketSpacetimeCommandSubscriptionMessage(
+      """{"TransactionUpdateLight":{"update":{"tables":[{"table_name":"ticketremote_stream_desired_state",
+      "updates":[{"Uncompressed":{"deletes":[${row("stopping")}],"inserts":[${row(phase)}]}}]}]}}}""", "ticket", "pixel")
+    val inbox = TicketCommandInbox()
+    inbox.apply(TicketSpacetimeCommandSubscriptionMessage(TicketSpacetimeCommandSubscriptionMessageKind.APPLIED))
+    inbox.apply(update("stopping"))
+    assertTrue(inbox.controlSnapshot()!!.desired!!.coldRestartBlocked)
+    assertEquals("operation", inbox.controlSnapshot()!!.desired!!.coldRestartId)
+    inbox.apply(update("reloading"))
+    assertFalse(inbox.controlSnapshot()!!.desired!!.coldRestartBlocked)
+    inbox.disconnected()
+    assertNull(inbox.controlSnapshot())
+    inbox.apply(TicketSpacetimeCommandSubscriptionMessage(TicketSpacetimeCommandSubscriptionMessageKind.APPLIED))
+    assertNull(inbox.controlSnapshot()!!.desired)
+  }
+
+  @Test
   fun coldStopPassesTheLiveSubscriptionAllowlist() {
     val row = JsonPrimitive(JsonArray(listOf(
       "cold-stop:operation", "ticket", "pixel", "cold_stop", "pending", "operation", "owner_cold_restart", "{}",
