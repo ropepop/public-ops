@@ -118,6 +118,22 @@ class TicketSpacetimeCommandExpiryTest {
   }
 
   @Test
+  fun coldStopPassesTheLiveSubscriptionAllowlist() {
+    val row = JsonPrimitive(JsonArray(listOf(
+      "cold-stop:operation", "ticket", "pixel", "cold_stop", "pending", "operation", "owner_cold_restart", "{}",
+      "2026-09-07T00:00:00Z", "2026-09-07T00:00:00Z", "2099-01-01T00:00:00Z"
+    ).map(::JsonPrimitive)).toString()).toString()
+    val message = parseTicketSpacetimeCommandSubscriptionMessage(
+      """{"TransactionUpdateLight":{"update":{"tables":[{"table_name":"ticketremote_service_stream_command",
+        "updates":[{"Uncompressed":{"deletes":[],"inserts":[$row]}}]}]}}}""", "ticket", "pixel")
+    val inbox = TicketCommandInbox()
+    inbox.apply(TicketSpacetimeCommandSubscriptionMessage(TicketSpacetimeCommandSubscriptionMessageKind.APPLIED, emptyList()))
+    inbox.apply(message)
+    assertEquals("cold_stop", inbox.snapshot()?.single()?.commandType)
+    assertEquals("operation", inbox.snapshot()?.single()?.revision)
+  }
+
+  @Test
   fun recordedTerminalOutcomeSurvivesAnAcknowledgementRetry() {
     val results = TicketCommandResults()
     val outcome = TicketSpacetimeCommandResult(true, "applied", "streaming")

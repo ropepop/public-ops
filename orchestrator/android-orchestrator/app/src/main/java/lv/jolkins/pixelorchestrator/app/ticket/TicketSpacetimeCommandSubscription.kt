@@ -521,7 +521,7 @@ private val LONG_SUBSCRIPTION_BACKOFF_CATEGORIES = setOf(
 private val LOCAL_SUBSCRIPTION_HOSTS = setOf("localhost", "127.0.0.1", "::1")
 private const val COMMAND_SUBSCRIPTION_PROTOCOL = "v1.json.spacetimedb"
 private val LIVE_TICKET_COMMAND_TYPES = setOf(
-  "start", "ticket_action_v3",
+  "start", "cold_stop", "ticket_action_v3",
   "generate_control_code", "control_code_browser_capture", "vivi_reauth",
 )
 private val KEYFRAME_COMMAND_FIELD_NAMES = listOf(
