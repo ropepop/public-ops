@@ -1,5 +1,7 @@
 # Ticket Streaming Architecture
 
+Resource ownership update, 8 September 2026: each captured hardware picture owns at most one lazily created readable copy. Visibility and semantic recognition reuse that copy while retaining their own probe dimensions and filtering. The existing shared-picture lifetime releases the readable copy, original bitmap, and hardware buffer after the last reader finishes; encoding continues to read the original bitmap. The single pending-picture handoff, capture cadence, display protection, and proof ordering are unchanged.
+
 This is the deep Pixel stream and capture note. It is not the first Ticket document.
 
 ## V2 implementation — pending release

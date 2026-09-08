@@ -198,7 +198,7 @@ public final class TicketRootHardwareH264CaptureMain {
             (sent < startupVisibilityFrames || started - lastVisibilityProbeAt >= VISIBILITY_PROBE_INTERVAL_MILLIS);
           if (shouldProbeVisibility) {
             lastVisibilityProbeAt = started;
-            visible = frameLooksVisible(source.bitmap, sourceCrop);
+            visible = frameLooksVisible(source, sourceCrop);
             lastVisibilityVisible = visible;
             if (visible) {
               blockedOrBlankFrames = 0;
@@ -227,7 +227,7 @@ public final class TicketRootHardwareH264CaptureMain {
           }
           if (controlCodeVisualProbeActive) {
             VisualProbeClassification visual = classifyControlCodeVisualState(
-              source.bitmap,
+              source,
               sourceCrop,
               visualProbeRequest.cleanup,
               visualProbeRequest.submitLayout,
@@ -295,7 +295,7 @@ public final class TicketRootHardwareH264CaptureMain {
             // Reuse this ordinary capture, before any codec draw/drain. This is
             // current-view recognition only; date/list search stays command-owned.
             VisualProbeClassification current = classifyControlCodeVisualState(
-              source.bitmap, sourceCrop, false, false, true, true
+              source, sourceCrop, false, false, true, true
             );
             System.err.println("PHONE_CONTROL_OBSERVATION method=ticket_action_visual_probe" +
               " capture_start_us=" + captureStartUs + " result=" + current.state +
@@ -876,15 +876,10 @@ public final class TicketRootHardwareH264CaptureMain {
     );
   }
 
-  private static boolean frameLooksVisible(Bitmap source, Rect sourceCrop) {
-    Bitmap readableSource = source;
-    boolean copiedSource = false;
+  private static boolean frameLooksVisible(CapturedFrame source, Rect sourceCrop) {
+    Bitmap readableSource = source.readableBitmap();
     Bitmap probe = Bitmap.createBitmap(VISIBILITY_SAMPLE_WIDTH, VISIBILITY_SAMPLE_HEIGHT, Bitmap.Config.ARGB_8888);
     try {
-      if (source.getConfig() == Bitmap.Config.HARDWARE) {
-        readableSource = source.copy(Bitmap.Config.ARGB_8888, false);
-        copiedSource = true;
-      }
       Canvas canvas = new Canvas(probe);
       Paint paint = new Paint();
       paint.setFilterBitmap(false);
@@ -904,22 +899,18 @@ public final class TicketRootHardwareH264CaptureMain {
       return TicketCaptureVisibilityClassifier.looksVisible(pixels);
     } finally {
       probe.recycle();
-      if (copiedSource && readableSource != null) {
-        readableSource.recycle();
-      }
     }
   }
 
   private static VisualProbeClassification classifyControlCodeVisualState(
-    Bitmap source,
+    CapturedFrame source,
     Rect sourceCrop,
     boolean cleanupProbe,
     boolean submitLayoutProbe,
     boolean ticketActionProbe,
     boolean ticketCurrentOnly
   ) {
-    Bitmap readableSource = source;
-    boolean copiedSource = false;
+    Bitmap readableSource = source.readableBitmap();
     int probeWidth = ticketActionProbe
       ? TicketVisualActionClassifier.PROBE_WIDTH
       : (submitLayoutProbe || cleanupProbe)
@@ -936,10 +927,6 @@ public final class TicketRootHardwareH264CaptureMain {
       Bitmap.Config.ARGB_8888
     );
     try {
-      if (source.getConfig() == Bitmap.Config.HARDWARE) {
-        readableSource = source.copy(Bitmap.Config.ARGB_8888, false);
-        copiedSource = true;
-      }
       Canvas canvas = new Canvas(probe);
       // Classification reads the capture bitmap before it is drawn into the MediaCodec surface.
       // The source bitmap already has normal channel order; the red/blue correction belongs only
@@ -1026,9 +1013,6 @@ public final class TicketRootHardwareH264CaptureMain {
       );
     } finally {
       probe.recycle();
-      if (copiedSource && readableSource != null) {
-        readableSource.recycle();
-      }
     }
   }
 
@@ -1322,6 +1306,8 @@ public final class TicketRootHardwareH264CaptureMain {
     private final Bitmap bitmap;
     private final Object result;
     private final HardwareBuffer hardwareBuffer;
+    // Only the capture/recognition owner creates this copy. Encoding reads bitmap.
+    private Bitmap readableCopy;
     private final TicketSharedFrameLifetime lifetime = new TicketSharedFrameLifetime(this::releaseResources);
 
     CapturedFrame(Bitmap bitmap, Object result, HardwareBuffer hardwareBuffer) {
@@ -1330,11 +1316,24 @@ public final class TicketRootHardwareH264CaptureMain {
       this.hardwareBuffer = hardwareBuffer;
     }
 
+    Bitmap readableBitmap() {
+      if (bitmap.getConfig() != Bitmap.Config.HARDWARE) return bitmap;
+      if (readableCopy == null) {
+        readableCopy = bitmap.copy(Bitmap.Config.ARGB_8888, false);
+        if (readableCopy == null) throw new IllegalStateException("capture bitmap copy failed");
+      }
+      return readableCopy;
+    }
+
     void retain() { lifetime.retain(); }
 
     @Override public void close() { lifetime.close(); }
 
     private void releaseResources() {
+      if (readableCopy != null) {
+        readableCopy.recycle();
+        readableCopy = null;
+      }
       if (bitmap != null) {
         bitmap.recycle();
       }
