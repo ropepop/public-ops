@@ -305,6 +305,7 @@ class TicketStreamService : Service() {
   @Volatile private var ticketVisualActionJobOwnershipActive: Boolean = false
   @Volatile private var ticketVisualActionCaptureLeaseActive: Boolean = false
   @Volatile private var viviReauthCaptureLeaseActive: Boolean = false
+  @Volatile private var ticketColdRestartBlocked: Boolean = false
   @Volatile private var ticketActionPanelDarkLeaseSnapshot = TicketActionPanelDarkLeaseSnapshot()
   private val ticketActionPanelDarkLeaseFailures = AtomicLong(0L)
   @Volatile private var activeTicketActionPanelDarkLease: TicketActionPanelDarkLease? = null
@@ -978,6 +979,22 @@ class TicketStreamService : Service() {
       ?: command.reason.ifBlank { command.commandType }
     return try {
       when (command.commandType) {
+        "cold_stop" -> sessionMutex.withLock {
+          ticketColdRestartBlocked = true
+          if (controlCodeRequestActive() || ticketVisualActionCaptureLeaseActive ||
+            viviReauthCaptureLeaseActive || ticketVisualActionJobOwnershipActive) {
+            TicketSpacetimeCommandResult(false, "phone_work_in_progress", ticketSpacetimeStreamState())
+          } else {
+            val stopped = stopTicketSessionLocked("owner_cold_restart")
+            val health = rootHardwareH264CaptureEngine.snapshot()
+            val proved = stopped.ok && !streamActive && !health.active &&
+              health.encoderProcessCount == 0 && health.staleCaptureProcessCount == 0 &&
+              !secureWindowCaptureBypassOwner.snapshot().active &&
+              secureWindowCaptureBypassOwner.currentLease() == null
+            TicketSpacetimeCommandResult(proved,
+              if (proved) "cold_capture_released" else "cold_shutdown_unproved", ticketSpacetimeStreamState())
+          }
+        }
         "start" -> {
           if (controlCodeRequestActive()) {
             TicketSpacetimeCommandResult(
@@ -3642,6 +3659,10 @@ class TicketStreamService : Service() {
 
   private fun JsonObject.longValue(key: String): Long? = this[key]?.jsonPrimitive?.longOrNull
 
+  internal fun setTicketColdRestartBlocked(blocked: Boolean) {
+    ticketColdRestartBlocked = blocked
+  }
+
   private suspend fun startTicketSession(
     prepareCaptureWithCurrentPhoneMutationOwnership: Boolean = false,
     timeoutMillis: Long = SESSION_START_TIMEOUT_MILLIS,
@@ -3664,6 +3685,9 @@ class TicketStreamService : Service() {
         )
       }
       sessionMutex.withLock {
+        if (ticketColdRestartBlocked) {
+          return@withLock TicketSessionResponse(false, "cold_restart", "Ticket is entering cold mode")
+        }
         lockedStartDecision?.invoke() ?: startTicketSessionLocked(
           scheduleCaptureStart = !prepareCaptureWithCurrentPhoneMutationOwnership,
           controlCodeOwnsStart = prepareCaptureWithCurrentPhoneMutationOwnership,
@@ -3997,7 +4021,17 @@ class TicketStreamService : Service() {
 
   private fun canReuseActiveHardwareStreamWithoutRootRevalidation(): Boolean {
     if (!streamActive || activeCaptureMode != CAPTURE_MODE_ROOT_HARDWARE_H264 || !hardwareCaptureVerified) return false
+    if (ticketSessionState == TICKET_SESSION_NEEDS_ATTENTION || lastRootH264BlankProbeResult == "secure_capture_blocked") return false
+    if (ticketVisualActionCaptureLeaseActive || viviReauthCaptureLeaseActive || ticketVisualActionJobOwnershipActive) return false
+    if (!secureWindowCaptureBypassOwner.snapshot().active || secureWindowCaptureBypassOwner.currentLease() == null) return false
     val now = SystemClock.elapsedRealtime()
+    val health = rootHardwareH264CaptureEngine.snapshot(now)
+    // A parked, admitted encoder is reusable even after its last picture expires.
+    // Presentation still waits for a newly demanded, current picture.
+    if (health.active && health.ordinaryCaptureDemandGated &&
+      (!health.captureFrameExpected || health.captureFrameExpectedAgoMillis?.let {
+        it < STREAM_WATCHDOG_NO_FRAME_RESTART_MILLIS
+      } == true)) return true
     val frameAge = ageMillis(lastFrameSentAtMillis, now) ?: return false
     viviStateMemory.recentTicketDetailWithin(ACTIVE_STREAM_REUSE_TICKET_DETAIL_MAX_AGE_MILLIS)
       ?: return false
@@ -4056,6 +4090,7 @@ class TicketStreamService : Service() {
       encoderState = health.state,
       ordinaryCaptureDemandGated = health.ordinaryCaptureDemandGated,
       captureFrameExpected = health.captureFrameExpected,
+      captureFrameExpectedAgoMillis = health.captureFrameExpectedAgoMillis,
       firstUsefulFramePending = hardwareStartupFirstUsefulFramePending(health),
       frameAgeMillis = ageMillis(lastFrameSentAtMillis, nowMillis),
       encoderStartAgeMillis = ageMillis(lastEncoderStartAtMillis, nowMillis),
@@ -4652,6 +4687,7 @@ class TicketStreamService : Service() {
   }
 
   private fun ensureEncoderIfPossible() {
+    if (ticketColdRestartBlocked) return
     if (!streamActive || (videoClients.isEmpty() && !streamCaptureNeededForControlCodeRequest())) {
       return
     }
@@ -4661,6 +4697,7 @@ class TicketStreamService : Service() {
   }
 
   private fun prewarmRootHardwareH264CaptureIfPossible(reason: String) {
+    if (ticketColdRestartBlocked) return
     if (!streamActive || (videoClients.isEmpty() && !streamCaptureNeededForControlCodeRequest())) {
       return
     }
@@ -4815,7 +4852,7 @@ class TicketStreamService : Service() {
   }
 
   private fun streamWatchdogShouldRun(): Boolean {
-      return streamActive &&
+    return !ticketColdRestartBlocked && streamActive &&
       activeCaptureMode == CAPTURE_MODE_ROOT_HARDWARE_H264 &&
       (videoClients.isNotEmpty() || streamCaptureNeededForControlCodeRequest()) &&
       ticketSessionState != TICKET_SESSION_NEEDS_ATTENTION &&
@@ -4856,6 +4893,11 @@ class TicketStreamService : Service() {
     val health = rootHardwareH264CaptureEngine.snapshot(nowMillis)
     if (health.active && health.ordinaryCaptureDemandGated && !health.captureFrameExpected) {
       streamWatchdogStage = "demand_idle"
+      return
+    }
+    if (health.active && health.ordinaryCaptureDemandGated &&
+      health.captureFrameExpectedAgoMillis?.let { it < STREAM_WATCHDOG_NO_FRAME_RESTART_MILLIS } == true) {
+      streamWatchdogStage = "waiting_demanded_frame"
       return
     }
     if (hardwareStartupFirstUsefulFramePending(health)) {

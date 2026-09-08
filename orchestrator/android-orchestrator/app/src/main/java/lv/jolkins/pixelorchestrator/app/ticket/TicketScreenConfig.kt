@@ -100,6 +100,7 @@ data class TicketHardwareH264Health(
   val frameDependencyMode: String = TicketScreenConfig.ROOT_HARDWARE_H264_FRAME_DEPENDENCY_MODE,
   val ordinaryCaptureDemandGated: Boolean = false,
   val captureFrameExpected: Boolean = false,
+  val captureFrameExpectedAgoMillis: Long? = null,
   val intervalMode: String = "",
   val currentIntervalMillis: Long? = null,
   val colorCorrection: String = TicketScreenConfig.ROOT_HARDWARE_H264_COLOR_CORRECTION,

@@ -2,6 +2,12 @@
 
 This is the deep Pixel stream and capture note. It is not the first Ticket document.
 
+## Warm reuse and explicit cold restart
+
+The session owner may reuse an admitted, verified, demand-idle hardware encoder without requiring its last cached picture to remain fresh. The current secure-capture lease must remain active and other physical-action owners must be absent. Fresh picture presentation and action authority retain their existing deadlines. Demand watchdog grace begins at the first successful helper write that expects a picture and is not extended by repeated requests. Reading a current frame clears that expectation. An encoder replacement inside an admitted session starts normally instead of waiting for the prior helper's consumed activation token.
+
+Owner-requested cold restart uses the existing durable stream desired-state row and one `cold_stop` command. The worker revalidates the matching operation and stopping phase before dispatch, blocks all local capture starts/recovery, then calls the session owner's full stop path under its mutex. It acknowledges `cold_capture_released` only after capture is inactive, no encoder/stale capture process remains, and the secure-capture lease has been released. The relay independently cancels real warm timers and clears picture/delivery state before allowing viewer-page reload. Failed or timed-out proof retains the barrier; retries require a new explicit owner request. Ordinary false desired state remains distinct from this explicit, acknowledged shutdown.
+
 ## V2 implementation — pending release
 
 The V2 working tree is not deployed. The release record and remaining acceptance
