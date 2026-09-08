@@ -8,17 +8,49 @@ import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.Assert.*
 import org.junit.Test
 
 class TicketSpacetimeHttpTest {
+  @Test fun healthyRequestsReuseTheirConnectionWithoutReplayingAmbiguousWrites() = runBlocking {
+    MockWebServer().use { server ->
+      server.enqueue(MockResponse().setBody("one"))
+      server.enqueue(MockResponse().setBody("two"))
+      server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+      server.start()
+      val client = TicketSpacetimeHttpClient(server.url("/").newBuilder().host("127.0.0.1").build().toString().removeSuffix("/"), "test-token", 1_000)
+      assertEquals("one", client.post("/call", "application/json", "[]"))
+      assertEquals("two", client.post("/call", "application/json", "[]"))
+      assertEquals(0, server.takeRequest().sequenceNumber)
+      assertEquals(1, server.takeRequest().sequenceNumber)
+      assertTrue(runCatching { client.post("/call", "application/json", "[]") }.isFailure)
+      assertEquals(3, server.requestCount)
+    }
+  }
+
+  @Test fun stalledResponseBodyIsCancelledAndTheNextRequestStillWorks() = runBlocking {
+    MockWebServer().use { server ->
+      server.enqueue(MockResponse().setBody("slow").setBodyDelay(2, TimeUnit.SECONDS))
+      server.enqueue(MockResponse().setBody("healthy"))
+      server.start()
+      val client = TicketSpacetimeHttpClient(server.url("/").newBuilder().host("127.0.0.1").build().toString().removeSuffix("/"), "test-token", 200)
+      val started = System.nanoTime()
+      assertTrue(runCatching { client.post("/call", "application/json", "[]") }.isFailure)
+      assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started) < 1_000)
+      assertNotNull(server.takeRequest(1, TimeUnit.SECONDS))
+      assertEquals("healthy", client.post("/call", "application/json", "[]"))
+      assertEquals(2, server.requestCount)
+    }
+  }
+
   private fun server(handler: (RecordedRequest) -> MockResponse, check: (String) -> Unit) {
     MockWebServer().use { server ->
       server.dispatcher = object : Dispatcher() {
         override fun dispatch(request: RecordedRequest) = handler(request)
       }
       server.start()
-      check(server.url("/").toString().removeSuffix("/"))
+      check(server.url("/").newBuilder().host("127.0.0.1").build().toString().removeSuffix("/"))
     }
   }
 
