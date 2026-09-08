@@ -8,10 +8,11 @@ The session owner may reuse an admitted, verified, demand-idle hardware encoder 
 
 Owner-requested cold restart uses the existing durable stream desired-state row and one `cold_stop` command. The worker revalidates the matching operation and stopping phase before dispatch, blocks all local capture starts/recovery, then calls the session owner's full stop path under its mutex. It acknowledges `cold_capture_released` only after capture is inactive, no encoder/stale capture process remains, and the secure-capture lease has been released. The relay independently cancels real warm timers and clears picture/delivery state before allowing viewer-page reload. Failed or timed-out proof retains the barrier; retries require a new explicit owner request. Ordinary false desired state remains distinct from this explicit, acknowledged shutdown.
 
-## V2 implementation — pending release
+## Current V2 implementation
 
-The V2 working tree is not deployed. The release record and remaining acceptance
-work are tracked in the ops checkout's `.ai/result.md`.
+V2 is the current deployed protocol. The live product contract is maintained in
+the ops checkout's `workloads/ticket-remote/CURRENT.md`; use current release
+provenance and fresh device/browser checks when validating another change.
 
 Command HTTP and optional-log HTTP share one bounded request implementation,
 with separate credentials, timeouts and execution lanes. Both reject redirects;
