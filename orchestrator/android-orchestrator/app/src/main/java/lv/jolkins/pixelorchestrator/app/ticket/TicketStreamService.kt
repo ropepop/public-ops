@@ -4169,7 +4169,6 @@ class TicketStreamService : Service() {
   }
 
   private suspend fun stopTicketSessionLocked(reason: String): TicketSessionResponse {
-    val stopStartedAt = SystemClock.elapsedRealtime()
     clientDisconnectStopJob?.cancel()
     clientDisconnectStopJob = null
     startupDisconnectGraceUntilMillis = 0L
@@ -4187,10 +4186,18 @@ class TicketStreamService : Service() {
     resetFrameEpoch("session_stop_$reason", active = false)
     cancelInactivityTimer()
     cancelForegroundGuard()
-    rootHardwareH264CaptureEngine.stopAndJoin(reason)
-    val captureStoppedAt = SystemClock.elapsedRealtime()
-    val bypassRelease = disableSecureWindowCaptureBypass("session_stop:$reason")
-    val settingsRestoredAt = SystemClock.elapsedRealtime()
+    val stopCapture: suspend () -> Unit = {
+      rootHardwareH264CaptureEngine.stopAndJoin(reason)
+    }
+    val restoreSettings: suspend () -> TicketSecureWindowCaptureBypassReleaseResult = {
+      disableSecureWindowCaptureBypass("session_stop:$reason")
+    }
+    val bypassRelease = if (reason == "owner_cold_restart" && ticketColdRestartBlocked) {
+      completeTicketColdTeardown(stopCapture, restoreSettings)
+    } else {
+      stopCapture()
+      restoreSettings()
+    }
 
     controlCodeModeActive = false
     lastMessage = if (bypassRelease.ok) {
@@ -4211,8 +4218,6 @@ class TicketStreamService : Service() {
     hideBlackoutOverlay()
     releaseTicketScreenAwake()
     closeAllClients("session_stop_$reason")
-    if (reason == "owner_cold_restart") android.util.Log.i("TicketStreamService",
-      "cold_stop_timing capture_ms=${captureStoppedAt - stopStartedAt} settings_ms=${settingsRestoredAt - captureStoppedAt} final_ms=${SystemClock.elapsedRealtime() - settingsRestoredAt}")
     return TicketSessionResponse(
       ok = bypassRelease.ok,
       state = if (bypassRelease.ok) "stopped" else "needs_attention",
