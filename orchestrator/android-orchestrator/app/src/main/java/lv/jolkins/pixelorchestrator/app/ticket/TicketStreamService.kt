@@ -266,10 +266,12 @@ class TicketStreamService : Service() {
   private val streamStartAdmission = TicketStreamStartAdmission()
   private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
   private val rootExecutor = TicketRootCommandWorker()
-  private val secureWindowCaptureBypassFallbackRootExecutor = TicketRootCommandWorker()
+  private val secureCaptureRootExecutor = TicketRootCommandWorker()
   private val secureWindowCaptureBypassOwner = TicketSecureWindowCaptureBypassOwner(
-    primaryRootExecutor = rootExecutor,
-    fallbackRootExecutor = secureWindowCaptureBypassFallbackRootExecutor,
+    // Keep capture-settings work independent of encoder process verification.
+    // Reuse the existing second worker instead of adding another root transport.
+    primaryRootExecutor = secureCaptureRootExecutor,
+    fallbackRootExecutor = rootExecutor,
     onEvent = { event, detail -> recordTicketEvent(event, detail) }
   )
   private val inputRootExecutor = TicketRootCommandWorker()
@@ -672,7 +674,7 @@ class TicketStreamService : Service() {
     ticketActionPanelDarkVerifyRootExecutor.close()
     wakeRootExecutor.close()
     foregroundRootExecutor.close()
-    secureWindowCaptureBypassFallbackRootExecutor.close()
+    secureCaptureRootExecutor.close()
     rootExecutor.close()
     super.onDestroy()
   }
