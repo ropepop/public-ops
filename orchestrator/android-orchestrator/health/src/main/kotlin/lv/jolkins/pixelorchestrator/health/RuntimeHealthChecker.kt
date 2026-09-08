@@ -10,7 +10,7 @@ class RuntimeHealthChecker(
 
   suspend fun check(config: StackConfigV1): HealthSnapshot {
     val probe = commandRunner.run(buildProbeCommand(config))
-    val parsed = if (probe.ok) parseProbeOutput(probe.stdout) else null
+    val parsed = if (probe.ok) parseProbeOutput(probe.stdout, config) else null
     val nowEpoch = System.currentTimeMillis() / 1000
     val rootValue = parsed?.idU?.trim().orEmpty()
     val listenersOutput = parsed?.listeners.orEmpty()
@@ -776,7 +776,7 @@ class RuntimeHealthChecker(
     return maxOf(30L, maxBackoffSeconds + maxPollSeconds + 5L)
   }
 
-  private fun parseProbeOutput(stdout: String): ParsedProbe? {
+  private fun parseProbeOutput(stdout: String, config: StackConfigV1): ParsedProbe? {
     var section: ProbeSection = ProbeSection.NONE
     var seenId = false
     var seenListeners = false
@@ -1411,15 +1411,17 @@ class RuntimeHealthChecker(
     }
 
     if (
-      !seenId || !seenListeners || !seenDdns || !seenDdnsLastIpv4 || !seenSupervisorLoopHeartbeat || !seenTrainPid || !seenTrainTunnelEnabled || !seenTrainTunnelSupervisorPid ||
+      !seenId || !seenListeners || !seenSupervisorLoopHeartbeat ||
+      (isModuleEnabled(config, "ddns") && config.ddns.enabled && (!seenDdns || !seenDdnsLastIpv4)) ||
+      (isModuleEnabled(config, "train_bot") && (!seenTrainPid || !seenTrainTunnelEnabled || !seenTrainTunnelSupervisorPid ||
       !seenTrainTunnelPid || !seenTrainTunnelPublicBaseUrl || !seenTrainBotPublicRootCode ||
       !seenTrainBotPublicAppCode || !seenTrainBotTunnelProbeAvailable || !seenTrainHeartbeat ||
-      !seenTrainScheduleRequired || !seenTrainScheduleFresh || !seenTrainScheduleServiceDate || !seenTrainScheduleRows ||
-      !seenSatiksmePid || !seenSatiksmeTunnelEnabled || !seenSatiksmeTunnelSupervisorPid || !seenSatiksmeTunnelPid ||
+      !seenTrainScheduleRequired || !seenTrainScheduleFresh || !seenTrainScheduleServiceDate || !seenTrainScheduleRows)) ||
+      (isModuleEnabled(config, "satiksme_bot") && (!seenSatiksmePid || !seenSatiksmeTunnelEnabled || !seenSatiksmeTunnelSupervisorPid || !seenSatiksmeTunnelPid ||
       !seenSatiksmeTunnelPublicBaseUrl || !seenSatiksmePublicRootCode || !seenSatiksmePublicAppCode ||
-      !seenSatiksmeTunnelProbeAvailable || !seenSatiksmeHeartbeat ||
-      !seenNotifierPid || !seenNotifierHeartbeat || !seenNotifierHelperHealthy || !seenNotifierHelperReason ||
-      !seenSubscriptionPid || !seenSubscriptionHeartbeat ||
+      !seenSatiksmeTunnelProbeAvailable || !seenSatiksmeHeartbeat)) ||
+      (isModuleEnabled(config, "site_notifier") && (!seenNotifierPid || !seenNotifierHeartbeat || !seenNotifierHelperHealthy || !seenNotifierHelperReason)) ||
+      (isModuleEnabled(config, "subscription_bot") && (!seenSubscriptionPid || !seenSubscriptionHeartbeat)) ||
       !seenVpnHealth || !seenVpnEnabledEffective ||
       !seenVpnTailscaledLive || !seenVpnTailscaledSock || !seenVpnTailnetIpv4 ||
       !seenVpnGuardChainIpv4 || !seenVpnGuardChainIpv6 ||
@@ -1434,9 +1436,10 @@ class RuntimeHealthChecker(
       !seenManagementWifiEnabled || !seenManagementWifiConnected || !seenManagementWifiIpv4 ||
       !seenManagementMobileIface || !seenManagementMobileIpv4 || !seenManagementActiveTransport ||
       !seenManagementPublicIpv4Candidate || !seenManagementNetworkFingerprint ||
-      !seenRemoteDohTokenizedCode || !seenRemoteDohBareCode || !seenRemoteIdentityInjectCode ||
+      (isModuleEnabled(config, "remote") && (config.remote.dohEnabled || config.remote.dotEnabled) &&
+      (!seenRemoteDohTokenizedCode || !seenRemoteDohBareCode || !seenRemoteIdentityInjectCode ||
       !seenRemotePublicBaseUrl || !seenRemotePublicRootCode || !seenRemotePublicProbeAvailable ||
-      !seenRemotePublicDohTokenizedCode || !seenRemotePublicDohBareCode || !seenRemotePublicIdentityInjectCode ||
+      !seenRemotePublicDohTokenizedCode || !seenRemotePublicDohBareCode || !seenRemotePublicIdentityInjectCode)) ||
       !seenEnd
     ) {
       return null
