@@ -541,8 +541,7 @@ class TicketStreamService : Service() {
       ).also { worker ->
         worker.start()
       }
-      PhonePortraitLock.force(inputRootExecutor)
-      if (!PhonePortraitLock.verify(inputRootExecutor)) {
+      if (!PhonePortraitLock.ensureVerified(inputRootExecutor)) {
         recordTicketEvent("phone_portrait_lock_unverified", "startup")
       }
     }
