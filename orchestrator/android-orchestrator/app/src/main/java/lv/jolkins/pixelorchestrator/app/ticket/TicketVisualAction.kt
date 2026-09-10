@@ -1,6 +1,5 @@
 package lv.jolkins.pixelorchestrator.app.ticket
 
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull

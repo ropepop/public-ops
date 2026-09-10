@@ -3,14 +3,10 @@ package lv.jolkins.pixelorchestrator.app.ticket
 import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.Color
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
-import android.util.Base64
 import android.view.WindowManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -40,13 +36,10 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
-import lv.jolkins.pixelorchestrator.app.MainActivity
 import lv.jolkins.pixelorchestrator.app.SupervisorService
 import lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationPreferencesStore
 import lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationServiceBridge
@@ -64,18 +57,15 @@ import lv.jolkins.pixelorchestrator.rootexec.RootResult
 import lv.jolkins.pixelorchestrator.rootexec.SuRootExecutor
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
-import java.io.ByteArrayOutputStream
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.time.Instant
-import java.util.ArrayDeque
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
-import kotlin.math.roundToInt
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -4477,7 +4467,7 @@ class TicketStreamService : Service() {
     lastTicketScreenWakeAtMillis = now
     serviceScope.launch {
       controlCodePhoneMutationLane.withOwnership {
-        val result = runFastNonTouchScript(
+        val result = runFastNonTouchInput(
           """
           input keyevent KEYCODE_WAKEUP
           wm dismiss-keyguard >/dev/null 2>&1 || true
@@ -7206,9 +7196,8 @@ class TicketStreamService : Service() {
     command: String,
     reason: String,
     timeout: Duration
-  ): RootResult = runPanelDarkCommand(reason) {
-    inputRootExecutor.runScript(boundedNonTouchCommand(command, timeout), timeout)
-  }.copy(command = "[REDACTED]", stdout = "", stderr = "")
+  ): RootResult = runFastNonTouchInput(command, reason, timeout)
+    .copy(command = "[REDACTED]", stdout = "", stderr = "")
 
   private suspend fun runFastOneShotControlSurfaceCloseInput(
     command: String,
@@ -7231,12 +7220,6 @@ class TicketStreamService : Service() {
     command: String, reason: String, timeout: Duration
   ): RootResult = runPanelDarkCommand(reason) {
     wakeRootExecutor.runScript(boundedNonTouchCommand(command, timeout), timeout)
-  }
-
-  private suspend fun runFastNonTouchScript(
-    command: String, reason: String, timeout: Duration
-  ): RootResult = runPanelDarkCommand(reason) {
-    inputRootExecutor.runScript(boundedNonTouchCommand(command, timeout), timeout)
   }
 
   // Keep the descendant deadline independently of the root transport deadline.
@@ -7335,7 +7318,7 @@ class TicketStreamService : Service() {
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
     private const val SERVICE_DESTROY_JOIN_TIMEOUT_MILLIS = 12_000L
-    const val SERVER_VERSION = "ticket-stream-2026-09-06-parallel-picture-readers-v372"
+    const val SERVER_VERSION = "ticket-stream-2026-09-10-cleanup-v373"
     private const val FRAME_ENVELOPE_VERSION = "tsf3"
     private const val TICKET_SESSION_IDLE = "idle"
     private const val TICKET_SESSION_STARTING = "starting"
