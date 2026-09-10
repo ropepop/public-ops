@@ -208,6 +208,8 @@ Pixel starts the private video's transport-control reader immediately after the 
 
 Each admitted private socket has one `TicketVideoDeliveryWriter` for configuration and pictures. It sends configuration before that generation's binary frames and retains at most one newest waiting all-intra frame behind the active write. Reconfiguration invalidates queued work; a stale callback cannot authorize another generation. An independent deadline closes the exact socket even when its stalled write belongs to an older configuration. Invalid or oversized pictures request a coalesced refresh. The former separate configuration/frame pumps and delivery registry are retired.
 
+Only capture configuration and explicit engine restart create a stream epoch. An early armed-capture callback with no configured epoch is discarded; it cannot allocate an epoch ahead of configuration delivery. Callback admission and later frame numbering use the same existing generation-and-dimensions fence.
+
 Control and video socket identity includes the browser page version. Health exposes active client identity/page-version diagnostics so public verification can prove the current Brave tab is running the latest served page rather than a stale cached shell.
 
 The phone owns viewer inactivity truth and timeout enforcement, but the browser owns smooth countdown rendering. The phone sends an immediate inactivity update when activity changes, then broadcasts the steady countdown every five seconds until the final minute, where it returns to one-second updates. The browser fills the visible timer locally between those phone updates so passive ticket viewing does not keep the Pixel sending countdown rows/messages every second.

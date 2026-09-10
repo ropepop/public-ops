@@ -5114,21 +5114,15 @@ class TicketStreamService : Service() {
       if (!streamActive || activeCaptureMode != CAPTURE_MODE_ROOT_HARDWARE_H264) {
         null
       } else {
-        ensureFrameEpoch("frame")
         val currentSize = streamSize
-        if (
-          currentSize == null ||
-          currentSize.width != frame.width ||
-          currentSize.height != frame.height
-        ) {
+        val generation = TicketVideoFrameGeneration(streamEpoch, frame.width, frame.height)
+        // Configuration owns the epoch. An early armed-capture frame must not
+        // create one before the configuration has been queued for the viewers.
+        if (!generation.matches(streamEpoch, currentSize?.width, currentSize?.height)) {
           return@synchronized null
         }
         encodedFrames += 1
-        TicketVideoFrameGeneration(
-          epoch = streamEpoch,
-          width = frame.width,
-          height = frame.height
-        )
+        generation
       }
     }
     if (acceptedGeneration == null) {
@@ -5331,14 +5325,6 @@ class TicketStreamService : Service() {
       videoSendStates.values.forEach { it.configure(expectedEpoch) }
     }
   }
-
-  private fun ensureFrameEpoch(reason: String): Long {
-    if (streamEpoch == 0L) {
-      resetFrameEpoch(reason, active = true)
-    }
-    return streamEpoch
-  }
-
 
   private fun streamPipelineSnapshot(nowMillis: Long): TicketStreamPipeline {
     val protection = secureWindowCaptureBypassOwner.snapshot()
@@ -7318,7 +7304,7 @@ class TicketStreamService : Service() {
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
     private const val SERVICE_DESTROY_JOIN_TIMEOUT_MILLIS = 12_000L
-    const val SERVER_VERSION = "ticket-stream-2026-09-10-cleanup-v373"
+    const val SERVER_VERSION = "ticket-stream-2026-09-10-cleanup-v374"
     private const val FRAME_ENVELOPE_VERSION = "tsf3"
     private const val TICKET_SESSION_IDLE = "idle"
     private const val TICKET_SESSION_STARTING = "starting"
