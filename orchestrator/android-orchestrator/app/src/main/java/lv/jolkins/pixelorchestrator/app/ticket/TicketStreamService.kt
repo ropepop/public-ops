@@ -3139,6 +3139,7 @@ class TicketStreamService : Service() {
     convergenceExtensionMillis: Long = 0L,
     allowUnknown: Boolean = false,
     currentOnly: Boolean = false,
+    useLiveRegistrationEvidence: Boolean = false,
     captureRecoveryBudget: TicketVisualCaptureRecoveryBudget? = null
   ): TicketVisualActionObservation? {
     val startedAtMillis = SystemClock.elapsedRealtime()
@@ -3209,6 +3210,15 @@ class TicketStreamService : Service() {
         consensus.reset()
         consensusStreamEpoch = beforeProbeStreamEpoch
         consensusRestartCount = beforeProbeRestartCount
+      }
+      if (useLiveRegistrationEvidence && currentOnly) {
+        // Startup may already have published the first current ticket picture. Reuse the
+        // same guarded pair as registration instead of keeping its mutation lane for two
+        // additional captures. Other screen states retain the requested-probe path.
+        phoneControlState.registrationEvidence(
+          phoneControlState.updates.value.contextRevision,
+          registrationEvidenceFence(), SystemClock.elapsedRealtime()
+        )?.let { return it.second }
       }
       val started = SystemClock.elapsedRealtime()
       val probeId = if (currentOnly) {
@@ -5614,7 +5624,7 @@ class TicketStreamService : Service() {
       awaitStableTicketVisualActionObservation(
         reason = "fast_open_current_visual:$reason",
         timeoutMillis = (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0L),
-        allowUnknown = false, currentOnly = true
+        allowUnknown = false, currentOnly = true, useLiveRegistrationEvidence = true
       )
     } else null
     val state = if (!focused) TicketViviRecoveryState.OUTSIDE_VIVI
@@ -7388,7 +7398,7 @@ class TicketStreamService : Service() {
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
     private const val SERVICE_DESTROY_JOIN_TIMEOUT_MILLIS = 12_000L
-    const val SERVER_VERSION = "ticket-stream-2026-09-11-registration-v377"
+    const val SERVER_VERSION = "ticket-stream-2026-09-11-registration-v378"
     private const val FRAME_ENVELOPE_VERSION = "tsf3"
     private const val TICKET_SESSION_IDLE = "idle"
     private const val TICKET_SESSION_STARTING = "starting"
