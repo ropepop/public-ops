@@ -13,6 +13,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
@@ -24,6 +25,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
@@ -240,7 +242,8 @@ class TicketStreamService : Service() {
     val inputFence: PhoneAutomationTicketInputFence,
     val captureStreamEpoch: Long,
     val captureRestartCount: Long,
-    val actionMutationGeneration: Long
+    val actionMutationGeneration: Long,
+    val liveEvidence: TicketRegistrationVisualEvidence? = null
   )
 
   private data class TicketActivationPreparationResult(
@@ -316,12 +319,22 @@ class TicketStreamService : Service() {
     },
     onObservation = { observation ->
       val touch = PhoneAutomationServiceBridge.currentRootPhysicalTouchState()
-      phoneControlState.observe(observation,
-        !secureCaptureStartupReady || serviceLifecycleStopping ||
-          ticketVisualActionJobOwnershipActive || viviReauthCaptureLeaseActive ||
+      val otherWork = !secureCaptureStartupReady || serviceLifecycleStopping ||
+          viviReauthCaptureLeaseActive ||
           ticketSpacetimeControlCodeRequestActive() || controlCodeSignatureCleanupRequired ||
-          activeControlCodeKeyboardClamp != null || activeTicketActionPanelDarkLease != null ||
-          touch.active || !touch.available)
+          activeControlCodeKeyboardClamp != null || touch.active || !touch.available
+      val preparingFirstStroke = ticketVisualActionJobOwnershipActive &&
+        ticketActionV3Snapshot.target == TicketVisualActionTarget.REGISTER_CURRENT.wireName &&
+        ticketActionV3Snapshot.phase in setOf(
+          "awaiting_visual_proof", "starting_visual_stream", "preparing_registration_input", "dispatching_registration_gesture"
+        ) && activeTicketActionPanelDarkLease?.snapshot()?.mutationMayHaveDispatched != true
+      val mayPrepare = !otherWork &&
+        ((!ticketVisualActionJobOwnershipActive && activeTicketActionPanelDarkLease == null) || preparingFirstStroke)
+      phoneControlState.observe(
+        observation,
+        otherWork || ticketVisualActionJobOwnershipActive || activeTicketActionPanelDarkLease != null,
+        registrationEvidenceFence().takeIf { mayPrepare }
+      )
     },
     onStateChanged = { health ->
       handleRootHardwareH264CaptureStateChanged(health)
@@ -477,6 +490,14 @@ class TicketStreamService : Service() {
 
   override fun onCreate() {
     super.onCreate()
+    serviceScope.launch {
+      PhoneAutomationServiceBridge.focusedInputStates.collect { input ->
+        phoneControlState.invalidate(
+          "input_window_changed", busy = input.window == null,
+          capturedThroughUs = input.changedAtMillis * 1_000L
+        )
+      }
+    }
     serviceScope.launch {
       var touchBeginCount = -1L
       var available = false
@@ -1969,6 +1990,9 @@ class TicketStreamService : Service() {
           ticketPhoneControlRegistrationIdentity(request.expectedInteractionRevision,
             phoneControlState.exactContext(request.expectedInteractionRevision, SystemClock.elapsedRealtime()))
         } else null
+        if (request.target != TicketVisualActionTarget.REGISTER_CURRENT) {
+          phoneControlState.clearRegistrationEvidence()
+        }
         ticketActionV3Generation += 1L
         ticketActionV3MutationGeneration += 1L
         ticketActionV3Snapshot = TicketVisualActionSnapshot(
@@ -2062,8 +2086,24 @@ class TicketStreamService : Service() {
             "ticket_action_v3_initial", TICKET_ACTION_V3_VISUAL_TIMEOUT_MILLIS
           )
         } else null
+        // Evidence acquisition is read-only and can overlap the owned display protection.
+        // A retained checkpoint or uncertain navigation never receives this preparation.
+        val registrationPreparation = if (
+          request.target == TicketVisualActionTarget.REGISTER_CURRENT &&
+          receivedRegistrationIdentity != null && !recoveringControlCodeCheckpointAtStart &&
+          streamActive && rootHardwareH264CaptureEngine.snapshot().active &&
+          PhoneAutomationServiceBridge.currentFocusedInputState().window?.packageName == TicketScreenConfig.VIVI_PACKAGE &&
+          !loadTicketVisualActionJournal().navigationDispatchUncertain &&
+          ticketActivationCheckpoint(command.id, request.expectedInteractionRevision, request.attemptId) == null
+        ) async {
+          prepareExactTicketActivationDispatch(
+            request, receivedRegistrationIdentity.detailAnchor, generation, panelLease,
+            resumeVivi = false, useLiveEvidence = true
+          )
+        } else null
         try {
           leaseAcquired = panelLease.acquire()
+          if (leaseAcquired) ticketActionTiming?.mark(TicketActionTiming.Phase.PROTECTION_READY)
           provisional = if (!leaseAcquired) {
             request.terminal(
               // The detailed clamp failure remains available in privacy-safe Pixel health. Publish the
@@ -2077,6 +2117,7 @@ class TicketStreamService : Service() {
               generation,
               panelLease,
               receivedRegistrationIdentity,
+              registrationPreparation = registrationPreparation,
               initialObservation = { mayUse ->
                 if (!mayUse) {
                   warmObservation?.cancelAndJoin()
@@ -2121,6 +2162,7 @@ class TicketStreamService : Service() {
           }
         } finally {
           warmObservation?.cancel()
+          registrationPreparation?.cancel()
         }
       }
     } finally {
@@ -2271,6 +2313,7 @@ class TicketStreamService : Service() {
     panelLease: TicketActionPanelDarkLease,
     receivedRegistrationIdentity: TicketRegistrationProof?,
     initialObservation: suspend (Boolean) -> TicketVisualActionObservation? = { null },
+    registrationPreparation: Deferred<TicketActivationPreparationResult>? = null,
     onNewSessionAdmitted: (Long) -> Unit
   ): TicketVisualActionSnapshot {
     loadTicketVisualSwitchAnchorsIfNeeded()
@@ -2321,11 +2364,14 @@ class TicketStreamService : Service() {
         return request.terminal("ticket_action_visual_stream_unavailable")
       }
     }
-    val viviAlreadyFocused = viviFocusedForFastPublicOpen("ticket_action_v3_prelaunch")
+    val viviAlreadyFocused = if (request.target.activatesTicket) {
+      PhoneAutomationServiceBridge.captureTicketInputFence(TicketScreenConfig.VIVI_PACKAGE) != null
+    } else viviFocusedForFastPublicOpen("ticket_action_v3_prelaunch")
     val mayUseWarmObservation = viviAlreadyFocused &&
       !request.target.activatesTicket && !retainedJournal.navigationDispatchUncertain
     if (!mayUseWarmObservation) initialObservation(false)
-    if (request.target.activatesTicket || !viviAlreadyFocused) {
+    if (!viviAlreadyFocused) {
+      registrationPreparation?.cancelAndJoin()
       // The focus lookup can suspend while the physical-touch monitor remains live. Re-check at
       // the exact resume boundary so a touch that arrived during it can never be followed by input.
       if (!panelLease.beforeMutationAllowed()) {
@@ -2336,19 +2382,10 @@ class TicketStreamService : Service() {
       launchViviForWake("ticket_action_v3:${request.target.wireName}")
     }
     ensureRootHardwareH264CaptureIfPossible()
-    rootHardwareH264CaptureEngine.requestImmediateRefresh("ticket_action_v3_capture_lease")
-    if (request.target.activatesTicket) {
-      updateTicketVisualActionPhase(request, "preparing_registration_input")
-      if (!PhoneAutomationServiceBridge.awaitAccessibilityConnection(
-          TICKET_SLIDER_ACCESSIBILITY_RECONNECT_TIMEOUT_MILLIS
-        )
-      ) {
-        return request.terminal("ticket_action_accessibility_unavailable")
-      }
-    }
+    if (request.target.activatesTicket) updateTicketVisualActionPhase(request, "preparing_registration_input")
     val captureRecoveryBudget = TicketVisualCaptureRecoveryBudget()
     // A normal register-current command already names the private ticket identity. Prepare its
-    // exact input fence and two new visual samples once, then use that same preparation for the
+    // exact input fence and two current visual samples once, then use that same preparation for the
     // initial reconciliation and first stroke. Recovery still observes the retained journal
     // before considering any new preparation; it never acquires fresh replay authority.
     val initialPreparation = if (request.target == TicketVisualActionTarget.REGISTER_CURRENT &&
@@ -2364,10 +2401,23 @@ class TicketStreamService : Service() {
         status = "needs_attention",
         terminalPhase = "not_dispatched"
       )
-      val preparation = prepareExactTicketActivationDispatch(
-        request, identity.detailAnchor, generation, panelLease, resumeVivi = false
+      val preparation = if (viviAlreadyFocused && registrationPreparation != null) {
+        registrationPreparation.await()
+      } else prepareExactTicketActivationDispatch(
+        request, identity.detailAnchor, generation, panelLease, resumeVivi = false,
+        useLiveEvidence = viviAlreadyFocused
       )
-      preparation.prepared ?: return request.terminal(preparation.reason, status = "needs_attention", terminalPhase = "not_dispatched")
+      val prepared = preparation.prepared ?: return request.terminal(
+        preparation.reason, status = "needs_attention", terminalPhase = "not_dispatched"
+      )
+      // Protection can outlast the first pair. Use newer agreeing pictures in the same
+      // context, retaining the original input fence and the actual capture timestamps.
+      val latest = prepared.liveEvidence?.let {
+        phoneControlState.registrationEvidence(
+          request.expectedInteractionRevision, registrationEvidenceFence(), SystemClock.elapsedRealtime()
+        )
+      }
+      if (latest != null) prepared.copy(observation = latest.second, liveEvidence = latest) else prepared
     } else null
     val warmObservation = if (mayUseWarmObservation) initialObservation(true) else null
     var observation = initialPreparation?.observation ?: warmObservation ?: awaitStableTicketVisualActionObservation(
@@ -2707,15 +2757,6 @@ class TicketStreamService : Service() {
           terminalPhase = if (ordinal == 1) "not_dispatched" else "retry_not_dispatched"
         )
       }
-      if (checkpoint == null) {
-        checkpoint = recordTicketActivationFreshProof(command.id, revision, request.attemptId)
-          ?: return request.terminal(
-            "ticket_action_activation_checkpoint_unproved",
-            prepared.observation,
-            status = "needs_attention",
-            terminalPhase = "not_dispatched"
-          )
-      }
       if (!ticketActivationPreparationStillCurrent(prepared, generation, panelLease)) {
         // The durable stage still proves that no stroke for this ordinal was admitted.
         return request.terminal(
@@ -2724,6 +2765,15 @@ class TicketStreamService : Service() {
           status = "needs_attention",
           terminalPhase = if (ordinal == 1) "not_dispatched" else "retry_not_dispatched"
         )
+      }
+      if (checkpoint == null) {
+        checkpoint = recordTicketActivationFreshProof(command.id, revision, request.attemptId)
+          ?: return request.terminal(
+            "ticket_action_activation_checkpoint_unproved",
+            prepared.observation,
+            status = "needs_attention",
+            terminalPhase = "not_dispatched"
+          )
       }
       val physicalTouchFence = ticketActivationPhysicalTouchFence(
         PhoneAutomationServiceBridge.currentRootPhysicalTouchState()
@@ -2761,6 +2811,8 @@ class TicketStreamService : Service() {
       }
       val contract = ticketSliderGestureContract(prepared.gestureBounds)
       val y = (prepared.gestureBounds.top + prepared.gestureBounds.bottom) / 2
+      ticketActionTiming?.mark(TicketActionTiming.Phase.FINAL_CHECKS)
+      phoneControlState.clearRegistrationEvidence()
       panelLease.markMutationMayHaveDispatched()
       ticketActionTiming?.mark(TicketActionTiming.Phase.INPUT_REQUESTED)
       val gestureResult = PhoneAutomationServiceBridge.performTicketSliderFullStroke(
@@ -2891,7 +2943,8 @@ class TicketStreamService : Service() {
     expectedDetailAnchor: String,
     generation: Long,
     panelLease: TicketActionPanelDarkLease,
-    resumeVivi: Boolean
+    resumeVivi: Boolean,
+    useLiveEvidence: Boolean = false
   ): TicketActivationPreparationResult {
     if (resumeVivi) {
       if (!panelLease.beforeMutationAllowed()) {
@@ -2899,7 +2952,6 @@ class TicketStreamService : Service() {
       }
       launchViviForWake("ticket_action_v3_retry:${request.target.wireName}")
       ensureRootHardwareH264CaptureIfPossible()
-      rootHardwareH264CaptureEngine.requestImmediateRefresh("ticket_action_v3_retry_resume")
     }
     if (!PhoneAutomationServiceBridge.awaitAccessibilityConnection(
         TICKET_SLIDER_ACCESSIBILITY_RECONNECT_TIMEOUT_MILLIS
@@ -2917,8 +2969,27 @@ class TicketStreamService : Service() {
       return TicketActivationPreparationResult(reason = "ticket_action_visual_unproved")
     }
     val captureRestartCount = rootHardwareH264CaptureEngine.snapshot().restartCount
-    rootHardwareH264CaptureEngine.requestImmediateRefresh("ticket_action_v3_exact_input_proof")
-    val freshObservation = awaitStableTicketVisualActionObservation(
+    var liveEvidence = if (useLiveEvidence) phoneControlState.registrationEvidence(
+      request.expectedInteractionRevision, registrationEvidenceFence(), SystemClock.elapsedRealtime()
+    ) else null
+    if (useLiveEvidence && liveEvidence == null && phoneControlState.registrationCandidateIsCurrent(
+        request.expectedInteractionRevision, registrationEvidenceFence(), SystemClock.elapsedRealtime()
+      )) {
+      // First readiness can precede the second live picture. Request the next legal capture
+      // and consume the existing observation stream instead of starting two new probes.
+      rootHardwareH264CaptureEngine.requestTicketCurrentVisualProbe("ticket_action_v3_live_pair")
+      withTimeoutOrNull(TICKET_ACTION_V3_VISUAL_TIMEOUT_MILLIS) {
+        phoneControlState.updates.first {
+          it.contextRevision != request.expectedInteractionRevision || phoneControlState.registrationEvidence(
+            request.expectedInteractionRevision, registrationEvidenceFence(), SystemClock.elapsedRealtime()
+          ) != null
+        }
+      }
+      liveEvidence = phoneControlState.registrationEvidence(
+        request.expectedInteractionRevision, registrationEvidenceFence(), SystemClock.elapsedRealtime()
+      ) ?: return TicketActivationPreparationResult(reason = "ticket_action_exact_input_fence_changed")
+    }
+    val freshObservation = liveEvidence?.second ?: awaitStableTicketVisualActionObservation(
       reason = "ticket_action_v3_exact_input_proof",
       timeoutMillis = TICKET_ACTION_V3_VISUAL_TIMEOUT_MILLIS,
       currentOnly = true
@@ -2935,7 +3006,7 @@ class TicketStreamService : Service() {
       displayWidth = resources.displayMetrics.widthPixels,
       displayHeight = resources.displayMetrics.heightPixels
     ) ?: return TicketActivationPreparationResult(reason = "ticket_action_slider_geometry_invalid")
-    if (!ticketVisualObservationIsFreshForDispatch(
+    if (liveEvidence == null && !ticketVisualObservationIsFreshForDispatch(
         freshObservation,
         SystemClock.elapsedRealtime(),
         ROOT_KEYFRAME_CACHE_MAX_AGE_MILLIS
@@ -2949,27 +3020,43 @@ class TicketStreamService : Service() {
       inputFence = inputFence,
       captureStreamEpoch = captureStreamEpoch,
       captureRestartCount = captureRestartCount,
-      actionMutationGeneration = actionMutationGeneration
+      actionMutationGeneration = actionMutationGeneration,
+      liveEvidence = liveEvidence
     )
-    if (ticketActionV3MutationGeneration != actionMutationGeneration ||
-      !ticketActivationPreparationStillCurrent(prepared, generation, panelLease)
-    ) {
+    if (ticketActionV3Generation != generation || ticketActionV3MutationGeneration != actionMutationGeneration ||
+      streamEpoch != captureStreamEpoch || rootHardwareH264CaptureEngine.snapshot().restartCount != captureRestartCount) {
       return TicketActivationPreparationResult(reason = "ticket_action_exact_input_fence_changed")
     }
+    ticketActionTiming?.mark(TicketActionTiming.Phase.VISUAL_READY)
     return TicketActivationPreparationResult(prepared = prepared, reason = "")
   }
+
+  private fun registrationEvidenceFence(): TicketRegistrationEvidenceFence? {
+    val touch = PhoneAutomationServiceBridge.currentRootPhysicalTouchState()
+    val input = PhoneAutomationServiceBridge.currentFocusedInputState()
+    val window = input.window ?: return null
+    if (!touch.available || touch.active || touch.observedAtUptimeMillis <= 0L ||
+      window.packageName != TicketScreenConfig.VIVI_PACKAGE || streamEpoch <= 0L) return null
+    return TicketRegistrationEvidenceFence(
+      streamEpoch, rootHardwareH264CaptureEngine.currentCaptureGeneration,
+      input.generation, window.windowId, touch.touchBeginCount,
+      maxOf(input.changedAtMillis, touch.changedAtElapsedMillis)
+    )
+  }
+
+  private fun registrationVisualPreparationIsCurrent(prepared: TicketActivationDispatchPreparation): Boolean =
+    prepared.liveEvidence?.let {
+      phoneControlState.registrationEvidenceIsCurrent(it, registrationEvidenceFence(), SystemClock.elapsedRealtime())
+    } ?: ticketVisualObservationIsFreshForDispatch(
+      prepared.observation, SystemClock.elapsedRealtime(), ROOT_KEYFRAME_CACHE_MAX_AGE_MILLIS
+    )
 
   private suspend fun ticketActivationPreparationStillCurrent(
     prepared: TicketActivationDispatchPreparation,
     generation: Long,
     panelLease: TicketActionPanelDarkLease
   ): Boolean {
-    if (!ticketVisualObservationIsFreshForDispatch(
-        prepared.observation,
-        SystemClock.elapsedRealtime(),
-        ROOT_KEYFRAME_CACHE_MAX_AGE_MILLIS
-      )
-    ) return false
+    if (!registrationVisualPreparationIsCurrent(prepared)) return false
     if (!ticketActivationInputFenceStillCurrent(
         generation = generation,
         actionMutationGeneration = prepared.actionMutationGeneration,
@@ -2983,11 +3070,7 @@ class TicketStreamService : Service() {
       ticketActionV3MutationGeneration == prepared.actionMutationGeneration &&
       streamEpoch == prepared.captureStreamEpoch &&
       rootHardwareH264CaptureEngine.snapshot().restartCount == prepared.captureRestartCount &&
-      ticketVisualObservationIsFreshForDispatch(
-        prepared.observation,
-        SystemClock.elapsedRealtime(),
-        ROOT_KEYFRAME_CACHE_MAX_AGE_MILLIS
-      )
+      registrationVisualPreparationIsCurrent(prepared)
   }
 
   private suspend fun ticketActivationInputFenceStillCurrent(
@@ -7304,7 +7387,7 @@ class TicketStreamService : Service() {
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
     private const val SERVICE_DESTROY_JOIN_TIMEOUT_MILLIS = 12_000L
-    const val SERVER_VERSION = "ticket-stream-2026-09-10-cleanup-v374"
+    const val SERVER_VERSION = "ticket-stream-2026-09-11-registration-v375"
     private const val FRAME_ENVELOPE_VERSION = "tsf3"
     private const val TICKET_SESSION_IDLE = "idle"
     private const val TICKET_SESSION_STARTING = "starting"

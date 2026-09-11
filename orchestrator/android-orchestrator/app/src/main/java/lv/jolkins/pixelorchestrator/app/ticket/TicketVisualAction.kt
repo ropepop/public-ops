@@ -512,7 +512,9 @@ internal data class TicketVisualActionObservation(
   val bottomTab: TicketViviBottomTab = TicketViviBottomTab.NONE,
   val cards: List<TicketVisualCardAnchor> = emptyList(),
   val atMillis: Long = 0L,
-  val captureStartUs: Long = 0L
+  val captureStartUs: Long = 0L,
+  /** Local helper generation; never supplied by a browser or persisted in a result. */
+  val captureGeneration: Long = 0L
 ) {
   fun timeTicketsNavigationBoundsFor(target: TicketVisualActionTarget): TicketVisualProbeBounds? =
     timeTicketsTabBounds.takeIf {
