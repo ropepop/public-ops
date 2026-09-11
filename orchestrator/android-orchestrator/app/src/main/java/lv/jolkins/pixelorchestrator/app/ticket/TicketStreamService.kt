@@ -2009,6 +2009,7 @@ class TicketStreamService : Service() {
     try {
       val terminal = try {
         controlCodePhoneMutationLane.withOwnership {
+          timing.mark(TicketActionTiming.Phase.LANE_READY)
           runTicketVisualActionV3(command, request, generation, receivedRegistrationIdentity)
         }
       } catch (error: Throwable) {
@@ -7387,7 +7388,7 @@ class TicketStreamService : Service() {
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
     private const val SERVICE_DESTROY_JOIN_TIMEOUT_MILLIS = 12_000L
-    const val SERVER_VERSION = "ticket-stream-2026-09-11-registration-v376"
+    const val SERVER_VERSION = "ticket-stream-2026-09-11-registration-v377"
     private const val FRAME_ENVELOPE_VERSION = "tsf3"
     private const val TICKET_SESSION_IDLE = "idle"
     private const val TICKET_SESSION_STARTING = "starting"

@@ -7,6 +7,7 @@ internal class TicketActionTiming(
 ) {
   enum class Phase(val field: String) {
     ADMITTED("admitted_ms"),
+    LANE_READY("lane_ready_ms"),
     PROTECTION_READY("protection_ready_ms"),
     VISUAL_READY("visual_ready_ms"),
     FINAL_CHECKS("final_checks_ms"),
