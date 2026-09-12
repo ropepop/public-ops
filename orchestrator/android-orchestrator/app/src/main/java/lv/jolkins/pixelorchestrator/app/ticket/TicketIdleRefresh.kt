@@ -1,26 +1,10 @@
 package lv.jolkins.pixelorchestrator.app.ticket
 
-/** A previously proved list-to-detail association, valid only while the detail signature matches. */
-internal data class TicketVisualCardIdentity(val stableDetailAnchor: String, val cardAnchor: String)
-
-/** Called only after the existing gesture owner proves activation of this unchanged ticket. */
-internal fun ticketVisualCardIdentityAfterActivation(
-  before: TicketVisualActionObservation,
-  after: TicketVisualActionObservation,
-  identity: TicketVisualCardIdentity?
-): TicketVisualCardIdentity? = identity?.takeIf {
-  before.state == TicketVisualPhoneState.UNACTIVATED_DETAIL &&
-    before.stableDetailAnchor.isNotBlank() && before.stableDetailAnchor == it.stableDetailAnchor &&
-    after.state == TicketVisualPhoneState.ACTIVATED_DETAIL && after.stableDetailAnchor.isNotBlank() &&
-    after.captureGeneration == before.captureGeneration
-}?.copy(stableDetailAnchor = after.stableDetailAnchor)
-
 internal fun ticketIdleRefreshCard(
   original: TicketVisualActionObservation,
-  list: TicketVisualActionObservation,
-  identity: TicketVisualCardIdentity?
+  list: TicketVisualActionObservation
 ): TicketVisualCardAnchor? {
-  if (list.state != TicketVisualPhoneState.TICKET_LIST) return null
+  if (list.state != TicketVisualPhoneState.TICKET_LIST || original.detailCardAnchor.isBlank()) return null
   val eligible = list.cards.filter {
     it.anchor.isNotBlank() && when (original.state) {
       TicketVisualPhoneState.UNACTIVATED_DETAIL -> it.registrationBounds != null
@@ -28,10 +12,8 @@ internal fun ticketIdleRefreshCard(
       else -> false
     }
   }
-  val exact = identity?.takeIf { it.stableDetailAnchor.isNotBlank() &&
-    it.stableDetailAnchor == original.stableDetailAnchor } ?: return null
   // A lone remaining card may be a replacement for an expired ticket. Never infer identity.
-  return eligible.singleOrNull { it.anchor == exact.cardAnchor }
+  return eligible.singleOrNull { it.anchor == original.detailCardAnchor }
 }
 
 internal data class TicketIdleRefreshResult(
@@ -44,7 +26,6 @@ internal data class TicketIdleRefreshResult(
 internal suspend fun refreshCurrentTicket(
   initial: TicketVisualActionObservation,
   retainedDispatch: Boolean,
-  identity: TicketVisualCardIdentity?,
   begin: suspend () -> Boolean,
   dispatch: suspend (TicketVisualActionObservation, TicketVisualProbeBounds, String) -> Boolean,
   observe: suspend () -> TicketVisualActionObservation?,
@@ -54,8 +35,7 @@ internal suspend fun refreshCurrentTicket(
   if (retainedDispatch) return failed("ticket_action_navigation_dispatch_uncertain")
   val original = ticketViviReauthReturnTarget(initial)
     ?: return failed("ticket_action_detail_identity_unproved")
-  if (identity == null || initial.stableDetailAnchor.isBlank() ||
-    identity.stableDetailAnchor != initial.stableDetailAnchor || identity.cardAnchor.isBlank()) {
+  if (initial.detailCardAnchor.isBlank()) {
     return failed("ticket_action_detail_identity_unproved")
   }
   if (!prepare(initial, requireNotNull(initial.backBounds), "")) {
@@ -68,7 +48,7 @@ internal suspend fun refreshCurrentTicket(
   val list = observe()?.takeIf { it.probeId > initial.probeId &&
     it.captureGeneration == initial.captureGeneration }
     ?: return failed("ticket_action_visual_transition_unproved")
-  val card = ticketIdleRefreshCard(initial, list, identity)
+  val card = ticketIdleRefreshCard(initial, list)
     ?: return failed("ticket_action_visual_target_ambiguous")
   val bounds = if (original.state == TicketVisualPhoneState.ACTIVATED_DETAIL) {
     card.activatedDetailBounds
@@ -79,7 +59,7 @@ internal suspend fun refreshCurrentTicket(
     return failed("ticket_action_navigation_dispatch_uncertain")
   }
   val restored = observe()?.takeIf { it.probeId > list.probeId &&
-    it.captureGeneration == initial.captureGeneration && it.stableDetailAnchor == initial.stableDetailAnchor &&
+    it.captureGeneration == initial.captureGeneration && it.detailCardAnchor == initial.detailCardAnchor &&
     ticketViviReauthRestoredTarget(original, it) }
     ?: return failed("ticket_action_detail_identity_conflict")
   return TicketIdleRefreshResult("ticket_action_current_ticket_refreshed", restored, true)

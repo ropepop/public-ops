@@ -137,17 +137,12 @@ public final class TicketControlCodeVisualClassifier {
    * pixels.</p>
    */
   public static String ticketDetailStaticVisualSignature(int[] pixels, int width, int height) {
-    return ticketDetailStaticVisualSignature(pixels, width, height, VISUAL_SIGNATURE_SALT);
-  }
-
-  /** The stable private association uses the same pixels; its salt never grants input authority. */
-  static String ticketDetailStaticVisualSignature(int[] pixels, int width, int height, byte[] salt) {
     if (pixels == null || width < 48 || height < 72 || pixels.length != width * height) {
       return "";
     }
     MessageDigest digest = sha256Digest();
     if (digest == null) return "";
-    digest.update(salt);
+    digest.update(VISUAL_SIGNATURE_SALT);
     digest.update((byte) 0x54);
     digest.update((byte) 0x44);
     updateStaticDetailSignatureRegion(

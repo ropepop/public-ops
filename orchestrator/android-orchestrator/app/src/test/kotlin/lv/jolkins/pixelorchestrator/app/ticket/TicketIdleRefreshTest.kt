@@ -10,13 +10,11 @@ class TicketIdleRefreshTest {
   private val close = TicketVisualProbeBounds(170, 4, 187, 20)
   private val unused = TicketVisualProbeBounds(10, 100, 180, 130)
   private val activated = TicketVisualProbeBounds(145, 75, 185, 95)
-  private val stable = "c".repeat(24)
-  private val identity = TicketVisualCardIdentity(stable, "original")
   private val anchor = "d_" + "a".repeat(28)
   private fun detail(active: Boolean = false, id: Long = 1) = TicketVisualActionObservation(
     id, if (active) TicketVisualPhoneState.ACTIVATED_DETAIL else TicketVisualPhoneState.UNACTIVATED_DETAIL,
     currentAnchor = anchor, sliderBounds = unused.takeUnless { active }, backBounds = close,
-    captureGeneration = 2, stableDetailAnchor = stable
+    captureGeneration = 2, detailCardAnchor = "original"
   )
   private fun card(id: String = "original", latest: Boolean = false) = TicketVisualCardAnchor(
     id, TicketVisualProbeBounds(8, 50, 185, 140), unused, activated, latest
@@ -31,7 +29,7 @@ class TicketIdleRefreshTest {
       val observations = ArrayDeque(listOf(list(card()), detail(active, 3)))
       val taps = mutableListOf<TicketVisualProbeBounds>()
       var claims = 0
-      val result = refreshCurrentTicket(before, false, identity,
+      val result = refreshCurrentTicket(before, false,
         begin = { claims++; true },
         dispatch = { _, bounds, _ -> taps.add(bounds); true },
         observe = { observations.removeFirstOrNull() })
@@ -45,7 +43,7 @@ class TicketIdleRefreshTest {
 
   @Test fun returningViewerBeforeClaimOrDeniedClaimNeverTaps() = runBlocking {
     var taps = 0
-    val result = refreshCurrentTicket(detail(), false, identity, { false },
+    val result = refreshCurrentTicket(detail(), false, { false },
       { _, _, _ -> taps++; true }, { error("observation after rejected admission") })
     assertFalse(result.ok)
     assertEquals(0, taps)
@@ -59,7 +57,7 @@ class TicketIdleRefreshTest {
       var attempts = 0
       var taps = 0
       val observations = ArrayDeque(listOf(list(card()), detail(id = 3)))
-      val result = refreshCurrentTicket(detail(), false, identity,
+      val result = refreshCurrentTicket(detail(), false,
         begin = { claims++; !viewerPresent },
         dispatch = { _, _, _ ->
           attempts++
@@ -74,7 +72,7 @@ class TicketIdleRefreshTest {
   @Test fun ambiguousOrMissingMatchingCardStopsAfterCloseWithoutNewestFallback() = runBlocking {
     for (cards in listOf(emptyList(), listOf(card("newest", latest = true)), listOf(card(), card()))) {
       var taps = 0
-      val result = refreshCurrentTicket(detail(), false, identity, { true },
+      val result = refreshCurrentTicket(detail(), false, { true },
         { _, _, _ -> taps++; true }, { list(*cards.toTypedArray()) })
       assertFalse(result.ok)
       assertEquals(1, taps)
@@ -82,20 +80,18 @@ class TicketIdleRefreshTest {
     }
   }
 
-  @Test fun retainedAssociationSelectsOriginalAmongSeveralAndNeverSubstitutesWhenMissing() {
+  @Test fun exactValidityPairSelectsOriginalAmongSeveralAndNeverSubstitutesWhenMissing() {
     val original = detail()
-    val retained = identity
-    assertEquals("original", ticketIdleRefreshCard(original, list(card(), card("newest", true)), retained)?.anchor)
-    assertNull(ticketIdleRefreshCard(original, list(card("newest", true)), retained))
-    assertNull(ticketIdleRefreshCard(original, list(card(), card("newest", true)),
-      retained.copy(stableDetailAnchor = "b".repeat(24))))
+    assertEquals("original", ticketIdleRefreshCard(original, list(card(), card("newest", true)))?.anchor)
+    assertNull(ticketIdleRefreshCard(original, list(card("newest", true))))
+    assertNull(ticketIdleRefreshCard(original.copy(detailCardAnchor = ""), list(card())))
   }
 
   @Test fun wrongTicketOrChangedActivationStateCannotBecomeSuccess() = runBlocking {
     for (wrong in listOf(detail(id = 3).copy(currentAnchor = "d_" + "b".repeat(28)), detail(true, 3))) {
       var taps = 0
       val observations = ArrayDeque(listOf(list(card()), wrong))
-      val result = refreshCurrentTicket(detail(), false, identity, { true },
+      val result = refreshCurrentTicket(detail(), false, { true },
         { _, _, _ -> taps++; true }, { observations.removeFirstOrNull() })
       assertFalse(result.ok)
       assertEquals(2, taps)
@@ -107,7 +103,7 @@ class TicketIdleRefreshTest {
     for (retained in listOf(false, true)) {
       var claims = 0
       var taps = 0
-      val result = refreshCurrentTicket(detail(), retained, identity, { claims++; true },
+      val result = refreshCurrentTicket(detail(), retained, { claims++; true },
         { _, _, _ -> taps++; false }, { error("no observation or second tap after uncertain input") })
       assertFalse(result.ok)
       assertEquals(if (retained) 0 else 1, claims)
@@ -117,11 +113,11 @@ class TicketIdleRefreshTest {
 
   @Test fun nonDetailMissingIdentityAndChangedCaptureCannotAuthorizeExtraNavigation() = runBlocking {
     for (before in listOf(list(card()), detail().copy(currentAnchor = ""), detail().copy(backBounds = null))) {
-      assertFalse(refreshCurrentTicket(before, false, identity,
+      assertFalse(refreshCurrentTicket(before, false,
         { error("claim on unknown detail") }, { _, _, _ -> error("tap on unknown detail") }, { null }).ok)
     }
     var taps = 0
-    val changedCapture = refreshCurrentTicket(detail(), false, identity, { true },
+    val changedCapture = refreshCurrentTicket(detail(), false, { true },
       { _, _, _ -> taps++; true }, { list(card()).copy(captureGeneration = 3) })
     assertFalse(changedCapture.ok)
     assertEquals(1, taps)
@@ -138,57 +134,88 @@ class TicketIdleRefreshTest {
     assertFalse(ticketVisualTerminalViewCompatible(TicketVisualActionTarget.REFRESH_CURRENT_TICKET, TicketVisualActionView.UNKNOWN))
   }
 
-  @Test fun missingAssociationNeverClosesEvenWhenOnlyOneTicketMightRemain() = runBlocking {
-    assertFalse(refreshCurrentTicket(detail(), false, null,
+  @Test fun missingValidityIdentityNeverClosesEvenWhenOnlyOneTicketMightRemain() = runBlocking {
+    assertFalse(refreshCurrentTicket(detail().copy(detailCardAnchor = ""), false,
       { error("claim before identity") }, { _, _, _ -> error("tap before identity") }, { list(card()) }).ok)
   }
 
   @Test fun claimRunsAfterPreparationAndJournalAndOnlyForFirstTap() = runBlocking {
     val order = mutableListOf<String>()
     val observations = ArrayDeque(listOf(list(card()), detail(id = 3)))
-    val result = refreshCurrentTicket(detail(), false, identity,
+    val result = refreshCurrentTicket(detail(), false,
       begin = { order.add("claim"); true },
       dispatch = { _, _, _ -> order.add("tap"); true },
       observe = { observations.removeFirstOrNull() },
       prepare = { _, _, _ -> order.add("prepare_and_journal"); true })
     assertTrue(result.ok)
     assertEquals(listOf("prepare_and_journal", "claim", "tap", "prepare_and_journal", "tap"), order)
-    assertFalse(refreshCurrentTicket(detail(), false, identity,
+    assertFalse(refreshCurrentTicket(detail(), false,
       { error("claim after failed preparation") }, { _, _, _ -> error("tap") }, { null },
       prepare = { _, _, _ -> false }).ok)
   }
 
-  @Test fun learnedAssociationSurvivesColdHelperIdentityButRequiresFreshExactFinalIdentity() = runBlocking {
+  @Test fun freshDateIdentityWorksAfterColdStartButExactFinalDetailProofRemainsRequired() = runBlocking {
     val newHelper = detail().copy(currentAnchor = "d_" + "b".repeat(28), captureGeneration = 9)
     val observations = ArrayDeque(listOf(list(card()).copy(captureGeneration = 9), newHelper.copy(probeId = 3)))
-    assertTrue(refreshCurrentTicket(newHelper, false, identity, { true },
+    assertTrue(refreshCurrentTicket(newHelper, false, { true },
       { _, _, _ -> true }, { observations.removeFirstOrNull() }).ok)
-    assertFalse(ticketVisualObservationsAgree(newHelper, newHelper.copy(stableDetailAnchor = "f".repeat(24))))
+    assertFalse(ticketVisualObservationsAgree(newHelper, newHelper.copy(detailCardAnchor = "other")))
   }
 
-  @Test fun provedActivationCarriesKnownCardToNewSignatureAndUnknownCardStaysUnknown() {
-    val before = detail()
-    val after = detail(true, 3).copy(stableDetailAnchor = "f".repeat(24))
-    assertEquals(identity.copy(stableDetailAnchor = after.stableDetailAnchor),
-      ticketVisualCardIdentityAfterActivation(before, after, identity))
-    assertNull(ticketVisualCardIdentityAfterActivation(before, after, null))
-    assertNull(ticketVisualCardIdentityAfterActivation(before, after.copy(captureGeneration = 3), identity))
-    assertNull(ticketVisualCardIdentityAfterActivation(before, before, identity))
+  @Test fun detailValidityBandUsesExactlyTheExistingListCardAnchor() {
+    val pixels = dateFixture()
+    val recognized = TicketVisualDateGlyphRecognizer.recognize(pixels, 384, 576)
+    assertEquals(1, recognized.size)
+    assertEquals("2031-04-01", recognized.single().from.toString())
+    assertEquals("2031-04-30", recognized.single().until.toString())
+    assertEquals(recognized.single().anchor, TicketVisualActionClassifier.detailCardAnchor(pixels))
   }
 
-  @Test fun stablePrivateIdentityUsesExistingStaticBandAndLeavesEphemeralIdentitySeparate() {
-    val width = 192
-    val height = 288
-    val pixels = IntArray(width * height) { 0xffffffff.toInt() }
-    val salt = ByteArray(32) { 7 }
-    val stable = TicketControlCodeVisualClassifier.ticketDetailStaticVisualSignature(pixels, width, height, salt)
-    assertEquals(stable, TicketControlCodeVisualClassifier.ticketDetailStaticVisualSignature(pixels, width, height, salt.copyOf()))
-    assertNotEquals(stable, TicketControlCodeVisualClassifier.ticketDetailStaticVisualSignature(pixels, width, height, ByteArray(32) { 8 }))
-    val rotatedCode = pixels.copyOf().also { it[50 * width + 40] = 0xff000000.toInt() }
-    assertEquals(stable, TicketControlCodeVisualClassifier.ticketDetailStaticVisualSignature(rotatedCode, width, height, salt))
-    val changedMetadata = pixels.copyOf().also { for (y in 140..165) for (x in 16..175) it[y * width + x] = 0xff000000.toInt() }
-    assertNotEquals(stable, TicketControlCodeVisualClassifier.ticketDetailStaticVisualSignature(changedMetadata, width, height, salt))
-    assertEquals(TicketVisualDateGlyphRecognizer.stableDetailAnchor(pixels, width, height),
-      TicketVisualDateGlyphRecognizer.stableDetailAnchor(rotatedCode, width, height))
+  @Test fun detailValidityRejectsMissingPartialAmbiguousAndOutOfBandPairs() {
+    assertEquals("", TicketVisualActionClassifier.detailCardAnchor(dateFixture(text = "01.04.2031")))
+    assertEquals("", TicketVisualActionClassifier.detailCardAnchor(dateFixture(text = "31.04.2031-30.04.2031")))
+    assertEquals("", TicketVisualActionClassifier.detailCardAnchor(dateFixture(top = 240)))
+    assertEquals("", TicketVisualActionClassifier.detailCardAnchor(dateFixture(top = 360)))
+    val ambiguous = dateFixture(top = 285)
+    drawDate(ambiguous, "01.04.2031-30.04.2031", top = 310)
+    assertEquals("", TicketVisualActionClassifier.detailCardAnchor(ambiguous))
   }
+
+  @Test fun otherTicketNumbersOutsideValidityBandCannotChangeCardIdentity() {
+    val pixels = dateFixture()
+    val expected = TicketVisualActionClassifier.detailCardAnchor(pixels)
+    assertTrue(expected.isNotBlank())
+    drawDate(pixels, "22.05.2031-30.05.2031", top = 150)
+    drawDate(pixels, "22.05.2031-30.05.2031", top = 370)
+    drawDate(pixels, "4600", top = 312, left = 304)
+    assertEquals(expected, TicketVisualActionClassifier.detailCardAnchor(pixels))
+  }
+
+  private fun dateFixture(text: String = "01.04.2031-30.04.2031", top: Int = 308): IntArray =
+    IntArray(384 * 576) { 0xffffffff.toInt() }.also { drawDate(it, text, top) }
+
+  private fun drawDate(pixels: IntArray, text: String, top: Int, left: Int = 12) {
+    // Synthetic five-by-seven glyphs exercise the existing parser and the new bounded mask.
+    val digits = listOf(
+      ".###./##.##/##.##/##.##/##.##/##.##/.###.",
+      "..##./.###./..##./..##./..##./..##./.####",
+      ".###./##.##/...##/..##./.##../##.../#####",
+      "####./...##/...##/.###./...##/...##/####.",
+      "...##/..###/.#.##/##.##/#####/...##/...##",
+      "#####/##.../##.../####./...##/...##/####.",
+      ".###./##.../##.../####./##.##/##.##/.###.",
+      "#####/...##/...##/..##./..##./.##../.##..",
+      ".###./##.##/##.##/.###./##.##/##.##/.###.",
+      ".###./##.##/##.##/.####/...##/...##/.###."
+    )
+    text.forEachIndexed { index, character ->
+      val rows = if (character.isDigit()) digits[character.digitToInt()].split('/') else emptyList()
+      rows.forEachIndexed { y, row -> row.forEachIndexed { x, pixel ->
+        if (pixel == '#') for (dy in 0..1) for (dx in 0..1) {
+          pixels[(top + y * 2 + dy) * 384 + left + index * 12 + x * 2 + dx] = 0xff000000.toInt()
+        }
+      } }
+    }
+  }
+
 }

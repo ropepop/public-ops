@@ -524,8 +524,8 @@ internal data class TicketVisualActionObservation(
   val captureStartUs: Long = 0L,
   /** Local helper generation; never supplied by a browser or persisted in a result. */
   val captureGeneration: Long = 0L,
-  /** Private card association across capture restarts; never substitutes for fresh d_ proof. */
-  val stableDetailAnchor: String = ""
+  /** Exact validity-pair card identity from a full action probe, never an input freshness proof. */
+  val detailCardAnchor: String = ""
 ) {
   fun timeTicketsNavigationBoundsFor(target: TicketVisualActionTarget): TicketVisualProbeBounds? =
     timeTicketsTabBounds.takeIf {
@@ -593,7 +593,7 @@ internal fun ticketVisualObservationsAgree(
   if (!detailOverlay && first.bottomTab != second.bottomTab) return false
   val anchorsAgree = first.currentAnchor == second.currentAnchor
   if (!anchorsAgree) return false
-  if (first.stableDetailAnchor != second.stableDetailAnchor) return false
+  if (first.detailCardAnchor != second.detailCardAnchor) return false
   if (!boundsAgree(first.sliderBounds, second.sliderBounds, geometryTolerance) ||
     !boundsAgree(first.controlCodeBounds, second.controlCodeBounds, geometryTolerance) ||
     !boundsAgree(first.backBounds, second.backBounds, geometryTolerance) ||

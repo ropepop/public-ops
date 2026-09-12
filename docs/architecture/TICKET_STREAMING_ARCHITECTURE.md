@@ -13,17 +13,16 @@ own the entire operation. Temporary capture starts without waking or relaunching
 uses the existing command-started capture cleanup afterward.
 
 Refresh requires ViVi already focused on a recognized ticket detail with a private identity.
-It requires a previously proved list-card association before closing that detail once, then
-selects only that same card's target for the original activation state. A sole remaining card
+The full action probe reuses the existing digit recognizer on the detail's validity metadata band,
+requiring exactly one pair of complete dates. The existing date-based card anchor identifies the
+matching list entry before the first tap; the fast current/registration probe is unchanged.
+Refresh selects only that same card's target for the original activation state. A sole remaining card
 does not substitute for missing identity. Missing or ambiguous targets stop the cycle. The
 second tap must restore both the exact private detail
 signature and its original activation state; capture-source changes invalidate the comparison.
-The card association reuses the existing static-detail sample and the existing private date-anchor
-salt, and stays in the existing private switch preferences. This separate stable identity survives
-capture shutdown; it never replaces the helper-specific `d_` identity, freshness, or touch proof.
-Ordinary proved card selection learns the association, and proved activation carries that same
-card into the activated layout. An installation without a learned association skips until normal
-navigation proves one. No private identity is published to the database or browser.
+No remembered card association, new salt, or bootstrap navigation is needed. Missing or ambiguous
+dates stop before the first tap, and none of the private identities is published to the database
+or browser. The helper-specific `d_` identity, freshness and physical-touch proof remain required.
 The operation performs at most two taps, never activates a ticket, and never retries input.
 A viewer returning after the claim permits this safe completion; physical touch still preempts.
 

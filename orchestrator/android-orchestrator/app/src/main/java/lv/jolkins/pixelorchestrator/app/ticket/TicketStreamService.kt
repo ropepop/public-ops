@@ -186,7 +186,6 @@ class TicketStreamService : Service() {
   private val controlCodePhoneMutationLane = ControlCodePhoneMutationLane()
   @Volatile private var ticketVisualActionJobOwnershipActive: Boolean = false
   @Volatile private var ticketVisualActionCaptureLeaseActive: Boolean = false
-  private var ticketVisualCardIdentity: TicketVisualCardIdentity? = null
   @Volatile private var viviReauthCaptureLeaseActive: Boolean = false
   @Volatile private var ticketColdRestartBlocked: Boolean = false
   @Volatile private var ticketActionPanelDarkLeaseSnapshot = TicketActionPanelDarkLeaseSnapshot()
@@ -2341,7 +2340,6 @@ class TicketStreamService : Service() {
       val result = refreshCurrentTicket(
         initial = observation,
         retainedDispatch = false,
-        identity = ticketVisualCardIdentity,
         begin = beginIdleRefresh,
         prepare = { before, _, cardAnchor ->
           val inputFence = PhoneAutomationServiceBridge.captureTicketInputFence(TicketScreenConfig.VIVI_PACKAGE)
@@ -2619,9 +2617,6 @@ class TicketStreamService : Service() {
       return request.terminal("ticket_action_selected_anchor_conflict", observation)
     }
     val provenTicketAnchor = ticketVisualProvenTicketAnchor(observation, exactRegistrationProof)
-    if (selectedDetailAnchor.isNotBlank() && selectedAnchor.isNotBlank()) {
-      rememberTicketVisualCardIdentity(observation, selectedAnchor)
-    }
     if (observation.state == TicketVisualPhoneState.UNACTIVATED_DETAIL && provenTicketAnchor.isNotBlank()) {
       updateTicketVisualSwitchAnchors(ticketVisualSwitchAnchors.copy(
         latestUnactivatedAnchor = provenTicketAnchor
@@ -2690,7 +2685,6 @@ class TicketStreamService : Service() {
       .ifBlank { selectedDetailAnchor }
       .ifBlank { observation.currentAnchor }
     val revision = exactRegistrationProof?.interactionRevision ?: command.revision
-    val priorCardIdentity = ticketVisualCardIdentity
     if (provenDetailAnchor.isBlank()) {
       return request.terminal(
         "ticket_action_detail_identity_unproved",
@@ -2855,9 +2849,6 @@ class TicketStreamService : Service() {
       }
       if (activated != null) {
         val activationRevision = ticketActivationRevision(command.id, revision, request.attemptId)
-        ticketVisualCardIdentityAfterActivation(observation, activated, priorCardIdentity)?.let {
-          rememberTicketVisualCardIdentity(activated, it.cardAnchor)
-        }
         rememberTicketVisualActivatedAnchor(activated)
         if (recordTicketActivationProven(dispatching, activationRevision) == null) {
           return request.terminal(
@@ -3565,11 +3556,6 @@ class TicketStreamService : Service() {
         recentActivatedAnchor = preferences.getString("recent_activated_anchor", "").orEmpty(),
         latestUnactivatedAnchor = preferences.getString("latest_unactivated_anchor", "").orEmpty()
       )
-      val stable = preferences.getString("current_stable_detail_anchor", "").orEmpty()
-      val card = preferences.getString("current_card_anchor", "").orEmpty()
-      ticketVisualCardIdentity = TicketVisualCardIdentity(stable, card).takeIf {
-        stable.matches(Regex("[0-9a-f]{24}")) && card.matches(Regex("[0-9a-f]{24}"))
-      }
       ticketVisualSwitchAnchorsLoaded = true
     }
   }
@@ -3585,16 +3571,6 @@ class TicketStreamService : Service() {
       .commit()
   }
 
-  private fun rememberTicketVisualCardIdentity(observation: TicketVisualActionObservation, cardAnchor: String) {
-    val stable = observation.stableDetailAnchor
-    if (!stable.matches(Regex("[0-9a-f]{24}")) || !cardAnchor.matches(Regex("[0-9a-f]{24}"))) return
-    val preferences = applicationContext.getSharedPreferences(TICKET_ACTION_V3_SWITCH_PREFERENCES, Context.MODE_PRIVATE)
-    val stored = preferences.edit().putString("current_stable_detail_anchor", stable)
-      .putString("current_card_anchor", cardAnchor).commit() &&
-      preferences.getString("current_stable_detail_anchor", "") == stable &&
-      preferences.getString("current_card_anchor", "") == cardAnchor
-    ticketVisualCardIdentity = if (stored) TicketVisualCardIdentity(stable, cardAnchor) else null
-  }
 
 
   internal fun ticketActivationCheckpoint(

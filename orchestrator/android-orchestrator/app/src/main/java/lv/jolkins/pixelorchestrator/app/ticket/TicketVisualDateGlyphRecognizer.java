@@ -690,10 +690,6 @@ public final class TicketVisualDateGlyphRecognizer {
     }
   }
 
-  static String stableDetailAnchor(int[] pixels, int width, int height) {
-    return TicketControlCodeVisualClassifier.ticketDetailStaticVisualSignature(pixels, width, height, ANCHOR_SALT);
-  }
-
   private static byte[] loadOrCreateAnchorSalt() {
     Path path = Paths.get("/data/local/pixel-stack/state/ticket-visual-anchor-salt.bin");
     try {

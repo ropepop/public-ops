@@ -74,7 +74,7 @@ public final class TicketVisualActionClassifier {
   public static final class Result {
     public final String state;
     public final String currentAnchor;
-    public String stableDetailAnchor = "";
+    public String detailCardAnchor = "";
     public final Bounds sliderBounds;
     public final Bounds controlCodeBounds;
     public final Bounds backBounds;
@@ -105,7 +105,7 @@ public final class TicketVisualActionClassifier {
       StringBuilder value = new StringBuilder();
       value.append("state=").append(state);
       if (!currentAnchor.isEmpty()) value.append(" anchor=").append(currentAnchor);
-      if (!stableDetailAnchor.isEmpty()) value.append(" stable_detail=").append(stableDetailAnchor);
+      if (!detailCardAnchor.isEmpty()) value.append(" detail_card=").append(detailCardAnchor);
       if (sliderBounds != null) value.append(" slider=").append(sliderBounds.wire());
       if (controlCodeBounds != null) value.append(" control=").append(controlCodeBounds.wire());
       if (backBounds != null) value.append(" back=").append(backBounds.wire());
@@ -296,7 +296,7 @@ public final class TicketVisualActionClassifier {
         back,
         new ArrayList<>()
       );
-      detail.stableDetailAnchor = TicketVisualDateGlyphRecognizer.stableDetailAnchor(geometryPixels, SAMPLE_WIDTH, SAMPLE_HEIGHT);
+      if (resolveTicketList) detail.detailCardAnchor = detailCardAnchor(pixels);
       return detail;
     }
     if (!slider.isEmpty()) {
@@ -310,7 +310,7 @@ public final class TicketVisualActionClassifier {
     }
     if (activated.equals(TicketControlCodeVisualClassifier.RAW_TICKET)) {
       Result detail = new Result("activated_detail", detailAnchor, null, detectControlCodeButton(headerGeometryPixels), back, new ArrayList<>());
-      detail.stableDetailAnchor = TicketVisualDateGlyphRecognizer.stableDetailAnchor(geometryPixels, SAMPLE_WIDTH, SAMPLE_HEIGHT);
+      if (resolveTicketList) detail.detailCardAnchor = detailCardAnchor(pixels);
       return detail;
     }
     if (looksLikeLogin(geometryPixels)) {
@@ -356,6 +356,24 @@ public final class TicketVisualActionClassifier {
 
   private static Result unknown() {
     return new Result("unknown", "", null, null, null, new ArrayList<>());
+  }
+
+  /** Resolves only one complete validity pair through the existing private list-card identity. */
+  static String detailCardAnchor(int[] pixels) {
+    if (pixels == null) return "";
+    int width = pixels.length == PROBE_WIDTH * PROBE_HEIGHT ? PROBE_WIDTH : SAMPLE_WIDTH;
+    int height = pixels.length == PROBE_WIDTH * PROBE_HEIGHT ? PROBE_HEIGHT : SAMPLE_HEIGHT;
+    if (pixels.length != width * height) return "";
+    // Current detail validity metadata: exclude the rotating code, right-side price and the
+    // registration time below. Reuse the list recognizer, including its unchanged confidence gate.
+    int[] validityBand = new int[pixels.length];
+    Arrays.fill(validityBand, 0xffffffff);
+    for (int y = height * 35 / 72; y < height * 42 / 72; y++) {
+      System.arraycopy(pixels, y * width, validityBand, y * width, width * 3 / 4);
+    }
+    List<TicketVisualDateGlyphRecognizer.DateRange> ranges =
+      TicketVisualDateGlyphRecognizer.recognize(validityBand, width, height);
+    return ranges.size() == 1 ? ranges.get(0).anchor : "";
   }
 
   /**
