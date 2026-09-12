@@ -118,8 +118,10 @@ The capture owner remains responsible for visibility failures, cadence, and
 source-to-service timing. The delivery health summary reports its own frame
 identity, sent-frame age, clients, delivery failures and secure-capture protection;
 it no longer duplicates capture settings or keeps separate startup stopwatches.
-Capture admission, unused-arm cleanup, reliability verification and scheduling
-follow one ordered path. Public opening reuses its current foreground proof and
+Capture admission, unused-arm cleanup and scheduling follow one ordered path.
+The admitted capture owner proves fresh pictures and handles encoder failures;
+historical exits do not require a separate one-frame capture probe on reopening.
+Public opening reuses its current foreground proof and
 waits directly for two fresh typed observations; it does not repeat a focus
 probe through another readiness adapter.
 

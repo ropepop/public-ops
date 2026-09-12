@@ -223,9 +223,6 @@ class TicketStreamService : Service() {
         registrationEvidenceFence().takeIf { mayPrepare }
       )
     },
-    onStateChanged = { health ->
-      handleRootHardwareH264CaptureStateChanged(health)
-    },
     pendingKeyFrameRequest = pendingRootHardwareH264KeyFrame
   )
 
@@ -274,10 +271,6 @@ class TicketStreamService : Service() {
   @Volatile private var hardwareFrameBroadcastAllowed: Boolean = false
   @Volatile private var activeCaptureMode: String = CAPTURE_MODE_IDLE
   @Volatile private var fallbackReason: String? = null
-  @Volatile private var hardwareReliabilityFailures: Int = 0
-  @Volatile private var hardwareMarkedUnreliableAtMillis: Long = 0L
-  @Volatile private var hardwareUnreliableReason: String? = null
-  @Volatile private var lastObservedHardwareRestartCount: Long = 0L
   @Volatile private var lastRootH264BlankProbeAtMillis: Long = 0L
   @Volatile private var lastRootH264VisibleProbePassedAtMillis: Long = 0L
   @Volatile private var lastRootH264BlankProbeResult: String = "not_run"
@@ -3896,7 +3889,6 @@ class TicketStreamService : Service() {
       }
       return@session reuseActiveHardwareStream("session_start_already_active")
     }
-    val sourceSize = currentDisplaySize()
     var hardwareCapture = rootHardwareH264CaptureEngine.snapshot()
     if (!hardwareCapture.available) {
       // The service-start probe is the one owner of helper/classpath
@@ -3906,9 +3898,6 @@ class TicketStreamService : Service() {
       // cleaning up and leave an active-but-empty stream behind.
       hardwareCapture = awaitRootHardwareH264StartupReadiness()
     }
-    // A dimensions-aware reliability probe captures one real frame. Keep it on the admitted side
-    // of streamStartAdmission so a blocked background start cannot acquire protected pixels.
-    val reliabilityProbeRequired = hardwareMarkedUnreliable()
     val hardwareUnavailableReason = when {
       !hardwareCapture.available -> "hardware_h264_unavailable:${hardwareCapture.state}"
       else -> null
@@ -3969,37 +3958,13 @@ class TicketStreamService : Service() {
         true
       }
     )
-    // Admission, unused-arm cleanup, reliability, and capture scheduling are one ordered path.
+    // The admitted capture owner proves fresh pictures and owns recovery; old encoder exits
+    // must not send a later opening through a separate capture probe.
     cancelPreflightArm("session_start_unused_arm")
     if (!admitted) {
       return@session TicketSessionResponse(
         ok = true, state = ticketSessionState, message = "Control-code work owns the phone"
       )
-    }
-    if (reliabilityProbeRequired) {
-      hardwareCapture = refreshHardwareReliabilityIfProbePasses(
-        sourceSize.first,
-        sourceSize.second,
-        hardwareCapture
-      )
-      if (!hardwareCapture.available || hardwareMarkedUnreliable()) {
-        val reliabilityFailure = hardwareUnreliableReason ?: "hardware_h264_unreliable"
-        fallbackReason = reliabilityFailure
-        streamActive = false
-        hardwareCaptureVerified = false
-        hardwareFrameBroadcastAllowed = false
-        activeCaptureMode = CAPTURE_MODE_IDLE
-        cancelForegroundGuard()
-        releaseBlackoutOverlaySuppression()
-        lastMessage = "Hardware H.264 ticket stream is unreliable; stream was not started"
-        updateTicketSessionState(TICKET_SESSION_UNAVAILABLE, "hardware_h264_unreliable")
-        recordTicketEvent("session_unavailable", reliabilityFailure)
-        return@session TicketSessionResponse(
-          ok = false,
-          state = "hardware_h264_unavailable",
-          message = lastMessage
-        )
-      }
     }
     if (scheduleCaptureStart) {
       scheduleRootHardwareH264CaptureStart("session_start_root_hardware_h264_capture", suppressBlackout = false)
@@ -4023,7 +3988,7 @@ class TicketStreamService : Service() {
           val source = currentDisplaySize()
           val size = TicketStreamSizing.rootHardwareH264(source.first, source.second)
           val health = rootHardwareH264CaptureEngine.snapshot()
-          if (health.available && !hardwareMarkedUnreliable()) {
+          if (health.available) {
             armedHandle.compareAndSet(
               null,
               rootHardwareH264CaptureEngine.arm(
@@ -4091,35 +4056,6 @@ class TicketStreamService : Service() {
 
   private suspend fun validateActiveTicketSessionBeforeReuse(reason: String): Boolean =
     observeViviState("active_session:$reason") != TicketViviRecoveryState.UNKNOWN_VIVI
-
-  private suspend fun refreshHardwareReliabilityIfProbePasses(
-    sourceWidth: Int,
-    sourceHeight: Int,
-    current: TicketHardwareH264Health
-  ): TicketHardwareH264Health {
-    if (!hardwareMarkedUnreliable()) {
-      return current
-    }
-    val previousReason = hardwareUnreliableReason ?: "hardware_h264_unreliable"
-    val probeOk = rootHardwareH264CaptureEngine.probe(sourceWidth, sourceHeight)
-    val refreshed = rootHardwareH264CaptureEngine.snapshot()
-    if (!probeOk || !refreshed.available || !refreshed.captureHelperAvailable || refreshed.captureHelperState != "ready") {
-      recordTicketEvent(
-        "hardware_reliability_probe_still_blocked",
-        "previous_reason=$previousReason probe_ok=$probeOk state=${refreshed.state} helper=${refreshed.captureHelperState}"
-      )
-      return refreshed
-    }
-    hardwareReliabilityFailures = 0
-    hardwareMarkedUnreliableAtMillis = 0L
-    hardwareUnreliableReason = null
-    return refreshed
-  }
-
-  private fun hardwareMarkedUnreliable(): Boolean {
-    return hardwareMarkedUnreliableAtMillis > 0L ||
-      hardwareReliabilityFailures >= HARDWARE_RELIABILITY_FAILURE_THRESHOLD
-  }
 
   private fun activeCaptureModeMessage(): String {
     return when (activeCaptureMode) {
@@ -4827,40 +4763,6 @@ class TicketStreamService : Service() {
       previous.sourceVisibleHeight != next.sourceVisibleHeight
   }
 
-
-  private fun handleRootHardwareH264CaptureStateChanged(health: TicketHardwareH264Health) {
-    if (health.restartCount > lastObservedHardwareRestartCount) {
-      lastObservedHardwareRestartCount = health.restartCount
-      if (unexpectedHardwareEncoderRestart(health)) {
-        noteHardwareReliabilityFailure("hardware_encoder_restart:${health.lastExitReason.orEmpty()}")
-      }
-    }
-  }
-
-  private fun unexpectedHardwareEncoderRestart(health: TicketHardwareH264Health): Boolean {
-    val reason = health.lastExitReason.orEmpty()
-    if (reason.startsWith("requested_restart:")) {
-      return false
-    }
-    when (reason) {
-      "hardware_encoder_exit_0",
-      "capture_config_changed" -> return false
-    }
-    if (reason == "hardware_encoder_exit_143") {
-      return streamActive && activeCaptureMode == CAPTURE_MODE_ROOT_HARDWARE_H264 && videoClients.isNotEmpty()
-    }
-    return true
-  }
-
-  private fun noteHardwareReliabilityFailure(reason: String) {
-    hardwareReliabilityFailures += 1
-    recordTicketEvent("hardware_reliability_failure", "count=$hardwareReliabilityFailures reason=$reason")
-    if (hardwareReliabilityFailures >= HARDWARE_RELIABILITY_FAILURE_THRESHOLD && hardwareMarkedUnreliableAtMillis == 0L) {
-      hardwareMarkedUnreliableAtMillis = SystemClock.elapsedRealtime()
-      hardwareUnreliableReason = "hardware_h264_marked_unreliable:$reason"
-      recordTicketEvent("hardware_reliability_marked_unreliable", hardwareUnreliableReason.orEmpty())
-    }
-  }
 
   private fun restartActiveStreamEngine(reason: String) {
     TicketStreamStartupRecoveryPolicy.restartIfNeeded(
@@ -7363,7 +7265,7 @@ class TicketStreamService : Service() {
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
     private const val SERVICE_DESTROY_JOIN_TIMEOUT_MILLIS = 12_000L
-    const val SERVER_VERSION = "ticket-stream-2026-09-12-idle-refresh-v380"
+    const val SERVER_VERSION = "ticket-stream-2026-09-12-capture-recovery-v381"
     private const val FRAME_ENVELOPE_VERSION = "tsf3"
     private const val TICKET_SESSION_IDLE = "idle"
     private const val TICKET_SESSION_STARTING = "starting"
@@ -7389,7 +7291,6 @@ class TicketStreamService : Service() {
     private const val STREAM_WATCHDOG_STARTUP_FIRST_USEFUL_FRAME_GRACE_MILLIS =
       TICKET_FAST_PUBLIC_OPEN_ROOT_PROOF_TIMEOUT_MILLIS
     private const val STREAM_WATCHDOG_RECOVERY_COOLDOWN_MILLIS = 1_000L
-    private const val HARDWARE_RELIABILITY_FAILURE_THRESHOLD = 3
     private const val SECURE_CAPTURE_PROBE_START_FRAME_COUNT = 3L
     private const val SECURE_CAPTURE_PROBE_DELAY_MILLIS = 700L
     private const val SECURE_CAPTURE_PROBE_MIN_INTERVAL_MILLIS = 8_000L
