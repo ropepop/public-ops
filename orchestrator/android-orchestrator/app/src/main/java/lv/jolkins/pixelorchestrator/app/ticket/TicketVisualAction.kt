@@ -12,7 +12,8 @@ internal enum class TicketVisualActionTarget(val wireName: String, val activates
   REGISTER_CURRENT("register_current", activatesTicket = true),
   SHOW_RECENT_ACTIVATED("show_recent_activated"),
   RETURN_TO_LATEST_UNACTIVATED("return_to_latest_unactivated"),
-  REDETECT_LATEST("redetect_latest");
+  REDETECT_LATEST("redetect_latest"),
+  REFRESH_CURRENT_TICKET("refresh_current_ticket");
 
   companion object {
     fun fromWireName(value: String): TicketVisualActionTarget? = entries.firstOrNull {
@@ -156,6 +157,9 @@ internal fun ticketVisualTerminalViewCompatible(
   TicketVisualActionTarget.OPEN_LATEST_AND_REGISTER,
   TicketVisualActionTarget.REGISTER_CURRENT -> view == TicketVisualActionView.ACTIVATED_CURRENT
   TicketVisualActionTarget.SHOW_RECENT_ACTIVATED -> view == TicketVisualActionView.RECENT_ACTIVATED
+  TicketVisualActionTarget.REFRESH_CURRENT_TICKET -> view in setOf(
+    TicketVisualActionView.LATEST_UNACTIVATED, TicketVisualActionView.ACTIVATED_CURRENT
+  )
 }
 
 internal fun retainedTicketVisualTerminalSnapshot(
@@ -400,6 +404,10 @@ internal fun parseTicketVisualActionRequest(payload: JsonObject): TicketVisualAc
   val refreshActivationAttemptId = payload.string("activationAttemptId").trim()
   val refreshActivationRevision = payload.string("activationRevision").trim()
   if (actionId.isBlank() || actionId.length > 128) return null
+  if (target == TicketVisualActionTarget.REFRESH_CURRENT_TICKET &&
+    (flow != "idle_ticket_refresh" || payload.string("source") != "ticket_remote_idle_refresh" ||
+      attemptId.isNotBlank() || expectedRevision.isNotBlank())
+  ) return null
   if (target.activatesTicket && attemptId != actionId) return null
   if (target == TicketVisualActionTarget.REGISTER_CURRENT && expectedRevision.isBlank()) return null
   val switchesView = target in setOf(
@@ -462,7 +470,8 @@ internal data class TicketVisualCardAnchor(
     TicketVisualActionTarget.RETURN_TO_LATEST_UNACTIVATED,
     TicketVisualActionTarget.REDETECT_LATEST -> registrationBounds
     TicketVisualActionTarget.SHOW_RECENT_ACTIVATED -> activatedDetailBounds
-    TicketVisualActionTarget.REGISTER_CURRENT -> null
+    TicketVisualActionTarget.REGISTER_CURRENT,
+    TicketVisualActionTarget.REFRESH_CURRENT_TICKET -> null
   }
 }
 
@@ -514,7 +523,9 @@ internal data class TicketVisualActionObservation(
   val atMillis: Long = 0L,
   val captureStartUs: Long = 0L,
   /** Local helper generation; never supplied by a browser or persisted in a result. */
-  val captureGeneration: Long = 0L
+  val captureGeneration: Long = 0L,
+  /** Private card association across capture restarts; never substitutes for fresh d_ proof. */
+  val stableDetailAnchor: String = ""
 ) {
   fun timeTicketsNavigationBoundsFor(target: TicketVisualActionTarget): TicketVisualProbeBounds? =
     timeTicketsTabBounds.takeIf {
@@ -582,6 +593,7 @@ internal fun ticketVisualObservationsAgree(
   if (!detailOverlay && first.bottomTab != second.bottomTab) return false
   val anchorsAgree = first.currentAnchor == second.currentAnchor
   if (!anchorsAgree) return false
+  if (first.stableDetailAnchor != second.stableDetailAnchor) return false
   if (!boundsAgree(first.sliderBounds, second.sliderBounds, geometryTolerance) ||
     !boundsAgree(first.controlCodeBounds, second.controlCodeBounds, geometryTolerance) ||
     !boundsAgree(first.backBounds, second.backBounds, geometryTolerance) ||

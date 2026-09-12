@@ -74,6 +74,7 @@ public final class TicketVisualActionClassifier {
   public static final class Result {
     public final String state;
     public final String currentAnchor;
+    public String stableDetailAnchor = "";
     public final Bounds sliderBounds;
     public final Bounds controlCodeBounds;
     public final Bounds backBounds;
@@ -104,6 +105,7 @@ public final class TicketVisualActionClassifier {
       StringBuilder value = new StringBuilder();
       value.append("state=").append(state);
       if (!currentAnchor.isEmpty()) value.append(" anchor=").append(currentAnchor);
+      if (!stableDetailAnchor.isEmpty()) value.append(" stable_detail=").append(stableDetailAnchor);
       if (sliderBounds != null) value.append(" slider=").append(sliderBounds.wire());
       if (controlCodeBounds != null) value.append(" control=").append(controlCodeBounds.wire());
       if (backBounds != null) value.append(" back=").append(backBounds.wire());
@@ -286,7 +288,7 @@ public final class TicketVisualActionClassifier {
     // otherwise an incomplete/redesigned list remains unknown and cannot publish authorization.
     // The close alternative preserves proof while ViVi rotates the dynamic code graphic.
     if (!slider.isEmpty() && hasStrongDetailChrome) {
-      return new Result(
+      Result detail = new Result(
         "unactivated_detail",
         detailAnchor,
         refineRegistrationSliderBounds(geometryPixels, scaleBounds(slider), registrationBands),
@@ -294,6 +296,8 @@ public final class TicketVisualActionClassifier {
         back,
         new ArrayList<>()
       );
+      detail.stableDetailAnchor = TicketVisualDateGlyphRecognizer.stableDetailAnchor(geometryPixels, SAMPLE_WIDTH, SAMPLE_HEIGHT);
+      return detail;
     }
     if (!slider.isEmpty()) {
       return unknown();
@@ -305,7 +309,9 @@ public final class TicketVisualActionClassifier {
       return new Result("blocked", "", null, null, null, new ArrayList<>());
     }
     if (activated.equals(TicketControlCodeVisualClassifier.RAW_TICKET)) {
-      return new Result("activated_detail", detailAnchor, null, detectControlCodeButton(headerGeometryPixels), back, new ArrayList<>());
+      Result detail = new Result("activated_detail", detailAnchor, null, detectControlCodeButton(headerGeometryPixels), back, new ArrayList<>());
+      detail.stableDetailAnchor = TicketVisualDateGlyphRecognizer.stableDetailAnchor(geometryPixels, SAMPLE_WIDTH, SAMPLE_HEIGHT);
+      return detail;
     }
     if (looksLikeLogin(geometryPixels)) {
       return new Result("login_required", "", null, null, null, new ArrayList<>());

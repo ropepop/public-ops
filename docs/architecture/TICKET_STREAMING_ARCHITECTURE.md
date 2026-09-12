@@ -2,6 +2,31 @@
 
 This is the deep Pixel stream and capture note. It is not the first Ticket document.
 
+## Idle same-ticket refresh (v380)
+
+The database owns the one idle schedule and delivers an internal `refresh_current_ticket`
+visual action. The phone claims it once through `ticketremote_begin_idle_ticket_refresh`
+immediately before input; that reducer checks current visible viewer presence, never stream
+warmth. A lost claim response or retained navigation journal cannot authorize another attempt.
+The existing mutation lane, dark-panel lease, physical-touch protection and terminal outbox
+own the entire operation. Temporary capture starts without waking or relaunching ViVi and
+uses the existing command-started capture cleanup afterward.
+
+Refresh requires ViVi already focused on a recognized ticket detail with a private identity.
+It requires a previously proved list-card association before closing that detail once, then
+selects only that same card's target for the original activation state. A sole remaining card
+does not substitute for missing identity. Missing or ambiguous targets stop the cycle. The
+second tap must restore both the exact private detail
+signature and its original activation state; capture-source changes invalidate the comparison.
+The card association reuses the existing static-detail sample and the existing private date-anchor
+salt, and stays in the existing private switch preferences. This separate stable identity survives
+capture shutdown; it never replaces the helper-specific `d_` identity, freshness, or touch proof.
+Ordinary proved card selection learns the association, and proved activation carries that same
+card into the activated layout. An installation without a learned association skips until normal
+navigation proves one. No private identity is published to the database or browser.
+The operation performs at most two taps, never activates a ticket, and never retries input.
+A viewer returning after the claim permits this safe completion; physical touch still preempts.
+
 ## Capture and codec resource lifetime
 
 Each asynchronous ScreenCapture request owns its result until one waiter successfully wraps it.
