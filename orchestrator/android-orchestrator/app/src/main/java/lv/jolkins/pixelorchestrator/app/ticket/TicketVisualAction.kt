@@ -810,10 +810,10 @@ internal fun ticketVisualObservationAfterCardSelection(
 }
 
 /**
- * Activated-detail recognition intentionally reuses the exact pre-gesture identity because the
- * activated layout cannot independently expose that detail identity. Every other post-gesture
- * state keeps its detector-provided anchor so an unrelated or unproved detail is never mistaken
- * for the ticket that was swiped.
+ * The completed gesture proves this activation. Retain its recognized list-card identity for
+ * later switching across capture restarts; the pre-gesture detail signature is helper-local.
+ * Missing date recognition keeps the existing exact-identity fallback and fails closed if a
+ * later switch cannot prove it. Other post-gesture states never inherit registration identity.
  */
 internal fun ticketVisualActivationObservationAfterCompletedGesture(
   observation: TicketVisualActionObservation?,
@@ -821,7 +821,7 @@ internal fun ticketVisualActivationObservationAfterCompletedGesture(
 ): TicketVisualActionObservation? = if (
   observation?.state == TicketVisualPhoneState.ACTIVATED_DETAIL && provenAnchor.isNotBlank()
 ) {
-  observation.copy(currentAnchor = provenAnchor)
+  observation.copy(currentAnchor = observation.detailCardAnchor.ifBlank { provenAnchor })
 } else {
   observation
 }
@@ -854,5 +854,6 @@ internal fun ticketVisualCheckpointMatchesActivatedAnchor(
   observation: TicketVisualActionObservation,
   anchors: TicketVisualSwitchAnchors
 ): Boolean = observation.state == TicketVisualPhoneState.ACTIVATED_DETAIL &&
-  observation.currentAnchor.isNotBlank() &&
-  observation.currentAnchor == anchors.recentActivatedAnchor
+  anchors.recentActivatedAnchor.isNotBlank() &&
+  (observation.currentAnchor == anchors.recentActivatedAnchor ||
+    observation.detailCardAnchor == anchors.recentActivatedAnchor)

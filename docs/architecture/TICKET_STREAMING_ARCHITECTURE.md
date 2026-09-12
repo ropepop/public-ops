@@ -26,6 +26,16 @@ or browser. The helper-specific `d_` identity, freshness and physical-touch proo
 The operation performs at most two taps, never activates a ticket, and never retries input.
 A viewer returning after the claim permits this safe completion; physical touch still preempts.
 
+## Registered-ticket switching across cold capture restarts (v382)
+
+Registration's existing two post-gesture pictures use the full action classifier. A proved
+activated result retains the already-recognized validity-pair card identity for later switching,
+so a cold capture restart does not invalidate the saved switch target. Registration admission
+still requires its exact helper-local detail signature, fresh input fence and physical-touch
+proof. Missing date recognition retains the prior exact-identity fallback; it never grants a
+switch to an unproved card. Checkpoint recovery accepts only the same recognized activated card
+or the original exact detail identity and never dispatches another gesture.
+
 ## Capture and codec resource lifetime
 
 Each asynchronous ScreenCapture request owns its result until one waiter successfully wraps it.
