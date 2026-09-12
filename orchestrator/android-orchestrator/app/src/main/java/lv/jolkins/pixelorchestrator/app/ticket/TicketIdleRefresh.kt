@@ -22,11 +22,12 @@ internal data class TicketIdleRefreshResult(
   val ok: Boolean = false
 )
 
-/** Two bounded navigation attempts. A persisted dispatch is never resumed after process restart. */
+/** One app restart, then the existing bounded exact-ticket route. Never resume retained input. */
 internal suspend fun refreshCurrentTicket(
   initial: TicketVisualActionObservation,
   retainedDispatch: Boolean,
   begin: suspend () -> Boolean,
+  restart: suspend () -> Boolean,
   dispatch: suspend (TicketVisualActionObservation, TicketVisualProbeBounds, String) -> Boolean,
   observe: suspend () -> TicketVisualActionObservation?,
   prepare: suspend (TicketVisualActionObservation, TicketVisualProbeBounds, String) -> Boolean = { _, _, _ -> true }
@@ -42,25 +43,41 @@ internal suspend fun refreshCurrentTicket(
     return failed("ticket_action_idle_refresh_unavailable")
   }
   if (!begin()) return failed("ticket_action_idle_refresh_cancelled")
-  if (!dispatch(initial, requireNotNull(initial.backBounds), "")) {
+  if (!restart()) {
     return failed("ticket_action_navigation_dispatch_uncertain")
   }
-  val list = observe()?.takeIf { it.probeId > initial.probeId &&
-    it.captureGeneration == initial.captureGeneration }
-    ?: return failed("ticket_action_visual_transition_unproved")
-  val card = ticketIdleRefreshCard(initial, list)
-    ?: return failed("ticket_action_visual_target_ambiguous")
-  val bounds = if (original.state == TicketVisualPhoneState.ACTIVATED_DETAIL) {
-    card.activatedDetailBounds
-  } else card.registrationBounds
-  // The first dispatch owns safe completion even if a viewer returned. The input owner still
-  // independently rejects touch, stale geometry, lost foreground, or a changed capture source.
-  if (!prepare(list, requireNotNull(bounds), card.anchor) || !dispatch(list, bounds, card.anchor)) {
-    return failed("ticket_action_navigation_dispatch_uncertain")
+  var before = initial
+  val dispatched = mutableSetOf<TicketViviNavigationKind>()
+  // Home -> Tickets -> Time tickets -> exact detail: at most three navigation taps.
+  repeat(4) { step ->
+    val observation = observe()?.takeIf { it.probeId > before.probeId &&
+      it.captureGeneration == initial.captureGeneration }
+      ?: return failed("ticket_action_visual_transition_unproved")
+    if (ticketViviReauthRestoredTarget(original, observation) &&
+      observation.detailCardAnchor == initial.detailCardAnchor
+    ) return TicketIdleRefreshResult("ticket_action_current_ticket_refreshed", observation, true)
+    if (observation.state in setOf(TicketVisualPhoneState.ACTIVATED_DETAIL,
+        TicketVisualPhoneState.UNACTIVATED_DETAIL)) {
+      return failed("ticket_action_detail_identity_conflict")
+    }
+    val target = if (observation.state == TicketVisualPhoneState.TICKET_LIST) {
+      val card = ticketIdleRefreshCard(initial, observation)
+        ?: return failed("ticket_action_visual_target_ambiguous")
+      if (original.state == TicketVisualPhoneState.ACTIVATED_DETAIL) {
+        TicketViviNavigationTarget(TicketViviNavigationKind.ACTIVATED_DETAIL,
+          requireNotNull(card.activatedDetailBounds), card.anchor)
+      } else TicketViviNavigationTarget(TicketViviNavigationKind.UNUSED_DETAIL,
+        requireNotNull(card.registrationBounds), card.anchor)
+    } else ticketViviNavigationTarget(TicketViviNavigationMode.EXACT, original, observation)
+      ?: return failed("ticket_action_visual_target_ambiguous")
+    if (step == 3 || !dispatched.add(target.kind)) {
+      return failed("ticket_action_visual_transition_unproved")
+    }
+    // Admission owns restoration after a viewer returns; every new input still rechecks touch.
+    if (!prepare(observation, target.bounds, target.selectedAnchor) ||
+      !dispatch(observation, target.bounds, target.selectedAnchor)
+    ) return failed("ticket_action_navigation_dispatch_uncertain")
+    before = observation
   }
-  val restored = observe()?.takeIf { it.probeId > list.probeId &&
-    it.captureGeneration == initial.captureGeneration && it.detailCardAnchor == initial.detailCardAnchor &&
-    ticketViviReauthRestoredTarget(original, it) }
-    ?: return failed("ticket_action_detail_identity_conflict")
-  return TicketIdleRefreshResult("ticket_action_current_ticket_refreshed", restored, true)
+  return failed("ticket_action_visual_transition_unproved")
 }

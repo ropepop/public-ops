@@ -2,11 +2,11 @@
 
 This is the deep Pixel stream and capture note. It is not the first Ticket document.
 
-## Idle same-ticket refresh (v380)
+## Idle same-ticket app restart (v384)
 
 The database owns the one idle schedule and delivers an internal `refresh_current_ticket`
 visual action. The phone claims it once through `ticketremote_begin_idle_ticket_refresh`
-immediately before input; that reducer checks current visible viewer presence, never stream
+immediately before restarting ViVi; that reducer checks current visible viewer presence, never stream
 warmth. A lost claim response or retained navigation journal cannot authorize another attempt.
 The existing mutation lane, dark-panel lease, physical-touch protection and terminal outbox
 own the entire operation. Temporary capture starts without waking or relaunching ViVi and
@@ -15,15 +15,21 @@ uses the existing command-started capture cleanup afterward.
 Refresh requires ViVi already focused on a recognized ticket detail with a private identity.
 The full action probe reuses the existing digit recognizer on the detail's validity metadata band,
 requiring exactly one pair of complete dates. The existing date-based card anchor identifies the
-matching list entry before the first tap; the fast current/registration probe is unchanged.
+matching list entry before the restart; the fast current/registration probe is unchanged.
 Refresh selects only that same card's target for the original activation state. A sole remaining card
 does not substitute for missing identity. Missing or ambiguous targets stop the cycle. The
-second tap must restore both the exact private detail
+restored detail must prove both the exact private detail
 signature and its original activation state; capture-source changes invalidate the comparison.
 No remembered card association, new salt, or bootstrap navigation is needed. Missing or ambiguous
-dates stop before the first tap, and none of the private identities is published to the database
+dates stop before the restart, and none of the private identities is published to the database
 or browser. The helper-specific `d_` identity, freshness and physical-touch proof remain required.
-The operation performs at most two taps, never activates a ticket, and never retries input.
+After the existing journal and one-time admission, the phone force-stops only ViVi, proves its
+process is absent, and launches it once without clearing app data or login. A fresh observation
+may prove the same detail directly. Otherwise the existing exact navigation targets reach Tickets,
+Time tickets and the matching card, with at most three taps and no repeated navigation kind.
+The list match uses the original validity identity even when a different ticket is newest.
+Login, missing/ambiguous identity, changed capture source or uncertain execution stops the attempt.
+The operation never activates a ticket, requests a code, or retries the restart or input.
 A viewer returning after the claim permits this safe completion; physical touch still preempts.
 
 ## Registered-ticket switching across cold capture restarts (v383)

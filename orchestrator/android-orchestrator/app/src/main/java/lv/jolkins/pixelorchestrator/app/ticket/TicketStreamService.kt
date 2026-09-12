@@ -2330,10 +2330,47 @@ class TicketStreamService : Service() {
     ) ?: return request.terminal("ticket_action_visual_unproved")
     if (idleRefresh) {
       var preparedInputFence: PhoneAutomationTicketInputFence? = null
+      fun preparedInputIsCurrent(before: TicketVisualActionObservation): Boolean {
+        val fence = preparedInputFence ?: return false
+        val focused = PhoneAutomationServiceBridge.currentFocusedInputState().window
+        return focused?.packageName == fence.packageName && focused.windowId == fence.windowId &&
+          PhoneAutomationServiceBridge.ticketInputFenceGenerationsAreCurrent(
+            fence.packageName, fence.accessibilityGeneration, fence.touchGeneration
+          ) && generation == ticketActionV3Generation &&
+          before.captureGeneration == rootHardwareH264CaptureEngine.currentCaptureGeneration &&
+          ticketVisualObservationIsFreshForDispatch(
+            before, SystemClock.elapsedRealtime(), TICKET_CONTROL_OBSERVATION_TTL_MILLIS
+          )
+      }
       val result = refreshCurrentTicket(
         initial = observation,
         retainedDispatch = false,
         begin = beginIdleRefresh,
+        restart = {
+          val stopped = runPanelDarkCommand("ticket_idle_refresh_force_stop") {
+            if (!preparedInputIsCurrent(observation) ||
+              packageManager.getLaunchIntentForPackage(TicketScreenConfig.VIVI_PACKAGE) == null
+            ) RootResult(1, "", "", "idle_refresh_blocked", 0L)
+            else {
+              ticketActionTiming?.mark(TicketActionTiming.Phase.INPUT_REQUESTED)
+              val timeout = 10_000L.milliseconds
+              inputRootExecutor.runScript(boundedNonTouchCommand(
+                "am force-stop ${TicketScreenConfig.VIVI_PACKAGE} && ! pidof ${TicketScreenConfig.VIVI_PACKAGE} >/dev/null",
+                timeout
+              ), timeout)
+            }
+          }
+          if (!stopped.ok) false else runPanelDarkCommand("ticket_idle_refresh_launch") {
+            if (generation != ticketActionV3Generation ||
+              observation.captureGeneration != rootHardwareH264CaptureEngine.currentCaptureGeneration
+            ) RootResult(1, "", "", "idle_refresh_blocked", 0L)
+            else {
+              launchVivi()
+              ticketActionTiming?.mark(TicketActionTiming.Phase.INPUT_RETURNED)
+              RootResult(0, "", "", "idle_refresh_launch", 0L)
+            }
+          }.ok
+        },
         prepare = { before, _, cardAnchor ->
           val inputFence = PhoneAutomationServiceBridge.captureTicketInputFence(TicketScreenConfig.VIVI_PACKAGE)
           val allowed = generation == ticketActionV3Generation &&
@@ -2350,8 +2387,7 @@ class TicketStreamService : Service() {
               flow = request.flow, actionId = request.actionId, target = request.target.wireName,
               phase = "navigation_dispatched", intendedAnchor = observation.currentAnchor,
               navigationFromState = before.state.wireName,
-              navigationToState = if (cardAnchor.isBlank()) TicketVisualPhoneState.TICKET_LIST.wireName
-                else observation.state.wireName,
+              navigationToState = if (cardAnchor.isBlank()) "" else observation.state.wireName,
               navigationAnchor = cardAnchor
             )
             preparedInputFence = inputFence
@@ -2359,15 +2395,7 @@ class TicketStreamService : Service() {
           }
         },
         dispatch = { before, bounds, _ ->
-          val fence = preparedInputFence
-          val focused = PhoneAutomationServiceBridge.currentFocusedInputState().window
-          if (fence == null || focused?.packageName != fence.packageName || focused.windowId != fence.windowId ||
-            !PhoneAutomationServiceBridge.ticketInputFenceGenerationsAreCurrent(
-              fence.packageName, fence.accessibilityGeneration, fence.touchGeneration
-            ) || generation != ticketActionV3Generation ||
-            before.captureGeneration != rootHardwareH264CaptureEngine.currentCaptureGeneration ||
-            !ticketVisualObservationIsFreshForDispatch(before, SystemClock.elapsedRealtime(), TICKET_CONTROL_OBSERVATION_TTL_MILLIS)
-          ) false else {
+          if (!preparedInputIsCurrent(before)) false else {
             panelLease.markMutationMayHaveDispatched()
             ticketActionTiming?.mark(TicketActionTiming.Phase.INPUT_REQUESTED)
             val dispatched = tapTicketVisualProbeBounds(bounds, "ticket_action_v3_refresh_current_ticket")
@@ -7264,7 +7292,7 @@ class TicketStreamService : Service() {
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
     private const val SERVICE_DESTROY_JOIN_TIMEOUT_MILLIS = 12_000L
-    const val SERVER_VERSION = "ticket-stream-2026-09-12-stable-switch-v383"
+    const val SERVER_VERSION = "ticket-stream-2026-09-13-idle-app-restart-v384"
     private const val FRAME_ENVELOPE_VERSION = "tsf3"
     private const val TICKET_SESSION_IDLE = "idle"
     private const val TICKET_SESSION_STARTING = "starting"
