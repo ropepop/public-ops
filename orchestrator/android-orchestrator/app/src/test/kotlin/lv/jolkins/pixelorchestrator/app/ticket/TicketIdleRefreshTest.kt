@@ -168,34 +168,47 @@ class TicketIdleRefreshTest {
     assertEquals(1, recognized.size)
     assertEquals("2031-04-01", recognized.single().from.toString())
     assertEquals("2031-04-30", recognized.single().until.toString())
-    assertEquals(recognized.single().anchor, TicketVisualActionClassifier.detailCardAnchor(pixels))
+    assertEquals(recognized.single().anchor, detailCardAnchor(pixels))
   }
 
   @Test fun detailValidityRejectsMissingPartialAmbiguousAndOutOfBandPairs() {
-    assertEquals("", TicketVisualActionClassifier.detailCardAnchor(dateFixture(text = "01.04.2031")))
-    assertEquals("", TicketVisualActionClassifier.detailCardAnchor(dateFixture(text = "31.04.2031-30.04.2031")))
-    assertEquals("", TicketVisualActionClassifier.detailCardAnchor(dateFixture(top = 240)))
-    assertEquals("", TicketVisualActionClassifier.detailCardAnchor(dateFixture(top = 360)))
+    assertEquals("", detailCardAnchor(dateFixture(text = "01.04.2031")))
+    assertEquals("", detailCardAnchor(dateFixture(text = "31.04.2031-30.04.2031")))
+    assertEquals("", detailCardAnchor(dateFixture(top = 240)))
+    assertEquals("", detailCardAnchor(dateFixture(top = 360)))
     val ambiguous = dateFixture(top = 285)
     drawDate(ambiguous, "01.04.2031-30.04.2031", top = 310)
-    assertEquals("", TicketVisualActionClassifier.detailCardAnchor(ambiguous))
+    assertEquals("", detailCardAnchor(ambiguous))
   }
 
   @Test fun otherTicketNumbersOutsideValidityBandCannotChangeCardIdentity() {
     val pixels = dateFixture()
-    val expected = TicketVisualActionClassifier.detailCardAnchor(pixels)
+    val expected = detailCardAnchor(pixels)
     assertTrue(expected.isNotBlank())
     drawDate(pixels, "22.05.2031-30.05.2031", top = 150)
     drawDate(pixels, "22.05.2031-30.05.2031", top = 370)
     drawDate(pixels, "4600", top = 312, left = 304)
-    assertEquals(expected, TicketVisualActionClassifier.detailCardAnchor(pixels))
+    assertEquals(expected, detailCardAnchor(pixels))
+  }
+
+  private fun detailCardAnchor(pixels: IntArray): String {
+    val bounds = TicketVisualActionClassifier.detailValidityBounds(384, 576)
+    val width = TicketVisualActionClassifier.DETAIL_VALIDITY_WIDTH
+    val height = TicketVisualActionClassifier.DETAIL_VALIDITY_HEIGHT
+    val band = IntArray(width * height) { index ->
+      val x = bounds.left + index % width * (bounds.right - bounds.left) / width
+      val y = bounds.top + index / width * (bounds.bottom - bounds.top) / height
+      pixels[y * 384 + x]
+    }
+    return TicketVisualActionClassifier.detailCardAnchor(band)
   }
 
   private fun dateFixture(text: String = "01.04.2031-30.04.2031", top: Int = 308): IntArray =
     IntArray(384 * 576) { 0xffffffff.toInt() }.also { drawDate(it, text, top) }
 
   private fun drawDate(pixels: IntArray, text: String, top: Int, left: Int = 12) {
-    // Synthetic five-by-seven glyphs exercise the existing parser and the new bounded mask.
+    // Seven-pixel source digits match the ordinary probe's date scale; the bounded native strip
+    // preserves fourteen-pixel digits. Keep the fixture at that scale rather than enlarging it twice.
     val digits = listOf(
       ".###./##.##/##.##/##.##/##.##/##.##/.###.",
       "..##./.###./..##./..##./..##./..##./.####",
@@ -211,9 +224,7 @@ class TicketIdleRefreshTest {
     text.forEachIndexed { index, character ->
       val rows = if (character.isDigit()) digits[character.digitToInt()].split('/') else emptyList()
       rows.forEachIndexed { y, row -> row.forEachIndexed { x, pixel ->
-        if (pixel == '#') for (dy in 0..1) for (dx in 0..1) {
-          pixels[(top + y * 2 + dy) * 384 + left + index * 12 + x * 2 + dx] = 0xff000000.toInt()
-        }
+        if (pixel == '#') pixels[(top + y) * 384 + left + index * 12 + x] = 0xff000000.toInt()
       } }
     }
   }

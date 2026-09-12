@@ -11,6 +11,8 @@ import java.util.List;
 public final class TicketVisualActionClassifier {
   public static final int PROBE_WIDTH = 384;
   public static final int PROBE_HEIGHT = 576;
+  public static final int DETAIL_VALIDITY_WIDTH = PROBE_WIDTH * 2 * 3 / 4;
+  public static final int DETAIL_VALIDITY_HEIGHT = PROBE_HEIGHT * 2 * 7 / 72;
   public static final int SAMPLE_WIDTH = 192;
   public static final int SAMPLE_HEIGHT = 288;
 
@@ -288,7 +290,7 @@ public final class TicketVisualActionClassifier {
     // otherwise an incomplete/redesigned list remains unknown and cannot publish authorization.
     // The close alternative preserves proof while ViVi rotates the dynamic code graphic.
     if (!slider.isEmpty() && hasStrongDetailChrome) {
-      Result detail = new Result(
+      return new Result(
         "unactivated_detail",
         detailAnchor,
         refineRegistrationSliderBounds(geometryPixels, scaleBounds(slider), registrationBands),
@@ -296,8 +298,6 @@ public final class TicketVisualActionClassifier {
         back,
         new ArrayList<>()
       );
-      if (resolveTicketList) detail.detailCardAnchor = detailCardAnchor(pixels);
-      return detail;
     }
     if (!slider.isEmpty()) {
       return unknown();
@@ -309,9 +309,7 @@ public final class TicketVisualActionClassifier {
       return new Result("blocked", "", null, null, null, new ArrayList<>());
     }
     if (activated.equals(TicketControlCodeVisualClassifier.RAW_TICKET)) {
-      Result detail = new Result("activated_detail", detailAnchor, null, detectControlCodeButton(headerGeometryPixels), back, new ArrayList<>());
-      if (resolveTicketList) detail.detailCardAnchor = detailCardAnchor(pixels);
-      return detail;
+      return new Result("activated_detail", detailAnchor, null, detectControlCodeButton(headerGeometryPixels), back, new ArrayList<>());
     }
     if (looksLikeLogin(geometryPixels)) {
       return new Result("login_required", "", null, null, null, new ArrayList<>());
@@ -358,21 +356,15 @@ public final class TicketVisualActionClassifier {
     return new Result("unknown", "", null, null, null, new ArrayList<>());
   }
 
-  /** Resolves only one complete validity pair through the existing private list-card identity. */
-  static String detailCardAnchor(int[] pixels) {
-    if (pixels == null) return "";
-    int width = pixels.length == PROBE_WIDTH * PROBE_HEIGHT ? PROBE_WIDTH : SAMPLE_WIDTH;
-    int height = pixels.length == PROBE_WIDTH * PROBE_HEIGHT ? PROBE_HEIGHT : SAMPLE_HEIGHT;
-    if (pixels.length != width * height) return "";
-    // Current detail validity metadata: exclude the rotating code, right-side price and the
-    // registration time below. Reuse the list recognizer, including its unchanged confidence gate.
-    int[] validityBand = new int[pixels.length];
-    Arrays.fill(validityBand, 0xffffffff);
-    for (int y = height * 35 / 72; y < height * 42 / 72; y++) {
-      System.arraycopy(pixels, y * width, validityBand, y * width, width * 3 / 4);
-    }
+  /** Excludes the rotating code, price and registration time from the native capture crop. */
+  static Bounds detailValidityBounds(int width, int height) {
+    return new Bounds(0, height * 35 / 72, width * 3 / 4, height * 42 / 72);
+  }
+
+  /** One complete validity pair, sampled directly from the same picture at twice probe scale. */
+  static String detailCardAnchor(int[] validityBand) {
     List<TicketVisualDateGlyphRecognizer.DateRange> ranges =
-      TicketVisualDateGlyphRecognizer.recognize(validityBand, width, height);
+      TicketVisualDateGlyphRecognizer.recognize(validityBand, DETAIL_VALIDITY_WIDTH, DETAIL_VALIDITY_HEIGHT);
     return ranges.size() == 1 ? ranges.get(0).anchor : "";
   }
 
