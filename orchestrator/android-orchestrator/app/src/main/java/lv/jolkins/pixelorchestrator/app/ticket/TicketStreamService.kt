@@ -3814,6 +3814,11 @@ class TicketStreamService : Service() {
       lastMessage = "Preparing ViVi for secure H.264 capture"
       scheduleTicketBrightnessGuard("session_start_already_preparing")
       startForegroundGuard()
+      // An idle refresh observes without preparing viewer delivery. A returning viewer must
+      // start that existing preparation; the scheduler joins any preparation already in flight.
+      if (scheduleCaptureStart) {
+        scheduleRootHardwareH264CaptureStart("session_start_existing_observation", suppressBlackout = false)
+      }
       return TicketSessionResponse(ok = true, state = "starting", message = lastMessage)
     }
     if (!TicketPackageSupport.isInstalled(this, TicketScreenConfig.VIVI_PACKAGE)) {
@@ -7292,7 +7297,7 @@ class TicketStreamService : Service() {
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
     private const val SERVICE_DESTROY_JOIN_TIMEOUT_MILLIS = 12_000L
-    const val SERVER_VERSION = "ticket-stream-2026-09-13-idle-app-restart-v385"
+    const val SERVER_VERSION = "ticket-stream-2026-09-13-idle-app-restart-v386"
     private const val FRAME_ENVELOPE_VERSION = "tsf3"
     private const val TICKET_SESSION_IDLE = "idle"
     private const val TICKET_SESSION_STARTING = "starting"

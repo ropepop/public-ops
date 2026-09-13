@@ -2,7 +2,7 @@
 
 This is the deep Pixel stream and capture note. It is not the first Ticket document.
 
-## Idle same-ticket app restart (v385)
+## Idle same-ticket app restart (v386)
 
 The database owns the one idle schedule and delivers an internal `refresh_current_ticket`
 visual action. The phone claims it once through `ticketremote_begin_idle_ticket_refresh`
@@ -35,6 +35,12 @@ A viewer returning after the claim permits this safe completion; physical touch 
 Home navigation is proved by the selected Home icon and all three neutral peer icons. Coarse
 ticket/code graphic matches cannot override that fixed navigation proof: the normal service notice
 can match those body patterns. Explicit input dialogs, slider geometry and login still block Home.
+
+A viewer joining the still-warm observation session starts the existing capture-preparation job.
+That job already deduplicates concurrent starts and waits for the phone mutation lane, so it
+enables viewer delivery only after the admitted refresh finishes. An observation-only start
+still does not schedule that job. Without a viewer, the existing 90-second cleanup closes the
+temporary capture session and restores its settings.
 
 ## Registered-ticket switching across cold capture restarts (v383)
 
