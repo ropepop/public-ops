@@ -224,6 +224,58 @@ class TicketIdleRefreshTest {
     assertEquals(recognized.single().anchor, detailCardAnchor(pixels))
   }
 
+  @Test fun homeNoticeMayResembleTicketGraphicsButRequiresAllFourNavigationGlyphs() {
+    val pixels = homePixels()
+    paint(pixels, 4, 32, 188, 56, 0xffbf4020.toInt())
+    for (y in 56 until 136) for (x in 32 until 160) {
+      pixels[y * 192 + x] = if ((x / 4 + y / 4) % 2 == 0) -1 else 0xff202020.toInt()
+    }
+    val compact = IntArray(48 * 72) { pixels[(it / 48 * 4 + 2) * 192 + it % 48 * 4 + 2] }
+    assertEquals(TicketControlCodeVisualClassifier.RAW_TICKET,
+      TicketControlCodeVisualClassifier.classifyForActivatedTicket(compact))
+    assertEquals("home", TicketVisualActionClassifier.selectedBottomNavigationTab(pixels))
+    assertEquals("vivi_home", TicketVisualActionClassifier.classify(pixels).state)
+    // A missing peer, competing selected tab, or covered navigation cannot inherit Home authority.
+    for ((left, right) in listOf(8 to 38, 46 to 82, 106 to 140, 152 to 186)) {
+      val missing = pixels.copyOf()
+      paint(missing, left, 258, right, 284, 0xff30353a.toInt())
+      assertNotEquals("vivi_home", TicketVisualActionClassifier.classify(missing).state)
+    }
+    val selectedPeer = pixels.copyOf()
+    paint(selectedPeer, 62, 265, 78, 272, 0xffffa000.toInt())
+    assertNotEquals("vivi_home", TicketVisualActionClassifier.classify(selectedPeer).state)
+  }
+
+  @Test fun realPopupAndLoginStillBlockHomeNavigation() {
+    val popup = homePixels()
+    paint(popup, 32, 120, 160, 180, -1)
+    paint(popup, 124, 156, 168, 176, 0xffffa000.toInt())
+    assertEquals("blocked", TicketVisualActionClassifier.classify(popup).state)
+    val login = homePixels()
+    paint(login, 32, 100, 160, 200, -1)
+    paint(login, 32, 204, 160, 224, 0xff0055ff.toInt())
+    assertEquals("login_required", TicketVisualActionClassifier.classify(login).state)
+  }
+
+  private fun paint(pixels: IntArray, left: Int, top: Int, right: Int, bottom: Int, color: Int) {
+    for (y in top until bottom) for (x in left until right) pixels[y * 192 + x] = color
+  }
+
+  private fun homePixels(): IntArray {
+    val pixels = IntArray(192 * 288) { 0xff30353a.toInt() }
+    fun glyph(left: Int, top: Int, color: Int, rows: String) {
+      rows.split('/').forEachIndexed { y, row -> row.forEachIndexed { x, value ->
+        if (value == '#') pixels[(top + y) * 192 + left + x] = color
+      } }
+    }
+    // Synthetic public navigation icons only; no captured page or ticket content.
+    glyph(20, 265, 0xffffa000.toInt(), "..#../.#.#./#...#/#.#.#/#.#.#/##.##")
+    glyph(62, 265, -1, "##################/#................#/#................#/##..............##/.#..............#./##..............##/#................#/##################")
+    glyph(118, 265, -1, "..####../.#....#./.#....#./..####../......../.#....#./#......#/#......#/########")
+    glyph(162, 265, -1, "############/............/............/############/............/............/############")
+    return pixels
+  }
+
   @Test fun detailValidityRejectsMissingPartialAmbiguousAndOutOfBandPairs() {
     assertEquals("", detailCardAnchor(dateFixture(text = "01.04.2031")))
     assertEquals("", detailCardAnchor(dateFixture(text = "31.04.2031-30.04.2031")))

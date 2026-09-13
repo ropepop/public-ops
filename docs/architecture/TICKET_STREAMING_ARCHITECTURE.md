@@ -2,7 +2,7 @@
 
 This is the deep Pixel stream and capture note. It is not the first Ticket document.
 
-## Idle same-ticket app restart (v384)
+## Idle same-ticket app restart (v385)
 
 The database owns the one idle schedule and delivers an internal `refresh_current_ticket`
 visual action. The phone claims it once through `ticketremote_begin_idle_ticket_refresh`
@@ -31,6 +31,10 @@ The list match uses the original validity identity even when a different ticket 
 Login, missing/ambiguous identity, changed capture source or uncertain execution stops the attempt.
 The operation never activates a ticket, requests a code, or retries the restart or input.
 A viewer returning after the claim permits this safe completion; physical touch still preempts.
+
+Home navigation is proved by the selected Home icon and all three neutral peer icons. Coarse
+ticket/code graphic matches cannot override that fixed navigation proof: the normal service notice
+can match those body patterns. Explicit input dialogs, slider geometry and login still block Home.
 
 ## Registered-ticket switching across cold capture restarts (v383)
 

@@ -215,7 +215,6 @@ public final class TicketVisualActionClassifier {
     Bounds home = detectViviHome(geometryPixels);
     boolean homeBlocked = home != null && blocksViviHomeProof(
       ordinary,
-      activated,
       slider,
       geometryPixels
     );
@@ -1341,14 +1340,13 @@ public final class TicketVisualActionClassifier {
 
   private static boolean blocksViviHomeProof(
     String ordinary,
-    String activated,
     String slider,
     int[] geometryPixels
   ) {
+    // Coarse code/result graphics also match Home notices. The four independently proved
+    // navigation glyphs identify Home; explicit input, slider and login surfaces still block it.
     return !slider.isEmpty() ||
-      activated.equals(TicketControlCodeVisualClassifier.RAW_TICKET) ||
       ordinary.equals(TicketControlCodeVisualClassifier.CONTROL_POPUP) ||
-      ordinary.equals(TicketControlCodeVisualClassifier.GENERATED) ||
       looksLikeLogin(geometryPixels);
   }
 
