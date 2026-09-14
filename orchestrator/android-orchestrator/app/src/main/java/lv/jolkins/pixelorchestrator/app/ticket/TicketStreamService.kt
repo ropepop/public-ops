@@ -1911,7 +1911,6 @@ class TicketStreamService : Service() {
         ))
       }
       synchronized(ticketActionV3Lock) { ticketActionV3Snapshot = terminal }
-      recordIdleRefreshDiagnostic("terminal", terminal.proofObservation, terminal.ok)
       return terminal.commandResult()
     } finally {
       timing.mark(TicketActionTiming.Phase.TERMINAL)
@@ -2330,7 +2329,6 @@ class TicketStreamService : Service() {
       }
     ) ?: return request.terminal("ticket_action_visual_unproved")
     if (idleRefresh) {
-      recordIdleRefreshDiagnostic("initial_${observation.state.wireName}", observation)
       var preparedInputFence: PhoneAutomationTicketInputFence? = null
       fun preparedInputIsCurrent(before: TicketVisualActionObservation): Boolean {
         val fence = preparedInputFence ?: return false
@@ -2362,8 +2360,7 @@ class TicketStreamService : Service() {
               ), timeout)
             }
           }
-          recordIdleRefreshDiagnostic("stopped", observation, stopped.ok)
-          val launched = if (!stopped.ok) false else runPanelDarkCommand("ticket_idle_refresh_launch") {
+          if (!stopped.ok) false else runPanelDarkCommand("ticket_idle_refresh_launch") {
             if (generation != ticketActionV3Generation ||
               observation.captureGeneration != rootHardwareH264CaptureEngine.currentCaptureGeneration
             ) RootResult(1, "", "", "idle_refresh_blocked", 0L)
@@ -2373,8 +2370,6 @@ class TicketStreamService : Service() {
               RootResult(0, "", "", "idle_refresh_launch", 0L)
             }
           }.ok
-          recordIdleRefreshDiagnostic("launched", observation, launched)
-          launched
         },
         prepare = { before, _, cardAnchor ->
           val inputFence = PhoneAutomationServiceBridge.captureTicketInputFence(TicketScreenConfig.VIVI_PACKAGE)
@@ -2405,16 +2400,13 @@ class TicketStreamService : Service() {
             ticketActionTiming?.mark(TicketActionTiming.Phase.INPUT_REQUESTED)
             val dispatched = tapTicketVisualProbeBounds(bounds, "ticket_action_v3_refresh_current_ticket")
             ticketActionTiming?.mark(TicketActionTiming.Phase.INPUT_RETURNED)
-            recordIdleRefreshDiagnostic("input_${before.state.wireName}", before, dispatched)
             dispatched
           }
         },
         observe = {
           awaitStableTicketVisualActionObservation(
             "ticket_idle_refresh_transition", TICKET_ACTION_V3_VISUAL_TIMEOUT_MILLIS
-          ).also { after ->
-            recordIdleRefreshDiagnostic("observed_${after?.state?.wireName ?: "no_probe"}", after)
-          }
+          )
         }
       )
       return if (result.ok) ticketVisualActionSuccess(request, result.reason, requireNotNull(result.observation))
@@ -3140,18 +3132,6 @@ class TicketStreamService : Service() {
     var deadline = startedAtMillis + timeoutMillis
     var convergenceExtended = boundedConvergenceExtensionMillis == 0L
     var completedProbeSeen = false
-    var lastObservation: TicketVisualActionObservation? = null
-    fun timedOut(): TicketVisualActionObservation? {
-      val stage = when (reason) {
-        "ticket_action_v3_initial" -> "initial_timeout"
-        "ticket_idle_refresh_transition" -> "transition_timeout"
-        else -> null
-      }
-      if (stage != null) recordIdleRefreshDiagnostic(
-        "${stage}_${lastObservation?.state?.wireName ?: "no_probe"}", lastObservation, false
-      )
-      return null
-    }
     val consensus = TicketVisualObservationConsensus()
     var consensusStreamEpoch = baselineStreamEpoch
     var consensusRestartCount = baselineRestartCount
@@ -3191,12 +3171,12 @@ class TicketStreamService : Service() {
           currentRestartCount = health.restartCount,
           completedProbeSeen = completedProbeSeen
         ) == true
-        if (!extend) return timedOut()
+        if (!extend) return null
         deadline = startedAtMillis + maxOf(
           timeoutMillis + boundedConvergenceExtensionMillis,
           TICKET_ACTION_V3_CAPTURE_RECOVERY_TIMEOUT_MILLIS
         )
-        if (deadline <= nowMillis) return timedOut()
+        if (deadline <= nowMillis) return null
         // This only restores the proof source. It never repeats the tap or registration drag.
         consensus.reset()
         ensureRootHardwareH264CaptureIfPossible()
@@ -3259,7 +3239,6 @@ class TicketStreamService : Service() {
       // boundary to reject an older capture; actual picture age uses the helper's capture start.
       val current = probe?.ticketActionObservation?.copy(atMillis = started)
       if (current != null && current.probeId == probeId) {
-        lastObservation = current
         consensus.offer(current, allowUnknown)?.let { return it }
       }
       delay(TICKET_ACTION_V3_PROBE_GAP_MILLIS)
@@ -5287,31 +5266,6 @@ class TicketStreamService : Service() {
   }
 
   private fun totalClientCount(): Int = videoClients.size
-
-  // Temporary diagnostics: remove after 2026-09-14 13:31:34 UTC. No ticket content.
-  private fun recordIdleRefreshDiagnostic(
-    stage: String, observation: TicketVisualActionObservation? = null, ok: Boolean = observation != null
-  ) {
-    if (System.currentTimeMillis() >= 1_789_392_694_000L) return
-    val action = ticketActionV3Snapshot?.takeIf {
-      it.target == TicketVisualActionTarget.REFRESH_CURRENT_TICKET.wireName
-    } ?: return
-    runCatching {
-      val capture = rootHardwareH264CaptureEngine.snapshot()
-      enqueueTicketSpacetimeTraceEvent("ticket_idle_refresh_$stage", mapOf(
-        "ok" to ok.toString(),
-        "generation" to rootHardwareH264CaptureEngine.currentCaptureGeneration.toString(),
-        "observation_generation" to (observation?.captureGeneration ?: -1L).toString(),
-        "probe_id" to (observation?.probeId ?: -1L).toString(),
-        "h264_active" to capture.active.toString(),
-        "frames" to capture.frames.toString(),
-        "frame_age_ms" to (capture.lastFrameAgoMillis ?: -1L).toString(),
-        "interactive" to ticketScreenInteractive().toString(),
-        "focused" to (PhoneAutomationServiceBridge.currentFocusedInputState().window?.packageName ==
-          TicketScreenConfig.VIVI_PACKAGE).toString()
-      ), action.actionId)
-    }
-  }
 
   private fun recordTicketEvent(event: String, detail: String = "") {
     enqueueTicketSpacetimeTraceEvent(event.take(96), TicketTracePrivacy.allowlistedFields(detail), "")
@@ -7343,7 +7297,7 @@ class TicketStreamService : Service() {
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
     private const val SERVICE_DESTROY_JOIN_TIMEOUT_MILLIS = 12_000L
-    const val SERVER_VERSION = "ticket-stream-2026-09-13-idle-refresh-diagnostics-v387"
+    const val SERVER_VERSION = "ticket-stream-2026-09-14-idle-refresh-cleanup-v388"
     private const val FRAME_ENVELOPE_VERSION = "tsf3"
     private const val TICKET_SESSION_IDLE = "idle"
     private const val TICKET_SESSION_STARTING = "starting"
