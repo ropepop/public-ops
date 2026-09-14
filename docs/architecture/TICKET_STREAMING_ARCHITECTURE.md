@@ -334,6 +334,12 @@ Browser decode behavior:
 
 ### Unified Visual Ticket Action Contract
 
+Home recognition requires the selected Home glyph and the three neutral peer
+navigation glyphs. A notice above the route planner can move its yellow Search
+button into the coarse ticket-slider detector's band; that match cannot veto
+the independently proved Home navigation. Explicit popup and login proofs still
+block Home input. Ticket-detail registration keeps its separate detail proof.
+
 Ticket actions resume ViVi only when the actual focused input window is not ViVi. Registration binds its visual preparation to the exact Accessibility window and generation; a window departure and return invalidates old evidence even when the window ID is reused.
 
 - The signed-in browser writes one durable `ticket_action_v3` command directly to SpacetimeDB. Its targets are `open_latest_unactivated`, `open_latest_and_register`, `register_current`, `show_recent_activated`, `return_to_latest_unactivated`, `redetect_latest`, and the non-mutating `prove_current`. The server remains the authentication and video relay boundary; it is not an immediate Ticket command hop.

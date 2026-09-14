@@ -257,6 +257,23 @@ class TicketIdleRefreshTest {
     assertEquals("login_required", TicketVisualActionClassifier.classify(login).state)
   }
 
+  @Test fun homeNoticeAndSearchButtonMustNotBecomeATicketSlider() {
+    val pixels = homePixels()
+    // Public notice and Search button geometry from the failed September 14 refresh.
+    // No notice text, screenshot, ticket content or identity is retained.
+    paint(pixels, 48, 13, 192, 46, 0xffffbb00.toInt())
+    paint(pixels, 14, 211, 178, 237, 0xffffbb00.toInt())
+    val compact = IntArray(48 * 72) { pixels[(it / 48 * 4 + 2) * 192 + it % 48 * 4 + 2] }
+    assertTrue(TicketControlCodeVisualClassifier.registrationSliderBounds(compact).isNotEmpty())
+    assertEquals("home", TicketVisualActionClassifier.selectedBottomNavigationTab(pixels))
+    assertEquals("vivi_home", TicketVisualActionClassifier.classify(pixels).state)
+    for ((left, right) in listOf(8 to 38, 46 to 82, 106 to 140, 152 to 186)) {
+      val missing = pixels.copyOf()
+      paint(missing, left, 258, right, 284, 0xff30353a.toInt())
+      assertNotEquals("vivi_home", TicketVisualActionClassifier.classify(missing).state)
+    }
+  }
+
   private fun paint(pixels: IntArray, left: Int, top: Int, right: Int, bottom: Int, color: Int) {
     for (y in top until bottom) for (x in left until right) pixels[y * 192 + x] = color
   }
