@@ -64,7 +64,7 @@ PIXEL_TICKET_STATES = _words(
 VIVI_STATES = _words(
   "TICKET_DETAIL TICKET_LIST GENERATED_CONTROL_CODE CONTROL_CODE_POPUP LOGIN NO_TICKETS ROUTE_HOME CART UNKNOWN_VIVI OTHER_VIVI"
 )
-RECOVERY_STAGE_STATES = _words("idle running healthy recovering blocked failed stopped none")
+RECOVERY_STAGE_STATES = _words("idle demand_idle running healthy recovering blocked failed stopped none")
 RECOVERY_RESULT_STATES = _words("none pending succeeded failed recovered skipped not_needed")
 RECOVERY_FAILURE_REASONS = _words(
   "timeout phone_not_ready capture_unavailable capture_blocked stream_start_failed ticket_not_ready "

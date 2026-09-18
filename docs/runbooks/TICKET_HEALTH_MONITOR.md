@@ -3,6 +3,8 @@
 The public page probe checks its same-site sign-in redirect directly and never follows
 authentication redirects. A connected relay may report `idle` while a proved, unexpired
 page-warm hold is demand-gated; active viewers still require fresh live pictures.
+The phone's corresponding `demand_idle` watchdog state is recognized without granting
+any picture-freshness exemption to active viewers.
 
 `tools/observability/ticket_health_monitor.py` is the repository-owned, read-only Ticket health contract. It checks the public protection boundary, example.invalid containers and local endpoints, bounded host memory/disk/Docker usage, narrow public Spacetime state, Pixel-local health, Pixel battery/thermal/RAM/disk usage, rooted capture readiness, stream freshness, and portrait lock. The legacy `hardwareH264` field name does not establish the deployed codec.
 
