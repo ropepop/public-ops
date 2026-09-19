@@ -685,10 +685,14 @@ SSH auth model:
 ### Minimal persistent Tailscale management
 
 Android init owns the one `adbd` process on TCP 5555; the orchestrator owns the
-existing Dropbear service on TCP 2222 and Tailscale runtime. Neither port is a
-public or Wi-Fi management interface. SSH already uses `PIXEL_SSH_GUARD` and
+existing Dropbear service on TCP 2222 and Tailscale runtime. SSH remains
+Tailscale-only. SSH uses `PIXEL_SSH_GUARD` and
 `PIXEL_SSH_GUARD6`; ADB uses `PIXEL_ADB_GUARD` in both firewall families, permitting
-only `tailscale0`. Android ADB key authentication (`ro.adb.secure=1`) stays enabled.
+`tailscale0` and local Wi-Fi through `wlan0`. Android ADB key authentication
+(`ro.adb.secure=1`) stays enabled. The boot hook preserves
+`adb_allowed_connection_time=0`, so remembered host approvals do not expire
+through inactivity. The tracked private `access/` folder holds the Pixel-only
+SSH identity, existing approved ADB identity, verified host key and instructions.
 
 The source for the existing `/data/adb/service.d/99-wireless-adb.sh` boot hook is
 `orchestrator/templates/magisk-service.d/99-wireless-adb.sh`. Install that file
@@ -705,8 +709,8 @@ available while applying SSH configuration. Pull/audit the host mirror before
 editing configuration, then push and explicitly restart the SSH component when
 only `orchestrator-config-v1.json` changed.
 
-Acceptance: authenticated SSH and ADB succeed over Tailscale; both ordinary
-Wi-Fi port probes fail; both IPv4/IPv6 guards exist; an unauthenticated SSH probe
+Acceptance: authenticated SSH and ADB succeed over Tailscale; approved ADB works
+over Wi-Fi while Wi-Fi SSH remains blocked; both IPv4/IPv6 guards exist; an unauthenticated SSH probe
 offers only public-key authentication; the boot hook can be rerun with unchanged
 daemon PIDs. A manual boot-hook replay is not proof of a full phone reboot.
 

@@ -7,6 +7,7 @@ PIXEL_TRANSPORT_SH_LOADED=1
 
 PIXEL_TRANSPORT_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PIXEL_TRANSPORT_REPO_ROOT="$(cd "${PIXEL_TRANSPORT_LIB_DIR}/../.." && pwd)"
+PIXEL_SSH_IDENTITY_FILE="${PIXEL_SSH_IDENTITY_FILE:-${PIXEL_TRANSPORT_REPO_ROOT}/access/pixel_ssh}"
 PIXEL_TRANSPORT="${PIXEL_TRANSPORT:-auto}"
 PIXEL_TRANSPORT_RESOLVED="${PIXEL_TRANSPORT_RESOLVED:-}"
 PIXEL_TRANSPORT_PARSE_CONSUMED=0
@@ -20,7 +21,13 @@ PIXEL_TRANSPORT_COMMAND_TIMEOUT_SEC="${PIXEL_TRANSPORT_COMMAND_TIMEOUT_SEC:-120}
 PIXEL_TRANSPORT_TRANSFER_TIMEOUT_SEC="${PIXEL_TRANSPORT_TRANSFER_TIMEOUT_SEC:-900}"
 PIXEL_TRANSPORT_RESOLUTION_TTL_SEC="${PIXEL_TRANSPORT_RESOLUTION_TTL_SEC:-30}"
 PIXEL_SSH_CONTROL_PERSIST_SEC="${PIXEL_SSH_CONTROL_PERSIST_SEC:-60}"
-PIXEL_SSH_KNOWN_HOSTS_FILE="${PIXEL_SSH_KNOWN_HOSTS_FILE:-${HOME}/.ssh/known_hosts}"
+if [[ -z "${PIXEL_SSH_KNOWN_HOSTS_FILE:-}" ]]; then
+  if [[ -f "${PIXEL_TRANSPORT_REPO_ROOT}/access/known_hosts" ]]; then
+    PIXEL_SSH_KNOWN_HOSTS_FILE="${PIXEL_TRANSPORT_REPO_ROOT}/access/known_hosts"
+  else
+    PIXEL_SSH_KNOWN_HOSTS_FILE="${HOME}/.ssh/known_hosts"
+  fi
+fi
 PIXEL_TAILSCALE_BIN="${PIXEL_TAILSCALE_BIN:-}"
 PIXEL_TRANSPORT_CONTROL_DIR="${PIXEL_TRANSPORT_CONTROL_DIR:-${HOME}/.ssh/cm}"
 PIXEL_TRANSPORT_TIMING_FILE="${PIXEL_TRANSPORT_TIMING_FILE:-${PIXEL_PHASE_TIMINGS_FILE:-}}"
@@ -337,6 +344,10 @@ pixel_transport_build_ssh_args() {
     eval "${ref_name}+=(-o PubkeyAuthentication=yes)"
     eval "${ref_name}+=(-o BatchMode=yes)"
     eval "${ref_name}+=(-o StrictHostKeyChecking=yes)"
+    if [[ -f "${PIXEL_SSH_IDENTITY_FILE}" ]]; then
+      chmod 0600 "${PIXEL_SSH_IDENTITY_FILE}"
+      eval "${ref_name}+=(-i \"\${PIXEL_SSH_IDENTITY_FILE}\" -o IdentitiesOnly=yes)"
+    fi
   fi
   eval "${ref_name}+=(-o NumberOfPasswordPrompts=1)"
   eval "${ref_name}+=(-o ConnectTimeout=\"\${PIXEL_SSH_CONNECT_TIMEOUT_SEC}\")"
