@@ -190,6 +190,27 @@ and respects explicit stop; an explicit reconnect remains available.
 
 ## Independent control observations (v367)
 
+Owner-enabled Ticket monitoring consumes the same current-view classifier, through a separate
+status-only health publisher. Its sanitized config (`ticketremote_monitoring_config`) travels
+on the existing command subscription; `ticketremote_report_monitoring` carries the enable
+epoch, current phone session, monotonic sequence and capture time derived from the existing
+database clock anchor. The database rejects observations older than 30 seconds, including delayed
+HTTP delivery. Active observations are reused only while
+fresh (under 30 seconds), with publication on a state change or every five minutes. They never
+renew the three-second control authority. Enabling monitoring or reconnecting requires fresh
+evidence; missing observations remain distinguishable from a classified non-ticket screen.
+Current phone work, physical touch and lifecycle guards override reused observations before
+publication. The existing command worker supplies monitoring wakeups, including while disabled.
+
+Idle monitoring runs one `--monitor-once` invocation of the existing rooted capture helper every
+five minutes. This branch captures and classifies once before constructing any MediaCodec
+encoder, and emits only a state and local capture time. It neither wakes nor navigates the phone.
+The existing phone mutation lane and session lock serialize it with actions and cold teardown;
+busy ownership is reported without waiting behind an action. Secure capture settings are acquired
+and restored by their existing owner on every check. Cold mode still releases the encoder and
+permits subsequent bounded observations. Routine successful checks add no operational log rows;
+capture-settings failures retain existing diagnostics. Monitoring remains disabled by default.
+
 In v368 the compact slider detector still proves the slider shape and detail context. The existing detailed sample then refines its unpadded orange track and attached dark thumb, excluding dark components that meet the bounded search edge. Browser placement and phone geometry use that sample-space rectangle; the change introduces no capture or image publication.
 
 In v372 the single capture owner shares one immutable picture between classification and the bounded newest-frame encoder handoff. Ordinary and Ticket-action classification may run alongside encoding; both readers retain the picture until they finish. Control-code generation probes retain classification-before-media ordering so the generated-result marker precedes its picture. It does not open a second capture loop or private startup sampling window. The observer publishes current session/context, normalized geometry, readiness/busy reason, observation sequence and source age directly to Spacetime. The module owns its three-second expiry. Since v369, the publisher renews its bounded database clock independently every fifteen seconds, including while observation publication is healthy. Safe health timings distinguish source-to-input, encoding, output pacing, and pipe-to-service delay. The encoder operating-rate resource hint is 30; capture and emitted output remain limited to one FPS. Encoder stalls and missing relay/HDR pictures do not prevent this observation or command receipt, progress and terminal publication.

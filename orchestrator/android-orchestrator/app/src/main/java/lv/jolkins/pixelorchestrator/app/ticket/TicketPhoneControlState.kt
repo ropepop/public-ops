@@ -185,15 +185,18 @@ internal fun ticketPhoneControlRegistrationIdentity(
 }
 
 internal data class TicketPhoneControlClock(val serverMillis: Long, val receivedMonotonicMillis: Long) {
-  fun observedAt(captureStartUs: Long, nowMillis: Long): String? {
+  fun observedAtMillis(captureStartUs: Long, nowMillis: Long): Long? {
     val anchorAge = nowMillis - receivedMonotonicMillis
     val captureMillis = captureStartUs / 1_000L
     if (anchorAge !in 0 until CLOCK_ANCHOR_MAX_AGE_MILLIS || captureMillis > nowMillis || captureStartUs <= 0) return null
     // Server time was sampled before the response arrived. Subtracting from the
     // response boundary deliberately includes network time in the observation age.
     // One extra millisecond covers conversion rounding; no wall clock is trusted.
-    return Instant.ofEpochMilli(serverMillis + captureMillis - receivedMonotonicMillis - 1).toString()
+    return serverMillis + captureMillis - receivedMonotonicMillis - 1
   }
+
+  fun observedAt(captureStartUs: Long, nowMillis: Long): String? =
+    observedAtMillis(captureStartUs, nowMillis)?.let { Instant.ofEpochMilli(it).toString() }
 }
 
 internal data class TicketPhoneControlSession(val sessionId: String, val clockAt: String)
@@ -213,9 +216,15 @@ internal class TicketPhoneControlPublisher(
   private var expectedPrevious: String? = null
   private var established = false
   @Volatile private var fenced = false
+  @Volatile private var running = false
+  private val clock = AtomicReference<TicketPhoneControlClock?>(null)
+
+  fun observedAtMillis(capturedAtMillis: Long): Long? =
+    if (fenced || !running) null else clock.get()?.observedAtMillis(capturedAtMillis * 1_000L, nowMillis())
 
   suspend fun run(transport: TicketPhoneControlTransport): Unit = coroutineScope {
-    val clock = AtomicReference<TicketPhoneControlClock?>(null)
+    clock.set(null)
+    running = true
     // Clock renewal has its own lane: three network round trips must not stop
     // fresh observations from replacing the last published state.
     val renewal = launch(start = CoroutineStart.UNDISPATCHED) {
@@ -280,6 +289,8 @@ internal class TicketPhoneControlPublisher(
         }
       }
     } finally {
+      running = false
+      clock.set(null)
       renewal.cancel()
     }
   }

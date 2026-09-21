@@ -152,7 +152,12 @@ class TicketStreamService : Service() {
     // Reuse the existing second worker instead of adding another root transport.
     primaryRootExecutor = secureCaptureRootExecutor,
     fallbackRootExecutor = rootExecutor,
-    onEvent = { event, detail -> recordTicketEvent(event, detail) }
+    onEvent = { event, detail ->
+      val routineMonitor = (detail == "monitoring" || detail.startsWith("reason=monitoring ")) &&
+        event in setOf("secure_window_capture_bypass_enabled", "secure_window_capture_bypass_verified",
+          "secure_window_capture_bypass_disabled")
+      if (!routineMonitor) recordTicketEvent(event, detail)
+    }
   )
   private val inputRootExecutor = TicketRootCommandWorker()
   private val controlSurfaceCloseRootExecutor = SuRootExecutor()
@@ -3735,6 +3740,54 @@ class TicketStreamService : Service() {
     ticketColdRestartBlocked = blocked
   }
 
+  internal fun ticketMonitoringInterruption(): TicketMonitoringObservation? {
+    val now = SystemClock.elapsedRealtime()
+    if (serviceLifecycleStopping || !secureCaptureStartupReady) return ticketMonitoringObservation(null, false, now)
+    val touch = PhoneAutomationServiceBridge.currentRootPhysicalTouchState()
+    if (ticketProofStreamAutomationOwnershipActive() || activeTicketActionPanelDarkLease != null ||
+      controlCodeSignatureCleanupRequired || activeControlCodeKeyboardClamp != null || touch.active || !touch.available) {
+      return ticketMonitoringObservation(null, true, now)
+    }
+    return null
+  }
+
+  internal fun currentTicketMonitoringObservation(capturedAfter: Long): TicketMonitoringObservation? {
+    ticketMonitoringInterruption()?.let { return it }
+    val state = phoneControlState.updates.value
+    val source = state.observation ?: return null
+    return ticketMonitoringObservation(source.state, state.busy, source.captureStartUs / 1_000L).takeIf {
+      it.fresh(SystemClock.elapsedRealtime()) && it.capturedAtMillis >= capturedAfter
+    }
+  }
+
+  internal suspend fun observeTicketMonitoring(capturedAfter: Long): TicketMonitoringObservation {
+    fun unavailable() = ticketMonitoringObservation(null, false, SystemClock.elapsedRealtime())
+    fun busy() = ticketMonitoringObservation(null, true, SystemClock.elapsedRealtime())
+    return controlCodePhoneMutationLane.tryWithOwnership {
+      sessionMutex.withLock {
+        ticketMonitoringInterruption()?.let { return@withLock it }
+        currentTicketMonitoringObservation(capturedAfter)?.takeIf { streamActive }?.let { return@withLock it }
+        if (streamActive) {
+          rootHardwareH264CaptureEngine.requestTicketCurrentVisualProbe("monitoring")
+          return@withLock unavailable()
+        }
+        // Cold teardown and stream admission use this same lock. A monitor capture never wakes,
+        // navigates, starts a session, or publishes three-second control readiness.
+        val lease = ensureSecureWindowCaptureBypassResultForSessionStart("monitoring").lease
+          ?: return@withLock unavailable()
+        var restored = false
+        val observation = try {
+          val (width, height) = currentDisplaySize()
+          rootHardwareH264CaptureEngine.monitorOnce(width, height) ?: unavailable()
+        } finally {
+          restored = secureWindowCaptureBypassOwner.releaseAcquiredLease(lease, "monitoring")?.ok == true
+        }
+        if (!restored) unavailable()
+        else ticketMonitoringInterruption() ?: observation
+      }
+    } ?: busy()
+  }
+
   private suspend fun startTicketSession(
     prepareCaptureWithCurrentPhoneMutationOwnership: Boolean = false,
     observeOnly: Boolean = false,
@@ -7299,7 +7352,7 @@ class TicketStreamService : Service() {
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
     private const val SERVICE_DESTROY_JOIN_TIMEOUT_MILLIS = 12_000L
-    const val SERVER_VERSION = "ticket-stream-2026-09-18-idle-refresh-convergence-v390"
+    const val SERVER_VERSION = "ticket-stream-2026-09-22-monitoring-v391"
     private const val FRAME_ENVELOPE_VERSION = "tsf3"
     private const val TICKET_SESSION_IDLE = "idle"
     private const val TICKET_SESSION_STARTING = "starting"
