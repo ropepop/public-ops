@@ -2,6 +2,21 @@
 
 This is the deep Pixel stream and capture note. It is not the first Ticket document.
 
+## Input-service readiness (v392)
+
+Control readiness requires the existing Android Accessibility input service to be
+connected as well as a fresh recognized ticket. A connection change invalidates
+the previous action context immediately; reconnecting requires a new capture.
+Missing input service cannot retain prepared registration evidence or advertise a
+ready slider. The five-minute monitoring observation still reports the recognized
+ticket screen independently; it never grants input authority.
+
+Ticket APK deployment restores its existing input-service permission over both
+SSH and ADB and verifies the component is enabled and bound before succeeding.
+It preserves other Accessibility entries and does not change notification-listener
+permission for a Ticket-only redeploy. A failed activation is never replayed by
+this repair.
+
 ## Idle same-ticket app restart (v386)
 
 The database owns the one idle schedule and delivers an internal `refresh_current_ticket`

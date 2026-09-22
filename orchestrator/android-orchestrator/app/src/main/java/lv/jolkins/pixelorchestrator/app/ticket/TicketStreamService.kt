@@ -225,7 +225,8 @@ class TicketStreamService : Service() {
       phoneControlState.observe(
         observation,
         otherWork || ticketVisualActionJobOwnershipActive || activeTicketActionPanelDarkLease != null,
-        registrationEvidenceFence().takeIf { mayPrepare }
+        registrationEvidenceFence().takeIf { mayPrepare },
+        inputAvailable = PhoneAutomationServiceBridge.isAccessibilityServiceConnected()
       )
     },
     pendingKeyFrameRequest = pendingRootHardwareH264KeyFrame
@@ -375,6 +376,14 @@ class TicketStreamService : Service() {
 
   override fun onCreate() {
     super.onCreate()
+    serviceScope.launch {
+      PhoneAutomationServiceBridge.accessibilityAvailability.collect { connected ->
+        phoneControlState.invalidate(
+          if (connected) "input_service_connected" else "ticket_action_accessibility_unavailable",
+          capturedThroughUs = SystemClock.elapsedRealtime() * 1_000L
+        )
+      }
+    }
     serviceScope.launch {
       PhoneAutomationServiceBridge.focusedInputStates.collect { input ->
         phoneControlState.invalidate(
@@ -7352,7 +7361,7 @@ class TicketStreamService : Service() {
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
     private const val SERVICE_DESTROY_JOIN_TIMEOUT_MILLIS = 12_000L
-    const val SERVER_VERSION = "ticket-stream-2026-09-22-monitoring-v391"
+    const val SERVER_VERSION = "ticket-stream-2026-09-22-input-readiness-v392"
     private const val FRAME_ENVELOPE_VERSION = "tsf3"
     private const val TICKET_SESSION_IDLE = "idle"
     private const val TICKET_SESSION_STARTING = "starting"
