@@ -2,6 +2,16 @@
 
 This is the deep Pixel stream and capture note. It is not the first Ticket document.
 
+## Private viewer state (v394)
+
+The phone subscribes to `ticketremote_service_stream_desired_state`, gated by
+its existing registered service identity. The raw desired-state table is private
+after all consumers have moved to this view. Its fields, command authority and
+stream-demand behavior are unchanged. Publish the view before deploying v394;
+make the raw table private only after the phone and sidecar have switched.
+The page's voluntary carriage check-ins are separate database state and never
+produce phone commands or stream demand.
+
 ## Input-service readiness (v392)
 
 Control readiness requires the existing Android Accessibility input service to be

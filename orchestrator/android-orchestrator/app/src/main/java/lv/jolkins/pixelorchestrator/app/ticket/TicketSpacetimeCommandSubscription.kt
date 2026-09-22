@@ -627,7 +627,7 @@ private val KEYFRAME_COMMAND_FIELD_NAMES = listOf(
   "expiresAt"
 )
 private const val COMMAND_SUBSCRIPTION_TABLE = "ticketremote_service_stream_command"
-private const val DESIRED_SUBSCRIPTION_TABLE = "ticketremote_stream_desired_state"
+private const val DESIRED_SUBSCRIPTION_TABLE = "ticketremote_service_stream_desired_state"
 private const val MONITORING_SUBSCRIPTION_TABLE = "ticketremote_monitoring_config"
 private val STREAM_DESIRED_FIELDS = listOf("id", "ticketId", "backendId", "desiredActive", "viewerCount", "reason", "revision", "updatedBy", "updatedAt", "coldRestartId", "coldRestartPhase", "coldRestartStartedAt", "coldRestartError")
 private const val COMMAND_SUBSCRIPTION_REQUEST_ID = 0
