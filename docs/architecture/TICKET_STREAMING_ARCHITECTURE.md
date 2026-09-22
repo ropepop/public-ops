@@ -216,6 +216,11 @@ renew the three-second control authority. Enabling monitoring or reconnecting re
 evidence; missing observations remain distinguishable from a classified non-ticket screen.
 Current phone work, physical touch and lifecycle guards override reused observations before
 publication. The existing command worker supplies monitoring wakeups, including while disabled.
+While a warm stream has paused ordinary capture, a successfully dispatched classifier probe
+remains pending until its real observation arrives through that owner. It must not publish a
+synthetic capture failure ahead of the result. Failed dispatch still reports unavailable;
+a missing result retains the database's overdue-observation deadline. No action lock is held
+while waiting for the asynchronous result.
 
 Idle monitoring runs one `--monitor-once` invocation of the existing rooted capture helper every
 five minutes. This branch captures and classifies once before constructing any MediaCodec

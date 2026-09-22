@@ -9,6 +9,35 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TicketMonitoringTest {
+  @Test fun warmIdleProbeStaysPendingUntilRealObservationAcrossFourIntervals() {
+    val schedule = TicketMonitoringSchedule()
+    schedule.configure(TicketMonitoringConfig(true, "enabled"), 100L)
+    var now = 100L
+    schedule.reported(ticketMonitoringObservation(TicketVisualPhoneState.ACTIVATED_DETAIL, false, now), now)
+    repeat(4) { interval ->
+      now += TICKET_MONITOR_INTERVAL_MILLIS
+      assertTrue(schedule.checkDue(now))
+      // The helper can capture before dispatch returns; a fabricated unavailable result
+      // here used to reject this real observation as older and keep a false incident open.
+      val capturedAt = now + 10L
+      now += 20L
+      assertNull(ticketMonitoringProbeDispatch(interval + 1L, now))
+      schedule.checked(now)
+      assertFalse(schedule.checkDue(now + 1L))
+      val ready = ticketMonitoringObservation(TicketVisualPhoneState.ACTIVATED_DETAIL, false, capturedAt)
+      assertTrue(schedule.shouldReport(ready, now + 1_000L))
+      now += 1_000L
+      schedule.reported(ready, now)
+    }
+    now += TICKET_MONITOR_INTERVAL_MILLIS
+    val failedDispatch = ticketMonitoringProbeDispatch(null, now)!!
+    assertEquals("unavailable", failedDispatch.status)
+    assertTrue(schedule.shouldReport(failedDispatch, now))
+    schedule.reported(failedDispatch, now)
+    assertFalse(schedule.shouldReport(
+      ticketMonitoringObservation(TicketVisualPhoneState.ACTIVATED_DETAIL, false, now - 1L), now))
+  }
+
   @Test fun healthClassifiesBothDetailsAndNeverConfusesMissingCaptureWithUnknownScreen() {
     for (state in TicketVisualPhoneState.entries) {
       val result = ticketMonitoringObservation(state, false, 100L)

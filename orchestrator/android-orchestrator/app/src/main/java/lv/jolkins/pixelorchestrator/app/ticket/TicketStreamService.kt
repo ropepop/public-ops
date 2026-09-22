@@ -3769,16 +3769,18 @@ class TicketStreamService : Service() {
     }
   }
 
-  internal suspend fun observeTicketMonitoring(capturedAfter: Long): TicketMonitoringObservation {
+  internal suspend fun observeTicketMonitoring(capturedAfter: Long): TicketMonitoringObservation? {
     fun unavailable() = ticketMonitoringObservation(null, false, SystemClock.elapsedRealtime())
     fun busy() = ticketMonitoringObservation(null, true, SystemClock.elapsedRealtime())
-    return controlCodePhoneMutationLane.tryWithOwnership {
+    var acquired = false
+    val observation = controlCodePhoneMutationLane.tryWithOwnership {
+      acquired = true
       sessionMutex.withLock {
         ticketMonitoringInterruption()?.let { return@withLock it }
         currentTicketMonitoringObservation(capturedAfter)?.takeIf { streamActive }?.let { return@withLock it }
         if (streamActive) {
-          rootHardwareH264CaptureEngine.requestTicketCurrentVisualProbe("monitoring")
-          return@withLock unavailable()
+          val probeId = rootHardwareH264CaptureEngine.requestTicketCurrentVisualProbe("monitoring")
+          return@withLock ticketMonitoringProbeDispatch(probeId, SystemClock.elapsedRealtime())
         }
         // Cold teardown and stream admission use this same lock. A monitor capture never wakes,
         // navigates, starts a session, or publishes three-second control readiness.
@@ -3794,7 +3796,8 @@ class TicketStreamService : Service() {
         if (!restored) unavailable()
         else ticketMonitoringInterruption() ?: observation
       }
-    } ?: busy()
+    }
+    return if (acquired) observation else busy()
   }
 
   private suspend fun startTicketSession(
@@ -7361,7 +7364,7 @@ class TicketStreamService : Service() {
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
     private const val SERVICE_DESTROY_JOIN_TIMEOUT_MILLIS = 12_000L
-    const val SERVER_VERSION = "ticket-stream-2026-09-22-input-readiness-v392"
+    const val SERVER_VERSION = "ticket-stream-2026-09-22-monitor-pending-v393"
     private const val FRAME_ENVELOPE_VERSION = "tsf3"
     private const val TICKET_SESSION_IDLE = "idle"
     private const val TICKET_SESSION_STARTING = "starting"

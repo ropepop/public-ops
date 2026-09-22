@@ -34,6 +34,10 @@ internal fun ticketMonitoringObservation(
   return TicketMonitoringObservation(status, reason, capturedAtMillis)
 }
 
+/** A dispatched asynchronous probe is pending, not evidence that capture failed. */
+internal fun ticketMonitoringProbeDispatch(probeId: Long?, now: Long): TicketMonitoringObservation? =
+  if (probeId == null) ticketMonitoringObservation(null, false, now) else null
+
 /** Health cadence only; this state cannot authorize an input or renew a control observation. */
 internal class TicketMonitoringSchedule {
   private var config: TicketMonitoringConfig? = null
