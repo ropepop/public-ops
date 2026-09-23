@@ -26,6 +26,8 @@ SSH and ADB and verifies the component is enabled and bound before succeeding.
 It preserves other Accessibility entries and does not change notification-listener
 permission for a Ticket-only redeploy. A failed activation is never replayed by
 this repair.
+`health` and `health_component` skip the process force-stop and log reset, so
+checking an already installed APK does not interrupt the bound input service.
 
 ## Idle same-ticket app restart (v386)
 

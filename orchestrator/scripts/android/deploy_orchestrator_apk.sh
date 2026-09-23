@@ -1659,8 +1659,8 @@ pixel_transport_root_exec mkdir -p "${ACTION_RESULT_REMOTE_DIR}" >/dev/null 2>&1
 pixel_transport_root_exec rm -f "${ACTION_RESULT_REMOTE_PATH}" >/dev/null 2>&1 || true
 
 process_prepare_started_ms="$(now_ms)"
-if [[ "${PROFILE}" == "fast" ]]; then
-  echo "Skipping app force-stop and log reset (fast profile)"
+if [[ "${PROFILE}" == "fast" || "${ACTION}" == "health" || "${ACTION}" == "health_component" ]]; then
+  echo "Skipping app force-stop and log reset (profile=${PROFILE}, action=${ACTION})"
 else
   pixel_transport_shell "am force-stop ${PKG}" >/dev/null 2>&1 || true
   pixel_transport_shell "logcat -c" >/dev/null 2>&1 || true
