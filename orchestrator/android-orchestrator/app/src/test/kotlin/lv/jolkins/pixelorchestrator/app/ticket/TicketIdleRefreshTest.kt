@@ -274,6 +274,43 @@ class TicketIdleRefreshTest {
     }
   }
 
+  @Test fun oldTimeTicketListGrantsOnlyTheOppositeTabTarget() {
+    val pixels = oldTimeListPixels()
+    val oldList = TicketVisualActionClassifier.classify(pixels)
+    assertEquals("ticket_list", oldList.state)
+    assertNotNull(oldList.ticketsTabBounds)
+    assertNull(oldList.timeTicketsTabBounds)
+    assertTrue(oldList.cards.isEmpty())
+    val selectedHome = pixels.copyOf().also { paintProbe(it, 20, 265, 25, 271, 0xffffa000.toInt()) }
+    assertNull(TicketVisualActionClassifier.classify(selectedHome).ticketsTabBounds)
+    val ambiguousTabs = pixels.copyOf().also { paintProbe(it, 10, 36, 98, 38, 0xffffa000.toInt()) }
+    assertNull(TicketVisualActionClassifier.classify(ambiguousTabs).ticketsTabBounds)
+    val coveredTickets = pixels.copyOf().also { paintProbe(it, 46, 262, 84, 284, 0xff30353a.toInt()) }
+    assertNull(TicketVisualActionClassifier.classify(coveredTickets).ticketsTabBounds)
+  }
+
+  private fun oldTimeListPixels(): IntArray {
+    val pixels = homePixels()
+    for (y in 262 until 284) for (x in 8 until 84) {
+      val index = y * 192 + x
+      if (x < 40 && pixels[index] == 0xffffa000.toInt()) pixels[index] = -1
+      if (x >= 46 && pixels[index] == -1) pixels[index] = 0xffffa000.toInt()
+    }
+    paint(pixels, 20, 22, 80, 26, -1)
+    for (x in 116 until 166 step 3) paint(pixels, x, 22, x + 1, 26, -1)
+    paint(pixels, 101, 36, 181, 38, 0xffffa000.toInt())
+    paint(pixels, 8, 46, 184, 54, 0xffbf4020.toInt())
+    paint(pixels, 154, 88, 164, 93, 0xffffa000.toInt())
+    paint(pixels, 2, 258, 190, 259, -1)
+    return IntArray(384 * 576) { pixels[(it / 384 / 2) * 192 + it % 384 / 2] }
+  }
+
+  private fun paintProbe(pixels: IntArray, left: Int, top: Int, right: Int, bottom: Int, color: Int) {
+    for (y in top * 2 until bottom * 2) for (x in left * 2 until right * 2) {
+      pixels[y * 384 + x] = color
+    }
+  }
+
   private fun paint(pixels: IntArray, left: Int, top: Int, right: Int, bottom: Int, color: Int) {
     for (y in top until bottom) for (x in left until right) pixels[y * 192 + x] = color
   }
