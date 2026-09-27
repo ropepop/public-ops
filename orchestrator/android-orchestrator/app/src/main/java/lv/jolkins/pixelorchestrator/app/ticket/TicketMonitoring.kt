@@ -2,6 +2,8 @@ package lv.jolkins.pixelorchestrator.app.ticket
 
 internal const val TICKET_MONITOR_INTERVAL_MILLIS = 5 * 60_000L
 internal const val TICKET_MONITOR_FRESH_MILLIS = 30_000L
+private const val TICKET_MONITOR_RECHECK_MILLIS = 15_000L
+private const val TICKET_MONITOR_RECHECK_WINDOW_MILLIS = 3 * 60_000L
 
 internal data class TicketMonitoringConfig(val enabled: Boolean, val epoch: String)
 internal data class TicketMonitoringObservation(
@@ -44,6 +46,8 @@ internal class TicketMonitoringSchedule {
   private var lastReported: TicketMonitoringObservation? = null
   private var lastReportedAt = 0L
   private var lastCheckedAt: Long? = null
+  private var nextRecheckAt = 0L
+  private var recheckUntil = 0L
   var acceptCapturedAfter = 0L
     private set
 
@@ -53,19 +57,40 @@ internal class TicketMonitoringSchedule {
       lastReported = null
       lastReportedAt = 0L
       lastCheckedAt = null
+      nextRecheckAt = 0L
+      recheckUntil = 0L
       acceptCapturedAfter = now
     }
     return next?.enabled == true
   }
 
-  fun checkDue(now: Long) = lastCheckedAt?.let { now - it >= TICKET_MONITOR_INTERVAL_MILLIS } ?: true
-  fun checked(now: Long) { lastCheckedAt = now }
+  private fun regularCheckDue(now: Long) =
+    lastCheckedAt?.let { now - it >= TICKET_MONITOR_INTERVAL_MILLIS } ?: true
+
+  fun checkDue(now: Long, observation: TicketMonitoringObservation? = null) =
+    (observation == null && regularCheckDue(now)) ||
+      (nextRecheckAt > 0L && now >= nextRecheckAt && now <= recheckUntil)
+
+  fun checked(now: Long) {
+    // Extra captures must not postpone the ordinary check or reuse its old picture.
+    if (regularCheckDue(now)) lastCheckedAt = now
+    if (nextRecheckAt > 0L) nextRecheckAt = now + TICKET_MONITOR_RECHECK_MILLIS
+    acceptCapturedAfter = now
+  }
   fun shouldReport(observation: TicketMonitoringObservation, now: Long): Boolean =
-    observation.fresh(now) && observation.capturedAtMillis >= (lastReported?.capturedAtMillis ?: 0L) &&
+    observation.fresh(now) && observation.capturedAtMillis >= acceptCapturedAfter &&
+      observation.capturedAtMillis >= (lastReported?.capturedAtMillis ?: 0L) &&
       (lastReported?.status != observation.status ||
       lastReported?.reason != observation.reason || now - lastReportedAt >= TICKET_MONITOR_INTERVAL_MILLIS)
 
   fun reported(observation: TicketMonitoringObservation, now: Long) {
+    if (observation.status == "ready") {
+      nextRecheckAt = 0L
+      recheckUntil = 0L
+    } else if (recheckUntil == 0L || now - lastReportedAt >= TICKET_MONITOR_INTERVAL_MILLIS) {
+      nextRecheckAt = now + TICKET_MONITOR_RECHECK_MILLIS
+      recheckUntil = now + TICKET_MONITOR_RECHECK_WINDOW_MILLIS
+    }
     lastReported = observation
     lastReportedAt = now
     lastCheckedAt = now

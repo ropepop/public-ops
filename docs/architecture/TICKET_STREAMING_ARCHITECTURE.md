@@ -243,6 +243,17 @@ and restored by their existing owner on every check. Cold mode still releases th
 permits subsequent bounded observations. Routine successful checks add no operational log rows;
 capture-settings failures retain existing diagnostics. Monitoring remains disabled by default.
 
+After a problem report, the same worker performs up to twelve additional checks,
+15 seconds apart within a fixed three-minute window. Each scheduled recheck
+requires evidence captured after it starts; a dispatched asynchronous probe stays
+pending. Repeated identical failures are not published between ordinary reports,
+and extra captures do not move the five-minute check/report deadline. A ready
+transition publishes immediately and cancels the remaining rechecks. Changed
+problem reasons keep their existing publication behavior without extending the
+window. A later ordinary problem report starts another bounded window; disabled
+or changed configuration clears it. Delayed wakeups never catch up in a burst.
+The server notification rules and all phone ownership guards are unchanged.
+
 In v368 the compact slider detector still proves the slider shape and detail context. The existing detailed sample then refines its unpadded orange track and attached dark thumb, excluding dark components that meet the bounded search edge. Browser placement and phone geometry use that sample-space rectangle; the change introduces no capture or image publication.
 
 In v372 the single capture owner shares one immutable picture between classification and the bounded newest-frame encoder handoff. Ordinary and Ticket-action classification may run alongside encoding; both readers retain the picture until they finish. Control-code generation probes retain classification-before-media ordering so the generated-result marker precedes its picture. It does not open a second capture loop or private startup sampling window. The observer publishes current session/context, normalized geometry, readiness/busy reason, observation sequence and source age directly to Spacetime. The module owns its three-second expiry. Since v369, the publisher renews its bounded database clock independently every fifteen seconds, including while observation publication is healthy. Safe health timings distinguish source-to-input, encoding, output pacing, and pipe-to-service delay. The encoder operating-rate resource hint is 30; capture and emitted output remain limited to one FPS. Encoder stalls and missing relay/HDR pictures do not prevent this observation or command receipt, progress and terminal publication.
