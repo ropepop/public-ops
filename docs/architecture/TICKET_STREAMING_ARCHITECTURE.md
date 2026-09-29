@@ -331,13 +331,19 @@ Earlier sections describing private startup sampling, automatic browser proof di
 
 The local read-only [Ticket health monitor](../runbooks/TICKET_HEALTH_MONITOR.md) distinguishes active viewing, bounded page warmth with no browser video client, and settled idle. Warmth is proven from the existing server relay report; it never grants frame/action authority. Absolute capture time, relay report update time, direct phone observation time and monitor report creation time remain separate evidence. The collector is local tooling, not a phone service or another recovery owner.
 
-The local monitor also has an opt-in Rust command in the existing `pixel-health`
+The local monitor has an opt-in Rust command in the existing `pixel-health`
 package. Normal Android/JNI builds exclude that binary. It retains the collector's
 bounded commands, strict schemas, safe projection, verdicts and atomic reports;
 native macOS `curl` owns credential-free HTTPS without redirects or `.curlrc`.
-Python remains the recurring command until live acceptance of the Rust invocation.
+The existing Python caller path is a minimal `os.execv` launcher for that built
+command; collection and decisions have one native owner. It preserves arguments,
+working directory, environment, standard streams, signals and exit status. A
+missing binary exits 2 with its build command; no runtime build or Python fallback
+exists. The frozen former Python owner is loaded only by offline comparison tests.
 This migration creates no daemon, schedule, phone action or recovery authority.
 See the [local candidate verification](../../ops/reports/2026-09-29-ticket-health-monitor-rust-candidate.md).
+Canonical invocation checks and separate live proof are recorded in the
+[launcher verification](../../ops/reports/2026-09-29-ticket-health-monitor-native-launcher.md).
 
 For live Ticket page work, start from the ops checkout `workloads/ticket-remote/CURRENT.md`. The current product is: open the signed-in page, get a live ticket picture, use one visual action engine to open or register tickets and switch briefly between the newest unactivated and recently activated views, and request a control code when needed. The browser oval is optional local authorization for the same `register_current` action as the button; it is not a second phone-control protocol.
 
