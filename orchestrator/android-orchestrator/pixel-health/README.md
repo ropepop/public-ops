@@ -78,6 +78,18 @@ after terminal delivery. The physical-touch observations, executor, visual
 consensus and phone-control session/publication owner remain Android adapters
 or separate pending migration units.
 
+Rust owns the bounded Ticket command subscription message decoding and row
+selection in this same library. It receives the existing ticket/backend scope
+and an explicit nanosecond clock, then returns the unchanged Kotlin message,
+command, desired-state and monitoring types. The three table names, six command
+types, pending status, expiry, option encodings, 128-command capacity and original
+UTF-16/UTF-8 message, row and payload limits are unchanged. Quoted command fields
+remain mandatory; literal spelling, duplicate-key order and Java Instant edge
+semantics are retained. Identity-token contents never cross back or enter errors.
+Kotlin still owns OkHttp, the subscription handshake, reconnect policy, atomic
+current inbox, expiry revalidation, retained result delivery and every effect or
+durable journal. The decoder creates no socket, timer, queue or phone action.
+
 The native interface accepts default-inclusive StackConfigV1 JSON. Probe
 construction returns the same shell command used by the installed Android
 helpers. Interpretation takes command success, complete stdout and an explicit
@@ -90,6 +102,18 @@ lv.jolkins.pixelorchestrator.health.NativeHealth. JSON values and raw probe
 contents are never included in native error messages.
 
 ## Verification
+
+Run `bash tests/run-command-decoder-parity.sh` for the former decoder at
+`c66dc93` and the current adapter through actual host JNI. Generated legacy code
+stays only in ignored app build output. The comparison covers both row shapes,
+scopes, allowlists, deadlines down to a nanosecond, byte/character/capacity bounds,
+malformed rows, numeric/literal and optional values, duplicate fields and forged
+literal tags. Existing expiry/result checks and real loopback WebSockets cover
+identity/initial/update/delete/close/reconnect, stale snapshot removal, wrong
+protocol and sequence rejection, and retaining a result after a lost
+acknowledgement until authoritative deletion. These checks perform no phone
+effect and do not prove installed Android receipt or physical execution. See
+`ops/reports/2026-09-29-pixel-command-decoder-rust-migration.md`.
 
 Run `bash tests/run-checkpoint-parity.sh` for the previous checkpoint owner at
 `d6a6bbb` and the current Android adapter through actual host JNI. Generated

@@ -313,6 +313,17 @@ In v372 the single capture owner shares one immutable picture between classifica
 
 The command worker publishes retained progress and outcomes through an independent result publisher. Its acknowledgement ledger atomically tombstones settled IDs so late callbacks cannot revive execution. Network retry resends the recorded result only. Existing private dispatch journals and the full two-observation pre-input fence remain mandatory. Browser registration binds the current phone-context revision rather than an encoded frame.
 
+The same packaged `pixel_health` library owns bounded command-message decoding
+and selection of the existing command, desired-state and monitoring rows.
+Kotlin retains the single OkHttp subscription, identity/initial-snapshot
+handshake, reconnect policy, atomic current inbox, expiry revalidation, result
+publisher and effect/journal owners. The native decoder receives an explicit
+nanosecond clock and the existing ticket/backend scope; it preserves table/type
+allowlists, quoted command fields, wire DTOs and all existing size/capacity
+limits. It cannot dispatch an action or retain a second snapshot. Local JNI
+comparison and real loopback socket checks are documented in the
+[decoder verification](../../ops/reports/2026-09-29-pixel-command-decoder-rust-migration.md).
+
 Control-code generated state is semantic; browser result capture remains separately bound to streamed pixels. After proving original-detail restoration and completing panel protection cleanup, the phone sends a session-bound cleanup revision without requesting another encoded picture. Cleanup cannot renew current control readiness; the observation publisher is its sole owner.
 
 Earlier sections describing private startup sampling, automatic browser proof discovery, or video-watermark command authority are superseded by this contract and the current ops `CURRENT.md`. Retained legacy readers and reconciliation remain only for the coordinated producer cutover and drain.

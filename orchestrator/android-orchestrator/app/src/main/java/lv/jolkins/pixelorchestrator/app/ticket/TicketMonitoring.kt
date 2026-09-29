@@ -1,10 +1,13 @@
 package lv.jolkins.pixelorchestrator.app.ticket
 
+import kotlinx.serialization.Serializable
+
 internal const val TICKET_MONITOR_INTERVAL_MILLIS = 5 * 60_000L
 internal const val TICKET_MONITOR_FRESH_MILLIS = 30_000L
 private const val TICKET_MONITOR_RECHECK_MILLIS = 15_000L
 private const val TICKET_MONITOR_RECHECK_WINDOW_MILLIS = 3 * 60_000L
 
+@Serializable
 internal data class TicketMonitoringConfig(val enabled: Boolean, val epoch: String)
 internal data class TicketMonitoringObservation(
   val status: String,

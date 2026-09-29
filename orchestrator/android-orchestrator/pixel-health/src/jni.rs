@@ -1,7 +1,7 @@
 use ::jni::{
     JNIEnv,
     objects::{JCharArray, JClass, JString},
-    sys::{jboolean, jlong, jstring},
+    sys::{jboolean, jint, jlong, jstring},
 };
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
@@ -97,6 +97,36 @@ pub extern "system" fn Java_lv_jolkins_pixelorchestrator_app_ticket_NativeTicket
     bridge(env, "java/lang/IllegalArgumentException", |env| {
         crate::ticket_checkpoint::decide(&text(env, &operation)?, &text(env, &payload)?)
             .map(|value| Some(value.to_string()))
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_lv_jolkins_pixelorchestrator_app_ticket_NativeTicketCommand_decode(
+    env: JNIEnv,
+    _class: JClass,
+    raw: JString,
+    ticket: JString,
+    backend: JString,
+    seconds: jlong,
+    nanos: jint,
+) -> jstring {
+    bridge(env, "java/lang/IllegalStateException", |env| {
+        // Refuse oversized Java input before making its native text copy.
+        let length = env
+            .call_method(&raw, "length", "()I", &[])
+            .and_then(|value| value.i())
+            .map_err(|_| "unable to read command message length")?;
+        if length as usize > crate::ticket_command::MAX_MESSAGE_CHARS {
+            return Ok(Some("{\"kind\":\"ERROR\"}".into()));
+        }
+        crate::ticket_command::decode(
+            &text(env, &raw)?,
+            &text(env, &ticket)?,
+            &text(env, &backend)?,
+            seconds,
+            nanos as u32,
+        )
+        .map(|value| Some(value.to_string()))
     })
 }
 
