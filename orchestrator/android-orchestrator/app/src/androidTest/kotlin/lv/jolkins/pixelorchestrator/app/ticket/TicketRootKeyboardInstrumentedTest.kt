@@ -78,7 +78,7 @@ class TicketRootKeyboardInstrumentedTest {
         val path = ShellEscaper.singleQuote(helper.absolutePath)
         val focusedActivity = ShellEscaper.singleQuote("${context.packageName}/${KeyboardFixtureActivity::class.java.name}")
         val result = root.runScript("""
-          /system/bin/dumpsys window windows | /system/bin/grep 'mCurrentFocus=' | /system/bin/grep -F $focusedActivity >/dev/null || exit 60
+          /system/bin/dumpsys window | /system/bin/grep 'mCurrentFocus=' | /system/bin/grep -F $focusedActivity >/dev/null || exit 60
           printf '%s\n' '$digits' | $path --input-x ${bounds.centerX()} --input-y ${bounds.centerY()} &
           keyboard_pid=${'$'}!
           wait "${'$'}keyboard_pid"
