@@ -35,8 +35,11 @@ the actual device/root-command latency and are not phone resource evidence.
 After installing the product and test APK, run only
 lv.jolkins.pixelorchestrator.app.health.RuntimeHealthInstrumentedTest with
 the existing AndroidJUnitRunner. It reads the installed config, invokes the
-real root probe once, checks required health and verifies config bytes remain
-unchanged. Passing health_parity_capture=true returns a redacted sample in
+real root probe once, checks root/report integrity and observed listener state,
+and verifies config bytes remain unchanged. Android instrumentation stops the
+target app and its Ticket listener, so this test does not require that stopped
+owner to be healthy. Normal running-service health must pass separately after
+instrumentation exits. Passing health_parity_capture=true returns a redacted sample in
 the instrumentation status, without writing it on the phone. Save the JSON
 value from health_parity_sample to a caller-owned restricted file, then run
 PIXEL_HEALTH_PARITY_SAMPLE=/absolute/sample.json bash tests/run-parity.sh to
