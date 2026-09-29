@@ -24,6 +24,24 @@ nonblank key wins. Secret masking keeps includeSecrets behavior and only masks
 the existing inline DoH token. No DTO, config identity, secret location or
 stored-state schema changed.
 
+Rust also owns Ticket access-unit assembly and the unchanged THF1/TSF3 frame
+headers. Java retains its record DTO, InputStream/OutputStream transfers and
+payload copying. The root encoder still owns MediaCodec, Surface, capture and
+network behavior. The two-MiB bounds, cached SPS/PPS authority, partial-buffer
+flags, overflow recovery, validation order and timestamp limits are unchanged.
+Native calls use byte/long arrays rather than JSON for media.
+
+The assembler has one native allocation owned by the Java AutoCloseable adapter.
+Every operation and close is synchronized; close zeros its private handle, and
+later calls fail before JNI. EncodingOwner wraps the entire codec session in
+try-with-resources, including codec-creation failure and teardown exceptions.
+There is no global native registry, finalizer, worker or second media owner.
+
+Normal Android loading uses the already-packaged pixel_health library. The
+root app_process VM receives pixel.media.native.library naming the uncompressed
+library inside the exact same installed APK as its CLASSPATH. System.load reads
+that APK entry directly; no library is extracted or separately deployed.
+
 The native interface accepts default-inclusive StackConfigV1 JSON. Probe
 construction returns the same shell command used by the installed Android
 helpers. Interpretation takes command success, complete stdout and an explicit
@@ -74,6 +92,24 @@ service health and the AppGraph-owned saved health to agree. A HEALTH action
 alone does not resume supervision. Verify the test package and fixture are
 removed. Until that device acceptance passes, this persistence migration is
 locally verified only.
+
+Run bash tests/run-media-parity.sh to compare the former Java owners at 3ec2e93
+with the native media interfaces. Golden frame bytes, partial/zero-progress
+reads, EOF/error precedence, size/flag/timestamp limits, malformed/ambiguous
+NALs, every configuration split, deterministic fragment sequences, overflow,
+reset and closed-owner rejection are covered. The existing assembler tests
+remain and now close their native owners. PIXEL_MEDIA_MEASURE=1 adds fresh-JVM
+and 500 paired warm synthetic 64-KiB assembler -> THF1 -> TSF3 journeys.
+
+The test-only TicketRootNativeLoadInstrumentedTest proved loading the earlier
+packaged library in the actual root app_process before migration. For each new
+media deployment, run TicketRootMediaInstrumentedTest: the root fixture uses
+the production VM property and installed symbols, verifies synthetic frame
+bytes, and repeats 256 allocation/partial-frame/close cycles with a native-heap
+growth limit. It emits no real pixels and performs no capture or input. This
+does not replace signed-in live-stream, reconnect, process restart and final
+quiet-state verification after deployment. Restore supervision after Android
+instrumentation as described above.
 
 Set PIXEL_HEALTH_MEASURE=1 to also measure separate fresh-JVM first calls and
 500 paired warm calls. These measurements include the complete checker and

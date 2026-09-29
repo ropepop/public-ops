@@ -112,6 +112,21 @@ The encoding owner copies a dequeued output buffer and snapshots its flags, then
 buffer before access-unit assembly, startup filtering, output pacing or pipe I/O. Complete frame
 writes remain the single flush boundary. There is no additional delivery thread or queue.
 
+Access-unit assembly and the THF1/TSF3 byte/header contracts belong to the Rust
+core packaged in the existing orchestrator APK. Java retains stream I/O, DTOs
+and payload copying; Rust retains the same two-MiB bounds, parameter-set cache,
+framing authority, flags, overflow/reset behavior and timestamp validation.
+The assembler's native state has one synchronized AutoCloseable Java owner.
+The whole codec session uses try-with-resources so setup failure, interruption,
+normal end and teardown failure all release that state. Closed owners cannot
+reenter JNI. There is no global native registry, finalizer or new worker.
+
+The root app_process receives the native library path inside the same APK used
+for its CLASSPATH. It loads that uncompressed APK entry directly; the library is
+not extracted, mirrored or independently deployed. Ordinary app callers use
+the existing packaged-library loader. Android capture/MediaCodec/Surface and
+browser/network adapters remain outside this byte-processing boundary.
+
 Teardown attempts surface release, codec stop and codec release independently. A failed input
 picture remains pinned until codec release succeeds. Unproved surface, codec or retained-picture
 release terminates the helper with exit 70; the existing process owner observes exit/EOF and

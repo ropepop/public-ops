@@ -399,9 +399,9 @@ public final class TicketRootHardwareH264CaptureMain {
       }
     }
     private void encodeSession() throws Exception {
+      try (TicketH264EncoderOutputAssembler outputAssembler = new TicketH264EncoderOutputAssembler()) {
       MediaCodec encoder = MediaCodec.createEncoderByType("video/avc");
       Surface inputSurface = null;
-      TicketH264EncoderOutputAssembler outputAssembler = new TicketH264EncoderOutputAssembler();
       TicketCodecInputLedger codecInputLedger = new TicketCodecInputLedger();
       TicketEncoderStartupPrimer startupPrimer = new TicketEncoderStartupPrimer(frames);
       Rect destination = new Rect(0, 0, width, height);
@@ -543,6 +543,7 @@ public final class TicketRootHardwareH264CaptureMain {
           encoder::release,
           () -> { if (ownedInput != null) ownedInput.close(); }
         );
+      }
       }
     }
   }
