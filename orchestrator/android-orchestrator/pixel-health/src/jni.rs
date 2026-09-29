@@ -88,6 +88,19 @@ fn store_text(env: &mut JNIEnv, value: &JString) -> Result<String, String> {
 }
 
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_lv_jolkins_pixelorchestrator_app_ticket_NativeTicketCheckpoint_decide(
+    env: JNIEnv,
+    _class: JClass,
+    operation: JString,
+    payload: JString,
+) -> jstring {
+    bridge(env, "java/lang/IllegalArgumentException", |env| {
+        crate::ticket_checkpoint::decide(&text(env, &operation)?, &text(env, &payload)?)
+            .map(|value| Some(value.to_string()))
+    })
+}
+
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_lv_jolkins_pixelorchestrator_supervisor_NativeSupervisor_transition(
     env: JNIEnv,
     _class: JClass,

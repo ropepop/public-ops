@@ -7,6 +7,7 @@ mod parser;
 mod probe;
 mod store;
 mod supervisor;
+mod ticket_checkpoint;
 mod visual_action;
 mod visual_control;
 mod visual_date;

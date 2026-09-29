@@ -66,6 +66,18 @@ existing component, palette, confidence, ambiguity and four-phase header gates
 are unchanged. Malformed cleanup arrays now return unknown, matching the other
 entry points; valid frames retain exact compatibility.
 
+Rust owns the Ticket activation checkpoint transitions, dispatch ordinal
+admission, failure phase, matching identity and conclusive terminal-retirement
+decisions. The Kotlin store retains the single SharedPreferences slot, unchanged
+file/key identities, synchronous commit and exact readback at the original
+effect positions. Native calls are stateless and return either the candidate
+checkpoint or a preserved conclusive checkpoint; they perform no input or
+persistence. A failed commit or mismatching readback never proves dispatch.
+Dispatching and generic attention checkpoints remain durable replay fences
+after terminal delivery. The physical-touch observations, executor, visual
+consensus and phone-control session/publication owner remain Android adapters
+or separate pending migration units.
+
 The native interface accepts default-inclusive StackConfigV1 JSON. Probe
 construction returns the same shell command used by the installed Android
 helpers. Interpretation takes command success, complete stdout and an explicit
@@ -78,6 +90,28 @@ lv.jolkins.pixelorchestrator.health.NativeHealth. JSON values and raw probe
 contents are never included in native error messages.
 
 ## Verification
+
+Run `bash tests/run-checkpoint-parity.sh` for the previous checkpoint owner at
+`d6a6bbb` and the current Android adapter through actual host JNI. Generated
+legacy code stays only in ignored app build output. Comparisons cover every
+stage and ordinal, transition rejection, Unicode/whitespace identities, exact
+checkpoint fields, durable effect order, failed commits, lost acknowledgements,
+readback mismatch and every terminal identity/outcome fence. Existing checkpoint
+tests remain. A lost dispatch acknowledgement retains the dispatching checkpoint
+and rejects both a repeat and a second stroke; no physical input is performed.
+
+After coordinated deployment, run only
+`lv.jolkins.pixelorchestrator.app.ticket.TicketActivationCheckpointInstrumentedTest`
+with `checkpoint_phase=write`, then `checkpoint_phase=read` in a separate
+instrumentation invocation. This uses installed JNI and the production
+preferences adapter remapped to the disposable `ticket_checkpoint_native_acceptance`
+store. Distinct process IDs prove the uncertain dispatch survives Android
+restart without admitting another stroke. Read removes its own fixture;
+`checkpoint_phase=cleanup` removes only that named fixture after interruption.
+The live checkpoint, ticket capture and phone input are never used. Restore the
+normal supervisor afterward, and verify normal service, signed-in page and final
+quiet-state behavior separately. Local comparisons and APK builds do not prove
+those deployed layers. See `ops/reports/2026-09-29-pixel-checkpoint-rust-migration.md`.
 
 Run bash tests/run-visual-parity.sh for the former three Java classifiers at
 85fa84f against actual host JNI. Generated legacy copies remain only under

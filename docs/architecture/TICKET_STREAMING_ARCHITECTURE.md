@@ -125,6 +125,19 @@ returns unknown instead of an array exception and cannot grant an action.
 Deployed verification remains a separate gate from host JNI comparisons; see
 `ops/reports/2026-09-29-pixel-visual-rust-migration.md`.
 
+The activation checkpoint's pure transition, ordinal admission, identity matching,
+failure-phase and terminal-retirement decisions also belong to the same Rust
+core. The existing Kotlin adapter owns the single SharedPreferences slot,
+unchanged preference/key names, commit and exact readback. Rust receives typed
+checkpoint data and returns a candidate or a preserved conclusive checkpoint;
+it performs no physical effect or persistent write. Failed or unconfirmed writes
+still block dispatch. An uncertain dispatch remains retained after terminal
+delivery and never admits replay. Phone-control sessions, freshness/consensus,
+physical-touch observations and dispatch ordering remain with their existing
+owners in this bounded migration. Actual deployed restart and user-facing
+verification remain separate from the host comparison;
+see `ops/reports/2026-09-29-pixel-checkpoint-rust-migration.md`.
+
 Access-unit assembly and the THF1/TSF3 byte/header contracts belong to the Rust
 core packaged in the existing orchestrator APK. Java retains stream I/O, DTOs
 and payload copying; Rust retains the same two-MiB bounds, parameter-set cache,
