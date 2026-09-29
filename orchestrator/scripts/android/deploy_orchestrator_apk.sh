@@ -719,7 +719,7 @@ repair_phone_automation_permissions() {
     local service_list="$1"
     local component_name="$2"
 
-    python3 - "${service_list}" "${component_name}" <<'PY'
+    python3 - "${service_list}" "${component_name}" "${3:-add}" <<'PY'
 import sys
 
 service_list = sys.argv[1]
@@ -729,7 +729,9 @@ parts = [
     for entry in service_list.split(":")
     if entry.strip() and entry.strip().lower() != "null"
 ]
-if component_name not in parts:
+if sys.argv[3] == "remove":
+    parts = [entry for entry in parts if entry != component_name]
+elif component_name not in parts:
     parts.append(component_name)
 print(":".join(parts))
 PY
@@ -753,11 +755,19 @@ PY
     current="$(pixel_transport_root_shell "settings get secure enabled_accessibility_services" 2>/dev/null | tr -d '\r' | sed -n '1p')"
     enabled_flag="$(pixel_transport_root_shell "settings get secure accessibility_enabled" 2>/dev/null | tr -d '\r' | sed -n '1p')"
     if [[ ":${current}:" == *":${accessibility_component}:"* && "${enabled_flag}" == "1" ]]; then
-      return 0
+      if phone_automation_permissions_ready; then
+        return 0
+      fi
+      # APK replacement or instrumentation can leave an enabled service unbound.
+      # Rebind only our existing entry; retain every other service and permission.
+      next="$(merge_enabled_service_component "${current}" "${accessibility_component}" remove)"
+      pixel_transport_root_shell "settings put secure enabled_accessibility_services $(pixel_transport_single_quote "${next}")" >/dev/null
+      sleep 0.5
+      pixel_transport_root_shell "settings put secure enabled_accessibility_services $(pixel_transport_single_quote "${current}")" >/dev/null
     fi
   done
 
-  echo "Warning: accessibility permission repair did not stick" >&2
+  echo "Warning: phone input service did not become enabled and bound" >&2
   return 1
 }
 
@@ -787,8 +797,7 @@ phone_automation_permissions_ready() {
   [[ ":${accessibility_services}:" == *":${accessibility_component}:"* ]] || return 1
   [[ "${accessibility_enabled}" == "1" ]] || return 1
   if [[ "${ACTION}:${COMPONENT}" != "redeploy_component:ticket_screen" ]]; then
-    [[ ":${notification_listeners}:" == *":${notification_component}:"* ]]
-    return
+    [[ ":${notification_listeners}:" == *":${notification_component}:"* ]] || return 1
   fi
   # Settings alone do not prove Android bound the input service after APK replacement.
   state="$(pixel_transport_root_shell "dumpsys activity services ${accessibility_component}" 2>/dev/null)" || return 1
@@ -1733,7 +1742,8 @@ fi
 
 run_phase runtime_postcheck verify_runtime_assets_after_action
 
-if [[ "${ACTION}:${COMPONENT}" == "redeploy_component:ticket_screen" ]] &&
+if [[ "${ACTION}:${COMPONENT}" == "redeploy_component:ticket_screen" ||
+      ( "${ACTION}" == "health" && "$(pixel_transport_selected)" == "adb" ) ]] &&
   ! phone_automation_permissions_ready; then
   echo "ERROR: Ticket deployment did not restore the enabled and bound phone input service" >&2
   exit 1
