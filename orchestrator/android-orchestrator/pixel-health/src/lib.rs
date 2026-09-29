@@ -3,6 +3,7 @@ mod decisions;
 mod jni;
 mod parser;
 mod probe;
+mod store;
 
 use serde_json::Value;
 
