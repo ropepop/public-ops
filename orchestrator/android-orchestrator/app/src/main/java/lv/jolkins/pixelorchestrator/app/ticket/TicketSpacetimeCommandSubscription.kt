@@ -14,6 +14,14 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -55,6 +63,7 @@ internal data class TicketSpacetimeCommandSubscriptionMessage(
   val monitoringDeleted: Boolean = false
 )
 
+@Serializable
 internal data class TicketCommandControlSnapshot(
   val commands: List<TicketSpacetimeCommand>,
   val desired: TicketSpacetimeDesiredState?,
@@ -71,48 +80,31 @@ internal data class TicketSpacetimeCommandSubscriptionConfig(
 
 /** The subscription owns current rows; only the worker executes them. */
 internal class TicketCommandInbox {
-  private val commands = linkedMapOf<String, TicketSpacetimeCommand>()
-  private var ready = false
-  private var desired: TicketSpacetimeDesiredState? = null
-  private var monitoring: TicketMonitoringConfig? = null
+  private var inbox: JsonObject? = null
   val changed = Channel<Unit>(Channel.CONFLATED)
 
-  @Synchronized fun disconnected() {
-    ready = false
-    commands.clear()
-    desired = null
-    monitoring = null
-    changed.trySend(Unit)
+  private fun call(operation: String, args: JsonObject = JsonObject(emptyMap())): JsonElement {
+    val result = NativeTicketCommand.call(operation,args,inbox).jsonObject
+    inbox = result.getValue("inbox").jsonObject
+    check(result.getValue("error") == JsonNull) { result.getValue("error").jsonPrimitive.content }
+    return result.getValue("answer")
   }
+
+  @Synchronized fun disconnected() { call("disconnect"); changed.trySend(Unit) }
 
   @Synchronized fun apply(message: TicketSpacetimeCommandSubscriptionMessage) {
-    if (message.kind == TicketSpacetimeCommandSubscriptionMessageKind.APPLIED) {
-      commands.clear()
-      desired = null
-      monitoring = null
-      ready = true
-    }
-    check(ready) { "command_snapshot_not_ready" }
-    message.deleted.forEach(commands::remove)
-    message.commands.forEach { commands[it.id] = it }
-    if (message.desiredDeleted) desired = null
-    message.desired?.let { desired = it }
-    if (message.monitoringDeleted) monitoring = null
-    message.monitoring?.let { monitoring = it }
-    check(commands.size <= 128) { "command_snapshot_capacity" }
+    call("apply",buildJsonObject { put("message",NativeTicketCommand.json.encodeToJsonElement(message)) })
     changed.trySend(Unit)
   }
 
-  @Synchronized fun snapshot(): List<TicketSpacetimeCommand>? {
-    if (!ready) return null
-    return commands.values.filterNot { ticketSpacetimeCommandExpired(it.expiresAt, Instant.now()) }
+  @Synchronized fun snapshot(): List<TicketSpacetimeCommand>? = controlSnapshot()?.commands
+
+  @Synchronized fun controlSnapshot(): TicketCommandControlSnapshot? = call("snapshot").let {
+    if (it == JsonNull) null else NativeTicketCommand.json.decodeFromJsonElement<TicketCommandControlSnapshot>(it)
   }
 
-  @Synchronized fun controlSnapshot(): TicketCommandControlSnapshot? = if (!ready) null else
-    TicketCommandControlSnapshot(commands.values.filterNot { ticketSpacetimeCommandExpired(it.expiresAt, Instant.now()) }, desired, monitoring)
-
   @Synchronized fun contains(command: TicketSpacetimeCommand): Boolean =
-    ready && commands[command.id] == command && !ticketSpacetimeCommandExpired(command.expiresAt, Instant.now())
+    call("contains",buildJsonObject { put("command",NativeTicketCommand.json.encodeToJsonElement(command)) }).jsonPrimitive.boolean
 }
 
 /** Terminal results remain until the authoritative snapshot removes the command.

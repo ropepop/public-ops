@@ -843,3 +843,14 @@ Future agents should add short notes here when changing ticket stream flow, capt
 - 2026-07-25: Pixel idle Spacetime polling now uses the transactional command signal before reading full pending commands and maintains a one-second authoritative desired-state check. Active stream, control-code, reselect, and retained-outbox work remain on the existing 75 ms lane; idle signal checks have a 250 ms floor. Periodic unchanged desired-state verification preserves phone-report deduplication instead of producing a one-second durable-write loop. This is one final runtime path rather than a feature flag or parallel compatibility mode.
 - 2026-08-16: ViVi public and control-code flows now treat `TICKET_DETAIL` with fresh rooted `RAW_TICKET`/Aztec visual proof as the only successful resting state. The ticket list and its yellow `Reģistrēt biļeti` control are recovery sources only: normal recovery taps the selected card body, while explicit new-registration workflows retain their separate button action. Browser frozen-frame paint acknowledgement remains the cleanup barrier, followed by the existing generated-result close and a fresh live detail frame. Control-code admission also starts a request-owned root keyboard clamp asynchronously before navigation, preserves the inline input safety reassertion, and restores the exact prior secure setting in the common finally path with existing request phase telemetry.
 - 2026-08-17: After rooted generated-result proof, Pixel waits 200 ms before requesting the following H.264 watermark. This preserves the existing SpacetimeDB marker and browser paint-acknowledgement contract while allowing ViVi's fading code-entry popup to leave the frame before the browser freezes it.
+
+- 2026-09-30: The existing native library owns command inbox replacement, ordered
+  inserts/deletes/disconnect authority, expiry and start revalidation, stable
+  stream-start priority and generic-ACK versus retained-terminal delivery policy.
+  It also owns the read-only monitor's classification, freshness, epoch reset,
+  bounded recheck/report cadence and evidence cutoff. Kotlin keeps synchronized
+  calls, sockets, clocks, coroutine notifications, retained result DTOs, capture,
+  journals, physical effects and all existing server publication positions.
+  There is no extra worker, timer, persistence, fallback or phone attempt.
+  Monitoring observations continue to grant no input authority. See
+  `ops/reports/2026-09-30-pixel-command-monitoring-rust-migration.md` for proof.

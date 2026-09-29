@@ -260,3 +260,11 @@ baseline can be selected with tests/run-parity.sh COMMIT.
 This local comparison does not establish actual-device acceptance. APK library
 loading, root probe execution, supervisor/displayed health, restart continuity,
 and the final quiet state must be verified on the Pixel after deployment.
+
+Command inbox/expiry/start/ACK policy and monitoring observation/cadence state now
+use this same library. Android keeps socket admission, synchronized calls, clocks,
+RAM retained-result DTOs, capture and delivery. Reproduce the former-owner checks
+with `tests/run-command-state-parity.sh` and `tests/run-monitoring-parity.sh`.
+`TicketNativePolicyInstrumentedTest` checks installed Android JNI with synthetic
+state and no network, capture or input. The dated service report records actual
+browser/device acceptance separately.

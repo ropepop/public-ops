@@ -207,7 +207,7 @@ fn integer(value: &Value) -> Option<i32> {
 // ISO_INSTANT permits midnight 24:00 and expanded years. Reuse chrono's date,
 // fraction and offset validation after mapping the Gregorian 400-year cycle;
 // this also retains Java's nanosecond and normalized leap-second comparison.
-fn instant(text: &str) -> Option<(i64, u32)> {
+pub(crate) fn instant(text: &str) -> Option<(i64, u32)> {
     let text = crate::trim(text).to_ascii_uppercase();
     let time = text.find('T')?;
     let year_text = text[..time].rsplitn(3, '-').nth(2)?;
