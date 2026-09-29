@@ -6,3 +6,30 @@ plugins {
   id("org.jetbrains.kotlin.plugin.compose") version "2.1.10" apply false
   id("org.jetbrains.kotlin.plugin.serialization") version "2.1.10" apply false
 }
+
+// Health remains a JVM-facing module; its decision engine is the same Rust
+// library packaged into Android. Host tests exercise that real JNI boundary.
+val pixelHealthHostTarget = layout.buildDirectory.dir("pixelHealthHostRust")
+val hostLibraryName = when {
+  System.getProperty("os.name").startsWith("Mac") -> "libpixel_health.dylib"
+  System.getProperty("os.name").startsWith("Windows") -> "pixel_health.dll"
+  else -> "libpixel_health.so"
+}
+val buildPixelHealthHost by tasks.registering(Exec::class) {
+  val rustProject = layout.projectDirectory.dir("pixel-health")
+  inputs.files(fileTree(rustProject) { include("src/**/*.rs", "Cargo.toml", "Cargo.lock") })
+  outputs.file(pixelHealthHostTarget.map { it.file("release/$hostLibraryName") })
+  commandLine(
+    "cargo", "build", "--locked", "--release",
+    "--manifest-path", rustProject.file("Cargo.toml").asFile.absolutePath,
+    "--target-dir", pixelHealthHostTarget.get().asFile.absolutePath
+  )
+}
+subprojects {
+  if (name in setOf("health", "supervisor", "app")) {
+    tasks.withType<Test>().configureEach {
+      dependsOn(rootProject.tasks.named("buildPixelHealthHost"))
+      systemProperty("java.library.path", pixelHealthHostTarget.get().dir("release").asFile.absolutePath)
+    }
+  }
+}

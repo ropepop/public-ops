@@ -42,6 +42,7 @@ android {
     targetSdk = 35
     versionCode = 1
     versionName = "0.1.0"
+    ndk { abiFilters += "arm64-v8a" }
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     buildConfigField("String", "ORCHESTRATOR_RELEASE_ID", buildConfigString(orchestratorReleaseId))
     buildConfigField("String", "ORCHESTRATOR_SOURCE_COMMIT", buildConfigString(orchestratorSourceCommit))
@@ -90,6 +91,21 @@ val checkComponentRegistry by tasks.registering(Exec::class) {
   val generator = layout.projectDirectory.file("../../../tools/import/sync_component_registry.py")
   inputs.files(registry, generatedAsset, generator)
   commandLine("python3", generator.asFile.absolutePath, "--check")
+}
+
+val pixelHealthJniDir = layout.buildDirectory.dir("generated/pixelHealthJni")
+val buildPixelHealthAndroid by tasks.registering(Exec::class) {
+  val rustProject = layout.projectDirectory.dir("../pixel-health")
+  val buildScript = layout.projectDirectory.file("../../scripts/android/build_pixel_health.sh")
+  val library = pixelHealthJniDir.map { it.file("arm64-v8a/libpixel_health.so") }
+  inputs.files(fileTree(rustProject) { include("src/**/*.rs", "Cargo.toml", "Cargo.lock") })
+  inputs.file(buildScript)
+  outputs.file(library)
+  commandLine(buildScript.asFile.absolutePath, library.get().asFile.absolutePath)
+}
+android.sourceSets.getByName("main").jniLibs.srcDir(pixelHealthJniDir)
+tasks.matching { it.name.startsWith("merge") && it.name.endsWith("JniLibFolders") }.configureEach {
+  dependsOn(buildPixelHealthAndroid)
 }
 
 android.sourceSets.getByName("main").assets.srcDir(ticketRootKeyboardAssetDir)
