@@ -4,7 +4,7 @@
   "paused_reason": "",
   "repair_mode": "disabled",
   "public": {
-    "page_url": "https://example.invalid/",
+    "page_url": "https://example.invalid/admin",
     "livez_url": "https://example.invalid/api/v1/livez",
     "protected_health_url": "https://example.invalid/api/v1/health",
     "timeout_seconds": 10

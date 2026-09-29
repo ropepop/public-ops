@@ -1,7 +1,11 @@
 # Ticket Health Monitor
 
-The public page probe checks its same-site sign-in redirect directly and never follows
-authentication redirects. A connected relay may report `idle` while a proved, unexpired
+The public protection probe targets `/admin`, checks its same-site sign-in redirect
+directly and never follows authentication redirects. The signed-out root `/` serves
+the public welcome with HTTP 200; it is not the protected-navigation probe. The
+existing report field `root_http` records the configured `/admin` response for caller
+compatibility. Private viewer assets and detailed health remain membership protected.
+A connected relay may report `idle` while a proved, unexpired
 page-warm hold is demand-gated; active viewers still require fresh live pictures.
 The phone's corresponding `demand_idle` watchdog state is recognized without granting
 any picture-freshness exemption to active viewers.
