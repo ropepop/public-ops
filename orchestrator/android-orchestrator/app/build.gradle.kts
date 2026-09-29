@@ -73,9 +73,9 @@ android {
 val ticketRootKeyboardAssetDir = layout.buildDirectory.dir("generated/ticketRootKeyboardAssets")
 val ticketRootKeyboardAsset = ticketRootKeyboardAssetDir.map { it.file("ticket-root-keyboard") }
 val buildTicketRootKeyboard by tasks.registering(Exec::class) {
-  val sourceFile = layout.projectDirectory.file("src/main/cpp/ticket_root_keyboard.c")
+  val rustProject = layout.projectDirectory.dir("../ticket-root-keyboard")
   val buildScript = layout.projectDirectory.file("../../scripts/android/build_ticket_root_keyboard.sh")
-  inputs.file(sourceFile)
+  inputs.files(fileTree(rustProject) { include("src/**/*.rs", "Cargo.toml", "Cargo.lock") })
   inputs.file(buildScript)
   outputs.file(ticketRootKeyboardAsset)
   doFirst {

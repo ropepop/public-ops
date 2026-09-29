@@ -1,5 +1,17 @@
 # Ticket Streaming Architecture
 
+## Native keyboard implementation
+
+The bundled root keyboard is built from the dependency-free Rust package
+`orchestrator/android-orchestrator/ticket-root-keyboard`, using the existing NDK
+Android ARM64 API 29 linker and Gradle asset task. Its APK asset name, installed
+path, input arguments, stdin digits and exit codes are unchanged. It keeps the
+2.7-second monotonic deadline, parent-death termination, bounded child cleanup,
+secure buffer erasure, and existing InputManager event batch. The Android action
+lane, keyboard suppression lease, visual proof, panel protection and physical-touch
+preemption retain all authority; Rust does not add another input path or daemon.
+Process-contract tests are separate from live browser and physical-device acceptance.
+
 This is the deep Pixel stream and capture note. It is not the first Ticket document.
 
 ## Private viewer state (v394)
