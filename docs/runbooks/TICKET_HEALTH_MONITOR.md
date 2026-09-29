@@ -48,6 +48,52 @@ Full-run exits are `0` healthy, `1` degraded, `2` invalid configuration, and `3`
 python3 -B -m unittest discover -s tools/observability/tests -p 'test_ticket_health_monitor.py'
 ```
 
+## Rust candidate (local tooling)
+
+The opt-in `ticket-health-monitor` binary lives in the existing `pixel-health`
+package. It is independent of the Android/JNI library and its feature is disabled
+for normal APK builds. Python remains the current recurring command until the
+Rust command has separate live acceptance; the candidate does not wrap Python or
+introduce another monitor schedule or recovery path.
+
+Build the local command once:
+
+```bash
+cargo build --locked --release \
+  --manifest-path orchestrator/android-orchestrator/pixel-health/Cargo.toml \
+  --features ticket-health-monitor --bin ticket-health-monitor
+```
+
+Use the same arguments and exit meanings with the built binary:
+
+```bash
+orchestrator/android-orchestrator/pixel-health/target/release/ticket-health-monitor \
+  --config tools/observability/ticket_health_monitor.config.json --check-config
+```
+
+Omit `--check-config` only for an authorized live check. `--evaluate-snapshot`,
+`--output` and `--evidence-root` retain the existing meanings. Collection remains
+read-only and sequential: native macOS `curl` supplies HTTPS without following
+redirects or loading `.curlrc`; configured SSH, Spacetime and ADB commands use one
+bounded process owner. Timeout and interruption terminate that command's process
+group. An interrupted collection exits 130 without replacing the report. No
+raw command output, phone health, lifecycle arguments or private status fields
+are persisted. The same exact configuration and field schemas, absolute receipt
+times, thresholds, report projection, atomic replacement, retention and user
+readable modes apply.
+
+Executable migration checks reuse the existing Python fixtures and exercise the
+complete commands against loopback TLS and local command substitutes. They do
+not contact production or the phone:
+
+```bash
+python3 -B -m unittest discover -s tools/observability/tests \
+  -p 'test_ticket_health_monitor_rust.py'
+```
+
+The [candidate verification report](../../ops/reports/2026-09-29-ticket-health-monitor-rust-candidate.md)
+records the local comparisons, measurements and missing live acceptance.
+
 Roll out the Ticket relay's warm-report projection before relying on `healthy_warm`. An older relay missing that projection is explicitly uncovered when there is demand but no browser video client; the monitor must not infer warmth from the absence of clients.
 
 The monitor atomically updates `state/ticket-health-monitor/latest.json`. It saves a timestamped compact summary under `ops/evidence/ticket-health-monitor/` only for degraded or blocked runs. `reporting.max_degraded_evidence_reports` is 72, so the monitor keeps at most the newest 72 compact monitor-only summaries; it deliberately preserves legacy evidence and any directory containing extra operator notes or artifacts. Generated directories use mode `0755` and reports use `0644`, keeping them readable without making them writable by everyone. It never reads env files, tokens, cookies, databases, broad logs, or browser profiles, and it contains no deployment, container restart, ADB reconnect, or stream-recovery action. A repair workflow must remain separate, explicitly approved, narrowly scoped to a confirmed failing layer, and followed by a second read-only run.

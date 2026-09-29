@@ -7,10 +7,19 @@ publish = false
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[features]
+ticket-health-monitor = ["dep:serde"]
+
+[[bin]]
+name = "ticket-health-monitor"
+path = "src/bin/ticket-health-monitor.rs"
+required-features = ["ticket-health-monitor"]
+
 [dependencies]
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 jni = { version = "0.21.1", default-features = false }
 serde_json = { version = "1.0", features = ["preserve_order"] }
+serde = { version = "1.0", optional = true }
 tempfile = "3.27"
 
 [profile.release]
