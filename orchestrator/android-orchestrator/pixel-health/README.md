@@ -56,6 +56,16 @@ root app_process VM receives pixel.media.native.library naming the uncompressed
 library inside the exact same installed APK as its CLASSPATH. System.load reads
 that APK entry directly; no library is extracted or separately deployed.
 
+Rust also owns Ticket date glyphs, action-state and route proofs, popup/result
+classification, proved input/close/slider bounds and signature quantization.
+The Java classes retain their public result types, wire formatting, LocalDate
+clock, private date-anchor salt file, and process-private signature salt/SHA-256.
+The same library and root VM loader are reused. Native recognition is stateless;
+it adds no capture, action, thread, input authority or persistent store. The
+existing component, palette, confidence, ambiguity and four-phase header gates
+are unchanged. Malformed cleanup arrays now return unknown, matching the other
+entry points; valid frames retain exact compatibility.
+
 The native interface accepts default-inclusive StackConfigV1 JSON. Probe
 construction returns the same shell command used by the installed Android
 helpers. Interpretation takes command success, complete stdout and an explicit
@@ -68,6 +78,26 @@ lv.jolkins.pixelorchestrator.health.NativeHealth. JSON values and raw probe
 contents are never included in native error messages.
 
 ## Verification
+
+Run bash tests/run-visual-parity.sh for the former three Java classifiers at
+85fa84f against actual host JNI. Generated legacy copies remain only under
+app/build/rust-visual-parity. The tests use retained synthetic fixtures and all
+embedded digit masks, compare complete states/wire/bounds/opaque identities,
+exercise faint and ambiguous dates, all native header sample phases, multi-card
+selection, popup/value/keyboard and sparse high-resolution cleanup shapes, and
+check identity continuity within a process and invalidation after restart.
+They never capture or operate a phone. PIXEL_VISUAL_MEASURE=1 adds separate JVM
+Java/Rust/Java measurements of full classification + route + date calls.
+After coordinated deployment, run only
+`lv.jolkins.pixelorchestrator.app.ticket.TicketRootVisualInstrumentedTest`. It
+uses synthetic pixels in two root VMs to check the installed JNI, existing
+persistent date salt and changed process identity, and performs no capture or
+input. Restore the normal supervisor afterward.
+Host parity is not deployed acceptance: the same APK must pass actual root VM
+loading and live capture-to-proof, browser control-code/cleanup, restart and
+quiet-state checks before this replacement is accepted. Do not repeat an
+uncertain action or use registration as a test. Current evidence and remaining
+gates are in ops/reports/2026-09-29-pixel-visual-rust-migration.md.
 
 Run bash tests/run-supervisor-parity.sh for the previous Kotlin engine at
 ea2e6df and the current engine with identical test-only fixed clocks. Generated

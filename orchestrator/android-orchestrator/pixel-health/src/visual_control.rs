@@ -400,11 +400,7 @@ pub(crate) fn classify_for_cleanup(p: &[i32]) -> &'static str {
     if strong_dark_popup(p) {
         return UNKNOWN;
     }
-    if registered(p) {
-        RAW
-    } else {
-        UNKNOWN
-    }
+    if registered(p) { RAW } else { UNKNOWN }
 }
 pub(crate) fn classify_for_cleanup_high_resolution(p: &[i32]) -> &'static str {
     compact(p).map_or(UNKNOWN, |p| classify_for_cleanup(&p))

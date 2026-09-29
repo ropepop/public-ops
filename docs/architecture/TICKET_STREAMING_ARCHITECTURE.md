@@ -112,6 +112,19 @@ The encoding owner copies a dequeued output buffer and snapshots its flags, then
 buffer before access-unit assembly, startup filtering, output pacing or pipe I/O. Complete frame
 writes remain the single flush boundary. There is no additional delivery thread or queue.
 
+The three Ticket visual classifiers now use the same packaged Rust library for
+pixel decisions, date recognition, action/route proofs, bounds and signature
+quantization. Java keeps the result DTOs, wire format, local calendar clock and
+existing private salts/SHA-256 identity. Pixel buffers cross JNI only within the
+existing process. No capture owner, dispatcher, action clock or replay path is
+added. The existing registration, physical-touch, fresh-frame, ambiguity,
+control-result and cleanup fences remain callers of exactly the same result
+contract. Date salts retain their existing path and atomic private-file adapter;
+control signatures retain their process-only epoch. A malformed cleanup probe
+returns unknown instead of an array exception and cannot grant an action.
+Deployed verification remains a separate gate from host JNI comparisons; see
+`ops/reports/2026-09-29-pixel-visual-rust-migration.md`.
+
 Access-unit assembly and the THF1/TSF3 byte/header contracts belong to the Rust
 core packaged in the existing orchestrator APK. Java retains stream I/O, DTOs
 and payload copying; Rust retains the same two-MiB bounds, parameter-set cache,

@@ -7,6 +7,10 @@ mod parser;
 mod probe;
 mod store;
 mod supervisor;
+mod visual_action;
+mod visual_control;
+mod visual_date;
+mod visual_jni;
 
 use serde_json::Value;
 

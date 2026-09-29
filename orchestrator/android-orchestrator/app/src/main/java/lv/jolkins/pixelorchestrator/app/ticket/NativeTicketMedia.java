@@ -10,6 +10,24 @@ final class NativeTicketMedia {
     else System.load(library);
   }
 
+  static native TicketVisualActionClassifier.Result classifyAction(int[] pixels, boolean resolveList, long today);
+  static native String selectedNavigation(int[] pixels);
+  static native long[] recognizeDates(int[] pixels, int width, int height);
+
+  static native String controlClassify(int[] pixels);
+  static native String controlClassifyForActivatedTicket(int[] pixels);
+  static native String controlClassifyForCleanup(int[] pixels);
+  static native String controlClassifyForCleanupHighResolution(int[] pixels);
+  static native String controlGeneratedResultCloseBounds(int[] pixels);
+  static native String controlGeneratedResultCloseBoundsHighResolution(int[] pixels);
+  static native String controlRegistrationSliderBounds(int[] pixels);
+  static native String controlClassifySubmitLayout(int[] pixels);
+  static native String controlSubmitInputBounds(int[] pixels);
+  static native String controlSubmitButtonBounds(int[] pixels);
+  static native byte[] controlCodeSignaturePixels(int[] pixels);
+  static native byte[] controlHighResCodeSignaturePixels(int[] pixels);
+  static native byte[] controlStaticSignaturePixels(int[] pixels, int width, int height);
+
   static native long assemblerCreate();
   static native void assemblerClose(long handle);
   static native void assemblerReset(long handle);
