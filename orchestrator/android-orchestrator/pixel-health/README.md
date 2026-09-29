@@ -24,6 +24,20 @@ nonblank key wins. Secret masking keeps includeSecrets behavior and only masks
 the existing inline DoH token. No DTO, config identity, secret location or
 stored-state schema changed.
 
+Rust owns supervisor state updates and network observations in this same
+library. The Kotlin engine still calls controllers in the existing order,
+checks health again before a restart, and owns coroutines, restart/backoff
+policy, locks and persistence. Native calls are pure: they receive typed JSON
+and an explicit epoch, then return the updated state and network flags. No
+service action is planned in advance or dispatched from Rust. Each effect's
+result is recorded at its original call position. Existing DTOs, map order,
+100-event retention, status/count/timestamp rules and file identities remain.
+serde_json's preserve_order option retains existing saved collection order.
+Health results explicitly retain their prior sorted object order, so this
+option does not reorder the already-deployed health snapshot maps.
+Disabled services are excluded from this migration. Their existing policies,
+including DDNS scheduling and remote health observation, remain in Kotlin.
+
 Rust also owns Ticket access-unit assembly and the unchanged THF1/TSF3 frame
 headers. Java retains its record DTO, InputStream/OutputStream transfers and
 payload copying. The root encoder still owns MediaCodec, Surface, capture and
@@ -54,6 +68,27 @@ lv.jolkins.pixelorchestrator.health.NativeHealth. JSON values and raw probe
 contents are never included in native error messages.
 
 ## Verification
+
+Run bash tests/run-supervisor-parity.sh for the previous Kotlin engine at
+ea2e6df and the current engine with identical test-only fixed clocks. Generated
+copies exist only under supervisor/build/rust-parity; production has no clock
+override. Comparisons exercise actual JNI and include exact serialized state,
+all service statuses, restart-count overflow, log retention, Unicode/missing
+values, network changes, convergence boundaries, active controller recovery,
+success/failure outcomes and the exact order of controller calls. The existing
+supervisor suite remains. PIXEL_SUPERVISOR_MEASURE=1 measures fresh-process and
+500 paired warm policy cycles through disposable state save/reload.
+
+After deployment, run only
+lv.jolkins.pixelorchestrator.app.health.SupervisorStateInstrumentedTest.
+It uses the installed JNI, actual engine and private disposable store, while
+its test Ticket controller performs no network, phone or service effect. It
+verifies a failed start, health recheck, stop/start recovery, recorded outcomes,
+heartbeat, active resume, manual health, stop and stopped-resume behavior. Live config bytes remain
+unchanged and removes its fixture. Restore the normal supervisor after the
+instrumentation runner exits, then verify normal and saved health, existing
+active service continuity separately. This fixture does not prove an actual
+network transition or recovery of a failed live service.
 
 Run cargo fmt --check and cargo clippy --locked -- -D warnings in this directory.
 Run bash tests/run-parity.sh from any directory for the original Kotlin checker

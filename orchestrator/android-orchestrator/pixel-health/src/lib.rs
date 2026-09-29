@@ -6,6 +6,7 @@ mod media_jni;
 mod parser;
 mod probe;
 mod store;
+mod supervisor;
 
 use serde_json::Value;
 
@@ -76,5 +77,9 @@ pub fn interpret_probe(
     stdout: &str,
     now_epoch: i64,
 ) -> Result<Value, String> {
-    decisions::interpret(&Config::parse(config_json)?, ok, stdout, now_epoch)
+    let mut snapshot = decisions::interpret(&Config::parse(config_json)?, ok, stdout, now_epoch)?;
+    // Supervisor state needs insertion order; health snapshots retain the
+    // sorted object order emitted before enabling serde_json preserve_order.
+    snapshot.sort_all_objects();
+    Ok(snapshot)
 }

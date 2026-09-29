@@ -88,6 +88,42 @@ fn store_text(env: &mut JNIEnv, value: &JString) -> Result<String, String> {
 }
 
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_lv_jolkins_pixelorchestrator_supervisor_NativeSupervisor_transition(
+    env: JNIEnv,
+    _class: JClass,
+    state: JString,
+    change: JString,
+    now: jlong,
+) -> jstring {
+    bridge(env, "java/lang/IllegalStateException", |env| {
+        crate::supervisor::transition(&text(env, &state)?, &text(env, &change)?, now)
+            .map(|value| Some(value.to_string()))
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_lv_jolkins_pixelorchestrator_supervisor_NativeSupervisor_network(
+    env: JNIEnv,
+    _class: JClass,
+    previous: JString,
+    state: JString,
+    snapshot: JString,
+    config: JString,
+    now: jlong,
+) -> jstring {
+    bridge(env, "java/lang/IllegalStateException", |env| {
+        crate::supervisor::network(
+            &text(env, &previous)?,
+            &text(env, &state)?,
+            &text(env, &snapshot)?,
+            &text(env, &config)?,
+            now,
+        )
+        .map(|value| Some(value.to_string()))
+    })
+}
+
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_lv_jolkins_pixelorchestrator_coreconfig_NativeStore_readUtf8OrNull(
     env: JNIEnv,
     _class: JClass,
