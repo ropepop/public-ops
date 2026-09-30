@@ -31,7 +31,8 @@ public final class TicketRootNativeLoadMain {
     if (NativeTicketMedia.validateCodecInput(new long[]{1,1,1,2,3},new long[0],0) != 0) throw new AssertionError("native input admission");
     if (NativeTicketMedia.nextEncoderGeneration(Long.MAX_VALUE,1L) != 1L) throw new AssertionError("native generation rollover");
     if (NativeTicketMedia.captureLooksVisible(new int[]{0xff000000,0xff000000})) throw new AssertionError("native blackout");
-    if (!NativeTicketMedia.captureLooksVisible(new int[]{0xff000000,0xffffffff})) throw new AssertionError("native visible capture");
+    // The existing visibility contract requires eight bright samples and a dark sample.
+    if (!NativeTicketMedia.captureLooksVisible(new int[]{0xff000000,0xffffffff,0xffffffff,0xffffffff,0xffffffff,0xffffffff,0xffffffff,0xffffffff,0xffffffff})) throw new AssertionError("native visible capture");
     StringBuilder hash = new StringBuilder();
     for (byte value : digest.digest()) hash.append(String.format("%02x", value & 255));
     System.out.println("NATIVE_APK_LOAD_OK sha256=" + hash);
