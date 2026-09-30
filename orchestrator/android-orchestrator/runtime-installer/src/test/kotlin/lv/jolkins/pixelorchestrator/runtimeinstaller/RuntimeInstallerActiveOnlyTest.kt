@@ -2,8 +2,13 @@ package lv.jolkins.pixelorchestrator.runtimeinstaller
 
 import java.io.ByteArrayInputStream
 import java.nio.file.Files
+import java.nio.file.Path
 import java.security.MessageDigest
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
 import lv.jolkins.pixelorchestrator.coreconfig.StackConfigV1
 import lv.jolkins.pixelorchestrator.rootexec.RootExecutor
 import lv.jolkins.pixelorchestrator.rootexec.RootResult
@@ -13,6 +18,28 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class RuntimeInstallerActiveOnlyTest {
+  @Test
+  fun cancellationDuringRootCopyDeletesTheExtractedLocalAsset() = runBlocking {
+    val extracted = CompletableDeferred<Path>()
+    val root = object : RootExecutor {
+      override suspend fun isRootAvailable() = true
+      override suspend fun run(command: String, timeout: kotlin.time.Duration): RootResult {
+        Regex("(?m)^cp '([^']+)' ").find(command)?.let { match ->
+          extracted.complete(Path.of(match.groupValues[1]))
+          awaitCancellation()
+        }
+        return RootResult(0, "", "", command, 0)
+      }
+      override suspend fun runScript(script: String, timeout: kotlin.time.Duration) = run(script, timeout)
+    }
+    val installer = RuntimeInstaller(root, ArtifactSyncer(Files.createTempDirectory("cancelled-asset")))
+    val operation = async { installer.syncBundledRuntimeAssets(ActiveAssetProvider(), component = "ticket_screen") }
+    val temporary = extracted.await()
+    assertTrue(Files.exists(temporary))
+    operation.cancelAndJoin()
+    assertFalse(Files.exists(temporary), "cancelled root effect must not strand extracted asset")
+  }
+
   @Test
   fun allAssetSyncInstallsOnlyActiveRuntimeFiles() = runBlocking {
     val root = RecordingRootExecutor()
@@ -60,9 +87,16 @@ class RuntimeInstallerActiveOnlyTest {
 
     assertTrue(result.success)
     assertTrue(commands.contains("/bin/pixel-ticket-lifecycle-lock.sh"))
+    assertTrue(commands.indexOf("/bin/pixel-runtime-cleanup'") >= 0)
+    assertTrue(commands.indexOf("/bin/pixel-runtime-cleanup'") < commands.indexOf("/bin/pixel-ticket-start.sh'"))
     assertTrue(commands.contains("/bin/pixel-ticket-root-keyboard"))
     assertTrue(commands.contains("chmod 0755"))
     assertFalse(commands.contains("/templates/ssh/"))
+    System.getenv("PIXEL_LIFECYCLE_INSTALLER_COMMAND_RECEIPT")?.let { receipt ->
+      val command = root.commands.single { it.contains("mv -f") && it.contains("/bin/pixel-runtime-cleanup'") }
+      Files.writeString(Path.of(receipt), command)
+    }
+    Unit
   }
 
   @Test

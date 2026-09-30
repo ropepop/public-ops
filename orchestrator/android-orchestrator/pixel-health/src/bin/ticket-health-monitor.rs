@@ -35,7 +35,7 @@ const RECOVERY_STAGES: &str =
     "idle demand_idle running healthy recovering blocked failed stopped none";
 const RECOVERY_RESULTS: &str = "none pending succeeded failed recovered skipped not_needed";
 const RECOVERY_FAILURES: &str = "timeout phone_not_ready capture_unavailable capture_blocked stream_start_failed ticket_not_ready vivi_attention_required foreground_mismatch unknown";
-const LIFECYCLE_COMMAND: &str = "ps -A -o PID,PPID,ELAPSED,STAT,NAME,ARGS | awk 'NR == 1 || ($5 == \"sh\" && $6 == \"sh\" && ($7 == \"/data/local/pixel-stack/bin/pixel-ticket-start.sh\" || $7 == \"/data/local/pixel-stack/bin/pixel-ticket-stop.sh\")) || ($5 == \"tr\" && $6 == \"tr\" && ($7 == \"\\\\000\" || $7 == \"\\\\0\" || $7 == \"\\\\x00\"))'";
+const LIFECYCLE_COMMAND: &str = "ps -A -o PID,PPID,ELAPSED,STAT,NAME,ARGS | awk 'NR == 1 || ($5 == \"sh\" && $6 == \"sh\" && ($7 == \"/data/local/pixel-stack/bin/pixel-ticket-start.sh\" || $7 == \"/data/local/pixel-stack/bin/pixel-ticket-stop.sh\")) || ($6 == \"/data/local/pixel-stack/bin/pixel-runtime-cleanup\" && ($7 == \"pixel-ticket-start.sh\" || $7 == \"pixel-ticket-stop.sh\")) || ($5 == \"tr\" && $6 == \"tr\" && ($7 == \"\\\\000\" || $7 == \"\\\\0\" || $7 == \"\\\\x00\"))'";
 static INTERRUPTED: AtomicBool = AtomicBool::new(false);
 unsafe extern "C" {
     fn kill(pid: i32, signal: i32) -> i32;
@@ -1411,15 +1411,18 @@ fn lifecycle(output: &str) -> Value {
         ) else {
             continue;
         };
-        if fields[4] == "sh"
+        let old_lifecycle = fields[4] == "sh"
             && fields.len() >= 7
             && fields[5] == "sh"
             && [
                 "/data/local/pixel-stack/bin/pixel-ticket-start.sh",
                 "/data/local/pixel-stack/bin/pixel-ticket-stop.sh",
             ]
-            .contains(&fields[6])
-        {
+            .contains(&fields[6]);
+        let native_lifecycle = fields.len() >= 7
+            && fields[5] == "/data/local/pixel-stack/bin/pixel-runtime-cleanup"
+            && ["pixel-ticket-start.sh", "pixel-ticket-stop.sh"].contains(&fields[6]);
+        if old_lifecycle || native_lifecycle {
             parents.insert(pid, age);
         } else if fields[4] == "tr"
             && fields.len() == 7

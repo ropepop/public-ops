@@ -30,12 +30,21 @@ extern "C" fn interrupt(sig: i32) {
 }
 
 // Platform tools perform effects only; this owner decides every target and transition.
-fn command(args: &[OsString], output: Option<fs::File>, cancellable: bool) -> (bool, Vec<u8>) {
+pub(super) fn command_code(
+    args: &[OsString],
+    output: Option<fs::File>,
+    cancellable: bool,
+    inherit_error: bool,
+) -> (i32, Vec<u8>) {
     if cancellable && INTERRUPTED.load(Ordering::Relaxed) != 0 {
-        return (false, Vec::new());
+        return (1, Vec::new());
     }
     let mut cmd = Command::new(&args[0]);
-    cmd.args(&args[1..]).stderr(Stdio::null());
+    cmd.args(&args[1..]).stderr(if inherit_error {
+        Stdio::inherit()
+    } else {
+        Stdio::null()
+    });
     let capture = output.is_none();
     cmd.stdout(output.map_or_else(Stdio::piped, Stdio::from));
     #[cfg(any(target_os = "linux", target_os = "android"))]
@@ -54,7 +63,7 @@ fn command(args: &[OsString], output: Option<fs::File>, cancellable: bool) -> (b
         });
     }
     let Ok(mut child) = cmd.spawn() else {
-        return (false, Vec::new());
+        return (127, Vec::new());
     };
     let reader = if capture {
         let mut stdout = child.stdout.take().unwrap();
@@ -77,16 +86,30 @@ fn command(args: &[OsString], output: Option<fs::File>, cancellable: bool) -> (b
             }
             unsafe { kill(child.id() as i32, 9) };
             let _ = child.wait();
-            break false;
+            break 1;
         }
         match child.try_wait() {
-            Ok(Some(status)) => break status.success(),
+            Ok(Some(status)) => break status.code().unwrap_or(1),
             Ok(None) => thread::sleep(Duration::from_millis(10)),
-            Err(_) => break false,
+            Err(_) => break 1,
         }
     };
     let bytes = reader.and_then(|r| r.join().ok()).unwrap_or_default();
     (success, bytes)
+}
+fn command(args: &[OsString], output: Option<fs::File>, cancellable: bool) -> (bool, Vec<u8>) {
+    let (code, bytes) = command_code(args, output, cancellable, false);
+    (code == 0, bytes)
+}
+pub(super) fn interrupted() -> i32 {
+    INTERRUPTED.load(Ordering::Relaxed)
+}
+pub(super) fn install_signal_handlers() {
+    for sig in [1, 2, 15] {
+        unsafe {
+            signal(sig, interrupt as *const () as usize);
+        }
+    }
 }
 fn args(values: &[&str]) -> Vec<OsString> {
     values.iter().map(|s| (*s).into()).collect()
@@ -1148,11 +1171,7 @@ impl Drop for Cleanup {
     }
 }
 pub fn main() -> i32 {
-    for sig in [1, 2, 15] {
-        unsafe {
-            signal(sig, interrupt as *const () as usize);
-        }
-    }
+    install_signal_handlers();
     let mut cleanup = match Cleanup::parse() {
         Ok(c) => c,
         Err(e) => {

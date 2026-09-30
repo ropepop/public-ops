@@ -52,6 +52,19 @@ Key roles:
 - `runtime_cleanup` is a scheduled/manual job component. It runs through the Android cleanup action, uses the runtime mutation lock, and reports health from cleanup reports.
 - `StackStore` persists app-private config and state.
 
+Ticket's rooted start/stop/health entrypoint paths are small exec adapters to
+the existing packaged `pixel-runtime-cleanup` standalone binary. Its native
+`ticket_lifecycle` owner chooses flags, config equality, waits, PID lock
+arbitration and secure-setting restore/readback. POSIX env sourcing and the
+existing Android/network tools perform effects. Original entrypoint basenames
+remain argv dispatch modes so an older lock reader can recognize the native
+owner during coordinated rollback. Full and Ticket-scoped asset sync installs
+the executable before its callers, and freshness checks cover both. Asset
+installation stages beside the destination and renames the completed file;
+it never truncates a running executable. Source and installed acceptance are
+recorded separately in the
+[active-owner inventory](../../ops/reports/2026-09-30-pixel-native-boundary-inventory.md).
+
 ## 3. Runtime Plane
 
 The rooted runtime root is `/data/local/pixel-stack`.

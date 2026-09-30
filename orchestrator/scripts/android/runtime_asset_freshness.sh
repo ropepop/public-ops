@@ -153,6 +153,9 @@ emit_specs() {
       append_entrypoint_specs "pixel-vpn-start.sh" "pixel-vpn-stop.sh" "pixel-vpn-health.sh" "pixel-management-health.sh"
       ;;
     ticket_screen)
+      printf 'pixel-runtime-cleanup|%s|%s\n' \
+        "${APP_ROOT}/app/build/generated/pixelRuntimeCleanupAsset/pixel-runtime-cleanup" \
+        "/data/local/pixel-stack/bin/pixel-runtime-cleanup"
       append_template_group_specs \
         "${APP_ROOT}/app/src/main/assets/runtime/templates/ticket" \
         "/data/local/pixel-stack/templates/ticket" \

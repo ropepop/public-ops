@@ -5,6 +5,7 @@ import java.nio.file.Path
 import java.nio.file.Paths
 import java.time.Instant
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlin.time.Duration
 import lv.jolkins.pixelorchestrator.coreconfig.StackConfigV1
@@ -402,6 +403,7 @@ class RuntimeInstaller(
         installOrchestratorEntrypoints(assets, orchestratorEntrypoints("pixel-runtime-cleanup.sh"))
       }
       "ticket_screen" -> {
+        installRuntimeCleanupNative(assets)
         installTemplateGroups(assets, listOf("ticket"))
         installOrchestratorEntrypoints(
           assets,
@@ -515,16 +517,24 @@ class RuntimeInstaller(
     val quotedTemp = ShellEscaper.singleQuote(tempFile.toAbsolutePath().toString())
     val quotedTarget = ShellEscaper.singleQuote(targetPath)
     val quotedParent = ShellEscaper.singleQuote(Paths.get(targetPath).parent.toString())
-    val command =
-      "mkdir -p $quotedParent && cp $quotedTemp $quotedTarget && chmod $mode $quotedTarget && " +
-        "(chcon u:object_r:shell_data_file:s0 $quotedTarget 2>/dev/null || true)"
-    val result = rootExecutor.run(command)
-    if (!result.ok) {
-      error("Failed to install asset $sourceAssetPath -> $targetPath: ${result.stderr}")
-    }
-
-    withContext(Dispatchers.IO) {
-      Files.deleteIfExists(tempFile)
+    val command = """
+      set -eu
+      mkdir -p $quotedParent
+      stage=${'$'}(mktemp $quotedTarget.asset.XXXXXX)
+      trap 'rm -f "${'$'}stage"' EXIT
+      trap 'exit 143' HUP INT TERM
+      cp $quotedTemp "${'$'}stage"
+      chmod $mode "${'$'}stage"
+      chcon u:object_r:shell_data_file:s0 "${'$'}stage" 2>/dev/null || true
+      mv -f "${'$'}stage" $quotedTarget
+    """.trimIndent()
+    try {
+      val result = rootExecutor.run(command)
+      if (!result.ok) {
+        error("Failed to install asset $sourceAssetPath -> $targetPath: ${result.stderr}")
+      }
+    } finally {
+      withContext(NonCancellable + Dispatchers.IO) { Files.deleteIfExists(tempFile) }
     }
   }
 
