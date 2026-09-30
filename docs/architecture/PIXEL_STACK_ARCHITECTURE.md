@@ -4,14 +4,18 @@ This is the canonical architecture map for the Pixel/orchestrator stack. Keep op
 
 ## 1. System Purpose And Boundaries
 
-The stack turns a rooted Pixel into a managed runtime host for local services, public endpoints, remote management, and workload automation. The Android orchestrator owns installation, lifecycle, health, and runtime asset sync. Workloads own their app logic and release artifacts.
+The rooted Pixel runs Ticket and its required device-side support, with ADB and
+SSH access. The Android orchestrator manages that runtime, its health and
+housekeeping. Existing Tailscale connectivity provides private access to the
+device. Application servers, bots and other server workloads run on the VPS
+from the canonical `ops` repository.
 
 In scope:
 
 - Android app control plane under `orchestrator/android-orchestrator`.
 - Rooted runtime under `/data/local/pixel-stack`.
 - Component registry, module manifests, and redeploy ownership.
-- Workload runtimes under `workloads/`.
+- Ticket's device runtime under `workloads/ticket-screen/`.
 - Evidence and health outputs under `ops/` and `standards/schemas/`.
 
 Out of scope:
@@ -19,6 +23,9 @@ Out of scope:
 - Independent legacy autostart mechanisms after cutover.
 - Runtime mutations that bypass module ownership metadata.
 - Treating reports as canonical architecture.
+- Installing or restarting historical phone bots, DNS/DDNS, notification,
+  subscription or task-runner services. Retained source and configuration
+  fields are compatibility/reference material, not active deployment scope.
 
 ## 2. Control Plane
 
@@ -100,7 +107,7 @@ flowchart LR
 
 Primary paths:
 
-- `/data/local/pixel-stack/bin`: component entrypoints such as `pixel-train-start.sh` and `pixel-ticket-start.sh`. Retired DNS entrypoints may remain only as inert migration residue until measured cleanup removes them.
+- `/data/local/pixel-stack/bin`: Ticket and access entrypoints such as `pixel-ticket-start.sh` and `pixel-ssh-start.sh`. Historical entrypoints may remain as inert residue; their presence does not authorize starting them.
 - `/data/local/pixel-stack/templates`: rendered service loops, launchers, and helper templates.
 - `/data/local/pixel-stack/conf`: config, env files, secrets, runtime manifests, and staged component releases.
 - `/data/local/pixel-stack/run`: runtime state, pids, and action-result files.
@@ -112,24 +119,23 @@ App-private persisted state stays in the Android app files directory under `stac
 
 ## 4. Component Ownership
 
-The module registry and module manifests are the source of truth for ownership. Each managed component declares its runtime type, health key, start/stop/health command, and redeploy mode.
+The active registry is `orchestrator/modules/registry/modules.yaml`, with the
+generated Android asset `runtime/component-registry.json`. It declares these
+five components. `management` is a health result and `runtime_cleanup` is a
+housekeeping job; neither is another application server.
 
 | Component | Owner path | Runtime type | Redeploy mode | Notes |
 | --- | --- | --- | --- | --- |
-| `dns` | none (retired) | none | none | Remains visible as disabled historical state; normal bootstrap and the active component registry do not install or start it. |
 | `ssh` | `orchestrator/android-orchestrator` | rooted service | `artifact_release` | Owns Dropbear bundle and port 2222 management path. |
-| `vpn` | `orchestrator/android-orchestrator` | rooted service | `artifact_release` | Owns Tailscale runtime and management connectivity. |
-| `ddns` | `orchestrator/android-orchestrator` | job | `job` | Runs sync entrypoint and records last-sync state. |
-| `remote` | none (retired with DNS) | none | none | No longer aliases DNS release ownership. |
+| `vpn` | `orchestrator/android-orchestrator` | rooted service | `artifact_release` | Existing Tailscale connectivity for ADB/SSH and Ticket access; distinct from VPS Tiny-VLESS. |
 | `management` | `orchestrator/android-orchestrator` | synthetic health | `derived` from `vpn` | Represents management reachability. |
 | `runtime_cleanup` | `orchestrator/android-orchestrator` | job | `job` | Weekly Monday 03:00 cleanup owns 30-day artifacts and releases. A frequent lane runs immediately and hourly for root history, 24-hour action receipts, and bounded allowlisted logs. |
-| `train_bot` | `workloads/train-bot` | rooted service | `artifact_release` | Uses immutable releases under `/apps/train-bot/releases`. |
-| `satiksme_bot` | `workloads/satiksme-bot` | rooted service | `artifact_release` | Uses immutable releases under `/apps/satiksme-bot/releases`. |
-| `site_notifier` | `workloads/site-notifications` | rooted service | `artifact_release` | Uses immutable releases under `/apps/site-notifications/releases`. |
-| `subscription_bot` | `workloads/subscription-bot` | rooted service | `artifact_release` | Uses immutable releases under `/apps/subscription-bot/releases`. |
 | `ticket_screen` | `workloads/ticket-screen` | rooted service | `job` | Private Pixel-side Ticket health, session, and video interfaces; durable auto-start is controlled by the Android ticket service toggle. |
 
-Derived components must not be redeployed as if they were independent owners. New app-style services must own a dedicated runtime root and should use immutable releases with a `current` pointer.
+Derived components must not be redeployed as independent owners. Historical
+DNS, DDNS, remote, Train, Satiksme, notifier and subscription fields can remain
+visible as disabled saved state. They are absent from the active registry and
+must not be revived or migrated on the phone.
 
 Management access remains minimal: Android init owns `adbd` on 5555, and the
 existing SSH/VPN owners provide Dropbear on 2222 and Tailscale. The one-shot
@@ -224,6 +230,13 @@ These boundaries are architectural constraints:
 - When touch brightness is enabled, it is the sole owner of physical panel brightness, physical-touch timing, and power-button wake rebound. Ticket brightness guards and other screen guards must park instead of writing the panel.
 
 ## Architecture Update Notes
+
+- 2026-09-30: The user reaffirmed the phone boundary: Ticket and its required
+  support, plus ADB/SSH access; other application services belong on the VPS.
+  The unpublished network/Supervisor candidate was withdrawn and its source
+  restored to the accepted baseline. No new APK or runtime assets were
+  installed. Existing Tailscale access and the accepted Ticket release remain
+  unchanged. See `ops/reports/2026-09-30-phone-scope-correction.md`.
 
 - 2026-09-29: Active supervisor persisted-state reductions and network observations now use the same Rust library, with explicit time and insertion-order-preserving JSON. Rust owns service timestamps/counts, bounded operation history, module-health merging, network/convergence/direct-public transition records and observed management status. Kotlin retains DTOs, controller calls at their existing positions, fresh pre-restart health checks, stop/start order, coroutine scheduling, backoff/recovery policy and the single existing store write per loop. Disabled services are excluded; their existing policies remain unchanged. No command batch, new loop, state store, native handle or production clock override was added. Verification and pending device acceptance are recorded in `ops/reports/2026-09-29-pixel-supervisor-rust-migration.md`.
 

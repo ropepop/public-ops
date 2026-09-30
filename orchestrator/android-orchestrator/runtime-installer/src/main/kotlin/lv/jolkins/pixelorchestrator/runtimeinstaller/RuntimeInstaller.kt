@@ -24,6 +24,7 @@ class RuntimeInstaller(
     manifest: ArtifactManifest,
     rootfsArtifactId: String?
   ): BootstrapResult {
+    ensureRequiredArtifactsPresent(manifest, rootfsArtifactId)
     trace("bootstrap:start")
     val preflight = preflight()
     trace("bootstrap:preflight rootGranted=${preflight.rootGranted}")
@@ -49,9 +50,6 @@ class RuntimeInstaller(
         installedArtifacts = emptyList()
       )
     }
-    trace("bootstrap:ensureRequiredArtifactsPresent")
-    ensureRequiredArtifactsPresent(manifest, rootfsArtifactId)
-
     val installed = mutableListOf<String>()
     manifest.artifacts.forEach { entry ->
       try {

@@ -16,6 +16,7 @@ import org.junit.Test
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlin.test.assertEquals
 
 class RuntimeInstallerActiveOnlyTest {
   @Test
@@ -154,10 +155,9 @@ class RuntimeInstallerActiveOnlyTest {
         )
       )
     )
-    val installer = RuntimeInstaller(
-      RecordingRootExecutor(),
-      ArtifactSyncer(Files.createTempDirectory("active-bootstrap-sync"))
-    )
+    val root = RecordingRootExecutor()
+    val cache = Files.createTempDirectory("active-bootstrap-sync")
+    val installer = RuntimeInstaller(root, ArtifactSyncer(cache))
 
     val error = assertFailsWith<IllegalStateException> {
       installer.bootstrap(
@@ -168,6 +168,124 @@ class RuntimeInstallerActiveOnlyTest {
     }
 
     assertTrue(error.message.orEmpty().contains("Missing required artifact in manifest: tailscale-bundle"))
+    assertEquals(0, root.rootChecks)
+    assertTrue(root.commands.isEmpty())
+    Files.list(cache).use { assertEquals(0L, it.count()) }
+  }
+
+  @Test
+  fun bootstrapRejectsRetiredArtifactsAndRootfsSelectorsBeforeEffects() = runBlocking {
+    val owned = Files.createTempDirectory("phone-bootstrap-admission")
+    try {
+      val active = accessArtifacts(owned)
+      val retired = listOf("adguardhome-rootfs", "dns-runtime-assets", "train-bot-bundle",
+        "satiksme-bot-bundle", "site-notifier-bundle", "subscription-bot-bundle", "unknown-artifact")
+      for ((index, id) in retired.withIndex()) {
+        val root = RecordingRootExecutor()
+        val cache = owned.resolve("retired-$index")
+        val assets = ActiveAssetProvider()
+        val installer = RuntimeInstaller(root, ArtifactSyncer(cache))
+        val error = assertFailsWith<IllegalStateException> {
+          installer.bootstrap(StackConfigV1(), assets,
+            ArtifactManifest(manifestVersion = "owned", artifacts = active + active[0].copy(id = id)))
+        }
+        assertTrue(error.message.orEmpty().contains("only Dropbear/Tailscale"), error.message)
+        assertEquals(0, root.rootChecks, id)
+        assertTrue(root.commands.isEmpty(), id)
+        assertEquals(0, assets.opened, id)
+        Files.list(cache).use { assertEquals(0L, it.count(), id) }
+      }
+      for (selector in listOf("adguardhome-rootfs", "dropbear-bundle", "tailscale-bundle")) {
+        val root = RecordingRootExecutor()
+        val cache = owned.resolve("selector-$selector")
+        val assets = ActiveAssetProvider()
+        val installer = RuntimeInstaller(root, ArtifactSyncer(cache))
+        val error = assertFailsWith<IllegalStateException> {
+          installer.bootstrap(StackConfigV1(), assets,
+            ArtifactManifest(manifestVersion = "owned", artifacts = active), selector)
+        }
+        assertTrue(error.message.orEmpty().contains("rootfs installation is retired"), error.message)
+        assertEquals(0, root.rootChecks, selector)
+        assertTrue(root.commands.isEmpty(), selector)
+        assertEquals(0, assets.opened, selector)
+        Files.list(cache).use { assertEquals(0L, it.count(), selector) }
+      }
+    } finally {
+      Files.walk(owned).use { paths -> paths.sorted(Comparator.reverseOrder()).forEach { Files.deleteIfExists(it) } }
+    }
+  }
+
+  @Test
+  fun componentAdmissionRejectsRetiredAndMismatchedOwnersBeforeEffects() = runBlocking {
+    val owned = Files.createTempDirectory("phone-component-admission")
+    try {
+      val active = accessArtifacts(owned)
+      val cases = listOf(
+        Triple("dns", "dns", "adguardhome-rootfs"),
+        Triple("ddns", "ddns", "dropbear-bundle"),
+        Triple("remote", "remote", "dns-runtime-assets"),
+        Triple("train_bot", "train_bot", "train-bot-bundle"),
+        Triple("satiksme_bot", "satiksme_bot", "satiksme-bot-bundle"),
+        Triple("site_notifier", "site_notifier", "site-notifier-bundle"),
+        Triple("subscription_bot", "subscription_bot", "subscription-bot-bundle"),
+        Triple("ssh", "vpn", "dropbear-bundle"),
+        Triple("ssh", "ssh", "tailscale-bundle"),
+        Triple("vpn", "vpn", "dropbear-bundle"),
+        Triple("ssh", "ssh", "train-bot-bundle"),
+        Triple("vpn", "vpn", "adguardhome-rootfs")
+      )
+      for ((index, case) in cases.withIndex()) {
+        val root = RecordingRootExecutor()
+        val cache = owned.resolve("deny-$index")
+        val result = RuntimeInstaller(root, ArtifactSyncer(cache)).installComponentRelease(
+          StackConfigV1(), case.first,
+          ComponentReleaseManifest(componentId = case.second, releaseId = "owned", signatureSchema = "none",
+            artifacts = listOf(active[0].copy(id = case.third)))
+        )
+        assertFalse(result.success, case.toString())
+        assertTrue(result.message.contains("Phone component") || result.message.contains("Component release manifest targets"), result.message)
+        assertEquals(0, root.rootChecks)
+        assertTrue(root.commands.isEmpty(), case.toString())
+        Files.list(cache).use { assertEquals(0L, it.count(), case.toString()) }
+      }
+    } finally {
+      Files.walk(owned).use { paths -> paths.sorted(Comparator.reverseOrder()).forEach { Files.deleteIfExists(it) } }
+    }
+  }
+
+  @Test
+  fun bootstrapAndComponentAdmissionRetainAccessInstallation() = runBlocking {
+    val owned = Files.createTempDirectory("phone-access-installation")
+    try {
+      val active = accessArtifacts(owned)
+      val root = RecordingRootExecutor()
+      val result = RuntimeInstaller(root, ArtifactSyncer(owned.resolve("bootstrap"))).bootstrap(
+        StackConfigV1(), ActiveAssetProvider(), ArtifactManifest(manifestVersion = "owned", artifacts = active)
+      )
+      assertTrue(result.success, result.message)
+      assertEquals(listOf("dropbear-bundle", "tailscale-bundle"), result.installedArtifacts)
+      assertTrue(root.rootChecks > 0)
+      assertTrue(root.commands.any { it.contains("tar -xf") && it.contains("/pixel-stack/ssh") })
+      assertTrue(root.commands.any { it.contains("tar -xf") && it.contains("/pixel-stack/vpn") })
+      for ((component, entry) in listOf("ssh" to active[0], "vpn" to active[1])) {
+        val componentRoot = RecordingRootExecutor()
+        val componentResult = RuntimeInstaller(componentRoot, ArtifactSyncer(owned.resolve(component))).installComponentRelease(
+          StackConfigV1(), component,
+          ComponentReleaseManifest(componentId = component, releaseId = "owned", signatureSchema = "none", artifacts = listOf(entry))
+        )
+        assertTrue(componentResult.success, componentResult.message)
+        assertTrue(componentRoot.commands.any { it.contains("tar -xf") })
+      }
+    } finally {
+      Files.walk(owned).use { paths -> paths.sorted(Comparator.reverseOrder()).forEach { Files.deleteIfExists(it) } }
+    }
+  }
+
+  private fun accessArtifacts(directory: Path): List<ArtifactEntry> = listOf("dropbear-bundle", "tailscale-bundle").map { id ->
+    val bytes = "owned $id".toByteArray()
+    val source = directory.resolve("$id.tar")
+    Files.write(source, bytes)
+    ArtifactEntry(id, source.toString(), sha256(bytes), source.fileName.toString(), bytes.size.toLong())
   }
 
   private fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256")
@@ -175,6 +293,7 @@ class RuntimeInstallerActiveOnlyTest {
     .joinToString("") { "%02x".format(it) }
 
   private class ActiveAssetProvider : AssetProvider {
+    var opened = 0
     private val files = buildMap {
       put("ticket-root-keyboard", byteArrayOf(0x7f, 'E'.code.toByte(), 'L'.code.toByte(), 'F'.code.toByte()))
       put("pixel-runtime-cleanup",byteArrayOf(0x7f, 'E'.code.toByte(), 'L'.code.toByte(), 'F'.code.toByte()))
@@ -197,7 +316,10 @@ class RuntimeInstallerActiveOnlyTest {
       ).forEach { put(it, "#!/system/bin/sh\n".toByteArray()) }
     }
 
-    override fun open(path: String) = ByteArrayInputStream(files[path] ?: error("Missing fake asset: $path"))
+    override fun open(path: String): ByteArrayInputStream {
+      opened++
+      return ByteArrayInputStream(files[path] ?: error("Missing fake asset: $path"))
+    }
 
     override fun list(path: String): List<String> = files.keys
       .filter { it.startsWith("$path/") }
@@ -207,8 +329,12 @@ class RuntimeInstallerActiveOnlyTest {
 
   private class RecordingRootExecutor : RootExecutor {
     val commands = mutableListOf<String>()
+    var rootChecks = 0
 
-    override suspend fun isRootAvailable(): Boolean = true
+    override suspend fun isRootAvailable(): Boolean {
+      rootChecks++
+      return true
+    }
 
     override suspend fun run(command: String, timeout: kotlin.time.Duration): RootResult {
       commands += command
