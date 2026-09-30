@@ -7,6 +7,7 @@ mod parser;
 mod probe;
 mod store;
 mod supervisor;
+mod telemetry;
 mod ticket_checkpoint;
 mod ticket_command;
 mod ticket_command_state;

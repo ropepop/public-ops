@@ -268,3 +268,10 @@ with `tests/run-command-state-parity.sh` and `tests/run-monitoring-parity.sh`.
 `TicketNativePolicyInstrumentedTest` checks installed Android JNI with synthetic
 state and no network, capture or input. The dated service report records actual
 browser/device acceptance separately.
+
+Telemetry metadata policy shares this library: validation, eviction/expiry,
+in-flight exclusion, due priority and retry arithmetic. Payload DTOs, the current
+lock, clock/entropy and transport await stay Kotlin-owned and RAM-only. Run
+`tests/run-telemetry-parity.sh` for full former-owner queue effects; installed
+`OrchestratorTelemetryNativeInstrumentedTest` uses synthetic RAM events and sends
+nothing to a network.

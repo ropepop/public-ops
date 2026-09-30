@@ -101,6 +101,19 @@ pub extern "system" fn Java_lv_jolkins_pixelorchestrator_app_ticket_NativeTicket
 }
 
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_lv_jolkins_pixelorchestrator_app_telemetry_NativeTelemetry_decide(
+    env: JNIEnv,
+    _class: JClass,
+    operation: JString,
+    payload: JString,
+) -> jstring {
+    bridge(env, "java/lang/IllegalArgumentException", |env| {
+        crate::telemetry::decide(&text(env, &operation)?, &text(env, &payload)?)
+            .map(|value| Some(value.to_string()))
+    })
+}
+
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_lv_jolkins_pixelorchestrator_app_ticket_NativeTicketMonitoring_decide(
     env: JNIEnv,
     _class: JClass,

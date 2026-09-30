@@ -224,3 +224,11 @@ Future agents should append short notes here only when a change affects the whol
 - 2026-07-13: DNS and its old public-remote alias are retired on this Pixel. Normal bootstrap excludes DNS archives. When no DNS process exists, cleanup also removes the two known top-level AdGuard runtime/service-loop logs instead of retaining them as managed logs. Deployment artifacts use a verified content-addressed store with active-plus-one-rollback manifest protection; hourly root-history and bounded-log guards prevent the measured residue from returning.
 - 2026-07-20: The ChatGPT phone worker, its Spacetime queue client, package query, clipboard bridge, local HTTP tombstone, and runtime-env generation were retired from new orchestrator builds. Ticket direct Spacetime handling and the protected Rīgas Satiksme automation paths remain unchanged; removing any already-deployed phone files is a separate deployment operation.
 - 2026-07-13: The staged cleanup moved all six live non-DNS packages into the shared hash store, then removed only reverified action receipts, retired DNS/Pi-hole history, duplicate archives, app staging, excess root-command history, and oversized managed logs. Filesystem usage fell by 6.15 GB while root, SSH, VPN, management, Ticket, and active package references remained available. See [Pixel Orchestrator Polish And Cleanup](../../ops/reports/2026-07-13-pixel-orchestrator-polish-and-cleanup.md).
+
+- 2026-09-30: The existing native library also owns the RAM telemetry queue's
+  validation, eviction/admission, expiry, in-flight exclusion, due-event ordering,
+  retry arithmetic and saturating additions. Kotlin keeps the single lock, safe
+  payload/recent DTO storage, randomness, clocks, cancellation and HTTP effects.
+  Selection/marking remains atomic under that lock, with delivery outside it.
+  No queue persistence, additional sender or logging authority was introduced.
+  See `ops/reports/2026-09-30-pixel-telemetry-rust-migration.md` for exact acceptance.
