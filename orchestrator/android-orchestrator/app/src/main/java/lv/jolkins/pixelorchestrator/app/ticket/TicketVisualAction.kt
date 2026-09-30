@@ -1,5 +1,6 @@
 package lv.jolkins.pixelorchestrator.app.ticket
 
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
@@ -464,6 +465,7 @@ internal fun parseTicketVisualActionRequest(payload: JsonObject): TicketVisualAc
 private fun JsonObject.string(key: String): String =
   this[key]?.jsonPrimitive?.contentOrNull.orEmpty()
 
+@Serializable
 internal data class TicketVisualProbeBounds(
   val left: Int,
   val top: Int,
@@ -476,6 +478,7 @@ internal data class TicketVisualProbeBounds(
   val centerY: Int get() = (top + bottom) / 2
 }
 
+@Serializable
 internal data class TicketVisualCardAnchor(
   val anchor: String,
   val bounds: TicketVisualProbeBounds,
@@ -529,6 +532,7 @@ internal enum class TicketViviBottomTab(val wireName: String) {
   }
 }
 
+@Serializable
 internal data class TicketVisualActionObservation(
   val probeId: Long,
   val state: TicketVisualPhoneState,

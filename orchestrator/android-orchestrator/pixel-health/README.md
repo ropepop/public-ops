@@ -275,3 +275,6 @@ lock, clock/entropy and transport await stay Kotlin-owned and RAM-only. Run
 `tests/run-telemetry-parity.sh` for full former-owner queue effects; installed
 `OrchestratorTelemetryNativeInstrumentedTest` uses synthetic RAM events and sends
 nothing to a network.
+
+Capture and phone-control previous-owner checks:
+`tests/run-capture-parity.sh` and `tests/run-phone-control-parity.sh`.

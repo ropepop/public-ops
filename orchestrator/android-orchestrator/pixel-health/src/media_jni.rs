@@ -2,7 +2,7 @@ use crate::media::{self, Assembler};
 use ::jni::{
     JNIEnv,
     objects::{JByteArray, JClass, JLongArray, JValue},
-    sys::{jboolean, jbyteArray, jint, jlong, jobject},
+    sys::{jboolean, jbyteArray, jint, jlong, jlongArray, jobject},
 };
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
@@ -39,6 +39,33 @@ fn metadata<const N: usize>(env: &mut JNIEnv, array: &JLongArray) -> Result<[i64
 fn bytes(env: &mut JNIEnv, array: &JByteArray) -> Result<Vec<u8>, String> {
     env.convert_byte_array(array)
         .map_err(|_| "invalid frame bytes".into())
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_lv_jolkins_pixelorchestrator_app_ticket_NativeTicketMedia_captureCadence(
+    env: JNIEnv,
+    _class: JClass,
+    operation: jint,
+    state: JLongArray,
+    now: jlong,
+    valid_until: jlong,
+    proof: jboolean,
+) -> jlongArray {
+    boundary(env, "java/lang/IllegalStateException", |env| {
+        let state = crate::ticket_capture::cadence(
+            operation,
+            metadata(env, &state)?,
+            now,
+            valid_until,
+            proof != 0,
+        )?;
+        let output = env
+            .new_long_array(state.len() as i32)
+            .map_err(|_| "unable to allocate capture state")?;
+        env.set_long_array_region(&output, 0, &state)
+            .map_err(|_| "unable to encode capture state")?;
+        Ok(output.into_raw())
+    })
 }
 
 fn java_bytes(env: &mut JNIEnv, bytes: &[u8]) -> Result<jbyteArray, String> {

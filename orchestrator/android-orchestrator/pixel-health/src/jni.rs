@@ -101,6 +101,19 @@ pub extern "system" fn Java_lv_jolkins_pixelorchestrator_app_ticket_NativeTicket
 }
 
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_lv_jolkins_pixelorchestrator_app_ticket_NativeTicketCapture_decide(
+    env: JNIEnv,
+    _class: JClass,
+    operation: JString,
+    payload: JString,
+) -> jstring {
+    bridge(env, "java/lang/IllegalStateException", |env| {
+        crate::ticket_capture::decide(&text(env, &operation)?, &text(env, &payload)?)
+            .map(|value| Some(value.to_string()))
+    })
+}
+
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_lv_jolkins_pixelorchestrator_app_telemetry_NativeTelemetry_decide(
     env: JNIEnv,
     _class: JClass,
@@ -254,5 +267,18 @@ pub extern "system" fn Java_lv_jolkins_pixelorchestrator_coreconfig_NativeStore_
         } else {
             token
         }))
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_lv_jolkins_pixelorchestrator_app_ticket_NativeTicketControl_decide(
+    env: JNIEnv,
+    _class: JClass,
+    operation: JString,
+    payload: JString,
+) -> jstring {
+    bridge(env, "java/lang/IllegalStateException", |env| {
+        crate::ticket_control::decide(&text(env, &operation)?, &text(env, &payload)?)
+            .map(|v| Some(v.to_string()))
     })
 }

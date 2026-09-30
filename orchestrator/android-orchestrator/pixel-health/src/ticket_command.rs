@@ -40,7 +40,7 @@ const DESIRED_FIELDS: [&str; 13] = [
 // nonfinite numbers and unknown tokens). Tag values before serde validates JSON
 // structure/escapes, preserving that spelling and whether the primitive was
 // quoted. All original strings receive S:, so inputs cannot forge the L: tag.
-fn parse(text: &str) -> Result<Value, ()> {
+pub(crate) fn parse(text: &str) -> Result<Value, ()> {
     let bytes = text.as_bytes();
     let mut adapted = String::with_capacity(text.len());
     let mut index = 0;
@@ -152,6 +152,10 @@ fn boolean(value: &Value) -> Option<bool> {
 // JsonPrimitive.intOrNull uses the JSON integer lexer: exponent notation is
 // accepted, decimal points are rejected, and quoted primitives use the same path.
 fn integer(value: &Value) -> Option<i32> {
+    integer_long(value)?.try_into().ok()
+}
+
+pub(crate) fn integer_long(value: &Value) -> Option<i64> {
     let text = content(value)?;
     let text = text.trim_start_matches([' ', '\t', '\n', '\r']);
     let quoted = text.starts_with('"');
@@ -201,7 +205,7 @@ fn integer(value: &Value) -> Option<i32> {
     } else {
         magnitude.try_into().ok()?
     };
-    number.try_into().ok()
+    Some(number)
 }
 
 // ISO_INSTANT permits midnight 24:00 and expanded years. Reuse chrono's date,

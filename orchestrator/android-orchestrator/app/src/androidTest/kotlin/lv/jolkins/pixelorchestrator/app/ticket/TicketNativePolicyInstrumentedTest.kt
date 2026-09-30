@@ -31,4 +31,32 @@ class TicketNativePolicyInstrumentedTest {
     assertNull(ticketCommandAcknowledgement("ticket_action_v3",TicketSpacetimeCommandResult(true,"done","streaming",ticketActionV3=TicketVisualActionSnapshot())))
     assertEquals(TicketCommandAcknowledgement("failed","pixel_direct_failed"),ticketCommandAcknowledgement("start",TicketSpacetimeCommandResult(false,"","idle")))
   }
+  @Test fun captureDemandAndFreshControlEvidenceRemainNativeAndFenced() {
+    val cadence = TicketCaptureCadenceScheduler(1000L)
+    cadence.parkOrdinaryCapture()
+    assertEquals(-1L, cadence.waitMillis(1000L,false))
+    assertTrue(cadence.enableDemandGateAndLatchOrdinaryCapture(3500L,1000L))
+    cadence.beginCapture(1000L,false)
+    assertEquals(-1L,cadence.waitMillis(1001L,false))
+    assertEquals(999L,cadence.waitMillis(1001L,true))
+    val session = TicketCaptureDemandSession()
+    val request = TicketCaptureDemandRequest(7L,1L,2500L)
+    var delivered = 0
+    assertEquals(TicketCaptureDemandAdmissionResult.ACCEPTED,session.admit(request,7L,1000L,1000L){assertEquals(3500L,it);delivered++;true})
+    assertEquals(TicketCaptureDemandAdmissionResult.NON_MONOTONIC_GENERATION,session.admit(request,7L,1000L,1000L){delivered++;true})
+    assertEquals(1,delivered)
+    assertEquals(TicketProofStreamCleanupDecision.DROP,ticketProofStreamCleanupDecision(1L,2L,true,0,false,false,false,false))
+    val control = TicketPhoneControlState("pc-synthetic")
+    val fence = TicketRegistrationEvidenceFence(1L,7L,3L,17,0L,0L)
+    for (capture in listOf(1000L,2000L)) {
+      control.observe(TicketVisualActionObservation(0,TicketVisualPhoneState.UNACTIVATED_DETAIL,"synthetic-private",
+        TicketVisualProbeBounds(20,168,180,196),atMillis=capture+20,captureStartUs=capture*1000,captureGeneration=7),false,fence)
+    }
+    val revision = control.updates.value.contextRevision
+    assertNotNull(control.registrationEvidence(revision,fence,2000L))
+    assertNull(control.registrationEvidence(revision,fence,4000L))
+    control.invalidate("physical_touch",true)
+    assertNull(control.exactContext(revision,2001L))
+  }
+
 }

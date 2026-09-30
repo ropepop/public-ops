@@ -854,3 +854,10 @@ Future agents should add short notes here when changing ticket stream flow, capt
   There is no extra worker, timer, persistence, fallback or phone attempt.
   Monitoring observations continue to grant no input authority. See
   `ops/reports/2026-09-30-pixel-command-monitoring-rust-migration.md` for proof.
+
+- 2026-09-30: Capture cadence, strict relay demand admission, proof-session
+  cleanup, phone-control context/evidence freshness and publication readiness
+  are decisions in the existing native library. Android retains one synchronized
+  state adapter and the original helper/socket/capture/input/publication effects.
+  No rejected demand advances generation and no observation grants new physical
+  attempt authority. See the capture/control migration report for comparisons.

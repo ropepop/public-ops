@@ -12,6 +12,7 @@ final class NativeTicketMedia {
 
   static native TicketVisualActionClassifier.Result classifyAction(int[] pixels, boolean resolveList, long today);
   static native String selectedNavigation(int[] pixels);
+  static native long[] captureCadence(int operation, long[] state, long now, long validUntil, boolean proof);
   static native long[] recognizeDates(int[] pixels, int width, int height);
 
   static native String controlClassify(int[] pixels);
