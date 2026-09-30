@@ -262,15 +262,22 @@ class SuRootExecutor internal constructor(
         }
         children_of() {
           parent="${'$'}1"
-          child_pids="${'$'}(ps -P "${'$'}parent" -o PID=)" || return 1
-          for pid in ${'$'}child_pids; do
+          process_rows="${'$'}(ps -A -o PID=,PPID=)" || return 1
+          while read -r pid listed_parent extra; do
+            [ -n "${'$'}pid${'$'}listed_parent${'$'}extra" ] || continue
+            case "${'$'}pid" in ''|*[!0-9]*) return 1 ;; esac
+            case "${'$'}listed_parent" in ''|*[!0-9]*) return 1 ;; esac
+            [ -z "${'$'}extra" ] || return 1
+            [ "${'$'}listed_parent" = "${'$'}parent" ] || continue
             IFS= read -r line 2>/dev/null < "/proc/${'$'}pid/stat" || continue
             rest="${'$'}{line##*) }"
             set -- ${'$'}rest
             [ "${'$'}{2:-}" = "${'$'}parent" ] || continue
             shift 19
             printf '%s:%s\n' "${'$'}pid" "${'$'}1"
-          done
+          done <<ROOT_EXEC_CHILDREN
+        ${'$'}process_rows
+        ROOT_EXEC_CHILDREN
         }
         kill_tree() {
           local pid="${'$'}1"

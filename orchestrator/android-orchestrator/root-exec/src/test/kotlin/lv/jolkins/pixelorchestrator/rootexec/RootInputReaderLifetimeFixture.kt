@@ -46,6 +46,7 @@ object RootInputReaderLifetimeFixture {
       return
     }
     check(mode == "all")
+    treeEnumeration()
     normalAndEof()
     forcedClientExit()
     deniedAdmission()
@@ -111,7 +112,7 @@ object RootInputReaderLifetimeFixture {
       shift 19
       [ "${'$'}1" = '${identity.second}' ] || exit 3
     """.trimIndent())
-    check(result.exitCode == 0 || result.exitCode == 3) { "root liveness probe failed: ${result.exitCode}" }
+    check(result.exitCode == 0 || result.exitCode == 3) { "root liveness probe failed: ${describe(result)}" }
     return result.exitCode == 0
   }
 
@@ -125,11 +126,49 @@ object RootInputReaderLifetimeFixture {
 
   private fun cleanup(identities: List<Pair<Long, Long>>) {
     for ((pid, ticks) in identities) {
-      check(run(SuRootExecutor.processTreeStopScript(pid, ticks)).ok) { "fixture cleanup unproved" }
+      val result = run(SuRootExecutor.processTreeStopScript(pid, ticks))
+      check(result.ok) { "fixture cleanup unproved for $pid:$ticks: ${describe(result)}" }
     }
   }
 
   private fun run(command: String): RootResult = runBlocking { root.run(command, 5.seconds) }
+
+  private fun describe(result: RootResult): String =
+    "exit=${result.exitCode}; durationMs=${result.durationMs}; stdout=${result.stdout.take(8192)}; stderr=${result.stderr.take(8192)}"
+
+  private fun treeEnumeration() {
+    for (mode in listOf("frozen", "current", "missing")) {
+      val receipt = File(receipts, "tree-$mode")
+      val legacy = legacyProcess(receipt)
+      val client = legacy.javaClass.getDeclaredField("process").apply { isAccessible = true }.get(legacy) as Process
+      val owner = identities(receipt).first()
+      try {
+        val current = SuRootExecutor.processTreeStopScript(owner.first, owner.second)
+        val script = when (mode) {
+          "frozen" -> {
+            val type = Class.forName("legacy.inputreader.FrozenRootTree")
+            val method = type.methods.single { it.name.startsWith("processTreeStopScript") }
+            method.invoke(type.getField("INSTANCE").get(null), owner.first, owner.second) as String
+          }
+          "missing" -> {
+            val missing = File(receipts, "missing-process-enumerator")
+            check(!missing.exists())
+            current.replace("ps -A -o PID=,PPID=", "${ShellEscaper.singleQuote(missing.path)} -A -o PID=,PPID=")
+          }
+          else -> current
+        }
+        val result = run(script)
+        check(result.exitCode == if (mode == "current") 0 else 1) {
+          "unexpected $mode enumeration result: ${describe(result)}"
+        }
+        quiet(listOf(owner))
+        check(client.waitFor(3, TimeUnit.SECONDS)) { "owned legacy client did not exit" }
+        println("PASS actual $mode enumeration for ${owner.first}:${owner.second}: ${describe(result)}")
+      } finally {
+        cleanup(listOf(owner))
+      }
+    }
+  }
 
   private fun normalAndEof() {
     for (eof in listOf(false, true)) {
@@ -233,6 +272,7 @@ object RootInputReaderLifetimeFixture {
     val holder = File(directory, "holder").apply { mkdirs() }
     val process = ProcessBuilder("app_process", "/system/bin", javaClass.name, if (frozen) "hold-before" else "hold", holder.path, receipts.path).start()
     var owners = emptyList<Pair<Long, Long>>()
+    var primary: Throwable? = null
     try {
       val until = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
       val ready = File(holder, "owner")
@@ -249,12 +289,20 @@ object RootInputReaderLifetimeFixture {
       process.destroyForcibly()
       check(process.waitFor(3, TimeUnit.SECONDS))
       quiet(owners)
+    } catch (error: Throwable) {
+      primary = error
+      throw error
     } finally {
-      process.destroyForcibly()
-      if (owners.isEmpty() && File(receipts, "child").exists()) {
-        owners = identities(File(receipts, "child")).let { if (frozen) it.take(1) else it }
+      try {
+        process.destroyForcibly()
+        if (owners.isEmpty() && File(receipts, "child").exists()) {
+          owners = identities(File(receipts, "child")).let { if (frozen) it.take(1) else it }
+        }
+        cleanup(owners)
+      } catch (cleanup: Throwable) {
+        if (primary == null) throw cleanup
+        primary.addSuppressed(cleanup)
       }
-      cleanup(owners)
     }
     println("PASS actual fixture-owner death")
   }
@@ -269,11 +317,10 @@ object RootInputReaderLifetimeFixture {
     println("PASS completed stdout/stderr/exit")
   }
 
-  private fun legacyProcess(): Any {
+  private fun legacyProcess(receipt: File = File(receipts, "child")): Any {
     // The build recipe extracts this unchanged factory/wrapper from the frozen checkout.
     val factory = Class.forName("legacy.inputreader.DefaultRootTouchProcessFactory")
     val instance = factory.getField("INSTANCE").get(null)
-    val receipt = File(receipts, "child")
     val process = factory.getMethod("start", String::class.java).invoke(instance, command(receipt, readParent = false))
     val type = process.javaClass
     val client = type.getDeclaredField("process").apply { isAccessible = true }.get(process) as Process
