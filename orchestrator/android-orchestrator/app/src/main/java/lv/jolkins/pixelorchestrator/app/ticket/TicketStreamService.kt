@@ -2193,7 +2193,9 @@ class TicketStreamService : Service() {
     }
     val recorded = recordTicketVisualActionOutcome(request, terminal.copy(proofObservation = terminalObservation))
     if (recorded.ok && recoveredControlCodeSurface && recoveredControlCodeCleanupCommitted) {
-      publishControlCodeReadyAfterPanelFinalization(lastControlCodeRequestId.orEmpty())
+      val codeRequestId = lastControlCodeRequestId.orEmpty()
+      publishControlCodeReadyAfterPanelFinalization(codeRequestId, publishReady = false)
+      sendControlCodeCleanup(codeRequestId, true, "return_to_raw_complete", 0L)
     }
     return recorded
   }
@@ -6029,15 +6031,17 @@ class TicketStreamService : Service() {
     return true
   }
 
-  private fun publishControlCodeReadyAfterPanelFinalization(requestId: String) {
+  private fun publishControlCodeReadyAfterPanelFinalization(requestId: String, publishReady: Boolean) {
     if (streamActive) {
       updateTicketSessionState(TICKET_SESSION_LIVE, "control_exit_popup_closed")
       startForegroundGuard()
     }
-    enqueueTicketCodePublication(TicketCodePublication(
-      requestId, TicketCodePublicationKind.READY,
-      cleanupRevision = phoneControlState.updates.value.contextRevision
-    ))
+    if (publishReady) {
+      enqueueTicketCodePublication(TicketCodePublication(
+        requestId, TicketCodePublicationKind.READY,
+        cleanupRevision = phoneControlState.updates.value.contextRevision
+      ))
+    }
   }
 
   private suspend fun releaseControlCodeAutomationForRequest() {
@@ -6424,7 +6428,9 @@ class TicketStreamService : Service() {
             val publishCleanup = deferredCleanupOk != null ||
               (!safe && (!keyboardClampReleased || afterDispatch))
             if (publishCleanup) {
-              if (failure == null) publishControlCodeReadyAfterPanelFinalization(cleanRequestId)
+              if (failure == null) publishControlCodeReadyAfterPanelFinalization(
+                cleanRequestId, publishReady = generatedResultDelivered && browserCaptureFailure == null
+              )
               sendControlCodeCleanup(
                 cleanRequestId, failure == null, failure ?: deferredCleanupReason, startedAtMillis
               )
@@ -6621,6 +6627,21 @@ class TicketStreamService : Service() {
       )
       val current = probeId?.let {
         waitForFreshControlCodeVisualProbe(started, it, CONTROL_CODE_SUBMIT_VISUAL_PROBE_WAIT_MILLIS)
+      }
+      current?.takeIf { it.submitValueDiagnostic.isNotBlank() }?.let { probe ->
+        val state = when (probe.result) {
+          TicketControlCodeVisualClassifier.CONTROL_POPUP_STATIC_READY -> "static_ready"
+          TicketControlCodeVisualClassifier.CONTROL_POPUP_VALUE_READY -> "value_ready"
+          TicketControlCodeVisualClassifier.CONTROL_POPUP_KEYBOARD_READY -> "keyboard_ready"
+          else -> "unknown"
+        }
+        val bounds = listOf("input" to probe.inputBounds, "submit" to probe.submitBounds)
+          .mapNotNull { (name, target) -> target?.let {
+            "${name}_left=${it.left} ${name}_top=${it.top} ${name}_right=${it.right} ${name}_bottom=${it.bottom}"
+          } }.joinToString(" ")
+        recordTicketEvent("control_code_submit_probe_$state",
+          "after_typing=$afterTyping ${probe.submitValueDiagnostic} $bounds " +
+            "frame_age_ms=${(SystemClock.elapsedRealtime() - probe.captureStartUs / 1_000L).coerceAtLeast(0L)}")
       }
       if (afterTyping && (probeId == null ||
           current?.result == TicketControlCodeVisualClassifier.CONTROL_POPUP_KEYBOARD_READY)) return null

@@ -48,6 +48,10 @@ public final class TicketControlCodeVisualClassifier {
     return NativeTicketMedia.controlClassifySubmitLayout(pixels).intern();
   }
 
+  public static String submitValueDiagnostic(int[] pixels) {
+    return NativeTicketMedia.controlSubmitValueDiagnostic(pixels);
+  }
+
   public static String generatedResultCloseBounds(int[] pixels) {
     return NativeTicketMedia.controlGeneratedResultCloseBounds(pixels);
   }

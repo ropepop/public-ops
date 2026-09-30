@@ -103,6 +103,17 @@ public class ControlParityTest {
     }
     return p;
   }
+  @Test public void submitDiagnosticReportsOnlyBoundedNativeIntensityScalars() {
+    assertEquals("value_pixels=0 value_columns=0 value_span=0 value_max_row=0",
+      TicketControlCodeVisualClassifier.submitValueDiagnostic(submit(false,false,0,0)));
+    assertEquals("value_pixels=8 value_columns=2 value_span=25 value_max_row=2",
+      TicketControlCodeVisualClassifier.submitValueDiagnostic(submit(false,false,8,25)));
+    int[] full=submit(false,false,0,0);paint(full,96,28,64,68,72,0xff202020);
+    assertEquals("value_pixels=320 value_columns=40 value_span=39 value_max_row=40",
+      TicketControlCodeVisualClassifier.submitValueDiagnostic(full));
+    assertEquals("",TicketControlCodeVisualClassifier.submitValueDiagnostic(null));
+    assertEquals("",TicketControlCodeVisualClassifier.submitValueDiagnostic(new int[96*144-1]));
+  }
   @Test public void popupValueCaretKeyboardAndDetectedBoundsMatch() throws Exception {
     sameFixtureSalt();for(boolean dark:new boolean[]{false,true})for(boolean keyboard:new boolean[]{false,true})for(int pixels:new int[]{0,1,2,3,4,8})for(int span:new int[]{0,1,2,3,19,20,21,25}) {
       int[] p=submit(dark,keyboard,pixels,span);high(p);high(transformed(p,-10,false));high(transformed(p,10,false));
