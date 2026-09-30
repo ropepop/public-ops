@@ -114,6 +114,37 @@ public class ControlParityTest {
     assertEquals("",TicketControlCodeVisualClassifier.submitValueDiagnostic(null));
     assertEquals("",TicketControlCodeVisualClassifier.submitValueDiagnostic(new int[96*144-1]));
   }
+  @Test public void wideEnteredValueRejectsMeasuredPlaceholderAndUnsafeLayouts() {
+    int[] empty=submit(false,false,0,0),placeholder=empty.clone(),entered=empty.clone();
+    // Synthetic shapes reproduce only the live scalar measurements, never captured pixels:
+    // placeholder 18 pixels / 10 columns / span 25 / widest row 9;
+    // entered value 18 pixels / 15 columns / span 24 / widest row 8.
+    paint(placeholder,96,32,65,41,66,0xff202020);
+    paint(placeholder,96,32,66,39,67,0xff202020);
+    placeholder[66*96+57]=0xff202020;placeholder[67*96+32]=0xff202020;
+    paint(entered,96,32,65,40,66,0xff202020);
+    paint(entered,96,40,66,46,67,0xff202020);entered[66*96+56]=0xff202020;
+    paint(entered,96,32,67,35,68,0xff202020);
+    assertEquals(TicketControlCodeVisualClassifier.CONTROL_POPUP_STATIC_READY,
+      TicketControlCodeVisualClassifier.classifySubmitLayout(placeholder));
+    assertEquals(TicketControlCodeVisualClassifier.CONTROL_POPUP_VALUE_READY,
+      TicketControlCodeVisualClassifier.classifySubmitLayout(entered));
+    assertEquals("28,63,68,71",TicketControlCodeVisualClassifier.submitInputBounds(entered));
+    assertEquals("62,73,84,82",TicketControlCodeVisualClassifier.submitButtonBounds(entered));
+    int[] column=empty.clone(),line=empty.clone(),noSubmit=entered.clone();
+    paint(column,96,32,64,33,72,0xff202020);
+    paint(line,96,28,65,68,66,0xff202020);
+    paint(noSubmit,96,62,73,84,82,0xffeeeeee);
+    for(int[] p:new int[][]{empty,submit(false,false,4,0),column,line,submit(false,true,0,0),
+      noSubmit,null,new int[96*144-1],new int[96*144+1]}) {
+      assertNotEquals(TicketControlCodeVisualClassifier.CONTROL_POPUP_VALUE_READY,
+        TicketControlCodeVisualClassifier.classifySubmitLayout(p));
+    }
+    for(int[] p:new int[][]{submit(false,true,0,0),noSubmit,null,new int[96*144-1]}) {
+      assertEquals("",TicketControlCodeVisualClassifier.submitInputBounds(p));
+      assertEquals("",TicketControlCodeVisualClassifier.submitButtonBounds(p));
+    }
+  }
   @Test public void popupValueCaretKeyboardAndDetectedBoundsMatch() throws Exception {
     sameFixtureSalt();for(boolean dark:new boolean[]{false,true})for(boolean keyboard:new boolean[]{false,true})for(int pixels:new int[]{0,1,2,3,4,8})for(int span:new int[]{0,1,2,3,19,20,21,25}) {
       int[] p=submit(dark,keyboard,pixels,span);high(p);high(transformed(p,-10,false));high(transformed(p,10,false));

@@ -669,7 +669,7 @@ fn static_value(p: &[i32]) -> bool {
     let v = intensity(p, [28, 64, 68, 72], 90, true);
     v.pixels >= 2
         && v.columns >= 2
-        && v.span <= 20
+        && (v.span <= 20 || v.columns > v.maximum_row + 1)
         && (v.span >= 2 || (v.span >= 1 && v.maximum_row >= 2))
 }
 pub(crate) fn submit_value_diagnostic(p: &[i32]) -> String {
