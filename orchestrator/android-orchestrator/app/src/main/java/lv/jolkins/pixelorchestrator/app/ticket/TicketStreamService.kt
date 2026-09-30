@@ -6628,21 +6628,6 @@ class TicketStreamService : Service() {
       val current = probeId?.let {
         waitForFreshControlCodeVisualProbe(started, it, CONTROL_CODE_SUBMIT_VISUAL_PROBE_WAIT_MILLIS)
       }
-      current?.takeIf { it.submitValueDiagnostic.isNotBlank() }?.let { probe ->
-        val state = when (probe.result) {
-          TicketControlCodeVisualClassifier.CONTROL_POPUP_STATIC_READY -> "static_ready"
-          TicketControlCodeVisualClassifier.CONTROL_POPUP_VALUE_READY -> "value_ready"
-          TicketControlCodeVisualClassifier.CONTROL_POPUP_KEYBOARD_READY -> "keyboard_ready"
-          else -> "unknown"
-        }
-        val bounds = listOf("input" to probe.inputBounds, "submit" to probe.submitBounds)
-          .mapNotNull { (name, target) -> target?.let {
-            "${name}_left=${it.left} ${name}_top=${it.top} ${name}_right=${it.right} ${name}_bottom=${it.bottom}"
-          } }.joinToString(" ")
-        recordTicketEvent("control_code_submit_probe_$state",
-          "after_typing=$afterTyping ${probe.submitValueDiagnostic} $bounds " +
-            "frame_age_ms=${(SystemClock.elapsedRealtime() - probe.captureStartUs / 1_000L).coerceAtLeast(0L)}")
-      }
       if (afterTyping && (probeId == null ||
           current?.result == TicketControlCodeVisualClassifier.CONTROL_POPUP_KEYBOARD_READY)) return null
       // One pair proves the state and exact targets for either the bounded retype

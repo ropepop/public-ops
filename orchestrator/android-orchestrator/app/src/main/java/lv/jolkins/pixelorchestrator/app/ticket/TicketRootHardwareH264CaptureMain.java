@@ -978,7 +978,7 @@ public final class TicketRootHardwareH264CaptureMain {
           TicketControlCodeVisualClassifier.submitButtonBounds(pixels),
           "",
           "",
-          TicketControlCodeVisualClassifier.submitValueDiagnostic(pixels)
+          ""
         );
       }
       if (ticketActionProbe) {

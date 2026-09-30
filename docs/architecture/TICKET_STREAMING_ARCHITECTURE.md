@@ -234,9 +234,6 @@ its accepted browser acknowledgement publishes captured-result readiness. Failed
 requests and later surface recovery publish ordinary cleanup, preserving the
 server's existing failure reason or outstanding result-capture requirement. This
 prevents an unauthorized readiness message from blocking cleanup in the outbox.
-The existing finite submit probes report four intensity measurements and target
-bounds through the shared private operational log. They retain no pixels or code
-text and do not create another capture or observation owner.
 
 V2 retains the actual encoder startup primer and its capture/activation boundary.
 It removes the separate startup-phase and primer-counter diagnostic protocol.

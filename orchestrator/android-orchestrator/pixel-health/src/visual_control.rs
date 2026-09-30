@@ -672,16 +672,6 @@ fn static_value(p: &[i32]) -> bool {
         && (v.span <= 20 || v.columns > v.maximum_row + 1)
         && (v.span >= 2 || (v.span >= 1 && v.maximum_row >= 2))
 }
-pub(crate) fn submit_value_diagnostic(p: &[i32]) -> String {
-    if !valid(p, SW, SH) {
-        return String::new();
-    }
-    let v = intensity(p, [28, 64, 68, 72], 90, true);
-    format!(
-        "value_pixels={} value_columns={} value_span={} value_max_row={}",
-        v.pixels, v.columns, v.span, v.maximum_row
-    )
-}
 pub(crate) fn classify_submit_layout(p: &[i32]) -> &'static str {
     if !valid(p, SW, SH) {
         return UNKNOWN;

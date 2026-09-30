@@ -227,11 +227,6 @@ control_string!(
     96 * 144
 );
 control_string!(
-    Java_lv_jolkins_pixelorchestrator_app_ticket_NativeTicketMedia_controlSubmitValueDiagnostic,
-    submit_value_diagnostic,
-    96 * 144
-);
-control_string!(
     Java_lv_jolkins_pixelorchestrator_app_ticket_NativeTicketMedia_controlSubmitInputBounds,
     submit_input_bounds,
     96 * 144

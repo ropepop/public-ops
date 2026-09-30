@@ -103,17 +103,6 @@ public class ControlParityTest {
     }
     return p;
   }
-  @Test public void submitDiagnosticReportsOnlyBoundedNativeIntensityScalars() {
-    assertEquals("value_pixels=0 value_columns=0 value_span=0 value_max_row=0",
-      TicketControlCodeVisualClassifier.submitValueDiagnostic(submit(false,false,0,0)));
-    assertEquals("value_pixels=8 value_columns=2 value_span=25 value_max_row=2",
-      TicketControlCodeVisualClassifier.submitValueDiagnostic(submit(false,false,8,25)));
-    int[] full=submit(false,false,0,0);paint(full,96,28,64,68,72,0xff202020);
-    assertEquals("value_pixels=320 value_columns=40 value_span=39 value_max_row=40",
-      TicketControlCodeVisualClassifier.submitValueDiagnostic(full));
-    assertEquals("",TicketControlCodeVisualClassifier.submitValueDiagnostic(null));
-    assertEquals("",TicketControlCodeVisualClassifier.submitValueDiagnostic(new int[96*144-1]));
-  }
   @Test public void wideEnteredValueRejectsMeasuredPlaceholderAndUnsafeLayouts() {
     int[] empty=submit(false,false,0,0),placeholder=empty.clone(),entered=empty.clone();
     // Synthetic shapes reproduce only the live scalar measurements, never captured pixels:

@@ -10,9 +10,6 @@ internal object TicketTracePrivacy {
     "bytes",
     "clients",
     "count",
-    "value_pixels", "value_columns", "value_span", "value_max_row",
-    "input_left", "input_top", "input_right", "input_bottom",
-    "submit_left", "submit_top", "submit_right", "submit_bottom",
     "database_to_finished_ms",
     "database_to_first_tap_ms",
     "database_to_popup_ready_ms",
@@ -56,7 +53,6 @@ internal object TicketTracePrivacy {
   )
   private val booleanFields = setOf(
     "active",
-    "after_typing",
     "available",
     "cleaned",
     "complete",

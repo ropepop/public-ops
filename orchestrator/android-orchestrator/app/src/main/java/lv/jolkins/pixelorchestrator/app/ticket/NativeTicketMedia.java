@@ -27,7 +27,6 @@ final class NativeTicketMedia {
   static native String controlGeneratedResultCloseBoundsHighResolution(int[] pixels);
   static native String controlRegistrationSliderBounds(int[] pixels);
   static native String controlClassifySubmitLayout(int[] pixels);
-  static native String controlSubmitValueDiagnostic(int[] pixels);
   static native String controlSubmitInputBounds(int[] pixels);
   static native String controlSubmitButtonBounds(int[] pixels);
   static native byte[] controlCodeSignaturePixels(int[] pixels);
