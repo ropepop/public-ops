@@ -100,6 +100,27 @@ class RuntimeInstallerActiveOnlyTest {
   }
 
   @Test
+  fun everyManagementLauncherSyncPublishesNativeOwnerBeforeTheLauncher() = runBlocking {
+    val cache = Files.createTempDirectory("management-native-assets")
+    try {
+      for (component in listOf("ssh", "vpn", "management")) {
+        val root = RecordingRootExecutor()
+        val installer = RuntimeInstaller(root, ArtifactSyncer(cache.resolve(component)))
+        val result = installer.syncBundledRuntimeAssets(ActiveAssetProvider(), component = component)
+        assertTrue(result.success, result.message)
+        val commands = root.commands.joinToString("\n")
+        val native = commands.indexOf("/bin/pixel-runtime-cleanup'")
+        val launcher = commands.indexOf("/bin/pixel-management-health.sh'")
+        assertTrue(native >= 0, "missing native owner for $component")
+        assertTrue(launcher > native, "launcher published before its owner for $component")
+        assertFalse(commands.contains("/bin/pixel-ticket-start.sh"))
+      }
+    } finally {
+      Files.walk(cache).use { paths -> paths.sorted(Comparator.reverseOrder()).forEach { Files.deleteIfExists(it) } }
+    }
+  }
+
+  @Test
   fun retiredComponentSyncIsRejected() = runBlocking {
     val installer = RuntimeInstaller(
       RecordingRootExecutor(),

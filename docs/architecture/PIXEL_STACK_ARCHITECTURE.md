@@ -45,7 +45,7 @@ Key roles:
 
 - `SupervisorService` receives deploy, boot, start, stop, restart, health, and cleanup actions.
 - The phone UI is one lifecycle-aware Material 3 Compose scroll. It presents state through `DashboardUiState` and typed `DashboardAction` values, while operations that can outlive the Activity run in `SupervisorService` and report back through bounded action results.
-- `OrchestratorFacade` enforces component ownership, config writes, redeploy policy, and runtime mutation order.
+- `OrchestratorFacade` applies component ownership, config writes and runtime mutation order; the existing native library owns redeploy route and acceptance decisions.
 - `RuntimeInstaller` syncs bundled runtime assets and installs component releases.
 - `SupervisorEngine` starts, stops, restarts, and health-checks runtime components.
 - `RuntimeHealthChecker` synthesizes component health from runtime probes.
@@ -64,6 +64,24 @@ installation stages beside the destination and renames the completed file;
 it never truncates a running executable. Source and installed acceptance are
 recorded separately in the
 [active-owner inventory](../../ops/reports/2026-09-30-pixel-native-boundary-inventory.md).
+
+`pixel-management-health.sh` is also an exec adapter to that same standalone
+binary. Its `management_health` owner reads platform facts, resolves network
+and listener identity, compares authentication state and emits the established
+ordered report and readiness result. POSIX SSH/VPN/DDNS config sourcing,
+Android observation commands and upstream network tools remain effect adapters.
+Full, SSH, VPN and management asset sync publishes the native owner before
+this caller. Local probes remain local; explicit deep probes retain their
+bounded public-IP/banner checks. Report translation remains in the existing
+native general-health owner, with unchanged authentication acceptance policy.
+
+Redeploy configuration bounds, route metadata, module-health precedence,
+disabled readiness, watched-neighbor ordering, stability windows, timeout and
+rollback/result classifications belong to `redeploy_policy` in the same JNI
+library. Kotlin keeps typed ingress/results and the original coroutine clock,
+probe, delay, logging, installation, stop/start and rollback effect sequence.
+Legacy quiescence probe command builders remain Android root-command adapters;
+native metadata selects them. No extra poller, state store or binary is used.
 
 ## 3. Runtime Plane
 

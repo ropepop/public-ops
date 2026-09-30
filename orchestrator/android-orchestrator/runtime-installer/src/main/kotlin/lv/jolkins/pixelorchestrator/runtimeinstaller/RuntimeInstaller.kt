@@ -388,14 +388,17 @@ class RuntimeInstaller(
         installTicketRootKeyboard(assets)
       }
       "ssh" -> {
+        installRuntimeCleanupNative(assets)
         installTemplateGroups(assets, listOf("ssh"))
         installOrchestratorEntrypoints(assets, orchestratorEntrypoints("pixel-ssh-start.sh", "pixel-ssh-stop.sh", "pixel-management-health.sh"))
       }
       "vpn" -> {
+        installRuntimeCleanupNative(assets)
         installTemplateGroups(assets, listOf("vpn"))
         installOrchestratorEntrypoints(assets, orchestratorEntrypoints("pixel-vpn-start.sh", "pixel-vpn-stop.sh", "pixel-vpn-health.sh", "pixel-management-health.sh"))
       }
       "management" -> {
+        installRuntimeCleanupNative(assets)
         installOrchestratorEntrypoints(assets, orchestratorEntrypoints("pixel-management-health.sh"))
       }
       "runtime_cleanup" -> {

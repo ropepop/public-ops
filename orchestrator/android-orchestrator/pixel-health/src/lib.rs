@@ -9,6 +9,7 @@ mod media;
 mod media_jni;
 mod parser;
 mod probe;
+mod redeploy_policy;
 mod store;
 mod supervisor;
 mod telemetry;

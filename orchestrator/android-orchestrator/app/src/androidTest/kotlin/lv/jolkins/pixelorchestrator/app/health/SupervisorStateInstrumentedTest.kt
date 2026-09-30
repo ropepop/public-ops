@@ -8,6 +8,7 @@ import java.io.File
 import java.time.DayOfWeek
 import java.time.ZonedDateTime
 import lv.jolkins.pixelorchestrator.app.WeeklyCleanupSchedulePolicy
+import lv.jolkins.pixelorchestrator.app.NativeRedeployPolicy
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -21,6 +22,38 @@ import org.junit.runner.RunWith
 /** Installed JNI and persistence; all service effects target an isolated fixture. */
 @RunWith(AndroidJUnit4::class)
 class SupervisorStateInstrumentedTest {
+  @Test fun nativeRedeployPolicyPreservesInstalledStabilityAndRegressionFences() {
+    val config = StackConfigV1(redeploy = RedeployConfig(20, 1, 1))
+    val policy = NativeRedeployPolicy.policy(config)
+    assertEquals(20_000L, policy.healthWaitMillis)
+    val pre = HealthSnapshot(sshHealthy = true, moduleHealth = mapOf("ticket_screen" to ModuleHealthState(true)))
+    val targets = setOf("ticket_screen")
+    val supported = linkedSetOf("ssh", "ticket_screen")
+    val gates = listOf("ticket_screen")
+    var state = NativeRedeployPolicy.begin(0, policy, pre, targets, supported)
+    var decision = NativeRedeployPolicy.step(0, policy, state, pre, gates, emptySet())
+    assertFalse(decision.terminal)
+    state = decision.state
+    val regression = pre.copy(sshHealthy = false)
+    decision = NativeRedeployPolicy.step(500, policy, state, regression, gates, emptySet())
+    assertFalse(decision.terminal)
+    decision = NativeRedeployPolicy.step(1_500, policy, decision.state, regression, gates, emptySet())
+    assertTrue(decision.terminal)
+    assertFalse(decision.success)
+    assertEquals(listOf("ssh"), decision.regressedNeighbors)
+    assertTrue(decision.stabilityWindowSatisfied)
+    decision = NativeRedeployPolicy.step(1_000, policy, state, pre, gates, emptySet())
+    assertTrue(decision.success)
+    val disabled = pre.copy(moduleHealth = mapOf("ticket_screen" to ModuleHealthState(false, "disabled")))
+    assertTrue(NativeRedeployPolicy.ready(disabled, "ticket_screen", targets))
+    assertFalse(NativeRedeployPolicy.ready(disabled, "ticket_screen", emptySet()))
+    assertEquals("neighbor_regression_rolled_back", NativeRedeployPolicy.rollbackCode(true, listOf("ssh"), true))
+    assertEquals("ticket_screen", NativeRedeployPolicy.spec("ticket_screen").runtimeActionComponent)
+    InstrumentationRegistry.getInstrumentation().sendStatus(0, Bundle().apply {
+      putString("redeploy_native_fixture", "PASS installed_JNI=true transient_regression=true exact_grace=true disabled_gate=true rollback_code=true no_live_mutation=true")
+    })
+  }
+
   @Test fun nativeBackoffAndCalendarUseInstalledLibraryWithoutChangingLiveServices() {
     var now = 1_000L
     val policy = BackoffPolicy(5, 20, 60, 3) { now }
