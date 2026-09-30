@@ -278,3 +278,5 @@ nothing to a network.
 
 Capture and phone-control previous-owner checks:
 `tests/run-capture-parity.sh` and `tests/run-phone-control-parity.sh`.
+
+Visual action decision comparison: `tests/run-visual-policy-parity.sh`.

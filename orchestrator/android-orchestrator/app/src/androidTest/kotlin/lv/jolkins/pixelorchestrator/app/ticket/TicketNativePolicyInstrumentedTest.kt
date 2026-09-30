@@ -59,4 +59,20 @@ class TicketNativePolicyInstrumentedTest {
     assertNull(control.exactContext(revision,2001L))
   }
 
+  @Test fun nativeVisualActionAdmissionAndRetainedOutcomeNeverGrantAnotherAttempt() {
+    val request = TicketVisualActionRequest("synthetic",TicketVisualActionTarget.OPEN_LATEST_UNACTIVATED,"test","","","","","","")
+    val journal = TicketVisualActionJournalState(actionId="synthetic",target="open_latest_unactivated",phase="terminal",
+      terminalStatus="succeeded",terminalView="latest_unactivated",terminalReason="done",terminalOk=true,semanticProof=true)
+    val retained = retainedTicketVisualTerminalSnapshot(journal,request,0L,0L)!!
+    assertTrue(retained.terminal);assertTrue(retained.ok)
+    assertEquals("complete",retained.phase)
+    assertFalse(retainedTicketVisualTerminalSnapshot(journal.copy(terminalView="unknown"),request,1L,1L)!!.ok)
+    val observation = TicketVisualActionObservation(1L,TicketVisualPhoneState.UNACTIVATED_DETAIL,"synthetic",atMillis=1000L,captureStartUs=1000000L)
+    val consensus = TicketVisualObservationConsensus()
+    assertNull(consensus.offer(observation))
+    assertNull(consensus.offer(observation))
+    assertEquals(observation.copy(probeId=2L),consensus.offer(observation.copy(probeId=2L)))
+    assertFalse(ticketVisualObservationIsFreshForDispatch(observation,4001L,3000L))
+  }
+
 }

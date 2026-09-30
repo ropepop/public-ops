@@ -861,3 +861,9 @@ Future agents should add short notes here when changing ticket stream flow, capt
   state adapter and the original helper/socket/capture/input/publication effects.
   No rejected demand advances generation and no observation grants new physical
   attempt authority. See the capture/control migration report for comparisons.
+
+- 2026-09-30: Visual-action admission, journal reconciliation/outcome projection,
+  consensus, selection and fresh registration identity gates reside in Rust.
+  The original executor remains the only capture/journal/navigation/input effect
+  owner. Four Java UTF-16 slices retain exact wire formatting. See the visual
+  action policy migration report for the frozen previous-owner proof.
