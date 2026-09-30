@@ -1,0 +1,23 @@
+{
+  "name": "tuvuma-server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "cargo run --locked",
+    "check": "tsc --noEmit",
+    "test:integration": "tsx test/integration.ts",
+    "test:auth": "tsx test/auth-integration.ts"
+  },
+  "dependencies": {
+    "sharp": "^0.35.4"
+  },
+  "devDependencies": {
+    "@types/node": "^24.3.1",
+    "@types/ws": "^8.18.1",
+    "jose": "^6.1.0",
+    "spacetimedb": "2.6.1",
+    "tsx": "^4.20.5",
+    "ws": "^8.18.3",
+    "typescript": "^5.9.2"
+  }
+}

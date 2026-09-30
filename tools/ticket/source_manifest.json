@@ -5,9 +5,9 @@
   "scope_policy": {
     "included": [
       "Ticket Remote production runtime, browser source, build source, and static source assets",
-      "Ticket Remote SpacetimeDB module and Rust sidecar hand-written source",
+      "Ticket Remote Rust HTTP runtime, SpacetimeDB module and Rust sidecar hand-written source",
       "dedicated kitty-gration Ticket bridge and container source",
-      "Pixel Ticket Android runtime, native keyboard helper, and runtime shell assets",
+      "Pixel Ticket Android runtime, dedicated Rust media/visual/checkpoint/command source, native keyboard helper, and runtime shell assets",
       "dedicated Pixel Ticket browser, setup, deployment, and health-monitor source"
     ],
     "excluded": [
@@ -45,6 +45,15 @@
           "label": "go-runtime",
           "prefix": "workloads/ticket-remote/",
           "extensions": [".go"]
+        },
+        {
+          "label": "rust-runtime",
+          "prefix": "workloads/ticket-remote/rust/src/",
+          "extensions": [".rs", ".html"]
+        },
+        {
+          "label": "rust-build-source",
+          "files": ["workloads/ticket-remote/rust/build.rs"]
         },
         {
           "label": "spacetime-module",
@@ -119,7 +128,21 @@
         {
           "label": "native-keyboard-helper",
           "files": [
-            "orchestrator/android-orchestrator/app/src/main/cpp/ticket_root_keyboard.c"
+            "orchestrator/android-orchestrator/app/src/main/cpp/ticket_root_keyboard.c",
+            "orchestrator/android-orchestrator/ticket-root-keyboard/src/main.rs"
+          ]
+        },
+        {
+          "label": "native-ticket-runtime",
+          "files": [
+            "orchestrator/android-orchestrator/pixel-health/src/media.rs",
+            "orchestrator/android-orchestrator/pixel-health/src/media_jni.rs",
+            "orchestrator/android-orchestrator/pixel-health/src/visual_action.rs",
+            "orchestrator/android-orchestrator/pixel-health/src/visual_control.rs",
+            "orchestrator/android-orchestrator/pixel-health/src/visual_date.rs",
+            "orchestrator/android-orchestrator/pixel-health/src/visual_jni.rs",
+            "orchestrator/android-orchestrator/pixel-health/src/ticket_checkpoint.rs",
+            "orchestrator/android-orchestrator/pixel-health/src/ticket_command.rs"
           ]
         },
         {
@@ -150,6 +173,12 @@
           "prefix": "tools/observability/",
           "name_contains": "ticket",
           "extensions": [".py"]
+        },
+        {
+          "label": "native-ticket-health-monitor",
+          "files": [
+            "orchestrator/android-orchestrator/pixel-health/src/bin/ticket-health-monitor.rs"
+          ]
         },
         {
           "label": "ticket-setup-deployment",

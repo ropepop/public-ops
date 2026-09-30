@@ -1,5 +1,15 @@
 # syntax=docker/dockerfile:1.7
 
+FROM --platform=$TARGETPLATFORM rust:1.94-bookworm AS native-build
+WORKDIR /src/tools/arbuzas/rust
+COPY tools/arbuzas/rust/Cargo.toml tools/arbuzas/rust/Cargo.lock ./
+COPY tools/arbuzas/rust/src ./src
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+  --mount=type=cache,target=/usr/local/cargo/git \
+  --mount=type=cache,target=/src/tools/arbuzas/rust/target \
+  cargo build --locked --release -j 1 --bin arbuzas-ticket-phone-bridge \
+  && install -D -m 0755 target/release/arbuzas-ticket-phone-bridge /out/ticket-phone-bridge-loop
+
 FROM debian:bookworm-slim
 
 RUN apt-get update \
@@ -9,9 +19,8 @@ RUN apt-get update \
   && install -d -o 1002 -g 1002 -m 0700 /home/ticketbridge/.android \
   && rm -rf /var/lib/apt/lists/*
 
-COPY infra/arbuzas/docker/images/ticket-phone-bridge-loop.sh /usr/local/bin/ticket-phone-bridge-loop
-COPY infra/arbuzas/docker/images/ticket-phone-bridge-health.sh /usr/local/bin/ticket-phone-bridge-health
-RUN chmod +x /usr/local/bin/ticket-phone-bridge-loop /usr/local/bin/ticket-phone-bridge-health
+COPY --from=native-build /out/ticket-phone-bridge-loop /usr/local/bin/ticket-phone-bridge-loop
+RUN ln -s ticket-phone-bridge-loop /usr/local/bin/ticket-phone-bridge-health
 
 ENV HOME=/home/ticketbridge
 

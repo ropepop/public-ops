@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="{{.HTMLLang}}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, noarchive">
+  <title>vivi kontrole bot</title>
+  <link rel="stylesheet" href="{{.AppCSSURL}}">
+  <link rel="stylesheet" href="{{.LeafletCSSURL}}">
+  <script data-cfasync="false" nonce="{{.ScriptNonce}}">
+    window.TRAIN_APP_CONFIG = {
+      basePath: {{.BasePath}},
+      publicBaseURL: {{.PublicBaseURL}},
+      mode: {{.Mode}},
+      trainId: {{.TrainID}},
+      stationCheckinEnabled: {{if .StationCheckin}}true{{else}}false{{end}},
+      miniAppRefreshMs: {{.MiniAppRefreshMs}},
+      publicRefreshMs: {{.PublicRefreshMs}},
+      externalTrainMapEnabled: {{if .ExternalTrainMapEnabled}}true{{else}}false{{end}},
+      externalTrainMapBaseURL: {{.ExternalTrainMapBaseURL}},
+      externalTrainMapWsURL: {{.ExternalTrainMapWsURL}},
+      externalTrainGraphURL: {{.ExternalTrainGraphURL}},
+      spacetimeHost: {{.SpacetimeHost}},
+      spacetimeDatabase: {{.SpacetimeDatabase}},
+      publicEdgeCacheEnabled: {{if .PublicEdgeCacheEnabled}}true{{else}}false{{end}},
+      bundleManifestURL: {{.BundleManifestURL}},
+      bundleVersion: {{.BundleVersion}},
+      bundleServiceDate: {{.BundleServiceDate}},
+      bundleFreshness: {
+        generatedAt: {{.BundleGeneratedAt}},
+        transformVersion: {{.BundleTransformVersion}}
+      },
+      schedule: {{.ScheduleJSON}}
+    };
+  </script>
+  {{if .TelegramWebAppScript}}<script data-cfasync="false" src="https://telegram.org/js/telegram-web-app.js"></script>{{end}}
+  <script data-cfasync="false" defer src="{{.LeafletJSURL}}"></script>
+  <script data-cfasync="false" defer src="{{.ExternalFeedJSURL}}"></script>
+  <script data-cfasync="false" defer src="{{.ArrowJSURL}}"></script>
+  <script data-cfasync="false" defer src="{{.AppJSURL}}"></script>
+</head>
+<body>
+  <div id="app"></div>
+</body>
+</html>

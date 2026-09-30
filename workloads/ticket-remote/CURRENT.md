@@ -1,5 +1,268 @@
 # Current Ticket
 
+## September 30 inspection-code repair
+
+The final phone APK is clean source `f04aac1`, release
+`ticket-code-final-f04aac1-20260930`. The native classifier accepts wider entered
+codes while continuing to reject the observed blank placeholder, caret, solid
+row and unsafe layout. The existing typing, fresh matching geometry and
+at-most-once Submit fences remain. Temporary probe diagnostics are removed.
+
+Failed requests now publish ordinary cleanup without placing a success-only
+READY update ahead of it. Both cleanup callers use this rule; captured success
+retains its existing READY publication. A real failed eight-digit request proved
+public and phone cleanup agreement and restored the page without a reload.
+
+Three independent eight-digit cases passed on the interim phone build: repeated
+narrow digits, repeated wide digits and leading zeroes. The final APK then passed
+another actual eight-digit/leading-zero request, exact returned picture,
+acknowledgement, explicit dismissal and full cleanup. Opening/cancelling a new
+code dialog and reloading preserved the saved session, Russian/HDR4× settings,
+fresh live picture and enabled controls without a new request. The page loads
+the existing `ticket-code-settlement-20260930-65c50f60` assets with Arrow mounted
+and no warnings/errors. The server's existing30-minute page-opening warm hold
+and60-second idle release completed naturally at21:17:02Z. Final phone quiet
+passed at21:26:01Z after its separate inactivity window: actual capture/encoder/
+wrapper counts zero, no clients, no pending cleanup and inactive lease. No stop
+or timer change was used. Independent durable desired/relay/request reads agree.
+
+The final source passed 32 visual tests, 22 actual cleanup caller/outbox cases
+and 10 focused privacy/agreement tests. Physical finger feel, emitted brightness,
+QR scanning, new accounts/devices and distinct-user invitation acceptance remain
+separate targets. See the [final migration report](../../ops/reports/2026-09-30-rust-migration-final.md)
+for exact artifacts, timings, rollback and proof limits.
+
+## September 30 current-ticket controls
+
+The viewer no longer offers returning to an earlier registered ticket. It keeps
+opening the latest unused ticket, opening and registering it, registering the
+currently open unused ticket, and requesting an inspection code. The removed
+button, state/render path, helper and translations are retired from the browser.
+Stored ticket history and retained phone/database command formats are preserved.
+
+The viewer releases its own completed code request only after the matching
+terminal row explicitly proves cleanup and delivery complete. This also runs
+when result capture unwinds, so later row removal cannot restore a permanent
+waiting state. Frozen results remain visible until dismissal or their expiry;
+missing or incomplete proof still blocks another request, with no automatic
+replay. Both regressions failed before repair and eighteen real rendered-page
+checks pass, together with the full Ticket suite and both builds.
+
+Current browser/server release: `ticket-code-settlement-20260930-65c50f60`.
+Scoped deployment and standard validation passed. The saved Brave session
+serves matching assets with Arrow mounted, no previous-ticket option and no
+browser warnings/errors. Live failed-code cleanup acceptance and longer-code
+phone recognition are recorded separately in the migration closeout report.
+
+The real rendered-page regression fails on the old control and passes in all
+three languages after removal. The full Ticket suite and both required builds
+pass. Deployment and the current signed-in browser/phone journey are recorded
+in the migration closeout report; earlier dated releases below remain historical.
+
+## September 30 native server source ownership
+
+The server migrated in dedicated Rust release
+`rust-ticket-runtime-20260929-r2`, source `8589d879`; the subsequent browser
+releases above retain that native server owner. Default local build and test
+commands now exercise that native server. The replaced Go server files are
+retired from the current checkout; their complete accepted source, module and
+assets remain frozen in Git at `645ca9031b4a89ad3848591127fbae060bac72d5` for
+disposable comparison tests. The historical Go image and release remain retained.
+The four browser asset directories under `internal/web/` are still active inputs
+to the Rust build and were byte-for-byte unchanged by source retirement. Later
+page releases are recorded above.
+
+See [live verification](rust/LIVE_VERIFICATION.md) for actual browser/phone proof
+and its separate missing feature targets, and
+[source retirement verification](rust/SOURCE_RETIREMENT.md) for the removal checks.
+No deployment, phone action, session change or membership change accompanies
+this source retirement. Historical dated sections below describe their releases.
+
+## September 27 recent members first
+
+Members → People lists active members by their latest membership update, newest
+first, using the date shown under History. Dates are compared as instants so
+fractional seconds and timezone offsets sort correctly. Equal dates retain
+their prior order; members without a valid date appear last. Permissions,
+history and the two-press add/remove confirmation are unchanged.
+
+Deployed `645ca903` as `ticket-member-order-20260927-645ca903`. The rendered-page
+regression failed before the fix and passed afterward; both builds and the full
+Ticket suite passed (90 client/browser, 42 module and 21 sidecar tests plus Go).
+Standard deployment, independent validation and mirror audit passed. The live
+People page showed the same 15 members in descending update order, with Arrow
+mounted and no console warnings/errors. The signed-in viewer showed a fresh
+994×2046 registered ticket with matching release assets and no registration oval.
+
+## September 27 invitation return and keyboard layout
+
+An open guest viewer's existing status check now recognizes a verified member
+session and replaces the guest page with the normal member viewer. Registration
+therefore removes the trial card, including when it finishes in another tab.
+Guest-only allowances and registration guidance remain on the invitation view.
+
+Code entry holds the ticket's pre-keyboard height even when an Android WebView
+shrinks the layout viewport. The dialog follows the visible viewport; the ticket
+and controls gap stay fixed through keyboard dismissal. A width change releases
+the old orientation, and ordinary resizing resumes once the keyboard closes.
+Supporting browsers use `interactive-widget=resizes-visual` for dialog placement.
+
+Both regressions failed before their fixes. Both required builds and the full
+Ticket suite passed (90 client/browser, 42 module and 21 sidecar tests plus Go).
+The final keyboard dismissal check also passed in the existing Brave profile.
+No module publication or Pixel update is required. Physical Android keyboard
+behavior and a real new-account registration remain separate acceptance layers.
+
+Deployed `5fd0e549` as `ticket-view-20260927-5fd0e549`. Standard deployment,
+independent validation and the post-pull mirror audit passed. The signed-in
+Brave page served matching assets, mounted Arrow and showed a fresh registered
+994×2046 ticket without a trial card or registration oval. With code entry open,
+reducing the viewport from 390×844 to 390×480 kept the picture at 390×802;
+the dialog stayed above the reduced viewport edge. Closing restored normal
+viewing, with no console warnings/errors. No live ticket action was submitted.
+
+## September 27 member action confirmation
+
+Members → People requires a second press for **Add member** and **Remove**.
+The first valid submission changes that button to **Press again to confirm**;
+the second submits the same member details through the existing form route.
+Only one action can await confirmation. Editing the email or role, clicking
+elsewhere, switching views, pressing Escape or leaving the page cancels it.
+Protected members stay disabled. Keyboard submission follows the same rule.
+
+Deployed `75119da3` as `ticket-member-confirm-20260927-75119da3`. Both builds,
+the full Ticket suite (90 client/browser, 42 module and 21 sidecar tests plus Go),
+standard deployment, independent validation and mirror audit passed. The browser
+regression fails on the original single-press behavior and passes with the guard.
+The signed-in live page showed both first-press prompts and cancellation; a refresh
+confirmed all 11 memberships unchanged. The live viewer displayed its fresh unused
+994×2046 ticket with the matching oval, Arrow marker and release assets, with no
+console errors. No live membership or phone-ticket action was submitted.
+
+## September 27 reopen invitation sharing
+
+Members → Invitations now offers **Show code, link and QR** for each usable
+invitation, including invitations whose trial has ended but registration is
+still available. New invitations save their eight-digit sharing code in private
+service data and return the same code after closing, reloading or restarting.
+Older invitations receive a saved sharing code on first opening; their original
+links continue to work with the same expiry, usage, active session and redemption.
+Revoked or registered invitations cannot be shared.
+
+The additive module fields must be published with `--delete-data=never` before
+deploying the rebuilt sidecar and web service. The older creation reducer remains
+for the rolling deployment; it can be retired after all old sidecar releases are
+out of service and rollback no longer needs it. Sharing details are returned only
+by the authenticated admin share route, never by invitation lists or guest views.
+QR generation remains local to the browser.
+
+Local verification passed: both required builds, the full Ticket suite (90
+client/browser, 42 module and 21 sidecar tests plus Go), and the invitation
+database journeys. A disposable upgrade from the previous schema preserved an
+active invitation, its original link and usage; saved sharing survived restart.
+Brave inspection confirmed the sharing panel, rendered QR and no console errors.
+
+Published the additive module and deployed `dcc9f54b` as
+`ticket-invite-share-20260927-rebuild`. Standard deployment, independent validation
+and mirror audit passed. The signed-in owner reopened an existing invitation,
+then refreshed and received the identical code, link and QR. Its trial remained
+not started with the full viewing/action allowances. Close cleared the details.
+The viewer showed its registered live 994×2046 ticket picture, matching assets
+and Arrow UI, without console warnings/errors. No invitation was redeemed or
+phone ticket action performed; physical QR scanning was not part of this check.
+
+The first release exposed a stale Cargo application artifact from the shared
+Docker build cache: the new web button reached an old sidecar without the share
+route. The sidecar image now cleans only its own release package before compiling,
+retaining dependency caches. The corrected build compiled the current source and
+the live route changed from missing (404) to protected (401 without credentials).
+
+## September 27 invitation entry and product guide
+
+Fresh valid invitations start the live trial automatically through the existing
+trial-start request. Conflicts still require explicit takeover; ended invitations
+retain registration and failed starts offer a manual retry. Server-side link
+previews do not start a trial.
+
+The trial panel includes About Ticket and Install Ticket beside its registration
+guidance. Registered viewers have About Ticket above installation options. Both
+use one LV/EN/RU guide: elevator pitch, category navigation, and full explanations
+of the live remote view, controls, installation benefits, setup and access.
+Reading either guide pauses guest media; switching guides keeps it paused.
+This is a browser/web release only, with no database or Pixel changes.
+
+Local verification passed: both required builds, the full Ticket suite (90
+client/browser, 42 module and 21 sidecar tests plus Go), and Brave inspection of
+the loopback guest/member viewer. Guide navigation, LV/EN/RU copy, 320px layout,
+focus restoration and the installation handoff were checked. Automated real-page
+fixtures prove guest media pauses across both guides without ticket actions;
+existing server tests cover paused-stream lease refunds.
+
+Deployed `b3f1fa4f` as `ticket-guide-20260927-b3f1fa4f`. Standard deployment
+and independent validation passed; the post-deployment mirror audit is clean.
+The signed-in Brave page served the matching release, showed `LIVE_FRESH`, and
+the live guide, languages and installation routes worked without browser errors.
+Seventeen walkthrough screenshots are saved on the user's Desktop in
+`Ticket-walkthrough-2026-09-27`; guest examples are explicitly local previews.
+No production invitation was redeemed or ticket action performed. Physical phone
+installation remains unverified.
+
+## September 27 bounded monitoring rechecks
+
+After a problem report, the Pixel checks fresh evidence every 15 seconds for
+up to three minutes. Recovery stops those extra checks immediately. Repeated
+identical failures remain on the five-minute reporting schedule, preserving
+the existing warning threshold; a changed problem does not extend the window.
+The existing worker and phone-ownership checks remain the only execution path.
+
+Pixel commit `25176e5` deployed as
+`ticket-stream-2026-09-27-monitor-rechecks-v396`, using the standard
+`ticket_screen` deployment. Both Android variants passed 521 tests each,
+including nine monitoring tests; the nine server monitoring tests also passed.
+Deployment validation passed, and the signed-in Brave page showed the live
+ticket with matching Pixel health. No server or browser release was needed.
+See the [verification report](../../ops/reports/2026-09/2026-09-27-ticket-monitoring-rechecks.md)
+for live observation and its limits.
+
+## September 26 weekly audit fixes
+
+Invited members' creation history now recognizes the database's `invite`
+source and shows their inviter and label. Tickets and Settings reload their
+authenticated state when restored from the browser's Back/Forward cache,
+matching the existing ViVi account page policy. The notification sidecar
+withholds a claimed warning if its problem reason changes before dispatch.
+These repairs require rebuilt browser assets and the sidecar/web release only;
+no module publication, schema change or Pixel update is needed.
+
+Deployed `cc5ce013` as `ticket-weekly-polish-20260926-cc5ce013` after the full
+Ticket suite (90 client/browser, 42 module and 21 sidecar tests plus Go) and
+both required builds passed. Standard validation and mirror audit passed.
+The signed-in Brave page showed attributed invitation histories, working
+Tickets/Settings after Back/Forward navigation, matching assets and a fresh
+994x2046 ticket picture, with no captured browser warnings/errors. No phone
+action or real push notification was triggered. Physical iPhone acceptance
+and the Cloudflare response-privacy sign-in gap remain separate.
+
+## Current entry points
+
+Read this summary and **Current jobs** / **Where to work** below before the
+dated release history. The dated sections describe their release's behavior
+and evidence; later changes supersede older formats and verification gaps.
+
+- Invitations use eight decimal digits, including leading zeroes. Existing
+  32-character invitations remain accepted. Admins can reopen the saved code,
+  link and local QR from the invitation list; older links remain valid.
+- Members separates People from Invitations. Statistics offers compact daily
+  charts and a detailed table; each chart scales to that day's busiest hour,
+  with pointer, touch and keyboard hour previews.
+- The viewer remains stream-first. Vertical swipes on the picture reach the
+  controls below it; horizontal registration drags retain their safety fences.
+  HDR fill extends through the Home Screen viewport and uses the picture's
+  rendering surface.
+- Current source and the running release are the authority for an audit.
+  Historical local, browser, database and physical-device checks are separate
+  evidence and do not establish current health.
+
 ## September 23 owner/admin viewer emails
 
 Owners and admins now see members' verified email addresses in the live viewer
@@ -1015,6 +1278,8 @@ visible `stream_viewer_focus` presence cancels it; retained stream warmth is not
 a viewer. After the last viewer leaves (or its presence expires), the first
 refresh is due at 40 minutes and subsequent refreshes every 30 minutes. Missing
 schedules start a fresh idle period; outages do not accumulate catch-up work.
+Run `make idle-refresh-test` after changing this schedule or its callbacks; it
+checks real timers and restart persistence in a disposable loopback database.
 
 Pixel v386 changes the internal `refresh_current_ticket` action to a full ViVi
 restart through the existing command lane. It proves the current detail's private
@@ -1206,7 +1471,8 @@ Generated copies such as `internal/web/static/app.js` and `internal/web/static/s
 Initial action-count fixes deployed as `ticket-statistics-20260920-v212` on
 20 September 2026; v213 above replaces its viewer-driven sampling. Local tests,
 module publication, and standard production validation passed. Signed-in live
-browser acceptance remains blocked by browser URL policy. See the
+browser acceptance was blocked by browser URL policy for that release; later
+September 23 browser verification is recorded above. See the
 [release verification](../../ops/reports/2026-09/2026-09-20-ticket-statistics.md).
 
 `/admin?tab=statistics` shows the last 30 Europe/Riga calendar days of viewing

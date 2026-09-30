@@ -400,7 +400,7 @@ def build_payloads(state: dict[str, object], pin: str) -> list[dict[str, object]
                 "target": "www.cloudflare.com:443",
                 "serverNames": ["www.cloudflare.com"],
                 "privateKey": reality_private,
-                "minClientVer": "",
+                "minClientVer": "26.3.27",
                 "maxClientVer": "",
                 "maxTimediff": 0,
                 "shortIds": [short_id],

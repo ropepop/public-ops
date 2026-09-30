@@ -152,7 +152,7 @@ routes must remain unchanged.
 Run the configuration drift check without showing the administrator secret:
 
 ```bash
-sudo -n python3 /etc/arbuzas/current/infra/arbuzas/jellyfin/bootstrap.py check \
+sudo -n /usr/local/libexec/arbuzas-jellyfin-bootstrap check \
   --url http://127.0.0.1:18096 \
   --admin-password-file /etc/arbuzas/secrets/jellyfin/admin-password.secret
 ```

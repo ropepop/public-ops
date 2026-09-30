@@ -33,6 +33,10 @@ pub struct TicketremoteInvitation {
     pub revokedAt: String,
     pub redeemedAt: String,
     pub redeemedEmail: String,
+    #[default(None::<String>)]
+    pub shareCode: Option<String>,
+    #[default(None::<String>)]
+    pub shareTokenHash: Option<String>,
 }
 
 #[spacetimedb::table(accessor = ticketremote_guest_identity)]
@@ -101,8 +105,14 @@ fn invitation(ctx: &ReducerContext, ticket: &str, id: &str) -> Result<Ticketremo
 }
 fn invitation_by_hash(ctx: &ReducerContext, ticket: &str, hash: &str) -> Result<TicketremoteInvitation, String> {
     if !valid_hash(hash) { return Err("invitation_invalid".into()); }
-    ctx.db.ticketremote_invitation().tokenHash().find(hash.to_string())
+    invitation_with_hash(ctx, hash)
         .filter(|row| row.ticketId == clean_ticket_id(ticket)).ok_or_else(|| "invitation_invalid".into())
+}
+fn invitation_with_hash(ctx: &ReducerContext, hash: &str) -> Option<TicketremoteInvitation> {
+    ctx.db.ticketremote_invitation().tokenHash().find(hash.to_string())
+        // ponytail: saved aliases scan the small invitation table; split to an
+        // indexed capability table if invitation volume makes this measurable.
+        .or_else(|| ctx.db.ticketremote_invitation().iter().find(|row| row.shareTokenHash.as_deref() == Some(hash)))
 }
 fn release_unused(row: &mut TicketremoteInvitation, millis: i64) {
     let unused = row.leaseUntilMs.saturating_sub(millis.max(row.leaseStartedAtMs)).max(0) as u32;
@@ -127,7 +137,7 @@ pub fn ticketremote_create_invitation(ctx: &ReducerContext, ticketId: String, in
             && existing.streamAllowanceMs == streamMinutes * 60_000
             && existing.expiresAt == add_ms(&existing.createdAt, i64::from(durationMinutes) * 60_000) { Ok(()) } else { Err("invitation_id_reused".into()) };
     }
-    if ctx.db.ticketremote_invitation().tokenHash().find(&tokenHash).is_some() { return Err("invitation_token_reused".into()); }
+    if invitation_with_hash(ctx, &tokenHash).is_some() { return Err("invitation_token_reused".into()); }
     let clock = now(ctx);
     ctx.db.ticketremote_invitation().insert(TicketremoteInvitation {
         id: invitationId, ticketId: ticket, tokenHash, label: label.trim().into(), createdBy: clean_email(&actorEmail),
@@ -135,7 +145,36 @@ pub fn ticketremote_create_invitation(ctx: &ReducerContext, ticketId: String, in
         streamAllowanceMs: streamMinutes * 60_000, streamUsedMs: 0, activationsUsed: 0, controlCodesUsed: 0, activationsReserved: 0, controlCodesReserved: 0, resultDeliveryUntilMs: 0,
         startedAt: String::new(), activeSessionId: String::new(), leaseSequence: 0,
         leaseStartedAtMs: 0, leaseUntilMs: 0, leaseCharged: false, revokedAt: String::new(), redeemedAt: String::new(), redeemedEmail: String::new(),
+        shareCode: None, shareTokenHash: None,
     });
+    Ok(())
+}
+
+#[spacetimedb::reducer]
+pub fn ticketremote_create_shareable_invitation(ctx: &ReducerContext, ticketId: String, invitationId: String,
+    code: String, label: String, actorEmail: String, durationMinutes: u32, streamMinutes: u32) -> Result<(), String> {
+    let hash = format!("{:x}", Sha256::digest(code.as_bytes()));
+    ticketremote_create_invitation(ctx, ticketId.clone(), invitationId.clone(), hash, label, actorEmail.clone(), durationMinutes, streamMinutes)?;
+    ticketremote_share_invitation(ctx, ticketId, invitationId, actorEmail, code)
+}
+
+#[spacetimedb::reducer]
+pub fn ticketremote_share_invitation(ctx: &ReducerContext, ticketId: String, invitationId: String,
+    actorEmail: String, code: String) -> Result<(), String> {
+    require_service(ctx)?;
+    require_admin(ctx, &ticketId, &actorEmail)?;
+    let mut row = invitation(ctx, &ticketId, &invitationId)?;
+    if !available(&row) { return Err("invitation_invalid".into()); }
+    if row.shareCode.is_some() { return Ok(()); }
+    if code.len() != 8 || !code.bytes().all(|b| b.is_ascii_digit()) { return Err("invitation_invalid_code".into()); }
+    let hash = format!("{:x}", Sha256::digest(code.as_bytes()));
+    if invitation_with_hash(ctx, &hash).is_some_and(|existing| existing.id != row.id) {
+        return Err("invitation_token_reused".into());
+    }
+    // Older links retain their original fingerprint and all trial state.
+    row.shareCode = Some(code);
+    row.shareTokenHash = Some(hash);
+    ctx.db.ticketremote_invitation().id().update(row);
     Ok(())
 }
 
@@ -375,7 +414,7 @@ mod tests {
             label: String::new(), createdBy: "admin@example.test".into(), createdAt: "2026-09-22T00:00:00Z".into(),
             expiresAt: "2026-09-25T00:00:00Z".into(), streamAllowanceMs: 900_000, streamUsedMs: 0,
             activationsUsed: 0, controlCodesUsed: 0, activationsReserved: 0, controlCodesReserved: 0, resultDeliveryUntilMs: 0, startedAt: String::new(), activeSessionId: "browser-one".into(),
-            leaseSequence: 0, leaseStartedAtMs: 0, leaseUntilMs: 0, leaseCharged: false, revokedAt: String::new(), redeemedAt: String::new(), redeemedEmail: String::new() }
+            leaseSequence: 0, leaseStartedAtMs: 0, leaseUntilMs: 0, leaseCharged: false, revokedAt: String::new(), redeemedAt: String::new(), redeemedEmail: String::new(), shareCode: None, shareTokenHash: None }
     }
     #[test]
     fn stream_reservations_are_bounded_idempotent_and_fenced() {

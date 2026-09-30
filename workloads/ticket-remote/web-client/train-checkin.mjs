@@ -69,9 +69,9 @@ export function mountTrainCheckin(mount, getClient) {
   html`<button type="button" class="checkin-toggle" @click="${event => open('summary', event)}"><span>${() => t('Reģistrēšanās vilcienā')}</span>
     <small>${() => ownSummary() || t('Atsevišķi no ViVi biļetes reģistrācijas.')}</small><span class="checkin-chevron" aria-hidden="true">›</span></button>
   <dialog class="checkin-dialog" aria-labelledby="checkinTitle" lang="${() => locale.language}">
-    <div class="checkin-heading"><div><h2 id="checkinTitle" tabindex="-1">${() => t('Reģistrēšanās vilcienā')}</h2><p class="checkin-muted">${() => t('Pēdējās 40 minūtes')}</p></div>
+    <div class="checkin-heading"><div><h2 id="checkinTitle" tabindex="-1">${() => t('Reģistrēšanās vilcienā')}</h2></div>
       <button type="button" aria-label="${() => t('Aizvērt')}" @click="${close}">×</button></div>
-    <p class="checkin-muted checkin-disclaimer">${() => t('Brīvprātīgas reģistrēšanās uz 40 minūtēm. Tas nav pasažieru skaits un nereģistrē ViVi biļeti.')}</p>
+    <p class="checkin-muted checkin-disclaimer">${() => t('Brīvprātīgas reģistrēšanās. Tas nav pasažieru skaits un nereģistrē ViVi biļeti.')}</p>
     <p class="checkin-muted" role="status" hidden="${() => view.ready}">${() => t('Savienojums atjaunojas. Dati var būt novecojuši.')}</p>
     <section hidden="${() => view.mode === 'form'}">
       <div class="checkin-success" role="status" hidden="${() => view.mode !== 'success'}"><span class="checkin-tick" aria-hidden="true">✓</span><div><strong>${() => t(view.acknowledged)}</strong><p>${() => `${label(view.direction)} · ${t('{n}. vagons', { n: view.carriage })}`}</p></div></div>

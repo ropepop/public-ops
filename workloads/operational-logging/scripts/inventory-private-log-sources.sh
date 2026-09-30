@@ -1,22 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Authenticated schema-only inventory. This command deliberately uses only
-# `spacetime list` and `spacetime describe`; it never reads table rows.
-
+# Authenticated schema-only inventory: list and describe, never table rows.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PYTHON_BIN="${OPERATIONAL_LOG_INVENTORY_PYTHON:-python3}"
-
-if [[ "${PYTHON_BIN}" == */* ]]; then
-  [[ -x "${PYTHON_BIN}" ]] || {
-    printf 'private log-source inventory: Python is unavailable\n' >&2
-    exit 4
-  }
-else
-  command -v "${PYTHON_BIN}" >/dev/null 2>&1 || {
-    printf 'private log-source inventory: Python is unavailable\n' >&2
-    exit 4
-  }
+package_dir="${SCRIPT_DIR}/../../../tools/arbuzas/rust"
+if ! cargo build --quiet --locked --release --manifest-path "${package_dir}/Cargo.toml" \
+  --target-dir "${package_dir}/target" --bin arbuzas-deployment-validate -j1; then
+  printf 'private log-source inventory: native build unavailable\n' >&2
+  exit 4
 fi
-
-exec "${PYTHON_BIN}" "${SCRIPT_DIR}/inventory-private-log-sources.py" "$@"
+exec "${package_dir}/target/release/arbuzas-deployment-validate" private-log-inventory \
+  "${SCRIPT_DIR}/private-log-source-classification.json" "$@"

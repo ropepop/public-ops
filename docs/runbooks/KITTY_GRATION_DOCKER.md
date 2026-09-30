@@ -8,7 +8,8 @@ This is the detailed operator runbook for the active kitty-gration runtime.
 - Existing external VPN project source: `infra/arbuzas/tiny-vless/`
 - Host Netdata config: `infra/arbuzas/netdata/`
 - Active deploy entrypoint: `tools/arbuzas/deploy.sh`
-- Tunnel config renderer: `tools/arbuzas/render_cloudflared_config.py`
+- Active tunnel config renderer: `tools/arbuzas/rust/src/cloudflared_config.rs`, installed as `/usr/local/libexec/arbuzas-cloudflared-config`
+- Native configuration verification: `tools/arbuzas/rust/CONFIG_VERIFICATION.md`
 
 ## Initial Setup
 
@@ -161,6 +162,21 @@ Push only local mirror changes and restart/reload affected services without rebu
 ```bash
 ./tools/arbuzas/deploy.sh deploy-config --ssh-host kitty-gration --ssh-user "$USER"
 ```
+
+Install or refresh the two host configuration programs separately:
+
+```bash
+./tools/arbuzas/deploy.sh install-config-tools --ssh-host kitty-gration --ssh-user "$USER"
+```
+
+This builds the existing Rust package on the host and atomically installs
+`arbuzas-qbittorrent-config` and `arbuzas-cloudflared-config` under
+`/usr/local/libexec`. It leaves settings and services untouched. Native host
+acceptance is still pending, so normal deployment, validation and rollback keep
+their existing Python configuration programs. The qBittorrent reconciler is
+checked before stopping its containers. Config-only deployment keeps its existing
+mirror-based restart scope. See the candidate verification notes for the exact
+deferred activation patch and acceptance requirements.
 
 ## External tiny-VLESS project
 
@@ -403,6 +419,7 @@ Implementation notes for operators:
 - Local release retention defaults to `ARBUZAS_LOCAL_RELEASE_MAX_AGE_HOURS=72` and `ARBUZAS_LOCAL_RELEASE_KEEP_PER_FAMILY=10`.
 - Set `ARBUZAS_LOCAL_RELEASE_CLEANUP_DRY_RUN=true` to preview deploy-time local cleanup without deleting bundles.
 - Cleanup state is tracked under `/etc/arbuzas/docker-gc/state.json`.
+- Docker cleanup uses `tools/arbuzas/rust` through the existing deployment entrypoint. The host Docker build cache supplies the native executable; each invocation removes its temporary source and executable afterward. State replacement is atomic and preserves existing ownership and permissions.
 - Release bundle retention defaults to `DOCKER_GC_RELEASE_KEEP_PER_FAMILY=10`.
 - Journal cleanup defaults to `ARBUZAS_HOST_CLEANUP_JOURNAL_MAX_SIZE=100M`.
 - If the cleanup state file is missing or corrupted, kitty-gration recreates it and starts a fresh 7-day countdown instead of deleting newly eligible images immediately.

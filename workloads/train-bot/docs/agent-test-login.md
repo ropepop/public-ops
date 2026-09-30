@@ -1,5 +1,10 @@
 # Agent Test Login
 
+Legacy environments only: the current native server returns 404 for this route.
+Production also disabled it before the Rust migration. The minting command
+remains available for operator compatibility; current browser verification uses
+the existing signed-in Brave session or normal Telegram login.
+
 This is the canonical TrainBot path for operator-driven browser testing without Telegram.
 
 It exists so an agent can open TrainBot the same way a signed-in user sees it, but through a short-lived one-time link instead of a Telegram-authenticated mini-app session.
@@ -43,7 +48,11 @@ cd workloads/train-bot
 make test-login-link
 ```
 
-That command prints the full `/app?test_ticket=...` URL.
+That command builds the existing native runtime and invokes its
+`test-login-link` operator subcommand. It prints the full
+`/app?test_ticket=...` URL; it does not enable the legacy route in the native
+server. The frozen legacy consumer and native session compatibility are checked
+in [operator verification](../rust/OPERATOR_VERIFICATION.md).
 
 Hand that exact URL to the agent. The agent should open it directly. It does not need to start in Telegram first.
 

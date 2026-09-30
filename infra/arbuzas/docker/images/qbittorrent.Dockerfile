@@ -35,6 +35,15 @@ RUN set -eux; \
     node -e 'const fs = require("node:fs"); const html = fs.readFileSync("vuetorrent/public/index.html", "utf8"); const worker = fs.readFileSync("vuetorrent/public/sw.js", "utf8"); const assets = Array.from(html.matchAll(/(?:src|href)="\.\/(assets\/[^\"]+\.(?:js|css))"/g), match => match[1]); if (assets.length < 2) throw new Error("built index has no hashed JavaScript and CSS assets"); for (const asset of assets) if (!worker.includes(`url:"${asset}"`)) throw new Error(`PWA worker is missing current asset: ${asset}`);'; \
     chmod -R a=rX vuetorrent
 
+FROM rust:1.94-alpine@sha256:77237dd363a0b127bb5ef532c2d64c0deb380b738e43a9c4bdac73398d6d0a08 AS qbit-runtime-builder
+WORKDIR /work
+COPY tools/arbuzas/rust/Cargo.toml tools/arbuzas/rust/Cargo.lock ./
+COPY tools/arbuzas/rust/src/qbittorrent_runtime.rs src/qbittorrent_runtime.rs
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/work/target \
+    cargo build --locked --release --bin arbuzas-qbittorrent-runtime -j 1 && \
+    install -m 0755 target/release/arbuzas-qbittorrent-runtime /arbuzas-qbittorrent-runtime
+
 # qBittorrent 5.2.3, LinuxServer.io linux/amd64 image manifest.
 FROM lscr.io/linuxserver/qbittorrent:5.2.3@sha256:1a4641fa759dee784708ed277ece10adbbc5810ebb8bb9fdfe1cf00031f5ab2b
 
@@ -48,6 +57,8 @@ LABEL org.opencontainers.image.title="Arbuzas qBittorrent" \
       io.arbuzas.vuetorrent.patch="ios-drag-materialize-v1"
 
 COPY --from=vuetorrent-builder /work/vuetorrent/vuetorrent /vuetorrent
+
+COPY --from=qbit-runtime-builder /arbuzas-qbittorrent-runtime /usr/local/bin/arbuzas-qbittorrent-runtime
 
 COPY --chmod=0755 infra/arbuzas/docker/images/qbittorrent-entrypoint.sh \
     /usr/local/bin/qbittorrent-entrypoint

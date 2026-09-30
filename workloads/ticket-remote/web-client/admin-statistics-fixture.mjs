@@ -52,7 +52,7 @@ export async function startStatisticsFixture({ baselineDirectory = '' } = {}) {
       response.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
         <title>Ticket statistics fixture</title><link rel="icon" href="data:,"><link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/statistics.css${suffix}">
         ${url.searchParams.get('zoom') === '2' ? '<style>body{zoom:2}</style>' : ''}
-        <script>window.statsErrors=[];addEventListener('error', e=>statsErrors.push(e.message));addEventListener('unhandledrejection', e=>statsErrors.push(String(e.reason)));</script>
+        <script>window.statsErrors=[];addEventListener('error', e=>statsErrors.push(e.error?.stack||e.message));addEventListener('unhandledrejection', e=>statsErrors.push(String(e.reason)));</script>
         ${url.searchParams.has('live') ? `<script>
           addEventListener('unhandledrejection',e=>{document.getElementById('fixtureResult').textContent=JSON.stringify({errors:[String(e.reason)],checks:[]});document.documentElement.dataset.probeComplete='true';});
           window.statsIntervals=new Map();window.statsTimeouts=new Map();window.statsSequence=0;
@@ -83,6 +83,17 @@ export async function startStatisticsFixture({ baselineDirectory = '' } = {}) {
             const refresh=async()=>{await [...statsIntervals.values()][0]?.();await flush();};
             const first=document.querySelector('[data-statistics-day-toggle]');first.click();await frame();
             const expanded=first.getAttribute('aria-expanded'),mode=document.querySelector('.admin-statistics-view').dataset.viewMode;
+            const chart=document.querySelector('[data-statistics-chart]');
+            const bars=chart.querySelector('.admin-statistics-bars').getBoundingClientRect();
+            const selectedX=bars.left+bars.width*14.5/24;
+            chart.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'touch',pointerId:7,clientX:selectedX,clientY:bars.top+30}));
+            await flush();
+            const preview=document.getElementById('adminStatisticsHourPreview');
+            const constrained=document.createElement('style');
+            constrained.textContent='.admin-statistics-hour-preview { max-height: 100px !important; }';
+            document.head.append(constrained);
+            preview.scrollTop=40;
+            const previewScroll=preview.scrollTop;
             statsPayload.actionActivityDaily[0].registrationAttempts[14]=9;
             statsPayload.actionActivityDaily[0].registrationSuccesses[14]=8;
             statsPayload.pageActivityDaily[0].hourlyTicks[14]=120;
@@ -90,6 +101,9 @@ export async function startStatisticsFixture({ baselineDirectory = '' } = {}) {
             await refresh();
             check('existing account counters and duration update',document.querySelector('.admin-statistics-compact').textContent.includes('8/9')&&document.querySelector('.admin-statistics-compact').textContent.includes('10m'));
             check('hourly bars update with activity',document.querySelector('.admin-statistics-bars li:nth-child(15)').textContent.includes('14m 20s'));
+            check('selected preview updates people and counts',preview.textContent.includes('14m 20s')&&preview.textContent.includes('member0@example.test')&&preview.textContent.includes('10m')&&preview.textContent.includes('8/9')&&!preview.hidden);
+            check('scrollable preview keeps its place on refresh',previewScroll>0&&Math.abs(preview.scrollTop-previewScroll)<=1);
+            constrained.remove();
             check('new daily peak reaches full height',document.querySelector('.admin-statistics-bars li:nth-child(11) .admin-statistics-bar').classList.contains('level-10')&&!document.querySelector('.admin-statistics-bars li:nth-child(15) .admin-statistics-bar').classList.contains('level-10'));
             check('view and expanded day preserved',document.querySelector('.admin-statistics-view').dataset.viewMode===mode&&document.querySelector('[data-statistics-day-toggle]').getAttribute('aria-expanded')===expanded);
             check('detailed table updates too',document.querySelector('.admin-statistics-table').textContent.includes('8/9')&&document.querySelector('.admin-statistics-table').textContent.includes('10m'));
@@ -106,8 +120,68 @@ export async function startStatisticsFixture({ baselineDirectory = '' } = {}) {
             check('cached return refreshes without resetting view',statsIntervals.size===1&&document.querySelector('[data-statistics-day-toggle]').getAttribute('aria-expanded')===expanded);
             statsPayload.serverTime='2026-09-09T21:00:01Z';await refresh();
             check('Riga midnight advances the displayed day',document.querySelector('.admin-statistics-table tbody th').textContent.includes('2026-09-10'));
+            statsPayload.pageActivityDaily=[];statsPayload.actionActivityDaily=[];await refresh();
+            check('preview closes when selected day disappears',document.querySelector('.admin-statistics-hour-preview').hidden);
             statsMode='denied';await refresh();check('access revocation stops refresh',statsIntervals.size===0&&document.querySelector('[role=status]').textContent.includes('Access expired'));
             window.dispatchEvent(new PageTransitionEvent('pagehide'));check('cleanup clears requests and timers',statsIntervals.size===0&&statsTimeouts.size===0);
+            document.getElementById('fixtureResult').textContent=JSON.stringify({checks,errors:statsErrors});document.documentElement.dataset.probeComplete='true';return;
+          }
+          if (${JSON.stringify(url.searchParams.has('interactions'))}) {
+            const checks=[];const check=(name,ok)=>checks.push({name,ok});
+            try {
+            const flush=async()=>{await frame();await frame();};
+            const chart=document.querySelector('[data-statistics-chart]');
+            const bars=chart.querySelector('.admin-statistics-bars');
+            const preview=document.getElementById('adminStatisticsHourPreview');
+            const toggleDay=document.querySelector('[data-statistics-day-toggle]');
+            toggleDay.click();await flush();
+            chart.scrollIntoView({block:'center'});await flush();
+            const bounds=bars.getBoundingClientRect();
+            const x=hour=>bounds.left+bounds.width*(hour+0.5)/24;
+            const y=bounds.top+35;
+            const pointer=(type,kind,hour,atY=y,target=bars)=>target.dispatchEvent(new PointerEvent(type,{bubbles:true,pointerType:kind,pointerId:kind==='touch'?7:1,clientX:x(hour),clientY:atY}));
+            pointer('pointermove','mouse',14);await flush();
+            check('mouse shows complete hour preview',!preview.hidden&&preview.textContent.includes('14:00–14:59')&&preview.textContent.includes('member0@example.test')&&preview.textContent.includes('Registrations')&&preview.textContent.includes('Control codes'));
+            check('preview does not expand day',toggleDay.getAttribute('aria-expanded')==='false');
+            let rect=preview.getBoundingClientRect();
+            check('preview follows pointer inside viewport',rect.top>=7&&rect.left>=7&&rect.right<=innerWidth-7&&rect.bottom<=innerHeight-7&&rect.bottom<=y-8);
+            pointer('pointermove','mouse',0);await flush();
+            check('empty hour is explicit',preview.textContent.includes('00:00–00:59')&&preview.textContent.includes('No activity recorded'));
+            pointer('pointermove','mouse',14,y,document.body);await new Promise(resolve=>setTimeout(resolve,80));
+            pointer('pointermove','mouse',14,y,preview);await new Promise(resolve=>setTimeout(resolve,100));await flush();
+            check('moving across gap into preview keeps it open',!preview.hidden);
+            pointer('pointermove','mouse',14,y,document.body);await new Promise(resolve=>setTimeout(resolve,180));await flush();
+            check('mouse leave closes preview',preview.hidden);
+            pointer('pointerdown','touch',14);await flush();pointer('pointerup','touch',14);await flush();
+            check('touch press stays open after release',!preview.hidden&&preview.textContent.includes('14:00–14:59'));
+            preview.dispatchEvent(new Event('scroll'));await flush();
+            check('scrolling long preview keeps it open',!preview.hidden);
+            document.dispatchEvent(new Event('scroll'));await flush();
+            check('page scroll closes preview',preview.hidden);
+            pointer('pointerdown','touch',14);await flush();
+            pointer('pointerdown','touch',0,y,document.body);await flush();
+            check('outside tap closes preview',preview.hidden);
+            pointer('pointerdown','touch',14);await flush();pointer('pointermove','touch',14,y+24);await flush();
+            check('vertical touch scroll cancels preview',preview.hidden);
+            chart.focus();chart.dispatchEvent(new KeyboardEvent('keydown',{bubbles:true,key:'Home'}));await flush();
+            check('keyboard selects first hour',!preview.hidden&&preview.textContent.includes('00:00–00:59'));
+            chart.dispatchEvent(new KeyboardEvent('keydown',{bubbles:true,key:'ArrowRight'}));await flush();
+            check('keyboard advances hour',preview.textContent.includes('01:00–01:59'));
+            chart.dispatchEvent(new KeyboardEvent('keydown',{bubbles:true,key:'End'}));await flush();
+            check('keyboard selects last hour',preview.textContent.includes('23:00–23:59'));
+            rect=preview.getBoundingClientRect();
+            check('edge hour preview stays on screen',rect.left>=7&&rect.right<=innerWidth-7&&rect.top>=7&&rect.bottom<=innerHeight-7);
+            chart.dispatchEvent(new KeyboardEvent('keydown',{bubbles:true,key:'Enter'}));await flush();
+            check('Enter focuses scrollable details',document.activeElement===preview&&!preview.hidden);
+            check('screen reader summary stays short',document.getElementById('adminStatisticsHourAnnouncement').textContent.includes('23:00–23:59')&&!document.getElementById('adminStatisticsHourAnnouncement').textContent.includes('member0@example.test'));
+            preview.dispatchEvent(new KeyboardEvent('keydown',{bubbles:true,key:'Escape'}));await flush();
+            check('Escape closes preview and restores chart focus',preview.hidden&&document.activeElement===chart);
+            chart.dispatchEvent(new KeyboardEvent('keydown',{bubbles:true,key:'Home'}));document.dispatchEvent(new Event('scroll'));await flush();
+            check('first keyboard hour survives focus scroll',!preview.hidden&&preview.textContent.includes('00:00–00:59'));
+            pointer('pointerdown','touch',14);await flush();
+            document.getElementById('adminStatisticsViewToggle').click();await flush();
+            check('switching to table closes preview',preview.hidden);
+            } catch(error) { statsErrors.push(String(error.stack||error)); }
             document.getElementById('fixtureResult').textContent=JSON.stringify({checks,errors:statsErrors});document.documentElement.dataset.probeComplete='true';return;
           }
           const initialMode=document.querySelector('.admin-statistics-view')?.dataset.viewMode;
@@ -132,7 +206,7 @@ export async function startStatisticsFixture({ baselineDirectory = '' } = {}) {
               entryLabels:emails.map(el=>el.textContent),emailClips:emails.filter(el=>el.getClientRects().length&&el.scrollWidth>el.clientWidth+1).length,
               legendPresent:!!document.querySelector('.admin-statistics-legend'),errors:window.statsErrors,renderMs:window.statsRenderMs,
               resources:performance.getEntriesByType('resource').map(e=>({name:new URL(e.name).pathname,bytes:e.encodedBodySize})),payloadBytes:document.getElementById('ticketActivityStatisticsData').textContent.length,
-              countDescriptions:[...document.querySelectorAll('.admin-statistics-metric')].map(el=>el.getAttribute('aria-label'))};
+              countDescriptions:Object.fromEntries(['compact','table'].map(view=>[view,[...document.querySelectorAll('.admin-statistics-'+view+' .admin-statistics-metric')].map(el=>el.getAttribute('aria-label'))]))};
             document.getElementById('fixtureResult').textContent=JSON.stringify(result);
           }
           document.documentElement.dataset.probeComplete='true';

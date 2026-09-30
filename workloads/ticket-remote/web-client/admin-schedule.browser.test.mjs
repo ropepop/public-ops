@@ -73,6 +73,14 @@ function probe() {
     check(fixture.requests.length === 1, 'navigation and state never submit a phone action');
     dispatchEvent(new Event('pagehide')); await pause();
     check(fixture.disconnects.length === 1 && fixture.disconnects[0] === false, 'pagehide disconnects the shared state connection');
+    const restores = Number(sessionStorage.getItem('adminRestoreCount') || 0);
+    if (restores < 2) {
+      sessionStorage.setItem('adminRestoreCount', String(restores + 1));
+      dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+      await new Promise(resolve => setTimeout(resolve, 200));
+      check(false, 'cached Back/Forward return reloads authenticated state');
+    }
+    check(restores === 2, 'repeated cached returns rebuild a working authenticated page');
     return { checks, errors };
   }
   run().catch(error => ({ checks, errors: [...errors, error.message] })).then(result => {

@@ -46,6 +46,7 @@ compute_release_source_commit() { printf 'permission-test-commit'; }
 compute_release_source_dirty() { printf 'clean'; }
 compute_release_source_sha256() { printf '%064d' 0; }
 validate_release_identity_values() { :; }
+remote_inline_shell() { printf '%s\n' "${test_runtime_ids:-1001:1001}"; }
 
 while IFS= read -r variable_name; do
   printf -v "${variable_name}" '%s' 'permission-test'
@@ -61,6 +62,18 @@ mkdir -p "${ARBUZAS_RELEASE_DIR}"
 printf 'old=insecure\n' > "${ARBUZAS_RELEASE_DIR}/release.env"
 chmod 0644 "${ARBUZAS_RELEASE_DIR}/release.env"
 prepare_local_release_metadata
+for service in QBITTORRENT JELLYFIN; do
+  for field in PUID PGID; do
+    grep -Fx "ARBUZAS_${service}_${field}=1001" "${ARBUZAS_RELEASE_DIR}/release.env" >/dev/null
+  done
+done
+for test_runtime_ids in 0:0 broken 1001:0; do
+  if prepare_local_release_metadata >/dev/null 2>&1; then
+    printf 'release metadata accepted invalid runtime identity\n' >&2
+    exit 1
+  fi
+done
+unset test_runtime_ids
 if [[ "$(file_mode "${ARBUZAS_RELEASE_DIR}/release.env")" != "600" ]]; then
   printf 'local release.env was not created with mode 0600\n' >&2
   exit 1

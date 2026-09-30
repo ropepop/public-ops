@@ -122,9 +122,19 @@ fn delivery_json(conn: &DbConnection, row: &TicketremotePushDelivery) -> Option<
         .ticketremote_service_monitoring_health()
         .iter()
         .find(|h| h.ticket_id == row.ticket_id)?;
+    delivery_payload(row, &subscription, &health)
+}
+
+fn delivery_payload(
+    row: &TicketremotePushDelivery,
+    subscription: &TicketremotePushSubscription,
+    health: &TicketremoteMonitoringHealth,
+) -> Option<serde_json::Value> {
     if !health.enabled
         || row.kind == "problem"
-            && (health.incident_id != row.incident_id || health.status == "ready")
+            && (health.incident_id != row.incident_id
+                || health.status == "ready"
+                || health.reason != row.reason)
         || row.kind == "recovery" && health.status != "ready"
     {
         return None;
@@ -235,6 +245,61 @@ pub(super) fn callbacks(conn: &DbConnection, app: &Arc<AppState>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn claimed_warning_is_withheld_when_the_issue_changes_before_dispatch() {
+        let mut health = TicketremoteMonitoringHealth {
+            id: "t:pixel".into(),
+            ticket_id: "t".into(),
+            backend_id: "pixel".into(),
+            enabled: true,
+            epoch: "epoch".into(),
+            status: "not_ready".into(),
+            reason: "blocked".into(),
+            enabled_at_ms: 0,
+            last_checked_at_ms: 300_000,
+            problem_started_at_ms: 0,
+            incident_id: "incident".into(),
+            alert_sent: false,
+            session_id: "phone".into(),
+            sequence: 2,
+        };
+        let subscription = TicketremotePushSubscription {
+            id: "subscription".into(),
+            ticket_id: "t".into(),
+            email: "owner@example.test".into(),
+            endpoint: "https://web.push.apple.com/test".into(),
+            p_256_dh: "public-key".into(),
+            auth: "auth-key".into(),
+        };
+        let mut row = TicketremotePushDelivery {
+            id: "delivery".into(),
+            ticket_id: "t".into(),
+            subscription_id: subscription.id.clone(),
+            incident_id: health.incident_id.clone(),
+            kind: "problem".into(),
+            reason: "blocked".into(),
+            status: "sending".into(),
+            attempts: 1,
+            next_attempt_at_ms: 0,
+            claim_id: "claim".into(),
+            claim_until_ms: 360_000,
+            expires_at_ms: 600_000,
+        };
+        assert!(delivery_payload(&row, &subscription, &health).is_some());
+        // The database retains this incident once dispatch has been attempted.
+        // Re-reading after claim must still withhold its now-obsolete warning.
+        health.reason = "busy".into();
+        assert!(delivery_payload(&row, &subscription, &health).is_none());
+        health.status = "ready".into();
+        assert!(delivery_payload(&row, &subscription, &health).is_none());
+        row.kind = "recovery".into();
+        row.reason = "ticket_ready".into();
+        assert!(delivery_payload(&row, &subscription, &health).is_some());
+        health.enabled = false;
+        assert!(delivery_payload(&row, &subscription, &health).is_none());
+    }
+
     #[test]
     fn write_routes_are_private_and_new_subscriptions_are_in_scope() {
         for route in [
@@ -251,8 +316,10 @@ mod tests {
         for table in ["monitoring_health", "push_subscription", "push_delivery"] {
             assert!(queries.contains(&format!("SELECT * FROM ticketremote_service_{table}")));
         }
-        assert!(!queries
-            .iter()
-            .any(|q| q == "SELECT * FROM ticketremote_push_subscription"));
+        assert!(
+            !queries
+                .iter()
+                .any(|q| q == "SELECT * FROM ticketremote_push_subscription")
+        );
     }
 }

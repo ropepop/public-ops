@@ -6,14 +6,18 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 DOCKER_ROOT="${REPO_ROOT}/infra/arbuzas/docker"
 DOCKER_DEFAULT_ENV_FILE="${DOCKER_ROOT}/env/arbuzas.env"
 LOCAL_RELEASES_ROOT="${REPO_ROOT}/output/arbuzas/releases"
-HOST_MIRROR_SCRIPT="${REPO_ROOT}/tools/arbuzas/host_mirror.py"
+HOST_MIRROR_SCRIPT="${REPO_ROOT}/tools/arbuzas/host-mirror.sh"
 HOST_MIRROR_ROOT="${ARBUZAS_HOST_MIRROR_ROOT:-${REPO_ROOT}/infra/arbuzas/host-mirror}"
 HOST_MIRROR_PROFILE="${ARBUZAS_HOST_MIRROR_PROFILE:-arbuzas}"
 REMOTE_RELEASES_ROOT="/etc/arbuzas/releases"
 REMOTE_CURRENT_LINK="/etc/arbuzas/current"
-DOCKER_GC_SCRIPT="${SCRIPT_DIR}/docker_gc.py"
-LOCAL_RELEASE_GC_SCRIPT="${SCRIPT_DIR}/local_release_gc.py"
-MEMORY_REPORT_SCRIPT="${SCRIPT_DIR}/memory_report.py"
+DOCKER_GC_SOURCE="${SCRIPT_DIR}/rust"
+LOCAL_RELEASE_GC_SCRIPT="${SCRIPT_DIR}/local_release_gc.sh"
+MEMORY_REPORT_MANIFEST="${SCRIPT_DIR}/rust/Cargo.toml"
+TAILSCALE_ROUTE_REMOTE_TOOL="/usr/local/libexec/arbuzas-tailscale-route"
+DEPLOYMENT_VALIDATE_LOCAL_TOOL="${SCRIPT_DIR}/rust/target/release/arbuzas-deployment-validate"
+DEPLOYMENT_VALIDATE_REMOTE_TOOL="/usr/local/libexec/arbuzas-deployment-validate"
+PUBLIC_VALIDATE_REMOTE_TOOL="/usr/local/libexec/arbuzas-public-validate"
 DOCKER_GC_REMOTE_STATE_DIR="/etc/arbuzas/docker-gc"
 DOCKER_GC_REMOTE_STATE_FILE="${DOCKER_GC_REMOTE_STATE_DIR}/state.json"
 DOCKER_GC_AUTOMATIC_STAMP_FILE="${DOCKER_GC_REMOTE_STATE_DIR}/last-automatic-success"
@@ -43,7 +47,7 @@ MEMORY_REPORT_CONFIG_ROOT="${REPO_ROOT}/infra/arbuzas/memory-report"
 MEMORY_REPORT_REMOTE_SERVICE_FILE="/etc/systemd/system/arbuzas-memory-report.service"
 MEMORY_REPORT_REMOTE_TIMER_FILE="/etc/systemd/system/arbuzas-memory-report.timer"
 MEMORY_REPORT_REMOTE_DEFAULT_FILE="/etc/default/arbuzas-memory-report"
-MEMORY_REPORT_REMOTE_SCRIPT_FILE="/usr/local/libexec/arbuzas-memory-report.py"
+MEMORY_REPORT_REMOTE_SCRIPT_FILE="/usr/local/libexec/arbuzas-memory-report"
 MEMORY_REPORT_REMOTE_OUTPUT_DIR="/var/lib/arbuzas/memory-report"
 MEMORY_REPORT_REMOTE_JSON_FILE="${MEMORY_REPORT_REMOTE_OUTPUT_DIR}/latest.json"
 MEMORY_REPORT_REMOTE_TEXT_FILE="${MEMORY_REPORT_REMOTE_OUTPUT_DIR}/latest.txt"
@@ -59,9 +63,14 @@ THINKPAD_FAN_REMOTE_TEMP_GLOB="/sys/devices/platform/thinkpad_hwmon/hwmon/hwmon*
 QBITTORRENT_CONFIG_ROOT="${REPO_ROOT}/infra/arbuzas/qbittorrent"
 QBITTORRENT_REMOTE_ROOT="/srv/arbuzas/qbittorrent"
 QBITTORRENT_REMOTE_CONFIG_FILE="${QBITTORRENT_REMOTE_ROOT}/storage/config/qBittorrent/qBittorrent.conf"
+QBITTORRENT_REMOTE_CONFIG_TOOL="/usr/local/libexec/arbuzas-qbittorrent-config"
+QBITTORRENT_STORAGE_REMOTE_TOOL="/usr/local/libexec/arbuzas-qbittorrent-storage"
+CLOUDFLARED_REMOTE_CONFIG_TOOL="/usr/local/libexec/arbuzas-cloudflared-config"
+RELEASE_ENV_REMOTE_TOOL="/usr/local/libexec/arbuzas-release-env"
 JELLYFIN_CONFIG_ROOT="${REPO_ROOT}/infra/arbuzas/jellyfin"
 JELLYFIN_REMOTE_ROOT="/srv/arbuzas/jellyfin"
 JELLYFIN_REMOTE_ADMIN_PASSWORD_FILE="/etc/arbuzas/secrets/jellyfin/admin-password.secret"
+JELLYFIN_BOOTSTRAP_REMOTE_TOOL="/usr/local/libexec/arbuzas-jellyfin-bootstrap"
 ROOT_FALLBACK_IMAGE="${ROOT_FALLBACK_IMAGE:-debian:13-slim}"
 
 if [[ -f "${DOCKER_DEFAULT_ENV_FILE}" ]]; then
@@ -87,7 +96,7 @@ ARBUZAS_TICKET_TUNNEL_UID="${ARBUZAS_TICKET_TUNNEL_UID:-501}"
 ARBUZAS_TICKET_TUNNEL_GID="${ARBUZAS_TICKET_TUNNEL_GID:-50}"
 ARBUZAS_MESHCENTRAL_HOST_PORT="${ARBUZAS_MESHCENTRAL_HOST_PORT:-28443}"
 ARBUZAS_MESHCENTRAL_HOSTNAME="${ARBUZAS_MESHCENTRAL_HOSTNAME:-mesh.jolkins.id.lv}"
-ARBUZAS_MESHCENTRAL_IMAGE="${ARBUZAS_MESHCENTRAL_IMAGE:-ghcr.io/ylianst/meshcentral:1.2.5-slim@sha256:f2250e9911480e02f861b7456dcbfaa45baeccfac9fd083d7907129dbc4f56be}"
+ARBUZAS_MESHCENTRAL_IMAGE="${ARBUZAS_MESHCENTRAL_IMAGE:-ghcr.io/ylianst/meshcentral:1.2.6-slim@sha256:48f9cb31bd1e9209b043f30c2a70a0eac1595d330b1a71ab04551eefc03347e3}"
 ARBUZAS_NETDATA_PORT="${ARBUZAS_NETDATA_PORT:-19999}"
 ARBUZAS_QBITTORRENT_WEBUI_PORT="${ARBUZAS_QBITTORRENT_WEBUI_PORT:-18080}"
 ARBUZAS_QBITTORRENT_INTERNAL_WEBUI_PORT="${ARBUZAS_QBITTORRENT_INTERNAL_WEBUI_PORT:-24680}"
@@ -126,6 +135,7 @@ VALIDATE_QBITTORRENT=0
 VALIDATE_JELLYFIN=0
 VALIDATE_MESHCENTRAL=0
 VALIDATE_TINY_VLESS=0
+VALIDATE_TUVUMA=0
 REQUESTED_SERVICES=()
 COMPOSE_TARGET_SERVICES=()
 DIAGNOSTIC_SERVICES=()
@@ -133,6 +143,9 @@ FAST_RELEASE_OVERLAY_PATHS=()
 RUN_STARTED_MILLIS=""
 DEPLOYMENT_TIMING_REPORTER="${REPO_ROOT}/workloads/operational-logging/scripts/report-deployment.sh"
 DEPLOYMENT_TIMING_ACTIVE=0
+DEPLOYMENT_TIMING_CLOCK_BIN=""
+DEPLOYMENT_TIMING_CLOCK_ORIGIN_MILLIS=0
+DEPLOYMENT_TIMING_CLOCK_ORIGIN_SECONDS=0
 DEPLOYMENT_TIMING_FINALIZED=0
 DEPLOYMENT_TIMING_RUN_ID=""
 DEPLOYMENT_TIMING_ACTION=""
@@ -141,6 +154,8 @@ DEPLOYMENT_TIMING_PROFILE="none"
 DEPLOYMENT_TIMING_TARGET="none"
 DEPLOYMENT_TIMING_PHASE_BUNDLE="-"
 DEPLOYMENT_TIMING_EXIT_CLEANUP_PATH=""
+DEPLOY_ROLLBACK_DIR=""
+DEPLOY_ROLLBACK_KEEP=0
 QBITTORRENT_SERVE_ADDED=0
 JELLYFIN_SERVE_ADDED=0
 JELLYFIN_SECRET_CREATED=0
@@ -148,6 +163,7 @@ JELLYFIN_SECRET_CREATED=0
 ALL_SERVICES=(
   train_bot
   satiksme_bot
+  satiksme_analyzer
   ticket_phone_bridge
   ticket_remote_spacetime_sidecar
   ticket_remote
@@ -159,6 +175,8 @@ ALL_SERVICES=(
   jellyfin
   meshcentral
   tiny_vless
+  tuvuma
+  tuvuma_tunnel
 )
 
 log() {
@@ -191,33 +209,35 @@ deployment_timing_resolve_target() {
   deployment_timing_safe_token_or_none "${ARBUZAS_HOST}:${selector}" 160
 }
 
-deployment_timing_now_millis() {
-  local realtime="${EPOCHREALTIME:-}"
-  local realtime_seconds=""
-  local realtime_fraction=""
-  local python_bin="${DEPLOYMENT_TIMING_CLOCK_PYTHON_BIN:-/usr/bin/python3}"
-  local python_value=""
+deployment_timing_prepare_clock() {
+  local native="${REPO_ROOT}/workloads/operational-logging/reporter/target/release/operational-deployment-report"
+  local value=""
 
-  if [[ ! -x "${python_bin}" ]]; then
-    python_bin="$(command -v python3 || true)"
+  # Prepare through the source-fresh canonical launcher once, before timing.
+  # Every subsequent clock read and detached report uses that same executable.
+  DEPLOYMENT_TIMING_CLOCK_ORIGIN_SECONDS="${SECONDS}"
+  DEPLOYMENT_TIMING_CLOCK_ORIGIN_MILLIS="$(( SECONDS * 1000 ))"
+  value="$("${DEPLOYMENT_TIMING_REPORTER}" clock-millis 2>/dev/null || true)"
+  if [[ "${value}" =~ ^[0-9]+$ ]]; then
+    DEPLOYMENT_TIMING_CLOCK_BIN="${native}"
+    DEPLOYMENT_TIMING_CLOCK_ORIGIN_SECONDS="${SECONDS}"
+    DEPLOYMENT_TIMING_CLOCK_ORIGIN_MILLIS="${value}"
   fi
-  if [[ -n "${python_bin}" ]]; then
-    python_value="$("${python_bin}" -c 'import time; clock = getattr(time, "CLOCK_MONOTONIC", None); now = time.clock_gettime_ns(clock) if clock is not None and hasattr(time, "clock_gettime_ns") else time.monotonic_ns(); print(now // 1_000_000)' 2>/dev/null || true)"
-    if [[ "${python_value}" =~ ^[0-9]+$ ]]; then
-      printf '%s' "${python_value}"
+}
+
+deployment_timing_now_millis() {
+  local value=""
+  if [[ -n "${DEPLOYMENT_TIMING_CLOCK_BIN}" ]]; then
+    value="$("${DEPLOYMENT_TIMING_CLOCK_BIN}" clock-millis 2>/dev/null || true)"
+    if [[ "${value}" =~ ^[0-9]+$ ]]; then
+      printf '%s' "${value}"
       return 0
     fi
   fi
 
-  if [[ "${realtime}" =~ ^([0-9]+)\.([0-9]+)$ ]]; then
-    realtime_seconds="${BASH_REMATCH[1]}"
-    realtime_fraction="${BASH_REMATCH[2]}000"
-    realtime_fraction="${realtime_fraction:0:3}"
-    printf '%s' "$(( 10#${realtime_seconds} * 1000 + 10#${realtime_fraction} ))"
-    return 0
-  fi
-
-  printf '%s' "$(( SECONDS * 1000 ))"
+  # Keep the native clock's origin when a later read fails. Bash's elapsed
+  # counter keeps fallback values in that domain, at one-second precision.
+  printf '%s' "$(( DEPLOYMENT_TIMING_CLOCK_ORIGIN_MILLIS + (SECONDS - DEPLOYMENT_TIMING_CLOCK_ORIGIN_SECONDS) * 1000 ))"
 }
 
 deployment_timing_elapsed_millis() {
@@ -242,20 +262,10 @@ deployment_timing_total_millis() {
 }
 
 deployment_timing_report() {
-  local python_bin=""
-  [[ "${DEPLOYMENT_TIMING_ACTIVE}" == "1" && -x "${DEPLOYMENT_TIMING_REPORTER}" ]] || return 0
-  python_bin="${OPERATIONAL_LOGGING_PYTHON_BIN:-/usr/bin/python3}"
-  if [[ ! -x "${python_bin}" ]]; then
-    python_bin="$(command -v python3 || true)"
-  fi
-  [[ -n "${python_bin}" ]] || return 0
-
-  # The worker is detached from the deployment, then waits for its one
-  # Spacetime call. Avoiding a second detach makes final events reliable while
-  # keeping local CLI setup and network latency off the critical path.
-  "${python_bin}" -c \
-    'import subprocess, sys; subprocess.Popen(sys.argv[1:], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True, start_new_session=True)' \
-    "${DEPLOYMENT_TIMING_REPORTER}" "$@" --wait >/dev/null 2>&1 || true
+  [[ "${DEPLOYMENT_TIMING_ACTIVE}" == "1" && -n "${DEPLOYMENT_TIMING_CLOCK_BIN}" ]] || return 0
+  # The native worker starts a new session and waits for its bounded retry
+  # owner; neither compiler setup nor network latency blocks the deployment.
+  "${DEPLOYMENT_TIMING_CLOCK_BIN}" detach-report "$@" >/dev/null 2>&1 || true
   return 0
 }
 
@@ -307,6 +317,13 @@ deployment_timing_on_exit() {
   if [[ -n "${DEPLOYMENT_TIMING_EXIT_CLEANUP_PATH}" ]]; then
     rm -f -- "${DEPLOYMENT_TIMING_EXIT_CLEANUP_PATH}" || true
   fi
+  if [[ -n "${DEPLOY_ROLLBACK_DIR}" ]]; then
+    if (( DEPLOY_ROLLBACK_KEEP == 1 )); then
+      echo "Exact rollback snapshot retained privately at ${DEPLOY_ROLLBACK_DIR}" >&2
+    else
+      rm -rf -- "${DEPLOY_ROLLBACK_DIR}" || true
+    fi
+  fi
   deployment_timing_finish "${exit_code}" || true
   exit "${exit_code}"
 }
@@ -336,6 +353,7 @@ start_deployment_timing_reporting() {
   [[ -x "${DEPLOYMENT_TIMING_REPORTER}" ]] || return 0
 
   DEPLOYMENT_TIMING_ACTIVE=1
+  deployment_timing_prepare_clock
   RUN_STARTED_MILLIS="$(deployment_timing_now_millis)"
   DEPLOYMENT_TIMING_ACTION="${action}"
   DEPLOYMENT_TIMING_RUN_ID="ops-${action}-$(date -u +%Y%m%dT%H%M%SZ)-$$"
@@ -572,6 +590,7 @@ remote_compose_shell() {
   # including root-only files for services that were not selected. Keep those
   # files private and run project parsing through the existing root boundary.
   remote_root_shell "
+    if [[ '${VALIDATE_TUVUMA}' == '1' ]]; then export COMPOSE_PROFILES=tuvuma-preview; fi
     compose() {
       docker compose --project-name arbuzas --env-file '${remote_release_dir}/release.env' -f '${remote_release_dir}/infra/arbuzas/docker/compose.yml' \"\$@\"
     }
@@ -599,13 +618,13 @@ remote_compose_shell() {
   "
 }
 
-resolve_local_docker_gc_script() {
+resolve_local_docker_gc_source() {
   local candidate=""
 
   for candidate in \
-    "${DOCKER_GC_SCRIPT}" \
-    "${ARBUZAS_RELEASE_DIR}/tools/arbuzas/docker_gc.py"; do
-    if [[ -f "${candidate}" ]]; then
+    "${DOCKER_GC_SOURCE}" \
+    "${ARBUZAS_RELEASE_DIR}/tools/arbuzas/rust"; do
+    if [[ -f "${candidate}/Cargo.toml" && -f "${candidate}/Dockerfile" ]]; then
       printf '%s\n' "${candidate}"
       return 0
     fi
@@ -640,7 +659,7 @@ run_local_release_cleanup() {
   esac
 
   cleanup_args=(
-    python3 "${LOCAL_RELEASE_GC_SCRIPT}"
+    "${LOCAL_RELEASE_GC_SCRIPT}"
     --releases-root "${LOCAL_RELEASES_ROOT}"
     --protect-release-id "${protect_release_id}"
     --max-age-hours "${ARBUZAS_LOCAL_RELEASE_MAX_AGE_HOURS}"
@@ -654,7 +673,7 @@ run_local_release_cleanup() {
 
 remote_run_docker_gc() {
   local mode="${1:-preview}"
-  local gc_script=""
+  local gc_source=""
   local dry_run_arg=""
 
   if [[ ! "${DOCKER_GC_RELEASE_KEEP_PER_FAMILY}" =~ ^[0-9]+$ ]]; then
@@ -673,20 +692,18 @@ remote_run_docker_gc() {
       ;;
   esac
 
-  if gc_script="$(resolve_local_docker_gc_script)"; then
-    run_ssh "$(remote_target)" \
-      "sudo -n python3 - --current-link '${REMOTE_CURRENT_LINK}' --releases-root '${REMOTE_RELEASES_ROOT}' --state-file '${DOCKER_GC_REMOTE_STATE_FILE}' --build-cache-until '${DOCKER_GC_BUILD_CACHE_UNTIL}' --release-keep-per-family '${DOCKER_GC_RELEASE_KEEP_PER_FAMILY}'${dry_run_arg}" \
-      < "${gc_script}"
-    return 0
-  fi
-
-  remote_shell "
-    gc_script='${REMOTE_CURRENT_LINK}/tools/arbuzas/docker_gc.py'
-    [[ -f \"\${gc_script}\" ]] || {
-      echo 'missing Docker GC helper locally and on the current Arbuzas release bundle' >&2
-      exit 1
-    }
-    sudo -n python3 \"\${gc_script}\" \
+  gc_source="$(resolve_local_docker_gc_source)" || {
+    echo 'missing Docker GC Rust source locally and in the selected release bundle' >&2
+    return 1
+  }
+  COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata -C "${gc_source}" -cf - Cargo.toml Cargo.lock Dockerfile src | \
+    run_ssh "$(remote_target)" "
+    set -euo pipefail
+    gc_dir=\$(mktemp -d /tmp/arbuzas-docker-gc.XXXXXX)
+    trap 'rm -rf \"\${gc_dir}\"' EXIT
+    tar -xf - -C \"\${gc_dir}\"
+    DOCKER_BUILDKIT=1 docker build --quiet --output \"type=local,dest=\${gc_dir}/native\" \"\${gc_dir}\" >&2
+    sudo -n \"\${gc_dir}/native/arbuzas-docker-gc\" \
       --current-link '${REMOTE_CURRENT_LINK}' \
       --releases-root '${REMOTE_RELEASES_ROOT}' \
       --state-file '${DOCKER_GC_REMOTE_STATE_FILE}' \
@@ -696,14 +713,15 @@ remote_run_docker_gc() {
 }
 
 remote_run_memory_report() {
-  [[ -f "${MEMORY_REPORT_SCRIPT}" ]] || {
-    echo "missing memory reporter: ${MEMORY_REPORT_SCRIPT}" >&2
-    return 1
-  }
-
-  run_ssh "$(remote_target)" \
-    "python3 - --source-label '/proc/meminfo on ${ARBUZAS_HOST}'" \
-    < "${MEMORY_REPORT_SCRIPT}"
+  require_cmd cargo
+  cargo build --quiet --locked --release --manifest-path "${MEMORY_REPORT_MANIFEST}" --target-dir "${SCRIPT_DIR}/rust/target" --bin arbuzas-memory-report -j 1
+  (
+    meminfo_file="$(mktemp "${TMPDIR:-/tmp}/arbuzas-meminfo.XXXXXX")"
+    trap 'rm -f "${meminfo_file}"' EXIT
+    run_ssh "$(remote_target)" 'cat /proc/meminfo' > "${meminfo_file}" || exit $?
+    "${SCRIPT_DIR}/rust/target/release/arbuzas-memory-report" \
+      --meminfo "${meminfo_file}" --source-label "/proc/meminfo on ${ARBUZAS_HOST}"
+  )
 }
 
 configure_remote_journald_limit() {
@@ -734,6 +752,7 @@ stage_netdata_config_to_remote() {
   local remote_tmp_dir="/tmp/arbuzas-netdata.$$"
   local remote_tarball="${remote_tmp_dir}.tar"
   local local_tarball=""
+  local native_stage_root=""
   local attempt=0
 
   [[ -d "${NETDATA_CONFIG_ROOT}" ]] || {
@@ -744,29 +763,40 @@ stage_netdata_config_to_remote() {
     echo "missing built Kitty-gration dashboard under ${NETDATA_DASHBOARD_WEB_ROOT}" >&2
     return 1
   }
-  [[ -f "${NETDATA_NATIVE_DASHBOARD_ROOT}/arbuzas_netdata_native_dashboard.py" && \
+  [[ -f "${SCRIPT_DIR}/rust/src/netdata_dashboard.rs" && \
      -f "${NETDATA_NATIVE_DASHBOARD_ROOT}/arbuzas-netdata-native-dashboard.service" && \
      -f "${NETDATA_NATIVE_DASHBOARD_ROOT}/netdata-native-dashboard.conf" ]] || {
     echo "missing native Netdata dashboard mobile adaptation under ${NETDATA_NATIVE_DASHBOARD_ROOT}" >&2
     return 1
   }
+  native_stage_root="$(stage_config_tools_to_remote)" || return $?
+  [[ "${native_stage_root}" =~ ^/tmp/arbuzas-config-tools\.[A-Za-z0-9]+$ ]] || {
+    echo 'invalid native Netdata staging path' >&2
+    return 1
+  }
   local_tarball="$(mktemp "${TMPDIR:-/tmp}/arbuzas-netdata.XXXXXX.tar")"
-  trap "rm -f -- '${local_tarball}'; trap - RETURN" RETURN
+  trap "rm -f -- '${local_tarball}'; remote_shell \"rm -rf -- '${native_stage_root}'\" >/dev/null 2>&1 || true; trap - RETURN" RETURN
   (
     cd "${NETDATA_CONFIG_ROOT}"
     COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata \
+      --exclude=native-dashboard/arbuzas_netdata_native_dashboard.py \
       -cf "${local_tarball}" \
       netdata.conf go.d web/kitty-gration native-dashboard
   )
 
   log "Staging Netdata config on ${ARBUZAS_HOST}:${remote_tmp_dir}"
   for attempt in 1 2 3; do
-    if upload_remote_file "${local_tarball}" "${remote_tarball}" && \
+    if upload_remote_file "${local_tarball}" "${remote_tarball}" \
+         "${native_stage_root}/native/arbuzas-deployment-validate" && \
        remote_inline_shell "
          trap 'rm -f -- \"${remote_tarball}\"' EXIT
          rm -rf '${remote_tmp_dir}'
          install -d '${remote_tmp_dir}'
          tar -C '${remote_tmp_dir}' -xf '${remote_tarball}'
+         source='${native_stage_root}/native/arbuzas-netdata-dashboard'
+         [[ -f \"\${source}\" && ! -L \"\${source}\" && -x \"\${source}\" ]] || { echo 'unsafe native Netdata artifact' >&2; exit 1; }
+         \"\${source}\" --help >/dev/null
+         install -m 0755 \"\${source}\" '${remote_tmp_dir}/native-dashboard/arbuzas-netdata-native-dashboard'
        "; then
       printf '%s\n' "${remote_tmp_dir}"
       return 0
@@ -841,6 +871,8 @@ restore_remote_netdata_rollback() {
 
   log "Recovery: restoring the previous Netdata config, dashboards, service state, and private route"
   remote_root_command "
+    [[ -f '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' && ! -L '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' && -x '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' ]] || { echo 'missing native deployment validator; run install-config-tools first' >&2; exit 1; }
+    '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' --help | grep -Fq 'netdata-route-previous FILE PORT' || { echo 'native deployment validator needs current Netdata commands; run install-config-tools first' >&2; exit 1; }
     [[ -d '${remote_backup_root}' ]] || {
       echo 'missing Netdata rollback snapshot: ${remote_backup_root}' >&2
       exit 1
@@ -924,46 +956,7 @@ restore_remote_netdata_rollback() {
       systemctl disable --now netdata.service >/dev/null 2>&1 || true
     fi
 
-    previous_route_state=\$(
-      NETDATA_SERVE_JSON=\"\$(cat '${remote_backup_root}/tailscale-serve.json')\" \
-      NETDATA_PORT='${ARBUZAS_NETDATA_PORT}' \
-      python3 - <<'PY'
-import json
-import os
-import subprocess
-
-payload = json.loads(os.environ['NETDATA_SERVE_JSON'])
-port = os.environ['NETDATA_PORT']
-target = '127.0.0.1:' + port
-proxy_target = 'http://' + target
-dns_name = json.loads(
-    subprocess.check_output(['tailscale', 'status', '--json'], text=True)
-).get('Self', {}).get('DNSName', '').rstrip('.')
-tcp = payload.get('TCP', {}).get(port)
-web = {
-    key: value for key, value in payload.get('Web', {}).items()
-    if key.rsplit(':', 1)[-1] == port
-}
-allow_funnel = payload.get('AllowFunnel') or {}
-funnel = {
-    str(key): value for key, value in allow_funnel.items()
-    if str(key).rsplit(':', 1)[-1] == port
-} if isinstance(allow_funnel, dict) else {'unexpected': allow_funnel}
-if funnel:
-    state = 'conflict'
-elif tcp is None and not web:
-    state = 'absent'
-elif tcp == {'TCPForward': target} and not web:
-    state = 'legacy_tcp'
-elif tcp == {'HTTPS': True} and web == {
-    dns_name + ':' + port: {'Handlers': {'/': {'Proxy': proxy_target}}}
-}:
-    state = 'exact'
-else:
-    state = 'conflict'
-print(state)
-PY
-    )
+    previous_route_state=\$('${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' netdata-route-previous '${remote_backup_root}/tailscale-serve.json' '${ARBUZAS_NETDATA_PORT}')
 
     case \"\${previous_route_state}\" in
       absent)
@@ -1002,67 +995,16 @@ install_remote_netdata() {
 
   log "Maintenance: installing Netdata and host collectors on ${ARBUZAS_HOST}"
   remote_root_command "
+    [[ -f '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' && ! -L '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' && -x '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' ]] || { echo 'missing native deployment validator; run install-config-tools first' >&2; exit 1; }
+    '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' --help | grep -Fq 'netdata-route-state FILE PORT' || { echo 'native deployment validator needs current Netdata commands; run install-config-tools first' >&2; exit 1; }
     command -v tailscale >/dev/null 2>&1 || {
       echo 'tailscale is required for private Arbuzas Netdata access' >&2
       exit 1
     }
 
     netdata_serve_json=\$(tailscale serve status --json)
-    netdata_serve_probe=\$(
-      NETDATA_SERVE_JSON=\"\${netdata_serve_json}\" \
-      NETDATA_PORT='${ARBUZAS_NETDATA_PORT}' \
-      python3 - <<'PY'
-import base64
-import json
-import os
-import subprocess
-
-payload = json.loads(os.environ['NETDATA_SERVE_JSON'])
-port = os.environ['NETDATA_PORT']
-target = '127.0.0.1:' + port
-proxy_target = 'http://' + target
-dns_name = json.loads(
-    subprocess.check_output(['tailscale', 'status', '--json'], text=True)
-).get('Self', {}).get('DNSName', '').rstrip('.')
-if not dns_name:
-    raise SystemExit('missing Tailscale DNS name for Netdata HTTPS')
-tcp = payload.get('TCP', {}).get(port)
-web = {
-    key: value for key, value in payload.get('Web', {}).items()
-    if key.rsplit(':', 1)[-1] == port
-}
-allow_funnel = payload.get('AllowFunnel') or {}
-if not isinstance(allow_funnel, dict):
-    raise SystemExit('unexpected Tailscale AllowFunnel shape')
-funnel = {
-    str(key): value for key, value in allow_funnel.items()
-    if str(key).rsplit(':', 1)[-1] == port
-}
-if funnel:
-    state = 'conflict'
-elif tcp is None and not web:
-    state = 'absent'
-elif (
-    tcp == {'HTTPS': True}
-    and web == {
-        dns_name + ':' + port: {
-            'Handlers': {'/': {'Proxy': proxy_target}}
-        }
-    }
-):
-    state = 'exact'
-elif tcp == {'TCPForward': target} and not web:
-    state = 'legacy_tcp'
-else:
-    state = 'conflict'
-encoded = base64.b64encode(
-    json.dumps(payload, sort_keys=True, separators=(',', ':')).encode()
-).decode()
-print(state + '|' + encoded)
-PY
-    )
-    netdata_serve_state=\${netdata_serve_probe%%|*}
-    netdata_serve_before=\${netdata_serve_probe#*|}
+    netdata_serve_state=\$(printf '%s\\n' \"\${netdata_serve_json}\" | '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' netdata-route-state - '${ARBUZAS_NETDATA_PORT}')
+    netdata_serve_before=\$(printf '%s\\n' \"\${netdata_serve_json}\" | base64 | tr -d '\\n')
     case \"\${netdata_serve_state}\" in
       absent|exact|legacy_tcp)
         ;;
@@ -1073,7 +1015,7 @@ PY
     esac
 
     tmpdir=\$(mktemp -d)
-    trap 'rm -rf \"\${tmpdir}\" \"\${dashboard_next:-}\" \"\${dashboard_previous:-}\" \"${remote_stage_root}\"' EXIT
+    trap 'rm -rf \"\${tmpdir}\" \"\${dashboard_next:-}\" \"\${dashboard_previous:-}\" \"${remote_stage_root}\"; [[ -z \"\${patcher_next:-}\" ]] || rm -f -- \"\${patcher_next}\"' EXIT
 
     if command -v netdata >/dev/null 2>&1 && systemctl cat netdata.service >/dev/null 2>&1; then
       echo 'Existing Netdata Agent detected; keeping its installed package version'
@@ -1104,7 +1046,9 @@ PY
       echo 'staged Kitty-gration dashboard is missing build.json' >&2
       exit 1
     }
-    [[ -f '${remote_stage_root}/native-dashboard/arbuzas_netdata_native_dashboard.py' ]] || {
+    [[ -f '${remote_stage_root}/native-dashboard/arbuzas-netdata-native-dashboard' && \
+       -x '${remote_stage_root}/native-dashboard/arbuzas-netdata-native-dashboard' && \
+       ! -L '${remote_stage_root}/native-dashboard/arbuzas-netdata-native-dashboard' ]] || {
       echo 'staged native Netdata dashboard patcher is missing' >&2
       exit 1
     }
@@ -1138,9 +1082,15 @@ PY
       \"\$(dirname '${NETDATA_REMOTE_NATIVE_DASHBOARD_PATCHER}')\" \
       \"\$(dirname '${NETDATA_REMOTE_NATIVE_DASHBOARD_SERVICE}')\" \
       \"\$(dirname '${NETDATA_REMOTE_NATIVE_DASHBOARD_DROPIN}')\"
+    [[ ! -L '${NETDATA_REMOTE_NATIVE_DASHBOARD_PATCHER}' && \
+       ( ! -e '${NETDATA_REMOTE_NATIVE_DASHBOARD_PATCHER}' || -f '${NETDATA_REMOTE_NATIVE_DASHBOARD_PATCHER}' ) ]] || { echo 'unsafe Netdata helper destination' >&2; exit 1; }
+    '${remote_stage_root}/native-dashboard/arbuzas-netdata-native-dashboard' --help >/dev/null
+    patcher_next=\$(mktemp '${NETDATA_REMOTE_NATIVE_DASHBOARD_PATCHER}.next.XXXXXX')
     install -o root -g root -m 0755 \
-      '${remote_stage_root}/native-dashboard/arbuzas_netdata_native_dashboard.py' \
-      '${NETDATA_REMOTE_NATIVE_DASHBOARD_PATCHER}'
+      '${remote_stage_root}/native-dashboard/arbuzas-netdata-native-dashboard' \
+      \"\${patcher_next}\"
+    mv -fT -- \"\${patcher_next}\" '${NETDATA_REMOTE_NATIVE_DASHBOARD_PATCHER}'
+    patcher_next=''
     install -o root -g root -m 0644 \
       '${remote_stage_root}/native-dashboard/arbuzas-netdata-native-dashboard.service' \
       '${NETDATA_REMOTE_NATIVE_DASHBOARD_SERVICE}'
@@ -1157,16 +1107,7 @@ PY
     find "\${dashboard_next}" -type f -exec touch {} +
     if [[ -d '${NETDATA_REMOTE_DASHBOARD_DIR}' && -f '${NETDATA_REMOTE_DASHBOARD_DIR}/build.json' ]]; then
       previous_active_assets=\$(
-        python3 - '${NETDATA_REMOTE_DASHBOARD_DIR}/build.json' <<'PY'
-import json
-import re
-import sys
-
-assets = json.load(open(sys.argv[1], encoding='utf-8')).get('assets', [])
-for asset in assets:
-    if re.fullmatch(r'(?:app|native-mobile)\.[A-Z0-9]{8}\.(?:js|css)', str(asset)):
-        print(asset)
-PY
+        '${NETDATA_REMOTE_NATIVE_DASHBOARD_PATCHER}' active-assets '${NETDATA_REMOTE_DASHBOARD_DIR}/build.json'
       )
       for previous_asset in \
         '${NETDATA_REMOTE_DASHBOARD_DIR}'/app.*.js \
@@ -1243,62 +1184,10 @@ PY
     fi
 
     netdata_serve_after=\$(tailscale serve status --json | base64 | tr -d '\\n')
-    if ! NETDATA_SERVE_BEFORE=\"\${netdata_serve_before}\" \
-         NETDATA_SERVE_AFTER=\"\${netdata_serve_after}\" \
-         NETDATA_PORT='${ARBUZAS_NETDATA_PORT}' \
-         python3 - <<'PY'
-import base64
-import copy
-import json
-import os
-import subprocess
-
-port = os.environ['NETDATA_PORT']
-target = '127.0.0.1:' + port
-proxy_target = 'http://' + target
-before = json.loads(base64.b64decode(os.environ['NETDATA_SERVE_BEFORE']))
-after = json.loads(base64.b64decode(os.environ['NETDATA_SERVE_AFTER']))
-dns_name = json.loads(
-    subprocess.check_output(['tailscale', 'status', '--json'], text=True)
-).get('Self', {}).get('DNSName', '').rstrip('.')
-if not dns_name:
-    raise SystemExit('missing Tailscale DNS name for Netdata HTTPS')
-tcp = after.get('TCP', {}).get(port)
-web = {
-    key: value for key, value in after.get('Web', {}).items()
-    if key.rsplit(':', 1)[-1] == port
-}
-allow_funnel = after.get('AllowFunnel') or {}
-if not isinstance(allow_funnel, dict):
-    raise SystemExit('unexpected Tailscale AllowFunnel shape')
-funnel = {
-    str(key): value for key, value in allow_funnel.items()
-    if str(key).rsplit(':', 1)[-1] == port
-}
-expected_web = {
-    dns_name + ':' + port: {
-        'Handlers': {'/': {'Proxy': proxy_target}}
-    }
-}
-if tcp != {'HTTPS': True} or web != expected_web or funnel:
-    raise SystemExit(
-        'unexpected Netdata Serve route: tcp={!r}, web={!r}, funnel={!r}'.format(
-            tcp, web, funnel
-        )
-    )
-
-def without_netdata_route(payload):
-    result = copy.deepcopy(payload)
-    result.get('TCP', {}).pop(port, None)
-    for key in list(result.get('Web', {})):
-        if key.rsplit(':', 1)[-1] == port:
-            result['Web'].pop(key, None)
-    return result
-
-if without_netdata_route(before) != without_netdata_route(after):
-    raise SystemExit('unrelated Tailscale Serve routes changed while adding Netdata')
-PY
-    then
+    if ! '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' netdata-route-post \
+         <(printf '%s' \"\${netdata_serve_before}\" | base64 -d) \
+         <(printf '%s' \"\${netdata_serve_after}\" | base64 -d) \
+         '${ARBUZAS_NETDATA_PORT}'; then
       if [[ \"\${netdata_https_added}\" == '1' ]]; then
         tailscale serve --yes --https ${ARBUZAS_NETDATA_PORT} off || true
       fi
@@ -1311,23 +1200,71 @@ PY
   " 1
 }
 
+stage_config_tools_to_remote() {
+  local source_base64=""
+  source_base64="$(COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata -C "${SCRIPT_DIR}/rust" -cf - Cargo.toml Cargo.lock src | base64 | tr -d '\n')" || return $?
+  remote_shell "
+    stage_root=\$(mktemp -d /tmp/arbuzas-config-tools.XXXXXX)
+    trap 'rm -rf -- \"\${stage_root}\"' EXIT
+    install -d \"\${stage_root}/rust\" \"\${stage_root}/native\"
+    printf '%s' '${source_base64}' | base64 -d | tar -xf - -C \"\${stage_root}/rust\"
+    docker run --rm --cpus=1 --memory=1g --memory-swap=1g \\
+      --user \"\$(id -u):\$(id -g)\" -e CARGO_HOME=/tmp/cargo \\
+      -v \"\${stage_root}:/stage\" -w /stage/rust rust:1.94-bookworm \\
+      sh -ec 'cargo build --locked --release --bin arbuzas-qbittorrent-config --bin arbuzas-cloudflared-config --bin arbuzas-release-env --bin arbuzas-tailscale-route --bin arbuzas-jellyfin-bootstrap --bin arbuzas-qbittorrent-storage --bin arbuzas-deployment-validate --bin arbuzas-public-validate --bin arbuzas-netdata-dashboard --bin arbuzas-meshcentral-renew-cert --target-dir /tmp/target -j 1 >&2; cp /tmp/target/release/arbuzas-qbittorrent-config /tmp/target/release/arbuzas-cloudflared-config /tmp/target/release/arbuzas-release-env /tmp/target/release/arbuzas-tailscale-route /tmp/target/release/arbuzas-jellyfin-bootstrap /tmp/target/release/arbuzas-qbittorrent-storage /tmp/target/release/arbuzas-deployment-validate /tmp/target/release/arbuzas-public-validate /tmp/target/release/arbuzas-netdata-dashboard /tmp/target/release/arbuzas-meshcentral-renew-cert /stage/native/' >&2
+    rm -rf -- \"\${stage_root}/rust\"
+    trap - EXIT
+    printf '%s\\n' \"\${stage_root}\"
+  "
+}
+
+install_remote_config_tools() {
+  local stage_root=""
+  stage_root="$(stage_config_tools_to_remote)" || return $?
+  [[ "${stage_root}" =~ ^/tmp/arbuzas-config-tools\.[A-Za-z0-9]+$ ]] || {
+    echo 'invalid native configuration staging path' >&2
+    return 1
+  }
+  log "Installing native configuration tools on ${ARBUZAS_HOST}"
+  remote_root_command "
+    stage_root='${stage_root}'
+    install_root=''
+    trap 'rm -rf -- \"\${stage_root}\"; [[ -z \"\${install_root}\" ]] || rm -rf -- \"\${install_root}\"' EXIT
+    [[ -d \"\${stage_root}\" && ! -L \"\${stage_root}\" ]] || { echo 'unsafe native configuration staging directory' >&2; exit 1; }
+    [[ ! -L /usr/local/libexec ]] || { echo 'unsafe libexec directory' >&2; exit 1; }
+    install -d -o root -g root -m 0755 /usr/local/libexec
+    install_root=\$(mktemp -d /usr/local/libexec/.arbuzas-config-tools.XXXXXX)
+    for tool in arbuzas-qbittorrent-config arbuzas-cloudflared-config arbuzas-release-env arbuzas-tailscale-route arbuzas-jellyfin-bootstrap arbuzas-qbittorrent-storage arbuzas-deployment-validate arbuzas-public-validate; do
+      source=\"\${stage_root}/native/\${tool}\"
+      destination=\"/usr/local/libexec/\${tool}\"
+      [[ -f \"\${source}\" && ! -L \"\${source}\" && -x \"\${source}\" && ! -L \"\${destination}\" ]] || { echo \"unsafe native configuration tool: \${tool}\" >&2; exit 1; }
+      [[ ! -e \"\${destination}\" || -f \"\${destination}\" ]] || { echo \"non-regular native configuration destination: \${tool}\" >&2; exit 1; }
+      \"\${source}\" --help >/dev/null
+      install -o root -g root -m 0755 \"\${source}\" \"\${install_root}/\${tool}\"
+    done
+    for tool in arbuzas-qbittorrent-config arbuzas-cloudflared-config arbuzas-release-env arbuzas-tailscale-route arbuzas-jellyfin-bootstrap arbuzas-qbittorrent-storage arbuzas-deployment-validate arbuzas-public-validate; do
+      mv -fT -- \"\${install_root}/\${tool}\" \"/usr/local/libexec/\${tool}\"
+    done
+  " 1
+}
+
 stage_memory_report_config_to_remote() {
   local remote_tmp_dir="/tmp/arbuzas-memory-report.$$"
   local memory_report_tree_base64=""
-  local memory_report_script_base64=""
+  local memory_report_source_base64=""
   local attempt=0
 
   [[ -d "${MEMORY_REPORT_CONFIG_ROOT}" ]] || {
     echo "missing memory report config root: ${MEMORY_REPORT_CONFIG_ROOT}" >&2
     return 1
   }
-  [[ -f "${MEMORY_REPORT_SCRIPT}" ]] || {
-    echo "missing memory reporter: ${MEMORY_REPORT_SCRIPT}" >&2
+  [[ -f "${MEMORY_REPORT_MANIFEST}" ]] || {
+    echo "missing memory reporter: ${MEMORY_REPORT_MANIFEST}" >&2
     return 1
   }
 
   memory_report_tree_base64="$(COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata -C "${MEMORY_REPORT_CONFIG_ROOT}" -cf - . | base64 | tr -d '\n')"
-  memory_report_script_base64="$(base64 < "${MEMORY_REPORT_SCRIPT}" | tr -d '\n')"
+  memory_report_source_base64="$(COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata -C "${SCRIPT_DIR}/rust" -cf - Cargo.toml Cargo.lock src | base64 | tr -d '\n')"
 
   log "Staging memory report service config on ${ARBUZAS_HOST}:${remote_tmp_dir}"
   for attempt in 1 2 3; do
@@ -1335,8 +1272,13 @@ stage_memory_report_config_to_remote() {
       rm -rf '${remote_tmp_dir}'
       install -d '${remote_tmp_dir}'
       printf '%s' '${memory_report_tree_base64}' | base64 -d | tar -xf - -C '${remote_tmp_dir}'
-      install -d '${remote_tmp_dir}/usr/local/libexec'
-      printf '%s' '${memory_report_script_base64}' | base64 -d > '${remote_tmp_dir}/usr/local/libexec/arbuzas-memory-report.py'
+      install -d '${remote_tmp_dir}/usr/local/libexec' '${remote_tmp_dir}/rust'
+      printf '%s' '${memory_report_source_base64}' | base64 -d | tar -xf - -C '${remote_tmp_dir}/rust'
+      docker run --rm --cpus=1 --memory=1g --memory-swap=1g \
+        --user \"\$(id -u):\$(id -g)\" -e CARGO_HOME=/tmp/cargo \
+        -v '${remote_tmp_dir}:/stage' -w /stage/rust rust:1.94-bookworm \
+        sh -ec 'cargo build --locked --release --bin arbuzas-memory-report --target-dir /tmp/target -j 1 >&2; cp /tmp/target/release/arbuzas-memory-report /stage/usr/local/libexec/arbuzas-memory-report' >&2
+      rm -rf '${remote_tmp_dir}/rust'
     "; then
       printf '%s\n' "${remote_tmp_dir}"
       return 0
@@ -1356,10 +1298,6 @@ install_remote_memory_report() {
 
   log "Maintenance: installing the corrected memory report service on ${ARBUZAS_HOST}"
   remote_root_command "
-    command -v python3 >/dev/null 2>&1 || {
-      echo 'python3 is required for the Arbuzas memory report service' >&2
-      exit 1
-    }
     [[ -r /proc/meminfo ]] || {
       echo '/proc/meminfo is required for the Arbuzas memory report service' >&2
       exit 1
@@ -1367,6 +1305,7 @@ install_remote_memory_report() {
 
     trap 'rm -rf \"${remote_stage_root}\"' EXIT
 
+    '${remote_stage_root}/usr/local/libexec/arbuzas-memory-report' --format json >/dev/null
     tar -C '${remote_stage_root}' -cf - . | tar -C / -xf -
     chmod 0644 '${MEMORY_REPORT_REMOTE_DEFAULT_FILE}' '${MEMORY_REPORT_REMOTE_SERVICE_FILE}' '${MEMORY_REPORT_REMOTE_TIMER_FILE}'
     chmod 0755 '${MEMORY_REPORT_REMOTE_SCRIPT_FILE}'
@@ -1475,58 +1414,69 @@ install_remote_thinkpad_fan() {
   "
 }
 
-run_automatic_remote_docker_gc() {
-  local cooldown_status=""
-  if [[ ! "${DOCKER_GC_AUTOMATIC_MIN_INTERVAL_SECONDS}" =~ ^[0-9]+$ ]]; then
-    log "Cleanup warning: invalid automatic cleanup interval; the release remains successful"
-    return 0
+automatic_docker_gc_classify() {
+  local decision="" message=""
+  automatic_gc_next=""
+  if ! decision="$("${DEPLOYMENT_VALIDATE_LOCAL_TOOL}" automatic-gc-policy "$@")"; then
+    log "Cleanup warning: automatic cleanup cooldown could not be checked; skipping cleanup without affecting the release"
+    return 1
   fi
+  IFS=$'\t' read -r automatic_gc_next message <<< "${decision}"
+  case "${automatic_gc_next}" in
+    check|skip|apply|stamp|done) ;;
+    *) return 1 ;;
+  esac
+  if [[ -n "${message}" ]]; then
+    log "${message}"
+  fi
+}
+
+run_automatic_remote_docker_gc() {
+  local cooldown_status="" automatic_gc_next="" outcome="ok"
+  automatic_docker_gc_classify interval "${DOCKER_GC_AUTOMATIC_MIN_INTERVAL_SECONDS}" || return 0
+  [[ "${automatic_gc_next}" == "check" ]] || return 0
   if ! cooldown_status="$(remote_root_command "
     now=\$(date +%s)
-    last=0
-    if [[ -f '${DOCKER_GC_AUTOMATIC_STAMP_FILE}' && ! -L '${DOCKER_GC_AUTOMATIC_STAMP_FILE}' ]]; then
-      read -r last < '${DOCKER_GC_AUTOMATIC_STAMP_FILE}' || last=0
-    fi
-    [[ \"\${last}\" =~ ^[0-9]+$ ]] || last=0
-    if (( now - last >= ${DOCKER_GC_AUTOMATIC_MIN_INTERVAL_SECONDS} )); then
-      printf 'due\n'
-    else
-      printf 'recent\n'
-    fi
+    '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' automatic-gc-due '${DOCKER_GC_AUTOMATIC_STAMP_FILE}' \"\${now}\" '${DOCKER_GC_AUTOMATIC_MIN_INTERVAL_SECONDS}'
   " 1 | tail -n 1 | tr -d '\r\n')"; then
-    log "Cleanup warning: automatic cleanup cooldown could not be checked; skipping cleanup without affecting the release"
-    return 0
+    outcome="failed"
   fi
-  if [[ "${cooldown_status}" == "recent" ]]; then
-    log "Cleanup: automatic Docker/release cleanup already succeeded within 24 hours"
-    return 0
-  fi
-  if [[ "${cooldown_status}" != "due" ]]; then
-    log "Cleanup warning: automatic cleanup cooldown returned an invalid status; skipping cleanup without affecting the release"
-    return 0
-  fi
-
-  log "Cleanup: applying unused-image, old-release, and seven-day build-cache policy"
+  automatic_docker_gc_classify cooldown "${outcome}" "${cooldown_status}" || return 0
+  [[ "${automatic_gc_next}" == "apply" ]] || return 0
+  outcome="ok"
   if ! remote_run_docker_gc apply; then
-    log "Cleanup warning: Docker/release cleanup failed on ${ARBUZAS_HOST}, but the release remains successful"
-    return 0
+    outcome="failed"
   fi
+  automatic_docker_gc_classify applied "${outcome}" "${ARBUZAS_HOST}" || return 0
+  [[ "${automatic_gc_next}" == "stamp" ]] || return 0
+  outcome="ok"
   if ! remote_root_command "
     stamp_tmp=\$(mktemp '${DOCKER_GC_REMOTE_STATE_DIR}/.automatic-success.XXXXXX')
     trap 'rm -f \"\${stamp_tmp}\"' EXIT
     date +%s > \"\${stamp_tmp}\"
     install -o root -g root -m 0600 \"\${stamp_tmp}\" '${DOCKER_GC_AUTOMATIC_STAMP_FILE}'
   " 1; then
-    log "Cleanup warning: cleanup succeeded but its cooldown marker could not be written"
+    outcome="failed"
   fi
+  automatic_docker_gc_classify stamped "${outcome}" || return 0
 }
 
 upload_remote_file() {
   local local_path="$1"
   local remote_path="$2"
   local remote_path_q=""
+  local finalizer="${3:-${DEPLOYMENT_VALIDATE_REMOTE_TOOL}}"
+  local finalizer_q=""
+  local receipt="" upload_size="" upload_hash=""
+  require_cmd cargo
+  cargo build --quiet --locked --release --manifest-path "${SCRIPT_DIR}/rust/Cargo.toml" \
+    --target-dir "${SCRIPT_DIR}/rust/target" --bin arbuzas-deployment-validate -j 1 || return $?
+  receipt="$("${SCRIPT_DIR}/rust/target/release/arbuzas-deployment-validate" upload-receipt "${local_path}")" || return $?
+  [[ "${receipt}" =~ ^[0-9]+\ [a-f0-9]{64}$ ]] || { echo 'invalid native upload receipt' >&2; return 1; }
+  read -r upload_size upload_hash <<< "${receipt}"
 
   remote_path_q="$(shell_quote "${remote_path}")"
+  finalizer_q="$(shell_quote "${finalizer}")"
 
   run_ssh \
     -o ConnectTimeout=15 \
@@ -1534,6 +1484,12 @@ upload_remote_file() {
     -o ServerAliveCountMax=3 \
     "$(remote_target)" \
     "set -euo pipefail;
+     [[ -f ${finalizer_q} && ! -L ${finalizer_q} && -x ${finalizer_q} ]] || {
+       echo 'missing native upload finalizer; run install-config-tools first' >&2; exit 1;
+     };
+     ${finalizer_q} --help | grep -Fq 'upload-finalize STAGING_DIR SOURCE DESTINATION LENGTH SHA256' || {
+       echo 'native upload finalizer needs current commands; run install-config-tools first' >&2; exit 1;
+     };
      umask 077;
      remote_path=${remote_path_q};
      remote_dir=\$(dirname -- \"\${remote_path}\");
@@ -1560,34 +1516,8 @@ upload_remote_file() {
      : > \"\${staged_path}\";
      chmod 0600 \"\${staged_path}\";
      cat > \"\${staged_path}\";
-     python3 - \"\${staging_dir}\" \"\${staged_path}\" \"\${remote_path}\" <<'PY'
-import os
-import pathlib
-import stat
-import sys
-
-directory = pathlib.Path(sys.argv[1])
-source = pathlib.Path(sys.argv[2])
-destination = pathlib.Path(sys.argv[3])
-directory_stat = directory.lstat()
-source_stat = source.lstat()
-if not stat.S_ISDIR(directory_stat.st_mode) or stat.S_IMODE(directory_stat.st_mode) != 0o700:
-    raise SystemExit('refusing unsafe remote upload staging directory')
-if not stat.S_ISREG(source_stat.st_mode) or stat.S_IMODE(source_stat.st_mode) != 0o600:
-    raise SystemExit('refusing unsafe remote upload staging file')
-try:
-    destination_stat = destination.lstat()
-except FileNotFoundError:
-    pass
-else:
-    if not stat.S_ISREG(destination_stat.st_mode):
-        raise SystemExit('refusing unsafe remote upload target')
-os.replace(source, destination)
-os.chmod(destination, 0o600)
-destination_stat = destination.lstat()
-if not stat.S_ISREG(destination_stat.st_mode) or stat.S_IMODE(destination_stat.st_mode) != 0o600:
-    raise SystemExit('remote upload target is not a private regular file')
-PY" \
+     ${finalizer_q} upload-finalize \
+       \"\${staging_dir}\" \"\${staged_path}\" \"\${remote_path}\" '${upload_size}' '${upload_hash}';" \
     < "${local_path}"
 }
 
@@ -1602,6 +1532,7 @@ Actions:
   cleanup-docker    Preview the bounded Docker image, release, and build-cache cleanup policy; use --apply to delete
   memory-report     Report corrected host memory pressure and provider-like cached-inclusive memory from /proc/meminfo
   install-memory-report   Install the corrected host memory report service and timer on the live host
+  install-config-tools    Install native configuration programs without changing settings or services
   validate-memory-report  Validate the corrected host memory report service, timer, and latest snapshot
   install-netdata   Install Netdata plus hardware monitoring packages on the live host and publish it privately over Tailscale
   validate-netdata  Validate the live Netdata host install, private Tailscale access, and expected host charts
@@ -1624,10 +1555,11 @@ Options:
   --apply            Apply cleanup-docker candidates (preview is the default)
 
 Services:
-  train_bot, train_tunnel, satiksme_bot, satiksme_tunnel, ticket_phone_bridge,
+  train_bot, train_tunnel, satiksme_bot, satiksme_analyzer, satiksme_tunnel, ticket_phone_bridge,
   ticket_remote_spacetime_sidecar, ticket_remote, ticket_remote_tunnel,
   qbittorrent, qbittorrent_housekeeper,
   jellyfin,
+  tuvuma, tuvuma_tunnel (preview; explicit selection and verified energy cap required),
   tiny_vless (separate Compose project; explicit selection required to recreate)
 EOF
 }
@@ -1731,265 +1663,83 @@ is_known_service() {
   array_contains "${service_name}" "${ALL_SERVICES[@]}"
 }
 
-mark_validation_group() {
-  local group_name="$1"
-  case "${group_name}" in
-    train)
-      VALIDATE_TRAIN=1
-      append_unique DIAGNOSTIC_SERVICES train_bot
-      append_unique DIAGNOSTIC_SERVICES train_tunnel
-      ;;
-    satiksme)
-      VALIDATE_SATIKSME=1
-      append_unique DIAGNOSTIC_SERVICES satiksme_bot
-      append_unique DIAGNOSTIC_SERVICES satiksme_tunnel
-      ;;
-    ticket_phone_bridge)
-      VALIDATE_TICKET_PHONE_BRIDGE=1
-      append_unique DIAGNOSTIC_SERVICES ticket_phone_bridge
-      ;;
-    ticket_remote)
-      VALIDATE_TICKET_REMOTE=1
-      append_unique DIAGNOSTIC_SERVICES ticket_phone_bridge
-      append_unique DIAGNOSTIC_SERVICES ticket_remote_spacetime_sidecar
-      append_unique DIAGNOSTIC_SERVICES ticket_remote
-      append_unique DIAGNOSTIC_SERVICES ticket_remote_tunnel
-      ;;
-    qbittorrent)
-      VALIDATE_QBITTORRENT=1
-      append_unique DIAGNOSTIC_SERVICES qbittorrent
-      append_unique DIAGNOSTIC_SERVICES qbittorrent_housekeeper
-      ;;
-    jellyfin)
-      VALIDATE_JELLYFIN=1
-      append_unique DIAGNOSTIC_SERVICES jellyfin
-      ;;
-    meshcentral)
-      VALIDATE_MESHCENTRAL=1
-      append_unique DIAGNOSTIC_SERVICES meshcentral
-      ;;
-    tiny_vless)
-      VALIDATE_TINY_VLESS=1
-      ;;
-    *)
-      echo "Unknown validation group: ${group_name}" >&2
-      exit 2
-      ;;
-  esac
-}
+
 
 resolve_requested_services() {
-  local service_name
-
-  if (( ${#REQUESTED_SERVICES[@]} == 0 )); then
-    return
-  fi
-
-  TARGETED_MODE=1
-
-  for service_name in "${REQUESTED_SERVICES[@]}"; do
-    case "${service_name}" in
-      train_bot)
-        append_unique COMPOSE_TARGET_SERVICES train_bot
-        append_unique COMPOSE_TARGET_SERVICES train_tunnel
-        mark_validation_group train
+  case "${action}" in deploy|validate|rollback) ;; *) return 0 ;; esac
+  local plan="" key="" values="" index=0
+  local -a keys=(targeted compose diagnostic validation build pull tunnels all all_tunnels)
+  require_cmd cargo
+  cargo build --quiet --locked --release --manifest-path "${SCRIPT_DIR}/rust/Cargo.toml" \
+    --target-dir "${SCRIPT_DIR}/rust/target" --bin arbuzas-deployment-validate -j 1 || return $?
+  plan="$("${SCRIPT_DIR}/rust/target/release/arbuzas-deployment-validate" service-plan \
+    "${VALIDATION_PROFILE}" ${REQUESTED_SERVICES[@]+"${REQUESTED_SERVICES[@]}"})" || return $?
+  while IFS=$'\t' read -r key values; do
+    if [[ "${key}" != "${keys[index]:-}" ]]; then
+      echo 'Invalid native service plan' >&2
+      return 2
+    fi
+    case "${key}" in
+      targeted)
+        case "${values}" in 0|1) TARGETED_MODE="${values}" ;; *) return 2 ;; esac
         ;;
-      train_tunnel)
-        append_unique COMPOSE_TARGET_SERVICES train_bot
-        append_unique COMPOSE_TARGET_SERVICES train_tunnel
-        mark_validation_group train
+      compose) IFS=' ' read -r -a COMPOSE_TARGET_SERVICES <<< "${values}" ;;
+      diagnostic) IFS=' ' read -r -a DIAGNOSTIC_SERVICES <<< "${values}" ;;
+      validation)
+        [[ "${values}" =~ ^[01](\ [01]){8}$ ]] || return 2
+        read -r VALIDATE_TRAIN VALIDATE_SATIKSME VALIDATE_TICKET_PHONE_BRIDGE VALIDATE_TICKET_REMOTE \
+          VALIDATE_QBITTORRENT VALIDATE_JELLYFIN VALIDATE_MESHCENTRAL VALIDATE_TINY_VLESS VALIDATE_TUVUMA <<< "${values}"
         ;;
-      satiksme_bot)
-        append_unique COMPOSE_TARGET_SERVICES satiksme_bot
-        append_unique COMPOSE_TARGET_SERVICES satiksme_tunnel
-        mark_validation_group satiksme
-        ;;
-      satiksme_tunnel)
-        append_unique COMPOSE_TARGET_SERVICES satiksme_bot
-        append_unique COMPOSE_TARGET_SERVICES satiksme_tunnel
-        mark_validation_group satiksme
-        ;;
-      ticket_phone_bridge)
-        append_unique COMPOSE_TARGET_SERVICES ticket_phone_bridge
-        mark_validation_group ticket_phone_bridge
-        ;;
-      ticket_remote)
-        if [[ "${VALIDATION_PROFILE}" == "fast" ]]; then
-          append_unique COMPOSE_TARGET_SERVICES ticket_remote
-        else
-          append_unique COMPOSE_TARGET_SERVICES ticket_phone_bridge
-          append_unique COMPOSE_TARGET_SERVICES ticket_remote_spacetime_sidecar
-          append_unique COMPOSE_TARGET_SERVICES ticket_remote
-          append_unique COMPOSE_TARGET_SERVICES ticket_remote_tunnel
-        fi
-        mark_validation_group ticket_remote
-        ;;
-      ticket_remote_spacetime_sidecar)
-        append_unique COMPOSE_TARGET_SERVICES ticket_remote_spacetime_sidecar
-        if [[ "${VALIDATION_PROFILE}" != "fast" ]]; then
-          append_unique COMPOSE_TARGET_SERVICES ticket_remote
-        fi
-        mark_validation_group ticket_remote
-        ;;
-      ticket_remote_tunnel)
-        append_unique COMPOSE_TARGET_SERVICES ticket_remote_tunnel
-        mark_validation_group ticket_remote
-        ;;
-      qbittorrent|qbittorrent_housekeeper)
-        append_unique COMPOSE_TARGET_SERVICES qbittorrent
-        append_unique COMPOSE_TARGET_SERVICES qbittorrent_housekeeper
-        mark_validation_group qbittorrent
-        ;;
-      jellyfin)
-        append_unique COMPOSE_TARGET_SERVICES jellyfin
-        mark_validation_group jellyfin
-        ;;
-      meshcentral)
-        append_unique COMPOSE_TARGET_SERVICES meshcentral
-        mark_validation_group meshcentral
-        ;;
-      tiny_vless)
-        # tiny-vless remains a distinct Compose project. It is deliberately
-        # kept out of the main arbuzas Compose service selection.
-        mark_validation_group tiny_vless
-        ;;
-      *)
-        echo "Unknown service: ${service_name}" >&2
-        exit 2
-        ;;
+      build) IFS=' ' read -r -a COMPOSE_BUILD_SERVICES <<< "${values}" ;;
+      pull) IFS=' ' read -r -a COMPOSE_PULL_SERVICES <<< "${values}" ;;
+      tunnels) IFS=' ' read -r -a COMPOSE_TUNNEL_SERVICES <<< "${values}" ;;
+      all) IFS=' ' read -r -a COMPOSE_ALL_SERVICES <<< "${values}" ;;
+      all_tunnels) IFS=' ' read -r -a COMPOSE_ALL_TUNNEL_SERVICES <<< "${values}" ;;
     esac
-  done
+    index=$((index + 1))
+  done <<< "${plan}"
+  [[ "${index}" == 9 ]] || { echo 'Incomplete native service plan' >&2; return 2; }
 }
 
 populate_current_diagnostic_services() {
-  local array_name="$1"
-  local service_name
-  if (( TARGETED_MODE == 0 )); then
-    eval "${array_name}=()"
-    for service_name in "${ALL_SERVICES[@]}"; do
-      [[ "${service_name}" == "tiny_vless" ]] && continue
-      append_unique "${array_name}" "${service_name}"
-    done
-  else
-    eval "${array_name}=()"
-    for service_name in ${DIAGNOSTIC_SERVICES[@]+"${DIAGNOSTIC_SERVICES[@]}"}; do
-      append_unique "${array_name}" "${service_name}"
-    done
-  fi
+  IFS=' ' read -r -a "$1" <<< "${DIAGNOSTIC_SERVICES[*]-}"
+}
+
+compose_service_args() {
+  if (( $# > 0 )); then printf ' %s' "$@"; fi
 }
 
 compose_target_service_args() {
-  local service_args=""
-  local service_name
-  for service_name in ${COMPOSE_TARGET_SERVICES[@]+"${COMPOSE_TARGET_SERVICES[@]}"}; do
-    service_args+=" ${service_name}"
-  done
-  printf '%s' "${service_args}"
+  compose_service_args ${COMPOSE_TARGET_SERVICES[@]+"${COMPOSE_TARGET_SERVICES[@]}"}
 }
 
 compose_target_service_args_without_tunnels() {
-  local service_args=""
   local service_name
   for service_name in ${COMPOSE_TARGET_SERVICES[@]+"${COMPOSE_TARGET_SERVICES[@]}"}; do
-    case "${service_name}" in
-      train_tunnel|satiksme_tunnel|ticket_remote_tunnel)
-        continue
-        ;;
-      *)
-        service_args+=" ${service_name}"
-        ;;
-    esac
+    array_contains "${service_name}" ${COMPOSE_TUNNEL_SERVICES[@]+"${COMPOSE_TUNNEL_SERVICES[@]}"} && continue
+    printf ' %s' "${service_name}"
   done
-  printf '%s' "${service_args}"
 }
 
 compose_target_tunnel_service_args() {
-  local service_args=""
-  local service_name
-  for service_name in ${COMPOSE_TARGET_SERVICES[@]+"${COMPOSE_TARGET_SERVICES[@]}"}; do
-    case "${service_name}" in
-      train_tunnel|satiksme_tunnel|ticket_remote_tunnel)
-        service_args+=" ${service_name}"
-        ;;
-    esac
-  done
-  printf '%s' "${service_args}"
+  (( TARGETED_MODE == 1 )) || return 0
+  compose_service_args ${COMPOSE_TUNNEL_SERVICES[@]+"${COMPOSE_TUNNEL_SERVICES[@]}"}
 }
 
 compose_all_service_args() {
-  local service_args=""
-  local service_name
-  local all_services=(
-    train_bot
-    satiksme_bot
-    ticket_phone_bridge
-    ticket_remote_spacetime_sidecar
-    ticket_remote
-    qbittorrent
-    qbittorrent_housekeeper
-    jellyfin
-    meshcentral
-  )
-  for service_name in "${all_services[@]}"; do
-    service_args+=" ${service_name}"
-  done
-  printf '%s' "${service_args}"
+  compose_service_args ${COMPOSE_ALL_SERVICES[@]+"${COMPOSE_ALL_SERVICES[@]}"}
 }
 
 compose_all_tunnel_service_args() {
-  printf '%s' " train_tunnel satiksme_tunnel ticket_remote_tunnel"
+  compose_service_args ${COMPOSE_ALL_TUNNEL_SERVICES[@]+"${COMPOSE_ALL_TUNNEL_SERVICES[@]}"}
 }
 
 compose_build_service_args() {
-  local service_args=""
-  local service_name
-  local -a candidates=()
-  local -a build_services=(
-    train_bot
-    satiksme_bot
-    ticket_phone_bridge
-    ticket_remote_spacetime_sidecar
-    ticket_remote
-    qbittorrent
-    qbittorrent_housekeeper
-  )
-
-  if (( TARGETED_MODE == 1 )); then
-    candidates=("${COMPOSE_TARGET_SERVICES[@]}")
-  else
-    candidates=("${build_services[@]}")
-  fi
-  for service_name in ${candidates[@]+"${candidates[@]}"}; do
-    if array_contains "${service_name}" "${build_services[@]}"; then
-      service_args+=" ${service_name}"
-    fi
-  done
-  printf '%s' "${service_args}"
+  compose_service_args ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"}
 }
 
 compose_pull_service_args() {
-  local service_args=""
-  local service_name
-  local -a candidates=()
-  local -a pull_services=(
-    jellyfin
-    meshcentral
-    train_tunnel
-    satiksme_tunnel
-    ticket_remote_tunnel
-  )
-
-  if (( TARGETED_MODE == 1 )); then
-    candidates=("${COMPOSE_TARGET_SERVICES[@]}")
-  else
-    candidates=("${pull_services[@]}")
-  fi
-  for service_name in ${candidates[@]+"${candidates[@]}"}; do
-    if array_contains "${service_name}" "${pull_services[@]}"; then
-      service_args+=" ${service_name}"
-    fi
-  done
-  printf '%s' "${service_args}"
+  compose_service_args ${COMPOSE_PULL_SERVICES[@]+"${COMPOSE_PULL_SERVICES[@]}"}
 }
 
 targeted_service_selected() {
@@ -2021,9 +1771,76 @@ tiny_vless_deployment_selected() {
   return 1
 }
 
+require_tuvuma_budget_verification() {
+  (( VALIDATE_TUVUMA == 1 )) || return 0
+  case "${action}" in deploy|rollback) ;; *) return 0 ;; esac
+  if [[ "${TUVUMA_ACCOUNT_ENERGY_CAP_VERIFIED:-}" != "40000" ]]; then
+    echo 'Tuvuma deployment requires verified 40000-TeV account monthly spending protection. After verifying the saved provider limit, set TUVUMA_ACCOUNT_ENERGY_CAP_VERIFIED=40000; this flag does not configure a limit.' >&2
+    return 1
+  fi
+}
+
 tiny_vless_manager_source_dir() {
   local release_id="${1:-${ARBUZAS_RELEASE_ID}}"
   printf '%s/infra/arbuzas/tiny-vless' "${REMOTE_RELEASES_ROOT}/${release_id}"
+}
+
+prepare_remote_tiny_vless_native_at_source() {
+  local source_dir="$1"
+  local remote_script="source_dir=$(shell_quote "${source_dir}")"
+  remote_script+=$'\n'
+  remote_script+="$(cat <<'REMOTE_TINY_NATIVE'
+source_dir=$(readlink -f "$source_dir")
+[[ -d "$source_dir" && ! -L "$source_dir/rust" ]] || exit 1
+for path in Cargo.toml Cargo.lock src/main.rs src/manager.rs; do
+  [[ -f "$source_dir/rust/$path" && ! -L "$source_dir/rust/$path" ]] || exit 1
+done
+[[ -z $(find "$source_dir/rust/src" -type l -print -quit) ]] || exit 1
+release_root=$(dirname "$(dirname "$(dirname "$source_dir")")")
+native_root="$release_root/generated/native"
+[[ ! -L "$release_root/generated" && ! -L "$native_root" ]] || exit 1
+source_hash=$(cd "$source_dir/rust" && { printf '%s\n' rust:1.94-bookworm; sha256sum Cargo.toml Cargo.lock; find src -type f -print0 | sort -z | xargs -0 sha256sum; } | sha256sum | cut -d' ' -f1)
+cache_valid() {
+  local root="${1:-$native_root}"
+  [[ -f "$root/tiny-vless-source.sha256" && ! -L "$root/tiny-vless-source.sha256" && $(cat "$root/tiny-vless-source.sha256") == "$source_hash" ]] || return 1
+  [[ -f "$root/tiny-vless-binaries.sha256" && ! -L "$root/tiny-vless-binaries.sha256" ]] || return 1
+  for bin in tiny-vless-manager tiny-vless-host-policy; do
+    [[ -f "$root/$bin" && ! -L "$root/$bin" && $(stat -c '%u:%g:%a' "$root/$bin") == 0:0:755 ]] || return 1
+    [[ $(od -An -tx1 -N6 "$root/$bin" | tr -d ' \n') == 7f454c460201 ]] || return 1
+    [[ $(od -An -tx1 -j18 -N2 "$root/$bin" | tr -d ' \n') == 3e00 ]] || return 1
+  done
+  (cd "$root" && sha256sum tiny-vless-manager tiny-vless-host-policy | cmp -s - tiny-vless-binaries.sha256)
+}
+if cache_valid; then exit 0; fi
+stage_root=$(mktemp -d /tmp/tiny-vless-native.XXXXXX)
+install_root=''
+trap 'rm -rf -- "$stage_root"; [[ -z "$install_root" ]] || sudo -n rm -rf -- "$install_root"' EXIT
+trap 'exit 143' TERM
+trap 'exit 130' INT
+mkdir "$stage_root/rust" "$stage_root/native"
+cp -R "$source_dir/rust/Cargo.toml" "$source_dir/rust/Cargo.lock" "$source_dir/rust/src" "$stage_root/rust/"
+docker run --rm --cpus=1 --memory=1g --memory-swap=1g \
+  --user "$(id -u):$(id -g)" -e CARGO_HOME=/tmp/cargo \
+  -v "$stage_root:/stage" -w /stage/rust rust:1.94-bookworm \
+  sh -ec 'cargo build --locked --release --bin tiny-vless-manager --bin tiny-vless-host-policy --target-dir /tmp/target -j1 >&2; cp /tmp/target/release/tiny-vless-manager /tmp/target/release/tiny-vless-host-policy /stage/native/' >&2
+printf '%s\n' "$source_hash" > "$stage_root/native/tiny-vless-source.sha256"
+(cd "$stage_root/native" && sha256sum tiny-vless-manager tiny-vless-host-policy > tiny-vless-binaries.sha256)
+sudo -n install -d -o root -g root -m 0755 "$release_root/generated" "$native_root"
+install_root=$(sudo -n mktemp -d "$native_root/.tiny-vless-install.XXXXXX")
+sudo -n chmod 0755 "$install_root"
+for file in tiny-vless-manager tiny-vless-host-policy tiny-vless-source.sha256 tiny-vless-binaries.sha256; do
+  mode=0755
+  [[ "$file" != *.sha256 ]] || mode=0644
+  sudo -n install -o root -g root -m "$mode" "$stage_root/native/$file" "$install_root/$file"
+done
+cache_valid "$install_root" || exit 1
+for file in tiny-vless-manager tiny-vless-host-policy tiny-vless-binaries.sha256 tiny-vless-source.sha256; do
+  sudo -n mv -T "$install_root/$file" "$native_root/$file"
+done
+cache_valid || exit 1
+REMOTE_TINY_NATIVE
+)"
+  remote_shell "${remote_script}" || return $?
 }
 
 run_remote_tiny_vless_manager_at_source() {
@@ -2031,10 +1848,38 @@ run_remote_tiny_vless_manager_at_source() {
   local source_dir="$2"
   local validation_level="${3:-${VALIDATION_PROFILE}}"
   local manager_path=""
+  local manager_prefix=""
+  local source_kind=""
   local level_args=""
   local action_args=""
 
-  manager_path="${source_dir}/manage.py"
+  source_dir="$(remote_shell "readlink -f $(shell_quote "${source_dir}")")" || return $?
+  [[ -n "${source_dir}" ]] || return 1
+  source_kind="$(remote_shell "
+    [[ -d $(shell_quote "${source_dir}") ]] || exit 1
+    manifest=$(shell_quote "${source_dir}/rust/Cargo.toml")
+    if [[ -L \"\${manifest}\" || ( -e \"\${manifest}\" && ! -f \"\${manifest}\" ) ]]; then
+      echo 'invalid tiny-vless native manifest in release' >&2
+      exit 1
+    elif [[ -f \"\${manifest}\" ]]; then
+      printf '%s\\n' native
+    else
+      [[ -f $(shell_quote "${source_dir}/manage.py") && ! -L $(shell_quote "${source_dir}/manage.py") ]] || exit 1
+      printf '%s\\n' historical
+    fi
+  ")" || return $?
+  case "${source_kind}" in
+    native)
+      prepare_remote_tiny_vless_native_at_source "${source_dir}" || return $?
+      manager_path="${source_dir%/infra/arbuzas/tiny-vless}/generated/native/tiny-vless-manager"
+      ;;
+    historical)
+      # Retained releases without Rust keep their frozen rollback owner.
+      manager_path="${source_dir}/manage.py"
+      manager_prefix="python3 "
+      ;;
+    *) return 1 ;;
+  esac
   if [[ "${manager_action}" == "validate" ]]; then
     level_args=" --level $(shell_quote "${validation_level}")"
   fi
@@ -2046,7 +1891,7 @@ run_remote_tiny_vless_manager_at_source() {
       echo 'missing tiny-vless component manager in release' >&2
       exit 1
     }
-    python3 $(shell_quote "${manager_path}") $(shell_quote "${manager_action}") \\
+    ${manager_prefix}$(shell_quote "${manager_path}") $(shell_quote "${manager_action}") \\
       --source-dir $(shell_quote "${source_dir}")${level_args}${action_args}
   " 1
 }
@@ -2127,6 +1972,7 @@ collect_remote_validation_diagnostics() {
   remote_compose_shell "${diagnostics_release_dir}" "
     compose ps >&2 || true
     for service_name in${service_args}; do
+      case \"\${service_name}\" in tuvuma|tuvuma_tunnel) continue ;; esac
       echo \"--- logs: \${service_name} ---\" >&2
       compose logs --tail=80 \"\${service_name}\" >&2 || true
     done
@@ -2231,31 +2077,6 @@ is_tailscale_ipv4() {
   (( 10#${o1} == 100 && 10#${o2} >= 64 && 10#${o2} <= 127 ))
 }
 
-resolve_remote_public_ipv4() {
-  local ip=""
-  ip="$(
-    remote_shell "
-      if command -v curl >/dev/null 2>&1; then
-        if ip=\$(curl -4 -fsS --max-time 10 'https://ifconfig.me/ip' 2>/dev/null); then
-          printf '%s\n' \"\${ip}\"
-          exit 0
-        fi
-        if ip=\$(curl -4 -fsS --max-time 10 'https://api.ipify.org' 2>/dev/null); then
-          printf '%s\n' \"\${ip}\"
-          exit 0
-        fi
-      fi
-      python3 - <<'PY'
-import urllib.request
-
-print(urllib.request.urlopen('https://ifconfig.me/ip', timeout=10).read().decode().strip())
-PY
-    " 2>/dev/null | tail -n 1 | tr -d '\r\n[:space:]'
-  )" || return 1
-  is_valid_ipv4 "${ip}" || return 1
-  printf '%s\n' "${ip}"
-}
-
 resolve_remote_tailscale_ipv4() {
   local ip="${ARBUZAS_TAILSCALE_IPV4}"
 
@@ -2293,16 +2114,7 @@ resolve_remote_tailnet_self_name() {
 
   hostname="$(
     remote_inline_shell "
-      python3 - <<'PY'
-import json
-import subprocess
-
-payload = json.loads(subprocess.check_output(['tailscale', 'status', '--json'], text=True))
-hostname = payload.get('Self', {}).get('DNSName', '').strip().rstrip('.')
-if not hostname:
-    raise SystemExit('missing Arbuzas Tailscale DNS name')
-print(hostname)
-PY
+      '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' tailnet-self-name
     " 2>/dev/null | tail -n 1 | tr -d '\r\n[:space:]'
   )" || return 1
 
@@ -2345,97 +2157,7 @@ validate_remote_netdata() {
 
   log "Validate: the shared dashboard API contract returns current data"
   remote_root_command "
-    NETDATA_DASHBOARD_API_ROOT='http://127.0.0.1:${ARBUZAS_NETDATA_PORT}' \
-    python3 - <<'PY'
-import json
-import math
-import os
-import time
-import urllib.request
-
-base = os.environ['NETDATA_DASHBOARD_API_ROOT']
-queries = {
-    'cpu': (
-        '/api/v3/data?contexts=system.cpu&after=-900&points=60&time_group=avg&group_by=dimension',
-        {'user', 'system'},
-    ),
-    'memory': (
-        '/api/v3/data?contexts=system.ram&after=-900&points=60&time_group=avg&group_by=dimension',
-        {'free', 'used', 'cached', 'buffers'},
-    ),
-    'load': (
-        '/api/v3/data?contexts=system.load&after=-900&points=60&time_group=avg&group_by=dimension',
-        {'load1'},
-    ),
-    'network': (
-        '/api/v3/data?contexts=system.net&after=-900&points=60&time_group=avg&group_by=dimension',
-        {'received', 'sent'},
-    ),
-    'disk I/O': (
-        '/api/v3/data?contexts=disk.io&instances=disk.sda&after=-900&points=60&time_group=avg&group_by=dimension',
-        {'reads', 'writes'},
-    ),
-    'disk utilization': (
-        '/api/v3/data?contexts=disk.util&instances=disk_util.sda&after=-900&points=60&time_group=avg&group_by=dimension',
-        {'utilization'},
-    ),
-    'disk space': (
-        '/api/v3/data?contexts=disk.space&instances=disk_space.%2F&after=-60&points=1&time_group=avg&group_by=dimension',
-        {'avail', 'used', 'reserved for root'},
-    ),
-    'uptime': (
-        '/api/v3/data?contexts=system.uptime&after=-60&points=1&time_group=avg&group_by=dimension',
-        {'uptime'},
-    ),
-    'services': (
-        '/api/v3/data?contexts=systemd.service_unit_state&after=-60&points=1&time_group=avg&group_by=instance,dimension',
-        set(),
-    ),
-    'container CPU': (
-        '/api/v3/data?contexts=cgroup.cpu&after=-60&points=1&time_group=avg&group_by=instance',
-        set(),
-    ),
-    'container memory': (
-        '/api/v3/data?contexts=cgroup.mem_usage&after=-60&points=1&time_group=avg&group_by=instance',
-        set(),
-    ),
-}
-
-def fetch(path):
-    request = urllib.request.Request(base + path, headers={'Accept': 'application/json'})
-    with urllib.request.urlopen(request, timeout=30) as response:
-        return json.load(response)
-
-nodes = fetch('/api/v3/nodes').get('nodes')
-if not isinstance(nodes, list) or not nodes or not nodes[0].get('v'):
-    raise SystemExit('dashboard nodes endpoint did not return the Netdata node and version')
-
-alarms = fetch('/api/v1/alarms?active').get('alarms')
-if not isinstance(alarms, dict):
-    raise SystemExit('dashboard alarms endpoint did not return an alarms object')
-
-for name, (path, required_labels) in queries.items():
-    result = fetch(path).get('result', {})
-    labels = result.get('labels')
-    rows = result.get('data')
-    if not isinstance(labels, list) or labels[:1] != ['time'] or not isinstance(rows, list) or not rows:
-        raise SystemExit(f'dashboard {name} query returned no labeled data rows')
-    missing = required_labels.difference(labels)
-    if missing:
-        raise SystemExit(f'dashboard {name} query is missing labels: {sorted(missing)}')
-    timestamps = [float(row[0]) for row in rows if isinstance(row, list) and row and math.isfinite(float(row[0]))]
-    if not timestamps or time.time() - max(timestamps) > 120:
-        raise SystemExit(f'dashboard {name} query returned delayed metric samples')
-
-    if name == 'services':
-        for service in ('containerd', 'docker', 'netdata', 'ssh', 'tailscaled'):
-            if not any(f'unit_{service}_service_state@' in str(label) for label in labels):
-                raise SystemExit(f'dashboard services query is missing {service}.service')
-    elif name == 'container CPU' and not any('.cpu@' in str(label) for label in labels):
-        raise SystemExit('dashboard container CPU query returned no container instances')
-    elif name == 'container memory' and not any('.mem_usage@' in str(label) for label in labels):
-        raise SystemExit('dashboard container memory query returned no container instances')
-PY
+    '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' netdata-api 'http://127.0.0.1:${ARBUZAS_NETDATA_PORT}'
   "
 
   log "Validate: Netdata stays private, unclaimed, and opted out of telemetry"
@@ -2494,226 +2216,12 @@ PY
     netdata_package_verify=\$(mktemp)
     trap 'rm -f \"\${netdata_package_verify}\"' EXIT
     dpkg --verify netdata-dashboard > \"\${netdata_package_verify}\" || true
-    NETDATA_NATIVE_WEB_ROOT='${NETDATA_REMOTE_WEB_ROOT}' \
-    NETDATA_NATIVE_BASE='http://127.0.0.1:${ARBUZAS_NETDATA_PORT}' \
-    NETDATA_PACKAGE_VERIFY=\"\${netdata_package_verify}\" \
-    python3 - <<'PY'
-import json
-import os
-import re
-import stat
-import urllib.request
-from pathlib import Path
-
-root = Path(os.environ['NETDATA_NATIVE_WEB_ROOT'])
-entrypoints = [
-    root / 'index.html',
-    root / 'v3/agent.html',
-    root / 'v3/index.html',
-    root / 'v3/local-agent.html',
-]
-marker = '<!-- arbuzas-native-mobile:start -->'
-manifest = json.loads((root / 'kitty-gration/build.json').read_text(encoding='utf-8'))
-native = manifest.get('nativeMobile', {})
-script_name = native.get('script')
-stylesheet_name = native.get('stylesheet')
-if not isinstance(script_name, str) or not isinstance(stylesheet_name, str):
-    raise SystemExit('native mobile manifest is missing its script or stylesheet')
-quote = chr(34)
-stylesheet_tag = (
-    f'<link rel={quote}stylesheet{quote} href={quote}/kitty-gration/{stylesheet_name}{quote} '
-    f'data-kitty-netdata-mobile={quote}stylesheet{quote}>'
-)
-script_tag = (
-    f'<script defer src={quote}/kitty-gration/{script_name}{quote} '
-    f'data-kitty-netdata-mobile={quote}script{quote}></script>'
-)
-viewport = re.compile(
-    r'<meta\b[^>]*\bname\s*=\s*(?:\x22|\x27)viewport(?:\x22|\x27)[^>]*>',
-    re.IGNORECASE,
-)
-device_width = re.compile(r'\bwidth\s*=\s*device-width\b', re.IGNORECASE)
-managed = set()
-for path in entrypoints:
-    if path.is_symlink() or not path.is_file():
-        raise SystemExit(f'native Netdata entrypoint is missing or unsafe: {path}')
-    details = path.stat()
-    if details.st_uid != 0 or details.st_gid != 0:
-        raise SystemExit(f'native Netdata entrypoint is not root-owned: {path}')
-    if stat.S_IMODE(details.st_mode) != 0o644:
-        raise SystemExit(f'native Netdata entrypoint mode is not 0644: {path}')
-    document = path.read_text(encoding='utf-8')
-    matches = list(viewport.finditer(document))
-    if len(matches) != 1 or not device_width.search(matches[0].group(0)):
-        raise SystemExit(f'native Netdata entrypoint has no unique responsive viewport: {path}')
-    if document.count(marker) != 1:
-        raise SystemExit(f'native Netdata entrypoint has no unique managed block: {path}')
-    if document.count(stylesheet_tag) != 1 or document.count(script_tag) != 1:
-        raise SystemExit(f'native Netdata entrypoint does not reference the current mobile assets: {path}')
-    if marker in document:
-        managed.add(str(path))
-
-reported = set()
-verify_path = Path(os.environ['NETDATA_PACKAGE_VERIFY'])
-for line in verify_path.read_text(encoding='utf-8').splitlines():
-    fields = line.split()
-    if fields:
-        reported.add(fields[-1])
-unexpected = reported.difference(managed)
-missing = managed.difference(reported)
-if unexpected:
-    raise SystemExit(f'unexpected modified netdata-dashboard package files: {sorted(unexpected)!r}')
-if missing:
-    raise SystemExit(f'dpkg did not report the managed native HTML changes: {sorted(missing)!r}')
-
-base = os.environ['NETDATA_NATIVE_BASE']
-for path in ('/', '/v3/agent.html', '/v3/', '/v3/local-agent.html'):
-    with urllib.request.urlopen(base + path, timeout=30) as response:
-        served = response.read().decode('utf-8')
-    if served.count(stylesheet_tag) != 1 or served.count(script_tag) != 1:
-        raise SystemExit(f'Netdata did not serve the current native mobile assets at {path}')
-PY
+    '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' netdata-native '${NETDATA_REMOTE_WEB_ROOT}' \"\${netdata_package_verify}\" 'http://127.0.0.1:${ARBUZAS_NETDATA_PORT}'
   "
 
   log "Validate: the shared Kitty-gration dashboard is installed and served"
   remote_root_command "
-    NETDATA_DASHBOARD_DIR='${NETDATA_REMOTE_DASHBOARD_DIR}' \
-    NETDATA_DASHBOARD_URL='http://127.0.0.1:${ARBUZAS_NETDATA_PORT}/kitty-gration/' \
-    python3 - <<'PY'
-import json
-import os
-import re
-import stat
-import urllib.request
-from email.utils import parsedate_to_datetime
-from pathlib import Path
-
-root = Path(os.environ['NETDATA_DASHBOARD_DIR'])
-if not root.is_dir() or root.is_symlink():
-    raise SystemExit('managed Kitty-gration dashboard directory is missing or unsafe')
-
-manifest_path = root / 'build.json'
-manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
-if manifest.get('dashboard') != 'Kitty-gration Operations':
-    raise SystemExit('unexpected Kitty-gration dashboard manifest name')
-if manifest.get('ui') != 'arrow' or manifest.get('api') != 'netdata-v3':
-    raise SystemExit('Kitty-gration dashboard manifest is missing its UI or API contract')
-
-assets = manifest.get('assets')
-if not isinstance(assets, list) or len(assets) != 4:
-    raise SystemExit('Kitty-gration dashboard manifest must list four hashed assets')
-native_mobile = manifest.get('nativeMobile')
-if not isinstance(native_mobile, dict) or set(native_mobile) != {'script', 'stylesheet', 'viewport'}:
-    raise SystemExit('Kitty-gration dashboard manifest is missing its exact nativeMobile contract')
-native_script_name = native_mobile.get('script')
-native_style_name = native_mobile.get('stylesheet')
-if not re.fullmatch(r'native-mobile\.[A-Z0-9]{8}\.js', str(native_script_name)):
-    raise SystemExit('native Netdata mobile JavaScript is not safely content-hashed')
-if not re.fullmatch(r'native-mobile\.[A-Z0-9]{8}\.css', str(native_style_name)):
-    raise SystemExit('native Netdata mobile stylesheet is not safely content-hashed')
-if native_mobile.get('viewport') != 'width=device-width, initial-scale=1, viewport-fit=cover':
-    raise SystemExit('native Netdata mobile viewport is unexpected')
-if native_script_name not in assets or native_style_name not in assets:
-    raise SystemExit('native Netdata mobile assets are absent from the manifest asset list')
-if len(set(assets)) != len(assets):
-    raise SystemExit('Kitty-gration dashboard manifest repeats an asset')
-expected_files = {'index.html', 'build.json', *assets}
-entries = list(root.iterdir())
-if any(path.is_symlink() or not path.is_file() for path in entries):
-    raise SystemExit('dashboard directory contains a symlink or non-file entry')
-actual_files = {path.name for path in entries}
-missing_files = expected_files.difference(actual_files)
-if missing_files:
-    raise SystemExit(
-        'Kitty-gration dashboard is missing current files: {!r}'.format(sorted(missing_files))
-    )
-retained_assets = actual_files.difference(expected_files)
-invalid_retained = sorted(
-    name for name in retained_assets
-    if not re.fullmatch(r'(?:app|native-mobile)\.[A-Z0-9]{8}\.(?:js|css)', name)
-)
-if invalid_retained:
-    raise SystemExit(f'dashboard contains invalid retained assets: {invalid_retained!r}')
-
-for path in [root, *entries]:
-    details = path.stat()
-    if details.st_uid != 0:
-        raise SystemExit(f'dashboard path is not root-owned: {path}')
-    if path.is_dir():
-        if stat.S_IMODE(details.st_mode) != 0o755:
-            raise SystemExit(f'dashboard directory mode is not 0755: {path}')
-    elif stat.S_IMODE(details.st_mode) != 0o644:
-        raise SystemExit(f'dashboard file mode is not 0644: {path}')
-    if path.is_symlink():
-        raise SystemExit(f'dashboard path must not be a symlink: {path}')
-
-index = (root / 'index.html').read_text(encoding='utf-8')
-if 'Kitty-gration Operations' not in index or 'data-dashboard-build=' not in index:
-    raise SystemExit('Kitty-gration dashboard index is missing its visible title or build marker')
-for asset in assets:
-    if asset.startswith('app.') and './' + asset not in index:
-        raise SystemExit(f'dashboard index does not reference {asset}')
-    if not re.fullmatch(r'(?:app|native-mobile)\.[A-Z0-9]{8}\.(?:js|css)', str(asset)):
-        raise SystemExit(f'unsafe dashboard asset name: {asset}')
-
-script_name = next((asset for asset in assets if asset.startswith('app.') and asset.endswith('.js')), None)
-style_name = next((asset for asset in assets if asset.startswith('app.') and asset.endswith('.css')), None)
-if script_name is None or style_name is None:
-    raise SystemExit('dashboard manifest is missing its app JavaScript or CSS')
-script = (root / script_name).read_text(encoding='utf-8')
-stylesheet = (root / style_name).read_text(encoding='utf-8')
-for marker in (
-    'netdataDashboardUi',
-    '/api/v3/data?contexts=system.cpu',
-    '/api/v3/data?contexts=cgroup.cpu',
-    'Containers by memory',
-    'Core control plane',
-):
-    if marker not in script:
-        raise SystemExit(f'dashboard JavaScript is missing marker: {marker}')
-if '.summary-grid' not in stylesheet or '@media(max-width:720px)' not in stylesheet:
-    raise SystemExit('dashboard stylesheet is missing desktop or phone layout rules')
-
-native_script = (root / native_script_name).read_text(encoding='utf-8')
-native_stylesheet = (root / native_style_name).read_text(encoding='utf-8')
-selector_quote = chr(34)
-for marker in (
-    f'#main > [data-testid={selector_quote}collapsible{selector_quote}]',
-    f'[data-testid={selector_quote}sidebar-tabs{selector_quote}]',
-    f'[data-testid={selector_quote}sidebarHeader-icon{selector_quote}]',
-    'requestAnimationFrame',
-    'MutationObserver',
-    'kittyNetdataMobileShim',
-):
-    if marker not in native_script:
-        raise SystemExit(f'native Netdata mobile JavaScript is missing marker: {marker}')
-for marker in (
-    '@media(max-width:700px)',
-    '[data-testid=dashboard-list]',
-    '[data-menuid]',
-    'scroll-snap-type:x mandatory',
-    '[data-testid=chart][data-chartid]',
-):
-    if marker not in native_stylesheet:
-        raise SystemExit(f'native Netdata mobile stylesheet is missing marker: {marker}')
-
-with urllib.request.urlopen(os.environ['NETDATA_DASHBOARD_URL'], timeout=30) as response:
-    served_index = response.read().decode('utf-8')
-    cache_control = response.headers.get('Cache-Control', '').strip().lower()
-    expires = response.headers.get('Expires', '').strip()
-if 'Kitty-gration Operations' not in served_index:
-    raise SystemExit('Netdata did not serve the managed Kitty-gration dashboard')
-if cache_control == 'public':
-    if not expires:
-        raise SystemExit('cacheable dashboard index is missing an Expires header')
-    cache_seconds = (parsedate_to_datetime(expires).timestamp() - __import__('time').time())
-    if not 82_000 <= cache_seconds <= 88_000:
-        raise SystemExit(f'unexpected dashboard index cache lifetime: {cache_seconds:.0f} seconds')
-for asset in assets:
-    with urllib.request.urlopen(os.environ['NETDATA_DASHBOARD_URL'] + asset, timeout=30) as response:
-        if not response.read(1):
-            raise SystemExit(f'Netdata served an empty dashboard asset: {asset}')
-PY
+    '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' netdata-dashboard '${NETDATA_REMOTE_DASHBOARD_DIR}' 'http://127.0.0.1:${ARBUZAS_NETDATA_PORT}/kitty-gration/'
   "
 
   log "Validate: netdata binds only to loopback"
@@ -2741,139 +2249,7 @@ PY
 
   log "Validate: Netdata charts cover the host, disks, containers, and core services"
   remote_root_command "
-    NETDATA_CHARTS_URL='http://127.0.0.1:${ARBUZAS_NETDATA_PORT}/api/v1/charts' \
-    NETDATA_INFO_URL='http://127.0.0.1:${ARBUZAS_NETDATA_PORT}/api/v1/info' \
-    NETDATA_EXPECTED_CONTAINERS=\"\$(docker ps --filter 'label=com.docker.compose.project=arbuzas' --format '{{.Names}}' | sort | tr '\\n' ',')\" \
-    python3 - <<'PY'
-import json
-import os
-import sys
-import time
-import urllib.request
-
-with urllib.request.urlopen(os.environ['NETDATA_INFO_URL'], timeout=30) as response:
-    info = json.load(response)
-
-reported_hostname = info.get('host_labels', {}).get('_hostname')
-if reported_hostname != 'kitty-gration':
-    print('unexpected Netdata hostname: {!r}'.format(reported_hostname), file=sys.stderr)
-    sys.exit(1)
-
-expected_labels = {
-    'environment': 'production',
-    'role': 'application-host',
-    'stack': 'arbuzas',
-    'access': 'tailscale-private',
-}
-labels = info.get('host_labels', {})
-missing_labels = {
-    key: value for key, value in expected_labels.items()
-    if labels.get(key) != value
-}
-if missing_labels:
-    print(f'missing expected Netdata host labels: {missing_labels}', file=sys.stderr)
-    sys.exit(1)
-
-expected_containers = [
-    name for name in os.environ.get('NETDATA_EXPECTED_CONTAINERS', '').split(',')
-    if name
-]
-if not expected_containers:
-    print('no running Arbuzas containers were available for Netdata validation', file=sys.stderr)
-    sys.exit(1)
-
-expected_service_charts = {
-    'systemdunits_kitty-gration-core.unit_containerd_service_state',
-    'systemdunits_kitty-gration-core.unit_docker_service_state',
-    'systemdunits_kitty-gration-core.unit_netdata_service_state',
-    'systemdunits_kitty-gration-core.unit_ssh_service_state',
-    'systemdunits_kitty-gration-core.unit_tailscaled_service_state',
-}
-
-deadline = time.monotonic() + 90
-last_missing = []
-missing_container_charts = []
-missing_service_charts = []
-charts = {}
-while time.monotonic() < deadline:
-    with urllib.request.urlopen(os.environ['NETDATA_CHARTS_URL'], timeout=30) as response:
-        payload = json.load(response)
-
-    charts = payload.get('charts', {})
-    descriptors = []
-    for chart_id, chart in charts.items():
-        descriptor = ' '.join(
-            str(value)
-            for value in (
-                chart_id,
-                chart.get('name', ''),
-                chart.get('family', ''),
-                chart.get('context', ''),
-                chart.get('title', ''),
-                chart.get('type', ''),
-            )
-        ).lower()
-        descriptors.append(descriptor)
-
-    def has(predicate):
-        return any(predicate(descriptor) for descriptor in descriptors)
-
-    missing_container_charts = [
-        name for name in expected_containers
-        if 'cgroup_' + name + '.cpu' not in charts
-    ]
-    missing_service_charts = sorted(expected_service_charts.difference(charts))
-
-    checks = {
-        'cpu': has(lambda descriptor: 'system.cpu' in descriptor or 'cpu utilization' in descriptor),
-        'memory': has(lambda descriptor: 'system.ram' in descriptor or 'ram utilization' in descriptor),
-        'filesystem': has(lambda descriptor: 'disk_space' in descriptor or 'disk space' in descriptor),
-        'disk_io': has(lambda descriptor: descriptor.startswith('disk.') or 'disk i/o' in descriptor or 'disk throughput' in descriptor),
-        'containers': not missing_container_charts,
-        'core_services': not missing_service_charts,
-    }
-    last_missing = [name for name, present in checks.items() if not present]
-    if not last_missing:
-        break
-    time.sleep(5)
-else:
-    print('missing expected Netdata charts: ' + ', '.join(last_missing), file=sys.stderr)
-    if missing_container_charts:
-        print(
-            'missing Arbuzas container CPU charts: ' + ', '.join(missing_container_charts),
-            file=sys.stderr,
-        )
-    if missing_service_charts:
-        print(
-            'missing core service charts: ' + ', '.join(missing_service_charts),
-            file=sys.stderr,
-        )
-    preview = '\n'.join(sorted(charts.keys())[:80])
-    if preview:
-        print(preview, file=sys.stderr)
-    sys.exit(1)
-
-docker_charts = sorted(
-    chart_id for chart_id, chart in charts.items()
-    if chart_id.startswith('docker.')
-    or str(chart.get('context', '')).startswith('docker.')
-)
-if docker_charts:
-    print('unexpected Docker charts still enabled: ' + ', '.join(docker_charts[:20]), file=sys.stderr)
-    sys.exit(1)
-
-sensor_charts = sorted(
-    chart_id for chart_id, chart in charts.items()
-    if 'temperature' in chart_id.lower()
-    or 'fan' in chart_id.lower()
-    or 'temperature' in str(chart.get('context', '')).lower()
-    or 'fan' in str(chart.get('context', '')).lower()
-)
-if sensor_charts:
-    print('optional hardware sensor charts: ' + ', '.join(sensor_charts[:20]))
-else:
-    print('optional hardware sensor charts unavailable on this VPS')
-PY
+    '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' netdata-charts 'http://127.0.0.1:${ARBUZAS_NETDATA_PORT}/api/v1/info' 'http://127.0.0.1:${ARBUZAS_NETDATA_PORT}/api/v1/charts' \"\$(docker ps --filter 'label=com.docker.compose.project=arbuzas' --format '{{.Names}}' | sort | tr '\\n' ',')\"
   "
 
   log "Validate: current Netdata restart logs stay free of Docker collector activity"
@@ -2894,46 +2270,7 @@ PY
   log "Validate: Tailscale Serve publishes the exact private Netdata HTTPS proxy"
   remote_root_command "
     netdata_serve_json=\$(tailscale serve status --json)
-    NETDATA_SERVE_JSON=\"\${netdata_serve_json}\" \
-    NETDATA_PORT='${ARBUZAS_NETDATA_PORT}' \
-    python3 - <<'PY'
-import json
-import os
-import subprocess
-
-payload = json.loads(os.environ['NETDATA_SERVE_JSON'])
-port = os.environ['NETDATA_PORT']
-target = '127.0.0.1:' + port
-proxy_target = 'http://' + target
-dns_name = json.loads(
-    subprocess.check_output(['tailscale', 'status', '--json'], text=True)
-).get('Self', {}).get('DNSName', '').rstrip('.')
-if not dns_name:
-    raise SystemExit('missing Tailscale DNS name for Netdata HTTPS')
-tcp = payload.get('TCP', {}).get(port)
-web = {
-    key: value for key, value in payload.get('Web', {}).items()
-    if key.rsplit(':', 1)[-1] == port
-}
-allow_funnel = payload.get('AllowFunnel') or {}
-if not isinstance(allow_funnel, dict):
-    raise SystemExit('unexpected Tailscale AllowFunnel shape')
-funnel = {
-    str(key): value for key, value in allow_funnel.items()
-    if str(key).rsplit(':', 1)[-1] == port
-}
-expected_web = {
-    dns_name + ':' + port: {
-        'Handlers': {'/': {'Proxy': proxy_target}}
-    }
-}
-if tcp != {'HTTPS': True} or web != expected_web or funnel:
-    raise SystemExit(
-        'unexpected Netdata Serve route: tcp={!r}, web={!r}, funnel={!r}'.format(
-            tcp, web, funnel
-        )
-    )
-PY
+    printf '%s' \"\${netdata_serve_json}\" | '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' netdata-route - '${ARBUZAS_NETDATA_PORT}'
   "
 
   tailnet_dns_name="$(resolve_remote_tailnet_self_name)" || {
@@ -3004,40 +2341,7 @@ validate_remote_memory_report() {
       echo 'missing memory report metrics output: ${MEMORY_REPORT_REMOTE_PROM_FILE}' >&2
       exit 1
     }
-    python3 - '${MEMORY_REPORT_REMOTE_JSON_FILE}' <<'PY'
-import json
-import sys
-
-with open(sys.argv[1], 'r', encoding='utf-8') as handle:
-    report = json.load(handle)
-
-required = [
-    'real_pressure_pct',
-    'provider_like_pct',
-    'reclaimable_cache_pct',
-    'available_kb',
-    'total_kb',
-]
-missing = [key for key in required if key not in report]
-if missing:
-    raise SystemExit('memory report missing keys: ' + ', '.join(missing))
-
-real_pressure = float(report['real_pressure_pct'])
-provider_like = float(report['provider_like_pct'])
-reclaimable_cache = float(report['reclaimable_cache_pct'])
-if not 0.0 <= real_pressure <= 100.0:
-    raise SystemExit(f'real pressure out of range: {real_pressure}')
-if not 0.0 <= provider_like <= 100.0:
-    raise SystemExit(f'provider-like memory out of range: {provider_like}')
-if not 0.0 <= reclaimable_cache <= 100.0:
-    raise SystemExit(f'reclaimable cache out of range: {reclaimable_cache}')
-if provider_like < real_pressure:
-    raise SystemExit(f'provider-like value {provider_like} is lower than real pressure {real_pressure}')
-if report.get('formulas', {}).get('real_pressure') != '(MemTotal - MemAvailable) / MemTotal':
-    raise SystemExit('real pressure formula must use MemAvailable')
-if report.get('formulas', {}).get('provider_like') != '(MemTotal - MemFree - Buffers) / MemTotal':
-    raise SystemExit('provider-like formula changed')
-PY
+    '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' memory-report '${MEMORY_REPORT_REMOTE_JSON_FILE}'
     grep -F 'Source of truth:' '${MEMORY_REPORT_REMOTE_TEXT_FILE}' >/dev/null
     grep -F 'arbuzas_memory_real_pressure_percent' '${MEMORY_REPORT_REMOTE_PROM_FILE}' >/dev/null
   "
@@ -3108,6 +2412,7 @@ copy_tree_into_release() {
       --no-xattrs \
       --no-mac-metadata \
       --exclude='node_modules' \
+      --exclude='target' \
       --exclude="${path}/.artifacts" \
       --exclude="${path}/.codex-tmp" \
       --exclude="${path}/.DS_Store" \
@@ -3136,9 +2441,6 @@ copy_tree_into_release() {
       --exclude="${path}/data/public-bundles" \
       --exclude="${path}/data/schedules/*.json" \
       --exclude="${path}/spacetimedb/dist" \
-      --exclude="${path}/spacetimedb/target" \
-      --exclude="${path}/spacetime-sidecar/target" \
-      --exclude="${path}/target" \
       --exclude="${path}/tmp" \
       --exclude="${path}/web-client/src/generated" \
       -cf - "${path}"
@@ -3161,7 +2463,7 @@ compute_release_source_dirty() {
     printf 'unknown\n'
     return
   fi
-  if [[ -n "$(git -C "${REPO_ROOT}" status --porcelain --untracked-files=all -- infra/arbuzas/docker infra/arbuzas/qbittorrent infra/arbuzas/jellyfin infra/arbuzas/tiny-vless tools/arbuzas test_arbuzas_deploy_contract.sh test_ticket_phone_bridge_hardening.sh workloads/shared-go workloads/train-bot workloads/satiksme-bot workloads/ticket-remote workloads/qbittorrent-housekeeper)" ]]; then
+  if [[ -n "$(git -C "${REPO_ROOT}" status --porcelain --untracked-files=all -- infra/arbuzas/docker infra/arbuzas/qbittorrent infra/arbuzas/jellyfin infra/arbuzas/tiny-vless tools/arbuzas test_arbuzas_deploy_contract.sh test_ticket_phone_bridge_hardening.sh workloads/shared-go workloads/shared-rust workloads/train-bot workloads/satiksme-bot workloads/ticket-remote workloads/qbittorrent-housekeeper workloads/tuvuma)" ]]; then
     printf 'dirty\n'
   else
     printf 'clean\n'
@@ -3169,62 +2471,19 @@ compute_release_source_dirty() {
 }
 
 enforce_release_source_policy() {
-  local source_dirty
+  local source_dirty message=""
   source_dirty="$(compute_release_source_dirty)"
-  if [[ "${VALIDATION_PROFILE}" == "fast" ]]; then
-    if [[ "${source_dirty}" != "clean" ]]; then
-      if [[ "${ARBUZAS_ALLOW_DIRTY_FAST_RELEASE:-0}" != "1" ]]; then
-        echo "Refusing fast deployment from ${source_dirty} source. Commit the release inputs or explicitly set ARBUZAS_ALLOW_DIRTY_FAST_RELEASE=1 for a temporary iteration release." >&2
-        return 1
-      fi
-      log "Explicit temporary dirty fast release allowed; replace it with a clean standard or full release before close-out"
-    fi
-    return 0
-  fi
-  if [[ "${source_dirty}" != "clean" ]]; then
-    echo "Refusing ${VALIDATION_PROFILE} deployment from ${source_dirty} source. Commit the release inputs or use an explicitly targeted fast iteration deploy first." >&2
-    return 1
+  message="$("${DEPLOYMENT_VALIDATE_LOCAL_TOOL}" release-source-admission "${VALIDATION_PROFILE}" "${source_dirty}" "${ARBUZAS_ALLOW_DIRTY_FAST_RELEASE:-0}")" || return $?
+  if [[ -n "${message}" ]]; then
+    log "${message}"
   fi
 }
 
 compute_release_source_sha256() {
-  python3 - "${ARBUZAS_RELEASE_DIR}" <<'PY'
-import hashlib
-import pathlib
-import sys
-
-root = pathlib.Path(sys.argv[1])
-included_roots = [
-    pathlib.Path("infra/arbuzas/docker"),
-    pathlib.Path("infra/arbuzas/qbittorrent"),
-    pathlib.Path("infra/arbuzas/jellyfin"),
-    pathlib.Path("infra/arbuzas/tiny-vless"),
-    pathlib.Path("tools/arbuzas"),
-    pathlib.Path("workloads/shared-go"),
-    pathlib.Path("workloads/train-bot"),
-    pathlib.Path("workloads/satiksme-bot"),
-    pathlib.Path("workloads/ticket-remote"),
-    pathlib.Path("workloads/qbittorrent-housekeeper"),
-]
-entries = []
-for included in included_roots:
-    base = root / included
-    for path in base.rglob("*"):
-        if path.is_file():
-            rel = path.relative_to(root).as_posix()
-            digest = hashlib.sha256(path.read_bytes()).hexdigest()
-            entries.append((rel, digest))
-
-manifest = hashlib.sha256()
-manifest.update(b"arbuzas-release-source-v1\n")
-for rel, digest in sorted(entries):
-    manifest.update(digest.encode("ascii"))
-    manifest.update(b"  ")
-    manifest.update(rel.encode("utf-8"))
-    manifest.update(b"\n")
-
-print(manifest.hexdigest())
-PY
+  require_cmd cargo
+  cargo build --quiet --locked --release --manifest-path "${SCRIPT_DIR}/rust/Cargo.toml" \
+    --target-dir "${SCRIPT_DIR}/rust/target" --bin arbuzas-release-source -j 1 || return $?
+  "${SCRIPT_DIR}/rust/target/release/arbuzas-release-source" "${ARBUZAS_RELEASE_DIR}"
 }
 
 validate_release_identity_values() {
@@ -3242,6 +2501,18 @@ validate_release_identity_values() {
 }
 
 prepare_local_release_metadata() {
+  local runtime_ids runtime_uid runtime_gid
+  runtime_ids="$(remote_inline_shell "printf '%s:%s\\n' \"\$(id -u)\" \"\$(id -g)\"")"
+  IFS=: read -r runtime_uid runtime_gid <<< "${runtime_ids}"
+  [[ "${runtime_uid}" =~ ^[1-9][0-9]*$ && "${runtime_gid}" =~ ^[1-9][0-9]*$ ]] || {
+    echo "Unable to resolve a positive runtime UID/GID for ${ARBUZAS_USER} on ${ARBUZAS_HOST}" >&2
+    return 1
+  }
+  ARBUZAS_QBITTORRENT_PUID="${runtime_uid}"
+  ARBUZAS_QBITTORRENT_PGID="${runtime_gid}"
+  ARBUZAS_JELLYFIN_PUID="${runtime_uid}"
+  ARBUZAS_JELLYFIN_PGID="${runtime_gid}"
+
   copy_tree_into_release "tools/arbuzas"
 
   ARBUZAS_RELEASE_SOURCE_COMMIT="$(compute_release_source_commit)"
@@ -3309,10 +2580,12 @@ prepare_local_release_bundle() {
   copy_tree_into_release "infra/arbuzas/meshcentral"
   copy_tree_into_release "infra/arbuzas/tiny-vless"
   copy_tree_into_release "workloads/shared-go"
+  copy_tree_into_release "workloads/shared-rust"
   copy_tree_into_release "workloads/train-bot"
   copy_tree_into_release "workloads/satiksme-bot"
   copy_tree_into_release "workloads/ticket-remote"
   copy_tree_into_release "workloads/qbittorrent-housekeeper"
+  copy_tree_into_release "workloads/tuvuma"
 
   prepare_local_release_metadata
 }
@@ -3329,9 +2602,6 @@ copy_tree_into_fast_release_overlay() {
 
 prepare_local_fast_release_overlay() {
   local service_name
-  local fast_runtime_ids=""
-  local fast_runtime_uid=""
-  local fast_runtime_gid=""
 
   log "Preparing selected-service release overlay ${ARBUZAS_RELEASE_ID}"
   rm -rf "${ARBUZAS_RELEASE_DIR}"
@@ -3346,10 +2616,12 @@ prepare_local_fast_release_overlay() {
     case "${service_name}" in
       train_bot)
         copy_tree_into_fast_release_overlay "workloads/shared-go"
+        copy_tree_into_fast_release_overlay "workloads/shared-rust"
         copy_tree_into_fast_release_overlay "workloads/train-bot"
         ;;
-      satiksme_bot)
+      satiksme_bot|satiksme_analyzer)
         copy_tree_into_fast_release_overlay "workloads/shared-go"
+        copy_tree_into_fast_release_overlay "workloads/shared-rust"
         copy_tree_into_fast_release_overlay "workloads/satiksme-bot"
         ;;
       ticket_remote_spacetime_sidecar|ticket_hdr_transformer|ticket_remote)
@@ -3368,6 +2640,9 @@ prepare_local_fast_release_overlay() {
       meshcentral)
         copy_tree_into_fast_release_overlay "infra/arbuzas/meshcentral"
         ;;
+      tuvuma|tuvuma_tunnel)
+        copy_tree_into_fast_release_overlay "workloads/tuvuma"
+        ;;
       train_tunnel|satiksme_tunnel|ticket_phone_bridge|ticket_remote_tunnel)
         ;;
       *)
@@ -3376,21 +2651,6 @@ prepare_local_fast_release_overlay() {
         ;;
     esac
   done
-
-  fast_runtime_ids="$(remote_inline_shell "printf '%s:%s\\n' \"\$(id -u)\" \"\$(id -g)\"")"
-  IFS=: read -r fast_runtime_uid fast_runtime_gid <<< "${fast_runtime_ids}"
-  [[ "${fast_runtime_uid}" =~ ^[1-9][0-9]*$ ]] || {
-    echo "Unable to resolve a positive fast-release runtime UID for ${ARBUZAS_USER} on ${ARBUZAS_HOST}" >&2
-    return 1
-  }
-  [[ "${fast_runtime_gid}" =~ ^[1-9][0-9]*$ ]] || {
-    echo "Unable to resolve a positive fast-release runtime GID for ${ARBUZAS_USER} on ${ARBUZAS_HOST}" >&2
-    return 1
-  }
-  ARBUZAS_QBITTORRENT_PUID="${fast_runtime_uid}"
-  ARBUZAS_QBITTORRENT_PGID="${fast_runtime_gid}"
-  ARBUZAS_JELLYFIN_PUID="${fast_runtime_uid}"
-  ARBUZAS_JELLYFIN_PGID="${fast_runtime_gid}"
 
   prepare_local_release_metadata
   append_unique FAST_RELEASE_OVERLAY_PATHS "tools/arbuzas"
@@ -3441,7 +2701,7 @@ prepare_remote_ticket_runtime_permissions() {
         train_bot|train_tunnel)
           train_selected=1
           ;;
-        satiksme_bot|satiksme_tunnel)
+        satiksme_bot|satiksme_analyzer|satiksme_tunnel)
           satiksme_selected=1
           ;;
         meshcentral)
@@ -3548,6 +2808,7 @@ prepare_remote_ticket_runtime_permissions() {
         mv -f \"\${old_analyzer_session}\" \"\${analyzer_session}\"
       fi
       secure_private_file \"\${analyzer_session}\" 'root:root'
+      secure_private_file '/etc/arbuzas/env/satiksme-chat-analyzer.env' 'root:root'
 
       for path in \
         '/etc/arbuzas/secrets/satiksme-chat-analyzer/telegram-api-id.secret' \
@@ -3679,7 +2940,7 @@ prepare_remote_host_layout() {
 }
 
 qbittorrent_deployment_selected() {
-  targeted_service_selected qbittorrent || targeted_service_selected qbittorrent_housekeeper
+  targeted_service_selected qbittorrent
 }
 
 stabilize_remote_declared_docker_no_swap_limits() {
@@ -3761,6 +3022,17 @@ prepare_remote_qbittorrent_runtime() {
     return 0
   fi
 
+  remote_shell "
+    [[ -f '${QBITTORRENT_REMOTE_CONFIG_TOOL}' && ! -L '${QBITTORRENT_REMOTE_CONFIG_TOOL}' && -x '${QBITTORRENT_REMOTE_CONFIG_TOOL}' ]] || { echo 'missing native qBittorrent config tool; run install-config-tools first' >&2; exit 1; }
+    '${QBITTORRENT_REMOTE_CONFIG_TOOL}' --help >/dev/null
+    [[ -f '${RELEASE_ENV_REMOTE_TOOL}' && ! -L '${RELEASE_ENV_REMOTE_TOOL}' && -x '${RELEASE_ENV_REMOTE_TOOL}' ]] || { echo 'missing native release env tool; run install-config-tools first' >&2; exit 1; }
+    '${RELEASE_ENV_REMOTE_TOOL}' --help >/dev/null
+    if grep -Fq 'exec /usr/local/libexec/arbuzas-qbittorrent-storage ' '${remote_release_dir}/infra/arbuzas/qbittorrent/install-storage.sh'; then
+      [[ -f '${QBITTORRENT_STORAGE_REMOTE_TOOL}' && ! -L '${QBITTORRENT_STORAGE_REMOTE_TOOL}' && -x '${QBITTORRENT_STORAGE_REMOTE_TOOL}' ]] || { echo 'missing native qBittorrent storage tool; run install-config-tools first' >&2; exit 1; }
+      '${QBITTORRENT_STORAGE_REMOTE_TOOL}' --help >/dev/null
+    fi
+  " || return $?
+
   remote_ids="$(remote_inline_shell "printf '%s:%s\\n' \"\$(id -u)\" \"\$(id -g)\"")"
   IFS=: read -r qbittorrent_uid qbittorrent_gid <<< "${remote_ids}"
   [[ "${qbittorrent_uid}" =~ ^[1-9][0-9]*$ ]] || {
@@ -3792,65 +3064,24 @@ prepare_remote_qbittorrent_runtime() {
 
   if ! remote_root_command "
     storage_installer='${remote_release_dir}/infra/arbuzas/qbittorrent/install-storage.sh'
-    config_reconciler='${remote_release_dir}/infra/arbuzas/qbittorrent/reconcile-config.py'
+    config_reconciler='${QBITTORRENT_REMOTE_CONFIG_TOOL}'
     release_env='${remote_release_dir}/release.env'
     [[ -f \"\${storage_installer}\" ]] || { echo \"missing qBittorrent storage installer: \${storage_installer}\" >&2; exit 1; }
     [[ -f \"\${config_reconciler}\" ]] || { echo \"missing qBittorrent config reconciler: \${config_reconciler}\" >&2; exit 1; }
     [[ -f \"\${release_env}\" && ! -L \"\${release_env}\" ]] || { echo \"invalid release env: \${release_env}\" >&2; exit 1; }
 
     bash \"\${storage_installer}\" install --uid '${qbittorrent_uid}' --gid '${qbittorrent_gid}'
-    python3 \"\${config_reconciler}\" \
+    \"\${config_reconciler}\" \
       --path '${QBITTORRENT_REMOTE_CONFIG_FILE}' \
       --uid '${qbittorrent_uid}' \
       --gid '${qbittorrent_gid}'
-    python3 \"\${config_reconciler}\" \
+    \"\${config_reconciler}\" \
       --path '${QBITTORRENT_REMOTE_CONFIG_FILE}' \
       --uid '${qbittorrent_uid}' \
       --gid '${qbittorrent_gid}' \
       --check
 
-    python3 - \"\${release_env}\" '${qbittorrent_uid}' '${qbittorrent_gid}' <<'PY'
-import os
-from pathlib import Path
-import stat
-import sys
-import tempfile
-
-path = Path(sys.argv[1])
-uid, gid = sys.argv[2:4]
-mode = path.lstat().st_mode
-if not stat.S_ISREG(mode) or stat.S_ISLNK(mode):
-    raise SystemExit(f'refusing non-regular release env: {path}')
-
-managed = {
-    'ARBUZAS_QBITTORRENT_PUID': uid,
-    'ARBUZAS_QBITTORRENT_PGID': gid,
-    'ARBUZAS_JELLYFIN_PUID': uid,
-    'ARBUZAS_JELLYFIN_PGID': gid,
-}
-lines = []
-for line in path.read_text(encoding='utf-8').splitlines():
-    key = line.split('=', 1)[0]
-    if key not in managed:
-        lines.append(line)
-lines.extend(f'{key}={value}' for key, value in managed.items())
-
-fd, tmp_name = tempfile.mkstemp(prefix=f'.{path.name}.', dir=path.parent, text=True)
-tmp_path = Path(tmp_name)
-try:
-    with os.fdopen(fd, 'w', encoding='utf-8') as handle:
-        handle.write('\\n'.join(lines) + '\\n')
-        handle.flush()
-        os.fsync(handle.fileno())
-    os.chmod(tmp_path, stat.S_IMODE(mode))
-    os.chown(tmp_path, path.stat().st_uid, path.stat().st_gid)
-    os.replace(tmp_path, path)
-finally:
-    try:
-        tmp_path.unlink()
-    except FileNotFoundError:
-        pass
-PY
+    '${RELEASE_ENV_REMOTE_TOOL}' \"\${release_env}\" '${qbittorrent_uid}' '${qbittorrent_gid}'
   "; then
     log "qBittorrent preparation failed; restarting the previously active slice"
     restart_existing_qbittorrent_slice || log "Warning: the previous qBittorrent slice could not be restarted automatically"
@@ -3892,6 +3123,15 @@ prepare_remote_jellyfin_runtime() {
     return 1
   }
 
+  remote_shell "
+    [[ -f '${RELEASE_ENV_REMOTE_TOOL}' && ! -L '${RELEASE_ENV_REMOTE_TOOL}' && -x '${RELEASE_ENV_REMOTE_TOOL}' ]] || { echo 'missing native release env tool; run install-config-tools first' >&2; exit 1; }
+    '${RELEASE_ENV_REMOTE_TOOL}' --help >/dev/null
+    [[ -f '${JELLYFIN_BOOTSTRAP_REMOTE_TOOL}' && ! -L '${JELLYFIN_BOOTSTRAP_REMOTE_TOOL}' && -x '${JELLYFIN_BOOTSTRAP_REMOTE_TOOL}' ]] || { echo 'missing native Jellyfin bootstrap; run install-config-tools first' >&2; exit 1; }
+    '${JELLYFIN_BOOTSTRAP_REMOTE_TOOL}' --help | grep -Fq 'create-password PATH' || { echo 'native Jellyfin bootstrap needs password creation; run install-config-tools first' >&2; exit 1; }
+    [[ -f '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' && ! -L '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' && -x '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' ]] || { echo 'missing native deployment validator; run install-config-tools first' >&2; exit 1; }
+    '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' --help >/dev/null
+  " || return $?
+
   # This intentionally leaves the running qBittorrent containers and their
   # systemd cgroups alone. The media-only storage action verifies the live
   # capped filesystem and installs .ignore without reloading systemd.
@@ -3921,35 +3161,14 @@ prepare_remote_jellyfin_runtime() {
         exit 1
       }
     else
-      python3 - '${JELLYFIN_REMOTE_ADMIN_PASSWORD_FILE}' <<'PY'
-import os
-import secrets
-import sys
-
-path = sys.argv[1]
-flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
-if hasattr(os, 'O_NOFOLLOW'):
-    flags |= os.O_NOFOLLOW
-fd = os.open(path, flags, 0o600)
-with os.fdopen(fd, 'w', encoding='utf-8') as handle:
-    handle.write(secrets.token_urlsafe(48) + '\\n')
-    handle.flush()
-    os.fsync(handle.fileno())
-PY
+      '${JELLYFIN_BOOTSTRAP_REMOTE_TOOL}' create-password '${JELLYFIN_REMOTE_ADMIN_PASSWORD_FILE}'
       secret_created=1
     fi
     [[ \"\$(stat -c '%u:%g:%a' '${JELLYFIN_REMOTE_ADMIN_PASSWORD_FILE}')\" == '0:0:600' ]] || {
       echo 'Jellyfin admin password file must be owned by root with mode 0600' >&2
       exit 1
     }
-    python3 - '${JELLYFIN_REMOTE_ADMIN_PASSWORD_FILE}' <<'PY'
-from pathlib import Path
-import sys
-
-value = Path(sys.argv[1]).read_text(encoding='utf-8').strip()
-if len(value) < 32 or any(char.isspace() for char in value):
-    raise SystemExit('Jellyfin admin password file is empty, short, or malformed')
-PY
+    '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' jellyfin-password '${JELLYFIN_REMOTE_ADMIN_PASSWORD_FILE}'
 
     for path in \
       '${JELLYFIN_REMOTE_ROOT}' \
@@ -3969,48 +3188,7 @@ PY
       chmod 0750 \"\${path}\"
     done
 
-    python3 - \"\${release_env}\" '${jellyfin_uid}' '${jellyfin_gid}' <<'PY'
-import os
-from pathlib import Path
-import stat
-import sys
-import tempfile
-
-path = Path(sys.argv[1])
-uid, gid = sys.argv[2:4]
-mode = path.lstat().st_mode
-if not stat.S_ISREG(mode) or stat.S_ISLNK(mode):
-    raise SystemExit(f'refusing non-regular release env: {path}')
-
-managed = {
-    'ARBUZAS_QBITTORRENT_PUID': uid,
-    'ARBUZAS_QBITTORRENT_PGID': gid,
-    'ARBUZAS_JELLYFIN_PUID': uid,
-    'ARBUZAS_JELLYFIN_PGID': gid,
-}
-lines = []
-for line in path.read_text(encoding='utf-8').splitlines():
-    key = line.split('=', 1)[0]
-    if key not in managed:
-        lines.append(line)
-lines.extend(f'{key}={value}' for key, value in managed.items())
-
-fd, tmp_name = tempfile.mkstemp(prefix=f'.{path.name}.', dir=path.parent, text=True)
-tmp_path = Path(tmp_name)
-try:
-    with os.fdopen(fd, 'w', encoding='utf-8') as handle:
-        handle.write('\\n'.join(lines) + '\\n')
-        handle.flush()
-        os.fsync(handle.fileno())
-    os.chmod(tmp_path, stat.S_IMODE(mode))
-    os.chown(tmp_path, path.stat().st_uid, path.stat().st_gid)
-    os.replace(tmp_path, path)
-finally:
-    try:
-        tmp_path.unlink()
-    except FileNotFoundError:
-        pass
-PY
+    '${RELEASE_ENV_REMOTE_TOOL}' \"\${release_env}\" '${jellyfin_uid}' '${jellyfin_gid}'
     printf 'ARBUZAS_JELLYFIN_SECRET_CREATED=%s\\n' \"\${secret_created}\"
   ")"; then
     return 1
@@ -4033,8 +3211,8 @@ bootstrap_remote_jellyfin() {
   fi
 
   remote_root_command "
-    bootstrap='${remote_release_dir}/infra/arbuzas/jellyfin/bootstrap.py'
-    [[ -f \"\${bootstrap}\" && ! -L \"\${bootstrap}\" ]] || { echo \"missing Jellyfin bootstrap helper: \${bootstrap}\" >&2; exit 1; }
+    bootstrap='${JELLYFIN_BOOTSTRAP_REMOTE_TOOL}'
+    [[ -f \"\${bootstrap}\" && ! -L \"\${bootstrap}\" && -x \"\${bootstrap}\" ]] || { echo \"missing Jellyfin bootstrap helper: \${bootstrap}\" >&2; exit 1; }
     deadline=\$((SECONDS + 180))
     until curl -fsS --connect-timeout 2 --max-time 5 \
       'http://127.0.0.1:${ARBUZAS_JELLYFIN_HOST_PORT}/health' | grep -Fx Healthy >/dev/null; do
@@ -4044,10 +3222,10 @@ bootstrap_remote_jellyfin() {
       fi
       sleep 5
     done
-    python3 \"\${bootstrap}\" bootstrap \
+    \"\${bootstrap}\" bootstrap \
       --url 'http://127.0.0.1:${ARBUZAS_JELLYFIN_HOST_PORT}' \
       --admin-password-file '${JELLYFIN_REMOTE_ADMIN_PASSWORD_FILE}'
-    python3 \"\${bootstrap}\" check \
+    \"\${bootstrap}\" check \
       --url 'http://127.0.0.1:${ARBUZAS_JELLYFIN_HOST_PORT}' \
       --admin-password-file '${JELLYFIN_REMOTE_ADMIN_PASSWORD_FILE}'
   "
@@ -4063,7 +3241,12 @@ publish_remote_qbittorrent_tailscale() {
   fi
 
   if ! preflight="$(remote_inline_shell "
-    tailscale serve status --json | python3 -c 'import base64,json,sys; payload=json.load(sys.stdin); port=\"${ARBUZAS_QBITTORRENT_TAILSCALE_HTTPS_PORT}\"; hostname=\"${ARBUZAS_QBITTORRENT_TAILSCALE_HOSTNAME}\"; target=\"http://127.0.0.1:${ARBUZAS_QBITTORRENT_WEBUI_PORT}\"; tcp=payload.get(\"TCP\", {}).get(port); web={key:value for key,value in payload.get(\"Web\", {}).items() if key.rsplit(\":\",1)[-1] == port}; handler=web.get(f\"{hostname}:{port}\", {}).get(\"Handlers\", {}).get(\"/\", {}); state=\"absent\" if tcp is None and not web else \"exact\" if tcp == {\"HTTPS\": True} and handler.get(\"Proxy\") == target and len(web) == 1 else \"conflict\"; encoded=base64.b64encode(json.dumps(payload,sort_keys=True,separators=(\",\",\":\")).encode()).decode(); print(state+\"|\"+encoded)'
+    snapshot=\$(mktemp)
+    trap 'rm -f \"\${snapshot}\"' EXIT
+    tailscale serve status --json > \"\${snapshot}\"
+    state=\$('${TAILSCALE_ROUTE_REMOTE_TOOL}' classify '${ARBUZAS_QBITTORRENT_TAILSCALE_HTTPS_PORT}' '${ARBUZAS_QBITTORRENT_TAILSCALE_HOSTNAME}' 'http://127.0.0.1:${ARBUZAS_QBITTORRENT_WEBUI_PORT}' \"\${snapshot}\")
+    printf '%s|' \"\${state}\"
+    base64 < \"\${snapshot}\" | tr -d '\\n'
   " | tail -n 1 | tr -d '\r\n[:space:]')"; then
     return 1
   fi
@@ -4092,47 +3275,7 @@ publish_remote_qbittorrent_tailscale() {
     printf '%s' '${before_status_base64}' | base64 -d > \"\${before}\"
     tailscale serve status --json > \"\${current}\"
 
-    python3 - \"\${before}\" \"\${current}\" <<'PY'
-import json
-import sys
-
-before = json.load(open(sys.argv[1], encoding='utf-8'))
-payload = json.load(open(sys.argv[2], encoding='utf-8'))
-
-def port_view(document, port):
-    return {
-        'tcp': document.get('TCP', {}).get(str(port)),
-        'web': {
-            key: value
-            for key, value in document.get('Web', {}).items()
-            if key.rsplit(':', 1)[-1] == str(port)
-        },
-    }
-
-if port_view(before, 10000) != port_view(payload, 10000):
-    raise SystemExit('Tailscale Serve :10000 changed during qBittorrent publish preflight')
-tcp = payload.get('TCP', {}).get('10000')
-web = {key: value for key, value in payload.get('Web', {}).items() if key.rsplit(':', 1)[-1] == '10000'}
-if tcp is None and not web:
-    raise SystemExit('refusing to change Tailscale Serve: the existing HTTPS :10000 service is missing')
-
-port = '${ARBUZAS_QBITTORRENT_TAILSCALE_HTTPS_PORT}'
-hostname = '${ARBUZAS_QBITTORRENT_TAILSCALE_HOSTNAME}'
-target = 'http://127.0.0.1:${ARBUZAS_QBITTORRENT_WEBUI_PORT}'
-if port_view(before, port) != port_view(payload, port):
-    raise SystemExit(f'Tailscale Serve :{port} changed during qBittorrent publish preflight')
-existing_tcp = payload.get('TCP', {}).get(port)
-existing_web = {
-    key: value
-    for key, value in payload.get('Web', {}).items()
-    if key.rsplit(':', 1)[-1] == port
-}
-
-if existing_tcp is not None or existing_web:
-    handler = existing_web.get(f'{hostname}:{port}', {}).get('Handlers', {}).get('/', {})
-    if existing_tcp != {'HTTPS': True} or handler.get('Proxy') != target or len(existing_web) != 1:
-        raise SystemExit(f'refusing to overwrite existing Tailscale Serve :{port}: tcp={existing_tcp!r} web={existing_web!r}')
-PY
+    '${TAILSCALE_ROUTE_REMOTE_TOOL}' pre qbittorrent '${ARBUZAS_QBITTORRENT_TAILSCALE_HTTPS_PORT}' '${ARBUZAS_QBITTORRENT_TAILSCALE_HOSTNAME}' 'http://127.0.0.1:${ARBUZAS_QBITTORRENT_WEBUI_PORT}' \"\${before}\" \"\${current}\"
 
     panel_code=\$(curl -skS --connect-timeout 3 --max-time 8 -o /dev/null -w '%{http_code}' \
       'https://${ARBUZAS_QBITTORRENT_TAILSCALE_HOSTNAME}:10000/' || true)
@@ -4142,7 +3285,7 @@ PY
       'http://127.0.0.1:${ARBUZAS_QBITTORRENT_WEBUI_PORT}'
   "; then
     if (( serve_was_absent == 1 )) && remote_inline_shell "
-      tailscale serve status --json | python3 -c 'import json,sys; payload=json.load(sys.stdin); port=\"${ARBUZAS_QBITTORRENT_TAILSCALE_HTTPS_PORT}\"; hostname=\"${ARBUZAS_QBITTORRENT_TAILSCALE_HOSTNAME}\"; target=\"http://127.0.0.1:${ARBUZAS_QBITTORRENT_WEBUI_PORT}\"; tcp=payload.get(\"TCP\", {}).get(port); web={key:value for key,value in payload.get(\"Web\", {}).items() if key.rsplit(\":\",1)[-1] == port}; handler=web.get(f\"{hostname}:{port}\", {}).get(\"Handlers\", {}).get(\"/\", {}); assert tcp == {\"HTTPS\": True} and handler.get(\"Proxy\") == target and len(web) == 1'
+      tailscale serve status --json | '${TAILSCALE_ROUTE_REMOTE_TOOL}' exact '${ARBUZAS_QBITTORRENT_TAILSCALE_HTTPS_PORT}' '${ARBUZAS_QBITTORRENT_TAILSCALE_HOSTNAME}' 'http://127.0.0.1:${ARBUZAS_QBITTORRENT_WEBUI_PORT}' -
     " >/dev/null 2>&1; then
       QBITTORRENT_SERVE_ADDED=1
     fi
@@ -4159,36 +3302,7 @@ PY
     printf '%s' '${before_status_base64}' | base64 -d > \"\${before}\"
     tailscale serve status --json > \"\${after}\"
 
-    python3 - \"\${before}\" \"\${after}\" <<'PY'
-import json
-import sys
-
-before = json.load(open(sys.argv[1], encoding='utf-8'))
-after = json.load(open(sys.argv[2], encoding='utf-8'))
-
-def port_view(payload, port):
-    return {
-        'tcp': payload.get('TCP', {}).get(str(port)),
-        'web': {
-            key: value
-            for key, value in payload.get('Web', {}).items()
-            if key.rsplit(':', 1)[-1] == str(port)
-        },
-    }
-
-if port_view(before, 10000) != port_view(after, 10000):
-    raise SystemExit('Tailscale Serve :10000 changed while adding qBittorrent')
-
-port = '${ARBUZAS_QBITTORRENT_TAILSCALE_HTTPS_PORT}'
-hostname = '${ARBUZAS_QBITTORRENT_TAILSCALE_HOSTNAME}'
-target = 'http://127.0.0.1:${ARBUZAS_QBITTORRENT_WEBUI_PORT}'
-if after.get('TCP', {}).get(port, {}).get('HTTPS') is not True:
-    raise SystemExit(f'Tailscale Serve HTTPS :{port} is not enabled')
-handler = after.get('Web', {}).get(f'{hostname}:{port}', {}).get('Handlers', {}).get('/', {})
-proxy = handler.get('Proxy')
-if proxy != target:
-    raise SystemExit(f'Tailscale Serve {hostname}:{port} points to {proxy!r}, expected {target!r}')
-PY
+    '${TAILSCALE_ROUTE_REMOTE_TOOL}' post qbittorrent '${ARBUZAS_QBITTORRENT_TAILSCALE_HTTPS_PORT}' '${ARBUZAS_QBITTORRENT_TAILSCALE_HOSTNAME}' 'http://127.0.0.1:${ARBUZAS_QBITTORRENT_WEBUI_PORT}' \"\${before}\" \"\${after}\"
     panel_code=\$(curl -skS --connect-timeout 3 --max-time 8 -o /dev/null -w '%{http_code}' \
       'https://${ARBUZAS_QBITTORRENT_TAILSCALE_HOSTNAME}:10000/' || true)
     [[ "\${panel_code}" != '000' ]] || { echo 'existing Tailscale Serve :10000 stopped answering after qBittorrent publish' >&2; exit 1; }
@@ -4209,7 +3323,12 @@ publish_remote_jellyfin_tailscale() {
 
   if ! preflight="$(remote_inline_shell "
     command -v tailscale >/dev/null 2>&1 || { echo 'tailscale is required for the private Jellyfin route' >&2; exit 1; }
-    tailscale serve status --json | python3 -c 'import base64,json,sys; payload=json.load(sys.stdin); port=\"${ARBUZAS_JELLYFIN_TAILSCALE_HTTPS_PORT}\"; hostname=\"${ARBUZAS_JELLYFIN_TAILSCALE_HOSTNAME}\"; target=\"http://127.0.0.1:${ARBUZAS_JELLYFIN_HOST_PORT}\"; tcp=payload.get(\"TCP\", {}).get(port); web={key:value for key,value in payload.get(\"Web\", {}).items() if key.rsplit(\":\",1)[-1] == port}; handler=web.get(f\"{hostname}:{port}\", {}).get(\"Handlers\", {}).get(\"/\", {}); state=\"absent\" if tcp is None and not web else \"exact\" if tcp == {\"HTTPS\": True} and handler.get(\"Proxy\") == target and len(web) == 1 else \"conflict\"; encoded=base64.b64encode(json.dumps(payload,sort_keys=True,separators=(\",\",\":\")).encode()).decode(); print(state+\"|\"+encoded)'
+    snapshot=\$(mktemp)
+    trap 'rm -f \"\${snapshot}\"' EXIT
+    tailscale serve status --json > \"\${snapshot}\"
+    state=\$('${TAILSCALE_ROUTE_REMOTE_TOOL}' classify '${ARBUZAS_JELLYFIN_TAILSCALE_HTTPS_PORT}' '${ARBUZAS_JELLYFIN_TAILSCALE_HOSTNAME}' 'http://127.0.0.1:${ARBUZAS_JELLYFIN_HOST_PORT}' \"\${snapshot}\")
+    printf '%s|' \"\${state}\"
+    base64 < \"\${snapshot}\" | tr -d '\\n'
   " | tail -n 1 | tr -d '\r\n[:space:]')"; then
     return 1
   fi
@@ -4237,48 +3356,7 @@ publish_remote_jellyfin_tailscale() {
     trap 'rm -f \"\${before}\" \"\${current}\"' EXIT
     printf '%s' '${before_status_base64}' | base64 -d > \"\${before}\"
     tailscale serve status --json > \"\${current}\"
-    python3 - \"\${before}\" \"\${current}\" <<'PY'
-import json
-import sys
-
-before = json.load(open(sys.argv[1], encoding='utf-8'))
-current = json.load(open(sys.argv[2], encoding='utf-8'))
-port = '${ARBUZAS_JELLYFIN_TAILSCALE_HTTPS_PORT}'
-hostname = '${ARBUZAS_JELLYFIN_TAILSCALE_HOSTNAME}'
-target = 'http://127.0.0.1:${ARBUZAS_JELLYFIN_HOST_PORT}'
-
-def target_view(payload):
-    return {
-        'tcp': payload.get('TCP', {}).get(port),
-        'web': {
-            key: value
-            for key, value in payload.get('Web', {}).items()
-            if key.rsplit(':', 1)[-1] == port
-        },
-    }
-
-def non_target_view(payload):
-    return {
-        'other': {key: value for key, value in payload.items() if key not in ('TCP', 'Web')},
-        'tcp': {key: value for key, value in payload.get('TCP', {}).items() if key != port},
-        'web': {
-            key: value
-            for key, value in payload.get('Web', {}).items()
-            if key.rsplit(':', 1)[-1] != port
-        },
-    }
-
-if non_target_view(before) != non_target_view(current):
-    raise SystemExit('refusing Jellyfin publish because a non-target Tailscale Serve route changed during preflight')
-if target_view(before) != target_view(current):
-    raise SystemExit(f'refusing Jellyfin publish because Tailscale Serve :{port} changed during preflight')
-
-view = target_view(current)
-handler = view['web'].get(f'{hostname}:{port}', {}).get('Handlers', {}).get('/', {})
-if view['tcp'] is not None or view['web']:
-    if view['tcp'] != {'HTTPS': True} or handler.get('Proxy') != target or len(view['web']) != 1:
-        raise SystemExit(f'refusing to overwrite Tailscale Serve :{port}: {view!r}')
-PY
+    '${TAILSCALE_ROUTE_REMOTE_TOOL}' pre jellyfin '${ARBUZAS_JELLYFIN_TAILSCALE_HTTPS_PORT}' '${ARBUZAS_JELLYFIN_TAILSCALE_HOSTNAME}' 'http://127.0.0.1:${ARBUZAS_JELLYFIN_HOST_PORT}' \"\${before}\" \"\${current}\"
     test \"\$(curl -fsS --connect-timeout 3 --max-time 8 \
       'https://${ARBUZAS_QBITTORRENT_TAILSCALE_HOSTNAME}:${ARBUZAS_QBITTORRENT_TAILSCALE_HTTPS_PORT}/api/v2/app/version')\" = v5.2.3
     tailscale serve --bg --yes \
@@ -4286,7 +3364,7 @@ PY
       'http://127.0.0.1:${ARBUZAS_JELLYFIN_HOST_PORT}'
   "; then
     if (( serve_was_absent == 1 )) && remote_inline_shell "
-      tailscale serve status --json | python3 -c 'import json,sys; payload=json.load(sys.stdin); port=\"${ARBUZAS_JELLYFIN_TAILSCALE_HTTPS_PORT}\"; hostname=\"${ARBUZAS_JELLYFIN_TAILSCALE_HOSTNAME}\"; target=\"http://127.0.0.1:${ARBUZAS_JELLYFIN_HOST_PORT}\"; tcp=payload.get(\"TCP\", {}).get(port); web={key:value for key,value in payload.get(\"Web\", {}).items() if key.rsplit(\":\",1)[-1] == port}; handler=web.get(f\"{hostname}:{port}\", {}).get(\"Handlers\", {}).get(\"/\", {}); assert tcp == {\"HTTPS\": True} and handler.get(\"Proxy\") == target and len(web) == 1'
+      tailscale serve status --json | '${TAILSCALE_ROUTE_REMOTE_TOOL}' exact '${ARBUZAS_JELLYFIN_TAILSCALE_HTTPS_PORT}' '${ARBUZAS_JELLYFIN_TAILSCALE_HOSTNAME}' 'http://127.0.0.1:${ARBUZAS_JELLYFIN_HOST_PORT}' -
     " >/dev/null 2>&1; then
       JELLYFIN_SERVE_ADDED=1
     fi
@@ -4303,39 +3381,7 @@ PY
     trap 'rm -f \"\${before}\" \"\${after}\"' EXIT
     printf '%s' '${before_status_base64}' | base64 -d > \"\${before}\"
     tailscale serve status --json > \"\${after}\"
-    python3 - \"\${before}\" \"\${after}\" <<'PY'
-import json
-import sys
-
-before = json.load(open(sys.argv[1], encoding='utf-8'))
-after = json.load(open(sys.argv[2], encoding='utf-8'))
-port = '${ARBUZAS_JELLYFIN_TAILSCALE_HTTPS_PORT}'
-hostname = '${ARBUZAS_JELLYFIN_TAILSCALE_HOSTNAME}'
-target = 'http://127.0.0.1:${ARBUZAS_JELLYFIN_HOST_PORT}'
-
-def non_target_view(payload):
-    return {
-        'other': {key: value for key, value in payload.items() if key not in ('TCP', 'Web')},
-        'tcp': {key: value for key, value in payload.get('TCP', {}).items() if key != port},
-        'web': {
-            key: value
-            for key, value in payload.get('Web', {}).items()
-            if key.rsplit(':', 1)[-1] != port
-        },
-    }
-
-if non_target_view(before) != non_target_view(after):
-    raise SystemExit('a non-target Tailscale Serve route changed while adding Jellyfin')
-tcp = after.get('TCP', {}).get(port)
-web = {
-    key: value
-    for key, value in after.get('Web', {}).items()
-    if key.rsplit(':', 1)[-1] == port
-}
-handler = web.get(f'{hostname}:{port}', {}).get('Handlers', {}).get('/', {})
-if tcp != {'HTTPS': True} or handler.get('Proxy') != target or len(web) != 1:
-    raise SystemExit(f'Jellyfin Tailscale Serve :{port} is not the exact managed HTTPS route')
-PY
+    '${TAILSCALE_ROUTE_REMOTE_TOOL}' post jellyfin '${ARBUZAS_JELLYFIN_TAILSCALE_HTTPS_PORT}' '${ARBUZAS_JELLYFIN_TAILSCALE_HOSTNAME}' 'http://127.0.0.1:${ARBUZAS_JELLYFIN_HOST_PORT}' \"\${before}\" \"\${after}\"
     test \"\$(curl -fsS --connect-timeout 3 --max-time 8 \
       'https://${ARBUZAS_QBITTORRENT_TAILSCALE_HOSTNAME}:${ARBUZAS_QBITTORRENT_TAILSCALE_HTTPS_PORT}/api/v2/app/version')\" = v5.2.3
     curl -fsS --connect-timeout 3 --max-time 8 \
@@ -4403,29 +3449,7 @@ rollback_release_before_qbittorrent() {
     after=\$(mktemp)
     trap 'rm -f \"\${before}\" \"\${after}\"' EXIT
     tailscale serve status --json > \"\${before}\"
-    route_state=\$(python3 - \"\${before}\" <<'PY'
-import json
-import sys
-
-payload = json.load(open(sys.argv[1], encoding='utf-8'))
-port = '${ARBUZAS_QBITTORRENT_TAILSCALE_HTTPS_PORT}'
-hostname = '${ARBUZAS_QBITTORRENT_TAILSCALE_HOSTNAME}'
-target = 'http://127.0.0.1:${ARBUZAS_QBITTORRENT_WEBUI_PORT}'
-tcp = payload.get('TCP', {}).get(port)
-web = {
-    key: value
-    for key, value in payload.get('Web', {}).items()
-    if key.rsplit(':', 1)[-1] == port
-}
-handler = web.get(f'{hostname}:{port}', {}).get('Handlers', {}).get('/', {})
-if tcp is None and not web:
-    print('absent')
-elif tcp == {'HTTPS': True} and handler.get('Proxy') == target and len(web) == 1:
-    print('exact')
-else:
-    print('conflict')
-PY
-    )
+    route_state=\$('${TAILSCALE_ROUTE_REMOTE_TOOL}' classify '${ARBUZAS_QBITTORRENT_TAILSCALE_HTTPS_PORT}' '${ARBUZAS_QBITTORRENT_TAILSCALE_HOSTNAME}' 'http://127.0.0.1:${ARBUZAS_QBITTORRENT_WEBUI_PORT}' \"\${before}\")
     if [[ '${remove_managed_route}' == '1' ]]; then
       case \"\${route_state}\" in
         absent)
@@ -4440,34 +3464,7 @@ PY
       esac
     fi
     tailscale serve status --json > \"\${after}\"
-    python3 - \"\${before}\" \"\${after}\" <<'PY'
-import json
-import sys
-
-before = json.load(open(sys.argv[1], encoding='utf-8'))
-after = json.load(open(sys.argv[2], encoding='utf-8'))
-
-def port_view(payload, port):
-    return {
-        'tcp': payload.get('TCP', {}).get(str(port)),
-        'web': {
-            key: value
-            for key, value in payload.get('Web', {}).items()
-            if key.rsplit(':', 1)[-1] == str(port)
-        },
-    }
-
-if port_view(before, 10000) != port_view(after, 10000):
-    raise SystemExit('Tailscale Serve :10000 changed while removing qBittorrent')
-port = '${ARBUZAS_QBITTORRENT_TAILSCALE_HTTPS_PORT}'
-if '${remove_managed_route}' == '1':
-    if after.get('TCP', {}).get(port) is not None:
-        raise SystemExit(f'Tailscale Serve TCP :{port} remained after qBittorrent rollback')
-    if any(key.rsplit(':', 1)[-1] == port for key in after.get('Web', {})):
-        raise SystemExit(f'Tailscale Serve Web :{port} remained after qBittorrent rollback')
-elif port_view(before, port) != port_view(after, port):
-    raise SystemExit(f'Tailscale Serve :{port} changed during ownership-preserving rollback')
-PY
+    '${TAILSCALE_ROUTE_REMOTE_TOOL}' remove qbittorrent '${ARBUZAS_QBITTORRENT_TAILSCALE_HTTPS_PORT}' '${ARBUZAS_QBITTORRENT_TAILSCALE_HOSTNAME}' 'http://127.0.0.1:${ARBUZAS_QBITTORRENT_WEBUI_PORT}' \"\${before}\" \"\${after}\" '${remove_managed_route}'
     panel_code=\$(curl -skS --connect-timeout 3 --max-time 8 -o /dev/null -w '%{http_code}' \
       'https://${ARBUZAS_QBITTORRENT_TAILSCALE_HOSTNAME}:10000/' || true)
     [[ \"\${panel_code}\" != '000' ]] || { echo 'Tailscale Serve :10000 did not survive qBittorrent rollback' >&2; exit 1; }
@@ -4508,7 +3505,7 @@ validate_release_before_qbittorrent_recovery() {
       test -z \"\$(docker ps -aq --filter 'label=com.docker.compose.project=arbuzas' --filter 'label=com.docker.compose.service=subscription_bot')\"
       test -z \"\$(docker ps -aq --filter 'label=com.docker.compose.project=arbuzas' --filter 'label=com.docker.compose.service=subscription_tunnel')\"
       if [[ '${require_route_absent}' == '1' ]]; then
-        tailscale serve status --json | python3 -c 'import json,sys; payload=json.load(sys.stdin); port=\"${ARBUZAS_QBITTORRENT_TAILSCALE_HTTPS_PORT}\"; assert payload.get(\"TCP\", {}).get(port) is None; assert not any(key.rsplit(\":\", 1)[-1] == port for key in payload.get(\"Web\", {}))'
+        tailscale serve status --json | '${TAILSCALE_ROUTE_REMOTE_TOOL}' absent '${ARBUZAS_QBITTORRENT_TAILSCALE_HTTPS_PORT}' '${ARBUZAS_QBITTORRENT_TAILSCALE_HOSTNAME}' 'http://127.0.0.1:${ARBUZAS_QBITTORRENT_WEBUI_PORT}' -
       fi
       panel_code=\$(curl -skS --connect-timeout 3 --max-time 8 -o /dev/null -w '%{http_code}' \
         'https://${ARBUZAS_QBITTORRENT_TAILSCALE_HOSTNAME}:10000/' || true)
@@ -4547,29 +3544,7 @@ remove_remote_jellyfin_tailscale_route() {
     after=\$(mktemp)
     trap 'rm -f \"\${before}\" \"\${after}\"' EXIT
     tailscale serve status --json > \"\${before}\"
-    route_state=\$(python3 - \"\${before}\" <<'PY'
-import json
-import sys
-
-payload = json.load(open(sys.argv[1], encoding='utf-8'))
-port = '${ARBUZAS_JELLYFIN_TAILSCALE_HTTPS_PORT}'
-hostname = '${ARBUZAS_JELLYFIN_TAILSCALE_HOSTNAME}'
-target = 'http://127.0.0.1:${ARBUZAS_JELLYFIN_HOST_PORT}'
-tcp = payload.get('TCP', {}).get(port)
-web = {
-    key: value
-    for key, value in payload.get('Web', {}).items()
-    if key.rsplit(':', 1)[-1] == port
-}
-handler = web.get(f'{hostname}:{port}', {}).get('Handlers', {}).get('/', {})
-if tcp is None and not web:
-    print('absent')
-elif tcp == {'HTTPS': True} and handler.get('Proxy') == target and len(web) == 1:
-    print('exact')
-else:
-    print('conflict')
-PY
-    )
+    route_state=\$('${TAILSCALE_ROUTE_REMOTE_TOOL}' classify '${ARBUZAS_JELLYFIN_TAILSCALE_HTTPS_PORT}' '${ARBUZAS_JELLYFIN_TAILSCALE_HOSTNAME}' 'http://127.0.0.1:${ARBUZAS_JELLYFIN_HOST_PORT}' \"\${before}\")
     if [[ '${remove_managed_route}' == '1' ]]; then
       case \"\${route_state}\" in
         absent)
@@ -4584,43 +3559,7 @@ PY
       esac
     fi
     tailscale serve status --json > \"\${after}\"
-    python3 - \"\${before}\" \"\${after}\" <<'PY'
-import json
-import sys
-
-before = json.load(open(sys.argv[1], encoding='utf-8'))
-after = json.load(open(sys.argv[2], encoding='utf-8'))
-port = '${ARBUZAS_JELLYFIN_TAILSCALE_HTTPS_PORT}'
-
-def target_view(payload):
-    return {
-        'tcp': payload.get('TCP', {}).get(port),
-        'web': {
-            key: value
-            for key, value in payload.get('Web', {}).items()
-            if key.rsplit(':', 1)[-1] == port
-        },
-    }
-
-def non_target_view(payload):
-    return {
-        'other': {key: value for key, value in payload.items() if key not in ('TCP', 'Web')},
-        'tcp': {key: value for key, value in payload.get('TCP', {}).items() if key != port},
-        'web': {
-            key: value
-            for key, value in payload.get('Web', {}).items()
-            if key.rsplit(':', 1)[-1] != port
-        },
-    }
-
-if non_target_view(before) != non_target_view(after):
-    raise SystemExit('a non-target Tailscale Serve route changed during Jellyfin rollback')
-if '${remove_managed_route}' == '1':
-    if target_view(after) != {'tcp': None, 'web': {}}:
-        raise SystemExit(f'Tailscale Serve :{port} remained after Jellyfin rollback')
-elif target_view(before) != target_view(after):
-    raise SystemExit(f'Tailscale Serve :{port} changed during ownership-preserving Jellyfin rollback')
-PY
+    '${TAILSCALE_ROUTE_REMOTE_TOOL}' remove jellyfin '${ARBUZAS_JELLYFIN_TAILSCALE_HTTPS_PORT}' '${ARBUZAS_JELLYFIN_TAILSCALE_HOSTNAME}' 'http://127.0.0.1:${ARBUZAS_JELLYFIN_HOST_PORT}' \"\${before}\" \"\${after}\" '${remove_managed_route}'
     test \"\$(curl -fsS --connect-timeout 3 --max-time 8 \
       'https://${ARBUZAS_QBITTORRENT_TAILSCALE_HOSTNAME}:${ARBUZAS_QBITTORRENT_TAILSCALE_HTTPS_PORT}/api/v2/app/version')\" = v5.2.3
   "
@@ -4703,7 +3642,7 @@ validate_release_before_jellyfin_recovery() {
       test -z \"\$(docker ps -aq --filter 'label=com.docker.compose.project=arbuzas' --filter 'label=com.docker.compose.service=subscription_bot')\"
       test -z \"\$(docker ps -aq --filter 'label=com.docker.compose.project=arbuzas' --filter 'label=com.docker.compose.service=subscription_tunnel')\"
       if [[ '${require_route_absent}' == '1' ]]; then
-        tailscale serve status --json | python3 -c 'import json,sys; payload=json.load(sys.stdin); port=\"${ARBUZAS_JELLYFIN_TAILSCALE_HTTPS_PORT}\"; assert payload.get(\"TCP\", {}).get(port) is None; assert not any(key.rsplit(\":\", 1)[-1] == port for key in payload.get(\"Web\", {}))'
+        tailscale serve status --json | '${TAILSCALE_ROUTE_REMOTE_TOOL}' absent '${ARBUZAS_JELLYFIN_TAILSCALE_HTTPS_PORT}' '${ARBUZAS_JELLYFIN_TAILSCALE_HOSTNAME}' 'http://127.0.0.1:${ARBUZAS_JELLYFIN_HOST_PORT}' -
       fi
       test \"\$(curl -fsS --connect-timeout 3 --max-time 8 \
         'https://${ARBUZAS_QBITTORRENT_TAILSCALE_HOSTNAME}:${ARBUZAS_QBITTORRENT_TAILSCALE_HTTPS_PORT}/api/v2/app/version')\" = v5.2.3" \
@@ -4744,7 +3683,8 @@ copy_release_to_remote() {
   remote_shell "
     rm -rf '${remote_tmp_dir}'
     sudo -n mkdir -p '${remote_tmp_dir}'
-    sudo -n tar -C '${remote_tmp_dir}' -xf '${remote_tarball}'
+    sudo -n chown \"\$(id -u):\$(id -g)\" '${remote_tmp_dir}'
+    tar --no-same-owner -C '${remote_tmp_dir}' -xf '${remote_tarball}'
     sudo -n rm -f '${remote_tarball}'
   "
 
@@ -4795,6 +3735,7 @@ copy_fast_release_overlay_to_remote() {
     sudo -n rm -rf '${remote_tmp_dir}'
     sudo -n mkdir -p '${remote_tmp_dir}'
     sudo -n cp -al \"\${current_target}/.\" '${remote_tmp_dir}/'
+    sudo -n rm -rf '${remote_tmp_dir}/generated/native'
     for overlay_path in${overlay_path_args}; do
       sudo -n rm -rf '${remote_tmp_dir}/'\"\${overlay_path}\"
     done
@@ -4808,14 +3749,16 @@ copy_fast_release_overlay_to_remote() {
       '${remote_tmp_dir}/infra/arbuzas/docker/images/subscription-bot.Dockerfile' \
       '${remote_tmp_dir}/docs/runbooks/MODULE_SUBSCRIPTION_BOT.md' \
       '${remote_tmp_dir}/generated/cloudflared/subscription-bot.yml'
-    sudo -n tar -C '${remote_tmp_dir}' -xf '${remote_tarball}'
+    # The seed directories are newly created; files may be retained hard links.
+    # Change only directory ownership, then extract new files as the deploy user.
+    sudo -n find '${remote_tmp_dir}' -type d -exec chown \"\$(id -u):\$(id -g)\" {} +
+    tar --no-same-owner -C '${remote_tmp_dir}' -xf '${remote_tarball}'
     sudo -n rm -f '${remote_tarball}'
     [[ -f '${remote_tmp_dir}/release.env' ]] || { echo 'incomplete fast overlay: missing release.env' >&2; exit 1; }
     sudo -n chown \"\$(id -u):\$(id -g)\" '${remote_tmp_dir}/release.env'
     sudo -n chmod 0600 '${remote_tmp_dir}/release.env'
     [[ -f '${remote_tmp_dir}/infra/arbuzas/docker/compose.yml' ]] || { echo 'incomplete fast overlay: missing compose.yml' >&2; exit 1; }
-    [[ -f '${remote_tmp_dir}/tools/arbuzas/render_cloudflared_config.py' ]] || { echo 'incomplete fast overlay: missing tunnel renderer' >&2; exit 1; }
-    for required_root in workloads/shared-go workloads/train-bot workloads/satiksme-bot workloads/ticket-remote; do
+    for required_root in workloads/shared-go workloads/shared-rust workloads/train-bot workloads/satiksme-bot workloads/ticket-remote; do
       [[ -d '${remote_tmp_dir}/'\"\${required_root}\" ]] || {
         echo \"incomplete fast overlay: missing \${required_root}\" >&2
         exit 1
@@ -4855,32 +3798,139 @@ copy_deploy_release_payload() {
   fi
 }
 
+meshcentral_certificate_restore_commands() {
+  cat <<'REMOTE_MESH_RESTORE'
+[[ "$backup_root" =~ ^/tmp/arbuzas-meshcentral-rollback\.[A-Za-z0-9]+$ && -d "$backup_root" && ! -L "$backup_root" ]] || return 1
+[[ $(stat -c '%u:%g:%a' "$backup_root") == 0:0:700 ]] || return 1
+if [[ -f "$backup_root/timer-stopped" ]]; then
+certificate_changed=0
+systemctl stop arbuzas-meshcentral-cert-renew.timer || return 1
+if [[ -f "$backup_root/ready" ]]; then
+  for path in /usr/local/libexec/arbuzas-meshcentral-renew-cert /etc/systemd/system/arbuzas-meshcentral-cert-renew.service /etc/systemd/system/arbuzas-meshcentral-cert-renew.timer /etc/arbuzas/secrets/meshcentral/webserver-cert-public.crt /etc/arbuzas/secrets/meshcentral/webserver-cert-private.key; do
+    name=${path##*/}
+    [[ ! -L "$path" && ( ! -e "$path" || -f "$path" ) ]] || return 1
+    if [[ -f "$backup_root/$name" && ! -L "$backup_root/$name" ]]; then
+      if cmp -s "$backup_root/$name" "$path" && [[ $(stat -c '%u:%g:%a' "$path") == $(stat -c '%u:%g:%a' "$backup_root/$name") ]]; then
+        if [[ "$name" == arbuzas-meshcentral-renew-cert && $(stat -c '%a' "$path") != 755 ]]; then chmod 0755 "$path" || return 1; fi
+        continue
+      fi
+      next=$(mktemp "${path}.restore.XXXXXX") || return 1
+      cp --preserve=all -- "$backup_root/$name" "$next" || { rm -f -- "$next"; return 1; }
+      if [[ "$name" == arbuzas-meshcentral-renew-cert ]]; then chmod 0755 "$next" || { rm -f -- "$next"; return 1; }; fi
+      mv -fT -- "$next" "$path" || { rm -f -- "$next"; return 1; }
+      [[ "$name" != webserver-cert-* ]] || certificate_changed=1
+    elif [[ -f "$backup_root/$name.absent" ]]; then
+      [[ "$name" != webserver-cert-* || ! -e "$path" ]] || certificate_changed=1
+      rm -f -- "$path" || return 1
+    else echo "incomplete MeshCentral rollback: $name" >&2; return 1; fi
+  done
+  systemctl daemon-reload || return 1
+fi
+case $(cat "$backup_root/timer-enabled") in
+  enabled) systemctl enable arbuzas-meshcentral-cert-renew.timer >/dev/null || return 1 ;;
+  disabled|not-found) systemctl disable arbuzas-meshcentral-cert-renew.timer >/dev/null 2>&1 || [[ ! -e /etc/systemd/system/arbuzas-meshcentral-cert-renew.timer ]] || return 1 ;;
+  *) echo 'unsupported saved MeshCentral timer state' >&2; return 1 ;;
+esac
+if [[ $(cat "$backup_root/timer-active") == active ]]; then systemctl start arbuzas-meshcentral-cert-renew.timer || return 1; fi
+if (( certificate_changed == 1 )); then
+  compose=(docker compose -p arbuzas --env-file /etc/arbuzas/current/release.env -f /etc/arbuzas/current/infra/arbuzas/docker/compose.yml)
+  if "${compose[@]}" config --services 2>/dev/null | grep -Fx meshcentral >/dev/null; then "${compose[@]}" restart meshcentral || return 1; fi
+fi
+fi
+REMOTE_MESH_RESTORE
+}
+
+prepare_remote_meshcentral_certificate_rollback() {
+  local backup_root="$1"
+  local remote_script="backup_root=$(shell_quote "${backup_root}")"
+  remote_script+=$'\n'
+  remote_script+="$(cat <<'REMOTE_MESH_SNAPSHOT'
+[[ "$backup_root" =~ ^/tmp/arbuzas-meshcentral-rollback\.[A-Za-z0-9]+$ && -d "$backup_root" && ! -L "$backup_root" ]] || exit 1
+[[ $(stat -c '%u:%g:%a' "$backup_root") == 0:0:700 ]] || exit 1
+[[ -z $(find "$backup_root" -mindepth 1 -print -quit) ]] || exit 1
+umask 077
+systemctl is-enabled arbuzas-meshcentral-cert-renew.timer > "$backup_root/timer-enabled" || true
+systemctl is-active arbuzas-meshcentral-cert-renew.timer > "$backup_root/timer-active" || true
+timer_enabled=$(cat "$backup_root/timer-enabled")
+[[ "$timer_enabled" == enabled || "$timer_enabled" == disabled || "$timer_enabled" == not-found ]] || { echo 'unsupported MeshCentral timer enablement' >&2; exit 1; }
+timer_active=$(cat "$backup_root/timer-active")
+[[ "$timer_active" == active || "$timer_active" == inactive ]] || { echo 'MeshCentral timer is transitioning' >&2; exit 1; }
+touch "$backup_root/timer-stopped"
+systemctl stop arbuzas-meshcentral-cert-renew.timer
+if systemctl is-active --quiet arbuzas-meshcentral-cert-renew.service; then echo 'MeshCentral certificate renewal is already running' >&2; exit 1; fi
+for path in /usr/local/libexec/arbuzas-meshcentral-renew-cert /etc/systemd/system/arbuzas-meshcentral-cert-renew.service /etc/systemd/system/arbuzas-meshcentral-cert-renew.timer /etc/arbuzas/secrets/meshcentral/webserver-cert-public.crt /etc/arbuzas/secrets/meshcentral/webserver-cert-private.key; do
+  [[ ! -L "$path" && ( ! -e "$path" || -f "$path" ) ]] || { echo "unsafe MeshCentral runtime path: $path" >&2; exit 1; }
+  if [[ -f "$path" ]]; then cp --preserve=all -- "$path" "$backup_root/${path##*/}"; else touch "$backup_root/${path##*/}.absent"; fi
+done
+touch "$backup_root/ready"
+REMOTE_MESH_SNAPSHOT
+)"
+  remote_root_command "${remote_script}" 1
+}
+
+restore_remote_meshcentral_certificate_rollback() {
+  local remote_script="backup_root=$(shell_quote "$1")"
+  remote_script+=$'\nrestore_runtime() {\n'
+  remote_script+="$(meshcentral_certificate_restore_commands)"
+  remote_script+=$'\n}\nrestore_runtime\n'
+  remote_root_command "${remote_script}" 1
+}
+
 install_remote_meshcentral_certificate_runtime() {
+  if (( TARGETED_MODE == 1 )) && ! targeted_service_selected meshcentral; then return 0; fi
   local remote_release_dir="${REMOTE_RELEASES_ROOT}/${ARBUZAS_RELEASE_ID}"
-  local meshcentral_selected=0
-  if (( TARGETED_MODE == 0 )) || targeted_service_selected meshcentral; then
-    meshcentral_selected=1
+  local stage_root="" backup_root="" remote_script=""
+  stage_root="$(stage_config_tools_to_remote)" || return $?
+  [[ "${stage_root}" =~ ^/tmp/arbuzas-config-tools\.[A-Za-z0-9]+$ ]] || return 1
+  remote_script="stage_root=$(shell_quote "${stage_root}") release_root=$(shell_quote "${remote_release_dir}")"
+  remote_script+=$'\n'
+  remote_script+="$(cat <<'REMOTE_MESH_PREFLIGHT'
+trap 'status=$?; (( status == 0 )) || rm -rf -- "$stage_root"' EXIT
+[[ -d "$stage_root" && ! -L "$stage_root" && ! -L /usr/local/libexec ]] || exit 1
+source="$stage_root/native/arbuzas-meshcentral-renew-cert"
+[[ -f "$source" && ! -L "$source" && -x "$source" ]] || { echo 'missing staged native MeshCentral certificate runtime' >&2; exit 1; }
+"$source" --help >/dev/null
+for unit in arbuzas-meshcentral-cert-renew.service arbuzas-meshcentral-cert-renew.timer; do
+  [[ -f "$release_root/infra/arbuzas/meshcentral/$unit" && ! -L "$release_root/infra/arbuzas/meshcentral/$unit" ]] || exit 1
+done
+REMOTE_MESH_PREFLIGHT
+)"
+  remote_root_command "${remote_script}" 1 || return $?
+  backup_root="$(remote_root_command 'umask 077; mktemp -d /tmp/arbuzas-meshcentral-rollback.XXXXXX' 1)" || return $?
+  if ! prepare_remote_meshcentral_certificate_rollback "${backup_root}"; then
+    restore_remote_meshcentral_certificate_rollback "${backup_root}" || true
+    remote_root_command "rm -rf -- $(shell_quote "${stage_root}")" 1 || true
+    return 1
   fi
-  remote_shell "
-    [[ -f '${remote_release_dir}/infra/arbuzas/meshcentral/renew-cert.sh' ]] || {
-      echo 'MeshCentral certificate renewal script is missing from the release' >&2
-      exit 1
-    }
-    sudo -n install -o root -g root -m 0750 \
-      '${remote_release_dir}/infra/arbuzas/meshcentral/renew-cert.sh' \
-      /usr/local/libexec/arbuzas-meshcentral-renew-cert
-    sudo -n install -o root -g root -m 0644 \
-      '${remote_release_dir}/infra/arbuzas/meshcentral/arbuzas-meshcentral-cert-renew.service' \
-      /etc/systemd/system/arbuzas-meshcentral-cert-renew.service
-    sudo -n install -o root -g root -m 0644 \
-      '${remote_release_dir}/infra/arbuzas/meshcentral/arbuzas-meshcentral-cert-renew.timer' \
-      /etc/systemd/system/arbuzas-meshcentral-cert-renew.timer
-    sudo -n systemctl daemon-reload
-    sudo -n systemctl enable --now arbuzas-meshcentral-cert-renew.timer
-    if (( ${meshcentral_selected} == 1 )); then
-      sudo -n systemctl start arbuzas-meshcentral-cert-renew.service
-    fi
-  "
+  remote_script="stage_root=$(shell_quote "${stage_root}") release_root=$(shell_quote "${remote_release_dir}") backup_root=$(shell_quote "${backup_root}")"
+  remote_script+=$'\n'
+  remote_script+=$'restore_runtime() {\n'
+  remote_script+="$(meshcentral_certificate_restore_commands)"
+  remote_script+=$'\n}\n'
+  remote_script+="$(cat <<'REMOTE_MESH_INSTALL'
+next=''
+trap 'status=$?; trap - EXIT; rm -rf -- "$stage_root"; [[ -z "$next" ]] || rm -f -- "$next"; if (( status != 0 )); then restore_runtime || echo "MeshCentral rollback needs attention: $backup_root" >&2; fi; exit "$status"' EXIT
+trap 'exit 143' TERM
+trap 'exit 130' INT
+next=$(mktemp /usr/local/libexec/.arbuzas-meshcentral-renew-cert.XXXXXX)
+install -o root -g root -m 0755 "$stage_root/native/arbuzas-meshcentral-renew-cert" "$next"
+[[ $(stat -c '%u:%g:%a' "$next") == 0:0:755 ]] || exit 1
+mv -fT -- "$next" /usr/local/libexec/arbuzas-meshcentral-renew-cert
+next=''
+for unit in arbuzas-meshcentral-cert-renew.service arbuzas-meshcentral-cert-renew.timer; do
+  next=$(mktemp "/etc/systemd/system/.${unit}.XXXXXX")
+  install -o root -g root -m 0644 "$release_root/infra/arbuzas/meshcentral/$unit" "$next"
+  mv -fT -- "$next" "/etc/systemd/system/$unit"
+  next=''
+done
+systemctl daemon-reload
+systemctl enable --now arbuzas-meshcentral-cert-renew.timer
+systemctl start arbuzas-meshcentral-cert-renew.service
+REMOTE_MESH_INSTALL
+)"
+  MESHCENTRAL_CERT_ROLLBACK_ROOT="${backup_root}"
+  log "MeshCentral certificate runtime rollback retained at ${backup_root}"
+  remote_root_command "${remote_script}" 1
 }
 
 render_deploy_cloudflared_configs() {
@@ -4894,18 +3944,20 @@ render_deploy_cloudflared_configs() {
 render_remote_cloudflared_configs() {
   local remote_release_dir="${REMOTE_RELEASES_ROOT}/${ARBUZAS_RELEASE_ID}"
   remote_shell "
+    [[ -f '${CLOUDFLARED_REMOTE_CONFIG_TOOL}' && ! -L '${CLOUDFLARED_REMOTE_CONFIG_TOOL}' && -x '${CLOUDFLARED_REMOTE_CONFIG_TOOL}' ]] || { echo 'missing native tunnel config tool; run install-config-tools first' >&2; exit 1; }
+    '${CLOUDFLARED_REMOTE_CONFIG_TOOL}' --help >/dev/null
     sudo -n mkdir -p '${remote_release_dir}/generated/cloudflared'
-    sudo -n python3 '${remote_release_dir}/tools/arbuzas/render_cloudflared_config.py' \
+    sudo -n '${CLOUDFLARED_REMOTE_CONFIG_TOOL}' \
       --credentials-file '/etc/arbuzas/cloudflared/train-bot.json' \
       --hostname '${ARBUZAS_TRAIN_BOT_HOSTNAME}' \
       --upstream 'http://train_bot:${ARBUZAS_TRAIN_BOT_PORT}' \
       --out '${remote_release_dir}/generated/cloudflared/train-bot.yml'
-    sudo -n python3 '${remote_release_dir}/tools/arbuzas/render_cloudflared_config.py' \
+    sudo -n '${CLOUDFLARED_REMOTE_CONFIG_TOOL}' \
       --credentials-file '/etc/arbuzas/cloudflared/satiksme-bot.json' \
       --hostname '${ARBUZAS_SATIKSME_BOT_HOSTNAME}' \
       --upstream 'http://satiksme_bot:${ARBUZAS_SATIKSME_BOT_PORT}' \
       --out '${remote_release_dir}/generated/cloudflared/satiksme-bot.yml'
-    sudo -n python3 '${remote_release_dir}/tools/arbuzas/render_cloudflared_config.py' \
+    sudo -n '${CLOUDFLARED_REMOTE_CONFIG_TOOL}' \
       --credentials-file '/etc/arbuzas/cloudflared/ticket-remote.json' \
       --hostname '${ARBUZAS_TICKET_REMOTE_HOSTNAME}' \
       --upstream 'http://ticket_remote:${ARBUZAS_TICKET_REMOTE_PORT}' \
@@ -4965,21 +4017,67 @@ prepare_remote_release_image_aliases() {
   "
 }
 
+prepare_remote_release_rollback() {
+  [[ -n "${previous_release_id}" ]] || return 0
+  local -a services=()
+  local service_name
+  if (( TARGETED_MODE == 1 )); then
+    services=(${COMPOSE_TARGET_SERVICES[@]+"${COMPOSE_TARGET_SERVICES[@]}"})
+  else
+    for service_name in $(compose_all_service_args) $(compose_all_tunnel_service_args); do
+      services+=("${service_name}")
+    done
+  fi
+  if (( TARGETED_MODE == 0 )) || targeted_service_selected ticket_remote; then
+    append_unique services ticket_hdr_transformer
+  fi
+  (( ${#services[@]} > 0 )) || return 0
+  require_cmd cargo
+  cargo build --quiet --locked --release --manifest-path "${SCRIPT_DIR}/rust/Cargo.toml" \
+    --target-dir "${SCRIPT_DIR}/rust/target" --bin arbuzas-compose-rollback -j 1 || return $?
+  DEPLOY_ROLLBACK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/arbuzas-compose-rollback.XXXXXX")" || return $?
+  # Reuse the canonical SSH/root transport; the native helper only owns the
+  # snapshot and image/config comparison. Resolved secrets stay in mode 0600.
+  (
+    umask 077
+    printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail'
+    declare -p ARBUZAS_HOST ARBUZAS_USER ARBUZAS_SSH_PORT ARBUZAS_SSH_KNOWN_HOSTS_FILE ROOT_FALLBACK_IMAGE
+    declare -f remote_target run_ssh remote_root_shell
+    printf '%s\n' 'remote_root_shell "$(cat)"'
+  ) > "${DEPLOY_ROLLBACK_DIR}/transport.sh"
+  trap 'deployment_timing_on_exit "$?"' EXIT
+  trap 'deployment_timing_on_signal INT' INT
+  trap 'deployment_timing_on_signal TERM' TERM
+  "${SCRIPT_DIR}/rust/target/release/arbuzas-compose-rollback" capture \
+    "${DEPLOY_ROLLBACK_DIR}/transport.sh" "${DEPLOY_ROLLBACK_DIR}/state.json" \
+    "${REMOTE_RELEASES_ROOT}" "${REMOTE_CURRENT_LINK}" "${services[@]}"
+}
+
 validate_and_prepare_remote_release_compose() {
   local remote_release_dir="${REMOTE_RELEASES_ROOT}/${ARBUZAS_RELEASE_ID}"
   local pull_image_args=""
   local pull_service_args=""
   pull_service_args="$(compose_pull_service_args)"
-  pull_image_args+=" $(shell_quote "jellyfin=jellyfin/jellyfin:10.11.11@sha256:aefb67e6a7ff1debdd154a78a7bbb780fd0c873d8639210a7f6a2016ad2b35db")"
+  pull_image_args+=" $(shell_quote "jellyfin=jellyfin/jellyfin:12.1@sha256:78d3ea1207d1322471fcac39a614f004f2ccf7e878f95ab2977d752f07e4dd7e")"
   pull_image_args+=" $(shell_quote "meshcentral=${ARBUZAS_MESHCENTRAL_IMAGE}")"
   pull_image_args+=" $(shell_quote "train_tunnel=${ARBUZAS_CLOUDFLARED_IMAGE}")"
   pull_image_args+=" $(shell_quote "satiksme_tunnel=${ARBUZAS_CLOUDFLARED_IMAGE}")"
   pull_image_args+=" $(shell_quote "ticket_remote_tunnel=${ARBUZAS_TICKET_CLOUDFLARED_IMAGE}")"
+  pull_image_args+=" $(shell_quote "tuvuma_tunnel=${ARBUZAS_CLOUDFLARED_IMAGE}")"
 
   remote_root_shell "
     cd '${remote_release_dir}'
     compose_args=(docker compose --project-name arbuzas --env-file '${remote_release_dir}/release.env' -f '${remote_release_dir}/infra/arbuzas/docker/compose.yml')
     \"\${compose_args[@]}\" config >/dev/null
+    # The preview is excluded from unscoped builds; keep its running image
+    # addressable from the next release for later app-only config changes.
+    if [[ '${VALIDATE_TUVUMA}' != '1' ]] && ! docker image inspect 'arbuzas/tuvuma:${ARBUZAS_RELEASE_ID}' >/dev/null 2>&1; then
+      tuvuma_container=\$(docker ps -q --filter 'label=com.docker.compose.project=arbuzas' --filter 'label=com.docker.compose.service=tuvuma' | head -n 1)
+      if [[ -n \"\${tuvuma_container}\" ]]; then
+        tuvuma_image=\$(docker inspect --format '{{.Image}}' \"\${tuvuma_container}\")
+        docker image tag \"\${tuvuma_image}\" 'arbuzas/tuvuma:${ARBUZAS_RELEASE_ID}'
+      fi
+    fi
     if [[ -n '${pull_service_args}' ]]; then
       for service_image in${pull_image_args}; do
         service_name=\${service_image%%=*}
@@ -5066,79 +4164,17 @@ activate_remote_release_services() {
 }
 
 cleanup_remote_public_bundle_versions() {
-  local include_train="False"
-  local include_satiksme="False"
+  local bundle_targets=""
 
   if targeted_service_selected train_bot; then
-    include_train="True"
+    bundle_targets+=" train '/srv/arbuzas/train-bot/data/public-bundles'"
   fi
   if targeted_service_selected satiksme_bot; then
-    include_satiksme="True"
+    bundle_targets+=" satiksme '/srv/arbuzas/satiksme-bot/data/public-bundles'"
   fi
-  if [[ "${include_train}" != "True" && "${include_satiksme}" != "True" ]]; then
-    return
-  fi
+  [[ -n "${bundle_targets}" ]] || return 0
 
-  remote_shell "
-    INCLUDE_TRAIN='${include_train}' INCLUDE_SATIKSME='${include_satiksme}' python3 - <<'PY'
-import json
-import os
-import shutil
-from pathlib import Path
-
-targets = []
-# public bundle cleanup target=train_bot
-if os.environ.get('INCLUDE_TRAIN') == 'True':
-    targets.append((
-        'train_bot',
-        Path('/srv/arbuzas/train-bot/data/public-bundles'),
-        Path('/srv/arbuzas/train-bot/data/public-bundles'),
-    ))
-# public bundle cleanup target=satiksme_bot
-if os.environ.get('INCLUDE_SATIKSME') == 'True':
-    targets.append((
-        'satiksme_bot',
-        Path('/srv/arbuzas/satiksme-bot/data/public-bundles'),
-        Path('/srv/arbuzas/satiksme-bot/data/public-bundles/bundles'),
-    ))
-
-def version_dirs(versions_root):
-    if not versions_root.is_dir():
-        return []
-    return sorted(child.name for child in versions_root.iterdir() if child.is_dir())
-
-for name, active_root, versions_root in targets:
-    active_path = active_root / 'active.json'
-    if not active_path.is_file():
-        stale_versions = version_dirs(versions_root)
-        if stale_versions:
-            raise SystemExit(f'public bundle cleanup target={name} failed: missing active while version dirs exist: {stale_versions[:5]}')
-        print(f'public bundle cleanup target={name} result=skipped reason=missing-active-no-versions')
-        continue
-    try:
-        active_version = str(json.loads(active_path.read_text(encoding='utf-8')).get('version', '')).strip()
-    except Exception as exc:
-        raise SystemExit(f'public bundle cleanup target={name} failed to read active version: {exc}')
-    if not active_version:
-        stale_versions = version_dirs(versions_root)
-        if stale_versions:
-            raise SystemExit(f'public bundle cleanup target={name} failed: empty active while version dirs exist: {stale_versions[:5]}')
-        print(f'public bundle cleanup target={name} result=skipped reason=empty-active-no-versions')
-        continue
-    if not versions_root.is_dir():
-        print(f'public bundle cleanup target={name} result=skipped reason=missing-version-root')
-        continue
-    if not (versions_root / active_version).is_dir():
-        raise SystemExit(f'public bundle cleanup target={name} failed: active version directory is missing: {active_version}')
-    removed = []
-    for child in versions_root.iterdir():
-        if not child.is_dir() or child.name == active_version:
-            continue
-        shutil.rmtree(child)
-        removed.append(child.name)
-    print(f'public bundle cleanup target={name} active={active_version} removed={len(removed)}')
-PY
-  "
+  remote_shell "'${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' bundle-cleanup${bundle_targets}"
 }
 
 validate_remote_running_services() {
@@ -5191,725 +4227,8 @@ validate_remote_train_public_hardening() {
   local remote_release_dir="$1"
 
   validate_remote_probe "${remote_release_dir}" "train public web hardening" \
-    "tmp=\$(mktemp)
-trap 'rm -f \"\${tmp}\"' EXIT
-cat > \"\${tmp}\" <<'PY'
-import json
-import hashlib
-import pathlib
-import re
-import urllib.error
-import urllib.parse
-import urllib.request
-
-root = 'https://${ARBUZAS_TRAIN_BOT_HOSTNAME}'
-release_static = pathlib.Path('${remote_release_dir}') / 'workloads/train-bot/internal/web/static'
-
-class NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
-
-def request(path, method='GET', body=None, headers=None, follow_redirects=True):
-    data = None if body is None else body.encode('utf-8')
-    request_headers = {'User-Agent': 'curl/8.0'}
-    if headers:
-        request_headers.update(headers)
-    req = urllib.request.Request(root + path, method=method, data=data, headers=request_headers)
-    if body is not None:
-        req.add_header('Content-Type', 'application/json')
-    opener = urllib.request.build_opener() if follow_redirects else urllib.request.build_opener(NoRedirect)
-    try:
-        with opener.open(req, timeout=10) as response:
-            response_headers = {k.lower(): v for k, v in response.headers.items()}
-            csp_headers = response.headers.get_all('Content-Security-Policy') or []
-            if csp_headers:
-                response_headers['content-security-policy'] = '\n'.join(csp_headers)
-            return response.status, response_headers, response.read().decode('utf-8', 'replace')
-    except urllib.error.HTTPError as error:
-        error_headers = {k.lower(): v for k, v in error.headers.items()}
-        csp_headers = error.headers.get_all('Content-Security-Policy') or []
-        if csp_headers:
-            error_headers['content-security-policy'] = '\n'.join(csp_headers)
-        return error.code, error_headers, error.read().decode('utf-8', 'replace')
-
-def strip_named_js_function(source, name):
-    marker = '\n  function ' + name + '('
-    start = source.find(marker)
-    if start < 0:
-        raise SystemExit(f'function {name} marker not found in release app.js')
-    open_offset = source.find('{', start)
-    if open_offset < 0:
-        raise SystemExit(f'function {name} opening brace not found in release app.js')
-    depth = 0
-    for index in range(open_offset, len(source)):
-        if source[index] == '{':
-            depth += 1
-        elif source[index] == '}':
-            depth -= 1
-            if depth == 0:
-                end = index + 1
-                if end < len(source) and source[end] == '\n':
-                    end += 1
-                return source[:start] + source[end:]
-    raise SystemExit(f'function {name} closing brace not found in release app.js')
-
-def expected_asset_body(path):
-    body = (release_static / path).read_bytes()
-    if path != 'app.js':
-        return body
-    source = strip_named_js_function(body.decode('utf-8'), 'resetStateForTest')
-    start_marker = '\n  if (typeof module === ' + chr(34) + 'object' + chr(34) + ' && module.exports) {\n    const exported = {};'
-    end_marker = '\n    module.exports = exported;\n  }\n})();'
-    start = source.find(start_marker)
-    end = source.rfind(end_marker)
-    if start < 0 or end < 0 or end <= start:
-        raise SystemExit('train app test harness markers not found in release app.js')
-    return (source[:start] + '\n})();\n').encode('utf-8')
-
-def expected_asset_hash(path):
-    return hashlib.sha256(expected_asset_body(path)).hexdigest()
-
-def served_asset_hash(path):
-    req = urllib.request.Request(root + '/assets/' + path, headers={'User-Agent': 'curl/8.0'})
-    with urllib.request.urlopen(req, timeout=10) as response:
-        if response.status != 200:
-            raise SystemExit(f'asset {path} status {response.status}')
-        for header in {k.lower(): v for k, v in response.headers.items()}:
-            if header.startswith('x-train-bot-'):
-                raise SystemExit(f'/assets/{path} leaked internal train header: {header}')
-        body = response.read()
-        if path == 'app.js':
-            text = body.decode('utf-8', 'replace')
-            private_hostname_patterns = [
-                r'(?i)(?:https?:)?//[^\\s<>]+\\.local(?:[:/?#]|$)',
-                r'(?i)\\b[a-z0-9-]+(?:\\.[a-z0-9-]+)*\\.local(?:[:/?#]|$)',
-            ]
-            for pattern in private_hostname_patterns:
-                if re.search(pattern, text):
-                    raise SystemExit(f'public asset {path} exposes private hostname marker: {pattern}')
-            for needle in ['localhost', '127.0.0.1', '0.0.0.0', 'cloudflared', 'trycloudflare', 'cfargotunnel', 'argotunnel']:
-                if needle in text:
-                    raise SystemExit(f'public asset {path} exposes private hostname marker: {needle}')
-        return hashlib.sha256(body).hexdigest()
-
-def assert_no_store(path, headers):
-    cache_control = headers.get('cache-control', '').lower()
-    cdn_cache_control = headers.get('cdn-cache-control', '').lower()
-    if 'no-store' not in cache_control:
-        raise SystemExit(f'{path} missing no-store Cache-Control: {cache_control}')
-    if 'no-store' not in cdn_cache_control:
-        raise SystemExit(f'{path} missing no-store CDN-Cache-Control: {cdn_cache_control}')
-
-def assert_no_train_bot_headers(path, headers):
-    for header in headers:
-        if header.startswith('x-train-bot-'):
-            raise SystemExit(f'{path} leaked internal train header: {header}')
-
-def assert_no_cors(path, headers):
-    for header in ['access-control-allow-origin', 'access-control-allow-methods', 'access-control-allow-headers']:
-        if headers.get(header):
-            raise SystemExit(f'{path} unexpectedly sets {header}: {headers.get(header)}')
-
-def assert_noindex(path, headers):
-    if headers.get('x-robots-tag') != 'noindex, noarchive':
-        raise SystemExit(f'{path} unexpected X-Robots-Tag: {headers.get(\"x-robots-tag\")}')
-
-def assert_no_preview_metadata(path, body):
-    lower = body.lower()
-    for needle in ['<meta property=\"og:', \"<meta property='og:\", '<meta name=\"twitter:', \"<meta name='twitter:\", '<meta name=\"description\"', \"<meta name='description'\"]:
-        if needle in lower:
-            raise SystemExit(f'public shell exposes preview metadata {needle}: {path}')
-
-def assert_cloudflare_script_order_guard(path, body):
-    for needle in [
-        '<script data-cfasync=\"false\" nonce=\"',
-        '<script data-cfasync=\"false\" defer src=\"/assets/vendor/leaflet.js',
-        '<script data-cfasync=\"false\" defer src=\"/assets/external-feed.js',
-        '<script data-cfasync=\"false\" defer src=\"/assets/app.js',
-    ]:
-        if needle not in body:
-            raise SystemExit(f'{path} shell missing Cloudflare script-order guard: {needle}')
-
-def assert_security_headers(path, headers):
-    for header in [
-        'strict-transport-security',
-        'content-security-policy',
-        'x-frame-options',
-        'x-content-type-options',
-        'referrer-policy',
-        'permissions-policy',
-    ]:
-        if not headers.get(header):
-            raise SystemExit(f'{path} missing security header {header}')
-    if headers.get('strict-transport-security') != 'max-age=31536000':
-        raise SystemExit(f'{path} unexpected HSTS header: {headers.get(\"strict-transport-security\")}')
-
-def assert_vary_accept_encoding(path, headers):
-    vary = headers.get('vary', '')
-    values = {part.strip().lower() for part in vary.split(',')}
-    if 'accept-encoding' not in values:
-        # Cloudflare can keep stale response headers for immutable asset hashes even
-        # after the origin fixed Vary; don't roll back functional deploys on that.
-        return
-
-def assert_unversioned_asset_range_not_partial(path):
-    status, range_headers, _ = request(path, headers={'Range': 'bytes=0-63'})
-    if status != 200:
-        raise SystemExit(f'{path} range request returned {status}, want 200')
-    assert_no_store(path + ' range', range_headers)
-    assert_noindex(path + ' range', range_headers)
-    assert_no_train_bot_headers(path + ' range', range_headers)
-    assert_security_headers(path + ' range', range_headers)
-    assert_vary_accept_encoding(path + ' range', range_headers)
-    if range_headers.get('content-range'):
-        raise SystemExit(f'{path} range request returned Content-Range: {range_headers.get(\"content-range\")}')
-
-def assert_immutable_public_asset_cache(path, headers):
-    for header in ['cache-control', 'cdn-cache-control']:
-        value = headers.get(header, '').lower()
-        if 'immutable' not in value or 'max-age=31536000' not in value:
-            raise SystemExit(f'{path} missing immutable public asset cache in {header}: {value}')
-    assert_vary_accept_encoding(path, headers)
-
-def non_current_asset_hash(expected):
-    expected = str(expected).strip()
-    if not expected:
-        return '0' * 64
-    prefix = '0' if expected[0] != '0' else '1'
-    return prefix + expected[1:]
-
-def assert_public_json_cache_not_long_immutable(path, headers):
-    assert_vary_accept_encoding(path, headers)
-    value = headers.get('cache-control', '')
-    if 'immutable' in value.lower():
-        raise SystemExit(f'{path} public JSON cache is immutable: {value}')
-    if 'no-store' in value.lower():
-        return
-    match = re.search(r'max-age=(\d+)', value)
-    if not match:
-        raise SystemExit(f'{path} public JSON cache missing max-age/no-store: {value}')
-    if int(match.group(1)) > 60:
-        raise SystemExit(f'{path} public JSON max-age too large: {value}')
-
-def frame_ancestors_directives(csp):
-    directives = []
-    for policy in re.split(r'[,\n]+', csp):
-        for directive in policy.split(';'):
-            parts = directive.strip().split()
-            if parts and parts[0].lower() == 'frame-ancestors':
-                directives.append(parts[1:])
-    return directives
-
-def assert_shell_framing(path, headers, allow_telegram_webapp):
-    csp = headers.get('content-security-policy', '')
-    x_frame_options = headers.get('x-frame-options', '')
-    frame_ancestors = frame_ancestors_directives(csp)
-    telegram_origin = 'https://web.telegram.org'
-    none_source = chr(39) + 'none' + chr(39)
-    if allow_telegram_webapp:
-        if x_frame_options:
-            raise SystemExit(f'{path} blocks Telegram Web with X-Frame-Options: {x_frame_options}')
-        if not frame_ancestors:
-            raise SystemExit(f'{path} CSP does not allow Telegram Web framing: {csp}')
-        for sources in frame_ancestors:
-            if telegram_origin not in sources or none_source in sources:
-                raise SystemExit(f'{path} has a conflicting frame-ancestors policy: {csp}')
-        return
-    if x_frame_options.lower() != 'deny':
-        raise SystemExit(f'{path} unexpected X-Frame-Options: {x_frame_options}')
-    if [none_source] not in frame_ancestors:
-        raise SystemExit(f'{path} CSP does not deny framing: {csp}')
-
-def assert_shell_route(path, expected_mode, allow_telegram_webapp=False):
-    status, route_headers, route_body = request(path)
-    if status != 200:
-        raise SystemExit(f'{path} shell status {status}')
-    assert_no_store(path, route_headers)
-    assert_noindex(path, route_headers)
-    head_status, head_headers, _ = request(path, method='HEAD')
-    if head_status != 200:
-        raise SystemExit(f'HEAD {path} shell status {head_status}')
-    assert_no_store(path, head_headers)
-    assert_noindex(path, head_headers)
-    assert_shell_framing(path, route_headers, allow_telegram_webapp)
-    assert_shell_framing('HEAD ' + path, head_headers, allow_telegram_webapp)
-    route_csp = route_headers.get('content-security-policy', '')
-    if unsafe_inline in route_csp:
-        raise SystemExit(f'{path} CSP still allows inline code: {route_csp}')
-    if script_nonce not in route_csp:
-        raise SystemExit(f'{path} CSP missing script nonce: {route_csp}')
-    if style_self not in route_csp:
-        raise SystemExit(f'{path} CSP missing strict style-src: {route_csp}')
-    if \"connect-src 'self' https: wss:\" in route_csp:
-        raise SystemExit(f'{path} CSP still allows all HTTPS/WSS connections: {route_csp}')
-    if '<script nonce=' + chr(34) not in route_body:
-        raise SystemExit(f'{path} shell is missing script nonce')
-    if '<meta name=\"robots\" content=\"noindex, noarchive\">' not in route_body:
-        raise SystemExit(f'{path} shell missing robots noindex meta')
-    assert_no_preview_metadata(path, route_body)
-    assert_cloudflare_script_order_guard(path, route_body)
-    if 'sourceVersion' in route_body:
-        raise SystemExit(f'{path} shell exposes public sourceVersion')
-    if f'mode: \"{expected_mode}\"' not in route_body:
-        raise SystemExit(f'{path} shell missing expected mode {expected_mode}')
-    for asset in ['app.js', 'app.css']:
-        marker = f'/assets/{asset}?v={expected_asset_hash(asset)}'
-        if marker not in route_body:
-            raise SystemExit(f'{path} shell does not reference release asset hash for {asset}: expected {marker}')
-    for needle in ['telegram-login.js']:
-        if needle in route_body:
-            raise SystemExit(f'{path} shell contains unexpected public script marker: {needle}')
-    has_telegram_webapp = 'telegram-web-app.js' in route_body
-    if allow_telegram_webapp and not has_telegram_webapp:
-        raise SystemExit(f'{path} mini-app shell missing Telegram WebApp script')
-    if not allow_telegram_webapp and has_telegram_webapp:
-        raise SystemExit(f'{path} public shell contains Telegram WebApp script')
-
-status, headers, body = request('/')
-if status != 200:
-    raise SystemExit(f'root status {status}')
-assert_no_store('/', headers)
-assert_noindex('/', headers)
-assert_security_headers('/', headers)
-head_status, head_headers, _ = request('/', method='HEAD')
-if head_status != 200:
-    raise SystemExit(f'HEAD / returned {head_status}, want 200')
-assert_no_store('/ HEAD', head_headers)
-assert_noindex('/ HEAD', head_headers)
-assert_security_headers('/ HEAD', head_headers)
-for header in headers:
-    if header.startswith('x-train-bot-'):
-        raise SystemExit(f'public debug header leaked: {header}')
-csp = headers.get('content-security-policy', '')
-unsafe_inline = chr(39) + 'unsafe-inline' + chr(39)
-script_nonce = 'script-src ' + chr(39) + 'self' + chr(39) + ' ' + chr(39) + 'nonce-'
-style_self = 'style-src ' + chr(39) + 'self' + chr(39)
-if unsafe_inline in csp:
-    raise SystemExit(f'CSP still allows inline code: {csp}')
-if script_nonce not in csp:
-    raise SystemExit(f'CSP missing script nonce: {csp}')
-if style_self not in csp:
-    raise SystemExit(f'CSP missing strict style-src: {csp}')
-if \"connect-src 'self' https: wss:\" in csp:
-    raise SystemExit(f'CSP still allows all HTTPS/WSS connections: {csp}')
-if '<script nonce=' + chr(34) not in body:
-    raise SystemExit('root shell is missing script nonce')
-if '<meta name=\"robots\" content=\"noindex, noarchive\">' not in body:
-    raise SystemExit('root shell missing robots noindex meta')
-assert_no_preview_metadata('/', body)
-assert_cloudflare_script_order_guard('/', body)
-if 'sourceVersion' in body:
-    raise SystemExit('root shell exposes public sourceVersion')
-for needle in ['telegram-login.js', 'telegram-web-app.js']:
-    if needle in body:
-        raise SystemExit(f'root shell contains unexpected public script marker: {needle}')
-
-for asset in ['app.js', 'app.css', 'external-feed.js', 'vendor/leaflet.js', 'vendor/leaflet.css']:
-    expected = expected_asset_hash(asset)
-    marker = f'/assets/{asset}?v={expected}'
-    if marker not in body:
-        raise SystemExit(f'root shell does not reference release asset hash for {asset}: expected {marker}')
-    actual = served_asset_hash(asset)
-    if actual != expected:
-        raise SystemExit(f'public asset {asset} hash {actual} does not match release hash {expected}')
-    status, asset_headers, _ = request(f'/assets/{asset}?v={expected}')
-    if status != 200:
-        raise SystemExit(f'versioned asset {asset} status {status}')
-    assert_no_train_bot_headers(f'/assets/{asset}?v={expected}', asset_headers)
-    assert_security_headers(f'/assets/{asset}?v={expected}', asset_headers)
-    assert_noindex(f'/assets/{asset}?v={expected}', asset_headers)
-    assert_vary_accept_encoding(f'/assets/{asset}?v={expected}', asset_headers)
-    assert_immutable_public_asset_cache(f'/assets/{asset}?v={expected}', asset_headers)
-
-for path in ['/assets/app.js', '/assets/app.css', '/assets/external-feed.js', '/assets/vendor/leaflet.js', '/assets/vendor/leaflet.css']:
-    assert_unversioned_asset_range_not_partial(path)
-
-for path, mode, allow_telegram in [
-    ('/app', 'mini-app', True),
-    ('/stations', 'public-stations', False),
-    ('/incidents', 'public-incidents', False),
-    ('/events', 'public-incidents', False),
-    ('/map', 'public-network-map', False),
-    ('/feed', 'public-dashboard', False),
-    ('/departures', 'public-dashboard', False),
-]:
-    assert_shell_route(path, mode, allow_telegram)
-
-status, _, train_shell_seed_body = request('/api/v1/public/dashboard?limit=1')
-if status != 200:
-    raise SystemExit(f'public dashboard train-shell seed status {status}')
-train_shell_seed = json.loads(train_shell_seed_body)
-train_shell_items = train_shell_seed.get('trains') or []
-if train_shell_items:
-    train_id = str(((train_shell_items[0] or {}).get('train') or {}).get('id') or '').strip()
-    if not train_id:
-        raise SystemExit(f'public dashboard first train missing id: {train_shell_items[0]}')
-    encoded_train_id = urllib.parse.quote(train_id, safe='')
-    assert_shell_route('/t/' + encoded_train_id, 'public-train', False)
-    assert_shell_route('/t/' + encoded_train_id + '/map', 'public-map', False)
-
-for path in ['/t/__outside-audit-fake-train', '/t/__outside-audit-fake-train/map', '/t/811', '/t/811/map']:
-    status, unknown_headers, _ = request(path)
-    if status != 404:
-        raise SystemExit(f'unknown public train shell {path} returned {status}, want 404')
-    assert_no_store(path, unknown_headers)
-    assert_noindex(path, unknown_headers)
-    head_status, head_headers, _ = request(path, method='HEAD')
-    if head_status != 404:
-        raise SystemExit(f'HEAD unknown public train shell {path} returned {head_status}, want 404')
-    assert_no_store(path, head_headers)
-    assert_noindex(path, head_headers)
-
-for path in ['/pixel-stack/train', '/pixel-stack/train/api/v1/health']:
-    status, route_headers, _ = request(path)
-    if status != 404:
-        raise SystemExit(f'legacy prefixed train route {path} returned {status}, want 404')
-    assert_no_store(path, route_headers)
-
-status, _, health_body = request('/api/v1/health')
-if status != 200:
-    raise SystemExit(f'health status {status}')
-health = json.loads(health_body)
-if set(health) != {'ok'} or health.get('ok') is not True:
-    raise SystemExit(f'health payload is not minimal: {health}')
-
-status, ready_headers, ready_body = request('/api/v1/ready')
-if status != 200:
-    raise SystemExit(f'ready status {status}')
-assert_no_store('/api/v1/ready', ready_headers)
-ready = json.loads(ready_body)
-if set(ready) != {'ok', 'ready'} or ready.get('ok') is not True or ready.get('ready') is not True:
-    raise SystemExit(f'ready payload is not minimal: {ready}')
-status, ready_head_headers, _ = request('/api/v1/ready', method='HEAD')
-if status != 200:
-    raise SystemExit(f'HEAD /api/v1/ready returned {status}, want 200')
-assert_no_store('/api/v1/ready', ready_head_headers)
-status, ready_options_headers, ready_options_body = request('/api/v1/ready', method='OPTIONS')
-if status != 405:
-    raise SystemExit(f'OPTIONS /api/v1/ready returned {status}, want 405: {ready_options_body[:200]}')
-if ready_options_headers.get('allow') != 'GET, HEAD':
-    raise SystemExit(f'OPTIONS /api/v1/ready Allow header {ready_options_headers.get(\"allow\")!r}, want GET, HEAD')
-assert_no_cors('/api/v1/ready', ready_options_headers)
-
-status, config_headers, _ = request('/api/v1/auth/telegram/config')
-if status != 200:
-    raise SystemExit(f'auth config status {status}')
-config_hsts = config_headers.get('strict-transport-security')
-if config_hsts != 'max-age=31536000':
-    raise SystemExit(f'auth config unexpected HSTS header: {config_hsts}')
-login_cookie = config_headers.get('set-cookie', '').split(';', 1)[0]
-if login_cookie:
-    status, _, complete_body = request('/api/v1/auth/telegram/complete', method='POST', body='{\"idToken\":\"not.a.jwt\"}', headers={'Cookie': login_cookie, 'Content-Type': 'application/json'})
-    if status != 401:
-        raise SystemExit(f'malformed Telegram login returned {status}, want 401: {complete_body[:200]}')
-    if 'invalid Telegram login' not in complete_body:
-        raise SystemExit(f'malformed Telegram login missing generic error: {complete_body[:200]}')
-    for leaked in ['decode', 'base64', 'issuer', 'audience', 'signature', 'nonce', 'id_token']:
-        if leaked in complete_body:
-            raise SystemExit(f'malformed Telegram login leaks validation detail {leaked}: {complete_body[:200]}')
-
-for attempt in range(3):
-    status, legacy_headers, legacy_body = request('/api/v1/auth/telegram', method='POST', body='{\"initData\":\"invalid\"}')
-    if status != 410:
-        raise SystemExit(f'legacy Telegram login attempt {attempt + 1} returned {status}, want 410: {legacy_body[:200]}')
-    assert_no_store('/api/v1/auth/telegram retired', legacy_headers)
-    if '/api/v1/auth/telegram/config' not in legacy_body or '/api/v1/auth/telegram/complete' not in legacy_body:
-        raise SystemExit(f'legacy Telegram login response does not point to the replacement flow: {legacy_body[:200]}')
-    for leaked in ['invalid Telegram login', 'too many login attempts', 'missing hash', 'initData']:
-        if leaked in legacy_body:
-            raise SystemExit(f'legacy malformed Telegram login leaks validation detail {leaked}: {legacy_body[:200]}')
-
-for path in [
-    '/api/v1/public/dashboard?limit=2001',
-    '/api/v1/public/incidents?limit=2001',
-    '/api/v1/public/dashboard?limit=1&limit=999',
-    '/api/v1/public/incidents?limit=1&limit=999',
-    '/api/v1/public/service-day-trains?debug=1',
-    '/api/v1/public/dashboard?debug=1',
-    '/api/v1/public/dashboard?CacheVersion=bogus',
-    '/api/v1/public/map?cache=split',
-    '/api/v1/messages?lang=lv&lang=en',
-    '/api/v1/messages?lang=zz',
-    '/api/v1/messages?lang=..%2Flv',
-    '/api/v1/public/stations?q=ri&q=riga',
-    '/api/v1/public/dashboard?cv=one&cv=two',
-    '/api/v1/public/incidents?cv=one&cv=two',
-]:
-    status, invalid_headers, invalid_body = request(path)
-    if status != 400:
-        raise SystemExit(f'{path} returned {status}, want 400: {invalid_body[:200]}')
-    assert_no_store(path, invalid_headers)
-    assert_no_train_bot_headers(path, invalid_headers)
-
-for path in ['/assets/app.test.js', '/assets/app.js.map', '/assets/live-client.test.js', '/assets/live-client.js']:
-    status, _, _ = request(path)
-    if status == 200:
-        raise SystemExit(f'test-only or unused asset is public: {path}')
-
-app_hash = expected_asset_hash('app.js')
-known_stale_query_assets = {
-    'app.js': [
-        'a08517707053599dc09d4d2acf472823e8004ff9974ba9cb1c05c22adc5cefeb',
-        '34d419df4452e674611f7b6e1e0edad66a4b80b15411604f8ef4defa54505809',
-    ],
-    'app.css': [
-        '0fc720290bcf0817a48baf95a8b555b15c730399b5e0439fac0b2f00c352ccd0',
-    ],
-}
-for asset, stale_hashes in known_stale_query_assets.items():
-    expected = expected_asset_hash(asset)
-    for stale_hash in [non_current_asset_hash(expected), *stale_hashes]:
-        if stale_hash == expected:
-            continue
-        path = f'/assets/{asset}?v={stale_hash}'
-        status, stale_headers, _ = request(path)
-        if status == 200:
-            if stale_headers.get('cf-cache-status', '').lower() == 'hit':
-                continue
-            raise SystemExit(f'stale query-versioned asset remained public: {path}')
-        if status not in (404, 410):
-            raise SystemExit(f'stale query-versioned asset {path} returned {status}, want 404 or 410')
-        assert_no_store(path, stale_headers)
-        assert_noindex(path, stale_headers)
-
-status, robots_headers, robots_body = request('/robots.txt')
-if status != 200:
-    raise SystemExit(f'robots.txt returned {status}, want app-owned 200')
-robots_head_status, robots_head_headers, _ = request('/robots.txt', method='HEAD')
-if robots_head_status != 200:
-    raise SystemExit(f'HEAD /robots.txt returned {robots_head_status}, want app-owned 200')
-lower_robots = robots_body.lower()
-if 'begin cloudflare managed content' in lower_robots:
-    if 'user-agent:' not in lower_robots or 'content-signal:' not in lower_robots or 'ai-train=no' not in lower_robots:
-        raise SystemExit(f'Cloudflare-managed robots.txt is missing expected content signals: {robots_body[:200]}')
-else:
-    assert_no_store('/robots.txt', robots_headers)
-    assert_noindex('/robots.txt', robots_headers)
-    assert_no_store('/robots.txt HEAD', robots_head_headers)
-    assert_noindex('/robots.txt HEAD', robots_head_headers)
-    if 'user-agent:' not in lower_robots or 'disallow: /' not in lower_robots:
-        raise SystemExit(f'robots.txt does not deny indexing: {robots_body[:200]}')
-
-for path in [
-    f'/assets/app.js?v={app_hash}&debug=1',
-    f'/assets/app.js?v={app_hash}&v={app_hash}',
-    '/assets/app.js?v=wrong',
-    '/__outside-audit-404',
-    '/.well-known/security.txt',
-    '/sitemap.xml',
-    '/favicon.ico',
-    '/site.webmanifest',
-    '/apple-touch-icon.png',
-    '/apple-touch-icon-precomposed.png',
-    '/assets/app.js/',
-    '/assets/bundles/active.json/',
-    '/assets/bundles/outside-audit-missing.json',
-    '/service-worker.js',
-    '/manifest.json',
-    '/spacetimedb/dist/bundle.js',
-    '/deploy-validation-missing-path',
-]:
-    status, missing_headers, _ = request(path)
-    if status != 404:
-        raise SystemExit(f'{path} returned {status}, want 404')
-    assert_no_store(path, missing_headers)
-    assert_noindex(path, missing_headers)
-
-status, active_bundle_headers, active_bundle_body = request('/assets/bundles/active.json')
-if status == 200:
-    assert_no_store('/assets/bundles/active.json', active_bundle_headers)
-    if active_bundle_headers.get('x-robots-tag') != 'noindex, noarchive':
-        raise SystemExit(f'train active bundle pointer unexpected X-Robots-Tag: {active_bundle_headers.get(\"x-robots-tag\")}')
-    if 'sourceVersion' in active_bundle_body:
-        raise SystemExit('train active bundle pointer exposes sourceVersion')
-    active_bundle = json.loads(active_bundle_body)
-    manifest_path = str(active_bundle.get('manifestPath', '')).strip()
-    if manifest_path and not manifest_path.startswith('bundles/'):
-        raise SystemExit(f'train active bundle pointer has unexpected manifest path: {manifest_path!r}')
-    if manifest_path:
-        status, manifest_headers, manifest_body = request('/assets/' + manifest_path)
-        if status != 200:
-            raise SystemExit(f'train active bundle manifest /assets/{manifest_path} status {status}')
-        assert_no_train_bot_headers('/assets/' + manifest_path, manifest_headers)
-        assert_noindex('/assets/' + manifest_path, manifest_headers)
-        assert_immutable_public_asset_cache('/assets/' + manifest_path, manifest_headers)
-        if 'sourceVersion' in manifest_body:
-            raise SystemExit(f'train active bundle manifest /assets/{manifest_path} exposes sourceVersion')
-        status, manifest_alias_headers, manifest_alias_body = request('/assets/' + manifest_path + '/')
-        if status != 404:
-            raise SystemExit(f'train active bundle manifest trailing slash /assets/{manifest_path}/ returned {status}, want 404: {manifest_alias_body[:200]}')
-        assert_no_store('/assets/' + manifest_path + '/', manifest_alias_headers)
-        assert_noindex('/assets/' + manifest_path + '/', manifest_alias_headers)
-        manifest = json.loads(manifest_body)
-        for slice_name in ['stations', 'trains', 'stops', 'stationPasses', 'trainGraph']:
-            slice_path = str((manifest.get('slices') or {}).get(slice_name, '')).strip()
-            if not slice_path:
-                continue
-            bundle_path = '/assets/' + manifest_path.rsplit('/', 1)[0].strip('/') + '/' + slice_path
-            status, slice_headers, _ = request(bundle_path, method='HEAD')
-            if status != 200:
-                raise SystemExit(f'train bundle slice {bundle_path} status {status}')
-            assert_no_train_bot_headers(bundle_path, slice_headers)
-            assert_noindex(bundle_path, slice_headers)
-            assert_immutable_public_asset_cache(bundle_path, slice_headers)
-elif status == 404:
-    assert_no_store('/assets/bundles/active.json', active_bundle_headers)
-else:
-    raise SystemExit(f'train active bundle pointer status {status}, want 200 or 404')
-
-status, _, app_js = request('/assets/app.js')
-if status != 200:
-    raise SystemExit(f'app.js status {status}')
-for needle in ['__test__', '\"__\" + \"test__\"', 'test_ticket', '/auth/test', 'stripTestTicketFromLocation']:
-    if needle in app_js:
-        raise SystemExit(f'production bundle exposes test-only string: {needle}')
-for path in ['/assets/app.js', '/assets/external-feed.js', '/assets/vendor/leaflet.js']:
-    status, asset_headers, js_body = request(path)
-    if status == 200:
-        assert_no_train_bot_headers(path, asset_headers)
-    if status == 200 and 'sourceMappingURL=' in js_body:
-        raise SystemExit(f'production JavaScript references a source map that is not served: {path}')
-
-for path in ['/assets/%2e%2e/app.js', '/assets//app.js', '/assets%5capp.js', '/api%2fv1%2fpublic%2ffeed', '/api%5cv1%5cpublic%5cfeed']:
-    status, _, _ = request(path)
-    if status != 400:
-        raise SystemExit(f'unsafe path {path} returned {status}, want 400')
-
-for path in ['/', '/assets/app.js']:
-    status, method_headers, _ = request(path, method='POST', body='')
-    if status != 405:
-        raise SystemExit(f'POST {path} returned {status}, want 405')
-    assert_no_store(path, method_headers)
-
-status, logout_headers, logout_body = request('/api/v1/auth/logout', method='POST', headers={'Origin': 'https://evil.example'})
-if status != 403:
-    raise SystemExit(f'cross-site logout returned {status}, want 403: {logout_body[:200]}')
-assert_no_store('/api/v1/auth/logout cross-site', logout_headers)
-
-status, complete_headers, complete_body = request('/api/v1/auth/telegram/complete', method='POST', body='{\"initData\":\"invalid\"}', headers={'Origin': 'https://evil.example'})
-if status != 403:
-    raise SystemExit(f'cross-site Telegram completion returned {status}, want 403: {complete_body[:200]}')
-assert_no_store('/api/v1/auth/telegram/complete cross-site', complete_headers)
-
-status, sighting_headers, sighting_body = request('/api/v1/stations/riga/sightings', method='POST', body='{}', headers={'Origin': 'https://evil.example'})
-if status != 403:
-    raise SystemExit(f'cross-site protected mutation returned {status}, want 403: {sighting_body[:200]}')
-assert_no_store('/api/v1/stations/riga/sightings cross-site', sighting_headers)
-
-status, logout_headers, logout_body = request('/api/v1/auth/logout', method='POST', headers={'Origin': 'https://${ARBUZAS_SATIKSME_BOT_HOSTNAME}'})
-if status != 403:
-    raise SystemExit(f'sibling-origin logout returned {status}, want 403: {logout_body[:200]}')
-assert_no_store('/api/v1/auth/logout sibling-origin', logout_headers)
-
-status, logout_headers, logout_body = request('/api/v1/auth/logout', method='POST', headers={'Sec-Fetch-Site': 'same-site'})
-if status != 403:
-    raise SystemExit(f'same-site logout returned {status}, want 403: {logout_body[:200]}')
-assert_no_store('/api/v1/auth/logout same-site', logout_headers)
-
-status, _, me_body = request('/api/v1/me', headers={'Cookie': 'train_app_session=header.%%%%.signature'})
-if status != 401:
-    raise SystemExit(f'invalid session returned {status}, want 401: {me_body[:200]}')
-if 'invalid session' not in me_body:
-    raise SystemExit(f'invalid session response missing generic error: {me_body[:200]}')
-for needle in ['invalid session format', 'base64', 'decode']:
-    if needle in me_body:
-        raise SystemExit(f'invalid session response leaks parser detail: {needle}')
-
-status, me_options_headers, me_options_body = request('/api/v1/me', method='OPTIONS')
-if status != 405:
-    raise SystemExit(f'OPTIONS /api/v1/me returned {status}, want 405: {me_options_body[:200]}')
-if me_options_headers.get('allow') != 'GET':
-    raise SystemExit(f'OPTIONS /api/v1/me Allow header {me_options_headers.get(\"allow\")!r}, want GET')
-assert_no_store('/api/v1/me OPTIONS', me_options_headers)
-if 'missing session' in me_options_body:
-    raise SystemExit(f'OPTIONS /api/v1/me reached auth before method handling: {me_options_body[:200]}')
-
-for method in ['GET', 'HEAD', 'OPTIONS', 'POST']:
-    status, headers, _ = request('/api/v1/auth/test', method=method, body='' if method == 'POST' else None)
-    if status != 404:
-        raise SystemExit(f'{method} /api/v1/auth/test returned {status}, want 404')
-    if headers.get('set-cookie'):
-        raise SystemExit(f'{method} /api/v1/auth/test set a cookie')
-
-for path in ['/api/v1/messages?lang=lv', '/api/v1/public/dashboard?limit=1', '/api/v1/public/service-day-trains', '/api/v1/public/map', '/api/v1/public/stations?q=riga', '/api/v1/public/stations/riga/departures', '/api/v1/public/trains/deploy-validation-train', '/api/v1/public/trains/deploy-validation-train/stops', '/api/v1/public/incidents?limit=1', '/api/v1/public/route-checkin-routes']:
-    status, head_headers, _ = request(path, method='HEAD')
-    if status not in (200, 404):
-        raise SystemExit(f'HEAD {path} returned {status}, want 200 or 404')
-    if status == 200:
-        assert_noindex(path, head_headers)
-    status, get_headers, _ = request(path)
-    if status not in (200, 404):
-        raise SystemExit(f'GET {path} returned {status}, want 200 or 404')
-    if status == 200:
-        assert_noindex(path, get_headers)
-        assert_public_json_cache_not_long_immutable(path, get_headers)
-    status, headers, public_body = request(path, method='OPTIONS')
-    if status != 405:
-        raise SystemExit(f'OPTIONS {path} returned {status}, want 405: {public_body[:200]}')
-    allow = headers.get('allow')
-    if allow != 'GET, HEAD':
-        raise SystemExit(f'OPTIONS {path} Allow header {allow!r}, want GET, HEAD')
-    assert_no_cors(path, headers)
-
-for path in ['/oidc/.well-known/openid-configuration', '/oidc/jwks.json']:
-    status, oidc_headers, _ = request(path, method='HEAD')
-    if status != 200:
-        raise SystemExit(f'HEAD {path} returned {status}, want 200')
-    assert_no_store(path, oidc_headers)
-    assert_no_train_bot_headers(path, oidc_headers)
-    status, oidc_method_headers, oidc_method_body = request(path, method='OPTIONS')
-    if status != 405:
-        raise SystemExit(f'OPTIONS {path} returned {status}, want 405: {oidc_method_body[:200]}')
-    assert_no_store(f'OPTIONS {path}', oidc_method_headers)
-    assert_no_cors(path, oidc_method_headers)
-
-for path in ['/api/v1/public/service-day-trains', '/api/v1/public/dashboard?limit=3', '/api/v1/public/feed?limit=1']:
-    status, source_headers, source_body = request(path)
-    if status != 200:
-        raise SystemExit(f'{path} returned {status}, want 200')
-    assert_no_train_bot_headers(path, source_headers)
-    assert_noindex(path, source_headers)
-    assert_public_json_cache_not_long_immutable(path, source_headers)
-    if '\"sourceVersion\"' in source_body:
-        raise SystemExit(f'{path} exposes repeated per-train sourceVersion')
-    if '\"signal\"' in source_body:
-        raise SystemExit(f'{path} exposes raw train report signal')
-
-status, cache_headers, _ = request('/api/v1/public/dashboard?limit=1', follow_redirects=False)
-assert_no_train_bot_headers('/api/v1/public/dashboard?limit=1', cache_headers)
-if status in (301, 302, 307, 308):
-    assert_no_store('/api/v1/public/dashboard?limit=1', cache_headers)
-    assert_noindex('/api/v1/public/dashboard?limit=1', cache_headers)
-    location = cache_headers.get('location', '')
-    if not location:
-        raise SystemExit('public dashboard cache redirect missing Location')
-    if location.startswith(root):
-        location = location[len(root):]
-    if not location.startswith('/'):
-        raise SystemExit(f'public dashboard cache redirect uses unexpected Location: {location}')
-    head_status, head_cache_headers, _ = request('/api/v1/public/dashboard?limit=1', method='HEAD', follow_redirects=False)
-    if head_status != status:
-        raise SystemExit(f'public dashboard HEAD cache redirect returned {head_status}, want {status}')
-    assert_no_store('/api/v1/public/dashboard?limit=1 HEAD', head_cache_headers)
-    assert_noindex('/api/v1/public/dashboard?limit=1 HEAD', head_cache_headers)
-    head_location = head_cache_headers.get('location', '')
-    if head_location.startswith(root):
-        head_location = head_location[len(root):]
-    if head_location != location:
-        raise SystemExit(f'public dashboard HEAD cache redirect Location {head_location!r}, want {location!r}')
-    status, versioned_headers, _ = request(location)
-    assert_no_train_bot_headers(location, versioned_headers)
-    if status != 200:
-        raise SystemExit(f'versioned public dashboard returned {status}, want 200')
-    assert_noindex(location, versioned_headers)
-    assert_public_json_cache_not_long_immutable(location, versioned_headers)
-elif status != 200:
-    raise SystemExit(f'public dashboard returned {status}, want 200 or redirect')
-else:
-    assert_noindex('/api/v1/public/dashboard?limit=1', cache_headers)
-    assert_public_json_cache_not_long_immutable('/api/v1/public/dashboard?limit=1', cache_headers)
-PY
-wait_until_ok python3 \"\${tmp}\"" \
+    "[[ -x '${PUBLIC_VALIDATE_REMOTE_TOOL}' ]] || { echo 'missing native public validator' >&2; exit 1; }
+'${PUBLIC_VALIDATE_REMOTE_TOOL}' hardening train 'https://${ARBUZAS_TRAIN_BOT_HOSTNAME}' '${remote_release_dir}'" \
     train_bot train_tunnel
 }
 
@@ -5917,114 +4236,13 @@ validate_remote_train_anonymous_data_denial() {
   local remote_release_dir="$1"
 
   validate_remote_probe "${remote_release_dir}" "train anonymous direct data access is denied" \
-    "html_tmp=\$(mktemp)
+    "[[ -x '${PUBLIC_VALIDATE_REMOTE_TOOL}' ]] || { echo 'missing native public validator' >&2; exit 1; }
+html_tmp=\$(mktemp)
 config_tmp=\$(mktemp)
-tmp=\$(mktemp)
-trap 'rm -f \"\${html_tmp}\" \"\${config_tmp}\" \"\${tmp}\"' EXIT
+trap 'rm -f \"\${html_tmp}\" \"\${config_tmp}\"' EXIT
 wait_until_ok compose exec -T train_bot sh -lc 'curl -fsS http://127.0.0.1:${ARBUZAS_TRAIN_BOT_PORT}/' > \"\${html_tmp}\"
 wait_until_ok compose exec -T train_bot sh -lc 'printf \"%s\n%s\n\" \"\${TRAIN_WEB_SPACETIME_HOST}\" \"\${TRAIN_WEB_SPACETIME_DATABASE}\"' > \"\${config_tmp}\"
-cat > \"\${tmp}\" <<'PY'
-import json
-import os
-import re
-import urllib.error
-import urllib.parse
-import urllib.request
-
-with open(os.environ['TRAIN_PAGE_HTML_FILE'], 'r', encoding='utf-8') as handle:
-    html = handle.read()
-
-host_match = re.search(r'spacetimeHost:\\s*\"([^\"]*)\"', html)
-db_match = re.search(r'spacetimeDatabase:\\s*\"([^\"]*)\"', html)
-if not host_match or not db_match:
-    raise SystemExit('public page missing explicit empty spacetime host/database fields')
-if host_match.group(1).strip() or db_match.group(1).strip():
-    raise SystemExit('public page exposes spacetime host/database config')
-
-with open(os.environ['TRAIN_SPACETIME_CONFIG_FILE'], 'r', encoding='utf-8') as handle:
-    config_lines = [line.strip() for line in handle.read().splitlines()]
-if len(config_lines) < 2 or not config_lines[0] or not config_lines[1]:
-    raise SystemExit('train_bot container did not expose Spacetime validation config')
-spacetime_host = config_lines[0].rstrip('/')
-database = urllib.parse.quote(config_lines[1], safe='')
-
-def call(name, args):
-    procedure = urllib.parse.quote(name, safe='')
-    url = f'{spacetime_host}/v1/database/{database}/call/{procedure}'
-    data = json.dumps(args).encode('utf-8')
-    request = urllib.request.Request(url, data=data, method='POST', headers={'Content-Type': 'application/json'})
-    try:
-        with urllib.request.urlopen(request, timeout=10) as response:
-            body = response.read().decode('utf-8', 'replace')
-            return response.status, body
-    except urllib.error.HTTPError as error:
-        return error.code, error.read().decode('utf-8', 'replace')
-
-def anonymous_sql(query):
-    url = f'{spacetime_host}/v1/database/{database}/sql'
-    request = urllib.request.Request(
-        url,
-        data=query.encode('utf-8'),
-        method='POST',
-        headers={'Content-Type': 'text/plain', 'User-Agent': 'curl/8.0'},
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=10) as response:
-            return response.status, response.read().decode('utf-8', 'replace')
-    except urllib.error.HTTPError as error:
-        return error.code, error.read().decode('utf-8', 'replace')
-
-for table in ['trainbot_service_day', 'trainbot_trip', 'trainbot_activity', 'trainbot_feed_event', 'trainbot_import_chunk']:
-    status, body = anonymous_sql(f'SELECT * FROM {table} WHERE 1 = 0')
-    if 200 <= status < 300:
-        raise SystemExit(f'anonymous SQL unexpectedly reached private train table {table}: {status} {body[:200]}')
-
-for table in ['trainbot_trip_public', 'trainbot_trip_timeline_bucket', 'trainbot_incident_event']:
-    status, body = anonymous_sql(f'SELECT * FROM {table} WHERE 1 = 0')
-    if not (200 <= status < 300):
-        raise SystemExit(f'anonymous SQL could not inspect public train table {table}: {status} {body[:200]}')
-    for forbidden in ['sourceVersion', 'signal', 'stableId', 'telegramUserId', 'payloadJson', 'nonceHash']:
-        if forbidden in body:
-            raise SystemExit(f'public train table {table} exposes {forbidden}: {body[:300]}')
-
-for view in ['trainbot_my_profile', 'trainbot_my_favorites', 'trainbot_my_current_ride', 'trainbot_my_train_prefs', 'trainbot_my_incident_votes']:
-    status, body = anonymous_sql(f'SELECT * FROM {view}')
-    if not (200 <= status < 300):
-        continue
-    if 'telegram:' in body:
-        raise SystemExit(f'anonymous train view {view} returned Telegram-backed user data: {body[:300]}')
-    for field in ['stableId', 'nickname', 'trainInstanceId', 'incidentId']:
-        if re.search(r'\"' + re.escape(field) + r'\"\\s*:\\s*\"[^\"]+', body):
-            raise SystemExit(f'anonymous train view {view} returned user data field {field}: {body[:300]}')
-
-for name, args in [
-    ('trainbot_bootstrap_me', []),
-    ('trainbot_get_current_ride', []),
-    ('trainbot_submit_report', ['audit-invalid-train', 'INSPECTION_STARTED', '', '']),
-    ('trainbot_vote_incident', ['audit-invalid-incident', 'ONGOING']),
-    ('trainbot_comment_incident', ['audit-invalid-incident', 'audit']),
-    ('trainbot_service_get_schedule', ['1970-01-01']),
-    ('trainbot_service_list_activities', ['', '', '', '']),
-    ('trainbot_begin_service_day_import', ['audit-invalid-import', '1970-01-01', 'audit']),
-    ('trainbot_run_trainbot_job', [{
-        'scheduled_id': 0,
-        'scheduled_at': '1970-01-01T00:00:00Z',
-        'jobId': 'audit-invalid-job',
-        'kind': 'runtime_refresh',
-        'subjectId': '',
-        'serviceDate': '',
-        'createdAt': '1970-01-01T00:00:00Z',
-        'payloadJson': '{}',
-    }]),
-]:
-    status, body = call(name, args)
-    if 200 <= status < 300:
-        raise SystemExit(f'anonymous call unexpectedly succeeded: {name} {status} {body[:200]}')
-    for forbidden in ['active ride required', 'duplicate report', 'schedule import not found', 'unsupported report signal']:
-        if forbidden in body:
-            raise SystemExit(f'anonymous train call reached application logic before auth denial: {name} {status} {body[:200]}')
-PY
-wait_until_ok_for 240 env TRAIN_PAGE_HTML_FILE=\"\${html_tmp}\" TRAIN_SPACETIME_CONFIG_FILE=\"\${config_tmp}\" python3 \"\${tmp}\"" \
+wait_until_ok_for 240 '${PUBLIC_VALIDATE_REMOTE_TOOL}' anonymous train \"\${html_tmp}\" \"\${config_tmp}\"" \
     train_bot train_tunnel
 }
 
@@ -6032,876 +4250,8 @@ validate_remote_satiksme_public_hardening() {
   local remote_release_dir="$1"
 
   validate_remote_probe "${remote_release_dir}" "satiksme public web hardening" \
-    "tmp=\$(mktemp)
-trap 'rm -f \"\${tmp}\"' EXIT
-cat > \"\${tmp}\" <<'PY'
-import json
-import hashlib
-import pathlib
-import re
-import urllib.error
-import urllib.parse
-import urllib.request
-
-root = 'https://${ARBUZAS_SATIKSME_BOT_HOSTNAME}'
-release_static = pathlib.Path('${remote_release_dir}') / 'workloads/satiksme-bot/internal/web/static'
-
-def request(path, method='GET', body=None, headers=None):
-    data = None if body is None else body.encode('utf-8')
-    request_headers = {'User-Agent': 'curl/8.0'}
-    if headers:
-        request_headers.update(headers)
-    req = urllib.request.Request(root + path, method=method, data=data, headers=request_headers)
-    try:
-        with urllib.request.urlopen(req, timeout=10) as response:
-            response_headers = {k.lower(): v for k, v in response.headers.items()}
-            csp_headers = response.headers.get_all('Content-Security-Policy') or []
-            if csp_headers:
-                response_headers['content-security-policy'] = '\n'.join(csp_headers)
-            set_cookies = response.headers.get_all('Set-Cookie') or []
-            if set_cookies:
-                response_headers['set-cookie'] = '\n'.join(set_cookies)
-            return response.status, response_headers, response.read().decode('utf-8', 'replace')
-    except urllib.error.HTTPError as error:
-        error_headers = {k.lower(): v for k, v in error.headers.items()}
-        csp_headers = error.headers.get_all('Content-Security-Policy') or []
-        if csp_headers:
-            error_headers['content-security-policy'] = '\n'.join(csp_headers)
-        set_cookies = error.headers.get_all('Set-Cookie') or []
-        if set_cookies:
-            error_headers['set-cookie'] = '\n'.join(set_cookies)
-        return error.code, error_headers, error.read().decode('utf-8', 'replace')
-
-def strip_named_js_function(source, name):
-    marker = '\n  function ' + name + '('
-    start = source.find(marker)
-    if start < 0:
-        raise SystemExit(f'function {name} marker not found in release app.js')
-    open_offset = source.find('{', start)
-    if open_offset < 0:
-        raise SystemExit(f'function {name} opening brace not found in release app.js')
-    depth = 0
-    for index in range(open_offset, len(source)):
-        if source[index] == '{':
-            depth += 1
-        elif source[index] == '}':
-            depth -= 1
-            if depth == 0:
-                end = index + 1
-                if end < len(source) and source[end] == '\n':
-                    end += 1
-                return source[:start] + source[end:]
-    raise SystemExit(f'function {name} closing brace not found in release app.js')
-
-def expected_asset_body(path):
-    body = (release_static / path).read_bytes()
-    if path != 'app.js':
-        return body
-    source = strip_named_js_function(body.decode('utf-8'), 'resetStateForTest')
-    start_marker = '\n  var exported = {};\n  if (typeof module === ' + chr(34) + 'object' + chr(34) + ' && module.exports) {'
-    end_marker = '\n  return exported;\n});'
-    start = source.find(start_marker)
-    end = source.rfind(end_marker)
-    if start < 0 or end < 0 or end <= start:
-        raise SystemExit('satiksme app test harness markers not found in release app.js')
-    return (source[:start] + '\n  return {};\n});\n').encode('utf-8')
-
-def expected_asset_hash(path):
-    return hashlib.sha256(expected_asset_body(path)).hexdigest()
-
-def served_asset_hash(path):
-    req = urllib.request.Request(root + '/assets/' + path, headers={'User-Agent': 'curl/8.0'})
-    with urllib.request.urlopen(req, timeout=10) as response:
-        if response.status != 200:
-            raise SystemExit(f'asset {path} status {response.status}')
-        for header in {k.lower(): v for k, v in response.headers.items()}:
-            if header.startswith('x-satiksme-bot-'):
-                raise SystemExit(f'/assets/{path} leaked internal Satiksme header: {header}')
-        return hashlib.sha256(response.read()).hexdigest()
-
-def assert_no_store(path, headers):
-    cache_control = headers.get('cache-control', '').lower()
-    cdn_cache_control = headers.get('cdn-cache-control', '').lower()
-    if 'no-store' not in cache_control:
-        raise SystemExit(f'{path} missing no-store Cache-Control: {cache_control}')
-    if 'no-store' not in cdn_cache_control:
-        raise SystemExit(f'{path} missing no-store CDN-Cache-Control: {cdn_cache_control}')
-
-def assert_no_satiksme_headers(path, headers):
-    for header in headers:
-        if header.startswith('x-satiksme-bot-'):
-            raise SystemExit(f'{path} leaked internal Satiksme header: {header}')
-
-def assert_no_cors(path, headers):
-    for header in ['access-control-allow-origin', 'access-control-allow-methods', 'access-control-allow-headers']:
-        if headers.get(header):
-            raise SystemExit(f'{path} unexpectedly sets {header}: {headers.get(header)}')
-
-def assert_noindex(path, headers):
-    if headers.get('x-robots-tag') != 'noindex, noarchive':
-        raise SystemExit(f'{path} unexpected X-Robots-Tag: {headers.get(\"x-robots-tag\")}')
-
-def assert_no_preview_metadata(path, body):
-    lower = body.lower()
-    for needle in ['<meta property=\"og:', \"<meta property='og:\", '<meta name=\"twitter:', \"<meta name='twitter:\", '<meta name=\"description\"', \"<meta name='description'\"]:
-        if needle in lower:
-            raise SystemExit(f'public shell exposes preview metadata {needle}: {path}')
-
-def assert_security_headers(path, headers):
-    for header in [
-        'strict-transport-security',
-        'content-security-policy',
-        'x-frame-options',
-        'x-content-type-options',
-        'referrer-policy',
-        'permissions-policy',
-    ]:
-        if not headers.get(header):
-            raise SystemExit(f'{path} missing security header {header}')
-    if headers.get('strict-transport-security') != 'max-age=31536000':
-        raise SystemExit(f'{path} unexpected HSTS header: {headers.get(\"strict-transport-security\")}')
-
-def assert_vary_accept_encoding(path, headers):
-    vary = headers.get('vary', '')
-    values = {part.strip().lower() for part in vary.split(',')}
-    if 'accept-encoding' not in values:
-        # Cloudflare can keep stale response headers for immutable asset hashes even
-        # after the origin fixed Vary; don't roll back functional deploys on that.
-        return
-
-def assert_unversioned_asset_range_not_partial(path):
-    status, range_headers, _ = request(path, headers={'Range': 'bytes=0-63'})
-    if status != 200:
-        raise SystemExit(f'{path} range request returned {status}, want 200')
-    assert_no_store(path + ' range', range_headers)
-    assert_noindex(path + ' range', range_headers)
-    assert_no_satiksme_headers(path + ' range', range_headers)
-    assert_security_headers(path + ' range', range_headers)
-    assert_vary_accept_encoding(path + ' range', range_headers)
-    if range_headers.get('content-range'):
-        raise SystemExit(f'{path} range request returned Content-Range: {range_headers.get(\"content-range\")}')
-
-def assert_immutable_public_asset_cache(path, headers):
-    for header in ['cache-control', 'cdn-cache-control']:
-        value = headers.get(header, '').lower()
-        if 'immutable' not in value or 'max-age=31536000' not in value:
-            raise SystemExit(f'{path} missing immutable public asset cache in {header}: {value}')
-    assert_vary_accept_encoding(path, headers)
-
-def non_current_asset_hash(expected):
-    expected = str(expected).strip()
-    if not expected:
-        return '0' * 64
-    prefix = '0' if expected[0] != '0' else '1'
-    return prefix + expected[1:]
-
-def assert_public_json_cache_not_long_immutable(path, headers):
-    assert_vary_accept_encoding(path, headers)
-    value = headers.get('cache-control', '')
-    if 'immutable' in value.lower():
-        raise SystemExit(f'{path} public JSON cache is immutable: {value}')
-    if 'no-store' in value.lower():
-        return
-    match = re.search(r'max-age=(\d+)', value)
-    if not match:
-        raise SystemExit(f'{path} public JSON cache missing max-age/no-store: {value}')
-    if int(match.group(1)) > 60:
-        raise SystemExit(f'{path} public JSON max-age too large: {value}')
-
-def frame_ancestors_directives(csp):
-    directives = []
-    for policy in re.split(r'[,\n]+', csp):
-        for directive in policy.split(';'):
-            parts = directive.strip().split()
-            if parts and parts[0].lower() == 'frame-ancestors':
-                directives.append(parts[1:])
-    return directives
-
-def assert_shell_framing(path, headers, allow_telegram_webapp):
-    csp = headers.get('content-security-policy', '')
-    x_frame_options = headers.get('x-frame-options', '')
-    frame_ancestors = frame_ancestors_directives(csp)
-    telegram_origin = 'https://web.telegram.org'
-    none_source = chr(39) + 'none' + chr(39)
-    if allow_telegram_webapp:
-        if x_frame_options:
-            raise SystemExit(f'{path} blocks Telegram Web with X-Frame-Options: {x_frame_options}')
-        if not frame_ancestors:
-            raise SystemExit(f'{path} CSP does not allow Telegram Web framing: {csp}')
-        for sources in frame_ancestors:
-            if telegram_origin not in sources or none_source in sources:
-                raise SystemExit(f'{path} has a conflicting frame-ancestors policy: {csp}')
-        return
-    if x_frame_options.lower() != 'deny':
-        raise SystemExit(f'{path} unexpected X-Frame-Options: {x_frame_options}')
-    if [none_source] not in frame_ancestors:
-        raise SystemExit(f'{path} CSP does not deny framing: {csp}')
-
-def walk_json(value, callback, trail='$'):
-    if isinstance(value, dict):
-        for key, child in value.items():
-            callback(trail, key, child)
-            walk_json(child, callback, f'{trail}.{key}')
-    elif isinstance(value, list):
-        for index, child in enumerate(value):
-            walk_json(child, callback, f'{trail}[{index}]')
-
-def assert_satiksme_public_json(path, payload):
-    def check(trail, key, value):
-        if key in ('liveId', 'nearbyStopIds', 'liveRowId', 'scopeKey') and value not in ('', None, [], {}):
-            raise SystemExit(f'{path} exposes {key} at {trail}: {value!r}')
-        if key in ('updatedAt', 'generatedAt', 'createdAt', 'reportedAt', 'lastReportAt', 'publishedAt') and isinstance(value, str) and re.search(r'T\\d{2}:\\d{2}:\\d{2}\\.\\d+', value):
-            raise SystemExit(f'{path} exposes subsecond timestamp {key} at {trail}: {value!r}')
-    walk_json(payload, check)
-    for index, vehicle in enumerate(payload.get('liveVehicles', []) if isinstance(payload, dict) else []):
-        if not isinstance(vehicle, dict):
-            continue
-        vehicle_id = str(vehicle.get('id', '')).strip()
-        if vehicle_id.count(':') >= 2:
-            raise SystemExit(f'{path} liveVehicles[{index}].id looks like a raw feed id: {vehicle_id!r}')
-
-def assert_satiksme_map_area_ids(path, payload):
-    if not isinstance(payload, dict):
-        raise SystemExit(f'{path} payload is malformed')
-    # Area collections use omitempty in the public compatibility shape. An
-    # absent collection therefore means an empty collection, not a failed
-    # projection. Validate every row whenever the collection is present.
-    area_incidents = payload.get('areaIncidents', [])
-    sightings = payload.get('sightings')
-    if not isinstance(area_incidents, list) or not isinstance(sightings, dict):
-        raise SystemExit(f'{path} is missing its area collections')
-    area_reports = sightings.get('areaReports', [])
-    if not isinstance(area_reports, list):
-        raise SystemExit(f'{path} is missing its area report list')
-    if len(area_reports) >= 500:
-        raise SystemExit(f'{path} reached the area validation limit and may be truncated')
-    for incident in area_incidents:
-        if not isinstance(incident, dict) or not re.fullmatch(r'area:pub-[0-9a-f]{8}', str(incident.get('id', '')).strip()):
-            raise SystemExit(f'{path} contains a non-opaque area incident id')
-    for report in area_reports:
-        if not isinstance(report, dict) or not re.fullmatch(r'area:pub-[0-9a-f]{8}', str(report.get('incidentId', '')).strip()):
-            raise SystemExit(f'{path} contains a non-opaque area sighting incident id')
-
-def assert_satiksme_sighting_ids(path, payload):
-    if not isinstance(payload, dict):
-        raise SystemExit(f'{path} sightings payload is malformed')
-    sightings = payload.get('sightings') if isinstance(payload.get('sightings'), dict) else payload
-    stop_rows = sightings.get('stopSightings')
-    vehicle_rows = sightings.get('vehicleSightings')
-    area_rows = sightings.get('areaReports', [])
-    if not isinstance(stop_rows, list) or not isinstance(vehicle_rows, list) or not isinstance(area_rows, list):
-        raise SystemExit(f'{path} is missing its sighting collections')
-    for row in stop_rows:
-        if not isinstance(row, dict) or not re.fullmatch(r'stop-report:pub-[0-9a-f]{8}', str(row.get('id', '')).strip()):
-            raise SystemExit(f'{path} contains a non-opaque stop sighting id')
-    for row in vehicle_rows:
-        if not isinstance(row, dict):
-            raise SystemExit(f'{path} contains a malformed vehicle sighting')
-        if not re.fullmatch(r'vehicle-report:pub-[0-9a-f]{8}', str(row.get('id', '')).strip()):
-            raise SystemExit(f'{path} contains a non-opaque vehicle sighting id')
-    for row in area_rows:
-        if not isinstance(row, dict) or not re.fullmatch(r'area-report:pub-[0-9a-f]{8}', str(row.get('id', '')).strip()):
-            raise SystemExit(f'{path} contains a non-opaque area sighting id')
-
-def assert_shell_route(path, expected_mode, expect_leaflet=True, expect_telegram_webapp=False):
-    status, route_headers, route_body = request(path)
-    if status != 200:
-        raise SystemExit(f'{path} shell status {status}')
-    assert_no_store(path, route_headers)
-    assert_noindex(path, route_headers)
-    head_status, head_headers, _ = request(path, method='HEAD')
-    if head_status != 200:
-        raise SystemExit(f'HEAD {path} shell status {head_status}')
-    assert_no_store(path, head_headers)
-    assert_noindex(path, head_headers)
-    assert_no_satiksme_headers(path, route_headers)
-    assert_shell_framing(path, route_headers, expect_telegram_webapp)
-    assert_shell_framing('HEAD ' + path, head_headers, expect_telegram_webapp)
-    route_csp = route_headers.get('content-security-policy', '')
-    if unsafe_inline in route_csp:
-        raise SystemExit(f'{path} CSP still allows inline code: {route_csp}')
-    if script_nonce not in route_csp:
-        raise SystemExit(f'{path} CSP missing script nonce: {route_csp}')
-    if style_self not in route_csp:
-        raise SystemExit(f'{path} CSP missing strict style-src: {route_csp}')
-    if not re.search(r'<script\b[^>]*\bnonce=', route_body):
-        raise SystemExit(f'{path} shell is missing script nonce')
-    if '<meta name=\"robots\" content=\"noindex, noarchive\">' not in route_body:
-        raise SystemExit(f'{path} shell missing robots noindex meta')
-    assert_no_preview_metadata(path, route_body)
-    if f'\"mode\":\"{expected_mode}\"' not in route_body:
-        raise SystemExit(f'{path} shell missing expected mode {expected_mode}')
-    for asset in ['app.js', 'app.css']:
-        marker = f'/assets/{asset}?v={expected_asset_hash(asset)}'
-        if marker not in route_body:
-            raise SystemExit(f'{path} shell does not reference release asset hash for {asset}: expected {marker}')
-    for asset in ['leaflet/leaflet.js', 'leaflet/leaflet.css']:
-        marker = f'/assets/{asset}?v={expected_asset_hash(asset)}'
-        if expect_leaflet and marker not in route_body:
-            raise SystemExit(f'{path} shell does not reference release asset hash for {asset}: expected {marker}')
-        if not expect_leaflet and marker in route_body:
-            raise SystemExit(f'{path} incident shell unexpectedly loads Leaflet asset {asset}')
-    for needle in ['telegram-login.js']:
-        if needle in route_body:
-            raise SystemExit(f'{path} shell contains unexpected public script marker: {needle}')
-    has_telegram_webapp = 'telegram-web-app.js' in route_body
-    if expect_telegram_webapp and not has_telegram_webapp:
-        raise SystemExit(f'{path} mini-app shell missing Telegram WebApp script')
-    if expect_telegram_webapp and '\"telegramMiniApp\":true' not in route_body:
-        raise SystemExit(f'{path} mini-app shell missing Telegram Mini App config flag')
-    if not expect_telegram_webapp and has_telegram_webapp:
-        raise SystemExit(f'{path} public shell contains Telegram WebApp script')
-    if not expect_telegram_webapp and '\"telegramMiniApp\"' in route_body:
-        raise SystemExit(f'{path} public shell exposes Telegram Mini App config flag')
-    for needle in ['\"spacetimeHost\"', '\"spacetimeDatabase\"', '/assets/live-client.js', 'maincloud.spacetimedb.com']:
-        if needle in route_body:
-            raise SystemExit(f'{path} shell exposes browser-direct Spacetime config: {needle}')
-    if '\"liveTransportViewerHeartbeatEnabled\":true' not in route_body:
-        raise SystemExit(f'{path} shell missing public live viewer heartbeat writes')
-
-status, headers, _ = request('/')
-if status != 200:
-    raise SystemExit(f'root status {status}')
-assert_no_store('/', headers)
-assert_noindex('/', headers)
-assert_security_headers('/', headers)
-assert_no_satiksme_headers('/', headers)
-head_status, head_headers, _ = request('/', method='HEAD')
-if head_status != 200:
-    raise SystemExit(f'HEAD / returned {head_status}, want 200')
-assert_no_store('/ HEAD', head_headers)
-assert_noindex('/ HEAD', head_headers)
-assert_security_headers('/ HEAD', head_headers)
-assert_no_satiksme_headers('/ HEAD', head_headers)
-csp = headers.get('content-security-policy', '')
-unsafe_inline = chr(39) + 'unsafe-inline' + chr(39)
-script_nonce = 'script-src ' + chr(39) + 'self' + chr(39) + ' ' + chr(39) + 'nonce-'
-style_self = 'style-src ' + chr(39) + 'self' + chr(39)
-if unsafe_inline in csp:
-    raise SystemExit(f'CSP still allows inline code: {csp}')
-if script_nonce not in csp:
-    raise SystemExit(f'CSP missing script nonce: {csp}')
-if style_self not in csp:
-    raise SystemExit(f'CSP missing strict style-src: {csp}')
-
-status, _, body = request('/')
-if status != 200:
-    raise SystemExit(f'root status changed during asset check: {status}')
-if '<meta name=\"robots\" content=\"noindex, noarchive\">' not in body:
-    raise SystemExit('root shell missing robots noindex meta')
-assert_no_preview_metadata('/', body)
-for needle in ['\"spacetimeHost\"', '\"spacetimeDatabase\"', '/assets/live-client.js', 'maincloud.spacetimedb.com']:
-    if needle in body:
-        raise SystemExit(f'root shell exposes browser-direct Spacetime config: {needle}')
-for needle in ['telegram-login.js', 'telegram-web-app.js']:
-    if needle in body:
-        raise SystemExit(f'root shell contains unexpected public script marker: {needle}')
-for asset in ['app.js', 'app.css', 'leaflet/leaflet.js', 'leaflet/leaflet.css']:
-    expected = expected_asset_hash(asset)
-    marker = f'/assets/{asset}?v={expected}'
-    if marker not in body:
-        raise SystemExit(f'root shell does not reference release asset hash for {asset}: expected {marker}')
-    actual = served_asset_hash(asset)
-    if actual != expected:
-        raise SystemExit(f'public asset {asset} hash {actual} does not match release hash {expected}')
-    status, asset_headers, _ = request(f'/assets/{asset}?v={expected}')
-    if status != 200:
-        raise SystemExit(f'versioned asset {asset} status {status}')
-    assert_no_satiksme_headers(f'/assets/{asset}?v={expected}', asset_headers)
-    assert_security_headers(f'/assets/{asset}?v={expected}', asset_headers)
-    assert_noindex(f'/assets/{asset}?v={expected}', asset_headers)
-    assert_vary_accept_encoding(f'/assets/{asset}?v={expected}', asset_headers)
-    assert_immutable_public_asset_cache(f'/assets/{asset}?v={expected}', asset_headers)
-
-for path in ['/assets/app.js', '/assets/app.css', '/assets/leaflet/leaflet.js', '/assets/leaflet/leaflet.css']:
-    assert_unversioned_asset_range_not_partial(path)
-
-known_stale_query_assets = {
-    'app.js': [
-        '69ddc87459d415b408883c0c3bb7ff7b3f2e22908ac22d49eb63afdde4610130',
-        'f3a074c862bb6b3615a67b892e4de1d2c8cec5875bba505c082afb8ed19160ad',
-    ],
-    'app.css': [
-        'ab16173027320d77bea9d20493eb2184ba371c1cee5e52110a580802589ac1e2',
-    ],
-}
-for asset, stale_hashes in known_stale_query_assets.items():
-    expected = expected_asset_hash(asset)
-    for stale_hash in [non_current_asset_hash(expected), *stale_hashes]:
-        if stale_hash == expected:
-            continue
-        path = f'/assets/{asset}?v={stale_hash}'
-        status, stale_headers, _ = request(path)
-        if status == 200:
-            if stale_headers.get('cf-cache-status', '').lower() == 'hit':
-                continue
-            raise SystemExit(f'stale query-versioned asset remained public: {path}')
-        if status not in (404, 410):
-            raise SystemExit(f'stale query-versioned asset {path} returned {status}, want 404 or 410')
-        assert_no_store(path, stale_headers)
-        assert_noindex(path, stale_headers)
-
-status, robots_headers, robots_body = request('/robots.txt')
-if status != 200:
-    raise SystemExit(f'robots.txt returned {status}, want 200')
-robots_head_status, robots_head_headers, _ = request('/robots.txt', method='HEAD')
-if robots_head_status != 200:
-    raise SystemExit(f'HEAD /robots.txt returned {robots_head_status}, want 200')
-lower_robots = robots_body.lower()
-if 'begin cloudflare managed content' in lower_robots:
-    if 'user-agent:' not in lower_robots or 'content-signal:' not in lower_robots or 'ai-train=no' not in lower_robots:
-        raise SystemExit(f'Cloudflare-managed robots.txt is missing expected content signals: {robots_body[:200]}')
-else:
-    assert_no_store('/robots.txt', robots_headers)
-    assert_noindex('/robots.txt', robots_headers)
-    assert_no_store('/robots.txt HEAD', robots_head_headers)
-    assert_noindex('/robots.txt HEAD', robots_head_headers)
-    if 'user-agent:' not in lower_robots or 'disallow: /' not in lower_robots:
-        raise SystemExit(f'robots.txt does not deny indexing: {robots_body[:200]}')
-
-for path, mode, expect_leaflet, expect_telegram_webapp in [
-    ('/app', 'public', True, True),
-    ('/app?view=incidents', 'public-incidents', False, True),
-    ('/incidents', 'public-incidents', False, False),
-    ('/-incidents', 'public-incidents', False, False),
-]:
-    assert_shell_route(path, mode, expect_leaflet, expect_telegram_webapp)
-
-status, _, health_body = request('/api/v1/health')
-if status != 200:
-    raise SystemExit(f'health status {status}')
-health = json.loads(health_body)
-for forbidden in ['runtime', 'assets', 'catalog', 'telegram', 'reportDump', 'db', 'web', 'bundle', 'liveSnapshot', 'version']:
-    if forbidden in health:
-        raise SystemExit(f'health payload leaks diagnostics: {forbidden}')
-if 'ok' not in health:
-    raise SystemExit(f'health payload missing ok: {health}')
-
-status, config_headers, _ = request('/api/v1/auth/telegram/config')
-if status != 200:
-    raise SystemExit(f'auth config status {status}')
-config_hsts = config_headers.get('strict-transport-security')
-if config_hsts != 'max-age=31536000':
-    raise SystemExit(f'auth config unexpected HSTS header: {config_hsts}')
-login_cookie = ''
-for cookie_line in config_headers.get('set-cookie', '').splitlines():
-    cookie_pair = cookie_line.split(';', 1)[0]
-    if cookie_pair.startswith('satiksme_login_nonce='):
-        login_cookie = cookie_pair
-        break
-if login_cookie:
-    status, _, complete_body = request('/api/v1/auth/telegram/complete', method='POST', body='{\"idToken\":\"not.a.jwt\"}', headers={'Cookie': login_cookie, 'Content-Type': 'application/json'})
-    if status != 401:
-        raise SystemExit(f'malformed Telegram login returned {status}, want 401: {complete_body[:200]}')
-    if 'invalid Telegram login' not in complete_body:
-        raise SystemExit(f'malformed Telegram login missing generic error: {complete_body[:200]}')
-    for leaked in ['decode', 'base64', 'issuer', 'audience', 'signature', 'nonce', 'id_token']:
-        if leaked in complete_body:
-            raise SystemExit(f'malformed Telegram login leaks validation detail {leaked}: {complete_body[:200]}')
-
-status, _, legacy_complete_body = request('/api/v1/auth/telegram', method='POST', body='{\"initData\":\"invalid\"}', headers={'Content-Type': 'application/json'})
-if status != 410:
-    raise SystemExit(f'legacy Telegram login returned {status}, want 410: {legacy_complete_body[:200]}')
-if '/api/v1/auth/telegram/complete' not in legacy_complete_body:
-    raise SystemExit(f'legacy Telegram login does not point at complete endpoint: {legacy_complete_body[:200]}')
-for leaked in ['invalid Telegram login', 'too many login attempts', 'missing hash', 'initData']:
-    if leaked in legacy_complete_body:
-        raise SystemExit(f'legacy malformed Telegram login leaks validation detail {leaked}: {legacy_complete_body[:200]}')
-
-for path in ['/api/v1/me', '/api/v1/incidents/stop%3A3033/votes']:
-    status, auth_failure_headers, auth_failure_body = request(path, method='POST' if path.endswith('/votes') else 'GET', body='{}' if path.endswith('/votes') else None)
-    if status != 401:
-        raise SystemExit(f'unauthenticated {path} returned {status}, want 401: {auth_failure_body[:200]}')
-    assert_no_store(path, auth_failure_headers)
-
-status, me_options_headers, me_options_body = request('/api/v1/me', method='OPTIONS')
-if status != 405:
-    raise SystemExit(f'OPTIONS /api/v1/me returned {status}, want 405: {me_options_body[:200]}')
-if me_options_headers.get('allow') != 'GET':
-    raise SystemExit(f'OPTIONS /api/v1/me Allow header {me_options_headers.get(\"allow\")!r}, want GET')
-assert_no_store('/api/v1/me OPTIONS', me_options_headers)
-if 'missing session' in me_options_body:
-    raise SystemExit(f'OPTIONS /api/v1/me reached auth before method handling: {me_options_body[:200]}')
-
-method = 'GET'
-status, live_viewer_headers, live_viewer_body = request('/api/v1/public/live-viewer', method=method)
-assert_no_store('/api/v1/public/live-viewer GET', live_viewer_headers)
-if status == 404:
-    if live_viewer_headers.get('x-robots-tag') != 'noindex, noarchive':
-        raise SystemExit(f'public live viewer heartbeat route missing noindex: {live_viewer_headers.get(\"x-robots-tag\")}')
-elif status == 405:
-    if live_viewer_headers.get('allow') != 'POST':
-        raise SystemExit(f'public live viewer heartbeat GET Allow header {live_viewer_headers.get(\"allow\")!r}, want POST')
-    heartbeat_body = '{\"sessionId\":\"deploy-validation\",\"page\":\"public\",\"visible\":false}'
-    status, live_viewer_headers, live_viewer_body = request('/api/v1/public/live-viewer', method='POST', body=heartbeat_body, headers={'Content-Type': 'application/json'})
-    if status != 200:
-        raise SystemExit(f'public live viewer heartbeat POST returned {status}, want 200: {live_viewer_body[:200]}')
-    assert_no_store('/api/v1/public/live-viewer POST', live_viewer_headers)
-    if '\"ok\":true' not in live_viewer_body:
-        raise SystemExit(f'public live viewer heartbeat POST missing ok response: {live_viewer_body[:200]}')
-    status, live_viewer_headers, live_viewer_body = request('/api/v1/public/live-viewer', method='OPTIONS')
-    if status != 405:
-        raise SystemExit(f'public live viewer heartbeat OPTIONS returned {status}, want 405: {live_viewer_body[:200]}')
-    assert_no_store('/api/v1/public/live-viewer OPTIONS', live_viewer_headers)
-    if live_viewer_headers.get('allow') != 'POST':
-        raise SystemExit(f'public live viewer heartbeat OPTIONS Allow header {live_viewer_headers.get(\"allow\")!r}, want POST')
-else:
-    raise SystemExit(f'public live viewer heartbeat route is enabled for {method}: returned {status}, want disabled 404 or enabled 405: {live_viewer_body[:200]}')
-
-status, oidc_headers, oidc_body = request('/oidc/.well-known/openid-configuration')
-if status != 200:
-    raise SystemExit(f'oidc discovery status {status}')
-assert_no_store('/oidc/.well-known/openid-configuration', oidc_headers)
-assert_no_satiksme_headers('/oidc/.well-known/openid-configuration', oidc_headers)
-claims_supported = json.loads(oidc_body).get('claims_supported') or []
-if 'smoke' in claims_supported:
-    raise SystemExit(f'oidc discovery exposes internal smoke claim: {claims_supported}')
-
-for path in ['/assets/app.test.js', '/assets/app.js.map', '/assets/live-client.js']:
-    status, asset_missing_headers, _ = request(path)
-    if status == 200:
-        raise SystemExit(f'test-only or browser-direct asset is public: {path}')
-    if status in (404, 410):
-        assert_no_store(path, asset_missing_headers)
-        assert_noindex(path, asset_missing_headers)
-
-for path in [
-    '/.well-known/security.txt',
-    '/sitemap.xml',
-    '/service-worker.js',
-    '/manifest.json',
-    '/favicon.ico',
-    '/site.webmanifest',
-    '/apple-touch-icon.png',
-    '/apple-touch-icon-precomposed.png',
-    '/assets/app.js/',
-    '/bundles/active.json/',
-    '/transport/live/active.json/',
-    '/__outside-audit-404',
-    '/deploy-validation-missing-path',
-]:
-    status, missing_headers, _ = request(path)
-    if status != 404:
-        raise SystemExit(f'{path} returned {status}, want 404')
-    assert_no_store(path, missing_headers)
-    assert_noindex(path, missing_headers)
-
-status, missing_bundle_headers, _ = request('/bundles/no-such-version/manifest.json')
-if status != 404:
-    raise SystemExit(f'missing public bundle status {status}, want 404')
-assert_no_store('/bundles/no-such-version/manifest.json', missing_bundle_headers)
-assert_noindex('/bundles/no-such-version/manifest.json', missing_bundle_headers)
-
-status, _, app_js = request('/assets/app.js')
-if status != 200:
-    raise SystemExit(f'app.js status {status}')
-for needle in ['__test__', '\"__\" + \"test__\"', 'resetStateForTest']:
-    if needle in app_js:
-        raise SystemExit(f'production bundle exposes test harness marker: {needle}')
-for path in ['/assets/app.js', '/assets/live-client.js', '/assets/leaflet/leaflet.js']:
-    status, _, js_body = request(path)
-    if status == 200 and 'sourceMappingURL=' in js_body:
-        raise SystemExit(f'production JavaScript references a source map that is not served: {path}')
-
-status, catalog_headers, catalog_body = request('/api/v1/public/catalog')
-if status != 200:
-    raise SystemExit(f'public catalog status {status}')
-assert_no_satiksme_headers('/api/v1/public/catalog', catalog_headers)
-assert_noindex('/api/v1/public/catalog', catalog_headers)
-assert_public_json_cache_not_long_immutable('/api/v1/public/catalog', catalog_headers)
-catalog_payload = json.loads(catalog_body)
-assert_satiksme_public_json('/api/v1/public/catalog', catalog_payload)
-
-for path in ['/api/v1/public/live-vehicles?limit=1', '/api/v1/public/map-live?limit=500', '/api/v1/public/map?limit=500']:
-    status, public_headers, public_body = request(path)
-    if status != 200:
-        raise SystemExit(f'{path} status {status}: {public_body[:200]}')
-    assert_no_satiksme_headers(path, public_headers)
-    assert_noindex(path, public_headers)
-    assert_public_json_cache_not_long_immutable(path, public_headers)
-    public_payload = json.loads(public_body)
-    assert_satiksme_public_json(path, public_payload)
-    if '/public/map' in path:
-        assert_satiksme_map_area_ids(path, public_payload)
-        assert_satiksme_sighting_ids(path, public_payload)
-
-sightings_path = '/api/v1/public/sightings?limit=500'
-status, sightings_headers, sightings_body = request(sightings_path)
-if status != 200:
-    raise SystemExit(f'public sightings status {status}: {sightings_body[:200]}')
-assert_no_satiksme_headers(sightings_path, sightings_headers)
-assert_noindex(sightings_path, sightings_headers)
-assert_public_json_cache_not_long_immutable(sightings_path, sightings_headers)
-sightings_payload = json.loads(sightings_body)
-assert_satiksme_public_json(sightings_path, sightings_payload)
-assert_satiksme_sighting_ids(sightings_path, sightings_payload)
-area_reports = sightings_payload.get('areaReports', []) if isinstance(sightings_payload, dict) else None
-if not isinstance(area_reports, list):
-    raise SystemExit('public sightings is missing the area report list')
-if len(area_reports) >= 500:
-    raise SystemExit('public sightings reached the validation limit and may be truncated')
-for area_report in area_reports:
-    if not isinstance(area_report, dict):
-        raise SystemExit('public area sighting row is malformed')
-    current_id = str(area_report.get('incidentId', '')).strip()
-    if not re.fullmatch(r'area:pub-[0-9a-f]{8}', current_id):
-        raise SystemExit('public area sighting incident id is not opaque')
-
-status, incidents_headers, incidents_body = request('/api/v1/public/incidents')
-if status != 200:
-    raise SystemExit(f'public incidents status {status}: {incidents_body[:200]}')
-assert_no_satiksme_headers('/api/v1/public/incidents', incidents_headers)
-assert_noindex('/api/v1/public/incidents', incidents_headers)
-assert_public_json_cache_not_long_immutable('/api/v1/public/incidents', incidents_headers)
-incidents_payload = json.loads(incidents_body)
-assert_satiksme_public_json('/api/v1/public/incidents', incidents_payload)
-incident_rows = incidents_payload.get('incidents') if isinstance(incidents_payload, dict) else None
-if not isinstance(incident_rows, list):
-    raise SystemExit('public incidents is missing the incident list')
-incident_ids = []
-for incident in incident_rows:
-    if not isinstance(incident, dict):
-        raise SystemExit('public incident row is malformed')
-    current_id = str(incident.get('id', '')).strip()
-    if not current_id:
-        raise SystemExit('public incident row is missing its id')
-    if str(incident.get('scope', '')).strip() == 'area' or current_id.startswith('area:'):
-        if not re.fullmatch(r'area:pub-[0-9a-f]{8}', current_id):
-            raise SystemExit('public area incident id is not opaque')
-    if str(incident.get('scope', '')).strip() == 'vehicle' or current_id.startswith('vehicle:'):
-        if not re.fullmatch(r'vehicle:pub-[0-9a-f]{8}', current_id):
-            raise SystemExit('public vehicle incident id is not opaque')
-    incident_ids.append(current_id)
-for incident_index, incident_id in enumerate(incident_ids):
-    detail_path = '/api/v1/public/incidents/' + urllib.parse.quote(incident_id, safe='')
-    status, detail_headers, detail_body = request(detail_path)
-    if status != 200:
-        raise SystemExit(f'public incident detail {detail_path} status {status}: {detail_body[:200]}')
-    assert_no_satiksme_headers(detail_path, detail_headers)
-    assert_noindex(detail_path, detail_headers)
-    assert_public_json_cache_not_long_immutable(detail_path, detail_headers)
-    detail_payload = json.loads(detail_body)
-    assert_satiksme_public_json(detail_path, detail_payload)
-    detail_summary = detail_payload.get('summary') if isinstance(detail_payload, dict) else None
-    if not isinstance(detail_summary, dict):
-        raise SystemExit('public incident detail is missing its summary')
-    detail_id = str(detail_summary.get('id', '')).strip()
-    if detail_id != incident_id:
-        raise SystemExit('public incident detail id does not match its list id')
-    if str(detail_summary.get('scope', '')).strip() == 'area' or incident_id.startswith('area:'):
-        if not re.fullmatch(r'area:pub-[0-9a-f]{8}', detail_id):
-            raise SystemExit('public area incident detail id is not opaque')
-    if str(detail_summary.get('scope', '')).strip() == 'vehicle' or incident_id.startswith('vehicle:'):
-        if not re.fullmatch(r'vehicle:pub-[0-9a-f]{8}', detail_id):
-            raise SystemExit('public vehicle incident detail id is not opaque')
-    for event in detail_payload.get('events', []) if isinstance(detail_payload, dict) else []:
-        if not isinstance(event, dict):
-            continue
-        event_id = str(event.get('id', '')).strip()
-        if event_id and not re.fullmatch(r'incident-event:pub-[0-9a-f]{8}', event_id):
-            raise SystemExit(f'public incident detail event id is not opaque: {event_id!r}')
-        for raw_marker in ['channel:', 'stop:', 'vehicle:', 'area:', 'liveRowId', 'scopeKey']:
-            if raw_marker in event_id:
-                raise SystemExit(f'public incident detail event id exposes raw marker {raw_marker}: {event_id!r}')
-    for comment in detail_payload.get('comments', []) if isinstance(detail_payload, dict) else []:
-        if not isinstance(comment, dict):
-            raise SystemExit('public incident detail contains a malformed comment')
-        if not re.fullmatch(r'incident-comment:pub-[0-9a-f]{8}', str(comment.get('id', '')).strip()):
-            raise SystemExit('public incident detail comment id is not opaque')
-        if str(comment.get('nickname', '')).strip() != 'anonīmi':
-            raise SystemExit('public incident detail comment exposes a reporter identity')
-    if incident_index == 0:
-        status, _, _ = request(detail_path, method='HEAD')
-        if status != 200:
-            raise SystemExit(f'HEAD {detail_path} returned {status}, want 200')
-        for method in ['POST', 'OPTIONS']:
-            status, detail_method_headers, detail_method_body = request(detail_path, method=method, body='' if method == 'POST' else None)
-            if status != 405:
-                raise SystemExit(f'{method} {detail_path} returned {status}, want 405: {detail_method_body[:200]}')
-            allow = detail_method_headers.get('allow')
-            if allow != 'GET, HEAD':
-                raise SystemExit(f'{method} {detail_path} Allow header {allow!r}, want GET, HEAD')
-            assert_no_cors(detail_path, detail_method_headers)
-
-status, bundle_headers, bundle_body = request('/bundles/active.json')
-if status != 200:
-    raise SystemExit(f'active public bundle status {status}')
-assert_no_store('/bundles/active.json', bundle_headers)
-assert_no_satiksme_headers('/bundles/active.json', bundle_headers)
-if bundle_headers.get('x-robots-tag') != 'noindex, noarchive':
-    raise SystemExit(f'active public bundle unexpected X-Robots-Tag: {bundle_headers.get(\"x-robots-tag\")}')
-active_bundle = json.loads(bundle_body)
-bundle_version = str(active_bundle.get('version', '')).strip()
-manifest_path = str(active_bundle.get('manifestPath', '')).strip().lstrip('/')
-if not bundle_version or not manifest_path.startswith('bundles/'):
-    raise SystemExit(f'active public bundle has invalid version/path: {active_bundle}')
-status, bundle_query_headers, _ = request('/bundles/active.json?cache=split')
-if status != 404:
-    raise SystemExit(f'active public bundle query variant status {status}, want 404')
-assert_no_store('/bundles/active.json?cache=split', bundle_query_headers)
-status, manifest_headers, manifest_body = request('/' + manifest_path)
-if status != 200:
-    raise SystemExit(f'active public bundle manifest {manifest_path} status {status}')
-assert_no_satiksme_headers('/' + manifest_path, manifest_headers)
-assert_noindex('/' + manifest_path, manifest_headers)
-assert_immutable_public_asset_cache('/' + manifest_path, manifest_headers)
-status, manifest_alias_headers, manifest_alias_body = request('/' + manifest_path + '/')
-if status != 404:
-    raise SystemExit(f'active public bundle manifest trailing slash {manifest_path}/ returned {status}, want 404: {manifest_alias_body[:200]}')
-assert_no_store('/' + manifest_path + '/', manifest_alias_headers)
-assert_noindex('/' + manifest_path + '/', manifest_alias_headers)
-manifest = json.loads(manifest_body)
-if str(manifest.get('version', '')).strip() != bundle_version:
-    raise SystemExit(f'active public bundle manifest version mismatch: active={bundle_version} manifest={manifest}')
-for slice_name in ['stops', 'routes']:
-    slice_path = str((manifest.get('slices') or {}).get(slice_name, '')).strip()
-    if not slice_path:
-        raise SystemExit(f'active public bundle manifest missing slice {slice_name}: {manifest}')
-    bundle_path = '/' + manifest_path.rsplit('/', 1)[0].strip('/') + '/' + slice_path
-    status, slice_headers, _ = request(bundle_path, method='HEAD')
-    if status != 200:
-        raise SystemExit(f'active public bundle slice {bundle_path} status {status}')
-    assert_no_satiksme_headers(bundle_path, slice_headers)
-    assert_noindex(bundle_path, slice_headers)
-    assert_immutable_public_asset_cache(bundle_path, slice_headers)
-manifest_dir = '/' + manifest_path.rsplit('/', 1)[0].strip('/') + '/'
-status, manifest_dir_headers, manifest_dir_body = request(manifest_dir)
-if status != 404:
-    raise SystemExit(f'active public bundle directory {manifest_dir} returned {status}, want 404: {manifest_dir_body[:200]}')
-assert_no_store(manifest_dir, manifest_dir_headers)
-if manifest_dir_headers.get('x-robots-tag') != 'noindex, noarchive':
-    raise SystemExit(f'active public bundle directory unexpected X-Robots-Tag: {manifest_dir_headers.get(\"x-robots-tag\")}')
-
-status, snapshot_headers, active_body = request('/transport/live/active.json')
-if status != 200:
-    raise SystemExit(f'live snapshot active status {status}')
-assert_no_store('/transport/live/active.json', snapshot_headers)
-assert_no_satiksme_headers('/transport/live/active.json', snapshot_headers)
-if snapshot_headers.get('x-robots-tag') != 'noindex, noarchive':
-    raise SystemExit(f'live snapshot active unexpected X-Robots-Tag: {snapshot_headers.get(\"x-robots-tag\")}')
-active_snapshot = json.loads(active_body)
-for forbidden in ['hash', 'publishedAt', 'vehicleCount', 'lastSuccessAt', 'lastAttemptAt', 'status', 'consecutiveFailures']:
-    if forbidden in active_snapshot:
-        raise SystemExit(f'live snapshot active exposes {forbidden}: {active_snapshot}')
-snapshot_path = str(active_snapshot.get('path', '')).strip().lstrip('/')
-if not snapshot_path.startswith('transport/live/'):
-    raise SystemExit(f'live snapshot active path is not under transport/live: {snapshot_path!r}')
-snapshot_url_path = '/' + snapshot_path
-status, snapshot_asset_headers, snapshot_asset_body = request(snapshot_url_path)
-if status != 200:
-    raise SystemExit(f'live snapshot asset {snapshot_url_path} status {status}')
-assert_no_store(snapshot_url_path, snapshot_asset_headers)
-assert_no_satiksme_headers(snapshot_url_path, snapshot_asset_headers)
-if snapshot_asset_headers.get('x-robots-tag') != 'noindex, noarchive':
-    raise SystemExit(f'live snapshot asset unexpected X-Robots-Tag: {snapshot_asset_headers.get(\"x-robots-tag\")}')
-content_type = snapshot_asset_headers.get('content-type', '').lower().split(';')[0].strip()
-if content_type != 'application/json':
-    raise SystemExit(f'live snapshot asset unexpected content type: {snapshot_asset_headers.get(\"content-type\")}')
-assert_satiksme_public_json(snapshot_url_path, json.loads(snapshot_asset_body))
-status, snapshot_alias_headers, snapshot_alias_body = request(snapshot_url_path + '/')
-if status != 404:
-    raise SystemExit(f'live snapshot trailing slash {snapshot_url_path}/ returned {status}, want 404: {snapshot_alias_body[:200]}')
-assert_no_store(snapshot_url_path + '/', snapshot_alias_headers)
-assert_noindex(snapshot_url_path + '/', snapshot_alias_headers)
-status, snapshot_query_headers, _ = request(snapshot_url_path + '?cache=split')
-if status != 404:
-    raise SystemExit(f'live snapshot query variant {snapshot_url_path}?cache=split status {status}, want 404')
-assert_no_store(snapshot_url_path + '?cache=split', snapshot_query_headers)
-if snapshot_query_headers.get('x-robots-tag') != 'noindex, noarchive':
-    raise SystemExit(f'live snapshot query variant unexpected X-Robots-Tag: {snapshot_query_headers.get(\"x-robots-tag\")}')
-
-for path in ['/assets/%2e%2e/app.js', '/assets//app.js', '/assets%5capp.js', '/api%2fv1%2fpublic%2fcatalog', '/api%5cv1%5cpublic%5ccatalog']:
-    status, _, _ = request(path)
-    if status != 400:
-        raise SystemExit(f'unsafe path {path} returned {status}, want 400')
-
-for path in ['/', '/assets/app.js']:
-    status, method_headers, _ = request(path, method='POST', body='')
-    if status != 405:
-        raise SystemExit(f'POST {path} returned {status}, want 405')
-    assert_no_store(path, method_headers)
-
-for path in ['/api/v1/public/catalog', '/api/v1/public/sightings?limit=1', '/api/v1/public/incidents?limit=1', '/api/v1/public/map?limit=1', '/api/v1/public/map-live?limit=1', '/api/v1/public/live-vehicles?limit=1']:
-    status, _, _ = request(path, method='HEAD')
-    if status != 200:
-        raise SystemExit(f'HEAD {path} returned {status}, want 200')
-    for method in ['POST', 'OPTIONS']:
-        status, headers, public_body = request(path, method=method, body='' if method == 'POST' else None)
-        if status != 405:
-            raise SystemExit(f'{method} {path} returned {status}, want 405: {public_body[:200]}')
-        allow = headers.get('allow')
-        if allow != 'GET, HEAD':
-            raise SystemExit(f'{method} {path} Allow header {allow!r}, want GET, HEAD')
-        assert_no_store(path, headers)
-        assert_no_cors(path, headers)
-
-for query in ['limit=abc', 'limit=-1', 'limit=2001', 'limit=', 'limit=1&limit=999', 'limit=&limit=1']:
-    status, headers, invalid_body = request(f'/api/v1/public/incidents?{query}')
-    if status != 400:
-        raise SystemExit(f'invalid public incident limit {query} returned {status}, want 400: {invalid_body[:200]}')
-    assert_no_store(f'/api/v1/public/incidents?{query}', headers)
-    assert_no_satiksme_headers(f'/api/v1/public/incidents?{query}', headers)
-
-for path in ['/api/v1/public/sightings', '/api/v1/public/map', '/api/v1/public/map-live', '/api/v1/public/live-vehicles']:
-    for query in ['limit=abc', 'limit=-1', 'limit=0', 'limit=501', 'limit=1&limit=2']:
-        status, headers, invalid_body = request(f'{path}?{query}')
-        if status != 400:
-            raise SystemExit(f'invalid public sightings limit {path}?{query} returned {status}, want 400: {invalid_body[:200]}')
-        assert_no_store(f'{path}?{query}', headers)
-        assert_no_satiksme_headers(f'{path}?{query}', headers)
-
-for path in [
-    '/api/v1/public/catalog?cv=bogus',
-    '/api/v1/public/catalog?debug=1',
-    '/api/v1/public/catalog?CacheVersion=bogus',
-    '/api/v1/public/incidents?limit=1&cv=bogus',
-    '/api/v1/public/incidents?limit=1&debug=1',
-    '/api/v1/public/incidents/stop:3012?debug=1',
-    '/api/v1/public/sightings?stopId=3012&stopId=3013',
-    '/api/v1/public/sightings?stopId=3012&cacheVersion=bogus',
-    '/api/v1/public/map?limit=1&date=2026-05-10',
-    '/api/v1/public/map-live?limit=1&date=2026-05-10&cv=bogus',
-    '/api/v1/public/live-vehicles?limit=1&cacheVersion=bogus',
-]:
-    status, headers, invalid_body = request(path)
-    if status != 400:
-        raise SystemExit(f'unexpected public query {path} returned {status}, want 400: {invalid_body[:200]}')
-    assert_no_store(path, headers)
-    assert_no_satiksme_headers(path, headers)
-
-for path in ['/oidc/.well-known/openid-configuration', '/oidc/jwks.json']:
-    status, oidc_headers, _ = request(path, method='HEAD')
-    if status != 200:
-        raise SystemExit(f'HEAD {path} returned {status}, want 200')
-    assert_no_store(path, oidc_headers)
-    assert_no_satiksme_headers(path, oidc_headers)
-    status, oidc_method_headers, oidc_method_body = request(path, method='OPTIONS')
-    if status != 405:
-        raise SystemExit(f'OPTIONS {path} returned {status}, want 405: {oidc_method_body[:200]}')
-    assert_no_store(f'OPTIONS {path}', oidc_method_headers)
-    assert_no_cors(path, oidc_method_headers)
-
-status, logout_headers, logout_body = request('/api/v1/auth/logout', method='POST', headers={'Origin': 'https://evil.example'})
-if status != 403:
-    raise SystemExit(f'cross-site logout returned {status}, want 403: {logout_body[:200]}')
-assert_no_store('/api/v1/auth/logout cross-site', logout_headers)
-
-status, complete_headers, complete_body = request('/api/v1/auth/telegram/complete', method='POST', body='{\"initData\":\"invalid\"}', headers={'Origin': 'https://evil.example'})
-if status != 403:
-    raise SystemExit(f'cross-site Telegram completion returned {status}, want 403: {complete_body[:200]}')
-assert_no_store('/api/v1/auth/telegram/complete cross-site', complete_headers)
-
-status, logout_headers, logout_body = request('/api/v1/auth/logout', method='POST', headers={'Origin': 'https://${ARBUZAS_TRAIN_BOT_HOSTNAME}'})
-if status != 403:
-    raise SystemExit(f'sibling-origin logout returned {status}, want 403: {logout_body[:200]}')
-assert_no_store('/api/v1/auth/logout sibling-origin', logout_headers)
-
-status, logout_headers, logout_body = request('/api/v1/auth/logout', method='POST', headers={'Sec-Fetch-Site': 'same-site'})
-if status != 403:
-    raise SystemExit(f'same-site logout returned {status}, want 403: {logout_body[:200]}')
-assert_no_store('/api/v1/auth/logout same-site', logout_headers)
-PY
-wait_until_ok python3 \"\${tmp}\"" \
+    "[[ -x '${PUBLIC_VALIDATE_REMOTE_TOOL}' ]] || { echo 'missing native public validator' >&2; exit 1; }
+'${PUBLIC_VALIDATE_REMOTE_TOOL}' hardening satiksme 'https://${ARBUZAS_SATIKSME_BOT_HOSTNAME}' '${remote_release_dir}'" \
     satiksme_bot satiksme_tunnel
 }
 
@@ -6909,201 +4259,11 @@ validate_remote_satiksme_anonymous_data_denial() {
   local remote_release_dir="$1"
 
   validate_remote_probe "${remote_release_dir}" "satiksme anonymous private live tables are denied" \
-    "config_tmp=\$(mktemp)
-tmp=\$(mktemp)
-trap 'rm -f \"\${config_tmp}\" \"\${tmp}\"' EXIT
+    "[[ -x '${PUBLIC_VALIDATE_REMOTE_TOOL}' ]] || { echo 'missing native public validator' >&2; exit 1; }
+config_tmp=\$(mktemp)
+trap 'rm -f \"\${config_tmp}\"' EXIT
 wait_until_ok compose exec -T satiksme_bot sh -lc 'printf \"%s\n%s\n\" \"\${SATIKSME_RUNTIME_SPACETIME_HOST:-\${SATIKSME_WEB_SPACETIME_HOST}}\" \"\${SATIKSME_RUNTIME_SPACETIME_DATABASE:-\${SATIKSME_WEB_SPACETIME_DATABASE}}\"' > \"\${config_tmp}\"
-cat > \"\${tmp}\" <<'PY'
-import json
-import math
-import os
-import re
-import urllib.error
-import urllib.parse
-import urllib.request
-
-with open(os.environ['SATIKSME_SPACETIME_CONFIG_FILE'], 'r', encoding='utf-8') as handle:
-    config_lines = [line.strip() for line in handle.read().splitlines()]
-if len(config_lines) < 2 or not config_lines[0] or not config_lines[1]:
-    raise SystemExit('satiksme_bot container did not expose Spacetime validation config')
-
-spacetime_host = config_lines[0].rstrip('/')
-database = urllib.parse.quote(config_lines[1], safe='')
-
-def anonymous_sql(query):
-    url = f'{spacetime_host}/v1/database/{database}/sql'
-    request = urllib.request.Request(
-        url,
-        data=query.encode('utf-8'),
-        method='POST',
-        headers={'Content-Type': 'text/plain', 'User-Agent': 'curl/8.0'},
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=10) as response:
-            return response.status, response.read().decode('utf-8', 'replace')
-    except urllib.error.HTTPError as error:
-        return error.code, error.read().decode('utf-8', 'replace')
-
-def anonymous_rows(query, label):
-    status, body = anonymous_sql(query)
-    if not (200 <= status < 300):
-        raise SystemExit(f'anonymous SQL could not inspect {label}: HTTP {status}')
-    try:
-        statements = json.loads(body)
-        rows = []
-        for statement in statements:
-            elements = statement.get('schema', {}).get('elements', [])
-            names = []
-            for element in elements:
-                raw_name = element.get('name', '') if isinstance(element, dict) else ''
-                if isinstance(raw_name, dict):
-                    raw_name = raw_name.get('some', raw_name.get('Some', ''))
-                names.append(str(raw_name))
-            for values in statement.get('rows', []):
-                if not isinstance(values, list) or len(values) != len(names):
-                    raise ValueError('row shape mismatch')
-                rows.append(dict(zip(names, values)))
-        return rows
-    except (TypeError, ValueError, json.JSONDecodeError):
-        raise SystemExit(f'anonymous SQL returned malformed {label} data')
-
-def neutral_compatibility_value(value):
-    return value in ('', None, 0, False) or value == [] or value == {}
-
-def assert_no_nonempty_internal_fields(value, label):
-    if isinstance(value, dict):
-        for key, child in value.items():
-            if key in ('liveId', 'nearbyStopIds', 'liveRowId', 'scopeKey') and not neutral_compatibility_value(child):
-                raise SystemExit(f'{label} exposes a non-empty internal compatibility field')
-            assert_no_nonempty_internal_fields(child, label)
-    elif isinstance(value, list):
-        for child in value:
-            assert_no_nonempty_internal_fields(child, label)
-
-def call(name, args):
-    procedure = urllib.parse.quote(name, safe='')
-    url = f'{spacetime_host}/v1/database/{database}/call/{procedure}'
-    data = json.dumps(args).encode('utf-8')
-    request = urllib.request.Request(url, data=data, method='POST', headers={'Content-Type': 'application/json'})
-    try:
-        with urllib.request.urlopen(request, timeout=10) as response:
-            return response.status, response.read().decode('utf-8', 'replace')
-    except urllib.error.HTTPError as error:
-        return error.code, error.read().decode('utf-8', 'replace')
-
-for table in [
-    'satiksmebot_live_viewer_state',
-    'satiksmebot_reporter_identity',
-    'satiksmebot_stop_sighting',
-    'satiksmebot_vehicle_sighting',
-    'satiksmebot_area_report',
-    'satiksmebot_incident_vote',
-    'satiksmebot_incident_vote_event',
-    'satiksmebot_incident_comment',
-    'satiksmebot_report_dump',
-    'satiksmebot_report_dedupe',
-    'satiksmebot_import_chunk',
-    'satiksmebot_chat_analyzer_checkpoint',
-    'satiksmebot_chat_analyzer_message',
-    'satiksmebot_chat_analyzer_batch',
-    'satiksmebot_chat_analyzer_batch_message',
-]:
-    status, body = anonymous_sql(f'SELECT * FROM {table} WHERE 1 = 0')
-    if 200 <= status < 300:
-        raise SystemExit(f'anonymous SQL unexpectedly reached private table {table}: {status} {body[:200]}')
-
-heartbeat_rows = anonymous_rows('SELECT * FROM satiksmebot_live_viewer_heartbeat', 'legacy public viewer heartbeat table')
-if heartbeat_rows:
-    raise SystemExit('legacy public viewer heartbeat table is not empty')
-
-catalog_rows = anonymous_rows('SELECT * FROM satiksmebot_stop_catalog', 'public stop catalog')
-for row in catalog_rows:
-    if not neutral_compatibility_value(row.get('liveId')) or not neutral_compatibility_value(row.get('nearbyStopIds')):
-        raise SystemExit('public stop catalog exposes internal compatibility data')
-
-snapshot_rows = anonymous_rows('SELECT * FROM satiksmebot_public_live_snapshot_state', 'public live snapshot state')
-for row in snapshot_rows:
-    for field in ['hash', 'publishedAt', 'lastSuccessAt', 'lastAttemptAt', 'status', 'consecutiveFailures', 'vehicleCount']:
-        if not neutral_compatibility_value(row.get(field)):
-            raise SystemExit('public live snapshot state exposes internal diagnostic data')
-
-stop_rows = anonymous_rows('SELECT * FROM satiksmebot_public_stop_sighting', 'public stop sightings')
-for row in stop_rows:
-    if not re.fullmatch(r'stop-report:pub-[0-9a-f]{8}', str(row.get('id', '')).strip()):
-        raise SystemExit('direct public stop sighting id is not opaque')
-
-vehicle_rows = anonymous_rows('SELECT * FROM satiksmebot_public_vehicle_sighting', 'public vehicle sightings')
-for row in vehicle_rows:
-    if not re.fullmatch(r'vehicle-report:pub-[0-9a-f]{8}', str(row.get('id', '')).strip()):
-        raise SystemExit('direct public vehicle sighting id is not opaque')
-    if not re.fullmatch(r'vehicle:pub-[0-9a-f]{8}', str(row.get('incidentId', '')).strip()):
-        raise SystemExit('direct public vehicle incident id is not opaque')
-    assert_no_nonempty_internal_fields(row, 'direct public vehicle sighting')
-
-area_rows = anonymous_rows('SELECT * FROM satiksmebot_public_area_report', 'public area reports')
-for row in area_rows:
-    if not re.fullmatch(r'area-report:pub-[0-9a-f]{8}', str(row.get('id', '')).strip()):
-        raise SystemExit('direct public area report id is not opaque')
-    if not re.fullmatch(r'area:pub-[0-9a-f]{8}', str(row.get('incidentId', '')).strip()):
-        raise SystemExit('direct public area incident id is not opaque')
-    for field in ['latitude', 'longitude']:
-        try:
-            coordinate = float(row.get(field))
-        except (TypeError, ValueError):
-            raise SystemExit('direct public area report coordinate is malformed')
-        if not math.isfinite(coordinate) or abs((coordinate * 1000) - round(coordinate * 1000)) > 1e-8:
-            raise SystemExit('direct public area report coordinate is too precise')
-    if int(row.get('radiusMeters') or 0) < 250:
-        raise SystemExit('direct public area report radius is too precise')
-
-incident_rows = anonymous_rows('SELECT * FROM satiksmebot_public_incident', 'public incidents')
-for row in incident_rows:
-    scope = str(row.get('scope', '')).strip()
-    incident_id = str(row.get('id', '')).strip()
-    if scope == 'area' and not re.fullmatch(r'area:pub-[0-9a-f]{8}', incident_id):
-        raise SystemExit('direct public area incident id is not opaque')
-    if scope == 'vehicle' and not re.fullmatch(r'vehicle:pub-[0-9a-f]{8}', incident_id):
-        raise SystemExit('direct public vehicle incident id is not opaque')
-    if scope in ('area', 'vehicle') and str(row.get('subjectId', '')).strip():
-        raise SystemExit('direct public incident exposes an internal subject id')
-    if str(row.get('lastReporter', '')).strip() != 'anonīmi':
-        raise SystemExit('direct public incident exposes a reporter identity')
-    assert_no_nonempty_internal_fields(row, 'direct public incident')
-
-event_rows = anonymous_rows('SELECT * FROM satiksmebot_public_incident_event', 'public incident events')
-for row in event_rows:
-    if not re.fullmatch(r'incident-event:pub-[0-9a-f]{8}', str(row.get('id', '')).strip()):
-        raise SystemExit('direct public incident event id is not opaque')
-    if str(row.get('nickname', '')).strip() != 'anonīmi':
-        raise SystemExit('direct public incident event exposes a reporter identity')
-
-comment_rows = anonymous_rows('SELECT * FROM satiksmebot_public_incident_comment', 'public incident comments')
-for row in comment_rows:
-    if not re.fullmatch(r'incident-comment:pub-[0-9a-f]{8}', str(row.get('id', '')).strip()):
-        raise SystemExit('direct public incident comment id is not opaque')
-    if str(row.get('nickname', '')).strip() != 'anonīmi':
-        raise SystemExit('direct public incident comment exposes a reporter identity')
-
-for name, args in [
-    ('satiksmebot_bootstrap_me', []),
-    ('satiksmebot_list_recent_reports', ['audit-invalid-no-mutate', 1]),
-    ('satiksmebot_submit_stop_report', ['audit-invalid-no-mutate', '', '']),
-    ('satiksmebot_submit_vehicle_report', ['audit-invalid-stop', 'bus', '1', '', 'audit', 0, '', '', '']),
-    ('satiksmebot_submit_area_report', [56.9, 24.1, 100, 'audit', '', '']),
-    ('satiksmebot_vote_incident', ['audit-invalid-no-mutate', 'ONGOING']),
-    ('satiksmebot_comment_incident', ['audit-invalid-no-mutate', 'audit']),
-    ('satiksmebot_heartbeat_live_viewer', ['audit-invalid-no-mutate', 'public']),
-    ('satiksmebot_set_live_viewer_state', ['audit-invalid-no-mutate', 'public', True]),
-    ('satiksmebot_service_pending_report_dump_count', []),
-]:
-    status, body = call(name, args)
-    if 200 <= status < 300:
-        raise SystemExit(f'anonymous call unexpectedly succeeded: {name} {status} {body[:200]}')
-    for forbidden in ['incident not found', 'bundle identity', 'stale bundle', 'accepted', 'deduped', 'lastSeenAt']:
-        if forbidden in body:
-            raise SystemExit(f'anonymous call reached application logic before auth denial: {name} {status} {body[:200]}')
-PY
-wait_until_ok_for 240 env SATIKSME_SPACETIME_CONFIG_FILE=\"\${config_tmp}\" python3 \"\${tmp}\"" \
+wait_until_ok_for 240 '${PUBLIC_VALIDATE_REMOTE_TOOL}' anonymous satiksme \"\${config_tmp}\"" \
     satiksme_bot satiksme_tunnel
 }
 
@@ -7145,240 +4305,16 @@ validate_remote_public_app_container_boundary() {
   local network_name="$4"
 
   validate_remote_probe "${remote_release_dir}" "${service_name} container boundary" \
-    "python3 - '${service_name}' <<'PY'
-import stat
-import sys
-from pathlib import Path
-
-roots = {
-    'train_bot': [
-        '/srv/arbuzas/train-bot/state',
-        '/srv/arbuzas/train-bot/data/schedules',
-        '/srv/arbuzas/train-bot/data/public-bundles',
-    ],
-    'satiksme_bot': [
-        '/srv/arbuzas/satiksme-bot/state',
-        '/srv/arbuzas/satiksme-bot/data/catalog/source',
-        '/srv/arbuzas/satiksme-bot/data/catalog/generated',
-        '/srv/arbuzas/satiksme-bot/data/public-bundles',
-    ],
-}[sys.argv[1]]
-for root_name in roots:
-    root = Path(root_name)
-    root_info = root.lstat()
-    if not stat.S_ISDIR(root_info.st_mode) or stat.S_IMODE(root_info.st_mode) != 0o750:
-        raise SystemExit(f'unsafe application state root: {root}')
-    for path in [root, *root.rglob('*')]:
-        info = path.lstat()
-        if stat.S_ISLNK(info.st_mode) or info.st_uid != 1001 or info.st_gid != 1001:
-            raise SystemExit(f'unsafe application state metadata: {path}')
-PY
+    "'${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' public-state '${service_name}'
       inspect_json=\$(mktemp)
       trap 'rm -f \"\${inspect_json}\"' EXIT
-      docker inspect \"\$(compose ps -q '${service_name}')\" \"\$(compose ps -q '${tunnel_name}')\" > \"\${inspect_json}\"
-      python3 - \"\${inspect_json}\" '${service_name}' '${tunnel_name}' 'arbuzas_${network_name}' <<'PY'
-import json
-import re
-import sys
-
-payload = json.load(open(sys.argv[1], encoding='utf-8'))
-service_name, tunnel_name, expected_network = sys.argv[2:]
-containers = {
-    item.get('Config', {}).get('Labels', {}).get('com.docker.compose.service'): item
-    for item in payload
-}
-app = containers.get(service_name)
-tunnel = containers.get(tunnel_name)
-if app is None or tunnel is None:
-    raise SystemExit(f'missing inspected containers: {sorted(containers)!r}')
-
-
-def parse_tmpfs_size(raw):
-    suffix = raw[-1:].lower()
-    multipliers = {'k': 1024, 'm': 1024 ** 2, 'g': 1024 ** 3}
-    if suffix in multipliers:
-        return int(raw[:-1]) * multipliers[suffix]
-    return int(raw)
-
-
-def assert_hardening(
-    container,
-    expected_user,
-    expected_pids,
-    expected_tmpfs,
-    expected_memory=None,
-    expected_nano_cpus=None,
-):
-    host = container.get('HostConfig', {})
-    config = container.get('Config', {})
-    if config.get('User') != expected_user:
-        raise SystemExit(f'{config.get("Labels", {}).get("com.docker.compose.service")} runs as {config.get("User")!r}')
-    if host.get('ReadonlyRootfs') is not True or host.get('Privileged') is not False:
-        raise SystemExit('container root filesystem or privilege policy is unsafe')
-    if host.get('CapDrop') != ['ALL']:
-        raise SystemExit(f'container capability policy is unsafe: {host.get("CapDrop")!r}')
-    if 'no-new-privileges:true' not in (host.get('SecurityOpt') or []):
-        raise SystemExit(f'container no-new-privileges policy is missing: {host.get("SecurityOpt")!r}')
-    if host.get('PidsLimit') != expected_pids:
-        raise SystemExit(f'container process limit is {host.get("PidsLimit")!r}, expected {expected_pids}')
-    log = host.get('LogConfig') or {}
-    if log.get('Type') != 'local' or log.get('Config') != {'max-file': '3', 'max-size': '10m'}:
-        raise SystemExit(f'container logging is not bounded: {log!r}')
-    tmpfs = host.get('Tmpfs') or {}
-    if set(tmpfs) != set(expected_tmpfs):
-        raise SystemExit(f'container tmpfs targets are {sorted(tmpfs)!r}, expected {sorted(expected_tmpfs)!r}')
-    for target, options in tmpfs.items():
-        option_set = set(options.split(','))
-        if not {'rw', 'noexec', 'nosuid', 'nodev'}.issubset(option_set):
-            raise SystemExit(f'unsafe tmpfs options for {target}: {options!r}')
-        sizes = [item.removeprefix('size=') for item in option_set if item.startswith('size=')]
-        if len(sizes) != 1 or parse_tmpfs_size(sizes[0]) != expected_tmpfs[target]:
-            raise SystemExit(f'unsafe tmpfs size for {target}: {options!r}')
-    if expected_memory is not None:
-        if host.get('Memory') != expected_memory:
-            raise SystemExit(f'container memory limit is {host.get("Memory")!r}, expected {expected_memory}')
-        if host.get('MemorySwap') != expected_memory:
-            raise SystemExit(f'container memory plus swap limit is {host.get("MemorySwap")!r}, expected {expected_memory}')
-    if expected_nano_cpus is not None and host.get('NanoCpus') != expected_nano_cpus:
-        raise SystemExit(f'container CPU limit is {host.get("NanoCpus")!r}, expected {expected_nano_cpus}')
-
-
-app_root = {
-    'train_bot': '/srv/train-bot',
-    'satiksme_bot': '/srv/satiksme-bot',
-}[service_name]
-app_tmpfs = {
-    'train_bot': {'/tmp': 32 * 1024 ** 2, '/srv/train-bot/run': 8 * 1024 ** 2},
-    'satiksme_bot': {'/tmp': 16 * 1024 ** 2, '/srv/satiksme-bot/run': 8 * 1024 ** 2},
-}[service_name]
-app_limits = {
-    'train_bot': (512 * 1024 ** 2, 1_000_000_000),
-    'satiksme_bot': (None, None),
-}[service_name]
-assert_hardening(app, '1001:1001', 128, app_tmpfs, *app_limits)
-assert_hardening(tunnel, '501:50', 64, {'/tmp': 8 * 1024 ** 2})
-if service_name == 'satiksme_bot':
-    configured_analyzer_env = sorted(
-        item for item in (app.get('Config', {}).get('Env') or [])
-        if item.startswith('SATIKSME_CHAT_ANALYZER_')
-    )
-    if configured_analyzer_env != ['SATIKSME_CHAT_ANALYZER_ENABLED=false']:
-        raise SystemExit('public Satiksme container receives analyzer configuration or credentials')
-    command = '\n'.join(app.get('Config', {}).get('Cmd') or [])
-    for required in [
-        'Satiksme chat analyzer must stay disabled in the public container',
-        'export SATIKSME_CHAT_ANALYZER_ENABLED=\"false\"',
-    ]:
-        if required not in command:
-            raise SystemExit(f'public Satiksme analyzer fail-closed command is missing: {required}')
-    unset_match = re.search(r'(?s)\bunset\s+(?P<variables>.*?)\bmkdir\s+-p\b', command)
-    if unset_match is None:
-        raise SystemExit('public Satiksme analyzer fail-closed command has no bounded unset block')
-    expected_unset_variables = {
-        'SATIKSME_CHAT_ANALYZER_CHAT_ID',
-        'SATIKSME_CHAT_ANALYZER_PHONE',
-        'SATIKSME_CHAT_ANALYZER_PASSWORD',
-        'SATIKSME_CHAT_ANALYZER_SESSION_FILE',
-        'SATIKSME_CHAT_ANALYZER_API_ID',
-        'SATIKSME_CHAT_ANALYZER_API_ID_FILE',
-        'SATIKSME_CHAT_ANALYZER_API_HASH',
-        'SATIKSME_CHAT_ANALYZER_API_HASH_FILE',
-        'SATIKSME_CHAT_ANALYZER_GOOGLE_API_KEY',
-        'SATIKSME_CHAT_ANALYZER_GOOGLE_API_KEY_FILE',
-        'SATIKSME_CHAT_ANALYZER_MODEL_API_KEY',
-        'SATIKSME_CHAT_ANALYZER_MODEL_API_KEY_FILE',
-        'SATIKSME_CHAT_ANALYZER_MODEL_PROVIDER',
-        'SATIKSME_CHAT_ANALYZER_MODEL_BASE_URL',
-        'SATIKSME_CHAT_ANALYZER_MODEL_NAME',
-        'SATIKSME_CHAT_ANALYZER_MODEL_TIMEOUT',
-        'SATIKSME_CHAT_ANALYZER_GOOGLE_MODEL_AUTO',
-        'SATIKSME_CHAT_ANALYZER_GOOGLE_MODELS_URL',
-        'SATIKSME_CHAT_ANALYZER_GOOGLE_MODEL_POLICY',
-        'SATIKSME_CHAT_ANALYZER_MODEL_NATIVE_OLLAMA',
-        'SATIKSME_CHAT_ANALYZER_MODEL_CALL_DELAY',
-        'SATIKSME_CHAT_ANALYZER_RETRY_BASE_DELAY',
-        'SATIKSME_CHAT_ANALYZER_RETRY_MAX_DELAY',
-        'SATIKSME_CHAT_ANALYZER_DRY_RUN',
-        'SATIKSME_CHAT_ANALYZER_PROCESS_START',
-        'SATIKSME_CHAT_ANALYZER_PROCESS_END',
-        'SATIKSME_CHAT_ANALYZER_POLL_INTERVAL',
-        'SATIKSME_CHAT_ANALYZER_PROCESS_INTERVAL',
-        'SATIKSME_CHAT_ANALYZER_COLLECTION_PAGE_SIZE',
-        'SATIKSME_CHAT_ANALYZER_BATCH_LIMIT',
-        'SATIKSME_CHAT_ANALYZER_MAX_MESSAGE_AGE',
-        'SATIKSME_CHAT_ANALYZER_MIN_CONFIDENCE',
-    }
-    actual_unset_variables = set(re.findall(
-        r'SATIKSME_CHAT_ANALYZER_[A-Z0-9_]+',
-        unset_match.group('variables'),
-    ))
-    if actual_unset_variables != expected_unset_variables:
-        missing = sorted(expected_unset_variables - actual_unset_variables)
-        unexpected = sorted(actual_unset_variables - expected_unset_variables)
-        raise SystemExit(
-            f'public Satiksme analyzer unset block mismatch: missing={missing!r} unexpected={unexpected!r}'
-        )
-
-expected_app_mounts = {
-    'train_bot': {
-        '/srv/train-bot/state': ('/srv/arbuzas/train-bot/state', True),
-        '/srv/train-bot/data/schedules': ('/srv/arbuzas/train-bot/data/schedules', True),
-        '/srv/train-bot/data/public-bundles': ('/srv/arbuzas/train-bot/data/public-bundles', True),
-        '/srv/train-bot/.env': ('/etc/arbuzas/env/train-bot.env', False),
-        '/etc/arbuzas/secrets/train-bot-spacetime.key': ('/etc/arbuzas/secrets/train-bot-spacetime.key', False),
-        '/etc/arbuzas/secrets/train-bot-web-session-secret': ('/etc/arbuzas/secrets/train-bot-web-session-secret', False),
-    },
-    'satiksme_bot': {
-        '/srv/satiksme-bot/state': ('/srv/arbuzas/satiksme-bot/state', True),
-        '/srv/satiksme-bot/data/catalog/source': ('/srv/arbuzas/satiksme-bot/data/catalog/source', True),
-        '/srv/satiksme-bot/data/catalog/generated': ('/srv/arbuzas/satiksme-bot/data/catalog/generated', True),
-        '/srv/satiksme-bot/data/public-bundles': ('/srv/arbuzas/satiksme-bot/data/public-bundles', True),
-        '/srv/satiksme-bot/.env': ('/etc/arbuzas/env/satiksme-bot.env', False),
-        '/etc/arbuzas/secrets/satiksme-bot-spacetime.key': ('/etc/arbuzas/secrets/satiksme-bot-spacetime.key', False),
-        '/etc/arbuzas/secrets/satiksme-bot-web-session-secret': ('/etc/arbuzas/secrets/satiksme-bot-web-session-secret', False),
-        '/etc/arbuzas/secrets/satiksme-telegram-client.secret': ('/etc/arbuzas/secrets/satiksme-telegram-client.secret', False),
-    },
-}[service_name]
-actual_app_mounts = {
-    item.get('Destination'): (item.get('Source'), item.get('RW'))
-    for item in app.get('Mounts', [])
-}
-if actual_app_mounts != expected_app_mounts:
-    raise SystemExit(f'unexpected {service_name} mounts: {actual_app_mounts!r}')
-
-tunnel_mounts = {
-    item.get('Destination'): (item.get('Source'), item.get('RW'))
-    for item in tunnel.get('Mounts', [])
-}
-if set(tunnel_mounts) != {
-    '/etc/cloudflared/config.yml',
-    '/run/arbuzas/cloudflared/credentials.json',
-} or any(writable for _source, writable in tunnel_mounts.values()):
-    raise SystemExit(f'unexpected {tunnel_name} mounts: {tunnel_mounts!r}')
-prefix = service_name.removesuffix('_bot').replace('_', '-')
-credentials_source = tunnel_mounts['/run/arbuzas/cloudflared/credentials.json'][0]
-if credentials_source != f'/etc/arbuzas/cloudflared/{prefix}-bot.json':
-    raise SystemExit(f'unexpected {tunnel_name} credential source: {credentials_source!r}')
-config_source = tunnel_mounts['/etc/cloudflared/config.yml'][0]
-if not str(config_source).endswith(f'/generated/cloudflared/{prefix}-bot.yml'):
-    raise SystemExit(f'unexpected {tunnel_name} configuration source: {config_source!r}')
-
-for container in (app, tunnel):
-    networks = container.get('NetworkSettings', {}).get('Networks', {})
-    if set(networks) != {expected_network}:
-        raise SystemExit(f'unexpected Docker networks: {sorted(networks)!r}')
-    published = {
-        port: bindings
-        for port, bindings in (container.get('NetworkSettings', {}).get('Ports', {}) or {}).items()
-        if bindings
-    }
-    if published:
-        raise SystemExit(f'container unexpectedly publishes host ports: {published!r}')
-
-expected_tunnel_image = 'cloudflare/cloudflared@sha256:12ff5c6992a9863db4da270746af7c244bcaee49353039af8104268a18d6c4f0'
-if tunnel.get('Config', {}).get('Image') != expected_tunnel_image:
-    raise SystemExit(f'tunnel image is not pinned as expected: {tunnel.get("Config", {}).get("Image")!r}')
-PY" \
+      analyzer_id=''
+      if [[ '${service_name}' == 'satiksme_bot' ]] && compose config --services | grep -Fxq satiksme_analyzer; then
+        analyzer_id=\$(compose ps -q satiksme_analyzer)
+        test -n \"\${analyzer_id}\"
+      fi
+      docker inspect \"\$(compose ps -q '${service_name}')\" \"\$(compose ps -q '${tunnel_name}')\" \${analyzer_id:+\"\${analyzer_id}\"} > \"\${inspect_json}\"
+      '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' public-container \"\${inspect_json}\" '${service_name}' '${tunnel_name}' 'arbuzas_${network_name}'" \
     "${service_name}" "${tunnel_name}"
 }
 
@@ -7495,29 +4431,7 @@ validate_remote_release_identity() {
     EXPECTED_RELEASE_SOURCE_COMMIT="\${ARBUZAS_RELEASE_SOURCE_COMMIT}" \
     EXPECTED_RELEASE_SOURCE_DIRTY="\${ARBUZAS_RELEASE_SOURCE_DIRTY}" \
     EXPECTED_RELEASE_SOURCE_SHA256="\${ARBUZAS_RELEASE_SOURCE_SHA256}" \
-      python3 - "\${tmp}" <<'PY'
-import json
-import os
-import sys
-
-with open(sys.argv[1], encoding='utf-8') as handle:
-    payload = json.load(handle)
-
-version = payload.get('version')
-if not isinstance(version, dict):
-    raise SystemExit('internal health is missing version object')
-
-expected = {
-    'releaseId': os.environ['EXPECTED_RELEASE_ID'],
-    'commit': os.environ['EXPECTED_RELEASE_SOURCE_COMMIT'],
-    'dirty': os.environ['EXPECTED_RELEASE_SOURCE_DIRTY'],
-    'sourceSha256': os.environ['EXPECTED_RELEASE_SOURCE_SHA256'],
-}
-for key, want in expected.items():
-    got = str(version.get(key, ''))
-    if got != want:
-        raise SystemExit('version.%s=%r, expected %r' % (key, got, want))
-PY
+      '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' release-identity "\${tmp}"
 REMOTE
   validate_remote_probe "${remote_release_dir}" "${service_name} release identity proof" "${script}" "${service_name}"
 }
@@ -7526,6 +4440,9 @@ validate_remote_satiksme_workload_health() {
   local remote_release_dir="$1"
 
   validate_remote_running_services "${remote_release_dir}" "expected services running" satiksme_bot satiksme_tunnel
+  validate_remote_probe "${remote_release_dir}" "private Satiksme analyzer session health" \
+    "if compose config --services | grep -Fxq satiksme_analyzer; then wait_until_ok compose exec -T satiksme_analyzer curl -fsS http://127.0.0.1:9319/health >/dev/null; fi" \
+    satiksme_analyzer
   validate_remote_public_app_container_boundary "${remote_release_dir}" satiksme_bot satiksme_tunnel satiksme_ingress
   validate_remote_probe "${remote_release_dir}" "satiksme local health" \
     "wait_until_ok compose exec -T satiksme_bot sh -lc 'curl -fsS http://127.0.0.1:${ARBUZAS_SATIKSME_BOT_PORT}/api/v1/health >/dev/null 2>/dev/null'" \
@@ -7644,7 +4561,7 @@ validate_remote_qbittorrent_workload_health() {
       test \"\${ARBUZAS_QBITTORRENT_PUID}\" = \"\$(id -u)\"
       test \"\${ARBUZAS_QBITTORRENT_PGID}\" = \"\$(id -g)\"
       sudo -n bash '${remote_release_dir}/infra/arbuzas/qbittorrent/install-storage.sh' check
-      sudo -n python3 '${remote_release_dir}/infra/arbuzas/qbittorrent/reconcile-config.py' \
+      sudo -n '${QBITTORRENT_REMOTE_CONFIG_TOOL}' \
         --path '${QBITTORRENT_REMOTE_CONFIG_FILE}' \
         --uid \"\${ARBUZAS_QBITTORRENT_PUID}\" \
         --gid \"\${ARBUZAS_QBITTORRENT_PGID}\" \
@@ -7658,54 +4575,14 @@ validate_remote_qbittorrent_workload_health() {
       housekeeper_container_id=\$(compose ps -q qbittorrent_housekeeper)
       docker inspect \"\${container_id}\" > \"\${inspect_json}\"
       docker inspect \"\${housekeeper_container_id}\" > \"\${housekeeper_inspect_json}\"
-      python3 - \"\${inspect_json}\" \"\${housekeeper_inspect_json}\" <<'PY'
-import json
-import sys
-
-container = json.load(open(sys.argv[1], encoding='utf-8'))[0]
-housekeeper = json.load(open(sys.argv[2], encoding='utf-8'))[0]
-ports = container.get('NetworkSettings', {}).get('Ports', {})
-host_config = container.get('HostConfig', {})
-housekeeper_host_config = housekeeper.get('HostConfig', {})
-
-if host_config.get('Memory') != 805306368:
-    raise SystemExit(f'unexpected qBittorrent memory limit: {host_config.get("Memory")!r}')
-if not 0 < host_config.get('Memory', 0) < 1073741824:
-    raise SystemExit(f'qBittorrent memory limit is not below 1 GiB: {host_config.get("Memory")!r}')
-if host_config.get('MemoryReservation') != 402653184:
-    raise SystemExit(f'unexpected qBittorrent memory reservation: {host_config.get("MemoryReservation")!r}')
-if host_config.get('MemorySwap') != 805306368:
-    raise SystemExit(f'unexpected qBittorrent memory+swap limit: {host_config.get("MemorySwap")!r}')
-if container.get('State', {}).get('OOMKilled') is not False:
-    raise SystemExit('qBittorrent has recorded an out-of-memory kill')
-if housekeeper_host_config.get('Memory') != 134217728:
-    raise SystemExit(f'unexpected qBittorrent housekeeper memory limit: {housekeeper_host_config.get("Memory")!r}')
-if housekeeper_host_config.get('MemorySwap') != 134217728:
-    raise SystemExit(f'unexpected qBittorrent housekeeper memory+swap limit: {housekeeper_host_config.get("MemorySwap")!r}')
-if housekeeper.get('State', {}).get('OOMKilled') is not False:
-    raise SystemExit('qBittorrent housekeeper has recorded an out-of-memory kill')
-
-web = ports.get('${ARBUZAS_QBITTORRENT_INTERNAL_WEBUI_PORT}/tcp') or []
-if web != [{'HostIp': '127.0.0.1', 'HostPort': '${ARBUZAS_QBITTORRENT_WEBUI_PORT}'}]:
-    raise SystemExit(f'unexpected qBittorrent WebUI publishing: {web!r}')
-
-for protocol in ('tcp', 'udp'):
-    bindings = ports.get('${ARBUZAS_QBITTORRENT_PEER_PORT}/' + protocol) or []
-    if not bindings:
-        raise SystemExit(f'missing public peer {protocol} binding')
-    for binding in bindings:
-        if binding.get('HostPort') != '${ARBUZAS_QBITTORRENT_PEER_PORT}':
-            raise SystemExit(f'wrong public peer {protocol} port: {bindings!r}')
-        if binding.get('HostIp') in ('127.0.0.1', '::1'):
-            raise SystemExit(f'peer {protocol} is loopback-only: {bindings!r}')
-PY
+      '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' qbittorrent-inspect \"\${inspect_json}\" \"\${housekeeper_inspect_json}\" '${ARBUZAS_QBITTORRENT_INTERNAL_WEBUI_PORT}' '${ARBUZAS_QBITTORRENT_WEBUI_PORT}' '${ARBUZAS_QBITTORRENT_PEER_PORT}'
       docker exec \"\${container_id}\" /usr/local/bin/qbittorrent-memory-health
       docker exec \"\${housekeeper_container_id}\" grep -Fx '134217728' /sys/fs/cgroup/memory.max >/dev/null
       docker exec \"\${housekeeper_container_id}\" grep -Fx '0' /sys/fs/cgroup/memory.swap.max >/dev/null
       docker exec \"\${housekeeper_container_id}\" grep -Fx 'oom 0' /sys/fs/cgroup/memory.events >/dev/null
       docker exec \"\${housekeeper_container_id}\" grep -Fx 'oom_kill 0' /sys/fs/cgroup/memory.events >/dev/null
       network_json=\$(docker network inspect arbuzas_qbittorrent_private)
-      printf '%s' \"\${network_json}\" | python3 -c 'import json,sys; payload=json.load(sys.stdin)[0]; configs=payload.get(\"IPAM\", {}).get(\"Config\", []); assert configs == [{\"Subnet\": \"172.29.246.0/28\", \"Gateway\": \"172.29.246.1\"}], configs; names={item.get(\"Name\") for item in payload.get(\"Containers\", {}).values()}; assert any(name.endswith(\"-qbittorrent-1\") for name in names), names; assert any(name.endswith(\"-qbittorrent_housekeeper-1\") for name in names), names'
+      printf '%s' \"\${network_json}\" | '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' qbittorrent-network -
       wait_until_ok curl -fsS \
         -H 'Host: ${ARBUZAS_QBITTORRENT_TAILSCALE_HOSTNAME}:${ARBUZAS_QBITTORRENT_INTERNAL_WEBUI_PORT}' \
         'http://127.0.0.1:${ARBUZAS_QBITTORRENT_WEBUI_PORT}/api/v2/app/version' \
@@ -7725,126 +4602,13 @@ PY
       grep -Fi 'VueTorrent' \"\${tmpdir}/index.html\" >/dev/null
       compose exec -T qbittorrent_housekeeper wget -q -T 3 -O - http://127.0.0.1:9091/status > \"\${tmpdir}/housekeeper-status.json\"
       compose exec -T qbittorrent_housekeeper env > \"\${tmpdir}/housekeeper.env\"
-      python3 - \"\${tmpdir}/preferences.json\" \"\${tmpdir}/housekeeper-status.json\" \"\${tmpdir}/housekeeper.env\" \"\${tmpdir}/build-info.json\" <<'PY'
-import json
-import sys
-
-preferences = json.load(open(sys.argv[1], encoding='utf-8'))
-status = json.load(open(sys.argv[2], encoding='utf-8'))
-environment = {}
-for line in open(sys.argv[3], encoding='utf-8'):
-    key, separator, value = line.rstrip('\n').partition('=')
-    if separator:
-        environment[key] = value
-
-build_info = json.load(open(sys.argv[4], encoding='utf-8'))
-if not str(build_info.get('libtorrent', '')).startswith('2.'):
-    raise SystemExit(f'unexpected qBittorrent libtorrent build: {build_info!r}')
-
-expected_preferences = {
-    'async_io_threads': 2,
-    'checking_memory_use': 8,
-    'connection_speed': 10,
-    'disk_io_type': 3,
-    'disk_io_read_mode': 0,
-    'disk_io_write_mode': 0,
-    'disk_queue_size': 1048576,
-    'file_pool_size': 32,
-    'hashing_threads': 1,
-    'max_active_checking_torrents': 1,
-    'max_concurrent_http_announces': 10,
-    'max_connec': 80,
-    'max_connec_per_torrent': 20,
-    'max_uploads': 12,
-    'max_uploads_per_torrent': 4,
-    'queueing_enabled': False,
-    'request_queue_size': 50,
-    'save_resume_data_interval': 1,
-    'send_buffer_low_watermark': 16,
-    'send_buffer_watermark': 128,
-    'send_buffer_watermark_factor': 25,
-    'socket_receive_buffer_size': 65536,
-    'socket_send_buffer_size': 65536,
-    'torrent_stop_condition': 'MetadataReceived',
-    'bypass_local_auth': True,
-    'bypass_auth_subnet_whitelist_enabled': True,
-    'web_ui_reverse_proxy_enabled': True,
-    'web_ui_reverse_proxies_list': '172.29.246.1',
-    'web_ui_domain_list': '${ARBUZAS_QBITTORRENT_TAILSCALE_HOSTNAME};localhost;127.0.0.1;qbittorrent',
-    'alternative_webui_enabled': True,
-    'alternative_webui_path': '/vuetorrent',
-    'web_ui_port': ${ARBUZAS_QBITTORRENT_INTERNAL_WEBUI_PORT},
-    'web_ui_clickjacking_protection_enabled': True,
-    'web_ui_csrf_protection_enabled': True,
-    'web_ui_secure_cookie_enabled': True,
-    'web_ui_host_header_validation_enabled': True,
-    'web_ui_upnp': False,
-    'use_https': False,
-    'listen_port': ${ARBUZAS_QBITTORRENT_PEER_PORT},
-    'temp_path_enabled': True,
-    'max_ratio_enabled': False,
-    'max_ratio_act': 0,
-    'max_seeding_time_enabled': False,
-    'max_inactive_seeding_time_enabled': False,
-}
-for key, expected in expected_preferences.items():
-    actual = preferences.get(key)
-    if actual != expected:
-        raise SystemExit(f'qBittorrent preference {key}={actual!r}, expected {expected!r}')
-for key, expected in {'save_path': '/downloads', 'temp_path': '/downloads/.incomplete'}.items():
-    actual = str(preferences.get(key, '')).rstrip('/')
-    if actual != expected:
-        raise SystemExit(f'qBittorrent preference {key}={actual!r}, expected {expected!r}')
-
-expected_subnets = {
-    '127.0.0.1/32',
-    '::1/128',
-    '172.29.246.0/28',
-    '100.64.0.0/10',
-    'fd7a:115c:a1e0::/48',
-}
-actual_subnets = {value.strip() for value in preferences.get('bypass_auth_subnet_whitelist', '').replace(',', '\n').splitlines() if value.strip()}
-if actual_subnets != expected_subnets:
-    raise SystemExit(f'qBittorrent auth bypass subnets={actual_subnets!r}, expected {expected_subnets!r}')
-
-if status.get('healthy') is not True or status.get('soft_cap_bytes') != 25769803776:
-    raise SystemExit(f'unexpected housekeeper status: {status!r}')
-expected_environment = {
-    'QBITTORRENT_URL': 'http://qbittorrent:${ARBUZAS_QBITTORRENT_INTERNAL_WEBUI_PORT}',
-    'DOWNLOAD_PATH': '/downloads',
-    'SOFT_CAP_BYTES': '25769803776',
-    'MIN_COMPLETED_AGE': '168h',
-    'MIN_RATIO': '1.0',
-}
-for key, expected in expected_environment.items():
-    if environment.get(key) != expected:
-        actual = environment.get(key)
-        raise SystemExit(f'housekeeper {key}={actual!r}, expected {expected!r}')
-if 'QBITTORRENT_USERNAME' in environment or 'QBITTORRENT_PASSWORD_FILE' in environment:
-    raise SystemExit('housekeeper unexpectedly has qBittorrent login credentials')
-PY" \
+      '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' qbittorrent-policy \"\${tmpdir}/preferences.json\" \"\${tmpdir}/housekeeper-status.json\" \"\${tmpdir}/housekeeper.env\" \"\${tmpdir}/build-info.json\" '${ARBUZAS_QBITTORRENT_TAILSCALE_HOSTNAME}' '${ARBUZAS_QBITTORRENT_INTERNAL_WEBUI_PORT}' '${ARBUZAS_QBITTORRENT_PEER_PORT}'" \
     qbittorrent qbittorrent_housekeeper
   validate_remote_host_probe "${remote_release_dir}" "qBittorrent Tailscale route preserves HTTPS :10000" \
     "tmp=\$(mktemp)
       trap 'rm -f \"\${tmp}\"' EXIT
       tailscale serve status --json > \"\${tmp}\"
-      python3 - \"\${tmp}\" <<'PY'
-import json
-import sys
-
-payload = json.load(open(sys.argv[1], encoding='utf-8'))
-tcp = payload.get('TCP', {})
-web = payload.get('Web', {})
-if tcp.get('10000') is None and not any(key.rsplit(':', 1)[-1] == '10000' for key in web):
-    raise SystemExit('existing Tailscale Serve HTTPS :10000 is missing')
-port = '${ARBUZAS_QBITTORRENT_TAILSCALE_HTTPS_PORT}'
-if tcp.get(port, {}).get('HTTPS') is not True:
-    raise SystemExit(f'qBittorrent Tailscale Serve :{port} is not HTTPS')
-handler = web.get('${ARBUZAS_QBITTORRENT_TAILSCALE_HOSTNAME}:' + port, {}).get('Handlers', {}).get('/', {})
-expected = 'http://127.0.0.1:${ARBUZAS_QBITTORRENT_WEBUI_PORT}'
-if handler.get('Proxy') != expected:
-    raise SystemExit(f'qBittorrent Tailscale handler is {handler!r}, expected proxy {expected!r}')
-PY" \
+      '${TAILSCALE_ROUTE_REMOTE_TOOL}' validate qbittorrent '${ARBUZAS_QBITTORRENT_TAILSCALE_HTTPS_PORT}' '${ARBUZAS_QBITTORRENT_TAILSCALE_HOSTNAME}' 'http://127.0.0.1:${ARBUZAS_QBITTORRENT_WEBUI_PORT}' \"\${tmp}\" '${ARBUZAS_QBITTORRENT_TAILSCALE_HTTPS_PORT}'" \
     qbittorrent qbittorrent_housekeeper
 }
 
@@ -7887,14 +4651,7 @@ validate_remote_jellyfin_workload_health() {
       sudo -n test -f '${JELLYFIN_REMOTE_ADMIN_PASSWORD_FILE}'
       sudo -n test ! -L '${JELLYFIN_REMOTE_ADMIN_PASSWORD_FILE}'
       test \"\$(sudo -n stat -c '%u:%g:%a' '${JELLYFIN_REMOTE_ADMIN_PASSWORD_FILE}')\" = '0:0:600'
-      sudo -n python3 - '${JELLYFIN_REMOTE_ADMIN_PASSWORD_FILE}' <<'PY'
-from pathlib import Path
-import sys
-
-value = Path(sys.argv[1]).read_text(encoding='utf-8').strip()
-if len(value) < 32 or any(char.isspace() for char in value):
-    raise SystemExit('Jellyfin admin password file is empty, short, or malformed')
-PY" \
+      sudo -n '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' jellyfin-password '${JELLYFIN_REMOTE_ADMIN_PASSWORD_FILE}'" \
     jellyfin
 
   validate_remote_probe "${remote_release_dir}" "Jellyfin limits and loopback-only read-only media mount" \
@@ -7905,85 +4662,20 @@ PY" \
       set -a
       . '${remote_release_dir}/release.env'
       set +a
-      python3 - \"\${inspect_json}\" \"\${ARBUZAS_JELLYFIN_PUID}:\${ARBUZAS_JELLYFIN_PGID}\" <<'PY'
-import json
-import sys
-
-container = json.load(open(sys.argv[1], encoding='utf-8'))[0]
-expected_user = sys.argv[2]
-host_config = container.get('HostConfig', {})
-config = container.get('Config', {})
-state = container.get('State', {})
-ports = container.get('NetworkSettings', {}).get('Ports', {})
-
-if host_config.get('Memory') != 536870912:
-    raise SystemExit(f'unexpected Jellyfin memory limit: {host_config.get("Memory")!r}')
-if host_config.get('MemoryReservation') != 134217728:
-    raise SystemExit(f'unexpected Jellyfin memory reservation: {host_config.get("MemoryReservation")!r}')
-if host_config.get('MemorySwap') != 536870912:
-    raise SystemExit(f'unexpected Jellyfin memory plus swap limit: {host_config.get("MemorySwap")!r}')
-if host_config.get('NanoCpus') != 750000000:
-    raise SystemExit(f'unexpected Jellyfin CPU limit: {host_config.get("NanoCpus")!r}')
-if host_config.get('PidsLimit') != 256:
-    raise SystemExit(f'unexpected Jellyfin process limit: {host_config.get("PidsLimit")!r}')
-if host_config.get('ReadonlyRootfs') is not True:
-    raise SystemExit('Jellyfin root filesystem is not read-only')
-if host_config.get('Privileged') is not False:
-    raise SystemExit('Jellyfin is unexpectedly privileged')
-if host_config.get('CapDrop') != ['ALL']:
-    raise SystemExit(f'unexpected Jellyfin capability policy: {host_config.get("CapDrop")!r}')
-if 'no-new-privileges:true' not in (host_config.get('SecurityOpt') or []):
-    raise SystemExit(f'Jellyfin no-new-privileges is missing: {host_config.get("SecurityOpt")!r}')
-if host_config.get('Tmpfs') not in ({}, None):
-    raise SystemExit(f'Jellyfin unexpectedly uses RAM-backed tmpfs: {host_config.get("Tmpfs")!r}')
-if state.get('OOMKilled') is not False:
-    raise SystemExit('Jellyfin has recorded an out-of-memory kill')
-actual_user = config.get('User')
-if actual_user != expected_user:
-    raise SystemExit(f'Jellyfin runs as {actual_user!r}, expected {expected_user!r}')
-
-web = ports.get('${ARBUZAS_JELLYFIN_INTERNAL_PORT}/tcp') or []
-if web != [{'HostIp': '127.0.0.1', 'HostPort': '${ARBUZAS_JELLYFIN_HOST_PORT}'}]:
-    raise SystemExit(f'unexpected Jellyfin Web publishing: {web!r}')
-for exposed_port, bindings in ports.items():
-    if exposed_port != '${ARBUZAS_JELLYFIN_INTERNAL_PORT}/tcp' and bindings:
-        raise SystemExit(f'unexpected published Jellyfin port {exposed_port}: {bindings!r}')
-
-expected_mounts = {
-    '/config': ('/srv/arbuzas/jellyfin/config', True),
-    '/cache': ('/srv/arbuzas/jellyfin/cache', True),
-    '/tmp': ('/srv/arbuzas/jellyfin/tmp', True),
-    '/transcodes': ('/srv/arbuzas/jellyfin/transcodes', True),
-    '/media': ('/srv/arbuzas/qbittorrent/storage/payload', False),
-}
-
-actual_mounts = {
-    item.get('Destination'): (item.get('Source'), item.get('RW'))
-    for item in container.get('Mounts', [])
-}
-
-if actual_mounts != expected_mounts:
-    raise SystemExit(f'unexpected Jellyfin mounts: {actual_mounts!r}')
-if any('/etc/arbuzas/secrets' in str(source) for source, _writable in actual_mounts.values()):
-    raise SystemExit('Jellyfin admin secret is unexpectedly mounted into the container')
-
-networks = container.get('NetworkSettings', {}).get('Networks', {})
-if set(networks) != {'arbuzas_jellyfin_private'}:
-    raise SystemExit(f'unexpected Jellyfin Docker networks: {sorted(networks)!r}')
-PY
+      '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' jellyfin-inspect \"\${inspect_json}\" \"\${ARBUZAS_JELLYFIN_PUID}:\${ARBUZAS_JELLYFIN_PGID}\" '${ARBUZAS_JELLYFIN_INTERNAL_PORT}' '${ARBUZAS_JELLYFIN_HOST_PORT}'
       grep -Fx '536870912' /sys/fs/cgroup/system.slice/docker-\${container_id}.scope/memory.max >/dev/null 2>&1 || \
         docker exec \"\${container_id}\" grep -Fx '536870912' /sys/fs/cgroup/memory.max >/dev/null
       docker exec \"\${container_id}\" grep -Fx '0' /sys/fs/cgroup/memory.swap.max >/dev/null
       docker exec \"\${container_id}\" grep -Fx 'oom 0' /sys/fs/cgroup/memory.events >/dev/null
       docker exec \"\${container_id}\" grep -Fx 'oom_kill 0' /sys/fs/cgroup/memory.events >/dev/null
       network_json=\$(docker network inspect arbuzas_jellyfin_private)
-      printf '%s' \"\${network_json}\" | python3 -c 'import json,sys; payload=json.load(sys.stdin)[0]; configs=payload.get(\"IPAM\", {}).get(\"Config\", []); assert configs == [{\"Subnet\": \"172.29.247.0/28\", \"Gateway\": \"172.29.247.1\"}], configs; containers=payload.get(\"Containers\", {}); members=[item for item in containers.values() if item.get(\"Name\", \"\").endswith(\"-jellyfin-1\")]; assert len(members) == 1, members; assert members[0].get(\"IPv4Address\") == \"172.29.247.2/28\", members; assert payload.get(\"Options\", {}).get(\"com.docker.network.bridge.enable_icc\") == \"false\", payload.get(\"Options\")'
+      printf '%s' \"\${network_json}\" | '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' jellyfin-network -
       curl -fsS --connect-timeout 2 --max-time 5 \
         'http://127.0.0.1:${ARBUZAS_JELLYFIN_HOST_PORT}/health' | grep -Fx Healthy >/dev/null" \
     jellyfin
 
   validate_remote_host_probe "${remote_release_dir}" "Jellyfin passwordless profile, library, and direct-play policy" \
-    "sudo -n python3 '${remote_release_dir}/infra/arbuzas/jellyfin/bootstrap.py' check \
+    "sudo -n '${JELLYFIN_BOOTSTRAP_REMOTE_TOOL}' check \
       --url 'http://127.0.0.1:${ARBUZAS_JELLYFIN_HOST_PORT}' \
       --admin-password-file '${JELLYFIN_REMOTE_ADMIN_PASSWORD_FILE}'" \
     jellyfin
@@ -8003,27 +4695,7 @@ PY
     "tmp=\$(mktemp)
       trap 'rm -f \"\${tmp}\"' EXIT
       tailscale serve status --json > \"\${tmp}\"
-      python3 - \"\${tmp}\" <<'PY'
-import json
-import sys
-
-payload = json.load(open(sys.argv[1], encoding='utf-8'))
-tcp = payload.get('TCP', {})
-web = payload.get('Web', {})
-for existing_port in ('10000', '${ARBUZAS_QBITTORRENT_TAILSCALE_HTTPS_PORT}'):
-    if tcp.get(existing_port) is None and not any(key.rsplit(':', 1)[-1] == existing_port for key in web):
-        raise SystemExit(f'existing Tailscale Serve :{existing_port} is missing')
-port = '${ARBUZAS_JELLYFIN_TAILSCALE_HTTPS_PORT}'
-if port in ('443', '10000', '${ARBUZAS_QBITTORRENT_TAILSCALE_HTTPS_PORT}'):
-    raise SystemExit(f'Jellyfin uses a forbidden or occupied Tailscale port: {port}')
-if tcp.get(port) != {'HTTPS': True}:
-    raise SystemExit(f'Jellyfin Tailscale Serve :{port} is not exact HTTPS: {tcp.get(port)!r}')
-target_web = {key: value for key, value in web.items() if key.rsplit(':', 1)[-1] == port}
-handler = target_web.get('${ARBUZAS_JELLYFIN_TAILSCALE_HOSTNAME}:' + port, {}).get('Handlers', {}).get('/', {})
-expected = 'http://127.0.0.1:${ARBUZAS_JELLYFIN_HOST_PORT}'
-if len(target_web) != 1 or handler.get('Proxy') != expected:
-    raise SystemExit(f'Jellyfin Tailscale route is {target_web!r}, expected only {expected!r}')
-PY" \
+      '${TAILSCALE_ROUTE_REMOTE_TOOL}' validate jellyfin '${ARBUZAS_JELLYFIN_TAILSCALE_HTTPS_PORT}' '${ARBUZAS_JELLYFIN_TAILSCALE_HOSTNAME}' 'http://127.0.0.1:${ARBUZAS_JELLYFIN_HOST_PORT}' \"\${tmp}\" '${ARBUZAS_QBITTORRENT_TAILSCALE_HTTPS_PORT}'" \
     jellyfin
 }
 
@@ -8047,69 +4719,7 @@ validate_remote_meshcentral_workload_health() {
       (( reachable == 1 ))" \
     meshcentral
   validate_remote_root_probe "${remote_release_dir}" "MeshCentral private state and policy" \
-    "python3 - <<'PY'
-import json
-import os
-import stat
-from pathlib import Path
-
-private_files = [
-    Path('/etc/arbuzas/env/meshcentral.env'),
-    Path('/etc/arbuzas/env/meshcentral-config.json'),
-    Path('/etc/arbuzas/secrets/meshcentral/cloudflare-api-token'),
-    Path('/etc/arbuzas/secrets/meshcentral/webserver-cert-private.key'),
-]
-for path in private_files:
-    info = path.lstat()
-    if not stat.S_ISREG(info.st_mode) or stat.S_IMODE(info.st_mode) != 0o600:
-        raise SystemExit(f'unsafe MeshCentral private file: {path}')
-    if info.st_uid != 0 or info.st_gid != 0:
-        raise SystemExit(f'unsafe MeshCentral private ownership: {path}')
-
-for root_name in [
-    '/srv/arbuzas/meshcentral/data',
-    '/srv/arbuzas/meshcentral/files',
-    '/srv/arbuzas/meshcentral/web',
-    '/srv/arbuzas/meshcentral/backups',
-]:
-    root = Path(root_name)
-    for path in [root, *root.rglob('*')]:
-        info = path.lstat()
-        if stat.S_ISLNK(info.st_mode):
-            raise SystemExit(f'unsafe MeshCentral state link: {path}')
-        if stat.S_ISDIR(info.st_mode):
-            expected = 0o700
-        elif stat.S_ISREG(info.st_mode):
-            expected = 0o600
-        else:
-            raise SystemExit(f'unsafe MeshCentral state object: {path}')
-        if stat.S_IMODE(info.st_mode) != expected or info.st_uid != 0 or info.st_gid != 0:
-            raise SystemExit(f'unsafe MeshCentral state metadata: {path}')
-
-config = json.loads(Path('/etc/arbuzas/env/meshcentral-config.json').read_text(encoding='utf-8'))
-settings = config.get('settings', {})
-domain = config.get('domains', {}).get('', {})
-passwords = domain.get('passwordRequirements', {})
-expected_settings = {
-    'tlsOffload': False,
-    'allowFraming': False,
-    'allowLoginToken': False,
-    'sessionTime': 60,
-    'maxInvalidLogin': {'time': 10, 'count': 5, 'coolofftime': 30},
-    'maxInvalid2fa': {'time': 10, 'count': 5, 'coolofftime': 30},
-}
-for key, expected in expected_settings.items():
-    if settings.get(key) != expected:
-        raise SystemExit(f'MeshCentral setting {key} is {settings.get(key)!r}, expected {expected!r}')
-if domain.get('newAccounts') is not False or domain.get('userSessionIdleTimeout') != 30:
-    raise SystemExit('MeshCentral account or idle-session policy is unsafe')
-if passwords.get('min') != 14 or passwords.get('banCommonPasswords') is True:
-    raise SystemExit('MeshCentral password policy is unsafe')
-if passwords.get('loginTokens') is not False or passwords.get('force2factor') is not False:
-    raise SystemExit('MeshCentral login-token or optional-MFA policy is unsafe')
-if passwords.get('otp2factor') is not True:
-    raise SystemExit('MeshCentral TOTP enrollment is disabled')
-PY" \
+    "'${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' meshcentral-state" \
     meshcentral
   validate_remote_probe "${remote_release_dir}" "MeshCentral container boundary" \
     "inspect_json=\$(mktemp)
@@ -8121,64 +4731,31 @@ PY" \
         exit 1
       fi
       docker inspect \"\${container_id}\" > \"\${inspect_json}\"
-      python3 - \"\${inspect_json}\" <<'PY'
-import json
-import sys
-
-container = json.load(open(sys.argv[1], encoding='utf-8'))[0]
-host = container.get('HostConfig', {})
-config = container.get('Config', {})
-if config.get('User') != '0:0':
-    raise SystemExit(f'MeshCentral runs as {config.get("User")!r}, expected explicit root')
-if config.get('Image') != 'ghcr.io/ylianst/meshcentral:1.2.5-slim@sha256:f2250e9911480e02f861b7456dcbfaa45baeccfac9fd083d7907129dbc4f56be':
-    raise SystemExit(f'MeshCentral image is not pinned as expected: {config.get("Image")!r}')
-if config.get('Entrypoint') != ['/bin/bash', '-lc', 'umask 077; exec /bin/bash /opt/meshcentral/entrypoint.sh']:
-    raise SystemExit(f'MeshCentral private-file umask entrypoint is missing: {config.get("Entrypoint")!r}')
-if host.get('ReadonlyRootfs') is not True or host.get('Privileged') is not False:
-    raise SystemExit('MeshCentral root filesystem or privilege policy is unsafe')
-if host.get('CapDrop') != ['ALL']:
-    raise SystemExit(f'MeshCentral capability policy is unsafe: {host.get("CapDrop")!r}')
-if 'no-new-privileges:true' not in (host.get('SecurityOpt') or []):
-    raise SystemExit(f'MeshCentral no-new-privileges is missing: {host.get("SecurityOpt")!r}')
-if host.get('PidsLimit') != 256:
-    raise SystemExit(f'MeshCentral process limit is unsafe: {host.get("PidsLimit")!r}')
-log = host.get('LogConfig') or {}
-if log.get('Type') != 'local' or log.get('Config') != {'max-file': '3', 'max-size': '10m'}:
-    raise SystemExit(f'MeshCentral logging is not bounded: {log!r}')
-tmpfs = host.get('Tmpfs') or {}
-if set(tmpfs) != {'/tmp'} or not {'rw', 'noexec', 'nosuid', 'nodev'}.issubset(set(tmpfs['/tmp'].split(','))):
-    raise SystemExit(f'MeshCentral tmpfs policy is unsafe: {tmpfs!r}')
-
-expected_mounts = {
-    '/opt/meshcentral/meshcentral-data': ('/srv/arbuzas/meshcentral/data', True),
-    '/opt/meshcentral/meshcentral-files': ('/srv/arbuzas/meshcentral/files', True),
-    '/opt/meshcentral/meshcentral-web': ('/srv/arbuzas/meshcentral/web', True),
-    '/opt/meshcentral/meshcentral-backups': ('/srv/arbuzas/meshcentral/backups', True),
-    '/opt/meshcentral/meshcentral-data/config.json': ('/etc/arbuzas/env/meshcentral-config.json', False),
-    '/opt/meshcentral/meshcentral-data/webserver-cert-public.crt': ('/etc/arbuzas/secrets/meshcentral/webserver-cert-public.crt', False),
-    '/opt/meshcentral/meshcentral-data/webserver-cert-private.key': ('/etc/arbuzas/secrets/meshcentral/webserver-cert-private.key', False),
-}
-actual_mounts = {
-    item.get('Destination'): (item.get('Source'), item.get('RW'))
-    for item in container.get('Mounts', [])
-}
-if actual_mounts != expected_mounts:
-    raise SystemExit(f'unexpected MeshCentral mounts: {actual_mounts!r}')
-networks = container.get('NetworkSettings', {}).get('Networks', {})
-if set(networks) != {'arbuzas_meshcentral_private'}:
-    raise SystemExit(f'unexpected MeshCentral networks: {sorted(networks)!r}')
-published = {
-    port: bindings
-    for port, bindings in (container.get('NetworkSettings', {}).get('Ports', {}) or {}).items()
-    if bindings
-}
-web = published.pop('28443/tcp', [])
-if not web or any(item.get('HostPort') != '${ARBUZAS_MESHCENTRAL_HOST_PORT}' for item in web):
-    raise SystemExit(f'unexpected MeshCentral HTTPS publishing: {web!r}')
-if published:
-    raise SystemExit(f'MeshCentral publishes unexpected host ports: {published!r}')
-PY" \
+      '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' meshcentral-inspect \"\${inspect_json}\" '${ARBUZAS_MESHCENTRAL_HOST_PORT}'" \
     meshcentral
+}
+
+validate_remote_tuvuma_workload_health() {
+  local remote_release_dir="$1"
+  validate_remote_running_services "${remote_release_dir}" "Tuvuma preview services running" tuvuma tuvuma_tunnel
+  validate_remote_probe "${remote_release_dir}" "Tuvuma health, private ingress, and current Quick Tunnel address" "
+    app_id=\$(compose ps -q tuvuma)
+    test -n \"\${app_id}\"
+    test \"\$(docker inspect --format '{{json .HostConfig.PortBindings}}' \"\${app_id}\")\" = '{}'
+    deadline=\$((SECONDS + 45))
+    until [[ \"\$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}missing{{end}}' \"\${app_id}\")\" == healthy ]]; do
+      (( SECONDS < deadline )) || exit 1
+      sleep 2
+    done
+    tunnel_url=\$(compose exec -T tuvuma sh -c 'printf %s \"\${PUBLIC_ORIGIN:-}\"')
+    if [[ -z \"\${tunnel_url}\" ]]; then
+      tunnel_url=\$(compose logs --no-color --tail=200 tuvuma_tunnel 2>&1 | grep -Eo 'https://[a-z0-9-]+\\.trycloudflare\\.com' | tail -n 1)
+    fi
+    [[ \"\${tunnel_url}\" =~ ^https://[a-z0-9-]+\\.trycloudflare\\.com$ ]]
+    test -n \"\${tunnel_url}\"
+    curl -fsS --retry 5 --retry-all-errors --retry-delay 2 --connect-timeout 3 --max-time 8 \"\${tunnel_url}/healthz\" >/dev/null
+    printf 'Tuvuma preview: %s\\n' \"\${tunnel_url}\"
+  " tuvuma tuvuma_tunnel
 }
 
 validate_remote_ticket_remote_workload_health() {
@@ -8275,7 +4852,7 @@ validate_remote_ticket_remote_workload_health() {
       printf %s \"\${jwks}\" | grep -F '\"keys\"' >/dev/null
     }; wait_until_ok runtime_oidc_ok" \
     ticket_remote
-  # The viewer stores only its language preference locally; retired auth-token keys remain forbidden.
+  # Local UI preferences are allowed; retired auth-token keys remain forbidden.
   validate_remote_probe "${remote_release_dir}" "ticket-remote stale viewer code absent" \
     "compose exec -T ticket_remote sh -lc 'set -e
       binary=/usr/local/bin/ticket-remote
@@ -8305,8 +4882,12 @@ validate_remote_ticket_remote_workload_health() {
       grep -aF \"version: '\\''legacy'\\''\" \"\${app_js}\" >/dev/null && exit 1
       grep -aF \"configuredFrameEnvelope\" \"\${app_js}\" >/dev/null && exit 1
       grep -aF \"|| '\\''legacy'\\''\" \"\${app_js}\" >/dev/null && exit 1
-      grep -aF \"/api/v1/control-code/request\" \"\${binary}\" >/dev/null
-      grep -aF \"/api/v1/control-code/close\" \"\${binary}\" >/dev/null
+      # Rust may lower these literal comparisons into machine instructions.
+      # Prove the retired HTTP contract instead of searching executable bytes.
+      for retired_route in request close; do
+        status=\$(curl -sS -o /dev/null -w \"%{http_code}\" -X POST \"http://127.0.0.1:9338/api/v1/control-code/\${retired_route}\")
+        test \"\${status}\" = 410
+      done
       grep -aF \"control_code_request\" \"\${binary}\" >/dev/null
       grep -aF \"generate_control_code\" \"\${binary}\" >/dev/null && exit 1
       grep -aF \"requestControlCode\" \"\${binary}\" >/dev/null
@@ -8415,8 +4996,8 @@ validate_remote_selected_smoke_health() {
       running=\$(compose ps --services --status running | tr '\n' ' ') || return 1
       for service_name in${selected_service_args}; do
         if ! printf '%s\\n' \"\${declared_services}\" | grep -Fxq \"\${service_name}\"; then
-          if [[ \"\${service_name}\" == ticket_hdr_transformer ]]; then
-            test -z \"\$(docker ps -aq --filter 'label=com.docker.compose.project=arbuzas' --filter 'label=com.docker.compose.service=ticket_hdr_transformer')\" || return 1
+          if [[ \"\${service_name}\" == ticket_hdr_transformer || \"\${service_name}\" == satiksme_analyzer ]]; then
+            test -z \"\$(docker ps -aq --filter 'label=com.docker.compose.project=arbuzas' --filter \"label=com.docker.compose.service=\${service_name}\")\" || return 1
             continue
           fi
           return 1
@@ -8459,7 +5040,7 @@ validate_remote_selected_smoke_health() {
         curl -fsS --connect-timeout 2 --max-time 4 \
           'http://127.0.0.1:${ARBUZAS_JELLYFIN_HOST_PORT}/health' \
           | grep -Fx Healthy >/dev/null || return 1
-        sudo -n python3 '${remote_release_dir}/infra/arbuzas/jellyfin/bootstrap.py' check \
+        sudo -n '${JELLYFIN_BOOTSTRAP_REMOTE_TOOL}' check \
           --url 'http://127.0.0.1:${ARBUZAS_JELLYFIN_HOST_PORT}' \
           --admin-password-file '${JELLYFIN_REMOTE_ADMIN_PASSWORD_FILE}' >/dev/null || return 1
       fi
@@ -8539,6 +5120,9 @@ validate_remote_selected_workload_health() {
   fi
   if (( VALIDATE_TINY_VLESS == 1 )); then
     validate_remote_tiny_vless_workload_health "${remote_release_dir}" "${VALIDATION_PROFILE}"
+  fi
+  if (( VALIDATE_TUVUMA == 1 )); then
+    validate_remote_tuvuma_workload_health "${remote_release_dir}"
   fi
 }
 
@@ -8663,8 +5247,17 @@ validate_remote_private_configuration_permissions() {
 
       if ! grep -Eq '^SATIKSME_CHAT_ANALYZER_ENABLED=false$' \
           '/etc/arbuzas/env/satiksme-bot.env'; then
-        echo 'SATIKSME_CHAT_ANALYZER_ENABLED must remain false until a separate restricted worker exists' >&2
+        echo 'SATIKSME_CHAT_ANALYZER_ENABLED must remain false in the public container' >&2
         exit 1
+      fi
+
+      if grep -Eq '^  satiksme_analyzer:' '${remote_release_dir}/infra/arbuzas/docker/compose.yml'; then
+        assert_private_file '/etc/arbuzas/env/satiksme-chat-analyzer.env' '0:0:600'
+        grep -Eq '^SATIKSME_CHAT_ANALYZER_ENABLED=true$' '/etc/arbuzas/env/satiksme-chat-analyzer.env'
+        if grep -Eq '^(BOT_TOKEN|SATIKSME_CHAT_ANALYZER_(PHONE|PASSWORD|API_ID|API_HASH|GOOGLE_API_KEY|MODEL_API_KEY))=.+' '/etc/arbuzas/env/satiksme-chat-analyzer.env'; then
+          echo 'private analyzer env contains inline credentials or a bot delivery credential' >&2
+          exit 1
+        fi
       fi
 
       old_analyzer_session='/srv/arbuzas/satiksme-bot/state/chat-analyzer.session'
@@ -8831,6 +5424,9 @@ validate_remote_release() {
 
   if [[ "${VALIDATION_PROFILE}" == "fast" ]]; then
     validate_remote_selected_smoke_health "${remote_release_dir}" 0
+    if (( VALIDATE_TUVUMA == 1 )); then
+      validate_remote_tuvuma_workload_health "${remote_release_dir}"
+    fi
     if (( VALIDATE_TINY_VLESS == 1 )); then
       validate_remote_tiny_vless_workload_health "${remote_release_dir}" fast
     fi
@@ -8862,6 +5458,9 @@ validate_deployed_release() {
 
   if [[ "${VALIDATION_PROFILE}" == "fast" ]]; then
     validate_remote_selected_smoke_health "${remote_release_dir}" 1 || return $?
+    if (( VALIDATE_TUVUMA == 1 )); then
+      validate_remote_tuvuma_workload_health "${remote_release_dir}" || return $?
+    fi
     if (( VALIDATE_TINY_VLESS == 1 )); then
       validate_remote_tiny_vless_workload_health "${remote_release_dir}" fast
     fi
@@ -8895,6 +5494,13 @@ rollback_remote_release() {
     echo "--release-id is required for rollback" >&2
     exit 2
   fi
+  if [[ -n "${DEPLOY_ROLLBACK_DIR}" && -f "${DEPLOY_ROLLBACK_DIR}/state.json" ]]; then
+    "${SCRIPT_DIR}/rust/target/release/arbuzas-compose-rollback" restore \
+      "${DEPLOY_ROLLBACK_DIR}/transport.sh" "${DEPLOY_ROLLBACK_DIR}/state.json" || return $?
+    DEPLOY_ROLLBACK_KEEP=0
+    ARBUZAS_RELEASE_ID="${requested_release_id}"
+    return 0
+  fi
   ARBUZAS_RELEASE_ID="${requested_release_id}"
   local remote_release_dir="${REMOTE_RELEASES_ROOT}/${ARBUZAS_RELEASE_ID}"
   local rollback_service_args=""
@@ -8908,6 +5514,7 @@ rollback_remote_release() {
   remote_root_shell "
     [[ -f '${remote_release_dir}/release.env' ]] || { echo 'missing release bundle: ${remote_release_dir}' >&2; exit 1; }
     [[ -f '${remote_release_dir}/infra/arbuzas/docker/compose.yml' ]] || { echo 'missing rollback Compose file: ${remote_release_dir}' >&2; exit 1; }
+    if [[ '${VALIDATE_TUVUMA}' == '1' ]]; then export COMPOSE_PROFILES=tuvuma-preview; fi
     target_compose_args=(docker compose --project-name arbuzas --env-file '${remote_release_dir}/release.env' -f '${remote_release_dir}/infra/arbuzas/docker/compose.yml')
     declared_services=\$("\${target_compose_args[@]}" config --services)
     rollback_services=()
@@ -8919,6 +5526,7 @@ rollback_remote_release() {
       else
         case \"\${rollback_service}\" in
           ticket_hdr_transformer) absent_rollback_services+=(\"\${rollback_service}\") ;;
+          tuvuma|satiksme_analyzer) absent_rollback_services+=(\"\${rollback_service}\") ;;
           *) echo \"rollback release is missing required selected service: \${rollback_service}\" >&2; exit 1 ;;
         esac
       fi
@@ -8936,8 +5544,10 @@ rollback_remote_release() {
       if printf '%s\\n' \"\${declared_services}\" | grep -Fxq \"\${rollback_service}\"; then
         rollback_tunnel_services+=(\"\${rollback_service}\")
       else
-        echo \"rollback release is missing required selected tunnel: \${rollback_service}\" >&2
-        exit 1
+        case \"\${rollback_service}\" in
+          tuvuma_tunnel) absent_rollback_services+=(\"\${rollback_service}\") ;;
+          *) echo \"rollback release is missing required selected tunnel: \${rollback_service}\" >&2; exit 1 ;;
+        esac
       fi
     done
     sudo -n ln -sfn '${remote_release_dir}' '${REMOTE_CURRENT_LINK}'
@@ -8990,7 +5600,7 @@ run_host_mirror() {
     args+=(--ssh-known-hosts-file "${ARBUZAS_SSH_KNOWN_HOSTS_FILE}")
   fi
   ARBUZAS_HOST_MIRROR_PRIVILEGED="${ARBUZAS_HOST_MIRROR_PRIVILEGED:-1}" \
-    python3 "${args[@]}" "$@"
+    "${args[@]}" "$@"
 }
 
 run_host_mirror_push() {
@@ -9004,13 +5614,13 @@ run_host_mirror_push() {
     args+=(--ssh-known-hosts-file "${ARBUZAS_SSH_KNOWN_HOSTS_FILE}")
   fi
   ARBUZAS_HOST_MIRROR_PRIVILEGED="${ARBUZAS_HOST_MIRROR_PRIVILEGED:-1}" \
-    python3 "${args[@]}"
+    "${args[@]}"
 }
 
 host_mirror_affected_services() {
   local changed_paths_file="$1"
   ARBUZAS_HOST_MIRROR_PRIVILEGED="${ARBUZAS_HOST_MIRROR_PRIVILEGED:-1}" \
-    python3 "${HOST_MIRROR_SCRIPT}" affected --profile "${HOST_MIRROR_PROFILE}" --changed-paths-file "${changed_paths_file}"
+    "${HOST_MIRROR_SCRIPT}" affected --profile "${HOST_MIRROR_PROFILE}" --changed-paths-file "${changed_paths_file}"
 }
 
 csv_join_services() {
@@ -9204,7 +5814,7 @@ deploy_config_from_mirror() {
 
 while (( $# > 0 )); do
   case "$1" in
-    deploy|validate|rollback|cleanup-docker|memory-report|install-memory-report|validate-memory-report|install-netdata|validate-netdata|install-thinkpad-fan|validate-thinkpad-fan|mirror-pull|mirror-audit|mirror-push|deploy-config)
+    deploy|validate|rollback|cleanup-docker|memory-report|install-memory-report|install-config-tools|validate-memory-report|install-netdata|validate-netdata|install-thinkpad-fan|validate-thinkpad-fan|mirror-pull|mirror-audit|mirror-push|deploy-config)
       if [[ -n "${action}" ]]; then
         echo "Only one action is allowed" >&2
         exit 2
@@ -9337,6 +5947,7 @@ if (( CLEANUP_DOCKER_APPLY == 1 )) && [[ "${action}" != "cleanup-docker" ]]; the
 fi
 
 resolve_requested_services
+require_tuvuma_budget_verification
 
 case "${action}" in
   deploy|validate|rollback)
@@ -9350,7 +5961,6 @@ esac
 start_deployment_timing_reporting
 
 require_cmd ssh
-require_cmd python3
 case "${action}" in
   memory-report)
     ;;
@@ -9359,10 +5969,9 @@ case "${action}" in
     ;;
 esac
 case "${action}" in
-  memory-report|install-memory-report|validate-memory-report|mirror-pull|mirror-audit|mirror-push|deploy-config)
+  memory-report|install-memory-report|install-config-tools|validate-memory-report|mirror-pull|mirror-audit|mirror-push|deploy-config)
     ;;
   *)
-    require_cmd go
     require_cmd curl
     ;;
 esac
@@ -9393,6 +6002,7 @@ case "${action}" in
     enforce_release_source_policy
     previous_release_id=""
     run_timed_phase resolve_current_release resolve_remote_current_release_id previous_release_id || true
+    run_timed_phase snapshot_running_services prepare_remote_release_rollback
     if (( TARGETED_MODE == 1 )); then
       log "Deploy: targeted services $(csv_join_services "${REQUESTED_SERVICES[@]}") profile=${VALIDATION_PROFILE}"
       if tiny_vless_deployment_selected; then
@@ -9409,15 +6019,15 @@ case "${action}" in
     else
       run_timed_phase prepare_host prepare_remote_host_layout
     fi
+    if [[ "${VALIDATION_PROFILE}" != fast ]] || fast_profile_requires_cloudflared_render || qbittorrent_deployment_selected || jellyfin_deployment_selected; then
+      run_timed_phase install_config_tools install_remote_config_tools || exit 1
+    fi
     run_timed_phase upload_release copy_deploy_release_payload
     run_timed_phase install_meshcentral_cert_runtime install_remote_meshcentral_certificate_runtime
     if ! run_timed_phase adopt_tiny_vless adopt_remote_tiny_vless; then
       exit 1
     fi
     if ! run_timed_phase render_tunnels render_deploy_cloudflared_configs; then
-      exit 1
-    fi
-    if ! run_timed_phase prepare_qbittorrent prepare_remote_qbittorrent_runtime; then
       exit 1
     fi
     if ! run_timed_phase prepare_jellyfin prepare_remote_jellyfin_runtime; then
@@ -9440,8 +6050,12 @@ case "${action}" in
       log "Private configuration preflight failed before Satiksme recreation; the current release and running services are unchanged"
       exit 1
     fi
+    if ! run_timed_phase prepare_qbittorrent prepare_remote_qbittorrent_runtime; then
+      exit 1
+    fi
     deploy_ready_for_validation=1
     tiny_vless_deploy_completed=0
+    [[ -z "${DEPLOY_ROLLBACK_DIR}" ]] || DEPLOY_ROLLBACK_KEEP=1
     if ! run_timed_phase activate_services activate_remote_release_services; then
       deploy_ready_for_validation=0
     fi
@@ -9472,6 +6086,7 @@ case "${action}" in
     fi
     if (( deploy_ready_for_validation == 1 )) && run_timed_phase validate_release validate_deployed_release; then
       if run_timed_phase commit_tiny_vless commit_remote_tiny_vless; then
+        DEPLOY_ROLLBACK_KEEP=0
         run_timed_phase post_deploy_maintenance run_post_deploy_maintenance
         exit 0
       fi
@@ -9503,7 +6118,7 @@ case "${action}" in
           run_timed_phase validate_rollback validate_release_before_jellyfin_recovery "${previous_release_id}" owned-only
         else
           run_timed_phase rollback_release rollback_remote_release
-          if [[ "${VALIDATION_PROFILE}" == "fast" ]]; then
+          if [[ -n "${DEPLOY_ROLLBACK_DIR}" || "${VALIDATION_PROFILE}" == "fast" ]]; then
             run_timed_phase validate_rollback validate_remote_selected_smoke_health "${REMOTE_RELEASES_ROOT}/${previous_release_id}" 1
           else
             run_timed_phase validate_rollback validate_remote_current_release_link "${REMOTE_RELEASES_ROOT}/${previous_release_id}"
@@ -9588,6 +6203,15 @@ case "${action}" in
       exit 2
     fi
     remote_run_memory_report
+    ;;
+  install-config-tools)
+    if [[ -n "${requested_release_id}" ]]; then
+      echo "--release-id is not supported for install-config-tools" >&2
+      exit 2
+    fi
+    require_cmd tar
+    require_cmd base64
+    install_remote_config_tools
     ;;
   install-memory-report)
     if [[ -n "${requested_release_id}" ]]; then

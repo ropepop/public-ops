@@ -1,6 +1,8 @@
 package telegramweb
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
 	"encoding/hex"
 	"net/http"
 	"net/url"
@@ -71,6 +73,10 @@ func TestValidateInitDataAcceptsOptionalThirdPartySignature(t *testing.T) {
 	if auth.User.LanguageCode != "lv" {
 		t.Fatalf("auth.User.LanguageCode = %q, want lv", auth.User.LanguageCode)
 	}
+	values.Set("hash", strings.Repeat("0", 64))
+	if _, err := ValidateInitData(values.Encode(), botToken, 5*time.Minute, now.Add(time.Minute)); err == nil || err.Error() != "invalid Telegram initData signature" {
+		t.Fatalf("ValidateInitData(forged hash with signature) error = %v, want invalid signature", err)
+	}
 }
 
 func initDataHashForTest(values url.Values, botToken string, skipSignature bool) string {
@@ -86,6 +92,12 @@ func initDataHashForTest(values url.Values, botToken string, skipSignature bool)
 	for _, key := range keys {
 		lines = append(lines, key+"="+values.Get(key))
 	}
-	secret := hmacSHA256([]byte("WebAppData"), []byte(botToken))
-	return hex.EncodeToString(hmacSHA256(secret, []byte(strings.Join(lines, "\n"))))
+	secret := testHMACSHA256([]byte("WebAppData"), []byte(botToken))
+	return hex.EncodeToString(testHMACSHA256(secret, []byte(strings.Join(lines, "\n"))))
+}
+
+func testHMACSHA256(key, data []byte) []byte {
+	mac := hmac.New(sha256.New, key)
+	_, _ = mac.Write(data)
+	return mac.Sum(nil)
 }

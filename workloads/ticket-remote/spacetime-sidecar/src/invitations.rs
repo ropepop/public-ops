@@ -1,5 +1,5 @@
-//! Scoped invitation reads and committed reducer results. Raw tokens never enter
-//! the sidecar; the database owns quotas, session fencing, and redemption.
+//! Scoped invitation reads and committed reducer results. Sharing codes are
+//! returned only by the administrator share route, never by trial projections.
 use super::*;
 
 #[derive(Deserialize)]
@@ -7,7 +7,7 @@ use super::*;
 struct CreateRequest {
     ticket_id: String,
     invitation_id: String,
-    token_hash: String,
+    code: String,
     label: String,
     actor_email: String,
     duration_minutes: u32,
@@ -19,6 +19,14 @@ struct RevokeRequest {
     ticket_id: String,
     invitation_id: String,
     actor_email: String,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ShareRequest {
+    ticket_id: String,
+    invitation_id: String,
+    actor_email: String,
+    code: String,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -112,7 +120,12 @@ fn find_hash(
         .ticketremote_service_invitation()
         .iter()
         .find(|row| {
-            row.ticket_id == ticket && constant_time_eq(row.token_hash.as_bytes(), hash.as_bytes())
+            row.ticket_id == ticket
+                && (constant_time_eq(row.token_hash.as_bytes(), hash.as_bytes())
+                    || row
+                        .share_token_hash
+                        .as_ref()
+                        .is_some_and(|saved| constant_time_eq(saved.as_bytes(), hash.as_bytes())))
         })
         .ok_or_else(|| HttpError::new(404, "invitation_unavailable"))
 }
@@ -212,10 +225,10 @@ pub(super) fn route(
             ensure_ticket_scope(app, &input.ticket_id)?;
             invoke_reducer("create-invitation", |sender| {
                 conn.reducers
-                    .ticketremote_create_invitation_then(
+                    .ticketremote_create_shareable_invitation_then(
                         input.ticket_id.clone(),
                         input.invitation_id.clone(),
-                        input.token_hash,
+                        input.code,
                         input.label,
                         input.actor_email,
                         input.duration_minutes,
@@ -231,6 +244,27 @@ pub(super) fn route(
                 &input.ticket_id,
                 &input.invitation_id,
             )?))
+        }
+        "/internal/v1/invitations/share" => {
+            let input: ShareRequest = decode_json_request(request)?;
+            ensure_ticket_scope(app, &input.ticket_id)?;
+            invoke_reducer("share-invitation", |sender| {
+                conn.reducers
+                    .ticketremote_share_invitation_then(
+                        input.ticket_id.clone(),
+                        input.invitation_id.clone(),
+                        input.actor_email,
+                        input.code,
+                        move |_, result| {
+                            let _ = sender.send(reducer_completion(result));
+                        },
+                    )
+                    .map_err(|err| err.to_string())
+            })?;
+            let row = find(&conn, &input.ticket_id, &input.invitation_id)?;
+            Ok(
+                json!({"inviteCode": row.share_code.ok_or_else(|| HttpError::new(503, "invitation_unavailable"))?}),
+            )
         }
         "/internal/v1/invitations/revoke" => {
             let input: RevokeRequest = decode_json_request(request)?;
@@ -396,6 +430,8 @@ mod tests {
             revoked_at: String::new(),
             redeemed_at: String::new(),
             redeemed_email: String::new(),
+            share_code: Some("01234567".into()),
+            share_token_hash: Some("b".repeat(64)),
         }
     }
 
@@ -419,6 +455,8 @@ mod tests {
         let value = row_json(invite);
         assert!(value.get("tokenHash").is_none());
         assert!(!value.to_string().contains(&"a".repeat(64)));
+        assert!(!value.to_string().contains("01234567"));
+        assert!(!value.to_string().contains(&"b".repeat(64)));
         assert_eq!(value["remainingStreamMs"], 900_000);
         assert_eq!(value["activationsReserved"], 1);
     }

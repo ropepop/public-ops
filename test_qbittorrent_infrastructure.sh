@@ -2,7 +2,9 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-RECONCILER="${REPO_ROOT}/infra/arbuzas/qbittorrent/reconcile-config.py"
+RECONCILER="${REPO_ROOT}/tools/arbuzas/rust/target/release/arbuzas-qbittorrent-config"
+cargo build --quiet --locked --release --manifest-path "${REPO_ROOT}/tools/arbuzas/rust/Cargo.toml" \
+  --bin arbuzas-qbittorrent-config -j 1
 COMPOSE_PATH="${REPO_ROOT}/infra/arbuzas/docker/compose.yml"
 MEMORY_HEALTH="${REPO_ROOT}/infra/arbuzas/docker/images/qbittorrent-memory-health.sh"
 QBITTORRENT_DOCKERFILE="${REPO_ROOT}/infra/arbuzas/docker/images/qbittorrent.Dockerfile"
@@ -19,10 +21,10 @@ fi
 safe_root="${tmpdir}/safe/config/qBittorrent"
 mkdir -p "${safe_root}"
 config_path="${safe_root}/qBittorrent.conf"
-python3 "${RECONCILER}" --path "${config_path}" --uid "${uid}" --gid "${gid}"
+"${RECONCILER}" --path "${config_path}" --uid "${uid}" --gid "${gid}"
 cp "${config_path}" "${safe_root}/qBittorrent_new.conf"
-python3 "${RECONCILER}" --path "${config_path}" --uid "${uid}" --gid "${gid}"
-python3 "${RECONCILER}" --path "${config_path}" --uid "${uid}" --gid "${gid}" --check
+"${RECONCILER}" --path "${config_path}" --uid "${uid}" --gid "${gid}"
+"${RECONCILER}" --path "${config_path}" --uid "${uid}" --gid "${gid}" --check
 
 cgroup_root="${tmpdir}/cgroup"
 mkdir -p "${cgroup_root}"
@@ -77,6 +79,7 @@ for raw_path in sys.argv[1:]:
         ("BitTorrent", "Session\\SaveResumeDataInterval"): "1",
         ("Preferences", "WebUI\\Port"): "24680",
         ("Preferences", "WebUI\\AlternativeUIEnabled"): "true",
+        ("Preferences", "WebUI\\AuthSubnetWhitelistEnabled"): "true",
         ("Preferences", "WebUI\\RootFolder"): "/vuetorrent",
         ("Preferences", "WebUI\\ServerDomains"): (
             '"arbuzas-vps.tail9345a.ts.net;localhost;127.0.0.1;qbittorrent"'
@@ -203,7 +206,7 @@ PY
 mkdir -p "${tmpdir}/unsafe/config" "${tmpdir}/outside"
 ln -s "${tmpdir}/outside" "${tmpdir}/unsafe/config/qBittorrent"
 set +e
-unsafe_output="$(python3 "${RECONCILER}" \
+unsafe_output="$("${RECONCILER}" \
   --path "${tmpdir}/unsafe/config/qBittorrent/qBittorrent.conf" \
   --uid "${uid}" \
   --gid "${gid}" 2>&1)"

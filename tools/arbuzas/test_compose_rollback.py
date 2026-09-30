@@ -1,0 +1,302 @@
+#!/usr/bin/env python3
+"""Execute the deploy rollback owner against a disposable Docker command boundary.
+
+The failure is the real mixed-release incident: /current has newer Rust source,
+while Ticket still runs an older Go image. No Docker daemon or host is touched.
+"""
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[2]
+DEPLOY = ROOT / 'tools/arbuzas/deploy.sh'
+FAKE_DOCKER = r'''#!/usr/bin/env python3
+import hashlib,json,os,sys
+from pathlib import Path
+def config_hash(row):
+ return hashlib.sha256(json.dumps({k:v for k,v in row.items() if k!='build'},sort_keys=True).encode()).hexdigest()
+p=Path(os.environ['ROLLBACK_FIXTURE_STATE']);s=json.loads(p.read_text());a=sys.argv[1:]
+s['calls'].append(a)
+def done(value=None):
+ p.write_text(json.dumps(s))
+ if value is not None: print(value if isinstance(value,str) else json.dumps(value))
+ sys.exit(0)
+def service_arg():
+ return next(x.split('=',2)[2] for x in a if x.startswith('label=com.docker.compose.service='))
+if a[:2]==['ps','-aq']:
+ name=service_arg();done(name if name in s['containers'] else '')
+if a and a[0]=='inspect':
+ if '--format' in a: done('\n'.join(s['containers'][n]['Image'] for n in a[3:]))
+ done([s['containers'][n] for n in a[1:]])
+if a[:2]==['image','inspect']:
+ reference=a[-1];image=s['tags'].get(reference,reference)
+ if '--format' in a:
+  if image not in s['images']:sys.exit(1)
+  done(image)
+ p.write_text(json.dumps(s));sys.exit(0 if image in s['images'] else 1)
+if a[:2]==['rm','-f']:
+ for n in a[2:]: s['containers'].pop(n,None)
+ done()
+if a and a[0]=='compose':
+ cfg=a[a.index('-f')+1];model=json.loads(sys.stdin.read() if cfg=='-' else Path(cfg).read_text())
+ if 'config' in a:
+  if '--services' in a: done('\n'.join(model['services']))
+  if '--hash' in a:
+   name=a[a.index('--hash')+1];done(name+' '+config_hash(model['services'][name]))
+  done(model)
+ if 'up' in a:
+  names=[n for n in a[a.index('up')+1:] if n in model['services']]
+  for n in names:
+   row=model['services'][n];image=s['build_image'] if '--build' in a else row['image']
+   image=s['tags'].get(image,image)
+   if image not in s['images']: sys.exit(1)
+   s['containers'][n]={'Image':image,'Config':{'Image':row['image'],'Labels':dict(row['labels'],**{'com.docker.compose.config-hash':config_hash(row)}),'Env':row['environment']}}
+  done()
+raise SystemExit('unexpected Docker command '+repr(a))
+'''
+
+def function(text, name):
+    start = text.index(name+'() {\n')
+    end = text.index('\n}\n', start)+3
+    return text[start:end]
+
+
+def run_fixture(source, root, bin_dir, state, mode, snapshot, check=True):
+    names = ['remote_target','run_ssh','remote_root_shell','rollback_remote_release']
+    if mode=='capture':
+        names += ['prepare_remote_release_rollback','append_unique','array_contains','targeted_service_selected']
+    funcs = '\n'.join(function(source,n) for n in names)
+    # Actual functions/transport, with paths redirected into this owned fixture.
+    script = f'''set -euo pipefail
+SCRIPT_DIR={str(ROOT / 'tools/arbuzas')!r}
+REMOTE_RELEASES_ROOT={str(root / 'releases')!r}
+REMOTE_CURRENT_LINK={str(root / 'current')!r}
+ARBUZAS_HOST=rollback-fixture
+ARBUZAS_USER=fixture
+ARBUZAS_SSH_PORT=''
+ARBUZAS_SSH_KNOWN_HOSTS_FILE=''
+ROOT_FALLBACK_IMAGE=unused
+TARGETED_MODE=1
+VALIDATE_TUVUMA=0
+VALIDATION_PROFILE=fast
+requested_release_id=global-r7
+previous_release_id=global-r7
+ARBUZAS_RELEASE_ID=candidate
+COMPOSE_TARGET_SERVICES=(ticket_remote ticket_remote_spacetime_sidecar)
+DEPLOY_ROLLBACK_DIR={str(snapshot)!r}
+DEPLOY_ROLLBACK_KEEP=1
+require_cmd() {{ command -v "$1" >/dev/null; }}
+compose_target_service_args_without_tunnels() {{ printf ' ticket_remote ticket_remote_spacetime_sidecar ticket_hdr_transformer'; }}
+compose_target_tunnel_service_args() {{ :; }}
+stabilize_remote_declared_docker_no_swap_limits() {{ :; }}
+deployment_timing_on_exit() {{ exit "$1"; }}
+deployment_timing_on_signal() {{ exit 143; }}
+{funcs}
+'''
+    if mode=='capture':
+        script += 'prepare_remote_release_rollback\nprintf "SNAPSHOT=%s\\n" "$DEPLOY_ROLLBACK_DIR"\n'
+    else:
+        script += 'rollback_remote_release\n'
+    env=dict(os.environ,PATH=str(bin_dir)+os.pathsep+os.environ['PATH'],ROLLBACK_FIXTURE_STATE=str(state),TMPDIR=str(root))
+    result=subprocess.run(['bash'],input=script,text=True,capture_output=True,env=env)
+    if check and result.returncode:
+        raise AssertionError(result.stdout+result.stderr)
+    return result
+
+
+def main():
+    subprocess.run(['cargo','build','--quiet','--locked','--release','--manifest-path',str(ROOT/'tools/arbuzas/rust/Cargo.toml'),'--bin','arbuzas-compose-rollback','-j1'],check=True)
+    source=DEPLOY.read_text()
+    baseline=subprocess.check_output(['git','show','16f37b6c:tools/arbuzas/deploy.sh'],cwd=ROOT,text=True)
+    with tempfile.TemporaryDirectory(prefix='arbuzas-rollback-test.') as tmp:
+        root=Path(tmp).resolve();bins=root/'bin';bins.mkdir()
+        (bins/'docker').write_text(FAKE_DOCKER);(bins/'docker').chmod(0o755)
+        for name,contents in [('ssh','#!/usr/bin/env bash\nexec bash -s\n'),('sudo','#!/usr/bin/env bash\n[[ "$1" != -n ]] || shift\nexec "$@"\n')]:
+            (bins/name).write_text(contents);(bins/name).chmod(0o755)
+        ids={name:'sha256:'+char*64 for name,char in [('go','a'),('side','b'),('train','c'),('rust','d'),('newside','e'),('hdr','f')]}
+        def row(service,release,image):
+            return {'image':f'arbuzas/{service}:{release}','build':{'context':'.'},'labels':{'fixture_hash':release+'-'+service},'environment':{'OLD_CONFIG':release,'PRIVATE_FIXTURE':'do-not-print-$$value'}}
+        models={}
+        for release in ['global-r7','ticket-old','side-old','candidate']:
+            directory=root/'releases'/release/'infra/arbuzas/docker';directory.mkdir(parents=True)
+            model={'services':{'ticket_remote':row('ticket_remote',release,ids['go']),'ticket_remote_spacetime_sidecar':row('ticket_remote_spacetime_sidecar',release,ids['side'])}}
+            (directory/'compose.yml').write_text(json.dumps(model));(root/'releases'/release/'release.env').write_text('')
+            models[release]=model
+        (root/'current').symlink_to(root/'releases/global-r7')
+        def container(service,release,image):
+            r=models[release]['services'][service]
+            return {'Image':image,'Config':{'Image':r['image'],'Labels':{'com.docker.compose.config-hash':__import__('hashlib').sha256(json.dumps({k:v for k,v in r.items() if k!='build'},sort_keys=True).encode()).hexdigest()},'Env':r['environment']}}
+        initial={'containers':{'ticket_remote':container('ticket_remote','ticket-old',ids['go']),'ticket_remote_spacetime_sidecar':container('ticket_remote_spacetime_sidecar','side-old',ids['side']),'train_bot':{'Image':ids['train'],'Config':{'unchanged':'yes'}}},'images':list(ids.values()),'tags':{},'calls':[],'build_image':ids['rust']}
+        state=root/'docker.json';state.write_text(json.dumps(initial))
+        # Demonstrated failure on the real old owner: rebuilding the prior global
+        # release chooses Rust, even though the actual prior Ticket image is Go.
+        run_fixture(baseline,root,bins,state,'restore','')
+        before=json.loads(state.read_text())
+        assert before['containers']['ticket_remote']['Image']==ids['rust'],before
+        assert any('--build' in c for c in before['calls'])
+        state.write_text(json.dumps(initial))
+        result=run_fixture(source,root,bins,state,'capture','')
+        snapshot=Path(next(x.removeprefix('SNAPSHOT=') for x in result.stdout.splitlines() if x.startswith('SNAPSHOT=')))
+        assert snapshot.stat().st_mode&0o777==0o700
+        assert (snapshot/'state.json').stat().st_mode&0o777==0o600
+        assert 'PRIVATE_FIXTURE' not in result.stdout+result.stderr
+        captured=json.loads((snapshot/'state.json').read_text())
+        assert [x.get('origin') for x in captured['services'][:2]]==['ticket-old','side-old']
+        deployed=json.loads(state.read_text());deployed['calls']=[]
+        deployed['containers']['ticket_remote']=container('ticket_remote','candidate',ids['rust'])
+        deployed['containers']['ticket_remote_spacetime_sidecar']=container('ticket_remote_spacetime_sidecar','candidate',ids['newside'])
+        deployed['containers']['ticket_hdr_transformer']={'Image':ids['hdr']}
+        deployed['tags']['arbuzas/ticket_remote:ticket-old']=ids['rust']
+        (root/'current').unlink();(root/'current').symlink_to(root/'releases/candidate')
+        state.write_text(json.dumps(deployed))
+        run_fixture(source,root,bins,state,'restore',snapshot)
+        restored=json.loads(state.read_text())
+        for service,origin,image in [('ticket_remote','ticket-old','go'),('ticket_remote_spacetime_sidecar','side-old','side')]:
+            assert restored['containers'][service]['Image']==ids[image]
+            assert restored['containers'][service]['Config']['Env']['OLD_CONFIG']==origin
+        assert restored['containers']['train_bot']==initial['containers']['train_bot']
+        assert 'ticket_hdr_transformer' not in restored['containers']
+        assert (root/'current').resolve()==root/'releases/global-r7'
+        ups=[c for c in restored['calls'] if 'up' in c]
+        assert len(ups)==2 and all('--no-build' in c and '--pull' in c and c[c.index('--pull')+1]=='never' for c in ups)
+        assert not any('--build' in c for c in restored['calls'])
+        again=run_fixture(source,root,bins,state,'capture','')
+        assert 'Captured 3 selected' in again.stdout
+        # Missing saved image must block before pointer or first service changes.
+        deployed['images'].remove(ids['side']);deployed['calls']=[];state.write_text(json.dumps(deployed))
+        (root/'current').unlink();(root/'current').symlink_to(root/'releases/candidate')
+        failure=run_fixture(source,root,bins,state,'restore',snapshot,False)
+        assert failure.returncode and (root/'current').resolve()==root/'releases/candidate'
+        assert not any('up' in c for c in json.loads(state.read_text())['calls'])
+        # A retained release that no longer describes the running component is
+        # not acceptable provenance, even when its image tag looks plausible.
+        initial['containers']['ticket_remote']['Config']['Labels']['com.docker.compose.config-hash']='drift'
+        state.write_text(json.dumps(initial))
+        failure=run_fixture(source,root,bins,state,'capture','',False)
+        assert failure.returncode and 'does not match running ticket_remote' in failure.stderr
+        assert not any('up' in c for c in json.loads(state.read_text())['calls'])
+        # A targeted `up --no-deps` hashes only its selected dependencies on
+        # Compose 2.26. Loading the complete config must not reject that owner.
+        row=models['ticket-old']['services']['ticket_remote']
+        row['depends_on']={'train_bot':{'condition':'service_started','required':True}}
+        cfg=root/'releases/ticket-old/infra/arbuzas/docker/compose.yml'
+        cfg.write_text(json.dumps(models['ticket-old']))
+        initial['containers']['ticket_remote']=container('ticket_remote','ticket-old',ids['go'])
+        labels=initial['containers']['ticket_remote']['Config']['Labels']
+        labels['com.docker.compose.depends_on']=''
+        labels['com.docker.compose.config-hash']=__import__('hashlib').sha256(json.dumps({k:v for k,v in row.items() if k not in ['build','depends_on']},sort_keys=True).encode()).hexdigest()
+        state.write_text(json.dumps(initial))
+        (root/'current').unlink();(root/'current').symlink_to(root/'releases/global-r7')
+        selection=run_fixture(source,root,bins,state,'capture','')
+        selected=Path(next(x.removeprefix('SNAPSHOT=') for x in selection.stdout.splitlines() if x.startswith('SNAPSHOT=')))
+        assert 'depends_on' not in json.loads((selected/'state.json').read_text())['services'][0]['model']['services']['ticket_remote']
+        # The actual qbit image outlived its original release directory. Fixed
+        # live state permits the retained current model only after the original
+        # image reference gives the exact running configuration hash.
+        fixed=root/'fixed-state';fixed.write_text('unchanged payload')
+        current_row=json.loads(json.dumps(models['global-r7']['services']['ticket_remote']))
+        current_row['volumes']=[{'type':'bind','source':str(fixed),'target':'/fixed-state'}]
+        models['global-r7']['services']['ticket_remote']=current_row
+        current_config=root/'releases/global-r7/infra/arbuzas/docker/compose.yml'
+        current_config.write_text(json.dumps(models['global-r7']))
+        expired_image='arbuzas/ticket_remote:expired'
+        running_row=json.loads(json.dumps(current_row));running_row['image']=expired_image
+        running_hash=__import__('hashlib').sha256(json.dumps({k:v for k,v in running_row.items() if k!='build'},sort_keys=True).encode()).hexdigest()
+        expired=container('ticket_remote','global-r7',ids['go'])
+        expired['Config']['Image']=expired_image
+        expired['Config']['Labels']['com.docker.compose.config-hash']=running_hash
+        expired['Config']['Labels']['com.docker.compose.project.working_dir']=str(root/'current/infra/arbuzas/docker')
+        expired['Mounts']=[{'Type':'bind','Source':str(fixed),'Destination':'/fixed-state'}]
+        fallback_initial=json.loads(json.dumps(initial));fallback_initial['containers']['ticket_remote']=expired
+        state.write_text(json.dumps(fallback_initial))
+        baseline_binary=os.environ.get('ARBUZAS_ROLLBACK_BASELINE')
+        if baseline_binary:
+            transport=root/'baseline-transport.sh';transport.write_text('exec bash -s\n')
+            old_state=root/'old-expired-state.json'
+            old=subprocess.run([baseline_binary,'capture',str(transport),str(old_state),str(root/'releases'),str(root/'current'),'ticket_remote'],capture_output=True,text=True,env=dict(os.environ,PATH=str(bins)+os.pathsep+os.environ['PATH'],ROLLBACK_FIXTURE_STATE=str(state)))
+            assert old.returncode and not old_state.exists()
+            assert not any('up' in call for call in json.loads(state.read_text())['calls'])
+            print('PASS: frozen native binary rejects the expired image origin before the repair')
+        result=run_fixture(source,root,bins,state,'capture','')
+        fallback=Path(next(x.removeprefix('SNAPSHOT=') for x in result.stdout.splitlines() if x.startswith('SNAPSHOT=')))
+        saved=json.loads((fallback/'state.json').read_text())['services'][0]
+        assert saved['origin']=='global-r7' and saved['originalImage']==expired_image
+        assert saved['image']==ids['go'] and saved['model']['services']['ticket_remote']['image']==ids['go']
+        assert saved['model']['services']['ticket_remote']['volumes'][0]['source']==str(fixed)
+        deployed=json.loads(json.dumps(fallback_initial));deployed['containers']['ticket_remote']=container('ticket_remote','candidate',ids['rust'])
+        deployed['calls']=[];state.write_text(json.dumps(deployed))
+        (root/'current').unlink();(root/'current').symlink_to(root/'releases/candidate')
+        run_fixture(source,root,bins,state,'restore',fallback)
+        restored=json.loads(state.read_text())
+        assert restored['containers']['ticket_remote']['Image']==ids['go']
+        assert restored['containers']['ticket_remote']['Config']['Env']==expired['Config']['Env']
+        assert restored['containers']['train_bot']==fallback_initial['containers']['train_bot']
+        assert fixed.read_text()=='unchanged payload' and (root/'current').resolve()==root/'releases/global-r7'
+        run_fixture(source,root,bins,state,'capture','')
+        alias=root/'release-alias';alias.symlink_to(root/'releases/global-r7')
+        controls=[
+            ('missing mounts',lambda item:item.pop('Mounts')),
+            ('malformed mounts',lambda item:item.update(Mounts=None)),
+            ('unknown mount type',lambda item:item.update(Mounts=[{'Type':'unknown'}])),
+            ('relative bind',lambda item:item.update(Mounts=[{'Type':'bind','Source':'relative'}])),
+            ('missing fixed bind',lambda item:item.update(Mounts=[{'Type':'bind','Source':str(root/'missing-state')}])),
+            ('release bind alias',lambda item:item.update(Mounts=[{'Type':'bind','Source':str(alias)}])),
+            ('config drift',lambda item:item['Config']['Labels'].update({'com.docker.compose.config-hash':'drift'})),
+            ('outside project',lambda item:item['Config']['Labels'].update({'com.docker.compose.project.working_dir':'/outside'})),
+        ]
+        for label,mutate in controls:
+            case=json.loads(json.dumps(fallback_initial));mutate(case['containers']['ticket_remote']);case['calls']=[]
+            state.write_text(json.dumps(case))
+            failure=run_fixture(source,root,bins,state,'capture','',False)
+            assert failure.returncode,label
+            assert (root/'current').resolve()==root/'releases/global-r7'
+            assert not any('up' in call or call[:2]==['rm','-f'] for call in json.loads(state.read_text())['calls']),label
+        # Partial or symlinked original source is not absence and cannot cause
+        # the current-model path to silently replace that provenance.
+        original_release=root/'releases/expired'
+        for kind in ('partial','symlink'):
+            if kind=='partial':original_release.mkdir()
+            else:original_release.symlink_to(root/'missing-release')
+            case=json.loads(json.dumps(fallback_initial));case['calls']=[];state.write_text(json.dumps(case))
+            failure=run_fixture(source,root,bins,state,'capture','',False)
+            assert failure.returncode,kind
+            assert not any('up' in call for call in json.loads(state.read_text())['calls'])
+            if kind=='partial':original_release.rmdir()
+            else:original_release.unlink()
+        # Supplied transports need not enable errexit. An absent final path is
+        # accepted by GNU readlink -f, so independent guard failures must stop
+        # before either Compose configuration or its hash is requested.
+        nonstrict=root/'no-errexit-transport.sh';nonstrict.write_text('exec bash -s\n')
+        direct_env=dict(os.environ,PATH=str(bins)+os.pathsep+os.environ['PATH'],ROLLBACK_FIXTURE_STATE=str(state))
+        guard_baseline=os.environ.get('ARBUZAS_ROLLBACK_GUARD_BASELINE')
+        for guard in ('missing bind','missing env'):
+            guarded_model=json.loads(json.dumps(models['global-r7']))
+            guarded_case=json.loads(json.dumps(fallback_initial));guarded_case['calls']=[]
+            if guard=='missing bind':
+                missing=str(root/'missing-final-state')
+                guarded_model['services']['ticket_remote']['volumes'][0]['source']=missing
+                guarded_case['containers']['ticket_remote']['Mounts'][0]['Source']=missing
+            guarded_row=json.loads(json.dumps(guarded_model['services']['ticket_remote']));guarded_row['image']=expired_image
+            guarded_case['containers']['ticket_remote']['Config']['Labels']['com.docker.compose.config-hash']=__import__('hashlib').sha256(json.dumps({k:v for k,v in guarded_row.items() if k!='build'},sort_keys=True).encode()).hexdigest()
+            current_config.write_text(json.dumps(guarded_model))
+            env_file=root/'releases/global-r7/release.env'
+            if guard=='missing env':env_file.unlink()
+            try:
+                if guard_baseline and guard=='missing env':
+                    state.write_text(json.dumps(guarded_case))
+                    old_state=root/('unguarded-'+guard.replace(' ','-')+'.json')
+                    old=subprocess.run([guard_baseline,'capture',str(nonstrict),str(old_state),str(root/'releases'),str(root/'current'),'ticket_remote'],env=direct_env,capture_output=True)
+                    assert old.returncode==0 and old_state.exists(),guard
+                state.write_text(json.dumps(guarded_case))
+                rejected=root/('guarded-'+guard.replace(' ','-')+'.json')
+                result=subprocess.run([str(ROOT/'tools/arbuzas/rust/target/release/arbuzas-compose-rollback'),'capture',str(nonstrict),str(rejected),str(root/'releases'),str(root/'current'),'ticket_remote'],env=direct_env,capture_output=True)
+                assert result.returncode and not rejected.exists(),guard
+                assert not any(call[:1]==['compose'] for call in json.loads(state.read_text())['calls']),guard
+            finally:
+                if guard=='missing env':env_file.write_text('')
+        print('PASS: no-errexit supplied transport rejects missing bind/env before configuration or hash; pre-guard binary admitted missing env') if guard_baseline else print('PASS: no-errexit supplied transport rejects missing bind/env before configuration or hash')
+        print('PASS: exact current-model capture/rollback/recapture with original image receipt and unchanged fixed payload; ten malformed/drift/source/ownership controls fail before effects')
+        print('PASS: baseline reproduced wrong global rebuild; exact mixed-service rollback, prior configuration, unchanged peer, new-service removal, tag drift, missing-image/config-drift fail-closed, selected dependencies and private snapshots')
+if __name__=='__main__':main()

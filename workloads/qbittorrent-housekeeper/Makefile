@@ -1,12 +1,13 @@
 .PHONY: test vet build check
 
-test:
-	go test ./...
+test: build
+	python3 tests/e2e.py target/debug/qbittorrent-housekeeper
 
 vet:
-	go vet ./...
+	cargo fmt --check
+	cargo clippy --locked -j1 --all-targets -- -D warnings
 
 build:
-	go build ./cmd/qbittorrent-housekeeper
+	cargo build --locked -j1
 
 check: test vet build

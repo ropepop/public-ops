@@ -7,6 +7,13 @@ import { findBraveBrowser, renderBraveDOM } from './brave-browser-test-helper.mj
 
 function setup(mode) {
   window.fixtureMode = mode; window.fixtureErrors = []; window.fixtureCalls = []; window.fixtureChanges = [];
+  window.fixtureMemberSubmissions = [];
+  document.addEventListener('submit', event => {
+    if (!event.target.closest('#adminPeople')) return;
+    if (!event.defaultPrevented) window.fixtureMemberSubmissions.push(Object.fromEntries(new FormData(event.target)));
+    event.preventDefault();
+  });
+  window.fixtureStartFailure = mode === 'failure';
   localStorage.setItem('ticket.language', 'en');
   addEventListener('error', event => window.fixtureErrors.push(event.message));
   addEventListener('unhandledrejection', event => window.fixtureErrors.push(String(event.reason)));
@@ -18,20 +25,28 @@ function setup(mode) {
   if (mode === 'admin-invalid') localStorage.setItem('ticket.invitationCreatorSettings', '{broken');
   if (mode === 'admin-invalid-values') localStorage.setItem('ticket.invitationCreatorSettings', JSON.stringify({ duration: '999', streamMinutes: '999', customDuration: '-3' }));
   if (mode === 'admin-blocked') Object.defineProperty(window, 'localStorage', { configurable: true, get() { throw Error('Storage blocked'); } });
-  window.fixtureTrial = { id: 'fixture', status: mode === 'expired' ? 'registration_only' : 'not_started', streamSecondsRemaining: 900, activationsRemaining: 5, controlCodesRemaining: 5, authUrl: '/api/v1/auth/start?invite=1&returnTo=%2F', inviteUrl: location.origin + '/?invite=0123456789abcdefghijklmnopqrstuv' };
+  window.fixtureTrial = { id: 'fixture', status: mode === 'expired' ? 'registration_only' : 'not_started', streamSecondsRemaining: 900, activationsRemaining: 5, controlCodesRemaining: 5, authUrl: '/api/v1/auth/start?invite=1&returnTo=%2F', inviteCode: '01234567', inviteUrl: location.origin + '/?invite=01234567' };
   let revoked = false;
   window.fetch = async (url, options = {}) => {
     const body = options.body ? JSON.parse(options.body) : undefined; window.fixtureCalls.push({ url, body });
     let data = { ok: true };
-    if (url === '/api/v1/invite/open') data.url = '#invitation-opened';
+    if (url === '/api/v1/invite/open') {
+      if (window.fixtureRateLimit) return { ok: false, status: 429, json: async () => ({ ok: false }) };
+      data.url = '#invitation-opened';
+    }
     if (url === '/api/v1/invite/start') {
+      if (window.fixtureStartFailure) return { ok: false, status: 503, json: async () => ({ ok: false }) };
       if (mode === 'takeover' && !body.takeover) return { ok: false, status: 409, json: async () => ({ needsTakeover: true }) };
       if (mode !== 'trial') data.url = '#trial-started'; window.fixtureTrial.needsTakeover = false;
     }
     if (url === '/api/v1/invite/status') data.trial = { ...window.fixtureTrial };
-    if (url === '/api/v1/admin/invitations') data = body ? { ok: true, inviteUrl: window.fixtureTrial.inviteUrl }
-      : { ok: true, invitations: [{ ...window.fixtureTrial, label: 'For Mira', createdBy: 'owner@example.test', createdAt: '2026-09-22T12:00:00Z', trialExpiresAt: '2026-09-25T12:00:00Z', status: revoked ? 'revoked' : 'not_started' }], sources: [{ email: 'member@example.test', kind: 'invitation', label: 'For Mira', inviter: 'owner@example.test', registeredAt: '2026-09-22T12:00:00Z' }] };
+    if (url === '/api/v1/admin/invitations') data = body ? { ok: true, invitation: { id: 'fixture' }, inviteCode: window.fixtureTrial.inviteCode, inviteUrl: window.fixtureTrial.inviteUrl }
+      : { ok: true, invitations: [{ ...window.fixtureTrial, label: 'For Mira', createdBy: 'owner@example.test', createdAt: '2026-09-22T12:00:00Z', trialExpiresAt: '2026-09-25T12:00:00Z', status: revoked ? 'revoked' : 'not_started' }], sources: [{ email: 'member@example.test', kind: 'invite', label: 'For Mira', inviter: 'owner@example.test', registeredAt: '2026-09-22T12:00:00Z' }] };
     if (url.endsWith('/revoke')) revoked = true;
+    if (url.endsWith('/share')) {
+      if (window.fixtureShareFailure) return { ok: false, status: 503, json: async () => ({ ok: false }) };
+      data = { ok: true, inviteCode: window.fixtureTrial.inviteCode, inviteUrl: window.fixtureTrial.inviteUrl };
+    }
     return { ok: true, status: 200, json: async () => data };
   };
 }
@@ -46,8 +61,50 @@ function probe() {
     if (mode.startsWith('admin')) {
       check(document.documentElement.dataset.ticketInvitationsUi === 'arrow', 'administrator island mounted');
       check(text('[data-member-source-email]').includes('Invited through For Mira'), 'member source is attributed');
+      if (mode === 'admin') {
+        const form = document.querySelector('.member-form'), add = form.querySelector('button');
+        const email = form.elements.email, role = form.elements.role;
+        const removes = [...document.querySelectorAll('.admin-member button')];
+        add.click(); await pause();
+        check(add.textContent === 'Add member' && window.fixtureMemberSubmissions.length === 0, 'invalid email cannot arm or submit');
+        await change(email, 'new@example.test');
+        add.click(); await pause();
+        check(add.textContent.includes('again') && window.fixtureMemberSubmissions.length === 0, 'first add press only asks for confirmation');
+        await change(role, 'admin');
+        check(add.textContent === 'Add member', 'changing the role cancels confirmation');
+        add.click(); await pause();
+        email.value = 'changed@example.test'; email.dispatchEvent(new Event('input', { bubbles: true })); await pause();
+        check(add.textContent === 'Add member', 'editing the email cancels confirmation');
+        form.requestSubmit(); await pause();
+        check(window.fixtureMemberSubmissions.length === 0, 'keyboard submission also waits for a second press');
+        form.requestSubmit(); await pause();
+        check(window.fixtureMemberSubmissions.length === 1 && window.fixtureMemberSubmissions[0].email === 'changed@example.test' && window.fixtureMemberSubmissions[0].role === 'admin', 'second add submits the current email and role once');
+        removes[0].click(); await pause();
+        check(removes[0].textContent.includes('again') && removes[0].getAttribute('aria-label').includes('member@example.test') && window.fixtureMemberSubmissions.length === 1, 'first remove press identifies the member without submitting');
+        removes[1].click(); await pause();
+        check(removes[0].textContent === 'Remove' && removes[1].textContent.includes('again'), 'choosing another member cancels the previous confirmation');
+        removes[1].click(); await pause();
+        check(window.fixtureMemberSubmissions.length === 2 && window.fixtureMemberSubmissions[1].action === 'remove' && window.fixtureMemberSubmissions[1].email === 'other@example.test', 'second remove submits only the selected member');
+        removes[0].click(); await pause();
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await pause();
+        check(removes[0].textContent === 'Remove', 'Escape cancels confirmation');
+        removes[0].click(); await pause();
+        button('Invitations').click(); await pause(); button('People').click(); await pause();
+        check(removes[0].textContent === 'Remove', 'changing views cancels confirmation');
+        removes[2].click(); await pause();
+        check(removes[2].disabled && window.fixtureMemberSubmissions.length === 2, 'protected member remains disabled');
+      }
       button('Invitations').click(); await pause();
       check(document.querySelector('#adminPeople').hidden, 'People view closes when Invitations opens');
+      check(!!button('Show code, link and QR'), 'saved invitation can be reopened on a fresh page');
+      window.fixtureShareFailure = true;
+      button('Show code, link and QR').click(); await pause();
+      check(document.querySelector('.invitation-created').hidden && [...document.querySelectorAll('[role="status"]')].some(node => node.textContent.includes('Unable')), 'failed retrieval leaves sharing closed and reports the error');
+      window.fixtureShareFailure = false;
+      button('Show code, link and QR').click(); await pause();
+      check(document.querySelector('#createdInvitationCode').value === '01234567' && document.querySelector('#createdInvitationLink').value === window.fixtureTrial.inviteUrl, 'saved code and link reopen without creating an invitation');
+      check(!window.fixtureCalls.some(call => call.url === '/api/v1/admin/invitations' && call.body), 'reopening does not create an invitation');
+      button('Close').click(); await pause();
       if (mode !== 'admin' || !sessionStorage.getItem('invitationAdminReloaded')) {
         check(document.querySelector('[name="duration"]').value === '', 'no trial duration is preselected');
         check(document.querySelector('[name="streamMinutes"]').value === '', 'no viewing allowance is preselected');
@@ -81,7 +138,8 @@ function probe() {
       check(created.body.durationMinutes === 90 && created.body.streamMinutes === 30, 'create sends exact selected allowances');
       check(document.querySelector('[name="label"]').value === '', 'successful creation clears private label');
       check(document.querySelector('[name="duration"]').value === 'custom' && document.querySelector('[name="streamMinutes"]').value === '30', 'successful creation keeps chosen allowances');
-      check(document.querySelector('#createdInvitationLink').value === window.fixtureTrial.inviteUrl, 'complete link shown once');
+      check(document.querySelector('#createdInvitationCode').value === '01234567' && document.querySelector('#createdInvitationCode').type === 'text', 'leading-zero code shown as text');
+      check(document.querySelector('#createdInvitationLink').value === window.fixtureTrial.inviteUrl, 'complete link shown');
       const qr = document.querySelector('#createdInvitationQR');
       check(qr?.getAttribute('src')?.startsWith('data:image/png;base64,') && !qr.closest('.invitation-created').hidden, 'created invitation shows a local QR image');
       await qr.decode();
@@ -91,17 +149,23 @@ function probe() {
         check(detected.length === 1 && detected[0].rawValue === window.fixtureTrial.inviteUrl, 'QR decodes to the exact invitation link');
       }
       const firstQR = qr.src;
+      button('Copy code').click(); await pause();
+      check(window.fixtureClipboard === '01234567' && button('Code copied'), 'copy preserves all eight digits including leading zero');
       button('Copy link').click(); await pause();
       check(window.fixtureClipboard === window.fixtureTrial.inviteUrl && button('Copied'), 'copy returns complete invitation');
-      button('Close').click(); await pause(); check(document.querySelector('#createdInvitationLink').value === '', 'closing removes raw link');
-      check(!document.querySelector('#createdInvitationQR'), 'closing removes QR image');
-      window.fixtureTrial.inviteUrl = location.origin + '/?invite=' + 'a'.repeat(32);
+      window.fixtureTrial.inviteCode = '87654321'; window.fixtureTrial.inviteUrl = location.origin + '/?invite=87654321';
       document.querySelector('[name="label"]').value = 'For Kai';
       document.querySelector('.invitation-create').requestSubmit(); await pause();
+      check(document.querySelector('#createdInvitationCode').value === '87654321' && button('Copy code') && button('Copy link'), 'new invitation replaces code and copy status');
       check(document.querySelector('#createdInvitationLink').value === window.fixtureTrial.inviteUrl, 'new invitation shows its own link');
       check(document.querySelector('#createdInvitationQR')?.src.startsWith('data:image/png;base64,') && document.querySelector('#createdInvitationQR').src !== firstQR, 'new invitation gets a different QR image');
-      button('Close').click(); await pause();
+      button('Close').click(); await pause(); check(document.querySelector('#createdInvitationCode').value === '' && document.querySelector('#createdInvitationLink').value === '', 'closing removes code and link');
+      check(!document.querySelector('#createdInvitationQR'), 'closing removes QR image');
+      button('Show code, link and QR').click(); await pause();
+      check(document.querySelector('#createdInvitationCode').value === '87654321' && document.querySelector('#createdInvitationQR')?.src.startsWith('data:image/png;base64,'), 'saved invitation reopens with code and local QR');
       button('Revoke invitation').click(); await pause(); check(text('.invitation-list').includes('Revoked'), 'revocation refreshes status');
+      check(document.querySelector('.invitation-created').hidden && !document.querySelector('#createdInvitationQR'), 'revoking clears the open sharing details');
+      check([...document.querySelectorAll('.invitation-share')].every(node => node.hidden), 'revoked invitation cannot be shared');
       button('People').click(); await pause(); check(!document.querySelector('#adminPeople').hidden, 'People view remains available');
     } else if (mode === 'complete') {
       check(text('[role="status"]').includes('You’re in.'), 'registration has a friendly confirmation');
@@ -122,13 +186,28 @@ function probe() {
       document.querySelector('#trialContinueHere').click(); await pause();
       check(window.fixtureCalls.some(call => call.body?.takeover === true), 'transfer explicitly requested');
       check(!document.querySelector('#trialEndDialog').open, 'successful transfer dismisses prompt');
-    } else if (mode === 'entry') {
+    } else if (mode.startsWith('entry')) {
       const form = document.querySelector('.invitation-entry'), input = document.querySelector('#invitationLink');
-      check(text('label[for="invitationLink"]') === 'Invitation link or code' && text('#invitationLinkHint').includes('32-character code'), 'entry explains both accepted formats');
-      input.value = 'https://other.example/?invite=0123456789abcdefghijklmnopqrstuv'; form.requestSubmit(); await pause();
-      check(window.fixtureCalls.length === 0 && text('[role="status"]').includes('32-character'), 'other-origin links rejected');
-      input.value = window.fixtureTrial.inviteUrl; form.requestSubmit(); await pause();
-      check(window.fixtureCalls.at(-1).body.link === window.fixtureTrial.inviteUrl, 'entry exchanges link through same-origin API');
+      check(text('label[for="invitationLink"]') === 'Invitation link or code' && text('#invitationLinkHint').includes('8-digit code') && text('#invitationLinkHint').includes('32-character code'), 'entry explains new and older codes');
+      if (mode === 'entry') {
+        for (const [language, eight, legacy] of [['lv', '8 ciparu', '32 rakstzīmju'], ['ru', '8-значный', '32 символов'], ['en', '8-digit', '32-character']]) {
+          await change(document.querySelector('#viewerLanguage'), language);
+          check(text('#invitationLinkHint').includes(eight) && text('#invitationLinkHint').includes(legacy), language + ' entry instructions cover both codes');
+        }
+        input.value = 'https://other.example/?invite=0123456789abcdefghijklmnopqrstuv'; form.requestSubmit(); await pause();
+        check(window.fixtureCalls.length === 0 && text('[role="status"]').includes('8-digit'), 'other-origin links rejected');
+        for (const invalid of ['0123456', '012345678', '1234abcd', '１２３４５６７８']) {
+          input.value = invalid; form.requestSubmit(); await pause();
+          check(window.fixtureCalls.length === 0, 'invalid code rejected: ' + invalid);
+        }
+      }
+      if (mode === 'entry-rate-limited') window.fixtureRateLimit = true;
+      const value = mode === 'entry-legacy' ? '0123456789abcdefghijklmnopqrstuv'
+        : mode === 'entry-link' ? window.fixtureTrial.inviteUrl
+        : mode === 'entry-legacy-link' ? location.origin + '/?invite=0123456789abcdefghijklmnopqrstuv' : '01234567';
+      input.value = value; form.requestSubmit(); await pause();
+      check(window.fixtureCalls.at(-1).body.link === value, 'entry submits the supplied invitation');
+      if (mode === 'entry-rate-limited') check(text('#invitationEntryStatus').includes('try again in a minute'), 'throttled entry gives retry guidance');
     } else if (mode === 'installed' || mode === 'remembered') {
       check(window.fixtureCalls.filter(call => call.url.endsWith('/start')).length === 1, 'existing app or choice resumes trial once');
       check(location.hash === '#trial-started', 'trial resume navigates to viewer');
@@ -138,48 +217,20 @@ function probe() {
       check(document.querySelector('#inviteRegister').href.includes('invite=1'), 'expiry retains registration context');
       check(window.fixtureCalls.length === 0, 'expired welcome starts no trial');
     } else {
-      check(document.documentElement.dataset.ticketWelcomeUi === 'arrow', 'invitation welcome mounted');
-      const icon = document.querySelector('.welcome-icon'); await icon.decode(); check(icon.naturalWidth === 192, 'public welcome icon loads');
-      check(window.fixtureCalls.length === 0, 'first link view starts no guest work');
-      check(!document.querySelector('#welcomeInstructions'), 'ordinary welcome is not repeated');
-      const actions = document.querySelector('.welcome-actions');
-      check([...actions.children].map(node => node.id).join(',') === 'inviteTry,inviteSetup,inviteRegister', 'try is first and setup remains available');
-      const tryButton = document.querySelector('#inviteTry'), setupButton = document.querySelector('#inviteSetup');
-      check(getComputedStyle(tryButton).backgroundColor === 'rgb(184, 217, 255)' && getComputedStyle(setupButton).backgroundColor !== getComputedStyle(tryButton).backgroundColor, 'try is visually primary and setup is secondary');
-      for (const [language, noAccount, tryLabel, setupLabel, later] of [
-        ['ru', 'без регистрации', 'Попробовать Ticket сейчас', 'Настроить Ticket сейчас', 'Установить Ticket можно и позже'],
-        ['lv', 'bez reģistrēšanās', 'Izmēģināt Ticket tagad', 'Iestatīt Ticket tagad', 'Ticket vari instalēt arī vēlāk'],
-        ['en', 'without an account', 'Try Ticket now', 'Set up Ticket now', 'You can install Ticket later']
-      ]) {
-        await change(document.querySelector('#viewerLanguage'), language);
-        check(document.documentElement.lang === language && text('h1').length > 5, language + ' invitation translated');
-        check(text('.welcome-message').includes(noAccount), language + ' invite offers trial without registration');
-        check(text('#inviteTry').includes(tryLabel) && text('#inviteSetup').includes(setupLabel), language + ' try-first actions translated');
-        check(text('.welcome-allowance').includes('15') && text('.welcome-allowance').includes('5'), language + ' allowance remains visible');
-        check(text('.welcome-setup-later').includes(later), language + ' gives concise later-installation guidance');
+      check(document.documentElement.dataset.ticketWelcomeUi === 'arrow', 'invitation entry mounted');
+      check(window.fixtureCalls.filter(call => call.url.endsWith('/start')).length === 1, 'fresh invitation starts once without a click');
+      if (mode === 'takeover') {
+        check(text('#inviteTry').includes('Continue here') && !location.hash, 'conflict waits for explicit takeover');
+        document.querySelector('#inviteTry').click(); await pause();
+        check(window.fixtureCalls.at(-1).body.takeover === true, 'takeover is explicit');
+      } else if (mode === 'failure') {
+        check(text('[role="status"]').includes('Please try again') && !location.hash, 'failed automatic start offers retry');
+        window.fixtureStartFailure = false;
+        document.querySelector('#inviteTry').click(); await pause();
+        check(window.fixtureCalls.filter(call => call.url.endsWith('/start')).length === 2, 'retry sends one additional start');
       }
-      document.querySelector('#inviteSetup').click(); await pause();
-      const dialog = document.querySelector('#installTicketDialog');
-      check(dialog.open && dialog.dataset.installPage === 'native', 'Android opens Native Alpha options directly');
-      for (const [language, trialText, optionalText] of [['en', 'without an account', 'when you’re ready'], ['lv', 'bez konta', 'kad esi gatavs'], ['ru', 'без аккаунта', 'когда будете готовы']]) {
-        await change(dialog.querySelector('.install-language'), language);
-        check(dialog.querySelector('.install-steps li:nth-child(2)').textContent.includes(trialText), language + ' Native Alpha step starts trial without an account');
-        check(text('#installContinueAuth').includes(optionalText), language + ' registration is optional while trying');
-      }
-      await change(dialog.querySelector('.install-language'), 'en');
-      check(document.querySelector('#installTicketURL').value === window.fixtureTrial.inviteUrl, 'setup keeps invitation link');
-      document.querySelector('.install-copy').click(); await pause(); check(window.fixtureClipboard === window.fixtureTrial.inviteUrl, 'copy preserves token');
-      dialog.querySelector('.install-back').click(); await pause(); dialog.querySelector('.install-back').click(); await pause();
-      [...dialog.querySelectorAll('.install-choices button')].find(node => node.textContent.includes('iPhone')).click(); await pause();
-      check(dialog.dataset.installPage === 'ios' && document.querySelector('#installTicketURL').value === window.fixtureTrial.inviteUrl, 'Safari handoff preserves full invitation link');
-      check(dialog.querySelector('.install-steps li').textContent.includes('do not need an account'), 'Safari invitation does not require previous approval');
-      for (const image of dialog.querySelectorAll('image')) { const bitmap = new Image(); bitmap.src = image.getAttribute('href'); await bitmap.decode(); check(bitmap.naturalWidth > 300, 'installation screenshot loads'); }
-      check(window.fixtureCalls.length === 0, 'installation spends no allowance'); dialog.close(); await pause();
-      document.querySelector('#inviteTry').click(); await pause();
-      if (mode === 'takeover') { check(text('#inviteTry').includes('Continue here'), 'conflict asks before takeover'); document.querySelector('#inviteTry').click(); await pause(); check(window.fixtureCalls.at(-1).body.takeover === true, 'takeover is explicit'); }
-      check(location.hash === '#trial-started', 'try navigates to viewer');
-      check(localStorage.getItem('ticket.invitation.fixture') === '1', 'acknowledgement scoped to invitation');
-      check(!localStorage.getItem('ticket.welcomeAcknowledged'), 'ordinary welcome preference untouched');
+      check(location.hash === '#trial-started', 'automatic entry or explicit recovery reaches viewer');
+      check(!document.querySelector('#installTicketDialog')?.open, 'guide does not interrupt entry');
     }
     check(document.documentElement.scrollWidth <= innerWidth, 'page fits viewport');
   }
@@ -189,6 +240,10 @@ function probe() {
 async function startFixture() {
   const browser = await findBraveBrowser(); assert.ok(browser, 'Brave required');
   const template = await readFile(new URL('../internal/web/welcome/index.html.tmpl', import.meta.url), 'utf8');
+  const adminTemplate = await readFile(new URL('../internal/web/static/admin.html.tmpl', import.meta.url), 'utf8');
+  const addMember = adminTemplate.match(/<form class="member-form"[\s\S]+?<\/form>/)[0].replaceAll('{{if .IsOwner}}', '').replaceAll('{{end}}', '');
+  const removeMember = adminTemplate.match(/<form class="admin-member"[\s\S]+?<\/form>/)[0];
+  const people = addMember + ['member@example.test', 'other@example.test', 'owner@example.test'].map((email, index) => removeMember.replaceAll('{{.Email}}', email).replaceAll('{{.Role}}', index === 2 ? 'owner' : 'member').replaceAll('{{.UpdatedAt}}', '').replaceAll('{{if not .CanRemove}}disabled{{end}}', index === 2 ? 'disabled' : '')).join('');
   const bundles = await Promise.all(['welcome-source.js', 'admin-invitations-source.js'].map(entry => build({ entryPoints: [new URL('./' + entry, import.meta.url).pathname], bundle: true, write: false, format: 'iife' })));
   const trialBundle = await build({ stdin: { contents: `import {mountTrial,showRegistrationComplete} from './invitation-ui.mjs'; if(window.fixtureMode==='complete')showRegistrationComplete(document.querySelector('#trial'));else{window.fixtureTrial.status='trial_active';window.fixtureTrialUI=mountTrial(document.querySelector('#trial'),window.fixtureTrial,next=>window.fixtureChanges.push(next));}`, resolveDir: new URL('.', import.meta.url).pathname }, bundle: true, write: false, format: 'iife' });
   const server = createServer(async (req, res) => {
@@ -206,11 +261,11 @@ async function startFixture() {
     const mode = url.searchParams.get('mode') || 'welcome';
     const before = `<script>(${setup})(${JSON.stringify(mode)});</script>`, after = url.searchParams.has('preview') ? '' : `<script>addEventListener('DOMContentLoaded',()=>(${probe})());</script>`;
     let page;
-    if (mode.startsWith('admin')) page = `<html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/static/app.css"><link rel="stylesheet" href="/static/admin-invitations.css"></head><body class="admin-page"><main class="admin-shell"><section class="admin-section"><div id="adminInvitations"></div><div id="adminPeople"><span data-member-source-email="member@example.test"></span></div></section></main>${before}<script defer src="/admin.js"></script>${after}</body></html>`;
+    if (mode.startsWith('admin')) page = `<html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/static/app.css"><link rel="stylesheet" href="/static/admin-invitations.css"></head><body class="admin-page"><main class="admin-shell"><section class="admin-section"><div id="adminInvitations"></div><div id="adminPeople">${people}</div></section></main>${before}<script defer src="/admin.js"></script>${after}</body></html>`;
     else if (mode === 'trial' || mode === 'complete') page = `<html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/pwa/install-guide.css"></head><body><div id="trial"></div>${before}<script defer src="/trial.js"></script>${after}</body></html>`;
     else {
-      const trial = { id: 'fixture', status: mode === 'expired' ? 'registration_only' : 'not_started', streamSecondsRemaining: 900, activationsRemaining: 5, controlCodesRemaining: 5, authUrl: '/api/v1/auth/start?invite=1&returnTo=%2F', inviteUrl: `http://127.0.0.1:${server.address().port}/?invite=0123456789abcdefghijklmnopqrstuv` };
-      page = template.replaceAll('{{.InvitationJSON}}', mode === 'entry' ? 'null' : JSON.stringify(trial)).replaceAll('{{.InvitationEntry}}', String(mode === 'entry')).replaceAll('{{.AuthURL}}', '/api/v1/auth/start').replaceAll('{{.ManifestURL}}', '/manifest.webmanifest').replace(/\{\{[^}]+\}\}/g, '').replace('</head>', before + '</head>').replace('</body>', after + '</body>');
+      const trial = { id: 'fixture', status: mode === 'expired' ? 'registration_only' : 'not_started', streamSecondsRemaining: 900, activationsRemaining: 5, controlCodesRemaining: 5, authUrl: '/api/v1/auth/start?invite=1&returnTo=%2F', inviteUrl: `http://127.0.0.1:${server.address().port}/?invite=01234567` };
+      page = template.replaceAll('{{.InvitationJSON}}', mode.startsWith('entry') ? 'null' : JSON.stringify(trial)).replaceAll('{{.InvitationEntry}}', String(mode.startsWith('entry'))).replaceAll('{{.AuthURL}}', '/api/v1/auth/start').replaceAll('{{.ManifestURL}}', '/manifest.webmanifest').replace(/\{\{[^}]+\}\}/g, '').replace('</head>', before + '</head>').replace('</body>', after + '</body>');
     }
     res.setHeader('Content-Type', 'text/html; charset=utf-8'); res.end(page);
   });
@@ -223,7 +278,7 @@ if (process.argv.includes('--serve')) {
 } else test('invitation onboarding, transfer, registration boundary and administrator journey', { timeout: 120000 }, async () => {
   const {server, browser} = await startFixture();
   try {
-    for (const mode of ['welcome', 'takeover', 'expired', 'installed', 'remembered', 'entry', 'trial', 'complete', 'admin', 'admin-invalid', 'admin-invalid-values', 'admin-blocked']) {
+    for (const mode of ['welcome', 'failure', 'takeover', 'expired', 'installed', 'remembered', 'entry', 'entry-link', 'entry-legacy', 'entry-legacy-link', 'entry-rate-limited', 'trial', 'complete', 'admin', 'admin-invalid', 'admin-invalid-values', 'admin-blocked']) {
       const result = await renderBraveDOM(browser, `http://127.0.0.1:${server.address().port}/?mode=${mode}${mode === 'complete' ? '&registered=1' : ''}`, { windowSize: '390,850', waitExpression: '!!document.querySelector("#fixtureResult")' });
       const match = result.stdout.match(/<pre id="fixtureResult" hidden="">([^<]+)<\/pre>/); assert.ok(match, mode + ': missing report');
       const report = JSON.parse(match[1].replaceAll('&quot;', '"').replaceAll('&amp;', '&'));

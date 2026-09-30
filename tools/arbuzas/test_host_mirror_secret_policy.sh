@@ -7,7 +7,7 @@ SATIKSME_ENV="${MIRROR_ROOT}/etc/arbuzas/env/satiksme-bot.env"
 
 python3 - "${REPO_ROOT}" "${MIRROR_ROOT}" "${SATIKSME_ENV}" <<'PY'
 from pathlib import Path
-import importlib.util
+import tempfile
 import stat
 import subprocess
 import sys
@@ -15,28 +15,30 @@ import sys
 repo_root = Path(sys.argv[1])
 mirror_root = Path(sys.argv[2])
 satiksme_env = Path(sys.argv[3])
-host_mirror_script = repo_root / "tools/arbuzas/host_mirror.py"
-
-spec = importlib.util.spec_from_file_location("host_mirror_secret_policy", host_mirror_script)
-if spec is None or spec.loader is None:
-    raise SystemExit("could not load the host mirror policy")
-host_mirror = importlib.util.module_from_spec(spec)
-sys.modules[spec.name] = host_mirror
-spec.loader.exec_module(host_mirror)
-
-for rel in (
-    "etc/arbuzas/env/tiny-vless.env",
-    "etc/arbuzas/secrets/tiny-vless/capability.secret",
-    "etc/arbuzas/secrets/tiny-vless/cert/private.key",
-):
-    if host_mirror.required_private_mode(rel) != 0o600:
-        raise SystemExit(f"tiny-VLESS mirror path is not private: {rel}")
-
-retired_vivi_login = "data/local/pixel-stack/conf/apps/ticket-screen-vivi-login.env"
-if not host_mirror.is_excluded("pixel", retired_vivi_login):
-    raise SystemExit("retired ViVi login file is still managed by the Pixel mirror")
-if host_mirror.is_allowed("pixel", retired_vivi_login):
-    raise SystemExit("retired ViVi login file is still pushable by the Pixel mirror")
+host_mirror_script = repo_root / "tools/arbuzas/host-mirror.sh"
+with tempfile.TemporaryDirectory() as raw:
+    root = Path(raw)
+    remote, mirror = root / "remote", root / "mirror"
+    private = (
+        "etc/arbuzas/env/tiny-vless.env",
+        "etc/arbuzas/secrets/tiny-vless/capability.secret",
+        "etc/arbuzas/secrets/tiny-vless/cert/private.key",
+    )
+    for rel in private:
+        path = remote / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("disposable")
+        path.chmod(0o644)
+    subprocess.run([str(host_mirror_script), "pull", "--profile", "arbuzas", "--remote-root", str(remote), "--mirror-root", str(mirror)], check=True, stdout=subprocess.DEVNULL)
+    if any(stat.S_IMODE((mirror / rel).stat().st_mode) != 0o600 for rel in private):
+        raise SystemExit("tiny-VLESS mirror paths must be private")
+    retired = "data/local/pixel-stack/conf/apps/ticket-screen-vivi-login.env"
+    path = remote / retired
+    path.parent.mkdir(parents=True)
+    path.write_text("must not mirror")
+    subprocess.run([str(host_mirror_script), "pull", "--profile", "pixel", "--remote-root", str(remote), "--mirror-root", str(root / "pixel")], check=True, stdout=subprocess.DEVNULL)
+    if (root / "pixel" / retired).exists():
+        raise SystemExit("retired ViVi login file is still mirrored")
 
 
 def is_history(path: Path) -> bool:

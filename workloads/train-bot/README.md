@@ -6,11 +6,13 @@ For agent-specific context, test-login rules, and public verification pitfalls, 
 
 ## Runtime Shape
 
-The active production runtime is Docker on kitty-gration:
+The runtime is packaged for Docker on kitty-gration. Native deployment evidence
+is recorded in [live verification](rust/LIVE_VERIFICATION.md):
 
-1. A daily importer writes validated schedule snapshots from ViVi's official GTFS feed. PDF timetables are not merged into live journeys.
-2. The Go runtime serves the web app and Telegram bot.
-3. Persistent state and snapshots live under `/srv/arbuzas/train-bot`.
+1. The Rust `train-scrape` importer writes validated schedule snapshots from ViVi's official GTFS feed. Startup and daily jobs call the same executable. PDF timetables are not merged into live journeys.
+2. Rust `train-bundle` derives and publishes the versioned public schedule files. The runtime job remains the only owner of the active-version database update.
+3. Rust `train-bot` serves the web app and Telegram bot and owns scheduling, state access and notifications. Replaced Go runtime files and the temporary in-image fallback are removed after deployed acceptance; previous release images remain the rollback path.
+4. Persistent state and snapshots live under `/srv/arbuzas/train-bot`.
 
 ## Local Development
 
@@ -21,6 +23,41 @@ make run
 make build
 make docker-image-build
 ```
+
+These targets build the three native executables with Cargo. `make legacy-test`
+materializes the complete frozen old Go module and runs its tests, including
+the importer through its real native process and HTTP boundaries.
+Use `rust/target/release/train-scrape` for the existing `-date`, `-out-dir`,
+`-min-trains`, `-timeout-sec`, and `-vivi-gtfs-url` options. `SCRAPER_*` and `TZ`
+defaults are unchanged. The replaced Go launcher and wrappers are removed; use
+the native executable or `make scrape`. The installed runtime executable defaults to
+`/usr/local/bin/train-scrape`; `SCRAPER_EXECUTABLE` overrides that path for local runs.
+The bundle publisher is installed beside `train-bot`; `TRAIN_BUNDLE_EXECUTABLE`
+overrides its path, and `make run` sets both native paths for local development.
+
+`make runtime-test` materializes the pinned previous Go release from Git into a
+temporary directory, then runs the Go/native HTTP comparison and isolated
+real-database Go → Rust → Go journey. It requires Git history, the existing
+SpacetimeDB CLI, Go, Cargo, Python and module npm dependencies; it never uses
+production state or installs the old runtime.
+See [native runtime verification](docs/rust-runtime-verification.md) for the
+local checks and [live verification](rust/LIVE_VERIFICATION.md) for deployed proof.
+
+The native runtime also provides the bounded operator commands
+`train-bot spacetime-sync`, `train-bot spacetime-profile`, and
+`train-bot test-login-link`. Sync and profile retain their existing flags and
+environment variables. `make test-login-link` builds and invokes that same
+native runtime. See [operator verification](rust/OPERATOR_VERIFICATION.md)
+for the frozen Go comparison and actual disposable database/HTTP proof.
+The replaced Go operator source and dependencies have been removed after that
+comparison. `make legacy-test` recovers their exact original module from Git;
+runtime/HTTP comparison fixtures keep their separate accepted old revision.
+SQL migrations, browser assets, and the HTML shell remain at their existing
+paths because the native runtime consumes them.
+
+`spacetime-sync -dry-run` retains its previous effect: it publishes the runtime
+configuration, but does not replace the schedule. Use a disposable database for
+checks requiring no production writes.
 
 ## Important Runtime Config
 
@@ -37,26 +74,11 @@ SINGLE_INSTANCE_LOCK_PATH=/srv/arbuzas/train-bot/run/train-bot.lock
 
 ## Agent Testing Login
 
-TrainBot now has a fixed-user test login path for browser agents. It is opt-in, one-time, short-lived, and resets that fixed test user back to a clean baseline before the session is created.
-
-Enable it with these runtime settings:
-
-```bash
-TRAIN_WEB_TEST_LOGIN_ENABLED=true
-TRAIN_WEB_TEST_USER_ID=7001
-TRAIN_WEB_TEST_TICKET_SECRET_FILE=/etc/arbuzas/secrets/train-bot-test-ticket.secret
-TRAIN_WEB_TEST_TICKET_TTL_SEC=60
-```
-
-Mint the one-time link from the workload root:
-
-```bash
-make test-login-link
-```
-
-The command prints a `/app?test_ticket=...` URL. Agents should open that minted URL directly. They do not need Telegram for this path.
-
-Full setup and troubleshooting steps live in [Agent test login](./docs/agent-test-login.md).
+Use the existing signed-in Brave session or normal Telegram login. The native
+server returns 404 for the legacy fixed-user test-login route, as the Go server
+already did in production. `make test-login-link` remains an operator command
+for legacy environments; it does not enable that route in the native service.
+Its original instructions remain in [Agent test login](./docs/agent-test-login.md).
 
 ## Canonical Release Flow
 
@@ -74,6 +96,8 @@ Full setup and troubleshooting steps live in [Agent test login](./docs/agent-tes
 - [Daily freshness check](./docs/daily-freshness-check.md)
 - [Missing schedule recovery](./docs/missing-schedule-recovery.md)
 - [Agent test login](./docs/agent-test-login.md)
+- [Rust importer verification](./docs/rust-importer-verification.md)
+- [Rust bundle verification](./docs/rust-bundle-verification.md)
 
 ## Notes
 

@@ -1,30 +1,41 @@
-.PHONY: run test build tidy scrape \
+.PHONY: run test build scrape \
 	spacetime-install spacetime-build spacetime-publish-local \
 	web-client-install web-client-build web-static-test clean-local \
-	test-login-link docker-image-build
+	test-login-link docker-image-build scraper-build runtime-test legacy-test operator-test
 
-LDFLAGS := $(shell bash ./scripts/ldflags.sh)
 SPACETIME ?= $(HOME)/.local/bin/spacetime
 SPACETIME_SERVER ?= http://127.0.0.1:3100
 SPACETIME_ENV ?= local
 
-run:
-	go run -ldflags "$(LDFLAGS)" ./cmd/bot
+run: scraper-build
+	SCRAPER_EXECUTABLE="$(CURDIR)/rust/target/release/train-scrape" TRAIN_BUNDLE_EXECUTABLE="$(CURDIR)/rust/target/release/train-bundle" ./rust/target/release/train-bot
 
-test: web-static-test
-	go test ./...
+test: scraper-build web-static-test
+	cargo test --locked --manifest-path ./rust/Cargo.toml --target-dir ./rust/target -j 1
+	$(MAKE) operator-test
 
-build:
-	go build -ldflags "$(LDFLAGS)" -o ./bin/train-bot ./cmd/bot
+legacy-test: scraper-build
+	python3 ./rust/tests/legacy_go.py --test
 
-tidy:
-	go mod tidy
+operator-test:
+	python3 ./rust/tests/operator_journey.py
 
-scrape:
-	go run ./cmd/scrape
+build: scraper-build
+	mkdir -p ./bin
+	cp ./rust/target/release/train-bot ./rust/target/release/train-scrape ./rust/target/release/train-bundle ./bin/
+
+scraper-build:
+	./scripts/ldflags.sh --rust cargo build --locked --release --manifest-path ./rust/Cargo.toml --target-dir ./rust/target -j 1
+
+runtime-test:
+	python3 ./rust/tests/http_compat.py
+	python3 ./rust/tests/runtime_journey.py
+
+scrape: scraper-build
+	./rust/target/release/train-scrape
 
 test-login-link:
-	go run ./cmd/test-login-link
+	cargo run --locked --release --manifest-path ./rust/Cargo.toml --target-dir ./rust/target --bin train-bot -j 1 -- test-login-link
 
 spacetime-install:
 	cd ./spacetimedb && npm install
@@ -43,8 +54,8 @@ web-client-install:
 web-client-build:
 	./scripts/build_web_client.sh
 
-web-static-test:
-	node --test ./internal/web/static/app.test.js ./internal/web/static/arrow-ui.test.js ./internal/web/static/external-feed.test.js
+web-static-test: web-client-build
+	node --test ./internal/web/static/app.test.js ./internal/web/static/arrow-ui.test.js ./internal/web/static/external-feed.test.js ./internal/web/static/live-client.test.js
 
 clean-local:
 	rm -rf ./.artifacts ./output ./bin ./tmp ./node_modules ./web-client/node_modules ./spacetimedb/node_modules ./spacetimedb/dist

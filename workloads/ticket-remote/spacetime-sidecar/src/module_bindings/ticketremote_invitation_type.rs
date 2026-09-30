@@ -30,6 +30,8 @@ pub struct TicketremoteInvitation {
     pub revoked_at: String,
     pub redeemed_at: String,
     pub redeemed_email: String,
+    pub share_code: Option<String>,
+    pub share_token_hash: Option<String>,
 }
 
 impl __sdk::InModule for TicketremoteInvitation {
@@ -63,6 +65,8 @@ pub struct TicketremoteInvitationCols {
     pub revoked_at: __sdk::__query_builder::Col<TicketremoteInvitation, String>,
     pub redeemed_at: __sdk::__query_builder::Col<TicketremoteInvitation, String>,
     pub redeemed_email: __sdk::__query_builder::Col<TicketremoteInvitation, String>,
+    pub share_code: __sdk::__query_builder::Col<TicketremoteInvitation, Option<String>>,
+    pub share_token_hash: __sdk::__query_builder::Col<TicketremoteInvitation, Option<String>>,
 }
 
 impl __sdk::__query_builder::HasCols for TicketremoteInvitation {
@@ -107,6 +111,8 @@ impl __sdk::__query_builder::HasCols for TicketremoteInvitation {
             revoked_at: __sdk::__query_builder::Col::new(table_name, "revoked_at"),
             redeemed_at: __sdk::__query_builder::Col::new(table_name, "redeemed_at"),
             redeemed_email: __sdk::__query_builder::Col::new(table_name, "redeemed_email"),
+            share_code: __sdk::__query_builder::Col::new(table_name, "share_code"),
+            share_token_hash: __sdk::__query_builder::Col::new(table_name, "share_token_hash"),
         }
     }
 }

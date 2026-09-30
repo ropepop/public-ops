@@ -1,12 +1,29 @@
-.PHONY: test build tidy spacetime-install spacetime-build spacetime-test activation-report spacetime-sidecar-bindings spacetime-sidecar-bindings-check spacetime-sidecar-build spacetime-sidecar-test web-client-install web-client-build client-hdr-real-gpu-serve docker-image-build clean-local
+.PHONY: test build spacetime-install spacetime-build spacetime-test activation-report spacetime-sidecar-bindings spacetime-sidecar-bindings-check spacetime-sidecar-build spacetime-sidecar-test web-client-install web-client-build client-hdr-real-gpu-serve docker-image-build clean-local
 .PHONY: statistics-test
 .PHONY: checkin-test
 .PHONY: invitation-test
+.PHONY: idle-refresh-test
+.PHONY: native-build native-test legacy-test reports-test
+
+native-build:
+	cd ./rust && cargo build --locked --bin ticket-remote
+
+native-test: native-build
+	cd ./rust && TICKET_REMOTE_TEST_BINARY="$$(pwd)/target/debug/ticket-remote" cargo test --locked
+	python3 ./rust/tests/auth_config_compat.py
+	python3 ./rust/tests/auth_http_journeys.py ./rust/target/debug/ticket-remote
+	python3 ./rust/tests/monitoring_http_journeys.py ./rust/target/debug/ticket-remote
+	python3 ./rust/tests/activity_http_journeys.py ./rust/target/debug/ticket-remote
+	python3 ./rust/tests/admin_http_journeys.py ./rust/target/debug/ticket-remote
 
 invitation-test:
 	python3 ./spacetimedb/tests/test_invitations.py
 	cd ./web-client && node --test ./invitation.browser.test.mjs
-	go test ./internal/auth ./internal/web -run 'Guest|Invitation|Trial'
+	$(MAKE) native-build
+	python3 ./rust/tests/auth_http_journeys.py ./rust/target/debug/ticket-remote
+
+idle-refresh-test:
+	python3 ./spacetimedb/tests/test_idle_refresh.py
 
 checkin-test:
 	python3 ./spacetimedb/tests/test_checkin.py
@@ -18,13 +35,13 @@ statistics-test:
 
 SPACETIME ?= $(HOME)/.local/bin/spacetime
 
-test: spacetime-sidecar-bindings-check spacetime-test
+test: spacetime-sidecar-bindings-check spacetime-test native-test
 	cd ./web-client && npm test
-	go test ./...
 	cd ./spacetime-sidecar && cargo test
 
-build:
-	go build -o ./bin/ticket-remote ./cmd/ticket-remote
+build: native-build
+	mkdir -p ./bin
+	cp ./rust/target/debug/ticket-remote ./bin/ticket-remote
 
 spacetime-sidecar-build:
 	cd ./spacetime-sidecar && cargo build
@@ -32,8 +49,8 @@ spacetime-sidecar-build:
 spacetime-sidecar-test: spacetime-sidecar-bindings-check
 	cd ./spacetime-sidecar && cargo test
 
-tidy:
-	go mod tidy
+legacy-test:
+	python3 ./rust/tests/legacy_go.py --test
 
 spacetime-install:
 	cd ./spacetimedb && npm install
@@ -46,6 +63,9 @@ spacetime-test:
 
 activation-report:
 	./scripts/report-activation-ledger.sh
+
+reports-test:
+	python3 ./rust/tests/operator_reports_e2e.py
 
 spacetime-sidecar-bindings:
 	$(SPACETIME) generate --lang rust --out-dir ./spacetime-sidecar/src/module_bindings --module-path ./spacetimedb --yes

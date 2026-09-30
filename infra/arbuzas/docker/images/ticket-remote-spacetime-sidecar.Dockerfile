@@ -17,10 +17,13 @@ WORKDIR /src/workloads/ticket-remote/spacetime-sidecar
 COPY workloads/ticket-remote/spacetime-sidecar/Cargo.toml workloads/ticket-remote/spacetime-sidecar/Cargo.lock ./
 COPY workloads/ticket-remote/spacetime-sidecar/src ./src
 
+# Archives may have older source timestamps than a cached build. Keep dependency
+# caches, but always compile this release's application code.
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
   --mount=type=cache,target=/usr/local/cargo/git \
   --mount=type=cache,target=/src/workloads/ticket-remote/spacetime-sidecar/target \
   set -eux; \
+  cargo clean --release --package ticket-remote-spacetime-sidecar; \
   cargo build --release; \
   bin="/src/workloads/ticket-remote/spacetime-sidecar/target/release/ticket-remote-spacetime-sidecar"; \
   cp "$bin" /tmp/ticket-remote-spacetime-sidecar

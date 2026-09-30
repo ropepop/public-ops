@@ -36,12 +36,31 @@ make spacetime-build
 make web-client-build
 ```
 
+The server runs from `rust/`. `make build` writes the native executable to
+`bin/ticket-remote`; `make test` exercises it along with the browser, database and
+sidecar checks. Migration comparisons use the accepted Go source frozen at
+`645ca9031b4a89ad3848591127fbae060bac72d5`, including its module and asset context.
+`make legacy-test` runs those historical Go tests in a disposable directory.
+Go remains a test tool; the current Docker image builds only the Rust server.
+See [source retirement verification](rust/SOURCE_RETIREMENT.md).
+
 The reusable real-GPU HDR check lives at `web-client/client-hdr-real-gpu.html`. Serve that directory from localhost in a browser with WebGPU enabled; it renders and reads back the internal 1x identity patch plus the 2x, 3x, 4x, 5x, and 6x user-selectable patches through both the linear-canvas and encoded-sRGB paths. This verifies the GPU signal values, not physical display brightness.
+
+## Read-only operator reports
+
+`make activation-report` and `./scripts/trace-spacetime.sh` build and invoke
+the existing native executable through thin launchers. They retain the installed
+Spacetime CLI's authentication and the original environment settings, dates,
+projections and limits. They query private state without starting the Ticket
+server or changing phone demand. `make reports-test` checks them against the
+frozen original scripts over an actual populated disposable database; see
+[the report verification](rust/OPERATOR_REPORTS_VERIFICATION.md). Keep trace
+output private.
 
 ## Runtime Model
 
 - Foreground viewing submits one sample every five seconds, independently of stream-presence refresh. The server owns the time slot, Riga day and account identity, and deduplicates concurrent tabs/devices. Hidden or disconnected pages never submit catch-up samples. Only one sample may be in flight per connection; reconnect discards its local pending state. A sample still pending after ten seconds triggers existing database recovery without replay. An activity rejection does not interrupt the stream.
-- Browser failures retain their stage and a fixed error category; raw SDK errors never leave the browser. Reports use the existing authenticated video socket, at most once per reason every 30 seconds after a successful send. Delivery remains best-effort while that socket is unavailable. Statistics calculations live in `spacetimedb/src/member_activity.rs`, `spacetime-sidecar/src/statistics.rs`, and `internal/web/admin_statistics.go`; schemas and administrative access remain unchanged.
+- Browser failures retain their stage and a fixed error category; raw SDK errors never leave the browser. Reports use the existing authenticated video socket, at most once per reason every 30 seconds after a successful send. Delivery remains best-effort while that socket is unavailable. Statistics calculations live in `spacetimedb/src/member_activity.rs` and `spacetime-sidecar/src/statistics.rs`; `rust/src/pages.rs` serves their existing projection. Schemas and administrative access remain unchanged.
 
 - General mode: linked users can view the ViVi ticket stream together.
 - Control-code requests: a linked user enters 2-8 digits in the webpage, a member-only Spacetime reducer queues the request, the phone automates ViVi, and the requester browser accepts and freezes one exact generated stream frame locally. The ordinary SDR frame remains the capture authority and is always prepared as the fallback. When browser HDR is active, the same HDR view continues through the dialog and phone execution, and the result card may hold the matching HDR frame only after its GPU and compositor presentation milestones complete. Otherwise the browser uses the SDR image only after it has decoded, remained visible through two paint frames, and passed an on-screen bounds check. Assigning an image URL is not an acknowledgement, and Pixel must not send ViVi result screenshot bytes to the browser.

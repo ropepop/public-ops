@@ -29,7 +29,7 @@ The explicit protected release can temporarily make the retained count exceed 10
 Preview the policy without deleting anything:
 
 ```bash
-python3 tools/arbuzas/local_release_gc.py \
+./tools/arbuzas/local_release_gc.sh \
   --releases-root output/arbuzas/releases \
   --protect-release-id "<current-release-id>" \
   --max-age-hours 72 \
@@ -45,6 +45,31 @@ Deploy-time settings:
 - `ARBUZAS_LOCAL_RELEASE_CLEANUP_DRY_RUN=false`
 
 Set the dry-run switch to `true` to exercise the automatic path without removing a bundle. Local cleanup failures are reported as warnings after successful validation and do not turn a working deploy into a failed deploy.
+
+The launcher builds the workload-local Rust executable with Cargo, then runs it
+with the same arguments. It requires the local Rust toolchain. Its retention,
+dry-run, protected-release, and reporting behavior is unchanged. The previous
+Python implementation remains recoverable from Git if rollback is needed.
+
+Verification on 2026-09-29 compared the Rust cleanup source (SHA-256
+`f55e0a1b2cc69337c806d8bd383d4c248f4ec025f12b40506814b17f188a7e06`)
+with the Python implementation at `9ba9f691be31cddcf324a61bf3fab0d637121fc0`:
+45 disposable directory comparisons produced identical successful reports and
+retained/deleted paths. Seven command-level checks passed through this launcher:
+dry runs, actual retention, protected releases, date/name ties, symlink isolation
+and byte counts, malformed input, permission failure/retry, and interrupted
+deletion/resume. Resumption uses the same retention rules; removing children can
+refresh a partial directory's modification time. No production cleanup was run
+as an experiment. The next normal successful deploy exercises the automatic hook.
+
+With 100 disposable releases, 11 dry runs each succeeded. First/warm-median/warm-p95
+milliseconds were Python 42.95/36.68/43.20, native Rust 9.28/5.12/6.30, and the
+launcher 221.93/104.58/110.60. These are first invocation and warm measurements,
+not an operating-system cold-cache test. Peak resident memory for Python versus
+the native executable was 20.71 versus 4.39 MB. The launcher's Cargo freshness
+check adds about 0.1 seconds to the deploy path while ensuring source changes
+cannot silently run an old executable. The existing memory reporter's command
+test and the Rust compiler/linter checks also passed after adding this binary.
 
 ### Manual broad scratch cleanup
 

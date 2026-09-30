@@ -5,10 +5,13 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 DEPLOY_SCRIPT="${SCRIPT_DIR}/deploy.sh"
 tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/arbuzas-deployment-reporting-test.XXXXXX")"
+trap 'rm -rf "${tmp_dir}"' EXIT
 fake_bin="${tmp_dir}/bin"
 capture="${tmp_dir}/spacetime-calls"
-mkdir -p "${fake_bin}"
-trap 'rm -rf "${tmp_dir}"' EXIT
+mkdir -p "${fake_bin}" "${tmp_dir}/mirror" "${tmp_dir}/empty-remote"
+tar -C "${tmp_dir}/empty-remote" -cf "${tmp_dir}/empty-mirror.tar" .
+bash "${SCRIPT_DIR}/host-mirror.sh" pull --profile arbuzas \
+  --mirror-root "${tmp_dir}/mirror" --remote-root "${tmp_dir}/empty-remote" >/dev/null
 
 write_fake() {
   local name="$1"
@@ -20,7 +23,11 @@ write_fake() {
 write_fake ssh \
   '#!/usr/bin/env bash' \
   'sleep "${DEPLOYMENT_REPORTING_TEST_SSH_SLEEP_SECONDS:-0}"' \
-  'printf "%s\n" "/srv/arbuzas/tiny-vless/config-rollbacks/pending.test"' \
+  'if [[ "$*" == *"--ignore-failed-read"* ]]; then' \
+  '  cat "${DEPLOYMENT_REPORTING_TEST_EMPTY_TAR:?}"' \
+  'else' \
+  '  printf "%s\n" "/srv/arbuzas/tiny-vless/config-rollbacks/pending.test"' \
+  'fi' \
   'exit "${DEPLOYMENT_REPORTING_TEST_SSH_EXIT:-0}"'
 write_fake scp \
   '#!/usr/bin/env bash' \
@@ -89,6 +96,8 @@ assert_phase_bundle() {
 
 reported_env=(
   "DEPLOYMENT_REPORTING_TEST_CAPTURE=${capture}"
+  "DEPLOYMENT_REPORTING_TEST_EMPTY_TAR=${tmp_dir}/empty-mirror.tar"
+  "ARBUZAS_HOST_MIRROR_ROOT=${tmp_dir}/mirror"
   "OPERATIONAL_LOGGING_TEST_CAPTURE=${capture}"
   "OPERATIONAL_LOGGING_SPACETIME_BIN=${fake_bin}/spacetime"
   "OPERATIONAL_LOGGING_RETRY_ATTEMPTS=1"
@@ -152,12 +161,12 @@ assert_phase_bundle ok
 : > "${capture}"
 set +e
 env "${reported_env[@]}" \
-  DEPLOYMENT_REPORTING_TEST_PYTHON_EXIT=7 \
+  DEPLOYMENT_REPORTING_TEST_SSH_EXIT=7 \
   bash "${DEPLOY_SCRIPT}" deploy-config \
     --ssh-host timing-test-host --ssh-user timing-test-user >/dev/null 2>&1
 failed_operation_status=$?
 set -e
-if [[ "${failed_operation_status}" != "7" ]]; then
+if [[ "${failed_operation_status}" != "1" ]]; then
   printf 'deploy-config did not preserve the failed phase exit code: %s\n' "${failed_operation_status}" >&2
   exit 1
 fi

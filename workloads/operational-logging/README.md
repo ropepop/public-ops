@@ -133,16 +133,36 @@ Paused and otherwise uninspectable databases are named and make the default
 result incomplete. `--allow-incomplete` is available only after those databases
 have been deliberately reviewed; it does not waive unknown candidate tables or
 the core contract that exactly one private canonical log-data table must exist.
-The fixture-backed inventory contract is included in `make test`.
+The existing launcher builds the locked shared Rust operator package and runs
+its schema-only inventory mode; a Rust toolchain is required. The former Python
+interpreter override is retired. The fixture-backed inventory contract is
+included in `make test`, and the frozen CLI comparison and actual authenticated
+read-only receipts are recorded in
+[`PRIVATE_LOG_INVENTORY_VERIFICATION.md`](../../tools/arbuzas/rust/PRIVATE_LOG_INVENTORY_VERIFICATION.md).
 
 ## Deployment timing reporter
 
 Use `scripts/report-deployment.sh`. It supports `run-start` and the preferred
-atomic `run-complete` command. The reporter defaults to a detached,
+atomic `run-complete` command. Its existing launcher builds the workload-local
+Rust package with the locked dependencies, then runs it. A Rust toolchain is
+required in the source checkout. The reporter defaults to a detached,
 best-effort call and never receives deployment output.
 
-The repo deployment script launches it in a detached process with `--wait`, so
-bounded reporter retries remain outside the deployment's critical path.
+The repo deployment script prepares the source-fresh reporter once before the
+run starts, then uses its native `clock-millis` command for every phase. It
+starts reporting through `detach-report`, which launches the same executable
+in a new session with `--wait`; bounded retries and network latency stay outside
+the deployment path. Cargo is not invoked per phase or reporting event. Build,
+clock, and logging failures remain best effort; the standalone reporter's
+`--strict` option returns a failure. The established launcher validates sources
+before execution, so a previous build cannot silently hide edits.
+
+Run `make reporter-test` for old/new executable command, retry, signal, and
+resource comparisons. The old shell implementation is retained only as a Git
+blob used by the compatibility fixture. See [reporter/VERIFICATION.md](reporter/VERIFICATION.md)
+for the original canonical logging journey, and
+[reporter/CLOCK_VERIFICATION.md](reporter/CLOCK_VERIFICATION.md) for native clock,
+detached retry, measured startup cost and current production timing evidence.
 
 Configuration:
 
@@ -152,7 +172,6 @@ Configuration:
 - `OPERATIONAL_LOGGING_SPACETIME_ROOT` (optional isolated CLI/auth directory)
 - `OPERATIONAL_LOGGING_RETRY_ATTEMPTS` (default `7`, range `1..10`)
 - `OPERATIONAL_LOGGING_RETRY_BASE_DELAY_SECONDS` (default `1`, range `0..30`)
-- `OPERATIONAL_LOGGING_PYTHON_BIN` (optional Python path used by the repo deploy wrapper)
 
 ## Production target
 

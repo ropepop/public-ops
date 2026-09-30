@@ -139,30 +139,6 @@ export function adminRedetectTicketActionV3TerminalMessage(action) {
   return 'Ticket redetection stopped safely without an unproven action.';
 }
 
-export function ticketCurrentSwitchView(current, now = Date.now()) {
-  if (!current || !Number.isFinite(now) || !(Date.parse(current.expiresAt) > now)) return '';
-  return ['latest_unactivated', 'recent_activated'].includes(current.currentView) ? current.currentView : '';
-}
-
-export function ticketActionV3SmartSwitchForView(currentView) {
-  if (String(currentView || '') === 'latest_unactivated') {
-    return {
-      label: 'Skatīt pēdējo reģistrēto biļeti',
-      target: 'show_recent_activated'
-    };
-  }
-  if (String(currentView || '') === 'recent_activated') {
-    return {
-      label: 'Atgriezties pie nereģistrētās biļetes',
-      target: 'return_to_latest_unactivated'
-    };
-  }
-  return {
-    label: 'Skatīt pēdējo reģistrēto biļeti',
-    target: ''
-  };
-}
-
 export function ticketMemberLimitBlocks(limits, kind) {
   if (!limits) return true;
   if (limits.effectiveLimited === false) return false;

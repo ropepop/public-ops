@@ -1,10 +1,16 @@
-.PHONY: build test reporter-test deploy-integration-test migration-test inventory-test
+.PHONY: build test reporter-build reporter-test deploy-integration-test migration-test inventory-test
 
 build:
 	spacetime build
 
-reporter-test:
+reporter-build:
+	cargo build --locked --release --manifest-path ./reporter/Cargo.toml -j1
+
+reporter-test: reporter-build
 	bash ./scripts/report-deployment_test.sh
+	python3 ./reporter/tests/compatibility.py
+	python3 ./reporter/tests/clock_e2e.py
+	python3 ./reporter/tests/detached_e2e.py
 
 deploy-integration-test:
 	bash ./scripts/deploy_integration_test.sh

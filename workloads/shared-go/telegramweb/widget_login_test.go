@@ -72,7 +72,7 @@ func widgetHash(t *testing.T, values url.Values, botToken string) string {
 		lines = append(lines, key+"="+values.Get(key))
 	}
 	secret := sha256.Sum256([]byte(botToken))
-	return hex.EncodeToString(hmacSHA256(secret[:], []byte(strings.Join(lines, "\n"))))
+	return hex.EncodeToString(testHMACSHA256(secret[:], []byte(strings.Join(lines, "\n"))))
 }
 
 func cloneValues(values url.Values) url.Values {

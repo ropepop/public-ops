@@ -274,7 +274,9 @@ export function mountActivityStatistics(documentRef = document) {
     mode: 'compact',
     updatedAt: payload.serverTime || '',
     refreshStatus: '',
-    expandedDay: statistics.model.activeDays.length > 0 ? statistics.model.activeDays[0].day : ''
+    expandedDay: statistics.model.activeDays.length > 0 ? statistics.model.activeDays[0].day : '',
+    previewDay: '',
+    previewHour: -1
   });
   mount.textContent = '';
 
@@ -294,7 +296,7 @@ export function mountActivityStatistics(documentRef = document) {
       <div class="admin-statistics-view-controls">
         <p class="admin-statistics-view-note">
           ${() => viewState.mode === 'compact'
-            ? 'Each day is scaled to its busiest hour; details show exact times.'
+            ? 'Each day is scaled to its busiest hour. Hover or touch the chart for exact hour details.'
             : 'All 30 days and 24 hours are shown.'}
         </p>
         <button
@@ -335,10 +337,10 @@ export function mountActivityStatistics(documentRef = document) {
                   </span>
                 </button>
               </h3>
-              <div class="admin-statistics-chart" role="group" aria-label="Measured viewing time by hour">
+              <div class="admin-statistics-chart" role="group" tabindex="0" data-statistics-chart data-statistics-day="${day.day}" aria-label="Measured viewing time by hour. Use arrow keys to inspect hours; press Enter for details.">
                 <ol class="admin-statistics-bars">
                   ${() => day.hours.map((hour) => html`
-                    <li>
+                    <li class="${() => viewState.previewDay === day.day && viewState.previewHour === hour.hour ? 'is-inspected' : ''}">
                       <span class="${() => hour.totalSeconds ? `admin-statistics-bar is-active level-${Math.max(1, Math.ceil(10 * hour.totalSeconds / day.maxHourSeconds))}` : 'admin-statistics-bar'}" aria-hidden="true"></span>
                       <span class="admin-statistics-bar-label">${() => `${hour.label}:00–${hour.label}:59: ${formatActivityDuration(hour.totalSeconds)} measured viewing time`}</span>
                     </li>
@@ -403,6 +405,14 @@ export function mountActivityStatistics(documentRef = document) {
           </tbody>
         </table>
       </div>
+      <span class="admin-statistics-bar-label" id="adminStatisticsHourAnnouncement" role="status" aria-live="polite" aria-atomic="true">
+        ${() => {
+          const day = statistics.model.activeDays.find((candidate) => candidate.day === viewState.previewDay);
+          const hour = day?.hours[viewState.previewHour];
+          return hour ? `${day.displayLabel}, ${hour.label}:00–${hour.label}:59: ${formatActivityDuration(hour.totalSeconds)} viewing time, ${hour.entries.length} ${hour.entries.length === 1 ? 'person' : 'people'}. Press Enter for details.` : '';
+        }}
+      </span>
+      <div class="admin-statistics-hour-preview" id="adminStatisticsHourPreview" role="region" aria-label="Selected hour details" tabindex="-1" hidden="${() => !viewState.previewDay}"></div>
       <details class="admin-statistics-count-details"><summary>How activity is counted</summary>
         <div class="admin-statistics-action-summary">${() => renderMetrics(statistics.model.metrics, true)}</div>
         <p class="admin-statistics-count-key">Counts = successful / accepted requests. Reg = registration; Code = code generation.</p>
@@ -413,7 +423,204 @@ export function mountActivityStatistics(documentRef = document) {
 
   const viewToggle = documentRef.getElementById('adminStatisticsViewToggle');
   const compactView = documentRef.getElementById('adminStatisticsCompactView');
+  const preview = documentRef.getElementById('adminStatisticsHourPreview');
+  let renderedPreview = { model: null, day: '', hour: -1 };
+  let previewInput = '';
+  let anchor = { x: 0, y: 0 };
+  let positionFrame = 0;
+  let dismissTimer = 0;
+  let touchPointerId = null;
+  let touchStartY = 0;
+  let focusedChart = null;
+  let suppressFocusPreview = false;
+  const clearDismiss = () => {
+    if (dismissTimer) viewRef.clearTimeout(dismissTimer);
+    dismissTimer = 0;
+  };
+  const closePreview = () => {
+    clearDismiss();
+    if (positionFrame) viewRef.cancelAnimationFrame(positionFrame);
+    positionFrame = 0;
+    preview.style.visibility = 'hidden';
+    previewInput = '';
+    touchPointerId = null;
+    viewState.previewDay = '';
+    viewState.previewHour = -1;
+  };
+  const fillPreview = () => {
+    const { model } = statistics;
+    const day = model.activeDays.find((candidate) => candidate.day === viewState.previewDay);
+    if (!day) return;
+    const hour = day.hours[viewState.previewHour];
+    if (renderedPreview.model === model && renderedPreview.day === day.day && renderedPreview.hour === hour.hour) return;
+    const heading = documentRef.createElement('div');
+    heading.className = 'admin-statistics-hour-preview-heading';
+    heading.textContent = `${day.displayLabel} · ${hour.label}:00–${hour.label}:59`;
+    const total = documentRef.createElement('div');
+    total.className = 'admin-statistics-hour-preview-total';
+    total.textContent = `${formatActivityDuration(hour.totalSeconds)} measured viewing time`;
+    const content = [heading, total];
+    const hourTotals = emptyCounts();
+    for (const entry of hour.entries) addCounts(hourTotals, entry);
+    const hourMetrics = metricsFor(hourTotals);
+    if (hourMetrics.length) {
+      const metrics = documentRef.createElement('div');
+      metrics.className = 'admin-statistics-metrics';
+      for (const metric of hourMetrics) {
+        const item = documentRef.createElement('span');
+        item.className = 'admin-statistics-metric';
+        item.setAttribute('role', 'img');
+        item.setAttribute('aria-label', metric.description);
+        item.textContent = `${metric.label} ${metric.text}`;
+        metrics.append(item);
+      }
+      content.push(metrics);
+    }
+    const source = documentRef.getElementById(day.panelId)?.querySelector(`[data-statistics-active-hour="${hour.hour}"] .admin-statistics-entry-list`);
+    if (source) content.push(source.cloneNode(true));
+    else {
+      const empty = documentRef.createElement('p');
+      empty.className = 'admin-statistics-hour-preview-empty';
+      empty.textContent = 'No activity recorded in this hour.';
+      content.push(empty);
+    }
+    const scrollTop = renderedPreview.day === day.day && renderedPreview.hour === hour.hour ? preview.scrollTop : 0;
+    preview.replaceChildren(...content);
+    preview.scrollTop = scrollTop;
+    renderedPreview = { model, day: day.day, hour: hour.hour };
+  };
+  const positionPreview = () => {
+    positionFrame = 0;
+    if (!viewState.previewDay || preview.hidden) return;
+    fillPreview();
+    const width = preview.getBoundingClientRect().width;
+    const scale = width / preview.offsetWidth;
+    const naturalHeight = Math.min(320, preview.scrollHeight * scale);
+    const above = Math.max(0, anchor.y - 20);
+    const below = Math.max(0, viewRef.innerHeight - anchor.y - 20);
+    const placeAbove = above >= naturalHeight || above >= below;
+    preview.style.maxHeight = `${Math.min(320, placeAbove ? above : below) / scale}px`;
+    const height = preview.getBoundingClientRect().height;
+    preview.style.left = `${Math.max(8, Math.min(anchor.x - width / 2, viewRef.innerWidth - width - 8)) / scale}px`;
+    preview.style.top = `${Math.max(8, Math.min(placeAbove ? anchor.y - height - 12 : anchor.y + 12, viewRef.innerHeight - height - 8)) / scale}px`;
+    preview.style.visibility = 'visible';
+  };
+  const schedulePosition = () => {
+    if (positionFrame) viewRef.cancelAnimationFrame(positionFrame);
+    positionFrame = viewRef.requestAnimationFrame(positionPreview);
+  };
+  const showPreview = (day, hour, x, y, input) => {
+    if (!statistics.model.activeDays.some((candidate) => candidate.day === day)) return;
+    clearDismiss();
+    previewInput = input;
+    anchor = { x, y };
+    viewState.previewHour = hour;
+    viewState.previewDay = day;
+    schedulePosition();
+  };
+  const chartAt = (target) => {
+    const chart = target && typeof target.closest === 'function' ? target.closest('[data-statistics-chart]') : null;
+    return chart && compactView.contains(chart) ? chart : null;
+  };
+  const hourAt = (chart, x) => {
+    const bounds = chart.querySelector('.admin-statistics-bars').getBoundingClientRect();
+    return Math.max(0, Math.min(23, Math.floor(24 * (x - bounds.left) / bounds.width)));
+  };
+  const showAtPointer = (chart, event, input) => {
+    showPreview(chart.getAttribute('data-statistics-day'), hourAt(chart, event.clientX), event.clientX, event.clientY, input);
+  };
+  const onPointerMove = (event) => {
+    const chart = chartAt(event.target);
+    if (event.pointerType === 'touch') {
+      if (event.pointerId !== touchPointerId) return;
+      if (Math.abs(event.clientY - touchStartY) > 12) {
+        touchPointerId = null;
+        closePreview();
+      } else if (chart) showAtPointer(chart, event, 'touch');
+      return;
+    }
+    if (event.pointerType !== 'mouse' && event.pointerType !== 'pen') return;
+    if (chart) showAtPointer(chart, event, 'mouse');
+    else if (preview.contains(event.target)) clearDismiss();
+    else if (previewInput === 'mouse' && !dismissTimer) dismissTimer = viewRef.setTimeout(closePreview, 150);
+  };
+  const onPointerDown = (event) => {
+    const chart = chartAt(event.target);
+    if (event.pointerType === 'touch' && chart) {
+      touchPointerId = event.pointerId;
+      touchStartY = event.clientY;
+      showAtPointer(chart, event, 'touch');
+    } else if (!chart && !preview.contains(event.target)) closePreview();
+  };
+  const onPointerUp = (event) => {
+    if (event.pointerId === touchPointerId) touchPointerId = null;
+  };
+  const onPointerCancel = (event) => {
+    if (event.pointerId === touchPointerId) {
+      touchPointerId = null;
+      closePreview();
+    }
+  };
+  const onChartKeyDown = (event) => {
+    const chart = chartAt(event.target);
+    if (!chart || !['ArrowLeft', 'ArrowRight', 'Home', 'End', 'Enter', ' '].includes(event.key)) return;
+    event.preventDefault();
+    const day = chart.getAttribute('data-statistics-day');
+    const selected = viewState.previewDay === day ? viewState.previewHour
+      : statistics.model.activeDays.find((candidate) => candidate.day === day)?.activeHours[0]?.hour ?? 0;
+    if (event.key === 'Enter' || event.key === ' ') {
+      const bounds = chart.querySelectorAll('.admin-statistics-bars li')[selected].getBoundingClientRect();
+      showPreview(day, selected, bounds.left + bounds.width / 2, bounds.top, 'keyboard');
+      focusedChart = chart;
+      viewRef.requestAnimationFrame(() => preview.focus({ preventScroll: true }));
+      return;
+    }
+    const hour = event.key === 'Home' ? 0 : event.key === 'End' ? 23
+      : Math.max(0, Math.min(23, selected + (event.key === 'ArrowRight' ? 1 : -1)));
+    const bounds = chart.querySelectorAll('.admin-statistics-bars li')[hour].getBoundingClientRect();
+    focusedChart = chart;
+    showPreview(day, hour, bounds.left + bounds.width / 2, bounds.top, 'keyboard');
+  };
+  const onFocusIn = (event) => {
+    if (preview.contains(event.target)) return;
+    if (suppressFocusPreview) { suppressFocusPreview = false; return; }
+    const chart = chartAt(event.target);
+    if (chart && chart.matches(':focus-visible')) {
+      const day = statistics.model.activeDays.find((candidate) => candidate.day === chart.getAttribute('data-statistics-day'));
+      if (!day) return;
+      const hour = day.activeHours[0]?.hour ?? 0;
+      const bounds = chart.querySelectorAll('.admin-statistics-bars li')[hour].getBoundingClientRect();
+      focusedChart = chart;
+      showPreview(day.day, hour, bounds.left + bounds.width / 2, bounds.top, 'keyboard');
+    } else if (viewState.previewDay) closePreview();
+  };
+  const onEscape = (event) => {
+    if (event.key !== 'Escape' || !viewState.previewDay) return;
+    const restoreFocus = preview.contains(documentRef.activeElement);
+    closePreview();
+    if (restoreFocus && focusedChart?.isConnected) {
+      suppressFocusPreview = true;
+      focusedChart.focus({ preventScroll: true });
+    }
+  };
+  const onScroll = (event) => {
+    if (!viewState.previewDay || event.target === preview) return;
+    if (previewInput === 'keyboard' && focusedChart?.isConnected) {
+      const bar = focusedChart.querySelectorAll('.admin-statistics-bars li')[viewState.previewHour];
+      const bounds = bar?.getBoundingClientRect();
+      if (bounds && bounds.bottom >= 0 && bounds.top <= viewRef.innerHeight) {
+        anchor = { x: bounds.left + bounds.width / 2, y: bounds.top };
+        schedulePosition();
+        return;
+      }
+    }
+    closePreview();
+  };
+  const onResize = () => {
+    if (viewState.previewDay) schedulePosition();
+  };
   const toggleView = () => {
+    closePreview();
     viewState.mode = viewState.mode === 'compact' ? 'table' : 'compact';
   };
   const toggleDay = (event) => {
@@ -428,6 +635,15 @@ export function mountActivityStatistics(documentRef = document) {
   };
   if (viewToggle) viewToggle.addEventListener('click', toggleView);
   if (compactView) compactView.addEventListener('click', toggleDay);
+  documentRef.addEventListener('pointermove', onPointerMove);
+  documentRef.addEventListener('pointerdown', onPointerDown);
+  documentRef.addEventListener('pointerup', onPointerUp);
+  documentRef.addEventListener('pointercancel', onPointerCancel);
+  documentRef.addEventListener('focusin', onFocusIn);
+  documentRef.addEventListener('keydown', onEscape);
+  documentRef.addEventListener('scroll', onScroll, true);
+  viewRef.addEventListener('resize', onResize);
+  if (compactView) compactView.addEventListener('keydown', onChartKeyDown);
 
   let request = null;
   let disposed = false;
@@ -451,6 +667,10 @@ export function mountActivityStatistics(documentRef = document) {
       if (disposed || controller.signal.aborted) return;
       if (!next.serverTime || !Array.isArray(next.members)) throw new Error('invalid statistics');
       statistics.model = buildActivityStatisticsModel(next);
+      if (viewState.previewDay) {
+        if (statistics.model.activeDays.some((day) => day.day === viewState.previewDay)) schedulePosition();
+        else closePreview();
+      }
       viewState.updatedAt = next.serverTime;
       viewState.refreshStatus = '';
     } catch (_) {
@@ -470,6 +690,7 @@ export function mountActivityStatistics(documentRef = document) {
   };
   const pageHide = () => {
     disposed = true;
+    closePreview();
     request?.abort();
     request = null;
     viewRef.clearInterval(refreshTimer);
@@ -490,6 +711,15 @@ export function mountActivityStatistics(documentRef = document) {
     viewRef.removeEventListener('pageshow', pageShow);
     if (viewToggle) viewToggle.removeEventListener('click', toggleView);
     if (compactView) compactView.removeEventListener('click', toggleDay);
+    documentRef.removeEventListener('pointermove', onPointerMove);
+    documentRef.removeEventListener('pointerdown', onPointerDown);
+    documentRef.removeEventListener('pointerup', onPointerUp);
+    documentRef.removeEventListener('pointercancel', onPointerCancel);
+    documentRef.removeEventListener('focusin', onFocusIn);
+    documentRef.removeEventListener('keydown', onEscape);
+    documentRef.removeEventListener('scroll', onScroll, true);
+    viewRef.removeEventListener('resize', onResize);
+    if (compactView) compactView.removeEventListener('keydown', onChartKeyDown);
     mount.ticketActivityStatisticsCleanup = null;
   };
   mount.ticketActivityStatisticsCleanup = cleanup;

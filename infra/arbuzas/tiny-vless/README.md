@@ -44,6 +44,18 @@ An unscoped deploy includes tiny-VLESS health checks, but does not restart the
 VPN. A source rollout or recreation requires `--services tiny_vless`, so an
 unrelated application release cannot interrupt connected clients.
 
+The native manager and host policy are active on kitty-gration in
+`rust-native-tiny-20260930-r2`. See [the verification record](rust/MANAGER_VERIFICATION.md)
+for actual process, SQLite, timer, artifact-cache, five-tunnel and live
+deployment/rollback checks.
+The current-source contract builds both native programs into each release's
+`generated/native/` directory before a manager action. The managed timer and
+firewall launchers share one policy program at
+`/usr/local/libexec/tiny-vless-host-policy`; the manager snapshots and restores
+that program together with the launchers. Its existing lock and database paths
+stay unchanged. Retained historical releases without a Rust manifest use only
+their frozen Python manager for explicit rollback, until those releases retire.
+
 ## Host integrations
 
 A clean target needs Docker with the Compose plugin, Python 3, SQLite tooling,

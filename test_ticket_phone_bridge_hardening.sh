@@ -2,8 +2,6 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-HEALTH_SCRIPT="${REPO_ROOT}/infra/arbuzas/docker/images/ticket-phone-bridge-health.sh"
-LOOP_SCRIPT="${REPO_ROOT}/infra/arbuzas/docker/images/ticket-phone-bridge-loop.sh"
 
 TMP_DIR="$(mktemp -d)"
 
@@ -17,6 +15,13 @@ cleanup() {
   rm -rf "${TMP_DIR}"
 }
 trap cleanup EXIT
+
+# Retained legacy oracle; current deployment selects the native executable.
+HEALTH_SCRIPT="${TMP_DIR}/ticket-phone-bridge-health.sh"
+LOOP_SCRIPT="${TMP_DIR}/ticket-phone-bridge-loop.sh"
+git -C "${REPO_ROOT}" show af78e96f:infra/arbuzas/docker/images/ticket-phone-bridge-health.sh >"${HEALTH_SCRIPT}"
+git -C "${REPO_ROOT}" show af78e96f:infra/arbuzas/docker/images/ticket-phone-bridge-loop.sh >"${LOOP_SCRIPT}"
+chmod 0755 "${HEALTH_SCRIPT}" "${LOOP_SCRIPT}"
 
 fail() {
   echo "FAIL: $*" >&2

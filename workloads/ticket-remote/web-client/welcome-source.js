@@ -29,7 +29,7 @@ if (!invitation && !entry && !installed && (!platform || acknowledged)) {
   html`<div class="welcome-language"><select id="viewerLanguage" aria-label="${() => copy().language}" value="${() => locale.language}" @change="${event => setLanguage(event.target.value)}"><option value="lv" lang="lv">Latviski</option><option value="en" lang="en">English</option><option value="ru" lang="ru">Русский</option></select></div><div id="welcomeJourney"></div>`(content);
   const journey = content.querySelector('#welcomeJourney');
   if (entry) mountInvitationEntry(journey, authURL);
-  else if (invitation) mountInvitationWelcome(journey, invitation, platform);
+  else if (invitation) mountInvitationWelcome(journey, invitation);
   else if (installed) html`<img class="welcome-icon" src="/pwa/icon-192.png" alt="" width="76" height="76"><h1>${() => copy().title}</h1><div class="welcome-actions"><a id="continueToAuth" class="welcome-primary" href="${authURL}">${() => copy().continue}</a><a class="welcome-quiet" href="/?enterInvite=1">${() => invitationCopy().haveInvite}</a></div>`(journey);
   else {
     html`<img class="welcome-icon" src="/pwa/icon-192.png" alt="" width="76" height="76"><h1>${() => copy().title}</h1><p id="welcomeMessage" class="welcome-message">${() => copy().message}</p><div class="welcome-actions"><a id="continueToAuth" class="welcome-primary" href="${authURL}" @click="${event => { event.preventDefault(); remember(); location.replace(authURL); }}">${() => copy().continue}</a><button id="welcomeInstructions" class="welcome-secondary" type="button">${() => copy().guide}</button></div><a class="welcome-invitation-link" href="/?enterInvite=1">${() => invitationCopy().haveInvite}</a><div id="installTicketMount"></div>`(journey);

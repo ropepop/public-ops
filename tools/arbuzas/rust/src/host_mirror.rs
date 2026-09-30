@@ -1,0 +1,1007 @@
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    env,
+    fs::{self, File, FileTimes},
+    io::{Read, Write},
+    os::unix::{
+        fs::{MetadataExt, PermissionsExt},
+        process::CommandExt,
+    },
+    path::{Path, PathBuf},
+    process::{Child, Command, Stdio},
+    sync::atomic::{AtomicI32, Ordering},
+    thread,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
+static INTERRUPTED: AtomicI32 = AtomicI32::new(0);
+extern "C" fn interrupted(signal: i32) {
+    INTERRUPTED.store(signal, Ordering::Relaxed);
+}
+fn not_interrupted() -> Result {
+    if INTERRUPTED.load(Ordering::Relaxed) != 0 {
+        return Err("host mirror interrupted; audit before retrying an uncertain transfer".into());
+    }
+    Ok(())
+}
+fn wait_owned(mut child: Child) -> Result<std::process::ExitStatus> {
+    loop {
+        if let Some(status) = child.try_wait()? {
+            return Ok(status);
+        }
+        if let Err(error) = not_interrupted() {
+            // Transports and archives have an owned process group. Reap them
+            // before private staging is removed; never advance the manifest.
+            unsafe {
+                libc::kill(-(child.id() as i32), libc::SIGKILL);
+            }
+            let _ = child.wait();
+            return Err(error);
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+type Files = BTreeMap<String, Value>;
+const MANIFEST: &str = ".host-mirror-manifest.json";
+const SERVICE_ORDER: &[&str] = &[
+    "train_bot",
+    "train_tunnel",
+    "satiksme_bot",
+    "satiksme_analyzer",
+    "satiksme_tunnel",
+    "ticket_phone_bridge",
+    "ticket_remote_spacetime_sidecar",
+    "ticket_remote",
+    "ticket_remote_tunnel",
+    "meshcentral",
+    "tiny_vless",
+    "tuvuma",
+];
+#[derive(Clone)]
+struct Entry {
+    path: &'static str,
+    tree: bool,
+    pushable: bool,
+}
+fn entries(profile: &str) -> Vec<Entry> {
+    let files: &[&str] = match profile {
+        "ticket-recovery" => &[
+            "etc/arbuzas/env/ticket-remote.env",
+            "etc/arbuzas/env/train-bot.env",
+            "etc/arbuzas/secrets/android-adb/adbkey",
+            "etc/arbuzas/secrets/android-adb/adbkey.pub",
+            "etc/arbuzas/secrets/android-adb/adb_known_hosts.pb",
+            "etc/arbuzas/secrets/ticket-remote/spacetime-jwt-private-key.pem",
+            "etc/arbuzas/secrets/ticket-remote/sidecar-write-token.secret",
+            "etc/arbuzas/secrets/ticket-remote/web-push.secret",
+            "etc/arbuzas/secrets/ticket-remote/turn.secret",
+            "etc/arbuzas/secrets/train-bot-spacetime.key",
+            "etc/arbuzas/secrets/train-bot-web-session-secret",
+            "etc/arbuzas/secrets/train-bot-test-ticket.secret",
+            "etc/arbuzas/cloudflared/ticket-remote.json",
+            "etc/arbuzas/cloudflared/train-bot.json",
+        ],
+        "arbuzas" => {
+            return vec![
+                Entry {
+                    path: "etc/arbuzas/env",
+                    tree: true,
+                    pushable: true,
+                },
+                Entry {
+                    path: "etc/arbuzas/secrets",
+                    tree: true,
+                    pushable: true,
+                },
+                Entry {
+                    path: "etc/arbuzas/cloudflared",
+                    tree: true,
+                    pushable: true,
+                },
+                Entry {
+                    path: "etc/arbuzas/current/release.env",
+                    tree: false,
+                    pushable: false,
+                },
+            ];
+        }
+        "pixel" => {
+            return vec![Entry {
+                path: "data/local/pixel-stack/conf",
+                tree: true,
+                pushable: true,
+            }];
+        }
+        _ => &[],
+    };
+    files
+        .iter()
+        .map(|path| Entry {
+            path,
+            tree: false,
+            pushable: true,
+        })
+        .collect()
+}
+fn excludes(profile: &str) -> &'static [&'static str] {
+    match profile {
+        "arbuzas" => &[
+            "etc/arbuzas/secrets/meshcentral/webserver-cert-public.crt",
+            "etc/arbuzas/secrets/meshcentral/webserver-cert-private.key",
+        ],
+        "pixel" => &[
+            "data/local/pixel-stack/conf/runtime/artifacts",
+            "data/local/pixel-stack/conf/apps/ticket-screen-vivi-login.env",
+        ],
+        _ => &[],
+    }
+}
+fn history(rel: &str) -> bool {
+    let rel = rel.trim_matches('/');
+    let name = rel.rsplit('/').next().unwrap_or("");
+    rel.starts_with("etc/arbuzas/env/")
+        && (name.contains(".bak")
+            || name.contains(".before-")
+            || name.contains(".retired-")
+            || name.ends_with('~'))
+}
+fn private_mode(rel: &str) -> Option<u32> {
+    let rel = rel.trim_matches('/');
+    if rel == "etc/arbuzas/current/release.env"
+        || [
+            "etc/arbuzas/env/",
+            "etc/arbuzas/secrets/",
+            "etc/arbuzas/cloudflared/",
+        ]
+        .iter()
+        .any(|p| rel.starts_with(p))
+    {
+        Some(0o600)
+    } else {
+        None
+    }
+}
+fn excluded(profile: &str, rel: &str) -> bool {
+    let rel = rel.trim_matches('/');
+    (matches!(profile, "arbuzas" | "ticket-recovery") && history(rel))
+        || (profile == "pixel"
+            && rel.starts_with("data/local/pixel-stack/conf/runtime/components/")
+            && rel.split('/').any(|v| v == "artifacts"))
+        || excludes(profile)
+            .iter()
+            .any(|p| rel == *p || rel.starts_with(&format!("{p}/")))
+}
+fn matching(profile: &str, rel: &str) -> Option<Entry> {
+    let rel = rel.trim_matches('/');
+    if rel == MANIFEST || excluded(profile, rel) {
+        return None;
+    }
+    entries(profile)
+        .into_iter()
+        .find(|e| rel == e.path || (e.tree && rel.starts_with(&format!("{}/", e.path))))
+}
+fn allowed(profile: &str, rel: &str, push: bool) -> bool {
+    matching(profile, rel).is_some_and(|e| !push || e.pushable)
+}
+fn pull_only(profile: &str, rel: &str) -> bool {
+    matching(profile, rel).is_some_and(|e| !e.pushable)
+}
+fn walk(path: &Path, out: &mut Vec<PathBuf>) -> Result {
+    if !path.exists() {
+        return Ok(());
+    }
+    for entry in fs::read_dir(path)? {
+        let p = entry?.path();
+        let ty = fs::symlink_metadata(&p)?.file_type();
+        out.push(p.clone());
+        if ty.is_dir() {
+            walk(&p, out)?;
+        }
+    }
+    Ok(())
+}
+fn candidates(root: &Path, profile: &str) -> Result<Vec<PathBuf>> {
+    let mut out = vec![];
+    for e in entries(profile) {
+        let base = root.join(e.path);
+        if e.tree {
+            if base.exists() {
+                walk(&base, &mut out)?;
+            }
+        } else {
+            out.push(base);
+        }
+    }
+    Ok(out)
+}
+fn harden(root: &Path, profile: &str) -> Result {
+    if !root.exists() {
+        return Ok(());
+    }
+    for p in candidates(root, profile)? {
+        if !p.is_file() || p.is_symlink() {
+            continue;
+        }
+        let rel = p.strip_prefix(root)?.to_string_lossy();
+        if allowed(profile, &rel, false)
+            && let Some(mode) = private_mode(&rel)
+        {
+            fs::set_permissions(&p, fs::Permissions::from_mode(mode))?;
+        }
+    }
+    let manifest = root.join(MANIFEST);
+    if manifest.is_file() && !manifest.is_symlink() {
+        fs::set_permissions(manifest, fs::Permissions::from_mode(0o600))?;
+    }
+    Ok(())
+}
+fn scan(root: &Path, profile: &str, push: bool) -> Result<Files> {
+    let mut out = Files::new();
+    if !root.exists() {
+        return Ok(out);
+    }
+    for p in candidates(root, profile)? {
+        if !p.is_file() {
+            continue;
+        }
+        let rel = p
+            .strip_prefix(root)?
+            .to_str()
+            .ok_or("mirror path is not valid UTF-8")?;
+        if !allowed(profile, rel, push) {
+            continue;
+        }
+        let meta = fs::metadata(&p)?;
+        let mut hash = Sha256::new();
+        let mut file = File::open(&p)?;
+        let mut buf = [0u8; 65536];
+        loop {
+            let n = file.read(&mut buf)?;
+            if n == 0 {
+                break;
+            }
+            hash.update(&buf[..n]);
+        }
+        out.insert(rel.into(),json!({"sha256":format!("{:x}",hash.finalize()),"mode":meta.mode()&0o7777,"size":meta.len()}));
+    }
+    Ok(out)
+}
+fn load(root: &Path) -> Result<Option<Value>> {
+    let path = root.join(MANIFEST);
+    if !path.exists() {
+        return Ok(None);
+    }
+    let value: Value = serde_json::from_slice(&fs::read(path)?)?;
+    if value.is_null() {
+        return Ok(None);
+    }
+    if !value.is_object() {
+        return Err("host mirror manifest must be an object".into());
+    }
+    Ok(Some(value))
+}
+fn managed(manifest: &Value, profile: &str) -> Result<Files> {
+    let files = &manifest["files"];
+    if files.is_null()
+        || files == false
+        || files == 0
+        || files == ""
+        || files.as_array().is_some_and(Vec::is_empty)
+    {
+        return Ok(Files::new());
+    }
+    let files = files
+        .as_object()
+        .ok_or("host mirror manifest has an invalid files object")?;
+    Ok(files
+        .iter()
+        .filter(|(k, v)| v.is_object() && allowed(profile, k, false))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect())
+}
+fn write_manifest(root: &Path, profile: &str, files: &Files) -> Result {
+    fs::create_dir_all(root)?;
+    let payload = json!({"profile":profile,"updatedEpochSeconds":SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs(),"files":files});
+    let mut raw = serde_json::to_string_pretty(&payload)?;
+    raw.push('\n');
+    let path = root.join(MANIFEST);
+    fs::write(&path, raw)?;
+    fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
+    Ok(())
+}
+fn fingerprint(meta: Option<&Value>, mode: bool) -> Option<(Value, Value)> {
+    meta.map(|v| {
+        (
+            v["sha256"].clone(),
+            if mode { v["mode"].clone() } else { Value::Null },
+        )
+    })
+}
+fn classify(
+    base: &Files,
+    local: &Files,
+    remote: &Files,
+    content_only: &BTreeSet<String>,
+) -> (Vec<String>, Vec<String>, Vec<String>) {
+    let (mut lc, mut rc, mut conflicts) = (vec![], vec![], vec![]);
+    let all: BTreeSet<_> = base
+        .keys()
+        .chain(local.keys())
+        .chain(remote.keys())
+        .collect();
+    for rel in all {
+        let mode = !content_only.contains(rel);
+        let (b, l, r) = (base.get(rel), local.get(rel), remote.get(rel));
+        let (bf, lf, rf) = (
+            fingerprint(b, mode),
+            fingerprint(l, mode),
+            fingerprint(r, mode),
+        );
+        let (lchanged, rchanged) = (lf != bf, rf != bf);
+        if lchanged && rchanged && lf == rf {
+            continue;
+        }
+        let mut conflict = false;
+        if lchanged && rchanged && lf != rf {
+            conflict = match (b, l, r) {
+                (Some(b), Some(l), Some(r)) => {
+                    (l["sha256"] != b["sha256"]
+                        && r["sha256"] != b["sha256"]
+                        && l["sha256"] != r["sha256"])
+                        || (mode
+                            && l["mode"] != b["mode"]
+                            && r["mode"] != b["mode"]
+                            && l["mode"] != r["mode"])
+                }
+                _ => true,
+            };
+        }
+        if conflict {
+            conflicts.push(rel.clone());
+            continue;
+        }
+        let (mut remote_in_local, mut local_in_remote) = (false, false);
+        if lchanged
+            && rchanged
+            && let (Some(b), Some(l), Some(r)) = (b, l, r)
+        {
+            remote_in_local = (r["sha256"] == b["sha256"] || l["sha256"] == r["sha256"])
+                && (!mode || r["mode"] == b["mode"] || l["mode"] == r["mode"]);
+            local_in_remote = (l["sha256"] == b["sha256"] || r["sha256"] == l["sha256"])
+                && (!mode || l["mode"] == b["mode"] || r["mode"] == l["mode"]);
+        }
+        if lchanged && (!local_in_remote || remote_in_local) {
+            lc.push(rel.clone());
+        }
+        if rchanged && !remote_in_local {
+            rc.push(rel.clone());
+        }
+    }
+    (lc, rc, conflicts)
+}
+fn content_only(profile: &str, sets: [&Files; 3]) -> BTreeSet<String> {
+    sets.into_iter()
+        .flat_map(|m| m.keys())
+        .filter(|k| pull_only(profile, k))
+        .cloned()
+        .collect()
+}
+fn copy(src: &Path, dst: &Path) -> Result {
+    not_interrupted()?;
+    if let Some(parent) = dst.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::copy(src, dst)?;
+    let meta = fs::metadata(src)?;
+    let times = FileTimes::new()
+        .set_accessed(meta.accessed()?)
+        .set_modified(meta.modified()?);
+    File::open(dst)?.set_times(times)?;
+    Ok(())
+}
+fn copy_tree(src: &Path, dst: &Path) -> Result {
+    fs::create_dir_all(dst)?;
+    for entry in fs::read_dir(src)? {
+        let entry = entry?;
+        let from = entry.path();
+        let to = dst.join(entry.file_name());
+        if from.is_dir() {
+            copy_tree(&from, &to)?;
+        } else {
+            copy(&from, &to)?;
+        }
+    }
+    fs::set_permissions(dst, fs::metadata(src)?.permissions())?;
+    Ok(())
+}
+fn remove_path(p: &Path) -> Result {
+    if p.is_dir() && !p.is_symlink() {
+        fs::remove_dir_all(p)?;
+    } else if p.exists() || p.is_symlink() {
+        fs::remove_file(p)?;
+    }
+    Ok(())
+}
+fn clean_empty(root: &Path) -> Result {
+    let mut paths = vec![];
+    walk(root, &mut paths)?;
+    paths.sort();
+    for p in paths.into_iter().rev() {
+        if p.is_dir() {
+            let _ = fs::remove_dir(p);
+        }
+    }
+    Ok(())
+}
+fn quote(raw: &str) -> String {
+    if !raw.is_empty()
+        && raw
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"_@%+=:,./-".contains(&c))
+    {
+        raw.into()
+    } else {
+        format!("'{}'", raw.replace('\'', "'\"'\"'"))
+    }
+}
+#[derive(Default)]
+struct Args {
+    command: String,
+    profile: String,
+    mirror: PathBuf,
+    remote: Option<PathBuf>,
+    ssh: String,
+    port: String,
+    known: String,
+    changed: Option<PathBuf>,
+}
+impl Args {
+    fn parse() -> std::result::Result<Self, String> {
+        let mut out = Self::default();
+        let mut args = env::args().skip(1);
+        while let Some(raw) = args.next() {
+            if raw == "--help" || raw == "-h" {
+                println!(
+                    "usage: arbuzas-host-mirror {{pull,audit,push,affected}} --profile {{arbuzas,pixel,ticket-recovery}} [--mirror-root PATH] [--remote-root PATH | --ssh-target TARGET] [--ssh-port PORT] [--ssh-known-hosts-file FILE] [--changed-paths-file FILE]"
+                );
+                std::process::exit(0);
+            }
+            if raw.starts_with("--") {
+                let (k, v) = if let Some((k, v)) = raw.split_once('=') {
+                    (k.to_string(), v.to_string())
+                } else {
+                    (
+                        raw.clone(),
+                        args.next()
+                            .ok_or_else(|| format!("argument {raw}: expected one argument"))?,
+                    )
+                };
+                match k.as_str() {
+                    "--profile" => out.profile = v,
+                    "--mirror-root" => out.mirror = v.into(),
+                    "--remote-root" => {
+                        out.remote = (!v.is_empty()).then(|| v.into());
+                    }
+                    "--ssh-target" => out.ssh = v,
+                    "--ssh-port" => out.port = v,
+                    "--ssh-known-hosts-file" => out.known = v,
+                    "--changed-paths-file" => out.changed = (!v.is_empty()).then(|| v.into()),
+                    _ => return Err(format!("unrecognized argument: {k}")),
+                };
+            } else if out.command.is_empty() {
+                out.command = raw;
+            } else {
+                return Err(format!("unrecognized argument: {raw}"));
+            }
+        }
+        if !["pull", "audit", "push", "affected"].contains(&out.command.as_str()) {
+            return Err("a command is required: pull, audit, push, affected".into());
+        }
+        if !["arbuzas", "pixel", "ticket-recovery"].contains(&out.profile.as_str()) {
+            return Err("--profile must be arbuzas, pixel, or ticket-recovery".into());
+        }
+        if !out.known.is_empty() {
+            let p = Path::new(&out.known);
+            if !p.is_absolute() || !p.is_file() || File::open(p).is_err() {
+                return Err("--ssh-known-hosts-file must name a readable absolute file".into());
+            }
+        }
+        if out.command != "affected" && out.mirror.as_os_str().is_empty() {
+            return Err("--mirror-root is required".into());
+        }
+        if out.command == "affected" && out.changed.is_none() {
+            return Err("--changed-paths-file is required for affected".into());
+        }
+        Ok(out)
+    }
+    fn ssh(&self) -> Command {
+        let mut c = Command::new("ssh");
+        c.process_group(0);
+        if !self.known.is_empty() {
+            c.args([
+                "-o",
+                "StrictHostKeyChecking=yes",
+                "-o",
+                &format!("UserKnownHostsFile={}", self.known),
+            ]);
+        }
+        if !self.port.is_empty() {
+            c.args(["-p", &self.port]);
+        }
+        c.arg(&self.ssh);
+        c
+    }
+}
+fn remote_tar(profile: &str) -> String {
+    let mut parts: Vec<String> = if env::var("ARBUZAS_HOST_MIRROR_PRIVILEGED").as_deref() == Ok("1")
+    {
+        vec!["sudo".into(), "-n".into()]
+    } else {
+        vec![]
+    };
+    parts.extend(["tar", "-C", "/", "--ignore-failed-read"].map(String::from));
+    parts.extend(excludes(profile).iter().map(|v| format!("--exclude={v}")));
+    if matches!(profile, "arbuzas" | "ticket-recovery") {
+        parts.extend(
+            [
+                "etc/arbuzas/env/*.bak*",
+                "etc/arbuzas/env/*.before-*",
+                "etc/arbuzas/env/*.retired-*",
+                "etc/arbuzas/env/*~",
+            ]
+            .map(|v| format!("--exclude={v}")),
+        );
+    }
+    parts.extend(["-cf".into(), "-".into()]);
+    parts.extend(entries(profile).iter().map(|v| v.path.into()));
+    parts.iter().map(|v| quote(v)).collect::<Vec<_>>().join(" ")
+}
+fn fetch(a: &Args, dest: &Path) -> Result {
+    fs::create_dir_all(dest)?;
+    if let Some(root) = &a.remote {
+        for e in entries(&a.profile) {
+            let src = root.join(e.path);
+            let dst = dest.join(e.path);
+            if !src.exists() {
+                continue;
+            }
+            if e.tree {
+                copy_tree(&src, &dst)?;
+            } else {
+                copy(&src, &dst)?;
+            }
+        }
+        for e in excludes(&a.profile) {
+            remove_path(&dest.join(e))?;
+        }
+        return Ok(());
+    }
+    if a.ssh.is_empty() {
+        return Err("--ssh-target or --remote-root is required".into());
+    }
+    let mut ssh = a
+        .ssh()
+        .arg(remote_tar(&a.profile))
+        .stdout(Stdio::piped())
+        .spawn()?;
+    let stdout = ssh.stdout.take().ok_or("missing SSH output")?;
+    let extraction = Command::new("tar")
+        .process_group(0)
+        .arg("-C")
+        .arg(dest)
+        .args(["-xf", "-"])
+        .stdin(stdout)
+        .spawn();
+    let extraction = extraction.map_err(Into::into).and_then(wait_owned);
+    let status = wait_owned(ssh)?;
+    if !status.success() || !extraction?.success() {
+        return Err("failed to fetch remote mirror files".into());
+    }
+    Ok(())
+}
+fn pull(a: &Args) -> Result<i32> {
+    harden(&a.mirror, &a.profile)?;
+    let temp = tempfile::tempdir()?;
+    let remote = temp.path().join("remote");
+    fetch(a, &remote)?;
+    let local = scan(&a.mirror, &a.profile, false)?;
+    let files = scan(&remote, &a.profile, false)?;
+    match load(&a.mirror)? {
+        None if !local.is_empty() => return Err("local mirror already has files but no manifest; move it aside or run with a clean mirror".into()),
+        None => {},
+        Some(manifest) => {
+            let base = managed(&manifest, &a.profile)?;
+            let (changed, _, conflicts) = classify(&base, &local, &files, &content_only(&a.profile, [&base, &local, &files]));
+            if !conflicts.is_empty() {
+                for path in conflicts { eprintln!("conflict: {path}"); }
+                return Err("pull blocked by local and remote changes".into());
+            }
+            if !changed.is_empty() {
+                for path in changed { eprintln!("local changed: {path}"); }
+                return Err("pull blocked because local mirror has unpushed changes".into());
+            }
+        }
+    }
+    fs::create_dir_all(&a.mirror)?;
+    if matches!(a.profile.as_str(), "arbuzas" | "ticket-recovery") {
+        let dir = a.mirror.join("etc/arbuzas/env");
+        if dir.is_dir() {
+            for entry in fs::read_dir(dir)? {
+                let p = entry?.path();
+                if p.is_file()
+                    && history(p.strip_prefix(&a.mirror)?.to_str().ok_or("invalid path")?)
+                {
+                    fs::remove_file(p)?;
+                }
+            }
+        }
+    }
+    for p in local.keys() {
+        let p = a.mirror.join(p);
+        if p.exists() {
+            fs::remove_file(p)?;
+        }
+    }
+    for p in files.keys() {
+        let dest = a.mirror.join(p);
+        copy(&remote.join(p), &dest)?;
+        if let Some(mode) = private_mode(p) {
+            fs::set_permissions(dest, fs::Permissions::from_mode(mode))?;
+        }
+    }
+    clean_empty(&a.mirror)?;
+    let copied = scan(&a.mirror, &a.profile, false)?;
+    write_manifest(&a.mirror, &a.profile, &files)?;
+    println!("pulled {} files into {}", copied.len(), a.mirror.display());
+    Ok(0)
+}
+fn audit(a: &Args) -> Result<i32> {
+    harden(&a.mirror, &a.profile)?;
+    let Some(manifest) = load(&a.mirror)? else {
+        eprintln!("local mirror has no manifest; run mirror-pull first");
+        return Ok(3);
+    };
+    let temp = tempfile::tempdir()?;
+    let remote = temp.path().join("remote");
+    fetch(a, &remote)?;
+    let (base, local, files) = (
+        managed(&manifest, &a.profile)?,
+        scan(&a.mirror, &a.profile, false)?,
+        scan(&remote, &a.profile, false)?,
+    );
+    let (l, r, c) = classify(
+        &base,
+        &local,
+        &files,
+        &content_only(&a.profile, [&base, &local, &files]),
+    );
+    for p in &c {
+        eprintln!("conflict: {p}");
+    }
+    for p in &r {
+        eprintln!("remote changed: {p}");
+    }
+    for p in &l {
+        println!("local changed: {p}");
+    }
+    if !c.is_empty() || !r.is_empty() {
+        return Ok(3);
+    }
+    println!(
+        "{}",
+        if l.is_empty() {
+            "mirror audit clean"
+        } else {
+            "mirror audit has local changes ready to push"
+        }
+    );
+    Ok(0)
+}
+fn changed_file(a: &Args, changed: &[String]) -> Result {
+    if let Some(path) = &a.changed {
+        fs::write(
+            path,
+            changed.iter().map(|s| format!("{s}\n")).collect::<String>(),
+        )?;
+    }
+    Ok(())
+}
+fn local_push(root: &Path, mirror: &Path, changed: &[String], files: &Files) -> Result {
+    for rel in changed {
+        let dst = root.join(rel);
+        if !files.contains_key(rel) {
+            if dst.exists() {
+                fs::remove_file(dst)?;
+            }
+        } else {
+            copy(&mirror.join(rel), &dst)?;
+        }
+    }
+    Ok(())
+}
+fn safe_relative(rel: &str) -> bool {
+    !rel.is_empty()
+        && !Path::new(rel).is_absolute()
+        && Path::new(rel)
+            .components()
+            .all(|c| matches!(c, std::path::Component::Normal(_)))
+}
+fn checked(status: std::process::ExitStatus, operation: &str) -> Result {
+    if !status.success() {
+        return Err(format!("host mirror {operation} failed ({status})").into());
+    }
+    Ok(())
+}
+fn ssh_push(a: &Args, changed: &[String], files: &Files) -> Result {
+    let temp = tempfile::tempdir()?;
+    let tar = temp.path().join("host-mirror-push.tar");
+    let list = temp.path().join("files");
+    let mut names = Vec::new();
+    for rel in changed {
+        if !safe_relative(rel) || !allowed(&a.profile, rel, true) {
+            return Err("refusing unsafe host mirror destination".into());
+        }
+        if files.contains_key(rel) {
+            let mut current = a.mirror.clone();
+            for component in Path::new(rel).components() {
+                current.push(component);
+                if fs::symlink_metadata(&current)?.file_type().is_symlink() {
+                    return Err(format!("refusing symlink in host mirror SSH push: {rel}").into());
+                }
+            }
+            names.extend_from_slice(rel.as_bytes());
+            names.push(0);
+        }
+    }
+    fs::write(&list, names)?;
+    checked(
+        wait_owned(
+            Command::new("tar")
+                .process_group(0)
+                .env("COPYFILE_DISABLE", "1")
+                .arg("-C")
+                .arg(&a.mirror)
+                .arg("-cf")
+                .arg(&tar)
+                .args(["--null", "-T"])
+                .arg(&list)
+                .spawn()?,
+        )?,
+        "archive",
+    )?;
+    fs::set_permissions(&tar, fs::Permissions::from_mode(0o600))?;
+    let mut random = [0u8; 16];
+    File::open("/dev/urandom")?.read_exact(&mut random)?;
+    let token = random
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect::<String>();
+    let directory = format!("/tmp/host-mirror-push-{token}");
+    let payload = format!("{directory}/payload.tar");
+    let (dq, pq) = (quote(&directory), quote(&payload));
+    let validation = "[ -d \"$staging_dir\" ] && [ ! -L \"$staging_dir\" ] && [ \"$(stat -c %a \"$staging_dir\")\" = 700 ] && [ -f \"$tar_path\" ] && [ ! -L \"$tar_path\" ] && [ \"$(stat -c %a \"$tar_path\")\" = 600 ] || { echo 'refusing unsafe host-mirror staging path' >&2; exit 1; }";
+    let upload = format!(
+        "set -eu\numask 077\nstaging_dir={dq}\ntar_path={pq}\nif [ -e \"$staging_dir\" ] || [ -L \"$staging_dir\" ]; then echo 'refusing existing host-mirror staging path' >&2; exit 1; fi\nmkdir -m 0700 -- \"$staging_dir\"\n: > \"$tar_path\"\nchmod 0600 \"$tar_path\"\ncat > \"$tar_path\"\n{validation}\n"
+    );
+    let cleanup = format!(
+        "staging_dir={dq}; tar_path={pq}; if [ -d \"$staging_dir\" ] && [ ! -L \"$staging_dir\" ]; then rm -f -- \"$tar_path\"; rmdir -- \"$staging_dir\" 2>/dev/null || true; fi"
+    );
+    let result = (|| -> Result {
+        checked(
+            wait_owned(a.ssh().arg(upload).stdin(File::open(&tar)?).spawn()?)?,
+            "upload",
+        )?;
+        let mut script = format!(
+            "set -eu\nstaging_dir={dq}\ntar_path={pq}\n{validation}\ntmp=$(mktemp -d)\nchmod 0700 \"$tmp\"\ntrap 'rm -rf -- \"$tmp\"' EXIT\ntrap 'exit 130' INT\ntrap 'exit 143' HUP TERM\ntar -C \"$tmp\" -xf \"$tar_path\"\n"
+        );
+        // Paths and modes are generated from the validated local inventory, never parsed remotely.
+        for rel in changed {
+            if !files.contains_key(rel) {
+                script.push_str(&format!("rm -f -- {}\n", quote(&format!("/{rel}"))));
+            }
+        }
+        for rel in changed {
+            if let Some(meta) = files.get(rel) {
+                let dst = format!("/{rel}");
+                let parent = Path::new(&dst)
+                    .parent()
+                    .ok_or("missing destination parent")?
+                    .to_str()
+                    .ok_or("invalid destination")?;
+                let mode = meta["mode"].as_u64().ok_or("invalid file mode")?;
+                script.push_str(&format!(
+                    "mkdir -p -- {}\ncat -- \"$tmp\"/{} > {}\nchmod {:o} -- {}\n",
+                    quote(parent),
+                    quote(rel),
+                    quote(&dst),
+                    mode,
+                    quote(&dst)
+                ));
+            }
+        }
+        let command = format!(
+            "set -eu; staging_dir={dq}; tar_path={pq}; {validation}; if command -v sudo >/dev/null 2>&1 && sudo -n true >/dev/null 2>&1; then sudo -n sh -s; else sh -s; fi"
+        );
+        let mut child = a.ssh().arg(command).stdin(Stdio::piped()).spawn()?;
+        let write = child
+            .stdin
+            .take()
+            .ok_or("missing SSH input")?
+            .write_all(script.as_bytes());
+        let status = wait_owned(child)?;
+        write?;
+        checked(status, "apply")
+    })();
+    let _ = a
+        .ssh()
+        .arg(cleanup)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+    result
+}
+fn push(a: &Args) -> Result<i32> {
+    harden(&a.mirror, &a.profile)?;
+    let Some(manifest) = load(&a.mirror)? else {
+        eprintln!("local mirror has no manifest; run mirror-pull first");
+        return Ok(3);
+    };
+    let base_all = managed(&manifest, &a.profile)?;
+    let local_all = scan(&a.mirror, &a.profile, false)?;
+    let edited: Vec<_> = base_all
+        .keys()
+        .chain(local_all.keys())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .filter(|r| {
+            pull_only(&a.profile, r)
+                && base_all.get(*r).map(|v| &v["sha256"]) != local_all.get(*r).map(|v| &v["sha256"])
+        })
+        .collect();
+    if !edited.is_empty() {
+        for rel in edited {
+            eprintln!("pull-only local changed: {rel}");
+        }
+        eprintln!(
+            "push blocked because pull-only migration snapshots cannot be written to the host"
+        );
+        return Ok(3);
+    }
+    let temp = tempfile::tempdir()?;
+    let snapshot = temp.path().join("remote");
+    fetch(a, &snapshot)?;
+    let local = scan(&a.mirror, &a.profile, true)?;
+    let remote = scan(&snapshot, &a.profile, true)?;
+    let base = base_all
+        .into_iter()
+        .filter(|(k, _)| allowed(&a.profile, k, true))
+        .collect();
+    let (l, r, c) = classify(&base, &local, &remote, &BTreeSet::new());
+    for rel in &c {
+        eprintln!("conflict: {rel}");
+    }
+    for rel in &r {
+        eprintln!("remote changed: {rel}");
+    }
+    if !c.is_empty() || !r.is_empty() {
+        eprintln!(
+            "push blocked; run mirror-pull or resolve conflicts before overwriting host files"
+        );
+        return Ok(3);
+    }
+    if l.is_empty() {
+        changed_file(a, &[])?;
+        println!("mirror push clean; no local changes");
+        return Ok(0);
+    }
+    if let Some(root) = &a.remote {
+        local_push(root, &a.mirror, &l, &local)?;
+    } else {
+        ssh_push(a, &l, &local)?;
+    }
+    write_manifest(&a.mirror, &a.profile, &local_all)?;
+    changed_file(a, &l)?;
+    for rel in l {
+        println!("pushed: {rel}");
+    }
+    Ok(0)
+}
+fn affected(a: &Args) -> Result<i32> {
+    if !matches!(a.profile.as_str(), "arbuzas" | "ticket-recovery") {
+        return Ok(0);
+    }
+    let path = a.changed.as_ref().ok_or("missing changed paths")?;
+    if !path.exists() {
+        return Ok(0);
+    }
+    let mut selected = BTreeSet::new();
+    for line in fs::read_to_string(path)?.lines() {
+        let rel = line.trim();
+        let services: &[&str] = match rel {
+            "etc/arbuzas/env/tiny-vless.env" => &["tiny_vless"],
+            r if r.starts_with("etc/arbuzas/secrets/tiny-vless/") => &["tiny_vless"],
+            "etc/arbuzas/env/train-bot.env" => &["train_bot"],
+            "etc/arbuzas/env/satiksme-bot.env" => &["satiksme_bot"],
+            "etc/arbuzas/env/satiksme-chat-analyzer.env" => &["satiksme_analyzer"],
+            "etc/arbuzas/env/tuvuma.env" => &["tuvuma"],
+            "etc/arbuzas/env/ticket-remote.env"
+            | "etc/arbuzas/secrets/ticket-remote/sidecar-write-token.secret" => {
+                &["ticket_remote_spacetime_sidecar", "ticket_remote"]
+            }
+            "etc/arbuzas/secrets/ticket-remote/spacetime-jwt-private-key.pem" => {
+                &["ticket_remote_spacetime_sidecar"]
+            }
+            "etc/arbuzas/secrets/ticket-remote/web-push.secret" => &["ticket_remote"],
+            r if r.starts_with("etc/arbuzas/secrets/ticket-remote/") => {
+                &["ticket_remote_spacetime_sidecar", "ticket_remote"]
+            }
+            r if r.starts_with("etc/arbuzas/secrets/android-adb/") => &["ticket_phone_bridge"],
+            r if r.starts_with("etc/arbuzas/secrets/satiksme-chat-analyzer/") => {
+                &["satiksme_analyzer"]
+            }
+            "etc/arbuzas/secrets/satiksme-bot-spacetime.key" => {
+                &["satiksme_bot", "satiksme_analyzer"]
+            }
+            "etc/arbuzas/secrets/satiksme-bot-web-session-secret"
+            | "etc/arbuzas/secrets/satiksme-telegram-client.secret" => &["satiksme_bot"],
+            r if r.starts_with("etc/arbuzas/secrets/train-bot-") => &["train_bot"],
+            r if r.starts_with("etc/arbuzas/secrets/meshcentral/") => &["meshcentral"],
+            r if r.starts_with("etc/arbuzas/secrets/") => {
+                &["train_bot", "satiksme_bot", "ticket_remote"]
+            }
+            "etc/arbuzas/env/meshcentral.env" | "etc/arbuzas/env/meshcentral-config.json" => {
+                &["meshcentral"]
+            }
+            r if r.starts_with("etc/arbuzas/cloudflared/") => {
+                match r.rsplit('/').next().unwrap_or("") {
+                    "train-bot.json" => &["train_tunnel"],
+                    "satiksme-bot.json" => &["satiksme_tunnel"],
+                    "ticket-remote.json" => &["ticket_remote_tunnel"],
+                    _ => &[],
+                }
+            }
+            _ => &[],
+        };
+        selected.extend(services.iter().copied());
+    }
+    for s in SERVICE_ORDER {
+        if selected.contains(s) {
+            println!("{s}");
+        }
+    }
+    Ok(0)
+}
+fn main() {
+    unsafe {
+        libc::signal(libc::SIGINT, interrupted as *const () as libc::sighandler_t);
+        libc::signal(
+            libc::SIGTERM,
+            interrupted as *const () as libc::sighandler_t,
+        );
+        libc::signal(libc::SIGHUP, interrupted as *const () as libc::sighandler_t);
+    }
+    let a = Args::parse().unwrap_or_else(|e| {
+        eprintln!("arbuzas-host-mirror: {e}");
+        std::process::exit(2)
+    });
+    let result = match a.command.as_str() {
+        "pull" => pull(&a),
+        "audit" => audit(&a),
+        "push" => push(&a),
+        "affected" => affected(&a),
+        _ => unreachable!(),
+    };
+    let signal = INTERRUPTED.load(Ordering::Relaxed);
+    if signal != 0 {
+        std::process::exit(128 + signal);
+    }
+    std::process::exit(match result {
+        Ok(code) => code,
+        Err(e) => {
+            eprintln!("{e}");
+            1
+        }
+    });
+}

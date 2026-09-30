@@ -1,14 +1,16 @@
-.PHONY: run test test-go test-js web-static-test live-client-build build catalog-sync spacetime-sync spacetime-build spacetime-publish tidy docker-image-build
+.PHONY: run test test-go test-rust test-js web-static-test live-client-build build session-native session-native-test catalog-build catalog-test live-test spacetime-build spacetime-publish tidy docker-image-build
 
-LDFLAGS := $(shell bash ./scripts/ldflags.sh)
+run: build
+	./bin/satiksme-server
 
-run:
-	go run -ldflags "$(LDFLAGS)" ./cmd/bot
+test: test-go test-rust test-js
 
-test: test-go test-js
-
+# Go remains only at the upstream MTProto/session boundary.
 test-go:
 	go test ./...
+
+test-rust: catalog-test live-test
+	cargo test --locked --manifest-path ./rust/Cargo.toml --features server -j 1
 
 test-js:
 	node --test ./internal/web/static/*.test.js
@@ -18,14 +20,29 @@ web-static-test: test-js
 live-client-build:
 	cd ./web-client && npm run build
 
-build:
-	go build -ldflags "$(LDFLAGS)" -o ./bin/satiksme-bot ./cmd/bot
+build: catalog-build
+	CGO_ENABLED=0 go build -o ./bin/satiksme-mtproto ./cmd/mtproto-adapter
+	CGO_ENABLED=0 go build -o ./bin/satiksme-chat-analyzer-session ./cmd/chat-analyzer-session
+	cp ./rust/target/release/satiksme-catalog ./rust/target/release/satiksme-live ./rust/target/release/satiksme-server ./rust/target/release/satiksme-analyzer ./bin/
 
-catalog-sync:
-	go run ./cmd/catalogsync
+# The original enrollment command remains available until fresh-account proof.
+session-native: build
+	SATIKSME_MTPROTO_EXECUTABLE="$(CURDIR)/bin/satiksme-mtproto" ./bin/satiksme-analyzer session $(SESSION_ARGS)
 
-spacetime-sync:
-	go run ./cmd/spacetime-sync
+session-native-test:
+	cargo build --locked --manifest-path ./rust/Cargo.toml --features server --bin satiksme-analyzer -j1
+	python3 ./rust/tests/session_operator_e2e.py ./rust/target/debug/satiksme-analyzer
+
+catalog-build:
+	bash ./scripts/ldflags.sh --rust cargo build --locked --release --manifest-path ./rust/Cargo.toml --target-dir ./rust/target --features server --bins -j 1
+
+catalog-test: catalog-build
+	cargo fmt --check --manifest-path ./rust/Cargo.toml
+	cargo clippy --locked --manifest-path ./rust/Cargo.toml --features server --all-targets -j 1 -- -D warnings
+	python3 ./rust/tests/catalog_e2e.py ./rust/target/release/satiksme-catalog
+
+live-test: catalog-build
+	python3 ./rust/tests/live_e2e.py ./rust/target/release/satiksme-live
 
 spacetime-build:
 	cd ./spacetimedb && npm run build

@@ -2,7 +2,10 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SCRIPT="${REPO_ROOT}/tools/arbuzas/docker_gc.py"
+if [[ -z "${DOCKER_GC_EXECUTABLE:-}" ]]; then
+  cargo build --quiet --locked --release --manifest-path "${REPO_ROOT}/tools/arbuzas/rust/Cargo.toml" --bin arbuzas-docker-gc
+fi
+GC=("${DOCKER_GC_EXECUTABLE:-${REPO_ROOT}/tools/arbuzas/rust/target/release/arbuzas-docker-gc}")
 
 tmpdir="$(mktemp -d)"
 trap 'rm -rf "${tmpdir}"' EXIT
@@ -24,6 +27,7 @@ cat > "${FAKE_DOCKER_BIN}/docker" <<'PY'
 from __future__ import annotations
 
 import os
+import json
 import sys
 from pathlib import Path
 
@@ -83,6 +87,17 @@ if args == ["ps", "-aq", "--no-trunc"]:
 if len(args) >= 3 and args[:3] == ["inspect", "--format", "{{.Image}}"]:
     for container_id in args[3:]:
         print(container_id)
+    sys.exit(0)
+
+if args and args[0] == "inspect":
+    override = root / "inspect.json"
+    if override.exists():
+        print(override.read_text())
+    else:
+        print(json.dumps([{"Id": container_id, "Image": container_id,
+            "Config": {"Image": container_id, "Labels": None},
+            "State": {"Pid": 0, "Running": False}, "Mounts": []}
+            for container_id in args[1:]]))
     sys.exit(0)
 
 if (len(args) == 3 and args[:2] == ["image", "rm"]) or (len(args) == 4 and args[:3] == ["image", "rm", "--force"]):
@@ -246,7 +261,7 @@ cat > "${CONTAINERS_FILE}" <<'EOF'
 sha256:stopped
 EOF
 
-python3 "${SCRIPT}" \
+"${GC[@]}" \
   --current-link "${CURRENT_LINK}" \
   --releases-root "${RELEASES_ROOT}" \
   --state-file "${STATE_FILE}" \
@@ -286,7 +301,7 @@ for index in $(seq 1 12); do
   set_release_mtime "$(( 2000 + index ))" "${RELEASES_ROOT}/${release_id}"
 done
 
-python3 "${SCRIPT}" \
+"${GC[@]}" \
   --current-link "${CURRENT_LINK}" \
   --releases-root "${RELEASES_ROOT}" \
   --state-file "${tmpdir}/release-gc/state.json" \
@@ -328,7 +343,7 @@ set_release_mtime 100 "${RELEASES_ROOT}/${OLD_DELETE_RELEASE_ID}"
 
 set_release_mtime 350 "${RELEASES_ROOT}/${OLD_PROTECT_RELEASE_ID}"
 
-python3 "${SCRIPT}" \
+"${GC[@]}" \
   --current-link "${CURRENT_LINK}" \
   --releases-root "${RELEASES_ROOT}" \
   --state-file "${STATE_FILE}" \
@@ -355,7 +370,7 @@ cat >> "${IMAGES_FILE}" <<'EOF'
 sha256:corrupt	external/corrupt	latest
 EOF
 
-python3 "${SCRIPT}" \
+"${GC[@]}" \
   --current-link "${CURRENT_LINK}" \
   --releases-root "${RELEASES_ROOT}" \
   --state-file "${STATE_FILE}" \
@@ -415,7 +430,7 @@ cat > "${PREVIEW_STATE_FILE}" <<'EOF'
 EOF
 preview_state_before="$(shasum -a 256 "${PREVIEW_STATE_FILE}")"
 
-python3 "${SCRIPT}" \
+"${GC[@]}" \
   --current-link "${CURRENT_LINK}" \
   --releases-root "${RELEASES_ROOT}" \
   --state-file "${PREVIEW_STATE_FILE}" \
@@ -438,7 +453,7 @@ grep -Fq 'selected_images=sha256:preview-delete' "${tmpdir}/preview.out"
 grep -Fq 'selected_releases=unclassified-release-01' "${tmpdir}/preview.out"
 grep -Fq 'selected_releases_omitted=8' "${tmpdir}/preview.out"
 
-python3 "${SCRIPT}" \
+"${GC[@]}" \
   --current-link "${CURRENT_LINK}" \
   --releases-root "${RELEASES_ROOT}" \
   --state-file "${PREVIEW_STATE_FILE}" \

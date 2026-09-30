@@ -1,5 +1,5 @@
 {
-  "$schema": "https://raw.githubusercontent.com/Ylianst/MeshCentral/1.2.5/meshcentral-config-schema.json",
+  "$schema": "https://raw.githubusercontent.com/Ylianst/MeshCentral/1.2.6/meshcentral-config-schema.json",
   "settings": {
     "cert": "mesh.jolkins.id.lv",
     "WANonly": true,

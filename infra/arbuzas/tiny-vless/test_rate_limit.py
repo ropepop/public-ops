@@ -11,7 +11,7 @@ import sys
 import tempfile
 
 
-SCRIPT = Path(__file__).parent / "host/tiny-vless-rate-limit"
+NATIVE = Path(__file__).parent / "rust/target/release/tiny-vless-host-policy"
 
 
 FAKE_DOCKER = """#!/bin/sh
@@ -137,7 +137,7 @@ def executable(path: Path, content: str) -> None:
     path.chmod(0o700)
 
 
-def run_case(initial: dict[str, object], **overrides: str) -> tuple[int, list[list[str]]]:
+def run_case(initial: dict[str, object], *, argv: list[str] | None = None, **overrides: str) -> tuple[int, list[list[str]]]:
     with tempfile.TemporaryDirectory(prefix="tiny-vless-rate-limit-test-") as raw_root:
         root = Path(raw_root)
         fake_bin = root / "bin"
@@ -167,7 +167,7 @@ def run_case(initial: dict[str, object], **overrides: str) -> tuple[int, list[li
         )
         env.update(overrides)
         process = subprocess.run(
-            ["/bin/sh", str(SCRIPT)],
+            argv or [str(NATIVE), "rate-limit"],
             env=env,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,

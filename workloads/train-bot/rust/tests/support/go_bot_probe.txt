@@ -1,0 +1,162 @@
+package bot
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"strings"
+	"telegramtrainapp/internal/config"
+	"telegramtrainapp/internal/domain"
+	"telegramtrainapp/internal/i18n"
+	"telegramtrainapp/internal/reports"
+	"telegramtrainapp/internal/ride"
+	"telegramtrainapp/internal/schedule"
+	"telegramtrainapp/internal/spacetime"
+	"telegramtrainapp/internal/store"
+	"testing"
+	"time"
+)
+
+type probeInput struct {
+	Base, Cache, Snapshot, Web string
+	DumpChat                   int64 `json:"dump_chat"`
+	Available, StationEnabled  *bool `json:"-"`
+	Operations                 []json.RawMessage
+	StationEnabledValue        *bool `json:"station_enabled"`
+	AvailableValue             *bool `json:"available"`
+}
+
+func TestNativeBotProbe(t *testing.T) {
+	path := os.Getenv("TRAIN_BOT_PROBE_INPUT")
+	if path == "" {
+		t.Skip("executable parity probe")
+	}
+	var input probeInput
+	b, e := os.ReadFile(path)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = json.Unmarshal(b, &input); e != nil {
+		t.Fatal(e)
+	}
+	result, e := runNativeBotProbe(input)
+	if e != nil {
+		result = map[string]any{"error": e.Error()}
+	}
+	b, e = json.Marshal(result)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = os.WriteFile(os.Getenv("TRAIN_BOT_PROBE_OUTPUT"), b, 0644); e != nil {
+		t.Fatal(e)
+	}
+}
+func runNativeBotProbe(input probeInput) (map[string]any, error) {
+	cfg, e := config.Load()
+	if e != nil {
+		return nil, e
+	}
+	if !strings.HasPrefix(cfg.TrainRuntimeSpacetimeHost, "http://127.0.0.1:") || !strings.HasPrefix(input.Base, "http://127.0.0.1:") {
+		panic("probe requires loopback")
+	}
+	ctx := context.Background()
+	loc, _ := time.LoadLocation("Europe/Riga")
+	db, e := spacetime.NewSyncer(spacetime.SyncConfig{Host: cfg.TrainRuntimeSpacetimeHost, Database: cfg.TrainRuntimeSpacetimeDatabase, Issuer: cfg.TrainRuntimeSpacetimeOIDCIssuer, Audience: cfg.TrainRuntimeSpacetimeOIDCAudience, JWTPrivateKeyFile: cfg.TrainRuntimeSpacetimeJWTPrivateKeyFile, ServiceSubject: cfg.TrainRuntimeSpacetimeServiceSubject, ServiceRoles: cfg.TrainRuntimeSpacetimeServiceRoles, TokenTTL: time.Duration(cfg.TrainRuntimeSpacetimeTokenTTLSec) * time.Second, HTTPTimeout: time.Duration(cfg.HTTPTimeoutSec) * time.Second})
+	if e != nil {
+		return nil, e
+	}
+	cache, e := store.NewSQLiteStore(input.Cache)
+	if e != nil {
+		return nil, e
+	}
+	defer cache.Close()
+	if e = cache.Migrate(ctx); e != nil {
+		return nil, e
+	}
+	date := time.Now().In(loc).Format("2006-01-02")
+	version, trains, stops, e := schedule.LoadSnapshotFile(input.Snapshot, date)
+	if e != nil {
+		return nil, e
+	}
+	if e = store.ImportTrainData(ctx, cache, date, version, trains, stops); e != nil {
+		return nil, e
+	}
+	st := store.NewRoutedStore(cache, store.NewSpacetimeStore(db, loc))
+	sched := schedule.NewManager(st, "", loc, 3)
+	if input.AvailableValue == nil || *input.AvailableValue {
+		if e = sched.LoadToday(ctx, time.Now()); e != nil {
+			return nil, e
+		}
+	}
+	client := NewClient("fixture", 2*time.Second)
+	client.baseURL = input.Base
+	catalog := i18n.NewCatalog()
+	notifier := NewNotifier(client, st, catalog, loc, input.Web, input.DumpChat)
+	enabled := input.StationEnabledValue == nil || *input.StationEnabledValue
+	service := NewService(client, notifier, st, sched, ride.NewService(st), reports.NewService(st, 10*time.Minute, 30*time.Second), catalog, loc, 1, enabled, input.Web)
+	service.versionLine = "Bot fixture"
+	results := []any{}
+	for _, raw := range input.Operations {
+		var op struct {
+			Kind          string
+			Update        *Update
+			Now           string
+			Train, Signal string
+			Reporter      int64
+			Event         domain.StationSighting
+			Items         []string
+			Limit         int
+		}
+		if e = json.Unmarshal(raw, &op); e != nil {
+			return nil, e
+		}
+		if op.Kind == "split" {
+			items := []reportDumpItem{}
+			for _, v := range op.Items {
+				items = append(items, reportDumpItem{entry: v})
+			}
+			results = append(results, splitReportDumpItems(items, op.Limit))
+			continue
+		}
+		if op.Kind == "client" {
+			updates, err := client.GetUpdates(ctx, 17, 1)
+			v := map[string]any{"ok": err == nil}
+			if err == nil {
+				v["count"] = len(updates)
+			} else {
+				v["bounded"] = len(err.Error()) < 2200
+				v["redacted"] = !strings.Contains(err.Error(), "botfixture")
+			}
+			results = append(results, v)
+			continue
+		}
+		switch {
+		case op.Kind == "dump_run":
+			runCtx, cancel := context.WithTimeout(ctx, 2200*time.Millisecond)
+			e = notifier.Run(runCtx)
+			cancel()
+		case op.Update != nil:
+			e = service.handleUpdate(ctx, *op.Update)
+		case op.Kind == "configure":
+			service.configureBot(ctx)
+			e = nil
+		case op.Kind == "ride":
+			now, _ := time.Parse(time.RFC3339, op.Now)
+			e = notifier.DispatchRideAlert(ctx, RideAlertPayload{TrainID: op.Train, Signal: domain.SignalType(op.Signal), ReporterID: op.Reporter, ReportedAt: now}, now)
+		case op.Kind == "sighting":
+			now, _ := time.Parse(time.RFC3339, op.Now)
+			op.Event.UserID = op.Reporter
+			e = notifier.DispatchStationSighting(ctx, op.Event, now)
+		case op.Kind == "poll":
+			pollCtx, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
+			e = service.Start(pollCtx)
+			cancel()
+		}
+		msg := ""
+		if e != nil {
+			msg = e.Error()
+		}
+		results = append(results, msg)
+	}
+	return map[string]any{"results": results, "catalog": map[string]any{"EN": catalog.Messages(domain.LanguageEN), "LV": catalog.Messages(domain.LanguageLV)}}, nil
+}

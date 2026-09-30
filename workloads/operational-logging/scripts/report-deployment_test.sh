@@ -2,7 +2,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPORTER="${SCRIPT_DIR}/report-deployment.sh"
+REPORTER="${OPERATIONAL_LOGGING_TEST_REPORTER:-${SCRIPT_DIR}/report-deployment.sh}"
 tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/operational-log-report-test.XXXXXX")"
 trap 'rm -rf "${tmp_dir}"' EXIT
 

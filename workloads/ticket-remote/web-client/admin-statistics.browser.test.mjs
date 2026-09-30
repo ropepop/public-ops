@@ -31,7 +31,16 @@ test('statistics remain readable and interactive across content and viewport siz
       assert.equal(result.tableWorks, true, label);
       assert.equal(result.initialMode, 'compact', label);
       assert.equal(result.resources.length, 3, 'only two existing stylesheets and the statistics script');
-      if (!['viewing','empty'].includes(scenario)) assert.ok(result.countDescriptions.every(text => /successful, \d+ accepted requests/.test(text)), label);
+      if (!['viewing','empty'].includes(scenario)) {
+        for (const view of ['compact', 'table']) {
+          const descriptions = result.countDescriptions[view];
+          assert.ok(Array.isArray(descriptions), `${label}/${view}: missing description report`);
+          for (const action of ['Registration:', 'Control-code generation:']) {
+            assert.ok(descriptions.some(text => text?.startsWith(action)), `${label}/${view}: missing ${action} description`);
+          }
+          assert.ok(descriptions.every(text => /successful, \d+ accepted requests/.test(text)), `${label}/${view}`);
+        }
+      }
       console.log(`${label}: render=${result.renderMs.toFixed(1)}ms, payload=${result.payloadBytes}B, entry heights=${[...new Set(result.entryHeights)].join(',')}`);
     }
   } finally { await fixture.close(); }
@@ -48,6 +57,23 @@ test('statistics refresh updates existing rows and survives outages without losi
     assert.ok(match, rendered.stdout);
     const report = JSON.parse(match[1].replaceAll('&quot;', '"').replaceAll('&amp;', '&'));
     assert.deepEqual(report.errors, []);
-    assert.equal(report.checks.length, 14);
+    assert.equal(report.checks.length, 17);
+  } finally { await fixture.close(); }
+});
+
+test('hour preview follows mouse, touch, and keyboard without opening the day', { timeout: 30000 }, async () => {
+  const browser = await findBraveBrowser();
+  assert.ok(browser);
+  const fixture = await startStatisticsFixture();
+  try {
+    for (const [width, zoom] of [[320,1], [390,1], [780,2], [1440,1]]) {
+      const rendered = await renderBraveDOM(browser, `${fixture.url}/?interactions=1&zoom=${zoom}`, { windowSize: `${width},900` });
+      const match = rendered.stdout.match(/<pre id="fixtureResult" hidden="">([^<]+)<\/pre>/);
+      assert.ok(match, rendered.stdout);
+      const report = JSON.parse(match[1].replaceAll('&quot;', '"').replaceAll('&amp;', '&'));
+      assert.deepEqual(report.errors, [], `${width}px, zoom ${zoom}`);
+      assert.deepEqual(report.checks.filter(check => !check.ok), [], `${width}px, zoom ${zoom}`);
+      assert.equal(report.checks.length, 20, `${width}px, zoom ${zoom}`);
+    }
   } finally { await fixture.close(); }
 });
