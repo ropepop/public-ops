@@ -393,7 +393,7 @@ public final class TicketRootHardwareH264CaptureMain {
           // exception text; failed output and unavailable capture are distinct signals.
           System.err.println("ENCODER_SESSION state=failed");
           if (pendingFrames.isClosed()) return;
-          codecGeneration = Math.max(codecGeneration + 1L, SystemClock.elapsedRealtime());
+          codecGeneration = NativeTicketMedia.nextEncoderGeneration(codecGeneration, SystemClock.elapsedRealtime());
           try { Thread.sleep(500L); } catch (InterruptedException stopped) { interrupt(); return; }
         }
       }

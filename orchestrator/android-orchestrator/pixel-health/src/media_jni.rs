@@ -1,7 +1,7 @@
 use crate::media::{self, Assembler};
 use ::jni::{
     JNIEnv,
-    objects::{JByteArray, JClass, JLongArray, JValue},
+    objects::{JByteArray, JClass, JIntArray, JLongArray, JValue},
     sys::{jboolean, jbyteArray, jint, jlong, jlongArray, jobject},
 };
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -246,5 +246,90 @@ pub extern "system" fn Java_lv_jolkins_pixelorchestrator_app_ticket_NativeTicket
     boundary(env, "java/lang/IllegalArgumentException", |env| {
         let header = media::tsf_header(key != 0, &metadata(env, &stages)?, payload_len as usize)?;
         java_bytes(env, &header)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_lv_jolkins_pixelorchestrator_app_ticket_NativeTicketMedia_encoderStartup(
+    env: JNIEnv,
+    _class: JClass,
+    operation: jint,
+    state: JLongArray,
+    now: jlong,
+    vcl: jboolean,
+    key: jboolean,
+    valid_frame: jboolean,
+) -> jlongArray {
+    boundary(env, "java/lang/IllegalStateException", |env| {
+        let value = crate::ticket_capture::startup(
+            operation,
+            metadata::<9>(env, &state)?,
+            now,
+            vcl != 0,
+            key != 0,
+            valid_frame != 0,
+        )?;
+        let output = env
+            .new_long_array(11)
+            .map_err(|_| "unable to allocate startup state")?;
+        env.set_long_array_region(&output, 0, &value)
+            .map_err(|_| "unable to write startup state")?;
+        Ok(output.into_raw())
+    })
+}
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_lv_jolkins_pixelorchestrator_app_ticket_NativeTicketMedia_validateCodecInput(
+    env: JNIEnv,
+    _class: JClass,
+    stage: JLongArray,
+    tail: JLongArray,
+    count: jint,
+) -> jint {
+    boundary(env, "java/lang/IllegalStateException", |env| {
+        let optional = |env: &mut JNIEnv, value: &JLongArray| -> Result<Option<[i64; 5]>, String> {
+            if env
+                .get_array_length(value)
+                .map_err(|_| "invalid codec input")?
+                == 0
+            {
+                Ok(None)
+            } else {
+                metadata::<5>(env, value).map(Some)
+            }
+        };
+        Ok(crate::ticket_capture::codec_input(
+            optional(env, &stage)?,
+            optional(env, &tail)?,
+            count,
+        ))
+    })
+}
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_lv_jolkins_pixelorchestrator_app_ticket_NativeTicketMedia_nextEncoderGeneration(
+    _env: JNIEnv,
+    _class: JClass,
+    current: jlong,
+    now: jlong,
+) -> jlong {
+    current.wrapping_add(1).max(now)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_lv_jolkins_pixelorchestrator_app_ticket_NativeTicketMedia_captureLooksVisible(
+    env: JNIEnv,
+    _class: JClass,
+    pixels: JIntArray,
+) -> jboolean {
+    boundary(env, "java/lang/IllegalStateException", |env| {
+        if pixels.is_null() {
+            return Ok(0);
+        }
+        let length = env
+            .get_array_length(&pixels)
+            .map_err(|_| "invalid visibility probe")?;
+        let mut values = vec![0; length as usize];
+        env.get_int_array_region(&pixels, 0, &mut values)
+            .map_err(|_| "unable to read visibility probe")?;
+        Ok(u8::from(crate::ticket_capture::visible(&values)))
     })
 }

@@ -37,4 +37,5 @@ internal object NativeSupervisor {
   init { System.loadLibrary("pixel_health") }
   @JvmStatic external fun transition(state: String, change: String, now: Long): String
   @JvmStatic external fun network(previous: String, state: String, snapshot: String, config: String, now: Long): String
+  @JvmStatic external fun backoff(state: String, restart: Boolean, now: Long, initial: Int, maximum: Int, window: Int, rapidMaximum: Int): String
 }

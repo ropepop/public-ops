@@ -26,7 +26,7 @@ val buildPixelHealthHost by tasks.registering(Exec::class) {
   )
 }
 subprojects {
-  if (name in setOf("core-config", "health", "supervisor", "app")) {
+  if (name in setOf("core-config", "health", "supervisor", "runtime-installer", "app")) {
     tasks.withType<Test>().configureEach {
       dependsOn(rootProject.tasks.named("buildPixelHealthHost"))
       systemProperty("java.library.path", pixelHealthHostTarget.get().dir("release").asFile.absolutePath)

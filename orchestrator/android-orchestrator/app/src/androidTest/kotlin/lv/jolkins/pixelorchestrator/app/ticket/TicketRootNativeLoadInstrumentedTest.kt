@@ -25,7 +25,7 @@ class TicketRootNativeLoadInstrumentedTest {
       }
     }
     val result = SuRootExecutor().runScript(
-      "CLASSPATH=${ShellEscaper.singleQuote(fixture)} app_process /system/bin " +
+      "CLASSPATH=${ShellEscaper.singleQuote("$fixture:$product")} app_process /system/bin " +
         "lv.jolkins.pixelorchestrator.app.ticket.TicketRootNativeLoadMain ${ShellEscaper.singleQuote(product)}",
       8.seconds
     )

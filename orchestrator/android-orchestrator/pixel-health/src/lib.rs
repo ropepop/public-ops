@@ -1,6 +1,9 @@
 #![recursion_limit = "512"]
+mod artifact;
+mod artifact_jni;
 mod decisions;
 mod jni;
+mod maintenance;
 mod media;
 mod media_jni;
 mod parser;

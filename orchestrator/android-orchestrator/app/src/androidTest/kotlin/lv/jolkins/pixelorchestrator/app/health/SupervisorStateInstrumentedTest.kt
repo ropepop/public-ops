@@ -5,6 +5,9 @@ import android.system.Os
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
+import java.time.DayOfWeek
+import java.time.ZonedDateTime
+import lv.jolkins.pixelorchestrator.app.WeeklyCleanupSchedulePolicy
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -18,6 +21,31 @@ import org.junit.runner.RunWith
 /** Installed JNI and persistence; all service effects target an isolated fixture. */
 @RunWith(AndroidJUnit4::class)
 class SupervisorStateInstrumentedTest {
+  @Test fun nativeBackoffAndCalendarUseInstalledLibraryWithoutChangingLiveServices() {
+    var now = 1_000L
+    val policy = BackoffPolicy(5, 20, 60, 3) { now }
+    assertEquals(BackoffDecision(false, 5, 1), policy.recordRestart())
+    assertEquals(BackoffDecision(false, 10, 2), policy.recordRestart())
+    assertEquals(BackoffDecision(false, 20, 3), policy.recordRestart())
+    assertEquals(BackoffDecision(true, 120, 4), policy.recordRestart())
+    now = 1_060L // Equality retains the original window.
+    assertEquals(BackoffDecision(true, 120, 5), policy.recordRestart())
+    now++
+    assertEquals(BackoffDecision(false, 5, 1), policy.recordRestart())
+    policy.reset()
+    assertEquals(BackoffDecision(false, 5, 1), policy.recordRestart())
+    val current = ZonedDateTime.now()
+    var expected = current.toLocalDate()
+      .with(java.time.temporal.TemporalAdjusters.nextOrSame(DayOfWeek.MONDAY))
+      .atTime(3, 0).atZone(current.zone)
+    if (!expected.isAfter(current)) expected = expected.toLocalDate().plusWeeks(1).atTime(3, 0).atZone(current.zone)
+    assertEquals(expected, WeeklyCleanupSchedulePolicy.nextRunAfter(current))
+    InstrumentationRegistry.getInstrumentation().sendStatus(0, Bundle().apply {
+      putString("maintenance_fixture_result", "MAINTENANCE_NATIVE_OK backoff=7 calendar=1 no_live_mutation=true")
+      putString("maintenance_next_run", expected.toInstant().toString())
+    })
+  }
+
   @Test fun nativeSupervisorPersistsActiveControllerRecoveryWithoutReplayingStarts() = runBlocking {
     val instrumentation = InstrumentationRegistry.getInstrumentation()
     val context = instrumentation.targetContext
@@ -61,7 +89,7 @@ class SupervisorStateInstrumentedTest {
       assertTrue(saved.supervisorLoopHeartbeatEpochSeconds > 0)
       assertEquals(ServiceStatus.RUNNING,saved.services["supervisor"]?.status)
       assertEquals(ServiceStatus.RUNNING,saved.services["ticket_screen"]?.status)
-      assertEquals(1,saved.operationLog.count { it.component=="ticket_screen" && it.action=="auto_restart" && it.success && it.details.contains("stop=ok") })
+      assertEquals(1,saved.operationLog.count { it.component=="ticket_screen" && it.action=="auto_restart" && it.success && it.details=="delay=5s rapid=1 stop=ok" })
       assertFalse(saved.lastHealthSnapshot.rootGranted)
       assertFalse(saved.moduleState.getValue("ticket_screen").healthy)
       assertEquals(0x180,Os.stat(File(dir,"state.json").path).st_mode and 0x1ff)

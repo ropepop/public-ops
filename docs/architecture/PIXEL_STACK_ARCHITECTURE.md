@@ -232,3 +232,12 @@ Future agents should append short notes here only when a change affects the whol
   Selection/marking remains atomic under that lock, with delivery outside it.
   No queue persistence, additional sender or logging authority was introduced.
   See `ops/reports/2026-09-30-pixel-telemetry-rust-migration.md` for exact acceptance.
+
+- 2026-09-30: Restart window/count/delay state and weekly cleanup date/alarm
+  decisions now use the existing native library. SupervisorEngine retains its
+  original single-loop controller effects and sleep; Kotlin supplies the clock
+  and device ZoneRules/calendar conversions, preserving gaps, overlaps and
+  skipped dates without narrowing Java's calendar range. AlarmManager retains
+  the same Monday03:00 PendingIntent and permission-dependent exact/approximate
+  scheduling calls. Source parity is distinct from installed-device acceptance;
+  see `ops/reports/2026-09-30-pixel-maintenance-rust-migration.md`.

@@ -5,13 +5,13 @@ use ::jni::{
 };
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-fn text(env: &mut JNIEnv, value: &JString) -> Result<String, String> {
+pub(crate) fn text(env: &mut JNIEnv, value: &JString) -> Result<String, String> {
     env.get_string(value)
         .map(Into::into)
         .map_err(|_| "unable to read health bridge input".into())
 }
 
-fn bridge(
+pub(crate) fn bridge(
     mut env: JNIEnv,
     exception: &str,
     operation: impl FnOnce(&mut JNIEnv) -> Result<Option<String>, String>,
