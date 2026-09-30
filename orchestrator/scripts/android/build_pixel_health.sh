@@ -5,6 +5,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ORCHESTRATOR_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 CRATE_ROOT="${ORCHESTRATOR_ROOT}/android-orchestrator/pixel-health"
 OUTPUT="${1:-${ORCHESTRATOR_ROOT}/android-orchestrator/app/build/generated/pixelHealthJni/arm64-v8a/libpixel_health.so}"
+CLEANUP_OUTPUT="${2:-${ORCHESTRATOR_ROOT}/android-orchestrator/app/build/generated/pixelRuntimeCleanupAsset/pixel-runtime-cleanup}"
 SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-${HOME}/Library/Android/sdk}}"
 NDK_ROOT="${ANDROID_NDK_HOME:-}"
 
@@ -33,8 +34,13 @@ fi
 TARGET_DIR="${ORCHESTRATOR_ROOT}/android-orchestrator/app/build/pixelHealthRust"
 CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="${clang}" \
 CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384" \
+CC_aarch64_linux_android="${clang}" \
+AR_aarch64_linux_android="${NDK_ROOT}/toolchains/llvm/prebuilt/${host_tag}/bin/llvm-ar" \
   cargo build --manifest-path "${CRATE_ROOT}/Cargo.toml" \
-    --locked --release --target aarch64-linux-android --target-dir "${TARGET_DIR}"
+    --locked --release --lib --bin pixel-runtime-cleanup --target aarch64-linux-android --target-dir "${TARGET_DIR}"
 mkdir -p "$(dirname "${OUTPUT}")"
 cp "${TARGET_DIR}/aarch64-linux-android/release/libpixel_health.so" "${OUTPUT}"
 chmod 0755 "${OUTPUT}"
+mkdir -p "$(dirname "${CLEANUP_OUTPUT}")"
+cp "${TARGET_DIR}/aarch64-linux-android/release/pixel-runtime-cleanup" "${CLEANUP_OUTPUT}"
+chmod 0755 "${CLEANUP_OUTPUT}"

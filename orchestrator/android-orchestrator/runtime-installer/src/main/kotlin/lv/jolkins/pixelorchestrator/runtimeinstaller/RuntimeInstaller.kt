@@ -378,6 +378,7 @@ class RuntimeInstaller(
   private suspend fun installBundledScripts(assets: AssetProvider, component: String? = null) {
     when (component) {
       null -> {
+        installRuntimeCleanupNative(assets)
         installTemplateGroups(
           assets,
           listOf("ssh", "vpn", "ticket")
@@ -397,6 +398,7 @@ class RuntimeInstaller(
         installOrchestratorEntrypoints(assets, orchestratorEntrypoints("pixel-management-health.sh"))
       }
       "runtime_cleanup" -> {
+        installRuntimeCleanupNative(assets)
         installOrchestratorEntrypoints(assets, orchestratorEntrypoints("pixel-runtime-cleanup.sh"))
       }
       "ticket_screen" -> {
@@ -423,6 +425,10 @@ class RuntimeInstaller(
       targetPath = "${StackPaths.BIN}/pixel-ticket-root-keyboard",
       mode = "0755"
     )
+  }
+
+  private suspend fun installRuntimeCleanupNative(assets: AssetProvider) {
+    installSingleAsset(assets,"pixel-runtime-cleanup","${StackPaths.BIN}/pixel-runtime-cleanup",mode="0755")
   }
 
   private suspend fun installTemplateGroups(assets: AssetProvider, groups: List<String>) {

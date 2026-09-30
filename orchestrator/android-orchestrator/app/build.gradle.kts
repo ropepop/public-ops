@@ -94,6 +94,8 @@ val checkComponentRegistry by tasks.registering(Exec::class) {
 }
 
 val pixelHealthJniDir = layout.buildDirectory.dir("generated/pixelHealthJni")
+val pixelRuntimeCleanupAssetDir = layout.buildDirectory.dir("generated/pixelRuntimeCleanupAsset")
+val pixelRuntimeCleanupAsset = pixelRuntimeCleanupAssetDir.map {it.file("pixel-runtime-cleanup")}
 val buildPixelHealthAndroid by tasks.registering(Exec::class) {
   val rustProject = layout.projectDirectory.dir("../pixel-health")
   val buildScript = layout.projectDirectory.file("../../scripts/android/build_pixel_health.sh")
@@ -101,7 +103,8 @@ val buildPixelHealthAndroid by tasks.registering(Exec::class) {
   inputs.files(fileTree(rustProject) { include("src/**/*.rs", "Cargo.toml", "Cargo.lock") })
   inputs.file(buildScript)
   outputs.file(library)
-  commandLine(buildScript.asFile.absolutePath, library.get().asFile.absolutePath)
+  outputs.file(pixelRuntimeCleanupAsset)
+  commandLine(buildScript.asFile.absolutePath, library.get().asFile.absolutePath, pixelRuntimeCleanupAsset.get().asFile.absolutePath)
 }
 android.sourceSets.getByName("main").jniLibs.srcDir(pixelHealthJniDir)
 tasks.matching { it.name.startsWith("merge") && it.name.endsWith("JniLibFolders") }.configureEach {
@@ -109,10 +112,11 @@ tasks.matching { it.name.startsWith("merge") && it.name.endsWith("JniLibFolders"
 }
 
 android.sourceSets.getByName("main").assets.srcDir(ticketRootKeyboardAssetDir)
+android.sourceSets.getByName("main").assets.srcDir(pixelRuntimeCleanupAssetDir)
 tasks.matching { task ->
   task.name.startsWith("merge") && task.name.endsWith("Assets") || task.name.contains("Lint", ignoreCase = true)
 }.configureEach {
-  dependsOn(buildTicketRootKeyboard, checkComponentRegistry)
+  dependsOn(buildTicketRootKeyboard, checkComponentRegistry, buildPixelHealthAndroid)
 }
 
 kotlin {

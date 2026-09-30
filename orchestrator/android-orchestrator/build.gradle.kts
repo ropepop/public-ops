@@ -20,7 +20,7 @@ val buildPixelHealthHost by tasks.registering(Exec::class) {
   inputs.files(fileTree(rustProject) { include("src/**/*.rs", "Cargo.toml", "Cargo.lock") })
   outputs.file(pixelHealthHostTarget.map { it.file("release/$hostLibraryName") })
   commandLine(
-    "cargo", "build", "--locked", "--release",
+    "cargo", "build", "--locked", "--release", "--lib",
     "--manifest-path", rustProject.file("Cargo.toml").asFile.absolutePath,
     "--target-dir", pixelHealthHostTarget.get().asFile.absolutePath
   )

@@ -26,14 +26,28 @@ class RuntimeInstallerActiveOnlyTest {
       "/templates/ssh/pixel-ssh-launch.sh",
       "/templates/vpn/pixel-vpn-launch.sh",
       "/bin/pixel-management-health.sh",
+      "/bin/pixel-runtime-cleanup'",
       "/bin/pixel-runtime-cleanup.sh",
       "/bin/pixel-ticket-health.sh",
       "/bin/pixel-ticket-lifecycle-lock.sh",
       "/bin/pixel-ticket-root-keyboard"
     ).forEach { expected -> assertTrue(commands.contains(expected), "missing active asset $expected") }
+    assertTrue(commands.indexOf("/bin/pixel-runtime-cleanup'") < commands.indexOf("/bin/pixel-runtime-cleanup.sh'"),"native sibling must precede cleanup launcher")
     listOf("adguardhome", "pixel-dns", "train-bot", "satiksme", "notifier", "subscription").forEach { retired ->
       assertFalse(commands.contains(retired), "retired asset unexpectedly installed: $retired")
     }
+  }
+
+  @Test
+  fun cleanupOnlySyncInstallsNativeSiblingBeforeLauncherWithoutOtherRuntimeChanges() = runBlocking {
+    val root=RecordingRootExecutor()
+    val installer=RuntimeInstaller(root,ArtifactSyncer(Files.createTempDirectory("cleanup-assets")))
+    val result=installer.syncBundledRuntimeAssets(ActiveAssetProvider(),component="runtime_cleanup")
+    val commands=root.commands.joinToString("\n")
+    assertTrue(result.success)
+    assertTrue(commands.indexOf("/bin/pixel-runtime-cleanup'")>=0)
+    assertTrue(commands.indexOf("/bin/pixel-runtime-cleanup'")<commands.indexOf("/bin/pixel-runtime-cleanup.sh'"))
+    assertFalse(commands.contains("pixel-ssh"));assertFalse(commands.contains("pixel-ticket"))
   }
 
   @Test
@@ -108,6 +122,7 @@ class RuntimeInstallerActiveOnlyTest {
   private class ActiveAssetProvider : AssetProvider {
     private val files = buildMap {
       put("ticket-root-keyboard", byteArrayOf(0x7f, 'E'.code.toByte(), 'L'.code.toByte(), 'F'.code.toByte()))
+      put("pixel-runtime-cleanup",byteArrayOf(0x7f, 'E'.code.toByte(), 'L'.code.toByte(), 'F'.code.toByte()))
       listOf(
         "runtime/templates/ssh/pixel-ssh-launch.sh",
         "runtime/templates/ssh/pixel-ssh-service-loop.sh",

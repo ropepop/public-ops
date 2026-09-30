@@ -1,6 +1,7 @@
 #![recursion_limit = "512"]
 mod artifact;
 mod artifact_jni;
+mod cleanup_policy;
 mod decisions;
 mod jni;
 mod maintenance;
@@ -18,6 +19,7 @@ mod ticket_command;
 mod ticket_command_state;
 mod ticket_control;
 mod ticket_monitoring;
+mod touch_brightness;
 mod visual_action;
 mod visual_control;
 mod visual_date;
