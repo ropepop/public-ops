@@ -20,6 +20,16 @@ checks. Responsive Brave checks include 320px/390px guest rows and safe label
 text. Model checks cover Riga midnight, duplicate labels, missing metadata and
 unchanged totals.
 
+Deployed as `ticket-guest-statistics-20261001-8386284f` using the standard
+sidecar selector; only the sidecar and Ticket server were recreated. Deployment
+and independent production validation passed. The saved Brave session at 390px
+showed `Guest trial · Martins`, `Created 2026-10-01` and `Reg 1/1` in both views.
+The guest's counters matched the pre-release read, guest metadata contained only
+the three allowed fields, matching assets and the Arrow view were mounted, and
+no overflow or browser warnings/errors appeared. No trial or phone action was
+submitted. The verification tab was closed, the viewport restored and the
+user-owned host mirror pulled and audited clean.
+
 ## October 1 invitation-code lookup limits
 
 New trial-invitation checks share rolling service limits of 20 per minute,
