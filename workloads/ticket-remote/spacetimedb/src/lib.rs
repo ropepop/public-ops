@@ -1795,23 +1795,6 @@ fn ticket_switch_anchor_has_later_unactivated_proof(
             > parse_time_micros(&anchor.activationAt)
 }
 
-fn ticket_action_v3_switch_authority(
-    ctx: &ReducerContext,
-    ticket_id: &str,
-    backend_id: &str,
-    target: &str,
-    now: &str,
-) -> Option<TicketremoteTicketSwitchAnchor> {
-    live_ticket_switch_anchor(ctx, ticket_id, backend_id, now).filter(|anchor| {
-        ticket_switch_anchor_has_later_unactivated_proof(anchor)
-            && matches!(
-                (target, anchor.currentView.as_str()),
-                ("show_recent_activated", "latest_unactivated")
-                    | ("return_to_latest_unactivated", "recent_activated")
-            )
-    })
-}
-
 fn ticket_action_v3_has_registration_authority(
     ctx: &ReducerContext,
     ticket_id: &str,
@@ -4019,6 +4002,9 @@ fn request_ticket_action_v3_impl(
     if let Some(existing) = ctx.db.ticketremote_ticket_action_v3().id().find(&row_id) {
         return ticket_action_v3_duplicate_result(&existing.target, &target);
     }
+    if matches!(target.as_str(), "show_recent_activated" | "return_to_latest_unactivated") {
+        return Err("invalid_ticket_action_target".into());
+    }
     if ticket_phone_mutation_lane_conflict(ctx, &ticket.id, &backend_id, now).is_some() {
         return queue_phone_intent(
             ctx,
@@ -4050,20 +4036,6 @@ fn request_ticket_action_v3_impl(
     );
 
     let live_switch_anchor = live_ticket_switch_anchor(ctx, &ticket.id, &backend_id, now);
-    if matches!(
-        target.as_str(),
-        "show_recent_activated" | "return_to_latest_unactivated"
-    ) && ticket_action_v3_switch_authority(ctx, &ticket.id, &backend_id, &target, now).is_none()
-    {
-        ticket_action_v3_finish_without_command(
-            ctx,
-            action_row,
-            "ticket_view_switch_unavailable",
-            now,
-        );
-        return ticket_action_v3_committed_rejection();
-    }
-
     if target == "register_current" {
         if !ticket_action_v3_has_registration_authority(
             ctx,

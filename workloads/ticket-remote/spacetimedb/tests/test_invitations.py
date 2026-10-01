@@ -26,25 +26,28 @@ TICKET = 'vivi-default'
 def main():
     with tempfile.TemporaryDirectory(prefix='ticket-invitation-test-') as temporary:
         directory = Path(temporary)
-        module = directory / 'module'
-        shutil.copytree(SOURCE / 'src', module / 'src')
-        for name in ('Cargo.toml', 'Cargo.lock'):
-            shutil.copy2(SOURCE / name, module / name)
-        source = (module / 'src/lib.rs').read_text()
-        source = HELPERS['replace_function'](source, 'jwt_payload', '''
-            let row = ctx.db.fixture_auth().identity().find(ctx.sender()).ok_or("auth required")?;
-            serde_json::from_str(&row.payload).map_err(|_| "invalid fixture payload".into())
-        ''')
-        # Opaque local identities have no external JWT, but claim content still
-        # passes the production issuer/audience/subject/role/email checks.
-        source = source.replace('if !ctx.sender_auth().has_jwt() {', 'if ctx.db.fixture_auth().identity().find(ctx.sender()).is_none() {')
-        source = HELPERS['replace_function'](source, 'identity_connected', '\n let _ = ctx; Ok(())\n')
-        source += (SOURCE / 'test-fixtures/invitations.rs').read_text()
-        (module / 'src/lib.rs').write_text(source)
-        env = {**os.environ, 'CARGO_TARGET_DIR': str(SOURCE / 'target/invitation-fixture')}
-        result = subprocess.run(['spacetime', 'build', '--module-path', str(module)], cwd=directory, env=env, capture_output=True, text=True)
-        if result.returncode: raise RuntimeError(result.stdout + result.stderr)
-        wasm = Path(env['CARGO_TARGET_DIR']) / 'wasm32-unknown-unknown/release/ticket_remote_spacetimedb.wasm'
+        def build_fixture(input_source, module):
+            shutil.copytree(input_source / 'src', module / 'src')
+            for name in ('Cargo.toml', 'Cargo.lock'):
+                shutil.copy2(input_source / name, module / name)
+            source = (module / 'src/lib.rs').read_text()
+            source = HELPERS['replace_function'](source, 'jwt_payload', '''
+                let row = ctx.db.fixture_auth().identity().find(ctx.sender()).ok_or("auth required")?;
+                serde_json::from_str(&row.payload).map_err(|_| "invalid fixture payload".into())
+            ''')
+            # Opaque local identities have no external JWT, but claim content still
+            # passes the production issuer/audience/subject/role/email checks.
+            source = source.replace('if !ctx.sender_auth().has_jwt() {', 'if ctx.db.fixture_auth().identity().find(ctx.sender()).is_none() {')
+            source = HELPERS['replace_function'](source, 'identity_connected', '\n let _ = ctx; Ok(())\n')
+            source += (SOURCE / 'test-fixtures/invitations.rs').read_text()
+            (module / 'src/lib.rs').write_text(source)
+            env = {**os.environ, 'CARGO_TARGET_DIR': str(SOURCE / 'target/invitation-fixture')}
+            result = subprocess.run(['spacetime', 'build', '--module-path', str(module)], cwd=directory, env=env, capture_output=True, text=True)
+            if result.returncode: raise RuntimeError(result.stdout + result.stderr)
+            wasm = Path(env['CARGO_TARGET_DIR']) / 'wasm32-unknown-unknown/release/ticket_remote_spacetimedb.wasm'
+            return wasm
+        upgrade_from = os.environ.get('TICKET_ADMISSION_UPGRADE_FROM')
+        wasm = build_fixture(Path(upgrade_from) if upgrade_from else SOURCE, directory / 'module')
         with socket.socket() as probe:
             probe.bind(('127.0.0.1', 0)); port = probe.getsockname()[1]
         url = f'http://127.0.0.1:{port}'
@@ -138,20 +141,45 @@ def main():
                 def retired(token, identifier, operation, reason='user_request'):
                     return call(token, 'ticketremote_member_command', 2, TICKET, 'pixel', identifier,
                         operation, 'pc-fixture:1', issued, json.dumps({'source':'browser_button','reason':reason}))
-                for token, actor in ((owner, 'member'), (guest, 'guest')):
-                    for operation in ('show_recent_activated', 'return_to_latest_unactivated'):
-                        identifier = actor + '-' + operation
-                        before = row('trial')
-                        rejects(lambda: retired(token, identifier, operation), 'invalid_ticket_action_target')
-                        call(service, 'fixture_no_retired_effect', identifier)
-                        assert row('trial') == before
-                        call(token, 'fixture_retired_receipt', identifier, operation, issued)
-                        retired(token, identifier, operation)
-                        rejects(lambda: retired(token, identifier, operation, 'changed'), 'ticket_command_id_reused')
-                        rejects(lambda: retired(guest if token == owner else owner, identifier, operation), 'ticket_command_id_reused')
-                        rejects(lambda: retired(outsider, identifier, operation))
-                        assert row('trial') == before
+                actors = ((owner, 'member'), (guest, 'guest'))
+                targets = ('show_recent_activated', 'return_to_latest_unactivated')
+                for token, actor in actors:
+                    for operation in targets:
+                        call(token, 'fixture_retired_receipt', actor + '-' + operation, operation, issued)
+                def check_retirement():
+                    for token, actor in actors:
+                        for operation in targets:
+                            identifier = actor + '-' + operation
+                            before = row('trial')
+                            rejects(lambda: retired(token, 'new-' + identifier, operation), 'invalid_ticket_action_target')
+                            call(service, 'fixture_no_retired_effect', 'new-' + identifier)
+                            retired(token, identifier, operation)
+                            rejects(lambda: retired(token, identifier, operation, 'changed'), 'ticket_command_id_reused')
+                            rejects(lambda: retired(guest if token == owner else owner, identifier, operation), 'ticket_command_id_reused')
+                            rejects(lambda: retired(outsider, identifier, operation))
+                            assert row('trial') == before
+                if upgrade_from:
+                    history = sql(owner, 'ticketremote_ticket_action_v3')
+                    invitation_before = row('trial')
+                    via = os.environ.get('TICKET_ADMISSION_UPGRADE_VIA')
+                    stages = ([Path(via)] if via else []) + [SOURCE]
+                    for index, stage in enumerate(stages):
+                        wasm = build_fixture(stage, directory / f'upgraded-module-{index}')
+                        HELPERS['run'](['spacetime', 'publish', '--server', url, '--no-config', '--yes', '--bin-path', str(wasm), '--delete-data=never', 'invitation-fixture'], cwd=directory)
+                        assert sql(owner, 'ticketremote_ticket_action_v3') == history
+                        assert row('trial') == invitation_before
+                        check_retirement()
+                    print('PASS populated data-preserving upgrade stages:', len(stages), flush=True)
+                else:
+                    check_retirement()
                 print('PASS retired new member/guest commands without effects, historical matching/mismatched/authenticated receipts', flush=True)
+                for operation in ('show_recent_activated', 'return_to_latest_unactivated'):
+                    rejects(lambda: call(owner, 'fixture_execution', 'new-' + operation, operation), 'invalid_ticket_action_target')
+                    call(service, 'fixture_no_retired_effect', 'new-' + operation)
+                    call(owner, 'fixture_execution', 'member-' + operation, operation)
+                    retired(owner, 'member-' + operation, operation)
+                    rejects(lambda: call(owner, 'fixture_execution', 'member-' + operation, 'redetect_latest'), 'ticket_action_id_reused')
+                print('PASS retired execution rejects after historical action dedup; populated data-preserving upgrade' if upgrade_from else 'PASS retired execution rejects after historical action dedup', flush=True)
                 for token in (owner, guest, outsider):
                     assert sql(token, 'ticketremote_service_invitation') == []
                     assert sql(token, 'ticketremote_service_member_source') == []

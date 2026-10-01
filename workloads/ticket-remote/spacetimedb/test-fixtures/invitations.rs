@@ -89,3 +89,10 @@ pub fn fixture_no_retired_effect(ctx: &ReducerContext, id: String) {
     assert!(!ctx.db.ticketremote_ticket_action_v3_queued_intent().iter().any(|v| v.actionId == id));
     assert!(ctx.db.ticketremote_stream_command().id().find(ticket_action_v3_command_id(DEFAULT_TICKET_ID, "pixel", &id)).is_none());
 }
+
+#[spacetimedb::reducer]
+pub fn fixture_execution(ctx: &ReducerContext, id: String, target: String) -> Result<(), String> {
+    let actor = invitations::result_actor(ctx, DEFAULT_TICKET_ID)?;
+    request_ticket_action_v3_impl(ctx, 3, DEFAULT_TICKET_ID, "pixel", &id, &target,
+        "browser_button", "user_request", "", "pc-fixture:1", "", &actor, &now(ctx))
+}
