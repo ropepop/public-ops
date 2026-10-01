@@ -123,6 +123,10 @@ pub fn ticketremote_member_command(
             Err("ticket_command_id_reused".into())
         };
     }
+    // Retained receipts and queued work keep their original meaning.
+    if matches!(operation.as_str(), "show_recent_activated" | "return_to_latest_unactivated") {
+        return Err("invalid_ticket_action_target".into());
+    }
     invitations::reserve_action(ctx, &ticket.id, &backend, &commandId, &email, &operation)?;
     require_new_phone_admission(ctx, &ticket.id)?;
     // Expired envelopes cannot execute again after receipt retention ends.

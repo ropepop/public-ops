@@ -1,5 +1,7 @@
 // Only appended to a disposable module copy by tests/test_invitations.py.
 use invitations::*;
+use command::ticketremote_command_receipt;
+
 #[spacetimedb::table(accessor = fixture_auth)]
 pub struct FixtureAuth {
     #[primary_key] identity: Identity,
@@ -61,4 +63,29 @@ pub fn fixture_command(ctx: &ReducerContext, id: String, operation: String) -> R
 #[spacetimedb::reducer]
 pub fn fixture_no_guest_members(ctx: &ReducerContext) {
     assert!(!ctx.db.ticketremote_ticket_member().iter().any(|row| row.email.starts_with("guest:")));
+}
+
+#[spacetimedb::reducer]
+pub fn fixture_retired_receipt(ctx: &ReducerContext, id: String, operation: String, issued: String) -> Result<(), String> {
+    let actor = invitations::result_actor(ctx, DEFAULT_TICKET_ID)?;
+    let payload = serde_json::json!({"source":"browser_button","reason":"user_request"});
+    let canonical = serde_json::json!([operation, "pc-fixture:1", issued, payload]).to_string();
+    ctx.db.ticketremote_command_receipt().insert(command::TicketremoteCommandReceipt {
+        id: ticket_action_v3_row_id(DEFAULT_TICKET_ID, "pixel", &id), ticketId: DEFAULT_TICKET_ID.into(),
+        backendId: "pixel".into(), commandId: id.clone(), requestedEmail: actor,
+        fingerprint: format!("{:x}", Sha256::digest(canonical.as_bytes())), createdAt: issued,
+        expiresAt: add_ms(&now(ctx), HISTORY_TTL_MS), statisticsKind: None, statisticsSucceeded: false,
+    });
+    let action = ticket_action_v3_upsert_pending(ctx, DEFAULT_TICKET_ID, "pixel", &id, &operation, "historical", &now(ctx));
+    ticket_action_v3_finish_without_command(ctx, action, "ticket_view_switch_unavailable", &now(ctx));
+    Ok(())
+}
+#[spacetimedb::reducer]
+pub fn fixture_no_retired_effect(ctx: &ReducerContext, id: String) {
+    let row = ticket_action_v3_row_id(DEFAULT_TICKET_ID, "pixel", &id);
+    assert!(ctx.db.ticketremote_command_receipt().id().find(&row).is_none());
+    assert!(ctx.db.ticketremote_ticket_action_v3().id().find(&row).is_none());
+    assert!(ctx.db.ticketremote_invitation_action().id().find(&row).is_none());
+    assert!(!ctx.db.ticketremote_ticket_action_v3_queued_intent().iter().any(|v| v.actionId == id));
+    assert!(ctx.db.ticketremote_stream_command().id().find(ticket_action_v3_command_id(DEFAULT_TICKET_ID, "pixel", &id)).is_none());
 }

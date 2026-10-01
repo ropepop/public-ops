@@ -132,6 +132,26 @@ def main():
                 assert row('trial')['startedAt'] == '' and row('trial')['streamUsedMs'] == 0
                 call(service, 'ticketremote_start_invitation', TICKET, digest, 'first', False)
                 call(guest, 'fixture_bind', 'guest', 'trial', 'first')
+                # Production envelope on a populated DB: retirement precedes
+                # quota/reservation and freshness; historical receipt dedup survives.
+                issued = '2026-01-01T00:00:00Z'
+                def retired(token, identifier, operation, reason='user_request'):
+                    return call(token, 'ticketremote_member_command', 2, TICKET, 'pixel', identifier,
+                        operation, 'pc-fixture:1', issued, json.dumps({'source':'browser_button','reason':reason}))
+                for token, actor in ((owner, 'member'), (guest, 'guest')):
+                    for operation in ('show_recent_activated', 'return_to_latest_unactivated'):
+                        identifier = actor + '-' + operation
+                        before = row('trial')
+                        rejects(lambda: retired(token, identifier, operation), 'invalid_ticket_action_target')
+                        call(service, 'fixture_no_retired_effect', identifier)
+                        assert row('trial') == before
+                        call(token, 'fixture_retired_receipt', identifier, operation, issued)
+                        retired(token, identifier, operation)
+                        rejects(lambda: retired(token, identifier, operation, 'changed'), 'ticket_command_id_reused')
+                        rejects(lambda: retired(guest if token == owner else owner, identifier, operation), 'ticket_command_id_reused')
+                        rejects(lambda: retired(outsider, identifier, operation))
+                        assert row('trial') == before
+                print('PASS retired new member/guest commands without effects, historical matching/mismatched/authenticated receipts', flush=True)
                 for token in (owner, guest, outsider):
                     assert sql(token, 'ticketremote_service_invitation') == []
                     assert sql(token, 'ticketremote_service_member_source') == []
