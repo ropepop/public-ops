@@ -185,7 +185,10 @@ pub fn statistics(snapshot: &Snapshot) -> Value {
             }
         }
     }
-    json!({"members":members,"pageActivityDaily":snapshot.0["pageActivityDaily"],"actionActivityDaily":snapshot.0["actionActivityDaily"],"actionStatisticsStartedAt":text(&snapshot.0,"actionStatisticsStartedAt"),"serverTime":text(&snapshot.0,"serverTime"),"timeZone":"Europe/Riga","days":30,"secondsPerTick":5})
+    let guest_trials: Vec<_> = snapshot.0["guestTrials"].as_array().into_iter().flatten()
+        .map(|trial| json!({"accountScopeId":text(trial,"accountScopeId"),"label":text(trial,"label"),"createdAt":text(trial,"createdAt")}))
+        .collect();
+    json!({"members":members,"guestTrials":guest_trials,"pageActivityDaily":snapshot.0["pageActivityDaily"],"actionActivityDaily":snapshot.0["actionActivityDaily"],"actionStatisticsStartedAt":text(&snapshot.0,"actionStatisticsStartedAt"),"serverTime":text(&snapshot.0,"serverTime"),"timeZone":"Europe/Riga","days":30,"secondsPerTick":5})
 }
 fn render_admin(app: &App, req: &RequestContext, member: &Member) -> Response {
     let snapshot = &member.snapshot;
@@ -311,6 +314,7 @@ pub fn redact_statistics(mut snapshot: Snapshot) -> Snapshot {
         "pageActivityDaily",
         "actionActivityDaily",
         "actionStatisticsStartedAt",
+        "guestTrials",
     ] {
         snapshot.0.as_object_mut().unwrap().remove(key);
     }

@@ -52,6 +52,42 @@ test('inactive members retain their known email', () => {
   assert.equal(entry.active, false);
 });
 
+test('guest trials retain distinct labels and Riga creation dates without changing activity totals', () => {
+  const scopes = ['scope-a', 'guest-a', 'guest-b', 'guest-empty', 'guest-invalid', 'unknown'];
+  const payload = { ...base, serverTime: '2026-09-11T12:00:00Z',
+    guestTrials: [
+      { accountScopeId: 'scope-a', label: 'Wrong guest match', createdAt: '2026-09-09T22:00:00Z' },
+      { accountScopeId: 'guest-a', label: ' Martins ', createdAt: '2026-09-09T22:00:00Z', expiresAt: '2026-09-09T23:00:00Z', revokedAt: '2026-09-09T23:00:00Z' },
+      { accountScopeId: 'guest-b', label: 'Martins', createdAt: '2026-09-09T20:59:00Z', redeemedAt: '2026-09-09T21:00:00Z' },
+      { accountScopeId: 'guest-empty' },
+      { accountScopeId: 'guest-invalid', label: '<img src=x onerror=alert(1)>', createdAt: 'invalid' }
+    ],
+    pageActivityDaily: [{ accountScopeId: 'guest-a', day: '2026-09-09', hourlyTicks: hourly(23, 2) }],
+    actionActivityDaily: scopes.map(accountScopeId => actions({ accountScopeId }))
+  };
+  const model = buildActivityStatisticsModel(payload);
+  const entries = model.activeDays[0].hours[23].entries;
+  const entry = scope => entries.find(item => item.accountScopeId === scope);
+  assert.equal(entry('scope-a').displayLabel, member.email);
+  assert.equal(entry('scope-a').createdDate, undefined);
+  assert.equal(entry('guest-a').displayLabel, 'Guest trial · Martins');
+  assert.equal(entry('guest-a').createdDate, '2026-09-10');
+  assert.equal(entry('guest-b').displayLabel, 'Guest trial · Martins');
+  assert.equal(entry('guest-b').createdDate, '2026-09-09');
+  assert.equal(entry('guest-empty').displayLabel, 'Guest trial');
+  assert.equal(entry('guest-empty').createdDate, '');
+  assert.equal(entry('guest-invalid').displayLabel, 'Guest trial · <img src=x onerror=alert(1)>');
+  assert.equal(entry('guest-invalid').createdDate, '');
+  assert.equal(entry('unknown').displayLabel, 'Unknown account');
+  assert.equal(entries.length, scopes.length);
+  assert.equal(entry('guest-a').duration, '10s');
+  assert.equal(entry('guest-b').duration, '');
+  const before = buildActivityStatisticsModel({ ...payload, guestTrials: [] });
+  for (const key of ['totalSeconds', 'activeUserCount', 'registrationAttempts', 'registrationSuccesses', 'controlCodeAttempts', 'controlCodeSuccesses']) {
+    assert.equal(model[key], before[key], key);
+  }
+});
+
 test('viewing-only entries and empty periods carry no action metrics', () => {
   const empty = buildActivityStatisticsModel(base);
   assert.equal(empty.hasActiveActivity, false);

@@ -8,11 +8,11 @@ test('statistics remain readable and interactive across content and viewport siz
   assert.ok(browser, 'Brave is required for statistics layout verification');
   const fixture = await startStatisticsFixture();
   try {
-    for (const [width, scenario, zoom] of [[320,'mixed'],[390,'actions'],[780,'crowded'],[1440,'representative'],[320,'empty'],[320,'large'],[320,'missing'],[390,'viewing'],[780,'mixed',2]]) {
+    for (const [width, scenario, zoom] of [[320,'mixed'],[390,'actions'],[780,'crowded'],[1440,'representative'],[320,'empty'],[320,'large'],[320,'missing'],[390,'viewing'],[320,'guests'],[390,'guests'],[780,'mixed',2]]) {
       const rendered = await renderBraveDOM(browser, `${fixture.url}/?probe=1&scenario=${scenario}&zoom=${zoom || 1}`, { windowSize: `${width},900` });
       const match = rendered.stdout.match(/<pre id="fixtureResult" hidden="">([^<]+)<\/pre>/);
       assert.ok(match, `missing browser report: ${width}/${scenario}`);
-      const result = JSON.parse(match[1].replaceAll('&quot;', '"').replaceAll('&amp;', '&'));
+      const result = JSON.parse(match[1].replaceAll('&quot;', '"').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&'));
       const label = `${width}/${scenario}/zoom=${zoom || 1}`;
       assert.deepEqual(result.errors, [], label);
       assert.equal(result.compactOverflow, false, label);
@@ -26,6 +26,12 @@ test('statistics remain readable and interactive across content and viewport siz
       if (scenario !== 'empty') assert.ok(result.entryLabels.includes(scenario === 'large'
         ? 'user@example.invalid' : 'user@example.invalid'), label);
       if (scenario === 'missing') assert.ok(result.entryLabels.includes('Unknown account'), label);
+      if (scenario === 'guests') {
+        assert.ok(result.entryLabels.includes('Guest trial · Martins'), label);
+        assert.ok(result.entryLabels.includes('Guest trial · <img data-guest-unsafe src=x onerror=alert(1)>'), label);
+        assert.deepEqual(result.creationDates, ['Created 2026-09-09', 'Created 2026-09-09'], label);
+        assert.equal(result.unsafeGuestElements, 0, label);
+      }
       assert.ok(!result.entryLabels.includes('AB12'), label);
       assert.equal(result.dayWorks, true, label);
       assert.equal(result.tableWorks, true, label);

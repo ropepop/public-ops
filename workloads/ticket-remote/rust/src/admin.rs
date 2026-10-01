@@ -157,7 +157,7 @@ pub async fn handle(app: &App, req: &mut RequestContext, path: &str) -> Option<R
             }
             response(
                 200,
-                api_response(true, Some(snapshot.0), Some(app.phone_health())),
+                api_response(true, Some(pages::redact_statistics(snapshot).0), Some(app.phone_health())),
             )
         }
         "/api/v1/admin/members" => members(app, req, &member).await,
@@ -299,7 +299,7 @@ async fn members(app: &App, req: &mut RequestContext, member: &Member) -> Respon
             }
             response(
                 200,
-                api_response(true, Some(snapshot.0), Some(app.phone_health())),
+                api_response(true, Some(pages::redact_statistics(snapshot).0), Some(app.phone_health())),
             )
         }
         Err(error) => {
@@ -410,7 +410,7 @@ async fn switch_backend(app: &App, req: &mut RequestContext, member: &Member) ->
     }
     response(
         200,
-        json!({"ok":true,"state":snapshot.0,"phone":health,"activePhoneBackend":backend}),
+        json!({"ok":true,"state":pages::redact_statistics(snapshot).0,"phone":health,"activePhoneBackend":backend}),
     )
 }
 async fn limited_get(url: String, limit: usize) -> Result<(u16, Vec<u8>), String> {

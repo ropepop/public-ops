@@ -15,6 +15,12 @@ export function statisticsFixturePayload(scenario = 'mixed') {
   }));
   const payload = { serverTime: '2026-09-09T18:00:00Z', days: 30, timeZone: 'Europe/Riga', secondsPerTick: 5,
     actionStatisticsStartedAt: '2026-09-09T08:00:00Z', members: scenario === 'missing' ? members.slice(0, 2) : members, pageActivityDaily: [], actionActivityDaily: [] };
+  if (scenario === 'guests') {
+    payload.members = members.slice(0, 1);
+    payload.guestTrials = members.slice(1).map((member, index) => ({ accountScopeId: member.accountScopeId,
+      label: index === 0 ? 'Martins' : '<img data-guest-unsafe src=x onerror=alert(1)>',
+      createdAt: index === 0 ? '2026-09-08T22:00:00Z' : 'invalid' }));
+  }
   if (scenario === 'empty') return payload;
   for (let day = 0; day < (scenario === 'representative' ? 8 : 2); day += 1) {
     for (const [index, member] of members.entries()) {
@@ -204,6 +210,8 @@ export async function startStatisticsFixture({ baselineDirectory = '' } = {}) {
               chartPeaksValid:charts.every(chart=>!chart.querySelector('.admin-statistics-bar.is-active')||!!chart.querySelector('.admin-statistics-bar.level-10')),
               chartOverflow:charts.some(chart=>chart.scrollWidth>chart.clientWidth+1),
               entryLabels:emails.map(el=>el.textContent),emailClips:emails.filter(el=>el.getClientRects().length&&el.scrollWidth>el.clientWidth+1).length,
+              creationDates:[...document.querySelectorAll('.admin-statistics-compact .admin-statistics-entry > .admin-statistics-metrics')].map(el=>el.textContent.trim()).filter(text=>text.startsWith('Created ')),
+              unsafeGuestElements:document.querySelectorAll('[data-guest-unsafe]').length,
               legendPresent:!!document.querySelector('.admin-statistics-legend'),errors:window.statsErrors,renderMs:window.statsRenderMs,
               resources:performance.getEntriesByType('resource').map(e=>({name:new URL(e.name).pathname,bytes:e.encodedBodySize})),payloadBytes:document.getElementById('ticketActivityStatisticsData').textContent.length,
               countDescriptions:Object.fromEntries(['compact','table'].map(view=>[view,[...document.querySelectorAll('.admin-statistics-'+view+' .admin-statistics-metric')].map(el=>el.getAttribute('aria-label'))]))};

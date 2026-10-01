@@ -1,5 +1,25 @@
 # Current Ticket
 
+## October 1 guest-trial statistics
+
+Statistics matches guest action counters to retained invitation labels and shows
+`Guest trial · <label>` with `Created YYYY-MM-DD` in Europe/Riga. Empty labels
+show `Guest trial`; missing or invalid dates are omitted. Registered members take
+precedence, separate invitations keep separate rows even with identical labels,
+and genuinely unmatched activity retains `Unknown account`.
+
+The private Statistics response carries only each guest's account scope, label
+and creation timestamp. Expired, revoked and redeemed invitations remain usable
+for historical attribution. Other page/state responses omit this metadata;
+invitation IDs, access codes, tokens, links and inviter details are excluded.
+Existing counts, durations, colours and compact/table behavior are preserved.
+
+Both required builds, the full Ticket suite and the focused statistics checks
+passed. The old version failed the new guest attribution and rendered-page
+checks. Responsive Brave checks include 320px/390px guest rows and safe label
+text. Model checks cover Riga midnight, duplicate labels, missing metadata and
+unchanged totals.
+
 ## October 1 invitation-code lookup limits
 
 New trial-invitation checks share rolling service limits of 20 per minute,

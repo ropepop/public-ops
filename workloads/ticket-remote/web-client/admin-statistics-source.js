@@ -128,6 +128,18 @@ export function buildActivityStatisticsModel(payload = {}) {
     memberByScope.set(accountScopeId, member);
   }
 
+  for (const trial of Array.isArray(payload.guestTrials) ? payload.guestTrials : []) {
+    const accountScopeId = normalizedScope(trial && trial.accountScopeId);
+    if (!accountScopeId || memberByScope.has(accountScopeId)) continue;
+    const label = String(trial && trial.label || '').trim();
+    memberByScope.set(accountScopeId, {
+      accountScopeId, email: '', active: false,
+      displayLabel: label ? `Guest trial · ${label}` : 'Guest trial',
+      createdDate: trial.createdAt && Number.isFinite(new Date(trial.createdAt).getTime())
+        ? currentCalendarDay(trial.createdAt, DEFAULT_TIME_ZONE) : ''
+    });
+  }
+
   const cells = new Map();
   const cellFor = (day, hour, accountScopeId) => {
     const key = `${day}|${hour}|${accountScopeId}`;
@@ -171,7 +183,7 @@ export function buildActivityStatisticsModel(payload = {}) {
     const seconds = cell.ticks * secondsPerTick;
     const key = `${cell.day}|${cell.hour}`;
     if (!entriesByHour.has(key)) entriesByHour.set(key, []);
-    entriesByHour.get(key).push({ ...member, ...cell, seconds, duration: seconds ? formatActivityDuration(seconds) : '', metrics: metricsFor(cell) });
+    entriesByHour.get(key).push({ ...member, displayLabel: member.email || member.displayLabel || 'Unknown account', ...cell, seconds, duration: seconds ? formatActivityDuration(seconds) : '', metrics: metricsFor(cell) });
   }
 
   let totalSeconds = 0;
@@ -191,7 +203,7 @@ export function buildActivityStatisticsModel(payload = {}) {
         addCounts(dayTotals, entry);
         addCounts(totals, entry);
       }
-      entries.sort((left, right) => left.email.localeCompare(right.email) || left.accountScopeId.localeCompare(right.accountScopeId));
+      entries.sort((left, right) => left.displayLabel.localeCompare(right.displayLabel) || left.accountScopeId.localeCompare(right.accountScopeId));
       return { hour, label: String(hour).padStart(2, '0'), entries, totalSeconds: hourSeconds };
     });
     const activeHours = hours.filter((hour) => hour.entries.length > 0);
@@ -243,11 +255,12 @@ function renderMetrics(metrics, fullLabels = false) {
 
 function renderEntry(entry) {
   return html`
-    <span class="${() => entry.active ? 'admin-statistics-entry' : 'admin-statistics-entry is-inactive'}" title="${() => entry.email ? `${entry.email}${entry.active ? '' : ' · Inactive'}` : 'Unknown account'}">
+    <span class="${() => entry.active ? 'admin-statistics-entry' : 'admin-statistics-entry is-inactive'}" title="${() => `${entry.displayLabel}${entry.email && !entry.active ? ' · Inactive' : ''}${entry.createdDate ? ` · Created ${entry.createdDate}` : ''}`}">
       <span class="admin-statistics-entry-main">
-        <span class="admin-statistics-entry-email">${() => entry.email || 'Unknown account'}</span>
+        <span class="admin-statistics-entry-email">${() => entry.displayLabel}</span>
         ${() => entry.duration ? html`<span class="admin-statistics-entry-duration">${() => entry.duration}</span>` : ''}
       </span>
+      ${() => entry.createdDate ? html`<span class="admin-statistics-metrics">${() => `Created ${entry.createdDate}`}</span>` : ''}
       ${() => renderMetrics(entry.metrics)}
     </span>
   `.key(entry.accountScopeId);
