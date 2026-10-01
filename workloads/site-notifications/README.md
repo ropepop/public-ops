@@ -1,6 +1,6 @@
 # Notifications (retired)
 
-The standalone gribu.lv notifier is not part of the kitty-gration runtime and
+The standalone gribu.lv notifier is not part of the example.invalid runtime and
 is not running on the Pixel. Its checked-out implementation was removed during
 the 2026-07 code-footprint reduction so inactive code does not remain mixed
 with production workloads.

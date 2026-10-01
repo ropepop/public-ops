@@ -54,4 +54,4 @@ tidy:
 	go mod tidy
 
 docker-image-build:
-	docker build -f ../../infra/arbuzas/docker/images/satiksme-bot.Dockerfile -t arbuzas/satiksme-bot:dev ../../
+	docker build -f ../../infra/example.invalid/docker/images/satiksme-bot.Dockerfile -t example.invalid/satiksme-bot:dev ../../

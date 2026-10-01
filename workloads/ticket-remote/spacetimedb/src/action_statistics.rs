@@ -190,7 +190,7 @@ mod tests {
         let bucket = bucket_at("2026-09-09T20:59:59Z").unwrap();
         assert_eq!((&*bucket.day, bucket.hour), ("2026-09-09", 23));
         assert_eq!(bucket_at("2026-09-09T21:00:01Z").unwrap().day, "2026-09-10");
-        let mut row = empty_day("vivi-default", "member@example.test", &bucket);
+        let mut row = empty_day("vivi-default", "user@example.invalid", &bucket);
         assert!(!increment(&mut row, "registration", bucket.hour, true));
         assert!(increment(&mut row, "registration", bucket.hour, false));
         assert!(increment(&mut row, "registration", bucket.hour, true));

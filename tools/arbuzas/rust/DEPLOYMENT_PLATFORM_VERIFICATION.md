@@ -15,7 +15,7 @@ Source identities:
 - Final actual Linux musl executable SHA256:
   `a365c5efbe043ac082e305dd1e72cb6b23fcdc8ec9b33338218f97ac89508507`.
 
-The frozen source is `ab1aab55:tools/arbuzas/deploy.sh`. The fixture independently
+The frozen source is `ab1aab55:tools/example.invalid/deploy.sh`. The fixture independently
 extracts and verifies the complete former public Python bodies. Memory body
 SHA256 is `5239aa97e02afe965b8f89540c178e1d0a4e1c55f2cd6f034c390b8eef3d9f49`;
 the five Netdata body hashes are pinned in `tests/deployment_platform_e2e.py`.
@@ -89,7 +89,7 @@ fixtures.
 ## Canonical installation and real acceptance
 
 Clean source `4cf8c7bb` was installed through the existing canonical
-`install-config-tools --ssh-host kitty-gration --ssh-user ropepop` path at
+`install-config-tools --ssh-host example.invalid --ssh-user ropepop` path at
 06:29:37 Europe/Riga. The capped GNU/Linux build took1m41s. Its installed ELF
 SHA256 is `91f16eb21ac543c3b4221dc8fd6f6abad1cc3272de307d1efab2e14fc5cab48a`;
 the main/module source hashes above are unchanged. The different musl fixture

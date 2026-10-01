@@ -9,7 +9,7 @@ images=()
 cleanup() {
   docker rm -f "${container_name}" >/dev/null 2>&1 || true
   for id in "${images[@]}"; do
-    if [[ "$(docker image inspect --format '{{ index .Config.Labels "io.arbuzas.rust-gc-test" }}' "${id}" 2>/dev/null || true)" == "${run_id}" ]]; then
+    if [[ "$(docker image inspect --format '{{ index .Config.Labels "example.invalid.rust-gc-test" }}' "${id}" 2>/dev/null || true)" == "${run_id}" ]]; then
       docker image rm -f "${id}" >/dev/null
     fi
   done
@@ -19,7 +19,7 @@ trap cleanup EXIT
 mkdir "${test_root}/releases" "${test_root}/content"
 printf 'disposable Rust cleanup check\n' > "${test_root}/content/sentinel"
 for role in current rollback candidate stopped fresh; do
-  id="$(tar -C "${test_root}/content" -cf - . | docker import --change "LABEL io.arbuzas.rust-gc-test=${run_id}" --change "LABEL io.arbuzas.rust-gc-role=${role}" - "arbuzas/rust-gc-fixture:${run_id}-${role}")"
+  id="$(tar -C "${test_root}/content" -cf - . | docker import --change "LABEL example.invalid.rust-gc-test=${run_id}" --change "LABEL example.invalid.rust-gc-role=${role}" - "example.invalid/rust-gc-fixture:${run_id}-${role}")"
   images+=("${id}")
   printf '%s\n' "${id}" > "${test_root}/${role}.id"
 done

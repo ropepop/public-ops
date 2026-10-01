@@ -24,7 +24,7 @@ test('statistics remain readable and interactive across content and viewport siz
       assert.equal(result.emailClips, 0, label);
       assert.equal(result.legendPresent, false, label);
       if (scenario !== 'empty') assert.ok(result.entryLabels.includes(scenario === 'large'
-        ? 'very.long.email.address.with.many.parts.and.delivery.alias+ticket.viewer@example.test' : 'member0@example.test'), label);
+        ? 'user@example.invalid' : 'user@example.invalid'), label);
       if (scenario === 'missing') assert.ok(result.entryLabels.includes('Unknown account'), label);
       assert.ok(!result.entryLabels.includes('AB12'), label);
       assert.equal(result.dayWorks, true, label);

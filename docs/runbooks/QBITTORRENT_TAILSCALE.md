@@ -1,13 +1,13 @@
 # qBittorrent over Tailscale
 
 This runbook covers the private qBittorrent and VueTorrent setup on
-kitty-gration.
+example.invalid.
 
 ## Mobile access
 
 While the phone is connected to the tailnet, open:
 
-`https://arbuzas-vps.tail9345a.ts.net:24680/`
+`https://example.invalid:24680/`
 
 There is no qBittorrent login screen. Access control is provided by Tailscale,
 so a device or user that should not see qBittorrent must be denied by the
@@ -72,21 +72,21 @@ instead of allowing the internal process supervisor to hide the failure.
 Deploy only this slice with standard validation:
 
 ```sh
-./tools/arbuzas/deploy.sh deploy \
+./tools/example.invalid/deploy.sh deploy \
   --services qbittorrent \
   --validation-profile standard \
-  --ssh-host kitty-gration \
+  --ssh-host example.invalid \
   --ssh-user "$USER"
 ```
 
 Validate an already deployed release:
 
 ```sh
-./tools/arbuzas/deploy.sh validate \
+./tools/example.invalid/deploy.sh validate \
   --services qbittorrent \
   --validation-profile standard \
   --release-id "<release-id>" \
-  --ssh-host kitty-gration \
+  --ssh-host example.invalid \
   --ssh-user "$USER"
 ```
 
@@ -99,20 +99,20 @@ route, and the existing Tailscale HTTPS service on port `10000`.
 Use the normal Compose logs from the active release:
 
 ```sh
-ssh kitty-gration 'cd /etc/arbuzas/current && docker compose --project-name arbuzas --env-file release.env -f infra/arbuzas/docker/compose.yml logs --tail 200 qbittorrent qbittorrent_housekeeper'
+ssh example.invalid 'cd /etc/example.invalid/current && docker compose --project-name example.invalid --env-file release.env -f infra/example.invalid/docker/compose.yml logs --tail 200 qbittorrent qbittorrent_housekeeper'
 ```
 
 Check the storage boundary without changing it:
 
 ```sh
-ssh kitty-gration 'sudo /etc/arbuzas/current/infra/arbuzas/qbittorrent/install-storage.sh check'
+ssh example.invalid 'sudo /etc/example.invalid/current/infra/example.invalid/qbittorrent/install-storage.sh check'
 ```
 
 Check the enforced limit, current and peak use, and any internal qBittorrent OOM
 restart that Docker's container restart counter can miss:
 
 ```sh
-ssh kitty-gration 'docker exec arbuzas-qbittorrent-1 sh -c "for file in memory.current memory.peak memory.max memory.swap.max memory.events; do echo \"\$file\"; cat \"/sys/fs/cgroup/\$file\"; done"'
+ssh example.invalid 'docker exec arbuzas-qbittorrent-1 sh -c "for file in memory.current memory.peak memory.max memory.swap.max memory.events; do echo \"\$file\"; cat \"/sys/fs/cgroup/\$file\"; done"'
 ```
 
 `memory.max` must be `805306368`, `memory.swap.max` must be `0`, and both `oom`

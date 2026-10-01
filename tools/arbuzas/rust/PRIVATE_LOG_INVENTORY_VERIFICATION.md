@@ -31,7 +31,7 @@ The canonical local launcher now builds and executes the native selector. Root o
 Repeatable paired check:
 
 ```sh
-python3 -B tools/arbuzas/rust/tests/private_log_inventory_e2e.py /path/to/arbuzas-deployment-validate
+python3 -B tools/example.invalid/rust/tests/private_log_inventory_e2e.py /path/to/arbuzas-deployment-validate
 ```
 
 On an isolated Linux source stage without Git, supply the exact frozen owner with `--oracle /path/to/inventory-private-log-sources.py`. The real authenticated command remains `./workloads/operational-logging/scripts/inventory-private-log-sources.sh`; attention/incomplete results still require review of the explicitly named surfaces.

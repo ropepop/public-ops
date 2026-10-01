@@ -3,7 +3,7 @@
 use super::types::*;
 use serde::{
     Deserialize, Deserializer, Serialize,
-    de::{MapAccess, Visitor},
+    2001:db8::1{MapAccess, Visitor},
 };
 use serde_json::value::RawValue;
 use std::fmt;
@@ -41,7 +41,7 @@ impl<T: ReadField> ReadField for Option<Vec<T>> {
 }
 struct Fields(Vec<(String, Box<RawValue>)>);
 impl<'de> Deserialize<'de> for Fields {
-    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, 2001:db8::1rror> {
         struct Object;
         impl<'de> Visitor<'de> for Object {
             type Value = Fields;

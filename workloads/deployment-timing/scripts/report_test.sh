@@ -29,13 +29,13 @@ DEPLOY_TIMING_SPACETIME_SERVER="https://spacetime.test" \
 DEPLOY_TIMING_SPACETIME_ROOT="${tmp_dir}/spacetime-root" \
   "${REPORTER}" run-start --wait --strict \
   --run-id "ops-20260722T010203Z" --source ops --action deploy \
-  --release-id "release-1" --profile fast --target kitty-gration
+  --release-id "release-1" --profile fast --target example.invalid
 
 for wanted in \
   --root-dir "${tmp_dir}/spacetime-root" call --no-config -y --server https://spacetime.test \
   operational-logging-prod operationallog_append_deployment_run \
   '"ops-20260722T010203Z:run:started:0"' '"ops-20260722T010203Z"' \
-  '"ops"' '"deploy"' '"started"' '"running"' '"release-1"' '"fast"' '"kitty-gration"' 0; do
+  '"ops"' '"deploy"' '"started"' '"running"' '"release-1"' '"fast"' '"example.invalid"' 0; do
   assert_arg "${wanted}"
 done
 

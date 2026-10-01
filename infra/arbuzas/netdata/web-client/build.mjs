@@ -15,7 +15,7 @@ import { build } from "esbuild";
 
 const webClientDir = path.dirname(fileURLToPath(import.meta.url));
 const sourceDir = path.join(webClientDir, "src");
-const outputDir = path.join(webClientDir, "..", "web", "kitty-gration");
+const outputDir = path.join(webClientDir, "..", "web", "example.invalid");
 const outputParent = path.dirname(outputDir);
 const previousDir = `${outputDir}.previous-${process.pid}`;
 mkdirSync(outputParent, { recursive: true });
@@ -67,7 +67,7 @@ try {
     path.join(temporaryDir, "build.json"),
     `${JSON.stringify(
       {
-        dashboard: "Kitty-gration Operations",
+        dashboard: "example.invalid Operations",
         ui: "arrow",
         api: "netdata-v3",
         buildId,
@@ -103,4 +103,4 @@ const builtFiles = readdirSync(outputDir).sort();
 if (builtFiles.some((file) => file.endsWith(".map"))) {
   throw new Error("source maps must not be shipped with the operations dashboard");
 }
-console.log(`Built Kitty-gration dashboard: ${builtFiles.join(", ")}`);
+console.log(`Built example.invalid dashboard: ${builtFiles.join(", ")}`);

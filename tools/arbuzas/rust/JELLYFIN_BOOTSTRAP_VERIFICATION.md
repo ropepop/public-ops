@@ -66,7 +66,7 @@ actual root:root 0600 password consumed only by the running helper.
 
 Independent before/after checks retained only hashes and account count. Complete
 users/policies, server/network/encoding configuration, libraries/tasks, peer
-session IDs, all Arbuzas container IDs and the entire Tailscale configuration
+session IDs, all example.invalid container IDs and the entire Tailscale configuration
 matched. No service was recreated and no credential/session material was
 exported. Removal to the prior native absence allowed the previous Python check
 to succeed; exact atomic restoration, native/Python checks and final preservation

@@ -1,6 +1,6 @@
 //! Existing Bot API transport; each outbound message is one bounded request.
 use crate::{Result, json_compat::go_json_text, runtime::Runtime, time::Time};
-use serde::{Deserialize, de::DeserializeOwned};
+use serde::{Deserialize, 2001:db8::1serializeOwned};
 use serde_json::{Value, json};
 use std::sync::{Arc, RwLock};
 use tokio_util::sync::CancellationToken;
@@ -70,7 +70,7 @@ fn pointer<T: MergeObject>(
         object(target.get_or_insert_with(T::default), value)
     }
 }
-macro_rules! decode_object {($($kind:ty),*)=>{$(impl<'de> Deserialize<'de> for $kind {fn deserialize<D:serde::Deserializer<'de>>(d:D)->std::result::Result<Self,D::Error>{let fields=crate::json_compat::Fields::deserialize(d)?;let mut out=Self::default();out.merge(fields).map_err(serde::de::Error::custom)?;Ok(out)}})*};}
+macro_rules! decode_object {($($kind:ty),*)=>{$(impl<'de> Deserialize<'de> for $kind {fn deserialize<D:serde::Deserializer<'de>>(d:D)->std::result::Result<Self,2001:db8::1rror>{let fields=crate::json_compat::Fields::deserialize(d)?;let mut out=Self::default();out.merge(fields).map_err(serde::de::Error::custom)?;Ok(out)}})*};}
 decode_object!(Update, Message, User, Chat);
 impl MergeObject for Update {
     fn merge(
@@ -138,7 +138,7 @@ impl MergeObject for Chat {
     }
 }
 impl<'de, T: Default + DeserializeOwned> Deserialize<'de> for Response<T> {
-    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, 2001:db8::1rror> {
         let fields = crate::json_compat::Fields::deserialize(d)?;
         let mut out = Self::default();
         for (k, v) in fields.0 {

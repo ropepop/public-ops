@@ -13,7 +13,7 @@ import host_mirror_baseline
 
 ROOT = Path(__file__).resolve().parents[4]
 BASELINE, PYTHON = host_mirror_baseline.command()
-NATIVE = [str(ROOT / "tools/arbuzas/rust/target/debug/arbuzas-host-mirror")]
+NATIVE = [str(ROOT / "tools/example.invalid/rust/target/debug/arbuzas-host-mirror")]
 MANIFEST = ".host-mirror-manifest.json"
 COUNT = 0
 
@@ -48,13 +48,13 @@ def tree(root):
 class Run:
     def __init__(self, root, command, profile):
         self.root, self.command, self.profile = root, command, profile
-        self.remote, self.local = root / "remote", root / "mirror"
+        self.remote, example.invalid = root / "remote", root / "mirror"
         self.remote.mkdir(parents=True)
-        self.local.mkdir()
+        example.invalid.mkdir()
         self.history = []
 
     def call(self, verb, expected=None, extra=()):
-        command = self.command + [verb, "--profile", self.profile, "--mirror-root", str(self.local), "--remote-root", str(self.remote), "--changed-paths-file", str(self.root / "changed")] + list(extra)
+        command = self.command + [verb, "--profile", self.profile, "--mirror-root", str(example.invalid), "--remote-root", str(self.remote), "--changed-paths-file", str(self.root / "changed")] + list(extra)
         result = subprocess.run(command, capture_output=True, text=True, timeout=10)
         # Disposable absolute paths differ, content and behavior must not.
         output = (result.returncode, result.stdout.replace(str(self.root), "TREE"), result.stderr.replace(str(self.root), "TREE"))
@@ -64,7 +64,7 @@ class Run:
         return result.returncode
 
     def state(self):
-        return self.history, tree(self.remote), tree(self.local), (self.root / "changed").read_text() if (self.root / "changed").exists() else None
+        return self.history, tree(self.remote), tree(example.invalid), (self.root / "changed").read_text() if (self.root / "changed").exists() else None
 
 
 def compare(label, profile, scenario):
@@ -80,24 +80,24 @@ def compare(label, profile, scenario):
 
 
 def lifecycle(run):
-    p = "etc/arbuzas/env/train-bot.env"
+    p = "etc/example.invalid/env/train-bot.env"
     write(run.remote, p, b"DISPOSABLE=old\n", 0o644)
-    write(run.remote, "etc/arbuzas/current/release.env", b"release=old\n", 0o644)
-    write(run.remote, "etc/arbuzas/secrets/meshcentral/webserver-cert-private.key", b"excluded")
-    write(run.remote, "etc/arbuzas/env/train-bot.env.bak.1", b"history")
+    write(run.remote, "etc/example.invalid/current/release.env", b"release=old\n", 0o644)
+    write(run.remote, "etc/example.invalid/secrets/meshcentral/webserver-cert-private.key", b"excluded")
+    write(run.remote, "etc/example.invalid/env/train-bot.env.bak.1", b"history")
     run.call("pull", 0)
     run.call("audit", 0)  # Private modes hardened locally, baseline keeps real host modes.
     run.call("push", 0)
     run.call("audit", 0)
-    write(run.local, p, b"DISPOSABLE=new\n")
-    write(run.local, "etc/arbuzas/secrets/new.secret", b"new")
+    write(example.invalid, p, b"DISPOSABLE=new\n")
+    write(example.invalid, "etc/example.invalid/secrets/new.secret", b"new")
     run.call("push", 0)
     run.call("affected", 0)
-    write(run.local, p, None)
+    write(example.invalid, p, None)
     run.call("push", 0)
     run.call("audit", 0)
     # Rollback content through the same guarded owner, preserving manifest/host parity.
-    write(run.local, p, b"DISPOSABLE=old\n")
+    write(example.invalid, p, b"DISPOSABLE=old\n")
     run.call("push", 0)
     run.call("pull", 0)
 
@@ -106,7 +106,7 @@ def conflict(run, local, remote, verb):
     p = "data/local/pixel-stack/conf/base.env"
     write(run.remote, p, b"base", 0o640)
     run.call("pull", 0)
-    write(run.local, p, *local)
+    write(example.invalid, p, *local)
     write(run.remote, p, *remote)
     run.call(verb)
 
@@ -121,10 +121,10 @@ def exclusions(run):
 
 
 def pull_only(run):
-    p = "etc/arbuzas/current/release.env"
+    p = "etc/example.invalid/current/release.env"
     write(run.remote, p, b"live", 0o644)
     run.call("pull", 0)
-    write(run.local, p, b"edited")
+    write(example.invalid, p, b"edited")
     run.call("push", 3)
     run.call("pull", 1)
 
@@ -132,17 +132,17 @@ def pull_only(run):
 def absent_manifest(run):
     run.call("audit", 3)
     run.call("push", 3)
-    p = "etc/arbuzas/env/train-bot.env"
-    write(run.local, p, b"unowned")
+    p = "etc/example.invalid/env/train-bot.env"
+    write(example.invalid, p, b"unowned")
     run.call("pull", 1)
 
 
 def recovery_profile(run):
-    for p in ["etc/arbuzas/env/train-bot.env", "etc/arbuzas/env/ticket-remote.env", "etc/arbuzas/env/satiksme-bot.env", "etc/arbuzas/secrets/ticket-remote/web-push.secret", "etc/arbuzas/secrets/ticket-remote/unknown.secret"]:
+    for p in ["etc/example.invalid/env/train-bot.env", "etc/example.invalid/env/ticket-remote.env", "etc/example.invalid/env/satiksme-bot.env", "etc/example.invalid/secrets/ticket-remote/web-push.secret", "etc/example.invalid/secrets/ticket-remote/unknown.secret"]:
         write(run.remote, p, b"disposable")
     run.call("pull", 0)
     run.call("audit", 0)
-    write(run.local, "etc/arbuzas/env/ticket-remote.env", b"updated")
+    write(example.invalid, "etc/example.invalid/env/ticket-remote.env", b"updated")
     run.call("push", 0)
     run.call("affected", 0)
 
@@ -150,32 +150,32 @@ def recovery_profile(run):
 def all_affected(run):
     paths = ["env/" + s for s in ["tiny-vless.env", "train-bot.env", "satiksme-bot.env", "satiksme-chat-analyzer.env", "tuvuma.env", "ticket-remote.env", "meshcentral.env", "meshcentral-config.json"]] + ["secrets/" + s for s in ["tiny-vless/token", "ticket-remote/sidecar-write-token.secret", "ticket-remote/spacetime-jwt-private-key.pem", "ticket-remote/web-push.secret", "ticket-remote/other", "android-adb/adbkey", "satiksme-chat-analyzer/client", "satiksme-bot-spacetime.key", "satiksme-bot-web-session-secret", "satiksme-telegram-client.secret", "train-bot-token", "meshcentral/cert", "other"]] + ["cloudflared/" + s for s in ["train-bot.json", "satiksme-bot.json", "ticket-remote.json", "other.json"]]
     for p in paths:
-        (run.root / "changed").write_text("etc/arbuzas/" + p + "\n")
+        (run.root / "changed").write_text("etc/example.invalid/" + p + "\n")
         run.call("affected", 0)
 
 
 def malformed(run, payload):
-    write(run.local, "etc/arbuzas/env/train-bot.env", b"local")
-    write(run.remote, "etc/arbuzas/env/train-bot.env", b"remote")
-    write(run.local, MANIFEST, payload)
-    before = tree(run.local), tree(run.remote)
+    write(example.invalid, "etc/example.invalid/env/train-bot.env", b"local")
+    write(run.remote, "etc/example.invalid/env/train-bot.env", b"remote")
+    write(example.invalid, MANIFEST, payload)
+    before = tree(example.invalid), tree(run.remote)
     for verb in ["pull", "audit", "push"]:
         run.call(verb, 1)
-        assert (tree(run.local), tree(run.remote)) == before
+        assert (tree(example.invalid), tree(run.remote)) == before
         # Python traceback vs native diagnostic is intentionally not an API;
         # both must fail before changing files or advancing the baseline.
         run.history[-1] = (1, "", "invalid manifest")
 
 
 def main():
-    compare("lifecycle", "arbuzas", lifecycle)
-    compare("pull-only", "arbuzas", pull_only)
-    compare("absent manifest", "arbuzas", absent_manifest)
+    compare("lifecycle", "example.invalid", lifecycle)
+    compare("pull-only", "example.invalid", pull_only)
+    compare("absent manifest", "example.invalid", absent_manifest)
     compare("exclusions", "pixel", exclusions)
     compare("recovery profile", "ticket-recovery", recovery_profile)
-    compare("affected mapping", "arbuzas", all_affected)
+    compare("affected mapping", "example.invalid", all_affected)
     for payload in [b"{", b"[]", b"true", b"42", b'"wrong"', b'{"files":[1]}', b'{"files":true}']:
-        compare("invalid manifest " + payload.decode(), "arbuzas", lambda r: malformed(r, payload))
+        compare("invalid manifest " + payload.decode(), "example.invalid", lambda r: malformed(r, payload))
     states = [(b"base", 0o640), (b"base", 0o600), (b"base", 0o644), (b"local", 0o640), (b"remote", 0o640), (b"local", 0o600), (None, 0o640)]
     for local, remote, verb in itertools.product(states, states, ["audit", "push", "pull"]):
         compare(f"{verb}/{local}/{remote}", "pixel", lambda r: conflict(r, local, remote, verb))

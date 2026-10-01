@@ -16,12 +16,12 @@ ENTRIES=['index.html','v3/agent.html','v3/index.html','v3/local-agent.html']
 BASE='<html><head><title>upstream stays</title></head><body>native dashboard</body></html>'
 SCRIPT='native-mobile.ABCDEF12.js';CSS='native-mobile.ABCDEF12.css'
 VIEWPORT='width=device-width, initial-scale=1, viewport-fit=cover'
-BLOCK='<!-- arbuzas-native-mobile:start --><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><link rel="stylesheet" href="/kitty-gration/native-mobile.ABCDEF12.css" data-kitty-netdata-mobile="stylesheet"><script defer src="/kitty-gration/native-mobile.ABCDEF12.js" data-kitty-netdata-mobile="script"></script><!-- arbuzas-native-mobile:end -->'
+BLOCK='<!-- arbuzas-native-mobile:start --><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><link rel="stylesheet" href="/example.invalid/native-mobile.ABCDEF12.css" data-kitty-netdata-mobile="stylesheet"><script defer src="/example.invalid/native-mobile.ABCDEF12.js" data-kitty-netdata-mobile="script"></script><!-- arbuzas-native-mobile:end -->'
 
 def setup(root,document=BASE):
-    (root/'kitty-gration').mkdir(parents=True)
-    (root/'kitty-gration/build.json').write_text(json.dumps({'assets':[SCRIPT,CSS],'nativeMobile':{'script':SCRIPT,'stylesheet':CSS,'viewport':VIEWPORT}}))
-    for name in [SCRIPT,CSS]:(root/'kitty-gration'/name).write_text('real asset')
+    (root/'example.invalid').mkdir(parents=True)
+    (root/'example.invalid/build.json').write_text(json.dumps({'assets':[SCRIPT,CSS],'nativeMobile':{'script':SCRIPT,'stylesheet':CSS,'viewport':VIEWPORT}}))
+    for name in [SCRIPT,CSS]:(root/'example.invalid'/name).write_text('real asset')
     for name in ENTRIES:
         p=root/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_text(document);p.chmod(0o644)
 

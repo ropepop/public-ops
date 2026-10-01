@@ -134,7 +134,7 @@ impl Config {
         if !(1..=65535).contains(&port) {
             return Err(format!("TICKET_REMOTE_PORT out of range: {port}"));
         }
-        let public_base_url = url("PUBLIC_BASE_URL", "https://ticket.jolkins.id.lv");
+        let public_base_url = url("PUBLIC_BASE_URL", "https://example.invalid");
         let cookie_ttl = match get("COOKIE_TTL", "").to_lowercase().as_str() {
             "never" | "none" | "no-expiry" | "noexpiry" | "forever" | "infinite" | "infinity" => {
                 DURATION_NEVER
@@ -150,13 +150,13 @@ impl Config {
             ticket_display_name: get("TICKET_DISPLAY_NAME", "ViVi timed ticket"),
             bootstrap_admin_email: normalize_email(&get(
                 "BOOTSTRAP_ADMIN_EMAIL",
-                "ticket@jolkins.id.lv",
+                "user@example.invalid",
             )),
             cookie_name: get("COOKIE_NAME", "ticket_remote_session"),
             cookie_ttl,
             access: AccessConfig {
                 mode: get("AUTH_MODE", "spacetime"),
-                dev_email: normalize_email(&get("DEV_EMAIL", "ticket@jolkins.id.lv")),
+                dev_email: normalize_email(&get("DEV_EMAIL", "user@example.invalid")),
                 http_timeout: timeout("AUTH_HTTP_TIMEOUT", Duration::from_secs(10)),
                 auth_cookie_name: get("AUTH_COOKIE_NAME", "ticket_remote_auth"),
                 session_signing_key: get("SESSION_SIGNING_KEY", ""),

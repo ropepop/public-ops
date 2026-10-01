@@ -1,6 +1,6 @@
 # Capped storage owner — 2026-09-30
 
-The native owner is installed on kitty-gration. The actual canonical
+The native owner is installed on example.invalid. The actual canonical
 `rust-native-qbit-20260930-r1` deployment exercised the thin storage launcher,
 existing-image installation, managed configuration and standard validation.
 Exact old-image recovery and native restoration preserved image UUID,
@@ -20,7 +20,7 @@ release-owned mount/module policy files. Existing platform commands remain small
 adapters; no filesystem/storage framework was added.
 
 New-image creation remains the former shell owner, narrowed into
-`infra/arbuzas/qbittorrent/create-image.sh`. Its no-clobber hard-link installation,
+`infra/example.invalid/qbittorrent/create-image.sh`. Its no-clobber hard-link installation,
 owned transaction/restart and cleanup rules are preserved. It requires the same
 inherited native storage lock and calls native `verify-image` for admission.
 Remove this retained creator only after independent successful creation of a

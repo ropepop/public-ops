@@ -18,7 +18,7 @@ from auth_config_compat import Process
 from legacy_go import build_helper
 from auth_http_journeys import Browser, KEY, SIDECAR_KEY, ROOT
 
-OWNER, ADMIN, MEMBER = "owner@example.test", "admin@example.test", "member@example.test"
+OWNER, ADMIN, MEMBER = "user@example.invalid", "user@example.invalid", "user@example.invalid"
 ENDPOINT = "https://web.push.apple.com/disposable-subscription"
 
 
@@ -106,7 +106,7 @@ def run(binary, fixture, temp):
         expect(request(ADMIN,notify,"POST",'{"action":4,"action":"status"}'),400)
         expect(request(ADMIN,notify),405)
         value=json.loads(expect(request(ADMIN,notify,"POST",{"action":"status"}),200)[2]);assert value=={"subscribed":False}
-        for endpoint in ["https://localhost/x","http://web.push.apple.com/x","https://web.push.apple.com.evil.test/x","https://user@web.push.apple.com/x","https://web.push.apple.com:8443/x","https://127.0.0.1/x","https://%77eb.push.apple.com/x","https://web.push.apple.com:0443/x","https://web.push.apple.com/x#fragment","https://web.push.apple.com/"+"x"*2048]:
+        for endpoint in ["https://localhost/x","http://web.push.apple.com/x","https://web.push.apple.com.evil.test/x","https://user@example.invalid/x","https://web.push.apple.com:8443/x","https://127.0.0.1/x","https://%77eb.push.apple.com/x","https://web.push.apple.com:0443/x","https://web.push.apple.com/x#fragment","https://web.push.apple.com/"+"x"*2048]:
             expect(request(ADMIN,notify,"POST",{"action":"status","endpoint":endpoint}),400)
         for endpoint in [ENDPOINT,"https://fcm.googleapis.com/x","https://push.services.mozilla.com/x","https://updates.push.services.mozilla.com/x","https://abc.notify.windows.com/x","https://abc.push.apple.com:443/x"]:
             expect(request(ADMIN,notify,"POST",{"action":"status","endpoint":endpoint}),200)

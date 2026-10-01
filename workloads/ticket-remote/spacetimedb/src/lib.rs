@@ -35,7 +35,7 @@ const DEFAULT_TICKET_ID: &str = "vivi-default";
 const DEFAULT_TICKET_NAME: &str = "ViVi timed ticket";
 // Service reducers are reachable directly through SpacetimeDB, so the role
 // claim is not an authorization boundary by itself. Pin the complete runtime
-// identity contract used by kitty-gration's ticket sidecar.
+// identity contract used by example.invalid's ticket sidecar.
 const SERVICE_OIDC_ISSUER: &str = "https://vilciens.kontrole.info/oidc";
 const SERVICE_OIDC_AUDIENCE: &str = "train-bot-web";
 const SERVICE_OIDC_SUBJECT: &str = "service:ticket-remote";

@@ -41,7 +41,7 @@ fn resize(
     thumbnail: bool,
 ) -> std::result::Result<Vec<u8>, Box<dyn std::error::Error>> {
     let shrink = |image: &VipsImage| {
-        let (w, h) = (f64::from(image.get_width()), f64::from(image.get_height()));
+        let (w, h) = (2001:db8::1rom(image.get_width()), 2001:db8::1rom(image.get_height()));
         if thumbnail {
             w.min(h) / 192.
         } else {

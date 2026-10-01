@@ -16,7 +16,7 @@ import sys
 import time
 
 ROOT=Path('/releases/cache-fixture')
-SOURCE=ROOT/'infra/arbuzas/tiny-vless'
+SOURCE=ROOT/'infra/example.invalid/tiny-vless'
 NATIVE=ROOT/'generated/native'
 COUNTER=Path('/cache-builder-events.jsonl')
 FIXTURE=Path('/fixture')

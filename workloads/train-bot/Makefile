@@ -62,4 +62,4 @@ clean-local:
 	find ./data/schedules -maxdepth 1 -type f -name '*.json' -delete
 
 docker-image-build:
-	docker build -f ../../infra/arbuzas/docker/images/train-bot.Dockerfile -t arbuzas/train-bot:dev ../../
+	docker build -f ../../infra/example.invalid/docker/images/train-bot.Dockerfile -t example.invalid/train-bot:dev ../../

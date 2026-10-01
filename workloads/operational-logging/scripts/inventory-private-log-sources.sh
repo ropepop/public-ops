@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Authenticated schema-only inventory: list and describe, never table rows.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-package_dir="${SCRIPT_DIR}/../../../tools/arbuzas/rust"
+package_dir="${SCRIPT_DIR}/../../../tools/example.invalid/rust"
 if ! cargo build --quiet --locked --release --manifest-path "${package_dir}/Cargo.toml" \
   --target-dir "${package_dir}/target" --bin arbuzas-deployment-validate -j1; then
   printf 'private log-source inventory: native build unavailable\n' >&2

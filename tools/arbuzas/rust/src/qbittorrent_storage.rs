@@ -13,14 +13,14 @@ use std::{
     time::{Duration, Instant},
 };
 type Result<T> = std::result::Result<T, String>;
-const BASE: &str = "/srv/arbuzas/qbittorrent";
-const MOUNT: &str = "/srv/arbuzas/qbittorrent/storage";
-const IMAGE: &str = "/srv/arbuzas/qbittorrent/downloads.ext4";
+const BASE: &str = "/srv/example.invalid/qbittorrent";
+const MOUNT: &str = "/srv/example.invalid/qbittorrent/storage";
+const IMAGE: &str = "/srv/example.invalid/qbittorrent/downloads.ext4";
 const SIZE: u64 = 26843545600;
 const UNIT: &str = "srv-arbuzas-qbittorrent-storage.mount";
 const LOOP_POLICY: &str = "arbuzas-qbittorrent-loop.conf";
 const ORDERING: &str = "10-loop-module-ordering.conf";
-const IGNORE: &str = "/srv/arbuzas/qbittorrent/storage/payload/.incomplete/.ignore";
+const IGNORE: &str = "/srv/example.invalid/qbittorrent/storage/payload/.incomplete/.ignore";
 fn require(ok: bool, message: impl Into<String>) -> Result<()> {
     if ok { Ok(()) } else { Err(message.into()) }
 }
@@ -519,7 +519,7 @@ fn main_run() -> Result<()> {
         "expected install, prepare-media, check or verify-image",
     )?;
     let mut storage = Storage {
-        release: "/etc/arbuzas/current/infra/arbuzas/qbittorrent".into(),
+        release: "/etc/example.invalid/current/infra/example.invalid/qbittorrent".into(),
         uid: String::new(),
         gid: String::new(),
     };

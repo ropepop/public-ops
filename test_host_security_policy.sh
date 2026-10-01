@@ -2,7 +2,7 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-policy_root="${repo_root}/infra/arbuzas/host-security"
+policy_root="${repo_root}/infra/example.invalid/host-security"
 
 grep -Fxq 'PermitRootLogin yes' "${policy_root}/sshd/00-local-hardening.conf"
 grep -Fxq 'PasswordAuthentication yes' "${policy_root}/sshd/00-local-hardening.conf"

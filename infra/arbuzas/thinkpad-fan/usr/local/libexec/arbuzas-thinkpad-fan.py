@@ -112,7 +112,7 @@ class FanController:
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
-            "Keep the Arbuzas ThinkPad fan on the lowest manual level during "
+            "Keep the example.invalid ThinkPad fan on the lowest manual level during "
             "normal temperatures and return control to the embedded controller "
             "at high temperatures."
         )

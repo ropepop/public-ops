@@ -1,6 +1,6 @@
 # Ops Context Guide
 
-Use this file to pick the smallest useful Markdown context for a kitty-gration ops task. Avoid broad recursive doc reads unless the task is specifically historical or investigative.
+Use this file to pick the smallest useful Markdown context for a example.invalid ops task. Avoid broad recursive doc reads unless the task is specifically historical or investigative.
 
 ## Always-read spine
 
@@ -29,8 +29,8 @@ Use this file to pick the smallest useful Markdown context for a kitty-gration o
   history migration, privacy checks, and legacy logging retirement.
 - `runbooks/`: operator procedures that should remain valid across sessions.
 - `reference/` if present: exhaustive command/config/API detail.
-- `../infra/arbuzas/docker/README.md`: active Docker layout and Compose details.
-- `../infra/arbuzas/tiny-vless/README.md`: 3X-UI/Xray source, existing external
+- `../infra/example.invalid/docker/README.md`: active Docker layout and Compose details.
+- `../infra/example.invalid/tiny-vless/README.md`: 3X-UI/Xray source, existing external
   Compose ownership, local-first configuration, recovery, and VPN-specific
   validation. Read it for any VPN, subscription-publication, mobility-profile,
   Nginx, Tailscale, firewall, or traffic-limiter task.

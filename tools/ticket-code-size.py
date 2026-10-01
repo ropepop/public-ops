@@ -34,7 +34,7 @@ def source_file(name):
 def ticket_file(repo, name):
     if repo == "ops":
         return (name.startswith(("workloads/ticket-remote/", "tools/ticket/"))
-                or name.startswith("infra/arbuzas/docker/images/") and Path(name).name.startswith("ticket"))
+                or name.startswith("infra/example.invalid/docker/images/") and Path(name).name.startswith("ticket"))
     return ("/src/main/" in name and ("/ticket/" in name or "ticket" in Path(name).name.lower())
             or name.startswith(("orchestrator/scripts/android/", "ops/scripts/", "tools/observability/", "tools/pixel/"))
             and "ticket" in Path(name).name.lower())

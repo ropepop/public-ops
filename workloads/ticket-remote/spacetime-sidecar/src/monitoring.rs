@@ -267,7 +267,7 @@ mod tests {
         let subscription = TicketremotePushSubscription {
             id: "subscription".into(),
             ticket_id: "t".into(),
-            email: "owner@example.test".into(),
+            email: "user@example.invalid".into(),
             endpoint: "https://web.push.apple.com/test".into(),
             p_256_dh: "public-key".into(),
             auth: "auth-key".into(),

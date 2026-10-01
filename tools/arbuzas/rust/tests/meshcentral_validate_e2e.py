@@ -21,14 +21,14 @@ CONFIG = {'settings': {'tlsOffload': False, 'allowFraming': False, 'allowLoginTo
     'domains': {'': {'newAccounts': False, 'userSessionIdleTimeout': 30,
         'passwordRequirements': {'min': 14, 'banCommonPasswords': False,
         'loginTokens': False, 'force2factor': False, 'otp2factor': True}}}}
-PRIVATE = [Path('/etc/arbuzas/env/meshcentral.env'), Path('/etc/arbuzas/env/meshcentral-config.json'),
-    Path('/etc/arbuzas/secrets/meshcentral/cloudflare-api-token'),
-    Path('/etc/arbuzas/secrets/meshcentral/webserver-cert-private.key')]
-ROOTS = [Path('/srv/arbuzas/meshcentral') / name for name in ['data', 'files', 'web', 'backups']]
-MOUNTS = [('/opt/meshcentral/meshcentral-' + name, '/srv/arbuzas/meshcentral/' + name, True)
+PRIVATE = [Path('/etc/example.invalid/env/meshcentral.env'), Path('/etc/example.invalid/env/meshcentral-config.json'),
+    Path('/etc/example.invalid/secrets/meshcentral/cloudflare-api-token'),
+    Path('/etc/example.invalid/secrets/meshcentral/webserver-cert-private.key')]
+ROOTS = [Path('/srv/example.invalid/meshcentral') / name for name in ['data', 'files', 'web', 'backups']]
+MOUNTS = [('/opt/meshcentral/meshcentral-' + name, '/srv/example.invalid/meshcentral/' + name, True)
     for name in ['data', 'files', 'web', 'backups']] + [
     ('/opt/meshcentral/meshcentral-data/config.json', str(PRIVATE[1]), False),
-    ('/opt/meshcentral/meshcentral-data/webserver-cert-public.crt', '/etc/arbuzas/secrets/meshcentral/webserver-cert-public.crt', False),
+    ('/opt/meshcentral/meshcentral-data/webserver-cert-public.crt', '/etc/example.invalid/secrets/meshcentral/webserver-cert-public.crt', False),
     ('/opt/meshcentral/meshcentral-data/webserver-cert-private.key', str(PRIVATE[3]), False)]
 INSPECT = [{'Config': {'User': '0:0', 'Image': IMAGE,
     'Entrypoint': ['/bin/bash', '-lc', 'umask 077; exec /bin/bash /opt/meshcentral/entrypoint.sh']},
@@ -168,13 +168,13 @@ def state_cases(scripts, root):
     assert os.geteuid() == 0 and os.uname().sysname == 'Linux'
     assert os.readlink('/proc/self/ns/mnt') != os.readlink('/proc/1/ns/mnt'), 'requires private mount namespace'
     subprocess.run(['mount', '--make-rprivate', '/'], check=True)
-    for target in [Path('/etc/arbuzas'), Path('/srv/arbuzas/meshcentral')]:
+    for target in [Path('/etc/example.invalid'), Path('/srv/example.invalid/meshcentral')]:
         owned = root / target.name
         owned.mkdir()
         subprocess.run(['mount', '--bind', str(owned), str(target)], check=True)
 
     def reset(config=CONFIG):
-        for target in [Path('/etc/arbuzas'), Path('/srv/arbuzas/meshcentral')]:
+        for target in [Path('/etc/example.invalid'), Path('/srv/example.invalid/meshcentral')]:
             for child in target.iterdir():
                 if child.is_dir() and not child.is_symlink(): shutil.rmtree(child)
                 else: child.unlink()
@@ -257,7 +257,7 @@ def main():
     parser.add_argument('--states', action='store_true')
     args = parser.parse_args()
     frozen = Path(args.frozen).read_text() if args.frozen else subprocess.check_output(
-        ['git', 'show', BASELINE + ':tools/arbuzas/deploy.sh']).decode()
+        ['git', 'show', BASELINE + ':tools/example.invalid/deploy.sh']).decode()
     candidate = Path(args.candidate).read_text()
     with tempfile.TemporaryDirectory(prefix='mesh-validation-') as temp:
         root = Path(temp)

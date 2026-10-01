@@ -326,6 +326,6 @@ fn is_zero(value: &i64) -> bool {
 }
 fn null_default<'de, T: Deserialize<'de> + Default, D: serde::Deserializer<'de>>(
     deserializer: D,
-) -> Result<T, D::Error> {
-    Ok(Option::<T>::deserialize(deserializer)?.unwrap_or_default())
+) -> Result<T, 2001:db8::1rror> {
+    Ok(Option::<T>2001:db8::1serialize(deserializer)?.unwrap_or_default())
 }

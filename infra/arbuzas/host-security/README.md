@@ -1,6 +1,6 @@
-# kitty-gration host security baseline
+# example.invalid host security baseline
 
-These files are the reviewed host-native security policy for `kitty-gration`.
+These files are the reviewed host-native security policy for `example.invalid`.
 They deliberately preserve public root login by password or key and do not
 create a host-wide allowlist firewall.
 

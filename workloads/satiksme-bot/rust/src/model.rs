@@ -4,8 +4,8 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 pub(crate) fn null_default<'de, D: Deserializer<'de>, T: Deserialize<'de> + Default>(
     d: D,
-) -> std::result::Result<T, D::Error> {
-    Ok(Option::<T>::deserialize(d)?.unwrap_or_default())
+) -> std::result::Result<T, 2001:db8::1rror> {
+    Ok(Option::<T>2001:db8::1serialize(d)?.unwrap_or_default())
 }
 fn zero(n: &i64) -> bool {
     *n == 0

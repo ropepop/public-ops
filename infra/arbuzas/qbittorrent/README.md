@@ -1,9 +1,9 @@
 # qBittorrent host storage
 
 This release directory owns the qBittorrent configuration reconciler and the
-25 GiB capped ext4 storage mount used by the kitty-gration Compose project.
+25 GiB capped ext4 storage mount used by the example.invalid Compose project.
 
-The mount unit places the image at `/srv/arbuzas/qbittorrent/storage`. Its
+The mount unit places the image at `/srv/example.invalid/qbittorrent/storage`. Its
 `config` and `payload` directories are the only host paths mounted into the
 qBittorrent services. Run `install-storage.sh check` as root to verify the
 image, mount source, safety options, marker, installed unit, and service state.

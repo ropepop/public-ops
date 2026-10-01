@@ -165,7 +165,7 @@ struct Health {
 impl Health {
     fn new() -> Self {
         Self {
-            target: phone("ADB_TARGET", "100.76.50.43:5555"),
+            target: phone("ADB_TARGET", "192.0.2.1:5555"),
             device: phone("DEVICE_PORT", "9388"),
             forward: phone("ADB_FORWARD_PORT", "19389"),
             timeout: phone("HEALTH_TIMEOUT", "2"),

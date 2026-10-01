@@ -21,14 +21,14 @@ state was replaced in these fixtures.
 
 ## Source and Linux package identity
 
-Linux packages were built on `ropepop@kitty-gration` using the existing canonical
+Linux packages were built on `user@example.invalid` using the existing canonical
 Dockerfiles and BuildKit cache. Mac executed the local fixtures; it did not build
 Linux packages. These task-only images were retained and were not deployed:
 
 | Canonical image | Image ID |
 | --- | --- |
-| `arbuzas/train-bot:public-bundle-normal-QHzEfq` | `sha256:8aedb5098db42ffadd2ef7473e9dd518643f4ff2a321e100e5e7cf8c656cf0d2` |
-| `arbuzas/satiksme-bot:public-bundle-normal-QHzEfq` | `sha256:271fd45ac101a72bb73be19484ba88d47a36ee0ffafcfcea3d96b46e01c80256` |
+| `example.invalid/train-bot:public-bundle-normal-QHzEfq` | `sha256:8aedb5098db42ffadd2ef7473e9dd518643f4ff2a321e100e5e7cf8c656cf0d2` |
+| `example.invalid/satiksme-bot:public-bundle-normal-QHzEfq` | `sha256:271fd45ac101a72bb73be19484ba88d47a36ee0ffafcfcea3d96b46e01c80256` |
 
 [Canonical Train build](../../../output/rust-migration/public-bundle-normal-canonical-train-build.log)
 and [canonical Satiksme build](../../../output/rust-migration/public-bundle-normal-canonical-satiksme-build.log)
@@ -97,8 +97,8 @@ The reviewable patch is `/tmp/arbuzas-bundle-cleanup-activation.patch`
 It replaces only the 75-line `cleanup_remote_public_bundle_versions` function
 with 13 lines. It retains `targeted_service_selected`, ordinary `remote_shell`
 and the existing regular SSH user. The same installed validator receives
-`bundle-cleanup train /srv/arbuzas/train-bot/data/public-bundles` and/or
-`satiksme /srv/arbuzas/satiksme-bot/data/public-bundles`. There is no new command,
+`bundle-cleanup train /srv/example.invalid/train-bot/data/public-bundles` and/or
+`satiksme /srv/example.invalid/satiksme-bot/data/public-bundles`. There is no new command,
 flag, transport, installer, fallback or privilege change. The existing caller
 continues to run only after full validation; standard/fast profiles and rollback
 skip this remote cleanup. The private Compose rollback owner is unchanged.

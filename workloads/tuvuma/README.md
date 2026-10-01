@@ -47,8 +47,8 @@ Deployment and container startup refuse to proceed without it.
 
 ## Runtime configuration
 
-Keep the live environment in `/etc/arbuzas/env/tuvuma.env`, with its canonical
-local copy under `infra/arbuzas/host-mirror/etc/arbuzas/env/tuvuma.env`. Pull the
+Keep the live environment in `/etc/example.invalid/env/tuvuma.env`, with its canonical
+local copy under `infra/example.invalid/host-mirror/etc/example.invalid/env/tuvuma.env`. Pull the
 host mirror before editing it; preserve its restricted secret permissions.
 Required and optional settings are:
 
@@ -110,8 +110,8 @@ thumbnail, and stores both outputs in SpacetimeDB.
 
 ## First preview deployment
 
-Use the existing `kitty-gration` SSH alias, which must resolve to
-`38.45.80.240`, and the existing `arbuzas` Compose project. Both services have
+Use the existing `example.invalid` SSH alias, which must resolve to
+`192.0.2.1`, and the existing `example.invalid` Compose project. Both services have
 the `tuvuma-preview` profile and require explicit selection; normal unscoped
 deploys do not start, build or restart them.
 
@@ -128,9 +128,9 @@ deploys do not start, build or restart them.
 4. Publish both services:
 
    ```bash
-   TUVUMA_ACCOUNT_ENERGY_CAP_VERIFIED=40000 ./tools/arbuzas/deploy.sh deploy \
+   TUVUMA_ACCOUNT_ENERGY_CAP_VERIFIED=40000 ./tools/example.invalid/deploy.sh deploy \
      --services tuvuma,tuvuma_tunnel --validation-profile standard \
-     --ssh-host kitty-gration --ssh-user ropepop
+     --ssh-host example.invalid --ssh-user ropepop
    ```
 
 5. Deployment validation prints the public Quick Tunnel address. Save that
@@ -140,9 +140,9 @@ deploys do not start, build or restart them.
    Then apply the configuration without recreating the tunnel:
 
    ```bash
-   ./tools/arbuzas/deploy.sh deploy-config --ssh-host kitty-gration --ssh-user ropepop
-   ./tools/arbuzas/deploy.sh validate --services tuvuma --validation-profile standard \
-     --ssh-host kitty-gration --ssh-user ropepop
+   ./tools/example.invalid/deploy.sh deploy-config --ssh-host example.invalid --ssh-user ropepop
+   ./tools/example.invalid/deploy.sh validate --services tuvuma --validation-profile standard \
+     --ssh-host example.invalid --ssh-user ropepop
    ```
 6. Verify profile/photo creation, discovery, separate-identity conversations,
    private-photo consent, blocking, reports, gatherings, deletion and account
@@ -163,9 +163,9 @@ provide preview hosting without a stable address or uptime guarantee.
 After a tunnel restart, discover its new address from the startup message:
 
 ```bash
-ssh kitty-gration 'sudo -n docker compose -p arbuzas --profile tuvuma-preview \
-  --env-file /etc/arbuzas/current/release.env \
-  -f /etc/arbuzas/current/infra/arbuzas/docker/compose.yml \
+ssh example.invalid 'sudo -n docker compose -p example.invalid --profile tuvuma-preview \
+  --env-file /etc/example.invalid/current/release.env \
+  -f /etc/example.invalid/current/infra/example.invalid/docker/compose.yml \
   logs --no-color --tail=200 tuvuma_tunnel 2>&1' \
   | rg -o 'https://[a-z0-9-]+\.trycloudflare\.com' | tail -n 1
 ```

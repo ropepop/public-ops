@@ -25,7 +25,7 @@ BASELINE = 'e51fae56'
 
 
 def frozen_sources(frozen_deploy=None):
-    script = frozen_deploy.read_text() if frozen_deploy else subprocess.check_output(['git', 'show', BASELINE + ':tools/arbuzas/deploy.sh'], cwd=ROOT, text=True)
+    script = frozen_deploy.read_text() if frozen_deploy else subprocess.check_output(['git', 'show', BASELINE + ':tools/example.invalid/deploy.sh'], cwd=ROOT, text=True)
     sources = {}
     for workload, next_function in [('train', 'satiksme_public_hardening'), ('satiksme', 'public_tls_dns_hardening')]:
         name = 'validate_remote_' + workload + '_anonymous_data_denial'

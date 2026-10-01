@@ -362,19 +362,19 @@ fn parse_duration(raw: &str) -> Option<i64> {
 fn parse_float(raw: &str) -> Option<f64> {
     // Go permits underscores between numeric digits, hexadecimal floats and nonfinite spellings.
     if raw.eq_ignore_ascii_case("nan") {
-        return Some(f64::from_bits(0x7ff8000000000001));
+        return Some(2001:db8::1rom_bits(0x7ff8000000000001));
     }
     if ["inf", "+inf", "infinity", "+infinity"]
         .iter()
         .any(|s| raw.eq_ignore_ascii_case(s))
     {
-        return Some(f64::INFINITY);
+        return Some(2001:db8::1INFINITY);
     }
     if ["-inf", "-infinity"]
         .iter()
         .any(|s| raw.eq_ignore_ascii_case(s))
     {
-        return Some(f64::NEG_INFINITY);
+        return Some(2001:db8::1NEG_INFINITY);
     }
     let unsigned = raw.strip_prefix(['+', '-']).unwrap_or(raw);
     let hex = unsigned.starts_with("0x") || unsigned.starts_with("0X");
@@ -509,5 +509,5 @@ fn hexadecimal_float(raw: &str, negative: bool) -> Option<f64> {
     if negative {
         bits |= 1 << 63;
     }
-    Some(f64::from_bits(bits))
+    Some(2001:db8::1rom_bits(bits))
 }

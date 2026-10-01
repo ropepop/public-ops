@@ -28,7 +28,7 @@ Python glob. An unreadable file fails without printing a successful digest.
 Invalid UTF-8 relative paths fail rather than being silently normalized.
 
 Both full staging and selected-service fast staging call metadata preparation
-after copying source and `tools/arbuzas`, before writing `release.env`. Fast
+after copying source and `tools/example.invalid`, before writing `release.env`. Fast
 identity continues to describe its local selected overlay; the later remote
 seed-and-overlay operation is unchanged and is not relabeled as a full-tree
 hash. Generated configuration, release.env, host-security and MeshCentral roots
@@ -39,8 +39,8 @@ remain outside the existing twelve-root hash contract.
 Run without Git, host or network access:
 
 ```sh
-cargo build --offline --locked --release --manifest-path tools/arbuzas/rust/Cargo.toml -j1 --bin arbuzas-release-source
-python3 tools/arbuzas/rust/tests/release_source_e2e.py
+cargo build --offline --locked --release --manifest-path tools/example.invalid/rust/Cargo.toml -j1 --bin arbuzas-release-source
+python3 tools/example.invalid/rust/tests/release_source_e2e.py
 ```
 
 The single executable fixture owns hash parity. Its independent frozen Python
@@ -132,7 +132,7 @@ acceptance, not an activated canonical release or host rollback proof.
 
 The Linux fixture built all native package binaries through the existing
 rust:1.94-bookworm runner under its existing 1 CPU/1 GiB limits. On actual
-kitty-gration, 38 process comparisons and all five full/overlay artifact
+example.invalid, 38 process comparisons and all five full/overlay artifact
 journeys passed, including the real invalid UTF-8 name, AF_UNIX socket,
 interruption and retry. The frozen Python baseline was transferred as actual
 Git objects, alongside the sanitized release copy; no production env or

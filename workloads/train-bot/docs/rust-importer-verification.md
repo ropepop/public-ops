@@ -74,7 +74,7 @@ proof:
 1. Confirm the startup logs show `spacetime schedule import committed`, followed
    by `scrape_startup scrape succeeded`, after the new container starts.
 2. Check the newly written date snapshot under
-   `/srv/arbuzas/train-bot/data/schedules` and its ordinary-user accessibility.
+   `/srv/example.invalid/train-bot/data/schedules` and its ordinary-user accessibility.
    Compare its count, source version, and representative train stops and times.
 3. Verify `trainbot_service_day.importedAt` advanced after startup and its source
    version matches the snapshot. Verify the same date's `trainbot_trip` count

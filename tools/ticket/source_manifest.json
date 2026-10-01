@@ -6,7 +6,7 @@
     "included": [
       "Ticket Remote production runtime, browser source, build source, and static source assets",
       "Ticket Remote Rust HTTP runtime, SpacetimeDB module and Rust sidecar hand-written source",
-      "dedicated kitty-gration Ticket bridge and container source",
+      "dedicated example.invalid Ticket bridge and container source",
       "Pixel Ticket Android runtime, dedicated Rust media/visual/checkpoint/command source, native keyboard helper, and runtime shell assets",
       "dedicated Pixel Ticket browser, setup, deployment, and health-monitor source"
     ],
@@ -82,7 +82,7 @@
         },
         {
           "label": "dedicated-bridge-deployment",
-          "prefix": "infra/arbuzas/docker/images/",
+          "prefix": "infra/example.invalid/docker/images/",
           "name_contains": "ticket",
           "extensions": [".sh", ".Dockerfile"]
         }

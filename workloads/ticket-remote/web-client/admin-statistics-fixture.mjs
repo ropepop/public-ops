@@ -11,7 +11,7 @@ const hourly = (hour, value) => Array.from({ length: 24 }, (_, index) => index =
 export function statisticsFixturePayload(scenario = 'mixed') {
   const members = Array.from({ length: scenario === 'crowded' ? 12 : 3 }, (_, index) => ({
     accountScopeId: `scope-${index}`, publicId: index === 0 && scenario === 'large' ? 'LONGUSER1234' : ['AB12', 'CD34', 'EF56'][index] || `U${index}`,
-    email: index === 0 && scenario === 'large' ? 'very.long.email.address.with.many.parts.and.delivery.alias+ticket.viewer@example.test' : `member${index}@example.test`, active: index !== 2
+    email: index === 0 && scenario === 'large' ? 'user@example.invalid' : `member${index}@example.test`, active: index !== 2
   }));
   const payload = { serverTime: '2026-09-09T18:00:00Z', days: 30, timeZone: 'Europe/Riga', secondsPerTick: 5,
     actionStatisticsStartedAt: '2026-09-09T08:00:00Z', members: scenario === 'missing' ? members.slice(0, 2) : members, pageActivityDaily: [], actionActivityDaily: [] };
@@ -101,7 +101,7 @@ export async function startStatisticsFixture({ baselineDirectory = '' } = {}) {
             await refresh();
             check('existing account counters and duration update',document.querySelector('.admin-statistics-compact').textContent.includes('8/9')&&document.querySelector('.admin-statistics-compact').textContent.includes('10m'));
             check('hourly bars update with activity',document.querySelector('.admin-statistics-bars li:nth-child(15)').textContent.includes('14m 20s'));
-            check('selected preview updates people and counts',preview.textContent.includes('14m 20s')&&preview.textContent.includes('member0@example.test')&&preview.textContent.includes('10m')&&preview.textContent.includes('8/9')&&!preview.hidden);
+            check('selected preview updates people and counts',preview.textContent.includes('14m 20s')&&preview.textContent.includes('user@example.invalid')&&preview.textContent.includes('10m')&&preview.textContent.includes('8/9')&&!preview.hidden);
             check('scrollable preview keeps its place on refresh',previewScroll>0&&Math.abs(preview.scrollTop-previewScroll)<=1);
             constrained.remove();
             check('new daily peak reaches full height',document.querySelector('.admin-statistics-bars li:nth-child(11) .admin-statistics-bar').classList.contains('level-10')&&!document.querySelector('.admin-statistics-bars li:nth-child(15) .admin-statistics-bar').classList.contains('level-10'));
@@ -141,7 +141,7 @@ export async function startStatisticsFixture({ baselineDirectory = '' } = {}) {
             const y=bounds.top+35;
             const pointer=(type,kind,hour,atY=y,target=bars)=>target.dispatchEvent(new PointerEvent(type,{bubbles:true,pointerType:kind,pointerId:kind==='touch'?7:1,clientX:x(hour),clientY:atY}));
             pointer('pointermove','mouse',14);await flush();
-            check('mouse shows complete hour preview',!preview.hidden&&preview.textContent.includes('14:00–14:59')&&preview.textContent.includes('member0@example.test')&&preview.textContent.includes('Registrations')&&preview.textContent.includes('Control codes'));
+            check('mouse shows complete hour preview',!preview.hidden&&preview.textContent.includes('14:00–14:59')&&preview.textContent.includes('user@example.invalid')&&preview.textContent.includes('Registrations')&&preview.textContent.includes('Control codes'));
             check('preview does not expand day',toggleDay.getAttribute('aria-expanded')==='false');
             let rect=preview.getBoundingClientRect();
             check('preview follows pointer inside viewport',rect.top>=7&&rect.left>=7&&rect.right<=innerWidth-7&&rect.bottom<=innerHeight-7&&rect.bottom<=y-8);
@@ -173,7 +173,7 @@ export async function startStatisticsFixture({ baselineDirectory = '' } = {}) {
             check('edge hour preview stays on screen',rect.left>=7&&rect.right<=innerWidth-7&&rect.top>=7&&rect.bottom<=innerHeight-7);
             chart.dispatchEvent(new KeyboardEvent('keydown',{bubbles:true,key:'Enter'}));await flush();
             check('Enter focuses scrollable details',document.activeElement===preview&&!preview.hidden);
-            check('screen reader summary stays short',document.getElementById('adminStatisticsHourAnnouncement').textContent.includes('23:00–23:59')&&!document.getElementById('adminStatisticsHourAnnouncement').textContent.includes('member0@example.test'));
+            check('screen reader summary stays short',document.getElementById('adminStatisticsHourAnnouncement').textContent.includes('23:00–23:59')&&!document.getElementById('adminStatisticsHourAnnouncement').textContent.includes('user@example.invalid'));
             preview.dispatchEvent(new KeyboardEvent('keydown',{bubbles:true,key:'Escape'}));await flush();
             check('Escape closes preview and restores chart focus',preview.hidden&&document.activeElement===chart);
             chart.dispatchEvent(new KeyboardEvent('keydown',{bubbles:true,key:'Home'}));document.dispatchEvent(new Event('scroll'));await flush();

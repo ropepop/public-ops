@@ -31,7 +31,7 @@ pub fn fixture_member(ctx: &ReducerContext, email: String, role: String, active:
 #[spacetimedb::reducer]
 pub fn fixture_seed(ctx: &ReducerContext) {
     let clock = now(ctx);
-    upsert_stream_viewer_focus(ctx, "fixture", "pixel", "private-session", "private@example.test", true, &clock);
+    upsert_stream_viewer_focus(ctx, "fixture", "pixel", "private-session", "user@example.invalid", true, &clock);
     upsert_stream_desired_state(ctx, "fixture", "pixel", true, 7, "fixture", "rev", "fixture", &clock);
     upsert_relay_current_report(ctx, "fixture", "pixel", 7, "live", "0", "0", "{}", &clock);
 }
@@ -172,7 +172,7 @@ def main():
                         return list(pool.map(run, actions))
                 publish(before)
                 alice, bob, admin, outsider = [identity() for _ in range(4)]
-                for token, email, role in [(alice, 'alice@example.test', 'member'), (bob, 'bob@example.test', 'member'), (admin, 'admin@example.test', 'admin')]:
+                for token, email, role in [(alice, 'user@example.invalid', 'member'), (bob, 'user@example.invalid', 'member'), (admin, 'user@example.invalid', 'admin')]:
                     call(token, 'fixture_member', email, role, True)
                 call(admin, 'fixture_seed')
                 publish(current)
@@ -187,7 +187,7 @@ def main():
                 assert len(viewer) == 1 and viewer[0][7] == [1, []], viewer
                 call(admin, 'fixture_seed')
                 viewer = sql(admin, 'ticketremote_privileged_viewers')
-                assert len(viewer) == 1 and viewer[0][7] == [0, 'private@example.test'], viewer
+                assert len(viewer) == 1 and viewer[0][7] == [0, 'user@example.invalid'], viewer
                 assert sql(admin, 'ticketremote_service_stream_desired_state')[0][4] == 7
                 for table in ('train_checkin', 'train_checkin_account'):
                     rejects(lambda: sql(admin, 'ticketremote_' + table))
@@ -224,13 +224,13 @@ def main():
                 assert own(admin)[7] == ''
                 print('PASS replacement, stale delivery rejection and early check-out history', flush=True)
                 call(alice, checkin, 'fixture', 'a3', 'a2', 'towards_riga', 1)
-                call(admin, 'fixture_age', 'alice@example.test', 40 * 60000 - 1500)
+                call(admin, 'fixture_age', 'user@example.invalid', 40 * 60000 - 1500)
                 deadline = time.monotonic() + 8
                 while own(alice)[6] != 'expired':
                     assert time.monotonic() < deadline, '40-minute timer failed'
                     time.sleep(.15)
                 assert len(sql(bob, 'ticketremote_member_checkin_groups')) == 1
-                call(admin, 'fixture_age', 'alice@example.test', 120 * 60000 - 1500)
+                call(admin, 'fixture_age', 'user@example.invalid', 120 * 60000 - 1500)
                 deadline = time.monotonic() + 8
                 while sql(bob, 'ticketremote_member_checkin_groups'):
                     assert time.monotonic() < deadline, '120-minute timer failed'
@@ -240,7 +240,7 @@ def main():
                 assert sql(bob, 'ticketremote_member_checkin_groups') == []
                 print('PASS scheduled expiry and purge without page activity; expired retries stay inert', flush=True)
                 call(alice, checkin, 'fixture', 'a4', 'a3', 'towards_riga', 3)
-                call(admin, 'fixture_notice_due', 'bob@example.test')
+                call(admin, 'fixture_notice_due', 'user@example.invalid')
                 with concurrent.futures.ThreadPoolExecutor(2) as pool:
                     list(pool.map(lambda page: call(bob, claim, 'fixture', page), ['concurrent-one', 'concurrent-two']))
                 assert own(bob)[7] in ('concurrent-one', 'concurrent-two')
@@ -289,34 +289,34 @@ def main():
                         (120 * 60000, ''), (120 * 60000 + 1, '')]:
                     request = f'boundary-{age}'
                     call(alice, checkin, 'fixture', request, revision, 'towards_riga', 1)
-                    call(admin, 'fixture_age_assert', 'alice@example.test', age, expected)
+                    call(admin, 'fixture_age_assert', 'user@example.invalid', age, expected)
                     revision = request
                 for offset in (1, 0, -1):
-                    call(admin, 'fixture_notice_boundary', 'admin@example.test', offset)
+                    call(admin, 'fixture_notice_boundary', 'user@example.invalid', offset)
                 print('PASS competing revisions and exact before/at/after 40-minute expiry and 120-minute history/notice boundaries', flush=True)
-                for token, email, role in [(alice, 'alice@example.test', 'owner'), (bob, 'bob@example.test', 'admin'), (admin, 'admin@example.test', 'admin')]:
+                for token, email, role in [(alice, 'user@example.invalid', 'owner'), (bob, 'user@example.invalid', 'admin'), (admin, 'user@example.invalid', 'admin')]:
                     call(token, 'fixture_member', email, role, True)
                     call(token, 'ticketremote_member_set_limit_preference', 'fixture', False)
                     call(token, 'fixture_limit_policy', True)
-                for token, email in [(bob, 'bob@example.test'), (admin, 'admin@example.test')]:
+                for token, email in [(bob, 'user@example.invalid'), (admin, 'user@example.invalid')]:
                     call(token, 'fixture_member', email, 'member', True)
                     rejects(lambda: call(token, 'ticketremote_member_set_limit_preference', 'fixture', False))
                     call(token, 'fixture_limit_policy', False)
                 print('PASS three-account quota bypass, duplicate admission and enforced quotas after demotion', flush=True)
                 for role in ('owner', 'admin'):
-                    call(admin, 'fixture_member', 'admin@example.test', role, True)
+                    call(admin, 'fixture_member', 'user@example.invalid', role, True)
                     assert len(sql(admin, 'ticketremote_privileged_viewers')) == 1
                     assert sql(admin, 'ticketremote_service_stream_desired_state')[0][4] == 7
-                call(admin, 'fixture_member', 'admin@example.test', 'member', True)
+                call(admin, 'fixture_member', 'user@example.invalid', 'member', True)
                 for table in ('privileged_viewers', 'service_stream_desired_state', 'privileged_relay_report', 'service_phone_current_report'):
                     assert sql(admin, 'ticketremote_' + table) == []
                 call(admin, checkin, 'fixture', 'c2', 'c1', 'towards_riga', 4)
                 assert own(admin)[1] == 'c2'
-                call(alice, 'fixture_member', 'alice@example.test', 'member', False)
+                call(alice, 'fixture_member', 'user@example.invalid', 'member', False)
                 assert sql(alice, 'ticketremote_member_checkin') == []
                 assert sql(alice, 'ticketremote_member_checkin_groups') == []
                 rejects(lambda: call(alice, checkin, 'fixture', 'revoked', revision, 'towards_riga', 1))
-                call(bob, 'fixture_member', 'bob@example.test', 'member', False)
+                call(bob, 'fixture_member', 'user@example.invalid', 'member', False)
                 assert {(row[1], row[2], row[3], row[4]) for row in sql(admin, 'ticketremote_member_checkin_groups')} == {
                     ('towards_riga', 4, 'active', 1)}
                 call(admin, 'fixture_no_phone_actions')

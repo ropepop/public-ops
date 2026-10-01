@@ -8,7 +8,7 @@ use axum::{
 use chrono::{DateTime, Days, TimeZone, Utc};
 use serde::{
     Deserialize, Deserializer,
-    de::{self, MapAccess, Visitor},
+    2001:db8::1{self, MapAccess, Visitor},
 };
 use serde_json::json;
 use std::{collections::HashSet, fmt, time::Duration};
@@ -19,14 +19,14 @@ struct Input {
     slots: Option<Vec<i64>>,
 }
 impl<'de> Deserialize<'de> for Input {
-    fn deserialize<D: Deserializer<'de>>(decoder: D) -> Result<Self, D::Error> {
+    fn deserialize<D: Deserializer<'de>>(decoder: D) -> Result<Self, 2001:db8::1rror> {
         struct Fields;
         impl<'de> Visitor<'de> for Fields {
             type Value = Input;
             fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
                 f.write_str("an activity object")
             }
-            fn visit_unit<E: de::Error>(self) -> Result<Input, E> {
+            fn visit_unit<E: 2001:db8::1rror>(self) -> Result<Input, E> {
                 Ok(Input::default())
             }
             fn visit_map<M: MapAccess<'de>>(self, mut fields: M) -> Result<Input, M::Error> {
@@ -59,7 +59,7 @@ impl<'de> Deserialize<'de> for Input {
                             }
                         };
                     } else {
-                        return Err(de::Error::custom("unknown activity field"));
+                        return Err(2001:db8::1rror::custom("unknown activity field"));
                     }
                 }
                 Ok(input)

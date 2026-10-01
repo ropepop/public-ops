@@ -12,7 +12,7 @@ import stat
 import subprocess
 import tempfile
 
-BASE = Path('/srv/arbuzas/qbittorrent')
+BASE = Path('/srv/example.invalid/qbittorrent')
 MOUNT = BASE / 'storage'
 SIZE = 26843545600
 UNIT = 'srv-arbuzas-qbittorrent-storage.mount'
@@ -28,9 +28,9 @@ if [[ -d "$fixture/libexec" ]]; then
   mount --bind "$fixture/libexec" /usr/local/libexec
 fi
 if [[ $kind == create ]]; then
-  umount /srv/arbuzas/qbittorrent/storage
-  mount -t tmpfs -o size=32m,mode=0755 tmpfs /srv/arbuzas/qbittorrent
-  cp -a "$fixture/creation/." /srv/arbuzas/qbittorrent/
+  umount /srv/example.invalid/qbittorrent/storage
+  mount -t tmpfs -o size=32m,mode=0755 tmpfs /srv/example.invalid/qbittorrent
+  cp -a "$fixture/creation/." /srv/example.invalid/qbittorrent/
   mount --bind "$fixture/modules" /etc/modules-load.d
   mount --bind "$fixture/systemd" /etc/systemd/system
   export STORAGE_ALLOCATION_LOG="$fixture/allocation.log"
@@ -39,22 +39,22 @@ if [[ $kind == create ]]; then
   "$@"
   outcome=$?
   set -e
-  cp -a /srv/arbuzas/qbittorrent/. "$fixture/result/"
+  cp -a /srv/example.invalid/qbittorrent/. "$fixture/result/"
   exit "$outcome"
 fi
 if [[ $kind == wrong-filesystem ]]; then
-  umount /srv/arbuzas/qbittorrent/storage
-  mount -t tmpfs -o size=1m tmpfs /srv/arbuzas/qbittorrent/storage
-  mkdir /srv/arbuzas/qbittorrent/storage/payload
+  umount /srv/example.invalid/qbittorrent/storage
+  mount -t tmpfs -o size=1m tmpfs /srv/example.invalid/qbittorrent/storage
+  mkdir /srv/example.invalid/qbittorrent/storage/payload
 elif [[ $kind != normal && $kind != install-existing ]]; then
-  mount --bind /srv/arbuzas/qbittorrent/storage "$fixture/view"
-  umount /srv/arbuzas/qbittorrent/storage
-  mount --move "$fixture/view" /srv/arbuzas/qbittorrent/storage
-  mount -o "remount,bind,$kind" /srv/arbuzas/qbittorrent/storage
+  mount --bind /srv/example.invalid/qbittorrent/storage "$fixture/view"
+  umount /srv/example.invalid/qbittorrent/storage
+  mount --move "$fixture/view" /srv/example.invalid/qbittorrent/storage
+  mount -o "remount,bind,$kind" /srv/example.invalid/qbittorrent/storage
 fi
-mount --bind "$fixture/payload" /srv/arbuzas/qbittorrent/storage/payload
+mount --bind "$fixture/payload" /srv/example.invalid/qbittorrent/storage/payload
 if [[ $kind == install-existing ]]; then
-  mount --bind "$fixture/config" /srv/arbuzas/qbittorrent/storage/config
+  mount --bind "$fixture/config" /srv/example.invalid/qbittorrent/storage/config
   mount --bind "$fixture/modules" /etc/modules-load.d
   mount --bind "$fixture/systemd" /etc/systemd/system
   export STORAGE_FIXTURE="$fixture"
@@ -66,7 +66,7 @@ exec "$@"
 '''
 INSTALL_ADAPTER = r'''#!/bin/bash
 set -eu
-if [[ "$*" == '-d -m 0750 /srv/arbuzas/qbittorrent /srv/arbuzas/qbittorrent/storage' ]]; then
+if [[ "$*" == '-d -m 0750 /srv/example.invalid/qbittorrent /srv/example.invalid/qbittorrent/storage' ]]; then
   exec /usr/bin/install -d -m 0750 "$STORAGE_FIXTURE/base-shadow" "$STORAGE_FIXTURE/mount-shadow"
 fi
 exec /usr/bin/install "$@"
@@ -189,7 +189,7 @@ def main():
                     if creation == 'unowned': assert not log.exists(), 'Unowned transaction reached allocation'
                     else:
                         assert log.exists(), (provider, 'Expected allocation was not reached', result.stderr)
-                        assert log.read_text().splitlines() == ['-l', str(SIZE), '/srv/arbuzas/qbittorrent/.storage-creation/downloads.ext4'], 'Expected actual capped allocation was not reached'
+                        assert log.read_text().splitlines() == ['-l', str(SIZE), '/srv/example.invalid/qbittorrent/.storage-creation/downloads.ext4'], 'Expected actual capped allocation was not reached'
                         assert not (directory / 'result/.storage-creation').exists(), 'Owned failed transaction survived cleanup'
                 if retry:
                     assert subprocess.run(argv, capture_output=True, timeout=30).returncode == 0

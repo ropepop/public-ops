@@ -21,7 +21,7 @@ FROZEN = Path(ORACLE.name)
 for name in ("tiny-vless-rate-limit", "tiny-vless-abuse-blocks"):
     source = subprocess.run(
         ["git", "-C", str(ROOT), "show",
-         "2bb58075c1b537676b9ee3c1d71831ce68d08937:infra/arbuzas/tiny-vless/host/" + name],
+         "2bb58075c1b537676b9ee3c1d71831ce68d08937:infra/example.invalid/tiny-vless/host/" + name],
         check=True, capture_output=True,
     ).stdout
     (FROZEN / name).write_bytes(source)

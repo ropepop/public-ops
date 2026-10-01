@@ -146,9 +146,9 @@ def main():
     args = parser.parse_args()
     repo = Path(__file__).resolve().parents[4]
     native = args.native.resolve()
-    current = (args.deploy or repo/'tools/arbuzas/deploy.sh').read_text()
+    current = (args.deploy or repo/'tools/example.invalid/deploy.sh').read_text()
     source = (args.frozen.read_text() if args.frozen else
-              subprocess.check_output(['git', 'show', 'b4b1aff2:tools/arbuzas/deploy.sh'], cwd=repo).decode())
+              subprocess.check_output(['git', 'show', 'b4b1aff2:tools/example.invalid/deploy.sh'], cwd=repo).decode())
     function = source.split('upload_remote_file() {', 1)[1].split('\nusage() {', 1)[0]
     oracle = function.split("<<'PY'\n", 1)[1].split('\nPY', 1)[0]
     cases = ('absent', 'existing', 'unicode', 'empty', 'destination-link', 'destination-dangling',

@@ -233,7 +233,7 @@ fn safe_parent(path: &Path, create: bool) -> Result<PathBuf> {
 
 fn run() -> Result<()> {
     let mut path =
-        PathBuf::from("/srv/arbuzas/qbittorrent/storage/config/qBittorrent/qBittorrent.conf");
+        PathBuf::from("/srv/example.invalid/qbittorrent/storage/config/qBittorrent/qBittorrent.conf");
     let (mut uid, mut gid, mut check) = (None, None, false);
     let mut args = env::args().skip(1);
     let integer = Regex::new(r"^[+-]?[0-9]+(?:_[0-9]+)*$").unwrap();
@@ -244,7 +244,7 @@ fn run() -> Result<()> {
         }
         if matches!(arg.as_str(), "-h" | "--help") {
             println!(
-                "Reconcile Arbuzas qBittorrent config.\n--path PATH --uid UID --gid GID [--check]"
+                "Reconcile example.invalid qBittorrent config.\n--path PATH --uid UID --gid GID [--check]"
             );
             return Ok(());
         }
@@ -391,7 +391,7 @@ const MANAGED: &[(&str, &[(&str, &str)])] = &[
             ("WebUI\\AlternativeUIEnabled", "true"),
             (
                 "WebUI\\AuthSubnetWhitelist",
-                "127.0.0.1/32, ::1/128, 172.29.246.0/28, 100.64.0.0/10, fd7a:115c:a1e0::/48",
+                "127.0.0.1/32, ::1/128, 192.0.2.1/28, 192.0.2.1/10, 2001:db8::1/48",
             ),
             ("WebUI\\AuthSubnetWhitelistEnabled", "true"),
             ("WebUI\\CSRFProtection", "true"),
@@ -404,9 +404,9 @@ const MANAGED: &[(&str, &[(&str, &str)])] = &[
             ("WebUI\\SecureCookie", "true"),
             (
                 "WebUI\\ServerDomains",
-                "\"arbuzas-vps.tail9345a.ts.net;localhost;127.0.0.1;qbittorrent\"",
+                "\"example.invalid;localhost;127.0.0.1;qbittorrent\"",
             ),
-            ("WebUI\\TrustedReverseProxiesList", "172.29.246.1"),
+            ("WebUI\\TrustedReverseProxiesList", "192.0.2.1"),
             ("WebUI\\UseUPnP", "false"),
             ("WebUI\\HTTPS\\Enabled", "false"),
         ],

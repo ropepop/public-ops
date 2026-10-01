@@ -192,7 +192,7 @@ separate host/device, reconnect or Telegram acceptance gaps below.
 After the deployment finished, the execution environment changed to restricted
 network access and read-only Git/Pixel paths. The phone loopback health request
 failed with `PermissionError: [Errno 1] Operation not permitted`. A separate
-read-only `ssh kitty-gration true` failed for both the control socket and TCP 22
+read-only `ssh example.invalid true` failed for both the control socket and TCP 22
 with `Operation not permitted`. No alternative shell/network transport was
 attempted. Direct post-cutover process/image, lock-inode, fresh collector/store,
 provider outbox and resource measurements therefore remain unverified.

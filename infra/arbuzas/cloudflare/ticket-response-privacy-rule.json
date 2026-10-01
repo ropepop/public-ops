@@ -1,7 +1,7 @@
 {
   "ref": "ticket_invitation_report_privacy",
   "description": "Keep Ticket invitation addresses out of browser network-error reports",
-  "expression": "http.host eq \"ticket.jolkins.id.lv\"",
+  "expression": "http.host eq \"example.invalid\"",
   "action": "rewrite",
   "action_parameters": {
     "headers": {

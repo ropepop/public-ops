@@ -343,11 +343,11 @@ fn public_container(
         object_equal(
             &mounts(analyzer)?,
             json!({
-                "/srv/satiksme-chat-analyzer/state":["/srv/arbuzas/satiksme-chat-analyzer/state",true],
-                "/srv/satiksme-bot/data/catalog/generated":["/srv/arbuzas/satiksme-bot/data/catalog/generated",false],
-                "/etc/arbuzas/env/satiksme-chat-analyzer.env":["/etc/arbuzas/env/satiksme-chat-analyzer.env",false],
-                "/etc/arbuzas/secrets/satiksme-chat-analyzer":["/etc/arbuzas/secrets/satiksme-chat-analyzer",false],
-                "/etc/arbuzas/secrets/satiksme-bot-spacetime.key":["/etc/arbuzas/secrets/satiksme-bot-spacetime.key",false]
+                "/srv/satiksme-chat-analyzer/state":["/srv/example.invalid/satiksme-chat-analyzer/state",true],
+                "/srv/satiksme-bot/data/catalog/generated":["/srv/example.invalid/satiksme-bot/data/catalog/generated",false],
+                "/etc/example.invalid/env/satiksme-chat-analyzer.env":["/etc/example.invalid/env/satiksme-chat-analyzer.env",false],
+                "/etc/example.invalid/secrets/satiksme-chat-analyzer":["/etc/example.invalid/secrets/satiksme-chat-analyzer",false],
+                "/etc/example.invalid/secrets/satiksme-bot-spacetime.key":["/etc/example.invalid/secrets/satiksme-bot-spacetime.key",false]
             }),
             "private analyzer has unexpected mounts",
         )?;
@@ -412,7 +412,7 @@ fn public_container(
     let mut expected = serde_json::Map::new();
     let prefix = if train { "train" } else { "satiksme" };
     let app_root = format!("/srv/{prefix}-bot");
-    let host_root = format!("/srv/arbuzas/{prefix}-bot");
+    let host_root = format!("/srv/example.invalid/{prefix}-bot");
     for suffix in if train {
         vec!["state", "data/schedules", "data/public-bundles"]
     } else {
@@ -430,7 +430,7 @@ fn public_container(
     }
     expected.insert(
         format!("{app_root}/.env"),
-        json!([format!("/etc/arbuzas/env/{prefix}-bot.env"), false]),
+        json!([format!("/etc/example.invalid/env/{prefix}-bot.env"), false]),
     );
     let mut secrets = vec![
         format!("{prefix}-bot-spacetime.key"),
@@ -440,7 +440,7 @@ fn public_container(
         secrets.push("satiksme-telegram-client.secret".into());
     }
     for name in secrets {
-        let path = format!("/etc/arbuzas/secrets/{name}");
+        let path = format!("/etc/example.invalid/secrets/{name}");
         expected.insert(path.clone(), json!([path, false]));
     }
     object_equal(
@@ -453,7 +453,7 @@ fn public_container(
         keys(&tunnel_mounts)?
             == BTreeSet::from([
                 "/etc/cloudflared/config.yml".into(),
-                "/run/arbuzas/cloudflared/credentials.json".into(),
+                "/run/example.invalid/cloudflared/credentials.json".into(),
             ])
             && entries(&tunnel_mounts)?.values().all(|v| !truth(&v[1])),
         format!(
@@ -462,8 +462,8 @@ fn public_container(
         ),
     )?;
     require(
-        tunnel_mounts["/run/arbuzas/cloudflared/credentials.json"][0]
-            == json!(format!("/etc/arbuzas/cloudflared/{prefix}-bot.json")),
+        tunnel_mounts["/run/example.invalid/cloudflared/credentials.json"][0]
+            == json!(format!("/etc/example.invalid/cloudflared/{prefix}-bot.json")),
         format!("unexpected {tunnel_name} credential source"),
     )?;
     require(
@@ -556,14 +556,14 @@ fn qbit_inspect(app: &Value, house: &Value, internal: &str, web: &str, peer: &st
 fn network(payload: &Value, jelly: bool) -> Result<()> {
     let network = first(payload)?;
     let subnet = if jelly {
-        "172.29.247.0/28"
+        "192.0.2.1/28"
     } else {
-        "172.29.246.0/28"
+        "192.0.2.1/28"
     };
     let gateway = if jelly {
-        "172.29.247.1"
+        "192.0.2.1"
     } else {
-        "172.29.246.1"
+        "192.0.2.1"
     };
     object_equal(
         get(get(network, "IPAM"), "Config"),
@@ -585,7 +585,7 @@ fn network(payload: &Value, jelly: bool) -> Result<()> {
             "unexpected Jellyfin private network membership",
         )?;
         require(
-            get(members[0], "IPv4Address") == &json!("172.29.247.2/28"),
+            get(members[0], "IPv4Address") == &json!("192.0.2.1/28"),
             "unexpected Jellyfin private network address",
         )?;
         require(
@@ -623,7 +623,7 @@ fn qbit_policy(
             py(build, true)
         ),
     )?;
-    let expected = json!({"async_io_threads":2,"checking_memory_use":8,"connection_speed":10,"disk_io_type":3,"disk_io_read_mode":0,"disk_io_write_mode":0,"disk_queue_size":1048576,"file_pool_size":32,"hashing_threads":1,"max_active_checking_torrents":1,"max_concurrent_http_announces":10,"max_connec":80,"max_connec_per_torrent":20,"max_uploads":12,"max_uploads_per_torrent":4,"queueing_enabled":false,"request_queue_size":50,"save_resume_data_interval":1,"send_buffer_low_watermark":16,"send_buffer_watermark":128,"send_buffer_watermark_factor":25,"socket_receive_buffer_size":65536,"socket_send_buffer_size":65536,"torrent_stop_condition":"MetadataReceived","bypass_local_auth":true,"bypass_auth_subnet_whitelist_enabled":true,"web_ui_reverse_proxy_enabled":true,"web_ui_reverse_proxies_list":"172.29.246.1","web_ui_domain_list":format!("{hostname};localhost;127.0.0.1;qbittorrent"),"alternative_webui_enabled":true,"alternative_webui_path":"/vuetorrent","web_ui_port":internal.parse::<u16>().map_err(|_|"invalid qBittorrent internal port")?,"web_ui_clickjacking_protection_enabled":true,"web_ui_csrf_protection_enabled":true,"web_ui_secure_cookie_enabled":true,"web_ui_host_header_validation_enabled":true,"web_ui_upnp":false,"use_https":false,"listen_port":peer.parse::<u16>().map_err(|_|"invalid qBittorrent peer port")?,"temp_path_enabled":true,"max_ratio_enabled":false,"max_ratio_act":0,"max_seeding_time_enabled":false,"max_inactive_seeding_time_enabled":false});
+    let expected = json!({"async_io_threads":2,"checking_memory_use":8,"connection_speed":10,"disk_io_type":3,"disk_io_read_mode":0,"disk_io_write_mode":0,"disk_queue_size":1048576,"file_pool_size":32,"hashing_threads":1,"max_active_checking_torrents":1,"max_concurrent_http_announces":10,"max_connec":80,"max_connec_per_torrent":20,"max_uploads":12,"max_uploads_per_torrent":4,"queueing_enabled":false,"request_queue_size":50,"save_resume_data_interval":1,"send_buffer_low_watermark":16,"send_buffer_watermark":128,"send_buffer_watermark_factor":25,"socket_receive_buffer_size":65536,"socket_send_buffer_size":65536,"torrent_stop_condition":"MetadataReceived","bypass_local_auth":true,"bypass_auth_subnet_whitelist_enabled":true,"web_ui_reverse_proxy_enabled":true,"web_ui_reverse_proxies_list":"192.0.2.1","web_ui_domain_list":format!("{hostname};localhost;127.0.0.1;qbittorrent"),"alternative_webui_enabled":true,"alternative_webui_path":"/vuetorrent","web_ui_port":internal.parse::<u16>().map_err(|_|"invalid qBittorrent internal port")?,"web_ui_clickjacking_protection_enabled":true,"web_ui_csrf_protection_enabled":true,"web_ui_secure_cookie_enabled":true,"web_ui_host_header_validation_enabled":true,"web_ui_upnp":false,"use_https":false,"listen_port":peer.parse::<u16>().map_err(|_|"invalid qBittorrent peer port")?,"temp_path_enabled":true,"max_ratio_enabled":false,"max_ratio_act":0,"max_seeding_time_enabled":false,"max_inactive_seeding_time_enabled":false});
     for (key, want) in entries(&expected)? {
         let actual = get(preferences, key);
         require(
@@ -670,9 +670,9 @@ fn qbit_policy(
             == BTreeSet::from([
                 "127.0.0.1/32",
                 "::1/128",
-                "172.29.246.0/28",
-                "100.64.0.0/10",
-                "fd7a:115c:a1e0::/48",
+                "192.0.2.1/28",
+                "192.0.2.1/10",
+                "2001:db8::1/48",
             ]),
         "qBittorrent auth bypass subnets differ from expected",
     )?;
@@ -778,7 +778,7 @@ fn jelly_inspect(payload: &Value, user: &str, internal: &str, port: &str) -> Res
     }
     object_equal(
         &mounts(app)?,
-        json!({"/config":["/srv/arbuzas/jellyfin/config",true],"/cache":["/srv/arbuzas/jellyfin/cache",true],"/tmp":["/srv/arbuzas/jellyfin/tmp",true],"/transcodes":["/srv/arbuzas/jellyfin/transcodes",true],"/media":["/srv/arbuzas/qbittorrent/storage/payload",false]}),
+        json!({"/config":["/srv/example.invalid/jellyfin/config",true],"/cache":["/srv/example.invalid/jellyfin/cache",true],"/tmp":["/srv/example.invalid/jellyfin/tmp",true],"/transcodes":["/srv/example.invalid/jellyfin/transcodes",true],"/media":["/srv/example.invalid/qbittorrent/storage/payload",false]}),
         "unexpected Jellyfin mounts",
     )?;
     require(
@@ -793,15 +793,15 @@ fn whitespace(c: char) -> bool {
 fn public_state(service: &str) -> Result<()> {
     let roots = match service {
         "train_bot" => vec![
-            "/srv/arbuzas/train-bot/state",
-            "/srv/arbuzas/train-bot/data/schedules",
-            "/srv/arbuzas/train-bot/data/public-bundles",
+            "/srv/example.invalid/train-bot/state",
+            "/srv/example.invalid/train-bot/data/schedules",
+            "/srv/example.invalid/train-bot/data/public-bundles",
         ],
         "satiksme_bot" => vec![
-            "/srv/arbuzas/satiksme-bot/state",
-            "/srv/arbuzas/satiksme-bot/data/catalog/source",
-            "/srv/arbuzas/satiksme-bot/data/catalog/generated",
-            "/srv/arbuzas/satiksme-bot/data/public-bundles",
+            "/srv/example.invalid/satiksme-bot/state",
+            "/srv/example.invalid/satiksme-bot/data/catalog/source",
+            "/srv/example.invalid/satiksme-bot/data/catalog/generated",
+            "/srv/example.invalid/satiksme-bot/data/public-bundles",
         ],
         _ => return Err("unsupported public application".into()),
     };

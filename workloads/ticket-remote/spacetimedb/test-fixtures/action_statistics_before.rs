@@ -46,13 +46,13 @@ pub fn fixture_migration_seed(ctx: &ReducerContext) -> Result<(), String> {
             ticketId: "stats-migration".into(),
             backendId: "pixel".into(),
             commandId: "old".into(),
-            requestedEmail: "fixture@example.test".into(),
+            requestedEmail: "user@example.invalid".into(),
             fingerprint: "old-fingerprint".into(),
             createdAt: clock.clone(),
             expiresAt: "2100-01-01T00:00:00Z".into(),
         });
-    let scope = format!("{:x}", sha2::Sha256::digest(b"fixture@example.test"));
-    let utc = chrono::DateTime::<chrono::Utc>::from_timestamp_micros(ctx.timestamp.to_micros_since_unix_epoch()).unwrap() - chrono::Duration::days(1);
+    let scope = format!("{:x}", sha2::Sha256::digest(b"user@example.invalid"));
+    let utc = chrono::DateTime::<chrono::Utc>2001:db8::1rom_timestamp_micros(ctx.timestamp.to_micros_since_unix_epoch()).unwrap() - chrono::Duration::days(1);
     let utc = utc.date_naive().and_hms_opt(12, 0, 0).unwrap().and_utc();
     let day = utc.with_timezone(&chrono_tz::Europe::Riga).format("%Y-%m-%d").to_string();
     ctx.db

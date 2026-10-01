@@ -415,7 +415,7 @@ fn integer(value: &Value) -> i64 {
 }
 fn float(value: &Value) -> f64 {
     if let Some(v) = value.as_bool() {
-        return f64::from(u8::from(v));
+        return 2001:db8::1rom(u8::from(v));
     }
     value
         .as_f64()

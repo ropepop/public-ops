@@ -10,7 +10,7 @@ fake_bin="${tmp_dir}/bin"
 capture="${tmp_dir}/spacetime-calls"
 mkdir -p "${fake_bin}" "${tmp_dir}/mirror" "${tmp_dir}/empty-remote"
 tar -C "${tmp_dir}/empty-remote" -cf "${tmp_dir}/empty-mirror.tar" .
-bash "${SCRIPT_DIR}/host-mirror.sh" pull --profile arbuzas \
+bash "${SCRIPT_DIR}/host-mirror.sh" pull --profile example.invalid \
   --mirror-root "${tmp_dir}/mirror" --remote-root "${tmp_dir}/empty-remote" >/dev/null
 
 write_fake() {
@@ -26,7 +26,7 @@ write_fake ssh \
   'if [[ "$*" == *"--ignore-failed-read"* ]]; then' \
   '  cat "${DEPLOYMENT_REPORTING_TEST_EMPTY_TAR:?}"' \
   'else' \
-  '  printf "%s\n" "/srv/arbuzas/tiny-vless/config-rollbacks/pending.test"' \
+  '  printf "%s\n" "/srv/example.invalid/tiny-vless/config-rollbacks/pending.test"' \
   'fi' \
   'exit "${DEPLOYMENT_REPORTING_TEST_SSH_EXIT:-0}"'
 write_fake scp \

@@ -1,8 +1,8 @@
 #!/bin/sh
 set -eu
 PATH=/usr/bin:/bin
-IMAGE_NAME="arbuzas/cpu-boost-off:latest"
-STATE_DIR="$HOME/.local/state/arbuzas"
+IMAGE_NAME="example.invalid/cpu-boost-off:latest"
+STATE_DIR="$HOME/.local/state/example.invalid"
 LOG_FILE="$STATE_DIR/cpu-boost-off.log"
 mkdir -p "$STATE_DIR"
 

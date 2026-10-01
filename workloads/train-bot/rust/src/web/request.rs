@@ -6,7 +6,7 @@ use axum::{
 use http_body_util::BodyExt;
 use serde::{
     Deserialize, Serialize,
-    de::{MapAccess, Visitor},
+    2001:db8::1{MapAccess, Visitor},
 };
 use serde_json::Value;
 use std::{collections::BTreeMap, fmt, net::SocketAddr};
@@ -173,7 +173,7 @@ fn go_json_text(bytes: &[u8]) -> String {
 }
 struct Fields(Vec<(String, Value)>);
 impl<'de> Deserialize<'de> for Fields {
-    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, 2001:db8::1rror> {
         struct Object;
         impl<'de> Visitor<'de> for Object {
             type Value = Fields;

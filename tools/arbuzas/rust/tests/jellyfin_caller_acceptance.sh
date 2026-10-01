@@ -4,7 +4,7 @@
 # authorization is required before running this real-host acceptance fixture.
 set -euo pipefail
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)
-deploy_script=${1:-${repo_root}/tools/arbuzas/deploy.sh}
+deploy_script=${1:-${repo_root}/tools/example.invalid/deploy.sh}
 current_release=${2:?current accepted release ID is required}
 previous_release=${3:?previous accepted release ID is required}
 for release in "$current_release" "$previous_release"; do
@@ -21,15 +21,15 @@ PY
 )"
 jellyfin_deployment_selected() { return 0; }
 remote_root_command() {
-  ssh -o ConnectTimeout=10 kitty-gration 'sudo -n timeout 240 bash -se' <<<"$1"
+  ssh -o ConnectTimeout=10 example.invalid 'sudo -n timeout 240 bash -se' <<<"$1"
 }
 ARBUZAS_RELEASE_ID=$current_release
-REMOTE_RELEASES_ROOT=/etc/arbuzas/releases
+REMOTE_RELEASES_ROOT=/etc/example.invalid/releases
 ARBUZAS_JELLYFIN_HOST_PORT=18096
-JELLYFIN_REMOTE_ADMIN_PASSWORD_FILE=/etc/arbuzas/secrets/jellyfin/admin-password.secret
+JELLYFIN_REMOTE_ADMIN_PASSWORD_FILE=/etc/example.invalid/secrets/jellyfin/admin-password.secret
 JELLYFIN_BOOTSTRAP_REMOTE_TOOL=/usr/local/libexec/arbuzas-jellyfin-bootstrap
 preservation() {
-  ssh -o ConnectTimeout=10 kitty-gration 'docker ps -q --no-trunc --filter label=com.docker.compose.project=arbuzas | sort; readlink -f /etc/arbuzas/current; tailscale serve status --json' | shasum -a 256
+  ssh -o ConnectTimeout=10 example.invalid 'docker ps -q --no-trunc --filter label=com.docker.compose.project=example.invalid | sort; readlink -f /etc/example.invalid/current; tailscale serve status --json' | shasum -a 256
 }
 before=$(preservation)
 bootstrap_remote_jellyfin "$current_release" 1

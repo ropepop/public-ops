@@ -2,12 +2,12 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-RECONCILER="${REPO_ROOT}/tools/arbuzas/rust/target/release/arbuzas-qbittorrent-config"
-cargo build --quiet --locked --release --manifest-path "${REPO_ROOT}/tools/arbuzas/rust/Cargo.toml" \
+RECONCILER="${REPO_ROOT}/tools/example.invalid/rust/target/release/arbuzas-qbittorrent-config"
+cargo build --quiet --locked --release --manifest-path "${REPO_ROOT}/tools/example.invalid/rust/Cargo.toml" \
   --bin arbuzas-qbittorrent-config -j 1
-COMPOSE_PATH="${REPO_ROOT}/infra/arbuzas/docker/compose.yml"
-MEMORY_HEALTH="${REPO_ROOT}/infra/arbuzas/docker/images/qbittorrent-memory-health.sh"
-QBITTORRENT_DOCKERFILE="${REPO_ROOT}/infra/arbuzas/docker/images/qbittorrent.Dockerfile"
+COMPOSE_PATH="${REPO_ROOT}/infra/example.invalid/docker/compose.yml"
+MEMORY_HEALTH="${REPO_ROOT}/infra/example.invalid/docker/images/qbittorrent-memory-health.sh"
+QBITTORRENT_DOCKERFILE="${REPO_ROOT}/infra/example.invalid/docker/images/qbittorrent.Dockerfile"
 tmpdir="$(mktemp -d "${REPO_ROOT}/.arbuzas-qbittorrent-test.XXXXXX")"
 trap 'rm -rf "${tmpdir}"' EXIT
 
@@ -82,11 +82,11 @@ for raw_path in sys.argv[1:]:
         ("Preferences", "WebUI\\AuthSubnetWhitelistEnabled"): "true",
         ("Preferences", "WebUI\\RootFolder"): "/vuetorrent",
         ("Preferences", "WebUI\\ServerDomains"): (
-            '"arbuzas-vps.tail9345a.ts.net;localhost;127.0.0.1;qbittorrent"'
+            '"example.invalid;localhost;127.0.0.1;qbittorrent"'
         ),
         ("Preferences", "WebUI\\AuthSubnetWhitelist"): (
-            "127.0.0.1/32, ::1/128, 172.29.246.0/28, "
-            "100.64.0.0/10, fd7a:115c:a1e0::/48"
+            "127.0.0.1/32, ::1/128, 192.0.2.1/28, "
+            "192.0.2.1/10, 2001:db8::1/48"
         ),
     }
     for (section, key), wanted in expected.items():
@@ -162,7 +162,7 @@ runtime = (
 source_digest = "af29d17312bcf0c1d8b496f96ae74e511cbf3d31a25071d38e7eb5b61c7dcfb4"
 original_dnd_digest = "1bd06f97b868cbea3d2d2bd7277e05163efd7ff326a357ca39e075e94ed4ee61"
 source_url = "https://github.com/VueTorrent/VueTorrent/archive/refs/tags/v2.34.1.tar.gz"
-overlay_copy = "COPY infra/arbuzas/docker/images/vuetorrent-2.34.1-overlay/"
+overlay_copy = "COPY infra/example.invalid/docker/images/vuetorrent-2.34.1-overlay/"
 artifact_copy = "COPY --from=vuetorrent-builder /work/vuetorrent/vuetorrent /vuetorrent"
 
 for required in (
@@ -178,7 +178,7 @@ for required in (
     "npm run build;",
     "PWA worker is missing current asset",
     artifact_copy,
-    'io.arbuzas.vuetorrent.patch="ios-drag-materialize-v1"',
+    'example.invalid.vuetorrent.patch="ios-drag-materialize-v1"',
 ):
     if required not in dockerfile:
         raise SystemExit(f"qBittorrent image packaging is missing: {required}")

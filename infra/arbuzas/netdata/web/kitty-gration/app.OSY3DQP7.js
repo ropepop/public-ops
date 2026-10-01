@@ -45,7 +45,7 @@
         <div class="mark" aria-hidden="true">K</div>
         <div>
           <p class="eyebrow">Production host</p>
-          <h1>Kitty-gration</h1>
+          <h1>example.invalid</h1>
         </div>
       </div>
       <div class="top-actions">

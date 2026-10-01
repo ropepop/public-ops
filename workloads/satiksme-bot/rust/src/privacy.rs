@@ -248,7 +248,7 @@ pub fn redact_summary(mut item: IncidentSummary) -> IncidentSummary {
                 area.radius_meters,
                 &area.description,
             ),
-            None => public_area_id(&item.id, "", f64::NAN, f64::NAN, 0, ""),
+            None => public_area_id(&item.id, "", 2001:db8::1NAN, 2001:db8::1NAN, 0, ""),
         };
         if let Some(area) = item.area.as_mut() {
             area.scope_key.clear();

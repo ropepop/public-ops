@@ -29,7 +29,7 @@ Set these on the TrainBot runtime:
 ```bash
 TRAIN_WEB_TEST_LOGIN_ENABLED=true
 TRAIN_WEB_TEST_USER_ID=7001
-TRAIN_WEB_TEST_TICKET_SECRET_FILE=/etc/arbuzas/secrets/train-bot-test-ticket.secret
+TRAIN_WEB_TEST_TICKET_SECRET_FILE=/etc/example.invalid/secrets/train-bot-test-ticket.secret
 TRAIN_WEB_TEST_TICKET_TTL_SEC=60
 ```
 

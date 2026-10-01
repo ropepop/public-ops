@@ -2,7 +2,7 @@
 # Real deployment/rollback functions with helper-owned Tailscale transport.
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/../../../.." && pwd)"
-script="${1:-$repo/tools/arbuzas/deploy.sh}"
+script="${1:-$repo/tools/example.invalid/deploy.sh}"
 fixture="$(mktemp -d "${TMPDIR:-/tmp}/tailscale-deploy-e2e.XXXXXX")"
 trap 'rm -rf -- "$fixture"' EXIT
 export fixture
@@ -20,7 +20,7 @@ if sys.argv[1:]==['serve','status','--json']:
         path.write_text(json.dumps(doc))
     print(json.dumps(doc));sys.exit(0)
 port=next(arg.split('=',1)[1] for arg in sys.argv if arg.startswith('--https=')) if any(arg.startswith('--https=') for arg in sys.argv) else sys.argv[sys.argv.index('--https')+1]
-key='route.fixture.ts.net:'+port
+key='example.invalid:'+port
 with (root/'mutations').open('a') as out:out.write(' '.join(sys.argv[1:])+'\n')
 if sys.argv[-1]=='off':
     doc['TCP'].pop(port,None);doc['Web'].pop(key,None)
@@ -50,12 +50,12 @@ for name in publish_remote_qbittorrent_tailscale publish_remote_jellyfin_tailsca
   rollback_release_before_qbittorrent remove_remote_jellyfin_tailscale_route; do
   load_function "$name"
 done
-TAILSCALE_ROUTE_REMOTE_TOOL="$repo/tools/arbuzas/rust/target/release/arbuzas-tailscale-route"
+TAILSCALE_ROUTE_REMOTE_TOOL="$repo/tools/example.invalid/rust/target/release/arbuzas-tailscale-route"
 ARBUZAS_QBITTORRENT_TAILSCALE_HTTPS_PORT=24680
-ARBUZAS_QBITTORRENT_TAILSCALE_HOSTNAME=route.fixture.ts.net
+ARBUZAS_QBITTORRENT_TAILSCALE_HOSTNAME=example.invalid
 ARBUZAS_QBITTORRENT_WEBUI_PORT=8080
 ARBUZAS_JELLYFIN_TAILSCALE_HTTPS_PORT=29096
-ARBUZAS_JELLYFIN_TAILSCALE_HOSTNAME=route.fixture.ts.net
+ARBUZAS_JELLYFIN_TAILSCALE_HOSTNAME=example.invalid
 ARBUZAS_JELLYFIN_HOST_PORT=8096
 REMOTE_RELEASES_ROOT="$fixture/releases" REMOTE_CURRENT_LINK="$fixture/current"
 remote_inline_shell() { bash -euo pipefail -c "$1"; }
@@ -71,17 +71,17 @@ import json,os,sys
 from pathlib import Path
 root=Path(os.environ['fixture']);mode,service=sys.argv[1:]
 port,target=('24680','http://127.0.0.1:8080') if service=='qbittorrent' else ('29096','http://127.0.0.1:8096')
-doc={'TCP':{'10000':{'HTTPS':True}},'Web':{'route.fixture.ts.net:10000':{'Handlers':{'/':{'Proxy':'http://127.0.0.1:10000'}}}},'AllowFunnel':{'route.fixture.ts.net:10000':False}}
+doc={'TCP':{'10000':{'HTTPS':True}},'Web':{'example.invalid:10000':{'Handlers':{'/':{'Proxy':'http://127.0.0.1:10000'}}}},'AllowFunnel':{'example.invalid:10000':False}}
 if mode!='absent':
     doc['TCP'][port]={'HTTPS':True}
-    doc['Web']['route.fixture.ts.net:'+port]={'Handlers':{'/':{'Proxy':target if mode=='exact' else 'http://foreign/'}}}
+    doc['Web']['example.invalid:'+port]={'Handlers':{'/':{'Proxy':target if mode=='exact' else 'http://foreign/'}}}
 (root/'state.json').write_text(json.dumps(doc));(root/'original.json').write_text(json.dumps(doc));(root/'count').write_text('0');(root/'mutations').write_text('')
 PY
   QBITTORRENT_SERVE_ADDED=0 JELLYFIN_SERVE_ADDED=0
   unset FAIL_SERVE_RECEIPT SERVE_CHANGE_OTHER STATUS_CHANGE_AT
 }
 verify_state() {
-  "$TAILSCALE_ROUTE_REMOTE_TOOL" "$1" "$2" route.fixture.ts.net "$3" "$fixture/state.json"
+  "$TAILSCALE_ROUTE_REMOTE_TOOL" "$1" "$2" example.invalid "$3" "$fixture/state.json"
 }
 for service in qbittorrent jellyfin; do
   port=24680 target=http://127.0.0.1:8080 owned=QBITTORRENT_SERVE_ADDED

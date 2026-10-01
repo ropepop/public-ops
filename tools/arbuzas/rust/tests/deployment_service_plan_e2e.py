@@ -91,12 +91,12 @@ def outcome(result):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--native', type=Path, default=ROOT / 'tools/arbuzas/rust/target/release/arbuzas-deployment-validate')
-    parser.add_argument('--candidate-deploy', type=Path, default=ROOT / 'tools/arbuzas/deploy.sh')
+    parser.add_argument('--native', type=Path, default=ROOT / 'tools/example.invalid/rust/target/release/arbuzas-deployment-validate')
+    parser.add_argument('--candidate-deploy', type=Path, default=ROOT / 'tools/example.invalid/deploy.sh')
     args = parser.parse_args()
     native = args.native.resolve()
     assert native.is_file(), 'build existing validator with service-plan dispatch first'
-    frozen = subprocess.check_output(['git', '-C', str(ROOT), 'show', FROZEN + ':tools/arbuzas/deploy.sh'])
+    frozen = subprocess.check_output(['git', '-C', str(ROOT), 'show', FROZEN + ':tools/example.invalid/deploy.sh'])
     assert hashlib.sha256(frozen).hexdigest() == SHA256
     old = frozen.decode()
     candidate = args.candidate_deploy.read_text()

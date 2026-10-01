@@ -22,13 +22,13 @@ type Result<T> = std::result::Result<T, &'static str>;
 const IMAGE: &str = "ghcr.io/mhsanaei/3x-ui@sha256:e0f90c10902e0e74f947d5a9efe017b273804477430233bbfc4918542ffe366c";
 const CONTAINER: &str = "tiny-vless-3xui";
 const DB: &str = "/opt/tiny-vless/db/x-ui.db";
-const BACKUPS: &str = "/srv/arbuzas/tiny-vless/backups";
-const PENDING: &str = "/srv/arbuzas/tiny-vless/pending-rollback.json";
-const ENV: &str = "/etc/arbuzas/env/tiny-vless.env";
-const SECRETS: &str = "/etc/arbuzas/secrets/tiny-vless";
-const CERT: &str = "/etc/arbuzas/secrets/tiny-vless/cert";
-const CAPABILITY: &str = "/etc/arbuzas/secrets/tiny-vless/capability.secret";
-const LEGACY_ID: &str = "/etc/arbuzas/secrets/tiny-vless/legacy-subscription-id.secret";
+const BACKUPS: &str = "/srv/example.invalid/tiny-vless/backups";
+const PENDING: &str = "/srv/example.invalid/tiny-vless/pending-rollback.json";
+const ENV: &str = "/etc/example.invalid/env/tiny-vless.env";
+const SECRETS: &str = "/etc/example.invalid/secrets/tiny-vless";
+const CERT: &str = "/etc/example.invalid/secrets/tiny-vless/cert";
+const CAPABILITY: &str = "/etc/example.invalid/secrets/tiny-vless/capability.secret";
+const LEGACY_ID: &str = "/etc/example.invalid/secrets/tiny-vless/legacy-subscription-id.secret";
 const COMPOSE: &str = "/opt/tiny-vless/docker-compose.yml";
 const NGINX_LIMITS: &str =
     "/etc/systemd/system/nginx.service.d/tiny-vless-clearnet-sub-limits.conf";
@@ -93,19 +93,19 @@ const ENDPOINTS: [(&str, i64); 5] = [
 ];
 const RESERVED: [&str; 14] = [
     "0.0.0.0/8",
-    "10.0.0.0/8",
-    "100.64.0.0/10",
+    "192.0.2.1/8",
+    "192.0.2.1/10",
     "127.0.0.0/8",
-    "169.254.0.0/16",
-    "172.16.0.0/12",
-    "192.0.0.0/24",
+    "192.0.2.1/16",
+    "192.0.2.1/12",
+    "192.0.2.1/24",
     "192.0.2.0/24",
-    "192.168.0.0/16",
-    "198.18.0.0/15",
+    "192.0.2.1/16",
+    "192.0.2.1/15",
     "198.51.100.0/24",
     "203.0.113.0/24",
-    "224.0.0.0/4",
-    "240.0.0.0/4",
+    "192.0.2.1/4",
+    "192.0.2.1/4",
 ];
 fn io<T>(value: std::io::Result<T>) -> Result<T> {
     value.map_err(|_| "unexpected_failure")
@@ -495,15 +495,15 @@ fn validate_source(source: &Path) -> Result<()> {
         format!("image: {IMAGE}"),
         "container_name: tiny-vless-3xui".into(),
         "- /opt/tiny-vless/db:/etc/x-ui".into(),
-        "- /etc/arbuzas/secrets/tiny-vless/cert:/root/cert".into(),
-        "ipv4_address: 172.30.77.2".into(),
+        "- /etc/example.invalid/secrets/tiny-vless/cert:/root/cert".into(),
+        "ipv4_address: 192.0.2.1".into(),
         "cpuset: \"0-1\"".into(),
         "cpus: \"1.50\"".into(),
         "mem_limit: 1g".into(),
         "memswap_limit: 1g".into(),
         "pids_limit: 256".into(),
         "0.0.0.0:8447:8447/udp".into(),
-        "${PUBLIC_VLESS_ADDRESS:-38.45.80.240}:18448:18448/tcp".into(),
+        "${PUBLIC_VLESS_ADDRESS:-192.0.2.1}:18448:18448/tcp".into(),
     ] {
         require(
             compose.contains(&needle),
@@ -1326,7 +1326,7 @@ fn validate_container() -> Result<()> {
     let address = env
         .get("PUBLIC_VLESS_ADDRESS")
         .map(String::as_str)
-        .unwrap_or("38.45.80.240");
+        .unwrap_or("192.0.2.1");
     require(
         matches(r"\A(?:[0-9]{1,3}\.){3}[0-9]{1,3}\z", address),
         "canonical_public_address_invalid",
@@ -1382,7 +1382,7 @@ fn validate_container() -> Result<()> {
             .values()
             .next()
             .unwrap()["IPAddress"]
-            == "172.30.77.2",
+            == "192.0.2.1",
         "container_fixed_ip_mismatch",
     )?;
     for (destination, source, label) in [
@@ -1483,7 +1483,7 @@ fn listeners(port: u16) -> Result<()> {
     let address = env
         .get("PUBLIC_VLESS_ADDRESS")
         .map(String::as_str)
-        .unwrap_or("38.45.80.240");
+        .unwrap_or("192.0.2.1");
     let tcp = output(&["ss", "-H", "-lnt"])?;
     for value in [
         "127.0.0.1:12053".into(),
@@ -1709,7 +1709,7 @@ fn validate_nginx(requested: u16) -> Result<u16> {
     let address = env
         .get("PUBLIC_VLESS_ADDRESS")
         .map(String::as_str)
-        .unwrap_or("38.45.80.240");
+        .unwrap_or("192.0.2.1");
     require(regular(Path::new(NGINX_SITE)), "nginx_site_missing")?;
     let rendered = text(NGINX_SITE)?;
     let regex = Regex::new(&format!(
@@ -1809,7 +1809,7 @@ fn validate_firewall() -> Result<()> {
             "-C",
             "TINYVLESS-FILTER",
             "-s",
-            "172.30.77.2/32",
+            "192.0.2.1/32",
             "-p",
             "tcp",
             "-m",
@@ -1831,7 +1831,7 @@ fn validate_firewall() -> Result<()> {
                 "-C",
                 "TINYVLESS-FILTER",
                 "-s",
-                "172.30.77.2/32",
+                "192.0.2.1/32",
                 "-d",
                 destination,
                 "-j",
@@ -2241,7 +2241,7 @@ fn args() -> Args {
         .and_then(|p| {
             p.ancestors()
                 .nth(3)
-                .map(|p| p.join("infra/arbuzas/tiny-vless"))
+                .map(|p| p.join("infra/example.invalid/tiny-vless"))
         })
         .unwrap_or_else(|| PathBuf::from("."));
     let mut args = Args {

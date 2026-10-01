@@ -24,12 +24,12 @@ def function(source, name):
 
 
 def main():
-    candidate = Path(sys.argv[1]) if len(sys.argv) > 1 else REPO / "tools/arbuzas/deploy.sh"
+    candidate = Path(sys.argv[1]) if len(sys.argv) > 1 else REPO / "tools/example.invalid/deploy.sh"
     native = Path(sys.argv[2]) if len(sys.argv) > 2 else PACKAGE / "target/release/operational-deployment-report"
     source = candidate.read_text()
     baseline_file = os.environ.get("OPERATIONAL_CLOCK_BASELINE_FILE")
     baseline = Path(baseline_file).read_bytes() if baseline_file else subprocess.check_output(
-        ["git", "show", BASELINE + ":tools/arbuzas/deploy.sh"], cwd=REPO)
+        ["git", "show", BASELINE + ":tools/example.invalid/deploy.sh"], cwd=REPO)
     assert hashlib.sha256(baseline).hexdigest() == "44d7271093e1065df1c9891f44785bd1715a0d6eb34bd467ae3c184ea8e6a06f"
     old = baseline.decode()
     for _ in range(40):

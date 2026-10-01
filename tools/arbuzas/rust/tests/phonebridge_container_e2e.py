@@ -7,7 +7,7 @@ with an executable adapter, so it cannot connect to a phone or touch its keys.
 import http.server,json,os,pathlib,socket,subprocess,tempfile,threading,time,urllib.request,uuid
 
 NATIVE=pathlib.Path(os.environ['PHONE_NATIVE']).resolve()
-IMAGE=os.environ.get('PHONE_IMAGE','arbuzas/ticket-phone-bridge:rust-ticket-runtime-20260929-r2')
+IMAGE=os.environ.get('PHONE_IMAGE','example.invalid/ticket-phone-bridge:rust-ticket-runtime-20260929-r2')
 PROOF=[]
 
 def run(*args,**kwargs):

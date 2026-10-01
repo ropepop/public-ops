@@ -2,71 +2,71 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SCRIPT_PATH="${REPO_ROOT}/tools/arbuzas/deploy.sh"
-COMPOSE_PATH="${REPO_ROOT}/infra/arbuzas/docker/compose.yml"
-TRAIN_DOCKERFILE_PATH="${REPO_ROOT}/infra/arbuzas/docker/images/train-bot.Dockerfile"
-SATIKSME_DOCKERFILE_PATH="${REPO_ROOT}/infra/arbuzas/docker/images/satiksme-bot.Dockerfile"
-TICKET_PHONE_BRIDGE_DOCKERFILE_PATH="${REPO_ROOT}/infra/arbuzas/docker/images/ticket-phone-bridge.Dockerfile"
-TICKET_PHONE_BRIDGE_NATIVE_SOURCE_PATH="${REPO_ROOT}/tools/arbuzas/rust/src/ticket_phone_bridge.rs"
-ARBUZAS_EXAMPLE_ENV_PATH="${REPO_ROOT}/infra/arbuzas/docker/env/arbuzas.example.env"
-QBITTORRENT_DOCKERFILE_PATH="${REPO_ROOT}/infra/arbuzas/docker/images/qbittorrent.Dockerfile"
-QBITTORRENT_ENTRYPOINT_PATH="${REPO_ROOT}/infra/arbuzas/docker/images/qbittorrent-entrypoint.sh"
-QBITTORRENT_MEMORY_HEALTH_PATH="${REPO_ROOT}/infra/arbuzas/docker/images/qbittorrent-memory-health.sh"
-QBITTORRENT_STORAGE_INSTALLER_PATH="${REPO_ROOT}/infra/arbuzas/qbittorrent/install-storage.sh"
-QBITTORRENT_CONFIG_RECONCILER_PATH="${REPO_ROOT}/tools/arbuzas/rust/src/qbittorrent_config.rs"
-QBITTORRENT_MOUNT_UNIT_PATH="${REPO_ROOT}/infra/arbuzas/qbittorrent/etc/systemd/system/srv-arbuzas-qbittorrent-storage.mount"
-QBITTORRENT_LOOP_MODULE_PATH="${REPO_ROOT}/infra/arbuzas/host-security/modules-load/arbuzas-qbittorrent-loop.conf"
-QBITTORRENT_LOOP_ORDERING_PATH="${REPO_ROOT}/infra/arbuzas/host-security/systemd/srv-arbuzas-qbittorrent-storage.mount.d/10-loop-module-ordering.conf"
+SCRIPT_PATH="${REPO_ROOT}/tools/example.invalid/deploy.sh"
+COMPOSE_PATH="${REPO_ROOT}/infra/example.invalid/docker/compose.yml"
+TRAIN_DOCKERFILE_PATH="${REPO_ROOT}/infra/example.invalid/docker/images/train-bot.Dockerfile"
+SATIKSME_DOCKERFILE_PATH="${REPO_ROOT}/infra/example.invalid/docker/images/satiksme-bot.Dockerfile"
+TICKET_PHONE_BRIDGE_DOCKERFILE_PATH="${REPO_ROOT}/infra/example.invalid/docker/images/ticket-phone-bridge.Dockerfile"
+TICKET_PHONE_BRIDGE_NATIVE_SOURCE_PATH="${REPO_ROOT}/tools/example.invalid/rust/src/ticket_phone_bridge.rs"
+ARBUZAS_EXAMPLE_ENV_PATH="${REPO_ROOT}/infra/example.invalid/docker/env/example.invalid.example.env"
+QBITTORRENT_DOCKERFILE_PATH="${REPO_ROOT}/infra/example.invalid/docker/images/qbittorrent.Dockerfile"
+QBITTORRENT_ENTRYPOINT_PATH="${REPO_ROOT}/infra/example.invalid/docker/images/qbittorrent-entrypoint.sh"
+QBITTORRENT_MEMORY_HEALTH_PATH="${REPO_ROOT}/infra/example.invalid/docker/images/qbittorrent-memory-health.sh"
+QBITTORRENT_STORAGE_INSTALLER_PATH="${REPO_ROOT}/infra/example.invalid/qbittorrent/install-storage.sh"
+QBITTORRENT_CONFIG_RECONCILER_PATH="${REPO_ROOT}/tools/example.invalid/rust/src/qbittorrent_config.rs"
+QBITTORRENT_MOUNT_UNIT_PATH="${REPO_ROOT}/infra/example.invalid/qbittorrent/etc/systemd/system/srv-arbuzas-qbittorrent-storage.mount"
+QBITTORRENT_LOOP_MODULE_PATH="${REPO_ROOT}/infra/example.invalid/host-security/modules-load/arbuzas-qbittorrent-loop.conf"
+QBITTORRENT_LOOP_ORDERING_PATH="${REPO_ROOT}/infra/example.invalid/host-security/systemd/srv-arbuzas-qbittorrent-storage.mount.d/10-loop-module-ordering.conf"
 QBITTORRENT_RUNBOOK_PATH="${REPO_ROOT}/docs/runbooks/QBITTORRENT_TAILSCALE.md"
-JELLYFIN_BOOTSTRAP_PATH="${REPO_ROOT}/tools/arbuzas/rust/src/jellyfin_bootstrap.rs"
-TINY_VLESS_ROOT="${REPO_ROOT}/infra/arbuzas/tiny-vless"
+JELLYFIN_BOOTSTRAP_PATH="${REPO_ROOT}/tools/example.invalid/rust/src/jellyfin_bootstrap.rs"
+TINY_VLESS_ROOT="${REPO_ROOT}/infra/example.invalid/tiny-vless"
 TINY_VLESS_COMPOSE_PATH="${TINY_VLESS_ROOT}/docker-compose.yml"
 TINY_VLESS_MANAGER_PATH="${TINY_VLESS_ROOT}/rust/src/manager.rs"
-TINY_VLESS_CLEARNET_INSTALLER_PATH="${REPO_ROOT}/tools/arbuzas/configure_tiny_vless_clearnet_sub.py"
-TINY_VLESS_MOBILITY_CONFIGURATOR_PATH="${REPO_ROOT}/tools/arbuzas/configure_tiny_vless_mobility.py"
-TINY_VLESS_KARING_CONFIGURATOR_PATH="${REPO_ROOT}/tools/arbuzas/configure_tiny_vless_karing_compat.py"
-TINY_VLESS_MOBILITY_TEST_PATH="${REPO_ROOT}/tools/arbuzas/test_tiny_vless_mobility.py"
-TINY_VLESS_SUSTAINED_TEST_PATH="${REPO_ROOT}/tools/arbuzas/test_tiny_vless_sustained.py"
+TINY_VLESS_CLEARNET_INSTALLER_PATH="${REPO_ROOT}/tools/example.invalid/configure_tiny_vless_clearnet_sub.py"
+TINY_VLESS_MOBILITY_CONFIGURATOR_PATH="${REPO_ROOT}/tools/example.invalid/configure_tiny_vless_mobility.py"
+TINY_VLESS_KARING_CONFIGURATOR_PATH="${REPO_ROOT}/tools/example.invalid/configure_tiny_vless_karing_compat.py"
+TINY_VLESS_MOBILITY_TEST_PATH="${REPO_ROOT}/tools/example.invalid/test_tiny_vless_mobility.py"
+TINY_VLESS_SUSTAINED_TEST_PATH="${REPO_ROOT}/tools/example.invalid/test_tiny_vless_sustained.py"
 TINY_VLESS_RATE_LIMIT_TEST_PATH="${TINY_VLESS_ROOT}/test_rate_limit.py"
-HOST_MIRROR_PATH="${REPO_ROOT}/tools/arbuzas/host-mirror.sh"
-HOST_MIRROR_MANIFEST_PATH="${REPO_ROOT}/infra/arbuzas/host-mirror/.host-mirror-manifest.json"
+HOST_MIRROR_PATH="${REPO_ROOT}/tools/example.invalid/host-mirror.sh"
+HOST_MIRROR_MANIFEST_PATH="${REPO_ROOT}/infra/example.invalid/host-mirror/.host-mirror-manifest.json"
 ACTIVE_PHONE_BROKER_WORKLOAD_PATH="${REPO_ROOT}/workloads/phone-broker"
 ACTIVE_CHATGPT_WORKLOAD_PATH="${REPO_ROOT}/workloads/chatgpt-broker"
-CHATGPT_BROKER_DOCKERFILE_PATH="${REPO_ROOT}/infra/arbuzas/docker/images/chatgpt-broker.Dockerfile"
-CHATGPT_BOT_DOCKERFILE_PATH="${REPO_ROOT}/infra/arbuzas/docker/images/chatgpt-bot.Dockerfile"
-CHATGPT_HOST_ENV_PATH="${REPO_ROOT}/infra/arbuzas/host-mirror/etc/arbuzas/env/chatgpt-broker.env"
+CHATGPT_BROKER_DOCKERFILE_PATH="${REPO_ROOT}/infra/example.invalid/docker/images/chatgpt-broker.Dockerfile"
+CHATGPT_BOT_DOCKERFILE_PATH="${REPO_ROOT}/infra/example.invalid/docker/images/chatgpt-bot.Dockerfile"
+CHATGPT_HOST_ENV_PATH="${REPO_ROOT}/infra/example.invalid/host-mirror/etc/example.invalid/env/chatgpt-broker.env"
 ACTIVE_SUBSCRIPTION_WORKLOAD_PATH="${REPO_ROOT}/workloads/subscription-bot"
-SUBSCRIPTION_DOCKERFILE_PATH="${REPO_ROOT}/infra/arbuzas/docker/images/subscription-bot.Dockerfile"
+SUBSCRIPTION_DOCKERFILE_PATH="${REPO_ROOT}/infra/example.invalid/docker/images/subscription-bot.Dockerfile"
 SUBSCRIPTION_MODULE_RUNBOOK_PATH="${REPO_ROOT}/docs/runbooks/MODULE_SUBSCRIPTION_BOT.md"
-SUBSCRIPTION_HOST_ENV_PATH="${REPO_ROOT}/infra/arbuzas/host-mirror/etc/arbuzas/env/subscription-bot.env"
-SUBSCRIPTION_TUNNEL_CREDENTIAL_PATH="${REPO_ROOT}/infra/arbuzas/host-mirror/etc/arbuzas/cloudflared/subscription-bot.json"
-SUBSCRIPTION_TUNNEL_CONFIG_PATH="${REPO_ROOT}/infra/arbuzas/host-mirror/etc/arbuzas/cloudflared/subscription-bot.yml"
-CURRENT_RELEASE_ENV_PATH="${REPO_ROOT}/infra/arbuzas/host-mirror/etc/arbuzas/current/release.env"
-MESHCENTRAL_CONFIG_PATH="${REPO_ROOT}/infra/arbuzas/host-mirror/etc/arbuzas/env/meshcentral-config.json"
+SUBSCRIPTION_HOST_ENV_PATH="${REPO_ROOT}/infra/example.invalid/host-mirror/etc/example.invalid/env/subscription-bot.env"
+SUBSCRIPTION_TUNNEL_CREDENTIAL_PATH="${REPO_ROOT}/infra/example.invalid/host-mirror/etc/example.invalid/cloudflared/subscription-bot.json"
+SUBSCRIPTION_TUNNEL_CONFIG_PATH="${REPO_ROOT}/infra/example.invalid/host-mirror/etc/example.invalid/cloudflared/subscription-bot.yml"
+CURRENT_RELEASE_ENV_PATH="${REPO_ROOT}/infra/example.invalid/host-mirror/etc/example.invalid/current/release.env"
+MESHCENTRAL_CONFIG_PATH="${REPO_ROOT}/infra/example.invalid/host-mirror/etc/example.invalid/env/meshcentral-config.json"
 TRAIN_LDFLAGS_PATH="${REPO_ROOT}/workloads/train-bot/scripts/ldflags.sh"
 SATIKSME_LDFLAGS_PATH="${REPO_ROOT}/workloads/satiksme-bot/scripts/ldflags.sh"
-MEMORY_REPORT_PATH="${REPO_ROOT}/tools/arbuzas/rust/src/memory_report.rs"
-LOCAL_RELEASE_GC_PATH="${REPO_ROOT}/tools/arbuzas/local_release_gc.sh"
-MEMORY_REPORT_DEFAULT_PATH="${REPO_ROOT}/infra/arbuzas/memory-report/etc/default/arbuzas-memory-report"
-MEMORY_REPORT_SERVICE_PATH="${REPO_ROOT}/infra/arbuzas/memory-report/etc/systemd/system/arbuzas-memory-report.service"
-MEMORY_REPORT_TIMER_PATH="${REPO_ROOT}/infra/arbuzas/memory-report/etc/systemd/system/arbuzas-memory-report.timer"
-NETDATA_CONFIG_PATH="${REPO_ROOT}/infra/arbuzas/netdata/netdata.conf"
-NETDATA_DOCKER_CONFIG_PATH="${REPO_ROOT}/infra/arbuzas/netdata/go.d/docker.conf"
-NETDATA_DOCKER_SD_CONFIG_PATH="${REPO_ROOT}/infra/arbuzas/netdata/go.d/sd/docker.conf"
-NETDATA_SYSTEMD_CONFIG_PATH="${REPO_ROOT}/infra/arbuzas/netdata/go.d/systemdunits.conf"
-NETDATA_DASHBOARD_PATH="${REPO_ROOT}/infra/arbuzas/netdata/dashboards/kitty-gration-operations.json"
-NETDATA_DASHBOARD_WEB_CLIENT_ROOT="${REPO_ROOT}/infra/arbuzas/netdata/web-client"
-NETDATA_DASHBOARD_WEB_ROOT="${REPO_ROOT}/infra/arbuzas/netdata/web/kitty-gration"
-NETDATA_NATIVE_DASHBOARD_ROOT="${REPO_ROOT}/infra/arbuzas/netdata/native-dashboard"
+MEMORY_REPORT_PATH="${REPO_ROOT}/tools/example.invalid/rust/src/memory_report.rs"
+LOCAL_RELEASE_GC_PATH="${REPO_ROOT}/tools/example.invalid/local_release_gc.sh"
+MEMORY_REPORT_DEFAULT_PATH="${REPO_ROOT}/infra/example.invalid/memory-report/etc/default/arbuzas-memory-report"
+MEMORY_REPORT_SERVICE_PATH="${REPO_ROOT}/infra/example.invalid/memory-report/etc/systemd/system/arbuzas-memory-report.service"
+MEMORY_REPORT_TIMER_PATH="${REPO_ROOT}/infra/example.invalid/memory-report/etc/systemd/system/arbuzas-memory-report.timer"
+NETDATA_CONFIG_PATH="${REPO_ROOT}/infra/example.invalid/netdata/netdata.conf"
+NETDATA_DOCKER_CONFIG_PATH="${REPO_ROOT}/infra/example.invalid/netdata/go.d/docker.conf"
+NETDATA_DOCKER_SD_CONFIG_PATH="${REPO_ROOT}/infra/example.invalid/netdata/go.d/sd/docker.conf"
+NETDATA_SYSTEMD_CONFIG_PATH="${REPO_ROOT}/infra/example.invalid/netdata/go.d/systemdunits.conf"
+NETDATA_DASHBOARD_PATH="${REPO_ROOT}/infra/example.invalid/netdata/dashboards/kitty-gration-operations.json"
+NETDATA_DASHBOARD_WEB_CLIENT_ROOT="${REPO_ROOT}/infra/example.invalid/netdata/web-client"
+NETDATA_DASHBOARD_WEB_ROOT="${REPO_ROOT}/infra/example.invalid/netdata/web/example.invalid"
+NETDATA_NATIVE_DASHBOARD_ROOT="${REPO_ROOT}/infra/example.invalid/netdata/native-dashboard"
 NETDATA_NATIVE_DASHBOARD_SERVICE_PATH="${NETDATA_NATIVE_DASHBOARD_ROOT}/arbuzas-netdata-native-dashboard.service"
 NETDATA_NATIVE_DASHBOARD_DROPIN_PATH="${NETDATA_NATIVE_DASHBOARD_ROOT}/netdata-native-dashboard.conf"
-THINKPAD_FAN_DEFAULT_PATH="${REPO_ROOT}/infra/arbuzas/thinkpad-fan/etc/default/arbuzas-thinkpad-fan"
-THINKPAD_FAN_MODPROBE_PATH="${REPO_ROOT}/infra/arbuzas/thinkpad-fan/etc/modprobe.d/arbuzas-thinkpad-fan.conf"
-THINKPAD_FAN_SERVICE_PATH="${REPO_ROOT}/infra/arbuzas/thinkpad-fan/etc/systemd/system/arbuzas-thinkpad-fan.service"
-THINKPAD_FAN_SCRIPT_PATH="${REPO_ROOT}/infra/arbuzas/thinkpad-fan/usr/local/libexec/arbuzas-thinkpad-fan.py"
+THINKPAD_FAN_DEFAULT_PATH="${REPO_ROOT}/infra/example.invalid/thinkpad-fan/etc/default/arbuzas-thinkpad-fan"
+THINKPAD_FAN_MODPROBE_PATH="${REPO_ROOT}/infra/example.invalid/thinkpad-fan/etc/modprobe.d/arbuzas-thinkpad-fan.conf"
+THINKPAD_FAN_SERVICE_PATH="${REPO_ROOT}/infra/example.invalid/thinkpad-fan/etc/systemd/system/arbuzas-thinkpad-fan.service"
+THINKPAD_FAN_SCRIPT_PATH="${REPO_ROOT}/infra/example.invalid/thinkpad-fan/usr/local/libexec/arbuzas-thinkpad-fan.py"
 
 if [[ ! -f "${SCRIPT_PATH}" ]]; then
-  echo "FAIL: missing Arbuzas deploy script at ${SCRIPT_PATH}" >&2
+  echo "FAIL: missing example.invalid deploy script at ${SCRIPT_PATH}" >&2
   exit 1
 fi
 
@@ -138,8 +138,8 @@ for required in (
     digest,
     "container_name: tiny-vless-3xui",
     "/opt/tiny-vless/db:/etc/x-ui",
-    "/etc/arbuzas/secrets/tiny-vless/cert:/root/cert",
-    "ipv4_address: 172.30.77.2",
+    "/etc/example.invalid/secrets/tiny-vless/cert:/root/cert",
+    "ipv4_address: 192.0.2.1",
     'cpus: "1.50"',
     "mem_limit: 1g",
     "memswap_limit: 1g",
@@ -153,7 +153,7 @@ if "tiny-vless-3xui" in main_compose or "  tiny_vless:" in main_compose:
     raise SystemExit("tiny-VLESS was incorrectly merged into the main Compose project")
 if '"0.0.0.0:8447:8447/udp"' not in tiny_compose:
     raise SystemExit("tiny-VLESS Compose does not publish dedicated Hysteria UDP/8447")
-if '"${PUBLIC_VLESS_ADDRESS:-38.45.80.240}:18448:18448/tcp"' not in tiny_compose:
+if '"${PUBLIC_VLESS_ADDRESS:-192.0.2.1}:18448:18448/tcp"' not in tiny_compose:
     raise SystemExit("tiny-VLESS Compose does not publish dedicated H2 recovery TCP/18448")
 if ":443:443/tcp" in tiny_compose or ":443:443/udp" in tiny_compose:
     raise SystemExit("tiny-VLESS Compose still publishes a standard VPN port")
@@ -217,8 +217,8 @@ for required in (
     "rollback_remote_tiny_vless()",
     "abort_remote_tiny_vless()",
     "validate_remote_tiny_vless_workload_health()",
-    'copy_tree_into_release "infra/arbuzas/tiny-vless"',
-    'copy_tree_into_fast_release_overlay "infra/arbuzas/tiny-vless"',
+    'copy_tree_into_release "infra/example.invalid/tiny-vless"',
+    'copy_tree_into_fast_release_overlay "infra/example.invalid/tiny-vless"',
     "run_timed_phase adopt_tiny_vless adopt_remote_tiny_vless",
     "run_timed_phase restart_tiny_vless deploy_remote_tiny_vless",
     "run_timed_phase commit_tiny_vless commit_remote_tiny_vless",
@@ -255,10 +255,10 @@ python3 "${TINY_VLESS_ROOT}/test_host_policy.py"
 # The primary fixture executes frozen selectors and actual candidate callers.
 # It covers Tiny-only empty arrays on macOS Bash3, fast Ticket, ordered scopes,
 # build/pull/tunnels, invalid plans before effects and the Tuvuma budget gate.
-cargo build --locked --release --manifest-path "${REPO_ROOT}/tools/arbuzas/rust/Cargo.toml" \
+cargo build --locked --release --manifest-path "${REPO_ROOT}/tools/example.invalid/rust/Cargo.toml" \
   --bin arbuzas-deployment-validate -j 1
-python3 -B "${REPO_ROOT}/tools/arbuzas/rust/tests/deployment_service_plan_e2e.py" \
-  --native "${REPO_ROOT}/tools/arbuzas/rust/target/release/arbuzas-deployment-validate" \
+python3 -B "${REPO_ROOT}/tools/example.invalid/rust/tests/deployment_service_plan_e2e.py" \
+  --native "${REPO_ROOT}/tools/example.invalid/rust/target/release/arbuzas-deployment-validate" \
   --candidate-deploy "${SCRIPT_PATH}"
 
 # A housekeeper update must not rebuild, stop, configure, or republish qBittorrent.
@@ -320,9 +320,9 @@ for profile in fast standard full; do
     : > "${SCOPE_COMMANDS}"
     build_remote_release_images
     activate_remote_release_services
-    expected_prefix="compose --project-name arbuzas --env-file ${REMOTE_RELEASES_ROOT}/${ARBUZAS_RELEASE_ID}/release.env -f ${REMOTE_RELEASES_ROOT}/${ARBUZAS_RELEASE_ID}/infra/arbuzas/docker/compose.yml"
+    expected_prefix="compose --project-name example.invalid --env-file ${REMOTE_RELEASES_ROOT}/${ARBUZAS_RELEASE_ID}/release.env -f ${REMOTE_RELEASES_ROOT}/${ARBUZAS_RELEASE_ID}/infra/example.invalid/docker/compose.yml"
     expected_commands="${expected_prefix} build ${expected}
-compose --project-name arbuzas --env-file ${REMOTE_CURRENT_LINK}/release.env -f ${REMOTE_CURRENT_LINK}/infra/arbuzas/docker/compose.yml up -d --pull never --force-recreate --no-deps ${expected}"
+compose --project-name example.invalid --env-file ${REMOTE_CURRENT_LINK}/release.env -f ${REMOTE_CURRENT_LINK}/infra/example.invalid/docker/compose.yml up -d --pull never --force-recreate --no-deps ${expected}"
     [[ "$(cat "${SCOPE_COMMANDS}")" == "${expected_commands}" ]] || {
       echo "FAIL: ${selection}/${profile} built or recreated unexpected services" >&2
       cat "${SCOPE_COMMANDS}" >&2
@@ -339,12 +339,12 @@ BASH_HOUSEKEEPER_SCOPE
 # The native framing owner retains the conflicting-policy negative controls.
 # The existing actual CLI fixture executes generated wrappers, checks service
 # selection/argv/shell syntax/retry delivery, and denies absent native helpers.
-cargo test --locked --manifest-path "${REPO_ROOT}/tools/arbuzas/rust/Cargo.toml" \
+cargo test --locked --manifest-path "${REPO_ROOT}/tools/example.invalid/rust/Cargo.toml" \
   --bin arbuzas-public-validate framing_rejects_conflicting_telegram_policies
-cargo build --locked --release --manifest-path "${REPO_ROOT}/tools/arbuzas/rust/Cargo.toml" \
+cargo build --locked --release --manifest-path "${REPO_ROOT}/tools/example.invalid/rust/Cargo.toml" \
   --bin arbuzas-public-validate
-python3 -B "${REPO_ROOT}/tools/arbuzas/rust/tests/public_validate_e2e.py" \
-  "${REPO_ROOT}/tools/arbuzas/rust/target/release/arbuzas-public-validate" --deploy "${SCRIPT_PATH}"
+python3 -B "${REPO_ROOT}/tools/example.invalid/rust/tests/public_validate_e2e.py" \
+  "${REPO_ROOT}/tools/example.invalid/rust/target/release/arbuzas-public-validate" --deploy "${SCRIPT_PATH}"
 
 for ssh_known_hosts_contract in \
   'ARBUZAS_SSH_KNOWN_HOSTS_FILE="${ARBUZAS_SSH_KNOWN_HOSTS_FILE:-}"' \
@@ -368,7 +368,7 @@ for mirror_profile_contract in \
 done
 
 if [[ ! -f "${COMPOSE_PATH}" ]]; then
-  echo "FAIL: missing Arbuzas compose file at ${COMPOSE_PATH}" >&2
+  echo "FAIL: missing example.invalid compose file at ${COMPOSE_PATH}" >&2
   exit 1
 fi
 
@@ -391,8 +391,8 @@ done
 for qbittorrent_compose_contract in \
   '  qbittorrent:' \
   '  qbittorrent_housekeeper:' \
-  'source: /srv/arbuzas/qbittorrent/storage/config' \
-  'source: /srv/arbuzas/qbittorrent/storage/payload' \
+  'source: /srv/example.invalid/qbittorrent/storage/config' \
+  'source: /srv/example.invalid/qbittorrent/storage/payload' \
   'create_host_path: false' \
   'host_ip: 127.0.0.1' \
   'SOFT_CAP_BYTES: "25769803776"' \
@@ -404,8 +404,8 @@ for qbittorrent_compose_contract in \
   '/usr/local/bin/qbittorrent-memory-health' \
   'memswap_limit: 128m' \
   "grep -Fx '134217728' /sys/fs/cgroup/memory.max" \
-  'subnet: 172.29.246.0/28' \
-  'gateway: 172.29.246.1'; do
+  'subnet: 192.0.2.1/28' \
+  'gateway: 192.0.2.1'; do
   if ! grep -F -- "${qbittorrent_compose_contract}" "${COMPOSE_PATH}" >/dev/null; then
     echo "FAIL: qBittorrent Compose contract is missing: ${qbittorrent_compose_contract}" >&2
     exit 1
@@ -425,7 +425,7 @@ fi
 # rust/tests/qbittorrent_entrypoint_e2e.py (12 disposable namespace cases).
 
 # Capped-image/mount/permission/refusal policy is exercised at the actual CLI
-# by tools/arbuzas/rust/tests/qbittorrent_storage_e2e.py.
+# by tools/example.invalid/rust/tests/qbittorrent_storage_e2e.py.
 
 if ! grep -Fx 'loop' "${QBITTORRENT_LOOP_MODULE_PATH}" >/dev/null; then
   echo "FAIL: qBittorrent boot policy does not load the loop driver" >&2
@@ -448,8 +448,8 @@ script = Path(sys.argv[1]).read_text(encoding="utf-8")
 compose = Path(sys.argv[2]).read_text(encoding="utf-8")
 
 required = (
-    'copy_tree_into_release "infra/arbuzas/qbittorrent"',
-    'copy_tree_into_release "infra/arbuzas/host-security"',
+    'copy_tree_into_release "infra/example.invalid/qbittorrent"',
+    'copy_tree_into_release "infra/example.invalid/host-security"',
     'copy_tree_into_release "workloads/qbittorrent-housekeeper"',
     "tailscale serve --bg --yes",
     "--https '${ARBUZAS_QBITTORRENT_TAILSCALE_HTTPS_PORT}'",
@@ -569,14 +569,14 @@ for snippet in (
     "target: ${ARBUZAS_JELLYFIN_INTERNAL_PORT}",
     'published: "${ARBUZAS_JELLYFIN_HOST_PORT}"',
     "host_ip: 127.0.0.1",
-    "jellyfin_private:\n        ipv4_address: 172.29.247.2",
+    "jellyfin_private:\n        ipv4_address: 192.0.2.1",
 ):
     if snippet not in jellyfin:
         raise SystemExit(f"missing Jellyfin Compose contract: {snippet}")
 
 if "tmpfs:" in jellyfin:
     raise SystemExit("Jellyfin temporary/transcode storage must be disk-backed, not tmpfs")
-if "/etc/arbuzas/secrets/jellyfin" in jellyfin:
+if "/etc/example.invalid/secrets/jellyfin" in jellyfin:
     raise SystemExit("the root-only Jellyfin administrator secret must not be mounted")
 for forbidden in ("0.0.0.0", "7359", "1900", "8920", 'published: "443"'):
     if forbidden in jellyfin:
@@ -587,11 +587,11 @@ if ports.count("      - target:") != 1:
     raise SystemExit("Jellyfin must publish exactly one loopback-only TCP port")
 
 binds = (
-    ("/srv/arbuzas/jellyfin/config", "/config", False),
-    ("/srv/arbuzas/jellyfin/cache", "/cache", False),
-    ("/srv/arbuzas/jellyfin/tmp", "/tmp", False),
-    ("/srv/arbuzas/jellyfin/transcodes", "/transcodes", False),
-    ("/srv/arbuzas/qbittorrent/storage/payload", "/media", True),
+    ("/srv/example.invalid/jellyfin/config", "/config", False),
+    ("/srv/example.invalid/jellyfin/cache", "/cache", False),
+    ("/srv/example.invalid/jellyfin/tmp", "/tmp", False),
+    ("/srv/example.invalid/jellyfin/transcodes", "/transcodes", False),
+    ("/srv/example.invalid/qbittorrent/storage/payload", "/media", True),
 )
 for source, target, must_be_read_only in binds:
     start = jellyfin.index(f"        source: {source}")
@@ -607,8 +607,8 @@ for source, target, must_be_read_only in binds:
 for snippet in (
     "  jellyfin_private:",
     'com.docker.network.bridge.enable_icc: "false"',
-    "subnet: 172.29.247.0/28",
-    "gateway: 172.29.247.1",
+    "subnet: 192.0.2.1/28",
+    "gateway: 192.0.2.1",
 ):
     if snippet not in compose:
         raise SystemExit(f"missing dedicated Jellyfin network contract: {snippet}")
@@ -619,19 +619,19 @@ if "qbittorrent_private:" in jellyfin:
 # by the executable root/private-mount-namespace storage comparison.
 
 # Full setup, HTTP redaction and secret admission are exercised at the actual
-# CLI boundary by tools/arbuzas/rust/tests/jellyfin_e2e.py.
+# CLI boundary by tools/example.invalid/rust/tests/jellyfin_e2e.py.
 
 required_deploy = (
-    'JELLYFIN_REMOTE_ADMIN_PASSWORD_FILE="/etc/arbuzas/secrets/jellyfin/admin-password.secret"',
+    'JELLYFIN_REMOTE_ADMIN_PASSWORD_FILE="/etc/example.invalid/secrets/jellyfin/admin-password.secret"',
     'ARBUZAS_JELLYFIN_HOST_PORT="${ARBUZAS_JELLYFIN_HOST_PORT:-18096}"',
     'ARBUZAS_JELLYFIN_INTERNAL_PORT="${ARBUZAS_JELLYFIN_INTERNAL_PORT:-8096}"',
     'ARBUZAS_JELLYFIN_TAILSCALE_HTTPS_PORT="${ARBUZAS_JELLYFIN_TAILSCALE_HTTPS_PORT:-29096}"',
     "validate_jellyfin_fixed_parameters()",
     "VALIDATE_JELLYFIN=0",
     "JELLYFIN_SERVE_ADDED=0",
-    'copy_tree_into_release "infra/arbuzas/jellyfin"',
-    'copy_tree_into_fast_release_overlay "infra/arbuzas/jellyfin"',
-    'copy_tree_into_fast_release_overlay "infra/arbuzas/qbittorrent"',
+    'copy_tree_into_release "infra/example.invalid/jellyfin"',
+    'copy_tree_into_fast_release_overlay "infra/example.invalid/jellyfin"',
+    'copy_tree_into_fast_release_overlay "infra/example.invalid/qbittorrent"',
     "prepare_remote_jellyfin_runtime()",
     "bootstrap_remote_jellyfin()",
     "publish_remote_jellyfin_tailscale()",
@@ -796,7 +796,7 @@ for snippet in (
     if snippet not in rollback:
         raise SystemExit(f"explicit Jellyfin rollback wiring is missing: {snippet}")
 
-if "/etc/arbuzas/secrets/jellyfin/admin-password.secret" in compose:
+if "/etc/example.invalid/secrets/jellyfin/admin-password.secret" in compose:
     raise SystemExit("Jellyfin secret path leaked into Compose")
 PY
 
@@ -817,12 +817,12 @@ if [[ ! -f "${TICKET_PHONE_BRIDGE_NATIVE_SOURCE_PATH}" ]]; then
 fi
 
 if [[ ! -f "${MEMORY_REPORT_PATH}" ]]; then
-  echo "FAIL: missing Arbuzas memory reporter at ${MEMORY_REPORT_PATH}" >&2
+  echo "FAIL: missing example.invalid memory reporter at ${MEMORY_REPORT_PATH}" >&2
   exit 1
 fi
 
 if [[ ! -f "${LOCAL_RELEASE_GC_PATH}" ]]; then
-  echo "FAIL: missing Arbuzas local release cleanup helper at ${LOCAL_RELEASE_GC_PATH}" >&2
+  echo "FAIL: missing example.invalid local release cleanup helper at ${LOCAL_RELEASE_GC_PATH}" >&2
   exit 1
 fi
 
@@ -831,7 +831,7 @@ for memory_report_file in \
   "${MEMORY_REPORT_SERVICE_PATH}" \
   "${MEMORY_REPORT_TIMER_PATH}"; do
   if [[ ! -f "${memory_report_file}" ]]; then
-    echo "FAIL: missing Arbuzas memory report service file at ${memory_report_file}" >&2
+    echo "FAIL: missing example.invalid memory report service file at ${memory_report_file}" >&2
     exit 1
   fi
 done
@@ -857,7 +857,7 @@ for ticket_phone_bridge_compose_snippet in \
   'user: "1002:1002"' \
   "read_only: true" \
   "no-new-privileges:true" \
-  "/home/ticketbridge/.android/adbkey:ro"; do
+  "/home/example/.android/adbkey:ro"; do
   if ! grep -F "${ticket_phone_bridge_compose_snippet}" "${COMPOSE_PATH}" >/dev/null; then
     echo "FAIL: ticket_phone_bridge compose healthcheck is missing or incomplete: ${ticket_phone_bridge_compose_snippet}" >&2
     exit 1
@@ -937,30 +937,30 @@ command = sys.argv[1]
 with tempfile.TemporaryDirectory() as raw:
     root = pathlib.Path(raw)
     remote, mirror = root / "remote", root / "mirror"
-    snapshot = remote / "etc/arbuzas/current/release.env"
+    snapshot = remote / "etc/example.invalid/current/release.env"
     snapshot.parent.mkdir(parents=True)
     snapshot.write_text("release=disposable")
-    args = ["--profile", "arbuzas", "--remote-root", str(remote), "--mirror-root", str(mirror)]
+    args = ["--profile", "example.invalid", "--remote-root", str(remote), "--mirror-root", str(mirror)]
     subprocess.run([command, "pull", *args], check=True, stdout=subprocess.DEVNULL)
-    (mirror / "etc/arbuzas/current/release.env").write_text("must not push")
+    (mirror / "etc/example.invalid/current/release.env").write_text("must not push")
     blocked = subprocess.run([command, "push", *args], capture_output=True, text=True)
     if blocked.returncode != 3 or snapshot.read_text() != "release=disposable":
         raise SystemExit("active release.env must remain a pull-only snapshot")
     expected = {
-        "etc/arbuzas/env/ticket-remote.env": {"ticket_remote_spacetime_sidecar", "ticket_remote"},
-        "etc/arbuzas/secrets/ticket-remote/sidecar-write-token.secret": {"ticket_remote_spacetime_sidecar", "ticket_remote"},
-        "etc/arbuzas/secrets/ticket-remote/spacetime-jwt-private-key.pem": {"ticket_remote_spacetime_sidecar"},
+        "etc/example.invalid/env/ticket-remote.env": {"ticket_remote_spacetime_sidecar", "ticket_remote"},
+        "etc/example.invalid/secrets/ticket-remote/sidecar-write-token.secret": {"ticket_remote_spacetime_sidecar", "ticket_remote"},
+        "etc/example.invalid/secrets/ticket-remote/spacetime-jwt-private-key.pem": {"ticket_remote_spacetime_sidecar"},
     }
     changed = root / "changed"
     for path, required in expected.items():
         changed.write_text(path + "\n")
-        actual = subprocess.check_output([command, "affected", "--profile", "arbuzas", "--changed-paths-file", str(changed)], text=True).splitlines()
+        actual = subprocess.check_output([command, "affected", "--profile", "example.invalid", "--changed-paths-file", str(changed)], text=True).splitlines()
         if set(actual) != required:
             raise SystemExit(f"host mirror restart mapping differs for {path}: {actual}")
 PY
 
 if ! grep -F 'ARBUZAS_TRAIN_BOT_HOSTNAME="${ARBUZAS_TRAIN_BOT_HOSTNAME:-vilciens.kontrole.info}"' "${SCRIPT_PATH}" >/dev/null; then
-  echo "FAIL: Arbuzas train tunnel default must use vilciens.kontrole.info" >&2
+  echo "FAIL: example.invalid train tunnel default must use vilciens.kontrole.info" >&2
   exit 1
 fi
 
@@ -1089,10 +1089,10 @@ for name, expected in apps.items():
     volumes = service.split("    volumes:\n", 1)[1].split("    networks:\n", 1)[0]
     if volumes.count("create_host_path: false") != expected["mount_count"]:
         raise SystemExit(f"{name} does not refuse automatic creation for every bind")
-    if "/etc/arbuzas/secrets:/etc/arbuzas/secrets" in volumes:
+    if "/etc/example.invalid/secrets:/etc/example.invalid/secrets" in volumes:
         raise SystemExit(f"{name} still receives the complete production secret tree")
     for secret in expected["secrets"]:
-        if f"source: /etc/arbuzas/secrets/{secret}" not in volumes:
+        if f"source: /etc/example.invalid/secrets/{secret}" not in volumes:
             raise SystemExit(f"{name} omits its required narrowly mounted secret: {secret}")
     for forbidden in expected["forbidden"]:
         if forbidden in volumes:
@@ -1108,7 +1108,7 @@ analyzer_environment = [
 if analyzer_environment != ['SATIKSME_CHAT_ANALYZER_ENABLED: "false"']:
     raise SystemExit(f"public Satiksme service receives analyzer configuration: {analyzer_environment!r}")
 for forbidden in (
-    "/srv/arbuzas/satiksme-chat-analyzer",
+    "/srv/example.invalid/satiksme-chat-analyzer",
     "chat-analyzer.session",
 ):
     if forbidden in satiksme.split("    volumes:\n", 1)[1].split("    networks:\n", 1)[0]:
@@ -1205,13 +1205,13 @@ with tempfile.TemporaryDirectory() as raw:
     root = pathlib.Path(raw)
     remote, mirror = root / "remote", root / "mirror"
     for name in ("meshcentral.env", "meshcentral-config.json"):
-        path = remote / "etc/arbuzas/env" / name
+        path = remote / "etc/example.invalid/env" / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("disposable")
         path.chmod(0o644)
-    subprocess.run([str(mirror_path), "pull", "--profile", "arbuzas", "--remote-root", str(remote), "--mirror-root", str(mirror)], check=True, stdout=subprocess.DEVNULL)
+    subprocess.run([str(mirror_path), "pull", "--profile", "example.invalid", "--remote-root", str(remote), "--mirror-root", str(mirror)], check=True, stdout=subprocess.DEVNULL)
     for name in ("meshcentral.env", "meshcentral-config.json"):
-        if (mirror / "etc/arbuzas/env" / name).stat().st_mode & 0o777 != 0o600:
+        if (mirror / "etc/example.invalid/env" / name).stat().st_mode & 0o777 != 0o600:
             raise SystemExit(f"host mirror does not protect {name} as mode 0600")
 
 app_validator = script.split("validate_remote_public_app_container_boundary() {", 1)[1].split(
@@ -1223,11 +1223,11 @@ mesh_validator = script.split("validate_remote_meshcentral_workload_health() {",
 # Execute the actual frozen/native Mesh container caller, including the real
 # PID1 mask gate; private-root ownership/policy cases run in Linux namespaces.
 repo = script_path.parents[2]
-manifest = repo / "tools/arbuzas/rust/Cargo.toml"
-native = repo / "tools/arbuzas/rust/target/release/arbuzas-deployment-validate"
+manifest = repo / "tools/example.invalid/rust/Cargo.toml"
+native = repo / "tools/example.invalid/rust/target/release/arbuzas-deployment-validate"
 subprocess.run(["cargo", "build", "--locked", "--release", "--manifest-path", str(manifest),
                 "--bin", "arbuzas-deployment-validate"], check=True)
-subprocess.run([sys.executable, "-B", str(repo / "tools/arbuzas/rust/tests/meshcentral_validate_e2e.py"),
+subprocess.run([sys.executable, "-B", str(repo / "tools/example.invalid/rust/tests/meshcentral_validate_e2e.py"),
                 "--native", str(native), "--deploy", str(script_path)], check=True,
                stdout=subprocess.DEVNULL)
 
@@ -1261,10 +1261,10 @@ for snippet in (
     if snippet not in satiksme_directory_guard:
         raise SystemExit(f"Satiksme directory guard is not safely quoted inside the remote command: {snippet}")
 for snippet in (
-    "'/etc/arbuzas/env/train-bot.env'",
-    "'/etc/arbuzas/env/satiksme-bot.env'",
-    "'/etc/arbuzas/cloudflared/train-bot.json'",
-    "'/etc/arbuzas/cloudflared/satiksme-bot.json'",
+    "'/etc/example.invalid/env/train-bot.env'",
+    "'/etc/example.invalid/env/satiksme-bot.env'",
+    "'/etc/example.invalid/cloudflared/train-bot.json'",
+    "'/etc/example.invalid/cloudflared/satiksme-bot.json'",
     "'1001:1001'",
     "'501:50'",
     "refusing symbolic link inside Train application state directory",
@@ -1349,35 +1349,35 @@ for ticket_remote_runtime_snippet in \
 done
 
 if [[ ! -f "${NETDATA_CONFIG_PATH}" ]]; then
-  echo "FAIL: missing Arbuzas Netdata config at ${NETDATA_CONFIG_PATH}" >&2
+  echo "FAIL: missing example.invalid Netdata config at ${NETDATA_CONFIG_PATH}" >&2
   exit 1
 fi
 
 for netdata_override in "${NETDATA_DOCKER_CONFIG_PATH}" "${NETDATA_DOCKER_SD_CONFIG_PATH}"; do
   if [[ ! -f "${netdata_override}" ]]; then
-    echo "FAIL: missing Arbuzas Netdata Docker override at ${netdata_override}" >&2
+    echo "FAIL: missing example.invalid Netdata Docker override at ${netdata_override}" >&2
     exit 1
   fi
   if ! grep -F "disabled: yes" "${netdata_override}" >/dev/null; then
-    echo "FAIL: Arbuzas Netdata Docker overrides must stay disabled" >&2
+    echo "FAIL: example.invalid Netdata Docker overrides must stay disabled" >&2
     exit 1
   fi
 done
 
 if ! grep -F "[web]" "${NETDATA_CONFIG_PATH}" >/dev/null || ! grep -F "bind to = localhost:19999" "${NETDATA_CONFIG_PATH}" >/dev/null; then
-  echo "FAIL: Arbuzas Netdata config must keep the dashboard bound to localhost:19999" >&2
+  echo "FAIL: example.invalid Netdata config must keep the dashboard bound to localhost:19999" >&2
   exit 1
 fi
 
 for netdata_dashboard_contract in \
-  "hostname = kitty-gration" \
+  "hostname = example.invalid" \
   "dbengine tier 0 retention size = 512MiB" \
   "environment = production" \
   "role = application-host" \
-  "stack = arbuzas" \
+  "stack = example.invalid" \
   "access = tailscale-private"; do
   if ! grep -F "${netdata_dashboard_contract}" "${NETDATA_CONFIG_PATH}" >/dev/null; then
-    echo "FAIL: Arbuzas Netdata dashboard organization is missing: ${netdata_dashboard_contract}" >&2
+    echo "FAIL: example.invalid Netdata dashboard organization is missing: ${netdata_dashboard_contract}" >&2
     exit 1
   fi
 done
@@ -1386,7 +1386,7 @@ if [[ ! -f "${NETDATA_SYSTEMD_CONFIG_PATH}" ]] || \
    ! grep -F "name: kitty-gration-core" "${NETDATA_SYSTEMD_CONFIG_PATH}" >/dev/null || \
    ! grep -F "docker.service" "${NETDATA_SYSTEMD_CONFIG_PATH}" >/dev/null || \
    ! grep -F "tailscaled.service" "${NETDATA_SYSTEMD_CONFIG_PATH}" >/dev/null; then
-  echo "FAIL: Arbuzas Netdata core-service dashboard config is incomplete" >&2
+  echo "FAIL: example.invalid Netdata core-service dashboard config is incomplete" >&2
   exit 1
 fi
 
@@ -1401,7 +1401,7 @@ done
 
 for native_service_contract in \
   'Before=netdata.service' \
-  'ExecStart=/usr/local/libexec/arbuzas-netdata-native-dashboard.py apply --web-root /usr/share/netdata/web --manifest /usr/share/netdata/web/kitty-gration/build.json --best-effort' \
+  'ExecStart=/usr/local/libexec/arbuzas-netdata-native-dashboard.py apply --web-root /usr/share/netdata/web --manifest /usr/share/netdata/web/example.invalid/build.json --best-effort' \
   'ProtectSystem=strict' \
   'ReadWritePaths=/usr/share/netdata/web'; do
   if ! grep -F "${native_service_contract}" "${NETDATA_NATIVE_DASHBOARD_SERVICE_PATH}" >/dev/null; then
@@ -1428,13 +1428,13 @@ if not path.is_file():
     raise SystemExit(f"missing reusable Netdata dashboard export: {path}")
 
 payload = json.loads(path.read_text(encoding="utf-8"))
-if payload.get("name") != "Kitty-gration Operations":
+if payload.get("name") != "example.invalid Operations":
     raise SystemExit("unexpected reusable Netdata dashboard name")
 
 cards = list(payload.get("cards", {}).values())
 if len(cards) != 17:
     raise SystemExit(f"unexpected reusable Netdata dashboard card count: {len(cards)}")
-if not any(card.get("type") == "text" and card.get("text") == "Kitty-gration Health" for card in cards):
+if not any(card.get("type") == "text" and card.get("text") == "example.invalid Health" for card in cards):
     raise SystemExit("reusable Netdata dashboard is missing its health heading")
 
 contexts = {
@@ -1459,7 +1459,7 @@ if contexts != expected_contexts:
     )
 PY
 then
-  echo "FAIL: reusable Arbuzas Netdata dashboard export is invalid" >&2
+  echo "FAIL: reusable example.invalid Netdata dashboard export is invalid" >&2
   exit 1
 fi
 
@@ -1529,9 +1529,9 @@ for marker in (
 
 package = json.loads((client_root / "package.json").read_text(encoding="utf-8"))
 if package.get("dependencies") != {"@arrow-js/core": "1.0.6"}:
-    raise SystemExit("Kitty-gration dashboard must pin ArrowJS 1.0.6")
+    raise SystemExit("example.invalid dashboard must pin ArrowJS 1.0.6")
 if package.get("devDependencies") != {"esbuild": "0.25.12"}:
-    raise SystemExit("Kitty-gration dashboard must pin its deterministic esbuild version")
+    raise SystemExit("example.invalid dashboard must pin its deterministic esbuild version")
 serialized_package = json.dumps(package).lower()
 for forbidden in ("react", "vue", "jquery"):
     if forbidden in serialized_package:
@@ -1544,9 +1544,9 @@ if locked_arrow.get("version") != "1.0.6" or not locked_arrow.get("integrity"):
 
 manifest_path = web_root / "build.json"
 if not manifest_path.is_file():
-    raise SystemExit("missing built Kitty-gration dashboard manifest")
+    raise SystemExit("missing built example.invalid dashboard manifest")
 manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-if manifest.get("dashboard") != "Kitty-gration Operations":
+if manifest.get("dashboard") != "example.invalid Operations":
     raise SystemExit("unexpected built dashboard name")
 if manifest.get("ui") != "arrow" or manifest.get("api") != "netdata-v3":
     raise SystemExit("built dashboard does not declare ArrowJS and Netdata v3")
@@ -1599,7 +1599,7 @@ stylesheet = "\n".join(
     for asset in assets
     if asset.endswith(".css")
 )
-for marker in ("Kitty-gration Operations", "data-dashboard-build=", "dashboard-root"):
+for marker in ("example.invalid Operations", "data-dashboard-build=", "dashboard-root"):
     if marker not in index:
         raise SystemExit(f"built dashboard index is missing: {marker}")
 for marker in (
@@ -1640,14 +1640,14 @@ for path in web_root.iterdir():
     if path.suffix == ".map":
         raise SystemExit(f"dashboard must not ship source maps: {path}")
 combined = index + script + stylesheet
-for forbidden in ("38.45.80.240",):
+for forbidden in ("192.0.2.1",):
     if forbidden in combined:
         raise SystemExit(f"built dashboard contains a forbidden host/runtime reference: {forbidden}")
 if re.search(r'(?:src|href)=["\']https?://', index, re.IGNORECASE):
     raise SystemExit("built dashboard depends on an external runtime asset")
 PY
 then
-  echo "FAIL: server-owned Kitty-gration dashboard bundle is invalid" >&2
+  echo "FAIL: server-owned example.invalid dashboard bundle is invalid" >&2
   exit 1
 fi
 
@@ -1657,13 +1657,13 @@ for thinkpad_fan_file in \
   "${THINKPAD_FAN_SERVICE_PATH}" \
   "${THINKPAD_FAN_SCRIPT_PATH}"; do
   if [[ ! -f "${thinkpad_fan_file}" ]]; then
-    echo "FAIL: missing Arbuzas ThinkPad fan control file at ${thinkpad_fan_file}" >&2
+    echo "FAIL: missing example.invalid ThinkPad fan control file at ${thinkpad_fan_file}" >&2
     exit 1
   fi
 done
 
 if ! grep -F "options thinkpad_acpi fan_control=1" "${THINKPAD_FAN_MODPROBE_PATH}" >/dev/null; then
-  echo "FAIL: Arbuzas ThinkPad fan modprobe config must enable manual fan control" >&2
+  echo "FAIL: example.invalid ThinkPad fan modprobe config must enable manual fan control" >&2
   exit 1
 fi
 
@@ -1717,7 +1717,7 @@ ARBUZAS_QBITTORRENT_TAILSCALE_HTTPS_PORT=443 \
 ARBUZAS_JELLYFIN_TAILSCALE_HTTPS_PORT=443 \
   assert_cli_rejected "ARBUZAS_JELLYFIN_TAILSCALE_HTTPS_PORT is fixed at 29096" validate --services jellyfin
 
-if ! bash -s -- "${SCRIPT_PATH}" "${REPO_ROOT}/tools/arbuzas/rust/target/release/arbuzas-deployment-validate" <<'BASH_AUTOMATIC_GC_BEHAVIOR'
+if ! bash -s -- "${SCRIPT_PATH}" "${REPO_ROOT}/tools/example.invalid/rust/target/release/arbuzas-deployment-validate" <<'BASH_AUTOMATIC_GC_BEHAVIOR'
 set -euo pipefail
 
 script_path="$1"
@@ -1742,8 +1742,8 @@ eval "${automatic_gc_function}"
 
 ARBUZAS_HOST="automatic-gc-test-host"
 DOCKER_GC_AUTOMATIC_MIN_INTERVAL_SECONDS=86400
-DOCKER_GC_AUTOMATIC_STAMP_FILE="/etc/arbuzas/docker-gc/last-automatic-success"
-DOCKER_GC_REMOTE_STATE_DIR="/etc/arbuzas/docker-gc"
+DOCKER_GC_AUTOMATIC_STAMP_FILE="/etc/example.invalid/docker-gc/last-automatic-success"
+DOCKER_GC_REMOTE_STATE_DIR="/etc/example.invalid/docker-gc"
 
 log() {
   printf '%s\n' "$*" >> "${log_file}"
@@ -1875,11 +1875,11 @@ then
   exit 1
 fi
 
-python3 -B "${REPO_ROOT}/tools/arbuzas/rust/tests/public_bundle_cleanup_e2e.py" \
-  "${REPO_ROOT}/tools/arbuzas/rust/target/release/arbuzas-deployment-validate" \
+python3 -B "${REPO_ROOT}/tools/example.invalid/rust/tests/public_bundle_cleanup_e2e.py" \
+  "${REPO_ROOT}/tools/example.invalid/rust/target/release/arbuzas-deployment-validate" \
   --locked --deploy "${SCRIPT_PATH}"
-python3 -B "${REPO_ROOT}/tools/arbuzas/rust/tests/deployment_pure_policy_e2e.py" \
-  "${REPO_ROOT}/tools/arbuzas/rust/target/release/arbuzas-deployment-validate"
+python3 -B "${REPO_ROOT}/tools/example.invalid/rust/tests/deployment_pure_policy_e2e.py" \
+  "${REPO_ROOT}/tools/example.invalid/rust/target/release/arbuzas-deployment-validate"
 
 if ! python3 - "${SCRIPT_PATH}" "${COMPOSE_PATH}" "${ARBUZAS_EXAMPLE_ENV_PATH}" <<'PY'
 import sys
@@ -1897,7 +1897,7 @@ required_snippets = [
     "validate-memory-report  Validate the corrected host memory report service, timer, and latest snapshot",
     "install-netdata   Install Netdata plus hardware monitoring packages on the live host and publish it privately over Tailscale",
     "validate-netdata  Validate the live Netdata host install, private Tailscale access, and expected host charts",
-    "install-thinkpad-fan   Install the Arbuzas ThinkPad fan controller on the live host",
+    "install-thinkpad-fan   Install the example.invalid ThinkPad fan controller on the live host",
     "validate-thinkpad-fan  Validate the live ThinkPad fan controller and current control mode",
     "mirror-pull       Pull deployment variables and secrets from the host into the local plaintext mirror",
     "mirror-audit      Compare the local host mirror with the host and report drift before deploy",
@@ -1938,8 +1938,8 @@ required_snippets = [
     "render_remote_cloudflared_configs()",
     "cleanup_remote_public_bundle_versions()",
     "bundle-cleanup${bundle_targets}",
-    "train '/srv/arbuzas/train-bot/data/public-bundles'",
-    "satiksme '/srv/arbuzas/satiksme-bot/data/public-bundles'",
+    "train '/srv/example.invalid/train-bot/data/public-bundles'",
+    "satiksme '/srv/example.invalid/satiksme-bot/data/public-bundles'",
     "run_timed_phase()",
     "Phase timing: phase=${phase_name}",
     "prepare_local_fast_release_overlay()",
@@ -1987,9 +1987,9 @@ required_snippets = [
     '--exclude="${path}/data/schedules/*.json"',
     '--exclude="${path}/spacetimedb/dist"',
     '--exclude="${path}/web-client/src/generated"',
-    'copy_tree_into_release "tools/arbuzas"',
-    'tools/arbuzas test_arbuzas_deploy_contract.sh test_ticket_phone_bridge_hardening.sh',
-    'MEMORY_REPORT_CONFIG_ROOT="${REPO_ROOT}/infra/arbuzas/memory-report"',
+    'copy_tree_into_release "tools/example.invalid"',
+    'tools/example.invalid test_arbuzas_deploy_contract.sh test_ticket_phone_bridge_hardening.sh',
+    'MEMORY_REPORT_CONFIG_ROOT="${REPO_ROOT}/infra/example.invalid/memory-report"',
     'MEMORY_REPORT_REMOTE_SERVICE_FILE="/etc/systemd/system/arbuzas-memory-report.service"',
     'MEMORY_REPORT_REMOTE_TIMER_FILE="/etc/systemd/system/arbuzas-memory-report.timer"',
     'MEMORY_REPORT_REMOTE_DEFAULT_FILE="/etc/default/arbuzas-memory-report"',
@@ -2093,9 +2093,9 @@ required_snippets = [
     "NETDATA_REMOTE_DOCKER_CONFIG_FILE=\"${NETDATA_REMOTE_CONFIG_DIR}/go.d/docker.conf\"",
     "NETDATA_REMOTE_DOCKER_SD_CONFIG_FILE=\"${NETDATA_REMOTE_CONFIG_DIR}/go.d/sd/docker.conf\"",
     "NETDATA_REMOTE_SYSTEMD_CONFIG_FILE=\"${NETDATA_REMOTE_CONFIG_DIR}/go.d/systemdunits.conf\"",
-    "NETDATA_DASHBOARD_WEB_ROOT=\"${NETDATA_CONFIG_ROOT}/web/kitty-gration\"",
+    "NETDATA_DASHBOARD_WEB_ROOT=\"${NETDATA_CONFIG_ROOT}/web/example.invalid\"",
     "NETDATA_NATIVE_DASHBOARD_ROOT=\"${NETDATA_CONFIG_ROOT}/native-dashboard\"",
-    "NETDATA_REMOTE_DASHBOARD_DIR=\"${NETDATA_REMOTE_WEB_ROOT}/kitty-gration\"",
+    "NETDATA_REMOTE_DASHBOARD_DIR=\"${NETDATA_REMOTE_WEB_ROOT}/example.invalid\"",
     "NETDATA_REMOTE_NATIVE_DASHBOARD_PATCHER=\"/usr/local/libexec/arbuzas-netdata-native-dashboard.py\"",
     "NETDATA_REMOTE_NATIVE_DASHBOARD_SERVICE=\"/etc/systemd/system/arbuzas-netdata-native-dashboard.service\"",
     "NETDATA_REMOTE_NATIVE_DASHBOARD_DROPIN=\"/etc/systemd/system/netdata.service.d/20-arbuzas-native-dashboard.conf\"",
@@ -2108,7 +2108,7 @@ required_snippets = [
     "native-dashboard-entrypoints.tar",
     "netdata-dashboard-package-version",
     "tailscale-serve.json",
-    "netdata.conf go.d web/kitty-gration native-dashboard",
+    "netdata.conf go.d web/example.invalid native-dashboard",
     'local_tarball="$(mktemp "${TMPDIR:-/tmp}/arbuzas-netdata.XXXXXX.tar")"',
     'upload_remote_file "${local_tarball}" "${remote_tarball}"',
     "tar -C '${remote_tmp_dir}' -xf '${remote_tarball}'",
@@ -2145,13 +2145,13 @@ required_snippets = [
     "Native Netdata dashboard did not serve its responsive viewport over Tailscale HTTPS",
     "the native Netdata dashboard is responsive and package-update resilient",
     "dpkg --verify netdata-dashboard",
-    "https://${tailnet_dns_name}:${ARBUZAS_NETDATA_PORT}/kitty-gration/",
-    "the shared Kitty-gration dashboard is installed and served",
+    "https://${tailnet_dns_name}:${ARBUZAS_NETDATA_PORT}/example.invalid/",
+    "the shared example.invalid dashboard is installed and served",
     "rm -f /var/lib/netdata/cloud.d/claim.conf '${NETDATA_REMOTE_CONFIG_DIR}/claim.conf'",
     "[[ ! -f /var/lib/netdata/cloud.d/claim.conf ]]",
     "[[ ! -f '${NETDATA_REMOTE_CONFIG_DIR}/claim.conf' ]]",
     "[[ -f '${NETDATA_REMOTE_CONFIG_DIR}/.opt-out-from-anonymous-statistics' ]]",
-    'THINKPAD_FAN_CONFIG_ROOT="${REPO_ROOT}/infra/arbuzas/thinkpad-fan"',
+    'THINKPAD_FAN_CONFIG_ROOT="${REPO_ROOT}/infra/example.invalid/thinkpad-fan"',
     "COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata -C \"${THINKPAD_FAN_CONFIG_ROOT}\" -cf - . | base64 | tr -d '\\n'",
     "printf '%s' '${thinkpad_fan_tree_base64}' | base64 -d | tar -xf - -C '${remote_tmp_dir}'",
     "chmod 0755 '${THINKPAD_FAN_REMOTE_SCRIPT_FILE}'",
@@ -2171,7 +2171,7 @@ for retired_snippet in [
     "android-" + "sim",
     "Android " + "sim" + "ulator",
     "android_" + "sim",
-    "/srv/arbuzas/android-" + "sim",
+    "/srv/example.invalid/android-" + "sim",
     "ticket-android-" + "sim",
     "emu" + "lator",
     "sim" + "ulator",
@@ -2406,7 +2406,7 @@ if "find '${remote_tmp_dir}/workloads/chatgpt-broker' -depth -delete" not in fas
 if "find '${remote_tmp_dir}/workloads/subscription-bot' -depth -delete" not in fast_copy_block:
     raise SystemExit("fast overlays can retain the retired Subscription source from their seed release")
 for retired_seed_path in (
-    "'${remote_tmp_dir}/infra/arbuzas/docker/images/subscription-bot.Dockerfile'",
+    "'${remote_tmp_dir}/infra/example.invalid/docker/images/subscription-bot.Dockerfile'",
     "'${remote_tmp_dir}/docs/runbooks/MODULE_SUBSCRIPTION_BOT.md'",
     "'${remote_tmp_dir}/generated/cloudflared/subscription-bot.yml'",
 ):
@@ -2467,10 +2467,10 @@ for retirement_snippet in (
     "retired Subscription containers, configuration, listener, and public app stay absent",
     "subscription_bot subscription_tunnel",
     "label=com.docker.compose.service=\\${service_name}",
-    "'/etc/arbuzas/env/subscription-bot.env'",
-    "'/srv/arbuzas/subscription-bot'",
+    "'/etc/example.invalid/env/subscription-bot.env'",
+    "'/srv/example.invalid/subscription-bot'",
     "ss -ltnH 'sport = :9320'",
-    "farel-subscription-bot.jolkins.id.lv",
+    "example.invalid",
 ):
     if retirement_snippet not in retired_subscription_validation_block:
         raise SystemExit(f"retired Subscription absence validation is missing: {retirement_snippet}")
@@ -2781,14 +2781,14 @@ if 'run_timed_phase post_rollback_maintenance run_post_deploy_maintenance' not i
 for rollback_snippet in (
     'rollback_service_args="$(compose_target_service_args_without_tunnels)"',
     'rollback_tunnel_service_args="$(compose_target_tunnel_service_args)"',
-    'target_compose_args=(docker compose --project-name arbuzas',
+    'target_compose_args=(docker compose --project-name example.invalid',
     r'declared_services=\$("\${target_compose_args[@]}" config --services)',
     'absent_rollback_services=()',
     'ticket_hdr_transformer) absent_rollback_services+=',
     'rollback release is missing required selected service:',
     'up -d --build --force-recreate --no-deps',
     'up -d --force-recreate --no-deps',
-    "--filter 'label=com.docker.compose.project=arbuzas'",
+    "--filter 'label=com.docker.compose.project=example.invalid'",
     'label=com.docker.compose.service=',
     'up -d --remove-orphans',
 ):
@@ -2883,36 +2883,36 @@ for journald_snippet in (
         raise SystemExit(f"persistent bounded journald policy is missing: {journald_snippet}")
 
 for ownership_snippet in (
-    "install -d -o 1001 -g 1001 -m 0750 '/srv/arbuzas/ticket-remote/state'",
-    "'/etc/arbuzas/env/ticket-remote.env'",
-    "'/etc/arbuzas/secrets/ticket-remote/spacetime-jwt-private-key.pem'",
-    "'/etc/arbuzas/secrets/ticket-remote/sidecar-write-token.secret'",
+    "install -d -o 1001 -g 1001 -m 0750 '/srv/example.invalid/ticket-remote/state'",
+    "'/etc/example.invalid/env/ticket-remote.env'",
+    "'/etc/example.invalid/secrets/ticket-remote/spacetime-jwt-private-key.pem'",
+    "'/etc/example.invalid/secrets/ticket-remote/sidecar-write-token.secret'",
     "'1001:1001'",
     "chmod 0600",
 ):
     if ownership_snippet not in prepare_ticket_permissions_block:
         raise SystemExit(f"Ticket Remote non-root host preparation is missing: {ownership_snippet}")
 for bridge_ownership_snippet in (
-    "'/etc/arbuzas/secrets/android-adb/adbkey'",
-    "'/etc/arbuzas/secrets/android-adb/adbkey.pub'",
-    "'/etc/arbuzas/secrets/android-adb/adb_known_hosts.pb'",
+    "'/etc/example.invalid/secrets/android-adb/adbkey'",
+    "'/etc/example.invalid/secrets/android-adb/adbkey.pub'",
+    "'/etc/example.invalid/secrets/android-adb/adb_known_hosts.pb'",
     "'1002:1002'",
 ):
     if bridge_ownership_snippet not in prepare_ticket_permissions_block:
         raise SystemExit(f"Ticket phone bridge non-root host preparation is missing: {bridge_ownership_snippet}")
 for tunnel_ownership_snippet in (
-    "'/etc/arbuzas/cloudflared/ticket-remote.json'",
+    "'/etc/example.invalid/cloudflared/ticket-remote.json'",
     "'${ARBUZAS_TICKET_TUNNEL_UID}:${ARBUZAS_TICKET_TUNNEL_GID}'",
 ):
     if tunnel_ownership_snippet not in prepare_ticket_permissions_block:
         raise SystemExit(f"Ticket tunnel non-root credential preparation is missing: {tunnel_ownership_snippet}")
 for private_configuration_snippet in (
     "secure_private_file()",
-    "'/etc/arbuzas/env/train-bot.env'",
-    "'/etc/arbuzas/env/satiksme-bot.env'",
-    "'/etc/arbuzas/secrets/satiksme-chat-analyzer/telegram-api-id.secret'",
-    "'/srv/arbuzas/satiksme-bot/state/chat-analyzer.session'",
-    "'/srv/arbuzas/satiksme-chat-analyzer/state/chat-analyzer.session'",
+    "'/etc/example.invalid/env/train-bot.env'",
+    "'/etc/example.invalid/env/satiksme-bot.env'",
+    "'/etc/example.invalid/secrets/satiksme-chat-analyzer/telegram-api-id.secret'",
+    "'/srv/example.invalid/satiksme-bot/state/chat-analyzer.session'",
+    "'/srv/example.invalid/satiksme-chat-analyzer/state/chat-analyzer.session'",
     "--selected-services",
     "-name '*.bak*'",
     "-delete",
@@ -2936,18 +2936,18 @@ train_permission_scope = prepare_ticket_permissions_block.split(
 )[1].split('if (( ${satiksme_selected} == 1 )); then', 1)[0]
 satiksme_permission_scope = prepare_ticket_permissions_block.split(
     'if (( ${satiksme_selected} == 1 )); then', 1
-)[1].split("install -d -o 1001 -g 1001 -m 0750 '/srv/arbuzas/ticket-remote/state'", 1)[0]
-if "/srv/arbuzas/train-bot/" not in train_permission_scope or "/srv/arbuzas/satiksme-bot/" in train_permission_scope:
+)[1].split("install -d -o 1001 -g 1001 -m 0750 '/srv/example.invalid/ticket-remote/state'", 1)[0]
+if "/srv/example.invalid/train-bot/" not in train_permission_scope or "/srv/example.invalid/satiksme-bot/" in train_permission_scope:
     raise SystemExit("Train permission gate owns unrelated Satiksme state")
 for required in (
-    "/srv/arbuzas/satiksme-bot/",
-    "/srv/arbuzas/satiksme-chat-analyzer/",
+    "/srv/example.invalid/satiksme-bot/",
+    "/srv/example.invalid/satiksme-chat-analyzer/",
     "old_analyzer_session=",
     "mv -f",
 ):
     if required not in satiksme_permission_scope:
         raise SystemExit(f"Satiksme permission gate omits its restricted boundary: {required}")
-if "/srv/arbuzas/train-bot/" in satiksme_permission_scope:
+if "/srv/example.invalid/train-bot/" in satiksme_permission_scope:
     raise SystemExit("Satiksme permission gate owns unrelated Train state")
 
 for selection_snippet in (
@@ -2964,9 +2964,9 @@ train_layout_scope = prepare_host_block.split('if (( ${train_selected} == 1 )); 
 satiksme_layout_scope = prepare_host_block.split('if (( ${satiksme_selected} == 1 )); then', 1)[1].split(
     "mkdir -p \\", 1
 )[0]
-if "/srv/arbuzas/train-bot/" not in train_layout_scope or "/srv/arbuzas/satiksme-bot/" in train_layout_scope:
+if "/srv/example.invalid/train-bot/" not in train_layout_scope or "/srv/example.invalid/satiksme-bot/" in train_layout_scope:
     raise SystemExit("Train host layout gate creates unrelated Satiksme state")
-if "/srv/arbuzas/satiksme-bot/" not in satiksme_layout_scope or "/srv/arbuzas/train-bot/" in satiksme_layout_scope:
+if "/srv/example.invalid/satiksme-bot/" not in satiksme_layout_scope or "/srv/example.invalid/train-bot/" in satiksme_layout_scope:
     raise SystemExit("Satiksme host layout gate creates unrelated Train state")
 if "validate_remote_private_configuration_permissions" not in host_baseline_block:
     raise SystemExit("full host validation omits private configuration permissions")
@@ -2990,8 +2990,8 @@ for permission_validation_snippet in (
 if "^SATIKSME_CHAT_ANALYZER_ENABLED=false$" not in private_configuration_block:
     raise SystemExit("private validation does not fail closed with the public analyzer disabled")
 for analyzer_session_path in (
-    "'/srv/arbuzas/satiksme-bot/state/chat-analyzer.session'",
-    "'/srv/arbuzas/satiksme-chat-analyzer/state/chat-analyzer.session'",
+    "'/srv/example.invalid/satiksme-bot/state/chat-analyzer.session'",
+    "'/srv/example.invalid/satiksme-chat-analyzer/state/chat-analyzer.session'",
 ):
     if analyzer_session_path not in private_configuration_block:
         raise SystemExit(f"private validation omits analyzer session boundary: {analyzer_session_path}")
@@ -3030,8 +3030,8 @@ if '"${native_stage_root}/native/arbuzas-deployment-validate"' not in script.spl
     raise SystemExit("standalone Netdata upload does not use its already-staged native helper")
 import subprocess
 repo = script_path.parents[2]
-subprocess.run([sys.executable, "-B", str(repo / "tools/arbuzas/rust/tests/deployment_upload_e2e.py"),
-                str(repo / "tools/arbuzas/rust/target/release/arbuzas-deployment-validate"),
+subprocess.run([sys.executable, "-B", str(repo / "tools/example.invalid/rust/tests/deployment_upload_e2e.py"),
+                str(repo / "tools/example.invalid/rust/target/release/arbuzas-deployment-validate"),
                 "--deploy", str(script_path)], check=True)
 if "full validation refuses a dirty or unknown release snapshot" not in release_identity_block:
     raise SystemExit("full release identity validation still accepts dirty provenance")
@@ -3074,7 +3074,7 @@ if not (
     < deploy_config_function_block.index(
         'preflight_remote_satiksme_private_configuration "${REMOTE_CURRENT_LINK}"'
     )
-    < deploy_config_function_block.index("docker compose --project-name arbuzas")
+    < deploy_config_function_block.index("docker compose --project-name example.invalid")
 ):
     raise SystemExit(
         "deploy-config must resolve affected services and preflight Satiksme before recreation"
@@ -3195,7 +3195,7 @@ for forbidden in ("prepare_local_release_bundle", "copy_release_to_remote", "rem
 
 PY
 then
-  echo "FAIL: Arbuzas deploy script no longer matches the Arbuzas maintenance contract" >&2
+  echo "FAIL: example.invalid deploy script no longer matches the example.invalid maintenance contract" >&2
   exit 1
 fi
 
@@ -3226,4 +3226,4 @@ assert 'mode=0755' in result.stdout and 'mode=0644' in result.stdout
 assert 'cargo build --locked --release' in result.stdout and result.stderr == ''
 PY
 
-echo "PASS: Arbuzas deploy script exposes and wires the Arbuzas maintenance contract"
+echo "PASS: example.invalid deploy script exposes and wires the example.invalid maintenance contract"

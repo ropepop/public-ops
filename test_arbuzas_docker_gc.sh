@@ -3,9 +3,9 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [[ -z "${DOCKER_GC_EXECUTABLE:-}" ]]; then
-  cargo build --quiet --locked --release --manifest-path "${REPO_ROOT}/tools/arbuzas/rust/Cargo.toml" --bin arbuzas-docker-gc
+  cargo build --quiet --locked --release --manifest-path "${REPO_ROOT}/tools/example.invalid/rust/Cargo.toml" --bin arbuzas-docker-gc
 fi
-GC=("${DOCKER_GC_EXECUTABLE:-${REPO_ROOT}/tools/arbuzas/rust/target/release/arbuzas-docker-gc}")
+GC=("${DOCKER_GC_EXECUTABLE:-${REPO_ROOT}/tools/example.invalid/rust/target/release/arbuzas-docker-gc}")
 
 tmpdir="$(mktemp -d)"
 trap 'rm -rf "${tmpdir}"' EXIT
@@ -249,10 +249,10 @@ set_release_mtime 200 "${RELEASES_ROOT}/${OLD_PROTECT_RELEASE_ID}"
 set_release_mtime 100 "${RELEASES_ROOT}/${OLD_DELETE_RELEASE_ID}"
 
 cat > "${IMAGES_FILE}" <<EOF
-sha256:current	arbuzas/train-bot	${CURRENT_RELEASE_ID}
-sha256:rollback	arbuzas/train-bot	${ROLLBACK_RELEASE_ID}
-sha256:old-delete	arbuzas/train-bot	${OLD_DELETE_RELEASE_ID}
-sha256:old-protect	arbuzas/site-notifications	${OLD_PROTECT_RELEASE_ID}
+sha256:current	example.invalid/train-bot	${CURRENT_RELEASE_ID}
+sha256:rollback	example.invalid/train-bot	${ROLLBACK_RELEASE_ID}
+sha256:old-delete	example.invalid/train-bot	${OLD_DELETE_RELEASE_ID}
+sha256:old-protect	example.invalid/site-notifications	${OLD_PROTECT_RELEASE_ID}
 sha256:generic	external/image	latest
 sha256:stopped	used/image	latest
 EOF
@@ -412,8 +412,8 @@ for index in $(seq 1 12); do
   set_release_mtime "$(( 1000 + index ))" "${RELEASES_ROOT}/${release_id}"
 done
 cat > "${IMAGES_FILE}" <<EOF
-sha256:current	arbuzas/train-bot	${CURRENT_RELEASE_ID}
-sha256:rollback	arbuzas/train-bot	unclassified-release-12
+sha256:current	example.invalid/train-bot	${CURRENT_RELEASE_ID}
+sha256:rollback	example.invalid/train-bot	unclassified-release-12
 sha256:preview-delete	external/preview	latest
 EOF
 : > "${CONTAINERS_FILE}"
@@ -471,4 +471,4 @@ grep -Fq 'deleted=sha256:preview-delete' "${tmpdir}/apply.out"
 grep -Fq 'deleted_releases=unclassified-release-01' "${tmpdir}/apply.out"
 assert_log_contains "BUILDER_PRUNE until=168h"
 
-echo "PASS: Arbuzas Docker GC preserves protected images, prunes old release families, and applies the 7-day grace policy"
+echo "PASS: example.invalid Docker GC preserves protected images, prunes old release families, and applies the 7-day grace policy"

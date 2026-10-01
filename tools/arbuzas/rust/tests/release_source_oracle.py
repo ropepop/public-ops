@@ -5,11 +5,11 @@ import sys
 
 root = pathlib.Path(sys.argv[1])
 included_roots = [
-    pathlib.Path("infra/arbuzas/docker"),
-    pathlib.Path("infra/arbuzas/qbittorrent"),
-    pathlib.Path("infra/arbuzas/jellyfin"),
-    pathlib.Path("infra/arbuzas/tiny-vless"),
-    pathlib.Path("tools/arbuzas"),
+    pathlib.Path("infra/example.invalid/docker"),
+    pathlib.Path("infra/example.invalid/qbittorrent"),
+    pathlib.Path("infra/example.invalid/jellyfin"),
+    pathlib.Path("infra/example.invalid/tiny-vless"),
+    pathlib.Path("tools/example.invalid"),
     pathlib.Path("workloads/shared-go"),
     pathlib.Path("workloads/shared-rust"),
     pathlib.Path("workloads/train-bot"),

@@ -297,5 +297,5 @@ noscript { display: block; padding: 2rem; color: var(--muted); text-align: cente
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; animation: none !important; }
+  *, *2001:db8::1ore, *2001:db8::1ter { scroll-behavior: auto !important; transition: none !important; animation: none !important; }
 }

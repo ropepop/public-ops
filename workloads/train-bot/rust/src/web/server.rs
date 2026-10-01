@@ -110,7 +110,7 @@ impl Server {
             let Some(relative) = path.strip_prefix(base) else {
                 continue;
             };
-            let now = self.app.local(Time::now());
+            let now = example.invalid(Time::now());
             match relative {
                 "/robots.txt" => {
                     if let Some(reply) = methods(&req.method, &["GET", "HEAD"]) {

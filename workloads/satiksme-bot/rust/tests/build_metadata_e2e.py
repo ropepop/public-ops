@@ -129,7 +129,7 @@ def proof_workload(base, workload, prefix):
         check(before.returncode == 0 and after.returncode != 0 and b'mktemp' in after.stderr, f'{prefix} explicit writable-target practicality ceiling')
     finally:
         target.chmod(0o700)
-    for args in [['git', 'init', '-q'], ['git', 'config', 'user.email', 'fixture@example.invalid'], ['git', 'config', 'user.name', 'fixture']]:
+    for args in [['git', 'init', '-q'], ['git', 'config', 'user.email', 'user@example.invalid'], ['git', 'config', 'user.name', 'fixture']]:
         check(run(args, work, env).returncode == 0, f'{prefix} git setup')
     unborn = pair('unborn Git')
     check(unborn['COMMIT'] == 'nogit' and unborn['DIRTY'] == 'dirty', f'{prefix} unborn Git')

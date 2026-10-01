@@ -3,10 +3,10 @@ use super::*;
 
 pub(super) fn state() -> Result<()> {
     for path in [
-        "/etc/arbuzas/env/meshcentral.env",
-        "/etc/arbuzas/env/meshcentral-config.json",
-        "/etc/arbuzas/secrets/meshcentral/cloudflare-api-token",
-        "/etc/arbuzas/secrets/meshcentral/webserver-cert-private.key",
+        "/etc/example.invalid/env/meshcentral.env",
+        "/etc/example.invalid/env/meshcentral-config.json",
+        "/etc/example.invalid/secrets/meshcentral/cloudflare-api-token",
+        "/etc/example.invalid/secrets/meshcentral/webserver-cert-private.key",
     ] {
         let meta = fs::symlink_metadata(path).map_err(|e| e.to_string())?;
         require(
@@ -46,14 +46,14 @@ pub(super) fn state() -> Result<()> {
         Ok(())
     }
     for path in [
-        "/srv/arbuzas/meshcentral/data",
-        "/srv/arbuzas/meshcentral/files",
-        "/srv/arbuzas/meshcentral/web",
-        "/srv/arbuzas/meshcentral/backups",
+        "/srv/example.invalid/meshcentral/data",
+        "/srv/example.invalid/meshcentral/files",
+        "/srv/example.invalid/meshcentral/web",
+        "/srv/example.invalid/meshcentral/backups",
     ] {
         walk(Path::new(path))?;
     }
-    let config = load("/etc/arbuzas/env/meshcentral-config.json")?;
+    let config = load("/etc/example.invalid/env/meshcentral-config.json")?;
     let settings = get(&config, "settings");
     let domain = get(get(&config, "domains"), "");
     let passwords = get(domain, "passwordRequirements");
@@ -173,13 +173,13 @@ pub(super) fn inspect(payload: &Value, port: &str) -> Result<()> {
     object_equal(
         &actual,
         json!({
-            "/opt/meshcentral/meshcentral-data":["/srv/arbuzas/meshcentral/data",true],
-            "/opt/meshcentral/meshcentral-files":["/srv/arbuzas/meshcentral/files",true],
-            "/opt/meshcentral/meshcentral-web":["/srv/arbuzas/meshcentral/web",true],
-            "/opt/meshcentral/meshcentral-backups":["/srv/arbuzas/meshcentral/backups",true],
-            "/opt/meshcentral/meshcentral-data/config.json":["/etc/arbuzas/env/meshcentral-config.json",false],
-            "/opt/meshcentral/meshcentral-data/webserver-cert-public.crt":["/etc/arbuzas/secrets/meshcentral/webserver-cert-public.crt",false],
-            "/opt/meshcentral/meshcentral-data/webserver-cert-private.key":["/etc/arbuzas/secrets/meshcentral/webserver-cert-private.key",false]
+            "/opt/meshcentral/meshcentral-data":["/srv/example.invalid/meshcentral/data",true],
+            "/opt/meshcentral/meshcentral-files":["/srv/example.invalid/meshcentral/files",true],
+            "/opt/meshcentral/meshcentral-web":["/srv/example.invalid/meshcentral/web",true],
+            "/opt/meshcentral/meshcentral-backups":["/srv/example.invalid/meshcentral/backups",true],
+            "/opt/meshcentral/meshcentral-data/config.json":["/etc/example.invalid/env/meshcentral-config.json",false],
+            "/opt/meshcentral/meshcentral-data/webserver-cert-public.crt":["/etc/example.invalid/secrets/meshcentral/webserver-cert-public.crt",false],
+            "/opt/meshcentral/meshcentral-data/webserver-cert-private.key":["/etc/example.invalid/secrets/meshcentral/webserver-cert-private.key",false]
         }),
         "unexpected MeshCentral mounts",
     )?;

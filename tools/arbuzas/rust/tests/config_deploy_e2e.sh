@@ -2,18 +2,18 @@
 # Exercise the real deployment functions; remote privileges/build are bounded doubles.
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/../../../.." && pwd)"
-script="${1:-$repo/tools/arbuzas/deploy.sh}"
+script="${1:-$repo/tools/example.invalid/deploy.sh}"
 owner="${2:-native}"
 [[ "$owner" == python || "$owner" == native ]]
 fixture="$(mktemp -d "${TMPDIR:-/tmp}/config-deploy-e2e.XXXXXX")"
 fixture="$(cd "$fixture" && pwd -P)"
 trap 'rm -rf -- "$fixture"' EXIT
-export fixture NATIVE_BIN="$repo/tools/arbuzas/rust/target/release"
+export fixture NATIVE_BIN="$repo/tools/example.invalid/rust/target/release"
 export COMMANDS="$fixture/commands"
 export STAGES="$fixture/stages"
 : > "$COMMANDS"
 : > "$STAGES"
-mkdir -p "$fixture/libexec" "$fixture/releases/candidate/infra/arbuzas/qbittorrent"
+mkdir -p "$fixture/libexec" "$fixture/releases/candidate/infra/example.invalid/qbittorrent"
 
 load_function() {
   eval "$(awk -v start="$2() {" '
@@ -33,8 +33,8 @@ load_function "$script" remote_shell
 eval "$(declare -f remote_shell | sed '1s/remote_shell/streamed_remote_shell/')"
 load_function "$script" remote_inline_shell
 mkdir -p "$fixture/source/rust"
-cp -R "$repo/tools/arbuzas/rust/src" "$fixture/source/rust/"
-cp "$repo/tools/arbuzas/rust/Cargo.toml" "$repo/tools/arbuzas/rust/Cargo.lock" "$fixture/source/rust/"
+cp -R "$repo/tools/example.invalid/rust/src" "$fixture/source/rust/"
+cp "$repo/tools/example.invalid/rust/Cargo.toml" "$repo/tools/example.invalid/rust/Cargo.lock" "$fixture/source/rust/"
 python3 - "$fixture/source/rust/src/large-transport-fixture.txt" <<'PY'
 from pathlib import Path
 import sys
@@ -69,7 +69,7 @@ run_ssh() {
 }
 remote_shell() {
   local command="$1"
-  command="${command//\/etc\/arbuzas\/cloudflared/$fixture/credentials}"
+  command="${command//\/etc\/example.invalid\/cloudflared/$fixture/credentials}"
   streamed_remote_shell "$command"
 }
 remote_root_shell() { remote_shell "$1"; }
@@ -192,7 +192,7 @@ rm "$CLOUDFLARED_REMOTE_CONFIG_TOOL"
 cp "$fixture/cloud-original" "$CLOUDFLARED_REMOTE_CONFIG_TOOL"
 
 # Reproduce the old missing-program ordering: it stopped both containers first.
-git -C "$repo" show "${CONFIG_DEPLOY_BASELINE:-dc6b96ff}:tools/arbuzas/deploy.sh" > "$fixture/old-deploy.sh"
+git -C "$repo" show "${CONFIG_DEPLOY_BASELINE:-dc6b96ff}:tools/example.invalid/deploy.sh" > "$fixture/old-deploy.sh"
 load_function "$fixture/old-deploy.sh" prepare_remote_qbittorrent_runtime
 : > "$COMMANDS"
 prepare_remote_qbittorrent_runtime >/dev/null 2>&1 && exit 1
@@ -204,15 +204,15 @@ mv "$QBITTORRENT_REMOTE_CONFIG_TOOL" "$saved_qbit"
 prepare_remote_qbittorrent_runtime >/dev/null 2>&1 && exit 1
 [[ ! -s "$COMMANDS" ]]
 printf '#!/bin/sh\nexit 78\n' > "$QBITTORRENT_REMOTE_CONFIG_TOOL"; chmod 0755 "$QBITTORRENT_REMOTE_CONFIG_TOOL"
-printf 'raise SystemExit(78)\n' > "$REMOTE_CURRENT_LINK/infra/arbuzas/qbittorrent/reconcile-config.py"
+printf 'raise SystemExit(78)\n' > "$REMOTE_CURRENT_LINK/infra/example.invalid/qbittorrent/reconcile-config.py"
 prepare_remote_qbittorrent_runtime >/dev/null 2>&1 && exit 1
 [[ ! -s "$COMMANDS" ]]
-rm "$QBITTORRENT_REMOTE_CONFIG_TOOL" "$REMOTE_CURRENT_LINK/infra/arbuzas/qbittorrent/reconcile-config.py"
+rm "$QBITTORRENT_REMOTE_CONFIG_TOOL" "$REMOTE_CURRENT_LINK/infra/example.invalid/qbittorrent/reconcile-config.py"
 if [[ "$owner" == native ]]; then
   mv "$saved_qbit" "$QBITTORRENT_REMOTE_CONFIG_TOOL"
 else
   rm "$CLOUDFLARED_REMOTE_CONFIG_TOOL"
-  git -C "$repo" show "${CONFIG_DEPLOY_BASELINE:-dc6b96ff}:infra/arbuzas/qbittorrent/reconcile-config.py" > "$REMOTE_CURRENT_LINK/infra/arbuzas/qbittorrent/reconcile-config.py"
+  git -C "$repo" show "${CONFIG_DEPLOY_BASELINE:-dc6b96ff}:infra/example.invalid/qbittorrent/reconcile-config.py" > "$REMOTE_CURRENT_LINK/infra/example.invalid/qbittorrent/reconcile-config.py"
   for name in prepare_remote_qbittorrent_runtime render_remote_cloudflared_configs render_deploy_cloudflared_configs; do
     load_function "$fixture/old-deploy.sh" "$name"
   done
@@ -220,7 +220,7 @@ fi
 # The current thin storage launcher must fail before any Docker stop. Historical
 # full shell installers remain self-contained, even without the new artifact.
 if [[ "$owner" == native ]]; then
-  cp "$repo/infra/arbuzas/qbittorrent/install-storage.sh" "$REMOTE_CURRENT_LINK/infra/arbuzas/qbittorrent/install-storage.sh"
+  cp "$repo/infra/example.invalid/qbittorrent/install-storage.sh" "$REMOTE_CURRENT_LINK/infra/example.invalid/qbittorrent/install-storage.sh"
   mv "$QBITTORRENT_STORAGE_REMOTE_TOOL" "$fixture/saved-storage"
   for fault in missing directory symlink nonexecutable unusable; do
     case "$fault" in
@@ -236,7 +236,7 @@ if [[ "$owner" == native ]]; then
     if [[ -d "$QBITTORRENT_STORAGE_REMOTE_TOOL" && ! -L "$QBITTORRENT_STORAGE_REMOTE_TOOL" ]]; then rmdir "$QBITTORRENT_STORAGE_REMOTE_TOOL"; else rm -f "$QBITTORRENT_STORAGE_REMOTE_TOOL"; fi
   done
 fi
-printf '#!/bin/sh\nprintf "storage %%s\\n" "$*" >> "$COMMANDS"\n' > "$REMOTE_CURRENT_LINK/infra/arbuzas/qbittorrent/install-storage.sh"
+printf '#!/bin/sh\nprintf "storage %%s\\n" "$*" >> "$COMMANDS"\n' > "$REMOTE_CURRENT_LINK/infra/example.invalid/qbittorrent/install-storage.sh"
 printf 'UNRELATED=preserved\nARBUZAS_JELLYFIN_PUID=9999\n' > "$REMOTE_CURRENT_LINK/release.env"
 chmod 0600 "$REMOTE_CURRENT_LINK/release.env"
 printf '[Extra]\nunmanaged=preserved\n' > "$QBITTORRENT_REMOTE_CONFIG_FILE"
@@ -256,7 +256,7 @@ PY
 # unrelated external phases are doubled, so an ordering regression still stops
 # the fixture's Docker slice before the injected failure.
 if [[ "$owner" == native ]]; then
-  git -C "$repo" show 44336f45:tools/arbuzas/deploy.sh > "$fixture/pre-ordering-deploy.sh"
+  git -C "$repo" show 44336f45:tools/example.invalid/deploy.sh > "$fixture/pre-ordering-deploy.sh"
   python3 - "$fixture/pre-ordering-deploy.sh" "$script" "$fixture" <<'PY'
 from pathlib import Path
 import sys
@@ -329,8 +329,8 @@ prepare_remote_qbittorrent_runtime >/dev/null 2>&1 && exit 1
 # Deliver all three real renderer invocations with only the intended owner present.
 mkdir "$fixture/credentials"
 if [[ "$owner" == python ]]; then
-  mkdir -p "$REMOTE_CURRENT_LINK/tools/arbuzas"
-  git -C "$repo" show "${CONFIG_DEPLOY_BASELINE:-dc6b96ff}:tools/arbuzas/render_cloudflared_config.py" > "$REMOTE_CURRENT_LINK/tools/arbuzas/render_cloudflared_config.py"
+  mkdir -p "$REMOTE_CURRENT_LINK/tools/example.invalid"
+  git -C "$repo" show "${CONFIG_DEPLOY_BASELINE:-dc6b96ff}:tools/example.invalid/render_cloudflared_config.py" > "$REMOTE_CURRENT_LINK/tools/example.invalid/render_cloudflared_config.py"
 fi
 for service in train-bot satiksme-bot ticket-remote; do
   printf '{"TunnelID":"fixture-%s","AccountTag":"sanitized"}\n' "$service" > "$fixture/credentials/$service.json"
@@ -341,7 +341,7 @@ from pathlib import Path
 import sys
 root=Path(sys.argv[1])/'releases/candidate/generated/cloudflared'
 for name,hostname,upstream in [('train-bot','train.fixture','http://train_bot:10001'),('satiksme-bot','satiksme.fixture','http://satiksme_bot:10002'),('ticket-remote','ticket.fixture','http://ticket_remote:10003')]:
-    expected=f'tunnel: fixture-{name}\ncredentials-file: /run/arbuzas/cloudflared/credentials.json\ningress:\n  - hostname: {hostname}\n    service: {upstream}\n  - service: http_status:404\n'
+    expected=f'tunnel: fixture-{name}\ncredentials-file: /run/example.invalid/cloudflared/credentials.json\ningress:\n  - hostname: {hostname}\n    service: {upstream}\n  - service: http_status:404\n'
     assert (root/(name+'.yml')).read_text()==expected
 PY
 VALIDATION_PROFILE=fast COMPOSE_TARGET_SERVICES=(ticket_phone_bridge)

@@ -1,4 +1,4 @@
-﻿RouteNum;Authority;City;Transport;Operator;ValidityPeriods;SpecialDates;RouteTag;RouteType;Commercial;RouteName;Weekdays;Streets;RouteStops;RouteStopsPlatforms;TripIds;Pikas2026.3.18
+RouteNum;Authority;City;Transport;Operator;ValidityPeriods;SpecialDates;RouteTag;RouteType;Commercial;RouteName;Weekdays;Streets;RouteStops;RouteStopsPlatforms;TripIds;Pikas2026.3.18
 45;SpecialDates;;;;20545,28,58,143,36,7;;;;;;;;
 ;;;;;20626;;;;;;6;;
 ;;;;;20546,2,1,25,3,6,14,30,1,147,36,1,,5;;;;;;7;;

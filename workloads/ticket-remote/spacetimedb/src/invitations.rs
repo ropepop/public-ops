@@ -411,7 +411,7 @@ mod tests {
     use super::*;
     fn row() -> TicketremoteInvitation {
         TicketremoteInvitation { id: "invite-test".into(), ticketId: "vivi-default".into(), tokenHash: "a".repeat(64),
-            label: String::new(), createdBy: "admin@example.test".into(), createdAt: "2026-09-22T00:00:00Z".into(),
+            label: String::new(), createdBy: "user@example.invalid".into(), createdAt: "2026-09-22T00:00:00Z".into(),
             expiresAt: "2026-09-25T00:00:00Z".into(), streamAllowanceMs: 900_000, streamUsedMs: 0,
             activationsUsed: 0, controlCodesUsed: 0, activationsReserved: 0, controlCodesReserved: 0, resultDeliveryUntilMs: 0, startedAt: String::new(), activeSessionId: "browser-one".into(),
             leaseSequence: 0, leaseStartedAtMs: 0, leaseUntilMs: 0, leaseCharged: false, revokedAt: String::new(), redeemedAt: String::new(), redeemedEmail: String::new(), shareCode: None, shareTokenHash: None }

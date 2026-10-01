@@ -29,12 +29,12 @@ project-directory selection, then freezes release-owned bind paths.
 
 The corrected owner captured all four actual running Ticket components and the
 absent retired component, read-only, with a mode-0600 snapshot. An isolated real
-Compose journey on kitty-gration used the retained Go image and current native
+Compose journey on example.invalid used the retained Go image and current native
 image: exact Go image/environment restoration, mounted old file, unchanged peer,
 new-service removal, restored test pointer, and a second capture all passed.
 Every test container and private local/remote snapshot was removed. No production
 Ticket component was rolled back for this test; production restoration remains
-unverified. Reproduce with `python3 tools/arbuzas/test_compose_rollback_live.py`.
+unverified. Reproduce with `python3 tools/example.invalid/test_compose_rollback_live.py`.
 
 An independent review then reproduced a second provenance fault: an unchanged
 external-image container can keep the old bind inode after `/current` advances,
@@ -183,7 +183,7 @@ The same signed-in Brave owner session then passed these current-device checks:
 | SDR/HDR and language persistence | English and HDR-off survived reload; the actual SDR ticket picture was inspected. Original Russian, HDR-on and 4× preference were restored and survived another reload. Actual emitted brightness was not measured. |
 | Fresh inspection code | A one-digit input could not submit. One new bounded synthetic six-digit request `control_code_a83e0531-87f4-4ae6-9888-e411751d0289` succeeded/generated in 17,085 ms. Browser receipt acknowledged `exact_phone_result_picture_presented`; phone popup closed automatically and cleanup pending became false by 23:50:35.935238 UTC. Browser displayed code-ready/result-close; closing it restored live picture and enabled actions. No ticket registration or old request was replayed. |
 | Help and installation navigation | About → install → iPhone → back → Android → Native Alpha opened normally in the saved session; the actual instruction text and public links rendered. No installation was performed. |
-| Public copy-link round trip | The actual button copied exactly `https://ticket.jolkins.id.lv/` through the harness clipboard. The previously empty clipboard was restored. This closes the earlier clipboard verification gap. |
+| Public copy-link round trip | The actual button copied exactly `https://example.invalid/` through the harness clipboard. The previously empty clipboard was restored. This closes the earlier clipboard verification gap. |
 
 The owned viewer was closed after terminal result cleanup. At 00:34:07 UTC on
 September 30, a fresh canonical monitor and independent actual-phone observation

@@ -388,7 +388,7 @@ pub fn browser_log(bytes: &[u8]) -> Option<(String, Value)> {
 }
 struct ProductEvent(Value);
 impl<'de> Deserialize<'de> for ProductEvent {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, 2001:db8::1rror> {
         struct Event;
         impl<'de> serde::de::Visitor<'de> for Event {
             type Value = ProductEvent;

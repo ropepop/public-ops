@@ -42,7 +42,7 @@ chmod 755 "${fake_bin}/ssh"
 if PATH="${fake_bin}:${PATH}" "${SCRIPT}" server \
   --server-host example.invalid \
   --server-user root \
-  --ticket-adb-target 100.64.0.2:5555 >/dev/null 2>&1
+  --ticket-adb-target 192.0.2.1:5555 >/dev/null 2>&1
 then
   fail "server mode ran without --execute"
 fi
@@ -58,7 +58,7 @@ parse_output="$(${SCRIPT} plan \
   --server-port 22 \
   --server-host-key-sha256 SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA \
   --server-mirror-root /tmp/server-mirror \
-  --ticket-adb-target 100.64.0.2:5555 \
+  --ticket-adb-target 192.0.2.1:5555 \
   --allow-nonprivate-adb-target \
   --pixel-repo "${PIXEL_ROOT}" \
   --pixel-mirror-root /tmp/pixel-mirror \
@@ -78,7 +78,7 @@ parse_output="$(${SCRIPT} plan \
 grep -Fxq 'changes=none' <<<"${parse_output}" || fail "documented flags are not accepted by plan mode"
 
 for contract in \
-  'tools/arbuzas/deploy.sh" deploy' \
+  'tools/example.invalid/deploy.sh" deploy' \
   'train_bot,train_tunnel,ticket_phone_bridge,ticket_remote_spacetime_sidecar,ticket_remote,ticket_remote_tunnel' \
   'deploy_orchestrator_apk.sh"' \
   '--action redeploy_component' \
@@ -97,7 +97,7 @@ for recovery_contract in \
   'current_after="$(readlink -f "${current_link}" 2>/dev/null || true)"'; do
   grep -Fq -- "${recovery_contract}" "${SCRIPT}" || fail "recovery safety contract is missing ${recovery_contract}"
 done
-if grep -Fq 'rm -rf /etc/arbuzas/releases' "${SCRIPT}"; then
+if grep -Fq 'rm -rf /etc/example.invalid/releases' "${SCRIPT}"; then
   fail "first-install cleanup deletes retained release artifacts"
 fi
 
@@ -109,7 +109,7 @@ grep -Fq 'StrictHostKeyChecking=yes' "${SCRIPT}" || fail "strict VPS host-key ch
 if (
   set --
   TICKET_BOOTSTRAP_LIBRARY_ONLY=1 source "${SCRIPT}"
-  TICKET_ADB_TARGET=8.8.8.8:5555
+  TICKET_ADB_TARGET=192.0.2.1:5555
   validate_ticket_adb_target_privacy
 ) >/dev/null 2>&1; then
   fail "public ADB target was accepted without an explicit override"
@@ -117,7 +117,7 @@ fi
 (
   set --
   TICKET_BOOTSTRAP_LIBRARY_ONLY=1 source "${SCRIPT}"
-  TICKET_ADB_TARGET=100.76.50.43:5555
+  TICKET_ADB_TARGET=192.0.2.1:5555
   validate_ticket_adb_target_privacy
 ) || fail "CGNAT/Tailscale ADB target was rejected"
 
@@ -175,10 +175,10 @@ fi
 rm -rf "${host_key_dir}"
 
 adb_pair_dir="$(mktemp -d)"
-mkdir -p "${adb_pair_dir}/mirror/etc/arbuzas/secrets/android-adb" "${adb_pair_dir}/bin"
-printf 'private-placeholder\n' > "${adb_pair_dir}/mirror/etc/arbuzas/secrets/android-adb/adbkey"
-printf 'matching-public comment\n' > "${adb_pair_dir}/mirror/etc/arbuzas/secrets/android-adb/adbkey.pub"
-chmod 600 "${adb_pair_dir}/mirror/etc/arbuzas/secrets/android-adb/adbkey"
+mkdir -p "${adb_pair_dir}/mirror/etc/example.invalid/secrets/android-adb" "${adb_pair_dir}/bin"
+printf 'private-placeholder\n' > "${adb_pair_dir}/mirror/etc/example.invalid/secrets/android-adb/adbkey"
+printf 'matching-public comment\n' > "${adb_pair_dir}/mirror/etc/example.invalid/secrets/android-adb/adbkey.pub"
+chmod 600 "${adb_pair_dir}/mirror/etc/example.invalid/secrets/android-adb/adbkey"
 cat > "${adb_pair_dir}/bin/adb" <<'SH'
 #!/usr/bin/env bash
 printf 'matching-public generated\n'
@@ -191,7 +191,7 @@ chmod 755 "${adb_pair_dir}/bin/adb"
   PATH="${adb_pair_dir}/bin:${PATH}"
   validate_server_adb_key_pair
 ) || fail "matching server ADB key pair was rejected"
-printf 'different-public comment\n' > "${adb_pair_dir}/mirror/etc/arbuzas/secrets/android-adb/adbkey.pub"
+printf 'different-public comment\n' > "${adb_pair_dir}/mirror/etc/example.invalid/secrets/android-adb/adbkey.pub"
 if (
   set --
   TICKET_BOOTSTRAP_LIBRARY_ONLY=1 source "${SCRIPT}"
@@ -219,7 +219,7 @@ runtime_block = source.split("preflight_server_runtime() {", 1)[1].split("server
 if "command -v tar" in access_block or "command -v tar" not in runtime_block:
     raise SystemExit("tar must be validated after the optional prerequisite install, not before it")
 mirror_block = source.split("prepare_server_recovery_mirror() {", 1)[1].split("ticket_oidc_issuer() {", 1)[0]
-full_audit = mirror_block.index('ARBUZAS_HOST_MIRROR_PROFILE="arbuzas"')
+full_audit = mirror_block.index('ARBUZAS_HOST_MIRROR_PROFILE="example.invalid"')
 narrow_pull = mirror_block.index('ARBUZAS_HOST_MIRROR_PROFILE="${TICKET_MIRROR_PROFILE}"')
 if full_audit > narrow_pull or 'SERVER_TARGET_CONFIG_EMPTY == 0' not in mirror_block:
     raise SystemExit("new nonempty recovery mirrors do not audit the authoritative full mirror first")

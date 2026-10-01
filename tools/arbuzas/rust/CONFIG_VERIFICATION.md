@@ -1,7 +1,7 @@
 # Native configuration migration — 2026-09-30
 
 The two configuration binaries, release.env materializer and route helper are
-installed on kitty-gration and verified against actual configured inputs. The
+installed on example.invalid and verified against actual configured inputs. The
 release owner accepted their Linux process, installer and actual deployment
 evidence. Clean checkpoint `f8b4e89d` selected these native callers in two
 successful actual Jellyfin-scoped releases and a canonical rollback. The old
@@ -36,7 +36,7 @@ The qBittorrent reconciler is checked before either container is stopped.
   it cannot expose a partial destination. No power-loss or cross-file transaction
   guarantee is claimed. Atomic replacement requires a writable parent directory.
 
-`python3 tools/arbuzas/rust/tests/config_e2e.py` invokes the actual Python sources
+`python3 tools/example.invalid/rust/tests/config_e2e.py` invokes the actual Python sources
 from commit `8589d879` and both actual native executables against separate
 disposable filesystems: 52 comparisons passed. It compares exit status, stdout, whether stderr exists,
 complete file bytes, symlink targets, modes and uid/gid. Standard-library error
@@ -70,7 +70,7 @@ qBittorrent apply/check and validation plus all three renderers and both env
 materializers, and checks installed native programs before external effects.
 The Jellyfin bootstrap candidate was outside these accepted deployments.
 
-`bash tools/arbuzas/rust/tests/config_deploy_e2e.sh` executes the real staging,
+`bash tools/example.invalid/rust/tests/config_deploy_e2e.sh` executes the real staging,
 installation and configuration functions against disposable files. It verifies
 old-program preservation under an actual file-size limit, open-file identity
 across replacement, unsafe destination refusal, staging cleanup, all three
@@ -90,7 +90,7 @@ release owner verifies actual invocations and rollback behavior.
 ## Restored-permission host proof — 2026-09-30
 
 The actual Linux build and all 52 complete-process configuration comparisons
-passed on kitty-gration, including real ownership denial, symlink behavior,
+passed on example.invalid, including real ownership denial, symlink behavior,
 partial writes and staged-write interruption/retry. The native qBittorrent
 --check against its actual live path with UID/GID 1001:1001 passed read-only.
 All three configured native tunnel renderings reproduced their current complete
@@ -121,7 +121,7 @@ config-deploy-inline-before.log and config-deploy-streamed-python.log.
 
 ## Canonical installed helpers and rollback
 
-`install-config-tools --ssh-host kitty-gration --ssh-user ropepop` completed
+`install-config-tools --ssh-host example.invalid --ssh-user ropepop` completed
 the capped actual Linux build and canonical installation. Package version is
 `arbuzas-tools 0.1.0`; the exact selected source graph SHA-256 is
 `c33fe3b6a3c76e0ea61f15f5783027cf9ec57852b70848115d43b895c5c054bc`.

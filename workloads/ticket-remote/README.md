@@ -1,6 +1,6 @@
 # Ticket Remote
 
-Public manager for `ticket.jolkins.id.lv`.
+Public manager for `example.invalid`.
 
 Start with [CURRENT.md](./CURRENT.md). That is the live Ticket product map: open the signed-in page, get a live picture, swipe the oval, open a fresh unused ticket, or request a control code.
 
@@ -99,7 +99,7 @@ output private.
 
 ## Availability Model
 
-Production currently depends on one kitty-gration host and one physical Pixel. State and configuration are recoverable, but there is no automatic host or phone failover; see [Ticket Remote disaster recovery](../../docs/runbooks/TICKET_REMOTE_DISASTER_RECOVERY.md) for the recovery and standby requirements.
+Production currently depends on one example.invalid host and one physical Pixel. State and configuration are recoverable, but there is no automatic host or phone failover; see [Ticket Remote disaster recovery](../../docs/runbooks/TICKET_REMOTE_DISASTER_RECOVERY.md) for the recovery and standby requirements.
 
 ## Runtime Containment
 
@@ -116,7 +116,7 @@ Production currently depends on one kitty-gration host and one physical Pixel. S
 - `TICKET_REMOTE_SESSION_SIGNING_KEY`
 - `TICKET_REMOTE_STATE_BACKEND=spacetime`
 - `TICKET_REMOTE_SPACETIME_DATABASE`
-- `TICKET_REMOTE_SPACETIME_OIDC_ISSUER=https://vilciens.kontrole.info/oidc` on kitty-gration, matching the public train OIDC issuer that publishes the runtime signing key.
+- `TICKET_REMOTE_SPACETIME_OIDC_ISSUER=https://vilciens.kontrole.info/oidc` on example.invalid, matching the public train OIDC issuer that publishes the runtime signing key.
 - `TICKET_REMOTE_SPACETIME_OIDC_AUDIENCE=train-bot-web`
 - `TICKET_REMOTE_SPACETIME_SERVICE_SUBJECT=service:ticket-remote`
 - `TICKET_REMOTE_SPACETIME_SERVICE_ROLES=ticketremote_service`
@@ -135,7 +135,7 @@ Production currently depends on one kitty-gration host and one physical Pixel. S
 - `TICKET_REMOTE_DEFAULT_PHONE_BACKEND_ID`
 - `TICKET_REMOTE_ACTIVE_PHONE_BACKEND_FILE`
 
-Cloudflare remains only the HTTPS tunnel. SpacetimeAuth is the public email-login front door, and SpacetimeDB remains the ticket membership and session state source of truth. There is still no public ADB, browser-direct phone access, Docker control, public media port, separate media service, broad `/etc/arbuzas/secrets` mount, Pixel ADB key mount, or extra ticket Docker unit.
+Cloudflare remains only the HTTPS tunnel. SpacetimeAuth is the public email-login front door, and SpacetimeDB remains the ticket membership and session state source of truth. There is still no public ADB, browser-direct phone access, Docker control, public media port, separate media service, broad `/etc/example.invalid/secrets` mount, Pixel ADB key mount, or extra ticket Docker unit.
 # Readiness notifications
 
 Monitoring starts off. Owners enable it independently of stream/cold mode;
@@ -144,7 +144,7 @@ must open the installed Home Screen app and tap the notification control.
 
 Set `TICKET_REMOTE_WEB_PUSH_KEY_FILE` to a private JSON file containing matching
 base64url P-256 `publicKey` and `privateKey` values. Production mounts
-`/etc/arbuzas/secrets/ticket-remote/web-push.secret` into the web container only.
+`/etc/example.invalid/secrets/ticket-remote/web-push.secret` into the web container only.
 Keep that key stable: changing it requires devices to subscribe again. Without
 the file configured, health monitoring works but subscription is unavailable.
 The public service worker at `/ticket-notifications-sw.js` handles notifications

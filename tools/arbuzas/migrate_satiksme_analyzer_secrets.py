@@ -175,7 +175,7 @@ def main() -> int:
     parser.add_argument("--secrets-dir", required=True)
     parser.add_argument(
         "--runtime-secret-root",
-        default="/etc/arbuzas/secrets/satiksme-chat-analyzer",
+        default="/etc/example.invalid/secrets/satiksme-chat-analyzer",
     )
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--set-google-key-stdin", action="store_true")

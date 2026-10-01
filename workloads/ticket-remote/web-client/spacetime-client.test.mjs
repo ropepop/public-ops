@@ -52,7 +52,7 @@ test('client receives state without newer WebKit APIs and keeps heartbeat failur
   vm.runInContext('Promise.withResolvers = undefined', context);
   vm.runInContext(bundle.outputFiles[0].text, context);
   const client=context.TicketSpacetime.create({ host:'https://fixture.invalid',database:'fixture',ticketId:'fixture',
-    email:'fixture@example.test',sessionId:'fixture',accountScopeId:'a'.repeat(64),automaticReconnect:false },
+    email:'user@example.invalid',sessionId:'fixture',accountScopeId:'a'.repeat(64),automaticReconnect:false },
     { onStatus: (...args) => statuses.push(args), onState: state => states.push(state) });
   client.connect();
   assert.deepEqual(calls.filter(([kind]) => kind === 'compression'), [['compression', 'none']]);

@@ -26,7 +26,7 @@ use maintenance::ticketremote_owner_set_maintenance;
 
 fn idle_fixture_seed(ctx: &ReducerContext, ticket: &str) {
     ticketremote_service_bootstrap(ctx, ticket.into(), "Idle fixture".into(),
-        "fixture@example.test".into(), "pixel".into(), "http://127.0.0.1:9".into(),
+        "user@example.invalid".into(), "pixel".into(), "http://127.0.0.1:9".into(),
         "fixture".into(), "https://example.test".into(), "fixture".into()).unwrap();
     let clock = now(ctx);
     upsert_row!(ctx, ticketremote_phone_control_state, TicketremotePhoneControlState {
@@ -60,7 +60,7 @@ fn idle_fixture_claim(ctx: &ReducerContext, ticket: &str, action: &str, session:
 }
 
 fn idle_fixture_focus(ctx: &ReducerContext, ticket: &str, session: &str, active: bool, clock: &str) {
-    upsert_stream_viewer_focus(ctx, ticket, "pixel", session, "fixture@example.test", active, clock);
+    upsert_stream_viewer_focus(ctx, ticket, "pixel", session, "user@example.invalid", active, clock);
 }
 
 fn idle_fixture_finish(ctx: &ReducerContext, ticket: &str, action: &str, view: &str, clock: &str) {
@@ -121,7 +121,7 @@ fn idle_fixture_conflict(ctx: &ReducerContext, ticket: &str, code: bool, active:
             ctx.db.ticketremote_control_code_request().id().update(row);
         } else { delete_control_code_request(ctx, &request); }
     } else if active {
-        insert_vivi_reauth_attempt(ctx, ticket, "pixel", &request, "fixture", "fixture@example.test",
+        insert_vivi_reauth_attempt(ctx, ticket, "pixel", &request, "fixture", "user@example.invalid",
             "running", "verifying_signed_in", "running", clock).unwrap();
     } else { ctx.db.ticketremote_vivi_reauth_attempt().id().delete(vivi_reauth_attempt_id(ticket, "pixel", &request)); }
 }
@@ -279,7 +279,7 @@ pub fn fixture_idle_case(ctx: &ReducerContext, case: String) -> Result<(), Strin
         "claim" => {
             assert_eq!(request_ticket_action_v3_impl(ctx, 3, &ticket, "pixel", "public-refresh",
                 "refresh_current_ticket", "browser_button", "user_request", "", "pc-fixture:1", "",
-                "fixture@example.test", &clock).unwrap_err(), "invalid_ticket_action_target");
+                "user@example.invalid", &clock).unwrap_err(), "invalid_ticket_action_target");
             idle_fixture_due(ctx, &ticket, ms, ms + 60_000);
             idle_refresh::reconcile(ctx, &ticket, "pixel", &clock);
             let action = idle_fixture_row(ctx, &ticket).actionId;
@@ -357,7 +357,7 @@ pub fn fixture_idle_case(ctx: &ReducerContext, case: String) -> Result<(), Strin
             } else if case == "blocked-busy" {
                 ticket_action_v3_upsert_pending(ctx, &ticket, "pixel", "other", "open_latest_unactivated", "fixture", &clock);
             } else {
-                queue_phone_intent(ctx, &ticket, "pixel", "queued", "fixture@example.test", &clock,
+                queue_phone_intent(ctx, &ticket, "pixel", "queued", "user@example.invalid", &clock,
                     QueuedPhoneIntent::Ticket { target: "open_latest_unactivated", source: "browser_button", reason: "user_request",
                         attempt: "", expected_revision: "pc-fixture:1", schedule: "" }).unwrap();
             }
@@ -419,7 +419,7 @@ def main():
             shutil.copy2(SOURCE / filename, module / filename)
         source = (module / "src/lib.rs").read_text()
         source = replace_function(source, "require_service", "\n    let _ = ctx; Ok(())\n")
-        source = replace_function(source, "client_email_from_auth", '\n    let _ = (ctx, ticket_id); Ok("fixture@example.test".into())\n')
+        source = replace_function(source, "client_email_from_auth", '\n    let _ = (ctx, ticket_id); Ok("user@example.invalid".into())\n')
         source = replace_function(source, "identity_connected", "\n    let _ = ctx; Ok(())\n")
         (module / "src/lib.rs").write_text(source + FIXTURE)
         target = SOURCE / "target/idle-refresh-fixture"

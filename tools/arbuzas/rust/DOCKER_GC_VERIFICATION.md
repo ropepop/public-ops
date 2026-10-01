@@ -14,7 +14,7 @@ interrupted or failed write leaves the old complete ledger available.
 ## Executable and real-host proof
 
 - `bash test_arbuzas_docker_gc.sh` passed with the native executable.
-- `python3 tools/arbuzas/rust/tests/docker_gc_e2e.py` passed 43 old/new executable
+- `python3 tools/example.invalid/rust/tests/docker_gc_e2e.py` passed 43 old/new executable
   comparisons, including corrupt/missing state, grace boundaries, protection,
   release families, deletion/pruning errors and symlinks. It additionally proves
   short-write preservation, real process-group interruption/retry, and lost
@@ -44,7 +44,7 @@ comparisons. Production deletion of unrelated historical releases was not part
 of this test. Destructive branch proof used the disposable Docker targets.
 
 The old Python source remains recoverable from Git at
-`cdad49f8:tools/arbuzas/docker_gc.py` and archived releases. Its real-host preview
+`cdad49f8:tools/example.invalid/docker_gc.py` and archived releases. Its real-host preview
 was executed successfully as rollback compatibility proof. The active duplicate
 source was removed only after the above checks passed.
 
@@ -74,7 +74,7 @@ using an older component bundle after more than ten newer shared bundles arrive;
 protecting only the global current and rollback directories would delete it.
 
 Cleanup now inspects every existing container completely before any effect.
-Its original Arbuzas image tag, restored rollback origin label, and proved
+Its original example.invalid image tag, restored rollback origin label, and proved
 release-owned bind sources protect their retained bundles and associated images.
 For a running bind through `/current`, Linux mount records identify the mounted
 source even after the alias advances. The shared `release_binds` parser maps
@@ -122,7 +122,7 @@ container and three unused directories are removed. Execution is pending with
 the release owner; local syntax checking is not host acceptance.
 
 The root release owner subsequently ran the canonical `cleanup-docker` preview
-on kitty-gration using source `0c878df8`. Complete actual container/mount
+on example.invalid using source `0c878df8`. Complete actual container/mount
 inspection passed, with zero selected images or release directories. The
 isolated retained-bind fixture then passed on the same host at 19:43:26 UTC,
 using the already-present official `rust:1.94-bookworm` shell image. The proposed

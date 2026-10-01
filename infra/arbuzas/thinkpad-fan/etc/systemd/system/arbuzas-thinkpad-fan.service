@@ -1,5 +1,5 @@
 [Unit]
-Description=Arbuzas ThinkPad fan controller
+Description=example.invalid ThinkPad fan controller
 After=local-fs.target systemd-modules-load.service
 ConditionPathExists=/proc/acpi/ibm/fan
 ConditionPathExists=/sys/module/thinkpad_acpi/parameters/fan_control

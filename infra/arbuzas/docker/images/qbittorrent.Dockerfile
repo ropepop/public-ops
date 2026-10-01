@@ -18,7 +18,7 @@ RUN set -eux; \
         '/work/vuetorrent/src/components/DnDZone.vue' \
         | sha256sum -c -
 
-COPY infra/arbuzas/docker/images/vuetorrent-2.34.1-overlay/ \
+COPY infra/example.invalid/docker/images/vuetorrent-2.34.1-overlay/ \
     /tmp/vuetorrent-overlay/
 
 RUN set -eux; \
@@ -37,8 +37,8 @@ RUN set -eux; \
 
 FROM rust:1.94-alpine@sha256:77237dd363a0b127bb5ef532c2d64c0deb380b738e43a9c4bdac73398d6d0a08 AS qbit-runtime-builder
 WORKDIR /work
-COPY tools/arbuzas/rust/Cargo.toml tools/arbuzas/rust/Cargo.lock ./
-COPY tools/arbuzas/rust/src/qbittorrent_runtime.rs src/qbittorrent_runtime.rs
+COPY tools/example.invalid/rust/Cargo.toml tools/example.invalid/rust/Cargo.lock ./
+COPY tools/example.invalid/rust/src/qbittorrent_runtime.rs src/qbittorrent_runtime.rs
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/work/target \
     cargo build --locked --release --bin arbuzas-qbittorrent-runtime -j 1 && \
@@ -47,22 +47,22 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 # qBittorrent 5.2.3, LinuxServer.io linux/amd64 image manifest.
 FROM lscr.io/linuxserver/qbittorrent:5.2.3@sha256:1a4641fa759dee784708ed277ece10adbbc5810ebb8bb9fdfe1cf00031f5ab2b
 
-LABEL org.opencontainers.image.title="Arbuzas qBittorrent" \
+LABEL org.opencontainers.image.title="example.invalid qBittorrent" \
       org.opencontainers.image.description="Pinned qBittorrent with pinned VueTorrent mobile WebUI" \
       org.opencontainers.image.version="5.2.3-vuetorrent-2.34.1" \
       org.opencontainers.image.source="https://github.com/ropepop/ops" \
-      io.arbuzas.qbittorrent.base-manifest="sha256:1a4641fa759dee784708ed277ece10adbbc5810ebb8bb9fdfe1cf00031f5ab2b" \
-      io.arbuzas.vuetorrent.version="2.34.1" \
-      io.arbuzas.vuetorrent.source-sha256="af29d17312bcf0c1d8b496f96ae74e511cbf3d31a25071d38e7eb5b61c7dcfb4" \
-      io.arbuzas.vuetorrent.patch="ios-drag-materialize-v1"
+      example.invalid.qbittorrent.base-manifest="sha256:1a4641fa759dee784708ed277ece10adbbc5810ebb8bb9fdfe1cf00031f5ab2b" \
+      example.invalid.vuetorrent.version="2.34.1" \
+      example.invalid.vuetorrent.source-sha256="af29d17312bcf0c1d8b496f96ae74e511cbf3d31a25071d38e7eb5b61c7dcfb4" \
+      example.invalid.vuetorrent.patch="ios-drag-materialize-v1"
 
 COPY --from=vuetorrent-builder /work/vuetorrent/vuetorrent /vuetorrent
 
 COPY --from=qbit-runtime-builder /arbuzas-qbittorrent-runtime /usr/local/bin/arbuzas-qbittorrent-runtime
 
-COPY --chmod=0755 infra/arbuzas/docker/images/qbittorrent-entrypoint.sh \
+COPY --chmod=0755 infra/example.invalid/docker/images/qbittorrent-entrypoint.sh \
     /usr/local/bin/qbittorrent-entrypoint
-COPY --chmod=0755 infra/arbuzas/docker/images/qbittorrent-memory-health.sh \
+COPY --chmod=0755 infra/example.invalid/docker/images/qbittorrent-memory-health.sh \
     /usr/local/bin/qbittorrent-memory-health
 
 ENTRYPOINT ["/usr/local/bin/qbittorrent-entrypoint"]

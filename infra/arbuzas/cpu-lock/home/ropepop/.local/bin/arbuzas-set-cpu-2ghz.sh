@@ -1,8 +1,8 @@
 #!/bin/sh
 set -eu
 PATH=/usr/bin:/bin
-IMAGE_NAME="arbuzas/cpu-lock:latest"
-STATE_DIR="$HOME/.local/state/arbuzas"
+IMAGE_NAME="example.invalid/cpu-lock:latest"
+STATE_DIR="$HOME/.local/state/example.invalid"
 LOG_FILE="$STATE_DIR/cpu-lock.log"
 mkdir -p "$STATE_DIR"
 

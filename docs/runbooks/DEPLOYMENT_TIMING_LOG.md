@@ -16,12 +16,12 @@ Use:
 ```bash
 workloads/operational-logging/scripts/report-deployment.sh run-start \
   --run-id "ops-20260722T010203Z" --source ops --action deploy \
-  --release-id "20260722T010203Z" --profile fast --target kitty-gration
+  --release-id "20260722T010203Z" --profile fast --target example.invalid
 
 workloads/operational-logging/scripts/report-deployment.sh run-complete \
   --run-id "ops-20260722T010203Z" --source ops --action deploy \
   --status ok --total-duration-ms 3214 \
-  --release-id "20260722T010203Z" --profile fast --target kitty-gration \
+  --release-id "20260722T010203Z" --profile fast --target example.invalid \
   --phase-bundle "upload_release=ok=812=1654@health=ok=1560=3214"
 ```
 

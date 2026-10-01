@@ -11,7 +11,7 @@ import unittest
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-CRATE = ROOT / 'tools/arbuzas/rust'
+CRATE = ROOT / 'tools/example.invalid/rust'
 ORACLE_COMMIT = 'a6dbd7b34c4db0e48dd6dab88f8834398977f199'
 
 

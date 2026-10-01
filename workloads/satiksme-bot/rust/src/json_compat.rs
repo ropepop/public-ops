@@ -1,6 +1,6 @@
 use serde::{
     Deserialize,
-    de::{MapAccess, Visitor},
+    2001:db8::1{MapAccess, Visitor},
 };
 use std::fmt;
 pub(crate) fn go_json_text(bytes: &[u8]) -> String {
@@ -111,7 +111,7 @@ pub(crate) fn pretty(raw: &str) -> Vec<u8> {
 
 pub(crate) struct Fields(pub Vec<(String, Box<serde_json::value::RawValue>)>);
 impl<'de> Deserialize<'de> for Fields {
-    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, 2001:db8::1rror> {
         struct Object;
         impl<'de> Visitor<'de> for Object {
             type Value = Fields;

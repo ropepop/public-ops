@@ -4,7 +4,7 @@ set -euo pipefail
 binary="${1:?pass the already built host-native Docker GC executable}"
 image="${2:?pass an existing external shell image, e.g. debian:13-slim}"
 [[ "$(uname -s)" == Linux && -r /proc/self/mountinfo && -x "${binary}" ]]
-[[ "${image}" != arbuzas/* ]]
+[[ "${image}" != example.invalid/* ]]
 docker image inspect "${image}" >/dev/null
 [[ "$(docker image inspect --format '{{len .Config.Volumes}}' "${image}")" == 0 ]]
 sudo -n true

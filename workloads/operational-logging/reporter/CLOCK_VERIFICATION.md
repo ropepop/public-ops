@@ -83,7 +83,7 @@ for `ops-validate-20260930T041256Z-95767`: started/running at
 04:12:57.417417Z, phase validate_release/ok with 4036ms duration and 4066ms
 total, and finished/ok with 4075ms total. Phase and finish share the atomic
 completion timestamp 04:13:01.256366Z. Their deterministic IDs are the existing
-deployment run/phase IDs, their component is kitty-gration:qbittorrent, and
+deployment run/phase IDs, their component is example.invalid:qbittorrent, and
 their profile is standard. No new write, authentication/session inspection,
 second reporter or broad history read was used to obtain the receipt. The
 phase total and final total are distinct observations. This is actual

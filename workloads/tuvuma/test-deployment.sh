@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-script="${root}/tools/arbuzas/deploy.sh"
+script="${root}/tools/example.invalid/deploy.sh"
 bash -n "${script}"
 
 # Exercise the actual CLI used by deploy-config, including its service ordering
 # filter. A correct path mapping alone does not prove that the app is emitted.
 changed_paths="$(mktemp "${TMPDIR:-/tmp}/tuvuma-changed-paths.XXXXXX")"
 trap 'rm -f "${changed_paths}"' EXIT
-printf 'etc/arbuzas/env/tuvuma.env\n' > "${changed_paths}"
-affected="$("${root}/tools/arbuzas/host-mirror.sh" affected --profile arbuzas --changed-paths-file "${changed_paths}")"
+printf 'etc/example.invalid/env/tuvuma.env\n' > "${changed_paths}"
+affected="$("${root}/tools/example.invalid/host-mirror.sh" affected --profile example.invalid --changed-paths-file "${changed_paths}")"
 [[ "${affected}" == 'tuvuma' ]] || {
   printf 'FAIL: Tuvuma env update must restart only tuvuma; CLI selected: %s\n' "${affected:-nothing}" >&2
   exit 1

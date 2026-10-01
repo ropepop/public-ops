@@ -1,0 +1,12 @@
+version: 1
+sources:
+  train_repo: /home/example/Documents/telegram train app
+  task_repo: /home/example/Documents/task-executor
+  pihole_dir: /home/example/Documents/pihole
+mappings:
+  - source: train_repo
+    target: workloads/train-bot
+  - source: task_repo
+    target: automation/task-executor
+  - source: pihole_dir
+    target: infra/pihole/secrets

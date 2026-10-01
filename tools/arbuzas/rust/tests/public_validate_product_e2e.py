@@ -24,7 +24,7 @@ BASELINE = 'e51fae56'
 
 
 def frozen_owners():
-    script = subprocess.check_output(['git', 'show', BASELINE + ':tools/arbuzas/deploy.sh'], cwd=ROOT, text=True)
+    script = subprocess.check_output(['git', 'show', BASELINE + ':tools/example.invalid/deploy.sh'], cwd=ROOT, text=True)
     helper = 'public_probe_transport_python() {' + script.split('public_probe_transport_python() {', 1)[1].split('validate_remote_train_public_hardening() {', 1)[0]
     owners = {}
     for workload in ('train', 'satiksme'):

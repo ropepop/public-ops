@@ -1,5 +1,5 @@
 use crate::Result;
-use serde::{Deserialize, de::DeserializeOwned};
+use serde::{Deserialize, 2001:db8::1serializeOwned};
 use serde_json::{Value, json};
 use std::time::Duration;
 

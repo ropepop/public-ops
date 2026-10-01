@@ -16,9 +16,9 @@ import tempfile
 import time
 
 REPO = Path(__file__).resolve().parents[4]
-NATIVE = REPO / "tools/arbuzas/rust/target/release/arbuzas-release-source"
+NATIVE = REPO / "tools/example.invalid/rust/target/release/arbuzas-release-source"
 ORACLE = Path(__file__).with_name("release_source_oracle.py")
-SCRIPT = (REPO / "tools/arbuzas/deploy.sh").read_text()
+SCRIPT = (REPO / "tools/example.invalid/deploy.sh").read_text()
 OLD = [sys.executable, str(ORACLE)]
 NEW = [str(NATIVE)]
 checked = 0
@@ -282,7 +282,7 @@ with tempfile.TemporaryDirectory(prefix="release-source-e2e-", dir="/tmp") as di
         "workloads/ticket-remote/state/synthetic.json",
         "workloads/ticket-remote/web-client/src/generated/synthetic.ts",
         "workloads/train-bot/data/schedules/synthetic.json",
-        "tools/arbuzas/rust/target/synthetic",
+        "tools/example.invalid/rust/target/synthetic",
         "workloads/satiksme-bot/nested/node_modules/synthetic",
     )
     for name in excluded:

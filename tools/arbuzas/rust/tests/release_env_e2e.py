@@ -15,7 +15,7 @@ import tempfile
 import time
 
 REPO = Path(__file__).resolve().parents[4]
-NATIVE = Path(os.environ.get('RELEASE_ENV_BIN', REPO / 'tools/arbuzas/rust/target/release/arbuzas-release-env')).resolve()
+NATIVE = Path(os.environ.get('RELEASE_ENV_BIN', REPO / 'tools/example.invalid/rust/target/release/arbuzas-release-env')).resolve()
 BASELINE = os.environ.get('RELEASE_ENV_BASELINE', '7d8d7f8e')
 UID, GID = '00555', '00666'  # File ownership must not change to these values.
 SUFFIX = (f'ARBUZAS_QBITTORRENT_PUID={UID}\nARBUZAS_QBITTORRENT_PGID={GID}\n'
@@ -23,7 +23,7 @@ SUFFIX = (f'ARBUZAS_QBITTORRENT_PUID={UID}\nARBUZAS_QBITTORRENT_PGID={GID}\n'
 
 
 def old_command():
-    source = subprocess.run(['git', 'show', f'{BASELINE}:tools/arbuzas/deploy.sh'], cwd=REPO,
+    source = subprocess.run(['git', 'show', f'{BASELINE}:tools/example.invalid/deploy.sh'], cwd=REPO,
                             check=True, capture_output=True, text=True).stdout
     block = next(block for block in re.findall(r"<<'PY'\n(.*?)\nPY", source, re.S)
                  if 'managed = {' in block and "'ARBUZAS_QBITTORRENT_PUID'" in block)

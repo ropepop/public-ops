@@ -9,11 +9,11 @@ fn preserves_go_number_spelling_and_struct_order_in_hashed_json() {
     let fixture: BTreeMap<String, Vec<(String, String)>> =
         serde_json::from_str(include_str!("fixtures/go-json-floats.json")).unwrap();
     for (bits, expected) in &fixture["64"] {
-        let value = f64::from_bits(u64::from_str_radix(bits, 16).unwrap());
+        let value = 2001:db8::1rom_bits(u64::from_str_radix(bits, 16).unwrap());
         assert_eq!(go_serialize(&value).unwrap(), *expected, "f64 {bits}");
     }
     for (bits, expected) in &fixture["32"] {
-        let value = f32::from_bits(u32::from_str_radix(bits, 16).unwrap());
+        let value = 2001:db8::1rom_bits(u32::from_str_radix(bits, 16).unwrap());
         assert_eq!(go_serialize(&value).unwrap(), *expected, "f32 {bits}");
     }
     #[derive(Serialize)]

@@ -23,17 +23,17 @@ def function(text, name):
 
 
 def main():
-    source = (ROOT / 'tools/arbuzas/deploy.sh').read_text()
-    binary = Path(os.environ.get('ARBUZAS_ROLLBACK_BINARY', ROOT / 'tools/arbuzas/rust/target/release/arbuzas-compose-rollback'))
+    source = (ROOT / 'tools/example.invalid/deploy.sh').read_text()
+    binary = Path(os.environ.get('ARBUZAS_ROLLBACK_BINARY', ROOT / 'tools/example.invalid/rust/target/release/arbuzas-compose-rollback'))
     if 'ARBUZAS_ROLLBACK_BINARY' not in os.environ:
         subprocess.run(['cargo', 'build', '--quiet', '--locked', '--release', '--manifest-path',
-                        str(ROOT / 'tools/arbuzas/rust/Cargo.toml'), '--bin', 'arbuzas-compose-rollback', '-j1'], check=True)
+                        str(ROOT / 'tools/example.invalid/rust/Cargo.toml'), '--bin', 'arbuzas-compose-rollback', '-j1'], check=True)
     with tempfile.TemporaryDirectory(prefix='arbuzas-rollback-live.') as tmp:
         local = Path(tmp)
         transport = local / 'transport.sh'
-        transport.write_text('set -euo pipefail\nARBUZAS_HOST=kitty-gration\nARBUZAS_USER=ropepop\n'
+        transport.write_text('set -euo pipefail\nARBUZAS_HOST=example.invalid\nARBUZAS_USER=ropepop\n'
                              "ARBUZAS_SSH_PORT=''\nARBUZAS_SSH_KNOWN_HOSTS_FILE=''\nROOT_FALLBACK_IMAGE=debian:13-slim\n" +
-                             '\n'.join(function(source, n) for n in ['remote_target', 'run_ssh', 'remote_root_shell']) +
+                             '\n'.join(function(source, n) for n in ['remote_target', 'run_ssh', 'remote_root_dispatch', 'remote_root_shell']) +
                              '\nremote_root_shell "$(cat)"\n')
         transport.chmod(0o600)
 
@@ -52,13 +52,13 @@ def main():
         names.append(fallback_service)
         pinned_service = 'rust_rollback_pinned_' + suffix
         names.append(pinned_service)
-        owned_alias = 'arbuzas/compose-rollback-fixture:expired_' + suffix
+        owned_alias = 'example.invalid/compose-rollback-fixture:expired_' + suffix
         alias_created = False
         q = shlex.quote
         current = remote_root + '/current'
         releases = remote_root + '/releases'
         try:
-            new_image = remote("id=$(docker ps -q --filter label=com.docker.compose.project=arbuzas --filter label=com.docker.compose.service=ticket_remote); docker inspect --format '{{.Image}}' \"$id\"")
+            new_image = remote("id=$(docker ps -q --filter label=com.docker.compose.project=example.invalid --filter label=com.docker.compose.service=ticket_remote); docker inspect --format '{{.Image}}' \"$id\"")
             assert OLD_IMAGE != new_image
             remote(f'docker image inspect {q(OLD_IMAGE)} {q(new_image)} >/dev/null')
             for release, image in [('old', OLD_IMAGE), ('candidate', new_image)]:
@@ -69,18 +69,18 @@ def main():
                 model = {'services': {n: dict(row) for n in names}}
                 model['services'][main_service].update({'depends_on': [peer], 'volumes': ['../../../generated/marker:/fixture-marker:ro']})
                 raw = json.dumps(model)
-                remote(f"mkdir -p {q(directory + '/infra/arbuzas/docker')} {q(directory + '/generated')}; "
-                       f"printf '%s' {q(raw)} > {q(directory + '/infra/arbuzas/docker/compose.yml')}; "
+                remote(f"mkdir -p {q(directory + '/infra/example.invalid/docker')} {q(directory + '/generated')}; "
+                       f"printf '%s' {q(raw)} > {q(directory + '/infra/example.invalid/docker/compose.yml')}; "
                        f"printf '%s' {q(release)} > {q(directory + '/generated/marker')}; "
                        f"touch {q(directory + '/release.env')}")
 
             def up(selected):
-                remote(f"docker compose --project-name arbuzas --env-file {q(current + '/release.env')} "
-                       f"-f {q(current + '/infra/arbuzas/docker/compose.yml')} up -d --no-build --pull never --no-deps --force-recreate " +
+                remote(f"docker compose --project-name example.invalid --env-file {q(current + '/release.env')} "
+                       f"-f {q(current + '/infra/example.invalid/docker/compose.yml')} up -d --no-build --pull never --no-deps --force-recreate " +
                        ' '.join(q(n) for n in selected))
 
             def inspect(name):
-                return json.loads(remote(f"id=$(docker ps -aq --filter label=com.docker.compose.project=arbuzas --filter {q('label=com.docker.compose.service=' + name)}); docker inspect \"$id\""))[0]
+                return json.loads(remote(f"id=$(docker ps -aq --filter label=com.docker.compose.project=example.invalid --filter {q('label=com.docker.compose.service=' + name)}); docker inspect \"$id\""))[0]
 
             remote(f'ln -s {q(releases + "/old")} {q(current)}')
             up([peer])
@@ -103,13 +103,13 @@ def main():
             assert restored['Config']['Env'] == before['Config']['Env']
             assert inspect(peer)['Id'] == peer_before
             assert remote(f'docker exec {q(restored["Id"])} cat /fixture-marker') == 'old'
-            assert remote(f'docker ps -aq --filter label=com.docker.compose.project=arbuzas --filter {q("label=com.docker.compose.service=" + new_service)}') == ''
+            assert remote(f'docker ps -aq --filter label=com.docker.compose.project=example.invalid --filter {q("label=com.docker.compose.service=" + new_service)}') == ''
             assert remote(f'readlink -f {q(current)}') == releases + '/old'
             subprocess.run([str(binary), 'capture', str(transport), str(local / 'again.json'), releases, current, main_service], check=True)
             # External image and model are identical across these releases;
             # only mounted file bytes differ. Advancing /current does not change
             # the old container's bind inode or its Compose configuration hash.
-            remote(f'cp {q(releases + "/old/infra/arbuzas/docker/compose.yml")} {q(releases + "/candidate/infra/arbuzas/docker/compose.yml")}')
+            remote(f'cp {q(releases + "/old/infra/example.invalid/docker/compose.yml")} {q(releases + "/candidate/infra/example.invalid/docker/compose.yml")}')
             up([main_service])
             external_before = inspect(main_service)
             remote(f'ln -sfn {q(releases + "/candidate")} {q(current)}')
@@ -134,7 +134,7 @@ def main():
             # no image is pulled and no production container is selected.
             registry_pin = 'rust@sha256:77237dd363a0b127bb5ef532c2d64c0deb380b738e43a9c4bdac73398d6d0a08'
             pinned_image = remote(f"docker image inspect --format '{{{{.Id}}}}' {q(registry_pin)}")
-            config_path = releases + '/candidate/infra/arbuzas/docker/compose.yml'
+            config_path = releases + '/candidate/infra/example.invalid/docker/compose.yml'
             pinned_model = json.loads(remote('cat ' + q(config_path)))
             pinned_model['services'][pinned_service]['image'] = registry_pin
             remote(f'printf %s {q(json.dumps(pinned_model))} > {q(config_path)}')
@@ -172,7 +172,7 @@ def main():
             fixed_marker = remote_root + '/fixed-marker'
             release_alias = remote_root + '/release-alias'
             remote(f"printf fixed > {q(fixed_marker)}\nln -s {q(releases + '/old/generated/marker')} {q(release_alias)}")
-            config_path = releases + '/candidate/infra/arbuzas/docker/compose.yml'
+            config_path = releases + '/candidate/infra/example.invalid/docker/compose.yml'
             model = json.loads(remote('cat ' + q(config_path)))
             fallback_row = {'image': owned_alias, 'entrypoint': ['/bin/sh', '-c'], 'command': ['sleep 300'],
                             'environment': {'PRIVATE_FIXTURE': 'fixed-$$value'}, 'network_mode': 'none',
@@ -196,7 +196,7 @@ def main():
             nonstrict.write_text('set -u\nfixture_command_text=$(cat)\n'
                                 'case "$fixture_command_text" in *" config --format json"*|*" config --hash "*) '
                                 f'printf config >> {q(str(config_calls))} ;; esac\n'
-                                'printf %s "$fixture_command_text" | ssh kitty-gration sudo -n bash -s\n')
+                                'printf %s "$fixture_command_text" | ssh example.invalid sudo -n bash -s\n')
             nonstrict.chmod(0o600)
             guard_baseline = os.environ.get('ARBUZAS_ROLLBACK_GUARD_BASELINE')
             remote('rm ' + q(fixed_marker))
@@ -261,9 +261,9 @@ def main():
         finally:
             # Separate explicit names: Docker filters of one kind otherwise OR
             # together, and no project-wide cleanup is permitted here.
-            remote('\n'.join(f'ids=$(docker ps -aq --filter label=com.docker.compose.project=arbuzas --filter {q("label=com.docker.compose.service=" + n)}); [ -z "$ids" ] || docker rm -f $ids >/dev/null' for n in names) +
+            remote('\n'.join(f'ids=$(docker ps -aq --filter label=com.docker.compose.project=example.invalid --filter {q("label=com.docker.compose.service=" + n)}); [ -z "$ids" ] || docker rm -f $ids >/dev/null' for n in names) +
                    f'\nrm -rf -- {q(remote_root)}')
-            assert remote('\n'.join(f'docker ps -aq --filter label=com.docker.compose.project=arbuzas --filter {q("label=com.docker.compose.service=" + n)}' for n in names)) == ''
+            assert remote('\n'.join(f'docker ps -aq --filter label=com.docker.compose.project=example.invalid --filter {q("label=com.docker.compose.service=" + n)}' for n in names)) == ''
             if alias_created:
                 remote(f'docker image rm {q(owned_alias)} >/dev/null')
                 assert remote(f"docker image inspect --format '{{{{.Id}}}}' {q(new_image)}") == new_image

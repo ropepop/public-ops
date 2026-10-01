@@ -2,7 +2,7 @@
 """Exercise the generated Train probe against a real, connection-counting server.
 
 Run with the host's Requests installation, or locally:
-uv run --with requests==2.32.3 python tools/arbuzas/test_train_public_transport.py
+uv run --with requests==2.32.3 python tools/example.invalid/test_train_public_transport.py
 """
 import ast
 import argparse
@@ -476,7 +476,7 @@ if __name__ == '__main__':
     with tempfile.TemporaryDirectory(prefix='public-transport-') as raw:
         if args.script is None:
             args.script = Path(raw) / 'frozen-deploy.sh'
-            args.script.write_bytes(subprocess.check_output(['git', 'show', 'e51fae56:tools/arbuzas/deploy.sh'], cwd=Path(__file__).resolve().parents[2]))
+            args.script.write_bytes(subprocess.check_output(['git', 'show', 'e51fae56:tools/example.invalid/deploy.sh'], cwd=Path(__file__).resolve().parents[2]))
         native = compile_native(Path(raw)) if args.native else None
         for workload in ('train', 'satiksme'):
             check(args.script, workload, native)

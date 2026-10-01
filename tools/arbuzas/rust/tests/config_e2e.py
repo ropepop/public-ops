@@ -12,7 +12,7 @@ import tempfile
 import time
 
 REPO = Path(__file__).resolve().parents[4]
-BIN = REPO / 'tools/arbuzas/rust/target/release'
+BIN = REPO / 'tools/example.invalid/rust/target/release'
 BASELINE = os.environ.get('CONFIG_BASELINE', '8589d879')
 UID, GID = os.getuid(), os.getgid()
 
@@ -119,7 +119,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix='config-rust-e2e-') as tmp:
         base = Path(tmp).resolve()
         originals = {}
-        for owner,path in [('qbittorrent','infra/arbuzas/qbittorrent/reconcile-config.py'),('cloudflared','tools/arbuzas/render_cloudflared_config.py')]:
+        for owner,path in [('qbittorrent','infra/example.invalid/qbittorrent/reconcile-config.py'),('cloudflared','tools/example.invalid/render_cloudflared_config.py')]:
             original = base/(owner+'.py')
             original.write_bytes(subprocess.check_output(['git','show',f'{BASELINE}:{path}'],cwd=REPO))
             originals[owner]=original

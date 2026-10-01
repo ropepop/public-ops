@@ -1,8 +1,8 @@
-# Arbuzas RAM Maxout Investigation Plan
+# example.invalid RAM Maxout Investigation Plan
 
-**Goal:** Reconstruct why Arbuzas used all available RAM during deployment, then choose resource-conscious deployment and workload-splitting changes from measured facts instead of guesses.
+**Goal:** Reconstruct why example.invalid used all available RAM during deployment, then choose resource-conscious deployment and workload-splitting changes from measured facts instead of guesses.
 
-**Current known shape from repo docs and deploy code:** Arbuzas is a single-host Docker Compose runtime. A normal full deploy prepares a release bundle, builds the DNS image, runs DNS preparation commands, switches `/etc/arbuzas/current`, then runs `docker compose up -d --build --force-recreate` for the non-DNS services, recreates tunnels, recreates DNS, validates the stack, and only then runs cleanup. The Compose file currently has no memory limits. Build work happens on the Arbuzas host while existing containers are still running.
+**Current known shape from repo docs and deploy code:** example.invalid is a single-host Docker Compose runtime. A normal full deploy prepares a release bundle, builds the DNS image, runs DNS preparation commands, switches `/etc/example.invalid/current`, then runs `docker compose up -d --build --force-recreate` for the non-DNS services, recreates tunnels, recreates DNS, validates the stack, and only then runs cleanup. The Compose file currently has no memory limits. Build work happens on the example.invalid host while existing containers are still running.
 
 ## Finishing Criteria
 
@@ -10,7 +10,7 @@ This investigation is done only when all of these are true:
 
 - We have a timeline for the RAM maxout: deployment command, release id, start/end time, and the moment memory was exhausted.
 - We know whether the peak came from image builds, live containers, container recreation overlap, validation, DNS preparation, Docker cache behavior, logs/state growth, swap absence, or a combination.
-- We have a current steady-state footprint table by service: memory, disk/state, role, dependencies, and whether it is required to stay on kitty-gration.
+- We have a current steady-state footprint table by service: memory, disk/state, role, dependencies, and whether it is required to stay on example.invalid.
 - We have a deployment peak profile: which build or service pushed RAM up, how high it went, and what else was running at that time.
 - We have architecture options ranked by impact, risk, and effort: deploy sequencing, off-host builds, service grouping, memory limits, preflight checks, swap/zram, and possible workload split.
 - We have a chosen first change set with a rollback path and validation plan.
@@ -21,9 +21,9 @@ This investigation is done only when all of these are true:
 - Start read-only. Do not delete images, prune caches, restart containers, deploy, or change architecture during fact collection.
 - Do not print secrets, environment file contents, browser sessions, databases, or user activity logs.
 - Treat cleanup and migration as later actions. Cleanup can hide the evidence if it runs too early.
-- Use the Arbuzas SSH profile and the repo deploy entrypoint for deploy or validation actions:
-  - `./tools/arbuzas/deploy.sh deploy --ssh-host kitty-gration --ssh-user ropepop`
-  - `./tools/arbuzas/deploy.sh validate --release-id "<release-id>" --ssh-host kitty-gration --ssh-user ropepop`
+- Use the example.invalid SSH profile and the repo deploy entrypoint for deploy or validation actions:
+  - `./tools/example.invalid/deploy.sh deploy --ssh-host example.invalid --ssh-user ropepop`
+  - `./tools/example.invalid/deploy.sh validate --release-id "<release-id>" --ssh-host example.invalid --ssh-user ropepop`
 - If config/secrets/env are touched later, pull and reconcile the local host mirror first.
 
 ## Phase 1: Reconstruct The Incident
@@ -34,7 +34,7 @@ Evidence to collect:
 
 - The exact deployment command that was run.
 - The release id involved.
-- Approximate local and Arbuzas host time of the maxout.
+- Approximate local and example.invalid host time of the maxout.
 - Whether the deploy completed, failed, rolled back, or needed manual recovery.
 - Any terminal output from the deploy command.
 - Kernel and Docker evidence for memory pressure or killed processes.
@@ -42,10 +42,10 @@ Evidence to collect:
 Read-only host checks:
 
 ```bash
-ssh kitty-gration 'date; uptime; free -h; swapon --show || true'
-ssh kitty-gration 'journalctl -k --since "24 hours ago" --no-pager | grep -Ei "out of memory|oom|killed process|memory allocation|invoked oom" || true'
-ssh kitty-gration 'journalctl -u docker --since "24 hours ago" --no-pager | grep -Ei "oom|killed|memory|build|compose|container" || true'
-ssh kitty-gration 'docker events --since 24h --until 0s --filter event=oom --filter event=die --filter event=kill 2>/dev/null || true'
+ssh example.invalid 'date; uptime; free -h; swapon --show || true'
+ssh example.invalid 'journalctl -k --since "24 hours ago" --no-pager | grep -Ei "out of memory|oom|killed process|memory allocation|invoked oom" || true'
+ssh example.invalid 'journalctl -u docker --since "24 hours ago" --no-pager | grep -Ei "oom|killed|memory|build|compose|container" || true'
+ssh example.invalid 'docker events --since 24h --until 0s --filter event=oom --filter event=die --filter event=kill 2>/dev/null || true'
 ```
 
 Output to produce:
@@ -61,12 +61,12 @@ Purpose: understand today’s baseline before reproducing or changing anything.
 Read-only host checks:
 
 ```bash
-ssh kitty-gration 'date; hostname; uname -a; uptime; free -h; swapon --show || true'
-ssh kitty-gration 'df -h / /srv/arbuzas /etc/arbuzas /var/lib/docker 2>/dev/null || df -h'
-ssh kitty-gration 'docker ps --format "table {{.Names}}\t{{.Image}}\t{{.Status}}"'
-ssh kitty-gration 'docker stats --no-stream --format "table {{.Name}}\t{{.MemUsage}}\t{{.MemPerc}}\t{{.CPUPerc}}\t{{.BlockIO}}\t{{.PIDs}}"'
-ssh kitty-gration 'docker system df -v'
-ssh kitty-gration 'du -sh /srv/arbuzas/* /etc/arbuzas/releases /var/lib/docker 2>/dev/null || true'
+ssh example.invalid 'date; hostname; uname -a; uptime; free -h; swapon --show || true'
+ssh example.invalid 'df -h / /srv/example.invalid /etc/example.invalid /var/lib/docker 2>/dev/null || df -h'
+ssh example.invalid 'docker ps --format "table {{.Names}}\t{{.Image}}\t{{.Status}}"'
+ssh example.invalid 'docker stats --no-stream --format "table {{.Name}}\t{{.MemUsage}}\t{{.MemPerc}}\t{{.CPUPerc}}\t{{.BlockIO}}\t{{.PIDs}}"'
+ssh example.invalid 'docker system df -v'
+ssh example.invalid 'du -sh /srv/example.invalid/* /etc/example.invalid/releases /var/lib/docker 2>/dev/null || true'
 ```
 
 Service groups to attribute:
@@ -76,13 +76,13 @@ Service groups to attribute:
 - Phone group: `ticket_phone_bridge`, `phone_broker`, `ticket_remote`.
 - Public tunnel group: `train_tunnel`, `satiksme_tunnel`, `subscription_tunnel`, `ticket_remote_tunnel`.
 - DNS group: `dns_controlplane`.
-- Persistent state: `/srv/arbuzas/*`.
-- Release and build footprint: `/etc/arbuzas/releases`, Docker images, Docker build cache.
+- Persistent state: `/srv/example.invalid/*`.
+- Release and build footprint: `/etc/example.invalid/releases`, Docker images, Docker build cache.
 
 Output to produce:
 
 - One table with memory and disk by group.
-- Notes on what must stay on kitty-gration because of hardware, DNS ports, private state, or public routing.
+- Notes on what must stay on example.invalid because of hardware, DNS ports, private state, or public routing.
 - Notes on what is a candidate for splitting out later.
 
 ## Phase 3: Map The Deployment Peak
@@ -128,22 +128,22 @@ This phase should happen only after we agree on timing, because it may run a rea
 Start a lightweight host sampler before the deploy:
 
 ```bash
-ssh kitty-gration 'out="/tmp/arbuzas-ram-sampler-$(date +%Y%m%dT%H%M%S).log"; echo "$out"; while true; do echo "=== $(date -Is) ==="; free -m; docker stats --no-stream --format "{{.Name}}\t{{.MemUsage}}\t{{.CPUPerc}}\t{{.PIDs}}" 2>/dev/null || true; ps -eo pid,ppid,rss,pcpu,comm --sort=-rss | head -25; sleep 2; done | tee "$out"'
+ssh example.invalid 'out="/tmp/arbuzas-ram-sampler-$(date +%Y%m%dT%H%M%S).log"; echo "$out"; while true; do echo "=== $(date -Is) ==="; free -m; docker stats --no-stream --format "{{.Name}}\t{{.MemUsage}}\t{{.CPUPerc}}\t{{.PIDs}}" 2>/dev/null || true; ps -eo pid,ppid,rss,pcpu,comm --sort=-rss | head -25; sleep 2; done | tee "$out"'
 ```
 
 Then run one of these, depending on risk:
 
 ```bash
-./tools/arbuzas/deploy.sh deploy --services dns_controlplane --ssh-host kitty-gration --ssh-user ropepop
-./tools/arbuzas/deploy.sh deploy --services satiksme_bot --ssh-host kitty-gration --ssh-user ropepop
-./tools/arbuzas/deploy.sh deploy --ssh-host kitty-gration --ssh-user ropepop
+./tools/example.invalid/deploy.sh deploy --services dns_controlplane --ssh-host example.invalid --ssh-user ropepop
+./tools/example.invalid/deploy.sh deploy --services satiksme_bot --ssh-host example.invalid --ssh-user ropepop
+./tools/example.invalid/deploy.sh deploy --ssh-host example.invalid --ssh-user ropepop
 ```
 
 After the run, stop the sampler and copy the log into evidence:
 
 ```bash
-mkdir -p ops/evidence/arbuzas/2026-06-04-ram-maxout
-scp kitty-gration:/tmp/arbuzas-ram-sampler-*.log ops/evidence/arbuzas/2026-06-04-ram-maxout/
+mkdir -p ops/evidence/example.invalid/2026-06-04-ram-maxout
+scp example.invalid:/tmp/arbuzas-ram-sampler-*.log ops/evidence/example.invalid/2026-06-04-ram-maxout/
 ```
 
 Output to produce:
@@ -161,7 +161,7 @@ Evaluate these options only after Phases 1-4 have facts:
 - Split full deploy into waves so only one heavy build runs at a time.
 - Add a deploy preflight that refuses a full build when available RAM and swap are below a measured threshold.
 - Add a deploy sampler or summary so every release records peak memory.
-- Build images away from kitty-gration and only ship finished images to the host.
+- Build images away from example.invalid and only ship finished images to the host.
 - Add runtime memory ceilings for services that can safely restart if they misbehave.
 - Add swap or zram if the host has none or too little emergency headroom.
 - Split workload groups across hosts:
@@ -189,15 +189,15 @@ Possible first changes, depending on measured cause:
 Verification after any change:
 
 ```bash
-bash -n tools/arbuzas/deploy.sh
-./tools/arbuzas/deploy.sh validate --release-id "<release-id>" --ssh-host kitty-gration --ssh-user ropepop
+bash -n tools/example.invalid/deploy.sh
+./tools/example.invalid/deploy.sh validate --release-id "<release-id>" --ssh-host example.invalid --ssh-user ropepop
 ```
 
 Then repeat the same sampler from Phase 4 and compare peak memory against the baseline.
 
 ## First Pass Local Findings
 
-- The full deploy path builds on kitty-gration, not just locally.
+- The full deploy path builds on example.invalid, not just locally.
 - Cleanup runs after successful deploy/rollback, so it does not protect the peak build moment.
 - The Compose file has no visible memory ceilings.
 - The DNS image runs a Rust release build.

@@ -16,7 +16,7 @@ fn memory_report_cli_preserves_outputs_and_failed_runs_preserve_snapshots() {
                 "--meminfo",
                 meminfo.to_str().unwrap(),
                 "--source-label",
-                "kitty-gration sample",
+                "example.invalid sample",
             ])
             .args(args)
             .output()
@@ -30,7 +30,7 @@ fn memory_report_cli_preserves_outputs_and_failed_runs_preserve_snapshots() {
         String::from_utf8_lossy(&result.stderr)
     );
     let report: Value = serde_json::from_slice(&result.stdout).unwrap();
-    assert_eq!(report["source"], "kitty-gration sample");
+    assert_eq!(report["source"], "example.invalid sample");
     assert_eq!(report["real_pressure_kb"], 1_102_356);
     assert_eq!(report["provider_like_kb"], 3_239_132);
     assert_eq!(report["reclaimable_cache_kb"], 2_626_412);

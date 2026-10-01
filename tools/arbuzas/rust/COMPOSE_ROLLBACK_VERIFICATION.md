@@ -9,7 +9,7 @@ not proof of a running service's source.
 
 On September 30, actual read-only capture found that the running qBittorrent
 image `sha256:93b99af2707337dc21ec8c41deaf215448eea76308f4eab30d9f35e027e185d2`
-retained its original tag `arbuzas/qbittorrent:20260904T025801Z`, but that
+retained its original tag `example.invalid/qbittorrent:20260904T025801Z`, but that
 original release directory had been removed. Its two mounts are fixed live
 storage. The retained current release `rust-native-tiny-20260930-r2`, with the
 original image reference substituted only in memory, produced the exact running
@@ -37,9 +37,9 @@ remain readable without the optional `originalImage` field.
 Verification commands from the repository root:
 
 ```sh
-python3 tools/arbuzas/test_compose_rollback.py
-python3 tools/arbuzas/test_compose_rollback_live.py
-python3 tools/arbuzas/rust/tests/docker_gc_e2e.py
+python3 tools/example.invalid/test_compose_rollback.py
+python3 tools/example.invalid/test_compose_rollback_live.py
+python3 tools/example.invalid/rust/tests/docker_gc_e2e.py
 ```
 
 The local fixture passed the existing mixed-release, missing-image, drift,
@@ -51,7 +51,7 @@ Two direct no-errexit transport controls rejected missing fixed source and
 environment files before configuration/hash requests. The pre-guard candidate
 admitted the missing environment in that same supplied transport.
 
-The actual kitty-gration fixture used four uniquely named sleeping containers,
+The actual example.invalid fixture used four uniquely named sleeping containers,
 retained images, no network or ports, synthetic files and one owned image alias.
 Exact image/configuration recovery, fixed payload, receipt provenance and second
 capture passed. Direct and symlinked release binds were rejected while preserving

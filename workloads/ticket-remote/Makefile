@@ -86,7 +86,7 @@ client-hdr-real-gpu-serve:
 	cd ./web-client && npm run test:client-hdr-real-gpu:serve
 
 docker-image-build:
-	docker build -f ../../infra/arbuzas/docker/images/ticket-remote.Dockerfile -t arbuzas/ticket-remote:dev ../../
+	docker build -f ../../infra/example.invalid/docker/images/ticket-remote.Dockerfile -t example.invalid/ticket-remote:dev ../../
 
 clean-local:
 	rm -rf ./bin ./spacetimedb/node_modules ./spacetimedb/dist ./web-client/node_modules ./web-client/src/generated ./spacetime-sidecar/target

@@ -25,14 +25,14 @@ Owners can use **Sleep / cold mode** on `/admin?tab=tickets` for a real cold-ope
 Cold restart progress uses the additive `coldRestart*` fields on `ticketremote_stream_desired_state`. The sidecar forwards that existing database subscription over one authenticated local event stream. The relay reconciles a retained operation after restart and never releases the barrier from `desiredActive=false` alone. Keep the same production database and use `--delete-data=never` for this additive update. Install the compatible Pixel and relay/browser consumers before exposing the button.
 
 ```bash
-../../tools/arbuzas/deploy.sh deploy \
+../../tools/example.invalid/deploy.sh deploy \
   --services ticket_remote \
-  --ssh-host kitty-gration \
+  --ssh-host example.invalid \
   --ssh-user ropepop
 
-../../tools/arbuzas/deploy.sh validate \
+../../tools/example.invalid/deploy.sh validate \
   --services ticket_remote \
-  --ssh-host kitty-gration \
+  --ssh-host example.invalid \
   --ssh-user ropepop
 ```
 
@@ -68,9 +68,9 @@ Keep policy values, current actions and ownership rules in [CURRENT.md](../../wo
 ## Health Checks
 
 ```bash
-ssh kitty-gration 'docker compose -p arbuzas --env-file /etc/arbuzas/current/release.env -f /etc/arbuzas/current/infra/arbuzas/docker/compose.yml exec -T ticket_remote curl -fsS http://127.0.0.1:9338/api/v1/livez' | jq '.serverVersion, .assetVersion, .ok'
-cloudflared access curl https://ticket.jolkins.id.lv/api/v1/health | jq '.serverVersion, .phone, .directStream'
-cloudflared access curl -I https://ticket.jolkins.id.lv/ | rg -i 'cache-control|cdn-cache-control|cf-cache-status|clear-site-data'
+ssh example.invalid 'docker compose -p example.invalid --env-file /etc/example.invalid/current/release.env -f /etc/example.invalid/current/infra/example.invalid/docker/compose.yml exec -T ticket_remote curl -fsS http://127.0.0.1:9338/api/v1/livez' | jq '.serverVersion, .assetVersion, .ok'
+cloudflared access curl https://example.invalid/api/v1/health | jq '.serverVersion, .phone, .directStream'
+cloudflared access curl -I https://example.invalid/ | rg -i 'cache-control|cdn-cache-control|cf-cache-status|clear-site-data'
 ```
 
 Production normally uses SpacetimeAuth on the page. `/api/v1/livez` is the unauthenticated origin identity check; detailed `/api/v1/health` data requires an authenticated active Ticket member. Cloudflare Access remains a supported fallback mode; when it is selected, a plain request may redirect to Access login. Use the authenticated browser for user-facing and detailed-health checks and local container health for origin checks.
@@ -80,15 +80,15 @@ To confirm the newest page is live, compare the page's embedded version with `/a
 The sidecar health response also reports the configured central logging host/database and the last central write attempt, success, and error. That section is informational: check it explicitly when validating logging instead of relying only on the top-level Ticket database status.
 
 ```bash
-ssh kitty-gration 'docker compose -p arbuzas --env-file /etc/arbuzas/current/release.env -f /etc/arbuzas/current/infra/arbuzas/docker/compose.yml exec -T ticket_remote_spacetime_sidecar curl -fsS http://127.0.0.1:9346/healthz' | jq '.operationalLogging'
+ssh example.invalid 'docker compose -p example.invalid --env-file /etc/example.invalid/current/release.env -f /etc/example.invalid/current/infra/example.invalid/docker/compose.yml exec -T ticket_remote_spacetime_sidecar curl -fsS http://127.0.0.1:9346/healthz' | jq '.operationalLogging'
 ```
 
 For phone-stream failures, validate the private phone path before debugging the public page:
 
 ```bash
-ssh kitty-gration 'docker compose -p arbuzas --env-file /etc/arbuzas/current/release.env -f /etc/arbuzas/current/infra/arbuzas/docker/compose.yml exec -T ticket_phone_bridge /usr/local/bin/ticket-phone-bridge-health'
-ssh kitty-gration 'docker compose -p arbuzas --env-file /etc/arbuzas/current/release.env -f /etc/arbuzas/current/infra/arbuzas/docker/compose.yml exec -T ticket_remote sh -lc "curl -fsS http://ticket_phone_bridge:9388/api/v1/health"'
-ssh kitty-gration 'docker compose -p arbuzas --env-file /etc/arbuzas/current/release.env -f /etc/arbuzas/current/infra/arbuzas/docker/compose.yml logs --since 10m ticket_phone_bridge ticket_remote_spacetime_sidecar ticket_remote'
+ssh example.invalid 'docker compose -p example.invalid --env-file /etc/example.invalid/current/release.env -f /etc/example.invalid/current/infra/example.invalid/docker/compose.yml exec -T ticket_phone_bridge /usr/local/bin/ticket-phone-bridge-health'
+ssh example.invalid 'docker compose -p example.invalid --env-file /etc/example.invalid/current/release.env -f /etc/example.invalid/current/infra/example.invalid/docker/compose.yml exec -T ticket_remote sh -lc "curl -fsS http://ticket_phone_bridge:9388/api/v1/health"'
+ssh example.invalid 'docker compose -p example.invalid --env-file /etc/example.invalid/current/release.env -f /etc/example.invalid/current/infra/example.invalid/docker/compose.yml logs --since 10m ticket_phone_bridge ticket_remote_spacetime_sidecar ticket_remote'
 ```
 
 `ticket_phone_bridge` has its own healthcheck and watchdog. It verifies the Pixel is connected over ADB, the exact ADB forward exists, and the forwarded Pixel health endpoint answers. If that check fails while `socat` is still listening, the bridge loop stops the listener, removes the stale ADB forward, reconnects to the Pixel, and starts a fresh listener. Deploy validation checks this bridge directly and also proves that `ticket_remote` can reach the Pixel health endpoint through the private Compose network.
@@ -116,20 +116,20 @@ For a production cutover, publish and verify the central logging module and enro
 
 ## Cloudflare Access fallback
 
-Configure a self-hosted Access app for `ticket.jolkins.id.lv`.
+Configure a self-hosted Access app for `example.invalid`.
 
 - Login method: One-Time PIN / email.
 - Policy/session duration: `1 month`.
-- Bootstrap admin/member email: `ticket@jolkins.id.lv`.
+- Bootstrap admin/member email: `user@example.invalid`.
 - Service validates `Cf-Access-Jwt-Assertion`; set the app audience tag in `TICKET_REMOTE_CF_ACCESS_AUDIENCE`.
 - SpacetimeDB controls linked ticket membership after Cloudflare confirms identity.
 - After that membership check, the isolated Rust sidecar signs a five-minute member-proxy token with its real issuer and audience. The Spacetime module requires the dedicated proxy role, exact subject/email binding, verified email, and current membership; it does not grant the service role.
 
 ## Pixel Backend
 
-The phone backend is private to Ops through `ticket_phone_bridge`, which is the only private kitty-gration service `ticket_remote` should use for phone media. SpacetimeDB desired-state and command rows own stream and control intent; there is no intermediate session broker.
+The phone backend is private to Ops through `ticket_phone_bridge`, which is the only private example.invalid service `ticket_remote` should use for phone media. SpacetimeDB desired-state and command rows own stream and control intent; there is no intermediate session broker.
 `ticket_phone_bridge` connects to the Pixel over ADB on Tailscale, forwards the Pixel's local ticket stream port inside Docker, and exposes it only inside the private Docker network.
-The bridge uses the ADB key files in `/etc/arbuzas/secrets/android-adb/`, mounted read-only into the bridge container. Keep those files scoped to the bridge; they are what let Ops reach the already-authorized Pixel without asking Android to approve a new container identity.
+The bridge uses the ADB key files in `/etc/example.invalid/secrets/android-adb/`, mounted read-only into the bridge container. Keep those files scoped to the bridge; they are what let Ops reach the already-authorized Pixel without asking Android to approve a new container identity.
 
 The browser never receives the phone URL and never talks directly to the Pixel. It uses `ticket_remote` for authenticated H.264 media and uses direct member-only Spacetime state/reducers for control intent; `ticket_remote` talks privately to `ticket_phone_bridge`. Do not add public media ports, a separate public media service, or a second public tunnel unless there is a fresh decision to redesign the deployment.
 
@@ -155,7 +155,7 @@ Controle-code controls belong on the web page. The Pixel still enforces touch sa
 
 ## Availability Assumption
 
-The production path currently has one kitty-gration host and one physical Pixel. Recovery is procedural rather than automatic; use [TICKET_REMOTE_DISASTER_RECOVERY](./TICKET_REMOTE_DISASTER_RECOVERY.md) for the current limits and standby acceptance checks.
+The production path currently has one example.invalid host and one physical Pixel. Recovery is procedural rather than automatic; use [TICKET_REMOTE_DISASTER_RECOVERY](./TICKET_REMOTE_DISASTER_RECOVERY.md) for the current limits and standby acceptance checks.
 
 ## Evidence Paths
 

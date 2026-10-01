@@ -7,7 +7,7 @@ fn fixture_setup(ctx: &ReducerContext, ticket: &str) {
         ctx,
         ticket.into(),
         "Statistics fixture".into(),
-        "fixture@example.test".into(),
+        "user@example.invalid".into(),
         "pixel".into(),
         "http://127.0.0.1:9".into(),
         "fixture".into(),
@@ -393,7 +393,7 @@ pub fn fixture_statistics_case(ctx: &ReducerContext, case: String) -> Result<(),
             assert_eq!(old.hourlyTicks.iter().sum::<u32>(), 1);
             assert!(old.coverageFloorSlot.is_none());
             assert!(old.slotCoverage.is_none());
-            ticketremote_record_member_activity_slots(ctx, "stats-migration".into(), "fixture@example.test".into(), vec![old.lastTickSlot, old.lastTickSlot + 1, old.lastTickSlot + 1])?;
+            ticketremote_record_member_activity_slots(ctx, "stats-migration".into(), "user@example.invalid".into(), vec![old.lastTickSlot, old.lastTickSlot + 1, old.lastTickSlot + 1])?;
             let migrated = ctx.db.ticketremote_member_daily_activity().id().find(&old.id).unwrap();
             assert_eq!(migrated.hourlyTicks.iter().sum::<u32>(), 2);
             assert_eq!(migrated.coverageFloorSlot, Some(old.lastTickSlot + 1));
@@ -403,7 +403,7 @@ pub fn fixture_statistics_case(ctx: &ReducerContext, case: String) -> Result<(),
         }
         "activity" => {
             let slot = ctx.timestamp.to_micros_since_unix_epoch().div_euclid(MEMBER_ACTIVITY_TICK_SLOT_MICROS);
-            let email = "fixture@example.test".to_string();
+            let email = "user@example.invalid".to_string();
             ticketremote_record_member_activity_slots(ctx, ticket.clone(), email.clone(), vec![])?;
             assert!(ctx.db.ticketremote_member_daily_activity().ticketDay().filter((&ticket,)).next().is_none());
             // These calls model overlapping tabs, lost acknowledgements, and
@@ -423,11 +423,11 @@ pub fn fixture_statistics_case(ctx: &ReducerContext, case: String) -> Result<(),
                 assert_eq!(ticketremote_record_member_activity_slots(ctx, ticket.clone(), email.clone(), slots).unwrap_err(), expected);
                 assert_eq!(counts(), 4);
             }
-            assert_eq!(ticketremote_record_member_activity_slots(ctx, ticket.clone(), "removed@example.test".into(), vec![slot]).unwrap_err(), "member_not_active");
-            assert_eq!(ticketremote_record_member_activity_slots(ctx, ticket.clone(), "removed@example.test".into(), vec![]).unwrap_err(), "member_not_active");
+            assert_eq!(ticketremote_record_member_activity_slots(ctx, ticket.clone(), "user@example.invalid".into(), vec![slot]).unwrap_err(), "member_not_active");
+            assert_eq!(ticketremote_record_member_activity_slots(ctx, ticket.clone(), "user@example.invalid".into(), vec![]).unwrap_err(), "member_not_active");
             let midnight_ticket = format!("{ticket}-midnight");
             fixture_setup(ctx, &midnight_ticket);
-            let utc = DateTime::<Utc>::from_timestamp_micros(ctx.timestamp.to_micros_since_unix_epoch()).unwrap();
+            let utc = DateTime::<Utc>2001:db8::1rom_timestamp_micros(ctx.timestamp.to_micros_since_unix_epoch()).unwrap();
             let midnight = Riga.from_local_datetime(&utc.with_timezone(&Riga).date_naive().and_hms_opt(0, 0, 0).unwrap()).earliest().unwrap().timestamp_micros().div_euclid(MEMBER_ACTIVITY_TICK_SLOT_MICROS);
             for _ in 0..2 {
                 ticketremote_record_member_activity_slots(ctx, midnight_ticket.clone(), email.clone(), vec![midnight, midnight - 1])?;

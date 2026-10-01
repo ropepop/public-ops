@@ -1,7 +1,7 @@
 # Native manager verification — 2026-09-30
 
 The `tiny-vless-manager` replaces the complete six-action Python manager
-contract and is active on kitty-gration in `rust-native-tiny-20260930-r2`.
+contract and is active on example.invalid in `rust-native-tiny-20260930-r2`.
 Actual scoped deployment, historical rollback and exact native restoration
 passed full validation and all five real matching-Xray tunnels. The normal
 100-Mbit policy, five-profile topology,
@@ -30,10 +30,10 @@ from a mutable current-source copy:
 ```sh
 tiny_oracle=$(mktemp -d)
 git archive 2bb58075c1b537676b9ee3c1d71831ce68d08937 \
-  infra/arbuzas/tiny-vless | tar -xf - -C "$tiny_oracle"
+  infra/example.invalid/tiny-vless | tar -xf - -C "$tiny_oracle"
 ```
 
-Pass `$tiny_oracle/infra/arbuzas/tiny-vless/manage.py` and its parent directory
+Pass `$tiny_oracle/infra/example.invalid/tiny-vless/manage.py` and its parent directory
 as the fixture's third and fourth arguments, after the actual Linux manager
 and policy binaries. Run only inside its marked disposable Linux root. The
 62 CLI journeys retain the former upgrade test's floor, schema, counter,
@@ -135,7 +135,7 @@ The final rebuilt native candidate ran:
 
 ```sh
 sudo /tmp/tiny-host-native.sIBW5N/target/release/tiny-vless-manager \
-  validate --source-dir /etc/arbuzas/current/infra/arbuzas/tiny-vless --level full
+  validate --source-dir /etc/example.invalid/current/infra/example.invalid/tiny-vless --level full
 ```
 
 It passed the real current historical eight-file bundle: SQLite integrity;

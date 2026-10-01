@@ -132,7 +132,7 @@ struct Assets {
 
 impl Assets {
     fn load(root: &Path, supplied: Option<&Path>) -> io::Result<Self> {
-        let default = root.join("kitty-gration/build.json");
+        let default = root.join("example.invalid/build.json");
         let path = supplied.unwrap_or(&default);
         if path.is_symlink() || !path.is_file() {
             return Err(invalid(format!(
@@ -212,7 +212,7 @@ impl Assets {
             String::new()
         };
         format!(
-            r#"{START}{meta}<link rel="stylesheet" href="/kitty-gration/{}" data-kitty-netdata-mobile="stylesheet"><script defer src="/kitty-gration/{}" data-kitty-netdata-mobile="script"></script>{END}"#,
+            r#"{START}{meta}<link rel="stylesheet" href="/example.invalid/{}" data-kitty-netdata-mobile="stylesheet"><script defer src="/example.invalid/{}" data-kitty-netdata-mobile="script"></script>{END}"#,
             self.stylesheet, self.script
         )
     }

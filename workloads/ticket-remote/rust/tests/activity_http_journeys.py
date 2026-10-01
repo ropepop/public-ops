@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 from auth_http_journeys import Browser, KEY, SIDECAR_KEY
 from monitoring_http_journeys import cookie
 
-EMAIL = "activity@example.test"
+EMAIL = "user@example.invalid"
 SCOPE = hashlib.sha256(EMAIL.encode()).hexdigest()
 PATH = "/api/v1/activity"
 

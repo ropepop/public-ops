@@ -1,21 +1,21 @@
 # Tiny VLESS / 3X-UI
 
 This directory is the reproducible source for the existing 3X-UI/Xray Compose
-project on kitty-gration. The project deliberately remains separate from the
-main `arbuzas` Compose project so its database, client identities, listeners,
+project on example.invalid. The project deliberately remains separate from the
+main `example.invalid` Compose project so its database, client identities, listeners,
 and runtime naming do not change. It is no longer separately operated:
-`tools/arbuzas/deploy.sh` owns it through the first-class `tiny_vless` service
+`tools/example.invalid/deploy.sh` owns it through the first-class `tiny_vless` service
 selector, the same local-first mirror, and the same validation and rollback
 umbrella used by the other services.
 
 ## Ownership and paths
 
-- Source: `infra/arbuzas/tiny-vless/`
-- Canonical environment: `/etc/arbuzas/env/tiny-vless.env`
+- Source: `infra/example.invalid/tiny-vless/`
+- Canonical environment: `/etc/example.invalid/env/tiny-vless.env`
 - Canonical certificates, keys, and capability:
-  `/etc/arbuzas/secrets/tiny-vless/`
+  `/etc/example.invalid/secrets/tiny-vless/`
 - Live SQLite database: `/opt/tiny-vless/db`
-- SQLite-safe backups: `/srv/arbuzas/tiny-vless/backups`
+- SQLite-safe backups: `/srv/example.invalid/tiny-vless/backups`
 
 The environment and secret paths are covered by the existing local-first host
 mirror. The database is persistent application state; never place it in the
@@ -24,9 +24,9 @@ plaintext mirror or a release bundle.
 Pull, compare, and apply configuration through the existing umbrella:
 
 ```bash
-./tools/arbuzas/deploy.sh mirror-pull --ssh-host kitty-gration --ssh-user ropepop
-./tools/arbuzas/deploy.sh mirror-audit --ssh-host kitty-gration --ssh-user ropepop
-./tools/arbuzas/deploy.sh deploy-config --ssh-host kitty-gration --ssh-user ropepop
+./tools/example.invalid/deploy.sh mirror-pull --ssh-host example.invalid --ssh-user ropepop
+./tools/example.invalid/deploy.sh mirror-audit --ssh-host example.invalid --ssh-user ropepop
+./tools/example.invalid/deploy.sh deploy-config --ssh-host example.invalid --ssh-user ropepop
 ```
 
 Use `mirror-push` only for an intentional reviewed sync that should not restart
@@ -36,15 +36,15 @@ and secret paths and selects only `tiny_vless`.
 Deploy or validate the external project explicitly:
 
 ```bash
-./tools/arbuzas/deploy.sh deploy --services tiny_vless --validation-profile standard --ssh-host kitty-gration --ssh-user "$USER"
-./tools/arbuzas/deploy.sh validate --services tiny_vless --validation-profile standard --ssh-host kitty-gration --ssh-user "$USER"
+./tools/example.invalid/deploy.sh deploy --services tiny_vless --validation-profile standard --ssh-host example.invalid --ssh-user "$USER"
+./tools/example.invalid/deploy.sh validate --services tiny_vless --validation-profile standard --ssh-host example.invalid --ssh-user "$USER"
 ```
 
 An unscoped deploy includes tiny-VLESS health checks, but does not restart the
 VPN. A source rollout or recreation requires `--services tiny_vless`, so an
 unrelated application release cannot interrupt connected clients.
 
-The native manager and host policy are active on kitty-gration in
+The native manager and host policy are active on example.invalid in
 `rust-native-tiny-20260930-r2`. See [the verification record](rust/MANAGER_VERIFICATION.md)
 for actual process, SQLite, timer, artifact-cache, five-tunnel and live
 deployment/rollback checks.
@@ -149,7 +149,7 @@ Use the existing Tailscale Funnel HTTPS subscription whenever confidentiality
 or integrity matters.
 
 Install by copying the two safe template files to a temporary host location,
-then run `tools/arbuzas/configure_tiny_vless_clearnet_sub.py` as root with
+then run `tools/example.invalid/configure_tiny_vless_clearnet_sub.py` as root with
 `--template` and `--limits`. The helper emits only fixed validation fields; it
 never prints either subscription address, either token, or profile content.
 
@@ -164,16 +164,16 @@ unchanged. Do not add port hopping. Treat each database inbound and its matching
 Docker publication as one recovery unit.
 
 Run the guarded server-side mutation from this checkout by streaming
-`tools/arbuzas/configure_tiny_vless_mobility.py` to root on kitty-gration. The
+`tools/example.invalid/configure_tiny_vless_mobility.py` to root on example.invalid. The
 script prints only sanitized counts and preservation hashes; it never prints
 profile links or credentials.
 
-`tools/arbuzas/configure_tiny_vless_karing_compat.py` stages the Karing profile
+`tools/example.invalid/configure_tiny_vless_karing_compat.py` stages the Karing profile
 disabled, verifies the dedicated Docker port, then enables it only after the
 runtime configuration contains the explicit compatibility floor. It applies
 the same original-profile fingerprint guards and secret-free output policy.
 
-`tools/arbuzas/test_tiny_vless_mobility.py` performs secret-safe client-side
+`tools/example.invalid/test_tiny_vless_mobility.py` performs secret-safe client-side
 checks with an Xray binary matching the server. The five-profile suite checks
 the original profile, the three mobility profiles, and the Karing compatibility
 profile through real tunnels. Passing `--karing-core` adds the decisive check

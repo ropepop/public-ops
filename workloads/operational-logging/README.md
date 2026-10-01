@@ -138,7 +138,7 @@ its schema-only inventory mode; a Rust toolchain is required. The former Python
 interpreter override is retired. The fixture-backed inventory contract is
 included in `make test`, and the frozen CLI comparison and actual authenticated
 read-only receipts are recorded in
-[`PRIVATE_LOG_INVENTORY_VERIFICATION.md`](../../tools/arbuzas/rust/PRIVATE_LOG_INVENTORY_VERIFICATION.md).
+[`PRIVATE_LOG_INVENTORY_VERIFICATION.md`](../../tools/example.invalid/rust/PRIVATE_LOG_INVENTORY_VERIFICATION.md).
 
 ## Deployment timing reporter
 

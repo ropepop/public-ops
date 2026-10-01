@@ -3,13 +3,13 @@
 ## Purpose
 
 Jellyfin provides a small mobile-friendly view of the torrent library on
-kitty-gration. It is private to the tailnet and is designed for direct
+example.invalid. It is private to the tailnet and is designed for direct
 playback, not CPU-heavy video conversion.
 
 Normal access is:
 
 ```text
-https://arbuzas-vps.tail9345a.ts.net:29096
+https://example.invalid:29096
 ```
 
 Port `443` is not used. Tailscale terminates HTTPS on `29096` and forwards to
@@ -27,12 +27,12 @@ The separate `JellyfinAdmin` profile is hidden and has a strong password. Its
 password lives only at:
 
 ```text
-/etc/arbuzas/secrets/jellyfin/admin-password.secret
+/etc/example.invalid/secrets/jellyfin/admin-password.secret
 ```
 
 The file is root-owned with mode `0600`, is never mounted into the container,
 and is never placed in the release environment, container, logs, or operator
-notes. The normal Arbuzas host-mirror pull copies it into the local plaintext
+notes. The normal example.invalid host-mirror pull copies it into the local plaintext
 ops mirror with the other managed secrets. Use the hidden administrator only
 for server configuration.
 
@@ -52,18 +52,18 @@ root filesystem, all Linux capabilities removed, and privilege escalation
 disabled. Writable state is limited to these disk-backed host directories:
 
 ```text
-/srv/arbuzas/jellyfin/config
-/srv/arbuzas/jellyfin/cache
-/srv/arbuzas/jellyfin/tmp
-/srv/arbuzas/jellyfin/transcodes
+/srv/example.invalid/jellyfin/config
+/srv/example.invalid/jellyfin/cache
+/srv/example.invalid/jellyfin/tmp
+/srv/example.invalid/jellyfin/transcodes
 ```
 
 The torrent payload is mounted read-only at `/media`. Jellyfin cannot rename,
 alter, or delete a torrent. qBittorrent and its housekeeper remain the only
 owners of torrent lifecycle changes.
 
-The private Docker network is `172.29.247.0/28`; Jellyfin uses
-`172.29.247.2`. Only TCP `8096` is published, and only to host loopback. No
+The private Docker network is `192.0.2.1/28`; Jellyfin uses
+`192.0.2.1`. Only TCP `8096` is published, and only to host loopback. No
 UDP discovery ports are published.
 
 ## Playback and library behavior
@@ -98,9 +98,9 @@ filesystem monitor removes it from the library. Apply qBittorrent's
 Deploy only Jellyfin and its required configuration:
 
 ```bash
-./tools/arbuzas/deploy.sh deploy \
+./tools/example.invalid/deploy.sh deploy \
   --services jellyfin \
-  --ssh-host kitty-gration \
+  --ssh-host example.invalid \
   --ssh-user ropepop
 ```
 
@@ -112,10 +112,10 @@ publishes the Tailscale route. An existing administrator secret is preserved.
 Re-run the full Jellyfin checks with the deployed release identifier:
 
 ```bash
-./tools/arbuzas/deploy.sh validate \
+./tools/example.invalid/deploy.sh validate \
   --services jellyfin \
   --release-id "<release-id>" \
-  --ssh-host kitty-gration \
+  --ssh-host example.invalid \
   --ssh-user ropepop
 ```
 
@@ -126,7 +126,7 @@ exact Tailscale Serve route.
 
 ## Manual health checks
 
-On kitty-gration, the private host listener must return `Healthy`:
+On example.invalid, the private host listener must return `Healthy`:
 
 ```bash
 curl -fsS http://127.0.0.1:18096/health
@@ -136,7 +136,7 @@ From a device connected to the tailnet, the HTTPS endpoint must also return
 `Healthy`:
 
 ```bash
-curl -fsS https://arbuzas-vps.tail9345a.ts.net:29096/health
+curl -fsS https://example.invalid:29096/health
 ```
 
 Inspect the managed route without changing it:
@@ -154,7 +154,7 @@ Run the configuration drift check without showing the administrator secret:
 ```bash
 sudo -n /usr/local/libexec/arbuzas-jellyfin-bootstrap check \
   --url http://127.0.0.1:18096 \
-  --admin-password-file /etc/arbuzas/secrets/jellyfin/admin-password.secret
+  --admin-password-file /etc/example.invalid/secrets/jellyfin/admin-password.secret
 ```
 
 ## Recovery
@@ -170,7 +170,7 @@ If health fails, check in this order:
 4. Inspect `docker logs arbuzas-jellyfin-1` for startup or permission errors.
 5. Re-run targeted deployment and then targeted validation.
 
-Do not delete `/srv/arbuzas/jellyfin/config` as routine recovery: it contains
+Do not delete `/srv/example.invalid/jellyfin/config` as routine recovery: it contains
 the database, watched progress, users, and client sessions. Do not recreate or
 rotate the administrator secret while the existing Jellyfin configuration
 still uses it.
@@ -182,9 +182,9 @@ route and resolve the ownership conflict before retrying.
 Use the normal release rollback when the new release itself is faulty:
 
 ```bash
-./tools/arbuzas/deploy.sh rollback \
+./tools/example.invalid/deploy.sh rollback \
   --release-id "<previous-release-id>" \
   --services jellyfin \
-  --ssh-host kitty-gration \
+  --ssh-host example.invalid \
   --ssh-user ropepop
 ```

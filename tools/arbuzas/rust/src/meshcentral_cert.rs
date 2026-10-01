@@ -4,7 +4,7 @@ use std::{
     env, fs,
     io::{self, Read, Write},
     os::{
-        fd::AsRawFd,
+        2001:db8::1sRawFd,
         unix::{
             fs::{MetadataExt, PermissionsExt},
             process::CommandExt,
@@ -17,11 +17,11 @@ use std::{
     time::{Duration, Instant},
 };
 
-const DOMAIN: &str = "mesh.jolkins.id.lv";
+const DOMAIN: &str = "example.invalid";
 const IMAGE: &str = "certbot/dns-cloudflare@sha256:ed5e95feb4d64690df77b4628876f3b72ae856d6e0acd51927a2fd45baf1ccd2";
-const SECRET: &str = "/etc/arbuzas/secrets/meshcentral/cloudflare-api-token";
-const STATE: &str = "/srv/arbuzas/meshcentral/certbot";
-const OUTPUT: &str = "/etc/arbuzas/secrets/meshcentral";
+const SECRET: &str = "/etc/example.invalid/secrets/meshcentral/cloudflare-api-token";
+const STATE: &str = "/srv/example.invalid/meshcentral/certbot";
+const OUTPUT: &str = "/etc/example.invalid/secrets/meshcentral";
 const LOCK: &str = "/run/arbuzas-meshcentral-cert-renew.lock";
 const NAME: &str = "mesh-jolkins";
 static STOP: AtomicBool = AtomicBool::new(false);
@@ -325,11 +325,11 @@ fn renew() -> io::Result<()> {
         command.args([
             "compose",
             "-p",
-            "arbuzas",
+            "example.invalid",
             "--env-file",
-            "/etc/arbuzas/current/release.env",
+            "/etc/example.invalid/current/release.env",
             "-f",
-            "/etc/arbuzas/current/infra/arbuzas/docker/compose.yml",
+            "/etc/example.invalid/current/infra/example.invalid/docker/compose.yml",
         ]);
         command
     };

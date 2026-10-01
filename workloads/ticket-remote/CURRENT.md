@@ -435,7 +435,7 @@ require the target devices and an authorized test email. Separately, the public
 edge still adds Cloudflare NEL reporting headers; HTTP error reports can carry
 query strings even though application analytics and logs omit invitation tokens.
 The Ticket-only clearing rule is prepared in
-[`infra/arbuzas/cloudflare`](../../infra/arbuzas/cloudflare/README.md), but the
+[`infra/example.invalid/cloudflare`](../../infra/example.invalid/cloudflare/README.md), but the
 existing API token lacks rule access and the browser requires Cloudflare sign-in.
 Do not treat the complete error-report privacy requirement as verified until
 that rule is applied and checked. Unrelated local notification edits were
@@ -1431,7 +1431,7 @@ in the background. See the
 [cleanup report](../../ops/reports/2026-09/2026-09-10-ticket-cleanup.md) for scope,
 measurements, and proof boundaries.
 
-Live product: the signed-in page at `ticket.jolkins.id.lv`.
+Live product: the signed-in page at `example.invalid`.
 The phone shows ViVi. The page shows that picture and exposes one durable visual action engine for opening, registering, switching between the newest unused and recently activated tickets, re-detecting the newest ticket, and requesting a control code.
 
 ## Current jobs, in this order
@@ -1552,7 +1552,7 @@ waiting for warm-session expiry. See the [measured resource report](../../../pix
 - The registration slider keeps its existing native-scroll behavior: at least 8 px rightward travel, strictly less than 45 degrees from horizontal, or the keyboard threshold. Changed context, geometry, lifecycle, connection, expiry, a second pointer, or cancellation submits nothing. The top-left control-code corner remains passive and start-only.
 - Registration quotas, the fifteen-minute switch policy, durable scheduled re-detection, owner credential rules, and page-opening thirty-minute warmth are unchanged. Saving credentials does not touch the phone. Account switching preserves the distinct standard, optional fallback, and explicitly destructive full-reset modes.
 - Cut over additively: publish the database module, deploy the compatible phone, then deploy the browser/service. Retained legacy table shapes and terminal reconciliation may be removed only after old producers stop and pending work drains; never delete production data during publication. Once a backend has established its phone-control session, old-page mutation reducers reject with `ticket_client_reload_required`; only the common member command can admit new work. Retained legacy bodies and table shapes serve unmigrated backends and settlement only, and can be removed after all backends and retained clients have drained.
-- Edit `web-client/` sources and rebuild generated assets. Commit complete release inputs before deployment. Use `kitty-gration` explicitly and preserve local-first mirrors and regular-user access.
+- Edit `web-client/` sources and rebuild generated assets. Commit complete release inputs before deployment. Use `example.invalid` explicitly and preserve local-first mirrors and regular-user access.
 - Verify the signed-in page, durable settlement, phone result, and final quiet state separately. V2 performance acceptance uses the actual signed-in Brave page, as requested on 7 September; desktop presentation does not establish physical phone brightness.
 - Preserve the signed-in browser session, close only task-owned tabs, and keep private ticket content and credentials out of diagnostics. New bounded runtime events belong only in shared operational logging.
 
@@ -1574,7 +1574,7 @@ waiting for warm-session expiry. See the [measured resource report](../../../pix
 
 ## Continuous browser recovery
 
-Server v188 requires a current approved membership for every `/static/*` file, including old versioned URLs, and sends no-store headers for browsers and shared caches. Login remains independent of these files. `TestStaticFilesRequireCurrentMembership` covers the embedded file inventory, expired and removed sessions, conditional requests, and unavailable membership state. Purge the `ticket.jolkins.id.lv/static/` CDN prefix when deploying this change to remove previously public copies.
+Server v188 requires a current approved membership for every `/static/*` file, including old versioned URLs, and sends no-store headers for browsers and shared caches. Login remains independent of these files. `TestStaticFilesRequireCurrentMembership` covers the embedded file inventory, expired and removed sessions, conditional requests, and unavailable membership state. Purge the `example.invalid/static/` CDN prefix when deploying this change to remove previously public copies.
 
 Deployed as `ticket-private-static-20260910-v188` on 10 September. Required builds/tests and standard production validation passed; the stale-code deployment check now reads the release bundle because anonymous downloads are forbidden. The Cloudflare dashboard purged the static prefix. All 11 authenticated asset hashes matched the build with no-store headers, 46 public old/new-version and conditional probes returned 401, and fresh private-Brave email login showed the live ticket. A separate signed-in reload reached `LIVE_FRESH` without console errors. Test windows were closed without submitting Ticket actions or changing normal sessions.
 

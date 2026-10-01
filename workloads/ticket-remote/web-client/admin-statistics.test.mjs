@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { buildActivityStatisticsModel, activityDayKeys } from './admin-statistics-source.js';
 
 const hourly = (hour, count) => Array.from({ length: 24 }, (_, index) => index === hour ? count : 0);
-const member = { accountScopeId: 'scope-a', publicId: 'AB12', email: 'member@example.test', active: true };
+const member = { accountScopeId: 'scope-a', publicId: 'AB12', email: 'user@example.invalid', active: true };
 const base = { serverTime: '2026-09-09T21:10:00Z', actionStatisticsStartedAt: '2026-09-09T10:30:00Z', members: [member] };
 const actions = (overrides = {}) => ({ accountScopeId: member.accountScopeId, day: '2026-09-09',
   registrationAttempts: hourly(23, 2), registrationSuccesses: hourly(23, 1),
@@ -27,7 +27,7 @@ test('viewing and action entries share accurate user, day and window totals', ()
   assert.equal(model.totalSeconds, 255);
   assert.equal(day.hours[23].totalSeconds, 255);
   assert.equal(day.maxHourSeconds, 255);
-  assert.equal(entry.email, 'member@example.test');
+  assert.equal(entry.email, 'user@example.invalid');
   assert.equal('shortId' in entry, false);
   assert.equal('legend' in model, false);
   assert.equal(model.trackingStartLabel, 'Action counts since 2026-09-09 at 13:30 (Europe/Riga).');
@@ -48,7 +48,7 @@ test('action-only hours without a member remain visible without invented identit
 test('inactive members retain their known email', () => {
   const model = buildActivityStatisticsModel({ ...base, members: [{ ...member, active: false }], actionActivityDaily: [actions()] });
   const entry = model.activeDays[0].activeHours[0].entries[0];
-  assert.equal(entry.email, 'member@example.test');
+  assert.equal(entry.email, 'user@example.invalid');
   assert.equal(entry.active, false);
 });
 

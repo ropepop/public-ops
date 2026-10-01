@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://kitty-gration.local/schemas/ticket-phone-incident-trace.v1.schema.json",
+  "$id": "https://example.invalid/schemas/ticket-phone-incident-trace.v1.schema.json",
   "title": "ticket-phone-incident-trace.v1",
-  "description": "User-impact incident trace for the ticket_phone_bridge / ticket_remote / public ticket.jolkins.id.lv surface. Required for any production ticket incident. No secrets, no raw user IDs, no raw request IDs, no ticket control codes.",
+  "description": "User-impact incident trace for the ticket_phone_bridge / ticket_remote / public example.invalid surface. Required for any production ticket incident. No secrets, no raw user IDs, no raw request IDs, no ticket control codes.",
   "type": "object",
   "required": [
     "schema",

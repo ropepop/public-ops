@@ -88,8 +88,8 @@ impl Serialize for Time {
     }
 }
 impl<'de> Deserialize<'de> for Time {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        match Option::<String>::deserialize(deserializer)? {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, 2001:db8::1rror> {
+        match Option::<String>2001:db8::1serialize(deserializer)? {
             Some(raw) => raw.parse().map_err(serde::de::Error::custom),
             None => Ok(Self::default()),
         }

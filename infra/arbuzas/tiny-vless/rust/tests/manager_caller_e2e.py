@@ -13,7 +13,7 @@ import sys
 
 
 ROOT = Path('/releases/caller-fixture')
-SOURCE = ROOT / 'infra/arbuzas/tiny-vless'
+SOURCE = ROOT / 'infra/example.invalid/tiny-vless'
 QUERIES = Path('/caller-queries')
 EVENTS = Path('/caller-events')
 
@@ -100,10 +100,10 @@ remote_root_command() {
     assert code != 0 and not output and events == ['prepare', 'execute']
     write(native, binary, 0o755); count += 1
     alias = Path('/releases/caller-current'); alias.symlink_to(ROOT)
-    code, output, events = invoke(source=alias / 'infra/arbuzas/tiny-vless')
+    code, output, events = invoke(source=alias / 'infra/example.invalid/tiny-vless')
     assert code == 0 and json.loads(output)['argv'][2] == str(SOURCE)
     assert events == ['prepare', 'execute']; count += 1
-    code, output, events = invoke(source=ROOT / 'absent/infra/arbuzas/tiny-vless')
+    code, output, events = invoke(source=ROOT / 'absent/infra/example.invalid/tiny-vless')
     assert code != 0 and not output and not events; count += 1
     print(f'manager_caller_journeys={count} all_passed=true six_actions_native_historical=true transport_preparation_fail_closed=true live_vpn_mutated=false')
 

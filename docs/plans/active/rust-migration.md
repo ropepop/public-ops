@@ -118,7 +118,7 @@ unchanged source-footprint failure are in
 [`ops/reports/2026-09-30-rust-migration-final.md`](../../../ops/reports/2026-09-30-rust-migration-final.md).
 
 **September 30, 02:29 Europe/Riga:** the user restored full access in this
-chat and cancelled the proposed handoff. SSH to kitty-gration, actual Pixel
+chat and cancelled the proposed handoff. SSH to example.invalid, actual Pixel
 root/model reads, and reversible write/remove probes in ops `.git`, Pixel
 source and Pixel `.git` all passed. The prior access blocker is resolved.
 Implementation and live acceptance resume here; missing journeys below are
@@ -243,7 +243,7 @@ The ops caller audit found these remaining first-party policy owners:
   migrate disabled or unproved services merely to change language totals.
 - The external scheduled runner declares admission/backoff/continuation policy,
   but its actual GitHub execution/enabled state was not verified. It is separate
-  from kitty-gration and must first have its authority/status confirmed.
+  from example.invalid and must first have its authority/status confirmed.
 
 These are a caller inventory, not completed migrations or proof that every
 declared service is running. Working implementations are retained. Actual host,
@@ -271,7 +271,7 @@ The observations in this section precede restored access and the later deployed
 acceptance above. They are retained history, not current access or caller status.
 
 The current-tool inventory has no dedicated SSH or Android transport. A fresh
-canonical SSH read to `kitty-gration` still fails at TCP connection with
+canonical SSH read to `example.invalid` still fails at TCP connection with
 `Operation not permitted`. A trivial ADB `shell true` returned zero, but the
 subsequent meaningful root/device baseline failed because the ADB daemon could
 not install its listener on port 5037 (`Operation not permitted`). The trivial

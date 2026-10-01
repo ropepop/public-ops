@@ -25,7 +25,7 @@ remains available for rollback.
 At 12:07:51 and 12:08:02 UTC, the actual public HTTPS snapshot contained 330
 vehicles. All 330 public IDs were stable while all 330 rows advanced. Only the
 approved arrival, direction, heading, public ID, coordinate, mode, route, stop
-and timestamp fields were present. This check ran from kitty-gration; the local
+and timestamp fields were present. This check ran from example.invalid; the local
 Python HTTP client was refused by the edge and is not counted as client proof.
 
 The existing signed-in Brave session rendered the Arrow map with 325 vehicles,

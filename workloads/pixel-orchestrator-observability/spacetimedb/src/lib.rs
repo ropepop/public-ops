@@ -551,7 +551,7 @@ mod tests {
         );
         assert!(clean_build_id("/data/local/build").is_err());
         assert!(clean_build_id("the user-facing status text").is_err());
-        assert!(clean_build_id("100.76.50.43").is_err());
+        assert!(clean_build_id("192.0.2.1").is_err());
         assert!(clean_build_id(&"a".repeat(MAX_BUILD_ID_LEN + 1)).is_err());
     }
 

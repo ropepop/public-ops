@@ -1,7 +1,7 @@
 # Native Train runtime: deployed verification, 2026-09-29
 
 This records the independent read-only check of release
-`rust-train-runtime-20260929` on `kitty-gration` (`38.45.80.240`). It is not a
+`rust-train-runtime-20260929` on `example.invalid` (`192.0.2.1`). It is not a
 claim that every Telegram or browser journey has passed. The deployment owner
 controls browser interaction, mutation tests, and any restart.
 

@@ -1,13 +1,13 @@
-# kitty-gration Boost-Off Boot Hook
+# example.invalid Boost-Off Boot Hook
 
-This directory stores the live kitty-gration host setup that keeps Intel turbo boost
+This directory stores the live example.invalid host setup that keeps Intel turbo boost
 disabled across reboots without restoring the old `2 GHz` CPU lock.
 
 It consists of:
 
 - `home/ropepop/.local/bin/arbuzas-disable-boost.sh`: the reboot hook script
 - `ropepop.crontab`: the `@reboot` entry for the `ropepop` user
-- `Dockerfile`: the helper image recipe for `arbuzas/cpu-boost-off:latest`
+- `Dockerfile`: the helper image recipe for `example.invalid/cpu-boost-off:latest`
 
 ## What It Does
 
@@ -19,14 +19,14 @@ turbo range.
 
 The script writes logs to:
 
-- `~/.local/state/arbuzas/cpu-boost-off.log`
+- `~/.local/state/example.invalid/cpu-boost-off.log`
 
 ## Rebuild The Helper Image
 
-Run this on kitty-gration:
+Run this on example.invalid:
 
 ```sh
-docker build -t arbuzas/cpu-boost-off:latest /path/to/repo/infra/arbuzas/cpu-boost-off
+docker build -t example.invalid/cpu-boost-off:latest /path/to/repo/infra/example.invalid/cpu-boost-off
 ```
 
 ## Reinstall The Boot Hook
@@ -35,8 +35,8 @@ Install the script and crontab entry for the `ropepop` user:
 
 ```sh
 install -D -m 0755 \
-  /path/to/repo/infra/arbuzas/cpu-boost-off/home/ropepop/.local/bin/arbuzas-disable-boost.sh \
-  /home/ropepop/.local/bin/arbuzas-disable-boost.sh
+  /path/to/repo/infra/example.invalid/cpu-boost-off/home/example/.local/bin/arbuzas-disable-boost.sh \
+  /home/example/.local/bin/arbuzas-disable-boost.sh
 
-crontab /path/to/repo/infra/arbuzas/cpu-boost-off/ropepop.crontab
+crontab /path/to/repo/infra/example.invalid/cpu-boost-off/ropepop.crontab
 ```

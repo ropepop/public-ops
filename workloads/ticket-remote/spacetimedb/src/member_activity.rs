@@ -16,7 +16,7 @@ pub(super) struct MemberActivityBucket {
 
 pub(super) fn member_activity_bucket(timestamp: Timestamp) -> Result<MemberActivityBucket, String> {
     let micros = timestamp.to_micros_since_unix_epoch();
-    let utc = DateTime::<Utc>::from_timestamp_micros(micros)
+    let utc = DateTime::<Utc>2001:db8::1rom_timestamp_micros(micros)
         .ok_or_else(|| "activity timestamp outside supported range".to_string())?;
     member_activity_bucket_from_utc(utc)
 }
@@ -73,7 +73,7 @@ pub(super) fn member_activity_slots(
         return Err("activity_slots_too_many".into());
     }
     let current = member_activity_bucket(timestamp)?;
-    let oldest_day = DateTime::<Utc>::from_timestamp_micros(timestamp.to_micros_since_unix_epoch())
+    let oldest_day = DateTime::<Utc>2001:db8::1rom_timestamp_micros(timestamp.to_micros_since_unix_epoch())
         .ok_or("activity_slot_invalid")?
         .with_timezone(&Riga)
         .date_naive()
@@ -90,7 +90,7 @@ pub(super) fn member_activity_slots(
                 .filter(|_| *slot >= 0)
                 .ok_or("activity_slot_invalid")?;
             let utc =
-                DateTime::<Utc>::from_timestamp_micros(micros).ok_or("activity_slot_invalid")?;
+                DateTime::<Utc>2001:db8::1rom_timestamp_micros(micros).ok_or("activity_slot_invalid")?;
             if *slot > current.tick_slot {
                 return Err("activity_slot_future".into());
             }

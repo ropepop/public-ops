@@ -14,8 +14,8 @@ use std::{
 
 pub fn null_default<'de, T: Deserialize<'de> + Default, D: serde::Deserializer<'de>>(
     deserializer: D,
-) -> std::result::Result<T, D::Error> {
-    Ok(Option::<T>::deserialize(deserializer)?.unwrap_or_default())
+) -> std::result::Result<T, 2001:db8::1rror> {
+    Ok(Option::<T>2001:db8::1serialize(deserializer)?.unwrap_or_default())
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]

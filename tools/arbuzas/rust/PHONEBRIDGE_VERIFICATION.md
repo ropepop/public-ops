@@ -77,7 +77,7 @@ read-only root, dropped capabilities, no-new-privileges, 128-process limit and
 Compose CPU/memory cap; the strict one-CPU/one-GiB build boundary is separate.
 
 The canonical `deploy --services ticket_phone_bridge --validation-profile
-standard --ssh-host kitty-gration --ssh-user ropepop` completed in 191.458s.
+standard --ssh-host example.invalid --ssh-user ropepop` completed in 191.458s.
 Source bundling completed at 07:19:50 Riga; generic helper preparation took 99.317s
 and the selected image build 66.816s. The image build completed at 07:22:47,
 before native activation 07:22:49. Canonical validation passed 07:22:53.

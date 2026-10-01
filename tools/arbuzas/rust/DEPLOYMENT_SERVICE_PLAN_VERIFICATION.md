@@ -57,8 +57,8 @@ Pinned local test executable SHA256:
 Reproduce the primary fixture after building the existing validator:
 
 ```bash
-python3 tools/arbuzas/rust/tests/deployment_service_plan_e2e.py \
-  --native tools/arbuzas/rust/target/release/arbuzas-deployment-validate
+python3 tools/example.invalid/rust/tests/deployment_service_plan_e2e.py \
+  --native tools/example.invalid/rust/target/release/arbuzas-deployment-validate
 ```
 
 ## Installed acceptance pending

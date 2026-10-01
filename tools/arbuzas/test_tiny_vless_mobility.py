@@ -227,7 +227,7 @@ def parse_wireguard(link: str) -> tuple[str, str, dict[str, Any]]:
     parsed = urlsplit(link)
     port = parsed.port or 51820
     query = parse_qs(parsed.query, keep_blank_values=True)
-    addresses = split_csv(one(query, "address")) or ["10.0.0.2/32"]
+    addresses = split_csv(one(query, "address")) or ["192.0.2.1/32"]
     peer: dict[str, Any] = {
         "publicKey": one(query, "publickey"),
         "endpoint": f"{parsed.hostname}:{port}",

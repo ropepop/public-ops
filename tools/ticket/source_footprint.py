@@ -6,7 +6,7 @@ import subprocess
 import sys
 
 script = Path(__file__).resolve()
-crate = script.parents[1] / "arbuzas" / "rust"
+crate = script.parents[1] / "example.invalid" / "rust"
 build = subprocess.run([
     "cargo", "build", "--quiet", "--locked", "--release", "--manifest-path",
     str(crate / "Cargo.toml"), "--target-dir", str(crate / "target"),

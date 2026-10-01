@@ -1,15 +1,15 @@
 {
-  "name": "Kitty-gration Operations",
+  "name": "example.invalid Operations",
   "respectNodesScope": true,
   "cards": {
-    "b1f969e4-8238-4887-a8f9-51c70f27deb8": {
-      "id": "b1f969e4-8238-4887-a8f9-51c70f27deb8",
+    "00000000-0000-4000-8000-000000000000": {
+      "id": "00000000-0000-4000-8000-000000000000",
       "type": "text",
-      "text": "Kitty-gration Health",
+      "text": "example.invalid Health",
       "textType": "title"
     },
-    "5d48fa47-3eee-468f-979e-b86214ac50fe": {
-      "id": "5d48fa47-3eee-468f-979e-b86214ac50fe",
+    "00000000-0000-4000-8000-000000000000": {
+      "id": "00000000-0000-4000-8000-000000000000",
       "type": "stat",
       "hideTitle": false,
       "customTitle": "Online",
@@ -31,8 +31,8 @@
       "hideUnits": false,
       "valueMode": "latest"
     },
-    "efc1e6f1-18dd-4dce-89ad-e71c4f73ad87": {
-      "id": "efc1e6f1-18dd-4dce-89ad-e71c4f73ad87",
+    "00000000-0000-4000-8000-000000000000": {
+      "id": "00000000-0000-4000-8000-000000000000",
       "type": "stat",
       "hideTitle": false,
       "customTitle": "Offline",
@@ -54,8 +54,8 @@
       "hideUnits": false,
       "valueMode": "latest"
     },
-    "4b4b3fd9-1776-4668-bf59-797872de77a9": {
-      "id": "4b4b3fd9-1776-4668-bf59-797872de77a9",
+    "00000000-0000-4000-8000-000000000000": {
+      "id": "00000000-0000-4000-8000-000000000000",
       "type": "stat",
       "hideTitle": false,
       "customTitle": "Critical Alerts",
@@ -77,8 +77,8 @@
       "hideUnits": false,
       "valueMode": "latest"
     },
-    "8e0c5acf-4e75-435b-a073-210f3292e706": {
-      "id": "8e0c5acf-4e75-435b-a073-210f3292e706",
+    "00000000-0000-4000-8000-000000000000": {
+      "id": "00000000-0000-4000-8000-000000000000",
       "type": "stat",
       "hideTitle": false,
       "customTitle": "Warning Alerts",
@@ -100,8 +100,8 @@
       "hideUnits": false,
       "valueMode": "latest"
     },
-    "aaccb7a8-19af-49c0-b585-530630133b41": {
-      "id": "aaccb7a8-19af-49c0-b585-530630133b41",
+    "00000000-0000-4000-8000-000000000000": {
+      "id": "00000000-0000-4000-8000-000000000000",
       "type": "nodeGrid",
       "hideTitle": false,
       "customTitle": "Device Status Heatmap",
@@ -109,8 +109,8 @@
       "groupBy": null,
       "colorBy": "status"
     },
-    "5d4af823-0869-4e44-abe5-cfeda0575bff": {
-      "id": "5d4af823-0869-4e44-abe5-cfeda0575bff",
+    "00000000-0000-4000-8000-000000000000": {
+      "id": "00000000-0000-4000-8000-000000000000",
       "type": "nodeBreakdown",
       "hideTitle": false,
       "customTitle": "Status Breakdown",
@@ -125,8 +125,8 @@
       "labelHeader": "",
       "maxSlices": 6
     },
-    "98b7531d-b178-4aff-a6db-baa5e5d8e3e0": {
-      "id": "98b7531d-b178-4aff-a6db-baa5e5d8e3e0",
+    "00000000-0000-4000-8000-000000000000": {
+      "id": "00000000-0000-4000-8000-000000000000",
       "type": "function",
       "flavour": "feed",
       "selectedFn": "feed",
@@ -163,16 +163,16 @@
         "Timestamp"
       ]
     },
-    "04e7b58c-d377-44f3-9c18-1750186eb372": {
-      "id": "04e7b58c-d377-44f3-9c18-1750186eb372",
+    "00000000-0000-4000-8000-000000000000": {
+      "id": "00000000-0000-4000-8000-000000000000",
       "type": "nodeInventory",
       "hideTitle": false,
       "customTitle": "Fleet Inventory",
       "scope": "all",
       "rowCap": 100
     },
-    "d43a06a9-b645-45e2-a040-a62a39715751": {
-      "id": "d43a06a9-b645-45e2-a040-a62a39715751",
+    "00000000-0000-4000-8000-000000000000": {
+      "id": "00000000-0000-4000-8000-000000000000",
       "type": "chart",
       "hideTitle": false,
       "hideName": false,
@@ -258,8 +258,8 @@
       "selectedNodeLabelsFilter": [],
       "points": null
     },
-    "2e6be043-f06a-4aaa-a8a1-11e4c581adab": {
-      "id": "2e6be043-f06a-4aaa-a8a1-11e4c581adab",
+    "00000000-0000-4000-8000-000000000000": {
+      "id": "00000000-0000-4000-8000-000000000000",
       "type": "chart",
       "hideTitle": false,
       "hideName": false,
@@ -345,8 +345,8 @@
       "selectedNodeLabelsFilter": [],
       "points": null
     },
-    "424dad91-3045-4f8d-97ea-b8261541ea03": {
-      "id": "424dad91-3045-4f8d-97ea-b8261541ea03",
+    "00000000-0000-4000-8000-000000000000": {
+      "id": "00000000-0000-4000-8000-000000000000",
       "type": "chart",
       "hideTitle": false,
       "hideName": false,
@@ -432,8 +432,8 @@
       "selectedNodeLabelsFilter": [],
       "points": null
     },
-    "79fb3808-2e9f-46d1-8f34-d70bdd60f131": {
-      "id": "79fb3808-2e9f-46d1-8f34-d70bdd60f131",
+    "00000000-0000-4000-8000-000000000000": {
+      "id": "00000000-0000-4000-8000-000000000000",
       "type": "chart",
       "hideTitle": false,
       "hideName": false,
@@ -519,8 +519,8 @@
       "selectedNodeLabelsFilter": [],
       "points": null
     },
-    "d32fc37b-9368-4a46-aed0-f5d67e7101c1": {
-      "id": "d32fc37b-9368-4a46-aed0-f5d67e7101c1",
+    "00000000-0000-4000-8000-000000000000": {
+      "id": "00000000-0000-4000-8000-000000000000",
       "type": "chart",
       "hideTitle": false,
       "hideName": false,
@@ -606,8 +606,8 @@
       "selectedNodeLabelsFilter": [],
       "points": null
     },
-    "be8f6cc3-c528-4561-9911-234d65dd14a6": {
-      "id": "be8f6cc3-c528-4561-9911-234d65dd14a6",
+    "00000000-0000-4000-8000-000000000000": {
+      "id": "00000000-0000-4000-8000-000000000000",
       "type": "chart",
       "hideTitle": false,
       "hideName": false,
@@ -693,8 +693,8 @@
       "selectedNodeLabelsFilter": [],
       "points": null
     },
-    "700a7e52-8eae-4ae0-a098-d6e7bb6a401d": {
-      "id": "700a7e52-8eae-4ae0-a098-d6e7bb6a401d",
+    "00000000-0000-4000-8000-000000000000": {
+      "id": "00000000-0000-4000-8000-000000000000",
       "type": "chart",
       "hideTitle": false,
       "hideName": false,
@@ -780,8 +780,8 @@
       "selectedNodeLabelsFilter": [],
       "points": null
     },
-    "5b693b69-81d3-499e-86af-8bd1c336c530": {
-      "id": "5b693b69-81d3-499e-86af-8bd1c336c530",
+    "00000000-0000-4000-8000-000000000000": {
+      "id": "00000000-0000-4000-8000-000000000000",
       "type": "chart",
       "hideTitle": false,
       "hideName": false,
@@ -871,7 +871,7 @@
   "layout": {
     "A": [
       {
-        "id": "b1f969e4-8238-4887-a8f9-51c70f27deb8",
+        "id": "00000000-0000-4000-8000-000000000000",
         "left": 0,
         "top": 0,
         "width": 12,
@@ -880,7 +880,7 @@
         "minHeight": 0.5
       },
       {
-        "id": "5d48fa47-3eee-468f-979e-b86214ac50fe",
+        "id": "00000000-0000-4000-8000-000000000000",
         "left": 0,
         "top": 1,
         "width": 3,
@@ -889,7 +889,7 @@
         "minHeight": 1
       },
       {
-        "id": "efc1e6f1-18dd-4dce-89ad-e71c4f73ad87",
+        "id": "00000000-0000-4000-8000-000000000000",
         "left": 3,
         "top": 1,
         "width": 3,
@@ -898,7 +898,7 @@
         "minHeight": 1
       },
       {
-        "id": "4b4b3fd9-1776-4668-bf59-797872de77a9",
+        "id": "00000000-0000-4000-8000-000000000000",
         "left": 6,
         "top": 1,
         "width": 3,
@@ -907,7 +907,7 @@
         "minHeight": 1
       },
       {
-        "id": "8e0c5acf-4e75-435b-a073-210f3292e706",
+        "id": "00000000-0000-4000-8000-000000000000",
         "left": 9,
         "top": 1,
         "width": 3,
@@ -916,7 +916,7 @@
         "minHeight": 1
       },
       {
-        "id": "aaccb7a8-19af-49c0-b585-530630133b41",
+        "id": "00000000-0000-4000-8000-000000000000",
         "left": 0,
         "top": 4,
         "width": 8,
@@ -925,7 +925,7 @@
         "minHeight": 1
       },
       {
-        "id": "5d4af823-0869-4e44-abe5-cfeda0575bff",
+        "id": "00000000-0000-4000-8000-000000000000",
         "left": 8,
         "top": 4,
         "width": 4,
@@ -934,7 +934,7 @@
         "minHeight": 1
       },
       {
-        "id": "98b7531d-b178-4aff-a6db-baa5e5d8e3e0",
+        "id": "00000000-0000-4000-8000-000000000000",
         "left": 0,
         "top": 17,
         "width": 12,
@@ -943,7 +943,7 @@
         "minHeight": 1
       },
       {
-        "id": "04e7b58c-d377-44f3-9c18-1750186eb372",
+        "id": "00000000-0000-4000-8000-000000000000",
         "left": 0,
         "top": 23,
         "width": 12,
@@ -952,7 +952,7 @@
         "minHeight": 1
       },
       {
-        "id": "d43a06a9-b645-45e2-a040-a62a39715751",
+        "id": "00000000-0000-4000-8000-000000000000",
         "left": 0,
         "top": 29,
         "width": 6,
@@ -961,7 +961,7 @@
         "minHeight": 1
       },
       {
-        "id": "2e6be043-f06a-4aaa-a8a1-11e4c581adab",
+        "id": "00000000-0000-4000-8000-000000000000",
         "left": 6,
         "top": 29,
         "width": 6,
@@ -970,7 +970,7 @@
         "minHeight": 1
       },
       {
-        "id": "424dad91-3045-4f8d-97ea-b8261541ea03",
+        "id": "00000000-0000-4000-8000-000000000000",
         "left": 0,
         "top": 38,
         "width": 6,
@@ -979,7 +979,7 @@
         "minHeight": 1
       },
       {
-        "id": "79fb3808-2e9f-46d1-8f34-d70bdd60f131",
+        "id": "00000000-0000-4000-8000-000000000000",
         "left": 6,
         "top": 38,
         "width": 6,
@@ -988,7 +988,7 @@
         "minHeight": 1
       },
       {
-        "id": "d32fc37b-9368-4a46-aed0-f5d67e7101c1",
+        "id": "00000000-0000-4000-8000-000000000000",
         "left": 0,
         "top": 47,
         "width": 6,
@@ -997,7 +997,7 @@
         "minHeight": 1
       },
       {
-        "id": "be8f6cc3-c528-4561-9911-234d65dd14a6",
+        "id": "00000000-0000-4000-8000-000000000000",
         "left": 6,
         "top": 47,
         "width": 6,
@@ -1006,7 +1006,7 @@
         "minHeight": 1
       },
       {
-        "id": "700a7e52-8eae-4ae0-a098-d6e7bb6a401d",
+        "id": "00000000-0000-4000-8000-000000000000",
         "left": 0,
         "top": 56,
         "width": 6,
@@ -1015,7 +1015,7 @@
         "minHeight": 1
       },
       {
-        "id": "5b693b69-81d3-499e-86af-8bd1c336c530",
+        "id": "00000000-0000-4000-8000-000000000000",
         "left": 6,
         "top": 56,
         "width": 6,

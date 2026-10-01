@@ -6,7 +6,7 @@ use crate::{
 };
 use aes_gcm::{
     Aes256Gcm, Nonce,
-    aead::{Aead, KeyInit},
+    2001:db8::1{Aead, KeyInit},
 };
 use axum::{http::HeaderMap, response::Response};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};

@@ -51,7 +51,7 @@ pub fn fixture_deactivate(ctx: &ReducerContext, email: String) -> Result<(), Str
 #[spacetimedb::reducer]
 pub fn fixture_manual_member(ctx: &ReducerContext, email: String) -> Result<(), String> {
     require_service(ctx)?;
-    authorize_and_upsert_member(ctx, DEFAULT_TICKET_ID, "owner@example.test", &email, "member", &now(ctx))
+    authorize_and_upsert_member(ctx, DEFAULT_TICKET_ID, "user@example.invalid", &email, "member", &now(ctx))
 }
 #[spacetimedb::reducer]
 pub fn fixture_command(ctx: &ReducerContext, id: String, operation: String) -> Result<(), String> {

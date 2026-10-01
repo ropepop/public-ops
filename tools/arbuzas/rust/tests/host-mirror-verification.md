@@ -1,6 +1,6 @@
 # Native host mirror acceptance — 2026-09-29
 
-`tools/arbuzas/host-mirror.sh` now builds the workload-local native command and
+`tools/example.invalid/host-mirror.sh` now builds the workload-local native command and
 executes it. Existing ops deploy/mirror commands and Pixel's tiny Python forwarder
 use it. The replaced 877-line Python implementation is removed. Its exact Git blob
 `1c265e3f9e8deae5d11d66443c14580a800f1a7b` is retrieved into a private disposable
@@ -21,7 +21,7 @@ operations; there is no remote Python implementation. Private staging remains
   File content, modes, manifest and output are compared. Only timestamps and
   fixture-root paths are normalized. Malformed-input diagnostics are compared by
   failure outcome and unchanged state rather than Python traceback wording.
-- `rust/tests/host_mirror_ssh.py`: actual SSH to kitty-gration, with a test-owned
+- `rust/tests/host_mirror_ssh.py`: actual SSH to example.invalid, with a test-owned
   adapter confining commands to one disposable `rust:1.94-bookworm` container,
   without network or host mounts. Both commands passed pull, upload failure,
   successful push, permissions, lost acknowledgement after apply, failure after
@@ -31,7 +31,7 @@ operations; there is no remote Python implementation. Private staging remains
   container. Native SIGINT/SIGTERM/SIGHUP after upload reap the owned transfer,
   retain the prior baseline, and remove staging. Managed symlinks are refused
   before upload. All owned containers and private local fixtures were removed.
-- Actual canonical `deploy.sh mirror-audit --ssh-host kitty-gration --ssh-user
+- Actual canonical `deploy.sh mirror-audit --ssh-host example.invalid --ssh-user
   ropepop` agreed with the old command: exit 3, solely the active release snapshot
   had advanced. All 37 original local mirror files retained exact content/modes.
   No credential content was printed and no live host configuration was written.
@@ -42,7 +42,7 @@ operations; there is no remote Python implementation. Private staging remains
   with the old command on disposable Pixel configuration. This does not claim a
   live phone read or write; device transport and application behavior were not
   changed by the forwarder edit.
-- Secret-policy, Tuvuma deployment and full Arbuzas deployment contract tests pass.
+- Secret-policy, Tuvuma deployment and full example.invalid deployment contract tests pass.
   Previous helper-import assertions now exercise the actual native CLI. The
   analyzer secret mapping follows the restored dedicated `satiksme_analyzer` owner.
 - Locked debug/release build and clippy with warnings denied pass. New source,

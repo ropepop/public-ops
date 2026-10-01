@@ -13,7 +13,7 @@ import threading
 import time
 
 BASELINE = 'e51fae56'
-HOST = 'validation.fixture.ts.net'
+HOST = 'example.invalid'
 TUNNEL_IMAGE = 'cloudflare/cloudflared@sha256:12ff5c6992a9863db4da270746af7c244bcaee49353039af8104268a18d6c4f0'
 UNSET = 'CHAT_ID PHONE PASSWORD SESSION_FILE API_ID API_ID_FILE API_HASH API_HASH_FILE GOOGLE_API_KEY GOOGLE_API_KEY_FILE MODEL_API_KEY MODEL_API_KEY_FILE MODEL_PROVIDER MODEL_BASE_URL MODEL_NAME MODEL_TIMEOUT GOOGLE_MODEL_AUTO GOOGLE_MODELS_URL GOOGLE_MODEL_POLICY MODEL_NATIVE_OLLAMA MODEL_CALL_DELAY RETRY_BASE_DELAY RETRY_MAX_DELAY DRY_RUN PROCESS_START PROCESS_END POLL_INTERVAL PROCESS_INTERVAL COLLECTION_PAGE_SIZE BATCH_LIMIT MAX_MESSAGE_AGE MIN_CONFIDENCE'.split()
 
@@ -33,19 +33,19 @@ capture() { printf '%s\n' "$3" >> "$output/$2"; }
 validate_remote_probe() { capture "$@"; }
 validate_remote_host_probe() { capture "$@"; }
 validate_remote_running_services() { :; }
-ARBUZAS_QBITTORRENT_TAILSCALE_HOSTNAME=validation.fixture.ts.net
+ARBUZAS_QBITTORRENT_TAILSCALE_HOSTNAME=example.invalid
 ARBUZAS_QBITTORRENT_INTERNAL_WEBUI_PORT=24680
 ARBUZAS_QBITTORRENT_WEBUI_PORT=18080
 ARBUZAS_QBITTORRENT_PEER_PORT=45123
 ARBUZAS_QBITTORRENT_TAILSCALE_HTTPS_PORT=24680
 ARBUZAS_JELLYFIN_HOST_PORT=18096
 ARBUZAS_JELLYFIN_INTERNAL_PORT=8096
-ARBUZAS_JELLYFIN_TAILSCALE_HOSTNAME=validation.fixture.ts.net
+ARBUZAS_JELLYFIN_TAILSCALE_HOSTNAME=example.invalid
 ARBUZAS_JELLYFIN_TAILSCALE_HTTPS_PORT=29096
 QBITTORRENT_REMOTE_CONFIG_FILE=/fixture/config
-QBITTORRENT_REMOTE_ROOT=/srv/arbuzas/qbittorrent
+QBITTORRENT_REMOTE_ROOT=/srv/example.invalid/qbittorrent
 QBITTORRENT_REMOTE_CONFIG_TOOL=/fixture/qbit-config
-JELLYFIN_REMOTE_ROOT=/srv/arbuzas/jellyfin
+JELLYFIN_REMOTE_ROOT=/srv/example.invalid/jellyfin
 JELLYFIN_REMOTE_ADMIN_PASSWORD_FILE=/fixture/password
 JELLYFIN_BOOTSTRAP_REMOTE_TOOL=/fixture/bootstrap
 TAILSCALE_ROUTE_REMOTE_TOOL=/fixture/route
@@ -75,8 +75,8 @@ validate_remote_jellyfin_workload_health /fixture/release
                 else: continue
                 sources[command] = body
             for body in re.findall(r"python3 -c '([^']*)'", raw):
-                if '172.29.246.0/28' in body: sources['qbittorrent-network'] = body
-                if '172.29.247.0/28' in body: sources['jellyfin-network'] = body
+                if '192.0.2.1/28' in body: sources['qbittorrent-network'] = body
+                if '192.0.2.1/28' in body: sources['jellyfin-network'] = body
     assert len(sources) == 9, sources.keys()
     result = {}
     for command, body in sources.items():
@@ -106,15 +106,15 @@ def public(service='train_bot', analyzer=False):
                     '/srv/' + prefix + '-bot/run': 'rw,noexec,nosuid,nodev,size=8m'},
                    536870912 if prefix == 'train' else None, 1000000000 if prefix == 'train' else None)
     suffixes = ['state', 'data/schedules', 'data/public-bundles'] if prefix == 'train' else ['state', 'data/catalog/source', 'data/catalog/generated', 'data/public-bundles']
-    app['Mounts'] = [mount('/srv/' + prefix + '-bot/' + suffix, '/srv/arbuzas/' + prefix + '-bot/' + suffix, True) for suffix in suffixes]
-    app['Mounts'] += [mount('/srv/' + prefix + '-bot/.env', '/etc/arbuzas/env/' + prefix + '-bot.env', False)]
-    app['Mounts'] += [mount('/etc/arbuzas/secrets/' + name, '/etc/arbuzas/secrets/' + name, False) for name in
+    app['Mounts'] = [mount('/srv/' + prefix + '-bot/' + suffix, '/srv/example.invalid/' + prefix + '-bot/' + suffix, True) for suffix in suffixes]
+    app['Mounts'] += [mount('/srv/' + prefix + '-bot/.env', '/etc/example.invalid/env/' + prefix + '-bot.env', False)]
+    app['Mounts'] += [mount('/etc/example.invalid/secrets/' + name, '/etc/example.invalid/secrets/' + name, False) for name in
                       [prefix + '-bot-spacetime.key', prefix + '-bot-web-session-secret'] + (['satiksme-telegram-client.secret'] if prefix == 'satiksme' else [])]
     app['NetworkSettings']['Networks'] = {network: {}}
     tunnel = hardened(prefix + '_tunnel', '501:50', 64, {'/tmp': 'rw,noexec,nosuid,nodev,size=8M'})
     tunnel['Config']['Image'] = TUNNEL_IMAGE
     tunnel['Mounts'] = [mount('/etc/cloudflared/config.yml', '/fixture/generated/cloudflared/' + prefix + '-bot.yml', False),
-                        mount('/run/arbuzas/cloudflared/credentials.json', '/etc/arbuzas/cloudflared/' + prefix + '-bot.json', False)]
+                        mount('/run/example.invalid/cloudflared/credentials.json', '/etc/example.invalid/cloudflared/' + prefix + '-bot.json', False)]
     tunnel['NetworkSettings']['Networks'] = {network: {}}
     if prefix == 'satiksme':
         app['Config']['Env'] = ['OTHER_SETTING=preserve', 'SATIKSME_CHAT_ANALYZER_ENABLED=false']
@@ -125,17 +125,17 @@ def public(service='train_bot', analyzer=False):
         extra['HostConfig']['CapAdd'] = ['DAC_READ_SEARCH']
         extra['NetworkSettings']['Networks'] = {'arbuzas_satiksme_analyzer_egress': {}}
         extra['Mounts'] = [mount(destination, source, writable) for destination, source, writable in [
-            ('/srv/satiksme-chat-analyzer/state', '/srv/arbuzas/satiksme-chat-analyzer/state', True),
-            ('/srv/satiksme-bot/data/catalog/generated', '/srv/arbuzas/satiksme-bot/data/catalog/generated', False),
-            ('/etc/arbuzas/env/satiksme-chat-analyzer.env', '/etc/arbuzas/env/satiksme-chat-analyzer.env', False),
-            ('/etc/arbuzas/secrets/satiksme-chat-analyzer', '/etc/arbuzas/secrets/satiksme-chat-analyzer', False),
-            ('/etc/arbuzas/secrets/satiksme-bot-spacetime.key', '/etc/arbuzas/secrets/satiksme-bot-spacetime.key', False)]]
+            ('/srv/satiksme-chat-analyzer/state', '/srv/example.invalid/satiksme-chat-analyzer/state', True),
+            ('/srv/satiksme-bot/data/catalog/generated', '/srv/example.invalid/satiksme-bot/data/catalog/generated', False),
+            ('/etc/example.invalid/env/satiksme-chat-analyzer.env', '/etc/example.invalid/env/satiksme-chat-analyzer.env', False),
+            ('/etc/example.invalid/secrets/satiksme-chat-analyzer', '/etc/example.invalid/secrets/satiksme-chat-analyzer', False),
+            ('/etc/example.invalid/secrets/satiksme-bot-spacetime.key', '/etc/example.invalid/secrets/satiksme-bot-spacetime.key', False)]]
         result.append(extra)
     return result
 
 def preferences():
-    return {'async_io_threads':2,'checking_memory_use':8,'connection_speed':10,'disk_io_type':3,'disk_io_read_mode':0,'disk_io_write_mode':0,'disk_queue_size':1048576,'file_pool_size':32,'hashing_threads':1,'max_active_checking_torrents':1,'max_concurrent_http_announces':10,'max_connec':80,'max_connec_per_torrent':20,'max_uploads':12,'max_uploads_per_torrent':4,'queueing_enabled':False,'request_queue_size':50,'save_resume_data_interval':1,'send_buffer_low_watermark':16,'send_buffer_watermark':128,'send_buffer_watermark_factor':25,'socket_receive_buffer_size':65536,'socket_send_buffer_size':65536,'torrent_stop_condition':'MetadataReceived','bypass_local_auth':True,'bypass_auth_subnet_whitelist_enabled':True,'web_ui_reverse_proxy_enabled':True,'web_ui_reverse_proxies_list':'172.29.246.1','web_ui_domain_list':HOST+';localhost;127.0.0.1;qbittorrent','alternative_webui_enabled':True,'alternative_webui_path':'/vuetorrent','web_ui_port':24680,'web_ui_clickjacking_protection_enabled':True,'web_ui_csrf_protection_enabled':True,'web_ui_secure_cookie_enabled':True,'web_ui_host_header_validation_enabled':True,'web_ui_upnp':False,'use_https':False,'listen_port':45123,'temp_path_enabled':True,'max_ratio_enabled':False,'max_ratio_act':0,'max_seeding_time_enabled':False,'max_inactive_seeding_time_enabled':False,
-            'save_path':'/downloads/','temp_path':'/downloads/.incomplete///','bypass_auth_subnet_whitelist':'127.0.0.1/32,::1/128,172.29.246.0/28,100.64.0.0/10,fd7a:115c:a1e0::/48','unmanaged':'preserve'}
+    return {'async_io_threads':2,'checking_memory_use':8,'connection_speed':10,'disk_io_type':3,'disk_io_read_mode':0,'disk_io_write_mode':0,'disk_queue_size':1048576,'file_pool_size':32,'hashing_threads':1,'max_active_checking_torrents':1,'max_concurrent_http_announces':10,'max_connec':80,'max_connec_per_torrent':20,'max_uploads':12,'max_uploads_per_torrent':4,'queueing_enabled':False,'request_queue_size':50,'save_resume_data_interval':1,'send_buffer_low_watermark':16,'send_buffer_watermark':128,'send_buffer_watermark_factor':25,'socket_receive_buffer_size':65536,'socket_send_buffer_size':65536,'torrent_stop_condition':'MetadataReceived','bypass_local_auth':True,'bypass_auth_subnet_whitelist_enabled':True,'web_ui_reverse_proxy_enabled':True,'web_ui_reverse_proxies_list':'192.0.2.1','web_ui_domain_list':HOST+';localhost;127.0.0.1;qbittorrent','alternative_webui_enabled':True,'alternative_webui_path':'/vuetorrent','web_ui_port':24680,'web_ui_clickjacking_protection_enabled':True,'web_ui_csrf_protection_enabled':True,'web_ui_secure_cookie_enabled':True,'web_ui_host_header_validation_enabled':True,'web_ui_upnp':False,'use_https':False,'listen_port':45123,'temp_path_enabled':True,'max_ratio_enabled':False,'max_ratio_act':0,'max_seeding_time_enabled':False,'max_inactive_seeding_time_enabled':False,
+            'save_path':'/downloads/','temp_path':'/downloads/.incomplete///','bypass_auth_subnet_whitelist':'127.0.0.1/32,::1/128,192.0.2.1/28,192.0.2.1/10,2001:db8::1/48','unmanaged':'preserve'}
 
 def main():
     parser = argparse.ArgumentParser()
@@ -144,7 +144,7 @@ def main():
     parser.add_argument('--state-namespaces', action='store_true', help='Actual root/private-mount filesystem checks on Linux')
     parser.add_argument('--candidate-deploy', type=Path, help='Unapplied real deployment caller for shell-to-native ABI proof')
     args = parser.parse_args()
-    source = args.baseline_file.read_text() if args.baseline_file else subprocess.check_output(['git','show',BASELINE+':tools/arbuzas/deploy.sh'],cwd=Path(__file__).resolve().parents[4]).decode()
+    source = args.baseline_file.read_text() if args.baseline_file else subprocess.check_output(['git','show',BASELINE+':tools/example.invalid/deploy.sh'],cwd=Path(__file__).resolve().parents[4]).decode()
     with tempfile.TemporaryDirectory(prefix='deployment-validate-') as temporary:
         root = Path(temporary)
         oracle = frozen_oracles(root, source)
@@ -226,7 +226,7 @@ def main():
                 compare('qbittorrent-policy',[damaged,status,environment,build],(HOST,'24680','45123'),True)
         for value in [environment.replace('\n','\r\n'),environment.replace('\n','\r'),environment+'MIN_RATIO=wrong\n',environment+'QBITTORRENT_USERNAME=synthetic\n']:
             compare('qbittorrent-policy',[prefs,status,value,build],(HOST,'24680','45123'),value.endswith('preserve=exact\r\n') or value.endswith('preserve=exact\r'))
-        jelly=[{'HostConfig':{'Memory':536870912,'MemoryReservation':134217728,'MemorySwap':536870912,'NanoCpus':750000000,'PidsLimit':256,'ReadonlyRootfs':True,'Privileged':False,'CapDrop':['ALL'],'SecurityOpt':['no-new-privileges:true'],'Tmpfs':{}},'State':{'OOMKilled':False},'Config':{'User':'1001:1001'},'Mounts':[mount('/'+v,'/srv/arbuzas/jellyfin/'+v,True) for v in ['config','cache','tmp','transcodes']]+[mount('/media','/srv/arbuzas/qbittorrent/storage/payload',False)],'NetworkSettings':{'Networks':{'arbuzas_jellyfin_private':{}},'Ports':{'8096/tcp':[{'HostIp':'127.0.0.1','HostPort':'18096'}],'1900/udp':None}}}]
+        jelly=[{'HostConfig':{'Memory':536870912,'MemoryReservation':134217728,'MemorySwap':536870912,'NanoCpus':750000000,'PidsLimit':256,'ReadonlyRootfs':True,'Privileged':False,'CapDrop':['ALL'],'SecurityOpt':['no-new-privileges:true'],'Tmpfs':{}},'State':{'OOMKilled':False},'Config':{'User':'1001:1001'},'Mounts':[mount('/'+v,'/srv/example.invalid/jellyfin/'+v,True) for v in ['config','cache','tmp','transcodes']]+[mount('/media','/srv/example.invalid/qbittorrent/storage/payload',False)],'NetworkSettings':{'Networks':{'arbuzas_jellyfin_private':{}},'Ports':{'8096/tcp':[{'HostIp':'127.0.0.1','HostPort':'18096'}],'1900/udp':None}}}]
         compare('jellyfin-inspect',[jelly],('1001:1001','8096','18096'),True)
         for key in jelly[0]['HostConfig']:
             damaged=copy.deepcopy(jelly);del damaged[0]['HostConfig'][key]
@@ -234,8 +234,8 @@ def main():
         damaged=copy.deepcopy(jelly);damaged[0]['Mounts'][-1]['RW']=True
         compare('jellyfin-inspect',[damaged],('1001:1001','8096','18096'),False)
         for jelly_network in [False,True]:
-            command='jellyfin-network' if jelly_network else 'qbittorrent-network';subnet='172.29.247.0/28' if jelly_network else '172.29.246.0/28';gateway='172.29.247.1' if jelly_network else '172.29.246.1'
-            network=[{'IPAM':{'Config':[{'Subnet':subnet,'Gateway':gateway}]},'Containers':{'one':{'Name':'arbuzas-jellyfin-1','IPv4Address':'172.29.247.2/28'}} if jelly_network else {'one':{'Name':'arbuzas-qbittorrent-1'},'two':{'Name':'arbuzas-qbittorrent_housekeeper-1'}},'Options':{'com.docker.network.bridge.enable_icc':'false'}}]
+            command='jellyfin-network' if jelly_network else 'qbittorrent-network';subnet='192.0.2.1/28' if jelly_network else '192.0.2.1/28';gateway='192.0.2.1' if jelly_network else '192.0.2.1'
+            network=[{'IPAM':{'Config':[{'Subnet':subnet,'Gateway':gateway}]},'Containers':{'one':{'Name':'arbuzas-jellyfin-1','IPv4Address':'192.0.2.1/28'}} if jelly_network else {'one':{'Name':'arbuzas-qbittorrent-1'},'two':{'Name':'arbuzas-qbittorrent_housekeeper-1'}},'Options':{'com.docker.network.bridge.enable_icc':'false'}}]
             compare(command,[network],success=True)
             for key in ['IPAM','Containers','Options'] if jelly_network else ['IPAM','Containers']:
                 damaged=copy.deepcopy(network);damaged[0][key]={}
@@ -267,7 +267,7 @@ def main():
                     value={'public-container':public(),'release-identity':version,'qbittorrent-inspect':qbit,'jellyfin-inspect':jelly}.get(kind)
                     if value is not None:path.write_text(json.dumps(value))
                     if kind.endswith('-network'):
-                        value=[{'IPAM':{'Config':[{'Subnet':'172.29.247.0/28' if kind.startswith('jellyfin') else '172.29.246.0/28','Gateway':'172.29.247.1' if kind.startswith('jellyfin') else '172.29.246.1'}]},'Containers':{'jelly':{'Name':'arbuzas-jellyfin-1','IPv4Address':'172.29.247.2/28'}} if kind.startswith('jellyfin') else {'qbit':{'Name':'arbuzas-qbittorrent-1'},'house':{'Name':'arbuzas-qbittorrent_housekeeper-1'}},'Options':{'com.docker.network.bridge.enable_icc':'false'}}]
+                        value=[{'IPAM':{'Config':[{'Subnet':'192.0.2.1/28' if kind.startswith('jellyfin') else '192.0.2.1/28','Gateway':'192.0.2.1' if kind.startswith('jellyfin') else '192.0.2.1'}]},'Containers':{'jelly':{'Name':'arbuzas-jellyfin-1','IPv4Address':'192.0.2.1/28'}} if kind.startswith('jellyfin') else {'qbit':{'Name':'arbuzas-qbittorrent-1'},'house':{'Name':'arbuzas-qbittorrent_housekeeper-1'}},'Options':{'com.docker.network.bridge.enable_icc':'false'}}]
                         shell_env['network_json']=json.dumps(value)
                     shell_env.update(tmp=str(path),inspect_json=str(path),housekeeper_inspect_json=str(house_path))
                     line=line.replace('/fixture/password',str(password))
@@ -314,7 +314,7 @@ def main():
             assert os.geteuid()==0 and os.uname().sysname=='Linux'
             namespace='''set -eu
 mount --make-rprivate /
-mount --bind "$1" "/srv/arbuzas/$2-bot"
+mount --bind "$1" "/srv/example.invalid/$2-bot"
 shift 2
 exec "$@"
 '''

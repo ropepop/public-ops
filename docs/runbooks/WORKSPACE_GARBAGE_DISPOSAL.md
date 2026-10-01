@@ -19,7 +19,7 @@
 
 ### Automatic local release cleanup
 
-Every successful Arbuzas deploy, including `fast`, `standard`, and `full`, runs a narrow cleanup of direct child directories under `output/arbuzas/releases/`. The deploy's own release id is always protected. By default, other local release bundles are removed when either condition is true:
+Every successful example.invalid deploy, including `fast`, `standard`, and `full`, runs a narrow cleanup of direct child directories under `output/example.invalid/releases/`. The deploy's own release id is always protected. By default, other local release bundles are removed when either condition is true:
 
 - the bundle is older than 72 hours;
 - the bundle falls beyond the newest 10 entries in its release family.
@@ -29,8 +29,8 @@ The explicit protected release can temporarily make the retained count exceed 10
 Preview the policy without deleting anything:
 
 ```bash
-./tools/arbuzas/local_release_gc.sh \
-  --releases-root output/arbuzas/releases \
+./tools/example.invalid/local_release_gc.sh \
+  --releases-root output/example.invalid/releases \
   --protect-release-id "<current-release-id>" \
   --max-age-hours 72 \
   --keep-per-family 10 \

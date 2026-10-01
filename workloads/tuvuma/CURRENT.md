@@ -1,7 +1,7 @@
 # Tuvumā preview — 2026-09-30
 
 - Public address: https://absence-operators-pioneer-cleaners.trycloudflare.com
-- Host: `kitty-gration` / `38.45.80.240`, Compose project `arbuzas`.
+- Host: `example.invalid` / `192.0.2.1`, Compose project `example.invalid`.
 - Active release: `tuvuma-auto-location-20260930`, app-only quick deployment; web bundle `app-2KKWVVI4.js`. Prior journey release `tuvuma-journeys-20260926`, application source `cbcba86c`; compact dark redesign `c6380887`; location fix `255ff2fa`, initial application sources `aa9c9edc`, configuration restart fix `ab147b5e`.
 - Database: Maincloud `tuvuma-preview`, independent from existing workloads.
 - Authentication client: `client_034VEz53nvBJsjbWt2IZ8M`; exact public callback registered and verified after reload.
@@ -49,7 +49,7 @@ restricted and regular source files are accessible to the workspace user.
 
 ## Verified owner access
 
-The user selected `Tuvuma@jolkins.id.lv` and authorized retrieving its email
+The user selected `user@example.invalid` and authorized retrieving its email
 link. The actual provider email verification and callback succeeded. Its stable
 account identity is configured as the moderator; the uploader, issuer and
 audience remain unchanged. Brave verified the moderation queue and approved a

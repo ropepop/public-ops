@@ -1,10 +1,10 @@
 # Train Module
 
 - Canonical operations: [ROOT_OPERATIONS](./ROOT_OPERATIONS.md)
-- Active runtime: Docker on kitty-gration
+- Active runtime: Docker on example.invalid
 - Public host: `https://vilciens.kontrole.info`
-- Persistent state root: `/srv/arbuzas/train-bot`
-- Host env file: `/etc/arbuzas/env/train-bot.env`
+- Persistent state root: `/srv/example.invalid/train-bot`
+- Host env file: `/etc/example.invalid/env/train-bot.env`
 
 ## Local Checks
 
@@ -20,13 +20,13 @@ make docker-image-build
 ## Deploy
 
 ```bash
-./tools/arbuzas/deploy.sh deploy --ssh-host kitty-gration --ssh-user "$USER"
+./tools/example.invalid/deploy.sh deploy --ssh-host example.invalid --ssh-user "$USER"
 ```
 
 ## Validate
 
 ```bash
-./tools/arbuzas/deploy.sh validate --release-id "<release-id>" --ssh-host kitty-gration --ssh-user "$USER"
+./tools/example.invalid/deploy.sh validate --release-id "<release-id>" --ssh-host example.invalid --ssh-user "$USER"
 ```
 
 ## Agent Test Login
@@ -37,12 +37,12 @@ Reference doc:
 
 - [TrainBot agent test login](../../workloads/train-bot/docs/agent-test-login.md)
 
-Enable it in `/etc/arbuzas/env/train-bot.env`:
+Enable it in `/etc/example.invalid/env/train-bot.env`:
 
 ```bash
 TRAIN_WEB_TEST_LOGIN_ENABLED=true
 TRAIN_WEB_TEST_USER_ID=7001
-TRAIN_WEB_TEST_TICKET_SECRET_FILE=/etc/arbuzas/secrets/train-bot-test-ticket.secret
+TRAIN_WEB_TEST_TICKET_SECRET_FILE=/etc/example.invalid/secrets/train-bot-test-ticket.secret
 TRAIN_WEB_TEST_TICKET_TTL_SEC=60
 ```
 
@@ -85,7 +85,7 @@ Troubleshooting:
 
 ## Notes
 
-- The schedule directory now lives under `/srv/arbuzas/train-bot/data/schedules`.
-- `/etc/arbuzas/env/train-bot.env` should not define `TRAIN_WEB_BIND_ADDR`, `TRAIN_WEB_PORT`, or `TRAIN_WEB_PUBLIC_BASE_URL`; kitty-gration Docker sets those at runtime from the release hostname.
+- The schedule directory now lives under `/srv/example.invalid/train-bot/data/schedules`.
+- `/etc/example.invalid/env/train-bot.env` should not define `TRAIN_WEB_BIND_ADDR`, `TRAIN_WEB_PORT`, or `TRAIN_WEB_PUBLIC_BASE_URL`; example.invalid Docker sets those at runtime from the release hostname.
 - Interactive browser UI must use ArrowJS for changing public incident, route, status, and mini app surfaces. After deploy, verify `document.documentElement.dataset.trainUi === "arrow"` on the served page and check for new browser console errors.
 - Rollback uses the repo-level deploy script, not workload-local Pixel helpers.

@@ -84,14 +84,14 @@ required before acceptance.
 
 ## Optimized Linux candidate
 
-Source `4e967eb6` built successfully using the existing kitty-gration Docker
+Source `4e967eb6` built successfully using the existing example.invalid Docker
 workflow. The owned staging archive SHA256 was
 `910140621b995d7a8f944290f48cb0388bea886a23ac0726a29be20758bc7bcf`.
 The candidate keeps UID/GID `1001:1001`; every dynamic library resolved in the
 actual runtime image, including OpenSSL 3. It has not replaced production.
 
 ```
-Candidate tag    arbuzas/ticket-remote:rust-candidate-4e967eb6
+Candidate tag    example.invalid/ticket-remote:rust-candidate-4e967eb6
 Image SHA256     dc6977ab6b815aad727daadf3009affceacd912fda14b4034a4d705661c7cd4f
 Binary SHA256    ff99c0ab4063f4c89d57d512936a8b876244e5f07114440aa97db92d60c3ed2e
 Go image SHA256  cc152883a41b932557bd7c75b1bdcb2429fe73284d0913f1212c9113bd13187f

@@ -22,8 +22,8 @@ Independent Node cryptography and Sharp remain compatibility oracles in tests.
 - Local comparisons: macOS, Node 26.9.0, Rust/Cargo 1.94.0, unoptimized native
   binary, independent SpacetimeDB 2.6.0 on loopback port 9350. Every integration
   run creates and removes its own database and synthetic identities.
-- Linux image: `arbuzas/tuvuma:rust-migration-20260929`, built using the workload
-  Dockerfile in owned temporary staging on kitty-gration. Final server source
+- Linux image: `example.invalid/tuvuma:rust-migration-20260929`, built using the workload
+  Dockerfile in owned temporary staging on example.invalid. Final server source
   is commit `4b2cf732`; image and binary identities are recorded below.
 
 ## Passed local journeys
@@ -103,7 +103,7 @@ too small to establish production tail latency or long-running memory behavior.
 
 ## Linux image and production acceptance
 
-Linux native verification passed using the real workload image on kitty-gration:
+Linux native verification passed using the real workload image on example.invalid:
 
 - Image ID:
   `sha256:8622250ecc9b4b9d4e3256efc5d1210acc23a0d85f494c020176a4de0eed2080`.

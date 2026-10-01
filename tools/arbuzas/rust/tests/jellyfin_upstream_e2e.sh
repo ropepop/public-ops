@@ -41,8 +41,8 @@ remote_inline_shell() { printf '1001:1001\n'; }
 remote_shell() { bash -euo pipefail -c "$1"; }
 remote_root_command() { remote_shell "$1"; }
 run_host_mirror() { printf 'mirror %s\n' "$*" >> "$fixture/effects"; }
-mkdir -p "$fixture/releases/fixture/infra/arbuzas/qbittorrent"
-cat > "$fixture/releases/fixture/infra/arbuzas/qbittorrent/install-storage.sh" <<'ADAPTER'
+mkdir -p "$fixture/releases/fixture/infra/example.invalid/qbittorrent"
+cat > "$fixture/releases/fixture/infra/example.invalid/qbittorrent/install-storage.sh" <<'ADAPTER'
 #!/bin/sh
 test "$*" = 'prepare-media --uid 1001 --gid 1001'
 ADAPTER

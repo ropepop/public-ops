@@ -13,7 +13,7 @@ dependency, protocol, framework, or transport was added.
 
 ## Frozen source and activation
 
-The oracle is the actual shell-expanded caller from `2cb5a137:tools/arbuzas/deploy.sh`.
+The oracle is the actual shell-expanded caller from `2cb5a137:tools/example.invalid/deploy.sh`.
 Netdata's complete setup/rollback fixture retains its independent `af78e96f`
 caller and `01caa654` dashboard-owner baselines.
 
@@ -59,7 +59,7 @@ The generic installer still does not publish the scoped Netdata helper.
   media preparation were adapters. This proves caller orchestration and real
   root filesystem outcomes, not live SSH/mirror/media/service acceptance. The
   real storage owner has its separately accepted namespace and canonical proof.
-- The bounded Linux build used established SSH to kitty-gration and Docker
+- The bounded Linux build used established SSH to example.invalid and Docker
   `rust:1.94-bookworm`, `--cpus=1 --memory=1g --memory-swap=1g`, UID/GID1001,
   `CARGO_HOME=/stage/cargo`, and `cargo build --locked --release -j1` in the owned
   `/tmp/netdata-native-fixture.HVxS2S` stage. It took 24.29 seconds for three bins.

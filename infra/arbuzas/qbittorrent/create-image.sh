@@ -7,7 +7,7 @@ NATIVE_TOOL=$1
 LOCK_FD=$2
 [[ $LOCK_FD =~ ^[0-9]+$ && $(readlink "/proc/self/fd/${LOCK_FD}") == /run/lock/arbuzas-qbittorrent-storage.lock ]] || { echo 'missing inherited storage lock' >&2; exit 1; }
 flock -n "$LOCK_FD" || { echo 'storage lock is not held' >&2; exit 1; }
-BASE_DIR="/srv/arbuzas/qbittorrent"
+BASE_DIR="/srv/example.invalid/qbittorrent"
 MOUNT_DIR="${BASE_DIR}/storage"
 PAYLOAD_DIR="${MOUNT_DIR}/payload"
 IMAGE_FILE="${BASE_DIR}/downloads.ext4"

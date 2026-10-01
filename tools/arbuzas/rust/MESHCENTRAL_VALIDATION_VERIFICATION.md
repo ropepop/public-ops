@@ -91,7 +91,7 @@ installed helper and current full caller, not a substituted probe.
 Mesh certificate source/ELF identity, ordinary not-due behavior, exact old and
 native rollback receipts and complete peer/route/release/private digest
 preservation are recorded in MESHCENTRAL_CERT_VERIFICATION.md. Root's actual
-Brave page at https://mesh.jolkins.id.lv:28443/ rendered the verified HTTPS login
+Brave page at https://example.invalid:28443/ rendered the verified HTTPS login
 form after all three transitions. No signed-in management session was available
 in that task tab, and no authenticated management action is claimed. All output
 receipts are regular-user readable; private rollback certificates stay root700.

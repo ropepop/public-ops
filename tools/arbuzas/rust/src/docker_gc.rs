@@ -28,9 +28,9 @@ struct Options {
 
 fn options() -> Options {
     let mut value = Options {
-        current: "/etc/arbuzas/current".into(),
-        releases: "/etc/arbuzas/releases".into(),
-        state: "/etc/arbuzas/docker-gc/state.json".into(),
+        current: "/etc/example.invalid/current".into(),
+        releases: "/etc/example.invalid/releases".into(),
+        state: "/etc/example.invalid/docker-gc/state.json".into(),
         grace: 604800,
         cache_until: "168h".into(),
         keep: 10,
@@ -55,7 +55,7 @@ fn options() -> Options {
             match flag {
                 "-h" | "--help" => {
                     println!(
-                        "Preview or apply the Arbuzas Docker retention policy.\n\nOptions:\n  --current-link PATH\n  --releases-root PATH\n  --state-file PATH\n  --grace-seconds SECONDS     Default: 604800\n  --build-cache-until AGE    Default: 168h\n  --release-keep-per-family COUNT  Default: 10\n  --list-limit COUNT         Default: 20\n  --now UNIX_SECONDS\n  --dry-run                  No deletion, state writes or cache pruning"
+                        "Preview or apply the example.invalid Docker retention policy.\n\nOptions:\n  --current-link PATH\n  --releases-root PATH\n  --state-file PATH\n  --grace-seconds SECONDS     Default: 604800\n  --build-cache-until AGE    Default: 168h\n  --release-keep-per-family COUNT  Default: 10\n  --list-limit COUNT         Default: 20\n  --now UNIX_SECONDS\n  --dry-run                  No deletion, state writes or cache pruning"
                     );
                     process::exit(0);
                 }
@@ -299,7 +299,7 @@ fn container_protection(
         }
         used.insert(field(container, "Image")?.to_owned());
         let original = field(&container["Config"], "Image")?;
-        if original.starts_with("arbuzas/") {
+        if original.starts_with("example.invalid/") {
             let (repository, tag) = original
                 .rsplit_once(':')
                 .ok_or("owned image has no release tag")?;
@@ -649,7 +649,7 @@ fn run(o: Options) -> Result<bool> {
             let Some((tag, image)) = rest.split_once('|') else {
                 continue;
             };
-            if repository.starts_with("arbuzas/")
+            if repository.starts_with("example.invalid/")
                 && releases.contains(tag)
                 && !image.trim().is_empty()
             {

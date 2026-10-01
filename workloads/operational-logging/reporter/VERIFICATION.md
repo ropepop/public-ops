@@ -33,7 +33,7 @@ best-effort mode and one with `--strict`. The deployment-wrapper fixtures prove
 successful and failed operations, cancellation, and rollback retain their real
 outcome regardless of reporting failure. No test contacts a phone.
 
-The full fixture run observed an unrelated in-flight `tools/arbuzas/rust`
+The full fixture run observed an unrelated in-flight `tools/example.invalid/rust`
 lock-file change during optional cleanup; that cleanup warning stayed isolated
 and the validated operation retained success. No reporter test was waived.
 

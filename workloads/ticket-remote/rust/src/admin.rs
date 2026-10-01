@@ -53,7 +53,7 @@ pub async fn input(
     }
     impl<'de> DeserializeSeed<'de> for Fields<'_> {
         type Value = Value;
-        fn deserialize<D: serde::Deserializer<'de>>(self, decoder: D) -> Result<Value, D::Error> {
+        fn deserialize<D: serde::Deserializer<'de>>(self, decoder: D) -> Result<Value, 2001:db8::1rror> {
             decoder.deserialize_any(self)
         }
     }

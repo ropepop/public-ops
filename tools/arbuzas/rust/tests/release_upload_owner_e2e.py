@@ -9,9 +9,9 @@ import subprocess
 import tempfile
 
 REPO = Path(__file__).resolve().parents[4]
-HOST = 'ropepop@kitty-gration'
-CURRENT = (REPO/'tools/arbuzas/deploy.sh').read_text()
-FROZEN = subprocess.check_output(['git','show','be01e299:tools/arbuzas/deploy.sh'],cwd=REPO,text=True)
+HOST = 'user@example.invalid'
+CURRENT = (REPO/'tools/example.invalid/deploy.sh').read_text()
+FROZEN = subprocess.check_output(['git','show','be01e299:tools/example.invalid/deploy.sh'],cwd=REPO,text=True)
 
 def function(source, name):
     start = source.index(name+'() {')
@@ -35,7 +35,7 @@ try:
         local=Path(raw);local.chmod(0o700)
         release=local/'release';release.mkdir(mode=0o700)
         env=release/'release.env';env.write_text('SYNTHETIC_OWNER_TEST=1\n');env.chmod(0o600)
-        for path in ['infra/arbuzas/docker/compose.yml','workloads/shared-go/keep','workloads/shared-rust/keep','workloads/train-bot/keep','workloads/satiksme-bot/keep','workloads/ticket-remote/keep']:
+        for path in ['infra/example.invalid/docker/compose.yml','workloads/shared-go/keep','workloads/shared-rust/keep','workloads/train-bot/keep','workloads/satiksme-bot/keep','workloads/ticket-remote/keep']:
             p=release/path;p.parent.mkdir(parents=True,exist_ok=True);p.write_text('synthetic owned source\n')
         def invoke(source, name, fast=False):
             names=['shell_quote','remote_shell','upload_remote_file','copy_fast_release_overlay_to_remote' if fast else 'copy_release_to_remote']
@@ -46,9 +46,9 @@ require_cmd() {{ command -v "$1" >/dev/null; }}
 cargo() {{ :; }}
 log() {{ :; }}
 harden_remote_release_env_permissions() {{ :; }}
-SCRIPT_DIR={q(str(REPO/'tools/arbuzas'))}
+SCRIPT_DIR={q(str(REPO/'tools/example.invalid'))}
 DEPLOYMENT_VALIDATE_REMOTE_TOOL=/usr/local/libexec/arbuzas-deployment-validate
-ARBUZAS_HOST=kitty-gration
+ARBUZAS_HOST=example.invalid
 ARBUZAS_RELEASE_ID={q(name)}
 ARBUZAS_RELEASE_DIR={q(str(release))}
 REMOTE_RELEASES_ROOT={q(remote+'/releases')}

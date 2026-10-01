@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-DEPLOY = ROOT / 'tools/arbuzas/deploy.sh'
+DEPLOY = ROOT / 'tools/example.invalid/deploy.sh'
 FAKE_DOCKER = r'''#!/usr/bin/env python3
 import hashlib,json,os,sys
 from pathlib import Path
@@ -25,6 +25,9 @@ def done(value=None):
  sys.exit(0)
 def service_arg():
  return next(x.split('=',2)[2] for x in a if x.startswith('label=com.docker.compose.service='))
+if a==['info']: done()
+if a and a[0]=='run':
+ p.write_text(json.dumps(s));os.execvp(a[a.index('chroot')+2],a[a.index('chroot')+2:])
 if a[:2]==['ps','-aq']:
  name=service_arg();done(name if name in s['containers'] else '')
 if a and a[0]=='inspect':
@@ -63,14 +66,18 @@ def function(text, name):
     return text[start:end]
 
 
-def run_fixture(source, root, bin_dir, state, mode, snapshot, check=True):
+def run_fixture(source, root, bin_dir, state, mode, snapshot, check=True, privilege="sudo"):
     names = ['remote_target','run_ssh','remote_root_shell','rollback_remote_release']
+    if mode.startswith('remote_'):
+        names += ['remote_shell', 'remote_inline_shell', 'remote_root_command']
+    if 'remote_root_dispatch() {' in source:
+        names.insert(2, 'remote_root_dispatch')
     if mode=='capture':
         names += ['prepare_remote_release_rollback','append_unique','array_contains','targeted_service_selected']
     funcs = '\n'.join(function(source,n) for n in names)
     # Actual functions/transport, with paths redirected into this owned fixture.
     script = f'''set -euo pipefail
-SCRIPT_DIR={str(ROOT / 'tools/arbuzas')!r}
+SCRIPT_DIR={str(ROOT / 'tools/example.invalid')!r}
 REMOTE_RELEASES_ROOT={str(root / 'releases')!r}
 REMOTE_CURRENT_LINK={str(root / 'current')!r}
 ARBUZAS_HOST=rollback-fixture
@@ -97,9 +104,11 @@ deployment_timing_on_signal() {{ exit 143; }}
 '''
     if mode=='capture':
         script += 'prepare_remote_release_rollback\nprintf "SNAPSHOT=%s\\n" "$DEPLOY_ROLLBACK_DIR"\n'
+    elif mode.startswith('remote_'):
+        script += 'log() { :; }; sleep() { :; }\n' + mode + '\n'
     else:
         script += 'rollback_remote_release\n'
-    env=dict(os.environ,PATH=str(bin_dir)+os.pathsep+os.environ['PATH'],ROLLBACK_FIXTURE_STATE=str(state),TMPDIR=str(root))
+    env=dict(os.environ,PATH=str(bin_dir)+os.pathsep+os.environ['PATH'],ROLLBACK_FIXTURE_STATE=str(state),TMPDIR=str(root),FIXTURE_PRIVILEGE=privilege)
     result=subprocess.run(['bash'],input=script,text=True,capture_output=True,env=env)
     if check and result.returncode:
         raise AssertionError(result.stdout+result.stderr)
@@ -107,20 +116,22 @@ deployment_timing_on_signal() {{ exit 143; }}
 
 
 def main():
-    subprocess.run(['cargo','build','--quiet','--locked','--release','--manifest-path',str(ROOT/'tools/arbuzas/rust/Cargo.toml'),'--bin','arbuzas-compose-rollback','-j1'],check=True)
+    subprocess.run(['cargo','build','--quiet','--locked','--release','--manifest-path',str(ROOT/'tools/example.invalid/rust/Cargo.toml'),'--bin','arbuzas-compose-rollback','-j1'],check=True)
     source=DEPLOY.read_text()
-    baseline=subprocess.check_output(['git','show','16f37b6c:tools/arbuzas/deploy.sh'],cwd=ROOT,text=True)
+    baseline=subprocess.check_output(['git','show','16f37b6c:tools/example.invalid/deploy.sh'],cwd=ROOT,text=True)
     with tempfile.TemporaryDirectory(prefix='arbuzas-rollback-test.') as tmp:
         root=Path(tmp).resolve();bins=root/'bin';bins.mkdir()
         (bins/'docker').write_text(FAKE_DOCKER);(bins/'docker').chmod(0o755)
-        for name,contents in [('ssh','#!/usr/bin/env bash\nexec bash -s\n'),('sudo','#!/usr/bin/env bash\n[[ "$1" != -n ]] || shift\nexec "$@"\n')]:
+        for name,contents in [('ssh', '#!/usr/bin/env bash\nprintf ssh >> "${ROLLBACK_FIXTURE_STATE}.ssh"\nexec bash -c "${!#}"\n'),
+                              ('id', '#!/usr/bin/env bash\n[[ "$FIXTURE_PRIVILEGE" == root ]] && echo 0 || echo 1000\n'),
+                              ('sudo', '#!/usr/bin/env bash\n[[ "$FIXTURE_PRIVILEGE" == sudo ]] || exit 1\nshift; exec "$@"\n')]:
             (bins/name).write_text(contents);(bins/name).chmod(0o755)
         ids={name:'sha256:'+char*64 for name,char in [('go','a'),('side','b'),('train','c'),('rust','d'),('newside','e'),('hdr','f')]}
         def row(service,release,image):
-            return {'image':f'arbuzas/{service}:{release}','build':{'context':'.'},'labels':{'fixture_hash':release+'-'+service},'environment':{'OLD_CONFIG':release,'PRIVATE_FIXTURE':'do-not-print-$$value'}}
+            return {'image':f'example.invalid/{service}:{release}','build':{'context':'.'},'labels':{'fixture_hash':release+'-'+service},'environment':{'OLD_CONFIG':release,'PRIVATE_FIXTURE':'do-not-print-$$value'}}
         models={}
         for release in ['global-r7','ticket-old','side-old','candidate']:
-            directory=root/'releases'/release/'infra/arbuzas/docker';directory.mkdir(parents=True)
+            directory=root/'releases'/release/'infra/example.invalid/docker';directory.mkdir(parents=True)
             model={'services':{'ticket_remote':row('ticket_remote',release,ids['go']),'ticket_remote_spacetime_sidecar':row('ticket_remote_spacetime_sidecar',release,ids['side'])}}
             (directory/'compose.yml').write_text(json.dumps(model));(root/'releases'/release/'release.env').write_text('')
             models[release]=model
@@ -130,6 +141,24 @@ def main():
             return {'Image':image,'Config':{'Image':r['image'],'Labels':{'com.docker.compose.config-hash':__import__('hashlib').sha256(json.dumps({k:v for k,v in r.items() if k!='build'},sort_keys=True).encode()).hexdigest()},'Env':r['environment']}}
         initial={'containers':{'ticket_remote':container('ticket_remote','ticket-old',ids['go']),'ticket_remote_spacetime_sidecar':container('ticket_remote_spacetime_sidecar','side-old',ids['side']),'train_bot':{'Image':ids['train'],'Config':{'unchanged':'yes'}}},'images':list(ids.values()),'tags':{},'calls':[],'build_image':ids['rust']}
         state=root/'docker.json';state.write_text(json.dumps(initial))
+        frozen=subprocess.check_output(['git','show','bebfb8c:tools/example.invalid/deploy.sh'],cwd=ROOT,text=True)
+        for wrapper in ['remote_shell','remote_inline_shell','remote_root_shell','remote_root_command']:
+            for privilege in ['root','sudo','docker']:
+                for payload,status in [("printf '%s\\n' 'quotes \" $ \\\\ ā'; printf diagnostic >&2",0),('exit 37',1 if wrapper.endswith(('command','inline_shell')) else 37)]:
+                    results=[]
+                    for owner in [frozen,source]:
+                        state.write_text(json.dumps(initial));Path(str(state)+'.ssh').write_text('')
+                        result=run_fixture(owner,root,bins,state,wrapper+' '+__import__('shlex').quote(payload),'',False,privilege)
+                        results.append((result.returncode,result.stdout,result.stderr,json.loads(state.read_text())['calls'],Path(str(state)+'.ssh').read_text()))
+                    assert results[0]==results[1] and results[1][0]==status,(wrapper,privilege,results)
+                    assert results[1][-1]=='ssh'*(3 if status and wrapper.endswith(('command','inline_shell')) else 1)
+                    if not status: assert results[1][1]=='quotes " $ \\\\ ā\n' and 'diagnostic' in results[1][2]
+        for attempts,status in [('1',1),('0',2),('-1',2),('invalid',2)]:
+            Path(str(state)+'.ssh').write_text('')
+            result=run_fixture(source,root,bins,state,"remote_root_command 'exit 37' "+attempts,'',False)
+            assert result.returncode==status and Path(str(state)+'.ssh').read_text()==('ssh' if attempts=='1' else '')
+        print('PASS: 28 transport cases preserve quoting, delivery, privilege, retries, errors and single-attempt/invalid retry limits')
+        state.write_text(json.dumps(initial))
         # Demonstrated failure on the real old owner: rebuilding the prior global
         # release chooses Rust, even though the actual prior Ticket image is Go.
         run_fixture(baseline,root,bins,state,'restore','')
@@ -148,7 +177,7 @@ def main():
         deployed['containers']['ticket_remote']=container('ticket_remote','candidate',ids['rust'])
         deployed['containers']['ticket_remote_spacetime_sidecar']=container('ticket_remote_spacetime_sidecar','candidate',ids['newside'])
         deployed['containers']['ticket_hdr_transformer']={'Image':ids['hdr']}
-        deployed['tags']['arbuzas/ticket_remote:ticket-old']=ids['rust']
+        deployed['tags']['example.invalid/ticket_remote:ticket-old']=ids['rust']
         (root/'current').unlink();(root/'current').symlink_to(root/'releases/candidate')
         state.write_text(json.dumps(deployed))
         run_fixture(source,root,bins,state,'restore',snapshot)
@@ -181,7 +210,7 @@ def main():
         # Compose 2.26. Loading the complete config must not reject that owner.
         row=models['ticket-old']['services']['ticket_remote']
         row['depends_on']={'train_bot':{'condition':'service_started','required':True}}
-        cfg=root/'releases/ticket-old/infra/arbuzas/docker/compose.yml'
+        cfg=root/'releases/ticket-old/infra/example.invalid/docker/compose.yml'
         cfg.write_text(json.dumps(models['ticket-old']))
         initial['containers']['ticket_remote']=container('ticket_remote','ticket-old',ids['go'])
         labels=initial['containers']['ticket_remote']['Config']['Labels']
@@ -199,15 +228,15 @@ def main():
         current_row=json.loads(json.dumps(models['global-r7']['services']['ticket_remote']))
         current_row['volumes']=[{'type':'bind','source':str(fixed),'target':'/fixed-state'}]
         models['global-r7']['services']['ticket_remote']=current_row
-        current_config=root/'releases/global-r7/infra/arbuzas/docker/compose.yml'
+        current_config=root/'releases/global-r7/infra/example.invalid/docker/compose.yml'
         current_config.write_text(json.dumps(models['global-r7']))
-        expired_image='arbuzas/ticket_remote:expired'
+        expired_image='example.invalid/ticket_remote:expired'
         running_row=json.loads(json.dumps(current_row));running_row['image']=expired_image
         running_hash=__import__('hashlib').sha256(json.dumps({k:v for k,v in running_row.items() if k!='build'},sort_keys=True).encode()).hexdigest()
         expired=container('ticket_remote','global-r7',ids['go'])
         expired['Config']['Image']=expired_image
         expired['Config']['Labels']['com.docker.compose.config-hash']=running_hash
-        expired['Config']['Labels']['com.docker.compose.project.working_dir']=str(root/'current/infra/arbuzas/docker')
+        expired['Config']['Labels']['com.docker.compose.project.working_dir']=str(root/'current/infra/example.invalid/docker')
         expired['Mounts']=[{'Type':'bind','Source':str(fixed),'Destination':'/fixed-state'}]
         fallback_initial=json.loads(json.dumps(initial));fallback_initial['containers']['ticket_remote']=expired
         state.write_text(json.dumps(fallback_initial))
@@ -291,7 +320,7 @@ def main():
                     assert old.returncode==0 and old_state.exists(),guard
                 state.write_text(json.dumps(guarded_case))
                 rejected=root/('guarded-'+guard.replace(' ','-')+'.json')
-                result=subprocess.run([str(ROOT/'tools/arbuzas/rust/target/release/arbuzas-compose-rollback'),'capture',str(nonstrict),str(rejected),str(root/'releases'),str(root/'current'),'ticket_remote'],env=direct_env,capture_output=True)
+                result=subprocess.run([str(ROOT/'tools/example.invalid/rust/target/release/arbuzas-compose-rollback'),'capture',str(nonstrict),str(rejected),str(root/'releases'),str(root/'current'),'ticket_remote'],env=direct_env,capture_output=True)
                 assert result.returncode and not rejected.exists(),guard
                 assert not any(call[:1]==['compose'] for call in json.loads(state.read_text())['calls']),guard
             finally:

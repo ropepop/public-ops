@@ -35,13 +35,13 @@ OPERATIONAL_LOGGING_TEST_CAPTURE="${capture}" \
   --server "https://spacetime.test" \
   --database "operational-logging-test" \
   --run-id "ops-20260711T010203Z" --source ops --action deploy \
-  --release-id "release-1" --profile fast --target kitty-gration
+  --release-id "release-1" --profile fast --target example.invalid
 
 for wanted in \
   --root-dir "${tmp_dir}/spacetime-root" call --no-config -y --server https://spacetime.test \
   operational-logging-test operationallog_append_deployment_run \
   '"ops-20260711T010203Z:run:started:0"' '"ops-20260711T010203Z"' \
-  '"ops"' '"deploy"' '"started"' '"running"' '"release-1"' '"fast"' '"kitty-gration"' 0; do
+  '"ops"' '"deploy"' '"started"' '"running"' '"release-1"' '"fast"' '"example.invalid"' 0; do
   assert_arg "${wanted}"
 done
 

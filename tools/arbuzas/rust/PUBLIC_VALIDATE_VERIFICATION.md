@@ -90,12 +90,12 @@ timed out; and a successful redirect consuming the failed target’s retry budge
 ## Runnable primary owners
 
 ```sh
-cargo build --locked --release --manifest-path tools/arbuzas/rust/Cargo.toml --bin arbuzas-public-validate
-python3 -B tools/arbuzas/rust/tests/public_validate_e2e.py tools/arbuzas/rust/target/release/arbuzas-public-validate
-uv run --with requests==2.32.3 python -B tools/arbuzas/test_train_public_transport.py
-uv run --with requests==2.32.3 python -B tools/arbuzas/test_train_public_transport.py --former
-uv run --with requests==2.32.3 python -B tools/arbuzas/rust/tests/public_validate_product_e2e.py tools/arbuzas/rust/target/release/arbuzas-public-validate train
-uv run --with requests==2.32.3 python -B tools/arbuzas/rust/tests/public_validate_product_e2e.py tools/arbuzas/rust/target/release/arbuzas-public-validate satiksme
+cargo build --locked --release --manifest-path tools/example.invalid/rust/Cargo.toml --bin arbuzas-public-validate
+python3 -B tools/example.invalid/rust/tests/public_validate_e2e.py tools/example.invalid/rust/target/release/arbuzas-public-validate
+uv run --with requests==2.32.3 python -B tools/example.invalid/test_train_public_transport.py
+uv run --with requests==2.32.3 python -B tools/example.invalid/test_train_public_transport.py --former
+uv run --with requests==2.32.3 python -B tools/example.invalid/rust/tests/public_validate_product_e2e.py tools/example.invalid/rust/target/release/arbuzas-public-validate train
+uv run --with requests==2.32.3 python -B tools/example.invalid/rust/tests/public_validate_product_e2e.py tools/example.invalid/rust/target/release/arbuzas-public-validate satiksme
 ```
 
 `--deploy /tmp/public-validate-deploy.sh` on the CLI/product fixture additionally
@@ -133,7 +133,7 @@ The capped native installer took 103.814s; exact restoration through the same
 installer took 106.291s. External monotonic timing includes SSH/caller overhead;
 the inherited shell phase counter is not used as a performance measurement.
 
-All sixteen container IDs (fifteen arbuzas containers plus the separate Tiny-VLESS container), start times, images, configured limits/security and
+All sixteen container IDs (fifteen example.invalid containers plus the separate Tiny-VLESS container), start times, images, configured limits/security and
 mount sets stayed unchanged. Docker's unordered Mounts array is normalized only
 for its iteration order. Release/env/config hashes and the whole Tailscale JSON
 were unchanged. Six unrelated helpers kept exact bytes, owner and permissions.

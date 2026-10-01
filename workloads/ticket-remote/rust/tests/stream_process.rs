@@ -152,7 +152,7 @@ async fn sidecar(State(f): State<Fixture>, req: Request<Body>) -> Response {
                 .unwrap()
         }
         "/internal/v1/reducers/begin-cold-restart" => {
-            if value["actorEmail"] != "owner@example.test" {
+            if value["actorEmail"] != "user@example.invalid" {
                 f.errors
                     .lock()
                     .unwrap()
@@ -201,7 +201,7 @@ impl Drop for Running {
     }
 }
 fn cookie() -> String {
-    let payload=URL_SAFE_NO_PAD.encode(serde_json::to_vec(&json!({"email":"owner@example.test","subject":"synthetic","emailVerified":true,"ver":1,"iat":chrono::Utc::now().timestamp()-60,"exp":chrono::Utc::now().timestamp()+3600})).unwrap());
+    let payload=URL_SAFE_NO_PAD.encode(serde_json::to_vec(&json!({"email":"user@example.invalid","subject":"synthetic","emailVerified":true,"ver":1,"iat":chrono::Utc::now().timestamp()-60,"exp":chrono::Utc::now().timestamp()+3600})).unwrap());
     let mut hmac = Hmac::<Sha256>::new_from_slice(KEY.as_bytes()).unwrap();
     hmac.update(payload.as_bytes());
     format!(
@@ -220,7 +220,7 @@ async fn start() -> Running {
     let (phone_commands, _) = broadcast::channel(8);
     let fixture = Fixture {
         snapshot: Arc::new(Mutex::new(
-            json!({"ticket":{"id":"stream-contract","displayName":"Synthetic stream"},"members":[{"email":"owner@example.test","role":"owner","active":true}],"viewers":[],"phone":{"id":"fixture","attachName":"Fake Pixel"},"stateBackend":"spacetime","coldRestart":{}}),
+            json!({"ticket":{"id":"stream-contract","displayName":"Synthetic stream"},"members":[{"email":"user@example.invalid","role":"owner","active":true}],"viewers":[],"phone":{"id":"fixture","attachName":"Fake Pixel"},"stateBackend":"spacetime","coldRestart":{}}),
         )),
         calls: Arc::default(),
         events,
@@ -271,7 +271,7 @@ async fn start() -> Running {
         ("PORT", port.to_string()),
         ("PUBLIC_BASE_URL", origin.clone()),
         ("TICKET_ID", "stream-contract".into()),
-        ("BOOTSTRAP_ADMIN_EMAIL", "owner@example.test".into()),
+        ("BOOTSTRAP_ADMIN_EMAIL", "user@example.invalid".into()),
         ("AUTH_MODE", "spacetime".into()),
         ("SESSION_SIGNING_KEY", KEY.into()),
         ("SPACETIME_AUTH_CLIENT_ID", "synthetic".into()),

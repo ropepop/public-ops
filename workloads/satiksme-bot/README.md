@@ -1,6 +1,6 @@
 # Kontrole
 
-Web-first Riga Satiksme control map and incident feed workload for the kitty-gration production stack.
+Web-first Riga Satiksme control map and incident feed workload for the example.invalid production stack.
 
 For agent-specific context, tests, deploy checks, and live-map pitfalls, start with [AGENTS.md](./AGENTS.md).
 
@@ -17,19 +17,19 @@ make run
 
 ## Active Deployment
 
-The active production runtime is Docker on kitty-gration. Local workload commands stop at build and image preparation; deployment happens through the shared operator script:
+The active production runtime is Docker on example.invalid. Local workload commands stop at build and image preparation; deployment happens through the shared operator script:
 
 ```bash
-../../tools/arbuzas/deploy.sh deploy --ssh-host kitty-gration --ssh-user "$USER"
-../../tools/arbuzas/deploy.sh validate --release-id "<release-id>" --ssh-host kitty-gration --ssh-user "$USER"
+../../tools/example.invalid/deploy.sh deploy --ssh-host example.invalid --ssh-user "$USER"
+../../tools/example.invalid/deploy.sh validate --release-id "<release-id>" --ssh-host example.invalid --ssh-user "$USER"
 ```
 
 ## Important Runtime Paths
 
-- Catalog source mirror: `/srv/arbuzas/satiksme-bot/data/catalog/source`
-- Generated catalog: `/srv/arbuzas/satiksme-bot/data/catalog/generated/catalog.json`
-- Public bundles: `/srv/arbuzas/satiksme-bot/data/public-bundles`
-- State: `/srv/arbuzas/satiksme-bot/state`
+- Catalog source mirror: `/srv/example.invalid/satiksme-bot/data/catalog/source`
+- Generated catalog: `/srv/example.invalid/satiksme-bot/data/catalog/generated/catalog.json`
+- Public bundles: `/srv/example.invalid/satiksme-bot/data/public-bundles`
+- State: `/srv/example.invalid/satiksme-bot/state`
 
 ## Native public runtime and acceptance gate
 
@@ -166,7 +166,7 @@ session validation or credentials were used in those local checks. See
 
 Analyzer credentials are loaded by local tools and the restricted worker from private files with `SATIKSME_CHAT_ANALYZER_API_ID_FILE`, `SATIKSME_CHAT_ANALYZER_API_HASH_FILE`, and `SATIKSME_CHAT_ANALYZER_GOOGLE_API_KEY_FILE`. For the managed Google provider, that Google key also supplies the model client. A direct environment value takes precedence when both forms are present.
 
-The public production container deliberately requires `SATIKSME_CHAT_ANALYZER_ENABLED=false`. It receives neither the personal-account credentials nor the analyzer session. The separate `satiksme_analyzer` container runs the native `satiksme-analyzer` executable, using private `/etc/arbuzas/env/satiksme-chat-analyzer.env` and the preserved root-only session at `/srv/arbuzas/satiksme-chat-analyzer/state/chat-analyzer.session`. Its narrow `satiksme-mtproto` child owns only encrypted Telegram RPCs. The worker reads the canonical catalog without writing it, resumes the existing database checkpoint, and enqueues reports into the existing durable outbox. The public server remains the sole bot poller and report sender. The worker has a separate network, no published ports, and only its session/lock directory is writable. Do not mount private credentials or that session into the public map process.
+The public production container deliberately requires `SATIKSME_CHAT_ANALYZER_ENABLED=false`. It receives neither the personal-account credentials nor the analyzer session. The separate `satiksme_analyzer` container runs the native `satiksme-analyzer` executable, using private `/etc/example.invalid/env/satiksme-chat-analyzer.env` and the preserved root-only session at `/srv/example.invalid/satiksme-chat-analyzer/state/chat-analyzer.session`. Its narrow `satiksme-mtproto` child owns only encrypted Telegram RPCs. The worker reads the canonical catalog without writing it, resumes the existing database checkpoint, and enqueues reports into the existing durable outbox. The public server remains the sole bot poller and report sender. The worker has a separate network, no published ports, and only its session/lock directory is writable. Do not mount private credentials or that session into the public map process.
 
 The worker exposes sanitized status at container-loopback `http://127.0.0.1:9319/health`. A successful health response proves session authorization and absence of recorded consecutive failures; verify collection/checkpoint and processing timestamps separately to prove progress. The processing window and message-age limit still apply. Canonical `deploy --services satiksme_bot` deploys and validates the worker with the public service. Rolling back to a release predating the worker removes that container but preserves its private session and database state.
 

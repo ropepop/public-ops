@@ -139,7 +139,7 @@ fn run() -> Result<()> {
     while let Some(arg) = args.next() {
         if matches!(arg.as_str(), "-h" | "--help") {
             println!(
-                "Render an Arbuzas Cloudflare tunnel config.\n--credentials-file PATH --hostname HOST --upstream URL --out PATH"
+                "Render an example.invalid Cloudflare tunnel config.\n--credentials-file PATH --hostname HOST --upstream URL --out PATH"
             );
             return Ok(());
         }
@@ -189,7 +189,7 @@ fn run() -> Result<()> {
         return Err(format!("missing TunnelID in {}", credentials.display()));
     }
     let text = format!(
-        "tunnel: {id}\ncredentials-file: /run/arbuzas/cloudflared/credentials.json\ningress:\n  - hostname: {}\n    service: {}\n  - service: http_status:404\n",
+        "tunnel: {id}\ncredentials-file: /run/example.invalid/cloudflared/credentials.json\ningress:\n  - hostname: {}\n    service: {}\n  - service: http_status:404\n",
         trim(&options["--hostname"]),
         trim(&options["--upstream"])
     );

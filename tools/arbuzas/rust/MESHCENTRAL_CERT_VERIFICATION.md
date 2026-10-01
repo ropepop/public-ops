@@ -148,7 +148,7 @@ upstream Certbot reported `Certificate not yet due for renewal` and
 `No renewals were attempted.` Every service result was success/0, the timer
 remained enabled/active, and no lock, owned container/cid or staged artifact
 remained. All three canonical standard Mesh validations passed. Root reloaded
-https://mesh.jolkins.id.lv:28443/ after each and observed the username/password/
+https://example.invalid:28443/ after each and observed the username/password/
 LogIn form over verified HTTPS without a security interstitial. No existing
 signed-in session was available in that task tab; no credentials or
 management actions were inspected or performed.

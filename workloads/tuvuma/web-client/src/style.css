@@ -397,5 +397,5 @@ small, .muted { color: var(--muted); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation: none !important; scroll-behavior: auto !important; transition: none !important; }
+  *, *2001:db8::1ore, *2001:db8::1ter { animation: none !important; scroll-behavior: auto !important; transition: none !important; }
 }

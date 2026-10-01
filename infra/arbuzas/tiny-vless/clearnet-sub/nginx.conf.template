@@ -1,5 +1,5 @@
 # This file is safe to keep in the repository. The installer replaces all
-# placeholders only on kitty-gration and writes the rendered file root-only.
+# placeholders only on example.invalid and writes the rendered file root-only.
 
 map $remote_addr $tiny_sub_client_key {
     default $binary_remote_addr;

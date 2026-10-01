@@ -7,8 +7,8 @@ Docker is an executable adapter, so there is no DNS, ACME or live restart.
 import hashlib,json,os,pathlib,resource,signal,subprocess,sys,tempfile,time
 
 REPO=pathlib.Path(__file__).resolve().parents[4]
-NATIVE=pathlib.Path(os.environ.get('MESH_NATIVE',REPO/'tools/arbuzas/rust/target/release/arbuzas-meshcentral-renew-cert'))
-TARGETS={'state':'/srv/arbuzas/meshcentral/certbot','secrets':'/etc/arbuzas/secrets/meshcentral','current':'/etc/arbuzas/current','run':'/run'}
+NATIVE=pathlib.Path(os.environ.get('MESH_NATIVE',REPO/'tools/example.invalid/rust/target/release/arbuzas-meshcentral-renew-cert'))
+TARGETS={'state':'/srv/example.invalid/meshcentral/certbot','secrets':'/etc/example.invalid/secrets/meshcentral','current':'/etc/example.invalid/current','run':'/run'}
 CASES=['issue','renew','unconfigured','compose-failure','lock-held','certbot-failure','name-conflict','missing-secret','short-write','second-publish-failure','interrupted-certbot','fifo-secret']
 TOKEN=b'owned-synthetic-token\r\nnext\n'
 PUBLIC=b'owned new certificate\n'*2048
@@ -25,7 +25,7 @@ def inside(base,kind,case):
     for name,target in TARGETS.items():
         subprocess.run(['mount','--bind',str(base/name),target],check=True)
     if case=='second-publish-failure':
-        subprocess.run(['mount','--bind',str(base/'secrets/webserver-cert-private.key'),'/etc/arbuzas/secrets/meshcentral/webserver-cert-private.key'],check=True)
+        subprocess.run(['mount','--bind',str(base/'secrets/webserver-cert-private.key'),'/etc/example.invalid/secrets/meshcentral/webserver-cert-private.key'],check=True)
     environment=dict(os.environ,PATH=str(base/'bin')+os.pathsep+os.environ['PATH'],F_LOG=str(base/'docker.jsonl'),F_BASE=str(base),F_CASE=case)
     directories=[pathlib.Path(TARGETS['state'])/name for name in ['config','work','logs']]+[pathlib.Path(TARGETS['secrets'])]
     directory_owners={str(path):(path.stat().st_uid,path.stat().st_gid) if path.exists() else (0,0) for path in directories}
@@ -80,7 +80,7 @@ def inside(base,kind,case):
         assert 'certbot/dns-cloudflare@sha256:ed5e95feb4d64690df77b4628876f3b72ae856d6e0acd51927a2fd45baf1ccd2' in args
         assert ('renew' in args)==(case=='renew')
         assert ('certonly' in args)==(case!='renew')
-        if case!='renew':assert args[-2:]==['--domain','mesh.jolkins.id.lv'] and args[args.index('--rsa-key-size')+1]=='2048'
+        if case!='renew':assert args[-2:]==['--domain','example.invalid'] and args[args.index('--rsa-key-size')+1]=='2048'
         assert not any('owned-synthetic-token' in arg for arg in args)
         credential=pathlib.Path(TARGETS['state'])/'cloudflare.ini'
         assert credential.read_bytes()==b'dns_cloudflare_api_token = owned-synthetic-tokennext\n'
@@ -102,7 +102,7 @@ RESULTS=[]
 with tempfile.TemporaryDirectory(prefix='mesh-cert-cli-') as temporary:
     root=pathlib.Path(temporary)
     supplied=os.environ.get('MESH_OLD')
-    old=pathlib.Path(supplied).read_bytes() if supplied else subprocess.check_output(['git','-C',str(REPO),'show','af78e96f:infra/arbuzas/meshcentral/renew-cert.sh'])
+    old=pathlib.Path(supplied).read_bytes() if supplied else subprocess.check_output(['git','-C',str(REPO),'show','af78e96f:infra/example.invalid/meshcentral/renew-cert.sh'])
     for case in CASES:
         for kind in ['old','native']:
             base=root/(case+'-'+kind);base.mkdir()

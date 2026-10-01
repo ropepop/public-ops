@@ -25,10 +25,10 @@ STATE = Path('/fixture-state.json')
 EVENTS = Path('/fixture-events.jsonl')
 IMAGE = 'ghcr.io/mhsanaei/3x-ui@sha256:e0f90c10902e0e74f947d5a9efe017b273804477430233bbfc4918542ffe366c'
 DB = Path('/opt/tiny-vless/db/x-ui.db')
-PENDING = Path('/srv/arbuzas/tiny-vless/pending-rollback.json')
+PENDING = Path('/srv/example.invalid/tiny-vless/pending-rollback.json')
 POLICY = Path('/usr/local/libexec/tiny-vless-host-policy')
-ENV = Path('/etc/arbuzas/env/tiny-vless.env')
-SECRET = Path('/etc/arbuzas/secrets/tiny-vless')
+ENV = Path('/etc/example.invalid/env/tiny-vless.env')
+SECRET = Path('/etc/example.invalid/secrets/tiny-vless')
 CAP = 'a' * 64
 IDENTITY = 'fixture012345678'
 UNIT_NAMES = ('tiny-vless-abuse-blocks.service', 'tiny-vless-rate-limit.service', 'tiny-vless-rate-limit.timer')
@@ -68,7 +68,7 @@ def inspect(state):
     result = {'State': {'Running': state['running'], 'Pid': 1}, 'Image': state['image_id'],
         'Config': {'Image': state['image_reference'], 'Labels': {'com.docker.compose.project':'tiny-vless','com.docker.compose.service':'3xui'}, 'Env':[f'{k}={v}' for k,v in ENV_VALUES.items()]},
         'HostConfig': {'NanoCpus':1500000000,'Memory':1073741824,'MemorySwap':1073741824,'PidsLimit':256,'CpusetCpus':'0-1','CapAdd':['NET_ADMIN','NET_RAW'],'SecurityOpt':['no-new-privileges:true'],'PortBindings':bindings},
-        'NetworkSettings': {'Networks': {'fixture': {'IPAddress':'172.30.77.2'}}},
+        'NetworkSettings': {'Networks': {'fixture': {'IPAddress':'192.0.2.1'}}},
         'Mounts': [{'Destination':'/etc/x-ui','Source':'/opt/tiny-vless/db','RW':True},{'Destination':'/root/cert','Source':str(SECRET / 'cert'),'RW':True}]}
     if state.get('container_bad_cpu'): result['HostConfig']['NanoCpus'] = 2000000000
     if state.get('container_bad_binding'): result['HostConfig']['PortBindings']['8443/tcp'][0]['HostIp'] = '127.0.0.1'
@@ -184,7 +184,7 @@ def database():
 
 
 def reset(source, canonical=True):
-    for path in ('/opt/tiny-vless','/srv/arbuzas/tiny-vless','/etc/arbuzas','/etc/tiny-vless-clearnet-sub','/etc/nginx','/etc/systemd/system','/usr/local/libexec'):
+    for path in ('/opt/tiny-vless','/srv/example.invalid/tiny-vless','/etc/example.invalid','/etc/tiny-vless-clearnet-sub','/etc/nginx','/etc/systemd/system','/usr/local/libexec'):
         shutil.rmtree(path, ignore_errors=True)
     for _, destination, _ in FILES:
         Path(destination).unlink(missing_ok=True)
@@ -370,7 +370,7 @@ def main():
     os.environ['PATH']=str(bin_dir)+':'+os.environ['PATH']
     sources=[]
     for name in ('old','native'):
-        source=Path('/releases')/name/'infra/arbuzas/tiny-vless'
+        source=Path('/releases')/name/'infra/example.invalid/tiny-vless'
         source.mkdir(parents=True,exist_ok=True)
         for origin,_,_ in FILES: write(source/origin,(original/origin).read_bytes(),0o755 if origin.startswith('host/tiny-vless-') and not origin.endswith(('.service','.timer')) else 0o644)
         write(source/'env.example',(original/'env.example').read_bytes(),0o644)

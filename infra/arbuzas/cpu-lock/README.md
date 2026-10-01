@@ -1,13 +1,13 @@
 # Archived CPU Lock
 
-This directory preserves the CPU lock setup that was found on kitty-gration on
+This directory preserves the CPU lock setup that was found on example.invalid on
 April 15, 2026.
 
 It consists of:
 
 - `home/ropepop/.local/bin/arbuzas-set-cpu-2ghz.sh`: the host boot script
 - `ropepop.crontab`: the `@reboot` entry that starts it
-- `Dockerfile`: the helper image recipe for `arbuzas/cpu-lock:latest`
+- `Dockerfile`: the helper image recipe for `example.invalid/cpu-lock:latest`
 
 ## What It Does
 
@@ -21,14 +21,14 @@ then:
 
 The script writes logs to:
 
-- `~/.local/state/arbuzas/cpu-lock.log`
+- `~/.local/state/example.invalid/cpu-lock.log`
 
 ## Rebuild The Helper Image
 
-Run this on kitty-gration only if deliberately restoring the archived lock:
+Run this on example.invalid only if deliberately restoring the archived lock:
 
 ```sh
-docker build -t arbuzas/cpu-lock:latest /path/to/repo/infra/arbuzas/cpu-lock
+docker build -t example.invalid/cpu-lock:latest /path/to/repo/infra/example.invalid/cpu-lock
 ```
 
 ## Reinstall The Boot Hook
@@ -37,8 +37,8 @@ Install the script and crontab entry for the `ropepop` user:
 
 ```sh
 install -D -m 0755 \
-  /path/to/repo/infra/arbuzas/cpu-lock/home/ropepop/.local/bin/arbuzas-set-cpu-2ghz.sh \
-  /home/ropepop/.local/bin/arbuzas-set-cpu-2ghz.sh
+  /path/to/repo/infra/example.invalid/cpu-lock/home/example/.local/bin/arbuzas-set-cpu-2ghz.sh \
+  /home/example/.local/bin/arbuzas-set-cpu-2ghz.sh
 
-crontab /path/to/repo/infra/arbuzas/cpu-lock/ropepop.crontab
+crontab /path/to/repo/infra/example.invalid/cpu-lock/ropepop.crontab
 ```

@@ -15,7 +15,7 @@ import time
 from email.utils import formatdate
 
 ROOT = Path(os.environ['PLATFORM_REPO']) if 'PLATFORM_REPO' in os.environ else Path(__file__).resolve().parents[4]
-NATIVE = Path(os.environ.get('PLATFORM_NATIVE', ROOT / 'tools/arbuzas/rust/target/release/arbuzas-deployment-validate'))
+NATIVE = Path(os.environ.get('PLATFORM_NATIVE', ROOT / 'tools/example.invalid/rust/target/release/arbuzas-deployment-validate'))
 HASHES = ['b9ecaae9002de59dde48861ef600fe6803128200b9b02ab114ef179db191734a',
           '1898d12c91265290452020da916743d42eed76d5ade2c4949f7c71027d10f6c6',
           '5ee7c55694b0b117e3ec33ca71144ae930f1aec99c7f454b909cadf00ac23105',
@@ -29,13 +29,13 @@ APP_CSS = '.summary-grid @media(max-width:720px)'
 NATIVE_JS = '#main > [data-testid="collapsible"] [data-testid="sidebar-tabs"] [data-testid="sidebarHeader-icon"] requestAnimationFrame MutationObserver kittyNetdataMobileShim'
 NATIVE_CSS = '@media(max-width:700px) [data-testid=dashboard-list] [data-menuid] scroll-snap-type:x mandatory [data-testid=chart][data-chartid]'
 DOCUMENT = ('<html><head><!-- arbuzas-native-mobile:start --><meta name="viewport" content="'+VIEWPORT+'">'
-            '<link rel="stylesheet" href="/kitty-gration/'+STYLE+'" data-kitty-netdata-mobile="stylesheet">'
-            '<script defer src="/kitty-gration/'+SCRIPT+'" data-kitty-netdata-mobile="script"></script></head></html>')
+            '<link rel="stylesheet" href="/example.invalid/'+STYLE+'" data-kitty-netdata-mobile="stylesheet">'
+            '<script defer src="/example.invalid/'+SCRIPT+'" data-kitty-netdata-mobile="script"></script></head></html>')
 
 
 def main():
     source = (Path(os.environ['PLATFORM_DEPLOY_SOURCE']).read_text() if 'PLATFORM_DEPLOY_SOURCE' in os.environ
-              else subprocess.check_output(['git', 'show', 'ab1aab55:tools/arbuzas/deploy.sh'], cwd=ROOT).decode())
+              else subprocess.check_output(['git', 'show', 'ab1aab55:tools/example.invalid/deploy.sh'], cwd=ROOT).decode())
     def extract(name):
         block = re.search(r'^'+name+r'\(\) \{\n.*?(?=^[A-Za-z_][A-Za-z0-9_]*\(\) \{|\Z)', source, re.M|re.S).group()
         return [body+'\n' for body in re.findall(r"<<'PY'\n(.*?)\nPY", block, re.S)]
@@ -152,9 +152,9 @@ def main():
             assert b'SHOULD_NOT_LEAK' not in b.stderr
             counts['transport-failure-denial'] = counts.get('transport-failure-denial',0)+1
             print('PASS upstream transport failure denial',label)
-        status = root/'tailscale-status.json'; status.write_text(json.dumps({'Self':{'DNSName':'fixture.ts.net.'}}))
+        status = root/'tailscale-status.json'; status.write_text(json.dumps({'Self':{'DNSName':'example.invalid.'}}))
         adapter = root/'tailscale'; adapter.write_text('#!/bin/sh\ncat "'+str(status)+'"\n'); adapter.chmod(0o755)
-        route = {'TCP':{'19999':{'HTTPS':True}}, 'Web':{'fixture.ts.net:19999':{'Handlers':{'/':{'Proxy':'http://127.0.0.1:19999'}}}}}
+        route = {'TCP':{'19999':{'HTTPS':True}}, 'Web':{'example.invalid:19999':{'Handlers':{'/':{'Proxy':'http://127.0.0.1:19999'}}}}}
         def route_case(label, change=lambda v: None):
             value = copy.deepcopy(route); change(value); path = root/'serve.json'; path.write_text(json.dumps(value))
             compare(label,'netdata-route',[path,'19999'],5, {'NETDATA_SERVE_JSON':json.dumps(value),'NETDATA_PORT':'19999','PATH':str(root)+':'+os.environ['PATH']})
@@ -163,14 +163,14 @@ def main():
         route_case('selected TCP missing', lambda v: v['TCP'].pop('19999'))
         route_case('selected HTTPS false', lambda v: v['TCP']['19999'].update(HTTPS=False))
         route_case('Python numeric HTTPS equivalence retained', lambda v: v['TCP']['19999'].update(HTTPS=1))
-        route_case('wrong proxy', lambda v: v['Web']['fixture.ts.net:19999']['Handlers']['/'].update(Proxy='http://wrong'))
-        route_case('funnel denied', lambda v: v.update(AllowFunnel={'fixture.ts.net:19999':True}))
-        route_case('other port funnel preserved', lambda v: v.update(AllowFunnel={'fixture.ts.net:443':True}))
+        route_case('wrong proxy', lambda v: v['Web']['example.invalid:19999']['Handlers']['/'].update(Proxy='http://wrong'))
+        route_case('funnel denied', lambda v: v.update(AllowFunnel={'example.invalid:19999':True}))
+        route_case('other port funnel preserved', lambda v: v.update(AllowFunnel={'example.invalid:443':True}))
         route_case('funnel wrong shape', lambda v: v.update(AllowFunnel=['wrong']))
         status.write_text(json.dumps({'Self':{}}))
         route_case('DNS name missing')
-        status.write_text(json.dumps({'Self':{'DNSName':'fixture.ts.net.'}}))
-        info = {'host_labels':{'_hostname':'kitty-gration','environment':'production','role':'application-host','stack':'arbuzas','access':'tailscale-private'}}
+        status.write_text(json.dumps({'Self':{'DNSName':'example.invalid.'}}))
+        info = {'host_labels':{'_hostname':'example.invalid','environment':'production','role':'application-host','stack':'example.invalid','access':'tailscale-private'}}
         chart_data = {'charts':{name:{'context':name} for name in ['system.cpu','system.ram','disk_space.root','disk.sda','cgroup_owned-container.cpu',
                       *['systemdunits_kitty-gration-core.unit_'+n+'_service_state' for n in ['containerd','docker','netdata','ssh','tailscaled']]]}}
         def charts_case(label, change=lambda i,c: None):
@@ -183,7 +183,7 @@ def main():
         charts_case('wrong hostname', lambda i,c: i['host_labels'].update(_hostname='wrong'))
         for key in ['environment','role','stack','access']:
             charts_case('wrong host '+key, lambda i,c,k=key: i['host_labels'].update({k:'wrong'}))
-        charts_case('all labels missing in former diagnostic order', lambda i,c: i.update(host_labels={'_hostname':'kitty-gration'}))
+        charts_case('all labels missing in former diagnostic order', lambda i,c: i.update(host_labels={'_hostname':'example.invalid'}))
         charts_case('unexpected Docker chart', lambda i,c: c['charts'].update({'docker.owned':{}}))
         charts_case('Docker context rejected', lambda i,c: c['charts'].update({'owned':{'context':'docker.cpu'}}))
         charts_case('optional sensors present', lambda i,c: c['charts'].update({'sensors.temperature':{}}))
@@ -225,10 +225,10 @@ def main():
 
 
 def run_owned_file_cases(root, endpoints, headers, url, compare):
-    web = root/'web'; dashboard = web/'kitty-gration'; dashboard.mkdir(parents=True)
+    web = root/'web'; dashboard = web/'example.invalid'; dashboard.mkdir(parents=True)
     entries = [web/p for p in ['index.html','v3/agent.html','v3/index.html','v3/local-agent.html']]
     for p in entries: p.parent.mkdir(parents=True, exist_ok=True)
-    manifest = {'dashboard':'Kitty-gration Operations','ui':'arrow','api':'netdata-v3','assets':ASSETS,
+    manifest = {'dashboard':'example.invalid Operations','ui':'arrow','api':'netdata-v3','assets':ASSETS,
                 'nativeMobile':{'script':SCRIPT,'stylesheet':STYLE,'viewport':VIEWPORT}}
     verify = root/'package-verify'
     def reset():
@@ -237,7 +237,7 @@ def run_owned_file_cases(root, endpoints, headers, url, compare):
             if p.is_file() or p.is_symlink(): p.unlink()
             else: p.rmdir()
         (dashboard/'build.json').write_text(json.dumps(manifest))
-        (dashboard/'index.html').write_text('Kitty-gration Operations data-dashboard-build="fixture" ./app.ABCDEF12.js ./app.ABCDEF12.css')
+        (dashboard/'index.html').write_text('example.invalid Operations data-dashboard-build="fixture" ./app.ABCDEF12.js ./app.ABCDEF12.css')
         for name,text in zip(ASSETS,[APP_JS,APP_CSS,NATIVE_JS,NATIVE_CSS]): (dashboard/name).write_text(text)
         for p in [dashboard,*dashboard.iterdir()]: os.chown(p,0,0); p.chmod(0o755 if p.is_dir() else 0o644)
         for p in entries:
@@ -246,8 +246,8 @@ def run_owned_file_cases(root, endpoints, headers, url, compare):
             p.write_text(DOCUMENT); os.chown(p,0,0); p.chmod(0o644)
         verify.write_text(''.join('??5?????? '+str(p)+'\n' for p in entries))
         for path in ['/','/v3/agent.html','/v3/','/v3/local-agent.html']: endpoints[path] = DOCUMENT.encode()
-        endpoints['/kitty-gration/'] = (dashboard/'index.html').read_bytes()
-        for name in ASSETS: endpoints['/kitty-gration/'+name] = (dashboard/name).read_bytes()
+        endpoints['/example.invalid/'] = (dashboard/'index.html').read_bytes()
+        for name in ASSETS: endpoints['/example.invalid/'+name] = (dashboard/name).read_bytes()
     def native_case(label, change=lambda: None):
         reset(); change(); compare(label,'netdata-native',[web,verify,url],2, {'NETDATA_NATIVE_WEB_ROOT':str(web),'NETDATA_PACKAGE_VERIFY':str(verify),'NETDATA_NATIVE_BASE':url})
     native_case('four actual root-owned entrypoints and served assets')
@@ -271,7 +271,7 @@ def run_owned_file_cases(root, endpoints, headers, url, compare):
     native_case('case and control whitespace viewport preserved', lambda: entries[0].write_text(DOCUMENT.replace('name="viewport"','NAME\x1c=\x1d"VIEWPORT"')))
     native_case('universal newline file reads preserved', lambda: entries[0].write_bytes(DOCUMENT.replace('><','>\r\n<').encode()))
     def dashboard_case(label, change=lambda: None):
-        reset(); change(); compare(label,'netdata-dashboard',[dashboard,url+'/kitty-gration/'],3, {'NETDATA_DASHBOARD_DIR':str(dashboard),'NETDATA_DASHBOARD_URL':url+'/kitty-gration/'})
+        reset(); change(); compare(label,'netdata-dashboard',[dashboard,url+'/example.invalid/'],3, {'NETDATA_DASHBOARD_DIR':str(dashboard),'NETDATA_DASHBOARD_URL':url+'/example.invalid/'})
     dashboard_case('current four hashed assets and actual HTTP')
     def manifest_change(change):
         value = copy.deepcopy(manifest); change(value); (dashboard/'build.json').write_text(json.dumps(value))
@@ -296,11 +296,11 @@ def run_owned_file_cases(root, endpoints, headers, url, compare):
     dashboard_case('desktop style marker absent', lambda: (dashboard/ASSETS[1]).write_text('no style'))
     dashboard_case('native script marker absent', lambda: (dashboard/SCRIPT).write_text('no shim'))
     dashboard_case('native stylesheet marker absent', lambda: (dashboard/STYLE).write_text('no rules'))
-    dashboard_case('served title missing', lambda: endpoints.update({'/kitty-gration/':b'wrong'}))
-    dashboard_case('served asset empty', lambda: endpoints.update({'/kitty-gration/'+ASSETS[0]:b''}))
-    dashboard_case('private cache ignores expiry', lambda: headers.update({'/kitty-gration/':{'Cache-Control':'private'}}))
-    dashboard_case('public cache missing expiry', lambda: headers.update({'/kitty-gration/':{'Cache-Control':'public'}}))
-    dashboard_case('actual public cache TTL', lambda: headers.update({'/kitty-gration/':{'Cache-Control':'public','Expires':formatdate(time.time()+86400,usegmt=True)}}))
+    dashboard_case('served title missing', lambda: endpoints.update({'/example.invalid/':b'wrong'}))
+    dashboard_case('served asset empty', lambda: endpoints.update({'/example.invalid/'+ASSETS[0]:b''}))
+    dashboard_case('private cache ignores expiry', lambda: headers.update({'/example.invalid/':{'Cache-Control':'private'}}))
+    dashboard_case('public cache missing expiry', lambda: headers.update({'/example.invalid/':{'Cache-Control':'public'}}))
+    dashboard_case('actual public cache TTL', lambda: headers.update({'/example.invalid/':{'Cache-Control':'public','Expires':formatdate(time.time()+86400,usegmt=True)}}))
 
 
 if __name__ == '__main__':

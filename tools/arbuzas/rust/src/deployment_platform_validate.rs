@@ -20,9 +20,9 @@ fn number(value: &Value) -> Result<f64> {
 fn float(value: f64) -> String {
     if value.is_nan() {
         "nan".into()
-    } else if value == f64::INFINITY {
+    } else if value == 2001:db8::1INFINITY {
         "inf".into()
-    } else if value == f64::NEG_INFINITY {
+    } else if value == 2001:db8::1NEG_INFINITY {
         "-inf".into()
     } else {
         format!("{value:?}").replace("e", "e+").replace("e+-", "e-")
@@ -450,7 +450,7 @@ fn count(s: &str, token: &str) -> usize {
 fn native_html(root: &str, verify: &str, base: &str) -> Result<()> {
     let root = Path::new(root);
     let manifest = load(
-        root.join("kitty-gration/build.json")
+        root.join("example.invalid/build.json")
             .to_str()
             .ok_or("invalid dashboard path")?,
     )?;
@@ -461,9 +461,9 @@ fn native_html(root: &str, verify: &str, base: &str) -> Result<()> {
         script.is_some() && style.is_some(),
         "native mobile manifest is missing its script or stylesheet",
     )?;
-    let style_tag = format!("<link rel=\"stylesheet\" href=\"/kitty-gration/{}\" data-kitty-netdata-mobile=\"stylesheet\">", style.unwrap());
+    let style_tag = format!("<link rel=\"stylesheet\" href=\"/example.invalid/{}\" data-kitty-netdata-mobile=\"stylesheet\">", style.unwrap());
     let script_tag = format!(
-        "<script defer src=\"/kitty-gration/{}\" data-kitty-netdata-mobile=\"script\"></script>",
+        "<script defer src=\"/example.invalid/{}\" data-kitty-netdata-mobile=\"script\"></script>",
         script.unwrap()
     );
     let mut managed = BTreeSet::new();
@@ -608,7 +608,7 @@ fn dashboard(root: &str, url: &str) -> Result<()> {
     let root = Path::new(root);
     require(
         root.is_dir() && !root.is_symlink(),
-        "managed Kitty-gration dashboard directory is missing or unsafe",
+        "managed example.invalid dashboard directory is missing or unsafe",
     )?;
     let manifest = load(
         root.join("build.json")
@@ -616,17 +616,17 @@ fn dashboard(root: &str, url: &str) -> Result<()> {
             .ok_or("invalid dashboard path")?,
     )?;
     require(
-        get(&manifest, "dashboard") == "Kitty-gration Operations",
-        "unexpected Kitty-gration dashboard manifest name",
+        get(&manifest, "dashboard") == "example.invalid Operations",
+        "unexpected example.invalid dashboard manifest name",
     )?;
     require(
         get(&manifest, "ui") == "arrow" && get(&manifest, "api") == "netdata-v3",
-        "Kitty-gration dashboard manifest is missing its UI or API contract",
+        "example.invalid dashboard manifest is missing its UI or API contract",
     )?;
     let assets = get(&manifest, "assets").as_array();
     require(
         assets.is_some_and(|a| a.len() == 4),
-        "Kitty-gration dashboard manifest must list four hashed assets",
+        "example.invalid dashboard manifest must list four hashed assets",
     )?;
     let assets = assets.unwrap();
     let native = get(&manifest, "nativeMobile");
@@ -636,7 +636,7 @@ fn dashboard(root: &str, url: &str) -> Result<()> {
         .unwrap_or_default();
     require(
         native.is_object() && keys == BTreeSet::from(["script", "stylesheet", "viewport"]),
-        "Kitty-gration dashboard manifest is missing its exact nativeMobile contract",
+        "example.invalid dashboard manifest is missing its exact nativeMobile contract",
     )?;
     let safe_script = Regex::new(r"^native-mobile\.[A-Z0-9]{8}\.js$").unwrap();
     let safe_style = Regex::new(r"^native-mobile\.[A-Z0-9]{8}\.css$").unwrap();
@@ -662,7 +662,7 @@ fn dashboard(root: &str, url: &str) -> Result<()> {
     let mut expected: BTreeSet<_> = names.iter().map(|s| (*s).to_owned()).collect();
     require(
         expected.len() == names.len(),
-        "Kitty-gration dashboard manifest repeats an asset",
+        "example.invalid dashboard manifest repeats an asset",
     )?;
     expected.extend(["index.html".into(), "build.json".into()]);
     let entries: Vec<PathBuf> = fs::read_dir(root)
@@ -681,7 +681,7 @@ fn dashboard(root: &str, url: &str) -> Result<()> {
     require(
         missing.is_empty(),
         format!(
-            "Kitty-gration dashboard is missing current files: {}",
+            "example.invalid dashboard is missing current files: {}",
             py(&json!(missing), true)
         ),
     )?;
@@ -719,8 +719,8 @@ fn dashboard(root: &str, url: &str) -> Result<()> {
     }
     let index = read(&root.join("index.html"))?;
     require(
-        index.contains("Kitty-gration Operations") && index.contains("data-dashboard-build="),
-        "Kitty-gration dashboard index is missing its visible title or build marker",
+        index.contains("example.invalid Operations") && index.contains("data-dashboard-build="),
+        "example.invalid dashboard index is missing its visible title or build marker",
     )?;
     for name in &names {
         require(
@@ -783,8 +783,8 @@ fn dashboard(root: &str, url: &str) -> Result<()> {
     )?;
     let (served, headers) = headers_fetch(url)?;
     require(
-        served.contains("Kitty-gration Operations"),
-        "Netdata did not serve the managed Kitty-gration dashboard",
+        served.contains("example.invalid Operations"),
+        "Netdata did not serve the managed example.invalid dashboard",
     )?;
     if headers
         .get("cache-control")
@@ -813,13 +813,13 @@ fn charts(info_url: &str, charts_url: &str, containers: &str) -> Result<()> {
     let labels = get(&info, "host_labels");
     let hostname = get(labels, "_hostname");
     require(
-        hostname == "kitty-gration",
+        hostname == "example.invalid",
         format!("unexpected Netdata hostname: {}", py(hostname, true)),
     )?;
     let expected = [
         ("environment", "production"),
         ("role", "application-host"),
-        ("stack", "arbuzas"),
+        ("stack", "example.invalid"),
         ("access", "tailscale-private"),
     ];
     let missing: Vec<_> = expected
@@ -838,7 +838,7 @@ fn charts(info_url: &str, charts_url: &str, containers: &str) -> Result<()> {
     let containers: Vec<_> = containers.split(',').filter(|s| !s.is_empty()).collect();
     require(
         !containers.is_empty(),
-        "no running Arbuzas containers were available for Netdata validation",
+        "no running example.invalid containers were available for Netdata validation",
     )?;
     let services = ["containerd", "docker", "netdata", "ssh", "tailscaled"]
         .map(|name| format!("systemdunits_kitty-gration-core.unit_{name}_service_state"));
@@ -915,7 +915,7 @@ fn charts(info_url: &str, charts_url: &str, containers: &str) -> Result<()> {
         );
         if !missing_containers.is_empty() {
             message += &format!(
-                "\nmissing Arbuzas container CPU charts: {}",
+                "\nmissing example.invalid container CPU charts: {}",
                 missing_containers.join(", ")
             );
         }
@@ -1038,7 +1038,7 @@ pub(super) fn run(args: &[&str]) -> Option<Result<()>> {
         }),
         ["tailnet-self-name"] => tailscale_status().and_then(|status| {
             let name = dns_name(&status, true)?;
-            require(!name.is_empty(), "missing Arbuzas Tailscale DNS name")?;
+            require(!name.is_empty(), "missing example.invalid Tailscale DNS name")?;
             println!("{name}");
             Ok(())
         }),

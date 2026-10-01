@@ -11,7 +11,7 @@ import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parents[4]
-NATIVE = ROOT / "tools/arbuzas/rust/target/release/arbuzas-docker-gc"
+NATIVE = ROOT / "tools/example.invalid/rust/target/release/arbuzas-docker-gc"
 fixture = (ROOT / "test_arbuzas_docker_gc.sh").read_text().split('cat > "${FAKE_DOCKER_BIN}/docker" <<\'PY\'\n', 1)[1].split('\nPY\n', 1)[0]
 fixture = fixture.replace('args = sys.argv[1:]', '''args = sys.argv[1:]
 if args[:2] == ["image", "rm"] and os.environ.get("GC_FAIL_DELETE"):
@@ -36,7 +36,7 @@ def setup(root, case):
     binary = root / "bin"; binary.mkdir()
     (binary / "docker").write_text(fixture); (binary / "docker").chmod(0o755)
     (docker / "images.tsv").write_text("".join(f"sha256:{i}\t{repo}\t{tag}\n" for i, repo, tag in case.get("images", [
-        ("current", "arbuzas/train-bot", "current"), ("rollback", "arbuzas/train-bot", "rollback"),
+        ("current", "example.invalid/train-bot", "current"), ("rollback", "example.invalid/train-bot", "rollback"),
         ("used", "other/image", "latest"), ("candidate", "external/image", "latest"),
         ("fresh", "external/new", "latest")
     ])))
@@ -80,7 +80,7 @@ def run(command, root, case):
     return output, snapshot(root)
 
 def main():
-    baseline = subprocess.check_output(['git','show','cdad49f8:tools/arbuzas/docker_gc.py'], cwd=ROOT)
+    baseline = subprocess.check_output(['git','show','cdad49f8:tools/example.invalid/docker_gc.py'], cwd=ROOT)
     cases = [{}]
     cases += [{"args":flags} for flags in [["--dry-run"],["--list-limit","0"],["--list-limit","1"],["--release-keep-per-family","0"],["--release-keep-per-family","1"],["--grace-seconds","0"],["--grace-seconds","-3"],["--now","0"],["--now","604801"],["--now","604800"],["--now=7_000_00"],["--dry-run","--release-keep-per-family","0"],["--release-keep-per-family","-2"],["--list-limit","-1"]]]
     cases += [{"state":{"sha256:candidate":{"first_seen_unused_at":value}}} for value in [None,"1",0,True,False,1.9,-0.5,-1,700001,1e18]]
@@ -139,15 +139,15 @@ def main():
                     'Config':{'Image':original,'Labels':labels},
                     'State':{'Pid':pid,'Running':running},'Mounts':mounts or []}
         protected_cases = [
-            inspected(original=f'arbuzas/component:{live}'),
+            inspected(original=f'example.invalid/component:{live}'),
             inspected(labels={'id.lv.jolkins.compose-rollback.origin':live}),
             inspected(mounts=[{'Type':'bind','Source':f'{{ROOT}}/releases/{live}/sentinel','Destination':'/app/config'}]),
         ]
         for index, container in enumerate(protected_cases):
             case={'releases':history,'inspect':[container], 'images':[
-                ('current','arbuzas/train-bot','current'), ('rollback','arbuzas/train-bot','rollback'),
+                ('current','example.invalid/train-bot','current'), ('rollback','example.invalid/train-bot','rollback'),
                 ('used','other/image','latest'), ('candidate','external/image','latest'),
-                ('fresh','external/new','latest'), ('live-peer','arbuzas/peer',live)],
+                ('fresh','external/new','latest'), ('live-peer','example.invalid/peer',live)],
                 'state':{'sha256:candidate':{'first_seen_unused_at':1},'sha256:live-peer':{'first_seen_unused_at':1}}}
             left=base/f'unsafe-retention-{index}'; right=base/f'protected-retention-{index}'
             old_result,_=run(['python3',str(old)],left,case)
@@ -177,8 +177,8 @@ def main():
             [dict(inspected(),Config={'Image':'sha256:used'})],
             [inspected(labels=[])],
             [inspected(labels={'id.lv.jolkins.compose-rollback.origin':'../outside'})],
-            [inspected(original='arbuzas/component:../outside')],
-            [inspected(original='arbuzas/component')],
+            [inspected(original='example.invalid/component:../outside')],
+            [inspected(original='example.invalid/component')],
             [inspected(mounts=[{'Type':'bind','Source':'{ROOT}/current/sentinel','Destination':'/app/config'}])],
             [inspected(mounts=[{'Type':'bind','Source':'{ROOT}/ignored/../current/sentinel','Destination':'/app/config'}])],
             [inspected(mounts=[{'Type':'bind','Source':'{ROOT}/releases/missing/sentinel','Destination':'/app/config'}])],

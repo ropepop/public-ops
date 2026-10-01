@@ -18,7 +18,7 @@ ROOT = next((p for p in Path(__file__).resolve().parents if (p / 'AGENTS.md').ex
 
 def oracle(frozen=None):
     source = frozen.read_text() if frozen else subprocess.check_output(
-        ['git', 'show', 'e51fae56:tools/arbuzas/deploy.sh'], cwd=ROOT, text=True)
+        ['git', 'show', 'e51fae56:tools/example.invalid/deploy.sh'], cwd=ROOT, text=True)
     source = source.split('cleanup_remote_public_bundle_versions() {', 1)[1]
     source = source.split("<<'PY'\n", 1)[1].split('\nPY\n', 1)[0]
     return source
@@ -102,16 +102,16 @@ def snapshot(root):
 def command(binary, former, workload, root, source):
     if former:
         script = root.parent / ('former-' + workload + '.py')
-        script.write_text(source.replace("Path('/srv/arbuzas/train-bot/data/public-bundles')", 'Path(' + repr(str(root)) + ')')
-                          .replace("Path('/srv/arbuzas/satiksme-bot/data/public-bundles/bundles')", 'Path(' + repr(str(root / 'bundles')) + ')')
-                          .replace("Path('/srv/arbuzas/satiksme-bot/data/public-bundles')", 'Path(' + repr(str(root)) + ')'))
+        script.write_text(source.replace("Path('/srv/example.invalid/train-bot/data/public-bundles')", 'Path(' + repr(str(root)) + ')')
+                          .replace("Path('/srv/example.invalid/satiksme-bot/data/public-bundles/bundles')", 'Path(' + repr(str(root / 'bundles')) + ')')
+                          .replace("Path('/srv/example.invalid/satiksme-bot/data/public-bundles')", 'Path(' + repr(str(root)) + ')'))
         return [sys.executable, '-B', str(script)], os.environ | {
             'INCLUDE_TRAIN': str(workload == 'train'), 'INCLUDE_SATIKSME': str(workload == 'satiksme')}
     return [str(binary), 'bundle-cleanup', workload, str(root)], os.environ
 
 
 def caller_checks(binary, deploy, parent, former=False):
-    source = subprocess.check_output(['git', 'show', 'e51fae56:tools/arbuzas/deploy.sh'], cwd=ROOT, text=True) if former else deploy.read_text()
+    source = subprocess.check_output(['git', 'show', 'e51fae56:tools/example.invalid/deploy.sh'], cwd=ROOT, text=True) if former else deploy.read_text()
     def function(name):
         start = source.index(name + '() {\n')
         return source[start:source.index('\n}\n', start) + 3]
@@ -135,7 +135,7 @@ def caller_checks(binary, deploy, parent, former=False):
         roots = {w: case / w for w in ('train', 'satiksme')}
         for workload, root in roots.items(): setup(root, workload, 'malformed' if name == 'malformed' and workload == 'train' else 'healthy')
         before = {w: snapshot(root) for w, root in roots.items()}
-        rewritten = functions.replace('/srv/arbuzas/train-bot/data/public-bundles', str(roots['train'])).replace('/srv/arbuzas/satiksme-bot/data/public-bundles', str(roots['satiksme']))
+        rewritten = functions.replace('/srv/example.invalid/train-bot/data/public-bundles', str(roots['train'])).replace('/srv/example.invalid/satiksme-bot/data/public-bundles', str(roots['satiksme']))
         adapter = case / 'bin'; adapter.mkdir()
         (adapter / 'ssh').write_text('#!/bin/bash\nset -eu\n[[ $# == 8 && "$1" == -o && "$2" == StrictHostKeyChecking=yes && "$3" == -o && "$4" == ' + shlex.quote('UserKnownHostsFile=' + str(case / 'known-hosts')) + ' && "$5" == -p && "$6" == 2222 && "$7" == fixture-user@owned-fixture && "$8" == "bash -s" ]]\ncat > "$FIXTURE_SCRIPT"\nexec /bin/bash "$FIXTURE_SCRIPT"\n')
         (adapter / 'ssh').chmod(0o755)

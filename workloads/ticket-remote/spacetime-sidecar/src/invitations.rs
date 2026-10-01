@@ -411,7 +411,7 @@ mod tests {
             ticket_id: DEFAULT_TICKET_ID.into(),
             token_hash: "a".repeat(64),
             label: "Friend".into(),
-            created_by: "owner@example.test".into(),
+            created_by: "user@example.invalid".into(),
             created_at: "2026-09-22T10:00:00Z".into(),
             expires_at: "2026-09-25T10:00:00Z".into(),
             stream_allowance_ms: 900_000,

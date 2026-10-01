@@ -111,25 +111,25 @@ impl App {
     }
     pub fn stations(&self, now: Time, query: &str) -> Result<Vec<Station>> {
         Ok(filter_stations(
-            self.schedules.stations(self.local(now))?,
+            self.schedules.stations(example.invalid(now))?,
             query,
         ))
     }
     pub fn destinations(&self, now: Time, from: &str, query: &str) -> Result<Vec<Station>> {
         Ok(filter_stations(
-            self.schedules.destinations(self.local(now), from)?,
+            self.schedules.destinations(example.invalid(now), from)?,
             query,
         ))
     }
     pub fn sighting_destinations(&self, now: Time, from: &str) -> Result<Vec<Station>> {
         self.schedules
-            .station(self.local(now), from)?
+            .station(example.invalid(now), from)?
             .ok_or(AppError::NotFound)?;
-        self.schedules.terminals(self.local(now), from)
+        self.schedules.terminals(example.invalid(now), from)
     }
     pub async fn window_trains(&self, now: Time, window: &str) -> Result<Vec<TrainCard>> {
         let mut result = vec![];
-        for train in self.schedules.window(self.local(now), window)? {
+        for train in self.schedules.window(example.invalid(now), window)? {
             result.push(self.train_card(train, now).await?);
         }
         Ok(result)
@@ -142,7 +142,7 @@ impl App {
     ) -> Result<Vec<StationTrainCard>> {
         let rows = self
             .schedules
-            .station_window(self.local(now), id, duration)?;
+            .station_window(example.invalid(now), id, duration)?;
         self.station_cards(rows, now, None).await
     }
     pub async fn route_trains(
@@ -154,7 +154,7 @@ impl App {
     ) -> Result<Vec<RouteTrainCard>> {
         let rows = self
             .schedules
-            .route_window(self.local(now), from, to, duration)?;
+            .route_window(example.invalid(now), from, to, duration)?;
         let mut result = vec![];
         for row in rows {
             result.push(RouteTrainCard {
@@ -163,8 +163,8 @@ impl App {
                 from_station_name: row.from_station_name,
                 to_station_id: row.to_station_id,
                 to_station_name: row.to_station_name,
-                from_pass_at: self.local(row.from_pass_at),
-                to_pass_at: self.local(row.to_pass_at),
+                from_pass_at: example.invalid(row.from_pass_at),
+                to_pass_at: example.invalid(row.to_pass_at),
             });
         }
         Ok(result)
@@ -184,7 +184,7 @@ impl App {
             .collect())
     }
     pub fn route_checkin_routes(&self, now: Time) -> Result<Vec<RouteCheckInRoute>> {
-        let now = self.local(now);
+        let now = example.invalid(now);
         Ok(crate::routes::build(
             &self.schedules.stations(now)?,
             &self.schedules.all_trains(now)?,
@@ -192,7 +192,7 @@ impl App {
         ))
     }
     pub async fn current_route(&self, user: i64, now: Time) -> Result<Option<RouteCheckIn>> {
-        let Some(mut item) = self.state.route_check_in(user, self.local(now)).await? else {
+        let Some(mut item) = self.state.route_check_in(user, example.invalid(now)).await? else {
             return Ok(None);
         };
         if let Ok(routes) = self.route_checkin_routes(now)
@@ -238,7 +238,7 @@ impl App {
             .into_iter()
             .find(|r| r.id == id && !r.station_ids.is_empty())
             .ok_or(AppError::NotFound)?;
-        let now = self.local(now);
+        let now = example.invalid(now);
         let expires = now + Duration::minutes(route_duration(minutes));
         self.state
             .set_route_check_in(
@@ -262,7 +262,7 @@ impl App {
         })
     }
     pub async fn current_ride(&self, user: i64, now: Time) -> Result<Option<CurrentRideView>> {
-        let Some(active) = self.state.active_check_in(user, self.local(now)).await? else {
+        let Some(active) = self.state.active_check_in(user, example.invalid(now)).await? else {
             return Ok(None);
         };
         let train = self.train_status(&active.train_instance_id, now).await?;
@@ -297,8 +297,8 @@ impl App {
         map: bool,
     ) -> Result<()> {
         let item = self.schedules.train(train)?.ok_or(AppError::NotFound)?;
-        let now = self.local(now);
-        let mut until = self.local(item.arrival_at) + Duration::minutes(10);
+        let now = example.invalid(now);
+        let mut until = example.invalid(item.arrival_at) + Duration::minutes(10);
         if map {
             until = until.max(now + Duration::hours(6));
         } else {
@@ -326,7 +326,7 @@ impl App {
             return Err(AppError::NotFound.into());
         }
         self.reports
-            .submit_report(user, train, signal, self.local(now))
+            .submit_report(user, train, signal, example.invalid(now))
             .await
     }
     pub async fn submit_sighting(
@@ -337,7 +337,7 @@ impl App {
         train: Option<&str>,
         now: Time,
     ) -> Result<SubmitResult<StationSighting>> {
-        let now = self.local(now);
+        let now = example.invalid(now);
         let station_row = self
             .schedules
             .station(now, station)?
@@ -393,7 +393,7 @@ impl App {
         id: &str,
         now: Time,
     ) -> Result<SubmitResult<LocationReport>> {
-        let now = self.local(now);
+        let now = example.invalid(now);
         let station = self.schedules.station(now, id)?.ok_or(AppError::NotFound)?;
         self.reports
             .submit_station_report(user, &station, now)
@@ -405,7 +405,7 @@ impl App {
         let timeline = self.reports.timeline(train, 5).await?;
         let sightings = self
             .state
-            .sightings(self.local(now) - Duration::minutes(30), "", train, 5)
+            .sightings(example.invalid(now) - Duration::minutes(30), "", train, 5)
             .await?;
         Ok(TrainStatusView {
             train_card: card,
@@ -414,7 +414,7 @@ impl App {
         })
     }
     pub fn bundle_base(&self, now: Time) -> Result<Value> {
-        let now = self.local(now);
+        let now = example.invalid(now);
         let access = self.schedules.access(now);
         if !access.available || access.effective_service_date.trim().is_empty() {
             return Err("schedule unavailable".into());
@@ -437,10 +437,10 @@ impl App {
         )
     }
     pub async fn train_card(&self, train: TrainInstance, now: Time) -> Result<TrainCard> {
-        let status = self.reports.status(&train.id, self.local(now)).await?;
+        let status = self.reports.status(&train.id, example.invalid(now)).await?;
         let riders = self
             .state
-            .active_check_in_users(&train.id, self.local(now))
+            .active_check_in_users(&train.id, example.invalid(now))
             .await?
             .len() as i64;
         Ok(TrainCard {
@@ -467,7 +467,7 @@ impl App {
                 train_card: self.train_card(row.train, now).await?,
                 station_id: row.station_id,
                 station_name: row.station_name,
-                pass_at: self.local(row.pass_at),
+                pass_at: example.invalid(row.pass_at),
                 sighting_count: context.as_ref().map(Vec::len).unwrap_or_default() as i64,
                 sighting_context: context,
             });

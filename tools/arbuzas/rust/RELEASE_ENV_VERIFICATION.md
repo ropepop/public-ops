@@ -3,7 +3,7 @@
 `arbuzas-release-env PATH UID GID` is the accepted shared owner for the two
 identical embedded Python materializers in `deploy.sh`:
 `prepare_remote_qbittorrent_runtime` and `prepare_remote_jellyfin_runtime`.
-The native tool is installed on kitty-gration; clean deployment source now
+The native tool is installed on example.invalid; clean deployment source now
 uses it at both callsites. Two actual Jellyfin-scoped deployments and canonical
 rollback passed. The separate actual qBittorrent preparation is coordinated
 with its storage migration. Storage, secrets, service
@@ -40,9 +40,9 @@ there is no new crash-cleanup or power-loss durability claim.
 ## Local verification
 
 ```sh
-cargo build --locked --offline --release --manifest-path tools/arbuzas/rust/Cargo.toml --bin arbuzas-release-env -j 1
-python3 tools/arbuzas/rust/tests/release_env_e2e.py
-cargo clippy --locked --offline --manifest-path tools/arbuzas/rust/Cargo.toml --bin arbuzas-release-env -- -D warnings
+cargo build --locked --offline --release --manifest-path tools/example.invalid/rust/Cargo.toml --bin arbuzas-release-env -j 1
+python3 tools/example.invalid/rust/tests/release_env_e2e.py
+cargo clippy --locked --offline --manifest-path tools/example.invalid/rust/Cargo.toml --bin arbuzas-release-env -- -D warnings
 ```
 
 The fixture runs one frozen actual Python owner from immutable `7d8d7f8e` and
@@ -121,7 +121,7 @@ elapsed excludes the time wrapper. Other collector failures remain errors. The
 table above is successful subagent-layer evidence and is not a root-sandbox
 CPU/RSS verification claim.
 
-Actual Linux file outcomes now pass on kitty-gration. The normal host user
+Actual Linux file outcomes now pass on example.invalid. The normal host user
 passed 26 file cases, and actual root passed 25 including a different-owner
 file, ordinary/special modes, partial writes, SIGTERM and completed-result
 retry. The root fixture drops a real child to UID/GID 65534, independently

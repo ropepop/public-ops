@@ -68,40 +68,40 @@ struct Entry {
 fn entries(profile: &str) -> Vec<Entry> {
     let files: &[&str] = match profile {
         "ticket-recovery" => &[
-            "etc/arbuzas/env/ticket-remote.env",
-            "etc/arbuzas/env/train-bot.env",
-            "etc/arbuzas/secrets/android-adb/adbkey",
-            "etc/arbuzas/secrets/android-adb/adbkey.pub",
-            "etc/arbuzas/secrets/android-adb/adb_known_hosts.pb",
-            "etc/arbuzas/secrets/ticket-remote/spacetime-jwt-private-key.pem",
-            "etc/arbuzas/secrets/ticket-remote/sidecar-write-token.secret",
-            "etc/arbuzas/secrets/ticket-remote/web-push.secret",
-            "etc/arbuzas/secrets/ticket-remote/turn.secret",
-            "etc/arbuzas/secrets/train-bot-spacetime.key",
-            "etc/arbuzas/secrets/train-bot-web-session-secret",
-            "etc/arbuzas/secrets/train-bot-test-ticket.secret",
-            "etc/arbuzas/cloudflared/ticket-remote.json",
-            "etc/arbuzas/cloudflared/train-bot.json",
+            "etc/example.invalid/env/ticket-remote.env",
+            "etc/example.invalid/env/train-bot.env",
+            "etc/example.invalid/secrets/android-adb/adbkey",
+            "etc/example.invalid/secrets/android-adb/adbkey.pub",
+            "etc/example.invalid/secrets/android-adb/adb_known_hosts.pb",
+            "etc/example.invalid/secrets/ticket-remote/spacetime-jwt-private-key.pem",
+            "etc/example.invalid/secrets/ticket-remote/sidecar-write-token.secret",
+            "etc/example.invalid/secrets/ticket-remote/web-push.secret",
+            "etc/example.invalid/secrets/ticket-remote/turn.secret",
+            "etc/example.invalid/secrets/train-bot-spacetime.key",
+            "etc/example.invalid/secrets/train-bot-web-session-secret",
+            "etc/example.invalid/secrets/train-bot-test-ticket.secret",
+            "etc/example.invalid/cloudflared/ticket-remote.json",
+            "etc/example.invalid/cloudflared/train-bot.json",
         ],
-        "arbuzas" => {
+        "example.invalid" => {
             return vec![
                 Entry {
-                    path: "etc/arbuzas/env",
+                    path: "etc/example.invalid/env",
                     tree: true,
                     pushable: true,
                 },
                 Entry {
-                    path: "etc/arbuzas/secrets",
+                    path: "etc/example.invalid/secrets",
                     tree: true,
                     pushable: true,
                 },
                 Entry {
-                    path: "etc/arbuzas/cloudflared",
+                    path: "etc/example.invalid/cloudflared",
                     tree: true,
                     pushable: true,
                 },
                 Entry {
-                    path: "etc/arbuzas/current/release.env",
+                    path: "etc/example.invalid/current/release.env",
                     tree: false,
                     pushable: false,
                 },
@@ -127,9 +127,9 @@ fn entries(profile: &str) -> Vec<Entry> {
 }
 fn excludes(profile: &str) -> &'static [&'static str] {
     match profile {
-        "arbuzas" => &[
-            "etc/arbuzas/secrets/meshcentral/webserver-cert-public.crt",
-            "etc/arbuzas/secrets/meshcentral/webserver-cert-private.key",
+        "example.invalid" => &[
+            "etc/example.invalid/secrets/meshcentral/webserver-cert-public.crt",
+            "etc/example.invalid/secrets/meshcentral/webserver-cert-private.key",
         ],
         "pixel" => &[
             "data/local/pixel-stack/conf/runtime/artifacts",
@@ -141,7 +141,7 @@ fn excludes(profile: &str) -> &'static [&'static str] {
 fn history(rel: &str) -> bool {
     let rel = rel.trim_matches('/');
     let name = rel.rsplit('/').next().unwrap_or("");
-    rel.starts_with("etc/arbuzas/env/")
+    rel.starts_with("etc/example.invalid/env/")
         && (name.contains(".bak")
             || name.contains(".before-")
             || name.contains(".retired-")
@@ -149,11 +149,11 @@ fn history(rel: &str) -> bool {
 }
 fn private_mode(rel: &str) -> Option<u32> {
     let rel = rel.trim_matches('/');
-    if rel == "etc/arbuzas/current/release.env"
+    if rel == "etc/example.invalid/current/release.env"
         || [
-            "etc/arbuzas/env/",
-            "etc/arbuzas/secrets/",
-            "etc/arbuzas/cloudflared/",
+            "etc/example.invalid/env/",
+            "etc/example.invalid/secrets/",
+            "etc/example.invalid/cloudflared/",
         ]
         .iter()
         .any(|p| rel.starts_with(p))
@@ -165,7 +165,7 @@ fn private_mode(rel: &str) -> Option<u32> {
 }
 fn excluded(profile: &str, rel: &str) -> bool {
     let rel = rel.trim_matches('/');
-    (matches!(profile, "arbuzas" | "ticket-recovery") && history(rel))
+    (matches!(profile, "example.invalid" | "ticket-recovery") && history(rel))
         || (profile == "pixel"
             && rel.starts_with("data/local/pixel-stack/conf/runtime/components/")
             && rel.split('/').any(|v| v == "artifacts"))
@@ -464,7 +464,7 @@ impl Args {
         while let Some(raw) = args.next() {
             if raw == "--help" || raw == "-h" {
                 println!(
-                    "usage: arbuzas-host-mirror {{pull,audit,push,affected}} --profile {{arbuzas,pixel,ticket-recovery}} [--mirror-root PATH] [--remote-root PATH | --ssh-target TARGET] [--ssh-port PORT] [--ssh-known-hosts-file FILE] [--changed-paths-file FILE]"
+                    "usage: arbuzas-host-mirror {{pull,audit,push,affected}} --profile {{example.invalid,pixel,ticket-recovery}} [--mirror-root PATH] [--remote-root PATH | --ssh-target TARGET] [--ssh-port PORT] [--ssh-known-hosts-file FILE] [--changed-paths-file FILE]"
                 );
                 std::process::exit(0);
             }
@@ -499,8 +499,8 @@ impl Args {
         if !["pull", "audit", "push", "affected"].contains(&out.command.as_str()) {
             return Err("a command is required: pull, audit, push, affected".into());
         }
-        if !["arbuzas", "pixel", "ticket-recovery"].contains(&out.profile.as_str()) {
-            return Err("--profile must be arbuzas, pixel, or ticket-recovery".into());
+        if !["example.invalid", "pixel", "ticket-recovery"].contains(&out.profile.as_str()) {
+            return Err("--profile must be example.invalid, pixel, or ticket-recovery".into());
         }
         if !out.known.is_empty() {
             let p = Path::new(&out.known);
@@ -543,13 +543,13 @@ fn remote_tar(profile: &str) -> String {
     };
     parts.extend(["tar", "-C", "/", "--ignore-failed-read"].map(String::from));
     parts.extend(excludes(profile).iter().map(|v| format!("--exclude={v}")));
-    if matches!(profile, "arbuzas" | "ticket-recovery") {
+    if matches!(profile, "example.invalid" | "ticket-recovery") {
         parts.extend(
             [
-                "etc/arbuzas/env/*.bak*",
-                "etc/arbuzas/env/*.before-*",
-                "etc/arbuzas/env/*.retired-*",
-                "etc/arbuzas/env/*~",
+                "etc/example.invalid/env/*.bak*",
+                "etc/example.invalid/env/*.before-*",
+                "etc/example.invalid/env/*.retired-*",
+                "etc/example.invalid/env/*~",
             ]
             .map(|v| format!("--exclude={v}")),
         );
@@ -625,8 +625,8 @@ fn pull(a: &Args) -> Result<i32> {
         }
     }
     fs::create_dir_all(&a.mirror)?;
-    if matches!(a.profile.as_str(), "arbuzas" | "ticket-recovery") {
-        let dir = a.mirror.join("etc/arbuzas/env");
+    if matches!(a.profile.as_str(), "example.invalid" | "ticket-recovery") {
+        let dir = a.mirror.join("etc/example.invalid/env");
         if dir.is_dir() {
             for entry in fs::read_dir(dir)? {
                 let p = entry?.path();
@@ -909,7 +909,7 @@ fn push(a: &Args) -> Result<i32> {
     Ok(0)
 }
 fn affected(a: &Args) -> Result<i32> {
-    if !matches!(a.profile.as_str(), "arbuzas" | "ticket-recovery") {
+    if !matches!(a.profile.as_str(), "example.invalid" | "ticket-recovery") {
         return Ok(0);
     }
     let path = a.changed.as_ref().ok_or("missing changed paths")?;
@@ -920,41 +920,41 @@ fn affected(a: &Args) -> Result<i32> {
     for line in fs::read_to_string(path)?.lines() {
         let rel = line.trim();
         let services: &[&str] = match rel {
-            "etc/arbuzas/env/tiny-vless.env" => &["tiny_vless"],
-            r if r.starts_with("etc/arbuzas/secrets/tiny-vless/") => &["tiny_vless"],
-            "etc/arbuzas/env/train-bot.env" => &["train_bot"],
-            "etc/arbuzas/env/satiksme-bot.env" => &["satiksme_bot"],
-            "etc/arbuzas/env/satiksme-chat-analyzer.env" => &["satiksme_analyzer"],
-            "etc/arbuzas/env/tuvuma.env" => &["tuvuma"],
-            "etc/arbuzas/env/ticket-remote.env"
-            | "etc/arbuzas/secrets/ticket-remote/sidecar-write-token.secret" => {
+            "etc/example.invalid/env/tiny-vless.env" => &["tiny_vless"],
+            r if r.starts_with("etc/example.invalid/secrets/tiny-vless/") => &["tiny_vless"],
+            "etc/example.invalid/env/train-bot.env" => &["train_bot"],
+            "etc/example.invalid/env/satiksme-bot.env" => &["satiksme_bot"],
+            "etc/example.invalid/env/satiksme-chat-analyzer.env" => &["satiksme_analyzer"],
+            "etc/example.invalid/env/tuvuma.env" => &["tuvuma"],
+            "etc/example.invalid/env/ticket-remote.env"
+            | "etc/example.invalid/secrets/ticket-remote/sidecar-write-token.secret" => {
                 &["ticket_remote_spacetime_sidecar", "ticket_remote"]
             }
-            "etc/arbuzas/secrets/ticket-remote/spacetime-jwt-private-key.pem" => {
+            "etc/example.invalid/secrets/ticket-remote/spacetime-jwt-private-key.pem" => {
                 &["ticket_remote_spacetime_sidecar"]
             }
-            "etc/arbuzas/secrets/ticket-remote/web-push.secret" => &["ticket_remote"],
-            r if r.starts_with("etc/arbuzas/secrets/ticket-remote/") => {
+            "etc/example.invalid/secrets/ticket-remote/web-push.secret" => &["ticket_remote"],
+            r if r.starts_with("etc/example.invalid/secrets/ticket-remote/") => {
                 &["ticket_remote_spacetime_sidecar", "ticket_remote"]
             }
-            r if r.starts_with("etc/arbuzas/secrets/android-adb/") => &["ticket_phone_bridge"],
-            r if r.starts_with("etc/arbuzas/secrets/satiksme-chat-analyzer/") => {
+            r if r.starts_with("etc/example.invalid/secrets/android-adb/") => &["ticket_phone_bridge"],
+            r if r.starts_with("etc/example.invalid/secrets/satiksme-chat-analyzer/") => {
                 &["satiksme_analyzer"]
             }
-            "etc/arbuzas/secrets/satiksme-bot-spacetime.key" => {
+            "etc/example.invalid/secrets/satiksme-bot-spacetime.key" => {
                 &["satiksme_bot", "satiksme_analyzer"]
             }
-            "etc/arbuzas/secrets/satiksme-bot-web-session-secret"
-            | "etc/arbuzas/secrets/satiksme-telegram-client.secret" => &["satiksme_bot"],
-            r if r.starts_with("etc/arbuzas/secrets/train-bot-") => &["train_bot"],
-            r if r.starts_with("etc/arbuzas/secrets/meshcentral/") => &["meshcentral"],
-            r if r.starts_with("etc/arbuzas/secrets/") => {
+            "etc/example.invalid/secrets/satiksme-bot-web-session-secret"
+            | "etc/example.invalid/secrets/satiksme-telegram-client.secret" => &["satiksme_bot"],
+            r if r.starts_with("etc/example.invalid/secrets/train-bot-") => &["train_bot"],
+            r if r.starts_with("etc/example.invalid/secrets/meshcentral/") => &["meshcentral"],
+            r if r.starts_with("etc/example.invalid/secrets/") => {
                 &["train_bot", "satiksme_bot", "ticket_remote"]
             }
-            "etc/arbuzas/env/meshcentral.env" | "etc/arbuzas/env/meshcentral-config.json" => {
+            "etc/example.invalid/env/meshcentral.env" | "etc/example.invalid/env/meshcentral-config.json" => {
                 &["meshcentral"]
             }
-            r if r.starts_with("etc/arbuzas/cloudflared/") => {
+            r if r.starts_with("etc/example.invalid/cloudflared/") => {
                 match r.rsplit('/').next().unwrap_or("") {
                     "train-bot.json" => &["train_tunnel"],
                     "satiksme-bot.json" => &["satiksme_tunnel"],

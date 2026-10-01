@@ -7,11 +7,11 @@ use std::{
 };
 
 const ROOTS: &[&str] = &[
-    "infra/arbuzas/docker",
-    "infra/arbuzas/qbittorrent",
-    "infra/arbuzas/jellyfin",
-    "infra/arbuzas/tiny-vless",
-    "tools/arbuzas",
+    "infra/example.invalid/docker",
+    "infra/example.invalid/qbittorrent",
+    "infra/example.invalid/jellyfin",
+    "infra/example.invalid/tiny-vless",
+    "tools/example.invalid",
     "workloads/shared-go",
     "workloads/shared-rust",
     "workloads/train-bot",

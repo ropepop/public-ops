@@ -2,14 +2,14 @@
 """Frozen/native public health CLI proof using real child adapter executables."""
 import json,os,pathlib,subprocess,sys,tempfile
 REPO=pathlib.Path(__file__).resolve().parents[4]
-NATIVE=pathlib.Path(os.environ.get('PHONE_NATIVE',REPO/'tools/arbuzas/rust/target/release/arbuzas-ticket-phone-bridge'))
+NATIVE=pathlib.Path(os.environ.get('PHONE_NATIVE',REPO/'tools/example.invalid/rust/target/release/arbuzas-ticket-phone-bridge'))
 CASES=[]
 with tempfile.TemporaryDirectory(prefix='phone-health-cli-') as temporary:
     base=pathlib.Path(temporary);bin=base/'bin';bin.mkdir()
     native_health=base/'ticket-phone-bridge-health';native_health.symlink_to(NATIVE.resolve())
     frozen=base/'health.sh'
     supplied=os.environ.get('PHONE_OLD_HEALTH')
-    frozen.write_bytes(pathlib.Path(supplied).read_bytes() if supplied else subprocess.check_output(['git','-C',str(REPO),'show','af78e96f:infra/arbuzas/docker/images/ticket-phone-bridge-health.sh']))
+    frozen.write_bytes(pathlib.Path(supplied).read_bytes() if supplied else subprocess.check_output(['git','-C',str(REPO),'show','af78e96f:infra/example.invalid/docker/images/ticket-phone-bridge-health.sh']))
     for adapter,code in {
         'curl':'''import os,sys,time
 with open(os.environ['F_LOG'],'a') as f:f.write('curl\\n')

@@ -20,7 +20,7 @@ import time
 
 FROZEN = "2762d220045464de79d2c1e9fe20f8439b9aa2b5"
 ROOT = Path(__file__).resolve().parents[4]
-DEPLOY = ROOT / "tools/arbuzas/deploy.sh"
+DEPLOY = ROOT / "tools/example.invalid/deploy.sh"
 
 
 def function(text, name):
@@ -43,8 +43,8 @@ class Fixture:
         self.repo = root / "repo"
         self.repo.mkdir()
         subprocess.run(["git", "init", "-q", str(self.repo)], check=True)
-        (self.repo / "tools/arbuzas").mkdir(parents=True)
-        tracked = self.repo / "tools/arbuzas/tracked"
+        (self.repo / "tools/example.invalid").mkdir(parents=True)
+        tracked = self.repo / "tools/example.invalid/tracked"
         tracked.write_text("original\n")
         subprocess.run(["git", "-C", str(self.repo), "add", "."], check=True)
         subprocess.run(["git", "-C", str(self.repo), "-c", "user.name=fixture", "-c", "user.email=fixture@invalid", "commit", "-qm", "owned fixture"], check=True)
@@ -160,10 +160,10 @@ trap 'deployment_timing_on_signal TERM' TERM
         self.count += 1
 
     def sources(self):
-        tracked = self.repo / "tools/arbuzas/tracked"
+        tracked = self.repo / "tools/example.invalid/tracked"
         for kind in ["clean", "dirty", "untracked", "ignored", "unknown"]:
             tracked.write_text("changed\n" if kind == "dirty" else "original\n")
-            extra = self.repo / ("tools/arbuzas/extra" if kind == "untracked" else "outside-release")
+            extra = self.repo / ("tools/example.invalid/extra" if kind == "untracked" else "outside-release")
             extra.write_text("owned fixture\n")
             for profile in ["fast", "standard", "full", "", "unknown"]:
                 for allow in ["0", "1", "true", "01", "", " 1"]:
@@ -236,7 +236,7 @@ def main():
     parser.add_argument("--frozen-deploy", type=Path)
     args = parser.parse_args()
     old = (args.frozen_deploy.read_text() if args.frozen_deploy else
-           subprocess.check_output(["git", "-C", str(ROOT), "show", f"{args.frozen}:tools/arbuzas/deploy.sh"], text=True))
+           subprocess.check_output(["git", "-C", str(ROOT), "show", f"{args.frozen}:tools/example.invalid/deploy.sh"], text=True))
     new = args.candidate_deploy.read_text()
     names = ["log", "compute_release_source_dirty", "deployment_timing_on_signal"]
     shared = "\n".join(function(old, name) for name in names)

@@ -8,16 +8,16 @@ import subprocess
 import tempfile
 
 REPO = Path(__file__).resolve().parents[4]
-BIN = REPO / 'tools/arbuzas/rust/target/release/arbuzas-tailscale-route'
+BIN = REPO / 'tools/example.invalid/rust/target/release/arbuzas-tailscale-route'
 BASELINE = '7d8d7f8e007696c42d77d2ca70724cc61f4c76c9'
-PORT, HOST, TARGET = '24680', 'route.fixture.ts.net', 'http://127.0.0.1:8080'
+PORT, HOST, TARGET = '24680', 'example.invalid', 'http://127.0.0.1:8080'
 
 def block(source, name):
     body = source.split(name + '() {', 1)[1]
     return re.split(r'\n[a-zA-Z_][a-zA-Z0-9_]*\(\) \{', body, maxsplit=1)[0]
 
 def main():
-    source = subprocess.check_output(['git', 'show', BASELINE + ':tools/arbuzas/deploy.sh'], cwd=REPO, text=True)
+    source = subprocess.check_output(['git', 'show', BASELINE + ':tools/example.invalid/deploy.sh'], cwd=REPO, text=True)
     oracle = {}
     for service in ('qbittorrent', 'jellyfin'):
         publish = block(source, 'publish_remote_' + service + '_tailscale')

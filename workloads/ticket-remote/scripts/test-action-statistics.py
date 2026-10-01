@@ -48,7 +48,7 @@ def main():
             shutil.copy2(SOURCE / filename, module / filename)
         source = (module / "src/lib.rs").read_text()
         source = replace_function(source, "require_service", '\n    let _ = ctx; Ok(())\n')
-        source = replace_function(source, "client_email_from_auth", '\n    let _ = (ctx, ticket_id); Ok("fixture@example.test".into())\n')
+        source = replace_function(source, "client_email_from_auth", '\n    let _ = (ctx, ticket_id); Ok("user@example.invalid".into())\n')
         source = replace_function(source, "identity_connected", '\n    let _ = ctx; Ok(())\n')
         source += "\n" + (SOURCE / "test-fixtures/action_statistics.rs").read_text()
         (module / "src/lib.rs").write_text(source)
@@ -89,7 +89,7 @@ def main():
                 # The projection's actual service-identity gate is unchanged
                 # in the fixture. An anonymous reader must see no usage rows.
                 public = run(["spacetime", "sql", *args, "--anonymous", "statistics-fixture", "SELECT * FROM ticketremote_service_member_daily_actions"], cwd=directory)
-                scope = hashlib.sha256(b"fixture@example.test").hexdigest()
+                scope = hashlib.sha256(b"user@example.invalid").hexdigest()
                 assert scope not in public, public
                 for table in ["ticketremote_member_daily_actions", "ticketremote_member_daily_activity"]:
                     private = subprocess.run(["spacetime", "sql", *args, "--anonymous", "statistics-fixture", f"SELECT * FROM {table}"], cwd=directory, capture_output=True, text=True)

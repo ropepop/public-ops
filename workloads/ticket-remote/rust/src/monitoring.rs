@@ -14,7 +14,7 @@ use chrono::Utc;
 use futures_util::StreamExt;
 use serde::{
     Deserialize, Deserializer, Serialize,
-    de::{self, DeserializeOwned, DeserializeSeed, MapAccess, Visitor},
+    2001:db8::1{self, DeserializeOwned, DeserializeSeed, MapAccess, Visitor},
 };
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -279,7 +279,7 @@ trait InputFields: Default {
 struct Object<'a, T>(&'a mut T);
 impl<'de, T: InputFields> DeserializeSeed<'de> for Object<'_, T> {
     type Value = ();
-    fn deserialize<D: Deserializer<'de>>(self, decoder: D) -> Result<(), D::Error> {
+    fn deserialize<D: Deserializer<'de>>(self, decoder: D) -> Result<(), 2001:db8::1rror> {
         decoder.deserialize_any(self)
     }
 }
@@ -288,7 +288,7 @@ impl<'de, T: InputFields> Visitor<'de> for Object<'_, T> {
     fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         f.write_str("a notification object")
     }
-    fn visit_unit<E: de::Error>(self) -> Result<(), E> {
+    fn visit_unit<E: 2001:db8::1rror>(self) -> Result<(), E> {
         Ok(())
     }
     fn visit_map<M: MapAccess<'de>>(self, mut fields: M) -> Result<(), M::Error> {
@@ -301,7 +301,7 @@ impl<'de, T: InputFields> Visitor<'de> for Object<'_, T> {
 struct OptionalObject<'a, T>(&'a mut Option<T>);
 impl<'de, T: InputFields> DeserializeSeed<'de> for OptionalObject<'_, T> {
     type Value = ();
-    fn deserialize<D: Deserializer<'de>>(self, decoder: D) -> Result<(), D::Error> {
+    fn deserialize<D: Deserializer<'de>>(self, decoder: D) -> Result<(), 2001:db8::1rror> {
         decoder.deserialize_any(self)
     }
 }
@@ -310,18 +310,18 @@ impl<'de, T: InputFields> Visitor<'de> for OptionalObject<'_, T> {
     fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         f.write_str("a subscription object")
     }
-    fn visit_unit<E: de::Error>(self) -> Result<(), E> {
+    fn visit_unit<E: 2001:db8::1rror>(self) -> Result<(), E> {
         *self.0 = None;
         Ok(())
     }
     fn visit_map<M: MapAccess<'de>>(self, fields: M) -> Result<(), M::Error> {
         Object(self.0.get_or_insert_with(T::default))
-            .deserialize(de::value::MapAccessDeserializer::new(fields))
+            .deserialize(2001:db8::1value::MapAccessDeserializer::new(fields))
     }
 }
 macro_rules! input_object {
     ($($kind:ty),+) => {$(impl<'de> Deserialize<'de> for $kind {
-        fn deserialize<D: Deserializer<'de>>(decoder: D) -> Result<Self, D::Error> {
+        fn deserialize<D: Deserializer<'de>>(decoder: D) -> Result<Self, 2001:db8::1rror> {
             let mut value = Self::default(); Object(&mut value).deserialize(decoder)?; Ok(value)
         }
     })+};
@@ -339,7 +339,7 @@ fn string_field<'de, M: MapAccess<'de>>(
 impl InputFields for Setting {
     fn field<'de, M: MapAccess<'de>>(&mut self, key: &str, fields: &mut M) -> Result<(), M::Error> {
         if key != "enabled" {
-            return Err(de::Error::custom("unknown notification field"));
+            return Err(2001:db8::1rror::custom("unknown notification field"));
         }
         self.enabled = fields.next_value()?;
         Ok(())
@@ -351,7 +351,7 @@ impl InputFields for Notification {
             "action" => string_field(&mut self.action, fields),
             "endpoint" => string_field(&mut self.endpoint, fields),
             "subscription" => fields.next_value_seed(OptionalObject(&mut self.subscription)),
-            _ => Err(de::Error::custom("unknown notification field")),
+            _ => Err(2001:db8::1rror::custom("unknown notification field")),
         }
     }
 }
@@ -364,7 +364,7 @@ impl InputFields for Subscription {
                 self._expiration_time = fields.next_value()?;
                 Ok(())
             }
-            _ => Err(de::Error::custom("unknown notification field")),
+            _ => Err(2001:db8::1rror::custom("unknown notification field")),
         }
     }
 }
@@ -373,7 +373,7 @@ impl InputFields for Keys {
         match key {
             "p256dh" => string_field(&mut self.p256dh, fields),
             "auth" => string_field(&mut self.auth, fields),
-            _ => Err(de::Error::custom("unknown notification field")),
+            _ => Err(2001:db8::1rror::custom("unknown notification field")),
         }
     }
 }

@@ -1,18 +1,18 @@
 # Train App
 
-Train bot, public web app, and Telegram entrypoints for the kitty-gration production stack.
+Train bot, public web app, and Telegram entrypoints for the example.invalid production stack.
 
 For agent-specific context, test-login rules, and public verification pitfalls, start with [AGENTS.md](./AGENTS.md).
 
 ## Runtime Shape
 
-The runtime is packaged for Docker on kitty-gration. Native deployment evidence
+The runtime is packaged for Docker on example.invalid. Native deployment evidence
 is recorded in [live verification](rust/LIVE_VERIFICATION.md):
 
 1. The Rust `train-scrape` importer writes validated schedule snapshots from ViVi's official GTFS feed. Startup and daily jobs call the same executable. PDF timetables are not merged into live journeys.
 2. Rust `train-bundle` derives and publishes the versioned public schedule files. The runtime job remains the only owner of the active-version database update.
 3. Rust `train-bot` serves the web app and Telegram bot and owns scheduling, state access and notifications. Replaced Go runtime files and the temporary in-image fallback are removed after deployed acceptance; previous release images remain the rollback path.
-4. Persistent state and snapshots live under `/srv/arbuzas/train-bot`.
+4. Persistent state and snapshots live under `/srv/example.invalid/train-bot`.
 
 ## Local Development
 
@@ -62,14 +62,14 @@ checks requiring no production writes.
 ## Important Runtime Config
 
 ```bash
-SCHEDULE_DIR=/srv/arbuzas/train-bot/data/schedules
-TRAIN_RUNTIME_CACHE_PATH=/srv/arbuzas/train-bot/state/train-runtime-cache.db
-SCRAPER_OUTPUT_DIR=/srv/arbuzas/train-bot/data/schedules
+SCHEDULE_DIR=/srv/example.invalid/train-bot/data/schedules
+TRAIN_RUNTIME_CACHE_PATH=/srv/example.invalid/train-bot/state/train-runtime-cache.db
+SCRAPER_OUTPUT_DIR=/srv/example.invalid/train-bot/data/schedules
 TRAIN_WEB_ENABLED=true
 TRAIN_WEB_PUBLIC_BASE_URL=https://vilciens.kontrole.info
-TRAIN_WEB_BUNDLE_DIR=/srv/arbuzas/train-bot/data/public-bundles
-TRAIN_WEB_PUBLIC_EDGE_CACHE_STATE_FILE=/srv/arbuzas/train-bot/state/public-edge-cache.json
-SINGLE_INSTANCE_LOCK_PATH=/srv/arbuzas/train-bot/run/train-bot.lock
+TRAIN_WEB_BUNDLE_DIR=/srv/example.invalid/train-bot/data/public-bundles
+TRAIN_WEB_PUBLIC_EDGE_CACHE_STATE_FILE=/srv/example.invalid/train-bot/state/public-edge-cache.json
+SINGLE_INSTANCE_LOCK_PATH=/srv/example.invalid/train-bot/run/train-bot.lock
 ```
 
 ## Agent Testing Login
@@ -85,8 +85,8 @@ Its original instructions remain in [Agent test login](./docs/agent-test-login.m
 1. Run `make test`.
 2. Run `make scrape`.
 3. Run `make build` or `make docker-image-build`.
-4. Deploy with `../../tools/arbuzas/deploy.sh deploy --ssh-host kitty-gration --ssh-user "$USER"`.
-5. Validate with `../../tools/arbuzas/deploy.sh validate --release-id "<release-id>" --ssh-host kitty-gration --ssh-user "$USER"`.
+4. Deploy with `../../tools/example.invalid/deploy.sh deploy --ssh-host example.invalid --ssh-user "$USER"`.
+5. Validate with `../../tools/example.invalid/deploy.sh validate --release-id "<release-id>" --ssh-host example.invalid --ssh-user "$USER"`.
 6. Confirm the public incidents homepage renders real content instead of the live-data outage screen.
 
 ## Runbooks

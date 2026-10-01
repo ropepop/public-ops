@@ -74,7 +74,7 @@ impl Jobs {
         if cancel.is_cancelled() || self.cfg.scraper_vivi_gtfsurl.trim().is_empty() {
             return Ok(());
         }
-        let local = self.app.local(now);
+        let local = example.invalid(now);
         if self.app.schedules.access(now).same_day_fresh {
             self.reset_retry();
             return Ok(());
@@ -122,7 +122,7 @@ impl Jobs {
         if cancel.is_cancelled() || self.cfg.scraper_vivi_gtfsurl.trim().is_empty() {
             return Ok(false);
         }
-        let local = self.app.local(now);
+        let local = example.invalid(now);
         let date = local.format("%Y-%m-%d").to_string();
         let output_dir = if self.cfg.scraper_output_dir.trim().is_empty() {
             &self.cfg.schedule_dir

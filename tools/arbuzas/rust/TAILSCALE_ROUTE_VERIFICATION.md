@@ -23,7 +23,7 @@ Proof actually run:
   after successful publication and failures after route ownership is recorded.
   The same fixture passed against the pinned old deployment script. Tailscale
   transport is helper-owned and does not claim actual platform proof.
-- Native reads of a real read-only kitty-gration Serve snapshot classified both
+- Native reads of a real read-only example.invalid Serve snapshot classified both
   live managed routes exact and passed both workload route validators, using
   loopback ports 18080 and 18096. No live route was changed.
 - The serialized four-helper installer installed the Linux route executable

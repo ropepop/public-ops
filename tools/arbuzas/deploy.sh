@@ -3,14 +3,14 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
-DOCKER_ROOT="${REPO_ROOT}/infra/arbuzas/docker"
-DOCKER_DEFAULT_ENV_FILE="${DOCKER_ROOT}/env/arbuzas.env"
-LOCAL_RELEASES_ROOT="${REPO_ROOT}/output/arbuzas/releases"
-HOST_MIRROR_SCRIPT="${REPO_ROOT}/tools/arbuzas/host-mirror.sh"
-HOST_MIRROR_ROOT="${ARBUZAS_HOST_MIRROR_ROOT:-${REPO_ROOT}/infra/arbuzas/host-mirror}"
+DOCKER_ROOT="${REPO_ROOT}/infra/example.invalid/docker"
+DOCKER_DEFAULT_ENV_FILE="${DOCKER_ROOT}/env/example.invalid.env"
+LOCAL_RELEASES_ROOT="${REPO_ROOT}/output/example.invalid/releases"
+HOST_MIRROR_SCRIPT="${REPO_ROOT}/tools/example.invalid/host-mirror.sh"
+HOST_MIRROR_ROOT="${ARBUZAS_HOST_MIRROR_ROOT:-${REPO_ROOT}/infra/example.invalid/host-mirror}"
 HOST_MIRROR_PROFILE="${ARBUZAS_HOST_MIRROR_PROFILE:-arbuzas}"
-REMOTE_RELEASES_ROOT="/etc/arbuzas/releases"
-REMOTE_CURRENT_LINK="/etc/arbuzas/current"
+REMOTE_RELEASES_ROOT="/etc/example.invalid/releases"
+REMOTE_CURRENT_LINK="/etc/example.invalid/current"
 DOCKER_GC_SOURCE="${SCRIPT_DIR}/rust"
 LOCAL_RELEASE_GC_SCRIPT="${SCRIPT_DIR}/local_release_gc.sh"
 MEMORY_REPORT_MANIFEST="${SCRIPT_DIR}/rust/Cargo.toml"
@@ -18,7 +18,7 @@ TAILSCALE_ROUTE_REMOTE_TOOL="/usr/local/libexec/arbuzas-tailscale-route"
 DEPLOYMENT_VALIDATE_LOCAL_TOOL="${SCRIPT_DIR}/rust/target/release/arbuzas-deployment-validate"
 DEPLOYMENT_VALIDATE_REMOTE_TOOL="/usr/local/libexec/arbuzas-deployment-validate"
 PUBLIC_VALIDATE_REMOTE_TOOL="/usr/local/libexec/arbuzas-public-validate"
-DOCKER_GC_REMOTE_STATE_DIR="/etc/arbuzas/docker-gc"
+DOCKER_GC_REMOTE_STATE_DIR="/etc/example.invalid/docker-gc"
 DOCKER_GC_REMOTE_STATE_FILE="${DOCKER_GC_REMOTE_STATE_DIR}/state.json"
 DOCKER_GC_AUTOMATIC_STAMP_FILE="${DOCKER_GC_REMOTE_STATE_DIR}/last-automatic-success"
 DOCKER_GC_AUTOMATIC_MIN_INTERVAL_SECONDS="${DOCKER_GC_AUTOMATIC_MIN_INTERVAL_SECONDS:-86400}"
@@ -29,30 +29,30 @@ ARBUZAS_LOCAL_RELEASE_KEEP_PER_FAMILY="${ARBUZAS_LOCAL_RELEASE_KEEP_PER_FAMILY:-
 ARBUZAS_LOCAL_RELEASE_CLEANUP_DRY_RUN="${ARBUZAS_LOCAL_RELEASE_CLEANUP_DRY_RUN:-false}"
 ARBUZAS_HOST_CLEANUP_JOURNAL_MAX_SIZE="${ARBUZAS_HOST_CLEANUP_JOURNAL_MAX_SIZE:-100M}"
 ARBUZAS_FAST_SMOKE_TIMEOUT_SECONDS="${ARBUZAS_FAST_SMOKE_TIMEOUT_SECONDS:-45}"
-NETDATA_CONFIG_ROOT="${REPO_ROOT}/infra/arbuzas/netdata"
+NETDATA_CONFIG_ROOT="${REPO_ROOT}/infra/example.invalid/netdata"
 NETDATA_REMOTE_CONFIG_DIR="/etc/netdata"
 NETDATA_REMOTE_CONFIG_FILE="${NETDATA_REMOTE_CONFIG_DIR}/netdata.conf"
 NETDATA_REMOTE_DOCKER_CONFIG_FILE="${NETDATA_REMOTE_CONFIG_DIR}/go.d/docker.conf"
 NETDATA_REMOTE_DOCKER_SD_CONFIG_FILE="${NETDATA_REMOTE_CONFIG_DIR}/go.d/sd/docker.conf"
 NETDATA_REMOTE_SYSTEMD_CONFIG_FILE="${NETDATA_REMOTE_CONFIG_DIR}/go.d/systemdunits.conf"
-NETDATA_DASHBOARD_WEB_ROOT="${NETDATA_CONFIG_ROOT}/web/kitty-gration"
+NETDATA_DASHBOARD_WEB_ROOT="${NETDATA_CONFIG_ROOT}/web/example.invalid"
 NETDATA_NATIVE_DASHBOARD_ROOT="${NETDATA_CONFIG_ROOT}/native-dashboard"
 NETDATA_REMOTE_WEB_ROOT="/usr/share/netdata/web"
-NETDATA_REMOTE_DASHBOARD_DIR="${NETDATA_REMOTE_WEB_ROOT}/kitty-gration"
+NETDATA_REMOTE_DASHBOARD_DIR="${NETDATA_REMOTE_WEB_ROOT}/example.invalid"
 NETDATA_REMOTE_NATIVE_DASHBOARD_PATCHER="/usr/local/libexec/arbuzas-netdata-native-dashboard.py"
 NETDATA_REMOTE_NATIVE_DASHBOARD_SERVICE="/etc/systemd/system/arbuzas-netdata-native-dashboard.service"
 NETDATA_REMOTE_NATIVE_DASHBOARD_DROPIN="/etc/systemd/system/netdata.service.d/20-arbuzas-native-dashboard.conf"
 NETDATA_KICKSTART_URL="${NETDATA_KICKSTART_URL:-https://get.netdata.cloud/kickstart.sh}"
-MEMORY_REPORT_CONFIG_ROOT="${REPO_ROOT}/infra/arbuzas/memory-report"
+MEMORY_REPORT_CONFIG_ROOT="${REPO_ROOT}/infra/example.invalid/memory-report"
 MEMORY_REPORT_REMOTE_SERVICE_FILE="/etc/systemd/system/arbuzas-memory-report.service"
 MEMORY_REPORT_REMOTE_TIMER_FILE="/etc/systemd/system/arbuzas-memory-report.timer"
 MEMORY_REPORT_REMOTE_DEFAULT_FILE="/etc/default/arbuzas-memory-report"
 MEMORY_REPORT_REMOTE_SCRIPT_FILE="/usr/local/libexec/arbuzas-memory-report"
-MEMORY_REPORT_REMOTE_OUTPUT_DIR="/var/lib/arbuzas/memory-report"
+MEMORY_REPORT_REMOTE_OUTPUT_DIR="/var/lib/example.invalid/memory-report"
 MEMORY_REPORT_REMOTE_JSON_FILE="${MEMORY_REPORT_REMOTE_OUTPUT_DIR}/latest.json"
 MEMORY_REPORT_REMOTE_TEXT_FILE="${MEMORY_REPORT_REMOTE_OUTPUT_DIR}/latest.txt"
 MEMORY_REPORT_REMOTE_PROM_FILE="${MEMORY_REPORT_REMOTE_OUTPUT_DIR}/latest.prom"
-THINKPAD_FAN_CONFIG_ROOT="${REPO_ROOT}/infra/arbuzas/thinkpad-fan"
+THINKPAD_FAN_CONFIG_ROOT="${REPO_ROOT}/infra/example.invalid/thinkpad-fan"
 THINKPAD_FAN_REMOTE_SERVICE_FILE="/etc/systemd/system/arbuzas-thinkpad-fan.service"
 THINKPAD_FAN_REMOTE_DEFAULT_FILE="/etc/default/arbuzas-thinkpad-fan"
 THINKPAD_FAN_REMOTE_MODPROBE_FILE="/etc/modprobe.d/arbuzas-thinkpad-fan.conf"
@@ -60,16 +60,16 @@ THINKPAD_FAN_REMOTE_SCRIPT_FILE="/usr/local/libexec/arbuzas-thinkpad-fan.py"
 THINKPAD_FAN_REMOTE_PROC_FILE="/proc/acpi/ibm/fan"
 THINKPAD_FAN_REMOTE_PARAM_FILE="/sys/module/thinkpad_acpi/parameters/fan_control"
 THINKPAD_FAN_REMOTE_TEMP_GLOB="/sys/devices/platform/thinkpad_hwmon/hwmon/hwmon*/temp1_input"
-QBITTORRENT_CONFIG_ROOT="${REPO_ROOT}/infra/arbuzas/qbittorrent"
-QBITTORRENT_REMOTE_ROOT="/srv/arbuzas/qbittorrent"
+QBITTORRENT_CONFIG_ROOT="${REPO_ROOT}/infra/example.invalid/qbittorrent"
+QBITTORRENT_REMOTE_ROOT="/srv/example.invalid/qbittorrent"
 QBITTORRENT_REMOTE_CONFIG_FILE="${QBITTORRENT_REMOTE_ROOT}/storage/config/qBittorrent/qBittorrent.conf"
 QBITTORRENT_REMOTE_CONFIG_TOOL="/usr/local/libexec/arbuzas-qbittorrent-config"
 QBITTORRENT_STORAGE_REMOTE_TOOL="/usr/local/libexec/arbuzas-qbittorrent-storage"
 CLOUDFLARED_REMOTE_CONFIG_TOOL="/usr/local/libexec/arbuzas-cloudflared-config"
 RELEASE_ENV_REMOTE_TOOL="/usr/local/libexec/arbuzas-release-env"
-JELLYFIN_CONFIG_ROOT="${REPO_ROOT}/infra/arbuzas/jellyfin"
-JELLYFIN_REMOTE_ROOT="/srv/arbuzas/jellyfin"
-JELLYFIN_REMOTE_ADMIN_PASSWORD_FILE="/etc/arbuzas/secrets/jellyfin/admin-password.secret"
+JELLYFIN_CONFIG_ROOT="${REPO_ROOT}/infra/example.invalid/jellyfin"
+JELLYFIN_REMOTE_ROOT="/srv/example.invalid/jellyfin"
+JELLYFIN_REMOTE_ADMIN_PASSWORD_FILE="/etc/example.invalid/secrets/jellyfin/admin-password.secret"
 JELLYFIN_BOOTSTRAP_REMOTE_TOOL="/usr/local/libexec/arbuzas-jellyfin-bootstrap"
 ROOT_FALLBACK_IMAGE="${ROOT_FALLBACK_IMAGE:-debian:13-slim}"
 
@@ -91,24 +91,24 @@ ARBUZAS_RELEASE_DIR="${ARBUZAS_RELEASE_DIR:-${LOCAL_RELEASES_ROOT}/${ARBUZAS_REL
 ARBUZAS_TRAIN_BOT_PORT="${ARBUZAS_TRAIN_BOT_PORT:-9317}"
 ARBUZAS_SATIKSME_BOT_PORT="${ARBUZAS_SATIKSME_BOT_PORT:-9318}"
 ARBUZAS_TICKET_REMOTE_PORT="${ARBUZAS_TICKET_REMOTE_PORT:-9338}"
-ARBUZAS_TICKET_PHONE_ADB_TARGET="${ARBUZAS_TICKET_PHONE_ADB_TARGET:-100.76.50.43:5555}"
+ARBUZAS_TICKET_PHONE_ADB_TARGET="${ARBUZAS_TICKET_PHONE_ADB_TARGET:-192.0.2.1:5555}"
 ARBUZAS_TICKET_TUNNEL_UID="${ARBUZAS_TICKET_TUNNEL_UID:-501}"
 ARBUZAS_TICKET_TUNNEL_GID="${ARBUZAS_TICKET_TUNNEL_GID:-50}"
 ARBUZAS_MESHCENTRAL_HOST_PORT="${ARBUZAS_MESHCENTRAL_HOST_PORT:-28443}"
-ARBUZAS_MESHCENTRAL_HOSTNAME="${ARBUZAS_MESHCENTRAL_HOSTNAME:-mesh.jolkins.id.lv}"
+ARBUZAS_MESHCENTRAL_HOSTNAME="${ARBUZAS_MESHCENTRAL_HOSTNAME:example.invalid}"
 ARBUZAS_MESHCENTRAL_IMAGE="${ARBUZAS_MESHCENTRAL_IMAGE:-ghcr.io/ylianst/meshcentral:1.2.6-slim@sha256:48f9cb31bd1e9209b043f30c2a70a0eac1595d330b1a71ab04551eefc03347e3}"
 ARBUZAS_NETDATA_PORT="${ARBUZAS_NETDATA_PORT:-19999}"
 ARBUZAS_QBITTORRENT_WEBUI_PORT="${ARBUZAS_QBITTORRENT_WEBUI_PORT:-18080}"
 ARBUZAS_QBITTORRENT_INTERNAL_WEBUI_PORT="${ARBUZAS_QBITTORRENT_INTERNAL_WEBUI_PORT:-24680}"
 ARBUZAS_QBITTORRENT_PEER_PORT="${ARBUZAS_QBITTORRENT_PEER_PORT:-45123}"
 ARBUZAS_QBITTORRENT_TAILSCALE_HTTPS_PORT="${ARBUZAS_QBITTORRENT_TAILSCALE_HTTPS_PORT:-24680}"
-ARBUZAS_QBITTORRENT_TAILSCALE_HOSTNAME="${ARBUZAS_QBITTORRENT_TAILSCALE_HOSTNAME:-arbuzas-vps.tail9345a.ts.net}"
+ARBUZAS_QBITTORRENT_TAILSCALE_HOSTNAME="${ARBUZAS_QBITTORRENT_TAILSCALE_HOSTNAME:-example.invalid}"
 ARBUZAS_QBITTORRENT_PUID="${ARBUZAS_QBITTORRENT_PUID:-1000}"
 ARBUZAS_QBITTORRENT_PGID="${ARBUZAS_QBITTORRENT_PGID:-1000}"
 ARBUZAS_JELLYFIN_HOST_PORT="${ARBUZAS_JELLYFIN_HOST_PORT:-18096}"
 ARBUZAS_JELLYFIN_INTERNAL_PORT="${ARBUZAS_JELLYFIN_INTERNAL_PORT:-8096}"
 ARBUZAS_JELLYFIN_TAILSCALE_HTTPS_PORT="${ARBUZAS_JELLYFIN_TAILSCALE_HTTPS_PORT:-29096}"
-ARBUZAS_JELLYFIN_TAILSCALE_HOSTNAME="${ARBUZAS_JELLYFIN_TAILSCALE_HOSTNAME:-arbuzas-vps.tail9345a.ts.net}"
+ARBUZAS_JELLYFIN_TAILSCALE_HOSTNAME="${ARBUZAS_JELLYFIN_TAILSCALE_HOSTNAME:-example.invalid}"
 ARBUZAS_JELLYFIN_PUID="${ARBUZAS_JELLYFIN_PUID:-1000}"
 ARBUZAS_JELLYFIN_PGID="${ARBUZAS_JELLYFIN_PGID:-1000}"
 ARBUZAS_TAILSCALE_IPV4="${ARBUZAS_TAILSCALE_IPV4:-}"
@@ -117,7 +117,7 @@ ARBUZAS_FAN_EXIT_AUTO_C="${ARBUZAS_FAN_EXIT_AUTO_C:-89}"
 
 ARBUZAS_TRAIN_BOT_HOSTNAME="${ARBUZAS_TRAIN_BOT_HOSTNAME:-vilciens.kontrole.info}"
 ARBUZAS_SATIKSME_BOT_HOSTNAME="${ARBUZAS_SATIKSME_BOT_HOSTNAME:-kontrole.info}"
-ARBUZAS_TICKET_REMOTE_HOSTNAME="${ARBUZAS_TICKET_REMOTE_HOSTNAME:-ticket.jolkins.id.lv}"
+ARBUZAS_TICKET_REMOTE_HOSTNAME="${ARBUZAS_TICKET_REMOTE_HOSTNAME:example.invalid}"
 ARBUZAS_CLOUDFLARED_IMAGE="${ARBUZAS_CLOUDFLARED_IMAGE:-cloudflare/cloudflared@sha256:12ff5c6992a9863db4da270746af7c244bcaee49353039af8104268a18d6c4f0}"
 ARBUZAS_TICKET_CLOUDFLARED_IMAGE="${ARBUZAS_TICKET_CLOUDFLARED_IMAGE:-cloudflare/cloudflared@sha256:12ff5c6992a9863db4da270746af7c244bcaee49353039af8104268a18d6c4f0}"
 
@@ -467,40 +467,38 @@ remote_shell() {
   } | run_ssh "$(remote_target)" 'bash -s'
 }
 
+remote_root_dispatch() {
+  local command="$1"
+  printf '%s\n' "
+    if [[ \"\$(id -u)\" -eq 0 ]]; then
+      exec ${command}
+    fi
+    if command -v sudo >/dev/null 2>&1 && sudo -n true >/dev/null 2>&1; then
+      exec sudo -n ${command}
+    fi
+    command -v docker >/dev/null 2>&1 || {
+      echo 'root, passwordless sudo, or Docker access is required on this host' >&2
+      exit 1
+    }
+    docker info >/dev/null 2>&1 || {
+      echo 'Docker access is required for the root fallback on this host' >&2
+      exit 1
+    }
+    echo 'sudo unavailable; using Docker root fallback via chroot' >&2
+    exec docker run --rm -i --privileged \
+      --pid=host --network=host --uts=host --ipc=host \
+      -v /:/host -v /proc:/host/proc -v /sys:/host/sys \
+      -v /dev:/host/dev -v /run:/host/run \
+      '${ROOT_FALLBACK_IMAGE}' chroot /host ${command}
+  "
+}
+
 remote_root_shell() {
   local script="$1"
   {
     printf '%s\n' 'set -euo pipefail'
     printf '%s\n' "${script}"
-  } | run_ssh "$(remote_target)" '
-    if [[ "$(id -u)" -eq 0 ]]; then
-      exec bash -s
-    fi
-    if command -v sudo >/dev/null 2>&1 && sudo -n true >/dev/null 2>&1; then
-      exec sudo -n bash -s
-    fi
-    command -v docker >/dev/null 2>&1 || {
-      echo "root, passwordless sudo, or Docker access is required on this host" >&2
-      exit 1
-    }
-    docker info >/dev/null 2>&1 || {
-      echo "Docker access is required for the root fallback on this host" >&2
-      exit 1
-    }
-    echo "sudo unavailable; using Docker root fallback via chroot" >&2
-    exec docker run --rm -i --privileged \
-      --pid=host \
-      --network=host \
-      --uts=host \
-      --ipc=host \
-      -v /:/host \
-      -v /proc:/host/proc \
-      -v /sys:/host/sys \
-      -v /dev:/host/dev \
-      -v /run:/host/run \
-      "'"${ROOT_FALLBACK_IMAGE}"'" \
-      chroot /host bash -s
-  '
+  } | run_ssh "$(remote_target)" "$(remote_root_dispatch 'bash -s')"
 }
 
 remote_inline_shell() {
@@ -543,35 +541,7 @@ remote_root_command() {
       -o ConnectTimeout=15 \
       -o ServerAliveInterval=15 \
       -o ServerAliveCountMax=3 \
-      "$(remote_target)" "
-      if [[ \"\$(id -u)\" -eq 0 ]]; then
-        exec bash -lc \"printf '%s' '${script_base64}' | base64 -d | bash -s\"
-      fi
-      if command -v sudo >/dev/null 2>&1 && sudo -n true >/dev/null 2>&1; then
-        exec sudo -n bash -lc \"printf '%s' '${script_base64}' | base64 -d | bash -s\"
-      fi
-      command -v docker >/dev/null 2>&1 || {
-        echo 'root, passwordless sudo, or Docker access is required on this host' >&2
-        exit 1
-      }
-      docker info >/dev/null 2>&1 || {
-        echo 'Docker access is required for the root fallback on this host' >&2
-        exit 1
-      }
-      echo 'sudo unavailable; using Docker root fallback via chroot' >&2
-      exec docker run --rm -i --privileged \
-        --pid=host \
-        --network=host \
-        --uts=host \
-        --ipc=host \
-        -v /:/host \
-        -v /proc:/host/proc \
-        -v /sys:/host/sys \
-        -v /dev:/host/dev \
-        -v /run:/host/run \
-        '${ROOT_FALLBACK_IMAGE}' \
-        chroot /host bash -lc \"printf '%s' '${script_base64}' | base64 -d | bash -s\"
-    "; then
+      "$(remote_target)" "$(remote_root_dispatch "bash -lc \"printf '%s' '${script_base64}' | base64 -d | bash -s\"")"; then
       return 0
     fi
     if (( attempt < max_attempts )); then
@@ -592,7 +562,7 @@ remote_compose_shell() {
   remote_root_shell "
     if [[ '${VALIDATE_TUVUMA}' == '1' ]]; then export COMPOSE_PROFILES=tuvuma-preview; fi
     compose() {
-      docker compose --project-name arbuzas --env-file '${remote_release_dir}/release.env' -f '${remote_release_dir}/infra/arbuzas/docker/compose.yml' \"\$@\"
+      docker compose --project-name example.invalid --env-file '${remote_release_dir}/release.env' -f '${remote_release_dir}/infra/example.invalid/docker/compose.yml' \"\$@\"
     }
 
     wait_until_ok() {
@@ -623,7 +593,7 @@ resolve_local_docker_gc_source() {
 
   for candidate in \
     "${DOCKER_GC_SOURCE}" \
-    "${ARBUZAS_RELEASE_DIR}/tools/arbuzas/rust"; do
+    "${ARBUZAS_RELEASE_DIR}/tools/example.invalid/rust"; do
     if [[ -f "${candidate}/Cargo.toml" && -f "${candidate}/Dockerfile" ]]; then
       printf '%s\n' "${candidate}"
       return 0
@@ -760,7 +730,7 @@ stage_netdata_config_to_remote() {
     return 1
   }
   [[ -f "${NETDATA_DASHBOARD_WEB_ROOT}/index.html" && -f "${NETDATA_DASHBOARD_WEB_ROOT}/build.json" ]] || {
-    echo "missing built Kitty-gration dashboard under ${NETDATA_DASHBOARD_WEB_ROOT}" >&2
+    echo "missing built example.invalid dashboard under ${NETDATA_DASHBOARD_WEB_ROOT}" >&2
     return 1
   }
   [[ -f "${SCRIPT_DIR}/rust/src/netdata_dashboard.rs" && \
@@ -781,7 +751,7 @@ stage_netdata_config_to_remote() {
     COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata \
       --exclude=native-dashboard/arbuzas_netdata_native_dashboard.py \
       -cf "${local_tarball}" \
-      netdata.conf go.d web/kitty-gration native-dashboard
+      netdata.conf go.d web/example.invalid native-dashboard
   )
 
   log "Staging Netdata config on ${ARBUZAS_HOST}:${remote_tmp_dir}"
@@ -822,7 +792,7 @@ prepare_remote_netdata_rollback() {
     fi
     if [[ -d '${NETDATA_REMOTE_DASHBOARD_DIR}' ]]; then
       touch '${remote_backup_root}/dashboard-present'
-      tar -C '${NETDATA_REMOTE_WEB_ROOT}' -cpf '${remote_backup_root}/dashboard.tar' kitty-gration
+      tar -C '${NETDATA_REMOTE_WEB_ROOT}' -cpf '${remote_backup_root}/dashboard.tar' example.invalid
     fi
     native_entrypoints_ready=1
     for native_entrypoint in \
@@ -998,7 +968,7 @@ install_remote_netdata() {
     [[ -f '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' && ! -L '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' && -x '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' ]] || { echo 'missing native deployment validator; run install-config-tools first' >&2; exit 1; }
     '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' --help | grep -Fq 'netdata-route-state FILE PORT' || { echo 'native deployment validator needs current Netdata commands; run install-config-tools first' >&2; exit 1; }
     command -v tailscale >/dev/null 2>&1 || {
-      echo 'tailscale is required for private Arbuzas Netdata access' >&2
+      echo 'tailscale is required for private example.invalid Netdata access' >&2
       exit 1
     }
 
@@ -1021,7 +991,7 @@ install_remote_netdata() {
       echo 'Existing Netdata Agent detected; keeping its installed package version'
     else
       command -v apt-get >/dev/null 2>&1 || {
-        echo 'apt-get is required for the initial Arbuzas Netdata install' >&2
+        echo 'apt-get is required for the initial example.invalid Netdata install' >&2
         exit 1
       }
       export DEBIAN_FRONTEND=noninteractive
@@ -1038,12 +1008,12 @@ install_remote_netdata() {
         --disable-telemetry
     fi
 
-    [[ -f '${remote_stage_root}/web/kitty-gration/index.html' ]] || {
-      echo 'staged Kitty-gration dashboard is missing index.html' >&2
+    [[ -f '${remote_stage_root}/web/example.invalid/index.html' ]] || {
+      echo 'staged example.invalid dashboard is missing index.html' >&2
       exit 1
     }
-    [[ -f '${remote_stage_root}/web/kitty-gration/build.json' ]] || {
-      echo 'staged Kitty-gration dashboard is missing build.json' >&2
+    [[ -f '${remote_stage_root}/web/example.invalid/build.json' ]] || {
+      echo 'staged example.invalid dashboard is missing build.json' >&2
       exit 1
     }
     [[ -f '${remote_stage_root}/native-dashboard/arbuzas-netdata-native-dashboard' && \
@@ -1102,7 +1072,7 @@ install_remote_netdata() {
     dashboard_previous='${NETDATA_REMOTE_DASHBOARD_DIR}.previous.'\$\$
     rm -rf "\${dashboard_next}" "\${dashboard_previous}"
     install -d -o root -g netdata -m 0755 "\${dashboard_next}"
-    tar -C '${remote_stage_root}/web/kitty-gration' -cf - . | \
+    tar -C '${remote_stage_root}/web/example.invalid' -cf - . | \
       tar --no-same-owner -C "\${dashboard_next}" -xf -
     find "\${dashboard_next}" -type f -exec touch {} +
     if [[ -d '${NETDATA_REMOTE_DASHBOARD_DIR}' && -f '${NETDATA_REMOTE_DASHBOARD_DIR}/build.json' ]]; then
@@ -1299,7 +1269,7 @@ install_remote_memory_report() {
   log "Maintenance: installing the corrected memory report service on ${ARBUZAS_HOST}"
   remote_root_command "
     [[ -r /proc/meminfo ]] || {
-      echo '/proc/meminfo is required for the Arbuzas memory report service' >&2
+      echo '/proc/meminfo is required for the example.invalid memory report service' >&2
       exit 1
     }
 
@@ -1325,7 +1295,7 @@ install_remote_memory_report() {
         break
       fi
       if (( SECONDS >= deadline )); then
-        echo 'Arbuzas memory report service did not publish a snapshot' >&2
+        echo 'example.invalid memory report service did not publish a snapshot' >&2
         exit 1
       fi
       sleep 2
@@ -1370,7 +1340,7 @@ install_remote_thinkpad_fan() {
   log "Maintenance: installing the ThinkPad fan controller on ${ARBUZAS_HOST}"
   remote_root_command "
     command -v python3 >/dev/null 2>&1 || {
-      echo 'python3 is required for the Arbuzas ThinkPad fan controller' >&2
+      echo 'python3 is required for the example.invalid ThinkPad fan controller' >&2
       exit 1
     }
 
@@ -1406,7 +1376,7 @@ install_remote_thinkpad_fan() {
         break
       fi
       if (( SECONDS >= deadline )); then
-        echo 'Arbuzas ThinkPad fan controller did not become ready' >&2
+        echo 'example.invalid ThinkPad fan controller did not become ready' >&2
         exit 1
       fi
       sleep 2
@@ -1528,7 +1498,7 @@ Usage: deploy.sh ACTION [options]
 Actions:
   deploy            Prepare, build, activate, and validate a release on the live host
   validate          Validate the active or requested release on the live host
-  rollback          Point /etc/arbuzas/current at a previous release and redeploy it
+  rollback          Point /etc/example.invalid/current at a previous release and redeploy it
   cleanup-docker    Preview the bounded Docker image, release, and build-cache cleanup policy; use --apply to delete
   memory-report     Report corrected host memory pressure and provider-like cached-inclusive memory from /proc/meminfo
   install-memory-report   Install the corrected host memory report service and timer on the live host
@@ -1536,7 +1506,7 @@ Actions:
   validate-memory-report  Validate the corrected host memory report service, timer, and latest snapshot
   install-netdata   Install Netdata plus hardware monitoring packages on the live host and publish it privately over Tailscale
   validate-netdata  Validate the live Netdata host install, private Tailscale access, and expected host charts
-  install-thinkpad-fan   Install the Arbuzas ThinkPad fan controller on the live host
+  install-thinkpad-fan   Install the example.invalid ThinkPad fan controller on the live host
   validate-thinkpad-fan  Validate the live ThinkPad fan controller and current control mode
   mirror-pull       Pull deployment variables and secrets from the host into the local plaintext mirror
   mirror-audit      Compare the local host mirror with the host and report drift before deploy
@@ -1625,7 +1595,7 @@ validate_qbittorrent_fixed_parameters() {
       ARBUZAS_QBITTORRENT_INTERNAL_WEBUI_PORT) expected=24680 ;;
       ARBUZAS_QBITTORRENT_PEER_PORT) expected=45123 ;;
       ARBUZAS_QBITTORRENT_TAILSCALE_HTTPS_PORT) expected=24680 ;;
-      ARBUZAS_QBITTORRENT_TAILSCALE_HOSTNAME) expected=arbuzas-vps.tail9345a.ts.net ;;
+      ARBUZAS_QBITTORRENT_TAILSCALE_HOSTNAME) expected=example.invalid ;;
     esac
     eval "actual=\${${name}}"
     if [[ "${actual}" != "${expected}" ]]; then
@@ -1648,7 +1618,7 @@ validate_jellyfin_fixed_parameters() {
       ARBUZAS_JELLYFIN_HOST_PORT) expected=18096 ;;
       ARBUZAS_JELLYFIN_INTERNAL_PORT) expected=8096 ;;
       ARBUZAS_JELLYFIN_TAILSCALE_HTTPS_PORT) expected=29096 ;;
-      ARBUZAS_JELLYFIN_TAILSCALE_HOSTNAME) expected=arbuzas-vps.tail9345a.ts.net ;;
+      ARBUZAS_JELLYFIN_TAILSCALE_HOSTNAME) expected=example.invalid ;;
     esac
     eval "actual=\${${name}}"
     if [[ "${actual}" != "${expected}" ]]; then
@@ -1782,7 +1752,7 @@ require_tuvuma_budget_verification() {
 
 tiny_vless_manager_source_dir() {
   local release_id="${1:-${ARBUZAS_RELEASE_ID}}"
-  printf '%s/infra/arbuzas/tiny-vless' "${REMOTE_RELEASES_ROOT}/${release_id}"
+  printf '%s/infra/example.invalid/tiny-vless' "${REMOTE_RELEASES_ROOT}/${release_id}"
 }
 
 prepare_remote_tiny_vless_native_at_source() {
@@ -1871,7 +1841,7 @@ run_remote_tiny_vless_manager_at_source() {
   case "${source_kind}" in
     native)
       prepare_remote_tiny_vless_native_at_source "${source_dir}" || return $?
-      manager_path="${source_dir%/infra/arbuzas/tiny-vless}/generated/native/tiny-vless-manager"
+      manager_path="${source_dir%/infra/example.invalid/tiny-vless}/generated/native/tiny-vless-manager"
       ;;
     historical)
       # Retained releases without Rust keep their frozen rollback owner.
@@ -1942,7 +1912,7 @@ validate_remote_tiny_vless_workload_health() {
   local level="${2:-${VALIDATION_PROFILE}}"
   if run_remote_tiny_vless_manager_at_source \
     validate \
-    "${remote_release_dir}/infra/arbuzas/tiny-vless" \
+    "${remote_release_dir}/infra/example.invalid/tiny-vless" \
     "${level}"; then
     return 0
   fi
@@ -2219,9 +2189,9 @@ validate_remote_netdata() {
     '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' netdata-native '${NETDATA_REMOTE_WEB_ROOT}' \"\${netdata_package_verify}\" 'http://127.0.0.1:${ARBUZAS_NETDATA_PORT}'
   "
 
-  log "Validate: the shared Kitty-gration dashboard is installed and served"
+  log "Validate: the shared example.invalid dashboard is installed and served"
   remote_root_command "
-    '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' netdata-dashboard '${NETDATA_REMOTE_DASHBOARD_DIR}' 'http://127.0.0.1:${ARBUZAS_NETDATA_PORT}/kitty-gration/'
+    '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' netdata-dashboard '${NETDATA_REMOTE_DASHBOARD_DIR}' 'http://127.0.0.1:${ARBUZAS_NETDATA_PORT}/example.invalid/'
   "
 
   log "Validate: netdata binds only to loopback"
@@ -2249,7 +2219,7 @@ validate_remote_netdata() {
 
   log "Validate: Netdata charts cover the host, disks, containers, and core services"
   remote_root_command "
-    '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' netdata-charts 'http://127.0.0.1:${ARBUZAS_NETDATA_PORT}/api/v1/info' 'http://127.0.0.1:${ARBUZAS_NETDATA_PORT}/api/v1/charts' \"\$(docker ps --filter 'label=com.docker.compose.project=arbuzas' --format '{{.Names}}' | sort | tr '\\n' ',')\"
+    '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' netdata-charts 'http://127.0.0.1:${ARBUZAS_NETDATA_PORT}/api/v1/info' 'http://127.0.0.1:${ARBUZAS_NETDATA_PORT}/api/v1/charts' \"\$(docker ps --filter 'label=com.docker.compose.project=example.invalid' --format '{{.Names}}' | sort | tr '\\n' ',')\"
   "
 
   log "Validate: current Netdata restart logs stay free of Docker collector activity"
@@ -2274,7 +2244,7 @@ validate_remote_netdata() {
   "
 
   tailnet_dns_name="$(resolve_remote_tailnet_self_name)" || {
-    echo "failed to resolve the Arbuzas Tailscale DNS name" >&2
+    echo "failed to resolve the example.invalid Tailscale DNS name" >&2
     exit 1
   }
 
@@ -2293,8 +2263,8 @@ validate_remote_netdata() {
     echo "Native Netdata dashboard did not serve its responsive viewport over Tailscale HTTPS" >&2
     exit 1
   fi
-  if ! curl -fsS "https://${tailnet_dns_name}:${ARBUZAS_NETDATA_PORT}/kitty-gration/" | grep -F 'Kitty-gration Operations' >/dev/null; then
-    echo "Kitty-gration dashboard did not render its server-owned shell over Tailscale HTTPS" >&2
+  if ! curl -fsS "https://${tailnet_dns_name}:${ARBUZAS_NETDATA_PORT}/example.invalid/" | grep -F 'example.invalid Operations' >/dev/null; then
+    echo "example.invalid dashboard did not render its server-owned shell over Tailscale HTTPS" >&2
     exit 1
   fi
 }
@@ -2463,7 +2433,7 @@ compute_release_source_dirty() {
     printf 'unknown\n'
     return
   fi
-  if [[ -n "$(git -C "${REPO_ROOT}" status --porcelain --untracked-files=all -- infra/arbuzas/docker infra/arbuzas/qbittorrent infra/arbuzas/jellyfin infra/arbuzas/tiny-vless tools/arbuzas test_arbuzas_deploy_contract.sh test_ticket_phone_bridge_hardening.sh workloads/shared-go workloads/shared-rust workloads/train-bot workloads/satiksme-bot workloads/ticket-remote workloads/qbittorrent-housekeeper workloads/tuvuma)" ]]; then
+  if [[ -n "$(git -C "${REPO_ROOT}" status --porcelain --untracked-files=all -- infra/example.invalid/docker infra/example.invalid/qbittorrent infra/example.invalid/jellyfin infra/example.invalid/tiny-vless tools/example.invalid test_arbuzas_deploy_contract.sh test_ticket_phone_bridge_hardening.sh workloads/shared-go workloads/shared-rust workloads/train-bot workloads/satiksme-bot workloads/ticket-remote workloads/qbittorrent-housekeeper workloads/tuvuma)" ]]; then
     printf 'dirty\n'
   else
     printf 'clean\n'
@@ -2513,7 +2483,7 @@ prepare_local_release_metadata() {
   ARBUZAS_JELLYFIN_PUID="${runtime_uid}"
   ARBUZAS_JELLYFIN_PGID="${runtime_gid}"
 
-  copy_tree_into_release "tools/arbuzas"
+  copy_tree_into_release "tools/example.invalid"
 
   ARBUZAS_RELEASE_SOURCE_COMMIT="$(compute_release_source_commit)"
   ARBUZAS_RELEASE_SOURCE_DIRTY="$(compute_release_source_dirty)"
@@ -2573,12 +2543,12 @@ prepare_local_release_bundle() {
   rm -rf "${ARBUZAS_RELEASE_DIR}"
   mkdir -p "${ARBUZAS_RELEASE_DIR}/generated/cloudflared"
 
-  copy_tree_into_release "infra/arbuzas/docker"
-  copy_tree_into_release "infra/arbuzas/host-security"
-  copy_tree_into_release "infra/arbuzas/qbittorrent"
-  copy_tree_into_release "infra/arbuzas/jellyfin"
-  copy_tree_into_release "infra/arbuzas/meshcentral"
-  copy_tree_into_release "infra/arbuzas/tiny-vless"
+  copy_tree_into_release "infra/example.invalid/docker"
+  copy_tree_into_release "infra/example.invalid/host-security"
+  copy_tree_into_release "infra/example.invalid/qbittorrent"
+  copy_tree_into_release "infra/example.invalid/jellyfin"
+  copy_tree_into_release "infra/example.invalid/meshcentral"
+  copy_tree_into_release "infra/example.invalid/tiny-vless"
   copy_tree_into_release "workloads/shared-go"
   copy_tree_into_release "workloads/shared-rust"
   copy_tree_into_release "workloads/train-bot"
@@ -2608,9 +2578,9 @@ prepare_local_fast_release_overlay() {
   mkdir -p "${ARBUZAS_RELEASE_DIR}"
   FAST_RELEASE_OVERLAY_PATHS=()
 
-  copy_tree_into_fast_release_overlay "infra/arbuzas/docker"
+  copy_tree_into_fast_release_overlay "infra/example.invalid/docker"
   if (( VALIDATE_TINY_VLESS == 1 )); then
-    copy_tree_into_fast_release_overlay "infra/arbuzas/tiny-vless"
+    copy_tree_into_fast_release_overlay "infra/example.invalid/tiny-vless"
   fi
   for service_name in ${COMPOSE_TARGET_SERVICES[@]+"${COMPOSE_TARGET_SERVICES[@]}"}; do
     case "${service_name}" in
@@ -2628,17 +2598,17 @@ prepare_local_fast_release_overlay() {
         copy_tree_into_fast_release_overlay "workloads/ticket-remote"
         ;;
       qbittorrent|qbittorrent_housekeeper)
-        copy_tree_into_fast_release_overlay "infra/arbuzas/host-security"
-        copy_tree_into_fast_release_overlay "infra/arbuzas/qbittorrent"
+        copy_tree_into_fast_release_overlay "infra/example.invalid/host-security"
+        copy_tree_into_fast_release_overlay "infra/example.invalid/qbittorrent"
         copy_tree_into_fast_release_overlay "workloads/qbittorrent-housekeeper"
         ;;
       jellyfin)
-        copy_tree_into_fast_release_overlay "infra/arbuzas/host-security"
-        copy_tree_into_fast_release_overlay "infra/arbuzas/qbittorrent"
-        copy_tree_into_fast_release_overlay "infra/arbuzas/jellyfin"
+        copy_tree_into_fast_release_overlay "infra/example.invalid/host-security"
+        copy_tree_into_fast_release_overlay "infra/example.invalid/qbittorrent"
+        copy_tree_into_fast_release_overlay "infra/example.invalid/jellyfin"
         ;;
       meshcentral)
-        copy_tree_into_fast_release_overlay "infra/arbuzas/meshcentral"
+        copy_tree_into_fast_release_overlay "infra/example.invalid/meshcentral"
         ;;
       tuvuma|tuvuma_tunnel)
         copy_tree_into_fast_release_overlay "workloads/tuvuma"
@@ -2653,7 +2623,7 @@ prepare_local_fast_release_overlay() {
   done
 
   prepare_local_release_metadata
-  append_unique FAST_RELEASE_OVERLAY_PATHS "tools/arbuzas"
+  append_unique FAST_RELEASE_OVERLAY_PATHS "tools/example.invalid"
   append_unique FAST_RELEASE_OVERLAY_PATHS "release.env"
 }
 
@@ -2734,24 +2704,24 @@ prepare_remote_ticket_runtime_permissions() {
       fi
     }
 
-    find '/etc/arbuzas/env' -mindepth 1 -maxdepth 1 \
+    find '/etc/example.invalid/env' -mindepth 1 -maxdepth 1 \
       \( -type f -o -type l \) \
       \( -name '*.bak*' -o -name '*.before-*' -o -name '*.retired-*' -o -name '*~' \) \
       -delete
 
     if (( ${train_selected} == 1 )); then
-      secure_private_file '/etc/arbuzas/secrets/train-bot-test-ticket.secret' 'root:root'
+      secure_private_file '/etc/example.invalid/secrets/train-bot-test-ticket.secret' 'root:root'
       for path in \
-        '/etc/arbuzas/env/train-bot.env' \
-        '/etc/arbuzas/secrets/train-bot-spacetime.key' \
-        '/etc/arbuzas/secrets/train-bot-web-session-secret'; do
+        '/etc/example.invalid/env/train-bot.env' \
+        '/etc/example.invalid/secrets/train-bot-spacetime.key' \
+        '/etc/example.invalid/secrets/train-bot-web-session-secret'; do
         secure_private_file \"\${path}\" '1001:1001'
       done
-      secure_private_file '/etc/arbuzas/cloudflared/train-bot.json' '501:50'
+      secure_private_file '/etc/example.invalid/cloudflared/train-bot.json' '501:50'
       for path in \
-        '/srv/arbuzas/train-bot/state' \
-        '/srv/arbuzas/train-bot/data/schedules' \
-        '/srv/arbuzas/train-bot/data/public-bundles'; do
+        '/srv/example.invalid/train-bot/state' \
+        '/srv/example.invalid/train-bot/data/schedules' \
+        '/srv/example.invalid/train-bot/data/public-bundles'; do
         if [[ -e \"\${path}\" || -L \"\${path}\" ]]; then
           [[ -d \"\${path}\" && ! -L \"\${path}\" ]] || {
             echo \"refusing unsafe Train application state directory: \${path}\" >&2
@@ -2769,10 +2739,10 @@ prepare_remote_ticket_runtime_permissions() {
 
     if (( ${satiksme_selected} == 1 )); then
       for path in \
-        '/etc/arbuzas/secrets/satiksme-chat-analyzer' \
-        '/srv/arbuzas/satiksme-chat-analyzer' \
-        '/srv/arbuzas/satiksme-chat-analyzer/state' \
-        '/srv/arbuzas/satiksme-bot/state'; do
+        '/etc/example.invalid/secrets/satiksme-chat-analyzer' \
+        '/srv/example.invalid/satiksme-chat-analyzer' \
+        '/srv/example.invalid/satiksme-chat-analyzer/state' \
+        '/srv/example.invalid/satiksme-bot/state'; do
         if [[ -e \"\${path}\" || -L \"\${path}\" ]]; then
           [[ -d \"\${path}\" && ! -L \"\${path}\" ]] || {
             echo \"refusing unsafe Satiksme analyzer directory: \${path}\" >&2
@@ -2781,12 +2751,12 @@ prepare_remote_ticket_runtime_permissions() {
         fi
       done
       install -d -o root -g root -m 0700 \
-        '/etc/arbuzas/secrets/satiksme-chat-analyzer' \
-        '/srv/arbuzas/satiksme-chat-analyzer' \
-        '/srv/arbuzas/satiksme-chat-analyzer/state'
+        '/etc/example.invalid/secrets/satiksme-chat-analyzer' \
+        '/srv/example.invalid/satiksme-chat-analyzer' \
+        '/srv/example.invalid/satiksme-chat-analyzer/state'
 
-      old_analyzer_session='/srv/arbuzas/satiksme-bot/state/chat-analyzer.session'
-      analyzer_session='/srv/arbuzas/satiksme-chat-analyzer/state/chat-analyzer.session'
+      old_analyzer_session='/srv/example.invalid/satiksme-bot/state/chat-analyzer.session'
+      analyzer_session='/srv/example.invalid/satiksme-chat-analyzer/state/chat-analyzer.session'
       for path in \"\${old_analyzer_session}\" \"\${analyzer_session}\"; do
         if [[ -e \"\${path}\" || -L \"\${path}\" ]]; then
           [[ -f \"\${path}\" && ! -L \"\${path}\" ]] || {
@@ -2808,27 +2778,27 @@ prepare_remote_ticket_runtime_permissions() {
         mv -f \"\${old_analyzer_session}\" \"\${analyzer_session}\"
       fi
       secure_private_file \"\${analyzer_session}\" 'root:root'
-      secure_private_file '/etc/arbuzas/env/satiksme-chat-analyzer.env' 'root:root'
+      secure_private_file '/etc/example.invalid/env/satiksme-chat-analyzer.env' 'root:root'
 
       for path in \
-        '/etc/arbuzas/secrets/satiksme-chat-analyzer/telegram-api-id.secret' \
-        '/etc/arbuzas/secrets/satiksme-chat-analyzer/telegram-api-hash.secret' \
-        '/etc/arbuzas/secrets/satiksme-chat-analyzer/google-api-key.secret'; do
+        '/etc/example.invalid/secrets/satiksme-chat-analyzer/telegram-api-id.secret' \
+        '/etc/example.invalid/secrets/satiksme-chat-analyzer/telegram-api-hash.secret' \
+        '/etc/example.invalid/secrets/satiksme-chat-analyzer/google-api-key.secret'; do
         secure_private_file \"\${path}\" 'root:root'
       done
       for path in \
-        '/etc/arbuzas/env/satiksme-bot.env' \
-        '/etc/arbuzas/secrets/satiksme-bot-spacetime.key' \
-        '/etc/arbuzas/secrets/satiksme-bot-web-session-secret' \
-        '/etc/arbuzas/secrets/satiksme-telegram-client.secret'; do
+        '/etc/example.invalid/env/satiksme-bot.env' \
+        '/etc/example.invalid/secrets/satiksme-bot-spacetime.key' \
+        '/etc/example.invalid/secrets/satiksme-bot-web-session-secret' \
+        '/etc/example.invalid/secrets/satiksme-telegram-client.secret'; do
         secure_private_file \"\${path}\" '1001:1001'
       done
-      secure_private_file '/etc/arbuzas/cloudflared/satiksme-bot.json' '501:50'
+      secure_private_file '/etc/example.invalid/cloudflared/satiksme-bot.json' '501:50'
       for path in \
-        '/srv/arbuzas/satiksme-bot/state' \
-        '/srv/arbuzas/satiksme-bot/data/catalog/source' \
-        '/srv/arbuzas/satiksme-bot/data/catalog/generated' \
-        '/srv/arbuzas/satiksme-bot/data/public-bundles'; do
+        '/srv/example.invalid/satiksme-bot/state' \
+        '/srv/example.invalid/satiksme-bot/data/catalog/source' \
+        '/srv/example.invalid/satiksme-bot/data/catalog/generated' \
+        '/srv/example.invalid/satiksme-bot/data/public-bundles'; do
         if [[ -e \"\${path}\" || -L \"\${path}\" ]]; then
           [[ -d \"\${path}\" && ! -L \"\${path}\" ]] || {
             echo \"refusing unsafe Satiksme application state directory: \${path}\" >&2
@@ -2844,30 +2814,30 @@ prepare_remote_ticket_runtime_permissions() {
       done
     fi
 
-    install -d -o 1001 -g 1001 -m 0750 '/srv/arbuzas/ticket-remote/state'
+    install -d -o 1001 -g 1001 -m 0750 '/srv/example.invalid/ticket-remote/state'
     for path in \
-      '/etc/arbuzas/env/ticket-remote.env' \
-      '/etc/arbuzas/secrets/ticket-remote/spacetime-jwt-private-key.pem' \
-      '/etc/arbuzas/secrets/ticket-remote/web-push.secret' \
-      '/etc/arbuzas/secrets/ticket-remote/sidecar-write-token.secret'; do
+      '/etc/example.invalid/env/ticket-remote.env' \
+      '/etc/example.invalid/secrets/ticket-remote/spacetime-jwt-private-key.pem' \
+      '/etc/example.invalid/secrets/ticket-remote/web-push.secret' \
+      '/etc/example.invalid/secrets/ticket-remote/sidecar-write-token.secret'; do
       secure_private_file \"\${path}\" '1001:1001'
     done
-    for path in '/etc/arbuzas/secrets/android-adb/adbkey' '/etc/arbuzas/secrets/android-adb/adbkey.pub' '/etc/arbuzas/secrets/android-adb/adb_known_hosts.pb'; do
+    for path in '/etc/example.invalid/secrets/android-adb/adbkey' '/etc/example.invalid/secrets/android-adb/adbkey.pub' '/etc/example.invalid/secrets/android-adb/adb_known_hosts.pb'; do
       secure_private_file \"\${path}\" '1002:1002'
     done
     secure_private_file \
-      '/etc/arbuzas/cloudflared/ticket-remote.json' \
+      '/etc/example.invalid/cloudflared/ticket-remote.json' \
       '${ARBUZAS_TICKET_TUNNEL_UID}:${ARBUZAS_TICKET_TUNNEL_GID}'
     if (( ${meshcentral_selected} == 1 )); then
-      secure_private_file '/etc/arbuzas/env/meshcentral.env' 'root:root'
-      secure_private_file '/etc/arbuzas/env/meshcentral-config.json' 'root:root'
-      install -d -o root -g root -m 0700 '/etc/arbuzas/secrets/meshcentral'
-      find '/etc/arbuzas/secrets/meshcentral' -maxdepth 1 -type f -exec chown root:root {} + -exec chmod 0600 {} +
+      secure_private_file '/etc/example.invalid/env/meshcentral.env' 'root:root'
+      secure_private_file '/etc/example.invalid/env/meshcentral-config.json' 'root:root'
+      install -d -o root -g root -m 0700 '/etc/example.invalid/secrets/meshcentral'
+      find '/etc/example.invalid/secrets/meshcentral' -maxdepth 1 -type f -exec chown root:root {} + -exec chmod 0600 {} +
       for path in \
-        '/srv/arbuzas/meshcentral/data' \
-        '/srv/arbuzas/meshcentral/files' \
-        '/srv/arbuzas/meshcentral/web' \
-        '/srv/arbuzas/meshcentral/backups'; do
+        '/srv/example.invalid/meshcentral/data' \
+        '/srv/example.invalid/meshcentral/files' \
+        '/srv/example.invalid/meshcentral/web' \
+        '/srv/example.invalid/meshcentral/backups'; do
         if [[ -e \"\${path}\" || -L \"\${path}\" ]]; then
           [[ -d \"\${path}\" && ! -L \"\${path}\" ]] || {
             echo \"refusing unsafe MeshCentral state directory: \${path}\" >&2
@@ -2904,36 +2874,36 @@ prepare_remote_host_layout() {
     command -v python3 >/dev/null 2>&1 || { echo 'python3 is required on ${ARBUZAS_HOST}' >&2; exit 1; }
     if (( ${train_selected} == 1 )); then
       install -d -o 1001 -g 1001 -m 0750 \
-        '/srv/arbuzas/train-bot/state' \
-        '/srv/arbuzas/train-bot/data/schedules' \
-        '/srv/arbuzas/train-bot/data/public-bundles'
-      touch '/etc/arbuzas/env/train-bot.env' 2>/dev/null || true
+        '/srv/example.invalid/train-bot/state' \
+        '/srv/example.invalid/train-bot/data/schedules' \
+        '/srv/example.invalid/train-bot/data/public-bundles'
+      touch '/etc/example.invalid/env/train-bot.env' 2>/dev/null || true
     fi
     if (( ${satiksme_selected} == 1 )); then
       install -d -o 1001 -g 1001 -m 0750 \
-        '/srv/arbuzas/satiksme-bot/state' \
-        '/srv/arbuzas/satiksme-bot/data/catalog/source' \
-        '/srv/arbuzas/satiksme-bot/data/catalog/generated' \
-        '/srv/arbuzas/satiksme-bot/data/public-bundles'
-      touch '/etc/arbuzas/env/satiksme-bot.env' 2>/dev/null || true
+        '/srv/example.invalid/satiksme-bot/state' \
+        '/srv/example.invalid/satiksme-bot/data/catalog/source' \
+        '/srv/example.invalid/satiksme-bot/data/catalog/generated' \
+        '/srv/example.invalid/satiksme-bot/data/public-bundles'
+      touch '/etc/example.invalid/env/satiksme-bot.env' 2>/dev/null || true
     fi
     mkdir -p \
-      '/srv/arbuzas/ticket-remote/run' \
-      '/srv/arbuzas/ticket-remote/state' \
-      '/srv/arbuzas/meshcentral/data' \
-      '/srv/arbuzas/meshcentral/files' \
-      '/srv/arbuzas/meshcentral/web' \
-      '/srv/arbuzas/meshcentral/backups' \
-      '/etc/arbuzas/env' \
-      '/etc/arbuzas/releases' \
-      '/etc/arbuzas/docker-gc' \
-      '/etc/arbuzas/cloudflared' \
-      '/etc/arbuzas/secrets'
-    install -d -o root -g root -m 0700 '/etc/arbuzas/secrets/meshcentral'
-    if [[ ! -f '${DOCKER_GC_REMOTE_STATE_FILE}' && -r '/srv/arbuzas/docker-gc/state.json' ]]; then
-      cp '/srv/arbuzas/docker-gc/state.json' '${DOCKER_GC_REMOTE_STATE_FILE}'
+      '/srv/example.invalid/ticket-remote/run' \
+      '/srv/example.invalid/ticket-remote/state' \
+      '/srv/example.invalid/meshcentral/data' \
+      '/srv/example.invalid/meshcentral/files' \
+      '/srv/example.invalid/meshcentral/web' \
+      '/srv/example.invalid/meshcentral/backups' \
+      '/etc/example.invalid/env' \
+      '/etc/example.invalid/releases' \
+      '/etc/example.invalid/docker-gc' \
+      '/etc/example.invalid/cloudflared' \
+      '/etc/example.invalid/secrets'
+    install -d -o root -g root -m 0700 '/etc/example.invalid/secrets/meshcentral'
+    if [[ ! -f '${DOCKER_GC_REMOTE_STATE_FILE}' && -r '/srv/example.invalid/docker-gc/state.json' ]]; then
+      cp '/srv/example.invalid/docker-gc/state.json' '${DOCKER_GC_REMOTE_STATE_FILE}'
     fi
-    touch '/etc/arbuzas/env/ticket-remote.env' 2>/dev/null || true
+    touch '/etc/example.invalid/env/ticket-remote.env' 2>/dev/null || true
   " || return $?
   configure_remote_journald_limit || return $?
   prepare_remote_ticket_runtime_permissions
@@ -2999,7 +2969,7 @@ restart_existing_qbittorrent_slice() {
   remote_shell "
     for service_name in qbittorrent qbittorrent_housekeeper; do
       container_id=\$(docker ps -aq \
-        --filter 'label=com.docker.compose.project=arbuzas' \
+        --filter 'label=com.docker.compose.project=example.invalid' \
         --filter \"label=com.docker.compose.service=\${service_name}\" \
         | head -n 1)
       if [[ -n \"\${container_id}\" ]]; then
@@ -3027,7 +2997,7 @@ prepare_remote_qbittorrent_runtime() {
     '${QBITTORRENT_REMOTE_CONFIG_TOOL}' --help >/dev/null
     [[ -f '${RELEASE_ENV_REMOTE_TOOL}' && ! -L '${RELEASE_ENV_REMOTE_TOOL}' && -x '${RELEASE_ENV_REMOTE_TOOL}' ]] || { echo 'missing native release env tool; run install-config-tools first' >&2; exit 1; }
     '${RELEASE_ENV_REMOTE_TOOL}' --help >/dev/null
-    if grep -Fq 'exec /usr/local/libexec/arbuzas-qbittorrent-storage ' '${remote_release_dir}/infra/arbuzas/qbittorrent/install-storage.sh'; then
+    if grep -Fq 'exec /usr/local/libexec/arbuzas-qbittorrent-storage ' '${remote_release_dir}/infra/example.invalid/qbittorrent/install-storage.sh'; then
       [[ -f '${QBITTORRENT_STORAGE_REMOTE_TOOL}' && ! -L '${QBITTORRENT_STORAGE_REMOTE_TOOL}' && -x '${QBITTORRENT_STORAGE_REMOTE_TOOL}' ]] || { echo 'missing native qBittorrent storage tool; run install-config-tools first' >&2; exit 1; }
       '${QBITTORRENT_STORAGE_REMOTE_TOOL}' --help >/dev/null
     fi
@@ -3049,7 +3019,7 @@ prepare_remote_qbittorrent_runtime() {
   if ! remote_shell "
     for service_name in qbittorrent_housekeeper qbittorrent; do
       container_id=\$(docker ps -q \
-        --filter 'label=com.docker.compose.project=arbuzas' \
+        --filter 'label=com.docker.compose.project=example.invalid' \
         --filter \"label=com.docker.compose.service=\${service_name}\" \
         | head -n 1)
       if [[ -n \"\${container_id}\" ]]; then
@@ -3063,7 +3033,7 @@ prepare_remote_qbittorrent_runtime() {
   fi
 
   if ! remote_root_command "
-    storage_installer='${remote_release_dir}/infra/arbuzas/qbittorrent/install-storage.sh'
+    storage_installer='${remote_release_dir}/infra/example.invalid/qbittorrent/install-storage.sh'
     config_reconciler='${QBITTORRENT_REMOTE_CONFIG_TOOL}'
     release_env='${remote_release_dir}/release.env'
     [[ -f \"\${storage_installer}\" ]] || { echo \"missing qBittorrent storage installer: \${storage_installer}\" >&2; exit 1; }
@@ -3136,7 +3106,7 @@ prepare_remote_jellyfin_runtime() {
   # systemd cgroups alone. The media-only storage action verifies the live
   # capped filesystem and installs .ignore without reloading systemd.
   if ! prepare_output="$(remote_root_command "
-    storage_installer='${remote_release_dir}/infra/arbuzas/qbittorrent/install-storage.sh'
+    storage_installer='${remote_release_dir}/infra/example.invalid/qbittorrent/install-storage.sh'
     release_env='${remote_release_dir}/release.env'
     [[ -f \"\${storage_installer}\" && ! -L \"\${storage_installer}\" ]] || { echo \"missing qBittorrent storage installer: \${storage_installer}\" >&2; exit 1; }
     [[ -f \"\${release_env}\" && ! -L \"\${release_env}\" ]] || { echo \"invalid release env: \${release_env}\" >&2; exit 1; }
@@ -3393,7 +3363,7 @@ publish_remote_jellyfin_tailscale() {
 previous_release_has_qbittorrent() {
   local release_id="$1"
   remote_inline_shell "
-    compose_file='${REMOTE_RELEASES_ROOT}/${release_id}/infra/arbuzas/docker/compose.yml'
+    compose_file='${REMOTE_RELEASES_ROOT}/${release_id}/infra/example.invalid/docker/compose.yml'
     [[ -f \"\${compose_file}\" ]] || exit 1
     grep -Eq '^  qbittorrent:' \"\${compose_file}\"
   " >/dev/null 2>&1
@@ -3423,12 +3393,12 @@ rollback_release_before_qbittorrent() {
   # coming back.
   remote_root_shell "
     [[ -f '${remote_release_dir}/release.env' ]] || { echo 'missing rollback release: ${remote_release_dir}' >&2; exit 1; }
-    [[ -f '${remote_release_dir}/infra/arbuzas/docker/compose.yml' ]] || { echo 'missing rollback compose file: ${remote_release_dir}' >&2; exit 1; }
+    [[ -f '${remote_release_dir}/infra/example.invalid/docker/compose.yml' ]] || { echo 'missing rollback compose file: ${remote_release_dir}' >&2; exit 1; }
     sudo -n ln -sfn '${remote_release_dir}' '${REMOTE_CURRENT_LINK}'
     cd '${REMOTE_CURRENT_LINK}'
-    compose_args=(docker compose --project-name arbuzas \
+    compose_args=(docker compose --project-name example.invalid \
       --env-file '${REMOTE_CURRENT_LINK}/release.env' \
-      -f '${REMOTE_CURRENT_LINK}/infra/arbuzas/docker/compose.yml')
+      -f '${REMOTE_CURRENT_LINK}/infra/example.invalid/docker/compose.yml')
     retired_service_args=()
     for retired_service in portainer chatgpt_broker chatgpt_bot subscription_bot subscription_tunnel; do
       if \"\${compose_args[@]}\" config --services | grep -Fxq \"\${retired_service}\"; then
@@ -3484,10 +3454,10 @@ validate_release_before_qbittorrent_recovery() {
   validate_remote_root_probe "${remote_release_dir}" "pre-qBittorrent release recovered" \
     "test \"\$(readlink -f '${REMOTE_CURRENT_LINK}')\" = \"\$(readlink -f '${remote_release_dir}')\"
       cd '${remote_release_dir}'
-      expected=\$(docker compose --project-name arbuzas --env-file release.env -f infra/arbuzas/docker/compose.yml config --services | grep -Ev '^(portainer|chatgpt_broker|chatgpt_bot|subscription_bot|subscription_tunnel)$')
+      expected=\$(docker compose --project-name example.invalid --env-file release.env -f infra/example.invalid/docker/compose.yml config --services | grep -Ev '^(portainer|chatgpt_broker|chatgpt_bot|subscription_bot|subscription_tunnel)$')
       deadline=\$((SECONDS + 180))
       while (( SECONDS < deadline )); do
-        running=\$(docker compose --project-name arbuzas --env-file release.env -f infra/arbuzas/docker/compose.yml ps --services --status running)
+        running=\$(docker compose --project-name example.invalid --env-file release.env -f infra/example.invalid/docker/compose.yml ps --services --status running)
         missing=0
         while IFS= read -r service_name; do
           [[ -n \"\${service_name}\" ]] || continue
@@ -3497,13 +3467,13 @@ validate_release_before_qbittorrent_recovery() {
         sleep 5
       done
       (( missing == 0 ))
-      test -z \"\$(docker ps -aq --filter 'label=com.docker.compose.project=arbuzas' --filter 'label=com.docker.compose.service=qbittorrent')\"
-      test -z \"\$(docker ps -aq --filter 'label=com.docker.compose.project=arbuzas' --filter 'label=com.docker.compose.service=qbittorrent_housekeeper')\"
-      test -z \"\$(docker ps -aq --filter 'label=com.docker.compose.project=arbuzas' --filter 'label=com.docker.compose.service=portainer')\"
-      test -z \"\$(docker ps -aq --filter 'label=com.docker.compose.project=arbuzas' --filter 'label=com.docker.compose.service=chatgpt_broker')\"
-      test -z \"\$(docker ps -aq --filter 'label=com.docker.compose.project=arbuzas' --filter 'label=com.docker.compose.service=chatgpt_bot')\"
-      test -z \"\$(docker ps -aq --filter 'label=com.docker.compose.project=arbuzas' --filter 'label=com.docker.compose.service=subscription_bot')\"
-      test -z \"\$(docker ps -aq --filter 'label=com.docker.compose.project=arbuzas' --filter 'label=com.docker.compose.service=subscription_tunnel')\"
+      test -z \"\$(docker ps -aq --filter 'label=com.docker.compose.project=example.invalid' --filter 'label=com.docker.compose.service=qbittorrent')\"
+      test -z \"\$(docker ps -aq --filter 'label=com.docker.compose.project=example.invalid' --filter 'label=com.docker.compose.service=qbittorrent_housekeeper')\"
+      test -z \"\$(docker ps -aq --filter 'label=com.docker.compose.project=example.invalid' --filter 'label=com.docker.compose.service=portainer')\"
+      test -z \"\$(docker ps -aq --filter 'label=com.docker.compose.project=example.invalid' --filter 'label=com.docker.compose.service=chatgpt_broker')\"
+      test -z \"\$(docker ps -aq --filter 'label=com.docker.compose.project=example.invalid' --filter 'label=com.docker.compose.service=chatgpt_bot')\"
+      test -z \"\$(docker ps -aq --filter 'label=com.docker.compose.project=example.invalid' --filter 'label=com.docker.compose.service=subscription_bot')\"
+      test -z \"\$(docker ps -aq --filter 'label=com.docker.compose.project=example.invalid' --filter 'label=com.docker.compose.service=subscription_tunnel')\"
       if [[ '${require_route_absent}' == '1' ]]; then
         tailscale serve status --json | '${TAILSCALE_ROUTE_REMOTE_TOOL}' absent '${ARBUZAS_QBITTORRENT_TAILSCALE_HTTPS_PORT}' '${ARBUZAS_QBITTORRENT_TAILSCALE_HOSTNAME}' 'http://127.0.0.1:${ARBUZAS_QBITTORRENT_WEBUI_PORT}' -
       fi
@@ -3515,7 +3485,7 @@ validate_release_before_qbittorrent_recovery() {
 previous_release_has_jellyfin() {
   local release_id="$1"
   remote_inline_shell "
-    compose_file='${REMOTE_RELEASES_ROOT}/${release_id}/infra/arbuzas/docker/compose.yml'
+    compose_file='${REMOTE_RELEASES_ROOT}/${release_id}/infra/example.invalid/docker/compose.yml'
     [[ -f \"\${compose_file}\" ]] || exit 1
     grep -Eq '^  jellyfin:' \"\${compose_file}\"
   " >/dev/null 2>&1
@@ -3576,12 +3546,12 @@ rollback_release_before_jellyfin() {
     # release pointer; the already-running services retain their state.
     remote_shell "
       [[ -f '${remote_release_dir}/release.env' ]] || { echo 'missing rollback release: ${remote_release_dir}' >&2; exit 1; }
-      [[ -f '${remote_release_dir}/infra/arbuzas/docker/compose.yml' ]] || { echo 'missing rollback compose file: ${remote_release_dir}' >&2; exit 1; }
+      [[ -f '${remote_release_dir}/infra/example.invalid/docker/compose.yml' ]] || { echo 'missing rollback compose file: ${remote_release_dir}' >&2; exit 1; }
       while IFS= read -r container_id; do
         [[ -n \"\${container_id}\" ]] || continue
         docker rm -f \"\${container_id}\"
       done < <(docker ps -aq \
-        --filter 'label=com.docker.compose.project=arbuzas' \
+        --filter 'label=com.docker.compose.project=example.invalid' \
         --filter 'label=com.docker.compose.service=jellyfin')
       sudo -n ln -sfn '${remote_release_dir}' '${REMOTE_CURRENT_LINK}'
     " || return 1
@@ -3589,12 +3559,12 @@ rollback_release_before_jellyfin() {
     # Full or multi-service rollback restores the complete known-good project.
     remote_root_shell "
       [[ -f '${remote_release_dir}/release.env' ]] || { echo 'missing rollback release: ${remote_release_dir}' >&2; exit 1; }
-      [[ -f '${remote_release_dir}/infra/arbuzas/docker/compose.yml' ]] || { echo 'missing rollback compose file: ${remote_release_dir}' >&2; exit 1; }
+      [[ -f '${remote_release_dir}/infra/example.invalid/docker/compose.yml' ]] || { echo 'missing rollback compose file: ${remote_release_dir}' >&2; exit 1; }
       sudo -n ln -sfn '${remote_release_dir}' '${REMOTE_CURRENT_LINK}'
       cd '${REMOTE_CURRENT_LINK}'
-      compose_args=(docker compose --project-name arbuzas \
+      compose_args=(docker compose --project-name example.invalid \
         --env-file '${REMOTE_CURRENT_LINK}/release.env' \
-        -f '${REMOTE_CURRENT_LINK}/infra/arbuzas/docker/compose.yml')
+        -f '${REMOTE_CURRENT_LINK}/infra/example.invalid/docker/compose.yml')
       retired_service_args=()
       for retired_service in portainer chatgpt_broker chatgpt_bot subscription_bot subscription_tunnel; do
         if \"\${compose_args[@]}\" config --services | grep -Fxq \"\${retired_service}\"; then
@@ -3622,10 +3592,10 @@ validate_release_before_jellyfin_recovery() {
   validate_remote_root_probe "${remote_release_dir}" "pre-Jellyfin release recovered" \
     "test \"\$(readlink -f '${REMOTE_CURRENT_LINK}')\" = \"\$(readlink -f '${remote_release_dir}')\"
       cd '${remote_release_dir}'
-      expected=\$(docker compose --project-name arbuzas --env-file release.env -f infra/arbuzas/docker/compose.yml config --services | grep -Ev '^(portainer|chatgpt_broker|chatgpt_bot|subscription_bot|subscription_tunnel)$')
+      expected=\$(docker compose --project-name example.invalid --env-file release.env -f infra/example.invalid/docker/compose.yml config --services | grep -Ev '^(portainer|chatgpt_broker|chatgpt_bot|subscription_bot|subscription_tunnel)$')
       deadline=\$((SECONDS + 180))
       while (( SECONDS < deadline )); do
-        running=\$(docker compose --project-name arbuzas --env-file release.env -f infra/arbuzas/docker/compose.yml ps --services --status running)
+        running=\$(docker compose --project-name example.invalid --env-file release.env -f infra/example.invalid/docker/compose.yml ps --services --status running)
         missing=0
         while IFS= read -r service_name; do
           [[ -n \"\${service_name}\" ]] || continue
@@ -3635,12 +3605,12 @@ validate_release_before_jellyfin_recovery() {
         sleep 5
       done
       (( missing == 0 ))
-      test -z \"\$(docker ps -aq --filter 'label=com.docker.compose.project=arbuzas' --filter 'label=com.docker.compose.service=jellyfin')\"
-      test -z \"\$(docker ps -aq --filter 'label=com.docker.compose.project=arbuzas' --filter 'label=com.docker.compose.service=portainer')\"
-      test -z \"\$(docker ps -aq --filter 'label=com.docker.compose.project=arbuzas' --filter 'label=com.docker.compose.service=chatgpt_broker')\"
-      test -z \"\$(docker ps -aq --filter 'label=com.docker.compose.project=arbuzas' --filter 'label=com.docker.compose.service=chatgpt_bot')\"
-      test -z \"\$(docker ps -aq --filter 'label=com.docker.compose.project=arbuzas' --filter 'label=com.docker.compose.service=subscription_bot')\"
-      test -z \"\$(docker ps -aq --filter 'label=com.docker.compose.project=arbuzas' --filter 'label=com.docker.compose.service=subscription_tunnel')\"
+      test -z \"\$(docker ps -aq --filter 'label=com.docker.compose.project=example.invalid' --filter 'label=com.docker.compose.service=jellyfin')\"
+      test -z \"\$(docker ps -aq --filter 'label=com.docker.compose.project=example.invalid' --filter 'label=com.docker.compose.service=portainer')\"
+      test -z \"\$(docker ps -aq --filter 'label=com.docker.compose.project=example.invalid' --filter 'label=com.docker.compose.service=chatgpt_broker')\"
+      test -z \"\$(docker ps -aq --filter 'label=com.docker.compose.project=example.invalid' --filter 'label=com.docker.compose.service=chatgpt_bot')\"
+      test -z \"\$(docker ps -aq --filter 'label=com.docker.compose.project=example.invalid' --filter 'label=com.docker.compose.service=subscription_bot')\"
+      test -z \"\$(docker ps -aq --filter 'label=com.docker.compose.project=example.invalid' --filter 'label=com.docker.compose.service=subscription_tunnel')\"
       if [[ '${require_route_absent}' == '1' ]]; then
         tailscale serve status --json | '${TAILSCALE_ROUTE_REMOTE_TOOL}' absent '${ARBUZAS_JELLYFIN_TAILSCALE_HTTPS_PORT}' '${ARBUZAS_JELLYFIN_TAILSCALE_HOSTNAME}' 'http://127.0.0.1:${ARBUZAS_JELLYFIN_HOST_PORT}' -
       fi
@@ -3746,7 +3716,7 @@ copy_fast_release_overlay_to_remote() {
       sudo -n find '${remote_tmp_dir}/workloads/subscription-bot' -depth -delete
     fi
     sudo -n rm -f \
-      '${remote_tmp_dir}/infra/arbuzas/docker/images/subscription-bot.Dockerfile' \
+      '${remote_tmp_dir}/infra/example.invalid/docker/images/subscription-bot.Dockerfile' \
       '${remote_tmp_dir}/docs/runbooks/MODULE_SUBSCRIPTION_BOT.md' \
       '${remote_tmp_dir}/generated/cloudflared/subscription-bot.yml'
     # The seed directories are newly created; files may be retained hard links.
@@ -3757,7 +3727,7 @@ copy_fast_release_overlay_to_remote() {
     [[ -f '${remote_tmp_dir}/release.env' ]] || { echo 'incomplete fast overlay: missing release.env' >&2; exit 1; }
     sudo -n chown \"\$(id -u):\$(id -g)\" '${remote_tmp_dir}/release.env'
     sudo -n chmod 0600 '${remote_tmp_dir}/release.env'
-    [[ -f '${remote_tmp_dir}/infra/arbuzas/docker/compose.yml' ]] || { echo 'incomplete fast overlay: missing compose.yml' >&2; exit 1; }
+    [[ -f '${remote_tmp_dir}/infra/example.invalid/docker/compose.yml' ]] || { echo 'incomplete fast overlay: missing compose.yml' >&2; exit 1; }
     for required_root in workloads/shared-go workloads/shared-rust workloads/train-bot workloads/satiksme-bot workloads/ticket-remote; do
       [[ -d '${remote_tmp_dir}/'\"\${required_root}\" ]] || {
         echo \"incomplete fast overlay: missing \${required_root}\" >&2
@@ -3806,7 +3776,7 @@ if [[ -f "$backup_root/timer-stopped" ]]; then
 certificate_changed=0
 systemctl stop arbuzas-meshcentral-cert-renew.timer || return 1
 if [[ -f "$backup_root/ready" ]]; then
-  for path in /usr/local/libexec/arbuzas-meshcentral-renew-cert /etc/systemd/system/arbuzas-meshcentral-cert-renew.service /etc/systemd/system/arbuzas-meshcentral-cert-renew.timer /etc/arbuzas/secrets/meshcentral/webserver-cert-public.crt /etc/arbuzas/secrets/meshcentral/webserver-cert-private.key; do
+  for path in /usr/local/libexec/arbuzas-meshcentral-renew-cert /etc/systemd/system/arbuzas-meshcentral-cert-renew.service /etc/systemd/system/arbuzas-meshcentral-cert-renew.timer /etc/example.invalid/secrets/meshcentral/webserver-cert-public.crt /etc/example.invalid/secrets/meshcentral/webserver-cert-private.key; do
     name=${path##*/}
     [[ ! -L "$path" && ( ! -e "$path" || -f "$path" ) ]] || return 1
     if [[ -f "$backup_root/$name" && ! -L "$backup_root/$name" ]]; then
@@ -3833,7 +3803,7 @@ case $(cat "$backup_root/timer-enabled") in
 esac
 if [[ $(cat "$backup_root/timer-active") == active ]]; then systemctl start arbuzas-meshcentral-cert-renew.timer || return 1; fi
 if (( certificate_changed == 1 )); then
-  compose=(docker compose -p arbuzas --env-file /etc/arbuzas/current/release.env -f /etc/arbuzas/current/infra/arbuzas/docker/compose.yml)
+  compose=(docker compose -p example.invalid --env-file /etc/example.invalid/current/release.env -f /etc/example.invalid/current/infra/example.invalid/docker/compose.yml)
   if "${compose[@]}" config --services 2>/dev/null | grep -Fx meshcentral >/dev/null; then "${compose[@]}" restart meshcentral || return 1; fi
 fi
 fi
@@ -3858,7 +3828,7 @@ timer_active=$(cat "$backup_root/timer-active")
 touch "$backup_root/timer-stopped"
 systemctl stop arbuzas-meshcentral-cert-renew.timer
 if systemctl is-active --quiet arbuzas-meshcentral-cert-renew.service; then echo 'MeshCentral certificate renewal is already running' >&2; exit 1; fi
-for path in /usr/local/libexec/arbuzas-meshcentral-renew-cert /etc/systemd/system/arbuzas-meshcentral-cert-renew.service /etc/systemd/system/arbuzas-meshcentral-cert-renew.timer /etc/arbuzas/secrets/meshcentral/webserver-cert-public.crt /etc/arbuzas/secrets/meshcentral/webserver-cert-private.key; do
+for path in /usr/local/libexec/arbuzas-meshcentral-renew-cert /etc/systemd/system/arbuzas-meshcentral-cert-renew.service /etc/systemd/system/arbuzas-meshcentral-cert-renew.timer /etc/example.invalid/secrets/meshcentral/webserver-cert-public.crt /etc/example.invalid/secrets/meshcentral/webserver-cert-private.key; do
   [[ ! -L "$path" && ( ! -e "$path" || -f "$path" ) ]] || { echo "unsafe MeshCentral runtime path: $path" >&2; exit 1; }
   if [[ -f "$path" ]]; then cp --preserve=all -- "$path" "$backup_root/${path##*/}"; else touch "$backup_root/${path##*/}.absent"; fi
 done
@@ -3891,7 +3861,7 @@ source="$stage_root/native/arbuzas-meshcentral-renew-cert"
 [[ -f "$source" && ! -L "$source" && -x "$source" ]] || { echo 'missing staged native MeshCentral certificate runtime' >&2; exit 1; }
 "$source" --help >/dev/null
 for unit in arbuzas-meshcentral-cert-renew.service arbuzas-meshcentral-cert-renew.timer; do
-  [[ -f "$release_root/infra/arbuzas/meshcentral/$unit" && ! -L "$release_root/infra/arbuzas/meshcentral/$unit" ]] || exit 1
+  [[ -f "$release_root/infra/example.invalid/meshcentral/$unit" && ! -L "$release_root/infra/example.invalid/meshcentral/$unit" ]] || exit 1
 done
 REMOTE_MESH_PREFLIGHT
 )"
@@ -3919,7 +3889,7 @@ mv -fT -- "$next" /usr/local/libexec/arbuzas-meshcentral-renew-cert
 next=''
 for unit in arbuzas-meshcentral-cert-renew.service arbuzas-meshcentral-cert-renew.timer; do
   next=$(mktemp "/etc/systemd/system/.${unit}.XXXXXX")
-  install -o root -g root -m 0644 "$release_root/infra/arbuzas/meshcentral/$unit" "$next"
+  install -o root -g root -m 0644 "$release_root/infra/example.invalid/meshcentral/$unit" "$next"
   mv -fT -- "$next" "/etc/systemd/system/$unit"
   next=''
 done
@@ -3948,17 +3918,17 @@ render_remote_cloudflared_configs() {
     '${CLOUDFLARED_REMOTE_CONFIG_TOOL}' --help >/dev/null
     sudo -n mkdir -p '${remote_release_dir}/generated/cloudflared'
     sudo -n '${CLOUDFLARED_REMOTE_CONFIG_TOOL}' \
-      --credentials-file '/etc/arbuzas/cloudflared/train-bot.json' \
+      --credentials-file '/etc/example.invalid/cloudflared/train-bot.json' \
       --hostname '${ARBUZAS_TRAIN_BOT_HOSTNAME}' \
       --upstream 'http://train_bot:${ARBUZAS_TRAIN_BOT_PORT}' \
       --out '${remote_release_dir}/generated/cloudflared/train-bot.yml'
     sudo -n '${CLOUDFLARED_REMOTE_CONFIG_TOOL}' \
-      --credentials-file '/etc/arbuzas/cloudflared/satiksme-bot.json' \
+      --credentials-file '/etc/example.invalid/cloudflared/satiksme-bot.json' \
       --hostname '${ARBUZAS_SATIKSME_BOT_HOSTNAME}' \
       --upstream 'http://satiksme_bot:${ARBUZAS_SATIKSME_BOT_PORT}' \
       --out '${remote_release_dir}/generated/cloudflared/satiksme-bot.yml'
     sudo -n '${CLOUDFLARED_REMOTE_CONFIG_TOOL}' \
-      --credentials-file '/etc/arbuzas/cloudflared/ticket-remote.json' \
+      --credentials-file '/etc/example.invalid/cloudflared/ticket-remote.json' \
       --hostname '${ARBUZAS_TICKET_REMOTE_HOSTNAME}' \
       --upstream 'http://ticket_remote:${ARBUZAS_TICKET_REMOTE_PORT}' \
       --out '${remote_release_dir}/generated/cloudflared/ticket-remote.yml'
@@ -3992,13 +3962,13 @@ prepare_remote_release_image_aliases() {
   remote_shell "
     cd '${remote_release_dir}'
     for service_image in \
-      train_bot=arbuzas/train-bot \
-      satiksme_bot=arbuzas/satiksme-bot \
-      ticket_phone_bridge=arbuzas/ticket-phone-bridge \
-      ticket_remote_spacetime_sidecar=arbuzas/ticket-remote-spacetime-sidecar \
-      ticket_remote=arbuzas/ticket-remote \
-      qbittorrent=arbuzas/qbittorrent \
-      qbittorrent_housekeeper=arbuzas/qbittorrent-housekeeper; do
+      train_bot=example.invalid/train-bot \
+      satiksme_bot=example.invalid/satiksme-bot \
+      ticket_phone_bridge=example.invalid/ticket-phone-bridge \
+      ticket_remote_spacetime_sidecar=example.invalid/ticket-remote-spacetime-sidecar \
+      ticket_remote=example.invalid/ticket-remote \
+      qbittorrent=example.invalid/qbittorrent \
+      qbittorrent_housekeeper=example.invalid/qbittorrent-housekeeper; do
       service_name=\${service_image%%=*}
       image_repository=\${service_image#*=}
       case ' ${non_tunnel_service_args} ' in
@@ -4007,7 +3977,7 @@ prepare_remote_release_image_aliases() {
       new_image=\"\${image_repository}:${ARBUZAS_RELEASE_ID}\"
       docker image inspect \"\${new_image}\" >/dev/null 2>&1 && continue
       container_id=\$(docker ps -aq \
-        --filter 'label=com.docker.compose.project=arbuzas' \
+        --filter 'label=com.docker.compose.project=example.invalid' \
         --filter \"label=com.docker.compose.service=\${service_name}\" \
         | head -n 1)
       [[ -n \"\${container_id}\" ]] || continue
@@ -4042,7 +4012,7 @@ prepare_remote_release_rollback() {
     umask 077
     printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail'
     declare -p ARBUZAS_HOST ARBUZAS_USER ARBUZAS_SSH_PORT ARBUZAS_SSH_KNOWN_HOSTS_FILE ROOT_FALLBACK_IMAGE
-    declare -f remote_target run_ssh remote_root_shell
+    declare -f remote_target run_ssh remote_root_dispatch remote_root_shell
     printf '%s\n' 'remote_root_shell "$(cat)"'
   ) > "${DEPLOY_ROLLBACK_DIR}/transport.sh"
   trap 'deployment_timing_on_exit "$?"' EXIT
@@ -4067,15 +4037,15 @@ validate_and_prepare_remote_release_compose() {
 
   remote_root_shell "
     cd '${remote_release_dir}'
-    compose_args=(docker compose --project-name arbuzas --env-file '${remote_release_dir}/release.env' -f '${remote_release_dir}/infra/arbuzas/docker/compose.yml')
+    compose_args=(docker compose --project-name example.invalid --env-file '${remote_release_dir}/release.env' -f '${remote_release_dir}/infra/example.invalid/docker/compose.yml')
     \"\${compose_args[@]}\" config >/dev/null
     # The preview is excluded from unscoped builds; keep its running image
     # addressable from the next release for later app-only config changes.
-    if [[ '${VALIDATE_TUVUMA}' != '1' ]] && ! docker image inspect 'arbuzas/tuvuma:${ARBUZAS_RELEASE_ID}' >/dev/null 2>&1; then
-      tuvuma_container=\$(docker ps -q --filter 'label=com.docker.compose.project=arbuzas' --filter 'label=com.docker.compose.service=tuvuma' | head -n 1)
+    if [[ '${VALIDATE_TUVUMA}' != '1' ]] && ! docker image inspect 'example.invalid/tuvuma:${ARBUZAS_RELEASE_ID}' >/dev/null 2>&1; then
+      tuvuma_container=\$(docker ps -q --filter 'label=com.docker.compose.project=example.invalid' --filter 'label=com.docker.compose.service=tuvuma' | head -n 1)
       if [[ -n \"\${tuvuma_container}\" ]]; then
         tuvuma_image=\$(docker inspect --format '{{.Image}}' \"\${tuvuma_container}\")
-        docker image tag \"\${tuvuma_image}\" 'arbuzas/tuvuma:${ARBUZAS_RELEASE_ID}'
+        docker image tag \"\${tuvuma_image}\" 'example.invalid/tuvuma:${ARBUZAS_RELEASE_ID}'
       fi
     fi
     if [[ -n '${pull_service_args}' ]]; then
@@ -4100,9 +4070,9 @@ build_remote_release_images() {
 
   remote_root_shell "
     cd '${remote_release_dir}'
-    docker compose --project-name arbuzas \
+    docker compose --project-name example.invalid \
       --env-file '${remote_release_dir}/release.env' \
-      -f '${remote_release_dir}/infra/arbuzas/docker/compose.yml' \
+      -f '${remote_release_dir}/infra/example.invalid/docker/compose.yml' \
       build${build_service_args}
   "
 }
@@ -4129,17 +4099,17 @@ activate_remote_release_services() {
       sudo -n ln -sfn '${remote_release_dir}' '${REMOTE_CURRENT_LINK}'
       cd '${REMOTE_CURRENT_LINK}'
       if [[ -n '${non_tunnel_service_args}' ]]; then
-        docker compose --project-name arbuzas --env-file '${REMOTE_CURRENT_LINK}/release.env' -f '${REMOTE_CURRENT_LINK}/infra/arbuzas/docker/compose.yml' up -d --pull never --force-recreate --no-deps${non_tunnel_service_args}
+        docker compose --project-name example.invalid --env-file '${REMOTE_CURRENT_LINK}/release.env' -f '${REMOTE_CURRENT_LINK}/infra/example.invalid/docker/compose.yml' up -d --pull never --force-recreate --no-deps${non_tunnel_service_args}
       fi
       if [[ -n '${tunnel_service_args}' ]]; then
-        docker compose --project-name arbuzas --env-file '${REMOTE_CURRENT_LINK}/release.env' -f '${REMOTE_CURRENT_LINK}/infra/arbuzas/docker/compose.yml' up -d --pull never --force-recreate --no-deps${tunnel_service_args}
+        docker compose --project-name example.invalid --env-file '${REMOTE_CURRENT_LINK}/release.env' -f '${REMOTE_CURRENT_LINK}/infra/example.invalid/docker/compose.yml' up -d --pull never --force-recreate --no-deps${tunnel_service_args}
       fi
-      if [[ '${retire_ticket_hdr}' == '1' ]] && ! docker compose --project-name arbuzas --env-file '${REMOTE_CURRENT_LINK}/release.env' -f '${REMOTE_CURRENT_LINK}/infra/arbuzas/docker/compose.yml' config --services | grep -Fxq ticket_hdr_transformer; then
+      if [[ '${retire_ticket_hdr}' == '1' ]] && ! docker compose --project-name example.invalid --env-file '${REMOTE_CURRENT_LINK}/release.env' -f '${REMOTE_CURRENT_LINK}/infra/example.invalid/docker/compose.yml' config --services | grep -Fxq ticket_hdr_transformer; then
         docker ps -aq \
-          --filter 'label=com.docker.compose.project=arbuzas' \
+          --filter 'label=com.docker.compose.project=example.invalid' \
           --filter 'label=com.docker.compose.service=ticket_hdr_transformer' | xargs -r docker rm -f
         if docker network inspect arbuzas_ticket_hdr >/dev/null 2>&1; then
-          docker network ls -q --filter 'name=^arbuzas_ticket_hdr$' --filter 'label=com.docker.compose.project=arbuzas' --filter 'label=com.docker.compose.network=ticket_hdr' | grep -q . || { echo 'refusing to remove unexpected Ticket HDR network' >&2; exit 1; }
+          docker network ls -q --filter 'name=^arbuzas_ticket_hdr$' --filter 'label=com.docker.compose.project=example.invalid' --filter 'label=com.docker.compose.network=ticket_hdr' | grep -q . || { echo 'refusing to remove unexpected Ticket HDR network' >&2; exit 1; }
           docker network inspect --format '{{len .Containers}}' arbuzas_ticket_hdr | grep -Fxq 0 || { echo 'refusing to remove active Ticket HDR network' >&2; exit 1; }
           docker network rm arbuzas_ticket_hdr >/dev/null
         fi
@@ -4151,12 +4121,12 @@ activate_remote_release_services() {
   remote_root_shell "
     sudo -n ln -sfn '${remote_release_dir}' '${REMOTE_CURRENT_LINK}'
     cd '${REMOTE_CURRENT_LINK}'
-    docker compose --project-name arbuzas --env-file '${REMOTE_CURRENT_LINK}/release.env' -f '${REMOTE_CURRENT_LINK}/infra/arbuzas/docker/compose.yml' up -d --pull never --force-recreate --remove-orphans${all_service_args}
+    docker compose --project-name example.invalid --env-file '${REMOTE_CURRENT_LINK}/release.env' -f '${REMOTE_CURRENT_LINK}/infra/example.invalid/docker/compose.yml' up -d --pull never --force-recreate --remove-orphans${all_service_args}
     if [[ -n '${tunnel_service_args}' ]]; then
-      docker compose --project-name arbuzas --env-file '${REMOTE_CURRENT_LINK}/release.env' -f '${REMOTE_CURRENT_LINK}/infra/arbuzas/docker/compose.yml' up -d --pull never --force-recreate --no-deps${tunnel_service_args}
+      docker compose --project-name example.invalid --env-file '${REMOTE_CURRENT_LINK}/release.env' -f '${REMOTE_CURRENT_LINK}/infra/example.invalid/docker/compose.yml' up -d --pull never --force-recreate --no-deps${tunnel_service_args}
     fi
-    if ! docker compose --project-name arbuzas --env-file '${REMOTE_CURRENT_LINK}/release.env' -f '${REMOTE_CURRENT_LINK}/infra/arbuzas/docker/compose.yml' config --services | grep -Fxq ticket_hdr_transformer && docker network inspect arbuzas_ticket_hdr >/dev/null 2>&1; then
-      docker network ls -q --filter 'name=^arbuzas_ticket_hdr$' --filter 'label=com.docker.compose.project=arbuzas' --filter 'label=com.docker.compose.network=ticket_hdr' | grep -q . || { echo 'refusing to remove unexpected Ticket HDR network' >&2; exit 1; }
+    if ! docker compose --project-name example.invalid --env-file '${REMOTE_CURRENT_LINK}/release.env' -f '${REMOTE_CURRENT_LINK}/infra/example.invalid/docker/compose.yml' config --services | grep -Fxq ticket_hdr_transformer && docker network inspect arbuzas_ticket_hdr >/dev/null 2>&1; then
+      docker network ls -q --filter 'name=^arbuzas_ticket_hdr$' --filter 'label=com.docker.compose.project=example.invalid' --filter 'label=com.docker.compose.network=ticket_hdr' | grep -q . || { echo 'refusing to remove unexpected Ticket HDR network' >&2; exit 1; }
       docker network inspect --format '{{len .Containers}}' arbuzas_ticket_hdr | grep -Fxq 0 || { echo 'refusing to remove active Ticket HDR network' >&2; exit 1; }
       docker network rm arbuzas_ticket_hdr >/dev/null
     fi
@@ -4167,10 +4137,10 @@ cleanup_remote_public_bundle_versions() {
   local bundle_targets=""
 
   if targeted_service_selected train_bot; then
-    bundle_targets+=" train '/srv/arbuzas/train-bot/data/public-bundles'"
+    bundle_targets+=" train '/srv/example.invalid/train-bot/data/public-bundles'"
   fi
   if targeted_service_selected satiksme_bot; then
-    bundle_targets+=" satiksme '/srv/arbuzas/satiksme-bot/data/public-bundles'"
+    bundle_targets+=" satiksme '/srv/example.invalid/satiksme-bot/data/public-bundles'"
   fi
   [[ -n "${bundle_targets}" ]] || return 0
 
@@ -4560,7 +4530,7 @@ validate_remote_qbittorrent_workload_health() {
       set +a
       test \"\${ARBUZAS_QBITTORRENT_PUID}\" = \"\$(id -u)\"
       test \"\${ARBUZAS_QBITTORRENT_PGID}\" = \"\$(id -g)\"
-      sudo -n bash '${remote_release_dir}/infra/arbuzas/qbittorrent/install-storage.sh' check
+      sudo -n bash '${remote_release_dir}/infra/example.invalid/qbittorrent/install-storage.sh' check
       sudo -n '${QBITTORRENT_REMOTE_CONFIG_TOOL}' \
         --path '${QBITTORRENT_REMOTE_CONFIG_FILE}' \
         --uid \"\${ARBUZAS_QBITTORRENT_PUID}\" \
@@ -4637,7 +4607,7 @@ validate_remote_jellyfin_workload_health() {
       set +a
       test \"\${ARBUZAS_JELLYFIN_PUID}\" = \"\$(id -u)\"
       test \"\${ARBUZAS_JELLYFIN_PGID}\" = \"\$(id -g)\"
-      sudo -n bash '${remote_release_dir}/infra/arbuzas/qbittorrent/install-storage.sh' check
+      sudo -n bash '${remote_release_dir}/infra/example.invalid/qbittorrent/install-storage.sh' check
       for path in \
         '${JELLYFIN_REMOTE_ROOT}' \
         '${JELLYFIN_REMOTE_ROOT}/config' \
@@ -4765,9 +4735,9 @@ validate_remote_ticket_remote_workload_health() {
   local ticket_required_services=(ticket_phone_bridge ticket_remote_spacetime_sidecar ticket_remote ticket_remote_tunnel)
 
   if ! ticket_declared_services="$(remote_root_shell "
-    docker compose --project-name arbuzas \
+    docker compose --project-name example.invalid \
       --env-file '${remote_release_dir}/release.env' \
-      -f '${remote_release_dir}/infra/arbuzas/docker/compose.yml' \
+      -f '${remote_release_dir}/infra/example.invalid/docker/compose.yml' \
       config --services
   ")"; then
     log "Validation failed: Ticket Compose service discovery"
@@ -4796,7 +4766,7 @@ validate_remote_ticket_remote_workload_health() {
       ticket_hdr_transformer ticket_remote
   else
     validate_remote_host_probe "${remote_release_dir}" "retired Ticket HDR transformer is absent" \
-      "test -z \"\$(docker ps -aq --filter 'label=com.docker.compose.project=arbuzas' --filter 'label=com.docker.compose.service=ticket_hdr_transformer')\"" \
+      "test -z \"\$(docker ps -aq --filter 'label=com.docker.compose.project=example.invalid' --filter 'label=com.docker.compose.service=ticket_hdr_transformer')\"" \
       ticket_remote
   fi
   validate_remote_probe "${remote_release_dir}" "ticket-remote local health" \
@@ -4804,17 +4774,17 @@ validate_remote_ticket_remote_workload_health() {
     "${ticket_required_services[@]}"
   validate_remote_probe "${remote_release_dir}" "ticket-remote production state backend" \
     "ticket_state_backend_ok() {
-      file_backend=\$(sed -n 's/^TICKET_REMOTE_STATE_BACKEND=//p' /etc/arbuzas/env/ticket-remote.env | tail -1)
+      file_backend=\$(sed -n 's/^TICKET_REMOTE_STATE_BACKEND=//p' /etc/example.invalid/env/ticket-remote.env | tail -1)
       case \"\${file_backend}\" in ''|spacetime|spacetimedb) ;; *) return 1 ;; esac
       compose exec -T ticket_remote sh -lc 'test \"\${TICKET_REMOTE_PRODUCTION}\" = true && case \"\${TICKET_REMOTE_STATE_BACKEND}\" in spacetime|spacetimedb) exit 0 ;; *) exit 1 ;; esac'
     }; wait_until_ok ticket_state_backend_ok" \
     ticket_remote
   validate_remote_probe "${remote_release_dir}" "ticket-remote public container secrets scoped" \
-    "wait_until_ok compose exec -T ticket_remote sh -lc 'test ! -e /root/.android/adbkey && test ! -e /root/.android/adbkey.pub && test ! -e /root/.android/adb_known_hosts.pb && test ! -d /etc/arbuzas/secrets && test -d /run/secrets/ticket-remote'" \
+    "wait_until_ok compose exec -T ticket_remote sh -lc 'test ! -e /root/.android/adbkey && test ! -e /root/.android/adbkey.pub && test ! -e /root/.android/adb_known_hosts.pb && test ! -d /etc/example.invalid/secrets && test -d /run/secrets/ticket-remote'" \
     ticket_remote
   validate_remote_probe "${remote_release_dir}" "ticket-remote active configured backend" \
     "active_configured_backend_ok() {
-      active=\$(sed -n 's/.*\"backendId\"[[:space:]]*:[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p' /srv/arbuzas/ticket-remote/state/active-phone-backend.json 2>/dev/null | head -1)
+      active=\$(sed -n 's/.*\"backendId\"[[:space:]]*:[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p' /srv/example.invalid/ticket-remote/state/active-phone-backend.json 2>/dev/null | head -1)
       if [[ -z \"\${active}\" ]]; then
         active=pixel
       fi
@@ -4833,17 +4803,17 @@ validate_remote_ticket_remote_workload_health() {
     "wait_until_ok sh -lc 'headers=\$(curl -fsSI https://${ARBUZAS_TICKET_REMOTE_HOSTNAME}/ 2>/dev/null | tr -d \"\\r\"); printf \"%s\\n\" \"\${headers}\" | grep -Fi \"strict-transport-security:\" >/dev/null && printf \"%s\\n\" \"\${headers}\" | grep -Fi \"content-security-policy:\" >/dev/null && printf \"%s\\n\" \"\${headers}\" | grep -Fi \"x-frame-options:\" >/dev/null && printf \"%s\\n\" \"\${headers}\" | grep -Fi \"x-content-type-options:\" >/dev/null'" \
     ticket_remote ticket_remote_tunnel
   validate_remote_probe "${remote_release_dir}" "ticket-remote auth configured" \
-    "auth_configured_ok() { mode=\$(sed -n 's/^TICKET_REMOTE_AUTH_MODE=//p' /etc/arbuzas/env/ticket-remote.env | tail -1); case \"\${mode}\" in ''|spacetime|spacetimeauth|oidc) grep -Eq '^TICKET_REMOTE_SPACETIME_AUTH_CLIENT_ID=.+' /etc/arbuzas/env/ticket-remote.env && grep -Eq '^TICKET_REMOTE_SESSION_SIGNING_KEY=.+' /etc/arbuzas/env/ticket-remote.env ;; cloudflare|cloudflare-access|cf-access) grep -Eq '^TICKET_REMOTE_CF_ACCESS_TEAM_DOMAIN=.+' /etc/arbuzas/env/ticket-remote.env && grep -Eq '^TICKET_REMOTE_CF_ACCESS_AUDIENCE=.+' /etc/arbuzas/env/ticket-remote.env ;; dev|development|none) return 1 ;; *) return 1 ;; esac; }; wait_until_ok auth_configured_ok" \
+    "auth_configured_ok() { mode=\$(sed -n 's/^TICKET_REMOTE_AUTH_MODE=//p' /etc/example.invalid/env/ticket-remote.env | tail -1); case \"\${mode}\" in ''|spacetime|spacetimeauth|oidc) grep -Eq '^TICKET_REMOTE_SPACETIME_AUTH_CLIENT_ID=.+' /etc/example.invalid/env/ticket-remote.env && grep -Eq '^TICKET_REMOTE_SESSION_SIGNING_KEY=.+' /etc/example.invalid/env/ticket-remote.env ;; cloudflare|cloudflare-access|cf-access) grep -Eq '^TICKET_REMOTE_CF_ACCESS_TEAM_DOMAIN=.+' /etc/example.invalid/env/ticket-remote.env && grep -Eq '^TICKET_REMOTE_CF_ACCESS_AUDIENCE=.+' /etc/example.invalid/env/ticket-remote.env ;; dev|development|none) return 1 ;; *) return 1 ;; esac; }; wait_until_ok auth_configured_ok" \
     ticket_remote
   validate_remote_probe "${remote_release_dir}" "ticket-remote runtime OIDC issuer" \
     "runtime_oidc_ok() {
-      backend=\$(sed -n 's/^TICKET_REMOTE_STATE_BACKEND=//p' /etc/arbuzas/env/ticket-remote.env | tail -1)
+      backend=\$(sed -n 's/^TICKET_REMOTE_STATE_BACKEND=//p' /etc/example.invalid/env/ticket-remote.env | tail -1)
       case \"\${backend}\" in
         ''|spacetime) ;;
         *) return 0 ;;
       esac
       expected='https://${ARBUZAS_TRAIN_BOT_HOSTNAME}/oidc'
-      issuer=\$(sed -n 's/^TICKET_REMOTE_SPACETIME_OIDC_ISSUER=//p' /etc/arbuzas/env/ticket-remote.env | tail -1)
+      issuer=\$(sed -n 's/^TICKET_REMOTE_SPACETIME_OIDC_ISSUER=//p' /etc/example.invalid/env/ticket-remote.env | tail -1)
       [[ \"\${issuer}\" = \"\${expected}\" ]] || return 1
       body=\$(curl -fsS \"\${issuer}/.well-known/openid-configuration\") || return 1
       printf %s \"\${body}\" | grep -F \"\\\"issuer\\\":\\\"\${expected}\\\"\" >/dev/null || return 1
@@ -4987,7 +4957,7 @@ validate_remote_selected_smoke_health() {
       local service_name=''
 
       [[ -f '${remote_release_dir}/release.env' ]] || return 1
-      [[ -f '${remote_release_dir}/infra/arbuzas/docker/compose.yml' ]] || return 1
+      [[ -f '${remote_release_dir}/infra/example.invalid/docker/compose.yml' ]] || return 1
       if [[ '${require_current_link}' == '1' ]]; then
         [[ \"\$(readlink -f '${REMOTE_CURRENT_LINK}')\" == \"\$(readlink -f '${remote_release_dir}')\" ]] || return 1
       fi
@@ -4997,7 +4967,7 @@ validate_remote_selected_smoke_health() {
       for service_name in${selected_service_args}; do
         if ! printf '%s\\n' \"\${declared_services}\" | grep -Fxq \"\${service_name}\"; then
           if [[ \"\${service_name}\" == ticket_hdr_transformer || \"\${service_name}\" == satiksme_analyzer ]]; then
-            test -z \"\$(docker ps -aq --filter 'label=com.docker.compose.project=arbuzas' --filter \"label=com.docker.compose.service=\${service_name}\")\" || return 1
+            test -z \"\$(docker ps -aq --filter 'label=com.docker.compose.project=example.invalid' --filter \"label=com.docker.compose.service=\${service_name}\")\" || return 1
             continue
           fi
           return 1
@@ -5054,7 +5024,7 @@ validate_remote_selected_smoke_health() {
         if printf '%s\\n' \"\${declared_services}\" | grep -Fxq ticket_hdr_transformer; then
           case \" \${running} \" in *' ticket_hdr_transformer '*) ;; *) return 1 ;; esac
         else
-          test -z \"\$(docker ps -aq --filter 'label=com.docker.compose.project=arbuzas' --filter 'label=com.docker.compose.service=ticket_hdr_transformer')\" || return 1
+          test -z \"\$(docker ps -aq --filter 'label=com.docker.compose.project=example.invalid' --filter 'label=com.docker.compose.service=ticket_hdr_transformer')\" || return 1
         fi
         start_ticket_smoke_probe 'ticket phone bridge local health' \"compose exec -T ticket_phone_bridge sh -lc '/usr/local/bin/ticket-phone-bridge-health >/dev/null'\" || return 1
         start_ticket_smoke_probe 'Ticket Remote direct bridge health' \"compose exec -T ticket_remote sh -lc 'curl -fsS http://ticket_phone_bridge:9388/api/v1/health >/dev/null'\" || return 1
@@ -5219,49 +5189,49 @@ validate_remote_private_configuration_permissions() {
         }
       }
 
-      assert_private_file '/etc/arbuzas/env/satiksme-bot.env' '1001:1001:600'
-      assert_private_file '/etc/arbuzas/secrets/satiksme-bot-spacetime.key' '1001:1001:600'
-      assert_private_file '/etc/arbuzas/secrets/satiksme-bot-web-session-secret' '1001:1001:600'
-      assert_private_file '/etc/arbuzas/secrets/satiksme-telegram-client.secret' '1001:1001:600'
-      assert_private_file '/etc/arbuzas/cloudflared/satiksme-bot.json' '501:50:600'
+      assert_private_file '/etc/example.invalid/env/satiksme-bot.env' '1001:1001:600'
+      assert_private_file '/etc/example.invalid/secrets/satiksme-bot-spacetime.key' '1001:1001:600'
+      assert_private_file '/etc/example.invalid/secrets/satiksme-bot-web-session-secret' '1001:1001:600'
+      assert_private_file '/etc/example.invalid/secrets/satiksme-telegram-client.secret' '1001:1001:600'
+      assert_private_file '/etc/example.invalid/cloudflared/satiksme-bot.json' '501:50:600'
       if [[ '${scope}' == 'all' ]]; then
-        assert_private_file '/etc/arbuzas/env/train-bot.env' '1001:1001:600'
-        assert_private_file '/etc/arbuzas/secrets/train-bot-spacetime.key' '1001:1001:600'
-        assert_private_file '/etc/arbuzas/secrets/train-bot-web-session-secret' '1001:1001:600'
-        assert_private_file '/etc/arbuzas/cloudflared/train-bot.json' '501:50:600'
-        assert_private_file '/etc/arbuzas/env/ticket-remote.env' '1001:1001:600'
-        assert_private_file '/etc/arbuzas/env/meshcentral.env' '0:0:600'
-        assert_private_file '/etc/arbuzas/env/meshcentral-config.json' '0:0:600'
+        assert_private_file '/etc/example.invalid/env/train-bot.env' '1001:1001:600'
+        assert_private_file '/etc/example.invalid/secrets/train-bot-spacetime.key' '1001:1001:600'
+        assert_private_file '/etc/example.invalid/secrets/train-bot-web-session-secret' '1001:1001:600'
+        assert_private_file '/etc/example.invalid/cloudflared/train-bot.json' '501:50:600'
+        assert_private_file '/etc/example.invalid/env/ticket-remote.env' '1001:1001:600'
+        assert_private_file '/etc/example.invalid/env/meshcentral.env' '0:0:600'
+        assert_private_file '/etc/example.invalid/env/meshcentral-config.json' '0:0:600'
       fi
 
       if grep -Eq '^SATIKSME_CHAT_ANALYZER_(PHONE|PASSWORD|API_ID|API_HASH|GOOGLE_API_KEY|MODEL_API_KEY)=.+' \
-          '/etc/arbuzas/env/satiksme-bot.env'; then
+          '/etc/example.invalid/env/satiksme-bot.env'; then
         echo 'Satiksme analyzer credentials remain inline in the host env' >&2
         exit 1
       fi
       if grep -Eq '^SATIKSME_CHAT_ANALYZER_MODEL_API_KEY(_FILE)?=' \
-          '/etc/arbuzas/env/satiksme-bot.env'; then
+          '/etc/example.invalid/env/satiksme-bot.env'; then
         echo 'retired Satiksme analyzer model-key setting remains in the host env' >&2
         exit 1
       fi
 
       if ! grep -Eq '^SATIKSME_CHAT_ANALYZER_ENABLED=false$' \
-          '/etc/arbuzas/env/satiksme-bot.env'; then
+          '/etc/example.invalid/env/satiksme-bot.env'; then
         echo 'SATIKSME_CHAT_ANALYZER_ENABLED must remain false in the public container' >&2
         exit 1
       fi
 
-      if grep -Eq '^  satiksme_analyzer:' '${remote_release_dir}/infra/arbuzas/docker/compose.yml'; then
-        assert_private_file '/etc/arbuzas/env/satiksme-chat-analyzer.env' '0:0:600'
-        grep -Eq '^SATIKSME_CHAT_ANALYZER_ENABLED=true$' '/etc/arbuzas/env/satiksme-chat-analyzer.env'
-        if grep -Eq '^(BOT_TOKEN|SATIKSME_CHAT_ANALYZER_(PHONE|PASSWORD|API_ID|API_HASH|GOOGLE_API_KEY|MODEL_API_KEY))=.+' '/etc/arbuzas/env/satiksme-chat-analyzer.env'; then
+      if grep -Eq '^  satiksme_analyzer:' '${remote_release_dir}/infra/example.invalid/docker/compose.yml'; then
+        assert_private_file '/etc/example.invalid/env/satiksme-chat-analyzer.env' '0:0:600'
+        grep -Eq '^SATIKSME_CHAT_ANALYZER_ENABLED=true$' '/etc/example.invalid/env/satiksme-chat-analyzer.env'
+        if grep -Eq '^(BOT_TOKEN|SATIKSME_CHAT_ANALYZER_(PHONE|PASSWORD|API_ID|API_HASH|GOOGLE_API_KEY|MODEL_API_KEY))=.+' '/etc/example.invalid/env/satiksme-chat-analyzer.env'; then
           echo 'private analyzer env contains inline credentials or a bot delivery credential' >&2
           exit 1
         fi
       fi
 
-      old_analyzer_session='/srv/arbuzas/satiksme-bot/state/chat-analyzer.session'
-      analyzer_session='/srv/arbuzas/satiksme-chat-analyzer/state/chat-analyzer.session'
+      old_analyzer_session='/srv/example.invalid/satiksme-bot/state/chat-analyzer.session'
+      analyzer_session='/srv/example.invalid/satiksme-chat-analyzer/state/chat-analyzer.session'
       if [[ -e \"\${old_analyzer_session}\" || -L \"\${old_analyzer_session}\" ]]; then
         echo 'Satiksme analyzer session remains exposed inside public application state' >&2
         exit 1
@@ -5271,18 +5241,18 @@ validate_remote_private_configuration_permissions() {
         echo 'restricted Satiksme analyzer session is empty' >&2
         exit 1
       }
-      [[ \"\$(stat -c '%u:%g:%a' '/srv/arbuzas/satiksme-chat-analyzer')\" == '0:0:700' ]] || {
+      [[ \"\$(stat -c '%u:%g:%a' '/srv/example.invalid/satiksme-chat-analyzer')\" == '0:0:700' ]] || {
         echo 'Satiksme analyzer private root has unsafe ownership or mode' >&2
         exit 1
       }
-      [[ \"\$(stat -c '%u:%g:%a' '/srv/arbuzas/satiksme-chat-analyzer/state')\" == '0:0:700' ]] || {
+      [[ \"\$(stat -c '%u:%g:%a' '/srv/example.invalid/satiksme-chat-analyzer/state')\" == '0:0:700' ]] || {
         echo 'Satiksme analyzer state directory has unsafe ownership or mode' >&2
         exit 1
       }
       for path in \
-        '/etc/arbuzas/secrets/satiksme-chat-analyzer/telegram-api-id.secret' \
-        '/etc/arbuzas/secrets/satiksme-chat-analyzer/telegram-api-hash.secret' \
-        '/etc/arbuzas/secrets/satiksme-chat-analyzer/google-api-key.secret'; do
+        '/etc/example.invalid/secrets/satiksme-chat-analyzer/telegram-api-id.secret' \
+        '/etc/example.invalid/secrets/satiksme-chat-analyzer/telegram-api-hash.secret' \
+        '/etc/example.invalid/secrets/satiksme-chat-analyzer/google-api-key.secret'; do
         if [[ -e \"\${path}\" || -L \"\${path}\" ]]; then
           assert_private_file \"\${path}\" '0:0:600'
           [[ -s \"\${path}\" ]] || {
@@ -5293,17 +5263,17 @@ validate_remote_private_configuration_permissions() {
       done
 
       if [[ '${scope}' == 'all' ]]; then
-        history_match=\$(find '/etc/arbuzas/env' -mindepth 1 -maxdepth 1 \
+        history_match=\$(find '/etc/example.invalid/env' -mindepth 1 -maxdepth 1 \
           \( -name '*.bak*' -o -name '*.before-*' -o -name '*.retired-*' -o -name '*~' \) \
           -print -quit)
       else
-        history_match=\$(find '/etc/arbuzas/env' -mindepth 1 -maxdepth 1 \
+        history_match=\$(find '/etc/example.invalid/env' -mindepth 1 -maxdepth 1 \
           \( -name 'satiksme-bot.env.bak*' -o -name 'satiksme-bot.env.before-*' \
              -o -name 'satiksme-bot.env.retired-*' -o -name 'satiksme-bot.env~' \) \
           -print -quit)
       fi
       if [[ -n \"\${history_match}\" ]]; then
-        echo 'unmanaged host environment history remains under /etc/arbuzas/env' >&2
+        echo 'unmanaged host environment history remains under /etc/example.invalid/env' >&2
         exit 1
       fi
     " \
@@ -5327,7 +5297,7 @@ validate_remote_retired_portainer_absence() {
     "retired Portainer container and port stay absent" \
     "
       container_ids=\$(docker ps -aq \
-        --filter 'label=com.docker.compose.project=arbuzas' \
+        --filter 'label=com.docker.compose.project=example.invalid' \
         --filter 'label=com.docker.compose.service=portainer')
       [[ -z \"\${container_ids}\" ]] || {
         echo \"retired Portainer containers remain: \${container_ids}\" >&2
@@ -5353,7 +5323,7 @@ validate_remote_retired_chatgpt_absence() {
     "
       for service_name in chatgpt_broker chatgpt_bot; do
         container_ids=\$(docker ps -aq \\
-          --filter 'label=com.docker.compose.project=arbuzas' \\
+          --filter 'label=com.docker.compose.project=example.invalid' \\
           --filter \"label=com.docker.compose.service=\${service_name}\")
         [[ -z \"\${container_ids}\" ]] || {
           echo \"retired ChatGPT containers remain for \${service_name}: \${container_ids}\" >&2
@@ -5380,7 +5350,7 @@ validate_remote_retired_subscription_absence() {
     "
       for service_name in subscription_bot subscription_tunnel; do
         container_ids=\$(docker ps -aq \\
-          --filter 'label=com.docker.compose.project=arbuzas' \\
+          --filter 'label=com.docker.compose.project=example.invalid' \\
           --filter \"label=com.docker.compose.service=\${service_name}\")
         [[ -z \"\${container_ids}\" ]] || {
           echo \"retired Subscription containers remain for \${service_name}: \${container_ids}\" >&2
@@ -5388,10 +5358,10 @@ validate_remote_retired_subscription_absence() {
         }
       done
       for path in \
-        '/etc/arbuzas/env/subscription-bot.env' \
-        '/etc/arbuzas/cloudflared/subscription-bot.json' \
-        '/etc/arbuzas/cloudflared/subscription-bot.yml' \
-        '/srv/arbuzas/subscription-bot'; do
+        '/etc/example.invalid/env/subscription-bot.env' \
+        '/etc/example.invalid/cloudflared/subscription-bot.json' \
+        '/etc/example.invalid/cloudflared/subscription-bot.yml' \
+        '/srv/example.invalid/subscription-bot'; do
         [[ ! -e \"\${path}\" ]] || {
           echo \"retired Subscription active configuration remains: \${path}\" >&2
           exit 1
@@ -5403,7 +5373,7 @@ validate_remote_retired_subscription_absence() {
         exit 1
       }
       public_code=\$(curl -sS --connect-timeout 3 --max-time 8 -o /dev/null -w '%{http_code}' \
-        'https://farel-subscription-bot.jolkins.id.lv/pixel-stack/subscription/api/v1/health' || true)
+        'https://example.invalid/pixel-stack/subscription/api/v1/health' || true)
       case \"\${public_code}\" in
         2??|3??)
           echo \"retired Subscription public app still responds with HTTP \${public_code}\" >&2
@@ -5513,9 +5483,9 @@ rollback_remote_release() {
   fi
   remote_root_shell "
     [[ -f '${remote_release_dir}/release.env' ]] || { echo 'missing release bundle: ${remote_release_dir}' >&2; exit 1; }
-    [[ -f '${remote_release_dir}/infra/arbuzas/docker/compose.yml' ]] || { echo 'missing rollback Compose file: ${remote_release_dir}' >&2; exit 1; }
+    [[ -f '${remote_release_dir}/infra/example.invalid/docker/compose.yml' ]] || { echo 'missing rollback Compose file: ${remote_release_dir}' >&2; exit 1; }
     if [[ '${VALIDATE_TUVUMA}' == '1' ]]; then export COMPOSE_PROFILES=tuvuma-preview; fi
-    target_compose_args=(docker compose --project-name arbuzas --env-file '${remote_release_dir}/release.env' -f '${remote_release_dir}/infra/arbuzas/docker/compose.yml')
+    target_compose_args=(docker compose --project-name example.invalid --env-file '${remote_release_dir}/release.env' -f '${remote_release_dir}/infra/example.invalid/docker/compose.yml')
     declared_services=\$("\${target_compose_args[@]}" config --services)
     rollback_services=()
     rollback_tunnel_services=()
@@ -5552,10 +5522,10 @@ rollback_remote_release() {
     done
     sudo -n ln -sfn '${remote_release_dir}' '${REMOTE_CURRENT_LINK}'
     cd '${REMOTE_CURRENT_LINK}'
-    compose_args=(docker compose --project-name arbuzas --env-file '${REMOTE_CURRENT_LINK}/release.env' -f '${REMOTE_CURRENT_LINK}/infra/arbuzas/docker/compose.yml')
+    compose_args=(docker compose --project-name example.invalid --env-file '${REMOTE_CURRENT_LINK}/release.env' -f '${REMOTE_CURRENT_LINK}/infra/example.invalid/docker/compose.yml')
     for retired_service in portainer chatgpt_broker chatgpt_bot subscription_bot subscription_tunnel; do
       retired_container_ids=\$(docker ps -aq \
-        --filter 'label=com.docker.compose.project=arbuzas' \
+        --filter 'label=com.docker.compose.project=example.invalid' \
         --filter \"label=com.docker.compose.service=\${retired_service}\")
       if [[ -n \"\${retired_container_ids}\" ]]; then
         if \"\${compose_args[@]}\" config --services | grep -Fxq \"\${retired_service}\"; then
@@ -5574,7 +5544,7 @@ rollback_remote_release() {
       fi
       for absent_service in \"\${absent_rollback_services[@]}\"; do
         absent_container_ids=\$(docker ps -aq \
-          --filter 'label=com.docker.compose.project=arbuzas' \
+          --filter 'label=com.docker.compose.project=example.invalid' \
           --filter \"label=com.docker.compose.service=\${absent_service}\")
         if [[ -n \"\${absent_container_ids}\" ]]; then
           echo \"removing selected service absent from rollback release: \${absent_service}\" >&2
@@ -5640,23 +5610,23 @@ prepare_remote_tiny_vless_config_rollback() {
   local output_variable="$1"
   local backup_root=""
   backup_root="$(remote_root_command "
-    base='/srv/arbuzas/tiny-vless/config-rollbacks'
+    base='/srv/example.invalid/tiny-vless/config-rollbacks'
     mkdir -p \"\${base}\"
     chown root:root \"\${base}\"
     chmod 0700 \"\${base}\"
     rollback_dir=\$(mktemp -d \"\${base}/pending.XXXXXX\")
     chmod 0700 \"\${rollback_dir}\"
-    if [[ -f /etc/arbuzas/env/tiny-vless.env && ! -L /etc/arbuzas/env/tiny-vless.env ]]; then
-      cp -a /etc/arbuzas/env/tiny-vless.env \"\${rollback_dir}/environment\"
+    if [[ -f /etc/example.invalid/env/tiny-vless.env && ! -L /etc/example.invalid/env/tiny-vless.env ]]; then
+      cp -a /etc/example.invalid/env/tiny-vless.env \"\${rollback_dir}/environment\"
       touch \"\${rollback_dir}/environment.present\"
     fi
-    if [[ -d /etc/arbuzas/secrets/tiny-vless && ! -L /etc/arbuzas/secrets/tiny-vless ]]; then
-      cp -a /etc/arbuzas/secrets/tiny-vless \"\${rollback_dir}/secrets\"
+    if [[ -d /etc/example.invalid/secrets/tiny-vless && ! -L /etc/example.invalid/secrets/tiny-vless ]]; then
+      cp -a /etc/example.invalid/secrets/tiny-vless \"\${rollback_dir}/secrets\"
       touch \"\${rollback_dir}/secrets.present\"
     fi
     printf '%s\n' \"\${rollback_dir}\"
   " 1 | tail -n 1 | tr -d '\r\n')" || return $?
-  [[ "${backup_root}" =~ ^/srv/arbuzas/tiny-vless/config-rollbacks/pending\.[A-Za-z0-9]+$ ]] || {
+  [[ "${backup_root}" =~ ^/srv/example.invalid/tiny-vless/config-rollbacks/pending\.[A-Za-z0-9]+$ ]] || {
     echo "invalid tiny-vless config rollback path" >&2
     return 1
   }
@@ -5665,7 +5635,7 @@ prepare_remote_tiny_vless_config_rollback() {
 
 restore_remote_tiny_vless_config_rollback() {
   local backup_root="$1"
-  [[ "${backup_root}" =~ ^/srv/arbuzas/tiny-vless/config-rollbacks/pending\.[A-Za-z0-9]+$ ]] || {
+  [[ "${backup_root}" =~ ^/srv/example.invalid/tiny-vless/config-rollbacks/pending\.[A-Za-z0-9]+$ ]] || {
     echo "refusing unsafe tiny-vless config rollback path" >&2
     return 1
   }
@@ -5675,13 +5645,13 @@ restore_remote_tiny_vless_config_rollback() {
       echo 'missing tiny-vless config rollback snapshot' >&2
       exit 1
     }
-    rm -f /etc/arbuzas/env/tiny-vless.env
-    rm -rf /etc/arbuzas/secrets/tiny-vless
+    rm -f /etc/example.invalid/env/tiny-vless.env
+    rm -rf /etc/example.invalid/secrets/tiny-vless
     if [[ -f \"\${rollback_dir}/environment.present\" ]]; then
-      cp -a \"\${rollback_dir}/environment\" /etc/arbuzas/env/tiny-vless.env
+      cp -a \"\${rollback_dir}/environment\" /etc/example.invalid/env/tiny-vless.env
     fi
     if [[ -f \"\${rollback_dir}/secrets.present\" ]]; then
-      cp -a \"\${rollback_dir}/secrets\" /etc/arbuzas/secrets/tiny-vless
+      cp -a \"\${rollback_dir}/secrets\" /etc/example.invalid/secrets/tiny-vless
     fi
   " 1
 }
@@ -5689,7 +5659,7 @@ restore_remote_tiny_vless_config_rollback() {
 cleanup_remote_tiny_vless_config_rollback() {
   local backup_root="$1"
   [[ -z "${backup_root}" ]] && return 0
-  [[ "${backup_root}" =~ ^/srv/arbuzas/tiny-vless/config-rollbacks/pending\.[A-Za-z0-9]+$ ]] || return 1
+  [[ "${backup_root}" =~ ^/srv/example.invalid/tiny-vless/config-rollbacks/pending\.[A-Za-z0-9]+$ ]] || return 1
   remote_root_command "rm -rf -- $(shell_quote "${backup_root}")" 1
 }
 
@@ -5709,7 +5679,7 @@ deploy_config_from_mirror() {
 
   harden_remote_release_env_permissions || return $?
   run_host_mirror_push "${changed_paths_file}" || return $?
-  if grep -Eq '^etc/arbuzas/(env/tiny-vless\.env|secrets/tiny-vless(/|$))' "${changed_paths_file}"; then
+  if grep -Eq '^etc/example.invalid/(env/tiny-vless\.env|secrets/tiny-vless(/|$))' "${changed_paths_file}"; then
     tiny_vless_changed=1
   fi
   if affected_output="$(host_mirror_affected_services "${changed_paths_file}")"; then
@@ -5756,7 +5726,7 @@ deploy_config_from_mirror() {
   fi
   remote_shell "
     [[ -f '${REMOTE_CURRENT_LINK}/release.env' ]] || { echo 'missing active release: ${REMOTE_CURRENT_LINK}/release.env' >&2; exit 1; }
-    [[ -f '${REMOTE_CURRENT_LINK}/infra/arbuzas/docker/compose.yml' ]] || { echo 'missing active compose file under ${REMOTE_CURRENT_LINK}' >&2; exit 1; }
+    [[ -f '${REMOTE_CURRENT_LINK}/infra/example.invalid/docker/compose.yml' ]] || { echo 'missing active compose file under ${REMOTE_CURRENT_LINK}' >&2; exit 1; }
   " || {
     if (( tiny_vless_changed == 1 )); then
       restore_remote_tiny_vless_config_rollback "${tiny_vless_config_rollback}" || true
@@ -5766,7 +5736,7 @@ deploy_config_from_mirror() {
   if (( ${#compose_services[@]} > 0 )); then
     remote_root_shell "
       cd '${REMOTE_CURRENT_LINK}'
-      docker compose --project-name arbuzas --env-file '${REMOTE_CURRENT_LINK}/release.env' -f '${REMOTE_CURRENT_LINK}/infra/arbuzas/docker/compose.yml' up -d --pull never --force-recreate --no-deps${service_args}
+      docker compose --project-name example.invalid --env-file '${REMOTE_CURRENT_LINK}/release.env' -f '${REMOTE_CURRENT_LINK}/infra/example.invalid/docker/compose.yml' up -d --pull never --force-recreate --no-deps${service_args}
     " || {
       if (( tiny_vless_changed == 1 )); then
         restore_remote_tiny_vless_config_rollback "${tiny_vless_config_rollback}" || true
@@ -5778,34 +5748,34 @@ deploy_config_from_mirror() {
   if (( tiny_vless_changed == 1 )); then
     if ! run_remote_tiny_vless_manager_at_source \
       deploy \
-      "${REMOTE_CURRENT_LINK}/infra/arbuzas/tiny-vless" \
+      "${REMOTE_CURRENT_LINK}/infra/example.invalid/tiny-vless" \
       standard; then
       restore_remote_tiny_vless_config_rollback "${tiny_vless_config_rollback}" || return 1
       run_remote_tiny_vless_manager_at_source \
         abort \
-        "${REMOTE_CURRENT_LINK}/infra/arbuzas/tiny-vless" \
+        "${REMOTE_CURRENT_LINK}/infra/example.invalid/tiny-vless" \
         standard || return 1
       return 1
     fi
     if ! run_remote_tiny_vless_manager_at_source \
       validate \
-      "${REMOTE_CURRENT_LINK}/infra/arbuzas/tiny-vless" \
+      "${REMOTE_CURRENT_LINK}/infra/example.invalid/tiny-vless" \
       standard; then
       restore_remote_tiny_vless_config_rollback "${tiny_vless_config_rollback}" || return 1
       run_remote_tiny_vless_manager_at_source \
         abort \
-        "${REMOTE_CURRENT_LINK}/infra/arbuzas/tiny-vless" \
+        "${REMOTE_CURRENT_LINK}/infra/example.invalid/tiny-vless" \
         standard || return 1
       return 1
     fi
     if ! run_remote_tiny_vless_manager_at_source \
       commit \
-      "${REMOTE_CURRENT_LINK}/infra/arbuzas/tiny-vless" \
+      "${REMOTE_CURRENT_LINK}/infra/example.invalid/tiny-vless" \
       standard; then
       restore_remote_tiny_vless_config_rollback "${tiny_vless_config_rollback}" || return 1
       run_remote_tiny_vless_manager_at_source \
         abort \
-        "${REMOTE_CURRENT_LINK}/infra/arbuzas/tiny-vless" \
+        "${REMOTE_CURRENT_LINK}/infra/example.invalid/tiny-vless" \
         standard || return 1
       return 1
     fi

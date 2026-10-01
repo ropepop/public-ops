@@ -76,11 +76,11 @@ def main():
                     raise AssertionError('unexpected authorized operation')
                 service, owner, guest, other, outsider = [identity() for _ in range(5)]
                 call(service, 'fixture_bind', 'service', '', '')
-                call(service, 'ticketremote_service_bootstrap', TICKET, 'Fixture', 'owner@example.test', 'pixel', 'http://127.0.0.1:9', 'fixture', 'https://example.test', 'fixture')
-                call(owner, 'fixture_bind', 'member', 'owner@example.test', '')
+                call(service, 'ticketremote_service_bootstrap', TICKET, 'Fixture', 'user@example.invalid', 'pixel', 'http://127.0.0.1:9', 'fixture', 'https://example.test', 'fixture')
+                call(owner, 'fixture_bind', 'member', 'user@example.invalid', '')
                 def create(name, days=3, minutes=15):
                     digest = hashlib.sha256(name.encode()).hexdigest()
-                    call(service, 'ticketremote_create_invitation', TICKET, name, digest, name, 'owner@example.test', days * 1440, minutes)
+                    call(service, 'ticketremote_create_invitation', TICKET, name, digest, name, 'user@example.invalid', days * 1440, minutes)
                     return digest
                 def row(name): return next(v for v in sql(service, 'ticketremote_service_invitation') if v['id'] == name)
                 # Reopening legacy invitations adds one stable alias without
@@ -89,34 +89,34 @@ def main():
                 call(service, 'ticketremote_start_invitation', TICKET, original, 'share-session', False)
                 call(service, 'ticketremote_reserve_invitation_stream', TICKET, 'share-old', 'share-session', 1, False)
                 before_share = row('share-old')
-                call(service, 'ticketremote_share_invitation', TICKET, 'share-old', 'owner@example.test', '01234567')
+                call(service, 'ticketremote_share_invitation', TICKET, 'share-old', 'user@example.invalid', '01234567')
                 shared = row('share-old')
                 alias = hashlib.sha256(b'01234567').hexdigest()
                 assert shared['shareCode'] == [0, '01234567'] and shared['shareTokenHash'] == [0, alias]
                 assert {k:v for k,v in shared.items() if k not in ('shareCode','shareTokenHash')} == {k:v for k,v in before_share.items() if k not in ('shareCode','shareTokenHash')}
-                call(service, 'ticketremote_share_invitation', TICKET, 'share-old', 'owner@example.test', '87654321')
+                call(service, 'ticketremote_share_invitation', TICKET, 'share-old', 'user@example.invalid', '87654321')
                 assert row('share-old') == shared
                 for fingerprint in (original, alias):
                     call(service, 'ticketremote_start_invitation', TICKET, fingerprint, 'share-session', False)
                     assert row('share-old') == shared
                 for token in (owner, guest, outsider):
-                    rejects(lambda: call(token, 'ticketremote_share_invitation', TICKET, 'share-old', 'owner@example.test', '87654321'), 'service role required')
-                rejects(lambda: call(service, 'ticketremote_share_invitation', TICKET, 'share-old', 'nobody@example.test', '87654321'), 'forbidden')
-                rejects(lambda: call(service, 'ticketremote_create_invitation', TICKET, 'alias-collision', alias, '', 'owner@example.test', 1440, 5), 'invitation_token_reused')
+                    rejects(lambda: call(token, 'ticketremote_share_invitation', TICKET, 'share-old', 'user@example.invalid', '87654321'), 'service role required')
+                rejects(lambda: call(service, 'ticketremote_share_invitation', TICKET, 'share-old', 'user@example.invalid', '87654321'), 'forbidden')
+                rejects(lambda: call(service, 'ticketremote_create_invitation', TICKET, 'alias-collision', alias, '', 'user@example.invalid', 1440, 5), 'invitation_token_reused')
                 create('share-race')
-                rejects(lambda: call(service, 'ticketremote_share_invitation', TICKET, 'share-race', 'owner@example.test', '01234567'), 'invitation_token_reused')
-                rejects(lambda: call(service, 'ticketremote_share_invitation', 'another-ticket', 'share-old', 'owner@example.test', '87654321'))
+                rejects(lambda: call(service, 'ticketremote_share_invitation', TICKET, 'share-race', 'user@example.invalid', '01234567'), 'invitation_token_reused')
+                rejects(lambda: call(service, 'ticketremote_share_invitation', 'another-ticket', 'share-old', 'user@example.invalid', '87654321'))
                 with concurrent.futures.ThreadPoolExecutor(2) as pool:
-                    list(pool.map(lambda code: call(service, 'ticketremote_share_invitation', TICKET, 'share-race', 'owner@example.test', code), ['23456789', '34567890']))
+                    list(pool.map(lambda code: call(service, 'ticketremote_share_invitation', TICKET, 'share-race', 'user@example.invalid', code), ['23456789', '34567890']))
                 assert row('share-race')['shareCode'] in ([0, '23456789'], [0, '34567890'])
-                call(service, 'ticketremote_create_shareable_invitation', TICKET, 'share-new', '45678901', '', 'owner@example.test', 1440, 5)
+                call(service, 'ticketremote_create_shareable_invitation', TICKET, 'share-new', '45678901', '', 'user@example.invalid', 1440, 5)
                 assert row('share-new')['shareCode'] == [0, '45678901']
-                rejects(lambda: call(service, 'ticketremote_create_shareable_invitation', TICKET, 'bad-code', 'bad', '', 'owner@example.test', 1440, 5), 'invitation_invalid_code')
+                rejects(lambda: call(service, 'ticketremote_create_shareable_invitation', TICKET, 'bad-code', 'bad', '', 'user@example.invalid', 1440, 5), 'invitation_invalid_code')
                 assert not any(v['id'] == 'bad-code' for v in sql(service, 'ticketremote_service_invitation'))
                 new_hash = hashlib.sha256(b'45678901').hexdigest()
-                call(service, 'ticketremote_revoke_invitation', TICKET, 'share-new', 'owner@example.test')
-                rejects(lambda: call(service, 'ticketremote_share_invitation', TICKET, 'share-new', 'owner@example.test', '56789012'), 'invitation_invalid')
-                rejects(lambda: call(service, 'ticketremote_redeem_invitation', TICKET, new_hash, 'never@example.test'), 'invitation_invalid')
+                call(service, 'ticketremote_revoke_invitation', TICKET, 'share-new', 'user@example.invalid')
+                rejects(lambda: call(service, 'ticketremote_share_invitation', TICKET, 'share-new', 'user@example.invalid', '56789012'), 'invitation_invalid')
+                rejects(lambda: call(service, 'ticketremote_redeem_invitation', TICKET, new_hash, 'user@example.invalid'), 'invitation_invalid')
                 print('PASS saved sharing, original-link compatibility, private permissions, collisions, concurrent reopen and atomic creation', flush=True)
                 digest = create('trial')
                 create('trial')
@@ -126,9 +126,9 @@ def main():
                         name = f'presets-{days}-{minutes}'; create(name, days, minutes)
                         assert row(name)['streamAllowanceMs'] == minutes * 60_000
                 for bad in (0, 525601):
-                    rejects(lambda: call(service, 'ticketremote_create_invitation', TICKET, 'bad', 'b'*64, '', 'owner@example.test', bad, 15))
-                rejects(lambda: call(owner, 'ticketremote_create_invitation', TICKET, 'denied', 'c'*64, '', 'owner@example.test', 3, 15), 'service role required')
-                rejects(lambda: call(service, 'ticketremote_create_invitation', TICKET, 'denied', 'c'*64, '', 'nobody@example.test', 3, 15), 'forbidden')
+                    rejects(lambda: call(service, 'ticketremote_create_invitation', TICKET, 'bad', 'b'*64, '', 'user@example.invalid', bad, 15))
+                rejects(lambda: call(owner, 'ticketremote_create_invitation', TICKET, 'denied', 'c'*64, '', 'user@example.invalid', 3, 15), 'service role required')
+                rejects(lambda: call(service, 'ticketremote_create_invitation', TICKET, 'denied', 'c'*64, '', 'user@example.invalid', 3, 15), 'forbidden')
                 assert row('trial')['startedAt'] == '' and row('trial')['streamUsedMs'] == 0
                 call(service, 'ticketremote_start_invitation', TICKET, digest, 'first', False)
                 call(guest, 'fixture_bind', 'guest', 'trial', 'first')
@@ -149,8 +149,8 @@ def main():
                 call(other, 'fixture_bind', 'guest', 'trial', 'second')
                 assert sql(guest, 'ticketremote_member_checkin') == []
                 assert sql(guest, 'ticketremote_member_checkin_groups') == []
-                rejects(lambda: call(other, 'ticketremote_member_upsert_member', TICKET, 'intruder@example.test', 'admin'), 'verified email required')
-                rejects(lambda: call(other, 'ticketremote_revoke_invitation', TICKET, 'trial', 'owner@example.test'), 'service role required')
+                rejects(lambda: call(other, 'ticketremote_member_upsert_member', TICKET, 'user@example.invalid', 'admin'), 'verified email required')
+                rejects(lambda: call(other, 'ticketremote_revoke_invitation', TICKET, 'trial', 'user@example.invalid'), 'service role required')
                 call(other, 'ticketremote_member_check_in', TICKET, 'check1', '', 'towards_riga', 2)
                 assert sql(other, 'ticketremote_member_checkin')[0]['carriage'] == 2
                 assert sql(other, 'ticketremote_owner_vivi_credentials') == []
@@ -191,18 +191,18 @@ def main():
                 print('PASS production command admission, owner-action rejection and five-code exhaustion', flush=True)
                 expired = create('expired'); call(service, 'fixture_age_invitation', 'expired')
                 rejects(lambda: call(service, 'ticketremote_start_invitation', TICKET, expired, 'old', False), 'invitation_registration_required')
-                call(service, 'ticketremote_redeem_invitation', TICKET, expired, 'new@example.test')
-                call(service, 'ticketremote_redeem_invitation', TICKET, expired, 'new@example.test')
+                call(service, 'ticketremote_redeem_invitation', TICKET, expired, 'user@example.invalid')
+                call(service, 'ticketremote_redeem_invitation', TICKET, expired, 'user@example.invalid')
                 sources = sql(service, 'ticketremote_service_member_source')
-                assert next(v for v in sources if v['email'] == 'new@example.test')['invitationId'] == 'expired'
-                rejects(lambda: call(service, 'ticketremote_redeem_invitation', TICKET, expired, 'other@example.test'), 'invitation_invalid')
-                call(service, 'fixture_deactivate', 'new@example.test')
+                assert next(v for v in sources if v['email'] == 'user@example.invalid')['invitationId'] == 'expired'
+                rejects(lambda: call(service, 'ticketremote_redeem_invitation', TICKET, expired, 'user@example.invalid'), 'invitation_invalid')
+                call(service, 'fixture_deactivate', 'user@example.invalid')
                 fresh = create('no-resurrection')
-                rejects(lambda: call(service, 'ticketremote_redeem_invitation', TICKET, fresh, 'new@example.test'), 'invitation_member_removed')
-                call(service, 'ticketremote_redeem_invitation', TICKET, fresh, 'owner@example.test')
+                rejects(lambda: call(service, 'ticketremote_redeem_invitation', TICKET, fresh, 'user@example.invalid'), 'invitation_member_removed')
+                call(service, 'ticketremote_redeem_invitation', TICKET, fresh, 'user@example.invalid')
                 assert row('no-resurrection')['redeemedAt'] == ''
-                call(service, 'fixture_manual_member', 'manual@example.test')
-                assert next(v for v in sql(service, 'ticketremote_service_member_source') if v['email'] == 'manual@example.test')['source'] == 'manual'
+                call(service, 'fixture_manual_member', 'user@example.invalid')
+                assert next(v for v in sql(service, 'ticketremote_service_member_source') if v['email'] == 'user@example.invalid')['source'] == 'manual'
                 print('PASS expired registration, one member, stable provenance, existing-member no-op and removed-member rejection', flush=True)
                 race = create('race')
                 def redeem(email):
@@ -210,13 +210,13 @@ def main():
                     except urllib.error.HTTPError as error:
                         assert 'invitation_invalid' in error.read().decode(); return False
                 with concurrent.futures.ThreadPoolExecutor(2) as pool:
-                    assert sorted(pool.map(redeem, ['race-one@example.test','race-two@example.test'])) == [False,True]
-                call(service, 'ticketremote_redeem_invitation', TICKET, digest, 'registered@example.test')
+                    assert sorted(pool.map(redeem, ['user@example.invalid','user@example.invalid'])) == [False,True]
+                call(service, 'ticketremote_redeem_invitation', TICKET, digest, 'user@example.invalid')
                 rejects(lambda: call(other, 'ticketremote_member_check_in', TICKET, 'check2', 'check1', 'towards_riga', 3), 'invitation_session_changed')
-                call(service, 'ticketremote_revoke_invitation', TICKET, 'trial', 'owner@example.test')
-                assert next(v for v in sql(service, 'ticketremote_service_member_account') if v['email'] == 'registered@example.test')['active']
-                revoked = create('revoked'); call(service, 'ticketremote_revoke_invitation', TICKET, 'revoked', 'owner@example.test')
-                rejects(lambda: call(service, 'ticketremote_redeem_invitation', TICKET, revoked, 'never@example.test'), 'invitation_invalid')
+                call(service, 'ticketremote_revoke_invitation', TICKET, 'trial', 'user@example.invalid')
+                assert next(v for v in sql(service, 'ticketremote_service_member_account') if v['email'] == 'user@example.invalid')['active']
+                revoked = create('revoked'); call(service, 'ticketremote_revoke_invitation', TICKET, 'revoked', 'user@example.invalid')
+                rejects(lambda: call(service, 'ticketremote_redeem_invitation', TICKET, revoked, 'user@example.invalid'), 'invitation_invalid')
                 print('PASS concurrent redemption, guest invalidation, revocation and retained registered membership', flush=True)
                 before_restart = row('trial')
                 shared_before_restart = row('share-old')
@@ -227,13 +227,13 @@ def main():
                     except OSError: time.sleep(.1)
                 assert row('trial') == before_restart
                 assert row('share-old') == shared_before_restart
-                call(service, 'ticketremote_share_invitation', TICKET, 'share-old', 'owner@example.test', '67890123')
+                call(service, 'ticketremote_share_invitation', TICKET, 'share-old', 'user@example.invalid', '67890123')
                 assert row('share-old') == shared_before_restart
                 call(service, 'fixture_age_invitation', 'share-old')
                 rejects(lambda: call(service, 'ticketremote_start_invitation', TICKET, alias, 'share-session', False), 'invitation_registration_required')
-                call(service, 'ticketremote_redeem_invitation', TICKET, alias, 'shared-member@example.test')
-                rejects(lambda: call(service, 'ticketremote_redeem_invitation', TICKET, original, 'different-member@example.test'), 'invitation_invalid')
-                rejects(lambda: call(service, 'ticketremote_share_invitation', TICKET, 'share-old', 'owner@example.test', '67890123'), 'invitation_invalid')
+                call(service, 'ticketremote_redeem_invitation', TICKET, alias, 'user@example.invalid')
+                rejects(lambda: call(service, 'ticketremote_redeem_invitation', TICKET, original, 'user@example.invalid'), 'invitation_invalid')
+                rejects(lambda: call(service, 'ticketremote_share_invitation', TICKET, 'share-old', 'user@example.invalid', '67890123'), 'invitation_invalid')
                 assert row('code-trial')['controlCodesUsed'] == 5
                 rejects(lambda: call(guest, 'fixture_command', 'after-restart', 'open_latest_unactivated'), 'invitation_registration_required')
                 print('PASS durable usage, redemption, revocation and guest fencing survive database restart', flush=True)

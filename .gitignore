@@ -40,7 +40,7 @@ workloads/*/bot
 orchestrator/android-orchestrator/.kotlin/
 orchestrator/android-orchestrator/runtime-tests/debug-helper.*.sh
 "$TMP"
-infra/arbuzas/docker/env/arbuzas.env
+infra/example.invalid/docker/env/example.invalid.env
 
 # Stable local browser session exports and sensitive browser captures
 state/browser-use/
@@ -64,7 +64,7 @@ security-audits/
 # Keep evidence tracked by default under ops/evidence.
 # The active private host mirror remains tracked by explicit user decision, but
 # ad hoc history copies and newly split analyzer credentials must never be added.
-infra/arbuzas/host-mirror/etc/arbuzas/env/*.bak*
-infra/arbuzas/host-mirror/etc/arbuzas/env/*.before-*
-infra/arbuzas/host-mirror/etc/arbuzas/env/*.retired-*
-infra/arbuzas/host-mirror/etc/arbuzas/secrets/satiksme-chat-analyzer/
+infra/example.invalid/host-mirror/etc/example.invalid/env/*.bak*
+infra/example.invalid/host-mirror/etc/example.invalid/env/*.before-*
+infra/example.invalid/host-mirror/etc/example.invalid/env/*.retired-*
+infra/example.invalid/host-mirror/etc/example.invalid/secrets/satiksme-chat-analyzer/

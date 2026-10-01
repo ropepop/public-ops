@@ -8,18 +8,18 @@ changes observable output/files. Existing coverage only inspects Python source.
 import json,os,pathlib,resource,stat,subprocess,sys,tempfile
 
 REPO=pathlib.Path(__file__).resolve().parents[4]
-NATIVE=pathlib.Path(os.environ.get('NETDATA_NATIVE',REPO/'tools/arbuzas/rust/target/release/arbuzas-netdata-dashboard'))
+NATIVE=pathlib.Path(os.environ.get('NETDATA_NATIVE',REPO/'tools/example.invalid/rust/target/release/arbuzas-netdata-dashboard'))
 ENTRIES=['index.html','v3/agent.html','v3/index.html','v3/local-agent.html']
 SCRIPT='native-mobile.ABCDEF12.js';CSS='native-mobile.ABCDEF12.css'
 VIEWPORT='width=device-width, initial-scale=1, viewport-fit=cover'
 MANIFEST={'assets':[SCRIPT,CSS],'nativeMobile':{'script':SCRIPT,'stylesheet':CSS,'viewport':VIEWPORT}}
 BASE='<html><head><title>upstream stays</title></head><body>native dashboard</body></html>'
-BLOCK='<!-- arbuzas-native-mobile:start --><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><link rel="stylesheet" href="/kitty-gration/native-mobile.ABCDEF12.css" data-kitty-netdata-mobile="stylesheet"><script defer src="/kitty-gration/native-mobile.ABCDEF12.js" data-kitty-netdata-mobile="script"></script><!-- arbuzas-native-mobile:end -->'
+BLOCK='<!-- arbuzas-native-mobile:start --><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><link rel="stylesheet" href="/example.invalid/native-mobile.ABCDEF12.css" data-kitty-netdata-mobile="stylesheet"><script defer src="/example.invalid/native-mobile.ABCDEF12.js" data-kitty-netdata-mobile="script"></script><!-- arbuzas-native-mobile:end -->'
 
 def setup(root,document=BASE):
-    (root/'kitty-gration').mkdir(parents=True)
-    (root/'kitty-gration/build.json').write_text(json.dumps(MANIFEST))
-    for name in [SCRIPT,CSS]: (root/'kitty-gration'/name).write_text('real built fixture asset')
+    (root/'example.invalid').mkdir(parents=True)
+    (root/'example.invalid/build.json').write_text(json.dumps(MANIFEST))
+    for name in [SCRIPT,CSS]: (root/'example.invalid'/name).write_text('real built fixture asset')
     for name in ENTRIES:
         p=root/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_text(document);p.chmod(0o640)
 
@@ -62,12 +62,12 @@ def injected(root,outputs):
 with tempfile.TemporaryDirectory(prefix='netdata-oracle-') as temporary:
     oracle=pathlib.Path(temporary)/'frozen-owner.py'
     supplied=os.environ.get('NETDATA_ORACLE_SOURCE')
-    oracle.write_bytes(pathlib.Path(supplied).read_bytes() if supplied else subprocess.check_output(['git','-C',str(REPO),'show','01caa654:infra/arbuzas/netdata/native-dashboard/arbuzas_netdata_native_dashboard.py']))
+    oracle.write_bytes(pathlib.Path(supplied).read_bytes() if supplied else subprocess.check_output(['git','-C',str(REPO),'show','01caa654:infra/example.invalid/netdata/native-dashboard/arbuzas_netdata_native_dashboard.py']))
     COMMANDS=[[sys.executable,str(oracle)],[str(NATIVE)]];CASES=[]
     case('complete managed injection',expect=injected)
     case('apply retry/check/remove retry',actions=('apply','apply','check','remove','remove'))
     case('check missing managed block',actions=('check',),expect=failure)
-    case('remove requires no manifest',prepare=lambda r:(r/'kitty-gration/build.json').unlink(),actions=('remove',))
+    case('remove requires no manifest',prepare=lambda r:(r/'example.invalid/build.json').unlink(),actions=('remove',))
     case('upstream responsive viewport',document=BASE.replace('<head>','<head><meta name="viewport" content="initial-scale=2,width=device-width">'),actions=('apply','check','apply','remove'))
     case('existing managed refresh',document=BASE.replace('<head>','<head>'+BLOCK.replace('ABCDEF12','OLDOLD12')),actions=('apply','check','apply','remove'))
     for label,document in [
@@ -106,12 +106,12 @@ with tempfile.TemporaryDirectory(prefix='netdata-oracle-') as temporary:
     case('FIFO entrypoint refused',prepare=lambda r:((r/ENTRIES[-1]).unlink(),os.mkfifo(r/ENTRIES[-1])),expect=failure)
     for label,data in [('malformed JSON','{'),('wrong native contract','{}'),('unsafe asset',json.dumps({**MANIFEST,'nativeMobile':{**MANIFEST['nativeMobile'],'script':'../escape.js'}}))]:
         for effort in [False,True]:
-            case(f'{label} best_effort={effort}',prepare=lambda r,d=data:(r/'kitty-gration/build.json').write_text(d),extra=('--best-effort',) if effort else (),expect=None if effort else failure)
-    case('empty actual asset',prepare=lambda r:(r/'kitty-gration'/SCRIPT).write_bytes(b''),expect=failure)
+            case(f'{label} best_effort={effort}',prepare=lambda r,d=data:(r/'example.invalid/build.json').write_text(d),extra=('--best-effort',) if effort else (),expect=None if effort else failure)
+    case('empty actual asset',prepare=lambda r:(r/'example.invalid'/SCRIPT).write_bytes(b''),expect=failure)
     case('real short write preserves destinations',document=BASE.replace('<body>','<body>'+('x'*16384)),limit=4096,expect=failure)
     case('CLI equals web-root',extra=('--web-root={ROOT}',),expect=injected)
     case('CLI option prefix',extra=('--web={ROOT}',),expect=injected)
     case('CLI missing option value',extra=('--manifest',),expect=lambda r,o:assert_code(o,2))
     case('CLI option is not a filename value',extra=('--manifest','--best-effort'),expect=lambda r,o:assert_code(o,2))
-    case('non-object manifest remains fatal with best effort',prepare=lambda r:(r/'kitty-gration/build.json').write_text('[]'),extra=('--best-effort',),expect=failure)
+    case('non-object manifest remains fatal with best effort',prepare=lambda r:(r/'example.invalid/build.json').write_text('[]'),extra=('--best-effort',),expect=failure)
     print(json.dumps({'cliFilesystemCases':len(CASES),'passed':CASES},indent=2))

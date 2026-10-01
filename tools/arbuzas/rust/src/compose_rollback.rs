@@ -69,7 +69,7 @@ fn containers(transport: &str, service: &str) -> Result<Vec<Value>> {
     let raw = remote(
         transport,
         &format!(
-            "set -eu\nids=$(docker ps -aq --filter label=com.docker.compose.project=arbuzas --filter {})\nif [ -n \"$ids\" ]; then docker inspect $ids; else printf '[]'; fi\n",
+            "set -eu\nids=$(docker ps -aq --filter label=com.docker.compose.project=example.invalid --filter {})\nif [ -n \"$ids\" ]; then docker inspect $ids; else printf '[]'; fi\n",
             quote(&format!("label=com.docker.compose.service={service}"))
         ),
     )?;
@@ -82,10 +82,10 @@ fn containers(transport: &str, service: &str) -> Result<Vec<Value>> {
 }
 fn compose(release: &str, directory: &str) -> String {
     format!(
-        "COMPOSE_PROFILES=tuvuma-preview docker compose --project-name arbuzas --env-file {} --project-directory {} -f {}",
+        "COMPOSE_PROFILES=tuvuma-preview docker compose --project-name example.invalid --env-file {} --project-directory {} -f {}",
         quote(&format!("{release}/release.env")),
         quote(directory),
-        quote(&format!("{release}/infra/arbuzas/docker/compose.yml"))
+        quote(&format!("{release}/infra/example.invalid/docker/compose.yml"))
     )
 }
 fn bind_origin(
@@ -240,7 +240,7 @@ fn capture(
                 return Err("invalid exact-rollback provenance".into());
             }
             origin
-        } else if original.starts_with("arbuzas/") {
+        } else if original.starts_with("example.invalid/") {
             original
                 .rsplit_once(':')
                 .map(|(_, r)| r)
@@ -254,7 +254,7 @@ fn capture(
         }
         let image_origin = origin;
         let mut current_model = false;
-        if restored_origin.is_none() && original.starts_with("arbuzas/") {
+        if restored_origin.is_none() && original.starts_with("example.invalid/") {
             let original_release = format!("{root}/{origin}");
             let presence = remote(
                 transport,
@@ -276,7 +276,7 @@ fn capture(
                             "test -f {env} && test ! -L {env} && test -f {compose} && test ! -L {compose}",
                             env = quote(&format!("{previous}/release.env")),
                             compose =
-                                quote(&format!("{previous}/infra/arbuzas/docker/compose.yml"))
+                                quote(&format!("{previous}/infra/example.invalid/docker/compose.yml"))
                         ),
                     )?;
                     origin = release_id;
@@ -287,13 +287,13 @@ fn capture(
         }
         let release = format!("{root}/{origin}");
         let labels = &container["Config"]["Labels"];
-        let default_directory = format!("{release}/infra/arbuzas/docker");
+        let default_directory = format!("{release}/infra/example.invalid/docker");
         if current_model
             && labels["com.docker.compose.project.working_dir"]
                 .as_str()
                 .is_some_and(|directory| {
-                    directory != format!("{current}/infra/arbuzas/docker")
-                        && directory != format!("{root}/{image_origin}/infra/arbuzas/docker")
+                    directory != format!("{current}/infra/example.invalid/docker")
+                        && directory != format!("{root}/{image_origin}/infra/example.invalid/docker")
                 })
         {
             return Err("prior Compose project directory outside retained release".into());
@@ -305,7 +305,7 @@ fn capture(
                 .as_str()
                 .unwrap_or(&default_directory)
         };
-        if directory != format!("{current}/infra/arbuzas/docker") && directory != default_directory
+        if directory != format!("{current}/infra/example.invalid/docker") && directory != default_directory
         {
             return Err("prior Compose project directory outside retained release".into());
         }
@@ -348,7 +348,7 @@ fn capture(
         let hash = remote(
             transport,
             &format!(
-                "COMPOSE_PROFILES=tuvuma-preview docker compose --project-name arbuzas -f - config --hash {} <<'ARBUZAS_ROLLBACK_JSON'\n{}\nARBUZAS_ROLLBACK_JSON\n",
+                "COMPOSE_PROFILES=tuvuma-preview docker compose --project-name example.invalid -f - config --hash {} <<'ARBUZAS_ROLLBACK_JSON'\n{}\nARBUZAS_ROLLBACK_JSON\n",
                 quote(name),
                 model
             ),
@@ -432,7 +432,7 @@ fn restore(transport: &str, state: &Path) -> Result<()> {
             return Err("invalid saved service".into());
         }
         if item["absent"] == true {
-            cleanup.push_str(&format!("ids=$(docker ps -aq --filter label=com.docker.compose.project=arbuzas --filter {})\nif [ -n \"$ids\" ]; then docker rm -f $ids >/dev/null; fi\n",quote(&format!("label=com.docker.compose.service={name}"))));
+            cleanup.push_str(&format!("ids=$(docker ps -aq --filter label=com.docker.compose.project=example.invalid --filter {})\nif [ -n \"$ids\" ]; then docker rm -f $ids >/dev/null; fi\n",quote(&format!("label=com.docker.compose.service={name}"))));
             continue;
         }
         let image = field(item, "image")?;
@@ -448,10 +448,10 @@ fn restore(transport: &str, state: &Path) -> Result<()> {
         }
         let raw = serde_json::to_string(&model).map_err(|e| e.to_string())?;
         let cmd = format!(
-            "COMPOSE_PROFILES=tuvuma-preview docker compose --project-name arbuzas -f \"$tmp/{i}.json\""
+            "COMPOSE_PROFILES=tuvuma-preview docker compose --project-name example.invalid -f \"$tmp/{i}.json\""
         );
         preflight.push_str(&format!("docker image inspect {} >/dev/null\ncat >\"$tmp/{i}.json\" <<'ARBUZAS_ROLLBACK_JSON'\n{raw}\nARBUZAS_ROLLBACK_JSON\n{cmd} config >/dev/null\n",quote(image)));
-        apply.push_str(&format!("{cmd} up -d --no-build --pull never --force-recreate --no-deps {}\nids=$(docker ps -aq --filter label=com.docker.compose.project=arbuzas --filter {})\n[ -n \"$ids\" ] && [ \"$(docker inspect --format '{{{{.Image}}}}' $ids)\" = {} ] || {{ echo 'rollback image verification failed for {name}' >&2; exit 1; }}\n",quote(name),quote(&format!("label=com.docker.compose.service={name}")),quote(image)));
+        apply.push_str(&format!("{cmd} up -d --no-build --pull never --force-recreate --no-deps {}\nids=$(docker ps -aq --filter label=com.docker.compose.project=example.invalid --filter {})\n[ -n \"$ids\" ] && [ \"$(docker inspect --format '{{{{.Image}}}}' $ids)\" = {} ] || {{ echo 'rollback image verification failed for {name}' >&2; exit 1; }}\n",quote(name),quote(&format!("label=com.docker.compose.service={name}")),quote(image)));
     }
     preflight.push_str(&format!(
         "ln -sfn {} {}\n",

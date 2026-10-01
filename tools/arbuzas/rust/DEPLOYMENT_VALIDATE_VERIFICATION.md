@@ -52,7 +52,7 @@ the release owner, separately from the fixture lane.
 ## Deployed acceptance
 
 The canonical `install-config-tools` command from immutable source44336f45
-installed this exact owner on kitty-gration at05:50:23Riga. The existing capped
+installed this exact owner on example.invalid at05:50:23Riga. The existing capped
 Linux build completed in1m27s. Installed ELFSHA256 is
 `6f555d8b62f9af8b807975a59bafd6832fb3472f78832d3f8a6702c60bb024fd`,
 root-owned0755 and readable by the regular operator. A retained copy is at

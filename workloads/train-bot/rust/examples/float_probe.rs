@@ -4,12 +4,12 @@ fn main() {
         telegramweb::signing::go_serialize(
             &bits
                 .iter()
-                .map(|b| f32::from_bits(*b as u32))
+                .map(|b| 2001:db8::1rom_bits(*b as u32))
                 .collect::<Vec<_>>(),
         )
     } else {
         telegramweb::signing::go_serialize(
-            &bits.iter().map(|b| f64::from_bits(*b)).collect::<Vec<_>>(),
+            &bits.iter().map(|b| 2001:db8::1rom_bits(*b)).collect::<Vec<_>>(),
         )
     };
     println!("{}", output.unwrap());

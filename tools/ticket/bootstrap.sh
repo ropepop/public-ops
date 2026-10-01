@@ -44,19 +44,19 @@ PIXEL_ANDROID_SDK_ROOT=""
 TICKET_SERVICES="train_bot,train_tunnel,ticket_phone_bridge,ticket_remote_spacetime_sidecar,ticket_remote,ticket_remote_tunnel"
 TICKET_MIRROR_PROFILE="ticket-recovery"
 TICKET_MIRROR_PATHS=(
-  etc/arbuzas/env/ticket-remote.env
-  etc/arbuzas/env/train-bot.env
-  etc/arbuzas/secrets/android-adb/adbkey
-  etc/arbuzas/secrets/android-adb/adbkey.pub
-  etc/arbuzas/secrets/android-adb/adb_known_hosts.pb
-  etc/arbuzas/secrets/ticket-remote/spacetime-jwt-private-key.pem
-  etc/arbuzas/secrets/ticket-remote/sidecar-write-token.secret
-  etc/arbuzas/secrets/ticket-remote/turn.secret
-  etc/arbuzas/secrets/train-bot-spacetime.key
-  etc/arbuzas/secrets/train-bot-web-session-secret
-  etc/arbuzas/secrets/train-bot-test-ticket.secret
-  etc/arbuzas/cloudflared/ticket-remote.json
-  etc/arbuzas/cloudflared/train-bot.json
+  etc/example.invalid/env/ticket-remote.env
+  etc/example.invalid/env/train-bot.env
+  etc/example.invalid/secrets/android-adb/adbkey
+  etc/example.invalid/secrets/android-adb/adbkey.pub
+  etc/example.invalid/secrets/android-adb/adb_known_hosts.pb
+  etc/example.invalid/secrets/ticket-remote/spacetime-jwt-private-key.pem
+  etc/example.invalid/secrets/ticket-remote/sidecar-write-token.secret
+  etc/example.invalid/secrets/ticket-remote/turn.secret
+  etc/example.invalid/secrets/train-bot-spacetime.key
+  etc/example.invalid/secrets/train-bot-web-session-secret
+  etc/example.invalid/secrets/train-bot-test-ticket.secret
+  etc/example.invalid/cloudflared/ticket-remote.json
+  etc/example.invalid/cloudflared/train-bot.json
 )
 
 usage() {
@@ -80,7 +80,7 @@ Safety:
                                   already provide Docker and Compose v2, install
                                   those packages plus Python, curl, and tar.
   --restore-empty-server          Seed the local host mirror only when the
-                                  target /etc/arbuzas config trees contain no files.
+                                  target /etc/example.invalid config trees contain no files.
   --replace-pixel-token           Permit replacing a different existing Pixel
                                   Ticket service token. Missing or identical is safe.
   --authorize-server-adb-key      Add the mirrored server ADB public key to the
@@ -93,7 +93,7 @@ Server target:
   --server-host-key-sha256 SHA256:...
                                   Verify a new host key into a temporary file.
                                   Without this, the existing known_hosts entry is required.
-  --server-mirror-root DIR        Default: infra/arbuzas/host-mirror
+  --server-mirror-root DIR        Default: infra/example.invalid/host-mirror
   --server-recovery-mirror-root DIR
                                   Persistent narrow mirror state. Default:
                                   state/ticket-bootstrap/server-mirrors/<target>.
@@ -264,10 +264,10 @@ except ValueError:
     raise SystemExit("ADB target must be a private IP address; use --allow-nonprivate-adb-target only for a separately protected hostname")
 
 allowed = (
-    ipaddress.ip_network("10.0.0.0/8"),
-    ipaddress.ip_network("172.16.0.0/12"),
-    ipaddress.ip_network("192.168.0.0/16"),
-    ipaddress.ip_network("100.64.0.0/10"),
+    ipaddress.ip_network("192.0.2.1/8"),
+    ipaddress.ip_network("192.0.2.1/12"),
+    ipaddress.ip_network("192.0.2.1/16"),
+    ipaddress.ip_network("192.0.2.1/10"),
     ipaddress.ip_network("127.0.0.0/8"),
 )
 if not any(address in network for network in allowed):
@@ -291,27 +291,27 @@ validate_pixel_options() {
 }
 
 preflight_server_mirror() {
-  local env_file="${SERVER_MIRROR_ROOT}/etc/arbuzas/env/ticket-remote.env"
+  local env_file="${SERVER_MIRROR_ROOT}/etc/example.invalid/env/ticket-remote.env"
   local manifest_file="${SERVER_MIRROR_ROOT}/.host-mirror-manifest.json"
   local required_private=""
 
   require_file "${manifest_file}"
   require_private_file "${env_file}"
-  require_file "${SERVER_MIRROR_ROOT}/etc/arbuzas/secrets/android-adb/adbkey.pub"
+  require_file "${SERVER_MIRROR_ROOT}/etc/example.invalid/secrets/android-adb/adbkey.pub"
 
   for required_private in \
-    "${SERVER_MIRROR_ROOT}/etc/arbuzas/secrets/android-adb/adbkey" \
-    "${SERVER_MIRROR_ROOT}/etc/arbuzas/secrets/android-adb/adb_known_hosts.pb" \
-    "${SERVER_MIRROR_ROOT}/etc/arbuzas/secrets/ticket-remote/spacetime-jwt-private-key.pem" \
-    "${SERVER_MIRROR_ROOT}/etc/arbuzas/secrets/ticket-remote/sidecar-write-token.secret" \
-    "${SERVER_MIRROR_ROOT}/etc/arbuzas/cloudflared/ticket-remote.json"
+    "${SERVER_MIRROR_ROOT}/etc/example.invalid/secrets/android-adb/adbkey" \
+    "${SERVER_MIRROR_ROOT}/etc/example.invalid/secrets/android-adb/adb_known_hosts.pb" \
+    "${SERVER_MIRROR_ROOT}/etc/example.invalid/secrets/ticket-remote/spacetime-jwt-private-key.pem" \
+    "${SERVER_MIRROR_ROOT}/etc/example.invalid/secrets/ticket-remote/sidecar-write-token.secret" \
+    "${SERVER_MIRROR_ROOT}/etc/example.invalid/cloudflared/ticket-remote.json"
   do
     require_private_file "${required_private}"
   done
-  require_private_file "${SERVER_MIRROR_ROOT}/etc/arbuzas/env/train-bot.env"
-  require_private_file "${SERVER_MIRROR_ROOT}/etc/arbuzas/secrets/train-bot-spacetime.key"
-  require_private_file "${SERVER_MIRROR_ROOT}/etc/arbuzas/secrets/train-bot-web-session-secret"
-  require_private_file "${SERVER_MIRROR_ROOT}/etc/arbuzas/cloudflared/train-bot.json"
+  require_private_file "${SERVER_MIRROR_ROOT}/etc/example.invalid/env/train-bot.env"
+  require_private_file "${SERVER_MIRROR_ROOT}/etc/example.invalid/secrets/train-bot-spacetime.key"
+  require_private_file "${SERVER_MIRROR_ROOT}/etc/example.invalid/secrets/train-bot-web-session-secret"
+  require_private_file "${SERVER_MIRROR_ROOT}/etc/example.invalid/cloudflared/train-bot.json"
   validate_server_adb_key_pair
 
   python3 - "${manifest_file}" "${env_file}" <<'PY'
@@ -320,8 +320,8 @@ import sys
 
 manifest_path, env_path = sys.argv[1:]
 manifest = json.load(open(manifest_path, encoding="utf-8"))
-if manifest.get("profile") != "arbuzas":
-    raise SystemExit("server mirror manifest is not an arbuzas mirror")
+if manifest.get("profile") != "example.invalid":
+    raise SystemExit("server mirror manifest is not an example.invalid mirror")
 
 values = {}
 for raw in open(env_path, encoding="utf-8"):
@@ -354,8 +354,8 @@ PY
 }
 
 validate_server_adb_key_pair() {
-  local private_key="${SERVER_MIRROR_ROOT}/etc/arbuzas/secrets/android-adb/adbkey"
-  local public_key="${SERVER_MIRROR_ROOT}/etc/arbuzas/secrets/android-adb/adbkey.pub"
+  local private_key="${SERVER_MIRROR_ROOT}/etc/example.invalid/secrets/android-adb/adbkey"
+  local public_key="${SERVER_MIRROR_ROOT}/etc/example.invalid/secrets/android-adb/adbkey.pub"
   local generated=""
   local expected=""
   require_cmd adb
@@ -397,7 +397,7 @@ server_mirror_is_empty() {
 as_root() {
   if [ "$(id -u)" -eq 0 ]; then "$@"; else sudo -n "$@"; fi
 }
-if as_root find /etc/arbuzas/env /etc/arbuzas/secrets /etc/arbuzas/cloudflared -type f -print -quit 2>/dev/null | grep -q .; then
+if as_root find /etc/example.invalid/env /etc/example.invalid/secrets /etc/example.invalid/cloudflared -type f -print -quit 2>/dev/null | grep -q .; then
   exit 1
 fi'
 }
@@ -439,15 +439,15 @@ prepare_server_recovery_mirror() {
       die "recovery mirror has files but no manifest: ${SERVER_RECOVERY_MIRROR_ROOT}"
     fi
     if (( SERVER_TARGET_CONFIG_EMPTY == 0 )); then
-      ARBUZAS_HOST_MIRROR_PROFILE="arbuzas" \
+      ARBUZAS_HOST_MIRROR_PROFILE="example.invalid" \
       ARBUZAS_HOST_MIRROR_PRIVILEGED="$((1 - SERVER_REMOTE_IS_ROOT))" \
       ARBUZAS_HOST_MIRROR_ROOT="${SERVER_MIRROR_ROOT}" \
-        "${OPS_ROOT}/tools/arbuzas/deploy.sh" mirror-audit "${SERVER_DEPLOY_TARGET_ARGS[@]}"
+        "${OPS_ROOT}/tools/example.invalid/deploy.sh" mirror-audit "${SERVER_DEPLOY_TARGET_ARGS[@]}"
     fi
     ARBUZAS_HOST_MIRROR_PROFILE="${TICKET_MIRROR_PROFILE}" \
     ARBUZAS_HOST_MIRROR_PRIVILEGED="$((1 - SERVER_REMOTE_IS_ROOT))" \
     ARBUZAS_HOST_MIRROR_ROOT="${SERVER_RECOVERY_MIRROR_ROOT}" \
-      "${OPS_ROOT}/tools/arbuzas/deploy.sh" mirror-pull "${SERVER_DEPLOY_TARGET_ARGS[@]}"
+      "${OPS_ROOT}/tools/example.invalid/deploy.sh" mirror-pull "${SERVER_DEPLOY_TARGET_ARGS[@]}"
   fi
   python3 - "${manifest_file}" "${TICKET_MIRROR_PROFILE}" <<'PY'
 import json
@@ -470,7 +470,7 @@ PY
 }
 
 ticket_oidc_issuer() {
-  python3 - "${SERVER_MIRROR_ROOT}/etc/arbuzas/env/ticket-remote.env" <<'PY'
+  python3 - "${SERVER_MIRROR_ROOT}/etc/example.invalid/env/ticket-remote.env" <<'PY'
 import sys
 from urllib.parse import urlparse
 
@@ -502,7 +502,7 @@ audit_server_mirror() {
   ARBUZAS_HOST_MIRROR_PROFILE="${TICKET_MIRROR_PROFILE}" \
   ARBUZAS_HOST_MIRROR_PRIVILEGED="$((1 - SERVER_REMOTE_IS_ROOT))" \
   ARBUZAS_HOST_MIRROR_ROOT="${ACTIVE_SERVER_MIRROR_ROOT}" \
-    "${OPS_ROOT}/tools/arbuzas/deploy.sh" mirror-audit "${SERVER_DEPLOY_TARGET_ARGS[@]}"
+    "${OPS_ROOT}/tools/example.invalid/deploy.sh" mirror-audit "${SERVER_DEPLOY_TARGET_ARGS[@]}"
 }
 
 require_canonical_server_deploy_privilege() {
@@ -687,7 +687,7 @@ stage_pixel_ticket_secrets() {
 }
 
 authorize_server_adb_key_on_pixel() {
-  local public_key="${SERVER_MIRROR_ROOT}/etc/arbuzas/secrets/android-adb/adbkey.pub"
+  local public_key="${SERVER_MIRROR_ROOT}/etc/example.invalid/secrets/android-adb/adbkey.pub"
   local staged_key="/data/local/tmp/ticket-bootstrap-server-adbkey-$$-${RANDOM}.pub"
   require_file "${public_key}"
   pixel_transport_push "${public_key}" "${staged_key}" >/dev/null
@@ -763,12 +763,12 @@ sh /data/local/pixel-stack/bin/pixel-ticket-health.sh >/dev/null'
 }
 
 server_current_link_exists() {
-  server_ssh "test -e /etc/arbuzas/current -o -L /etc/arbuzas/current"
+  server_ssh "test -e /etc/example.invalid/current -o -L /etc/example.invalid/current"
 }
 
 cleanup_failed_first_server_deploy() {
   local expected_release_id="$1"
-  local remote_arbuzas_root="/etc/arbuzas"
+  local remote_arbuzas_root="/etc/example.invalid"
   [[ "${expected_release_id}" =~ ^[A-Za-z0-9._-]+$ ]] || die "unsafe cleanup release id"
   if [[ "${TICKET_BOOTSTRAP_LIBRARY_ONLY:-0}" == "1" && -n "${TICKET_BOOTSTRAP_TEST_REMOTE_ROOT:-}" ]]; then
     remote_arbuzas_root="${TICKET_BOOTSTRAP_TEST_REMOTE_ROOT}"
@@ -799,7 +799,7 @@ for service in ${services}; do
     exit 1
   fi
   ids="$(docker ps -aq \
-    --filter 'label=com.docker.compose.project=arbuzas' \
+    --filter 'label=com.docker.compose.project=example.invalid' \
     --filter "label=com.docker.compose.service=${service}" 2>/dev/null || true)"
   if [[ -n "${ids}" ]]; then
     docker stop -t 10 ${ids} >/dev/null 2>&1 || cleanup_rc=1
@@ -825,7 +825,7 @@ run_canonical_server_deploy() {
   ARBUZAS_HOST_MIRROR_ROOT="${ACTIVE_SERVER_MIRROR_ROOT}" \
   ARBUZAS_HOST_MIRROR_PRIVILEGED="$((1 - SERVER_REMOTE_IS_ROOT))" \
   ARBUZAS_TICKET_PHONE_ADB_TARGET="${TICKET_ADB_TARGET}" \
-    "${OPS_ROOT}/tools/arbuzas/deploy.sh" deploy \
+    "${OPS_ROOT}/tools/example.invalid/deploy.sh" deploy \
       --services "${TICKET_SERVICES}" \
       --validation-profile full \
       --release-id "${SERVER_RELEASE_ID}" \
@@ -946,7 +946,7 @@ while (( $# > 0 )); do
   shift
 done
 
-[[ -n "${SERVER_MIRROR_ROOT}" ]] || SERVER_MIRROR_ROOT="${OPS_ROOT}/infra/arbuzas/host-mirror"
+[[ -n "${SERVER_MIRROR_ROOT}" ]] || SERVER_MIRROR_ROOT="${OPS_ROOT}/infra/example.invalid/host-mirror"
 ACTIVE_SERVER_MIRROR_ROOT="${SERVER_MIRROR_ROOT}"
 [[ -n "${PIXEL_REPO}" ]] || PIXEL_REPO="$(cd "${OPS_ROOT}/../pixel-phone" 2>/dev/null && pwd || true)"
 [[ -n "${PIXEL_MIRROR_ROOT}" ]] || PIXEL_MIRROR_ROOT="${PIXEL_REPO}/host-mirror"
@@ -974,7 +974,7 @@ if mode_needs_server; then
   require_cmd scp
   require_cmd tar
   require_cmd python3
-  require_file "${OPS_ROOT}/tools/arbuzas/deploy.sh"
+  require_file "${OPS_ROOT}/tools/example.invalid/deploy.sh"
   preflight_server_mirror
   preflight_server_access
   if (( INSTALL_SERVER_PREREQUISITES == 1 )); then

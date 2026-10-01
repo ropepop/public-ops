@@ -11,7 +11,7 @@ owns canonical installation and shared-helper rollback/restoration.
 `deployment_upload.rs` SHA256
 `3327bf6f8b638e46db325d3bfc39476611a4ec427b6028e864ded64e81b122ce`
 is a selector in the existing deployment validator. Its independent oracle is
-the actual Python body in `b4b1aff2:tools/arbuzas/deploy.sh`.
+the actual Python body in `b4b1aff2:tools/example.invalid/deploy.sh`.
 
 Both owners require a non-symlink directory with exactly 0700 permissions, a
 regular non-symlink payload with exactly 0600 permissions, and an absent or
@@ -73,7 +73,7 @@ These cases do not prove SSH-channel cancellation.
 
 The actual current upload function was then loaded with its actual
 `run_ssh`, `remote_target`, `remote_shell` and `shell_quote` functions and the
-explicit `ropepop@kitty-gration` target. The installed d78 helper lacks the new
+explicit `user@example.invalid` target. The installed d78 helper lacks the new
 ABI. Upload to a previously absent finite path beneath
 `/tmp/upload-native-abi-review-<owned suffix>/never-created/file` failed with the
 expected prerequisite message. A separate actual SSH check proved the entire
@@ -110,7 +110,7 @@ The actual caller source SHA256 was
 The real SSH fixture loaded only canonical `require_cmd`, `remote_target`,
 `run_ssh`, `shell_quote`, `remote_shell` and `upload_remote_file` from that clean
 source. It used the existing SSH configuration and explicit
-`ropepop@kitty-gration`, without a transport substitute or root operations.
+`user@example.invalid`, without a transport substitute or root operations.
 The eight recorded scenarios passed:
 
 - Binary upload: 94,208 bytes, exact SHA256, normal-user ownership and 0600;

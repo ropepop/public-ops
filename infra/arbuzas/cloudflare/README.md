@@ -2,7 +2,7 @@
 
 `ticket-response-privacy-rule.json` is prepared but **not applied**. Add this
 single rule to the existing zone-level `http_response_headers_transform`
-ruleset; preserve every other rule. It matches only `ticket.jolkins.id.lv`.
+ruleset; preserve every other rule. It matches only `example.invalid`.
 It clears the browser's NEL policy and its `cf-nel` reporting endpoint, because
 HTTP error reports can otherwise contain invitation URL query strings.
 

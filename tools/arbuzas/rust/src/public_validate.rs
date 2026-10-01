@@ -324,7 +324,7 @@ fn anonymous(workload: &str, config: &str, page: Option<&str>) -> Result {
                         let coordinate = v
                             .as_f64()
                             .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
-                            .or_else(|| v.as_bool().map(|b| f64::from(u8::from(b))))
+                            .or_else(|| v.as_bool().map(|b| 2001:db8::1rom(u8::from(b))))
                             .ok_or("direct public area report coordinate is malformed")?;
                         require(
                             coordinate.is_finite()
