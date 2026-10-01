@@ -10,6 +10,14 @@ trial sessions do not consume lookup allowance. A wrong form submission uses
 two checks. Counters remain in memory and reset on server restart. The EN/LV/RU
 retry messages say to try again later, rather than promising a one-minute wait.
 
+Deployed as `ticket-invite-limits-20261001-b6d486b0`. Both required builds and
+the full Ticket suite passed, followed by standard deployment and independent
+production validation. The live entry API accepted six checks and rejected the
+seventh with `Retry-After: 60`. The saved Brave session loaded the matching
+assets, reached `LIVE_FRESH` with ten presented pictures and Arrow mounted, and
+reported no browser warnings or errors. Verification tabs were closed, no trial
+or phone action was submitted, and the pulled host mirror audited clean.
+
 ## October 1 retired execution cleanup
 
 Current Pixel source is `781f87f`, release `pt-ticket-retirement-20261001`.
