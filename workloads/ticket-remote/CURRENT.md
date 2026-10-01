@@ -1,5 +1,21 @@
 # Current Ticket
 
+## October 1 retired execution cleanup
+
+Current Pixel source is `781f87f`, release `pt-ticket-retirement-20261001`.
+Ticket's database now rejects new earlier-activated-ticket switches and no longer
+dispatches their exclusive execution path. Historical duplicates, request
+decoding, terminal journals and settlement stay compatible; unfinished retained
+work is preserved. The existing viewer/server release below remains unchanged.
+
+After deployment, the saved Brave session passed latest-unused opening, actual
+slider registration, latest opening plus registration, eight-digit inspection
+code delivery/dismissal/cleanup, and cancelled gesture/code-entry checks. No
+previous-ticket return option or browser errors appeared. Natural final quiet
+passed at 09:09:54Z and remained quiet at 09:12:13Z under the existing timers.
+The temporary test connection was removed. Exact versions, requests, rollback,
+counts and proof limits are in the [cleanup report](../../ops/reports/2026-10-01-ponytail-cleanup.md).
+
 ## September 30 inspection-code repair
 
 The final phone APK is clean source `f04aac1`, release
