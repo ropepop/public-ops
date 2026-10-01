@@ -1,5 +1,15 @@
 # Current Ticket
 
+## October 1 invitation-code lookup limits
+
+New trial-invitation checks share rolling service limits of 20 per minute,
+60 per hour and 500 per 24 hours, plus six checks per IP address per minute.
+The longest active limit determines the retry wait; rejected retries do not
+extend it. Validated codes retain their five-minute exemption, and established
+trial sessions do not consume lookup allowance. A wrong form submission uses
+two checks. Counters remain in memory and reset on server restart. The EN/LV/RU
+retry messages say to try again later, rather than promising a one-minute wait.
+
 ## October 1 retired execution cleanup
 
 Current Pixel source is `781f87f`, release `pt-ticket-retirement-20261001`.

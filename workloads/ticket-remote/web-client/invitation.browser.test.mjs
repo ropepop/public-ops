@@ -207,7 +207,7 @@ function probe() {
         : mode === 'entry-legacy-link' ? location.origin + '/?invite=0123456789abcdefghijklmnopqrstuv' : '01234567';
       input.value = value; form.requestSubmit(); await pause();
       check(window.fixtureCalls.at(-1).body.link === value, 'entry submits the supplied invitation');
-      if (mode === 'entry-rate-limited') check(text('#invitationEntryStatus').includes('try again in a minute'), 'throttled entry gives retry guidance');
+      if (mode === 'entry-rate-limited') check(text('#invitationEntryStatus').includes('try again later'), 'throttled entry gives retry guidance without promising a one-minute wait');
     } else if (mode === 'installed' || mode === 'remembered') {
       check(window.fixtureCalls.filter(call => call.url.endsWith('/start')).length === 1, 'existing app or choice resumes trial once');
       check(location.hash === '#trial-started', 'trial resume navigates to viewer');
