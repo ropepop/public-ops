@@ -1,59 +1,85 @@
-# Pixel source handoff and cloud development
+# Shared local and cloud development
 
-Canonical private source is `ropepop/pixel-phone-canonical`. Keep the current checkout/branch and preserve unrelated work. The SDR worktree is another branch of this same repository, not another cloud project. GitHub hands off tracked source checkpoints; it is not the phone's installed release or latest runtime configuration.
+Ops and Pixel use the same Git handoff and build/test entrypoints on Mac, Codex Cloud and Cursor Cloud. Their existing private repositories remain independent sources of truth. Root AGENTS.md supplies this repository's expected identity. No automatic deployment follows a commit or push.
 
-## Start and finish
+## Start and finish every task
 
-Before editing source:
-
-```bash
-python3 tools/agents/sync.py start --repository ropepop/pixel-phone-canonical
-```
-
-Uses existing Git authentication and the expected canonical origin; no live `gh` requirement or task-wide ownership receipt. Fetch the current remote branch; clean behind work fast-forwards. Dirty/behind, divergence, detached HEAD, unpublished remote branch and auth/network failures stop without stash/reset/rebase/merge. Dirty work is preserved if no update is needed. Read-only inspection requires no synchronization lease.
-
-After relevant checks and review:
+From the current checkout, before editing:
 
 ```bash
-python3 tools/agents/sync.py finish --repository ropepop/pixel-phone-canonical --message 'Task result' -- exact/source.kt exact/doc.md
+python3 tools/agents/sync.py start --repository ropepop/REPOSITORY --task UNIQUE_TASK_NAME
 ```
 
-Re-fetch, reject incoming/divergent state and unrelated pre-staged work, stage exact root-relative intended files/deletions, commit with normal hooks, push normally and verify remote SHA. No broad staging or automatic phone/deployment operation. No-path finish retries/submits already committed reviewed work. All ahead commits are submitted, not only the named files. Failed hooks retain the index for explicit inspection.
+Replace REPOSITORY with `ops` or `pixel-phone-canonical`, as appropriate. Keep the same unique task name through the task. The helper verifies origin against a live private GitHub repository and checks that there is exactly one matching push URL; it fetches and compares the current branch. A clean checkout behind its remote fast-forwards. Dirty work is never stashed, reset, rebased or overwritten. Dirty/behind, divergent, missing remote base, detached HEAD, offline or auth failures stop synchronization and leave files intact. Do not proceed using an assumed latest state. Report the blocker; useful independent inspection can continue.
 
-Coordinate overlapping writers on the same checkout/shared branch; only helper command execution has a short per-checkout lock. Different worktrees have independent command locks; cloud clones have no shared lease. Ordinary push rejects remote races. This is not an external-editor lock or new branch/PR policy.
+The shared Git directory records one task owner across local worktrees. Another owner cannot start or finish until the existing owner completes or explicitly releases its handoff. This prevents overlapping local worktrees from independently pushing. Across separate machines/cloud clones, coordinate one writer per branch; the helper re-fetches at finish and refuses if the remote changed. Normal push rejects racing non-fast-forward updates. Never force-push, bypass hooks or auto-merge.
 
-## Preserve the existing plaintext and runtime model
+Use the existing current branch; do not switch canonical Mac main or another agent's worktree unexpectedly. For an unpublished task branch, start compares against private remote `main` (or explicit `--base-branch`). Finish performs a normal branch-creation push only after auditing its entire reachable history for protected paths/content. A credential-bearing base blocks transmission; the user must handle that history. A missing remote base stops the helper. Prefer a separate task branch when concurrent work is needed. Two projects may use different branches; record both base/finish SHAs for coordinated changes.
 
-`host-mirror/`, `state/`, private env files, generated APKs/caches and sensitive evidence remain ignored exactly as before. No alignment with Ops tracking is required. Their plaintext local paths/values stay intact. Source start/finish never pulls/pushes device configuration and never stages ignored mirror/state.
-
-The assistant cannot stage or transmit credentials or credential-bearing history. The helper's conservative path/content checks report a user handoff without printing values; they are not repository storage policy or a proof of arbitrary source safety. For intended nonsecret work whose submission is blocked, use `finish --user-submit` with the same message/files and report the local checkpoint pending user submission. The user handles any intended credential transmission personally. No secret migration, unignore or history rewrite follows from this boundary.
-
-## Existing operational owners
-
-Root AGENTS.md and `docs/runbooks/ROOT_OPERATIONS.md` define current phone scope: Ticket, SSH/ADB access over existing Tailscale, management and required cleanup. `orchestrator/modules/registry/modules.yaml` is current; old starter examples are not authorization to revive bots/DNS/notifiers.
-
-`tools/pixel/redeploy.sh` delegates to `orchestrator/scripts/android/pixel_redeploy.sh`. Preserve its smart build/redeploy/validation and installed-release/provenance handling. Configuration uses mirror-pull/audit/push/deploy-config first. Normal APK redeploy does not push pending mirror edits. Config transitions retain old files needed by the running APK, deploy/verify the new APK, then remove legacy files through a second audited push. The shared mirror engine excludes runtime artifact trees and the retired ViVi-login file. Do not restore or copy excluded credentials just because an old file remains on disk.
-
-Operational mirror commands require a sibling `../ops` checkout: `tools/pixel/host_mirror.py` calls `../ops/tools/example.invalid/host-mirror.sh`, which builds the existing Rust mirror owner. This dependency is for operational mirror workflows; independent Pixel build-only checks do not require Ops or production credentials. When both projects are needed, preserve sibling names and review both source checkpoints. Template sync/parity commands separately maintain canonical SSH/VPN templates and embedded Android assets; they are not Git or device synchronization.
-
-## Build-only recipes
+After completing checks, review the diff and submit only the intended nonsecret files:
 
 ```bash
-bash tools/cloud/setup.sh jvm
-bash tools/cloud/check.sh jvm
-# APK source build, when SDK/NDK are provisioned:
-bash tools/cloud/setup.sh apk
-bash tools/cloud/check.sh apk
+python3 tools/agents/sync.py finish --repository ropepop/REPOSITORY --task UNIQUE_TASK_NAME --message 'Describe completed work' -- exact/file.py exact/doc.md
 ```
 
-Default `jvm` prepares Pixel-health Rust dependencies and the named Gradle test classes; check runs core-config, health, root-exec, runtime-installer and supervisor JVM tests through their existing native JNI dependency. It does not require Node/npm, SSH/ADB or a sibling Ops checkout. Supply Java 17 and Rust/Cargo plus normal native build prerequisites. Existing Gradle wrapper/plugin versions remain unchanged.
+An empty path list submits already committed safe work. Exact files/tracked deletions only: directories, wildcards, absolute paths and pre-staged changes are rejected. Unrelated work stays untouched. Hooks run normally. A hook failure can leave intended files staged; inspect and recover that index explicitly before retrying. Network/push failures retain the task owner and work/commit for retry. After a successful push, the helper verifies remote HEAD equals local HEAD and releases ownership.
 
-`apk` additionally needs SDK platform 35, verified NDK (current Mac: 27.1.12297006), Rust `aarch64-linux-android`, and original SDK/NDK/JAVA_HOME variables. It fetches the existing keyboard dependencies (the keyboard build uses locked offline Cargo), then the check invokes `build_orchestrator_apk.sh --profile standard`, which runs tests and assembles. Existing scripts select Darwin/Linux NDK tools; setup does not install system tooling, create signing/access credentials or bootstrap a phone. Dependency preparation is not proof that every APK task can run offline; validate a fresh provider build.
+The helper checks all outgoing commits, including pre-existing ahead commits, for protected paths and common credential patterns without logging matching content. It validates every historical version, not just the final tree. Two exact generated Ops metadata paths are recognized: the mirror manifest (only path/mode/size/SHA metadata) and current release.env (known scalar deployment fields, with the credential field required to be empty). Unknown fields, nonempty credentials, other mirror files and a secret later removed by a follow-up commit still block submission. It is a conservative backstop, not proof that arbitrary source/history is secret-free. Agents must review intended changes and never include credentials, private runtime state, customer data or unrelated work. Existing ahead history must be independently deemed safe before transmission. Do not use an alternate command to bypass a blocked credential check. Report completion as local-only/push-pending when transmission or connectivity is blocked. For an explicitly local preparation task with uncleared existing history, `finish --local-only` commits reviewed intended nonsecret files without transmission and retains ownership; report pending submission and release only after inspection. It is not successful cloud synchronization.
 
-## Providers and acceptance
+After inspecting an abandoned/blocked task, its owner can release the receipt with:
 
-Cursor adapter runs `setup.sh jvm`; choose `apk` explicitly if that environment needs APK builds. Codex uses the same named recipe through its available setup/install control. Verify fresh Linux toolchain/build behavior, existing Git auth and actual checkout paths before claiming cloud readiness. No provider clone of credentials or environment/access grant is performed by these files.
+```bash
+python3 tools/agents/sync.py release --repository ropepop/REPOSITORY --task UNIQUE_TASK_NAME
+```
 
-Ticket browser work starts in sibling Ops `workloads/ticket-remote/CURRENT.md`. Pixel-local and public viewers are separate implementations. Source checks, assembled APK, installed identity, mirror/config parity, relay/durable Ticket state, saved signed-in Brave acceptance and physical phone behavior are distinct outcomes. A passing cached test or build does not prove the current product journey. USB/rooted-phone, private SSH/ADB networking and authenticated Mac browser work retain their existing local procedures.
+This only releases ownership; it does not discard, stage, commit or transmit work. Do not release another task's active ownership or call it synchronized. On successful tasks the helper releases automatically. No account-level permission policy is introduced: normal reviewed nonsecret task commits/pushes are part of the requested persistent workflow.
 
-Rollback handoff-only changes through reviewed source commits, preserving history, ignored plaintext, installed Ticket release and all existing operational owners.
+## Existing plaintext arrangement
+
+Keep plaintext configuration in the current relative paths. Ops's `infra/example.invalid/host-mirror/` includes tracked private operational material. Pixel's `host-mirror/` remains ignored and local, matching its current protection. The agent must not unignore, stage, commit, copy, upload or push credential-bearing files or history. Pixel alignment means the same instructions/commands and mirror-first operating model, not silently changing which secrets are tracked.
+
+**Remaining user-managed step:** choose exactly which Pixel plaintext mirror files should be present in its private cloud checkout/runtime, and personally provision/commit/upload them via an authorized credential handoff. Likewise, approve and perform transmission of existing credential-bearing Ops history before connecting cloud clones. Agents do not implement this step or change protection rules. Build-only tests generally need no runtime secrets.
+
+Safe provisioning boundaries: Ops `infra/example.invalid/host-mirror/`, local overrides under `infra/example.invalid/docker/env/`; Pixel `host-mirror/`, `access/`, `orchestrator/configs/`; machine-local SSH identities/config and Android ADB identity; optional Android signing material; Spacetime authentication. Never dump these or log expanded Compose/env configurations. Only names, roles and required paths belong in handoffs. Device/host mirror changes retain the existing pull/audit/push procedures and require their own task authorization.
+
+## Shared setup and checks
+
+Provision toolchains through provider environment setup; the script does not install system software or alter the Mac:
+
+```bash
+bash tools/cloud/setup.sh
+bash tools/cloud/check.sh quick
+bash tools/cloud/check.sh full
+```
+
+Setup verifies tools, uses tracked lockfiles for active npm/Rust dependencies and skips archived/generated output. npm installation disables lifecycle scripts; explicitly run the repository build commands afterwards. Re-run setup when dependency lockfiles change. It does not fetch/push project source, log secrets, start production services, access devices or create credentials. Private-origin verification uses `gh` at task start, not a token stored in source.
+
+Common prerequisites: Bash, Git, gh (provider-supported GitHub auth), Python 3, make, Node/npm, Rust/Cargo and native build tools/pkg-config/OpenSSL. Ops: Go 1.26.7 (modules declare 1.26.0), Rust 1.94 per existing images, and Spacetime CLI compatible with the existing 2.6 module/generation contracts, available on PATH or `~/.local/bin`. Pin Node to the version validated by the cloud Build; no untested upgrade is imposed.
+
+Pixel: Java 17, Kotlin 2.1.10, Android plugin 8.5.2 and current Gradle 9.3.1 wrapper, SDK platform 35, verified pinned Android NDK and Rust Android arm64 target. Set `JAVA_HOME`, `ANDROID_SDK_ROOT` / `ANDROID_HOME`, `ANDROID_NDK_HOME`; install `aarch64-linux-android` through the provider tool provisioning. Current scripts already select Darwin/Linux NDK tools. Validate the plugin/wrapper combination before changing versions; no upgrade is part of this work. Prefetched Cargo dependencies allow the keyboard's existing offline build.
+
+Quick Ops checks run Ticket web tests/build; full adds Ticket, Satiksme and Train named make test targets. Quick Pixel runs named JVM modules (and their existing native dependency); full uses the existing standard APK build/test script. These commands are build/local-test profiles, not hardware/production acceptance. Before adding other tests, classify their side effects; do not run blanket operational/live suites.
+
+## Codex Cloud recipe (not yet cloud-tested)
+
+Use current Codex Cloud, not the legacy Code Review environment. User connects only the two existing private repositories after completing the credential transmission boundary. Prefer one private multi-repository environment for coordinated work; separate environments also work. Have setup provision the tool versions above and invoke each repository's `tools/cloud/setup.sh` at its actual checkout path. Both recipes share repository files and existing application commands.
+
+Set Install script to the corresponding `bash tools/cloud/setup.sh`; Start skill instructs the agent to run the start handoff with a unique task name, then the quick check when appropriate. Do not use a fixed task name or run sync during snapshot installation. A new task must run start; if source-control verification is unavailable, report the blocker. Review configuration and publish only after authorization. Verify in a fresh task; repeat setup/republish when dependencies change. No cloud environment is created by this local change.
+
+Use package-manager destinations and add only required download hosts. No production networking, VPN, tunnel, privileged container or device access in the initial environment. Current Codex supports direct variables and HTTPS proxy network secrets; placeholders do not reproduce plaintext files or SSH/ADB keys. The user provisions any approved file-consuming config at the original relative paths; do not redesign the plaintext architecture.
+
+## Cursor Cloud recipe (not yet cloud-tested)
+
+The checked-in `.cursor/environment.json` calls the same setup script during Build. Provision missing toolchains through Cursor's environment setup, then build the environment. In a multi-repo environment, choose one primary configuration to call both repositories' scripts at verified paths. Do not assume both configs are combined automatically. Avoid redundant full install invocations.
+
+No startup command is configured because build/test work needs no production service. For a requested development preview, add explicit local-only processes separately. Builds preserve disk state, not running processes or shell exports. Persist PATH/SDK locations through supported environment settings. Start each task with the handoff helper, and finish with reviewed explicit task files. A failed Build leaves the last successful Build active. Docker support has nested-container caveats and is optional, not required for initial unit/build profiles.
+
+## Parity and rollback
+
+Expected: identical tracked source SHA/lockfiles/instructions, the same Git synchronization policy and repository commands; Linux SDK/tool paths supplied explicitly. Runtime plaintext relative paths can match after user handoff. Byte-identical binaries, Mac absolute paths, installed phone state and Mac sessions do not automatically match.
+
+Not cloud-verified: actual toolchain combination, resource limits, Docker daemon/storage/cgroups, browser/GPU/HDR behavior, provider authentication, remote push and multi-repo checkout layout. Mac USB/rooted Pixel effects remain local. LAN/Tailscale/SSH/ADB and external-host operations require approved connectivity and credentials; documented VPN support does not prove raw SSH/ADB compatibility. Preserve the current Brave session for required live user verification. MeshCentral is never used to bypass a denial.
+
+Rollback these preparation files/instructions with a reviewed revert per private repository. Preserve mirrors, state and existing work. Stop task writers, release only owned receipts after inspection, return Cursor to a prior successful Build or republish the prior Codex setup. No credentials, live services or public repositories are changed by these preparation files.
+
+Official lifecycle references checked 2026-10-02: [Codex Cloud environments](https://learn.chatgpt.com/docs/environments/cloud-environments), [Cursor environment setup](https://cursor.com/docs/cloud-agent/setup). Recipes above remain untested until approved provider execution.
