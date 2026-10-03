@@ -4,6 +4,7 @@ import argparse
 import fcntl
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -21,9 +22,17 @@ def verify_origin(repository):
                 f'ssh://user@example.invalid/{repository}'}
     if Path(repository).is_absolute():
         expected = {repository}
-    if len(origin) != 1 or origin[0].removesuffix('.git') not in {url.removesuffix('.git') for url in expected}:
+
+    def matches(url):
+        # Providers may inject authentication via insteadOf; retain it for Git, never log it.
+        if not Path(repository).is_absolute():
+            url = re.sub(r'^https://[^/@?#\\\s]+@github\.com/', 'https://github.com/', url)
+        return url.removesuffix('.git') in {value.removesuffix('.git') for value in expected}
+
+    if len(origin) != 1 or not matches(origin[0]):
         raise RuntimeError('Origin differs from the expected canonical repository.')
-    if git('remote', 'get-url', '--push', '--all', 'origin').splitlines() != origin:
+    push = git('remote', 'get-url', '--push', '--all', 'origin').splitlines()
+    if len(push) != 1 or not matches(push[0]):
         raise RuntimeError('Separate or multiple push destinations need explicit review.')
 
 

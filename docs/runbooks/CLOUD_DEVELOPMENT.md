@@ -16,6 +16,8 @@ bash tools/cloud/setup.sh all
 
 The helper verifies the canonical origin, fetches `main`, and only updates source
 when Git can preserve local work. Existing unpublished commits remain intact.
+Provider authentication rewrites are checked against that same repository
+identity and retained for Git; credentials are never printed or rewritten.
 Cloud scratch branches and detached checkouts still use `origin/main` as the
 handover destination. `python3 tools/agents/sync.py status` reports the current
 source relationship to GitHub.
