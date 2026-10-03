@@ -156,7 +156,7 @@ done
 EOF_LOOP
 chmod 0755 "${BASE_DIR}/bin/pixel-ssh-service-loop"
 
-/bin/sh "${BASE_DIR}/bin/pixel-ssh-service-loop" --with-dropbear "${BASE_DIR}/bin/dropbear" "${DROPBEAR_PID_FILE}" >/dev/null 2>&1 &
+"${BASE_DIR}/bin/pixel-ssh-service-loop" --with-dropbear "${BASE_DIR}/bin/dropbear" "${DROPBEAR_PID_FILE}" >/dev/null 2>&1 &
 canonical_loop_pid="$!"
 
 dropbear_pid=""

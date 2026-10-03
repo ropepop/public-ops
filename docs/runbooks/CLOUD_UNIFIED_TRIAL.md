@@ -364,3 +364,68 @@ selector. Pixel tools passed. Its separate disposable synchronization suite
 and all five frozen-footprint tests (46 comparisons) passed. The exact
 source remained clean; affected-profile retries will use the Mac's separately
 published corrections.
+
+| Codex profile | Result | Approximate seconds |
+|---|---|---:|
+| Ticket | Pass | 574.26 |
+| Train | Pass | 199.88 |
+| Satiksme | Pass | 395.73 |
+| Tuvuma | Pass | 63.31 |
+| Housekeeper | Pass | 33.15 |
+| Operational logging | Pass | 23.96 |
+| Infrastructure | Pass | 538.05 |
+| Automation | Pass | 0.17 |
+| Pixel Android | Pass | 700.13 |
+| Pixel runtime | Fail | 133.46 |
+| Pixel access | Fail | 8.41 |
+| Pixel tools | Pass | 89.86 |
+
+## Final Linux-owner corrections submitted, 2026-10-03
+
+The Mac saved only the seven intended recipe, owner, regression and runbook
+files as `ffc05a98b09b94cea3e170c841ff1337bf6ceef3`; GitHub receipt was
+verified and both cloud tasks received that exact source with clean trees.
+The Mac's combined setup passed twice again (94.231s / 88.307s). Its five
+frozen footprint tests passed all 46 comparisons in 10.420s, retaining the
+eight separate live reduction failures. The 160 frozen mirror journeys,
+private-policy regression, six NDK host cases and original 133-admission
+redeploy fixture passed as recorded above.
+
+Only the failed profiles were retried: infrastructure/runtime/access in
+Cursor, and runtime/access in Codex. The earlier all-profile outcomes remain
+recorded at `f17dfaa`; a corrected profile does not retroactively turn that
+failed aggregate into a pass. No credential, network, phone or deployment
+effects were included in this checkpoint.
+
+| Provider, exact `ffc05a98` | Setup twice, seconds | Infrastructure | Pixel runtime | Pixel access |
+|---|---|---|---|---|
+| Cursor | 120 / 86, pass | Pass, 113s | Fail, 110s | Pass, 73s |
+| Codex | 183.89 / 131.16, pass | Prior pass retained | Fail, 151.29s | Download failed, exit 22, 8.20s |
+
+Both runtime retries passed the repaired redeploy-wrapper gate, including
+the 133 admission cases and run-ID safeguards. The next failure was in SSH
+fixture helpers: Bash helpers were explicitly launched with Linux's Dash
+system shell. Cursor reported an unexpected simulated listener; Codex's
+helper failed to start. Native Dash negative controls reproduced both
+failures; four corrected, unchanged-assertion fixtures passed on Mac
+(0.92s / 1.54s / 1.23s / 1.91s). Four helpers now honor their executable Bash
+shebangs. The reconcile fixture's fake loop alone uses equivalent POSIX
+syntax, preserving its three Android-shaped process arguments. Product
+startup scripts, process adapters, assertions, time limits and historical
+comparisons are unchanged. Full runtime retries are still required.
+
+Codex passed the Linux NDK selector but its existing Dropbear archive
+download returned HTTP 403. The [publisher-endorsed mirror](https://github.com/mkj/dropbear/releases/tag/DROPBEAR_2025.89)
+delivered the exact existing pinned archive on Mac (2,374,006 bytes,
+SHA256 `0d1f7ca711cfc336dc8a85e672cab9cfd8223a02fe2da0a4a7aeb58c9e113634`).
+A single bounded Codex probe of that mirror also failed before receiving
+the archive (curl 22, HTTP 000, 0.024s). Its temporary file was removed;
+proxy, certificate and provider policy stayed unchanged. The mirror URL
+was not adopted. Cursor's complete access build passed using the existing
+download path; Codex access remains unverified beyond NDK selection.
+
+Cursor's new build
+`bld-20261003-00000000-0000-4000-8000-000000000000` became Active and
+Success, with repository ref `ffc05a98` and a 15:30–15:44 Europe/Riga
+build interval. A fresh task must verify this exact Build, automatic
+source refresh and setup completion separately.

@@ -124,23 +124,23 @@ EOF_DROPBEAR
 chmod 0755 "${BASE_DIR}/bin/dropbear"
 
 cat > "${BASE_DIR}/bin/pixel-ssh-service-loop" <<'EOF_LOOP'
-#!/usr/bin/env bash
-set -euo pipefail
+#!/bin/sh
+set -eu
 
 child=""
-if [[ "${1:-}" == "--with-dropbear" ]]; then
+if [ "${1:-}" = "--with-dropbear" ]; then
   shift
   dropbear_bin="${1:-}"
   dropbear_pid_file="${2:-}"
   "${dropbear_bin}" &
   child="$!"
-  if [[ -n "${dropbear_pid_file}" ]]; then
+  if [ -n "${dropbear_pid_file}" ]; then
     printf '%s\n' "${child}" > "${dropbear_pid_file}"
   fi
 fi
 
 cleanup() {
-  if [[ -n "${child}" ]] && kill -0 "${child}" >/dev/null 2>&1; then
+  if [ -n "${child}" ] && kill -0 "${child}" >/dev/null 2>&1; then
     kill "${child}" >/dev/null 2>&1 || true
     wait "${child}" >/dev/null 2>&1 || true
   fi

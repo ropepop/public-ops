@@ -103,7 +103,7 @@ done
 EOF_FOREIGN
 chmod +x "${TMP_DIR}/foreign-listener"
 
-/bin/sh "${SSH_ROOT}/bin/dropbear" >/dev/null 2>&1 &
+"${SSH_ROOT}/bin/dropbear" >/dev/null 2>&1 &
 expected_listener_pid="$!"
 
 cat > "${SS_OUTPUT_FILE}" <<EOF_EXPECTED
@@ -127,7 +127,7 @@ fi
 kill "${expected_listener_pid}" >/dev/null 2>&1 || true
 wait "${expected_listener_pid}" >/dev/null 2>&1 || true
 
-/bin/sh "${TMP_DIR}/foreign-listener" >/dev/null 2>&1 &
+"${TMP_DIR}/foreign-listener" >/dev/null 2>&1 &
 foreign_listener_pid="$!"
 
 cat > "${SS_OUTPUT_FILE}" <<EOF_FOREIGN_SS

@@ -131,7 +131,7 @@ done
 EOF_DROPBEAR
 chmod 0755 "${BASE_DIR}/bin/dropbear"
 
-/bin/sh "${BASE_DIR}/bin/dropbear" >/dev/null 2>&1 &
+"${BASE_DIR}/bin/dropbear" >/dev/null 2>&1 &
 orphan_dropbear_pid="$!"
 
 cat > "${SS_OUTPUT_FILE}" <<EOF_LISTENER
