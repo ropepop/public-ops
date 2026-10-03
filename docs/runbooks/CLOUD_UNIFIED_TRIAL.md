@@ -114,3 +114,33 @@ Durable cloud enrollment, provider runtime vaults, direct server/Pixel deploymen
 signing and live acceptance remain unverified. Later build/sign/deploy must run
 in the owning cloud with durable private access and no Mac relay. This WIP
 receipt records source verification, not deployment acceptance.
+
+## Cursor Cloud documentation receipt, 2026-10-03
+
+This selected ops executor verified workspace `/workspace` as the
+`ropepop/ops` checkout. Automatic start plus explicit start first received
+exactly `ed37fe51b61cf2c43bdb724fb05776571f8b3cb6`. After the authorized
+handover start, incoming 2 applied and HEAD plus `origin/main` were exactly
+`36801e6f5e1cbcc5724b401043fdd57fe374bc9a`, whose parent is Mac
+`156591fac8a1b5834cdcfacba9adb96e8fc4a34a`. No unexpected newer main. Active
+Build `bld-20261003-00000000-0000-4000-8000-000000000000` is SUCCEEDED on
+environment `00000000-0000-4000-8000-000000000000`.
+
+- Combined `setup.sh all` passed twice (80s / 79s) after boot setup exit 0.
+  Pins matched: Java 17, Gradle 9.3.1, SDK 35, build-tools 34.0.0,
+  NDK 27.1.12297006, Node 26.9.0, Rust 1.94.0, Go 1.26.7, Spacetime 2.6.0.
+- Disposable sync tests passed (5s). Live source-footprint still has the same
+  eight inherited failures (63,948 vs unchanged 37,622). Frozen CLI compared
+  33 of 46 calls; two oracle/native mismatches were labeled and not weakened.
+- First `check.sh all` on `ed37fe51` exited 1 in 2,762s. Passed: Housekeeper,
+  Logging, Automation, pixel-android, pixel-tools. Failed: Ticket, Train,
+  Satiksme, Tuvuma, Infra, pixel-runtime, pixel-access.
+- Affected Train retry on the received Codex checkpoint passed (203s) after
+  the recipe created ignored `output/rust-migration`. Remaining first
+  failures: Ticket recovery focus/size (81/82), Satiksme `formatEventTime`
+  UTC `16:55` vs `18:55` (162/163), Tuvuma missing `wasm-opt` / `.opt.wasm`,
+  Infra netdata Unicode `2ebf0` snapshot mismatch (later infra not reached),
+  pixel-runtime missing `nc`, pixel-access missing `expect`.
+- All seven Cursor runtime secret bindings were absent (names/booleans only).
+  No deploy, phone, vault materialization, new credentials or provider
+  changes. Source ownership returns to Mac after this verified save.
