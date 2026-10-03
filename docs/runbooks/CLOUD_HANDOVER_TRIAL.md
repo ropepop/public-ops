@@ -76,7 +76,41 @@ Final Codex Cloud handover received the Cursor compatibility repair.
 
 ## Cursor Cloud receipt and outgoing checkpoint
 
-Pending actual cloud receipt and submission.
+This Cursor Cloud task received the exact Codex checkpoint
+`9185d6be361acfe4f6bb34a95f44144492445d95` and document blob
+`50dc5fe910147dd8800eb50bf31f147221bec79b`. Automatic startup already
+had that full commit and blob on `main` before this task ran
+`python3 tools/agents/sync.py start`. After start, both local HEAD and
+GitHub `refs/heads/main` still matched that full commit; incoming was 0.
+
+Linux UID was `1000`. The previously activated cached build
+`bld-20261003-00000000-0000-4000-8000-000000000000` was prepared from
+`fb027be4b42d084d900b7811a9fb250645c48b7e`. This task booted from the
+newer stale-threshold-zero recurring build
+`bld-20261003-00000000-0000-4000-8000-000000000000` with
+`reuse_then_checkout`. The environment start command recorded
+`Sync stopped: Origin differs from the expected canonical repository`
+and did not run automatic setup; the received helper then accepted the
+existing provider rewrite without changing authentication, origin, URL
+rewrites, credentials, or account preferences. `python3 tools/agents/sync.py start`
+passed against that received source.
+
+`bash tools/cloud/setup.sh all` passed twice consecutively. Prepared
+tools were Node 26.9.0, Cargo 1.94.0, Go 1.26.7, and SpacetimeDB 2.6.0.
+Setup emitted the existing train schema duplicate-target warning but
+completed successfully. `python3 tools/agents/test_sync.py` passed,
+including provider credential rewrites and canonical destination checks.
+`bash tools/cloud/check.sh automation` passed the drain-runner self-test
+and smoke test. Setup and checks left tracked source unchanged before
+this documentation edit; all other handover sections were preserved.
+Authentication settings were unchanged. This scoped documentation
+checkpoint is submitted to shared `main` through
+`python3 tools/agents/sync.py finish`; its full commit and document blob
+IDs are reported after GitHub receipt verification. No deployment,
+host-mirror sync, phone operation, new credentials, or API billing was
+involved.
+
+Cursor Cloud documentation handover confirmed on 2026-10-03.
 
 ## Mac final receipt
 
