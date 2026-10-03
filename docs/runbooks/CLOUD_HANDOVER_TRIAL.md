@@ -48,6 +48,32 @@ phone operation, new credentials, or API billing was involved.
 
 Codex Cloud documentation handover confirmed on 2026-10-03.
 
+For the final sequential trial, Codex Cloud received the exact Mac repair
+checkpoint `87e209ff198c180521d2acb33cd44528ae3ed5fb`.
+`python3 tools/agents/sync.py start` passed, and local HEAD and GitHub
+`refs/heads/main` both matched that full commit before editing. The prior first
+Codex submission was `dcdffbf39f0fa378c75bb4537fa511ae061cd906`, with document
+blob `4f1261dbb9eb18b3437722caf44ed7f06b326171`.
+
+As reported in the final-trial handover, Cursor's initial read-only receipt
+matched that first Codex commit and blob, but source start rejected the
+provider's existing credential-in-URL Git rewrite. Root paused Cursor before
+source edits or credential/configuration workarounds, returned source ownership
+to Mac, and Mac repaired the helper. The first Cursor attempt made no source
+changes. The repair's 13 real-Git scenario groups, including a genuine auth
+rewrite regression, and independent review passed on Mac.
+
+In this cached Codex turn, `bash tools/cloud/setup.sh all` refreshed every active
+profile successfully. `python3 tools/agents/test_sync.py` passed, including
+provider credential rewrites and canonical destination checks, and
+`bash tools/cloud/check.sh automation` passed the drain-runner self-test and
+smoke test. Setup and checks left the checkout clean before this scoped append.
+Authentication settings were unchanged. This document-only submission starts
+the final Mac → Codex Cloud → Cursor Cloud → Mac trial; Cursor resumes after
+verification of the ordinary scoped push to shared `main`.
+
+Final Codex Cloud handover received the Cursor compatibility repair.
+
 ## Cursor Cloud receipt and outgoing checkpoint
 
 Pending actual cloud receipt and submission.
