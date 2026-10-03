@@ -1,4 +1,4 @@
-import { ActivityOutbox, PageActivity, ACTIVITY_INTERVAL_MS } from './page-activity.mjs';
+import { PageActivity, ACTIVITY_INTERVAL_MS } from './page-activity.mjs';
 
 const config = window.TICKET_REMOTE_CONFIG || {};
 if (config.authenticated && config.accountScopeId && config.ticketId) {
@@ -11,8 +11,7 @@ if (config.authenticated && config.accountScopeId && config.ticketId) {
     document.dispatchEvent(new CustomEvent('ticket:activity-diagnostic', { detail: { reason } }));
     console.warn(`Ticket statistics: ${reason}`);
   };
-  const outbox = new ActivityOutbox({ ...config, diagnostic });
-  const activity = new PageActivity({ config, outbox, diagnostic });
+  const activity = new PageActivity({ config, diagnostic });
   const run = () => { void activity.tick().catch(() => diagnostic('activity_tracking_failed')); };
   const wake = () => { void activity.wake().catch(() => diagnostic('activity_tracking_failed')); };
   const version = event => { void activity.version(event.detail?.version).catch(() => diagnostic('activity_tracking_failed')); };

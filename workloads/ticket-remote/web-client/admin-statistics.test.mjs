@@ -26,7 +26,7 @@ test('viewing and action entries share accurate user, day and window totals', ()
   assert.equal(model.activeUserCount, 1);
   assert.equal(model.totalSeconds, 255);
   assert.equal(day.hours[23].totalSeconds, 255);
-  assert.equal(day.maxHourSeconds, 255);
+  assert.equal(day.maxHourSeconds, 0);
   assert.equal(entry.email, 'user@example.invalid');
   assert.equal('shortId' in entry, false);
   assert.equal('legend' in model, false);
@@ -106,10 +106,10 @@ test('each day scales to its own busiest hour, including tied peaks', () => {
     { accountScopeId: member.accountScopeId, day: '2026-09-09', hourlyTicks: todayTicks },
     { accountScopeId: member.accountScopeId, day: '2026-09-08', hourlyTicks: hourly(9, 2) }
   ] });
-  assert.equal(model.activeDays[0].maxHourSeconds, 60);
+  assert.equal(model.activeDays[0].maxHourSeconds, 0);
   assert.equal(model.activeDays[0].hours[8].totalSeconds, 60);
   assert.equal(model.activeDays[0].hours[10].totalSeconds, 60);
-  assert.equal(model.activeDays[1].maxHourSeconds, 10);
+  assert.equal(model.activeDays[1].maxHourSeconds, 0);
   assert.equal(model.activeDays[1].hours[9].totalSeconds, 10);
 });
 
@@ -137,4 +137,13 @@ test('counts are bounded, combined by account, and never imply success without a
   assert.equal(model.controlCodeSuccesses, 3);
   assert.equal(model.activeDays[0].activeHours[0].entries.length, 1);
   assert.equal(model.metrics[0].description, 'Control-code generation: 3 successful, 4294967296 accepted requests');
+});
+
+test('relay seconds remain separate from earlier page-visible totals at every level', () => {
+  const model=buildActivityStatisticsModel({...base,streamingStatisticsStartedAt:'2026-09-09T12:00:00Z',
+    pageActivityDaily:[{accountScopeId:member.accountScopeId,day:'2026-09-09',hourlyTicks:hourly(23,12),hourlyStreamingSeconds:hourly(23,17)}]});
+  const day=model.activeDays[0],hour=day.hours[23],entry=hour.entries[0];
+  for(const item of [model,day,hour,entry]) {assert.equal(item.streamingSeconds,17);}
+  assert.equal(model.totalSeconds,60); assert.equal(entry.duration,'1m');assert.equal(entry.streamingDuration,'17s');
+  assert.equal(day.maxHourSeconds,17);assert.match(model.streamingStartLabel,/2026-09-09/);
 });

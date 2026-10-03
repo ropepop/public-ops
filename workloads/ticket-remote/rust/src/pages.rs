@@ -188,7 +188,7 @@ pub fn statistics(snapshot: &Snapshot) -> Value {
     let guest_trials: Vec<_> = snapshot.0["guestTrials"].as_array().into_iter().flatten()
         .map(|trial| json!({"accountScopeId":text(trial,"accountScopeId"),"label":text(trial,"label"),"createdAt":text(trial,"createdAt")}))
         .collect();
-    json!({"members":members,"guestTrials":guest_trials,"pageActivityDaily":snapshot.0["pageActivityDaily"],"actionActivityDaily":snapshot.0["actionActivityDaily"],"actionStatisticsStartedAt":text(&snapshot.0,"actionStatisticsStartedAt"),"serverTime":text(&snapshot.0,"serverTime"),"timeZone":"Europe/Riga","days":30,"secondsPerTick":5})
+    json!({"members":members,"guestTrials":guest_trials,"pageActivityDaily":snapshot.0["pageActivityDaily"],"actionActivityDaily":snapshot.0["actionActivityDaily"],"actionStatisticsStartedAt":text(&snapshot.0,"actionStatisticsStartedAt"),"streamingStatisticsStartedAt":text(&snapshot.0,"streamingStatisticsStartedAt"),"serverTime":text(&snapshot.0,"serverTime"),"timeZone":"Europe/Riga","days":30,"secondsPerTick":5})
 }
 fn render_admin(app: &App, req: &RequestContext, member: &Member) -> Response {
     let snapshot = &member.snapshot;
@@ -311,6 +311,7 @@ pub fn template_fields(value: &Value) -> Value {
 }
 pub fn redact_statistics(mut snapshot: Snapshot) -> Snapshot {
     for key in [
+        "streamingStatisticsStartedAt",
         "pageActivityDaily",
         "actionActivityDaily",
         "actionStatisticsStartedAt",

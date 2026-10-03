@@ -52,6 +52,7 @@ pub struct VideoQueue {
     pub receipt_sequence: u64,
     pub receipt_deadline: Option<Instant>,
     pub visibility: String,
+    pub streaming_until: Option<Instant>,
     controls: VecDeque<Control>,
     control_bytes: usize,
     evidence: VecDeque<u64>,
@@ -78,6 +79,7 @@ impl Default for VideoQueue {
             receipt_sequence: 0,
             receipt_deadline: None,
             visibility: "visible".into(),
+            streaming_until: None,
             controls: VecDeque::new(),
             control_bytes: 0,
             evidence: VecDeque::new(),
@@ -92,6 +94,7 @@ impl Default for VideoQueue {
 }
 impl VideoQueue {
     pub fn close(&mut self, reason: &str) {
+        self.streaming_until = None;
         self.closed = true;
         self.close_reason = reason.into();
         self.inflight = None;
@@ -200,6 +203,7 @@ impl VideoQueue {
             return false;
         }
         if message.config {
+            self.streaming_until = None;
             self.inflight = None;
             self.controls.retain(|item| !item.config);
             self.control_bytes = self.controls.iter().map(|item| item.data.len()).sum();
@@ -295,6 +299,7 @@ impl VideoQueue {
         if self.closed || frame.generation != self.generation {
             return;
         }
+        self.streaming_until = Some(frame.expires_at());
         self.epoch = frame.meta.epoch;
         self.written_sequence = frame.meta.sequence;
         self.evidence.push_back(frame.meta.sequence);

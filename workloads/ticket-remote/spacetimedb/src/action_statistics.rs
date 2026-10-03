@@ -29,6 +29,8 @@ pub struct TicketremoteActionStatisticsTracking {
     #[primary_key]
     pub id: String,
     pub startedAt: String,
+    #[default(None::<String>)]
+    pub streamingStartedAt: Option<String>,
 }
 
 pub(super) fn ensure_tracking(ctx: &ReducerContext, ticket: &str) {
@@ -37,6 +39,7 @@ pub(super) fn ensure_tracking(ctx: &ReducerContext, ticket: &str) {
         table.insert(TicketremoteActionStatisticsTracking {
             id: ticket.into(),
             startedAt: now(ctx),
+            streamingStartedAt: None,
         });
     }
 }

@@ -82,55 +82,23 @@ def run(binary, temp):
         assert b"synthetic-private" not in reply[2]; count += 1; return reply
     def writes(): return [v for path, v in state["calls"] if path.endswith("/record-member-activity-slots")]
     try:
-        process = launch(); state["calls"].clear(); slot = int(time.time()) // 5 - 1
-        payload = {"accountScopeId": SCOPE, "slots": [slot, slot, 0, 0, 2**63-1, -2**63, slot+100]}
-        result = json.loads(expect(request(payload), 200)[2])
-        assert result["acknowledgedSlots"] == [slot] and result["discardedSlots"] == [0, 2**63-1, -2**63, slot+100]
-        assert result["accountScopeId"] == SCOPE and result["serverTime"].endswith("Z") and result["serverVersion"].startswith("ticket-remote-")
-        assert writes()[-1] == {"ticketId": "activity-fixture", "email": EMAIL, "slots": [slot]}
-        # No snapshot/viewer/phone dependency; membership belongs to the reducer.
-        state["snapshot_fail"] = True; state["calls"].clear()
-        expect(request({"accountScopeId": SCOPE, "slots": []}), 200)
-        assert [p for p, _ in state["calls"]] == ["/internal/v1/reducers/record-member-activity-slots"]
-        state["snapshot_fail"] = False
-        baseline = len(writes())
-        for payload in [{}, None, "null", {"accountScopeId": SCOPE}, {"accountScopeId": SCOPE, "slots": None}, {"accountScopeId": SCOPE, "slots": [1.5]},
-                        {"accountScopeId": SCOPE, "slots": ["1"]}, {"accountScopeId": SCOPE, "slots": [True]}, {"accountScopeId": SCOPE, "slots": [2**63]},
-                        {"accountScopeId": SCOPE, "slots": list(range(721))}, {"accountScopeId": SCOPE, "slots": [], "email": "spoof"}, [], "{", "{} {}", " "*16385]:
-            expect(request(payload), 400)
-        expect(request({"accountScopeId": "wrong", "slots": []}), 403)
-        expect(request({"accountScopeId": SCOPE, "slots": []}, email=""), 401)
+        process = launch(); state["calls"].clear()
+        # Neither current nor old browser payloads can write viewing history.
+        for payload in [None, {}, {"accountScopeId": SCOPE, "slots": [int(time.time()) // 5]},
+                        {"email": "user@example.invalid", "seconds": [int(time.time())]}, "invalid"]:
+            result = json.loads(expect(request(payload), 200)[2])
+            assert result["accountScopeId"] == SCOPE
+            assert result["serverVersion"].startswith("ticket-remote-")
+            assert "acknowledgedSlots" not in result
+        assert not writes()
+        expect(request({}, email=""), 401)
         for method in ["GET", "PUT", "DELETE"]:
-            reply = expect(request(None, method=method), 405); assert reply[1]["allow"] == "POST"
-        for source in ["", "null", "https://wrong.example.test", origin+"/path", origin+"/", origin.replace("http:", "https:")]: expect(request({"accountScopeId": SCOPE, "slots": []}, source=source), 403)
-        for content in ["", "text/plain", "application/json;bad"]: expect(request({"accountScopeId": SCOPE, "slots": []}, content=content), 400)
-        assert len(writes()) == baseline
-        for payload in [{"ACCOUNTSCOPEID": SCOPE, "SLOTS": [None, slot]}, '{"accountScopeId":"'+SCOPE+'","accountScopeId":null,"slots":['+str(slot)+']}', {"accountScopeId": SCOPE, "slots": [slot]*720}]:
-            expect(request(payload, content="Application/JSON; charset=UTF-8"), 200); assert writes()[-1]["slots"] == [slot]
-        payload='{"accountScopeId":"'+SCOPE+'","slots":['+str(slot)+'],"slots":[null]}'
-        expect(request(payload),200);assert writes()[-1]["slots"]==[slot]
-        for error, status in [("not_member", 403), ("forbidden", 403), ("unavailable", 503)]:
-            state["error"] = error; reply = expect(request({"accountScopeId": SCOPE, "slots": [slot]}), status); assert reply[2] == b"activity_unavailable\n"
-        state["error"] = ""
-        # The acknowledgement must wait until the same write actually completes.
-        state["blocked"] = True; entered.clear(); released.clear(); replies = []
-        pending = threading.Thread(target=lambda: replies.append(request({"accountScopeId": SCOPE, "slots": [slot-2]}))); pending.start()
-        assert entered.wait(2); assert not replies and slot-2 not in state["stored"]
-        released.set(); pending.join(5); expect(replies[0], 200); assert slot-2 in state["stored"]; state["blocked"] = False
-        # Lost acknowledgement may retry the idempotent write, never report success.
-        state["lost"] = True
-        expect(request({"accountScopeId": SCOPE, "slots": [slot-3]}), 503); assert slot-3 in state["stored"]
-        state["lost"] = False
-        expect(request({"accountScopeId": SCOPE, "slots": [slot-3]}), 200)
-        before = state["stored"].copy(); process.terminate(); process.wait(5); process = launch()
-        expect(request({"accountScopeId": SCOPE, "slots": [slot-3]}), 200); assert state["stored"] == before
-        # Trial viewers are charged solely by their lease, including empty GETs.
-        guest = Browser(origin)
-        raw = base64.urlsafe_b64encode(json.dumps({"invitationId": "invite", "sessionId": "trial", "iat": int(time.time())-1, "exp": int(time.time())+3600}, separators=(",", ":")).encode()).decode().rstrip("=")
-        message = "trguest1."+raw; guest.cookies["ticket_remote_trial"] = message+"."+base64.urlsafe_b64encode(hmac.new(KEY.encode(), message.encode(), hashlib.sha256).digest()).decode().rstrip("=")
-        baseline = len(writes()); reply = expect(guest.request(PATH), 200); assert json.loads(reply[2]) == {"ok": True}; assert len(writes()) == baseline
-        assert not state["errors"], state["errors"]
-        print(f"activity HTTP journeys passed: {count} checks; confirmed receipt, lost acknowledgement, restart and guest ownership")
+            assert expect(request(None, method=method), 405)[1]["allow"] == "POST"
+        for source in ["", "null", "https://wrong.example.test", origin+"/path", origin+"/", origin.replace("http:", "https:")]:
+            expect(request({}, source=source), 403)
+        assert not writes()
+        assert not state["errors"]
+        print(f"Activity version-only HTTP checks passed ({count}); browser reports perform no usage writes")
     finally:
         released.set()
         if process is not None: process.terminate(); process.wait(5)

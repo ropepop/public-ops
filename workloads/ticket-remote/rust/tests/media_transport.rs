@@ -63,7 +63,10 @@ fn slow_viewer_keeps_latest_frame_and_requires_actual_receipt() {
     // A complete receipt may arrive just before the writer records completion.
     assert!(queue.feedback(&feedback(10, 1, 1, 0)).released);
     assert!(queue.useful(10));
+    assert!(queue.streaming_until.is_none(), "queued and acknowledged pictures do not count");
     queue.frame_written(&first, Instant::now());
+    assert_eq!(queue.streaming_until, Some(first.expires_at()));
+    assert!(queue.streaming_until.unwrap() < Instant::now() + Duration::from_secs(4));
     assert!(queue.receipt_deadline.is_none());
     assert!(!queue.feedback(&feedback(10, 1, 99, 99)).presented);
     assert!(queue.enqueue_frame(&frame(10, 2)));
@@ -87,6 +90,7 @@ fn slow_viewer_keeps_latest_frame_and_requires_actual_receipt() {
     );
     assert!(queue.expire_receipt(Instant::now() + Duration::from_secs(4)));
     assert_eq!(queue.close_reason, "receipt_timeout");
+    assert!(queue.streaming_until.is_none());
     assert!(!queue.enqueue_frame(&frame(10, 5)));
 }
 #[test]
@@ -102,9 +106,13 @@ fn configuration_replacement_fences_old_completions_and_freshness() {
     let Some(Item::Frame(old)) = queue.next_item() else {
         panic!()
     };
+    queue.frame_written(&old, Instant::now());
+    assert!(queue.streaming_until.is_some());
     queue.enqueue_config(&config, None, Some(1));
+    assert!(queue.streaming_until.is_none());
     queue.frame_written(&old, Instant::now());
     assert_eq!(queue.written_sequence, 0);
+    assert!(queue.streaming_until.is_none(), "old completions cannot restore qualification");
     assert!(queue.receipt_deadline.is_none());
     assert!(!queue.config_written(&first_config));
     assert!(!queue.enqueue_config(&config, None, Some(1)));

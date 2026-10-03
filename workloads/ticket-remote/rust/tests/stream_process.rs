@@ -49,6 +49,7 @@ struct Fixture {
     start_delay_ms: Arc<AtomicUsize>,
     committed_starts: Arc<AtomicUsize>,
     config_delay_ms: Arc<AtomicUsize>,
+    statistics_mode: Arc<AtomicUsize>,
 }
 struct Closed(Arc<AtomicUsize>);
 impl Drop for Closed {
@@ -108,6 +109,20 @@ async fn sidecar(State(f): State<Fixture>, req: Request<Body>) -> Response {
     f.calls.lock().unwrap().push((path.clone(), value.clone()));
     match path.as_str() {
         "/snapshot" => axum::Json(f.snapshot.lock().unwrap().clone()).into_response(),
+        "/internal/v1/reducers/record-streaming-second" => {
+            match f.statistics_mode.load(Ordering::SeqCst) {
+                1 => (
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    axum::Json(json!({"error":"fixture_failed_save"})),
+                )
+                    .into_response(),
+                2 => {
+                    tokio::time::sleep(Duration::from_millis(1700)).await;
+                    axum::Json(json!({"ok":true})).into_response()
+                }
+                _ => axum::Json(json!({"ok":true})).into_response(),
+            }
+        }
         "/internal/v1/invitations/status" => {
             axum::Json(f.invitation.lock().unwrap().clone()).into_response()
         }
@@ -236,6 +251,7 @@ async fn start() -> Running {
         start_delay_ms: Arc::default(),
         committed_starts: Arc::default(),
         config_delay_ms: Arc::default(),
+        statistics_mode: Arc::default(),
     };
     let side = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let side_url = format!("http://{}", side.local_addr().unwrap());
@@ -723,4 +739,95 @@ async fn stream_receipts_reconnect_cold_restart_and_shutdown() {
         run.fixture.closed.load(Ordering::SeqCst)
     );
     assert!(run.fixture.errors.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn streaming_seconds_follow_written_pictures_deduplicate_accounts_and_skip_failed_saves() {
+    let run = start().await;
+    let reports = || {
+        run.fixture
+            .calls
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(path, _)| path.ends_with("/record-streaming-second"))
+            .map(|(_, value)| value.clone())
+            .collect::<Vec<_>>()
+    };
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    assert!(
+        reports()
+            .iter()
+            .all(|value| value["emails"].as_array().unwrap().is_empty())
+    );
+    let mut a = connect(&run).await;
+    let mut b = connect(&run).await;
+    let (ca, fa) = picture(&mut a).await;
+    let (cb, fb) = picture(&mut b).await;
+    let pump = |mut socket: Socket, mut config: Value, first: ticket_remote::protocol::Frame| {
+        tokio::spawn(async move {
+            acknowledge(&mut socket, &config, &first).await;
+            loop {
+                let (next, frame) = picture(&mut socket).await;
+                if !next.is_null() {
+                    config = next;
+                }
+                acknowledge(&mut socket, &config, &frame).await;
+                tokio::time::sleep(Duration::from_millis(150)).await;
+            }
+        })
+    };
+    let pa = pump(a, ca, fa);
+    let pb = pump(b, cb, fb);
+    wait_for(
+        || {
+            reports()
+                .iter()
+                .filter(|value| value["emails"] == json!(["user@example.invalid"]))
+                .count()
+                >= 3
+        },
+        6,
+    )
+    .await;
+    run.fixture.statistics_mode.store(1, Ordering::SeqCst);
+    tokio::time::sleep(Duration::from_millis(2200)).await;
+    run.fixture.statistics_mode.store(2, Ordering::SeqCst);
+    let before = reports().len();
+    tokio::time::sleep(Duration::from_millis(4500)).await;
+    assert!(
+        reports().len() - before <= 3,
+        "busy saves skip intervening timer ticks"
+    );
+    run.fixture.statistics_mode.store(0, Ordering::SeqCst);
+    let before = reports().len();
+    tokio::time::sleep(Duration::from_millis(2200)).await;
+    assert!(
+        reports().len() > before,
+        "counting resumes without waiting for a backlog"
+    );
+    let values = reports();
+    let seconds: std::collections::BTreeSet<_> = values
+        .iter()
+        .map(|value| value["second"].as_i64().unwrap())
+        .collect();
+    assert_eq!(seconds.len(), values.len(), "failed writes are not retried");
+    assert!(
+        values
+            .iter()
+            .all(|value| value["emails"].as_array().unwrap().len() <= 1),
+        "two streams count once per account"
+    );
+    pa.abort();
+    pb.abort();
+    let _ = pa.await;
+    let _ = pb.await;
+    tokio::time::sleep(Duration::from_millis(4200)).await;
+    let before = reports().len();
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert_eq!(
+        reports().len(),
+        before,
+        "expired/disconnected pictures never keep counting"
+    );
 }

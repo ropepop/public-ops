@@ -46,7 +46,8 @@ def main():
         shutil.copytree(SOURCE / "src", module / "src")
         for filename in ("Cargo.toml", "Cargo.lock"):
             shutil.copy2(SOURCE / filename, module / filename)
-        source = (module / "src/lib.rs").read_text()
+        production_source = (module / "src/lib.rs").read_text()
+        source = production_source
         source = replace_function(source, "require_service", '\n    let _ = ctx; Ok(())\n')
         source = replace_function(source, "client_email_from_auth", '\n    let _ = (ctx, ticket_id); Ok("user@example.invalid".into())\n')
         source = replace_function(source, "identity_connected", '\n    let _ = ctx; Ok(())\n')
@@ -95,6 +96,15 @@ def main():
                     private = subprocess.run(["spacetime", "sql", *args, "--anonymous", "statistics-fixture", f"SELECT * FROM {table}"], cwd=directory, capture_output=True, text=True)
                     assert private.returncode != 0, f"anonymous reader could query private table {table}"
                 print("PASS private storage and service-only projection", flush=True)
+                # Restore the exact production reducer gate; bypass only connection
+                # setup because this disposable database has no auth configuration.
+                (module / "src/lib.rs").write_text(replace_function(production_source, "identity_connected", '\n    let _ = ctx; Ok(())\n'))
+                secured_wasm = directory / "statistics-secured.wasm"
+                build_to(secured_wasm)
+                run(["spacetime", "publish", *args, "--bin-path", str(secured_wasm), "--delete-data=never", "statistics-fixture"], cwd=directory)
+                run(["spacetime", "call", *args, "--anonymous", "statistics-fixture", "ticketremote_record_streaming_second", "fixture", str(int(time.time())), '[]'], cwd=directory,
+                    expected_error="service role required")
+                print("PASS production streaming reducer rejects non-service callers", flush=True)
             except Exception:
                 logs = subprocess.run(["spacetime", "logs", "--server", server_url, "--no-config", "--num-lines", "12", "statistics-fixture"], cwd=directory, capture_output=True, text=True)
                 print(logs.stdout, flush=True)

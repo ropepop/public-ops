@@ -14,7 +14,7 @@ export function statisticsFixturePayload(scenario = 'mixed') {
     email: index === 0 && scenario === 'large' ? 'user@example.invalid' : `member${index}@example.test`, active: index !== 2
   }));
   const payload = { serverTime: '2026-09-09T18:00:00Z', days: 30, timeZone: 'Europe/Riga', secondsPerTick: 5,
-    actionStatisticsStartedAt: '2026-09-09T08:00:00Z', members: scenario === 'missing' ? members.slice(0, 2) : members, pageActivityDaily: [], actionActivityDaily: [] };
+    streamingStatisticsStartedAt: '2026-09-09T09:00:00Z', actionStatisticsStartedAt: '2026-09-09T08:00:00Z', members: scenario === 'missing' ? members.slice(0, 2) : members, pageActivityDaily: [], actionActivityDaily: [] };
   if (scenario === 'guests') {
     payload.members = members.slice(0, 1);
     payload.guestTrials = members.slice(1).map((member, index) => ({ accountScopeId: member.accountScopeId,
@@ -26,6 +26,7 @@ export function statisticsFixturePayload(scenario = 'mixed') {
     for (const [index, member] of members.entries()) {
       const date = `2026-09-${String(9 - day).padStart(2, '0')}`;
       if (scenario !== 'actions' && index !== 2) payload.pageActivityDaily.push({ accountScopeId: member.accountScopeId, day: date,
+        hourlyStreamingSeconds: scenario === 'guests' ? [] : hourly(14, 33 + index),
         hourlyTicks: scenario === 'representative' ? Array.from({ length: 24 }, (_, hour) => (hour + day + index) % 3 ? 0 : 17 + hour) : hourly(14, 51 + index) });
       if (scenario !== 'viewing' && day === 0) payload.actionActivityDaily.push({ accountScopeId: member.accountScopeId, day: date,
         registrationAttempts: hourly(14, scenario === 'large' ? 4294967295 : 2), registrationSuccesses: hourly(14, 1),
@@ -74,7 +75,7 @@ export async function startStatisticsFixture({ baselineDirectory = '' } = {}) {
         <script defer src="/statistics.js${suffix}"></script></head><body class="admin-page admin-statistics-page">
         <main class="admin-shell"><header class="admin-header"><div><p class="admin-eyebrow">Ticket remote</p><h1>Admin</h1></div><a class="admin-stream-link" href="#">Stream</a></header>
         <nav class="admin-tabs"><a class="admin-tab" href="#">Overview</a><a class="admin-tab is-active" href="#">Statistics</a></nav>
-        <section class="admin-section admin-statistics-section"><div class="admin-section-header"><div><h2>User activity</h2><p class="admin-muted">Page use and actions for today and the previous 29 Europe/Riga calendar days. Viewing time is measured in five-second intervals.</p></div></div>
+        <section class="admin-section admin-statistics-section"><div class="admin-section-header"><div><h2>User activity</h2><p class="admin-muted">Streaming time, earlier page-visible time and actions for the last 30 Riga calendar days.</p></div></div>
         <div id="ticketActivityStatistics"></div></section></main>
         <script id="ticketActivityStatisticsData" type="application/json">${JSON.stringify(payload).replaceAll('<', '\\u003c')}</script>
         <pre id="fixtureResult" hidden></pre>
@@ -104,6 +105,8 @@ export async function startStatisticsFixture({ baselineDirectory = '' } = {}) {
             statsPayload.actionActivityDaily[0].registrationSuccesses[14]=8;
             statsPayload.pageActivityDaily[0].hourlyTicks[14]=120;
             statsPayload.pageActivityDaily[0].hourlyTicks[10]=200;
+            statsPayload.pageActivityDaily[0].hourlyStreamingSeconds[14]=120;
+            statsPayload.pageActivityDaily[0].hourlyStreamingSeconds[10]=200;
             await refresh();
             check('existing account counters and duration update',document.querySelector('.admin-statistics-compact').textContent.includes('8/9')&&document.querySelector('.admin-statistics-compact').textContent.includes('10m'));
             check('hourly bars update with activity',document.querySelector('.admin-statistics-bars li:nth-child(15)').textContent.includes('14m 20s'));

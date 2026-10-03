@@ -122,7 +122,7 @@ impl Store {
     pub async fn reducer(&self, name: &str, body: Value) -> Result<Value, Error> {
         if !matches!(
             name,
-            "record-member-activity-slots"
+            "record-streaming-second"
                 | "service-bootstrap"
                 | "upsert-member"
                 | "remove-member"
@@ -171,7 +171,11 @@ impl Store {
                 .once(method.clone(), path, query, body.as_deref())
                 .await;
             match result {
-                Err(ref error) if error.retry && attempt < 3 => {
+                Err(ref error)
+                    if error.retry
+                        && attempt < 3
+                        && path != "/internal/v1/reducers/record-streaming-second" =>
+                {
                     tokio::time::sleep(Duration::from_millis((attempt + 1) * 100)).await
                 }
                 _ => return result,

@@ -22,7 +22,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub const SERVER_VERSION: &str = "ticket-remote-2026-09-27-product-guide-v233";
+pub const SERVER_VERSION: &str = "ticket-remote-2026-10-03-relay-statistics-v234";
 pub struct App {
     pub cfg: Config,
     pub auth: Validator,

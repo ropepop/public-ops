@@ -10,7 +10,7 @@ use futures_util::StreamExt;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::HashMap,
+    collections::{BTreeSet, HashMap},
     sync::{Arc, Mutex, Weak},
     time::Duration,
 };
@@ -110,11 +110,54 @@ impl Runtime {
         for task in [
             tokio::spawn(runtime.clone().desired_loop()),
             tokio::spawn(runtime.clone().report_loop()),
+            tokio::spawn(runtime.clone().streaming_loop()),
             tokio::spawn(runtime.clone().cold_loop(cold)),
         ] {
             runtime.tasks.lock().unwrap().push(task);
         }
         Ok(runtime)
+    }
+    async fn streaming_loop(self: Arc<Self>) {
+        let mut cancel = self.cancel.subscribe();
+        let mut tick = tokio::time::interval(Duration::from_secs(1));
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut pending = None;
+        let mut logged = None;
+        let mut initialized = false;
+        loop {
+            tokio::select! {
+                _ = cancel.changed() => break,
+                _ = tick.tick() => {
+                    if pending.as_ref().is_some_and(|task: &JoinHandle<_>| !task.is_finished()) { continue; }
+                    let result = if let Some(task) = pending.take() { Some(matches!(task.await, Ok(true))) } else { None };
+                    initialized |= result == Some(true);
+                    let Some(app) = self.app.upgrade() else { break; };
+                    if result == Some(false) && logged.is_none_or(|at: Instant| at.elapsed() >= Duration::from_secs(30)) {
+                        app.log_error("streaming_statistics_save_failed", "", "streaming save failed", json!({}));
+                        logged = Some(Instant::now());
+                    }
+                    let now = Instant::now();
+                    let emails: BTreeSet<_> = self.clients().into_iter()
+                        .filter(|client| client.trial.is_none() && !*client.cancel.borrow())
+                        .filter(|client| { let queue = client.video.lock().unwrap();
+                            !queue.closed && queue.streaming_until.is_some_and(|until| now <= until)
+                        })
+                        .map(|client| client.email.trim().to_ascii_lowercase()).collect();
+                    if initialized && emails.is_empty() { continue; }
+                    // Empty first ticks establish the persistent changeover date.
+                    let second = Utc::now().timestamp();
+                    pending = Some(tokio::spawn(async move {
+                        let result = timeout(Duration::from_secs(2), app.store.reducer("record-streaming-second",
+                            json!({"ticketId":app.cfg.ticket_id,"second":second,"emails":emails}))).await;
+                        matches!(result, Ok(Ok(_)))
+                    }));
+                }
+            }
+        }
+        if let Some(task) = pending {
+            task.abort();
+            let _ = task.await;
+        }
     }
     pub fn blocked(&self) -> bool {
         self.state.lock().unwrap().blocked

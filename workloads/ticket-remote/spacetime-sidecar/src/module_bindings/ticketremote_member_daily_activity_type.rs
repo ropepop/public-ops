@@ -19,6 +19,8 @@ pub struct TicketremoteMemberDailyActivity {
     pub expires_at: String,
     pub coverage_floor_slot: Option<i64>,
     pub slot_coverage: Option<Vec<u8>>,
+    pub hourly_streaming_seconds: Option<Vec<u32>>,
+    pub last_streaming_second: Option<i64>,
 }
 
 impl __sdk::InModule for TicketremoteMemberDailyActivity {
@@ -43,6 +45,10 @@ pub struct TicketremoteMemberDailyActivityCols {
         __sdk::__query_builder::Col<TicketremoteMemberDailyActivity, Option<i64>>,
     pub slot_coverage:
         __sdk::__query_builder::Col<TicketremoteMemberDailyActivity, Option<Vec<u8>>>,
+    pub hourly_streaming_seconds:
+        __sdk::__query_builder::Col<TicketremoteMemberDailyActivity, Option<Vec<u32>>>,
+    pub last_streaming_second:
+        __sdk::__query_builder::Col<TicketremoteMemberDailyActivity, Option<i64>>,
 }
 
 impl __sdk::__query_builder::HasCols for TicketremoteMemberDailyActivity {
@@ -64,6 +70,14 @@ impl __sdk::__query_builder::HasCols for TicketremoteMemberDailyActivity {
                 "coverage_floor_slot",
             ),
             slot_coverage: __sdk::__query_builder::Col::new(table_name, "slot_coverage"),
+            hourly_streaming_seconds: __sdk::__query_builder::Col::new(
+                table_name,
+                "hourly_streaming_seconds",
+            ),
+            last_streaming_second: __sdk::__query_builder::Col::new(
+                table_name,
+                "last_streaming_second",
+            ),
         }
     }
 }

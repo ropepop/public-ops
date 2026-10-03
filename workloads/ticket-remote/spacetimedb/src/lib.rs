@@ -58,9 +58,7 @@ const REGISTRATION_RATE_INTERVAL_MS: i64 = 30_000;
 const REGISTRATION_RATE_LIMIT: usize = 10;
 const REGISTRATION_RATE_WINDOW_MS: i64 = 60 * 60 * 1000;
 const MEMBER_LIMIT_EVENT_TTL_MS: i64 = 30 * 24 * 60 * 60 * 1000;
-const MEMBER_ACTIVITY_TICK_SLOT_MICROS: i64 = 5 * 1_000_000;
 const MEMBER_ACTIVITY_RETENTION_DAYS: u64 = 37;
-const MEMBER_ACTIVITY_HOURS_PER_DAY: usize = 24;
 const CONTROL_CODE_REQUEST_TTL_MS: i64 = 5 * 60_000;
 const CONTROL_CODE_RESULT_TTL_MS: i64 = 60_000;
 const CONTROL_CODE_COMMAND_TTL_MS: i64 = 2 * 60_000;
@@ -349,6 +347,10 @@ pub struct TicketremoteMemberDailyActivity {
     pub coverageFloorSlot: Option<i64>,
     #[default(None::<Vec<u8>>)]
     pub slotCoverage: Option<Vec<u8>>,
+    #[default(None::<Vec<u32>>)]
+    pub hourlyStreamingSeconds: Option<Vec<u32>>,
+    #[default(None::<i64>)]
+    pub lastStreamingSecond: Option<i64>,
 }
 
 #[spacetimedb::table(accessor = ticketremote_phone_backend)]
@@ -1401,7 +1403,8 @@ cloned_projection! {
         with service_member_daily_activity_from_row {
         id: String, ticketId: String, accountScopeId: String, day: String,
         hourlyTicks: Vec<u32>, lastTickSlot: i64, firstTickAt: String,
-        lastTickAt: String, updatedAt: String, expiresAt: String
+        lastTickAt: String, updatedAt: String, expiresAt: String,
+        hourlyStreamingSeconds: Option<Vec<u32>>
     }
 }
 
@@ -1416,7 +1419,7 @@ cloned_projection! {
 cloned_projection! {
     TicketremoteServiceActionStatisticsTracking from TicketremoteActionStatisticsTracking
         with service_action_statistics_tracking_from_row {
-        id: String, startedAt: String
+        id: String, startedAt: String, streamingStartedAt: Option<String>
     }
 }
 
@@ -4125,38 +4128,36 @@ pub fn identity_connected(ctx: &ReducerContext) -> Result<(), String> {
 #[spacetimedb::reducer(client_disconnected)]
 pub fn identity_disconnected(_ctx: &ReducerContext) {}
 
-// Retained for open pre-v213 pages; remove after those deployed callers drain.
+// Retained wire shapes explicitly reject browser-controlled history ingestion.
 #[spacetimedb::reducer]
 pub fn ticketremote_member_record_activity_tick(
-    ctx: &ReducerContext,
+    _ctx: &ReducerContext,
     ticketId: String,
 ) -> Result<(), String> {
-    let observed_at = now(ctx);
-    let ticket = ensure_ticket(ctx, &ticketId, "", &observed_at);
-    let email = client_email_from_auth(ctx, &ticket.id)?;
-    let bucket = member_activity_bucket(ctx.timestamp)?;
-    upsert_member_activity_tick(ctx, &ticket.id, &email, &observed_at, &bucket);
-    Ok(())
+    let _ = ticketId;
+    Err("browser_activity_retired".into())
 }
 
 #[spacetimedb::reducer]
 pub fn ticketremote_record_member_activity_slots(
-    ctx: &ReducerContext,
+    _ctx: &ReducerContext,
     ticketId: String,
     email: String,
     slots: Vec<i64>,
 ) -> Result<(), String> {
+    let _ = (ticketId, email, slots);
+    Err("browser_activity_retired".into())
+}
+
+#[spacetimedb::reducer]
+pub fn ticketremote_record_streaming_second(
+    ctx: &ReducerContext,
+    ticketId: String,
+    second: i64,
+    emails: Vec<String>,
+) -> Result<(), String> {
     require_service(ctx)?;
-    let ticket_id = clean_ticket_id(&ticketId);
-    let email = clean_email(&email);
-    if email.is_empty() || !is_member(ctx, &ticket_id, &email) {
-        return Err("member_not_active".into());
-    }
-    // Validate the whole batch before changing any day. Reducer transactions
-    // also make a lost acknowledgement safe to retry without counting twice.
-    let buckets = member_activity_slots(ctx.timestamp, &slots)?;
-    upsert_member_activity_slots(ctx, &ticket_id, &email, &now(ctx), &buckets);
-    Ok(())
+    member_activity::record_streaming_second(ctx, &ticketId, second, emails)
 }
 
 #[spacetimedb::reducer]

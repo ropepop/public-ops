@@ -17,6 +17,7 @@ pub struct TicketremoteServiceMemberDailyActivity {
     pub last_tick_at: String,
     pub updated_at: String,
     pub expires_at: String,
+    pub hourly_streaming_seconds: Option<Vec<u32>>,
 }
 
 impl __sdk::InModule for TicketremoteServiceMemberDailyActivity {
@@ -38,6 +39,8 @@ pub struct TicketremoteServiceMemberDailyActivityCols {
     pub last_tick_at: __sdk::__query_builder::Col<TicketremoteServiceMemberDailyActivity, String>,
     pub updated_at: __sdk::__query_builder::Col<TicketremoteServiceMemberDailyActivity, String>,
     pub expires_at: __sdk::__query_builder::Col<TicketremoteServiceMemberDailyActivity, String>,
+    pub hourly_streaming_seconds:
+        __sdk::__query_builder::Col<TicketremoteServiceMemberDailyActivity, Option<Vec<u32>>>,
 }
 
 impl __sdk::__query_builder::HasCols for TicketremoteServiceMemberDailyActivity {
@@ -54,6 +57,10 @@ impl __sdk::__query_builder::HasCols for TicketremoteServiceMemberDailyActivity 
             last_tick_at: __sdk::__query_builder::Col::new(table_name, "last_tick_at"),
             updated_at: __sdk::__query_builder::Col::new(table_name, "updated_at"),
             expires_at: __sdk::__query_builder::Col::new(table_name, "expires_at"),
+            hourly_streaming_seconds: __sdk::__query_builder::Col::new(
+                table_name,
+                "hourly_streaming_seconds",
+            ),
         }
     }
 }

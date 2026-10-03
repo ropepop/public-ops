@@ -1,5 +1,36 @@
 # Current Ticket
 
+## October 3 relay streaming statistics
+
+Regular-member streaming time comes from one shared server timer. Each UTC
+second counts once per authenticated account only after a picture was
+successfully written and while that picture's existing three-second deadline
+remains fresh. Tabs and devices share one account total. Closure, failed writes
+and stream resets remove qualification; membership is checked again at save.
+Guest trials, activation and control-code counters are unchanged.
+
+The service saves each sample directly, with one request in flight and a
+two-second timeout. Busy or delayed ticks and failed saves are skipped; there is
+no queue, retry or catch-up. Failures use rate-limited private operational
+logging. The database accepts only the current or preceding two UTC seconds and
+deduplicates per account/day. Defaulted fields in the existing private daily
+records retain the earlier page-visible totals and existing retention. A
+persistent start timestamp is set by the first service sample.
+
+Statistics labels Streaming time and Earlier page-visible time separately,
+including hourly totals. The old browser-ingestion reducers reject submissions;
+the activity endpoint now provides only authenticated version checks. The
+browser no longer collects or stores viewing samples. Normal hidden pages close
+the stream; visible idle pages continue streaming. This measures fresh pictures
+sent toward an account, not display or attention, and intentionally undercounts
+during database or server trouble.
+
+The full Ticket suite passed, including 82 browser tests. The focused Statistics
+layout/refresh tests, disposable real-database migration and production service
+gate checks, and relay process tests passed. The process checks cover account
+overlap, fresh delivery, expiry/disconnect, failed saves and slow saves without
+retries or catch-up; transport checks cover queued pictures and stream resets.
+
 ## October 1 guest-trial statistics
 
 Statistics matches guest action counters to retained invitation labels and shows

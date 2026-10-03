@@ -393,48 +393,32 @@ pub fn fixture_statistics_case(ctx: &ReducerContext, case: String) -> Result<(),
             assert_eq!(old.hourlyTicks.iter().sum::<u32>(), 1);
             assert!(old.coverageFloorSlot.is_none());
             assert!(old.slotCoverage.is_none());
-            ticketremote_record_member_activity_slots(ctx, "stats-migration".into(), "user@example.invalid".into(), vec![old.lastTickSlot, old.lastTickSlot + 1, old.lastTickSlot + 1])?;
+            assert!(old.hourlyStreamingSeconds.is_none());
+            assert!(old.lastStreamingSecond.is_none());
+            assert_eq!(ticketremote_record_member_activity_slots(ctx, "stats-migration".into(), "user@example.invalid".into(), vec![old.lastTickSlot]).unwrap_err(), "browser_activity_retired");
             let migrated = ctx.db.ticketremote_member_daily_activity().id().find(&old.id).unwrap();
-            assert_eq!(migrated.hourlyTicks.iter().sum::<u32>(), 2);
-            assert_eq!(migrated.coverageFloorSlot, Some(old.lastTickSlot + 1));
-            assert!(migrated.slotCoverage.is_some());
+            assert_eq!(migrated.hourlyTicks, old.hourlyTicks);
             action_statistics::record_success(ctx, "stats-migration", "pixel", "old");
             assert_eq!(fixture_counts(ctx, "stats-migration"), [0; 4]);
         }
         "activity" => {
-            let slot = ctx.timestamp.to_micros_since_unix_epoch().div_euclid(MEMBER_ACTIVITY_TICK_SLOT_MICROS);
+            let second = ctx.timestamp.to_micros_since_unix_epoch().div_euclid(1_000_000);
             let email = "user@example.invalid".to_string();
-            ticketremote_record_member_activity_slots(ctx, ticket.clone(), email.clone(), vec![])?;
-            assert!(ctx.db.ticketremote_member_daily_activity().ticketDay().filter((&ticket,)).next().is_none());
-            // These calls model overlapping tabs, lost acknowledgements, and
-            // offline samples arriving after a newer sample was committed.
-            ticketremote_record_member_activity_slots(ctx, ticket.clone(), email.clone(), vec![slot - 1, slot - 1])?;
-            ticketremote_record_member_activity_slots(ctx, ticket.clone(), email.clone(), vec![slot - 3, slot - 2, slot - 1])?;
-            ticketremote_member_record_activity_tick(ctx, ticket.clone())?;
-            ticketremote_record_member_activity_slots(ctx, ticket.clone(), email.clone(), vec![slot])?;
-            let counts = || ctx.db.ticketremote_member_daily_activity().ticketDay().filter((&ticket,)).map(|row| row.hourlyTicks.iter().sum::<u32>()).sum::<u32>();
-            assert_eq!(counts(), 4);
-            for (slots, expected) in [
-                (vec![slot - 4, slot + 1], "activity_slot_future"),
-                (vec![slot - 4, -1], "activity_slot_invalid"),
-                (vec![slot - 30 * 24 * 720], "activity_slot_expired"),
-                (vec![slot; 721], "activity_slots_too_many"),
-            ] {
-                assert_eq!(ticketremote_record_member_activity_slots(ctx, ticket.clone(), email.clone(), slots).unwrap_err(), expected);
-                assert_eq!(counts(), 4);
+            ticketremote_record_streaming_second(ctx, ticket.clone(), second - 2, vec![email.clone(), email.clone(), "user@example.invalid".into()])?;
+            ticketremote_record_streaming_second(ctx, ticket.clone(), second - 2, vec![email.clone()])?;
+            ticketremote_record_streaming_second(ctx, ticket.clone(), second, vec![email.clone()])?;
+            ticketremote_record_streaming_second(ctx, ticket.clone(), second - 1, vec![email.clone()])?;
+            let rows: Vec<_> = ctx.db.ticketremote_member_daily_activity().ticketDay().filter((&ticket,)).collect();
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0].hourlyStreamingSeconds.as_ref().unwrap().iter().sum::<u32>(), 2);
+            assert_eq!(rows[0].hourlyTicks.iter().sum::<u32>(), 0);
+            let start = ctx.db.ticketremote_action_statistics_tracking().id().find(&ticket).unwrap().streamingStartedAt.unwrap();
+            ticketremote_record_streaming_second(ctx, ticket.clone(), second, vec![])?;
+            assert_eq!(ctx.db.ticketremote_action_statistics_tracking().id().find(&ticket).unwrap().streamingStartedAt.unwrap(), start);
+            assert_eq!(ticketremote_member_record_activity_tick(ctx, ticket.clone()).unwrap_err(), "browser_activity_retired");
+            for bad in [second - 3, second + 1, i64::MAX, -1] {
+                assert_eq!(ticketremote_record_streaming_second(ctx, ticket.clone(), bad, vec![email.clone()]).unwrap_err(), "streaming_second_invalid");
             }
-            assert_eq!(ticketremote_record_member_activity_slots(ctx, ticket.clone(), "user@example.invalid".into(), vec![slot]).unwrap_err(), "member_not_active");
-            assert_eq!(ticketremote_record_member_activity_slots(ctx, ticket.clone(), "user@example.invalid".into(), vec![]).unwrap_err(), "member_not_active");
-            let midnight_ticket = format!("{ticket}-midnight");
-            fixture_setup(ctx, &midnight_ticket);
-            let utc = DateTime::<Utc>2001:db8::1rom_timestamp_micros(ctx.timestamp.to_micros_since_unix_epoch()).unwrap();
-            let midnight = Riga.from_local_datetime(&utc.with_timezone(&Riga).date_naive().and_hms_opt(0, 0, 0).unwrap()).earliest().unwrap().timestamp_micros().div_euclid(MEMBER_ACTIVITY_TICK_SLOT_MICROS);
-            for _ in 0..2 {
-                ticketremote_record_member_activity_slots(ctx, midnight_ticket.clone(), email.clone(), vec![midnight, midnight - 1])?;
-            }
-            let days: Vec<_> = ctx.db.ticketremote_member_daily_activity().ticketDay().filter((&midnight_ticket,)).collect();
-            assert_eq!(days.len(), 2);
-            assert!(days.iter().all(|day| day.hourlyTicks.iter().sum::<u32>() == 1));
         }
         _ => return Err("unknown fixture case".into()),
     }

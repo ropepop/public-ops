@@ -9,6 +9,7 @@ use spacetimedb_sdk::__codegen::{self as __sdk, __lib, __sats, __ws};
 pub struct TicketremoteServiceActionStatisticsTracking {
     pub id: String,
     pub started_at: String,
+    pub streaming_started_at: Option<String>,
 }
 
 impl __sdk::InModule for TicketremoteServiceActionStatisticsTracking {
@@ -22,6 +23,8 @@ pub struct TicketremoteServiceActionStatisticsTrackingCols {
     pub id: __sdk::__query_builder::Col<TicketremoteServiceActionStatisticsTracking, String>,
     pub started_at:
         __sdk::__query_builder::Col<TicketremoteServiceActionStatisticsTracking, String>,
+    pub streaming_started_at:
+        __sdk::__query_builder::Col<TicketremoteServiceActionStatisticsTracking, Option<String>>,
 }
 
 impl __sdk::__query_builder::HasCols for TicketremoteServiceActionStatisticsTracking {
@@ -30,6 +33,10 @@ impl __sdk::__query_builder::HasCols for TicketremoteServiceActionStatisticsTrac
         TicketremoteServiceActionStatisticsTrackingCols {
             id: __sdk::__query_builder::Col::new(table_name, "id"),
             started_at: __sdk::__query_builder::Col::new(table_name, "started_at"),
+            streaming_started_at: __sdk::__query_builder::Col::new(
+                table_name,
+                "streaming_started_at",
+            ),
         }
     }
 }

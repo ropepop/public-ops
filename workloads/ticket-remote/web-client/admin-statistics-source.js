@@ -143,7 +143,7 @@ export function buildActivityStatisticsModel(payload = {}) {
   const cells = new Map();
   const cellFor = (day, hour, accountScopeId) => {
     const key = `${day}|${hour}|${accountScopeId}`;
-    if (!cells.has(key)) cells.set(key, { day, hour, accountScopeId, ticks: 0, ...emptyCounts() });
+    if (!cells.has(key)) cells.set(key, { day, hour, accountScopeId, ticks: 0, streamingSeconds: 0, ...emptyCounts() });
     return cells.get(key);
   };
   for (const row of Array.isArray(payload.pageActivityDaily) ? payload.pageActivityDaily : []) {
@@ -153,8 +153,10 @@ export function buildActivityStatisticsModel(payload = {}) {
     const hourlyTicks = Array.isArray(row && row.hourlyTicks) ? row.hourlyTicks : [];
     for (let hour = 0; hour < 24; hour += 1) {
       const ticks = normalizedTick(hourlyTicks[hour]);
-      if (ticks === 0) continue;
+      const streamingSeconds = normalizedTick(row.hourlyStreamingSeconds?.[hour]);
+      if (ticks === 0 && streamingSeconds === 0) continue;
       const cell = cellFor(day, hour, accountScopeId);
+      cell.streamingSeconds += streamingSeconds;
       cell.ticks = Math.min(Number.MAX_SAFE_INTEGER, cell.ticks + ticks);
     }
   }
@@ -183,19 +185,25 @@ export function buildActivityStatisticsModel(payload = {}) {
     const seconds = cell.ticks * secondsPerTick;
     const key = `${cell.day}|${cell.hour}`;
     if (!entriesByHour.has(key)) entriesByHour.set(key, []);
-    entriesByHour.get(key).push({ ...member, displayLabel: member.email || member.displayLabel || 'Unknown account', ...cell, seconds, duration: seconds ? formatActivityDuration(seconds) : '', metrics: metricsFor(cell) });
+    entriesByHour.get(key).push({ ...member, displayLabel: member.email || member.displayLabel || 'Unknown account', ...cell, seconds, streamingDuration: cell.streamingSeconds ? formatActivityDuration(cell.streamingSeconds) : '', duration: seconds ? formatActivityDuration(seconds) : '', metrics: metricsFor(cell) });
   }
 
+  let totalStreamingSeconds = 0;
   let totalSeconds = 0;
   const totals = emptyCounts();
   const activeScopes = new Set();
   const days = dayKeys.map((day, dayIndex) => {
+    let dayStreamingSeconds = 0;
     let dayTotalSeconds = 0;
     const dayTotals = emptyCounts();
     const hours = Array.from({ length: 24 }, (_, hour) => {
       const entries = entriesByHour.get(`${day}|${hour}`) || [];
+      let hourStreamingSeconds = 0;
       let hourSeconds = 0;
       for (const entry of entries) {
+        hourStreamingSeconds += entry.streamingSeconds;
+        dayStreamingSeconds += entry.streamingSeconds;
+        totalStreamingSeconds += entry.streamingSeconds;
         hourSeconds += entry.seconds;
         dayTotalSeconds += entry.seconds;
         totalSeconds += entry.seconds;
@@ -204,10 +212,10 @@ export function buildActivityStatisticsModel(payload = {}) {
         addCounts(totals, entry);
       }
       entries.sort((left, right) => left.displayLabel.localeCompare(right.displayLabel) || left.accountScopeId.localeCompare(right.accountScopeId));
-      return { hour, label: String(hour).padStart(2, '0'), entries, totalSeconds: hourSeconds };
+      return { hour, label: String(hour).padStart(2, '0'), entries, streamingSeconds: hourStreamingSeconds, totalSeconds: hourSeconds };
     });
     const activeHours = hours.filter((hour) => hour.entries.length > 0);
-    const maxHourSeconds = Math.max(0, ...hours.map((hour) => hour.totalSeconds));
+    const maxHourSeconds = Math.max(0, ...hours.map((hour) => hour.streamingSeconds));
     const relativeLabel = dayIndex === 0 ? 'Today' : dayIndex === 1 ? 'Yesterday' : '';
     return {
       day,
@@ -219,6 +227,8 @@ export function buildActivityStatisticsModel(payload = {}) {
       maxHourSeconds,
       ...dayTotals,
       metrics: metricsFor(dayTotals),
+      streamingSeconds: dayStreamingSeconds,
+      streamingDuration: dayStreamingSeconds ? formatActivityDuration(dayStreamingSeconds) : '',
       totalSeconds: dayTotalSeconds,
       totalDuration: dayTotalSeconds ? formatActivityDuration(dayTotalSeconds) : ''
     };
@@ -236,6 +246,9 @@ export function buildActivityStatisticsModel(payload = {}) {
     metrics: metricsFor(totals),
     trackingStartLabel: trackingStartLabel(payload.actionStatisticsStartedAt, timeZone),
     activeUserCount: activeScopes.size,
+    streamingSeconds: totalStreamingSeconds,
+    streamingDuration: formatActivityDuration(totalStreamingSeconds),
+    streamingStartLabel: payload.streamingStatisticsStartedAt ? `Streaming time since ${currentCalendarDay(payload.streamingStatisticsStartedAt, timeZone)} (${timeZone}).` : 'Streaming time starts after the relay changeover.',
     totalSeconds,
     totalDuration: formatActivityDuration(totalSeconds)
   };
@@ -258,7 +271,8 @@ function renderEntry(entry) {
     <span class="${() => entry.active ? 'admin-statistics-entry' : 'admin-statistics-entry is-inactive'}" title="${() => `${entry.displayLabel}${entry.email && !entry.active ? ' · Inactive' : ''}${entry.createdDate ? ` · Created ${entry.createdDate}` : ''}`}">
       <span class="admin-statistics-entry-main">
         <span class="admin-statistics-entry-email">${() => entry.displayLabel}</span>
-        ${() => entry.duration ? html`<span class="admin-statistics-entry-duration">${() => entry.duration}</span>` : ''}
+        ${() => entry.streamingDuration ? html`<span class="admin-statistics-entry-duration">Streaming ${() => entry.streamingDuration}</span>` : ''}
+        ${() => entry.duration ? html`<span class="admin-statistics-entry-duration">Earlier page-visible ${() => entry.duration}</span>` : ''}
       </span>
       ${() => entry.createdDate ? html`<span class="admin-statistics-metrics">${() => `Created ${entry.createdDate}`}</span>` : ''}
       ${() => renderMetrics(entry.metrics)}
@@ -300,7 +314,9 @@ export function mountActivityStatistics(documentRef = document) {
         <span>·</span>
         <span><strong>${() => statistics.model.activeUserCount}</strong> user(s) with activity</span>
         <span>·</span>
-        <span><strong>${() => statistics.model.totalDuration}</strong> measured use</span>
+        <span><strong>${() => statistics.model.streamingDuration}</strong> streaming time</span>
+        <span>·</span>
+        <span><strong>${() => statistics.model.totalDuration}</strong> earlier page-visible time</span>
       </div>
       ${() => statistics.model.hasActiveActivity ? '' : html`
         <p class="admin-statistics-empty">No activity was recorded in this 30-day window.</p>
@@ -343,24 +359,25 @@ export function mountActivityStatistics(documentRef = document) {
                   <span class="admin-statistics-day-label">${() => day.displayLabel}</span>
                   <span class="admin-statistics-day-meta">
                     <span class="admin-statistics-day-totals">
-                      ${() => day.totalDuration ? html`<span class="admin-statistics-day-duration">${() => day.totalDuration}</span>` : ''}
+                      ${() => day.streamingDuration ? html`<span class="admin-statistics-day-duration">Streaming ${() => day.streamingDuration}</span>` : ''}
+                      ${() => day.totalDuration ? html`<span class="admin-statistics-day-duration">Earlier page-visible ${() => day.totalDuration}</span>` : ''}
                       ${() => renderMetrics(day.metrics)}
                     </span>
                     <span class="admin-statistics-day-chevron" aria-hidden="true"></span>
                   </span>
                 </button>
               </h3>
-              <div class="admin-statistics-chart" role="group" tabindex="0" data-statistics-chart data-statistics-day="${day.day}" aria-label="Measured viewing time by hour. Use arrow keys to inspect hours; press Enter for details.">
+              <div class="admin-statistics-chart" role="group" tabindex="0" data-statistics-chart data-statistics-day="${day.day}" aria-label="Streaming time by hour. Use arrow keys to inspect hours; press Enter for details.">
                 <ol class="admin-statistics-bars">
                   ${() => day.hours.map((hour) => html`
                     <li class="${() => viewState.previewDay === day.day && viewState.previewHour === hour.hour ? 'is-inspected' : ''}">
-                      <span class="${() => hour.totalSeconds ? `admin-statistics-bar is-active level-${Math.max(1, Math.ceil(10 * hour.totalSeconds / day.maxHourSeconds))}` : 'admin-statistics-bar'}" aria-hidden="true"></span>
-                      <span class="admin-statistics-bar-label">${() => `${hour.label}:00–${hour.label}:59: ${formatActivityDuration(hour.totalSeconds)} measured viewing time`}</span>
+                      <span class="${() => hour.streamingSeconds ? `admin-statistics-bar is-active level-${Math.max(1, Math.ceil(10 * hour.streamingSeconds / day.maxHourSeconds))}` : 'admin-statistics-bar'}" aria-hidden="true"></span>
+                      <span class="admin-statistics-bar-label">${() => `${hour.label}:00–${hour.label}:59: ${formatActivityDuration(hour.streamingSeconds)} streaming time; ${formatActivityDuration(hour.totalSeconds)} earlier page-visible time`}</span>
                     </li>
                   `.key(hour.hour))}
                 </ol>
                 <div class="admin-statistics-chart-hours" aria-hidden="true"><span>00</span><span>06</span><span>12</span><span>18</span><span>23</span></div>
-                ${() => day.totalSeconds ? '' : html`<p class="admin-statistics-chart-empty">Actions recorded; no measured viewing time.</p>`}
+                ${() => day.streamingSeconds ? '' : html`<p class="admin-statistics-chart-empty">No streaming time recorded.</p>`}
               </div>
               <div
                 class="admin-statistics-day-panel"
@@ -395,7 +412,7 @@ export function mountActivityStatistics(documentRef = document) {
         hidden="${() => viewState.mode !== 'table'}"
       >
         <table class="admin-statistics-table">
-          <caption>Page use and accepted actions, grouped by Europe/Riga calendar day and hour. Action results use the original request hour.</caption>
+          <caption>Streaming time, earlier page-visible time, and accepted actions, grouped by Europe/Riga calendar day and hour. Action results use the original request hour.</caption>
           <thead>
             <tr>
               <th class="admin-statistics-day" scope="col">Date</th>
@@ -422,14 +439,15 @@ export function mountActivityStatistics(documentRef = document) {
         ${() => {
           const day = statistics.model.activeDays.find((candidate) => candidate.day === viewState.previewDay);
           const hour = day?.hours[viewState.previewHour];
-          return hour ? `${day.displayLabel}, ${hour.label}:00–${hour.label}:59: ${formatActivityDuration(hour.totalSeconds)} viewing time, ${hour.entries.length} ${hour.entries.length === 1 ? 'person' : 'people'}. Press Enter for details.` : '';
+          return hour ? `${day.displayLabel}, ${hour.label}:00–${hour.label}:59: ${formatActivityDuration(hour.streamingSeconds)} streaming time; ${formatActivityDuration(hour.totalSeconds)} earlier page-visible time, ${hour.entries.length} ${hour.entries.length === 1 ? 'person' : 'people'}. Press Enter for details.` : '';
         }}
       </span>
       <div class="admin-statistics-hour-preview" id="adminStatisticsHourPreview" role="region" aria-label="Selected hour details" tabindex="-1" hidden="${() => !viewState.previewDay}"></div>
       <details class="admin-statistics-count-details"><summary>How activity is counted</summary>
         <div class="admin-statistics-action-summary">${() => renderMetrics(statistics.model.metrics, true)}</div>
+        <p class="admin-statistics-tracking-note">${() => statistics.model.streamingStartLabel}</p>
         <p class="admin-statistics-count-key">Counts = successful / accepted requests. Reg = registration; Code = code generation.</p>
-        <p class="admin-statistics-tracking-note">${() => statistics.model.trackingStartLabel} Earlier totals counted slider registrations only. Requests without success may be pending, failed, or unconfirmed. Viewing time is measured in five-second intervals.</p>
+        <p class="admin-statistics-tracking-note">${() => statistics.model.trackingStartLabel} Earlier totals counted slider registrations only. Requests without success may be pending, failed, or unconfirmed. Streaming time is sampled by the relay every second. Failed saves are skipped; earlier page-visible time used five-second samples.</p>
       </details>
     </div>
   `(mount);
@@ -471,7 +489,7 @@ export function mountActivityStatistics(documentRef = document) {
     heading.textContent = `${day.displayLabel} · ${hour.label}:00–${hour.label}:59`;
     const total = documentRef.createElement('div');
     total.className = 'admin-statistics-hour-preview-total';
-    total.textContent = `${formatActivityDuration(hour.totalSeconds)} measured viewing time`;
+    total.textContent = `${formatActivityDuration(hour.streamingSeconds)} streaming time; ${formatActivityDuration(hour.totalSeconds)} earlier page-visible time`;
     const content = [heading, total];
     const hourTotals = emptyCounts();
     for (const entry of hour.entries) addCounts(hourTotals, entry);
