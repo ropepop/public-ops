@@ -109,6 +109,10 @@ async fn sidecar(State(f): State<Fixture>, req: Request<Body>) -> Response {
     f.calls.lock().unwrap().push((path.clone(), value.clone()));
     match path.as_str() {
         "/snapshot" => axum::Json(f.snapshot.lock().unwrap().clone()).into_response(),
+        "/internal/v1/reducers/remove-member" => {
+            f.snapshot.lock().unwrap()["members"][0]["active"] = json!(false);
+            axum::Json(json!({"ok":true})).into_response()
+        }
         "/internal/v1/reducers/record-streaming-second" => {
             match f.statistics_mode.load(Ordering::SeqCst) {
                 1 => (
@@ -829,5 +833,52 @@ async fn streaming_seconds_follow_written_pictures_deduplicate_accounts_and_skip
         reports().len(),
         before,
         "expired/disconnected pictures never keep counting"
+    );
+}
+
+#[tokio::test]
+async fn removed_access_closes_a_qualifying_stream() {
+    let run = start().await;
+    let mut socket = connect(&run).await;
+    let (config, frame) = picture(&mut socket).await;
+    acknowledge(&mut socket, &config, &frame).await;
+    let result = run
+        .http
+        .delete(format!(
+            "{}/api/v1/admin/members?email=user@example.invalid",
+            run.origin
+        ))
+        .header("cookie", cookie())
+        .header("origin", &run.origin)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(result.status(), StatusCode::OK);
+    timeout(Duration::from_secs(3), async {
+        loop {
+            match socket.next().await {
+                Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,
+                _ => {}
+            }
+        }
+    })
+    .await
+    .expect("access removal must close the already-qualified media connection");
+    tokio::time::sleep(Duration::from_millis(2200)).await;
+    let count = || {
+        run.fixture
+            .calls
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(path, _)| path.ends_with("record-streaming-second"))
+            .count()
+    };
+    let before = count();
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert_eq!(
+        count(),
+        before,
+        "removed access cannot keep producing streaming samples"
     );
 }

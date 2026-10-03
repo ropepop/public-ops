@@ -6,7 +6,8 @@ Regular-member streaming time comes from one shared server timer. Each UTC
 second counts once per authenticated account only after a picture was
 successfully written and while that picture's existing three-second deadline
 remains fresh. Tabs and devices share one account total. Closure, failed writes
-and stream resets remove qualification; membership is checked again at save.
+and stream resets remove qualification. Updated membership snapshots close
+removed members' streams; membership is checked again at save.
 Guest trials, activation and control-code counters are unchanged.
 
 The service saves each sample directly, with one request in flight and a
@@ -19,7 +20,8 @@ persistent start timestamp is set by the first service sample.
 
 Statistics labels Streaming time and Earlier page-visible time separately,
 including hourly totals. The old browser-ingestion reducers reject submissions;
-the activity endpoint now provides only authenticated version checks. The
+the activity endpoint now provides only authenticated version checks. Its
+server timestamp lets pre-changeover pages refresh automatically. The
 browser no longer collects or stores viewing samples. Normal hidden pages close
 the stream; visible idle pages continue streaming. This measures fresh pictures
 sent toward an account, not display or attention, and intentionally undercounts

@@ -215,6 +215,11 @@ impl App {
     }
     pub fn cache_snapshot(&self, snapshot: Snapshot) {
         if !text(&snapshot.0["ticket"], "id").is_empty() {
+            for client in self.clients.lock().unwrap().values() {
+                if client.trial.is_none() && snapshot.member(&client.email).is_none() {
+                    client.close("access_removed");
+                }
+            }
             *self.cache.lock().unwrap() = Some((Instant::now(), snapshot));
         }
     }
