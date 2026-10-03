@@ -50,10 +50,17 @@ It can run repeatedly and refresh dependencies after a pull. On Mac it uses
 the existing installed tools. On supported Linux cloud machines it provisions
 missing development tools and prepares dependencies from the committed
 manifests and lockfiles. Installation does not run source synchronization, publish databases, or deploy services. It uses existing build owners, including Android bundled-asset generation; review any resulting tracked changes before the source checkpoint.
-Linux recipes pin Node 26.9.0, Rust 1.94.0, Go 1.26.7, and SpacetimeDB 2.6.0.
+Linux recipes pin Node 26.9.0, Rust 1.94.0, Go 1.26.7, SpacetimeDB 2.6.0,
+Python 3.14.3 (Unicode 16), and Binaryen 130. The Python pin preserves the
+existing historical comparisons without changing their expected outputs.
 Machines without administrator access use verified official user-local CMake,
-Brave and Temurin 17.0.18+8 archives; other required native libraries must be present in the
-base image. An incomplete read-only Android SDK selects the user-local SDK.
+Brave, Temurin 17.0.18+8 and maintained standalone Python archives. Linux keeps
+the recipe Python environment at `~/.local/share/ops-cloud/python-3.14.3`,
+preserving older cached environments. Missing `nc` and `expect` use the package
+manager when available, or verified Debian packages on x86_64 with glibc 2.38
+or newer. Other required native libraries must be present in the base image.
+An incomplete read-only Android SDK selects the user-local SDK. Android uses
+a fresh Gradle process so a cached daemon cannot retain obsolete proxy settings.
 Managed Codex Java reuses the inherited proxy and a user-local copy of the configured system trust store with the provided public proxy certificate. Explicit caller Java settings retain ownership. TLS verification stays enabled.
 Mac uses its existing tools. Source `tools/cloud/env.sh` before direct commands in a fresh cloud shell.
 Codex setup does not install a VPN daemon. For TCP deployment, use its managed runtime skill's maintained socat installer; if that skill is supplied only through resource reads, save its exact linked installer in an ignored directory and provide `RUNTIME_SKILL_DIR` before setup. Offline setup can proceed without this deployment-only tool, but deployment preflight cannot.

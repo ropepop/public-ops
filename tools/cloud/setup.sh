@@ -24,7 +24,7 @@ apt_install() {
 }
 
 provision_linux() {
-  local native=0 server_native=0 pixel_needed=0 web=0 go_needed=0 brave=0 cmake_local=0 java_local=0 java_trust_owned=0 managed_codex=0 packages=()
+  local native=0 server_native=0 module_needed=0 pixel_needed=0 pixel_tools_local=0 web=0 go_needed=0 brave=0 cmake_local=0 java_local=0 java_trust_owned=0 managed_codex=0 packages=()
   [[ ! -f /etc/codex/network-policy.json ]] || managed_codex=1
   for component in $components; do
     case "$component" in
@@ -33,6 +33,7 @@ provision_linux() {
       *) native=1; server_native=1 ;;
     esac
     case "$component" in ticket-web|ticket|train|satiksme|tuvuma|infra) web=1 ;; esac
+    case "$component" in ticket-web|ticket|train|satiksme|tuvuma|logging) module_needed=1 ;; esac
     case "$component" in ticket|train|satiksme|pixel-access) go_needed=1 ;; esac
     case "$component" in ticket-web|ticket) brave=1 ;; esac
   done
@@ -79,6 +80,11 @@ provision_linux() {
     for pair in unzip:unzip bzip2:bzip2 rg:ripgrep ps:procps; do
       command -v "${pair%%:*}" >/dev/null || packages+=("${pair#*:}")
     done
+    for pair in nc:netcat-openbsd expect:expect; do
+      if ! command -v "${pair%%:*}" >/dev/null; then
+        if can_apt_install; then packages+=("${pair#*:}"); else pixel_tools_local=1; fi
+      fi
+    done
     if [[ "$managed_codex" == 1 ]]; then
       java_trust_owned="$(python3 - <<'PY'
 import os, shlex
@@ -95,9 +101,6 @@ PY
     if ! javac -version 2>&1 | grep -q '^javac 17\.'; then
       if can_apt_install; then packages+=(openjdk-17-jdk-headless); else java_local=1; fi
     fi
-    if ! python3 -c 'import yaml, jsonschema' >/dev/null 2>&1; then
-      dpkg-query -W -f='${Status}' python3-venv 2>/dev/null | grep -q 'install ok installed' || packages+=(python3-venv)
-    fi
   fi
   [[ "${#packages[@]}" == 0 ]] || apt_install ca-certificates "${packages[@]}"
   local cache arch target go_arch go_hash
@@ -109,6 +112,93 @@ PY
     aarch64|arm64) arch=arm64; target=aarch64-unknown-linux-gnu; go_arch=arm64; go_hash=5a4ec883379d51ee9ce1040d5e87f8d35e20387574dd8c947feb01eabc3c1b37 ;;
     *) echo 'Supported Linux architectures: x86_64 or aarch64.' >&2; exit 1 ;;
   esac
+  if [[ "$("$CLOUD_PYTHON_ENV/bin/python3" --version 2>/dev/null || true)" != "Python $CLOUD_PYTHON_VERSION" ]] ||
+     ! "$CLOUD_PYTHON_ENV/bin/python3" -m pip --version >/dev/null 2>&1 ||
+     ! "$CLOUD_PYTHON_ENV/bin/python3" -c 'import ssl, venv, ensurepip, unicodedata' >/dev/null 2>&1; then
+    local python_root="$HOME/.local/share/ops-cloud/cpython-$CLOUD_PYTHON_VERSION" python_executable python_hash python_file pip_wheels
+    python_executable="$(python3 -c 'import sys, ssl, venv, ensurepip, unicodedata; print(sys._base_executable)' 2>/dev/null || true)"
+    if [[ "$python_executable" == "$python_root/"* || "$("$python_executable" --version 2>/dev/null || true)" != "Python $CLOUD_PYTHON_VERSION" ]]; then
+      if [[ "$("$python_root/bin/python3" --version 2>/dev/null || true)" != "Python $CLOUD_PYTHON_VERSION" ]] ||
+         ! "$python_root/bin/python3" -c 'import ssl, venv, ensurepip, unicodedata' >/dev/null 2>&1 ||
+         ! "$python_root/bin/python3" -m venv "$cache/python-check" >/dev/null 2>&1; then
+        case "$arch" in
+          x64) python_hash=0023aa5e9930a70585e1b639055f4928f76080b2e1dcc2458453b595155a50ee ;;
+          arm64) python_hash=89e2cfba1b1ca974a8d2b7aa054d8c32a9301b1168fde2bf1c9a5270488c018f ;;
+        esac
+        # The maintained distribution used by uv; no extra installer is needed.
+        python_file="cpython-$CLOUD_PYTHON_VERSION+20260310-$target-install_only_stripped.tar.gz"
+        curl -fsSL "https://github.com/astral-sh/python-build-standalone/releases/download/20260310/$python_file" -o "$cache/$python_file"
+        (cd "$cache" && printf '%s  %s\n' "$python_hash" "$python_file" | sha256sum --check -)
+        mkdir -p "$python_root"
+        tar -xzf "$cache/$python_file" --strip-components=1 -C "$python_root"
+      fi
+      python_executable="$python_root/bin/python3"
+    fi
+    # A versioned recipe-owned environment preserves the previous cached venv.
+    "$python_executable" -m venv "$CLOUD_PYTHON_ENV"
+    if ! "$CLOUD_PYTHON_ENV/bin/python3" -m pip --version >/dev/null 2>&1; then
+      "$python_executable" -m venv "$cache/pip-repair"
+      pip_wheels="$("$python_executable" -c 'import ensurepip, pathlib; print(pathlib.Path(ensurepip.__file__).with_name("_bundled"))')"
+      "$cache/pip-repair/bin/python3" -m pip --python "$CLOUD_PYTHON_ENV/bin/python3" install --no-index --force-reinstall --find-links "$pip_wheels" pip
+    fi
+    [[ "$("$CLOUD_PYTHON_ENV/bin/python3" --version)" == "Python $CLOUD_PYTHON_VERSION" ]] || {
+      echo 'The recipe Python environment does not match its pinned interpreter.' >&2; exit 1;
+    }
+    hash -r
+  fi
+  if [[ "$pixel_tools_local" == 1 ]]; then
+    require_tool dpkg-deb
+    local glibc_version tool_root package_path package_hash package_file tool
+    glibc_version="$(getconf GNU_LIBC_VERSION)"
+    glibc_version="${glibc_version##* }"
+    [[ "$(printf '%s\n' 2.38 "$glibc_version" | sort -V | head -n 1)" == 2.38 ]] || {
+      echo 'User-local Pixel test tools require glibc 2.38 or newer.' >&2; exit 1;
+    }
+    tool_root="$HOME/.local/share/ops-cloud/pixel-test-tools"
+    mkdir -p "$tool_root"
+    # Debian 13 supplies the tools and their libraries; system libc is retained.
+    while IFS=$'\t' read -r package_path package_hash; do
+      package_file="${package_path##*/}"
+      curl -fsSL "https://deb.debian.org/debian/pool/main/$package_path" -o "$cache/$package_file"
+      (cd "$cache" && printf '%s  %s\n' "$package_hash" "$package_file" | sha256sum --check -)
+      dpkg-deb -x "$cache/$package_file" "$tool_root"
+    done <<'PACKAGES'
+n/netcat-openbsd/netcat-openbsd_1.229-1_amd64.deb	d24b18012d4567e9b8fce551293a2373c2bfea5373d012d7f7e81bf5bf17b13e
+e/expect/expect_5.45.4-4_amd64.deb	44c89a2f2b35d7e43ab7aaa60789cb8fe60957ded4c630670366ea853627a65c
+e/expect/tcl-expect_5.45.4-4_amd64.deb	2b942529987394969cded635d93d8d024793d1e936e9ac638ec359eb972b3125
+t/tcl8.6/libtcl8.6_8.6.16+dfsg-1_amd64.deb	7cfa070ca822e572a91bf1719f6ac7d9b464dc8da4142ea68cbd31aeac2fc52a
+t/tcl8.6/tcl8.6_8.6.16+dfsg-1_amd64.deb	3b8d5f3ade3b2365c1dd78e7d5b42183d73f0e67893729bd0624b043cdd2b627
+libb/libbsd/libbsd0_0.12.2-2_amd64.deb	e5a85986fa6bec3307ab1bc860736b478b331882bc45e17675a7bdf88eecb43a
+libm/libmd/libmd0_1.1.0-2+b1_amd64.deb	7244ec3839b61fac0c1884fe08aaa040f26e8f1f35f1f5d3482eacefd30d1b44
+PACKAGES
+    for tool in nc expect; do
+      if ! command -v "$tool" >/dev/null; then
+        cat > "$HOME/.local/bin/$tool" <<'LAUNCHER'
+#!/bin/sh
+tool_root="$HOME/.local/share/ops-cloud/pixel-test-tools"
+export LD_LIBRARY_PATH="$tool_root/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+if [ "${0##*/}" = expect ]; then
+  export TCL_LIBRARY="$tool_root/usr/share/tcltk/tcl8.6"
+  exec "$tool_root/usr/bin/expect" "$@"
+fi
+exec "$tool_root/usr/bin/nc.openbsd" "$@"
+LAUNCHER
+        chmod 0755 "$HOME/.local/bin/$tool"
+      fi
+    done
+  fi
+  if [[ "$module_needed" == 1 ]] && ! wasm-opt --version 2>/dev/null | grep -Eq "^wasm-opt version $CLOUD_BINARYEN_VERSION([[:space:]]|$)"; then
+    local binaryen_arch binaryen_hash binaryen_file
+    case "$arch" in
+      x64) binaryen_arch=x86_64; binaryen_hash=0a18362361ad05465118cd8eeb72edaeec89de6894bc283576ef4e07aa3babcc ;;
+      arm64) binaryen_arch=aarch64; binaryen_hash=e6ae6e09ac40f4e14bc5be6f687c58e2995c84170013975fa641809dd3b480a0 ;;
+    esac
+    binaryen_file="binaryen-version_${CLOUD_BINARYEN_VERSION}-${binaryen_arch}-linux.tar.gz"
+    curl -fsSL "https://github.com/WebAssembly/binaryen/releases/download/version_$CLOUD_BINARYEN_VERSION/$binaryen_file" -o "$cache/$binaryen_file"
+    (cd "$cache" && printf '%s  %s\n' "$binaryen_hash" "$binaryen_file" | sha256sum --check -)
+    mkdir -p "$HOME/.local/share/ops-cloud/binaryen"
+    tar -xzf "$cache/$binaryen_file" --strip-components=1 -C "$HOME/.local/share/ops-cloud/binaryen" "binaryen-version_$CLOUD_BINARYEN_VERSION/bin/wasm-opt"
+  fi
   if [[ "$java_local" == 1 ]]; then
     local java_file="OpenJDK17U-jdk_x64_linux_hotspot_${CLOUD_JAVA_VERSION}_${CLOUD_JAVA_BUILD}.tar.gz"
     curl -fsSL "https://github.com/adoptium/temurin17-binaries/releases/download/jdk-${CLOUD_JAVA_VERSION}%2B${CLOUD_JAVA_BUILD}/$java_file" -o "$cache/$java_file"
@@ -226,6 +316,7 @@ cargo_prepare() {
   cargo fetch --locked --manifest-path "$1/Cargo.toml"
 }
 module_prepare() {
+  require_tool wasm-opt
   require_tool spacetime
   spacetime --version | grep -q "tool version $CLOUD_SPACETIME_VERSION;" || { echo "Requires SpacetimeDB CLI $CLOUD_SPACETIME_VERSION." >&2; exit 1; }
   require_tool rustup
@@ -234,7 +325,7 @@ module_prepare() {
 }
 pixel_prepare() {
   pixel_environment
-  for tool in java javac cargo rustc rustup cc unzip bzip2 rg; do require_tool "$tool"; done
+  for tool in java javac cargo rustc rustup cc unzip bzip2 rg nc expect; do require_tool "$tool"; done
   java -version 2>&1 | grep -q 'version "17\.' || { echo 'Pixel builds require the existing Java 17 installation.' >&2; return 1; }
   local sdkmanager="$ANDROID_HOME/cmdline-tools/$CLOUD_ANDROID_COMMAND_TOOLS/bin/sdkmanager" cache package hash
   if [[ "$system" == Darwin && ! -x "$sdkmanager" ]]; then
@@ -277,9 +368,9 @@ PY
     "$sdkmanager" --sdk_root="$ANDROID_HOME" "${missing[@]}"
   fi
   if ! python3 -c 'import yaml, jsonschema' >/dev/null 2>&1; then
-    python3 -m venv "$HOME/.local/share/ops-cloud/python"
-    "$HOME/.local/share/ops-cloud/python/bin/python3" -m pip install --disable-pip-version-check 'PyYAML==6.0.3' 'jsonschema==4.26.0'
-    export PATH="$HOME/.local/share/ops-cloud/python/bin:$PATH"
+    python3 -m venv "$CLOUD_PYTHON_ENV"
+    "$CLOUD_PYTHON_ENV/bin/python3" -m pip install --disable-pip-version-check 'PyYAML==6.0.3' 'jsonschema==4.26.0'
+    export PATH="$CLOUD_PYTHON_ENV/bin:$PATH"
   fi
   rustup target list --installed | grep -qx aarch64-linux-android || rustup target add aarch64-linux-android
   cargo fetch --locked --manifest-path pixel/android/pixel-health/Cargo.toml
@@ -336,6 +427,7 @@ for component in $components; do
   esac
 done
 printf 'Dependencies ready for %s; no Git sync, generated source, private config, deployment or phone operation.\n' "${1:-all}"
+python3 --version
 if command -v node >/dev/null; then node --version; fi
 if command -v cargo >/dev/null; then cargo --version; fi
 if command -v go >/dev/null; then go version; fi

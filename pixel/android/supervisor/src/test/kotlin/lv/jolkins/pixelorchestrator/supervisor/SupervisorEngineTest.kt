@@ -441,7 +441,11 @@ class SupervisorEngineTest {
 
     try {
       engine.startAll()
-      assertTrue(waitFor(timeoutMs = 2_500) { siteNotifier.startCalls >= 2 }, "site_notifier should auto-restart")
+      assertTrue(waitFor(timeoutMs = 2_500) {
+        store.state.operationLog.any {
+          it.component == "site_notifier" && it.action == "auto_restart" && it.details.contains("stop=ok")
+        } && siteNotifier.startCalls >= 2
+      }, "site_notifier should auto-restart")
       assertTrue(siteNotifier.stopCalls >= 1, "auto-restart should stop before starting again")
       assertTrue(
         store.state.operationLog.any { it.component == "site_notifier" && it.action == "auto_restart" && it.details.contains("stop=ok") }
@@ -571,7 +575,11 @@ class SupervisorEngineTest {
 
     try {
       engine.startAll()
-      assertTrue(waitFor(timeoutMs = 2_000) { vpn.startCalls >= 2 }, "vpn should restart immediately during convergence")
+      assertTrue(waitFor(timeoutMs = 2_000) {
+        store.state.operationLog.any {
+          it.component == "supervisor" && it.action == "network_change"
+        } && vpn.startCalls >= 2
+      }, "vpn should restart immediately during convergence")
       assertEquals(1, ssh.startCalls, "ssh should wait while vpn-first recovery is happening")
       assertTrue(store.state.networkConvergenceUntilEpochSeconds > nowEpoch, "convergence window should be active")
       assertTrue(store.state.lastNetworkFingerprint.contains("transport=cellular"))
@@ -645,7 +653,11 @@ class SupervisorEngineTest {
 
     try {
       engine.startAll()
-      assertTrue(waitFor(timeoutMs = 2_000) { ddns.startCalls >= 2 }, "ddns should sync immediately when the observed public IP changes")
+      assertTrue(waitFor(timeoutMs = 2_000) {
+        store.state.operationLog.any {
+          it.component == "ddns" && it.action == "auto_sync" && it.details.contains("reason=public_ip_changed")
+        } && ddns.startCalls >= 2
+      }, "ddns should sync immediately when the observed public IP changes")
       assertEquals("192.0.2.1", store.state.lastObservedPublicIpv4)
       assertTrue(store.state.operationLog.any { it.component == "ddns" && it.action == "auto_sync" && it.details.contains("reason=public_ip_changed") })
     } finally {
@@ -1079,7 +1091,11 @@ class SupervisorEngineTest {
 
     try {
       engine.startAll()
-      assertTrue(waitFor(timeoutMs = 2_000) { vpn.startCalls >= 2 }, "vpn management recovery did not trigger")
+      assertTrue(waitFor(timeoutMs = 2_000) {
+        store.state.operationLog.any {
+          it.component == "management" && it.action == "auto_recovery" && it.details.contains("target=vpn")
+        } && vpn.startCalls >= 2
+      }, "vpn management recovery did not trigger")
       assertEquals(1, ssh.startCalls, "ssh should not restart for vpn-owned management failures")
       assertTrue(store.state.operationLog.any { it.component == "management" && it.action == "auto_recovery" && it.details.contains("target=vpn") })
     } finally {
@@ -1142,7 +1158,11 @@ class SupervisorEngineTest {
 
     try {
       engine.startAll()
-      assertTrue(waitFor(timeoutMs = 2_000) { ssh.startCalls >= 2 }, "ssh management recovery did not trigger")
+      assertTrue(waitFor(timeoutMs = 2_000) {
+        store.state.operationLog.any {
+          it.component == "management" && it.action == "auto_recovery" && it.details.contains("target=ssh")
+        } && ssh.startCalls >= 2
+      }, "ssh management recovery did not trigger")
       assertEquals(1, vpn.startCalls, "vpn should not restart for ssh-only management failures")
       assertTrue(store.state.operationLog.any { it.component == "management" && it.action == "auto_recovery" && it.details.contains("target=ssh") })
     } finally {
@@ -1492,7 +1512,11 @@ class SupervisorEngineTest {
 
     try {
       engine.startAll()
-      assertTrue(waitFor(timeoutMs = 1_000) { trainBot.startCalls >= 2 }, "train bot auto-restart did not trigger")
+      assertTrue(waitFor(timeoutMs = 1_000) {
+        store.state.operationLog.any {
+          it.component == "train_bot" && it.action == "auto_restart"
+        } && trainBot.startCalls >= 2
+      }, "train bot auto-restart did not trigger")
       assertEquals("1", store.state.lastHealthSnapshot.evidence["train_bot_tunnel_failure_count"])
 
       currentProbe = probeOutput(
@@ -1644,7 +1668,11 @@ class SupervisorEngineTest {
 
     try {
       engine.startAll()
-      assertTrue(waitFor(timeoutMs = 2_000) { satiksmeBot.startCalls >= 2 }, "satiksme bot should restart immediately for stale heartbeat")
+      assertTrue(waitFor(timeoutMs = 2_000) {
+        store.state.operationLog.any {
+          it.component == "satiksme_bot" && it.action == "auto_restart"
+        } && satiksmeBot.startCalls >= 2
+      }, "satiksme bot should restart immediately for stale heartbeat")
       assertEquals("heartbeat_stale", store.state.lastHealthSnapshot.evidence["satiksme_bot_failure_reason"])
       assertEquals("0", store.state.lastHealthSnapshot.evidence["satiksme_bot_tunnel_failure_count"])
     } finally {
@@ -1933,16 +1961,16 @@ class SupervisorEngineTest {
     configPath = Path.of("/tmp/in-memory-config.json"),
     statePath = Path.of("/tmp/in-memory-state.json")
   ) {
-    var state: StackStateV1 = StackStateV1()
-    var saveStateCalls: Int = 0
+    @Volatile var state: StackStateV1 = StackStateV1()
+    @Volatile var saveStateCalls: Int = 0
 
     override fun loadStateOrDefault(): StackStateV1 {
       return state
     }
 
     override fun saveState(state: StackStateV1) {
-      saveStateCalls += 1
       this.state = state
+      saveStateCalls += 1
     }
   }
 }

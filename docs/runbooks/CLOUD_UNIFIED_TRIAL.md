@@ -50,7 +50,7 @@ The nonroot prerequisite repair passed isolated Ubuntu 24 x86_64 checks with act
 
 Codex's initial aggregate also found Train's scratch marker parent missing. Its test already creates disposable data; the revised check creates only `output/rust-migration` before the unchanged target. Its first Satiksme live-test also failed and needs a concrete diagnosis. A bounded Java21 request through the inherited HTTPS proxy returned CONNECT 403, while curl to the same public Google host returned 302 with strict CA checks. This mixed result does not establish a destination-policy denial or a working Java download route.
 
-The new sequential Mac → Codex Cloud → Cursor Cloud → Mac trial remains pending. Record exact received/submitted commits and image/build identities here.
+The sequential documentation trial is now complete. The receipts below and the Mac receipt record the exact received versions; source handover does not establish deployment acceptance.
 
 ## Deployment and real acceptance
 
@@ -144,3 +144,92 @@ environment `00000000-0000-4000-8000-000000000000`.
 - All seven Cursor runtime secret bindings were absent (names/booleans only).
   No deploy, phone, vault materialization, new credentials or provider
   changes. Source ownership returns to Mac after this verified save.
+
+## Mac receipt and Linux check repairs, 2026-10-03
+
+The Mac independently fetched Cursor's saved
+`4674a2941fa1691e129b9bdf11bdabe0302b3131`, verified that its parent was
+Codex's `36801e6f5e1cbcc5724b401043fdd57fe374bc9a`, and verified its sole
+changed file was this report. `sync.py start` received that exact version with
+a clean tree. The received report blob matched Cursor's
+`9875d0fff62a2ac2a314f58ea3dd3e62f4fa25d2`.
+
+| Transition | Exact saved version received |
+| --- | --- |
+| Mac to Codex | `156591fac8a1b5834cdcfacba9adb96e8fc4a34a` |
+| Codex to Cursor | `36801e6f5e1cbcc5724b401043fdd57fe374bc9a` |
+| Cursor to Mac | `4674a2941fa1691e129b9bdf11bdabe0302b3131` |
+
+Source ownership is back on the Mac. The following repairs retain the original
+assertions, deadlines, historical revisions and reduction limits:
+
+- The cloud setup supplies Binaryen 130 for the existing optimized module
+  build, and missing `nc`/Expect for the existing Pixel fixtures. A real
+  non-admin Linux proof exercised the verified vendor tools, native HTTP and
+  Expect child exit behavior, optimized the existing Tuvuma module twice, and
+  confirmed a warm setup downloaded nothing. Actual provider retries remain
+  necessary. The disposable check owner now uses canonical umask 022.
+- Seven supervisor tests now wait for the state they assert to be published;
+  the existing fake store publishes that state across threads. No production
+  supervisor behavior or test deadline changed.
+- The monitor TLS fixture now declares its existing response body's length.
+  Before the repair, actual Codex curl received HTTP 302 but failed with exit
+  56 at an unframed TLS close. The ignored length-only candidate passed in
+  that actual environment: all three collectors reported `healthy_idle`,
+  HTTP 302/200/401, and native curl exited zero. TLS validation and product
+  error handling remain unchanged. The Mac's full existing monitor suite
+  passed: 9 tests, 44 verdicts, 22 configurations and 49 retained cases.
+- The Satiksme browser fixture explicitly represents a Riga viewer, preserving
+  its expected 18:55 and the product's viewer-local time behavior. All 163
+  existing JavaScript tests passed with the runner set to UTC.
+- Actual Cursor measurements confirmed the Ticket code dialog widened the
+  picture from 375×750 to 390×780 while focus succeeded. The existing layout
+  now retains that 15-pixel scrollbar gutter; it also passed the original
+  keyboard, dismissal and resize checks with Mac overlay scrollbars. The
+  canonical web build and all 82 browser checks passed on Mac (2.64s / 179.59s).
+  This browser fix is not deployed yet; actual Cursor replay remains required.
+- The unchanged frozen footprint suite passed all five tests and all 46 CLI
+  comparisons after the layout repair. The live reduction contract still fails
+  its same eight checks: the two production layout lines bring the combined
+  count to 63,950 versus the unchanged 37,622 cap; the audited 53,747-line
+  baseline passes and none of the ten protected Pixel files changed in this
+  repair. This is inherited reduction debt, not a completed reduction.
+- A reused Mac Gradle process retained a stopped proxy at 127.0.0.1:1082.
+  Strict curl and fresh Java both fetched the official Google Maven input;
+  a fresh Gradle process passed where the cached process failed. One project
+  setting now uses a fresh build process for setup, checks and direct builds,
+  preserving dependency caches and unrelated user daemons. Revised combined
+  Mac setup passed twice (100.09s / 94.61s); 160 suites and all 1,162 Android
+  tests passed, with no skipped cases.
+- After applying the Python and bounded-resolver changes, the final combined
+  Mac recipe passed twice again (100.83s / 98.59s). It retained Mac Python
+  3.14.3, Node 26.9.0, Rust 1.94.0, Go 1.26.0 and SpacetimeDB 2.6.0.
+  The original Ticket auth fixture also passed all 74 labeled HTTP checks;
+  its disposable processes, identities and listeners were cleaned up.
+
+The Linux Python comparison mismatch was an interpreter prerequisite:
+Mac Python 3.14.3/Unicode 16 passes all 46 frozen footprint CLI comparisons and
+all 67 Netdata cases; Cursor Python 3.12.3 and Codex Python 3.12.14 use Unicode
+15 and different argparse/JSON behavior. The existing recipe now pins 3.14.3
+in a versioned Linux environment while preserving older cached environments
+and the existing Mac path. Native ARM64 Linux passed all 46 comparisons and
+67 Netdata cases. The installer passed repeated setup, interrupted-state,
+missing SSL/ensurepip, matching-interpreter reuse and offline pip recovery
+checks. AMD64 interpreter execution used emulation; fresh actual-provider
+reruns remain required. Both archive hashes were independently checked against
+the publisher. No comparison oracle is rewritten.
+
+The isolated Ticket HTTP fixture also removes inherited cloud networking
+selectors. Actual Codex's default-environment internal-name lookup failed in
+0.003s, while the exact PATH-only child environment exceeded a 2s probe.
+The earlier default probe did not represent the failing native child's lookup.
+A child-only bounded-resolver repair passed the original complete fixture in
+actual Codex Cloud (4.93s, 316 assertion checks), with its original native
+binary, 5s HTTP deadline and forwarded-peer validation retained. Only the
+isolated fixture child's resolver attempts are bounded; production networking
+and inherited cloud proxy/certificate settings are unchanged.
+
+All seven Cursor runtime vault bindings remain absent. No cloud node joined,
+production deployment, phone installation or real activation/code action has
+been performed. Durable Codex managed enrollment, credentials, direct cloud
+deployments, full repaired cloud checks and live acceptance remain outstanding.

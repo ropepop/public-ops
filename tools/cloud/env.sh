@@ -5,6 +5,8 @@ CLOUD_RUST_VERSION=1.94.0
 CLOUD_GO_VERSION=1.26.7
 CLOUD_SPACETIME_VERSION=2.6.0
 CLOUD_CMAKE_VERSION=4.3.2
+CLOUD_BINARYEN_VERSION=130
+CLOUD_PYTHON_VERSION=3.14.3
 CLOUD_TAILSCALE_VERSION=1.102.4
 CLOUD_JAVA_VERSION=17.0.18
 CLOUD_JAVA_BUILD=8
@@ -12,9 +14,11 @@ CLOUD_ANDROID_COMMAND_TOOLS=15859902
 CLOUD_ANDROID_PLATFORM=35
 CLOUD_ANDROID_BUILD_TOOLS=34.0.0
 CLOUD_ANDROID_NDK=27.1.12297006
-export PATH="$HOME/.local/share/ops-cloud/python/bin:$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+CLOUD_PYTHON_ENV="$HOME/.local/share/ops-cloud/python"
+export PATH="$CLOUD_PYTHON_ENV/bin:$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
 if [[ "$(uname -s)" == Linux ]]; then
-  export PATH="$HOME/.local/share/ops-cloud/node/bin:$HOME/.local/share/ops-cloud/go/bin:$HOME/.local/share/ops-cloud/cmake/bin:$HOME/.local/share/ops-cloud/tailscale:$PATH"
+  CLOUD_PYTHON_ENV="$HOME/.local/share/ops-cloud/python-$CLOUD_PYTHON_VERSION"
+  export PATH="$CLOUD_PYTHON_ENV/bin:$HOME/.local/share/ops-cloud/node/bin:$HOME/.local/share/ops-cloud/go/bin:$HOME/.local/share/ops-cloud/cmake/bin:$HOME/.local/share/ops-cloud/binaryen/bin:$HOME/.local/share/ops-cloud/tailscale:$PATH"
   export RUSTUP_TOOLCHAIN="$CLOUD_RUST_VERSION"
   if [[ -z "${TICKET_BRAVE_BIN:-}" && -x "$HOME/.local/share/ops-cloud/brave/brave" ]]; then
     export TICKET_BRAVE_BIN="$HOME/.local/share/ops-cloud/brave/brave"
