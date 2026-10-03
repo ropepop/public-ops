@@ -21,7 +21,32 @@ that saves these preparation results and the current infrastructure recipe.
 
 ## Codex Cloud receipt and outgoing checkpoint
 
-Pending actual cloud receipt and submission.
+This fresh Codex Cloud task received the exact Mac checkpoint
+`1d50f415847d4e88e51061005e2bd612bd66ee3c`. After
+`python3 tools/agents/sync.py start`, both local HEAD and GitHub
+`refs/heads/main` matched that full commit; the restored checkout had started
+at `e1d285dffa8f7a4b832fda28e39d6b756609cd92` and safely advanced one commit.
+
+Linux UID was `1000`. Prepared tools survived task restoration: Node 26.9.0,
+Rust/Cargo 1.94.0 with the WASM target, Go 1.26.7, SpacetimeDB 2.6.0,
+CMake 4.3.2, and Brave were available. Dependency refresh with
+`bash tools/cloud/setup.sh all` passed twice in this task. The initial fetch
+needed the executor's network permission, and the initial setup attempt hit a
+read-only Rust cache; both succeeded with scoped executor access to the
+existing network and dependency caches. Environment permissions/security
+controls, credentials, and billing configuration were unchanged. Setup emitted
+an existing train schema duplicate-target warning but completed successfully.
+
+`python3 tools/agents/test_sync.py` passed the real-Git synchronization scenario
+suite. `bash tools/cloud/check.sh automation` passed both the drain-runner
+self-test and smoke test. Setup and checks left tracked source unchanged before
+this documentation edit; all other handover sections were preserved. This
+scoped documentation checkpoint is submitted to shared `main` through
+`python3 tools/agents/sync.py finish`; its full commit and document blob IDs are
+reported after GitHub receipt verification. No deployment, host-mirror sync,
+phone operation, new credentials, or API billing was involved.
+
+Codex Cloud documentation handover confirmed on 2026-10-03.
 
 ## Cursor Cloud receipt and outgoing checkpoint
 
