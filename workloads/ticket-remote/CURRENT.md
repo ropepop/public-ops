@@ -33,6 +33,26 @@ gate checks, and relay process tests passed. The process checks cover account
 overlap, fresh delivery, expiry/disconnect, failed saves and slow saves without
 retries or catch-up; transport checks cover queued pictures and stream resets.
 
+Published the additive module to `ticket-remote-prod-v3` with
+`--delete-data=never`. Deployed `ticket-relay-statistics-20261003-7c596e46`;
+standard deployment and independent production validation passed. The server
+follow-up also restarted the Ticket bridge through Compose dependency handling.
+The final server is `ticket-remote-2026-10-03-relay-statistics-v235`.
+
+The signed-in Brave stream recovered to `LIVE_FRESH` after foreground return and
+loaded the matching final assets automatically. With normal browser visibility
+(the harness focus override temporarily disabled), a real hidden tab added zero
+seconds over 18 seconds; a visible, untouched fresh stream then added exactly
+20 seconds over 20 seconds. Closing the stream stopped the total at 399 seconds.
+All 29,709 retained historical viewing ticks remained unchanged. The streaming
+start stayed `2026-10-03T07:17:04.616054+00:00` across the server restart.
+Statistics kept the two totals separate, had no overflow or warnings/errors in
+the final check, and no activation/control-code action was submitted. The focus
+override was restored and all three helper-owned tabs were closed. The regular
+user owns the local screenshot `ops/evidence/2026-10-03-ticket-streaming/statistics.jpg`.
+The host mirror was pulled after deployment and audited clean; private mirror
+files retain user-readable 0600 permissions.
+
 ## October 1 guest-trial statistics
 
 Statistics matches guest action counters to retained invitation labels and shows
