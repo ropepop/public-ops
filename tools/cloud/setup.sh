@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # Installation and dependency programs must never receive task deployment secrets.
-unset OPS_DEPLOY_SSH_KEY_B64 OPS_DEPLOY_KNOWN_HOSTS_B64 OPS_TAILSCALE_AUTH_KEY \
+unset OPS_DEPLOY_SSH_KEY_B64 OPS_DEPLOY_KNOWN_HOSTS_B64 OPS_TAILSCALE_OAUTH_SECRET \
   OPS_ANDROID_KEYSTORE_B64 OPS_ANDROID_KEYSTORE_FILE OPS_ANDROID_KEYSTORE_PASSWORD \
   OPS_ANDROID_KEY_ALIAS OPS_ANDROID_KEY_PASSWORD
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

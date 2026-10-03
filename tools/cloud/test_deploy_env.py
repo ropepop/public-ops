@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Task credential/configuration lifetime; authentication itself is proved in cloud trials."""
 import base64
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -36,12 +37,26 @@ with tempfile.TemporaryDirectory(prefix='deploy-env-check-', dir='/tmp') as raw:
     daemon.write_text('''#!/usr/bin/env python3
 import os,pathlib,socket,sys,time
 path=next(v.split('=',1)[1] for v in sys.argv if v.startswith('--socket='))
+state=pathlib.Path(next(v.split('=',1)[1] for v in sys.argv if v.startswith('--state=')))
+assert state.read_bytes()==b'disposable-persistent-state-marker'
+assert state.stat().st_mode & 0o777 == 0o600
 pathlib.Path(os.environ['DAEMON_PID_FILE']).write_text(str(os.getpid()))
+pathlib.Path(os.environ['DAEMON_STATE_FILE']).write_text(str(state))
 sock=socket.socket(socket.AF_UNIX); sock.bind(path)
 while True: time.sleep(1)
 ''')
     (bin_dir / 'tailscale').write_text('''#!/usr/bin/env python3
 import json,os,pathlib,sys,time
+if 'logout' in sys.argv:
+    pathlib.Path(os.environ['LOGOUT_REPORT']).write_text('unexpected logout')
+    raise SystemExit(1)
+if 'up' in sys.argv:
+    auth=next(v.split('=',1)[1] for v in sys.argv if v.startswith('--auth-key='))
+    assert auth.startswith('file:')
+    path=pathlib.Path(auth[5:])
+    assert path.read_text()=='tskey-client-disposable-fixture-oauth-marker?ephemeral=false&preauthorized=true'
+    assert path.stat().st_mode & 0o777 == 0o600
+    assert '--advertise-tags=tag:ops-cursor' in sys.argv
 if 'up' in sys.argv and os.environ.get('TAILSCALE_WAIT'):
     pathlib.Path(os.environ['TAILSCALE_WAIT']).write_text(json.dumps({'pid':os.getpid()}))
     time.sleep(120)
@@ -66,14 +81,23 @@ raise SystemExit(int(os.environ.get('AUTH_EXIT','0')))
     config = home / '.ssh/config'
     config.write_text(original)
     config.chmod(0o644)
+    persistent = home / '.local/state/ops-cloud/tailscale'
+    persistent.mkdir(parents=True, mode=0o700)
+    saved = persistent / 'tailscaled.state'
+    saved.write_bytes(b'disposable-persistent-state-marker')
+    saved.chmod(0o600)
     temp = root / 'runtime'
     temp.mkdir()
     daemon_pid_file = root / 'daemon.pid'
-    env = dict(os.environ, HOME=str(home), TMPDIR=str(temp), PATH=str(bin_dir) + ':' + os.environ['PATH'], REAL_SSH=SSH, DAEMON_PID_FILE=str(daemon_pid_file))
+    daemon_state_file = root / 'daemon-state'
+    logout_report = root / 'logout-report'
+    env = dict(os.environ, HOME=str(home), TMPDIR=str(temp), PATH=str(bin_dir) + ':' + os.environ['PATH'], REAL_SSH=SSH,
+               DAEMON_PID_FILE=str(daemon_pid_file), DAEMON_STATE_FILE=str(daemon_state_file), LOGOUT_REPORT=str(logout_report))
     env.update(OPS_DEPLOY_SSH_KEY_B64=base64.b64encode(key.read_bytes()).decode(),
                OPS_DEPLOY_KNOWN_HOSTS_B64=base64.b64encode(('192.0.2.1 ' + key.with_suffix('.pub').read_text()).encode()).decode(),
-               OPS_TAILSCALE_AUTH_KEY='disposable-fixture-auth-marker',
+               OPS_TAILSCALE_OAUTH_SECRET='tskey-client-disposable-fixture-oauth-marker',
                OPS_ANDROID_KEYSTORE_B64=base64.b64encode(b'disposable-keystore-marker').decode(),
+               OPS_ANDROID_KEYSTORE_FILE='disposable-signing-path-marker',
                OPS_ANDROID_KEYSTORE_PASSWORD='disposable-password-marker',
                OPS_ANDROID_KEY_ALIAS='fixture-alias', OPS_ANDROID_KEY_PASSWORD='disposable-key-password-marker',
                PIXEL_DEVICE_SSH_PASSWORD='disposable-bootstrap-password-marker')
@@ -97,8 +121,10 @@ assert settings['hostname']==sys.argv[3]
 assert settings['hostkeyalias']==('192.0.2.1' if sys.argv[1]=='example.invalid' else '[192.0.2.1]:2222')
 subprocess.run(['ssh-keygen','-F',settings['hostkeyalias'],'-f',str(known)],check=True,stdout=subprocess.DEVNULL)
 assert 'Host unrelated' in config.read_text()
-assert not any(os.environ.get(k) for k in ['OPS_DEPLOY_SSH_KEY_B64','OPS_DEPLOY_KNOWN_HOSTS_B64','OPS_TAILSCALE_AUTH_KEY','OPS_ANDROID_KEYSTORE_B64'])
+assert not any(os.environ.get(k) for k in ['OPS_DEPLOY_SSH_KEY_B64','OPS_DEPLOY_KNOWN_HOSTS_B64','OPS_TAILSCALE_OAUTH_SECRET','OPS_ANDROID_KEYSTORE_B64'])
 signing=os.environ.get('OPS_ANDROID_KEYSTORE_FILE')
+if sys.argv[1]=='example.invalid':
+    assert not any(os.environ.get(k) for k in ['OPS_ANDROID_KEYSTORE_FILE','OPS_ANDROID_KEYSTORE_PASSWORD','OPS_ANDROID_KEY_ALIAS','OPS_ANDROID_KEY_PASSWORD']), 'Server task inherited Android signing inputs'
 if sys.argv[1]=='192.0.2.1':
     assert pathlib.Path(signing).read_bytes()==b'disposable-keystore-marker'
     assert stat.S_IMODE(pathlib.Path(signing).stat().st_mode)==0o600
@@ -132,13 +158,27 @@ else:
         if background:
             return subprocess.Popen(args, start_new_session=True, **kwargs)
         result = subprocess.run(args, timeout=20, **kwargs)
-        for marker in ['disposable-fixture-auth-marker', 'disposable-password-marker', 'disposable-key-password-marker', 'disposable-bootstrap-password-marker', env['OPS_DEPLOY_SSH_KEY_B64']]:
+        for marker in ['tskey-client-disposable-fixture-oauth-marker', 'disposable-password-marker', 'disposable-key-password-marker', 'disposable-bootstrap-password-marker', env['OPS_DEPLOY_SSH_KEY_B64']]:
             assert marker not in result.stdout + result.stderr, 'A runtime value was printed'
         return result
 
-    def restored():
-        assert config.read_text() == original and stat.S_IMODE(config.stat().st_mode) == 0o644
-        assert not list(temp.glob('ops-deploy.*')), 'Task credentials or daemon state remained'
+    def restored(config_present=True):
+        if config_present:
+            assert config.read_text() == original and stat.S_IMODE(config.stat().st_mode) == 0o644
+        else:
+            assert not config.exists()
+        assert not list(temp.glob('ops-deploy.*')), 'Task credentials or sockets remained'
+        assert saved.read_bytes() == b'disposable-persistent-state-marker'
+        assert stat.S_IMODE(saved.stat().st_mode) == 0o600
+        assert stat.S_IMODE(persistent.stat().st_mode) == 0o700
+        assert not logout_report.exists(), 'A persistent node was logged out'
+        if daemon_state_file.exists():
+            assert Path(daemon_state_file.read_text()) == saved
+            daemon_state_file.unlink()
+        if (persistent / 'runner.lock').exists():
+            assert stat.S_IMODE((persistent / 'runner.lock').stat().st_mode) == 0o600
+            with (persistent / 'runner.lock').open() as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         if daemon_pid_file.exists():
             state = subprocess.run(['ps', '-p', daemon_pid_file.read_text(), '-o', 'stat='], capture_output=True, text=True)
             assert not state.stdout.strip() or state.stdout.strip().startswith('Z'), 'Task VPN process remained'
@@ -150,15 +190,54 @@ else:
         proof = json.loads(report.read_text())
         assert not Path(proof['runtime']).exists()
         restored()
-    for fields in [{'OPS_DEPLOY_SSH_KEY_B64': ''}, {'OPS_DEPLOY_SSH_KEY_B64': 'invalid base64'}, {'AUTH_EXIT': '255'}]:
+    for fields in [{'OPS_DEPLOY_SSH_KEY_B64': ''}, {'OPS_TAILSCALE_OAUTH_SECRET': ''},
+                   {'OPS_TAILSCALE_OAUTH_SECRET': 'invalid oauth marker'},
+                   {'OPS_DEPLOY_SSH_KEY_B64': 'invalid base64'}, {'AUTH_EXIT': '255'}]:
         report.unlink(missing_ok=True)
         result = invoke(extra=fields)
         assert result.returncode != 0 and not report.exists()
         restored()
+    # The native kernel lock holds the entire shared state/config lifetime.
+    # A cancelled waiter must leave the active daemon and deployment untouched.
+    command = ['python3', '-c', inspect, 'example.invalid', 'nc 192.0.2.1 22', '192.0.2.1', str(report), 'wait']
+    report.unlink(missing_ok=True)
+    first = invoke(command=command, background=True)
+    second = None
+    waiting_report = root / 'waiter-ran'
+    try:
+        deadline = time.monotonic() + 10
+        while not report.exists():
+            assert first.poll() is None and time.monotonic() < deadline
+            time.sleep(0.05)
+        with (persistent / 'runner.lock').open() as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                pass
+            else:
+                raise AssertionError('An active task did not hold the native state lock')
+        active_config = config.read_bytes()
+        active_daemon = daemon_pid_file.read_text()
+        second = invoke(command=['python3', '-c', 'import pathlib,sys; pathlib.Path(sys.argv[1]).touch()', str(waiting_report)], background=True)
+        time.sleep(0.4)
+        assert second.poll() is None and not waiting_report.exists()
+        assert config.read_bytes() == active_config and daemon_pid_file.read_text() == active_daemon
+        os.kill(second.pid, signal.SIGTERM)
+        second.communicate(timeout=5)
+        assert second.returncode != 0 and first.poll() is None
+        assert config.read_bytes() == active_config and daemon_pid_file.read_text() == active_daemon
+    finally:
+        for process in [second, first]:
+            if process is not None and process.poll() is None:
+                os.kill(process.pid, signal.SIGTERM)
+                process.communicate(timeout=10)
+    restored()
+    result = invoke(command=['true'])
+    assert result.returncode == 0, result.stderr
+    restored()
     result = invoke(command=['bash', '-c', 'exit 17'])
     assert result.returncode == 17
     restored()
-    command = ['python3', '-c', inspect, 'example.invalid', 'nc 192.0.2.1 22', '192.0.2.1', str(report), 'wait']
     for fields, delegated in [({}, command), ({'AUTH_WAIT': str(report)}, ['true']), ({'TAILSCALE_WAIT': str(report)}, ['true'])]:
         report.unlink(missing_ok=True)
         process = invoke(extra=fields, command=delegated, background=True)
@@ -177,7 +256,7 @@ else:
     # The Mac route reuses its own access without rewriting the user's config.
     command = ['python3', '-c', '''import os,pathlib
 assert pathlib.Path(os.environ['HOME']+'/.ssh/config').read_text()=='Host unrelated\\n  HostName example.invalid\\n'
-assert not any(os.environ.get(k) for k in ['OPS_DEPLOY_SSH_KEY_B64','OPS_DEPLOY_KNOWN_HOSTS_B64','OPS_TAILSCALE_AUTH_KEY','OPS_ANDROID_KEYSTORE_B64'])
+assert not any(os.environ.get(k) for k in ['OPS_DEPLOY_SSH_KEY_B64','OPS_DEPLOY_KNOWN_HOSTS_B64','OPS_TAILSCALE_OAUTH_SECRET','OPS_ANDROID_KEYSTORE_B64'])
 ''']
     result = invoke(command=command, provider='mac')
     assert result.returncode == 0, result.stderr
@@ -186,5 +265,5 @@ assert not any(os.environ.get(k) for k in ['OPS_DEPLOY_SSH_KEY_B64','OPS_DEPLOY_
     config.unlink()
     result = invoke(command=['true'])
     assert result.returncode == 0, result.stderr
-    assert not config.exists() and not list(temp.glob('ops-deploy.*'))
-print('Deployment runtime: credential gates, native SSH pins, signer lifetime, Mac preservation, child failure and TERM cleanup passed.')
+    restored(config_present=False)
+print('Deployment runtime: private persistent state, native serialization, credential gates, SSH pins, signer lifetime, Mac preservation and cancellation passed.')

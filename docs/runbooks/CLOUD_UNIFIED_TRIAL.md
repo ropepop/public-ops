@@ -27,8 +27,10 @@ Status: implementation and verification in progress. This record does not claim 
 - Pixel access checks passed: existing transport/ADB fixtures and actual Android-arm64 Dropbear 2025.89 / Tailscale v1.80.3 cross-builds. Generated access files remain ignored and user-owned.
 - Pixel runtime passed all 42 existing scripts plus 26 actual cleanup CLI/filesystem/process comparisons. Pixel tools passed the registry/contracts checks, nine executable monitor tests replaying 49 old tests, 24 workspace-cleanup comparisons with private/server isolation, and 22 cleanup caller/outbox cases.
 - The existing atomic installer proof passed in a network-disabled Linux container using the current Kotlin-emitted command: reproduced the old text-file-busy failure, verified atomic replacement and preservation of the executable on a partial-copy failure.
-- The 19 Android historical comparisons are in progress; an old artifact-admission fixture still expecting retired DNS components is being reconciled against retained behavior without changing product policy.
+- All 19 Android historical comparison scripts passed (175.91 seconds). The supported artifact-admission comparisons passed 15,530 historical cases and 57 integrity/cache/release cases. Ten active-only tests reject retired DNS/rootfs, mismatched ownership and unsupported components before effects. Only the two stale fixture owners changed; product policy, frozen comparisons and limits remain unchanged.
 - The deployment runner passed actual Mac and Linux cancellation/cleanup fixtures, including parent-only cancellation of login, SSH preflight and the delegated command; authenticated preflight has a 20-second bound.
+- The durable Cursor revision passed Mac and Linux lifecycle fixtures. Native Tailscale 1.102.4, with networking disabled except a helper-owned local HTTPS endpoint, read a synthetic 0600 OAuth file and requested exactly `ephemeral=false`, `preauthorized=true` and `tag:ops-cursor`. The fixture denied credential issuance before any real authorization or tailnet join. This proves native protocol support, not live access. Persistent private state, exclusive ownership and cancellation are exercised separately by runner fixtures.
+- A final Mac Pixel setup with the new OAuth binding passed in 217.36 seconds, with 160 suites / 1,162 tests and zero failures/errors/skips. No inherited synthetic deployment, signing or OAuth marker appeared in output.
 - The existing Mac signing keystore permissions were restricted to the workspace user (0600).
 - Mac's strict read-only server authentication also passed. No server deployment was performed for this migration yet.
 
@@ -36,7 +38,9 @@ Status: implementation and verification in progress. This record does not claim 
 
 The first unified Mac checkpoint `fdc0bbec572eb91aa1afe8ddf593d6572980699d` is saved and verified on GitHub. The existing Codex environment was republished with combined-work start guidance.
 
-Cursor draft Build `bld-20261003-00000000-0000-4000-8000-000000000000` received that exact checkpoint, provisioned Java 17 and native prerequisites, then its install exited 1 at malformed Tailscale checksum pins. This is a failed setup, regardless of snapshot availability. Both pins were corrected from the official publisher and independently checked against actual amd64/arm64 archives with Linux checksum verification. A replacement build and fresh/cached setup in both clouds are pending.
+Cursor draft Build `bld-20261003-00000000-0000-4000-8000-000000000000` received that exact checkpoint, provisioned Java 17 and native prerequisites, then its install exited 1 at malformed Tailscale checksum pins. This is a failed setup, regardless of snapshot availability. Both pins were corrected from the official publisher and independently checked against actual amd64/arm64 archives with Linux checksum verification. Replacement draft Build `bld-20261003-00000000-0000-4000-8000-000000000000` is running; installation success and fresh/cached setup in both clouds remain pending.
+
+The first-class cloud-task creation tool created a generic scratch executor rather than the selected ops environment; its bounded check stopped without changes. A new task submitted through the visible Cloud / ops composer is checking the configured `/workspace/ops` checkout. Creation or a parent-directory mismatch alone is not provider setup evidence.
 
 The new sequential Mac → Codex Cloud → Cursor Cloud → Mac trial remains pending. Record exact received/submitted commits and image/build identities here.
 
@@ -53,4 +57,5 @@ Direct cloud SSH preflight, server/device deployments, installed candidate artif
 
 - The local app harness blocks control of the running Codex app. Offered project tools have no remove/repoint operation; obsolete project-entry UI cleanup needs supported app controls. Its database is not edited.
 - Codex's actual published TCP proxy policy and private-host access must be verified from a new cloud task.
-- New cloud credential and private-network grants require the browser harness's action-time review. Concrete code and an ops-only, empty Cursor Runtime Secret form are prepared; approval is pending. Tailscale is signed out in the existing Brave profile and needs user sign-in and new-key submission. No new production access has been granted.
+- The user rejected 30-day ephemeral access and required durable deployment without Mac reliance. The procedure now uses native, tag-scoped OAuth authorization and private provider vaults; no expiring-key or Mac-relay fallback is accepted. Codex's managed sidecar still needs verified OAuth/tag support.
+- New cloud credential and private-network grants require the browser harness's action-time review. Concrete code and an ops-only, empty Cursor Runtime Secret form are prepared. Tailscale is signed out in the existing Brave profile and needs user sign-in and new-credential submission. No new production access has been granted.
