@@ -1,0 +1,18 @@
+schema: 1
+module_id: ticket_remote
+owner: example.invalid
+runtime:
+  type: external
+  healthcheck: "curl -fsS https://example.invalid/api/v1/livez >/dev/null && curl -fsSI https://example.invalid/ | grep -Fi 'strict-transport-security:' >/dev/null && curl -fsSI https://example.invalid/ | grep -Fi 'content-security-policy:' >/dev/null"
+  run_id_env: ARBUZAS_RELEASE_ID
+components:
+  - id: ticket_remote
+    start: docker compose --project-name example.invalid --env-file /etc/example.invalid/current/release.env -f /etc/example.invalid/current/infra/example.invalid/docker/compose.yml up -d ticket_phone_bridge ticket_remote_spacetime_sidecar ticket_remote ticket_remote_tunnel
+    stop: docker compose --project-name example.invalid --env-file /etc/example.invalid/current/release.env -f /etc/example.invalid/current/infra/example.invalid/docker/compose.yml stop ticket_remote_tunnel ticket_remote ticket_remote_spacetime_sidecar ticket_phone_bridge
+    health: curl -fsS http://127.0.0.1:9338/api/v1/livez >/dev/null
+    redeploy:
+      mode: compose_release
+      release_root: /etc/example.invalid/releases
+observability:
+  event_source: ticket_remote
+  evidence_root: ops/evidence/ticket-remote

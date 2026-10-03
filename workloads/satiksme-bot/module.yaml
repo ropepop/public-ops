@@ -1,0 +1,18 @@
+schema: 1
+module_id: satiksme_bot
+owner: example.invalid
+runtime:
+  type: external
+  healthcheck: curl -fsS https://kontrole.info/api/v1/health >/dev/null
+  run_id_env: ARBUZAS_RELEASE_ID
+components:
+  - id: satiksme_bot
+    start: docker compose --project-name example.invalid --env-file /etc/example.invalid/current/release.env -f /etc/example.invalid/current/infra/example.invalid/docker/compose.yml up -d satiksme_bot satiksme_tunnel
+    stop: docker compose --project-name example.invalid --env-file /etc/example.invalid/current/release.env -f /etc/example.invalid/current/infra/example.invalid/docker/compose.yml stop satiksme_tunnel satiksme_bot
+    health: curl -fsS http://127.0.0.1:9318/api/v1/health >/dev/null
+    redeploy:
+      mode: compose_release
+      release_root: /etc/example.invalid/releases
+observability:
+  event_source: satiksme_bot
+  evidence_root: ops/evidence/satiksme-bot

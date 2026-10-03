@@ -1,0 +1,50 @@
+package chatanalyzer
+import (
+ "bufio"
+ "context"
+ "encoding/json"
+ "fmt"
+ "os"
+ "sort"
+ "testing"
+ "time"
+ "satiksmebot/internal/config"
+ "satiksmebot/internal/model"
+ "satiksmebot/internal/reports"
+ "satiksmebot/internal/spacetime"
+ "satiksmebot/internal/store"
+)
+func TestEffectsProbe(t *testing.T) {
+ scanner:=bufio.NewScanner(os.Stdin);scanner.Buffer(make([]byte,65536),16<<20)
+ for scanner.Scan() {
+  var q struct {Operation string;Catalog model.Catalog;Incidents []model.IncidentSummary;Items []BatchItem;Decision BatchDecision;BatchID string;Now,EffectNow time.Time;DryRun bool;MaxAge int64;Minimum float64;User int64;Stop string;Input json.RawMessage;Options reports.SubmitOptions;IDs []string;Since time.Time;Incident,Value,Source,EventID string;Item model.ChatAnalyzerMessage;Outcome struct{ID,Status,AnalysisJSON,AppliedActionID,AppliedTargetKey,BatchID,LastError string;ProcessedAt time.Time};Query string}
+  var value any;err:=json.Unmarshal(scanner.Bytes(),&q)
+  if err==nil {
+   if q.Now.IsZero(){q.Now,_=time.Parse(time.RFC3339,"2026-09-29T13:00:00Z")};if q.EffectNow.IsZero(){q.EffectNow=q.Now}
+   var cfg config.Config;cfg,err=config.LoadAnalyzerOnly();if err==nil {
+    var db *spacetime.Syncer;db,err=spacetime.NewSyncer(spacetime.SyncConfig{Host:cfg.SatiksmeRuntimeSpacetimeHost,Database:cfg.SatiksmeRuntimeSpacetimeDatabase,Issuer:cfg.SatiksmeRuntimeSpacetimeOIDCIssuer,Audience:cfg.SatiksmeRuntimeSpacetimeOIDCAudience,JWTPrivateKeyFile:cfg.SatiksmeRuntimeSpacetimeJWTPrivateKeyFile,ServiceSubject:cfg.SatiksmeRuntimeSpacetimeServiceSubject,ServiceRoles:cfg.SatiksmeRuntimeSpacetimeServiceRoles,TokenTTL:time.Duration(cfg.SatiksmeRuntimeSpacetimeTokenTTLSec)*time.Second,HTTPTimeout:time.Duration(cfg.HTTPTimeoutSec)*time.Second})
+    if err==nil {
+     ctx:=context.Background();st:=store.NewSpacetimeStore(db);svc:=reports.NewService(st,3*time.Minute,90*time.Second,30*time.Minute)
+     switch q.Operation {
+      case "evaluate":
+       s:=NewService(ServiceOptions{Settings:Settings{DryRun:q.DryRun,MinConfidence:q.Minimum,MaxMessageAge:time.Duration(q.MaxAge)},Store:st,Reports:svc,Now:func()time.Time{return q.EffectNow}});if q.MaxAge==0{s.settings.MaxMessageAge=0}
+       outcomes,stats:=s.evaluateBatchDecisions(ctx,&q.Catalog,q.Incidents,q.Items,q.Decision,q.BatchID,q.Now);s.addFallbackOmittedSignalOutcomes(ctx,&q.Catalog,q.Items,outcomes,&stats,q.BatchID,q.Now)
+       out:=map[int64]any{};for id,o:=range outcomes {out[id]=map[string]any{"status":o.status,"analysisJson":o.analysisJSON,"appliedActionId":o.appliedActionID,"appliedTargetKey":o.appliedTargetKey,"lastError":o.lastError}}
+       value=map[string]any{"outcomes":out,"stats":map[string]any{"expired":stats.expired,"wouldApply":stats.wouldApply,"applied":stats.applied,"errors":stats.errors}}
+      case "submitStop":var result model.ReportResult;var item *model.StopSighting;result,item,err=svc.SubmitStopSightingWithOptions(ctx,q.User,q.Stop,q.Now,q.Options);value=map[string]any{"reconciled":result.Reconciled,"result":result,"item":item}
+      case "submitVehicle":var input model.VehicleReportInput;err=json.Unmarshal(q.Input,&input);if err==nil{var result model.ReportResult;var item *model.VehicleSighting;result,item,err=svc.SubmitVehicleSightingWithOptions(ctx,q.User,input,q.Now,q.Options);value=map[string]any{"reconciled":result.Reconciled,"result":result,"item":item}}
+      case "submitArea":var input model.AreaReportInput;err=json.Unmarshal(q.Input,&input);if err==nil{var result model.ReportResult;var item *model.AreaReport;result,item,err=svc.SubmitAreaReportWithOptions(ctx,q.User,input,q.Now,q.Options);value=map[string]any{"reconciled":result.Reconciled,"result":result,"item":item}}
+      case "committed":var set map[string]struct{};set,err=svc.CommittedActionIDs(ctx,q.IDs,q.Since);ids:=[]string{};for id:=range set {ids=append(ids,id)};sort.Strings(ids);value=ids
+      case "vote":value,err=svc.RecordIncidentVoteFromSource(ctx,&q.Catalog,q.Incident,q.User,model.IncidentVoteValue(q.Value),model.IncidentVoteSource(q.Source),q.EventID,q.Now)
+      case "enqueue":value,err=st.EnqueueChatAnalyzerMessage(ctx,q.Item)
+      case "pending":value,err=st.ListPendingChatAnalyzerMessages(ctx,100)
+      case "mark":v:=q.Outcome;err=st.MarkChatAnalyzerMessageProcessedInBatch(ctx,v.ID,model.ChatAnalyzerMessageStatus(v.Status),v.AnalysisJSON,v.AppliedActionID,v.AppliedTargetKey,v.BatchID,v.LastError,v.ProcessedAt)
+      case "events":value,err=st.ListIncidentVoteEvents(ctx,"",q.Since,0)
+     }
+    }
+   }
+  }
+  var out any=map[string]any{"value":value};if err!=nil{out=map[string]any{"error":err.Error()}};raw,_:=json.Marshal(out);fmt.Println(string(raw))
+ }
+ os.Exit(0)
+}

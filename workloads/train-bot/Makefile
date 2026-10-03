@@ -1,0 +1,65 @@
+.PHONY: run test build scrape \
+	spacetime-install spacetime-build spacetime-publish-local \
+	web-client-install web-client-build web-static-test clean-local \
+	test-login-link docker-image-build scraper-build runtime-test legacy-test operator-test
+
+SPACETIME ?= $(HOME)/.local/bin/spacetime
+SPACETIME_SERVER ?= http://127.0.0.1:3100
+SPACETIME_ENV ?= local
+
+run: scraper-build
+	SCRAPER_EXECUTABLE="$(CURDIR)/rust/target/release/train-scrape" TRAIN_BUNDLE_EXECUTABLE="$(CURDIR)/rust/target/release/train-bundle" ./rust/target/release/train-bot
+
+test: scraper-build web-static-test
+	cargo test --locked --manifest-path ./rust/Cargo.toml --target-dir ./rust/target -j 1
+	$(MAKE) operator-test
+
+legacy-test: scraper-build
+	python3 ./rust/tests/legacy_go.py --test
+
+operator-test:
+	python3 ./rust/tests/operator_journey.py
+
+build: scraper-build
+	mkdir -p ./bin
+	cp ./rust/target/release/train-bot ./rust/target/release/train-scrape ./rust/target/release/train-bundle ./bin/
+
+scraper-build:
+	./scripts/ldflags.sh --rust cargo build --locked --release --manifest-path ./rust/Cargo.toml --target-dir ./rust/target -j 1
+
+runtime-test:
+	python3 ./rust/tests/http_compat.py
+	python3 ./rust/tests/runtime_journey.py
+
+scrape: scraper-build
+	./rust/target/release/train-scrape
+
+test-login-link:
+	cargo run --locked --release --manifest-path ./rust/Cargo.toml --target-dir ./rust/target --bin train-bot -j 1 -- test-login-link
+
+spacetime-install:
+	cd ./spacetimedb && npm install
+
+spacetime-build:
+	cd ./spacetimedb && npm run check
+	$(SPACETIME) build
+
+spacetime-publish-local:
+	cd ./spacetimedb && npm run check
+	$(SPACETIME) publish --server $(SPACETIME_SERVER) --yes --env $(SPACETIME_ENV)
+
+web-client-install:
+	cd ./web-client && npm install
+
+web-client-build:
+	./scripts/build_web_client.sh
+
+web-static-test: web-client-build
+	node --test ./internal/web/static/app.test.js ./internal/web/static/arrow-ui.test.js ./internal/web/static/external-feed.test.js ./internal/web/static/live-client.test.js
+
+clean-local:
+	rm -rf ./.artifacts ./output ./bin ./tmp ./node_modules ./web-client/node_modules ./spacetimedb/node_modules ./spacetimedb/dist
+	find ./data/schedules -maxdepth 1 -type f -name '*.json' -delete
+
+docker-image-build:
+	docker build -f ../../infra/example.invalid/docker/images/train-bot.Dockerfile -t example.invalid/train-bot:dev ../../

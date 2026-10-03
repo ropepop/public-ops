@@ -1,23 +1,19 @@
 # Documentation Index
 
-Architecture first:
-- [Architecture Index](./architecture/INDEX.md)
-- [Pixel Stack Architecture](./architecture/PIXEL_STACK_ARCHITECTURE.md)
-- [Ticket Streaming Architecture](./architecture/TICKET_STREAMING_ARCHITECTURE.md)
-- Live Ticket page work starts from the ops checkout `workloads/ticket-remote/CURRENT.md`. Leftover Ticket pictures and proof packs are in `archive/ticket/`.
-
-Canonical operations manual:
+Canonical operations:
 - [ROOT_OPERATIONS](./runbooks/ROOT_OPERATIONS.md)
+- [KITTY_GRATION_DOCKER](./runbooks/KITTY_GRATION_DOCKER.md)
+- [QBITTORRENT_TAILSCALE](./runbooks/QBITTORRENT_TAILSCALE.md)
 
-Module overlays:
+Naming note: `example.invalid` is the only current production host. `example.invalid` is retained only where existing technical paths, scripts, environment names, image names, or Compose project names still use it.
+
+Architecture and guidance:
+- [WEB_UI_GUIDANCE](./architecture/WEB_UI_GUIDANCE.md)
+
+Active module runbooks:
 - [MODULE_TRAIN_BOT](./runbooks/MODULE_TRAIN_BOT.md)
 - [MODULE_SATIKSME_BOT](./runbooks/MODULE_SATIKSME_BOT.md)
-- [MODULE_SITE_NOTIFICATIONS](./runbooks/MODULE_SITE_NOTIFICATIONS.md)
-- [MODULE_TASK_EXECUTOR](./runbooks/MODULE_TASK_EXECUTOR.md)
-- [MODULE_ADGUARDHOME](./runbooks/MODULE_ADGUARDHOME.md)
-- [MODULE_VPN_ACCESS](./runbooks/MODULE_VPN_ACCESS.md)
+- [MODULE_TICKET_REMOTE](./runbooks/MODULE_TICKET_REMOTE.md)
 
-Evidence and reports:
-- `ops/reports/` stores dated findings and measurements.
-- `ops/evidence/` stores generated deploy or runtime evidence.
-- Stable architecture belongs in `docs/architecture/`, with reports linked only as supporting proof.
+Archived Pixel phone material:
+- `/home/example/Documents/pixel-phone`

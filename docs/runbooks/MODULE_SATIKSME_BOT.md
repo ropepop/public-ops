@@ -1,72 +1,43 @@
-# Satiksme Bot Module Runbook
+# Kontrole Module
 
-- Canonical orchestrator operations: [ROOT_OPERATIONS](./ROOT_OPERATIONS.md)
-- Module path: `workloads/satiksme-bot`
-- Runtime owner in orchestrator: `satiksme_bot`
-- Release root: `/data/local/pixel-stack/apps/satiksme-bot/releases`
-- Active release pointer: `/data/local/pixel-stack/apps/satiksme-bot/current`
-- Production web host: `https://example.invalid`
-- Tunnel credentials source: `/data/local/pixel-stack/conf/apps/satiksme-bot-cloudflared.json`
-- Tunnel runtime state: `/data/local/pixel-stack/apps/satiksme-bot/run/satiksme-bot-cloudflared.pid`, `/data/local/pixel-stack/apps/satiksme-bot/logs/satiksme-bot-cloudflared.log`, `/data/local/pixel-stack/apps/satiksme-bot/state/satiksme-web-tunnel/satiksme-bot-cloudflared.yml`
-- Primary runtime data: `/data/local/pixel-stack/apps/satiksme-bot/satiksme_bot.db`, `/data/local/pixel-stack/apps/satiksme-bot/data/catalog/generated/catalog.json`
+- Canonical operations: [ROOT_OPERATIONS](./ROOT_OPERATIONS.md)
+- Active runtime: Docker on example.invalid
+- Public host: `https://kontrole.info`
+- Persistent state root: `/srv/example.invalid/satiksme-bot`
+- Host env file: `/etc/example.invalid/env/satiksme-bot.env`
 
-## Quick Actions
-
-Runtime control only:
-
-```bash
-bash orchestrator/scripts/android/deploy_orchestrator_apk.sh --device <adb-serial> --action restart_component --component satiksme_bot --skip-build
-```
-
-Single-service redeploy from a staged release:
-
-```bash
-bash orchestrator/scripts/android/deploy_orchestrator_apk.sh --device <adb-serial> --component-release-dir <component-release-dir> --action redeploy_component --component satiksme_bot
-```
-
-Workload-owned release flow:
+## Local Checks
 
 ```bash
 cd workloads/satiksme-bot
-../../tools/pixel/redeploy.sh --scope satiksme_bot
+make test
+(cd web-client && npm run build:arrow)
+make build
+make spacetime-build
+make docker-image-build
 ```
 
+## Deploy
+
 ```bash
-cd workloads/satiksme-bot
-make pixel-release-check
+./tools/example.invalid/deploy.sh deploy --ssh-host example.invalid --ssh-user "$USER"
 ```
 
-```bash
-cd workloads/satiksme-bot
-make pixel-native-validate
-```
-
-`../../tools/pixel/redeploy.sh --scope satiksme_bot` is the canonical Satiksme Bot release path. The target architecture is: build a native satiksme bundle, package a `satiksme_bot` component release, switch the active rooted release, and fail closed if origin/public health or release parity does not converge.
-
-Use `restart_component satiksme_bot` for day-2 runtime recovery on an already-provisioned device. It is not a release command.
-
-Use `make pixel-release-check` to confirm the staged release is healthy from both the rooted origin and the public tunnel before declaring the cutover good.
-
-Use `make pixel-native-validate` as the production-readiness gate. It should cover native tests, build, redeploy, release parity, public smoke, and authenticated report submission.
-
-## Verification
+## Validate
 
 ```bash
-adb -s <adb-serial> shell su -c 'readlink /data/local/pixel-stack/apps/satiksme-bot/current'
-adb -s <adb-serial> shell su -c 'tail -n 120 /data/local/pixel-stack/apps/satiksme-bot/logs/satiksme-bot.log'
-adb -s <adb-serial> shell su -c 'tail -n 120 /data/local/pixel-stack/apps/satiksme-bot/logs/service-loop.log'
-adb -s <adb-serial> shell su -c 'cat /data/local/pixel-stack/apps/satiksme-bot/run/heartbeat.epoch'
-adb -s <adb-serial> shell su -c 'test -f /data/local/pixel-stack/apps/satiksme-bot/data/catalog/generated/catalog.json && echo catalog-present'
+./tools/example.invalid/deploy.sh validate --release-id "<release-id>" --ssh-host example.invalid --ssh-user "$USER"
 ```
 
 ## Notes
 
-- `cmd/catalogsync` mirrors `stops.txt`, `routes.txt`, and GTFS fallback data into the workload data directory.
-- `cmd/bot` serves the public site and mini app, writes sightings to SQLite, and posts anonymized accepted reports to `REPORT_DUMP_CHAT`.
-- Public endpoints stay read-only; report writes require a Telegram-authenticated web session.
-- Live departures can be served via browser-direct requests to Riga Satiksme or via the bot web server proxy (`SATIKSME_WEB_DIRECT_PROXY_ENABLED=true`).
-
-## Evidence
-
-- Archived evidence root: `ops/evidence/satiksme-bot`
-- Local release and smoke artifacts: `workloads/satiksme-bot/output/pixel`
+- Catalog and public bundle state now live under `/srv/example.invalid/satiksme-bot`.
+- `/etc/example.invalid/env/satiksme-bot.env` should not define `SATIKSME_WEB_BIND_ADDR` or `SATIKSME_WEB_PORT`; example.invalid Docker sets those at runtime.
+- `/etc/example.invalid/env/satiksme-bot.env` must define `SATIKSME_WEB_PUBLIC_BASE_URL=https://kontrole.info`, `SATIKSME_WEB_TELEGRAM_BOT_USERNAME=<bot username>`, `SATIKSME_WEB_TELEGRAM_CLIENT_ID=<BotFather Web Login client id>`, and the normal `BOT_TOKEN` for Telegram Mini App signature checks.
+- `satiksme_kontrole_bot` is a website wrapper. Its commands and menu button should send users to the Telegram Mini App URL `https://kontrole.info/app`; the public website remains `https://kontrole.info/`, and the public incident feed remains `https://kontrole.info/incidents`.
+- `/app` loads Telegram's Mini App bridge and exchanges `Telegram.WebApp.initData` for the normal website session through `/api/v1/auth/telegram/complete`; `/` and `/incidents` do not preload the Mini App bridge.
+- BotFather Web Login must allow `https://kontrole.info`; the browser sign-in path uses Telegram's current Login library and verifies the returned `id_token` on the server.
+- Browser pages no longer use direct Spacetime auth. Keep `SATIKSME_RUNTIME_SPACETIME_ENABLED=true` for the backend data plane, and leave `SATIKSME_WEB_SPACETIME_ENABLED=false`.
+- Keep `SATIKSME_CHAT_ANALYZER_ENABLED=false` unless the Telegram session and the three managed Telegram/Google private files are deliberately restored. Disabled deployments neither require nor pass those credentials; Google uses its single key for discovery and model calls when re-enabled.
+- Interactive browser UI must use ArrowJS for changing map, incident list, detail, and status areas. After deploy, verify `document.documentElement.dataset.satiksmeUi === "arrow"` on the served page and check for new browser console errors.
+- The active path is the repo-level Docker deploy flow, not workload-local Pixel helpers.

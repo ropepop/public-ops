@@ -1,0 +1,238 @@
+.admin-phone-clock {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  padding: 4px 0;
+}
+
+.admin-phone-clock strong,
+.admin-schedule-main strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-schedule-form {
+  margin-top: 10px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: end;
+}
+
+.admin-schedule-title {
+  margin: 18px 0 0;
+  border-top: 1px solid #26364b;
+  padding-top: 18px;
+  font-size: 15px;
+}
+
+.admin-schedule-form label {
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+  color: #9cabbc;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.admin-schedule-form button,
+.admin-schedule-form input {
+  min-height: 44px;
+  padding: 0 10px;
+}
+
+.admin-schedule-card {
+  margin-top: 12px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  border: 1px solid #31548f;
+  border-radius: 8px;
+  padding: 12px;
+  background: #101a2f;
+}
+
+.admin-schedule-main {
+  min-width: 0;
+  display: grid;
+  gap: 5px;
+}
+
+.admin-schedule-result {
+  color: #dbe8ff;
+  font-size: 13px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.admin-schedule-details summary {
+  padding: 8px 0;
+  color: #bcd4ff;
+  cursor: pointer;
+}
+
+.admin-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.admin-toggle input {
+  flex: 0 0 22px;
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  accent-color: #4d8dff;
+}
+
+.admin-toggle:has(input:disabled) {
+  cursor: wait;
+  opacity: .72;
+}
+
+.admin-vivi-auth-card {
+  display: grid;
+  gap: 14px;
+}
+
+.admin-vivi-auth-summary,
+.admin-vivi-auth-attempt {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.admin-vivi-auth-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+}
+
+.admin-vivi-auth-form label {
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+  color: #9cabbc;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.admin-vivi-password {
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.admin-vivi-password-field {
+  display: flex;
+  min-width: 0;
+}
+
+.admin-vivi-password-field input {
+  min-width: 0;
+  width: 100%;
+  border-radius: 6px 0 0 6px;
+}
+
+.admin-vivi-password-field button {
+  flex: 0 0 auto;
+  min-height: 44px;
+  border-left: 0;
+  border-radius: 0 6px 6px 0;
+  color: #a9caff;
+}
+
+.admin-vivi-auth-form input {
+  min-height: 44px;
+  padding: 0 10px;
+}
+
+.admin-vivi-auth-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.admin-vivi-auth-form .admin-vivi-auth-actions {
+  grid-column: 1 / -1;
+}
+
+.admin-vivi-auth-reauth,
+.admin-vivi-auth-full-reset,
+.admin-vivi-auth-confirm {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+  align-items: center;
+  border: 1px solid #57333a;
+  border-radius: 8px;
+  padding: 12px;
+  background: #1c1116;
+}
+
+.admin-vivi-auth-reauth p,
+.admin-vivi-auth-full-reset p,
+.admin-vivi-auth-confirm p {
+  margin: 5px 0 0;
+}
+
+.admin-vivi-auth-reauth {
+  border-color: #31527c;
+  background: #101a28;
+}
+
+.admin-vivi-auth-full-reset {
+  display: block;
+  border-color: #9e3547;
+  background: #2a1017;
+  box-shadow: inset 3px 0 #d65a6c;
+}
+
+.admin-vivi-auth-full-reset summary {
+  padding: 4px 0;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.admin-vivi-auth-full-reset button {
+  margin-top: 12px;
+}
+
+.admin-vivi-auth-confirm[hidden] {
+  display: none;
+}
+
+.admin-vivi-auth-card button.danger {
+  border-color: #87434e;
+  background: #421b23;
+  color: #ffe8ec;
+}
+
+@media (max-width: 780px) {
+  .admin-schedule-form,
+  .admin-schedule-card {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-schedule-card button,
+  .admin-schedule-form button,
+  .admin-vivi-auth-reauth button,
+  .admin-vivi-auth-full-reset button {
+    width: 100%;
+  }
+
+  .admin-vivi-auth-form {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-vivi-auth-reauth,
+  .admin-vivi-auth-full-reset,
+  .admin-vivi-auth-confirm {
+    align-items: stretch;
+    flex-direction: column;
+  }
+}
