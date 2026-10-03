@@ -216,16 +216,26 @@ fn candidates(root: &Path, profile: &str) -> Result<Vec<PathBuf>> {
     }
     Ok(out)
 }
-fn harden(root: &Path, profile: &str) -> Result {
+fn harden(root: &Path, profile: &str, all_private: bool) -> Result {
+    if all_private && root.is_symlink() {
+        return Err("permissions requires a non-symlink mirror root".into());
+    }
     if !root.exists() {
         return Ok(());
     }
-    for p in candidates(root, profile)? {
+    let paths = if all_private {
+        let mut paths = vec![];
+        walk(root, &mut paths)?;
+        paths
+    } else {
+        candidates(root, profile)?
+    };
+    for p in paths {
         if !p.is_file() || p.is_symlink() {
             continue;
         }
         let rel = p.strip_prefix(root)?.to_string_lossy();
-        if allowed(profile, &rel, false)
+        if (all_private || allowed(profile, &rel, false))
             && let Some(mode) = private_mode(&rel)
         {
             fs::set_permissions(&p, fs::Permissions::from_mode(mode))?;
@@ -464,7 +474,7 @@ impl Args {
         while let Some(raw) = args.next() {
             if raw == "--help" || raw == "-h" {
                 println!(
-                    "usage: arbuzas-host-mirror {{pull,audit,push,affected}} --profile {{example.invalid,pixel,ticket-recovery}} [--mirror-root PATH] [--remote-root PATH | --ssh-target TARGET] [--ssh-port PORT] [--ssh-known-hosts-file FILE] [--changed-paths-file FILE]"
+                    "usage: arbuzas-host-mirror {{pull,audit,push,affected,permissions}} --profile {{example.invalid,pixel,ticket-recovery}} [--mirror-root PATH] [--remote-root PATH | --ssh-target TARGET] [--ssh-port PORT] [--ssh-known-hosts-file FILE] [--changed-paths-file FILE]"
                 );
                 std::process::exit(0);
             }
@@ -496,8 +506,8 @@ impl Args {
                 return Err(format!("unrecognized argument: {raw}"));
             }
         }
-        if !["pull", "audit", "push", "affected"].contains(&out.command.as_str()) {
-            return Err("a command is required: pull, audit, push, affected".into());
+        if !["pull", "audit", "push", "affected", "permissions"].contains(&out.command.as_str()) {
+            return Err("a command is required: pull, audit, push, affected, permissions".into());
         }
         if !["example.invalid", "pixel", "ticket-recovery"].contains(&out.profile.as_str()) {
             return Err("--profile must be example.invalid, pixel, or ticket-recovery".into());
@@ -602,7 +612,7 @@ fn fetch(a: &Args, dest: &Path) -> Result {
     Ok(())
 }
 fn pull(a: &Args) -> Result<i32> {
-    harden(&a.mirror, &a.profile)?;
+    harden(&a.mirror, &a.profile, false)?;
     let temp = tempfile::tempdir()?;
     let remote = temp.path().join("remote");
     fetch(a, &remote)?;
@@ -658,7 +668,7 @@ fn pull(a: &Args) -> Result<i32> {
     Ok(0)
 }
 fn audit(a: &Args) -> Result<i32> {
-    harden(&a.mirror, &a.profile)?;
+    harden(&a.mirror, &a.profile, false)?;
     let Some(manifest) = load(&a.mirror)? else {
         eprintln!("local mirror has no manifest; run mirror-pull first");
         return Ok(3);
@@ -843,7 +853,7 @@ fn ssh_push(a: &Args, changed: &[String], files: &Files) -> Result {
     result
 }
 fn push(a: &Args) -> Result<i32> {
-    harden(&a.mirror, &a.profile)?;
+    harden(&a.mirror, &a.profile, false)?;
     let Some(manifest) = load(&a.mirror)? else {
         eprintln!("local mirror has no manifest; run mirror-pull first");
         return Ok(3);
@@ -991,6 +1001,7 @@ fn main() {
         "audit" => audit(&a),
         "push" => push(&a),
         "affected" => affected(&a),
+        "permissions" => harden(&a.mirror, &a.profile, true).map(|()| 0),
         _ => unreachable!(),
     };
     let signal = INTERRUPTED.load(Ordering::Relaxed);

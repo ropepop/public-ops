@@ -38,7 +38,7 @@ Status: implementation and verification in progress. This record does not claim 
 
 The first unified Mac checkpoint `fdc0bbec572eb91aa1afe8ddf593d6572980699d` is saved and verified on GitHub. The existing Codex environment was republished with combined-work start guidance.
 
-Cursor draft Build `bld-20261003-00000000-0000-4000-8000-000000000000` received that exact checkpoint, provisioned Java 17 and native prerequisites, then its install exited 1 at malformed Tailscale checksum pins. This is a failed setup, regardless of snapshot availability. Both pins were corrected from the official publisher and independently checked against actual amd64/arm64 archives with Linux checksum verification. Replacement Build `bld-20261003-00000000-0000-4000-8000-000000000000` received `aa07c94a82ccbbc41578cbc8298e21bbdd8fe568`, completed the combined install with exit 0, and produced a ready snapshot. Its Android build passed all 121 executed tasks. The existing private ops environment's Active Build pointer now names this successful build. A fresh bounded verification task `bc-00000000-0000-4000-8000-000000000000` was started from main; repeated setup and complete component checks there remain pending.
+Cursor draft Build `bld-20261003-00000000-0000-4000-8000-000000000000` received that exact checkpoint, provisioned Java 17 and native prerequisites, then its install exited 1 at malformed Tailscale checksum pins. This is a failed setup, regardless of snapshot availability. Both pins were corrected from the official publisher and independently checked against actual amd64/arm64 archives with Linux checksum verification. Replacement Build `bld-20261003-00000000-0000-4000-8000-000000000000` received `aa07c94a82ccbbc41578cbc8298e21bbdd8fe568`, completed the combined install with exit 0, and produced a ready snapshot. Its Android build passed all 121 executed tasks. At that checkpoint, the existing private ops environment's Active Build pointer named this successful build; the later revised Build receipt below supersedes that image. A fresh bounded verification task `bc-00000000-0000-4000-8000-000000000000` was started from main; repeated setup and complete component checks there remain pending.
 
 The first-class cloud-task creation tool created a generic scratch executor rather than the selected ops environment; its bounded check stopped without changes. A new task submitted through the visible Cloud / ops composer verified `/workspace/ops`, safely checked its canonical origin and received exactly `aa07c94a82ccbbc41578cbc8298e21bbdd8fe568`. It verified the 906-entry inventory and all reversal ancestors. Actual startup policy is version 1, `vpn_configured=false`, with no TCP grants; both private CONNECT probes reached a refused `proxy:8088` listener. This is an unavailable route, not deployment access.
 
@@ -65,7 +65,7 @@ Direct cloud SSH preflight, server/device deployments, installed candidate artif
 
 - The local app harness blocks control of the running Codex app. Offered project tools have no remove/repoint operation; obsolete project-entry UI cleanup needs supported app controls. Its database is not edited.
 - Codex's actual published TCP proxy policy and private-host access must be verified from a new cloud task.
-- The user rejected 30-day ephemeral access and required durable deployment without Mac reliance. The procedure now uses native, tag-scoped OAuth authorization and private provider vaults; no expiring-key or Mac-relay fallback is accepted. Codex's managed sidecar still needs verified OAuth/tag support.
+- The user rejected 30-day ephemeral access and required durable deployment without Mac reliance. The runner supports native, tag-scoped OAuth authorization and private provider-vault bindings; those vaults remain unpopulated. No expiring-key or Mac-relay fallback is accepted. Codex's managed sidecar still needs verified OAuth/tag support.
 - Google sign-in succeeded in the existing Brave profile after the user approved the page's terms step. The user then explicitly requested unrestricted network access for the new cloud identities. The saved Tailscale policy adds `tag:ops-codex` and `tag:ops-cursor` while preserving its existing wildcard grants, SSH rules and Funnel attributes. All seven existing devices are human-owned and keep their access. The temporary two-port draft and its deny assertions were replaced before saving, in accordance with that instruction.
 - Cursor's durable OAuth credential form is prepared for its own tagged registration; new credential creation still requires the user's final submission under the browser-control rules. No OAuth credential has been issued, cloud node joined, private vault populated, or production deployment performed yet.
 - A fresh supported edit of the existing private Codex ops environment exposes only a reusable Tailscale auth-key field, without OAuth/tag controls. Its private-destination editor rejected a CIDR range as a path. No replacement key, narrower destination grant or network workaround was applied. Current provider documentation and offered tools do not establish the requested durable managed enrollment; this remains an access gap.
@@ -233,3 +233,134 @@ All seven Cursor runtime vault bindings remain absent. No cloud node joined,
 production deployment, phone installation or real activation/code action has
 been performed. Durable Codex managed enrollment, credentials, direct cloud
 deployments, full repaired cloud checks and live acceptance remain outstanding.
+
+## Revised recipes received by both clouds, 2026-10-03
+
+The Mac saved the reviewed repairs as
+`f17dfaa0bc614da1821e3fdad7d0f74679257a24`. Both existing cloud tasks received
+that exact commit with clean source. Codex's combined setup passed twice
+(237.99s / 133.11s); Cursor's cached task passed twice (153s / 86s).
+These cached starts installed the newly required Python 3.14.3/Unicode 16,
+Binaryen 130 and missing fixture tools after pulling the revised recipe.
+Both retained the required Node, Rust, Go, Spacetime and Android toolchains.
+Cursor's single aggregate check completed with three failures, recorded below.
+Codex's unchanged aggregate is still in progress; partial component passes
+do not establish an aggregate pass.
+
+Cursor's manually rebuilt snapshot
+`bld-20261003-00000000-0000-4000-8000-000000000000` is Active and Success,
+with repository ref exactly `f17dfaa0bc614da1821e3fdad7d0f74679257a24`.
+The provider reports a 14:33–14:49 Europe/Riga build interval. The repository
+configuration retains `bash tools/cloud/setup.sh all` for install and
+`python3 tools/agents/sync.py start && bash tools/cloud/setup.sh all` for start.
+The earlier image and failed Build receipts above remain historical evidence.
+
+A fresh task, `bc-00000000-0000-4000-8000-000000000000`, verified that its
+actual harness selected this exact environment and Build. It received the
+exact `f17dfaa` source in attached `main` at `/workspace`. Automatic startup
+completed with exit 0 at 11:55:18 UTC, about 103s after its detached start.
+The provider's start-log endpoint exposed only launch, so the task verified
+the task-local start log/status as completion proof rather than counting
+launch as success. Both explicit combined setup passes then exited zero
+(85.686s / 85.512s). The task did not duplicate the aggregate check owned by
+the older task.
+
+Fresh Cursor versions were Python 3.14.3/Unicode 16.0.0, Binaryen 130,
+Node 26.9.0, Rust 1.94.0, Go 1.26.7, Spacetime 2.6.0, Java 192.0.2.1,
+Gradle 9.3.1, SDK35, build tools 34.0.0 and NDK27.1.12297006; `nc` and
+Expect were present. Its existing Ubuntu Java 17 was reused. Sourcing
+`env.sh` alone leaves the provider's Java 21 on PATH; the owning Pixel
+environment/setup function correctly selects Java 17 and the Android SDK.
+No global Java preference was changed.
+
+The fresh task checked only credential-presence booleans: all six shared
+SSH/signing bindings and Cursor's OAuth binding were absent. It finished
+without source edits, remotely verifying the same `f17dfaa` commit with
+`main` equal to `origin/main`. This is preparation and source proof, not
+production access, signing or deployment proof.
+
+The existing private Codex environment's saved install/start instructions
+were also verified unchanged and correct, with Only me access and only
+`ropepop/ops`. Its UI still reports VPN Not Set and no runtime variables.
+The offered cloud-task creation tool and visible Work composer did not
+select that managed environment for a new task; a generic waiting helper
+made no repository changes and was archived. Controlling the native Codex
+app was explicitly denied by the app harness. A fresh task from the latest
+managed Codex preparation remains a launch/UI gap; the actual existing
+selected ops task supplies the cached-refresh proof above.
+
+Current [Codex private-network guidance](https://learn.chatgpt.com/docs/environments/cloud-environments#private-networking-vpn)
+documents reusable, ephemeral Tailscale auth keys, but no OAuth/tag fields.
+[Tailscale's durable OAuth registration](https://tailscale.com/docs/features/oauth-clients#register-new-nodes-using-oauth-credentials)
+requires its associated advertised tag. A raw OAuth secret in
+an auth-key-only field is not documented managed support. Provider support
+for OAuth/tag propagation and non-ephemeral registration, followed by an
+actual fresh VPN/TCP probe, is still required. Executor-installed VPNs,
+expiring-key substitutes and Mac relays remain excluded.
+
+Credential creation/entry remains the browser harness's user handoff, with
+the user's access approval already recorded. No new credential, private
+vault entry, real tailnet join or production effect was performed. The old
+private Pixel repository and local compatibility shortcut remain until the
+required deployment/acceptance and project-routing verification complete.
+
+## Cursor's complete revised-source check, 2026-10-03
+
+The existing Cursor task ran the canonical `check.sh all` once on exact
+`f17dfaa0bc614da1821e3fdad7d0f74679257a24`. It exited 1 after 1876.64s.
+Nine profiles passed; three failed. This is not an aggregate pass.
+
+| Profile | Result | Seconds |
+|---|---|---:|
+| Ticket | Pass | 510.88 |
+| Train | Pass | 162.09 |
+| Satiksme | Pass | 155.90 |
+| Tuvuma | Pass | 56.99 |
+| Housekeeper | Pass | 32.92 |
+| Operational logging | Pass | 17.95 |
+| Infrastructure | Fail | 331.37 |
+| Automation | Pass | 0.14 |
+| Pixel Android | Pass, including all 19 historical/native gates | 432.00 |
+| Pixel runtime | Fail | 103.42 |
+| Pixel access | Fail | 6.50 |
+| Pixel tools | Pass | 66.49 |
+
+Infrastructure reached the existing private-file policy check: Git checkout
+modes did not retain 0600. The canonical setup now restores private modes
+through the existing mirror owner before dependency programs run. Disposable
+Git clones reproduced the 022-versus-077 difference; two corrected setup
+runs retained contents, owners, public modes and outside symlink targets.
+All 160 unchanged frozen mirror journeys passed. The Mac's existing
+secret-policy check also passed after the repair.
+
+Pixel access reached the Dropbear build but its toolchain selector considered
+only Mac NDK directories. The selector now chooses Linux's `linux-x86_64`
+directory on Linux while retaining the existing Mac choices. Six representative
+host-selection cases and the installed Mac NDK compiler passed.
+
+Pixel runtime stopped in the original disposable redeploy fixture's
+`deploy-config` action after all three expected restart receipts. A harmless
+native Bash probe independently reproduced Linux's nested `RETURN` trap
+retaining an inner temporary variable after it leaves scope: exit 1,
+`tmpdir: unbound variable`. The original Mac fixture passed all 133 phone
+admission cases and retained run-ID dispatch checks. Each temporary owner
+now runs in its own native shell scope with `EXIT` cleanup; command order,
+admission checks and restarts are unchanged. The original Mac fixture passed
+with that exact candidate in 17.49s. Actual cloud retry remains required.
+
+Cursor's separate source-preservation suite passed in 6s. The frozen footprint
+suite passed all 46 comparisons in 4s, with every oracle and limit retained.
+The live source-footprint gate still failed its eight inherited reduction
+checks at this checkpoint: 63,950 lines versus the 37,622 cap. Source was
+clean and pathless finish remotely verified the exact saved commit. No real
+mirror, device, credential or production effects were performed.
+
+Codex's unchanged aggregate on the same `f17dfaa` source also completed:
+exit 1 after 2760.39s, with ten profiles passing. Infrastructure passed in
+538.05s because its original checkout already had private modes. Pixel
+Android passed in 700.13s, including all JNI gates. Runtime failed in 133.46s
+at the same original redeploy fixture; access failed in 8.41s at the same NDK
+selector. Pixel tools passed. Its separate disposable synchronization suite
+and all five frozen-footprint tests (46 comparisons) passed. The exact
+source remained clean; affected-profile retries will use the Mac's separately
+published corrections.

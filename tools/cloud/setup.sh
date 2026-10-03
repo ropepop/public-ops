@@ -24,7 +24,7 @@ apt_install() {
 }
 
 provision_linux() {
-  local native=0 server_native=0 module_needed=0 pixel_needed=0 pixel_tools_local=0 web=0 go_needed=0 brave=0 cmake_local=0 java_local=0 java_trust_owned=0 managed_codex=0 packages=()
+  local native=1 server_native=0 module_needed=0 pixel_needed=0 pixel_tools_local=0 web=0 go_needed=0 brave=0 cmake_local=0 java_local=0 java_trust_owned=0 managed_codex=0 packages=()
   [[ ! -f /etc/codex/network-policy.json ]] || managed_codex=1
   for component in $components; do
     case "$component" in
@@ -310,6 +310,18 @@ PY
 
 [[ "$system" != Linux ]] || provision_linux
 for tool in git python3 make curl jq openssl; do require_tool "$tool"; done
+# Git does not retain private-file modes; restore them before dependency programs.
+if [[ -L infra || -L infra/example.invalid || -L infra/example.invalid/host-mirror ]]; then
+  echo 'Private host-mirror permissions require local, non-symlink directories.' >&2
+  exit 1
+fi
+bash tools/example.invalid/host-mirror.sh permissions --profile example.invalid --mirror-root infra/example.invalid/host-mirror
+if [[ -d pixel/access && ! -L pixel && ! -L pixel/access ]]; then
+  chmod 0700 pixel/access
+  for identity in pixel/access/pixel_ssh pixel/access/adbkey; do
+    [[ ! -f "$identity" || -L "$identity" ]] || chmod 0600 "$identity"
+  done
+fi
 npm_prepare() { require_tool node; require_tool npm; (cd "$1" && npm ci --ignore-scripts --no-audit --no-fund); }
 cargo_prepare() {
   for tool in cargo rustc rustup cc pkg-config cmake; do require_tool "$tool"; done

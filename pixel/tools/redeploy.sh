@@ -258,12 +258,12 @@ pixel_mirror_pull_remote_tree() {
   find "${destination}/data/local/pixel-stack/conf/runtime/components" -path '*/artifacts' -type d -prune -exec rm -rf {} + 2>/dev/null || true
 }
 
-pixel_mirror_run_helper() {
+pixel_mirror_run_helper() (
   local mirror_action="$1"
   local changed_paths_file="${2:-}"
   local tmpdir=""
   tmpdir="$(mktemp -d)"
-  trap 'rm -rf "${tmpdir}"' RETURN
+  trap 'rm -rf "${tmpdir}"' EXIT
   pixel_mirror_pull_remote_tree "${tmpdir}/remote"
   case "${mirror_action}" in
     pull|audit)
@@ -273,7 +273,7 @@ pixel_mirror_run_helper() {
       "${HOST_MIRROR_SCRIPT}" push --profile pixel --remote-root "${tmpdir}/remote" --mirror-root "${HOST_MIRROR_ROOT}" --changed-paths-file "${changed_paths_file}"
       ;;
   esac
-}
+)
 
 pixel_mirror_apply_changed_paths() {
   local changed_paths_file="$1"
@@ -315,14 +315,14 @@ pixel_mirror_affected_actions() {
   fi
 }
 
-pixel_mirror_deploy_config() {
+pixel_mirror_deploy_config() (
   local changed_paths_file=""
   local action_line=""
   local action_name=""
   local component_name=""
   local -a deploy_args=()
   changed_paths_file="$(mktemp "${TMPDIR:-/tmp}/pixel-host-mirror-changed.XXXXXX")"
-  trap 'rm -f "${changed_paths_file}"' RETURN
+  trap 'rm -f "${changed_paths_file}"' EXIT
   pixel_mirror_run_helper push "${changed_paths_file}"
   pixel_mirror_apply_changed_paths "${changed_paths_file}"
   if [[ ! -s "${changed_paths_file}" ]]; then
@@ -341,7 +341,7 @@ pixel_mirror_deploy_config() {
     pixel_transport_append_cli_args deploy_args
     "${deploy_args[@]}"
   done < <(pixel_mirror_affected_actions "${changed_paths_file}")
-}
+)
 
 while (( $# > 0 )); do
   if pixel_transport_parse_arg "$1" "${2:-}"; then
