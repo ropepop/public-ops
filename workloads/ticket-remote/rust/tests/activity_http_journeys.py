@@ -12,6 +12,7 @@ import sys
 import tempfile
 import threading
 import time
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 from auth_http_journeys import Browser, KEY, SIDECAR_KEY
@@ -89,6 +90,7 @@ def run(binary, temp):
             result = json.loads(expect(request(payload), 200)[2])
             assert result["accountScopeId"] == SCOPE
             assert result["serverVersion"].startswith("ticket-remote-")
+            assert abs(datetime.fromisoformat(result["serverTime"].replace("Z", "+00:00")).timestamp() - time.time()) < 5
             assert "acknowledgedSlots" not in result
         assert not writes()
         expect(request({}, email=""), 401)

@@ -18,7 +18,7 @@ pub async fn handle(app: &App, req: &mut RequestContext) -> Response {
         match app.auth.identity_from_headers(&req.headers).await {
             Ok(id) => response(
                 200,
-                json!({"accountScopeId":account_scope(&id.email),"serverVersion":SERVER_VERSION}),
+                json!({"accountScopeId":account_scope(&id.email),"serverVersion":SERVER_VERSION,"serverTime":chrono::Utc::now()}),
             ),
             Err(_) => empty(401),
         }
