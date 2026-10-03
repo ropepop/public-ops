@@ -221,6 +221,15 @@ The earlier source-only trial above does not establish cloud deployment readines
 
 Store these bindings only in each provider's private `ops` runtime vault. Cursor's My Secrets form supports `Runtime Secret` redaction and `Apply to: ropepop/ops`; use that repository restriction, never All repositories. User secrets are injected at agent start rather than saved into Build snapshots. Codex supports environment-owned variables or [Personal vault variables restricted to Selected environments](https://learn.chatgpt.com/docs/environments/cloud-environments#supply-personal-values) with only this Only me `ops` environment, explicitly requested by it; never All environments. These are runtime environment variables, not HTTPS network-secret placeholders. Both setup and source-check recipes clear them before dependency, fixture and build programs run. The deployment owner receives them separately when needed. Never put their values in source, start instructions, cached build images, logs or reports.
 
+For Codex Personal Vault delivery, open the current `ops` environment's Edit
+action, then Manage environment variables. Declare the matching names with
+Personal scope and empty value fields; review that each is User-provided and
+publish that configuration. Saved vault rows alone do not register these
+requests. Confirm only name/presence booleans in a fresh task from that selected
+published environment before an explicit setup/check child clears its inputs.
+An older edit draft or similarly named CLI catalog entry does not prove it
+owns the currently selected vault target.
+
 | Binding | Destination and meaning |
 | --- | --- |
 | `OPS_DEPLOY_SSH_KEY_B64` | Codex and Cursor: base64 of the existing server SSH private identity |

@@ -586,9 +586,11 @@ new task restored the published snapshot.
 
 - The browser's authentication-credential rule requires the user to complete
   creation and submission of the new durable OAuth credential. Its form and
-  the scoped Cursor vault form are prepared; all seven Cursor bindings and
-  all six Codex bindings were absent in the latest actual checks. The ignored,
-  user-owned 0600 private import file remains available for that handoff.
+  the empty scoped Cursor vault form are prepared. The six existing SSH/signing
+  bindings are now saved in both provider vaults and delivered to a fresh Cursor
+  task; its OAuth binding remains absent. Codex's personal request registration
+  and pending fresh-delivery check are recorded separately below. The ignored,
+  user-owned 0600 private import remains restricted and outside Git.
 - Codex's durable managed enrollment and actual private TCP route still need
   supported configuration and a fresh cloud probe. Broad tailnet access was
   authorized and saved; it does not establish those provider capabilities.
@@ -598,12 +600,109 @@ new task restored the published snapshot.
 - The signed-in bounded Ticket activation and control-code journeys, durable
   completion, normal cleanup and quiet state remain unperformed.
 - Fresh restoration of the republished Codex environment remains unverified;
-  Cursor's fresh snapshot/start/setup trial passed. Cursor's separate container
-  gate remains unavailable there, and the eight inherited live reduction
-  failures remain failures.
+  Cursor's earlier fresh snapshot/start/setup trial passed. Its latest automatic
+  fetch failed before successful explicit start and setup recovery. Cursor's
+  separate container gate remains unavailable there, and the eight inherited
+  live reduction failures remain failures.
 - Supported local app controls must remove the obsolete Pixel project entry
   before removing its temporary shortcut. The original private Pixel
   repository remains unarchived pending full deployment and acceptance.
 
 The Mac remains the sole source writer for this checkpoint. These gaps are
 saved as unfinished work; none is counted as a successful finishing criterion.
+
+## Hermes collaboration and existing runtime credential storage
+
+The user requested an extensive handoff to the installed Hermes app. Its
+dedicated session received the plan, source ownership, prior results, approved
+existing-credential scope, exact deployment owners and remaining acceptance
+checks. Hermes independently reviewed the current official provider guidance,
+offered capabilities and source safeguards. Its actual desktop tool prohibits
+secret entry and provides no supported provider-vault import, so it retained
+read-only review ownership; Codex performed the authorized existing imports.
+This division did not delegate the mandatory human new-credential step.
+
+All six existing, unchanged SSH/signing bindings were saved through supported
+Brave forms, without values entering chat, source, screenshots or setup:
+
+| Binding | Cursor saved scope/type | Codex saved scope/type | Fresh Cursor presence |
+|---|---|---|---|
+| `OPS_DEPLOY_SSH_KEY_B64` | `ropepop/ops`, Runtime Secret | only `ops`, Environment variable | true |
+| `OPS_DEPLOY_KNOWN_HOSTS_B64` | `ropepop/ops`, Runtime Secret | only `ops`, Environment variable | true |
+| `OPS_ANDROID_KEYSTORE_B64` | `ropepop/ops`, Runtime Secret | only `ops`, Environment variable | true |
+| `OPS_ANDROID_KEYSTORE_PASSWORD` | `ropepop/ops`, Runtime Secret | only `ops`, Environment variable | true |
+| `OPS_ANDROID_KEY_ALIAS` | `ropepop/ops`, Runtime Secret | only `ops`, Environment variable | true |
+| `OPS_ANDROID_KEY_PASSWORD` | `ropepop/ops`, Runtime Secret | only `ops`, Environment variable | true |
+
+Both saved UIs showed exactly these six names. Codex Personal Vault used
+Selected environments, not All environments; Cursor used Runtime Secret, not
+Build inputs. Value-free, user-owned receipts remain ignored at
+`state/cloud-tests/{cursor,codex}-runtime-vault-existing6.jpg`. The original
+private import retains its restricted ownership/permissions. No identity was
+generated, rotated or replaced, and no new OAuth credential was issued.
+Earlier absent-binding results in this chronological report remain historical
+checkpoints, superseded for storage by these receipts.
+
+Hermes confirmed a current/CLI catalog gap rather than treating a similarly
+named CLI environment as the published managed environment. Its official CLI
+read-only selector exposed an ops entry, but status for the known managed task
+returned HTTP 404 / Invalid task ID. That establishes this attempted CLI
+verification failed, not that the environment was deleted. No Legacy/scratch
+task, hidden API, executor VPN or Mac relay substituted for actual restoration.
+The reviewed current managed VPN documentation still does not establish the
+required durable OAuth/tag enrollment and private TCP route. No production or
+phone effect was performed. Its sanitized, ignored report is
+`state/hermes-cloud-handoff.md`.
+
+## Fresh Cursor delivery probe
+
+Fresh selected task `bc-00000000-0000-4000-8000-000000000000` reported actual
+`ops` environment `00000000-0000-4000-8000-000000000000`, version
+`00000000-0000-4000-8000-000000000000`, repository-file configuration and
+successful boot Build `bld-20261003-00000000-0000-4000-8000-000000000000`.
+Its offered metadata established fresh restoration with `reuse_then_checkout`
+and `warm_fork`. The process presence-only check returned all six existing
+bindings present/nonempty and `OPS_TAILSCALE_OAUTH_SECRET` absent, before any
+explicit recipe child cleared deployment inputs. This proves runtime delivery
+in Cursor, not decoding, authenticated access, signing or deployment.
+
+The automatic prepared start failed its Git fetch with status 1 and retained
+work, so its `&&` prevented dependency setup. The explicit shared start then
+succeeded, receiving exact `4f1a055e438eee0927ebaee9c5f565ea1aebe905`, with
+HEAD matching origin/main and a clean tree. Pathless finish remotely verified
+that same checkpoint. The initial failure remains a failed automatic start;
+existing logs and offered Git/start metadata provided no narrower sanitized
+cause. The single post-pull `bash tools/cloud/setup.sh all` exited zero in
+99.861s, reported all dependencies ready, and left source clean. Its pathless
+finish again verified exact `4f1a055e`. No new retry loop, source edits,
+credential materialization, network join, SSH, deployment or phone actions
+were performed. The unresolved automatic-fetch failure is distinct from the
+successful explicit recovery and refresh.
+
+## Codex name-only Personal Vault requests
+
+The prior published draft's metadata could not establish ownership of the
+current vault target, so it stopped without registering requests. Root used
+the current Settings > Codex Cloud > private `ops` > Edit action to open a
+new bound configuration draft. Its native Manage environment variables editor
+registered exactly the six existing keys above with Personal scope. Every
+value input remained empty; the reviewed configuration showed all six as
+User-provided, with Only me, only `ropepop/ops`, and unchanged install/start,
+internet and network-secret settings. The only configuration change was the
+environment-variable requests. Save and publish completed with both Published
+and Environment published visible. A value-free receipt remains ignored at
+`state/cloud-tests/codex-personal-requests-published.jpg`. Fresh restoration and
+delivery must still be confirmed separately. This is not a secret copied into
+a prepared snapshot or evidence of production connectivity.
+
+After publication, the actual web Work composer still exposed Choose project
+rather than a selectable Cloud environment. Searching that visible picker for
+`ops` returned No projects found. The publication result exposed no Start a new
+task action. A real attempt to use the supported native Codex app controls was
+rejected by the harness: Computer Use is not allowed to use `com.openai.codex`
+for safety reasons. This is an app-control restriction, not a broken Brave
+extension; it also leaves the old local Pixel project-entry cleanup blocked.
+No generic task or unverified catalog identity was substituted for this fresh
+restoration/delivery criterion. The empty Cursor OAuth form and Tailscale
+creation form remain handed to the user; no new credential was entered or
+submitted by either agent.
