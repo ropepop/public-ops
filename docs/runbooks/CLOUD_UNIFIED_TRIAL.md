@@ -25,14 +25,20 @@ Status: implementation and verification in progress. This record does not claim 
 - All active server checks passed on Mac: Ticket, Train, Satiksme, Tuvuma, Housekeeper, logging, infrastructure and automation. Ticket and Satiksme were rerun against a stable recipe after an editing race interrupted their first wrapper exit.
 - Combined Mac setup passed twice against final code: all eight server profiles on each pass plus two complete Pixel passes (205.08 and 201.87 seconds). Each Pixel pass built the Android app/test APK and passed 160 suites / 1,162 JVM tests with zero failures, errors or skips. Deliberately invalid inherited deployment/signing bindings were cleared before build programs and did not appear in logs.
 - Pixel access checks passed: existing transport/ADB fixtures and actual Android-arm64 Dropbear 2025.89 / Tailscale v1.80.3 cross-builds. Generated access files remain ignored and user-owned.
-- Remaining Android historical comparisons, runtime and tools checks are in progress.
+- Pixel runtime passed all 42 existing scripts plus 26 actual cleanup CLI/filesystem/process comparisons. Pixel tools passed the registry/contracts checks, nine executable monitor tests replaying 49 old tests, 24 workspace-cleanup comparisons with private/server isolation, and 22 cleanup caller/outbox cases.
+- The existing atomic installer proof passed in a network-disabled Linux container using the current Kotlin-emitted command: reproduced the old text-file-busy failure, verified atomic replacement and preservation of the executable on a partial-copy failure.
+- The 19 Android historical comparisons are in progress; an old artifact-admission fixture still expecting retired DNS components is being reconciled against retained behavior without changing product policy.
 - The deployment runner passed actual Mac and Linux cancellation/cleanup fixtures, including parent-only cancellation of login, SSH preflight and the delegated command; authenticated preflight has a 20-second bound.
 - The existing Mac signing keystore permissions were restricted to the workspace user (0600).
 - Mac's strict read-only server authentication also passed. No server deployment was performed for this migration yet.
 
 ## Cloud setup and handover
 
-Pending fresh/cached setup in both clouds and the sequential Mac → Codex Cloud → Cursor Cloud → Mac trial. Record exact received/submitted commits and image/build identities here.
+The first unified Mac checkpoint `fdc0bbec572eb91aa1afe8ddf593d6572980699d` is saved and verified on GitHub. The existing Codex environment was republished with combined-work start guidance.
+
+Cursor draft Build `bld-20261003-00000000-0000-4000-8000-000000000000` received that exact checkpoint, provisioned Java 17 and native prerequisites, then its install exited 1 at malformed Tailscale checksum pins. This is a failed setup, regardless of snapshot availability. Both pins were corrected from the official publisher and independently checked against actual amd64/arm64 archives with Linux checksum verification. A replacement build and fresh/cached setup in both clouds are pending.
+
+The new sequential Mac → Codex Cloud → Cursor Cloud → Mac trial remains pending. Record exact received/submitted commits and image/build identities here.
 
 ## Deployment and real acceptance
 
@@ -47,4 +53,4 @@ Direct cloud SSH preflight, server/device deployments, installed candidate artif
 
 - The local app harness blocks control of the running Codex app. Offered project tools have no remove/repoint operation; obsolete project-entry UI cleanup needs supported app controls. Its database is not edited.
 - Codex's actual published TCP proxy policy and private-host access must be verified from a new cloud task.
-- New cloud credential and private-network grants require the browser harness's action-time review after code/configuration are concrete.
+- New cloud credential and private-network grants require the browser harness's action-time review. Concrete code and an ops-only, empty Cursor Runtime Secret form are prepared; approval is pending. Tailscale is signed out in the existing Brave profile and needs user sign-in and new-key submission. No new production access has been granted.

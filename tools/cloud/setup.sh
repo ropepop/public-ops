@@ -108,8 +108,8 @@ provision_linux() {
   if ! command -v tailscale >/dev/null || ! command -v tailscaled >/dev/null; then
     local tailscale_file="tailscale_${CLOUD_TAILSCALE_VERSION}_${go_arch}.tgz" tailscale_hash
     case "$go_arch" in
-      amd64) tailscale_hash=50748df1045e60b5b695f19f4c56b0da36c019948b440fb456b6584a50f0d8b99 ;;
-      arm64) tailscale_hash=dd1e6a592a014bbaea0103167ffe299adeda4ba14e078ce9c2895364f6c4c3f ;;
+      amd64) tailscale_hash=50748df1045e60b5b695f19f4c56b0da36c019948b440fb456b6584a50f0d8b9 ;;
+      arm64) tailscale_hash=9dd1e6a592a014bbaea0103167ffe299adeda4ba14e078ce9c2895364f6c4c3f ;;
     esac
     curl -fsSL "https://pkgs.tailscale.com/stable/$tailscale_file" -o "$cache/$tailscale_file"
     (cd "$cache" && printf '%s  %s\n' "$tailscale_hash" "$tailscale_file" | sha256sum --check -)

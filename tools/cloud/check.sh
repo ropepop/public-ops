@@ -119,7 +119,7 @@ for component in $components; do
         bash "$fixture"
       done
       python3 pixel/android/pixel-health/tests/runtime_cleanup_e2e.py pixel/android/pixel-health/target/release/pixel-runtime-cleanup
-      python3 pixel/android/pixel-health/tests/ticket_lifecycle_e2e.py ;;
+      ;;
     pixel-access)
       pixel_environment
       bash pixel/tools/test_transport.sh

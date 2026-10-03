@@ -195,7 +195,7 @@ The earlier source-only trial above does not establish cloud deployment readines
 
 ## Runtime vault and direct deployment
 
-Store these bindings only in each provider's private `ops` runtime vault. They are cleared by setup before dependency and build programs run. Never put their values in source, start instructions, cached build images, logs or reports.
+Store these bindings only in each provider's private `ops` runtime vault. Cursor's My Secrets form supports `Runtime Secret` redaction and `Apply to: ropepop/ops`; use that repository restriction, never All repositories. User secrets are injected at agent start rather than saved into Build snapshots. Codex bindings must belong to this Only me environment, not personal/global scope. They are cleared by setup before dependency and build programs run. Never put their values in source, start instructions, cached build images, logs or reports.
 
 | Binding | Destination and meaning |
 | --- | --- |
