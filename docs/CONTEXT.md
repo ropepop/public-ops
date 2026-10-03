@@ -28,6 +28,8 @@ Use this file to pick the smallest useful Markdown context for a example.invalid
 - `runbooks/OPERATIONAL_LOGGING.md`: publication, writer enrollment, retained
   history migration, privacy checks, and legacy logging retirement.
 - `runbooks/`: operator procedures that should remain valid across sessions.
+- `runbooks/CLOUD_DEVELOPMENT.md`: shared GitHub start/finish workflow and Mac,
+  Codex Cloud, and Cursor Cloud setup recipes.
 - `reference/` if present: exhaustive command/config/API detail.
 - `../infra/example.invalid/docker/README.md`: active Docker layout and Compose details.
 - `../infra/example.invalid/tiny-vless/README.md`: 3X-UI/Xray source, existing external
