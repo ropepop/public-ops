@@ -112,6 +112,14 @@ before retrying access; a pending draft alone did not update the live proxy.
 Test the prepared environment before publishing, then verify it again in a
 new task. Existing tasks retain their own saved workspace state.
 
+An edit-environment trial shell can expose user-local tool directories as
+read-only through its execution sandbox. The supported command-specific
+review allowed the unchanged setup command to prepare those existing
+directories in the verified trial. Use that execution mode only when the
+calling harness permits it; preserve work and report a denied review. Do not
+change `HOME`, rewrite network policy, change broad account permissions or
+create another installer/cache path to hide this restriction.
+
 Current provider reference: [Codex Cloud environments](https://learn.chatgpt.com/docs/environments/cloud-environments).
 
 ## Cursor Cloud

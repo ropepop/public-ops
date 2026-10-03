@@ -426,8 +426,10 @@ SHA256 `0d1f7ca711cfc336dc8a85e672cab9cfd8223a02fe2da0a4a7aeb58c9e113634`).
 A single bounded Codex probe of that mirror also failed before receiving
 the archive (curl 22, HTTP 000, 0.024s). Its temporary file was removed;
 proxy, certificate and provider policy stayed unchanged. The mirror URL
-was not adopted. Cursor's complete access build passed using the existing
-download path; Codex access remains unverified beyond NDK selection.
+was not adopted. At that checkpoint, Cursor's complete access build passed
+using the existing download path, while Codex had verified only NDK selection.
+The later pinned-publisher repair and complete access retries below close
+that source-build gap in both clouds.
 
 Cursor's new build
 `bld-20261003-00000000-0000-4000-8000-000000000000` became Active and
@@ -506,8 +508,8 @@ Mac/custom-version routing, manual-work sentinel preservation and retry cleanup.
 Independent review found no alternate download owner, URL retry chain, proxy
 change or private source relay. The Mac's complete access profile passed with
 the modified builder, including the existing transport/ADB fixtures and actual
-Android-arm64 Dropbear/Tailscale builds. Actual cloud access retries remain
-the final integration check for this source repair.
+Android-arm64 Dropbear/Tailscale builds. The later complete cloud access
+receipts below verify integration of this source repair in both providers.
 
 Source-check recipes now clear the same eight deployment inputs as setup,
 before fixture or upstream build programs. A disposable actual-entrypoint
@@ -518,3 +520,90 @@ entered output. The deployment owner and shared environment selector are
 unchanged; their existing deployment regression passed in 4.77s, retaining
 signer delivery, strict identity checks, persistent-state ownership and
 cancellation/cleanup behavior.
+
+## Complete access retries on the saved owner repair
+
+The Mac submitted only the five intended builder, recipe and runbook files
+as `8646d21c6d639de5eae3df670a48ff43c45856e4`. Both cloud tasks received
+that exact source with clean trees and ran only the affected access profile:
+
+| Provider | Setup after pull | Complete access check |
+|---|---|---|
+| Cursor | Pass, 121s | Pass, 35s |
+| Codex | Pass, 165.34s | Pass, 131.90s |
+
+Both checks included the original transport/ADB fixtures and actual Android
+Dropbear/Tailscale cross-builds. The pinned official publisher and existing
+archive check passed in each environment. No HTTP-domain, proxy or CA changes
+were needed. Both finished pathlessly, remotely verifying the same saved
+source with no tracked edits. This closes the access-source build failure;
+it does not establish direct SSH, installed signing or production deployment.
+
+Across the earlier original aggregate and these affected-profile retries,
+every active source profile now has a passing result in each cloud. No new
+all-profile aggregate was run on `8646d21c`, and neither earlier failed
+aggregate has been relabelled as a pass. The latest Mac live reduction gate
+still exits 1 with the same eight failures: 63,950 lines versus the unchanged
+37,622 cap. No frozen comparison, baseline or limit was changed.
+
+## Refreshed Codex preparation trial
+
+The supported Settings > Codex Cloud > existing `ops` > Edit action created
+an attached managed draft with the canonical repository. Its shared start
+received exact `8646d21c` cleanly. The default trial shell initially failed
+both install attempts (1.784s / 1.678s): after the Python archive checksum,
+the existing installation directory returned EROFS. Metadata and runtime
+inspection proved read-only execution-sandbox mounts over a writable overlay,
+not an ownership error or a recipe defect.
+
+No path-scoped permission or dedicated install-phase tool was offered. Its
+actual command-specific automatic review permitted the exact saved setup
+command, without a broad task/account permission change. Both complete
+combined setup runs then exited zero (585.92s / 141.00s), with the original
+pins, proxy/CA and deployment-input clearing retained. No `HOME` override,
+new cache/installer, network-policy edit or credential entry was used.
+Source, task diff and configuration stayed clean/unchanged; pathless finish
+verified exact `8646d21c` on shared main. All six runtime bindings remained
+absent. This is fresh preparation proof, not production access.
+
+After both passes, the supported Save and publish action completed publication
+of that existing Only me environment, with only `ropepop/ops` and its saved
+install/start guidance. The visible result showed both Published and
+Environment published. A user-owned screenshot is retained in ignored
+`state/cloud-tests/codex-refreshed-published.jpg`; it contains no credential
+values. No account preference, network grant or private binding changed.
+
+Fresh restoration remains unverified. The Work composer project picker did
+not expose this managed environment. The official signed-in Codex CLI offered
+`cloud exec --env`, but one read-only filtered list using the configuration ID
+reported that environment was not found. Runtime metadata did not establish
+that the current and legacy environment catalogs share selectors. No guessed
+ID, unrelated legacy environment, hidden API or generic scratch task was used
+as a substitute. Successful draft preparation and publication do not prove a
+new task restored the published snapshot.
+
+## Remaining completion criteria
+
+- The browser's authentication-credential rule requires the user to complete
+  creation and submission of the new durable OAuth credential. Its form and
+  the scoped Cursor vault form are prepared; all seven Cursor bindings and
+  all six Codex bindings were absent in the latest actual checks. The ignored,
+  user-owned 0600 private import file remains available for that handoff.
+- Codex's durable managed enrollment and actual private TCP route still need
+  supported configuration and a fresh cloud probe. Broad tailnet access was
+  authorized and saved; it does not establish those provider capabilities.
+- Each cloud must independently deploy and validate both Ticket server and
+  Pixel, recording source, server release, installed artifact/hash and signing
+  identity separately. No production deployment was counted for this trial.
+- The signed-in bounded Ticket activation and control-code journeys, durable
+  completion, normal cleanup and quiet state remain unperformed.
+- Fresh restoration of the republished Codex environment remains unverified;
+  Cursor's fresh snapshot/start/setup trial passed. Cursor's separate container
+  gate remains unavailable there, and the eight inherited live reduction
+  failures remain failures.
+- Supported local app controls must remove the obsolete Pixel project entry
+  before removing its temporary shortcut. The original private Pixel
+  repository remains unarchived pending full deployment and acceptance.
+
+The Mac remains the sole source writer for this checkpoint. These gaps are
+saved as unfinished work; none is counted as a successful finishing criterion.
