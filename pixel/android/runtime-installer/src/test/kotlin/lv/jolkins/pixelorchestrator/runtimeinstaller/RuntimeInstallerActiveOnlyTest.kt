@@ -228,6 +228,7 @@ class RuntimeInstallerActiveOnlyTest {
         Triple("satiksme_bot", "satiksme_bot", "satiksme-bot-bundle"),
         Triple("site_notifier", "site_notifier", "site-notifier-bundle"),
         Triple("subscription_bot", "subscription_bot", "subscription-bot-bundle"),
+        Triple("unsupported", "unsupported", "dropbear-bundle"),
         Triple("ssh", "vpn", "dropbear-bundle"),
         Triple("ssh", "ssh", "tailscale-bundle"),
         Triple("vpn", "vpn", "dropbear-bundle"),
