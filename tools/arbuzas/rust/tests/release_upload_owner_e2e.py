@@ -38,8 +38,8 @@ try:
         for path in ['infra/example.invalid/docker/compose.yml','workloads/shared-go/keep','workloads/shared-rust/keep','workloads/train-bot/keep','workloads/satiksme-bot/keep','workloads/ticket-remote/keep']:
             p=release/path;p.parent.mkdir(parents=True,exist_ok=True);p.write_text('synthetic owned source\n')
         def invoke(source, name, fast=False):
-            names=['shell_quote','remote_shell','upload_remote_file','copy_fast_release_overlay_to_remote' if fast else 'copy_release_to_remote']
-            script='set -euo pipefail\numask 077\n'+''.join(function(CURRENT if n in ['shell_quote','remote_shell','upload_remote_file'] else source,n) for n in names)
+            names=['archive_tar','shell_quote','remote_shell','upload_remote_file','copy_fast_release_overlay_to_remote' if fast else 'copy_release_to_remote']
+            script='set -euo pipefail\numask 077\n'+''.join(function(CURRENT if n in ['archive_tar','shell_quote','remote_shell','upload_remote_file'] else source,n) for n in names)
             script+=f'''\nremote_target() {{ printf '%s' {q(HOST)}; }}
 run_ssh() {{ ssh "$@"; }}
 require_cmd() {{ command -v "$1" >/dev/null; }}

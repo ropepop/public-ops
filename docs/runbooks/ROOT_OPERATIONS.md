@@ -14,7 +14,7 @@ This is the canonical operator manual for the active example.invalid runtime.
 - Torrent media UI: Jellyfin on `https://example.invalid:29096/` over Tailscale only
 - Ticket phone backend: the physical Pixel through the private `ticket_phone_bridge`; SpacetimeDB owns durable stream intent and commands
 - Active deploy entrypoint: `./tools/example.invalid/deploy.sh`
-- Archived Pixel phone material: `/home/example/Documents/pixel-phone`
+- Active Pixel device source: `/home/example/Documents/ops/pixel`
 
 ## Host Layout
 
@@ -361,5 +361,5 @@ Jellyfin runs with a 512 MiB memory ceiling, a 128 MiB protected reservation, no
 
 - The active runtime keeps the existing hostnames, public ports, subscription
   identity, client identities, and certificate pins.
-- The old rooted Pixel/orchestrator flow is no longer the active deployment story.
-- If you need the historical phone-era path for rollback research, use `/home/example/Documents/pixel-phone`.
+- Server operations use the shared server deploy command; active Pixel Ticket operations use `pixel/tools/redeploy.sh`.
+- If you need the historical phone-era path for rollback research, use `archive/pixel/` and the preserved Pixel Git history.

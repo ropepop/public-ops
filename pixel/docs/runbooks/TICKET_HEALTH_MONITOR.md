@@ -10,7 +10,7 @@ page-warm hold is demand-gated; active viewers still require fresh live pictures
 The phone's corresponding `demand_idle` watchdog state is recognized without granting
 any picture-freshness exemption to active viewers.
 
-`tools/observability/ticket_health_monitor.py` is the existing caller path for the repository-owned, read-only Ticket health contract. Its minimal launcher replaces itself with the built native monitor in the existing `pixel-health` package. Rust owns collection, interpretation and report writing. It checks the public protection boundary, example.invalid containers and local endpoints, bounded host memory/disk/Docker usage, narrow public Spacetime state, Pixel-local health, Pixel battery/thermal/RAM/disk usage, rooted capture readiness, stream freshness, and portrait lock. The legacy `hardwareH264` field name does not establish the deployed codec.
+`tools/ticket_health_monitor.py` is the existing caller path for the repository-owned, read-only Ticket health contract. Its minimal launcher replaces itself with the built native monitor in the existing `pixel-health` package. Rust owns collection, interpretation and report writing. It checks the public protection boundary, example.invalid containers and local endpoints, bounded host memory/disk/Docker usage, narrow public Spacetime state, Pixel-local health, Pixel battery/thermal/RAM/disk usage, rooted capture readiness, stream freshness, and portrait lock. The legacy `hardwareH264` field name does not establish the deployed codec.
 
 The classifier distinguishes `healthy_live`, `healthy_warm`, and `healthy_idle`. Active browser viewing requires live transport, capture and ticket state plus pictures within the three-second product boundary. Intentional page warmth requires zero browser video clients, retained stream demand, a fresh relay report with a bounded non-expired `pageOpenWarm` count/expiry, connected phone transport and healthy capture readiness. It does not require continuing browser frame delivery and grants no fresh-picture or action proof. Missing/expired warmth, stale relay reports, disconnected transport, stopped capture and failed recovery remain failures. Active viewers never borrow the warm-state freshness exemption. Settled idle requires stopped capture and settled phone/ticket state; an older unchanged idle report alone is not a fault.
 
@@ -34,22 +34,22 @@ The checked-in thresholds define separate warning and failure levels for host me
 The checked-in configuration is enabled and keeps repair mode disabled. Build the native command once as shown below before using the existing caller path. Source changes to the native monitor require that local rebuild; configuration changes require no build. Neither requires an APK or service restart. Existing callers keep this canonical command; this runbook does not create a schedule. Validate it without touching production:
 
 ```bash
-python3 tools/observability/ticket_health_monitor.py \
-  --config tools/observability/ticket_health_monitor.config.json \
+python3 tools/ticket_health_monitor.py \
+  --config tools/ticket_health_monitor.config.json \
   --check-config
 ```
 
 One read-only run is:
 
 ```bash
-python3 tools/observability/ticket_health_monitor.py \
-  --config tools/observability/ticket_health_monitor.config.json
+python3 tools/ticket_health_monitor.py \
+  --config tools/ticket_health_monitor.config.json
 ```
 
 Full-run exits are `0` healthy, `1` degraded, `2` invalid configuration, and `3` paused. Configuration checking and exits 2/3 do not replace `latest.json`. Confirm the completed run's embedded timestamp before citing the report. Offline regression checks are:
 
 ```bash
-python3 -B -m unittest discover -s tools/observability/tests -p 'test_ticket_health_monitor*.py'
+python3 -B -m unittest discover -s tools/tests -p 'test_ticket_health_monitor*.py'
 ```
 
 ## Native local command
@@ -67,15 +67,15 @@ Build the local command once:
 
 ```bash
 cargo build --locked --release \
-  --manifest-path orchestrator/android-orchestrator/pixel-health/Cargo.toml \
+  --manifest-path android/pixel-health/Cargo.toml \
   --features ticket-health-monitor --bin ticket-health-monitor
 ```
 
 Use the same arguments and exit meanings with the built binary:
 
 ```bash
-orchestrator/android-orchestrator/pixel-health/target/release/ticket-health-monitor \
-  --config tools/observability/ticket_health_monitor.config.json --check-config
+android/pixel-health/target/release/ticket-health-monitor \
+  --config tools/ticket_health_monitor.config.json --check-config
 ```
 
 Omit `--check-config` only for an authorized live check. `--evaluate-snapshot`,
@@ -96,12 +96,12 @@ local command substitutes. The test baseline is never a runtime fallback.
 These checks do not contact production or the phone:
 
 ```bash
-python3 -B -m unittest discover -s tools/observability/tests \
+python3 -B -m unittest discover -s tools/tests \
   -p 'test_ticket_health_monitor_rust.py'
 ```
 
-The [initial candidate verification](../../ops/reports/2026-09-29-ticket-health-monitor-rust-candidate.md)
-and [canonical launcher verification](../../ops/reports/2026-09-29-ticket-health-monitor-native-launcher.md)
+The [initial candidate verification](../../../archive/pixel/reports/2026-09-29-ticket-health-monitor-rust-candidate.md)
+and [canonical launcher verification](../../../archive/pixel/reports/2026-09-29-ticket-health-monitor-native-launcher.md)
 record the local comparisons and separate actual-invocation acceptance requirements.
 
 Roll out the Ticket relay's warm-report projection before relying on `healthy_warm`. An older relay missing that projection is explicitly uncovered when there is demand but no browser video client; the monitor must not infer warmth from the absence of clients.

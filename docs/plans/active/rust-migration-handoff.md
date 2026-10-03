@@ -9,7 +9,7 @@ Take over and complete the Rust migration task from the local chat "Migrate Ops 
 
 Work in the current canonical checkouts:
 - /home/example/Documents/ops
-- /home/example/Documents/pixel-phone
+- /home/example/Documents/ops/pixel
 Keep the current checkout; do not create a separate worktree or discard existing changes. Current inspected HEADs are ops 7d8d7f8e and Pixel dd41627. Pixel was clean; ops contains intended unfinished migration work plus unrelated edits.
 
 Read these before changing anything:

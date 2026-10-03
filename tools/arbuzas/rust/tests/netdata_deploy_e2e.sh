@@ -94,6 +94,7 @@ reset_owner() {
   "$NETDATA_REMOTE_NATIVE_DASHBOARD_PATCHER" apply --web-root "$NETDATA_REMOTE_WEB_ROOT" >/dev/null
 }
 reset_owner
+load_function "$candidate" archive_tar
 for function in prepare_remote_netdata_rollback restore_remote_netdata_rollback; do load_function "$candidate" "$function"; done
 for source in "$fixture/frozen-deploy.sh" "$candidate"; do
   load_function "$source" stage_netdata_config_to_remote

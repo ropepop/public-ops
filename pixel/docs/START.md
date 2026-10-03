@@ -1,68 +1,19 @@
-# Start
+# Start Pixel work
 
-This starter assumes you are working from a laptop or desktop and targeting a rooted Pixel that owns the runtime under `/data/local/pixel-stack`.
+Work from the shared ops repository root. Read [root guidance](../../AGENTS.md),
+[Pixel guidance](../AGENTS.md) and the selected component's instructions.
 
-## 1. Prepare Local Tooling
-
-- Go 1.22+ for `train-bot` and `satiksme-bot`
-- Python 3.11+ for `site-notifications`
-- Java/Gradle for `orchestrator/android-orchestrator`
-- `adb` for device fallback
-- `ssh`, `scp`, and `expect` for SSH-first deploys
-
-## 2. Create Local-Only Env Files
-
-Copy only the examples you plan to use:
-
-```bash
-cp workloads/train-bot/.env.example workloads/train-bot/.env
-cp workloads/satiksme-bot/.env.example workloads/satiksme-bot/.env
-cp workloads/site-notifications/.env.example workloads/site-notifications/.env
+```sh
+python3 tools/agents/sync.py start
+bash tools/cloud/setup.sh all
+source tools/cloud/env.sh
 ```
 
-Keep those files untracked.
+For phone-only preparation, select `pixel-android`, `pixel-runtime`,
+`pixel-access` and `pixel-tools` individually. Shared recipes install missing
+Linux tools and reuse the Mac's installed tools. Refresh setup after each pull.
 
-## 3. Choose a Starting Config
-
-Use `orchestrator/configs/orchestrator-config-v1.example.json` as your baseline.
-
-Recommended first edits:
-
-- set your own public hostnames
-- point secret file paths at your private runtime secret locations
-- disable modules you are not using yet
-- set VPN and SSH values for your environment
-
-## 4. Validate the Repo
-
-```bash
-./tools/import/validate_contracts.py
-./tools/docs/check_links.sh
-cd workloads/train-bot && go test ./...
-cd ../satiksme-bot && go test ./...
-cd ../site-notifications && python -m pip install -r requirements-dev.txt && PYTHONPATH=. pytest -q
-cd ../../automation/task-executor && ./scripts/drain_runner_smoke_test.sh
-```
-
-## 5. First Deploy
-
-SSH-first example:
-
-```bash
-export PIXEL_TRANSPORT=ssh
-export PIXEL_SSH_HOST="<pixel-host-or-tailnet-ip>"
-export PIXEL_SSH_PORT=2222
-export PIXEL_DEVICE_SSH_PASSWORD="<root-ssh-password>"
-
-./tools/pixel/check_ssh_ready.sh --ssh-host "${PIXEL_SSH_HOST}"
-./tools/pixel/redeploy.sh --scope full --transport ssh --ssh-host "${PIXEL_SSH_HOST}"
-```
-
-ADB fallback example:
-
-```bash
-export PIXEL_TRANSPORT=adb
-export ADB_SERIAL="<adb-serial>"
-
-./tools/pixel/redeploy.sh --scope full --transport adb --device "${ADB_SERIAL}"
-```
+Run the selected checks before saving. Use scoped `sync.py finish` to save,
+push and verify intended files before reporting. Setup and synchronization do
+not deploy anything. Deployment follows [current operations](runbooks/ROOT_OPERATIONS.md)
+and [the shared cloud runbook](../../docs/runbooks/CLOUD_DEVELOPMENT.md).

@@ -1,7 +1,7 @@
-# Cloud-first source handover
+# Cloud-first ops and Pixel workflow
 
 The private GitHub repository `ropepop/ops`, branch `main`, holds the latest
-saved development work. Mac, Codex Cloud, and Cursor Cloud use that same handover
+saved server and Pixel development work. Pixel is the flattened `pixel/` subtree, with original history retained. Mac, Codex Cloud, and Cursor Cloud use that same handover
 point. Work in one environment at a time; cloud snapshots and local uncommitted
 files are not a substitute for a GitHub checkpoint.
 
@@ -49,8 +49,7 @@ synchronized.
 It can run repeatedly and refresh dependencies after a pull. On Mac it uses
 the existing installed tools. On supported Linux cloud machines it provisions
 missing development tools and prepares dependencies from the committed
-manifests and lockfiles. Installation does not run source synchronization,
-generate tracked application assets, publish databases, or deploy services.
+manifests and lockfiles. Installation does not run source synchronization, publish databases, or deploy services. It uses existing build owners, including Android bundled-asset generation; review any resulting tracked changes before the source checkpoint.
 Linux recipes pin Node 26.9.0, Rust 1.94.0, Go 1.26.7, and SpacetimeDB 2.6.0.
 Machines without administrator access use verified official user-local CMake
 and Brave archives; other required native libraries must be present in the
@@ -66,7 +65,11 @@ Use the same named profile for setup and checks:
 | `train`, `satiksme`, `tuvuma` | The corresponding active app |
 | `housekeeper`, `logging` | qBittorrent housekeeper and shared operational logging |
 | `infra` | Active infrastructure development tools and web assets |
-| `automation` | Active task-executor automation |
+| `automation` | Active server task-executor automation |
+| `pixel-android` | Pixel Android modules and their native Rust inputs |
+| `pixel-runtime` | Device runtime and historical parity checks |
+| `pixel-access` | Offline Dropbear/Tailscale Android access builds |
+| `pixel-tools` | Registry, transport, cleanup, monitoring and documentation checks |
 
 Recipes reuse each component's existing checks. Follow its local AGENTS/README
 for additional acceptance. Retained historical modules and archive directories
@@ -76,7 +79,7 @@ authenticated browser, relay, durable phone state, or physical-device behavior.
 
 ## Codex Cloud
 
-Use Settings > Codex Cloud > Environments to create a private `ops` environment
+Use Settings > Codex Cloud > Environments to update the existing private `ops` environment
 with only `ropepop/ops`. Reuse the connected GitHub account; do not create an
 API-key billing path. The current environment's Install script should run
 `bash tools/cloud/setup.sh all`. Its Start skill should direct the agent to read
@@ -97,7 +100,7 @@ Current provider reference: [Codex Cloud environments](https://learn.chatgpt.com
 
 ## Cursor Cloud
 
-Create a personal `ops` environment for only `ropepop/ops`. The repository's
+Update the existing personal `ops` environment for only `ropepop/ops`. The repository's
 `.cursor/environment.json` invokes the same shared dependency setup. Installation
 belongs to the cached Build; root AGENTS still requires a fresh source start
 and dependency refresh at the beginning of a task.
@@ -115,9 +118,7 @@ Provider references: [environment setup](https://cursor.com/docs/cloud-agent/set
 
 Preserve the intentionally tracked private host mirror and existing ignore
 rules. Do not print credentials, copy them into recipe output, or add live
-databases, sessions, caches, or activity state. Source finish does not run
-mirror synchronization, production deployment, or phone actions. Those retain
-the owners and commands in root AGENTS and the production runbooks.
+databases, sessions, caches, or activity state. Source finish does not run mirror synchronization, production deployment, or phone actions. For a task requiring deployment, the environment doing the task runs the existing server and Pixel deployment owners directly. Preserve mirrors, source provenance, strict host identity checks, device mutation locks and the installed signing identity. Cloud setup/start never deploys automatically.
 
 ## Handover verification
 
@@ -128,7 +129,9 @@ setup twice. Verify each received version against the preceding GitHub push.
 Keep verification gaps explicit; an environment being created is not proof
 that source was fetched, tested, and pushed successfully.
 
-Verified preparation, 2026-10-03:
+### Earlier server-only preparation, 2026-10-03
+
+These results predate the unified Pixel migration and do not establish the new cloud deployment or combined-build acceptance:
 
 - The source helper passed 12 disposable real-Git scenario groups on Mac and
   Codex Linux: incoming work, WIP/deletion saves, unrelated staged/unstaged
@@ -163,15 +166,76 @@ Verified preparation, 2026-10-03:
   again, followed by the source helper and automation checks.
 
 Sequential source receipt/submission proof is recorded separately in
-`CLOUD_HANDOVER_TRIAL.md`. The final Mac → Codex Cloud → Cursor Cloud → Mac
+`CLOUD_HANDOVER_TRIAL.md`. The earlier server-only Mac → Codex Cloud → Cursor Cloud → Mac
 documentation trial completed with exact received commits and document blobs
 verified at every handover. The provider-credential regression is fixed and
 all 13 real-Git scenario groups passed in Mac and both clouds. Cursor's older
 cached startup error was resolved by the refreshed active image, and its fresh
-automatic-start check passed. The Mac is synchronized with the saved results.
+automatic-start check passed. The Mac was synchronized with those earlier saved results.
 
 Full component checks were run on Mac. Cloud verification covered complete
 dependency setup, source synchronization, automation checks, and Codex's
 disposable Brave fixture. Full component check runs in both clouds and the
 Linux-root Jellyfin HTTP fixture were not run. Live host and phone acceptance
 require their separate operational workflows.
+
+## Unified migration and deployment verification
+
+The current migration imports Pixel's local revision and complete history into `pixel/` without squashing. Its active folders are `android`, `runtime`, `access`, `tools` and `docs`; historical source is under `archive/pixel`. The single root sync helper owns shared `main`. Do not create another Pixel repository or cloud environment.
+
+GitHub Manager must treat this private canonical repository as externally managed. It must not stage all source changes or discover nested private files for public publication. Existing public copies remain historical snapshots during this migration.
+
+Cloud deployment uses bounded `tools/cloud/deploy-env.sh` invocations around existing commands. Runtime vault requirements and strict preflight checks are documented by that command's help. Codex uses its configured VPN sidecar and supported TCP CONNECT proxy; Cursor uses an ephemeral userspace Tailscale client. Preserve the existing HTTP/Git proxy configuration. The server command retains `example.invalid`/`ropepop` and its `192.0.2.1` host identity, while the cloud proxy connects to `192.0.2.1:22`. Pixel remains `192.0.2.1:2222` with its existing key and host pin.
+
+Private Android deployment signing must match the installed app; a disposable cloud debug key is suitable for offline checks only. Do not uninstall or clear application data to overcome a signing mismatch. New runtime credentials must stay outside source and cached build outputs, with private permissions and no secret output. Existing private configuration/history and ignore rules remain intact.
+
+Run the unified handover and direct-deployment trial sequentially. Record received/submitted source commits, cloud image/build identities, server releases, installed APK hashes and public signing certificates separately. The final signed-in browser activation/code acceptance is a bounded real operation, with no replay after an ambiguous outcome. Wait for natural runtime cleanup and quiet. Keep ticket/code contents and account data out of saved evidence.
+
+The earlier source-only trial above does not establish cloud deployment readiness. The new unified trial results are recorded in `CLOUD_UNIFIED_TRIAL.md`; completion requires fresh and cached setup, active checks, both cloud deployments, real acceptance and final Mac synchronization.
+
+## Runtime vault and direct deployment
+
+Store these bindings only in each provider's private `ops` runtime vault. They are cleared by setup before dependency and build programs run. Never put their values in source, start instructions, cached build images, logs or reports.
+
+| Binding | Destination and meaning |
+| --- | --- |
+| `OPS_DEPLOY_SSH_KEY_B64` | Codex and Cursor: base64 of the existing server SSH private identity |
+| `OPS_DEPLOY_KNOWN_HOSTS_B64` | Codex and Cursor: base64 of the verified server host pin, scoped to this host |
+| `OPS_ANDROID_KEYSTORE_B64` | Codex and Cursor: base64 of the existing installed Android signing keystore |
+| `OPS_ANDROID_KEYSTORE_PASSWORD` | Codex and Cursor: that keystore's password |
+| `OPS_ANDROID_KEY_ALIAS` | Codex and Cursor: existing signing alias |
+| `OPS_ANDROID_KEY_PASSWORD` | Codex and Cursor: existing signing-key password |
+| `OPS_TAILSCALE_AUTH_KEY` | Cursor only: approved reusable ephemeral task identity |
+
+Codex's VPN auth key belongs in its Advanced Tailscale sidecar configuration, not the executor environment. Codex also needs actual TCP grants for the two private destination IPs; HTTP allow-domains do not prove these grants. The platform TCP grants cover all ports for their destinations, so the tailnet access policy must restrict the new cloud identities to server port 22 and Pixel port 2222. Verify the fresh task's reported network policy and authenticated connection before any deployment. Do not change that policy file to bypass a denied route.
+
+New production access needs the browser harness's action-time approval. Creation and entry of a new authentication credential must be handed to the user. Keep the existing server/phone identities and application signing identity; do not generate a replacement phone signer. The runner materializes private files with restricted permissions only for its bounded invocation, verifies host identities, and removes its access files and task-owned connections on exit. The existing Android build and deployment owners verify the public signing certificate; a connection-only preflight does not establish signing readiness. `OPS_ANDROID_KEYSTORE_FILE` is an internal temporary path, not another vault binding.
+
+From the saved source, first run both read-only preflights, replacing `codex` with `cursor` for Cursor:
+
+```bash
+bash tools/cloud/deploy-env.sh codex server check
+bash tools/cloud/deploy-env.sh codex pixel check
+```
+
+Pull/audit the current host mirror with the same server wrapper before changing configuration. Deploy and validate Ticket with the existing server owner; retain the reported release ID:
+
+```bash
+bash tools/cloud/deploy-env.sh codex server -- \
+  ./tools/example.invalid/deploy.sh deploy --services ticket_remote \
+  --validation-profile fast --ssh-host example.invalid --ssh-user ropepop
+bash tools/cloud/deploy-env.sh codex server -- \
+  ./tools/example.invalid/deploy.sh validate --release-id '<reported-release-id>' \
+  --services ticket_remote --validation-profile standard \
+  --ssh-host example.invalid --ssh-user ropepop
+```
+
+Then use the existing bounded Pixel deployment owner:
+
+```bash
+bash tools/cloud/deploy-env.sh codex pixel -- \
+  bash pixel/tools/redeploy.sh --scope ticket_screen --profile standard \
+  --mode auto --transport ssh --ssh-host 192.0.2.1 --ssh-port 2222
+```
+
+Verify the actual installed APK hash and public signing certificate independently of a successful build message. Keep the saved source commit, server release and installed artifact as three separate results. Preserve application data and the previous APK recovery copy. A signing mismatch or ambiguous device effect stops this operation; it does not authorize uninstalling, clearing state or replaying the action.

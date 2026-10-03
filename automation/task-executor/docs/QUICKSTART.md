@@ -52,9 +52,9 @@ Your cron jobs will now run automatically:
 ## What's Next?
 
 - Monitor execution in the **Actions** tab
-- Read [SETUP.md](docs/SETUP.md) for detailed instructions
-- Review [SECURITY.md](docs/SECURITY.md) for security best practices
-- Check [MIGRATION.md](docs/MIGRATION.md) if migrating from private repo
+- Read [SETUP.md](SETUP.md) for detailed instructions
+- Review [SECURITY.md](SECURITY.md) for security best practices
+- Check [MIGRATION.md](MIGRATION.md) if migrating from private repo
 
 ## Troubleshooting
 
@@ -66,5 +66,5 @@ Your cron jobs will now run automatically:
 
 **Need help?**
 
-- See [docs/SETUP.md](docs/SETUP.md) for detailed troubleshooting
-- Review [docs/SECURITY.md](docs/SECURITY.md) for security checklist
+- See [docs/SETUP.md](SETUP.md) for detailed troubleshooting
+- Review [docs/SECURITY.md](SECURITY.md) for security checklist

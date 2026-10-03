@@ -6,7 +6,7 @@
 - Managed workloads: `workloads/train-bot`, `workloads/satiksme-bot`, `workloads/ticket-remote`
 - External automation driver: `automation/task-executor`
 - Observability and evidence: `ops/evidence`, `standards/schemas`
-- Archived Pixel phone material: `/home/example/Documents/pixel-phone`
+- Active Pixel device source: `/home/example/Documents/ops/pixel`
 - Retired source recovery: `archive/README.md`
 
 ## Key Contracts

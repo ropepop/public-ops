@@ -15,5 +15,5 @@ Active module runbooks:
 - [MODULE_SATIKSME_BOT](./runbooks/MODULE_SATIKSME_BOT.md)
 - [MODULE_TICKET_REMOTE](./runbooks/MODULE_TICKET_REMOTE.md)
 
-Archived Pixel phone material:
-- `/home/example/Documents/pixel-phone`
+Active Pixel device source:
+- `/home/example/Documents/ops/pixel`

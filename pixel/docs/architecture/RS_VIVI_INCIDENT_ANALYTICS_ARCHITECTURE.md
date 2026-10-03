@@ -11,7 +11,7 @@ This document is the stable architecture contract for the shared Pixel phone inc
 
 It exists because aggregate health and synthetic smokes repeatedly hid real-user failures. A system can be green while a real Telegram user has a failed RS QR request, or while the phone returned from RS to the wrong ViVi screen and the public ticket page is effectively broken.
 
-Product-flow contracts live in [Ticket Streaming Architecture](./TICKET_STREAMING_ARCHITECTURE.md). This document is for incident/stewardship behavior: how to prove real-user impact, root cause, and close-out without merging separate product outcomes.
+Product-flow contracts live in [Ticket Streaming Architecture](TICKET_STREAMING_ARCHITECTURE.md). This document is for incident/stewardship behavior: how to prove real-user impact, root cause, and close-out without merging separate product outcomes.
 
 ## Architecture problems learned from incidents
 
@@ -36,8 +36,8 @@ Required trace fields:
 
 Canonical schema files:
 
-- `standards/schemas/rs-vivi-incident-trace.v1.schema.json`
-- `standards/schemas/rs-vivi-qr-analytics.v1.schema.json`
+- `runtime/schemas/rs-vivi-incident-trace.v1.schema.json`
+- `runtime/schemas/rs-vivi-qr-analytics.v1.schema.json`
 
 The same schema files are mirrored in the Ops repo because `phone_broker` and the Telegram bot live there.
 
@@ -160,7 +160,7 @@ These thresholds are operational and may be tightened as latency work improves, 
 - 2026-05-26: RS monthly-ticket startup treats an already-open old control-ticket QR as a recoverable app state, not as proof of a stale final result. Pixel must try a visible RS close/back control, then Back, then no-data-loss relaunch, rechecking the UI after every action. It must not enter digits until a safe register/manual-entry path is proven. Only a stale QR observed after a verified new-code submit remains `rs_monthly_ticket_stale_code`; startup screens that cannot be cleared are `rs_app_attention_required`.
 - 2026-05-25: Persistent unknown RS app states now report `rs_app_attention_required` after one no-data-loss force-stop/relaunch recovery attempt. Broker retry policy must not blindly retry that attention-required class, and bot/steward messaging should tell the user/operator to open the RS app once and retry.
 - 2026-05-23: RS QR analytics now carry safe phone phase summaries from Pixel result messages. Recent incidents may include source app, ticket flow, total phone duration, and named phase timings such as RS start-state proof and final proof timing; they still must not expose RS codes, raw Telegram IDs, chat IDs, tokens, cookies, or session values.
-- 2026-05-23: RS/ticket operational verification must preserve split outcomes: public ticket priority was proven by an RS job waiting with zero attempts while an authenticated viewer owned the phone, RS final outcomes were measured below the 15-second target after release, final clean authenticated public loads were below 5 seconds, and stream visual age stayed below the live-frame freshness threshold. Evidence is summarized in [RS/Ticket Priority Operational Verification - 2026-05-23](../../ops/reports/2026-05-23-rs-ticket-priority-operational-verification.md).
+- 2026-05-23: RS/ticket operational verification must preserve split outcomes: public ticket priority was proven by an RS job waiting with zero attempts while an authenticated viewer owned the phone, RS final outcomes were measured below the 15-second target after release, final clean authenticated public loads were below 5 seconds, and stream visual age stayed below the live-frame freshness threshold. Evidence is summarized in [RS/Ticket Priority Operational Verification - 2026-05-23](../../../archive/pixel/reports/2026-05-23-rs-ticket-priority-operational-verification.md).
 - 2026-05-23: Broker ticket priority is hard while public viewers or ticket leases are active. The old bounded viewer-priority window is not the production contract; RS must wait or be preempted for the full ticket presence/lease duration, and `ticket_lease_active` preemptions must not burn RS retry attempts.
 - 2026-05-23: RS monthly-ticket generation now uses the visual tap/pixel driver instead of the previous accessibility semantic driver. Pixel captures fast plain RS screenshots and downscales them for visual state classification, taps RS targets through the isolated lightweight RS root input gateway, always re-registers visible matching tickets, reads the final ticket code from the bottom control-ticket pixels, and accepts success only when the visual code matches the submitted digits. ViVi/public ticket controls keep the protected screen-sleep wrapper; RS visual input does not pay that wrapper cost. The final Telegram image remains the separate secure RS screenshot artifact. Stale-ticket proof, manual-code rejection, unknown visual states, and image-capture failures remain named user-visible outcomes. Broker batching, ticket-priority preemption, and delayed non-critical ViVi cleanup remain unchanged.
 - 2026-05-23: RS monthly-ticket generation is no longer a blind coordinate-first operation. The earlier same-day implementation used the orchestrator accessibility service and bounded semantic branches; that has been superseded by visual tap/pixel driving because live Telegram batches still showed unreliable semantic state and stale Flutter labels.
@@ -171,5 +171,5 @@ These thresholds are operational and may be tightened as latency work improves, 
 - 2026-05-22: Live root evidence showed the RS monthly-ticket operation uses RS `REGISTER A TRIP`, `ENTER THE CODE MANUALLY`, `CONFIRM`, the `Trip is registered` modal, and then `TICKET FOR CONTROL`; the earlier coordinate correction had trusted misleading Flutter hierarchy bounds for the first tap. Steward reviews should treat the generated RS ticket-control surface with the submitted digits and monthly-ticket markers as the Pixel proof for RS Telegram delivery; public Brave viewer evidence remains a separate close-out check.
 - Added a broker analytics endpoint and schemas so agents no longer need to parse raw job state for first-pass triage.
 - Watchdog output now carries broker analytics summaries when available.
-- Watchdog compact bridge health now carries ViVi state source and treats `UNKNOWN_VIVI` from `fast_empty` as an inconclusive sample that requires bounded settle polling before recovery/action alerts, preserving Android's stale-detail safety behavior while reducing false bridge-unhealthy reports. See `ops/reports/2026-05-21-rs-vivi-steward-watchdog-fast-empty.md`.
+- Watchdog compact bridge health now carries ViVi state source and treats `UNKNOWN_VIVI` from `fast_empty` as an inconclusive sample that requires bounded settle polling before recovery/action alerts, preserving Android's stale-detail safety behavior while reducing false bridge-unhealthy reports. See `archive/pixel/reports/2026-05-21-rs-vivi-steward-watchdog-fast-empty.md`.
 - The steward close-out bar is raised from "current health green" to "real affected users explained, fixed/recovered, and product semantics verified."

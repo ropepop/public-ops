@@ -3,7 +3,7 @@
 ## Native keyboard implementation
 
 The bundled root keyboard is built from the dependency-free Rust package
-`orchestrator/android-orchestrator/ticket-root-keyboard`, using the existing NDK
+`android/ticket-root-keyboard`, using the existing NDK
 Android ARM64 API 29 linker and Gradle asset task. Its APK asset name, installed
 path, input arguments, stdin digits and exit codes are unchanged. It keeps the
 2.7-second monotonic deadline, parent-death termination, bounded child cleanup,
@@ -123,7 +123,7 @@ contract. Date salts retain their existing path and atomic private-file adapter;
 control signatures retain their process-only epoch. A malformed cleanup probe
 returns unknown instead of an array exception and cannot grant an action.
 Deployed verification remains a separate gate from host JNI comparisons; see
-`ops/reports/2026-09-29-pixel-visual-rust-migration.md`.
+`archive/pixel/reports/2026-09-29-pixel-visual-rust-migration.md`.
 
 The activation checkpoint's pure transition, ordinal admission, identity matching,
 failure-phase and terminal-retirement decisions also belong to the same Rust
@@ -136,7 +136,7 @@ delivery and never admits replay. Phone-control sessions, freshness/consensus,
 physical-touch observations and dispatch ordering remain with their existing
 owners in this bounded migration. Actual deployed restart and user-facing
 verification remain separate from the host comparison;
-see `ops/reports/2026-09-29-pixel-checkpoint-rust-migration.md`.
+see `archive/pixel/reports/2026-09-29-pixel-checkpoint-rust-migration.md`.
 
 Access-unit assembly and the THF1/TSF3 byte/header contracts belong to the Rust
 core packaged in the existing orchestrator APK. Java retains stream I/O, DTOs
@@ -161,7 +161,7 @@ that uncertain process. Ordinary recoverable encoder failures retain their exist
 
 The capture deadline, one-FPS cadence, 8 Mbps target, crop, scaling, colour matrix, SDR signalling,
 hardware codec configuration and startup primer are unchanged. Measurement and acceptance are
-recorded in `ops/reports/2026-09/2026-09-08-media-resource-lifetime.md`.
+recorded in `archive/pixel/reports/2026-09/2026-09-08-media-resource-lifetime.md`.
 
 ## Warm reuse and explicit cold restart
 
@@ -329,7 +329,7 @@ nanosecond clock and the existing ticket/backend scope; it preserves table/type
 allowlists, quoted command fields, wire DTOs and all existing size/capacity
 limits. It cannot dispatch an action or retain a second snapshot. Local JNI
 comparison and real loopback socket checks are documented in the
-[decoder verification](../../ops/reports/2026-09-29-pixel-command-decoder-rust-migration.md).
+[decoder verification](../../../archive/pixel/reports/2026-09-29-pixel-command-decoder-rust-migration.md).
 
 Control-code generated state is semantic; browser result capture remains separately bound to streamed pixels. After proving original-detail restoration and completing panel protection cleanup, the phone sends a session-bound cleanup revision without requesting another encoded picture. Cleanup cannot renew current control readiness; the observation publisher is its sole owner.
 
@@ -348,15 +348,15 @@ working directory, environment, standard streams, signals and exit status. A
 missing binary exits 2 with its build command; no runtime build or Python fallback
 exists. The frozen former Python owner is loaded only by offline comparison tests.
 This migration creates no daemon, schedule, phone action or recovery authority.
-See the [local candidate verification](../../ops/reports/2026-09-29-ticket-health-monitor-rust-candidate.md).
+See the [local candidate verification](../../../archive/pixel/reports/2026-09-29-ticket-health-monitor-rust-candidate.md).
 Canonical invocation checks and separate live proof are recorded in the
-[launcher verification](../../ops/reports/2026-09-29-ticket-health-monitor-native-launcher.md).
+[launcher verification](../../../archive/pixel/reports/2026-09-29-ticket-health-monitor-native-launcher.md).
 
 For live Ticket page work, start from the ops checkout `workloads/ticket-remote/CURRENT.md`. The current product is: open the signed-in page, get a live ticket picture, use one visual action engine to open or register tickets and switch briefly between the newest unactivated and recently activated views, and request a control code when needed. The browser oval is optional local authorization for the same `register_current` action as the button; it is not a second phone-control protocol.
 
 Old Ticket pictures and proof packs now live in `archive/ticket/`. Do not start there.
 
-The older measurement history lives in [ticket-streaming-responsiveness-analysis-20260502.md](../../ops/reports/ticket-streaming-responsiveness-analysis-20260502.md). Use [Touch Brightness Architecture](./TOUCH_BRIGHTNESS_ARCHITECTURE.md) for panel-brightness ownership and [ROOT_OPERATIONS](../runbooks/ROOT_OPERATIONS.md) for general Pixel operations.
+The older measurement history lives in [ticket-streaming-responsiveness-analysis-20260502.md](../../../archive/pixel/reports/ticket-streaming-responsiveness-analysis-20260502.md). Use [Touch Brightness Architecture](TOUCH_BRIGHTNESS_ARCHITECTURE.md) for panel-brightness ownership and [ROOT_OPERATIONS](../runbooks/ROOT_OPERATIONS.md) for general Pixel operations.
 
 ## Source Of Truth By Flow
 
@@ -606,7 +606,7 @@ Ingress behavior:
 - `ticket_remote` clears cached config and cached frame state when the phone bridge disconnects. A newly opened browser video socket must not receive an old pre-reboot config unless the phone is currently connected and the config is fresh.
 - The public server serves the current ticket app HTML for any non-reserved GET path. `/api/...`, `/static/...`, and `/admin...` remain strict/reserved.
 
-The ticket component still follows the stack-wide operation model in [Pixel Stack Architecture](./PIXEL_STACK_ARCHITECTURE.md): `redeploy_component ticket_screen` refreshes the Pixel-side ticket surface, while public bridge/page deploys are separate.
+The ticket component still follows the stack-wide operation model in [Pixel Stack Architecture](PIXEL_STACK_ARCHITECTURE.md): `redeploy_component ticket_screen` refreshes the Pixel-side ticket surface, while public bridge/page deploys are separate.
 
 For the public `example.invalid` path, Cloudflare Access terminates in front of `ticket_remote`. The browser talks to `ticket_remote`; `ticket_remote` relays video and queued control-code jobs privately to the Pixel through `ticket_phone_bridge`. Public socket identity should be visible in `ticket_remote` health, and the relay identity/page version should also be visible in Pixel `streamPipeline` health.
 
@@ -744,7 +744,7 @@ Known caveats:
 - 2026-07-13: Ticket hierarchy XML is now strictly transient and removed from every completion path plus startup sweep. Durable Ticket traces no longer carry raw viewer/correlation identifiers, arbitrary detail text, or helper output; they use fixed state values and numeric/boolean allowlisted fields only.
 - 2026-07-22: Ticket application state remains in `ticket-remote-prod-v3`, while bounded Ticket diagnostics now write separately to `operational-logging-prod.operationallog_event`. The Pixel worker uses `operationallog_append_ticket_event`, a bounded/defaulted logging database name, and its existing authenticated Ticket token. Diagnostics now cross a 64-event memory-only drop-oldest queue with a dedicated 1.5-second HTTP timeout; invalid logging configuration disables only diagnostics, and shutdown cancels the sender. Malformed messages, exception/helper text, and raw correlation identifiers are reduced to categories, lengths, or hashes before enqueueing.
 
-Future agents should add short notes here when changing ticket stream flow, capture behavior, browser socket lifecycle, input safety, health counters, tunnel behavior, or cleanup semantics. Link dated measurements to `ops/reports/` and then fold stable behavior into the sections above.
+Future agents should add short notes here when changing ticket stream flow, capture behavior, browser socket lifecycle, input safety, health counters, tunnel behavior, or cleanup semantics. Link sanitized new measurements to `ops/reports/` and historical Pixel measurements to `archive/pixel/reports/` and then fold stable behavior into the sections above.
 
 - 2026-07-11: The reduced Pixel runtime no longer serves the local viewer and no longer uses a Pixel control socket for the public ViVi product. Public pages use direct Spacetime control plus the example.invalid video relay; Pixel retains only private session HTTP, H.264 video, and the protected RS broker socket. Root digit entry keeps the configured IME enabled while suppressing the software keyboard through the hardware-keyboard setting. Lifecycle start/stop locks carry an owner PID and recover a dead/reused owner without recursive deletion, and Ticket recovery jobs are atomically generation-claimed before phone actions begin.
 - 2026-07-10: A live root-only run exposed that disabling the configured input method could leave ViVi with a focused-looking field but no usable text connection; the shell command returned success, the value stayed empty, and the following OK tap closed the dialog without generating a code. The system Java `uinput` command fixed correctness but took about 2.1 seconds per entry transaction. Production now uses a tiny native C helper that registers and verifies a short-lived hardware keyboard directly, so digit delivery no longer depends on an IME text connection. Submit is a separate 2.5-second-bounded root action and is blocked until two fresh 4 FPS, 96x144 H.264 samples classify the stable popup as `control_popup_value_ready`; an empty placeholder remains only `control_popup_static_ready`. Retyping is allowed only after that blank unshifted state is explicitly proved, and a still-open value-proved popup receives at most one Submit retry. Safe trace rows now lead with actual event wall/uptime clocks plus publication delay so Spacetime row creation time cannot be mistaken for phone-action time. This supersedes the earlier accessibility and Java-helper entry designs; the later bounded IME lease suppresses only the software-keyboard window while native hardware events remain the sole digit path.
@@ -767,8 +767,8 @@ Future agents should add short notes here when changing ticket stream flow, capt
 - 2026-05-24: The Pixel-root-image ViVi control-code path from earlier today is superseded. Normal ViVi control-code delivery is again browser-local freeze/capture: Pixel enters the code, recalculates OK from the current popup after typing, emits generated-state proof plus frame watermark metadata, waits for `control_code_browser_capture`, and only then cleans ViVi back to the live ticket. Pixel must not send ViVi control-code `imageBase64`, `imageMime`, or `phone_root_image` result payloads. The public page also claims the early video WebSocket opened by the HTML head instead of closing it and opening a second startup socket.
 - 2026-05-25: ViVi browser capture now requires a stable generated frame instead of the first post-marker frame. The public page rejects entry-popup, keyboard, dim-overlay, and fade/ghost frames before freezing, then produces a stream-resolution browser-local PNG from the exact frozen frame. Pixel now accepts strict H.264 `control_popup` visual proof after the popup-open tap to begin typing before the slower root target loop, while keeping root fallback and current-popup OK targeting.
 - 2026-05-24: ViVi ticket recovery now treats the authorization page as `LOGIN_REQUIRED`, reads credentials only from the Pixel runtime secret file at `/data/local/pixel-stack/conf/apps/ticket-screen-vivi-login.env`, reports only redacted login health, and resumes ticket recovery after the login surface disappears. Time-ticket selection now parses visible validity ranges, ignores expired cards such as `23.04.2026 - 22.05.2026`, prefers a card valid today with the latest end date, and marks future-only selection through `open_upcoming_time_ticket_card` rather than using the old first-card-only rule.
-- 2026-05-23: RS monthly-ticket processing is now batch-only from broker to phone. The broker keeps the public job API unchanged, groups waiting RS requests after 250 ms, sends `generate_rigassatiksme_qr_batch` for both single and burst work, completes each `rigassatiksme_qr_result` by request id, and reconciles only from RS-specific batch health. Pixel re-registers every requested code, treats post-submit mismatched tickets as transient until bounded proof expires, treats post-submit unknown visual frames as transient inside the bounded proof loop instead of relaunching RS, sends each result before ViVi cleanup, and returns to ViVi only after the batch is empty or ticket priority interrupts. RS secure screenshot capture now keeps the secure screen source but encodes the final artifact at a bounded readable width so QR success does not consume the whole batch budget. The final live rehaul check delivered a three-code burst in 3.99 s, 7.76 s, and 14.06 s, with a fresh authenticated public ticket closeout at 0.660 s initial / 0.427 s reload and fresh frames at 239 ms / 230 ms. Evidence is summarized in [RS Batch Rehaul Verification - 2026-05-23](../../ops/reports/2026-05-23-rs-batch-rehaul-verification.md).
-- 2026-05-23: Operational verification after the RS/ticket-priority pass measured clean authenticated public loads at 0.663 s/0.441 s, 0.944 s/0.426 s, and a final close-out check at 2.899 s/0.403 s, stream visual age at 14-272 ms, RS final outcomes at roughly 2.30-10.58 s once allowed to run, and a priority-held RS job waiting with zero attempts while the public viewer owned the phone. ViVi control-code browser capture succeeded through the public page and cleanup recognized the already-raw-ticket proof without sending a close tap. Evidence is summarized in [RS/Ticket Priority Operational Verification - 2026-05-23](../../ops/reports/2026-05-23-rs-ticket-priority-operational-verification.md).
+- 2026-05-23: RS monthly-ticket processing is now batch-only from broker to phone. The broker keeps the public job API unchanged, groups waiting RS requests after 250 ms, sends `generate_rigassatiksme_qr_batch` for both single and burst work, completes each `rigassatiksme_qr_result` by request id, and reconciles only from RS-specific batch health. Pixel re-registers every requested code, treats post-submit mismatched tickets as transient until bounded proof expires, treats post-submit unknown visual frames as transient inside the bounded proof loop instead of relaunching RS, sends each result before ViVi cleanup, and returns to ViVi only after the batch is empty or ticket priority interrupts. RS secure screenshot capture now keeps the secure screen source but encodes the final artifact at a bounded readable width so QR success does not consume the whole batch budget. The final live rehaul check delivered a three-code burst in 3.99 s, 7.76 s, and 14.06 s, with a fresh authenticated public ticket closeout at 0.660 s initial / 0.427 s reload and fresh frames at 239 ms / 230 ms. Evidence is summarized in [RS Batch Rehaul Verification - 2026-05-23](../../../archive/pixel/reports/2026-05-23-rs-batch-rehaul-verification.md).
+- 2026-05-23: Operational verification after the RS/ticket-priority pass measured clean authenticated public loads at 0.663 s/0.441 s, 0.944 s/0.426 s, and a final close-out check at 2.899 s/0.403 s, stream visual age at 14-272 ms, RS final outcomes at roughly 2.30-10.58 s once allowed to run, and a priority-held RS job waiting with zero attempts while the public viewer owned the phone. ViVi control-code browser capture succeeded through the public page and cleanup recognized the already-raw-ticket proof without sending a close tap. Evidence is summarized in [RS/Ticket Priority Operational Verification - 2026-05-23](../../../archive/pixel/reports/2026-05-23-rs-ticket-priority-operational-verification.md).
 - 2026-05-23: Authenticated public ticket cold-start verification found a stopped-stream load could spend about 9.7 seconds relaunching ViVi even though the phone was already on the ViVi ticket screen. Wake fast-readiness now keeps the 10-minute ticket-detail memory horizon for a focused ViVi app, persists that recent proof across ticket-service restarts, and invalidates it only when newer definitive non-ticket evidence exists, so the 5-second public load target can use the same fast foreground path after ordinary viewer gaps and deploy restarts. Follow-up live checks found ticket preemption from RS still waited on slow root proof after launching ViVi and ordinary reloads still sent a wake key to an already-interactive screen; startup now performs a bounded post-launch fast-readiness check from focused ViVi plus recent ticket-detail memory before using slow proof, and skips the wake key when the screen is already interactive.
 - 2026-05-23: RS monthly-ticket generation now uses a phone-side visual tap/pixel driver. The Pixel launches RS, captures fast plain RS screenshots, downscales them for navigation/proof classification, drives fixed RS app targets through the isolated RS root input gateway, reads the final ticket code from the bottom control-ticket pixels, and compares that visual code to the submitted digits before accepting success. RS visual input intentionally uses a lightweight RS-only command path so rejected/manual-return paths do not pay the ViVi public-control screen-sleep wrapper cost. A matching already-visible QR is backed out and re-registered; stale/nonmatching tickets after submit are rechecked only inside the bounded proof loop before `rs_monthly_ticket_stale_code`; explicit wrong-code pixels after confirmed submit become `code_rejected_by_rs`; unknown visual states become `rs_monthly_ticket_unknown_state`. The final user artifact is still the secure RS app screenshot, captured only after visual proof. The older accessibility/semantic RS driver is diagnostic history and is not the production RS success authority.
 - 2026-05-24: RS visual-driver rejection investigation found false `code_rejected_by_rs` outcomes from three visual-control mistakes: the confirm tap landed above the green button while the numeric keyboard was open, app-rotation startup briefly supplied landscape display dimensions for portrait screenshots, and the scan/home classifier could confuse the bottom route card or scan screen with the next navigation state. RS visual taps now use screenshot dimensions, confirm hits the visible green button center, landscape startup frames classify as unknown until portrait settles, home requires the green register button before it wins over manual-choice detection, and pre-input navigation can retry bounded home/scan transitions before failing.
@@ -860,7 +860,7 @@ Future agents should add short notes here when changing ticket stream flow, capt
   journals, physical effects and all existing server publication positions.
   There is no extra worker, timer, persistence, fallback or phone attempt.
   Monitoring observations continue to grant no input authority. See
-  `ops/reports/2026-09-30-pixel-command-monitoring-rust-migration.md` for proof.
+  `archive/pixel/reports/2026-09-30-pixel-command-monitoring-rust-migration.md` for proof.
 
 - 2026-09-30: Capture cadence, strict relay demand admission, proof-session
   cleanup, phone-control context/evidence freshness and publication readiness

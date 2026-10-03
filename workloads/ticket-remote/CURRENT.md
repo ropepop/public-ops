@@ -1576,10 +1576,10 @@ The HDR settings show one fixed explanation alongside the existing switch and br
 ## Where to work
 
 - Page: `web-client/ticket-app-source.js` and `internal/web/static/index.html.tmpl`. Rebuild the page bundle after page edits.
-- Phone Ticket: `pixel-phone` Ticket files under the Android orchestrator. Do not split that service unless asked.
+- Phone Ticket: `pixel/android/` Ticket files. Do not split that service unless asked.
 - Durable state: `spacetimedb/src/lib.rs`.
 - Operator start/stop/health: `../../docs/runbooks/MODULE_TICKET_REMOTE.md`.
-- Deep stream/capture note: `pixel-phone/docs/architecture/TICKET_STREAMING_ARCHITECTURE.md`. Open it only when the stream path itself is the task.
+- Deep stream/capture note: `pixel/docs/architecture/TICKET_STREAMING_ARCHITECTURE.md`. Open it only when the stream path itself is the task.
 
 Generated copies such as `internal/web/static/app.js` and `internal/web/static/spacetime-client.js` are build output. Edit the source, then rebuild.
 
@@ -1632,7 +1632,7 @@ Leftover Ticket history now lives in:
 
 - `../../archive/ticket/`
 - `../../docs/archive/ticket/`
-- `pixel-phone/archive/ticket/`
+- `archive/pixel/ticket/`
 
 Those folders are backups. Open them only when a task explicitly asks for old Ticket history.
 
@@ -1655,7 +1655,7 @@ The shared-picture-copy experiment was reverted; capture ownership remains as
 before. Full service health, live reconnect, browser-slider registration,
 exact HDR control-code delivery and cleanup, and a fifteen-minute active memory
 observation passed. RAM savings were not demonstrated. The user excluded
-waiting for warm-session expiry. See the [measured resource report](../../../pixel-phone/ops/reports/2026-09/2026-09-08-pixel-resource-optimization.md).
+waiting for warm-session expiry. See the [measured resource report](../../archive/pixel/reports/2026-09/2026-09-08-pixel-resource-optimization.md).
 
 - Slider placement uses the actual orange track and attached dark thumb in the existing detailed observation. The compact detector's safety padding and dark page borders do not enlarge the browser overlay, and CSS does not impose a larger minimum rectangle. Input still requires the full phone readiness fence.
 

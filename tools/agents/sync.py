@@ -45,7 +45,8 @@ def exact_paths(names):
         name = str(path)
         tracked = name in git('ls-files', '-z', '--', name).split('\0')
         if not tracked and not (path.is_file() or path.is_symlink()):
-            raise RuntimeError('An intended file is missing or is not a tracked deletion.')
+            if name not in git('ls-tree', '-r', '--full-tree', '--name-only', '-z', 'HEAD', '--', name).split('\0'):
+                raise RuntimeError('An intended file is missing or is not a tracked deletion.')
         if name not in paths:
             paths.append(name)
     return paths
@@ -105,7 +106,13 @@ def main():
         if not behind and paths:
             if git('rev-parse', 'HEAD') != head:
                 raise RuntimeError('Local HEAD changed concurrently; work retained. Inspect before retrying.')
-            git('add', '--', *paths)
+            indexed = set(git('ls-files', '-z').split('\0'))
+            update_paths = [path for path in paths if path in indexed]
+            new_paths = [path for path in paths if path not in indexed and (Path(path).is_file() or Path(path).is_symlink())]
+            if update_paths:
+                git('add', '--update', '--', *update_paths)
+            if new_paths:
+                git('add', '--', *new_paths)
             if git('diff', '--cached', '--name-only', '-z', '--', *paths):
                 # Native --only retains unrelated staged files and runs normal commit hooks.
                 git('commit', '--only', '-m', args.message, '--', *paths)

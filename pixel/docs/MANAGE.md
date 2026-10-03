@@ -1,36 +1,16 @@
-# Manage
+# Manage Pixel
 
-Use the monorepo contracts to keep ownership boundaries clear.
+The active component registry is `pixel/runtime/modules.yaml`. Its declarations
+are under `pixel/runtime/modules/`. The Android project owns bundled runtime
+templates and device lifecycle; shared ops tooling owns host-mirror operations.
 
-## Day-2 Commands
+Use [current operations](runbooks/ROOT_OPERATIONS.md) for scoped Ticket updates
+and private configuration. Keep SSH/VPN access, device ownership locks, strict
+identity checks and installed app data. Bootstrap requires an explicit first
+installation or platform recovery task.
 
-- Full redeploy: `./tools/pixel/redeploy.sh --scope full`
-- Platform-only refresh: `./tools/pixel/redeploy.sh --scope platform`
-- Train bot redeploy: `./tools/pixel/redeploy.sh --scope train_bot`
-- Satiksme bot redeploy: `./tools/pixel/redeploy.sh --scope satiksme_bot`
-- Site notifier redeploy: `./tools/pixel/redeploy.sh --scope site_notifier`
-- Validate only: `./tools/pixel/redeploy.sh --mode validate-only`
-
-## Ownership Model
-
-- `orchestrator/modules/registry/modules.yaml` is the module index.
-- Each module keeps its own `module.yaml` manifest.
-- App-style modules should own a dedicated runtime root and immutable releases.
-- Derived components must declare which primary component owns their updates.
-
-## Evidence And Reports
-
-Public starter rule:
-
-- `ops/evidence/` and `ops/reports/` are output directories, not source material.
-- generate them locally or in your own private ops repo
-- do not commit generated data back into this starter
-
-## Adding Modules
-
-Start with [onboarding/ADDING_A_MODULE.md](./onboarding/ADDING_A_MODULE.md), then update:
-
-- the module registry
-- module manifests
-- workload or infra docs
-- validation coverage
+Pixel workspace cleanup must stay inside `pixel/` and preserve mirrors, state,
+evidence and server outputs. Private runtime artifacts belong in ignored
+`pixel/.artifacts/` locations. Sanitized measurements may be saved under the
+shared `ops/reports/` or the cloud trial runbook; credentials and ticket/code
+contents never belong in handover reports.

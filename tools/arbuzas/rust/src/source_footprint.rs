@@ -90,7 +90,7 @@ fn parse(arguments: &[String]) -> std::result::Result<Option<Options>, String> {
     let mut options = Options {
         manifest: script.join("source_manifest.json"),
         ops: ops.to_owned(),
-        pixel: ops.parent().unwrap_or(Path::new(".")).join("pixel-phone"),
+        pixel: ops.join("pixel"),
         json: false,
         files: false,
         check: false,
@@ -345,7 +345,35 @@ struct Measurement {
     current_files: BTreeMap<String, String>,
     protected: Value,
 }
-fn measure(repo: &Path, spec: &Value) -> Result<Measurement> {
+fn logical_path(path: &str, mapping: &Value) -> String {
+    if let Some(old) = mapping["files"][path].as_str() {
+        return old.to_owned();
+    }
+    if let Some(prefixes) = mapping["prefixes"].as_object() {
+        for (prefix, old) in prefixes {
+            if let Some(suffix) = path.strip_prefix(prefix)
+                && let Some(old) = old.as_str()
+            {
+                return format!("{old}{suffix}");
+            }
+        }
+    }
+    path.to_owned()
+}
+fn physical_path(path: &str, mapping: &Value) -> String {
+    for (new, old) in mapping["files"].as_object().into_iter().flatten() {
+        if old.as_str() == Some(path) {
+            return new.to_owned();
+        }
+    }
+    for (new, old) in mapping["prefixes"].as_object().into_iter().flatten() {
+        if let Some(suffix) = old.as_str().and_then(|old| path.strip_prefix(old)) {
+            return format!("{new}{suffix}");
+        }
+    }
+    path.to_owned()
+}
+fn measure(repo: &Path, spec: &Value, mapping: &Value, exclude_pixel: bool) -> Result<Measurement> {
     let commit = spec["baseline_commit"]
         .as_str()
         .ok_or("missing baseline_commit")?;
@@ -354,6 +382,7 @@ fn measure(repo: &Path, spec: &Value) -> Result<Measurement> {
         &[
             "ls-tree".into(),
             "-r".into(),
+            "--full-tree".into(),
             "--name-only".into(),
             commit.into(),
         ],
@@ -372,13 +401,14 @@ fn measure(repo: &Path, spec: &Value) -> Result<Measurement> {
             "-z".into(),
         ],
     )?)?;
-    let current_files = selected(
-        paths
-            .split('\0')
-            .filter(|p| !p.is_empty() && repo.join(p).is_file())
-            .map(str::to_owned),
-        spec,
-    );
+    let physical_files: BTreeMap<_, _> = paths
+        .split('\0')
+        .filter(|p| {
+            !p.is_empty() && repo.join(p).is_file() && !(exclude_pixel && p.starts_with("pixel/"))
+        })
+        .map(|p| (logical_path(p, mapping), p.to_owned()))
+        .collect();
+    let current_files = selected(physical_files.keys().cloned(), spec);
     let blob = |path: &str| git(repo, &["show".into(), format!("{commit}:{path}")]);
     let mut baseline = Metrics::default();
     for path in baseline_files.keys() {
@@ -386,13 +416,19 @@ fn measure(repo: &Path, spec: &Value) -> Result<Measurement> {
     }
     let mut current = Metrics::default();
     for path in current_files.keys() {
-        current.add(&read(&repo.join(path))?);
+        current.add(&read(&repo.join(&physical_files[path]))?);
     }
     let mut changed = Vec::new();
     let mut total = 0;
     for path in strings(&spec["protected_files"]) {
         total += 1;
-        if !repo.join(path).is_file() || read(&repo.join(path))? != blob(path)? {
+        let current_path = repo.join(
+            physical_files
+                .get(path)
+                .cloned()
+                .unwrap_or_else(|| physical_path(path, mapping)),
+        );
+        if !current_path.is_file() || read(&current_path)? != blob(path)? {
             changed.push(path);
         }
     }
@@ -433,12 +469,31 @@ fn check(name: &str, actual: Value, required: Value, passed: bool) -> Value {
     json!({"name":name,"passed":passed,"actual":actual,"required":required})
 }
 fn payload(options: &Options, manifest: &Value) -> Result<Value> {
+    let script = env::var_os("SOURCE_FOOTPRINT_SCRIPT_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| env::current_dir().unwrap_or_default().join("tools/ticket"));
+    let mapping: Value = serde_json::from_slice(&read(&script.join("pixel_paths.json"))?)
+        .map_err(|e| e.to_string())?;
     let mut measurements = BTreeMap::new();
     for (name, repo) in [("ops", &options.ops), ("pixel", &options.pixel)] {
-        if !repo.join(".git").exists() {
+        let inside = git(repo, &["rev-parse".into(), "--is-inside-work-tree".into()])
+            .is_ok_and(|out| out == b"true\n");
+        if !inside && !repo.join(".git").exists() {
             return Err(format!("{name} repository not found at {}", repo.display()));
         }
-        measurements.insert(name, measure(repo, &manifest["repositories"][name])?);
+        measurements.insert(
+            name,
+            measure(
+                repo,
+                &manifest["repositories"][name],
+                if name == "pixel" {
+                    &mapping
+                } else {
+                    &Value::Null
+                },
+                name == "ops",
+            )?,
+        );
     }
     for name in ["ops", "pixel"] {
         let expected = &manifest["repositories"][name]["expected_baseline"];

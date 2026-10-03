@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# Installation and dependency programs must never receive task deployment secrets.
+unset OPS_DEPLOY_SSH_KEY_B64 OPS_DEPLOY_KNOWN_HOSTS_B64 OPS_TAILSCALE_AUTH_KEY \
+  OPS_ANDROID_KEYSTORE_B64 OPS_ANDROID_KEYSTORE_FILE OPS_ANDROID_KEYSTORE_PASSWORD \
+  OPS_ANDROID_KEY_ALIAS OPS_ANDROID_KEY_PASSWORD
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 source tools/cloud/env.sh
@@ -20,25 +24,41 @@ apt_install() {
 }
 
 provision_linux() {
-  local native=0 web=0 go_needed=0 brave=0 cmake_local=0 packages=()
+  local native=0 server_native=0 pixel_needed=0 web=0 go_needed=0 brave=0 cmake_local=0 packages=()
   for component in $components; do
-    case "$component" in automation) ;; *) native=1 ;; esac
+    case "$component" in
+      automation|pixel-keyboard-container) ;;
+      pixel-*) native=1; pixel_needed=1 ;;
+      *) native=1; server_native=1 ;;
+    esac
     case "$component" in ticket-web|ticket|train|satiksme|tuvuma|infra) web=1 ;; esac
-    case "$component" in ticket|train|satiksme) go_needed=1 ;; esac
+    case "$component" in ticket|train|satiksme|pixel-access) go_needed=1 ;; esac
     case "$component" in ticket-web|ticket) brave=1 ;; esac
   done
-  for pair in git:git python3:python3 make:make curl:curl jq:jq tar:tar xz:xz-utils openssl:openssl; do
+  for pair in git:git python3:python3 make:make curl:curl jq:jq tar:tar xz:xz-utils openssl:openssl ssh:openssh-client ssh-agent:openssh-client scp:openssh-client socat:socat; do
     command -v "${pair%%:*}" >/dev/null || packages+=("${pair#*:}")
   done
   if [[ "$native" == 1 ]]; then
-    for pair in cc:build-essential pkg-config:pkg-config; do
+    for pair in cc:build-essential ar:binutils pkg-config:pkg-config; do
       command -v "${pair%%:*}" >/dev/null || packages+=("${pair#*:}")
     done
+  fi
+  if [[ "$server_native" == 1 ]]; then
     if ! command -v cmake >/dev/null; then
       if can_apt_install; then packages+=(cmake); else cmake_local=1; fi
     fi
     dpkg-query -W -f='${Status}' libssl-dev 2>/dev/null | grep -q 'install ok installed' || packages+=(libssl-dev)
     dpkg-query -W -f='${Status}' libgomp1 2>/dev/null | grep -q 'install ok installed' || packages+=(libgomp1)
+  fi
+  if [[ "$pixel_needed" == 1 ]]; then
+    [[ "$(uname -m)" == x86_64 ]] || { echo 'Pixel Android SDK/NDK builds require an x86_64 Linux host.' >&2; exit 1; }
+    for pair in unzip:unzip bzip2:bzip2 rg:ripgrep ps:procps; do
+      command -v "${pair%%:*}" >/dev/null || packages+=("${pair#*:}")
+    done
+    if ! javac -version 2>&1 | grep -q '^javac 17\.' && ! compgen -G '/usr/lib/jvm/java-17-openjdk-*/bin/javac' >/dev/null; then packages+=(openjdk-17-jdk-headless); fi
+    if ! python3 -c 'import yaml, jsonschema' >/dev/null 2>&1; then
+      dpkg-query -W -f='${Status}' python3-venv 2>/dev/null | grep -q 'install ok installed' || packages+=(python3-venv)
+    fi
   fi
   [[ "${#packages[@]}" == 0 ]] || apt_install ca-certificates "${packages[@]}"
   local cache arch target go_arch go_hash
@@ -72,6 +92,8 @@ provision_linux() {
       sh "$cache/rustup.sh" -y --no-modify-path --profile minimal --default-toolchain "$CLOUD_RUST_VERSION"
     fi
     rustup toolchain install "$CLOUD_RUST_VERSION" --profile minimal --component rustfmt --component clippy
+  fi
+  if [[ "$server_native" == 1 ]]; then
     rustup target add wasm32-unknown-unknown --toolchain "$CLOUD_RUST_VERSION"
     if ! spacetime --version 2>/dev/null | grep -q "tool version $CLOUD_SPACETIME_VERSION;"; then
       local spacetime_dir="$HOME/.local/share/spacetime/bin/$CLOUD_SPACETIME_VERSION"
@@ -82,6 +104,17 @@ provision_linux() {
       install -m 0755 "$cache/spacetime" "$HOME/.local/bin/spacetime"
       spacetime version use "$CLOUD_SPACETIME_VERSION"
     fi
+  fi
+  if ! command -v tailscale >/dev/null || ! command -v tailscaled >/dev/null; then
+    local tailscale_file="tailscale_${CLOUD_TAILSCALE_VERSION}_${go_arch}.tgz" tailscale_hash
+    case "$go_arch" in
+      amd64) tailscale_hash=50748df1045e60b5b695f19f4c56b0da36c019948b440fb456b6584a50f0d8b99 ;;
+      arm64) tailscale_hash=dd1e6a592a014bbaea0103167ffe299adeda4ba14e078ce9c2895364f6c4c3f ;;
+    esac
+    curl -fsSL "https://pkgs.tailscale.com/stable/$tailscale_file" -o "$cache/$tailscale_file"
+    (cd "$cache" && printf '%s  %s\n' "$tailscale_hash" "$tailscale_file" | sha256sum --check -)
+    mkdir -p "$HOME/.local/share/ops-cloud/tailscale"
+    tar -xzf "$cache/$tailscale_file" --strip-components=1 -C "$HOME/.local/share/ops-cloud/tailscale"
   fi
   if [[ "$go_needed" == 1 && "$(go version 2>/dev/null || true)" != *"go$CLOUD_GO_VERSION "* ]]; then
     local go_file="go$CLOUD_GO_VERSION.linux-$go_arch.tar.gz"
@@ -140,6 +173,60 @@ module_prepare() {
   rustup target list --installed | grep -qx wasm32-unknown-unknown || { echo 'Missing prerequisite: rustup wasm32-unknown-unknown target.' >&2; exit 1; }
   cargo_prepare "$1"
 }
+pixel_prepare() {
+  pixel_environment
+  for tool in java javac cargo rustc rustup cc unzip bzip2 rg; do require_tool "$tool"; done
+  java -version 2>&1 | grep -q 'version "17\.' || { echo 'Pixel builds require the existing Java 17 installation.' >&2; return 1; }
+  local sdkmanager="$ANDROID_HOME/cmdline-tools/$CLOUD_ANDROID_COMMAND_TOOLS/bin/sdkmanager" cache package hash
+  if [[ "$system" == Darwin && ! -x "$sdkmanager" ]]; then
+    local candidate
+    for candidate in "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager; do
+      if [[ -x "$candidate" ]]; then sdkmanager="$candidate"; break; fi
+    done
+  fi
+  if [[ ! -x "$sdkmanager" ]]; then
+    case "$system:$(uname -m)" in
+      Linux:x86_64) package=linux; hash=4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583 ;;
+      Darwin:arm64) package=mac_arm64; hash=835b62a26162b229b441d1f6d4680383815a270809eb33522c0d480fa5002c4e ;;
+      Darwin:x86_64) package=mac_x86_64; hash=c5a6378ab5cf7e0d5701921405115befff13e9ff7417fb588389338f8bd050f3 ;;
+      *) echo 'Unsupported Android command-tools host.' >&2; return 1 ;;
+    esac
+    cache="$(mktemp -d "${TMPDIR:-/tmp}/ops-android-install.XXXXXX")"
+    trap 'rm -rf "$cache"' RETURN
+    curl -fsSL "https://dl.google.com/android/repository/commandlinetools-${package}-${CLOUD_ANDROID_COMMAND_TOOLS}_latest.zip" -o "$cache/tools.zip"
+    python3 - "$cache/tools.zip" "$hash" <<'PY'
+import hashlib, pathlib, sys
+if hashlib.sha256(pathlib.Path(sys.argv[1]).read_bytes()).hexdigest() != sys.argv[2]:
+    raise SystemExit('Android command-tools checksum mismatch')
+PY
+    unzip -q "$cache/tools.zip" -d "$cache"
+    mkdir -p "$ANDROID_HOME/cmdline-tools"
+    mv "$cache/cmdline-tools" "$ANDROID_HOME/cmdline-tools/$CLOUD_ANDROID_COMMAND_TOOLS"
+    rm -rf "$cache"
+    trap - RETURN
+  fi
+  export PATH="$(dirname "$sdkmanager"):$PATH"
+  local missing=()
+  [[ -d "$ANDROID_HOME/platforms/android-$CLOUD_ANDROID_PLATFORM" ]] || missing+=("platforms;android-$CLOUD_ANDROID_PLATFORM")
+  [[ -d "$ANDROID_HOME/build-tools/$CLOUD_ANDROID_BUILD_TOOLS" ]] || missing+=("build-tools;$CLOUD_ANDROID_BUILD_TOOLS")
+  [[ -d "$ANDROID_NDK_HOME/toolchains" ]] || missing+=("ndk;$CLOUD_ANDROID_NDK")
+  [[ -x "$ANDROID_HOME/platform-tools/adb" ]] || missing+=(platform-tools)
+  if [[ "${#missing[@]}" != 0 ]]; then
+    printf 'y\n%.0s' {1..100} | "$sdkmanager" --sdk_root="$ANDROID_HOME" --licenses >/dev/null
+    "$sdkmanager" --sdk_root="$ANDROID_HOME" "${missing[@]}"
+  fi
+  if ! python3 -c 'import yaml, jsonschema' >/dev/null 2>&1; then
+    python3 -m venv "$HOME/.local/share/ops-cloud/python"
+    "$HOME/.local/share/ops-cloud/python/bin/python3" -m pip install --disable-pip-version-check 'PyYAML==6.0.3' 'jsonschema==4.26.0'
+    export PATH="$HOME/.local/share/ops-cloud/python/bin:$PATH"
+  fi
+  rustup target list --installed | grep -qx aarch64-linux-android || rustup target add aarch64-linux-android
+  cargo fetch --locked --manifest-path pixel/android/pixel-health/Cargo.toml
+  cargo fetch --locked --manifest-path pixel/android/ticket-root-keyboard/Cargo.toml
+  cargo build --locked --release --manifest-path pixel/android/pixel-health/Cargo.toml --features ticket-health-monitor,workspace-cleanup --bins
+  (cd pixel/android && ./gradlew --refresh-dependencies test :app:assembleDebug :app:assembleDebugAndroidTest --console=plain)
+}
+pixel_prepared=0
 for component in $components; do
   printf 'Preparing %s dependencies\n' "$component"
   case "$component" in
@@ -181,6 +268,10 @@ for component in $components; do
       cargo_prepare tools/example.invalid/rust
       cargo_prepare workloads/shared-rust/telegramweb ;;
     automation) ;;
+    pixel-android|pixel-runtime|pixel-access|pixel-tools)
+      if [[ "$pixel_prepared" == 0 ]]; then pixel_prepare; pixel_prepared=1; fi
+      if [[ "$component" == pixel-access ]]; then require_tool go; fi ;;
+    pixel-keyboard-container) require_tool docker ;;
   esac
 done
 printf 'Dependencies ready for %s; no Git sync, generated source, private config, deployment or phone operation.\n' "${1:-all}"

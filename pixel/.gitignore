@@ -38,8 +38,6 @@ local.properties
 .artifacts/
 .tmp-rootfs/
 output/
-orchestrator/.artifacts/
-orchestrator/.tmp-rootfs/
 workloads/*/bin/
 workloads/satiksme-bot/bot
 
@@ -49,7 +47,7 @@ host-mirror/
 state/
 
 # Evidence and captures can contain private app state, images, identifiers, or
-# raw device output. Sanitized durable conclusions belong in ops/reports/.
+# raw device output. Sanitized durable conclusions belong in the root ops reports/runbooks.
 observations/
 ops/evidence/
 security-audit-evidence/

@@ -1,45 +1,16 @@
-# Update
+# Update Pixel
 
-Updates in this stack should preserve the same release contract that production uses.
+Pull shared main and refresh dependencies before editing; save and verify the
+combined source through the root synchronization helper before deployment.
 
-## When Runtime Templates Change
+Runtime templates have one owner:
+`pixel/android/app/src/main/assets/runtime/templates/`. Edit those assets
+and run the selected shared Android/runtime checks. Do not restore the retired
+forwarding or template-copy scripts. Configuration examples and boot hooks are
+under `pixel/runtime/`; current private device configuration is handled by the
+existing mirror pull/audit/conflict workflow.
 
-1. Update `orchestrator/templates/...`
-2. Sync mirrored Android assets:
-
-```bash
-./tools/import/sync_runtime_templates.sh
-./tools/import/check_runtime_template_parity.sh
-```
-
-3. Rebuild and redeploy the platform or affected scope.
-
-## When Workload Code Changes
-
-1. Run the workload tests locally.
-2. Rebuild the workload bundle or binary.
-3. Redeploy only the affected component:
-
-```bash
-./tools/pixel/redeploy.sh --scope train_bot
-./tools/pixel/redeploy.sh --scope satiksme_bot
-./tools/pixel/redeploy.sh --scope site_notifier
-```
-
-## When Config Changes
-
-Keep private environment-specific config out of git.
-
-- update your private copy of `orchestrator-config-v1.json`
-- update local `.env` files as needed
-- rerun `./tools/pixel/redeploy.sh --mode validate-only`
-- perform a scoped or full redeploy depending on what changed
-
-## Recommended Release Loop
-
-```bash
-./tools/import/validate_contracts.py
-./tools/docs/check_links.sh
-./tools/pixel/redeploy.sh --mode validate-only --transport ssh --ssh-host "${PIXEL_SSH_HOST}"
-./tools/pixel/redeploy.sh --scope <affected-scope> --transport ssh --ssh-host "${PIXEL_SSH_HOST}"
-```
+Use [current operations](runbooks/ROOT_OPERATIONS.md) for scoped deployment,
+installed artifact/signing checks, recovery safeguards and affected acceptance.
+Server workloads use their existing ops owners. Source synchronization, setup
+and production deployment remain distinct operations.

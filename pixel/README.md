@@ -1,73 +1,32 @@
-# Pixel Phone Runtime
+# Pixel Ticket runtime
 
-Canonical source repository for Ticket on the rooted Pixel and its ADB/SSH access.
+Active device source in private `ropepop/ops`. The phone runs Ticket, required device support and housekeeping, and ADB/SSH access over its existing Tailscale connection. Server workloads remain owned by `workloads/` in the same repository.
 
-## Purpose
+## Start here
 
-The phone runs Ticket, its required device-side support and housekeeping, and
-ADB/SSH access. Existing Tailscale connectivity provides the private access path.
-Application servers, bots, notifications and other server workloads run on the
-VPS from the separate canonical `ops` repository.
+Read [AGENTS.md](AGENTS.md), then the shared [cloud workflow](../docs/runbooks/CLOUD_DEVELOPMENT.md). Run source start, setup, checks and finish from the ops root. For Ticket acceptance, start at [CURRENT.md](../workloads/ticket-remote/CURRENT.md).
 
-Historical workload directories and configuration fields remain for retained
-state and reference. Their presence is not an instruction to reinstall or
-restart them. The active registry is
-`orchestrator/modules/registry/modules.yaml`; see
-[PIXEL_STACK_ARCHITECTURE](./docs/architecture/PIXEL_STACK_ARCHITECTURE.md).
+## Layout
 
-## Repository Map
+- `android/`: Gradle project, Android modules, native Rust crates, runtime assets and tests.
+- `runtime/`: active component registry, schema, declarations, configuration and access boot templates.
+- `access/`: existing private access identity and host pins; preserve permissions.
+- `tools/`: supported build, deploy, transport, cleanup and checking commands.
+- `docs/`: architecture and runbooks.
 
-- `orchestrator/`: Android orchestrator app, root scripts, templates, orchestrator configs, module registry.
-- `orchestrator/vpn-access`: VPN access module manifest and integration overlays.
-- `workloads/ticket-screen/`: active Ticket device runtime.
-- Other `workloads/`, `automation/` and `infra/` directories: historical material;
-  excluded from phone deployment and migration.
-- `ops/`: archived evidence and reports.
-- `docs/`: canonical runbooks, onboarding docs, architecture and references.
-- `docs/CONTEXT.md`: small-context reading guide for agents and documentation placement.
-- `standards/`: shared schemas and templates.
-- `tools/`: import, observability, and docs utility scripts.
+Historical source, imports and reports are in `../archive/pixel/`; they are excluded from active cloud recipes. They do not authorize restoring retired phone services.
 
-## Operator Quickstart
+## Checks and deployment
 
-1. Review canonical runbook: [ROOT_OPERATIONS](./docs/runbooks/ROOT_OPERATIONS.md).
-2. Normal production redeploy path:
+From the ops root:
+
 ```bash
-./tools/pixel/redeploy.sh
-```
-2. Validate module layout and contracts:
-```bash
-yq '.modules[]?.id' orchestrator/modules/registry/modules.yaml
-```
-3. Run observability/evidence checks:
-```bash
-./tools/observability/validate_evidence.sh
-./tools/docs/check_links.sh
+bash tools/cloud/setup.sh pixel-android
+bash tools/cloud/check.sh pixel-android
+bash tools/cloud/check.sh pixel-runtime
+bash tools/cloud/check.sh pixel-tools
 ```
 
-## Developer Quickstart
+Use `pixel/tools/redeploy.sh --scope ticket_screen --profile standard` with the explicit verified device transport. Read [ROOT_OPERATIONS](docs/runbooks/ROOT_OPERATIONS.md) first. Build/deploy success, browser behavior, durable completion and final device quiet are separate proof layers.
 
-1. Validate the Android orchestrator project:
-```bash
-cd orchestrator/android-orchestrator
-./gradlew test
-```
-2. Follow the Ticket guidance in the sibling ops checkout's
-`workloads/ticket-remote/CURRENT.md` for affected browser-to-phone acceptance.
-
-## Observability
-
-- Private operational history is consolidated in the single `operationallog_event` data table in `operational-logging-prod`; Ticket application state remains in `ticket-remote-prod-v3`.
-- General orchestrator telemetry reads `/data/local/pixel-stack/conf/apps/operational-logging.env` and its separately protected token file. The dashboard's newest-event list remains process-memory-only.
-- Event schema: [observability-event.v1.schema.json](./standards/schemas/observability-event.v1.schema.json)
-- Health schema: [observability-health.v1.schema.json](./standards/schemas/observability-health.v1.schema.json)
-- One-off evidence emitter: `./tools/observability/emit_event.sh` (stdout JSON; it is not the cloud writer)
-- Evidence archive root: `ops/evidence/`
-
-## Scope Notes
-
-- Phone scope is Ticket plus ADB/SSH access and the support required for them.
-- Do not restore the old phone-hosted Train, Satiksme, notification, subscription,
-  DNS/DDNS or task-runner arrangement from historical imports or examples.
-- Keep the current working networking setup; language migration does not justify
-  changing the phone/VPS boundary or introducing another resident service.
+Private configuration, state, captures and generated output live under ignored `.artifacts/` folders. Cleanup may remove only approved output/build/temp paths; mirror, state and evidence are protected. Runtime journals and application data remain on the device.

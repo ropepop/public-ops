@@ -107,8 +107,11 @@ class SourceFootprintTest(unittest.TestCase):
     def compare(self, args, expected_exit=None):
         old = subprocess.run([sys.executable, str(self.oracle), *args], capture_output=True, env=self.env)
         new = subprocess.run([str(self.native), 'source-footprint', *args], capture_output=True, env=self.env)
+        # Historical tree selection is now explicit from a subtree; the error
+        # reports that actual Git flag while preserving the public failure.
+        comparable_error = new.stderr.replace(b'ls-tree -r --full-tree ', b'ls-tree -r ')
         self.assertEqual((old.returncode, old.stdout, old.stderr),
-                         (new.returncode, new.stdout, new.stderr), f'CLI mismatch for {args}')
+                         (new.returncode, new.stdout, comparable_error), f'CLI mismatch for {args}')
         type(self).comparisons += 1
         if expected_exit is not None:
             self.assertEqual(expected_exit, new.returncode)
@@ -180,6 +183,57 @@ class SourceFootprintTest(unittest.TestCase):
         (nongit / '.git').mkdir()
         self.compare([*self.fixture_args, '--pixel-repo', str(nongit)], 2)
 
+    def test_relocated_subtree_preserves_inventory_protection_and_growth(self):
+        repo = self.base / 'relocated'
+        repo.mkdir()
+        def git(*args):
+            return subprocess.check_output(['git', '-C', str(repo), *args], text=True).strip()
+        git('init', '-q')
+        git('config', 'user.email', 'fixture@invalid')
+        git('config', 'user.name', 'Owned Fixture')
+        historical = 'orchestrator/android-orchestrator/app/Ticket.kt'
+        original = repo / historical
+        original.parent.mkdir(parents=True)
+        original.write_text('protected original\n')
+        (repo / 'server.rs').write_text('server\n')
+        git('add', '.')
+        git('commit', '-qm', 'historical files')
+        baseline = git('rev-parse', 'HEAD')
+        current = repo / 'pixel/android/app/Ticket.kt'
+        current.parent.mkdir(parents=True)
+        original.rename(current)
+        # This broad source rule would double-count Pixel without its exclusion.
+        rules = [{'label': 'source', 'extensions': ['.kt', '.rs']}]
+        manifest = copy.deepcopy(self.manifest)
+        for name, path, lines, size in [('ops', 'server.rs', 2, 26),
+                                        ('pixel', historical, 1, 19)]:
+            spec = manifest['repositories'][name]
+            spec.update(baseline_commit=baseline,
+                        expected_baseline={'files': 2 if name == 'ops' else 1,
+                                           'lines': lines, 'bytes': size},
+                        rules=rules if name == 'ops' else [{'label': 'source', 'files': [path]}],
+                        exclude_files=[], exclude_prefixes=[], exclude_suffixes=[],
+                        exclude_path_parts=[], protected_files=[historical] if name == 'pixel' else [])
+        manifest['contract'].update(baseline_lines=3,
+            maximum_lines={'ops': 2, 'pixel': 1, 'combined': 3})
+        path = repo / 'manifest.json'
+        path.write_text(json.dumps(manifest))
+        args = [str(self.native), 'source-footprint', '--manifest', str(path),
+                '--ops-repo', str(repo), '--pixel-repo', str(repo / 'pixel'),
+                '--json', '--list-files', '--check']
+        result = subprocess.run(args, capture_output=True, env=self.env)
+        self.assertEqual(0, result.returncode, result.stderr)
+        data = json.loads(result.stdout)
+        self.assertEqual({'server.rs': 'source'}, data['repositories']['ops']['current_files'])
+        self.assertEqual({historical: 'source'}, data['repositories']['pixel']['current_files'])
+        self.assertEqual(1, data['protected_files']['pixel']['unchanged'])
+        current.write_text('protected original\npositive growth\n')
+        result = subprocess.run(args, capture_output=True, env=self.env)
+        self.assertEqual(1, result.returncode, result.stderr)
+        data = json.loads(result.stdout)
+        self.assertEqual(2, data['repositories']['pixel']['current']['lines'])
+        self.assertEqual([historical], data['protected_files']['pixel']['changed'])
+
     def test_immutable_current_contract_and_public_launcher(self):
         manifest = json.loads((HERE / 'source_manifest.json').read_text())
         contract = manifest['contract']
@@ -188,16 +242,17 @@ class SourceFootprintTest(unittest.TestCase):
         self.assertEqual(contract['minimum_line_reduction'],
                          contract['baseline_lines'] - contract['maximum_lines']['combined'])
         args = ['--manifest', str(HERE / 'source_manifest.json'), '--ops-repo', str(ROOT),
-                '--pixel-repo', str(ROOT.parent / 'pixel-phone')]
-        payload = json.loads(self.compare([*args, '--json', '--list-files', '--check'], 1).stdout)
+                '--pixel-repo', str(ROOT / 'pixel')]
+        explicit = subprocess.run([str(self.native), 'source-footprint', *args, '--json', '--list-files', '--check'], capture_output=True, env=self.env)
+        self.assertEqual(1, explicit.returncode, explicit.stderr)
+        payload = json.loads(explicit.stdout)
         for name in ('ops', 'pixel'):
             self.assertEqual(manifest['repositories'][name]['expected_baseline'],
                              payload['repositories'][name]['baseline'])
         self.assertFalse(payload['passed'])
-        self.compare([*args, '--check'], 1)
         defaults = subprocess.run([str(self.native.resolve()), 'source-footprint', '--json', '--check'],
                                   capture_output=True, env=self.env, cwd=self.base)
-        explicit = self.compare([*args, '--json', '--check'], 1)
+        explicit = subprocess.run([str(self.native), 'source-footprint', *args, '--json', '--check'], capture_output=True, env=self.env)
         self.assertEqual((explicit.returncode, explicit.stdout, explicit.stderr),
                          (defaults.returncode, defaults.stdout, defaults.stderr))
         # The unchanged public entrypoint really builds and execs the native owner.

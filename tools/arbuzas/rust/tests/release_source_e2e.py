@@ -74,16 +74,11 @@ def function(name):
 
 
 FUNCTIONS = "\n".join(function(name) for name in (
-    "copy_tree_into_release", "array_contains",
+    "archive_tar", "copy_tree_into_release", "array_contains",
     "append_unique", "validate_release_identity_values", "prepare_local_release_metadata",
     "prepare_local_release_bundle", "copy_tree_into_fast_release_overlay",
     "prepare_local_fast_release_overlay",
 ))
-if sys.platform != "darwin":
-    # macOS archive metadata does not exist on Linux; GNU tar rejects this flag.
-    FUNCTIONS = FUNCTIONS.replace("--no-mac-metadata", "")
-
-
 def stage(destination, native, services=None, metadata_only=False, source=REPO):
     # Only external identity/UID reads are replaced. Real copying, exclusions, hash
     # invocation and release.env writing execute unchanged; no env file is sourced.

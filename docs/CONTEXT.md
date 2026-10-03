@@ -19,6 +19,7 @@ Use this file to pick the smallest useful Markdown context for a example.invalid
 - `../workloads/ticket-remote/README.md`: Ticket runtime model and production config.
 - `../workloads/operational-logging/README.md`: the one-database private logging
   schema, writer boundaries, retention, and migration contract.
+- `../pixel/AGENTS.md` and `../pixel/README.md`: Pixel device work in the same repository.
 - For browser UI tasks, also read `architecture/WEB_UI_GUIDANCE.md`.
 
 ## Durable docs
@@ -47,7 +48,7 @@ Do not load these by default:
 - `../workloads/*/ops/evidence/`: workload-local historical proof.
 - `../workloads/*/ops/monitoring/`: watch logs and dated monitoring writeups.
 - `superpowers/plans/archive/` or old dated plan files: useful for archaeology, not normal implementation context.
-- `archive/ticket/` and `archive/ticket` on the phone checkout: leftover Ticket pictures and proof packs.
+- `../archive/pixel/ticket/`: leftover Ticket pictures and proof packs.
 - `docs/archive/ticket/`: leftover Ticket plans and watch notes. Not the current product map.
 
 When a task asks for evidence or historical debugging, read the narrow timestamp/topic folder only and summarize findings back into the active runbook or architecture doc if the lesson is durable.

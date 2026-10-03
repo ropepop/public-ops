@@ -4,7 +4,7 @@ Ticket Remote has three independent recovery domains:
 
 1. SpacetimeDB stores authoritative membership, desired stream state, reports, commands, and bounded operational history.
 2. example.invalid runs the public service, the private Spacetime sidecar, the Pixel bridge, and the tunnel. Its local Ticket state contains only the selected phone backend.
-3. The Pixel runs the Ticket capture and control runtime. Its source is the private `ropepop/pixel-phone-canonical` repository; device configuration and secrets remain in the local-first Pixel mirror.
+3. The Pixel runs the Ticket capture and control runtime. Its source is the `pixel/` subtree of private `ropepop/ops`; device configuration and secrets remain in the local-first Pixel mirror.
 
 The service has no local production database to restore. Never copy runtime logs, browser sessions, screenshots, control codes, or live database files into a recovery bundle.
 
@@ -12,8 +12,8 @@ The service has no local production database to restore. Never copy runtime logs
 
 - Clean ops source: private `ropepop/ops`, including release provenance and the active Compose layout.
 - Host configuration and secrets: `infra/example.invalid/host-mirror/`, reconciled with example.invalid through `mirror-audit` before use.
-- Pixel source: private `ropepop/pixel-phone-canonical`.
-- Pixel configuration and secrets: `/home/example/Documents/pixel-phone/host-mirror/`, reconciled before deployment.
+- Pixel source: `pixel/` in private `ropepop/ops`.
+- Pixel configuration and secrets: `/home/example/Documents/ops/pixel/.artifacts/host-mirror/`, reconciled before deployment.
 - Authoritative application state: `ticket-remote-prod-v3` on Maincloud SpacetimeDB.
 
 ## Single recovery entrypoint
@@ -173,13 +173,13 @@ If a new release fails, use the deployment script's named rollback path. Do not 
 ## Pixel recovery
 
 1. Prepare a reviewed rooted Pixel with ViVi installed and the expected Android security settings.
-2. Clone `ropepop/pixel-phone-canonical` at a clean commit.
+2. Clone `ropepop/ops` at the saved recovery commit and use its `pixel/` subtree.
 3. Pull or restore the Pixel local-first mirror and audit it before pushing.
 4. Deploy the orchestrator with the standard profile:
 
 ```bash
-cd /home/example/Documents/pixel-phone
-bash tools/pixel/redeploy.sh \
+cd /home/example/Documents/ops/pixel
+bash pixel/tools/redeploy.sh \
   --device '<reviewed-device-serial>' \
   --scope orchestrator \
   --profile standard \

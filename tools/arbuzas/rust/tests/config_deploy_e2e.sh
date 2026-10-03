@@ -23,7 +23,7 @@ load_function() {
     copying { print }
   ' "$1")"
 }
-for name in stage_config_tools_to_remote install_remote_config_tools \
+for name in archive_tar stage_config_tools_to_remote install_remote_config_tools \
   prepare_remote_qbittorrent_runtime restart_existing_qbittorrent_slice \
   render_remote_cloudflared_configs render_deploy_cloudflared_configs \
   fast_profile_requires_cloudflared_render deploy_config_from_mirror; do

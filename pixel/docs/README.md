@@ -1,23 +1,21 @@
-# Documentation Index
+# Pixel documentation
 
-Architecture first:
-- [Architecture Index](./architecture/INDEX.md)
-- [Pixel Stack Architecture](./architecture/PIXEL_STACK_ARCHITECTURE.md)
-- [Ticket Streaming Architecture](./architecture/TICKET_STREAMING_ARCHITECTURE.md)
-- Live Ticket page work starts from the ops checkout `workloads/ticket-remote/CURRENT.md`. Leftover Ticket pictures and proof packs are in `archive/ticket/`.
+Start with [Pixel guidance](../AGENTS.md), [shared setup](START.md) and
+[current operations](runbooks/ROOT_OPERATIONS.md). Both server and phone work
+use the ops checkout and shared cloud recipes.
 
-Canonical operations manual:
-- [ROOT_OPERATIONS](./runbooks/ROOT_OPERATIONS.md)
+- [Architecture](architecture/PIXEL_STACK_ARCHITECTURE.md)
+- [Ticket capture and streaming](architecture/TICKET_STREAMING_ARCHITECTURE.md)
+- [Touch and brightness](architecture/TOUCH_BRIGHTNESS_ARCHITECTURE.md)
+- [Private access](../access/README.md)
+- [Ticket health monitoring](runbooks/TICKET_HEALTH_MONITOR.md)
+- [Current VPN/SSH ownership](runbooks/MODULE_VPN_ACCESS.md)
+- [Runtime references](reference/orchestrator/README.md)
+- [Cloud workflow and deployment](../../docs/runbooks/CLOUD_DEVELOPMENT.md)
 
-Module overlays:
-- [MODULE_TRAIN_BOT](./runbooks/MODULE_TRAIN_BOT.md)
-- [MODULE_SATIKSME_BOT](./runbooks/MODULE_SATIKSME_BOT.md)
-- [MODULE_SITE_NOTIFICATIONS](./runbooks/MODULE_SITE_NOTIFICATIONS.md)
-- [MODULE_TASK_EXECUTOR](./runbooks/MODULE_TASK_EXECUTOR.md)
-- [MODULE_ADGUARDHOME](./runbooks/MODULE_ADGUARDHOME.md)
-- [MODULE_VPN_ACCESS](./runbooks/MODULE_VPN_ACCESS.md)
-
-Evidence and reports:
-- `ops/reports/` stores dated findings and measurements.
-- `ops/evidence/` stores generated deploy or runtime evidence.
-- Stable architecture belongs in `docs/architecture/`, with reports linked only as supporting proof.
+Live Ticket page work starts at
+[CURRENT.md](../../workloads/ticket-remote/CURRENT.md).
+Historical phone workloads, provisioning instructions and dated reports are
+under [archive/pixel](../../archive/pixel/). New private mirrors, state and raw
+evidence belong in ignored `pixel/.artifacts/` locations. Save only sanitized
+trial results in the shared documentation.

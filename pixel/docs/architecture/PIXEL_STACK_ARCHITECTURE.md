@@ -1,6 +1,6 @@
 # Pixel Stack Architecture
 
-This is the canonical architecture map for the Pixel/orchestrator stack. Keep operational proof, dated measurements, and investigation details in `ops/evidence/` or `ops/reports/`; keep the stable system shape here. Use [ROOT_OPERATIONS](../runbooks/ROOT_OPERATIONS.md) for hands-on operations.
+This is the canonical architecture map for the Pixel/orchestrator stack. From the ops root, keep new runtime and deploy evidence in ignored `pixel/.artifacts/evidence/`, sanitized new measurements in `ops/reports/`, and historical Pixel measurements in `archive/pixel/reports/`; keep the stable system shape here. Use [ROOT_OPERATIONS](../runbooks/ROOT_OPERATIONS.md) for hands-on operations.
 
 ## 1. System Purpose And Boundaries
 
@@ -12,11 +12,11 @@ from the canonical `ops` repository.
 
 In scope:
 
-- Android app control plane under `orchestrator/android-orchestrator`.
+- Android app control plane under `android`.
 - Rooted runtime under `/data/local/pixel-stack`.
 - Component registry, module manifests, and redeploy ownership.
 - Ticket's device runtime under `workloads/ticket-screen/`.
-- Evidence and health outputs under `ops/` and `standards/schemas/`.
+- Evidence and health outputs under `ops/` and `runtime/schemas/`.
 
 Out of scope:
 
@@ -33,7 +33,7 @@ The control plane is the Android app plus its host-side deploy scripts.
 
 ```mermaid
 flowchart TD
-  A["deploy_orchestrator_apk.sh / tools/pixel/redeploy.sh"] --> B["SupervisorService action"]
+  A["deploy_orchestrator_apk.sh / tools/redeploy.sh"] --> B["SupervisorService action"]
   C["BootReceiver"] --> B
   UI["Material 3 Compose dashboard"] --> B
   B --> D["OrchestratorFacade"]
@@ -70,7 +70,7 @@ the executable before its callers, and freshness checks cover both. Asset
 installation stages beside the destination and renames the completed file;
 it never truncates a running executable. Source and installed acceptance are
 recorded separately in the
-[active-owner inventory](../../ops/reports/2026-09-30-pixel-native-boundary-inventory.md).
+[active-owner inventory](../../../archive/pixel/reports/2026-09-30-pixel-native-boundary-inventory.md).
 
 `pixel-management-health.sh` is also an exec adapter to that same standalone
 binary. Its `management_health` owner reads platform facts, resolves network
@@ -119,17 +119,17 @@ App-private persisted state stays in the Android app files directory under `stac
 
 ## 4. Component Ownership
 
-The active registry is `orchestrator/modules/registry/modules.yaml`, with the
+The active registry is `runtime/modules.yaml`, with the
 generated Android asset `runtime/component-registry.json`. It declares these
 five components. `management` is a health result and `runtime_cleanup` is a
 housekeeping job; neither is another application server.
 
 | Component | Owner path | Runtime type | Redeploy mode | Notes |
 | --- | --- | --- | --- | --- |
-| `ssh` | `orchestrator/android-orchestrator` | rooted service | `artifact_release` | Owns Dropbear bundle and port 2222 management path. |
-| `vpn` | `orchestrator/android-orchestrator` | rooted service | `artifact_release` | Existing Tailscale connectivity for ADB/SSH and Ticket access; distinct from VPS Tiny-VLESS. |
-| `management` | `orchestrator/android-orchestrator` | synthetic health | `derived` from `vpn` | Represents management reachability. |
-| `runtime_cleanup` | `orchestrator/android-orchestrator` | job | `job` | Weekly Monday 03:00 cleanup owns 30-day artifacts and releases. A frequent lane runs immediately and hourly for root history, 24-hour action receipts, and bounded allowlisted logs. |
+| `ssh` | `android` | rooted service | `artifact_release` | Owns Dropbear bundle and port 2222 management path. |
+| `vpn` | `android` | rooted service | `artifact_release` | Existing Tailscale connectivity for ADB/SSH and Ticket access; distinct from VPS Tiny-VLESS. |
+| `management` | `android` | synthetic health | `derived` from `vpn` | Represents management reachability. |
+| `runtime_cleanup` | `android` | job | `job` | Weekly Monday 03:00 cleanup owns 30-day artifacts and releases. A frequent lane runs immediately and hourly for root history, 24-hour action receipts, and bounded allowlisted logs. |
 | `ticket_screen` | `workloads/ticket-screen` | rooted service | `job` | Private Pixel-side Ticket health, session, and video interfaces; durable auto-start is controlled by the Android ticket service toggle. |
 
 Derived components must not be redeployed as independent owners. Historical
@@ -139,7 +139,7 @@ must not be revived or migrated on the phone.
 
 Management access remains minimal: Android init owns `adbd` on 5555, and the
 existing SSH/VPN owners provide Dropbear on 2222 and Tailscale. The one-shot
-`orchestrator/templates/magisk-service.d/99-wireless-adb.sh` replaces the existing
+`runtime/boot/99-wireless-adb.sh` replaces the existing
 device boot hook at the same path under `/data/adb/service.d/`; it installs IPv4
 and IPv6 ADB guards allowing Tailscale and local Wi-Fi before enabling TCP,
 requires Android key authentication, preserves non-expiring approved keys, and
@@ -196,9 +196,10 @@ Every orchestrator APK also carries immutable build provenance: release id, sour
 
 Canonical evidence locations:
 
-- `ops/evidence/<module>/`: fresh runtime or deploy evidence for active investigations.
-- `ops/reports/`: dated analysis and measurement reports.
-- `standards/schemas/`: observability event and health schemas.
+- `pixel/.artifacts/evidence/<module>/`: ignored local runtime or deploy evidence for active investigations, relative to the ops root.
+- `ops/reports/`: sanitized new analysis and measurement reports.
+- `archive/pixel/reports/`: historical Pixel analysis and measurements.
+- `runtime/schemas/`: observability event and health schemas.
 - `/data/local/pixel-stack/run/orchestrator-action-results`: short-lived on-device action results. A confirmed consumer deletes them immediately; interrupted consumers have a 24-hour fallback.
 - `/data/local/pixel-stack/run/runtime-maintenance-latest.json`: one atomic, path-free result for the immediate/hourly maintenance lane, including its limits, post-run sizes, bounded category totals, and deferred or failed state.
 - `/data/local/pixel-stack/logs`: unavoidable allowlisted service logs only. Each known process keeps one 1 MiB active file and one 1 MiB rotation, with a 32 MiB total stack ceiling.
@@ -224,7 +225,7 @@ These boundaries are architectural constraints:
 - Do not weaken notification lockdown, secure-window handling, input safety, or tunnel access controls without updating the relevant architecture and runbook.
 - Do not treat public and Pixel-local ticket surfaces as the same deploy target.
 - Do not clear browser profiles, cookies, or stored auth state unless explicitly requested.
-- Runtime cleanup must remain allowlisted and protected-path driven. Its existing shell path launches the standalone Android executable from the existing `pixel-health` package. Rust owns target admission, retention, rotation and rollback; Android retains protected active/rollback generations, scheduling, mutation locking, root execution/timeouts and reports. It must not delete active runtime artifacts, chroots, current releases, state, run, conf, ssh, vpn, `/data/app`, or Termux repo roots. See [native cleanup proof](../../ops/reports/2026-09-30-pixel-runtime-cleanup-rust-migration.md).
+- Runtime cleanup must remain allowlisted and protected-path driven. Its existing shell path launches the standalone Android executable from the existing `pixel-health` package. Rust owns target admission, retention, rotation and rollback; Android retains protected active/rollback generations, scheduling, mutation locking, root execution/timeouts and reports. It must not delete active runtime artifacts, chroots, current releases, state, run, conf, ssh, vpn, `/data/app`, or Termux repo roots. See [native cleanup proof](../../../archive/pixel/reports/2026-09-30-pixel-runtime-cleanup-rust-migration.md).
 - Frequent maintenance runs immediately when the supervisor starts and hourly thereafter. If the runtime mutation lock is occupied, it records the deferral and retries once after 60 seconds. It rotates root-command history above 32 MiB with overflow-safe DB/WAL/SHM accounting and root re-verification, removes action receipts older than 24 hours, and enforces one-MiB allowlisted log and 32-MiB aggregate limits. Cleanup never changes root authorization.
 - Ticket hierarchy XML is transient only: known filenames are swept at Ticket startup and deleted on success, failure, timeout, or cancellation.
 - When touch brightness is enabled, it is the sole owner of physical panel brightness, physical-touch timing, and power-button wake rebound. Ticket brightness guards and other screen guards must park instead of writing the panel.
@@ -236,9 +237,9 @@ These boundaries are architectural constraints:
   The unpublished network/Supervisor candidate was withdrawn and its source
   restored to the accepted baseline. No new APK or runtime assets were
   installed. Existing Tailscale access and the accepted Ticket release remain
-  unchanged. See `ops/reports/2026-09-30-phone-scope-correction.md`.
+  unchanged. See `archive/pixel/reports/2026-09-30-phone-scope-correction.md`.
 
-- 2026-09-29: Active supervisor persisted-state reductions and network observations now use the same Rust library, with explicit time and insertion-order-preserving JSON. Rust owns service timestamps/counts, bounded operation history, module-health merging, network/convergence/direct-public transition records and observed management status. Kotlin retains DTOs, controller calls at their existing positions, fresh pre-restart health checks, stop/start order, coroutine scheduling, backoff/recovery policy and the single existing store write per loop. Disabled services are excluded; their existing policies remain unchanged. No command batch, new loop, state store, native handle or production clock override was added. Verification and pending device acceptance are recorded in `ops/reports/2026-09-29-pixel-supervisor-rust-migration.md`.
+- 2026-09-29: Active supervisor persisted-state reductions and network observations now use the same Rust library, with explicit time and insertion-order-preserving JSON. Rust owns service timestamps/counts, bounded operation history, module-health merging, network/convergence/direct-public transition records and observed management status. Kotlin retains DTOs, controller calls at their existing positions, fresh pre-restart health checks, stop/start order, coroutine scheduling, backoff/recovery policy and the single existing store write per loop. Disabled services are excluded; their existing policies remain unchanged. No command batch, new loop, state store, native handle or production clock override was added. Verification and pending device acceptance are recorded in `archive/pixel/reports/2026-09-29-pixel-supervisor-rust-migration.md`.
 
 - 2026-09-29: The same packaged native library also owns StackStore UTF-8 reads, private same-directory atomic file replacement, legacy remote-key selection and inline DoH-token masking. Kotlin retains the public DTOs, synchronized store API and existing JSON formatting; AppGraph still uses its app-private `files/stack-store` config/state identities. The external root-config adapter, supervisor persistence call sites and support exporter are unchanged callers. Corrupt/unreadable files still load defaults without a repair write; library/bridge failures do not silently reset config. Failed writes remove only their own temporary file; readers ignore interrupted staging. There is no new state store, writer loop, cross-process lock or power-loss durability claim. Device restart acceptance must follow the procedure in the native crate README.
 
@@ -267,7 +268,7 @@ Future agents should append short notes here only when a change affects the whol
 - 2026-07-22: Ticket lifecycle lock ownership checks are bounded to one second and fail safely for unreadable live owners. The unattended monitor reports only stuck Ticket helper/start-stop counts plus the oldest age and degrades with `pixel_ticket_lifecycle_stuck` after 60 seconds; an exact long-lived command reader remains detectable after reparenting to init, and process arguments are never persisted.
 - 2026-07-13: DNS and its old public-remote alias are retired on this Pixel. Normal bootstrap excludes DNS archives. When no DNS process exists, cleanup also removes the two known top-level AdGuard runtime/service-loop logs instead of retaining them as managed logs. Deployment artifacts use a verified content-addressed store with active-plus-one-rollback manifest protection; hourly root-history and bounded-log guards prevent the measured residue from returning.
 - 2026-07-20: The ChatGPT phone worker, its Spacetime queue client, package query, clipboard bridge, local HTTP tombstone, and runtime-env generation were retired from new orchestrator builds. Ticket direct Spacetime handling and the protected Rīgas Satiksme automation paths remain unchanged; removing any already-deployed phone files is a separate deployment operation.
-- 2026-07-13: The staged cleanup moved all six live non-DNS packages into the shared hash store, then removed only reverified action receipts, retired DNS/Pi-hole history, duplicate archives, app staging, excess root-command history, and oversized managed logs. Filesystem usage fell by 6.15 GB while root, SSH, VPN, management, Ticket, and active package references remained available. See [Pixel Orchestrator Polish And Cleanup](../../ops/reports/2026-07-13-pixel-orchestrator-polish-and-cleanup.md).
+- 2026-07-13: The staged cleanup moved all six live non-DNS packages into the shared hash store, then removed only reverified action receipts, retired DNS/Pi-hole history, duplicate archives, app staging, excess root-command history, and oversized managed logs. Filesystem usage fell by 6.15 GB while root, SSH, VPN, management, Ticket, and active package references remained available. See [Pixel Orchestrator Polish And Cleanup](../../../archive/pixel/reports/2026-07-13-pixel-orchestrator-polish-and-cleanup.md).
 
 - 2026-09-30: The existing native library also owns the RAM telemetry queue's
   validation, eviction/admission, expiry, in-flight exclusion, due-event ordering,
@@ -275,7 +276,7 @@ Future agents should append short notes here only when a change affects the whol
   payload/recent DTO storage, randomness, clocks, cancellation and HTTP effects.
   Selection/marking remains atomic under that lock, with delivery outside it.
   No queue persistence, additional sender or logging authority was introduced.
-  See `ops/reports/2026-09-30-pixel-telemetry-rust-migration.md` for exact acceptance.
+  See `archive/pixel/reports/2026-09-30-pixel-telemetry-rust-migration.md` for exact acceptance.
 
 - 2026-09-30: Restart window/count/delay state and weekly cleanup date/alarm
   decisions now use the existing native library. SupervisorEngine retains its
@@ -284,4 +285,4 @@ Future agents should append short notes here only when a change affects the whol
   skipped dates without narrowing Java's calendar range. AlarmManager retains
   the same Monday03:00 PendingIntent and permission-dependent exact/approximate
   scheduling calls. Source parity is distinct from installed-device acceptance;
-  see `ops/reports/2026-09-30-pixel-maintenance-rust-migration.md`.
+  see `archive/pixel/reports/2026-09-30-pixel-maintenance-rust-migration.md`.

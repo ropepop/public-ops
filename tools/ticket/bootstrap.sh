@@ -102,7 +102,7 @@ Server target:
                                   Unsafe outside a separately protected network.
 
 Pixel target:
-  --pixel-repo DIR                Default: sibling ../pixel-phone checkout
+  --pixel-repo DIR                Default: ops/pixel subtree
   --pixel-mirror-root DIR         Default: <pixel-repo>/host-mirror
   --pixel-token-file FILE         Default: ticket token in the Pixel mirror
   --pixel-transport adb|ssh       Required for pixel/all; use adb for a clean device.
@@ -537,7 +537,7 @@ configure_pixel_transport() {
   export ADB_SERIAL="${PIXEL_DEVICE}"
   export PIXEL_TRANSPORT PIXEL_SSH_HOST PIXEL_SSH_PORT
   # shellcheck source=/dev/null
-  source "${PIXEL_REPO}/tools/pixel/transport.sh"
+  source "${PIXEL_REPO}/tools/transport.sh"
 }
 
 pixel_deploy_target_args() {
@@ -554,12 +554,12 @@ preflight_pixel_local() {
   require_cmd python3
   require_cmd adb
   require_private_file "${PIXEL_TOKEN_FILE}"
-  require_file "${PIXEL_REPO}/tools/pixel/transport.sh"
-  require_file "${PIXEL_REPO}/tools/pixel/ticket_first_setup.sh"
-  require_file "${PIXEL_REPO}/orchestrator/scripts/android/deploy_orchestrator_apk.sh"
-  require_file "${PIXEL_REPO}/orchestrator/android-orchestrator/gradlew"
-  [[ -x "${PIXEL_REPO}/orchestrator/android-orchestrator/gradlew" ]] || die "Pixel Gradle wrapper is not executable"
-  require_file "${PIXEL_REPO}/orchestrator/android-orchestrator/gradle/wrapper/gradle-wrapper.jar"
+  require_file "${PIXEL_REPO}/tools/transport.sh"
+  require_file "${PIXEL_REPO}/tools/ticket_first_setup.sh"
+  require_file "${PIXEL_REPO}/tools/deploy_orchestrator_apk.sh"
+  require_file "${PIXEL_REPO}/android/gradlew"
+  [[ -x "${PIXEL_REPO}/android/gradlew" ]] || die "Pixel Gradle wrapper is not executable"
+  require_file "${PIXEL_REPO}/android/gradle/wrapper/gradle-wrapper.jar"
   resolve_pixel_java17
   resolve_pixel_android_toolchain
 }
@@ -600,7 +600,7 @@ resolve_pixel_java17() {
 resolve_pixel_android_toolchain() {
   PIXEL_ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
   if [[ -z "${PIXEL_ANDROID_SDK_ROOT}" ]]; then
-    PIXEL_ANDROID_SDK_ROOT="$(python3 - "${PIXEL_REPO}/orchestrator/android-orchestrator/local.properties" <<'PY'
+    PIXEL_ANDROID_SDK_ROOT="$(python3 - "${PIXEL_REPO}/android/local.properties" <<'PY'
 import pathlib
 import sys
 
@@ -722,7 +722,7 @@ deploy_pixel() {
     PIXEL_RUNTIME_TAILSCALE_BUNDLE="${PIXEL_TAILSCALE_BUNDLE}" \
     JAVA_HOME="${PIXEL_JAVA_HOME}" \
     ANDROID_SDK_ROOT="${PIXEL_ANDROID_SDK_ROOT}" \
-      bash "${PIXEL_REPO}/tools/pixel/redeploy.sh" \
+      bash "${PIXEL_REPO}/tools/redeploy.sh" \
         "${PIXEL_DEPLOY_TARGET_ARGS[@]}" \
         --scope platform \
         --profile standard \
@@ -736,15 +736,15 @@ deploy_pixel() {
   fi
 
   JAVA_HOME="${PIXEL_JAVA_HOME}" ANDROID_SDK_ROOT="${PIXEL_ANDROID_SDK_ROOT}" \
-  bash "${PIXEL_REPO}/orchestrator/scripts/android/deploy_orchestrator_apk.sh" \
+  bash "${PIXEL_REPO}/tools/deploy_orchestrator_apk.sh" \
     "${PIXEL_DEPLOY_TARGET_ARGS[@]}" \
     --profile standard \
     --action redeploy_component \
     --component ticket_screen \
     --enable-ticket-service
 
-  bash "${PIXEL_REPO}/tools/pixel/ticket_first_setup.sh" "${PIXEL_DEPLOY_TARGET_ARGS[@]}"
-  bash "${PIXEL_REPO}/orchestrator/scripts/android/deploy_orchestrator_apk.sh" \
+  bash "${PIXEL_REPO}/tools/ticket_first_setup.sh" "${PIXEL_DEPLOY_TARGET_ARGS[@]}"
+  bash "${PIXEL_REPO}/tools/deploy_orchestrator_apk.sh" \
     "${PIXEL_DEPLOY_TARGET_ARGS[@]}" \
     --profile fast \
     --skip-build \
@@ -948,8 +948,8 @@ done
 
 [[ -n "${SERVER_MIRROR_ROOT}" ]] || SERVER_MIRROR_ROOT="${OPS_ROOT}/infra/example.invalid/host-mirror"
 ACTIVE_SERVER_MIRROR_ROOT="${SERVER_MIRROR_ROOT}"
-[[ -n "${PIXEL_REPO}" ]] || PIXEL_REPO="$(cd "${OPS_ROOT}/../pixel-phone" 2>/dev/null && pwd || true)"
-[[ -n "${PIXEL_MIRROR_ROOT}" ]] || PIXEL_MIRROR_ROOT="${PIXEL_REPO}/host-mirror"
+[[ -n "${PIXEL_REPO}" ]] || PIXEL_REPO="$(cd "${OPS_ROOT}/pixel" 2>/dev/null && pwd || true)"
+[[ -n "${PIXEL_MIRROR_ROOT}" ]] || PIXEL_MIRROR_ROOT="${PIXEL_REPO}/.artifacts/host-mirror"
 [[ -n "${PIXEL_TOKEN_FILE}" ]] || PIXEL_TOKEN_FILE="${PIXEL_MIRROR_ROOT}/data/local/pixel-stack/conf/apps/ticket-screen-spacetime-token"
 
 if [[ "${TICKET_BOOTSTRAP_LIBRARY_ONLY:-0}" == "1" ]]; then

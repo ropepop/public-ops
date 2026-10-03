@@ -425,6 +425,12 @@ remote_target() {
   printf '%s@%s' "${ARBUZAS_USER}" "${ARBUZAS_HOST}"
 }
 
+archive_tar() {
+  local -a metadata_options=(--no-xattrs)
+  [[ "$(uname -s)" != Darwin ]] || metadata_options+=(--no-mac-metadata)
+  COPYFILE_DISABLE=1 tar "${metadata_options[@]}" "$@"
+}
+
 run_ssh() {
   local -a args=()
   if [[ -n "${ARBUZAS_SSH_KNOWN_HOSTS_FILE}" ]]; then
@@ -666,7 +672,7 @@ remote_run_docker_gc() {
     echo 'missing Docker GC Rust source locally and in the selected release bundle' >&2
     return 1
   }
-  COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata -C "${gc_source}" -cf - Cargo.toml Cargo.lock Dockerfile src | \
+  archive_tar -C "${gc_source}" -cf - Cargo.toml Cargo.lock Dockerfile src | \
     run_ssh "$(remote_target)" "
     set -euo pipefail
     gc_dir=\$(mktemp -d /tmp/arbuzas-docker-gc.XXXXXX)
@@ -748,7 +754,7 @@ stage_netdata_config_to_remote() {
   trap "rm -f -- '${local_tarball}'; remote_shell \"rm -rf -- '${native_stage_root}'\" >/dev/null 2>&1 || true; trap - RETURN" RETURN
   (
     cd "${NETDATA_CONFIG_ROOT}"
-    COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata \
+    archive_tar \
       --exclude=native-dashboard/arbuzas_netdata_native_dashboard.py \
       -cf "${local_tarball}" \
       netdata.conf go.d web/example.invalid native-dashboard
@@ -1172,7 +1178,7 @@ install_remote_netdata() {
 
 stage_config_tools_to_remote() {
   local source_base64=""
-  source_base64="$(COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata -C "${SCRIPT_DIR}/rust" -cf - Cargo.toml Cargo.lock src | base64 | tr -d '\n')" || return $?
+  source_base64="$(archive_tar -C "${SCRIPT_DIR}/rust" -cf - Cargo.toml Cargo.lock src | base64 | tr -d '\n')" || return $?
   remote_shell "
     stage_root=\$(mktemp -d /tmp/arbuzas-config-tools.XXXXXX)
     trap 'rm -rf -- \"\${stage_root}\"' EXIT
@@ -1233,8 +1239,8 @@ stage_memory_report_config_to_remote() {
     return 1
   }
 
-  memory_report_tree_base64="$(COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata -C "${MEMORY_REPORT_CONFIG_ROOT}" -cf - . | base64 | tr -d '\n')"
-  memory_report_source_base64="$(COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata -C "${SCRIPT_DIR}/rust" -cf - Cargo.toml Cargo.lock src | base64 | tr -d '\n')"
+  memory_report_tree_base64="$(archive_tar -C "${MEMORY_REPORT_CONFIG_ROOT}" -cf - . | base64 | tr -d '\n')"
+  memory_report_source_base64="$(archive_tar -C "${SCRIPT_DIR}/rust" -cf - Cargo.toml Cargo.lock src | base64 | tr -d '\n')"
 
   log "Staging memory report service config on ${ARBUZAS_HOST}:${remote_tmp_dir}"
   for attempt in 1 2 3; do
@@ -1312,7 +1318,7 @@ stage_thinkpad_fan_config_to_remote() {
     echo "missing ThinkPad fan config root: ${THINKPAD_FAN_CONFIG_ROOT}" >&2
     return 1
   }
-  thinkpad_fan_tree_base64="$(COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata -C "${THINKPAD_FAN_CONFIG_ROOT}" -cf - . | base64 | tr -d '\n')"
+  thinkpad_fan_tree_base64="$(archive_tar -C "${THINKPAD_FAN_CONFIG_ROOT}" -cf - . | base64 | tr -d '\n')"
 
   log "Staging ThinkPad fan config on ${ARBUZAS_HOST}:${remote_tmp_dir}"
   for attempt in 1 2 3; do
@@ -2378,9 +2384,7 @@ copy_tree_into_release() {
   local path="$1"
   (
     cd "${REPO_ROOT}"
-    tar \
-      --no-xattrs \
-      --no-mac-metadata \
+    archive_tar \
       --exclude='node_modules' \
       --exclude='target' \
       --exclude="${path}/.artifacts" \
@@ -3643,7 +3647,7 @@ copy_release_to_remote() {
   log "Packing release bundle ${ARBUZAS_RELEASE_ID}"
   (
     cd "${ARBUZAS_RELEASE_DIR}"
-    COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata -cf "${local_tarball}" .
+    archive_tar -cf "${local_tarball}" .
   )
 
   harden_remote_release_env_permissions || return $?
@@ -3689,7 +3693,7 @@ copy_fast_release_overlay_to_remote() {
   log "Packing selected-service release overlay ${ARBUZAS_RELEASE_ID}"
   (
     cd "${ARBUZAS_RELEASE_DIR}"
-    COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata -cf "${local_tarball}" .
+    archive_tar -cf "${local_tarball}" .
   )
 
   harden_remote_release_env_permissions || return $?

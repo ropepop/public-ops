@@ -7,7 +7,7 @@ source tools/cloud/env.sh
 export NO_PROXY="127.0.0.1,localhost,::1${NO_PROXY:+,$NO_PROXY}${no_proxy:+,$no_proxy}"
 export no_proxy="$NO_PROXY"
 components="$(cloud_components "${1:-all}")"
-if [[ "${1:-all}" == all ]]; then
+if [[ "${1:-all}" == all || "${1:-all}" == pixel ]]; then
   failed=()
   for component in $components; do
     if ! bash "$ROOT/tools/cloud/check.sh" "$component"; then failed+=("$component"); fi
@@ -16,7 +16,7 @@ if [[ "${1:-all}" == all ]]; then
     printf 'Source checks failed: %s\n' "${failed[*]}" >&2
     exit 1
   fi
-  echo 'All active component source checks passed. Live deployment, signed-in sessions and phone behavior require separate verification.'
+  echo 'Selected active component source checks passed. The Pixel keyboard container gate, live deployment, signed-in sessions and phone behavior require separate verification.'
   exit 0
 fi
 fixture_history() {
@@ -24,6 +24,9 @@ fixture_history() {
   for revision in "$@"; do
     git cat-file -e "$revision^{commit}" 2>/dev/null || git fetch --no-tags origin "$revision"
   done
+}
+pixel_history() {
+  fixture_history 2dc90853ac48a5f2a55cfc7c119bc3b62c2dc496 85fa84f5a9cc56a1c3d38aa89444b24cd7376e49 d953ff9946f7cc2325fa69161d225176298c6869 3ec2e937ff853c7d6fcc69ce8afb3fc0f0f0cd08 ea2e6df935807aa15a6f20f2d99dff499d9ff69b dd41627b4b99b873c8923ed2cc2bb897a61d23fb d6a6bbbf9f605b7110ff6c3613c52d65cf3ac3b2 c66dc93b63306f948fa3b2276d6c6e70ce78db0b 9d1aa2142b456996f498e4bf74256e2d8aa0a71e b4a66c24979136be2b95f8e923568e64a80bb945 62d10237733b7e81e07706990e06a2f466e44988 076d0ffc3b7684d5a013f2be04257c071af2e93d
 }
 tuvuma_integration() (
   local temporary database_pid port ready=0
@@ -71,6 +74,8 @@ for component in $components; do
       fixture_history f5d84eab6a0ec4e9446977b02764eb5e8073a9da
       make -C workloads/operational-logging test build ;;
     infra)
+      python3 tools/cloud/test_deploy_env.py
+      python3 tools/example.invalid/rust/tests/deployment_archive_e2e.py
       fixture_history 16f37b6c3bcc9b9502fd6e0000bc13cffd399433 bebfb8c9659a132a0e089ecf673b310a49a95fe2 2bb58075c1b537676b9ee3c1d71831ce68d08937
       fixture_history 8589d879a351b09d7ab8c164443e9735e1308b79 2cb5a13795c8acd1e01564b223c17ec5ea23f7b9 01caa654b79c42ba62e8aed5340ee53d0be20fd6 e51fae56f9adf2334c5ab4640970ecf6d8b1b670 af78e96f2882d51e0d96a18b202cd2bb0954c5ef cb71307f943eaac3250cb4099dd2ebd5a09c6f74 2762d220045464de79d2c1e9fe20f8439b9aa2b5 ab1aab551cf5cd7924c38cca339c17620c1fb4cf 7d8d7f8e007696c42d77d2ca70724cc61f4c76c9
       cargo test --locked --manifest-path tools/example.invalid/rust/Cargo.toml
@@ -96,6 +101,45 @@ for component in $components; do
       python3 tools/example.invalid/rust/tests/release_env_e2e.py
       bash tools/example.invalid/test_satiksme_analyzer_secret_migration.sh ;;
     automation) bash automation/task-executor/scripts/drain_runner_smoke_test.sh ;;
+    pixel-android)
+      pixel_environment
+      pixel_history
+      (cd pixel/android && ./gradlew test :app:assembleDebug :app:assembleDebugAndroidTest --console=plain)
+      for parity in pixel/android/pixel-health/tests/run-*.sh; do
+        printf 'Checking Pixel JNI parity: %s\n' "${parity##*/}"
+        bash "$parity"
+      done ;;
+    pixel-runtime)
+      pixel_environment
+      pixel_history
+      cargo test --locked --manifest-path pixel/android/pixel-health/Cargo.toml --all-features
+      cargo build --locked --release --manifest-path pixel/android/pixel-health/Cargo.toml --features ticket-health-monitor,workspace-cleanup --bins
+      for fixture in pixel/android/runtime-tests/test_*.sh; do
+        printf 'Checking Pixel runtime fixture: %s\n' "${fixture##*/}"
+        bash "$fixture"
+      done
+      python3 pixel/android/pixel-health/tests/runtime_cleanup_e2e.py pixel/android/pixel-health/target/release/pixel-runtime-cleanup
+      python3 pixel/android/pixel-health/tests/ticket_lifecycle_e2e.py ;;
+    pixel-access)
+      pixel_environment
+      bash pixel/tools/test_transport.sh
+      python3 pixel/tools/test_adb_boot.py
+      bash pixel/tools/build_dropbear_android_prebuilt.sh --ndk-root "$ANDROID_NDK_HOME" --out-dir "$ROOT/pixel/.artifacts/access/dropbear/2025.89"
+      bash pixel/tools/build_tailscale_android_bundle.sh --version v1.80.3 --out-dir "$ROOT/pixel/.artifacts/access/tailscale/v1.80.3" ;;
+    pixel-tools)
+      pixel_environment
+      pixel_history
+      python3 pixel/tools/sync_component_registry.py --check
+      python3 pixel/tools/validate_contracts.py
+      python3 pixel/tools/tests/test_ticket_health_monitor_rust.py
+      python3 pixel/tools/tests/test_workspace_cleanup_rust.py
+      python3 pixel/tools/tests/test_control_code_cleanup_handoff.py ;;
+    pixel-keyboard-container)
+      require_tool docker
+      docker info >/dev/null
+      docker run --rm --init --network none --cpus=1 --memory=1g --memory-swap=1g \
+        -v "$ROOT/pixel/android/ticket-root-keyboard:/input:ro" -w /work "rust:$CLOUD_RUST_VERSION-bookworm" \
+        bash -c 'cp -R /input/. /work/ && cargo build --locked --offline --release && python3 tests/process_contract.py target/release/ticket-root-keyboard' ;;
   esac
 done
 echo 'Selected source checks passed. Builds can refresh tracked generated assets; inspect the diff before saving. Live deployment, signed-in sessions and phone behavior require separate verification.'

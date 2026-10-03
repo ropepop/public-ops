@@ -1,7 +1,7 @@
 # Rooted Pixel SSH Runbook
 
 Compatibility pointer:
-- [ROOT_OPERATIONS](./runbooks/ROOT_OPERATIONS.md)
+- [ROOT_OPERATIONS](runbooks/ROOT_OPERATIONS.md)
 
 ## SSH-First Operator Path
 
@@ -20,19 +20,19 @@ export PIXEL_DEVICE_SSH_PASSWORD="<root-ssh-password>"
 Readiness gate:
 
 ```bash
-bash tools/pixel/check_ssh_ready.sh --ssh-host "${PIXEL_SSH_HOST}"
+bash tools/check_ssh_ready.sh --ssh-host "${PIXEL_SSH_HOST}"
 ```
 
 Normal redeploy:
 
 ```bash
-./tools/pixel/redeploy.sh --scope train_bot --transport ssh --ssh-host "${PIXEL_SSH_HOST}"
+./tools/redeploy.sh --scope train_bot --transport ssh --ssh-host "${PIXEL_SSH_HOST}"
 ```
 
 Manual orchestrator action:
 
 ```bash
-bash orchestrator/scripts/android/deploy_orchestrator_apk.sh \
+bash tools/deploy_orchestrator_apk.sh \
   --transport ssh \
   --ssh-host "${PIXEL_SSH_HOST}" \
   --action health \
@@ -45,7 +45,7 @@ ADB fallback:
 export PIXEL_TRANSPORT=adb
 export ADB_SERIAL="<adb-serial>"
 
-./tools/pixel/redeploy.sh --scope train_bot --transport adb --device "${ADB_SERIAL}"
+./tools/redeploy.sh --scope train_bot --transport adb --device "${ADB_SERIAL}"
 ```
 
 Notes:

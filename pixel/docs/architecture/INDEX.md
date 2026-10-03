@@ -2,13 +2,13 @@
 
 Read architecture in this order:
 
-1. [Pixel Stack Architecture](./PIXEL_STACK_ARCHITECTURE.md)
-2. [Touch Brightness Architecture](./TOUCH_BRIGHTNESS_ARCHITECTURE.md)
-3. [Ticket Streaming Architecture](./TICKET_STREAMING_ARCHITECTURE.md) — deep stream/capture note only. For live Ticket page work, start from the ops checkout `workloads/ticket-remote/CURRENT.md`.
-4. [RS/ViVi Incident Analytics Architecture](./RS_VIVI_INCIDENT_ANALYTICS_ARCHITECTURE.md)
+1. [Pixel Stack Architecture](PIXEL_STACK_ARCHITECTURE.md)
+2. [Touch Brightness Architecture](TOUCH_BRIGHTNESS_ARCHITECTURE.md)
+3. [Ticket Streaming Architecture](TICKET_STREAMING_ARCHITECTURE.md) — deep stream/capture note only. For live Ticket page work, start from the ops checkout `workloads/ticket-remote/CURRENT.md`.
+4. [RS/ViVi Incident Analytics Architecture](RS_VIVI_INCIDENT_ANALYTICS_ARCHITECTURE.md)
 5. [ROOT_OPERATIONS](../runbooks/ROOT_OPERATIONS.md)
 6. Module runbook overlays in `docs/runbooks/`
-7. Dated evidence in `ops/reports/` when a doc links to a measurement
+7. Dated evidence in `archive/pixel/reports/` when a doc links to a measurement
 
 Architecture docs are canonical source material. Reports and evidence explain how a conclusion was measured, but they should not be the only place stable architecture is recorded.
 
@@ -34,23 +34,23 @@ Architecture docs are canonical source material. Reports and evidence explain ho
 
 ## Control Domains
 
-- Orchestrator control plane: `orchestrator/android-orchestrator`
-- Runtime shell/control scripts: `orchestrator/scripts`
-- Runtime templates/configs: canonical templates in `orchestrator/templates` and Android runtime assets, plus `orchestrator/configs`
-- Managed workloads: `workloads/train-bot`, `workloads/satiksme-bot`, `workloads/site-notifications`, `workloads/subscription-bot`, `workloads/ticket-screen`
-- External automation driver: `automation/task-executor`
-- Observability/evidence: `ops/evidence`, `standards/schemas`
+- Orchestrator control plane: `android`
+- Runtime shell/control scripts: `tools/`
+- Runtime templates/configs: Android runtime assets, plus `runtime/config/`
+- Managed workloads: `runtime/modules/` for current Pixel components; server workloads under the ops root `workloads/`
+- Historical automation drivers: `archive/pixel/automation/`
+- Observability/evidence: `.artifacts/evidence/`, `runtime/schemas/`
 
 ## Key Contracts
 
-- Module registry: `orchestrator/modules/registry/modules.yaml`
-- Module manifest schema: `orchestrator/modules/schemas/module-manifest.v1.schema.json`
+- Module registry: `runtime/modules.yaml`
+- Module manifest schema: `runtime/module-manifest.v1.schema.json`
 - Component redeploy metadata lives in module manifests and the registry; every managed component declares whether it is an `artifact_release`, `asset_refresh`, `job`, or `derived` surface
-- Observability event schema: `standards/schemas/observability-event.v1.schema.json`
-- Observability health schema: `standards/schemas/observability-health.v1.schema.json`
+- Observability event schema: `runtime/schemas/observability-event.v1.schema.json`
+- Observability health schema: `runtime/schemas/observability-health.v1.schema.json`
 - Private operational logging: the single `operationallog_event` data table in `operational-logging-prod`; Pixel general events use `operationallog_append_pixel_event` and Ticket diagnostics use `operationallog_append_ticket_event`
-- RS/ViVi user incident trace schema: `standards/schemas/rs-vivi-incident-trace.v1.schema.json`
-- RS/ViVi broker analytics schema: `standards/schemas/rs-vivi-qr-analytics.v1.schema.json`
+- RS/ViVi user incident trace schema: `runtime/schemas/rs-vivi-incident-trace.v1.schema.json`
+- RS/ViVi broker analytics schema: `runtime/schemas/rs-vivi-qr-analytics.v1.schema.json`
 
 ## Canonical Operations
 
