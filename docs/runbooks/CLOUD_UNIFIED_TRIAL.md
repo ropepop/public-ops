@@ -69,3 +69,48 @@ Direct cloud SSH preflight, server/device deployments, installed candidate artif
 - Google sign-in succeeded in the existing Brave profile after the user approved the page's terms step. The user then explicitly requested unrestricted network access for the new cloud identities. The saved Tailscale policy adds `tag:ops-codex` and `tag:ops-cursor` while preserving its existing wildcard grants, SSH rules and Funnel attributes. All seven existing devices are human-owned and keep their access. The temporary two-port draft and its deny assertions were replaced before saving, in accordance with that instruction.
 - Cursor's durable OAuth credential form is prepared for its own tagged registration; new credential creation still requires the user's final submission under the browser-control rules. No OAuth credential has been issued, cloud node joined, private vault populated, or production deployment performed yet.
 - A fresh supported edit of the existing private Codex ops environment exposes only a reusable Tailscale auth-key field, without OAuth/tag controls. Its private-destination editor rejected a CIDR range as a path. No replacement key, narrower destination grant or network workaround was applied. Current provider documentation and offered tools do not establish the requested durable managed enrollment; this remains an access gap.
+
+## Codex Cloud documentation receipt, 2026-10-03
+
+Verified the private canonical `ropepop/ops` checkout, initially receiving
+`aa07c94a82ccbbc41578cbc8298e21bbdd8fe568`. After the aggregate completed,
+received exactly the clean Mac checkpoint
+`156591fac8a1b5834cdcfacba9adb96e8fc4a34a`, with no unexpected newer main.
+Pixel's imported revision and three reversal commits remain ancestors, and the
+inventory has 906 entries. This receipt is the only intended tracked change.
+
+- Initial setup stopped on unsupported non-admin provisioning (0.32s / 0.20s).
+  Initial `check all` exited 1 in 2,729.48s: Housekeeper, Logging and Automation
+  passed; Ticket, Train, Satiksme, Tuvuma, Infra and all four Pixel profiles failed.
+- Revised setup both exited 1 (328.20s / 100.22s), reaching real supervisor test
+  assertions. Installed versions are Node 26.9.0, Rust 1.94.0, Go 1.26.7,
+  Spacetime 2.6.0, Java 17.0.18, Gradle 9.3.1, SDK35, build tools 34.0.0 and
+  NDK27.1.12297006. Maintained socat is available; executor Tailscale was not
+  installed or reconfigured. Android retry failed seven supervisor cases
+  (62.61s; VPN-management assertion at `SupervisorEngineTest.kt:1084`); JNI
+  parity did not start. Setup and Android are not passes.
+- Repaired Train passed (247.39s). The unchanged Satiksme live and Infra archive
+  permission fixtures passed under explicit disposable subshell umask 022
+  (2.14s / 0.05s), proving modes 0644 / 0755; the inherited umask was 0077.
+  Their remaining full-profile checks were not completed by these fixture runs.
+- Original Ticket auth HTTP fixture failed alone (7.98s), preserving its 5s
+  deadline. The ignored observer reproduced a 5.005s response-status timeout
+  with native process and local TCP listener alive. A bounded internal-name DNS
+  probe returned `gaierror` in 0.003s; DNS latency was not proved as the cause.
+  Tuvuma lacks `wasm-opt` and its expected optimized publish input; Pixel runtime
+  lacks `nc`, access lacks `expect`, and monitor parity assertions remain failed.
+  No source workaround, timeout increase or weakened assertion was counted.
+- Sync regressions passed (7.40s); the existing network-disabled keyboard gate
+  passed 36 cases plus owner/child cancellation (52.45s). Atomic installer proof
+  remains unverified without its original Kotlin-emitted input. Footprint check
+  failed (89.93s) with all eight inherited failures: 63,948 lines versus the
+  unchanged 37,622 limit; frozen baselines and limits were preserved.
+- Actual policy is version 1, VPN false, with empty TCP domain/IP grants; both
+  private CONNECT probes met a refused proxy listener. Java returned 302 with
+  redirects disabled, so the earlier redirect-following 403 did not establish
+  an initial Google transport failure. Logs are ignored and user-readable.
+
+Durable cloud enrollment, provider runtime vaults, direct server/Pixel deployment,
+signing and live acceptance remain unverified. Later build/sign/deploy must run
+in the owning cloud with durable private access and no Mac relay. This WIP
+receipt records source verification, not deployment acceptance.
