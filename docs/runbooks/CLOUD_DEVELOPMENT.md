@@ -152,11 +152,26 @@ Verified preparation, 2026-10-03:
   successfully from `fb027be4b42d084d900b7811a9fb250645c48b7e` and was activated.
   Its environment is `00000000-0000-4000-8000-000000000000`, with stale-build
   updating enabled at threshold zero.
+- Codex's private `ops` environment was published with Only me access and
+  restored successfully in a new task. Both clouds proved their existing
+  GitHub connections can write through real, ordinary pushes to shared main.
+- The active Cursor image was refreshed to
+  `bld-20261003-00000000-0000-4000-8000-000000000000`, built from
+  `9185d6be361acfe4f6bb34a95f44144492445d95`. Its full installation passed.
+  A new task's automatic start then pulled the exact newer Mac checkpoint,
+  refreshed every dependency profile, and exited zero. Cached setup passed
+  again, followed by the source helper and automation checks.
 
 Sequential source receipt/submission proof is recorded separately in
 `CLOUD_HANDOVER_TRIAL.md`. The final Mac → Codex Cloud → Cursor Cloud → Mac
 documentation trial completed with exact received commits and document blobs
 verified at every handover. The provider-credential regression is fixed and
 all 13 real-Git scenario groups passed in Mac and both clouds. Cursor's older
-cached image is being refreshed; a fresh automatic-start check remains pending
-at this checkpoint.
+cached startup error was resolved by the refreshed active image, and its fresh
+automatic-start check passed. The Mac is synchronized with the saved results.
+
+Full component checks were run on Mac. Cloud verification covered complete
+dependency setup, source synchronization, automation checks, and Codex's
+disposable Brave fixture. Full component check runs in both clouds and the
+Linux-root Jellyfin HTTP fixture were not run. Live host and phone acceptance
+require their separate operational workflows.

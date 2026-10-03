@@ -48,9 +48,9 @@ an existing train schema duplicate-target warning but completed successfully.
 suite. `bash tools/cloud/check.sh automation` passed both the drain-runner
 self-test and smoke test. Setup and checks left tracked source unchanged before
 this documentation edit; all other handover sections were preserved. This
-scoped documentation checkpoint is submitted to shared `main` through
-`python3 tools/agents/sync.py finish`; its full commit and document blob IDs are
-reported after GitHub receipt verification. No deployment, host-mirror sync,
+scoped documentation checkpoint was submitted to shared `main` through
+`python3 tools/agents/sync.py finish` and independently verified by Mac.
+No deployment, host-mirror sync,
 phone operation, new credentials, or API billing was involved.
 
 Codex Cloud documentation handover confirmed on 2026-10-03.
@@ -75,9 +75,9 @@ profile successfully. `python3 tools/agents/test_sync.py` passed, including
 provider credential rewrites and canonical destination checks, and
 `bash tools/cloud/check.sh automation` passed the drain-runner self-test and
 smoke test. Setup and checks left the checkout clean before this scoped append.
-Authentication settings were unchanged. This document-only submission starts
-the final Mac → Codex Cloud → Cursor Cloud → Mac trial; Cursor resumes after
-verification of the ordinary scoped push to shared `main`.
+Authentication settings were unchanged. This document-only append was
+published as `9185d6be361acfe4f6bb34a95f44144492445d95`, with document blob
+`50dc5fe910147dd8800eb50bf31f147221bec79b`, and then received exactly by Cursor.
 
 Final Codex Cloud handover received the Cursor compatibility repair.
 
@@ -111,9 +111,11 @@ including provider credential rewrites and canonical destination checks.
 and smoke test. Setup and checks left tracked source unchanged before
 this documentation edit; all other handover sections were preserved.
 Authentication settings were unchanged. This scoped documentation
-checkpoint is submitted to shared `main` through
-`python3 tools/agents/sync.py finish`; its full commit and document blob
-IDs are reported after GitHub receipt verification. No deployment,
+checkpoint was submitted to shared `main` through
+`python3 tools/agents/sync.py finish` as
+`8e18f8d0259ca6f90051646de3dd98d93d7f0980`, with document blob
+`a51f8089fbf708db7fc9cd9fd38d3f571522a65c`; Mac independently verified receipt.
+No deployment,
 host-mirror sync, phone operation, new credentials, or API billing was
 involved.
 
@@ -145,8 +147,39 @@ used the ordinary scoped finish helper and were independently verified against
 GitHub. No production deployment, host-mirror synchronization, phone operation,
 credential change, API billing, or unrelated source edit was involved.
 
-The older Cursor cached image ran its old start helper before the refreshed
-source became available. Manual invocation of the received shared recipes
-passed without authentication changes. A fresh draft build from
-`9185d6be361acfe4f6bb34a95f44144492445d95` is preparing the repaired helper;
-activation and a fresh automatic-start check remain pending at this checkpoint.
+The older Cursor cached startup recorded the old repository-identity error.
+Manual invocation of the received shared recipes passed without authentication
+changes. This was resolved by rebuilding the saved image with the repaired
+helper, then verifying automatic startup in a new task.
+
+## Refreshed Cursor image and automatic startup
+
+Build `bld-20261003-00000000-0000-4000-8000-000000000000` prepared source
+`9185d6be361acfe4f6bb34a95f44144492445d95`. Its full install exited `0`, the
+snapshot became ready, and the build was activated for the same personal `ops`
+environment. Stale-build updating remained enabled at threshold zero.
+
+The fresh read-only task used that exact build (`gitSetup=reuse`,
+`warmFork=cold`). Its actual automatic command was:
+
+```bash
+python3 tools/agents/sync.py start && bash tools/cloud/setup.sh all
+```
+
+The automatic start exited `0`: source start applied two incoming commits,
+then setup completed all profiles. Local HEAD, origin/main, and GitHub main all
+exactly matched the Mac result checkpoint
+`420956ddbccce62791268355896e0d4d08cd4e19`. Manual setup then passed again
+using the caches (about 25 seconds); the 13 real-Git scenario groups and
+automation checks passed. Source remained clean, authentication settings were
+unchanged, and pathless finish verified that same checkpoint on GitHub.
+No replacement manual start was needed to obtain the automatic-start pass.
+
+Private task records: [Codex handover](https://chatgpt.com/local/00000000-0000-4000-8000-000000000000),
+[Cursor handover](https://cursor.com/agents/bc-00000000-0000-4000-8000-000000000000),
+and [Cursor automatic startup](https://cursor.com/agents/bc-00000000-0000-4000-8000-000000000000).
+
+The complete trial and startup verification passed. The three original local
+reversal commits remain in history. Mac saved this final receipt through the
+ordinary scoped finish helper, with private configuration and ignore rules
+preserved.
