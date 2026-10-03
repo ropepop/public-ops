@@ -9,15 +9,22 @@ operations as part of the trial.
 Mac verified the workflow checkpoint
 `fb027be4b42d084d900b7811a9fb250645c48b7e` on GitHub. The helper's 12 disposable
 Git scenario groups passed, and whole-repository dependency setup passed twice
-on Mac. The complete component check run is still in progress at this point.
-This file is the Mac documentation update to be received by Codex Cloud next.
+on Mac. The complete component check run was still in progress at that initial
+checkpoint.
 
 The later Mac recipe repair checkpoint
 `e1d285dffa8f7a4b832fda28e39d6b756609cd92` was also received exactly by Codex's
 preparation task. After repairs, current Mac setup passed twice, all portable
 active component checks passed, and fresh Codex Linux setup passed twice.
-The next documentation-only Codex task must receive the final Mac checkpoint
-that saves these preparation results and the current infrastructure recipe.
+The first documentation-only Codex task received the preparation checkpoint
+`1d50f415847d4e88e51061005e2bd612bd66ee3c`.
+
+The final sequential trial started from the Mac's verified repair checkpoint
+`87e209ff198c180521d2acb33cd44528ae3ed5fb`. It retained Cursor's existing
+authentication rewrite while accepting the exact canonical repository. All
+13 real-Git scenario groups passed, including the regression reproduced in
+the first Cursor attempt; independent review also passed. Mac refreshed all
+dependencies before handing source ownership back to Codex.
 
 ## Codex Cloud receipt and outgoing checkpoint
 
@@ -114,4 +121,32 @@ Cursor Cloud documentation handover confirmed on 2026-10-03.
 
 ## Mac final receipt
 
-Pending the two cloud submissions above.
+Mac independently fetched and checked both cloud submissions on GitHub. The
+final Codex submission was `9185d6be361acfe4f6bb34a95f44144492445d95`, with
+document blob `50dc5fe910147dd8800eb50bf31f147221bec79b`. Cursor received that
+exact pair and submitted `8e18f8d0259ca6f90051646de3dd98d93d7f0980`, with
+document blob `a51f8089fbf708db7fc9cd9fd38d3f571522a65c`.
+
+After Cursor completed and released source ownership, Mac ran the shared start
+helper and safely advanced two commits. Mac HEAD and GitHub main both exactly
+matched `8e18f8d0259ca6f90051646de3dd98d93d7f0980`; the local document blob
+exactly matched `a51f8089fbf708db7fc9cd9fd38d3f571522a65c`. The received
+checkout was clean. All dependency profiles refreshed successfully; the 13
+real-Git scenario groups and automation checks passed again on Mac.
+
+| Handover | Exact received version |
+| --- | --- |
+| Mac → Codex Cloud | `87e209ff198c180521d2acb33cd44528ae3ed5fb` |
+| Codex Cloud → Cursor Cloud | `9185d6be361acfe4f6bb34a95f44144492445d95` |
+| Cursor Cloud → Mac | `8e18f8d0259ca6f90051646de3dd98d93d7f0980` |
+
+Mac documentation handover receipt confirmed on 2026-10-03. Both cloud writes
+used the ordinary scoped finish helper and were independently verified against
+GitHub. No production deployment, host-mirror synchronization, phone operation,
+credential change, API billing, or unrelated source edit was involved.
+
+The older Cursor cached image ran its old start helper before the refreshed
+source became available. Manual invocation of the received shared recipes
+passed without authentication changes. A fresh draft build from
+`9185d6be361acfe4f6bb34a95f44144492445d95` is preparing the repaired helper;
+activation and a fresh automatic-start check remain pending at this checkpoint.

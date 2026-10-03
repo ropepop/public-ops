@@ -154,4 +154,9 @@ Verified preparation, 2026-10-03:
   updating enabled at threshold zero.
 
 Sequential source receipt/submission proof is recorded separately in
-`CLOUD_HANDOVER_TRIAL.md`; the new-task trial is still pending at this checkpoint.
+`CLOUD_HANDOVER_TRIAL.md`. The final Mac → Codex Cloud → Cursor Cloud → Mac
+documentation trial completed with exact received commits and document blobs
+verified at every handover. The provider-credential regression is fixed and
+all 13 real-Git scenario groups passed in Mac and both clouds. Cursor's older
+cached image is being refreshed; a fresh automatic-start check remains pending
+at this checkpoint.
