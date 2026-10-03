@@ -7,8 +7,12 @@ components="$(cloud_components "${1:-all}")"
 system="$(uname -s)"
 [[ "$system" == Darwin || "$system" == Linux ]] || { echo 'Supported hosts: macOS or Linux.' >&2; exit 1; }
 
+can_apt_install() {
+  [[ "$(id -u)" == 0 ]] || { command -v sudo >/dev/null && sudo -n true 2>/dev/null; }
+}
 apt_install() {
   command -v apt-get >/dev/null || { echo 'Linux provisioning requires Ubuntu/Debian apt-get.' >&2; exit 1; }
+  can_apt_install || { printf 'Missing Linux packages: %s. This host has no supported administrator access; add them to its base image.\n' "$*" >&2; exit 1; }
   local privilege=()
   if [[ "$(id -u)" != 0 ]]; then require_tool sudo; privilege=(sudo -n); fi
   "${privilege[@]}" apt-get update -qq
@@ -16,7 +20,7 @@ apt_install() {
 }
 
 provision_linux() {
-  local native=0 web=0 go_needed=0 brave=0 packages=()
+  local native=0 web=0 go_needed=0 brave=0 cmake_local=0 packages=()
   for component in $components; do
     case "$component" in automation) ;; *) native=1 ;; esac
     case "$component" in ticket-web|ticket|train|satiksme|tuvuma|infra) web=1 ;; esac
@@ -27,9 +31,12 @@ provision_linux() {
     command -v "${pair%%:*}" >/dev/null || packages+=("${pair#*:}")
   done
   if [[ "$native" == 1 ]]; then
-    for pair in cc:build-essential pkg-config:pkg-config cmake:cmake; do
+    for pair in cc:build-essential pkg-config:pkg-config; do
       command -v "${pair%%:*}" >/dev/null || packages+=("${pair#*:}")
     done
+    if ! command -v cmake >/dev/null; then
+      if can_apt_install; then packages+=(cmake); else cmake_local=1; fi
+    fi
     dpkg-query -W -f='${Status}' libssl-dev 2>/dev/null | grep -q 'install ok installed' || packages+=(libssl-dev)
     dpkg-query -W -f='${Status}' libgomp1 2>/dev/null | grep -q 'install ok installed' || packages+=(libgomp1)
   fi
@@ -43,6 +50,14 @@ provision_linux() {
     aarch64|arm64) arch=arm64; target=aarch64-unknown-linux-gnu; go_arch=arm64; go_hash=5a4ec883379d51ee9ce1040d5e87f8d35e20387574dd8c947feb01eabc3c1b37 ;;
     *) echo 'Supported Linux architectures: x86_64 or aarch64.' >&2; exit 1 ;;
   esac
+  if [[ "$cmake_local" == 1 ]]; then
+    local cmake_file="cmake-$CLOUD_CMAKE_VERSION-linux-${target%%-*}.tar.gz"
+    curl -fsSL "https://github.com/Kitware/CMake/releases/download/v$CLOUD_CMAKE_VERSION/$cmake_file" -o "$cache/$cmake_file"
+    curl -fsSL "https://github.com/Kitware/CMake/releases/download/v$CLOUD_CMAKE_VERSION/cmake-$CLOUD_CMAKE_VERSION-SHA-256.txt" -o "$cache/cmake-checksums"
+    (cd "$cache" && grep "  $cmake_file$" cmake-checksums | sha256sum --check -)
+    mkdir -p "$HOME/.local/share/ops-cloud/cmake"
+    tar -xzf "$cache/$cmake_file" --strip-components=1 -C "$HOME/.local/share/ops-cloud/cmake"
+  fi
   if [[ "$web" == 1 && "$(node --version 2>/dev/null || true)" != "v$CLOUD_NODE_VERSION" ]]; then
     local node_file="node-v$CLOUD_NODE_VERSION-linux-$arch.tar.xz"
     curl -fsSL "https://nodejs.org/dist/v$CLOUD_NODE_VERSION/$node_file" -o "$cache/$node_file"
@@ -74,14 +89,38 @@ provision_linux() {
     (cd "$cache" && printf '%s  %s\n' "$go_hash" "$go_file" | sha256sum --check -)
     tar -xzf "$cache/$go_file" -C "$HOME/.local/share/ops-cloud"
   fi
-  if [[ "$brave" == 1 ]] && ! command -v brave-browser >/dev/null; then
-    local privilege=()
-    if [[ "$(id -u)" != 0 ]]; then privilege=(sudo -n); fi
-    curl -fsSL https://brave-browser-apt-release.s3.brave.com/brave-browser-archive-keyring.gpg -o "$cache/brave-keyring.gpg"
-    curl -fsSL https://brave-browser-apt-release.s3.brave.com/brave-browser.sources -o "$cache/brave-browser.sources"
-    "${privilege[@]}" install -m 0644 "$cache/brave-keyring.gpg" /usr/share/keyrings/brave-browser-archive-keyring.gpg
-    "${privilege[@]}" install -m 0644 "$cache/brave-browser.sources" /etc/apt/sources.list.d/brave-browser.sources
-    apt_install brave-browser
+  if [[ "$brave" == 1 ]] && ! require_brave >/dev/null 2>&1; then
+    if can_apt_install; then
+      local privilege=()
+      if [[ "$(id -u)" != 0 ]]; then privilege=(sudo -n); fi
+      curl -fsSL https://brave-browser-apt-release.s3.brave.com/brave-browser-archive-keyring.gpg -o "$cache/brave-keyring.gpg"
+      curl -fsSL https://brave-browser-apt-release.s3.brave.com/brave-browser.sources -o "$cache/brave-browser.sources"
+      "${privilege[@]}" install -m 0644 "$cache/brave-keyring.gpg" /usr/share/keyrings/brave-browser-archive-keyring.gpg
+      "${privilege[@]}" install -m 0644 "$cache/brave-browser.sources" /etc/apt/sources.list.d/brave-browser.sources
+      apt_install brave-browser
+    else
+      local brave_release brave_version brave_file
+      brave_release="$(curl -fsSL --output /dev/null --write-out '%{url_effective}' https://github.com/brave/brave-browser/releases/latest)"
+      brave_version="${brave_release##*/v}"
+      [[ "$brave_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'Could not resolve the official Brave stable release.' >&2; exit 1; }
+      brave_file="brave-browser-$brave_version-linux-$go_arch.zip"
+      curl -fsSL "https://github.com/brave/brave-browser/releases/download/v$brave_version/$brave_file" -o "$cache/$brave_file"
+      curl -fsSL "https://github.com/brave/brave-browser/releases/download/v$brave_version/$brave_file.sha256" -o "$cache/brave-checksum"
+      (cd "$cache" && sha256sum --check brave-checksum)
+      # ZIP extraction needs the publisher's executable permission bits too.
+      python3 - "$cache/$brave_file" "$HOME/.local/share/ops-cloud/brave" <<'PY'
+import pathlib, stat, sys, zipfile
+destination = pathlib.Path(sys.argv[2])
+with zipfile.ZipFile(sys.argv[1]) as archive:
+    for entry in archive.infolist():
+        path = pathlib.Path(archive.extract(entry, destination))
+        mode = stat.S_IMODE(entry.external_attr >> 16) & 0o777
+        if mode:
+            path.chmod(mode)
+PY
+      export TICKET_BRAVE_BIN="$HOME/.local/share/ops-cloud/brave/brave"
+      "$TICKET_BRAVE_BIN" --version
+    fi
   fi
   rm -rf "$cache"
   trap - RETURN

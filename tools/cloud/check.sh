@@ -3,7 +3,22 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 source tools/cloud/env.sh
+# Disposable local fixtures must not use a Mac system proxy or a cloud proxy.
+export NO_PROXY="127.0.0.1,localhost,::1${NO_PROXY:+,$NO_PROXY}${no_proxy:+,$no_proxy}"
+export no_proxy="$NO_PROXY"
 components="$(cloud_components "${1:-all}")"
+if [[ "${1:-all}" == all ]]; then
+  failed=()
+  for component in $components; do
+    if ! bash "$ROOT/tools/cloud/check.sh" "$component"; then failed+=("$component"); fi
+  done
+  if [[ "${#failed[@]}" != 0 ]]; then
+    printf 'Source checks failed: %s\n' "${failed[*]}" >&2
+    exit 1
+  fi
+  echo 'All active component source checks passed. Live deployment, signed-in sessions and phone behavior require separate verification.'
+  exit 0
+fi
 fixture_history() {
   local revision
   for revision in "$@"; do

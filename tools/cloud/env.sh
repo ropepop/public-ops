@@ -4,10 +4,14 @@ CLOUD_NODE_VERSION=26.9.0
 CLOUD_RUST_VERSION=1.94.0
 CLOUD_GO_VERSION=1.26.7
 CLOUD_SPACETIME_VERSION=2.6.0
+CLOUD_CMAKE_VERSION=4.3.2
 export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
 if [[ "$(uname -s)" == Linux ]]; then
-  export PATH="$HOME/.local/share/ops-cloud/node/bin:$HOME/.local/share/ops-cloud/go/bin:$PATH"
+  export PATH="$HOME/.local/share/ops-cloud/node/bin:$HOME/.local/share/ops-cloud/go/bin:$HOME/.local/share/ops-cloud/cmake/bin:$PATH"
   export RUSTUP_TOOLCHAIN="$CLOUD_RUST_VERSION"
+  if [[ -z "${TICKET_BRAVE_BIN:-}" && -x "$HOME/.local/share/ops-cloud/brave/brave" ]]; then
+    export TICKET_BRAVE_BIN="$HOME/.local/share/ops-cloud/brave/brave"
+  fi
 fi
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-1}"
 
