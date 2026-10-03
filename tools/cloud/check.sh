@@ -56,6 +56,7 @@ for component in $components; do
       make -C workloads/ticket-remote test spacetime-build web-client-build SPACETIME="$(command -v spacetime)" ;;
     train)
       fixture_history 95a32f5d46060c5e6020879ea708d283197369b9 cb71307f943eaac3250cb4099dd2ebd5a09c6f74
+      mkdir -p output/rust-migration
       make -C workloads/train-bot spacetime-build test build runtime-test SPACETIME="$(command -v spacetime)"
       (cd workloads/train-bot/web-client && npm run build:arrow) ;;
     satiksme)

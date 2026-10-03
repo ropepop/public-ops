@@ -24,7 +24,8 @@ apt_install() {
 }
 
 provision_linux() {
-  local native=0 server_native=0 pixel_needed=0 web=0 go_needed=0 brave=0 cmake_local=0 packages=()
+  local native=0 server_native=0 pixel_needed=0 web=0 go_needed=0 brave=0 cmake_local=0 java_local=0 java_trust_owned=0 managed_codex=0 packages=()
+  [[ ! -f /etc/codex/network-policy.json ]] || managed_codex=1
   for component in $components; do
     case "$component" in
       automation|pixel-keyboard-container) ;;
@@ -35,9 +36,32 @@ provision_linux() {
     case "$component" in ticket|train|satiksme|pixel-access) go_needed=1 ;; esac
     case "$component" in ticket-web|ticket) brave=1 ;; esac
   done
-  for pair in git:git python3:python3 make:make curl:curl jq:jq tar:tar xz:xz-utils openssl:openssl ssh:openssh-client ssh-agent:openssh-client scp:openssh-client socat:socat; do
+  for pair in git:git python3:python3 make:make curl:curl jq:jq tar:tar xz:xz-utils openssl:openssl ssh:openssh-client ssh-agent:openssh-client scp:openssh-client; do
     command -v "${pair%%:*}" >/dev/null || packages+=("${pair#*:}")
   done
+  if ! command -v socat >/dev/null; then
+    if [[ "$managed_codex" == 1 ]]; then
+      local installer="${RUNTIME_SKILL_DIR:+$RUNTIME_SKILL_DIR/scripts/ensure-socat.sh}" candidate
+      if [[ -z "$installer" ]]; then
+        for candidate in "${CODEX_HOME:-$HOME/.codex}"/plugins/cache/openai-curated-remote/cloud-environment/*/skills/runtime/scripts/ensure-socat.sh; do
+          if [[ -f "$candidate" ]]; then installer="$candidate"; break; fi
+        done
+      fi
+      if [[ -f "$installer" ]]; then
+        local socat_executable
+        socat_executable="$(bash "$installer")"
+        mkdir -p "$HOME/.local/bin"
+        # The provided wrapper resolves its libraries relative to its own path.
+        rm -f "$HOME/.local/bin/socat"
+        printf '#!/usr/bin/env bash\nexec %q "$@"\n' "$socat_executable" > "$HOME/.local/bin/socat"
+        chmod 0755 "$HOME/.local/bin/socat"
+      else
+        echo 'Managed Codex TCP deployment requires the runtime socat installer at deployment preflight.'
+      fi
+    else
+      packages+=(socat)
+    fi
+  fi
   if [[ "$native" == 1 ]]; then
     for pair in cc:build-essential ar:binutils pkg-config:pkg-config; do
       command -v "${pair%%:*}" >/dev/null || packages+=("${pair#*:}")
@@ -55,7 +79,22 @@ provision_linux() {
     for pair in unzip:unzip bzip2:bzip2 rg:ripgrep ps:procps; do
       command -v "${pair%%:*}" >/dev/null || packages+=("${pair#*:}")
     done
-    if ! javac -version 2>&1 | grep -q '^javac 17\.' && ! compgen -G '/usr/lib/jvm/java-17-openjdk-*/bin/javac' >/dev/null; then packages+=(openjdk-17-jdk-headless); fi
+    if [[ "$managed_codex" == 1 ]]; then
+      java_trust_owned="$(python3 - <<'PY'
+import os, shlex
+try:
+    options = shlex.split(' '.join(os.environ.get(name, '') for name in ('JAVA_TOOL_OPTIONS', '_JAVA_OPTIONS', 'JDK_JAVA_OPTIONS')))
+except ValueError:
+    raise SystemExit('Malformed inherited Java options.')
+owned = '-Djavax.net.ssl.trustStore=' + os.path.expanduser('~/.local/share/ops-cloud/java-cacerts')
+print(int(any((option == '-Djavax.net.ssl.trustStore' or option.startswith('-Djavax.net.ssl.trustStore=')) and option != owned for option in options)))
+PY
+)"
+    fi
+    pixel_environment
+    if ! javac -version 2>&1 | grep -q '^javac 17\.'; then
+      if can_apt_install; then packages+=(openjdk-17-jdk-headless); else java_local=1; fi
+    fi
     if ! python3 -c 'import yaml, jsonschema' >/dev/null 2>&1; then
       dpkg-query -W -f='${Status}' python3-venv 2>/dev/null | grep -q 'install ok installed' || packages+=(python3-venv)
     fi
@@ -70,6 +109,25 @@ provision_linux() {
     aarch64|arm64) arch=arm64; target=aarch64-unknown-linux-gnu; go_arch=arm64; go_hash=5a4ec883379d51ee9ce1040d5e87f8d35e20387574dd8c947feb01eabc3c1b37 ;;
     *) echo 'Supported Linux architectures: x86_64 or aarch64.' >&2; exit 1 ;;
   esac
+  if [[ "$java_local" == 1 ]]; then
+    local java_file="OpenJDK17U-jdk_x64_linux_hotspot_${CLOUD_JAVA_VERSION}_${CLOUD_JAVA_BUILD}.tar.gz"
+    curl -fsSL "https://github.com/adoptium/temurin17-binaries/releases/download/jdk-${CLOUD_JAVA_VERSION}%2B${CLOUD_JAVA_BUILD}/$java_file" -o "$cache/$java_file"
+    (cd "$cache" && printf '%s  %s\n' 0c94cbb54325c40dcf026143eb621562017db5525727f2d9131a11250f72c450 "$java_file" | sha256sum --check -)
+    mkdir -p "$HOME/.local/share/ops-cloud/jdk"
+    tar -xzf "$cache/$java_file" --strip-components=1 -C "$HOME/.local/share/ops-cloud/jdk"
+    pixel_environment
+  fi
+  if [[ "$managed_codex" == 1 && "$pixel_needed" == 1 && "$java_trust_owned" == 0 ]]; then
+    pixel_environment
+    [[ -r "${CODEX_PROXY_CERT:-}" && -r /etc/ssl/certs/java/cacerts ]] || {
+      echo 'Managed Java requires the provided proxy certificate and readable system Java trust store.' >&2; exit 1;
+    }
+    cp /etc/ssl/certs/java/cacerts "$cache/java-cacerts"
+    "$JAVA_HOME/bin/keytool" -importcert -noprompt -trustcacerts -alias ops-cloud-proxy \
+      -file "$CODEX_PROXY_CERT" -keystore "$cache/java-cacerts" -storepass changeit >/dev/null
+    mv "$cache/java-cacerts" "$HOME/.local/share/ops-cloud/java-cacerts"
+    pixel_environment
+  fi
   if [[ "$cmake_local" == 1 ]]; then
     local cmake_file="cmake-$CLOUD_CMAKE_VERSION-linux-${target%%-*}.tar.gz"
     curl -fsSL "https://github.com/Kitware/CMake/releases/download/v$CLOUD_CMAKE_VERSION/$cmake_file" -o "$cache/$cmake_file"
@@ -105,7 +163,8 @@ provision_linux() {
       spacetime version use "$CLOUD_SPACETIME_VERSION"
     fi
   fi
-  if ! command -v tailscale >/dev/null || ! command -v tailscaled >/dev/null; then
+  # Codex owns VPN access in its sidecar; only other Linux hosts install this runtime.
+  if [[ "$managed_codex" == 0 ]] && { ! command -v tailscale >/dev/null || ! command -v tailscaled >/dev/null; }; then
     local tailscale_file="tailscale_${CLOUD_TAILSCALE_VERSION}_${go_arch}.tgz" tailscale_hash
     case "$go_arch" in
       amd64) tailscale_hash=50748df1045e60b5b695f19f4c56b0da36c019948b440fb456b6584a50f0d8b9 ;;
@@ -201,6 +260,8 @@ if hashlib.sha256(pathlib.Path(sys.argv[1]).read_bytes()).hexdigest() != sys.arg
 PY
     unzip -q "$cache/tools.zip" -d "$cache"
     mkdir -p "$ANDROID_HOME/cmdline-tools"
+    # An interrupted extraction may leave this exact version incomplete.
+    rm -rf "$ANDROID_HOME/cmdline-tools/$CLOUD_ANDROID_COMMAND_TOOLS"
     mv "$cache/cmdline-tools" "$ANDROID_HOME/cmdline-tools/$CLOUD_ANDROID_COMMAND_TOOLS"
     rm -rf "$cache"
     trap - RETURN
