@@ -72,18 +72,28 @@ for component in $components; do
       make -C workloads/operational-logging test build ;;
     infra)
       fixture_history 16f37b6c3bcc9b9502fd6e0000bc13cffd399433 bebfb8c9659a132a0e089ecf673b310a49a95fe2 2bb58075c1b537676b9ee3c1d71831ce68d08937
+      fixture_history 8589d879a351b09d7ab8c164443e9735e1308b79 2cb5a13795c8acd1e01564b223c17ec5ea23f7b9 01caa654b79c42ba62e8aed5340ee53d0be20fd6 e51fae56f9adf2334c5ab4640970ecf6d8b1b670 af78e96f2882d51e0d96a18b202cd2bb0954c5ef cb71307f943eaac3250cb4099dd2ebd5a09c6f74 2762d220045464de79d2c1e9fe20f8439b9aa2b5 ab1aab551cf5cd7924c38cca339c17620c1fb4cf 7d8d7f8e007696c42d77d2ca70724cc61f4c76c9
       cargo test --locked --manifest-path tools/example.invalid/rust/Cargo.toml
+      cargo build --locked --release --manifest-path tools/example.invalid/rust/Cargo.toml --bins
+      python3 tools/example.invalid/rust/tests/config_e2e.py
+      python3 tools/example.invalid/rust/tests/config_policy_e2e.py
+      python3 tools/example.invalid/rust/tests/netdata_e2e.py
+      python3 tools/example.invalid/rust/tests/deployment_validate_e2e.py --native tools/example.invalid/rust/target/release/arbuzas-deployment-validate --candidate-deploy tools/example.invalid/deploy.sh
+      python3 tools/example.invalid/rust/tests/meshcentral_validate_e2e.py --native tools/example.invalid/rust/target/release/arbuzas-deployment-validate --candidate tools/example.invalid/deploy.sh
+      python3 tools/example.invalid/rust/tests/deployment_service_plan_e2e.py
+      python3 tools/example.invalid/rust/tests/deployment_pure_policy_e2e.py tools/example.invalid/rust/target/release/arbuzas-deployment-validate
+      python3 tools/example.invalid/rust/tests/qbittorrent_runtime_e2e.py
+      python3 tools/example.invalid/rust/tests/tailscale_route_e2e.py
       cargo test --locked --manifest-path workloads/shared-rust/telegramweb/Cargo.toml --all-features
       cargo test --locked --manifest-path infra/example.invalid/tiny-vless/rust/Cargo.toml
       cargo build --locked --release --manifest-path infra/example.invalid/tiny-vless/rust/Cargo.toml
       python3 infra/example.invalid/tiny-vless/test_rate_limit.py
       python3 infra/example.invalid/tiny-vless/test_host_policy.py
       (cd infra/example.invalid/netdata/web-client && npm test && npm run build)
-      python3 infra/example.invalid/jellyfin/test_bootstrap.py
       python3 tools/example.invalid/test_compose_rollback.py
       bash tools/example.invalid/test_deployment_reporting.sh
       bash tools/example.invalid/test_host_mirror_secret_policy.sh
-      bash tools/example.invalid/test_release_env_permissions.sh
+      python3 tools/example.invalid/rust/tests/release_env_e2e.py
       bash tools/example.invalid/test_satiksme_analyzer_secret_migration.sh ;;
     automation) bash automation/task-executor/scripts/drain_runner_smoke_test.sh ;;
   esac

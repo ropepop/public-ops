@@ -49,6 +49,11 @@ the existing installed tools. On supported Linux cloud machines it provisions
 missing development tools and prepares dependencies from the committed
 manifests and lockfiles. Installation does not run source synchronization,
 generate tracked application assets, publish databases, or deploy services.
+Linux recipes pin Node 26.9.0, Rust 1.94.0, Go 1.26.7, and SpacetimeDB 2.6.0.
+Machines without administrator access use verified official user-local CMake
+and Brave archives; other required native libraries must be present in the
+base image. Mac uses its existing tools. Source `tools/cloud/env.sh` before
+direct commands in a fresh cloud shell.
 
 Use the same named profile for setup and checks:
 
@@ -79,6 +84,10 @@ follow the task's local guidance. Root AGENTS owns finish and WIP submission.
 Allow the package-manager and official tool-download destinations needed by
 the recipes and the GitHub destinations needed to fetch and push. Preserve
 existing access boundaries; extra network access does not grant credentials.
+The verified current Codex preset needs these additional hosts: `nodejs.org`,
+`go.dev`, `sh.rustup.rs`, and `storage.googleapis.com` (Go archive redirects).
+Save changed domain settings in the environment panel and save the draft
+before retrying access; a pending draft alone did not update the live proxy.
 Test the prepared environment before publishing, then verify it again in a
 new task. Existing tasks retain their own saved workspace state.
 
@@ -117,9 +126,30 @@ setup twice. Verify each received version against the preceding GitHub push.
 Keep verification gaps explicit; an environment being created is not proof
 that source was fetched, tested, and pushed successfully.
 
-Implementation checkpoint, 2026-10-03: the source helper passed 12 disposable
-real-Git scenario groups, including incoming work, WIP/deletion saves, unrelated
-staged and unstaged files, divergence, cloud branches, detached checkouts,
-rejected/racing pushes, and interrupted verification retries. Whole-repository
-dependency setup passed twice on Mac. Full component checks, fresh Linux setup,
-and the sequential cloud handover remain in progress at this checkpoint.
+Verified preparation, 2026-10-03:
+
+- The source helper passed 12 disposable real-Git scenario groups on Mac and
+  Codex Linux: incoming work, WIP/deletion saves, unrelated staged/unstaged
+  files, divergence, cloud branches, detached checkouts, rejected/racing pushes,
+  and interrupted verification retries.
+- Whole-repository dependency setup passed twice on Mac and twice consecutively
+  on fresh Codex Linux (UID 1000). The initial missing-sudo and redirected Go
+  download failures were repaired and retried successfully.
+- Mac checks covered all active profiles. Train runtime journeys and Tuvuma's
+  disposable database integration passed. Infrastructure used current native
+  fixtures; the retired Jellyfin Python test and stale extracted-shell release
+  permission wrapper were replaced with existing native checks. Native release
+  env verification passed 26 file cases, interruption, ownership, and retry
+  checks. The complete Linux-root Jellyfin HTTP fixture and live host/device
+  acceptance remain outside the portable source recipe.
+- Mac system proxy interception was reproduced; command-scoped loopback proxy
+  bypass fixed the disposable Housekeeper checks. The full Housekeeper checks
+  then passed. Linux's disposable Brave fixture also passed in Codex.
+- Cursor's private personal `ops` build
+  `bld-20261003-00000000-0000-4000-8000-000000000000` prepared all dependencies
+  successfully from `fb027be4b42d084d900b7811a9fb250645c48b7e` and was activated.
+  Its environment is `00000000-0000-4000-8000-000000000000`, with stale-build
+  updating enabled at threshold zero.
+
+Sequential source receipt/submission proof is recorded separately in
+`CLOUD_HANDOVER_TRIAL.md`; the new-task trial is still pending at this checkpoint.
