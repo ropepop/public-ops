@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# Source checks and upstream build programs must not receive deployment credentials.
+unset OPS_DEPLOY_SSH_KEY_B64 OPS_DEPLOY_KNOWN_HOSTS_B64 OPS_TAILSCALE_OAUTH_SECRET \
+  OPS_ANDROID_KEYSTORE_B64 OPS_ANDROID_KEYSTORE_FILE OPS_ANDROID_KEYSTORE_PASSWORD \
+  OPS_ANDROID_KEY_ALIAS OPS_ANDROID_KEY_PASSWORD
 # Disposable fixture files use their canonical public modes on every host.
 umask 022
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

@@ -77,7 +77,7 @@ provision_linux() {
   fi
   if [[ "$pixel_needed" == 1 ]]; then
     [[ "$(uname -m)" == x86_64 ]] || { echo 'Pixel Android SDK/NDK builds require an x86_64 Linux host.' >&2; exit 1; }
-    for pair in unzip:unzip bzip2:bzip2 rg:ripgrep ps:procps; do
+    for pair in unzip:unzip bzip2:bzip2 cpp:cpp rg:ripgrep ps:procps; do
       command -v "${pair%%:*}" >/dev/null || packages+=("${pair#*:}")
     done
     for pair in nc:netcat-openbsd expect:expect; do

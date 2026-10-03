@@ -63,6 +63,13 @@ An incomplete read-only Android SDK selects the user-local SDK. Android uses
 a fresh Gradle process so a cached daemon cannot retain obsolete proxy settings.
 Managed Codex Java reuses the inherited proxy and a user-local copy of the configured system trust store with the provided public proxy certificate. Explicit caller Java settings retain ownership. TLS verification stays enabled.
 Mac uses its existing tools. Source `tools/cloud/env.sh` before direct commands in a fresh cloud shell.
+Linux's pinned Dropbear 2025.89 build uses the publisher's official GitHub
+source and unchanged release script, verifying its immutable commit before
+execution and the existing archive checksum before compilation. Mac and
+explicit custom versions retain their existing vendor download path. The
+existing access-build owner owns both routes; no Mac copy or private relay is
+needed for Linux source acquisition. Linux setup provisions a missing `cpp`
+alongside its other existing native prerequisites.
 Codex setup does not install a VPN daemon. For TCP deployment, use its managed runtime skill's maintained socat installer; if that skill is supplied only through resource reads, save its exact linked installer in an ignored directory and provide `RUNTIME_SKILL_DIR` before setup. Offline setup can proceed without this deployment-only tool, but deployment preflight cannot.
 
 Use the same named profile for setup and checks:
@@ -77,7 +84,7 @@ Use the same named profile for setup and checks:
 | `automation` | Active server task-executor automation |
 | `pixel-android` | Pixel Android modules and their native Rust inputs |
 | `pixel-runtime` | Device runtime and historical parity checks |
-| `pixel-access` | Offline Dropbear/Tailscale Android access builds |
+| `pixel-access` | Dropbear/Tailscale Android access builds; downloads public sources, with no device effects |
 | `pixel-tools` | Registry, transport, cleanup, monitoring and documentation checks |
 
 Recipes reuse each component's existing checks. Follow its local AGENTS/README
@@ -182,10 +189,10 @@ all 13 real-Git scenario groups passed in Mac and both clouds. Cursor's older
 cached startup error was resolved by the refreshed active image, and its fresh
 automatic-start check passed. The Mac was synchronized with those earlier saved results.
 
-Full component checks were run on Mac. Cloud verification covered complete
+In that earlier server-only trial, full component checks were run on Mac. Cloud verification covered complete
 dependency setup, source synchronization, automation checks, and Codex's
 disposable Brave fixture. Full component check runs in both clouds and the
-Linux-root Jellyfin HTTP fixture were not run. Live host and phone acceptance
+Linux-root Jellyfin HTTP fixture were not run at that checkpoint. Live host and phone acceptance
 require their separate operational workflows.
 
 ## Unified migration and deployment verification
@@ -204,7 +211,7 @@ The earlier source-only trial above does not establish cloud deployment readines
 
 ## Runtime vault and direct deployment
 
-Store these bindings only in each provider's private `ops` runtime vault. Cursor's My Secrets form supports `Runtime Secret` redaction and `Apply to: ropepop/ops`; use that repository restriction, never All repositories. User secrets are injected at agent start rather than saved into Build snapshots. Codex bindings must belong to this Only me environment, not personal/global scope. They are cleared by setup before dependency and build programs run. Never put their values in source, start instructions, cached build images, logs or reports.
+Store these bindings only in each provider's private `ops` runtime vault. Cursor's My Secrets form supports `Runtime Secret` redaction and `Apply to: ropepop/ops`; use that repository restriction, never All repositories. User secrets are injected at agent start rather than saved into Build snapshots. Codex supports environment-owned variables or [Personal vault variables restricted to Selected environments](https://learn.chatgpt.com/docs/environments/cloud-environments#supply-personal-values) with only this Only me `ops` environment, explicitly requested by it; never All environments. These are runtime environment variables, not HTTPS network-secret placeholders. Both setup and source-check recipes clear them before dependency, fixture and build programs run. The deployment owner receives them separately when needed. Never put their values in source, start instructions, cached build images, logs or reports.
 
 | Binding | Destination and meaning |
 | --- | --- |

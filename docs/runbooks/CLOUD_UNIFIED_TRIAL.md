@@ -1,10 +1,13 @@
 # Unified ops / Pixel verification — 2026-10-03
 
-Status: implementation and verification in progress. This record does not claim cloud deployment or real Ticket acceptance has passed.
+Status: source handover completed; combined setup, source checks and cloud preparation have been exercised. Production access, independent deployments from both clouds and real Ticket acceptance remain incomplete. The latest receipts are at the end; earlier failures remain historical failures.
+
+Each section records its own checkpoint. Later receipts supersede earlier
+pending source/setup checks; they do not establish production deployment.
 
 ## Migration
 
-- Pixel source revision: `1c9adfd3167c39e9129eae3a67eb157cdca40658` (current local source, including three unpublished reversal commits).
+- Pixel source revision at import: `1c9adfd3167c39e9129eae3a67eb157cdca40658` (including three reversal commits that were unpublished before import).
 - Import: native Git subtree import without squashing or rewriting original history.
 - Inventory: all 906 imported tracked files retained their exact original Git blobs after physical relocation, before subsequent intended path repairs.
 - The complete sanitized path/blob inventory is saved in `archive/pixel/import/source-inventory.json`. Original reversal commits are reachable from the combined history: `1c9adfd`, `a8f1d21`, `d0c6d23`.
@@ -23,7 +26,7 @@ Status: implementation and verification in progress. This record does not claim 
 - Pixel keyboard gate passed in a disposable network-disabled Linux container: 36 cases plus owner/child cancellation. This local Linux proof is separate from provider execution.
 - Native source-footprint CLI passed 46 frozen comparisons plus a relocated-subtree regression. Frozen limits and baseline commits are unchanged. The actual older reduction contract still has the same eight failures before and after migration: combined source changed from 64,014 to 63,948 lines against the retained 37,622 limit; all ten previously changed protected-file names remain identical. This is inherited Rust-migration debt, not a passing reduction claim.
 - All active server checks passed on Mac: Ticket, Train, Satiksme, Tuvuma, Housekeeper, logging, infrastructure and automation. Ticket and Satiksme were rerun against a stable recipe after an editing race interrupted their first wrapper exit.
-- Combined Mac setup passed twice against final code: all eight server profiles on each pass plus two complete Pixel passes (205.08 and 201.87 seconds). Each Pixel pass built the Android app/test APK and passed 160 suites / 1,162 JVM tests with zero failures, errors or skips. Deliberately invalid inherited deployment/signing bindings were cleared before build programs and did not appear in logs.
+- Combined Mac setup passed twice against that migration checkpoint: all eight server profiles on each pass plus two complete Pixel passes (205.08 and 201.87 seconds). Each Pixel pass built the Android app/test APK and passed 160 suites / 1,162 JVM tests with zero failures, errors or skips. Deliberately invalid inherited deployment/signing bindings were cleared before build programs and did not appear in logs.
 - Pixel access checks passed: existing transport/ADB fixtures and actual Android-arm64 Dropbear 2025.89 / Tailscale v1.80.3 cross-builds. Generated access files remain ignored and user-owned.
 - Pixel runtime passed all 42 existing scripts plus 26 actual cleanup CLI/filesystem/process comparisons. Pixel tools passed the registry/contracts checks, nine executable monitor tests replaying 49 old tests, 24 workspace-cleanup comparisons with private/server isolation, and 22 cleanup caller/outbox cases.
 - The existing atomic installer proof passed in a network-disabled Linux container using the current Kotlin-emitted command: reproduced the old text-file-busy failure, verified atomic replacement and preservation of the executable on a partial-copy failure.
@@ -244,16 +247,18 @@ These cached starts installed the newly required Python 3.14.3/Unicode 16,
 Binaryen 130 and missing fixture tools after pulling the revised recipe.
 Both retained the required Node, Rust, Go, Spacetime and Android toolchains.
 Cursor's single aggregate check completed with three failures, recorded below.
-Codex's unchanged aggregate is still in progress; partial component passes
-do not establish an aggregate pass.
+Codex's unchanged aggregate was still in progress at this checkpoint; its
+completed outcome is recorded below. Partial component passes do not establish
+an aggregate pass.
 
 Cursor's manually rebuilt snapshot
-`bld-20261003-00000000-0000-4000-8000-000000000000` is Active and Success,
+`bld-20261003-00000000-0000-4000-8000-000000000000` became Active and Success,
 with repository ref exactly `f17dfaa0bc614da1821e3fdad7d0f74679257a24`.
 The provider reports a 14:33–14:49 Europe/Riga build interval. The repository
 configuration retains `bash tools/cloud/setup.sh all` for install and
 `python3 tools/agents/sync.py start && bash tools/cloud/setup.sh all` for start.
-The earlier image and failed Build receipts above remain historical evidence.
+The later `c8a` receipt supersedes this image. Earlier images and failed Build
+receipts remain historical evidence.
 
 A fresh task, `bc-00000000-0000-4000-8000-000000000000`, verified that its
 actual harness selected this exact environment and Build. It received the
@@ -346,12 +351,12 @@ retaining an inner temporary variable after it leaves scope: exit 1,
 admission cases and retained run-ID dispatch checks. Each temporary owner
 now runs in its own native shell scope with `EXIT` cleanup; command order,
 admission checks and restarts are unchanged. The original Mac fixture passed
-with that exact candidate in 17.49s. Actual cloud retry remains required.
+with that exact candidate in 17.49s. Actual cloud retries are recorded below.
 
 Cursor's separate source-preservation suite passed in 6s. The frozen footprint
 suite passed all 46 comparisons in 4s, with every oracle and limit retained.
 The live source-footprint gate still failed its eight inherited reduction
-checks at this checkpoint: 63,950 lines versus the 37,622 cap. Source was
+  checks at this checkpoint: 63,950 lines versus the 37,622 cap. Source was
 clean and pathless finish remotely verified the exact saved commit. No real
 mirror, device, credential or production effects were performed.
 
@@ -412,7 +417,7 @@ failures; four corrected, unchanged-assertion fixtures passed on Mac
 shebangs. The reconcile fixture's fake loop alone uses equivalent POSIX
 syntax, preserving its three Android-shaped process arguments. Product
 startup scripts, process adapters, assertions, time limits and historical
-comparisons are unchanged. Full runtime retries are still required.
+comparisons are unchanged. Complete runtime retry passes are recorded below.
 
 Codex passed the Linux NDK selector but its existing Dropbear archive
 download returned HTTP 403. The [publisher-endorsed mirror](https://github.com/mkj/dropbear/releases/tag/DROPBEAR_2025.89)
@@ -427,5 +432,89 @@ download path; Codex access remains unverified beyond NDK selection.
 Cursor's new build
 `bld-20261003-00000000-0000-4000-8000-000000000000` became Active and
 Success, with repository ref `ffc05a98` and a 15:30–15:44 Europe/Riga
-build interval. A fresh task must verify this exact Build, automatic
-source refresh and setup completion separately.
+build interval. Its fresh task verified the exact Build, automatic source
+refresh and setup completion as recorded below.
+
+## Complete runtime retries and fresh Cursor start, 2026-10-03
+
+Both actual cloud tasks pulled exactly
+`581f11ce89bd66cd5143ff5fe31b06fe3f62cdda`, with clean source. Their complete
+unchanged Pixel runtime profile passed, including all 42 fixture headers:
+
+| Provider | Runtime setup | Complete runtime check |
+|---|---|---|
+| Cursor | Pass, 108s | Pass, 151s |
+| Codex | Pass, 165.69s | Pass, 190.84s |
+
+Both finished without source writes and remotely verified the same commit.
+These are affected-profile retries, not fresh all-profile aggregates. The
+original failed aggregates and unchanged live footprint debt remain recorded.
+
+Fresh Cursor task `bc-00000000-0000-4000-8000-000000000000` verified its
+actual environment and Build through the offered harness tools. The exact
+Build ID is `bld-20261003-00000000-0000-4000-8000-000000000000`; a spelling
+error in its first report was corrected against the live `buildId` field.
+The prepared source was exactly `ffc05a98`. Automatic start began at
+12:49:23 UTC, applied incoming 1 to exact `581f11ce` before dependencies,
+and completed with status 0 at 12:51:07 UTC (104.879s). The task-local
+completion file and exited parent process supplied completion proof.
+
+After startup, both explicit combined setup passes succeeded (89.891s /
+87.971s). The task verified the existing Node/Rust/Go/Spacetime/Python/Unicode/
+Binaryen and Android pins listed above. Its owning Pixel environment selected
+the existing Java 17, while the provider's default remained Java 21. No global
+Java preference changed. Metadata-only checks verified all 34 classified
+private mirror files at 0600, the real Pixel access directory at 0700, and
+both existing access identities at 0600. No credential contents were read.
+
+All seven runtime vault bindings were still absent. Docker was also absent:
+no CLI, daemon, socket or unit files. The task did not start a daemon or count
+the separate keyboard container gate as passed in Cursor. Earlier local and
+Codex container receipts remain separate evidence. Pathless finish verified
+`HEAD = origin/main = 581f11ce` with a clean attached `main`.
+
+Codex's first-class environment status confirmed restricted, enforced HTTP
+policy with neither existing Dropbear download host permitted. It offered
+read-only status and execution permission tools, but no managed domain-grant
+tool. Proxy, CA and policy were preserved; no denied destination was reached
+through another transport.
+
+A separate public publisher probe used the already permitted official GitHub
+repository. It verified exact upstream commit
+`179de98f7b9584a309ffc48e39c61da940760740` before running the publisher's
+unchanged `release.sh`. On actual Codex Linux, cloning and release preparation
+both exited zero, producing exactly the existing 2,374,006-byte archive and
+pinned SHA256 in 3.081s. Its disposable directory was removed. This proves
+the public source/archive producer, not the complete access build or production
+connectivity. Adoption in the existing build owner and its affected-profile
+check are recorded separately when verified.
+
+## Pinned Linux access-source owner and credential isolation
+
+The existing Dropbear builder now uses that official publisher on Linux for
+its current default version. It clones without checking out files, verifies
+the immutable upstream commit, then checks out and executes the original
+publisher script. The existing archive checksum still gates extraction and
+compilation. Mac and explicit custom versions retain their existing vendor
+path. Fresh child staging is cleaned on exit, including a reused work-directory
+retry; Linux setup explicitly provisions a missing `cpp`.
+
+Representative entrypoint guards passed: wrong upstream commit before script
+execution, wrong archive hash before downstream effects, clone/publisher
+failures, missing publisher tools, non-GNU Linux tar rejection, unchanged
+Mac/custom-version routing, manual-work sentinel preservation and retry cleanup.
+Independent review found no alternate download owner, URL retry chain, proxy
+change or private source relay. The Mac's complete access profile passed with
+the modified builder, including the existing transport/ADB fixtures and actual
+Android-arm64 Dropbear/Tailscale builds. Actual cloud access retries remain
+the final integration check for this source repair.
+
+Source-check recipes now clear the same eight deployment inputs as setup,
+before fixture or upstream build programs. A disposable actual-entrypoint
+witness showed that the original check recipe forwarded all eight synthetic
+markers to Dropbear/Gradle, while the corrected recipe forwarded zero. Both
+bounded probes stopped before downloads or builds, and no marker values
+entered output. The deployment owner and shared environment selector are
+unchanged; their existing deployment regression passed in 4.77s, retaining
+signer delivery, strict identity checks, persistent-state ownership and
+cancellation/cleanup behavior.
