@@ -301,7 +301,12 @@ case "${cmd}" in
     ;;
   shell)
     shell_cmd="$*"
-    if [[ "${shell_cmd}" == *"/orchestrator-action-results/"* ]]; then
+    if [[ -n "${FAKE_REMOTE_TAR:-}" && "${shell_cmd}" == "su -c '/system/bin/sh -s'" ]]; then
+      root_script="$(cat)"
+      if [[ "${root_script}" == *'tar -cf -'* ]]; then
+        cat "${FAKE_REMOTE_TAR}"
+      fi
+    elif [[ "${shell_cmd}" == *"/orchestrator-action-results/"* ]]; then
       if [[ "${shell_cmd}" == *"test -f "* ]]; then
         [[ -f "${state_dir}/remote-action-result.json" ]]
       elif [[ "${shell_cmd}" == *"cat "* || "${shell_cmd}" == *'"cat"'* ]]; then

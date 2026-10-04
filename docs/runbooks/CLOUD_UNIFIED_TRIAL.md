@@ -79,6 +79,18 @@ second workflow. Full support requires direct deployment from both clouds.
   neither stopped nor repeated. Source stayed clean and pathless finish verified
   that checked commit on GitHub. Packaging diagnosis is pending; this is not a
   full Linux pass.
+  Isolated synthetic runtime/component packaging passed on Mac and Cursor;
+  neither packager caused the failure. Tracing the unchanged fixture on Cursor
+  at `c2754989da6fabce438dc87bc2260b76f70f6d4d` reproduced exit 2 in its
+  `mirror-pull` case. A disposable diagnostic copy retained only synthetic
+  child logs: GNU tar rejected the empty archive stream. The fixture's ADB mock
+  supported its former pull command but returned no bytes for the current
+  streamed root-shell archive. Mac's tar accepted the empty input, hiding the
+  defect. The mock now supplies its existing owned archive for that exact
+  streamed command; production transport, mirror commands and assertions are
+  unchanged. The repaired fixture passed on Mac, including all 133 admission
+  cases and the frozen/current dispatch comparison. Shell syntax and whitespace
+  passed. Affected Linux verification remains pending.
   This fresh VM had no durable Tailscale state and made no private connections.
 - Existing deployment-runtime checks, shell/Python syntax and local document
   links passed. The moved historical trial retains its exact original bytes.
