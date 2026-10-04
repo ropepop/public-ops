@@ -15,7 +15,7 @@ preemption and panel protection still own that decision.
 ## Build
 
 Use installed Rust with `rustup target add aarch64-linux-android` and the existing
-Android NDK. `../../scripts/android/build_ticket_root_keyboard.sh` builds the
+Android NDK. `../../tools/build_ticket_root_keyboard.sh` builds the
 locked, offline package using the NDK's Android API 29 linker. Gradle's existing
 `buildTicketRootKeyboard` task packages it and tracks the Rust source/manifest.
 The ordinary APK build and `ticket_screen` deployment stay authoritative.

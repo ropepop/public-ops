@@ -24,11 +24,12 @@ apt_install() {
 }
 
 provision_linux() {
-  local native=1 server_native=0 module_needed=0 pixel_needed=0 pixel_tools_local=0 web=0 go_needed=0 brave=0 cmake_local=0 java_local=0 java_trust_owned=0 managed_codex=0 packages=()
+  local native=1 server_native=0 module_needed=0 pixel_needed=0 pixel_tools_local=0 container_needed=0 web=0 go_needed=0 brave=0 cmake_local=0 java_local=0 java_trust_owned=0 managed_codex=0 packages=()
   [[ ! -f /etc/codex/network-policy.json ]] || managed_codex=1
   for component in $components; do
     case "$component" in
-      automation|pixel-keyboard-container) ;;
+      automation) ;;
+      pixel-keyboard-container) container_needed=1 ;;
       pixel-*) native=1; pixel_needed=1 ;;
       *) native=1; server_native=1 ;;
     esac
@@ -40,6 +41,7 @@ provision_linux() {
   for pair in git:git python3:python3 make:make curl:curl jq:jq tar:tar xz:xz-utils openssl:openssl ssh:openssh-client ssh-agent:openssh-client scp:openssh-client; do
     command -v "${pair%%:*}" >/dev/null || packages+=("${pair#*:}")
   done
+  if [[ "$container_needed" == 1 ]] && ! command -v docker >/dev/null; then packages+=(docker.io); fi
   if ! command -v socat >/dev/null; then
     if [[ "$managed_codex" == 1 ]]; then
       local installer="${RUNTIME_SKILL_DIR:+$RUNTIME_SKILL_DIR/scripts/ensure-socat.sh}" candidate
@@ -103,6 +105,16 @@ PY
     fi
   fi
   [[ "${#packages[@]}" == 0 ]] || apt_install ca-certificates "${packages[@]}"
+  if [[ "$container_needed" == 1 ]]; then
+    require_tool docker
+    require_tool dockerd
+    if [[ "$(id -u)" != 0 ]] && ! id -Gn "$(id -un)" | tr ' ' '\n' | grep -qx docker; then
+      can_apt_install || { echo 'Docker group access requires supported administrator access in the Linux base image.' >&2; exit 1; }
+      local privilege=(sudo -n)
+      "${privilege[@]}" groupadd -f docker
+      "${privilege[@]}" usermod -aG docker "$(id -un)"
+    fi
+  fi
   local cache arch target go_arch go_hash
   cache="$(mktemp -d "${TMPDIR:-/tmp}/ops-cloud-install.XXXXXX")"
   mkdir -p "$HOME/.local/bin" "$HOME/.local/share/ops-cloud"

@@ -758,3 +758,103 @@ transient wrapper credential/config files were absent after exits. Pathless
 finish verified unchanged source on shared main. There were no tracked source
 edits, PRs, deployment, service restart, ADB or phone/ticket effects in either
 probe. The Mac remains the only tracked-source writer.
+
+## Initial-plan continuation on 2026-10-04
+
+The original consolidated-workspace plan remains the acceptance contract.
+Source/build/storage evidence is not a substitute for either cloud's direct
+production deployment or the bounded live Ticket journeys.
+
+The Mac ran the shared start successfully at
+`0173ca1184232fe14fe784683f34310c6f2d39cc`. A fresh, strict, nonmultiplexed
+connection to Pixel's private SSH address succeeded with numeric UID 0, and
+the existing SSH-readiness owner passed. Two native Tailscale pings used the
+Warsaw relay. The phone had its expected address and listener; its existing
+guard accepted SSH on `tailscale0` without a Mac-only source restriction.
+These are Mac diagnostic results only, not cloud access or deployment proof.
+
+The existing Cursor task received that exact newer documentation checkpoint
+through a successful explicit shared start. Its next server-wrapper invocation
+timed out during the SSH banner exchange; the agent's same-command retry and
+later invocation also timed out. No delegated diagnostic child ran because
+the existing authenticated gate stopped each command and cleaned its temporary
+daemon/log. Consequently, Pixel peer state, native node-ID continuity and the
+cloud dataplane cause remain unverified. Durable private state and lock retained
+their restricted ownership/modes, source remained clean, and pathless finish
+verified the checkpoint. There were no production or phone effects.
+
+Current official Cursor documentation assigns dependency installation to the
+Build, optional `start` to services, and cloud work instructions to `AGENTS.md`.
+The repository now omits its redundant provider-start Git fetch and requires
+`sync.py start && setup.sh all` to succeed in the agent command phase before
+editing and on cached resumes. Native stale-build updating remains enabled
+with threshold zero. This is a supported phase correction, not proof of why
+the historical automatic fetch failed. A revised Build and fresh task must
+still prove the new preparation path. See [Cursor setup](https://cursor.com/docs/cloud-agent/setup)
+and [Cursor Builds](https://cursor.com/docs/cloud-agent/builds).
+
+A fresh run of the existing native footprint owner preserved and verified the
+immutable baselines, then failed the same eight earlier migration checks:
+Ops 37,636 lines, Pixel 26,314, combined 63,950 versus the retained 37,622-line
+cap; combined 2,571,265 bytes. All ten protected historical Rīgas Satiksme paths
+remain absent after the recorded earlier retirement. The counted large owners
+are live-wired, and the audit found no proved redundant removal that could
+close this contract incidentally. No baseline, exclusion, limit, metric, source
+formatting or retired phone component was changed to manufacture a pass.
+These failures remain separate, substantial Ticket migration work.
+
+The deployment owner now emits typed, selected-destination network diagnostics
+before cleaning a failed Cursor preflight. Its gate still fails and never runs
+the delegated deployment command. The existing disposable lifecycle suite and
+new hostile-data, destination-selection and stalled-native-command cases pass;
+the missing-diagnosis regression failed against the previous owner. Private
+status/log/ping data never appears in output. Shell syntax, Python compilation,
+diff checks and independent review passed. Actual cloud diagnosis remains a
+separate next probe.
+
+The explicit Linux keyboard-container setup now installs missing Docker through
+the existing package installer, preserves installed tools, and prepares the
+current Build user's group access. Cursor's Build invokes that existing profile
+after `all`; its startup command only starts Docker. Mac provisioning stays
+unchanged. The original isolated container command and pinned Rust image remain
+unchanged. Fresh Cursor administrator access, effective group/socket access,
+daemon capability and the actual container gate remain to be proved. The stale
+keyboard README build-owner path was also repaired.
+
+After the user completed OpenAI passkey sign-in, root reopened the existing
+private `ops` editor through supported Settings actions. Its inherited panel
+still showed the shared install/start instructions, six User-provided Personal
+Vault requests, Only me access and the original allowed-domain settings.
+Advanced exposed only an unset reusable Tailscale auth-key field, with no
+visible OAuth/tag/state-renewal controls. No credential or grant was changed.
+The bound edit/setup agent received a capability-only brief; it is not counted
+as a fresh restored task from the published environment.
+
+That setup agent reported environment
+`ccarenv_b64_Y2NhcmVudl8zNDBiMTA0YjczYmM4MTkxYWJjZjgzOTlhNjc2ZTYzMg`,
+configuration `00000000-0000-4000-8000-000000000000~cecfg_6ac09670163c819c8d552fff6d5972c8`,
+and draft `00000000-0000-4000-8000-000000000000~cecfgdraft_6f0140f009c4819c87f5f87d20194828`.
+Its runtime source configuration/version matched the draft base, but no exposed
+field proved newly restored publication. It received exact `0173ca11` with
+successful source start. One setup attempt failed with `read_only_filesystem`;
+the sanitized receipt did not retain a path/operation, so no more precise
+cause is claimed. All six runtime bindings were absent in that setup process.
+These are setup-task observations, not a fresh Personal Vault delivery trial.
+
+Its actual policy reported VPN false and no TCP destinations. Draft tools
+confirmed the inherited six User-provided variable requests and Package
+managers plus `go.dev`, `nodejs.org`, `sh.rustup.rs`, and
+`storage.googleapis.com`. Exposed callable tools had no sidecar OAuth/tag/state
+renewal or TCP-grant fields, draft-test action, publication action or new-task
+launcher. Connectivity was correctly skipped. The installed reference supports
+raw TCP CONNECT when separately granted, but actual durable Codex sidecar
+authorization and fresh private connectivity remain provider boundaries.
+
+The Mac explicit container setup passed with its installed tools. The first
+container gate found no running daemon; root resumed the existing stopped
+`ops-cloud-check` Colima instance without activating it, changing its saved
+configuration or rewriting SSH configuration. Using its explicit Docker
+context, the unchanged isolated gate then passed all 36 keyboard command cases
+plus owner/child cancellation. The default Docker context stayed unchanged and
+the helper instance was stopped after the check. This proves the Mac gate,
+not the still-required Cursor or Codex container/runtime criteria.

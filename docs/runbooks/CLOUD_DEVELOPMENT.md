@@ -76,7 +76,7 @@ Use the same named profile for setup and checks:
 
 | Profile | Source covered |
 | --- | --- |
-| `all` | All active profiles below |
+| `all` | All active source profiles below; select the container gate separately |
 | `ticket-web`, `ticket` | Ticket browser client, or its server/module/sidecar and client |
 | `train`, `satiksme`, `tuvuma` | The corresponding active app |
 | `housekeeper`, `logging` | qBittorrent housekeeper and shared operational logging |
@@ -86,6 +86,13 @@ Use the same named profile for setup and checks:
 | `pixel-runtime` | Device runtime and historical parity checks |
 | `pixel-access` | Dropbear/Tailscale Android access builds; downloads public sources, with no device effects |
 | `pixel-tools` | Registry, transport, cleanup, monitoring and documentation checks |
+| `pixel-keyboard-container` | Separate isolated keyboard process check; requires a running Docker daemon |
+
+The explicit container setup profile installs missing `docker.io` on Linux
+through the existing package installer and grants its current Build user Docker
+group access when needed. A fresh runtime must receive that group membership.
+Mac reuses installed Docker. Start the daemon in the runtime and run the gate
+separately.
 
 Recipes reuse each component's existing checks. Follow its local AGENTS/README
 for additional acceptance. Retained historical modules and archive directories
@@ -125,9 +132,25 @@ Current provider reference: [Codex Cloud environments](https://learn.chatgpt.com
 ## Cursor Cloud
 
 Update the existing personal `ops` environment for only `ropepop/ops`. The repository's
-`.cursor/environment.json` invokes the same shared dependency setup. Installation
-belongs to the cached Build; root AGENTS still requires a fresh source start
-and dependency refresh at the beginning of a task.
+`.cursor/environment.json` invokes the same shared dependency setup during the
+Build. Cursor's native checkout supplies the requested source. Before editing,
+and on every cached resume, run this in the agent's command phase:
+
+```bash
+python3 tools/agents/sync.py start && bash tools/cloud/setup.sh all
+```
+
+Wait for both commands to succeed before continuing source work. The shared
+helper safely brings in `main`, including on cloud branches and detached
+checkouts, then setup refreshes dependencies from the received manifests.
+Cursor's Build runs `all` setup followed by the explicit container setup profile.
+Its provider `start` command only runs `sudo -n service docker start`; source
+preparation remains under the shared agent instructions. Verify daemon access
+and run `bash tools/cloud/check.sh pixel-keyboard-container` in the actual fresh
+Cursor runtime; installation and a daemon-start message do not prove the gate.
+Earlier automatic-fetch failures remain recorded in `CLOUD_UNIFIED_TRIAL.md`.
+A fresh task from the revised Build must verify the exact received commit and
+successful preparation before editing; changing phases alone is not that proof.
 
 Enable Update stale builds with Staleness threshold `0` for this environment.
 Use `main` as the starting reference, publish through the shared finish helper,

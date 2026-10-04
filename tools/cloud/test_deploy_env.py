@@ -43,10 +43,23 @@ assert state.stat().st_mode & 0o777 == 0o600
 pathlib.Path(os.environ['DAEMON_PID_FILE']).write_text(str(os.getpid()))
 pathlib.Path(os.environ['DAEMON_STATE_FILE']).write_text(str(state))
 sock=socket.socket(socket.AF_UNIX); sock.bind(path)
+if os.environ.get('NETWORK_LOG_FILE'):
+    print(pathlib.Path(os.environ['NETWORK_LOG_FILE']).read_text(),flush=True)
 while True: time.sleep(1)
 ''')
     (bin_dir / 'tailscale').write_text('''#!/usr/bin/env python3
 import json,os,pathlib,sys,time
+if os.environ.get('NETWORK_CALL_REPORT'):
+    with pathlib.Path(os.environ['NETWORK_CALL_REPORT']).open('a') as output:
+        output.write(json.dumps(sys.argv[1:])+'\\n')
+if 'status' in sys.argv:
+    print(pathlib.Path(os.environ['NETWORK_STATUS_FILE']).read_text())
+if 'ping' in sys.argv:
+    if os.environ.get('NETWORK_PING_WAIT'):
+        pathlib.Path(os.environ['NETWORK_PING_WAIT']).write_text(str(os.getpid()))
+        time.sleep(120)
+    print(pathlib.Path(os.environ['NETWORK_PING_FILE']).read_text())
+    raise SystemExit(int(os.environ.get('NETWORK_PING_EXIT','0')))
 if 'logout' in sys.argv:
     pathlib.Path(os.environ['LOGOUT_REPORT']).write_text('unexpected logout')
     raise SystemExit(1)
@@ -197,6 +210,80 @@ else:
         result = invoke(extra=fields)
         assert result.returncode != 0 and not report.exists()
         restored()
+    # Exercise the failure boundary with hostile native-tool data. Diagnostics
+    # must select this destination only and never turn failed auth into a deploy.
+    network_status = root / 'network-status.json'
+    network_ping = root / 'network-ping.txt'
+    network_log = root / 'network-log.txt'
+    network_calls = root / 'network-calls.jsonl'
+    leak = 'PRIVATE-LEAK-MARKER'
+    network_log.write_text('derphttp: derp-9 TLS handshake timeout '+leak+'\nproxyconnect tcp: connection refused '+leak+'\n')
+    cases = [
+        ('server', {'BackendState': 'Running', 'Self': {'ID': 'n12345678901CNTRL', 'PrivateKey': leak},
+                    'Peer': {'selected': {'TailscaleIPs': ['192.0.2.1'], 'Online': True, 'Active': False,
+                                         'InNetworkMap': True, 'InMagicSock': True, 'InEngine': False,
+                                         'RxBytes': 0, 'TxBytes': 10, 'HostName': leak},
+                             'other': {'TailscaleIPs': ['192.0.2.1'], 'Online': False, 'AuthURL': leak}},
+                    'AuthURL': leak},
+         'pong from '+leak+' (192.0.2.1) via DERP(waw) in 12ms\n', 0),
+        ('pixel', {'BackendState': leak, 'Self': {'ID': 'n'+leak+'\nCNTRL'},
+                   'Peer': {'other': {'TailscaleIPs': ['192.0.2.1'], 'Online': True, 'PrivateKey': leak}},
+                   'User': {'Secret': leak}},
+         'no response from '+leak+'; timed out\n', 1),
+    ]
+    diagnostic_fields = {'backend_state', 'self_id', 'peer_present', 'peer_online', 'peer_active',
+                         'peer_in_network_map', 'peer_in_magic_sock', 'peer_in_engine',
+                         'peer_rx_zero', 'peer_tx_zero', 'status_error', 'ping_responded',
+                         'ping_route', 'ping_error', 'derp_regions', 'log_categories'}
+    for target, status, ping, ping_exit in cases:
+        network_status.write_text(json.dumps(status))
+        network_ping.write_text(ping)
+        network_calls.unlink(missing_ok=True)
+        report.unlink(missing_ok=True)
+        result = invoke(target, extra={'AUTH_EXIT': '255', 'NETWORK_STATUS_FILE': str(network_status),
+                                      'NETWORK_PING_FILE': str(network_ping), 'NETWORK_LOG_FILE': str(network_log),
+                                      'NETWORK_PING_EXIT': str(ping_exit), 'NETWORK_CALL_REPORT': str(network_calls)})
+        output = result.stdout + result.stderr
+        assert result.returncode != 0 and not report.exists(), 'Failed authentication ran the deployment child'
+        assert leak not in output, 'A private native-tool field was printed'
+        diagnostics = [line.removeprefix('Cursor network diagnostic: ') for line in output.splitlines()
+                       if line.startswith('Cursor network diagnostic: ')]
+        assert len(diagnostics) == 1, 'Failed SSH lost its safe network diagnosis before cleanup'
+        diagnostic = json.loads(diagnostics[0])
+        assert set(diagnostic) == diagnostic_fields
+        assert diagnostic['derp_regions'] == [9]
+        assert set(diagnostic['log_categories']) == {'tls', 'derp', 'proxy', 'connectivity'}
+        calls = [json.loads(line) for line in network_calls.read_text().splitlines()]
+        pings = [call for call in calls if 'ping' in call]
+        assert len(pings) == 1 and '--c=1' in pings[0] and '--timeout=5s' in pings[0]
+        assert pings[0][-1] == ('192.0.2.1' if target == 'server' else '192.0.2.1')
+        if target == 'server':
+            assert diagnostic['backend_state'] == 'Running' and diagnostic['self_id'] == 'n12345678901CNTRL'
+            assert diagnostic['peer_present'] and diagnostic['peer_online'] and not diagnostic['peer_active']
+            assert diagnostic['peer_in_network_map'] and diagnostic['peer_in_magic_sock'] and not diagnostic['peer_in_engine']
+            assert diagnostic['peer_rx_zero'] and diagnostic['peer_tx_zero'] is False
+            assert diagnostic['ping_responded'] and diagnostic['ping_route'] == 'derp' and diagnostic['ping_error'] == 'none'
+        else:
+            assert diagnostic['backend_state'] == 'unknown' and diagnostic['self_id'] is None
+            assert not diagnostic['peer_present'] and diagnostic['peer_online'] is None
+            assert not diagnostic['ping_responded'] and diagnostic['ping_error'] == 'timeout'
+        restored()
+    # A wedged native diagnostic must still finish and remove its process.
+    network_status.write_text(leak)
+    network_wait = root / 'network-ping.pid'
+    report.unlink(missing_ok=True)
+    started = time.monotonic()
+    result = invoke(extra={'AUTH_EXIT': '255', 'NETWORK_STATUS_FILE': str(network_status),
+                           'NETWORK_PING_WAIT': str(network_wait), 'NETWORK_PING_FILE': str(network_ping)})
+    assert time.monotonic() - started < 12, 'Failure diagnostics blocked cleanup'
+    output = result.stdout + result.stderr
+    assert result.returncode != 0 and not report.exists() and leak not in output
+    diagnostic = json.loads(next(line.removeprefix('Cursor network diagnostic: ') for line in output.splitlines()
+                                 if line.startswith('Cursor network diagnostic: ')))
+    assert diagnostic['status_error'] == 'invalid' and diagnostic['ping_error'] == 'timeout'
+    state = subprocess.run(['ps', '-p', network_wait.read_text(), '-o', 'stat='], capture_output=True, text=True)
+    assert not state.stdout.strip() or state.stdout.strip().startswith('Z'), 'Diagnostic left a native process alive'
+    restored()
     # The native kernel lock holds the entire shared state/config lifetime.
     # A cancelled waiter must leave the active daemon and deployment untouched.
     command = ['python3', '-c', inspect, 'example.invalid', 'nc 192.0.2.1 22', '192.0.2.1', str(report), 'wait']
