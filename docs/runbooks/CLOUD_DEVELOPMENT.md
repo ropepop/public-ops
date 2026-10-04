@@ -300,9 +300,16 @@ are retained or printed, and timeout/cancellation removes the diagnostic client.
 
 The unfinished trial has an opt-in `OPS_CLOUD_PRE_SSH_TSMP=1` experiment for
 Cursor only. It makes one bounded encrypted-path check before the original
-SSH attempt and stops without SSH if that check fails. A successful check
+SSH attempt. First it gives the selected peer at most five seconds to appear
+in the native network map, including any stalled status read. Invalid or
+failed status reads stop immediately. This read-only wait shares the existing
+status parser; it does not require the peer's activity or engine flags. Then
+it makes one five-second TSMP probe and stops without SSH if that check fails.
+A successful check
 still requires strict authentication; a later failure reuses its receipt
-without another TSMP probe. Normal commands leave this experiment disabled.
+with the actual TSMP start time, without another TSMP probe. Typed map and
+phase receipts are emitted without the network map or private errors.
+Normal commands leave this experiment disabled.
 Remove the switch after actual server and Pixel observations decide whether
 to adopt or reject the prerequisite. A passing experiment alone is not proof
 of the original connection failure's cause.

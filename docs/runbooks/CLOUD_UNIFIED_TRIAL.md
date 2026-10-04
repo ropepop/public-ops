@@ -1192,3 +1192,62 @@ SSH. State/configuration preservation, pins, privacy and cleanup passed. Shell
 syntax, Python compilation, diff checks and independent final code/docs review
 passed. Normal-command behavior is unchanged. This is local fixture proof;
 the controlled actual cloud attempts remain pending.
+
+The actual task then received exact
+`f64b44eb3a1b216f18f71e5ec30a7619e20b16b1`, refreshed all dependencies in
+96.938 seconds and passed the affected Linux lifecycle suite in 44.292
+seconds. Its one server experiment, 11:11:12–11:11:13 UTC, exited one before
+SSH. The fixed prerequisite receipt ran from 11:11:12.942351 to
+11:11:12.949872 UTC: TSMP was attempted but returned `peer_unavailable`.
+Neither SSH nor the planned metadata-only child ran. There was no second
+probe, deployment or phone action. Owned cleanup and pathless GitHub
+verification passed; provider dockerd PID 2578 remained healthy. Pixel was
+held. This immediate prerequisite is not accepted as a repair.
+
+The effective cloud binaries were then checked through public version/help
+commands only. Both are the pinned Tailscale 1.102.4. Native `up --timeout`
+waits for the local backend to run. The actual `wait --help` says that in
+userspace mode it also waits only for that local backend; it offers no
+selected-peer or network-map resource. It was therefore not run as a
+substitute for peer readiness. No status, connectivity probe, state or
+policy change occurred during this capability check. A bounded selected-peer
+map observation in the existing temporary experiment is being prepared;
+it must still be measured before adoption. The normal deployment path
+remains unchanged.
+
+An independent read-only review refreshed the
+[official Codex private-network guide](https://learn.chatgpt.com/docs/environments/cloud-environments#private-networking-vpn).
+It still documents reusable, ephemeral Tailscale auth keys, without a durable
+OAuth/tag or VPN-federation contract. This is a provider documentation gap,
+not proof that every underlying SDK lacks OAuth support. Pinned Tailscale
+1.102.4 [tsnet AuthKey resolution](https://github.com/tailscale/tailscale/blob/v1.102.4/tsnet/tsnet.go#L999-L1017)
+can resolve OAuth credentials when that feature is included and advertised
+tags are supplied. Its [resolver](https://github.com/tailscale/tailscale/blob/v1.102.4/feature/oauthkey/oauthkey.go#L26-L114)
+rejects OAuth without tags and permits no tag attribute in the credential
+suffix. Codex's sidecar build, tag wiring and non-ephemeral behavior remain
+unpublished and unproved. No credential was entered into an incompatible
+field, and no ephemeral substitute, hidden API or alternative network route
+was introduced. The refreshed app thread inventory contained no new task
+bound to the published ops environment.
+
+The temporary prerequisite now shares the existing native status parser and
+selected-IP lookup. One five-second monotonic budget waits for that peer's
+typed `InNetworkMap=true`, including a stalled native status read. A capped
+250ms interval only applies while the peer is absent; invalid or failed
+reads stop immediately. Online/activity/engine flags are not additional
+gates. Failure stops before TSMP, SSH and the child. A ready map permits
+exactly one existing five-second TSMP probe and then the unchanged strict
+SSH gate. The typed receipt records map outcome, elapsed time and the actual
+TSMP start; later diagnostics reuse that start without re-probing. Normal
+commands retain their original behavior while the switch is disabled.
+
+The new readiness assertion failed against the previous owner. After the
+change, the full local lifecycle suite passed: another peer and a string
+`true` cannot admit access; an arriving selected peer can; invalid status,
+native failure, absent map, real native hang and cancellation block all later
+actions. Both targets, strict-login failure after a successful prerequisite,
+private receipt reuse, cleanup, pins, state, configuration and output privacy
+passed. Shell syntax, Python compilation, diff and user-access checks passed;
+independent final review passed. These are local fixtures only. The next
+actual cloud observation is still required, and no causal fix or deployment
+pass is inferred from them.
