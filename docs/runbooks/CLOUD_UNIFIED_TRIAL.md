@@ -26,7 +26,7 @@ second workflow. Full support requires direct deployment from both clouds.
   read-only SSH stage timed out; reliable repeated connectivity remains unproved.
 - Signed-in activation and inspection-code journeys passed on 2026-10-04,
   including durable completion, result dismissal and code cleanup. No effect
-  was replayed. Later viewing activity prevented final natural-quiet proof.
+  was replayed. Natural quiet was subsequently verified at 17:32:17 UTC below.
 
 ## Current simplification work
 
@@ -61,8 +61,17 @@ second workflow. Full support requires direct deployment from both clouds.
   updating enabled at threshold zero. A non-draft replacement build from
   `main`, `bld-20261004-00000000-0000-4000-8000-000000000000`, succeeded from
   exact `85562252f3efce13089108448af8c2ac9f564e1a` and became active. Fresh
-  task `bc-00000000-0000-4000-8000-000000000000` was launched for bounded
-  setup/start verification; its results remain pending.
+  task `bc-00000000-0000-4000-8000-000000000000` confirmed that actual Build,
+  saved start exit zero, native Docker readiness and all seven approved
+  runtime-binding presence/nonempty booleans. No Docker repair was performed.
+  Combined setup passed twice in 36 and 25 seconds; both native Gradle metadata
+  tasks executed without application tests or APK assembly. Source and runtime
+  preservation tests and the isolated Linux keyboard container passed.
+  Phase one checked exact `0aae48b7d16701c429a4874a4d1d1c600cea8f92` and
+  remotely verified it without source changes. It identified the newer
+  `3a16e3b8b26892d686d79109d9e5c5c93a02dd9a` without claiming to check it.
+  Full active Linux checks against that newer saved repair are now running.
+  This fresh VM had no durable Tailscale state and made no private connections.
 - Existing deployment-runtime checks, shell/Python syntax and local document
   links passed. The moved historical trial retains its exact original bytes.
   The full active Mac run finished in 1373.5 seconds. Every selected component
@@ -75,21 +84,53 @@ second workflow. Full support requires direct deployment from both clouds.
 - The isolated Linux keyboard container passed 36 command cases and owner/child
   cancellation. Its existing helper-owned Colima runtime was stopped afterward;
   the user's default Docker context remained unchanged.
-- The canonical live monitor at 17:06:28 UTC reported `healthy_warm`, zero
-  failures and no repair attempted. It observed zero relay video clients and
-  one renewed warmth session with about 21 minutes remaining. This does not
-  establish final quiet, signed-in actions or fresh cloud connectivity.
+- After the retained warmth expired naturally, the canonical live monitor at
+  17:32:17 UTC reported `healthy_idle`, zero failures and two warnings (host
+  disk usage and missing standby-device coverage).
+  Phone observation was 17:32:15 UTC. Authoritative viewers, relay video clients,
+  retained warmth sessions and remaining warmth were all zero; desired stream
+  activity was false. Pixel reported `client_disconnected`, inactive hardware
+  capture, no encoder, zero video clients and no stuck helpers/start-stop jobs.
+  No repair or browser-profile change occurred. This proves the observed
+  natural quiet state; it does not add new signed-in or cloud-deployment proof.
 - The supported Codex setup agent rejected the startup-guidance-only update
   with `draft_not_editable` for its already published draft. No change or
   publication occurred. The native app harness separately refused Codex app
-  control for safety reasons. A new supported editor/task is still required.
+  control for safety reasons. The current web Settings → Codex Cloud →
+  Environments editor subsequently opened a fresh editable `ops` draft.
+  Its sole startup-guidance change was saved and publication completed visibly
+  as `Environment published` in task `00000000-0000-4000-8000-000000000000`.
+  The install script, private visibility and six runtime requests stayed intact.
+  The current web Work composer did not expose the published `ops` selector;
+  the setup agent has been asked for native current-runtime status and a
+  supported fresh-task launch. Publication alone is not a task/deployment pass.
+  Its native status identifies configuration version
+  `cecfgver_6ac291175194819c924caab0fb8ae44b`, specification revision 8, with
+  current observations and a connected running instance. Network enforcement
+  and all six variable readiness states are `unknown`, not `ready`/`enforced`.
+  Its credential-free policy snapshot is version 1, `vpn_configured: false`,
+  with no TCP destination grants. All six requested variable presence/nonempty
+  booleans are true. The setup agent has no supported fresh-task launch tool.
+  Synchronization received exact `3a16e3b8b26892d686d79109d9e5c5c93a02dd9a`.
+  Setup stopped when replacing its Java trust store on the published instance's
+  read-only root overlay. Native diagnosis confirmed the existing regular file
+  is agent-owned, its current proxy certificate matches, and its other trust
+  anchors match the system store. No remount, permission workaround or recipe
+  fallback was added. Repeated setup and tests were not run on that sealed
+  instance; a fresh writable task is required.
+  The maintained runtime VPN reference became readable through supported skill
+  resources and documents sidecar CONNECT TCP, requiring actual VPN and TCP
+  grants. This instance has neither; documentation is not access proof.
 
 ## Remaining completion gates
 
-- Launch a fresh task from the latest published private Codex `ops` environment
-  on `main`; verify its actual configuration, credential delivery and setup.
-  Supported native app control currently refuses control of Codex, and the
-  offered generic task creator cannot select that managed environment.
+- Complete fresh Codex `ops` task verification: actual published configuration,
+  runtime credential delivery and repeated setup. Task
+  `task_e_6ac28eb384fc832889617c9f0fea98ae` was launched through the legacy
+  Codex interface. It stopped before setup because its checkout had no `origin`
+  and current managed-environment metadata was unavailable. It is excluded from
+  current-cloud acceptance. No source, credentials or production state changed.
+  Launch a fresh task from the current published `ops` environment instead.
 - Prove supported durable Codex VPN/TCP access, then independently deploy and
   validate server and Pixel from that cloud. No ephemeral access, Mac relay,
   shared deployment substitute or unsupported transport counts.
@@ -97,9 +138,8 @@ second workflow. Full support requires direct deployment from both clouds.
   successful read-only authentications to each target, including a fresh task.
 - Run changed setup twice on Mac and fresh Linux tasks in both clouds, test
   cached dependency refresh, and run active checks plus the container gate.
-- Observe natural quiet after viewing ends without disconnecting other viewers
-  or forcing phone shutdown. Reuse proved real-use receipts when app code is
-  unchanged; repeat only affected journeys with fresh admission.
+- Reuse the proved real-use and natural-quiet receipts while app code is
+  unchanged; repeat only affected journeys with fresh admission after a change.
 - The original pre-install numerical UID was not retained by an ignored
   checker. Current app-data ownership is proved separately; do not reconstruct
   the missing historical value or repeat that installation for evidence.
