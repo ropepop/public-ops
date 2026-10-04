@@ -118,15 +118,14 @@ API-key billing path. The current environment's Install script should run
 root AGENTS, run `python3 tools/agents/sync.py start`, refresh dependencies, and
 follow the task's local guidance. Root AGENTS owns finish and WIP submission.
 
-Allow the package-manager and official tool-download destinations needed by
-the recipes and the GitHub destinations needed to fetch and push. Preserve
-existing access boundaries; extra network access does not grant credentials.
-The verified current Codex preset needs these additional hosts: `nodejs.org`,
-`go.dev`, `sh.rustup.rs`, and `storage.googleapis.com` (Go archive redirects).
-Save changed domain settings in the environment panel and save the draft
-before retrying access; a pending draft alone did not update the live proxy.
-Test the prepared environment before publishing, then verify it again in a
-new task. Existing tasks retain their own saved workspace state.
+The user approved `Allow domains: All (unrestricted)` for this private ops
+environment on 2026-10-04. It was saved and published through the native
+environment panel. Keep `Who can use: Only me` and the existing scoped vault
+bindings. Internet destination access does not supply service credentials or
+establish VPN/TCP deployment access. The former package-manager preset plus
+four additional download hosts is historical configuration, not the current
+policy. Verify the published setup in a fresh task; existing tasks retain their
+own saved workspace state.
 
 An edit-environment trial shell can expose user-local tool directories as
 read-only through its execution sandbox. The supported command-specific

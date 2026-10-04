@@ -90,7 +90,14 @@ second workflow. Full support requires direct deployment from both clouds.
   streamed command; production transport, mirror commands and assertions are
   unchanged. The repaired fixture passed on Mac, including all 133 admission
   cases and the frozen/current dispatch comparison. Shell syntax and whitespace
-  passed. Affected Linux verification remains pending.
+  passed. Fresh Cursor then received exact
+  `e8966cf879f87d9775e55193d44559864ec5a48f`; setup passed in 25 seconds.
+  The affected Android profile passed in 551 seconds with 19 JNI parity scripts.
+  The runtime profile passed in 140 seconds: all 42 fixtures, including the
+  repaired wrapper, 133 admission cases, the frozen/current dispatch comparison,
+  53 management contracts and 27 cleanup comparisons. Source stayed clean;
+  pathless finish verified the tested commit. The older all-suite failure remains
+  recorded, with these affected reruns supplying the corrected verification.
   This fresh VM had no durable Tailscale state and made no private connections.
 - Existing deployment-runtime checks, shell/Python syntax and local document
   links passed. The moved historical trial retains its exact original bytes.
@@ -190,7 +197,33 @@ without a browser video client, with roughly 19.5 minutes of warmth remaining.
 This is a healthy warm observation, not settled quiet or new action proof.
 No forced disconnect or shortened timer was used.
 
+Two later monitor observations at 19:06:58 and 19:08:13 UTC reported degraded:
+desired activity, viewers and warmth were zero, while phone capture remained
+active. The existing shutdown owners have a 60-second relay idle delay and
+90-second phone disconnect grace. A bounded observation after those stages at
+19:09:39 UTC exited zero, `healthy_idle`, zero failures and two coverage/resource
+warnings. Phone observations were 19:09:35 and 19:09:38 UTC: `client_disconnected`,
+capture and encoder off, zero video clients and zero stuck helpers/start-stop
+jobs. No recovery, stream restart, timer change, input or browser-profile change
+occurred. This proves the current app's observed natural quiet; the early
+degraded observations are retained rather than relabelled as passes.
+
 ## Remaining completion gates
+
+After the user specifically approved the broader setting, the existing private
+Codex ops environment was saved and republished from native editor task
+`00000000-0000-4000-8000-000000000000`. The UI visibly reports
+`Environment published` and `All (unrestricted)`. Startup/install guidance,
+Only-me visibility and six requested runtime variables remained unchanged.
+This replaces the earlier restricted HTTP destination preset; it does not
+establish a VPN connection, TCP grants, fresh-task readiness or deployment.
+Native verification confirms active configuration version
+`cecfgver_6ac2a30323c8819cb2dc666f3ad785b6`, desired/observed revision 7,
+current observations, connected/running, and enforced unrestricted HTTP policy.
+All six requested bindings are present/nonempty. TCP destination domains and
+IP ranges remain empty; `vpn_configured` is false. No destination reachability,
+credential validity or fresh-task restoration was tested. No Cursor, Tailscale
+or account access setting changed in this publication.
 
 - Complete fresh Codex `ops` task verification: actual published configuration,
   runtime credential delivery and repeated setup. Task
@@ -206,8 +239,9 @@ No forced disconnect or shortened timer was used.
   successful read-only authentications to each target, including a fresh task.
 - Run changed setup twice on Mac and fresh Linux tasks in both clouds, test
   cached dependency refresh, and run active checks plus the container gate.
-- Verify affected current-app checks and natural quiet after the Pixel hotfix.
-  Reuse unchanged-layer evidence only with its original source and scope.
+- Current-app affected Cursor checks and natural quiet passed as recorded above.
+  Keep unchanged-layer evidence tied to its original source and scope; the
+  new app still needs independent deployment from both clouds.
 - The original pre-install numerical UID was not retained by an ignored
   checker. Current app-data ownership is proved separately; do not reconstruct
   the missing historical value or repeat that installation for evidence.
