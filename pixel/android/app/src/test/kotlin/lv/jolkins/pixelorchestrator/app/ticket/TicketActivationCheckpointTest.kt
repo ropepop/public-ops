@@ -11,6 +11,45 @@ import org.junit.Test
 
 class TicketActivationCheckpointTest {
 
+  @Test
+  fun preInputRejectionSettlesWithoutBlockingTheNextActionButUncertainInputDoesNot() {
+    val store = TicketActivationCheckpointStore(InMemoryTicketActivationCheckpointBackend())
+    val fresh = requireNotNull(store.recordFreshTicketProven("command", "revision", "attempt"))
+    val admitted = requireNotNull(store.recordActivationDispatching(fresh, 1))
+    val cancelled = requireNotNull(store.recordDispatchCancelledBeforeInput(admitted))
+    assertEquals(fresh, cancelled)
+    val terminal = activationTerminal("needs_attention", "not_dispatched",
+      "ticket_action_exact_input_fence_changed", TicketVisualActionView.UNKNOWN, false)
+    assertTrue(ticketActivationCheckpointSafeToClearAfterTerminalFinalization(cancelled, "command", terminal))
+    assertTrue(store.clearIfMatches("command", "attempt"))
+    val next = requireNotNull(store.recordFreshTicketProven("next", "revision", "next"))
+    val sent = requireNotNull(store.recordActivationDispatching(next, 1))
+    val uncertain = requireNotNull(store.recordNeedsAttention(sent))
+    assertThrows(IllegalArgumentException::class.java) { store.recordDispatchCancelledBeforeInput(uncertain) }
+    assertEquals(uncertain, store.load())
+    assertNull(store.recordDispatchCancelledBeforeInput(sent))
+    assertNull(store.recordFreshTicketProven("third", "revision", "third"))
+  }
+
+  @Test
+  fun cancelledRetryRetainsTheCompletedFirstStrokeAndFailedCancellationRetainsUncertainty() {
+    val backend = InMemoryTicketActivationCheckpointBackend()
+    val store = TicketActivationCheckpointStore(backend)
+    val fresh = requireNotNull(store.recordFreshTicketProven("command", "revision", "attempt"))
+    val first = requireNotNull(store.recordActivationDispatching(fresh, 1))
+    val noTransition = requireNotNull(store.recordNoTransitionProven(first))
+    val retry = requireNotNull(store.recordActivationDispatching(noTransition, 2))
+    assertEquals(noTransition, store.recordDispatchCancelledBeforeInput(retry))
+    val terminal = activationTerminal("needs_attention", "retry_not_dispatched",
+      "ticket_action_retry_not_dispatched", TicketVisualActionView.LATEST_UNACTIVATED, false)
+    assertTrue(ticketActivationCheckpointSafeToClearAfterTerminalFinalization(noTransition, "command", terminal))
+    val admitted = requireNotNull(store.recordActivationDispatching(noTransition, 2))
+    backend.commitSucceeds = false
+    assertNull(store.recordDispatchCancelledBeforeInput(admitted))
+    assertEquals(admitted, store.load())
+    assertFalse(ticketActivationCheckpointSafeToClearAfterTerminalFinalization(admitted, "command", terminal))
+  }
+
 
 
 
@@ -310,7 +349,7 @@ class TicketActivationCheckpointTest {
 }
 
 private class InMemoryTicketActivationCheckpointBackend(
-  private val commitSucceeds: Boolean = true,
+  var commitSucceeds: Boolean = true,
   private val persistCommittedValue: Boolean = true
 ) : TicketActivationCheckpointBackend {
   private var value: TicketActivationCheckpoint? = null

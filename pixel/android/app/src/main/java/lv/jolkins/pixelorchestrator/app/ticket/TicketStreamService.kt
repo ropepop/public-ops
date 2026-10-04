@@ -2814,12 +2814,16 @@ class TicketStreamService : Service() {
           PhoneAutomationServiceBridge.currentRootPhysicalTouchState()
         )
       ) {
-        ticketActivationCheckpointStore.recordNeedsAttention(dispatching)
+        // The gesture function has not been called. Persist that certainty before settlement;
+        // a failed write/readback keeps the admitted ordinal as an uncertain replay fence.
+        val cancelled = ticketActivationCheckpointStore.recordDispatchCancelledBeforeInput(dispatching)
         return request.terminal(
-          "ticket_action_exact_input_fence_changed",
+          if (ordinal == 2 && cancelled != null) "ticket_action_retry_not_dispatched"
+          else "ticket_action_exact_input_fence_changed",
           prepared.observation,
           status = "needs_attention",
-          terminalPhase = if (ordinal == 1) "not_dispatched" else "retry_not_dispatched"
+          terminalPhase = if (cancelled == null) "outcome_unknown"
+          else if (ordinal == 1) "not_dispatched" else "retry_not_dispatched"
         )
       }
       val contract = ticketSliderGestureContract(prepared.gestureBounds)

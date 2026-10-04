@@ -162,6 +162,12 @@ internal class TicketActivationCheckpointStore internal constructor(
     return transition("attention", checkpoint)
   }
 
+  /** Only the executor's final pre-input rejection may undo an admitted, unsent stroke. */
+  fun recordDispatchCancelledBeforeInput(checkpoint: TicketActivationCheckpoint): TicketActivationCheckpoint? {
+    if (backend.load() != checkpoint) return null
+    return transition("cancel_before_input", checkpoint)
+  }
+
   fun clearIfMatches(commandId: String, activationAttemptId: String): Boolean {
     val current = backend.load() ?: return false
     if (!NativeTicketCheckpoint.call("matches", current, buildJsonObject {

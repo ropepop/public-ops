@@ -512,6 +512,13 @@ Ticket actions resume ViVi only when the actual focused input window is not ViVi
 
 ### Action-start preparation
 
+If the final fence rejects a stroke after durable admission but before the gesture
+function is called, the executor commits and reads back cancellation of that unsent
+ordinal. This restores first-stroke fresh proof or the preceding stroke's conclusive
+no-transition proof, so the matching server-finalized terminal can retire it. Failed
+cancel persistence and any possibly sent stroke retain the uncertain replay fence;
+cancellation is never inferred after input or from a timeout.
+
 Panel-dark acquisition uses one bounded root call containing two distinct complete helper/owner identity and raw-panel observations, separated by 25 ms. The pair retains the existing one-second allowance per observation, capped by the remaining three-second acquisition deadline; a late successful return cannot authorize the lease. The second observation must succeed before the helper reports two confirmations. A failed read or changed identity discards the pair; physical-touch cancellation, launcher success, the current visibility grant and final mutation checks remain independent authorities. Command-correlated timing separates helper-launch work and acquisition-verification work from total preparation elapsed time. The bounded private action event also marks admission, mutation-lane availability, visual readiness, protection readiness, final checks, input request/return, and terminal settlement. Final convergence still counts from the last possible mutation and retains its 2.5-second bound.
 
 Warm non-registering V3 actions collect their initial two-frame observation concurrently with acquisition of the existing panel-dark lease. The observation is read-only and scoped to that action; launch and input still wait for the lease. It is consumed only if ViVi remains focused, no uncertain navigation journal needs reconciliation, and the capture epoch, restart count, action/mutation generation, physical-touch fence and three-second picture age still match. A required launch cancels and joins the early observer first. Structured cancellation joins the observer before lease cleanup.

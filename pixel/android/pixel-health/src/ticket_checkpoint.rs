@@ -126,6 +126,18 @@ pub fn decide(operation: &str, payload: &str) -> Result<Value, String> {
             checkpoint["dispatchOrdinal"] = json!(next);
             checkpoint["stage"] = json!("ACTIVATION_DISPATCHING");
         }
+        "cancel_before_input" => {
+            if stage != "ACTIVATION_DISPATCHING" || !(1..=2).contains(&ordinal(&checkpoint)) {
+                return Err("only an unsent admitted stroke may be cancelled".into());
+            }
+            let previous = ordinal(&checkpoint) - 1;
+            checkpoint["dispatchOrdinal"] = json!(previous);
+            checkpoint["stage"] = json!(if previous == 0 {
+                "FRESH_TICKET_PROVEN"
+            } else {
+                "NO_TRANSITION_PROVEN"
+            });
+        }
         "proven" => {
             checkpoint["activationRevision"] = json!(crate::trim(s(args, "activationRevision")));
             checkpoint["stage"] = json!("ACTIVATION_PROVEN");
