@@ -130,6 +130,7 @@ for component in $components; do
     pixel-access)
       pixel_environment
       bash pixel/tools/test_transport.sh
+      python3 pixel/tools/test_mirror_pull.py
       python3 pixel/tools/test_adb_boot.py
       bash pixel/tools/build_dropbear_android_prebuilt.sh --ndk-root "$ANDROID_NDK_HOME" --out-dir "$ROOT/pixel/.artifacts/access/dropbear/2025.89"
       bash pixel/tools/build_tailscale_android_bundle.sh --version v1.80.3 --out-dir "$ROOT/pixel/.artifacts/access/tailscale/v1.80.3" ;;

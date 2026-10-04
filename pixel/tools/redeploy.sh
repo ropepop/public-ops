@@ -225,38 +225,43 @@ stat_mode_octal() {
   fi
 }
 
-pixel_mirror_pull_remote_tree() {
+pixel_mirror_pull_remote_tree() (
   local destination="$1"
-  local remote_tar="/data/local/tmp/pixel-host-mirror-${PIXEL_RUN_ID}.tar"
   local local_tar=""
+  if [[ "${PIXEL_TRANSPORT_RESOLVED}" == "ssh" && -n "${PIXEL_DEVICE_SSH_PASSWORD:-}" ]]; then
+    echo "Pixel mirror collection requires key-based SSH or ADB for binary-safe transfer" >&2
+    return 1
+  fi
+  umask 077
   local_tar="$(mktemp "${TMPDIR:-/tmp}/pixel-host-mirror.XXXXXX")"
+  trap 'rm -f "${local_tar}"' EXIT
+  trap 'exit 129' HUP
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
   mkdir -p "${destination}"
   pixel_transport_root_shell "
-    set -e
-    list_file='/data/local/tmp/pixel-host-mirror-${PIXEL_RUN_ID}.list'
-    rm -f '${remote_tar}'
-    rm -f \"\${list_file}\"
+    set -eu
+    umask 077
+    tmpdir=\$(mktemp -d /data/local/tmp/pixel-host-mirror.XXXXXX)
+    trap 'rm -rf \"\${tmpdir}\"' EXIT
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    list_file=\"\${tmpdir}/files\"
     if [ -d /data/local/pixel-stack/conf ]; then
       cd /
       find data/local/pixel-stack/conf \\
         \\( -path data/local/pixel-stack/conf/runtime/artifacts -o -path 'data/local/pixel-stack/conf/runtime/components/*/artifacts' \\) -prune \\
         -o -type f -print > \"\${list_file}\"
-      tar -cf '${remote_tar}' -T \"\${list_file}\"
+      tar -cf - -T \"\${list_file}\"
     else
-      tmp_empty=\$(mktemp -d /data/local/tmp/pixel-host-mirror-empty.XXXXXX)
-      tar -cf '${remote_tar}' -C \"\${tmp_empty}\" .
-      rm -rf \"\${tmp_empty}\"
+      tar -cf - -C \"\${tmpdir}\" .
     fi
-    chmod 0644 '${remote_tar}'
-    rm -f \"\${list_file}\"
-  " >/dev/null
-  pixel_transport_pull "${remote_tar}" "${local_tar}" >/dev/null
-  pixel_transport_root_exec rm -f "${remote_tar}" >/dev/null 2>&1 || true
+  " > "${local_tar}"
   tar -C "${destination}" -xf "${local_tar}"
-  rm -f "${local_tar}"
   rm -rf "${destination}/data/local/pixel-stack/conf/runtime/artifacts"
   find "${destination}/data/local/pixel-stack/conf/runtime/components" -path '*/artifacts' -type d -prune -exec rm -rf {} + 2>/dev/null || true
-}
+)
 
 pixel_mirror_run_helper() (
   local mirror_action="$1"

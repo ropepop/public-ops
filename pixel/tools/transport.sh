@@ -152,6 +152,8 @@ try:
     completed = subprocess.run(sys.argv[2:], timeout=timeout_seconds, check=False)
 except subprocess.TimeoutExpired:
     raise SystemExit(124)
+if completed.returncode < 0:
+    print("Pixel transport process signal:", -completed.returncode, file=sys.stderr)
 raise SystemExit(completed.returncode)
 ' "${timeout_seconds}" "$@"
 }

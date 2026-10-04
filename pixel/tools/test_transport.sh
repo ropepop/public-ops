@@ -284,6 +284,30 @@ test_adb_commands_are_bounded() {
   PIXEL_TRANSPORT_COMMAND_TIMEOUT_SEC=120
 }
 
+test_native_signal_receipt() {
+  local mode="" rc=0
+  printf '\000\377\n' > "${TMP_DIR}/signal.stdout.expected"
+  for mode in hangup exit255; do
+    rc=0
+    pixel_transport_run_bounded 5 python3 -c '
+import os, signal, sys
+sys.stdout.buffer.write(b"\x00\xff\n")
+sys.stdout.buffer.flush()
+if sys.argv[1] == "hangup":
+    signal.signal(signal.SIGHUP, signal.SIG_DFL)
+    os.kill(os.getpid(), signal.SIGHUP)
+raise SystemExit(255)
+' "${mode}" private-argument-marker > "${TMP_DIR}/signal.stdout" 2> "${TMP_DIR}/signal.stderr" || rc=$?
+    [[ "${rc}" == 255 ]] || fail "native signal receipt changed the existing exit status"
+    cmp -s "${TMP_DIR}/signal.stdout.expected" "${TMP_DIR}/signal.stdout" || fail "native signal receipt changed binary stdout"
+    : > "${TMP_DIR}/signal.stderr.expected"
+    if [[ "${mode}" == hangup ]]; then
+      printf 'Pixel transport process signal: 1\n' > "${TMP_DIR}/signal.stderr.expected"
+    fi
+    cmp -s "${TMP_DIR}/signal.stderr.expected" "${TMP_DIR}/signal.stderr" || fail "native signal receipt must distinguish SIGHUP from exit 255 without private arguments"
+  done
+}
+
 test_management_probe_validation() {
   local healthy_probe='remote_uid=0
 management_enabled=1
@@ -404,6 +428,7 @@ test_ssh_transport_contract
 test_auto_transport_selection
 test_transport_resolution_cache
 test_adb_commands_are_bounded
+test_native_signal_receipt
 test_management_probe_validation
 test_adb_push_does_not_consume_loop_input
 test_tailscale_bin_resolution

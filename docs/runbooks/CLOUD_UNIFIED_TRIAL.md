@@ -1,6 +1,7 @@
 # Unified ops / Pixel verification — 2026-10-03
 
-Status: Cursor holds shared source ownership. The server host-mirror was
+Status: Mac holds shared source ownership after Cursor returned the saved
+checkpoint `3f8ab2c36d832408750e165e48131f5c1d906f1b`. The server host-mirror was
 reinitialized from a preserved clean pull after the blocked ignored-secret
 local-change stop. Pixel pull succeeded; Pixel audit then stopped. Production
 deployment and real Ticket acceptance remain incomplete. The latest receipts
@@ -1338,5 +1339,49 @@ the ignored Pixel tree were not added to Git. The only intended tracked
 mirror difference is the refreshed server host-mirror manifest, plus this
 receipt. Provider dockerd PID 2578 remained healthy.
 
-HOLD. Cursor still owns shared source. No production deploy, config push,
-Compose restart or phone installation is authorized from this checkpoint.
+This checkpoint stopped before production deployment. Cursor subsequently
+returned source ownership to Mac, which received the exact saved commit with
+the normal start helper. The failed Pixel audit remains a failed audit; no
+production deployment, config push, Compose restart or phone installation
+occurred.
+
+## Pixel mirror collection and failure diagnosis, 2026-10-04
+
+The failed audit's first child SSH returned immediately with shell status
+255 and no diagnostic text. Later download and native mirror-audit stages
+were not reached. That number alone does not establish a network or
+authentication failure, nor prove that the remote command had no effect.
+
+Read-only inspection found that Python's negative child return code is
+forwarded unchanged through `SystemExit`. A child killed by signal 1 can
+therefore also become shell status 255. This is a loss of failure information;
+there is no evidence yet that this signal caused the observed audit failure.
+The next receipt must distinguish native exit 255 from a killed child,
+without emitting private arguments, commands or raw diagnostic data.
+
+Inspection also found that the old mirror collector stored a private config
+snapshot in a remote archive with mode 0644, before downloading and removing
+it in separate SSH calls. The earlier 0600 permission receipts describe local
+captures and mirrors; they do not prove that remote snapshot was private.
+The revised collector streams native tar output through
+one existing root transport into a local 0600 temporary file, with no remote
+archive. Both key-based SSH and ADB use their existing transport owner. The
+legacy password/Expect mirror path fails before remote contact because its
+text terminal cannot preserve archive bytes; production uses key-based SSH.
+
+The disposable regression failed against the old collector because a private
+remote archive existed. All eleven final cases passed through the normal CLI
+with native tar: binary bytes, private staging, runtime exclusions, empty and
+missing configuration, truncated failure, cancellation cleanup, unrelated
+file preservation and password-path rejection. The native signal regression
+also failed before its fix and passed after it, preserving binary stdout and
+distinguishing a signalled child from a normal exit 255. Existing transport
+and host-mirror secret-policy checks, syntax checks, scoped diff checks and
+independent reviews passed. The cloud `pixel-access` recipe includes the new
+mirror fixture. Modified workspace files remain user-owned and readable.
+
+Native local mirror permission restoration also passed after receiving the
+Git checkpoint. The server manifest is private again (0600); no contents or
+ownership changed. Actual Android transfer, cloud audit and any legacy
+remote archive permissions still need live verification. Deployment remains
+stopped pending a fresh successful cloud mirror audit.
