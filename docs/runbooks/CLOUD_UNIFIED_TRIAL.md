@@ -1251,3 +1251,35 @@ passed. Shell syntax, Python compilation, diff and user-access checks passed;
 independent final review passed. These are local fixtures only. The next
 actual cloud observation is still required, and no causal fix or deployment
 pass is inferred from them.
+
+The actual Cursor task received exact
+`4fdd2bbc8de77502c0d33a011b86b24dcebad48a` with clean source. All-profile
+dependency refresh exited zero in 95.678 seconds, and the affected Linux
+lifecycle suite exited zero in 57.400 seconds. Its single server owner ran
+11:29:56–11:30:02 UTC and exited zero. Selected-map readiness took 6ms; the
+single TSMP probe responded, then original strict SSH passed in about 2.2
+seconds. The metadata-only child confirmed the same native identity
+`ns3dfW48GD21CNTRL` and source IPv4 `192.0.2.1`. No production or mirror
+child ran. Cleanup, private permissions, dockerd PID 2578 and pathless source
+verification passed.
+
+The separately scheduled single Pixel owner ran 11:31:17–11:31:22 UTC and
+exited zero. Its selected peer needed 1,300ms to appear in the map, after
+which the single TSMP probe responded and strict SSH passed in about two
+seconds. Failure diagnostics did not run. There was no retry, extra probe,
+source write, deployment or device effect. Cleanup and pathless verification
+passed with unchanged provider dockerd PID 2578.
+
+A passive native phone observation was ready at epoch 1791113458 and ended
+at its 60-second native deadline, epoch 1791113518. It filtered only the
+confirmed cloud IPv4 and Pixel SSH port; the entire cloud invocation epochs
+1791113477–1791113482 fell within that window. Typed counts were one SYN
+and one SYN-ACK, 24/23 acknowledgment packets, 12/10 packets with data and
+zero resets, unparsed headers or kernel drops. No payload, packet file or
+raw output was retained. Exit 124 records the normal observation deadline;
+the observation and its management connection ended. This proves that this
+cloud connection reached the phone and authenticated. The Mac observation
+may affect phone wake state, so it is not autonomous deployment acceptance
+or proof of the earlier failures' cause. Any deployment must run after that
+observer has ended. Both targets passed the controlled prerequisite; actual
+deployment and validation remain required before final adoption.
