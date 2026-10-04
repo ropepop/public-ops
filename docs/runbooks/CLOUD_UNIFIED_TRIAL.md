@@ -1,6 +1,10 @@
 # Unified ops / Pixel verification — 2026-10-03
 
-Status: source handover completed; combined setup, source checks and cloud preparation have been exercised. Production access, independent deployments from both clouds and real Ticket acceptance remain incomplete. The latest receipts are at the end; earlier failures remain historical failures.
+Status: Cursor holds shared source ownership. The server host-mirror was
+reinitialized from a preserved clean pull after the blocked ignored-secret
+local-change stop. Pixel pull succeeded; Pixel audit then stopped. Production
+deployment and real Ticket acceptance remain incomplete. The latest receipts
+are at the end; earlier failures remain historical failures.
 
 Each section records its own checkpoint. Later receipts supersede earlier
 pending source/setup checks; they do not establish production deployment.
@@ -1283,3 +1287,56 @@ may affect phone wake state, so it is not autonomous deployment acceptance
 or proof of the earlier failures' cause. Any deployment must run after that
 observer has ended. Both targets passed the controlled prerequisite; actual
 deployment and validation remain required before final adoption.
+
+## Cursor preserved clean host-mirror reinitialization, 2026-10-04
+
+Cursor retained source ownership on shared `main` at
+`a326deac5ea2bba2120a01883f050f2837807f27`. Mac stayed read-only. No force
+flag, manifest edit, second mirror owner, config push or production deploy
+was used.
+
+The original blocked server pull on that checkpoint ran 11:37:42–11:37:45
+UTC through the existing owner with `OPS_CLOUD_PRE_SSH_TSMP=1`. Selected-map
+readiness took 11ms; the single TSMP probe responded; strict SSH passed and
+printed ready. The child then stopped: three local-change entries, exactly
+the ignored satiksme-chat-analyzer secrets listed in the existing manifest
+and absent from disk. The owner printed `pull blocked because local mirror
+has unpushed changes`. No other local-change or conflict lines were emitted.
+Those three paths remain Git-ignored. They were not staged, deleted, or
+treated as intended removals. The earlier extra audit after a failed pull
+stays a historical observation and was not repeated here.
+
+Local verification before this reinitialization showed only those three
+ignored absences, zero staged paths, and zero unrelated tracked or untracked
+edits. A fresh recovery directory under ignored `state/cloud-access` is
+excluded by Git. The entire existing `infra/example.invalid/host-mirror` tree was
+moved intact to `state/cloud-access/host-mirror-20261004T114122Z` (mode
+0700; 34 files including the original manifest). That backup was not
+modified or deleted. The canonical path was then empty.
+
+The same server owner reinitialized that canonical path with
+`OPS_CLOUD_PRE_SSH_TSMP=1` and the normal `mirror-pull` command,
+11:45:14–11:45:21 UTC, exit 0. Selected-map readiness took 1,297ms; TSMP
+responded; SSH printed ready. The child pulled 36 files. The three
+previously absent ignored secrets are present again on disk, remain ignored,
+and were not staged. Recovery still has 34 files at mode 0700. Normal
+`mirror-audit` on the same owner, 11:45:33–11:45:40 UTC, exit 0, reported
+clean: zero local-change, remote-change and conflict lines.
+
+The previously scheduled Pixel owner then ran `mirror-pull`
+`--transport ssh --ssh-host 192.0.2.1 --ssh-port 2222` with
+`OPS_CLOUD_PRE_SSH_TSMP=1`, 11:46:03–11:46:14 UTC, exit 0. Selected-map
+readiness took 1,292ms; TSMP responded; SSH printed ready. The child pulled
+35 files into the ignored Pixel mirror. Pixel `mirror-audit` with the same
+flags, 11:46:22–11:46:27 UTC, exited 255 after that owner preflight printed
+ready. The child emitted no audit result. The sequence stopped there. There
+was no retry, extra probe, force path or second owner.
+
+Raw owner output stays in private 0600 captures. Workspace-owned nonsecret
+files remain readable by the regular user; secrets stay 0600. Recovery and
+the ignored Pixel tree were not added to Git. The only intended tracked
+mirror difference is the refreshed server host-mirror manifest, plus this
+receipt. Provider dockerd PID 2578 remained healthy.
+
+HOLD. Cursor still owns shared source. No production deploy, config push,
+Compose restart or phone installation is authorized from this checkpoint.
