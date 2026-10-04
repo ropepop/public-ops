@@ -1,11 +1,12 @@
 # Unified ops / Pixel verification — 2026-10-03
 
-Status: Cursor completed the scoped Ticket server production stage from
-prepared source `27d9e6d5eca795aaa1b1d868cdc1c15a1bfcc4e1` and returns source
-ownership to Mac. Release `20261004T121807Z` validated; Pixel install and
-Ticket activation remain held. The earlier Pixel audit 255 stays failed.
-The latest receipts are at the end; earlier failures remain historical
-failures.
+Status: Cursor completed the bounded Pixel pre-mutation stage from exact
+source `c015a97120c4267c540ff694579d0ed02a5e6ab8` and returns source
+ownership to Mac. The previous APK recovery copy is present and verified;
+phone-local health observation failed; the installer was not run. Server
+release `20261004T121807Z` is unchanged. The earlier Pixel audit 255 stays
+failed. The latest receipts are at the end; earlier failures remain
+historical failures.
 
 Each section records its own checkpoint. Later receipts supersede earlier
 pending source/setup checks; they do not establish production deployment.
@@ -1472,3 +1473,71 @@ activation/code, browser account work or new grants. Provider dockerd PID
 2578 remained the original process. Task-owned runtime leftovers were zero;
 private state stayed 0700/0600. Source ownership returns to Mac with this
 receipt. The earlier Pixel audit 255 remains a failed observation.
+
+## Cursor bounded Pixel pre-mutation stage, 2026-10-04
+
+Mac received exact `c015a97120c4267c540ff694579d0ed02a5e6ab8` and handed sole
+tracked-source ownership to this Cursor task for the bounded Pixel stage.
+Mac remained frozen on that clean revision. Shared start received the same
+exact clean source. Combined dependency setup exited 0. No server redeploy
+ran.
+
+Source, server release, and installed artifact are recorded separately:
+
+- Checkout source: `c015a97120c4267c540ff694579d0ed02a5e6ab8`.
+- App-code identity: `27d9e6d5eca795aaa1b1d868cdc1c15a1bfcc4e1`. The
+  `27d9e6..c015` tracked diff has no paths under `pixel/android`,
+  `pixel/runtime`, or `workloads/ticket-remote`. This stage did not rewrite
+  provenance and did not invoke later print-defaults.
+- Server release: `20261004T121807Z`, unchanged from the earlier production
+  receipt.
+- Installed artifact: the previously installed orchestrator package. No
+  cloud-built APK was installed.
+
+One Pixel owner saved the currently installed package through the existing
+cloud/root transport at 12:34:20–12:35:32 UTC, wrapper and child exit 0.
+Map ready in 1,297ms. TSMP responded. Strict SSH printed ready. The child
+used `pm path` plus the existing pull owner, rejected empty or unsafe paths,
+and required a complete copy. Recovery sits in a new ignored directory under
+`state/cloud-access`, outside the Pixel cleanup subtree, directory 0700 and
+file 0600, owned by the workspace user. The earlier host-mirror recovery
+directory was left untouched.
+
+Previous APK verification, hashes and booleans only:
+
+- APK present: true
+- Copy complete: true
+- Path accepted: true
+- Saved APK SHA-256:
+  `337a09f38b66c9ab35f328afcdbb4a252ece8a29846be9d9420dc3e7d5208cad`
+- Saved hash equals native remote APK hash: true
+- Public signing certificate SHA-256:
+  `a52b49620dbfe650b8bd23dfed9d402874670058c21169f24cd9a700945dcee9`
+- Certificate matches installed identity: true
+
+That recovery copy is preserved. No app data, keys or credentials were
+copied or reported.
+
+One later Pixel owner performed a single phone-local health observation at
+12:35:40–12:35:49 UTC through existing root-shell use of native
+`/data/local/pixel-stack/bin/curl` to the loopback health URL with a
+5-second timeout. Wrapper preflight printed ready. The native curl process
+failed to start because a required shared library was missing. No HTTP body
+was received. Allowlisted health fields were therefore not observed.
+Observation ok: false. Installer permitted: false. This remains a partial
+observation attempt, not an action-drain proof.
+
+Last proven stage: pre-mutation APK recovery passed; health observation
+failed before a health document existed. The `ticket_screen` standard
+redeploy, APK install, Ticket asset mutation, activation/code and forced
+cleanup were not started. Installation did not occur. No retry, alternate
+HTTP client, rollback, new monitor, token grant, database publish or
+maintenance mutation ran.
+
+HOLD after this stage. Provider dockerd PID 2578 remained the original
+process. Task-owned transient leftovers were zero. Private native captures
+stayed 0700/0600. Recovery and both mirrors remain intact. Codex
+deployment, live bounded Ticket journeys, natural quiet and the inherited
+footprint failures remain unpassed. The earlier Pixel audit 255 remains a
+failed and unexplained observation. Source ownership returns to Mac with
+this receipt.
