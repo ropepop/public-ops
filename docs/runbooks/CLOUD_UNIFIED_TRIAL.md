@@ -1,12 +1,11 @@
 # Unified ops / Pixel verification — 2026-10-03
 
-Status: Mac holds shared source ownership after Cursor returned the saved
-checkpoint `3f8ab2c36d832408750e165e48131f5c1d906f1b`. The server host-mirror was
-reinitialized from a preserved clean pull after the blocked ignored-secret
-local-change stop. A later Pixel audit passed through the repaired private
-streaming collector; the earlier audit failure remains unexplained. Production
-deployment and real Ticket acceptance remain incomplete. The latest receipts
-are at the end; earlier failures remain historical failures.
+Status: Cursor completed the scoped Ticket server production stage from
+prepared source `27d9e6d5eca795aaa1b1d868cdc1c15a1bfcc4e1` and returns source
+ownership to Mac. Release `20261004T121807Z` validated; Pixel install and
+Ticket activation remain held. The earlier Pixel audit 255 stays failed.
+The latest receipts are at the end; earlier failures remain historical
+failures.
 
 Each section records its own checkpoint. Later receipts supersede earlier
 pending source/setup checks; they do not establish production deployment.
@@ -1427,3 +1426,49 @@ unchanged source on GitHub. Recovery and both mirrors remained intact. There
 was no retry, extra probe, config write, deployment, APK or physical action.
 Mac retained source ownership. This later pass does not diagnose or replace
 the earlier immediate audit 255.
+
+## Cursor scoped Ticket server production, 2026-10-04
+
+Mac froze clean remote-verified source
+`27d9e6d5eca795aaa1b1d868cdc1c15a1bfcc4e1` and handed sole tracked-source
+ownership to this Cursor task. That prepared source is recorded separately
+from the later release identifier. Shared start received that exact clean
+revision. Combined dependency setup exited 0. Previous failed aggregates and
+footprint limits were left unchanged. Required active component and native
+Linux packaging checks were not rerun; the 227adf transport/mirror fixtures
+were not rerun.
+
+One server owner `mirror-audit` ran 12:17:33–12:17:40 UTC, exit 0, map ready
+in 1,299ms, TSMP responded, SSH ready. The child reported clean:
+local/remote/conflict `0/0/0`. No force, dirty override, bootstrap, unscoped
+deploy or alternate identity was used.
+
+The approved production command then ran 12:18:02–12:21:55 UTC, exit 0:
+`ticket_remote` only, validation profile `fast`, host `example.invalid`. Map
+ready in 9ms; TSMP responded; SSH ready. The owner receipt named actual
+release `20261004T121807Z`. Tiny-VLESS was not selected. Automatic rollback
+was not invoked. Source stayed clean at `27d9e6`.
+
+One independent owner `validate` of that same release, profile `standard`,
+ran 12:22:11–12:23:43 UTC, exit 0. Targeted Ticket health, retired-HDR
+absence, public HTTPS redirect, safety headers, auth and stale-viewer checks
+passed. One public HTTPS `/api/v1/livez` identity check at 12:23:58–12:23:59
+UTC returned status 200. Allowlisted headers: `x-release-id`
+`20261004T121807Z`, `x-release-commit`
+`27d9e6d5eca795aaa1b1d868cdc1c15a1bfcc4e1`, `x-release-dirty` `clean`,
+`x-release-build-time` `2026-10-04T12:19:59Z`, `x-release-source-sha256`
+`618e8ec5af5ae06dfa190c4a41371f329c4920feec9f6be4aaf744c2e78e3cb4`. Body,
+cookies and account data were not read.
+
+Normal `mirror-pull` then `mirror-audit` aligned the local server mirror
+(12:24:10–12:24:56 and 12:25:03–12:25:11 UTC, both exit 0). Pull copied 36
+files. Post-align audit was clean (`0/0/0`). Tracked filenames that changed
+were only the server host-mirror manifest and `etc/example.invalid/current/release.env`.
+Three ignored satiksme-chat-analyzer secrets remained untracked and were not
+staged. Recovery and the Pixel mirror were preserved.
+
+HOLD before any Pixel install, phone health, recovery copy, Ticket
+activation/code, browser account work or new grants. Provider dockerd PID
+2578 remained the original process. Task-owned runtime leftovers were zero;
+private state stayed 0700/0600. Source ownership returns to Mac with this
+receipt. The earlier Pixel audit 255 remains a failed observation.
