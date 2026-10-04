@@ -1,16 +1,24 @@
 # Unified ops / Pixel verification — 2026-10-03
 
-Status: Cursor completed one default-route Pixel owner attempt from exact
-source `3fe917bc1e4e16eb4603df526b65392dc6b07f37` and returns source
-ownership to Mac. Authenticated SSH preflight failed with
-`ssh_error=banner_timeout` / `ssh_exit=255`; the child was not run and no
-installation occurred. Server release `20261004T121807Z` is unchanged.
-Earlier failed observations stay failed. The latest receipts are at the
-end; earlier failures remain historical failures.
+Status: Cursor built and installed the Pixel APK exactly once from source
+`6d69919cde8882373fa8a31bc076b108d30e4599` at 13:39:41–13:45:47 UTC on
+2026-10-04. Native SSH preflight, installation and independent standard
+validation passed; the installed hash matches the cloud-built artifact.
+Server release `20261004T121807Z` is unchanged. A later read-only Pixel
+owner failed before its child with `ssh_error=banner_timeout` /
+`ssh_exit=255`; stable cloud access remains unproved. Numerical app-UID
+continuity also remains unproved after an ignored checker's output error.
+Source ownership has returned to Mac at the verified `6d69919c` checkpoint.
+Codex's fresh published runtime, durable access and both deployments remain
+unverified. The signed-in Ticket activation and inspection-code journeys
+passed; natural quiet is still pending because later viewing activity renewed
+the unchanged warmth lease. No other viewer was disconnected. The latest
+receipts are at the end; earlier failed observations stay failed.
 
 Each section records its own checkpoint. Later receipts supersede earlier
 pending source/setup checks. Source and setup receipts alone do not establish
-production deployment; the scoped Cursor server receipt does.
+production deployment; the scoped Cursor server and later Pixel installation
+receipts record those effects separately.
 
 ## Migration
 
@@ -42,7 +50,7 @@ production deployment; the scoped Cursor server receipt does.
 - The durable Cursor revision passed Mac and Linux lifecycle fixtures. Native Tailscale 1.102.4, with networking disabled except a helper-owned local HTTPS endpoint, read a synthetic 0600 OAuth file and requested exactly `ephemeral=false`, `preauthorized=true` and `tag:ops-cursor`. The fixture denied credential issuance before any real authorization or tailnet join. This proves native protocol support, not live access. Persistent private state, exclusive ownership and cancellation are exercised separately by runner fixtures.
 - A final Mac Pixel setup with the new OAuth binding passed in 217.36 seconds, with 160 suites / 1,162 tests and zero failures/errors/skips. No inherited synthetic deployment, signing or OAuth marker appeared in output.
 - The existing Mac signing keystore permissions were restricted to the workspace user (0600).
-- Mac's strict read-only server authentication also passed. No server deployment was performed for this migration yet.
+- Mac's strict read-only server authentication also passed. At that initial checkpoint, no server deployment had been performed for this migration.
 
 ## Cloud setup and handover
 
@@ -69,7 +77,12 @@ Mac's strict read-only Pixel management preflight passed (root access, key authe
 - Installed APK SHA-256: `337a09f38b66c9ab35f328afcdbb4a252ece8a29846be9d9420dc3e7d5208cad`.
 - Installed public signing certificate SHA-256: `a52b49620dbfe650b8bd23dfed9d402874670058c21169f24cd9a700945dcee9`, independently confirmed equal to the existing Mac signing identity.
 
-Direct cloud SSH preflight, server/device deployments, installed candidate artifact checks, signed-in activation/code acceptance and natural quiet remain pending. No production installation or physical Ticket action has been performed for this migration yet.
+At the initial 2026-10-03 checkpoint, direct cloud SSH preflight, server/device
+deployments, installed candidate artifact checks, signed-in activation/code
+acceptance and natural quiet were pending. No production installation or
+physical Ticket action had been performed then. The later dated Cursor server
+and Pixel receipts supersede that deployment status. Activation/code acceptance
+passed in the later Mac receipt; natural quiet remains pending.
 
 ## Initial access constraints, 2026-10-03
 
@@ -597,9 +610,10 @@ new task restored the published snapshot.
 - The user created the durable Cursor OAuth credential on 2026-10-04. Its
   unchanged value is now saved as `OPS_TAILSCALE_OAUTH_SECRET`, a Runtime Secret
   restricted to `ropepop/ops`. A fresh Cursor task received all seven bindings
-  and authenticated to the server; Pixel's earlier SSH connection timed out,
-  while its later saved-source identity check passed without any extra probe. Fresh
-  machine authorization and native identity continuity across separate owned
+  and authenticated to the server. Cursor subsequently deployed and validated
+  Ticket server and Pixel; a later read-only Pixel owner again failed before
+  receiving its SSH banner. Fresh machine authorization and native identity
+  continuity across separate owned
   invocations are proved. Stable authenticated server and Pixel access still
   need proof. The six existing
   SSH/signing bindings are saved in both provider vaults and were delivered to
@@ -609,11 +623,18 @@ new task restored the published snapshot.
 - Codex's durable managed enrollment and actual private TCP route still need
   supported configuration and a fresh cloud probe. Broad tailnet access was
   authorized and saved; it does not establish those provider capabilities.
-- Each cloud must independently deploy and validate both Ticket server and
-  Pixel, recording source, server release, installed artifact/hash and signing
-  identity separately. No production deployment was counted for this trial.
-- The signed-in bounded Ticket activation and control-code journeys, durable
-  completion, normal cleanup and quiet state remain unperformed.
+- Cursor's scoped Ticket server release and single Pixel APK installation
+  passed their independent standard validations. Source, server release,
+  artifact/hash and signing identity are recorded separately below. Codex
+  still must independently deploy and validate both systems. Pixel's app-data
+  directory is present, but numerical before/after UID continuity was not
+  established because the ignored checker did not retain a true pre-install
+  UID. That evidence gap is not a reason to repeat installation.
+- The signed-in bounded Ticket activation and control-code journeys, their
+  durable completion and code cleanup passed in the later Mac acceptance
+  receipt below. Natural final quiet is still pending: later viewing activity
+  renewed the warmth lease, and an active video client was observed. No other
+  viewer was disconnected to manufacture a quiet-state pass.
 - Fresh restoration of the republished Codex environment remains unverified;
   Cursor's fresh Linux setup passed twice and its actual native container gate
   passed. The repaired saved Docker start command passed explicitly twice;
@@ -1873,3 +1894,178 @@ fixture proved SSH exit-status lines use CRLF; the existing identity-failure
 case now checks that format too. Shell syntax, embedded Python syntax,
 independent review and whitespace checks passed. These are local helper
 checks, not a new production or cloud deployment pass.
+
+## Cursor single Pixel installation and return to Mac, 2026-10-04
+
+Cursor's bounded Pixel owner used exact clean source
+`6d69919cde8882373fa8a31bc076b108d30e4599` at
+13:39:41–13:45:47 UTC. Its original native `nc` / strict SSH preflight
+passed, and the child built and installed the APK exactly once using the
+existing installer with the standard profile. Installer exit: 0. The outer
+wrapper exited 1 because its later UID checker consumed receipt labels;
+that wrapper failure remains recorded separately from the successful effect.
+Independent standard `validate-only` exit: 0. The separately observed
+installed APK hash matches the cloud-built artifact.
+
+Source, server release and installed artifact remain separate:
+
+- Checkout source: `6d69919cde8882373fa8a31bc076b108d30e4599`.
+- App-code identity: `27d9e6d5eca795aaa1b1d868cdc1c15a1bfcc4e1`.
+  The tracked `27d9e6..6d69919c` diff is empty under `pixel/android`,
+  `pixel/runtime` and `workloads/ticket-remote`.
+- Server release: `20261004T121807Z`, unchanged; no server redeploy ran.
+- Installed APK SHA-256:
+  `f55a88b06886680ffbb9d0a5676ff76f8c641f9143b137b610677a400e836ba8`.
+- Public signing certificate SHA-256:
+  `a52b49620dbfe650b8bd23dfed9d402874670058c21169f24cd9a700945dcee9`.
+  This matches the retained installed signing identity.
+- Application version: `0.1.0`, version code `1`.
+
+The owned cloud forward on port 19388 was healthy before installation and
+was cleaned after the owner exited. The original provider dockerd process,
+PID 2578, was preserved. The earlier recovery APK remains unchanged at
+SHA-256 `337a09f38b66c9ab35f328afcdbb4a252ece8a29846be9d9420dc3e7d5208cad`.
+No additional installation, rollback, activation/code journey or new
+physical input was performed.
+
+The app-data directory was present after installation. The ignored checker
+did not prove UID continuity: its `pre_uid_ok` / `post_uid_ok` labels were
+printed to standard output and consumed by the value read, so no true
+pre-install numerical UID was retained. The checker was corrected, but the
+installation was not repeated. The numerical before/after UID comparison
+remains an explicit evidence gap; a present directory alone does not close it.
+
+A separate read-only completion owner ran at 13:50:56–13:51:09 UTC and
+failed with wrapper exit 1 before its child ran. Original strict SSH exit:
+255, `ssh_error=banner_timeout`. The private native diagnostic observed
+`ssh_config_applied=true`, `ssh_proxy_attempted=true` and
+`ssh_remote_banner_received=false`. Later TSMP responded, then native TCP
+returned HTTP 101 / `empty_reply` (client exit 52) in 208ms. Those later connections neither
+explain nor turn the original failed SSH gate into a success. No deployment
+command or physical effect ran in that owner, and no failure cause was proved.
+
+The [documented Cursor userspace route](https://cursor.com/docs/cloud-agent/setup#running-tailscale)
+offers native SOCKS5 and HTTP listeners. Pinned Tailscale 1.102.4 wires SOCKS5
+to the [same `UserDial`](https://github.com/tailscale/tailscale/blob/v1.102.4/cmd/tailscaled/proxy.go#L87-L110)
+and [netstack TCP owner](https://github.com/tailscale/tailscale/blob/v1.102.4/cmd/tailscaled/netstack.go#L44-L66)
+used by LocalAPI / `nc`; its [relay also closes after the first copying direction finishes](https://github.com/tailscale/tailscale/blob/v1.102.4/net/socks5/socks5.go#L208-L260).
+Different local framing does not establish a different network path or a fix
+for the observed failure. No route, timeout, grant or credential was changed.
+
+Pathless finish remotely verified exact `6d69919c`, and source ownership
+returned to Mac. Mac's combined `setup.sh all` passed again on 2026-10-04.
+At that handover, the separate passive read stage was pending. Signed-in
+bounded Ticket activation/code journeys and normal cleanup/natural quiet
+had not started; the later Mac receipt records their subsequent results.
+Codex's fresh published runtime, durable private access and both deployments
+remain unproved; the eight inherited footprint failures remain failures.
+
+## Mac installed-state and bounded Ticket acceptance, 2026-10-04
+
+Mac received and verified exact shared `6d69919c`. Combined dependency setup
+passed again. Two passive checks did not complete: the metadata SSH stage
+timed out at 14:00:25–14:00:50 UTC, and a later ADB stage timed out while
+copying the APK at 14:04:36–14:05:07 UTC. Their temporary connections and
+files were removed; existing ADB bindings were preserved. Neither stage
+installed, restarted or acted on the phone. The SSH timeout alone does not
+identify its failed protocol phase. An incorrect task-only `ControlPersist=0`
+override left a native master, which was terminated and checked absent;
+the production transport was not changed.
+
+The narrowed, metadata-only ADB stage passed at 14:07:10–14:07:13 UTC:
+
+- Installed SHA-256 equals the cloud-built
+  `f55a88b06886680ffbb9d0a5676ff76f8c641f9143b137b610677a400e836ba8`;
+  version is `0.1.0` / `1`. Matching bytes bind the installed artifact to the
+  cloud-verified public signing certificate; Mac did not copy the APK or
+  independently reread its certificate.
+- The current numerical package UID is valid and matches the existing
+  app-data directory's owner. All three app-owned action/activation/visual
+  journal or checkpoint files are present, nonempty and owned by that UID.
+  Two checkpoint modification times predate the installation invocation;
+  the action journal's does not. No file contents were read or transferred.
+  These current observations do not recover the missing pre-install UID.
+- Health responded with the expected app/server and capture availability.
+  There was one capture/encoder process, zero stale captures, no dark-panel
+  lease and idle code/reauth/recovery state. The session was `starting`, with
+  active capture and zero clients; this was not a quiet-state pass.
+- Dropbear and Tailscale processes were present and TCP 2222 was listening.
+  This does not establish a working SSH handshake. The task-owned health
+  forward was removed and original ADB bindings preserved.
+
+The existing signed-in Brave profile then reached `LIVE_FRESH`, with Arrow
+mounted and the deployed `20261004T121807Z` app assets. Before action,
+independent native SQL proved fresh `unactivated_detail`, ready true and
+busy false. No active action, code or reauthentication command was found.
+No account switch or sign-in was needed.
+
+A native registration keypress at 14:10:35 UTC scrolled the page into its
+details view and did not submit. At 14:12:26 UTC, independent SQL found zero
+new action rows, queued intents and activation-history rows; the unchanged
+unused-ticket readiness remained fresh. With that conclusive no-effect
+proof, the visible registration button was clicked once at 14:12:50 UTC.
+At 14:13:01 UTC, exactly one new command and its matching history row proved:
+`register_current`, `succeeded`, `activation_proven`, `activated_current`;
+history `menu_activate`, admitted, succeeded, completed, occurrence count 1.
+The page returned to a fresh live picture with registration disabled and
+the code control enabled. No activation effect was replayed.
+
+One eight-digit inspection-code request was submitted at 14:13:59 UTC.
+At 14:14:30 UTC, its uniquely discovered exact request row proved success,
+capture acknowledgement, capture not required, cleanup not pending, positive
+result frame markers, exact captured/result epoch and sequence equality, and
+the matching optional marker revision. At 14:14:43 UTC the page reported
+`exact_result_presented`. The result was explicitly dismissed once at
+14:15:04 UTC. By 14:15:49 UTC the frozen result was absent, code stage idle,
+fresh live video restored and the code control enabled. The helper page
+reported no browser warnings or errors and was closed at 14:17:02 UTC.
+Private ticket/code values, IDs and phone pictures are excluded from this
+report. An incorrectly cropped task screenshot was removed rather than
+retained as evidence.
+
+At 14:18:06 UTC, independent saved relay state confirmed zero video clients
+and one legitimate retained page-opening warmth lease expiring at
+14:39:34.827782 UTC. Desired activity remained true under that lease. The
+existing 30-minute warmth, 60-second server release and device cleanup
+timers are unchanged. Final quiet remains pending; no cold stop, lifecycle
+action, forced cleanup or timer change was used.
+
+A separate passive reliability observation at 14:21:08–14:21:10 UTC found
+one root-owned Dropbear listener on wildcard TCP 2222, one root-owned
+Tailscale process with its Unix socket, and a successful existing VPN health
+check. Established Dropbear connections: zero. Native metadata did not
+provide a reliable unauthenticated-connection count, so that value is unknown.
+Native `ssh -G` with the existing Mac transport arguments resolved the
+canonical Pixel host/port/user, with strict pins, batch mode and identity-only
+authentication; there was no proxy or host-key-alias redirection. No SSH
+connection was attempted in this observation. Existing ADB bindings were
+preserved and temporary files removed. These current facts rule out service
+absence, a loopback-only listener and observed Mac configuration redirection;
+they do not explain historical banner failures or establish a working cloud
+handshake. No access configuration was changed.
+
+The public `/api/v1/livez` check at 14:24:28 UTC returned HTTP 200, `ok=true`,
+server `ticket-remote-2026-10-03-relay-statistics-v235` and the matching
+`20261004T121807Z` assets. A later independent readiness read retained a
+phone observation from 14:24:20 UTC: registered-ticket view, ready true,
+busy false, after code dismissal. Its three-second lease had expired by
+the 14:25:33 read, so this is timestamped post-cleanup readiness evidence,
+not a claim of current action admission or final quiet.
+
+Later read-only observations at 14:34:28 and 14:37:10 UTC found an active
+video client. The retained warmth leases increased from one to two, then
+three; the latest expiry became 15:07:11.871360 UTC. The phone remained
+desired and streaming, with fresh relay and phone reports. Mac's task helper
+has remained closed since 14:17:02 UTC, and the existing Brave tab inventory
+contained no Ticket page at the later check. The source of the other viewing
+activity was not established. No other browser session, viewer, warm lease or
+phone process was closed or cleared. Natural final quiet remains unverified;
+these are current demand observations, not a cleanup failure or quiet pass.
+
+The supported app thread inventory still contained the existing old Codex
+ops task and no newly launched ops task at 14:38 UTC. The already requested
+fresh task must select the latest published private `ops` environment and
+shared `main`; an ordinary Work chat or follow-up in the old prepared task
+does not prove fresh vault, setup or network delivery. The offered creation
+tool does not select that managed environment, and native app control remains
+denied. No alternative app transport or database edit was used.
