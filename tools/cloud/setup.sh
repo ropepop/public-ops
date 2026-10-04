@@ -261,10 +261,16 @@ LAUNCHER
       curl -fsSL https://sh.rustup.rs -o "$cache/rustup.sh"
       sh "$cache/rustup.sh" -y --no-modify-path --profile minimal --default-toolchain "$CLOUD_RUST_VERSION"
     fi
-    rustup toolchain install "$CLOUD_RUST_VERSION" --profile minimal --component rustfmt --component clippy
+    if ! { rustup run "$CLOUD_RUST_VERSION" rustc --version >/dev/null 2>&1 &&
+      rustup run "$CLOUD_RUST_VERSION" cargo --version >/dev/null 2>&1 &&
+      rustup run "$CLOUD_RUST_VERSION" rustfmt --version >/dev/null 2>&1 &&
+      rustup run "$CLOUD_RUST_VERSION" clippy-driver --version >/dev/null 2>&1; }; then
+      rustup toolchain install "$CLOUD_RUST_VERSION" --profile minimal --component rustfmt --component clippy
+    fi
   fi
   if [[ "$server_native" == 1 ]]; then
-    rustup target add wasm32-unknown-unknown --toolchain "$CLOUD_RUST_VERSION"
+    rustup target list --installed --toolchain "$CLOUD_RUST_VERSION" | grep -qx wasm32-unknown-unknown ||
+      rustup target add wasm32-unknown-unknown --toolchain "$CLOUD_RUST_VERSION"
     if ! spacetime --version 2>/dev/null | grep -q "tool version $CLOUD_SPACETIME_VERSION;"; then
       local spacetime_dir="$HOME/.local/share/spacetime/bin/$CLOUD_SPACETIME_VERSION"
       mkdir -p "$spacetime_dir"

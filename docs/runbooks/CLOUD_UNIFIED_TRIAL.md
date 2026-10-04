@@ -122,6 +122,13 @@ second workflow. Full support requires direct deployment from both clouds.
   This removes its unnecessary cached-store replacement; syntax passed and
   actual cached-instance retesting is pending. A fresh task remains required
   for independent current-configuration and deployment verification.
+  The cached retest received exact `8d9086fb82264be5ce2ea0732481a18587173ebc`;
+  Java reuse succeeded. Setup then stopped after 0.950 seconds because Rustup's
+  unconditional toolchain synchronization tried to create a temporary file on
+  the read-only cache. The setup owner now checks the pinned compiler, Cargo,
+  Rustfmt and Clippy executables before installing, and adds the WebAssembly
+  target only if absent. Syntax and the native missing-toolchain failure path
+  passed; complete cached setup verification remains pending.
   The maintained runtime VPN reference became readable through supported skill
   resources and documents sidecar CONNECT TCP, requiring actual VPN and TCP
   grants. This instance has neither; documentation is not access proof.
