@@ -328,6 +328,19 @@ bash tools/cloud/deploy-env.sh codex server -- \
 
 Then use the existing bounded Pixel deployment owner:
 
+For a detailed pre-install health read, use the existing Pixel transport's
+temporary SSH forward to the phone's loopback port 9388, and the cloud's curl.
+Do not depend on an unmanaged curl binary installed on the phone. Select an
+unused local port, retain the private owner directory and strict SSH identity
+checks, and require the known control master before one bounded HTTP request.
+Use `--noproxy '*' --connect-timeout 2 --max-time 5`; save the response only in
+a 0600 private file and report allowlisted state fields. The forward binds to
+127.0.0.1 and fails on a port collision. Let the existing cloud owner perform
+its bounded control-socket cleanup, then verify the exact socket and local
+listener are absent. This health document is a partial observation, not proof
+that all durable device work has drained. Preserve the existing update journals
+and stop on an observed active or ambiguous action.
+
 ```bash
 bash tools/cloud/deploy-env.sh codex pixel -- \
   bash pixel/tools/redeploy.sh --scope ticket_screen --profile standard \

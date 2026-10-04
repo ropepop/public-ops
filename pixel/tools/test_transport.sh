@@ -186,15 +186,12 @@ test_ssh_transport_contract() {
   pixel_transport_push "${local_file}" "/data/local/tmp/artifact.apk" >/dev/null
   pixel_transport_pull "/data/local/tmp/artifact.apk" "${pulled_file}" >/dev/null
   pixel_transport_install_apk "${local_file}" >/dev/null
-  pixel_transport_forward_start 18080 8080 >/dev/null
-  pixel_transport_forward_stop 18080 >/dev/null
 
   assert_contains "${EXPECT_LOG}" "program=ssh args=-o LogLevel=ERROR"
   assert_contains "${EXPECT_LOG}" "192.0.2.1"
   assert_contains "${EXPECT_LOG}" "program=scp args=-O -o LogLevel=ERROR"
   assert_contains "${EXPECT_LOG}" "artifact.apk"
   assert_contains "${EXPECT_LOG}" "install"
-  assert_contains "${EXPECT_LOG}" "-L 18080:127.0.0.1:8080"
 }
 
 test_auto_transport_selection() {

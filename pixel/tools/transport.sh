@@ -781,7 +781,7 @@ pixel_transport_forward_start() {
       pixel_transport_forward_stop "${local_port}" >/dev/null 2>&1 || true
       pixel_transport_build_ssh_args ssh_args
       rm -f "${socket_file}"
-      pixel_transport_expect_run ssh "${ssh_args[@]}" -p "${PIXEL_SSH_PORT}" -M -S "${socket_file}" -o ControlPersist=yes -f -N -L "${local_port}:${remote_host}:${remote_port}" "${PIXEL_SSH_USER}@${PIXEL_SSH_HOST}"
+      pixel_transport_expect_run ssh "${ssh_args[@]}" -p "${PIXEL_SSH_PORT}" -M -S "${socket_file}" -o ControlPersist=yes -o ExitOnForwardFailure=yes -o GatewayPorts=no -f -N -L "127.0.0.1:${local_port}:${remote_host}:${remote_port}" "${PIXEL_SSH_USER}@${PIXEL_SSH_HOST}"
       ;;
   esac
 }

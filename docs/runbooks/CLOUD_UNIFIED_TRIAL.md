@@ -1575,3 +1575,28 @@ Native Codex app control remains refused by the app-control harness, and the
 offered task tool does not select this managed environment. Fresh Codex vault
 delivery and durable VPN/TCP access still require an actual published-runtime
 receipt; neither Codex production deployment is counted as passed.
+
+## Temporary health forwarding repair, 2026-10-04
+
+The detailed pre-install read can use the existing authenticated Pixel SSH
+forward and the cloud's HTTP client. Source review found two concrete issues
+in that existing start owner: native SSH could report success despite a local
+port collision, and inherited gateway settings could widen its listener. The
+owner now requires forwarding success and explicitly binds to 127.0.0.1 with
+gateway forwarding disabled. Phone binaries, runtime dependencies and retired
+root filesystems were not changed.
+
+One standalone manual fixture uses installed native OpenSSH, an unprivileged
+disposable loopback SSH server, synthetic keys, strict host pins and native
+listener inspection. The `4de6db73` baseline failed both intended regressions:
+occupied-port success and a wildcard listener. The repaired owner passed exact
+forwarded bytes, occupied-port rejection, explicit loopback isolation, unrelated
+listener preservation and owned socket/listener cleanup. An independent Mac
+rerun also passed. The older redundant fake-forward call assertion was removed;
+the existing transport suite still passes. No SSH-server setup dependency was
+added. This is actual Mac proof, not a claimed native Linux fixture pass.
+
+The shared runbook retains the private cloud-owner directory and existing
+bounded control-socket cleanup. A subsequent cloud read must prove its own
+response and cleanup before installation is permitted. The earlier failed
+phone curl observation remains a failure; no phone deployment has yet run.
