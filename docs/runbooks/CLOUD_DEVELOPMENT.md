@@ -254,6 +254,12 @@ A fresh task from the revised Build must verify the exact received commit and
 successful preparation before editing; changing phases alone is not that proof.
 
 Enable Update stale builds with Staleness threshold `0` for this environment.
+The October 5 live UI instead showed `24` with those controls disabled for the
+repository-managed environment; its current JSON schema and native tools have
+no threshold setter. This remains a provider configuration gap, not a verified
+zero setting. Keep explicit sync/setup mandatory and do not add an unsupported
+JSON field. See the [current receipt](../archive/cloud/CLOUD_BROWSER_TRIAL_2026-10-05.md)
+for actual fresh-task and Build results.
 Use `main` as the starting reference, publish through the shared finish helper,
 and avoid creating an unnecessary PR for the handover. When the provider offers
 a direct current-branch setting, use it. Do not change global repository/model/
