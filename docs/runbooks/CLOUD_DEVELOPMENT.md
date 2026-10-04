@@ -196,55 +196,9 @@ setup twice. Verify each received version against the preceding GitHub push.
 Keep verification gaps explicit; an environment being created is not proof
 that source was fetched, tested, and pushed successfully.
 
-### Earlier server-only preparation, 2026-10-03
-
-These results predate the unified Pixel migration and do not establish the new cloud deployment or combined-build acceptance:
-
-- The source helper passed 12 disposable real-Git scenario groups on Mac and
-  Codex Linux: incoming work, WIP/deletion saves, unrelated staged/unstaged
-  files, divergence, cloud branches, detached checkouts, rejected/racing pushes,
-  and interrupted verification retries.
-- Whole-repository dependency setup passed twice on Mac and twice consecutively
-  on fresh Codex Linux (UID 1000). The initial missing-sudo and redirected Go
-  download failures were repaired and retried successfully.
-- Mac checks covered all active profiles. Train runtime journeys and Tuvuma's
-  disposable database integration passed. Infrastructure used current native
-  fixtures; the retired Jellyfin Python test and stale extracted-shell release
-  permission wrapper were replaced with existing native checks. Native release
-  env verification passed 26 file cases, interruption, ownership, and retry
-  checks. The complete Linux-root Jellyfin HTTP fixture and live host/device
-  acceptance remain outside the portable source recipe.
-- Mac system proxy interception was reproduced; command-scoped loopback proxy
-  bypass fixed the disposable Housekeeper checks. The full Housekeeper checks
-  then passed. Linux's disposable Brave fixture also passed in Codex.
-- Cursor's private personal `ops` build
-  `bld-20261003-00000000-0000-4000-8000-000000000000` prepared all dependencies
-  successfully from `fb027be4b42d084d900b7811a9fb250645c48b7e` and was activated.
-  Its environment is `00000000-0000-4000-8000-000000000000`, with stale-build
-  updating enabled at threshold zero.
-- Codex's private `ops` environment was published with Only me access and
-  restored successfully in a new task. Both clouds proved their existing
-  GitHub connections can write through real, ordinary pushes to shared main.
-- The active Cursor image was refreshed to
-  `bld-20261003-00000000-0000-4000-8000-000000000000`, built from
-  `9185d6be361acfe4f6bb34a95f44144492445d95`. Its full installation passed.
-  A new task's automatic start then pulled the exact newer Mac checkpoint,
-  refreshed every dependency profile, and exited zero. Cached setup passed
-  again, followed by the source helper and automation checks.
-
-Sequential source receipt/submission proof is recorded separately in
-`CLOUD_HANDOVER_TRIAL.md`. The earlier server-only Mac → Codex Cloud → Cursor Cloud → Mac
-documentation trial completed with exact received commits and document blobs
-verified at every handover. The provider-credential regression is fixed and
-all 13 real-Git scenario groups passed in Mac and both clouds. Cursor's older
-cached startup error was resolved by the refreshed active image, and its fresh
-automatic-start check passed. The Mac was synchronized with those earlier saved results.
-
-In that earlier server-only trial, full component checks were run on Mac. Cloud verification covered complete
-dependency setup, source synchronization, automation checks, and Codex's
-disposable Brave fixture. Full component check runs in both clouds and the
-Linux-root Jellyfin HTTP fixture were not run at that checkpoint. Live host and phone acceptance
-require their separate operational workflows.
+The [current acceptance report](CLOUD_UNIFIED_TRIAL.md) distinguishes completed
+checks from pending cloud deployment and live-use proof. Earlier server-only
+preparation is preserved in its [dated archive](../archive/cloud/CLOUD_SERVER_PREPARATION_2026-10-03.md).
 
 ## Unified migration and deployment verification
 

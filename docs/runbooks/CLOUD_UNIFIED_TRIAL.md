@@ -43,12 +43,33 @@ second workflow. Full support requires direct deployment from both clouds.
   and 42.17 seconds, against a 96.73-second warm baseline. No application test
   or APK assembly task ran in setup. Preliminary dependency-report-only commands
   were rejected after inspection and are not counted as this verification.
+- Cached Cursor received exact `85562252f3efce13089108448af8c2ac9f564e1a`,
+  prepared all dependencies twice in 57.848 and 27.235 seconds, and passed both
+  synchronization and deployment-runtime tests. Both native Gradle dependency
+  validation tasks executed; setup ran no application tests or APK assembly.
+  The checkout stayed clean and pathless finish verified GitHub. This is a
+  cached task on Build `bld-20261004-00000000-0000-4000-8000-000000000000`,
+  not proof of the replacement image or a fresh task.
+- Cursor's first read-only authentication to each target passed. The second
+  server check (17:09:06–17:09:18 UTC) and second Pixel check
+  (17:09:33–17:09:46 UTC) failed before receiving an SSH banner, exit 255.
+  Applied configuration and proxy execution were observed. Later native TCP
+  diagnostics do not approve the failed authentication. The cloud agent
+  incorrectly ran a third read-only check after each failure; those extra
+  successes are excluded from acceptance. No deployment child ran.
+- The existing private Cursor environment's live settings show stale-build
+  updating enabled at threshold zero. A non-draft replacement build from
+  `main`, `bld-20261004-00000000-0000-4000-8000-000000000000`, was triggered;
+  completion and fresh-task verification remain pending.
 - Existing deployment-runtime checks, shell/Python syntax and local document
   links passed. The moved historical trial retains its exact original bytes.
   Full active Mac checks are running; current Linux/cloud checks remain pending.
-- The canonical live monitor at 16:55:28 UTC reported `healthy_warm`, zero
+- The isolated Linux keyboard container passed 36 command cases and owner/child
+  cancellation. Its existing helper-owned Colima runtime was stopped afterward;
+  the user's default Docker context remained unchanged.
+- The canonical live monitor at 17:06:28 UTC reported `healthy_warm`, zero
   failures and no repair attempted. It observed zero relay video clients and
-  one retained warmth session with about ten minutes remaining. This does not
+  one renewed warmth session with about 21 minutes remaining. This does not
   establish final quiet, signed-in actions or fresh cloud connectivity.
 - The supported Codex setup agent rejected the startup-guidance-only update
   with `draft_not_editable` for its already published draft. No change or
