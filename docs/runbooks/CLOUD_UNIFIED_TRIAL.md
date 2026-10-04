@@ -64,7 +64,10 @@ Mac's strict read-only Pixel management preflight passed (root access, key authe
 
 Direct cloud SSH preflight, server/device deployments, installed candidate artifact checks, signed-in activation/code acceptance and natural quiet remain pending. No production installation or physical Ticket action has been performed for this migration yet.
 
-## Known access constraints
+## Initial access constraints, 2026-10-03
+
+These were the initial constraints. The later dated receipts and current
+remaining criteria supersede credential and verification status below.
 
 - The local app harness blocks control of the running Codex app. Offered project tools have no remove/repoint operation; obsolete project-entry UI cleanup needs supported app controls. Its database is not edited.
 - Codex's actual published TCP proxy policy and private-host access must be verified from a new cloud task.
@@ -587,9 +590,10 @@ new task restored the published snapshot.
 - The user created the durable Cursor OAuth credential on 2026-10-04. Its
   unchanged value is now saved as `OPS_TAILSCALE_OAUTH_SECRET`, a Runtime Secret
   restricted to `ropepop/ops`. A fresh Cursor task received all seven bindings
-  and authenticated to the server twice; Pixel's SSH connection timed out.
-  Native node continuity and another fresh-machine authorization still need
-  proof. The six existing
+  and authenticated to the server; Pixel's SSH connection timed out. Fresh
+  machine authorization and native identity continuity across separate owned
+  invocations are proved. Stable authenticated server and Pixel access still
+  need proof. The six existing
   SSH/signing bindings are saved in both provider vaults and were delivered to
   a fresh Cursor task. Codex's personal request registration and pending
   fresh-delivery check are recorded separately below. The ignored, user-owned
@@ -603,10 +607,12 @@ new task restored the published snapshot.
 - The signed-in bounded Ticket activation and control-code journeys, durable
   completion, normal cleanup and quiet state remain unperformed.
 - Fresh restoration of the republished Codex environment remains unverified;
-  Cursor's earlier fresh snapshot/start/setup trial passed. Its latest automatic
-  fetch failed before successful explicit start and setup recovery. Cursor's
-  separate container gate remains unavailable there, and the eight inherited
-  live reduction failures remain failures.
+  Cursor's fresh Linux setup passed twice and its actual native container gate
+  passed. The repaired saved Docker start command passed explicitly twice;
+  automatic provider startup from the replacement successful Build also passed.
+  Its fresh container replay exposed a process-disappearance checking error;
+  the narrow repair passed locally and still needs its cloud replay. The eight inherited live
+  reduction failures remain failures.
 - Supported local app controls must remove the obsolete Pixel project entry
   before removing its temporary shortcut. The original private Pixel
   repository remains unarchived pending full deployment and acceptance.
@@ -980,3 +986,98 @@ labels peer status as sampled before probes. Regression, privacy, cancellation,
 timeout, selected-target and full lifecycle checks passed, with independent
 review. A successful TSMP response would not authorize deployment or prove
 TCP/SSH; the next cloud observation remains required.
+
+## Saved startup and encrypted-path receipt, 2026-10-04
+
+The same actual Cursor task received exact
+`f27fa0a002e9caf8a5e0179e5184429ba17ba3bb` after shared start applied one
+incoming commit. Shared all-profile setup passed. Its exact saved Docker start
+string passed twice, reusing native daemon PID 16355 with no duplicate launch.
+The default socket was 0660 root:docker, the user had Docker group access, and
+the private log directory/file were user-owned with 0700/0600 modes. The
+unchanged keyboard container gate passed all 36 cases plus owner/child
+cancellation. Only that trial daemon was stopped; no daemon or socket remained.
+This cached exact-command trial supersedes the pending explicit-command check,
+while preserving the earlier failed service start and initial container gate.
+
+The affected Linux deployment lifecycle suite passed ten SSH classes, three
+TSMP outcomes and 84 assertions. One authenticated server preflight passed.
+One Pixel preflight failed with ssh_exit 255 and banner_timeout, without
+running its child or retrying. Its selected peer was online/present in the
+map and MagicSock, inactive/not in the engine with zero traffic in the sample
+taken before probes. Discovery responded through DERP and the one native TSMP
+probe also responded. The encrypted peer path therefore responded at diagnosis;
+this does not establish TCP/SSH access or production deployment. Native identity
+matched the earlier owned invocations; state/lock permissions, ownership and
+transient cleanup passed. Pathless finish remotely verified unchanged main.
+
+Replacement Build `bld-20261004-00000000-0000-4000-8000-000000000000` selected
+that exact source and the revised install/start strings. Installation exited
+zero at 10:18 UTC, snapshot creation and warming completed, and Success/Active
+were visible at 13:22 Riga time. A value-free, user-owned receipt is ignored at
+`state/cloud-tests/cursor-native-build-success-20261004.jpg`. A new task was
+launched from this Build's Start Agent control with private ops/main selected;
+its automatic startup verification remains separate from the cached trial.
+
+At 10:19 UTC the existing passive Mac Pixel readiness owner exited zero,
+confirming current authenticated management/VPN/listener readiness from the
+Mac. This is diagnosis only, not a relay or cloud deployment proof. The
+installed IPv4 INPUT chain enters ts-input before PIXEL_SSH_GUARD; its explicit
+Pixel guard accepts tailscale0 TCP 2222 before dropping other-interface TCP
+2222. A cumulative counter alone does not identify the failed cloud flow.
+These observations performed no production installation or Ticket action.
+
+## Automatic Cursor startup receipt, 2026-10-04
+
+New task `bc-00000000-0000-4000-8000-000000000000` restored the replacement
+successful Build above in environment `00000000-0000-4000-8000-000000000000`,
+version `00000000-0000-4000-8000-000000000000` (reuse / warm fork), and received
+exact `f27fa0a002e9caf8a5e0179e5184429ba17ba3bb`. Its actual provider start
+receipt was zero with empty stderr and fixed error category none. The saved
+native command launched dockerd PID 2578 at 10:24:33 UTC; the socket was
+created at 10:24:34. Docker was already ready before any manual startup,
+with the correct user group, default socket 0660 root:docker and private
+user-owned log directory/file 0700/0600. No manual daemon repair was performed;
+the healthy provider daemon remained running.
+
+All seven runtime bindings were present/nonempty as booleans only. Shared
+source start received exact main with zero incoming commits; shared all-profile
+setup passed in approximately 107 seconds, including the 121-task Android
+build. Pathless finish remotely verified unchanged source. Native Tailscale
+state was absent before enrollment. This is actual fresh provider startup
+proof, distinct from the older cached exact-command trial.
+
+The first unchanged container replay failed after 31.903 seconds during its
+owner/child cancellation observation: the process disappeared while its proc
+stat entry was being read, which raised ProcessLookupError. There was
+no passing cancellation receipt or PASS line. Docker remained healthy and no
+test containers remained. This failed check is preserved separately from
+the successful startup and earlier successful container trials; its narrow
+observer repair and affected replay are still required.
+
+The checking helper now recognizes only FileNotFoundError and ProcessLookupError
+as a disappeared process. Permission and unrelated errors still fail. A
+controlled Linux open-proc-stat, terminate/reap, then read experiment reproduced
+the exact ESRCH error. The unchanged local isolated gate passed all 36 command
+cases plus owner/child cancellation after this one-line repair. Its helper VM
+was stopped and the default Docker context remained unchanged. Assertions,
+deadlines and product behavior are unchanged; cloud replay remains required.
+
+The fresh task then performed one unchanged server owner invocation. Strict
+authentication and its metadata-only child passed; native state was absent
+before that authorization. The selected native identity was
+`ns3dfW48GD21CNTRL`. The task's first Pixel gate, 10:34:17–10:34:30 UTC,
+failed with banner_timeout / ssh_exit 255 and no deployment child. Its native
+identity matched, while discovery and TSMP responded through the encrypted
+peer path. State ownership, 0700/0600 modes and transient cleanup passed.
+
+A bounded passive observation on the phone's existing tailscale0 interface
+was armed before the scheduled gate, filtered to that task's validated source
+and Pixel TCP 2222. It retained fixed header counts only, no raw packets or
+payload output. The 40-second window ended normally at its deadline, with
+zero selected TCP packet counts, zero parser failures and zero kernel drops.
+Absolute capture timestamps were not retained, so precise full-window overlap
+is not asserted and zero counts are not definitive packet-loss localization.
+The explicit Pixel guard DROP counter remained at nine packets before/after;
+the earlier ts-input acceptance counters include the Mac observer's own
+traffic. None of this is authenticated cloud Pixel access or deployment proof.
