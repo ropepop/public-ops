@@ -121,6 +121,15 @@ second workflow. Full support requires direct deployment from both clouds.
   The maintained runtime VPN reference became readable through supported skill
   resources and documents sidecar CONNECT TCP, requiring actual VPN and TCP
   grants. This instance has neither; documentation is not access proof.
+  A separate native configuration-tool inventory exposed only HTTP
+  `allowed_domains`, with no VPN credential, durable OAuth enrollment,
+  non-ephemeral lifecycle or TCP-grant setter. That is a limitation of the
+  available controls, not proof that every provider interface lacks support.
+  No access settings or credentials were changed during these checks.
+  The supported web editor was separately inspected: Advanced shows Tailscale
+  `Not set`; its empty form requests a reusable auth key. It exposes no durable
+  OAuth renewal, node-lifecycle option or TCP-grant control. The form was
+  cancelled, with no field edits, saved changes or additional publication.
 
 ## Remaining completion gates
 
