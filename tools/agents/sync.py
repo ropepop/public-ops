@@ -98,7 +98,7 @@ def main():
         if args.action == 'start':
             if behind:
                 git('merge', '--ff-only', '--no-edit', remote)
-            print(f'Source start verified for shared {args.branch}: local ahead {ahead}; incoming {behind}' + (' applied.' if behind else '.'))
+            print(f'Source start verified for shared {args.branch} at {git("rev-parse", "HEAD")}: local ahead {ahead}; incoming {behind}' + (' applied.' if behind else '.'))
             return
         paths = exact_paths(args.paths)
         if behind and task_changed(paths):

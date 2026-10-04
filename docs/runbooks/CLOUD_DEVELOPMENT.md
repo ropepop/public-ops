@@ -7,7 +7,9 @@ files are not a substitute for a GitHub checkpoint.
 
 ## Start, save, and finish
 
-Before working on source:
+On every new task and resumed session, before studying product files,
+proposing product changes or editing, read only the minimal startup guidance
+and run:
 
 ```bash
 python3 tools/agents/sync.py start
@@ -15,14 +17,17 @@ bash tools/cloud/setup.sh all
 ```
 
 The helper verifies the canonical origin, fetches `main`, and only updates source
-when Git can preserve local work. Existing unpublished commits remain intact.
+when Git can preserve local work. It reports the exact received source version.
+Identify retained local edits and unpublished commits before product work;
+existing unpublished commits remain intact.
 Provider authentication rewrites are checked against that same repository
 identity and retained for Git; credentials are never printed or rewritten.
 Cloud scratch branches and detached checkouts still use `origin/main` as the
 handover destination. `python3 tools/agents/sync.py status` reports the current
 source relationship to GitHub.
 
-Run the selected component's checks, review the diff, and save exact task files:
+Run the selected component's checks, review the diff, and save exact task files
+at coherent milestones and before every final response or handover:
 
 ```bash
 bash tools/cloud/check.sh ticket
@@ -49,7 +54,11 @@ synchronized.
 It can run repeatedly and refresh dependencies after a pull. On Mac it uses
 the existing installed tools. On supported Linux cloud machines it provisions
 missing development tools and prepares dependencies from the committed
-manifests and lockfiles. Installation does not run source synchronization, publish databases, or deploy services. It uses existing build owners, including Android bundled-asset generation; review any resulting tracked changes before the source checkpoint.
+manifests and lockfiles. Installation does not run source synchronization,
+application tests, APK assembly, database publication or deployment. It
+resolves Gradle dependencies and builds the native prerequisite tools used
+by standalone checks. Application builds, bundled assets and tests belong
+to `check.sh`; review their generated tracked changes before saving source.
 Linux recipes pin Node 26.9.0, Rust 1.94.0, Go 1.26.7, SpacetimeDB 2.6.0,
 Python 3.14.3 (Unicode 16), and Binaryen 130. The Python pin preserves the
 existing historical comparisons without changing their expected outputs.

@@ -400,7 +400,8 @@ PY
   cargo fetch --locked --manifest-path pixel/android/pixel-health/Cargo.toml
   cargo fetch --locked --manifest-path pixel/android/ticket-root-keyboard/Cargo.toml
   cargo build --locked --release --manifest-path pixel/android/pixel-health/Cargo.toml --features ticket-health-monitor,workspace-cleanup --bins
-  (cd pixel/android && ./gradlew --refresh-dependencies test :app:assembleDebug :app:assembleDebugAndroidTest --console=plain)
+  (cd pixel/android && ./gradlew --refresh-dependencies --rerun-tasks \
+    :app:checkDebugAarMetadata :app:checkDebugAndroidTestAarMetadata --console=plain)
 }
 pixel_prepared=0
 for component in $components; do
