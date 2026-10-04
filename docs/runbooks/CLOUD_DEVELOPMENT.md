@@ -202,7 +202,9 @@ source tools/cloud/env.sh
 
 The command first verifies active member authentication, then loads the viewer
 and saves a private screenshot and sanitized receipt. It submits no activation
-or control-code command. Temporary profile/cache are removed on exit; the
+or control-code command. Temporary profile/cache are removed after normal
+completion, failures and graceful TERM cancellation. An uncatchable hard kill
+cannot run cleanup; discard that task's private profile before reusing its state. The
 restricted evidence directory may contain ticket/account content and must stay
 outside Git and public artifacts. The token is removed from driver/browser
 subprocess environments; setup and source checks also unset it.
