@@ -586,8 +586,10 @@ new task restored the published snapshot.
 
 - The user created the durable Cursor OAuth credential on 2026-10-04. Its
   unchanged value is now saved as `OPS_TAILSCALE_OAUTH_SECRET`, a Runtime Secret
-  restricted to `ropepop/ops`. Fresh runtime delivery, repeated durable network
-  access and fresh-machine authorization still need proof. The six existing
+  restricted to `ropepop/ops`. A fresh Cursor task received all seven bindings
+  and authenticated to the server twice; Pixel's SSH connection timed out.
+  Native node continuity and another fresh-machine authorization still need
+  proof. The six existing
   SSH/signing bindings are saved in both provider vaults and were delivered to
   a fresh Cursor task. Codex's personal request registration and pending
   fresh-delivery check are recorded separately below. The ignored, user-owned
@@ -725,3 +727,34 @@ This establishes storage only. No fresh cloud runtime, network enrollment,
 authenticated SSH, signing, deployment or phone operation was performed in
 this storage step. The prior absent-OAuth observations above remain historical
 checkpoints, superseded by this saved-vault receipt.
+
+## Fresh Cursor durable-access probe
+
+Task `bc-00000000-0000-4000-8000-000000000000` restored the existing `ops`
+environment `00000000-0000-4000-8000-000000000000`, using Build
+`bld-20261003-00000000-0000-4000-8000-000000000000`. Before explicit setup,
+its process returned present/nonempty `true` for all seven runtime bindings.
+Shared source was exactly `da9f75f7b3b292972bd9eb6e7271a74ed37c38a3`.
+
+Automatic shared start again failed its fetch with status 1; its `&&` skipped
+setup. One explicit source start succeeded with ahead/incoming zero, followed
+by one successful `setup.sh all` refresh (exit 0). The original automatic
+failure remains unresolved and is not reclassified as a pass.
+
+The existing native durable userspace wrapper then completed authenticated
+server preflight twice (exit 0), with a failed Pixel preflight between them
+(exit 1). Enrollment succeeded; a single authorized repeat privately captured
+and filtered Pixel's concrete SSH category to `timeout`, then discarded the
+capture. No key, route, host pin, policy or source code was changed. The
+supported Tailscale admin UI independently showed Pixel at the expected
+address, Connected, with expiry disabled; that control-plane status does not
+prove its SSH listener is reachable from Cursor.
+
+Native node continuity was not queried, so repeated successful server access
+is not counted as a public node-ID comparison. Another fresh-machine
+authorization is also still pending. Private durable state/lock were retained
+as user-owned regular files with restricted directory/file modes (0700/0600);
+transient wrapper credential/config files were absent after exits. Pathless
+finish verified unchanged source on shared main. There were no tracked source
+edits, PRs, deployment, service restart, ADB or phone/ticket effects in either
+probe. The Mac remains the only tracked-source writer.
