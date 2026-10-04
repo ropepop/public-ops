@@ -858,3 +858,55 @@ context, the unchanged isolated gate then passed all 36 keyboard command cases
 plus owner/child cancellation. The default Docker context stayed unchanged and
 the helper instance was stopped after the check. This proves the Mac gate,
 not the still-required Cursor or Codex container/runtime criteria.
+
+The unchanged private Codex configuration was republished through the supported
+Save and publish control. Both Environment published and Published were visible,
+with six User-provided names, Only me and VPN Not set. A value-free, user-owned
+receipt remains ignored at `state/cloud-tests/codex-ops-republished-20261004.jpg`.
+Publication still exposed no bound new-task launcher; the Cloud chat control
+made no visible change. The current project tool lists local `ops` but no
+ChatGPT `ops` project that could select this managed environment. The user was
+asked to launch a fresh published `ops` Cloud task through the Codex app, whose
+automation remains explicitly blocked by this harness. Fresh restoration,
+vault delivery, durable VPN and private TCP access are still unproved.
+
+Cursor's existing repository-managed environment independently read the new
+configuration. Update stale builds was on with threshold exactly zero. Its
+new recurring Build `bld-20261004-00000000-0000-4000-8000-000000000000` reported
+source `053950b35b48ae1abb37575a6470f927e1589ddf`, the revised shared/container
+install script and service-only Docker start. At this checkpoint that fresh
+Linux Build is in progress, not a successful runtime/container trial.
+
+That Build subsequently completed successfully at 12:49 Riga time. Its actual
+restored agent, runtime vault, effective Docker permissions and container gate
+still require a fresh task trial; Build success alone does not prove them.
+
+The existing cached Cursor task also received exact `053950b3` and successfully
+completed explicit shared start plus `setup.sh all`. All seven runtime bindings
+were present/nonempty. One authenticated server check succeeded; one Pixel
+check failed without running its deployment child. The new owner reported
+backend Running, selected Pixel present/online in the map and MagicSock,
+inactive/not in the engine, zero received/transmitted traffic, then a successful
+default discovery ping over DERP with no fixed daemon-log error category.
+Peer fields were captured before that ping; discovery ping success does not
+prove WireGuard TCP or SSH success. The current SSH stderr was discarded by
+the agent, so its concrete class is unavailable and is not labelled as the
+older timeout or a proved `nc` defect.
+
+Native persisted node identity is now directly proved across separate wrapper
+invocations: the Pixel failure owner's validated `nGHFSrvgyY11CNTRL` matched
+the first successful server-command native Self.ID read. The second requested
+server-command preflight failed, and its discarded diagnostic is not counted
+as another identity or connection observation. State/lock permissions and
+transient cleanup passed; pathless finish remotely verified unchanged source.
+No production or phone effect occurred. A further fresh-machine authorization
+and stable authenticated access remain distinct requirements.
+
+The existing Cursor preflight owner now captures its failed SSH stderr in the
+private task directory before cleanup and emits only the exit code and a fixed
+error class alongside the selected-peer diagnosis. Regression checks failed
+against the prior version for missing metadata and raw error disclosure, then
+passed for ten error classes, private file permissions, command blocking,
+cleanup, cancellation and unchanged Mac behavior. Independent review found no
+issues. These fixture results do not classify the earlier discarded live error;
+the next actual cloud probe must provide that evidence.

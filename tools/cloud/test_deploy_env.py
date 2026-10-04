@@ -78,12 +78,17 @@ if 'up' in sys.argv and os.environ.get('TAILSCALE_WAIT'):
     # Native OpenSSH parses the generated config. The auth double protects the
     # independent lifecycle contract without contacting production.
     (bin_dir / 'ssh').write_text('''#!/usr/bin/env python3
-import json,os,pathlib,subprocess,sys,time
+import json,os,pathlib,stat,subprocess,sys,time
 if '-G' in sys.argv:
     raise SystemExit(subprocess.run([os.environ['REAL_SSH'],'-F',os.environ['HOME']+'/.ssh/config',*sys.argv[1:]]).returncode)
 if os.environ.get('AUTH_WAIT'):
     pathlib.Path(os.environ['AUTH_WAIT']).write_text(json.dumps({'pid':os.getpid()}))
     time.sleep(120)
+if os.environ.get('AUTH_STDERR'):
+    print(os.environ['AUTH_STDERR'],file=sys.stderr)
+if os.environ.get('SSH_STDERR_REPORT'):
+    meta=os.fstat(2)
+    pathlib.Path(os.environ['SSH_STDERR_REPORT']).write_text(json.dumps({'regular':stat.S_ISREG(meta.st_mode),'mode':meta.st_mode & 0o777}))
 raise SystemExit(int(os.environ.get('AUTH_EXIT','0')))
 ''')
     for p in bin_dir.iterdir():
@@ -216,6 +221,7 @@ else:
     network_ping = root / 'network-ping.txt'
     network_log = root / 'network-log.txt'
     network_calls = root / 'network-calls.jsonl'
+    ssh_capture = root / 'ssh-capture.json'
     leak = 'PRIVATE-LEAK-MARKER'
     network_log.write_text('derphttp: derp-9 TLS handshake timeout '+leak+'\nproxyconnect tcp: connection refused '+leak+'\n')
     cases = [
@@ -234,23 +240,45 @@ else:
     diagnostic_fields = {'backend_state', 'self_id', 'peer_present', 'peer_online', 'peer_active',
                          'peer_in_network_map', 'peer_in_magic_sock', 'peer_in_engine',
                          'peer_rx_zero', 'peer_tx_zero', 'status_error', 'ping_responded',
-                         'ping_route', 'ping_error', 'derp_regions', 'log_categories'}
-    for target, status, ping, ping_exit in cases:
+                         'ping_route', 'ping_error', 'derp_regions', 'log_categories', 'ssh_exit', 'ssh_error'}
+    ssh_cases = [
+        (255, 'Connection timed out during banner exchange '+leak, 'banner_timeout'),
+        (255, 'ssh: connect to host '+leak+' port 2222: Connection timed out', 'connect_timeout'),
+        (255, 'Host key verification failed. '+leak, 'host_key_verification'),
+        (255, 'root@'+leak+': Permission denied (publickey).', 'permission_denied'),
+        (255, 'ssh: connect to host '+leak+' port 2222: Connection refused', 'refused'),
+        (255, 'ssh: connect to host '+leak+' port 2222: Network is unreachable', 'unreachable'),
+        (255, 'tailscale nc: failed to dial '+leak, 'proxy_error'),
+        (1, '', 'remote_identity_check'),
+        (124, '', 'preflight_timeout'),
+        (255, leak, 'unknown'),
+    ]
+    for index, (ssh_exit, ssh_stderr, ssh_error) in enumerate(ssh_cases):
+        target, status, ping, ping_exit = cases[index % len(cases)]
         network_status.write_text(json.dumps(status))
         network_ping.write_text(ping)
         network_calls.unlink(missing_ok=True)
         report.unlink(missing_ok=True)
-        result = invoke(target, extra={'AUTH_EXIT': '255', 'NETWORK_STATUS_FILE': str(network_status),
+        result = invoke(target, extra={'AUTH_EXIT': str(ssh_exit), 'AUTH_STDERR': ssh_stderr,
+                                      'SSH_STDERR_REPORT': str(ssh_capture),
+                                      'NETWORK_STATUS_FILE': str(network_status),
                                       'NETWORK_PING_FILE': str(network_ping), 'NETWORK_LOG_FILE': str(network_log),
                                       'NETWORK_PING_EXIT': str(ping_exit), 'NETWORK_CALL_REPORT': str(network_calls)})
         output = result.stdout + result.stderr
         assert result.returncode != 0 and not report.exists(), 'Failed authentication ran the deployment child'
-        assert leak not in output, 'A private native-tool field was printed'
         diagnostics = [line.removeprefix('Cursor network diagnostic: ') for line in output.splitlines()
                        if line.startswith('Cursor network diagnostic: ')]
         assert len(diagnostics) == 1, 'Failed SSH lost its safe network diagnosis before cleanup'
         diagnostic = json.loads(diagnostics[0])
+        failures = []
+        if leak in output:
+            failures.append('Private SSH/native-tool error text was printed')
+        if not {'ssh_exit', 'ssh_error'} <= diagnostic.keys():
+            failures.append('Safe SSH exit/error diagnosis was missing')
+        assert not failures, '; '.join(failures)
         assert set(diagnostic) == diagnostic_fields
+        assert diagnostic['ssh_exit'] == ssh_exit and diagnostic['ssh_error'] == ssh_error
+        assert json.loads(ssh_capture.read_text()) == {'regular': True, 'mode': 0o600}
         assert diagnostic['derp_regions'] == [9]
         assert set(diagnostic['log_categories']) == {'tls', 'derp', 'proxy', 'connectivity'}
         calls = [json.loads(line) for line in network_calls.read_text().splitlines()]
@@ -347,6 +375,11 @@ assert not any(os.environ.get(k) for k in ['OPS_DEPLOY_SSH_KEY_B64','OPS_DEPLOY_
 ''']
     result = invoke(command=command, provider='mac')
     assert result.returncode == 0, result.stderr
+    restored()
+    report.unlink(missing_ok=True)
+    result = invoke(extra={'AUTH_EXIT': '255', 'AUTH_STDERR': leak}, command=command, provider='mac')
+    assert result.returncode != 0 and leak in result.stderr and not report.exists()
+    assert 'Cursor network diagnostic: ' not in result.stdout + result.stderr
     restored()
     # Cloud homes without an SSH config retain that state after the task.
     config.unlink()

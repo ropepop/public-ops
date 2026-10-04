@@ -261,7 +261,7 @@ owns the currently selected vault target.
 | `OPS_ANDROID_KEYSTORE_PASSWORD` | Codex and Cursor: that keystore's password |
 | `OPS_ANDROID_KEY_ALIAS` | Codex and Cursor: existing signing alias |
 | `OPS_ANDROID_KEY_PASSWORD` | Codex and Cursor: existing signing-key password |
-| `OPS_TAILSCALE_OAUTH_SECRET` | Cursor only: raw durable OAuth client secret, limited to `auth_keys` and `tag:ops-cursor` |
+| `OPS_TAILSCALE_OAUTH_SECRET` | Cursor only: raw durable OAuth client secret with the approved `auth_keys` and `tag:ops-cursor` authorization |
 
 Cursor's runner passes the OAuth secret through a private file to the pinned native client with `ephemeral=false`, `preauthorized=true` and only `tag:ops-cursor`. The OAuth authorization remains usable until revoked; no periodic auth-key replacement or Mac login is needed. The native client handles token creation. Its private state lives outside the checkout at `~/.local/state/ops-cloud/tailscale`, with a 0700 directory, 0600 files and a native exclusive lock. The runner stops its daemon on exit and retains authenticated state. Repeated calls reuse that state when the provider preserves the runtime's private home. A fresh VM registers a separate node from the same runtime-vault grant; never clone authenticated node state into a Build snapshot. Verify actual node continuity across two invocations, and fresh-VM authorization separately. See [Tailscale OAuth clients](https://tailscale.com/docs/features/oauth-clients) and [credential lifetime](https://tailscale.com/docs/reference/trust-credentials).
 
