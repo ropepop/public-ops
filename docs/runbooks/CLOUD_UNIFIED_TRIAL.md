@@ -9,7 +9,8 @@ failed. The latest receipts are at the end; earlier failures remain
 historical failures.
 
 Each section records its own checkpoint. Later receipts supersede earlier
-pending source/setup checks; they do not establish production deployment.
+pending source/setup checks. Source and setup receipts alone do not establish
+production deployment; the scoped Cursor server receipt does.
 
 ## Migration
 
@@ -1541,3 +1542,36 @@ deployment, live bounded Ticket journeys, natural quiet and the inherited
 footprint failures remain unpassed. The earlier Pixel audit 255 remains a
 failed and unexplained observation. Source ownership returns to Mac with
 this receipt.
+
+## Mac receipt and retained gaps, 2026-10-04
+
+Mac received exact Cursor server checkpoint
+`c015a97120c4267c540ff694579d0ed02a5e6ab8` through the shared start owner.
+The tracked application diff from prepared `27d9e6` is empty for
+`pixel/android`, `pixel/runtime`, and `workloads/ticket-remote`. Combined
+Mac dependency setup passed, including Android build and existing tests:
+121 tasks, 24 executed and 97 current, in 1 minute 31 seconds. No source,
+private configuration, deployment or phone operation was performed by setup.
+
+After Cursor explicitly returned source ownership on its failed health gate,
+Mac received exact sanitized checkpoint
+`7aff1ecbd00e7808d6205ca01d1eabe925de55db`. Cached Mac `pixel-access` setup
+passed, including the same 121 Android tasks, in 1 minute 31 seconds. The
+unrelated local `error.log` remains untracked and untouched.
+
+The existing source-footprint owner was run once on `c015a971`. Its exit 1
+retains all eight older failures and unchanged measured totals: ops 37,636
+lines, Pixel 26,314 lines, combined 63,950 lines and 2,571,265 bytes. The
+combined line limit remains 37,622; its original 53,747-line baseline was
+verified. No frozen comparison, baseline, cap or measurement map changed.
+Recent workflow and transport changes are outside that existing fixed map;
+this does not make the reduction contract pass.
+
+The signed-in web Work project picker was also inspected through the existing
+Brave profile. Its exact `ops` search returned no projects. This picker cannot
+select the published native Codex environment. No replacement project, task,
+grant or network transport was created. The helper-owned tab was closed.
+Native Codex app control remains refused by the app-control harness, and the
+offered task tool does not select this managed environment. Fresh Codex vault
+delivery and durable VPN/TCP access still require an actual published-runtime
+receipt; neither Codex production deployment is counted as passed.
