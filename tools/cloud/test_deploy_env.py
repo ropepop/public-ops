@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import shutil
 import signal
+import socket
 import stat
 import subprocess
 import tempfile
@@ -15,6 +16,7 @@ import time
 ROOT = Path(__file__).resolve().parents[2]
 SSH = shutil.which('ssh')
 KEYGEN = shutil.which('ssh-keygen')
+CURL = shutil.which('curl')
 
 
 with tempfile.TemporaryDirectory(prefix='deploy-env-check-', dir='/tmp') as raw:
@@ -35,17 +37,34 @@ with tempfile.TemporaryDirectory(prefix='deploy-env-check-', dir='/tmp') as raw:
     bin_dir.mkdir()
     daemon = bin_dir / 'tailscaled'
     daemon.write_text('''#!/usr/bin/env python3
-import os,pathlib,socket,sys,time
+import json,os,pathlib,socket,sys,time
 path=next(v.split('=',1)[1] for v in sys.argv if v.startswith('--socket='))
 state=pathlib.Path(next(v.split('=',1)[1] for v in sys.argv if v.startswith('--state=')))
 assert state.read_bytes()==b'disposable-persistent-state-marker'
 assert state.stat().st_mode & 0o777 == 0o600
 pathlib.Path(os.environ['DAEMON_PID_FILE']).write_text(str(os.getpid()))
 pathlib.Path(os.environ['DAEMON_STATE_FILE']).write_text(str(state))
-sock=socket.socket(socket.AF_UNIX); sock.bind(path)
+sock=socket.socket(socket.AF_UNIX); sock.bind(path); sock.listen()
 if os.environ.get('NETWORK_LOG_FILE'):
     print(pathlib.Path(os.environ['NETWORK_LOG_FILE']).read_text(),flush=True)
-while True: time.sleep(1)
+while True:
+    with sock.accept()[0] as connection:
+        connection.settimeout(6)
+        request=b''
+        while b'\\r\\n\\r\\n' not in request and len(request)<16384:
+            part=connection.recv(1024)
+            if not part: break
+            request+=part
+        lines=request.decode('ascii').split('\\r\\n')
+        proof={'request_line':lines[0], 'headers':dict(line.split(': ',1) for line in lines[1:] if ': ' in line)}
+        pathlib.Path(os.environ['LOCALAPI_REQUEST_REPORT']).write_text(json.dumps(proof))
+        if os.environ.get('LOCALAPI_WAIT'):
+            pathlib.Path(os.environ['LOCALAPI_WAIT']).write_text(json.dumps({'pid':os.getpid()}))
+            time.sleep(120)
+        response=pathlib.Path(os.environ['LOCALAPI_RESPONSE_FILE']).read_bytes()
+        connection.sendall(response)
+        try: connection.recv(1)
+        except OSError: pass
 ''')
     (bin_dir / 'tailscale').write_text('''#!/usr/bin/env python3
 import json,os,pathlib,sys,time
@@ -77,6 +96,12 @@ if 'up' in sys.argv and os.environ.get('TAILSCALE_WAIT'):
     time.sleep(120)
 ''')
     (bin_dir / 'socat').write_text('#!/bin/sh\nexit 0\n')
+    # Keep the installed HTTP client, recording its PID to verify cancellation.
+    (bin_dir / 'curl').write_text('''#!/usr/bin/env python3
+import os,pathlib
+pathlib.Path(os.environ['CURL_PID_FILE']).write_text(str(os.getpid()))
+os.execv(os.environ['REAL_CURL'],[os.environ['REAL_CURL'],*__import__('sys').argv[1:]])
+''')
     # Native OpenSSH parses the generated config. The auth double protects the
     # independent lifecycle contract without contacting production.
     (bin_dir / 'ssh').write_text('''#!/usr/bin/env python3
@@ -111,7 +136,9 @@ raise SystemExit(int(os.environ.get('AUTH_EXIT','0')))
     daemon_pid_file = root / 'daemon.pid'
     daemon_state_file = root / 'daemon-state'
     logout_report = root / 'logout-report'
+    curl_pid_file = root / 'curl.pid'
     env = dict(os.environ, HOME=str(home), TMPDIR=str(temp), PATH=str(bin_dir) + ':' + os.environ['PATH'], REAL_SSH=SSH,
+               REAL_CURL=CURL, CURL_PID_FILE=str(curl_pid_file),
                DAEMON_PID_FILE=str(daemon_pid_file), DAEMON_STATE_FILE=str(daemon_state_file), LOGOUT_REPORT=str(logout_report))
     env.update(OPS_DEPLOY_SSH_KEY_B64=base64.b64encode(key.read_bytes()).decode(),
                OPS_DEPLOY_KNOWN_HOSTS_B64=base64.b64encode(('192.0.2.1 ' + key.with_suffix('.pub').read_text()).encode()).decode(),
@@ -203,6 +230,10 @@ else:
             state = subprocess.run(['ps', '-p', daemon_pid_file.read_text(), '-o', 'stat='], capture_output=True, text=True)
             assert not state.stdout.strip() or state.stdout.strip().startswith('Z'), 'Task VPN process remained'
             daemon_pid_file.unlink()
+        if curl_pid_file.exists():
+            state = subprocess.run(['ps', '-p', curl_pid_file.read_text(), '-o', 'stat='], capture_output=True, text=True)
+            assert not state.stdout.strip() or state.stdout.strip().startswith('Z'), 'Diagnostic left the native HTTP client alive'
+            curl_pid_file.unlink()
 
     for target in ['server', 'pixel']:
         result = invoke(target)
@@ -225,7 +256,15 @@ else:
     network_log = root / 'network-log.txt'
     network_calls = root / 'network-calls.jsonl'
     ssh_capture = root / 'ssh-capture.json'
+    localapi_response = root / 'localapi-response'
+    localapi_request = root / 'localapi-request.json'
+    fallback = socket.socket()
+    fallback.bind(('127.0.0.1', 0))
+    fallback.listen()
+    fallback.setblocking(False)
+    fallback_address = '127.0.0.1:' + str(fallback.getsockname()[1])
     leak = 'PRIVATE-LEAK-MARKER'
+    (home / '.curlrc').write_text('header = "X-Private-Curlrc: '+leak+'"\nverbose\n')
     network_log.write_text('derphttp: derp-9 TLS handshake timeout '+leak+'\nproxyconnect tcp: connection refused '+leak+'\n')
     cases = [
         ('server', {'BackendState': 'Running', 'Self': {'ID': 'n12345678901CNTRL', 'PrivateKey': leak},
@@ -244,14 +283,16 @@ else:
                          'peer_in_network_map', 'peer_in_magic_sock', 'peer_in_engine',
                          'peer_rx_zero', 'peer_tx_zero', 'status_error', 'ping_responded',
                          'ping_route', 'ping_error', 'derp_regions', 'log_categories', 'ssh_exit', 'ssh_error',
-                         'peer_sample_phase', 'tsmp_attempted', 'tsmp_responded', 'tsmp_error'}
+                         'peer_sample_phase', 'tsmp_attempted', 'tsmp_responded', 'tsmp_error',
+                         'tcp_dial_attempted', 'tcp_dial_phase', 'tcp_dial_http_status',
+                         'tcp_dial_client_exit', 'tcp_dial_error', 'tcp_dial_elapsed_ms'}
     tsmp_cases = {
         'banner_timeout': ('pong from '+leak+' (192.0.2.1, 12345) via TSMP in 12ms\n', 0, True, 'none'),
         'connect_timeout': ('ping '+leak+' timed out\nno reply\n', 1, False, 'timeout'),
         'preflight_timeout': ('pong from '+leak+' (192.0.2.1) via DERP(waw) in 12ms\n', 0, False, 'command_failed'),
     }
     ssh_cases = [
-        (255, 'Connection timed out during banner exchange '+leak, 'banner_timeout'),
+        (255, 'Connection timed out during banner exchange '+leak, 'banner_timeout', 101),
         (255, 'ssh: connect to host '+leak+' port 2222: Connection timed out', 'connect_timeout'),
         (255, 'Host key verification failed. '+leak, 'host_key_verification'),
         (255, 'root@'+leak+': Permission denied (publickey).', 'permission_denied'),
@@ -261,13 +302,34 @@ else:
         (1, '', 'remote_identity_check'),
         (124, '', 'preflight_timeout'),
         (255, leak, 'unknown'),
+        (255, 'Connection timed out during banner exchange '+leak, 'banner_timeout', 502),
+        (255, 'Connection timed out during banner exchange '+leak, 'banner_timeout', 200),
+        (255, 'Connection timed out during banner exchange '+leak, 'banner_timeout', 302),
+        (255, 'Connection timed out during banner exchange '+leak, 'banner_timeout', None),
+        (255, 'Connection timed out during banner exchange '+leak, 'banner_timeout', 'malformed'),
+        (255, 'ssh: connect to host '+leak+' port 2222: Connection timed out', 'connect_timeout', 101),
     ]
-    for index, (ssh_exit, ssh_stderr, ssh_error) in enumerate(ssh_cases):
+    for index, case in enumerate(ssh_cases):
+        ssh_exit, ssh_stderr, ssh_error = case[:3]
+        dial_status = case[3] if len(case) == 4 else None
         target, status, ping, ping_exit = cases[index % len(cases)]
         network_status.write_text(json.dumps(status))
         network_ping.write_text(ping)
         tsmp, tsmp_exit, tsmp_responded, tsmp_error = tsmp_cases.get(ssh_error, (leak, 1, None, 'not_run'))
+        if ssh_error == 'banner_timeout' and dial_status is None:
+            tsmp, tsmp_exit, tsmp_responded, tsmp_error = leak, 1, False, 'command_failed'
+        if ssh_error == 'connect_timeout' and dial_status == 101:
+            tsmp, tsmp_exit, tsmp_responded, tsmp_error = tsmp_cases['banner_timeout']
         network_tsmp.write_text(tsmp)
+        headers = ('Upgrade: ts-dial\r\nConnection: upgrade\r\n' if dial_status == 101 else
+                   'Dial-Self: true\r\nDial-Addr: '+fallback_address+'\r\n' if dial_status == 200 else
+                   'Location: http://'+fallback_address+'/'+leak+'\r\n' if dial_status == 302 else '')
+        localapi_response.write_bytes(('HTTP/1.1 '+str(dial_status or 500)+' fixture\r\n'+headers+
+                                      'X-Private-Fixture: '+leak+'\r\nContent-Length: '+str(len(leak))+
+                                      '\r\n\r\n'+leak).encode())
+        if dial_status == 'malformed':
+            localapi_response.write_bytes(('HTTP/1.1 '+leak+'\r\n\r\n'+leak).encode())
+        localapi_request.unlink(missing_ok=True)
         network_calls.unlink(missing_ok=True)
         report.unlink(missing_ok=True)
         result = invoke(target, extra={'AUTH_EXIT': str(ssh_exit), 'AUTH_STDERR': ssh_stderr,
@@ -275,7 +337,8 @@ else:
                                       'NETWORK_STATUS_FILE': str(network_status),
                                       'NETWORK_PING_FILE': str(network_ping), 'NETWORK_LOG_FILE': str(network_log),
                                       'NETWORK_PING_EXIT': str(ping_exit), 'NETWORK_CALL_REPORT': str(network_calls),
-                                      'NETWORK_TSMP_FILE': str(network_tsmp), 'NETWORK_TSMP_EXIT': str(tsmp_exit)})
+                                      'NETWORK_TSMP_FILE': str(network_tsmp), 'NETWORK_TSMP_EXIT': str(tsmp_exit),
+                                      'LOCALAPI_RESPONSE_FILE': str(localapi_response), 'LOCALAPI_REQUEST_REPORT': str(localapi_request)})
         output = result.stdout + result.stderr
         assert result.returncode != 0 and not report.exists(), 'Failed authentication ran the deployment child'
         diagnostics = [line.removeprefix('Cursor network diagnostic: ') for line in output.splitlines()
@@ -289,12 +352,46 @@ else:
             failures.append('Safe SSH exit/error diagnosis was missing')
         if not {'peer_sample_phase', 'tsmp_attempted', 'tsmp_responded', 'tsmp_error'} <= diagnostic.keys():
             failures.append('Timeout-only encrypted-tunnel diagnosis was missing')
+        if not {'tcp_dial_attempted', 'tcp_dial_phase', 'tcp_dial_http_status', 'tcp_dial_client_exit',
+                'tcp_dial_error', 'tcp_dial_elapsed_ms'} <= diagnostic.keys():
+            failures.append('Post-TSMP native TCP dial receipt was missing')
         assert not failures, '; '.join(failures)
         assert set(diagnostic) == diagnostic_fields
         assert diagnostic['ssh_exit'] == ssh_exit and diagnostic['ssh_error'] == ssh_error
         assert diagnostic['peer_sample_phase'] == 'before_probes'
         assert diagnostic['tsmp_attempted'] is (ssh_error in tsmp_cases)
         assert diagnostic['tsmp_responded'] is tsmp_responded and diagnostic['tsmp_error'] == tsmp_error
+        dial_attempted = ssh_error == 'banner_timeout' and tsmp_responded is True
+        assert diagnostic['tcp_dial_attempted'] is dial_attempted
+        assert diagnostic['tcp_dial_phase'] == ('warm_after_tsmp' if dial_attempted else 'not_run')
+        if dial_attempted:
+            assert diagnostic['tcp_dial_http_status'] == (None if dial_status == 'malformed' else dial_status)
+            if dial_status == 101:
+                assert diagnostic['tcp_dial_client_exit'] in {0, 52}
+                assert diagnostic['tcp_dial_error'] == ('none' if diagnostic['tcp_dial_client_exit'] == 0 else 'empty_reply')
+            else:
+                assert diagnostic['tcp_dial_error'] == {502: 'native_dial_failed', 200: 'direct_route_rejected',
+                                                        302: 'unexpected_http_status', 'malformed': 'command_failed'}[dial_status]
+                assert (diagnostic['tcp_dial_client_exit'] > 0) == (dial_status == 'malformed')
+            assert 0 <= diagnostic['tcp_dial_elapsed_ms'] < 4000, 'Receipt waited for an upgraded body'
+            request = json.loads(localapi_request.read_text())
+            assert request['request_line'] == 'POST /localapi/v0/dial HTTP/1.1'
+            assert request['headers']['Host'] == 'local-tailscaled.sock' and 'X-Private-Curlrc' not in request['headers']
+            for name, value in {'Upgrade': 'ts-dial', 'Connection': 'upgrade', 'Dial-Network': 'tcp',
+                                'Dial-Host': '192.0.2.1' if target == 'server' else '192.0.2.1',
+                                'Dial-Port': '22' if target == 'server' else '2222'}.items():
+                assert request['headers'][name] == value, 'Native dial request targeted another transport'
+            try:
+                connection, _ = fallback.accept()
+            except BlockingIOError:
+                pass
+            else:
+                connection.close()
+                raise AssertionError('Receipt followed a forbidden direct route or redirect')
+        else:
+            assert diagnostic['tcp_dial_http_status'] is None and diagnostic['tcp_dial_client_exit'] is None
+            assert diagnostic['tcp_dial_elapsed_ms'] is None and diagnostic['tcp_dial_error'] == 'not_run'
+            assert not localapi_request.exists(), 'TCP dial ran without banner failure and TSMP receipt'
         assert json.loads(ssh_capture.read_text()) == {'regular': True, 'mode': 0o600}
         assert diagnostic['derp_regions'] == [9]
         assert set(diagnostic['log_categories']) == {'tls', 'derp', 'proxy', 'connectivity'}
@@ -318,13 +415,17 @@ else:
             assert not diagnostic['peer_present'] and diagnostic['peer_online'] is None
             assert not diagnostic['ping_responded'] and diagnostic['ping_error'] == 'timeout'
         restored()
+    fallback.close()
     # A wedged native diagnostic must still finish and remove its process.
     network_status.write_text(leak)
     network_wait = root / 'network-ping.pid'
     report.unlink(missing_ok=True)
     network_ping.write_text('pong from '+leak+' (192.0.2.1) via DERP(waw) in 12ms\n')
+    network_tsmp.write_text('pong from '+leak+' (192.0.2.1, 12345) via TSMP in 12ms\n')
     for protocol, fields in [('ping', {'NETWORK_PING_WAIT': str(network_wait)}),
-                             ('tsmp', {'NETWORK_TSMP_WAIT': str(network_wait), 'AUTH_STDERR': 'Connection timed out during banner exchange'})]:
+                             ('tsmp', {'NETWORK_TSMP_WAIT': str(network_wait), 'AUTH_STDERR': 'Connection timed out during banner exchange'}),
+                             ('tcp_dial', {'LOCALAPI_WAIT': str(network_wait), 'LOCALAPI_REQUEST_REPORT': str(localapi_request),
+                                           'NETWORK_TSMP_FILE': str(network_tsmp), 'AUTH_STDERR': 'Connection timed out during banner exchange'})]:
         started = time.monotonic()
         result = invoke(extra={'AUTH_EXIT': '255', 'NETWORK_STATUS_FILE': str(network_status),
                                'NETWORK_PING_FILE': str(network_ping)} | fields)
@@ -334,6 +435,8 @@ else:
         diagnostic = json.loads(next(line.removeprefix('Cursor network diagnostic: ') for line in output.splitlines()
                                      if line.startswith('Cursor network diagnostic: ')))
         assert diagnostic['status_error'] == 'invalid' and diagnostic[protocol+'_error'] == 'timeout'
+        if protocol == 'tcp_dial':
+            assert diagnostic['tcp_dial_http_status'] is None and diagnostic['tcp_dial_elapsed_ms'] < 6500
         state = subprocess.run(['ps', '-p', str(json.loads(network_wait.read_text())['pid']), '-o', 'stat='], capture_output=True, text=True)
         assert not state.stdout.strip() or state.stdout.strip().startswith('Z'), 'Diagnostic left a native process alive'
         restored()
@@ -381,7 +484,11 @@ else:
     for fields, delegated in [({}, command), ({'AUTH_WAIT': str(report)}, ['true']), ({'TAILSCALE_WAIT': str(report)}, ['true']),
                               ({'AUTH_EXIT': '255', 'AUTH_STDERR': 'Connection timed out during banner exchange',
                                 'NETWORK_STATUS_FILE': str(network_status), 'NETWORK_PING_FILE': str(network_ping),
-                                'NETWORK_TSMP_WAIT': str(report)}, ['true'])]:
+                                'NETWORK_TSMP_WAIT': str(report)}, ['true']),
+                              ({'AUTH_EXIT': '255', 'AUTH_STDERR': 'Connection timed out during banner exchange',
+                                'NETWORK_STATUS_FILE': str(network_status), 'NETWORK_PING_FILE': str(network_ping),
+                                'NETWORK_TSMP_FILE': str(network_tsmp), 'LOCALAPI_REQUEST_REPORT': str(localapi_request),
+                                'LOCALAPI_WAIT': str(report)}, ['true'])]:
         report.unlink(missing_ok=True)
         process = invoke(extra=fields, command=delegated, background=True)
         deadline = time.monotonic() + 10

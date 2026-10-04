@@ -289,6 +289,15 @@ bash tools/cloud/deploy-env.sh codex server check
 bash tools/cloud/deploy-env.sh codex pixel check
 ```
 
+If Cursor's SSH banner check fails and its bounded TSMP probe responds, the
+same owner makes one five-second native TCP dial through its existing
+Tailscale socket. It reports only a numeric HTTP status, client exit and fixed
+error category. Status 101 means that this later, post-TSMP TCP connection
+opened; it does not prove SSH authentication or explain the earlier failure.
+Status 200 requests a direct host route and is rejected; redirects are not
+followed. Failed SSH still blocks the deployment command. No response contents
+are retained or printed, and timeout/cancellation removes the diagnostic client.
+
 Pull/audit the current host mirror with the same server wrapper before changing configuration. Deploy and validate Ticket with the existing server owner; retain the reported release ID:
 
 ```bash

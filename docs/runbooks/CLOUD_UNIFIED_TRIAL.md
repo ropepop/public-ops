@@ -611,8 +611,8 @@ new task restored the published snapshot.
   passed. The repaired saved Docker start command passed explicitly twice;
   automatic provider startup from the replacement successful Build also passed.
   Its fresh container replay exposed a process-disappearance checking error;
-  the narrow repair passed locally and still needs its cloud replay. The eight inherited live
-  reduction failures remain failures.
+  the narrow repair then passed locally and in that actual cloud task. The
+  eight inherited live reduction failures remain failures.
 - Supported local app controls must remove the obsolete Pixel project entry
   before removing its temporary shortcut. The original private Pixel
   repository remains unarchived pending full deployment and acceptance.
@@ -1081,3 +1081,40 @@ is not asserted and zero counts are not definitive packet-loss localization.
 The explicit Pixel guard DROP counter remained at nine packets before/after;
 the earlier ts-input acceptance counters include the Mac observer's own
 traffic. None of this is authenticated cloud Pixel access or deployment proof.
+
+The fresh task received exact repair checkpoint
+`b8a5a3fc5ab1238c576765cb035b50db0d2c3826` after one incoming commit. Its
+second explicit all-profile setup passed in 99.975 seconds, with unchanged
+pins and a successful 121-task Android build. The affected keyboard container
+replay passed in 18.037 seconds: all 36 command cases plus owner/child
+cancellation, with no leftover containers. Provider dockerd PID 2578 remained
+healthy throughout without any manual start/restart; socket and private-log
+permissions remained correct. Pathless finish remotely verified the saved
+source. The original f27 gate remains a historical failed observation. This
+phase performed no network probes, source edits or production/device actions.
+
+## Native TCP diagnosis checkpoint, 2026-10-04
+
+The failure owner now makes one five-second native LocalAPI TCP dial only
+after an SSH banner timeout and a successful TSMP response. It uses the same
+owned Tailscale Unix socket and fixed selected destination, never an OS route
+fallback. Numeric status 101 records a TCP connection opened after those
+probes; it does not prove authentication or identify the original cold-path
+failure. Native curl's separate exit is retained because its handling of the
+upgraded connection may report an empty reply despite that numeric receipt.
+Status 200 is rejected and redirects are not followed. Failed SSH still
+blocks the child. Headers, response contents and raw errors are not retained
+or printed; no production command or second SSH attempt is added.
+
+The actual installed curl was tested against disposable Unix-socket responses:
+101, native failure 502, rejected direct-route 200, redirect 302, malformed
+private response, a hung endpoint and cancellation. The test-owned TCP
+canary survives daemon cleanup and independently checks that neither direct
+fallback nor redirect connected. A hostile .curlrc is ignored at the actual
+request. The negative control with a connect timeout and successful TSMP
+does not dial. All failed-auth cases retain the block, pins, private state,
+locks, credential cleanup and configuration restoration. Before the repair,
+the new assertion failed for the missing TCP receipt. The full lifecycle
+suite, shell syntax, Python compilation and diff checks passed after repair;
+independent final review passed. This is local fixture proof. The affected
+Linux replay and one instrumented actual cloud observation remain required.
