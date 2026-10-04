@@ -263,8 +263,10 @@ or account access setting changed in this publication.
   current-cloud acceptance. No source, credentials or production state changed.
   Launch a fresh task from the current published `ops` environment instead.
 - Prove supported durable Codex VPN/TCP access, then independently deploy and
-  validate server and Pixel from that cloud. No ephemeral access, Mac relay,
-  shared deployment substitute or unsupported transport counts.
+  validate server and Pixel from that cloud. Temporary workers and automatic
+  credential renewal are acceptable; routine manual network re-enrollment,
+  a Mac relay, a shared deployment substitute or unsupported transport do not
+  count.
 - Diagnose Cursor's intermittent SSH failure; require three consecutive
   successful read-only authentications to each target, including a fresh task.
 - Run changed setup twice on Mac and fresh Linux tasks in both clouds, test
@@ -285,4 +287,6 @@ requirements of this revised completion effort.
 
 All historical failures, receipts and evidence limits remain preserved in the
 [dated trial archive](../archive/cloud/CLOUD_UNIFIED_TRIAL_2026-10-04.md).
+The [2026-10-05 browser capability receipt](../archive/cloud/CLOUD_BROWSER_TRIAL_2026-10-05.md)
+records the current web-control retry separately from signed-in acceptance.
 Keep credentials, account data and ticket/code contents out of this report.

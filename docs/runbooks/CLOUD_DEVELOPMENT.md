@@ -72,6 +72,11 @@ An incomplete read-only Android SDK selects the user-local SDK. Android uses
 a fresh Gradle process so a cached daemon cannot retain obsolete proxy settings.
 Managed Codex Java reuses the inherited proxy and a user-local copy of the configured system trust store with the provided public proxy certificate. Explicit caller Java settings retain ownership. TLS verification stays enabled.
 Mac uses its existing tools. Source `tools/cloud/env.sh` before direct commands in a fresh cloud shell.
+Gradle resolves the received build inputs through its native dependency cache;
+setup no longer forces every dependency refresh and task rerun. The APK wrapper
+uses a fresh Gradle process on both platforms, including unsigned Mac builds.
+Node retains reproducible `npm ci --ignore-scripts` installs; do not add a
+second cache owner without a measured bottleneck.
 Linux's pinned Dropbear 2025.89 build uses the publisher's official GitHub
 source and unchanged release script, verifying its immutable commit before
 execution and the existing archive checksum before compilation. Mac and
@@ -136,6 +141,43 @@ change `HOME`, rewrite network policy, change broad account permissions or
 create another installer/cache path to hide this restriction.
 
 Current provider reference: [Codex Cloud environments](https://learn.chatgpt.com/docs/environments/cloud-environments).
+
+## Browser and deployment capability gates
+
+The acceptance target is the complete development, deployment and signed-in
+browser journey from either cloud, with the personal Mac offline and no extra
+hosting charge. Cloud tasks may be temporary and credentials automatically
+renewed; recurring manual network enrollment is not an acceptable dependency.
+Product behavior and historical comparison limits remain unchanged.
+
+Inventory actual native tools first. Cloud testing may use any suitable browser;
+prefer the provider's installed browser and control tools. If native browser
+control is missing, test command-controlled browsing inside the executor with
+existing libraries and the shared setup recipe, using a temporary
+unauthenticated loopback fixture. Mac keeps its existing signed-in Brave profile.
+Prove loading, typing, clicking, rendered output, screenshots, console/network
+evidence and timing before testing public app reachability. This diagnostic
+does not prove provider-supported browser use or authenticated acceptance.
+
+Use only supported secure human sign-in/takeover and session-persistence
+controls. Verify both task resume and a fresh task; never import the personal
+Mac profile or commit browser state. A loopback-only diagnostic, public login
+page, screenshot, installation, network setting or setup instance is not a
+substitute for the missing layer of proof. Keep control endpoints private;
+preserve TLS, SSH host pins, signing identity, mirror conflicts and device locks.
+
+Verify repeated read-only authenticated connections before any deployment.
+Codex's maintained VPN/TCP sidecar owns its private-network route; do not
+install a competing VPN in its executor or edit policy metadata to grant access.
+Cursor uses the existing userspace-networking deployment owner. Save source
+before deploying, and record source commit, server release and Pixel artifact
+separately. Only a successful real browser journey plus durable completion and
+normal cleanup establishes end-to-end acceptance.
+
+When a gate fails, run supported diagnostics and one justified targeted repair.
+Stop that dependent operation if it remains blocked, retain all work and record
+the exact failing layer. Continue independent checks. Do not purchase hosting,
+invent another control service or quietly reduce acceptance to fit a provider.
 
 ## Cursor Cloud
 

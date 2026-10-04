@@ -416,7 +416,7 @@ PY
   cargo fetch --locked --manifest-path pixel/android/pixel-health/Cargo.toml
   cargo fetch --locked --manifest-path pixel/android/ticket-root-keyboard/Cargo.toml
   cargo build --locked --release --manifest-path pixel/android/pixel-health/Cargo.toml --features ticket-health-monitor,workspace-cleanup --bins
-  (cd pixel/android && ./gradlew --refresh-dependencies --rerun-tasks \
+  (cd pixel/android && ./gradlew \
     :app:checkDebugAarMetadata :app:checkDebugAndroidTestAarMetadata --console=plain)
 }
 pixel_prepared=0

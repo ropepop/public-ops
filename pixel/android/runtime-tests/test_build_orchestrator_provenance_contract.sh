@@ -44,4 +44,33 @@ for field in ORCHESTRATOR_RELEASE_ID ORCHESTRATOR_SOURCE_COMMIT ORCHESTRATOR_SOU
   fi
 done
 
-echo "PASS: orchestrator build provenance is generated and attached to action results"
+# Exercise the real build entrypoint with an unsigned local build. In macOS's
+# Bash 3.2, expanding an empty array under nounset stops before Gradle runs.
+fixture="$(mktemp -d "${TMPDIR:-/tmp}/pixel-build-wrapper.XXXXXX")"
+trap 'rm -rf "$fixture"' EXIT
+mkdir -p "$fixture/pixel/tools" "$fixture/pixel/android" "$fixture/tools/cloud"
+cp "$BUILD_SCRIPT" "$fixture/pixel/tools/build_orchestrator_apk.sh"
+printf 'pixel_environment() { :; }\n' > "$fixture/tools/cloud/env.sh"
+cat > "$fixture/pixel/android/gradlew" <<'GRADLE'
+#!/bin/sh
+printf '%s\n' "$*" >> "$BUILD_ARGUMENTS_FILE"
+GRADLE
+chmod +x "$fixture/pixel/android/gradlew"
+export BUILD_ARGUMENTS_FILE="$fixture/arguments"
+for profile in fast standard full; do
+  : > "$BUILD_ARGUMENTS_FILE"
+  output="$(env -u OPS_ANDROID_KEYSTORE_FILE \
+    ORCHESTRATOR_SOURCE_COMMIT=0123456789abcdef ORCHESTRATOR_SOURCE_DIRTY=false \
+    /bin/bash "$fixture/pixel/tools/build_orchestrator_apk.sh" --profile "$profile")"
+  case "$profile" in
+    fast) expected='--no-daemon :app:assembleDebug' ;;
+    standard) expected='--no-daemon test :app:assembleDebug' ;;
+    full) expected=$'--no-daemon test\n--no-daemon :app:assembleDebug' ;;
+  esac
+  [[ "$(cat "$BUILD_ARGUMENTS_FILE")" == "$expected" ]] || {
+    echo "FAIL: $profile build did not execute its Gradle tasks" >&2; exit 1;
+  }
+  grep -q '^Total timing: build_orchestrator=' <<< "$output"
+done
+
+echo "PASS: orchestrator provenance and unsigned Mac build profiles"

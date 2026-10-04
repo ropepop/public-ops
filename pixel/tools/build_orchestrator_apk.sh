@@ -155,10 +155,7 @@ source "${PIXEL_ROOT}/../tools/cloud/env.sh"
 pixel_environment
 
 cd "${APP_ROOT}"
-gradle_options=()
-if [[ -n "${OPS_ANDROID_KEYSTORE_FILE:-}" ]]; then
-  gradle_options+=(--no-daemon)
-fi
+gradle_options=(--no-daemon)
 case "${PROFILE}" in
   fast)
     run_phase assemble_debug ./gradlew "${gradle_options[@]}" :app:assembleDebug
