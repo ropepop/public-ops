@@ -41,6 +41,7 @@ provision_linux() {
   for pair in git:git python3:python3 make:make curl:curl jq:jq tar:tar xz:xz-utils openssl:openssl ssh:openssh-client ssh-agent:openssh-client scp:openssh-client; do
     command -v "${pair%%:*}" >/dev/null || packages+=("${pair#*:}")
   done
+  if [[ "$brave" == 1 && "$managed_codex" == 1 ]] && ! command -v certutil >/dev/null; then packages+=(libnss3-tools); fi
   if [[ "$container_needed" == 1 ]] && ! command -v docker >/dev/null; then packages+=(docker.io); fi
   if ! command -v socat >/dev/null; then
     if [[ "$managed_codex" == 1 ]]; then
@@ -370,6 +371,10 @@ browser_prepare() {
   fi
   if [[ "$system" == Linux && -f /etc/codex/network-policy.json ]]; then
     require_tool certutil
+    if ! "$OPS_BROWSER_PYTHON" -m playwright install-deps --dry-run firefox; then
+      can_apt_install || { echo 'Missing Firefox runtime libraries; prepare them in the cloud base image with playwright install-deps firefox.' >&2; return 1; }
+      "$OPS_BROWSER_PYTHON" -m playwright install-deps firefox
+    fi
     [[ -r "${CODEX_PROXY_CERT:-}" ]] || { echo 'Codex Firefox setup requires the provided public proxy certificate.' >&2; return 1; }
     NODE_EXTRA_CA_CERTS="$CODEX_PROXY_CERT" "$OPS_BROWSER_PYTHON" -m playwright install firefox
   fi
