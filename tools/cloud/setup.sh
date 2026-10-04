@@ -371,8 +371,7 @@ browser_prepare() {
   fi
   if [[ "$system" == Linux && -f /etc/codex/network-policy.json ]]; then
     require_tool certutil
-    if ! "$OPS_BROWSER_PYTHON" -m playwright install-deps --dry-run firefox; then
-      can_apt_install || { echo 'Missing Firefox runtime libraries; prepare them in the cloud base image with playwright install-deps firefox.' >&2; return 1; }
+    if can_apt_install && ! "$OPS_BROWSER_PYTHON" -m playwright install-deps --dry-run firefox; then
       "$OPS_BROWSER_PYTHON" -m playwright install-deps firefox
     fi
     [[ -r "${CODEX_PROXY_CERT:-}" ]] || { echo 'Codex Firefox setup requires the provided public proxy certificate.' >&2; return 1; }

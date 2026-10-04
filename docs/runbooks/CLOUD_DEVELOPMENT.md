@@ -186,6 +186,11 @@ Setup prepares pinned Playwright in the existing recipe Python. Codex prepares
 its matching Firefox; Cursor reuses installed Brave. The only session storage is
 the raw `OPS_TICKET_SESSION_TOKEN` in the private runtime vault, scoped to ops.
 It is never supplied on the command line or saved in a browser-profile snapshot.
+An apt package preview is not a browser runtime check. On hosts without
+administrator access, official Firefox installation retains its host-library
+warnings; setup success alone does not establish readiness. Require the
+bounded browser command below to launch and verify authenticated access before
+continuing. A missing shared library requires supported base-image provisioning.
 
 ```bash
 source tools/cloud/env.sh
@@ -328,14 +333,17 @@ bash tools/cloud/deploy-env.sh codex server check
 bash tools/cloud/deploy-env.sh codex pixel check
 ```
 
-If Cursor's SSH banner check fails and its bounded TSMP probe responds, the
-same owner makes one five-second native TCP dial through its existing
-Tailscale socket. It reports only a numeric HTTP status, client exit and fixed
-error category. Status 101 means that this later, post-TSMP TCP connection
-opened; it does not prove SSH authentication or explain the earlier failure.
-Status 200 requests a direct host route and is rejected; redirects are not
-followed. Failed SSH still blocks the deployment command. No response contents
-are retained or printed, and timeout/cancellation removes the diagnostic client.
+The Cursor owner privately samples native peer status immediately before SSH
+and records elapsed times for Tailscale startup and the SSH preflight. An idle
+peer missing from the engine alone does not establish a readiness failure.
+If SSH times out before its banner and the bounded TSMP probe responds, the
+same owner makes one five-second native `tailscale nc` stream through its
+existing socket, keeping stdin open while reading at most 1 KiB. It reports
+only whether an SSH banner arrived, elapsed time, client exit and a fixed
+error category. This later stream does not establish earlier readiness,
+authentication or the server's reason for a failure. Failed SSH still blocks
+deployment. No response contents are retained or printed, and
+timeout/cancellation removes the diagnostic client.
 
 Cursor's original SSH preflight records native verbose output only in its
 private temporary file. On failure, the existing parser reports whether it
