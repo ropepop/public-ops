@@ -179,6 +179,69 @@ Stop that dependent operation if it remains blocked, retain all work and record
 the exact failing layer. Continue independent checks. Do not purchase hosting,
 invent another control service or quietly reduce acceptance to fit a provider.
 
+### Verified Codex public HTTPS browser recipe
+
+The 2026-10-05 setup-instance trial reached Ticket's public login with Firefox
+153.0 (build 1538), Playwright 1.62.0, the managed proxy and normal certificate
+validation. Resolve `OPS_BROWSER_PYTHON` from the current harness's bundled
+dependencies; the successful trial used its dependency Python, not the separate
+repository Python. Verify its Playwright version before relying on this receipt.
+Install the matching Firefox through that library's official installer:
+
+```bash
+export PLAYWRIGHT_BROWSERS_PATH=/tmp/ops-firefox-browser-cache
+NODE_EXTRA_CA_CERTS="$CODEX_PROXY_CERT" "$OPS_BROWSER_PYTHON" -m playwright install firefox
+```
+
+Run the following through the native command tool. The observed default
+executor could not write its UID map; the same bounded launch passed its
+supported command-specific execution review. Use that review when required,
+without an unrestricted default or reusable approval prefix. Do not disable
+browser sandboxing or TLS validation. The profile-local public CA and writable
+Fontconfig cache avoid changing global browser state:
+
+```bash
+"$OPS_BROWSER_PYTHON" - <<'PY'
+import json, os, pathlib, re, subprocess, tempfile
+from playwright.sync_api import sync_playwright
+
+with tempfile.TemporaryDirectory(prefix='ops-public-browser-') as temporary:
+    root = pathlib.Path(temporary)
+    profile, cache = root / 'profile', root / 'cache'
+    profile.mkdir(); cache.mkdir()
+    nickname = 'ops-task-provider-ca'
+    for arguments in (['-N', '--empty-password'],
+                      ['-A', '-t', 'C,,', '-n', nickname, '-i', os.environ['CODEX_PROXY_CERT']],
+                      ['-L', '-n', nickname]):
+        subprocess.run(['certutil', '-d', 'sql:' + str(profile), *arguments],
+                       check=True, stdout=subprocess.DEVNULL)
+    environment = {key: value for key, value in os.environ.items()
+                   if not key.startswith('MOZ_DISABLE_')}
+    environment['XDG_CACHE_HOME'] = str(cache)
+    with sync_playwright() as playwright:
+        context = playwright.firefox.launch_persistent_context(
+            str(profile), headless=True, env=environment,
+            proxy={'server': os.environ.get('HTTPS_PROXY') or os.environ['https_proxy']},
+            ignore_https_errors=False, timeout=20000)
+        try:
+            page = context.new_page()
+            response = page.goto('https://example.invalid', wait_until='load', timeout=20000)
+            login = bool(re.search(r'sign.?in|log.?in|pieteikties|pieslēgties|ielogoties',
+                                  page.locator('body').inner_text(), re.I))
+            print(json.dumps({'http_status': response.status if response else None,
+                              'login_present': login}))
+            assert response and response.status == 200 and login
+        finally:
+            context.close()
+PY
+```
+
+This is a public-page smoke check, not a human takeover or signed-in acceptance
+path. The temporary profile/cache are removed on exit. Keep any requested
+screenshots and bounded error counts in private task evidence, outside Git.
+Do not infer fresh-task readiness from the setup-instance pass. See the
+[dated receipt](../archive/cloud/CLOUD_BROWSER_TRIAL_2026-10-05.md).
+
 ## Cursor Cloud
 
 Update the existing personal `ops` environment for only `ropepop/ops`. The repository's
