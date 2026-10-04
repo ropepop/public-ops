@@ -1140,3 +1140,55 @@ and unchanged totals (63,950 lines / 2,571,265 bytes). No limits or baselines
 were changed. Cursor's deployment sequence may now proceed through the existing
 strict owners, with a further authentication gate on every operation; successful
 connection checks alone are not deployment acceptance.
+
+## Cursor deployment preparation stopped at authentication, 2026-10-04
+
+Mac saved the passing gate receipt at
+`258e6e31791039c71de698871c3b0633b3a3b451`, then transferred source ownership
+to the same Cursor task. Its strict server wrapper for mirror-pull failed at
+10:55:23–10:55:36 UTC, before the child ran. SSH reported banner_timeout / 255;
+discovery and TSMP responded. The new same-socket post-TSMP native TCP dial
+returned status 101 in 179ms, with curl exit 52 / empty_reply. This is actual
+native TCP completion at that later phase, not authentication, deployment
+approval or proof of the original failure's cause. Native identity matched.
+
+The separately planned mirror-audit wrapper ran before the stop message was
+delivered, 10:55:46–10:55:53 UTC, and authenticated successfully. This extra
+read-only operation is retained as an actual observation, not hidden or counted
+as a repaired pull. It reported no remote changes or conflicts, but three
+ignored secret files absent from this cloud checkout compared with its existing
+pull manifest. They were not staged, pushed, recreated or treated as intended
+deletions. Mirror-pull still needs to succeed before deployment; audit does not
+replace it. No tracked source/mirror changed, production restarted or phone
+deployment occurred. Cleanup and pathless remote verification passed, and
+source ownership returned to Mac.
+
+Root briefly opened the ordinary Ticket page in the existing signed-in Brave
+profile. The page connected and visually confirmed an unused open ticket.
+No activation or code was submitted; that helper tab was closed. This is
+readiness only, not either required post-deployment journey or quiet proof.
+
+The successful phone gate and intermittent server gates justify a controlled
+encrypted-path prerequisite experiment. A single bounded TSMP check before
+the original SSH attempt is being tested in the same owner, with no retry,
+alternate route or weakened authentication. Success must still pass strict
+SSH. The later 101 receipt does not establish that this prerequisite fixes
+the original cause; target-independent actual observations remain required.
+
+The temporary `OPS_CLOUD_PRE_SSH_TSMP=1` switch is disabled by default and
+applies only to Cursor. Its original five-second native probe has a matching
+outer bound. Wrong-mode, nonzero and timeout responses block SSH and the
+child; a genuine response still requires the unchanged 10/20-second strict
+SSH gate. Fixed UTC phase receipts measure ordering. Later failure diagnosis
+reuses the private 0600 receipt, without a second encrypted-path probe; missing
+or invalid receipt is unavailable, never a reason to retry. The switch must
+be removed after actual server/Pixel observations decide adoption or rejection.
+
+The new owner-boundary assertion failed against the baseline for the absent
+prerequisite/order. The full local lifecycle suite then passed, including
+both targets, strict SSH failure after a successful probe, false/wrong-mode
+responses, a real five-second stalled native command and cancellation before
+SSH. State/configuration preservation, pins, privacy and cleanup passed. Shell
+syntax, Python compilation, diff checks and independent final code/docs review
+passed. Normal-command behavior is unchanged. This is local fixture proof;
+the controlled actual cloud attempts remain pending.

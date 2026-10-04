@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Task credential/configuration lifetime; authentication itself is proved in cloud trials."""
 import base64
+from datetime import datetime
 import fcntl
 import json
 import os
@@ -108,6 +109,9 @@ os.execv(os.environ['REAL_CURL'],[os.environ['REAL_CURL'],*__import__('sys').arg
 import json,os,pathlib,stat,subprocess,sys,time
 if '-G' in sys.argv:
     raise SystemExit(subprocess.run([os.environ['REAL_SSH'],'-F',os.environ['HOME']+'/.ssh/config',*sys.argv[1:]]).returncode)
+if os.environ.get('NETWORK_CALL_REPORT'):
+    with pathlib.Path(os.environ['NETWORK_CALL_REPORT']).open('a') as output:
+        output.write(json.dumps(['ssh',*sys.argv[1:]])+'\\n')
 if os.environ.get('AUTH_WAIT'):
     pathlib.Path(os.environ['AUTH_WAIT']).write_text(json.dumps({'pid':os.getpid()}))
     time.sleep(120)
@@ -140,6 +144,7 @@ raise SystemExit(int(os.environ.get('AUTH_EXIT','0')))
     env = dict(os.environ, HOME=str(home), TMPDIR=str(temp), PATH=str(bin_dir) + ':' + os.environ['PATH'], REAL_SSH=SSH,
                REAL_CURL=CURL, CURL_PID_FILE=str(curl_pid_file),
                DAEMON_PID_FILE=str(daemon_pid_file), DAEMON_STATE_FILE=str(daemon_state_file), LOGOUT_REPORT=str(logout_report))
+    env.pop('OPS_CLOUD_PRE_SSH_TSMP', None)
     env.update(OPS_DEPLOY_SSH_KEY_B64=base64.b64encode(key.read_bytes()).decode(),
                OPS_DEPLOY_KNOWN_HOSTS_B64=base64.b64encode(('192.0.2.1 ' + key.with_suffix('.pub').read_text()).encode()).decode(),
                OPS_TAILSCALE_OAUTH_SECRET='tskey-client-disposable-fixture-oauth-marker',
@@ -415,6 +420,61 @@ else:
             assert not diagnostic['peer_present'] and diagnostic['peer_online'] is None
             assert not diagnostic['ping_responded'] and diagnostic['ping_error'] == 'timeout'
         restored()
+    # The opt-in prerequisite admits the unchanged SSH check, never deployment
+    # directly. Its receipt must remain private and must not be probed twice.
+    for target, tsmp, tsmp_exit, ssh_exit, ssh_stderr, responded, error in [
+        ('server', tsmp_cases['banner_timeout'][0], 0, 0, '', True, 'none'),
+        ('pixel', tsmp_cases['banner_timeout'][0], 0, 255, 'Permission denied '+leak, True, 'none'),
+        ('server', tsmp_cases['banner_timeout'][0], 0, 255, 'Connection timed out during banner exchange '+leak, True, 'none'),
+        ('pixel', 'no reply; timed out '+leak, 1, 0, '', False, 'timeout'),
+        ('server', 'pong from '+leak+' via DERP(waw) in 12ms', 0, 0, '', False, 'command_failed'),
+        ('pixel', tsmp_cases['banner_timeout'][0], 1, 0, '', False, 'command_failed'),
+    ]:
+        network_tsmp.write_text(tsmp)
+        network_calls.unlink(missing_ok=True)
+        report.unlink(missing_ok=True)
+        result = invoke(target, extra={'OPS_CLOUD_PRE_SSH_TSMP': '1', 'AUTH_EXIT': str(ssh_exit), 'AUTH_STDERR': ssh_stderr,
+                                      'NETWORK_STATUS_FILE': str(network_status), 'NETWORK_PING_FILE': str(network_ping),
+                                      'NETWORK_TSMP_FILE': str(network_tsmp), 'NETWORK_TSMP_EXIT': str(tsmp_exit),
+                                      'NETWORK_CALL_REPORT': str(network_calls), 'LOCALAPI_RESPONSE_FILE': str(localapi_response),
+                                      'LOCALAPI_REQUEST_REPORT': str(localapi_request)})
+        output = result.stdout + result.stderr
+        phases = [json.loads(line.removeprefix('Cursor readiness experiment: ')) for line in output.splitlines()
+                  if line.startswith('Cursor readiness experiment: ')]
+        assert phases, 'Opt-in prerequisite and measurable ordering were missing'
+        ready = phases[0]
+        assert set(ready) == {'enabled', 'phase', 'tsmp_attempted', 'tsmp_responded', 'tsmp_error', 'started_at', 'finished_at'}
+        assert ready['enabled'] is True and ready['phase'] == 'before_ssh' and ready['tsmp_attempted'] is True
+        assert ready['tsmp_responded'] is responded and ready['tsmp_error'] == error and leak not in output
+        started, finished = [datetime.fromisoformat(ready[name].replace('Z', '+00:00')) for name in ['started_at', 'finished_at']]
+        assert started <= finished
+        calls = [json.loads(line) for line in network_calls.read_text().splitlines()]
+        encrypted = [call for call in calls if '--tsmp' in call]
+        auth = [call for call in calls if call[0] == 'ssh']
+        assert len(encrypted) == 1 and len(auth) == int(responded), 'Prerequisite bypassed SSH or repeated an encrypted probe'
+        assert encrypted[0][-1] == ('192.0.2.1' if target == 'server' else '192.0.2.1')
+        if responded:
+            assert calls.index(encrypted[0]) < calls.index(auth[0])
+            assert [phase['phase'] for phase in phases] == ['before_ssh', 'ssh_started', 'ssh_finished']
+            for phase in phases[1:]:
+                assert set(phase) == {'enabled', 'phase', 'at'} and phase['enabled'] is True
+            ssh_started, ssh_finished = [datetime.fromisoformat(phase['at'].replace('Z', '+00:00')) for phase in phases[1:]]
+            assert finished <= ssh_started <= ssh_finished
+            assert 'ConnectTimeout=10' in auth[0] and 'ConnectionAttempts=1' in auth[0]
+            assert 'StrictHostKeyChecking=yes' in auth[0] and 'BatchMode=yes' in auth[0]
+            assert (result.returncode == 0) is (ssh_exit == 0)
+            assert report.exists() is (ssh_exit == 0), 'Failed experimental SSH ran the deployment child'
+            if ssh_exit:
+                diagnosis = json.loads(next(line.removeprefix('Cursor network diagnostic: ') for line in output.splitlines()
+                                           if line.startswith('Cursor network diagnostic: ')))
+                assert diagnosis['tsmp_sample_phase'] == 'before_ssh'
+                assert diagnosis['peer_sample_phase'] == 'after_ssh_before_diagnostic_probes'
+                assert diagnosis['tsmp_started_at'] == ready['started_at'] and diagnosis['tsmp_finished_at'] == ready['finished_at']
+                assert diagnosis['tsmp_responded'] is True and diagnosis['tsmp_error'] == 'none'
+        else:
+            assert len(phases) == 1 and result.returncode != 0 and not report.exists()
+            assert not any('nc' in call or 'status' in call for call in calls), 'Failed readiness launched a fallback'
+        restored()
     fallback.close()
     # A wedged native diagnostic must still finish and remove its process.
     network_status.write_text(leak)
@@ -425,16 +485,27 @@ else:
     for protocol, fields in [('ping', {'NETWORK_PING_WAIT': str(network_wait)}),
                              ('tsmp', {'NETWORK_TSMP_WAIT': str(network_wait), 'AUTH_STDERR': 'Connection timed out during banner exchange'}),
                              ('tcp_dial', {'LOCALAPI_WAIT': str(network_wait), 'LOCALAPI_REQUEST_REPORT': str(localapi_request),
-                                           'NETWORK_TSMP_FILE': str(network_tsmp), 'AUTH_STDERR': 'Connection timed out during banner exchange'})]:
+                                           'NETWORK_TSMP_FILE': str(network_tsmp), 'AUTH_STDERR': 'Connection timed out during banner exchange'}),
+                             ('pre_ssh_tsmp', {'OPS_CLOUD_PRE_SSH_TSMP': '1', 'NETWORK_TSMP_WAIT': str(network_wait),
+                                               'NETWORK_CALL_REPORT': str(network_calls)})]:
+        network_calls.unlink(missing_ok=True)
         started = time.monotonic()
         result = invoke(extra={'AUTH_EXIT': '255', 'NETWORK_STATUS_FILE': str(network_status),
                                'NETWORK_PING_FILE': str(network_ping)} | fields)
         assert time.monotonic() - started < 12, 'Failure diagnostics blocked cleanup'
         output = result.stdout + result.stderr
         assert result.returncode != 0 and not report.exists() and leak not in output
-        diagnostic = json.loads(next(line.removeprefix('Cursor network diagnostic: ') for line in output.splitlines()
-                                     if line.startswith('Cursor network diagnostic: ')))
-        assert diagnostic['status_error'] == 'invalid' and diagnostic[protocol+'_error'] == 'timeout'
+        if protocol == 'pre_ssh_tsmp':
+            readiness = json.loads(next(line.removeprefix('Cursor readiness experiment: ') for line in output.splitlines()
+                                        if line.startswith('Cursor readiness experiment: ')))
+            assert readiness['tsmp_error'] == 'timeout' and readiness['tsmp_responded'] is False
+            calls = [json.loads(line) for line in network_calls.read_text().splitlines()]
+            assert not any(call[0] == 'ssh' for call in calls), 'Hung prerequisite reached SSH'
+            assert time.monotonic() - started < 8, 'Prerequisite exceeded its five-second deadline plus cleanup'
+        else:
+            diagnostic = json.loads(next(line.removeprefix('Cursor network diagnostic: ') for line in output.splitlines()
+                                         if line.startswith('Cursor network diagnostic: ')))
+            assert diagnostic['status_error'] == 'invalid' and diagnostic[protocol+'_error'] == 'timeout'
         if protocol == 'tcp_dial':
             assert diagnostic['tcp_dial_http_status'] is None and diagnostic['tcp_dial_elapsed_ms'] < 6500
         state = subprocess.run(['ps', '-p', str(json.loads(network_wait.read_text())['pid']), '-o', 'stat='], capture_output=True, text=True)
@@ -488,8 +559,11 @@ else:
                               ({'AUTH_EXIT': '255', 'AUTH_STDERR': 'Connection timed out during banner exchange',
                                 'NETWORK_STATUS_FILE': str(network_status), 'NETWORK_PING_FILE': str(network_ping),
                                 'NETWORK_TSMP_FILE': str(network_tsmp), 'LOCALAPI_REQUEST_REPORT': str(localapi_request),
-                                'LOCALAPI_WAIT': str(report)}, ['true'])]:
+                                'LOCALAPI_WAIT': str(report)}, ['true']),
+                              ({'OPS_CLOUD_PRE_SSH_TSMP': '1', 'NETWORK_TSMP_WAIT': str(report),
+                                'NETWORK_CALL_REPORT': str(network_calls)}, ['true'])]:
         report.unlink(missing_ok=True)
+        network_calls.unlink(missing_ok=True)
         process = invoke(extra=fields, command=delegated, background=True)
         deadline = time.monotonic() + 10
         while not report.exists():
@@ -499,6 +573,10 @@ else:
         os.kill(process.pid, signal.SIGTERM)
         stdout, stderr = process.communicate(timeout=10)
         assert process.returncode != 0
+        if fields.get('OPS_CLOUD_PRE_SSH_TSMP') == '1':
+            calls = [json.loads(line) for line in network_calls.read_text().splitlines()]
+            assert len([call for call in calls if '--tsmp' in call]) == 1 and not any(call[0] == 'ssh' for call in calls)
+            assert leak not in stdout + stderr
         for pid in [proof['pid']] + ([proof['worker']] if 'worker' in proof else []):
             state = subprocess.run(['ps', '-p', str(pid), '-o', 'stat='], capture_output=True, text=True)
             assert not state.stdout.strip() or state.stdout.strip().startswith('Z'), 'A cancelled deployment process is still running'

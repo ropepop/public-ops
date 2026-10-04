@@ -298,6 +298,15 @@ Status 200 requests a direct host route and is rejected; redirects are not
 followed. Failed SSH still blocks the deployment command. No response contents
 are retained or printed, and timeout/cancellation removes the diagnostic client.
 
+The unfinished trial has an opt-in `OPS_CLOUD_PRE_SSH_TSMP=1` experiment for
+Cursor only. It makes one bounded encrypted-path check before the original
+SSH attempt and stops without SSH if that check fails. A successful check
+still requires strict authentication; a later failure reuses its receipt
+without another TSMP probe. Normal commands leave this experiment disabled.
+Remove the switch after actual server and Pixel observations decide whether
+to adopt or reject the prerequisite. A passing experiment alone is not proof
+of the original connection failure's cause.
+
 Pull/audit the current host mirror with the same server wrapper before changing configuration. Deploy and validate Ticket with the existing server owner; retain the reported release ID:
 
 ```bash
