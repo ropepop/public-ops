@@ -1,13 +1,12 @@
 # Unified ops / Pixel verification — 2026-10-03
 
-Status: Cursor completed the bounded Pixel forward-health stage from exact
-source `446ee4db29adea3b3276cb11b2e261a14193102c` and returns source
-ownership to Mac. Previous APK recovery remains verified; current installed
-hash still matches; one cloud forward health read showed
-`sessionState=client_disconnected`; the installer was not run. Server
-release `20261004T121807Z` is unchanged. The earlier Pixel audit 255 and
-phone-curl failure stay failed. The latest receipts are at the end; earlier
-failures remain historical failures.
+Status: Cursor completed the bounded Pixel preinstall stage from exact
+source `b1567f75a32726bfd6e164951e1ec636d0ec8d84` and returns source
+ownership to Mac. Recovery and current installed hash still match; the
+fresh forwarded health owner failed at a TSMP timeout before SSH; the
+installer was not run. Server release `20261004T121807Z` is unchanged.
+Earlier failed observations stay failed. The latest receipts are at the
+end; earlier failures remain historical failures.
 
 Each section records its own checkpoint. Later receipts supersede earlier
 pending source/setup checks. Source and setup receipts alone do not establish
@@ -1725,3 +1724,66 @@ again opened the ordinary Work composer without a managed-environment
 selector. No task, grant, credential or provider setting was changed by that
 probe, and its helper tab was closed. Codex's fresh delivery, durable network
 access and both production deployments remain unverified.
+
+## Cursor bounded Pixel preinstall stage, 2026-10-04
+
+Mac froze clean remote-verified source
+`b1567f75a32726bfd6e164951e1ec636d0ec8d84` and handed sole tracked-source
+ownership to this Cursor task. Shared start received that exact clean
+revision. Combined dependency setup exited 0. No server redeploy ran. The
+`27d9e6..b1567f75` tracked diff has no paths under `pixel/android`,
+`pixel/runtime`, or `workloads/ticket-remote`. Tracked application and tool
+source was not modified. The ignored one-time reduced checker was corrected
+to accept settled `idle`/`stopped`/`client_disconnected`, integer-zero
+clients, inactive capture/lease flags, and control-code `idle`/`succeeded`.
+`queued`/`running` remain active. Existing recovery-error checks were kept.
+If `ticketState` is present it must equal `sessionState`. Product code,
+timers, journals and the source-owned monitor were not changed.
+
+Source, server release, and installed artifact are recorded separately:
+
+- Checkout source: `b1567f75a32726bfd6e164951e1ec636d0ec8d84`.
+- App-code identity: `27d9e6d5eca795aaa1b1d868cdc1c15a1bfcc4e1`.
+- Server release: `20261004T121807Z`, unchanged.
+- Installed artifact: the previously installed orchestrator package. No
+  cloud-built APK was installed.
+
+The earlier ignored recovery copy remains present, complete, outside the
+Pixel cleanup subtree, directory 0700 and file 0600. Saved APK SHA-256:
+`337a09f38b66c9ab35f328afcdbb4a252ece8a29846be9d9420dc3e7d5208cad`.
+Public signing certificate SHA-256:
+`a52b49620dbfe650b8bd23dfed9d402874670058c21169f24cd9a700945dcee9`.
+Saved hash matches expected: true. Saved certificate matches expected: true.
+
+One Pixel owner hashed the current installed package through the existing
+remote-hash owner at 13:07:27–13:07:39 UTC, wrapper and child exit 0. Map
+ready in 1,295ms. TSMP responded. SSH ready. Current APK present: true.
+Path accepted: true. Current native SHA-256:
+`337a09f38b66c9ab35f328afcdbb4a252ece8a29846be9d9420dc3e7d5208cad`.
+Current hash equals saved hash: true. Artifact changed: false.
+
+The required fresh forwarded health owner ran at 13:07:49–13:07:57 UTC,
+wrapper exit 1. Map ready in 7ms. TSMP error: `timeout`. TSMP responded:
+false. The wrapper printed that the readiness experiment failed and that
+SSH and deployment were not run. No local forward was started. No cloud
+HTTP request ran. Phone curl was not used. Reduced health fields were
+therefore not observed. Observation ok: false. Installer permitted: false.
+HOLD reason: `preinstall_tsmp_timeout`. After that owner exited, the
+recorded socket path was absent and IPv4/IPv6 port 19388 listeners were
+absent. Cleanup ok: true. This failed command was not retried.
+
+Last proven stage: recovery and current-hash gates passed; the fresh
+preinstall health owner failed before SSH. The `ticket_screen` standard
+update, APK install, Ticket asset mutation, activation/code and forced
+cleanup were not started. Installation did not occur. No installer retry,
+rollback, new monitor, token grant, database publish or physical input
+ran. The earlier phone-curl failure, the earlier strict-checker HOLD, and
+Pixel audit 255 remain failed observations.
+
+HOLD after this stage. Provider dockerd PID 2578 remained the original
+process. Task-owned transient leftovers were zero. Private captures stayed
+0700/0600. Recovery and both mirrors remain intact. Codex still needs a
+fresh published runtime and durable network proof and is not counted
+passed. Live bounded Ticket journeys, natural quiet and the inherited
+footprint failures remain unpassed. Source ownership returns to Mac with
+this receipt.
