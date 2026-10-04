@@ -37,6 +37,7 @@ with tempfile.TemporaryDirectory(prefix='deploy-env-check-', dir='/tmp') as raw:
     daemon = bin_dir / 'tailscaled'
     daemon.write_text('''#!/usr/bin/env python3
 import json,os,pathlib,socket,sys,time
+assert not os.environ.get('OPS_TICKET_SESSION_TOKEN'), 'VPN daemon inherited Ticket browser session'
 path=next(v.split('=',1)[1] for v in sys.argv if v.startswith('--socket='))
 state=pathlib.Path(next(v.split('=',1)[1] for v in sys.argv if v.startswith('--state=')))
 assert state.read_bytes()==b'disposable-persistent-state-marker'
@@ -51,6 +52,7 @@ while True:
 ''')
     (bin_dir / 'tailscale').write_text('''#!/usr/bin/env python3
 import json,os,pathlib,select,sys,time
+assert not os.environ.get('OPS_TICKET_SESSION_TOKEN'), 'VPN client inherited Ticket browser session'
 if os.environ.get('NETWORK_CALL_REPORT'):
     with pathlib.Path(os.environ['NETWORK_CALL_REPORT']).open('a') as output:
         output.write(json.dumps(sys.argv[1:])+'\\n')
@@ -111,6 +113,10 @@ if 'up' in sys.argv and os.environ.get('TAILSCALE_WAIT'):
     # independent lifecycle contract without contacting production.
     (bin_dir / 'ssh').write_text('''#!/usr/bin/env python3
 import json,os,pathlib,stat,subprocess,sys,time
+assert not os.environ.get('OPS_TICKET_SESSION_TOKEN'), 'SSH inherited Ticket browser session'
+if os.environ.get('CHECK_ONLY'):
+    assert not any(os.environ.get(name) for name in ['OPS_ANDROID_KEYSTORE_B64','OPS_ANDROID_KEYSTORE_FILE','OPS_ANDROID_KEYSTORE_PASSWORD','OPS_ANDROID_KEY_ALIAS','OPS_ANDROID_KEY_PASSWORD']), 'Connection check inherited signing inputs'
+    assert not any(path.read_bytes()==b'disposable-keystore-marker' for path in pathlib.Path(os.environ['TMPDIR']).rglob('*') if path.is_file()), 'Connection check materialized signing identity'
 if '-G' in sys.argv:
     raise SystemExit(subprocess.run([os.environ['REAL_SSH'],'-F',os.environ['HOME']+'/.ssh/config',*sys.argv[1:]]).returncode)
 if os.environ.get('NETWORK_CALL_REPORT'):
@@ -177,10 +183,12 @@ raise SystemExit(int(os.environ.get('AUTH_EXIT','0')))
                OPS_ANDROID_KEYSTORE_FILE='disposable-signing-path-marker',
                OPS_ANDROID_KEYSTORE_PASSWORD='disposable-password-marker',
                OPS_ANDROID_KEY_ALIAS='fixture-alias', OPS_ANDROID_KEY_PASSWORD='disposable-key-password-marker',
+               OPS_TICKET_SESSION_TOKEN='disposable-ticket-session-marker',
                PIXEL_DEVICE_SSH_PASSWORD='disposable-bootstrap-password-marker')
     adapter = repo / 'tools/cloud/deploy-env.sh'
     report = root / 'report.json'
     inspect = '''import json,os,pathlib,stat,subprocess,sys
+assert not os.environ.get('OPS_TICKET_SESSION_TOKEN'), 'Deployment inherited Ticket browser session'
 home=pathlib.Path(os.environ['HOME']); config=home/'.ssh/config'
 state=subprocess.check_output(['ssh','-G',sys.argv[1]],stderr=subprocess.DEVNULL,text=True)
 settings=dict(line.split(' ',1) for line in state.splitlines())
@@ -225,18 +233,19 @@ else:
     raise SystemExit(int(sys.argv[5]))
 '''
 
-    def invoke(target='server', extra=None, command=None, background=False, provider='cursor'):
+    def invoke(target='server', extra=None, command=None, background=False, provider='cursor', operation='--'):
         current = env | (extra or {})
-        args = ['bash', str(adapter), provider, target, '--'] + (command or [
+        args = ['bash', str(adapter), provider, target, operation]
+        if operation == '--': args += command or [
             'python3', '-c', inspect,
             'example.invalid' if target == 'server' else '192.0.2.1',
             'nc 192.0.2.1 22' if target == 'server' else 'nc 192.0.2.1 2222',
-            '192.0.2.1' if target == 'server' else '192.0.2.1', str(report), '0', str(repo / 'pixel/tools/transport.sh')])
+            '192.0.2.1' if target == 'server' else '192.0.2.1', str(report), '0', str(repo / 'pixel/tools/transport.sh')]
         kwargs = dict(env=current, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         if background:
             return subprocess.Popen(args, start_new_session=True, **kwargs)
         result = subprocess.run(args, timeout=20, **kwargs)
-        for marker in ['tskey-client-disposable-fixture-oauth-marker', 'disposable-password-marker', 'disposable-key-password-marker', 'disposable-bootstrap-password-marker', env['OPS_DEPLOY_SSH_KEY_B64']]:
+        for marker in ['tskey-client-disposable-fixture-oauth-marker', 'disposable-password-marker', 'disposable-key-password-marker', 'disposable-ticket-session-marker', 'disposable-bootstrap-password-marker', env['OPS_DEPLOY_SSH_KEY_B64']]:
             assert marker not in result.stdout + result.stderr, 'A runtime value was printed'
         return result
 
@@ -267,6 +276,21 @@ else:
             assert not state.stdout.strip() or state.stdout.strip().startswith('Z'), 'Diagnostic left the native stream client alive'
             banner_pid_file.unlink()
 
+    signing_names = ['OPS_ANDROID_KEYSTORE_B64', 'OPS_ANDROID_KEYSTORE_FILE', 'OPS_ANDROID_KEYSTORE_PASSWORD',
+                     'OPS_ANDROID_KEY_ALIAS', 'OPS_ANDROID_KEY_PASSWORD']
+    for provider in ['mac', 'cursor']:
+        for signing in [{name: '' for name in signing_names}, {}]:
+            result = invoke('pixel', provider=provider, operation='check', extra=signing | {'CHECK_ONLY': '1'})
+            assert result.returncode == 0, 'Connection-only Pixel check failed: ' + result.stderr
+            assert 'Authenticated pixel deployment access is ready.' in result.stdout
+            assert not report.exists(), 'Connection check ran the deployment child'
+            restored()
+    for name in signing_names:
+        if name == 'OPS_ANDROID_KEYSTORE_FILE': continue # The runner supplies this internal temporary path.
+        result = invoke('pixel', extra={name: ''})
+        assert result.returncode != 0 and not report.exists(), 'Pixel deployment accepted missing signer input'
+        assert 'Missing runtime binding: ' + name in result.stderr
+        restored()
     for target in ['server', 'pixel']:
         result = invoke(target)
         assert result.returncode == 0, result.stderr
@@ -548,6 +572,7 @@ else:
         restored()
     # The Mac route reuses its own access without rewriting the user's config.
     command = ['python3', '-c', '''import os,pathlib
+assert not os.environ.get('OPS_TICKET_SESSION_TOKEN'), 'Mac deployment inherited Ticket browser session'
 assert pathlib.Path(os.environ['HOME']+'/.ssh/config').read_text()=='Host unrelated\\n  HostName example.invalid\\n'
 assert not any(os.environ.get(k) for k in ['OPS_DEPLOY_SSH_KEY_B64','OPS_DEPLOY_KNOWN_HOSTS_B64','OPS_TAILSCALE_OAUTH_SECRET','OPS_ANDROID_KEYSTORE_B64'])
 ''']
