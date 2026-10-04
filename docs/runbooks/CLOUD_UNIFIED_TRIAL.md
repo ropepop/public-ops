@@ -1,12 +1,13 @@
 # Unified ops / Pixel verification — 2026-10-03
 
-Status: Cursor completed the bounded Pixel pre-mutation stage from exact
-source `c015a97120c4267c540ff694579d0ed02a5e6ab8` and returns source
-ownership to Mac. The previous APK recovery copy is present and verified;
-phone-local health observation failed; the installer was not run. Server
-release `20261004T121807Z` is unchanged. The earlier Pixel audit 255 stays
-failed. The latest receipts are at the end; earlier failures remain
-historical failures.
+Status: Cursor completed the bounded Pixel forward-health stage from exact
+source `446ee4db29adea3b3276cb11b2e261a14193102c` and returns source
+ownership to Mac. Previous APK recovery remains verified; current installed
+hash still matches; one cloud forward health read showed
+`sessionState=client_disconnected`; the installer was not run. Server
+release `20261004T121807Z` is unchanged. The earlier Pixel audit 255 and
+phone-curl failure stay failed. The latest receipts are at the end; earlier
+failures remain historical failures.
 
 Each section records its own checkpoint. Later receipts supersede earlier
 pending source/setup checks. Source and setup receipts alone do not establish
@@ -1600,3 +1601,95 @@ The shared runbook retains the private cloud-owner directory and existing
 bounded control-socket cleanup. A subsequent cloud read must prove its own
 response and cleanup before installation is permitted. The earlier failed
 phone curl observation remains a failure; no phone deployment has yet run.
+
+## Cursor bounded Pixel forward-health stage, 2026-10-04
+
+Mac froze clean remote-verified source
+`446ee4db29adea3b3276cb11b2e261a14193102c` and handed sole tracked-source
+ownership to this Cursor task. Shared start received that exact clean
+revision. Combined dependency setup exited 0. No server redeploy ran. The
+`27d9e6..446ee4` tracked diff has no paths under `pixel/android`,
+`pixel/runtime`, or `workloads/ticket-remote`. Provenance was not rewritten
+and later print-defaults were not invoked.
+
+Affected local checks: `bash -n` on `pixel/tools/transport.sh` and
+`pixel/tools/test_transport.sh` exited 0. `bash pixel/tools/test_transport.sh`
+passed. Native `sshd` was not installed; `lsof` was present. The standalone
+`python3 pixel/tools/test_forward_native.py` was not run and no package was
+installed. That unavailable path is not a Linux pass. Mac's independent
+native proof remains the existing pass. Unrelated aggregates, caps and
+history maps were not rerun or changed.
+
+Source, server release, and installed artifact are recorded separately:
+
+- Checkout source: `446ee4db29adea3b3276cb11b2e261a14193102c`.
+- App-code identity: `27d9e6d5eca795aaa1b1d868cdc1c15a1bfcc4e1`.
+- Server release: `20261004T121807Z`, unchanged.
+- Installed artifact: the previously installed orchestrator package. No
+  cloud-built APK was installed.
+
+The earlier ignored recovery copy under `state/cloud-access` remains present,
+complete, outside the Pixel cleanup subtree, directory 0700 and file 0600,
+owned by the workspace user. No replacement backup was made. Saved APK
+SHA-256:
+`337a09f38b66c9ab35f328afcdbb4a252ece8a29846be9d9420dc3e7d5208cad`.
+Public signing certificate SHA-256:
+`a52b49620dbfe650b8bd23dfed9d402874670058c21169f24cd9a700945dcee9`.
+Saved hash matches expected: true. Saved certificate matches expected: true.
+
+One Pixel owner then hashed the current `pm path` artifact through the
+existing remote-hash owner at 12:55:36–12:55:48 UTC, wrapper and child
+exit 0. Map ready in 9ms. TSMP responded. SSH ready. Current APK present:
+true. Path accepted: true. Current native SHA-256:
+`337a09f38b66c9ab35f328afcdbb4a252ece8a29846be9d9420dc3e7d5208cad`.
+Current hash equals saved hash: true. Artifact changed: false. No package
+path, app data or keys were reported.
+
+One Pixel owner then performed the required cloud forward health read at
+12:57:08–12:57:16 UTC. Map ready in 11ms. TSMP responded. SSH ready.
+Owner/child exit 2. Local port 19388 was unused on IPv4 and IPv6 loopback
+before the listener. Existing `pixel_transport_forward_start 19388 9388
+127.0.0.1` exited 0. The known private control master check exited 0. One
+cloud curl to the forwarded loopback health URL exited 0. Phone curl was
+not used. Reduced allowlisted fields only:
+
+- observation ok: true
+- installer permitted: false
+- sessionState: `client_disconnected`
+- clients: 0
+- streamActive: false
+- hardwareH264.active: false
+- actionPanelDarkLease.active: false
+- controlCodeRequest.status: `succeeded`
+- viviReauth.status: `idle`
+- recovery.streamStage: `idle`
+- recovery.lastWatchdogAction: `none`
+- recovery.lastStreamRecoveryResult: `none`
+
+Invalid or ambiguous session and a non-idle control-code status are a HOLD.
+This is a partial observation, not an action-drain proof. The known forward
+socket was left for the existing outer cloud-owner bounded cleanup. After
+that owner exited, the exact recorded socket was absent and IPv4/IPv6 port
+19388 listeners were absent. Cleanup ok: true. Cleanup unknown: false.
+
+An earlier owner in this same stage at 12:56:42–12:56:49 UTC never issued
+HTTP: its control-master check exited 255 after a destination-less `ssh -O
+check` usage failure. Forward start had exited 0. That owner also left the
+socket to the existing cleanup; after exit the exact socket and port 19388
+listeners were absent. No second HTTP client or repeated HTTP read was used
+after the completed observation.
+
+Last proven stage: recovery and current-hash gates passed; one forwarded
+health document was reduced; installer was not permitted. The
+`ticket_screen` standard redeploy, APK install, Ticket asset mutation,
+activation/code and forced cleanup were not started. Installation did not
+occur. No retry, rollback, new monitor, token grant, database publish,
+ViVi/action/physical input or maintenance mutation ran. The earlier phone
+curl failure remains a failure.
+
+HOLD after this stage. Provider dockerd PID 2578 remained the original
+process. Task-owned transient leftovers were zero. Private captures stayed
+0700/0600. Recovery and both mirrors remain intact. Codex deployment, live
+bounded Ticket journeys, natural quiet and the inherited footprint failures
+remain unpassed. The earlier Pixel audit 255 remains a failed and
+unexplained observation. Source ownership returns to Mac with this receipt.
