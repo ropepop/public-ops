@@ -39,6 +39,9 @@ class TicketActivationCheckpointInstrumentedTest {
         assertTrue("Acceptance fixture must not already contain state", fixture.all.isEmpty())
         owned = true
         val fresh = requireNotNull(store.recordFreshTicketProven("synthetic-command", "pc-synthetic:1", "synthetic-attempt"))
+        val unsent = requireNotNull(store.recordActivationDispatching(fresh, 1))
+        assertEquals(fresh, store.recordDispatchCancelledBeforeInput(unsent))
+        assertEquals(fresh, store.load())
         assertNotNull(store.recordActivationDispatching(fresh, 1))
         assertTrue(fixture.edit().putInt("fixture_process_id", process).commit())
       } else {

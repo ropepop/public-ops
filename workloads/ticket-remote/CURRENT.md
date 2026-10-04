@@ -1,5 +1,26 @@
 # Current Ticket
 
+## October 4 slider pre-input rejection hotfix
+
+Pixel now durably cancels an admitted stroke when its final safety check rejects
+it before the gesture function is called. First-stroke cancellation restores fresh
+proof; retry cancellation preserves the first stroke's conclusive no-transition
+proof. Matching server settlement can then release the record. Failed persistence
+and any possibly dispatched stroke remain blocked against replay.
+
+Installed `ticket-slider-hotfix-20261004-34114468`, runtime source `34114468`.
+The original live blocked record was reconciled only after its exact finalized
+action and matching timing proved a pre-input rejection; its server history and
+private rollback snapshot remain retained. No server or browser release was needed.
+Both Android test variants passed 525 tests each, checkpoint parity passed, the
+regression failed on the old native owner, and the installed JNI/real preferences
+acceptance passed. The signed-in Brave check opened an unused ticket and completed
+one actual held slider drag: one successful registration, cleared checkpoint,
+released panel lease, registered live picture and no browser warnings/errors.
+The phone requested input at 1,142 ms and returned at 1,571 ms from handler start;
+durable admission to finalized success was 5.323 seconds, including verification
+and cleanup. See [hotfix verification](../../ops/reports/2026-10-04-ticket-slider-hotfix.md).
+
 ## October 3 relay streaming statistics
 
 Regular-member streaming time comes from one shared server timer. Each UTC
