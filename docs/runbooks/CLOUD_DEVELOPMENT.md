@@ -144,10 +144,21 @@ Wait for both commands to succeed before continuing source work. The shared
 helper safely brings in `main`, including on cloud branches and detached
 checkouts, then setup refreshes dependencies from the received manifests.
 Cursor's Build runs `all` setup followed by the explicit container setup profile.
-Its provider `start` command only runs `sudo -n service docker start`; source
-preparation remains under the shared agent instructions. Verify daemon access
-and run `bash tools/cloud/check.sh pixel-keyboard-container` in the actual fresh
-Cursor runtime; installation and a daemon-start message do not prove the gate.
+Its provider `start` command prepares only the installed native Docker daemon;
+source preparation remains under the shared agent instructions. The fresh
+Cursor runtime has no service manager, so startup uses noninteractive sudo and
+`nohup dockerd`, retaining its default socket, configuration and data directory.
+It clears inherited runtime credentials, reuses a healthy native daemon, and
+fails without launching another if a daemon already exists but is unavailable.
+Startup bounds readiness checks and fails if the launch stops or the socket is
+not ready. Its private log is owned by the runtime user at
+`~/.local/state/ops-cloud/docker/dockerd.log` (directory `0700`, file `0600`);
+inspect it privately rather than copying it into a handover report. This start
+command does not run in the Build or authenticate any private-network node.
+Verify daemon access and run `bash tools/cloud/check.sh pixel-keyboard-container`
+in the actual fresh Cursor runtime; installation and daemon readiness do not
+prove the gate. Direct daemon startup follows
+[Docker's manual startup guidance](https://docs.docker.com/engine/daemon/start/).
 Earlier automatic-fetch failures remain recorded in `CLOUD_UNIFIED_TRIAL.md`.
 A fresh task from the revised Build must verify the exact received commit and
 successful preparation before editing; changing phases alone is not that proof.

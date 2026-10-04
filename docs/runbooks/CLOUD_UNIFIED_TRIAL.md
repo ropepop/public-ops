@@ -910,3 +910,73 @@ passed for ten error classes, private file permissions, command blocking,
 cleanup, cancellation and unchanged Mac behavior. Independent review found no
 issues. These fixture results do not classify the earlier discarded live error;
 the next actual cloud probe must provide that evidence.
+
+## Fresh Cursor restoration and native container trial, 2026-10-04
+
+Task `bc-00000000-0000-4000-8000-000000000000` was launched through the successful
+Build's Start Agent control, with private ops/main visibly selected. Its native
+environment receipt was `00000000-0000-4000-8000-000000000000`, version
+`00000000-0000-4000-8000-000000000000`, Build
+`bld-20261004-00000000-0000-4000-8000-000000000000` (gitSetup reuse, warm fork).
+The Build saved `053950b3`; explicit shared start applied one incoming commit
+and received exact `9992089db5c52bc712c3ba9453410aafbf93b83e`. Both all-profile
+setup runs passed. All seven runtime bindings were present/nonempty, reported
+as booleans only. The affected deployment lifecycle/privacy suite passed.
+
+The provider's service-only Docker start failed with unrecognized_service:
+docker.io and its systemd units existed, but neither the systemd runtime nor
+the Docker init script existed. The effective Docker group was present; the
+socket and daemon were absent. The first container gate failed, explicit
+container setup passed, and the same service command failed again. These
+original failures remain failures.
+
+The installed native privileged dockerd was then started directly, as supported
+by [Docker's daemon instructions](https://docs.docker.com/engine/daemon/start/),
+with default socket/config/data, no extra flags and a user-owned 0600 log.
+Bounded readiness passed; the default socket was 0660 root:docker, storage
+overlayfs, cgroupfs driver and cgroup v2. The unchanged keyboard container gate
+pulled the pinned image and passed all 36 cases plus owner/child cancellation.
+Only the trial's daemon was stopped; no dockerd or socket remained. This proves
+the fresh Cursor container gate, while automatic repository startup still
+requires repair and verification. No rootless, remote or alternative daemon,
+world-writable socket, security flag or cgroup bypass was used.
+
+The server authenticated once. Pixel failed with ssh_exit 255 and banner_timeout,
+without running its command. The selected Pixel was present/online in the map
+and MagicSock, inactive/not in the engine, with zero traffic before a successful
+discovery DERP ping. A first subsequent server-command child succeeded; the
+second failed with the same banner_timeout despite active peer traffic and a
+successful direct discovery ping. These pings do not prove TCP/SSH access.
+
+Native state was absent before the first owner, proving fresh-machine OAuth
+authorization rather than cloned Build credentials. The Pixel failure owner's
+validated native Self.ID, the successful server child and the later failed
+server owner's native diagnosis all matched `n2BdmAFVM721CNTRL`: identity
+continuity across invocations passed. Two successful child calls were not
+achieved, and stable authenticated access remains failed. Native state/lock
+permissions, ownership and transient cleanup passed. Pathless finish verified
+unchanged shared main; the cloud performed no source changes or production or
+phone effects.
+
+The live Tailscale policy was inspected without mutation. Its general rule
+allows all users/devices to all destinations, ports and protocols, consistent
+with the user's broadened grant. No additional ACL expansion was applied.
+Encrypted peer-path versus TCP/banner failure still needs distinct diagnosis;
+the supported native userspace connection path is not declared broken merely
+because a discovery ping succeeded.
+
+Based on the proved fresh service-manager failure and native daemon success,
+the repository startup owner was revised to start the same installed dockerd
+directly, clear inherited credential variables, retain its default socket and
+configuration, reuse a healthy daemon and fail on an existing unavailable
+daemon. Readiness is bounded; the private log remains user-owned. Syntax and
+JSON checks pass. The exact saved start command still needs an actual cloud
+execution and a fresh provider startup receipt.
+
+The existing failed-preflight diagnostic now runs one bounded native TSMP probe
+only after confirmed connection/banner/preflight timeout, to distinguish the
+encrypted peer path from host TCP/SSH. It emits fixed fields only and explicitly
+labels peer status as sampled before probes. Regression, privacy, cancellation,
+timeout, selected-target and full lifecycle checks passed, with independent
+review. A successful TSMP response would not authorize deployment or prove
+TCP/SSH; the next cloud observation remains required.

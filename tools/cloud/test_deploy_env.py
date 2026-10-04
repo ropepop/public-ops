@@ -55,11 +55,13 @@ if os.environ.get('NETWORK_CALL_REPORT'):
 if 'status' in sys.argv:
     print(pathlib.Path(os.environ['NETWORK_STATUS_FILE']).read_text())
 if 'ping' in sys.argv:
-    if os.environ.get('NETWORK_PING_WAIT'):
-        pathlib.Path(os.environ['NETWORK_PING_WAIT']).write_text(str(os.getpid()))
+    tsmp='--tsmp' in sys.argv
+    prefix='NETWORK_TSMP_' if tsmp else 'NETWORK_PING_'
+    if os.environ.get(prefix+'WAIT'):
+        pathlib.Path(os.environ[prefix+'WAIT']).write_text(json.dumps({'pid':os.getpid()}))
         time.sleep(120)
-    print(pathlib.Path(os.environ['NETWORK_PING_FILE']).read_text())
-    raise SystemExit(int(os.environ.get('NETWORK_PING_EXIT','0')))
+    print(pathlib.Path(os.environ[prefix+'FILE']).read_text())
+    raise SystemExit(int(os.environ.get(prefix+'EXIT','0')))
 if 'logout' in sys.argv:
     pathlib.Path(os.environ['LOGOUT_REPORT']).write_text('unexpected logout')
     raise SystemExit(1)
@@ -219,6 +221,7 @@ else:
     # must select this destination only and never turn failed auth into a deploy.
     network_status = root / 'network-status.json'
     network_ping = root / 'network-ping.txt'
+    network_tsmp = root / 'network-tsmp.txt'
     network_log = root / 'network-log.txt'
     network_calls = root / 'network-calls.jsonl'
     ssh_capture = root / 'ssh-capture.json'
@@ -240,7 +243,13 @@ else:
     diagnostic_fields = {'backend_state', 'self_id', 'peer_present', 'peer_online', 'peer_active',
                          'peer_in_network_map', 'peer_in_magic_sock', 'peer_in_engine',
                          'peer_rx_zero', 'peer_tx_zero', 'status_error', 'ping_responded',
-                         'ping_route', 'ping_error', 'derp_regions', 'log_categories', 'ssh_exit', 'ssh_error'}
+                         'ping_route', 'ping_error', 'derp_regions', 'log_categories', 'ssh_exit', 'ssh_error',
+                         'peer_sample_phase', 'tsmp_attempted', 'tsmp_responded', 'tsmp_error'}
+    tsmp_cases = {
+        'banner_timeout': ('pong from '+leak+' (192.0.2.1, 12345) via TSMP in 12ms\n', 0, True, 'none'),
+        'connect_timeout': ('ping '+leak+' timed out\nno reply\n', 1, False, 'timeout'),
+        'preflight_timeout': ('pong from '+leak+' (192.0.2.1) via DERP(waw) in 12ms\n', 0, False, 'command_failed'),
+    }
     ssh_cases = [
         (255, 'Connection timed out during banner exchange '+leak, 'banner_timeout'),
         (255, 'ssh: connect to host '+leak+' port 2222: Connection timed out', 'connect_timeout'),
@@ -257,13 +266,16 @@ else:
         target, status, ping, ping_exit = cases[index % len(cases)]
         network_status.write_text(json.dumps(status))
         network_ping.write_text(ping)
+        tsmp, tsmp_exit, tsmp_responded, tsmp_error = tsmp_cases.get(ssh_error, (leak, 1, None, 'not_run'))
+        network_tsmp.write_text(tsmp)
         network_calls.unlink(missing_ok=True)
         report.unlink(missing_ok=True)
         result = invoke(target, extra={'AUTH_EXIT': str(ssh_exit), 'AUTH_STDERR': ssh_stderr,
                                       'SSH_STDERR_REPORT': str(ssh_capture),
                                       'NETWORK_STATUS_FILE': str(network_status),
                                       'NETWORK_PING_FILE': str(network_ping), 'NETWORK_LOG_FILE': str(network_log),
-                                      'NETWORK_PING_EXIT': str(ping_exit), 'NETWORK_CALL_REPORT': str(network_calls)})
+                                      'NETWORK_PING_EXIT': str(ping_exit), 'NETWORK_CALL_REPORT': str(network_calls),
+                                      'NETWORK_TSMP_FILE': str(network_tsmp), 'NETWORK_TSMP_EXIT': str(tsmp_exit)})
         output = result.stdout + result.stderr
         assert result.returncode != 0 and not report.exists(), 'Failed authentication ran the deployment child'
         diagnostics = [line.removeprefix('Cursor network diagnostic: ') for line in output.splitlines()
@@ -275,16 +287,26 @@ else:
             failures.append('Private SSH/native-tool error text was printed')
         if not {'ssh_exit', 'ssh_error'} <= diagnostic.keys():
             failures.append('Safe SSH exit/error diagnosis was missing')
+        if not {'peer_sample_phase', 'tsmp_attempted', 'tsmp_responded', 'tsmp_error'} <= diagnostic.keys():
+            failures.append('Timeout-only encrypted-tunnel diagnosis was missing')
         assert not failures, '; '.join(failures)
         assert set(diagnostic) == diagnostic_fields
         assert diagnostic['ssh_exit'] == ssh_exit and diagnostic['ssh_error'] == ssh_error
+        assert diagnostic['peer_sample_phase'] == 'before_probes'
+        assert diagnostic['tsmp_attempted'] is (ssh_error in tsmp_cases)
+        assert diagnostic['tsmp_responded'] is tsmp_responded and diagnostic['tsmp_error'] == tsmp_error
         assert json.loads(ssh_capture.read_text()) == {'regular': True, 'mode': 0o600}
         assert diagnostic['derp_regions'] == [9]
         assert set(diagnostic['log_categories']) == {'tls', 'derp', 'proxy', 'connectivity'}
         calls = [json.loads(line) for line in network_calls.read_text().splitlines()]
         pings = [call for call in calls if 'ping' in call]
-        assert len(pings) == 1 and '--c=1' in pings[0] and '--timeout=5s' in pings[0]
-        assert pings[0][-1] == ('192.0.2.1' if target == 'server' else '192.0.2.1')
+        tsmp_calls = [call for call in pings if '--tsmp' in call]
+        assert len(pings) == 1 + (ssh_error in tsmp_cases)
+        assert len(tsmp_calls) == (ssh_error in tsmp_cases), 'TSMP ran outside the confirmed timeout gate'
+        assert calls.index(next(call for call in calls if 'status' in call)) < calls.index(pings[0])
+        for call in pings:
+            assert '--c=1' in call and '--timeout=5s' in call
+            assert call[-1] == ('192.0.2.1' if target == 'server' else '192.0.2.1')
         if target == 'server':
             assert diagnostic['backend_state'] == 'Running' and diagnostic['self_id'] == 'n12345678901CNTRL'
             assert diagnostic['peer_present'] and diagnostic['peer_online'] and not diagnostic['peer_active']
@@ -300,18 +322,21 @@ else:
     network_status.write_text(leak)
     network_wait = root / 'network-ping.pid'
     report.unlink(missing_ok=True)
-    started = time.monotonic()
-    result = invoke(extra={'AUTH_EXIT': '255', 'NETWORK_STATUS_FILE': str(network_status),
-                           'NETWORK_PING_WAIT': str(network_wait), 'NETWORK_PING_FILE': str(network_ping)})
-    assert time.monotonic() - started < 12, 'Failure diagnostics blocked cleanup'
-    output = result.stdout + result.stderr
-    assert result.returncode != 0 and not report.exists() and leak not in output
-    diagnostic = json.loads(next(line.removeprefix('Cursor network diagnostic: ') for line in output.splitlines()
-                                 if line.startswith('Cursor network diagnostic: ')))
-    assert diagnostic['status_error'] == 'invalid' and diagnostic['ping_error'] == 'timeout'
-    state = subprocess.run(['ps', '-p', network_wait.read_text(), '-o', 'stat='], capture_output=True, text=True)
-    assert not state.stdout.strip() or state.stdout.strip().startswith('Z'), 'Diagnostic left a native process alive'
-    restored()
+    network_ping.write_text('pong from '+leak+' (192.0.2.1) via DERP(waw) in 12ms\n')
+    for protocol, fields in [('ping', {'NETWORK_PING_WAIT': str(network_wait)}),
+                             ('tsmp', {'NETWORK_TSMP_WAIT': str(network_wait), 'AUTH_STDERR': 'Connection timed out during banner exchange'})]:
+        started = time.monotonic()
+        result = invoke(extra={'AUTH_EXIT': '255', 'NETWORK_STATUS_FILE': str(network_status),
+                               'NETWORK_PING_FILE': str(network_ping)} | fields)
+        assert time.monotonic() - started < 12, 'Failure diagnostics blocked cleanup'
+        output = result.stdout + result.stderr
+        assert result.returncode != 0 and not report.exists() and leak not in output
+        diagnostic = json.loads(next(line.removeprefix('Cursor network diagnostic: ') for line in output.splitlines()
+                                     if line.startswith('Cursor network diagnostic: ')))
+        assert diagnostic['status_error'] == 'invalid' and diagnostic[protocol+'_error'] == 'timeout'
+        state = subprocess.run(['ps', '-p', str(json.loads(network_wait.read_text())['pid']), '-o', 'stat='], capture_output=True, text=True)
+        assert not state.stdout.strip() or state.stdout.strip().startswith('Z'), 'Diagnostic left a native process alive'
+        restored()
     # The native kernel lock holds the entire shared state/config lifetime.
     # A cancelled waiter must leave the active daemon and deployment untouched.
     command = ['python3', '-c', inspect, 'example.invalid', 'nc 192.0.2.1 22', '192.0.2.1', str(report), 'wait']
@@ -353,7 +378,10 @@ else:
     result = invoke(command=['bash', '-c', 'exit 17'])
     assert result.returncode == 17
     restored()
-    for fields, delegated in [({}, command), ({'AUTH_WAIT': str(report)}, ['true']), ({'TAILSCALE_WAIT': str(report)}, ['true'])]:
+    for fields, delegated in [({}, command), ({'AUTH_WAIT': str(report)}, ['true']), ({'TAILSCALE_WAIT': str(report)}, ['true']),
+                              ({'AUTH_EXIT': '255', 'AUTH_STDERR': 'Connection timed out during banner exchange',
+                                'NETWORK_STATUS_FILE': str(network_status), 'NETWORK_PING_FILE': str(network_ping),
+                                'NETWORK_TSMP_WAIT': str(report)}, ['true'])]:
         report.unlink(missing_ok=True)
         process = invoke(extra=fields, command=delegated, background=True)
         deadline = time.monotonic() + 10
