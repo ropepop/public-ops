@@ -33,7 +33,8 @@ def build_helper(output, amd64=False):
         helper.mkdir(parents=True)
         shutil.copy2(ROOT / "rust/tests/go-auth-compat/main.go", helper / "main.go")
         env = {**os.environ, "GOARCH": "amd64", "CGO_ENABLED": "0"} if amd64 else None
-        subprocess.run(["go", "build", "-o", str(Path(output).resolve()),
+        # The archive is identified by REVISION, never by an enclosing checkout.
+        subprocess.run(["go", "build", "-buildvcs=false", "-o", str(Path(output).resolve()),
                         "./rust/tests/go-auth-compat"], cwd=module, env=env, check=True)
 
 
