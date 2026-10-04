@@ -224,10 +224,20 @@ LAUNCHER
     [[ -r "${CODEX_PROXY_CERT:-}" && -r /etc/ssl/certs/java/cacerts ]] || {
       echo 'Managed Java requires the provided proxy certificate and readable system Java trust store.' >&2; exit 1;
     }
-    cp /etc/ssl/certs/java/cacerts "$cache/java-cacerts"
-    "$JAVA_HOME/bin/keytool" -importcert -noprompt -trustcacerts -alias ops-cloud-proxy \
-      -file "$CODEX_PROXY_CERT" -keystore "$cache/java-cacerts" -storepass changeit >/dev/null
-    mv "$cache/java-cacerts" "$HOME/.local/share/ops-cloud/java-cacerts"
+    # Prepared images may expose this installed store read-only. Reuse it only
+    # while its proxy certificate matches the current managed connection.
+    if [[ -r "$HOME/.local/share/ops-cloud/java-cacerts" ]] &&
+      "$JAVA_HOME/bin/keytool" -exportcert -alias ops-cloud-proxy \
+        -keystore "$HOME/.local/share/ops-cloud/java-cacerts" -storepass changeit > "$cache/saved-proxy.der" 2>/dev/null &&
+      openssl x509 -in "$CODEX_PROXY_CERT" -outform DER -out "$cache/current-proxy.der" &&
+      cmp -s "$cache/saved-proxy.der" "$cache/current-proxy.der"; then
+      echo 'Managed Java proxy trust is current; reusing the installed store.'
+    else
+      cp /etc/ssl/certs/java/cacerts "$cache/java-cacerts"
+      "$JAVA_HOME/bin/keytool" -importcert -noprompt -trustcacerts -alias ops-cloud-proxy \
+        -file "$CODEX_PROXY_CERT" -keystore "$cache/java-cacerts" -storepass changeit >/dev/null
+      mv "$cache/java-cacerts" "$HOME/.local/share/ops-cloud/java-cacerts"
+    fi
     pixel_environment
   fi
   if [[ "$cmake_local" == 1 ]]; then

@@ -116,8 +116,12 @@ second workflow. Full support requires direct deployment from both clouds.
   read-only root overlay. Native diagnosis confirmed the existing regular file
   is agent-owned, its current proxy certificate matches, and its other trust
   anchors match the system store. No remount, permission workaround or recipe
-  fallback was added. Repeated setup and tests were not run on that sealed
-  instance; a fresh writable task is required.
+  fallback was added. Repeated setup and tests were not run on that attempt.
+  The setup owner now reuses an installed Java trust store only when native
+  certificate export matches the current managed proxy certificate exactly.
+  This removes its unnecessary cached-store replacement; syntax passed and
+  actual cached-instance retesting is pending. A fresh task remains required
+  for independent current-configuration and deployment verification.
   The maintained runtime VPN reference became readable through supported skill
   resources and documents sidecar CONNECT TCP, requiring actual VPN and TCP
   grants. This instance has neither; documentation is not access proof.
