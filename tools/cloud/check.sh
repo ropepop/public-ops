@@ -3,7 +3,7 @@ set -euo pipefail
 # Source checks and upstream build programs must not receive deployment credentials.
 unset OPS_DEPLOY_SSH_KEY_B64 OPS_DEPLOY_KNOWN_HOSTS_B64 OPS_TAILSCALE_OAUTH_SECRET \
   OPS_ANDROID_KEYSTORE_B64 OPS_ANDROID_KEYSTORE_FILE OPS_ANDROID_KEYSTORE_PASSWORD \
-  OPS_ANDROID_KEY_ALIAS OPS_ANDROID_KEY_PASSWORD
+  OPS_ANDROID_KEY_ALIAS OPS_ANDROID_KEY_PASSWORD OPS_TICKET_SESSION_TOKEN
 # Disposable fixture files use their canonical public modes on every host.
 umask 022
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -107,7 +107,9 @@ for component in $components; do
       bash tools/example.invalid/test_host_mirror_secret_policy.sh
       python3 tools/example.invalid/rust/tests/release_env_e2e.py
       bash tools/example.invalid/test_satiksme_analyzer_secret_migration.sh ;;
-    automation) bash automation/task-executor/scripts/drain_runner_smoke_test.sh ;;
+    automation)
+      bash tools/cloud/test_env.sh
+      bash automation/task-executor/scripts/drain_runner_smoke_test.sh ;;
     pixel-android)
       pixel_environment
       pixel_history

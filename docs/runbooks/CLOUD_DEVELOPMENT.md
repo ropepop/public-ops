@@ -159,9 +159,10 @@ Prove loading, typing, clicking, rendered output, screenshots, console/network
 evidence and timing before testing public app reachability. This diagnostic
 does not prove provider-supported browser use or authenticated acceptance.
 
-Use only supported secure human sign-in/takeover and session-persistence
-controls. Verify both task resume and a fresh task; never import the personal
-Mac profile or commit browser state. A loopback-only diagnostic, public login
+Ticket uses one raw `OPS_TICKET_SESSION_TOKEN` in each private ops runtime vault.
+The user authorized copying only the existing Ticket authentication cookie, not
+the personal Mac profile or other cookies. Restore and verify this token in both
+a resumed and fresh task; never commit session material. A loopback-only diagnostic, public login
 page, screenshot, installation, network setting or setup instance is not a
 substitute for the missing layer of proof. Keep control endpoints private;
 preserve TLS, SSH host pins, signing identity, mirror conflicts and device locks.
@@ -179,68 +180,39 @@ Stop that dependent operation if it remains blocked, retain all work and record
 the exact failing layer. Continue independent checks. Do not purchase hosting,
 invent another control service or quietly reduce acceptance to fit a provider.
 
-### Verified Codex public HTTPS browser recipe
+### One-token Ticket browser check
 
-The 2026-10-05 setup-instance trial reached Ticket's public login with Firefox
-153.0 (build 1538), Playwright 1.62.0, the managed proxy and normal certificate
-validation. Resolve `OPS_BROWSER_PYTHON` from the current harness's bundled
-dependencies; the successful trial used its dependency Python, not the separate
-repository Python. Verify its Playwright version before relying on this receipt.
-Install the matching Firefox through that library's official installer:
+Setup prepares pinned Playwright in the existing recipe Python. Codex prepares
+its matching Firefox; Cursor reuses installed Brave. The only session storage is
+the raw `OPS_TICKET_SESSION_TOKEN` in the private runtime vault, scoped to ops.
+It is never supplied on the command line or saved in a browser-profile snapshot.
 
 ```bash
-export PLAYWRIGHT_BROWSERS_PATH=/tmp/ops-firefox-browser-cache
-NODE_EXTRA_CA_CERTS="$CODEX_PROXY_CERT" "$OPS_BROWSER_PYTHON" -m playwright install firefox
+source tools/cloud/env.sh
+# Codex: provider proxy/public CA, profile-local trust, normal TLS validation.
+"$OPS_BROWSER_PYTHON" tools/cloud/ticket-browser.py
+# Cursor: installed browser, normal TLS validation and browser sandbox enabled.
+"$OPS_BROWSER_PYTHON" tools/cloud/ticket-browser.py --browser chromium --executable "$TICKET_BRAVE_BIN"
 ```
 
-Run the following through the native command tool. The observed default
-executor could not write its UID map; the same bounded launch passed its
-supported command-specific execution review. Use that review when required,
-without an unrestricted default or reusable approval prefix. Do not disable
-browser sandboxing or TLS validation. The profile-local public CA and writable
-Fontconfig cache avoid changing global browser state:
+The command first verifies active member authentication, then loads the viewer
+and saves a private screenshot and sanitized receipt. It submits no activation
+or control-code command. Temporary profile/cache are removed on exit; the
+restricted evidence directory may contain ticket/account content and must stay
+outside Git and public artifacts. The token is removed from driver/browser
+subprocess environments; setup and source checks also unset it.
 
-```bash
-"$OPS_BROWSER_PYTHON" - <<'PY'
-import json, os, pathlib, re, subprocess, tempfile
-from playwright.sync_api import sync_playwright
+The existing server owns expiry and renewal. Invalid/expired tokens stop before
+the viewer loads. A viewer-renewed token is reported only as a boolean; replace
+the private vault binding through supported controls before the saved token
+expires. No refresh service, session database or custom encryption is added.
+Prefer the existing passkey flow when normal sign-in is needed.
 
-with tempfile.TemporaryDirectory(prefix='ops-public-browser-') as temporary:
-    root = pathlib.Path(temporary)
-    profile, cache = root / 'profile', root / 'cache'
-    profile.mkdir(); cache.mkdir()
-    nickname = 'ops-task-provider-ca'
-    for arguments in (['-N', '--empty-password'],
-                      ['-A', '-t', 'C,,', '-n', nickname, '-i', os.environ['CODEX_PROXY_CERT']],
-                      ['-L', '-n', nickname]):
-        subprocess.run(['certutil', '-d', 'sql:' + str(profile), *arguments],
-                       check=True, stdout=subprocess.DEVNULL)
-    environment = {key: value for key, value in os.environ.items()
-                   if not key.startswith('MOZ_DISABLE_')}
-    environment['XDG_CACHE_HOME'] = str(cache)
-    with sync_playwright() as playwright:
-        context = playwright.firefox.launch_persistent_context(
-            str(profile), headless=True, env=environment,
-            proxy={'server': os.environ.get('HTTPS_PROXY') or os.environ['https_proxy']},
-            ignore_https_errors=False, timeout=20000)
-        try:
-            page = context.new_page()
-            response = page.goto('https://example.invalid', wait_until='load', timeout=20000)
-            login = bool(re.search(r'sign.?in|log.?in|pieteikties|pieslēgties|ielogoties',
-                                  page.locator('body').inner_text(), re.I))
-            print(json.dumps({'http_status': response.status if response else None,
-                              'login_present': login}))
-            assert response and response.status == 200 and login
-        finally:
-            context.close()
-PY
-```
-
-This is a public-page smoke check, not a human takeover or signed-in acceptance
-path. The temporary profile/cache are removed on exit. Keep any requested
-screenshots and bounded error counts in private task evidence, outside Git.
-Do not infer fresh-task readiness from the setup-instance pass. See the
-[dated receipt](../archive/cloud/CLOUD_BROWSER_TRIAL_2026-10-05.md).
+Codex's observed default executor could not launch Firefox because its UID map
+was read-only. Use its supported command-specific review when required, without
+an unrestricted default, reusable approval prefix or sandbox/TLS-disable flag.
+The prior public HTTPS proof is in the [dated receipt](../archive/cloud/CLOUD_BROWSER_TRIAL_2026-10-05.md);
+it does not establish signed-in or fresh-task acceptance.
 
 ## Cursor Cloud
 

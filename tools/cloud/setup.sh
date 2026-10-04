@@ -3,7 +3,7 @@ set -euo pipefail
 # Installation and dependency programs must never receive task deployment secrets.
 unset OPS_DEPLOY_SSH_KEY_B64 OPS_DEPLOY_KNOWN_HOSTS_B64 OPS_TAILSCALE_OAUTH_SECRET \
   OPS_ANDROID_KEYSTORE_B64 OPS_ANDROID_KEYSTORE_FILE OPS_ANDROID_KEYSTORE_PASSWORD \
-  OPS_ANDROID_KEY_ALIAS OPS_ANDROID_KEY_PASSWORD
+  OPS_ANDROID_KEY_ALIAS OPS_ANDROID_KEY_PASSWORD OPS_TICKET_SESSION_TOKEN
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 source tools/cloud/env.sh
@@ -363,6 +363,17 @@ module_prepare() {
   rustup target list --installed | grep -qx wasm32-unknown-unknown || { echo 'Missing prerequisite: rustup wasm32-unknown-unknown target.' >&2; exit 1; }
   cargo_prepare "$1"
 }
+browser_prepare() {
+  if ! "$OPS_BROWSER_PYTHON" -c 'import importlib.metadata, sys; sys.exit(importlib.metadata.version("playwright") != sys.argv[1])' "$CLOUD_PLAYWRIGHT_VERSION" >/dev/null 2>&1; then
+    [[ -x "$OPS_BROWSER_PYTHON" ]] || python3 -m venv "$CLOUD_PYTHON_ENV"
+    "$OPS_BROWSER_PYTHON" -m pip install --disable-pip-version-check "playwright==$CLOUD_PLAYWRIGHT_VERSION"
+  fi
+  if [[ "$system" == Linux && -f /etc/codex/network-policy.json ]]; then
+    require_tool certutil
+    [[ -r "${CODEX_PROXY_CERT:-}" ]] || { echo 'Codex Firefox setup requires the provided public proxy certificate.' >&2; return 1; }
+    NODE_EXTRA_CA_CERTS="$CODEX_PROXY_CERT" "$OPS_BROWSER_PYTHON" -m playwright install firefox
+  fi
+}
 pixel_prepare() {
   pixel_environment
   for tool in java javac cargo rustc rustup cc unzip bzip2 rg nc expect; do require_tool "$tool"; done
@@ -425,6 +436,7 @@ for component in $components; do
   case "$component" in
     ticket-web|ticket)
       require_brave
+      browser_prepare
       npm_prepare workloads/ticket-remote/web-client
       module_prepare workloads/ticket-remote/spacetimedb
       if [[ "$component" == ticket ]]; then

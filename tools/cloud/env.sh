@@ -7,6 +7,7 @@ CLOUD_SPACETIME_VERSION=2.6.0
 CLOUD_CMAKE_VERSION=4.3.2
 CLOUD_BINARYEN_VERSION=130
 CLOUD_PYTHON_VERSION=3.14.3
+CLOUD_PLAYWRIGHT_VERSION=1.62.0
 CLOUD_TAILSCALE_VERSION=1.102.4
 CLOUD_JAVA_VERSION=17.0.18
 CLOUD_JAVA_BUILD=8
@@ -15,15 +16,20 @@ CLOUD_ANDROID_PLATFORM=35
 CLOUD_ANDROID_BUILD_TOOLS=34.0.0
 CLOUD_ANDROID_NDK=27.1.12297006
 CLOUD_PYTHON_ENV="$HOME/.local/share/ops-cloud/python"
-export PATH="$CLOUD_PYTHON_ENV/bin:$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
 if [[ "$(uname -s)" == Linux ]]; then
   CLOUD_PYTHON_ENV="$HOME/.local/share/ops-cloud/python-$CLOUD_PYTHON_VERSION"
-  export PATH="$CLOUD_PYTHON_ENV/bin:$HOME/.local/share/ops-cloud/node/bin:$HOME/.local/share/ops-cloud/go/bin:$HOME/.local/share/ops-cloud/cmake/bin:$HOME/.local/share/ops-cloud/binaryen/bin:$HOME/.local/share/ops-cloud/tailscale:$PATH"
+  export PATH="$CLOUD_PYTHON_ENV/bin:$HOME/.local/share/ops-cloud/node/bin:$HOME/.local/share/ops-cloud/go/bin:$HOME/.local/share/ops-cloud/cmake/bin:$HOME/.local/share/ops-cloud/binaryen/bin:$HOME/.local/share/ops-cloud/tailscale:$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
   export RUSTUP_TOOLCHAIN="$CLOUD_RUST_VERSION"
   if [[ -z "${TICKET_BRAVE_BIN:-}" && -x "$HOME/.local/share/ops-cloud/brave/brave" ]]; then
     export TICKET_BRAVE_BIN="$HOME/.local/share/ops-cloud/brave/brave"
   fi
+  if [[ -f /etc/codex/network-policy.json ]]; then
+    export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/.artifacts/playwright}"
+  fi
+else
+  export PATH="$CLOUD_PYTHON_ENV/bin:$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
 fi
+export OPS_BROWSER_PYTHON="$CLOUD_PYTHON_ENV/bin/python3"
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-1}"
 
 cloud_components() {
@@ -40,7 +46,23 @@ pixel_environment() {
     export JAVA_HOME="$(/usr/libexec/java_home -v 17)"
     export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}"
   else
-    local jdk
+    local jdk gradle_home directory probe
+    gradle_home="${GRADLE_USER_HOME:-$HOME/.gradle}"
+    # Prepared cloud caches can be readable but unavailable for wrapper locks.
+    for directory in "$gradle_home" "$gradle_home"/wrapper/dists/*/*; do
+      [[ "$directory" == "$gradle_home" || -d "$directory" ]] || continue
+      if ! { mkdir -p "$directory" && probe="$(mktemp "$directory/.ops-write-check.XXXXXX")"; } 2>/dev/null; then
+        export GRADLE_USER_HOME="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/.gradle"
+        if ! { mkdir -p "$GRADLE_USER_HOME" && probe="$(mktemp "$GRADLE_USER_HOME/.ops-write-check.XXXXXX")"; } 2>/dev/null; then
+          echo 'Gradle needs a writable user cache; the existing cache and workspace cache are unavailable.' >&2
+          return 1
+        fi
+        rm -f "$probe"
+        echo 'Using the native Gradle cache in the workspace; the inherited cache remains intact.'
+        break
+      fi
+      rm -f "$probe"
+    done
     for jdk in "$HOME/.local/share/ops-cloud/jdk" /usr/lib/jvm/java-17-openjdk-* /usr/lib/jvm/temurin-17-*; do
       if [[ -x "$jdk/bin/java" ]]; then export JAVA_HOME="$jdk"; break; fi
     done

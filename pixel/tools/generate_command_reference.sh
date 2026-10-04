@@ -8,10 +8,8 @@ OUTPUT_FILE="${PIXEL_ROOT}/docs/reference/COMMANDS.md"
 cd "${PIXEL_ROOT}"
 
 collect_files() {
-  local dir
-  for dir in tools; do
-    [[ -d "${dir}" ]] || continue
-    find "${dir}" -maxdepth 2 -mindepth 1 -type f | sort
+  git ls-files -- 'tools/*.sh' 'tools/*.py' | while IFS= read -r file; do
+    [[ ! -f "${file}" ]] || printf '%s\n' "${file}"
   done
 }
 
