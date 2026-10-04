@@ -59,11 +59,19 @@ second workflow. Full support requires direct deployment from both clouds.
   successes are excluded from acceptance. No deployment child ran.
 - The existing private Cursor environment's live settings show stale-build
   updating enabled at threshold zero. A non-draft replacement build from
-  `main`, `bld-20261004-00000000-0000-4000-8000-000000000000`, was triggered;
-  completion and fresh-task verification remain pending.
+  `main`, `bld-20261004-00000000-0000-4000-8000-000000000000`, succeeded from
+  exact `85562252f3efce13089108448af8c2ac9f564e1a` and became active. Fresh
+  task `bc-00000000-0000-4000-8000-000000000000` was launched for bounded
+  setup/start verification; its results remain pending.
 - Existing deployment-runtime checks, shell/Python syntax and local document
   links passed. The moved historical trial retains its exact original bytes.
-  Full active Mac checks are running; current Linux/cloud checks remain pending.
+  The full active Mac run finished in 1373.5 seconds. Every selected component
+  passed except Train's operator fixture: Tokyo had crossed into the next
+  calendar day, unlike its populated Riga service-day fixture. The existing
+  test now requests that fixture date explicitly and verifies the returned
+  date; no product code changed. The complete Train profile rerun passed,
+  including 719 operator checks, HTTP compatibility and the runtime journey.
+  Current full Linux/cloud checks remain pending.
 - The isolated Linux keyboard container passed 36 command cases and owner/child
   cancellation. Its existing helper-owned Colima runtime was stopped afterward;
   the user's default Docker context remained unchanged.
