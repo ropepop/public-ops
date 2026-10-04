@@ -590,7 +590,8 @@ new task restored the published snapshot.
 - The user created the durable Cursor OAuth credential on 2026-10-04. Its
   unchanged value is now saved as `OPS_TAILSCALE_OAUTH_SECRET`, a Runtime Secret
   restricted to `ropepop/ops`. A fresh Cursor task received all seven bindings
-  and authenticated to the server; Pixel's SSH connection timed out. Fresh
+  and authenticated to the server; Pixel's earlier SSH connection timed out,
+  while its later saved-source identity check passed without any extra probe. Fresh
   machine authorization and native identity continuity across separate owned
   invocations are proved. Stable authenticated server and Pixel access still
   need proof. The six existing
@@ -1118,3 +1119,24 @@ the new assertion failed for the missing TCP receipt. The full lifecycle
 suite, shell syntax, Python compilation and diff checks passed after repair;
 independent final review passed. This is local fixture proof. The affected
 Linux replay and one instrumented actual cloud observation remain required.
+
+The actual task then received exact
+`f8a7a3dee90a7829c9ce1df6b72484f8d01105e6` with clean source. Its all-profile
+refresh passed in 99.885 seconds and the affected Linux lifecycle suite passed
+in 36.088 seconds. The one scheduled Pixel identity gate, 10:52:57–10:53:02
+UTC, exited zero and authenticated normally. Failure diagnostics, discovery,
+TSMP and native TCP receipt therefore did not run; status 101 was not observed.
+No second SSH attempt, deployment or device effect occurred. The last validated
+native identity for this task remains `ns3dfW48GD21CNTRL`; this passing gate
+did not independently print it. Owned daemon/transient cleanup and private
+state/lock permissions passed, and provider dockerd PID 2578 stayed healthy.
+Pathless finish remotely verified unchanged source. The earlier banner-timeout
+observations remain failures; this later login does not prove their cause or
+stable access during deployment. The new failure-only native TCP receipt has
+actual Linux fixture proof but no live failure-path observation yet.
+
+A fresh existing source-footprint check still reports the same eight failures
+and unchanged totals (63,950 lines / 2,571,265 bytes). No limits or baselines
+were changed. Cursor's deployment sequence may now proceed through the existing
+strict owners, with a further authentication gate on every operation; successful
+connection checks alone are not deployment acceptance.
