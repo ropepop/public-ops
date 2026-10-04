@@ -1,10 +1,10 @@
 # Unified ops / Pixel verification — 2026-10-03
 
-Status: Cursor completed the bounded Pixel preinstall stage from exact
-source `b1567f75a32726bfd6e164951e1ec636d0ec8d84` and returns source
-ownership to Mac. Recovery and current installed hash still match; the
-fresh forwarded health owner failed at a TSMP timeout before SSH; the
-installer was not run. Server release `20261004T121807Z` is unchanged.
+Status: Cursor completed one default-route Pixel owner attempt from exact
+source `3fe917bc1e4e16eb4603df526b65392dc6b07f37` and returns source
+ownership to Mac. Authenticated SSH preflight failed with
+`ssh_error=banner_timeout` / `ssh_exit=255`; the child was not run and no
+installation occurred. Server release `20261004T121807Z` is unchanged.
 Earlier failed observations stay failed. The latest receipts are at the
 end; earlier failures remain historical failures.
 
@@ -1787,3 +1787,45 @@ fresh published runtime and durable network proof and is not counted
 passed. Live bounded Ticket journeys, natural quiet and the inherited
 footprint failures remain unpassed. Source ownership returns to Mac with
 this receipt.
+
+## Cursor default-route Pixel owner, 2026-10-04
+
+Mac received and remotely verified
+`3fe917bc1e4e16eb4603df526b65392dc6b07f37` and handed sole tracked-source
+ownership to this Cursor task. Shared start received that exact clean
+revision. Combined dependency setup exited 0. No server redeploy ran.
+Tracked application and tool source was not modified. The withdrawn TSMP
+experiment was not set. The earlier TSMP-timeout invocation was not
+resumed.
+
+One ignored private child was prepared to reuse existing build, recovery,
+hash, forward-health and `--skip-build` redeploy owners inside a single
+outer Pixel owner. That child was never executed.
+
+The one default-route owner ran at 13:14:11–13:14:25 UTC, wrapper exit 1.
+Authenticated Pixel preflight failed; the deployment command was not run.
+The owner's existing typed diagnostic reported `ssh_error=banner_timeout`
+and `ssh_exit=255`. TCP dial status 101 / `empty_reply` does not override
+that failed SSH. No retry was performed.
+
+Source, server release, and installed artifact remain separate:
+
+- Checkout source: `3fe917bc1e4e16eb4603df526b65392dc6b07f37`.
+- App-code identity: `27d9e6d5eca795aaa1b1d868cdc1c15a1bfcc4e1`.
+- Server release: `20261004T121807Z`, unchanged.
+- Installed artifact: unchanged. No cloud-built APK was produced or
+  installed in this owner.
+
+Last proven stage: authenticated SSH preflight failed. Build, recovery
+re-hash, forwarded health, installer and postinstall validation did not
+start. Installation occurred: false. After the owner exited, no owned
+forward socket or IPv4/IPv6 port 19388 listener remained. Cleanup ok:
+true. The previous recovery copy remains present and private. Provider
+dockerd PID 2578 remained the original process.
+
+HOLD after this stage. The earlier TSMP timeout, phone-curl failure,
+strict-checker HOLD and Pixel audit 255 remain failed observations. Codex
+fresh published runtime, durable network proof and both production
+deployments remain unproved. Live bounded Ticket journeys, natural quiet
+and the inherited footprint failures remain unpassed. Source ownership
+returns to Mac with this receipt.
