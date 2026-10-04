@@ -70,7 +70,15 @@ second workflow. Full support requires direct deployment from both clouds.
   Phase one checked exact `0aae48b7d16701c429a4874a4d1d1c600cea8f92` and
   remotely verified it without source changes. It identified the newer
   `3a16e3b8b26892d686d79109d9e5c5c93a02dd9a` without claiming to check it.
-  Full active Linux checks against that newer saved repair are now running.
+  Full active Linux checks of `3a16e3b8b26892d686d79109d9e5c5c93a02dd9a`
+  completed once in 3,715,984 milliseconds (61.9 minutes), exit 1. Eleven of
+  twelve profiles passed: all except `pixel-runtime`. Cargo checks and the first
+  19 runtime fixtures ran; `test_pixel_redeploy_wrapper_contract.sh` printed
+  its first PASS and then stopped without a FAIL line. The remaining 23 shell
+  fixtures and runtime cleanup journey did not run. The original process was
+  neither stopped nor repeated. Source stayed clean and pathless finish verified
+  that checked commit on GitHub. Packaging diagnosis is pending; this is not a
+  full Linux pass.
   This fresh VM had no durable Tailscale state and made no private connections.
 - Existing deployment-runtime checks, shell/Python syntax and local document
   links passed. The moved historical trial retains its exact original bytes.
@@ -80,7 +88,7 @@ second workflow. Full support requires direct deployment from both clouds.
   test now requests that fixture date explicitly and verifies the returned
   date; no product code changed. The complete Train profile rerun passed,
   including 719 operator checks, HTTP compatibility and the runtime journey.
-  Current full Linux/cloud checks remain pending.
+  The fresh Cursor Linux Train profile also passed. Codex checks remain pending.
 - The isolated Linux keyboard container passed 36 command cases and owner/child
   cancellation. Its existing helper-owned Colima runtime was stopped afterward;
   the user's default Docker context remained unchanged.
@@ -128,7 +136,12 @@ second workflow. Full support requires direct deployment from both clouds.
   the read-only cache. The setup owner now checks the pinned compiler, Cargo,
   Rustfmt and Clippy executables before installing, and adds the WebAssembly
   target only if absent. Syntax and the native missing-toolchain failure path
-  passed; complete cached setup verification remains pending.
+  passed. The next cached retest received exact
+  `7c849dab419351b92df85b62d7a1338b770e6615` and advanced through Java reuse,
+  Rust and native dependency builds. Setup stopped after 37.179 seconds when
+  Gradle tried to create its wrapper lock in the read-only home cache.
+  No alternate cache, remount, skipped validation or retry was added. Repeated
+  setup and subsequent tests did not run; a fresh writable task remains required.
   The maintained runtime VPN reference became readable through supported skill
   resources and documents sidecar CONNECT TCP, requiring actual VPN and TCP
   grants. This instance has neither; documentation is not access proof.
@@ -141,6 +154,29 @@ second workflow. Full support requires direct deployment from both clouds.
   `Not set`; its empty form requests a reusable auth key. It exposes no durable
   OAuth renewal, node-lifecycle option or TCP-grant control. The form was
   cancelled, with no field edits, saved changes or additional publication.
+
+## Newer Pixel source and installed runtime
+
+A separate Mac task completed a Pixel activation-checkpoint hotfix while the
+Cursor suite was running. Mac synchronized exact
+`7025c1fcc7b5533fbaf6c3c84d02e0b1f63b2e69` afterward. The other task is completed;
+Mac remains the source writer for this cloud work. Its sanitized
+[hotfix report](../../ops/reports/2026-10-04-ticket-slider-hotfix.md) records
+runtime source `34114468eb83a54f36bc0e98bbd9f89d1d4ab014`, installed APK
+`24aca8a66a69dbd75f51b7b4bf6b24e1349dacaa7ae3c55475724c00434c9464`, preserved
+signing identity, Android/native checks and a successful signed-in activation.
+Those are the other task's receipts. The server and browser assets stayed
+unchanged. The prior Cursor Pixel install and 17:32 quiet observation above
+remain historical; they do not establish the current installed app's quiet
+state or cloud deployment. Affected Android/runtime cloud checks are required
+on the newer source, rather than claiming the older full suite covers it.
+
+The canonical monitor ran once at 18:46:22 UTC after the hotfix, exit zero:
+`healthy_warm`, zero failures and four warnings, repair disabled and not
+attempted, with no browser-profile changes. It observed intentional warmth
+without a browser video client, with roughly 19.5 minutes of warmth remaining.
+This is a healthy warm observation, not settled quiet or new action proof.
+No forced disconnect or shortened timer was used.
 
 ## Remaining completion gates
 
@@ -158,8 +194,8 @@ second workflow. Full support requires direct deployment from both clouds.
   successful read-only authentications to each target, including a fresh task.
 - Run changed setup twice on Mac and fresh Linux tasks in both clouds, test
   cached dependency refresh, and run active checks plus the container gate.
-- Reuse the proved real-use and natural-quiet receipts while app code is
-  unchanged; repeat only affected journeys with fresh admission after a change.
+- Verify affected current-app checks and natural quiet after the Pixel hotfix.
+  Reuse unchanged-layer evidence only with its original source and scope.
 - The original pre-install numerical UID was not retained by an ignored
   checker. Current app-data ownership is proved separately; do not reconstruct
   the missing historical value or repeat that installation for evidence.
