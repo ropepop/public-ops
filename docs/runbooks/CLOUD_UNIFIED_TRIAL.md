@@ -1829,3 +1829,47 @@ fresh published runtime, durable network proof and both production
 deployments remain unproved. Live bounded Ticket journeys, natural quiet
 and the inherited footprint failures remain unpassed. Source ownership
 returns to Mac with this receipt.
+
+## Narrow SSH diagnosis, 2026-10-04
+
+Mac received `d39a351d94bf188942a4b031eec4a87d02d326da`, refreshed the
+automation dependencies successfully, and retained sole source ownership.
+Cursor read its existing private capture without another probe or edit.
+That failed invocation sampled the phone online and mapped before its
+diagnostic probes, with no engine entry or received/sent bytes. SSH timed
+out before its banner. Later TSMP responded and native TCP returned 101 in
+199ms. Those later connections do not establish why the earlier SSH failed.
+The removed inner logs were unavailable for subsequent inspection; the
+original parser reported no fixed daemon-error categories while they existed.
+
+One canonical Mac Pixel `check` then authenticated successfully, exit 0,
+in about 0.7 seconds. This was counterpart diagnosis only, not a cloud pass,
+deployment or phone action. Tailscale's device page reported connected with
+expiry disabled, but could not retrieve live device status. No policy changed.
+
+An ignored local native fixture preserved complete coalesced and delayed
+HTTP-upgrade bytes and authenticated loopback SSH with native Tailscale
+1.96.4. Its no-banner case observed the proxy marker but no remote-protocol
+marker. The installed Mac 1.102.4 app was sandbox-denied before contacting
+the fixture; no setting or sandbox bypass was attempted. This is not pinned
+cloud proof. The pinned 1.102.4 client and Go HTTP transport source retain
+buffered upgrade bytes; no coalesced-banner loss or cloud failure cause was
+proved. Temporary fixtures, processes and sockets were cleaned.
+
+The existing Cursor preflight now captures only private native diagnostics
+and emits fixed stage observations. The unsuccessful pre-SSH experiment was
+removed. The intended prebuilt installer command was corrected before any
+installer ran: high-level `redeploy.sh --skip-build` suppresses installation.
+The original default-route child never executed, so this correction has no
+device effect. Production acceptance remains unfinished.
+
+Mac's complete existing deployment-runtime test passed, including 23 SSH
+failure cases, private-log redaction and modes, missing/unreadable-log
+distinction, strict identity checks, cancellation and cleanup. The same
+updated matrix rejected the previous helper for missing stage diagnostics.
+Native OpenSSH parsed delegated configuration at normal verbosity; Mac
+preflight did not enable the Cursor diagnostic mode. A native loopback
+fixture proved SSH exit-status lines use CRLF; the existing identity-failure
+case now checks that format too. Shell syntax, embedded Python syntax,
+independent review and whitespace checks passed. These are local helper
+checks, not a new production or cloud deployment pass.

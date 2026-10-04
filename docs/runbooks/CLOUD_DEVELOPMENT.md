@@ -298,21 +298,20 @@ Status 200 requests a direct host route and is rejected; redirects are not
 followed. Failed SSH still blocks the deployment command. No response contents
 are retained or printed, and timeout/cancellation removes the diagnostic client.
 
-The unfinished trial has an opt-in `OPS_CLOUD_PRE_SSH_TSMP=1` experiment for
-Cursor only. It makes one bounded encrypted-path check before the original
-SSH attempt. First it gives the selected peer at most five seconds to appear
-in the native network map, including any stalled status read. Invalid or
-failed status reads stop immediately. This read-only wait shares the existing
-status parser; it does not require the peer's activity or engine flags. Then
-it makes one five-second TSMP probe and stops without SSH if that check fails.
-A successful check
-still requires strict authentication; a later failure reuses its receipt
-with the actual TSMP start time, without another TSMP probe. Typed map and
-phase receipts are emitted without the network map or private errors.
-Normal commands leave this experiment disabled.
-Remove the switch after actual server and Pixel observations decide whether
-to adopt or reject the prerequisite. A passing experiment alone is not proof
-of the original connection failure's cause.
+Cursor's original SSH preflight records native verbose output only in its
+private temporary file. On failure, the existing parser reports whether it
+observed the owned SSH configuration, a proxy attempt, and the remote SSH
+banner. `false` means the marker was not observed in the bounded log; `null`
+means that log could not be read. Daemon-log availability is reported
+separately. These observations do not establish authentication or authorize
+deployment. Raw paths, arguments, fingerprints and log text stay private;
+the owner removes the captures on exit. Mac, Codex and delegated deployment
+commands retain their normal verbosity and timeouts.
+
+The pre-SSH TSMP experiment was withdrawn after actual Pixel checks timed
+out, and its switch and prerequisite were removed. The original strict SSH
+preflight remains the single deployment gate. The post-failure probes above
+are diagnosis of later connections, never a retry of the blocked command.
 
 Pull/audit the current host mirror with the same server wrapper before changing configuration. Deploy and validate Ticket with the existing server owner; retain the reported release ID:
 
@@ -357,5 +356,13 @@ bash tools/cloud/deploy-env.sh codex pixel -- \
   bash pixel/tools/redeploy.sh --scope ticket_screen --profile standard \
   --mode auto --transport ssh --ssh-host 192.0.2.1 --ssh-port 2222
 ```
+
+For a separately built, verified APK inside the same bounded cloud owner,
+the existing installer is `pixel/tools/deploy_orchestrator_apk.sh` with
+`--skip-build --install-apk --action redeploy_component --component ticket_screen`
+and the same standard profile and SSH transport. The high-level
+`redeploy.sh --skip-build` also suppresses installation; do not use that
+option to install a prebuilt APK. Keep the build, fresh pre-install gates,
+one installer invocation and independent validation in their required order.
 
 Verify the actual installed APK hash and public signing certificate independently of a successful build message. Keep the saved source commit, server release and installed artifact as three separate results. Preserve application data and the previous APK recovery copy. A signing mismatch or ambiguous device effect stops this operation; it does not authorize uninstalling, clearing state or replaying the action.
