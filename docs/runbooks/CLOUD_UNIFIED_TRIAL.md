@@ -208,6 +208,36 @@ jobs. No recovery, stream restart, timer change, input or browser-profile change
 occurred. This proves the current app's observed natural quiet; the early
 degraded observations are retained rather than relabelled as passes.
 
+## Fresh Cursor authentication trial after publication
+
+Fresh Cursor task `bc-00000000-0000-4000-8000-000000000000` received exact
+`a56627f3400156a67e6adba21464b3ec7e8b6895`. Source start succeeded and
+`setup.sh all` exited zero in 48 seconds, with the existing native Docker
+service ready. Two sequential canonical `deploy-env.sh cursor server check`
+invocations ran without deployment:
+
+- 19:12:54–19:12:59 UTC: exit zero, SSH banner received and authentication
+  successful.
+- 19:13:07–19:13:20 UTC: wrapper exit one, SSH exit 255, `banner_timeout`;
+  no SSH banner or authenticated connection.
+
+The trial stopped at the first failure. No third server attempt, Pixel attempt,
+deployment, installation, restart, mirror change or phone action followed.
+The durable Tailscale directory and state retained private user ownership and
+permissions. Source stayed clean and pathless finish verified the same commit.
+
+The failed invocation's bounded diagnostics reported Tailscale running, the
+peer online/active and present in the network map, magic socket and engine;
+receive/send counters were nonzero before diagnostic probes. SSH configuration
+and proxy invocation were applied. Subsequent native ping used a direct route
+and TSMP responded. A later native TCP diagnostic reported HTTP upgrade 101,
+client exit 52 (`empty_reply`) in 182 milliseconds. That later diagnostic is
+not an authenticated SSH connection or a deployment pass. The owned temporary
+daemon logs were removed by canonical credential cleanup; durable state
+remained. These observations locate the failure before the SSH banner but do
+not establish its cause. Broad access alone has not resolved this reliability
+gate.
+
 ## Remaining completion gates
 
 After the user specifically approved the broader setting, the existing private
