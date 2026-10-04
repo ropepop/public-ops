@@ -341,6 +341,17 @@ listener are absent. This health document is a partial observation, not proof
 that all durable device work has drained. Preserve the existing update journals
 and stop on an observed active or ambiguous action.
 
+Use the existing runtime's state meanings when reducing this observation:
+`idle`, `stopped`, and `client_disconnected` are accepted settled session
+states by `pixel/android/pixel-health/src/bin/ticket-health-monitor.rs`.
+The disconnect owner stops capture and releases its screen/secure-capture
+ownership; an unproved release changes the state to `needs_attention`.
+A control-code status of `succeeded` records a completed request, while
+`queued` and `running` are active. Do not require a completed request's
+historical status to reset to `idle`. Unknown states, active clients, capture,
+panel ownership, reauthentication or recovery still stop this pre-install
+stage. These observations do not replace the existing durable effect fences.
+
 ```bash
 bash tools/cloud/deploy-env.sh codex pixel -- \
   bash pixel/tools/redeploy.sh --scope ticket_screen --profile standard \

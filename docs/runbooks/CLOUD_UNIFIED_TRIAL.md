@@ -1693,3 +1693,35 @@ process. Task-owned transient leftovers were zero. Private captures stayed
 bounded Ticket journeys, natural quiet and the inherited footprint failures
 remain unpassed. The earlier Pixel audit 255 remains a failed and
 unexplained observation. Source ownership returns to Mac with this receipt.
+
+## Mac receipt and pre-install state review, 2026-10-04
+
+Mac received Cursor's exact returned checkpoint
+`f59b8cf3f6f6570ebf680ea8061e0d3ee993e5a4` through the shared start helper.
+The required `pixel-access` dependency refresh passed on Mac; its existing
+Android build/check preparation completed in 1m 28s with 121 tasks (24
+executed, 97 current). No private configuration or phone operation ran.
+The forwarded health request and its cleanup passed; the temporary checker
+held installation because of its own state allowlist. Source review found
+that the canonical idle monitor explicitly accepts `client_disconnected`
+alongside `idle` and `stopped`. The disconnect owner stops and joins capture,
+releases screen/secure-capture ownership, and changes to `needs_attention`
+if secure-capture release is unproved. A remembered control-code status of
+`succeeded` is terminal; `queued` and `running` are active. Requiring those
+terminal observations to say `idle` was an unnecessary gate. No product
+state, timer, effect journal or phone cleanup was changed to obtain this
+finding. A fresh bounded observation is still required before installation.
+
+A read-only follow-up in the existing Codex trial returned current spec and
+observed versions `55/55`, but still selected runtime version
+`cecfgver_6ac0c73fe0fc819c8e8e5fae7f1eb6a1`, rather than the later published
+`cecfgver_6ac113b264b8819cba906f3b901d90d9`. That old runtime reports VPN
+disabled, no TCP grants to either target, and all six runtime bindings absent.
+It offers read-only environment status and a wait for its already-selected
+environment; no fresh published-runtime launcher is offered there. This is
+not a failure of the later published vault storage, nor proof of fresh
+credential delivery. A visible New chat entry from the published environment
+again opened the ordinary Work composer without a managed-environment
+selector. No task, grant, credential or provider setting was changed by that
+probe, and its helper tab was closed. Codex's fresh delivery, durable network
+access and both production deployments remain unverified.
