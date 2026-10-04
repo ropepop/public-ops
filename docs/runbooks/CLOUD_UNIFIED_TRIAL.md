@@ -584,13 +584,14 @@ new task restored the published snapshot.
 
 ## Remaining completion criteria
 
-- The browser's authentication-credential rule requires the user to complete
-  creation and submission of the new durable OAuth credential. Its form and
-  the empty scoped Cursor vault form are prepared. The six existing SSH/signing
-  bindings are now saved in both provider vaults and delivered to a fresh Cursor
-  task; its OAuth binding remains absent. Codex's personal request registration
-  and pending fresh-delivery check are recorded separately below. The ignored,
-  user-owned 0600 private import remains restricted and outside Git.
+- The user created the durable Cursor OAuth credential on 2026-10-04. Its
+  unchanged value is now saved as `OPS_TAILSCALE_OAUTH_SECRET`, a Runtime Secret
+  restricted to `ropepop/ops`. Fresh runtime delivery, repeated durable network
+  access and fresh-machine authorization still need proof. The six existing
+  SSH/signing bindings are saved in both provider vaults and were delivered to
+  a fresh Cursor task. Codex's personal request registration and pending
+  fresh-delivery check are recorded separately below. The ignored, user-owned
+  0600 private import remains restricted and outside Git.
 - Codex's durable managed enrollment and actual private TCP route still need
   supported configuration and a fresh cloud probe. Broad tailnet access was
   authorized and saved; it does not establish those provider capabilities.
@@ -706,3 +707,21 @@ No generic task or unverified catalog identity was substituted for this fresh
 restoration/delivery criterion. The empty Cursor OAuth form and Tailscale
 creation form remain handed to the user; no new credential was entered or
 submitted by either agent.
+
+## Durable Cursor credential storage receipt
+
+On 2026-10-04 the user completed Tailscale credential creation and explicitly
+requested storage. The generated, unchanged credential was transferred from
+its visible one-time display to the prepared Cursor vault form through the
+supported existing Brave profile. The saved list then showed seven bindings;
+`OPS_TAILSCALE_OAUTH_SECRET` was restricted to `ropepop/ops` with Runtime Secret
+type. No credential value entered chat, tracked source, a screenshot, setup or
+a local import file. The transfer variable was cleared and the one-time
+credential display was closed after the save succeeded. The name/scope-only,
+user-owned receipt remains ignored at
+`state/cloud-tests/cursor-runtime-vault-oauth-saved.png`.
+
+This establishes storage only. No fresh cloud runtime, network enrollment,
+authenticated SSH, signing, deployment or phone operation was performed in
+this storage step. The prior absent-OAuth observations above remain historical
+checkpoints, superseded by this saved-vault receipt.
