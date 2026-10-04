@@ -3,7 +3,8 @@
 Status: Mac holds shared source ownership after Cursor returned the saved
 checkpoint `3f8ab2c36d832408750e165e48131f5c1d906f1b`. The server host-mirror was
 reinitialized from a preserved clean pull after the blocked ignored-secret
-local-change stop. Pixel pull succeeded; Pixel audit then stopped. Production
+local-change stop. A later Pixel audit passed through the repaired private
+streaming collector; the earlier audit failure remains unexplained. Production
 deployment and real Ticket acceptance remain incomplete. The latest receipts
 are at the end; earlier failures remain historical failures.
 
@@ -1385,3 +1386,44 @@ Git checkpoint. The server manifest is private again (0600); no contents or
 ownership changed. Actual Android transfer, cloud audit and any legacy
 remote archive permissions still need live verification. Deployment remains
 stopped pending a fresh successful cloud mirror audit.
+
+## Cursor private-permission observation, 2026-10-04
+
+Cursor received exact clean source
+`227adf78f69033e52c00d83e5c066ad8632ea0a6`. Cached `setup.sh all`, all eleven
+native-tar mirror fixtures, the transport suite including the native signal
+distinction, and scoped syntax checks passed in Linux.
+
+One existing cloud Pixel owner ran at 12:08:30–12:08:38 UTC with the explicit
+pre-SSH TSMP prerequisite, wrapper and child exit 0. Map readiness took
+1,296ms. TSMP started at 12:08:32.720899Z; strict SSH ran from
+12:08:33.905135Z to 12:08:35.935756Z and printed ready. The child then used
+exactly one existing root-shell call to inspect only regular, non-symlink
+legacy mirror snapshot/list files and restrict any matches to 0600 while
+preserving their data. Matched count was 0 and hardened count was 0. Thus no
+matching leftover files were found at this observation; it does not establish
+what happened during the earlier failed audit. No signal receipt or typed
+error occurred. No filename or contents entered the report.
+
+Task-owned transient leftovers were zero, private state remained 0700/0600,
+the original provider dockerd PID 2578 remained healthy, and pathless finish
+verified the same source on GitHub. Recovery and both mirrors were preserved.
+Mac retained source ownership. No deployment, runtime restart, config push,
+APK installation or physical Ticket action ran. The earlier audit remains a
+failed and unexplained observation.
+
+## Cursor native Pixel mirror audit, 2026-10-04
+
+The same Cursor task performed one read-only `mirror-audit` through the revised
+collector at 12:10:38–12:10:47 UTC, wrapper and child exit 0, on exact source
+`227adf78f69033e52c00d83e5c066ad8632ea0a6`. Strict preflight printed ready.
+Native Android tar bytes arrived through the existing key-based root transport;
+the native mirror audit ran and reported zero local changes, remote changes
+and conflicts. No process-signal receipt or typed error occurred.
+
+Task-owned transient leftovers were zero, private state remained 0700/0600,
+provider dockerd PID 2578 stayed healthy, and pathless finish verified the
+unchanged source on GitHub. Recovery and both mirrors remained intact. There
+was no retry, extra probe, config write, deployment, APK or physical action.
+Mac retained source ownership. This later pass does not diagnose or replace
+the earlier immediate audit 255.
