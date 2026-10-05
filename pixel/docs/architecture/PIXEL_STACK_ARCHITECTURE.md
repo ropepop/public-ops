@@ -55,6 +55,7 @@ Key roles:
 - `OrchestratorFacade` applies component ownership, config writes and runtime mutation order; the existing native library owns redeploy route and acceptance decisions.
 - `RuntimeInstaller` syncs bundled runtime assets and installs component releases.
 - `SupervisorEngine` starts, stops, restarts, and health-checks runtime components.
+- Manual restart starts only after a successful stop. A failed stop saves the existing failed/degraded state and reaches the caller as a failure; an old healthy listener cannot mask it. Cancellation propagates without a normal failure receipt.
 - `RuntimeHealthChecker` synthesizes component health from runtime probes.
 - `runtime_cleanup` is a scheduled/manual job component. It runs through the Android cleanup action, uses the runtime mutation lock, and reports health from cleanup reports.
 - `StackStore` persists app-private config and state.

@@ -5,6 +5,7 @@ import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import lv.jolkins.pixelorchestrator.coreconfig.HealthSnapshot
@@ -37,6 +38,29 @@ import kotlin.time.Duration
 class OrchestratorFacadeRedeployPolicyTest {
 
   private val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
+
+  @Test
+  fun manualRestartReturnsFailureBeforeOldHealthyWorkerCanPass() = runBlocking {
+    for (failure in listOf(null, IllegalStateException("stop failed"), CancellationException("cancelled"))) {
+      val harness = buildHarness(
+        config = StackConfigV1(),
+        healthSnapshots = listOf(health(moduleHealth = mapOf("ticket_screen" to ModuleHealthState(healthy = true, status = "running"))))
+      )
+      harness.supervisor.restartFailure = failure
+      val outcome = runCatching { harness.facade.restartComponent("ticket_screen") }
+      if (failure is CancellationException) {
+        assertTrue(outcome.exceptionOrNull() is CancellationException)
+      } else {
+        val result = outcome.getOrThrow()
+        assertEquals(failure == null, result.success)
+        if (failure != null) assertTrue(result.message.contains("[restart_failed]"))
+      }
+      assertEquals(listOf("ticket_screen"), harness.supervisor.restartCalls)
+      if (failure == null) assertTrue(harness.supervisor.healthCalls > 0)
+      else assertEquals(0, harness.supervisor.healthCalls)
+      assertEquals(0, harness.runtimeInstaller.installCalls)
+    }
+  }
 
   @Test
   fun fullHealthActionUsesScopeAwareDeployPolicyInsteadOfRawOptionalBooleans() = runBlocking {
@@ -526,6 +550,7 @@ class OrchestratorFacadeRedeployPolicyTest {
     val stopCalls = mutableListOf<String>()
     val startCalls = mutableListOf<String>()
     var startAllCalls = 0
+    var restartFailure: IllegalStateException? = null
 
     override suspend fun startAll() { startAllCalls++ }
     override suspend fun resumeSupervision() = Unit
@@ -542,6 +567,7 @@ class OrchestratorFacadeRedeployPolicyTest {
 
     override suspend fun restart(component: String) {
       restartCalls += component
+      restartFailure?.let { throw it }
     }
 
     override suspend fun runHealthCheck(scope: HealthScope): HealthSnapshot {

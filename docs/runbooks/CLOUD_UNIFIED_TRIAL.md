@@ -5,10 +5,10 @@ Status: unfinished. Mac, Codex Cloud and Cursor Cloud share private
 [Cloud development](CLOUD_DEVELOPMENT.md) for commands. This file records current
 acceptance; detailed history remains in the dated reports.
 
-The verified common repair checkpoint is `91160df94325c59b1fe4136ab05d517686ef0834`.
-Mac saved it, cached Codex verified it with all affected checks, and the second
-fresh Cursor task received it and passed setup/browser checks; its disposable
-database publish failed before the repair assertions. Source, tests,
+The verified common repair checkpoint is `22329bb011484650982fec33e3f081dfefcd145b`.
+Mac saved it; cached Codex and the second fresh Cursor task received and remotely
+verified it. Their setup and corrected disposable database checks passed;
+the preceding affected browser/module checks also passed in both. Source, tests,
 deployments, installed identity, signed-in use and quiet remain separate evidence.
 The preceding `0061138e` Cursor release-snapshot handover was received exactly
 on Mac while preserving pending task edits.
@@ -19,8 +19,8 @@ on Mac while preserving pending task edits.
 |---|---|---|
 | Repository | Pixel history and three reversal commits retained; all 19 comparisons; synchronization, preservation and source-only handover checks | Exact source receipt at each new handover |
 | Mac | Shared setup and affected checks; earlier signed-in journeys and natural quiet | Independent cloud acceptance with Mac unavailable |
-| Codex | Cached `91160df9`: setup, full native browser fixture, real disposable database suite, 41 module tests, module build and generated interfaces passed; earlier guard/deployment/web fixtures and native changed Gradle input resolved | Fresh ops task, runtime delivery, fresh-image setup and direct deployments |
-| Cursor | Fresh prepared Build: all 12 active profiles, Android/native builds, container and changed input at `f2a9c8c3`; second fresh task deployed Ticket/built signed Android at `d0ac4f4f`; `91160df9` source/setup/full browser fixture passed | Disposable database publish failed with local InvalidSignature; remaining module checks, repair deployment, Pixel installation/validation and full journey pending; earlier GitHub/SSH failures unexplained |
+| Codex | Cached `22329bb0`: setup/corrected disposable database suite passed; `91160df9` full native browser fixture, 41 module tests, module build and generated interfaces passed; native changed Gradle input resolved | Fresh ops task, runtime delivery, fresh-image setup and direct deployments |
+| Cursor | Fresh prepared Build: all 12 active profiles, Android/native builds, container and changed input at `f2a9c8c3`; second fresh task deployed Ticket/built signed Android at `d0ac4f4f`; corrected database suite, all 41 module tests, module build/interfaces passed at `22329bb0`; full browser fixture passed at `91160df9` | Repair deployment, Pixel installation/validation and full journey pending; earlier local publish, GitHub and SSH failures remain separate |
 | Ticket server | Direct Cursor release `20261005T083908Z` from frozen `d0ac4f4f`: deployment and separate standard validation passed all 17 labels | Codex direct deployment |
 | Pixel | Installed `f20b7b67` identity/data baseline; new Cursor `d0ac4f4f` standard build and production signer passed; native APK-byte extraction confirms source | Admission stopped before installation/recovery; independent runtime validation and numerical installed UID unknown |
 | Authentication | Raw-token restoration and app subscription passed in both cached clouds; both new Cursor tasks restored membership with HTTP 200 | Fresh Codex restoration and real expiration/renewal |
@@ -45,6 +45,10 @@ limits of the offered controls, not every possible provider interface.
 Publication or an ordinary Work chat does not prove a fresh ops coding task.
 The runtime VPN instructions require sidecar configuration; installing or
 reconfiguring executor Tailscale is not a supported repair.
+The current official VPN guide documents reusable, ephemeral auth keys;
+durable OAuth enrollment through the observed field is undocumented. Separate
+TCP grants and a replacement runtime remain required; unrestricted HTTP does
+not provide them.
 
 Cursor retains Update stale builds at threshold zero. Native clean draft Build
 `bld-20261005-00000000-0000-4000-8000-000000000000` from exact `f2a9c8c3`
@@ -136,7 +140,7 @@ This prevents future overwrites, but cannot recover an already-erased report or
 prove current phone freshness. Cursor's disposable database test stopped before
 these assertions: local publication rejected a CLI credential with
 `InvalidSignature`. Native `--no-config` ignores project configuration, not the
-CLI login. Its remaining cloud module checks and deployment are pending;
+CLI login. That attempt stopped before the remaining checks or deployment;
 production authentication is unchanged.
 The follow-up fixture repair uses one disposable native CLI configuration for
 initial publication and upgrades, with private permissions. A synthetic stale
@@ -147,8 +151,34 @@ a test ordering error: preservation was being checked before the old module
 upgraded, failing in 16.502 seconds. Moving the unchanged check to the end adds
 no lines. The normal suite passed in 18.076 seconds and the actual deployed
 `d0ac4f4f` to current upgrade passed all 12 groups in 32.522 seconds, including
-history and phone-report preservation. New cloud runs are pending; original
-failures stay failed.
+history and phone-report preservation. At saved `22329bb0`, corrected database
+checks passed in cached Codex (28.469 seconds) and Cursor (23 seconds); Cursor's
+remaining 41 module tests, build and interface checks passed. Original failures
+stay failed, and the repair deployment is still pending.
+
+The phone writer skips unchanged reports; its one-second write interval is not
+a heartbeat. Direct health and an idempotent start do not force publication.
+A normal Ticket lifecycle stop/start creates a new worker, but requires current
+no-work, local health/leases and relevant journal/mutation-owner safety first.
+Use the existing registry stop followed by start only if stop succeeds; do not
+use deep/force modes or a deployment wrapper that could install or stop the
+whole app. Require a newly populated report and a new quiet check afterward.
+Restart is not itself proof of quiet, and ambiguous outcomes must not be replayed.
+
+The phone's code-health status is process-local and starts at `idle`; saved
+cleanup obligations have a separate owner. The quiet helper now accepts exactly
+`idle` or `succeeded` as settled, while retaining all current-work, freshness,
+capture and ownership guards. The old historical-success-only gate failed the
+new passive idle case; eight focused cases and the full native browser fixture
+(191.886 seconds) passed on Mac with independent review. Exact journey
+completion remains separately required before its final quiet stage.
+
+Manual supervisor restart now honors stop failure, preserving the existing
+failed/degraded record and returning failure before an old healthy listener can
+mask it. Cancellation propagates. Native targeted lifecycle recovery uses the
+already installed stop/start owners; all 44 affected Mac tests and independent
+review passed. Cloud checks, signing and installation remain required for
+device acceptance.
 
 Detailed phone health and management SSH omit durable cleanup holds and queued
 Ticket work. Use the existing product owners and their admission checks.
@@ -210,8 +240,8 @@ Tokens, raw logs, account data and ticket/code contents stay out of reports.
    source refresh, setup, direct server deployment/standard validation and
    signed Android build; its passive quiet check stopped. Preserve earlier
    GitHub/SSH failures and the older unexplained console error.
-   Receive the fixture-isolation follow-up in both clouds, run that fixture and
-   Cursor's outstanding module checks, deploy the module repair through the existing server owner, and
+   Both clouds received and passed the fixture follow-up and affected module
+   checks. Deploy the module repair through the existing server owner, and
    establish new current admission facts without relabelling old failures.
 2. Prove supported durable Codex VPN/TCP access and fresh ops task selection.
    Name unsupported controls plainly; unrestricted HTTP is insufficient.

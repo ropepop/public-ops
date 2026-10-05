@@ -3,6 +3,7 @@ package lv.jolkins.pixelorchestrator.supervisor
 import java.nio.file.Path
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -17,6 +18,32 @@ import lv.jolkins.pixelorchestrator.health.RuntimeHealthChecker
 import org.junit.Test
 
 class SupervisorEngineTest {
+
+  @Test
+  fun manualRestartRequiresSuccessfulStopBeforeStart() = runBlocking {
+    for ((stopOk, startOk) in listOf(false to true, true to true, true to false)) {
+      val store = InMemoryStackStore()
+      val controller = CountingController("ticket_screen").apply {
+        this.stopOk = stopOk
+        this.startOk = startOk
+      }
+      val engine = SupervisorEngine(
+        configProvider = { StackConfigV1() },
+        stateStore = store,
+        healthChecker = RuntimeHealthChecker(CommandRunner { CommandResult(false, "", "") }),
+        components = mapOf(controller.name to controller)
+      )
+
+      if (stopOk) engine.restart(controller.name)
+      else assertFailsWith<IllegalStateException> { engine.restart(controller.name) }
+
+      assertEquals(if (stopOk) listOf("stop", "start") else listOf("stop"), controller.calls)
+      val succeeded = stopOk && startOk
+      assertEquals(if (succeeded) ServiceStatus.RUNNING else ServiceStatus.DEGRADED, store.state.services[controller.name]?.status)
+      assertEquals(if (succeeded) "" else "restart failed", store.state.services[controller.name]?.lastFailureReason)
+      assertEquals(succeeded, store.state.operationLog.single { it.action == "restart" }.success)
+    }
+  }
 
   @Test
   fun skipsDisabledAppModulesDuringStartAllAndLoopRecovery() = runBlocking {
@@ -1940,15 +1967,20 @@ class SupervisorEngineTest {
     var stopCalls: Int = 0
     var healthCalls: Int = 0
     var healthOk: Boolean = false
+    var startOk: Boolean = true
+    var stopOk: Boolean = true
+    val calls = mutableListOf<String>()
 
     override suspend fun start(): Boolean {
       startCalls += 1
-      return true
+      calls += "start"
+      return startOk
     }
 
     override suspend fun stop(): Boolean {
       stopCalls += 1
-      return true
+      calls += "stop"
+      return stopOk
     }
 
     override suspend fun health(): Boolean {

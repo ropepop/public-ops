@@ -1,6 +1,7 @@
 package lv.jolkins.pixelorchestrator.app
 
 import android.util.Log
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -274,7 +275,12 @@ class OrchestratorFacade(
     if (componentSupportsRuntimeInputs(normalized)) {
       writeTargetRuntimeInputs(config, normalized)
     }
-    supervisor.restart(normalized)
+    try {
+      supervisor.restart(normalized)
+    } catch (error: IllegalStateException) {
+      if (error is CancellationException) throw error
+      return FacadeOperationResult(false, "[restart_failed] ${error.message ?: "Component $normalized restart failed"}")
+    }
     return waitForMutatedComponentHealth(action = "restart_component", component = normalized)
   }
 

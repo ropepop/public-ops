@@ -131,14 +131,15 @@ class SupervisorEngine(
   override suspend fun restart(component: String) {
     val controller = components[component] ?: return
     ensureBackoffPolicy(component)
-    controller.stop()
-    val ok = controller.start()
+    val stopOk = controller.stop()
+    val ok = stopOk && controller.start()
 
     val state = stateStore.loadStateOrDefault()
       .appendEvent(component, "restart", ok, "manual restart")
       .markComponent(component, if (ok) ServiceStatus.RUNNING else ServiceStatus.DEGRADED, if (ok) "" else "restart failed")
 
     stateStore.saveState(state)
+    check(stopOk) { "Component $component stop failed before restart" }
   }
 
   override suspend fun runHealthCheck(scope: HealthScope): HealthSnapshot {
