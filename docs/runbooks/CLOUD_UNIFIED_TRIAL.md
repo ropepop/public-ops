@@ -100,7 +100,7 @@ runtime metadata. The web Home project picker offers ordinary ChatGPT projects;
 the published setup view has no Start a new task control. Root submitted one
 bounded read-only task through the offered CLI ops entry:
 [`task_e_6ac3ea3d2f5c8328bdf1edb51811ea22`](https://chatgpt.com/codex/tasks/task_e_6ac3ea3d2f5c8328bdf1edb51811ea22).
-It completed at 18:21:54 UTC. Its inventory exposed shell/web/PR tools but no
+CLI listed it ready with `updated_at` 18:21:54 UTC. Its inventory exposed shell/web/PR tools but no
 managed-runtime identity, publication, status, network or binding API; MCP
 resource/template inventory returned zero. It stopped at the binding gate,
 without inspecting source or credentials, running Git/setup/finish or making
@@ -111,11 +111,30 @@ task. Successful submission and agent completion do not establish its intended
 publication, credential delivery or current-environment access. No claim of
 unsupported SSH or browser execution follows from that missing metadata.
 
-Next proof must come from a **fresh coding task explicitly bound to this current
-ops publication**. In order:
+That identifier-first task was deliberately narrow. Requiring an internal
+configuration API before checking safe startup/source evidence would be an
+artificial blocker. The separately bounded functional task
+[`task_e_6ac3eb451f1483288f70c63fd2dd3be1`](https://chatgpt.com/codex/tasks/task_e_6ac3eb451f1483288f70c63fd2dd3be1)
+completed through the same real CLI ops entry. Its `/workspace/ops` checkout
+reported branch `work`; the managed policy file was absent and all eight expected
+credential presence booleans were false. Git/Python/gh/SSH were present;
+Docker/ADB/Tailscale were absent. Mandatory source start ran at
+18:26:23 UTC, 0.123 seconds, exit 1: `Git remote failed; work retained`.
+The exact received commit and publication binding remain unknown. No remote was
+edited and no source, setup, finish, private connection or production operation
+followed. CLI status returned ready with no diff. This is an unusable observed
+source/access route for this trial, not a universal Codex limitation.
+The local official CLI's repository-to-environment lookup also returned HTTP 500
+at 18:27:52 UTC; no cause links it to the separate Git or VPN failures.
 
-1. Inspect its own supported status and policy: current observations, successful
-   startup, ready bindings and TCP CIDRs covering each deployment destination.
+Next proof must come from a **fresh coding task selected from the current private
+ops publication**, proving its effective source/tools/access rather than merely
+matching a label or requiring an internal identifier API. In order:
+
+1. Inspect its own supported status and nonsecret policy, recording unavailable
+   metadata as unknown. Safe source synchronization can still establish Git
+   access. Before private connections, require actual VPN readiness, credential
+   delivery and TCP CIDRs covering each deployment destination.
 2. Run `python3 tools/agents/sync.py start`, `bash tools/cloud/setup.sh all` and
    `bash tools/cloud/check.sh all`, stopping dependent work on failure. Record
    the exact received source.
