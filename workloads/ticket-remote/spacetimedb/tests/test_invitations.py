@@ -24,8 +24,10 @@ HELPERS = runpy.run_path(str(SOURCE.parent / 'scripts/test-action-statistics.py'
 TICKET = 'vivi-default'
 
 def main():
+    os.umask(0o077)
     with tempfile.TemporaryDirectory(prefix='ticket-invitation-test-') as temporary:
         directory = Path(temporary)
+        cli = ['spacetime', '--config-path', str(directory / 'cli.toml')]
         def build_fixture(input_source, module):
             shutil.copytree(input_source / 'src', module / 'src')
             for name in ('Cargo.toml', 'Cargo.lock'):
@@ -57,7 +59,7 @@ def main():
                 for _ in range(100):
                     try: urllib.request.urlopen(url + '/v1/ping', timeout=1).close(); break
                     except OSError: time.sleep(.1)
-                HELPERS['run'](['spacetime', 'publish', '--server', url, '--no-config', '--yes', '--bin-path', str(wasm), '--delete-data=never', 'invitation-fixture'], cwd=directory)
+                HELPERS['run']([*cli, 'publish', '--server', url, '--no-config', '--yes', '--bin-path', str(wasm), '--delete-data=never', 'invitation-fixture'], cwd=directory)
                 def http(path, data=b'', token=None):
                     headers = {'Content-Type':'application/json'}
                     if token: headers['Authorization'] = 'Bearer ' + token
@@ -184,7 +186,7 @@ def main():
                     stages = ([Path(via)] if via else []) + [SOURCE]
                     for index, stage in enumerate(stages):
                         wasm = build_fixture(stage, directory / f'upgraded-module-{index}')
-                        HELPERS['run'](['spacetime', 'publish', '--server', url, '--no-config', '--yes', '--bin-path', str(wasm), '--delete-data=never', 'invitation-fixture'], cwd=directory)
+                        HELPERS['run']([*cli, 'publish', '--server', url, '--no-config', '--yes', '--bin-path', str(wasm), '--delete-data=never', 'invitation-fixture'], cwd=directory)
                         assert sql(owner, 'ticketremote_ticket_action_v3') == history
                         assert row('trial') == invitation_before
                         check_retirement()

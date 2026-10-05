@@ -158,7 +158,7 @@ Use the narrowest action that matches the intended mutation.
 - `redeploy_component`: day-2 update path for one service, job, or derived owner. It syncs only the target-owned runtime assets and verifies health according to redeploy metadata.
 - `restart_component`: lifecycle control only. It must not publish a new release or repair stale runtime assets.
 - `start_component` and `stop_component`: runtime control without release mutation.
-- `health` and `health_component`: read-only validation paths.
+- `health` and `health_component`: validation without APK installation. Full health can resume an already-running persisted supervisor, as described below.
 - `cleanup` and `start_component runtime_cleanup`: manual cleanup paths. The scheduled cleanup alarm runs the same action weekly on Monday at 03:00 device-local time.
 
 Host-side deployment uses three explicit profiles:
