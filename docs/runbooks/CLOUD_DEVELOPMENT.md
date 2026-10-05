@@ -186,9 +186,10 @@ invent another control service or quietly reduce acceptance to fit a provider.
 ### One-token Ticket browser check
 
 Setup prepares pinned Playwright in the existing recipe Python. Codex prepares
-its matching Firefox; Cursor reuses installed Brave. The only session storage is
-the raw `OPS_TICKET_SESSION_TOKEN` in the private runtime vault, scoped to ops.
-It is never supplied on the command line or saved in a browser-profile snapshot.
+its matching Firefox; Cursor reuses installed Brave. The private runtime vault,
+scoped to ops, is the only persistent source of the raw
+`OPS_TICKET_SESSION_TOKEN`. The browser temporarily restores its HTTPS cookie;
+the token is never supplied on the command line or saved in a Build/profile snapshot.
 An apt package preview is not a browser runtime check. On hosts without
 administrator access, official Firefox installation retains its host-library
 warnings; setup success alone does not establish readiness. Require the
@@ -344,7 +345,7 @@ keystore. The `-- COMMAND` route still requires the existing signing identity.
 The deployment owner clears Ticket's session token before any child process;
 browser authentication remains a separate operation.
 
-New production access needs the browser harness's action-time approval. Creation and entry of a new authentication credential must be handed to the user. Keep the existing server/phone identities and application signing identity; do not generate a replacement phone signer. Store the existing signing identity in each private provider vault so cloud updates preserve application data independently of the Mac. The runner materializes temporary credentials with restricted permissions only for its bounded invocation, verifies host identities, and removes temporary access files and task-owned connections on exit. Cursor's private authenticated state remains for the next invocation. The existing Android build and deployment owners verify the public signing certificate; a connection-only preflight does not establish signing readiness. `OPS_ANDROID_KEYSTORE_FILE` is an internal temporary path, not another vault binding.
+Follow the active harness's confirmation and human-submission rules when granting new production access or creating credentials; this runbook does not add a separate approval workflow. Keep the existing server/phone identities and application signing identity; do not generate a replacement phone signer. Store the existing signing identity in each private provider vault so cloud updates preserve application data independently of the Mac. The runner materializes temporary credentials with restricted permissions only for its bounded invocation, verifies host identities, and removes temporary access files and task-owned connections on exit. Cursor's private authenticated state remains for the next invocation. The existing Android build and deployment owners verify the public signing certificate; a connection-only preflight does not establish signing readiness. `OPS_ANDROID_KEYSTORE_FILE` is an internal temporary path, not another vault binding.
 
 From the saved source, first run both read-only preflights, replacing `codex` with `cursor` for Cursor:
 
@@ -367,8 +368,12 @@ timeout/cancellation removes the diagnostic client.
 
 Cursor's original SSH preflight records native verbose output only in its
 private temporary file. On failure, the existing parser reports whether it
-observed the owned SSH configuration, a proxy attempt, and the remote SSH
-banner. `false` means the marker was not observed in the bounded log; `null`
+observed the owned SSH configuration, a proxy attempt, local identification
+write, the remote SSH banner, an exact-target native `nc` dial error and a
+proxy error independently of the primary timeout classification. Native status
+also supplies self-IP presence before and after SSH. Local identification is
+client progress, not remote receipt or evidence of the timeout's cause.
+`false` means the marker was not observed in the bounded log; `null`
 means that log could not be read. Daemon-log availability is reported
 separately. These observations do not establish authentication or authorize
 deployment. Raw paths, arguments, fingerprints and log text stay private;
