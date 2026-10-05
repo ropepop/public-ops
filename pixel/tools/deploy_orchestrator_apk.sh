@@ -1570,6 +1570,7 @@ dispatch_orchestrator_action() {
   local dispatch_output=""
   local supervisor_action=""
   local rc=0
+  local acceptance_marker=false
 
   case "${ACTION}" in
     bootstrap) supervisor_action="lv.jolkins.pixelorchestrator.action.BOOTSTRAP" ;;
@@ -1610,8 +1611,12 @@ dispatch_orchestrator_action() {
   set -e
   printf '%s\n' "${dispatch_output}"
 
-  if (( rc != 0 )) || ! grep -Eq 'Starting service:|Foreground service' <<<"${dispatch_output}"; then
-    echo "Failed to dispatch action ${ACTION} via ${SUPERVISOR}" >&2
+  if grep -Eq 'Starting service:|Foreground service' <<<"${dispatch_output}"; then
+    acceptance_marker=true
+  fi
+  if (( rc != 0 )) || [[ "${acceptance_marker}" == false ]]; then
+    printf 'Failed to dispatch action %s via %s command_exit=%d acceptance_marker=%s\n' \
+      "${ACTION}" "${SUPERVISOR}" "${rc}" "${acceptance_marker}" >&2
     return 1
   fi
 }

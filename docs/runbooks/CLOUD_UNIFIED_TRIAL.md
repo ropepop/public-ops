@@ -284,8 +284,16 @@ unconfigured and TCP grants empty. A setup executor is not a fresh coding task.
 - Cursor's missing exact-peer startup prerequisite is diagnosed and repaired.
   Two native phone authentications and a subsequent server authentication
   passed. Its signed Pixel build passed and matched the existing certificate.
-  These are preparation results, not either deployment. Native node continuity
-  and authorization from a clean VM remain unproved.
+  A later genuine preflight failure at current source `f20b7b67` still received
+  no SSH greeting; its TCP establishment and exact cause are unknown. The cloud
+  agent's subsequent forbidden retry is excluded from reliability acceptance.
+  Native node continuity and authorization from a clean VM remain unproved.
+  Current direct Ticket release `20261005T032844Z` deployed and passed independent
+  standard validation. Pixel's owner reported one completed installation of
+  the clean-source APK. Separate readback matched the installed hash, signer,
+  source and retained data/ownership baseline; numerical package UID remains
+  unknown. Independent runtime validation failed at component-health dispatch,
+  so the current real browser journey and quiet verification have not started.
 - Preserve retained phone results and use fresh bounded observations to stop
   on active or ambiguous work before the update. Exact durable trial results
   are available through the existing product session; an extra operator login
@@ -306,12 +314,19 @@ unconfigured and TCP grants empty. A setup executor is not a fresh coding task.
   with the Mac unavailable. Verify exact durable results, preserved application
   data and normal quiet. The source-only handover already passed; it does not
   replace this production trial.
-- Current-app affected Cursor checks and natural quiet passed as recorded above.
+- The unused one-time local runtime-credential import is now in the existing
+  private recovery directory outside Documents, with original ownership and
+  restricted permissions preserved. It has no active tracked consumers.
+  Original Mac identities and provider runtime vaults keep their existing owners.
+- Earlier-checkpoint affected Cursor checks and natural quiet passed as recorded above.
   Keep unchanged-layer evidence tied to its original source and scope; the
-  new app still needs independent deployment from both clouds.
+  latest installation still needs successful runtime and quiet verification,
+  and the new app needs independent deployment from both clouds.
 - The original pre-install numerical UID was not retained by an ignored
-  checker. Current app-data ownership is proved separately; do not reconstruct
-  the missing historical value or repeat that installation for evidence.
+  checker. Current app-data ownership and required paths matched this run's
+  genuine pre-install file-stat baseline; numerical package UID remains unknown.
+  Do not reconstruct the missing historical value or repeat that installation
+  for evidence.
 - Use supported controls to remove the obsolete local Pixel project entry;
   then remove its temporary shortcut. Archive the old private repository only
   after the complete cloud acceptance trial passes.

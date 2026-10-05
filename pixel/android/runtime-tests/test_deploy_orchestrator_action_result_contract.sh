@@ -216,7 +216,9 @@ case "${cmd}" in
         ;;
       *"am start-foreground-service -n "*)
         rm -f "${state_dir}/action-result-consumed-${run_id}"
-        printf '%s\n' "Starting service: Intent { cmp=lv.jolkins.pixelorchestrator/.app.SupervisorService }"
+        dispatch_output='Starting service: Intent { cmp=lv.jolkins.pixelorchestrator/.app.SupervisorService }'
+        printf '%s\n' "${FAKE_DISPATCH_OUTPUT-${dispatch_output}}"
+        exit "${FAKE_DISPATCH_EXIT:-0}"
         ;;
       *"readlink /data/local/pixel-stack/apps/dropbear/current"*)
         printf '%s\n' "${FAKE_LIVE_RELEASE_PATH:-}"
@@ -330,6 +332,34 @@ wait_for_timing_line() {
 }
 
 mkdir -p "${TMP_ROOT}/state"
+for dispatch_case in '0 false' '17 false' '17 true'; do
+  read -r command_exit acceptance_marker <<<"${dispatch_case}"
+  dispatch_log="${TMP_ROOT}/dispatch-${command_exit}-${acceptance_marker}.log"
+  dispatch_output=""
+  if [[ "${acceptance_marker}" == true ]]; then
+    dispatch_output='Starting service: owned acceptance witness'
+  fi
+  set +e
+  FAKE_DISPATCH_OUTPUT="${dispatch_output}" FAKE_DISPATCH_EXIT="${command_exit}" \
+    run_script "${TEST_ROOT}/tools/deploy_orchestrator_apk.sh" \
+    --device fake-device --skip-build --action health_component --component ticket_screen \
+    >"${dispatch_log}" 2>&1
+  dispatch_rc=$?
+  set -e
+  if (( dispatch_rc != 1 )) ||
+    ! rg -Fq "command_exit=${command_exit} acceptance_marker=${acceptance_marker}" "${dispatch_log}" ||
+    rg -Fq 'Triggered action:' "${dispatch_log}"; then
+    echo "FAIL: dispatch rejection lost exit/acceptance facts or changed failure semantics (${dispatch_case})" >&2
+    cat "${dispatch_log}" >&2
+    exit 1
+  fi
+  diagnostic="$(sed -n '/^Failed to dispatch action /p' "${dispatch_log}")"
+  if [[ "${diagnostic}" != "Failed to dispatch action health_component via lv.jolkins.pixelorchestrator/.app.SupervisorService command_exit=${command_exit} acceptance_marker=${acceptance_marker}" ]]; then
+    echo 'FAIL: dispatch rejection emitted unexpected metadata' >&2
+    exit 1
+  fi
+done
+
 success_log="${TMP_ROOT}/success.log"
 success_started_ms="$(python3 -c 'import time; print(time.monotonic_ns() // 1000000)')"
 if ! DEPLOY_TIMING_TEST_SLEEP=0 TEST_PIXEL_RUN_ID=timing-baseline FAKE_ACTION_RESULT_MODE=success run_script "${TEST_ROOT}/tools/deploy_orchestrator_apk.sh" \
