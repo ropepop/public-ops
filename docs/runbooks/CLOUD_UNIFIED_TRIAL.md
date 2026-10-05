@@ -8,7 +8,7 @@ commands. This file records current acceptance; the
 original failures, timings, identities and historical trials.
 
 The verified common repair checkpoint is
-`99ef03818d9b6975718cf4d41ad1752969ea150a`. Mac saved it; cached Codex and the
+`d9a2ec74ad0256ac3bdfbdba2e507be38f45930f`. Mac saved it; cached Codex and the
 second fresh Cursor task received it, passed the affected checks and remotely
 verified the same commit. This proves source receipt and those checks, not the
 full independent deployment and real-use journey.
@@ -19,10 +19,10 @@ full independent deployment and real-use journey.
 |---|---|---|
 | Repository | Pixel history, three reversal commits and all 19 comparisons; preservation, isolation and source-only handover checks | Exact receipt at every new handover |
 | Mac | Shared setup, active checks and earlier signed-in journeys/quiet | Full independent cloud acceptance with Mac unavailable |
-| Codex | Cached `99ef0381`: setup, full native browser fixture and all 44 affected Android tests; preceding corrected database suite, 41 module tests, module build/interfaces | Fresh published ops task, runtime delivery, fresh-image setup and direct deployments |
-| Cursor | Fresh active Build: all 12 profiles, Android/native builds, container and changed dependency; `99ef0381` setup, full native browser fixture and all 44 affected Android tests; preceding corrected database/module checks | Production repair publication, Pixel installation/validation and a complete new journey |
+| Codex | Cached `d9a2ec74`: setup and full native browser fixture; unchanged Android repair's 44 tests and preceding corrected database/module checks passed | Fresh published ops task, publisher binding, runtime delivery, fresh-image setup and direct deployments |
+| Cursor | Fresh active Build: all 12 profiles, Android/native builds, container and changed dependency; `d9a2ec74` setup, full native browser fixture and typed live quiet; unchanged Android/database/module checks passed | Fresh publisher delivery/publication, safe Pixel installation/validation and a complete new journey |
 | Ticket server | Direct Cursor Docker release `20261005T083908Z`, source `d0ac4f4f`; deployment and separate standard validation passed all 17 labels | Separate database repair publication, exact new release/source proof and Codex deployment |
-| Pixel | Installed `f20b7b67` baseline; Cursor built clean `d0ac4f4f`, verified production signer and independently extracted source from APK bytes | Current admission, numerical installed UID, actual recovery, repaired signed build, installation/data retention and independent validation |
+| Pixel | Installed `f20b7b67` baseline; Cursor signed clean `d9a2ec74`, checked APK bytes, actual UID/config and installed APK recovery | Reauth journal interpretation/current admission, installation/data retention and independent validation |
 | Authentication | Raw-token restoration/subscription in both cached clouds and both new Cursor tasks; native signed-expiry and browser replacement/renewal contracts | Fresh Codex restoration; live production-token expiry/vault replacement was not exercised |
 | Real use | Earlier exact activation/code receipts and current Cursor cleanup, with fresh displayed pictures | Whole journey after each cloud's own deployments, including normal quiet |
 
@@ -38,10 +38,13 @@ removed. No production operation occurred in these check phases.
 
 ## Provider boundaries
 
-Codex's supported snapshot has matching current revisions 36/36. HTTP policy
-is unrestricted, with unknown enforcement readiness. VPN is false and TCP
-destination grants are empty. Seven optional bindings are present with unknown
-readiness; presence does not prove delivery to a fresh task.
+Codex's latest native inventory reports matching current revisions 48/48, with
+seven optional bindings and unknown readiness. The published sidebar shows
+unrestricted HTTP and Tailscale not set; its preceding policy snapshot had no
+TCP destination grants. Presence does not prove delivery to a fresh task.
+The old published draft disables editing. The native account-settings route
+opened a fresh draft; its eighth Personal publisher binding was saved and
+republishing started. Final publication and runtime delivery remain pending.
 
 The offered configuration exposes HTTP `allowed_domains`, without a durable
 OAuth/tag/non-ephemeral sidecar field, TCP-grant setter or fresh ops task
@@ -70,8 +73,14 @@ consumers. SSH access does not provide Maincloud publishing access. Keep native
 publication acceptance, Docker release and immutable HTTP source headers as
 separate proof; standard service validation alone does not establish them.
 The first actual native publication in Cursor was rejected with HTTP 403;
-its existing runtime CLI login lacks publishing access. No consumers restarted
+that runtime login was not authorized to publish. No consumers restarted
 in that phase. Earlier database listing was inconclusive, not this rejection.
+Mac's existing native publisher login lists the target. Its existing raw token
+has been saved as `OPS_SPACETIME_PUBLISH_TOKEN`, an ops-only Cursor Runtime
+Secret; the native vault visibly lists nine bindings. Fresh runtime delivery and
+actual publication are still required. Codex's private draft entry is saved,
+with republishing pending. Use the
+temporary native CLI import recipe; never substitute the Ticket cookie.
 
 The saved bootstrap repair initializes an absent phone report while preserving
 an existing report and its original timestamp. Server demand and relay resets
@@ -100,8 +109,20 @@ A new passive `99ef0381` check passed in five seconds with no viewer/action.
 Its success receipt omitted attention/outcome facts. A synthetic regression
 then proved that the final asynchronous reads could miss a late blocked state;
 the existing checker now rechecks those typed facts after the reads. This does
-not prove that the earlier live check encountered that race. Recheck the saved
-repair before using quiet for installation; journals and recovery remain separate.
+not prove that the earlier live check encountered that race. Both clouds
+passed the saved repair's full native fixture. Cursor's subsequent passive check
+passed with attention, bad outcome and subscription failure explicitly false;
+journals and recovery remain separate from quiet and installation admission.
+
+Cursor's pure signed `d9a2ec74` build and read-only recovery completed. Installed
+package UID is 10205, valid canonical configuration was retained, and the actual
+installed APK recovery matched its remote hash and signer. The first ephemeral
+parser classified the reauth journal as ambiguous. Comparison with the actual
+owner proved a consistent retained `needs_attention` terminal, with no active
+product work. The original parser receipt remains unchanged; physical
+uncertainty is preserved and no replay is allowed. No lifecycle/install has been
+admitted and no journal was changed. Recovery files remain private and
+user-owned. APK recovery alone is not app-data restoration proof.
 
 Current admission must use the existing applied product snapshot, server relay
 demand, fresh phone health and relevant saved checkpoints/journals/mutation

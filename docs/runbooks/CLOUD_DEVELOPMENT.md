@@ -487,6 +487,50 @@ fixture's disposable CLI configuration or create a replacement database.
 Record source and native publication acceptance separately from the Docker
 release; Docker rollback does not reverse database publication.
 
+Cloud publication uses one raw existing publisher login token,
+`OPS_SPACETIME_PUBLISH_TOKEN`, in each private ops runtime vault. This is a
+separate credential from the Ticket cookie. Native CLI 2.6 has no token
+environment hook. Build the saved module with runtime bindings removed first,
+and identify its actual WASM path as `built_wasm`. Run the following in an owned
+child, with original output captured privately. Mac may use its existing login
+and the direct command above. Cloud import is temporary and leaves that task's
+existing native CLI login unchanged:
+
+```bash
+set -euo pipefail
+set +x
+publisher_token="${OPS_SPACETIME_PUBLISH_TOKEN:?Missing publisher runtime binding}"
+for runtime_input in ${!OPS_@}; do unset "$runtime_input"; done
+umask 077
+publisher_dir="$(mktemp -d /tmp/ops-publisher.XXXXXXXX)"
+trap 'rm -rf -- "$publisher_dir"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM HUP
+spacetime --config-path "$publisher_dir/cli.toml" login \
+  --token "$publisher_token" --no-browser >/dev/null 2>&1
+PUBLISHER_TOKEN="$publisher_token" python3 - "$publisher_dir/cli.toml" <<'PY'
+import os, pathlib, stat, sys, tomllib
+try:
+    path = pathlib.Path(sys.argv[1])
+    if (path.is_symlink() or path.stat().st_uid != os.getuid()
+            or stat.S_IMODE(path.stat().st_mode) != 0o600
+            or tomllib.loads(path.read_text())['spacetimedb_token'] != os.environ.pop('PUBLISHER_TOKEN')):
+        raise ValueError()
+except (OSError, KeyError, ValueError):
+    raise SystemExit('Publisher credential import was not verified; publication stopped.')
+PY
+unset publisher_token
+spacetime --config-path "$publisher_dir/cli.toml" publish ticket-remote-prod-v3 \
+  --server maincloud --bin-path "$built_wasm" --no-config --delete-data=never --yes
+```
+
+Native login can return success after failing to save its config; the exact
+private comparison prevents an absent token from falling through to another
+identity. The token is transiently present in native login's process arguments;
+do not trace commands or print them. Do not copy browser/web-session credentials,
+persist this CLI config, log out/revoke the existing login or include it in Build
+snapshots. Fresh tasks must prove runtime delivery and actual publication access.
+
 Pull/audit the current host mirror with the same server wrapper before changing configuration. Deploy and validate Ticket with the existing server owner; retain the reported release ID:
 
 ```bash
