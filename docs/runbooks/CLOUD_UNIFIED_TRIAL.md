@@ -19,7 +19,7 @@ full independent deployment and real-use journey.
 |---|---|---|
 | Repository | Pixel history, three reversal commits and all 19 comparisons; preservation, isolation and source-only handover checks | Exact receipt at every new handover |
 | Mac | Shared setup, active checks and earlier signed-in journeys/quiet | Full independent cloud acceptance with Mac unavailable |
-| Codex | Cached checks and public HTTPS passed; native VPN key saved and published; all eight runtime bindings ready, but managed VPN startup failed and TCP grants remain empty | Recover managed startup, prove fresh coding-task access, durable enrollment, direct deployments and signed-in journey |
+| Codex | Cached checks and public HTTPS passed; native VPN key saved and published; fresh supported Edit recovery also failed at VPN enrollment, with eight requirements declared but not ready | Recover managed startup, prove fresh coding-task access, durable enrollment, direct deployments and signed-in journey |
 | Cursor | Fresh task received clean `083e94b6`, all nine bindings and setup twice; module/server deployment and Pixel artifact/runtime checks passed; later exact `2fbc8713` journey proved activation/code/cleanup; exact `2e3c7bd2` current browser release identity and passive quiet both passed | Whole accepted journey after matching preflight; earlier failed journeys remain failed |
 | Ticket server | Direct Cursor release `20261005T115157Z`, clean `083e94b6`, standard validation and all four immutable HTTP release headers matched; database module accepted separately | Independent Codex deployment |
 | Pixel | Installed signed `d9a2ec74` APK `1328` independently verified; UID/dataDir and selected configuration/journals retained; six runtime assets fresh, targeted validation and direct idle health passed | Independent Codex deployment; original Cursor lock cause remains unknown |
@@ -64,7 +64,7 @@ not printed or committed. Configuration is
 `cecfg_6ac09670163c819c8d552fff6d5972c8`, published version
 `cecfgver_6ac3e536e84c819c9f500acdfbf5562c`.
 
-The last actual bound setup-runtime observation was current at revision 19/19:
+The earlier bound setup-runtime observation was current at revision 19/19:
 HTTP unrestricted/enforced, connectivity connected and all eight bindings ready,
 but observed startup **failed** with `vpn_enrollment_failed` and
 `environment_startup_failed`. VPN is configured, yet TCP domain/CIDR grants are
@@ -156,6 +156,26 @@ existing preservation/cancellation fixture passes. This fixes the repository
 guard, not provider startup. Original identities, failures and timings remain
 in the dated report. No credential, network, production or phone change was
 made during this reassessment.
+
+The subsequent approved implementation used Settings → Codex Cloud → the
+existing private ops entry → Edit, creating a new setup session
+`00000000-0000-4000-8000-000000000000` and a different runtime. Its completed
+18:38:05–18:40:02 UTC receipt reports provisioning stage `vpn_enrollment` with
+`command_failed`, followed by `vpn_enrollment_failed` and
+`environment_startup_failed`. Current observed/spec revision was 4; the draft
+base matched the existing published version. HTTP unrestricted reported
+enforced, but provider guidance blocked non-platform access. All eight
+requirements were declared; all eight readiness booleans were false. Their
+values were never read. Actual TCP grants could not be inspected in this failed
+runtime; the earlier runtime's zero grants are not its current policy proof.
+No executor, detailed enrollment stderr, exact-configuration restart or fresh
+coding-task launcher was exposed. Source/setup/private checks did not run;
+received source is unknown. Root verified the selected private repository,
+Only me scope, scripts and eight declarations in the UI. No source, credentials,
+network permissions, production or phone state changed in the cloud; the draft
+was not republished. The dated report contains the support-ready identifiers
+and local regression results. This new failure keeps dependent deployment and
+handover acceptance blocked; it does not establish an invalid key.
 
 Cursor's latest observed active Build is
 `bld-20261005-00000000-0000-4000-8000-000000000000`, prepared from `99ef0381`.
@@ -361,7 +381,7 @@ restoration. Keep private material outside source, Build snapshots and reports.
    the earlier failed journey remains failed and must not be replayed.
 2. Recover the existing published Codex ops VPN through supported provider
    controls, then prove fresh coding-task readiness and matching TCP CIDRs.
-   Establish durable enrollment or its renewal procedure; the saved native key
+   Establish durable enrollment without scheduled key replacement; the saved native key
    does not establish indefinite fresh-task access. Reuse repo-owned enrollment
    only after actual native transport and enforced policy permit it.
 3. Each cloud independently deploys and validates Ticket and Pixel with Mac
@@ -373,4 +393,11 @@ restoration. Keep private material outside source, Build snapshots and reports.
    Pixel project/shortcut; archive its old private repository after acceptance.
 
 Eight inherited code-size failures remain separate, with their limits unchanged.
+The implementation recheck passed the source-preservation, deployment-access
+and environment/cache suites. Native footprint checking still failed all eight
+requirements: combined active source is 63,975 lines versus the 37,622 cap. It
+includes no archive/generated paths or identical source copies. No safe small
+deletion resolves these requirements; retired protected files were removed in
+the retained pre-migration history. Restoring retired code or changing limits
+to manufacture a pass is not a cloud setup repair.
 Any unresolved required access or verification gap keeps this status unfinished.
