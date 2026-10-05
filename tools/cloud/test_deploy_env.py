@@ -135,8 +135,10 @@ if debug and '-v' in sys.argv:
     if debug == 'unrelated':
         config = config.with_name('unrelated-config')
     print('debug1: '+str(config)+' line 1: Applying options for '+leak,file=sys.stderr)
-    if debug in {'proxy', 'banner', 'exit'}:
+    if debug in {'proxy', 'local', 'banner', 'exit'}:
         print('debug1: Executing proxy command: exec tailscale --socket='+str(config.parent/'tailscale.sock')+' nc '+leak+' 2222',file=sys.stderr)
+    if debug in {'local', 'banner', 'exit'}:
+        print('debug1: Local version string SSH-2.0-'+leak,file=sys.stderr)
     if debug in {'banner', 'exit'}:
         print('debug1: Remote protocol version 2.0, remote software version '+leak,file=sys.stderr)
     if debug == 'exit':
@@ -316,28 +318,30 @@ else:
     leak = 'PRIVATE-LEAK-MARKER'
     network_log.write_text('derphttp: derp-9 TLS handshake timeout '+leak+'\nproxyconnect tcp: connection refused '+leak+'\n')
     cases = [
-        ('server', {'BackendState': 'Running', 'Self': {'ID': 'n12345678901CNTRL', 'PrivateKey': leak},
+        ('server', {'BackendState': 'Running', 'Self': {'ID': 'n12345678901CNTRL', 'PrivateKey': leak,
+                                                     'TailscaleIPs': ['192.0.2.1']},
                     'Peer': {'selected': {'TailscaleIPs': ['192.0.2.1'], 'Online': True, 'Active': False,
                                          'InNetworkMap': True, 'InMagicSock': True, 'InEngine': False,
                                          'RxBytes': 0, 'TxBytes': 10, 'HostName': leak},
                              'other': {'TailscaleIPs': ['192.0.2.1'], 'Online': False, 'AuthURL': leak}},
                     'AuthURL': leak},
          'pong from '+leak+' (192.0.2.1) via DERP(waw) in 12ms\n', 0),
-        ('pixel', {'BackendState': leak, 'Self': {'ID': 'n'+leak+'\nCNTRL'},
+        ('pixel', {'BackendState': leak, 'Self': {'ID': 'n'+leak+'\nCNTRL', 'TailscaleIPs': None},
                    'Peer': {'other': {'TailscaleIPs': ['192.0.2.1'], 'Online': True, 'PrivateKey': leak}},
                    'User': {'Secret': leak}},
          'no response from '+leak+'; timed out\n', 1),
     ]
-    diagnostic_fields = {'backend_state', 'self_id', 'peer_present', 'peer_online', 'peer_active',
+    diagnostic_fields = {'backend_state', 'self_id', 'self_ip_present', 'peer_present', 'peer_online', 'peer_active',
                          'peer_in_network_map', 'peer_in_magic_sock', 'peer_in_engine',
                          'peer_rx_zero', 'peer_tx_zero', 'status_error', 'ping_responded',
                          'ping_route', 'ping_error', 'derp_regions', 'log_categories', 'ssh_exit', 'ssh_error',
                          'peer_sample_phase', 'tsmp_attempted', 'tsmp_responded', 'tsmp_error',
                          'native_banner_attempted', 'native_banner_phase', 'native_banner_received',
                          'native_banner_client_exit', 'native_banner_error', 'native_banner_elapsed_ms',
-                         'ssh_config_applied', 'ssh_proxy_attempted', 'ssh_remote_banner_received',
+                         'ssh_config_applied', 'ssh_proxy_attempted', 'ssh_local_identification_written',
+                         'ssh_remote_banner_received', 'ssh_native_nc_dial_error', 'ssh_proxy_error_detected',
                          'daemon_log_available', 'pre_ssh_status_error', 'pre_ssh_backend_state',
-                         'pre_ssh_peer_present', 'pre_ssh_peer_online', 'pre_ssh_peer_in_network_map',
+                         'pre_ssh_self_ip_present', 'pre_ssh_peer_present', 'pre_ssh_peer_online', 'pre_ssh_peer_in_network_map',
                          'pre_ssh_peer_in_engine', 'tailscale_up_elapsed_ms', 'ssh_preflight_elapsed_ms'}
     tsmp_cases = {
         'banner_timeout': ('pong from '+leak+' (192.0.2.1, 12345) via TSMP in 12ms\n', 0, True, 'none'),
@@ -370,12 +374,23 @@ else:
         (255, leak, 'unknown', None, {'AUTH_DEBUG': 'banner', 'SSH_LOG_KIND': 'directory', 'DAEMON_LOG_KIND': 'directory'}),
         (255, 'Connection timed out during banner exchange '+leak, 'banner_timeout', 'banner', {'PRE_STATUS_KIND': 'starting'}),
         (255, 'Connection timed out during banner exchange '+leak, 'banner_timeout', 'banner', {'PRE_STATUS_KIND': 'invalid'}),
+        (255, 'Connection timed out during banner exchange '+leak, 'banner_timeout', 'banner',
+         {'AUTH_DEBUG': 'local', 'PRE_STATUS_KIND': 'self_only', 'DIAL_ERROR_TARGET': 'selected'}),
+        (255, 'Connection timed out during banner exchange '+leak, 'banner_timeout', 'banner',
+         {'AUTH_DEBUG': 'local', 'PRE_STATUS_KIND': 'self_absent', 'DIAL_ERROR_TARGET': 'wrong_ip'}),
+        (255, 'Connection timed out during banner exchange '+leak, 'banner_timeout', 'banner',
+         {'AUTH_DEBUG': 'local', 'PRE_STATUS_KIND': 'self_malformed', 'DIAL_ERROR_TARGET': 'wrong_port'}),
     ]
     for index, case in enumerate(ssh_cases):
         ssh_exit, ssh_stderr, ssh_error = case[:3]
         banner_mode = case[3] if len(case) >= 4 else None
         debug_fields = case[4] if len(case) > 4 else {}
         target, status, ping, ping_exit = cases[index % len(cases)]
+        if debug_fields.get('DIAL_ERROR_TARGET'):
+            address, port = ('192.0.2.1', '22') if target == 'server' else ('192.0.2.1', '2222')
+            if debug_fields['DIAL_ERROR_TARGET'] == 'wrong_ip': address = '192.0.2.1'
+            if debug_fields['DIAL_ERROR_TARGET'] == 'wrong_port': port = '12345'
+            ssh_stderr += '\nDial("'+address+'", '+port+'): '+leak
         network_status.write_text(json.dumps(status))
         network_ping.write_text(ping)
         tsmp, tsmp_exit, tsmp_responded, tsmp_error = tsmp_cases.get(ssh_error, (leak, 1, None, 'not_run'))
@@ -385,6 +400,10 @@ else:
             tsmp, tsmp_exit, tsmp_responded, tsmp_error = tsmp_cases['banner_timeout']
         network_tsmp.write_text(tsmp)
         before = {'BackendState': 'Starting', 'Peer': {}} if debug_fields.get('PRE_STATUS_KIND') == 'starting' else status
+        if debug_fields.get('PRE_STATUS_KIND') in {'self_only', 'self_absent', 'self_malformed'}:
+            before = {'BackendState': 'Running', 'Self': {}, 'Peer': {}}
+            if debug_fields['PRE_STATUS_KIND'] == 'self_only': before['Self']['TailscaleIPs'] = ['2001:db8::1']
+            if debug_fields['PRE_STATUS_KIND'] == 'self_malformed': before['Self']['TailscaleIPs'] = leak
         pre_status.write_text(leak if debug_fields.get('PRE_STATUS_KIND') == 'invalid' else json.dumps(before))
         network_calls.unlink(missing_ok=True)
         report.unlink(missing_ok=True)
@@ -404,12 +423,14 @@ else:
         assert len(diagnostics) == 1, 'Failed SSH lost its safe network diagnosis before cleanup'
         diagnostic = json.loads(diagnostics[0])
         failures = []
-        if leak in output:
+        if any(value in output for value in [leak, '192.0.2.1', '2001:db8::1']):
             failures.append('Private SSH/native-tool error text was printed')
         if not {'ssh_exit', 'ssh_error'} <= diagnostic.keys():
             failures.append('Safe SSH exit/error diagnosis was missing')
-        if not {'ssh_config_applied', 'ssh_proxy_attempted', 'ssh_remote_banner_received'} <= diagnostic.keys():
+        if not {'ssh_config_applied', 'ssh_proxy_attempted', 'ssh_local_identification_written', 'ssh_remote_banner_received'} <= diagnostic.keys():
             failures.append('Native SSH preflight stage diagnostics were missing')
+        if not {'pre_ssh_self_ip_present', 'self_ip_present', 'ssh_native_nc_dial_error', 'ssh_proxy_error_detected'} <= diagnostic.keys():
+            failures.append('Independent local-IP and proxy-error facts were missing')
         if not {'peer_sample_phase', 'tsmp_attempted', 'tsmp_responded', 'tsmp_error'} <= diagnostic.keys():
             failures.append('Timeout-only encrypted-tunnel diagnosis was missing')
         if not {'native_banner_attempted', 'native_banner_phase', 'native_banner_received', 'native_banner_client_exit',
@@ -420,13 +441,18 @@ else:
         assert diagnostic['ssh_exit'] == ssh_exit and diagnostic['ssh_error'] == ssh_error, (
             index, diagnostic['ssh_exit'], diagnostic['ssh_error'], ssh_exit, ssh_error)
         debug = debug_fields.get('AUTH_DEBUG')
-        stages = (None, None, None) if debug_fields.get('SSH_LOG_KIND') else (
-            debug in {'config', 'proxy', 'banner', 'exit'},
-            debug in {'proxy', 'banner', 'exit'},
+        stages = (None, None, None, None) if debug_fields.get('SSH_LOG_KIND') else (
+            debug in {'config', 'proxy', 'local', 'banner', 'exit'},
+            debug in {'proxy', 'local', 'banner', 'exit'},
+            debug in {'local', 'banner', 'exit'},
             debug in {'banner', 'exit'},
         )
         assert tuple(diagnostic[name] for name in ['ssh_config_applied', 'ssh_proxy_attempted',
+                                                 'ssh_local_identification_written',
                                                  'ssh_remote_banner_received']) == stages, 'Private SSH stage evidence was missing, misattributed or collapsed to false'
+        native_dial_error = debug_fields.get('DIAL_ERROR_TARGET') == 'selected'
+        assert diagnostic['ssh_native_nc_dial_error'] is (None if debug_fields.get('SSH_LOG_KIND') else native_dial_error)
+        assert diagnostic['ssh_proxy_error_detected'] is (None if debug_fields.get('SSH_LOG_KIND') else native_dial_error or ssh_error == 'proxy_error')
         assert diagnostic['daemon_log_available'] is (not bool(debug_fields.get('DAEMON_LOG_KIND')))
         assert diagnostic['peer_sample_phase'] == 'before_probes'
         assert diagnostic['tsmp_attempted'] is (ssh_error in tsmp_cases)
@@ -454,10 +480,15 @@ else:
             assert diagnostic['pre_ssh_backend_state'] == 'Starting' and not diagnostic['pre_ssh_peer_present']
         elif debug_fields.get('PRE_STATUS_KIND') == 'invalid':
             assert diagnostic['pre_ssh_backend_state'] == 'unknown' and not diagnostic['pre_ssh_peer_present']
+        elif debug_fields.get('PRE_STATUS_KIND') in {'self_only', 'self_absent', 'self_malformed'}:
+            assert diagnostic['pre_ssh_backend_state'] == 'Running' and not diagnostic['pre_ssh_peer_present']
+            assert diagnostic['pre_ssh_peer_in_engine'] is None
         else:
             assert diagnostic['pre_ssh_backend_state'] == ('Running' if target == 'server' else 'unknown')
             assert diagnostic['pre_ssh_peer_present'] is (target == 'server')
             assert diagnostic['pre_ssh_peer_in_engine'] is (False if target == 'server' else None)
+        assert diagnostic['pre_ssh_self_ip_present'] is (debug_fields.get('PRE_STATUS_KIND') == 'self_only' or not debug_fields.get('PRE_STATUS_KIND') and target == 'server')
+        assert diagnostic['self_ip_present'] is (target == 'server')
         assert 0 <= diagnostic['tailscale_up_elapsed_ms'] < 4000 and 0 <= diagnostic['ssh_preflight_elapsed_ms'] < 4000
         streams = [call for call in calls if 'nc' in call]
         assert len(streams) == int(banner_attempted), 'Native stream ran outside the timeout diagnosis gate'
