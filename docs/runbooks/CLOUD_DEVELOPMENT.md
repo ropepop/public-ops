@@ -213,6 +213,15 @@ restricted evidence directory may contain ticket/account content and must stay
 outside Git and public artifacts. The token is removed from driver/browser
 subprocess environments; setup and source checks also unset it.
 
+For the bounded trial's durable-result reader precondition, add
+`--public-results-check` to the same browser command. After member authentication,
+the existing owner uses the page's declared database and native anonymous SQL
+to check the three public result/readiness tables with contradictory same-column
+filters. No rows or commands are submitted, and only success booleans are
+reported. A failed read stops at its first table. This establishes the live
+read route; it does not prove an activation, code result or final quiet.
+Remove the helper-owned private screenshot after retaining its sanitized receipt.
+
 The existing server owns expiry and renewal. Invalid/expired tokens stop before
 the viewer loads. A viewer-renewed token is reported only as a boolean; replace
 the private vault binding through supported controls before the saved token
@@ -373,6 +382,12 @@ The installer verifies the signer and preserves application data, but its later
 runtime lock is not an atomic preinstallation drain. Unsent code publication is
 partly in memory. Do not clear journals or repeat ambiguous actions to obtain
 readiness.
+
+A retained terminal reauthentication record, including `needs_attention`, is
+completed history and alone does not block installation or registration.
+Preserve it. Current relevant lane work/readiness controls admission;
+nonterminal recovery, unresolved physical dispatch and pending terminal delivery
+still require their existing fences.
 
 The existing Ticket session and public subscriptions provide exact durable
 activation completion, code acknowledgement and cleanup completion for these

@@ -31,7 +31,9 @@ For Train and Satiksme, keep app secrets and business settings in `/etc/example.
 
 ## Local-First Variables And Secrets
 
-This Mac is the editable source of truth for example.invalid deployment variables and secrets after the first mirror pull.
+The current Mac or cloud checkout owns editable mirrored configuration after
+the first mirror pull. Shared GitHub `main` hands that configuration between
+environments, with one source writer at a time.
 
 Pull the current host copy:
 
@@ -39,7 +41,19 @@ Pull the current host copy:
 ./tools/example.invalid/deploy.sh mirror-pull --ssh-host example.invalid --ssh-user ropepop
 ```
 
-Then edit the plaintext tracked files under `infra/example.invalid/host-mirror/`. The mirror covers `/etc/example.invalid/env/**`, `/etc/example.invalid/secrets/**`, and `/etc/example.invalid/cloudflared/**`. It also pulls `/etc/example.invalid/current/release.env` as a migration snapshot so the active resolved variables remain available locally. That snapshot is deliberately pull-only and cannot be pushed over an existing release bundle.
+Then edit the eligible files under `infra/example.invalid/host-mirror/`, preserving
+existing private ignore rules. The mirror manages eligible arbuzas-profile
+paths under `/etc/example.invalid/env/**`, `/etc/example.invalid/secrets/**` and
+`/etc/example.invalid/cloudflared/**`. It also pulls
+`/etc/example.invalid/current/release.env` as a migration snapshot so the active
+resolved variables remain available locally. That snapshot is deliberately
+pull-only and cannot be pushed over an existing release bundle.
+
+The three Satiksme analyzer credentials are managed only on example.invalid,
+under `/etc/example.invalid/secrets/satiksme-chat-analyzer/`, and excluded from mirror
+transfer. Keep existing host files and private local recovery copies intact.
+Use the same host-side operator command for rotation and the normal targeted
+deployment for reload; follow the [private configuration rules](KITTY_GRATION_DOCKER.md#private-configuration-rules).
 
 Before a full deploy, `deploy` safely pushes local mirror changes if the host has not drifted. For config-only changes, use:
 

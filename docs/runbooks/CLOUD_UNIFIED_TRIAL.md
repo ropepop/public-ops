@@ -284,10 +284,12 @@ unconfigured and TCP grants empty. A setup executor is not a fresh coding task.
   on active or ambiguous work before the update. Exact durable trial results
   are available through the existing product session; an extra operator login
   and lane-wide private SQL audit are not canonical deployment requirements.
-- Verify the narrow host-owned analyzer credential exclusion in the saved
-  native mirror owner. Preserve all three host files and their permissions;
-  manage future edits with the same operator command directly on example.invalid.
-  Other mirrored configuration and conflict checks retain their existing rules.
+- The saved narrow analyzer credential exclusion passed both Linux executors:
+  two new preservation cases and 160 historical comparisons. Cursor's actual
+  mirror audit was clean, and privileged reads proved all three host files
+  retain their baseline contents, sizes, root ownership and `0600` modes.
+  Preserve those files during deployment; future edits use the same operator
+  command on example.invalid. Other mirror conflict rules remain unchanged.
 - Complete fresh and cached dependency verification in both clouds. Current
   Cursor affected checks, Android builds and the container gate passed; the
   original full check finished with only its two historical Logging/Infra
