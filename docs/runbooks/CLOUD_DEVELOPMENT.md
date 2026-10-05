@@ -218,8 +218,10 @@ Prefer the existing passkey flow when normal sign-in is needed.
 Codex's observed default executor could not launch Firefox because its UID map
 was read-only. Use its supported command-specific review when required, without
 an unrestricted default, reusable approval prefix or sandbox/TLS-disable flag.
-The prior public HTTPS proof is in the [dated receipt](../archive/cloud/CLOUD_BROWSER_TRIAL_2026-10-05.md);
-it does not establish signed-in or fresh-task acceptance.
+The [dated receipt](../archive/cloud/CLOUD_BROWSER_TRIAL_2026-10-05.md) records
+signed-in Firefox restoration and graceful cancellation in the observed setup
+executor. Fresh published coding-task acceptance and direct private deployment
+remain unproved; the setup executor does not establish either.
 
 ## Cursor Cloud
 
