@@ -84,23 +84,6 @@ def main():
                 call(service, 'ticketremote_service_bootstrap', TICKET, 'Fixture', 'user@example.invalid', 'pixel', 'http://127.0.0.1:9', 'fixture', 'https://example.test', 'fixture')
                 report = sql(service, 'ticketremote_service_phone_current_report')[0]
                 assert report['statusJson'] == '{}' and report['streamState'] == 'idle' and report['desiredActive'] is False
-                for active in (True, False):
-                    compact = json.dumps({'streamActive': active, 'videoClients': int(active),
-                                          'hardwareH264Active': active, 'fixtureMarker': 'phone-owned'})
-                    call(service, 'ticketremote_update_phone_current_report', TICKET, 'pixel',
-                         'live' if active else 'stopped', active, 'phone-command', f'phone-revision-{active}',
-                         compact, '2026-01-01T00:00:00Z')
-                    owned = sql(service, 'ticketremote_service_phone_current_report')[0]
-                    assert owned != report and owned['statusJson'] == compact and owned['updatedAt'] == '2026-01-01T00:00:00Z'
-                    call(service, 'ticketremote_set_stream_desired_state', TICKET, 'pixel', True, 3,
-                         'fixture', 'desired-revision', 'fixture', '2026-01-01T00:00:00Z')
-                    call(service, 'ticketremote_service_bootstrap', TICKET, 'Fixture', 'user@example.invalid',
-                         'pixel', 'http://127.0.0.1:9', 'fixture', 'https://example.test', 'fixture')
-                    assert sql(service, 'ticketremote_service_phone_current_report') == [owned], 'bootstrap replaced the phone-owned report'
-                    desired = sql(service, 'ticketremote_service_stream_desired_state')[0]
-                    assert desired['desiredActive'] is False and desired['viewerCount'] == 0
-                    report = owned
-                print('PASS bootstrap initializes a missing phone report, preserves owned reports and resets server demand', flush=True)
                 call(owner, 'fixture_bind', 'member', 'user@example.invalid', '')
                 def create(name, days=3, minutes=15):
                     digest = hashlib.sha256(name.encode()).hexdigest()
@@ -306,6 +289,23 @@ def main():
                 assert row('code-trial')['controlCodesUsed'] == 5
                 rejects(lambda: call(guest, 'fixture_command', 'after-restart', 'open_latest_unactivated'), 'invitation_registration_required')
                 print('PASS durable usage, redemption, revocation and guest fencing survive database restart', flush=True)
+                for active in (True, False):
+                    compact = json.dumps({'streamActive': active, 'videoClients': int(active),
+                                          'hardwareH264Active': active, 'fixtureMarker': 'phone-owned'})
+                    call(service, 'ticketremote_update_phone_current_report', TICKET, 'pixel',
+                         'live' if active else 'stopped', active, 'phone-command', f'phone-revision-{active}',
+                         compact, '2026-01-01T00:00:00Z')
+                    owned = sql(service, 'ticketremote_service_phone_current_report')[0]
+                    assert owned != report and owned['statusJson'] == compact and owned['updatedAt'] == '2026-01-01T00:00:00Z'
+                    call(service, 'ticketremote_set_stream_desired_state', TICKET, 'pixel', True, 3,
+                         'fixture', 'desired-revision', 'fixture', '2026-01-01T00:00:00Z')
+                    call(service, 'ticketremote_service_bootstrap', TICKET, 'Fixture', 'user@example.invalid',
+                         'pixel', 'http://127.0.0.1:9', 'fixture', 'https://example.test', 'fixture')
+                    assert sql(service, 'ticketremote_service_phone_current_report') == [owned], 'bootstrap replaced the phone-owned report'
+                    desired = sql(service, 'ticketremote_service_stream_desired_state')[0]
+                    assert desired['desiredActive'] is False and desired['viewerCount'] == 0
+                    report = owned
+                print('PASS bootstrap initializes a missing phone report, preserves owned reports and resets server demand', flush=True)
             finally:
                 server.terminate()
                 try: server.wait(timeout=10)

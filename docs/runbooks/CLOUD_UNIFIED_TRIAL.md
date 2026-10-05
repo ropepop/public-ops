@@ -142,7 +142,13 @@ The follow-up fixture repair uses one disposable native CLI configuration for
 initial publication and upgrades, with private permissions. A synthetic stale
 identity reproduced the rejection; an isolated identity published successfully.
 The complete repaired Mac suite passed all 11 groups in 17.671 seconds, with
-independent review. New cloud runs are pending; the original failure stays failed.
+independent review. The existing optional deployed-version upgrade then exposed
+a test ordering error: preservation was being checked before the old module
+upgraded, failing in 16.502 seconds. Moving the unchanged check to the end adds
+no lines. The normal suite passed in 18.076 seconds and the actual deployed
+`d0ac4f4f` to current upgrade passed all 12 groups in 32.522 seconds, including
+history and phone-report preservation. New cloud runs are pending; original
+failures stay failed.
 
 Detailed phone health and management SSH omit durable cleanup holds and queued
 Ticket work. Use the existing product owners and their admission checks.
