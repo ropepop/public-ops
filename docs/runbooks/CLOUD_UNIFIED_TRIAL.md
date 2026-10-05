@@ -19,12 +19,12 @@ full independent deployment and real-use journey.
 |---|---|---|
 | Repository | Pixel history, three reversal commits and all 19 comparisons; preservation, isolation and source-only handover checks | Exact receipt at every new handover |
 | Mac | Shared setup, active checks and earlier signed-in journeys/quiet | Full independent cloud acceptance with Mac unavailable |
-| Codex | Cached checks and public HTTPS passed; native VPN key saved and published; fresh supported Edit recovery also failed at VPN enrollment, with eight requirements declared but not ready | Recover managed startup, prove fresh coding-task access, automatic enrollment with the accepted key-renewal process, direct deployments and signed-in journey |
+| Codex | Cached checks and public HTTPS passed; prior VPN configuration published; fresh Edit failed at VPN enrollment. Replacement Reusable/Ephemeral key now saved in the draft, but publication failed | Recover publication and managed startup, prove fresh coding-task access, automatic enrollment with the accepted key-renewal process, direct deployments and signed-in journey |
 | Cursor | Fresh task received clean `083e94b6`, all nine bindings and setup twice; module/server deployment and Pixel artifact/runtime checks passed; later exact `2fbc8713` journey proved activation/code/cleanup; exact `2e3c7bd2` current browser release identity and passive quiet both passed | Whole accepted journey after matching preflight; earlier failed journeys remain failed |
 | Ticket server | Direct Cursor release `20261005T115157Z`, clean `083e94b6`, standard validation and all four immutable HTTP release headers matched; database module accepted separately | Independent Codex deployment |
 | Pixel | Installed signed `d9a2ec74` APK `1328` independently verified; UID/dataDir and selected configuration/journals retained; six runtime assets fresh, targeted validation and direct idle health passed | Independent Codex deployment; original Cursor lock cause remains unknown |
 | Authentication | Raw-token restoration/subscription in both cached clouds and both new Cursor tasks; native signed-expiry and browser replacement/renewal contracts | Fresh Codex restoration; live production-token expiry/vault replacement was not exercised |
-| Cloud devices | Exact `ee8b147`: cached Cursor enrolled twice with distinct ephemeral identities, authenticated server SSH and removed both automatically; Pixel SSH passed. Approved 15 old offline nodes removed; all seven permanent devices now have expiry disabled | Codex replacement-key creation/entry and fresh managed-VPN proof; fresh Cursor Build and interrupted-offline lifecycle |
+| Cloud devices | Exact `ee8b147`: cached Cursor enrolled twice with distinct ephemeral identities, authenticated server SSH and removed both automatically; Pixel SSH passed. Approved 15 old offline nodes removed; all seven permanent devices now have expiry disabled. Codex replacement creation/entry complete | Codex publication recovery, actual key expiry and fresh managed-VPN proof; fresh Cursor Build and interrupted-offline lifecycle |
 | Real use | Cursor's new postdeployment activation/code/dismissal/cleanup at exact `2fbc8713`, with fresh displayed pictures | Its final quiet failed; whole accepted journey in both clouds remains required |
 
 The [October 6 lifecycle receipt](../archive/cloud/CLOUD_DEVICE_LIFECYCLE_2026-10-06.md)
@@ -63,7 +63,7 @@ page no longer contains the older indexed SSH prohibition. Installed runtime
 guidance describes separately granted TCP CONNECT; actual destination policy
 and authenticated checks must establish SSH access.
 
-The current UI visibly shows `Environment published`, `Tailscale Configured`,
+The earlier October 5 UI showed `Environment published`, `Tailscale Configured`,
 Only me, `ropepop/ops`, the shared install/start recipes and eight binding names.
 The user-created key was privately saved under explicit authorization; it was
 not printed or committed. Configuration is
@@ -95,9 +95,11 @@ does not establish the requested indefinite OAuth enrollment; Cursor's durable
 OAuth owner stays separate. Do not rotate keys or add another access layer on
 the assumption that either would repair a provider failure. On October 6 the
 user accepted cloud-only ephemeral enrollment and key replacement within 90
-days. A replacement form with Reusable and Ephemeral on, 90 days and
-`tag:ops-codex` is prepared; it has not been generated or installed. This
-lifecycle change is not a proved repair for the managed startup failure.
+days. A replacement form was prepared with Reusable and Ephemeral on, 90 days
+and `tag:ops-codex`. Human creation and entry are now complete; the key list
+confirms Reusable and Ephemeral, but exposes neither its actual expiry date
+nor a tag association. The saved draft shows Configured; its publication
+failed. This lifecycle change is not a proved repair for managed startup.
 
 The [official CLI](https://learn.chatgpt.com/docs/developer-commands) supports
 `codex cloud exec --env` and an environment picker. The installed CLI is signed
@@ -186,6 +188,26 @@ network permissions, production or phone state changed in the cloud; the draft
 was not republished. The dated report contains the support-ready identifiers
 and local regression results. This new failure keeps dependent deployment and
 handover acceptance blocked; it does not establish an invalid key.
+
+The October 6 replacement attempt saved the user-entered key in that same
+private ops draft. Save draft changed the VPN status to Configured. Publish
+was clicked once and returned `Couldn’t publish environment` / `Your settings
+are saved. Try publishing again.` The queued read-only inspector cannot run;
+no new publisher version/job/runtime identity, failed stage or detailed error
+is exposed. Whether the previous publication remains active is unknown.
+This generic publication failure is not proved to share the earlier VPN
+enrollment cause. No source/setup/private checks or deployment ran in this
+attempt. Its native Report issue Bug form initially rejected a 2,062-character
+description; a screenshot exposed its 1,993-character limit. After shortening
+to 1,491 characters, Submit closed the form and displayed `Thanks for your
+feedback`. No separate page report ID was shown. The sanitized email follow-up
+was also sent and independently read back in support case
+16533296 at 21:32:55 UTC on October 5, Gmail message `1a10dfbe9ad2c143`, linked
+to existing CLI feedback `00000000-0000-4000-8000-000000000000`. A subsequent
+verified SENT correction, message `1a10dfde401c33a2`, confirms page acceptance
+and withdraws the initial claim of an unresponsive Submit button. Specialist
+diagnosis of the publication failure remains pending. The [October 6 receipt](../archive/cloud/CLOUD_DEVICE_LIFECYCLE_2026-10-06.md)
+preserves the distinct observations and limits.
 
 Cursor's latest observed active Build is
 `bld-20261005-00000000-0000-4000-8000-000000000000`, prepared from `99ef0381`.
