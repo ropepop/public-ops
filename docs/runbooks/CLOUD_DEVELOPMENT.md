@@ -368,7 +368,7 @@ The current migration imports Pixel's local revision and complete history into `
 
 GitHub Manager must treat this private canonical repository as externally managed. It must not stage all source changes or discover nested private files for public publication. Existing public copies remain historical snapshots during this migration.
 
-Cloud deployment uses bounded `tools/cloud/deploy-env.sh` invocations around existing commands. Runtime vault requirements and strict preflight checks are documented by that command's help. Cursor's route already provides repo-owned native userspace Tailscale and durable OAuth. The prepared Codex route requires its managed VPN sidecar and supported TCP CONNECT proxy; a repo-owned replacement remains blocked in the tested setup executor before authentication. Each cloud must build, sign, deploy and verify directly once durable access and private runtime bindings are ready, without a Mac relay or an expiring handover key. The [current acceptance report](CLOUD_UNIFIED_TRIAL.md) records verified Cursor server deployment, Pixel installed identity/data, six current runtime assets and independent operational validation; its latest real-use journey failed final quiet. Codex deployment remains unproved. Preserve the existing HTTP/Git proxy configuration. The server command retains `example.invalid`/`ropepop` and its `192.0.2.1` host identity, while the cloud proxy connects to `192.0.2.1:22`. Pixel remains `192.0.2.1:2222` with its existing key and host pin.
+Cloud deployment uses bounded `tools/cloud/deploy-env.sh` invocations around existing commands. Runtime vault requirements and strict preflight checks are documented by that command's help. Cursor's route already provides repo-owned native userspace Tailscale and durable OAuth. The prepared Codex route requires its managed VPN sidecar and supported TCP CONNECT proxy; a repo-owned replacement remains blocked in the tested setup executor before authentication. Each cloud must build, sign, deploy and verify directly once required access and private runtime bindings are ready, without a Mac relay. The accepted Codex enrollment key is renewed within 90 days; device cleanup is independent of credential renewal. The [current acceptance report](CLOUD_UNIFIED_TRIAL.md) records verified Cursor server deployment, Pixel installed identity/data, six current runtime assets and independent operational validation; its latest real-use journey failed final quiet. Codex deployment remains unproved. Preserve the existing HTTP/Git proxy configuration. The server command retains `example.invalid`/`ropepop` and its `192.0.2.1` host identity, while the cloud proxy connects to `192.0.2.1:22`. Pixel remains `192.0.2.1:2222` with its existing key and host pin.
 
 Private Android deployment signing must match the installed app; a disposable cloud debug key is suitable for offline checks only. Do not uninstall or clear application data to overcome a signing mismatch. New runtime credentials must stay outside source and cached build outputs, with private permissions and no secret output. Existing private configuration/history and ignore rules remain intact.
 
@@ -402,10 +402,11 @@ owns the currently selected vault target.
 | `OPS_TICKET_SESSION_TOKEN` | Codex and Cursor: one raw Ticket authentication token, consumed only by the shared browser check |
 | `OPS_SPACETIME_PUBLISH_TOKEN` | Codex and Cursor: existing native Maincloud publisher token, consumed only by the temporary native CLI publication configuration |
 
-Cursor's runner passes the OAuth secret through a private file to the pinned native client with `ephemeral=false`, `preauthorized=true` and only `tag:ops-cursor`. The OAuth authorization remains usable until revoked; no periodic auth-key replacement or Mac login is needed. The native client handles token creation. Its private state lives outside the checkout at `~/.local/state/ops-cloud/tailscale`, with a 0700 directory, 0600 files and a native exclusive lock. The runner stops its daemon on exit and retains authenticated state. Repeated calls reuse that state when the provider preserves the runtime's private home. A fresh VM registers a separate node from the same runtime-vault grant; never clone authenticated node state into a Build snapshot. Verify actual node continuity across two invocations, and fresh-VM authorization separately. See [Tailscale OAuth clients](https://tailscale.com/docs/features/oauth-clients) and [credential lifetime](https://tailscale.com/docs/reference/trust-credentials).
+Cursor's runner passes the OAuth secret through a private file to the pinned native client with `ephemeral=true`, `preauthorized=true` and only `tag:ops-cursor`. The OAuth authorization remains usable until revoked; no periodic auth-key replacement or Mac login is needed. The native client handles token creation. Each bounded invocation uses native memory-only node state and registers a temporary device. On graceful daemon shutdown, native Tailscale logs it out and removes it; after an interrupted VM, Tailscale normally removes an offline ephemeral node within 30–60 minutes. The existing private directory at `~/.local/state/ops-cloud/tailscale` owns only the exclusive runner lock; legacy node files are untouched recovery material and are no longer read. Fresh and resumed tasks enroll again using the same runtime-vault credential, so removal does not require a Mac login. Verify actual enrollment, authenticated access and removal across two invocations; never put authenticated node state into a Build snapshot. See [ephemeral nodes](https://tailscale.com/docs/features/ephemeral-nodes), [Tailscale OAuth clients](https://tailscale.com/docs/features/oauth-clients) and [credential lifetime](https://tailscale.com/docs/reference/trust-credentials).
 
-The requested Codex direction is repo-owned durable enrollment, reusing this
-owner rather than adding a service or periodically replacing keys. An October 5
+A repo-owned durable Codex enrollment route was investigated using this
+owner. The user has since accepted the managed route with key renewal within
+90 days. An October 5
 secret-free probe in its setup executor preserved the inherited proxy and CA:
 strict public HTTPS returned 200 and both outer proxy CONNECT requests returned
 200, but Tailscale 1.102.4's native control-protocol upgrade received
@@ -424,9 +425,15 @@ remains available only after its actual VPN and TCP grants are verified;
 HTTP allow-domains alone do not establish those grants.
 
 The observed native sidecar field accepts reusable auth keys, with no advertised
-tag setting. Ordinary auth keys have a separate 1–90-day enrollment expiry;
-disabling a device's key expiry does not authorize new cloud VMs after that key
-expires. Do not substitute such a key or a Mac relay for the durable requirement.
+tag setting. On October 6 the user accepted renewal within the supported 90-day
+limit and selected cloud-only ephemeral enrollment. Use a reusable **ephemeral**
+key for the private ops environment and record its actual expiry date; replace
+it before that date. Existing persistent cloud nodes must be removed separately.
+Ordinary auth keys have a separate 1–90-day enrollment expiry; disabling a
+device's key expiry does not authorize new cloud VMs after that key expires.
+The VPS, Mac and phones keep their own permanent device identities and expiry
+settings. Leave the global authentication period unchanged. The managed startup
+failure still requires a supported fix and fresh-task verification.
 See [auth-key lifetime](https://tailscale.com/docs/features/access-control/auth-keys),
 [OAuth node registration](https://tailscale.com/docs/features/oauth-clients#register-new-nodes-using-oauth-credentials)
 and the [Codex guide](https://learn.chatgpt.com/docs/environments/cloud-environments#private-networking-vpn).

@@ -381,9 +381,10 @@ restoration. Keep private material outside source, Build snapshots and reports.
    the earlier failed journey remains failed and must not be replayed.
 2. Recover the existing published Codex ops VPN through supported provider
    controls, then prove fresh coding-task readiness and matching TCP CIDRs.
-   Establish durable enrollment without scheduled key replacement; the saved native key
-   does not establish indefinite fresh-task access. Reuse repo-owned enrollment
-   only after actual native transport and enforced policy permit it.
+   Use reusable ephemeral enrollment; the user accepted renewal within the
+   supported 90-day limit on October 6. Verify the actual key settings/expiry
+   and fresh-task reconnect. Reuse repo-owned enrollment only after actual
+   native transport and enforced policy permit it.
 3. Each cloud independently deploys and validates Ticket and Pixel with Mac
    unavailable, then completes one bounded activation/control-code journey,
    exact durable completion, dismissal, cleanup and normal quiet.

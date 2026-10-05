@@ -42,9 +42,7 @@ import json,os,pathlib,socket,sys,time
 assert not os.environ.get('OPS_TICKET_SESSION_TOKEN'), 'VPN daemon inherited Ticket browser session'
 assert 'OPS_FUTURE_RUNTIME_SECRET' not in os.environ, 'VPN daemon inherited unknown runtime input'
 path=next(v.split('=',1)[1] for v in sys.argv if v.startswith('--socket='))
-state=pathlib.Path(next(v.split('=',1)[1] for v in sys.argv if v.startswith('--state=')))
-assert state.read_bytes()==b'disposable-persistent-state-marker'
-assert state.stat().st_mode & 0o777 == 0o600
+state=next(v.split('=',1)[1] for v in sys.argv if v.startswith('--state='))
 pathlib.Path(os.environ['DAEMON_PID_FILE']).write_text(str(os.getpid()))
 pathlib.Path(os.environ['DAEMON_STATE_FILE']).write_text(str(state))
 sock=socket.socket(socket.AF_UNIX); sock.bind(path); sock.listen()
@@ -76,16 +74,13 @@ if 'status' in sys.argv:
     source=source or os.environ.get('NETWORK_STATUS_FILE')
     print(pathlib.Path(source).read_text() if source else '{"BackendState":"Running","Peer":{}}')
     raise SystemExit(int(os.environ.get('NETWORK_STATUS_EXIT','0')))
-if 'logout' in sys.argv:
-    pathlib.Path(os.environ['LOGOUT_REPORT']).write_text('unexpected logout')
-    raise SystemExit(1)
 if 'up' in sys.argv:
     if os.environ.get('TAILSCALE_UP_DELAY'):
         time.sleep(float(os.environ['TAILSCALE_UP_DELAY']))
     auth=next(v.split('=',1)[1] for v in sys.argv if v.startswith('--auth-key='))
     assert auth.startswith('file:')
     path=pathlib.Path(auth[5:])
-    assert path.read_text()=='tskey-client-disposable-fixture-oauth-marker?ephemeral=false&preauthorized=true'
+    assert path.read_text()=='tskey-client-disposable-fixture-oauth-marker?ephemeral=true&preauthorized=true'
     assert path.stat().st_mode & 0o777 == 0o600
     assert '--advertise-tags=tag:ops-cursor' in sys.argv
 if 'up' in sys.argv and os.environ.get('TAILSCALE_WAIT'):
@@ -173,7 +168,7 @@ exec ''' + shlex.quote(shutil.which('python3')) + ''' "$@"
     persistent.mkdir(parents=True, mode=0o700)
     saved = persistent / 'tailscaled.state'
     saved.write_bytes(b'disposable-persistent-state-marker')
-    saved.chmod(0o600)
+    saved.chmod(0o400)
     temp = root / 'runtime'
     temp.mkdir()
     unrelated = temp / 'unrelated.txt'
@@ -181,7 +176,6 @@ exec ''' + shlex.quote(shutil.which('python3')) + ''' "$@"
     unrelated.chmod(0o640)
     daemon_pid_file = root / 'daemon.pid'
     daemon_state_file = root / 'daemon-state'
-    logout_report = root / 'logout-report'
     status_count = root / 'status-count'
     ssh_started = root / 'ssh-started'
     ready_status = root / 'ready-status.json'
@@ -193,7 +187,7 @@ exec ''' + shlex.quote(shutil.which('python3')) + ''' "$@"
     env = dict(os.environ, HOME=str(home), TMPDIR=str(temp), PATH=str(bin_dir) + ':' + os.environ['PATH'], REAL_SSH=SSH,
                NETWORK_STATUS_COUNT=str(status_count),
                NETWORK_SSH_STARTED_FILE=str(ssh_started), NETWORK_READY_STATUS_FILE=str(ready_status),
-               DAEMON_PID_FILE=str(daemon_pid_file), DAEMON_STATE_FILE=str(daemon_state_file), LOGOUT_REPORT=str(logout_report))
+               DAEMON_PID_FILE=str(daemon_pid_file), DAEMON_STATE_FILE=str(daemon_state_file))
     env.update(OPS_DEPLOY_SSH_KEY_B64=base64.b64encode(key.read_bytes()).decode(),
                OPS_DEPLOY_KNOWN_HOSTS_B64=base64.b64encode(('192.0.2.1 ' + key.with_suffix('.pub').read_text()).encode()).decode(),
                OPS_TAILSCALE_OAUTH_SECRET='tskey-client-disposable-fixture-oauth-marker',
@@ -288,13 +282,13 @@ else:
             assert error.stat().st_uid == os.getuid()
             error.unlink()
         assert unrelated.read_bytes() == b'unrelated-private-file' and stat.S_IMODE(unrelated.stat().st_mode) == 0o640
-        assert saved.read_bytes() == b'disposable-persistent-state-marker'
-        assert stat.S_IMODE(saved.stat().st_mode) == 0o600
-        assert stat.S_IMODE(persistent.stat().st_mode) == 0o700
-        assert not logout_report.exists(), 'A persistent node was logged out'
         if daemon_state_file.exists():
-            assert Path(daemon_state_file.read_text()) == saved
+            assert daemon_state_file.read_text() == 'mem:', 'Cloud node identity was persisted to disk'
             daemon_state_file.unlink()
+        assert saved.read_bytes() == b'disposable-persistent-state-marker'
+        assert stat.S_IMODE(saved.stat().st_mode) == 0o400, 'Legacy node state permissions changed'
+        assert stat.S_IMODE(persistent.stat().st_mode) == 0o700
+        assert {path.name for path in persistent.iterdir()} <= {'tailscaled.state', 'runner.lock'}, 'Cloud node state remained after shutdown'
         if (persistent / 'runner.lock').exists():
             assert stat.S_IMODE((persistent / 'runner.lock').stat().st_mode) == 0o600
             with (persistent / 'runner.lock').open() as lock:
@@ -569,7 +563,7 @@ else:
     assert not state.stdout.strip() or state.stdout.strip().startswith('Z'), 'Local diagnostics left a process alive'
     print('Local failure diagnosis: %.2fs; original exit/error retained and no second target connection.' % elapsed)
     restored(failed_ssh=True)
-    # The native kernel lock holds the entire shared state/config lifetime.
+    # The native kernel lock holds the entire shared connection/config lifetime.
     # A cancelled waiter must leave the active daemon and deployment untouched.
     command = ['python3', '-c', inspect, 'example.invalid', 'nc 192.0.2.1 22', '192.0.2.1', str(report), 'wait']
     report.unlink(missing_ok=True)
@@ -587,7 +581,7 @@ else:
             except BlockingIOError:
                 pass
             else:
-                raise AssertionError('An active task did not hold the native state lock')
+                raise AssertionError('An active task did not hold the native connection lock')
         active_config = config.read_bytes()
         active_daemon = daemon_pid_file.read_text()
         second = invoke(command=['python3', '-c', 'import pathlib,sys; pathlib.Path(sys.argv[1]).touch()', str(waiting_report)], background=True)
@@ -666,4 +660,4 @@ else:
     result = invoke(command=['true'])
     assert result.returncode == 0, result.stderr
     restored(config_present=False)
-print('Deployment runtime: private persistent state, native serialization, credential gates, SSH pins, signer lifetime, Mac preservation and cancellation passed.')
+print('Deployment runtime: ephemeral memory-only nodes, legacy state preservation, native serialization, credential gates, SSH pins, signer lifetime, Mac preservation and cancellation passed.')
