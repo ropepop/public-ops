@@ -5,6 +5,11 @@ saved server and Pixel development work. Pixel is the flattened `pixel/` subtree
 point. Work in one environment at a time; cloud snapshots and local uncommitted
 files are not a substitute for a GitHub checkpoint.
 
+This runbook and the received root/service `AGENTS.md` are the shared procedure;
+cloud agents must reread them after synchronization on each task or resume.
+Personal ChatGPT memory and earlier thread receipts are supporting history,
+not prerequisites for understanding or completing the current handover.
+
 ## Start, save, and finish
 
 On every new task and resumed session, before studying product files,
@@ -15,6 +20,13 @@ and run:
 python3 tools/agents/sync.py start
 bash tools/cloud/setup.sh all
 ```
+
+Wait for both commands to succeed even on a cached resume. A prior setup pass
+or sourcing `env.sh` does not replace this dependency refresh. Run the selected
+`check.sh` profile and the service's additional acceptance before claiming
+verification; focused tests supplement that gate. Report failures and omitted
+checks explicitly. Documentation-only changes need documentation validation,
+not application checks or deployment.
 
 The helper verifies the canonical origin, fetches `main`, and only updates source
 when Git can preserve local work. It reports the exact received source version.
@@ -47,6 +59,15 @@ not passed. Resolve ordinary Git conflicts with explicit review; never force,
 reset, automatically stash, or silently combine unrelated work. If submission
 is blocked, preserve the saved checkpoint and report that GitHub was not
 synchronized.
+
+After an authorized deployment, source submission is only one part of closing
+the task. Complete the post-deployment mirror sequence below, retain sanitized
+verification/cleanup results in the appropriate existing product map or report,
+then submit the exact final task files and explicitly return source ownership.
+Ordinary verification, mirror reconciliation and cleanup are included in the
+authorized work. Do not defer them merely because deployment succeeded; an
+explicit read-only limit, conflict, denied access or ambiguous effect remains
+a real stopping boundary.
 
 ## Shared development recipes
 
@@ -239,6 +260,15 @@ cannot run cleanup; discard that task's private profile before reusing its state
 restricted evidence directory may contain ticket/account content and must stay
 outside Git and public artifacts. The token is removed from driver/browser
 subprocess environments; setup and source checks also unset it.
+
+Use the existing browser helper or provider's native controls where they cover
+the requested page. For a page-specific check, reuse the installed browser and
+the same credential boundary: consume only the Ticket token, then remove every
+inherited `OPS_` binding before starting driver/browser children. Keep TLS and
+the browser sandbox enabled. Do not replace the shared authentication/cleanup
+owner with an ad-hoc login or export account/ticket screenshots to provider
+artifacts. Remove task-owned sensitive screenshots after retaining sanitized
+proof, and verify temporary profile/cache cleanup before the final response.
 
 For the bounded trial's durable-result reader precondition, add
 `--subscription-check` to the same browser command. The helper passively observes
@@ -611,6 +641,39 @@ the published module version or Ticket's exact source. Independently compare
 Ticket's existing immutable `x-release-id`, `x-release-commit`,
 `x-release-dirty` and `x-release-source-sha256` response headers with the actual
 saved release. No additional publisher or version store is needed.
+
+### Close the server deployment
+
+Before handover, use the same cloud server wrapper (`cursor` for Cursor,
+`codex` for Codex) to run the existing `mirror-audit`. A remote-only change to
+`etc/example.invalid/current/release.env` is expected after a new release, but exit 3
+still means the saved mirror is stale; it does not establish an access failure.
+For expected deployment changes, complete:
+
+1. Run `mirror-pull --ssh-host example.invalid --ssh-user ropepop` through that
+   wrapper. Preserve the owner's conflict checks and all unrelated work.
+2. Review the exact diff. For release metadata alone, verify the release ID,
+   deployed source commit, dirty flag and source hash against the saved release;
+   require other configuration values unchanged. The existing manifest refresh
+   belongs to the mirror owner. Unexpected changes require explicit review,
+   not blind staging, overwrite or deletion.
+3. Run `mirror-audit` again through the same wrapper; require no remaining
+   drift, conflict or unrelated local change before calling reconciliation done.
+4. Save only the reviewed task files with `sync.py finish`. For metadata-only
+   reconciliation, the mirror paths are
+   `infra/example.invalid/host-mirror/etc/example.invalid/current/release.env` and
+   `infra/example.invalid/host-mirror/.host-mirror-manifest.json`. Also save the sanitized
+   release/check/cleanup receipt in the existing product map or report.
+5. Verify final GitHub submission, task-owned connection/credential cleanup and
+   regular-user access, classify retained unrelated edits, then return ownership.
+
+Keep the deployed source commit separate from the later mirror/report commit.
+That follow-up commit does not require redeployment. If reconciliation cannot
+finish, preserve work, save the sanitized blocker as WIP and report deployment
+success and incomplete handover separately. Never turn an audit failure into a
+pass or repeat a deployment to make the mirror appear current.
+
+### Pixel deployment
 
 Then use the existing bounded Pixel deployment owner:
 
