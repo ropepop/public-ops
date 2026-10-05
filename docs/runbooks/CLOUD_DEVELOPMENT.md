@@ -247,8 +247,17 @@ from the initial signed-in check, not the code result. Remove it after the trial
 This command must pass in each fresh cloud task after that cloud's independent
 deployment; a synthetic fixture or setup-executor receipt is separate evidence.
 
+To inspect current quiet without replaying a stopped journey, use `--quiet`
+instead of `--journey` or `--subscription-check` on the same cloud browser
+command. It verifies the member session, goes directly
+to Admin and uses the same quiet owner, timers and fresh-health guards. It does
+not open the viewer, take a screenshot or submit activation, code or dismissal.
+It reuses the existing bounded health/API reads. Quiet failures report fixed
+boolean/null conditions and whether the final reads occurred. Missing facts remain unknown. A later current
+quiet check never turns an earlier failed journey into a pass.
+
 The existing server owns expiry and renewal. Invalid/expired tokens stop before
-the viewer loads. A viewer-renewed token is reported only as a boolean; replace
+the viewer loads. A renewed token is reported only as a boolean; replace
 the private vault binding through supported controls before the saved token
 expires. No refresh service, session database or custom encryption is added.
 Prefer the existing passkey flow when normal sign-in is needed.
