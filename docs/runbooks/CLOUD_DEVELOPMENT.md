@@ -169,8 +169,12 @@ Current provider reference: [Codex Cloud environments](https://learn.chatgpt.com
 
 The acceptance target is the complete development, deployment and signed-in
 browser journey from either cloud, with the personal Mac offline and no extra
-hosting charge. Cloud tasks may be temporary and credentials automatically
-renewed; recurring manual network enrollment is not an acceptable dependency.
+hosting charge. Cloud tasks may be temporary and must enroll automatically from
+their private provider configuration, without a per-task human login. Cursor
+uses its runtime vault; Codex uses its managed VPN key field. The accepted Codex
+managed-VPN route requires replacing its reusable enrollment key before the
+recorded expiry, within 90 days; Cursor's OAuth credential remains valid until
+revoked.
 Product behavior and historical comparison limits remain unchanged.
 
 Inventory actual native tools first. Cloud testing may use any suitable browser;
@@ -191,11 +195,11 @@ substitute for the missing layer of proof. Keep control endpoints private;
 preserve TLS, SSH host pins, signing identity, mirror conflicts and device locks.
 
 Verify repeated read-only authenticated connections before any deployment.
-The repository owns enrollment and deployment commands. Cursor's existing
+The repository owns deployment commands and Cursor enrollment. Cursor's existing
 `deploy-env.sh` owner already handles durable OAuth. Codex's prepared route
-uses managed VPN/TCP access; a repo-owned userspace route must first work in
-the actual executor under its enforced policy. Missing native OAuth controls
-alone do not prove impossibility. Do not edit policy metadata, bypass the
+uses managed VPN/TCP access; verify the supported sidecar and TCP grants in a
+fresh executor before relying on it. Do not replace that sidecar with
+executor-owned enrollment. Do not edit policy metadata, bypass the
 inherited proxy or weaken HTTPS to obtain access. Save source
 before deploying, and record source commit, server release and Pixel artifact
 separately. Only a successful real browser journey plus durable completion and
@@ -368,7 +372,7 @@ The current migration imports Pixel's local revision and complete history into `
 
 GitHub Manager must treat this private canonical repository as externally managed. It must not stage all source changes or discover nested private files for public publication. Existing public copies remain historical snapshots during this migration.
 
-Cloud deployment uses bounded `tools/cloud/deploy-env.sh` invocations around existing commands. Runtime vault requirements and strict preflight checks are documented by that command's help. Cursor's route already provides repo-owned native userspace Tailscale and durable OAuth. The prepared Codex route requires its managed VPN sidecar and supported TCP CONNECT proxy; a repo-owned replacement remains blocked in the tested setup executor before authentication. Each cloud must build, sign, deploy and verify directly once required access and private runtime bindings are ready, without a Mac relay. The accepted Codex enrollment key is renewed within 90 days; device cleanup is independent of credential renewal. The [current acceptance report](CLOUD_UNIFIED_TRIAL.md) records verified Cursor server deployment, Pixel installed identity/data, six current runtime assets and independent operational validation; its latest real-use journey failed final quiet. Codex deployment remains unproved. Preserve the existing HTTP/Git proxy configuration. The server command retains `example.invalid`/`ropepop` and its `192.0.2.1` host identity, while the cloud proxy connects to `192.0.2.1:22`. Pixel remains `192.0.2.1:2222` with its existing key and host pin.
+Cloud deployment uses bounded `tools/cloud/deploy-env.sh` invocations around existing commands. Runtime vault requirements and strict preflight checks are documented by that command's help. Cursor's route already provides repo-owned native userspace Tailscale and durable OAuth. The prepared Codex route requires its managed VPN sidecar and supported TCP CONNECT proxy; a repo-owned replacement remains blocked in the tested setup executor before authentication. Each cloud must build, sign, deploy and verify directly once required access and private runtime bindings are ready, without a Mac relay. The accepted Codex plan replaces its enrollment key before expiry, within 90 days; replacement creation, entry and fresh-task verification are still pending. Device cleanup is independent of credential renewal. The [current acceptance report](CLOUD_UNIFIED_TRIAL.md) records verified Cursor server deployment, Pixel installed identity/data, six current runtime assets and independent operational validation; its latest real-use journey failed final quiet. Codex deployment remains unproved. Preserve the existing HTTP/Git proxy configuration. The server command retains `example.invalid`/`ropepop` and its `192.0.2.1` host identity, while the cloud proxy connects to `192.0.2.1:22`. Pixel remains `192.0.2.1:2222` with its existing key and host pin.
 
 Private Android deployment signing must match the installed app; a disposable cloud debug key is suitable for offline checks only. Do not uninstall or clear application data to overcome a signing mismatch. New runtime credentials must stay outside source and cached build outputs, with private permissions and no secret output. Existing private configuration/history and ignore rules remain intact.
 
@@ -417,11 +421,10 @@ command logs connection failures while returning success. The infrastructure
 origin of the 403 is unknown. See the [actual trial](CLOUD_UNIFIED_TRIAL.md).
 
 This blocks that tested executor before authentication; it does not establish a
-universal Codex limitation. A fresh published coding-task executor still needs
-its own permitted native control/relay transport and policy proof before the
-Cursor enrollment path can be reused there. Do not add an unverified OAuth
-branch, an alternative tunnel or a repeating startup probe. The managed route
-remains available only after its actual VPN and TCP grants are verified;
+universal Codex limitation. The accepted Codex route uses its managed VPN;
+do not reuse Cursor's executor-owned enrollment to repair that sidecar. Do not
+add an unverified OAuth branch, an alternative tunnel or a repeating startup
+probe. The managed route remains available only after its actual VPN and TCP grants are verified;
 HTTP allow-domains alone do not establish those grants.
 
 The observed native sidecar field accepts reusable auth keys, with no advertised
@@ -491,7 +494,7 @@ maintenance pause are additional operations, not prerequisites imposed by the
 canonical installer. The browser journey needs no database-operator credential;
 publishing changed module code requires its existing production publisher.
 
-Follow the active harness's confirmation and human-submission rules when granting new production access or creating credentials; this runbook does not add a separate approval workflow. Keep the existing server/phone identities and application signing identity; do not generate a replacement phone signer. Store the existing signing identity in each private provider vault so cloud updates preserve application data independently of the Mac. The runner materializes temporary credentials with restricted permissions only for its bounded invocation, verifies host identities, and removes temporary access files and task-owned connections on exit. Cursor's private authenticated state remains for the next invocation. The existing Android build and deployment owners verify the public signing certificate; a connection-only preflight does not establish signing readiness. `OPS_ANDROID_KEYSTORE_FILE` is an internal temporary path, not another vault binding.
+Follow the active harness's confirmation and human-submission rules when granting new production access or creating credentials; this runbook does not add a separate approval workflow. Keep the existing server/phone identities and application signing identity; do not generate a replacement phone signer. Store the existing signing identity in each private provider vault so cloud updates preserve application data independently of the Mac. The runner materializes temporary credentials with restricted permissions only for its bounded invocation, verifies host identities, and removes temporary access files and task-owned connections on exit. Cursor's authenticated node state exists only in memory and is discarded on shutdown; the next invocation enrolls again from the vault credential. The existing Android build and deployment owners verify the public signing certificate; a connection-only preflight does not establish signing readiness. `OPS_ANDROID_KEYSTORE_FILE` is an internal temporary path, not another vault binding.
 
 From the saved source, first run both read-only preflights, replacing `codex` with `cursor` for Cursor:
 

@@ -19,12 +19,18 @@ full independent deployment and real-use journey.
 |---|---|---|
 | Repository | Pixel history, three reversal commits and all 19 comparisons; preservation, isolation and source-only handover checks | Exact receipt at every new handover |
 | Mac | Shared setup, active checks and earlier signed-in journeys/quiet | Full independent cloud acceptance with Mac unavailable |
-| Codex | Cached checks and public HTTPS passed; native VPN key saved and published; fresh supported Edit recovery also failed at VPN enrollment, with eight requirements declared but not ready | Recover managed startup, prove fresh coding-task access, durable enrollment, direct deployments and signed-in journey |
+| Codex | Cached checks and public HTTPS passed; native VPN key saved and published; fresh supported Edit recovery also failed at VPN enrollment, with eight requirements declared but not ready | Recover managed startup, prove fresh coding-task access, automatic enrollment with the accepted key-renewal process, direct deployments and signed-in journey |
 | Cursor | Fresh task received clean `083e94b6`, all nine bindings and setup twice; module/server deployment and Pixel artifact/runtime checks passed; later exact `2fbc8713` journey proved activation/code/cleanup; exact `2e3c7bd2` current browser release identity and passive quiet both passed | Whole accepted journey after matching preflight; earlier failed journeys remain failed |
 | Ticket server | Direct Cursor release `20261005T115157Z`, clean `083e94b6`, standard validation and all four immutable HTTP release headers matched; database module accepted separately | Independent Codex deployment |
 | Pixel | Installed signed `d9a2ec74` APK `1328` independently verified; UID/dataDir and selected configuration/journals retained; six runtime assets fresh, targeted validation and direct idle health passed | Independent Codex deployment; original Cursor lock cause remains unknown |
 | Authentication | Raw-token restoration/subscription in both cached clouds and both new Cursor tasks; native signed-expiry and browser replacement/renewal contracts | Fresh Codex restoration; live production-token expiry/vault replacement was not exercised |
+| Cloud devices | Exact `ee8b147`: cached Cursor enrolled twice with distinct ephemeral identities, authenticated server SSH and removed both automatically; Pixel SSH passed. Approved 15 old offline nodes removed; all seven permanent devices now have expiry disabled | Codex replacement-key creation/entry and fresh managed-VPN proof; fresh Cursor Build and interrupted-offline lifecycle |
 | Real use | Cursor's new postdeployment activation/code/dismissal/cleanup at exact `2fbc8713`, with fresh displayed pictures | Its final quiet failed; whole accepted journey in both clouds remains required |
+
+The [October 6 lifecycle receipt](../archive/cloud/CLOUD_DEVICE_LIFECYCLE_2026-10-06.md)
+records the accepted temporary-device policy, real Cursor reconnect/removal
+checks and approved cleanup. The 90-day Codex renewal plan does not establish
+a repair for its managed startup failure.
 
 At `99ef0381`, Codex setup took 17.850 seconds, the full synthetic browser
 fixture 211.259 seconds and the 44 Android tests 44.809 seconds. Its native
@@ -80,14 +86,18 @@ unreconciled. Neither observation proves an invalid key or usable SSH. The
 earlier repo-native Upgrade 403 occurred before enrollment and has an unknown
 responder; it is a separate failure, not an established cause of this one.
 
-The creation form was prepared with Reusable on, Ephemeral off and 90 days;
+On October 5 the creation form was prepared with Reusable on, Ephemeral off and 90 days;
 the generated key's exact expiry date and settings were not independently
 verified. The prepared form differs from the current official recipe; that is
 not a proved cause of startup failure. Disabled device
 expiry does not extend enrollment of new VMs. The observed auth-key-only control
 does not establish the requested indefinite OAuth enrollment; Cursor's durable
 OAuth owner stays separate. Do not rotate keys or add another access layer on
-the assumption that either would repair a provider failure.
+the assumption that either would repair a provider failure. On October 6 the
+user accepted cloud-only ephemeral enrollment and key replacement within 90
+days. A replacement form with Reusable and Ephemeral on, 90 days and
+`tag:ops-codex` is prepared; it has not been generated or installed. This
+lifecycle change is not a proved repair for the managed startup failure.
 
 The [official CLI](https://learn.chatgpt.com/docs/developer-commands) supports
 `codex cloud exec --env` and an environment picker. The installed CLI is signed
@@ -383,8 +393,8 @@ restoration. Keep private material outside source, Build snapshots and reports.
    controls, then prove fresh coding-task readiness and matching TCP CIDRs.
    Use reusable ephemeral enrollment; the user accepted renewal within the
    supported 90-day limit on October 6. Verify the actual key settings/expiry
-   and fresh-task reconnect. Reuse repo-owned enrollment only after actual
-   native transport and enforced policy permit it.
+   and fresh-task reconnect through the managed VPN and supported TCP route.
+   Do not reuse Cursor's executor-owned enrollment to repair the sidecar.
 3. Each cloud independently deploys and validates Ticket and Pixel with Mac
    unavailable, then completes one bounded activation/control-code journey,
    exact durable completion, dismissal, cleanup and normal quiet.
