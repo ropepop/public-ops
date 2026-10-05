@@ -262,11 +262,12 @@ A fresh task from the revised Build must verify the exact received commit and
 successful preparation before editing; changing phases alone is not that proof.
 
 Enable Update stale builds with Staleness threshold `0` for this environment.
-The October 5 live UI instead showed `24` with those controls disabled for the
-repository-managed environment; its current JSON schema and native tools have
-no threshold setter. This remains a provider configuration gap, not a verified
-zero setting. Keep explicit sync/setup mandatory and do not add an unsupported
-JSON field. See the [current receipt](../archive/cloud/CLOUD_BROWSER_TRIAL_2026-10-05.md)
+The October 5 01:58 UTC live Edit page verifies updating enabled and threshold
+`0`. An earlier observation displayed `24`; retain it as historical evidence,
+not the current setting. The environment remains repository-managed, with
+Update Environment disabled. No unsupported JSON field or account-wide setting
+was added. Keep explicit sync/setup mandatory on each command-phase resume.
+See the [current receipt](../archive/cloud/CLOUD_BROWSER_TRIAL_2026-10-05.md)
 for actual fresh-task and Build results.
 Use `main` as the starting reference, publish through the shared finish helper,
 and avoid creating an unnecessary PR for the handover. When the provider offers
@@ -344,6 +345,34 @@ not Android signing inputs. It clears unused signer bindings and creates no
 keystore. The `-- COMMAND` route still requires the existing signing identity.
 The deployment owner clears Ticket's session token before any child process;
 browser authentication remains a separate operation.
+
+Preparation and checks discard every inherited `OPS_` binding before invoking
+dependency tools. The deployment owner accepts only its declared access and
+signing inputs; unrelated private bindings must not reach its children. Normal
+Git and HTTP proxy configuration remains available. Adding a binding to a vault
+does not authorize unrelated tools to receive it.
+
+For a production trial, use the existing mirror audit and its conflict rules.
+Exit zero can mean local desired changes are ready to push; it does not always
+mean no changes. Normal targeted deployment pushes the whole eligible mirror,
+so verify those paths belong to the saved intended configuration. Never discard
+local changes or pull over them merely to obtain a clean label. The final push
+rechecks remote drift and conflicts.
+
+Before phone installation, use the existing bounded phone observations and
+checkpoint readers. Stop on active or ambiguous action, publication or cleanup;
+health alone is incomplete. Keep saved terminal results and replay fences.
+The installer verifies the signer and preserves application data, but its later
+runtime lock is not an atomic preinstallation drain. Unsent code publication is
+partly in memory. Do not clear journals or repeat ambiguous actions to obtain
+readiness.
+
+The existing Ticket session and public subscriptions provide exact durable
+activation completion, code acknowledgement and cleanup completion for these
+bounded journeys. Match the result to the attempted action privately and record
+only sanitized success/cleanup status. A lane-wide private SQL audit and a
+maintenance pause are additional operations, not prerequisites imposed by the
+canonical installer. No database-operator credential is needed for this trial.
 
 Follow the active harness's confirmation and human-submission rules when granting new production access or creating credentials; this runbook does not add a separate approval workflow. Keep the existing server/phone identities and application signing identity; do not generate a replacement phone signer. Store the existing signing identity in each private provider vault so cloud updates preserve application data independently of the Mac. The runner materializes temporary credentials with restricted permissions only for its bounded invocation, verifies host identities, and removes temporary access files and task-owned connections on exit. Cursor's private authenticated state remains for the next invocation. The existing Android build and deployment owners verify the public signing certificate; a connection-only preflight does not establish signing readiness. `OPS_ANDROID_KEYSTORE_FILE` is an internal temporary path, not another vault binding.
 

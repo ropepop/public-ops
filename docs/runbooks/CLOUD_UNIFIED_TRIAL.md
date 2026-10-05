@@ -238,7 +238,7 @@ remained. These observations locate the failure before the SSH banner but do
 not establish its cause. Broad access alone has not resolved this reliability
 gate.
 
-## Remaining completion gates
+## Historical unrestricted-network publication
 
 After the user specifically approved the broader setting, the existing private
 Codex ops environment was saved and republished from native editor task
@@ -262,15 +262,42 @@ or account access setting changed in this publication.
   and current managed-environment metadata was unavailable. It is excluded from
   current-cloud acceptance. No source, credentials or production state changed.
   Launch a fresh task from the current published `ops` environment instead.
+
+## Remaining completion gates
+
+The October 5 receipt supersedes the earlier publication and connection
+checkpoint above. The currently observed Codex setup executor has seven
+bindings, unrestricted Internet and a published environment; its VPN remains
+unconfigured and TCP grants empty. A setup executor is not a fresh coding task.
+
 - Prove supported durable Codex VPN/TCP access, then independently deploy and
   validate server and Pixel from that cloud. Temporary workers and automatic
   credential renewal are acceptable; routine manual network re-enrollment,
   a Mac relay, a shared deployment substitute or unsupported transport do not
   count.
-- Diagnose Cursor's intermittent SSH failure; require three consecutive
-  successful read-only authentications to each target, including a fresh task.
-- Run changed setup twice on Mac and fresh Linux tasks in both clouds, test
-  cached dependency refresh, and run active checks plus the container gate.
+- Cursor's missing exact-peer startup prerequisite is diagnosed and repaired.
+  Two native phone authentications and a subsequent server authentication
+  passed. Its signed Pixel build passed and matched the existing certificate.
+  These are preparation results, not either deployment. Native node continuity
+  and authorization from a clean VM remain unproved.
+- Preserve retained phone results and use fresh bounded observations to stop
+  on active or ambiguous work before the update. Exact durable trial results
+  are available through the existing product session; an extra operator login
+  and lane-wide private SQL audit are not canonical deployment requirements.
+- Restore the three ignored server-secret files absent from the cloud mirror.
+  Their saved baseline records would currently turn that absence into a host
+  deletion. Preserve the existing conflict checks and never use deployment as
+  a read-only probe or push these unintended deletions.
+- Complete fresh and cached dependency verification in both clouds. Current
+  Cursor affected checks, Android builds and the container gate passed; the
+  original full check finished with only its two historical Logging/Infra
+  failures. Current Logging passed separately. Existing prepared Builds and
+  the Codex setup executor do not prove clean-image preparation.
+- Independently deploy and validate Ticket and Pixel from each cloud, then
+  complete one bounded activation and control-code journey from each cloud
+  with the Mac unavailable. Verify exact durable results, preserved application
+  data and normal quiet. The source-only handover already passed; it does not
+  replace this production trial.
 - Current-app affected Cursor checks and natural quiet passed as recorded above.
   Keep unchanged-layer evidence tied to its original source and scope; the
   new app still needs independent deployment from both clouds.
@@ -287,6 +314,7 @@ requirements of this revised completion effort.
 
 All historical failures, receipts and evidence limits remain preserved in the
 [dated trial archive](../archive/cloud/CLOUD_UNIFIED_TRIAL_2026-10-04.md).
-The [2026-10-05 browser capability receipt](../archive/cloud/CLOUD_BROWSER_TRIAL_2026-10-05.md)
-records the current web-control retry separately from signed-in acceptance.
+The [2026-10-05 receipt](../archive/cloud/CLOUD_BROWSER_TRIAL_2026-10-05.md)
+records source handover, simplification, build, authentication and browser
+capabilities separately from production acceptance.
 Keep credentials, account data and ticket/code contents out of this report.

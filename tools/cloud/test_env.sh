@@ -54,4 +54,62 @@ if [[ "$system" == Darwin ]]; then
   [[ "$GRADLE_USER_HOME" == "$fixture/mac-cache" && ! -e "$fixture/mac-cache" ]] || exit 1
 fi
 
-echo 'Cloud environment cache checks passed: native reuse, bounded fallback, preserved data, clear failure, Mac unchanged.'
+# Exercise the actual recipe entry points with disposable upstream tools. An
+# unknown future runtime binding must stop at the owner, before npm/build tools.
+mkdir -p "$fixture/bin" "$fixture/home" "$fixture/tools/example.invalid" \
+  "$fixture/infra/example.invalid/netdata/web-client" "$fixture/workloads/ticket-remote/web-client"
+for recipe in setup check; do cp "$(dirname "$source_env")/$recipe.sh" "$fixture/tools/cloud/$recipe.sh"; done
+printf '#!/bin/bash\nexit 0\n' > "$fixture/tools/example.invalid/host-mirror.sh"
+printf '#!/bin/bash\nprintf "Darwin\\n"\n' > "$fixture/bin/uname"
+python_binary="$(command -v python3)"
+"$python_binary" - "$fixture/bin" "$python_binary" <<'PY'
+import pathlib, sys
+directory = pathlib.Path(sys.argv[1])
+program = '''#!%s
+import json, os, pathlib, sys
+assert 'OPS_FUTURE_RUNTIME_SECRET' not in os.environ, 'Unknown runtime input reached an upstream tool'
+assert 'OPS_TICKET_SESSION_TOKEN' not in os.environ, 'Browser token reached an upstream tool'
+assert os.environ['HTTP_PROXY']=='http://fixture.invalid:8123', 'Proxy input changed'
+assert os.environ['SSH_AUTH_SOCK']==os.environ['FIXTURE_AGENT'], 'Authentication input changed'
+assert os.environ['GIT_CONFIG_COUNT']=='0' and os.environ['FIXTURE_ORDINARY_INPUT']=='retained', 'Ordinary input changed'
+name=pathlib.Path(sys.argv[0]).name
+with pathlib.Path(os.environ['FIXTURE_COMMAND_REPORT']).open('a') as report:
+    report.write(json.dumps([name,*sys.argv[1:]])+'\\n')
+if name=='python3': os.execv(%r,[%r,*sys.argv[1:]])
+if '--version' in sys.argv or 'version' in sys.argv: print('fixture version')
+''' % (sys.argv[2], sys.argv[2], sys.argv[2])
+for name in ['git','python3','make','curl','jq','openssl','node','npm','cargo','rustc','rustup','cc','pkg-config','cmake','go','spacetime']:
+    tool=directory/name
+    tool.write_text(program)
+    tool.chmod(0o755)
+PY
+chmod 0755 "$fixture/bin/uname"
+export OPS_FUTURE_RUNTIME_SECRET='disposable-future-runtime-marker' OPS_TICKET_SESSION_TOKEN='disposable-session-marker'
+export HTTP_PROXY='http://fixture.invalid:8123' SSH_AUTH_SOCK="$fixture/agent" FIXTURE_AGENT="$fixture/agent"
+export GIT_CONFIG_COUNT=0 FIXTURE_ORDINARY_INPUT=retained FIXTURE_COMMAND_REPORT="$fixture/commands.jsonl"
+failed=0
+for recipe in setup check; do
+  : > "$FIXTURE_COMMAND_REPORT"
+  profile=infra
+  [[ "$recipe" != check ]] || profile=ticket-web
+  if ! HOME="$fixture/home" PATH="$fixture/bin:$PATH" TICKET_BRAVE_BIN="$fixture/bin/git" \
+    bash "$fixture/tools/cloud/$recipe.sh" "$profile" > "$fixture/$recipe.log" 2>&1; then
+    printf 'Disposable %s runtime-input boundary failed.\n' "$recipe" >&2
+    cat "$fixture/$recipe.log" >&2
+    failed=1
+    continue
+  fi
+  "$python_binary" - "$FIXTURE_COMMAND_REPORT" "$recipe" <<'PY'
+import json, pathlib, sys
+calls=[json.loads(line) for line in pathlib.Path(sys.argv[1]).read_text().splitlines()]
+if sys.argv[2]=='setup':
+    assert any(call[0:2]==['npm','ci'] for call in calls) and any(call[0:2]==['cargo','fetch'] for call in calls), 'Setup did not reach dependency tools'
+else:
+    assert any(call[0]=='make' and 'web-client-build' in call for call in calls) and ['npm','test'] in calls, 'Checks did not reach build/test tools'
+PY
+done
+[[ "$OPS_FUTURE_RUNTIME_SECRET" == disposable-future-runtime-marker && "$OPS_TICKET_SESSION_TOKEN" == disposable-session-marker ]] || exit 1
+[[ "$HTTP_PROXY" == http://fixture.invalid:8123 && "$SSH_AUTH_SOCK" == "$FIXTURE_AGENT" && "$GIT_CONFIG_COUNT" == 0 ]] || exit 1
+[[ "$failed" == 0 ]] || exit 1
+
+echo 'Cloud environment checks passed: native cache reuse/fallback, preservation, Mac behavior and runtime-input isolation at setup/build tools.'

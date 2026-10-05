@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # Installation and dependency programs must never receive task deployment secrets.
-unset OPS_DEPLOY_SSH_KEY_B64 OPS_DEPLOY_KNOWN_HOSTS_B64 OPS_TAILSCALE_OAUTH_SECRET \
-  OPS_ANDROID_KEYSTORE_B64 OPS_ANDROID_KEYSTORE_FILE OPS_ANDROID_KEYSTORE_PASSWORD \
-  OPS_ANDROID_KEY_ALIAS OPS_ANDROID_KEY_PASSWORD OPS_TICKET_SESSION_TOKEN
+for runtime_input in ${!OPS_@}; do unset "$runtime_input"; done
+unset runtime_input
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 source tools/cloud/env.sh

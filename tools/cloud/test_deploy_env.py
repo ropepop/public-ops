@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import shlex
 import signal
 import socket
 import stat
@@ -38,6 +39,7 @@ with tempfile.TemporaryDirectory(prefix='deploy-env-check-', dir='/tmp') as raw:
     daemon.write_text('''#!/usr/bin/env python3
 import json,os,pathlib,socket,sys,time
 assert not os.environ.get('OPS_TICKET_SESSION_TOKEN'), 'VPN daemon inherited Ticket browser session'
+assert 'OPS_FUTURE_RUNTIME_SECRET' not in os.environ, 'VPN daemon inherited unknown runtime input'
 path=next(v.split('=',1)[1] for v in sys.argv if v.startswith('--socket='))
 state=pathlib.Path(next(v.split('=',1)[1] for v in sys.argv if v.startswith('--state=')))
 assert state.read_bytes()==b'disposable-persistent-state-marker'
@@ -53,6 +55,7 @@ while True:
     (bin_dir / 'tailscale').write_text('''#!/usr/bin/env python3
 import json,os,pathlib,select,sys,time
 assert not os.environ.get('OPS_TICKET_SESSION_TOKEN'), 'VPN client inherited Ticket browser session'
+assert 'OPS_FUTURE_RUNTIME_SECRET' not in os.environ, 'VPN client inherited unknown runtime input'
 if os.environ.get('NETWORK_CALL_REPORT'):
     with pathlib.Path(os.environ['NETWORK_CALL_REPORT']).open('a') as output:
         output.write(json.dumps(sys.argv[1:])+'\\n')
@@ -124,6 +127,7 @@ if 'up' in sys.argv and os.environ.get('TAILSCALE_WAIT'):
     (bin_dir / 'ssh').write_text('''#!/usr/bin/env python3
 import json,os,pathlib,stat,subprocess,sys,time
 assert not os.environ.get('OPS_TICKET_SESSION_TOKEN'), 'SSH inherited Ticket browser session'
+assert 'OPS_FUTURE_RUNTIME_SECRET' not in os.environ, 'SSH inherited unknown runtime input'
 if os.environ.get('CHECK_ONLY'):
     assert not any(os.environ.get(name) for name in ['OPS_ANDROID_KEYSTORE_B64','OPS_ANDROID_KEYSTORE_FILE','OPS_ANDROID_KEYSTORE_PASSWORD','OPS_ANDROID_KEY_ALIAS','OPS_ANDROID_KEY_PASSWORD']), 'Connection check inherited signing inputs'
     assert not any(path.read_bytes()==b'disposable-keystore-marker' for path in pathlib.Path(os.environ['TMPDIR']).rglob('*') if path.is_file()), 'Connection check materialized signing identity'
@@ -168,6 +172,15 @@ raise SystemExit(int(os.environ.get('AUTH_EXIT','0')))
 ''')
     for p in bin_dir.iterdir():
         p.chmod(0o755)
+    # Observe the real Python entry before Cursor lock acquisition/re-exec and
+    # run the native interpreter afterward; later children also use this path.
+    python_entry = bin_dir / 'python3'
+    python_entry.write_text('''#!/bin/bash
+[[ -z "${OPS_FUTURE_RUNTIME_SECRET+x}" ]] || { echo 'Python inherited unknown runtime input' >&2; exit 1; }
+[[ "$HTTP_PROXY" == http://fixture.invalid:8123 && "$SSH_AUTH_SOCK" == "$FIXTURE_AGENT" && "$GIT_CONFIG_COUNT" == 0 ]] || { echo 'Ordinary proxy/authentication inputs changed' >&2; exit 1; }
+exec ''' + shlex.quote(shutil.which('python3')) + ''' "$@"
+''')
+    python_entry.chmod(0o755)
     home = root / 'home'
     (home / '.ssh').mkdir(parents=True)
     original = 'Host unrelated\n  HostName example.invalid\n'
@@ -205,11 +218,16 @@ raise SystemExit(int(os.environ.get('AUTH_EXIT','0')))
                OPS_ANDROID_KEYSTORE_PASSWORD='disposable-password-marker',
                OPS_ANDROID_KEY_ALIAS='fixture-alias', OPS_ANDROID_KEY_PASSWORD='disposable-key-password-marker',
                OPS_TICKET_SESSION_TOKEN='disposable-ticket-session-marker',
+               OPS_FUTURE_RUNTIME_SECRET='disposable-future-runtime-marker',
+               HTTP_PROXY='http://fixture.invalid:8123', SSH_AUTH_SOCK=str(root / 'fixture-agent'),
+               FIXTURE_AGENT=str(root / 'fixture-agent'), GIT_CONFIG_COUNT='0',
                PIXEL_DEVICE_SSH_PASSWORD='disposable-bootstrap-password-marker')
     adapter = repo / 'tools/cloud/deploy-env.sh'
     report = root / 'report.json'
     inspect = '''import json,os,pathlib,stat,subprocess,sys
 assert not os.environ.get('OPS_TICKET_SESSION_TOKEN'), 'Deployment inherited Ticket browser session'
+assert 'OPS_FUTURE_RUNTIME_SECRET' not in os.environ, 'Deployment inherited unknown runtime input'
+assert os.environ['HTTP_PROXY']=='http://fixture.invalid:8123' and os.environ['SSH_AUTH_SOCK']==os.environ['FIXTURE_AGENT'] and os.environ['GIT_CONFIG_COUNT']=='0', 'Ordinary proxy/authentication inputs changed'
 home=pathlib.Path(os.environ['HOME']); config=home/'.ssh/config'
 state=subprocess.check_output(['ssh','-G',sys.argv[1]],stderr=subprocess.DEVNULL,text=True)
 settings=dict(line.split(' ',1) for line in state.splitlines())
@@ -266,7 +284,8 @@ else:
         if background:
             return subprocess.Popen(args, start_new_session=True, **kwargs)
         result = subprocess.run(args, timeout=60, **kwargs)
-        for marker in ['tskey-client-disposable-fixture-oauth-marker', 'disposable-password-marker', 'disposable-key-password-marker', 'disposable-ticket-session-marker', 'disposable-bootstrap-password-marker', env['OPS_DEPLOY_SSH_KEY_B64']]:
+        assert env['OPS_FUTURE_RUNTIME_SECRET']=='disposable-future-runtime-marker', 'Caller runtime input changed'
+        for marker in ['tskey-client-disposable-fixture-oauth-marker', 'disposable-password-marker', 'disposable-key-password-marker', 'disposable-ticket-session-marker', 'disposable-future-runtime-marker', 'disposable-bootstrap-password-marker', env['OPS_DEPLOY_SSH_KEY_B64']]:
             assert marker not in result.stdout + result.stderr, 'A runtime value was printed'
         return result
 
@@ -672,14 +691,30 @@ else:
             assert not state.stdout.strip() or state.stdout.strip().startswith('Z'), 'A cancelled deployment process is still running'
         restored()
     # The Mac route reuses its own access without rewriting the user's config.
-    command = ['python3', '-c', '''import os,pathlib
+    mac_signer = root / 'mac-signing.keystore'
+    mac_signer.write_bytes(b'disposable-mac-signing-marker')
+    mac_signer.chmod(0o600)
+    command = ['python3', '-c', '''import os,pathlib,sys
 assert not os.environ.get('OPS_TICKET_SESSION_TOKEN'), 'Mac deployment inherited Ticket browser session'
+assert 'OPS_FUTURE_RUNTIME_SECRET' not in os.environ, 'Mac deployment inherited unknown runtime input'
 assert pathlib.Path(os.environ['HOME']+'/.ssh/config').read_text()=='Host unrelated\\n  HostName example.invalid\\n'
 assert not any(os.environ.get(k) for k in ['OPS_DEPLOY_SSH_KEY_B64','OPS_DEPLOY_KNOWN_HOSTS_B64','OPS_TAILSCALE_OAUTH_SECRET','OPS_ANDROID_KEYSTORE_B64'])
+if sys.argv[1]=='pixel':
+    assert os.environ['OPS_ANDROID_KEYSTORE_FILE']==sys.argv[2], 'Mac signing override changed'
+    assert pathlib.Path(sys.argv[2]).read_bytes()==b'disposable-mac-signing-marker'
+    assert os.environ['OPS_ANDROID_KEYSTORE_PASSWORD']=='disposable-password-marker'
+    assert os.environ['OPS_ANDROID_KEY_ALIAS']=='fixture-alias' and os.environ['OPS_ANDROID_KEY_PASSWORD']=='disposable-key-password-marker'
+    assert pathlib.Path(os.environ['PIXEL_SSH_IDENTITY_FILE']).name=='pixel_ssh'
+    assert pathlib.Path(os.environ['PIXEL_SSH_KNOWN_HOSTS_FILE']).name=='known_hosts'
+else:
+    assert not any(os.environ.get(k) for k in ['OPS_ANDROID_KEYSTORE_FILE','OPS_ANDROID_KEYSTORE_PASSWORD','OPS_ANDROID_KEY_ALIAS','OPS_ANDROID_KEY_PASSWORD'])
 ''']
-    result = invoke(command=command, provider='mac', extra={'AUTH_DEBUG': 'banner', 'AUTH_DEBUG_SECRET': leak})
-    assert result.returncode == 0, result.stderr
-    restored()
+    for target in ['server', 'pixel']:
+        result = invoke(target, command=command + [target, str(mac_signer)], provider='mac',
+                        extra={'AUTH_DEBUG': 'banner', 'AUTH_DEBUG_SECRET': leak, 'OPS_ANDROID_KEYSTORE_FILE': str(mac_signer)})
+        assert result.returncode == 0, result.stderr
+        assert mac_signer.read_bytes()==b'disposable-mac-signing-marker' and stat.S_IMODE(mac_signer.stat().st_mode)==0o600
+        restored()
     report.unlink(missing_ok=True)
     result = invoke(extra={'AUTH_EXIT': '255', 'AUTH_STDERR': leak}, command=command, provider='mac')
     assert result.returncode != 0 and leak in result.stderr and not report.exists()
