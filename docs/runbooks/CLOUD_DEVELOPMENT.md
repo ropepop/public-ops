@@ -445,33 +445,22 @@ map entry establishes route selection at that sample, not reachability or
 authentication; the original pinned SSH check remains the authentication gate.
 Native `tailscale wait` does not wait for this selected peer. The owner records
 elapsed times for Tailscale startup and the SSH preflight.
-If SSH times out before its banner and the bounded TSMP probe responds, the
-same owner makes one five-second native `tailscale nc` stream through its
-existing socket, keeping stdin open while reading at most 1 KiB. It reports
-only whether an SSH banner arrived, elapsed time, client exit and a fixed
-error category. This later stream does not establish earlier readiness,
-authentication or the server's reason for a failure. Failed SSH still blocks
-deployment. No response contents are retained or printed, and
-timeout/cancellation removes the diagnostic client.
+Cursor retains only a failed original SSH attempt's error output in one
+user-owned, mode-0600 temporary file outside credential-runtime cleanup.
+The typed failure summary reports its path, the original exit code, fixed
+error category and observed configuration/proxy/identification/banner/key-
+exchange/authentication markers. Allocation or copy failure reports no retained
+path and still preserves the original typed failure. `false` means unobserved;
+`null` means the source log was unavailable. Neither proves transport absence.
+Successful checks and cancellation before failure retain no error file.
 
-Cursor's original SSH preflight records native verbose output only in its
-private temporary file. On failure, the existing parser reports whether it
-observed the owned SSH configuration, a proxy attempt, local identification
-write, the remote SSH banner, an exact-target native `nc` dial error and a
-proxy error independently of the primary timeout classification. Native status
-also supplies self-IP presence before and after SSH. Local identification is
-client progress, not remote receipt or evidence of the timeout's cause.
-`false` means the marker was not observed in the bounded log; `null`
-means that log could not be read. Daemon-log availability is reported
-separately. These observations do not establish authentication or authorize
-deployment. Raw paths, arguments, fingerprints and log text stay private;
-the owner removes the captures on exit. Mac, Codex and delegated deployment
-commands retain their normal verbosity and timeouts.
-
-The pre-SSH TSMP experiment was withdrawn after actual Pixel checks timed
-out, and its switch and prerequisite were removed. The original strict SSH
-preflight remains the single deployment gate. The post-failure probes above
-are diagnosis of later connections, never a retry of the blocked command.
+The failure parser reads existing local status with a five-second limit and
+bounded private daemon output. It opens no subsequent target ping, TSMP or
+banner connection. The first failed SSH remains failed and blocks deployment;
+a later warm connection cannot relabel it. Keys, signing material, temporary
+configuration and the task daemon still disappear on exit. Read the retained
+error privately, keep it out of Git/reports, then remove it after classification.
+Mac, Codex and delegated commands retain their normal verbosity and timeouts.
 
 Pull/audit the current host mirror with the same server wrapper before changing configuration. Deploy and validate Ticket with the existing server owner; retain the reported release ID:
 

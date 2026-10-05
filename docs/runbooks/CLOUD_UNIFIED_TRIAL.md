@@ -304,6 +304,26 @@ unconfigured and TCP grants empty. A setup executor is not a fresh coding task.
   The app starts that video automatically through the existing public HTTPS/WSS
   route; cloud SSH is not the browser's video transport. Video admission,
   receipt and decoding still need direct evidence before proposing a repair.
+  At `e4a84228`, Cursor's next single original observer run proved configuration,
+  clock and binary receipt, with the app reporting receipt but no decoded or
+  displayed picture. It stopped before effects in 63.059 seconds, exit one.
+  The actual native event path is verified; remaining clock/input/decoder gates
+  and complete real journeys remain unproved.
+  Codex's same-source Firefox run did present fresh pictures and complete one
+  activation/code result, then stopped at cleanup after a single dismissal
+  (89.837 seconds, exit one). Source revealed the helper wrongly required
+  `closed` when an acknowledged successful row intentionally stays `succeeded`.
+  Its corrected condition retains every exact-frame/native-cleanup/freshness
+  requirement. The original run stays failed pending read-only postflight proof;
+  those physical effects must not be replayed.
+  The independent media portability repair removes the hardware-only decoder
+  preference, retaining the native decoder and existing latency setting. Ten
+  affected tests, the generated build and all 82 canonical Ticket web tests
+  passed locally. It still needs a saved cloud release and native Cursor trial;
+  it does not prove the sole cause of the old missing picture. The existing SSH
+  owner also removes later target probes and preserves only original failed
+  stderr privately. Its preservation/diagnostic fixture passed; old transport
+  and health-result failures remain unexplained.
 - Preserve retained phone results and use fresh bounded observations to stop
   on active or ambiguous work before the update. Exact durable trial results
   are available through the existing product session; an extra operator login

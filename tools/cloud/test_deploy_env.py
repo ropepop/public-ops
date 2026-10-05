@@ -17,6 +17,7 @@ import time
 ROOT = Path(__file__).resolve().parents[2]
 SSH = shutil.which('ssh')
 KEYGEN = shutil.which('ssh-keygen')
+MKTEMP = shutil.which('mktemp')
 
 
 with tempfile.TemporaryDirectory(prefix='deploy-env-check-', dir='/tmp') as raw:
@@ -53,7 +54,7 @@ while True:
     time.sleep(1)
 ''')
     (bin_dir / 'tailscale').write_text('''#!/usr/bin/env python3
-import json,os,pathlib,select,sys,time
+import json,os,pathlib,sys,time
 assert not os.environ.get('OPS_TICKET_SESSION_TOKEN'), 'VPN client inherited Ticket browser session'
 assert 'OPS_FUTURE_RUNTIME_SECRET' not in os.environ, 'VPN client inherited unknown runtime input'
 if os.environ.get('NETWORK_CALL_REPORT'):
@@ -63,7 +64,7 @@ if 'status' in sys.argv:
     count=pathlib.Path(os.environ['NETWORK_STATUS_COUNT'])
     number=int(count.read_text())+1 if count.exists() else 1
     count.write_text(str(number))
-    if os.environ.get('NETWORK_STATUS_WAIT'):
+    if os.environ.get('NETWORK_STATUS_WAIT') and (not os.environ.get('NETWORK_STATUS_WAIT_AFTER_SSH') or pathlib.Path(os.environ['NETWORK_SSH_STARTED_FILE']).exists()):
         pathlib.Path(os.environ['NETWORK_STATUS_WAIT']).write_text(json.dumps({'pid':os.getpid()}))
         time.sleep(120)
     if os.environ.get('NETWORK_SNAPSHOT_DIRECTORY'):
@@ -75,36 +76,6 @@ if 'status' in sys.argv:
     source=source or os.environ.get('NETWORK_STATUS_FILE')
     print(pathlib.Path(source).read_text() if source else '{"BackendState":"Running","Peer":{}}')
     raise SystemExit(int(os.environ.get('NETWORK_STATUS_EXIT','0')))
-if 'nc' in sys.argv:
-    pathlib.Path(os.environ['BANNER_PID_FILE']).write_text(str(os.getpid()))
-    if select.select([sys.stdin],[],[],0)[0] and not os.read(0,1):
-        raise SystemExit(0)
-    if os.environ.get('NETWORK_BANNER_WAIT'):
-        pathlib.Path(os.environ['NETWORK_BANNER_WAIT']).write_text(json.dumps({'pid':os.getpid()}))
-        time.sleep(120)
-    mode=os.environ['NETWORK_BANNER_MODE']
-    if mode=='banner':
-        print('SSH-2.0-'+os.environ['AUTH_DEBUG_SECRET'],flush=True)
-    elif mode=='non_ssh':
-        print(os.environ['AUTH_DEBUG_SECRET'],flush=True)
-    elif mode=='limit':
-        print(os.environ['AUTH_DEBUG_SECRET']*1024,end='',flush=True)
-    elif mode=='partial':
-        print('SSH-2.0-'+os.environ['AUTH_DEBUG_SECRET'],end='',flush=True)
-    elif mode=='eof':
-        raise SystemExit(0)
-    else:
-        raise SystemExit(2)
-    sys.stdin.read()
-    raise SystemExit(0)
-if 'ping' in sys.argv:
-    tsmp='--tsmp' in sys.argv
-    prefix='NETWORK_TSMP_' if tsmp else 'NETWORK_PING_'
-    if os.environ.get(prefix+'WAIT'):
-        pathlib.Path(os.environ[prefix+'WAIT']).write_text(json.dumps({'pid':os.getpid()}))
-        time.sleep(120)
-    print(pathlib.Path(os.environ[prefix+'FILE']).read_text())
-    raise SystemExit(int(os.environ.get(prefix+'EXIT','0')))
 if 'logout' in sys.argv:
     pathlib.Path(os.environ['LOGOUT_REPORT']).write_text('unexpected logout')
     raise SystemExit(1)
@@ -122,6 +93,10 @@ if 'up' in sys.argv and os.environ.get('TAILSCALE_WAIT'):
     time.sleep(120)
 ''')
     (bin_dir / 'socat').write_text('#!/bin/sh\nexit 0\n')
+    (bin_dir / 'mktemp').write_text('''#!/bin/bash
+if [[ "${ERROR_LOG_ALLOCATION_FAIL:-}" == 1 && "${1:-}" == *ops-ssh-error.* ]]; then exit 1; fi
+exec ''' + shlex.quote(MKTEMP) + ''' "$@"
+''')
     # Native OpenSSH parses the generated config. The auth double protects the
     # independent lifecycle contract without contacting production.
     (bin_dir / 'ssh').write_text('''#!/usr/bin/env python3
@@ -150,17 +125,24 @@ if debug and '-v' in sys.argv:
     if debug == 'unrelated':
         config = config.with_name('unrelated-config')
     print('debug1: '+str(config)+' line 1: Applying options for '+leak,file=sys.stderr)
-    if debug in {'proxy', 'local', 'banner', 'exit'}:
+    if debug in {'proxy', 'local', 'banner', 'kex', 'authenticated', 'exit'}:
         print('debug1: Executing proxy command: exec tailscale --socket='+str(config.parent/'tailscale.sock')+' nc '+leak+' 2222',file=sys.stderr)
-    if debug in {'local', 'banner', 'exit'}:
+    if debug in {'local', 'banner', 'kex', 'authenticated', 'exit'}:
         print('debug1: Local version string SSH-2.0-'+leak,file=sys.stderr)
-    if debug in {'banner', 'exit'}:
+    if debug in {'banner', 'kex', 'authenticated', 'exit'}:
         print('debug1: Remote protocol version 2.0, remote software version '+leak,file=sys.stderr)
+    if debug in {'kex', 'authenticated', 'exit'}:
+        print('debug1: SSH2_MSG_NEWKEYS received',file=sys.stderr,end='\\r\\n' if debug=='exit' else '\\n')
+    if debug in {'authenticated', 'exit'}:
+        print('Authenticated to '+leak+' (via proxy) using "publickey".',file=sys.stderr,end='\\r\\n' if debug=='exit' else '\\n')
     if debug == 'exit':
         print('debug1: Exit status 1',file=sys.stderr,end='\\r\\n')
 if os.environ.get('SSH_STDERR_REPORT'):
+    sys.stderr.flush()
     meta=os.fstat(2)
-    pathlib.Path(os.environ['SSH_STDERR_REPORT']).write_text(json.dumps({'regular':stat.S_ISREG(meta.st_mode),'mode':meta.st_mode & 0o777}))
+    included = pathlib.Path(os.environ['HOME']+'/.ssh/config').read_text().splitlines()[0].split('"')[1]
+    original = pathlib.Path(included).with_name('ssh-check.log')
+    pathlib.Path(os.environ['SSH_STDERR_REPORT']).write_text(json.dumps({'regular':stat.S_ISREG(meta.st_mode),'mode':meta.st_mode & 0o777,'original_stderr':original.read_bytes().hex()}))
 for setting, name in [('SSH_LOG_KIND','ssh-check.log'),('DAEMON_LOG_KIND','tailscale.log')]:
     if os.environ.get(setting):
         included = pathlib.Path(os.environ['HOME']+'/.ssh/config').read_text().splitlines()[0].split('"')[1]
@@ -194,10 +176,12 @@ exec ''' + shlex.quote(shutil.which('python3')) + ''' "$@"
     saved.chmod(0o600)
     temp = root / 'runtime'
     temp.mkdir()
+    unrelated = temp / 'unrelated.txt'
+    unrelated.write_bytes(b'unrelated-private-file')
+    unrelated.chmod(0o640)
     daemon_pid_file = root / 'daemon.pid'
     daemon_state_file = root / 'daemon-state'
     logout_report = root / 'logout-report'
-    banner_pid_file = root / 'banner.pid'
     status_count = root / 'status-count'
     ssh_started = root / 'ssh-started'
     ready_status = root / 'ready-status.json'
@@ -207,7 +191,7 @@ exec ''' + shlex.quote(shutil.which('python3')) + ''' "$@"
                       for target, address in [('server', '192.0.2.1'), ('pixel', '192.0.2.1')]}}
     ready_status.write_text(json.dumps(ready))
     env = dict(os.environ, HOME=str(home), TMPDIR=str(temp), PATH=str(bin_dir) + ':' + os.environ['PATH'], REAL_SSH=SSH,
-               BANNER_PID_FILE=str(banner_pid_file), NETWORK_STATUS_COUNT=str(status_count),
+               NETWORK_STATUS_COUNT=str(status_count),
                NETWORK_SSH_STARTED_FILE=str(ssh_started), NETWORK_READY_STATUS_FILE=str(ready_status),
                DAEMON_PID_FILE=str(daemon_pid_file), DAEMON_STATE_FILE=str(daemon_state_file), LOGOUT_REPORT=str(logout_report))
     env.update(OPS_DEPLOY_SSH_KEY_B64=base64.b64encode(key.read_bytes()).decode(),
@@ -289,7 +273,7 @@ else:
             assert marker not in result.stdout + result.stderr, 'A runtime value was printed'
         return result
 
-    def restored(config_present=True):
+    def restored(config_present=True, failed_ssh=False):
         status_count.unlink(missing_ok=True)
         ssh_started.unlink(missing_ok=True)
         if config_present:
@@ -297,6 +281,13 @@ else:
         else:
             assert not config.exists()
         assert not list(temp.glob('ops-deploy.*')), 'Task credentials or sockets remained'
+        errors = list(temp.glob('ops-ssh-error.*'))
+        assert len(errors) == (1 if failed_ssh else 0), 'Successful/cancelled task retained errors or failed task lost its original error'
+        for error in errors:
+            assert error.is_file() and not error.is_symlink() and stat.S_IMODE(error.stat().st_mode) == 0o600
+            assert error.stat().st_uid == os.getuid()
+            error.unlink()
+        assert unrelated.read_bytes() == b'unrelated-private-file' and stat.S_IMODE(unrelated.stat().st_mode) == 0o640
         assert saved.read_bytes() == b'disposable-persistent-state-marker'
         assert stat.S_IMODE(saved.stat().st_mode) == 0o600
         assert stat.S_IMODE(persistent.stat().st_mode) == 0o700
@@ -312,10 +303,6 @@ else:
             state = subprocess.run(['ps', '-p', daemon_pid_file.read_text(), '-o', 'stat='], capture_output=True, text=True)
             assert not state.stdout.strip() or state.stdout.strip().startswith('Z'), 'Task VPN process remained'
             daemon_pid_file.unlink()
-        if banner_pid_file.exists():
-            state = subprocess.run(['ps', '-p', banner_pid_file.read_text(), '-o', 'stat='], capture_output=True, text=True)
-            assert not state.stdout.strip() or state.stdout.strip().startswith('Z'), 'Diagnostic left the native stream client alive'
-            banner_pid_file.unlink()
 
     # Native up can finish before control delivers the selected peer. Only the
     # final verified snapshot may precede the one SSH attempt; inactive peers
@@ -393,16 +380,14 @@ else:
         restored()
     for fields in [{'OPS_DEPLOY_SSH_KEY_B64': ''}, {'OPS_TAILSCALE_OAUTH_SECRET': ''},
                    {'OPS_TAILSCALE_OAUTH_SECRET': 'invalid oauth marker'},
-                   {'OPS_DEPLOY_SSH_KEY_B64': 'invalid base64'}, {'AUTH_EXIT': '255'}]:
+                   {'OPS_DEPLOY_SSH_KEY_B64': 'invalid base64'}]:
         report.unlink(missing_ok=True)
         result = invoke(extra=fields)
         assert result.returncode != 0 and not report.exists()
         restored()
-    # Exercise the failure boundary with hostile native-tool data. Diagnostics
-    # must select this destination only and never turn failed auth into a deploy.
+    # Preserve the first failed SSH receipt, without another target connection.
+    # Hostile native text stays private; stage facts never turn failure into deploy.
     network_status = root / 'network-status.json'
-    network_ping = root / 'network-ping.txt'
-    network_tsmp = root / 'network-tsmp.txt'
     network_log = root / 'network-log.txt'
     network_calls = root / 'network-calls.jsonl'
     ssh_capture = root / 'ssh-capture.json'
@@ -416,80 +401,57 @@ else:
                                          'InNetworkMap': True, 'InMagicSock': True, 'InEngine': False,
                                          'RxBytes': 0, 'TxBytes': 10, 'HostName': leak},
                              'other': {'TailscaleIPs': ['192.0.2.1'], 'Online': False, 'AuthURL': leak}},
-                    'AuthURL': leak},
-         'pong from '+leak+' (192.0.2.1) via DERP(waw) in 12ms\n', 0),
+                    'AuthURL': leak}),
         ('pixel', {'BackendState': leak, 'Self': {'ID': 'n'+leak+'\nCNTRL', 'TailscaleIPs': None},
                    'Peer': {'other': {'TailscaleIPs': ['192.0.2.1'], 'Online': True, 'PrivateKey': leak}},
-                   'User': {'Secret': leak}},
-         'no response from '+leak+'; timed out\n', 1),
+                   'User': {'Secret': leak}}),
     ]
     diagnostic_fields = {'backend_state', 'self_id', 'self_ip_present', 'peer_present', 'peer_online', 'peer_active',
                          'peer_in_network_map', 'peer_in_magic_sock', 'peer_in_engine',
-                         'peer_rx_zero', 'peer_tx_zero', 'status_error', 'ping_responded',
-                         'ping_route', 'ping_error', 'derp_regions', 'log_categories', 'ssh_exit', 'ssh_error',
-                         'peer_sample_phase', 'tsmp_attempted', 'tsmp_responded', 'tsmp_error',
-                         'native_banner_attempted', 'native_banner_phase', 'native_banner_received',
-                         'native_banner_client_exit', 'native_banner_error', 'native_banner_elapsed_ms',
-                         'ssh_config_applied', 'ssh_proxy_attempted', 'ssh_local_identification_written',
-                         'ssh_remote_banner_received', 'ssh_native_nc_dial_error', 'ssh_proxy_error_detected',
-                         'daemon_log_available', 'pre_ssh_status_error', 'pre_ssh_backend_state',
-                         'pre_ssh_self_ip_present', 'pre_ssh_peer_present', 'pre_ssh_peer_online', 'pre_ssh_peer_in_network_map',
+                         'peer_rx_zero', 'peer_tx_zero', 'status_error', 'derp_regions', 'log_categories', 'ssh_exit', 'ssh_error',
+                         'ssh_error_file', 'ssh_config_applied', 'ssh_proxy_attempted', 'ssh_local_identification_written',
+                         'ssh_remote_banner_received', 'ssh_key_exchange_completed', 'ssh_authenticated',
+                         'ssh_native_nc_dial_error', 'ssh_proxy_error_detected', 'daemon_log_available',
+                         'pre_ssh_status_error', 'pre_ssh_backend_state', 'pre_ssh_self_ip_present',
+                         'pre_ssh_peer_present', 'pre_ssh_peer_online', 'pre_ssh_peer_in_network_map',
                          'pre_ssh_peer_in_engine', 'tailscale_up_elapsed_ms', 'ssh_preflight_elapsed_ms'}
-    tsmp_cases = {
-        'banner_timeout': ('pong from '+leak+' (192.0.2.1, 12345) via TSMP in 12ms\n', 0, True, 'none'),
-        'connect_timeout': ('ping '+leak+' timed out\nno reply\n', 1, False, 'timeout'),
-        'preflight_timeout': ('pong from '+leak+' (192.0.2.1) via DERP(waw) in 12ms\n', 0, False, 'command_failed'),
-    }
     ssh_cases = [
-        (255, 'Connection timed out during banner exchange '+leak, 'banner_timeout', 'banner'),
+        (255, 'Connection timed out during banner exchange '+leak, 'banner_timeout',
+         {'AUTH_DEBUG': 'local', 'ERROR_LOG_ALLOCATION_FAIL': '1'}),
+        (255, 'Connection timed out during banner exchange '+leak, 'banner_timeout', {'AUTH_DEBUG': 'local'}),
         (255, 'ssh: connect to host '+leak+' port 2222: Connection timed out', 'connect_timeout'),
         (255, 'Host key verification failed. '+leak, 'host_key_verification'),
-        (255, 'root@'+leak+': Permission denied (publickey).', 'permission_denied'),
+        (255, 'root@'+leak+': Permission denied (publickey).', 'permission_denied', {'AUTH_DEBUG': 'kex'}),
         (255, 'ssh: connect to host '+leak+' port 2222: Connection refused', 'refused'),
         (255, 'ssh: connect to host '+leak+' port 2222: Network is unreachable', 'unreachable'),
         (255, 'tailscale nc: failed to dial '+leak, 'proxy_error'),
-        (1, '', 'remote_identity_check'),
+        (1, '', 'remote_identity_check', {'AUTH_DEBUG': 'exit'}),
         (124, '', 'preflight_timeout'),
-        (255, leak, 'unknown'),
-        (255, 'Connection timed out during banner exchange '+leak, 'banner_timeout', 'eof'),
-        (255, 'Connection timed out during banner exchange '+leak, 'banner_timeout', 'non_ssh'),
-        (255, 'Connection timed out during banner exchange '+leak, 'banner_timeout', 'limit'),
-        (255, 'Connection timed out during banner exchange '+leak, 'banner_timeout', None),
-        (255, 'Connection timed out during banner exchange '+leak, 'banner_timeout', 'partial'),
-        (255, 'ssh: connect to host '+leak+' port 2222: Connection timed out', 'connect_timeout', 'banner'),
-        (255, 'Connection refused '+leak, 'refused', None, {'AUTH_DEBUG': 'config'}),
-        (255, 'Connection timed out during banner exchange '+leak, 'banner_timeout', 'banner', {'AUTH_DEBUG': 'proxy'}),
-        (255, 'Permission denied (publickey). '+leak, 'permission_denied', None, {'AUTH_DEBUG': 'banner'}),
-        (1, '', 'remote_identity_check', None, {'AUTH_DEBUG': 'exit'}),
-        (255, leak, 'unknown', None, {'AUTH_DEBUG': 'unrelated'}),
-        (255, leak, 'unknown', None, {'AUTH_DEBUG': 'banner', 'SSH_LOG_KIND': 'missing', 'DAEMON_LOG_KIND': 'missing'}),
-        (255, leak, 'unknown', None, {'AUTH_DEBUG': 'banner', 'SSH_LOG_KIND': 'directory', 'DAEMON_LOG_KIND': 'directory'}),
-        (255, 'Connection timed out during banner exchange '+leak, 'banner_timeout', 'banner', {'PRE_STATUS_KIND': 'starting'}),
-        (255, 'Connection timed out during banner exchange '+leak, 'banner_timeout', 'banner',
+        (255, leak, 'unknown', {'AUTH_DEBUG': 'authenticated'}),
+        (255, 'Connection refused '+leak, 'refused', {'AUTH_DEBUG': 'config'}),
+        (255, 'Connection timed out during banner exchange '+leak, 'banner_timeout', {'AUTH_DEBUG': 'proxy'}),
+        (255, 'Permission denied (publickey). '+leak, 'permission_denied', {'AUTH_DEBUG': 'banner'}),
+        (255, leak, 'unknown', {'AUTH_DEBUG': 'unrelated'}),
+        (255, leak, 'unknown', {'AUTH_DEBUG': 'banner', 'SSH_LOG_KIND': 'missing', 'DAEMON_LOG_KIND': 'missing'}),
+        (255, leak, 'unknown', {'AUTH_DEBUG': 'banner', 'SSH_LOG_KIND': 'directory', 'DAEMON_LOG_KIND': 'directory'}),
+        (255, 'Connection timed out during banner exchange '+leak, 'banner_timeout', {'PRE_STATUS_KIND': 'starting'}),
+        (255, 'Connection timed out during banner exchange '+leak, 'banner_timeout',
          {'AUTH_DEBUG': 'local', 'PRE_STATUS_KIND': 'self_only', 'DIAL_ERROR_TARGET': 'selected'}),
-        (255, 'Connection timed out during banner exchange '+leak, 'banner_timeout', 'banner',
+        (255, 'Connection timed out during banner exchange '+leak, 'banner_timeout',
          {'AUTH_DEBUG': 'local', 'PRE_STATUS_KIND': 'self_absent', 'DIAL_ERROR_TARGET': 'wrong_ip'}),
-        (255, 'Connection timed out during banner exchange '+leak, 'banner_timeout', 'banner',
+        (255, 'Connection timed out during banner exchange '+leak, 'banner_timeout',
          {'AUTH_DEBUG': 'local', 'PRE_STATUS_KIND': 'self_malformed', 'DIAL_ERROR_TARGET': 'wrong_port'}),
     ]
     for index, case in enumerate(ssh_cases):
         ssh_exit, ssh_stderr, ssh_error = case[:3]
-        banner_mode = case[3] if len(case) >= 4 else None
-        debug_fields = case[4] if len(case) > 4 else {}
-        target, status, ping, ping_exit = cases[index % len(cases)]
+        debug_fields = case[3] if len(case) > 3 else {}
+        target, status = cases[index % len(cases)]
         if debug_fields.get('DIAL_ERROR_TARGET'):
             address, port = ('192.0.2.1', '22') if target == 'server' else ('192.0.2.1', '2222')
             if debug_fields['DIAL_ERROR_TARGET'] == 'wrong_ip': address = '192.0.2.1'
             if debug_fields['DIAL_ERROR_TARGET'] == 'wrong_port': port = '12345'
             ssh_stderr += '\nDial("'+address+'", '+port+'): '+leak
         network_status.write_text(json.dumps(status))
-        network_ping.write_text(ping)
-        tsmp, tsmp_exit, tsmp_responded, tsmp_error = tsmp_cases.get(ssh_error, (leak, 1, None, 'not_run'))
-        if ssh_error == 'banner_timeout' and banner_mode is None:
-            tsmp, tsmp_exit, tsmp_responded, tsmp_error = leak, 1, False, 'command_failed'
-        if ssh_error == 'connect_timeout' and banner_mode == 'banner':
-            tsmp, tsmp_exit, tsmp_responded, tsmp_error = tsmp_cases['banner_timeout']
-        network_tsmp.write_text(tsmp)
         before = {'BackendState': 'Starting', 'Peer': {}} if debug_fields.get('PRE_STATUS_KIND') == 'starting' else status
         if debug_fields.get('PRE_STATUS_KIND') in {'self_only', 'self_absent', 'self_malformed'}:
             before = {'BackendState': 'Running', 'Self': {}, 'Peer': {}}
@@ -498,131 +460,95 @@ else:
         pre_status.write_text(json.dumps(before))
         network_calls.unlink(missing_ok=True)
         report.unlink(missing_ok=True)
+        started = time.monotonic()
         result = invoke(target, extra={'AUTH_EXIT': str(ssh_exit), 'AUTH_STDERR': ssh_stderr,
-                                      'AUTH_DEBUG_SECRET': leak,
-                                      'SSH_STDERR_REPORT': str(ssh_capture),
-                                      'NETWORK_STATUS_FILE': str(network_status),
-                                      'NETWORK_PRE_STATUS_FILE': str(pre_status),
-                                      'NETWORK_PING_FILE': str(network_ping), 'NETWORK_LOG_FILE': str(network_log),
-                                      'NETWORK_PING_EXIT': str(ping_exit), 'NETWORK_CALL_REPORT': str(network_calls),
-                                      'NETWORK_TSMP_FILE': str(network_tsmp), 'NETWORK_TSMP_EXIT': str(tsmp_exit),
-                                      'NETWORK_BANNER_MODE': banner_mode or ''} | debug_fields)
+                                      'AUTH_DEBUG_SECRET': leak, 'SSH_STDERR_REPORT': str(ssh_capture),
+                                      'NETWORK_STATUS_FILE': str(network_status), 'NETWORK_PRE_STATUS_FILE': str(pre_status),
+                                      'NETWORK_LOG_FILE': str(network_log), 'NETWORK_CALL_REPORT': str(network_calls)} | debug_fields)
+        assert time.monotonic() - started < 6, 'Original failure diagnostics added a connection budget'
         output = result.stdout + result.stderr
         assert result.returncode != 0 and not report.exists(), 'Failed authentication ran the deployment child'
         diagnostics = [line.removeprefix('Cursor network diagnostic: ') for line in output.splitlines()
                        if line.startswith('Cursor network diagnostic: ')]
-        assert len(diagnostics) == 1, 'Failed SSH lost its safe network diagnosis before cleanup'
+        assert len(diagnostics) == 1, 'Original SSH exit/stage facts were lost when private receipt allocation failed'
         diagnostic = json.loads(diagnostics[0])
+        calls = [json.loads(line) for line in network_calls.read_text().splitlines()]
         failures = []
-        if any(value in output for value in [leak, '192.0.2.1', '2001:db8::1']):
-            failures.append('Private SSH/native-tool error text was printed')
-        if not {'ssh_exit', 'ssh_error'} <= diagnostic.keys():
-            failures.append('Safe SSH exit/error diagnosis was missing')
-        if not {'ssh_config_applied', 'ssh_proxy_attempted', 'ssh_local_identification_written', 'ssh_remote_banner_received'} <= diagnostic.keys():
-            failures.append('Native SSH preflight stage diagnostics were missing')
-        if not {'pre_ssh_self_ip_present', 'self_ip_present', 'ssh_native_nc_dial_error', 'ssh_proxy_error_detected'} <= diagnostic.keys():
-            failures.append('Independent local-IP and proxy-error facts were missing')
-        if not {'peer_sample_phase', 'tsmp_attempted', 'tsmp_responded', 'tsmp_error'} <= diagnostic.keys():
-            failures.append('Timeout-only encrypted-tunnel diagnosis was missing')
-        if not {'native_banner_attempted', 'native_banner_phase', 'native_banner_received', 'native_banner_client_exit',
-                'native_banner_error', 'native_banner_elapsed_ms'} <= diagnostic.keys():
-            failures.append('Post-TSMP native stream receipt was missing')
+        if sum(call[0] == 'ssh' for call in calls) != 1 or any('ping' in call or 'nc' in call for call in calls):
+            failures.append('Failed original SSH opened another target connection')
+        assert diagnostic['ssh_exit'] == ssh_exit and diagnostic['ssh_error'] == ssh_error, 'Original SSH exit/classification was lost'
+        retained = diagnostic.get('ssh_error_file')
+        captured = json.loads(ssh_capture.read_text())
+        assert captured['regular'] and captured['mode'] == 0o600
+        if debug_fields.get('SSH_LOG_KIND') or debug_fields.get('ERROR_LOG_ALLOCATION_FAIL'):
+            assert retained is None, 'Unavailable original error output fabricated a receipt'
+        else:
+            receipt = Path(retained) if isinstance(retained, str) else None
+            if receipt is None or not receipt.is_file() or receipt.is_symlink():
+                failures.append('Original failed SSH error output was not retained')
+            assert not failures, '; '.join(failures)
+            assert receipt.parent == temp and receipt.name.startswith('ops-ssh-error.'), 'Receipt retained the whole credential runtime or escaped task temporary ownership'
+            assert receipt.read_bytes().hex() == captured['original_stderr'], 'Retained output differs from the original attempt'
+            assert stat.S_IMODE(receipt.stat().st_mode) == 0o600 and receipt.stat().st_uid == os.getuid(), 'Original error receipt is not private and task owned'
         assert not failures, '; '.join(failures)
+        assert not any(value in output for value in [leak, '192.0.2.1', '2001:db8::1']), 'Private native error text was printed'
         assert set(diagnostic) == diagnostic_fields
-        assert diagnostic['ssh_exit'] == ssh_exit and diagnostic['ssh_error'] == ssh_error, (
-            index, diagnostic['ssh_exit'], diagnostic['ssh_error'], ssh_exit, ssh_error)
         debug = debug_fields.get('AUTH_DEBUG')
-        stages = (None, None, None, None) if debug_fields.get('SSH_LOG_KIND') else (
-            debug in {'config', 'proxy', 'local', 'banner', 'exit'},
-            debug in {'proxy', 'local', 'banner', 'exit'},
-            debug in {'local', 'banner', 'exit'},
-            debug in {'banner', 'exit'},
+        stages = (None,) * 6 if debug_fields.get('SSH_LOG_KIND') else (
+            debug in {'config', 'proxy', 'local', 'banner', 'kex', 'authenticated', 'exit'},
+            debug in {'proxy', 'local', 'banner', 'kex', 'authenticated', 'exit'},
+            debug in {'local', 'banner', 'kex', 'authenticated', 'exit'},
+            debug in {'banner', 'kex', 'authenticated', 'exit'},
+            debug in {'kex', 'authenticated', 'exit'}, debug in {'authenticated', 'exit'},
         )
         assert tuple(diagnostic[name] for name in ['ssh_config_applied', 'ssh_proxy_attempted',
-                                                 'ssh_local_identification_written',
-                                                 'ssh_remote_banner_received']) == stages, 'Private SSH stage evidence was missing, misattributed or collapsed to false'
+                                                 'ssh_local_identification_written', 'ssh_remote_banner_received',
+                                                 'ssh_key_exchange_completed', 'ssh_authenticated']) == stages, 'Original SSH stages were misattributed or collapsed to false'
         native_dial_error = debug_fields.get('DIAL_ERROR_TARGET') == 'selected'
         assert diagnostic['ssh_native_nc_dial_error'] is (None if debug_fields.get('SSH_LOG_KIND') else native_dial_error)
         assert diagnostic['ssh_proxy_error_detected'] is (None if debug_fields.get('SSH_LOG_KIND') else native_dial_error or ssh_error == 'proxy_error')
         assert diagnostic['daemon_log_available'] is (not bool(debug_fields.get('DAEMON_LOG_KIND')))
-        assert diagnostic['peer_sample_phase'] == 'before_probes'
-        assert diagnostic['tsmp_attempted'] is (ssh_error in tsmp_cases)
-        assert diagnostic['tsmp_responded'] is tsmp_responded and diagnostic['tsmp_error'] == tsmp_error
-        banner_attempted = ssh_error == 'banner_timeout' and tsmp_responded is True
-        assert diagnostic['native_banner_attempted'] is banner_attempted
-        assert diagnostic['native_banner_phase'] == ('warm_after_tsmp' if banner_attempted else 'not_run')
-        if banner_attempted:
-            assert diagnostic['native_banner_received'] is (banner_mode == 'banner')
-            assert diagnostic['native_banner_error'] == {'banner': 'none', 'eof': 'eof', 'non_ssh': 'non_ssh_response',
-                                                        'limit': 'non_ssh_response', 'partial': 'timeout'}[banner_mode]
-            assert 0 <= diagnostic['native_banner_elapsed_ms'] < 6500
-        else:
-            assert diagnostic['native_banner_received'] is None and diagnostic['native_banner_client_exit'] is None
-            assert diagnostic['native_banner_elapsed_ms'] is None and diagnostic['native_banner_error'] == 'not_run'
-        assert json.loads(ssh_capture.read_text()) == {'regular': True, 'mode': 0o600}
         assert diagnostic['derp_regions'] == ([] if debug_fields.get('DAEMON_LOG_KIND') else [9])
         assert set(diagnostic['log_categories']) == (set() if debug_fields.get('DAEMON_LOG_KIND') else {'tls', 'derp', 'proxy', 'connectivity'})
-        calls = [json.loads(line) for line in network_calls.read_text().splitlines()]
         status_positions = [index for index, call in enumerate(calls) if 'status' in call]
         auth_position = next(index for index, call in enumerate(calls) if call[0] == 'ssh')
         initial_ready = target == 'server' and not debug_fields.get('PRE_STATUS_KIND')
         assert len(status_positions) == (2 if initial_ready else 3)
         assert all(position < auth_position for position in status_positions[:-1]) and auth_position < status_positions[-1]
-        # Before-SSH evidence is now the final verified target snapshot, rather
-        # than the possibly incomplete first control-map delivery.
         assert diagnostic['pre_ssh_status_error'] == 'none'
         assert diagnostic['pre_ssh_backend_state'] == 'Running' and diagnostic['pre_ssh_peer_present']
         assert diagnostic['pre_ssh_peer_in_engine'] is False and diagnostic['pre_ssh_self_ip_present']
         assert diagnostic['self_ip_present'] is (target == 'server')
         assert 0 <= diagnostic['tailscale_up_elapsed_ms'] < 4000 and 0 <= diagnostic['ssh_preflight_elapsed_ms'] < 4000
-        streams = [call for call in calls if 'nc' in call]
-        assert len(streams) == int(banner_attempted), 'Native stream ran outside the timeout diagnosis gate'
-        if streams:
-            assert streams[0][-2:] == ['192.0.2.1' if target == 'server' else '192.0.2.1', '22' if target == 'server' else '2222']
-        pings = [call for call in calls if 'ping' in call]
-        tsmp_calls = [call for call in pings if '--tsmp' in call]
-        assert len(pings) == 1 + (ssh_error in tsmp_cases)
-        assert len(tsmp_calls) == (ssh_error in tsmp_cases), 'TSMP ran outside the confirmed timeout gate'
-        assert calls.index(next(call for call in calls if 'status' in call)) < calls.index(pings[0])
-        for call in pings:
-            assert '--c=1' in call and '--timeout=5s' in call
-            assert call[-1] == ('192.0.2.1' if target == 'server' else '192.0.2.1')
         if target == 'server':
             assert diagnostic['backend_state'] == 'Running' and diagnostic['self_id'] == 'n12345678901CNTRL'
             assert diagnostic['peer_present'] and diagnostic['peer_online'] and not diagnostic['peer_active']
             assert diagnostic['peer_in_network_map'] and diagnostic['peer_in_magic_sock'] and not diagnostic['peer_in_engine']
             assert diagnostic['peer_rx_zero'] and diagnostic['peer_tx_zero'] is False
-            assert diagnostic['ping_responded'] and diagnostic['ping_route'] == 'derp' and diagnostic['ping_error'] == 'none'
         else:
             assert diagnostic['backend_state'] == 'unknown' and diagnostic['self_id'] is None
             assert not diagnostic['peer_present'] and diagnostic['peer_online'] is None
-            assert not diagnostic['ping_responded'] and diagnostic['ping_error'] == 'timeout'
-        restored()
-    # A wedged native diagnostic must still finish and remove its process.
-    network_status.write_text(leak)
-    network_wait = root / 'network-ping.pid'
-    report.unlink(missing_ok=True)
-    network_ping.write_text('pong from '+leak+' (192.0.2.1) via DERP(waw) in 12ms\n')
-    network_tsmp.write_text('pong from '+leak+' (192.0.2.1, 12345) via TSMP in 12ms\n')
-    for protocol, fields in [('ping', {'NETWORK_PING_WAIT': str(network_wait)}),
-                             ('tsmp', {'NETWORK_TSMP_WAIT': str(network_wait), 'AUTH_STDERR': 'Connection timed out during banner exchange'}),
-                             ('native_banner', {'NETWORK_BANNER_WAIT': str(network_wait),
-                                           'NETWORK_TSMP_FILE': str(network_tsmp), 'AUTH_STDERR': 'Connection timed out during banner exchange'})]:
-        network_calls.unlink(missing_ok=True)
-        started = time.monotonic()
-        result = invoke(extra={'AUTH_EXIT': '255', 'NETWORK_STATUS_FILE': str(network_status),
-                               'NETWORK_PING_FILE': str(network_ping)} | fields)
-        assert time.monotonic() - started < 12, 'Failure diagnostics blocked cleanup'
-        output = result.stdout + result.stderr
-        assert result.returncode != 0 and not report.exists() and leak not in output
-        diagnostic = json.loads(next(line.removeprefix('Cursor network diagnostic: ') for line in output.splitlines()
-                                     if line.startswith('Cursor network diagnostic: ')))
-        assert diagnostic['status_error'] == 'invalid' and diagnostic[protocol+'_error'] == 'timeout'
-        if protocol == 'native_banner':
-            assert diagnostic['native_banner_received'] is False and diagnostic['native_banner_elapsed_ms'] < 6500
-        state = subprocess.run(['ps', '-p', str(json.loads(network_wait.read_text())['pid']), '-o', 'stat='], capture_output=True, text=True)
-        assert not state.stdout.strip() or state.stdout.strip().startswith('Z'), 'Diagnostic left a native process alive'
-        restored()
+        restored(failed_ssh=not (debug_fields.get('SSH_LOG_KIND') or debug_fields.get('ERROR_LOG_ALLOCATION_FAIL')))
+    # The remaining diagnostic reads only the local daemon. A stalled read
+    # must preserve the original failure, stop at its budget and clean up.
+    network_wait = root / 'network-status.pid'
+    network_calls.unlink()
+    started = time.monotonic()
+    result = invoke(extra={'AUTH_EXIT': '255', 'AUTH_STDERR': leak,
+                           'NETWORK_STATUS_WAIT': str(network_wait), 'NETWORK_STATUS_WAIT_AFTER_SSH': '1',
+                           'NETWORK_CALL_REPORT': str(network_calls)})
+    elapsed = time.monotonic() - started
+    assert 5 <= elapsed < 8, 'Local diagnostics did not retain their bounded read budget'
+    diagnostic = json.loads(next(line.removeprefix('Cursor network diagnostic: ') for line in result.stderr.splitlines()
+                                 if line.startswith('Cursor network diagnostic: ')))
+    assert result.returncode != 0 and not report.exists() and diagnostic['status_error'] == 'timeout'
+    assert diagnostic['ssh_exit'] == 255 and Path(diagnostic['ssh_error_file']).read_bytes() == (leak+'\n').encode()
+    calls = [json.loads(line) for line in network_calls.read_text().splitlines()]
+    assert sum(call[0] == 'ssh' for call in calls) == 1 and not any('ping' in call or 'nc' in call for call in calls)
+    state = subprocess.run(['ps', '-p', str(json.loads(network_wait.read_text())['pid']), '-o', 'stat='], capture_output=True, text=True)
+    assert not state.stdout.strip() or state.stdout.strip().startswith('Z'), 'Local diagnostics left a process alive'
+    print('Local failure diagnosis: %.2fs; original exit/error retained and no second target connection.' % elapsed)
+    restored(failed_ssh=True)
     # The native kernel lock holds the entire shared state/config lifetime.
     # A cancelled waiter must leave the active daemon and deployment untouched.
     command = ['python3', '-c', inspect, 'example.invalid', 'nc 192.0.2.1 22', '192.0.2.1', str(report), 'wait']
@@ -666,12 +592,7 @@ else:
     restored()
     for fields, delegated in [({}, command), ({'AUTH_WAIT': str(report)}, ['true']), ({'TAILSCALE_WAIT': str(report)}, ['true']),
                               ({'NETWORK_STATUS_WAIT': str(report)}, ['true']),
-                              ({'AUTH_EXIT': '255', 'AUTH_STDERR': 'Connection timed out during banner exchange',
-                                'NETWORK_STATUS_FILE': str(network_status), 'NETWORK_PING_FILE': str(network_ping),
-                                'NETWORK_TSMP_WAIT': str(report)}, ['true']),
-                              ({'AUTH_EXIT': '255', 'AUTH_STDERR': 'Connection timed out during banner exchange',
-                                'NETWORK_STATUS_FILE': str(network_status), 'NETWORK_PING_FILE': str(network_ping),
-                                'NETWORK_TSMP_FILE': str(network_tsmp), 'NETWORK_BANNER_WAIT': str(report)}, ['true'])]:
+                              ({'AUTH_EXIT': '255', 'NETWORK_STATUS_WAIT': str(report), 'NETWORK_STATUS_WAIT_AFTER_SSH': '1'}, ['true'])]:
         report.unlink(missing_ok=True)
         network_calls.unlink(missing_ok=True)
         process = invoke(extra=fields | {'NETWORK_CALL_REPORT': str(network_calls)}, command=delegated, background=True)
@@ -683,13 +604,13 @@ else:
         os.kill(process.pid, signal.SIGTERM)
         stdout, stderr = process.communicate(timeout=10)
         assert process.returncode != 0
-        if 'NETWORK_STATUS_WAIT' in fields:
+        if 'NETWORK_STATUS_WAIT' in fields and not fields.get('NETWORK_STATUS_WAIT_AFTER_SSH'):
             calls = [json.loads(line) for line in network_calls.read_text().splitlines()]
             assert not any(call[0] == 'ssh' for call in calls), 'Cancelled readiness started SSH'
         for pid in [proof['pid']] + ([proof['worker']] if 'worker' in proof else []):
             state = subprocess.run(['ps', '-p', str(pid), '-o', 'stat='], capture_output=True, text=True)
             assert not state.stdout.strip() or state.stdout.strip().startswith('Z'), 'A cancelled deployment process is still running'
-        restored()
+        restored(failed_ssh=bool(fields.get('NETWORK_STATUS_WAIT_AFTER_SSH')))
     # The Mac route reuses its own access without rewriting the user's config.
     mac_signer = root / 'mac-signing.keystore'
     mac_signer.write_bytes(b'disposable-mac-signing-marker')
