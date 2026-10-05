@@ -103,7 +103,6 @@ for component in $components; do
       python3 infra/example.invalid/tiny-vless/test_host_policy.py
       (cd infra/example.invalid/netdata/web-client && npm test && npm run build)
       python3 tools/example.invalid/test_compose_rollback.py
-      bash tools/example.invalid/test_deployment_reporting.sh
       bash tools/example.invalid/test_host_mirror_secret_policy.sh
       python3 tools/example.invalid/rust/tests/release_env_e2e.py
       bash tools/example.invalid/test_satiksme_analyzer_secret_migration.sh ;;

@@ -102,6 +102,9 @@ Use the same named profile for setup and checks:
 | `pixel-tools` | Registry, transport, cleanup, monitoring and documentation checks |
 | `pixel-keyboard-container` | Separate isolated keyboard process check; requires a running Docker daemon |
 
+Deployment-reporting integration belongs to `logging` and runs once under
+`all`. Changes to deployment behavior should check both `logging` and `infra`.
+
 The explicit container setup profile installs missing `docker.io` on Linux
 through the existing package installer and grants its current Build user Docker
 group access when needed. A fresh runtime must receive that group membership.
