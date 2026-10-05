@@ -160,6 +160,19 @@ cp "${REPO_ROOT}/tools/verify_apk_signer.sh" "${TEST_ROOT}/tools/verify_apk_sign
 chmod +x "${TEST_ROOT}/tools/deploy_orchestrator_apk.sh"
 cp "${REPO_ROOT}/tools/transport.sh" "${TEST_ROOT}/tools/transport.sh"
 touch "${TEST_ROOT}/android/app/build/outputs/apk/debug/app-debug.apk"
+cat > "${TEST_ROOT}/tools/build_orchestrator_apk.sh" <<'EOF_BUILD'
+#!/usr/bin/env bash
+set -euo pipefail
+printf 'build\n' >> "${FAKE_STATE_DIR:?}/commands"
+EOF_BUILD
+chmod +x "${TEST_ROOT}/tools/build_orchestrator_apk.sh"
+cat > "${TMP_ROOT}/bin/apksigner" <<'EOF_SIGNER'
+#!/usr/bin/env bash
+set -euo pipefail
+printf 'signer\n' >> "${FAKE_STATE_DIR:?}/commands"
+printf 'Signer #1 certificate SHA-256 digest: a52b49620dbfe650b8bd23dfed9d402874670058c21169f24cd9a700945dcee9\n'
+EOF_SIGNER
+chmod +x "${TMP_ROOT}/bin/apksigner"
 cat > "${TEST_ROOT}/release/release-manifest.json" <<'EOF_MANIFEST'
 {"componentId":"ssh","releaseId":"ssh-fixture","artifacts":[{"id":"dropbear-bundle","fileName":"dropbear-bundle.tar","sha256":"1e6ed65d77d6364eeaed5a745ba5c4985ae2b700dd85d7cf7f027bdf294a33fc","url":"/data/local/pixel-stack/conf/runtime/artifacts/sha256/1e6ed65d77d6364eeaed5a745ba5c4985ae2b700dd85d7cf7f027bdf294a33fc"}]}
 EOF_MANIFEST
@@ -185,6 +198,7 @@ case "${cmd}" in
     printf 'device\n'
     ;;
   install)
+    printf 'install %s\n' "$*" >> "${state_dir}/commands"
     ;;
   push)
     ;;
@@ -195,7 +209,10 @@ case "${cmd}" in
     fi
     case "${shell_cmd}" in
       *"pm path lv.jolkins.pixelorchestrator"*)
-        printf 'package:/data/app/base.apk\n'
+        printf 'pm-path\n' >> "${state_dir}/commands"
+        printf '%s\n' "${FAKE_PM_OUTPUT-package:/data/app/base.apk}"
+        printf 'synthetic-private-pm-error\n' >&2
+        exit "${FAKE_PM_EXIT:-0}"
         ;;
       *"cmd deviceidle whitelist"*)
         ;;
@@ -205,7 +222,8 @@ case "${cmd}" in
         printf '%s\n' 'lv.jolkins.pixelorchestrator/lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationNotificationListenerService'
         ;;
       *"hash_one '/data/app/base.apk'"*)
-        printf '%s\n' 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
+        printf 'apk-hash\n' >> "${state_dir}/commands"
+        printf '%s\n' "${FAKE_APK_HASH-e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855}"
         ;;
       *"test -s /data/local/pixel-stack/conf/runtime/components/ssh/release-manifest.json"*)
         ;;
@@ -215,6 +233,7 @@ case "${cmd}" in
       *"am force-stop "*|*"logcat -c"*)
         ;;
       *"am start-foreground-service -n "*)
+        printf 'dispatch\n' >> "${state_dir}/commands"
         rm -f "${state_dir}/action-result-consumed-${run_id}"
         dispatch_output='Starting service: Intent { cmp=lv.jolkins.pixelorchestrator/.app.SupervisorService }'
         printf '%s\n' "${FAKE_DISPATCH_OUTPUT-${dispatch_output}}"
@@ -313,6 +332,7 @@ run_script() {
   DEPLOY_TIMING_REPORTER="${TIMING_REPORTER}" \
   DEPLOY_TIMING_CAPTURE="${TIMING_CAPTURE}" \
   DEPLOY_TIMING_TEST_SLEEP="${DEPLOY_TIMING_TEST_SLEEP:-0}" \
+  PIXEL_APKSIGNER="${TMP_ROOT}/bin/apksigner" \
   "$@"
 }
 
@@ -332,6 +352,117 @@ wait_for_timing_line() {
 }
 
 mkdir -p "${TMP_ROOT}/state"
+for action in health health_component; do
+  health_args=(--action "${action}")
+  [[ "${action}" != health_component ]] || health_args+=(--component ticket_screen)
+  for observation in transport-empty transport-path empty malformed; do
+    pm_output='package:/data/app/base.apk'
+    pm_exit=0
+    expected_exit=1
+    case "${observation}" in
+      transport-empty) pm_output=''; pm_exit=255; expected_exit=255 ;;
+      transport-path) pm_exit=17; expected_exit=17 ;;
+      empty) pm_output='' ;;
+      malformed) pm_output='synthetic-unexpected-package-observation' ;;
+    esac
+    : > "${TMP_ROOT}/state/commands"
+    guard_log="${TMP_ROOT}/guard-${action}-${observation}.log"
+    set +e
+    FAKE_PM_OUTPUT="${pm_output}" FAKE_PM_EXIT="${pm_exit}" FAKE_DISPATCH_OUTPUT='' \
+      run_script "${TEST_ROOT}/tools/deploy_orchestrator_apk.sh" \
+      --device fake-device --skip-build --profile fast "${health_args[@]}" >"${guard_log}" 2>&1
+    guard_exit=$?
+    set -e
+    if (( guard_exit != expected_exit )) ||
+      rg -q '^(signer$|install |dispatch$)' "${TMP_ROOT}/state/commands" ||
+      rg -Fq 'synthetic-private-pm-error' "${guard_log}"; then
+      echo "FAIL: ${action} ${observation} lost package status or reached installation/dispatch" >&2
+      exit 1
+    fi
+    [[ "$(rg -c '^pm-path$' "${TMP_ROOT}/state/commands")" == 1 ]]
+  done
+
+  : > "${TMP_ROOT}/state/commands"
+  set +e
+  FAKE_DISPATCH_OUTPUT='' run_script "${TEST_ROOT}/tools/deploy_orchestrator_apk.sh" \
+    --device fake-device --install-apk "${health_args[@]}" >"${TMP_ROOT}/explicit-${action}.log" 2>&1
+  explicit_exit=$?
+  set -e
+  if (( explicit_exit != 2 )) || [[ -s "${TMP_ROOT}/state/commands" ]]; then
+    echo "FAIL: ${action} explicit installation was not rejected before build/device access" >&2
+    exit 1
+  fi
+
+  for artifact in different unverifiable; do
+    : > "${TMP_ROOT}/state/commands"
+    set +e
+    FAKE_APK_HASH="$(if [[ "${artifact}" == different ]]; then printf '%064d' 0; else printf UNKNOWN; fi)" FAKE_DISPATCH_OUTPUT='' \
+      run_script "${TEST_ROOT}/tools/deploy_orchestrator_apk.sh" \
+      --device fake-device --skip-build --profile fast "${health_args[@]}" >"${TMP_ROOT}/artifact-${action}-${artifact}.log" 2>&1
+    artifact_exit=$?
+    set -e
+    if (( artifact_exit != 1 )) ||
+      rg -q '^(signer$|install |apk-hash$)' "${TMP_ROOT}/state/commands" ||
+      [[ "$(rg -c '^dispatch$' "${TMP_ROOT}/state/commands")" != 1 ]]; then
+      echo "FAIL: ${action} inspected/installed a differing or unverifiable APK instead of only dispatching health" >&2
+      exit 1
+    fi
+  done
+
+  : > "${TMP_ROOT}/state/commands"
+  set +e
+  FAKE_DISPATCH_OUTPUT='' run_script "${TEST_ROOT}/tools/deploy_orchestrator_apk.sh" \
+    --device fake-device --profile full "${health_args[@]}" >"${TMP_ROOT}/built-${action}.log" 2>&1
+  built_exit=$?
+  set -e
+  if (( built_exit != 1 )) ||
+    rg -q '^(signer|install )' "${TMP_ROOT}/state/commands" ||
+    [[ "$(rg -c '^build$' "${TMP_ROOT}/state/commands")" != 1 ]] ||
+    [[ "$(rg -c '^dispatch$' "${TMP_ROOT}/state/commands")" != 1 ]]; then
+    echo "FAIL: ${action} a completed build unexpectedly installed the APK" >&2
+    exit 1
+  fi
+done
+
+for observation in present absent failed failed-path malformed; do
+  pm_output='package:/data/app/base.apk'
+  pm_exit=0
+  expected_exit=1
+  install_args=(--device fake-device --skip-build --profile fast --action redeploy_component --component ssh
+    --component-release-dir "${TEST_ROOT}/release")
+  case "${observation}" in
+    absent) pm_output='' ;;
+    failed) pm_output=''; pm_exit=255; expected_exit=255 ;;
+    failed-path) pm_exit=17; expected_exit=17 ;;
+    malformed) pm_output='synthetic-unexpected-package-observation' ;;
+  esac
+  [[ "${observation}" == absent ]] || install_args+=(--install-apk)
+  : > "${TMP_ROOT}/state/commands"
+  set +e
+  FAKE_PM_OUTPUT="${pm_output}" FAKE_PM_EXIT="${pm_exit}" FAKE_DISPATCH_OUTPUT='' \
+    run_script "${TEST_ROOT}/tools/deploy_orchestrator_apk.sh" \
+    "${install_args[@]}" >"${TMP_ROOT}/install-${observation}.log" 2>&1
+  install_exit=$?
+  set -e
+  if (( install_exit != expected_exit )); then
+    echo "FAIL: explicit install changed the package-query failure status (${observation})" >&2
+    exit 1
+  fi
+  case "${observation}" in
+    present|absent)
+      [[ "$(rg -c '^signer$' "${TMP_ROOT}/state/commands")" == 1 ]]
+      [[ "$(rg -c '^install -r ' "${TMP_ROOT}/state/commands")" == 1 ]]
+      [[ "$(rg -c '^dispatch$' "${TMP_ROOT}/state/commands")" == 1 ]]
+      ;;
+    *)
+      if rg -q '^(signer|install |dispatch)' "${TMP_ROOT}/state/commands"; then
+        echo "FAIL: explicit install acted on an unknown package observation (${observation})" >&2
+        exit 1
+      fi
+      ;;
+  esac
+done
+
 for dispatch_case in '0 false' '17 false' '17 true'; do
   read -r command_exit acceptance_marker <<<"${dispatch_case}"
   dispatch_log="${TMP_ROOT}/dispatch-${command_exit}-${acceptance_marker}.log"

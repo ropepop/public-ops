@@ -407,6 +407,11 @@ case "${ACTION}" in
     ;;
 esac
 
+if (( INSTALL_APK == 1 )) && [[ "${ACTION}" == "health" || "${ACTION}" == "health_component" ]]; then
+  echo "Health actions cannot install an APK" >&2
+  exit 2
+fi
+
 if (( DRY_RUN == 1 )) && [[ "${ACTION}" != "cleanup" ]]; then
   echo "--dry-run is only supported with --action cleanup" >&2
   exit 2
@@ -600,10 +605,21 @@ transport_cli_args_string() {
 }
 
 installed_apk_path() {
-  "${adb_cmd[@]}" shell "pm path ${PKG}" 2>/dev/null |
-    tr -d '\r' |
-    sed -n 's/^package://p' |
-    sed -n '1p'
+  local output="" line="" first_path=""
+  if output="$(pixel_transport_root_shell "pm path ${PKG}" 2>/dev/null)"; then
+    output="$(printf '%s' "${output}" | tr -d '\r')" || return "$?"
+  else
+    return "$?"
+  fi
+  [[ -n "${output}" ]] || return 0
+  while IFS= read -r line; do
+    if [[ "${line}" != package:/* || "${line}" == package:/ ]]; then
+      echo "Installed APK package observation is malformed" >&2
+      return 1
+    fi
+    [[ -n "${first_path}" ]] || first_path="${line#package:}"
+  done <<<"${output}"
+  printf '%s\n' "${first_path}"
 }
 
 installed_apk_matches_local() {
@@ -617,9 +633,21 @@ installed_apk_matches_local() {
 }
 
 install_started_ms="$(now_ms)"
-device_apk_path="$(installed_apk_path || true)"
+if device_apk_path="$(installed_apk_path)"; then
+  :
+else
+  package_query_exit=$?
+  echo "Unable to determine installed APK (command_exit=${package_query_exit})" >&2
+  exit "${package_query_exit}"
+fi
 install_reason=""
-if (( INSTALL_APK == 1 )); then
+if [[ "${ACTION}" == "health" || "${ACTION}" == "health_component" ]]; then
+  [[ -n "${device_apk_path}" ]] || {
+    echo "Health actions require an installed orchestrator APK" >&2
+    exit 1
+  }
+  echo "Skipping APK install (health action)"
+elif (( INSTALL_APK == 1 )); then
   install_reason="requested"
 elif [[ -z "${device_apk_path}" ]]; then
   install_reason="package_missing"

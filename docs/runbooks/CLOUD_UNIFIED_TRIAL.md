@@ -5,8 +5,8 @@ Status: unfinished. Mac, Codex Cloud and Cursor Cloud share private
 [Cloud development](CLOUD_DEVELOPMENT.md) for commands. This file records current
 acceptance; detailed history remains in the dated reports.
 
-The latest completed source handover received and remotely verified
-`f2a9c8c3ccb983b3736dcee72fec1828edd367de` on Mac. Source, tests, deployments,
+The latest source-only handover verified `d8d6733205059b175e7e341b6361cf07b0de57a4`
+in cached Codex, the new Cursor task and Mac. Source, tests, deployments,
 installed identity, signed-in use and quiet remain separate evidence.
 
 ## Current evidence
@@ -15,9 +15,9 @@ installed identity, signed-in use and quiet remain separate evidence.
 |---|---|---|
 | Repository | Pixel history and three reversal commits retained; all 19 comparisons; synchronization, preservation and source-only handover checks | Exact source receipt at each new handover |
 | Mac | Shared setup and affected checks; earlier signed-in journeys and natural quiet | Independent cloud acceptance with Mac unavailable |
-| Codex | Cached source/setup at `f2a9c8c3`; deployment/browser fixtures and all 82 Ticket web tests at `e0908e02`; native changed Gradle input resolved | Fresh ops task, runtime delivery, fresh-image setup and direct deployments |
-| Cursor | Reused-VM checks and all 82 web tests at `e0908e02`; native changed Gradle input; `f2a9c8c3` mirror handover | Fresh Build/task and reliable independent private access |
-| Ticket server | Direct Cursor release `20261005T060533Z` from frozen `f2a9c8c3` completed; separate standard validation and displayed-picture journey gates passed | Current quiet proof and Codex direct deployment |
+| Codex | Cached source/setup and complete native browser fixture at `d8d67332`; deployment fixtures and all 82 Ticket web tests at `e0908e02`; native changed Gradle input resolved | Fresh ops task, runtime delivery, fresh-image setup and direct deployments |
+| Cursor | Fresh prepared Build/task: setup twice, all 12 active profiles, Android/native builds, container and changed native input at `f2a9c8c3`; cached setup and complete browser fixture at `d8d67332` | Fresh live authentication and reliable independent private access |
+| Ticket server | Direct Cursor release `20261005T060533Z` from frozen `f2a9c8c3` completed; separate standard validation and displayed-picture journey gates passed; passive current quiet passed at `d8d67332` | Codex direct deployment |
 | Pixel | Installed `f20b7b67` artifact, signer, source and retained-data baseline matched | Reliable delivery and successful independent runtime validation; numerical UID unknown |
 | Authentication | Raw-token member restoration and app subscription passed in both cached clouds | Fresh-task restoration and real expiration/renewal |
 | Physical journey | Codex Firefox activation/code result; current Cursor activation/code result and cleanup proved, with fresh displayed pictures | Cursor final quiet failed; older Codex cleanup/quiet failed; do not replay those effects |
@@ -45,7 +45,9 @@ reconfiguring executor Tailscale is not a supported repair.
 Cursor retains Update stale builds at threshold zero. Native clean draft Build
 `bld-20261005-00000000-0000-4000-8000-000000000000` from exact `f2a9c8c3`
 passed. Native Start Agent launched a new task from that exact Build, with
-provider association and source verified; repeated setup/checks are in progress.
+provider association and source verified; setup twice, all active checks and
+the separate keyboard container passed. Source refresh and the affected browser
+fixture passed separately at `d8d67332`; the draft is not the active Build.
 The one original Cursor journey against the repaired release completed activation,
 exact code presentation and cleanup, then failed its final natural-quiet check.
 
@@ -70,7 +72,15 @@ Its regression and current Cursor cleanup passed. Cursor's final quiet failed;
 the saved receipt lacks individual quiet predicates. A read-only `--quiet`
 mode now shares the existing quiet owner; authentication, renewal,
 cleanup, cancellation and the complete native browser fixture rerun passed on Mac.
-Its live current-state check is still pending; no product cause is established.
+Its single live current-state check passed in 3.312 seconds at `d8d67332`, with
+no repeated effects. A console error was counted with unknown cause; page errors
+were absent. That quiet pass does not change the earlier failed journey result.
+Codex's later single Firefox quiet check failed at final refresh: capture
+inactivity was not established, despite expired warmth and inactive stream/encoder/clients.
+It restored membership with HTTP 200 and reported no console/page errors.
+Its original flag value/type and lease owner were not retained; quiet remains
+unproved and further phone operations remain stopped pending fresh admission.
+No cause for the earlier quiet failure is established.
 The older Codex cleanup and quiet remain unproved.
 
 Detailed phone health and management SSH omit durable cleanup holds and queued
@@ -93,6 +103,10 @@ Keep server identity checks, Android signing identity, application data, phone
 ownership locks, journals and safeguards against repeated effects.
 Missing historical UID or transport facts stay unknown. Do not repeat an
 installation or action to reconstruct missing evidence.
+The installer now keeps health validation from selecting installation and
+preserves native package-query failures. Its representative Mac checks passed;
+Linux verification is still pending. Health can maintain configured phone
+support, so it is a new validation operation rather than an inert read.
 
 Analyzer credentials remain host-owned and excluded from mirroring; their env
 remains managed. Future credential edits use the existing host-side operator
@@ -104,9 +118,10 @@ Tokens, raw logs, account data and ticket/code contents stay out of reports.
 
 ## Remaining acceptance
 
-1. Complete the new Cursor task's runtime
-   delivery, repeated setup, checks and container gate. Both cached clouds
-   passed changed native Gradle input resolution; fresh-image proof is separate.
+1. Prove the new Cursor task's runtime credential validity, live session
+   restoration and independent deployments. Its fresh prepared VM passed
+   repeated setup, all checks, container and changed native Gradle input;
+   cached source refresh/browser fixtures also passed.
 2. Prove supported durable Codex VPN/TCP access and fresh ops task selection.
    Name unsupported controls plainly; unrestricted HTTP is insufficient.
 3. Before Pixel updates or physical actions, verify current work, cleanup and
