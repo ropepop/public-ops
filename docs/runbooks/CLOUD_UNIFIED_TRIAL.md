@@ -38,116 +38,105 @@ removed. No production operation occurred in these check phases.
 
 ## Provider boundaries
 
-The older Codex inventory reported revisions 48/48 with seven optional bindings
-and unknown readiness. The published sidebar showed unrestricted HTTP and
-Tailscale not set. Presence does not prove delivery to a fresh task.
-The old published draft disables editing. The native account-settings route
-opened a fresh draft and republished its eighth Personal publisher binding.
-The private vault visibly restricts all eight to ops. The new setup runtime
-initially confirmed eight nonempty bindings and enforced HTTP, desired/observed
-revision 8. Its mandatory later readiness recheck returned unknown; that does
-not prove readiness or a denied request. Clean `083e94b6` and two setup runs
-were verified, but no native publisher import or production request ran.
-VPN remains unconfigured and TCP grants empty. Fresh coding-task selection and
-independent deployments remain unproved.
+### Codex, reassessed from the ground on October 5
 
-A later read-only capability check of that same published setup reports
-matching revisions 11/11, current observations, unrestricted HTTP with unknown
-enforcement and all eight bindings with unknown readiness. Its declared tools
-still expose no VPN credential/tag field. The bound draft's older base version
-does not verify the newer open editor. No credentials or connections were used.
+Keep one private ops environment and the existing repository commands. GitHub
+owns saved source; the published environment owns its prepared tools and access;
+each coding task owns its separate working state. A setup conversation, a
+legacy cloud task and a fresh task using the current publication are different
+receipts. Prepared caches do not replace source synchronization or dependency
+refresh before product work.
 
-The offered configuration exposes HTTP `allowed_domains`, without a durable
-OAuth/tag/non-ephemeral sidecar field, TCP-grant setter or fresh ops task
-selector. The observed native editor asks for a reusable auth key; the current
-official guide documents reusable, ephemeral keys. Ephemeral refers to offline
-device removal, separately from auth-key expiry. Ordinary auth keys expire
-within 90 days; durable enrollment through that field remains undocumented.
-The signed-in Tailscale key form also enforces 1–90 days. Disabling a device's
-key expiry does not extend that enrollment key for new cloud VMs. No key was
-generated, saved or presented as non-expiring.
-The actual newer open editor was checked separately: draft
-`cecfgdraft_22ff51b0fb94819ca40cb483b730357b`, revision 1, is based on the
-published eighth-binding version above. Its live tools likewise expose no
-managed OAuth/tag setting, and its draft read omits VPN state. The native
-Advanced section visibly contains only the reusable auth-key field. Cursor's
-existing OAuth secret remains unchanged; copying it into that field would be
-an unverified experiment, not durable-access proof. No new key or grant was
-created.
-The directly opened October 5 guide now supports split DNS/MagicDNS and no
-longer contains the older indexed SSH prohibition. The installed runtime
-documents raw TCP through its separately authorized listener. Whether native
-VPN Save/publication supplies those grants automatically remains unproved;
-the preconfiguration VPN=false/TCP=0 snapshot cannot predict that result.
-Publication or an ordinary Work chat does not prove a fresh ops coding task.
-Missing native OAuth controls alone do not prove a repo-owned route cannot
-work. The user requested repo-owned enrollment, overriding the installed
-guideline's preference for managed VPN controls; actual proxy denials and
-enforced policy remain binding.
+The current [official environment guide](https://learn.chatgpt.com/docs/environments/cloud-environments)
+requires publication followed by a new-task access test. It documents reusable
+**and ephemeral** Tailscale keys and split DNS/MagicDNS. Ephemeral means offline
+node removal, not indefinite enrollment-key validity. It currently lists native
+computer/browser use as unsupported; our command-run Firefox recipe has cached
+test proof, while fresh authenticated-task proof remains required. The fetched
+page no longer contains the older indexed SSH prohibition. Installed runtime
+guidance describes separately granted TCP CONNECT; actual destination policy
+and authenticated checks must establish SSH access.
 
-At exact `2fbc87131d9db15cacb731657916d2621a129ce2`, the actual newer setup
-executor refreshed dependencies in 24 seconds and made one strict public
-Tailscale HTTPS request, HTTP 200. A separate authorized native capability
-probe used the recipe's checksum-verified Tailscale 1.102.4 without installing
-a daemon, authenticating or enrolling a node. Its setup took 22 seconds.
-The single native command ran 13:43:27.608–13:43:28.475 UTC, 0.868 seconds,
-exit zero, but failed: both outer proxy CONNECT responses were 200, then two
-native connection/Upgrade attempts returned `403 Forbidden`. No Noise handshake
-or successful identity response occurred. No timeout, certificate error or
-HTTP80 fallback was detected. The origin of the 403 is not established.
-The native command's zero exit does not make this a pass. Public HTTPS success
-does not prove relay transport, OAuth, private SSH or deployment authorization.
+The current UI visibly shows `Environment published`, `Tailscale Configured`,
+Only me, `ropepop/ops`, the shared install/start recipes and eight binding names.
+The user-created key was privately saved under explicit authorization; it was
+not printed or committed. Configuration is
+`cecfg_6ac09670163c819c8d552fff6d5972c8`, published version
+`cecfgver_6ac3e536e84c819c9f500acdfbf5562c`.
 
-The later read-only setup observation was current/running/connected, revision 12/12,
-HTTP unrestricted with unknown enforcement and all eight bindings unknown.
-VPN remains false and TCP grants empty. Credentials, draft and access settings
-were untouched. This proves a blocked native transport in this setup executor;
-a fresh published coding-task executor remains untested. Adding an OAuth
-branch cannot resolve this observed pre-authentication failure. Keep the one
-existing deployment owner and its failed-access guards; no alternative tunnel,
-proxy bypass, weaker HTTPS, Mac relay or expiring-key substitute was added.
+The last actual bound setup-runtime observation was current at revision 19/19:
+HTTP unrestricted/enforced, connectivity connected and all eight bindings ready,
+but observed startup **failed** with `vpn_enrollment_failed` and
+`environment_startup_failed`. VPN is configured, yet TCP domain/CIDR grants are
+both zero. Source fetch failed at 18:02:04.573–18:02:05.091 UTC, 0.518 seconds,
+exit 1; setup, SSH checks and remote finish were not run. No supported sidecar
+diagnostics or exact-configuration restart action was exposed. Reading the saved
+conversation again does not establish a newer runtime observation.
 
-The independent Cursor control command later completed a Noise handshake and
-received the identity response at HTTP 200. It used the same pinned native
-version and preserved its saved node state. This establishes a working Cursor
-control path at that later time, without identifying the responder responsible
-for Codex's earlier pre-authentication 403 or proving fresh Codex access.
+Tailscale independently showed a connected `codex-environment` node created at
+18:01 UTC, tagged `ops-codex`, with device expiry disabled. The provider exposed
+no identity to match that node, so connectivity and the failure remain
+unreconciled. Neither observation proves an invalid key or usable SSH. The
+earlier repo-native Upgrade 403 occurred before enrollment and has an unknown
+responder; it is a separate failure, not an established cause of this one.
 
-The user generated the prepared native Codex enrollment key and explicitly
-authorized saving it in private ops. Root privately transferred that existing
-key, saved it, closed its one-time display, and published the environment.
-The UI now shows `Tailscale Configured` and `Environment published`; Only me,
-the shared recipes and eight binding declarations remain in place. Actual
-runtime VPN/TCP access and fresh coding-task verification remain separate gates.
-The form's prepared enrollment-key setting was 90 days; the generated key's
-exact expiry date was not observed. Publication and disabled device expiry do
-not establish indefinite enrollment. Cursor's OAuth owner is unchanged.
+The creation form was prepared with Reusable on, Ephemeral off and 90 days;
+the generated key's exact expiry date and settings were not independently
+verified. The prepared form differs from the current official recipe; that is
+not a proved cause of startup failure. Disabled device
+expiry does not extend enrollment of new VMs. The observed auth-key-only control
+does not establish the requested indefinite OAuth enrollment; Cursor's durable
+OAuth owner stays separate. Do not rotate keys or add another access layer on
+the assumption that either would repair a provider failure.
 
-Postpublication version `cecfgver_6ac3e536e84c819c9f500acdfbf5562c` is reflected
-in the same bound setup runtime. Desired/observed revision 16 was current;
-HTTP unrestricted/enforced and all eight bindings ready. The actual policy
-reported VPN configured, but startup failed with `vpn_enrollment_failed` and
-`environment_startup_failed`; no TCP domains or CIDRs were granted. Source
-start failed to fetch at 18:02:04.573–18:02:05.091 UTC, 0.518 seconds, exit 1.
-Setup, SSH checks and remote finish were therefore not run. Later read-only
-revisions 17 and 19 retained the same failure; revision 19 observations were
-current, runtime connectivity connected and all eight bindings ready. No
-supported sidecar diagnostics or exact-configuration restart action is exposed
-by the setup tools.
+The [official CLI](https://learn.chatgpt.com/docs/developer-commands) supports
+`codex cloud exec --env` and an environment picker. The installed CLI is signed
+in through ChatGPT and its read-only list works. Its actual picker exposes ops
+ID `6a12ae9d8f3c8191a198d9fa77691b09`, without configuration/version metadata
+sufficient to verify the intended publication. Different identifier formats
+alone do not establish different environments. Its task list contains the
+earlier legacy task excluded from acceptance because it had no origin or current
+runtime metadata. The web Home project picker offers ordinary ChatGPT projects;
+the published setup view has no Start a new task control. Root submitted one
+bounded read-only task through the offered CLI ops entry:
+[`task_e_6ac3ea3d2f5c8328bdf1edb51811ea22`](https://chatgpt.com/codex/tasks/task_e_6ac3ea3d2f5c8328bdf1edb51811ea22).
+It completed at 18:21:54 UTC. Its inventory exposed shell/web/PR tools but no
+managed-runtime identity, publication, status, network or binding API; MCP
+resource/template inventory returned zero. It stopped at the binding gate,
+without inspecting source or credentials, running Git/setup/finish or making
+connections. CLI list confirms ready and zero changed files; the official CLI
+conversation viewer supplied the completed receipt. The app thread reader
+rejected this task ID, and its generated URL opened web Home rather than the
+task. Successful submission and agent completion do not establish its intended
+publication, credential delivery or current-environment access. No claim of
+unsupported SSH or browser execution follows from that missing metadata.
 
-Independently, Tailscale shows a `codex-environment` device created at 18:01 UTC,
-tagged `ops-codex`, connected, with device expiry disabled. This does not match
-an exposed runtime identity or establish usable provider routing. It prevents
-assuming that an invalid key caused the provider failure. The causal owner
-remains unknown; this failure is not attributed to the earlier native 403.
+Next proof must come from a **fresh coding task explicitly bound to this current
+ops publication**. In order:
 
-The existing deployment owner now requires a TCP CIDR matching its selected
-literal destination before SSH. Its disposable regression first demonstrated
-that the former guard accepted empty domain/CIDR arrays and reached SSH;
-the repaired guard rejects missing, empty, domain-only and unrelated grants.
-Disabled VPN remains blocked; narrow and whole-tailnet CIDRs admit both fixture
-target checks. The complete existing credential/preservation/
-cancellation fixture passed. This fixes the repo guard, not provider startup.
+1. Inspect its own supported status and policy: current observations, successful
+   startup, ready bindings and TCP CIDRs covering each deployment destination.
+2. Run `python3 tools/agents/sync.py start`, `bash tools/cloud/setup.sh all` and
+   `bash tools/cloud/check.sh all`, stopping dependent work on failure. Record
+   the exact received source.
+3. Run `bash tools/cloud/deploy-env.sh codex server check`, then
+   `bash tools/cloud/deploy-env.sh codex pixel check`.
+   Keep SSH identity checks and matching grants for `192.0.2.1:22` and
+   `192.0.2.1:2222`; unrestricted HTTP is not TCP authorization.
+4. Source `tools/cloud/env.sh` in the shell, then run
+   `"$OPS_BROWSER_PYTHON" tools/cloud/ticket-browser.py --subscription-check`
+   using only the approved Ticket token. This has no activation effect. Finish
+   source handover with pathless `python3 tools/agents/sync.py finish`, then
+   repeat access and session restoration on resume.
+5. Only after those gates pass, independently deploy/validate both components,
+   complete the bounded real-use journeys and normal cleanup/quiet with Mac
+   unavailable. Preserve signing identity, application data and recovery.
+
+The repaired deployment guard rejects empty/unrelated grants before SSH; its
+existing preservation/cancellation fixture passes. This fixes the repository
+guard, not provider startup. Original identities, failures and timings remain
+in the dated report. No credential, network, production or phone change was
+made during this reassessment.
 
 Cursor's latest observed active Build is
 `bld-20261005-00000000-0000-4000-8000-000000000000`, prepared from `99ef0381`.
