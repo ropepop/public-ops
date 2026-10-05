@@ -428,7 +428,8 @@ activation completion, code acknowledgement and cleanup completion for these
 bounded journeys. Match the result to the attempted action privately and record
 only sanitized success/cleanup status. A lane-wide private SQL audit and a
 maintenance pause are additional operations, not prerequisites imposed by the
-canonical installer. No database-operator credential is needed for this trial.
+canonical installer. The browser journey needs no database-operator credential;
+publishing changed module code requires its existing production publisher.
 
 Follow the active harness's confirmation and human-submission rules when granting new production access or creating credentials; this runbook does not add a separate approval workflow. Keep the existing server/phone identities and application signing identity; do not generate a replacement phone signer. Store the existing signing identity in each private provider vault so cloud updates preserve application data independently of the Mac. The runner materializes temporary credentials with restricted permissions only for its bounded invocation, verifies host identities, and removes temporary access files and task-owned connections on exit. Cursor's private authenticated state remains for the next invocation. The existing Android build and deployment owners verify the public signing certificate; a connection-only preflight does not establish signing readiness. `OPS_ANDROID_KEYSTORE_FILE` is an internal temporary path, not another vault binding.
 
@@ -471,6 +472,21 @@ configuration and the task daemon still disappear on exit. Read the retained
 error privately, keep it out of Git/reports, then remove it after classification.
 Mac, Codex and delegated commands retain their normal verbosity and timeouts.
 
+When Ticket's database module changes, publish it from the saved source before
+restarting its consumers. Setup installs the CLI; SSH access and a disposable
+test identity do not provide production publishing access. Use the existing
+Maincloud publisher login and the existing database, retaining all data:
+
+```bash
+(cd workloads/ticket-remote && spacetime publish ticket-remote-prod-v3 \
+  --server maincloud --module-path ./spacetimedb --delete-data=never --yes)
+```
+
+Stop on missing publishing access or an ambiguous submission. Do not use the
+fixture's disposable CLI configuration or create a replacement database.
+Record source and native publication acceptance separately from the Docker
+release; Docker rollback does not reverse database publication.
+
 Pull/audit the current host mirror with the same server wrapper before changing configuration. Deploy and validate Ticket with the existing server owner; retain the reported release ID:
 
 ```bash
@@ -482,6 +498,12 @@ bash tools/cloud/deploy-env.sh codex server -- \
   --services ticket_remote --validation-profile standard \
   --ssh-host example.invalid --ssh-user ropepop
 ```
+
+Standard validation checks the service, bridge and sidecar, but does not prove
+the published module version or Ticket's exact source. Independently compare
+Ticket's existing immutable `x-release-id`, `x-release-commit`,
+`x-release-dirty` and `x-release-source-sha256` response headers with the actual
+saved release. No additional publisher or version store is needed.
 
 Then use the existing bounded Pixel deployment owner:
 
