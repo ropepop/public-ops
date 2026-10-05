@@ -20,7 +20,7 @@ full independent deployment and real-use journey.
 | Repository | Pixel history, three reversal commits and all 19 comparisons; preservation, isolation and source-only handover checks | Exact receipt at every new handover |
 | Mac | Shared setup, active checks and earlier signed-in journeys/quiet | Full independent cloud acceptance with Mac unavailable |
 | Codex | Cached `d9a2ec74`: affected checks; eighth Personal binding published; later setup executor received exact `2fbc8713`, refreshed dependencies and passed public HTTPS; repo-owned native connection failed before authentication | Fresh coding-task transport/readiness, durable enrollment, direct deployments and signed-in journey |
-| Cursor | Fresh task received clean `083e94b6`, all nine bindings and setup twice; native module publication accepted `Updated`; Pixel identity/data, six runtime assets and independent operational validation passed; later exact `2fbc8713` journey proved activation/code/cleanup | Latest journey failed final quiet; corrected release postcheck also failed |
+| Cursor | Fresh task received clean `083e94b6`, all nine bindings and setup twice; module/server deployment and Pixel artifact/runtime checks passed; later exact `2fbc8713` journey proved activation/code/cleanup; exact `2e3c7bd2` current browser release identity and passive quiet both passed | Whole accepted journey after matching preflight; earlier failed journeys remain failed |
 | Ticket server | Direct Cursor release `20261005T115157Z`, clean `083e94b6`, standard validation and all four immutable HTTP release headers matched; database module accepted separately | Independent Codex deployment |
 | Pixel | Installed signed `d9a2ec74` APK `1328` independently verified; UID/dataDir and selected configuration/journals retained; six runtime assets fresh, targeted validation and direct idle health passed | Independent Codex deployment; original Cursor lock cause remains unknown |
 | Authentication | Raw-token restoration/subscription in both cached clouds and both new Cursor tasks; native signed-expiry and browser replacement/renewal contracts | Fresh Codex restoration; live production-token expiry/vault replacement was not exercised |
@@ -98,7 +98,7 @@ HTTP80 fallback was detected. The origin of the 403 is not established.
 The native command's zero exit does not make this a pass. Public HTTPS success
 does not prove relay transport, OAuth, private SSH or deployment authorization.
 
-The latest setup observation was current/running/connected, revision 9/9,
+The later read-only setup observation was current/running/connected, revision 12/12,
 HTTP unrestricted with unknown enforcement and all eight bindings unknown.
 VPN remains false and TCP grants empty. Credentials, draft and access settings
 were untouched. This proves a blocked native transport in this setup executor;
@@ -106,6 +106,20 @@ a fresh published coding-task executor remains untested. Adding an OAuth
 branch cannot resolve this observed pre-authentication failure. Keep the one
 existing deployment owner and its failed-access guards; no alternative tunnel,
 proxy bypass, weaker HTTPS, Mac relay or expiring-key substitute was added.
+
+The independent Cursor control command later completed a Noise handshake and
+received the identity response at HTTP 200. It used the same pinned native
+version and preserved its saved node state. This establishes a working Cursor
+control path at that later time, without identifying the responder responsible
+for Codex's earlier pre-authentication 403 or proving fresh Codex access.
+
+The native Codex VPN form is prepared for a reusable 90-day enrollment key,
+with `tag:ops-codex` and ephemeral registration disabled. The key has not been
+generated or saved. The browser-control policy requires direct human creation
+and submission of a new credential. Publication and fresh-task access checks
+remain pending. This native key would enable current enrollment, with renewal
+required for new registrations after expiry; it does not establish indefinite
+fresh-task access. The existing Cursor OAuth owner remains unchanged.
 
 Cursor's latest observed active Build is
 `bld-20261005-00000000-0000-4000-8000-000000000000`, prepared from `99ef0381`.
@@ -266,6 +280,31 @@ procedural deviation is retained. Source start then verified exact `2fbc8713`
 and setup passed in 11 seconds before any connection. No repair, restart,
 settings write, new journey or replay occurred.
 
+A new Cursor passive check at exact `2e3c7bd2` passed on October 5,
+17:31:36–17:31:41 UTC, five seconds, exit zero. Authentication, applied
+subscription, every fixed quiet guard and the final reads passed; the derived
+capture-inactivity guard was true. No viewer, action, forced cleanup or extra
+health read was used. This proves current quiet, not the original failed
+journey's cause or retrospective acceptance.
+
+Its separate anonymous `urllib` release probe received HTTP 403, with no
+redirect and none of the four release headers. The expected cleanliness value
+was corrected to `clean` before that request: the server's field is the
+`clean`/`dirty`/`unknown` enum, not a Boolean string. The response does not
+establish that the deployed release changed or identify which responder denied
+the request. Current release identity requires its own successful observation;
+the earlier failed probes remain failed.
+
+A separate read-only native Brave navigation at 17:35:07–17:35:09 UTC,
+two seconds, exit zero, received HTTP 200 without a challenge or redirect.
+All four release headers were present and matched the actual accepted server
+release, including `x-release-dirty=clean`. It used no session token and kept
+TLS and sandbox enabled. Current release identity and passive quiet are now
+verified separately; neither observation repairs the original journey's
+missing pre-action check. The anonymous standard-client 403 remains a failed
+request with no established causal owner; use the working native-browser route
+for browser acceptance instead of weakening server or network protections.
+
 ## State ownership and remaining acceptance
 
 Use one `OPS_TICKET_SESSION_TOKEN` in each existing private runtime vault;
@@ -280,9 +319,10 @@ Keep production identities, application data, journals, mirror conflict checks,
 device locks and recovery safeguards. APK recovery does not prove app-data
 restoration. Keep private material outside source, Build snapshots and reports.
 
-1. Diagnose the latest Cursor quiet failure without replaying its completed
-   actions or forcing cleanup; verify current release identity separately.
-   Its module/server deployment and Pixel artifact/runtime checks already passed.
+1. Use the verified native browser for Cursor's release preflight and complete
+   a whole accepted journey after that match. Current passive quiet and release
+   identity, module/server deployment and Pixel artifact/runtime checks passed;
+   the earlier failed journey remains failed and must not be replayed.
 2. Prove permitted durable Codex transport and fresh published ops task
    selection/delivery. Reuse the repo-owned enrollment path only after that
    executor's actual native protocol and enforced policy permit it.
