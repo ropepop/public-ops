@@ -298,6 +298,12 @@ unconfigured and TCP grants empty. A setup executor is not a fresh coding task.
   readiness in 66 seconds with no opening, activation, code or dismissal attempt.
   The failed readiness component was not retained and cannot be reconstructed
   from the closed page. This does not repair private validation or prove quiet.
+  A subsequent diagnostic trial at `0015824a` stopped with no effects after
+  63.431 seconds: authentication, current subscription, fresh phone readiness
+  and visible enabled controls passed, but no fresh video picture appeared.
+  The app starts that video automatically through the existing public HTTPS/WSS
+  route; cloud SSH is not the browser's video transport. Video admission,
+  receipt and decoding still need direct evidence before proposing a repair.
 - Preserve retained phone results and use fresh bounded observations to stop
   on active or ambiguous work before the update. Exact durable trial results
   are available through the existing product session; an extra operator login
@@ -316,6 +322,10 @@ unconfigured and TCP grants empty. A setup executor is not a fresh coding task.
   Codex's cached setup executor received and verified exact `df25b9e8`, then
   passed combined setup in 16.715 seconds and the full Pixel runtime profile
   in 157.895 seconds through exact-command review, without production actions.
+  At `0015824a`, reviewed Codex setup passed in 42.773 seconds and the complete
+  canonical synthetic browser fixture in 117.519 seconds, with privacy/cleanup
+  assertions passing. Cursor reused setup passed in 13 seconds. These remain
+  cached/synthetic scopes rather than fresh or complete production acceptance.
 - Independently deploy and validate Ticket and Pixel from each cloud, then
   complete one bounded activation and control-code journey from each cloud
   with the Mac unavailable. Verify exact durable results, preserved application
