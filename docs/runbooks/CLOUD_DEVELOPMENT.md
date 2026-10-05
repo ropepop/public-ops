@@ -224,6 +224,29 @@ an activation, code result or final quiet. The earlier anonymous CLI probe faile
 because that route requires separate authentication and has been removed.
 Remove the helper-owned private screenshot after retaining its sanitized receipt.
 
+For an explicitly authorized real trial, use `--journey` with that same browser
+command. It uses only the app's existing authenticated subscription and controls:
+at most one separate open operation if needed, one activation, one ordinary
+four-digit control-code submission and one result dismissal. It checks existing
+quota controls before opening and correlates each result with the exact request
+stored by the app before its original handler clears that request. Activation
+requires the saved completed result, fresh activated-detail readiness and a fresh
+visible stream; optional activation frame counters are supporting evidence.
+Code acceptance requires the exact acknowledged frame and normal visual cleanup.
+No combined open-and-activate control, retry, extra login or database credential
+is used. A stopped or interrupted trial retains attempted-action flags: inspect
+the existing result before considering another real operation.
+
+After dismissal, the same browser moves to Admin, which observes without
+retaining viewer warmth. The trial waits for the existing warmth expiry (normally
+30 minutes), current durable no-work reports and a fresh full phone-health check
+with no active capture or display leases. It does not force quiet or repeatedly
+request health. Only fixed stage/proof booleans leave the browser; request IDs,
+ticket contents, code digits and raw state are not exported. The screenshot is
+from the initial signed-in check, not the code result. Remove it after the trial.
+This command must pass in each fresh cloud task after that cloud's independent
+deployment; a synthetic fixture or setup-executor receipt is separate evidence.
+
 The existing server owns expiry and renewal. Invalid/expired tokens stop before
 the viewer loads. A viewer-renewed token is reported only as a boolean; replace
 the private vault binding through supported controls before the saved token

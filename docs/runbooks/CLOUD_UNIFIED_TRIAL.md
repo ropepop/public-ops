@@ -275,11 +275,12 @@ unconfigured and TCP grants empty. A setup executor is not a fresh coding task.
   credential renewal are acceptable; routine manual network re-enrollment,
   a Mac relay, a shared deployment substitute or unsupported transport do not
   count.
-- Finish the live authenticated-subscription check in both clouds using the
-  existing app connection. The anonymous CLI experiment required a separate
-  login and has been removed; it is not a new credential prerequisite. Cursor's
-  installed-browser discovery is repaired, but its corrected live run is still
-  required. These read checks submit no phone action.
+- Live authenticated-subscription checks passed in both clouds at `3e0e1751`:
+  Codex's setup executor in 6.541 seconds and Cursor's reused VM in 4.459 seconds.
+  Both restored member authentication and observed the app's applied subscription;
+  neither submitted a phone action. The failed anonymous CLI route is removed,
+  and Cursor now reuses its installed Brave through the canonical environment.
+  Fresh-task and live journey acceptance remain separate.
 - Cursor's missing exact-peer startup prerequisite is diagnosed and repaired.
   Two native phone authentications and a subsequent server authentication
   passed. Its signed Pixel build passed and matched the existing certificate.
