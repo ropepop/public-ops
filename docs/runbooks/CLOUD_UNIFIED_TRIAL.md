@@ -19,12 +19,12 @@ full independent deployment and real-use journey.
 |---|---|---|
 | Repository | Pixel history, three reversal commits and all 19 comparisons; preservation, isolation and source-only handover checks | Exact receipt at every new handover |
 | Mac | Shared setup, active checks and earlier signed-in journeys/quiet | Full independent cloud acceptance with Mac unavailable |
-| Codex | Cached `d9a2ec74`: affected checks; republished eighth Personal binding and new setup runtime received clean `083e94b6`, with two successful setup runs | Fresh published coding task, current readiness, direct deployments and signed-in journey |
-| Cursor | Fresh task received clean `083e94b6`, all nine bindings and setup twice; native database publication accepted `Updated`; later clean `b94d6e36` Pixel install/identity/data, six current runtime assets and independent operational validation passed | A complete new journey and normal quiet after these deployments |
+| Codex | Cached `d9a2ec74`: affected checks; eighth Personal binding published; later setup executor received exact `2fbc8713`, refreshed dependencies and passed public HTTPS; repo-owned native connection failed before authentication | Fresh coding-task transport/readiness, durable enrollment, direct deployments and signed-in journey |
+| Cursor | Fresh task received clean `083e94b6`, all nine bindings and setup twice; native module publication accepted `Updated`; Pixel identity/data, six runtime assets and independent operational validation passed; later exact `2fbc8713` journey proved activation/code/cleanup | Latest journey failed final quiet; corrected release postcheck also failed |
 | Ticket server | Direct Cursor release `20261005T115157Z`, clean `083e94b6`, standard validation and all four immutable HTTP release headers matched; database module accepted separately | Independent Codex deployment |
 | Pixel | Installed signed `d9a2ec74` APK `1328` independently verified; UID/dataDir and selected configuration/journals retained; six runtime assets fresh, targeted validation and direct idle health passed | Independent Codex deployment; original Cursor lock cause remains unknown |
 | Authentication | Raw-token restoration/subscription in both cached clouds and both new Cursor tasks; native signed-expiry and browser replacement/renewal contracts | Fresh Codex restoration; live production-token expiry/vault replacement was not exercised |
-| Real use | Earlier exact activation/code receipts and current Cursor cleanup, with fresh displayed pictures | Whole journey after each cloud's own deployments, including normal quiet |
+| Real use | Cursor's new postdeployment activation/code/dismissal/cleanup at exact `2fbc8713`, with fresh displayed pictures | Its final quiet failed; whole accepted journey in both clouds remains required |
 
 At `99ef0381`, Codex setup took 17.850 seconds, the full synthetic browser
 fixture 211.259 seconds and the 44 Android tests 44.809 seconds. Its native
@@ -79,10 +79,33 @@ longer contains the older indexed SSH prohibition. The installed runtime
 documents raw TCP through its separately authorized listener. Whether native
 VPN Save/publication supplies those grants automatically remains unproved;
 the preconfiguration VPN=false/TCP=0 snapshot cannot predict that result.
-Publication or an ordinary Work chat does not prove a fresh ops
-coding task. These are limits of the offered controls, not a claim that every
-provider interface lacks support. Do not install or reconfigure executor
-Tailscale, bypass the managed proxy, weaken HTTPS or add a Mac relay.
+Publication or an ordinary Work chat does not prove a fresh ops coding task.
+Missing native OAuth controls alone do not prove a repo-owned route cannot
+work. The user requested repo-owned enrollment, overriding the installed
+guideline's preference for managed VPN controls; actual proxy denials and
+enforced policy remain binding.
+
+At exact `2fbc87131d9db15cacb731657916d2621a129ce2`, the actual newer setup
+executor refreshed dependencies in 24 seconds and made one strict public
+Tailscale HTTPS request, HTTP 200. A separate authorized native capability
+probe used the recipe's checksum-verified Tailscale 1.102.4 without installing
+a daemon, authenticating or enrolling a node. Its setup took 22 seconds.
+The single native command ran 13:43:27.608–13:43:28.475 UTC, 0.868 seconds,
+exit zero, but failed: both outer proxy CONNECT responses were 200, then two
+native connection/Upgrade attempts returned `403 Forbidden`. No Noise handshake
+or successful identity response occurred. No timeout, certificate error or
+HTTP80 fallback was detected. The origin of the 403 is not established.
+The native command's zero exit does not make this a pass. Public HTTPS success
+does not prove relay transport, OAuth, private SSH or deployment authorization.
+
+The latest setup observation was current/running/connected, revision 9/9,
+HTTP unrestricted with unknown enforcement and all eight bindings unknown.
+VPN remains false and TCP grants empty. Credentials, draft and access settings
+were untouched. This proves a blocked native transport in this setup executor;
+a fresh published coding-task executor remains untested. Adding an OAuth
+branch cannot resolve this observed pre-authentication failure. Keep the one
+existing deployment owner and its failed-access guards; no alternative tunnel,
+proxy bypass, weaker HTTPS, Mac relay or expiring-key substitute was added.
 
 Cursor's latest observed active Build is
 `bld-20261005-00000000-0000-4000-8000-000000000000`, prepared from `99ef0381`.
@@ -209,6 +232,40 @@ cleanup, then failed final quiet. Older Codex cleanup/quiet also remain unproved
 Later passive observations do not convert those attempts into passes. Do not
 replay their actions. A new trial after deployment is a new bounded operation.
 
+The new exact `2fbc8713` Cursor journey ran 13:09:28–13:42:02 UTC, 1954 seconds,
+exit one. Its new activation, control-code presentation and cleanup milestones
+passed by 13:10:38, with authentication/subscription and displayed video proven.
+It stopped at the single final full-health refresh: `capture_inactive=false`;
+all other inactivity, warmth, ownership and freshness guards passed. This flag
+means `secureWindowCaptureBypassActive` was not exactly Boolean false. It does
+not distinguish true from a missing/malformed field, nor prove an active
+capture process. The original flag value and cause were not retained in the
+sanitized receipt. One console error and absent optional activation frame
+counters remain separate evidence limits.
+
+Its extra version preflight failed before that journey and used the wrong
+`/api/v1/auth/session` route. Only `/api/v1/livez` emits the four immutable
+release headers. Expected-release HTML and passive quiet passed, but continuing
+without the full preflight match remains a procedural gap. No Cloudflare header
+stripping was established. One corrected `/api/v1/livez` postcheck at
+13:49:48–13:49:49 UTC also exited one; HTTP200 and all four match flags were
+false. Its original receipt omitted numeric status and error details, so the
+cause is unknown. That phase refreshed dependencies in 13 seconds and stopped
+without a quiet check, retry or action. Both failed checks remain failed.
+
+One subsequent read-only Cursor snapshot used the existing deployment/SSH
+owner and direct Pixel health reader, 13:56:49–13:57:09 UTC, 20 seconds, exit
+zero. The field was present, Boolean false; live `ro.debuggable` and
+`disable_secure_windows` were both zero, with no saved restore file. Session
+was `client_disconnected`, recovery idle, and stream/clients/encoder/panel
+inactive. An idle `--monitor-once` process was present. This establishes those
+current settings and inactivity facts, not the original failure's cause or a
+complete browser quiet pass. No product repair is justified by this snapshot.
+The diagnosis initially read product files before mandatory start; that
+procedural deviation is retained. Source start then verified exact `2fbc8713`
+and setup passed in 11 seconds before any connection. No repair, restart,
+settings write, new journey or replay occurred.
+
 ## State ownership and remaining acceptance
 
 Use one `OPS_TICKET_SESSION_TOKEN` in each existing private runtime vault;
@@ -223,17 +280,16 @@ Keep production identities, application data, journals, mirror conflict checks,
 device locks and recovery safeguards. APK recovery does not prove app-data
 restoration. Keep private material outside source, Build snapshots and reports.
 
-1. Prove current native Maincloud publishing access, publish the module repair,
-   deploy through the existing server owner and independently verify its source.
-2. Establish current phone admission and actual recovery, build/sign the saved
-   repair, install once and verify artifact, signer, numerical UID, retained data
-   and separate runtime validation. Preserve original failures and unknowns.
-3. Prove supported durable Codex VPN/TCP access and fresh published ops task
-   selection/delivery. Unrestricted HTTP alone is insufficient.
-4. Each cloud independently deploys and validates Ticket and Pixel with Mac
+1. Diagnose the latest Cursor quiet failure without replaying its completed
+   actions or forcing cleanup; verify current release identity separately.
+   Its module/server deployment and Pixel artifact/runtime checks already passed.
+2. Prove permitted durable Codex transport and fresh published ops task
+   selection/delivery. Reuse the repo-owned enrollment path only after that
+   executor's actual native protocol and enforced policy permit it.
+3. Each cloud independently deploys and validates Ticket and Pixel with Mac
    unavailable, then completes one bounded activation/control-code journey,
    exact durable completion, dismissal, cleanup and normal quiet.
-5. Verify fresh/cached setup and changed dependencies, finish the complete
+4. Verify fresh/cached setup and changed dependencies, finish the complete
    Mac → Codex Cloud → Cursor Cloud → Mac trial, save sanitized results on
    GitHub and synchronize Mac. Use supported app controls for the obsolete
    Pixel project/shortcut; archive its old private repository after acceptance.
