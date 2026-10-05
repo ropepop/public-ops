@@ -271,8 +271,8 @@ function renderEntry(entry) {
     <span class="${() => entry.active ? 'admin-statistics-entry' : 'admin-statistics-entry is-inactive'}" title="${() => `${entry.displayLabel}${entry.email && !entry.active ? ' · Inactive' : ''}${entry.createdDate ? ` · Created ${entry.createdDate}` : ''}`}">
       <span class="admin-statistics-entry-main">
         <span class="admin-statistics-entry-email">${() => entry.displayLabel}</span>
-        ${() => entry.streamingDuration ? html`<span class="admin-statistics-entry-duration">Streaming ${() => entry.streamingDuration}</span>` : ''}
-        ${() => entry.duration ? html`<span class="admin-statistics-entry-duration">Earlier page-visible ${() => entry.duration}</span>` : ''}
+        ${() => entry.streamingDuration ? html`<span class="admin-statistics-entry-duration">${() => entry.streamingDuration}</span>` : ''}
+        ${() => entry.duration ? html`<span class="admin-statistics-entry-duration">${() => entry.duration}</span>` : ''}
       </span>
       ${() => entry.createdDate ? html`<span class="admin-statistics-metrics">${() => `Created ${entry.createdDate}`}</span>` : ''}
       ${() => renderMetrics(entry.metrics)}

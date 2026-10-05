@@ -11,8 +11,8 @@
     <span class="${()=>t.active?"admin-statistics-entry":"admin-statistics-entry is-inactive"}" title="${()=>`${t.displayLabel}${t.email&&!t.active?" · Inactive":""}${t.createdDate?` · Created ${t.createdDate}`:""}`}">
       <span class="admin-statistics-entry-main">
         <span class="admin-statistics-entry-email">${()=>t.displayLabel}</span>
-        ${()=>t.streamingDuration?V`<span class="admin-statistics-entry-duration">Streaming ${()=>t.streamingDuration}</span>`:""}
-        ${()=>t.duration?V`<span class="admin-statistics-entry-duration">Earlier page-visible ${()=>t.duration}</span>`:""}
+        ${()=>t.streamingDuration?V`<span class="admin-statistics-entry-duration">${()=>t.streamingDuration}</span>`:""}
+        ${()=>t.duration?V`<span class="admin-statistics-entry-duration">${()=>t.duration}</span>`:""}
       </span>
       ${()=>t.createdDate?V`<span class="admin-statistics-metrics">${()=>`Created ${t.createdDate}`}</span>`:""}
       ${()=>Wt(t.metrics)}

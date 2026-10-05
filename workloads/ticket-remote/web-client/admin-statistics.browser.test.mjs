@@ -32,6 +32,7 @@ test('statistics remain readable and interactive across content and viewport siz
         assert.deepEqual(result.creationDates, ['Created 2026-09-09', 'Created 2026-09-09'], label);
         assert.equal(result.unsafeGuestElements, 0, label);
       }
+      assert.ok(result.entryDurations.every(text => text && !text.startsWith('Streaming ') && !text.startsWith('Earlier page-visible ')), label);
       assert.ok(!result.entryLabels.includes('AB12'), label);
       assert.equal(result.dayWorks, true, label);
       assert.equal(result.tableWorks, true, label);

@@ -214,6 +214,7 @@ export async function startStatisticsFixture({ baselineDirectory = '' } = {}) {
               chartOverflow:charts.some(chart=>chart.scrollWidth>chart.clientWidth+1),
               entryLabels:emails.map(el=>el.textContent),emailClips:emails.filter(el=>el.getClientRects().length&&el.scrollWidth>el.clientWidth+1).length,
               creationDates:[...document.querySelectorAll('.admin-statistics-compact .admin-statistics-entry > .admin-statistics-metrics')].map(el=>el.textContent.trim()).filter(text=>text.startsWith('Created ')),
+              entryDurations:[...document.querySelectorAll('.admin-statistics-entry-duration')].map(el=>el.textContent.trim()),
               unsafeGuestElements:document.querySelectorAll('[data-guest-unsafe]').length,
               legendPresent:!!document.querySelector('.admin-statistics-legend'),errors:window.statsErrors,renderMs:window.statsRenderMs,
               resources:performance.getEntriesByType('resource').map(e=>({name:new URL(e.name).pathname,bytes:e.encodedBodySize})),payloadBytes:document.getElementById('ticketActivityStatisticsData').textContent.length,
