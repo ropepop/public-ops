@@ -5,9 +5,12 @@ Status: unfinished. Mac, Codex Cloud and Cursor Cloud share private
 [Cloud development](CLOUD_DEVELOPMENT.md) for commands. This file records current
 acceptance; detailed history remains in the dated reports.
 
-The latest source-only handover verified `a9281895e9df52745d201350b4ae8df936316e64`
-in cached Codex, the new Cursor task and Mac. Source, tests, deployments,
+The latest source-only handover verified `d0ac4f4fa89a223864c012a8c3df2e0114eb1e1b`
+in cached Codex, a second fresh Cursor task and Mac. Source, tests, deployments,
 installed identity, signed-in use and quiet remain separate evidence.
+Cursor subsequently saved the verified server release snapshot as
+`0061138ea25b1226180e3a5e416dbedef578cf8c`; Mac received that exact commit while
+preserving pending task edits. Cached Codex has not yet received this checkpoint.
 
 ## Current evidence
 
@@ -15,11 +18,11 @@ installed identity, signed-in use and quiet remain separate evidence.
 |---|---|---|
 | Repository | Pixel history and three reversal commits retained; all 19 comparisons; synchronization, preservation and source-only handover checks | Exact source receipt at each new handover |
 | Mac | Shared setup and affected checks; earlier signed-in journeys and natural quiet | Independent cloud acceptance with Mac unavailable |
-| Codex | Cached source/setup and Pixel guard fixtures at `a9281895`; complete native browser fixture at `d8d67332`; deployment fixtures and 82 Ticket web tests at `e0908e02`; native changed Gradle input resolved | Fresh ops task, runtime delivery, fresh-image setup and direct deployments |
-| Cursor | Fresh prepared Build/task: setup twice, all 12 active profiles, Android/native builds, container and changed native input at `f2a9c8c3`; browser fixture at `d8d67332`; setup, Linux guards, member/quiet, direct server/Pixel authentication and signed Android build at `a9281895` | Current GitHub authentication stopped the next deployment phase; independent deployments |
-| Ticket server | Direct Cursor release `20261005T060533Z` from frozen `f2a9c8c3` completed; separate standard validation and displayed-picture journey gates passed; passive current quiet passed at `d8d67332` | Codex direct deployment |
-| Pixel | Installed `f20b7b67` identity and retained-data baseline; fresh Cursor signed `a9281895` APK matches the production signer, with successful standard tests/build | New APK installation and independent runtime validation; numerical installed UID unknown |
-| Authentication | Raw-token member restoration and app subscription passed in both cached clouds; new Cursor task restored membership and quiet at `a9281895` | Fresh Codex restoration and real expiration/renewal |
+| Codex | Cached source/setup at `d0ac4f4f`, Pixel guard fixtures at `a9281895`; complete native browser fixture at `d8d67332`; deployment fixtures and 82 Ticket web tests at `e0908e02`; native changed Gradle input resolved | Fresh ops task, runtime delivery, fresh-image setup and direct deployments |
+| Cursor | Fresh prepared Build: setup twice, all 12 active profiles, Android/native builds, container and changed native input at `f2a9c8c3`; browser fixture at `d8d67332`; Linux guards at `a9281895`; second fresh task received `d0ac4f4f`, passed setup, server deployment and signed Android build | Pixel installation/validation and full live journey; earlier task's GitHub/SSH failures remain unexplained |
+| Ticket server | Direct Cursor release `20261005T083908Z` from frozen `d0ac4f4f`: deployment and separate standard validation passed all 17 labels | Codex direct deployment |
+| Pixel | Installed `f20b7b67` identity/data baseline; new Cursor `d0ac4f4f` standard build and production signer passed; native APK-byte extraction confirms source | Admission stopped before installation/recovery; independent runtime validation and numerical installed UID unknown |
+| Authentication | Raw-token restoration and app subscription passed in both cached clouds; both new Cursor tasks restored membership with HTTP 200 | Fresh Codex restoration and real expiration/renewal |
 | Physical journey | Codex Firefox activation/code result; current Cursor activation/code result and cleanup proved, with fresh displayed pictures | Cursor final quiet failed; older Codex cleanup/quiet failed; do not replay those effects |
 
 Exact versions, hashes, timings and original failure scopes remain in the
@@ -68,6 +71,12 @@ without mirror audit, deployment, installation or further private access.
 Its signed APK and original receipts remain intact. A stale remote reference
 cannot substitute for a successful current source start.
 
+A separate native Start Agent launched `bc-00000000-0000-4000-8000-000000000000`
+from the same active Build. It received exact `d0ac4f4f`, refreshed dependencies
+in 22 seconds and verified GitHub. Its direct Ticket deployment took 268 seconds;
+independent standard validation took 94 seconds, with all 17 labels passing.
+This new task's success does not explain or repair the earlier task's rejection.
+
 ## Product boundaries
 
 Cursor's `e4a84228` browser trial received configuration, clock and binary data,
@@ -95,6 +104,35 @@ unproved and further phone operations remain stopped pending fresh admission.
 No cause for the earlier quiet failure is established.
 The older Codex cleanup and quiet remain unproved.
 
+The second fresh Cursor task's original passive admission check ran
+`08:59:42Z`–`09:01:18Z`, 96 seconds, exit one at natural quiet. Membership
+restored; no viewer, action or installation ran. Compact stream/client/encoder
+inactivity was not established, despite the local warmth deadline expiring
+and no queued Ticket/code work. Final phone-health, capture/panel, ownership,
+fence and current-APK recovery reads did not run. Failed comparisons can reflect
+active values or missing/wrongly typed fields; they do not prove active use.
+A separate diagnosis failed in its temporary shell helper before any health
+request. After local repair/checks, a new seven-second owner call and single
+one-second HTTP 200 read observed the phone idle at `09:24:17Z`–`09:24:18Z`:
+stream, clients, encoder, capture and panel inactive; reauthentication/recovery
+idle. Relevant fences, queued work, current APK/UID and recovery still need
+their owning checks. This later read does not explain the original failure.
+Independently, the existing quiet wait now covers the sequential 60-second
+server and 90-second phone graces plus settlement. Its old-code regression
+failed, the repaired case passed, and the complete native browser fixture
+passed in 186.046 seconds. Cloud reruns remain pending; this is not the live
+failure's established cause.
+
+A second owner defect was reproduced against a disposable Spacetime database:
+service bootstrap overwrote the phone-owned current report with empty defaults.
+Bootstrap now initializes only a missing report; existing phone fields and their
+original timestamp survive. Server demand and relay resets are unchanged.
+The old owner failed the new whole-row assertion; the repaired existing suite,
+all 41 module tests, module build and generated-interface comparison passed.
+Independent review passed. This prevents future overwrites, but cannot recover
+an already-erased report or prove current phone freshness. Cloud reruns and
+deployment of this repair remain pending.
+
 Detailed phone health and management SSH omit durable cleanup holds and queued
 Ticket work. Use the existing product owners and their admission checks.
 The Admin LIVE label means recent picture delivery, not physical completion or
@@ -108,7 +146,7 @@ audit or physical replay replaces missing evidence.
 Use one `OPS_TICKET_SESSION_TOKEN` in each private ops runtime vault and keep
 Mac's existing signed-in Brave profile. Do not copy profiles or Google cookies.
 Synthetic rejected/replacement bindings prove helper behavior only.
-Fresh restoration and real expiration/renewal need separate verification;
+Fresh Codex restoration and real expiration/renewal need separate verification;
 replace expired tokens through normal sign-in, preferring the user's passkey.
 
 Keep server identity checks, Android signing identity, application data, phone
@@ -128,24 +166,36 @@ production signer. Existing build provenance and generated fields identify
 `a9281895` clean; independent APK extraction remains unperformed. No new APK
 was installed. Later success does not turn the interrupted attempt into a pass.
 
+The second fresh Cursor task built clean `d0ac4f4f` once in 183 seconds, exit
+zero, without installation. The APK hash is
+`609057ca795fd6311b03e3d6e613e1af44ad2ac42966478536055acfefe200d9`,
+version `0.1.0`/`1`, with the existing production signer. Native SDK extraction
+from the APK bytes confirms exact source, dirty false and release
+`local-20261005T084938Z`. It remains private, normal-user-owned; older artifacts
+and original failures stay separate.
+
 Analyzer credentials remain host-owned and excluded from mirroring; their env
 remains managed. Future credential edits use the existing host-side operator
 command. Other mirror conflict rules remain unchanged. The `f2a9c8c3` handover
 changed only the pull-only release snapshot and its manifest, without deployment
 or credential/configuration changes. The unused identity import is in the
 existing private recovery location; original identities and vault owners remain.
+The later `0061138e` Cursor handover likewise changed only the release snapshot
+and its manifest. Its mirror pull/audit passed, scoped source save verified
+GitHub, and Mac received the exact saved version. Server release `20261005T083908Z`
+still belongs to source `d0ac4f4f`; saving its snapshot does not redeploy it.
 Tokens, raw logs, account data and ticket/code contents stay out of reports.
 
 ## Remaining acceptance
 
-1. Resolve current Cursor GitHub authentication before further product work,
-   then prove independent deployments. The new task authenticated directly
-   to server and Pixel once each and produced a signed APK; no new deployment
-   followed. Its fresh prepared VM passed
-   repeated setup, all checks, container and changed native Gradle input;
-   source refresh/browser fixtures, updated Pixel guard fixtures and live
-   raw-token member restoration/current quiet also passed. The one console
-   error remains unexplained; this is not an error-free browser receipt.
+1. Resolve current phone admission through existing owners before installing
+   the new Cursor APK or sending physical actions. The new task passed current
+   source refresh, setup, direct server deployment/standard validation and
+   signed Android build; its passive quiet check stopped. Preserve earlier
+   GitHub/SSH failures and the older unexplained console error.
+   Receive and check the saved cleanup-wait/report-preservation repairs in both
+   clouds, deploy the module repair through the existing server owner, and
+   establish new current admission facts without relabelling old failures.
 2. Prove supported durable Codex VPN/TCP access and fresh ops task selection.
    Name unsupported controls plainly; unrestricted HTTP is insufficient.
 3. Before Pixel updates or physical actions, verify current work, cleanup and

@@ -212,7 +212,10 @@ macro_rules! bootstrap_stream_state {
             "service_bootstrap",
             $clock,
         );
-        upsert_phone_current_report($ctx, $ticket, $backend, "idle", false, "", "", "{}", $clock);
+        let phone_id = phone_row_id($ticket, $backend);
+        if $ctx.db.ticketremote_phone_current_report().id().find(&phone_id).is_none() {
+            upsert_phone_current_report($ctx, $ticket, $backend, "idle", false, "", "", "{}", $clock);
+        }
         upsert_relay_current_report($ctx, $ticket, $backend, 0, "idle", "", "0", "{}", $clock);
     }};
 }
