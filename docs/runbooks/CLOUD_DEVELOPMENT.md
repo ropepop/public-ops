@@ -214,12 +214,14 @@ outside Git and public artifacts. The token is removed from driver/browser
 subprocess environments; setup and source checks also unset it.
 
 For the bounded trial's durable-result reader precondition, add
-`--public-results-check` to the same browser command. After member authentication,
-the existing owner uses the page's declared database and native anonymous SQL
-to check the three public result/readiness tables with contradictory same-column
-filters. No rows or commands are submitted, and only success booleans are
-reported. A failed read stops at its first table. This establishes the live
-read route; it does not prove an activation, code result or final quiet.
+`--subscription-check` to the same browser command. The helper passively observes
+the app's existing authenticated database connection. It requires an applied
+subscription followed by the expected action, control-code and phone-control
+state fields; a connection reporting “live” alone is insufficient. Only readiness
+booleans are retained. It creates no database connection or separate login and
+submits no phone command. This establishes the live read route; it does not prove
+an activation, code result or final quiet. The earlier anonymous CLI probe failed
+because that route requires separate authentication and has been removed.
 Remove the helper-owned private screenshot after retaining its sanitized receipt.
 
 The existing server owns expiry and renewal. Invalid/expired tokens stop before

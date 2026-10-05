@@ -9,6 +9,34 @@ mkdir -p "$fixture/tools/cloud" "$fixture/writable" "$fixture/nested/wrapper/dis
 cp "$source_env" "$fixture/tools/cloud/env.sh"
 printf 'retained cache\n' > "$fixture/writable/retained"
 printf 'retained distribution\n' > "$fixture/nested/wrapper/dists/gradle-fixture/hash/retained"
+mkdir -p "$fixture/brave-bin" "$fixture/brave-home/.local/share/ops-cloud/brave"
+ln -s "$(command -v dirname)" "$fixture/brave-bin/dirname"
+printf '#!/bin/sh\nexit 0\n' > "$fixture/brave-bin/brave-browser"
+cp "$fixture/brave-bin/brave-browser" "$fixture/brave-bin/explicit-brave"
+cp "$fixture/brave-bin/brave-browser" "$fixture/brave-home/.local/share/ops-cloud/brave/brave"
+chmod 0755 "$fixture/brave-bin/brave-browser" "$fixture/brave-bin/explicit-brave" "$fixture/brave-home/.local/share/ops-cloud/brave/brave"
+(
+  uname() { printf '%s\n' Linux; }
+  export HOME="$fixture/brave-home" PATH="$fixture/brave-bin"
+  unset TICKET_BRAVE_BIN
+  source "$fixture/tools/cloud/env.sh"
+  [[ "${TICKET_BRAVE_BIN:-}" == "$fixture/brave-bin/brave-browser" ]] || { echo 'Installed Brave was not selected before the portable fallback.' >&2; exit 1; }
+  export TICKET_BRAVE_BIN="$fixture/brave-bin/explicit-brave"
+  source "$fixture/tools/cloud/env.sh"
+  [[ "$TICKET_BRAVE_BIN" == "$fixture/brave-bin/explicit-brave" ]] || exit 1
+  unset TICKET_BRAVE_BIN
+  uname() { printf '%s\n' Darwin; }
+  source "$fixture/tools/cloud/env.sh"
+  [[ -z "${TICKET_BRAVE_BIN:-}" ]] || exit 1
+  uname() { printf '%s\n' Linux; }
+  /bin/mv "$fixture/brave-bin/brave-browser" "$fixture/brave-browser"
+  source "$fixture/tools/cloud/env.sh"
+  [[ "${TICKET_BRAVE_BIN:-}" == "$HOME/.local/share/ops-cloud/brave/brave" ]] || exit 1
+  /bin/rm "$HOME/.local/share/ops-cloud/brave/brave"
+  unset TICKET_BRAVE_BIN
+  source "$fixture/tools/cloud/env.sh"
+  [[ -z "${TICKET_BRAVE_BIN:-}" ]] || exit 1
+)
 uname() { printf '%s\n' Linux; }
 source "$fixture/tools/cloud/env.sh"
 
@@ -112,4 +140,4 @@ done
 [[ "$HTTP_PROXY" == http://fixture.invalid:8123 && "$SSH_AUTH_SOCK" == "$FIXTURE_AGENT" && "$GIT_CONFIG_COUNT" == 0 ]] || exit 1
 [[ "$failed" == 0 ]] || exit 1
 
-echo 'Cloud environment checks passed: native cache reuse/fallback, preservation, Mac behavior and runtime-input isolation at setup/build tools.'
+echo 'Cloud environment checks passed: installed Brave reuse/fallback/overrides, native cache reuse/fallback, preservation, Mac behavior and runtime-input isolation at setup/build tools.'

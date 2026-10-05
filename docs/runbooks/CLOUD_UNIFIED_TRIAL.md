@@ -275,6 +275,11 @@ unconfigured and TCP grants empty. A setup executor is not a fresh coding task.
   credential renewal are acceptable; routine manual network re-enrollment,
   a Mac relay, a shared deployment substitute or unsupported transport do not
   count.
+- Finish the live authenticated-subscription check in both clouds using the
+  existing app connection. The anonymous CLI experiment required a separate
+  login and has been removed; it is not a new credential prerequisite. Cursor's
+  installed-browser discovery is repaired, but its corrected live run is still
+  required. These read checks submit no phone action.
 - Cursor's missing exact-peer startup prerequisite is diagnosed and repaired.
   Two native phone authentications and a subsequent server authentication
   passed. Its signed Pixel build passed and matched the existing certificate.
