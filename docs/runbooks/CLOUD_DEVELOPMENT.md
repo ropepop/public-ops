@@ -386,7 +386,13 @@ not the executor environment. Use that supported form to prepare VPN access;
 saving alone does not test the connection. Its reusable auth-key field does
 not establish support for durable OAuth/tag enrollment. Ephemeral removes
 offline devices; ordinary auth-key expiry is a separate 1–90-day enrollment
-limit. Do not silently substitute an expiring key for the durable requirement,
+limit. Tailscale's device-level Disable Key Expiry does not extend an auth key
+or authorize future task VMs after it expires. Tagged devices normally already
+have device-key expiry disabled. Its durable OAuth client still requires
+explicit advertised tags, which the observed Codex form does not expose.
+See [auth-key lifetime](https://tailscale.com/docs/features/access-control/auth-keys)
+and [OAuth node registration](https://tailscale.com/docs/features/oauth-clients#register-new-nodes-using-oauth-credentials).
+Do not silently substitute an expiring key for the durable requirement,
 install another VPN in the executor, or use the Mac as a relay. Codex also needs
 actual TCP grants for the deployment destinations: HTTP allow-domains do not
 prove those grants. Whether native VPN Save/publication creates them must be

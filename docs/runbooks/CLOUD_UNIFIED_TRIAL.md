@@ -20,9 +20,9 @@ full independent deployment and real-use journey.
 | Repository | Pixel history, three reversal commits and all 19 comparisons; preservation, isolation and source-only handover checks | Exact receipt at every new handover |
 | Mac | Shared setup, active checks and earlier signed-in journeys/quiet | Full independent cloud acceptance with Mac unavailable |
 | Codex | Cached `d9a2ec74`: affected checks; republished eighth Personal binding and new setup runtime received clean `083e94b6`, with two successful setup runs | Fresh published coding task, current readiness, direct deployments and signed-in journey |
-| Cursor | Fresh task received clean `083e94b6`, all nine bindings and setup twice; native database publication accepted `Updated`; earlier active checks and typed live quiet passed | Safe Pixel installation/validation and a complete new journey |
+| Cursor | Fresh task received clean `083e94b6`, all nine bindings and setup twice; native database publication accepted `Updated`; later clean `b94d6e36` Pixel install/identity/data, six current runtime assets and independent operational validation passed | A complete new journey and normal quiet after these deployments |
 | Ticket server | Direct Cursor release `20261005T115157Z`, clean `083e94b6`, standard validation and all four immutable HTTP release headers matched; database module accepted separately | Independent Codex deployment |
-| Pixel | Installed `f20b7b67` baseline; Cursor signed clean `d9a2ec74`, checked APK bytes, actual UID/config and installed APK recovery; retained journal proved terminal history | Current admission, installation/data retention and independent validation |
+| Pixel | Installed signed `d9a2ec74` APK `1328` independently verified; UID/dataDir and selected configuration/journals retained; six runtime assets fresh, targeted validation and direct idle health passed | Independent Codex deployment; original Cursor lock cause remains unknown |
 | Authentication | Raw-token restoration/subscription in both cached clouds and both new Cursor tasks; native signed-expiry and browser replacement/renewal contracts | Fresh Codex restoration; live production-token expiry/vault replacement was not exercised |
 | Real use | Earlier exact activation/code receipts and current Cursor cleanup, with fresh displayed pictures | Whole journey after each cloud's own deployments, including normal quiet |
 
@@ -38,10 +38,9 @@ removed. No production operation occurred in these check phases.
 
 ## Provider boundaries
 
-Codex's latest native inventory reports matching current revisions 48/48, with
-seven optional bindings and unknown readiness. The published sidebar shows
-unrestricted HTTP and Tailscale not set; its preceding policy snapshot had no
-TCP destination grants. Presence does not prove delivery to a fresh task.
+The older Codex inventory reported revisions 48/48 with seven optional bindings
+and unknown readiness. The published sidebar showed unrestricted HTTP and
+Tailscale not set. Presence does not prove delivery to a fresh task.
 The old published draft disables editing. The native account-settings route
 opened a fresh draft and republished its eighth Personal publisher binding.
 The private vault visibly restricts all eight to ops. The new setup runtime
@@ -52,12 +51,29 @@ were verified, but no native publisher import or production request ran.
 VPN remains unconfigured and TCP grants empty. Fresh coding-task selection and
 independent deployments remain unproved.
 
+A later read-only capability check of that same published setup reports
+matching revisions 11/11, current observations, unrestricted HTTP with unknown
+enforcement and all eight bindings with unknown readiness. Its declared tools
+still expose no VPN credential/tag field. The bound draft's older base version
+does not verify the newer open editor. No credentials or connections were used.
+
 The offered configuration exposes HTTP `allowed_domains`, without a durable
 OAuth/tag/non-ephemeral sidecar field, TCP-grant setter or fresh ops task
 selector. The observed native editor asks for a reusable auth key; the current
 official guide documents reusable, ephemeral keys. Ephemeral refers to offline
 device removal, separately from auth-key expiry. Ordinary auth keys expire
 within 90 days; durable enrollment through that field remains undocumented.
+The signed-in Tailscale key form also enforces 1–90 days. Disabling a device's
+key expiry does not extend that enrollment key for new cloud VMs. No key was
+generated, saved or presented as non-expiring.
+The actual newer open editor was checked separately: draft
+`cecfgdraft_22ff51b0fb94819ca40cb483b730357b`, revision 1, is based on the
+published eighth-binding version above. Its live tools likewise expose no
+managed OAuth/tag setting, and its draft read omits VPN state. The native
+Advanced section visibly contains only the reusable auth-key field. Cursor's
+existing OAuth secret remains unchanged; copying it into that field would be
+an unverified experiment, not durable-access proof. No new key or grant was
+created.
 The directly opened October 5 guide now supports split DNS/MagicDNS and no
 longer contains the older indexed SSH prohibition. The installed runtime
 documents raw TCP through its separately authorized listener. Whether native
@@ -84,6 +100,33 @@ scoped finish submitted and remotely verified
 `9ef0113f8d4d654570426c15d5a0bed1febd8114`. Mac received that exact commit,
 preserving its report edits and unrelated work. This handover does not relabel
 the original audit as a pass or establish Pixel/cloud real-use acceptance.
+
+At clean `b94d6e36760b2f78cf737cfa41307df7ad989687`, Cursor's new passive
+quiet check passed, but its temporary installation admission exited 11 before
+any installer or targeted validation ran. All reported current capture, lease,
+ownership, cleanup and publication guards were inactive. The blocker was a
+temporary classifier treating settled `client_disconnected` as active demand.
+Independent source review confirmed the canonical monitor accepts matching
+`idle`, `stopped` and `client_disconnected`; actual durable demand has separate
+typed fields. The original failed receipt and pre-install recovery remain.
+A separately reviewed temporary correction passed offline positive/negative
+cases, one fresh quiet check and current admission. The existing installer ran
+once: package installation reported Success (102468 ms), then
+`redeploy_component` rejected another active runtime mutation. The combined
+command exited 1 after 283 seconds; targeted validation did not run in that
+phase. A later read-only cloud command independently verified the actual
+installed APK `1328`, production signer, embedded product `d9a2ec74`, UID/dataDir
+and retained configuration/journals. Current lock was absent and direct health
+idle. Maintenance receipt read exited 255 and the exact live rejection receipt
+was absent; the original cause remains unknown. This diagnosis skipped setup
+despite the cached-resume rule; the later phase ran the mandatory refresh.
+After that new 12-second successful setup, one existing targeted operational
+validation passed: six asset hashes matched before its exact successful
+targeted health receipt. The native
+command took 46467 ms; its enclosing admission/validation wrapper took 276
+seconds, exit 0. Post-validation installed identity was unchanged and direct
+health idle. No reinstall or runtime redeploy was needed. The earlier rejected
+step remains failed; a complete new real-use journey remains required.
 
 ## Product and deployment boundaries
 
@@ -147,9 +190,11 @@ installed APK recovery matched its remote hash and signer. The first ephemeral
 parser classified the reauth journal as ambiguous. Comparison with the actual
 owner proved a consistent retained `needs_attention` terminal, with no active
 product work. The original parser receipt remains unchanged; physical
-uncertainty is preserved and no replay is allowed. No lifecycle/install has been
-admitted and no journal was changed. Recovery files remain private and
-user-owned. APK recovery alone is not app-data restoration proof.
+uncertainty is preserved and no replay is allowed. That recovery phase admitted
+no lifecycle/install and changed no journal. The later package-install Success
+and rejected runtime action are recorded separately above. Recovery files
+remain private and user-owned. APK recovery alone is not app-data restoration
+proof.
 
 Current admission must use the existing applied product snapshot, server relay
 demand, fresh phone health and relevant saved checkpoints/journals/mutation
