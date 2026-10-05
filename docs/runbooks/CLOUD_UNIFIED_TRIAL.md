@@ -114,9 +114,10 @@ control path at that later time, without identifying the responder responsible
 for Codex's earlier pre-authentication 403 or proving fresh Codex access.
 
 The native Codex VPN form is prepared for a reusable 90-day enrollment key,
-with `tag:ops-codex` and ephemeral registration disabled. The key has not been
-generated or saved. The browser-control policy requires direct human creation
-and submission of a new credential. Publication and fresh-task access checks
+with `tag:ops-codex` and ephemeral registration disabled. The user subsequently
+generated the key; the generation form is gone, but Codex's key-entry dialog is
+still open and VPN remains `Not set`. Human entry/Save is pending under the
+browser-control credential handoff policy. Publication and fresh-task access checks
 remain pending. This native key would enable current enrollment, with renewal
 required for new registrations after expiry; it does not establish indefinite
 fresh-task access. The existing Cursor OAuth owner remains unchanged.
