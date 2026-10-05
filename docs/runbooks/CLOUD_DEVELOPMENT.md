@@ -359,6 +359,13 @@ so verify those paths belong to the saved intended configuration. Never discard
 local changes or pull over them merely to obtain a clean label. The final push
 rechecks remote drift and conflicts.
 
+The ignored Satiksme analyzer credential directory is host-owned and excluded
+from mirror transfer. A fresh cloud checkout must not interpret absent copies
+as host deletion, hydrate them into another store or publish them to Git.
+The same packaged operator command manages the existing host files directly;
+see [private configuration rules](KITTY_GRATION_DOCKER.md#private-configuration-rules).
+Other mirror paths retain their normal local-edit/conflict/push behavior.
+
 Before phone installation, use the existing bounded phone observations and
 checkpoint readers. Stop on active or ambiguous action, publication or cleanup;
 health alone is incomplete. Keep saved terminal results and replay fences.

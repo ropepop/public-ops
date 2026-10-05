@@ -37,25 +37,53 @@ This is the detailed operator runbook for the active example.invalid runtime.
   database does not: it remains application state under `/opt/tiny-vless/db`
   and uses SQLite-safe backups under `/srv/example.invalid/tiny-vless/backups`.
 - Do not create `.bak`, `.before-*`, `.retired-*`, or editor backup copies under `/etc/example.invalid/env` or its local mirror. Mirror operations ignore these files, deploy removes old copies from the host, and full validation rejects any that remain.
-- Satiksme chat-analyzer Telegram and Google credentials belong under `infra/example.invalid/host-mirror/etc/example.invalid/secrets/satiksme-chat-analyzer/`, not inline in `satiksme-bot.env`. The directory is intentionally ignored by Git. When `SATIKSME_CHAT_ANALYZER_ENABLED=false`, those files are optional and are not passed into the application. When enabled, the managed Google key also supplies the model client; there is no second model-key file.
+- Satiksme chat-analyzer Telegram and Google credentials belong only under
+  `/etc/example.invalid/secrets/satiksme-chat-analyzer/` on example.invalid. The mirror
+  excludes this directory; its former local path remains ignored by Git.
+  The existing operator command creates/rotates these files and the restricted
+  worker reads its existing read-only mount. Keep host files `0600`. When
+  disabled, the files are optional and not passed to the application. The
+  managed Google key also supplies the model client; there is no second key.
 
-Migrate an existing local Satiksme environment without displaying its values:
-
-```bash
-python3 tools/example.invalid/migrate_satiksme_analyzer_secrets.py \
-  --env-file infra/example.invalid/host-mirror/etc/example.invalid/env/satiksme-bot.env \
-  --secrets-dir infra/example.invalid/host-mirror/etc/example.invalid/secrets/satiksme-chat-analyzer
-```
-
-Replace a copied Google key without placing it in shell history or command arguments:
+Check the existing host configuration without displaying its values:
 
 ```bash
-pbpaste | python3 tools/example.invalid/migrate_satiksme_analyzer_secrets.py \
-  --secrets-dir infra/example.invalid/host-mirror/etc/example.invalid/secrets/satiksme-chat-analyzer \
-  --set-google-key-stdin
+ssh user@example.invalid 'sudo -n python3 -B \
+  /etc/example.invalid/current/tools/example.invalid/migrate_satiksme_analyzer_secrets.py \
+  --env-file /etc/example.invalid/env/satiksme-chat-analyzer.env \
+  --secrets-dir /etc/example.invalid/secrets/satiksme-chat-analyzer --check'
 ```
 
-The replacement command writes the Google key atomically as `0600` and prints only a generic confirmation. Follow either change with `mirror-audit`, then `deploy-config` or the normal deploy flow. Never copy the secret value into a report, terminal command, or tracked file.
+For an explicitly requested legacy conversion, the same host command without
+`--check` migrates inline credentials to these files. It also rewrites the
+environment's file references: receive that change with guarded `mirror-pull`
+before further environment edits. Ordinary deployment does not run a migration.
+
+Replace an operator-supplied Google key through private stdin. On Mac, the
+existing clipboard input can feed the existing host command:
+
+```bash
+pbpaste | ssh user@example.invalid 'sudo -n python3 -B \
+  /etc/example.invalid/current/tools/example.invalid/migrate_satiksme_analyzer_secrets.py \
+  --secrets-dir /etc/example.invalid/secrets/satiksme-chat-analyzer --set-google-key-stdin'
+```
+
+Cloud tasks use the same SSH command inside their existing `deploy-env.sh`
+server invocation, with private runtime stdin instead of a Mac clipboard.
+Keep the value out of arguments, history, reports and Build snapshots. The
+command writes atomically as `0600` and prints only a generic confirmation.
+Verify the current packaged command exists before using it.
+
+Reload and validate through the existing targeted deployment:
+
+```bash
+./tools/example.invalid/deploy.sh deploy --services satiksme_bot --ssh-host example.invalid --ssh-user ropepop
+./tools/example.invalid/deploy.sh validate --services satiksme_bot --ssh-host example.invalid --ssh-user ropepop
+```
+
+This selector includes the restricted analyzer. `deploy-config` accepts no
+service selector and does not restart anything when mirrored changes are
+empty; it cannot reload this host-only credential change.
 
 ## Normal Release Flow
 

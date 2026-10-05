@@ -167,7 +167,48 @@ def malformed(run, payload):
         run.history[-1] = (1, "", "invalid manifest")
 
 
+def analyzer_host_owned():
+    # Real pre-policy manifests include these ignored credentials. A fresh
+    # cloud checkout cannot interpret their absence as an intended deletion.
+    prefix = "etc/example.invalid/secrets/satiksme-chat-analyzer/"
+    credentials = {prefix + name: ("synthetic-host-" + name).encode() for name in [
+        "telegram-api-id.secret", "telegram-api-hash.secret", "google-api-key.secret"]}
+    managed = "etc/example.invalid/env/train-bot.env"
+    neighbor = "etc/example.invalid/secrets/satiksme-chat-analyzer-neighbor/managed.secret"
+    for existing_copy in [False, True]:
+        with tempfile.TemporaryDirectory(prefix="mirror-analyzer-owner-") as tmp:
+            run = Run(Path(tmp) / "native", PYTHON, "example.invalid")
+            for path, content in credentials.items(): write(run.remote, path, content)
+            for path in [managed, neighbor]: write(run.remote, path, b"managed-before\n")
+            run.call("pull", 0)
+            assert credentials.keys() <= json.loads((example.invalid / MANIFEST).read_text())["files"].keys()
+            for path in credentials:
+                write(example.invalid, path, b"preserved-private-local-copy\n" if existing_copy else None)
+            before = tree(run.remote), tree(example.invalid)
+            run.command = NATIVE
+            run.call("audit", 0)
+            clean = "mirror audit clean" in run.history[-1][1]
+            run.call("push", 0)
+            preserved = tree(run.remote) == before[0]
+            assert clean and preserved, ("Host-owned analyzer boundary", {"audit_clean": clean, "remote_preserved": preserved})
+            assert (run.root / "changed").read_text() == "" and tree(example.invalid) == before[1]
+            for path in [managed, neighbor]: write(example.invalid, path, b"managed-after\n")
+            run.call("push", 0)
+            assert set((run.root / "changed").read_text().splitlines()) == {managed, neighbor}
+            for path in [managed, neighbor]:
+                assert (run.remote / path).read_bytes() == b"managed-after\n" and stat.S_IMODE((run.remote / path).stat().st_mode) == 0o600
+            run.call("audit", 0)
+            run.call("pull", 0)
+            assert not credentials.keys() & json.loads((example.invalid / MANIFEST).read_text())["files"].keys()
+            for path, content in credentials.items():
+                assert (run.remote / path).read_bytes() == content and stat.S_IMODE((run.remote / path).stat().st_mode) == 0o600
+                local = example.invalid / path
+                assert local.read_bytes() == b"preserved-private-local-copy\n" and stat.S_IMODE(local.stat().st_mode) == 0o600 if existing_copy else not local.exists()
+    print("PASS native analyzer ownership: old manifests, absent cloud copies/private local copies, exact-prefix exclusion, ordinary push/pull preservation")
+
+
 def main():
+    analyzer_host_owned()
     compare("lifecycle", "example.invalid", lifecycle)
     compare("pull-only", "example.invalid", pull_only)
     compare("absent manifest", "example.invalid", absent_manifest)

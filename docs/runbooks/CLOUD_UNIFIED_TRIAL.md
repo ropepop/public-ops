@@ -284,10 +284,10 @@ unconfigured and TCP grants empty. A setup executor is not a fresh coding task.
   on active or ambiguous work before the update. Exact durable trial results
   are available through the existing product session; an extra operator login
   and lane-wide private SQL audit are not canonical deployment requirements.
-- Restore the three ignored server-secret files absent from the cloud mirror.
-  Their saved baseline records would currently turn that absence into a host
-  deletion. Preserve the existing conflict checks and never use deployment as
-  a read-only probe or push these unintended deletions.
+- Verify the narrow host-owned analyzer credential exclusion in the saved
+  native mirror owner. Preserve all three host files and their permissions;
+  manage future edits with the same operator command directly on example.invalid.
+  Other mirrored configuration and conflict checks retain their existing rules.
 - Complete fresh and cached dependency verification in both clouds. Current
   Cursor affected checks, Android builds and the container gate passed; the
   original full check finished with only its two historical Logging/Infra

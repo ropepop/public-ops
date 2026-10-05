@@ -128,6 +128,7 @@ fn entries(profile: &str) -> Vec<Entry> {
 fn excludes(profile: &str) -> &'static [&'static str] {
     match profile {
         "example.invalid" => &[
+            "etc/example.invalid/secrets/satiksme-chat-analyzer",
             "etc/example.invalid/secrets/meshcentral/webserver-cert-public.crt",
             "etc/example.invalid/secrets/meshcentral/webserver-cert-private.key",
         ],
