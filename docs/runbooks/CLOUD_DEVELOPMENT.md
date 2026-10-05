@@ -354,9 +354,21 @@ bash tools/cloud/deploy-env.sh codex server check
 bash tools/cloud/deploy-env.sh codex pixel check
 ```
 
-The Cursor owner privately samples native peer status immediately before SSH
-and records elapsed times for Tailscale startup and the SSH preflight. An idle
-peer missing from the engine alone does not establish a readiness failure.
+The Cursor owner requires the exact selected address in native status
+`Peer[*].TailscaleIPs` before its single SSH attempt. Native `up` waits for the
+local node, so it can finish before that peer reaches the control map; starting
+`nc` then can select ordinary kernel TCP instead of userspace networking.
+The prerequisite shares the original 30-second startup deadline, caps each
+native status read at five seconds or the remaining budget, and overwrites
+the existing private snapshot. Native `Peer: null` means an empty map and waits
+under that same deadline. Missing peers at the deadline, invalid status
+or a failed snapshot write stop before SSH and the deployment command. No
+ping, connection retry, service or additional stored state is introduced.
+Peer `Online`, `Active` and `InEngine` flags are not prerequisites. An exact
+map entry establishes route selection at that sample, not reachability or
+authentication; the original pinned SSH check remains the authentication gate.
+Native `tailscale wait` does not wait for this selected peer. The owner records
+elapsed times for Tailscale startup and the SSH preflight.
 If SSH times out before its banner and the bounded TSMP probe responds, the
 same owner makes one five-second native `tailscale nc` stream through its
 existing socket, keeping stdin open while reading at most 1 KiB. It reports

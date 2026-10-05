@@ -60,7 +60,15 @@ if 'status' in sys.argv:
     count=pathlib.Path(os.environ['NETWORK_STATUS_COUNT'])
     number=int(count.read_text())+1 if count.exists() else 1
     count.write_text(str(number))
+    if os.environ.get('NETWORK_STATUS_WAIT'):
+        pathlib.Path(os.environ['NETWORK_STATUS_WAIT']).write_text(json.dumps({'pid':os.getpid()}))
+        time.sleep(120)
+    if os.environ.get('NETWORK_SNAPSHOT_DIRECTORY'):
+        path=next(value.split('=',1)[1] for value in sys.argv if value.startswith('--socket='))
+        pathlib.Path(path).with_name('pre-ssh-status.json').mkdir()
     source=os.environ.get('NETWORK_PRE_STATUS_FILE') if number==1 else None
+    if not source and not pathlib.Path(os.environ['NETWORK_SSH_STARTED_FILE']).exists():
+        source=os.environ.get('NETWORK_READY_STATUS_FILE')
     source=source or os.environ.get('NETWORK_STATUS_FILE')
     print(pathlib.Path(source).read_text() if source else '{"BackendState":"Running","Peer":{}}')
     raise SystemExit(int(os.environ.get('NETWORK_STATUS_EXIT','0')))
@@ -98,6 +106,8 @@ if 'logout' in sys.argv:
     pathlib.Path(os.environ['LOGOUT_REPORT']).write_text('unexpected logout')
     raise SystemExit(1)
 if 'up' in sys.argv:
+    if os.environ.get('TAILSCALE_UP_DELAY'):
+        time.sleep(float(os.environ['TAILSCALE_UP_DELAY']))
     auth=next(v.split('=',1)[1] for v in sys.argv if v.startswith('--auth-key='))
     assert auth.startswith('file:')
     path=pathlib.Path(auth[5:])
@@ -119,6 +129,7 @@ if os.environ.get('CHECK_ONLY'):
     assert not any(path.read_bytes()==b'disposable-keystore-marker' for path in pathlib.Path(os.environ['TMPDIR']).rglob('*') if path.is_file()), 'Connection check materialized signing identity'
 if '-G' in sys.argv:
     raise SystemExit(subprocess.run([os.environ['REAL_SSH'],'-F',os.environ['HOME']+'/.ssh/config',*sys.argv[1:]]).returncode)
+pathlib.Path(os.environ['NETWORK_SSH_STARTED_FILE']).touch()
 if os.environ.get('NETWORK_CALL_REPORT'):
     with pathlib.Path(os.environ['NETWORK_CALL_REPORT']).open('a') as output:
         output.write(json.dumps(['ssh',*sys.argv[1:]])+'\\n')
@@ -175,8 +186,16 @@ raise SystemExit(int(os.environ.get('AUTH_EXIT','0')))
     logout_report = root / 'logout-report'
     banner_pid_file = root / 'banner.pid'
     status_count = root / 'status-count'
+    ssh_started = root / 'ssh-started'
+    ready_status = root / 'ready-status.json'
+    ready = {'BackendState': 'Running', 'Self': {'TailscaleIPs': ['192.0.2.1']},
+             'Peer': {target: {'TailscaleIPs': [address], 'InNetworkMap': True,
+                               'InEngine': False, 'Active': False, 'Online': False}
+                      for target, address in [('server', '192.0.2.1'), ('pixel', '192.0.2.1')]}}
+    ready_status.write_text(json.dumps(ready))
     env = dict(os.environ, HOME=str(home), TMPDIR=str(temp), PATH=str(bin_dir) + ':' + os.environ['PATH'], REAL_SSH=SSH,
                BANNER_PID_FILE=str(banner_pid_file), NETWORK_STATUS_COUNT=str(status_count),
+               NETWORK_SSH_STARTED_FILE=str(ssh_started), NETWORK_READY_STATUS_FILE=str(ready_status),
                DAEMON_PID_FILE=str(daemon_pid_file), DAEMON_STATE_FILE=str(daemon_state_file), LOGOUT_REPORT=str(logout_report))
     env.update(OPS_DEPLOY_SSH_KEY_B64=base64.b64encode(key.read_bytes()).decode(),
                OPS_DEPLOY_KNOWN_HOSTS_B64=base64.b64encode(('192.0.2.1 ' + key.with_suffix('.pub').read_text()).encode()).decode(),
@@ -246,13 +265,14 @@ else:
         kwargs = dict(env=current, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         if background:
             return subprocess.Popen(args, start_new_session=True, **kwargs)
-        result = subprocess.run(args, timeout=20, **kwargs)
+        result = subprocess.run(args, timeout=60, **kwargs)
         for marker in ['tskey-client-disposable-fixture-oauth-marker', 'disposable-password-marker', 'disposable-key-password-marker', 'disposable-ticket-session-marker', 'disposable-bootstrap-password-marker', env['OPS_DEPLOY_SSH_KEY_B64']]:
             assert marker not in result.stdout + result.stderr, 'A runtime value was printed'
         return result
 
     def restored(config_present=True):
         status_count.unlink(missing_ok=True)
+        ssh_started.unlink(missing_ok=True)
         if config_present:
             assert config.read_text() == original and stat.S_IMODE(config.stat().st_mode) == 0o644
         else:
@@ -278,6 +298,59 @@ else:
             assert not state.stdout.strip() or state.stdout.strip().startswith('Z'), 'Diagnostic left the native stream client alive'
             banner_pid_file.unlink()
 
+    # Native up can finish before control delivers the selected peer. Only the
+    # final verified snapshot may precede the one SSH attempt; inactive peers
+    # remain eligible and unrelated destinations cannot satisfy this boundary.
+    readiness_calls = root / 'readiness-calls.jsonl'
+    delayed_status = root / 'delayed-status.json'
+    for peers in [{'other': ready['Peer']['server']}, None]:
+        delayed_status.write_text(json.dumps(ready | {'Peer': peers}))
+        readiness_calls.unlink(missing_ok=True)
+        report.unlink(missing_ok=True)
+        result = invoke('pixel', extra={'NETWORK_PRE_STATUS_FILE': str(delayed_status),
+                                        'NETWORK_CALL_REPORT': str(readiness_calls)})
+        assert result.returncode == 0, 'Native empty/unrelated peer map did not wait for delivery: ' + result.stderr
+        calls = [json.loads(line) for line in readiness_calls.read_text().splitlines()]
+        positions = [index for index, call in enumerate(calls) if 'status' in call]
+        ssh_positions = [index for index, call in enumerate(calls) if call[0] == 'ssh']
+        assert len(positions) == 2 and len(ssh_positions) == 1 and positions[-1] < ssh_positions[0], 'SSH started before the exact target peer was delivered'
+        assert report.exists(), 'Ready inactive peer did not admit the intended command'
+        report.unlink()
+        restored()
+    # Invalid or unreadable native status must not reach SSH or deployment.
+    for value, status_exit, snapshot_directory in [('PRIVATE-LEAK-MARKER', '0', ''), ('[]', '0', ''),
+                               (json.dumps({key: value for key, value in ready.items() if key != 'Peer'}), '0', ''),
+                               (json.dumps(ready | {'Peer': []}), '0', ''),
+                               (json.dumps(ready | {'Peer': {'bad': {'TailscaleIPs': 'PRIVATE-LEAK-MARKER'}}}), '0', ''),
+                               (None, '0', ''), (json.dumps(ready), '1', ''), (json.dumps(ready), '0', '1')]:
+        readiness_calls.unlink()
+        invalid_status = root / 'invalid-ready-status'
+        invalid_status.unlink(missing_ok=True)
+        if value is not None: invalid_status.write_text(value)
+        result = invoke(extra={'NETWORK_READY_STATUS_FILE': str(invalid_status),
+                               'NETWORK_STATUS_EXIT': status_exit, 'NETWORK_SNAPSHOT_DIRECTORY': snapshot_directory,
+                               'NETWORK_CALL_REPORT': str(readiness_calls)})
+        assert result.returncode != 0 and not report.exists(), 'Invalid peer map admitted deployment'
+        assert 'peer-map prerequisite failed' in result.stderr and 'PRIVATE-LEAK-MARKER' not in result.stdout + result.stderr
+        calls = [json.loads(line) for line in readiness_calls.read_text().splitlines()]
+        assert not any(call[0] == 'ssh' or 'ping' in call or 'nc' in call for call in calls), 'Invalid peer map reached an external connection'
+        restored()
+    # Spend part of the existing native-up budget, then keep only an unrelated
+    # peer. A fresh 30-second budget after up would make this take 50 seconds.
+    readiness_calls.unlink()
+    delayed_status.write_text(json.dumps(ready | {'Peer': {'other': ready['Peer']['server']}}))
+    started = time.monotonic()
+    result = invoke('pixel', extra={'NETWORK_READY_STATUS_FILE': str(delayed_status),
+                                    'NETWORK_CALL_REPORT': str(readiness_calls), 'TAILSCALE_UP_DELAY': '20'})
+    elapsed = time.monotonic() - started
+    assert result.returncode != 0 and not report.exists(), 'Absent exact peer admitted deployment'
+    assert 30 <= elapsed < 45, ('Peer readiness did not share the native-up deadline', elapsed)
+    assert 'peer-map prerequisite failed: startup deadline expired' in result.stderr
+    calls = [json.loads(line) for line in readiness_calls.read_text().splitlines()]
+    assert sum('up' in call for call in calls) == 1 and sum('status' in call for call in calls) > 1
+    assert not any(call[0] == 'ssh' or 'ping' in call or 'nc' in call for call in calls)
+    print('Peer readiness shared startup budget: %.2fs with 20s spent in native up; no SSH or deployment.' % elapsed)
+    restored()
     signing_names = ['OPS_ANDROID_KEYSTORE_B64', 'OPS_ANDROID_KEYSTORE_FILE', 'OPS_ANDROID_KEYSTORE_PASSWORD',
                      'OPS_ANDROID_KEY_ALIAS', 'OPS_ANDROID_KEY_PASSWORD']
     for provider in ['mac', 'cursor']:
@@ -373,7 +446,6 @@ else:
         (255, leak, 'unknown', None, {'AUTH_DEBUG': 'banner', 'SSH_LOG_KIND': 'missing', 'DAEMON_LOG_KIND': 'missing'}),
         (255, leak, 'unknown', None, {'AUTH_DEBUG': 'banner', 'SSH_LOG_KIND': 'directory', 'DAEMON_LOG_KIND': 'directory'}),
         (255, 'Connection timed out during banner exchange '+leak, 'banner_timeout', 'banner', {'PRE_STATUS_KIND': 'starting'}),
-        (255, 'Connection timed out during banner exchange '+leak, 'banner_timeout', 'banner', {'PRE_STATUS_KIND': 'invalid'}),
         (255, 'Connection timed out during banner exchange '+leak, 'banner_timeout', 'banner',
          {'AUTH_DEBUG': 'local', 'PRE_STATUS_KIND': 'self_only', 'DIAL_ERROR_TARGET': 'selected'}),
         (255, 'Connection timed out during banner exchange '+leak, 'banner_timeout', 'banner',
@@ -404,7 +476,7 @@ else:
             before = {'BackendState': 'Running', 'Self': {}, 'Peer': {}}
             if debug_fields['PRE_STATUS_KIND'] == 'self_only': before['Self']['TailscaleIPs'] = ['2001:db8::1']
             if debug_fields['PRE_STATUS_KIND'] == 'self_malformed': before['Self']['TailscaleIPs'] = leak
-        pre_status.write_text(leak if debug_fields.get('PRE_STATUS_KIND') == 'invalid' else json.dumps(before))
+        pre_status.write_text(json.dumps(before))
         network_calls.unlink(missing_ok=True)
         report.unlink(missing_ok=True)
         result = invoke(target, extra={'AUTH_EXIT': str(ssh_exit), 'AUTH_STDERR': ssh_stderr,
@@ -474,20 +546,14 @@ else:
         calls = [json.loads(line) for line in network_calls.read_text().splitlines()]
         status_positions = [index for index, call in enumerate(calls) if 'status' in call]
         auth_position = next(index for index, call in enumerate(calls) if call[0] == 'ssh')
-        assert len(status_positions) == 2 and status_positions[0] < auth_position < status_positions[1]
-        assert diagnostic['pre_ssh_status_error'] == ('invalid' if debug_fields.get('PRE_STATUS_KIND') == 'invalid' else 'none')
-        if debug_fields.get('PRE_STATUS_KIND') == 'starting':
-            assert diagnostic['pre_ssh_backend_state'] == 'Starting' and not diagnostic['pre_ssh_peer_present']
-        elif debug_fields.get('PRE_STATUS_KIND') == 'invalid':
-            assert diagnostic['pre_ssh_backend_state'] == 'unknown' and not diagnostic['pre_ssh_peer_present']
-        elif debug_fields.get('PRE_STATUS_KIND') in {'self_only', 'self_absent', 'self_malformed'}:
-            assert diagnostic['pre_ssh_backend_state'] == 'Running' and not diagnostic['pre_ssh_peer_present']
-            assert diagnostic['pre_ssh_peer_in_engine'] is None
-        else:
-            assert diagnostic['pre_ssh_backend_state'] == ('Running' if target == 'server' else 'unknown')
-            assert diagnostic['pre_ssh_peer_present'] is (target == 'server')
-            assert diagnostic['pre_ssh_peer_in_engine'] is (False if target == 'server' else None)
-        assert diagnostic['pre_ssh_self_ip_present'] is (debug_fields.get('PRE_STATUS_KIND') == 'self_only' or not debug_fields.get('PRE_STATUS_KIND') and target == 'server')
+        initial_ready = target == 'server' and not debug_fields.get('PRE_STATUS_KIND')
+        assert len(status_positions) == (2 if initial_ready else 3)
+        assert all(position < auth_position for position in status_positions[:-1]) and auth_position < status_positions[-1]
+        # Before-SSH evidence is now the final verified target snapshot, rather
+        # than the possibly incomplete first control-map delivery.
+        assert diagnostic['pre_ssh_status_error'] == 'none'
+        assert diagnostic['pre_ssh_backend_state'] == 'Running' and diagnostic['pre_ssh_peer_present']
+        assert diagnostic['pre_ssh_peer_in_engine'] is False and diagnostic['pre_ssh_self_ip_present']
         assert diagnostic['self_ip_present'] is (target == 'server')
         assert 0 <= diagnostic['tailscale_up_elapsed_ms'] < 4000 and 0 <= diagnostic['ssh_preflight_elapsed_ms'] < 4000
         streams = [call for call in calls if 'nc' in call]
@@ -580,6 +646,7 @@ else:
     assert result.returncode == 17
     restored()
     for fields, delegated in [({}, command), ({'AUTH_WAIT': str(report)}, ['true']), ({'TAILSCALE_WAIT': str(report)}, ['true']),
+                              ({'NETWORK_STATUS_WAIT': str(report)}, ['true']),
                               ({'AUTH_EXIT': '255', 'AUTH_STDERR': 'Connection timed out during banner exchange',
                                 'NETWORK_STATUS_FILE': str(network_status), 'NETWORK_PING_FILE': str(network_ping),
                                 'NETWORK_TSMP_WAIT': str(report)}, ['true']),
@@ -588,7 +655,7 @@ else:
                                 'NETWORK_TSMP_FILE': str(network_tsmp), 'NETWORK_BANNER_WAIT': str(report)}, ['true'])]:
         report.unlink(missing_ok=True)
         network_calls.unlink(missing_ok=True)
-        process = invoke(extra=fields, command=delegated, background=True)
+        process = invoke(extra=fields | {'NETWORK_CALL_REPORT': str(network_calls)}, command=delegated, background=True)
         deadline = time.monotonic() + 10
         while not report.exists():
             assert process.poll() is None and time.monotonic() < deadline, 'Owned command did not start'
@@ -597,6 +664,9 @@ else:
         os.kill(process.pid, signal.SIGTERM)
         stdout, stderr = process.communicate(timeout=10)
         assert process.returncode != 0
+        if 'NETWORK_STATUS_WAIT' in fields:
+            calls = [json.loads(line) for line in network_calls.read_text().splitlines()]
+            assert not any(call[0] == 'ssh' for call in calls), 'Cancelled readiness started SSH'
         for pid in [proof['pid']] + ([proof['worker']] if 'worker' in proof else []):
             state = subprocess.run(['ps', '-p', str(pid), '-o', 'stat='], capture_output=True, text=True)
             assert not state.stdout.strip() or state.stdout.strip().startswith('Z'), 'A cancelled deployment process is still running'
