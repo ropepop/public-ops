@@ -304,6 +304,26 @@ else:
             assert not state.stdout.strip() or state.stdout.strip().startswith('Z'), 'Task VPN process remained'
             daemon_pid_file.unlink()
 
+    # Exercise the copied owner against disposable policy, never the host's
+    # managed policy. Literal-IP CONNECT needs a matching CIDR before any SSH.
+    policy = root / 'network-policy.json'
+    adapter.write_text(adapter.read_text().replace('/etc/codex/network-policy.json', str(policy)))
+    for target, address in [('server', '192.0.2.1'), ('pixel', '192.0.2.1')]:
+        for vpn, grants in [(True, None), (True, {}), (True, {'domains': [], 'ip_ranges': []}),
+                            (True, {'domains': ['example.invalid'], 'ip_ranges': []}),
+                            (True, {'domains': [], 'ip_ranges': ['192.0.2.1/8']}),
+                            (False, {'ip_ranges': [address + '/32']})]:
+            policy.write_text(json.dumps({'vpn_configured': vpn, 'tcp_network_access': grants}))
+            result = invoke(target, provider='codex', operation='check')
+            assert result.returncode != 0 and 'Codex VPN/TCP grants are unavailable' in result.stderr, ('Codex accepted a policy without a target CIDR', target, grants, result.returncode, ssh_started.exists())
+            assert not ssh_started.exists() and not report.exists(), 'Ungranted Codex target reached SSH or deployment'
+            restored()
+        for cidr in [address + '/32', '192.0.2.1/10']:
+            policy.write_text(json.dumps({'vpn_configured': True, 'tcp_network_access': {'domains': [], 'ip_ranges': [cidr]}}))
+            result = invoke(target, provider='codex', operation='check')
+            assert result.returncode == 0 and ssh_started.exists(), 'Granted Codex target did not reach its SSH preflight: ' + result.stderr
+            restored()
+
     # Native up can finish before control delivers the selected peer. Only the
     # final verified snapshot may precede the one SSH attempt; inactive peers
     # remain eligible and unrelated destinations cannot satisfy this boundary.

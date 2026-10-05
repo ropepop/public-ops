@@ -19,7 +19,7 @@ full independent deployment and real-use journey.
 |---|---|---|
 | Repository | Pixel history, three reversal commits and all 19 comparisons; preservation, isolation and source-only handover checks | Exact receipt at every new handover |
 | Mac | Shared setup, active checks and earlier signed-in journeys/quiet | Full independent cloud acceptance with Mac unavailable |
-| Codex | Cached `d9a2ec74`: affected checks; eighth Personal binding published; later setup executor received exact `2fbc8713`, refreshed dependencies and passed public HTTPS; repo-owned native connection failed before authentication | Fresh coding-task transport/readiness, durable enrollment, direct deployments and signed-in journey |
+| Codex | Cached checks and public HTTPS passed; native VPN key saved and published; all eight runtime bindings ready, but managed VPN startup failed and TCP grants remain empty | Recover managed startup, prove fresh coding-task access, durable enrollment, direct deployments and signed-in journey |
 | Cursor | Fresh task received clean `083e94b6`, all nine bindings and setup twice; module/server deployment and Pixel artifact/runtime checks passed; later exact `2fbc8713` journey proved activation/code/cleanup; exact `2e3c7bd2` current browser release identity and passive quiet both passed | Whole accepted journey after matching preflight; earlier failed journeys remain failed |
 | Ticket server | Direct Cursor release `20261005T115157Z`, clean `083e94b6`, standard validation and all four immutable HTTP release headers matched; database module accepted separately | Independent Codex deployment |
 | Pixel | Installed signed `d9a2ec74` APK `1328` independently verified; UID/dataDir and selected configuration/journals retained; six runtime assets fresh, targeted validation and direct idle health passed | Independent Codex deployment; original Cursor lock cause remains unknown |
@@ -113,14 +113,41 @@ version and preserved its saved node state. This establishes a working Cursor
 control path at that later time, without identifying the responder responsible
 for Codex's earlier pre-authentication 403 or proving fresh Codex access.
 
-The native Codex VPN form is prepared for a reusable 90-day enrollment key,
-with `tag:ops-codex` and ephemeral registration disabled. The user subsequently
-generated the key; the generation form is gone, but Codex's key-entry dialog is
-still open and VPN remains `Not set`. Human entry/Save is pending under the
-browser-control credential handoff policy. Publication and fresh-task access checks
-remain pending. This native key would enable current enrollment, with renewal
-required for new registrations after expiry; it does not establish indefinite
-fresh-task access. The existing Cursor OAuth owner remains unchanged.
+The user generated the prepared native Codex enrollment key and explicitly
+authorized saving it in private ops. Root privately transferred that existing
+key, saved it, closed its one-time display, and published the environment.
+The UI now shows `Tailscale Configured` and `Environment published`; Only me,
+the shared recipes and eight binding declarations remain in place. Actual
+runtime VPN/TCP access and fresh coding-task verification remain separate gates.
+The form's prepared enrollment-key setting was 90 days; the generated key's
+exact expiry date was not observed. Publication and disabled device expiry do
+not establish indefinite enrollment. Cursor's OAuth owner is unchanged.
+
+Postpublication version `cecfgver_6ac3e536e84c819c9f500acdfbf5562c` is reflected
+in the same bound setup runtime. Desired/observed revision 16 was current;
+HTTP unrestricted/enforced and all eight bindings ready. The actual policy
+reported VPN configured, but startup failed with `vpn_enrollment_failed` and
+`environment_startup_failed`; no TCP domains or CIDRs were granted. Source
+start failed to fetch at 18:02:04.573–18:02:05.091 UTC, 0.518 seconds, exit 1.
+Setup, SSH checks and remote finish were therefore not run. Later read-only
+revisions 17 and 19 retained the same failure; revision 19 observations were
+current, runtime connectivity connected and all eight bindings ready. No
+supported sidecar diagnostics or exact-configuration restart action is exposed
+by the setup tools.
+
+Independently, Tailscale shows a `codex-environment` device created at 18:01 UTC,
+tagged `ops-codex`, connected, with device expiry disabled. This does not match
+an exposed runtime identity or establish usable provider routing. It prevents
+assuming that an invalid key caused the provider failure. The causal owner
+remains unknown; this failure is not attributed to the earlier native 403.
+
+The existing deployment owner now requires a TCP CIDR matching its selected
+literal destination before SSH. Its disposable regression first demonstrated
+that the former guard accepted empty domain/CIDR arrays and reached SSH;
+the repaired guard rejects missing, empty, domain-only and unrelated grants.
+Disabled VPN remains blocked; narrow and whole-tailnet CIDRs admit both fixture
+target checks. The complete existing credential/preservation/
+cancellation fixture passed. This fixes the repo guard, not provider startup.
 
 Cursor's latest observed active Build is
 `bld-20261005-00000000-0000-4000-8000-000000000000`, prepared from `99ef0381`.
@@ -324,9 +351,11 @@ restoration. Keep private material outside source, Build snapshots and reports.
    a whole accepted journey after that match. Current passive quiet and release
    identity, module/server deployment and Pixel artifact/runtime checks passed;
    the earlier failed journey remains failed and must not be replayed.
-2. Prove permitted durable Codex transport and fresh published ops task
-   selection/delivery. Reuse the repo-owned enrollment path only after that
-   executor's actual native protocol and enforced policy permit it.
+2. Recover the existing published Codex ops VPN through supported provider
+   controls, then prove fresh coding-task readiness and matching TCP CIDRs.
+   Establish durable enrollment or its renewal procedure; the saved native key
+   does not establish indefinite fresh-task access. Reuse repo-owned enrollment
+   only after actual native transport and enforced policy permit it.
 3. Each cloud independently deploys and validates Ticket and Pixel with Mac
    unavailable, then completes one bounded activation/control-code journey,
    exact durable completion, dismissal, cleanup and normal quiet.
