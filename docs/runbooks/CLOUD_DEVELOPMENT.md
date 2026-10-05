@@ -357,8 +357,9 @@ The earlier source-only trial above does not establish cloud deployment readines
 
 Store these bindings only in each provider's private `ops` runtime vault. Cursor's My Secrets form supports `Runtime Secret` redaction and `Apply to: ropepop/ops`; use that repository restriction, never All repositories. User secrets are injected at agent start rather than saved into Build snapshots. Codex supports environment-owned variables or [Personal vault variables restricted to Selected environments](https://learn.chatgpt.com/docs/environments/cloud-environments#supply-personal-values) with only this Only me `ops` environment, explicitly requested by it; never All environments. These are runtime environment variables, not HTTPS network-secret placeholders. Both setup and source-check recipes clear them before dependency, fixture and build programs run. The deployment owner receives them separately when needed. Never put their values in source, start instructions, cached build images, logs or reports.
 
-For Codex Personal Vault delivery, open the current `ops` environment's Edit
-action, then Manage environment variables. Declare the matching names with
+For Codex Personal Vault delivery, use Settings → Codex Cloud → Environments →
+the existing private `ops` entry's Edit action, then Manage environment variables.
+This opens a fresh edit draft; a published draft cannot be edited. Declare names with
 Personal scope and empty value fields; review that each is User-provided and
 publish that configuration. Saved vault rows alone do not register these
 requests. Confirm only name/presence booleans in a fresh task from that selected
@@ -376,10 +377,27 @@ owns the currently selected vault target.
 | `OPS_ANDROID_KEY_PASSWORD` | Codex and Cursor: existing signing-key password |
 | `OPS_TAILSCALE_OAUTH_SECRET` | Cursor only: raw durable OAuth client secret with the approved `auth_keys` and `tag:ops-cursor` authorization |
 | `OPS_TICKET_SESSION_TOKEN` | Codex and Cursor: one raw Ticket authentication token, consumed only by the shared browser check |
+| `OPS_SPACETIME_PUBLISH_TOKEN` | Codex and Cursor: existing native Maincloud publisher token, consumed only by the temporary native CLI publication configuration |
 
 Cursor's runner passes the OAuth secret through a private file to the pinned native client with `ephemeral=false`, `preauthorized=true` and only `tag:ops-cursor`. The OAuth authorization remains usable until revoked; no periodic auth-key replacement or Mac login is needed. The native client handles token creation. Its private state lives outside the checkout at `~/.local/state/ops-cloud/tailscale`, with a 0700 directory, 0600 files and a native exclusive lock. The runner stops its daemon on exit and retains authenticated state. Repeated calls reuse that state when the provider preserves the runtime's private home. A fresh VM registers a separate node from the same runtime-vault grant; never clone authenticated node state into a Build snapshot. Verify actual node continuity across two invocations, and fresh-VM authorization separately. See [Tailscale OAuth clients](https://tailscale.com/docs/features/oauth-clients) and [credential lifetime](https://tailscale.com/docs/reference/trust-credentials).
 
-Codex's VPN credential belongs in its Advanced Tailscale sidecar configuration, not the executor environment. Durable OAuth authorization must be supported by that managed sidecar together with `tag:ops-codex`; a field labelled auth key alone does not prove it accepts the required OAuth/tag configuration. Do not silently substitute an expiring key, install another VPN in the executor, or use the Mac as a relay. This provider capability remains unverified. Codex also needs actual TCP grants for private-network destinations; HTTP allow-domains do not prove these grants. Platform grants cover all TCP ports for their destinations and retain platform protections. Verify the fresh task's reported network policy and authenticated connection before any deployment. Do not change that policy file to bypass a denied route.
+Codex's VPN credential belongs in its native Advanced Tailscale sidecar form,
+not the executor environment. Use that supported form to prepare VPN access;
+saving alone does not test the connection. Its reusable auth-key field does
+not establish support for durable OAuth/tag enrollment. Ephemeral removes
+offline devices; ordinary auth-key expiry is a separate 1–90-day enrollment
+limit. Do not silently substitute an expiring key for the durable requirement,
+install another VPN in the executor, or use the Mac as a relay. Codex also needs
+actual TCP grants for the deployment destinations: HTTP allow-domains do not
+prove those grants. Whether native VPN Save/publication creates them must be
+checked in a replacement runtime, rather than inferred from an unconfigured
+snapshot. Platform grants cover all TCP ports for their destinations and retain
+platform protections. Verify actual policy and authenticated connections before
+deployment; do not change the policy file to bypass a denied route. The current
+[public guide](https://learn.chatgpt.com/docs/environments/cloud-environments#private-networking-vpn)
+and the selected runtime's installed networking reference can describe different
+versions; report their actual scope rather than an obsolete universal SSH/DNS
+limitation.
 
 The user subsequently approved unrestricted access within the existing Tailscale network, replacing the proposed two-port restriction. The live policy retains its original wildcard source/destination/protocol grant, existing SSH rules and Funnel attributes; only the two cloud tag definitions were added. Existing human-owned devices keep their access. Cursor's OAuth scope registers its own tagged devices; it does not require account-management API permissions to provide unrestricted network access. Keep the private provider vaults restricted to `ropepop/ops` and preserve SSH host and signing identity checks.
 

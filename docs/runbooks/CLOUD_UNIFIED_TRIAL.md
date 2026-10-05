@@ -19,10 +19,10 @@ full independent deployment and real-use journey.
 |---|---|---|
 | Repository | Pixel history, three reversal commits and all 19 comparisons; preservation, isolation and source-only handover checks | Exact receipt at every new handover |
 | Mac | Shared setup, active checks and earlier signed-in journeys/quiet | Full independent cloud acceptance with Mac unavailable |
-| Codex | Cached `d9a2ec74`: setup and full native browser fixture; unchanged Android repair's 44 tests and preceding corrected database/module checks passed | Fresh published ops task, publisher binding, runtime delivery, fresh-image setup and direct deployments |
-| Cursor | Fresh active Build: all 12 profiles, Android/native builds, container and changed dependency; `d9a2ec74` setup, full native browser fixture and typed live quiet; unchanged Android/database/module checks passed | Fresh publisher delivery/publication, safe Pixel installation/validation and a complete new journey |
-| Ticket server | Direct Cursor Docker release `20261005T083908Z`, source `d0ac4f4f`; deployment and separate standard validation passed all 17 labels | Separate database repair publication, exact new release/source proof and Codex deployment |
-| Pixel | Installed `f20b7b67` baseline; Cursor signed clean `d9a2ec74`, checked APK bytes, actual UID/config and installed APK recovery | Reauth journal interpretation/current admission, installation/data retention and independent validation |
+| Codex | Cached `d9a2ec74`: affected checks; republished eighth Personal binding and new setup runtime received clean `083e94b6`, with two successful setup runs | Fresh published coding task, current readiness, direct deployments and signed-in journey |
+| Cursor | Fresh task received clean `083e94b6`, all nine bindings and setup twice; native database publication accepted `Updated`; earlier active checks and typed live quiet passed | Safe Pixel installation/validation and a complete new journey |
+| Ticket server | Direct Cursor release `20261005T115157Z`, clean `083e94b6`, standard validation and all four immutable HTTP release headers matched; database module accepted separately | Independent Codex deployment |
+| Pixel | Installed `f20b7b67` baseline; Cursor signed clean `d9a2ec74`, checked APK bytes, actual UID/config and installed APK recovery; retained journal proved terminal history | Current admission, installation/data retention and independent validation |
 | Authentication | Raw-token restoration/subscription in both cached clouds and both new Cursor tasks; native signed-expiry and browser replacement/renewal contracts | Fresh Codex restoration; live production-token expiry/vault replacement was not exercised |
 | Real use | Earlier exact activation/code receipts and current Cursor cleanup, with fresh displayed pictures | Whole journey after each cloud's own deployments, including normal quiet |
 
@@ -43,26 +43,47 @@ seven optional bindings and unknown readiness. The published sidebar shows
 unrestricted HTTP and Tailscale not set; its preceding policy snapshot had no
 TCP destination grants. Presence does not prove delivery to a fresh task.
 The old published draft disables editing. The native account-settings route
-opened a fresh draft; its eighth Personal publisher binding was saved and
-republishing started. Final publication and runtime delivery remain pending.
+opened a fresh draft and republished its eighth Personal publisher binding.
+The private vault visibly restricts all eight to ops. The new setup runtime
+initially confirmed eight nonempty bindings and enforced HTTP, desired/observed
+revision 8. Its mandatory later readiness recheck returned unknown; that does
+not prove readiness or a denied request. Clean `083e94b6` and two setup runs
+were verified, but no native publisher import or production request ran.
+VPN remains unconfigured and TCP grants empty. Fresh coding-task selection and
+independent deployments remain unproved.
 
 The offered configuration exposes HTTP `allowed_domains`, without a durable
 OAuth/tag/non-ephemeral sidecar field, TCP-grant setter or fresh ops task
 selector. The observed native editor asks for a reusable auth key; the current
-official guide documents reusable, ephemeral keys. Durable enrollment through
-that field remains undocumented. Separate TCP grants and a replacement runtime
-are required. Publication or an ordinary Work chat does not prove a fresh ops
+official guide documents reusable, ephemeral keys. Ephemeral refers to offline
+device removal, separately from auth-key expiry. Ordinary auth keys expire
+within 90 days; durable enrollment through that field remains undocumented.
+The directly opened October 5 guide now supports split DNS/MagicDNS and no
+longer contains the older indexed SSH prohibition. The installed runtime
+documents raw TCP through its separately authorized listener. Whether native
+VPN Save/publication supplies those grants automatically remains unproved;
+the preconfiguration VPN=false/TCP=0 snapshot cannot predict that result.
+Publication or an ordinary Work chat does not prove a fresh ops
 coding task. These are limits of the offered controls, not a claim that every
 provider interface lacks support. Do not install or reconfigure executor
 Tailscale, bypass the managed proxy, weaken HTTPS or add a Mac relay.
 
-Cursor's active Build is
-`bld-20261005-00000000-0000-4000-8000-000000000000`, prepared from `f2a9c8c3`.
+Cursor's latest observed active Build is
+`bld-20261005-00000000-0000-4000-8000-000000000000`, prepared from `99ef0381`.
 Update stale builds remains enabled at threshold zero. Native Start Agent
-launched both new tasks from that Build; each refreshed source before work.
-The first later rejected GitHub access and stopped. The second received source,
-deployed Ticket and built a signed APK. Later successes do not establish the
+launched the publisher task from that Build; it refreshed to `083e94b6` before
+work. Earlier tasks retain Build `bld-20261005-00000000-0000-4000-8000-000000000000`.
+The first rejected GitHub access and stopped; the second deployed Ticket and
+built a signed APK. Later successes do not establish the
 cause of the earlier GitHub or SSH failures, which remain in the dated report.
+
+The publisher task then deployed/validated Ticket and verified its exact HTTP
+release identity. Its final mirror audit exited three for only the new release
+metadata. A separately reviewed cloud pull/audit aligned two intended files;
+scoped finish submitted and remotely verified
+`9ef0113f8d4d654570426c15d5a0bed1febd8114`. Mac received that exact commit,
+preserving its report edits and unrelated work. This handover does not relabel
+the original audit as a pass or establish Pixel/cloud real-use acceptance.
 
 ## Product and deployment boundaries
 
@@ -77,9 +98,15 @@ that runtime login was not authorized to publish. No consumers restarted
 in that phase. Earlier database listing was inconclusive, not this rejection.
 Mac's existing native publisher login lists the target. Its existing raw token
 has been saved as `OPS_SPACETIME_PUBLISH_TOKEN`, an ops-only Cursor Runtime
-Secret; the native vault visibly lists nine bindings. Fresh runtime delivery and
-actual publication are still required. Codex's private draft entry is saved,
-with republishing pending. Use the
+Secret; the native vault visibly lists nine bindings. Fresh task
+`bc-00000000-0000-4000-8000-000000000000` received all nine and clean
+`083e94b6`. Corrected pinned-toolchain build and one native publication accepted
+`Updated` of the existing target, with deletion disabled. Uploaded WASM SHA-256
+is `3f36ccd9f18abe2a72a587d78e97c7f698eadcfcd9b9a89c216a02d60135b0bc`.
+Its first build used Cargo 1.83 because the new shell omitted `env.sh`; that
+exit-two failure is retained separately from the corrected build's success.
+Codex's native private binding and initial republished runtime delivery are
+confirmed; its later unknown readiness and no-publication boundary remain. Use the
 temporary native CLI import recipe; never substitute the Ticket cookie.
 
 The saved bootstrap repair initializes an absent phone report while preserving
