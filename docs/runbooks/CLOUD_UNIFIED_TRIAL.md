@@ -267,8 +267,12 @@ or account access setting changed in this publication.
 
 The October 5 receipt supersedes the earlier publication and connection
 checkpoint above. The currently observed Codex setup executor has seven
-bindings, unrestricted Internet and a published environment; its VPN remains
+bindings, an unrestricted HTTP policy and a published environment; its VPN remains
 unconfigured and TCP grants empty. A setup executor is not a fresh coding task.
+The final supported read-only snapshot reports current observations and matching
+revisions 34/34, but HTTP enforcement and all seven optional binding readiness
+states are unknown. Its live configuration schema supplies no durable
+OAuth/tag/non-ephemeral sidecar fields, TCP-grant setter or fresh-task selector.
 
 - Prove supported durable Codex VPN/TCP access, then independently deploy and
   validate server and Pixel from that cloud. Temporary workers and automatic
@@ -346,6 +350,17 @@ unconfigured and TCP grants empty. A setup executor is not a fresh coding task.
   canonical synthetic browser fixture in 117.519 seconds, with privacy/cleanup
   assertions passing. Cursor reused setup passed in 13 seconds. These remain
   cached/synthetic scopes rather than fresh or complete production acceptance.
+  Both Linux environments subsequently received exact saved repairs `e0908e02`
+  and passed combined setup, the deployment-runtime preservation fixture,
+  complete canonical synthetic browser fixture and all 82 Ticket web tests.
+  Codex setup/fixtures/web took 16.704/94.101/184.487/190.847 seconds; Cursor
+  took 14/61/170/244 seconds. Outputs remain private and pathless finish verified
+  the same source. These do not prove fresh images or production acceptance.
+  Codex separately changed a synthetic native Gradle dependency from 1.0 to 2.0
+  with the same cache and no forced refresh. Both wrapper calls and exact
+  received-artifact/old-copy/sentinel assertions passed (5.768/4.984 seconds).
+  This closes only that cached Gradle scope; fresh images and Cursor's equivalent
+  changed-input sample remain separate.
 - Independently deploy and validate Ticket and Pixel from each cloud, then
   complete one bounded activation and control-code journey from each cloud
   with the Mac unavailable. Verify exact durable results, preserved application
