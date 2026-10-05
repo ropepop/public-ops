@@ -292,8 +292,12 @@ unconfigured and TCP grants empty. A setup executor is not a fresh coding task.
   standard validation. Pixel's owner reported one completed installation of
   the clean-source APK. Separate readback matched the installed hash, signer,
   source and retained data/ownership baseline; numerical package UID remains
-  unknown. Independent runtime validation failed at component-health dispatch,
-  so the current real browser journey and quiet verification have not started.
+  unknown. Independent runtime validation failed at component-health dispatch;
+  its actual remote execution remains unknown. A separate current public-browser
+  journey authenticated and applied its subscription, then stopped at initial
+  readiness in 66 seconds with no opening, activation, code or dismissal attempt.
+  The failed readiness component was not retained and cannot be reconstructed
+  from the closed page. This does not repair private validation or prove quiet.
 - Preserve retained phone results and use fresh bounded observations to stop
   on active or ambiguous work before the update. Exact durable trial results
   are available through the existing product session; an extra operator login
@@ -309,6 +313,9 @@ unconfigured and TCP grants empty. A setup executor is not a fresh coding task.
   original full check finished with only its two historical Logging/Infra
   failures. Current Logging passed separately. Existing prepared Builds and
   the Codex setup executor do not prove clean-image preparation.
+  Codex's cached setup executor received and verified exact `df25b9e8`, then
+  passed combined setup in 16.715 seconds and the full Pixel runtime profile
+  in 157.895 seconds through exact-command review, without production actions.
 - Independently deploy and validate Ticket and Pixel from each cloud, then
   complete one bounded activation and control-code journey from each cloud
   with the Mac unavailable. Verify exact durable results, preserved application
