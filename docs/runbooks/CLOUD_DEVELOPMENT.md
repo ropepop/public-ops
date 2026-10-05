@@ -126,6 +126,17 @@ API-key billing path. The current environment's Install script should run
 root AGENTS, run `python3 tools/agents/sync.py start`, refresh dependencies, and
 follow the task's local guidance. Root AGENTS owns finish and WIP submission.
 
+When execution requires a network grant and the managed harness offers
+`request_permissions`, obtain its `permissions.network.enabled: true` grant
+before source refresh or other network commands. The fresh setup diagnostic on 2026-10-05 failed at
+socket creation with `EPERM` before contacting the inherited proxy; the offered
+grant then allowed two exact-version source refreshes. That grant was scoped
+to the turn, so request it again in a new turn when required. This execution
+permission is separate from saved destination policy and VPN readiness. Keep
+the inherited proxy and certificate trust; do not invent an unsupported
+command parameter or replacement transport. If the tool is absent or denied,
+retain the work and report the actual boundary.
+
 The user approved `Allow domains: All (unrestricted)` for this private ops
 environment on 2026-10-04. It was saved and published through the native
 environment panel. Keep `Who can use: Only me` and the existing scoped vault
@@ -134,6 +145,15 @@ establish VPN/TCP deployment access. The former package-manager preset plus
 four additional download hosts is historical configuration, not the current
 policy. Verify the published setup in a fresh task; existing tasks retain their
 own saved workspace state.
+
+The [2026-10-05 dummy diagnostic](../archive/cloud/CODEX_SETUP_DIAGNOSTIC_2026-10-05.md)
+verified unrestricted HTTPS, but both native All and the documented all-host
+wildcard plus explicit private IPv4 entries left private TCP grants empty.
+Do not count either as direct SSH deployment access. Inspect draft readback:
+updating `allowed_domains` through the offered API can replace All with custom
+rules. Use the native All preset for unrestricted internet and retain the
+existing deployment owner's separate VPN/TCP gate; never edit the runtime
+policy file to manufacture permission.
 
 An edit-environment trial shell can expose user-local tool directories as
 read-only through its execution sandbox. The supported command-specific
