@@ -68,9 +68,11 @@ pbpaste | ssh user@example.invalid 'sudo -n python3 -B \
   --secrets-dir /etc/example.invalid/secrets/satiksme-chat-analyzer --set-google-key-stdin'
 ```
 
-Cloud tasks use the same SSH command inside their existing `deploy-env.sh`
-server invocation, with private runtime stdin instead of a Mac clipboard.
-Keep the value out of arguments, history, reports and Build snapshots. The
+Cloud tasks run the same SSH command inside the delegated operation, after
+the existing `deploy-env.sh` server preflight. Supply private runtime stdin
+there; do not pipe a credential into `deploy-env.sh` itself, whose lock runner
+and SSH preflight do not preserve that stream. Keep the value out of
+arguments, history, reports and Build snapshots. The
 command writes atomically as `0600` and prints only a generic confirmation.
 Verify the current packaged command exists before using it.
 
