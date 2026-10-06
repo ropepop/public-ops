@@ -402,7 +402,22 @@ The current migration imports Pixel's local revision and complete history into `
 
 GitHub Manager must treat this private canonical repository as externally managed. It must not stage all source changes or discover nested private files for public publication. Existing public copies remain historical snapshots during this migration.
 
-Cloud deployment uses bounded `tools/cloud/deploy-env.sh` invocations around existing commands. Runtime vault requirements and strict preflight checks are documented by that command's help. Cursor's route already provides repo-owned native userspace Tailscale and durable OAuth. The prepared Codex route requires its managed VPN sidecar and supported TCP CONNECT proxy; a repo-owned replacement remains blocked in the tested setup executor before authentication. Each cloud must build, sign, deploy and verify directly once required access and private runtime bindings are ready, without a Mac relay. The accepted Codex plan replaces its enrollment key before expiry, within 90 days. Human creation and entry of the replacement are complete, its console metadata confirms Reusable and Ephemeral, and the saved draft shows Configured; publication failed. The actual expiry date, publication recovery and fresh-task verification remain pending. Device cleanup is independent of credential renewal. The [current acceptance report](CLOUD_UNIFIED_TRIAL.md) records verified Cursor server deployment, Pixel installed identity/data, six current runtime assets and independent operational validation; its latest real-use journey failed final quiet. Codex deployment remains unproved. Preserve the existing HTTP/Git proxy configuration. The server command retains `example.invalid`/`ropepop` and its `192.0.2.1` host identity, while the cloud proxy connects to `192.0.2.1:22`. Pixel remains `192.0.2.1:2222` with its existing key and host pin.
+Cloud deployment uses bounded `tools/cloud/deploy-env.sh` invocations around
+existing commands. Its help documents runtime bindings and strict preflights.
+Cursor uses the repo-owned native userspace Tailscale route with durable OAuth;
+Codex requires its managed VPN sidecar and supported TCP CONNECT proxy. Follow
+[Runtime vault and direct deployment](#runtime-vault-and-direct-deployment)
+for those access boundaries. The [current acceptance report](CLOUD_UNIFIED_TRIAL.md)
+owns provider readiness, actual Codex key expiry and trial results. Replace the
+accepted reusable ephemeral Codex key before its recorded expiry, within the
+supported 90-day limit; device cleanup is independent of credential renewal.
+
+Each environment builds, signs, deploys and verifies directly after its gates
+pass, without a Mac relay. Preserve the inherited HTTP/Git proxy configuration,
+installed signer, application data and recovery safeguards. Keep the canonical
+`example.invalid`/`ropepop` target and `192.0.2.1` server identity; the cloud route
+connects to `192.0.2.1:22`. Pixel remains `192.0.2.1:2222` with its existing
+key and host pin.
 
 Private Android deployment signing must match the installed app; a disposable cloud debug key is suitable for offline checks only. Do not uninstall or clear application data to overcome a signing mismatch. New runtime credentials must stay outside source and cached build outputs, with private permissions and no secret output. Existing private configuration/history and ignore rules remain intact.
 
