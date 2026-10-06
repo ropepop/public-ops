@@ -13,8 +13,12 @@ version with no unpublished commits; unrelated `error.log` was retained.
 After the final phone stage, the fresh Cursor task returned source at
 `be3fff33d8b5a2dbbd9454f55314c832c98d149e`. Mac received that exact version
 with no unpublished commits and refreshed all dependencies successfully.
-Unrelated `error.log` remains untouched. Cursor source writing is frozen; root owns the
-verification repair and final source submission.
+Unrelated `error.log` remained untouched. At the repair handover, root held sole
+source ownership. Cursor's final source-only start/setup/finish received exact
+`95c8044d8857ff2b8191c01a667f4cb15a882935`, with a clean tree and no unpublished
+commits; all three commands exited zero. That task returned idle at
+02:59:37 UTC; root retained source ownership. The October 6 review subsequently received `1988d41d` on Mac;
+old task receipts and Build snapshots are not the latest source procedure.
 
 | Area | Verified scope | Still required |
 |---|---|---|
@@ -29,12 +33,18 @@ verification repair and final source submission.
 | Real use | Fresh Cursor activation, code display, dismissal and cleanup passed; its final quiet failed only the capture-inactive condition. Hotfix's signed-in Mac live picture/readiness passed; quiet is now waived for active use | Independent Codex real use; no replay of completed physical actions to erase the failed trial |
 | Local routing | ops is the shared Codex project; original Pixel recovery is retained | Obsolete Pixel project remains. Supported native control is denied by this harness; do not edit the app database. Remove shortcut/archive old private repo only after acceptance |
 
-The current release, installation and failed journey are documented in the
+The trial's accepted release, installation and failed journey are documented in the
 [fresh Cursor receipt](../../ops/reports/2026-10-06-fresh-cursor-cloud-parity.md).
-Ticket source SHA256 is
+Its Ticket source SHA256 is
 `46b74d267996a722e6031eec0b7a31505c94cb66e9a19542196f8d6bfb4d8bd1`.
-The unchanged module was not republished. Later mirror/report checkpoints do
-not change the deployed server source or APK build source. The earlier
+The unchanged module was not republished in that trial. The current product map
+subsequently records Ticket's `ticket-checkin-direction-20261006-52e18796`
+release from clean `52e18796`, SHA256
+`813d683014791f372925778db79414c4c3b95a047a89ffd97dce4c7988e28295`;
+see [CURRENT.md](../../workloads/ticket-remote/CURRENT.md). This later server
+release is separate from the cloud trial and does not change the accepted
+phone APK source `eb5c0b16`. Mirror/report checkpoints alone do not change
+deployed source identities. The earlier
 [Statistics handover](../../ops/reports/2026-10-06-ticket-statistics-cloud-handover.md)
 remains historical evidence for its own release.
 
@@ -214,6 +224,12 @@ does not prove that the failed Codex publisher consumed that credential.
    generic publication failure is separate from the earlier proven
    `vpn_enrollment/command_failed` startup failure. More keys, dummy environments,
    cache resets or executor-side tunnels are not a verified fix.
+   A further user-requested native Retry on October 6 briefly showed Publishing,
+   then again reported the same generic failure, confirmed by 05:35:24 UTC.
+   The existing repository, scripts, Only me scope, bindings and VPN declaration
+   were not edited. Exact publication elapsed time, inner exit/stderr and a new
+   published version were not exposed. No fresh coding-task or deployment gate
+   ran after that failure; do not call the older VPN error its proved cause.
 5. Support case `16533296` is escalated; no specialist diagnosis was available
    at this recheck. The native page report was accepted, with no separate ID,
    and the confirmed CLI feedback reference is

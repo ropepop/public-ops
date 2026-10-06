@@ -611,7 +611,8 @@ Cloud native CLI access uses one raw existing publisher login token,
 separate credential from the Ticket cookie. Native CLI 2.6 has no token
 environment hook. Build the saved module with runtime bindings removed first,
 and identify its actual WASM path as `built_wasm`. Run the following in an owned
-child, with original output captured privately. Mac may use its existing login
+Bash child, with original output captured privately; `${!OPS_@}` is Bash syntax,
+not a command for Mac's default zsh. Mac may use its existing login
 and the direct command above. Cloud import is temporary and leaves that task's
 existing native CLI login unchanged:
 
@@ -730,9 +731,21 @@ The disconnect owner stops capture and releases its screen/secure-capture
 ownership; an unproved release changes the state to `needs_attention`.
 A control-code status of `succeeded` records a completed request, while
 `queued` and `running` are active. Do not require a completed request's
-historical status to reset to `idle`. Unknown states, active clients, capture,
-panel ownership, reauthentication or recovery still stop this pre-install
-stage. These observations do not replace the existing durable effect fences.
+historical status to reset to `idle`. Stop on unknown required facts, active or
+ambiguous ticket actions, unresolved result/code cleanup, physical-action
+ownership, device mutation or nonterminal reauthentication/recovery. For an
+active-use repair, normal viewers, admitted streaming, capture and retained
+page warmth alone do not require a quiet wait. Preserve the installer's native
+locks, data safeguards and durable effect fences; this is not permission to
+bypass a refused mutation.
+
+Phone/relay current-report `updatedAt` values advance when reported state
+changes; they are not independent heartbeats. Retained warm sessions, active
+browser media clients, the phone's upstream client and visible viewer presence
+are different observations. The Admin member-viewer list is advisory. Read
+current visible-presence/idle-refresh rows for scheduling; warmth itself does
+not cancel that timer. A later positive health read is not proof that all
+required device work has drained.
 
 ```bash
 bash tools/cloud/deploy-env.sh codex pixel -- \
@@ -749,3 +762,14 @@ option to install a prebuilt APK. Keep the build, fresh pre-install gates,
 one installer invocation and independent validation in their required order.
 
 Verify the actual installed APK hash and public signing certificate independently of a successful build message. Keep the saved source commit, server release and installed artifact as three separate results. Preserve application data and the previous APK recovery copy. A signing mismatch or ambiguous device effect stops this operation; it does not authorize uninstalling, clearing state or replaying the action.
+
+Reuse the signer, runtime freshness and validate-only owners before writing
+private collectors. Keep any missing read-only projection small, with bounded
+requests and the same credential/cleanup boundary. Use task-specific shell
+names such as `ops_app_id`; never assign Bash's read-only `UID` or replace
+`HOME`. A missing diagnostic utility, unreadable required preference map or
+collector error leaves that observation unproved; it does not prove a product
+failure or authorize another installation. Preserve its original exit and
+correct only the read, keeping unknown required admission facts as stops.
+If an action is already running, queue steering until its result is recorded;
+use immediate message interruption only at a verified safe boundary.

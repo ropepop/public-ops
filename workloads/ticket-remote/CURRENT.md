@@ -19,6 +19,23 @@ Arrow paths are mounted, and the form added no console or page errors.
 `/api/v1/livez` reports that release. The host mirror release record was
 pulled and audited clean. No module or phone release was needed.
 
+## October 6 activated-only ticket-list repair
+
+The native classifier now retains safely recognized dated activated cards
+when a ticket list has no unused-ticket registration band. Exact ticket
+identity and refusal of duplicate or ambiguous cards are unchanged. The
+original alert's list pixels were not retained, so its exact cause remains
+unproved despite the matching source defect and regression.
+
+Cursor Cloud built and installed clean phone source `eb5c0b16` once; installer
+and independent validation passed. Installed APK hash `3cc874f1`, production
+signer, app identity/data directory, six runtime files and accessibility were
+verified. The signed-in Mac viewer showed fresh live pictures and monitoring
+reported Ready to use. Normal active use is accepted without waiting for all
+warmth or streaming to end. Original failed quiet receipts remain unchanged;
+no completed physical action was replayed. See the
+[cloud repair receipt](../../ops/reports/2026-10-06-fresh-cursor-cloud-parity.md#root-follow-up-ticket-alert-and-native-hotfix).
+
 ## October 4 slider pre-input rejection hotfix
 
 Pixel now durably cancels an admitted stroke when its final safety check rejects
