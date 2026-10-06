@@ -1,5 +1,24 @@
 # Current Ticket
 
+## October 6 check-in direction placement
+
+The train check-in form leads with the carriage diagram. Direction of travel
+sits under the carriages, above confirm. Front and rear captions stay hidden
+until a direction is chosen. The first direction keeps a carriage already
+selected; switching from one direction to the other still clears it. Opening
+the form focuses the title, so the first carriage does not look selected.
+
+Deployed `ticket-checkin-direction-20261006-52e18796` from `52e18796`, source
+`52e187961da8a9d91c75239d5261250e0cd82946`, clean source hash
+`813d683014791f372925778db79414c4c3b95a047a89ffd97dce4c7988e28295`. The
+ticket-web check passed, including the check-in browser journey at 320, 390
+and 1440. Fast deploy and standard validation passed. The signed-in page
+opened the form and was closed without submitting a check-in: direction
+controls follow the carriages, captions match the current direction, the
+Arrow paths are mounted, and the form added no console or page errors.
+`/api/v1/livez` reports that release. The host mirror release record was
+pulled and audited clean. No module or phone release was needed.
+
 ## October 4 slider pre-input rejection hotfix
 
 Pixel now durably cancels an admitted stroke when its final safety check rejects
