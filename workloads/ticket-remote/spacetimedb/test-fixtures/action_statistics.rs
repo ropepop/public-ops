@@ -1,6 +1,7 @@
 // Appended ONLY to a copied module by test-action-statistics.py. Never linked
 // into the production module. All identities and phone observations are fake.
 use command::ticketremote_command_receipt;
+use invitations::{TicketremoteInvitation, ticketremote_invitation};
 
 fn fixture_setup(ctx: &ReducerContext, ticket: &str) {
     ticketremote_service_bootstrap(
@@ -416,6 +417,23 @@ pub fn fixture_statistics_case(ctx: &ReducerContext, case: String) -> Result<(),
             ticketremote_record_streaming_second(ctx, ticket.clone(), second, vec![])?;
             assert_eq!(ctx.db.ticketremote_action_statistics_tracking().id().find(&ticket).unwrap().streamingStartedAt.unwrap(), start);
             assert_eq!(ticketremote_member_record_activity_tick(ctx, ticket.clone()).unwrap_err(), "browser_activity_retired");
+            let guest = "guest:fixture-invite".to_string();
+            ctx.db.ticketremote_invitation().insert(TicketremoteInvitation {
+                id: "fixture-invite".into(), ticketId: ticket.clone(), tokenHash: "b".repeat(64), label: "Fixture".into(),
+                createdBy: email.clone(), createdAt: now(ctx), expiresAt: add_ms(&now(ctx), 86_400_000),
+                streamAllowanceMs: 1_800_000, streamUsedMs: 0, activationsUsed: 0, controlCodesUsed: 0,
+                activationsReserved: 0, controlCodesReserved: 0, resultDeliveryUntilMs: 0, startedAt: String::new(),
+                activeSessionId: String::new(), leaseSequence: 0, leaseStartedAtMs: 0, leaseUntilMs: 0, leaseCharged: false,
+                revokedAt: String::new(), redeemedAt: String::new(), redeemedEmail: String::new(), shareCode: None, shareTokenHash: None,
+            });
+            ticketremote_record_streaming_second(ctx, ticket.clone(), second, vec![guest.clone(), guest.clone(), "guest:missing".into(), "user@example.invalid".into()])?;
+            ticketremote_record_streaming_second(ctx, ticket.clone(), second, vec![guest.clone()])?;
+            let rows: Vec<_> = ctx.db.ticketremote_member_daily_activity().ticketDay().filter((&ticket,)).collect();
+            assert_eq!(rows.len(), 2);
+            let guest_row = rows.iter().find(|row| row.accountScopeId == account_scope_id(&guest)).unwrap();
+            assert_eq!(guest_row.hourlyStreamingSeconds.as_ref().unwrap().iter().sum::<u32>(), 1);
+            assert_eq!(guest_row.hourlyTicks.iter().sum::<u32>(), 0);
+            assert_eq!(rows.iter().find(|row| row.accountScopeId != guest_row.accountScopeId).unwrap().hourlyStreamingSeconds.as_ref().unwrap().iter().sum::<u32>(), 2);
             for bad in [second - 3, second + 1, i64::MAX, -1] {
                 assert_eq!(ticketremote_record_streaming_second(ctx, ticket.clone(), bad, vec![email.clone()]).unwrap_err(), "streaming_second_invalid");
             }

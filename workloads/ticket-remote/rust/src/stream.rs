@@ -138,7 +138,7 @@ impl Runtime {
                     }
                     let now = Instant::now();
                     let emails: BTreeSet<_> = self.clients().into_iter()
-                        .filter(|client| client.trial.is_none() && !*client.cancel.borrow())
+                        .filter(|client| !*client.cancel.borrow())
                         .filter(|client| { let queue = client.video.lock().unwrap();
                             !queue.closed && queue.streaming_until.is_some_and(|until| now <= until)
                         })

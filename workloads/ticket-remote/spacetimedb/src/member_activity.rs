@@ -99,7 +99,10 @@ pub(super) fn record_streaming_second(
         .map(|email| clean_email(&email))
         .collect::<BTreeSet<_>>()
     {
-        if email.is_empty() || !is_member(ctx, &ticket, &email) {
+        if email.is_empty()
+            || !(is_member(ctx, &ticket, &email)
+                || super::invitations::is_guest_actor(ctx, &ticket, &email))
+        {
             continue;
         }
         let scope = account_scope_id(&email);

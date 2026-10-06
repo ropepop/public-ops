@@ -834,6 +834,24 @@ async fn streaming_seconds_follow_written_pictures_deduplicate_accounts_and_skip
         before,
         "expired/disconnected pictures never keep counting"
     );
+    let mut trial = connect_as(
+        &run,
+        &guest_cookie("guest-session"),
+        &format!("&trial_page={}", "c".repeat(32)),
+    )
+    .await
+    .unwrap();
+    let (config, frame) = picture(&mut trial).await;
+    acknowledge(&mut trial, &config, &frame).await;
+    wait_for(
+        || {
+            reports().iter().any(|value| {
+                value["emails"].as_array().unwrap().iter().filter(|email| *email == "guest:fixture-invite").count() == 1
+            })
+        },
+        6,
+    )
+    .await;
 }
 
 #[tokio::test]
