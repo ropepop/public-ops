@@ -14,6 +14,7 @@ while IFS= read -r -d '' f; do
         continue
         ;;
     esac
+    target="${target%%#*}"
     resolved="$(dirname "${f}")/${target}"
     if [ ! -e "${resolved}" ]; then
       echo "broken link: ${f} -> ${target}"

@@ -10,26 +10,26 @@ current acceptance short; it does not duplicate those procedures.
 The October 6 continuation starts from exact shared source
 `4b6ec7dec1c46b3f113722e56b27c197770dd146`. Mac synchronization received that
 version with no unpublished commits; unrelated `error.log` was retained.
-The fresh Cursor task returned source at
-`f58c7172191ab9156164c79a06bbe000f65e54b3`; Mac received all five incoming
-checkpoints with no unpublished commits. Root's two documentation drafts and
-unrelated `error.log` were preserved. Source ownership is handed back explicitly
-for the final phone stage after this documentation checkpoint.
+After the final phone stage, the fresh Cursor task returned source at
+`be3fff33d8b5a2dbbd9454f55314c832c98d149e`. Mac received that exact version
+with no unpublished commits and refreshed all dependencies successfully.
+Unrelated `error.log` remains untouched. Cursor is frozen; root owns the
+verification repair and final source submission.
 
 | Area | Verified scope | Still required |
 |---|---|---|
 | Repository | Pixel history, three reversal commits and all 19 historical comparisons retained; earlier isolation and source-only handover checks passed. Current disposable Git preservation suite passed | Exact source receipt at every new handover |
 | Mac | October 6 shared `setup.sh all` passed twice without tracked changes | Full cloud acceptance without using Mac as an execution or deployment relay |
-| Cursor readiness | Fresh private ops task booted the successful Build, received clean `4b6ec7`, delivered all nine runtime bindings, passed setup twice, the full active-component check, separate Docker, pinned server/Pixel access, fresh subscription restoration and source-only finish | Final phone installation and whole journey remain pending |
+| Cursor readiness | Fresh private ops task booted the successful Build, received clean `4b6ec7`, delivered all nine runtime bindings, passed setup twice, the full active-component check, separate Docker, pinned server/Pixel access, fresh subscription restoration and source-only finish | Whole-journey acceptance remains failed |
 | Codex readiness | Cached source/checks/public HTTPS and earlier setup-executor browser restoration passed. Human replacement-key entry is complete and draft VPN shows Configured | Publication Retry again failed; fresh coding-task startup, runtime delivery, permitted TCP access and direct deployment remain unproved |
 | Ticket server | Fresh task directly deployed release `20261005T233246Z` from clean `4b6ec7`, passed standard validation and independently matched all four browser release headers | Whole journey; independent Codex deployment |
-| Pixel | Fresh task built signed APK `2be316c1` from clean `aa1d64ba`; signer matches existing production identity. Old installed `1328a425` recovery copy is preserved. Structural pre-install maps and independent quiet passed | Fresh admission immediately before one installation, installed identity/data/runtime proof; independent Codex deployment |
+| Pixel | Fresh admission passed; one signed installation placed APK `2be316c1` from clean `aa1d64ba`. Independent installed hash, production signer, unchanged UID/data directory and runtime validation passed; old `1328a425` recovery is preserved | Installer's subsequent runtime mutation was refused with exit 1; competing owner remains unknown. Independent Codex deployment remains unproved |
 | Authentication | One raw Ticket token restored in cached clouds and the current fresh Cursor task; applied subscription and native signed-expiry/replacement contracts passed | Fresh Codex restoration; production-token aging/vault replacement was not exercised |
 | Cloud lifecycle | Fresh task's direct deployment enrolled an ephemeral node and removed it on exit. Cached Cursor also enrolled twice and removed both. Approved 15 old offline nodes removed; seven permanent devices have expiry disabled | Interrupted-offline removal; successful Codex managed enrollment |
-| Real use | Earlier Cursor activation, exact code acknowledgement, dismissal and cleanup passed; that journey's final quiet failed. Later passive quiet passed separately | One whole accepted new journey after matching preflight and deployment in each cloud |
+| Real use | Fresh Cursor activation, code display, dismissal and cleanup passed; its final quiet failed only the capture-inactive condition. Later health showed capture inactive separately | Whole accepted journey in each cloud; no replay of completed physical actions to erase the failed trial |
 | Local routing | ops is the shared Codex project; original Pixel recovery is retained | Obsolete Pixel project remains. Supported native control is denied by this harness; do not edit the app database. Remove shortcut/archive old private repo only after acceptance |
 
-The current release and preparation are documented in the
+The current release, installation and failed journey are documented in the
 [fresh Cursor receipt](../../ops/reports/2026-10-06-fresh-cursor-cloud-parity.md).
 Ticket source SHA256 is
 `46b74d267996a722e6031eec0b7a31505c94cb66e9a19542196f8d6bfb4d8bd1`.
@@ -74,8 +74,75 @@ exited 1 because structural XML maps were unavailable; that STOP is retained at
 The later structural read at 00:13:02–00:13:25 UTC exited zero: action and
 activation maps empty, visual cleanup false, retained reauth terminal history
 preserved. Exact health types and canonical passive quiet passed. These facts
-permit preparing the next stage; installation still requires fresh current
-admission and settled owner evidence.
+supported preparation. Current admission was then independently refreshed and
+saved at `42c4e413f3ad708ddb116b99441eb0cc0f02eb38` before installation.
+
+The one installer ran 00:27:18–00:33:26 UTC, 368 seconds, exit 1. Package
+installation succeeded; the later `redeploy_component` request was refused
+before that mutation's effects because another mutation held the lock. The
+generic error does not identify the competing owner. No sequencing change or
+second installation was attempted. Independent identity verification ran
+00:34:24–00:37:00 UTC, exit zero: installed SHA256
+`2be316c1e060d050ae585d705ee71a1b2369c86468945551666cbea3b1efc547`, production
+certificate `a52b49620dbfe650b8bd23dfed9d402874670058c21169f24cd9a700945dcee9`,
+UID `10205` and data directory preserved. The separate validate-only operation
+ran 00:37:10–00:38:07 UTC, exit zero: all six runtime assets fresh and Ticket
+health passed. These independent passes do not change the installer exit.
+
+The new bounded journey ran 00:39:34–01:12:08 UTC, 1,954 seconds, exit 1, after
+matching all four actual browser release headers. Activation, exact code
+presentation, dismissal and cleanup completed. Natural quiet failed only
+`capture_inactive`; every other quiet guard passed. Console errors were 1,
+page errors 0. A later plain health read at 01:13:23–01:13:30 UTC showed capture
+bypass false. It does not retrospectively pass the failed journey. No extra
+installation, activation, code, restart, timer cancellation or journal clearing
+followed. Task-owned profiles and sensitive evidence were removed.
+
+`activation_media_present=false` checks optional durable frame identifiers;
+it does not inspect displayed images or establish a renderer failure. The
+helper's separate activation wait passed saved exact success, activated-detail
+readiness and current fresh visible stream predicates. Connection-wide
+rendered/presented booleans do not establish an exact post-result presentation
+or semantic picture content. Keep that evidence limit separate from the
+confirmed quiet failure.
+
+Source review found that the final full-health quiet read was one-shot, after
+the existing bounded SDK wait. Routine cold monitoring briefly acquires and
+releases its own capture lease; the native helper is bounded to eight seconds
+and its executor to ten. This is a plausible transient observation, not a
+proved cause of the failed journey. The verification repair belongs to the
+existing quiet owner and original deadline; it must require a fresh inactive
+sample and preserve every other guard. Do not patch unrelated device recovery
+branches or count a fixture as production acceptance.
+
+The repaired quiet verifier passed its complete existing suite on October 6:
+199.863 seconds, exit zero, including 65 browser-backed scenarios and owned
+profile/cache cleanup. The targeted regression failed against the original
+verifier in 0.868 seconds before the repair. Independent review found no
+blocking issue. The cloud passive follow-up is held during the live Ticket
+incident below; this local pass does not retrospectively pass the failed journey.
+
+### Live Ticket alert and recovery
+
+The owner's 04:34 Riga screenshot reports two matching phone problems. The
+signed-in monitoring page and its authenticated response confirmed `not_ready`
+with reason `ticket_list`; the live stream actually showed ViVi's ticket list.
+A retained `refresh_current_ticket` action started at 01:20:05 UTC and ended at
+01:20:18 with `needs_attention` / `ticket_action_visual_target_ambiguous`.
+Earlier refreshes of unused tickets succeeded. The current native classifier
+discarded activated-only list cards because date recognition and card emission
+both required an unused-ticket registration band. This prevented the existing
+exact-card restoration route from reopening the activated ticket after its
+one scheduled app restart.
+
+One ordinary Open latest unused action at 01:38:18 completed successfully.
+The signed-in page reported visual confirmation and `LIVE_FRESH`, with action
+freshness true and rendered age 944 ms. The separate, previously accepted
+activation-expiry reset at 01:39:43 was left unchanged and completed normally.
+Monitoring's 01:39:51 sample is `ready` / `ticket_detail_unused`, with
+`alertSent=false`. No activation, inspection-code action, forced restart,
+timer cancellation or journal clearing was used for this recovery. The
+classifier repair and deployment acceptance are still in progress.
 
 The expanded Tailscale replacement-key row confirms Reusable/Ephemeral,
 `tag:ops-codex`, description `OpsCodexCloudEphemeral`, created October 6, 2026
@@ -89,17 +156,18 @@ does not prove that the failed Codex publisher consumed that credential.
    covers twelve active profiles and excludes the separate
    `pixel-keyboard-container`, Git preservation and exact browser-journey gates.
    Its original exits/timings and cleanup were reviewed; no generated changes
-   remained. Proceed only through the separately authorized production stage.
+   remained. Its deployed-artifact and real-use evidence is separate below.
 2. Fresh Cursor directly deployed and validated Ticket; its host mirror was
-   reconciled and saved. Complete the one prebuilt Pixel installation, preserve
-   its old recovery APK and data, then independently validate the actual
-   installed artifact and runtime. Report-only commits do not require rebuilding
+   reconciled and saved. Pixel installation, signer/data identity and independent
+   runtime validation passed, but the installer's runtime mutation refusal is
+   still an unresolved reliability gap. Report-only commits do not require rebuilding
    or redeploying unchanged product files. Keep saved source, server release and
    installed artifact separate.
-3. After matching `/api/v1/livez` release headers in the actual cloud browser,
-   complete one new bounded activation, ordinary control-code and dismissal.
-   Require exact durable completion, fresh displayed result, normal cleanup and
-   natural final quiet. Do not replay a failed or ambiguous prior action.
+3. Preserve the new journey's completed physical actions and failed quiet
+   receipt. Repair and test the bounded verification owner, then verify passive
+   quiet separately. A later passive pass cannot turn this journey into a pass.
+   Any later real journey needs new current admission and its own eligible
+   bounded action; never replay a failed or ambiguous prior action.
 4. Recover Codex through supported provider controls. The existing Edit ops
    conversation `00000000-0000-4000-8000-000000000000` again reported
    “Couldn’t publish environment” and “Your settings are saved. Try publishing
@@ -121,8 +189,17 @@ does not prove that the failed Codex publisher consumed that credential.
    messages `1a10e370d406d1a8` and `1a10e744812be9b4`, existing thread
    `1a10dbd6cff701c4`. The second includes the newly observed uncorrelated
    22:45 UTC persistent node and the replacement key's January 3 expiry.
-   Neither asserts which credential the failed publisher used. The October 6
-   00:08 UTC thread recheck found no specialist diagnosis.
+   Neither asserts which credential the failed publisher used. The latest
+   October 6 full-thread recheck found no specialist diagnosis. A third uncorrelated
+   persistent `ops-codex` registration was observed with creation 00:02 UTC,
+   last seen 00:03 UTC and the same literal older public OAuth reference;
+   dashboard times have minute precision. No further operator Retry or
+   credential change occurred. Its provider/runtime ownership is unknown;
+   new registrations are not covered by the earlier deletion approval.
+   Final correlation update `1a10ed06122fcb80` was sent in the same support
+   thread and read back with its SENT label, adding that observation and the
+   independently verified Cursor server/Pixel deployment scope. No secrets,
+   private logs or account/application content were sent.
 6. After Codex recovery, repeat its independent setup/access/deployment/journey
    gates and the exact Mac → fresh Codex coding task → Cursor → Mac handover.
    Earlier exact handover used a Codex setup executor. Save sanitized receipts

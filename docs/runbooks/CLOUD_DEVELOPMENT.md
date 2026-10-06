@@ -297,8 +297,14 @@ the existing result before considering another real operation.
 After dismissal, the same browser moves to Admin, which observes without
 retaining viewer warmth. The trial waits for the existing warmth expiry (normally
 30 minutes), current durable no-work reports and a fresh full phone-health check
-with no active capture or display leases. It does not force quiet or repeatedly
-request health. Only fixed stage/proof booleans leave the browser; request IDs,
+with no active capture or display leases. It never forces quiet. Within the
+original warmth-expiry-plus-180-second deadline, the same owner may repeat its
+paired health reads only when capture is explicitly active and every other
+guard passes, allowing a bounded monitoring lease to finish. Passing still
+requires fresh, matching full health with capture explicitly inactive. Missing
+fields, stale data, lost authority and other failures stop verification;
+capture that stays active exhausts the original deadline, not a new timeout.
+Only fixed stage/proof booleans leave the browser; request IDs,
 ticket contents, code digits and raw state are not exported. The screenshot is
 from the initial signed-in check, not the code result. Remove it after the trial.
 This command must pass in each fresh cloud task after that cloud's independent
@@ -367,8 +373,9 @@ The October 5 01:58 UTC live Edit page verifies updating enabled and threshold
 not the current setting. The environment remains repository-managed, with
 Update Environment disabled. No unsupported JSON field or account-wide setting
 was added. Keep explicit sync/setup mandatory on each command-phase resume.
-See the [current receipt](../archive/cloud/CLOUD_BROWSER_TRIAL_2026-10-05.md)
-for actual fresh-task and Build results.
+See the [current acceptance report](CLOUD_UNIFIED_TRIAL.md) for actual
+fresh-task and Build results; the
+[October 5 receipt](../archive/cloud/CLOUD_BROWSER_TRIAL_2026-10-05.md) is historical.
 Use `main` as the starting reference, publish through the shared finish helper,
 and avoid creating an unnecessary PR for the handover. When the provider offers
 a direct current-branch setting, use it. Do not change global repository/model/
