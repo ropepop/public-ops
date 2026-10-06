@@ -1,5 +1,23 @@
 # Current Ticket
 
+## October 6 trial viewing in statistics
+
+A fresh guest-trial picture now counts as streaming time. The relay includes
+the trial's existing `guest:{invitation id}` identity, and the streaming
+reducer stores that second when the invitation still exists and is not revoked
+or redeemed. Statistics already joins that scope to `Guest trial · name`, so
+no page change was needed. Creating an invitation, or watching without a fresh
+picture, still does not create a row. Activations and control codes are
+unchanged. Unknown guests and non-members are still ignored.
+
+Published to `ticket-remote-prod-v3` with `--delete-data=never`; the plan had
+no schema change. Deployed `ticket-trial-streaming-20261006-4a70f10a` from
+`4a70f10a`, source `4a70f10afa8dd90a0cfc5cc1cddfc2d655643047`, clean source
+hash `f9a412fd268a9ae0b45b9a24c7b93b5a55573dd7e385d545e8d83a1a9406ea6c`.
+The statistics reducer fixture and the streaming process test passed. Fast
+deploy and standard validation passed. `/api/v1/livez` reports that release.
+The host mirror release record was pulled and audited clean. No phone release.
+
 ## October 6 check-in direction placement
 
 The train check-in form leads with the carriage diagram. Direction of travel
