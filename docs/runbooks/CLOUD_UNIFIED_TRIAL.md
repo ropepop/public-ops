@@ -141,8 +141,24 @@ freshness true and rendered age 944 ms. The separate, previously accepted
 activation-expiry reset at 01:39:43 was left unchanged and completed normally.
 Monitoring's 01:39:51 sample is `ready` / `ticket_detail_unused`, with
 `alertSent=false`. No activation, inspection-code action, forced restart,
-timer cancellation or journal clearing was used for this recovery. The
-classifier repair and deployment acceptance are still in progress.
+timer cancellation or journal clearing was used for this recovery.
+
+The minimal repair changes only the existing native classifier: full list
+recognition retains dated activated cards even without a registration band,
+and the newly exposed activated-only path requires the existing safe-screen
+check. Exact date identity, duplicate/missing-card refusal and input fences
+remain unchanged. The actual-JNI activated-only regression failed on deployed
+source; the ambiguous-tab negative failed on the initial candidate and passed
+after tightening its existing guard. Final visual parity passed 33 tests,
+including 24 idle-refresh cases, in 34 seconds. Independent review found no
+remaining blocker. Native production code decreased by two lines; one
+19-line regression was added to the existing fixture. Mac's full
+`bash tools/cloud/check.sh pixel-android` passed on October 6, including
+debug/release unit tests, APK/instrumentation APK builds and all 19 JNI parity
+scripts. `cargo test --all-features` also compiled successfully; that native
+crate reports zero Rust unit tests, so the classifier regression proof is the
+JNI fixture rather than that command. Cloud installation and live acceptance
+are still in progress.
 
 The expanded Tailscale replacement-key row confirms Reusable/Ephemeral,
 `tag:ops-codex`, description `OpsCodexCloudEphemeral`, created October 6, 2026

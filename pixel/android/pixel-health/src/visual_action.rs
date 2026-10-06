@@ -1197,9 +1197,7 @@ pub(crate) fn classify(original: &[i32], resolve_list: bool, today: i64) -> Resu
         };
     }
     if strong_list {
-        let dates = if bands.is_empty() {
-            vec![]
-        } else if original.len() == 384 * 576 {
+        let dates = if original.len() == 384 * 576 {
             visual_date::recognize(original, 384, 576)
                 .into_iter()
                 .map(|mut range| {
@@ -1219,7 +1217,7 @@ pub(crate) fn classify(original: &[i32], resolve_list: bool, today: i64) -> Resu
             && !looks_like_login(&p)
             && ordinary != "control_popup"
             && ordinary != "generated";
-        if !cards.is_empty() && has_registration {
+        if has_registration || safe && cards.iter().any(|c| c.activated.is_some()) {
             let (tickets, time) = if safe {
                 let t = tabs.as_ref().unwrap();
                 (

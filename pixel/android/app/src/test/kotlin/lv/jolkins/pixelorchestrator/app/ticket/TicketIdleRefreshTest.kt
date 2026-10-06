@@ -289,6 +289,25 @@ class TicketIdleRefreshTest {
     assertNull(TicketVisualActionClassifier.classify(coveredTickets).ticketsTabBounds)
   }
 
+  @Test fun activatedOnlyListRetainsItsExactDatedCardForIdleRestoration() {
+    val pixels = oldTimeListPixels()
+    drawDate(pixels, "23.09.2099-22.10.2099", top = 158, left = 24, color = 0xffc0c0c0.toInt())
+    val expected = TicketVisualDateGlyphRecognizer.DateRange(
+      java.time.LocalDate.of(2099, 9, 23), java.time.LocalDate.of(2099, 10, 22), 0
+    ).anchor
+    val result = TicketVisualActionClassifier.classify(pixels)
+    assertEquals("ticket_list", result.state)
+    val card = result.cards.single()
+    assertEquals(expected, card.anchor)
+    assertNotNull(card.activatedDetailBounds)
+    assertNull(card.registrationBounds)
+    assertFalse(card.latest)
+    val ambiguousTabs = pixels.copyOf()
+    paintProbe(ambiguousTabs, 10, 36, 98, 38, 0xffffa000.toInt())
+    assertTrue("Unproved list navigation must not expose an activated target",
+      TicketVisualActionClassifier.classify(ambiguousTabs).cards.isEmpty())
+  }
+
   @Test fun mutedThinThreeStillIdentifiesTheOnlyNewRegistrationCard() {
     val pixels = oldTimeListPixels()
     paintProbe(pixels, 8, 54, 184, 155, -1)
