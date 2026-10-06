@@ -34,7 +34,7 @@ export function mountTrainCheckin(mount, getClient) {
       submission = null;
     }
     if (!dialog.open) dialog.showModal();
-    queueMicrotask(() => (mode === 'form' ? dialog.querySelector('input[name=checkinDirection]') : dialog.querySelector('h2')).focus({ preventScroll: true }));
+    queueMicrotask(() => dialog.querySelector('h2').focus({ preventScroll: true }));
   }
   async function submit(event) {
     event.preventDefault();
@@ -87,14 +87,14 @@ export function mountTrainCheckin(mount, getClient) {
       <button class="checkin-checkout" type="button" hidden="${() => !active()}" disabled="${() => !view.ready || view.busy}" @click="${checkOut}">${() => t('Izrakstīties')}</button>
     </section>
     <form hidden="${() => view.mode !== 'form'}" @submit="${submit}">
-      <fieldset disabled="${() => view.busy}"><legend>${() => t('Braukšanas virziens')}</legend>
-        <div class="checkin-directions">${directions.map(([value, text]) => html`<label><input type="radio" name="checkinDirection" value="${value}" checked="${() => view.direction === value}" @change="${() => { view.direction = value; view.carriage = 0; }}" required>${() => t(text)}</label>`)}</div>
-      </fieldset>
-      <fieldset disabled="${() => view.busy}" hidden="${() => !view.direction}"><legend>${() => t('Izvēlies vagonu no braukšanas priekšgala')}</legend>
-        <div class="checkin-train"><strong class="checkin-destination">${() => t(view.direction === 'towards_riga' ? 'Rīga' : 'Prom no Rīgas')}</strong>
+      <fieldset disabled="${() => view.busy}"><legend>${() => t('Izvēlies vagonu no braukšanas priekšgala')}</legend>
+        <div class="checkin-train"><strong class="checkin-destination" hidden="${() => !view.direction}">${() => t(view.direction === 'towards_riga' ? 'Rīga' : 'Prom no Rīgas')}</strong>
           <div class="checkin-carriages"><span class="checkin-arrow" aria-hidden="true">↑</span>
             ${[1, 2, 3, 4].map(position => html`<label class="${() => `checkin-carriage${view.carriage === position ? ' selected' : ''}`}"><input type="radio" name="checkinCarriage" value="${position}" checked="${() => view.carriage === position}" @change="${() => { view.carriage = position; }}" required><span>${() => t('{n}. vagons', { n: position })}</span><small>${() => t(position === 1 ? 'Priekšgals' : position === 4 ? 'Aizmugure' : '{n}. no priekšgala', { n: position })}</small></label>`)}</div>
-          <span class="checkin-destination">${() => t(view.direction === 'towards_riga' ? 'Sākuma punkts' : 'Rīga')}</span></div>
+          <span class="checkin-destination" hidden="${() => !view.direction}">${() => t(view.direction === 'towards_riga' ? 'Sākuma punkts' : 'Rīga')}</span></div>
+      </fieldset>
+      <fieldset disabled="${() => view.busy}"><legend>${() => t('Braukšanas virziens')}</legend>
+        <div class="checkin-directions">${directions.map(([value, text]) => html`<label><input type="radio" name="checkinDirection" value="${value}" checked="${() => view.direction === value}" @change="${() => { if (view.direction && view.direction !== value) view.carriage = 0; view.direction = value; }}" required>${() => t(text)}</label>`)}</div>
       </fieldset>
       <button type="submit" class="primary" disabled="${() => !view.ready || view.busy || !view.direction || !view.carriage}">${() => t(view.busy ? 'Saglabā…' : 'Apstiprināt reģistrēšanos')}</button>
       <button type="button" class="checkin-back" disabled="${() => view.busy}" @click="${() => open('summary')}">${() => t('Atpakaļ')}</button>

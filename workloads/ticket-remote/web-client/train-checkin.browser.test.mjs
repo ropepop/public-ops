@@ -24,6 +24,16 @@ function probe() {
     check(dialog.textContent.includes('Vēl nav aktīvu'), 'empty summary');
     button('Reģistrēties vilcienā').click(); await pause();
     check(button('Apstiprināt').disabled, 'explicit selection required');
+    const carriageField = dialog.querySelector('input[name=checkinCarriage]').closest('fieldset');
+    const directionField = dialog.querySelector('input[name=checkinDirection]').closest('fieldset');
+    check(carriageField.compareDocumentPosition(directionField) & Node.DOCUMENT_POSITION_FOLLOWING, 'direction follows carriages');
+    check(document.activeElement === dialog.querySelector('h2'), 'form focuses the title');
+    check(dialog.querySelector('input[name=checkinCarriage]').checkVisibility(), 'carriages visible before direction');
+    check([...dialog.querySelectorAll('.checkin-destination')].every(node => !node.checkVisibility()), 'end captions wait for direction');
+    dialog.querySelector('input[name=checkinCarriage][value="2"]').click(); await pause();
+    dialog.querySelector('input[value="away_from_riga"]').click(); await pause();
+    check(dialog.querySelector('input[name=checkinCarriage]:checked').value === '2' && !button('Apstiprināt').disabled, 'first direction keeps carriage');
+    check([...dialog.querySelectorAll('.checkin-destination')].map(node => node.textContent).join('|') === 'Prom no Rīgas|Rīga', 'away captions bracket the train');
     for (const direction of ['towards_riga', 'away_from_riga']) {
       dialog.querySelector(`input[value="${direction}"]`).click(); await pause();
       check(button('Apstiprināt').disabled, direction + ' requires carriage');
