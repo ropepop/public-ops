@@ -308,7 +308,11 @@ Only fixed stage/proof booleans leave the browser; request IDs,
 ticket contents, code digits and raw state are not exported. The screenshot is
 from the initial signed-in check, not the code result. Remove it after the trial.
 This command must pass in each fresh cloud task after that cloud's independent
-deployment; a synthetic fixture or setup-executor receipt is separate evidence.
+deployment when the full quiet trial is requested; a synthetic fixture or
+setup-executor receipt is separate evidence. On October 6 the user waived
+quiet and warm/cold waiting for the actively used product. This repair verifies
+installed identity, runtime health and signed-in active use without running
+another journey or quiet mode. Historical failed trials remain failed.
 
 To inspect current quiet without replaying a stopped journey, use `--quiet`
 instead of `--journey` or `--subscription-check` on the same cloud browser
@@ -428,7 +432,7 @@ key and host pin.
 
 Private Android deployment signing must match the installed app; a disposable cloud debug key is suitable for offline checks only. Do not uninstall or clear application data to overcome a signing mismatch. New runtime credentials must stay outside source and cached build outputs, with private permissions and no secret output. Existing private configuration/history and ignore rules remain intact.
 
-Run the unified handover and direct-deployment trial sequentially. Record received/submitted source commits, cloud image/build identities, server releases, installed APK hashes and public signing certificates separately. The final signed-in browser activation/code acceptance is a bounded real operation, with no replay after an ambiguous outcome. Wait for natural runtime cleanup and quiet. Keep ticket/code contents and account data out of saved evidence.
+Run the unified handover and direct-deployment trial sequentially. Record received/submitted source commits, cloud image/build identities, server releases, installed APK hashes and public signing certificates separately. The final signed-in browser activation/code acceptance is a bounded real operation, with no replay after an ambiguous outcome. Verify required action and code cleanup. Check natural quiet separately when requested. Keep ticket/code contents and account data out of saved evidence.
 
 The earlier source-only trial above does not establish cloud deployment readiness. The new unified trial results are recorded in `CLOUD_UNIFIED_TRIAL.md`; completion requires fresh and cached setup, active checks, both cloud deployments, real acceptance and final Mac synchronization.
 
@@ -456,7 +460,7 @@ owns the currently selected vault target.
 | `OPS_ANDROID_KEY_PASSWORD` | Codex and Cursor: existing signing-key password |
 | `OPS_TAILSCALE_OAUTH_SECRET` | Cursor only: raw durable OAuth client secret with the approved `auth_keys` and `tag:ops-cursor` authorization |
 | `OPS_TICKET_SESSION_TOKEN` | Codex and Cursor: one raw Ticket authentication token, consumed only by the shared browser check |
-| `OPS_SPACETIME_PUBLISH_TOKEN` | Codex and Cursor: existing native Maincloud publisher token, consumed only by the temporary native CLI publication configuration |
+| `OPS_SPACETIME_PUBLISH_TOKEN` | Codex and Cursor: existing native Maincloud publisher token, used by the temporary native CLI configuration for publication and bounded operator reads |
 
 Cursor's runner passes the OAuth secret through a private file to the pinned native client with `ephemeral=true`, `preauthorized=true` and only `tag:ops-cursor`. The OAuth authorization remains usable until revoked; no periodic auth-key replacement or Mac login is needed. The native client handles token creation. Each bounded invocation uses native memory-only node state and registers a temporary device. On graceful daemon shutdown, native Tailscale logs it out and removes it; after an interrupted VM, Tailscale normally removes an offline ephemeral node within 30–60 minutes. The existing private directory at `~/.local/state/ops-cloud/tailscale` owns only the exclusive runner lock; legacy node files are untouched recovery material and are no longer read. Fresh and resumed tasks enroll again using the same runtime-vault credential, so removal does not require a Mac login. Verify actual enrollment, authenticated access and removal across two invocations; never put authenticated node state into a Build snapshot. See [ephemeral nodes](https://tailscale.com/docs/features/ephemeral-nodes), [Tailscale OAuth clients](https://tailscale.com/docs/features/oauth-clients) and [credential lifetime](https://tailscale.com/docs/reference/trust-credentials).
 
@@ -602,7 +606,7 @@ fixture's disposable CLI configuration or create a replacement database.
 Record source and native publication acceptance separately from the Docker
 release; Docker rollback does not reverse database publication.
 
-Cloud publication uses one raw existing publisher login token,
+Cloud native CLI access uses one raw existing publisher login token,
 `OPS_SPACETIME_PUBLISH_TOKEN`, in each private ops runtime vault. This is a
 separate credential from the Ticket cookie. Native CLI 2.6 has no token
 environment hook. Build the saved module with runtime bindings removed first,
@@ -645,6 +649,13 @@ identity. The token is transiently present in native login's process arguments;
 do not trace commands or print them. Do not copy browser/web-session credentials,
 persist this CLI config, log out/revoke the existing login or include it in Build
 snapshots. Fresh tasks must prove runtime delivery and actual publication access.
+
+Read-only operator SQL uses that same temporary login import, replacing the
+final publication command with `spacetime --config-path "$publisher_dir/cli.toml"
+sql --server maincloud --no-config ...`. Retain the existing expected-operator
+identity check and project only the fields needed for admission. Cached cloud
+CLI logins can have another identity; leave the global login unchanged and
+remove the owned temporary configuration when the read finishes.
 
 Pull/audit the current host mirror with the same server wrapper before changing configuration. Deploy and validate Ticket with the existing server owner; retain the reported release ID:
 

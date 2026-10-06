@@ -13,20 +13,20 @@ version with no unpublished commits; unrelated `error.log` was retained.
 After the final phone stage, the fresh Cursor task returned source at
 `be3fff33d8b5a2dbbd9454f55314c832c98d149e`. Mac received that exact version
 with no unpublished commits and refreshed all dependencies successfully.
-Unrelated `error.log` remains untouched. Cursor is frozen; root owns the
+Unrelated `error.log` remains untouched. Cursor source writing is frozen; root owns the
 verification repair and final source submission.
 
 | Area | Verified scope | Still required |
 |---|---|---|
 | Repository | Pixel history, three reversal commits and all 19 historical comparisons retained; earlier isolation and source-only handover checks passed. Current disposable Git preservation suite passed | Exact source receipt at every new handover |
 | Mac | October 6 shared `setup.sh all` passed twice without tracked changes | Full cloud acceptance without using Mac as an execution or deployment relay |
-| Cursor readiness | Fresh private ops task booted the successful Build, received clean `4b6ec7`, delivered all nine runtime bindings, passed setup twice, the full active-component check, separate Docker, pinned server/Pixel access, fresh subscription restoration and source-only finish | Whole-journey acceptance remains failed |
+| Cursor readiness | Fresh private ops task booted the successful Build, received clean `4b6ec7`, delivered all nine runtime bindings, passed setup twice, the full active-component check, separate Docker, pinned server/Pixel access, fresh subscription restoration and source-only finish. Later clean `eb5c0b16` passed native checks and direct hotfix installation | Original whole-journey exit 1 remains recorded; quiet is waived for current active-use acceptance |
 | Codex readiness | Cached source/checks/public HTTPS and earlier setup-executor browser restoration passed. Human replacement-key entry is complete and draft VPN shows Configured | Publication Retry again failed; fresh coding-task startup, runtime delivery, permitted TCP access and direct deployment remain unproved |
-| Ticket server | Fresh task directly deployed release `20261005T233246Z` from clean `4b6ec7`, passed standard validation and independently matched all four browser release headers | Whole journey; independent Codex deployment |
-| Pixel | Fresh admission passed; one signed installation placed APK `2be316c1` from clean `aa1d64ba`. Independent installed hash, production signer, unchanged UID/data directory and runtime validation passed; old `1328a425` recovery is preserved | Installer's subsequent runtime mutation was refused with exit 1; competing owner remains unknown. Independent Codex deployment remains unproved |
+| Ticket server | Fresh task directly deployed release `20261005T233246Z` from clean `4b6ec7`, passed standard validation and independently matched all four browser release headers | Independent Codex deployment and real use |
+| Pixel | Cursor directly installed hotfix APK `3cc874f1` from clean `eb5c0b16` with installer exit 0. Independent hash, production signer, unchanged app identity/data directory, six runtime assets, accessibility and validate-only passed; `2be316c1` and `1328a425` recoveries preserved | Original `2be316c1` install's subsequent runtime mutation refusal remains recorded; its cause is unknown. Independent Codex deployment remains unproved |
 | Authentication | One raw Ticket token restored in cached clouds and the current fresh Cursor task; applied subscription and native signed-expiry/replacement contracts passed | Fresh Codex restoration; production-token aging/vault replacement was not exercised |
 | Cloud lifecycle | Fresh task's direct deployment enrolled an ephemeral node and removed it on exit. Cached Cursor also enrolled twice and removed both. Approved 15 old offline nodes removed; seven permanent devices have expiry disabled | Interrupted-offline removal; successful Codex managed enrollment |
-| Real use | Fresh Cursor activation, code display, dismissal and cleanup passed; its final quiet failed only the capture-inactive condition. Later health showed capture inactive separately | Whole accepted journey in each cloud; no replay of completed physical actions to erase the failed trial |
+| Real use | Fresh Cursor activation, code display, dismissal and cleanup passed; its final quiet failed only the capture-inactive condition. Hotfix's signed-in Mac live picture/readiness passed; quiet is now waived for active use | Independent Codex real use; no replay of completed physical actions to erase the failed trial |
 | Local routing | ops is the shared Codex project; original Pixel recovery is retained | Obsolete Pixel project remains. Supported native control is denied by this harness; do not edit the app database. Remove shortcut/archive old private repo only after acceptance |
 
 The current release, installation and failed journey are documented in the
@@ -96,7 +96,7 @@ presentation, dismissal and cleanup completed. Natural quiet failed only
 page errors 0. A later plain health read at 01:13:23–01:13:30 UTC showed capture
 bypass false. It does not retrospectively pass the failed journey. No extra
 installation, activation, code, restart, timer cancellation or journal clearing
-followed. Task-owned profiles and sensitive evidence were removed.
+followed within that trial. Task-owned profiles and sensitive evidence were removed.
 
 `activation_media_present=false` checks optional durable frame identifiers;
 it does not inspect displayed images or establish a renderer failure. The
@@ -119,8 +119,10 @@ The repaired quiet verifier passed its complete existing suite on October 6:
 199.863 seconds, exit zero, including 65 browser-backed scenarios and owned
 profile/cache cleanup. The targeted regression failed against the original
 verifier in 0.868 seconds before the repair. Independent review found no
-blocking issue. The cloud passive follow-up is held during the live Ticket
-incident below; this local pass does not retrospectively pass the failed journey.
+blocking issue. The user subsequently waived passive quiet and warm/cold
+waiting as acceptance for this actively used product. Do not force a pause or
+repeat the completed physical actions. This local pass and changed acceptance
+do not retrospectively pass the failed journey.
 
 ### Live Ticket alert and recovery
 
@@ -129,11 +131,12 @@ signed-in monitoring page and its authenticated response confirmed `not_ready`
 with reason `ticket_list`; the live stream actually showed ViVi's ticket list.
 A retained `refresh_current_ticket` action started at 01:20:05 UTC and ended at
 01:20:18 with `needs_attention` / `ticket_action_visual_target_ambiguous`.
-Earlier refreshes of unused tickets succeeded. The current native classifier
-discarded activated-only list cards because date recognition and card emission
-both required an unused-ticket registration band. This prevented the existing
-exact-card restoration route from reopening the activated ticket after its
-one scheduled app restart.
+Earlier refreshes of unused tickets succeeded. Source review confirmed that
+the deployed classifier drops activated-only lists because date recognition
+and card emission require an unused registration band. That defect is
+consistent with this retained failure and successful unused-ticket refreshes;
+the original list pixels/card inventory was not retained, so this incident's
+exact visual cause is not proved.
 
 One ordinary Open latest unused action at 01:38:18 completed successfully.
 The signed-in page reported visual confirmation and `LIVE_FRESH`, with action
@@ -157,8 +160,24 @@ remaining blocker. Native production code decreased by two lines; one
 debug/release unit tests, APK/instrumentation APK builds and all 19 JNI parity
 scripts. `cargo test --all-features` also compiled successfully; that native
 crate reports zero Rust unit tests, so the classifier regression proof is the
-JNI fixture rather than that command. Cloud installation and live acceptance
-are still in progress.
+JNI fixture rather than that command.
+
+Cursor's one hotfix installation ran 02:46:39–02:49:55 UTC, 196 seconds,
+exit 0; `redeploy_component` / `ticket_screen` reported success. Independent
+device and pulled-APK hashes match
+`3cc874f198aa7de462fb170888d34644769facb6f1628050dc2db2a686fb0084`.
+The production signer, app identity 10205, existing data directory, all six
+runtime assets and enabled/bound accessibility passed. Both recovery APKs
+remain private and intact. Existing validate-only ran 02:54:41–02:55:32 UTC,
+51 seconds, exit 0. No second hotfix installation or physical journey ran.
+
+Root's signed-in Mac viewer then showed the live ticket detail with connected
+control, visual confirmation and `LIVE_FRESH`; action freshness was true and
+rendered age 1,280 ms. Monitoring reports Ready to use from its post-install
+02:55:25 UTC check. The page was returned to Admin without activation or code
+submission. Quiet and warm/cold waiting are waived for this active-use repair;
+the original failed receipts remain unchanged. No warm/cold product behavior
+was removed or forced off.
 
 The expanded Tailscale replacement-key row confirms Reusable/Ephemeral,
 `tag:ops-codex`, description `OpsCodexCloudEphemeral`, created October 6, 2026
@@ -175,13 +194,16 @@ does not prove that the failed Codex publisher consumed that credential.
    remained. Its deployed-artifact and real-use evidence is separate below.
 2. Fresh Cursor directly deployed and validated Ticket; its host mirror was
    reconciled and saved. Pixel installation, signer/data identity and independent
-   runtime validation passed, but the installer's runtime mutation refusal is
-   still an unresolved reliability gap. Report-only commits do not require rebuilding
+   runtime validation passed. The later native hotfix installed and validated
+   with exit zero; this does not establish the cause of the earlier installer's
+   runtime mutation refusal. Report-only commits do not require rebuilding
    or redeploying unchanged product files. Keep saved source, server release and
    installed artifact separate.
 3. Preserve the new journey's completed physical actions and failed quiet
-   receipt. Repair and test the bounded verification owner, then verify passive
-   quiet separately. A later passive pass cannot turn this journey into a pass.
+   receipt. The bounded verification owner is repaired and locally tested.
+   Passive quiet and warm/cold waiting are waived for the active-use repair;
+   verify the installed update and signed-in live operation instead. Preserve
+   in-flight physical-action, identity, signing, data and mutation-lock guards.
    Any later real journey needs new current admission and its own eligible
    bounded action; never replay a failed or ambiguous prior action.
 4. Recover Codex through supported provider controls. The existing Edit ops
@@ -235,8 +257,9 @@ recovery copies, saved terminal results, journals, device ownership and mirror
 conflict checks. Fresh health alone is not a pre-install drain; stop on active,
 ambiguous or unknown required work. A safely admitted ordinary Ticket restart
 must stop successfully before starting, then obtain a new populated report and
-new quiet proof. No deep/forced restart, timer cancellation, journal clearing or
-installer wrapper may substitute for admission or quiet.
+active-use health verification. Quiet and warm/cold waiting are waived for
+this repair. No deep/forced restart, timer cancellation, journal clearing or
+installer wrapper may substitute for physical-action admission.
 
 Private runtime material stays outside Git, Build snapshots, logs and exported
 artifacts. Remove owned browser screenshots/profiles and temporary credentials;
