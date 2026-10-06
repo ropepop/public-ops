@@ -235,7 +235,8 @@ does not prove that the failed Codex publisher consumed that credential.
    and the confirmed CLI feedback reference is
    `00000000-0000-4000-8000-000000000000`. OpenAI's
    [incident notice](https://status.openai.com/incidents/01M46KED6KQ6PR195KZYYVNY8W)
-   reports Monitoring at this recheck; it does not establish this failure's cause. Require
+   reported Monitoring during the earlier recheck; the fresh recovery attempt
+   below records its later Resolved status. Neither establishes this failure's cause. Require
    the provider's actual failed command/exit/readiness and supported recovery,
    saved-key consumption, fresh coding-task selection and managed TCP proof.
    A sanitized follow-up containing the latest Retry and uncorrelated persistent
@@ -243,14 +244,14 @@ does not prove that the failed Codex publisher consumed that credential.
    messages `1a10e370d406d1a8` and `1a10e744812be9b4`, existing thread
    `1a10dbd6cff701c4`. The second includes the newly observed uncorrelated
    22:45 UTC persistent node and the replacement key's January 3 expiry.
-   Neither asserts which credential the failed publisher used. The latest
+   Neither asserts which credential the failed publisher used. The earlier
    October 6 full-thread recheck found no specialist diagnosis. A third uncorrelated
    persistent `ops-codex` registration was observed with creation 00:02 UTC,
    last seen 00:03 UTC and the same literal older public OAuth reference;
    dashboard times have minute precision. No further operator Retry or
    credential change occurred. Its provider/runtime ownership is unknown;
    new registrations are not covered by the earlier deletion approval.
-   Final correlation update `1a10ed06122fcb80` was sent in the same support
+   Previous correlation update `1a10ed06122fcb80` was sent in the same support
    thread and read back with its SENT label, adding that observation and the
    independently verified Cursor server/Pixel deployment scope. No secrets,
    private logs or account/application content were sent.
@@ -258,6 +259,55 @@ does not prove that the failed Codex publisher consumed that credential.
    gates and the exact Mac → fresh Codex coding task → Cursor → Mac handover.
    Earlier exact handover used a Codex setup executor. Save sanitized receipts
    on GitHub, synchronize Mac and explicitly return source ownership.
+
+### October 6 fresh setup after incident recovery
+
+Support message `1a10f583e9c592f6`, received at 03:53:22 UTC, says recovery
+changes were applied and asks for a retry. It is explicitly AI-generated and
+provides no runtime-specific diagnosis. The official incident page was checked
+again at 13:58:08 UTC and reports Resolved; this does not prove ops recovery.
+
+Root used the documented Settings > Codex Cloud > Environments > ops > Edit
+route, opening fresh conversation `00000000-0000-4000-8000-000000000000`.
+This reused the existing environment and created a fresh draft/runtime; no
+duplicate environment, account preference, credential or policy was changed.
+Native readback retained `ropepop/ops`, Only me, the existing install/start
+recipes and eight personal binding declarations. Root's Mac start/setup
+passed at `71163391`; unrelated `error.log` remained untouched.
+
+Provisioning first reported pending/offline, then failed before any executor
+was available. Failure was confirmed by 14:00:15 UTC:
+
+| Observation | Fresh result |
+|---|---|
+| Stage / reason | `vpn_enrollment` / `command_failed` |
+| Runtime / VPN failure | `environment_startup_failed` / `vpn_enrollment_failed` |
+| Provider message | Tailscale enrollment failed; VPN unavailable and non-platform network access blocked |
+| Executor / connectivity | Not ready / offline |
+| Draft | `00000000-0000-4000-8000-000000000000~cecfgdraft_bb8d2ec14240819ca247c908e77c9363`, revision 1 |
+| Runtime | `ccarenv_b64_Y2NhcmVudl8zZDQ3YzFjMDVmYTA4MTkxYjJmY2FjZjcxMDkxN2Q0Yg`, spec/observed revision 4/4 |
+| Published/base version | `00000000-0000-4000-8000-000000000000~cecfgver_6ac3e536e84c819c9f500acdfbf5562c` |
+| Internet / bindings | Unrestricted policy reported enforced; eight requirements present, all deliveries skipped and readiness false |
+
+The original enrollment command, process exit, stderr, duration and consumed
+VPN credential reference remain unavailable. The UI's 1m21s is the agent turn,
+not an installation or enrollment-process measurement. Skipped binding delivery
+does not prove saved values are missing. No source/setup command, HTTPS/TCP
+test, publication, deployment or phone action ran in this cloud attempt.
+The fresh enrollment failure is distinct from the older generic publication
+failure; its result does not diagnose that earlier publisher.
+
+Sanitized follow-up `1a11184197830d82` was sent to `user@example.invalid` in
+existing case `16533296`, thread `1a10dbd6cff701c4`, linked to feedback
+`00000000-0000-4000-8000-000000000000`. Readback confirms SENT and the fresh
+runtime/failure references. It asks for the actual enrollment error, consumed
+non-secret reference and supported recovery. Whether new Edit provisioning
+uses an older published VPN reference while the replacement remains in an
+unpublished draft is an explicit correlation question, not a proved cause.
+No secrets, files, full logs, screenshots or account/application contents were
+sent. The failure screenshot stays local and private. No further startup or
+publication was attempted; Codex is IDLE and independent cloud parity remains
+unverified.
 
 ## Keep these safeguards
 
