@@ -1,9 +1,13 @@
-# Missing Schedule Recovery
+# Missing schedule recovery
 
-1. Check whether the GTFS fetch failed or the merged snapshot failed validation.
-2. Re-run `make scrape` and inspect the importer output.
-3. If GTFS is still bad, use the PDF fallback to validate whether the day is recoverable.
-4. Keep serving the last known good snapshot while recovery is in progress.
-5. Confirm the stale-data banner is visible in the public app.
-6. Pause or avoid freshness-sensitive alerts until a valid same-day snapshot is live.
-7. After recovery, rerun the public and bot smoke checks.
+1. Inspect the GTFS fetch and snapshot validation failure.
+2. Re-run `make scrape` in a local diagnostic workspace and inspect its output.
+   Live schedule publication belongs to the existing runtime owner; do not
+   start a parallel synchronization process.
+3. Keep serving the last valid snapshot while the official feed is unavailable.
+   PDF timetables are not merged into this runtime and are not an automatic
+   recovery source.
+4. Confirm the stale-data banner is visible and freshness-sensitive alerts stay
+   paused until a valid same-day snapshot is committed.
+5. Verify stored service-day data, readiness and the served station/departure
+   journey after recovery; see [daily freshness](daily-freshness-check.md).

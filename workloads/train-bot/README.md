@@ -1,67 +1,45 @@
-# Train App
+# Train app
 
-Train bot, public web app, and Telegram entrypoints for the example.invalid production stack.
+Vilciens serves the public web app and Telegram entrypoints from example.invalid.
+The Rust `train-scrape` importer reads ViVi's official GTFS, `train-bundle`
+writes versioned public schedule files, and `train-bot` owns the service,
+schedule jobs, database update, bot polling and notifications. PDF timetables
+are not merged into live journeys. Persistent state is under
+`/srv/example.invalid/train-bot`; the TypeScript SpacetimeDB module remains canonical.
 
-For agent-specific context, test-login rules, and public verification pitfalls, start with [AGENTS.md](./AGENTS.md).
+## Development and checks
 
-## Runtime Shape
+Run from this workload:
 
-The runtime is packaged for Docker on example.invalid. Native deployment evidence
-is recorded in [live verification](rust/LIVE_VERIFICATION.md):
-
-1. The Rust `train-scrape` importer writes validated schedule snapshots from ViVi's official GTFS feed. Startup and daily jobs call the same executable. PDF timetables are not merged into live journeys.
-2. Rust `train-bundle` derives and publishes the versioned public schedule files. The runtime job remains the only owner of the active-version database update.
-3. Rust `train-bot` serves the web app and Telegram bot and owns scheduling, state access and notifications. Replaced Go runtime files and the temporary in-image fallback are removed after deployed acceptance; previous release images remain the rollback path.
-4. Persistent state and snapshots live under `/srv/example.invalid/train-bot`.
-
-## Local Development
-
-```bash
+```sh
 make test
-make scrape
-make run
 make build
-make docker-image-build
+make run
 ```
 
-These targets build the three native executables with Cargo. `make legacy-test`
-materializes the complete frozen old Go module and runs its tests, including
-the importer through its real native process and HTTP boundaries.
-Use `rust/target/release/train-scrape` for the existing `-date`, `-out-dir`,
-`-min-trains`, `-timeout-sec`, and `-vivi-gtfs-url` options. `SCRAPER_*` and `TZ`
-defaults are unchanged. The replaced Go launcher and wrappers are removed; use
-the native executable or `make scrape`. The installed runtime executable defaults to
-`/usr/local/bin/train-scrape`; `SCRAPER_EXECUTABLE` overrides that path for local runs.
-The bundle publisher is installed beside `train-bot`; `TRAIN_BUNDLE_EXECUTABLE`
-overrides its path, and `make run` sets both native paths for local development.
+These targets build the locked native executables. Use `make scrape` when
+checking the official feed/importer; it downloads data and writes a local
+snapshot. `make docker-image-build` builds the runtime image. Rebuild changed
+Arrow sources with `(cd web-client && npm run build:arrow)`.
+Prepare only dependencies needed by the task; docs/read-only work needs no
+runtime setup.
 
-`make runtime-test` materializes the pinned previous Go release from Git into a
-temporary directory, then runs the Go/native HTTP comparison and isolated
-real-database Go → Rust → Go journey. It requires Git history, the existing
-SpacetimeDB CLI, Go, Cargo, Python and module npm dependencies; it never uses
-production state or installs the old runtime.
-See [native runtime verification](docs/rust-runtime-verification.md) for the
-local checks and [live verification](rust/LIVE_VERIFICATION.md) for deployed proof.
+For runtime changes, the repo-level gate is `bash tools/cloud/check.sh train`.
+[Runtime verification](docs/rust-runtime-verification.md) maps focused process,
+database, bot and operator checks. `make runtime-test` uses disposable real
+SpacetimeDB/HTTP owners; `make operator-test` covers native commands.
+`make legacy-test` recovers the frozen Go module from Git only for comparison.
+These need Git history, Go, Cargo, Python, SpacetimeDB and module npm dependencies;
+they do not use production state.
 
-The native runtime also provides the bounded operator commands
-`train-bot spacetime-sync`, `train-bot spacetime-profile`, and
-`train-bot test-login-link`. Sync and profile retain their existing flags and
-environment variables. `make test-login-link` builds and invokes that same
-native runtime. See [operator verification](rust/OPERATOR_VERIFICATION.md)
-for the frozen Go comparison and actual disposable database/HTTP proof.
-The replaced Go operator source and dependencies have been removed after that
-comparison. `make legacy-test` recovers their exact original module from Git;
-runtime/HTTP comparison fixtures keep their separate accepted old revision.
-SQL migrations, browser assets, and the HTML shell remain at their existing
-paths because the native runtime consumes them.
+The importer retains `-date`, `-out-dir`, `-min-trains`, `-timeout-sec`,
+`-vivi-gtfs-url`, `SCRAPER_*` and `TZ` settings.
+`SCRAPER_EXECUTABLE` and `TRAIN_BUNDLE_EXECUTABLE` override the installed
+helper paths; `make run` supplies the local binaries.
 
-`spacetime-sync -dry-run` retains its previous effect: it publishes the runtime
-configuration, but does not replace the schedule. Use a disposable database for
-checks requiring no production writes.
+## Runtime configuration
 
-## Important Runtime Config
-
-```bash
+```sh
 SCHEDULE_DIR=/srv/example.invalid/train-bot/data/schedules
 TRAIN_RUNTIME_CACHE_PATH=/srv/example.invalid/train-bot/state/train-runtime-cache.db
 SCRAPER_OUTPUT_DIR=/srv/example.invalid/train-bot/data/schedules
@@ -72,38 +50,33 @@ TRAIN_WEB_PUBLIC_EDGE_CACHE_STATE_FILE=/srv/example.invalid/train-bot/state/publ
 SINGLE_INSTANCE_LOCK_PATH=/srv/example.invalid/train-bot/run/train-bot.lock
 ```
 
-## Agent Testing Login
+The native `train-bot spacetime-sync` and `spacetime-profile` commands retain
+their flags. **`spacetime-sync -dry-run` writes runtime configuration** but
+does not replace the schedule; use a disposable database for no-production-write
+checks. Never run a parallel synchronization writer against the live runtime.
 
-Use the existing signed-in Brave session or normal Telegram login. The native
-server returns 404 for the legacy fixed-user test-login route, as the Go server
-already did in production. `make test-login-link` remains an operator command
-for legacy environments; it does not enable that route in the native service.
-Its original instructions remain in [Agent test login](./docs/agent-test-login.md).
+Use the existing signed-in Brave session or normal Telegram login. The legacy
+`make test-login-link` command still mints its compatibility URL, but the
+native server returns 404 for its route. Do not enable or require that route
+for current browser testing. SQL migrations, static assets and the HTML shell
+remain at their existing paths because native builds consume them.
 
-## Canonical Release Flow
+## Release and recovery
 
-1. Run `make test`.
-2. Run `make scrape`.
-3. Run `make build` or `make docker-image-build`.
-4. Deploy with `../../tools/example.invalid/deploy.sh deploy --ssh-host example.invalid --ssh-user "$USER"`.
-5. Validate with `../../tools/example.invalid/deploy.sh validate --release-id "<release-id>" --ssh-host example.invalid --ssh-user "$USER"`.
-6. Confirm the public incidents homepage renders real content instead of the live-data outage screen.
+For authorized runtime changes, run the relevant checks, then from the repo root:
 
-## Runbooks
+```sh
+./tools/example.invalid/deploy.sh deploy --services train_bot --ssh-host example.invalid --ssh-user ropepop
+./tools/example.invalid/deploy.sh validate --services train_bot --release-id "<release-id>" --ssh-host example.invalid --ssh-user ropepop
+```
 
-- [Release checklist](./docs/release-checklist.md)
-- [Rollback checklist](./docs/rollback-checklist.md)
-- [Daily freshness check](./docs/daily-freshness-check.md)
-- [Missing schedule recovery](./docs/missing-schedule-recovery.md)
-- [Agent test login](./docs/agent-test-login.md)
-- [Rust importer verification](./docs/rust-importer-verification.md)
-- [Rust bundle verification](./docs/rust-bundle-verification.md)
+Verify the affected public/authenticated journey at
+`https://vilciens.kontrole.info` and the stored schedule/bundle when those
+owners change. Startup already imports and publishes; do not add a live writer
+for acceptance. Root guidance owns mirror reconciliation and source handover.
 
-## Notes
-
-- Public TrainBot URLs are served from `https://vilciens.kontrole.info`.
-- Browser sign-in uses Telegram's current Login library (`telegram-login.js?3`) and server-verified Telegram `id_token` values; Mini App sessions still use Telegram Web App init data.
-- Interactive browser UI uses ArrowJS for changing public incident, route, status, and mini app surfaces. Keep static or no-JS pages simple until they need browser-side interactivity.
-- For UI changes that touch the Arrow runtime, run `(cd web-client && npm run build:arrow)` before the normal tests.
-- The old rooted Pixel deploy flow is rollback-only legacy material now.
-- If train-bot loses outbound name resolution in Docker, fix the train-bot stack first before changing host-wide DNS.
+- [Release checklist](docs/release-checklist.md)
+- [Rollback checklist](docs/rollback-checklist.md)
+- [Daily freshness](docs/daily-freshness-check.md)
+- [Missing schedule recovery](docs/missing-schedule-recovery.md)
+- [Database compatibility blocker](spacetimedb-rust/README.md)

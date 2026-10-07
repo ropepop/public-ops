@@ -63,17 +63,17 @@ output private.
 - Browser failures retain their stage and a fixed error category; raw SDK errors never leave the browser. Reports use the existing authenticated video socket, at most once per reason every 30 seconds after a successful send. Delivery remains best-effort while that socket is unavailable. Statistics calculations live in `spacetimedb/src/member_activity.rs` and `spacetime-sidecar/src/statistics.rs`; `rust/src/pages.rs` serves their existing projection. Schemas and administrative access remain unchanged.
 
 - General mode: linked users can view the ViVi ticket stream together.
-- Trial invitation-code retry limits are documented in [CURRENT.md](./CURRENT.md#october-1-invitation-code-lookup-limits).
+- Trial invitations and their lookup limits follow the [invitation contract](#invitations-and-lookup-limits) below.
 - Control-code requests: a linked user enters 2-8 digits in the webpage, a member-only Spacetime reducer queues the request, the phone automates ViVi, and the requester browser accepts and freezes one exact generated stream frame locally. The ordinary SDR frame remains the capture authority and is always prepared as the fallback. When browser HDR is active, the same HDR view continues through the dialog and phone execution, and the result card may hold the matching HDR frame only after its GPU and compositor presentation milestones complete. Otherwise the browser uses the SDR image only after it has decoded, remained visible through two paint frames, and passed an on-screen bounds check. Assigning an image URL is not an acknowledgement, and Pixel must not send ViVi result screenshot bytes to the browser.
 - A requester can submit at most two code requests per rolling minute. A second successful request replaces the visible result on that user's page.
 - Registration admission is per authenticated account: one admitted physical registration every 30 seconds and ten counted admissions per rolling hour. Admins and owners obey the same limits by default; their account-persistent SpaceTime preference may bypass quotas for testing, with bypassed actions retained as non-counting audit events.
 - Membership authority is enforced atomically in SpacetimeDB as well as in the admin page: administrators may add and remove ordinary members, only owners may create or change administrator and owner accounts, unknown roles are rejected, and the final active owner cannot be demoted or removed. Transfer ownership by creating a second owner first.
 - ViVi account management is available only to an active owner. Saving and clearing are revision-fenced database operations and do not touch the phone. The standard separately confirmed account switch enters the shared phone-mutation lane and preserves ViVi app data and its linked-device identity. From an exactly proved ticket detail it retains a private detail identity, navigates through ViVi's own account controls, proves the in-app sign-out, writes each saved field once, submits once, and follows at most three visually typed, journaled steps back to that same detail. A session-only checkbox is off by default and is captured when the confirmation opens. When selected, the phone still tries to restore the original ticket first; only if the original is unavailable may it find and open the newest unused ticket without activating it, or finish successfully after proving that no unused ticket is available. If ViVi is already signed out, it begins from the proven login screen without a prior detail identity to restore. It never repeats an uncertain physical step. A distinct, strongly warned full-reset action deliberately runs one `pm clear --user 0 com.pv.vivi` before its bounded sign-in flow. That deletes all local ViVi app data and the linked-device identity, so an external device-link reset may be required. Neither non-destructive mode falls back to full reset, and the optional fallback cannot alter the full-reset request. MFA/additional verification, device linking, profile choice, CAPTCHA, onboarding, unknown surfaces, and uncertain logout transitions stop as attention-needed. Every successful ticket outcome requires a fresh visual proof bound to a later positive encoded-frame watermark.
-- The single backend credential is deliberately plaintext in a private SpacetimeDB table and is returned in clear text through a caller-filtered owner view. This puts database operators and backups inside the accepted trust boundary. The Pixel service identity can read the exact matching row only while a pending/running re-authentication command exists. With the new checkbox off, the current standard command remains exactly version 3, uses a `vivi-logout-login-` request ID, and includes only `logoutInApp: true` in addition to the request ID and credential revision. With it on, the same reducer receives version 4 under the non-overlapping `vivi-logout-redetect-login-` namespace and the command adds exactly `redetectAfterLogin: true`. Queued requests preserve the selected mode with the same exact flags. The separately confirmed full-reset command remains version 2 with only `resetAppData: true`. Version 1 and its `vivi-reauth-` prefix remain accepted for stale-page and in-flight compatibility without being produced by the current admin page. Public projections contain no email or password.
+- The single backend credential is deliberately plaintext in a private SpacetimeDB table and is returned in clear text through a caller-filtered owner view. This puts database operators and backups inside the accepted trust boundary. The Pixel service identity can read the exact matching row only while a pending/running re-authentication command exists. With the new checkbox off, the current standard command remains exactly version 3, uses a `vivi-logout-login-` request ID, and includes only `logoutInApp: true` in addition to the request ID and credential revision. With it on, the same reducer receives version 4 under the non-overlapping `vivi-logout-redetect-login-` namespace and the command adds exactly `redetectAfterLogin: true`. Queued requests preserve the selected mode with the same exact flags. The separately confirmed full-reset command remains version 2 with only `resetAppData: true`. Version 1 and its `vivi-reauth-` prefix remain accepted for stale-page and in-flight compatibility without being produced by the current admin page. Public projections contain no email or password. Preserve the compatibility deployment and rollback order in the [runbook](../../docs/runbooks/MODULE_TICKET_REMOTE.md#compatibility-boundaries).
 - Other viewers stay connected to the shared raw ticket stream. They may briefly see the real phone open and close ViVi's control-code UI, but they never receive direct control.
 - Browser users connect directly to the Ticket SpacetimeDB database for authenticated product state and code-request actions. Browser diagnostics instead travel over the existing authenticated video WebSocket so `ticket_remote` can validate and sanitize them before the sidecar writes them to the central operational log. `ticket_remote` is not a second control authority.
 - Browser users never talk directly to the Pixel. Immediate Ticket actions and admin re-detection schedules use authenticated Spacetime reducers that atomically create a sanitized action projection and a durable command row; `ticket_remote` remains the authentication and video-relay boundary.
-- Pixel keeps one subscription for every pending Ticket command and one dispatch ledger shared with reconnect polling. The subscription is the warm path; polling is catch-up and acknowledgement recovery. Registration uses one exact-ticket preparation fence before dispatching an uninterrupted 800 ms stroke. The same action may make one final stroke only after Android conclusively completed the first, two fresh frames still prove the exact same ticket unactivated, and the complete fence passes again. Ambiguous outcomes and failed readiness checks stop without another touch; no retry child is created.
+- Pixel keeps one subscription for every pending Ticket command and one dispatch ledger shared with reconnect polling. The subscription is the warm path; polling is catch-up and acknowledgement recovery. Registration uses one exact-ticket preparation fence before dispatching an uninterrupted 400 ms stroke. The same action may make one final stroke only after Android conclusively completed the first, two fresh frames still prove the exact same ticket unactivated, and the complete fence passes again. Ambiguous outcomes and failed readiness checks stop without another touch; no retry child is created.
 - A single idempotent Spacetime finalizer commits the terminal action, activation history, interaction state, refresh schedule, exact command retirement, lane release, and at most one waiting-intent promotion in one transaction. Network-loss delivery may repeat an identical result, but a conflicting replay changes nothing and can never cause another phone gesture.
 - New Ticket action v3 requests support opening the latest unused ticket, opening and registering it, registering the current ticket, re-detecting the latest ticket, and non-mutating `prove_current`. Recently activated-ticket switching and return requests are rejected; retained duplicate receipts, historical decoding and settlement remain compatible. Every mutating target acquires the single phone-mutation lane, observes fresh rooted frames, performs at most one proven transition at a time, and publishes one terminal sanitized result. `prove_current` only observes two agreeing frames and never navigates, recognizes a date, taps, or registers.
 - The public action projection contains only opaque action identity, target, progress, current visual view, switch availability/expiry, frame watermark, bounded reason, and timestamps. When an unused ticket is proven, a separate five-minute projection may contain the normalized slider rectangle bound to that exact action and stream watermark so the browser can place a transparent local range input over the live picture. Dates, ticket text, recognized glyph output, raw device coordinates, screenshots, and pixels remain on the phone.
@@ -83,7 +83,7 @@ output private.
 - Browser diagnostics are best-effort: they queue until an authenticated video socket is open and are removed after the WebSocket accepts the send. The server accepts only the reviewed 79-name event vocabulary, caps both each socket and the whole service at 60 messages per minute, removes private keys and values, and keeps the first-rendered-frame lifecycle acknowledgement independent from diagnostic admission. It does not trust browser correlation IDs or acknowledge database persistence; it derives correlation from the authenticated browser session.
 - Successful Ticket mutations never wait for audit logging. Audit rows use a separate asynchronous 750 ms deadline, and central cleanup removes up to 1,000 expired rows every five minutes so it safely outpaces the bounded browser path.
 - Public video is H.264 over the existing HTTPS WebSocket: the active phone backend emits one private rooted hardware H.264 stream, and `ticket_remote` fans it out to authenticated browsers without public media ports. The browser media socket requires the exact schemeful origin configured by `PublicBaseURL`; this remains valid behind Cloudflare Tunnel without trusting the tunnel-to-origin Host as browser authority.
-- Active authenticated members may opt into browser HDR with a private account setting that defaults off and restores across sessions and devices. Every member may persist exactly 2x, 3x, 4x, 5x, or 6x; missing, retired, or invalid saved state resolves to 4x. Browser v2 reuses the ordinary decoder's `VideoFrame` on an isolated opaque WebGPU canvas. Its internal 1x mapping is exactly the SDR source for safe handoff and diagnostics; selected boosts give every non-black color a black-anchored lift driven by the brightest RGB channel. One shared gain preserves hue and channel ratios, exact black remains zero, near-black stays restrained, and ordinary ticket red, orange, green, blue, gray, and white all brighten. The retired owner engine preference remains a private compatibility tombstone; ordinary members use the fixed v2 engine without an engine selector. Each genuine start or foreground lifecycle recovery uses a fresh canvas configured for extended tone mapping and unrestricted dynamic range. Its first visible copy is the exact SDR frame with only the bounded 1.25x request patch, and that same canvas remains topmost for two compositor opportunities. After freshness, lifecycle, boost, generation, and control-code checks, the full all-color target is copied into that same canvas without replacing or demoting it; target GPU completion and a post-copy compositor opportunity are required before success. After the first completed presentation, scrolling away and back or a transient video/control connection, stale-frame, or next-keyframe wait keeps the last bright canvas topmost without rebuilding it. The existing stream spinner stays above the held canvas without dimming it and is the only recovery cue while exact proof is false and every phone-changing control, including control-code entry and submit, remains passive. Only an online browser, open video socket, fresh live direct SpaceTime state, fresh streaming server status, and an exact new frame restore live HDR on the same surface and hide the spinner. Unsupported capability, explicit stop, backgrounding, superseded settings, rendering or device failure, invalid output, and other hard authority loss still reveal SDR immediately without changing the phone capture or storing media. The source remains BT.709 SDR, so the remap does not restore highlights discarded at capture. Browser configuration, GPU completion, observed compositor opportunities, and holdover telemetry describe intent and cannot prove a paint or emitted HDR brightness; controlled observation on a physical iPhone remains the release gate.
+- Browser HDR is an account-scoped preference, off by default, with exactly 2x–6x boost and a 4x fallback for invalid/missing state. One WebGPU renderer reuses the ordinary decoded source; it decodes sRGB once, multiplies all channels uniformly in linear light, and preserves exact black and RGB ratios. The source remains SDR, so this does not recover highlights lost at capture. There is no alternate engine or HDR media stream. Startup/foreground activation and completed GPU/compositor presentation remain bounded; supported recovery may retain the last completed surface until a valid replacement is ready. Local redraws preserve source age and cannot grant command authority. Unsupported capability, lifecycle/GPU failure or invalid output uses the normal SDR fallback. Browser/GPU telemetry cannot establish emitted brightness or flicker on an iPhone; physical-display observation is separate acceptance.
 - HDR remains active while the control-code dialog is open and while the request is queued or running. SDR proof frames continue without HDR backpressure. Once the exact request, stream epoch, and frame sequence are accepted, later HDR frames cannot move the result. The result overlay sits above the held HDR canvas and becomes transparent only after that exact HDR frame is fully presented; its close control remains available and its 60-second expiry runs without a visible countdown. A frame mismatch, bounded presentation timeout, unsupported HDR, staleness, backgrounding, or GPU failure keeps or restores the opaque frozen SDR result. Dismissal and cleanup dispose the held HDR surface and reacquire from a fresh current-epoch SDR frame rather than resuming the old surface.
 - Pixel capture uses one crisp SDR hardware profile: 994 px target width at about 8 Mbps, BT.709 limited color, and one H.264 encoder producing one complete, independently decodable picture per second. Its 994x2046 visible frame pads to a decoder-safe 1008x2048 H.264 surface. The same source feeds SDR and browser HDR. Startup, slider, Ticket-action, and control-code work coalesce refresh demand into one immediate next picture; they do not increase the frame rate or start a burst.
 - Browser delivery remains bounded per viewer: one independent picture may be awaiting a complete-message receipt and only the newest independent picture may wait behind it. Source sequence gaps are safe because every picture is independently decodable. The relay requires the exact rooted source contract: `avc1.42C028`, `hardware-h264-annexb`, `root_hardware_h264`, `root_display_capture`, `app_process_mediacodec_surface_secure_screen_capture`, `rootCapture=true`, the `hardware_h264_crisp_all_intra_1fps` quality profile, the fixed `red_blue_swap_high_brightness_sdr_gpu_paint_r1.08_g1.05_b1.03` correction, BT.709 limited SDR signalling, and a nominal configured target of 8,000,000 bit/s. Its 1080x2424 source is cropped left/top/right/bottom by 4/200/3/3 pixels to 1073x2221 and encoded as 994x2046, with explicit `all_intra`, `fps=1`, `sourceFps=1`, and `keyframeIntervalFrames=1`; a missing or contradictory field and every delta picture fail closed before reaching viewers. Both TSF2 and TSF3 remain accepted during the rolling envelope transition, but a legacy TSF2 producer must advertise the same canonical media fields. The relay grants coalesced ordinary capture opportunities but never changes the phone's fixed one-picture-per-second ceiling, resolution, bitrate, color, or all-intra encoding. Each config advertises Feedback v2 with a per-socket config generation. A valid exact-epoch/generation cumulative `receivedSequence` grants the next delivery credit before diagnostic rate limiting; v1 remains diagnostic-only. The relay coalesces all usable visible-viewer credit into one connection- and epoch-fenced 2.5-second ordinary `capture_demand`; the next phone binary completes that opportunity even when frame admission rejects it, and a missing result is retried only at expiry while useful credit remains. Proof, keyframe, startup, and prewarm capture bypass this ordinary gate and consume any already-pending ordinary opportunity, while an older Pixel safely ignores the additive message and keeps legacy periodic capture. A slow browser write may use the picture's remaining absolute three-second source-freshness budget instead of an unrelated 250-millisecond cutoff. After a successful write, a separate three-second receipt-liveness deadline bounds the transport debt; a complete stale picture can restore delivery credit but still cannot become visible authority. If this cutover must be reversed, roll the Pixel back to its legacy TSF2 producer first; the still-compatible relay can consume it. Then restore the older relay release. Never expose the older relay to the new TSF3-only producer.
@@ -91,12 +91,96 @@ output private.
 - Interactive browser UI uses ArrowJS for changing presence, status, stream, and control areas. Keep static or no-JS pages simple until they need browser-side interactivity.
 - Edit browser UI in `web-client/`, rebuild with `make web-client-build`, and verify the deployed page mounts the Arrow-backed path.
 
+## Invitations and lookup limits
+
+An invitation supplies one limited trial and one member registration. New codes
+are exactly eight decimal digits, including leading zeroes; existing canonical
+32-character capabilities remain accepted. Trial choices are 5, 15 or 30 minutes
+of viewing plus five successful activations and five successful control codes.
+Expiry choices are 1, 3 or 5 days or 1–525,600 custom minutes. The admin saves
+duration/allowance choices locally, never the label. Revocation/redemption stops
+the trial, and a spent or expired trial does not itself erase the registration
+capability.
+
+Guest media reserves five-second slices before use and refunds unused time.
+Typed proof of no effect releases an action reservation; uncertain phone effects
+remain reserved. Only one guest session owns the trial at once; takeover is
+explicit. A fresh invitation starts the trial automatically, while a preview
+does not. Installation guides pause guest media, and member registration moves
+the guest into ordinary member access. Trial statistics use private guest scope,
+invitation label and creation time, never the invitation token.
+
+Unknown-code lookup uses one in-memory service limiter: at most 20 checks/minute,
+60/hour and 500/day globally, plus six/minute per visitor IP. A known valid code
+for that visitor is exempt for five minutes. A wrong form submission can consume
+two lookups through its ordinary request/redirect path. Limits reset on service
+restart and do not represent a durable distributed abuse budget. The owner is
+`rust/src/invitations.rs`; do not add a second browser/database retry loop.
+
+## Statistics and check-in presentation
+
+Statistics retain 30 Europe/Riga days. Streaming seconds count successful fresh
+relay writes, deduplicated by account and UTC second, rather than page visibility.
+Historical page-visible totals remain separately named. Accepted and succeeded
+action counts are distinct: a later failure does not erase admission. Retained
+history may use its documented unknown fallback where an original identity is
+unavailable. Original receipts/timestamps remain the authority for counts.
+The visible Statistics page refreshes every 15 seconds with one in-flight
+10-second request, retains the last values on failure and stops on access denial.
+
+Check-in shows the carriage diagram before direction and confirmation. The first
+direction choice preserves an already selected carriage; changing an established
+direction clears it. Account-scoped revisions fence delayed retries, and the
+opening notice requires another active member's current report. Check-in does
+not activate a ticket or create phone demand.
+
+## Presentation and stream lifetime
+
+The first mobile viewport contains the stream; status and controls sit below it.
+Command readiness uses current `phone_control_state` independently of media.
+The page owns one media socket, decoder, newest waiting picture and presentation
+path. A picture loses freshness at three seconds. The unavailable panel waits
+for 30 visible seconds without a valid frame receipt, excluding hidden or
+cold-paused time. Media and command connections recover independently through
+their existing bounded attempt/retry owners.
+
+The registration control snapshots observation, layout and gesture on pointer
+down. A rightward gesture of at least 8 px with less vertical travel submits one
+bounded command; taps, scrolling, reverse/cancelled gestures, another pointer or
+changed context do not. Keyboard activation uses the same command. A local
+three-second card-colored cover hides activation motion without claiming success;
+its deadline survives new frames, completion and backgrounding.
+
+The browser slider and wave are composed into the same picture before HDR.
+Sample the surrounding card from the already drawn canvas: WebKit ignores a
+`VideoFrame` source crop. There is no separate wave canvas or CSS backing.
+Font failure preserves native pixels and usable input. Keep the newest raw
+source separately; serialized decoration cannot replace a pending source picture
+or renew freshness. Frozen control-code results bypass decoration and require
+their own completed raw-frame proof. The visible code button and upper-left
+half-width/quarter-height hotspot open the same local dialog and do not prepare
+the phone.
+
+Opening a page retains a 30-minute process-local warm reference; reopening
+renews it, but media reconnect, first frame and closing the page do not.
+Expiry removes only that reference, leaving active viewers alone. Warmth grants
+neither media delivery credit nor action authority. The owner cold-restart
+operation cancels actual timers and waits for acknowledged phone/relay release;
+failed proof stays paused. See the runbook for operation and rollback.
+
+Idle same-ticket refresh is scheduled 40 minutes after the last visible viewer
+leaves, then every 30 minutes while eligible, without catch-up. Warmth does not
+count as a viewer. The phone claims each operation once, restarts only ViVi
+without clearing data, and restores the exact previous card through at most
+three freshly proved navigation taps. An ambiguous claim, missing identity or
+uncertain effect never authorizes another restart, replacement ticket or gesture.
+
 ## Privacy and Trust Boundary
 
 - Requester-private data is the exact request digits, exact returned value, and locally held result presentation. Digits and requester email stay in private records, the exact result is routed only to the requester, and the browser holds either the exact HDR canvas frame or its frozen SDR fallback locally instead of uploading a phone screenshot or storing image bytes in SpacetimeDB.
 - The live H.264 stream is shared among all authorized linked members. Every connected member receives the same phone frames and may see ViVi's control-code screen while a request runs, so linked membership is the media privacy boundary; requester-private result delivery does not make the live stream requester-private.
 - The same shared-stream boundary applies during an owner-triggered ViVi account switch or full reset by explicit product choice. Linked viewers may see the account controls, login screen, and entered email on the live phone picture; there is no temporary privacy curtain. Password transport remains limited to the private database views and the Pixel process, and password values must not enter commands, logs, health, screenshots metadata, shell input, or clipboard state.
-- SpacetimeDB's public tables are sanitized operational and activity projections. They may expose backend and stream state, viewer counts or public IDs, request status, timing, and non-secret proof markers, but they must not contain exact digits, email addresses, exact result values, or result images. Those values remain in private records or requester-only delivery paths.
+- SpacetimeDB's public tables are sanitized operational and activity projections. They may expose sanitized backend/stream state, request status, timing and non-secret proof markers; raw viewer identities/counts remain restricted to privileged views, but they must not contain exact digits, email addresses, exact result values, or result images. Those values remain in private records or requester-only delivery paths.
 
 ## Availability Model
 
@@ -137,7 +221,7 @@ Production currently depends on one example.invalid host and one physical Pixel.
 - `TICKET_REMOTE_ACTIVE_PHONE_BACKEND_FILE`
 
 Cloudflare remains only the HTTPS tunnel. SpacetimeAuth is the public email-login front door, and SpacetimeDB remains the ticket membership and session state source of truth. There is still no public ADB, browser-direct phone access, Docker control, public media port, separate media service, broad `/etc/example.invalid/secrets` mount, Pixel ADB key mount, or extra ticket Docker unit.
-# Readiness notifications
+## Readiness notifications
 
 Monitoring starts off. Owners enable it independently of stream/cold mode;
 owners and administrators subscribe each browser/device separately. iPhone users
@@ -152,9 +236,12 @@ The public service worker at `/ticket-notifications-sw.js` handles notifications
 only; it never caches authenticated assets or phone images. Push content contains
 only fixed status text and opens `/` through the ordinary sign-in gate.
 
-Publish the additive Ticket database module with `--delete-data=never` before
-deploying Pixel v391 and server/sidecar v215. Keep monitoring off during rollout.
-Rollback disables monitoring and restores the prior app/server; retain the
-additive database schema and private signing key. The health observation path is
-separate from registration/control-code authority. See `CURRENT.md` for the
-current behavior and the September 22 audit for measured limits.
+Monitoring uses a separate status-only observation: a five-minute baseline plus
+up to twelve 15-second rechecks after a problem, bounded to three minutes with
+no catch-up burst. Ready transitions publish immediately. Every recheck needs
+new evidence; old or missing observations cannot become current input authority.
+An idle check captures/classifies once without an encoder, wake or navigation,
+under the existing phone ownership guards. Database freshness and overdue
+status remain distinct from a positively classified non-ticket screen. Keep
+monitoring off during an incompatible rollout; preserve the additive schema
+and stable signing key on rollback. See the [runbook](../../docs/runbooks/MODULE_TICKET_REMOTE.md).

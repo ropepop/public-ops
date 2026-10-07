@@ -25,7 +25,9 @@ The script writes logs to:
 
 ## Rebuild The Helper Image
 
-Run this on example.invalid only if deliberately restoring the archived lock:
+Historical recovery requires compatible hardware exposing the Intel controls.
+The current example.invalid Xeon VM does not expose them; do not install this hook
+there. On a compatible host, only when deliberately restoring the archived lock:
 
 ```sh
 docker build -t example.invalid/cpu-lock:latest /path/to/repo/infra/example.invalid/cpu-lock

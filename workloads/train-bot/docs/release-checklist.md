@@ -1,10 +1,14 @@
-# Release Checklist
+# Train release checklist
 
-1. Run `make test`.
-2. Run `make scrape` and confirm the new snapshot validates.
-3. Run `make build` or `make docker-image-build`.
-4. Deploy with `../../tools/example.invalid/deploy.sh deploy --ssh-host example.invalid --ssh-user "$USER"`.
-5. Run `../../tools/example.invalid/deploy.sh validate --release-id "<release-id>" --ssh-host example.invalid --ssh-user "$USER"`.
-6. Confirm the public homepage renders normal incidents content instead of the live-data outage screen.
-7. If validation fails on dependency DNS, inspect the train-bot container resolver path before changing host-wide DNS.
-8. Record the release id you would roll back to before closing the release.
+For an authorized runtime release:
+
+1. Run the task's relevant checks from [README](../README.md); exercise the
+   official feed with `make scrape` when importer or schedule behavior changes.
+2. Use the README's scoped `train_bot` deployment and validation commands.
+3. Confirm the affected public journey serves real content and retains required
+   authentication, data privacy and schedule freshness.
+4. Record the deployed source/release and verified rollback target. Diagnose
+   container DNS before changing host-wide settings.
+5. Complete mirror reconciliation, cleanup and source handover under root guidance.
+
+Documentation-only changes require documentation validation, not deployment.

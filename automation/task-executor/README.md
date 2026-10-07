@@ -1,198 +1,69 @@
-# App Cron Jobs
+# Task executor
 
-Public repository for App's scheduled cron jobs, designed to utilize GitHub Actions free minutes.
+Source for the external [ropepop/task-executor](https://github.com/ropepop/task-executor)
+GitHub Actions jobs. The nested `.github/workflows/` files are deployed at that
+repository's root; they do not schedule jobs from this ops checkout. Endpoint
+implementations and application state belong to the private application.
 
-## Overview
+## Jobs and contracts
 
-This repository contains GitHub Actions workflows that trigger scheduled maintenance tasks for the App application. All business logic, API endpoints, and sensitive operations remain in the private App repository.
+| Workflow | Schedule | Endpoint |
+| --- | --- | --- |
+| `stalled-runner-cron.yml` | Every six minutes, starting at minute 2 | `POST /api/internal/pipeline/operations/actions/drain` |
+| `cache-refresh-cron.yml` | Every ten minutes, starting at minute 4 | `POST /api/internal/cache/refresh` |
 
-## Cron Jobs
+The drain runner handles operations stalled for more than 45 seconds and
+requires `attemptedCount <= 1` and `succeededCount <= 1`. Contract violations
+stop the run. Its strict-mode hints are `X-Cron-Processing-Mode: single-item-strict`,
+`X-Cron-Max-Items: 1`, and `X-Cron-Backoff-Strategy: exponential-jitter`.
+Trace headers identify the source, run, event, chain depth and runtime tier.
 
-### 1. Operation Queue Drain
+Rate-limit-only responses use exponential backoff with 25% jitter, a two-second
+base, 300-second cap and seven-retry limit. A supplied `retryAfterSec` is a
+minimum wait. Exhausted retry or time budgets stop without dispatching another
+worker. Continuation requires remaining backlog and a successful single-item
+transition; each run dispatches at most one successor, normally
+`gen1 → gen2 → gen3 → gen4`. Per-ref concurrency prevents overlapping drain
+workers. The workflow file owns optional inputs and their exact defaults:
+100-minute run budget, 1,800-second maximum request timeout and 60 iterations.
+The nested playground is manual-only and has a separate, larger dispatch cap.
 
-**Schedule**: Every 6 minutes (at 2, 8, 14, 20, ..., 56 minutes past the hour)
+These orchestration checks do not prove endpoint-side item leasing or retry
+eligibility. Preserve the unresolved private-repository requirements in
+[Strict drain follow-up](docs/LINKS-STRICT-DRAIN-FOLLOWUP.md).
 
-**Purpose**: Processes stalled operations in the queue to ensure reliable execution of background tasks.
+## Setup and verification
 
-**Endpoint**: `POST /api/internal/pipeline/operations/actions/drain`
+Configure `STALLED_RUNNER_BASE_URL` as the HTTPS application origin and
+`CRON_SECRET` in the external repository's Actions secrets. The deployment must
+use the same private secret. Generate a new secret only when provisioning or
+rotating it, for example with `openssl rand -hex 32`; never paste it into Git,
+logs, screenshots or reports. Endpoints must require POST and validate the
+bearer token before doing work.
 
-**What it does**:
+Run the disposable local check from the ops root:
 
-- Identifies operations that have been stalled for >45 seconds
-- Uses a strict single-item loop so each successful iteration advances one item at a time
-- Uses adaptive request timeout windows (bounded by remaining run budget)
-- Enforces single-item contract checks (`attemptedCount <= 1`, `succeededCount <= 1`) and stops safely on violations
-- Keeps continuation via generation chaining when backlog remains (`gen1 -> gen2 -> gen3 -> gen4`)
-- Returns before/after snapshots of the queue state
-- Sends trace/runtime headers (`X-Cron-Source`, `X-Cron-Run-Id`, `X-Cron-Event`, `X-Cron-Chain-Depth`, `X-Cron-Runtime-Tier`, `X-Cron-Target-Runtime-Sec`) plus strict-mode hints (`X-Cron-Processing-Mode`, `X-Cron-Max-Items`, `X-Cron-Backoff-Strategy`) with each drain request
-- Uses `succeededCount`, `rateLimitedCount`/`rateLimitOnly`, and backlog snapshots for decisions
-- Uses exponential+jitter backoff on rate-limited-only iterations (defaults: base `2s`, cap `300s`, jitter `25%`, max retries `7`)
-- When provided, uses `sleep = max(retryAfterSec, computedBackoff)`
-- Stops gracefully on `rate_limit_retry_cap_reached` or `rate_limit_budget_exhausted` (no chain storming)
-- Never dispatches more than one follow-up worker per run
-- Dispatch continuation order is fixed: `gen1 -> gen2 -> gen3 -> gen4` (terminal, no `gen5`)
-- Uses workflow concurrency locking so overlapping drain workers on the same ref do not run in parallel
-
-### 2. Cache Refresh
-
-**Schedule**: Every 10 minutes (at 4, 14, 24, 34, 44, 54 minutes past the hour)
-
-**Purpose**: Refreshes Supabase read models by syncing data from Notion databases.
-
-**Endpoint**: `POST /api/internal/cache/refresh`
-
-**What it does**:
-
-- Fetches latest link and tree data from Notion
-- Updates Supabase cache tables
-- Ensures read models stay synchronized with source data
-
-## Setup Instructions
-
-### Required Secrets
-
-Configure the following secrets in your GitHub repository settings:
-
-1. **`STALLED_RUNNER_BASE_URL`** (Required)
-
-   - The base URL of your App deployment
-   - Example: `https://your-domain.com`
-   - Used to construct the full endpoint URLs for cron jobs
-
-2. **`CRON_SECRET`** (Required)
-   - A secure, randomly-generated token for authenticating cron requests
-   - Must match the `CRON_SECRET` environment variable in your deployment
-   - Example generation: `openssl rand -hex 32`
-   - This secret is validated by the API endpoints before processing requests
-
-### Configuring Secrets
-
-1. Navigate to your GitHub repository
-2. Go to **Settings** → **Secrets and variables** → **Actions**
-3. Click **New repository secret**
-4. Add both `STALLED_RUNNER_BASE_URL` and `CRON_SECRET`
-5. Save the secrets
-
-### Manual Execution
-
-Workflows support manual triggering for testing:
-
-1. Go to the **Actions** tab in your GitHub repository
-2. Select the workflow you want to run
-3. Click **Run workflow**
-4. Choose the branch (if applicable)
-5. Click **Run workflow**
-
-For **Operation Queue Drain**, optional manual `workflow_dispatch` inputs are available:
-- `chain_depth` (default: `0`)
-- `chain_origin` (default: `gen1`; legacy `firstrun..fourthrun` is accepted)
-- `run_budget_minutes` (default: `100`)
-- `max_request_timeout_sec` (default: `1800`)
-- `max_iterations` (default: `60`)
-- `min_iterations_before_chain` (legacy compatibility input; default: `2`)
-- `max_chain_depth` (default: `500`, hard-capped to `1000`)
-- `max_dispatch_depth` (default: `3`, must be `<= max_chain_depth`)
-- `backoff_base_sec` (default: `2`)
-- `backoff_cap_sec` (default: `300`)
-- `backoff_max_retries` (default: `7`)
-- `backoff_jitter_pct` (default: `25`)
-
-These inputs are primarily for continuity testing/debugging; normal manual runs can use defaults.
-
-For deep chain experiments, use the manual workflow **Operation Queue Drain Nested Playground** (`.github/workflows/stalled-runner-nested-playground.yml`), which defaults to `max_chain_depth=1000` and `max_dispatch_depth=999`.
-
-## Security
-
-### What's Public
-
-- Workflow configuration files (YAML)
-- This documentation
-- Execution logs (excluding secrets)
-
-### What Remains Private
-
-All sensitive code stays in the private App repository:
-
-- ✅ API endpoint implementations
-- ✅ Database operations and schema
-- ✅ Business logic and algorithms
-- ✅ Authentication and authorization logic
-- ✅ Notion integration code
-- ✅ Supabase connection details
-
-### Security Measures
-
-1. **Bearer Token Authentication**: All cron endpoints require a valid `CRON_SECRET` in the `Authorization` header
-2. **Secret Masking**: GitHub Actions automatically masks secrets in logs
-3. **Timeout Protection**: Drain workflow has a 120-minute max run duration with internal budget controls; other workflows keep 15-minute limits
-4. **HTTP Validation**: Endpoints validate request methods and reject unauthorized access
-
-## Monitoring
-
-### Checking Workflow Status
-
-1. Go to the **Actions** tab to view recent runs
-2. Click on a workflow run to see detailed logs
-3. Check the output for status codes and response data
-
-### Expected Response Codes
-
-- **200 OK**: Cron job executed successfully
-- **4xx Client Error**: Check your secret configuration
-- **5xx Server Error**: Check your deployment logs
-
-### Troubleshooting
-
-**Workflow fails with "Missing required GitHub secret"**
-
-- Verify secrets are configured in repository settings
-- Ensure secret names match exactly (case-sensitive)
-
-**Endpoint returns 401 Unauthorized**
-
-- Verify `CRON_SECRET` matches between GitHub and your deployment
-- Check that the secret is properly formatted (no extra whitespace)
-
-**Endpoint returns 5xx errors**
-
-- Check your deployment logs for application errors
-- Verify your deployment is healthy and accessible
-- Ensure the `STALLED_RUNNER_BASE_URL` is correct
-
-## Architecture
-
-```
-┌─────────────────────┐      ┌──────────────────┐      ┌─────────────────┐
-│  GitHub Actions     │      │  App             │      │  Notion API     │
-│  (Public Repo)      │─────▶│  Deployment      │─────▶│                 │
-│                     │      │  (Private)       │      │                 │
-│  - Cron Schedule    │      │                  │      │                 │
-│  - HTTP Request     │      │  - Auth Valid.   │      │  - Link Data    │
-│  - Secret Mgmt      │      │  - Business Log. │      │  - Tree Data    │
-└─────────────────────┘      └──────────────────┘      └─────────────────┘
-         │                            │
-         │                            ▼
-         │                     ┌──────────────────┐
-         │                     │  Supabase        │
-         │                     │  (Cache Tables)  │
-         │                     └──────────────────┘
-         │
-         ▼
-┌─────────────────────┐
-│  GitHub Secrets     │
-│                     │
-│  - CRON_SECRET      │
-│  - BASE_URL         │
-└─────────────────────┘
+```sh
+bash automation/task-executor/scripts/drain_runner_smoke_test.sh
 ```
 
-## License
+When changes affect the deployed jobs, run the relevant workflow in the external
+repository and verify its request result, queue/cache outcome, continuation
+decision and subsequent scheduled execution. A green workflow alone does not
+prove the private endpoint's single-item contract. Live activation and secret
+configuration must be checked there; old migration snapshots are not current
+status.
 
-This repository is part of the App project. All rights reserved.
+A 401 requires checking the private secret configuration; a timeout requires
+checking origin/DNS/reachability; a 5xx requires application-side diagnosis.
+Keep request and response content free of private data: workflow logs can be
+public, and automatic secret masking is not a substitute for safe output.
+Cache Refresh currently creates an empty keepalive commit after every run,
+including failures; its workflow therefore needs `contents: write`.
+Drain continuation uses the supplied `GITHUB_TOKEN` and `actions: write`.
 
-## Support
-
-For issues or questions, please refer to the private App repository documentation or contact the development team.
-
-Private endpoint follow-up spec for strict single-item execution:
-- [`docs/LINKS-STRICT-DRAIN-FOLLOWUP.md`](docs/LINKS-STRICT-DRAIN-FOLLOWUP.md)
+For a repository handover, verify the new scheduler and endpoint outcomes before
+retiring the old schedule, and confirm no duplicate writer remains. A rollback
+must restore one scheduler owner. Do not run parallel writers unless endpoint
+idempotency and leases have been proved. Rotate a compromised secret in both
+GitHub and the deployment, verify authentication, and review unexpected runs.

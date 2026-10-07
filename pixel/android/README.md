@@ -1,7 +1,8 @@
 # Pixel Android and native components
 
 This Gradle workspace owns the Android app, Rust crates, native tests and bundled
-runtime templates. Run shared setup and checks from the ops repository root:
+runtime templates. For affected implementation, run shared checks from the ops
+root; prepare dependencies only when needed:
 
 ```sh
 bash tools/cloud/setup.sh pixel-android
@@ -9,7 +10,7 @@ bash tools/cloud/check.sh pixel-android
 ```
 
 The Gradle wrapper pins 9.3.1. The shared recipe prepares Java 17, Android SDK 35,
-build tools 34.0.0 and NDK r27b and refreshes dependencies on cached starts.
+build tools 34.0.0 and NDK r27b. Documentation/read-only work needs no setup.
 
 Use [Pixel operations](../docs/runbooks/ROOT_OPERATIONS.md) for deployment and
 [the shared cloud runbook](../../docs/runbooks/CLOUD_DEVELOPMENT.md) for cloud

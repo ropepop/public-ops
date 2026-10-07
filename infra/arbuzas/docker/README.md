@@ -37,8 +37,8 @@ Use the deployment script for deploys, validation, rollback, cleanup, and routin
 Use the external selector for VPN-only work:
 
 ```bash
-./tools/example.invalid/deploy.sh deploy --services tiny_vless --validation-profile standard --ssh-host example.invalid --ssh-user "$USER"
-./tools/example.invalid/deploy.sh validate --services tiny_vless --validation-profile standard --ssh-host example.invalid --ssh-user "$USER"
+./tools/example.invalid/deploy.sh deploy --services tiny_vless --validation-profile standard --ssh-host example.invalid --ssh-user ropepop
+./tools/example.invalid/deploy.sh validate --services tiny_vless --validation-profile standard --ssh-host example.invalid --ssh-user ropepop
 ```
 
 An unscoped deploy validates the VPN but does not restart it. Its canonical

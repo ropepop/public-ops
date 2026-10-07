@@ -11,5 +11,5 @@ and failure/cleanup behavior in the registry and current operations documentatio
 Run shared `pixel-android` and `pixel-runtime` checks and the affected installed
 acceptance. No duplicate template folder or forwarding scaffold is required.
 
-Historical multi-workload scaffolding is retained in
-[the archived guide](../../../archive/pixel/docs/onboarding/ADDING_A_MODULE.md).
+Historical multi-workload scaffolding is recoverable through
+[the history index](../../../docs/archive/README.md).

@@ -41,5 +41,6 @@ price or ad-free guarantee is claimed.
 
 These source checks do not prove Ticket sign-in, repeated launches or playback
 in either installed Native Alpha edition. Independent Android viewer acceptance
-remains open. The guide itself has been deployed previously; see `../CURRENT.md`
-for release history. Store alternatives are not marked as device-tested.
+remains open. The guide's previous deployment records are recoverable through
+[the history index](../../../docs/archive/README.md). Store alternatives are not
+marked as device-tested.

@@ -1,7 +1,8 @@
 # Update Pixel
 
-Pull shared main and refresh dependencies before editing; save and verify the
-combined source through the root synchronization helper before deployment.
+Synchronize shared main before work. Prepare dependencies only when the selected
+implementation checks need them; documentation and read-only work need no setup.
+Save intended edits with the root synchronization helper before handover.
 
 Runtime templates have one owner:
 `pixel/android/app/src/main/assets/runtime/templates/`. Edit those assets

@@ -6,37 +6,22 @@
 - Persistent state root: `/srv/example.invalid/train-bot`
 - Host env file: `/etc/example.invalid/env/train-bot.env`
 
-## Local Checks
+## Check and deploy
+
+Use the workload's [agent guidance](../../workloads/train-bot/AGENTS.md)
+for checks and live acceptance, and [Docker operations](KITTY_GRATION_DOCKER.md)
+for configuration, rollback and source/mirror handover. From the repository root:
 
 ```bash
-cd workloads/train-bot
-make test
-make scrape
-(cd web-client && npm run build:arrow)
-make build
-make docker-image-build
-```
-
-## Deploy
-
-```bash
-./tools/example.invalid/deploy.sh deploy --ssh-host example.invalid --ssh-user "$USER"
-```
-
-## Validate
-
-```bash
-./tools/example.invalid/deploy.sh validate --release-id "<release-id>" --ssh-host example.invalid --ssh-user "$USER"
+./tools/example.invalid/deploy.sh deploy --services train_bot --validation-profile standard --ssh-host example.invalid --ssh-user ropepop
+./tools/example.invalid/deploy.sh validate --services train_bot --validation-profile standard --release-id "<release-id>" --ssh-host example.invalid --ssh-user ropepop
 ```
 
 ## Browser sign in
 
-Use the existing signed-in Brave session or the normal Telegram sign-in flow.
-The native service rejects the retired test-login endpoint with HTTP 404;
-enabling old settings or minting a test link does not restore that route.
-
-The [historical test-login notes](../../workloads/train-bot/docs/agent-test-login.md)
-explain the retained compatibility tooling.
+Use the existing signed-in Brave session or normal Telegram sign-in. The
+native service returns HTTP 404 for the retired test-login endpoint; old
+settings and generated links cannot restore it.
 
 ## Notes
 

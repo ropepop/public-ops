@@ -1,5 +1,10 @@
 # Pixel native core
 
+This is an implementation and verification reference. The [Pixel context map](../../docs/CONTEXT.md)
+routes operational work. Historical migration receipts are recoverable through
+[the history index](../../../docs/archive/README.md); they do not establish the
+currently installed version or replace device acceptance.
+
 Rust owns the existing health probe construction, marker parsing, decisions,
 module status and evidence fields. Android retains the single root-command
 execution and the public Kotlin configuration/snapshot types. No new process,
@@ -76,7 +81,7 @@ persistence. A failed commit or mismatching readback never proves dispatch.
 Dispatching and generic attention checkpoints remain durable replay fences
 after terminal delivery. The physical-touch observations, executor, visual
 consensus and phone-control session/publication owner remain Android adapters
-or separate pending migration units.
+with the current pure-state native boundaries documented below.
 
 Rust owns the bounded Ticket command subscription message decoding and row
 selection in this same library. It receives the existing ticket/backend scope
@@ -113,7 +118,7 @@ identity/initial/update/delete/close/reconnect, stale snapshot removal, wrong
 protocol and sequence rejection, and retaining a result after a lost
 acknowledgement until authoritative deletion. These checks perform no phone
 effect and do not prove installed Android receipt or physical execution. See
-`archive/pixel/reports/2026-09-29-pixel-command-decoder-rust-migration.md`.
+the [history index](../../../docs/archive/README.md).
 
 Run `bash tests/run-checkpoint-parity.sh` for the previous checkpoint owner at
 `d6a6bbb` and the current Android adapter through actual host JNI. Generated
@@ -135,7 +140,7 @@ restart without admitting another stroke. Read removes its own fixture;
 The live checkpoint, ticket capture and phone input are never used. Restore the
 normal supervisor afterward, and verify normal service, signed-in page and final
 quiet-state behavior separately. Local comparisons and APK builds do not prove
-those deployed layers. See `archive/pixel/reports/2026-09-29-pixel-checkpoint-rust-migration.md`.
+those deployed layers. See the [history index](../../../docs/archive/README.md).
 
 Run bash tests/run-visual-parity.sh for the former three Java classifiers at
 85fa84f against actual host JNI. Generated legacy copies remain only under
@@ -155,7 +160,7 @@ Host parity is not deployed acceptance: the same APK must pass actual root VM
 loading and live capture-to-proof, browser control-code/cleanup, restart and
 quiet-state checks before this replacement is accepted. Do not repeat an
 uncertain action or use registration as a test. Current evidence and remaining
-gates are in archive/pixel/reports/2026-09-29-pixel-visual-rust-migration.md.
+historical gates are recoverable through the history index.
 
 Run bash tests/run-supervisor-parity.sh for the previous Kotlin engine at
 ea2e6df and the current engine with identical test-only fixed clocks. Generated
@@ -212,9 +217,9 @@ single-process check and does not establish restart proof.
 Instrumentation stops the supervisor owner. Restore the existing
 SupervisorService null-action resume path after testing, then require normal
 service health and the AppGraph-owned saved health to agree. A HEALTH action
-alone does not resume supervision. Verify the test package and fixture are
-removed. Until that device acceptance passes, this persistence migration is
-locally verified only.
+can resume an already-running persisted supervisor; stopped or absent supervision
+stays stopped. Verify the test package and fixture are removed. Record that
+installed acceptance separately from local persistence comparisons.
 
 Run bash tests/run-media-parity.sh to compare the former Java owners at 3ec2e93
 with the native media interfaces. Golden frame bytes, partial/zero-progress

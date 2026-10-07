@@ -1,8 +1,8 @@
 # Pixel documentation
 
-Start with [Pixel guidance](../AGENTS.md), [shared setup](START.md) and
-[current operations](runbooks/ROOT_OPERATIONS.md). Both server and phone work
-use the ops checkout and shared cloud recipes.
+Use [the context map](CONTEXT.md) to select the owning document. Both server and
+phone work use the ops checkout and shared cloud recipes. Read-only and
+documentation tasks need no dependency setup.
 
 - [Architecture](architecture/PIXEL_STACK_ARCHITECTURE.md)
 - [Ticket capture and streaming](architecture/TICKET_STREAMING_ARCHITECTURE.md)
@@ -16,6 +16,6 @@ use the ops checkout and shared cloud recipes.
 Live Ticket page work starts at
 [CURRENT.md](../../workloads/ticket-remote/CURRENT.md).
 Historical phone workloads, provisioning instructions and dated reports are
-under [archive/pixel](../../archive/pixel/). New private mirrors, state and raw
+recoverable through [the history index](../../docs/archive/README.md). New private mirrors, state and raw
 evidence belong in ignored `pixel/.artifacts/` locations. Save only sanitized
 trial results in the shared documentation.

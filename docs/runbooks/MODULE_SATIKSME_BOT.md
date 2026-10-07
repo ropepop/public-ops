@@ -6,27 +6,15 @@
 - Persistent state root: `/srv/example.invalid/satiksme-bot`
 - Host env file: `/etc/example.invalid/env/satiksme-bot.env`
 
-## Local Checks
+## Check and deploy
+
+Use the workload's [agent guidance](../../workloads/satiksme-bot/AGENTS.md)
+for checks and live acceptance, and [Docker operations](KITTY_GRATION_DOCKER.md)
+for configuration, rollback and source/mirror handover. From the repository root:
 
 ```bash
-cd workloads/satiksme-bot
-make test
-(cd web-client && npm run build:arrow)
-make build
-make spacetime-build
-make docker-image-build
-```
-
-## Deploy
-
-```bash
-./tools/example.invalid/deploy.sh deploy --ssh-host example.invalid --ssh-user "$USER"
-```
-
-## Validate
-
-```bash
-./tools/example.invalid/deploy.sh validate --release-id "<release-id>" --ssh-host example.invalid --ssh-user "$USER"
+./tools/example.invalid/deploy.sh deploy --services satiksme_bot --validation-profile standard --ssh-host example.invalid --ssh-user ropepop
+./tools/example.invalid/deploy.sh validate --services satiksme_bot --validation-profile standard --release-id "<release-id>" --ssh-host example.invalid --ssh-user ropepop
 ```
 
 ## Notes

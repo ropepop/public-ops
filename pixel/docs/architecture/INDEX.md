@@ -1,13 +1,13 @@
 # Architecture Index
 
-Read architecture in this order:
+Choose the architecture document for the affected owner:
 
 1. [Pixel Stack Architecture](PIXEL_STACK_ARCHITECTURE.md)
 2. [Touch Brightness Architecture](TOUCH_BRIGHTNESS_ARCHITECTURE.md)
 3. [Ticket Streaming Architecture](TICKET_STREAMING_ARCHITECTURE.md) — deep stream/capture note only. For live Ticket page work, start from the ops checkout `workloads/ticket-remote/CURRENT.md`.
 4. [ROOT_OPERATIONS](../runbooks/ROOT_OPERATIONS.md)
 5. Module runbook overlays in `docs/runbooks/`
-6. Dated evidence in `archive/pixel/reports/` when a doc links to a measurement
+6. [History recovery index](../../../docs/archive/README.md) for a specific past measurement
 
 Architecture docs are canonical source material. Reports and evidence explain how a conclusion was measured, but they should not be the only place stable architecture is recorded.
 

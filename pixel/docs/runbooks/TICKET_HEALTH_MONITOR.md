@@ -100,8 +100,8 @@ python3 -B -m unittest discover -s tools/tests \
   -p 'test_ticket_health_monitor_rust.py'
 ```
 
-The [initial candidate verification](../../../archive/pixel/reports/2026-09-29-ticket-health-monitor-rust-candidate.md)
-and [canonical launcher verification](../../../archive/pixel/reports/2026-09-29-ticket-health-monitor-native-launcher.md)
+The [historical verification](../../../docs/archive/README.md)
+and [historical verification](../../../docs/archive/README.md)
 record the local comparisons and separate actual-invocation acceptance requirements.
 
 Roll out the Ticket relay's warm-report projection before relying on `healthy_warm`. An older relay missing that projection is explicitly uncovered when there is demand but no browser video client; the monitor must not infer warmth from the absence of clients.

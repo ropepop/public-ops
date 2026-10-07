@@ -1,8 +1,14 @@
-# Rollback Checklist
+# Train rollback checklist
 
-1. Identify the last known good release package.
-2. Run `../../tools/example.invalid/deploy.sh rollback --release-id "<previous-release-id>" --ssh-host example.invalid --ssh-user "$USER"`.
-3. Re-run `../../tools/example.invalid/deploy.sh validate --release-id "<previous-release-id>" --ssh-host example.invalid --ssh-user "$USER"`.
-4. Confirm the public app still serves a valid snapshot and the expected version.
-5. Confirm Telegram can still open the app and deliver a smoke alert.
-6. Leave the failed release archived with notes about what broke.
+Identify and verify the last known-good release and its complete source/image
+before acting. From the repository root:
+
+```sh
+./tools/example.invalid/deploy.sh rollback --release-id "<previous-release-id>" --services train_bot --ssh-host example.invalid --ssh-user ropepop
+./tools/example.invalid/deploy.sh validate --release-id "<previous-release-id>" --services train_bot --ssh-host example.invalid --ssh-user ropepop
+```
+
+Confirm the public app serves a valid snapshot, the expected version and the
+affected authenticated journey. Verify Telegram delivery only to an authorized
+target when that behavior is affected. Preserve the failed release and explain
+the failure; complete the root mirror/source handover.

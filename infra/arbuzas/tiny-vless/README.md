@@ -36,18 +36,20 @@ and secret paths and selects only `tiny_vless`.
 Deploy or validate the external project explicitly:
 
 ```bash
-./tools/example.invalid/deploy.sh deploy --services tiny_vless --validation-profile standard --ssh-host example.invalid --ssh-user "$USER"
-./tools/example.invalid/deploy.sh validate --services tiny_vless --validation-profile standard --ssh-host example.invalid --ssh-user "$USER"
+./tools/example.invalid/deploy.sh deploy --services tiny_vless --validation-profile standard --ssh-host example.invalid --ssh-user ropepop
+./tools/example.invalid/deploy.sh validate --services tiny_vless --validation-profile standard --ssh-host example.invalid --ssh-user ropepop
 ```
 
 An unscoped deploy includes tiny-VLESS health checks, but does not restart the
 VPN. A source rollout or recreation requires `--services tiny_vless`, so an
 unrelated application release cannot interrupt connected clients.
 
-The native manager and host policy are active on example.invalid in
-`rust-native-tiny-20260930-r2`. See [the verification record](rust/MANAGER_VERIFICATION.md)
-for actual process, SQLite, timer, artifact-cache, five-tunnel and live
-deployment/rollback checks.
+The native manager and host policy own deployment and recovery. Focused tests
+are `rust/tests/manager_e2e.py`, `manager_cache_e2e.py`, `manager_caller_e2e.py`
+and `kernel_e2e.sh`; inspect their required arguments before running. The manager
+fixture requires a marked disposable Linux container and frozen baseline, never
+the real host's SQLite or firewall. The policy installs before its launchers;
+rollback restores launchers first. Files are closed before atomic publication.
 The current-source contract builds both native programs into each release's
 `generated/native/` directory before a manager action. The managed timer and
 firewall launchers share one policy program at
@@ -188,6 +190,56 @@ fixed profile labels and pass/fail results. It can also simulate a changed UDP
 source port during a live stream. Treat that simulation as a laboratory check;
 the final mobility acceptance test is still the real iPhone on train Wi-Fi
 while the train changes providers.
+
+The September 30 migration proved all five Xray tunnels and a live manager
+rollback. Its Karing-core tunnel failed before the migration; passing its
+configuration check did not close that failure. A successful Karing tunnel and
+the real iPhone train-Wi-Fi journey remain separate acceptance gaps until
+freshly verified. Historical receipts are recoverable from Git.
+
+## iPhone mobility checks
+
+The wired Mac acceptance does not prove cellular or train-Wi-Fi reachability.
+Select the Hysteria UDP `8447` profile manually, then use the HTTP/2 TCP `18448`
+profile as the recovery control. Never use an automatic selector. Test these
+underlays in order:
+
+1. known-good Wi-Fi;
+2. direct cellular with Wi-Fi disabled; and
+3. train Wi-Fi after completing its captive portal, then enabling Airplane
+   Mode and re-enabling Wi-Fi so iOS cannot silently fall back to cellular.
+
+For each network/profile cell, connect at T+0, open an IP-literal HTTPS target
+at T+20, open the matching hostname HTTPS target at T+30, transfer an exact
+1 MiB from the same test destination at T+40, refresh the affected app at T+50,
+and disconnect at T+70. Interpret each cell consistently:
+
+- Hysteria fails while the TCP recovery profile works: the underlay likely
+  filters or degrades UDP `8447`;
+- both profiles fail: check the underlay, client VPN engine, and server
+  reachability separately;
+- handshake advances but IP-literal and hostname HTTPS differ: client DNS or
+  routing;
+- small HTTPS succeeds but the 1 MiB transfer stalls: loss, MTU, or shaping;
+- the tunnel tests pass but the app fails: iOS TUN, Network Extension, or
+  app-specific routing.
+
+If Hysteria fails, immediately test the TCP `18448` recovery profile on the same
+underlay, retry Hysteria once, and repeat in a second client where supported.
+The iPhone result remains pending until these cells are run on the actual
+networks.
+
+## Manual read-only inspection
+
+Use the umbrella for routine work. For emergency read-only inspection of the
+separate project, keep its existing project name and canonical environment:
+
+```bash
+ssh example.invalid 'cd /opt/tiny-vless && docker compose --project-name tiny-vless --env-file /etc/example.invalid/env/tiny-vless.env -f docker-compose.yml ps'
+```
+
+Do not run a manual `up`, create a second project name, or substitute a new
+database. Use the targeted deploy command for a managed recreation.
 
 ## Recovery and rollback
 

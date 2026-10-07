@@ -4,7 +4,7 @@ The private `ropepop/ops` repository owns server and phone source together.
 Run commands below from its root. The phone owns Ticket capture/input, SSH,
 existing Tailscale access, management health and runtime cleanup. Server workloads
 run on example.invalid. Historical provisioning and retired workload instructions
-are retained in [the archived manual](../../../archive/pixel/docs/runbooks/ROOT_OPERATIONS.md).
+are recoverable through [the history index](../../../docs/archive/README.md).
 
 ## Prepare and save
 
@@ -13,15 +13,16 @@ and [the shared cloud runbook](../../../docs/runbooks/CLOUD_DEVELOPMENT.md).
 
 ```sh
 python3 tools/agents/sync.py start
-bash tools/cloud/setup.sh all
-source tools/cloud/env.sh
-bash tools/cloud/check.sh pixel
 ```
 
-Save only intended task files through `tools/agents/sync.py finish`, then verify
-GitHub received the combined source version before deploying. In a combined
-release, deploy and validate the Ticket server first, then the Pixel component.
-Source synchronization and setup alone do not deploy.
+For implementation, prepare dependencies only when needed and run the affected
+`pixel-android`, `pixel-runtime`, `pixel-access` or `pixel-tools` check profile.
+Use `tools/cloud/env.sh` when those checks require the shared toolchain.
+Documentation needs documentation checks; read-only work needs no setup or push.
+Save intended edits through `tools/agents/sync.py finish`. Choose combined
+server/phone deployment order from the actual compatibility boundary in the
+[Ticket runbook](../../../docs/runbooks/MODULE_TICKET_REMOTE.md), not a fixed
+server-first rule. Source synchronization and setup do not deploy.
 
 ## Access and configuration
 

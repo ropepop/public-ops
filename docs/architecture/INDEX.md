@@ -1,34 +1,16 @@
-# Architecture Index
+# Architecture index
 
-## Control Domains
+| Contract | Owner |
+| --- | --- |
+| Server services and Compose boundaries | [Docker layout](../../infra/example.invalid/docker/README.md) |
+| Ticket stream and commands | [Current map](../../workloads/ticket-remote/CURRENT.md) and [runtime contract](../../workloads/ticket-remote/README.md) |
+| Pixel runtime | [Pixel architecture](../../pixel/docs/architecture/INDEX.md) |
+| Existing external VPN | [Tiny-VLESS](../../infra/example.invalid/tiny-vless/README.md) |
+| Private runtime history | [Operational logging](../../workloads/operational-logging/README.md) |
+| Interactive browser UI | [Web UI guidance](WEB_UI_GUIDANCE.md) |
+| Automation | [Task executor](../../automation/task-executor/README.md) |
+| Event and health evidence shapes | [Event schema](../../standards/schemas/observability-event.v1.schema.json), [health schema](../../standards/schemas/observability-health.v1.schema.json) |
+| Ticket recovery domains | [Disaster recovery](../runbooks/TICKET_REMOTE_DISASTER_RECOVERY.md) |
 
-- Active runtime layout: `infra/example.invalid/docker`
-- Managed workloads: `workloads/train-bot`, `workloads/satiksme-bot`, `workloads/ticket-remote`
-- External automation driver: `automation/task-executor`
-- Observability and evidence: `ops/evidence`, `standards/schemas`
-- Active Pixel device source: `/home/example/Documents/ops/pixel`
-- Retired source recovery: `archive/README.md`
-
-## Key Contracts
-
-- Docker Compose layout: `infra/example.invalid/docker/compose.yml`
-- example.invalid environment template: `infra/example.invalid/docker/env/example.invalid.example.env`
-- Observability event schema: `standards/schemas/observability-event.v1.schema.json`
-- Observability health schema: `standards/schemas/observability-health.v1.schema.json`
-- Private runtime logging: `operational-logging-prod.operationallog_event`,
-  operated through `docs/runbooks/OPERATIONAL_LOGGING.md`
-- Web UI guidance: `docs/architecture/WEB_UI_GUIDANCE.md`
-- Ticket direct private bridge and Spacetime control contract: `workloads/ticket-remote/README.md`
-- Retired ticket phone-broker source can be recovered through `archive/README.md`.
-- The retired ChatGPT Telegram bot, broker, and Pixel worker are kept only in Git history and restricted host/device retirement archives.
-- The retired subscription bot and Mini App are kept in Git history, with their final private state in a restricted host retirement archive.
-- Ticket Remote recovery domains and standby requirements: `docs/runbooks/TICKET_REMOTE_DISASTER_RECOVERY.md`
-- Ticket-only user incident trace schema: `standards/schemas/ticket-phone-incident-trace.v1.schema.json`
-
-## Canonical Operations
-
-- [KITTY_GRATION_DOCKER](../runbooks/KITTY_GRATION_DOCKER.md)
-- [ROOT_OPERATIONS](../runbooks/ROOT_OPERATIONS.md)
-- [OPERATIONAL_LOGGING](../runbooks/OPERATIONAL_LOGGING.md)
-- `./tools/example.invalid/deploy.sh deploy` is the default release path
-- `./tools/example.invalid/deploy.sh validate` is the default readiness check
+Server procedures live in [Docker operations](../runbooks/KITTY_GRATION_DOCKER.md).
+Retired systems are described only in [archive recovery](../../archive/README.md).

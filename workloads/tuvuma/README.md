@@ -20,9 +20,11 @@ the VPS.
   `http://127.0.0.1:9350`. Both tests publish their own temporary databases from
   the module's existing optimized WASM file and delete them afterward; they
   refuse Maincloud. Build the latest module before running these checks.
-- `server/RUST_MIGRATION.md` records migration comparisons, native runtime
-  checks, measurements, and the September 29 deployed acceptance.
 - `make deployment-check` verifies the deployment spending gate without SSH.
+
+For runtime changes, run the repo-level `bash tools/cloud/check.sh tuvuma` gate
+and the affected multi-user/browser acceptance. Prepare dependencies only when
+needed; documentation-only work needs documentation checks, not runtime setup.
 
 Use separate synthetic identities and neutral images for checks. Do not seed
 invented profiles or activity into the public database outside an explicitly
@@ -86,8 +88,25 @@ The documented helper builds the cached Rust application and replaces its Node
 process with the native `provision-uploader` command. The native command publishes
 the complete private token atomically without replacing an existing file or
 symlink. It retains the original fifteen-second connection deadline. Local
-proof, including use of that exact credential for a permitted private upload,
-is recorded in [uploader verification](server/UPLOADER_VERIFICATION.md).
+proof is reproducible from `server/` with:
+
+```sh
+cargo build --locked -j1
+node --import tsx test/provision-uploader.ts
+node test/transport.mjs
+npm run check
+cargo clippy --locked -j1 -- -D warnings
+```
+
+The uploader fixture owns its loopback database and checks private no-clobber
+publication, permissions, real grant/upload/readback, cancellation and cleanup.
+It never uses Maincloud or a live credential. Publication fsyncs a private staging
+file and links the final name without replacement; tests do not establish every
+possible filesystem-instruction interruption. Failed or uncertain provisioning
+requires inspection before retry. Transport checks cover real header/body
+budgets, cancellation and shutdown; `make integration-test` covers HTTP/database,
+image processing and disposable OIDC. These do not substitute for fresh provider
+sign-in, actual browser file selection or physical iPhone behavior.
 
 Choose the intended moderator's database identity for `TUVUMA_ADMIN_IDENTITY`
 and copy the helper's printed identity into `TUVUMA_UPLOADER_IDENTITY`. As the

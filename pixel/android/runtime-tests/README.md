@@ -1,13 +1,11 @@
 # Android Runtime Shell Tests
 
 These tests validate shell runtime assets under:
-- `android-orchestrator/app/src/main/assets/runtime/entrypoints`
-- `android-orchestrator/app/src/main/assets/runtime/templates`
+- `pixel/android/app/src/main/assets/runtime/entrypoints`
+- `pixel/android/app/src/main/assets/runtime/templates`
 
-Run all tests:
+Run the existing shared profile from the ops root:
 
 ```bash
-for t in android-orchestrator/runtime-tests/test_*.sh; do
-  bash "$t"
-done
+bash tools/cloud/check.sh pixel-runtime
 ```

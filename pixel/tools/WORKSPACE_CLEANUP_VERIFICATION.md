@@ -1,44 +1,27 @@
-# Native local cleanup — 2026-09-30
+# Local workspace cleanup contract
 
-The existing cleanup and retention shell entrypoints now call the feature-gated
-`pixel-workspace-cleanup` binary in the existing `pixel-health` package. The
-embedded Python owners were removed after acceptance. Cargo's ordinary locked
-incremental build supplies source freshness; no new cache, dependency or
-alternate release path was introduced. The existing packaging/deploy hooks and
-best-effort retention behavior remain.
+The cleanup/retention shell entrypoints call the feature-gated
+`pixel-workspace-cleanup` binary in the existing `pixel-health` package.
+Cargo's locked incremental build owns source freshness. Existing packaging and
+best-effort retention hooks remain the callers; this tool has no phone authority.
 
-`python3 pixel/tools/tests/test_workspace_cleanup_rust.py` compares the actual
-old executables frozen from `62d1023` with the native CLI over 24 disposable
-Git/filesystem journeys: dry-run/check/prune, flags and precedence, tracked-file
-refusal, stale/recent/mixed directories, Unicode names, child and dangling links,
-outside targets, invalid/negative/fractional/underscored windows. Protected
-browser state and evidence stay unchanged.
+Keep cleanup scoped to approved generated directories under the Pixel subtree.
+Tracked files, browser/session state, evidence and outside targets are protected.
+Reject non-finite retention windows. Skip linked roots and linked workloads;
+never follow them outside the approved tree. Missing Git/metadata or a closed
+reporting pipe must fail before deletion. Permission failures report remaining
+output, and interrupted deletion must be safe to rerun without removing recent
+or protected files.
 
-Additional actual effect checks reproduce three unsafe old cases and prove the
-native refusals: NaN retention could delete recent files, and a top-level linked
-root or workload link could delete outside its approved tree. Non-finite
-windows are rejected; root and workload links are skipped. File permission failure reports remaining output;
-repair/retry succeeds. A closed reporting pipe fails before deletion. Real
-HUP/INT/TERM during partial deletion followed by restart finishes safely,
-preserving recent and protected files. Missing Git or metadata causes no effects.
+`python3 pixel/tools/tests/test_workspace_cleanup_rust.py` compares the real
+old executables frozen at `62d1023` with the native CLI over disposable Git/filesystem
+journeys. It also checks unsafe retention/link inputs, permission and reporting
+failures, interruption and restart. The deployment-artifact retention contract
+test exercises the actual packaging caller: full packaging may prune stale
+artifacts, fast packaging does not, and the original manifest identity survives.
+Fixtures remove their disposable outputs.
 
-The existing `test_deployment_artifact_retention_contract.sh` passes through the
-actual full component packaging command with the real native executable. Only
-the fixture compiler is replaced; its exact manifest/target/feature/bin/locked
-arguments are checked. Full packaging prunes stale artifacts, preserves recent
-ones and returns the original manifest identity; fast packaging does not prune.
-All targets are disposable and removed on exit.
-
-The actual canonical workspace dry-run matched the frozen old caller exactly:
-zero tracked violations and zero stale candidates. No canonical destructive
-cleanup was used for acceptance. First source rebuild cost 9.042 seconds and
-501 MB maximum RSS; warm checked caller cost 236.8 ms/38.6 MB versus old Python
-184.7 ms/17.1 MB. Investigation separated the ordinary build freshness check
-from runtime: the native program itself took 110 ms/4.6 MB. The small warm Cargo
-overhead is retained to prevent running stale code; first build is a preparation
-cost. These are single observations, not tail-latency claims.
-
-Locked release build, Clippy with warnings denied, shell syntax and caller/fault
-checks passed. Evidence under `output/rust-migration/workspace-cleanup-*` is
-regular-user accessible. Device cleanup is a separate native owner with separate
-Android proof; this command has no device authority.
+Local workspace cleanup and on-device cleanup are separate owners with separate
+acceptance. Historical timings and acceptance receipts are recoverable through
+[the history index](../../docs/archive/README.md); single timing samples do not
+establish tail latency or current resource use.

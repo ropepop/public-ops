@@ -81,9 +81,7 @@ automatically replayed. Keep its state, inspect it, and use cleanup for known
 identities; an unidentified creation or failed cleanup remains explicitly
 unverified. Never substitute a real account's capability to finish a fixture.
 
-The original six phases were exercised against the real Rust HTTP server and a populated
-disposable loopback database, including approval/reply from a separate synthetic
-moderator, media/account cleanup, location-unset checks, capability redaction, and
-0600 state permissions. All seven phases, including `privacy`, passed in the
-September 29 deployment recorded in `../RUST_MIGRATION.md`; browser approval,
-rendering, reply persistence and final disappearance were verified separately.
+The fixture's local tests cover all phases against a populated loopback database.
+Record the actual release and separate browser approval/render/reply/cleanup
+evidence for each authorized live run; a historical fixture pass is not current
+acceptance.

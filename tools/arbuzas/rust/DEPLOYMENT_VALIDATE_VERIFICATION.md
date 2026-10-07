@@ -1,102 +1,117 @@
-# Deployment validation owner — 2026-09-30
+# Native operator verification
 
-`arbuzas-deployment-validate` implements the existing shared public application
-state/container boundary, internal release identity, qBittorrent inspect and
-preferences/housekeeper/network policy, and Jellyfin inspect/network/password
-checks. It uses existing package dependencies only. Docker/Compose, HTTP reads,
-root execution, health waits, legacy release identity skip and source-profile
-guards remain in their existing callers. This checkpoint replaces 480 lines of
-embedded Python checks; it does not claim that all deployment policy is native.
+The Rust package supplies the existing deployment, validation, configuration and
+cleanup commands. Use the shared [deployment runbook](../../../docs/runbooks/KITTY_GRATION_DOCKER.md)
+for production operations. This reference describes repeatable checks and their
+limits; it is not a claim about the currently installed release.
 
-Actual proof:
+## Select checks by the changed owner
 
-- Frozen former functions from `af78e96f` and `e51fae56` match byte-for-byte.
-  The fixture executes the frozen shell functions to obtain their actual Python
-  owners, then compares the full native CLI against those independent owners.
-  Frozen deploy source SHA256 at e51fae56 is
-  `f93ca92e74049304f66975c3197b01da8c9c0198a1f24a0dccaf4245a1d37e10`.
-- Mac passed 285 comparisons; actual Linux passed 299. Linux adds 14 actual
-  root/private-mount state-tree comparisons for both workloads: safe populated
-  trees, root mode, root/child symlinks, child ownership, missing roots and
-  invalid UTF-8 names. All checks retain the actual filesystem metadata and
-  ownership policy, with no production path overrides in the helper.
-- Populated inputs cover Train, Satiksme and the optional private analyzer,
-  exact mounts/networks/tmpfs/limits/logging, public analyzer credential and
-  command separation, qBittorrent preferences including numeric/boolean Python
-  equality, housekeeper environment and credentials absence, Jellyfin read-only
-  media and root policy, private network membership and all identity fields.
-  Missing, wrong, malformed and invalid-UTF-8 inputs deny; read-only input bytes
-  remain unchanged. A malformed analyzer port map initially admitted by the
-  candidate failed the independent former-owner control and was corrected.
-- Actual loopback HTTP covers valid/mismatched identity, HTTP401, malformed JSON
-  and truncated transfer. HTTP failure prevents validator execution. Both
-  owners were interrupted while blocked on an actual partial FIFO read; neither
-  produced a successful result or retained a child transport.
-- Eight cases execute the actual generated candidate caller command lines,
-  including quoted input paths with spaces, network JSON on stdin, inherited
-  release identity environment and the retained root password invocation.
-  Native source does not alter application settings or user state.
-- Targeted release build and warning-denying Clippy passed. Actual Linux build
-  used the existing Rust1.94 image at 1CPU/1GiB/no swap and completed in16.22s.
-  All owned fixture state was removed; files/logs/stage remain user accessible.
+From the repository root, the normal infrastructure gate is:
 
-Native source SHA256:
-`86976ef60d1ecc61fab3b5388f097d1329c2879ad19b0ed2b8ca250c4c740152`.
-The caller activation is now in the canonical source; shell syntax, the285
-comparison rerun and the actual installer/storage caller fixture pass. Five
-missing/unusable storage-tool cases return before any Docker stop; historical
-full-shell releases retain their self-contained storage owner. Installed
-helper installation and the affected live callers were subsequently verified by
-the release owner, separately from the fixture lane.
+```sh
+bash tools/cloud/check.sh infra
+```
 
-## Deployed acceptance
+Documentation-only edits need documentation checks. Prepare dependencies only
+when the selected checks need them. The following focused fixtures supplement
+the infrastructure gate; their source defines required arguments and platform
+prerequisites. Frozen comparisons recover their original owner from Git, so
+retain history or supply the fixture's documented oracle argument.
 
-The canonical `install-config-tools` command from immutable source44336f45
-installed this exact owner on example.invalid at05:50:23Riga. The existing capped
-Linux build completed in1m27s. Installed ELFSHA256 is
-`6f555d8b62f9af8b807975a59bafd6832fb3472f78832d3f8a6702c60bb024fd`,
-root-owned0755 and readable by the regular operator. A retained copy is at
-`/var/backups/arbuzas-deployment-validate-44336f45/native`. All16 Compose
-container/image identities and the installed Netdata/config/env helpers remained
-unchanged. This was a helper installation, not a service recreation.
+Build the relevant native executable with the locked package:
 
-- Actual standard validation of Train, Satiksme, qBittorrent/housekeeper and
-  Jellyfin passed in42.714s through their real Docker, private filesystem,
-  release identity, authenticated local API and public HTTP interfaces.
-- Temporarily unpublishing the helper made the first actual Train boundary
-  check fail with command-not-found127; aggregate validation failed without
-  service activation. The helper was restored immediately after that first
-  boundary failure, before the remainder of the17s command completed.
-- The retained ab1aab55 working Python callers then passed the same four-service
-  standard validation in43.628s. Restoring the exact native executable retained
-  a usable rollback and changed no application state.
-- The first restored native Train journey reached its public departures read
-  and encountered an isolated HTTP502. A separate normal public request then
-  returned200 in0.633s with persisted departures. Repeating the complete native
-  Train standard journey passed in13.886s at06:04:09Riga, with unchanged
-  containers. The502 cause was not established; no retry policy or service
-  timeout was changed to conceal it.
+```sh
+cargo build --locked --release --manifest-path tools/example.invalid/rust/Cargo.toml -j1
+```
 
-The qBittorrent preparation ordering was also repaired before any maintenance
-cutover: image/configuration preflight now finishes before stopping its working
-containers. Five actual deploy-arm fixture journeys reproduce the frozen443
-early-stop failure, prove zero Docker effects for Compose/build/private-config
-preflight failures, and prove successful build precedes real preparation and
-activation. This is supporting caller proof; the separate native qBittorrent
-maintenance replacement still requires its own deployed acceptance.
+| Owner | Focused checks under `tools/example.invalid/` |
+| --- | --- |
+| Deployment platform / admission / selectors | `rust/tests/deployment_validate_e2e.py`, `deployment_platform_e2e.py`, `deployment_pure_policy_e2e.py`, `deployment_service_plan_e2e.py` |
+| Upload receipt and finalizer | `rust/tests/deployment_upload_e2e.py` |
+| Configuration | `rust/tests/config_e2e.py`, `config_policy_e2e.py`, `config_deploy_e2e.sh` |
+| Release environment / source archive | `rust/tests/release_env_e2e.py`, `release_source_e2e.py` |
+| Archive / upload owner | `rust/tests/deployment_archive_e2e.py`, `release_upload_owner_e2e.py` |
+| Bundle publisher / cleanup guard | `rust/tests/public_bundle_runtime_e2e.py`, `public_bundle_lock_e2e.py`, `public_bundle_cleanup_e2e.py` |
+| Compose rollback | `test_compose_rollback.py`, `test_compose_rollback_live.py` |
+| Docker cleanup | `test_arbuzas_docker_gc.sh`, `rust/tests/docker_gc_e2e.py`, `docker_gc_live.sh`, `docker_gc_retained_bind_live.sh` |
+| Host mirror | `test_arbuzas_host_mirror.sh`, `rust/tests/host_mirror_ssh.py` |
+| Jellyfin | `rust/tests/jellyfin_e2e.py`, `jellyfin_upstream_e2e.sh` |
+| MeshCentral | `rust/tests/meshcentral_cert_e2e.py`, `meshcentral_deploy_e2e.py`, `meshcentral_validate_e2e.py` |
+| Netdata | `rust/tests/netdata_e2e.py`, `netdata_linux_e2e.py`, `netdata_deploy_e2e.sh` |
+| Phone bridge | `rust/tests/phonebridge_health_e2e.py`, `phonebridge_loop_e2e.py`, `phonebridge_container_e2e.py` |
+| qBittorrent runtime / storage | `rust/tests/qbittorrent_runtime_e2e.py`, `qbittorrent_entrypoint_e2e.py`, `qbittorrent_storage_e2e.py` |
+| Tailscale routes | `rust/tests/tailscale_route_e2e.py`, `tailscale_route_deploy_e2e.sh` |
+| Private-log inventory | [Operational logging](../../../workloads/operational-logging/README.md) |
 
-Live logs under `output/rust-migration/`: `deployment-validate-live-install.log`,
-`deployment-validate-live-installed.log`, `deployment-validate-live-standard.log`,
-`deployment-validate-live-missing-denial.log`,
-`deployment-validate-live-working-prior-callers.log`,
-`deployment-validate-live-restored-native.log`,
-`deployment-validate-train-502-diagnosis.log`,
-`deployment-validate-live-restored-native-recheck.log` and
-`root-qbit-ordering-final-caller.log`.
+Useful explicit invocations:
 
-Logs: `output/rust-migration/deployment-validate-mac.log`,
-`deployment-validate-linux.log`, `deployment-validate-linux-build.log`.
+```sh
+python3 tools/example.invalid/rust/tests/deployment_service_plan_e2e.py --native tools/example.invalid/rust/target/release/arbuzas-deployment-validate
+python3 tools/example.invalid/rust/tests/deployment_pure_policy_e2e.py tools/example.invalid/rust/target/release/arbuzas-deployment-validate
+python3 tools/example.invalid/rust/tests/deployment_upload_e2e.py tools/example.invalid/rust/target/release/arbuzas-deployment-validate --deploy tools/example.invalid/deploy.sh
+python3 -B tools/example.invalid/rust/tests/public_validate_e2e.py tools/example.invalid/rust/target/release/arbuzas-public-validate
+uv run --with requests==2.32.3 python -B tools/example.invalid/test_train_public_transport.py
+uv run --with requests==2.32.3 python -B tools/example.invalid/rust/tests/public_validate_product_e2e.py tools/example.invalid/rust/target/release/arbuzas-public-validate train
+uv run --with requests==2.32.3 python -B tools/example.invalid/rust/tests/public_validate_product_e2e.py tools/example.invalid/rust/target/release/arbuzas-public-validate satiksme
+python3 tools/example.invalid/rust/tests/public_bundle_cleanup_e2e.py tools/example.invalid/rust/target/release/arbuzas-deployment-validate --deploy tools/example.invalid/deploy.sh --locked
+```
 
-The substantial Train/Satiksme public hardening and anonymous data-denial owners
-remain active first-party migration work. The larger deployment script is not a
-blanket platform exception; other active policy is inventoried separately.
+Live-Docker, real-SSH and Linux root/mount-namespace fixtures require explicitly
+owned disposable containers, mounts and state. Never run fixed-path entrypoint,
+storage, certificate or bootstrap fixtures against the host's real state.
+Jellyfin's pinned-image first-use fixture needs real disk space (at least 2 GiB),
+not a small tmpfs. The retained-bind Docker fixture takes a native executable
+and an existing external image; it must protect that image and bind source.
+Phone bridge fixtures use synthetic peers and do not establish a physical phone
+action. A denied sandbox/platform prerequisite is an omitted check, not a pass.
+
+## Contracts to retain
+
+- Save each service's exact image, resolved Compose configuration and source
+  before stopping it. Different services can use different releases. A retained
+  model may replace a missing original source directory only when the full
+  configuration hash matches and fixed binds stay outside the release. Preserve
+  immutable image digests; resolve and verify the image before accepting one.
+- Cleanup must finish inspection before effects. Protect current and rollback
+  releases, every container-owned image/source/bind, the seven-day image grace
+  and newest ten image families. Unknown ownership or a stopped-container bind
+  fails closed. Fixture success is not authorization for broad production cleanup.
+- Uploads validate length and SHA-256 before SSH and preflight the five-argument
+  finalizer before writing. Private directories/files stay 0700/0600, with no
+  symlink target. Cancellation after rename may have completed the effect:
+  read back before retrying. Atomic rename is not a power-loss guarantee.
+- Mirror baselines advance only for acknowledged operations. After lost
+  acknowledgement, compare readback before replay. Local mirror copies are not
+  crash-atomic; SIGKILL or lost access can leave private staging.
+- Configuration writes preserve valid prior content and publish atomically per
+  file. qBittorrent's two files and Netdata's multiple entrypoints are not one
+  transaction; interruption may leave completed and unchanged files mixed.
+  Retry through the same owner. Preserve restricted snapshots; copy a Netdata
+  rollback snapshot before using a restore that consumes it.
+- Release environment updates own only the four UID/GID keys and preserve
+  permissions/ownership. Final symlinks are rejected. Release hashing uses
+  included paths and content, not metadata; fast mode hashes its selected
+  overlay, not the whole final tree. Neither path claims power-loss durability.
+- MeshCentral certificate updates use paired rollback when the second rename
+  fails and act only on the exact owned container. SIGKILL may leave the lock;
+  there is no automatic stale-lock recovery. A not-due renewal check does not
+  prove fresh certificate issuance or signed-in management.
+- Tailscale updates preserve peer Serve configuration and remove only owned
+  routes. Never blindly replay an uncertain route operation.
+- Public validation never retries a sent POST or OPTIONS. Curl code 28 permits
+  setup retry only when no outbound HTTP occurred, including redirects.
+  GET/HEAD retain at most two failed wire attempts. The local SpacetimeDB 2.6
+  probe's `WHERE 1=0` rejection is distinct from Maincloud behavior.
+- Public bundle maintenance uses the publisher's persistent guard and preserves
+  the active version and paths outside its admitted root. It runs in full
+  validation-only maintenance, not standard/fast/rollback. Ordinary interruption
+  and residual retry were checked; exhaustive syscall/race injection was not.
+- Fresh-host SSH/mirror bootstrap and all possible signal/power-loss boundaries
+  have not been established by the old migration fixtures. Report the actual
+  checks performed for a change rather than inheriting historical acceptance.
+
+The qBittorrent fresh-volume limit remains in its
+[storage owner](../../../infra/example.invalid/qbittorrent/README.md); VPN client/device
+acceptance remains in [Tiny-VLESS](../../../infra/example.invalid/tiny-vless/README.md).
+Historical migration receipts are recoverable from Git.

@@ -8,11 +8,11 @@ Historical phone workload directories, imported templates and old runbook
 examples must not be treated as active deployment or migration instructions.
 Start with the active scope in `../AGENTS.md` and the current architecture map.
 
-## Always-read spine
+## Entry points
 
-- `../AGENTS.md`: repo-wide communication, verification, and architecture-update rules.
-- `../README.md`: active subtree overview.
-- This file: where to go next.
+Root and [Pixel guidance](../AGENTS.md) contain the required rules. This file is
+a routing map, not an additional required reading list. Open only the owning
+document needed for the task.
 
 ## Durable docs
 
@@ -28,10 +28,10 @@ Start with the active scope in `../AGENTS.md` and the current architecture map.
 
 ## Task routing
 
-- Ticket stream/browser/public behavior: start with `../AGENTS.md`, then the relevant `architecture/` doc and only the latest linked report if needed.
+- Ticket stream/browser/public behavior: start at [CURRENT.md](../../workloads/ticket-remote/CURRENT.md), then its owning contract.
 - Root orchestrator or Pixel runtime behavior: start with `runbooks/ROOT_OPERATIONS.md`, then split into architecture/reference docs as needed.
 - Config questions: use `reference/` docs directly.
-- Historical performance or measurement questions: use the linked archived report and summarize durable lessons back into architecture or runbook docs.
+- Historical performance or measurement questions: use the [history recovery index](../../docs/archive/README.md); historical proof does not establish current installed behavior.
 
 ## Placement rules for new Markdown
 

@@ -136,9 +136,18 @@ the core contract that exactly one private canonical log-data table must exist.
 The existing launcher builds the locked shared Rust operator package and runs
 its schema-only inventory mode; a Rust toolchain is required. The former Python
 interpreter override is retired. The fixture-backed inventory contract is
-included in `make test`, and the frozen CLI comparison and actual authenticated
-read-only receipts are recorded in
-[`PRIVATE_LOG_INVENTORY_VERIFICATION.md`](../../tools/example.invalid/rust/PRIVATE_LOG_INVENTORY_VERIFICATION.md).
+included in `make test`. The last recorded authenticated inventory (September 30)
+was incomplete: paused databases and unclassified candidates remained. That is
+historical evidence, not a current inventory pass; rerun and classify the actual
+result before a migration. The focused comparison is:
+
+```sh
+python3 -B tools/example.invalid/rust/tests/private_log_inventory_e2e.py tools/example.invalid/rust/target/release/arbuzas-deployment-validate
+```
+
+Run this focused command from the repository root. `--oracle` accepts the frozen
+source on a Git-less Linux fixture. Ordinary child cancellation is covered;
+SIGKILL and arbitrary grandchildren are not exhaustively proved.
 
 ## Deployment timing reporter
 
@@ -157,12 +166,12 @@ clock, and logging failures remain best effort; the standalone reporter's
 `--strict` option returns a failure. The established launcher validates sources
 before execution, so a previous build cannot silently hide edits.
 
-Run `make reporter-test` for old/new executable command, retry, signal, and
-resource comparisons. The old shell implementation is retained only as a Git
-blob used by the compatibility fixture. See [reporter/VERIFICATION.md](reporter/VERIFICATION.md)
-for the original canonical logging journey, and
-[reporter/CLOCK_VERIFICATION.md](reporter/CLOCK_VERIFICATION.md) for native clock,
-detached retry, measured startup cost and current production timing evidence.
+Run `make reporter-test` for executable command, retry and signal comparisons.
+`reporter/tests/clock_e2e.py` and `reporter/tests/detached_e2e.py` cover the native
+clock, source-fresh build and detached lifetime. The old shell is recovered from
+Git only for comparisons. A failed native read uses the existing coarse Bash
+counter; its one-second precision and wall-clock basis are weaker than the
+normal monotonic clock. Local timing samples do not prove network latency.
 
 Configuration:
 

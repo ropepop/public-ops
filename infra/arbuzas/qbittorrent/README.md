@@ -9,4 +9,12 @@ qBittorrent services. Run `install-storage.sh check` as root to verify the
 image, mount source, safety options, marker, installed unit, and service state.
 
 The operator-facing access and retention instructions live in
-`docs/runbooks/QBITTORRENT_TAILSCALE.md` in the source repository.
+[QBITTORRENT_TAILSCALE.md](../../../docs/runbooks/QBITTORRENT_TAILSCALE.md).
+
+The retained `create-image.sh` remains the new-volume owner. A successful native
+creation of the complete, fully allocated 25 GiB image was not established by
+the migration checks: the test host lacked sufficient free disk. Existing-volume
+installation and failure checks do not close that gap. Keep the creator until
+that exact full-size success is verified; do not shrink the geometry or add a
+test-only bypass. `tools/example.invalid/rust/tests/qbittorrent_storage_e2e.py` owns the
+disposable Linux mount-namespace checks; never aim it at production storage.
