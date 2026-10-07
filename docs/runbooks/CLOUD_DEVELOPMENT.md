@@ -213,10 +213,10 @@ remaining connections:
 1. Keep `ropepop/ops`, Only me, All/unrestricted HTTP, the managed Tailscale
    configuration, and Install `bash tools/cloud/setup.sh all`. Start must retain
    the root source-sync/dependency-refresh instructions.
-2. Confirm delivery of the eight Codex runtime variables in the binding table
-   below, scoped to this environment. Use the user's vault handoff for missing
-   values; do not reconstruct credentials from diagnostic absence or transmit
-   them in chat. Cursor's OAuth secret is not a Codex binding.
+2. Confirm required local credential files, or compatibility runtime bindings,
+   using presence metadata only. Use the user's secure file handoff for missing
+   inputs; do not reconstruct credentials or transmit them in chat. Cursor's
+   OAuth secret is not consumed by Codex.
 3. Request reviewed managed TCP CIDRs `192.0.2.1/32` (server SSH port 22)
    and `192.0.2.1/32` (Pixel SSH port 2222). HTTP All and a VPN declaration
    do not provide these grants. If the configuration workflow exposes no TCP
@@ -241,7 +241,7 @@ The acceptance target is the complete development, deployment and signed-in
 browser journey from either cloud, with the personal Mac offline and no extra
 hosting charge. Cloud tasks may be temporary and must enroll automatically from
 their private provider configuration, without a per-task human login. Cursor
-uses its runtime vault; Codex uses its managed VPN key field. The accepted Codex
+uses its local OAuth file (or existing runtime variable); Codex uses its managed VPN key field. The accepted Codex
 managed-VPN route requires replacing its reusable enrollment key before the
 recorded expiry, within 90 days; Cursor's OAuth credential remains valid until
 revoked.
@@ -256,7 +256,7 @@ Prove loading, typing, clicking, rendered output, screenshots, console/network
 evidence and timing before testing public app reachability. This diagnostic
 does not prove provider-supported browser use or authenticated acceptance.
 
-Ticket uses one raw `OPS_TICKET_SESSION_TOKEN` in each private ops runtime vault.
+Ticket reads the raw local `~/.config/ops/OPS_TICKET_SESSION_TOKEN` file, with the existing runtime variable as fallback.
 The user authorized copying only the existing Ticket authentication cookie, not
 the personal Mac profile or other cookies. Restore and verify this token in both
 a resumed and fresh task; never commit session material. A loopback-only diagnostic, public login
@@ -283,9 +283,8 @@ invent another control service or quietly reduce acceptance to fit a provider.
 ### One-token Ticket browser check
 
 Setup prepares pinned Playwright in the existing recipe Python. Codex prepares
-its matching Firefox; Cursor reuses installed Brave. The private runtime vault,
-scoped to ops, is the only persistent source of the raw
-`OPS_TICKET_SESSION_TOKEN`. The browser temporarily restores its HTTPS cookie;
+its matching Firefox; Cursor reuses installed Brave. The local plaintext token file is the normal source; the existing private
+`OPS_TICKET_SESSION_TOKEN` runtime variable remains fallback. The browser temporarily restores its HTTPS cookie;
 the token is never supplied on the command line or saved in a Build/profile snapshot.
 An apt package preview is not a browser runtime check. On hosts without
 administrator access, official Firefox installation retains its host-library
@@ -374,7 +373,7 @@ quiet check never turns an earlier failed journey into a pass.
 
 The existing server owns expiry and renewal. Invalid/expired tokens stop before
 the viewer loads. A renewed token is reported only as a boolean; replace
-the private vault binding through supported controls before the saved token
+the local token file (or compatibility vault binding) through the secure user handoff before the saved token
 expires. No refresh service, session database or custom encryption is added.
 Prefer the existing passkey flow when normal sign-in is needed.
 
@@ -466,7 +465,7 @@ Cloud deployment uses bounded `tools/cloud/deploy-env.sh` invocations around
 existing commands. Its help documents runtime bindings and strict preflights.
 Cursor uses the repo-owned native userspace Tailscale route with durable OAuth;
 Codex requires its managed VPN sidecar and supported TCP CONNECT proxy. Follow
-[Runtime vault and direct deployment](#runtime-vault-and-direct-deployment)
+[Plaintext files and direct deployment](#plaintext-files-and-direct-deployment)
 for those access boundaries. The [current acceptance report](CLOUD_UNIFIED_TRIAL.md)
 owns provider readiness, actual Codex key expiry and trial results. Replace the
 accepted reusable ephemeral Codex key before its recorded expiry, within the
@@ -485,33 +484,56 @@ Run the unified handover and direct-deployment trial sequentially. Record receiv
 
 The earlier source-only trial above does not establish cloud deployment readiness. The new unified trial results are recorded in `CLOUD_UNIFIED_TRIAL.md`; completion requires fresh and cached setup, active checks, both cloud deployments, real acceptance and final Mac synchronization.
 
-## Runtime vault and direct deployment
+## Plaintext files and direct deployment
 
-Store these bindings only in each provider's private `ops` runtime vault. Cursor's My Secrets form supports `Runtime Secret` redaction and `Apply to: ropepop/ops`; use that repository restriction, never All repositories. User secrets are injected at agent start rather than saved into Build snapshots. Codex supports environment-owned variables or [Personal vault variables restricted to Selected environments](https://learn.chatgpt.com/docs/environments/cloud-environments#supply-personal-values) with only this Only me `ops` environment, explicitly requested by it; never All environments. These are runtime environment variables, not HTTPS network-secret placeholders. Both setup and source-check recipes clear them before dependency, fixture and build programs run. The deployment owner receives them separately when needed. Never put their values in source, start instructions, cached build images, logs or reports.
+Mac, Cursor and Codex use the same native credential files. Provider vaults and
+base64 are optional compatibility inputs, not prerequisites. Do not relocate
+existing identities or generate another Android signer.
 
-For Codex Personal Vault delivery, use Settings → Codex Cloud → Environments →
-the existing private `ops` entry's Edit action, then Manage environment variables.
-This opens a fresh edit draft; a published draft cannot be edited. Declare names with
-Personal scope and empty value fields; review that each is User-provided and
-publish that configuration. Saved vault rows alone do not register these
-requests. Confirm only name/presence booleans in a fresh task from that selected
-published environment before an explicit setup/check child clears its inputs.
-An older edit draft or similarly named CLI catalog entry does not prove it
-owns the currently selected vault target.
-
-| Binding | Destination and meaning |
+| Credential | Local source in the environment doing the work |
 | --- | --- |
-| `OPS_DEPLOY_SSH_KEY_B64` | Codex and Cursor: base64 of the existing server SSH private identity |
-| `OPS_DEPLOY_KNOWN_HOSTS_B64` | Codex and Cursor: base64 of the verified server host pin, scoped to this host |
-| `OPS_ANDROID_KEYSTORE_B64` | Codex and Cursor: base64 of the existing installed Android signing keystore |
-| `OPS_ANDROID_KEYSTORE_PASSWORD` | Codex and Cursor: that keystore's password |
-| `OPS_ANDROID_KEY_ALIAS` | Codex and Cursor: existing signing alias |
-| `OPS_ANDROID_KEY_PASSWORD` | Codex and Cursor: existing signing-key password |
-| `OPS_TAILSCALE_OAUTH_SECRET` | Cursor only: raw durable OAuth client secret with the approved `auth_keys` and `tag:ops-cursor` authorization |
-| `OPS_TICKET_SESSION_TOKEN` | Codex and Cursor: one raw Ticket authentication token, consumed only by the shared browser check |
-| `OPS_SPACETIME_PUBLISH_TOKEN` | Codex and Cursor: existing native Maincloud publisher token, used by the temporary native CLI configuration for publication and bounded operator reads |
+| Server SSH identity / pins | `~/.ssh/id_ed25519`, `~/.ssh/known_hosts`; cloud path overrides: `OPS_DEPLOY_SSH_KEY_FILE`, `OPS_DEPLOY_KNOWN_HOSTS_FILE`. Mac retains its native SSH config. |
+| Pixel SSH identity / pins | Existing `pixel/access/pixel_ssh`, `pixel/access/known_hosts`, unchanged |
+| Android signer | Existing `~/.android/debug.keystore`, or `OPS_ANDROID_KEYSTORE_FILE`; never generate a replacement |
+| Signing password / alias / key password | Raw files `~/.config/ops/OPS_ANDROID_KEYSTORE_PASSWORD`, `OPS_ANDROID_KEY_ALIAS`, `OPS_ANDROID_KEY_PASSWORD` |
+| Cursor OAuth | Raw `~/.config/ops/OPS_TAILSCALE_OAUTH_SECRET`; existing approved scope/tag unchanged |
+| Ticket browser token | Raw `~/.config/ops/OPS_TICKET_SESSION_TOKEN` |
+| Maincloud publisher | Existing native Spacetime CLI login, or raw `~/.config/ops/OPS_SPACETIME_PUBLISH_TOKEN` for the temporary login recipe below |
 
-Cursor's runner passes the OAuth secret through a private file to the pinned native client with `ephemeral=true`, `preauthorized=true` and only `tag:ops-cursor`. The OAuth authorization remains usable until revoked; no periodic auth-key replacement or Mac login is needed. The native client handles token creation. Each bounded invocation uses native memory-only node state and registers a temporary device. On graceful daemon shutdown, native Tailscale logs it out and removes it; after an interrupted VM, Tailscale normally removes an offline ephemeral node within 30–60 minutes. The existing private directory at `~/.local/state/ops-cloud/tailscale` owns only the exclusive runner lock; legacy node files are untouched recovery material and are no longer read. Fresh and resumed tasks enroll again using the same runtime-vault credential, so removal does not require a Mac login. Verify actual enrollment, authenticated access and removal across two invocations; never put authenticated node state into a Build snapshot. See [ephemeral nodes](https://tailscale.com/docs/features/ephemeral-nodes), [Tailscale OAuth clients](https://tailscale.com/docs/features/oauth-clients) and [credential lifetime](https://tailscale.com/docs/reference/trust-credentials).
+Each scalar file contains only its existing value, without quotes, `NAME=`,
+base64, or shell commands. A trailing newline is accepted. A matching
+`OPS_VARIABLE_NAME_FILE` overrides its default path. Existing exported scalar
+variables remain fallback when no file is selected. An explicitly selected,
+empty, linked or unreadable file fails closed rather than selecting another
+identity. The conventional existing debug keystore keeps its conventional
+Android defaults; custom signers retain their existing password and alias.
+
+The deployment owner loads only its required scalar files. The Ticket browser
+reads only its token file, then strips all `OPS_` variables before launching
+children. `source tools/cloud/env.sh` does not load credentials: callers needing
+a scalar explicitly run `ops_load_credential OPS_SPACETIME_PUBLISH_TOKEN`, for
+example. Setup and source-check children still receive no deployment bindings.
+
+Keep plaintext files private and outside Git, Build snapshots, logs and reports.
+This code change does not create, copy, upload or rotate any credentials. The
+user must deliver existing files through an approved secure handoff to each
+cloud runtime; source sync does not deliver them. Keep old provider vaults intact
+until file-based operation is independently verified. Explicit file paths take
+precedence. Existing `*_B64` SSH and keystore inputs
+remain ahead of implicit home-directory defaults until file operation is
+verified in Cursor and Codex: those homes may already contain a provider SSH
+key or a disposable debug signer. After both migrations, remove the compatibility
+decoder and bindings. Scalar files override existing scalar variables. No
+fallback bypasses host pins,
+APK signer verification, the managed TCP gate, or cleanup of temporary copies.
+
+The published `ops-fresh-20261007` environment started on October 7 with the
+correct clean checkout, but its eight declared Personal variables were absent
+at runtime. Its actual TCP grants were empty for both deployment destinations.
+File loading resolves neither missing credential delivery nor the provider's
+TCP policy; do not claim private deployment readiness from publication alone.
+
+Cursor's runner passes the OAuth secret through a private file to the pinned native client with `ephemeral=true`, `preauthorized=true` and only `tag:ops-cursor`. The OAuth authorization remains usable until revoked; no periodic auth-key replacement or Mac login is needed. The native client handles token creation. Each bounded invocation uses native memory-only node state and registers a temporary device. On graceful daemon shutdown, native Tailscale logs it out and removes it; after an interrupted VM, Tailscale normally removes an offline ephemeral node within 30–60 minutes. The existing private directory at `~/.local/state/ops-cloud/tailscale` owns only the exclusive runner lock; legacy node files are untouched recovery material and are no longer read. Fresh and resumed tasks enroll again using the same file or fallback runtime credential, so removal does not require a Mac login. Verify actual enrollment, authenticated access and removal across two invocations; never put authenticated node state into a Build snapshot. See [ephemeral nodes](https://tailscale.com/docs/features/ephemeral-nodes), [Tailscale OAuth clients](https://tailscale.com/docs/features/oauth-clients) and [credential lifetime](https://tailscale.com/docs/reference/trust-credentials).
 
 A repo-owned durable Codex enrollment route was investigated using this
 owner. The user has since accepted the managed route with key renewal within
@@ -599,7 +621,7 @@ maintenance pause are additional operations, not prerequisites imposed by the
 canonical installer. The browser journey needs no database-operator credential;
 publishing changed module code requires its existing production publisher.
 
-Follow the active harness's confirmation and human-submission rules when granting new production access or creating credentials; this runbook does not add a separate approval workflow. Keep the existing server/phone identities and application signing identity; do not generate a replacement phone signer. Store the existing signing identity in each private provider vault so cloud updates preserve application data independently of the Mac. The runner materializes temporary credentials with restricted permissions only for its bounded invocation, verifies host identities, and removes temporary access files and task-owned connections on exit. Cursor's authenticated node state exists only in memory and is discarded on shutdown; the next invocation enrolls again from the vault credential. The existing Android build and deployment owners verify the public signing certificate; a connection-only preflight does not establish signing readiness. `OPS_ANDROID_KEYSTORE_FILE` is an internal temporary path, not another vault binding.
+Follow the active harness's confirmation and human-submission rules when granting new production access or creating credentials; this runbook does not add a separate approval workflow. Keep the existing server/phone identities and application signing identity; do not generate a replacement phone signer. Use the existing signing file in the environment performing the work so cloud updates preserve application data independently of the Mac. The runner materializes temporary credentials with restricted permissions only for its bounded invocation, verifies host identities, and removes temporary access files and task-owned connections on exit. Cursor's authenticated node state exists only in memory and is discarded on shutdown; the next invocation enrolls again from its existing file or runtime credential. The existing Android build and deployment owners verify the public signing certificate; a connection-only preflight does not establish signing readiness. `OPS_ANDROID_KEYSTORE_FILE` accepts the existing signer path; cloud commands receive a temporary private copy.
 
 From the saved source, first run both read-only preflights, replacing `codex` with `cursor` for Cursor:
 
@@ -655,9 +677,10 @@ fixture's disposable CLI configuration or create a replacement database.
 Record source and native publication acceptance separately from the Docker
 release; Docker rollback does not reverse database publication.
 
-Cloud native CLI access uses one raw existing publisher login token,
-`OPS_SPACETIME_PUBLISH_TOKEN`, in each private ops runtime vault. This is a
-separate credential from the Ticket cookie. Native CLI 2.6 has no token
+Use an existing native CLI login directly on any provider, as on Mac. When a
+temporary login is needed, load the existing plaintext publisher-token file
+with `ops_load_credential OPS_SPACETIME_PUBLISH_TOKEN`; a runtime binding remains
+fallback. This credential is separate from the Ticket cookie. Native CLI 2.6 has no token
 environment hook. Build the saved module with runtime bindings removed first,
 and identify its actual WASM path as `built_wasm`. Run the following in an owned
 Bash child, with original output captured privately; `${!OPS_@}` is Bash syntax,
@@ -668,7 +691,9 @@ existing native CLI login unchanged:
 ```bash
 set -euo pipefail
 set +x
-publisher_token="${OPS_SPACETIME_PUBLISH_TOKEN:?Missing publisher runtime binding}"
+source tools/cloud/env.sh
+ops_load_credential OPS_SPACETIME_PUBLISH_TOKEN
+publisher_token="${OPS_SPACETIME_PUBLISH_TOKEN:?Missing publisher credential}"
 for runtime_input in ${!OPS_@}; do unset "$runtime_input"; done
 umask 077
 publisher_dir="$(mktemp -d /tmp/ops-publisher.XXXXXXXX)"

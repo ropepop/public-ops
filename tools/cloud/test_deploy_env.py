@@ -13,6 +13,7 @@ import stat
 import subprocess
 import tempfile
 import time
+import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 SSH = shutil.which('ssh')
@@ -192,7 +193,6 @@ exec ''' + shlex.quote(shutil.which('python3')) + ''' "$@"
                OPS_DEPLOY_KNOWN_HOSTS_B64=base64.b64encode(('192.0.2.1 ' + key.with_suffix('.pub').read_text()).encode()).decode(),
                OPS_TAILSCALE_OAUTH_SECRET='tskey-client-disposable-fixture-oauth-marker',
                OPS_ANDROID_KEYSTORE_B64=base64.b64encode(b'disposable-keystore-marker').decode(),
-               OPS_ANDROID_KEYSTORE_FILE='disposable-signing-path-marker',
                OPS_ANDROID_KEYSTORE_PASSWORD='disposable-password-marker',
                OPS_ANDROID_KEY_ALIAS='fixture-alias', OPS_ANDROID_KEY_PASSWORD='disposable-key-password-marker',
                OPS_TICKET_SESSION_TOKEN='disposable-ticket-session-marker',
@@ -297,6 +297,86 @@ else:
             state = subprocess.run(['ps', '-p', daemon_pid_file.read_text(), '-o', 'stat='], capture_output=True, text=True)
             assert not state.stdout.strip() or state.stdout.strip().startswith('Z'), 'Task VPN process remained'
             daemon_pid_file.unlink()
+
+    # File-first credentials must work without cloud vault/base64 inputs,
+    # preserve original files, and retain the old runtime binding route.
+    if '--credentials-only' in sys.argv:
+        for target in ['server', 'pixel']:
+            result = invoke(target)
+            assert result.returncode == 0, result.stderr
+            report.unlink()
+            restored()
+        private = home / '.config/ops'
+        private.mkdir(parents=True)
+        (home / '.android').mkdir()
+        files = {
+            home / '.ssh/id_ed25519': key.read_bytes(),
+            home / '.ssh/known_hosts': base64.b64decode(env['OPS_DEPLOY_KNOWN_HOSTS_B64']),
+            home / '.android/debug.keystore': b'disposable-keystore-marker',
+            **{private / name: (env[name] + '\n').encode() for name in [
+                'OPS_TAILSCALE_OAUTH_SECRET', 'OPS_ANDROID_KEYSTORE_PASSWORD',
+                'OPS_ANDROID_KEY_ALIAS', 'OPS_ANDROID_KEY_PASSWORD']},
+        }
+        for path, value in files.items():
+            path.write_bytes(value)
+            path.chmod(0o400)
+        # A provider-created default debug signer must not displace the working
+        # runtime signer while migrating. Only an explicit file can override it.
+        default_signer = home / '.android/debug.keystore'
+        default_signer.chmod(0o600)
+        default_signer.write_bytes(b'disposable-unrelated-signer')
+        result = invoke('pixel')
+        assert result.returncode == 0, result.stderr
+        report.unlink()
+        restored()
+        default_signer.write_bytes(files[default_signer])
+        default_signer.chmod(0o400)
+        empty_bindings = {name: '' for name in env if name.startswith('OPS_')}
+        for target in ['server', 'pixel']:
+            result = invoke(target, extra=empty_bindings)
+            assert result.returncode == 0, result.stderr
+            report.unlink()
+            restored()
+            assert all(path.read_bytes() == value and stat.S_IMODE(path.stat().st_mode) == 0o400
+                       for path, value in files.items()), 'Original credential changed'
+        # Existing but invalid selected files must not silently use other keys.
+        result = invoke(extra={'OPS_DEPLOY_SSH_KEY_FILE': str(root / 'missing')})
+        assert result.returncode != 0 and not ssh_started.exists()
+        restored()
+        blank = root / 'blank'
+        blank.touch()
+        result = invoke(extra={'OPS_TAILSCALE_OAUTH_SECRET_FILE': str(blank)})
+        assert result.returncode != 0 and not ssh_started.exists()
+        restored()
+        # Explicit missing files fail rather than using a different identity;
+        # selected raw files load without exporting unrelated credentials.
+        scalar_env = {k: v for k, v in os.environ.items() if not k.startswith('OPS_')}
+        scalar_env.update(HOME=str(home), OPS_SPACETIME_PUBLISH_TOKEN='fixture-old-publisher',
+                          OPS_SPACETIME_PUBLISH_TOKEN_FILE=str(root / 'publisher'))
+        scalar_command = ['bash', '-e', '-c', '''source "$1"
+ops_load_credential OPS_SPACETIME_PUBLISH_TOKEN
+[[ "$OPS_SPACETIME_PUBLISH_TOKEN" == fixture-publisher && -z "${OPS_TICKET_SESSION_TOKEN+x}" ]]
+''', 'fixture', str(repo / 'tools/cloud/env.sh')]
+        result = subprocess.run(scalar_command, env=scalar_env, text=True, capture_output=True)
+        assert result.returncode != 0 and 'Unreadable credential file' in result.stderr
+        (root / 'publisher').write_text('fixture-publisher\n')
+        result = subprocess.run(scalar_command, env=scalar_env, text=True, capture_output=True)
+        assert result.returncode == 0 and 'fixture-publisher' not in result.stdout + result.stderr
+        import importlib.util
+        spec = importlib.util.spec_from_file_location('ticket_browser', ROOT / 'tools/cloud/ticket-browser.py')
+        browser = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(browser)
+        from unittest.mock import patch
+        token_file = root / 'ticket-token'
+        token_file.write_text('fixture-file-token\n')
+        with patch.dict(os.environ, {'HOME': str(home), 'OPS_TICKET_SESSION_TOKEN': 'fixture-env-token'}, clear=True):
+            assert browser.session_token() == 'fixture-env-token'
+            os.environ['OPS_TICKET_SESSION_TOKEN_FILE'] = str(token_file)
+            assert browser.session_token() == 'fixture-file-token'
+            token_file.unlink()
+            assert browser.session_token() == '', 'Missing explicit file silently used another identity'
+        print('File credentials, binding fallback, source preservation, selective loading and fail-closed paths passed.')
+        raise SystemExit(0)
 
     # Exercise the copied owner against disposable policy, never the host's
     # managed policy. Literal-IP CONNECT needs a matching CIDR before any SSH.

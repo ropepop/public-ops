@@ -36,6 +36,22 @@ fi
 export OPS_BROWSER_PYTHON="$CLOUD_PYTHON_ENV/bin/python3"
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-1}"
 
+# Explicit consumers only: setup/check must never load private credentials.
+# One raw plaintext file per scalar; existing runtime variables remain fallback.
+ops_load_credential() {
+  set +x
+  local name="$1" pointer="${1}_FILE" file value
+  file="${!pointer:-$HOME/.config/ops/$name}"
+  if [[ -n "${!pointer:-}" || -e "$file" || -L "$file" ]]; then
+    [[ -f "$file" && ! -L "$file" && -r "$file" ]] || {
+      echo "Unreadable credential file for $name" >&2; return 1;
+    }
+    value="$(< "$file")"
+    [[ -n "$value" ]] || { echo "Empty credential file for $name" >&2; return 1; }
+    export "$name=$value"
+  fi
+}
+
 cloud_components() {
   case "${1:-all}" in
     all) printf '%s\n' ticket train satiksme tuvuma housekeeper logging infra automation pixel-android pixel-runtime pixel-access pixel-tools ;;
