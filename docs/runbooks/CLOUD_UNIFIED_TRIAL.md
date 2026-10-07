@@ -354,6 +354,41 @@ screenshots or full logs were sent. Root's Mac start/setup passed, unrelated
 `error.log` was retained, and the screenshot stays local/private. The cloud task
 returned source ownership; root saves this receipt and returns ownership too.
 
+### October 7 specialist-requested Edit/Republish recording
+
+Bianca's support reply `1a1167464bfda6f6` acknowledged the working fresh coding
+task and requested a recording of the separate Edit/Republish failure. At
+15:55–16:00 UTC, root recorded Settings > Codex Cloud > Environments > ops >
+Edit, the unchanged settings, one supported startup wait and one native Save
+and publish attempt. New task `00000000-0000-4000-8000-000000000000` failed before
+an executor with `vpn_enrollment / command_failed`, `environment_startup_failed`
+and `vpn_enrollment_failed`. Publication then showed “Couldn't publish
+environment. Your settings are saved. Try publishing again.” Its inner cause
+was not exposed. No source, credential, network-setting or production change
+was made; the working coding-task result above remains separate.
+
+Fresh runtime is `ccarenv_b64_Y2NhcmVudl80ZDg1YWY4ZmM1NTg4MTkxYTYyNmY3MGZmZmY1NzA3Ng`,
+specification revision 4; draft is
+`00000000-0000-4000-8000-000000000000~cecfgdraft_e53650ab1314819c9ce580acd855b531`,
+revision 1, using the same configuration/base version as the earlier trial.
+The visible settings showed Only me, Tailscale Configured and user-provided
+binding names; no credential field was opened. HTTP policy reported
+unrestricted/enforced. Skipped runtime deliveries do not prove missing values.
+
+Reply `1a11719709ca953e` in case `16533296` retained the feedback reference,
+supplied these fresh references and attached the reviewed 2,292,216-byte MP4.
+Independent Gmail readback confirmed SENT and the expected video filename,
+type and size. Video decoding passed; SHA256 is
+`fadd8d3a2a9901c74eca83313112d8641b5abfa94aa29d1d4490fe448310c48f`.
+The tab-only recording contains no audio; disclosed capture pauses hold the
+last frame. Recording and final screenshot remain private under ignored
+`ops/evidence/cloud-2026-10-07/support-recording/`; generated frame intermediates
+were removed. The reply requests engineering review, evidence acceptance,
+a next update date or supported recovery action, and an explicit raw SSH/TCP
+capability answer. No repair or response deadline has been promised by support.
+Mac start/setup and documentation checks passed; unrelated `error.log` remains
+untouched. Root saves this receipt on shared main and returns source ownership.
+
 ## Keep these safeguards
 
 One raw Ticket token in each provider's existing private runtime vault owns
