@@ -25,7 +25,7 @@ old task receipts and Build snapshots are not the latest source procedure.
 | Repository | Pixel history, three reversal commits and all 19 historical comparisons retained; earlier isolation and source-only handover checks passed. Current disposable Git preservation suite passed | Exact source receipt at every new handover |
 | Mac | October 6 shared `setup.sh all` passed twice without tracked changes | Full cloud acceptance without using Mac as an execution or deployment relay |
 | Cursor readiness | Fresh private ops task booted the successful Build, received clean `4b6ec7`, delivered all nine runtime bindings, passed setup twice, the full active-component check, separate Docker, pinned server/Pixel access, fresh subscription restoration and source-only finish. Later clean `eb5c0b16` passed native checks and direct hotfix installation | Original whole-journey exit 1 remains recorded; quiet is waived for current active-use acceptance |
-| Codex readiness | Cached source/checks/public HTTPS and earlier setup-executor browser restoration passed. Human replacement-key entry is complete and draft VPN shows Configured | Publication Retry again failed; fresh coding-task startup, runtime delivery, permitted TCP access and direct deployment remain unproved |
+| Codex readiness | October 7 fresh task selected through the web ops picker started running/connected, received exact `0300300f`, passed `setup.sh all`, HTTPS with normal TLS and eight nonempty runtime bindings; source finish remotely verified | Edit/Republish recovery and private VPN health remain unproved. Raw TCP grants are empty; direct deployment needs a supported provider capability answer |
 | Ticket server | Fresh task directly deployed release `20261005T233246Z` from clean `4b6ec7`, passed standard validation and independently matched all four browser release headers | Independent Codex deployment and real use |
 | Pixel | Cursor directly installed hotfix APK `3cc874f1` from clean `eb5c0b16` with installer exit 0. Independent hash, production signer, unchanged app identity/data directory, six runtime assets, accessibility and validate-only passed; `2be316c1` and `1328a425` recoveries preserved | Original `2be316c1` install's subsequent runtime mutation refusal remains recorded; its cause is unknown. Independent Codex deployment remains unproved |
 | Authentication | One raw Ticket token restored in cached clouds and the current fresh Cursor task; applied subscription and native signed-expiry/replacement contracts passed | Fresh Codex restoration; production-token aging/vault replacement was not exercised |
@@ -308,6 +308,51 @@ No secrets, files, full logs, screenshots or account/application contents were
 sent. The failure screenshot stays local and private. No further startup or
 publication was attempted; Codex is IDLE and independent cloud parity remains
 unverified.
+
+### October 7 fresh coding task and support response
+
+Support reply `1a1141233526468b` at 01:54:59 UTC asked about publication and
+account/workspace selection. Native Settings showed private `ops` with
+`ropepop/ops` and no Unpublished badge. The current web Codex picker, opened
+from that same signed-in personal Pro session without switching accounts,
+listed both ops environments. Selecting `ops` created fresh coding task
+`00000000-0000-4000-8000-000000000000` at 02:21:05 UTC; it completed at
+02:24:20 UTC. Local CLI status confirmed ChatGPT authentication only, not an
+account/workspace identity match. Legacy catalogs are not this web trial.
+
+| Observation | Fresh result |
+|---|---|
+| Runtime status | Pending/offline became running/connected; observations current; startup and VPN failure null |
+| Runtime | `ccarenv_b64_Y2NhcmVudl9hZmI4ZGFkYzMzMGM4MTkxYjEzYTJjYTk0ZmUwMDYxNg`, spec/observed revision 2/2 |
+| Configuration / version | Existing `cecfg_6ac09670163c819c8d552fff6d5972c8` / `cecfgver_6ac3e536e84c819c9f500acdfbf5562c`; status exposes no publication flag |
+| Source start / finish | Both exit 0; clean received and remotely verified `0300300f66087846f26c47f948b1563181bd96fd` |
+| Setup | `bash tools/cloud/setup.sh all` exit 0, command duration 55.330 seconds; Pixel Rust and Gradle prerequisite tasks passed |
+| Public HTTPS | GitHub returned 200, TLS verification 0, inherited proxy and normal certificate verification |
+| Runtime bindings | All eight requested names present/nonempty; provider delivery metadata unknown; values not printed |
+| Private deployment | VPN configured in policy snapshot, but TCP domains/IP grants empty and maintained socat absent; SSH preflights skipped |
+
+The task obtained its offered turn-scoped execution-network grant. Its initial
+repository lookup in `/workspace` failed harmlessly; it located `/workspace/ops`
+and synchronized before product inspection. Nonfatal setup warnings concerned
+read-only Android analytics settings and SDK XML versions. Setup success does
+not establish active-component check, signed-in browser or deployment parity.
+No configuration, credential, persistent permission, source or production change occurred.
+Running/connected and a null VPN failure do not prove private endpoint access
+or repair the earlier Edit/Republish failures. No blind enrollment retry or
+permission bypass followed.
+
+Reply `1a1142dcb64909e8` was sent in existing case `16533296`, thread
+`1a10dbd6cff701c4`, retaining feedback `00000000-0000-4000-8000-000000000000`;
+independent readback confirms SENT. It answers the publication/account questions,
+reports the successful fresh task, corrects the case's stale failure reference
+to include October 6's later Edit failure, and requests technical escalation:
+a supported raw SSH/TCP grant procedure or an explicit unsupported-capability
+answer, plus the failed Edit enrollment details and consumed non-secret
+credential reference. Whether Edit uses an older published VPN reference is
+still a question, not a diagnosis. No secrets, account contents, attachments,
+screenshots or full logs were sent. Root's Mac start/setup passed, unrelated
+`error.log` was retained, and the screenshot stays local/private. The cloud task
+returned source ownership; root saves this receipt and returns ownership too.
 
 ## Keep these safeguards
 
