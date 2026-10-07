@@ -256,10 +256,10 @@ Prove loading, typing, clicking, rendered output, screenshots, console/network
 evidence and timing before testing public app reachability. This diagnostic
 does not prove provider-supported browser use or authenticated acceptance.
 
-Ticket reads the raw local `~/.config/ops/OPS_TICKET_SESSION_TOKEN` file, with the existing runtime variable as fallback.
+Ticket reads `tools/cloud/credentials/OPS_TICKET_SESSION_TOKEN`, with the prior local file/runtime paths as compatibility fallbacks.
 The user authorized copying only the existing Ticket authentication cookie, not
 the personal Mac profile or other cookies. Restore and verify this token in both
-a resumed and fresh task; never commit session material. A loopback-only diagnostic, public login
+a resumed and fresh task. Only the user may commit the specifically requested raw Ticket token through the handoff below; other session material remains excluded. A loopback-only diagnostic, public login
 page, screenshot, installation, network setting or setup instance is not a
 substitute for the missing layer of proof. Keep control endpoints private;
 preserve TLS, SSH host pins, signing identity, mirror conflicts and device locks.
@@ -486,46 +486,49 @@ The earlier source-only trial above does not establish cloud deployment readines
 
 ## Plaintext files and direct deployment
 
-Mac, Cursor and Codex use the same native credential files. Provider vaults and
-base64 are optional compatibility inputs, not prerequisites. Do not relocate
-existing identities or generate another Android signer.
+The shared layout is `tools/cloud/credentials/`. Follow its
+[user-performed handoff](../../tools/cloud/credentials/README.md) for the exact
+copy, public signer-certificate check, hidden scalar entry, exact-path Git review,
+commit and push commands. That handoff is prepared code/documentation; no
+credential transfer was performed by the agent. Do not relocate existing
+identities or generate another Android signer.
 
-| Credential | Local source in the environment doing the work |
+| Credential | Shared file under `tools/cloud/credentials/` |
 | --- | --- |
-| Server SSH identity / pins | `~/.ssh/id_ed25519`, `~/.ssh/known_hosts`; cloud path overrides: `OPS_DEPLOY_SSH_KEY_FILE`, `OPS_DEPLOY_KNOWN_HOSTS_FILE`. Mac retains its native SSH config. |
-| Pixel SSH identity / pins | Existing `pixel/access/pixel_ssh`, `pixel/access/known_hosts`, unchanged |
-| Android signer | Existing `~/.android/debug.keystore`, or `OPS_ANDROID_KEYSTORE_FILE`; never generate a replacement |
-| Signing password / alias / key password | Raw files `~/.config/ops/OPS_ANDROID_KEYSTORE_PASSWORD`, `OPS_ANDROID_KEY_ALIAS`, `OPS_ANDROID_KEY_PASSWORD` |
-| Cursor OAuth | Raw `~/.config/ops/OPS_TAILSCALE_OAUTH_SECRET`; existing approved scope/tag unchanged |
-| Ticket browser token | Raw `~/.config/ops/OPS_TICKET_SESSION_TOKEN` |
-| Maincloud publisher | Existing native Spacetime CLI login, or raw `~/.config/ops/OPS_SPACETIME_PUBLISH_TOKEN` for the temporary login recipe below |
+| Server SSH identity / selected example.invalid pins | `OPS_DEPLOY_SSH_KEY`, `OPS_DEPLOY_KNOWN_HOSTS` |
+| Android signer | `OPS_ANDROID_KEYSTORE`; user verifies the existing owner's public certificate pin before copying |
+| Signing password / alias / key password | `OPS_ANDROID_KEYSTORE_PASSWORD`, `OPS_ANDROID_KEY_ALIAS`, `OPS_ANDROID_KEY_PASSWORD` |
+| Cursor OAuth | `OPS_TAILSCALE_OAUTH_SECRET`; existing approved scope/tag unchanged |
+| Ticket browser token | `OPS_TICKET_SESSION_TOKEN` |
+| Maincloud publisher | `OPS_SPACETIME_PUBLISH_TOKEN`, or the existing native Spacetime CLI login |
 
-Each scalar file contains only its existing value, without quotes, `NAME=`,
-base64, or shell commands. A trailing newline is accepted. A matching
-`OPS_VARIABLE_NAME_FILE` overrides its default path. Existing exported scalar
-variables remain fallback when no file is selected. An explicitly selected,
-empty, linked or unreadable file fails closed rather than selecting another
-identity. The conventional existing debug keystore keeps its conventional
-Android defaults; custom signers retain their existing password and alias.
+Pixel SSH remains in `pixel/access/pixel_ssh` and `pixel/access/known_hosts`.
+Mac server SSH keeps its native configuration. No duplicate Pixel identities,
+browser profiles, unrelated host pins, live state or logs belong in this layout.
+The signer is a native binary file; scalar files contain only an existing raw
+value, without quotes, `NAME=`, base64 or shell commands. A trailing newline is
+accepted. Every consumer discovers its own file without sourcing another script.
 
-The deployment owner loads only its required scalar files. The Ticket browser
-reads only its token file, then strips all `OPS_` variables before launching
-children. `source tools/cloud/env.sh` does not load credentials: callers needing
-a scalar explicitly run `ops_load_credential OPS_SPACETIME_PUBLISH_TOKEN`, for
-example. Setup and source-check children still receive no deployment bindings.
+Selection order is an explicit matching `NAME_FILE` override, the shared
+repository file, then the previous local-file/runtime path. Existing scalar
+`~/.config/ops/NAME` files still override exported variables. Existing `*_B64`
+SSH/keystore bindings remain ahead of implicit home-directory defaults, which
+may be provider-owned identities. Empty, linked or unreadable selected files
+fail closed rather than silently selecting another identity.
 
-Keep plaintext files private and outside Git, Build snapshots, logs and reports.
-This code change does not create, copy, upload or rotate any credentials. The
-user must deliver existing files through an approved secure handoff to each
-cloud runtime; source sync does not deliver them. Keep old provider vaults intact
-until file-based operation is independently verified. Explicit file paths take
-precedence. Existing `*_B64` SSH and keystore inputs
-remain ahead of implicit home-directory defaults until file operation is
-verified in Cursor and Codex: those homes may already contain a provider SSH
-key or a disposable debug signer. After both migrations, remove the compatibility
-decoder and bindings. Scalar files override existing scalar variables. No
-fallback bypasses host pins,
-APK signer verification, the managed TCP gate, or cleanup of temporary copies.
+The deployment owner loads only required credentials; the Ticket browser reads
+only its token and strips all `OPS_` variables before launching children.
+`source tools/cloud/env.sh` does not load values. A publisher explicitly calls
+`ops_load_credential OPS_SPACETIME_PUBLISH_TOKEN` as in the recipe below.
+
+The user explicitly chose private Git as transport for these nine named files.
+Only the user copies, reviews, commits and pushes their credential contents,
+and controls the subsequent cloud checkout. Agents must not perform those
+secret-bearing operations. Keep the repository private and never put values in
+chat, logs or evidence. Preserve old vault bindings until file operation is
+verified in Cursor and Codex, then remove the compatibility decoder/bindings.
+No fallback bypasses host pins, APK signer verification, the managed TCP gate,
+or cleanup of temporary runtime copies.
 
 The published `ops-fresh-20261007` environment started on October 7 with the
 correct clean checkout, but its eight declared Personal variables were absent

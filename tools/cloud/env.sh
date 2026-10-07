@@ -16,6 +16,7 @@ CLOUD_ANDROID_PLATFORM=35
 CLOUD_ANDROID_BUILD_TOOLS=34.0.0
 CLOUD_ANDROID_NDK=27.1.12297006
 CLOUD_PYTHON_ENV="$HOME/.local/share/ops-cloud/python"
+CLOUD_CREDENTIALS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/credentials"
 if [[ "$(uname -s)" == Linux ]]; then
   CLOUD_PYTHON_ENV="$HOME/.local/share/ops-cloud/python-$CLOUD_PYTHON_VERSION"
   export PATH="$CLOUD_PYTHON_ENV/bin:$HOME/.local/share/ops-cloud/node/bin:$HOME/.local/share/ops-cloud/go/bin:$HOME/.local/share/ops-cloud/cmake/bin:$HOME/.local/share/ops-cloud/binaryen/bin:$HOME/.local/share/ops-cloud/tailscale:$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
@@ -38,9 +39,21 @@ export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-1}"
 
 # Explicit consumers only: setup/check must never load private credentials.
 # One raw plaintext file per scalar; existing runtime variables remain fallback.
+ops_select_credential_file() {
+  local pointer="${1}_FILE" file="$CLOUD_CREDENTIALS_DIR/$1"
+  if [[ -z "${!pointer:-}" && ( -e "$file" || -L "$file" ) ]]; then
+    [[ -f "$file" && ! -L "$file" && -r "$file" && -s "$file" ]] || {
+      echo "Unreadable credential file for $1" >&2; return 1;
+    }
+    chmod 0600 "$file" || return
+    export "$pointer=$file"
+  fi
+}
+
 ops_load_credential() {
   set +x
   local name="$1" pointer="${1}_FILE" file value
+  ops_select_credential_file "$name" || return
   file="${!pointer:-$HOME/.config/ops/$name}"
   if [[ -n "${!pointer:-}" || -e "$file" || -L "$file" ]]; then
     [[ -f "$file" && ! -L "$file" && -r "$file" ]] || {

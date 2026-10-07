@@ -25,7 +25,7 @@ with tempfile.TemporaryDirectory(prefix='deploy-env-check-', dir='/tmp') as raw:
     root = Path(raw)
     repo = root / 'repo'
     (repo / 'tools/cloud').mkdir(parents=True)
-    for name in ['deploy-env.sh', 'env.sh']:
+    for name in ['deploy-env.sh', 'env.sh', 'ticket-browser.py']:
         shutil.copyfile(ROOT / 'tools/cloud' / name, repo / 'tools/cloud' / name)
     access = repo / 'pixel/access'
     access.mkdir(parents=True)
@@ -339,6 +339,37 @@ else:
             restored()
             assert all(path.read_bytes() == value and stat.S_IMODE(path.stat().st_mode) == 0o400
                        for path, value in files.items()), 'Original credential changed'
+        # The shared checkout must work on a fresh runtime with no home files
+        # or provider bindings. Original files still belong to the user.
+        shared = repo / 'tools/cloud/credentials'
+        shared.mkdir()
+        native_names = {'id_ed25519': 'OPS_DEPLOY_SSH_KEY', 'known_hosts': 'OPS_DEPLOY_KNOWN_HOSTS',
+                        'debug.keystore': 'OPS_ANDROID_KEYSTORE'}
+        for path in files:
+            path.rename(shared / native_names.get(path.name, path.name))
+        for target in ['server', 'pixel']:
+            result = invoke(target, extra=empty_bindings)
+            assert result.returncode == 0, result.stderr
+            report.unlink()
+            restored()
+        assert all((shared / native_names.get(path.name, path.name)).read_bytes() == value
+                   and stat.S_IMODE((shared / native_names.get(path.name, path.name)).stat().st_mode) == 0o600
+                   for path, value in files.items()), 'Shared credential changed or remained unprotected'
+        result = invoke('pixel', provider='mac', extra=empty_bindings, command=['python3', '-c', '''import os,pathlib,sys
+assert os.environ['OPS_ANDROID_KEYSTORE_FILE']==sys.argv[1]
+assert os.environ['OPS_ANDROID_KEY_ALIAS']=='fixture-alias'
+assert pathlib.Path(sys.argv[1]).read_bytes()==b'disposable-keystore-marker'
+''', str(shared / 'OPS_ANDROID_KEYSTORE')])
+        assert result.returncode == 0, result.stderr
+        restored()
+        shared_signer = shared / 'OPS_ANDROID_KEYSTORE'
+        shared_signer.rename(root / 'saved-signer')
+        shared_signer.symlink_to(root / 'saved-signer')
+        result = invoke('pixel', provider='mac', extra=empty_bindings, command=['true'])
+        assert result.returncode != 0 and not ssh_started.exists(), 'Linked shared signer reached SSH'
+        restored()
+        shared_signer.unlink()
+        (root / 'saved-signer').rename(shared_signer)
         # Existing but invalid selected files must not silently use other keys.
         result = invoke(extra={'OPS_DEPLOY_SSH_KEY_FILE': str(root / 'missing')})
         assert result.returncode != 0 and not ssh_started.exists()
@@ -362,8 +393,13 @@ ops_load_credential OPS_SPACETIME_PUBLISH_TOKEN
         (root / 'publisher').write_text('fixture-publisher\n')
         result = subprocess.run(scalar_command, env=scalar_env, text=True, capture_output=True)
         assert result.returncode == 0 and 'fixture-publisher' not in result.stdout + result.stderr
+        (root / 'publisher').rename(shared / 'OPS_SPACETIME_PUBLISH_TOKEN')
+        scalar_env.pop('OPS_SPACETIME_PUBLISH_TOKEN_FILE')
+        scalar_command[3] = scalar_command[3].replace('ops_load_credential', 'cd /\nops_load_credential')
+        result = subprocess.run(scalar_command, env=scalar_env, text=True, capture_output=True)
+        assert result.returncode == 0, result.stderr
         import importlib.util
-        spec = importlib.util.spec_from_file_location('ticket_browser', ROOT / 'tools/cloud/ticket-browser.py')
+        spec = importlib.util.spec_from_file_location('ticket_browser', repo / 'tools/cloud/ticket-browser.py')
         browser = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(browser)
         from unittest.mock import patch
@@ -371,6 +407,8 @@ ops_load_credential OPS_SPACETIME_PUBLISH_TOKEN
         token_file.write_text('fixture-file-token\n')
         with patch.dict(os.environ, {'HOME': str(home), 'OPS_TICKET_SESSION_TOKEN': 'fixture-env-token'}, clear=True):
             assert browser.session_token() == 'fixture-env-token'
+            (shared / 'OPS_TICKET_SESSION_TOKEN').write_text('fixture-shared-token\n')
+            assert browser.session_token() == 'fixture-shared-token'
             os.environ['OPS_TICKET_SESSION_TOKEN_FILE'] = str(token_file)
             assert browser.session_token() == 'fixture-file-token'
             token_file.unlink()
