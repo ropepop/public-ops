@@ -446,7 +446,6 @@ for component in $components; do
       module_prepare workloads/ticket-remote/spacetimedb
       if [[ "$component" == ticket ]]; then
         require_tool go # Frozen Go comparisons remain part of native-test.
-        npm_prepare workloads/ticket-remote/spacetimedb
         cargo_prepare workloads/ticket-remote/rust
         cargo_prepare workloads/ticket-remote/spacetime-sidecar
       fi ;;

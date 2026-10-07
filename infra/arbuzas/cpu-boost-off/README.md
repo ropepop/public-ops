@@ -1,7 +1,10 @@
-# example.invalid Boost-Off Boot Hook
+# Historical Boost-Off Boot Hook
 
-This directory stores the live example.invalid host setup that keeps Intel turbo boost
-disabled across reboots without restoring the old `2 GHz` CPU lock.
+This directory preserves the former host setup for disabling Intel turbo boost
+without restoring the old `2 GHz` CPU lock. It is not installed on the current
+example.invalid Xeon VM, which does not expose the required `intel_pstate` control.
+The following instructions describe historical recovery on compatible hardware,
+not the current production configuration.
 
 It consists of:
 
@@ -23,7 +26,7 @@ The script writes logs to:
 
 ## Rebuild The Helper Image
 
-Run this on example.invalid:
+On compatible hardware only:
 
 ```sh
 docker build -t example.invalid/cpu-boost-off:latest /path/to/repo/infra/example.invalid/cpu-boost-off

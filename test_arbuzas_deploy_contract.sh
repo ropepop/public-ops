@@ -2087,8 +2087,6 @@ required_snippets = [
     "TLS 1.1 unexpectedly accepted",
     "dig +short CAA kontrole.info",
     "run_ssh() {",
-    "run_scp() {",
-    "is_valid_ipv6()",
     "NETDATA_REMOTE_CONFIG_DIR=\"/etc/netdata\"",
     "NETDATA_REMOTE_DOCKER_CONFIG_FILE=\"${NETDATA_REMOTE_CONFIG_DIR}/go.d/docker.conf\"",
     "NETDATA_REMOTE_DOCKER_SD_CONFIG_FILE=\"${NETDATA_REMOTE_CONFIG_DIR}/go.d/sd/docker.conf\"",
@@ -2310,7 +2308,7 @@ target_service_args_block = block_between('compose_target_service_args() {\n', '
 all_tunnel_service_args_block = block_between('compose_all_tunnel_service_args() {\n', 'targeted_service_selected() {\n')
 
 # Complete Train tunnel pairing is proved by the primary frozen/native fixture.
-fast_overlay_block = block_between('prepare_local_fast_release_overlay() {\n', 'append_csv_unique() {\n')
+fast_overlay_block = block_between('prepare_local_fast_release_overlay() {\n', 'prepare_remote_ticket_runtime_permissions() {\n')
 fast_copy_block = block_between('copy_fast_release_overlay_to_remote() {\n', 'fast_profile_requires_cloudflared_render() {\n')
 retired_portainer_validation_block = block_between('validate_remote_retired_portainer_absence() {\n', 'validate_remote_retired_chatgpt_absence() {\n')
 retired_chatgpt_validation_block = block_between('validate_remote_retired_chatgpt_absence() {\n', 'validate_remote_retired_subscription_absence() {\n')

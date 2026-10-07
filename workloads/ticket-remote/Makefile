@@ -1,4 +1,4 @@
-.PHONY: test build spacetime-install spacetime-build spacetime-test activation-report spacetime-sidecar-bindings spacetime-sidecar-bindings-check spacetime-sidecar-build spacetime-sidecar-test web-client-install web-client-build client-hdr-real-gpu-serve docker-image-build clean-local
+.PHONY: test build spacetime-build spacetime-test activation-report spacetime-sidecar-bindings spacetime-sidecar-bindings-check spacetime-sidecar-build spacetime-sidecar-test web-client-install web-client-build client-hdr-real-gpu-serve docker-image-build clean-local
 .PHONY: statistics-test
 .PHONY: checkin-test
 .PHONY: invitation-test
@@ -52,11 +52,8 @@ spacetime-sidecar-test: spacetime-sidecar-bindings-check
 legacy-test:
 	python3 ./rust/tests/legacy_go.py --test
 
-spacetime-install:
-	cd ./spacetimedb && npm install
-
 spacetime-build:
-	cd ./spacetimedb && HOME=$(HOME) npm run build
+	cd ./spacetimedb && $(SPACETIME) build
 
 spacetime-test:
 	cd ./spacetimedb && cargo test

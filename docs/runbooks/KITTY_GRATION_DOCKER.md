@@ -561,7 +561,7 @@ Observed CPU clock stays at the 2.6 GHz base clock with no turbo visible, regard
 
 ## Netdata Status
 
-Netdata Agent 2.10.4 is installed and active on the live example.invalid host. The complete native console at `/` keeps all Netdata metrics while using a compact navigator and one readable chart per swipe on phones. The server-owned `example.invalid Operations` page at `/example.invalid/` remains the focused status view for desktop and phone. The browser-importable JSON at `infra/example.invalid/netdata/dashboards/kitty-gration-operations.json` remains only as a legacy fallback. The `install-netdata` action refreshes both browser views, while `validate-netdata` checks their health and private access.
+The October 8, 2026 inventory verified Netdata Agent 2.11.0 installed and active on example.invalid. The complete native console at `/` keeps all Netdata metrics while using a compact navigator and one readable chart per swipe on phones. The server-owned `example.invalid Operations` page at `/example.invalid/` remains the focused status view for desktop and phone. The browser-importable JSON at `infra/example.invalid/netdata/dashboards/kitty-gration-operations.json` remains only as a legacy fallback. The `install-netdata` action refreshes both browser views, while `validate-netdata` checks their health and private access.
 
 ## Notes
 

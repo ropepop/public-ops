@@ -34,9 +34,10 @@ phase=status=durationMillis=totalDurationMillis@...
 Use `--phase-bundle -` when no phase completed. The completion reducer validates
 the full bundle, then atomically appends every phase row and the finished run.
 
-The repo deployment script measures phases with a monotonic millisecond clock
-when Python is available, then launches the reporter outside the deployment's
-critical path. Reporter failures never change deployment success or failure.
+The repo deployment script prepares the native reporter once, then measures
+phases through its monotonic `clock-millis` command and launches detached
+reporting through the same executable. If a later clock read fails, Bash elapsed
+time preserves the clock origin at one-second precision. Reporter failures never change deployment success or failure.
 The reporter never receives terminal output, command errors, credentials,
 control codes, or customer data.
 
@@ -55,8 +56,6 @@ that is an honest incomplete-run marker, not a successful deployment.
 - `OPERATIONAL_LOGGING_RETRY_ATTEMPTS` defaults to 7 and is bounded to 1–10.
 - `OPERATIONAL_LOGGING_RETRY_BASE_DELAY_SECONDS` defaults to 1 and is bounded to
   0–30.
-- `OPERATIONAL_LOGGING_PYTHON_BIN` optionally selects the Python executable used by
-  the repo deploy wrapper.
 
 Use `--wait --strict` only for reporter diagnostics. Normal deployment remains
 best-effort and detached.

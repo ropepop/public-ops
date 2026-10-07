@@ -446,21 +446,6 @@ run_ssh() {
   fi
 }
 
-run_scp() {
-  local -a args=()
-  if [[ -n "${ARBUZAS_SSH_KNOWN_HOSTS_FILE}" ]]; then
-    args+=(-o StrictHostKeyChecking=yes -o "UserKnownHostsFile=${ARBUZAS_SSH_KNOWN_HOSTS_FILE}")
-  fi
-  if [[ -n "${ARBUZAS_SSH_PORT}" ]]; then
-    args+=(-P "${ARBUZAS_SSH_PORT}")
-  fi
-  if (( ${#args[@]} > 0 )); then
-    scp "${args[@]}" "$@"
-  else
-    scp "$@"
-  fi
-}
-
 shell_quote() {
   printf '%q' "$1"
 }
@@ -2024,66 +2009,6 @@ wait_until_local_ok() {
   done
 }
 
-is_valid_ipv4() {
-  [[ "${1:-}" =~ ^([0-9]{1,3}[.]){3}[0-9]{1,3}$ ]]
-}
-
-is_valid_ipv6() {
-  [[ "${1:-}" == *:* ]]
-}
-
-is_private_ipv4() {
-  local ip="${1:-}"
-  is_valid_ipv4 "${ip}" || return 1
-  case "${ip}" in
-    10.*|192.168.*|172.1[6-9].*|172.2[0-9].*|172.3[0-1].*)
-      return 0
-      ;;
-    *)
-      return 1
-      ;;
-  esac
-}
-
-is_tailscale_ipv4() {
-  local ip="${1:-}"
-  local o1="" o2="" o3="" o4=""
-  is_valid_ipv4 "${ip}" || return 1
-  IFS=. read -r o1 o2 o3 o4 <<< "${ip}"
-  (( 10#${o1} == 100 && 10#${o2} >= 64 && 10#${o2} <= 127 ))
-}
-
-resolve_remote_tailscale_ipv4() {
-  local ip="${ARBUZAS_TAILSCALE_IPV4}"
-
-  if is_valid_ipv4 "${ip}"; then
-    printf '%s\n' "${ip}"
-    return 0
-  fi
-
-  ip="$(
-    remote_inline_shell "
-      tailscale ip -4 | head -n 1
-    " 2>/dev/null | tail -n 1 | tr -d '\r\n[:space:]'
-  )" || return 1
-
-  is_valid_ipv4 "${ip}" || return 1
-  printf '%s\n' "${ip}"
-}
-
-resolve_remote_tailscale_ipv6() {
-  local ip=""
-
-  ip="$(
-    remote_inline_shell "
-      tailscale ip -6 | head -n 1
-    " 2>/dev/null | tail -n 1 | tr -d '\r\n[:space:]'
-  )" || return 1
-
-  is_valid_ipv6 "${ip}" || return 1
-  printf '%s\n' "${ip}"
-}
-
 
 resolve_remote_tailnet_self_name() {
   local hostname=""
@@ -2629,34 +2554,6 @@ prepare_local_fast_release_overlay() {
   prepare_local_release_metadata
   append_unique FAST_RELEASE_OVERLAY_PATHS "tools/example.invalid"
   append_unique FAST_RELEASE_OVERLAY_PATHS "release.env"
-}
-
-append_csv_unique() {
-  local existing="$1"
-  local candidate="$2"
-  local entry
-  local old_ifs
-  candidate="$(printf '%s' "${candidate}" | tr -d '\r\n[:space:]')"
-  if [[ -z "${candidate}" ]]; then
-    printf '%s' "${existing}"
-    return
-  fi
-  old_ifs="${IFS}"
-  IFS=','
-  for entry in ${existing}; do
-    entry="$(printf '%s' "${entry}" | tr -d '\r\n[:space:]')"
-    if [[ "${entry}" == "${candidate}" ]]; then
-      IFS="${old_ifs}"
-      printf '%s' "${existing}"
-      return
-    fi
-  done
-  IFS="${old_ifs}"
-  if [[ -z "${existing}" ]]; then
-    printf '%s' "${candidate}"
-  else
-    printf '%s,%s' "${existing}" "${candidate}"
-  fi
 }
 
 prepare_remote_ticket_runtime_permissions() {

@@ -31,7 +31,7 @@ This guide helps you verify that the cron jobs are functioning correctly in the 
 | Secret Name               | Value                                                              |
 | ------------------------- | ------------------------------------------------------------------ |
 | `STALLED_RUNNER_BASE_URL` | `https://example.invalid`                                      |
-| `CRON_SECRET`             | `T3lnYVQ0U_XWhTw1DDQmoGNRWXs_i58g0VqMIT-TI4SLU5Ui_kKfiHWEgMh-UNpm` |
+| `CRON_SECRET`             | `Use the current private CRON_SECRET; never paste it into documentation.` |
 
 **Expected Result:**
 
@@ -167,14 +167,10 @@ After 24 hours, check:
 
 **Solution**:
 
-1. Verify the CRON_SECRET in GitHub matches `.example.invalid`:
-   ```bash
-   # Check your local .example.invalid
-   grep CRON_SECRET .example.invalid
-   ```
-2. Update GitHub secret if different
-3. Wait 1-2 minutes for changes to propagate
-4. Retry workflow
+1. Use the private deployment configuration as the source of truth and enter
+   the current `CRON_SECRET` through the GitHub Actions secret editor.
+   Keep the value out of terminal output, screenshots, reports and documentation.
+2. Save the secret, then retry the workflow.
 
 ### Issue: "Connection timeout" or "Could not resolve host"
 

@@ -80,20 +80,18 @@ find . \
   -prune -print
 ```
 
-Delete the local scratch directories:
+Inspect each candidate before deletion. These roots can contain tracked reports,
+active release bundles, or private evidence; their location alone does not make
+every file disposable. Check Git status and tracked contents, active users and
+release references, and retain anything needed for an unresolved incident.
+Use the release helper above for its managed subtree, and
+`pixel/tools/cleanup_workspace.sh --dry-run` for Pixel workspace candidates.
 
-```bash
-rm -rf ./.codex-tmp ./output ./.artifacts ./ops/reports
-find ./workloads -mindepth 2 -maxdepth 2 \( -name '.artifacts' -o -name 'output' \) -type d -prune -exec rm -rf {} +
-```
-
-Check whether anything disposable is still hanging around:
-
-```bash
-find . \
-  \( -path './.codex-tmp' -o -path './output' -o -path './.artifacts' -o -path './workloads/*/.artifacts' -o -path './workloads/*/output' -o -path './ops/reports' \) \
-  -prune -print | grep .
-```
+For other scratch, list the exact paths and estimated reclaimable bytes first.
+Remove only confirmed disposable files; do not recursively delete `ops/reports/`
+or the other roots as a blanket cleanup. Committed historical material can move
+to Git-only recovery after current references are repaired; keep its recovery
+revision in `archive/README.md`.
 
 ## Evidence And Private State
 

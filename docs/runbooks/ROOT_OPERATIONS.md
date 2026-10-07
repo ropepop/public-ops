@@ -203,18 +203,6 @@ Re-run the Netdata health and access checks without reinstalling:
 ./tools/example.invalid/deploy.sh validate-netdata --ssh-host example.invalid --ssh-user "$USER"
 ```
 
-Install or refresh the ThinkPad fan policy on the live host:
-
-```bash
-./tools/example.invalid/deploy.sh install-thinkpad-fan --ssh-host example.invalid --ssh-user "$USER"
-```
-
-Re-run the ThinkPad fan checks without reinstalling:
-
-```bash
-./tools/example.invalid/deploy.sh validate-thinkpad-fan --ssh-host example.invalid --ssh-user "$USER"
-```
-
 Netdata remains separate from the Docker Compose project:
 
 - the dashboard binds only to `localhost:19999` on the host
@@ -232,58 +220,20 @@ npm test
 npm run build
 ```
 
-The ThinkPad fan controller is also host-native and separate from the Docker Compose project:
+## Historical CPU and fan tooling
 
-- it keeps the fan at manual level `1` during normal temperatures
-- it returns control to the ThinkPad firmware at `89°C` and above
-- it waits until the CPU sensor falls back to `89°C` before forcing level `1` again
+The old ThinkPad fan controller, fixed-frequency CPU lock and boost-off hook
+remain under `infra/example.invalid/thinkpad-fan/`, `infra/example.invalid/cpu-lock/`, and
+`infra/example.invalid/cpu-boost-off/` for historical recovery.
 
-## Archived CPU Lock
+The October 8, 2026 read-only inventory confirmed that the current host is a
+Xeon Gold 6142 virtual machine. The ThinkPad fan service, `thinkpad_acpi`,
+`intel_pstate`, boost-off boot script and `crontab` are absent. These helpers
+are not part of the current runtime and their install commands are not normal
+operations for this host.
 
-The old CPU lock setup is preserved in the repo at `infra/example.invalid/cpu-lock/`.
-
-That preserved setup contains:
-
-- the live host boot script that waited for Docker and then locked the CPU to `2 GHz`
-- the `@reboot` crontab entry that started it for the `ropepop` user
-- the helper image recipe for `example.invalid/cpu-lock:latest`
-
-Current live-host status:
-
-- On April 15, 2026, the `@reboot` boot hook was removed from the live example.invalid host.
-- The live host is no longer pinned to `2 GHz`.
-- The live host is now allowed to scale dynamically again, with boost available up to `3.2 GHz`.
-
-If you need to reapply that old behavior on purpose, use the preserved files in `infra/example.invalid/cpu-lock/` rather than rebuilding it from memory.
-
-## Active Boost-Off Hook
-
-The boost-off reboot hook is preserved in the repo at `infra/example.invalid/cpu-boost-off/`.
-It is intended to be active on the live example.invalid host but is currently **not installed**.
-
-That setup is intentionally narrower than the archived CPU lock:
-
-- it disables turbo boost at boot
-- it does not restore the old `2 GHz` fixed-frequency lock
-- it keeps normal dynamic scaling below turbo range
-
-What the live host actually has (as of June 15, 2026):
-
-- The live host is an Intel Xeon Gold 6142 server (not a ThinkPad).
-- The `crontab` binary is not installed, so the `@reboot` entry cannot be set.
-- No script is installed at `/home/example/.local/bin/arbuzas-disable-boost.sh`.
-- No log is written to `/home/example/.local/state/example.invalid/cpu-boost-off.log`.
-- The kernel does not expose `/sys/devices/system/cpu/intel_pstate`, so the helper's `no_turbo` write is a no-op on this hardware even if the script were installed.
-- Observed CPU clock stays at the 2.6 GHz base clock with no turbo visible in the corrected memory report output, regardless of the script.
-
-To install the boost-off hook, follow the README in `infra/example.invalid/cpu-boost-off/`. Note that the script targets ThinkPad `intel_pstate` and will not have an observable effect on the current Xeon server.
-
-## ThinkPad Fan Controller
-
-The ThinkPad fan controller script is preserved in the repo at `infra/example.invalid/thinkpad-fan/`.
-It is **not applicable to the live host** and is not installed.
-
-The live host is an Intel Xeon Gold 6142 server, not a ThinkPad. The `thinkpad_acpi` module is not loaded, and the `install-thinkpad-fan` deploy action will not work on this hardware.
+Retiring their repository source and optional deploy commands is a separate
+compatibility cleanup. Do not install them merely because these files remain.
 
 ## Rollback
 

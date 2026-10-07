@@ -1,31 +1,9 @@
-# Deployment Timing (retired source)
+# Deployment timing compatibility
 
-This directory preserves the former deployment-timing module for schema
-history, migration verification, and local regression tests. It is not an
-active production logging destination. All current deployment timing belongs
-in the single private `operational-logging-prod.operationallog_event` table.
-The standalone production database was deleted on 2026-07-22 after retained
-history passed parity; do not recreate it.
-
-Use the canonical implementation and operator guide:
-
-- [`../operational-logging`](../operational-logging/)
-- [`../../docs/runbooks/OPERATIONAL_LOGGING.md`](../../docs/runbooks/OPERATIONAL_LOGGING.md)
-- [`../../docs/runbooks/DEPLOYMENT_TIMING_LOG.md`](../../docs/runbooks/DEPLOYMENT_TIMING_LOG.md)
-
-## Historical schema
-
-The retired database held:
-
-- `deploymenttiming_run`: append-only start and finish rows.
-- `deploymenttiming_phase`: append-only phase-completion rows.
-- `deploymenttiming_reporter`: writer authorization metadata.
-- `deploymenttiming_retention_schedule`: cleanup metadata.
-
-Its rows were private, used the database clock, and expired after 30 days. The
-retained module deliberately accepts only bounded identifiers and durations;
-it never accepts terminal output, errors, credentials, control codes, or
-customer data.
+The standalone database was retired on July 22, 2026. Current deployment timing
+belongs to [operational logging](../operational-logging/) and the single private
+`operational-logging-prod.operationallog_event` table. See the
+[operator guide](../../docs/runbooks/DEPLOYMENT_TIMING_LOG.md).
 
 ## Compatibility reporter
 
@@ -50,16 +28,15 @@ workloads/operational-logging/scripts/report-deployment.sh run-complete \
   --phase-bundle "upload_release=ok=812=1654@health=ok=1560=3214"
 ```
 
-## Local historical checks
+## Checks and recovery
 
-From this directory:
+Run `make test` here to check the compatibility reporter and deployment integration.
+The retired module source is recoverable from Git:
 
 ```bash
-make test
-make build
+git restore --source=bd67348a75e4985997a332889ccc12c9b003e45b -- workloads/deployment-timing/spacetimedb workloads/deployment-timing/spacetime.json
 ```
 
-`make build` compiles the historical module locally. Do not publish this module
-as a new production database or restore the retired database as an active
-writer. Production publication, writer enrollment, retained-history imports,
-queries, and retention checks belong to the operational-logging runbook.
+Recovery is for historical inspection, not permission to recreate the retired
+production database. Current migration fixtures and retention checks belong to
+the canonical operational logging workload.
