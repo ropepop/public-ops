@@ -176,6 +176,19 @@ rules. Use the native All preset for unrestricted internet and retain the
 existing deployment owner's separate VPN/TCP gate; never edit the runtime
 policy file to manufacture permission.
 
+The October 7 announcement-based retry verified private HTTPS in a fresh
+published dummy task: the existing Jellyfin `/health` endpoint on its full
+Tailscale hostname returned 200 with normal TLS through the inherited proxy.
+Source synchronization passed after the offered turn-scoped network grant.
+The same configuration's fresh Edit runtime still failed at VPN enrollment;
+do not label the working published-task path as wholly unavailable.
+[Tailscale's announcement](https://tailscale.com/blog/codex-cloud-tailscale)
+describes TCP CONNECT but says SSH is unsupported, and its DNS claims differ
+from current OpenAI documentation and supplied runtime guidance. TCP grants
+remain empty in the tested task. Treat direct SSH deployment and general DNS
+behavior as unresolved, not as capabilities proved by HTTPS success. See the
+[dated receipt](CLOUD_UNIFIED_TRIAL.md#october-7-announcement-based-dummy-retry).
+
 An edit-environment trial shell can expose user-local tool directories as
 read-only through its execution sandbox. The supported command-specific
 review allowed the unchanged setup command to prepare those existing

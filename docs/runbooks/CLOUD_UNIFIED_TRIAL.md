@@ -389,6 +389,63 @@ capability answer. No repair or response deadline has been promised by support.
 Mac start/setup and documentation checks passed; unrelated `error.log` remains
 untouched. Root saves this receipt on shared main and returns source ownership.
 
+### October 7 announcement-based dummy retry
+
+Retried the existing private `ops-vpn-diagnostic-20261005` after reviewing
+[Tailscale's October 6 announcement](https://tailscale.com/blog/codex-cloud-tailscale)
+and current [OpenAI documentation](https://learn.chatgpt.com/docs/environments/cloud-environments).
+The native UI still showed no install/start scripts, no runtime variables or
+network secrets, Only me, All/unrestricted internet and Tailscale Configured.
+No key, saved policy, product source, production service or published `ops`
+configuration changed. The existing dummy's documented reusable/ephemeral
+credential was retained; this retry did not inspect its value or independently
+recheck its issuance properties.
+
+| Path | Actual result on October 7 UTC |
+| --- | --- |
+| Fresh Edit, task `00000000-0000-4000-8000-000000000000` | Single readiness wait failed at 16:38:01, confirmed 16:38:04: `vpn_enrollment / command_failed`, before executor |
+| Fresh published task `00000000-0000-4000-8000-000000000000` | Ready at 16:38:50; later running/connected, current revision 4/4 |
+| Source start | Initial fetch failed after agent omitted the execution-network grant; after the offered turn-scoped grant, exit 0 and one incoming commit received |
+| Public HTTPS, 16:41:10 | Tailscale article: curl exit 0, HTTP 200, proxy CONNECT 200, TLS verification 0 |
+| Private HTTPS, 16:41:27 | Existing Jellyfin `/health` on `example.invalid:29096`: same passing results, no credentials, body discarded |
+| Source finish | Exit 0, remote verified `4f357dc7559bc15e4b9c90c1ef9d2b14f1979dfe`; clean, ahead/behind 0/0 |
+| Raw TCP / SSH | Policy snapshot still has empty domains and IP ranges; no attempt or bypass |
+
+The private endpoint is owned by the existing
+[Jellyfin Tailscale runbook](JELLYFIN_TAILSCALE.md#manual-health-checks).
+This proves that endpoint's private HTTPS reachability through the inherited
+proxy with normal TLS, not deployment, general split DNS or browser acceptance.
+The article says arbitrary TCP through `proxy:8088` while saying SSH is
+unsupported; it says MagicDNS/split DNS do not work, whereas current OpenAI
+documentation says they do. Supplied runtime guidance still says
+`accept_dns=false`. Keep those conflicting claims separate from the actual
+full-hostname HTTPS pass. Root reviewed the actual curl and Git receipts.
+
+Both paths used config
+`00000000-0000-4000-8000-000000000000~cecfg_6ac3f45cb9fc819eaf1cc0da5335d838`
+and base version
+`00000000-0000-4000-8000-000000000000~cecfgver_6ac3fde4a890819e87637d037b6b1739`.
+Failing Edit runtime:
+`ccarenv_b64_Y2NhcmVudl84NDc0MzJlNTQwNjQ4MTkxYmRjNWIxOWY1YjBjMjMzZA`, spec 4;
+draft `00000000-0000-4000-8000-000000000000~cecfgdraft_850430cd4808819e98430c4688c87ed7`,
+revision 1. Working published runtime:
+`ccarenv_b64_Y2NhcmVudl9hMmY2MDFmMDU3ZmM4MTkxOTk3YzU0N2Q0N2U5NTRlMg`.
+Edit still exposes `environment_startup_failed` and `vpn_enrollment_failed`,
+without underlying command, exit or stderr. No second publish was attempted
+after failed readiness; the successful published version was retained.
+
+Support update `1a1173f38fcc42f8` in existing case `16533296` gives this paired
+comparison and the announcement, retaining feedback
+`00000000-0000-4000-8000-000000000000`. It requests engineering comparison of
+consumed non-secret credential references and enrollment errors, the actual
+supported TCP-grant control or explicit SSH limitation, current DNS semantics
+and a next update date. No root cause or repair is claimed. Screenshots remain
+private under ignored `ops/evidence/cloud-2026-10-07/`.
+Mac source start and whole-repository setup passed; the bounded cloud network
+trial intentionally omitted builds, component checks and deployments. The
+unrelated Mac `error.log` remains untouched. Cloud source ownership returned;
+root saves this receipt and returns ownership after documentation validation.
+
 ## Keep these safeguards
 
 One raw Ticket token in each provider's existing private runtime vault owns
