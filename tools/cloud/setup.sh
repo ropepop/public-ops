@@ -50,6 +50,8 @@ provision_linux() {
           if [[ -f "$candidate" ]]; then installer="$candidate"; break; fi
         done
       fi
+      # Resource-only Codex sessions have no plugin filesystem to discover.
+      [[ -n "$installer" ]] || installer="$ROOT/tools/cloud/ensure-socat.sh"
       if [[ -f "$installer" ]]; then
         local socat_executable
         socat_executable="$(bash "$installer")"

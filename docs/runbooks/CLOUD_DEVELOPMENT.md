@@ -105,7 +105,7 @@ explicit custom versions retain their existing vendor download path. The
 existing access-build owner owns both routes; no Mac copy or private relay is
 needed for Linux source acquisition. Linux setup provisions a missing `cpp`
 alongside its other existing native prerequisites.
-Codex setup does not install a VPN daemon. For TCP deployment, use its managed runtime skill's maintained socat installer; if that skill is supplied only through resource reads, save its exact linked installer in an ignored directory and provide `RUNTIME_SKILL_DIR` before setup. Offline setup can proceed without this deployment-only tool, but deployment preflight cannot.
+Codex setup does not install a VPN daemon. For TCP deployment, setup uses the managed runtime skill's maintained socat installer, preferring explicit `RUNTIME_SKILL_DIR` and an installed plugin. Resource-only sessions fall back to `tools/cloud/ensure-socat.sh`, an exact copy of cloud-environment 0.1.2's supplied installer (October 7, 2026). Keep that copy aligned when the provider updates its installer; remove the fallback when all supported setup executors expose the plugin filesystem. Its Debian security pins and checksums remain unchanged. Installing socat does not grant TCP access.
 
 Use the same named profile for setup and checks:
 
@@ -198,6 +198,42 @@ change `HOME`, rewrite network policy, change broad account permissions or
 create another installer/cache path to hide this restriction.
 
 Current provider reference: [Codex Cloud environments](https://learn.chatgpt.com/docs/environments/cloud-environments).
+
+### Minimal Codex reinitialization handoff
+
+Use the existing private production `ops` configuration; retain the working
+published environment until a replacement starts. Do not copy settings from a
+bare or diagnostic environment: those do not own production bindings. The Mac
+repair supplies the resource-only socat installer fallback; no production,
+credential, VPN or provider policy was changed by that repair.
+
+Through the supported environment configuration workflow, review only these
+remaining connections:
+
+1. Keep `ropepop/ops`, Only me, All/unrestricted HTTP, the managed Tailscale
+   configuration, and Install `bash tools/cloud/setup.sh all`. Start must retain
+   the root source-sync/dependency-refresh instructions.
+2. Confirm delivery of the eight Codex runtime variables in the binding table
+   below, scoped to this environment. Use the user's vault handoff for missing
+   values; do not reconstruct credentials from diagnostic absence or transmit
+   them in chat. Cursor's OAuth secret is not a Codex binding.
+3. Request reviewed managed TCP CIDRs `192.0.2.1/32` (server SSH port 22)
+   and `192.0.2.1/32` (Pixel SSH port 2222). HTTP All and a VPN declaration
+   do not provide these grants. If the configuration workflow exposes no TCP
+   control, support case `16533296` must provide that control or confirm the
+   capability is unsupported. Do not edit the runtime policy or introduce a relay.
+4. Publish through the supported control and start one fresh coding task with
+   the new version. Inspect current readiness and binding presence without
+   values; confirm the two CIDRs in its policy snapshot. Obtain its offered
+   execution-network grant before source sync. Run setup once, then only
+   `bash tools/cloud/deploy-env.sh codex server check` and
+   `bash tools/cloud/deploy-env.sh codex pixel check` for bounded read-only
+   authentication. Finish source handover. These checks do not authorize a
+   production deploy, phone mutation or a full application journey.
+
+If Edit fails before an executor or publication fails, retain the old environment
+and report the actual failed stage. Do not repeat working build or HTTPS gates
+to substitute for missing bindings, TCP grants or provider publication authority.
 
 ## Browser and deployment capability gates
 
