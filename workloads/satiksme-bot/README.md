@@ -142,6 +142,26 @@ explicit provider metadata.
 
 ## Deployment and acceptance
 
+### October 9, 2026 redesign acceptance
+
+Release `20261009T125029Z` runs source
+`90c89a936e01569eaa9c86cec77623eb302b6cbb`; the container's internal version
+matched the clean release record and source hash. The canonical database was
+published separately with data deletion disabled.
+
+The Satiksme source gate and 174 browser-logic tests passed. The populated
+database fixture passed 31 HTTP journeys, including additive upgrade, saved
+positions, hidden-report privacy, restart and older-client compatibility.
+The HTTP comparison also passed 266 handler cases and 10 bundle-publication
+cases, plus the process lifecycle checks.
+
+Signed-in Brave checks covered the map, feed and `/app` navigation, tap/zoom,
+status colors, live snapshot advancement, account controls, mobile details/back,
+and narrow-screen fit. No synthetic production report was posted. Telegram's
+native client was not verified; the user selected browser verification instead.
+The handover record excludes unrelated host credentials, which remain in the
+private working mirror.
+
 For authorized runtime changes, from the repo root:
 
 ```sh
