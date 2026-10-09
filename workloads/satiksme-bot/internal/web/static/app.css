@@ -23,6 +23,11 @@ body {
   background: var(--bg);
 }
 
+:where(button, a, input, textarea, select):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
 .shell {
   max-width: 1540px;
   margin: 0 auto;
@@ -167,17 +172,19 @@ body {
   background: rgba(255, 255, 255, 0.96);
   border: 1px solid rgba(20, 33, 61, 0.12);
   border-radius: 999px;
-  bottom: 14px;
+  bottom: 24px;
   box-shadow: 0 5px 16px rgba(20, 33, 61, 0.12);
   display: flex;
-  gap: 16px;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  justify-content: center;
   left: 50%;
-  max-width: calc(100% - 24px);
-  overflow-x: auto;
+  max-width: calc(100% - 32px);
   padding: 8px 12px;
   position: absolute;
   transform: translateX(-50%);
   white-space: nowrap;
+  width: max-content;
   z-index: 1100;
 }
 
@@ -215,7 +222,7 @@ body {
 .map-detail-card.map-popup {
   background: rgba(255, 255, 255, 0.98);
   border: 1px solid rgba(20, 33, 61, 0.1);
-  border-radius: 22px;
+  border-radius: 16px;
   box-shadow: 0 28px 44px rgba(20, 33, 61, 0.2);
   display: block;
   margin: 0;
@@ -235,7 +242,9 @@ body {
   font-size: 0.84rem;
   font-weight: 700;
   justify-self: end;
-  min-height: 32px;
+  justify-content: center;
+  min-height: 44px;
+  min-width: 44px;
   padding: 0 12px;
 }
 
@@ -381,6 +390,21 @@ body {
   color: var(--accent-2);
 }
 
+.action-feedback,
+.login-prompt {
+  margin: 12px 0 0;
+  line-height: 1.45;
+}
+
+.action-feedback:empty {
+  display: none;
+}
+
+.action-feedback {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
 .button-row {
   display: flex;
   flex-wrap: wrap;
@@ -430,15 +454,19 @@ body {
 .account-sheet {
   background: #fff;
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: 16px;
   box-shadow: var(--shadow);
   display: grid;
-  gap: 10px;
-  min-width: 240px;
+  gap: 12px;
+  max-height: calc(100dvh - 88px);
+  min-width: 0;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
   padding: 16px;
   position: absolute;
   right: 0;
   top: calc(100% + 8px);
+  width: min(288px, calc(100vw - 32px));
   z-index: 1500;
 }
 
@@ -470,7 +498,7 @@ body {
   gap: 8px;
   width: 100%;
   padding: 14px;
-  border-radius: 18px;
+  border-radius: 16px;
   border: 1px solid var(--line);
   background: rgba(255, 255, 255, 0.72);
   color: inherit;
@@ -511,11 +539,13 @@ body {
   min-height: 88px;
   resize: vertical;
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: 12px;
   padding: 12px 14px;
   background: rgba(255, 255, 255, 0.8);
   color: var(--ink);
   font: inherit;
+  font-size: max(16px, 1rem);
+  line-height: 1.45;
 }
 
 .field textarea:focus {
@@ -688,10 +718,11 @@ body {
 
 .incident-filter-tabs {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px 14px;
+  gap: 12px;
   margin: 0 0 12px;
-  overflow: visible;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
   border-bottom: 1px solid var(--line);
 }
 
@@ -706,7 +737,7 @@ body {
   font: inherit;
   font-size: 13px;
   min-height: 44px;
-  padding: 0 0 7px;
+  padding: 8px 4px;
   white-space: nowrap;
 }
 
@@ -778,19 +809,36 @@ body {
   clear: none;
 }
 
-.map .leaflet-control-zoom a {
+.map .leaflet-control-zoom,
+.map .map-user-location-control {
+  background: #eef1f8;
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+
+.map.leaflet-container .leaflet-control-zoom a {
+  background: #eef1f8;
+  border-bottom-color: var(--line);
+  color: var(--accent);
   height: 44px;
   line-height: 44px;
   width: 44px;
 }
 
+.map.leaflet-container .leaflet-control-zoom a.leaflet-disabled {
+  background: #f4f4f4;
+  color: var(--muted);
+  cursor: default;
+}
+
 .map-user-location-button {
   align-items: center;
-  background: #ffffff;
+  background: #eef1f8;
   border: 0;
-  border-bottom: 1px solid #ccc;
   box-sizing: border-box;
-  color: #14213d;
+  color: var(--accent);
   cursor: pointer;
   display: flex;
   height: 44px;
@@ -801,12 +849,16 @@ body {
 
 .map-user-location-button:hover,
 .map-user-location-button:focus-visible {
-  background: #f4f4f4;
+  background: #e4e8f4;
 }
 
 .map-user-location-button:focus-visible {
   outline: 2px solid rgba(16, 2, 163, 0.42);
-  outline-offset: 2px;
+  outline-offset: -3px;
+}
+
+.map.leaflet-container .leaflet-control-zoom a:focus-visible {
+  outline-offset: -3px;
 }
 
 .map-user-location-button.is-pending {
@@ -1066,12 +1118,13 @@ body {
 }
 
 .area-report-field select {
-  background: #fffdfa;
+  background: #fff;
   border: 1px solid rgba(20, 33, 61, 0.14);
-  border-radius: 10px;
+  border-radius: 12px;
   color: var(--ink);
   font: inherit;
-  min-height: 42px;
+  font-size: max(16px, 1rem);
+  min-height: 44px;
   padding: 0 12px;
   width: 100%;
 }
@@ -1222,10 +1275,13 @@ body {
 .tiny-button {
   border: none;
   cursor: pointer;
-  border-radius: 14px;
-  padding: 10px 14px;
+  border-radius: 12px;
+  padding: 12px 16px;
   font: inherit;
   min-height: 44px;
+  min-width: 44px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
 }
 
 .action:disabled,
@@ -1246,9 +1302,17 @@ body {
 }
 
 .action-compact {
-  border-radius: 999px;
-  line-height: 1;
+  border-radius: 12px;
   padding: 8px 12px;
+}
+
+.detail-card,
+.incident-summary-button,
+.incident-inline-copy,
+.stop-popup-heading,
+.stop-heading {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .action-secondary,
@@ -1331,7 +1395,7 @@ body {
   gap: 20px;
   margin: 0;
   min-height: 64px;
-  padding: 10px 24px;
+  padding: 9px 24px;
 }
 
 .product-header .hero-copy { flex: 0 0 auto; }
@@ -1341,7 +1405,7 @@ body {
 .product-header .hero-meta > a.pill { background: transparent; border-radius: 6px; color: var(--accent); text-decoration: none; }
 .product-header #status-pill { background: transparent; color: var(--muted); font-size: 13px; font-weight: 400; }
 
-.map-layout { gap: 0; height: calc(100svh - 64px); }
+.map-layout { gap: 0; height: calc(100vh - 64px); height: calc(100dvh - 64px); }
 .map-layout .map-panel, .map-layout .map-shell, .map-layout .map-viewport, .map-layout .map { height: 100%; min-height: 0; }
 .map-layout .map-panel { border-radius: 0; box-shadow: none; width: 100%; }
 .map-layout > .sidebar { background: #fff; border-left: 1px solid var(--line); height: 100%; overflow-y: auto; padding: 24px; }
@@ -1375,18 +1439,33 @@ body {
 }
 
 @media (max-width: 1023px) {
-  :root {
-    --map-open-height: 72svh;
+  body {
+    min-height: 0;
+    overflow: hidden;
   }
 
   .shell {
-    padding: 0 0 calc(60px + env(safe-area-inset-bottom));
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    height: 100vh;
+    height: var(--app-viewport-height, 100dvh);
+    min-height: 0;
+    overflow: hidden;
+    padding: 0;
+    position: relative;
   }
 
-  .map-layout { display: block; height: calc(100svh - 124px - env(safe-area-inset-bottom)); }
+  .map-layout { display: block; height: auto; min-height: 0; }
   .map-layout > .sidebar { display: none; }
-  .incident-feed-layout { margin: 0; }
-  .incident-feed-layout > .card { padding: 0 16px; }
+  .incident-feed-layout {
+    margin: 0;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scroll-padding: 16px;
+    -webkit-overflow-scrolling: touch;
+  }
+  .incident-feed-layout > .card { flex: 0 0 auto; padding: 0 16px 16px; }
   .incident-feed-layout > .sidebar { width: 100%; }
 
   .product-header {
@@ -1394,18 +1473,20 @@ body {
     background: #fff;
     gap: 8px;
     margin: 0;
-    min-height: 64px;
-    padding: 8px 16px;
+    min-height: calc(56px + env(safe-area-inset-top));
+    padding: env(safe-area-inset-top) max(16px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left));
   }
 
   .product-header .hero-copy {
     gap: 0;
+    min-width: 0;
   }
 
   .product-header h1 {
     color: #1002a3;
     font-size: 1.35rem;
     line-height: 1.2;
+    overflow-wrap: anywhere;
   }
 
   .product-header .lede,
@@ -1433,10 +1514,14 @@ body {
     font-size: 14px;
     left: 16px;
     padding: 12px 16px;
-    position: fixed;
+    position: absolute;
     right: 16px;
     white-space: normal;
     z-index: 1800;
+  }
+
+  .shell:has(.map-detail-overlay:not([hidden])) #status-pill.status-notice {
+    display: none;
   }
 
   .hero {
@@ -1458,17 +1543,29 @@ body {
     border: 0;
     border-radius: 0;
     box-shadow: none;
-    min-height: var(--map-open-height);
+    min-height: 0;
   }
 
   .map-shell,
   .map-viewport,
   .map {
-    min-height: var(--map-open-height);
+    min-height: 0;
   }
 
   .map-viewport {
     border-radius: 0;
+  }
+
+  .map .leaflet-left .leaflet-control {
+    margin-left: max(12px, env(safe-area-inset-left));
+  }
+
+  .map .leaflet-right .leaflet-control {
+    margin-right: env(safe-area-inset-right);
+  }
+
+  .map .leaflet-top .leaflet-control {
+    margin-top: 12px;
   }
 
   .sidebar {
@@ -1480,14 +1577,10 @@ body {
     align-items: center;
     background: #fff;
     border-top: 1px solid var(--line);
-    bottom: 0;
     display: grid;
     grid-template-columns: 1fr 1fr;
-    left: 0;
     min-height: calc(60px + env(safe-area-inset-bottom));
-    padding: 4px 16px env(safe-area-inset-bottom);
-    position: fixed;
-    right: 0;
+    padding: 0 max(16px, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(16px, env(safe-area-inset-left));
     z-index: 1300;
   }
 
@@ -1498,7 +1591,7 @@ body {
     font-size: 0.78rem;
     font-weight: 600;
     justify-items: center;
-    min-height: 48px;
+    min-height: 59px;
     text-decoration: none;
   }
 
@@ -1522,16 +1615,14 @@ body {
   }
 
   .map-detail-overlay {
-    bottom: 0;
-    height: auto;
-    inset: auto 0 0;
+    inset: 0;
     width: 100%;
   }
 
   .map-detail-card {
     bottom: 0;
     left: 0 !important;
-    max-height: min(52svh, 470px);
+    max-height: min(80%, 470px);
     max-width: 100%;
     min-width: 0;
     overflow-y: auto;
@@ -1543,8 +1634,21 @@ body {
   }
 
   .map-detail-card.map-popup {
-    border-radius: 18px 18px 0 0;
-    padding: 18px 16px calc(18px + env(safe-area-inset-bottom));
+    border-radius: 16px 16px 0 0;
+    overflow-y: auto;
+    padding: 16px max(16px, env(safe-area-inset-right)) 16px max(16px, env(safe-area-inset-left));
+    scroll-padding: 16px;
+  }
+
+  .map-detail-card .map-popup-dismiss-row {
+    background: #fff;
+    position: sticky;
+    top: -16px;
+    z-index: 1;
+  }
+
+  .account-sheet {
+    max-height: calc(var(--app-viewport-height, 100dvh) - 76px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
   }
 
   .incident-detail-panel {
@@ -1566,12 +1670,6 @@ body {
   .incident-detail-mobile-nav {
     display: flex;
     justify-content: flex-start;
-  }
-}
-
-@media (max-width: 1023px) {
-  .map-layout > .sidebar > .card:nth-child(2) {
-    display: none;
   }
 }
 
