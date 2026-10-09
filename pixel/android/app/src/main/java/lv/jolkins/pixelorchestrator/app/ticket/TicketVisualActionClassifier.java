@@ -52,6 +52,7 @@ public final class TicketVisualActionClassifier {
 
   public static final class Result {
     public final String state;
+    /** Private visual identity; a notice uses a stable digest and only backBounds grants dismissal. */
     public final String currentAnchor;
     public String detailCardAnchor = "";
     public final Bounds sliderBounds;

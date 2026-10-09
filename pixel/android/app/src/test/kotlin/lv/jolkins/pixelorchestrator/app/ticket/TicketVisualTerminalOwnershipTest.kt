@@ -93,6 +93,24 @@ class TicketVisualTerminalOwnershipTest {
   }
 
   @Test
+  fun announcementCannotProveAccountNavigationOrSignInThroughItsBackgroundTab() {
+    val bounds = TicketVisualProbeBounds(10, 20, 30, 40)
+    val before = TicketVisualActionObservation(10, TicketVisualPhoneState.UNACTIVATED_DETAIL,
+      currentAnchor = "d_" + "a".repeat(28), sliderBounds = bounds, backBounds = bounds)
+    val target = TicketViviNavigationTarget(TicketViviNavigationKind.CLOSE_DETAIL, bounds)
+    for (tab in TicketViviBottomTab.values().filter { it != TicketViviBottomTab.NONE }) {
+      val notice = TicketVisualActionObservation(11, TicketVisualPhoneState.VIVI_NOTICE,
+        currentAnchor = "notice", backBounds = bounds, bottomTab = tab, ticketsTabBounds = bounds)
+      assertEquals(false, ticketViviLogoutBottomRouteObservation(notice))
+      assertEquals(false, ticketViviLogoutBottomRouteObservation(notice, tab))
+      assertEquals(false, ticketViviReauthPostSubmitSignedInObservation(notice))
+      assertEquals(null, ticketViviNavigationTarget(TicketViviNavigationMode.LATEST, null, notice))
+      assertEquals(TicketViviReauthRestoreTransitionStatus.REJECTED,
+        ticketViviNavigationTransition(TicketViviNavigationMode.LATEST, null, target, before, notice))
+    }
+  }
+
+  @Test
   fun exactAccountRestoreRejectsWrongTicketAndWaitsForFreshEvidence() {
     val bounds = TicketVisualProbeBounds(10, 20, 30, 40)
     val original = TicketViviReauthReturnTarget(TicketVisualPhoneState.UNACTIVATED_DETAIL, "d_" + "a".repeat(28))

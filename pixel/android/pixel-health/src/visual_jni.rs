@@ -121,7 +121,9 @@ pub extern "system" fn Java_lv_jolkins_pixelorchestrator_app_ticket_NativeTicket
                 Ok(())
             })?;
         }
-        let anchor = if result.detail_identity {
+        let anchor = if let Some(anchor) = result.notice_identity {
+            JObject::from(env.new_string(anchor)?)
+        } else if result.detail_identity {
             let geometry =
                 crate::visual_action::geometry(&pixels).expect("validated action geometry");
             let array = env.new_int_array(geometry.len() as i32)?;

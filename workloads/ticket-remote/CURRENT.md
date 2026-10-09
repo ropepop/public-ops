@@ -57,6 +57,15 @@ Server and Pixel releases are separate deployment targets.
   explicit retry. Normal viewing does not require a quiet wait before deployment.
 - Database-scheduled idle refresh restarts ViVi without clearing data and restores
   only the exact prior ticket; it cannot substitute a newer ticket or activate it.
+- Fresh observations during startup or viewing trigger bounded recovery of
+  recognized interruptions: at most two distinct notices, four navigation taps
+  and one data-preserving restart. Recovery restores the exact known ticket, or
+  opens the latest unused ticket only when no reliable prior identity exists;
+  viewing recovery never registers it. Existing requests keep their own target
+  and action owner when clearing notices. The persisted episode shares the phone
+  mutation lane, yields to physical touch and cannot replay uncertain input or
+  interfere with control-code, registration or account work. Unknown surfaces
+  require attention; background idle does not wake the phone or add polling.
 - Invitations, train check-in, statistics and readiness notifications are separate
   product state. Check-in and monitoring never grant phone-input authority.
 

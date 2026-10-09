@@ -221,6 +221,7 @@ internal enum class TicketVisualPhoneState(val wireName: String) {
   TICKETS_SINGLE_USE_EMPTY("tickets_single_use_empty"),
   TICKETS_TIME_EMPTY("tickets_time_empty"),
   VIVI_HOME("vivi_home"),
+  VIVI_NOTICE("vivi_notice"),
   VIVI_PROFILE("vivi_profile"),
   VIVI_OTHER_TAB("vivi_other_tab"),
   LOGIN_REQUIRED("login_required"),

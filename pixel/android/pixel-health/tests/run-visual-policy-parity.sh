@@ -13,6 +13,8 @@ names=re.findall(r'internal (?:data class|enum class|class|fun) (\w+)',s)+['TICK
 for name in sorted(set(names),key=len,reverse=True): s=re.sub(r'\b'+re.escape(name)+r'\b','Legacy'+name,s)
 s=s.replace('import kotlinx.serialization.json.JsonObject','import kotlinx.serialization.Serializable\nimport kotlinx.serialization.json.JsonObject')
 s=s.replace('internal data class','@Serializable\ninternal data class')
+# Extend the reference input vocabulary while retaining all historical policy decisions.
+s=s.replace('  VIVI_HOME("vivi_home"),', '  VIVI_HOME("vivi_home"),\n  VIVI_NOTICE("vivi_notice"),')
 (p/'src/LegacyVisualPolicy.kt').write_text(s)
 PY
 cp "${CRATE_ROOT}/tests/VisualPolicyParityTest.kt" "${GENERATED}/src/"

@@ -1,0 +1,396 @@
+package lv.jolkins.pixelorchestrator.app.ticket
+
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import org.junit.Assert.*
+import org.junit.Test
+
+class TicketSelfRecoveryTest {
+  private val close = TicketVisualProbeBounds(170, 4, 187, 20)
+  private val unused = TicketVisualProbeBounds(10, 100, 180, 130)
+  private val activated = TicketVisualProbeBounds(145, 75, 185, 95)
+  private val tickets = TicketVisualProbeBounds(30, 260, 70, 280)
+  private val time = TicketVisualProbeBounds(100, 25, 180, 40)
+  private val anchor = "d_" + "a".repeat(28)
+
+  private fun detail(id: Long, active: Boolean = false, card: String = "original") =
+    TicketVisualActionObservation(id,
+      if (active) TicketVisualPhoneState.ACTIVATED_DETAIL else TicketVisualPhoneState.UNACTIVATED_DETAIL,
+      currentAnchor = anchor, backBounds = close, sliderBounds = unused.takeUnless { active },
+      detailCardAnchor = card, captureGeneration = 2)
+
+  private fun notice(id: Long, anchor: String = "notice_1") = TicketVisualActionObservation(
+    id, TicketVisualPhoneState.VIVI_NOTICE, currentAnchor = anchor, backBounds = close, captureGeneration = 2)
+
+  private fun home(id: Long) = TicketVisualActionObservation(id, TicketVisualPhoneState.VIVI_HOME,
+    ticketsTabBounds = tickets, bottomTab = TicketViviBottomTab.HOME, captureGeneration = 2)
+
+  private fun card(anchor: String = "original", latest: Boolean = false) = TicketVisualCardAnchor(
+    anchor, TicketVisualProbeBounds(8, 50, 185, 140), unused, activated, latest)
+
+  private fun list(id: Long, vararg cards: TicketVisualCardAnchor) = TicketVisualActionObservation(
+    id, TicketVisualPhoneState.TICKET_LIST, cards = cards.toList(),
+    bottomTab = TicketViviBottomTab.TICKETS, captureGeneration = 2)
+
+  private fun state(active: Boolean = false) = TicketSelfRecoveryState(
+    ownerId = "viewing", original = ticketSelfRecoveryIdentity(detail(0, active)))
+
+  private inner class Harness(vararg observations: TicketVisualActionObservation) {
+    val observations = ArrayDeque(observations.toList())
+    val taps = mutableListOf<TicketVisualProbeBounds>()
+    var restarts = 0
+    var stored: TicketSelfRecoveryState? = null
+    var persistAllowed = true
+    var admission: (TicketVisualActionObservation) -> Boolean = { true }
+    var dispatchResult = true
+    var restartResult = true
+    var crashOnDispatch = false
+    var crashAfterNoProgress = false
+
+    suspend fun run(initial: TicketVisualActionObservation, retained: TicketSelfRecoveryState = state(),
+      dismissOnly: Boolean = false): TicketSelfRecoveryResult = recoverTicket(initial, retained,
+      persist = {
+        if (!persistAllowed) false else {
+          stored = Json.decodeFromString<TicketSelfRecoveryState>(Json.encodeToString(it))
+          if (crashAfterNoProgress && it.pending == null && it.interruptedNavigation == null &&
+            it.navigationCount > 0 && !it.completed) {
+            throw InterruptedException("process ended after no-progress was saved")
+          }
+          true
+        }
+      },
+      allowed = { admission(it) },
+      dispatch = { observation, bounds ->
+        // Read the durable snapshot at the physical boundary, rather than granting a receipt in the fixture.
+        assertEquals(observation, stored?.pending?.before)
+        assertEquals(bounds, stored?.pending?.bounds)
+        if (crashOnDispatch) throw InterruptedException("process ended after boundary was saved")
+        taps.add(bounds)
+        dispatchResult
+      },
+      restart = { observation ->
+        assertEquals(observation, stored?.pending?.before)
+        assertEquals(TicketSelfRecoveryStep.RESTART, stored?.pending?.step)
+        assertTrue(stored!!.restartUsed)
+        restarts++
+        restartResult
+      },
+      observe = { observations.removeFirstOrNull() }, dismissOnly = dismissOnly)
+  }
+
+  @Test fun noticeRestoresExactUnusedAndActivatedTicketInsteadOfLatest() = runBlocking {
+    for (active in listOf(false, true)) {
+      val h = Harness(home(2), list(3, card(), card("newest", true)), detail(4, active))
+      val result = h.run(notice(1), state(active))
+      assertTrue(result.ok)
+      assertEquals(listOf(close, tickets, if (active) activated else unused), h.taps)
+      assertEquals(0, h.restarts)
+      assertEquals(anchor, result.observation.currentAnchor)
+      assertEquals("original", result.observation.detailCardAnchor)
+      assertTrue(result.state.completed)
+    }
+  }
+
+  @Test fun noKnownTicketSelectsLatestUnusedWithoutRegistration() = runBlocking {
+    val h = Harness(list(2, card(), card("latest", true)), detail(3, card = "latest"))
+    val result = h.run(notice(1), ticketSelfRecoveryEpisode(TicketSelfRecoveryState(), null))
+    assertTrue(result.ok)
+    assertEquals(listOf(close, unused), h.taps)
+    assertEquals("latest", result.state.selectedAnchor)
+    assertEquals(anchor, result.observation.currentAnchor)
+  }
+
+  @Test fun newerMemoryCannotReplaceUnfinishedFallbackSelectionEvenAfterLostAcknowledgement() = runBlocking {
+    val uncertain = Harness()
+    uncertain.dispatchResult = false
+    val saved = uncertain.run(list(1, card("selected_a", true)), TicketSelfRecoveryState()).state
+    val detailB = detail(2, card = "remembered_b").copy(currentAnchor = "d_" + "b".repeat(28))
+    val remembered = ticketSelfRecoveryIdentity(detailB)
+    for (unfinished in listOf(saved, saved.copy(pending = null, attention = false))) {
+      val episode = ticketSelfRecoveryEpisode(unfinished, remembered)
+      val wrong = Harness()
+      assertFalse(wrong.run(detailB, episode).ok)
+      assertTrue(wrong.taps.isEmpty())
+      assertEquals(0, wrong.restarts)
+      val exact = Harness()
+      val result = exact.run(detail(2, card = "selected_a"), episode)
+      assertTrue(result.ok)
+      assertEquals("selected_a", result.observation.detailCardAnchor)
+      assertTrue(exact.taps.isEmpty())
+      assertEquals(0, exact.restarts)
+    }
+  }
+
+  @Test fun newEpisodeUsesNewestRememberedTicketAndRetainsSavedIdentityWhenMemoryIsAbsent() = runBlocking {
+    val detailB = detail(3, card = "remembered_b").copy(currentAnchor = "d_" + "b".repeat(28))
+    val remembered = ticketSelfRecoveryIdentity(detailB)
+    val completed = state().copy(completed = true, navigationCount = 4, restartUsed = true,
+      dismissedNotices = listOf("notice_1", "notice_2"))
+    for (saved in listOf(TicketSelfRecoveryState(), completed)) {
+      val h = Harness(list(2, card("remembered_b"), card("newest", true)), detailB)
+      val result = h.run(notice(1), ticketSelfRecoveryEpisode(saved, remembered))
+      assertTrue(result.ok)
+      assertEquals("remembered_b", result.observation.detailCardAnchor)
+      assertEquals(listOf(close, unused), h.taps)
+      assertEquals(0, h.restarts)
+    }
+    val h = Harness(list(2, card(), card("newest", true)), detail(3))
+    assertTrue(h.run(notice(1), ticketSelfRecoveryEpisode(completed, null)).ok)
+    assertEquals(listOf(close, unused), h.taps)
+  }
+
+  @Test fun missingAmbiguousOrUnidentifiedPreviousCardNeverUsesLatestFallback() = runBlocking {
+    for (cards in listOf(listOf(card("newest", true)), listOf(card(), card()), emptyList())) {
+      val h = Harness()
+      assertFalse(h.run(list(1, *cards.toTypedArray())).ok)
+      assertTrue(h.taps.isEmpty())
+      assertEquals(0, h.restarts)
+    }
+    val partial = ticketSelfRecoveryIdentity(detail(0).copy(detailCardAnchor = ""))
+    assertNotNull(partial)
+    val h = Harness()
+    assertFalse(h.run(list(1, card("newest", true)), state().copy(original = partial)).ok)
+    assertTrue(h.taps.isEmpty())
+    assertTrue(ticketSelfRecoveryIdentityMatches(partial!!, detail(2)))
+  }
+
+  @Test fun noticeDuringNavigationKeepsExpectedSuccessorAndTwoNoticeBudget() = runBlocking {
+    val h = Harness(notice(2), notice(3, "notice_2"), list(4, card()), detail(5))
+    val result = h.run(home(1))
+    assertTrue(result.ok)
+    assertEquals(listOf(tickets, close, close, unused), h.taps)
+    assertEquals(listOf("notice_1", "notice_2"), result.state.dismissedNotices)
+    assertEquals(2, result.state.navigationCount)
+    assertNull(result.state.interruptedNavigation)
+  }
+
+  @Test fun wrongTicketActivationOrCardIdentityCannotSettleRecovery() = runBlocking {
+    for (wrong in listOf(detail(2).copy(currentAnchor = "d_" + "b".repeat(28)),
+        detail(2, true), detail(2, card = "other"))) {
+      val h = Harness(wrong)
+      val result = h.run(list(1, card()))
+      assertFalse(result.ok)
+      assertTrue(result.state.attention)
+      assertEquals(listOf(unused), h.taps)
+      assertEquals(0, h.restarts)
+    }
+    val h = Harness(detail(2, card = "wrong"))
+    assertFalse(h.run(list(1, card("latest", true)), TicketSelfRecoveryState()).ok)
+    assertEquals(listOf(unused), h.taps)
+  }
+
+  @Test fun completedNoProgressDispatchAllowsOneRestartAndPreservesCounters() = runBlocking {
+    val h = Harness(home(2), list(3, card()), detail(4))
+    val result = h.run(home(1))
+    assertTrue(result.ok)
+    assertEquals(listOf(tickets, unused), h.taps)
+    assertEquals(1, h.restarts)
+    assertTrue(result.state.restartUsed)
+    assertEquals(2, result.state.navigationCount)
+  }
+
+  @Test fun failedNoticeDismissalCannotRepeatAndOnlyOneRestartIsAllowed() = runBlocking {
+    val h = Harness(notice(2), notice(3))
+    val result = h.run(notice(1))
+    assertFalse(result.ok)
+    assertEquals(listOf(close), h.taps)
+    assertEquals(1, h.restarts)
+    val afterReconnect = Harness(detail(4))
+    assertFalse(afterReconnect.run(notice(4), result.state).ok)
+    assertTrue(afterReconnect.taps.isEmpty())
+    assertEquals(0, afterReconnect.restarts)
+  }
+
+  @Test fun noticeAndNavigationBudgetsSurviveReentry() = runBlocking {
+    val h = Harness(notice(2, "notice_2"), notice(3, "notice_3"))
+    val result = h.run(notice(1))
+    assertFalse(result.ok)
+    assertEquals(listOf(close, close), h.taps)
+    assertEquals(0, h.restarts)
+    for (used in listOf(4, 5)) {
+      val exhausted = Harness()
+      assertFalse(exhausted.run(home(4), state().copy(navigationCount = used)).ok)
+      assertTrue(exhausted.taps.isEmpty())
+    }
+  }
+
+  @Test fun fourStepLatestRouteCompletesButRestartCannotResetNavigationBudget() = runBlocking {
+    val single = TicketVisualActionObservation(3, TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY,
+      timeTicketsTabBounds = time, bottomTab = TicketViviBottomTab.TICKETS, captureGeneration = 2)
+    val timeEmpty = single.copy(probeId = 2, state = TicketVisualPhoneState.TICKETS_TIME_EMPTY,
+      ticketsTabBounds = tickets)
+    val h = Harness(timeEmpty, single, list(4, card("latest", true)), detail(5, card = "latest"))
+    val result = h.run(home(1), TicketSelfRecoveryState())
+    assertTrue(result.ok)
+    assertEquals(4, result.state.navigationCount)
+    assertEquals(listOf(tickets, tickets, time, unused), h.taps)
+
+    val exhausted = Harness(home(2), home(3))
+    val stopped = exhausted.run(home(1), state().copy(navigationCount = 3))
+    assertFalse(stopped.ok)
+    assertEquals(4, stopped.state.navigationCount)
+    assertEquals(listOf(tickets), exhausted.taps)
+    assertEquals(1, exhausted.restarts)
+
+    val deniedRestart = Harness(home(2), detail(3))
+    deniedRestart.restartResult = false
+    assertFalse(deniedRestart.run(home(1)).ok)
+    assertEquals(1, deniedRestart.restarts)
+    assertEquals(1, deniedRestart.observations.size)
+  }
+
+  @Test fun deniedTouchOrJournalNeverDispatchesAndTouchIsRecheckedAfterJournal() = runBlocking {
+    val h = Harness()
+    h.admission = { h.stored == null }
+    assertFalse(h.run(notice(1)).ok)
+    assertTrue(h.taps.isEmpty())
+    assertNull(h.stored?.pending)
+    val journalFailure = Harness()
+    journalFailure.persistAllowed = false
+    assertFalse(journalFailure.run(notice(1)).ok)
+    assertTrue(journalFailure.taps.isEmpty())
+    val touchMidway = Harness(list(2, card()))
+    touchMidway.admission = { it.probeId == 1L }
+    assertFalse(touchMidway.run(notice(1)).ok)
+    assertEquals(listOf(close), touchMidway.taps)
+  }
+
+  @Test fun uncertainDispatchAndChangedOrStaleCaptureCannotAuthorizeRestartOrFurtherTap() = runBlocking {
+    val uncertain = Harness(detail(2))
+    uncertain.dispatchResult = false
+    val result = uncertain.run(notice(1))
+    assertFalse(result.ok)
+    assertNotNull(result.state.pending)
+    assertEquals(0, uncertain.restarts)
+    assertEquals(1, uncertain.observations.size)
+    for (after in listOf(detail(1), detail(2).copy(captureGeneration = 3))) {
+      val h = Harness(after)
+      assertFalse(h.run(notice(1)).ok)
+      assertEquals(listOf(close), h.taps)
+      assertEquals(0, h.restarts)
+    }
+  }
+
+  @Test fun processExitAfterPersistNeverReplaysPendingInput() = runBlocking {
+    val crashed = Harness()
+    crashed.crashOnDispatch = true
+    try {
+      crashed.run(list(1, card()))
+      fail("expected process exit")
+    } catch (_: InterruptedException) { }
+    val retained = requireNotNull(crashed.stored)
+    assertNotNull(retained.pending)
+    for (initial in listOf(list(2, card()), detail(2), detail(2).copy(captureGeneration = 9))) {
+      val resumed = Harness()
+      val result = resumed.run(initial, retained)
+      assertEquals(initial.state == TicketVisualPhoneState.UNACTIVATED_DETAIL &&
+        initial.captureGeneration == 2L, result.ok)
+      assertTrue(resumed.taps.isEmpty())
+      assertEquals(0, resumed.restarts)
+    }
+  }
+
+  @Test fun lostAcknowledgementSettlesFreshExactTicketDespiteRetainedAttention() = runBlocking {
+    val uncertain = Harness()
+    uncertain.dispatchResult = false
+    val retained = uncertain.run(list(1, card())).state
+    assertTrue(retained.attention)
+    assertNotNull(retained.pending)
+    for (initial in listOf(detail(2), detail(1), detail(2).copy(captureGeneration = 9),
+        detail(2, card = "replacement"))) {
+      val resumed = Harness()
+      val result = resumed.run(initial, retained)
+      val settles = initial.probeId == 2L && initial.captureGeneration == 2L &&
+        initial.detailCardAnchor == "original"
+      assertEquals(settles, result.ok)
+      assertEquals(!settles, result.state.attention)
+      assertEquals(settles, result.state.pending == null)
+      assertEquals(result.state, resumed.stored)
+      assertTrue(resumed.taps.isEmpty())
+      assertEquals(0, resumed.restarts)
+    }
+  }
+
+  @Test fun unknownTargetNoticeSuccessorOnlyClearsUncertaintyWithoutResumingInput() = runBlocking {
+    val uncertain = Harness()
+    uncertain.dispatchResult = false
+    val retained = uncertain.run(notice(1), TicketSelfRecoveryState()).state
+    for (dismissOnly in listOf(false, true)) {
+      for (initial in listOf(home(2), list(2, card("latest", true)), detail(2), notice(2),
+          home(1), home(2).copy(captureGeneration = 9),
+          home(2).copy(state = TicketVisualPhoneState.LOGIN_REQUIRED))) {
+        val resumed = Harness()
+        val result = resumed.run(initial, retained, dismissOnly)
+        val reconciled = initial.state in setOf(TicketVisualPhoneState.VIVI_HOME,
+          TicketVisualPhoneState.TICKET_LIST, TicketVisualPhoneState.UNACTIVATED_DETAIL) &&
+          initial.probeId == 2L && initial.captureGeneration == 2L
+        assertFalse(result.ok)
+        assertTrue(result.state.attention)
+        assertFalse(result.state.completed)
+        assertEquals(reconciled, result.state.pending == null)
+        assertEquals(result.state, resumed.stored)
+        assertTrue(resumed.taps.isEmpty())
+        assertEquals(0, resumed.restarts)
+      }
+    }
+  }
+
+  @Test fun processExitAfterNoProgressCannotReplayNavigationBeforeRestart() = runBlocking {
+    for (interruptedByNotice in listOf(false, true)) {
+      val crashed = if (interruptedByNotice) Harness(notice(2), home(3)) else Harness(home(2))
+      crashed.crashAfterNoProgress = true
+      try {
+        crashed.run(home(1))
+        fail("expected process exit")
+      } catch (_: InterruptedException) { }
+      val retained = requireNotNull(crashed.stored)
+      assertTrue(retained.restartNeeded)
+      assertNull(retained.pending)
+      assertNull(retained.interruptedNavigation)
+      val resumed = Harness(detail(5))
+      val result = resumed.run(home(4), retained)
+      assertTrue(result.ok)
+      assertTrue(resumed.taps.isEmpty())
+      assertEquals(1, resumed.restarts)
+      assertEquals(1, result.state.navigationCount)
+      val wrongTicket = Harness()
+      assertFalse(wrongTicket.run(detail(4, card = "replacement"), retained).ok)
+      assertTrue(wrongTicket.taps.isEmpty())
+      assertEquals(0, wrongTicket.restarts)
+    }
+  }
+
+  @Test fun protectedUnknownAndUnprovedCloseNeverReceiveInput() = runBlocking {
+    val protected = listOf(TicketVisualPhoneState.LOGIN_REQUIRED, TicketVisualPhoneState.BLOCKED,
+      TicketVisualPhoneState.UNKNOWN, TicketVisualPhoneState.VIVI_PROFILE, TicketVisualPhoneState.VIVI_OTHER_TAB)
+    for (initial in protected.map { home(1).copy(state = it) } +
+        listOf(notice(1).copy(backBounds = null), notice(1).copy(currentAnchor = ""))) {
+      val h = Harness()
+      assertFalse(h.run(initial).ok)
+      assertTrue(h.taps.isEmpty())
+      assertEquals(0, h.restarts)
+    }
+    val h = Harness(home(2).copy(state = TicketVisualPhoneState.LOGIN_REQUIRED))
+    assertFalse(h.run(notice(1)).ok)
+    assertEquals(listOf(close), h.taps)
+    assertEquals(0, h.restarts)
+  }
+
+  @Test fun activeRequestDismissesOnlyAndKeepsBudgetWithoutNavigatingOrRestarting() = runBlocking {
+    val h = Harness(notice(2, "notice_2"), list(3, card()))
+    val result = h.run(notice(1), state().copy(ownerId = "request_1"), dismissOnly = true)
+    assertTrue(result.ok)
+    assertFalse(result.state.completed)
+    assertEquals("request_1", result.state.ownerId)
+    assertEquals(listOf(close, close), h.taps)
+    assertEquals(0, result.state.navigationCount)
+    val exhausted = Harness()
+    assertFalse(exhausted.run(notice(4, "notice_3"), result.state, dismissOnly = true).ok)
+    assertTrue(exhausted.taps.isEmpty())
+    val unchanged = Harness(notice(2))
+    assertFalse(unchanged.run(notice(1), dismissOnly = true).ok)
+    assertEquals(0, unchanged.restarts)
+    assertEquals(listOf(close), unchanged.taps)
+  }
+}

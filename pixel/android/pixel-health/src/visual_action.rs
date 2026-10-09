@@ -495,6 +495,183 @@ fn looks_like_login(p: &[i32]) -> bool {
         && wide >= 16
 }
 
+fn announcement(original: &[i32], p: &[i32]) -> Option<(Bounds, String)> {
+    // ponytail: the small X needs the existing full probe; coarse pictures grant no dismissal.
+    if original.len() != 384 * 576 {
+        return None;
+    }
+    let amber: Vec<_> = p.iter().copied().map(registration).collect();
+    let panels: Vec<_> = components(&amber, Bounds::new(4, 10, W - 4, H - 16), false)
+        .into_iter()
+        .filter(|c| c.bounds.width() >= W * 3 / 5 && c.bounds.height() >= H / 5)
+        .collect();
+    let [panel] = panels.as_slice() else {
+        return None;
+    };
+    let b = panel.bounds;
+    if b.left < 8
+        || b.right > W - 8
+        || b.top < 14
+        || b.bottom > H - 20
+        || b.width() > W * 9 / 10
+        || b.height() > H * 4 / 5
+        || (b.left + b.right - W).abs() > 12
+        || panel.points.len() as i32 * 100 < b.area() * 78
+    {
+        return None;
+    }
+    let mut edge = 0;
+    let mut outside = 0;
+    for y in b.top + 2..b.bottom - 2 {
+        for x in [b.left + 1, b.right - 2] {
+            edge += i32::from(registration(pixel(p, x, y)));
+        }
+        for x in [b.left - 2, b.right + 1] {
+            outside += i32::from(luminance(pixel(p, x, y)) < 110);
+        }
+    }
+    if edge * 100 < (b.height() - 4) * 2 * 90
+        || outside * 100 < (b.height() - 4) * 2 * 90
+        || [b.top + 1, b.bottom - 2].iter().any(|y| {
+            (b.left + 2..b.right - 2)
+                .filter(|x| registration(pixel(p, *x, *y)))
+                .count() as i32
+                * 100
+                < (b.width() - 4) * 90
+        })
+    {
+        return None;
+    }
+    let light: Vec<_> = p
+        .iter()
+        .map(|px| saturation(*px) <= 48 && luminance(*px) >= 185)
+        .collect();
+    let controls: Vec<_> = components(&light, b, false)
+        .into_iter()
+        .filter(|c| c.points.len() >= 4)
+        .collect();
+    let [close] = controls.as_slice() else {
+        return None;
+    };
+    let c = close.bounds;
+    if !(6..=16).contains(&c.width())
+        || !(5..=16).contains(&c.height())
+        || c.width() * 2 < c.height()
+        || c.height() * 2 < c.width()
+        || c.left < b.right - 26
+        || c.right > b.right - 3
+        || c.top < b.top + 3
+        || c.bottom > b.top + 30
+        || close.points.len() as i32 * 100 < c.area() * 70
+    {
+        return None;
+    }
+    let mut ink = Glyph {
+        pixels: 0,
+        bounds: Bounds::new(384, 576, -1, -1),
+    };
+    let mut points = vec![];
+    for y in c.top * 2 + 2..c.bottom * 2 - 2 {
+        for x in c.left * 2 + 2..c.right * 2 - 2 {
+            let px = original[(y * 384 + x) as usize];
+            if saturation(px) <= 64 && luminance(px) < 195 {
+                ink.add(x, y);
+                points.push((x, y));
+            }
+        }
+    }
+    let x = ink.bounds;
+    if !ink.present()
+        || !(4..=12).contains(&x.width())
+        || !(4..=12).contains(&x.height())
+        || (x.width() - x.height()).abs() > 3
+        || ink.pixels < 7
+        || ink.pixels * 100 > x.area() * 70
+    {
+        return None;
+    }
+    let mut corners = [false; 4];
+    let mut center = false;
+    for (px, py) in points {
+        let (rx, ry) = (px - x.left, py - x.top);
+        let main = (rx * (x.height() - 1) - ry * (x.width() - 1)).abs();
+        let anti = (rx * (x.height() - 1) + ry * (x.width() - 1)
+            - (x.width() - 1) * (x.height() - 1))
+            .abs();
+        if main.min(anti) > x.width().max(x.height()) * 2 {
+            return None;
+        }
+        for (index, (right, bottom)) in [(false, false), (true, false), (false, true), (true, true)]
+            .into_iter()
+            .enumerate()
+        {
+            corners[index] |= (if right {
+                rx * 3 >= x.width() * 2
+            } else {
+                rx * 3 <= x.width()
+            }) && (if bottom {
+                ry * 3 >= x.height() * 2
+            } else {
+                ry * 3 <= x.height()
+            });
+        }
+        center |= (rx * 2 - x.width() + 1).abs() <= 2 && (ry * 2 - x.height() + 1).abs() <= 2;
+    }
+    if !center || corners.contains(&false) {
+        return None;
+    }
+    let body = Bounds::new(b.left + 4, b.top + 3, b.right - 4, b.bottom - 3);
+    let content: Vec<_> = amber
+        .iter()
+        .enumerate()
+        .map(|(index, value)| {
+            let (x, y) = (index as i32 % W, index as i32 / W);
+            !value && !(x >= c.left - 1 && x <= c.right && y >= c.top - 1 && y <= c.bottom)
+        })
+        .collect();
+    // Text may vary; a field, checkbox, button, or code graphic may not borrow notice authority.
+    if components(&content, body, true).iter().any(|part| {
+        part.bounds.height() >= 8
+            || part.bounds.width() >= 16
+                && (part.bounds.height() >= 5
+                    || part.points.len() as i32 * 100 > part.bounds.area() * 75)
+    }) {
+        return None;
+    }
+    let mut text_rows = 0;
+    let mut text_bands = 0;
+    let mut previous = false;
+    let mut digest = sha2::Sha256::default();
+    use sha2::Digest;
+    for y in body.top..body.bottom {
+        let count = (body.left..body.right)
+            .filter(|x| content[(y * W + *x) as usize])
+            .count() as i32;
+        let text = count >= 3;
+        text_rows += i32::from(text);
+        text_bands += i32::from(text && !previous);
+        previous = text;
+        if count * 100 > body.width() * 75 {
+            return None;
+        }
+        for x in body.left..body.right {
+            digest.update([u8::from(content[(y * W + x) as usize])]);
+        }
+    }
+    if text_rows < 10 || text_bands < 4 {
+        return None;
+    }
+    let hash = digest.finalize();
+    let anchor = format!(
+        "n_{}",
+        hash[..14]
+            .iter()
+            .map(|v| format!("{v:02x}"))
+            .collect::<String>()
+    );
+    Some((c, anchor))
+}
+
 struct Tabs {
     single: Option<Bounds>,
     time: Option<Bounds>,
@@ -983,6 +1160,7 @@ pub(crate) struct Card {
 pub(crate) struct Result {
     pub state: &'static str,
     pub detail_identity: bool,
+    pub notice_identity: Option<String>,
     pub slider: Option<Bounds>,
     pub control: Option<Bounds>,
     pub back: Option<Bounds>,
@@ -995,6 +1173,7 @@ impl Result {
         Self {
             state,
             detail_identity: false,
+            notice_identity: None,
             slider: None,
             control: None,
             back: None,
@@ -1181,6 +1360,17 @@ pub(crate) fn classify(original: &[i32], resolve_list: bool, today: i64) -> Resu
     let bands = yellow_bands(&p);
     let strong_list = strong_list_chrome(&p);
     let detail_base = activated == "raw_ticket";
+    if ordinary != "control_popup"
+        && ordinary != "generated"
+        && !looks_like_login(&p)
+        && let Some((close, anchor)) = announcement(original, &p)
+    {
+        return Result {
+            back: Some(close),
+            notice_identity: Some(anchor),
+            ..Result::state("vivi_notice")
+        };
+    }
     if let Some(home) = home(&p)
         && ordinary != "control_popup"
         && !looks_like_login(&p)

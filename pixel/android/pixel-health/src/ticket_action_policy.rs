@@ -46,6 +46,7 @@ fn state(v: &str) -> &str {
         "tickets_single_use_empty" => "TICKETS_SINGLE_USE_EMPTY",
         "tickets_time_empty" => "TICKETS_TIME_EMPTY",
         "vivi_home" => "VIVI_HOME",
+        "vivi_notice" => "VIVI_NOTICE",
         "vivi_profile" => "VIVI_PROFILE",
         "vivi_other_tab" => "VIVI_OTHER_TAB",
         "login_required" => "LOGIN_REQUIRED",

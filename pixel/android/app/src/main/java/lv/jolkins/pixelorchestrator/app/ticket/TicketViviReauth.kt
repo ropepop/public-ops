@@ -145,7 +145,8 @@ internal fun ticketViviLogoutBottomRouteObservation(
       TicketVisualPhoneState.ACTIVATED_DETAIL,
       TicketVisualPhoneState.UNACTIVATED_DETAIL,
       TicketVisualPhoneState.LOGIN_REQUIRED,
-      TicketVisualPhoneState.BLOCKED
+      TicketVisualPhoneState.BLOCKED,
+      TicketVisualPhoneState.VIVI_NOTICE
     ) || (expectedTab != null && observation.bottomTab != expectedTab)
   ) return false
   return true
