@@ -59,7 +59,9 @@ and gray from three hours onward. Votes and comments do not renew the sighting
 time. Hidden reports remain excluded; existing storage retention keeps its owner.
 
 A single map tap opens a location draft after the double-tap recognition window;
-double taps zoom without opening reporting. Stop, vehicle and area reporting
+double taps zoom without opening reporting. Hold the second tap and slide down
+to zoom in or up to zoom out; releasing restores ordinary map dragging.
+Stop, vehicle and area reporting
 retain their authentication, duplicate and rate-limit controls.
 
 New vehicle reports can save a public position rounded to 0.001 degrees in
