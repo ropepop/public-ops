@@ -1349,19 +1349,23 @@ body {
 .incident-feed-layout { margin: 20px 24px; }
 
 .incident-feed-layout > .card {
-  background: transparent;
+  background: #fff;
   border: 0;
   border-radius: 0;
   box-shadow: none;
   padding: 0;
+  width: 100%;
 }
 
 .incident-feed-layout > .card > h2 { display: none; }
 
 .incident-feed-layout .incident-card {
+  background: transparent;
+  border: 0;
   border-bottom: 1px solid var(--line);
   border-radius: 0;
   padding: 16px 0;
+  box-shadow: none;
 }
 
 @media (max-width: 1400px) {
@@ -1382,6 +1386,8 @@ body {
   .map-layout { display: block; height: calc(100svh - 124px - env(safe-area-inset-bottom)); }
   .map-layout > .sidebar { display: none; }
   .incident-feed-layout { margin: 0; }
+  .incident-feed-layout > .card { padding: 0 16px; }
+  .incident-feed-layout > .sidebar { width: 100%; }
 
   .product-header {
     align-items: center;

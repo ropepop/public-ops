@@ -1768,6 +1768,7 @@ function refreshPublicProjections(tx: any): void {
   const visibleSinceMs = nowMs - VISIBLE_SIGHTING_WINDOW_MS;
   const incidentSinceMs = nowMs - INCIDENT_LOOKBACK_MS;
   const incidents = new Map<string, any>();
+  const hiddenVehicleSightingTimes = new Set<string>();
 
   for (const row of rowsFrom(tx.db.satiksmebot_stop_sighting.iter())) {
     const sourceCreatedAt = asString(row.createdAt).trim();
@@ -1823,14 +1824,18 @@ function refreshPublicProjections(tx: any): void {
     const sourceCreatedAt = asString(row.createdAt).trim();
     const createdAt = publicTimestamp(sourceCreatedAt);
     const createdMs = parseISO(sourceCreatedAt)?.getTime() || 0;
-    if (row.hidden === true || createdMs <= incidentSinceMs) {
+    if (createdMs <= incidentSinceMs) {
+      continue;
+    }
+    const storedScopeKey = asString(row.scopeKey).trim() || vehicleScopeKey(row);
+    const incidentId = vehicleIncidentID(storedScopeKey);
+    if (row.hidden === true) {
+      hiddenVehicleSightingTimes.add(`${incidentId}|${createdAt}`);
       continue;
     }
     const stopId = asString(row.stopId).trim();
     const stop = stopCatalogRow(tx, stopId);
     const stopName = asString(stop?.name).trim();
-    const storedScopeKey = asString(row.scopeKey).trim() || vehicleScopeKey(row);
-    const incidentId = vehicleIncidentID(storedScopeKey);
     const event = {
       id: asString(row.id).trim(),
       kind: 'report',
@@ -1926,6 +1931,16 @@ function refreshPublicProjections(tx: any): void {
         incidentId,
         createdAt,
       }));
+    }
+  }
+
+  for (const row of rowsFrom(tx.db.satiksmebot_public_vehicle_report_position.iter())) {
+    const incident = incidents.get(asString(row.id).trim());
+    const reportedAt = asString(row.reportedAt).trim();
+    // Public timestamps lose subsecond precision, so a hidden source may share a visible sibling's second.
+    if (incident?.scope !== 'vehicle' || publicTimestamp(incident.lastReportAt) !== reportedAt
+      || hiddenVehicleSightingTimes.has(`${asString(row.id).trim()}|${reportedAt}`)) {
+      tx.db.satiksmebot_public_vehicle_report_position.id.delete(row.id);
     }
   }
 
