@@ -1360,8 +1360,8 @@ pub(crate) fn classify(original: &[i32], resolve_list: bool, today: i64) -> Resu
     let bands = yellow_bands(&p);
     let strong_list = strong_list_chrome(&p);
     let detail_base = activated == "raw_ticket";
-    if ordinary != "control_popup"
-        && ordinary != "generated"
+    // Bright amber also matches the coarse popup's light-dialog color heuristic.
+    if ordinary != "generated"
         && !looks_like_login(&p)
         && let Some((close, anchor)) = announcement(original, &p)
     {

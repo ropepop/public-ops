@@ -47,6 +47,42 @@ class TicketNoticeVisualTest {
     assertNotEquals(first.currentAnchor, otherText.currentAnchor)
   }
 
+  @Test fun brightAmberAnnouncementOverridesOnlyTheCoarsePopupColorMatch() {
+    val pixels = notice(52, 232, 0)
+    for (index in pixels.indices) if (pixels[index] == amber) pixels[index] = 0xffffb900.toInt()
+    assertEquals("control_popup", TicketControlCodeVisualClassifier.classify(compact(pixels)))
+    assertNotice(TicketVisualActionClassifier.classify(pixels))
+    assertNotice(TicketVisualActionClassifier.classifyCurrent(pixels))
+  }
+
+  @Test fun actualControlPopupAndGeneratedLayoutsNeverBecomeAnnouncements() {
+    for (generated in listOf(false, true)) {
+      val pixels = IntArray(384 * 576) { 0xffb0b0b0.toInt() }
+      paint(pixels, 0, 0, 192, 32, 0xff30353a.toInt())
+      paint(pixels, 4, 32, 188, 56, 0xffbf4020.toInt())
+      for (y in 14 until 34) for (x in 8 until 40) {
+        paint(pixels, x * 4, y * 4, x * 4 + 4, y * 4 + 4,
+          if ((x + y) % 2 == 0) -1 else 0xff202020.toInt())
+      }
+      if (generated) {
+        paint(pixels, 28, 120, 164, 140, 0xff202020.toInt())
+        for ((x, y) in listOf(20 to 32, 36 to 31, 38 to 31, 37 to 32)) {
+          paint(pixels, x * 4, y * 4, x * 4 + 4, y * 4 + 4, -1)
+        }
+      } else {
+        paint(pixels, 32, 120, 160, 180, -1)
+        paint(pixels, 124, 156, 168, 176, 0xffffa000.toInt())
+      }
+      assertEquals(if (generated) "generated" else "control_popup",
+        TicketControlCodeVisualClassifier.classify(compact(pixels)))
+      for (result in listOf(TicketVisualActionClassifier.classify(pixels),
+          TicketVisualActionClassifier.classifyCurrent(pixels))) {
+        assertEquals("blocked", result.state)
+        assertNull(result.backBounds)
+      }
+    }
+  }
+
   @Test fun formsConsentPaymentCodeAndAmbiguousCloseNeverGrantDismissal() {
     val base = notice(52, 232, 0)
     val variants = linkedMapOf<String, (IntArray) -> Unit>(
@@ -91,6 +127,10 @@ class TicketNoticeVisualTest {
     assertNull(result.ticketsTabBounds)
     assertNull(result.timeTicketsTabBounds)
     assertTrue(result.cards.isEmpty())
+  }
+
+  private fun compact(pixels: IntArray) = IntArray(48 * 72) {
+    pixels[it / 48 * 8 * 384 + it % 48 * 8]
   }
 
   // Public image projected to 1080x2424, cropped 4/200/3/3, sampled at 384x576; no phone capture.
