@@ -162,6 +162,32 @@ native client was not verified; the user selected browser verification instead.
 The handover record excludes unrelated host credentials, which remain in the
 private working mirror.
 
+### October 9, 2026 polish acceptance
+
+Release `20261009T140757Z` runs source
+`c400050898d6a681b02442d1fca1aace2f9c0b66`. Internal health confirmed the
+clean source identity, and the browser served matching JavaScript/CSS hashes.
+The Satiksme source gate and all 176 app tests passed. Gesture, focused-input,
+retained-detail and Back/refresh regressions failed before their repairs.
+
+Browser checks covered widths 320, 390, 768, 1024 and 1440, phone landscape,
+enlarged text, the 56px mobile header, 44px controls and zero map/navigation gap.
+An isolated shortened viewport verified sheet scrolling, reachable submission,
+and retained input after failure. Fixture reports verified active, cleared and
+old states, long names and Back surviving the timed feed refresh.
+
+Signed-in Brave verified `/app` map/feed navigation, existing vehicle/report
+details, single-tap location drafts after vehicle follow, and one native simulated
+double-tap gesture zooming once without reporting. The live snapshot pointer
+advanced, matching snapshots loaded, and no browser warnings/errors appeared.
+No synthetic production report, vote or comment was submitted. The temporary
+preview, fixture request overrides and viewport overrides were cleaned up.
+
+Physical iPhone Safari toolbar, keyboard, rotation and finger gestures remain
+unverified: iPhone Mirroring timed out connecting. Browser touch simulation is
+not physical-device proof. Native Telegram remains unverified. This polish
+changed no database schema, public API or dependencies.
+
 For authorized runtime changes, from the repo root:
 
 ```sh
