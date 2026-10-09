@@ -190,6 +190,24 @@ unverified: iPhone Mirroring timed out connecting. Browser touch simulation is
 not physical-device proof. Native Telegram remains unverified. This polish
 changed no database schema, public API or dependencies.
 
+### October 9, 2026 one-finger zoom acceptance
+
+Release `20261009T200001Z` runs clean source
+`093a3f8c5b96db13a72283dbb0896a2268a0a50e`. Internal health and the browser
+served the matching app asset hash
+`d852f197dc8b201e3291404ad07d2383720ed50b382e2a5fa80c935caad9b617`.
+The Satiksme source gate, 179 app tests and standard deployment validation
+passed. Three new gesture regressions failed on the previous implementation.
+
+Native simulated touch sequences in isolated and signed-in Brave verified
+tap-and-hold sliding in both directions, reversal, pinch handoff and subsequent
+ordinary dragging. Single-tap location reporting and ordinary double-tap zoom
+remain available; no production report, vote or comment was submitted. Tests
+also cover zoom limits, fractional zoom snapping, held taps and cancellation.
+Temporary preview files, touch logging and viewport overrides were removed.
+Real iPhone Safari touch feel remains unverified. No database, API or dependency
+changes were needed.
+
 For authorized runtime changes, from the repo root:
 
 ```sh
