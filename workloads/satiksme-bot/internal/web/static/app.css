@@ -605,8 +605,8 @@ body {
 .map-loading-indicator {
   position: absolute;
   top: 14px;
-  left: 14px;
-  right: 14px;
+  left: calc(72px + env(safe-area-inset-left));
+  right: calc(14px + env(safe-area-inset-right));
   z-index: 1000;
   padding: 12px 14px;
   border: 1px solid rgba(20, 33, 61, 0.1);
