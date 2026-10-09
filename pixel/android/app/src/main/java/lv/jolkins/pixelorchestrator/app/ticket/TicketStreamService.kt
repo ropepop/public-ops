@@ -3460,7 +3460,15 @@ class TicketStreamService : Service() {
           var result: TicketSelfRecoveryResult? = null
           try {
             if (lease.acquire()) {
-              result = runTicketSelfRecovery(fresh, episode, lease)
+              // Preparing panel protection can consume the original picture's freshness window.
+              val prepared = awaitStableTicketVisualActionObservation(
+                "ticket_self_recovery_prepared", TICKET_ACTION_V3_VISUAL_TIMEOUT_MILLIS, allowUnknown = true
+              )?.takeIf { it.captureGeneration == fresh.captureGeneration }
+              result = if (prepared != null) runTicketSelfRecovery(prepared, episode, lease) else {
+                val failed = episode.copy(attention = true, reason = "ticket_action_visual_unproved")
+                persistTicketSelfRecovery(failed)
+                TicketSelfRecoveryResult(failed.reason, fresh, failed, false)
+              }
             }
           } finally {
             withContext(NonCancellable) {
@@ -7698,7 +7706,7 @@ class TicketStreamService : Service() {
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
     private const val SERVICE_DESTROY_JOIN_TIMEOUT_MILLIS = 12_000L
-    const val SERVER_VERSION = "ticket-stream-2026-10-09-self-recovery-v398"
+    const val SERVER_VERSION = "ticket-stream-2026-10-09-self-recovery-v399"
     private const val FRAME_ENVELOPE_VERSION = "tsf3"
     private const val TICKET_SESSION_IDLE = "idle"
     private const val TICKET_SESSION_STARTING = "starting"
