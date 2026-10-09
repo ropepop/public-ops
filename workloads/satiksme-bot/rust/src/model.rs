@@ -116,6 +116,16 @@ pub struct VehicleSighting {
     pub hidden: bool,
     #[serde(rename = "createdAt", deserialize_with = "null_default")]
     pub created_at: Time,
+    #[serde(rename = "sightingLocation", skip_serializing_if = "Option::is_none")]
+    pub sighting_location: Option<ReportLocation>,
+}
+
+#[derive(Clone, Default, Debug, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ReportLocation {
+    pub latitude: f64,
+    pub longitude: f64,
+    pub reported_at: Time,
 }
 
 #[derive(Clone, Default, Debug, Serialize, Deserialize)]
@@ -162,6 +172,8 @@ pub struct VehicleReportInput {
     pub departure_seconds: i64,
     #[serde(rename = "liveRowId", deserialize_with = "null_default")]
     pub live_row_id: String,
+    pub latitude: Option<f64>,
+    pub longitude: Option<f64>,
 }
 
 #[derive(Clone, Default, Debug, Serialize, Deserialize)]
@@ -491,6 +503,8 @@ pub struct IncidentSummary {
     pub vehicle: Option<IncidentVehicleContext>,
     #[serde(rename = "area", skip_serializing_if = "Option::is_none")]
     pub area: Option<IncidentAreaContext>,
+    #[serde(rename = "sightingLocation", skip_serializing_if = "Option::is_none")]
+    pub sighting_location: Option<ReportLocation>,
 }
 
 #[derive(Clone, Default, Debug, Serialize, Deserialize)]

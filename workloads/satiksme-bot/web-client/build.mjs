@@ -16,6 +16,7 @@ const publicGeneratedFiles = [
   "satiksmebot_public_live_snapshot_state_table.ts",
   "satiksmebot_public_stop_sighting_table.ts",
   "satiksmebot_public_vehicle_sighting_table.ts",
+  "satiksmebot_public_vehicle_report_position_table.ts",
 ];
 
 rmSync(generatedDir, { recursive: true, force: true });

@@ -23,6 +23,7 @@ import PublicIncidentEventRow from "./generated/satiksmebot_public_incident_even
 import PublicLiveSnapshotStateRow from "./generated/satiksmebot_public_live_snapshot_state_table";
 import PublicStopSightingRow from "./generated/satiksmebot_public_stop_sighting_table";
 import PublicVehicleSightingRow from "./generated/satiksmebot_public_vehicle_sighting_table";
+import PublicVehicleReportPositionRow from "./generated/satiksmebot_public_vehicle_report_position_table";
 
 const PublicVehicleContextDoc = __t.object("SatiksmeVehicleContextDoc", {
   stopId: __t.string(),
@@ -146,6 +147,16 @@ const tablesSchema = __schema({
       { name: "satiksmebot_public_vehicle_sighting_id_key", constraint: "unique", columns: ["id"] },
     ],
   }, PublicVehicleSightingRow),
+  satiksmebot_public_vehicle_report_position: __table({
+    name: "satiksmebot_public_vehicle_report_position",
+    indexes: [
+      { accessor: "id", name: "satiksmebot_public_vehicle_report_position_id_idx_btree", algorithm: "btree", columns: ["id"] },
+      { accessor: "reportedAt", name: "satiksmebot_public_vehicle_report_position_reported_at_idx_btree", algorithm: "btree", columns: ["reportedAt"] },
+    ],
+    constraints: [
+      { name: "satiksmebot_public_vehicle_report_position_id_key", constraint: "unique", columns: ["id"] },
+    ],
+  }, PublicVehicleReportPositionRow),
 });
 
 const reducersSchema = __reducers();

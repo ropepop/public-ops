@@ -1,5 +1,11 @@
 use super::{request::RequestData, server::Server, *};
-use crate::{Result, model::*, privacy::normalize_area, reports::RateLimit, time::Time};
+use crate::{
+    Result,
+    model::*,
+    privacy::{normalize_area, vehicle_report_location},
+    reports::RateLimit,
+    time::Time,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -324,6 +330,9 @@ impl Server {
                 input.stop_id.clear();
                 if input.mode.trim().is_empty() || input.route_label.trim().is_empty() {
                     return Ok(error(400, "mode and routeLabel are required"));
+                }
+                if let Err(e) = vehicle_report_location(&input, now) {
+                    return Ok(error(400, &e.to_string()));
                 }
                 let (result, item) = self.reports.submit_vehicle(user, &input, now).await?;
                 if result.accepted

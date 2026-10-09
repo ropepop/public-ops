@@ -102,6 +102,24 @@ pub fn existing_vehicle_scope(item: &VehicleSighting) -> String {
         ..Default::default()
     })
 }
+pub fn vehicle_report_location(
+    input: &VehicleReportInput,
+    now: Time,
+) -> Result<Option<ReportLocation>> {
+    match (input.latitude, input.longitude) {
+        (None, None) => Ok(None),
+        (Some(latitude), Some(longitude))
+            if coordinate(latitude, -90.0, 90.0) && coordinate(longitude, -180.0, 180.0) =>
+        {
+            Ok(Some(ReportLocation {
+                latitude: (latitude * 1000.0).round() / 1000.0,
+                longitude: (longitude * 1000.0).round() / 1000.0,
+                reported_at: public_time(now),
+            }))
+        }
+        _ => Err("invalid vehicle report coordinates".into()),
+    }
+}
 pub fn normalize_area(input: &AreaReportInput) -> Result<AreaReportInput> {
     let description = input
         .description
@@ -236,6 +254,18 @@ fn public_vehicle_id(current: &str, vehicle: Option<&IncidentVehicleContext>) ->
 pub fn redact_summary(mut item: IncidentSummary) -> IncidentSummary {
     item.last_reporter = "anonīmi".into();
     item.last_report_at = public_time(item.last_report_at);
+    item.sighting_location = item.sighting_location.and_then(|location| {
+        vehicle_report_location(
+            &VehicleReportInput {
+                latitude: Some(location.latitude),
+                longitude: Some(location.longitude),
+                ..Default::default()
+            },
+            location.reported_at,
+        )
+        .ok()
+        .flatten()
+    });
     if item.scope.trim().eq_ignore_ascii_case("area") {
         item.scope = "area".into();
         item.subject_id.clear();

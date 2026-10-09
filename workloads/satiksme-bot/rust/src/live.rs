@@ -373,10 +373,7 @@ pub fn enrich(vehicles: &mut [Vehicle], sightings: &[Value], incidents: &[Value]
         v.incidents.clear();
     }
     for item in incidents {
-        if text(item, "scope") != "vehicle"
-            || item["resolved"] == true
-            || !item["vehicle"].is_object()
-        {
+        if text(item, "scope") != "vehicle" || !item["vehicle"].is_object() {
             continue;
         }
         if let Some(index) = best_match(vehicles, &item["vehicle"]) {

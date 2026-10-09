@@ -51,6 +51,31 @@ incidents; Telegram login enables reporting, votes and comments. Browser login
 uses `telegram-login.js?3` and verified `id_token`; Mini Apps retain their
 Telegram init-data path.
 
+## Map and report presentation
+
+The map and report feed retain sightings for 24 hours. A report is orange
+while recent, green when `CLEARED` votes strictly outnumber `ONGOING` votes,
+and gray from three hours onward. Votes and comments do not renew the sighting
+time. Hidden reports remain excluded; existing storage retention keeps its owner.
+
+A single map tap opens a location draft after the double-tap recognition window;
+double taps zoom without opening reporting. Stop, vehicle and area reporting
+retain their authentication, duplicate and rate-limit controls.
+
+New vehicle reports can save a public position rounded to 0.001 degrees in
+`satiksmebot_public_vehicle_report_position`. Recent reports attach to a matching
+live vehicle; historical or unmatched reports use the saved sighting position.
+Older records without coordinates remain available in the feed. Existing vehicle
+submission stays compatible; coordinate-capable clients use
+`satiksmebot_submit_vehicle_report_at_location`.
+
+Database publication is separate from the Docker deployment. Publish to the
+explicit configured server and database with `--delete-data=never`; never reset
+the database for this additive update. Before publishing, run
+`python3 rust/tests/runtime_database.py` from this workload. It upgrades a populated
+disposable baseline database, checks reports/votes/comments and saved positions,
+then verifies persistence and older-client compatibility after restart.
+
 ## Private analyzer operations
 
 The public container requires `SATIKSME_CHAT_ANALYZER_ENABLED=false` and

@@ -341,6 +341,7 @@ impl Reports {
         options: &SubmitOptions,
     ) -> Result<(ReportResult, Option<VehicleSighting>)> {
         let _owner = self.vehicle.lock().await;
+        let sighting_location = vehicle_report_location(input, now)?;
         let scope = vehicle_scope(input);
         let incident = vehicle_id(&scope);
         let (id, idempotent) = options.report_id("vehicle", user);
@@ -387,6 +388,7 @@ impl Reports {
                 .into(),
             created_at: now.utc(),
             hidden: options.hidden,
+            sighting_location,
             ..Default::default()
         };
         let result = if item.hidden {
@@ -612,7 +614,6 @@ impl Reports {
             .public_incidents(user, 0)
             .await?
             .into_iter()
-            .filter(|i| !i.resolved)
             .map(redact_summary)
             .collect())
     }

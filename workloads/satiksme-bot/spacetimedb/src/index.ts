@@ -10,9 +10,9 @@ import {
 const SATIKSMEBOT_DB_PREFIX = 'satiksmebot_';
 const SATIKSMEBOT_SCHEMA_MODULE = 'satiksme-bot';
 const SATIKSMEBOT_SCHEMA_VERSION = '2026-05-11-public-direct-privacy-v2';
-const VISIBLE_SIGHTING_WINDOW_MS = 30 * 60 * 1000;
+const VISIBLE_SIGHTING_WINDOW_MS = 24 * 60 * 60 * 1000;
+const USER_SIGHTING_WINDOW_MS = 30 * 60 * 1000;
 const INCIDENT_LOOKBACK_MS = 24 * 60 * 60 * 1000;
-const INCIDENT_RESOLVED_VOTE_COUNT = 2;
 const REPORT_DEDUPE_WINDOW_MS = 90 * 1000;
 const SAME_VOTE_WINDOW_MS = 30 * 60 * 1000;
 const MAP_REPORT_WINDOW_MS = 30 * 60 * 1000;
@@ -330,6 +330,16 @@ const satiksmebot_public_vehicle_sighting = table(
   }
 );
 
+const satiksmebot_public_vehicle_report_position = table(
+  { name: named('public_vehicle_report_position'), public: true },
+  {
+    id: t.string().primaryKey(),
+    latitude: t.number(),
+    longitude: t.number(),
+    reportedAt: t.string().index(),
+  }
+);
+
 const satiksmebot_public_area_report = table(
   { name: named('public_area_report'), public: true },
   {
@@ -454,6 +464,7 @@ const spacetimedb: any = schema(
     satiksmebot_chat_analyzer_batch_message,
     satiksmebot_public_stop_sighting,
     satiksmebot_public_vehicle_sighting,
+    satiksmebot_public_vehicle_report_position,
     satiksmebot_public_area_report,
     satiksmebot_public_incident,
     satiksmebot_public_incident_event,
@@ -721,6 +732,27 @@ function roundCoordinate(value: number): number {
 
 function publicAreaCoordinate(value: number): number {
   return Math.round(value * 1000) / 1000;
+}
+
+function normalizePublicVehicleReportLocation(payload: any, reportedAt: string) {
+  const rawLatitude = payload?.latitude;
+  const rawLongitude = payload?.longitude;
+  if (typeof rawLatitude !== 'number' || typeof rawLongitude !== 'number'
+    || !validCoordinate(rawLatitude, -90, 90) || !validCoordinate(rawLongitude, -180, 180)) {
+    throw new SenderError('invalid coordinates');
+  }
+  const latitude = roundCoordinate(rawLatitude);
+  const longitude = roundCoordinate(rawLongitude);
+  return {
+    latitude: publicAreaCoordinate(latitude),
+    longitude: publicAreaCoordinate(longitude),
+    reportedAt: publicTimestamp(reportedAt),
+  };
+}
+
+function savePublicVehicleReportPosition(tx: any, incidentId: string, location: any) {
+  tx.db.satiksmebot_public_vehicle_report_position.id.delete(incidentId);
+  tx.db.satiksmebot_public_vehicle_report_position.insert({ id: incidentId, ...location });
 }
 
 function publicAreaRadius(value: unknown): number {
@@ -1741,7 +1773,7 @@ function refreshPublicProjections(tx: any): void {
     const sourceCreatedAt = asString(row.createdAt).trim();
     const createdAt = publicTimestamp(sourceCreatedAt);
     const createdMs = parseISO(sourceCreatedAt)?.getTime() || 0;
-    if (row.hidden === true || createdMs < incidentSinceMs) {
+    if (row.hidden === true || createdMs <= incidentSinceMs) {
       continue;
     }
     const stopId = asString(row.stopId).trim();
@@ -1776,7 +1808,7 @@ function refreshPublicProjections(tx: any): void {
       current.subjectName = stopName || stopId;
     }
     incidents.set(incidentId, current);
-    if (createdMs >= visibleSinceMs) {
+    if (createdMs > visibleSinceMs) {
       tx.db.satiksmebot_public_stop_sighting.insert({
         id: publicStopSightingID(asString(row.id).trim()),
         incidentId,
@@ -1791,7 +1823,7 @@ function refreshPublicProjections(tx: any): void {
     const sourceCreatedAt = asString(row.createdAt).trim();
     const createdAt = publicTimestamp(sourceCreatedAt);
     const createdMs = parseISO(sourceCreatedAt)?.getTime() || 0;
-    if (row.hidden === true || createdMs < incidentSinceMs) {
+    if (row.hidden === true || createdMs <= incidentSinceMs) {
       continue;
     }
     const stopId = asString(row.stopId).trim();
@@ -1830,7 +1862,7 @@ function refreshPublicProjections(tx: any): void {
       current.vehicle = vehicle;
     }
     incidents.set(incidentId, current);
-    if (createdMs >= visibleSinceMs) {
+    if (createdMs > visibleSinceMs) {
       tx.db.satiksmebot_public_vehicle_sighting.insert({
         id: publicVehicleSightingID(asString(row.id).trim()),
         incidentId,
@@ -1851,7 +1883,7 @@ function refreshPublicProjections(tx: any): void {
     const sourceCreatedAt = asString(row.createdAt).trim();
     const createdAt = publicTimestamp(sourceCreatedAt);
     const createdMs = parseISO(sourceCreatedAt)?.getTime() || 0;
-    if (row.hidden === true || createdMs < incidentSinceMs) {
+    if (row.hidden === true || createdMs <= incidentSinceMs) {
       continue;
     }
     const scopeKey = asString(row.scopeKey).trim() || areaScopeKey(row);
@@ -1888,7 +1920,7 @@ function refreshPublicProjections(tx: any): void {
       current.area = area;
     }
     incidents.set(incidentId, current);
-    if (createdMs >= visibleSinceMs) {
+    if (createdMs > visibleSinceMs) {
       tx.db.satiksmebot_public_area_report.insert(publicAreaReportPayload({
         ...row,
         incidentId,
@@ -1938,13 +1970,12 @@ function refreshPublicProjections(tx: any): void {
         clearedVotes += 1;
       }
     }
-    const resolved = clearedVotes >= INCIDENT_RESOLVED_VOTE_COUNT;
+    const resolved = clearedVotes > ongoingVotes;
     const active = !resolved;
     unifiedEvents.sort((left: any, right: any) => compareTimeAscending(asString(left.createdAt), asString(right.createdAt)));
     if (voteEvents.length > 0) {
       const latestEvent = voteEvents.slice().sort((left: any, right: any) => compareTimeDescending(asString(left.createdAt), asString(right.createdAt)))[0];
       incident.lastReportName = incidentVoteLabel(asString(latestEvent.value));
-      incident.lastReportAt = publicTimestamp(latestEvent.createdAt);
       incident.lastReporter = publicIncidentNickname();
     }
     tx.db.satiksmebot_public_incident.insert({
@@ -2011,13 +2042,31 @@ function incidentSummaryPayload(tx: any, row: any, viewerStableId: string) {
     active: row.active === true,
     resolved: row.resolved === true,
     vehicle: row.vehicle || undefined,
+    sightingLocation: row.scope === 'vehicle' ? vehicleReportPositionContext(tx, asString(row.id).trim()) : undefined,
     area: incidentAreaContext(row.area),
   };
 }
 
+function vehicleReportPositionContext(tx: any, incidentId: string) {
+  const row = tx.db.satiksmebot_public_vehicle_report_position.id.find(incidentId);
+  if (!row) {
+    return undefined;
+  }
+  const latitude = Number(row.latitude);
+  const longitude = Number(row.longitude);
+  const reportedAt = publicTimestamp(row.reportedAt);
+  if (!validCoordinate(latitude, -90, 90) || !validCoordinate(longitude, -180, 180)
+    || (parseISO(reportedAt)?.getTime() || 0) <= nowDate(tx).getTime() - INCIDENT_LOOKBACK_MS) {
+    return undefined;
+  }
+  return { latitude, longitude, reportedAt };
+}
+
 function visibleSightingsPayload(tx: any, stopId: string, limit: number) {
   const cleanStopId = stopId.trim();
+  const sinceMs = nowDate(tx).getTime() - VISIBLE_SIGHTING_WINDOW_MS;
   let stopSightings = rowsFrom(tx.db.satiksmebot_public_stop_sighting.iter())
+    .filter((row) => (parseISO(asString(row.createdAt))?.getTime() || 0) > sinceMs)
     .filter((row) => !cleanStopId || asString(row.stopId).trim() === cleanStopId)
     .sort((left, right) => compareTimeDescending(asString(left.createdAt), asString(right.createdAt)))
     .map((row) => ({
@@ -2027,6 +2076,7 @@ function visibleSightingsPayload(tx: any, stopId: string, limit: number) {
       createdAt: publicTimestamp(row.createdAt),
     }));
   let vehicleSightings = rowsFrom(tx.db.satiksmebot_public_vehicle_sighting.iter())
+    .filter((row) => (parseISO(asString(row.createdAt))?.getTime() || 0) > sinceMs)
     .filter((row) => !cleanStopId || asString(row.stopId).trim() === cleanStopId)
     .sort((left, right) => compareTimeDescending(asString(left.createdAt), asString(right.createdAt)))
     .map((row) => ({
@@ -2041,6 +2091,7 @@ function visibleSightingsPayload(tx: any, stopId: string, limit: number) {
       createdAt: publicTimestamp(row.createdAt),
     }));
   let areaReports = cleanStopId ? [] : rowsFrom(tx.db.satiksmebot_public_area_report.iter())
+    .filter((row) => (parseISO(asString(row.createdAt))?.getTime() || 0) > sinceMs)
     .sort((left, right) => compareTimeDescending(asString(left.createdAt), asString(right.createdAt)))
     .map((row) => publicAreaReportPayload(row));
   if (limit > 0) {
@@ -2056,7 +2107,7 @@ function visibleSightingsPayload(tx: any, stopId: string, limit: number) {
 }
 
 function userSightingsPayload(tx: any, stableId: string, stopId: string, limit: number) {
-  const sinceMs = nowDate(tx).getTime() - VISIBLE_SIGHTING_WINDOW_MS;
+  const sinceMs = nowDate(tx).getTime() - USER_SIGHTING_WINDOW_MS;
   const cleanStopId = stopId.trim();
   let stopSightings = rowsFrom(tx.db.satiksmebot_stop_sighting.stableId.filter(stableId))
     .filter((row) => {
@@ -2182,7 +2233,7 @@ function submitStopReportImpl(tx: any, stopId: string, bundleVersion: string, bu
   return serialize({ accepted: true, deduped: false, incidentId });
 }
 
-function submitVehicleReportImpl(tx: any, payload: any, bundleVersion: string, bundleGeneratedAt: string) {
+function submitVehicleReportImpl(tx: any, payload: any, bundleVersion: string, bundleGeneratedAt: string, location?: any) {
   const reporter = ensureReporter(tx);
   requireActiveBundle(tx, bundleVersion, bundleGeneratedAt);
   const stopId = asString(payload?.stopId).trim();
@@ -2228,6 +2279,9 @@ function submitVehicleReportImpl(tx: any, payload: any, bundleVersion: string, b
   tx.db.satiksmebot_vehicle_sighting.insert(sighting);
   if (sighting.hidden !== true) {
     recordReporterIncidentVote(tx, reporter, incidentId, 'ONGOING', 'map_report', sighting.id, createdAt);
+    if (location) {
+      savePublicVehicleReportPosition(tx, incidentId, normalizePublicVehicleReportLocation(location, createdAt));
+    }
   }
   refreshPublicProjections(tx);
   return serialize({ accepted: true, deduped: false, incidentId });
@@ -2316,7 +2370,11 @@ function recordServiceStopSightingWithVotePayload(tx: any, sightingJson: string,
 }
 
 function recordServiceVehicleSightingWithVotePayload(tx: any, sightingJson: string, voteJson: string, eventJson: string, dedupeSeconds: number) {
-  const sighting = sanitizeVehicleSighting(tx, parseJSON(sightingJson, 'invalid vehicle sighting'));
+  const source = parseJSON(sightingJson, 'invalid vehicle sighting');
+  const sighting = sanitizeVehicleSighting(tx, source);
+  const location = source?.sightingLocation
+    ? normalizePublicVehicleReportLocation(source.sightingLocation, sighting.createdAt)
+    : undefined;
   const vote = sanitizeIncidentVote(tx, parseJSON(voteJson, 'invalid vote'));
   const event = sanitizeIncidentVoteEvent(tx, parseJSON(eventJson, 'invalid vote event'));
   validateServiceReportVotePair(sighting, vote, event, vehicleIncidentID(asString(sighting.scopeKey).trim()));
@@ -2345,6 +2403,9 @@ function recordServiceVehicleSightingWithVotePayload(tx: any, sightingJson: stri
   tx.db.satiksmebot_vehicle_sighting.insert(sighting);
   if (sighting.hidden !== true) {
     recordIncidentVoteAction(tx, vote, event);
+    if (location) {
+      savePublicVehicleReportPosition(tx, vehicleIncidentID(asString(sighting.scopeKey).trim()), location);
+    }
   }
   refreshPublicProjections(tx);
   return { deduped: false };
@@ -2517,7 +2578,9 @@ function liveViewerVisible(tx: any, sessionId: string): boolean {
 
 function listPublicIncidentsPayload(tx: any, limit: number) {
   const viewerStableId = optionalViewerStableId(tx);
+  const sinceMs = nowDate(tx).getTime() - INCIDENT_LOOKBACK_MS;
   const items = rowsFrom(tx.db.satiksmebot_public_incident.iter())
+    .filter((row) => (parseISO(asString(row.lastReportAt))?.getTime() || 0) > sinceMs)
     .sort((left, right) => compareTimeDescending(asString(left.lastReportAt), asString(right.lastReportAt)))
     .map((row) => incidentSummaryPayload(tx, row, viewerStableId));
   const max = Number(limit) || 0;
@@ -2529,6 +2592,9 @@ function listPublicIncidentsPayload(tx: any, limit: number) {
 
 function publicIncidentDetailPayload(tx: any, incidentId: string) {
   const row = incidentMustExist(tx, incidentId);
+  if ((parseISO(asString(row.lastReportAt))?.getTime() || 0) <= nowDate(tx).getTime() - INCIDENT_LOOKBACK_MS) {
+    throw new SenderError('incident not found');
+  }
   const viewerStableId = optionalViewerStableId(tx);
   const summary = incidentSummaryPayload(tx, row, viewerStableId);
   const events = rowsFrom(tx.db.satiksmebot_public_incident_event.incidentId.filter(summary.id))
@@ -2848,6 +2914,28 @@ export const submitVehicleReport = spacetimedb.procedure(
   },
   t.string(),
   (ctx, args) => ctx.withTx((tx) => submitVehicleReportImpl(tx, args, args.bundleVersion, args.bundleGeneratedAt))
+);
+
+export const submitVehicleReportAtLocation = spacetimedb.procedure(
+  { name: named('submit_vehicle_report_at_location') },
+  {
+    stopId: t.string(),
+    mode: t.string(),
+    routeLabel: t.string(),
+    direction: t.string(),
+    destination: t.string(),
+    departureSeconds: t.u32(),
+    liveRowId: t.string(),
+    bundleVersion: t.string(),
+    bundleGeneratedAt: t.string(),
+    latitude: t.number(),
+    longitude: t.number(),
+  },
+  t.string(),
+  (ctx, args) => ctx.withTx((tx) => {
+    const location = normalizePublicVehicleReportLocation(args, nowISO(tx));
+    return submitVehicleReportImpl(tx, args, args.bundleVersion, args.bundleGeneratedAt, location);
+  })
 );
 
 export const submitAreaReport = spacetimedb.procedure(
@@ -3601,7 +3689,7 @@ export const serviceCleanupExpiredState = spacetimedb.procedure(
   { name: named('service_cleanup_expired_state') },
   { nowIso: t.string(), cutoffIso: t.string() },
   t.string(),
-  (ctx, { cutoffIso }) => ctx.withTx((tx) => {
+  (ctx, { nowIso, cutoffIso }) => ctx.withTx((tx) => {
     requireServiceRole(tx);
     const cutoffMs = parseISO(cutoffIso)?.getTime() || 0;
     let stopDeleted = 0;
@@ -3619,6 +3707,12 @@ export const serviceCleanupExpiredState = spacetimedb.procedure(
       if (createdMs < cutoffMs) {
         tx.db.satiksmebot_vehicle_sighting.id.delete(row.id);
         vehicleDeleted += 1;
+      }
+    }
+    const positionCutoffMs = (parseISO(asString(nowIso))?.getTime() || nowDate(tx).getTime()) - INCIDENT_LOOKBACK_MS;
+    for (const row of rowsFrom(tx.db.satiksmebot_public_vehicle_report_position.iter())) {
+      if ((parseISO(asString(row.reportedAt))?.getTime() || 0) <= positionCutoffMs) {
+        tx.db.satiksmebot_public_vehicle_report_position.id.delete(row.id);
       }
     }
     for (const row of rowsFrom(tx.db.satiksmebot_area_report.iter())) {
