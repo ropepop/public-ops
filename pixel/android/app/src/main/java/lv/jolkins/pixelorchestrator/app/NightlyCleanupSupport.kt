@@ -105,7 +105,13 @@ internal class NightlyCleanupSupport(
     val startedAt = Instant.now()
     val config = stackStore.loadConfigOrDefault()
     return runCatching {
-      val syncResult = runtimeInstaller.syncBundledRuntimeAssets(assetProvider, component = CLEANUP_ASSET_SCOPE)
+      val syncResult = if (dryRun) {
+        val capability = rootExecutor.run("/data/local/pixel-stack/bin/pixel-runtime-cleanup --preview-capability")
+        lv.jolkins.pixelorchestrator.runtimeinstaller.SyncResult(
+          capability.ok && capability.stdout.trim() == "cleanup-preview-v1",
+          "Preview requires a separately updated cleanup runtime"
+        )
+      } else runtimeInstaller.syncBundledRuntimeAssets(assetProvider, component = CLEANUP_ASSET_SCOPE)
       if (!syncResult.success) {
         return@runCatching persistReport(
           config = config,
@@ -421,7 +427,7 @@ internal class NightlyCleanupSupport(
     val dryRunArg = if (dryRun) " --dry-run" else ""
     val retiredDnsArg = if (retiredDns) " --retired-dns" else ""
     val cleanupCommand = buildString {
-      append(singleQuote(CLEANUP_SCRIPT_PATH))
+      append(singleQuote(if (dryRun) "/data/local/pixel-stack/bin/pixel-runtime-cleanup" else CLEANUP_SCRIPT_PATH))
       append(" --protected-list ")
       append(singleQuote(protectedListPath))
       append(" --stack-base ")
@@ -460,8 +466,9 @@ internal class NightlyCleanupSupport(
     val outputPath = "$outputDir/$fileName"
     val durableSummary=NativeCleanupPolicy.value<CleanupReport>("durable_report",json.encodeToJsonElement(report))
     writeRootFile(outputPath, json.encodeToString(CleanupReport.serializer(), durableSummary), mode = "0600")
+    val reportFilter = if (report.dryRun) "-name 'cleanup-*-dry-run.json'" else "-name 'cleanup-*.json' ! -name '*-dry-run.json'"
     val pruneResult = rootExecutor.runScript(
-      "find ${singleQuote(outputDir)} -mindepth 1 -maxdepth 1 -type f -name 'cleanup-*.json' ! -path ${singleQuote(outputPath)} -exec rm -f '{}' '+'"
+      "find ${singleQuote(outputDir)} -mindepth 1 -maxdepth 1 -type f $reportFilter ! -path ${singleQuote(outputPath)} -exec rm -f '{}' '+'"
     )
     if (!pruneResult.ok) {
       Log.w(TAG, "cleanup_report_prune_failed detail=${abbreviate(pruneResult.stderr)}")

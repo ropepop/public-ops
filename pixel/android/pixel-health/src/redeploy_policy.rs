@@ -122,7 +122,7 @@ fn spec(component: &str) -> Result<Value, String> {
         "releaseManifestComponent":if release {Some(runtime)} else {None},"releaseInstallComponent":if release {Some(runtime)} else {None},
         "runtimeAction":action,"runtimeActionComponent":runtime,"stopComponent":runtime,"requiresQuiescentInstall":quiescent,
         "quiescenceProbeAdapter":probe,"quiescenceProbeScript":"","staleCleanupCommand":cleanup,
-        "rollbackStrategy":if quiescent {"PREVIOUS_CURRENT_RELEASE"} else {"NONE"},"rollbackComponent":component,
+        "rollbackStrategy":if quiescent || matches!(component,"ssh"|"vpn") {"PREVIOUS_CURRENT_RELEASE"} else {"NONE"},"rollbackComponent":component,
         "retryBudget":if quiescent {1} else {0},"healthGateComponents":gates,"targetComponents":targets,"requiresReleaseManifest":release}),
     )
 }

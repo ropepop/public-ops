@@ -115,10 +115,18 @@ class SupervisorParityTest {
       call(new,"ensureBackoffPolicy",b.name,StackConfigV1())
       val expected=suspendCall(old,"restartIfUnhealthy",a.name,observed,state)!!
       val actual=suspendCall(new,"restartIfUnhealthy",b.name,observed,state)!!
-      assertEquals(property(expected,"state"),property(actual,"state"))
-      assertEquals(Json.encodeToString(property(expected,"state") as StackStateV1),Json.encodeToString(property(actual,"state") as StackStateV1))
+      if (!observed && !rechecked && !stopOk) {
+        // A failed stop now refuses start; the frozen owner documents the unsafe old behavior.
+        val actualState = property(actual,"state") as StackStateV1
+        assertEquals(ServiceStatus.DEGRADED, actualState.services[b.name]?.status)
+        assertFalse(actualState.operationLog.last().success)
+        assertEquals(listOf("health","stop"), b.calls)
+      } else {
+        assertEquals(property(expected,"state"),property(actual,"state"))
+        assertEquals(Json.encodeToString(property(expected,"state") as StackStateV1),Json.encodeToString(property(actual,"state") as StackStateV1))
+        assertEquals(a.calls,b.calls)
+      }
       assertEquals(property(expected,"delayMillis"),property(actual,"delayMillis"))
-      assertEquals(a.calls,b.calls)
     }
   }
 

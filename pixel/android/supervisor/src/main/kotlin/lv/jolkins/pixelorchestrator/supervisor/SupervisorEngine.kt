@@ -7,6 +7,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import lv.jolkins.pixelorchestrator.coreconfig.HealthSnapshot
 import lv.jolkins.pixelorchestrator.coreconfig.ServiceRuntimeState
 import lv.jolkins.pixelorchestrator.coreconfig.ServiceStatus
@@ -24,6 +26,13 @@ class SupervisorEngine(
 ) : SupervisorControl {
   private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
   private var loopJob: Job? = null
+  private val pausedRecovery = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+  private val lifecycleMutex = Mutex()
+  override suspend fun pauseRecovery(component: String, paused: Boolean) {
+    lifecycleMutex.withLock {
+      if (paused) pausedRecovery.add(component) else pausedRecovery.remove(component)
+    }
+  }
   private val backoffs = mutableMapOf<String, BackoffPolicy>()
   private val unhealthyCounts = mutableMapOf<String, Int>()
   private var managementPendingSshRestart = false
@@ -124,8 +133,9 @@ class SupervisorEngine(
     val ok = controller.stop()
     val state = stateStore.loadStateOrDefault()
       .appendEvent(component, "stop", ok, "manual stop component")
-      .markComponent(component, ServiceStatus.STOPPED, if (ok) "" else "stop failed", countAsRestart = false)
+      .markComponent(component, if (ok) ServiceStatus.STOPPED else ServiceStatus.DEGRADED, if (ok) "" else "stop failed", countAsRestart = false)
     stateStore.saveState(state)
+    check(ok) { "Component $component stop failed" }
   }
 
   override suspend fun restart(component: String) {
@@ -518,7 +528,8 @@ class SupervisorEngine(
       target = "ssh",
       state = state,
       reason = managementAuthReason(snapshot),
-      detail = "auth drift repair"
+      detail = "auth drift repair",
+      authenticationRepair = true
     )
   }
 
@@ -622,7 +633,11 @@ class SupervisorEngine(
     return next
   }
 
-  private suspend fun restartIfUnhealthy(name: String, healthy: Boolean, state: StackStateV1): RestartOutcome {
+  private suspend fun restartIfUnhealthy(name: String, healthy: Boolean, state: StackStateV1): RestartOutcome =
+    lifecycleMutex.withLock { restartIfUnhealthyOwned(name, healthy, state) }
+
+  private suspend fun restartIfUnhealthyOwned(name: String, healthy: Boolean, state: StackStateV1): RestartOutcome {
+    if (name in pausedRecovery) return RestartOutcome(state)
     val controller = components[name] ?: return RestartOutcome(state)
     if (healthy) {
       backoffs[name]?.reset()
@@ -651,7 +666,7 @@ class SupervisorEngine(
     }
 
     val stopOk = controller.stop()
-    val ok = controller.start()
+    val ok = stopOk && controller.start()
     return RestartOutcome(
       state = state
         .appendEvent(name, "auto_restart", ok, "delay=${decision.sleepSeconds}s rapid=${decision.rapidCount} stop=${if (stopOk) "ok" else "failed"}")
@@ -661,13 +676,22 @@ class SupervisorEngine(
   }
 
   private suspend fun restartComponentForManagement(
+    target: String, state: StackStateV1, reason: String, detail: String, authenticationRepair: Boolean = false
+  ): RestartOutcome = lifecycleMutex.withLock {
+    restartManagementTarget(target, state, reason, detail, authenticationRepair)
+  }
+
+  private suspend fun restartManagementTarget(
     target: String,
     state: StackStateV1,
     reason: String,
-    detail: String
+    detail: String,
+    authenticationRepair: Boolean
   ): RestartOutcome {
     val controller = components[target] ?: return RestartOutcome(state)
-    if (controller.health()) {
+    if (target in pausedRecovery) return RestartOutcome(state)
+    val recovered = if (authenticationRepair) healthChecker.check(configProvider()).managementAuthHealthy else controller.health()
+    if (recovered) {
       return RestartOutcome(
         state = state
           .appendEvent("management", "auto_recovery_skipped", true, "target=$target reason=$reason detail=$detail recovered_before_restart")
@@ -675,11 +699,12 @@ class SupervisorEngine(
         delayMillis = 0L
       )
     }
-    controller.stop()
-    val ok = controller.start()
+    val stopped = controller.stop()
+    val started = stopped && controller.start()
+    val ok = started && (!authenticationRepair || healthChecker.check(configProvider()).managementAuthHealthy)
     return RestartOutcome(
       state = state
-        .appendEvent("management", "auto_recovery", ok, "target=$target reason=$reason detail=$detail")
+          .appendEvent("management", "auto_recovery", ok, "target=$target reason=$reason detail=$detail stop=$stopped")
         .markComponent(target, if (ok) ServiceStatus.RUNNING else ServiceStatus.DEGRADED, if (ok) "" else "restart failed"),
       delayMillis = 0L
     )

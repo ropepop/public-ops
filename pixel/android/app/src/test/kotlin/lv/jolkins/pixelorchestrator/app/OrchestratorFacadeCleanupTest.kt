@@ -133,6 +133,7 @@ class OrchestratorFacadeCleanupTest {
     assertTrue(result.success)
     assertTrue(result.message.contains("Cleanup dry-run complete"))
     assertTrue(rootExecutor.commands.any { it.contains("su -M -c") })
+    assertFalse(rootExecutor.commands.any { it.contains("pixel-runtime-cleanup.sh") })
     val report = rootExecutor.decodeCleanupReport(result.outputPath)
     assertEquals(CleanupReportStatus.DRY_RUN.wireValue(), report.status)
     assertTrue(report.protectedPaths.isEmpty())
@@ -141,7 +142,7 @@ class OrchestratorFacadeCleanupTest {
     assertTrue(report.summary.protectedCount > 0)
     assertEquals(2, report.summary.candidateCount)
     assertEquals(1, report.summary.skippedCount)
-    assertEquals("runtime_cleanup", runtimeInstaller.lastSyncedComponent)
+    assertEquals(null, runtimeInstaller.lastSyncedComponent)
     assertTrue(rootExecutor.anyWrittenBodyContains("rollback-rootfs-arm64.tar"))
     assertTrue(rootExecutor.anyWrittenBodyContains("rollback-site-notifier-bundle.tar"))
   }
@@ -167,7 +168,7 @@ class OrchestratorFacadeCleanupTest {
   }
 
   @Test
-  fun cleanupRecoversStaleMutationLockWhenNoLocalMutationIsActive() = runBlocking {
+  fun cleanupRefusesStaleMutationLockDuringPreview() = runBlocking {
     val rootExecutor = FakeCleanupRootExecutor(
       runtimeManifestJson = "",
       componentManifests = emptyMap(),
@@ -182,8 +183,8 @@ class OrchestratorFacadeCleanupTest {
     val result = facade.runCleanup(trigger = CleanupTrigger.MANUAL, dryRun = true)
 
     assertTrue(result.message.contains("Cleanup"))
-    assertTrue(rootExecutor.commands.any { it.contains("/data/local/pixel-stack/run/orchestrator-mutation.lock/owner") })
-    assertTrue(rootExecutor.commands.any { it.contains("rm -rf '/data/local/pixel-stack/run/orchestrator-mutation.lock'") })
+    assertFalse(rootExecutor.commands.any { it.startsWith("cat ") && it.contains("/data/local/pixel-stack/run/orchestrator-mutation.lock/owner") })
+    assertFalse(rootExecutor.commands.any { it.contains("rm -rf '/data/local/pixel-stack/run/orchestrator-mutation.lock'") })
   }
 
   @Test
@@ -344,6 +345,7 @@ class OrchestratorFacadeCleanupTest {
     override suspend fun run(command: String, timeout: Duration): RootResult {
       commands += command
       return when {
+        command.contains("--preview-capability") -> ok(command, "cleanup-preview-v1")
         command.contains("orchestrator-mutation.lock") && command.contains("mkdir") -> {
           if (remainingLockAcquireFailures > 0) {
             remainingLockAcquireFailures -= 1
@@ -446,7 +448,8 @@ class OrchestratorFacadeCleanupTest {
             /data/user/0/com.termux/files/home/site-notifications-build
             """.trimIndent()
           )
-        script.contains("/data/local/pixel-stack/bin/pixel-runtime-cleanup.sh") -> ok(script, cleanupStdout)
+        script.contains("--preview-capability") -> ok(script, "cleanup-preview-v1")
+        script.contains("/data/local/pixel-stack/bin/pixel-runtime-cleanup") -> ok(script, cleanupStdout)
         script.contains("cp \"${'$'}source_file\" \"${'$'}tmp\"") -> captureWrite(script)
         else -> ok(script)
       }
@@ -498,13 +501,14 @@ class OrchestratorFacadeCleanupTest {
     override suspend fun installComponentRelease(
       config: StackConfigV1,
       component: String,
-      manifest: ComponentReleaseManifest
+      manifest: ComponentReleaseManifest,
+    activate: Boolean
     ): SyncResult = SyncResult(success = true, message = "installed")
 
     override suspend fun rollbackComponentRelease(
       config: StackConfigV1,
       component: String,
-      rollbackMetadata: ReleaseRollbackMetadata
+      rollbackMetadata: ReleaseRollbackMetadata?
     ): SyncResult = SyncResult(success = true, message = "rolled back")
 
     override suspend fun pruneComponentReleases(config: StackConfigV1, component: String, keepReleases: Int): SyncResult {

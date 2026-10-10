@@ -595,6 +595,15 @@ impl Cleanup {
         ok
     }
     fn maintain_db(&mut self) {
+        // Preview/protection also cover interrupted rotation, not just new deletions.
+        if self.protected.contains(self.db.as_os_str()) {
+            record("SKIP", "superuser_log_db", self.db_bytes(), &self.db, "protected");
+            return;
+        }
+        if self.dry_run && self.backups_exist() {
+            record("CANDIDATE", "superuser_log_db", self.db_bytes(), &self.db, "pending_rotation_recovery");
+            return;
+        }
         if !self.recover() || INTERRUPTED.load(Ordering::Relaxed) != 0 {
             return;
         }

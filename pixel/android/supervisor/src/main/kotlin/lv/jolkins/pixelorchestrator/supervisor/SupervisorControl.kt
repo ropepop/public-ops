@@ -4,6 +4,7 @@ import lv.jolkins.pixelorchestrator.coreconfig.HealthSnapshot
 import lv.jolkins.pixelorchestrator.health.HealthScope
 
 interface SupervisorControl {
+  suspend fun pauseRecovery(component: String, paused: Boolean) {}
   suspend fun startAll()
   suspend fun resumeSupervision()
   suspend fun stopAll()

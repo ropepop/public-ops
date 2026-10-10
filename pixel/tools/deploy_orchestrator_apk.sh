@@ -222,6 +222,7 @@ deployment_timing_on_signal() {
 }
 
 cleanup_remote_deploy_staging() {
+  (( DRY_RUN == 0 )) || return 0
   pixel_transport_root_exec rm -rf \
     "/data/local/tmp/pixel-orchestrator-runtime-${PIXEL_RUN_ID}" \
     "/data/local/tmp/pixel-orchestrator-component-release-${PIXEL_RUN_ID}" \
@@ -415,6 +416,14 @@ fi
 if (( DRY_RUN == 1 )) && [[ "${ACTION}" != "cleanup" ]]; then
   echo "--dry-run is only supported with --action cleanup" >&2
   exit 2
+fi
+
+if (( DRY_RUN == 1 )); then
+  if (( INSTALL_APK == 1 )) || [[ -n "${CONFIG_FILE}${SSH_PUBLIC_KEY_FILE}${SSH_PASSWORD_HASH_FILE}${VPN_AUTH_KEY_FILE}${RUNTIME_BUNDLE_DIR}${COMPONENT_RELEASE_DIR}" ]]; then
+    echo "Cleanup preview cannot install or provision runtime inputs" >&2
+    exit 2
+  fi
+  SKIP_BUILD=1
 fi
 
 case "${ACTION}" in
@@ -641,7 +650,14 @@ else
   exit "${package_query_exit}"
 fi
 install_reason=""
-if [[ "${ACTION}" == "health" || "${ACTION}" == "health_component" ]]; then
+if (( DRY_RUN == 1 )); then
+  [[ -n "${device_apk_path}" ]] || { echo "Preview requires an installed orchestrator" >&2; exit 1; }
+  [[ "$(unzip -p "${APK_PATH}" assets/cleanup-preview-v1 2>/dev/null)" == cleanup-preview-v1 ]] || { echo "Build a preview-safe APK separately first" >&2; exit 1; }
+  bash "${PIXEL_ROOT}/tools/verify_apk_signer.sh" "${APK_PATH}"
+  installed_apk_matches_local "${device_apk_path}" || { echo "Install the verified preview-safe APK separately first" >&2; exit 1; }
+  [[ "$(pixel_transport_root_shell "/data/local/pixel-stack/bin/pixel-runtime-cleanup --preview-capability")" == cleanup-preview-v1 ]] || { echo "Update the cleanup runtime separately first" >&2; exit 1; }
+  echo "Skipping APK installation (verified cleanup preview)"
+elif [[ "${ACTION}" == "health" || "${ACTION}" == "health_component" ]]; then
   [[ -n "${device_apk_path}" ]] || {
     echo "Health actions require an installed orchestrator APK" >&2
     exit 1
@@ -673,7 +689,9 @@ record_phase_timing install_apk "${install_started_ms}"
 
 # Keep app alive under battery optimizations whitelist when possible.
 whitelist_started_ms="$(now_ms)"
-"${adb_cmd[@]}" shell "cmd deviceidle whitelist +${PKG}" >/dev/null 2>&1 || true
+if (( DRY_RUN == 0 )); then
+  "${adb_cmd[@]}" shell "cmd deviceidle whitelist +${PKG}" >/dev/null 2>&1 || true
+fi
 record_phase_timing battery_whitelist "${whitelist_started_ms}"
 
 resolve_orchestrator_package_uid() {
@@ -729,7 +747,7 @@ suppress_superuser_grant_toasts() {
   return 0
 }
 
-if [[ "${PROFILE}" != "fast" ]] || (( APK_INSTALLED_THIS_RUN == 1 )); then
+if (( DRY_RUN == 0 )) && { [[ "${PROFILE}" != "fast" ]] || (( APK_INSTALLED_THIS_RUN == 1 )); }; then
   suppress_started_ms="$(now_ms)"
 suppress_superuser_grant_toasts || true
   record_phase_timing suppress_superuser_toasts "${suppress_started_ms}"
@@ -809,7 +827,7 @@ should_repair_phone_automation_permissions() {
   if [[ "$(pixel_transport_selected)" != "adb" && "${ACTION}:${COMPONENT}" != "redeploy_component:ticket_screen" ]]; then
     return 1
   fi
-  if [[ "${PROFILE}" != "fast" ]] || (( APK_INSTALLED_THIS_RUN == 1 )); then
+  if (( DRY_RUN == 0 )) && { [[ "${PROFILE}" != "fast" ]] || (( APK_INSTALLED_THIS_RUN == 1 )); }; then
     return 0
   fi
   ! phone_automation_permissions_ready
@@ -922,6 +940,10 @@ PY
 component_live_release_path() {
   local runtime_name=""
   runtime_name="$(component_runtime_name "${1}")"
+  if [[ "$1" == ssh || "$1" == vpn ]]; then
+    "${adb_cmd[@]}" shell "su -c 'readlink /data/local/pixel-stack/$1/current 2>/dev/null || true'" | tr -d '\r'
+    return
+  fi
   "${adb_cmd[@]}" shell "su -c 'readlink /data/local/pixel-stack/apps/${runtime_name}/current 2>/dev/null || readlink /data/local/pixel-stack/apps/${runtime_name}.current 2>/dev/null || true'" | tr -d '\r'
 }
 
@@ -1707,7 +1729,7 @@ pixel_transport_root_exec mkdir -p "${ACTION_RESULT_REMOTE_DIR}" >/dev/null 2>&1
 pixel_transport_root_exec rm -f "${ACTION_RESULT_REMOTE_PATH}" >/dev/null 2>&1 || true
 
 process_prepare_started_ms="$(now_ms)"
-if [[ "${PROFILE}" == "fast" || "${ACTION}" == "health" || "${ACTION}" == "health_component" ]]; then
+if (( DRY_RUN == 1 )) || [[ "${PROFILE}" == "fast" || "${ACTION}" == "health" || "${ACTION}" == "health_component" ]]; then
   echo "Skipping app force-stop and log reset (profile=${PROFILE}, action=${ACTION})"
 else
   pixel_transport_shell "am force-stop ${PKG}" >/dev/null 2>&1 || true
@@ -1716,7 +1738,7 @@ fi
 record_phase_timing process_prepare "${process_prepare_started_ms}"
 
 permissions_started_ms="$(now_ms)"
-if should_repair_phone_automation_permissions; then
+if (( DRY_RUN == 0 )) && should_repair_phone_automation_permissions; then
   repair_phone_automation_permissions || true
 else
   echo "Skipping phone automation permission repair (already ready or not required)"

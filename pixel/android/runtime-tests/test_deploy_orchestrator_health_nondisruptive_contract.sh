@@ -12,6 +12,7 @@ sed -n '/^process_prepare_started_ms=/,/^record_phase_timing process_prepare /p'
 run_case() (
   PROFILE="$1"
   ACTION="$2"
+  DRY_RUN="${3:-0}"
   PKG=lv.jolkins.pixelorchestrator
   : > "${TEST_DIR}/commands"
   now_ms() { printf '0\n'; }
@@ -34,6 +35,9 @@ rg -Fq 'am force-stop lv.jolkins.pixelorchestrator' "${TEST_DIR}/commands"
 rg -Fq 'logcat -c' "${TEST_DIR}/commands"
 
 run_case fast redeploy_component
+[[ ! -s "${TEST_DIR}/commands" ]]
+
+run_case standard cleanup 1
 [[ ! -s "${TEST_DIR}/commands" ]]
 
 echo 'PASS: health checks preserve the orchestrator process and logs; standard redeploy still resets them'

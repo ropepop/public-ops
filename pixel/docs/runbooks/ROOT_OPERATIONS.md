@@ -62,6 +62,25 @@ Bootstrap is reserved for explicit first installation or shared platform
 recovery. A source move is not a reason to bootstrap, reboot, uninstall the app,
 clear data, restore retired services or weaken access checks.
 
+For SSH/Tailscale executable updates, first prove an independent existing USB or
+local-Wi-Fi ADB path and keep it selected explicitly with `--transport adb
+--device <verified-serial>`. Keep the existing signer, keys, host pins and VPN
+identity. Package the existing pinned executables with `package_runtime_bundle.sh
+--platform-only`, then `package_component_release.sh --component ssh|vpn`; deploy
+SSH first and verify authenticated access before Tailscale. The direct installer
+accepts `--skip-build --install-apk` for the independently verified APK; high-level
+`redeploy.sh --skip-build` does not install it. Explicit `--profile fast` avoids
+force-stop/log reset while SSH/VPN retain their full readiness checks. Do not use
+bootstrap merely to exercise this migration, and do not intentionally break
+production access to test rollback. Interruption, failed readiness and retention
+belong in the disposable native fixtures first. Keep an access-layout-compatible
+signed recovery APK before installation; an older APK is not a complete rollback.
+
+Run `cleanup --dry-run` only after separately installing the compatible APK and
+native runtime. Preview refuses mismatched/old owners rather than updating them.
+It may produce bounded diagnostic reports and temporary command files, but must
+leave candidate/protected data and pending history-recovery files unchanged.
+
 ## Verify and finish
 
 Run existing Android/native and runtime checks, then validate affected installed

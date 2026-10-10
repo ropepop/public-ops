@@ -54,4 +54,17 @@ pkill -f "${BASE_LEGACY}/bin/pixel-ssh-service-loop" >/dev/null 2>&1 || true
 pkill -f "${BASE_LOCAL}/bin/dropbear" >/dev/null 2>&1 || true
 pkill -f "${BASE_LEGACY}/bin/dropbear" >/dev/null 2>&1 || true
 
+# A live owned daemon is a failed stop, even when its listener still answers.
+remaining="$(pgrep -f '[p]ixel-stack/ssh/bin/(pixel-ssh-service-loop|dropbear)' 2>/dev/null)"
+probe_status=$?
+if [ "$probe_status" -gt 1 ]; then
+  echo "Cannot verify access processes stopped" >&2
+  exit 1
+fi
+for pid in ${pids} ${remaining}; do
+  if owned_pid "$pid" "$BASE_LOCAL" || owned_pid "$pid" "$BASE_LEGACY"; then
+    echo 'SSH process survived stop' >&2
+    exit 1
+  fi
+done
 exit 0

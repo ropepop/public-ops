@@ -2,6 +2,9 @@
 set -eu
 
 PIXEL_VPN_ROOT="${PIXEL_VPN_ROOT:-/data/local/pixel-stack/vpn}"
+if [ -f "${PIXEL_VPN_ROOT}/access-update.json" ]; then
+  /data/local/pixel-stack/bin/pixel-runtime-cleanup access-release recover "${PIXEL_VPN_ROOT}" vpn
+fi
 CONF_FILE="${PIXEL_VPN_ROOT}/conf/tailscale.env"
 if [ ! -r "${CONF_FILE}" ]; then
   CONF_FILE="/data/local/pixel-stack/conf/vpn/tailscale.env"

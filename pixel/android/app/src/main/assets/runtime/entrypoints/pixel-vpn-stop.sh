@@ -48,4 +48,16 @@ rm -f "${TAILNET_IPV4_FILE}" >/dev/null 2>&1 || true
 pkill -f "${BASE}/bin/pixel-vpn-service-loop" >/dev/null 2>&1 || true
 pkill -f "${BASE}/bin/tailscaled" >/dev/null 2>&1 || true
 
+remaining="$(pgrep -f '[p]ixel-stack/vpn/bin/(pixel-vpn-service-loop|tailscaled)' 2>/dev/null)"
+probe_status=$?
+if [ "$probe_status" -gt 1 ]; then
+  echo "Cannot verify access processes stopped" >&2
+  exit 1
+fi
+for pid in ${pids} ${remaining}; do
+  if owned_pid "$pid" "$BASE/bin/pixel-vpn-service-loop" || owned_pid "$pid" "$BASE/bin/tailscaled"; then
+    echo 'VPN process survived stop' >&2
+    exit 1
+  fi
+done
 exit 0

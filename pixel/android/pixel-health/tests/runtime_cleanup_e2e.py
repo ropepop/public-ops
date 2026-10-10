@@ -147,7 +147,7 @@ exec /bin/mv "$@"
         if scenario == "restart":
             assert child.returncode == -signal.SIGKILL
             assert list(db.parent.glob("*.pixel-cleanup-backup*")), "kill barrier did not leave a pending rotation"
-            child = subprocess.Popen(command + ["--dry-run"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, start_new_session=True)
+            child = subprocess.Popen(command + ["--superuser-log-max-bytes", "1048576"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, start_new_session=True)
             stdout, stderr = child.communicate(timeout=20)
     finally:
         if child is not None and child.poll() is None:

@@ -5,6 +5,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import lv.jolkins.pixelorchestrator.coreconfig.ServiceRuntimeState
@@ -18,6 +21,42 @@ import lv.jolkins.pixelorchestrator.health.RuntimeHealthChecker
 import org.junit.Test
 
 class SupervisorEngineTest {
+
+  @Test
+  fun deploymentPauseDrainsAnInFlightRecoveryAndFailedStopNeverStarts() = runBlocking {
+    for (stopSucceeds in listOf(true, false)) {
+      val stopping = CompletableDeferred<Unit>()
+      val allowStop = CompletableDeferred<Unit>()
+      val ssh = CountingController("ssh").apply {
+        stopOk = stopSucceeds
+        beforeStop = { stopping.complete(Unit); allowStop.await() }
+      }
+      val store = InMemoryStackStore()
+      val now = (System.currentTimeMillis() / 1000).toString()
+      val checker = RuntimeHealthChecker(CommandRunner { CommandResult(true, probeOutput(
+        idU = "0", listeners = "", ddnsEpoch = now, trainBotPid = "", trainBotHeartbeat = now,
+        siteNotifierPid = "", siteNotifierHeartbeat = now, vpnHealth = "1", managementEnabled = "0", managementSshListener = "0"
+      ), "") })
+      val engine = SupervisorEngine({ StackConfigV1(supervision = StackConfigV1().supervision.copy(healthPollSeconds = 1)) }, store, checker, mapOf("ssh" to ssh))
+      try {
+        engine.startAll()
+        withTimeout(3000) { stopping.await() }
+        val pause = async { engine.pauseRecovery("ssh", true) }
+        delay(50)
+        assertFalse(pause.isCompleted, "deployment must wait for admitted recovery to finish")
+        allowStop.complete(Unit)
+        withTimeout(3000) { pause.await() }
+        assertEquals(if (stopSucceeds) 2 else 1, ssh.startCalls)
+        val stops = ssh.stopCalls
+        delay(1200)
+        assertEquals(stops, ssh.stopCalls, "paused recovery must not issue another stop")
+      } finally {
+        allowStop.complete(Unit)
+        ssh.beforeStop = null
+        engine.stopAll()
+      }
+    }
+  }
 
   @Test
   fun manualRestartRequiresSuccessfulStopBeforeStart() = runBlocking {
@@ -832,9 +871,10 @@ class SupervisorEngineTest {
 
   @Test
   fun repairsManagementAuthDriftWithSingleSshRestart() = runBlocking {
+    for (stopSucceeds in listOf(true, false)) {
     val store = InMemoryStackStore()
     val dns = CountingController("dns")
-    val ssh = CountingController("ssh")
+    val ssh = CountingController("ssh").apply { healthOk = true; stopOk = stopSucceeds }
     val vpn = CountingController("vpn")
     val trainBot = CountingController("train_bot")
     val siteNotifier = CountingController("site_notifier")
@@ -861,7 +901,7 @@ class SupervisorEngineTest {
             vpnHealth = "1",
             managementHealthy = "1",
             managementReason = "ok",
-            managementAuthConsistent = "0",
+            managementAuthConsistent = if (ssh.startCalls >= 2) "1" else "0",
             managementAuthWarningReason = "password_auth_runtime_mismatch"
           ),
           stderr = ""
@@ -888,12 +928,14 @@ class SupervisorEngineTest {
       engine.startAll()
       delay(1_500)
       assertEquals(1, vpn.startCalls, "vpn should not restart for auth drift alone")
-      assertEquals(2, ssh.startCalls, "ssh should restart once to repair auth drift")
+      assertEquals(if (stopSucceeds) 2 else 1, ssh.startCalls, "auth repair requires a successful stop")
+      assertEquals(stopSucceeds, store.state.operationLog.last { it.action == "auto_recovery" }.success)
       assertEquals(ServiceStatus.RUNNING, store.state.services["management"]?.status)
     } finally {
       engine.stopAll()
     }
   }
+    }
 
   @Test
   fun resumeSupervisionStartsLoopWithoutReplayingComponentStarts() = runBlocking {
@@ -1969,6 +2011,7 @@ class SupervisorEngineTest {
     var healthOk: Boolean = false
     var startOk: Boolean = true
     var stopOk: Boolean = true
+    var beforeStop: (suspend () -> Unit)? = null
     val calls = mutableListOf<String>()
 
     override suspend fun start(): Boolean {
@@ -1978,6 +2021,7 @@ class SupervisorEngineTest {
     }
 
     override suspend fun stop(): Boolean {
+      beforeStop?.invoke()
       stopCalls += 1
       calls += "stop"
       return stopOk

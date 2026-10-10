@@ -11,6 +11,7 @@ source "${TEST_DIR}/functions.sh"
 
 PKG=lv.jolkins.pixelorchestrator
 PROFILE=standard
+DRY_RUN=0
 APK_INSTALLED_THIS_RUN=1
 COMPONENT=ticket_screen
 ACTION=redeploy_component

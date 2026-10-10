@@ -161,18 +161,21 @@ class SupervisorServiceDecisionTest {
   }
 
   @Test
-  fun supervisorContinuouslyMaintainsPortraitLock() {
+  fun supervisorMaintainsPortraitLockOnlyAfterANormalStart() {
     val sourcePath = listOf(
       Path.of("app/src/main/java/lv/jolkins/pixelorchestrator/app/SupervisorService.kt"),
       Path.of("src/main/java/lv/jolkins/pixelorchestrator/app/SupervisorService.kt")
     ).first(Files::exists)
     val source = String(Files.readAllBytes(sourcePath))
     val onCreate = source.substringBetween("override fun onCreate()", "override fun onStartCommand")
+    val onStart = source.substringBetween("override fun onStartCommand", "override fun onDestroy()")
     val onDestroy = source.substringBetween("override fun onDestroy()", "override fun onTimeout")
     val maintenance = source.substringBetween("private fun startPortraitLockMaintenance()", "  companion object")
 
     assertTrue(source.contains("private var portraitLockMaintenanceJob: Job? = null"))
-    assertTrue(onCreate.contains("startPortraitLockMaintenance()"))
+    assertTrue(!onCreate.contains("startPortraitLockMaintenance()"))
+    assertTrue(onStart.contains("if (!cleanupPreview && !runtimeMaintenanceStarted)"))
+    assertTrue(onStart.contains("startPortraitLockMaintenance()"))
     assertTrue(onDestroy.contains("portraitLockMaintenanceJob?.cancel()"))
     assertTrue(maintenance.contains("while (isActive)"))
     assertTrue(maintenance.contains("PhonePortraitLock.ensureVerified(executor)"))

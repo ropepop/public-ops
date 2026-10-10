@@ -23,10 +23,6 @@ class SupportBundleExporter(
   private val json: Json = Json { prettyPrint = true; encodeDefaults = true }
 ) : SupportBundleExporting {
 
-  init {
-    removeExistingBundles()
-  }
-
   override suspend fun export(
     config: StackConfigV1,
     state: StackStateV1,

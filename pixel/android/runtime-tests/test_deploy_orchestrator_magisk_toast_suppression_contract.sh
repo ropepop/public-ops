@@ -29,7 +29,7 @@ if rg -Fq 'Skipping phone automation accessibility repair for ticket_screen' "${
 fi
 
 call_line="$(rg -n '^suppress_superuser_grant_toasts \|\| true$' "${SOURCE_SCRIPT}" | cut -d: -f1 | head -n1)"
-repair_line="$(rg -n '^if should_repair_phone_automation_permissions; then$' "${SOURCE_SCRIPT}" | cut -d: -f1 | head -n1)"
+repair_line="$(rg -n -F 'if (( DRY_RUN == 0 )) && should_repair_phone_automation_permissions; then' "${SOURCE_SCRIPT}" | cut -d: -f1 | head -n1)"
 dispatch_line="$(rg -n '^dispatch_orchestrator_action$' "${SOURCE_SCRIPT}" | cut -d: -f1 | head -n1)"
 
 if [[ -z "${call_line}" || -z "${repair_line}" || -z "${dispatch_line}" ]]; then

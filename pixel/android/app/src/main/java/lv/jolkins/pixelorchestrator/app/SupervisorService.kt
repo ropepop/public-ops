@@ -22,6 +22,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.awaitClose
@@ -36,6 +37,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import lv.jolkins.pixelorchestrator.app.cpufrequency.CpuFrequencyPreferencesStore
 import lv.jolkins.pixelorchestrator.app.cpufrequency.CpuFrequencyRuntime
 import lv.jolkins.pixelorchestrator.app.cpufrequency.CpuFrequencyRuntimeState
@@ -111,6 +113,9 @@ class SupervisorService : Service() {
   private val ticketServiceEnsureMutex = Mutex()
   private val ticketReadinessRootExecutor = SuRootExecutor()
   private var deferredTouchBrightnessResumeRequested: Boolean = false
+  private var runtimeMaintenanceStarted = false
+  private var activePreviewCommands = 0
+  private var newestPreviewStartId = 0
 
   override fun onCreate() {
     super.onCreate()
@@ -157,16 +162,7 @@ class SupervisorService : Service() {
       )
       prerequisiteMonitor = PhoneAutomationPrerequisiteMonitor(this)
       NotificationHelper.ensureChannel(this)
-      startPortraitLockMaintenance()
       promoteToForeground()
-      val cleanupSchedule = WeeklyCleanupScheduler(this).scheduleNext(reason = "service_create")
-      startGeneralTelemetry(cleanupSchedule)
-      startFrequentMaintenance(AppGraph.facade(this))
-      reschedulePhoneAutomationWake(reason = "service_create", force = true)
-      syncPhoneAutomation(trigger = "service_create")
-      syncCpuFrequency(trigger = "service_create")
-      syncTicketService(trigger = "service_create", facade = AppGraph.facade(this))
-      startPhoneAutomationPrerequisiteMonitor()
     } catch (cancelled: CancellationException) {
       throw cancelled
     } catch (error: Throwable) {
@@ -181,6 +177,16 @@ class SupervisorService : Service() {
     val bootEventToken = intent?.getStringExtra(EXTRA_BOOT_EVENT_TOKEN).orEmpty()
     val pixelRunId = intent?.getStringExtra(EXTRA_PIXEL_RUN_ID).orEmpty()
     val dryRun = intent?.getBooleanExtra(EXTRA_CLEANUP_DRY_RUN, false) ?: false
+    val cleanupPreview = action == ACTION_CLEANUP && dryRun
+    if (!cleanupPreview && !runtimeMaintenanceStarted) {
+      runtimeMaintenanceStarted = true
+      startPortraitLockMaintenance()
+      val cleanupSchedule = WeeklyCleanupScheduler(this).scheduleNext(reason = "service_create")
+      startGeneralTelemetry(cleanupSchedule)
+      startFrequentMaintenance(AppGraph.facade(this))
+      reschedulePhoneAutomationWake(reason = "service_create", force = true)
+      startPhoneAutomationPrerequisiteMonitor()
+    }
     val fastTicketRedeploy =
       intent?.getBooleanExtra(EXTRA_FAST_TICKET_REDEPLOY, false) == true &&
         action == ACTION_REDEPLOY_COMPONENT &&
@@ -217,6 +223,7 @@ class SupervisorService : Service() {
       )
     if (
       ticketServiceEnableDecision != TicketServiceEnableRequestDecision.REJECT &&
+      !cleanupPreview &&
       action != ACTION_INTERRUPT_PHONE_AUTOMATION_HANDOFF &&
       !ignorePhoneAutomationWake
     ) {
@@ -233,7 +240,12 @@ class SupervisorService : Service() {
       }
     }
 
+    if (cleanupPreview) {
+      activePreviewCommands++
+      newestPreviewStartId = startId
+    }
     serviceScope.launch {
+      try {
       val result = if (ticketServiceEnableDecision == TicketServiceEnableRequestDecision.REJECT) {
         FacadeOperationResult(
           false,
@@ -375,7 +387,7 @@ class SupervisorService : Service() {
       if (pixelRunId.isNotBlank() && resultAction.isNotBlank()) {
         facade.writeActionResult(pixelRunId, resultAction, component, result)
       }
-      if (action == ACTION_CLEANUP) {
+      if (action == ACTION_CLEANUP && !cleanupPreview) {
         WeeklyCleanupScheduler(this@SupervisorService).scheduleNext(reason = "cleanup_complete:${cleanupTrigger.ifBlank { "manual" }}")
       }
       recordCompletedActionTelemetry(
@@ -384,12 +396,25 @@ class SupervisorService : Service() {
         result = result,
         startedAtMillis = actionStartedAtMillis
       )
+      } finally {
+        if (cleanupPreview) {
+          withContext(NonCancellable + Dispatchers.Main.immediate) {
+            activePreviewCommands--
+            if (activePreviewCommands == 0 && !runtimeMaintenanceStarted) stopSelfResult(newestPreviewStartId)
+          }
+        }
+      }
     }
 
-    return START_STICKY
+    return if (cleanupPreview && !runtimeMaintenanceStarted) START_NOT_STICKY else START_STICKY
   }
 
   override fun onDestroy() {
+    if (!runtimeMaintenanceStarted) {
+      serviceScope.cancel()
+      super.onDestroy()
+      return
+    }
     prerequisiteMonitorJob?.cancel()
     ticketServiceMonitorJob?.cancel()
     portraitLockMaintenanceJob?.cancel()
@@ -1208,6 +1233,7 @@ class SupervisorService : Service() {
   }
 
   private fun handleForegroundTimeout(startId: Int, fgsType: Int) {
+    if (!runtimeMaintenanceStarted) { stopSelfResult(startId); return }
     Log.e(TAG, "foreground_service_timeout startId=$startId fgsType=$fgsType")
     runCatching {
       preservePhoneAutomationForServiceLoss(reason = "foreground_service_timeout")
@@ -1225,6 +1251,7 @@ class SupervisorService : Service() {
   }
 
   private fun handleStartupFailure(stage: String, error: Throwable) {
+    if (!runtimeMaintenanceStarted) { Log.e(TAG, "preview_service_startup_failed", error); stopSelf(); return }
     Log.e(TAG, "supervisor_service_startup_failed stage=$stage", error)
     runCatching {
       val snapshot = preservePhoneAutomationForServiceLoss(reason = "startup_failure:$stage")

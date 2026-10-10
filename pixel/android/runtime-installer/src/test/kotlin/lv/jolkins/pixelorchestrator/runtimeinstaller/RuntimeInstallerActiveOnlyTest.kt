@@ -266,8 +266,8 @@ class RuntimeInstallerActiveOnlyTest {
       assertTrue(result.success, result.message)
       assertEquals(listOf("dropbear-bundle", "tailscale-bundle"), result.installedArtifacts)
       assertTrue(root.rootChecks > 0)
-      assertTrue(root.commands.any { it.contains("tar -xf") && it.contains("/pixel-stack/ssh") })
-      assertTrue(root.commands.any { it.contains("tar -xf") && it.contains("/pixel-stack/vpn") })
+      assertTrue(root.commands.any { it.contains("access-release") && it.contains("/pixel-stack/ssh") })
+      assertTrue(root.commands.any { it.contains("access-release") && it.contains("/pixel-stack/vpn") })
       for ((component, entry) in listOf("ssh" to active[0], "vpn" to active[1])) {
         val componentRoot = RecordingRootExecutor()
         val componentResult = RuntimeInstaller(componentRoot, ArtifactSyncer(owned.resolve(component))).installComponentRelease(
@@ -275,7 +275,7 @@ class RuntimeInstallerActiveOnlyTest {
           ComponentReleaseManifest(componentId = component, releaseId = "owned", signatureSchema = "none", artifacts = listOf(entry))
         )
         assertTrue(componentResult.success, componentResult.message)
-        assertTrue(componentRoot.commands.any { it.contains("tar -xf") })
+        assertTrue(componentRoot.commands.any { it.contains("access-release") })
       }
     } finally {
       Files.walk(owned).use { paths -> paths.sorted(Comparator.reverseOrder()).forEach { Files.deleteIfExists(it) } }
@@ -350,7 +350,7 @@ class RuntimeInstallerActiveOnlyTest {
 
     override suspend fun runScript(script: String, timeout: kotlin.time.Duration): RootResult {
       commands += script
-      return RootResult(0, "", "", "script", 0)
+      return RootResult(0, if (script.contains("access-release")) "__PIXEL_RELEASE_META__ current_path=/owned/current previous_target=/owned/previous installed_target=/owned/candidate" else "", "", "script", 0)
     }
   }
 }

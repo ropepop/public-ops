@@ -63,6 +63,33 @@ class OrchestratorFacadeRedeployPolicyTest {
   }
 
   @Test
+  fun failedAccessInstallOnlyStopsAnActuallyPendingActivation() = runBlocking {
+    for (activated in listOf(false, true)) {
+      val harness = buildHarness(config = testConfig(healthWaitSeconds = 1, healthRetrySeconds = 1, neighborGraceSeconds = 0), healthSnapshots = listOf(health()), manifestComponent = "vpn")
+      harness.runtimeInstaller.installFailure = IllegalStateException("lost install receipt")
+      harness.runtimeInstaller.pendingAfterFailure = activated
+      val result = harness.facade.redeployComponent("vpn")
+      assertFalse(result.success)
+      assertEquals(if (activated) listOf("vpn") else emptyList<String>(), harness.supervisor.stopCalls)
+      assertEquals(if (activated) listOf("vpn") else emptyList<String>(), harness.supervisor.startCalls)
+      assertEquals(1, harness.runtimeInstaller.rollbackCalls)
+      assertTrue(harness.supervisor.restartCalls.isEmpty())
+    }
+  }
+
+  @Test
+  fun cancelledAccessInstallRestoresPendingActivationBeforePropagatingCancellation() = runBlocking {
+    val harness = buildHarness(config = testConfig(healthWaitSeconds = 1, healthRetrySeconds = 1, neighborGraceSeconds = 0), healthSnapshots = listOf(health()), manifestComponent = "vpn")
+    harness.runtimeInstaller.installFailure = CancellationException("cancelled after activation")
+    harness.runtimeInstaller.pendingAfterFailure = true
+    val result = runCatching { harness.facade.redeployComponent("vpn") }
+    assertTrue(result.exceptionOrNull() is CancellationException)
+    assertEquals(listOf("vpn"), harness.supervisor.stopCalls)
+    assertEquals(listOf("vpn"), harness.supervisor.startCalls)
+    assertEquals(1, harness.runtimeInstaller.rollbackCalls)
+  }
+
+  @Test
   fun fullHealthActionUsesScopeAwareDeployPolicyInsteadOfRawOptionalBooleans() = runBlocking {
     val scopeHealthy = HealthSnapshot(
       generatedEpochSeconds = 1_234L,
@@ -169,10 +196,11 @@ class OrchestratorFacadeRedeployPolicyTest {
     val result = harness.facade.redeployComponent("vpn")
 
     assertTrue(result.message, result.success)
-    assertEquals("Redeploy complete for vpn", result.message)
+    assertTrue(result.message.contains("staged"))
+    assertFalse(harness.runtimeInstaller.lastActivationRequested)
     assertEquals(1, harness.runtimeInstaller.installCalls)
     assertTrue(harness.supervisor.restartCalls.isEmpty())
-    assertEquals(listOf("vpn"), harness.supervisor.stopCalls)
+    assertTrue(harness.supervisor.stopCalls.isEmpty())
     assertEquals(0, harness.supervisor.healthCalls)
     assertTrue(harness.rootExecutor.scripts.none { it.contains("--stage-only") })
     assertTrue(harness.runtimeInstaller.syncedComponents.contains("vpn"))
@@ -486,6 +514,10 @@ class OrchestratorFacadeRedeployPolicyTest {
   }
 
   private class FakeRuntimeInstaller : RuntimeInstallerControl {
+    var pendingAfterFailure = false
+    var pendingAccess = false
+    var installFailure: IllegalStateException? = null
+    var lastActivationRequested = false
     var bootstrapCalls: Int = 0
     var installCalls: Int = 0
     var rollbackCalls: Int = 0
@@ -510,9 +542,12 @@ class OrchestratorFacadeRedeployPolicyTest {
     override suspend fun installComponentRelease(
       config: StackConfigV1,
       component: String,
-      manifest: ComponentReleaseManifest
+      manifest: ComponentReleaseManifest,
+    activate: Boolean
     ): SyncResult {
       installCalls += 1
+      lastActivationRequested = activate
+      installFailure?.let { pendingAccess = pendingAfterFailure; throw it }
       return SyncResult(
         success = true,
         message = "installed",
@@ -529,11 +564,14 @@ class OrchestratorFacadeRedeployPolicyTest {
     override suspend fun rollbackComponentRelease(
       config: StackConfigV1,
       component: String,
-      rollbackMetadata: ReleaseRollbackMetadata
+      rollbackMetadata: ReleaseRollbackMetadata?
     ): SyncResult {
       rollbackCalls += 1
+      pendingAccess = false
       return SyncResult(success = true, message = "rolled back")
     }
+
+    override suspend fun hasPendingComponentRelease(config: StackConfigV1, component: String): Boolean = component == "vpn" && pendingAccess
 
     override suspend fun pruneComponentReleases(config: StackConfigV1, component: String, keepReleases: Int): SyncResult {
       pruneCalls += 1

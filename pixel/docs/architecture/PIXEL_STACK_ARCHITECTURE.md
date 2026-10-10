@@ -211,6 +211,41 @@ Deployment payloads use one content-addressed device store at `/data/local/pixel
 
 Operational details live in [ROOT_OPERATIONS](../runbooks/ROOT_OPERATIONS.md). Module-specific overlays live under `docs/runbooks/`.
 
+SSH and Tailscale executable updates use `access-release` in the existing native
+runtime binary. Only named executable bytes enter immutable
+`ssh/releases/<artifact-sha>/bin` or `vpn/releases/<artifact-sha>/bin` generations;
+configuration, host keys, credentials and VPN state stay outside them. Existing
+`bin` directories remain directories. Initial migration saves the complete legacy
+generation first, then atomically replaces each executable with a link through
+`current/bin` while `current` still resolves to legacy. The final `current` switch
+is a same-directory atomic rename. Complete generations and transaction records
+are flushed before activation. `confirmed`, `previous`, the intended `staged`
+generation and any generation used by a live executable are retained; uncertain
+process inspection prevents pruning.
+
+The pending record belongs to the existing Android mutation acquisition: app PID,
+process start/boot identity and a unique acquisition token. Supervisor recovery
+drains before deployment and remains paused until that acquisition is released.
+Enabled updates require a proved stop, candidate start and readiness before
+confirmation. A failed or uncertain installation consults the pending record;
+failures before activation do not restart working access. Rollback stops the
+candidate before restoring the prior pointer and clearing the journal, then
+starts and verifies the prior generation. Lifecycle startup/resume reconciles
+abandoned records even if a listener remains healthy; diagnostic health reports
+pending work without repairing it. Disabled components receive validated staging
+only and require an enabled redeploy to activate. Keep a verified recovery APK
+that understands this layout before migrating the installed access paths.
+
+Cleanup preview uses the exact installed native executable after capability
+verification. The host requires a signed preview-capable APK matching installed
+bytes, so an older `versionCode=1` APK cannot be cold-started accidentally. Preview
+does not build/install/provision, repair permissions, sync runtime assets, recover
+an old mutation lock, force-stop the app or delete prior deployment staging.
+Cold preview service startup starts no normal maintenance/readiness work and is
+not sticky. Protected history and preview checks precede interrupted DB recovery;
+preview never deletes/restores DB, WAL, SHM, backups, artifacts or logs. Bounded
+preview reporting/scratch is separate from the last real cleanup report.
+
 ## 6. Observability And Evidence Flow
 
 The system uses `PIXEL_RUN_ID` to correlate host deploys, Android actions, component logs, and evidence outputs.

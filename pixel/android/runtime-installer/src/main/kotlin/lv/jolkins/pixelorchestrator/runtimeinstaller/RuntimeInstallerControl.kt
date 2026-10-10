@@ -14,14 +14,18 @@ interface RuntimeInstallerControl {
   suspend fun installComponentRelease(
     config: StackConfigV1,
     component: String,
-    manifest: ComponentReleaseManifest
+    manifest: ComponentReleaseManifest,
+    activate: Boolean = true
   ): SyncResult
 
   suspend fun rollbackComponentRelease(
     config: StackConfigV1,
     component: String,
-    rollbackMetadata: ReleaseRollbackMetadata
+    rollbackMetadata: ReleaseRollbackMetadata?
   ): SyncResult
 
   suspend fun pruneComponentReleases(config: StackConfigV1, component: String, keepReleases: Int = 3): SyncResult
+  suspend fun confirmComponentRelease(config: StackConfigV1, component: String): SyncResult = SyncResult(true, "No release confirmation needed")
+  suspend fun hasPendingComponentRelease(config: StackConfigV1, component: String): Boolean = false
+  suspend fun recoverAbandonedComponentRelease(config: StackConfigV1, component: String): SyncResult = SyncResult(true, "No abandoned release")
 }

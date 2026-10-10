@@ -2,6 +2,9 @@
 set -eu
 
 PIXEL_SSH_ROOT="${PIXEL_SSH_ROOT:-/data/local/pixel-stack/ssh}"
+if [ -f "${PIXEL_SSH_ROOT}/access-update.json" ]; then
+  /data/local/pixel-stack/bin/pixel-runtime-cleanup access-release recover "${PIXEL_SSH_ROOT}" ssh
+fi
 CONF_FILE="${PIXEL_SSH_ROOT}/conf/dropbear.env"
 PASSWD_FILE="${PIXEL_SSH_ROOT}/etc/passwd"
 DROPBEAR_BIN="${PIXEL_SSH_ROOT}/bin/dropbear"

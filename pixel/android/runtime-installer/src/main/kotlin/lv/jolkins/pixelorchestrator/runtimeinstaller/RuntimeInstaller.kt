@@ -92,7 +92,8 @@ class RuntimeInstaller(
   override suspend fun installComponentRelease(
     config: StackConfigV1,
     component: String,
-    manifest: ComponentReleaseManifest
+    manifest: ComponentReleaseManifest,
+    activate: Boolean
   ): SyncResult {
     return runCatching {
       ensureComponentReleasePresent(component, manifest)
@@ -107,7 +108,8 @@ class RuntimeInstaller(
             entry = entry,
             file = file,
             config = config,
-            releaseId = manifest.releaseId
+            releaseId = manifest.releaseId,
+            activate = activate
           )
         } finally {
           artifactSyncer.release(file)
@@ -122,6 +124,7 @@ class RuntimeInstaller(
         rollbackMetadata = rollbackMetadata
       )
     }.getOrElse { error ->
+      if (error is kotlinx.coroutines.CancellationException) throw error
       trace("component-release:failed component=$component error=${error::class.java.name}:${error.message ?: "(no message)"}")
       SyncResult(
         success = false,
@@ -133,14 +136,18 @@ class RuntimeInstaller(
   override suspend fun rollbackComponentRelease(
     config: StackConfigV1,
     component: String,
-    rollbackMetadata: ReleaseRollbackMetadata
+    rollbackMetadata: ReleaseRollbackMetadata?
   ): SyncResult {
     return runCatching {
       when (component) {
-        "train_bot" -> rollbackTrainBotRelease(config, rollbackMetadata)
-        "satiksme_bot" -> rollbackSatiksmeBotRelease(config, rollbackMetadata)
-        "site_notifier" -> rollbackSiteNotifierRelease(config, rollbackMetadata)
-        "subscription_bot" -> rollbackSubscriptionBotRelease(config, rollbackMetadata)
+        "ssh", "vpn" -> {
+          accessReleaseCommand(config, component, "rollback")
+          return@runCatching SyncResult(true, "Access rollback complete")
+        }
+        "train_bot" -> rollbackTrainBotRelease(config, checkNotNull(rollbackMetadata))
+        "satiksme_bot" -> rollbackSatiksmeBotRelease(config, checkNotNull(rollbackMetadata))
+        "site_notifier" -> rollbackSiteNotifierRelease(config, checkNotNull(rollbackMetadata))
+        "subscription_bot" -> rollbackSubscriptionBotRelease(config, checkNotNull(rollbackMetadata))
         else -> error("Rollback is unsupported for component: $component")
       }
       SyncResult(
@@ -163,6 +170,10 @@ class RuntimeInstaller(
     keepReleases: Int
   ): SyncResult {
     return runCatching {
+      if (component == "ssh" || component == "vpn") {
+        accessReleaseCommand(config, component, "prune")
+        return@runCatching SyncResult(true, "Access release retention complete")
+      }
       val runtimeRoot = when (component) {
         "train_bot" -> config.trainBot.runtimeRoot
         "satiksme_bot" -> config.satiksmeBot.runtimeRoot
@@ -225,12 +236,12 @@ class RuntimeInstaller(
       }
       DROPBEAR_ARTIFACT_ID -> {
         trace("bootstrap:artifact install:dropbear:start")
-        installDropbearBundle(file)
+        installAccessBundle(file, config, "ssh", entry.sha256, releaseId, config.modules["ssh"]?.enabled != false)
         trace("bootstrap:artifact install:dropbear:done")
       }
       TAILSCALE_ARTIFACT_ID -> {
         trace("bootstrap:artifact install:tailscale:start")
-        installTailscaleBundle(file, config)
+        installAccessBundle(file, config, "vpn", entry.sha256, releaseId, config.vpn.enabled && config.modules["vpn"]?.enabled != false)
         trace("bootstrap:artifact install:tailscale:done")
       }
       TRAIN_BOT_ARTIFACT_ID -> {
@@ -261,7 +272,8 @@ class RuntimeInstaller(
     entry: ArtifactEntry,
     file: Path,
     config: StackConfigV1,
-    releaseId: String
+    releaseId: String,
+    activate: Boolean
   ): ReleaseRollbackMetadata? {
     when (component) {
       "dns" -> {
@@ -279,15 +291,13 @@ class RuntimeInstaller(
         require(entry.id == DROPBEAR_ARTIFACT_ID) {
           "Unsupported artifact '${entry.id}' for ssh release; expected $DROPBEAR_ARTIFACT_ID"
         }
-        installDropbearBundle(file)
-        return null
+        return installAccessBundle(file, config, component, entry.sha256, releaseId, activate)
       }
       "vpn" -> {
         require(entry.id == TAILSCALE_ARTIFACT_ID) {
           "Unsupported artifact '${entry.id}' for vpn release; expected $TAILSCALE_ARTIFACT_ID"
         }
-        installTailscaleBundle(file, config)
-        return null
+        return installAccessBundle(file, config, component, entry.sha256, releaseId, activate)
       }
       "train_bot" -> {
         require(entry.id == TRAIN_BOT_ARTIFACT_ID) {
@@ -657,65 +667,51 @@ class RuntimeInstaller(
     }
   }
 
-  private suspend fun installDropbearBundle(bundleTar: Path) {
-    val quotedTar = ShellEscaper.singleQuote(bundleTar.toAbsolutePath().toString())
-    val command = """
-      set -eu
-      mkdir -p ${ShellEscaper.singleQuote(StackPaths.SSH)}
-      tar -xf $quotedTar -C ${ShellEscaper.singleQuote(StackPaths.SSH)}
-      mkdir -p \
-        ${ShellEscaper.singleQuote("${StackPaths.SSH}/bin")} \
-        ${ShellEscaper.singleQuote("${StackPaths.SSH}/conf")} \
-        ${ShellEscaper.singleQuote("${StackPaths.SSH}/etc/dropbear")} \
-        ${ShellEscaper.singleQuote("${StackPaths.SSH}/home/example/.ssh")} \
-        ${ShellEscaper.singleQuote("${StackPaths.SSH}/logs")} \
-        ${ShellEscaper.singleQuote("${StackPaths.SSH}/run")}
-      if [ -x ${ShellEscaper.singleQuote("${StackPaths.SSH}/bin/dropbearmulti")} ]; then
-        ln -sf dropbearmulti ${ShellEscaper.singleQuote("${StackPaths.SSH}/bin/dropbear")}
-        ln -sf dropbearmulti ${ShellEscaper.singleQuote("${StackPaths.SSH}/bin/dropbearkey")}
-        ln -sf dropbearmulti ${ShellEscaper.singleQuote("${StackPaths.SSH}/bin/dbclient")}
-      fi
-      chmod 0755 ${ShellEscaper.singleQuote("${StackPaths.SSH}/bin/dropbear")} 2>/dev/null || true
-      chmod 0755 ${ShellEscaper.singleQuote("${StackPaths.SSH}/bin/dropbearkey")} 2>/dev/null || true
-      chmod 0755 ${ShellEscaper.singleQuote("${StackPaths.SSH}/bin/dbclient")} 2>/dev/null || true
-      chmod 0755 ${ShellEscaper.singleQuote("${StackPaths.SSH}/bin/dropbearmulti")} 2>/dev/null || true
-    """.trimIndent()
+  private fun accessRoot(config: StackConfigV1, component: String): String =
+    if (component == "ssh") StackPaths.SSH else config.vpn.runtimeRoot
 
-    val result = rootExecutor.runScript(command)
-    if (!result.ok) {
-      error("Dropbear bundle install failed: ${result.stderr}")
-    }
+  private suspend fun accessReleaseCommand(config: StackConfigV1, component: String, operation: String): lv.jolkins.pixelorchestrator.rootexec.RootResult {
+    val result = rootExecutor.runScript(
+      "/data/local/pixel-stack/bin/pixel-runtime-cleanup access-release $operation " +
+        ShellEscaper.singleQuote(accessRoot(config, component)) + " " + ShellEscaper.singleQuote(component)
+    )
+    check(result.ok) { "Access release $operation failed: ${result.stderr}" }
+    return result
   }
 
-  private suspend fun installTailscaleBundle(bundleTar: Path, config: StackConfigV1) {
-    val runtimeRoot = config.vpn.runtimeRoot
-    val quotedTar = ShellEscaper.singleQuote(bundleTar.toAbsolutePath().toString())
-    val command = """
-      set -eu
-      mkdir -p ${ShellEscaper.singleQuote(runtimeRoot)}
-      tar -xf $quotedTar -C ${ShellEscaper.singleQuote(runtimeRoot)}
-      mkdir -p \
-        ${ShellEscaper.singleQuote("$runtimeRoot/bin")} \
-        ${ShellEscaper.singleQuote("$runtimeRoot/conf")} \
-        ${ShellEscaper.singleQuote("$runtimeRoot/logs")} \
-        ${ShellEscaper.singleQuote("$runtimeRoot/run")} \
-        ${ShellEscaper.singleQuote("$runtimeRoot/state")}
-      chmod 0755 ${ShellEscaper.singleQuote("$runtimeRoot/bin/tailscaled")} 2>/dev/null || true
-      chmod 0755 ${ShellEscaper.singleQuote("$runtimeRoot/bin/tailscale")} 2>/dev/null || true
-      if [ ! -x ${ShellEscaper.singleQuote("$runtimeRoot/bin/tailscaled")} ]; then
-        echo "missing tailscaled binary after bundle install: $runtimeRoot/bin/tailscaled" >&2
-        exit 32
-      fi
-      if [ ! -x ${ShellEscaper.singleQuote("$runtimeRoot/bin/tailscale")} ]; then
-        echo "missing tailscale CLI after bundle install: $runtimeRoot/bin/tailscale" >&2
-        exit 33
-      fi
-    """.trimIndent()
+  override suspend fun confirmComponentRelease(config: StackConfigV1, component: String): SyncResult =
+    runCatching {
+      if (component == "ssh" || component == "vpn") accessReleaseCommand(config, component, "confirm")
+      SyncResult(true, "Access release confirmed")
+    }.getOrElse { SyncResult(false, "Access confirmation failed: ${it.message}") }
 
-    val result = rootExecutor.runScript(command)
-    if (!result.ok) {
-      error("Tailscale bundle install failed: ${result.stderr}")
-    }
+  override suspend fun hasPendingComponentRelease(config: StackConfigV1, component: String): Boolean {
+    val root = ShellEscaper.singleQuote(accessRoot(config, component))
+    val result = rootExecutor.runScript("if [ -f $root/access-update.json ]; then /data/local/pixel-stack/bin/pixel-runtime-cleanup access-release pending $root $component; else echo pending=false; fi")
+    check(result.ok) { "Cannot inspect pending access update: ${result.stderr}" }
+    check(result.stdout.trim() in setOf("pending=true", "pending=false")) { "Invalid pending access update result" }
+    return result.stdout.trim() == "pending=true"
+  }
+
+  override suspend fun recoverAbandonedComponentRelease(config: StackConfigV1, component: String): SyncResult =
+    runCatching { accessReleaseCommand(config, component, "recover"); SyncResult(true, "Abandoned access release restored") }
+      .getOrElse { SyncResult(false, "Abandoned access recovery failed: ${it.message}") }
+
+  private suspend fun installAccessBundle(
+    bundleTar: Path, config: StackConfigV1, component: String, sha256: String, releaseId: String, activate: Boolean = true
+  ): ReleaseRollbackMetadata {
+    val script = """
+      set -eu
+      owner_pid="${'$'}(pidof lv.jolkins.pixelorchestrator)"
+      case "${'$'}owner_pid" in ''|*[!0-9]*) echo 'Ambiguous Android update owner' >&2; exit 1;; esac
+      exec /data/local/pixel-stack/bin/pixel-runtime-cleanup access-release ${if (activate) "install" else "stage"} \
+        ${ShellEscaper.singleQuote(accessRoot(config, component))} ${ShellEscaper.singleQuote(component)} \
+        ${ShellEscaper.singleQuote(bundleTar.toAbsolutePath().toString())} ${ShellEscaper.singleQuote(sha256)} \
+        "${'$'}owner_pid" /data/local/pixel-stack/run/orchestrator-mutation.lock
+    """.trimIndent()
+    val result = rootExecutor.runScript(script)
+    check(result.ok) { "Access release install failed: ${result.stderr}" }
+    return parseReleaseRollbackMetadata(result.stdout, component, releaseId)
   }
 
   private suspend fun installTrainBotBundle(

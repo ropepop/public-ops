@@ -2,6 +2,8 @@ package lv.jolkins.pixelorchestrator.app
 
 import android.util.Log
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -54,6 +56,7 @@ class OrchestratorFacade(
 
   suspend fun bootstrapStack(): FacadeOperationResult {
     requireRootAccess(operation = "bootstrap")?.let { return it }
+    reconcileAbandonedAccess(loadExternalConfig())?.let { return it }
     if (!bootstrapMutex.tryLock()) {
       return FacadeOperationResult(
         success = false,
@@ -69,11 +72,16 @@ class OrchestratorFacade(
           message = "Bootstrap is blocked because another runtime mutation is active. Wait for redeploy or cleanup to finish and retry."
         )
       }
+      var bootstrapConfig: StackConfigV1? = null
+      var cancelled: CancellationException? = null
+      var outcome = FacadeOperationResult(false, "Bootstrap interrupted")
       try {
-        return runCatching {
+        for (component in listOf("ssh", "vpn")) supervisor.pauseRecovery(component, true)
+        outcome = runCatching {
           withContext(Dispatchers.IO) {
             logStep("bootstrap: begin")
             val config = loadExternalConfig()
+            bootstrapConfig = config
             logStep("bootstrap: config loaded")
             val manifest = loadArtifactManifest()
             logStep("bootstrap: artifact manifest loaded")
@@ -94,6 +102,9 @@ class OrchestratorFacade(
               return@withContext FacadeOperationResult(false, "Bootstrap failed: ${installResult.message}")
             }
 
+            for (component in listOf("ssh", "vpn")) {
+              if (componentEnabledInConfig(config, component) && runtimeInstaller.hasPendingComponentRelease(config, component)) supervisor.restart(component)
+            }
             supervisor.startAll()
             logStep("bootstrap: supervisor start_all requested")
             val health = waitForBootstrapHealth(config)
@@ -102,6 +113,11 @@ class OrchestratorFacade(
 
             if (!healthGateOk) {
               return@withContext FacadeOperationResult(false, "Health gate failed after bootstrap", health)
+            }
+
+            for (component in listOf("ssh", "vpn").filter { componentEnabledInConfig(config, it) }) {
+              val confirmation = runtimeInstaller.confirmComponentRelease(config, component)
+              check(confirmation.success) { confirmation.message }
             }
 
             val state = stackStore.loadStateOrDefault().copy(
@@ -117,14 +133,28 @@ class OrchestratorFacade(
             )
           }
         }.getOrElse { error ->
+          if (error is CancellationException) cancelled = error
           FacadeOperationResult(
             success = false,
             message = "Bootstrap exception (${error::class.java.name}): ${error.message ?: "(no message)"}"
           )
         }
+        val config = bootstrapConfig
+        if (!outcome.success && config != null) withContext(kotlinx.coroutines.NonCancellable) {
+          for (component in listOf("ssh", "vpn")) {
+            val rollback = rollbackFailedRedeploy(resolveRedeploySpec(component), config, null, resolveRedeployPolicy(config), emptySet())
+            if (!rollback.success) outcome = outcome.copy(message = "${outcome.message}; $component recovery failed: ${rollback.message}")
+          }
+        }
       } finally {
-        releaseMutationLock()
+        withContext(kotlinx.coroutines.NonCancellable) {
+          if (releaseMutationLock()) for (component in listOf("ssh", "vpn")) supervisor.pauseRecovery(component, false)
+          else outcome = outcome.copy(success = false, message = "${outcome.message}; mutation lock release failed; recovery remains paused")
+        }
       }
+      cancelled?.let { throw it }
+      currentCoroutineContext().ensureActive()
+      return outcome
     } finally {
       bootstrapMutex.unlock()
     }
@@ -132,7 +162,7 @@ class OrchestratorFacade(
 
   private suspend fun waitForBootstrapHealth(config: StackConfigV1): HealthSnapshot {
     val deadline = System.currentTimeMillis() + BOOTSTRAP_HEALTH_WAIT_MILLIS
-    var health = runHealthCheck(HealthScope.FULL).healthSnapshot ?: HealthSnapshot()
+    var health = supervisor.runHealthCheck(HealthScope.FULL)
     while (!isBootstrapHealthGateOk(config, health) && System.currentTimeMillis() < deadline) {
       val remainingSeconds = ((deadline - System.currentTimeMillis()) / 1000L).coerceAtLeast(0L)
       logStep(
@@ -141,7 +171,7 @@ class OrchestratorFacade(
           "remote=${health.remoteHealthy} ddns=${health.ddnsHealthy} loop=${health.supervisorLoopHealthy} deploy=${health.deployHealthy} remaining=${remainingSeconds}s"
       )
       delay(BOOTSTRAP_HEALTH_RETRY_MILLIS)
-      health = runHealthCheck(HealthScope.FULL).healthSnapshot ?: HealthSnapshot()
+      health = supervisor.runHealthCheck(HealthScope.FULL)
     }
     return health
   }
@@ -182,6 +212,7 @@ class OrchestratorFacade(
     requireRootAccess(operation = "start_all")?.let { return it }
     return runCatching {
       val config = loadExternalConfig()
+      reconcileAbandonedAccess(config)?.let { return@runCatching it }
       stackStore.saveConfig(config)
       writeRuntimeEnvFiles(config)
       supervisor.startAll()
@@ -198,6 +229,7 @@ class OrchestratorFacade(
     requireRootAccess(operation = "resume_supervision")?.let { return it }
     return runCatching {
       val config = loadExternalConfig()
+      reconcileAbandonedAccess(config)?.let { return@runCatching it }
       stackStore.saveConfig(config)
       writeRuntimeEnvFiles(config)
       supervisor.resumeSupervision()
@@ -249,7 +281,10 @@ class OrchestratorFacade(
     if (normalized == CPU_FREQUENCY_COMPONENT) {
       cpuFrequencyController?.setEnabled(false)
     }
-    supervisor.stopComponent(normalized)
+    try { supervisor.stopComponent(normalized) } catch (error: IllegalStateException) {
+      if (error is CancellationException) throw error
+      return FacadeOperationResult(false, "Stop failed: ${error.message}")
+    }
     return FacadeOperationResult(
       true,
       if (normalized == CPU_FREQUENCY_COMPONENT) {
@@ -292,6 +327,7 @@ class OrchestratorFacade(
       ?: return FacadeOperationResult(false, "Unknown component: $component")
     val fastTicketRedeploy = fastTicketScreenRedeploy && normalized == "ticket_screen"
     requireRootAccess(operation = "redeploy_component:$normalized")?.let { return it }
+    reconcileAbandonedAccess(loadExternalConfig())?.let { return it }
     if (normalized == CPU_FREQUENCY_COMPONENT) {
       return FacadeOperationResult(false, "Redeploy is not supported for $normalized")
     }
@@ -305,8 +341,12 @@ class OrchestratorFacade(
       )
     }
 
+    var recoverAccessFailure: (suspend () -> RollbackOutcome)? = null
+    var result = FacadeOperationResult(false, "Redeploy interrupted")
+    var cancelled: CancellationException? = null
     try {
-      return runCatching {
+      supervisor.pauseRecovery(normalized, true)
+      result = runCatching {
         val spec = resolveRedeploySpec(normalized)
         val config = loadExternalConfig()
         val releaseManifest = if (spec.requiresReleaseManifest) {
@@ -349,10 +389,14 @@ class OrchestratorFacade(
         var installRollbackMetadata: ReleaseRollbackMetadata? = null
         if (spec.requiresReleaseManifest) {
           val releaseInstallComponent = spec.releaseInstallComponent ?: error("Missing release install component for $normalized")
+          if (!fileOnlyDisabledRedeploy && (normalized == "ssh" || normalized == "vpn")) {
+            recoverAccessFailure = { rollbackFailedRedeploy(spec, config, installRollbackMetadata, redeployPolicy, disabledHealthGates) }
+          }
           val installResult = runtimeInstaller.installComponentRelease(
             config = config,
             component = releaseInstallComponent,
-            manifest = checkNotNull(releaseManifest)
+            manifest = checkNotNull(releaseManifest),
+            activate = !fileOnlyDisabledRedeploy
           )
           if (!installResult.success) {
             return@runCatching FacadeOperationResult(
@@ -371,6 +415,10 @@ class OrchestratorFacade(
           }
         }
 
+        if (fileOnlyDisabledRedeploy && (normalized == "ssh" || normalized == "vpn")) {
+          pruneRedeployReleases(config, spec)
+          return@runCatching FacadeOperationResult(true, "Access release staged; $normalized remains disabled. Enable and redeploy to activate it.")
+        }
         if (fileOnlyDisabledRedeploy) {
           if (spec.runtimeActionComponent == "dns") {
             val stageResult = rootExecutor.runScript(
@@ -403,6 +451,9 @@ class OrchestratorFacade(
         }
 
         if (fileOnlyDisabledRedeploy) {
+          val confirmation = runtimeInstaller.confirmComponentRelease(config, normalized)
+          check(confirmation.success) { confirmation.message }
+          recoverAccessFailure = null
           pruneRedeployReleases(config, spec)
           return@runCatching FacadeOperationResult(
             success = true,
@@ -419,6 +470,9 @@ class OrchestratorFacade(
         val gateHealthy = postDeployEvaluation.gateHealthy
         val regressedNeighbors = postDeployEvaluation.regressedNeighbors
         if (postDeployEvaluation.success) {
+          val confirmation = runtimeInstaller.confirmComponentRelease(config, normalized)
+          check(confirmation.success) { confirmation.message }
+          recoverAccessFailure = null
           pruneRedeployReleases(config, spec)
           return@runCatching FacadeOperationResult(
             success = true,
@@ -435,6 +489,7 @@ class OrchestratorFacade(
             policy = redeployPolicy,
             disabledHealthGates = disabledHealthGates
           )
+          recoverAccessFailure = null
           val rollbackCode = rollbackFailureCode(gateHealthy, regressedNeighbors, postDeployEvaluation.stabilityWindowSatisfied)
           val rollbackMessage =
             if (rollbackOutcome.success) {
@@ -455,14 +510,26 @@ class OrchestratorFacade(
           healthSnapshot = postDeployEvaluation.healthSnapshot
         )
       }.getOrElse { error ->
+        if (error is CancellationException) cancelled = error
         FacadeOperationResult(
           success = false,
           message = "Redeploy exception (${error::class.java.name}): ${error.message ?: "(no message)"}"
         )
       }
+      val recovery = recoverAccessFailure
+      if (!result.success && recovery != null) {
+        val rollback = withContext(kotlinx.coroutines.NonCancellable) { recovery() }
+        result = result.copy(message = "${result.message}; access recovery: ${rollback.message}", healthSnapshot = rollback.healthSnapshot ?: result.healthSnapshot)
+      }
     } finally {
-      releaseMutationLock()
+      withContext(kotlinx.coroutines.NonCancellable) {
+        if (releaseMutationLock()) supervisor.pauseRecovery(normalized, false)
+        else result = result.copy(success = false, message = "${result.message}; mutation lock release failed; recovery remains paused")
+      }
     }
+    cancelled?.let { throw it }
+    currentCoroutineContext().ensureActive()
+    return result
   }
 
   suspend fun runCleanup(
@@ -470,7 +537,7 @@ class OrchestratorFacade(
     dryRun: Boolean = false
   ): FacadeOperationResult {
     requireRootAccess(operation = "cleanup")?.let { return it }
-    if (!tryAcquireMutationLock(owner = "cleanup")) {
+    if (!tryAcquireMutationLock(owner = "cleanup", recoverStale = !dryRun)) {
       return cleanupSupport.buildSkippedResult(
         trigger = trigger,
         dryRun = dryRun,
@@ -480,7 +547,7 @@ class OrchestratorFacade(
     return try {
       cleanupSupport.run(trigger = trigger, dryRun = dryRun)
     } finally {
-      releaseMutationLock()
+      withContext(kotlinx.coroutines.NonCancellable) { releaseMutationLock() }
     }
   }
 
@@ -501,6 +568,9 @@ class OrchestratorFacade(
   suspend fun healthComponent(component: String): FacadeOperationResult {
     val normalized = normalizeComponent(component)
       ?: return FacadeOperationResult(false, "Unknown component: $component")
+    if ((normalized == "ssh" || normalized == "vpn") && runtimeInstaller.hasPendingComponentRelease(stackStore.loadConfigOrDefault(), normalized)) {
+      return FacadeOperationResult(false, "Access release is pending lifecycle reconciliation", supervisor.runHealthCheck(HealthScope.FULL))
+    }
     val snapshot =
       waitForStabilizedHealth(
         scope = HealthScope.FULL,
@@ -599,6 +669,10 @@ class OrchestratorFacade(
   }
 
   suspend fun runHealthCheck(scope: HealthScope): FacadeOperationResult {
+    val config = stackStore.loadConfigOrDefault()
+    if (listOf("ssh", "vpn").any { runtimeInstaller.hasPendingComponentRelease(config, it) }) {
+      return FacadeOperationResult(false, "Access release is pending lifecycle reconciliation", supervisor.runHealthCheck(scope))
+    }
     supervisor.resumeSupervision()
     val snapshot =
       waitForStabilizedHealth(
@@ -825,10 +899,40 @@ class OrchestratorFacade(
     return "[${outcome.failureCode}] Redeploy failed for ${spec.requestedComponent}: $detail"
   }
 
+  private suspend fun reconcileAbandonedAccess(config: StackConfigV1): FacadeOperationResult? {
+    val pending = listOf("ssh", "vpn").filter { runtimeInstaller.hasPendingComponentRelease(config, it) }
+    if (pending.isEmpty()) return null
+    if (!tryAcquireMutationLock("access_recovery")) return FacadeOperationResult(false, "Access update is still owned by another operation")
+    var failure: FacadeOperationResult? = null
+    try {
+      for (component in pending) {
+        supervisor.pauseRecovery(component, true)
+        supervisor.stopComponent(component)
+        val recovered = runtimeInstaller.recoverAbandonedComponentRelease(config, component)
+        check(recovered.success) { recovered.message }
+        if (componentEnabledInConfig(config, component)) supervisor.startComponent(component)
+      }
+      val health = waitForStabilizedHealth(HealthScope.FULL, HEALTHCHECK_WAIT_MILLIS, HEALTHCHECK_RETRY_MILLIS) { snapshot ->
+        pending.all { !componentEnabledInConfig(config, it) || componentHealthy(snapshot, it) }
+      }
+      check(pending.all { !componentEnabledInConfig(config, it) || componentHealthy(health, it) }) { "Restored access did not become ready" }
+    } catch (error: Exception) {
+      if (error is CancellationException) throw error
+      failure = FacadeOperationResult(false, "Abandoned access recovery failed: ${error.message}")
+    } finally {
+      withContext(kotlinx.coroutines.NonCancellable) {
+        if (releaseMutationLock()) pending.forEach { supervisor.pauseRecovery(it, false) }
+        else failure = FacadeOperationResult(false, "Access recovery lock release failed; recovery remains paused")
+      }
+    }
+    currentCoroutineContext().ensureActive()
+    return failure
+  }
+
   private suspend fun rollbackFailedRedeploy(
     spec: NativeRedeployPolicy.Spec,
     config: StackConfigV1,
-    rollbackMetadata: ReleaseRollbackMetadata,
+    rollbackMetadata: ReleaseRollbackMetadata?,
     policy: NativeRedeployPolicy.Policy,
     disabledHealthGates: Set<String>
   ): RollbackOutcome {
@@ -837,12 +941,19 @@ class OrchestratorFacade(
       if (!quiescence.success) {
         return RollbackOutcome(
           success = false,
-          releaseId = rollbackMetadata.releaseId,
+          releaseId = rollbackMetadata?.releaseId ?: "previous access generation",
           message = "rollback stop failed: ${quiescence.detail}"
         )
       }
     }
 
+    val access = spec.requestedComponent == "ssh" || spec.requestedComponent == "vpn"
+    val pendingAccess = access && runtimeInstaller.hasPendingComponentRelease(config, spec.requestedComponent)
+    if (pendingAccess) {
+      try { supervisor.stopComponent(spec.runtimeActionComponent) } catch (error: Exception) {
+        return RollbackOutcome(false, "previous access generation", "rollback stop failed: ${error.message}")
+      }
+    }
     val rollbackResult = runtimeInstaller.rollbackComponentRelease(
       config = config,
       component = spec.rollbackComponent,
@@ -851,11 +962,12 @@ class OrchestratorFacade(
     if (!rollbackResult.success) {
       return RollbackOutcome(
         success = false,
-        releaseId = rollbackMetadata.releaseId,
+        releaseId = rollbackMetadata?.releaseId ?: "previous access generation",
         message = rollbackResult.message
       )
     }
 
+    if (access && !pendingAccess) return RollbackOutcome(true, "unchanged", "No unconfirmed access activation required rollback")
     supervisor.startComponent(spec.runtimeActionComponent)
     val rollbackHealth =
       waitForStabilizedHealth(
@@ -872,7 +984,7 @@ class OrchestratorFacade(
     }
     return RollbackOutcome(
       success = rollbackHealthy,
-      releaseId = rollbackMetadata.previousTargetPath.substringAfterLast('/').ifBlank { rollbackMetadata.releaseId },
+      releaseId = rollbackMetadata?.previousTargetPath?.substringAfterLast('/')?.ifBlank { rollbackMetadata.releaseId } ?: "previous access generation",
       message =
         if (rollbackHealthy) {
           "previous release restored"
@@ -1239,10 +1351,11 @@ class OrchestratorFacade(
     )
   }
 
-  private suspend fun tryAcquireMutationLock(owner: String): Boolean {
+  private suspend fun tryAcquireMutationLock(owner: String, recoverStale: Boolean = true): Boolean {
     return mutationStateMutex.withLock {
-      if (acquireMutationLock(owner)) {
-        activeMutationOwner = owner
+      val token = "$owner:${java.util.UUID.randomUUID()}"
+      if (acquireMutationLock(token)) {
+        activeMutationOwner = token
         return@withLock true
       }
 
@@ -1250,6 +1363,7 @@ class OrchestratorFacade(
         return@withLock false
       }
 
+      if (!recoverStale) return@withLock false
       val staleOwner = readMutationLockOwner().ifBlank { "unknown" }
       runCatching {
         Log.w(
@@ -1261,21 +1375,19 @@ class OrchestratorFacade(
         return@withLock false
       }
 
-      val reacquired = acquireMutationLock(owner)
+      val reacquired = acquireMutationLock(token)
       if (reacquired) {
-        activeMutationOwner = owner
+        activeMutationOwner = token
       }
       reacquired
     }
   }
 
-  private suspend fun releaseMutationLock() {
-    mutationStateMutex.withLock {
-      activeMutationOwner = null
-      if (!clearMutationLock()) {
-        runCatching { Log.w("OrchestratorFacade", "mutation_lock_release_failed path=$MUTATION_LOCK_PATH") }
-      }
-    }
+  private suspend fun releaseMutationLock(): Boolean = mutationStateMutex.withLock {
+    val released = clearMutationLock()
+    if (released) activeMutationOwner = null
+    else runCatching { Log.w("OrchestratorFacade", "mutation_lock_release_failed path=$MUTATION_LOCK_PATH") }
+    released
   }
 
   private suspend fun acquireMutationLock(owner: String): Boolean {
