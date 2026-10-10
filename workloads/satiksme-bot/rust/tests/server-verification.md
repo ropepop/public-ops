@@ -17,8 +17,8 @@ cargo build --locked --manifest-path rust/Cargo.toml --features server -j1 \
 python3 rust/tests/config_e2e.py rust/target/debug/examples/config_probe
 python3 rust/tests/database_e2e.py rust/target/debug/examples/database_probe
 python3 rust/tests/catalog_runtime_e2e.py rust/target/debug/examples/catalog_probe
-python3 rust/tests/http_compat.py rust/target/debug/examples/http_probe --runtime
-python3 rust/tests/http_compat.py rust/target/debug/examples/http_probe --runtime --timezone Local
+python3 rust/tests/http_compat.py rust/target/debug/examples/http_probe --runtime-only
+python3 rust/tests/http_compat.py rust/target/debug/examples/http_probe --runtime-only --timezone Local
 python3 rust/tests/telegram_compat.py rust/target/debug/examples/telegram_probe
 python3 rust/tests/runtime_database.py
 cargo clippy --locked --manifest-path rust/Cargo.toml --features server --all-targets -j1 -- -D warnings
@@ -29,6 +29,11 @@ catalog files/restart, auth/session/privacy, public bundle bytes/permissions,
 single-owner lifecycle, shutdown drain, durable outbox behavior and populated
 Go → Rust → Go database handoff. TLS peers use disposable verified certificates.
 `make catalog-test live-test` covers catalog and live-feed executable cases.
+The runtime-only option preserves the bundle/lifecycle checks without treating
+the frozen Go page HTML as the current theme/SSO contract. The populated database
+fixture owns atomic enqueue, additive upgrade, identity and same-transaction
+scoped/full projection equivalence; its appended fixture procedures stay in
+temporary module copies and must never be published to production.
 
 ## Private analyzer checks
 

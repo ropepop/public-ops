@@ -73,6 +73,9 @@ pub fn stop_id(stop: &str) -> String {
     format!("stop:{}", sanitize_key(stop))
 }
 pub fn vehicle_scope(input: &VehicleReportInput) -> String {
+    if !input.public_vehicle_id.is_empty() {
+        return format!("public:{}", input.public_vehicle_id);
+    }
     let mode = lower(input.mode.trim());
     let route = input.route_label.trim();
     let direction = input.direction.trim();
@@ -94,6 +97,7 @@ pub fn existing_vehicle_scope(item: &VehicleSighting) -> String {
         return scope.into();
     }
     vehicle_scope(&VehicleReportInput {
+        public_vehicle_id: item.public_vehicle_id.clone(),
         mode: item.mode.clone(),
         route_label: item.route_label.clone(),
         direction: item.direction.clone(),
@@ -106,6 +110,11 @@ pub fn vehicle_report_location(
     input: &VehicleReportInput,
     now: Time,
 ) -> Result<Option<ReportLocation>> {
+    if !input.public_vehicle_id.is_empty()
+        && !crate::live::is_public_vehicle_id(&input.public_vehicle_id)
+    {
+        return Err("invalid public vehicle id".into());
+    }
     match (input.latitude, input.longitude) {
         (None, None) => Ok(None),
         (Some(latitude), Some(longitude))
@@ -241,6 +250,7 @@ fn public_vehicle_id(current: &str, vehicle: Option<&IncidentVehicleContext>) ->
             return vehicle_id(&item.scope_key);
         }
         return vehicle_id(&vehicle_scope(&VehicleReportInput {
+            public_vehicle_id: item.public_vehicle_id.clone(),
             mode: item.mode.clone(),
             route_label: item.route_label.clone(),
             direction: item.direction.clone(),
@@ -289,8 +299,13 @@ pub fn redact_summary(mut item: IncidentSummary) -> IncidentSummary {
     }
     if item.scope == "vehicle" {
         item.id = public_vehicle_id(&item.id, item.vehicle.as_ref());
-        item.subject_id.clear();
+        if !hashed(&item.subject_id, "vehicle:pub") {
+            item.subject_id.clear();
+        }
         if let Some(vehicle) = item.vehicle.as_mut() {
+            if !hashed(&vehicle.public_vehicle_id, "vehicle:pub") {
+                vehicle.public_vehicle_id = item.subject_id.clone();
+            }
             vehicle.scope_key.clear();
             vehicle.live_row_id.clear();
         }
@@ -417,6 +432,7 @@ pub fn user_sightings(
                 .into_iter()
                 .filter(|s| s.user_id == user)
                 .map(|s| PublicVehicleSighting {
+                    public_vehicle_id: s.public_vehicle_id.clone(),
                     id: report_id(&s.id, "vehicle-report:pub"),
                     stop_name: names.get(&s.stop_id).cloned().unwrap_or_default(),
                     stop_id: s.stop_id,

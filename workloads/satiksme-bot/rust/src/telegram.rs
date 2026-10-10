@@ -38,6 +38,63 @@ struct Response<T: Default> {
     result: T,
     description: String,
 }
+
+#[derive(Debug)]
+pub struct TelegramError {
+    message: String,
+    pub retry_after_seconds: i64,
+    pub permanent: bool,
+}
+impl std::fmt::Display for TelegramError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+impl std::error::Error for TelegramError {}
+
+fn api_error(message: String, status: Option<u16>, bytes: &[u8]) -> crate::Error {
+    let payload = serde_json::Deserializer::from_str(&go_json_text(bytes))
+        .into_iter::<Value>()
+        .next()
+        .and_then(std::result::Result::ok)
+        .unwrap_or(Value::Null);
+    let code = payload["error_code"]
+        .as_u64()
+        .and_then(|v| u16::try_from(v).ok());
+    let verified = payload["ok"] == false
+        && code.is_some()
+        && status.is_none_or(|status| Some(status) == code);
+    let retry_after_seconds = if verified && code == Some(429) {
+        payload["parameters"]["retry_after"]
+            .as_i64()
+            .filter(|seconds| *seconds > 0)
+            .filter(|seconds| {
+                chrono::Duration::try_seconds(*seconds)
+                    .is_some_and(|duration| Time::now().0.checked_add_signed(duration).is_some())
+            })
+            .unwrap_or(0)
+    } else {
+        0
+    };
+    let permanent = verified
+        && matches!(code, Some(400 | 403))
+        && matches!(
+            payload["description"].as_str(),
+            Some(
+                "Bad Request: chat not found"
+                    | "Forbidden: bot was blocked by the user"
+                    | "Forbidden: user is deactivated"
+                    | "Forbidden: bot was kicked from the group chat"
+                    | "Forbidden: bot was kicked from the supergroup chat"
+                    | "Forbidden: bot was kicked from the channel chat"
+            )
+        );
+    Box::new(TelegramError {
+        message,
+        retry_after_seconds,
+        permanent,
+    })
+}
 trait MergeObject: Default {
     fn merge(
         &mut self,
@@ -187,11 +244,14 @@ impl Client {
                         _ => break,
                     }
                 }
-                return Err(format!(
-                    "telegram {label} status {status}: {}",
-                    crate::json_compat::go_lossy(&bytes)
-                )
-                .into());
+                return Err(api_error(
+                    format!(
+                        "telegram {label} status {status}: {}",
+                        crate::json_compat::go_lossy(&bytes)
+                    ),
+                    Some(status),
+                    &bytes,
+                ));
             }
             // A streaming decoder preserves Go's first-value contract and does not wait for unrelated trailing bytes.
             loop {
@@ -206,7 +266,11 @@ impl Client {
                         return if payload.ok {
                             Ok(payload.result)
                         } else {
-                            Err(format!("telegram {label} failed: {}", payload.description).into())
+                            Err(api_error(
+                                format!("telegram {label} failed: {}", payload.description),
+                                None,
+                                &bytes,
+                            ))
                         };
                     }
                 }
@@ -219,7 +283,11 @@ impl Client {
                         return if payload.ok {
                             Ok(payload.result)
                         } else {
-                            Err(format!("telegram {label} failed: {}", payload.description).into())
+                            Err(api_error(
+                                format!("telegram {label} failed: {}", payload.description),
+                                None,
+                                &bytes,
+                            ))
                         };
                     }
                     Some(Err(e)) if !e.is_eof() => return Err(e.into()),

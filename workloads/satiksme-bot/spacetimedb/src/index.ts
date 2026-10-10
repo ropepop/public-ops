@@ -151,6 +151,8 @@ const satiksmebot_vehicle_sighting = table(
     scopeKey: t.string().index(),
     hidden: t.bool(),
     createdAt: t.string().index(),
+    // SDK 2.1 omits empty-string defaults; readers trim this migration sentinel.
+    publicVehicleId: t.string().default(' '),
   }
 );
 
@@ -221,6 +223,7 @@ const satiksmebot_report_dump = table(
     nextAttemptAt: t.string().index(),
     lastAttemptAt: t.string(),
     lastError: t.string(),
+    retryAfterUntil: t.string().default(' '),
   }
 );
 
@@ -681,6 +684,8 @@ function areaIncidentID(scopeKey: string): string {
 }
 
 function vehicleScopeKey(payload: any): string {
+  const publicVehicleId = normalizePublicVehicleID(payload?.publicVehicleId);
+  if (publicVehicleId) return `public:${publicVehicleId}`;
   const mode = asString(payload?.mode).trim().toLowerCase();
   const routeLabel = asString(payload?.routeLabel).trim();
   const direction = asString(payload?.direction).trim();
@@ -693,6 +698,12 @@ function vehicleScopeKey(payload: any): string {
     return `live:${mode}:${routeLabel}:${direction}:${liveRowId}`;
   }
   return `fallback:${mode}:${routeLabel}:${direction}:${destination}`;
+}
+
+function normalizePublicVehicleID(value: unknown): string {
+  const id = asString(value).trim();
+  if (id && !/^vehicle:pub-[0-9a-f]{8}$/.test(id)) throw new SenderError('invalid public vehicle id');
+  return id;
 }
 
 function opaqueVehicleScopeKey(logicalScopeKey: string): string {
@@ -1136,6 +1147,7 @@ function stopSightingRowToJSON(row: any) {
 
 function vehicleSightingRowToJSON(row: any) {
   return {
+    publicVehicleId: asString(row.publicVehicleId).trim(),
     id: asString(row.id).trim(),
     stopId: asString(row.stopId).trim(),
     userId: userIdNumber(asString(row.userId).trim()),
@@ -1225,6 +1237,7 @@ function sanitizeVehicleSighting(tx: any, item: any): any {
   const stableId = stableIdFromServiceItem(item);
   const userId = userIdForStableId(stableId, item);
   const payload = {
+    publicVehicleId: normalizePublicVehicleID(item?.publicVehicleId),
     id: asString(item?.id).trim() || randomId(tx, 'vehicle'),
     stopId: asString(item?.stopId).trim(),
     stableId,
@@ -1362,6 +1375,7 @@ function sanitizeReportDumpItem(tx: any, item: any): any {
     nextAttemptAt,
     lastAttemptAt,
     lastError: asString(item?.lastError),
+    retryAfterUntil: asString(item?.retryAfterUntil),
   };
 }
 
@@ -1705,34 +1719,46 @@ function hasInvalidReporterStableId(row: any): boolean {
   return !validTelegramStableId(stableId);
 }
 
-function cleanupInvalidReporterState(tx: any): void {
+function reportProjectionIDs(kind: string, ...rows: any[]): Set<string> {
+  return new Set(rows.filter(Boolean).map((row) => kind === 'stop' ? stopIncidentID(asString(row.stopId))
+    : kind === 'vehicle' ? vehicleIncidentID(asString(row.scopeKey) || vehicleScopeKey(row))
+    : areaIncidentID(asString(row.scopeKey) || areaScopeKey(row))));
+}
+
+function cleanupInvalidReporterState(tx: any, affected?: Set<string>): void {
   for (const row of rowsFrom(tx.db.satiksmebot_stop_sighting.iter())) {
     if (hasInvalidReporterIdentity(row)) {
+      affected?.add(stopIncidentID(asString(row.stopId)));
       tx.db.satiksmebot_stop_sighting.id.delete(asString(row.id).trim());
     }
   }
   for (const row of rowsFrom(tx.db.satiksmebot_vehicle_sighting.iter())) {
     if (hasInvalidReporterIdentity(row)) {
+      for (const id of reportProjectionIDs('vehicle', row)) affected?.add(id);
       tx.db.satiksmebot_vehicle_sighting.id.delete(asString(row.id).trim());
     }
   }
   for (const row of rowsFrom(tx.db.satiksmebot_area_report.iter())) {
     if (hasInvalidReporterIdentity(row)) {
+      for (const id of reportProjectionIDs('area', row)) affected?.add(id);
       tx.db.satiksmebot_area_report.id.delete(asString(row.id).trim());
     }
   }
   for (const row of rowsFrom(tx.db.satiksmebot_incident_vote.iter())) {
     if (hasInvalidReporterIdentity(row)) {
+      affected?.add(asString(row.incidentId));
       tx.db.satiksmebot_incident_vote.id.delete(asString(row.id).trim());
     }
   }
   for (const row of rowsFrom(tx.db.satiksmebot_incident_vote_event.iter())) {
     if (hasInvalidReporterIdentity(row)) {
+      affected?.add(asString(row.incidentId));
       tx.db.satiksmebot_incident_vote_event.id.delete(asString(row.id).trim());
     }
   }
   for (const row of rowsFrom(tx.db.satiksmebot_incident_comment.iter())) {
     if (hasInvalidReporterIdentity(row)) {
+      affected?.add(asString(row.incidentId));
       tx.db.satiksmebot_incident_comment.id.delete(asString(row.id).trim());
     }
   }
@@ -1743,30 +1769,53 @@ function cleanupInvalidReporterState(tx: any): void {
   }
 }
 
-function refreshPublicProjections(tx: any): void {
-  cleanupInvalidReporterState(tx);
-  for (const row of rowsFrom(tx.db.satiksmebot_public_stop_sighting.iter())) {
-    tx.db.satiksmebot_public_stop_sighting.id.delete(row.id);
-  }
-  for (const row of rowsFrom(tx.db.satiksmebot_public_vehicle_sighting.iter())) {
-    tx.db.satiksmebot_public_vehicle_sighting.id.delete(row.id);
-  }
-  for (const row of rowsFrom(tx.db.satiksmebot_public_area_report.iter())) {
-    tx.db.satiksmebot_public_area_report.id.delete(row.id);
-  }
-  for (const row of rowsFrom(tx.db.satiksmebot_public_incident.iter())) {
-    tx.db.satiksmebot_public_incident.id.delete(row.id);
-  }
-  for (const row of rowsFrom(tx.db.satiksmebot_public_incident_event.iter())) {
-    tx.db.satiksmebot_public_incident_event.id.delete(row.id);
-  }
-  for (const row of rowsFrom(tx.db.satiksmebot_public_incident_comment.iter())) {
-    tx.db.satiksmebot_public_incident_comment.id.delete(row.id);
-  }
-
+function refreshPublicProjections(tx: any, affected?: Set<string>): void {
+  cleanupInvalidReporterState(tx, affected);
   const nowMs = nowDate(tx).getTime();
   const visibleSinceMs = nowMs - VISIBLE_SIGHTING_WINDOW_MS;
   const incidentSinceMs = nowMs - INCIDENT_LOOKBACK_MS;
+  if (affected) {
+    // Time can expire another incident while this write changes only one report.
+    for (const [table, field, inclusive] of [
+      [tx.db.satiksmebot_public_stop_sighting, 'createdAt', true],
+      [tx.db.satiksmebot_public_vehicle_sighting, 'createdAt', true],
+      [tx.db.satiksmebot_public_area_report, 'createdAt', true],
+      [tx.db.satiksmebot_public_incident, 'lastReportAt', true],
+      [tx.db.satiksmebot_public_incident_event, 'createdAt', false],
+      [tx.db.satiksmebot_public_incident_comment, 'createdAt', false],
+      [tx.db.satiksmebot_incident_vote, 'updatedAt', false],
+    ]) {
+      for (const row of table.iter()) {
+        const at = parseISO(asString(row[field]))?.getTime() || 0;
+        if (at < incidentSinceMs || inclusive && at === incidentSinceMs) affected.add(asString(row.incidentId || row.id));
+      }
+    }
+  }
+  for (const row of rowsFrom(tx.db.satiksmebot_public_stop_sighting.iter())) {
+    if (affected && !affected.has(row.incidentId)) continue;
+    tx.db.satiksmebot_public_stop_sighting.id.delete(row.id);
+  }
+  for (const row of rowsFrom(tx.db.satiksmebot_public_vehicle_sighting.iter())) {
+    if (affected && !affected.has(row.incidentId)) continue;
+    tx.db.satiksmebot_public_vehicle_sighting.id.delete(row.id);
+  }
+  for (const row of rowsFrom(tx.db.satiksmebot_public_area_report.iter())) {
+    if (affected && !affected.has(row.incidentId)) continue;
+    tx.db.satiksmebot_public_area_report.id.delete(row.id);
+  }
+  for (const row of rowsFrom(tx.db.satiksmebot_public_incident.iter())) {
+    if (affected && !affected.has(row.id)) continue;
+    tx.db.satiksmebot_public_incident.id.delete(row.id);
+  }
+  for (const row of rowsFrom(tx.db.satiksmebot_public_incident_event.iter())) {
+    if (affected && !affected.has(row.incidentId)) continue;
+    tx.db.satiksmebot_public_incident_event.id.delete(row.id);
+  }
+  for (const row of rowsFrom(tx.db.satiksmebot_public_incident_comment.iter())) {
+    if (affected && !affected.has(row.incidentId)) continue;
+    tx.db.satiksmebot_public_incident_comment.id.delete(row.id);
+  }
+
   const incidents = new Map<string, any>();
   const hiddenVehicleSightingTimes = new Set<string>();
 
@@ -1781,6 +1830,7 @@ function refreshPublicProjections(tx: any): void {
     const stop = stopCatalogRow(tx, stopId);
     const stopName = asString(stop?.name).trim();
     const incidentId = stopIncidentID(stopId);
+    if (affected && !affected.has(incidentId)) continue;
     const event = {
       id: asString(row.id).trim(),
       kind: 'report',
@@ -1829,6 +1879,7 @@ function refreshPublicProjections(tx: any): void {
     }
     const storedScopeKey = asString(row.scopeKey).trim() || vehicleScopeKey(row);
     const incidentId = vehicleIncidentID(storedScopeKey);
+    if (affected && !affected.has(incidentId)) continue;
     if (row.hidden === true) {
       hiddenVehicleSightingTimes.add(`${incidentId}|${createdAt}`);
       continue;
@@ -1847,7 +1898,7 @@ function refreshPublicProjections(tx: any): void {
     const current = incidents.get(incidentId) || {
       id: incidentId,
       scope: 'vehicle',
-      subjectId: '',
+      subjectId: asString(row.publicVehicleId).trim(),
       subjectName: vehicleIncidentSubjectName(row, stopName),
       stopId,
       lastReportName: '',
@@ -1865,6 +1916,7 @@ function refreshPublicProjections(tx: any): void {
       current.subjectName = vehicleIncidentSubjectName(row, stopName);
       current.stopId = stopId;
       current.vehicle = vehicle;
+      current.subjectId = asString(row.publicVehicleId).trim();
     }
     incidents.set(incidentId, current);
     if (createdMs > visibleSinceMs) {
@@ -1893,6 +1945,7 @@ function refreshPublicProjections(tx: any): void {
     }
     const scopeKey = asString(row.scopeKey).trim() || areaScopeKey(row);
     const incidentId = areaIncidentID(scopeKey);
+    if (affected && !affected.has(incidentId)) continue;
     const event = {
       id: asString(row.id).trim(),
       kind: 'report',
@@ -1935,6 +1988,7 @@ function refreshPublicProjections(tx: any): void {
   }
 
   for (const row of rowsFrom(tx.db.satiksmebot_public_vehicle_report_position.iter())) {
+    if (affected && !affected.has(row.id)) continue;
     const incident = incidents.get(asString(row.id).trim());
     const reportedAt = asString(row.reportedAt).trim();
     // Public timestamps lose subsecond precision, so a hidden source may share a visible sibling's second.
@@ -2056,7 +2110,7 @@ function incidentSummaryPayload(tx: any, row: any, viewerStableId: string) {
     },
     active: row.active === true,
     resolved: row.resolved === true,
-    vehicle: row.vehicle || undefined,
+    vehicle: row.vehicle ? { ...row.vehicle, publicVehicleId: asString(row.subjectId) } : undefined,
     sightingLocation: row.scope === 'vehicle' ? vehicleReportPositionContext(tx, asString(row.id).trim()) : undefined,
     area: incidentAreaContext(row.area),
   };
@@ -2099,6 +2153,7 @@ function visibleSightingsPayload(tx: any, stopId: string, limit: number) {
       stopId: asString(row.stopId).trim(),
       stopName: asString(row.stopName).trim(),
       mode: asString(row.mode).trim(),
+      publicVehicleId: asString(tx.db.satiksmebot_public_incident.id.find(row.incidentId)?.subjectId),
       routeLabel: asString(row.routeLabel).trim(),
       direction: asString(row.direction).trim(),
       destination: asString(row.destination).trim(),
@@ -2243,8 +2298,9 @@ function submitStopReportImpl(tx: any, stopId: string, bundleVersion: string, bu
   tx.db.satiksmebot_stop_sighting.insert(sighting);
   if (sighting.hidden !== true) {
     recordReporterIncidentVote(tx, reporter, incidentId, 'ONGOING', 'map_report', sighting.id, createdAt);
+    enqueueReportNotification(tx, 'stop', sighting);
   }
-  refreshPublicProjections(tx);
+  refreshPublicProjections(tx, new Set([incidentId]));
   return serialize({ accepted: true, deduped: false, incidentId });
 }
 
@@ -2278,6 +2334,7 @@ function submitVehicleReportImpl(tx: any, payload: any, bundleVersion: string, b
   }
   const sighting = {
     id: randomId(tx, 'vehicle'),
+    publicVehicleId: normalizePublicVehicleID(payload?.publicVehicleId),
     stopId,
     stableId,
     userId: asString(reporter.userId).trim(),
@@ -2297,8 +2354,9 @@ function submitVehicleReportImpl(tx: any, payload: any, bundleVersion: string, b
     if (location) {
       savePublicVehicleReportPosition(tx, incidentId, normalizePublicVehicleReportLocation(location, createdAt));
     }
+    enqueueReportNotification(tx, 'vehicle', sighting);
   }
-  refreshPublicProjections(tx);
+  refreshPublicProjections(tx, new Set([incidentId]));
   return serialize({ accepted: true, deduped: false, incidentId });
 }
 
@@ -2341,13 +2399,27 @@ function submitAreaReportImpl(tx: any, payload: any, bundleVersion: string, bund
   if (report.hidden !== true) {
     recordReporterIncidentVote(tx, reporter, incidentId, 'ONGOING', 'map_report', report.id, createdAt);
   }
-  refreshPublicProjections(tx);
+  refreshPublicProjections(tx, new Set([incidentId]));
   return serialize({ accepted: true, deduped: false, incidentId });
 }
 
 function serviceDedupeWindowMs(dedupeSeconds: number): number {
   const seconds = Number(dedupeSeconds) || 0;
   return seconds > 0 ? seconds * 1000 : 0;
+}
+
+function enqueueReportNotification(tx: any, kind: string, report: any): void {
+  const id = `report:${kind}:${report.id}`;
+  if (tx.db.satiksmebot_report_dump.id.find(id)) return;
+  const payload = kind === 'stop'
+    ? { stopId: report.stopId, stopName: asString(stopCatalogRow(tx, report.stopId)?.name) }
+    : kind === 'vehicle'
+      ? { mode: report.mode, routeLabel: report.routeLabel, direction: report.direction, destination: report.destination }
+      : { latitude: report.latitude, longitude: report.longitude, radiusMeters: report.radiusMeters, description: report.description };
+  tx.db.satiksmebot_report_dump.insert({
+    id, payload: serialize({ notification: 'satiksme-report', version: 1, kind, ...payload }),
+    attempts: 0, createdAt: report.createdAt, nextAttemptAt: nowISO(tx), lastAttemptAt: '', lastError: '', retryAfterUntil: '',
+  });
 }
 
 function recordServiceStopSightingWithVotePayload(tx: any, sightingJson: string, voteJson: string, eventJson: string, dedupeSeconds: number) {
@@ -2379,8 +2451,9 @@ function recordServiceStopSightingWithVotePayload(tx: any, sightingJson: string,
   tx.db.satiksmebot_stop_sighting.insert(sighting);
   if (sighting.hidden !== true) {
     recordIncidentVoteAction(tx, vote, event);
+    enqueueReportNotification(tx, 'stop', sighting);
   }
-  refreshPublicProjections(tx);
+  refreshPublicProjections(tx, reportProjectionIDs('stop', sighting));
   return { deduped: false };
 }
 
@@ -2421,8 +2494,9 @@ function recordServiceVehicleSightingWithVotePayload(tx: any, sightingJson: stri
     if (location) {
       savePublicVehicleReportPosition(tx, vehicleIncidentID(asString(sighting.scopeKey).trim()), location);
     }
+    enqueueReportNotification(tx, 'vehicle', sighting);
   }
-  refreshPublicProjections(tx);
+  refreshPublicProjections(tx, reportProjectionIDs('vehicle', sighting));
   return { deduped: false };
 }
 
@@ -2456,8 +2530,9 @@ function recordServiceAreaReportWithVotePayload(tx: any, reportJson: string, vot
   tx.db.satiksmebot_area_report.insert(report);
   if (report.hidden !== true) {
     recordIncidentVoteAction(tx, vote, event);
+    if (event.source === 'map_report') enqueueReportNotification(tx, 'area', report);
   }
-  refreshPublicProjections(tx);
+  refreshPublicProjections(tx, reportProjectionIDs('area', report));
   return { deduped: false };
 }
 
@@ -2769,6 +2844,7 @@ function listIncidentCommentsPayload(tx: any, incidentId: string, limit: number)
 
 function nextReportDumpPayload(tx: any, nowIso: string) {
   const nowMs = parseISO(nowIso)?.getTime() || 0;
+  if (reportDumpRetryAfter(tx) > nowMs) return { item: null };
   const items = rowsFrom(tx.db.satiksmebot_report_dump.iter())
     .filter((row) => reportDumpRowHasPayload(row) && (parseISO(asString(row.nextAttemptAt))?.getTime() || 0) <= nowMs)
     .sort((left, right) => {
@@ -2786,6 +2862,14 @@ function nextReportDumpPayload(tx: any, nowIso: string) {
 
 function reportDumpRowHasPayload(row: any): boolean {
   return asString(row?.payload).trim() !== '';
+}
+
+function reportDumpRetryAfter(tx: any): number {
+  let deadline = 0;
+  for (const row of tx.db.satiksmebot_report_dump.iter()) {
+    if (reportDumpRowHasPayload(row)) deadline = Math.max(deadline, parseISO(asString(row.retryAfterUntil).trim())?.getTime() || 0);
+  }
+  return deadline;
 }
 
 function reportDumpItemPayload(row: any) {
@@ -2810,9 +2894,9 @@ function peekReportDumpPayload(tx: any) {
       }
       return compareTimeAscending(asString(left.createdAt), asString(right.createdAt));
     });
-  return {
-    item: items[0] ? reportDumpItemPayload(items[0]) : null,
-  };
+  const item = items[0] ? reportDumpItemPayload(items[0]) : null;
+  if (item) item.nextAttemptAt = new Date(Math.max(parseISO(item.nextAttemptAt)?.getTime() || 0, reportDumpRetryAfter(tx))).toISOString();
+  return { item };
 }
 
 function pendingReportDumpCountPayload(tx: any) {
@@ -2967,6 +3051,22 @@ export const submitAreaReport = spacetimedb.procedure(
   (ctx, args) => ctx.withTx((tx) => submitAreaReportImpl(tx, args, args.bundleVersion, args.bundleGeneratedAt))
 );
 
+export const submitIdentifiedVehicleReport = spacetimedb.procedure(
+  { name: named('submit_identified_vehicle_report') },
+  {
+    publicVehicleId: t.string(), mode: t.string(), routeLabel: t.string(), direction: t.string(),
+    destination: t.string(), departureSeconds: t.u32(), bundleVersion: t.string(), bundleGeneratedAt: t.string(),
+    latitude: t.option(t.number()), longitude: t.option(t.number()),
+  },
+  t.string(),
+  (ctx, args) => ctx.withTx((tx) => {
+    if (!normalizePublicVehicleID(args.publicVehicleId)) throw new SenderError('public vehicle id is required');
+    const location = args.latitude !== undefined || args.longitude !== undefined
+      ? normalizePublicVehicleReportLocation(args, nowISO(tx)) : undefined;
+    return submitVehicleReportImpl(tx, args, args.bundleVersion, args.bundleGeneratedAt, location);
+  })
+);
+
 export const voteIncident = spacetimedb.procedure(
   { name: named('vote_incident') },
   { incidentId: t.string(), value: t.string() },
@@ -2984,7 +3084,7 @@ export const voteIncident = spacetimedb.procedure(
       throw new SenderError('Pārāk daudz balsojumu. Jānogaida.');
     }
     recordReporterIncidentVote(tx, reporter, incidentId, cleanValue, 'vote', randomId(tx, 'vote'), nowISO(tx));
-    refreshPublicProjections(tx);
+    refreshPublicProjections(tx, new Set([incidentId]));
     const summary = incidentSummaryPayload(tx, incidentMustExist(tx, incidentId), asString(reporter.stableId).trim());
     return serialize(summary.votes);
   })
@@ -3016,7 +3116,7 @@ export const commentIncident = spacetimedb.procedure(
     });
     tx.db.satiksmebot_incident_comment.id.delete(next.id);
     tx.db.satiksmebot_incident_comment.insert(next);
-    refreshPublicProjections(tx);
+    refreshPublicProjections(tx, new Set([incidentId]));
     return serialize({
       id: next.id,
       incidentId: next.incidentId,
@@ -3228,9 +3328,10 @@ export const servicePutStopSighting = spacetimedb.reducer(
     const tx = ctx;
     requireServiceRole(tx);
     const next = sanitizeStopSighting(tx, parseJSON(sightingJson, 'invalid stop sighting'));
+    const affected = reportProjectionIDs('stop', next, tx.db.satiksmebot_stop_sighting.id.find(next.id));
     tx.db.satiksmebot_stop_sighting.id.delete(next.id);
     tx.db.satiksmebot_stop_sighting.insert(next);
-    refreshPublicProjections(tx);
+    refreshPublicProjections(tx, affected);
   }
 );
 
@@ -3273,9 +3374,10 @@ export const servicePutVehicleSighting = spacetimedb.reducer(
     const tx = ctx;
     requireServiceRole(tx);
     const next = sanitizeVehicleSighting(tx, parseJSON(sightingJson, 'invalid vehicle sighting'));
+    const affected = reportProjectionIDs('vehicle', next, tx.db.satiksmebot_vehicle_sighting.id.find(next.id));
     tx.db.satiksmebot_vehicle_sighting.id.delete(next.id);
     tx.db.satiksmebot_vehicle_sighting.insert(next);
-    refreshPublicProjections(tx);
+    refreshPublicProjections(tx, affected);
   }
 );
 
@@ -3318,9 +3420,10 @@ export const servicePutAreaReport = spacetimedb.reducer(
     const tx = ctx;
     requireServiceRole(tx);
     const next = sanitizeAreaReport(tx, parseJSON(reportJson, 'invalid area report'));
+    const affected = reportProjectionIDs('area', next, tx.db.satiksmebot_area_report.id.find(next.id));
     tx.db.satiksmebot_area_report.id.delete(next.id);
     tx.db.satiksmebot_area_report.insert(next);
-    refreshPublicProjections(tx);
+    refreshPublicProjections(tx, affected);
   }
 );
 
@@ -3365,7 +3468,7 @@ export const serviceUpsertIncidentVote = spacetimedb.reducer(
     const next = sanitizeIncidentVote(tx, parseJSON(voteJson, 'invalid vote'));
     tx.db.satiksmebot_incident_vote.id.delete(next.id);
     tx.db.satiksmebot_incident_vote.insert(next);
-    refreshPublicProjections(tx);
+    refreshPublicProjections(tx, new Set([next.incidentId]));
   }
 );
 
@@ -3375,12 +3478,14 @@ export const serviceRecordIncidentVote = spacetimedb.reducer(
   (ctx, { voteJson, eventJson }) => {
     const tx = ctx;
     requireServiceRole(tx);
-    recordIncidentVoteAction(
+    const event = parseJSON(eventJson, 'invalid vote event');
+    const previousEvent = tx.db.satiksmebot_incident_vote_event.id.find(asString(event.id).trim());
+    const vote = recordIncidentVoteAction(
       tx,
       parseJSON(voteJson, 'invalid vote'),
-      parseJSON(eventJson, 'invalid vote event')
+      event
     );
-    refreshPublicProjections(tx);
+    refreshPublicProjections(tx, new Set([vote.incidentId, asString(event.incidentId).trim(), asString(previousEvent?.incidentId)]));
   }
 );
 
@@ -3454,9 +3559,10 @@ export const servicePutIncidentComment = spacetimedb.reducer(
     const tx = ctx;
     requireServiceRole(tx);
     const next = sanitizeIncidentComment(tx, parseJSON(commentJson, 'invalid comment'));
+    const previous = tx.db.satiksmebot_incident_comment.id.find(next.id);
     tx.db.satiksmebot_incident_comment.id.delete(next.id);
     tx.db.satiksmebot_incident_comment.insert(next);
-    refreshPublicProjections(tx);
+    refreshPublicProjections(tx, new Set([next.incidentId, asString(previous?.incidentId)]));
   }
 );
 
@@ -3539,6 +3645,21 @@ export const servicePendingReportDumpCount = spacetimedb.procedure(
     requireServiceRole(tx);
     return serialize(pendingReportDumpCountPayload(tx));
   })
+);
+
+export const serviceUpdateReportDumpRetry = spacetimedb.reducer(
+  { name: named('service_update_report_dump_retry') },
+  { id: t.string(), attempts: t.u32(), nextAttemptAt: t.string(), lastAttemptAt: t.string(), lastError: t.string(), retryAfterUntil: t.string() },
+  (ctx, args) => {
+    requireServiceRole(ctx);
+    const existing = ctx.db.satiksmebot_report_dump.id.find(args.id.trim());
+    if (!existing) return;
+    if (!parseISO(args.nextAttemptAt) || !parseISO(args.lastAttemptAt) || args.retryAfterUntil && !parseISO(args.retryAfterUntil)) {
+      throw new SenderError('invalid report retry time');
+    }
+    ctx.db.satiksmebot_report_dump.id.delete(existing.id);
+    ctx.db.satiksmebot_report_dump.insert({ ...existing, ...args, id: existing.id });
+  }
 );
 
 export const serviceGetChatAnalyzerCheckpoint = spacetimedb.procedure(
@@ -3707,12 +3828,14 @@ export const serviceCleanupExpiredState = spacetimedb.procedure(
   (ctx, { nowIso, cutoffIso }) => ctx.withTx((tx) => {
     requireServiceRole(tx);
     const cutoffMs = parseISO(cutoffIso)?.getTime() || 0;
+    const affected = new Set<string>();
     let stopDeleted = 0;
     let vehicleDeleted = 0;
     let areaDeleted = 0;
     for (const row of rowsFrom(tx.db.satiksmebot_stop_sighting.iter())) {
       const createdMs = parseISO(asString(row.createdAt))?.getTime() || 0;
       if (createdMs < cutoffMs) {
+        for (const id of reportProjectionIDs('stop', row)) affected.add(id);
         tx.db.satiksmebot_stop_sighting.id.delete(row.id);
         stopDeleted += 1;
       }
@@ -3720,6 +3843,7 @@ export const serviceCleanupExpiredState = spacetimedb.procedure(
     for (const row of rowsFrom(tx.db.satiksmebot_vehicle_sighting.iter())) {
       const createdMs = parseISO(asString(row.createdAt))?.getTime() || 0;
       if (createdMs < cutoffMs) {
+        for (const id of reportProjectionIDs('vehicle', row)) affected.add(id);
         tx.db.satiksmebot_vehicle_sighting.id.delete(row.id);
         vehicleDeleted += 1;
       }
@@ -3733,6 +3857,7 @@ export const serviceCleanupExpiredState = spacetimedb.procedure(
     for (const row of rowsFrom(tx.db.satiksmebot_area_report.iter())) {
       const createdMs = parseISO(asString(row.createdAt))?.getTime() || 0;
       if (createdMs < cutoffMs) {
+        for (const id of reportProjectionIDs('area', row)) affected.add(id);
         tx.db.satiksmebot_area_report.id.delete(row.id);
         areaDeleted += 1;
       }
@@ -3740,18 +3865,21 @@ export const serviceCleanupExpiredState = spacetimedb.procedure(
     for (const row of rowsFrom(tx.db.satiksmebot_incident_vote.iter())) {
       const updatedMs = parseISO(asString(row.updatedAt))?.getTime() || 0;
       if (updatedMs < cutoffMs) {
+        affected.add(row.incidentId);
         tx.db.satiksmebot_incident_vote.id.delete(row.id);
       }
     }
     for (const row of rowsFrom(tx.db.satiksmebot_incident_vote_event.iter())) {
       const createdMs = parseISO(asString(row.createdAt))?.getTime() || 0;
       if (createdMs < cutoffMs) {
+        affected.add(row.incidentId);
         tx.db.satiksmebot_incident_vote_event.id.delete(row.id);
       }
     }
     for (const row of rowsFrom(tx.db.satiksmebot_incident_comment.iter())) {
       const createdMs = parseISO(asString(row.createdAt))?.getTime() || 0;
       if (createdMs < cutoffMs) {
+        affected.add(row.incidentId);
         tx.db.satiksmebot_incident_comment.id.delete(row.id);
       }
     }
@@ -3763,11 +3891,25 @@ export const serviceCleanupExpiredState = spacetimedb.procedure(
     }
     for (const row of rowsFrom(tx.db.satiksmebot_chat_analyzer_message.iter())) {
       const receivedMs = parseISO(asString(row.receivedAt))?.getTime() || 0;
-      if (receivedMs < cutoffMs) {
+      if (receivedMs < cutoffMs && row.status !== 'pending') {
         tx.db.satiksmebot_chat_analyzer_message.id.delete(row.id);
       }
     }
-    refreshPublicProjections(tx);
+    const pendingLink = (link: any) => tx.db.satiksmebot_chat_analyzer_message.id.find(link.chatMessageId)?.status === 'pending';
+    for (const batch of rowsFrom(tx.db.satiksmebot_chat_analyzer_batch.iter())) {
+      if (!['completed', 'failed'].includes(batch.status) || (parseISO(batch.finishedAt || batch.startedAt)?.getTime() || 0) >= cutoffMs) continue;
+      const links = rowsFrom(tx.db.satiksmebot_chat_analyzer_batch_message.batchId.filter(batch.id));
+      if (links.some(pendingLink)) continue;
+      for (const link of links) tx.db.satiksmebot_chat_analyzer_batch_message.id.delete(link.id);
+      tx.db.satiksmebot_chat_analyzer_batch.id.delete(batch.id);
+    }
+    for (const link of rowsFrom(tx.db.satiksmebot_chat_analyzer_batch_message.iter())) {
+      if (!tx.db.satiksmebot_chat_analyzer_batch.id.find(link.batchId)
+        && (parseISO(link.processedAt)?.getTime() || 0) < cutoffMs && !pendingLink(link)) {
+        tx.db.satiksmebot_chat_analyzer_batch_message.id.delete(link.id);
+      }
+    }
+    refreshPublicProjections(tx, affected);
     return serialize({
       stopSightingsDeleted: stopDeleted,
       vehicleSightingsDeleted: vehicleDeleted,

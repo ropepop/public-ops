@@ -273,7 +273,7 @@ fn go_float(raw: &str) -> Result<f64> {
     Ok(value)
 }
 
-pub fn public(mut v: Vehicle, index: usize) -> Vehicle {
+pub fn public_vehicle_id(v: &Vehicle, index: usize) -> String {
     let mode = trim(&v.mode).to_lowercase();
     let route = trim(&v.route_label);
     let seed = if !trim(&v.id).is_empty() {
@@ -294,7 +294,18 @@ pub fn public(mut v: Vehicle, index: usize) -> Vehicle {
     let hash = seed.as_bytes().iter().fold(2166136261u32, |n, b| {
         (n ^ u32::from(*b)).wrapping_mul(16777619)
     });
-    v.id = format!("vehicle:pub-{hash:08x}");
+    format!("vehicle:pub-{hash:08x}")
+}
+pub fn is_public_vehicle_id(value: &str) -> bool {
+    value.strip_prefix("vehicle:pub-").is_some_and(|suffix| {
+        suffix.len() == 8
+            && suffix
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    })
+}
+pub fn public(mut v: Vehicle, index: usize) -> Vehicle {
+    v.id = public_vehicle_id(&v, index);
     v.vehicle_code.clear();
     v.live_row_id.clear();
     v.latitude = (v.latitude * 100000.0).round() / 100000.0;
@@ -310,7 +321,13 @@ pub fn public(mut v: Vehicle, index: usize) -> Vehicle {
     }
     for item in &mut v.incidents {
         if let Some(obj) = item.as_object_mut() {
-            if obj.get("scope").and_then(Value::as_str) == Some("vehicle") {
+            if obj.get("scope").and_then(Value::as_str) == Some("vehicle")
+                && !is_public_vehicle_id(
+                    obj.get("subjectId")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default(),
+                )
+            {
                 obj.remove("subjectId");
             }
             if let Some(vehicle) = obj.get_mut("vehicle").and_then(Value::as_object_mut) {
@@ -322,6 +339,13 @@ pub fn public(mut v: Vehicle, index: usize) -> Vehicle {
     v
 }
 fn best_match(vehicles: &[Vehicle], s: &Value) -> Option<usize> {
+    let public_id = text(s, "publicVehicleId");
+    if !public_id.is_empty() {
+        return vehicles
+            .iter()
+            .enumerate()
+            .position(|(index, vehicle)| public_vehicle_id(vehicle, index) == public_id);
+    }
     let mode = trim(text(s, "mode")).to_lowercase();
     let route = trim(text(s, "routeLabel"));
     let direction = normalize_direction(text(s, "direction"));

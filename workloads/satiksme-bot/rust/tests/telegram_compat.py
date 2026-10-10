@@ -63,10 +63,16 @@ def main():
     name=urllib.parse.unquote(self.path.rsplit('/',1)[1]).removeprefix('satiksmebot_');args=json.loads(self.rfile.read(int(self.headers['Content-Length'])));db_calls.append([name,args]);value={}
     if name=='service_pending_report_dump_count':value={'pending':len(queue)}
     elif name in ('service_next_report_dump','service_peek_report_dump'):
-     rows=sorted(queue,key=lambda x:x['nextAttemptAt']);rows=[x for x in rows if name=='service_peek_report_dump' or x['nextAttemptAt']<=args[0]];value={'item':rows[0] if rows else None}
-    elif name=='service_update_report_dump_failure':
+     cooldown=max((row.get('retryAfterUntil','') for row in queue),default='')
+     rows=sorted(queue,key=lambda x:x['nextAttemptAt']);rows=[x for x in rows if name=='service_peek_report_dump' or max(x['nextAttemptAt'],cooldown)<=args[0]]
+     value={'item':dict(rows[0],nextAttemptAt=max(rows[0]['nextAttemptAt'],cooldown)) if rows else None}
+    elif name in ('service_update_report_dump_failure','service_update_report_dump_retry'):
+     if scenario.get('retry_write_fails'):
+      self.send_response(503);self.end_headers();return
      for row in queue:
-      if row['id']==args[0]:row.update(attempts=args[1],nextAttemptAt=args[2],lastAttemptAt=args[3],lastError=args[4])
+      if row['id']==args[0]:
+       row.update(attempts=args[1],nextAttemptAt=args[2],lastAttemptAt=args[3],lastError=args[4])
+       if name=='service_update_report_dump_retry':row['retryAfterUntil']=args[5]
     elif name=='service_delete_report_dump':
      deletes+=1
      if not scenario.get('delete_no_commit') or deletes>1:queue[:]=[row for row in queue if row['id']!=args[0]]
@@ -79,9 +85,11 @@ def main():
   def invoke(binary,q,case):
    nonlocal scenario,deletes
    scenario=case;requests.clear();db_calls.clear();queue.clear();deletes=0
-   if q['operation']=='dump':queue.append({'id':'one','payload':'Synthetic report','attempts':0,'createdAt':'2026-01-01T00:00:00Z','nextAttemptAt':'2026-01-01T00:00:00Z','lastAttemptAt':'','lastError':''})
+   if q['operation']=='dump':
+    for index in range(case.get('queue_count',1)):
+     queue.append({'id':str(index),'payload':case.get('queue_payload','Synthetic report'),'attempts':case.get('attempts',0),'createdAt':'2026-01-01T00:00:00Z','nextAttemptAt':'2026-01-01T00:00:00Z','lastAttemptAt':'','lastError':'','retryAfterUntil':''})
    q=q|{'proxy':proxy_url,'certificate':str(cert)};start=time.monotonic();result=subprocess.run([str(binary)],input=json.dumps(q),text=True,capture_output=True,cwd=p,env=env,timeout=6);assert result.returncode==0,result.stderr
-   value=json.loads(result.stdout);assert requests, ('provider was not reached',value,result.stderr);elapsed=time.monotonic()-start
+   value=json.loads(result.stdout);assert requests or case.get('no_provider'), ('provider was not reached',value,result.stderr);elapsed=time.monotonic()-start
    assert '123:disposable-secret' not in str(value.get('error',''))+result.stderr,(value,result.stderr)
    trace=copy.deepcopy(requests);state=copy.deepcopy(queue);calls=copy.deepcopy(db_calls)
    if 'error'in value:
@@ -106,6 +114,44 @@ def main():
    assert results[0][:3]==results[1][:3],(case,results)
    for result in results:assert result[0]=={'value':{'pending':0}} and result[2]==[] and len(result[1])==sends,(case,result)
    count+=1
+  def rejected(code,description,**extra):return {'status':code,'body':json.dumps({'ok':False,'error_code':code,'description':description,**extra}).encode()}
+  for case in [rejected(400,'Bad Request: chat not found'),rejected(403,'Forbidden: bot was blocked by the user'),
+               rejected(403,'Forbidden: user is deactivated')]:
+   for fault,sends in [({},1),({'delete_lost_ack':True},1),({'delete_no_commit':True},2)]:
+    result=invoke(native,{'operation':'dump','cancelMs':2200,'timeoutMs':400},case|fault)
+    assert result[2]==[] and result[0]=={'value':{'pending':0}} and len(result[1])==sends,result
+    count+=1
+  for case in [rejected(401,'Unauthorized'),rejected(500,'Internal Server Error'),rejected(400,'Bad Request: unknown'),
+               rejected(403,'Forbidden: not enough rights to send text messages to the chat'),
+               {'status':403,'body':b'{"ok":false,"description":"Forbidden: bot was blocked by the user"}'},
+               {'status':503,'body':rejected(403,'Forbidden: user is deactivated')['body']}]:
+   result=invoke(native,{'operation':'dump','cancelMs':350,'timeoutMs':300},case|{'attempts':1000})
+   assert len(result[2])==1 and result[2][0]['attempts']==1001 and len(result[1])==1,result
+   count+=1
+  for retry in [2,'invalid',-1]:
+   began=time.time()
+   result=invoke(native,{'operation':'dump','cancelMs':900,'timeoutMs':300},rejected(429,'Too Many Requests',parameters={'retry_after':retry})|{'queue_count':2})
+   assert len(result[2])==2,result
+   if retry==2:
+    assert len(result[1])==1,result
+    saved=next(row for row in result[2]if row['retryAfterUntil'])
+    assert datetime.fromisoformat(saved['retryAfterUntil'].replace('Z','+00:00')).timestamp()>=began+2,saved
+   else:assert all(not row['retryAfterUntil'] for row in result[2]),result
+   count+=1
+  result=invoke(native,{'operation':'dump','cancelMs':1400,'timeoutMs':300},rejected(429,'Too Many Requests',parameters={'retry_after':2})|{'queue_count':2,'retry_write_fails':True})
+  assert len(result[1])==1 and len(result[2])==2,result
+  assert len([call for call in result[3]if call[0]=='service_update_report_dump_retry'])>=2,result
+  count+=1
+  for fields,expected in [
+   ({'kind':'stop','stopId':'1','stopName':'Fixture'},'Kontroles novērojums | 2026-01-01 02:00:00\nPietura: Fixture (1)\nTips: pietura'),
+   ({'kind':'vehicle','mode':'bus','routeLabel':'3','direction':'out','destination':'Fixture'},'Kontroles novērojums | 2026-01-01 02:00:00\nTips: autobuss 3\nVirziens: out\nGalamērķis: Fixture'),
+   ({'kind':'area','latitude':56.95,'longitude':24.12,'radiusMeters':100,'description':'Fixture'},'Kontroles novērojums | 2026-01-01 02:00:00\nTips: vieta kartē\nApgabals: 56.95000, 24.12000 (100 m)\nApraksts: Fixture')]:
+   result=invoke(native,{'operation':'dump','cancelMs':350}, {'queue_payload':json.dumps({'notification':'satiksme-report','version':1,**fields})})
+   assert result[2]==[] and result[1][0]['body']['text']==expected,result
+   count+=1
+  result=invoke(native,{'operation':'dump','cancelMs':350},{'queue_payload':'{"notification":"satiksme-report","version":99,"kind":"stop","stopId":"1","stopName":"Fixture"}','no_provider':True})
+  assert not result[1] and len(result[2])==1,result
+  count+=1
   feed=b'1,3,0,24.12345,56.94567,0,1,20,123,1\n'
   for case in [{'body':feed},{'body':feed+b'\xff\xfe invalid row\n'},{'body':feed,'status':503},{'body':feed,'partial':True},{'body':feed+b'\n'*(1<<20)},{'body':feed,'hold':True}]:
    q={'operation':'live','timeoutMs':300,'catalog':{'stops':[{'id':'1','liveId':'1','name':'Riga','latitude':56.9,'longitude':24.1}]}}

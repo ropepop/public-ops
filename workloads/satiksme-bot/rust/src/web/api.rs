@@ -305,7 +305,7 @@ impl Server {
                     Err(e) => return Ok(e),
                 };
                 let snapshot = self.catalog.snapshot();
-                let Some(stop) = snapshot
+                let Some(_) = snapshot
                     .catalog
                     .as_ref()
                     .and_then(|c| find_stop(c, &input.stop_id))
@@ -318,7 +318,7 @@ impl Server {
                     && !item.hidden
                     && let Some(dump) = &self.dump
                 {
-                    dump.enqueue_stop(stop, &item).await;
+                    dump.wake.notify_one();
                 }
                 Ok(json_reply(200, result))
             }
@@ -340,7 +340,7 @@ impl Server {
                     && !item.hidden
                     && let Some(dump) = &self.dump
                 {
-                    dump.enqueue_vehicle(&item).await;
+                    dump.wake.notify_one();
                 }
                 Ok(json_reply(200, result))
             }
@@ -358,7 +358,7 @@ impl Server {
                     && !item.hidden
                     && let Some(dump) = &self.dump
                 {
-                    dump.enqueue_area(&item).await;
+                    dump.wake.notify_one();
                 }
                 Ok(json_reply(200, result))
             }

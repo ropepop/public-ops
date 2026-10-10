@@ -80,6 +80,12 @@ pub struct StopSighting {
 #[derive(Clone, Default, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct VehicleSighting {
+    #[serde(
+        rename = "publicVehicleId",
+        default,
+        skip_serializing_if = "String::is_empty"
+    )]
+    pub public_vehicle_id: String,
     #[serde(rename = "id", deserialize_with = "null_default")]
     pub id: String,
     #[serde(
@@ -158,6 +164,8 @@ pub struct AreaReport {
 #[derive(Clone, Default, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct VehicleReportInput {
+    #[serde(rename = "publicVehicleId", deserialize_with = "null_default")]
+    pub public_vehicle_id: String,
     #[serde(rename = "stopId", deserialize_with = "null_default")]
     pub stop_id: String,
     #[serde(rename = "mode", deserialize_with = "null_default")]
@@ -205,6 +213,12 @@ pub struct PublicStopSighting {
 #[derive(Clone, Default, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PublicVehicleSighting {
+    #[serde(
+        rename = "publicVehicleId",
+        default,
+        skip_serializing_if = "String::is_empty"
+    )]
+    pub public_vehicle_id: String,
     #[serde(rename = "id", deserialize_with = "null_default")]
     pub id: String,
     #[serde(
@@ -385,6 +399,12 @@ pub struct IncidentVoteSummary {
 #[derive(Clone, Default, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct IncidentVehicleContext {
+    #[serde(
+        rename = "publicVehicleId",
+        default,
+        skip_serializing_if = "String::is_empty"
+    )]
+    pub public_vehicle_id: String,
     #[serde(
         rename = "scopeKey",
         skip_serializing_if = "String::is_empty",

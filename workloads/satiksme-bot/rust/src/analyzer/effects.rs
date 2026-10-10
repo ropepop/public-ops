@@ -271,17 +271,7 @@ impl Effects {
                 && !sighting.hidden
                 && let Some(dump) = &self.dump
             {
-                dump.enqueue_stop(
-                    &Stop {
-                        id: target.stop.id.trim().into(),
-                        name: target.stop.name.trim().into(),
-                        modes: Some(slice(&target.stop.modes).to_vec()),
-                        route_labels: Some(slice(&target.stop.route_labels).to_vec()),
-                        ..Default::default()
-                    },
-                    &sighting,
-                )
-                .await;
+                dump.wake.notify_one();
             }
             return Ok(Applied {
                 action_id: sighting.id,
@@ -291,6 +281,11 @@ impl Effects {
         }
         if decision.target_type == "vehicle" && ongoing {
             let input = VehicleReportInput {
+                public_vehicle_id: target.vehicle.public_vehicle_id.clone(),
+                latitude: (!target.vehicle.public_vehicle_id.is_empty())
+                    .then_some(target.vehicle.latitude),
+                longitude: (!target.vehicle.public_vehicle_id.is_empty())
+                    .then_some(target.vehicle.longitude),
                 mode: target.vehicle.mode.clone(),
                 route_label: target.vehicle.route_label.clone(),
                 direction: target.vehicle.direction.clone(),
@@ -309,10 +304,11 @@ impl Effects {
                 && !sighting.hidden
                 && let Some(dump) = &self.dump
             {
-                dump.enqueue_vehicle(&sighting).await;
+                dump.wake.notify_one();
             }
             // The analyzer uses the logical scope even for legacy rows with a stored alias.
             let scope = privacy::vehicle_scope(&VehicleReportInput {
+                public_vehicle_id: sighting.public_vehicle_id,
                 mode: sighting.mode,
                 route_label: sighting.route_label,
                 direction: sighting.direction,

@@ -2,6 +2,7 @@
 """Actual retained Go/native collection, scheduler, health and batch lifecycle."""
 import io,json,os,random,subprocess,tarfile,tempfile
 from datetime import datetime,timedelta,timezone
+from zoneinfo import ZoneInfo
 from pathlib import Path
 from effects_compat import command
 ROOT=Path(__file__).resolve().parents[2]
@@ -41,7 +42,9 @@ def main():
     for hour in [0,1,2,3,7,8,12,19,20,23]:
      at=datetime.fromisoformat(day).replace(tzinfo=timezone.utc)+timedelta(hours=hour,seconds=random.choice([0,1,59]),microseconds=random.choice([0,123456]))
      q={'operation':'schedule','now':at.isoformat().replace('+00:00','Z'),'zone':zone,'start':start,'end':end,'interval':300_000_000_000,'candidate':(at+timedelta(seconds=1)).isoformat(),'lastProcess':at.isoformat(),'attempts':random.randrange(0,15),'nextCollect':(at+timedelta(seconds=45)).isoformat(),'nextProcess':(at+timedelta(seconds=10)).isoformat(),'item':{'attempts':3,'processedAt':(at-timedelta(seconds=random.choice([239,240,241]))).isoformat()}}
-     compare(q)
+     midnight=at.astimezone(ZoneInfo(zone)).replace(hour=0,minute=0,second=0,microsecond=0)
+     # The old implementation's transition-day clock shift is deliberately fixed; Rust's clock-time regression owns those days.
+     if midnight.utcoffset()==(midnight+timedelta(days=1)).utcoffset():compare(q)
  events=[{'operation':'collect','now':now,'session':'unauthorized','error':'session_unauthorized'},{'operation':'collect','now':now,'session':'authorized','count':4,'stale':3},{'operation':'process','now':now,'batch':{'id':'batch','status':'failed','selectedModel':'synthetic'},'error':'timeout'},{'operation':'maintenance','now':now,'error':'pending_list_failed'},{'operation':'maintenance','now':now},{'operation':'process','now':now,'batch':{'id':'ok','status':'completed','selectedModel':'synthetic'}}]
  for n in range(len(events)+1):compare({'operation':'health','now':now,'events':events[:n]})
  print('PASS',checks,'actual Go/native collector, scheduler and health comparisons')

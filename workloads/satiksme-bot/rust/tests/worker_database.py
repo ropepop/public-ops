@@ -102,6 +102,23 @@ def main():
     assert len(mutations)==1 and not pending()
     before=len(model_calls);assert not worker(old,{'operation':'pending','now':stamp(at+timedelta(seconds=7))})['processed'];assert len(model_calls)==before
    finally:proxy.shutdown();proxy.server_close();proxy_thread.join()
+   # Actual model -> candidate -> claim -> report keeps the same public vehicle and its saved position.
+   vehicle_message=message(70,text='kontrole 3 autobusā');enqueue(vehicle_message)
+   plan.append({'reports':[{'id':'r1','action':'sighting','targetType':'vehicle','targetId':'live:bus:3:out:fixture-private','confidence':.99,'sourceMessageIds':[70]}]})
+   vehicle_batch=worker(native,{'operation':'batch','now':stamp(at+timedelta(seconds=8)),'messages':[vehicle_message],
+      'vehicles':[{'id':'bus:3:fixture-private','mode':'bus','routeLabel':'3','direction':'out','liveRowId':'fixture-private','latitude':56.95123,'longitude':24.12345}]},environment|{'SATIKSME_CHAT_ANALYZER_DRY_RUN':'false'})
+   assert vehicle_batch['appliedCount']==1,vehicle_batch
+   vehicle_event=next(row for row in effect({'operation':'events','since':now})if row['incidentId'].startswith('vehicle:'))
+   connection=http.client.HTTPConnection('127.0.0.1',state['db_port'],timeout=5)
+   try:
+    connection.request('POST',f'/v1/database/{state["database"]}/call/satiksmebot_get_public_incident_detail',json.dumps([vehicle_event['incidentId']]),{'Content-Type':'application/json'})
+    response=connection.getresponse();raw=response.read();assert response.status==200,raw
+    detail=json.loads(json.loads(raw))
+   finally:connection.close()
+   assert detail['summary']['vehicle']['publicVehicleId']=='vehicle:pub-6b53b8cf',detail
+   assert detail['summary']['sightingLocation']['latitude']==56.951 and detail['summary']['sightingLocation']['longitude']==24.123,detail
+   assert not pending()
+   checks+=1
    # Run the actual inactive binary through its IPC collector, health listener,
    # scheduler and canonical database, with only Telegram's encrypted RPC peer
    # substituted. Initial history establishes a checkpoint; the next poll is fresh.

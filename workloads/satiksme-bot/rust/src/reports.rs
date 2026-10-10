@@ -374,6 +374,7 @@ impl Reports {
             return Ok((limit, None));
         }
         let item = VehicleSighting {
+            public_vehicle_id: input.public_vehicle_id.clone(),
             id,
             user_id: user,
             mode: input.mode.trim().into(),

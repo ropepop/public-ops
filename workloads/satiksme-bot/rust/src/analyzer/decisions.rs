@@ -980,8 +980,13 @@ pub fn validate_target(d: &Decision, c: &CandidateContext) -> Result<ValidatedTa
                 return Err("target was not in validated candidates".into());
             };
             target.vehicle = v.clone();
-            target.incident_id = privacy::vehicle_id(&v.id);
-            format!("sighting:vehicle:{}", v.id)
+            let scope = if v.public_vehicle_id.is_empty() {
+                v.id.clone()
+            } else {
+                format!("public:{}", v.public_vehicle_id)
+            };
+            target.incident_id = privacy::vehicle_id(&scope);
+            format!("sighting:vehicle:{scope}")
         }
         "area" => {
             let Some(a) = slice(&c.areas).iter().find(|a| a.id == d.target_id) else {

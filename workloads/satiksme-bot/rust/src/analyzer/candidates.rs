@@ -329,6 +329,7 @@ fn candidate_vehicles(
             continue;
         }
         items.push(VehicleCandidate {
+            public_vehicle_id: crate::live::public_vehicle_id(vehicle, 0),
             id: scope_id,
             mode: vehicle.mode.trim().into(),
             route_label: vehicle.route_label.trim().into(),

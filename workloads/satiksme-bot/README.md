@@ -71,6 +71,13 @@ Older records without coordinates remain available in the feed. Existing vehicle
 submission stays compatible; coordinate-capable clients use
 `satiksmebot_submit_vehicle_report_at_location`.
 
+New clients carry the selected snapshot's `publicVehicleId` through
+`satiksmebot_submit_identified_vehicle_report`. Identified reports match that
+vehicle exactly; if it leaves the feed, the saved position remains available.
+The existing public incident `subjectId` carries this public identifier without
+changing subscribed table layouts. Raw vehicle codes remain private. Older
+reports retain their original identities and matching behavior.
+
 Database publication is separate from the Docker deployment. Publish to the
 explicit configured server and database with `--delete-data=never`; never reset
 the database for this additive update. Before publishing, run
@@ -133,9 +140,26 @@ Every source message retains its private action claim. Reconcile an interrupted
 finalization against the committed event before new model analysis; do not
 replay an uncertain effect. `processingAttempt` counts model/application
 attempts; storage `attempts` counts durable writes too. The public sender owns
-the outbox and rechecks external enqueues at most 30 seconds later. Lost provider
-acknowledgement can cause a later resend; do not claim exactly-once delivery.
-Area reports and votes do not enqueue stop/vehicle report-channel messages.
+the outbox and rechecks external enqueues at most 30 seconds later. Accepted
+stop/vehicle reports and the existing HTTP area-report path save their delivery
+entry in the report transaction; analyzer area reports, votes and comments do
+not add deliveries. Stable report IDs prevent an acknowledged report replay
+from creating another delivery. Pending history has no age or attempt cutoff:
+transient failures retry, Telegram rate-limit deadlines pause the whole queue
+across restart, and confirmed success or a clear permanent rejection removes
+the entry. Legacy plaintext entries remain readable. Lost provider
+acknowledgement can still cause a later resend; do not claim exactly-once delivery.
+
+Ordinary report changes rebuild only affected public incidents, including
+incidents whose data expires during the change. Catalog/import repairs retain
+the full rebuild. The existing retention cutoff also removes completed/failed
+analyzer batches and orphaned links while preserving pending claims and running
+batches. The Riga processing window uses local clock times on DST days.
+
+When deploying the structured queue payload, prepare the candidate first, then
+stop both old runtime owners before publishing the additive module and starting
+the new owners. Do not automatically roll back to a sender that cannot read the
+new payload. Preserve queued plaintext, sessions and locks throughout.
 
 Public areas use a derived location label, never source chat text.
 Google `gemma_parameter` selection ranks compatible models by capability and

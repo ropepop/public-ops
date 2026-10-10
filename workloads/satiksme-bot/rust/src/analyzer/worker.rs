@@ -58,9 +58,14 @@ impl Settings {
         };
         next.max(self.window_open(next))
     }
-    fn midnight(&self, now: Time) -> chrono::DateTime<chrono_tz::Tz> {
+    fn clock_on_day(&self, now: Time, minute: i64) -> chrono::DateTime<chrono_tz::Tz> {
         let local = now.0.with_timezone(&self.zone);
-        self.resolve_local(local.date_naive().and_hms_opt(0, 0, 0).unwrap())
+        self.resolve_local(
+            local
+                .date_naive()
+                .and_hms_opt((minute / 60) as u32, (minute % 60) as u32, 0)
+                .unwrap(),
+        )
     }
     fn day_after(
         &self,
@@ -89,9 +94,8 @@ impl Settings {
     }
     pub fn scheduled(&self, now: Time) -> Time {
         let local = now.0.with_timezone(&self.zone);
-        let midnight = self.midnight(now);
-        let start = midnight + Duration::minutes(self.options.process_start_minute);
-        let end = midnight + Duration::minutes(self.options.process_end_minute);
+        let start = self.clock_on_day(now, self.options.process_start_minute);
+        let end = self.clock_on_day(now, self.options.process_end_minute);
         let candidate = |start: chrono::DateTime<chrono_tz::Tz>, end| {
             if local < start || local > end {
                 return None;
@@ -127,9 +131,8 @@ impl Settings {
     }
     pub fn window_open(&self, now: Time) -> Time {
         let local = now.0.with_timezone(&self.zone);
-        let midnight = self.midnight(now);
-        let start = midnight + Duration::minutes(self.options.process_start_minute);
-        let end = midnight + Duration::minutes(self.options.process_end_minute);
+        let start = self.clock_on_day(now, self.options.process_start_minute);
+        let end = self.clock_on_day(now, self.options.process_end_minute);
         if self.options.process_end_minute > self.options.process_start_minute {
             if local < start {
                 return Time::from(start).utc();
@@ -943,4 +946,33 @@ pub fn batch_id(now: Time) -> String {
             .wrapping_mul(1_000_000_000)
             .wrapping_add(i64::from(now.nanosecond()))
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn processing_window_opens_at_the_configured_riga_clock_time() {
+        let settings = Settings {
+            zone: chrono_tz::Europe::Riga,
+            options: Options {
+                process_start_minute: 330,
+                process_end_minute: 60,
+                process_interval: 300_000_000_000,
+                ..Default::default()
+            },
+        };
+        for (day, expected) in [
+            ("2026-10-24T00:00:00Z", "2026-10-24T02:30:00Z"),
+            ("2026-10-25T00:00:00Z", "2026-10-25T03:30:00Z"),
+            ("2026-03-29T00:00:00Z", "2026-03-29T02:30:00Z"),
+        ] {
+            let now = day.parse().unwrap();
+            let opening: Time = expected.parse().unwrap();
+            assert_eq!(settings.scheduled(now), opening, "{day}");
+            assert_eq!(settings.window_open(now), opening, "{day}");
+            assert_eq!(settings.window_open(opening), opening, "{day}");
+        }
+    }
 }

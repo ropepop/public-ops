@@ -1,4 +1,4 @@
-//! Durable report notification enqueue. Delivery is owned by the single bot dispatcher.
+//! Report transactions enqueue notifications; this single bot dispatcher delivers them.
 use crate::{Result, model::*, runtime::Runtime, spacetime::Database, time::Time};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -17,15 +17,6 @@ pub struct Item {
     pub last_error: String,
 }
 impl Database {
-    pub async fn enqueue_dump(&self, item: &Item) -> Result<()> {
-        let value = json!({"id":item.id,"payload":item.payload,"attempts":item.attempts,"createdAt":item.created_at.seconds(),"nextAttemptAt":item.next_attempt_at.seconds(),"lastAttemptAt":if item.last_attempt_at.is_zero(){String::new()}else{item.last_attempt_at.seconds()},"lastError":item.last_error});
-        self.procedure(
-            "service_enqueue_report_dump",
-            json!([telegramweb::signing::go_json(&value)?]),
-        )
-        .await
-        .map(|_| ())
-    }
     pub async fn pending_dump_count(&self) -> Result<i64> {
         #[derive(Default, Deserialize)]
         #[serde(default)]
@@ -78,63 +69,87 @@ impl Dump {
         *pending = Some(next);
         next
     }
-    pub async fn enqueue_stop(&self, stop: &Stop, item: &StopSighting) {
-        self.enqueue(
-            format!(
-                "Kontroles novērojums | {}\nPietura: {} ({})\nTips: pietura",
-                self.format_time(item.created_at),
-                value(&stop.name),
-                value(&stop.id)
-            ),
-            item.created_at,
-        )
-        .await;
-    }
-    pub async fn enqueue_vehicle(&self, item: &VehicleSighting) {
-        self.enqueue(
-            format!(
-                "Kontroles novērojums | {}\nTips: {} {}\nVirziens: {}\nGalamērķis: {}",
-                self.format_time(item.created_at),
-                mode(&item.mode),
-                value(&item.route_label),
-                value(&item.direction),
-                value(&item.destination)
-            ),
-            item.created_at,
-        )
-        .await;
-    }
-    pub async fn enqueue_area(&self, item: &AreaReport) {
-        self.enqueue(format!("Kontroles novērojums | {}\nTips: vieta kartē\nApgabals: {:.5}, {:.5} ({} m)\nApraksts: {}",self.format_time(item.created_at),item.latitude,item.longitude,item.radius_meters,value(&item.description)),item.created_at).await;
-    }
     fn format_time(&self, at: Time) -> String {
         at.with_timezone(&self.zone)
             .format("%Y-%m-%d %H:%M:%S")
             .to_string()
     }
-    async fn enqueue(&self, message: String, at: Time) {
-        if message.trim().is_empty() {
-            return;
+    fn render(&self, item: &Item) -> Result<String> {
+        #[derive(Deserialize)]
+        struct Notification {
+            version: u32,
+            #[serde(flatten)]
+            report: Report,
         }
-        let at = if at.is_zero() { Time::now() } else { at.utc() };
-        let item = Item {
-            id: telegramweb::signing::random_hex::<12>("dump"),
-            payload: message,
-            created_at: at,
-            next_attempt_at: at,
-            ..Default::default()
-        };
-        if let Err(error) = self.db.enqueue_dump(&item).await {
-            eprintln!("report dump enqueue failed: {error}");
-            let pending = self.pending(false).await;
-            self.runtime
-                .write()
-                .unwrap()
-                .dump_error(Time::now(), pending, error.to_string());
-            return;
+        #[derive(Deserialize)]
+        #[serde(
+            tag = "kind",
+            rename_all = "lowercase",
+            rename_all_fields = "camelCase"
+        )]
+        enum Report {
+            Stop {
+                stop_id: String,
+                stop_name: String,
+            },
+            Vehicle {
+                mode: String,
+                route_label: String,
+                direction: String,
+                destination: String,
+            },
+            Area {
+                latitude: f64,
+                longitude: f64,
+                radius_meters: i64,
+                description: String,
+            },
         }
-        self.runtime.write().unwrap().dump_pending = self.adjust_pending(1);
-        self.wake.notify_one();
+        let parsed = serde_json::from_str::<serde_json::Value>(&item.payload);
+        if !item
+            .payload
+            .starts_with("{\"notification\":\"satiksme-report\"")
+            && !parsed
+                .as_ref()
+                .is_ok_and(|v| v["notification"] == "satiksme-report")
+        {
+            return Ok(item.payload.clone());
+        }
+        let event: Notification =
+            serde_json::from_value(parsed.map_err(|_| "invalid report notification")?)
+                .map_err(|_| "invalid report notification")?;
+        if event.version != 1 {
+            return Err("unsupported report notification version".into());
+        }
+        let at = self.format_time(item.created_at);
+        Ok(match event.report {
+            Report::Stop { stop_id, stop_name } => format!(
+                "Kontroles novērojums | {at}\nPietura: {} ({})\nTips: pietura",
+                value(&stop_name),
+                value(&stop_id)
+            ),
+            Report::Vehicle {
+                mode: kind,
+                route_label,
+                direction,
+                destination,
+            } => format!(
+                "Kontroles novērojums | {at}\nTips: {} {}\nVirziens: {}\nGalamērķis: {}",
+                mode(&kind),
+                value(&route_label),
+                value(&direction),
+                value(&destination)
+            ),
+            Report::Area {
+                latitude,
+                longitude,
+                radius_meters,
+                description,
+            } => format!(
+                "Kontroles novērojums | {at}\nTips: vieta kartē\nApgabals: {latitude:.5}, {longitude:.5} ({radius_meters} m)\nApraksts: {}",
+                value(&description)
+            ),
+        })
     }
 }
 fn value(raw: &str) -> &str {
@@ -219,21 +234,42 @@ impl Database {
             .await
             .map(|_| ())
     }
-    pub async fn fail_dump(&self, item: &Item, at: Time, error: &str) -> Result<()> {
-        let attempts = item.attempts.wrapping_add(1);
+    pub async fn fail_dump(&self, item: &Item, at: Time, error: &crate::Error) -> Result<()> {
+        let attempts = item.attempts.saturating_add(1).min(i64::from(u32::MAX));
         let backoff = if attempts <= 1 {
             1
         } else {
             1_i64 << (attempts - 1).min(8)
         };
+        let provider_delay = error
+            .downcast_ref::<crate::telegram::TelegramError>()
+            .map_or(0, |e| e.retry_after_seconds);
+        let deadline = |seconds| -> Result<Time> {
+            use chrono::Timelike;
+            let at =
+                at.0.checked_add_signed(chrono::Duration::seconds(seconds))
+                    .ok_or("invalid retry deadline")?;
+            Ok(if at.nanosecond() == 0 {
+                at
+            } else {
+                at.with_nanosecond(0).unwrap() + chrono::Duration::seconds(1)
+            }
+            .into())
+        };
+        let retry_after = if provider_delay > 0 {
+            deadline(provider_delay)?.seconds()
+        } else {
+            String::new()
+        };
         self.procedure(
-            "service_update_report_dump_failure",
+            "service_update_report_dump_retry",
             json!([
                 item.id,
                 attempts,
-                (at + chrono::Duration::seconds(backoff)).seconds(),
+                deadline(backoff.max(provider_delay))?.seconds(),
                 at.seconds(),
-                error
+                error.to_string(),
+                retry_after
             ]),
         )
         .await
@@ -262,6 +298,7 @@ impl Dump {
         self.runtime.write().unwrap().dump_pending = pending;
         let interval = std::time::Duration::from_secs(1);
         let mut delay = Some(std::time::Duration::ZERO);
+        let mut provider_not_before = Time::default();
         loop {
             match delay {
                 Some(value) if value.is_zero() => {}
@@ -271,6 +308,9 @@ impl Dump {
                 None => {
                     tokio::select! {_=stop.cancelled()=>return Ok(()),_=self.wake.notified()=>{}}
                 }
+            }
+            if provider_not_before > Time::now() {
+                tokio::select! { _=stop.cancelled()=>return Ok(()), _=tokio::time::sleep((provider_not_before-Time::now()).to_std().unwrap_or_default())=>{} }
             }
             let now = Time::now();
             let item = match db.next_dump(Some(now)).await {
@@ -308,18 +348,40 @@ impl Dump {
                 delay = None;
                 continue;
             };
-            if let Err(error) = client.send(json!(chat), &item.payload, None, &stop).await {
+            let delivery = match self.render(&item) {
+                Ok(message) => client.send(json!(chat), &message, None, &stop).await,
+                Err(error) => Err(error),
+            };
+            let mut permanently_failed = false;
+            if let Err(error) = delivery {
                 eprintln!("report dump send failed: {error}");
-                if let Err(error) = db.fail_dump(&item, now, &error.to_string()).await {
-                    eprintln!("report dump failure update failed: {error}");
+                permanently_failed = error
+                    .downcast_ref::<crate::telegram::TelegramError>()
+                    .is_some_and(|e| e.permanent);
+                let failed_at = Time::now();
+                if let Some(api_error) = error.downcast_ref::<crate::telegram::TelegramError>()
+                    && api_error.retry_after_seconds > 0
+                    && let Some(deadline) = failed_at.0.checked_add_signed(
+                        chrono::Duration::seconds(api_error.retry_after_seconds),
+                    )
+                {
+                    provider_not_before = deadline.into();
+                }
+                if !permanently_failed {
+                    while let Err(failure) = db.fail_dump(&item, failed_at, &error).await {
+                        eprintln!("report dump failure update failed: {failure}");
+                        tokio::select! { _=stop.cancelled()=>return Ok(()), _=tokio::time::sleep(interval)=>{} }
+                    }
                 }
                 let pending = self.pending_for(&db, false).await;
                 self.runtime
                     .write()
                     .unwrap()
                     .dump_error(now, pending, error.to_string());
-                delay = Some(Self::delay(&db).await.unwrap_or(interval));
-                continue;
+                if !permanently_failed {
+                    delay = Some(Self::delay(&db).await.unwrap_or(interval));
+                    continue;
+                }
             }
             if let Err(error) = db.delete_dump(&item.id).await {
                 eprintln!("report dump delete failed: {error}");
@@ -331,10 +393,16 @@ impl Dump {
                 delay = Some(interval);
                 continue;
             }
-            self.runtime
-                .write()
-                .unwrap()
-                .dump_success(now, self.adjust_pending(-1));
+            let pending = self.adjust_pending(-1);
+            if permanently_failed {
+                self.runtime.write().unwrap().dump_error(
+                    now,
+                    pending,
+                    "report permanently rejected by Telegram".into(),
+                );
+            } else {
+                self.runtime.write().unwrap().dump_success(now, pending);
+            }
             delay = Some(Self::delay(&db).await.unwrap_or(interval));
         }
     }

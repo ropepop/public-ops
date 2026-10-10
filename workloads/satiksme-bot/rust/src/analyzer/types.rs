@@ -42,6 +42,8 @@ pub struct StopCandidate {
 #[derive(Clone, Default, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct VehicleCandidate {
+    #[serde(skip)]
+    pub public_vehicle_id: String,
     #[serde(rename = "id", deserialize_with = "null_default")]
     pub id: String,
     #[serde(rename = "mode", deserialize_with = "null_default")]
