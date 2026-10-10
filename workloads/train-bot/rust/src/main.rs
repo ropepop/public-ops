@@ -126,15 +126,16 @@ fn gtfs_time(raw: &str, date: NaiveDate, zone: Tz) -> Option<DateTime<Tz>> {
     let hour: i64 = parts[0].parse().ok()?;
     let minute: i64 = parts[1].parse().ok()?;
     let second: i64 = parts.get(2).and_then(|s| s.parse().ok()).unwrap_or(0);
-    let date = date.checked_add_signed(Duration::try_days(hour / 24)?)?;
-    let midnight = zone
-        .from_local_datetime(&date.and_hms_opt(0, 0, 0)?)
-        .earliest()?;
-    let seconds = (hour % 24)
+    // GTFS counts elapsed time from service-day noon minus twelve hours, including >24h trips.
+    let origin = zone
+        .from_local_datetime(&date.and_hms_opt(12, 0, 0)?)
+        .earliest()?
+        .checked_sub_signed(Duration::hours(12))?;
+    let seconds = hour
         .checked_mul(3600)?
         .checked_add(minute.checked_mul(60)?)?
         .checked_add(second)?;
-    midnight.checked_add_signed(Duration::try_seconds(seconds)?)
+    origin.checked_add_signed(Duration::try_seconds(seconds)?)
 }
 
 fn timestamp(at: DateTime<Tz>) -> String {
@@ -533,4 +534,28 @@ fn run() -> Result<()> {
         serde_json::to_string_pretty(&output)?
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gtfs_service_clock_crosses_both_riga_clock_changes() {
+        for (date, time, expected) in [
+            ("2026-10-10", "10:00:00", "2026-10-10T10:00:00+03:00"),
+            ("2026-03-29", "10:00:00", "2026-03-29T10:00:00+03:00"),
+            ("2026-10-25", "10:00:00", "2026-10-25T10:00:00+02:00"),
+            ("2026-03-28", "28:00:00", "2026-03-29T05:00:00+03:00"),
+            ("2026-10-24", "28:00:00", "2026-10-25T03:00:00+02:00"),
+            ("2026-03-29", "25:00:00", "2026-03-30T01:00:00+03:00"),
+            ("2026-10-25", "25:00:00", "2026-10-26T01:00:00+02:00"),
+        ] {
+            assert_eq!(
+                timestamp(gtfs_time(time, date.parse().unwrap(), chrono_tz::Europe::Riga).unwrap()),
+                expected,
+                "service {date} at {time}"
+            );
+        }
+    }
 }

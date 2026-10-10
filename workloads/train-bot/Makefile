@@ -30,6 +30,7 @@ scraper-build:
 runtime-test:
 	python3 ./rust/tests/http_compat.py
 	python3 ./rust/tests/runtime_journey.py
+	python3 ./rust/tests/notification_journey.py
 
 scrape: scraper-build
 	./rust/target/release/train-scrape

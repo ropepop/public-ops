@@ -91,6 +91,20 @@
       "table": "trainbot_incident_event",
       "kind": "application_state",
       "note": "train incident product history, not runtime logging"
+    },
+    {
+      "database": "train-bot",
+      "table": "trainbot_notification_event",
+      "kind": "application_state",
+      "expectedAccess": "private",
+      "note": "accepted report notification snapshots awaiting recipient expansion"
+    },
+    {
+      "database": "train-bot",
+      "table": "trainbot_notification_delivery",
+      "kind": "application_state",
+      "expectedAccess": "private",
+      "note": "durable Telegram delivery state and deduplication receipts"
     }
   ]
 }

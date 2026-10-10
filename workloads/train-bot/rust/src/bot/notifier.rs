@@ -1,35 +1,40 @@
 use super::{Client, button, callback, i18n::Catalog, keyboard, web_button};
 use crate::domain::go_lossy;
-use crate::{Result, cache::ScheduleCache, domain::*, state::State, time::Time};
+use crate::{
+    Result,
+    domain::*,
+    state::{State, field},
+    time::Time,
+};
 use chrono::Duration;
 use chrono_tz::Tz;
-use serde_json::Value;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, HashSet},
-    sync::{Arc, Mutex},
+    sync::Arc,
 };
-use tokio::sync::mpsc;
+use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
-#[derive(Clone, Debug, Default)]
-pub struct RideAlertPayload {
-    pub train_id: String,
-    pub from_station: String,
-    pub to_station: String,
-    pub departure_at: Time,
-    pub arrival_at: Time,
-    pub signal: String,
-    pub reported_at: Time,
-    pub reporter_id: i64,
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+struct RideAlertPayload {
+    train_id: String,
+    from_station: String,
+    to_station: String,
+    departure_at: Time,
+    arrival_at: Time,
+    signal: String,
+    reported_at: Time,
 }
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 struct SightingPayload {
     station_id: String,
     station_name: String,
     destination: String,
     train: RideAlertPayload,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
 enum Audience {
     #[default]
     Exact,
@@ -38,7 +43,7 @@ enum Audience {
     Route,
     Nearby,
 }
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 struct Recipient {
     user: i64,
     audience: Audience,
@@ -46,75 +51,151 @@ struct Recipient {
     favorite_from: String,
     favorite_to: String,
     route: String,
+    favorite_ids: (String, String),
 }
 struct Corridor {
     train: TrainInstance,
     stops: HashSet<String>,
 }
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Snapshot {
+    version: u32,
+    kind: String,
+    train_id: String,
+    station_id: String,
+    station_name: String,
+    destination: String,
+    destination_id: String,
+    signal: String,
+    reported_at: Time,
+    dump_chat_id: String,
+    trains: Vec<SnapshotTrain>,
+    people: Vec<Person>,
+}
+#[derive(Deserialize)]
+struct SnapshotTrain {
+    #[serde(flatten)]
+    train: TrainInstance,
+    stops: Vec<SnapshotStop>,
+}
+#[derive(Deserialize)]
+struct SnapshotStop {
+    id: String,
+    at: Option<Time>,
+}
+#[derive(Deserialize)]
+struct Person {
+    user: String,
+    language: String,
+    style: String,
+    ride: Option<Ride>,
+    route: Option<Route>,
+    favorites: Vec<Favorite>,
+    mutes: Vec<Mute>,
+}
+#[derive(Deserialize)]
+struct Ride {
+    train: String,
+    started: String,
+    until: Time,
+}
+#[derive(Deserialize)]
+struct Route {
+    id: String,
+    name: String,
+    stations: Vec<String>,
+    started: String,
+    until: Time,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Favorite {
+    from: String,
+    to: String,
+    from_name: String,
+    to_name: String,
+}
+#[derive(Deserialize)]
+struct Mute {
+    train: String,
+    until: Time,
+}
+#[derive(Serialize, Deserialize)]
+struct Message {
+    ride: RideAlertPayload,
+    sighting: Option<SightingPayload>,
+    recipient: Recipient,
+    language: String,
+    style: String,
+    history: String,
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Planned {
+    recipient_id: String,
+    watch_kind: String,
+    watch_id: String,
+    watch_started_at: String,
+    watch_until: String,
+    mute_train_id: String,
+    payload: Message,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Event {
+    id: String,
+    snapshot_json: String,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Delivery {
+    id: String,
+    recipient_id: String,
+    payload_json: String,
+    expires_at: String,
+    lease_token: String,
+}
+
 pub struct Notifier {
     client: Arc<Client>,
     state: Arc<State>,
-    cache: Arc<ScheduleCache>,
     zone: Tz,
     web: String,
     dump_chat: i64,
-    dump_tx: mpsc::Sender<String>,
-    dump_rx: Mutex<Option<mpsc::Receiver<String>>>,
+    pub wake: Notify,
 }
 impl Notifier {
     pub fn new(
         client: Arc<Client>,
         state: Arc<State>,
-        cache: Arc<ScheduleCache>,
         zone: Tz,
         web: String,
         dump_chat: i64,
     ) -> Self {
-        let (dump_tx, dump_rx) = mpsc::channel(256);
         Self {
             client,
             state,
-            cache,
             zone,
             web: web.trim().trim_end_matches('/').into(),
             dump_chat,
-            dump_tx,
-            dump_rx: Mutex::new(Some(dump_rx)),
+            wake: Notify::new(),
         }
     }
-    pub async fn run(&self, stop: CancellationToken) -> Result<()> {
-        let mut queue = self
-            .dump_rx
-            .lock()
-            .unwrap()
-            .take()
-            .ok_or("report dump already running")?;
-        let mut ticker = tokio::time::interval_at(
-            tokio::time::Instant::now() + std::time::Duration::from_secs(1),
-            std::time::Duration::from_secs(1),
-        );
-        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-        let mut items = Vec::new();
-        let mut messages = std::collections::VecDeque::new();
-        loop {
-            tokio::select! {
-                _=stop.cancelled()=>return Ok(()),
-                Some(item)=queue.recv()=>{if !item.trim().is_empty(){items.push(item);}},
-                _=ticker.tick()=>{
-                    while let Ok(item)=queue.try_recv(){if !item.trim().is_empty(){items.push(item);}}
-                    if self.dump_chat==0{items.clear();messages.clear();continue;}
-                    if messages.is_empty()&&!items.is_empty(){messages=split_dump(&items,3500).into();items.clear();}
-                    if let Some(message)=messages.pop_front(){
-                        tokio::select!{_=stop.cancelled()=>return Ok(()),result=self.client.send(self.dump_chat,&message,Value::Null,"")=>{if let Err(error)=result{eprintln!("report dump send failed: {error}");}}}
-                    }
-                }
-            }
-        }
-    }
-    fn enqueue(&self, item: String) {
-        if self.dump_chat != 0 && !item.trim().is_empty() && self.dump_tx.try_send(item).is_err() {
-            eprintln!("report dump queue full, dropping batch item");
-        }
+    pub async fn configure(&self) -> Result<()> {
+        self.state
+            .db
+            .reducer(
+                "service_configure_notifications",
+                json!([if self.dump_chat == 0 {
+                    String::new()
+                } else {
+                    self.dump_chat.to_string()
+                }]),
+            )
+            .await?;
+        Ok(())
     }
     fn clock(&self, time: Time) -> String {
         time.with_timezone(&self.zone).format("%H:%M").to_string()
@@ -256,455 +337,467 @@ impl Notifier {
         args.push(self.ago(lang, now, p.train.reported_at));
         t(lang, key, args)
     }
-    async fn send_ride(
-        &self,
-        p: &RideAlertPayload,
-        recipients: Vec<Recipient>,
-        now: Time,
-    ) -> Result<()> {
-        for r in recipients {
-            if !r.train.id.is_empty()
-                && self
-                    .state
-                    .is_muted(r.user, &r.train.id, now)
-                    .await
-                    .unwrap_or(true)
-            {
-                continue;
-            }
-            let Ok(settings) = self.state.settings(r.user).await else {
-                continue;
-            };
-            if !settings.alerts_enabled {
-                continue;
-            }
-            let text = if settings.alert_style == "DETAILED" {
-                self.ride_text(&settings.language, p, &r, now)
-            } else {
-                t(&settings.language, "alert_discreet", vec![])
-            };
-            let markup = if matches!(r.audience, Audience::Exact) {
-                self.alert_keyboard(&settings.language, &p.train_id)
-            } else {
-                self.app_keyboard(&settings.language)
-            };
-            let _ = self.client.send(r.user, &text, markup, "").await;
-        }
-        Ok(())
-    }
-    async fn send_sighting(
-        &self,
-        p: &SightingPayload,
-        recipients: Vec<Recipient>,
-        now: Time,
-    ) -> Result<()> {
-        for r in recipients {
-            if r.user == p.train.reporter_id {
-                continue;
-            }
-            if !r.train.id.is_empty()
-                && self
-                    .state
-                    .is_muted(r.user, &r.train.id, now)
-                    .await
-                    .unwrap_or(true)
-            {
-                continue;
-            }
-            let Ok(settings) = self.state.settings(r.user).await else {
-                continue;
-            };
-            if !settings.alerts_enabled {
-                continue;
-            }
-            let text = if settings.alert_style == "DETAILED" {
-                self.sighting_text(&settings.language, p, &r, now)
-            } else {
-                t(
-                    &settings.language,
-                    "station_sighting_alert_discreet",
-                    vec![],
-                )
-            };
-            let markup = if r.train.id.trim().is_empty() {
-                self.app_keyboard(&settings.language)
-            } else {
-                self.alert_keyboard(&settings.language, &r.train.id)
-            };
-            if let Err(error) = self.client.send(r.user, &text, markup, "").await {
-                eprintln!("notify station sighting failed: {error}");
-            }
-        }
-        Ok(())
-    }
-    pub async fn dispatch_ride_alert(
-        &self,
-        mut payload: RideAlertPayload,
-        now: Time,
-    ) -> Result<()> {
-        if let Ok(Some(source)) = self.cache.train(&payload.train_id) {
-            if payload.from_station.trim().is_empty() {
-                payload.from_station = source.from_station;
-            }
-            if payload.to_station.trim().is_empty() {
-                payload.to_station = source.to_station;
-            }
-            if payload.departure_at.is_zero() {
-                payload.departure_at = source.departure_at;
-            }
-            if payload.arrival_at.is_zero() {
-                payload.arrival_at = source.arrival_at;
-            }
-        }
-        let corridor = self.corridors(&payload.train_id, payload.departure_at)?;
-        let stops = self.stops(&payload.train_id)?;
-        let mut recipients = BTreeMap::new();
-        let source = TrainInstance {
-            id: payload.train_id.clone(),
-            from_station: payload.from_station.clone(),
-            to_station: payload.to_station.clone(),
-            departure_at: payload.departure_at,
-            ..Default::default()
-        };
-        for user in self
-            .state
-            .active_check_in_users(&payload.train_id, now)
-            .await?
+
+    fn plan(&self, snapshot: &Snapshot) -> Result<Vec<Planned>> {
+        if snapshot.version != 1 || !matches!(snapshot.kind.as_str(), "report" | "station_sighting")
         {
-            add(
-                &mut recipients,
-                payload.reporter_id,
-                0,
-                Recipient {
-                    user,
-                    audience: Audience::Exact,
-                    train: source.clone(),
-                    ..Default::default()
-                },
-            );
+            return Err("unsupported notification snapshot".into());
         }
-        if !corridor.is_empty() {
-            for item in &corridor {
-                if item.train.id == payload.train_id {
-                    continue;
-                }
-                for user in self
-                    .state
-                    .active_check_in_users(&item.train.id, now)
-                    .await?
-                {
-                    add(
-                        &mut recipients,
-                        payload.reporter_id,
-                        2,
-                        Recipient {
-                            user,
-                            audience: Audience::Corridor,
-                            train: item.train.clone(),
-                            ..Default::default()
-                        },
-                    );
-                }
-            }
-            for favorite in self.state.all_favorites().await? {
-                if favorite_matches(&favorite, &corridor) {
-                    add(
-                        &mut recipients,
-                        payload.reporter_id,
-                        4,
-                        Recipient {
-                            user: favorite.user_id,
-                            audience: Audience::Saved,
-                            favorite_from: fallback(
-                                &favorite.from_station_name,
-                                &favorite.from_station_id,
-                            ),
-                            favorite_to: fallback(
-                                &favorite.to_station_name,
-                                &favorite.to_station_id,
-                            ),
-                            ..Default::default()
-                        },
-                    );
-                }
-            }
-        }
-        if !stops.is_empty() {
-            for route in self.state.route_check_ins(now).await? {
-                if overlap(&route_stops(&route), &stops) >= 0.75 {
-                    add(
-                        &mut recipients,
-                        payload.reporter_id,
-                        3,
-                        Recipient {
-                            user: route.user_id,
-                            audience: Audience::Route,
-                            route: fallback(&route.route_name, &route.route_id),
-                            ..Default::default()
-                        },
-                    );
-                }
-            }
-        }
-        self.send_ride(
-            &payload,
-            recipients.into_values().map(|(_, r)| r).collect(),
-            now,
-        )
-        .await?;
-        self.enqueue(format!("Pārbaudes ziņojums | {}\nVilciena ID: {}\nMaršruts: {} -> {}\nLaiki: {} -> {}\nSignāls: {}",self.stamp(payload.reported_at),dump(&payload.train_id),dump(&payload.from_station),dump(&payload.to_station),self.dump_clock(payload.departure_at),self.dump_clock(payload.arrival_at),self.signal("LV",&payload.signal)));
-        Ok(())
-    }
-    pub async fn dispatch_station_sighting(&self, event: StationSighting, now: Time) -> Result<()> {
-        let mut payload = SightingPayload {
-            station_id: event.station_id.clone(),
-            station_name: fallback(&event.station_name, &event.station_id),
-            destination: event.destination_station_name.clone(),
-            train: RideAlertPayload {
-                train_id: event.matched_train_instance_id.clone().unwrap_or_default(),
-                reported_at: event.created_at,
-                reporter_id: event.user_id,
-                ..Default::default()
-            },
+        let sighting = snapshot.kind == "station_sighting";
+        let source = snapshot
+            .trains
+            .iter()
+            .find(|t| t.train.id == snapshot.train_id);
+        let stops: HashSet<_> = source
+            .into_iter()
+            .flat_map(|t| t.stops.iter().map(|s| s.id.clone()))
+            .collect();
+        let corridor: Vec<_> = snapshot
+            .trains
+            .iter()
+            .filter_map(|t| {
+                let candidate: HashSet<_> = t.stops.iter().map(|s| s.id.clone()).collect();
+                (overlap(&stops, &candidate) >= 0.8
+                    && (!sighting
+                        || snapshot.station_id.is_empty()
+                        || candidate.contains(&snapshot.station_id)))
+                .then(|| Corridor {
+                    train: t.train.clone(),
+                    stops: candidate,
+                })
+            })
+            .collect();
+        let train = source.map(|t| t.train.clone()).unwrap_or_default();
+        let ride = RideAlertPayload {
+            train_id: snapshot.train_id.clone(),
+            from_station: train.from_station.clone(),
+            to_station: train.to_station.clone(),
+            departure_at: train.departure_at,
+            arrival_at: train.arrival_at,
+            signal: snapshot.signal.clone(),
+            reported_at: snapshot.reported_at,
         };
+        let platform = sighting.then(|| SightingPayload {
+            station_id: snapshot.station_id.clone(),
+            station_name: fallback(&snapshot.station_name, &snapshot.station_id),
+            destination: fallback(&snapshot.destination, &train.to_station),
+            train: ride.clone(),
+        });
         let mut recipients = BTreeMap::new();
-        if !payload.train.train_id.is_empty() {
-            if let Ok(Some(train)) = self.cache.train(&payload.train.train_id) {
-                payload.train.from_station = train.from_station.clone();
-                payload.train.to_station = train.to_station.clone();
-                payload.train.departure_at = train.departure_at;
-                payload.train.arrival_at = train.arrival_at;
-                if payload.destination.trim().is_empty() {
-                    payload.destination = train.to_station.clone();
-                }
-                for user in self.state.active_check_in_users(&train.id, now).await? {
+        for person in &snapshot.people {
+            let user = person.user.parse::<i64>()?;
+            if user <= 0 {
+                return Err("invalid notification recipient".into());
+            }
+            if let Some(watch) = &person.ride {
+                if watch.train == snapshot.train_id && (!sighting || source.is_some()) {
                     add(
                         &mut recipients,
-                        event.user_id,
+                        0,
                         0,
                         Recipient {
                             user,
                             audience: Audience::Exact,
-                            train: train.clone(),
+                            train: TrainInstance {
+                                id: snapshot.train_id.clone(),
+                                ..train.clone()
+                            },
                             ..Default::default()
                         },
                     );
                 }
-                let corridor = self.corridors(&train.id, train.departure_at)?;
-                if !corridor.is_empty() {
-                    let filtered: Vec<_> = corridor
-                        .into_iter()
-                        .filter(|item| {
-                            event.station_id.trim().is_empty()
-                                || item.stops.contains(&event.station_id)
-                        })
-                        .collect();
-                    for item in &filtered {
-                        if item.train.id == train.id {
-                            continue;
-                        }
-                        for user in self
-                            .state
-                            .active_check_in_users(&item.train.id, now)
-                            .await?
+                for item in &corridor {
+                    if item.train.id != snapshot.train_id && watch.train == item.train.id {
+                        add(
+                            &mut recipients,
+                            0,
+                            2,
+                            Recipient {
+                                user,
+                                audience: Audience::Corridor,
+                                train: item.train.clone(),
+                                ..Default::default()
+                            },
+                        );
+                    }
+                }
+                if sighting && snapshot.train_id.is_empty() {
+                    for item in &snapshot.trains {
+                        if watch.train == item.train.id
+                            && item.stops.iter().any(|s| {
+                                s.id == snapshot.station_id
+                                    && s.at.is_some_and(|at| {
+                                        at >= snapshot.reported_at - Duration::minutes(30)
+                                            && at <= snapshot.reported_at + Duration::minutes(30)
+                                    })
+                            })
                         {
                             add(
                                 &mut recipients,
-                                event.user_id,
-                                2,
+                                0,
+                                0,
                                 Recipient {
                                     user,
-                                    audience: Audience::Corridor,
+                                    audience: Audience::Nearby,
                                     train: item.train.clone(),
                                     ..Default::default()
                                 },
                             );
                         }
                     }
-                    for favorite in self.state.all_favorites().await? {
-                        if favorite_matches(&favorite, &filtered) {
-                            add(
-                                &mut recipients,
-                                event.user_id,
-                                4,
-                                Recipient {
-                                    user: favorite.user_id,
-                                    audience: Audience::Saved,
-                                    favorite_from: fallback(
-                                        &favorite.from_station_name,
-                                        &favorite.from_station_id,
-                                    ),
-                                    favorite_to: fallback(
-                                        &favorite.to_station_name,
-                                        &favorite.to_station_id,
-                                    ),
-                                    ..Default::default()
-                                },
-                            );
-                        }
-                    }
-                }
-                let stops = self.stops(&train.id)?;
-                if !stops.is_empty() {
-                    for route in self.state.route_check_ins(now).await? {
-                        if overlap(&route_stops(&route), &stops) >= 0.75 {
-                            add(
-                                &mut recipients,
-                                event.user_id,
-                                3,
-                                Recipient {
-                                    user: route.user_id,
-                                    audience: Audience::Route,
-                                    route: fallback(&route.route_name, &route.route_id),
-                                    ..Default::default()
-                                },
-                            );
-                        }
-                    }
                 }
             }
-        } else {
-            let date = now.with_timezone(&self.zone).format("%Y-%m-%d").to_string();
-            for item in self.cache.station_window(
-                &date,
-                &event.station_id,
-                now - Duration::minutes(30),
-                now + Duration::minutes(30),
-            )? {
-                for user in self
-                    .state
-                    .active_check_in_users(&item.train.id, now)
-                    .await?
+            for favorite in &person.favorites {
+                if !favorite.from.is_empty()
+                    && !favorite.to.is_empty()
+                    && corridor
+                        .iter()
+                        .any(|c| c.stops.contains(&favorite.from) && c.stops.contains(&favorite.to))
                 {
                     add(
                         &mut recipients,
-                        event.user_id,
                         0,
+                        4,
                         Recipient {
                             user,
-                            audience: Audience::Nearby,
-                            train: item.train.clone(),
+                            audience: Audience::Saved,
+                            favorite_from: fallback(&favorite.from_name, &favorite.from),
+                            favorite_to: fallback(&favorite.to_name, &favorite.to),
+                            favorite_ids: (favorite.from.clone(), favorite.to.clone()),
                             ..Default::default()
                         },
                     );
                 }
             }
-        }
-        if !event.station_id.trim().is_empty() {
-            for route in self.state.route_check_ins(now).await? {
-                if route_stops(&route).contains(event.station_id.trim()) {
+            if let Some(route) = &person.route {
+                let route_stops: HashSet<_> = route.stations.iter().cloned().collect();
+                if overlap(&route_stops, &stops) >= 0.75
+                    || sighting && route_stops.contains(&snapshot.station_id)
+                {
                     add(
                         &mut recipients,
-                        event.user_id,
+                        0,
                         3,
                         Recipient {
-                            user: route.user_id,
+                            user,
                             audience: Audience::Route,
-                            route: fallback(&route.route_name, &route.route_id),
+                            route: fallback(&route.name, &route.id),
                             ..Default::default()
                         },
                     );
                 }
             }
         }
-        self.send_sighting(
-            &payload,
-            recipients.into_values().map(|(_, r)| r).collect(),
-            now,
-        )
-        .await?;
-        let mut lines = vec![
-            format!(
-                "Perona novērojums | {}",
-                self.stamp(payload.train.reported_at)
-            ),
-            format!(
-                "Stacija: {} ({})",
-                dump(&payload.station_name),
-                dump(&payload.station_id)
-            ),
-        ];
-        if event.destination_station_id.is_some() || !payload.destination.trim().is_empty() {
-            lines.push(format!(
-                "Galamērķis: {} ({})",
-                dump(&payload.destination),
-                dump(event.destination_station_id.as_deref().unwrap_or_default())
-            ));
-        }
-        if !payload.train.train_id.is_empty() {
-            lines.extend([
-                format!(
-                    "Atbilstošais vilciena ID: {}",
-                    dump(&payload.train.train_id)
+        let mut planned = Vec::new();
+        for (_, (_, recipient)) in recipients {
+            let person = snapshot
+                .people
+                .iter()
+                .find(|p| p.user == recipient.user.to_string())
+                .ok_or("notification recipient missing")?;
+            let mute_train = if recipient.train.id.is_empty() {
+                &snapshot.train_id
+            } else {
+                &recipient.train.id
+            };
+            if !mute_train.is_empty()
+                && person
+                    .mutes
+                    .iter()
+                    .any(|m| m.train == *mute_train && m.until >= snapshot.reported_at)
+            {
+                continue;
+            }
+            let (kind, id, started, until) = match recipient.audience {
+                Audience::Saved => (
+                    "favorite",
+                    serde_json::to_string(&recipient.favorite_ids)?,
+                    String::new(),
+                    String::new(),
                 ),
-                format!(
-                    "Atbilstošais maršruts: {} -> {}",
-                    dump(&payload.train.from_station),
-                    dump(&payload.train.to_station)
-                ),
-                format!(
-                    "Atbilstošie laiki: {} -> {}",
-                    self.dump_clock(payload.train.departure_at),
-                    self.dump_clock(payload.train.arrival_at)
-                ),
-            ]);
-        }
-        self.enqueue(lines.join("\n"));
-        Ok(())
-    }
-    fn stops(&self, train: &str) -> Result<HashSet<String>> {
-        Ok(self
-            .cache
-            .stops(train)?
-            .into_iter()
-            .filter_map(|s| {
-                let id = s.station_id.trim();
-                if id.is_empty() {
-                    None
-                } else {
-                    Some(id.to_owned())
+                Audience::Route => {
+                    let r = person.route.as_ref().ok_or("notification route missing")?;
+                    (
+                        "route",
+                        r.id.clone(),
+                        r.started.clone(),
+                        r.until.to_string(),
+                    )
                 }
-            })
-            .collect())
-    }
-    fn corridors(&self, id: &str, departure: Time) -> Result<Vec<Corridor>> {
-        let mut date = departure
-            .with_timezone(&self.zone)
-            .format("%Y-%m-%d")
-            .to_string();
-        if date == "0001-01-01" {
-            date.clear();
-        }
-        if let Some(train) = self.cache.train(id)?
-            && !train.service_date.trim().is_empty()
-        {
-            date = train.service_date;
-        }
-        if date.trim().is_empty() {
-            return Ok(Vec::new());
-        }
-        let stops = self.stops(id)?;
-        if stops.is_empty() {
-            return Ok(Vec::new());
-        }
-        let mut items = Vec::new();
-        for train in self.cache.trains(&date)? {
-            let candidate = self.stops(&train.id)?;
-            if candidate.is_empty() {
-                if train.id == id {
-                    items.push(Corridor {
-                        train,
-                        stops: stops.clone(),
-                    });
+                _ => {
+                    let r = person.ride.as_ref().ok_or("notification ride missing")?;
+                    (
+                        "ride",
+                        r.train.clone(),
+                        r.started.clone(),
+                        r.until.to_string(),
+                    )
                 }
-            } else if overlap(&stops, &candidate) >= 0.8 {
-                items.push(Corridor {
-                    train,
-                    stops: candidate,
+            };
+            planned.push(Planned {
+                recipient_id: person.user.clone(),
+                watch_kind: kind.into(),
+                watch_id: id,
+                watch_started_at: started,
+                watch_until: until,
+                mute_train_id: mute_train.clone(),
+                payload: Message {
+                    ride: ride.clone(),
+                    sighting: platform.clone(),
+                    recipient,
+                    language: person.language.clone(),
+                    style: person.style.clone(),
+                    history: String::new(),
+                },
+            });
+        }
+        if !snapshot.dump_chat_id.is_empty() {
+            let text = if let Some(p) = &platform {
+                let mut lines = vec![
+                    format!("Perona novērojums | {}", self.stamp(p.train.reported_at)),
+                    format!(
+                        "Stacija: {} ({})",
+                        dump(&p.station_name),
+                        dump(&p.station_id)
+                    ),
+                ];
+                if !snapshot.destination_id.is_empty() || !p.destination.trim().is_empty() {
+                    lines.push(format!(
+                        "Galamērķis: {} ({})",
+                        dump(&p.destination),
+                        dump(&snapshot.destination_id)
+                    ));
+                }
+                if !p.train.train_id.is_empty() {
+                    lines.extend([
+                        format!("Atbilstošais vilciena ID: {}", dump(&p.train.train_id)),
+                        format!(
+                            "Atbilstošais maršruts: {} -> {}",
+                            dump(&p.train.from_station),
+                            dump(&p.train.to_station)
+                        ),
+                        format!(
+                            "Atbilstošie laiki: {} -> {}",
+                            self.dump_clock(p.train.departure_at),
+                            self.dump_clock(p.train.arrival_at)
+                        ),
+                    ]);
+                }
+                lines.join("\n")
+            } else {
+                format!(
+                    "Pārbaudes ziņojums | {}\nVilciena ID: {}\nMaršruts: {} -> {}\nLaiki: {} -> {}\nSignāls: {}",
+                    self.stamp(ride.reported_at),
+                    dump(&ride.train_id),
+                    dump(&ride.from_station),
+                    dump(&ride.to_station),
+                    self.dump_clock(ride.departure_at),
+                    self.dump_clock(ride.arrival_at),
+                    self.signal("LV", &ride.signal)
+                )
+            };
+            for history in split_dump(&[text], 3500) {
+                planned.push(Planned {
+                    recipient_id: snapshot.dump_chat_id.clone(),
+                    watch_kind: "history".into(),
+                    watch_id: String::new(),
+                    watch_started_at: String::new(),
+                    watch_until: String::new(),
+                    mute_train_id: String::new(),
+                    payload: Message {
+                        ride: ride.clone(),
+                        sighting: None,
+                        recipient: Recipient::default(),
+                        language: String::new(),
+                        style: String::new(),
+                        history,
+                    },
                 });
             }
         }
-        Ok(items)
+        Ok(planned)
+    }
+    fn render(&self, message: &Message, discreet: bool, now: Time) -> (String, Value) {
+        if !message.history.is_empty() {
+            return (message.history.clone(), Value::Null);
+        }
+        let lang = &message.language;
+        let detail = !discreet && message.style == "DETAILED";
+        if let Some(p) = &message.sighting {
+            let text = if detail {
+                self.sighting_text(lang, p, &message.recipient, now)
+            } else {
+                t(lang, "station_sighting_alert_discreet", vec![])
+            };
+            let markup = if message.recipient.train.id.trim().is_empty() {
+                self.app_keyboard(lang)
+            } else {
+                self.alert_keyboard(lang, &message.recipient.train.id)
+            };
+            (text, markup)
+        } else {
+            let text = if detail {
+                self.ride_text(lang, &message.ride, &message.recipient, now)
+            } else {
+                t(lang, "alert_discreet", vec![])
+            };
+            let markup = if message.recipient.audience == Audience::Exact {
+                self.alert_keyboard(lang, &message.ride.train_id)
+            } else {
+                self.app_keyboard(lang)
+            };
+            (text, markup)
+        }
+    }
+    pub async fn run(&self, stop: CancellationToken) -> Result<()> {
+        let db = self
+            .state
+            .db
+            .as_ref()
+            .clone()
+            .with_cancellation(stop.clone());
+        let mut per_chat = BTreeMap::<i64, tokio::time::Instant>::new();
+        loop {
+            if stop.is_cancelled() {
+                return Ok(());
+            }
+            let work = self.step(&db, &stop, &mut per_chat).await;
+            let delay = match work {
+                Ok(delay) => delay,
+                Err(_) if stop.is_cancelled() => return Ok(()),
+                Err(error) => {
+                    eprintln!("notification delivery: {error}");
+                    std::time::Duration::from_secs(1)
+                }
+            };
+            tokio::select! { _=stop.cancelled()=>return Ok(()), _=self.wake.notified()=>{}, _=tokio::time::sleep(delay)=>{} }
+        }
+    }
+    async fn step(
+        &self,
+        db: &crate::spacetime::Database,
+        stop: &CancellationToken,
+        per_chat: &mut BTreeMap<i64, tokio::time::Instant>,
+    ) -> Result<std::time::Duration> {
+        let available = db
+            .procedure("service_next_notification_event", json!([]))
+            .await?;
+        let event: Option<Event> = field(available.clone(), "event")?;
+        if event.is_none() {
+            let next = available["nextAttemptAt"].as_str().unwrap_or_default();
+            if next.is_empty() {
+                return Ok(std::time::Duration::from_secs(30));
+            }
+            let delay = (next.parse::<Time>()? - Time::now())
+                .to_std()
+                .unwrap_or_default()
+                .min(std::time::Duration::from_secs(30));
+            if !delay.is_zero() {
+                return Ok(delay);
+            }
+        }
+        if let Some(event) = event {
+            let snapshot: Snapshot = serde_json::from_str(&event.snapshot_json)?;
+            let plan = self.plan(&snapshot)?;
+            db.reducer(
+                "service_expand_notification_event",
+                json!([event.id, serde_json::to_string(&plan)?]),
+            )
+            .await?;
+        }
+        let delivery: Option<Delivery> = field(
+            db.procedure("service_claim_notification", json!([]))
+                .await?,
+            "delivery",
+        )?;
+        let Some(delivery) = delivery else {
+            return Ok(std::time::Duration::from_secs(1));
+        };
+        let chat: i64 = delivery.recipient_id.parse()?;
+        per_chat.retain(|_, at| *at > tokio::time::Instant::now());
+        if let Some(at) = [per_chat.get(&chat), per_chat.get(&0)]
+            .into_iter()
+            .flatten()
+            .max()
+        {
+            tokio::select! { _=stop.cancelled()=>return Ok(std::time::Duration::ZERO), _=tokio::time::sleep_until(*at)=>{} }
+        }
+        let checked = db
+            .procedure(
+                "service_check_notification",
+                json!([delivery.id, delivery.lease_token]),
+            )
+            .await?;
+        if checked["allowed"] != true {
+            return Ok(std::time::Duration::ZERO);
+        }
+        let now = Time::now();
+        if !delivery.expires_at.is_empty() && delivery.expires_at.parse::<Time>()? <= now {
+            return self
+                .finish(db, stop, &delivery, "retry", 0, "")
+                .await
+                .map(|_| std::time::Duration::ZERO);
+        }
+        let message: Message = serde_json::from_str(&delivery.payload_json)?;
+        let (text, markup) = self.render(&message, checked["discreet"] == true, now);
+        let result = tokio::select! { _=stop.cancelled()=>return Ok(std::time::Duration::ZERO), result=self.client.send_notification(chat, &text, markup)=>result };
+        per_chat.insert(
+            chat,
+            tokio::time::Instant::now() + std::time::Duration::from_secs(1),
+        );
+        per_chat.insert(
+            0,
+            tokio::time::Instant::now() + std::time::Duration::from_millis(200),
+        );
+        let (outcome, delay, message_id) = match result {
+            Ok(id) => ("sent", 0, id),
+            Err(error) => {
+                let api = error.downcast_ref::<super::client::TelegramError>();
+                (
+                    if api.is_some_and(|e| e.permanent) {
+                        "permanent"
+                    } else {
+                        "retry"
+                    },
+                    api.map_or(0, |e| e.retry_after_seconds),
+                    String::new(),
+                )
+            }
+        };
+        self.finish(db, stop, &delivery, outcome, delay, &message_id)
+            .await?;
+        Ok(std::time::Duration::ZERO)
+    }
+    async fn finish(
+        &self,
+        db: &crate::spacetime::Database,
+        stop: &CancellationToken,
+        delivery: &Delivery,
+        outcome: &str,
+        delay: u32,
+        message_id: &str,
+    ) -> Result<()> {
+        // Retry the receipt, never the send, while its database acknowledgement is uncertain.
+        loop {
+            match db
+                .reducer(
+                    "service_finish_notification",
+                    json!([
+                        delivery.id,
+                        delivery.lease_token,
+                        outcome,
+                        delay,
+                        message_id
+                    ]),
+                )
+                .await
+            {
+                Ok(_) => return Ok(()),
+                Err(_) if stop.is_cancelled() => return Ok(()),
+                Err(error) => eprintln!("notification receipt: {error}"),
+            }
+            tokio::select! { _=stop.cancelled()=>return Ok(()), _=tokio::time::sleep(std::time::Duration::from_secs(1))=>{} }
+        }
     }
 }
 fn t(lang: &str, key: &str, args: Vec<String>) -> String {
@@ -725,30 +818,12 @@ fn add(
     }
     items.insert(recipient.user, (priority, recipient));
 }
-fn route_stops(route: &RouteCheckIn) -> HashSet<String> {
-    route
-        .station_ids
-        .iter()
-        .map(|s| s.trim())
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned)
-        .collect()
-}
 fn overlap(a: &HashSet<String>, b: &HashSet<String>) -> f64 {
     if a.is_empty() || b.is_empty() {
         0.0
     } else {
         a.intersection(b).count() as f64 / a.len().min(b.len()) as f64
     }
-}
-fn favorite_matches(favorite: &FavoriteRoute, items: &[Corridor]) -> bool {
-    let from = favorite.from_station_id.trim();
-    let to = favorite.to_station_id.trim();
-    !from.is_empty()
-        && !to.is_empty()
-        && items
-            .iter()
-            .any(|item| item.stops.contains(from) && item.stops.contains(to))
 }
 fn fallback(name: &str, id: &str) -> String {
     if name.trim().is_empty() {

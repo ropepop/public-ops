@@ -5,7 +5,7 @@ pub mod i18n;
 mod notifier;
 mod service;
 pub use client::{Callback, Chat, Client, Message, Update, User};
-pub use notifier::{Notifier, RideAlertPayload};
+pub use notifier::Notifier;
 use serde_json::{Value, json};
 pub use service::Bot;
 

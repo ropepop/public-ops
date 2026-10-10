@@ -55,6 +55,49 @@ struct Reply {
     result: Value,
     #[serde(default)]
     description: String,
+    #[serde(default)]
+    error_code: Option<u16>,
+    #[serde(default)]
+    parameters: Value,
+}
+#[derive(Debug)]
+pub struct TelegramError {
+    pub retry_after_seconds: u32,
+    pub permanent: bool,
+}
+impl std::fmt::Display for TelegramError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Telegram notification request failed")
+    }
+}
+impl std::error::Error for TelegramError {}
+fn notification_error(reply: &Reply, status: u16) -> crate::Error {
+    let verified = !reply.ok
+        && reply.error_code.is_some()
+        && (status == 200 || reply.error_code == Some(status));
+    let retry_after_seconds = if verified && reply.error_code == Some(429) {
+        reply.parameters["retry_after"]
+            .as_u64()
+            .and_then(|v| u32::try_from(v).ok())
+            .unwrap_or(0)
+    } else {
+        0
+    };
+    let permanent = verified
+        && matches!(reply.error_code, Some(400 | 403))
+        && matches!(
+            reply.description.as_str(),
+            "Bad Request: chat not found"
+                | "Forbidden: bot was blocked by the user"
+                | "Forbidden: user is deactivated"
+                | "Forbidden: bot was kicked from the group chat"
+                | "Forbidden: bot was kicked from the supergroup chat"
+                | "Forbidden: bot was kicked from the channel chat"
+        );
+    Box::new(TelegramError {
+        retry_after_seconds,
+        permanent,
+    })
 }
 impl Client {
     #[cfg(test)]
@@ -117,6 +160,31 @@ impl Client {
             body["parse_mode"] = json!(parse);
         }
         self.post("/sendMessage", body).await
+    }
+    pub async fn send_notification(&self, chat: i64, text: &str, markup: Value) -> Result<String> {
+        let mut body = json!({"chat_id":chat,"text":text});
+        if !markup.is_null() {
+            body["reply_markup"] = markup;
+        }
+        let response = self
+            .http
+            .post(format!("{}/sendMessage", self.base))
+            .json(&body)
+            .send()
+            .await
+            .map_err(|e| self.error(e))?;
+        let status = response.status().as_u16();
+        let reply: Reply = prefix(response)
+            .await
+            .map_err(|e| self.sanitize(e.to_string()))?;
+        if status != 200 || !reply.ok {
+            return Err(notification_error(&reply, status));
+        }
+        reply.result["message_id"]
+            .as_i64()
+            .filter(|id| *id > 0)
+            .map(|id| id.to_string())
+            .ok_or_else(|| "Telegram sendMessage acknowledgement is incomplete".into())
     }
     pub async fn edit(
         &self,

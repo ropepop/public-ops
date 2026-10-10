@@ -767,22 +767,7 @@ impl Bot {
                     {
                         eprintln!("send ack failed: {error}");
                     }
-                    let mut payload = RideAlertPayload {
-                        train_id: active.train_instance_id,
-                        signal,
-                        reported_at: now,
-                        reporter_id: cb.from.id,
-                        ..Default::default()
-                    };
-                    if let Some(train) = self.schedules.train(&payload.train_id)? {
-                        payload.from_station = train.from_station;
-                        payload.to_station = train.to_station;
-                        payload.departure_at = train.departure_at;
-                        payload.arrival_at = train.arrival_at;
-                    }
-                    if let Err(error) = self.notifier.dispatch_ride_alert(payload, now).await {
-                        eprintln!("notify users failed: {error}");
-                    }
+                    self.notifier.wake.notify_one();
                 }
                 Ok(())
             }

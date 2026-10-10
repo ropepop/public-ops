@@ -14,7 +14,7 @@ cargo clippy --locked --manifest-path rust/Cargo.toml --all-targets -j1 -- -D wa
 ```
 
 `runtime-test` runs `rust/tests/http_compat.py` and
-`rust/tests/runtime_journey.py`. They cover HTTP/auth/session behavior,
+`rust/tests/runtime_journey.py`, plus `rust/tests/notification_journey.py`. They cover HTTP/auth/session behavior,
 SQLite and real SpacetimeDB handoff, Go → Rust → Go retained data, GTFS import,
 bundle publication, authorization/privacy, partial-import abort, lost
 acknowledgement without mutation replay, shutdown drain and owned child cleanup.
@@ -39,6 +39,20 @@ python3 rust/tests/bot_http_journeys.py --go /path/to/go-bot-test --rust /path/t
 These fixtures reject non-loopback peers. They do not authorize live Telegram
 messages or prove real notification delivery. Independent build metadata checks
 are in `workloads/satiksme-bot/rust/tests/build_metadata_e2e.py` (repo root).
+
+The notification journey publishes the prior and candidate TypeScript modules
+over the same populated disposable database with deletion disabled. It checks
+the previously missing atomic enqueue, rollback, recipient/wording continuity,
+acceptance-time preferences, restart, current opt-outs, original-report warning
+deadlines, history catch-up, report latency, Telegram cooldown and receipt-write
+failures. Its additional database inspection/time controls are appended only
+to disposable module copies, never to the canonical module. The frozen Go
+notification no-retry expectations are superseded by this real-owner contract.
+
+The importer clock test uses explicit Riga timestamps for both daylight-saving
+changes and trips above 24:00 on and before those dates. GTFS counts elapsed
+time from noon on the original service date minus twelve hours; it does not
+advance the calendar date before choosing that origin.
 
 ## Runtime and acceptance boundaries
 

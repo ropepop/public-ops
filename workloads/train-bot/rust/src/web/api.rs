@@ -2,7 +2,6 @@ use super::{edge::Route, request::RequestData, server::Server, *};
 use crate::{
     Result,
     app::{map_not_found, parse_language, parse_style},
-    bot::RideAlertPayload,
     bundles::null_default,
     domain::RouteCheckIn,
     reports::parse_signal,
@@ -270,10 +269,8 @@ impl Server {
                         &result.incident_id,
                     )
                 }
-                if let Some(notifier) = &self.notifier
-                    && let Err(error) = notifier.dispatch_station_sighting(event.clone(), now).await
-                {
-                    eprintln!("notify station sighting failed after report accepted: {error}")
+                if let Some(notifier) = &self.notifier {
+                    notifier.wake.notify_one();
                 }
             }
             return Ok(json_reply(200, json!(result)));
@@ -352,25 +349,7 @@ impl Server {
                     cache.report(id, &result.incident_id)
                 }
                 if let Some(notifier) = &self.notifier {
-                    let mut payload = RideAlertPayload {
-                        train_id: id.into(),
-                        signal,
-                        reported_at: now,
-                        reporter_id: user,
-                        ..Default::default()
-                    };
-                    let notification = async {
-                        if let Some(train) = self.app.schedules.train(id)? {
-                            payload.from_station = train.from_station;
-                            payload.to_station = train.to_station;
-                            payload.departure_at = train.departure_at;
-                            payload.arrival_at = train.arrival_at;
-                        }
-                        notifier.dispatch_ride_alert(payload, now).await
-                    };
-                    if let Err(error) = notification.await {
-                        eprintln!("notify ride users failed after report accepted: {error}")
-                    }
+                    notifier.wake.notify_one();
                 }
             }
             return Ok(json_reply(200, json!(result)));

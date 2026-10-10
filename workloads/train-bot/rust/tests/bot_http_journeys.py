@@ -140,9 +140,6 @@ with tempfile.TemporaryDirectory(prefix='train-bot-e2e-') as temp:
  check('configure bot commands',[{'kind':'configure'}])
  for items,limit in [(["  one  ","two"],8),(["", "\u2003"],7),(["ā🙂"*30],13),(["First line\nsecond line\n"*10],22),(["ā"*1750+"\u2003🙂next"],3500)]:
   check(f'split dump {limit} {len(items[0])}',[dict(kind='split',items=items,limit=limit)])
- check('dump batching',[dict(kind='ride',train='train-0',signal='INSPECTION_STARTED',now=stamp(now),reporter=84),dict(kind='ride',train='train-1',signal='INSPECTION_ENDED',now=stamp(now),reporter=84),dict(kind='dump_run')],dump_chat=-500)
- result=check('dump lost acknowledgement no retry',[dict(kind='ride',train='train-0',signal='INSPECTION_STARTED',now=stamp(now),reporter=84),dict(kind='dump_run')],dump_chat=-500,telegram_error={'sendMessage':'disconnect'})
- if result:assert len([c for c in result['telegram'] if c[0]=='sendMessage'])==1
  for mode in ('malformed','status','false','wrong-result','null','unknown','trailing','partial-tail','disconnect'):
   check(f'client response {mode}',[dict(kind='client')],client_mode=mode)
  entry=check('route watch choose',[callback('checkin:start')])
@@ -157,25 +154,7 @@ with tempfile.TemporaryDirectory(prefix='train-bot-e2e-') as temp:
  for failure in ['duplicate report ignored','report cooldown active','disposable database failure']:
   check(f'report rejection {failure}',[callback('report:confirm:train-0:INSPECTION_STARTED')],riders={'telegram:77':active},fail='service_submit_report',fail_text=failure)
  check('settings partial write failure',[callback('settings:alerts')],fail='service_put_rider')
- # Notifications exercise recipient priorities and suppressions, through actual HTTP.
- people={f'telegram:{i}':rider(i,'LV' if i==83 else 'EN') for i in range(77,89)}
- for i,tid in [(77,'train-0'),(78,'reverse'),(81,'train-0'),(82,'train-0'),(83,'train-0'),(84,'train-0'),(85,'branch')]:people[f'telegram:{i}']['currentRide']=dict(trainInstanceId=tid,boardingStationId='',checkedInAt=old,autoCheckoutAt=future)
- people['telegram:81']['mutes']=[dict(trainInstanceId='train-0',mutedUntil=future,createdAt=old)]
- people['telegram:82']['settings']['alertsEnabled']=False
- people['telegram:83']['settings']['alertStyle']='DISCREET'
- for i,destination in [(79,'ogre'),(87,'ogre'),(88,'jelgava')]:people[f'telegram:{i}']['favorites']=[dict(fromStationId='riga',fromStationName='Rīga',toStationId=destination,toStationName=destination,createdAt=old)]
- people['telegram:86']['subscriptions']=[dict(trainInstanceId='train-0',expiresAt=future,createdAt=old)]
- watched={f'telegram:{i}':dict(stableId=f'telegram:{i}',userId=str(i),routeId='ogre',routeName='Ogre',stationIds=['riga','skirotava','salaspils','ogre'],checkedInAt=old,expiresAt=future,isActive=True) for i in (80,87)}
- for signal in ('INSPECTION_STARTED','INSPECTION_IN_MY_CAR','INSPECTION_ENDED','unknown'):
-  result=check(f'notification ride {signal}',[dict(kind='ride',train='train-0',signal=signal,now=stamp(now),reporter=84)],riders=people,routes=watched)
-  if result:assert [call[1]['chat_id'] for call in result['telegram'] if call[0]=='sendMessage']==[77,78,79,80,83,87]
- event=dict(id='fixture-sighting',stationId='riga',stationName='Rīga',createdAt=stamp(now),matchedTrainInstanceId='train-0')
- for tid in ('train-0','missing',None):
-  candidate=dict(event,matchedTrainInstanceId=tid)
-  check(f'notification sighting {tid}',[dict(kind='sighting',event=candidate,now=stamp(now),reporter=84)],riders=people,routes=watched)
- check('notification muted/database read failure',[dict(kind='ride',train='train-0',signal='INSPECTION_STARTED',now=stamp(now),reporter=84)],riders=people,routes=watched,fail='service_get_rider')
- check('notification lost acknowledgement no retry',[dict(kind='ride',train='train-0',signal='INSPECTION_STARTED',now=stamp(now),reporter=84)],riders=people,routes=watched,telegram_error={'sendMessage':'disconnect'})
- check('notification no web base',[dict(kind='ride',train='train-0',signal='INSPECTION_STARTED',now=stamp(now),reporter=84)],riders=people,routes=watched,web='')
+ # Durable notifications and unchanged recipient priorities are covered by notification_journey.py against the real database.
  # Real poll loop advances offset before dispatch, handles duplicate/out-of-order
  # updates as before, and cancellation stops an outstanding second long poll.
  updates=[message('/health')['update'],callback('broken')['update']]

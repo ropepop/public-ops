@@ -2,13 +2,11 @@ use super::*;
 use crate::{
     cache::ScheduleCache,
     config::Config,
-    domain::StationSighting,
     reports::Reports,
     ride::Rides,
     schedule::{Schedule, Snapshot},
     spacetime::Database,
     state::State,
-    time::Time,
 };
 use chrono::Duration;
 use std::{path::Path, sync::Arc};
@@ -59,7 +57,6 @@ async fn run(input: Value) -> crate::Result<Value> {
     let notifier = Arc::new(Notifier::new(
         client.clone(),
         state.clone(),
-        cache.clone(),
         zone,
         input["web"].as_str().unwrap_or_default().into(),
         input["dump_chat"].as_i64().unwrap_or(0),
@@ -96,39 +93,12 @@ async fn run(input: Value) -> crate::Result<Value> {
             results.push(match result { Ok(updates)=>json!({"ok":true,"count":updates.len()}), Err(error)=>json!({"ok":false,"bounded":error.to_string().len()<2200,"redacted":!error.to_string().contains("botfixture")}) });
             continue;
         }
-        let result = if op["kind"] == "dump_run" {
-            let stop = tokio_util::sync::CancellationToken::new();
-            let done = stop.clone();
-            tokio::spawn(async move {
-                tokio::time::sleep(std::time::Duration::from_millis(2200)).await;
-                done.cancel();
-            });
-            notifier.run(stop).await
-        } else if let Some(update) = op.get("update") {
+        let result = if let Some(update) = op.get("update") {
             bot.handle_update(serde_json::from_value(update.clone())?)
                 .await
         } else if op["kind"] == "configure" {
             bot.configure().await;
             Ok(())
-        } else if op["kind"] == "ride" {
-            let now: Time = op["now"].as_str().unwrap().parse()?;
-            notifier
-                .dispatch_ride_alert(
-                    RideAlertPayload {
-                        train_id: op["train"].as_str().unwrap_or_default().into(),
-                        signal: op["signal"].as_str().unwrap_or_default().into(),
-                        reported_at: now,
-                        reporter_id: op["reporter"].as_i64().unwrap_or(999),
-                        ..Default::default()
-                    },
-                    now,
-                )
-                .await
-        } else if op["kind"] == "sighting" {
-            let now: Time = op["now"].as_str().unwrap().parse()?;
-            let mut event: StationSighting = serde_json::from_value(op["event"].clone())?;
-            event.user_id = op["reporter"].as_i64().unwrap_or(0);
-            notifier.dispatch_station_sighting(event, now).await
         } else if op["kind"] == "poll" {
             let stop = tokio_util::sync::CancellationToken::new();
             let done = stop.clone();

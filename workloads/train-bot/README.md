@@ -73,6 +73,39 @@ remain at their existing paths because native builds consume them.
 
 ## Release and recovery
 
+### Notification ownership
+
+Accepted train reports and platform sightings commit a private notification
+event in the same database transaction. The event freezes only the schedule,
+watch and preference inputs required by the existing recipient matcher. The
+single native notifier expands it into uniquely keyed deliveries, then clears
+the larger snapshot. These two private tables are application state, not an
+additional logging destination. Normal report responses do not wait for Telegram.
+
+Passenger warnings expire 15 minutes after the original train report or 30
+minutes after the original station sighting, also respecting the original watch
+end. Current opt-outs, mutes, removed favorites and ended/replaced watches are
+checked again before sending. Later opt-ins cannot add recipients. Report-history
+deliveries remain pending until success or a confirmed permanent rejection;
+they have no age or attempt limit. Pending events and deliveries survive ordinary
+report/schedule retention. Completed receipts use the configured report-retention
+cutoff.
+
+The notifier honors Telegram's retry delay across the queue and restarts. Failed
+receipt writes retry the receipt without immediately sending again. Telegram
+does not provide an idempotency key: a lost provider acknowledgement, or a crash
+between sending and saving the receipt, can still duplicate a notice. Native
+reports wake the notifier immediately; direct database events are discovered
+within the idle polling interval of 30 seconds.
+
+Publishing this schema requires a controlled cutover: stop the old inline sender,
+publish additively with deletion disabled, then activate the queue-compatible
+runtime. Do not automatically roll back to a pre-queue sender after publishing.
+Keep a queue-compatible rollback image, or leave the failed owner stopped while
+repairing it. The runtime publishes its private history destination before
+accepting requests; events accepted during first-time configuration wait for
+that destination instead of treating it as deliberately disabled.
+
 For authorized runtime changes, run the relevant checks, then from the repo root:
 
 ```sh

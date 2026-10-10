@@ -101,11 +101,11 @@ pub async fn run(cfg: Config, stop: CancellationToken, client: Arc<Client>) -> R
     let notifier = Arc::new(Notifier::new(
         client.clone(),
         state.clone(),
-        cache,
         zone,
         web_url.clone(),
         cfg.report_dump_chat_id,
     ));
+    notifier.configure().await?;
     let bot = Bot::new(
         client,
         notifier.clone(),

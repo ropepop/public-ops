@@ -679,6 +679,41 @@ const trainbot_incident_vote_event = table(
   }
 );
 
+const trainbot_notification_event = table(
+  { name: named('notification_event') },
+  {
+    id: t.string().primaryKey(),
+    createdAt: t.string(),
+    expiresAt: t.string(),
+    expanded: t.bool().index(),
+    reportKey: t.string(),
+    snapshotJson: t.string(),
+  }
+);
+
+const trainbot_notification_delivery = table(
+  { name: named('notification_delivery') },
+  {
+    id: t.string().primaryKey(),
+    eventId: t.string().index(),
+    recipientId: t.string(),
+    createdAt: t.string(),
+    expiresAt: t.string(),
+    payloadJson: t.string(),
+    watchKind: t.string(),
+    watchId: t.string(),
+    watchStartedAt: t.string(),
+    muteTrainId: t.string(),
+    status: t.string().index(),
+    attempts: t.u32(),
+    nextAttemptAt: t.string(),
+    leaseToken: t.string(),
+    leaseUntil: t.string(),
+    messageId: t.string(),
+    lastError: t.string(),
+  }
+);
+
 const spacetimedb: any = schema(
   {
     trainbot_service_day,
@@ -716,6 +751,8 @@ const spacetimedb: any = schema(
     trainbot_recent_action_state,
     trainbot_incident_vote,
     trainbot_incident_vote_event,
+    trainbot_notification_event,
+    trainbot_notification_delivery,
   },
   { CASE_CONVERSION_POLICY: CaseConversionPolicy.None }
 );
@@ -3018,6 +3055,13 @@ function submitReportActionAtomic(tx: any, activity: any, rawEvent: any): any {
   if (!stableId || !['report', 'station_sighting', 'location_report'].includes(kind)) {
     throw new SenderError('invalid report action');
   }
+  const queued = tx.db.trainbot_notification_event.id.find(asString(rawEvent.id).trim());
+  if (queued) {
+    if (queued.reportKey !== notificationReportKey(rawEvent)) {
+      throw new SenderError('report id already used');
+    }
+    return activity;
+  }
 
   const currentAt = nowDate(tx);
   const currentAtMs = currentAt.getTime();
@@ -3062,6 +3106,7 @@ function submitReportActionAtomic(tx: any, activity: any, rawEvent: any): any {
   const nextActivity = putActivityRow(tx, { ...activity, timeline: [event, ...(activity.timeline || [])] });
   refreshActivityProjection(tx, nextActivity.id);
   scheduleActivityRefreshJobs(tx, nextActivity);
+  enqueueNotificationEvent(tx, event);
   return nextActivity;
 }
 
@@ -5975,6 +6020,15 @@ export const cleanupExpiredState = spacetimedb.reducer(
     }
 
     cleanupExpiredTestLoginTickets(ctx, nowAt);
+    // SDK 2.1's single-column filter only performs point lookup, even for a Range.
+    for (const event of rowsFrom(ctx.db.trainbot_notification_event.expanded.filter(true))) {
+      if (compareTimeAscending(event.createdAt, retentionCutoffAt.toISOString()) >= 0) continue;
+      const deliveries = rowsFrom(ctx.db.trainbot_notification_delivery.eventId.filter(event.id));
+      for (const row of deliveries) {
+        if (row.status !== 'pending') ctx.db.trainbot_notification_delivery.id.delete(row.id);
+      }
+      if (!deliveries.some((row) => row.status === 'pending')) ctx.db.trainbot_notification_event.id.delete(event.id);
+    }
     const summary = {
       checkinsDeleted: riderCleanup.checkinsDeleted,
       routeCheckinsDeleted: riderCleanup.routeCheckinsDeleted,
@@ -6407,5 +6461,201 @@ export const serviceDeleteServiceDay = spacetimedb.reducer(
     cleanupOrphanIncidentVotes(ctx);
     writeRuntimeState(ctx);
     ensureRuntimeRefreshJob(ctx);
+  }
+);
+
+function notificationReportKey(event: any): string {
+  return serialize(['kind', 'stableId', 'trainInstanceId', 'stationId', 'destinationStationId', 'matchedTrainInstanceId', 'signal']
+    .map((key) => asString(event[key]).trim()));
+}
+
+function enqueueNotificationEvent(tx: any, event: any): void {
+  if (event.kind !== 'report' && event.kind !== 'station_sighting') return;
+  const at = parseISO(event.createdAt)!;
+  const trainId = asString(event.trainInstanceId || event.matchedTrainInstanceId).trim();
+  const source = trainId ? trainById(tx, trainId) : null;
+  const serviceDate = asString(source?.serviceDate).trim() || formatServiceDateFor(at);
+  const people: any[] = [];
+  for (const rider of tx.db.trainbot_rider.iter()) {
+    if (rider.stableId === event.stableId || rider.settings?.alertsEnabled === false) continue;
+    const user = telegramUserIdForProjectedStableId(tx, rider.stableId);
+    if (!/^[1-9][0-9]{0,18}$/.test(user) || BigInt(user) > 9223372036854775807n) continue;
+    const ride = rider.currentRide && (parseISO(rider.currentRide.autoCheckoutAt)?.getTime() || 0) >= at.getTime() ? rider.currentRide : null;
+    const route = tx.db.trainbot_route_checkin.stableId.find(rider.stableId);
+    const watching = route && (parseISO(route.expiresAt)?.getTime() || 0) >= at.getTime() ? route : null;
+    const favorites = (rider.favorites || []).slice().sort((a: any, b: any) => compareTimeDescending(a.createdAt, b.createdAt) || a.fromStationId.localeCompare(b.fromStationId) || a.toStationId.localeCompare(b.toStationId)).map((v: any) => ({ from: v.fromStationId, to: v.toStationId, fromName: v.fromStationName, toName: v.toStationName }));
+    if (!ride && !watching && !favorites.length) continue;
+    people.push({
+      user,
+      language: rider.settings.language, style: rider.settings.alertStyle,
+      ride: ride ? { train: ride.trainInstanceId, started: ride.checkedInAt, until: ride.autoCheckoutAt } : null,
+      route: watching ? { id: watching.routeId, name: watching.routeName, stations: watching.stationIds, started: watching.checkedInAt, until: watching.expiresAt } : null,
+      favorites,
+      mutes: (rider.mutes || []).filter((v: any) => (parseISO(v.mutedUntil)?.getTime() || 0) >= at.getTime())
+        .map((v: any) => ({ train: v.trainInstanceId, until: v.mutedUntil })),
+    });
+  }
+  // Freeze only matching inputs; live rider rows and old schedule bundles are replaceable.
+  const trains = (people.length ? listTripsForServiceDate(tx, serviceDate) : source ? [source] : []).map((trip: any) => ({
+    id: trip.id, serviceDate: trip.serviceDate, fromStation: trip.fromStationName, toStation: trip.toStationName,
+    departureAt: trip.departureAt, arrivalAt: trip.arrivalAt,
+    stops: (trip.stops || []).map((stop: any) => ({ id: stop.stationId,
+      at: !trainId && stop.stationId === event.stationId ? stop.departureAt || stop.arrivalAt || trip.departureAt : undefined })),
+  }));
+  const config = tx.db.trainbot_ops_state.id.find('notification-target');
+  const dumpChatId = config ? asString(parseJSON(config.payloadJson, 'invalid notification target').chatId) : null;
+  tx.db.trainbot_notification_event.insert({
+    id: event.id, createdAt: event.createdAt,
+    expiresAt: new Date(at.getTime() + (event.kind === 'report' ? TRAIN_ACTIVITY_ACTIVE_MS : STATION_ACTIVITY_ACTIVE_MS)).toISOString(),
+    expanded: false, reportKey: notificationReportKey(event),
+    snapshotJson: serialize({ version: 1, kind: event.kind, trainId, stationId: event.stationId,
+      stationName: event.stationName, destination: event.destinationStationName, destinationId: event.destinationStationId,
+      signal: event.signal, reportedAt: event.createdAt, dumpChatId, trains, people }),
+  });
+}
+
+export const serviceConfigureNotifications = spacetimedb.reducer(
+  { name: named('service_configure_notifications') }, { chatId: t.string() },
+  (ctx, { chatId }) => {
+    requireServiceRole(ctx);
+    const clean = chatId.trim();
+    if (clean && !/^-?[1-9][0-9]*$/.test(clean)) throw new SenderError('invalid notification target');
+    replaceOpsState(ctx, { id: 'notification-target', kind: 'notification_config', scopeKey: '', serviceDate: '', updatedAt: nowISO(ctx), sourceVersion: '', payloadJson: serialize({ chatId: clean }) });
+  }
+);
+
+export const serviceNextNotificationEvent = spacetimedb.procedure(
+  { name: named('service_next_notification_event') }, t.string(),
+  (ctx) => ctx.withTx((tx) => {
+    requireServiceRole(tx);
+    const items = rowsFrom(tx.db.trainbot_notification_event.expanded.filter(false));
+    items.sort((a, b) => compareTimeAscending(a.createdAt, b.createdAt) || a.id.localeCompare(b.id));
+    let event = items[0] || null;
+    if (event) {
+      const snapshot = parseJSON(event.snapshotJson, 'invalid notification snapshot');
+      if (snapshot.dumpChatId == null) {
+        const target = tx.db.trainbot_ops_state.id.find('notification-target');
+        if (!target) event = null;
+        else {
+          snapshot.dumpChatId = asString(parseJSON(target.payloadJson, 'invalid notification target').chatId);
+          event = { ...event, snapshotJson: serialize(snapshot) };
+          tx.db.trainbot_notification_event.id.update(event);
+        }
+      }
+    }
+    const pending = rowsFrom(tx.db.trainbot_notification_delivery.status.filter('pending'));
+    const next = pending.map((row) => Math.max(parseISO(row.nextAttemptAt)?.getTime() || 0, parseISO(row.leaseUntil)?.getTime() || 0));
+    const pause = tx.db.trainbot_ops_state.id.find('notification-pause');
+    return serialize({ event, nextAttemptAt: next.length ? new Date(Math.max(next.reduce((earliest, at) => Math.min(earliest, at), Infinity), parseISO(pause?.updatedAt)?.getTime() || 0)).toISOString() : '' });
+  })
+);
+
+export const serviceExpandNotificationEvent = spacetimedb.reducer(
+  { name: named('service_expand_notification_event') }, { eventId: t.string(), deliveriesJson: t.string() },
+  (ctx, { eventId, deliveriesJson }) => {
+    requireServiceRole(ctx);
+    const event = ctx.db.trainbot_notification_event.id.find(eventId);
+    if (!event) throw new SenderError('notification event missing');
+    if (event.expanded) return;
+    const deliveries = parseBatchItems(deliveriesJson);
+    const recipients = new Set<string>();
+    for (const [part, item] of deliveries.entries()) {
+      const recipientId = asString(item.recipientId).trim();
+      const kind = asString(item.watchKind);
+      if (!/^-?[1-9][0-9]*$/.test(recipientId) || !['history', 'ride', 'route', 'favorite'].includes(kind)) throw new SenderError('invalid notification delivery');
+      const sink = kind === 'history' ? `history:${recipientId}:${part}` : recipientId;
+      if (recipients.has(sink)) throw new SenderError('duplicate notification recipient');
+      recipients.add(sink);
+      const until = parseISO(asString(item.watchUntil));
+      const deadline = kind === 'history' ? '' : new Date(Math.min(parseISO(event.expiresAt)!.getTime(), until?.getTime() ?? Infinity)).toISOString();
+      const expired = deadline && parseISO(deadline)!.getTime() <= nowDate(ctx).getTime();
+      ctx.db.trainbot_notification_delivery.insert({
+        id: `${event.id}|${sink}`, eventId: event.id, recipientId, createdAt: event.createdAt, expiresAt: deadline,
+        payloadJson: expired ? '' : serialize(item.payload), watchKind: kind, watchId: asString(item.watchId),
+        watchStartedAt: asString(item.watchStartedAt), muteTrainId: asString(item.muteTrainId),
+        status: expired ? 'expired' : 'pending', attempts: 0, nextAttemptAt: nowISO(ctx),
+        leaseToken: '', leaseUntil: '', messageId: '', lastError: '',
+      });
+    }
+    ctx.db.trainbot_notification_event.id.update({ ...event, expanded: true, snapshotJson: '' });
+  }
+);
+
+function notificationAllowed(tx: any, row: any): boolean {
+  const now = nowDate(tx).getTime();
+  if (row.expiresAt && (parseISO(row.expiresAt)?.getTime() || 0) <= now) return false;
+  if (row.watchKind === 'history') return true;
+  const rider = tx.db.trainbot_rider.stableId.find(`telegram:${row.recipientId}`);
+  if (!rider || rider.settings?.alertsEnabled === false) return false;
+  if (row.muteTrainId && (rider.mutes || []).some((v: any) => v.trainInstanceId === row.muteTrainId && (parseISO(v.mutedUntil)?.getTime() || 0) >= now)) return false;
+  if (row.watchKind === 'ride') {
+    const ride = rider.currentRide;
+    return Boolean(ride && ride.trainInstanceId === row.watchId && ride.checkedInAt === row.watchStartedAt && (parseISO(ride.autoCheckoutAt)?.getTime() || 0) > now);
+  }
+  if (row.watchKind === 'route') {
+    const route = tx.db.trainbot_route_checkin.stableId.find(rider.stableId);
+    return Boolean(route && route.routeId === row.watchId && route.checkedInAt === row.watchStartedAt && (parseISO(route.expiresAt)?.getTime() || 0) > now);
+  }
+  return (rider.favorites || []).some((v: any) => serialize([v.fromStationId, v.toStationId]) === row.watchId);
+}
+
+export const serviceClaimNotification = spacetimedb.procedure(
+  { name: named('service_claim_notification') }, t.string(),
+  (ctx) => ctx.withTx((tx) => {
+    requireServiceRole(tx);
+    const now = nowDate(tx);
+    const pause = tx.db.trainbot_ops_state.id.find('notification-pause');
+    if (pause && (parseISO(pause.updatedAt)?.getTime() || 0) > now.getTime()) return serialize({ delivery: null });
+    const rows = rowsFrom(tx.db.trainbot_notification_delivery.status.filter('pending'));
+    rows.sort((a, b) => compareTimeAscending(a.nextAttemptAt, b.nextAttemptAt) || a.id.localeCompare(b.id));
+    for (const row of rows) {
+      if ((parseISO(row.leaseUntil)?.getTime() || 0) > now.getTime()) continue;
+      if (!notificationAllowed(tx, row)) {
+        tx.db.trainbot_notification_delivery.id.update({ ...row, status: 'expired', payloadJson: '' });
+        continue;
+      }
+      if ((parseISO(row.nextAttemptAt)?.getTime() || 0) > now.getTime()) continue;
+      const delivery = { ...row, leaseToken: tx.newUuidV7().toString(), leaseUntil: new Date(now.getTime() + 60_000).toISOString(), attempts: Math.min(4294967295, row.attempts + 1) };
+      tx.db.trainbot_notification_delivery.id.update(delivery);
+      return serialize({ delivery });
+    }
+    return serialize({ delivery: null });
+  })
+);
+
+export const serviceCheckNotification = spacetimedb.procedure(
+  { name: named('service_check_notification') }, { id: t.string(), leaseToken: t.string() }, t.string(),
+  (ctx, { id, leaseToken }) => ctx.withTx((tx) => {
+    requireServiceRole(tx);
+    const row = tx.db.trainbot_notification_delivery.id.find(id);
+    if (!row || row.status !== 'pending' || row.leaseToken !== leaseToken || (parseISO(row.leaseUntil)?.getTime() || 0) <= nowDate(tx).getTime()) return serialize({ allowed: false });
+    const allowed = notificationAllowed(tx, row);
+    if (!allowed) tx.db.trainbot_notification_delivery.id.update({ ...row, status: 'expired', payloadJson: '', leaseUntil: '' });
+    const rider = row.watchKind === 'history' ? null : tx.db.trainbot_rider.stableId.find(`telegram:${row.recipientId}`);
+    return serialize({ allowed, discreet: rider?.settings?.alertStyle === 'DISCREET' });
+  })
+);
+
+export const serviceFinishNotification = spacetimedb.reducer(
+  { name: named('service_finish_notification') },
+  { id: t.string(), leaseToken: t.string(), outcome: t.string(), retryAfterSeconds: t.u32(), messageId: t.string() },
+  (ctx, { id, leaseToken, outcome, retryAfterSeconds, messageId }) => {
+    requireServiceRole(ctx);
+    if (!['sent', 'permanent', 'retry'].includes(outcome)) throw new SenderError('invalid notification outcome');
+    const row = ctx.db.trainbot_notification_delivery.id.find(id);
+    if (!row) return;
+    if (row.leaseToken !== leaseToken) throw new SenderError('notification lease mismatch');
+    if (!row.leaseUntil || row.status !== 'pending') return;
+    const now = nowDate(ctx);
+    if (retryAfterSeconds > 0) {
+      const pauseUntil = new Date(now.getTime() + retryAfterSeconds * 1000).toISOString();
+      const previous = ctx.db.trainbot_ops_state.id.find('notification-pause');
+      if (!previous || compareTimeAscending(previous.updatedAt, pauseUntil) < 0) replaceOpsState(ctx, { id: 'notification-pause', kind: 'notification_pause', scopeKey: '', serviceDate: '', updatedAt: pauseUntil, sourceVersion: '', payloadJson: '{}' });
+    }
+    const retry = outcome === 'retry' && notificationAllowed(ctx, row);
+    const nextAttemptAt = new Date(now.getTime() + 1000 * Math.max(2 ** Math.min(8, Math.max(0, row.attempts - 1)), retryAfterSeconds)).toISOString();
+    const staleRetry = retry && row.expiresAt && parseISO(nextAttemptAt)!.getTime() >= parseISO(row.expiresAt)!.getTime();
+    const status = outcome === 'sent' ? 'sent' : outcome === 'permanent' ? 'failed' : retry && !staleRetry ? 'pending' : 'expired';
+    ctx.db.trainbot_notification_delivery.id.update({ ...row, status, nextAttemptAt, leaseUntil: '', messageId: outcome === 'sent' ? messageId : '', lastError: outcome === 'sent' ? '' : outcome, payloadJson: status === 'pending' ? row.payloadJson : '' });
   }
 );
