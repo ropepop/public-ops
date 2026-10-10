@@ -397,6 +397,7 @@ run_timed_phase() {
 
   phase_started_millis="$(deployment_timing_now_millis)"
   log "Phase start: ${phase_name} profile=${VALIDATION_PROFILE}"
+  # This condition disables errexit in callees; critical steps must return failures explicitly.
   if "$@"; then
     phase_exit_code=0
   else
@@ -2308,7 +2309,7 @@ validate_remote_thinkpad_fan() {
 copy_tree_into_release() {
   local path="$1"
   (
-    cd "${REPO_ROOT}"
+    cd "${REPO_ROOT}" || exit $?
     archive_tar \
       --exclude='node_modules' \
       --exclude='target' \
@@ -2344,7 +2345,7 @@ copy_tree_into_release() {
       --exclude="${path}/web-client/src/generated" \
       -cf - "${path}"
   ) | (
-    cd "${ARBUZAS_RELEASE_DIR}"
+    cd "${ARBUZAS_RELEASE_DIR}" || exit $?
     tar -xf -
   )
 }
@@ -2358,11 +2359,13 @@ compute_release_source_commit() {
 }
 
 compute_release_source_dirty() {
+  local source_status=""
   if ! git -C "${REPO_ROOT}" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     printf 'unknown\n'
     return
   fi
-  if [[ -n "$(git -C "${REPO_ROOT}" status --porcelain --untracked-files=all -- infra/example.invalid/docker infra/example.invalid/qbittorrent infra/example.invalid/jellyfin infra/example.invalid/tiny-vless tools/example.invalid test_arbuzas_deploy_contract.sh test_ticket_phone_bridge_hardening.sh workloads/shared-go workloads/shared-rust workloads/shared-web workloads/train-bot workloads/satiksme-bot workloads/ticket-remote workloads/qbittorrent-housekeeper workloads/tuvuma)" ]]; then
+  source_status="$(git -C "${REPO_ROOT}" status --porcelain --untracked-files=all -- infra/example.invalid/docker infra/example.invalid/qbittorrent infra/example.invalid/jellyfin infra/example.invalid/tiny-vless tools/example.invalid test_arbuzas_deploy_contract.sh test_ticket_phone_bridge_hardening.sh workloads/shared-go workloads/shared-rust workloads/shared-web workloads/train-bot workloads/satiksme-bot workloads/ticket-remote workloads/qbittorrent-housekeeper workloads/tuvuma)" || return $?
+  if [[ -n "${source_status}" ]]; then
     printf 'dirty\n'
   else
     printf 'clean\n'
@@ -2371,7 +2374,7 @@ compute_release_source_dirty() {
 
 enforce_release_source_policy() {
   local source_dirty message=""
-  source_dirty="$(compute_release_source_dirty)"
+  source_dirty="$(compute_release_source_dirty)" || return $?
   message="$("${DEPLOYMENT_VALIDATE_LOCAL_TOOL}" release-source-admission "${VALIDATION_PROFILE}" "${source_dirty}" "${ARBUZAS_ALLOW_DIRTY_FAST_RELEASE:-0}")" || return $?
   if [[ -n "${message}" ]]; then
     log "${message}"
@@ -2401,7 +2404,7 @@ validate_release_identity_values() {
 
 prepare_local_release_metadata() {
   local runtime_ids runtime_uid runtime_gid
-  runtime_ids="$(remote_inline_shell "printf '%s:%s\\n' \"\$(id -u)\" \"\$(id -g)\"")"
+  runtime_ids="$(remote_inline_shell "printf '%s:%s\\n' \"\$(id -u)\" \"\$(id -g)\"")" || return $?
   IFS=: read -r runtime_uid runtime_gid <<< "${runtime_ids}"
   [[ "${runtime_uid}" =~ ^[1-9][0-9]*$ && "${runtime_gid}" =~ ^[1-9][0-9]*$ ]] || {
     echo "Unable to resolve a positive runtime UID/GID for ${ARBUZAS_USER} on ${ARBUZAS_HOST}" >&2
@@ -2412,12 +2415,12 @@ prepare_local_release_metadata() {
   ARBUZAS_JELLYFIN_PUID="${runtime_uid}"
   ARBUZAS_JELLYFIN_PGID="${runtime_gid}"
 
-  copy_tree_into_release "tools/example.invalid"
+  copy_tree_into_release "tools/example.invalid" || return $?
 
-  ARBUZAS_RELEASE_SOURCE_COMMIT="$(compute_release_source_commit)"
-  ARBUZAS_RELEASE_SOURCE_DIRTY="$(compute_release_source_dirty)"
-  ARBUZAS_RELEASE_SOURCE_SHA256="$(compute_release_source_sha256)"
-  validate_release_identity_values
+  ARBUZAS_RELEASE_SOURCE_COMMIT="$(compute_release_source_commit)" || return $?
+  ARBUZAS_RELEASE_SOURCE_DIRTY="$(compute_release_source_dirty)" || return $?
+  ARBUZAS_RELEASE_SOURCE_SHA256="$(compute_release_source_sha256)" || return $?
+  validate_release_identity_values || return $?
 
   (
     umask 077
@@ -2463,29 +2466,29 @@ OPERATIONAL_LOGGING_DATABASE=${OPERATIONAL_LOGGING_DATABASE:-operational-logging
 ARBUZAS_CLOUDFLARED_IMAGE=${ARBUZAS_CLOUDFLARED_IMAGE}
 ARBUZAS_TICKET_CLOUDFLARED_IMAGE=${ARBUZAS_TICKET_CLOUDFLARED_IMAGE}
 EOF
-  )
+  ) || return $?
   chmod 0600 "${ARBUZAS_RELEASE_DIR}/release.env"
 }
 
 prepare_local_release_bundle() {
   log "Preparing local release bundle ${ARBUZAS_RELEASE_ID}"
-  rm -rf "${ARBUZAS_RELEASE_DIR}"
-  mkdir -p "${ARBUZAS_RELEASE_DIR}/generated/cloudflared"
+  rm -rf "${ARBUZAS_RELEASE_DIR}" || return $?
+  mkdir -p "${ARBUZAS_RELEASE_DIR}/generated/cloudflared" || return $?
 
-  copy_tree_into_release "infra/example.invalid/docker"
-  copy_tree_into_release "infra/example.invalid/host-security"
-  copy_tree_into_release "infra/example.invalid/qbittorrent"
-  copy_tree_into_release "infra/example.invalid/jellyfin"
-  copy_tree_into_release "infra/example.invalid/meshcentral"
-  copy_tree_into_release "infra/example.invalid/tiny-vless"
-  copy_tree_into_release "workloads/shared-go"
-  copy_tree_into_release "workloads/shared-rust"
-  copy_tree_into_release "workloads/shared-web"
-  copy_tree_into_release "workloads/train-bot"
-  copy_tree_into_release "workloads/satiksme-bot"
-  copy_tree_into_release "workloads/ticket-remote"
-  copy_tree_into_release "workloads/qbittorrent-housekeeper"
-  copy_tree_into_release "workloads/tuvuma"
+  copy_tree_into_release "infra/example.invalid/docker" || return $?
+  copy_tree_into_release "infra/example.invalid/host-security" || return $?
+  copy_tree_into_release "infra/example.invalid/qbittorrent" || return $?
+  copy_tree_into_release "infra/example.invalid/jellyfin" || return $?
+  copy_tree_into_release "infra/example.invalid/meshcentral" || return $?
+  copy_tree_into_release "infra/example.invalid/tiny-vless" || return $?
+  copy_tree_into_release "workloads/shared-go" || return $?
+  copy_tree_into_release "workloads/shared-rust" || return $?
+  copy_tree_into_release "workloads/shared-web" || return $?
+  copy_tree_into_release "workloads/train-bot" || return $?
+  copy_tree_into_release "workloads/satiksme-bot" || return $?
+  copy_tree_into_release "workloads/ticket-remote" || return $?
+  copy_tree_into_release "workloads/qbittorrent-housekeeper" || return $?
+  copy_tree_into_release "workloads/tuvuma" || return $?
 
   prepare_local_release_metadata
 }
@@ -2496,7 +2499,7 @@ copy_tree_into_fast_release_overlay() {
   if array_contains "${path}" ${FAST_RELEASE_OVERLAY_PATHS[@]+"${FAST_RELEASE_OVERLAY_PATHS[@]}"}; then
     return
   fi
-  copy_tree_into_release "${path}"
+  copy_tree_into_release "${path}" || return $?
   append_unique FAST_RELEASE_OVERLAY_PATHS "${path}"
 }
 
@@ -2504,46 +2507,46 @@ prepare_local_fast_release_overlay() {
   local service_name
 
   log "Preparing selected-service release overlay ${ARBUZAS_RELEASE_ID}"
-  rm -rf "${ARBUZAS_RELEASE_DIR}"
-  mkdir -p "${ARBUZAS_RELEASE_DIR}"
+  rm -rf "${ARBUZAS_RELEASE_DIR}" || return $?
+  mkdir -p "${ARBUZAS_RELEASE_DIR}" || return $?
   FAST_RELEASE_OVERLAY_PATHS=()
 
-  copy_tree_into_fast_release_overlay "infra/example.invalid/docker"
+  copy_tree_into_fast_release_overlay "infra/example.invalid/docker" || return $?
   if (( VALIDATE_TINY_VLESS == 1 )); then
-    copy_tree_into_fast_release_overlay "infra/example.invalid/tiny-vless"
+    copy_tree_into_fast_release_overlay "infra/example.invalid/tiny-vless" || return $?
   fi
   for service_name in ${COMPOSE_TARGET_SERVICES[@]+"${COMPOSE_TARGET_SERVICES[@]}"}; do
     case "${service_name}" in
       train_bot)
-        copy_tree_into_fast_release_overlay "workloads/shared-go"
-        copy_tree_into_fast_release_overlay "workloads/shared-rust"
-        copy_tree_into_fast_release_overlay "workloads/shared-web"
-        copy_tree_into_fast_release_overlay "workloads/train-bot"
+        copy_tree_into_fast_release_overlay "workloads/shared-go" || return $?
+        copy_tree_into_fast_release_overlay "workloads/shared-rust" || return $?
+        copy_tree_into_fast_release_overlay "workloads/shared-web" || return $?
+        copy_tree_into_fast_release_overlay "workloads/train-bot" || return $?
         ;;
       satiksme_bot|satiksme_analyzer)
-        copy_tree_into_fast_release_overlay "workloads/shared-go"
-        copy_tree_into_fast_release_overlay "workloads/shared-rust"
-        copy_tree_into_fast_release_overlay "workloads/shared-web"
-        copy_tree_into_fast_release_overlay "workloads/satiksme-bot"
+        copy_tree_into_fast_release_overlay "workloads/shared-go" || return $?
+        copy_tree_into_fast_release_overlay "workloads/shared-rust" || return $?
+        copy_tree_into_fast_release_overlay "workloads/shared-web" || return $?
+        copy_tree_into_fast_release_overlay "workloads/satiksme-bot" || return $?
         ;;
       ticket_remote_spacetime_sidecar|ticket_hdr_transformer|ticket_remote)
-        copy_tree_into_fast_release_overlay "workloads/ticket-remote"
+        copy_tree_into_fast_release_overlay "workloads/ticket-remote" || return $?
         ;;
       qbittorrent|qbittorrent_housekeeper)
-        copy_tree_into_fast_release_overlay "infra/example.invalid/host-security"
-        copy_tree_into_fast_release_overlay "infra/example.invalid/qbittorrent"
-        copy_tree_into_fast_release_overlay "workloads/qbittorrent-housekeeper"
+        copy_tree_into_fast_release_overlay "infra/example.invalid/host-security" || return $?
+        copy_tree_into_fast_release_overlay "infra/example.invalid/qbittorrent" || return $?
+        copy_tree_into_fast_release_overlay "workloads/qbittorrent-housekeeper" || return $?
         ;;
       jellyfin)
-        copy_tree_into_fast_release_overlay "infra/example.invalid/host-security"
-        copy_tree_into_fast_release_overlay "infra/example.invalid/qbittorrent"
-        copy_tree_into_fast_release_overlay "infra/example.invalid/jellyfin"
+        copy_tree_into_fast_release_overlay "infra/example.invalid/host-security" || return $?
+        copy_tree_into_fast_release_overlay "infra/example.invalid/qbittorrent" || return $?
+        copy_tree_into_fast_release_overlay "infra/example.invalid/jellyfin" || return $?
         ;;
       meshcentral)
-        copy_tree_into_fast_release_overlay "infra/example.invalid/meshcentral"
+        copy_tree_into_fast_release_overlay "infra/example.invalid/meshcentral" || return $?
         ;;
       tuvuma|tuvuma_tunnel)
-        copy_tree_into_fast_release_overlay "workloads/tuvuma"
+        copy_tree_into_fast_release_overlay "workloads/tuvuma" || return $?
         ;;
       train_tunnel|satiksme_tunnel|ticket_phone_bridge|ticket_remote_tunnel)
         ;;
@@ -2554,7 +2557,7 @@ prepare_local_fast_release_overlay() {
     esac
   done
 
-  prepare_local_release_metadata
+  prepare_local_release_metadata || return $?
   append_unique FAST_RELEASE_OVERLAY_PATHS "tools/example.invalid"
   append_unique FAST_RELEASE_OVERLAY_PATHS "release.env"
 }
@@ -2907,7 +2910,7 @@ prepare_remote_qbittorrent_runtime() {
     fi
   " || return $?
 
-  remote_ids="$(remote_inline_shell "printf '%s:%s\\n' \"\$(id -u)\" \"\$(id -g)\"")"
+  remote_ids="$(remote_inline_shell "printf '%s:%s\\n' \"\$(id -u)\" \"\$(id -g)\"")" || return $?
   IFS=: read -r qbittorrent_uid qbittorrent_gid <<< "${remote_ids}"
   [[ "${qbittorrent_uid}" =~ ^[1-9][0-9]*$ ]] || {
     echo "Unable to resolve a positive qBittorrent PUID for ${ARBUZAS_USER} on ${ARBUZAS_HOST}" >&2
@@ -2986,7 +2989,7 @@ prepare_remote_jellyfin_runtime() {
     return 0
   fi
 
-  remote_ids="$(remote_inline_shell "printf '%s:%s\\n' \"\$(id -u)\" \"\$(id -g)\"")"
+  remote_ids="$(remote_inline_shell "printf '%s:%s\\n' \"\$(id -u)\" \"\$(id -g)\"")" || return $?
   IFS=: read -r jellyfin_uid jellyfin_gid <<< "${remote_ids}"
   [[ "${jellyfin_uid}" =~ ^[1-9][0-9]*$ ]] || {
     echo "Unable to resolve a positive Jellyfin PUID for ${ARBUZAS_USER} on ${ARBUZAS_HOST}" >&2
@@ -3541,18 +3544,18 @@ copy_release_to_remote() {
   local remote_tarball="/tmp/arbuzas-${ARBUZAS_RELEASE_ID}.$$.tar"
   local local_tarball=""
 
-  local_tarball="$(mktemp "${TMPDIR:-/tmp}/arbuzas-${ARBUZAS_RELEASE_ID}.XXXXXX.tar")"
+  local_tarball="$(mktemp "${TMPDIR:-/tmp}/arbuzas-${ARBUZAS_RELEASE_ID}.XXXXXX.tar")" || return $?
   trap "rm -f '${local_tarball}'; trap - RETURN" RETURN
 
   log "Packing release bundle ${ARBUZAS_RELEASE_ID}"
   (
-    cd "${ARBUZAS_RELEASE_DIR}"
+    cd "${ARBUZAS_RELEASE_DIR}" || exit $?
     archive_tar -cf "${local_tarball}" .
-  )
+  ) || return $?
 
   harden_remote_release_env_permissions || return $?
   log "Uploading release bundle to ${ARBUZAS_HOST}:${remote_tarball}"
-  upload_remote_file "${local_tarball}" "${remote_tarball}"
+  upload_remote_file "${local_tarball}" "${remote_tarball}" || return $?
 
   remote_shell "
     rm -rf '${remote_tmp_dir}'
@@ -3560,7 +3563,7 @@ copy_release_to_remote() {
     sudo -n chown \"\$(id -u):\$(id -g)\" '${remote_tmp_dir}'
     tar --no-same-owner -C '${remote_tmp_dir}' -xf '${remote_tarball}'
     sudo -n rm -f '${remote_tarball}'
-  "
+  " || return $?
 
   remote_shell "
     [[ -f '${remote_tmp_dir}/release.env' ]] || { echo 'incomplete upload: missing release.env in ${remote_tmp_dir}' >&2; exit 1; }
@@ -3587,18 +3590,18 @@ copy_fast_release_overlay_to_remote() {
     return 2
   fi
 
-  local_tarball="$(mktemp "${TMPDIR:-/tmp}/arbuzas-${ARBUZAS_RELEASE_ID}.XXXXXX.overlay.tar")"
+  local_tarball="$(mktemp "${TMPDIR:-/tmp}/arbuzas-${ARBUZAS_RELEASE_ID}.XXXXXX.overlay.tar")" || return $?
   trap "rm -f '${local_tarball}'; trap - RETURN" RETURN
 
   log "Packing selected-service release overlay ${ARBUZAS_RELEASE_ID}"
   (
-    cd "${ARBUZAS_RELEASE_DIR}"
+    cd "${ARBUZAS_RELEASE_DIR}" || exit $?
     archive_tar -cf "${local_tarball}" .
-  )
+  ) || return $?
 
   harden_remote_release_env_permissions || return $?
   log "Uploading selected-service release overlay to ${ARBUZAS_HOST}:${remote_tarball}"
-  upload_remote_file "${local_tarball}" "${remote_tarball}"
+  upload_remote_file "${local_tarball}" "${remote_tarball}" || return $?
 
   remote_shell "
     current_target=\$(readlink -f '${REMOTE_CURRENT_LINK}' 2>/dev/null || true)
@@ -3918,7 +3921,7 @@ prepare_remote_release_rollback() {
     declare -p ARBUZAS_HOST ARBUZAS_USER ARBUZAS_SSH_PORT ARBUZAS_SSH_KNOWN_HOSTS_FILE ROOT_FALLBACK_IMAGE
     declare -f remote_target run_ssh remote_root_dispatch remote_root_shell
     printf '%s\n' 'remote_root_shell "$(cat)"'
-  ) > "${DEPLOY_ROLLBACK_DIR}/transport.sh"
+  ) > "${DEPLOY_ROLLBACK_DIR}/transport.sh" || return $?
   trap 'deployment_timing_on_exit "$?"' EXIT
   trap 'deployment_timing_on_signal INT' INT
   trap 'deployment_timing_on_signal TERM' TERM
@@ -5293,7 +5296,7 @@ validate_remote_release() {
   local remote_release_dir
   local diagnostics_services=()
   local REMOTE_VALIDATION_FAILED=0
-  remote_release_dir="$(resolve_remote_release_dir "${target_release_id}")"
+  remote_release_dir="$(resolve_remote_release_dir "${target_release_id}")" || return $?
   populate_current_diagnostic_services diagnostics_services
 
   if [[ "${VALIDATION_PROFILE}" == "fast" ]]; then
@@ -5358,7 +5361,7 @@ run_post_deploy_maintenance() {
     return 0
   fi
   if [[ "${VALIDATION_PROFILE}" == "full" ]]; then
-    cleanup_remote_public_bundle_versions
+    cleanup_remote_public_bundle_versions || return $?
   fi
   run_automatic_remote_docker_gc
 }
@@ -5577,7 +5580,7 @@ deploy_config_from_mirror() {
   local satiksme_changed=0
   local tiny_vless_changed=0
   local tiny_vless_config_rollback=""
-  changed_paths_file="$(mktemp "${TMPDIR:-/tmp}/arbuzas-host-mirror-changed.XXXXXX")"
+  changed_paths_file="$(mktemp "${TMPDIR:-/tmp}/arbuzas-host-mirror-changed.XXXXXX")" || return $?
   prepare_remote_tiny_vless_config_rollback tiny_vless_config_rollback || return $?
   trap 'cleanup_remote_tiny_vless_config_rollback "${tiny_vless_config_rollback}" >/dev/null 2>&1 || true; rm -f "${changed_paths_file}"; trap - RETURN' RETURN
 
@@ -5647,7 +5650,12 @@ deploy_config_from_mirror() {
       fi
       return 1
     }
-    stabilize_remote_declared_docker_no_swap_limits
+    if ! stabilize_remote_declared_docker_no_swap_limits; then
+      if (( tiny_vless_changed == 1 )); then
+        restore_remote_tiny_vless_config_rollback "${tiny_vless_config_rollback}" || true
+      fi
+      return 1
+    fi
   fi
   if (( tiny_vless_changed == 1 )); then
     if ! run_remote_tiny_vless_manager_at_source \

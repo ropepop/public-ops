@@ -31,11 +31,11 @@ cargo build --locked --release --manifest-path tools/example.invalid/rust/Cargo.
 | Upload receipt and finalizer | `rust/tests/deployment_upload_e2e.py` |
 | Configuration | `rust/tests/config_e2e.py`, `config_policy_e2e.py`, `config_deploy_e2e.sh` |
 | Release environment / source archive | `rust/tests/release_env_e2e.py`, `release_source_e2e.py` |
-| Archive / upload owner | `rust/tests/deployment_archive_e2e.py`, `release_upload_owner_e2e.py` |
+| Archive / upload owner | `rust/tests/deployment_archive_e2e.py`, `test_deployment_failure_propagation.py`, `rust/tests/release_upload_owner_e2e.py` |
 | Bundle publisher / cleanup guard | `rust/tests/public_bundle_runtime_e2e.py`, `public_bundle_lock_e2e.py`, `public_bundle_cleanup_e2e.py` |
 | Compose rollback | `test_compose_rollback.py`, `test_compose_rollback_live.py` |
 | Docker cleanup | `test_arbuzas_docker_gc.sh`, `rust/tests/docker_gc_e2e.py`, `docker_gc_live.sh`, `docker_gc_retained_bind_live.sh` |
-| Host mirror | `test_arbuzas_host_mirror.sh`, `rust/tests/host_mirror_ssh.py` |
+| Host mirror | `test_host_mirror_secret_policy.sh`, `rust/tests/host_mirror_journeys.py`, `rust/tests/host_mirror_ssh.py` |
 | Jellyfin | `rust/tests/jellyfin_e2e.py`, `jellyfin_upstream_e2e.sh` |
 | MeshCentral | `rust/tests/meshcentral_cert_e2e.py`, `meshcentral_deploy_e2e.py`, `meshcentral_validate_e2e.py` |
 | Netdata | `rust/tests/netdata_e2e.py`, `netdata_linux_e2e.py`, `netdata_deploy_e2e.sh` |
@@ -81,9 +81,12 @@ action. A denied sandbox/platform prerequisite is an omitted check, not a pass.
   finalizer before writing. Private directories/files stay 0700/0600, with no
   symlink target. Cancellation after rename may have completed the effect:
   read back before retrying. Atomic rename is not a power-loss guarantee.
-- Mirror baselines advance only for acknowledged operations. After lost
-  acknowledgement, compare readback before replay. Local mirror copies are not
-  crash-atomic; SIGKILL or lost access can leave private staging.
+- Mirror baselines advance only for acknowledged remote writes. After lost
+  acknowledgement, compare readback before replay. Pulls stage files and their
+  baseline together and use one Linux/macOS directory exchange; interruption
+  leaves the old or new complete snapshot. SIGKILL can leave private ignored
+  staging. The publication fixtures need both platforms; run permission-denial
+  cases as a regular user. Atomic exchange is not a power-loss guarantee.
 - Configuration writes preserve valid prior content and publish atomically per
   file. qBittorrent's two files and Netdata's multiple entrypoints are not one
   transaction; interruption may leave completed and unchanged files mixed.

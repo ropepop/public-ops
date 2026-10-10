@@ -6,9 +6,11 @@ import json
 import os
 from pathlib import Path
 import shutil
+import signal
 import stat
 import subprocess
 import tempfile
+import time
 import host_mirror_baseline
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -208,6 +210,113 @@ def analyzer_host_owned():
 
 
 def main():
+    with tempfile.TemporaryDirectory(prefix="mirror-pull-failure-") as tmp:
+        run = Run(Path(tmp), NATIVE, "example.invalid")
+        write(run.remote, "etc/example.invalid/current/release.env", b"release=old\n")
+        write(run.remote, "etc/example.invalid/env/train-bot.env", b"old\n")
+        write(run.remote, "etc/example.invalid/secrets/token", b"private\n")
+        run.call("pull", 0)
+        private = example.invalid / "etc/example.invalid/secrets"
+        if os.geteuid() != 0:
+            private.chmod(0o500)
+            before = tree(example.invalid)
+            try:
+                run.call("pull", 1)
+                assert tree(example.invalid) == before, "Failed pull damaged the previously complete mirror"
+            finally:
+                private.chmod(0o700)
+        else:
+            print("SKIP permission-denial fixture as root; run under a regular user for this boundary")
+        run.call("audit", 0)
+        run.call("push", 0)
+        assert (run.remote / "etc/example.invalid/secrets/token").read_bytes() == b"private\n"
+    print("PASS failed local publication preserves complete mirror and safe next push")
+    with tempfile.TemporaryDirectory(prefix="mirror-linked-parent-") as tmp:
+        run = Run(Path(tmp), NATIVE, "example.invalid")
+        outside = run.root / "outside"
+        outside.mkdir()
+        write(outside, "untouched", b"outside fixture\n", 0o644)
+        linked = example.invalid / "etc/example.invalid/env"
+        linked.parent.mkdir(parents=True)
+        linked.symlink_to(outside, target_is_directory=True)
+        run.call("pull", 1)
+        assert linked.is_symlink()
+        assert (outside / "untouched").read_bytes() == b"outside fixture\n"
+        assert stat.S_IMODE((outside / "untouched").stat().st_mode) == 0o644
+    print("PASS linked mirror parents are refused before touching their targets")
+    with tempfile.TemporaryDirectory(prefix="mirror-atomic-pull-") as tmp:
+        run = Run(Path(tmp), NATIVE, "example.invalid")
+        write(run.remote, "etc/example.invalid/current/release.env", b"release=old\n")
+        write(run.remote, "etc/example.invalid/env/train-bot.env", b"old\n")
+        write(run.remote, "etc/example.invalid/secrets/token", b"private\n")
+        run.call("pull", 0)
+        retained = example.invalid / "unmanaged"
+        retained.mkdir()
+        for index in range(4000):
+            (retained / str(index)).write_bytes(b"unmanaged local content\n")
+        outside = run.root / "host-only"
+        outside.mkdir()
+        write(outside, "key", b"host-only fixture\n")
+        excluded = example.invalid / "etc/example.invalid/secrets/satiksme-chat-analyzer"
+        excluded.symlink_to(outside, target_is_directory=True)
+        before = tree(example.invalid)
+        write(run.remote, "etc/example.invalid/env/train-bot.env", b"new\n")
+
+        process = subprocess.Popen(NATIVE + ["pull", "--profile", "example.invalid", "--mirror-root", str(example.invalid), "--remote-root", str(run.remote)], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        try:
+            deadline = time.monotonic() + 10
+            while not list(run.root.glob(".host-mirror-pull.*")):
+                assert process.poll() is None and time.monotonic() < deadline
+                time.sleep(.001)
+            (retained / "0").write_bytes(b"intervening local edit\n")
+            out, err = process.communicate(timeout=15)
+            assert process.returncode == 1 and b"local mirror changed during pull" in err, (process.returncode, out, err)
+            assert (retained / "0").read_bytes() == b"intervening local edit\n"
+            assert (example.invalid / "etc/example.invalid/env/train-bot.env").read_bytes() == b"old\n"
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.communicate(timeout=5)
+        (retained / "0").write_bytes(b"unmanaged local content\n")
+
+        def interrupted_pull(signum, published=False):
+            previous_staging = set(run.root.glob(".host-mirror-pull.*"))
+            process = subprocess.Popen(NATIVE + ["pull", "--profile", "example.invalid", "--mirror-root", str(example.invalid), "--remote-root", str(run.remote)], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            deadline = time.monotonic() + 10
+            try:
+                while True:
+                    ready = ((example.invalid / "etc/example.invalid/env/train-bot.env").read_bytes() == b"new\n" if published else bool(set(run.root.glob(".host-mirror-pull.*")) - previous_staging))
+                    if ready:
+                        break
+                    assert process.poll() is None and time.monotonic() < deadline, "pull missed its publication boundary"
+                    time.sleep(.001)
+                process.send_signal(signum)
+                out, err = process.communicate(timeout=10)
+                expected = -signal.SIGKILL if signum == signal.SIGKILL else 128 + signum
+                assert process.returncode == expected, (process.returncode, out, err)
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                    process.communicate(timeout=5)
+
+        interrupted_pull(signal.SIGTERM)
+        assert tree(example.invalid) == before, "TERM during staging changed the current snapshot"
+        interrupted_pull(signal.SIGKILL)
+        assert tree(example.invalid) == before, "hard kill during staging changed the current snapshot"
+        for staged in run.root.glob(".host-mirror-pull.*"):
+            assert stat.S_IMODE(staged.stat().st_mode) == 0o700
+        run.call("push", 3)  # Only remote changes exist; the incomplete candidate is never pushable.
+        interrupted_pull(signal.SIGKILL, published=True)
+        assert (example.invalid / "etc/example.invalid/env/train-bot.env").read_bytes() == b"new\n"
+        assert (example.invalid / "etc/example.invalid/secrets/token").read_bytes() == b"private\n"
+        assert len(list((example.invalid / "unmanaged").iterdir())) == 4000
+        assert excluded.is_symlink() and excluded.readlink() == outside
+        assert (outside / "key").read_bytes() == b"host-only fixture\n"
+        assert stat.S_IMODE((example.invalid / MANIFEST).stat().st_mode) == 0o600
+        run.call("audit", 0)
+        run.call("push", 0)
+        run.call("pull", 0)
+    print("PASS TERM and hard-kill boundaries publish complete snapshots and preserve excluded local content")
     analyzer_host_owned()
     compare("lifecycle", "example.invalid", lifecycle)
     compare("pull-only", "example.invalid", pull_only)

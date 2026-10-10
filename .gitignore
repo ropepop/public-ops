@@ -28,6 +28,7 @@ dist/
 .codex-tmp/
 .tmp-rootfs/
 .artifacts/
+.host-mirror-pull.*/
 dogfood-output/
 orchestrator/.artifacts/
 output/

@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+"""Real phase callers must retain the first failure and parent-shell state."""
+from pathlib import Path
+import re
+import shlex
+import subprocess
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[2]
+SOURCE = (ROOT / "tools/example.invalid/deploy.sh").read_text()
+
+
+def function(name):
+    match = re.search(r"^" + re.escape(name) + r"\(\) \{\n.*?^\}", SOURCE, re.M | re.S)
+    assert match, name
+    return match.group() + "\n"
+
+
+def run(names, body, directory):
+    script = "set -euo pipefail\n" + function("run_timed_phase")
+    script += """
+VALIDATION_PROFILE=fast DEPLOYMENT_TIMING_ACTIVE=0
+log() { :; }
+deployment_timing_now_millis() { printf 0; }
+deployment_timing_elapsed_millis() { printf 0; }
+deployment_timing_total_millis() { printf 0; }
+"""
+    script += "".join(function(name) for name in names) + body
+    return subprocess.run(["bash", "-c", script], cwd=directory, capture_output=True, text=True, timeout=20)
+
+
+failures = []
+def check(condition, message):
+    if not condition:
+        failures.append(message)
+
+
+with tempfile.TemporaryDirectory(prefix="deployment-failure-") as raw:
+    root = Path(raw)
+    (root / "source").mkdir()
+    (root / "release").mkdir()
+    common = f"REPO_ROOT={shlex.quote(str(root / 'source'))}\nARBUZAS_RELEASE_DIR={shlex.quote(str(root / 'release'))}\n"
+    result = run(["archive_tar", "copy_tree_into_release", "array_contains", "append_unique", "copy_tree_into_fast_release_overlay"], common + """
+FAST_RELEASE_OVERLAY_PATHS=()
+status=0
+run_timed_phase package_release copy_tree_into_fast_release_overlay workloads/missing || status=$?
+printf 'status=%s paths=%s\n' "$status" "${#FAST_RELEASE_OVERLAY_PATHS[@]}"
+""", root)
+    check(result.returncode == 0 and re.search(r"status=[1-9][0-9]* paths=0", result.stdout), "failed real tar copy was accepted or added to the fast overlay")
+
+    result = run(["archive_tar", "copy_tree_into_release"], common + """
+mkdir -p source/workloads/fixture
+printf expected > source/workloads/fixture/payload
+ARBUZAS_RELEASE_DIR="$PWD/missing-directory"
+status=0
+run_timed_phase package_release copy_tree_into_release workloads/fixture || status=$?
+printf 'status=%s\n' "$status"
+""", root)
+    check(not (root / "workloads/fixture/payload").exists(), "failed destination cd extracted into the caller's directory")
+    check(re.search(r"status=[1-9][0-9]*", result.stdout), "failed destination cd was accepted")
+
+    metadata_defaults = "".join(f": ${{{name}:=fixture}}\n" for name in sorted(set(re.findall(r"\$\{(ARBUZAS_[A-Z_]+)", function("prepare_local_release_metadata")))))
+    result = run(["prepare_local_release_metadata"], common + metadata_defaults + """
+ARBUZAS_USER=fixture ARBUZAS_HOST=fixture
+remote_inline_shell() { printf '1001:1001\n'; }
+copy_tree_into_release() { return 71; }
+compute_release_source_commit() { printf 'unexpected-commit\n'; }
+compute_release_source_dirty() { printf clean; }
+compute_release_source_sha256() { printf '%064d' 0; }
+validate_release_identity_values() { :; }
+status=0
+run_timed_phase package_release prepare_local_release_metadata || status=$?
+printf 'status=%s\n' "$status"
+""", root)
+    check(result.returncode == 0 and "status=71" in result.stdout, "metadata creation continued after failed tools copy")
+    check(not (root / "release/release.env").exists(), "failed metadata preparation wrote release.env")
+
+    for owner in ["prepare_local_release_bundle", "prepare_local_fast_release_overlay"]:
+        result = run([owner], common + """
+ARBUZAS_RELEASE_ID=fixture VALIDATE_TINY_VLESS=0
+COMPOSE_TARGET_SERVICES=(ticket_remote)
+copy_tree_into_release() { printf 'copy-failed\n'; return 74; }
+copy_tree_into_fast_release_overlay() { copy_tree_into_release; }
+prepare_local_release_metadata() { printf 'unexpected-metadata\n'; }
+append_unique() { :; }
+status=0
+""" + f"run_timed_phase package_release {owner} || status=$?\n" + "printf 'status=%s\n' \"$status\"\n", root)
+        check(result.returncode == 0 and "status=74" in result.stdout and result.stdout.count("copy-failed") == 1 and "unexpected-metadata" not in result.stdout, f"{owner} continued after a failed source copy")
+
+    result = run(["compute_release_source_dirty"], """
+REPO_ROOT=fixture
+git() { [[ "$*" != *' status '* ]] || return 75; }
+status=0
+run_timed_phase source compute_release_source_dirty || status=$?
+printf 'status=%s\n' "$status"
+""", root)
+    check(result.returncode == 0 and "status=75" in result.stdout and "clean" not in result.stdout, "failed Git inspection became clean source")
+
+    for owner in ["copy_release_to_remote", "copy_fast_release_overlay_to_remote"]:
+        for fault in ["upload", "extract"]:
+            effects = root / "effects"
+            effects.write_text("")
+            result = run(["shell_quote", owner], common + f"EFFECTS={shlex.quote(str(effects))}\n" + f"FAULT={fault}\n" + """
+ARBUZAS_RELEASE_ID=fixture ARBUZAS_HOST=fixture
+REMOTE_RELEASES_ROOT=/synthetic/releases REMOTE_CURRENT_LINK=/synthetic/current
+FAST_RELEASE_OVERLAY_PATHS=(release.env)
+archive_tar() { :; }
+harden_remote_release_env_permissions() { :; }
+upload_remote_file() { printf 'upload\n' >> "$EFFECTS"; [[ "$FAULT" != upload ]] || return 72; }
+remote_shell() {
+  if [[ "$1" == *'tar --no-same-owner'* ]]; then
+    printf 'extract\n' >> "$EFFECTS"
+    [[ "$FAULT" != extract ]] || return 73
+  else
+    printf 'publish\n' >> "$EFFECTS"
+  fi
+}
+status=0
+""" + f"run_timed_phase upload_release {owner} || status=$?\n" + "printf 'status=%s\n' \"$status\"\n", root)
+            expected = "72" if fault == "upload" else "73"
+            check(result.returncode == 0 and f"status={expected}" in result.stdout, f"{owner} lost {fault} failure")
+            check(effects.read_text() == ("upload\n" if fault == "upload" else "upload\nextract\n"), f"{owner} ran an effect after {fault} failure")
+
+    result = run(["copy_tree_into_fast_release_overlay", "array_contains", "append_unique"], """
+FAST_RELEASE_OVERLAY_PATHS=()
+copy_tree_into_release() { ARBUZAS_RELEASE_SOURCE_COMMIT=parent-visible; }
+run_timed_phase package_release copy_tree_into_fast_release_overlay workloads/fixture
+printf '%s %s\n' "$ARBUZAS_RELEASE_SOURCE_COMMIT" "${FAST_RELEASE_OVERLAY_PATHS[0]}"
+""", root)
+    check(result.returncode == 0 and "parent-visible workloads/fixture" in result.stdout, "successful phase lost parent-shell state")
+
+    result = run(["deploy_config_from_mirror", "csv_join_services"], """
+REMOTE_CURRENT_LINK=/synthetic/current
+prepare_remote_tiny_vless_config_rollback() { :; }
+cleanup_remote_tiny_vless_config_rollback() { :; }
+harden_remote_release_env_permissions() { :; }
+run_host_mirror_push() { printf 'etc/example.invalid/env/train-bot.env\n' > "$1"; }
+host_mirror_affected_services() { printf 'train_bot\n'; }
+prepare_remote_ticket_runtime_permissions() { :; }
+remote_shell() { :; }
+remote_root_shell() { :; }
+stabilize_remote_declared_docker_no_swap_limits() { return 76; }
+status=0
+run_timed_phase deploy_config deploy_config_from_mirror || status=$?
+printf 'status=%s\n' "$status"
+""", root)
+    check(result.returncode == 0 and re.search(r"status=[1-9][0-9]*", result.stdout), "config-only deployment hid failed limit stabilization")
+
+if failures:
+    raise SystemExit("\n".join(failures))
+print("Deployment failures stop at their owning boundary; successful phase state stays in the parent shell.")

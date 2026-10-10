@@ -33,7 +33,7 @@ separate VPN project. Read only the sections needed for the operation.
 
 ### Private configuration rules
 
-- Host environment, secret, tunnel-credential, and release environment files must be mode `0600`. Every mirror action repairs checkout-default local modes; normal deploy and config-only deploy repair the host modes before restarting services; full validation rejects unsafe modes.
+- Host environment, secret, tunnel-credential, and release environment files must be mode `0600`. Successful mirror operations repair checkout-default local modes; a refused pull preserves the local snapshot. Normal deploy and config-only deploy repair the host modes before restarting services; full validation rejects unsafe modes.
 - Tiny-VLESS certificates, keys, and the clearnet capability belong under
   `infra/example.invalid/host-mirror/etc/example.invalid/secrets/tiny-vless/`. Its live SQLite
   database does not: it remains application state under `/opt/tiny-vless/db`
@@ -46,6 +46,21 @@ separate VPN project. Read only the sections needed for the operation.
   worker reads its existing read-only mount. Keep host files `0600`. When
   disabled, the files are optional and not passed to the application. The
   managed Google key also supplies the model client; there is no second key.
+
+Mirror pulls prepare a complete private copy, including its baseline manifest,
+before publishing it with one directory exchange on Linux or macOS. Local edits
+still block the pull; excluded and unmanaged local files remain in the new copy.
+An interrupted pull leaves the complete old or new mirror available. Run the
+ordinary audit before retrying an uncertain operation. A hard kill can leave an
+ignored, private `.host-mirror-pull.*` directory beside the mirror; it is never an
+input to push. Remove only a confirmed leftover from the stopped operation.
+Filesystems without atomic directory exchange are refused without replacing the
+mirror. This protects process-interruption boundaries, not sudden power loss.
+
+Deployment phases run in the caller's shell so their release and rollback state
+survives. Critical steps must explicitly return a failed command's status; the
+phase-reporting condition suppresses Bash's automatic exit-on-error inside its
+callees. Packaging or upload failure must stop before the next publication step.
 
 Check the existing host configuration without displaying its values:
 

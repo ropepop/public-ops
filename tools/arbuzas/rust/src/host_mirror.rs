@@ -1,11 +1,14 @@
+mod atomic_file;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
     env,
+    ffi::CString,
     fs::{self, File, FileTimes},
-    io::{Read, Write},
+    io::{self, Read, Write},
     os::unix::{
+        ffi::OsStrExt,
         fs::{MetadataExt, PermissionsExt},
         process::CommandExt,
     },
@@ -248,6 +251,45 @@ fn harden(root: &Path, profile: &str, all_private: bool) -> Result {
     }
     Ok(())
 }
+fn file_hash(path: &Path) -> Result<String> {
+    let mut hash = Sha256::new();
+    let mut file = File::open(path)?;
+    let mut buf = [0u8; 65536];
+    loop {
+        let n = file.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        hash.update(&buf[..n]);
+    }
+    Ok(format!("{:x}", hash.finalize()))
+}
+fn local_snapshot(root: &Path) -> Result<BTreeMap<PathBuf, (u32, Vec<u8>)>> {
+    let mut snapshot = BTreeMap::new();
+    if !root.exists() {
+        return Ok(snapshot);
+    }
+    let mut paths = vec![root.to_path_buf()];
+    walk(root, &mut paths)?;
+    for path in paths {
+        not_interrupted()?;
+        let meta = fs::symlink_metadata(&path)?;
+        let content = if meta.is_symlink() {
+            fs::read_link(&path)?.as_os_str().as_bytes().to_vec()
+        } else if meta.is_file() {
+            file_hash(&path)?.into_bytes()
+        } else if meta.is_dir() {
+            vec![]
+        } else {
+            return Err("mirror contains an unsupported filesystem object".into());
+        };
+        snapshot.insert(
+            path.strip_prefix(root)?.to_path_buf(),
+            (meta.mode(), content),
+        );
+    }
+    Ok(snapshot)
+}
 fn scan(root: &Path, profile: &str, push: bool) -> Result<Files> {
     let mut out = Files::new();
     if !root.exists() {
@@ -265,17 +307,10 @@ fn scan(root: &Path, profile: &str, push: bool) -> Result<Files> {
             continue;
         }
         let meta = fs::metadata(&p)?;
-        let mut hash = Sha256::new();
-        let mut file = File::open(&p)?;
-        let mut buf = [0u8; 65536];
-        loop {
-            let n = file.read(&mut buf)?;
-            if n == 0 {
-                break;
-            }
-            hash.update(&buf[..n]);
-        }
-        out.insert(rel.into(),json!({"sha256":format!("{:x}",hash.finalize()),"mode":meta.mode()&0o7777,"size":meta.len()}));
+        out.insert(
+            rel.into(),
+            json!({"sha256":file_hash(&p)?,"mode":meta.mode()&0o7777,"size":meta.len()}),
+        );
     }
     Ok(out)
 }
@@ -318,8 +353,12 @@ fn write_manifest(root: &Path, profile: &str, files: &Files) -> Result {
     let mut raw = serde_json::to_string_pretty(&payload)?;
     raw.push('\n');
     let path = root.join(MANIFEST);
-    fs::write(&path, raw)?;
-    fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
+    atomic_file::write(
+        &path,
+        raw.as_bytes(),
+        Some(fs::Permissions::from_mode(0o600)),
+        None,
+    )?;
     Ok(())
 }
 fn fingerprint(meta: Option<&Value>, mode: bool) -> Option<(Value, Value)> {
@@ -425,6 +464,74 @@ fn copy_tree(src: &Path, dst: &Path) -> Result {
         }
     }
     fs::set_permissions(dst, fs::metadata(src)?.permissions())?;
+    Ok(())
+}
+fn clone_mirror(src: &Path, dst: &Path) -> Result {
+    not_interrupted()?;
+    let meta = fs::symlink_metadata(src)?;
+    if meta.is_dir() {
+        fs::create_dir(dst)?;
+        for entry in fs::read_dir(src)? {
+            let entry = entry?;
+            clone_mirror(&entry.path(), &dst.join(entry.file_name()))?;
+        }
+        fs::set_permissions(dst, meta.permissions())?;
+    } else if meta.is_symlink() {
+        std::os::unix::fs::symlink(fs::read_link(src)?, dst)?;
+    } else if meta.is_file() {
+        copy(src, dst)?;
+    } else {
+        return Err("mirror contains an unsupported filesystem object".into());
+    }
+    Ok(())
+}
+fn mirror_identity(path: &Path) -> Result<Option<(u64, u64)>> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_dir() => Ok(Some((meta.dev(), meta.ino()))),
+        Ok(_) => Err("mirror root must be a regular directory, not a link".into()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+fn checked_directory(root: &Path, relative: &Path) -> Result {
+    let mut path = root.to_path_buf();
+    for component in relative.components() {
+        path.push(component);
+        match fs::symlink_metadata(&path) {
+            Ok(meta) if !meta.is_dir() => {
+                return Err("refusing linked or non-directory mirror parent".into());
+            }
+            Ok(_) => {}
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Ok(())
+}
+fn exchange_directories(from: &Path, to: &Path) -> Result {
+    let from = CString::new(from.as_os_str().as_bytes())?;
+    let to = CString::new(to.as_os_str().as_bytes())?;
+    #[cfg(target_os = "linux")]
+    let status = unsafe {
+        libc::renameat2(
+            libc::AT_FDCWD,
+            from.as_ptr(),
+            libc::AT_FDCWD,
+            to.as_ptr(),
+            libc::RENAME_EXCHANGE,
+        )
+    };
+    #[cfg(target_os = "macos")]
+    let status = unsafe { libc::renamex_np(from.as_ptr(), to.as_ptr(), libc::RENAME_SWAP) };
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    let status = return Err("atomic mirror publication requires Linux or macOS".into());
+    if status != 0 {
+        return Err(format!(
+            "atomic mirror publication failed; previous mirror retained: {}",
+            io::Error::last_os_error()
+        )
+        .into());
+    }
     Ok(())
 }
 fn remove_path(p: &Path) -> Result {
@@ -613,17 +720,37 @@ fn fetch(a: &Args, dest: &Path) -> Result {
     Ok(())
 }
 fn pull(a: &Args) -> Result<i32> {
-    harden(&a.mirror, &a.profile, false)?;
-    let temp = tempfile::tempdir()?;
+    let identity = mirror_identity(&a.mirror)?;
+    for entry in entries(&a.profile) {
+        let path = Path::new(entry.path);
+        checked_directory(
+            &a.mirror,
+            if entry.tree {
+                path
+            } else {
+                path.parent().unwrap_or(Path::new(""))
+            },
+        )?;
+    }
+    let before = local_snapshot(&a.mirror)?;
+    let temp = tempfile::Builder::new()
+        .permissions(fs::Permissions::from_mode(0o700))
+        .tempdir()?;
     let remote = temp.path().join("remote");
     fetch(a, &remote)?;
-    let local = scan(&a.mirror, &a.profile, false)?;
+    let mut local = scan(&a.mirror, &a.profile, false)?;
+    for (path, meta) in &mut local {
+        if let Some(mode) = private_mode(path) {
+            meta["mode"] = json!(mode);
+        }
+    }
     let files = scan(&remote, &a.profile, false)?;
-    match load(&a.mirror)? {
+    let manifest = load(&a.mirror)?;
+    match &manifest {
         None if !local.is_empty() => return Err("local mirror already has files but no manifest; move it aside or run with a clean mirror".into()),
         None => {},
         Some(manifest) => {
-            let base = managed(&manifest, &a.profile)?;
+            let base = managed(manifest, &a.profile)?;
             let (changed, _, conflicts) = classify(&base, &local, &files, &content_only(&a.profile, [&base, &local, &files]));
             if !conflicts.is_empty() {
                 for path in conflicts { eprintln!("conflict: {path}"); }
@@ -635,36 +762,82 @@ fn pull(a: &Args) -> Result<i32> {
             }
         }
     }
-    fs::create_dir_all(&a.mirror)?;
+    let absolute = std::path::absolute(&a.mirror)?;
+    let parent = absolute.parent().ok_or("mirror root has no parent")?;
+    fs::create_dir_all(parent)?;
+    let staging = tempfile::Builder::new()
+        .prefix(".host-mirror-pull.")
+        .permissions(fs::Permissions::from_mode(0o700))
+        .tempdir_in(parent)?;
+    let next = staging.path().join("next");
+    if identity.is_some() {
+        clone_mirror(&a.mirror, &next)?;
+    } else {
+        fs::create_dir(&next)?;
+    }
+    for entry in entries(&a.profile) {
+        let path = Path::new(entry.path);
+        checked_directory(
+            &next,
+            if entry.tree {
+                path
+            } else {
+                path.parent().unwrap_or(Path::new(""))
+            },
+        )?;
+    }
+    for path in local.keys().chain(files.keys()) {
+        checked_directory(
+            &next,
+            Path::new(path)
+                .parent()
+                .ok_or("mirror file has no parent")?,
+        )?;
+    }
+    harden(&next, &a.profile, false)?;
     if matches!(a.profile.as_str(), "example.invalid" | "ticket-recovery") {
-        let dir = a.mirror.join("etc/example.invalid/env");
+        let dir = next.join("etc/example.invalid/env");
         if dir.is_dir() {
             for entry in fs::read_dir(dir)? {
                 let p = entry?.path();
-                if p.is_file()
-                    && history(p.strip_prefix(&a.mirror)?.to_str().ok_or("invalid path")?)
-                {
+                if p.is_file() && history(p.strip_prefix(&next)?.to_str().ok_or("invalid path")?) {
                     fs::remove_file(p)?;
                 }
             }
         }
     }
     for p in local.keys() {
-        let p = a.mirror.join(p);
-        if p.exists() {
+        let p = next.join(p);
+        if p.exists() || p.is_symlink() {
             fs::remove_file(p)?;
         }
     }
     for p in files.keys() {
-        let dest = a.mirror.join(p);
+        let dest = next.join(p);
+        if dest.is_symlink() {
+            fs::remove_file(&dest)?;
+        }
         copy(&remote.join(p), &dest)?;
         if let Some(mode) = private_mode(p) {
             fs::set_permissions(dest, fs::Permissions::from_mode(mode))?;
         }
     }
-    clean_empty(&a.mirror)?;
-    let copied = scan(&a.mirror, &a.profile, false)?;
-    write_manifest(&a.mirror, &a.profile, &files)?;
+    clean_empty(&next)?;
+    let copied = scan(&next, &a.profile, false)?;
+    write_manifest(&next, &a.profile, &files)?;
+    not_interrupted()?;
+    if mirror_identity(&a.mirror)? != identity || local_snapshot(&a.mirror)? != before {
+        return Err("local mirror changed during pull; previous mirror retained".into());
+    }
+    // Files and their baseline become visible together, including after a hard interruption.
+    if identity.is_some() {
+        exchange_directories(&next, &a.mirror)?;
+    } else {
+        fs::rename(&next, &a.mirror)?;
+    }
+    if let Err(error) = staging.close() {
+        eprintln!("mirror published; private staging cleanup failed: {error}");
+    }
     println!("pulled {} files into {}", copied.len(), a.mirror.display());
     Ok(0)
 }
@@ -1016,4 +1189,30 @@ fn main() {
             1
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exchange_publishes_whole_directory_and_failed_exchange_preserves_it() {
+        let temp = tempfile::tempdir().unwrap();
+        let old = temp.path().join("old");
+        let new = temp.path().join("new");
+        for (path, value) in [(&old, "old"), (&new, "new")] {
+            fs::create_dir(path).unwrap();
+            fs::write(path.join("config"), value).unwrap();
+            fs::write(path.join(MANIFEST), value).unwrap();
+        }
+        exchange_directories(&new, &old).unwrap();
+        assert_eq!(fs::read_to_string(old.join("config")).unwrap(), "new");
+        assert_eq!(fs::read_to_string(old.join(MANIFEST)).unwrap(), "new");
+        assert_eq!(fs::read_to_string(new.join("config")).unwrap(), "old");
+        let nested = old.join("nested");
+        fs::create_dir(&nested).unwrap();
+        let before = local_snapshot(&old).unwrap();
+        assert!(exchange_directories(&old, &nested).is_err());
+        assert_eq!(local_snapshot(&old).unwrap(), before);
+    }
 }
