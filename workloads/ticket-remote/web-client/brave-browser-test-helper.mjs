@@ -189,6 +189,7 @@ export async function renderBraveDOM(browser, url, options = {}) {
         mobile: false
       }, sessionId);
     }
+    if (options.reducedMotion) await client.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }, sessionId);
     await client.send('Page.navigate', { url }, sessionId);
 
     const timeoutMillis = options.timeoutMillis || 15_000;
