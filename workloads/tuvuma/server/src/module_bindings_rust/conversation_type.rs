@@ -13,6 +13,8 @@ pub struct Conversation {
     pub unread: u32,
     pub last_text: String,
     pub last_at: i64,
+    pub history_tail: i64,
+    pub history_ready: bool,
 }
 
 impl __sdk::InModule for Conversation {
@@ -29,6 +31,8 @@ pub struct ConversationCols {
     pub unread: __sdk::__query_builder::Col<Conversation, u32>,
     pub last_text: __sdk::__query_builder::Col<Conversation, String>,
     pub last_at: __sdk::__query_builder::Col<Conversation, i64>,
+    pub history_tail: __sdk::__query_builder::Col<Conversation, i64>,
+    pub history_ready: __sdk::__query_builder::Col<Conversation, bool>,
 }
 
 impl __sdk::__query_builder::HasCols for Conversation {
@@ -41,6 +45,8 @@ impl __sdk::__query_builder::HasCols for Conversation {
             unread: __sdk::__query_builder::Col::new(table_name, "unread"),
             last_text: __sdk::__query_builder::Col::new(table_name, "last_text"),
             last_at: __sdk::__query_builder::Col::new(table_name, "last_at"),
+            history_tail: __sdk::__query_builder::Col::new(table_name, "history_tail"),
+            history_ready: __sdk::__query_builder::Col::new(table_name, "history_ready"),
         }
     }
 }

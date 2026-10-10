@@ -21,6 +21,11 @@ the VPS.
   the module's existing optimized WASM file and delete them afterward; they
   refuse Maincloud. Build the latest module before running these checks.
 - `make deployment-check` verifies the deployment spending gate without SSH.
+- The history integration fixture upgrades the actual pre-change module,
+  verifies interrupted migration and permissions, and compares host rows/bytes
+  scanned for 128 versus 8,192 messages. It builds revision `2e63151e` in a
+  temporary directory; `TUVUMA_BASELINE_WASM` can supply a verified baseline.
+  `TUVUMA_HISTORY_REPORT` optionally saves its synthetic counter results.
 
 For runtime changes, run the repo-level `bash tools/cloud/check.sh tuvuma` gate
 and the affected multi-user/browser acceptance. Prepare dependencies only when
@@ -126,6 +131,42 @@ Do not put a database-owner credential in the web container. The upload
 identity may call the validated upload reducer but cannot read private user
 tables or moderate content. Upload processing strips metadata, makes a small
 thumbnail, and stores both outputs in SpacetimeDB.
+
+## History indexing upgrade
+
+The added history rank and photo-sharing witness fields remain private. Public
+snapshots, timestamp cursors and media cache rules are unchanged. Ready threads
+read at most 50 message ranks; a nonzero timestamp cursor uses at most 64
+single-rank probes. The database host eagerly materializes an index range, so
+an open range followed by `take(50)` is not a bounded database read.
+
+Before publication, the owner must privately check `(thread, created_at)` for
+duplicate timestamps in the existing message table; a fresh zero-row count
+satisfies this check. Any collision blocks publication pending an explicit
+owner decision: even the host's additive schema update can reorder tied rows.
+Do not publish first and rely on the backfill guard to preserve old tied order.
+Supported writers cannot create a new collision between this check and publish.
+Publish with `--delete-data=never` after checking the existing spending limit.
+The database owner may call `backfill_history` with the two profile IDs for an
+existing conversation. Each call updates at most 198 messages plus the two
+conversation records. Repeat until both records have `history_ready = true`;
+a completed call is safe to repeat. These administrative calls may scan and
+sort that legacy thread. Normal reads keep their original behavior until the
+thread becomes ready atomically, including when messages arrive between calls.
+An empty database needs no backfill; new conversations start ready.
+
+Supported sends use strictly increasing timestamps in each conversation.
+Before any migration writes, duplicate legacy timestamps cause
+`history_timestamp_collision`; leave that thread on the original read path and
+inspect its provenance before any owner-approved repair. Do not rewrite times,
+choose a new tie order, or delete data automatically. Recheck this precondition
+at rollout rather than relying on a previous empty-database observation.
+
+Confirm original message content/order, complete ranks and one actual-message
+witness per private photo/recipient/thread before closing the upgrade. Keep
+the added schema when rolling back application logic; do not remove its fields
+as an automatic rollback. Local scan-counter tests do not establish production
+spending savings or replace authenticated multi-user acceptance.
 
 ## First preview deployment
 

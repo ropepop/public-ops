@@ -65,6 +65,8 @@ export const Conversation = __t.object("Conversation", {
   unread: __t.u32(),
   lastText: __t.string(),
   lastAt: __t.i64(),
+  historyTail: __t.i64(),
+  historyReady: __t.bool(),
 });
 export type Conversation = __Infer<typeof Conversation>;
 
@@ -122,6 +124,8 @@ export const Message = __t.object("Message", {
   lat: __t.f64(),
   lng: __t.f64(),
   createdAt: __t.i64(),
+  historyRank: __t.i64(),
+  firstMediaShare: __t.bool(),
 });
 export type Message = __Infer<typeof Message>;
 
@@ -144,6 +148,13 @@ export const Profile = __t.object("Profile", {
   uploadBytes: __t.u64(),
 });
 export type Profile = __Infer<typeof Profile>;
+
+export const ProfileLocation = __t.object("ProfileLocation", {
+  id: __t.string(),
+  source: __t.string(),
+  updatedAt: __t.i64(),
+});
+export type ProfileLocation = __Infer<typeof ProfileLocation>;
 
 export const Report = __t.object("Report", {
   id: __t.string(),

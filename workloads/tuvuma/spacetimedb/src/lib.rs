@@ -93,8 +93,16 @@ pub struct Conversation {
     unread: u32,
     last_text: String,
     last_at: i64,
+    #[default(0i64)]
+    history_tail: i64,
+    #[default(false)]
+    history_ready: bool,
 }
-#[spacetimedb::table(accessor = message)]
+#[spacetimedb::table(
+    accessor = message,
+    index(accessor = history_order, btree(columns = [thread, history_rank])),
+    index(accessor = media_witness, btree(columns = [media_id, recipient, thread, first_media_share]))
+)]
 #[derive(Clone)]
 pub struct Message {
     #[primary_key]
@@ -111,6 +119,10 @@ pub struct Message {
     lat: f64,
     lng: f64,
     created_at: i64,
+    #[default(0i64)]
+    history_rank: i64,
+    #[default(false)]
+    first_media_share: bool,
 }
 #[spacetimedb::table(accessor = media_meta)]
 #[derive(Clone)]
@@ -686,6 +698,8 @@ pub fn action(ctx: &ReducerContext, payload: String) -> Result<(), String> {
             }
             let text = string(&v, "text", 4000)?;
             let media_id = string(&v, "mediaId", 80)?;
+            let conversation_thread = thread(&p.id, &target);
+            let mut first_media_share = false;
             if !media_id.is_empty() {
                 let m = ctx
                     .db
@@ -709,6 +723,14 @@ pub fn action(ctx: &ReducerContext, payload: String) -> Result<(), String> {
                 if !m.private && !m.approved {
                     return Err("photo_pending_review".into());
                 }
+                first_media_share = m.private
+                    && ctx
+                        .db
+                        .message()
+                        .media_witness()
+                        .filter((&media_id, &target, &conversation_thread, true))
+                        .next()
+                        .is_none();
             }
             let location = v["lat"].is_number() && v["lng"].is_number();
             let (lat, lng) = if location {
@@ -729,17 +751,26 @@ pub fn action(ctx: &ReducerContext, payload: String) -> Result<(), String> {
             } else {
                 "📷".into()
             };
-            let created_at = now(ctx).max(
-                ctx.db
-                    .conversation()
-                    .id()
-                    .find(key(&p.id, &target, "conversation"))
-                    .map(|c| c.last_at + 1)
-                    .unwrap_or(0),
-            );
+            let previous = ctx
+                .db
+                .conversation()
+                .id()
+                .find(key(&p.id, &target, "conversation"));
+            let created_at = now(ctx).max(match &previous {
+                Some(c) => c.last_at.checked_add(1).ok_or("history_limit")?,
+                None => 0,
+            });
+            let history_ready = previous.as_ref().is_none_or(|c| c.history_ready);
+            let mut history_tail = previous.as_ref().map(|c| c.history_tail).unwrap_or(0);
+            let history_rank = if history_ready {
+                history_tail = history_tail.checked_sub(1).ok_or("history_limit")?;
+                history_tail
+            } else {
+                0
+            };
             ctx.db.message().insert(Message {
                 id,
-                thread: thread(&p.id, &target),
+                thread: conversation_thread,
                 sender: p.id.clone(),
                 recipient: target.clone(),
                 text,
@@ -748,6 +779,8 @@ pub fn action(ctx: &ReducerContext, payload: String) -> Result<(), String> {
                 lat,
                 lng,
                 created_at,
+                history_rank,
+                first_media_share,
             });
             for (owner, peer, incoming) in [(&p.id, &target, false), (&target, &p.id, true)] {
                 let k = key(owner, peer, "conversation");
@@ -767,6 +800,8 @@ pub fn action(ctx: &ReducerContext, payload: String) -> Result<(), String> {
                     },
                     last_text: last.clone(),
                     last_at: created_at,
+                    history_tail,
+                    history_ready,
                 };
                 if existing.is_some() {
                     ctx.db.conversation().id().update(c);
@@ -1000,6 +1035,96 @@ pub fn upload(
     Ok(())
 }
 
+#[spacetimedb::reducer]
+pub fn backfill_history(ctx: &ReducerContext, a: String, b: String) -> Result<(), String> {
+    if ctx
+        .db
+        .config()
+        .id()
+        .find(0)
+        .is_none_or(|c| c.owner != ctx.sender())
+    {
+        return Err("forbidden".into());
+    }
+    let mut left = ctx
+        .db
+        .conversation()
+        .id()
+        .find(key(&a, &b, "conversation"))
+        .ok_or("conversation_unavailable")?;
+    let mut right = ctx
+        .db
+        .conversation()
+        .id()
+        .find(key(&b, &a, "conversation"))
+        .ok_or("conversation_unavailable")?;
+    if a == b
+        || left.history_tail != right.history_tail
+        || left.history_ready != right.history_ready
+        || left.last_at != right.last_at
+    {
+        return Err("history_index_inconsistent".into());
+    }
+    if left.history_ready {
+        return Ok(());
+    }
+    // Legacy migration may scan this thread; at most 198 message and two conversation records change.
+    let mut rows: Vec<_> = ctx.db.message().thread().filter(&thread(&a, &b)).collect();
+    rows.sort_by_key(|m| m.created_at);
+    if rows
+        .windows(2)
+        .any(|pair| pair[0].created_at == pair[1].created_at)
+    {
+        return Err("history_timestamp_collision".into());
+    }
+    if rows.last().is_none_or(|m| m.created_at != left.last_at) {
+        return Err("history_index_inconsistent".into());
+    }
+    let completed = usize::try_from(-i128::from(left.history_tail))
+        .map_err(|_| "history_index_inconsistent")?;
+    if completed > rows.len() {
+        return Err("history_index_inconsistent".into());
+    }
+    for (i, m) in rows.iter().enumerate() {
+        let expected = if i < completed { -(i as i128 + 1) } else { 0 };
+        if i128::from(m.history_rank) != expected {
+            return Err("history_index_inconsistent".into());
+        }
+    }
+    let ready = rows.len() - completed <= 198;
+    for mut m in rows.into_iter().skip(completed).take(198) {
+        left.history_tail = left.history_tail.checked_sub(1).ok_or("history_limit")?;
+        m.history_rank = left.history_tail;
+        if let Some(media) = ctx
+            .db
+            .media_meta()
+            .id()
+            .find(&m.media_id)
+            .filter(|media| media.private)
+        {
+            if media.owner != m.sender {
+                return Err("history_media_inconsistent".into());
+            }
+            if !m.first_media_share {
+                m.first_media_share = ctx
+                    .db
+                    .message()
+                    .media_witness()
+                    .filter((&m.media_id, &m.recipient, &m.thread, true))
+                    .next()
+                    .is_none();
+            }
+        }
+        ctx.db.message().id().update(m);
+    }
+    left.history_ready = ready;
+    right.history_tail = left.history_tail;
+    right.history_ready = ready;
+    ctx.db.conversation().id().update(left);
+    ctx.db.conversation().id().update(right);
+    Ok(())
+}
+
 fn delete_media(ctx: &ReducerContext, id: &str) {
     ctx.db.media_thumbnail().id().delete(id.to_string());
     ctx.db.media_blob().id().delete(id.to_string());
@@ -1155,13 +1280,98 @@ fn media_allowed(ctx: &ViewContext, p: &Profile, m: &MediaMeta) -> bool {
     if !m.private {
         return m.approved || admin!(ctx);
     }
-    consent(ctx, &p.id, &owner.id)
-        && ctx
+    if !consent(ctx, &p.id, &owner.id) {
+        return false;
+    }
+    let conversation_thread = thread(&p.id, &owner.id);
+    if ctx
+        .db
+        .conversation()
+        .id()
+        .find(key(&p.id, &owner.id, "conversation"))
+        .is_some_and(|c| c.history_ready)
+    {
+        ctx.db
+            .message()
+            .media_witness()
+            .filter((&m.id, &p.id, &conversation_thread, true))
+            .next()
+            .is_some()
+    } else {
+        ctx.db
+            .message()
+            .thread()
+            .filter(&conversation_thread)
+            .any(|msg| msg.media_id == m.id && msg.recipient == p.id)
+    }
+}
+
+fn first_history_rank(tail: i64, before: i64, mut timestamp: impl FnMut(i64) -> i64) -> i64 {
+    if before == 0 {
+        return tail;
+    }
+    let (mut low, mut high) = (i128::from(tail), 0i128);
+    while low < high {
+        let mid = low + (high - low) / 2;
+        if timestamp(mid as i64) < before {
+            high = mid;
+        } else {
+            low = mid + 1;
+        }
+    }
+    low as i64
+}
+
+fn history_page(ctx: &ViewContext, a: &str, b: &str, before: i64) -> Vec<Message> {
+    let conversation_thread = thread(a, b);
+    if let Some(c) = ctx
+        .db
+        .conversation()
+        .id()
+        .find(key(a, b, "conversation"))
+        .filter(|c| c.history_ready)
+    {
+        assert!(c.history_tail < 0, "history_index_inconsistent");
+        let start = first_history_rank(c.history_tail, before, |rank| {
+            ctx.db
+                .message()
+                .history_order()
+                .filter((&conversation_thread, rank))
+                .next()
+                .expect("history_index_inconsistent")
+                .created_at
+        });
+        if start == 0 {
+            return vec![];
+        }
+        let end = (i128::from(start) + 49).min(-1) as i64;
+        // The host eagerly materializes ranges, so bound the numeric keys rather than taking an open range.
+        let mut rows: Vec<_> = ctx
+            .db
+            .message()
+            .history_order()
+            .filter((&conversation_thread, start..=end))
+            .collect();
+        assert_eq!(
+            rows.len() as i128,
+            i128::from(end) - i128::from(start) + 1,
+            "history_index_inconsistent"
+        );
+        rows.reverse();
+        rows
+    } else {
+        let mut rows: Vec<_> = ctx
             .db
             .message()
             .thread()
-            .filter(&thread(&p.id, &owner.id))
-            .any(|msg| msg.media_id == m.id && msg.recipient == p.id)
+            .filter(&conversation_thread)
+            .filter(|m| before == 0 || m.created_at < before)
+            .collect();
+        rows.sort_by_key(|m| std::cmp::Reverse(m.created_at));
+        rows.truncate(50);
+        rows.reverse();
+        rows
+    }
 }
 
 #[derive(SpacetimeType)]
@@ -1252,17 +1462,7 @@ pub fn snapshot(ctx: &ViewContext) -> Vec<Snapshot> {
         .find(&s.conversation)
         .filter(|o| visible(ctx, &p.id, o));
     if let Some(other) = &conversation_profile {
-        let mut rows: Vec<_> = ctx
-            .db
-            .message()
-            .thread()
-            .filter(&thread(&p.id, &other.id))
-            .filter(|m| s.before == 0 || m.created_at < s.before)
-            .collect();
-        rows.sort_by_key(|m| std::cmp::Reverse(m.created_at));
-        rows.truncate(50);
-        rows.reverse();
-        for m in rows {
+        for m in history_page(ctx, &p.id, &other.id, s.before) {
             let media = ctx
                 .db
                 .media_meta()
@@ -1350,5 +1550,49 @@ pub fn authorized_media(ctx: &ViewContext) -> Vec<AuthorizedMedia> {
             })
             .into_iter()
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod history_tests {
+    use super::first_history_rank;
+
+    #[test]
+    fn timestamp_cutoffs_preserve_ties_and_gaps() {
+        let times = [30, 20, 20, 10];
+        for (before, expected) in [
+            (0, -4),
+            (31, -4),
+            (30, -3),
+            (21, -3),
+            (20, -1),
+            (11, -1),
+            (10, 0),
+            (i64::MIN, 0),
+            (i64::MAX, -4),
+        ] {
+            let mut probes = 0;
+            let result = first_history_rank(-4, before, |rank| {
+                probes += 1;
+                times[(rank + 4) as usize]
+            });
+            assert_eq!(result, expected, "cutoff {before}");
+            assert!(probes <= 3);
+        }
+    }
+
+    #[test]
+    fn full_rank_domain_needs_at_most_64_point_reads() {
+        for (before, expected) in [(i64::MIN, 0), (-1, 0), (1, 0), (i64::MAX, i64::MIN + 2)] {
+            let mut probes = 0;
+            assert_eq!(
+                first_history_rank(i64::MIN, before, |rank| {
+                    probes += 1;
+                    rank.saturating_neg()
+                }),
+                expected
+            );
+            assert!(probes <= 64);
+        }
     }
 }

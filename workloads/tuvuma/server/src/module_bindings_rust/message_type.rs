@@ -17,6 +17,8 @@ pub struct Message {
     pub lat: f64,
     pub lng: f64,
     pub created_at: i64,
+    pub history_rank: i64,
+    pub first_media_share: bool,
 }
 
 impl __sdk::InModule for Message {
@@ -37,6 +39,8 @@ pub struct MessageCols {
     pub lat: __sdk::__query_builder::Col<Message, f64>,
     pub lng: __sdk::__query_builder::Col<Message, f64>,
     pub created_at: __sdk::__query_builder::Col<Message, i64>,
+    pub history_rank: __sdk::__query_builder::Col<Message, i64>,
+    pub first_media_share: __sdk::__query_builder::Col<Message, bool>,
 }
 
 impl __sdk::__query_builder::HasCols for Message {
@@ -53,6 +57,8 @@ impl __sdk::__query_builder::HasCols for Message {
             lat: __sdk::__query_builder::Col::new(table_name, "lat"),
             lng: __sdk::__query_builder::Col::new(table_name, "lng"),
             created_at: __sdk::__query_builder::Col::new(table_name, "created_at"),
+            history_rank: __sdk::__query_builder::Col::new(table_name, "history_rank"),
+            first_media_share: __sdk::__query_builder::Col::new(table_name, "first_media_share"),
         }
     }
 }

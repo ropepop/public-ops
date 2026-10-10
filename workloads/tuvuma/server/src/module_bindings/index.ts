@@ -35,6 +35,7 @@ import {
 
 // Import all reducer arg schemas
 import ActionReducer from "./action_reducer";
+import BackfillHistoryReducer from "./backfill_history_reducer";
 import BeginLinkReducer from "./begin_link_reducer";
 import ClaimAccountReducer from "./claim_account_reducer";
 import ConfigureReducer from "./configure_reducer";
@@ -73,6 +74,7 @@ const tablesSchema = __schema({
 /** The schema information for all reducers in this module. This is defined the same way as the reducers would have been defined in the server, except the body of the reducer is omitted in code generation. */
 const reducersSchema = __reducers(
   __reducerSchema("action", ActionReducer),
+  __reducerSchema("backfill_history", BackfillHistoryReducer),
   __reducerSchema("begin_link", BeginLinkReducer),
   __reducerSchema("claim_account", ClaimAccountReducer),
   __reducerSchema("configure", ConfigureReducer),

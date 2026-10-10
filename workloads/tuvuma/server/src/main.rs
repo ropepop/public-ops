@@ -23,7 +23,7 @@ use std::{
     collections::HashMap,
     net::SocketAddr,
     path::{Component, PathBuf},
-    sync::Arc,
+    sync::{Arc, Mutex as StdMutex},
     time::{Duration, Instant},
 };
 use tokio::sync::{Mutex, OnceCell, Semaphore};
@@ -94,13 +94,41 @@ struct Config {
 }
 struct App {
     config: Config,
-    sessions: Mutex<HashMap<String, Arc<OnceCell<Arc<Session>>>>>,
+    sessions: SessionCache,
     uploader: Mutex<Option<Arc<Session>>>,
     requests: Mutex<HashMap<String, (u64, usize, usize)>>,
     health: Mutex<Option<(Instant, bool)>>,
     discovery: Mutex<Option<Value>>,
     images: Arc<Semaphore>,
     http: reqwest::Client,
+}
+
+type SessionCell = Arc<OnceCell<Arc<Session>>>;
+type SessionCache = StdMutex<HashMap<String, SessionCell>>;
+
+struct SessionReservation<'a> {
+    cache: &'a SessionCache,
+    token: &'a str,
+    cell: Option<SessionCell>,
+}
+
+impl Drop for SessionReservation<'_> {
+    fn drop(&mut self) {
+        let mut cache = self.cache.lock().unwrap();
+        let cell = self.cell.take().unwrap();
+        let current = cache
+            .get(self.token)
+            .is_some_and(|saved| Arc::ptr_eq(saved, &cell));
+        // Drop this waiter under the map lock so simultaneous cancellations agree on the last owner.
+        drop(cell);
+        if current
+            && cache
+                .get(self.token)
+                .is_some_and(|saved| saved.get().is_none() && Arc::strong_count(saved) == 1)
+        {
+            cache.remove(self.token);
+        }
+    }
 }
 
 fn now_ms() -> u64 {
@@ -231,7 +259,7 @@ impl App {
             return Err("not_authenticated".into());
         }
         let cell = {
-            let mut sessions = self.sessions.lock().await;
+            let mut sessions = self.sessions.lock().unwrap();
             if sessions
                 .get(token)
                 .and_then(|cell| cell.get())
@@ -244,24 +272,24 @@ impl App {
             }
             sessions.entry(token.into()).or_default().clone()
         };
-        match cell
+        let reservation = SessionReservation {
+            cache: &self.sessions,
+            token,
+            cell: Some(cell),
+        };
+        let session = reservation
+            .cell
+            .as_ref()
+            .unwrap()
             .get_or_try_init(|| database::connect(&self.config, Some(token.to_owned())))
-            .await
-        {
-            Ok(session) => {
-                session.touch();
-                Ok(session.clone())
-            }
-            Err(error) => {
-                self.sessions.lock().await.remove(token);
-                Err(error)
-            }
-        }
+            .await?;
+        session.touch();
+        Ok(session.clone())
     }
-    async fn retain(&self, s: Arc<Session>) {
+    fn retain(&self, s: Arc<Session>) {
         self.sessions
             .lock()
-            .await
+            .unwrap()
             .insert(s.token.clone(), Arc::new(OnceCell::new_with(Some(s))));
     }
     async fn upload_session(&self) -> Result<Arc<Session>> {
@@ -364,7 +392,7 @@ async fn handle(
             return Err("adults_only".into());
         }
         let token = cookie(headers, "tuvuma_session");
-        if token.is_empty() && app.sessions.lock().await.len() >= 256 {
+        if token.is_empty() && app.sessions.lock().unwrap().len() >= 256 {
             return Err("capacity_unavailable".into());
         }
         let s = if token.is_empty() {
@@ -384,7 +412,7 @@ async fn handle(
             )
         })
         .await?;
-        app.retain(s.clone()).await;
+        app.retain(s.clone());
         let data = s.snapshot().await?;
         let mut response = session_response(&app, data);
         app.set_cookie(
@@ -558,7 +586,7 @@ async fn handle(
             let result = reducer(&s, |done| s.conn.reducers.leave_then(done)).await;
             let _ = s.events.send(database::Change::Closed);
             s.disconnect();
-            app.sessions.lock().await.remove(token);
+            app.sessions.lock().unwrap().remove(token);
             result?;
         }
         let mut response = json_response(200, json!({"ok":true}));
@@ -725,6 +753,52 @@ async fn provision_uploader(uri: &str, database: &str, target: &str) -> Result<(
     Ok(())
 }
 
+#[cfg(test)]
+mod session_reservation_tests {
+    use super::*;
+
+    fn reserve<'a>(cache: &'a SessionCache, token: &'a str) -> SessionReservation<'a> {
+        let cell = cache
+            .lock()
+            .unwrap()
+            .entry(token.into())
+            .or_default()
+            .clone();
+        SessionReservation {
+            cache,
+            token,
+            cell: Some(cell),
+        }
+    }
+
+    #[test]
+    fn only_the_last_waiter_releases_an_empty_reservation() {
+        let cache = SessionCache::default();
+        let first = reserve(&cache, "same-session");
+        let second = reserve(&cache, "same-session");
+        assert!(Arc::ptr_eq(
+            first.cell.as_ref().unwrap(),
+            second.cell.as_ref().unwrap()
+        ));
+        drop(first);
+        assert_eq!(cache.lock().unwrap().len(), 1);
+        drop(second);
+        assert!(cache.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn an_old_waiter_cannot_remove_its_replacement() {
+        let cache = SessionCache::default();
+        let old = reserve(&cache, "same-session");
+        cache.lock().unwrap().remove("same-session");
+        let replacement = reserve(&cache, "same-session");
+        drop(old);
+        assert_eq!(cache.lock().unwrap().len(), 1);
+        drop(replacement);
+        assert!(cache.lock().unwrap().is_empty());
+    }
+}
+
 #[tokio::main(flavor = "multi_thread", worker_threads = 2)]
 async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     match std::env::args().nth(1).as_deref() {
@@ -802,7 +876,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
             .await?;
     let app = Arc::new(App {
         config,
-        sessions: Mutex::new(HashMap::new()),
+        sessions: StdMutex::new(HashMap::new()),
         uploader: Mutex::new(None),
         requests: Mutex::new(HashMap::new()),
         health: Mutex::new(None),
@@ -816,18 +890,21 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let reap = tokio::spawn(async move {
         loop {
             tokio::time::sleep(Duration::from_secs(30)).await;
-            reap_app.sessions.lock().await.retain(|_, cell| {
-                cell.get().is_none_or(|s| {
-                    if !s.active()
-                        || (s.clients.load(std::sync::atomic::Ordering::Relaxed) == 0
-                            && s.idle_ms() > 120000)
-                    {
-                        s.disconnect();
-                        false
-                    } else {
-                        true
-                    }
-                })
+            reap_app.sessions.lock().unwrap().retain(|_, cell| {
+                cell.get().map_or_else(
+                    || Arc::strong_count(cell) > 1,
+                    |s| {
+                        if !s.active()
+                            || (s.clients.load(std::sync::atomic::Ordering::Relaxed) == 0
+                                && s.idle_ms() > 120000)
+                        {
+                            s.disconnect();
+                            false
+                        } else {
+                            true
+                        }
+                    },
+                )
             });
             reap_app
                 .requests
@@ -871,7 +948,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     });
     reap.abort();
     let _ = shutdown_tx.send(true);
-    for cell in app.sessions.lock().await.values() {
+    for cell in app.sessions.lock().unwrap().values() {
         if let Some(s) = cell.get() {
             s.disconnect();
         }

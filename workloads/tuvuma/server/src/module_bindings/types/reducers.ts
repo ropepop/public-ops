@@ -7,6 +7,7 @@ import { type Infer as __Infer } from "spacetimedb";
 
 // Import all reducer arg schemas
 import ActionReducer from "../action_reducer";
+import BackfillHistoryReducer from "../backfill_history_reducer";
 import BeginLinkReducer from "../begin_link_reducer";
 import ClaimAccountReducer from "../claim_account_reducer";
 import ConfigureReducer from "../configure_reducer";
@@ -17,6 +18,7 @@ import SelectMediaReducer from "../select_media_reducer";
 import UploadReducer from "../upload_reducer";
 
 export type ActionParams = __Infer<typeof ActionReducer>;
+export type BackfillHistoryParams = __Infer<typeof BackfillHistoryReducer>;
 export type BeginLinkParams = __Infer<typeof BeginLinkReducer>;
 export type ClaimAccountParams = __Infer<typeof ClaimAccountReducer>;
 export type ConfigureParams = __Infer<typeof ConfigureReducer>;

@@ -16,6 +16,7 @@ integration-test: server-build
 	cd server && npm run test:integration
 	cd server && npm run test:auth
 	cd server && node test/transport.mjs
+	cd server && node --import tsx test/history-integration.ts
 
 deployment-check:
 	bash test-deployment.sh

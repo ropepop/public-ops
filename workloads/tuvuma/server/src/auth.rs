@@ -278,6 +278,6 @@ pub async fn callback(app: &App, headers: &HeaderMap, url: &url::Url) -> Result<
         30 * 86400,
     )?;
     app.set_cookie(headers, &mut response, "tuvuma_auth", "", 0)?;
-    app.retain(s).await;
+    app.retain(s);
     Ok(response)
 }

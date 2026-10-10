@@ -79,6 +79,7 @@ for component in $components; do
       (cd workloads/satiksme-bot/web-client && npm run build:arrow)
       cargo test --locked --manifest-path workloads/satiksme-bot/spacetimedb-rust/Cargo.toml ;;
     tuvuma)
+      if [[ -z "${TUVUMA_BASELINE_WASM:-}" ]]; then fixture_history 2e63151e8835890e5df02b0ec52af573ded7b4ef; fi
       make -C workloads/tuvuma check
       cargo test --locked --manifest-path workloads/tuvuma/server/Cargo.toml
       cargo test --locked --manifest-path workloads/tuvuma/spacetimedb/Cargo.toml
