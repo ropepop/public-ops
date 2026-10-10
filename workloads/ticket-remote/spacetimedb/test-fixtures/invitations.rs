@@ -158,3 +158,50 @@ pub fn fixture_expire_code_owner(ctx: &ReducerContext, id: String) -> Result<(),
     ctx.db.ticketremote_control_code_owner().id().update(owner);
     Ok(())
 }
+
+#[spacetimedb::reducer]
+pub fn fixture_limit_history(ctx: &ReducerContext, email: String, kind: String, id: String, ageMillis: i64) -> Result<(), String> {
+    require_service(ctx)?;
+    let clock = now(ctx);
+    ctx.db.ticketremote_member_limit_event().insert(TicketremoteMemberLimitEvent {
+        id: member_limit_event_id(DEFAULT_TICKET_ID, &email, &kind, &id), ticketId: DEFAULT_TICKET_ID.into(),
+        email: email.clone(), ownerPublicId: account_public_id(&email), kind, correlationId: id,
+        counted: true, enforcementMode: "enforced".into(), admittedAt: add_ms(&clock, -ageMillis),
+        updatedAt: clock.clone(), expiresAt: add_ms(&clock, MEMBER_LIMIT_EVENT_TTL_MS),
+    });
+    Ok(())
+}
+#[spacetimedb::reducer]
+pub fn fixture_limit_admission(ctx: &ReducerContext, email: String, kind: String, id: String, allowed: bool, retryMillis: i64) -> Result<(), String> {
+    require_service(ctx)?;
+    let result = admit_member_limit_event(ctx, DEFAULT_TICKET_ID, &email, &kind, &id, &add_ms(&now(ctx), retryMillis))?;
+    assert_eq!(result.allowed, allowed);
+    Ok(())
+}
+
+#[spacetimedb::table(accessor = fixture_ledger_snapshot)]
+pub struct FixtureLedgerSnapshot { #[primary_key] pub id: String, pub rowsJson: String }
+#[spacetimedb::reducer]
+pub fn fixture_snapshot_limits(ctx: &ReducerContext, compare: bool) -> Result<(), String> {
+    require_service(ctx)?;
+    let mut rows: Vec<_> = ctx.db.ticketremote_member_limit_event().iter().map(|v|
+        serde_json::json!([v.id,v.ticketId,v.email,v.ownerPublicId,v.kind,v.correlationId,v.counted,v.enforcementMode,v.admittedAt,v.updatedAt,v.expiresAt])).collect();
+    rows.sort_by_key(|v| v[0].as_str().unwrap().to_string());
+    let json = serde_json::to_string(&rows).unwrap();
+    if compare { assert_eq!(ctx.db.fixture_ledger_snapshot().id().find("limits".to_string()).unwrap().rowsJson, json); }
+    else { ctx.db.fixture_ledger_snapshot().insert(FixtureLedgerSnapshot { id: "limits".into(), rowsJson: json }); }
+    Ok(())
+}
+#[spacetimedb::reducer]
+pub fn fixture_finish_open(ctx: &ReducerContext, id: String, dispatched: bool) -> Result<(), String> {
+    require_service(ctx)?;
+    let row = ctx.db.ticketremote_ticket_action_v3().id().find(ticket_action_v3_row_id(DEFAULT_TICKET_ID,"pixel",&id)).unwrap();
+    let command_id = ticket_action_v3_command_id(DEFAULT_TICKET_ID,"pixel",&id);
+    assert_eq!(ctx.db.ticketremote_stream_command().id().find(&command_id).is_some(), dispatched);
+    if dispatched {
+        ctx.db.ticketremote_ticket_action_v3().id().update(TicketremoteTicketActionV3 { status: "succeeded".into(), ..row });
+        ctx.db.ticketremote_stream_command().id().delete(command_id);
+        promote_ticket_action_v3_queue(ctx, DEFAULT_TICKET_ID, "pixel", &now(ctx));
+    } else { assert_eq!(row.reason, "opening_window_limit"); }
+    Ok(())
+}

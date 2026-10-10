@@ -13,6 +13,7 @@ test('client receives state without newer WebKit APIs and keeps heartbeat failur
           contents: 'export function installCspSafeSpacetimeCodecs() {}', loader: 'js' }));
       }
     }] });
+  let openingProjectionPresent = true;
   const connections = [], statuses = [], states = [], calls = [];
   const ownLimits = { id: `fixture:${'a'.repeat(64)}:member-limits`, ticketId: 'fixture',
     ownerPublicId: '1xmu', registrationCount: 1, serverAt: new Date().toISOString() };
@@ -24,7 +25,7 @@ test('client receives state without newer WebKit APIs and keeps heartbeat failur
       const handlers = {}, subscription = {};
       const connection = { db: new Proxy({}, { has: () => true, get: (_target, name) => ({
         iter: () => ['ticketremoteMemberLimits', 'ticketremoteMemberLimitState'].includes(name)
-          ? [foreignLimits, ownLimits] : [] }) }),
+          ? [foreignLimits, ownLimits] : name === 'ticketremoteMemberOpeningLimits' && openingProjectionPresent ? [{...foreignLimits, openingCount: 4}, {...ownLimits, openingCount: 1, openingAllowed: true}] : [] }) }),
         handlers, subscription, disconnect() {},
         reducers: {
           ticketremoteMemberRefreshLimitState: () => {
@@ -66,6 +67,8 @@ test('client receives state without newer WebKit APIs and keeps heartbeat failur
   first.subscription.applied();
   assert.equal(states.length, 1, 'subscription delivers state without DecompressionStream');
   assert.equal(states[0].memberLimits.registrationCount, 1, 'full account key excludes a colliding alias');
+  assert.equal(states[0].memberLimits.openingCount, 1);
+  assert(first.subscription.queries.includes('SELECT * FROM ticketremote_member_opening_limits'));
   assert(first.subscription.queries.includes('SELECT * FROM ticketremote_member_limits'));
   assert(!first.subscription.queries.some(query => query.includes('ticketremote_member_limit_state')));
   await new Promise(setImmediate);
@@ -74,6 +77,11 @@ test('client receives state without newer WebKit APIs and keeps heartbeat failur
   assert.equal(calls.filter(([kind]) => kind === 'limit_refresh').length, 1);
   assert.equal(statuses.some(([status]) => status === 'limit_refresh_failed'), false,
     'the SDK reducer path can create a promise without native Promise.withResolvers');
+  openingProjectionPresent = false;
+  await client.refreshLimitState();
+  assert.equal(states.at(-1).memberLimits, null, 'partial upgrade projections wait instead of inventing exhausted quota');
+  openingProjectionPresent = true;
+  await client.refreshLimitState();
   client.heartbeat();
   client.connect();const second=connections[1];second.handlers.connect(second);await Promise.resolve();
   client.heartbeat();

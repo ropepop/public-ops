@@ -142,6 +142,7 @@ export function adminRedetectTicketActionV3TerminalMessage(action) {
 export function ticketMemberLimitBlocks(limits, kind) {
   if (!limits) return true;
   if (limits.effectiveLimited === false) return false;
+  if (kind === 'opening') return limits.openingAllowed !== true;
   if (kind === 'registration') return limits.registrationAllowed !== true;
   if (kind === 'control_code') return limits.controlCodeAllowed !== true;
   return true;

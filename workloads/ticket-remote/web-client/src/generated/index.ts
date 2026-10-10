@@ -61,6 +61,7 @@ import TicketremoteMemberCheckinGroupsRow from "./ticketremote_member_checkin_gr
 import TicketremoteMemberHdrBoostStateRow from "./ticketremote_member_hdr_boost_state_table";
 import TicketremoteMemberHdrStateRow from "./ticketremote_member_hdr_state_table";
 import TicketremoteMemberLimitsRow from "./ticketremote_member_limits_table";
+import TicketremoteMemberOpeningLimitsRow from "./ticketremote_member_opening_limits_table";
 import TicketremoteMemberStreamStateRow from "./ticketremote_member_stream_state_table";
 import TicketremoteMemberTicketSwitchRow from "./ticketremote_member_ticket_switch_table";
 import TicketremoteOwnerViviCredentialsRow from "./ticketremote_owner_vivi_credentials_table";
@@ -278,6 +279,13 @@ const tablesSchema = __schema({
     constraints: [
     ],
   }, TicketremoteMemberLimitsRow),
+  ticketremote_member_opening_limits: __table({
+    name: 'ticketremote_member_opening_limits',
+    indexes: [
+    ],
+    constraints: [
+    ],
+  }, TicketremoteMemberOpeningLimitsRow),
   ticketremote_member_stream_state: __table({
     name: 'ticketremote_member_stream_state',
     indexes: [

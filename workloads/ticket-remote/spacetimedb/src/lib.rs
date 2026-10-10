@@ -52,11 +52,13 @@ const CLEANUP_BATCH_SIZE: u32 = 500;
 // drain a burst without violating the six-hour retention contract for days.
 const CLEANUP_INTERVAL_SECS: u64 = 60;
 const PHONE_KEEPALIVE_MS: i64 = 60_000;
-const CONTROL_CODE_RATE_LIMIT: usize = 2;
-const CONTROL_CODE_RATE_WINDOW_MS: i64 = 60_000;
-const REGISTRATION_RATE_INTERVAL_MS: i64 = 30_000;
-const REGISTRATION_RATE_LIMIT: usize = 10;
-const REGISTRATION_RATE_WINDOW_MS: i64 = 60 * 60 * 1000;
+const CONTROL_CODE_RATE_LIMIT: usize = 5;
+const CONTROL_CODE_RATE_WINDOW_MS: i64 = 45 * 60 * 1000;
+const REGISTRATION_RATE_INTERVAL_MS: i64 = 15_000;
+const OPENING_RATE_LIMIT: usize = 5;
+const OPENING_RATE_WINDOW_MS: i64 = 30 * 60 * 1000;
+const REGISTRATION_RATE_LIMIT: usize = 5;
+const REGISTRATION_RATE_WINDOW_MS: i64 = 30 * 60 * 1000;
 const MEMBER_LIMIT_EVENT_TTL_MS: i64 = 30 * 24 * 60 * 60 * 1000;
 const MEMBER_ACTIVITY_RETENTION_DAYS: u64 = 37;
 const CONTROL_CODE_REQUEST_TTL_MS: i64 = 5 * 60_000;
@@ -1059,6 +1061,24 @@ pub struct TicketremoteMemberLimitState {
     pub serverAt: String,
 }
 
+/// Additive private projection preserves the populated registration table schema.
+#[spacetimedb::table(accessor = ticketremote_member_opening_limit_state)]
+#[derive(Clone)]
+pub struct TicketremoteMemberOpeningLimitState {
+    #[primary_key]
+    pub id: String,
+    #[index(btree)]
+    pub ticketId: String,
+    pub openingAllowed: bool,
+    pub openingReason: String,
+    pub openingCount: u32,
+    pub openingLimit: u32,
+    pub openingWindowSeconds: u32,
+    pub openingRetryAt: String,
+    pub updatedAt: String,
+    pub serverAt: String,
+}
+
 /// Sanitized browser projection for one authenticated account's HDR choice.
 /// The browser subscribes only to its opaque account key; no email, media,
 /// device data, ticket content, or capability decision is stored here.
@@ -1519,6 +1539,14 @@ pub fn ticketremote_member_limits_view(ctx: &ViewContext) -> Vec<TicketremoteMem
         .into_iter().collect()
 }
 
+#[spacetimedb::view(accessor = ticketremote_member_opening_limits, public, primary_key = id)]
+pub fn ticketremote_member_opening_limits_view(ctx: &ViewContext) -> Vec<TicketremoteMemberOpeningLimitState> {
+    let Some(binding) = member_view_binding(ctx, false) else { return Vec::new(); };
+    ctx.db.ticketremote_member_opening_limit_state().id()
+        .find(member_limit_state_id(&binding.ticketId, &binding.email))
+        .into_iter().collect()
+}
+
 #[derive(Clone, SpacetimeType)]
 pub struct TicketremoteServiceControlCodeDelivery {
     pub requestId: String,
@@ -1820,6 +1848,8 @@ fn ticket_action_v3_public_reason(value: &str, fallback: &str) -> String {
             "activation_rate_limited",
             "registration_interval",
             "registration_hour_limit",
+            "registration_window_limit",
+            "opening_window_limit",
             "activation_requires_unactivated_ticket",
             "activation_proof_stale",
             "activation_attempt_mismatch",
@@ -2863,6 +2893,12 @@ struct MemberLimitEvaluation {
     next_boundary_ms: i64,
 }
 
+// Older history may exceed the new cap; wait until fewer than the cap remain.
+fn rolling_limit_retry_at(sorted_times: &[i64], limit: usize, window_ms: i64) -> i64 {
+    if sorted_times.len() < limit { return 0; }
+    sorted_times[sorted_times.len() - limit].saturating_add(window_ms)
+}
+
 fn member_limit_evaluation(
     now_ms: i64,
     registration_admitted_at_ms: &[i64],
@@ -2888,14 +2924,12 @@ fn member_limit_evaluation(
         .map(|at| at.saturating_add(REGISTRATION_RATE_WINDOW_MS))
         .filter(|until| *until > now_ms)
         .unwrap_or(0);
-    let registration_quota_until = (registrations.len() >= REGISTRATION_RATE_LIMIT)
-        .then_some(registration_next_release_at_ms)
-        .unwrap_or(0);
+    let registration_quota_until = rolling_limit_retry_at(&registrations, REGISTRATION_RATE_LIMIT, REGISTRATION_RATE_WINDOW_MS);
     let registration_retry_at_ms = registration_interval_until.max(registration_quota_until);
     let registration_reason = if !effective_limited {
         "limits_bypassed"
     } else if registration_quota_until > now_ms {
-        "registration_hour_limit"
+        "registration_window_limit"
     } else if registration_interval_until > now_ms {
         "registration_interval"
     } else {
@@ -2910,11 +2944,7 @@ fn member_limit_evaluation(
         .filter(|at| *at > control_code_cutoff && *at <= now_ms)
         .collect();
     control_codes.sort_unstable();
-    let control_code_retry_at_ms = if control_codes.len() >= CONTROL_CODE_RATE_LIMIT {
-        control_codes[0].saturating_add(CONTROL_CODE_RATE_WINDOW_MS)
-    } else {
-        0
-    };
+    let control_code_retry_at_ms = rolling_limit_retry_at(&control_codes, CONTROL_CODE_RATE_LIMIT, CONTROL_CODE_RATE_WINDOW_MS);
     let control_code_reason = if !effective_limited {
         "limits_bypassed"
     } else if control_code_retry_at_ms > now_ms {
@@ -3219,10 +3249,10 @@ fn member_limit_counted_times(
 ) -> Vec<i64> {
     let ticket_id = clean_ticket_id(ticket_id);
     let email = clean_email(email);
-    let window_ms = if kind == "registration" {
-        REGISTRATION_RATE_WINDOW_MS
-    } else {
-        CONTROL_CODE_RATE_WINDOW_MS
+    let window_ms = match kind {
+        "registration" => REGISTRATION_RATE_WINDOW_MS,
+        "opening" => OPENING_RATE_WINDOW_MS,
+        _ => CONTROL_CODE_RATE_WINDOW_MS,
     };
     let cutoff = parse_time_ms(now).saturating_sub(window_ms);
     ctx.db
@@ -3231,7 +3261,7 @@ fn member_limit_counted_times(
         .filter((&ticket_id, &email, kind))
         .filter(|row| row.counted)
         .map(|row| parse_time_ms(&row.admittedAt))
-        .filter(|at| *at > cutoff)
+        .filter(|at| *at > cutoff && *at <= parse_time_ms(now))
         .collect()
 }
 
@@ -3343,12 +3373,27 @@ fn refresh_member_limit_state(
     ctx.db.ticketremote_member_limit_state().id()
         .delete(format!("{}:{}:member-limits", ticket_id, account_public_id(&email)));
     let row = upsert_row!(ctx, ticketremote_member_limit_state, row);
+    let mut openings = member_limit_counted_times(ctx, &ticket_id, &email, "opening", now);
+    openings.sort_unstable();
+    let opening_retry_at = rolling_limit_retry_at(&openings, OPENING_RATE_LIMIT, OPENING_RATE_WINDOW_MS);
+    let opening_allowed = !effective_limited || opening_retry_at <= parse_time_ms(now);
+    upsert_row!(ctx, ticketremote_member_opening_limit_state, TicketremoteMemberOpeningLimitState {
+        id: member_limit_state_id(&ticket_id, &email), ticketId: ticket_id.clone(),
+        openingAllowed: opening_allowed,
+        openingReason: if !effective_limited { "limits_bypassed" } else if opening_allowed { "opening_allowed" } else { "opening_window_limit" }.into(),
+        openingCount: openings.len().min(u32::MAX as usize) as u32,
+        openingLimit: OPENING_RATE_LIMIT as u32,
+        openingWindowSeconds: (OPENING_RATE_WINDOW_MS / 1000) as u32,
+        openingRetryAt: timestamp_or_empty(opening_retry_at), updatedAt: now.into(), serverAt: now.into(),
+    });
+    let opening_boundary = openings.first().map(|at| at.saturating_add(OPENING_RATE_WINDOW_MS)).unwrap_or(0);
+    let next_boundary = [evaluation.next_boundary_ms, opening_boundary].into_iter().filter(|at| *at > parse_time_ms(now)).min().unwrap_or(0);
     replace_policy_boundary_timer(
         ctx,
         &ticket_id,
         "member",
         &email,
-        evaluation.next_boundary_ms,
+        next_boundary,
         now,
     );
     row
@@ -3364,7 +3409,7 @@ fn admit_member_limit_event(
 ) -> Result<MemberLimitAdmission, String> {
     let ticket_id = clean_ticket_id(ticket_id);
     let email = clean_email(email);
-    let kind = allowlisted(kind, &["registration", "control_code"], "");
+    let kind = allowlisted(kind, &["registration", "control_code", "opening"], "");
     if kind.is_empty() {
         return Err("invalid_member_limit_kind".into());
     }
@@ -3399,7 +3444,10 @@ fn admit_member_limit_event(
     }
     let current = refresh_member_limit_state(ctx, &ticket_id, &email, now);
     let effective_limited = current.effectiveLimited;
-    let (allowed, reason, retry_at) = if kind == "registration" {
+    let (allowed, reason, retry_at) = if kind == "opening" {
+        let opening = ctx.db.ticketremote_member_opening_limit_state().id().find(member_limit_state_id(&ticket_id, &email)).ok_or("opening_limit_state_missing")?;
+        (opening.openingAllowed, opening.openingReason, opening.openingRetryAt)
+    } else if kind == "registration" {
         (
             current.registrationAllowed,
             current.registrationReason,
@@ -4121,6 +4169,13 @@ fn request_ticket_action_v3_impl(
         }
         command_revision = expected_revision.clone();
     }
+    if target == "open_latest_unactivated" && source != "ticket_remote_schedule" && schedule_id.trim().is_empty() {
+        let admission = admit_member_limit_event(ctx, &ticket.id, email, "opening", action_id, now)?;
+        if !admission.allowed {
+            ticket_action_v3_finish_without_command(ctx, action_row, &admission.reason, now);
+            return ticket_action_v3_committed_rejection();
+        }
+    }
     if activation_target {
         let flow = if target == "register_current" {
             "menu_activate"
@@ -4321,6 +4376,7 @@ pub fn ticketremote_scheduled_policy_boundary(
                     .ticketremote_member_limit_state()
                     .id()
                     .delete(member_limit_state_id(&arg.ticketId, &arg.subjectId));
+                ctx.db.ticketremote_member_opening_limit_state().id().delete(member_limit_state_id(&arg.ticketId, &arg.subjectId));
             }
         }
         "switch" => {
@@ -7663,6 +7719,7 @@ fn deactivate_member_row(ctx: &ReducerContext, ticket_id: &str, email: &str, now
         .ticketremote_member_limit_state()
         .id()
         .delete(member_limit_state_id(ticket_id, email));
+    ctx.db.ticketremote_member_opening_limit_state().id().delete(member_limit_state_id(ticket_id, email));
     ctx.db.ticketremote_member_limit_state().id()
         .delete(format!("{}:{}:member-limits", clean_ticket_id(ticket_id), account_public_id(email)));
     ctx.db
@@ -9605,25 +9662,28 @@ mod tests {
     #[test]
     fn limits_expire_at_source_boundaries_and_bypass_never_consumes_authority() {
         let now = 10_000_000;
-        let ready = member_limit_evaluation(now, &[now - 30_000], &[now - 60_000, now], true);
+        let ready = member_limit_evaluation(now, &[now - 15_000], &[now - 2_700_000, now], true);
         assert!(ready.registration_allowed && ready.control_code_allowed);
         assert_eq!(ready.registration_count, 1);
         assert_eq!(ready.control_code_count, 1);
         let registrations: Vec<_> = (0..10).map(|i| now - i * 31_000).collect();
-        let blocked = member_limit_evaluation(now, &registrations, &[now - 1, now], true);
+        let codes: Vec<_> = (0..7).map(|i| now - i * 1_000).collect();
+        let blocked = member_limit_evaluation(now, &registrations, &codes, true);
         assert!(!blocked.registration_allowed && !blocked.control_code_allowed);
-        assert_eq!(blocked.registration_reason, "registration_hour_limit");
-        assert_eq!(
-            blocked.registration_retry_at_ms,
-            now - 9 * 31_000 + 3_600_000
-        );
-        assert_eq!(blocked.control_code_retry_at_ms, now - 1 + 60_000);
-        let bypass = member_limit_evaluation(now, &registrations, &[now - 1, now], false);
+        assert_eq!(blocked.registration_reason, "registration_window_limit");
+        assert_eq!(blocked.registration_retry_at_ms, now - 4 * 31_000 + 1_800_000);
+        assert_eq!(blocked.control_code_retry_at_ms, now - 4 * 1_000 + 2_700_000);
+        let released = member_limit_evaluation(blocked.registration_retry_at_ms, &registrations, &codes, true);
+        assert!(released.registration_allowed);
+        assert_eq!(released.registration_count, 4);
+        let cooldown = member_limit_evaluation(now, &[now - 14_999], &[], true);
+        assert!(!cooldown.registration_allowed);
+        assert_eq!(cooldown.registration_retry_at_ms, now + 1);
+        let bypass = member_limit_evaluation(now, &registrations, &codes, false);
         assert!(bypass.registration_allowed && bypass.control_code_allowed);
         assert_eq!(bypass.registration_count, 10);
         assert_eq!(bypass.registration_reason, "limits_bypassed");
-        let old_or_future =
-            member_limit_evaluation(now, &[now - 3_600_000, now + 1], &[now + 1], true);
+        let old_or_future = member_limit_evaluation(now, &[now - 1_800_000, now + 1], &[now - 2_700_000, now + 1], true);
         assert_eq!(old_or_future.registration_count, 0);
         assert_eq!(old_or_future.control_code_count, 0);
     }

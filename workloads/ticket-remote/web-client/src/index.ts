@@ -522,6 +522,7 @@ class TicketSpacetimeClient {
       `SELECT * FROM ticketremote_member_hdr_state WHERE ticketId = ${ticket} AND accountScopeId = ${accountScopeId}`,
       `SELECT * FROM ticketremote_member_hdr_boost_state WHERE ticketId = ${ticket} AND accountScopeId = ${accountScopeId}`,
       `SELECT * FROM ticketremote_member_limits`,
+      `SELECT * FROM ticketremote_member_opening_limits`,
     ];
     if (this.cfg.ownerViviAuth) {
       queries.push(
@@ -584,7 +585,9 @@ class TicketSpacetimeClient {
     const phoneReport = backend("service_phone_current_report");
     const phoneControlState = backend("phone_control_state");
     const relayReport = backend("privileged_relay_report");
-    const memberLimits = rows("member_limits").find(row => row.id === `${ticketId}:${accountScopeId}:member-limits`) || null;
+    const baseLimits = rows("member_limits").find(row => row.id === `${ticketId}:${accountScopeId}:member-limits`) || null;
+    const openingLimits = rows("member_opening_limits").find(row => row.id === `${ticketId}:${accountScopeId}:member-limits`) || null;
+    const memberLimits = baseLimits && openingLimits ? { ...baseLimits, ...openingLimits } : null;
     const memberHDR = account("member_hdr_state");
     const hdrBoost = account("member_hdr_boost_state");
     const ticketActions = ticketActionV3ActionsByAuthority(rows("ticket_action_v3")
@@ -645,7 +648,7 @@ class TicketSpacetimeClient {
   }
 
   private focusedStateTables(source: any): any[] {
-    const names = ["member_stream_state", "service_phone_current_report", "phone_control_state", "privileged_relay_report", "privileged_viewers", "member_checkin", "member_checkin_groups", "control_code_request", "ticket_action_v3", "member_ticket_switch", "member_hdr_state", "member_hdr_boost_state", "member_limits"];
+    const names = ["member_stream_state", "service_phone_current_report", "phone_control_state", "privileged_relay_report", "privileged_viewers", "member_checkin", "member_checkin_groups", "control_code_request", "ticket_action_v3", "member_ticket_switch", "member_hdr_state", "member_hdr_boost_state", "member_limits", "member_opening_limits"];
     if (this.cfg.ownerViviAuth) {
       names.push("vivi_credential_state", "vivi_reauth_attempt", "owner_vivi_credentials");
     }

@@ -205,6 +205,9 @@ pub fn ticketremote_member_command(
             if operation == "register_current" && !contextRevision.starts_with("pc-") {
                 return Err("phone_control_context_required".into());
             }
+            if field("source") == "ticket_remote_schedule" {
+                return Err("invalid_ticket_action_source".into());
+            }
             request_ticket_action_v3_impl(
                 ctx,
                 3,
