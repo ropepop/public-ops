@@ -60,7 +60,7 @@ import TicketremoteMemberCheckinRow from "./ticketremote_member_checkin_table";
 import TicketremoteMemberCheckinGroupsRow from "./ticketremote_member_checkin_groups_table";
 import TicketremoteMemberHdrBoostStateRow from "./ticketremote_member_hdr_boost_state_table";
 import TicketremoteMemberHdrStateRow from "./ticketremote_member_hdr_state_table";
-import TicketremoteMemberLimitStateRow from "./ticketremote_member_limit_state_table";
+import TicketremoteMemberLimitsRow from "./ticketremote_member_limits_table";
 import TicketremoteMemberStreamStateRow from "./ticketremote_member_stream_state_table";
 import TicketremoteMemberTicketSwitchRow from "./ticketremote_member_ticket_switch_table";
 import TicketremoteOwnerViviCredentialsRow from "./ticketremote_owner_vivi_credentials_table";
@@ -160,27 +160,6 @@ const tablesSchema = __schema({
       { name: 'ticketremote_member_hdr_state_id_key', constraint: 'unique', columns: ['id'] },
     ],
   }, TicketremoteMemberHdrStateRow),
-  ticketremote_member_limit_state: __table({
-    name: 'ticketremote_member_limit_state',
-    indexes: [
-      { accessor: 'id', name: 'ticketremote_member_limit_state_id_idx_btree', algorithm: 'btree', columns: [
-        'id',
-      ] },
-      { accessor: 'ownerPublicId', name: 'ticketremote_member_limit_state_owner_public_id_idx_btree', algorithm: 'btree', columns: [
-        'ownerPublicId',
-      ] },
-      { accessor: 'ticketId', name: 'ticketremote_member_limit_state_ticket_id_idx_btree', algorithm: 'btree', columns: [
-        'ticketId',
-      ] },
-      { accessor: 'ticketOwner', name: 'ticketremote_member_limit_state_ticket_id_owner_public_id_idx_btree', algorithm: 'btree', columns: [
-        'ticketId',
-        'ownerPublicId',
-      ] },
-    ],
-    constraints: [
-      { name: 'ticketremote_member_limit_state_id_key', constraint: 'unique', columns: ['id'] },
-    ],
-  }, TicketremoteMemberLimitStateRow),
   ticketremote_phone_control_state: __table({
     name: 'ticketremote_phone_control_state',
     indexes: [
@@ -292,6 +271,13 @@ const tablesSchema = __schema({
     constraints: [
     ],
   }, TicketremoteMemberCheckinGroupsRow),
+  ticketremote_member_limits: __table({
+    name: 'ticketremote_member_limits',
+    indexes: [
+    ],
+    constraints: [
+    ],
+  }, TicketremoteMemberLimitsRow),
   ticketremote_member_stream_state: __table({
     name: 'ticketremote_member_stream_state',
     indexes: [

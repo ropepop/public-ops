@@ -6,6 +6,7 @@ synthetic identities. Actual claim validation, reducers, views and transactions
 remain production code. No production module or bindings are overwritten.
 """
 import concurrent.futures
+import datetime
 import hashlib
 import json
 import os
@@ -85,6 +86,32 @@ def main():
                 report = sql(service, 'ticketremote_service_phone_current_report')[0]
                 assert report['statusJson'] == '{}' and report['streamState'] == 'idle' and report['desiredActive'] is False
                 call(owner, 'fixture_bind', 'member', 'user@example.invalid', '')
+                collision_emails = ['user@example.invalid', 'user@example.invalid']
+                collision_tokens = [identity(), identity()]
+                for index, (email, token) in enumerate(zip(collision_emails, collision_tokens)):
+                    call(service, 'fixture_manual_member', email)
+                    call(token, 'fixture_bind', 'member', email, '')
+                    for event in range(index + 1):
+                        call(service, 'fixture_limit_event', email, f'collision-{index}-{event}', 31_000 if event == 0 else 0)
+                def check_private_limits():
+                    for token in [*collision_tokens, owner, guest, outsider, service]:
+                        rejects(lambda: sql(token, 'ticketremote_member_limit_state'))
+                    for index, (email, token) in enumerate(zip(collision_emails, collision_tokens)):
+                        call(token, 'ticketremote_member_refresh_limit_state', TICKET)
+                        limits = sql(token, 'ticketremote_member_limits')
+                        assert len(limits) == 1, limits
+                        assert limits[0]['id'] == f'{TICKET}:{hashlib.sha256(email.encode()).hexdigest()}:member-limits'
+                        assert limits[0]['registrationCount'] == index + 1, limits
+                    assert sql(outsider, 'ticketremote_member_limits') == []
+                    first = sql(collision_tokens[0], 'ticketremote_member_limits')
+                    call(collision_tokens[1], 'ticketremote_member_refresh_limit_state', TICKET)
+                    assert sql(collision_tokens[0], 'ticketremote_member_limits') == first
+                    call(service, 'fixture_deactivate', collision_emails[1])
+                    assert sql(collision_tokens[1], 'ticketremote_member_limits') == []
+                    assert sql(collision_tokens[0], 'ticketremote_member_limits') == first
+                    print('PASS private per-account quota projection and colliding-account isolation', flush=True)
+                if not upgrade_from:
+                    check_private_limits()
                 def create(name, days=3, minutes=15):
                     digest = hashlib.sha256(name.encode()).hexdigest()
                     call(service, 'ticketremote_create_invitation', TICKET, name, digest, name, 'user@example.invalid', days * 1440, minutes)
@@ -163,6 +190,8 @@ def main():
                             rejects(lambda: retired(outsider, identifier, operation))
                             assert row('trial') == before
                 if upgrade_from:
+                    call(owner, 'fixture_code_request', 'migration-code', 'migration-browser')
+                    request_before = next(v for v in sql(owner, 'ticketremote_control_code_request') if v['id'] == 'migration-code')
                     history = sql(owner, 'ticketremote_ticket_action_v3')
                     invitation_before = row('trial')
                     via = os.environ.get('TICKET_ADMISSION_UPGRADE_VIA')
@@ -171,8 +200,13 @@ def main():
                         wasm = build_fixture(stage, directory / f'upgraded-module-{index}')
                         HELPERS['run']([*cli, 'publish', '--server', url, '--no-config', '--yes', '--bin-path', str(wasm), '--delete-data=never', 'invitation-fixture'], cwd=directory)
                         assert sql(owner, 'ticketremote_ticket_action_v3') == history
+                        assert next(v for v in sql(owner, 'ticketremote_control_code_request') if v['id'] == 'migration-code') == request_before
                         assert row('trial') == invitation_before
                         check_retirement()
+                    check_private_limits()
+                    migration_delivery = next(v for v in sql(service, 'ticketremote_service_control_code_delivery') if v['requestId'] == 'migration-code')
+                    assert migration_delivery['actorId'] == 'user@example.invalid' and migration_delivery['sessionId'] == 'migration-browser'
+                    call(owner, 'ticketremote_member_close_control_code', TICKET, 'pixel', 'migration-browser', 'migration-code', 'browser_closed')
                     print('PASS populated data-preserving upgrade stages:', len(stages), flush=True)
                 else:
                     check_retirement()
@@ -306,6 +340,67 @@ def main():
                     assert desired['desiredActive'] is False and desired['viewerCount'] == 0
                     report = owned
                 print('PASS bootstrap initializes a missing phone report, preserves owned reports and resets server demand', flush=True)
+                def delivery(identifier):
+                    return [v for v in sql(service, 'ticketremote_service_control_code_delivery') if v['requestId'] == identifier]
+                def code_status(identifier, status):
+                    call(service, 'ticketremote_update_control_code_request', TICKET, identifier, status, 'fixture', '',
+                         '1', '2', '2', '1' if status == 'succeeded' else '0', '2' if status == 'succeeded' else '0',
+                         '', '', False, '')
+                member = identity()
+                call(service, 'fixture_manual_member', 'user@example.invalid')
+                call(member, 'fixture_bind', 'member', 'user@example.invalid', '')
+                for identifier, remove in [('delivery-member-close', False), ('delivery-member-revoke', True)]:
+                    call(member, 'fixture_code_request', identifier, 'member-browser')
+                    projected = delivery(identifier)
+                    assert len(projected) == 1 and projected[0]['actorId'] == 'user@example.invalid', projected
+                    assert projected[0]['sessionId'] == 'member-browser'
+                    assert set(projected[0]) == {'requestId', 'ticketId', 'actorId', 'sessionId', 'status', 'expiresAt'}
+                    for token in (member, owner, guest, outsider):
+                        assert sql(token, 'ticketremote_service_control_code_delivery') == []
+                    if remove:
+                        call(service, 'fixture_deactivate', 'user@example.invalid')
+                    else:
+                        call(member, 'ticketremote_member_close_control_code', TICKET, 'pixel', 'member-browser', identifier, 'browser_closed')
+                    assert delivery(identifier) == []
+                    code_status(identifier, 'closed')
+                for mode in ('takeover', 'revoke', 'redeem', 'spent', 'ack', 'expired', 'wrong-session', 'queued'):
+                    identifier = f'delivery-{mode}'
+                    digest = create(identifier)
+                    call(service, 'ticketremote_start_invitation', TICKET, digest, 'requesting-browser', False)
+                    trial = identity()
+                    call(trial, 'fixture_bind', 'guest', identifier, 'requesting-browser')
+                    if mode == 'queued':
+                        call(owner, 'fixture_command', 'delivery-busy', 'open_latest_unactivated')
+                    request_session = 'wrong-browser' if mode == 'wrong-session' else 'requesting-browser'
+                    call(trial, 'fixture_code_request', identifier, request_session)
+                    projected = delivery(identifier)
+                    if mode in ('wrong-session', 'queued'):
+                        assert projected == []
+                        if mode == 'wrong-session': code_status(identifier, 'closed')
+                        continue
+                    assert len(projected) == 1 and projected[0]['actorId'] == 'guest:' + identifier
+                    assert projected[0]['sessionId'] == 'requesting-browser'
+                    deadline = datetime.datetime.fromisoformat(projected[0]['expiresAt'].replace('Z', '+00:00')).timestamp() * 1000
+                    assert abs(deadline - row(identifier)['resultDeliveryUntilMs']) < 1
+                    if mode == 'takeover':
+                        call(service, 'ticketremote_start_invitation', TICKET, digest, 'replacement-browser', True)
+                    elif mode == 'revoke':
+                        call(service, 'ticketremote_revoke_invitation', TICKET, identifier, 'user@example.invalid')
+                    elif mode == 'redeem':
+                        call(service, 'ticketremote_redeem_invitation', TICKET, digest, 'user@example.invalid')
+                    elif mode in ('spent', 'expired'):
+                        call(service, 'fixture_spend_trial', identifier, mode == 'expired')
+                        assert len(delivery(identifier)) == 1, 'an admitted result survives trial quota exhaustion'
+                        if mode == 'expired':
+                            assert datetime.datetime.fromisoformat(delivery(identifier)[0]['expiresAt'].replace('Z', '+00:00')).timestamp() <= time.time()
+                    elif mode == 'ack':
+                        code_status(identifier, 'succeeded')
+                        call(trial, 'ticketremote_member_confirm_control_code_browser_capture', TICKET, 'pixel',
+                             'requesting-browser', identifier, '1', '2', '1:2', 'browser_capture_confirmed')
+                    if mode not in ('spent', 'expired'):
+                        assert delivery(identifier) == []
+                    code_status(identifier, 'closed')
+                print('PASS service-only code delivery, exact actors/sessions, revocation, deadlines and queued ownership', flush=True)
             finally:
                 server.terminate()
                 try: server.wait(timeout=10)

@@ -397,9 +397,8 @@ class TicketSpacetimeClient {
     const started = performance.now();
     const task = this.callReducer("memberRefreshLimitState", { ticketId: this.cfg.ticketId }).then(() => {
       if (connection !== this.conn || generation !== this.connectionGeneration || !connection) return;
-      const row = tableRows(tableAccessor(connection.db, "member_limit_state"))
-        .find((candidate) => rowTicketId(candidate) === this.cfg.ticketId &&
-          candidate.ownerPublicId === accountPublicId(this.cfg.actorId || this.cfg.email));
+      const row = tableRows(tableAccessor(connection.db, "member_limits"))
+        .find((candidate) => candidate.id === `${this.cfg.ticketId}:${validAccountScopeId(this.cfg.accountScopeId)}:member-limits`);
       const received = performance.now();
       const server = Date.parse(String(row && row.serverAt || ""));
       if (!Number.isFinite(server) || received - started > 2000) return;
@@ -522,7 +521,7 @@ class TicketSpacetimeClient {
       `SELECT * FROM ticketremote_ticket_action_v3 WHERE ticketId = ${ticket} AND backendId = ${backendId}`,
       `SELECT * FROM ticketremote_member_hdr_state WHERE ticketId = ${ticket} AND accountScopeId = ${accountScopeId}`,
       `SELECT * FROM ticketremote_member_hdr_boost_state WHERE ticketId = ${ticket} AND accountScopeId = ${accountScopeId}`,
-      `SELECT * FROM ticketremote_member_limit_state WHERE ticketId = ${ticket} AND ownerPublicId = ${ownerPublicId}`,
+      `SELECT * FROM ticketremote_member_limits`,
     ];
     if (this.cfg.ownerViviAuth) {
       queries.push(
@@ -585,7 +584,7 @@ class TicketSpacetimeClient {
     const phoneReport = backend("service_phone_current_report");
     const phoneControlState = backend("phone_control_state");
     const relayReport = backend("privileged_relay_report");
-    const memberLimits = rows("member_limit_state").find(row => row.ticketId === ticketId && row.ownerPublicId === ownerPublicId) || null;
+    const memberLimits = rows("member_limits").find(row => row.id === `${ticketId}:${accountScopeId}:member-limits`) || null;
     const memberHDR = account("member_hdr_state");
     const hdrBoost = account("member_hdr_boost_state");
     const ticketActions = ticketActionV3ActionsByAuthority(rows("ticket_action_v3")
@@ -646,7 +645,7 @@ class TicketSpacetimeClient {
   }
 
   private focusedStateTables(source: any): any[] {
-    const names = ["member_stream_state", "service_phone_current_report", "phone_control_state", "privileged_relay_report", "privileged_viewers", "member_checkin", "member_checkin_groups", "control_code_request", "ticket_action_v3", "member_ticket_switch", "member_hdr_state", "member_hdr_boost_state", "member_limit_state"];
+    const names = ["member_stream_state", "service_phone_current_report", "phone_control_state", "privileged_relay_report", "privileged_viewers", "member_checkin", "member_checkin_groups", "control_code_request", "ticket_action_v3", "member_ticket_switch", "member_hdr_state", "member_hdr_boost_state", "member_limits"];
     if (this.cfg.ownerViviAuth) {
       names.push("vivi_credential_state", "vivi_reauth_attempt", "owner_vivi_credentials");
     }

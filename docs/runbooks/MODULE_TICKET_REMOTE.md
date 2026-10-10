@@ -29,6 +29,16 @@ Scheduled work retains its original due time while paused. Rollback pauses and
 reconciles work; it cannot restore an old outcome snapshot or replay uncertain
 physical input.
 
+The private-quota cutover changes `ticketremote_member_limit_state` to private
+storage and adds the authenticated `ticketremote_member_limits` view. Publish
+the module with `--delete-data=never` before the rebuilt browser consumer.
+Already-open older pages fail closed and need a reload; never restore public
+quota rows as a compatibility fallback. New full-account rows are recomputed
+from retained private preferences and admissions, not copied from old short-key
+projections. The additive `ticketremote_service_control_code_delivery` view
+must also be present before its sidecar/relay consumer is deployed; it exposes
+requester/session/deadline authorization to the service without request digits.
+
 ## Server and phone deployment
 
 Run from the ops root, with the intended release identity:

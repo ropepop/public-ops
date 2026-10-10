@@ -108,7 +108,13 @@ fn idle_fixture_current_snapshot(ctx: &ReducerContext, ticket: &str) -> serde_js
             .map(|row| (row.streamState, row.statusJson, row.lastCommandId, row.lastCommandRevision, row.updatedAt)),
         ctx.db.ticketremote_ticket_switch_anchor().id().find(&id)
             .map(|row| (row.currentView, row.latestUnactivatedProofActionId, row.policyRevision, row.updatedAt)),
-        ctx.db.ticketremote_activation_history().count(),
+        ctx.db.ticketremote_activation_history().ticketId().filter(ticket)
+            .map(|row| (row.attemptId, row.outcome, row.activationRevision, row.refreshOutcome, row.completedAt)).collect::<Vec<_>>(),
+        ctx.db.ticketremote_latest_ticket_reselect_schedule().ticketId().filter(ticket)
+            .map(|row| (row.id, row.status, row.resultReason, row.completedAt, row.nextRetryAt)).collect::<Vec<_>>(),
+        ctx.db.ticketremote_member_daily_actions().ticketDay().filter((ticket,))
+            .map(|row| (row.accountScopeId, row.registrationAttempts, row.registrationSuccesses,
+                row.controlCodeAttempts, row.controlCodeSuccesses)).collect::<Vec<_>>(),
     ])
 }
 
@@ -133,6 +139,94 @@ pub fn fixture_idle_case(ctx: &ReducerContext, case: String) -> Result<(), Strin
     let ms = parse_time_ms(&clock);
     if !case.ends_with("-assert") { idle_fixture_seed(ctx, &ticket); }
     match case.as_str() {
+        "ordinary-late" | "registration-late" | "open-registration-late" | "scheduled-late"
+            | "ordinary-purged" | "ordinary-batch" | "ordinary-action-purged" | "ordinary-reused" => {
+            let action = format!("action-{case}");
+            let activation = matches!(case.as_str(), "registration-late" | "open-registration-late");
+            let scheduled = case == "scheduled-late";
+            let target = match case.as_str() {
+                "registration-late" => "register_current",
+                "open-registration-late" => "open_latest_and_register",
+                "scheduled-late" => "redetect_latest",
+                _ => "open_latest_unactivated",
+            };
+            let scheduled_revision = format!("schedule:{action}");
+            let revision = if target == "register_current" { "pc-fixture:1" }
+                else if scheduled { &scheduled_revision } else { &action };
+            if scheduled {
+                schedule_latest_ticket_reselect(ctx, &ticket, "pixel", &action,
+                    ctx.timestamp.to_micros_since_unix_epoch() + 60_000_000, "fixture", "Europe/Riga",
+                    "fixture", "latest_ticket_reselect", "", target, &clock).unwrap();
+                let timer = ctx.db.ticketremote_latest_ticket_reselect_timer().scheduleId().filter(&action).next().unwrap();
+                trigger_scheduled_latest_ticket_reselect(ctx, &timer).unwrap();
+            } else {
+                request_ticket_action_v3_impl(ctx, 3, &ticket, "pixel", &action, target,
+                    "browser_button", "user_request", if activation { &action } else { "" },
+                    "pc-fixture:1", "", "user@example.invalid", &clock).unwrap();
+            }
+            let command_id = ticket_action_v3_command_id(&ticket, "pixel", &action);
+            let original = ctx.db.ticketremote_stream_command().id().find(&command_id).unwrap();
+            let completed = add_ms(&clock, 1000);
+            let expired = add_ms(&clock, 10 * 60_000 + 1);
+            assert_eq!(purge_expired_stream_commands_for_ticket(ctx, &ticket, &expired, 100), 1);
+            let retained = ctx.db.ticketremote_stream_command().id().find(&command_id).unwrap();
+            assert_eq!(retained.status, "expired");
+            assert_eq!(retained.payloadJson, original.payloadJson);
+            assert_eq!(retained.revision, original.revision);
+            assert!(ctx.db.ticketremote_stream_command().ticketBackendStatus()
+                .filter((&ticket, "pixel", "pending")).all(|row| row.id != command_id));
+            let row_id = ticket_action_v3_row_id(&ticket, "pixel", &action);
+            let failed = ctx.db.ticketremote_ticket_action_v3().id().find(&row_id).unwrap();
+            let mut received = expired.clone();
+            if matches!(case.as_str(), "ordinary-purged" | "ordinary-batch" | "ordinary-action-purged" | "ordinary-reused") {
+                received = add_ms(&failed.expiresAt, 1);
+                if case == "ordinary-batch" {
+                    purge_expired_stream_commands_for_ticket(ctx, &ticket, &received, 1);
+                    assert!(ctx.db.ticketremote_ticket_action_v3().id().find(&row_id).is_some());
+                } else if case == "ordinary-action-purged" {
+                    let mut deleted = 0;
+                    purge_ticket_history!(ctx, &ticket, received.as_str(), 100, deleted);
+                    assert!(deleted > 0);
+                    assert!(ctx.db.ticketremote_ticket_action_v3().id().find(&row_id).is_none());
+                    assert!(ctx.db.ticketremote_stream_command().id().find(&command_id).is_some());
+                } else {
+                    cleanup_expired(ctx, &ticket, &received, CLEANUP_BATCH_SIZE);
+                    assert!(ctx.db.ticketremote_ticket_action_v3().id().find(&row_id).is_none());
+                }
+            }
+            if case == "ordinary-reused" {
+                request_ticket_action_v3_impl(ctx, 3, &ticket, "pixel", &action, target,
+                    "browser_button", "user_request", "", "pc-fixture:1", "", "user@example.invalid", &received).unwrap();
+            }
+            let before = idle_fixture_current_snapshot(ctx, &ticket);
+            let deliver = |context: &str, status: &str| ticketremote_finalize_ticket_action_v3(ctx,
+                ticket.clone(), "pixel".into(), command_id.clone(), action.clone(), target.into(), status.into(),
+                if status == "succeeded" { if activation { "activation_proven" } else { "complete" } } else { "failed" }.into(),
+                if activation { "activated_current" } else { "latest_unactivated" }.into(), "1".into(), "1".into(),
+                "ticket_action_completed".into(), completed.clone(), if activation { action.clone() } else { String::new() },
+                context.into(), if activation && status == "succeeded" { "activation-proof".into() } else { String::new() },
+                false, 0, 0, 0, 0, received.clone());
+            if case.ends_with("-late") || case == "ordinary-action-purged" {
+                assert!(deliver("wrong-context", "succeeded").is_err());
+            }
+            if case == "ordinary-reused" {
+                assert_eq!(deliver(revision, "succeeded").unwrap_err(), "ticket_action_command_mismatch");
+                assert_eq!(ctx.db.ticketremote_stream_command().id().find(&command_id).unwrap().status, "pending");
+                assert_eq!(idle_fixture_current_snapshot(ctx, &ticket), before);
+                return Ok(());
+            }
+            deliver(revision, "succeeded").unwrap();
+            deliver(revision, "succeeded").unwrap();
+            assert_eq!(idle_fixture_current_snapshot(ctx, &ticket), before);
+            assert!(ctx.db.ticketremote_stream_command().id().find(&command_id).is_none());
+            if case.ends_with("-late") {
+                let after = ctx.db.ticketremote_ticket_action_v3().id().find(&row_id).unwrap();
+                assert_eq!((after.status, after.reason, after.currentView, after.completedAt),
+                    (failed.status, failed.reason, failed.currentView, failed.completedAt));
+                assert!(deliver(revision, "failed").is_err());
+                assert!(original.payloadJson.contains(&action));
+            }
+        }
         "cadence" => {
             let row = idle_fixture_row(ctx, &ticket);
             assert_eq!(row.idleSinceMs, ms);
@@ -221,7 +315,8 @@ pub fn fixture_idle_case(ctx: &ReducerContext, case: String) -> Result<(), Strin
             let completed = add_ms(&clock, 1000);
             let expired = add_ms(&clock, 10 * 60_000 + 1);
             assert_eq!(purge_expired_stream_commands_for_ticket(ctx, &ticket, &expired, 100), 1);
-            assert!(ctx.db.ticketremote_stream_command().id().find(&command_id).is_none());
+            let retained = ctx.db.ticketremote_stream_command().id().find(&command_id).unwrap();
+            assert_eq!(retained.status, "expired");
             let failed = ctx.db.ticketremote_ticket_action_v3().id().find(&action_row_id).unwrap();
             assert_eq!((&*failed.status, &*failed.reason), ("failed", "command_expired"));
             if case == "late-success" {
@@ -479,7 +574,9 @@ def main():
             try:
                 server = start()
                 run(["spacetime", "publish", *args, "--bin-path", str(wasm), "--delete-data=never", "idle-fixture"], cwd=directory)
-                for name in ("cadence", "presence", "cancel", "cancel-purged", "expired", "late-success", "history-purged", "claim",
+                for name in ("ordinary-late", "registration-late", "open-registration-late", "scheduled-late",
+                             "ordinary-purged", "ordinary-batch", "ordinary-action-purged", "ordinary-reused",
+                             "cadence", "presence", "cancel", "cancel-purged", "expired", "late-success", "history-purged", "claim",
                              "conflict-code", "conflict-reauth", "blocked", "blocked-asleep", "blocked-busy", "blocked-queued", "callback"):
                     case(name)
                 case("callback-assert", poll=True)

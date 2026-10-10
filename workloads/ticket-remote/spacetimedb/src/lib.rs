@@ -1023,12 +1023,10 @@ pub struct TicketremoteMemberLimitEvent {
     pub expiresAt: String,
 }
 
-/// Sanitized browser authority for one authenticated account. The public key
-/// is opaque and no email, ticket content, coordinates, or action payload is
-/// exposed. Countdown text is advisory; only the booleans authorize controls.
+/// Private account authority; only the caller-scoped member view exposes it.
+/// Its clock refreshes must not reveal another member's presence.
 #[spacetimedb::table(
     accessor = ticketremote_member_limit_state,
-    public,
     index(accessor = ticketOwner, btree(columns = [ticketId, ownerPublicId]))
 )]
 #[derive(Clone)]
@@ -1497,6 +1495,57 @@ fn member_view_binding(ctx: &ViewContext, owner_only: bool) -> Option<Ticketremo
         .find(member_id(&binding.ticketId, &binding.email))
         .filter(|member| member.active && (!owner_only || member.role == "owner"))
         .map(|_| binding)
+}
+
+#[spacetimedb::view(accessor = ticketremote_member_limits, public, primary_key = id)]
+pub fn ticketremote_member_limits_view(ctx: &ViewContext) -> Vec<TicketremoteMemberLimitState> {
+    let Some(binding) = member_view_binding(ctx, false) else { return Vec::new(); };
+    ctx.db.ticketremote_member_limit_state().id()
+        .find(member_limit_state_id(&binding.ticketId, &binding.email))
+        .into_iter().collect()
+}
+
+#[derive(Clone, SpacetimeType)]
+pub struct TicketremoteServiceControlCodeDelivery {
+    pub requestId: String,
+    pub ticketId: String,
+    pub actorId: String,
+    pub sessionId: String,
+    pub status: String,
+    pub expiresAt: String,
+}
+
+#[spacetimedb::view(accessor = ticketremote_service_control_code_delivery, public, primary_key = requestId)]
+pub fn ticketremote_service_control_code_delivery_view(ctx: &ViewContext) -> Vec<TicketremoteServiceControlCodeDelivery> {
+    use invitations::ticketremote_invitation__view;
+    let Some(ticket) = service_ticket_id_for_viewer(ctx) else { return Vec::new(); };
+    ctx.db.ticketremote_control_code_owner().ticketEmail().filter((&ticket,))
+        .filter_map(|owner| {
+            let request = ctx.db.ticketremote_control_code_request().id().find(&owner.id)?;
+            if request.ticketId != ticket || owner.sessionId.is_empty() || request.captureAcknowledged
+                || !matches!(request.status.as_str(), "queued" | "running" | "generated" | "succeeded") {
+                return None;
+            }
+            let actor = clean_email(&owner.email);
+            let mut deadline = parse_time_ms(&owner.expiresAt).min(parse_time_ms(&request.expiresAt));
+            if !request.resultExpiresAt.is_empty() {
+                deadline = deadline.min(parse_time_ms(&request.resultExpiresAt));
+            }
+            if let Some(invitation_id) = actor.strip_prefix("guest:") {
+                let invitation = ctx.db.ticketremote_invitation().id().find(invitation_id.to_string())?;
+                if invitation.ticketId != ticket || !invitation.revokedAt.is_empty() || !invitation.redeemedAt.is_empty()
+                    || invitation.activeSessionId != owner.sessionId { return None; }
+                deadline = deadline.min(invitation.resultDeliveryUntilMs);
+            } else if !ctx.db.ticketremote_ticket_member().id().find(member_id(&ticket, &actor))
+                .is_some_and(|member| member.active) { return None; }
+            if deadline <= 0 { return None; }
+            // Views do not tick with wall time; the relay enforces this absolute deadline.
+            Some(TicketremoteServiceControlCodeDelivery {
+                requestId: owner.id, ticketId: ticket.clone(), actorId: actor,
+                sessionId: owner.sessionId, status: request.status,
+                expiresAt: iso(Timestamp::from_micros_since_unix_epoch(deadline.saturating_mul(1000))),
+            })
+        }).collect()
 }
 
 cloned_projection! {
@@ -2996,7 +3045,7 @@ fn member_limit_state_id(ticket_id: &str, email: &str) -> String {
     format!(
         "{}:{}:member-limits",
         clean_ticket_id(ticket_id),
-        account_public_id(email)
+        account_scope_id(email)
     )
 }
 
@@ -3276,6 +3325,9 @@ fn refresh_member_limit_state(
         updatedAt: now.into(),
         serverAt: now.into(),
     };
+    // Recompute from private history, never copy a legacy row shared by colliding aliases.
+    ctx.db.ticketremote_member_limit_state().id()
+        .delete(format!("{}:{}:member-limits", ticket_id, account_public_id(&email)));
     let row = upsert_row!(ctx, ticketremote_member_limit_state, row);
     replace_policy_boundary_timer(
         ctx,
@@ -5497,18 +5549,25 @@ fn ticket_action_v3_command_matches_finalization(
     action: &TicketremoteTicketActionV3,
     facts: &TicketActionV3TerminalFacts,
 ) -> Result<bool, String> {
-    if command.commandType != "ticket_action_v3"
-        || command.ticketId != action.ticketId
+    if command.ticketId != action.ticketId
         || command.backendId != action.backendId
-        || !matches!(
-            command.status.as_str(),
-            "pending" | "dispatched" | "running"
-        )
-        || command.revision != facts.interaction_revision
         || !action.parentActionId.as_deref().unwrap_or("").is_empty()
         || action.rootActionId.as_deref().unwrap_or(&action.actionId) != action.actionId
         || action.retryOrdinal != 0
     {
+        return Ok(false);
+    }
+    ticket_action_v3_command_payload_matches_finalization(command, &action.actionId, facts)
+}
+
+fn ticket_action_v3_command_payload_matches_finalization(
+    command: &TicketremoteStreamCommand,
+    action_id: &str,
+    facts: &TicketActionV3TerminalFacts,
+) -> Result<bool, String> {
+    if command.commandType != "ticket_action_v3" || command.revision != facts.interaction_revision
+        // A forgotten identifier may be reused, but its old result cannot settle new work.
+        || parse_time_micros(&facts.completed_at).saturating_add(60 * 1_000_000) < parse_time_micros(&command.createdAt) {
         return Ok(false);
     }
     let payload = serde_json::from_str::<serde_json::Value>(&command.payloadJson)
@@ -5518,7 +5577,7 @@ fn ticket_action_v3_command_matches_finalization(
             .get("actionId")
             .and_then(|value| value.as_str())
             .map(str::trim)
-            != Some(action.actionId.as_str())
+            != Some(action_id)
         || payload
             .get("target")
             .and_then(|value| value.as_str())
@@ -5543,7 +5602,7 @@ fn ticket_action_v3_command_matches_finalization(
         .unwrap_or("")
         == "activation_expiry_reset";
     if ticket_action_v3_is_activation(&facts.target) {
-        return Ok(facts.attempt_id == action.actionId
+        return Ok(facts.attempt_id == action_id
             && payload_attempt == facts.attempt_id
             && payload_schedule.is_empty()
             && payload
@@ -5557,7 +5616,7 @@ fn ticket_action_v3_command_matches_finalization(
                 });
     }
     if refresh_flow {
-        return Ok(payload_schedule == action.actionId
+        return Ok(payload_schedule == action_id
             && payload
                 .get("activationAttemptId")
                 .and_then(|value| value.as_str())
@@ -5574,7 +5633,7 @@ fn ticket_action_v3_command_matches_finalization(
     Ok(payload_attempt.is_empty()
         && facts.attempt_id.is_empty()
         && facts.activation_revision.is_empty()
-        && (payload_schedule.is_empty() || payload_schedule == action.actionId))
+        && (payload_schedule.is_empty() || payload_schedule == action_id))
 }
 
 fn ticket_action_v3_command_is_activation_refresh(command: &TicketremoteStreamCommand) -> bool {
@@ -5703,6 +5762,25 @@ fn terminal_result_fingerprint(value: &serde_json::Value) -> String {
         .collect()
 }
 
+fn ticket_action_v3_aged_result_matches(action_id: &str, facts: &TicketActionV3TerminalFacts, clock: &str) -> bool {
+    if facts.target == "refresh_current_ticket" {
+        return idle_refresh::purged_result_matches(action_id, facts, clock);
+    }
+    if parse_time_ms(clock).saturating_sub(parse_time_ms(&facts.completed_at)) < HISTORY_TTL_MS {
+        return false;
+    }
+    if ticket_action_v3_is_activation(&facts.target) {
+        return facts.attempt_id == action_id && if facts.target == "register_current" {
+            facts.interaction_revision.starts_with("pc-")
+        } else { facts.interaction_revision == action_id };
+    }
+    let scheduled = facts.interaction_revision == format!("schedule:{action_id}");
+    (facts.interaction_revision == action_id || scheduled)
+        && ((facts.attempt_id.is_empty() && facts.activation_revision.is_empty())
+            || (scheduled && facts.target == "open_latest_unactivated"
+                && !facts.attempt_id.is_empty() && !facts.activation_revision.is_empty()))
+}
+
 /// Pixel's single terminal handoff. Reducers are transactional, so action,
 /// activation/refresh state, optional geometry, command retirement, signal,
 /// and one queue promotion either all commit or all roll back.
@@ -5768,12 +5846,23 @@ pub fn ticketremote_finalize_ticket_action_v3(
         .ticketremote_stream_command()
         .id()
         .find(&expected_command_id);
-    // History retention must not strand an old phone transport receipt. With
-    // neither durable row remaining, acknowledge only the fixed, aged-out idle
-    // command identity; no outcome or current phone state is recreated.
-    if action.is_none() && command.is_none()
-        && idle_refresh::purged_result_matches(action_id, &facts, &now)
+    // Aged-out delivery is acknowledgement only. It must not recreate business
+    // state or interfere with an action whose retained identity is still live.
+    if command.as_ref().is_none_or(|row| row.status == "expired"
+            && row.ticketId == ticket.id && row.backendId == backend_id
+            && parse_time_ms(&row.expiresAt) <= parse_time_ms(&now))
+        && action.as_ref().is_none_or(|row| ticket_action_v3_terminal(&row.status)
+            && row.reason == "command_expired" && row.terminalFingerprint.is_none()
+            && row.target == facts.target && parse_time_ms(&row.expiresAt) <= parse_time_ms(&now))
+        && (ticket_action_v3_aged_result_matches(action_id, &facts, &now)
+            || (action.is_none() && idle_refresh::purged_result_matches(action_id, &facts, &now)))
     {
+        if let Some(expired) = &command {
+            if !ticket_action_v3_command_payload_matches_finalization(expired, action_id, &facts)? {
+                return Err("ticket_action_command_mismatch".into());
+            }
+            ctx.db.ticketremote_stream_command().id().delete(&expected_command_id);
+        }
         return Ok(());
     }
     let action = action.ok_or_else(|| "ticket_action_not_found".to_string())?;
@@ -5801,6 +5890,27 @@ pub fn ticketremote_finalize_ticket_action_v3(
         bottomBasisPoints
     ]));
     if ticket_action_v3_terminal(&action.status) {
+        if action.reason == "command_expired" && action.terminalFingerprint.is_none() {
+            if let Some(expired) = command.as_ref().filter(|row| row.status == "expired") {
+                if !ticket_action_v3_command_matches_finalization(expired, &action, &facts)? {
+                    return Err("ticket_action_command_mismatch".into());
+                }
+                if ticket_action_v3_is_activation(&facts.target) {
+                    let history = activation_history_for_attempt(ctx, &ticket.id, &facts.attempt_id)
+                        .ok_or("activation_admission_not_found")?;
+                    if !ticket_action_v3_activation_admission_matches(&history, &action, &facts) {
+                        return Err("activation_admission_mismatch".into());
+                    }
+                }
+                // Settle transport only; the expired outcome and all business state stay authoritative.
+                ctx.db.ticketremote_ticket_action_v3().id().update(TicketremoteTicketActionV3 {
+                    terminalFingerprint: Some(terminal_fingerprint),
+                    ..action
+                });
+                ctx.db.ticketremote_stream_command().id().delete(&expected_command_id);
+                return Ok(());
+            }
+        }
         // A command can expire or be cancelled after Pixel fetched it. Its
         // correlated receipt must drain the phone's durable result journal even
         // after command TTL cleanup; acknowledgement grants no physical action.
@@ -5828,7 +5938,8 @@ pub fn ticketremote_finalize_ticket_action_v3(
         return Err("ticket_action_not_dispatched".into());
     }
     let command = command.ok_or_else(|| "ticket_action_command_not_found".to_string())?;
-    if !ticket_action_v3_command_matches_finalization(&command, &action, &facts)? {
+    if !matches!(command.status.as_str(), "pending" | "dispatched" | "running")
+        || !ticket_action_v3_command_matches_finalization(&command, &action, &facts)? {
         return Err("ticket_action_command_mismatch".into());
     }
     let activation_refresh = ticket_action_v3_command_is_activation_refresh(&command);
@@ -7475,6 +7586,8 @@ fn deactivate_member_row(ctx: &ReducerContext, ticket_id: &str, email: &str, now
         .ticketremote_member_limit_state()
         .id()
         .delete(member_limit_state_id(ticket_id, email));
+    ctx.db.ticketremote_member_limit_state().id()
+        .delete(format!("{}:{}:member-limits", clean_ticket_id(ticket_id), account_public_id(email)));
     ctx.db
         .ticketremote_member_hdr_state()
         .id()
@@ -8745,9 +8858,13 @@ fn update_stream_command_status(
             table.id().update(TicketremoteStreamCommand {
                 status: status.into(),
                 reason: bounded_text(reason, 240),
-                payloadJson: "{}".into(),
+                payloadJson: if status == "expired" && command.commandType == "ticket_action_v3" {
+                    command.payloadJson.clone()
+                } else { "{}".into() },
                 updatedAt: now.into(),
-                expiresAt: command_expires_at(now, CONTROL_CODE_COMMAND_TTL_MS),
+                expiresAt: command_expires_at(now, if status == "expired" && command.commandType == "ticket_action_v3" {
+                    HISTORY_TTL_MS
+                } else { CONTROL_CODE_COMMAND_TTL_MS }),
                 ..command.clone()
             });
         }
@@ -9176,6 +9293,10 @@ fn purge_expired_stream_commands_for_ticket(
         .collect();
     let mut touched = Vec::<String>::new();
     for row in &rows {
+        if row.commandType == "ticket_action_v3" && row.status == "expired" {
+            table.id().delete(&row.id);
+            continue;
+        }
         if !touched.contains(&row.backendId) {
             touched.push(row.backendId.clone());
         }
@@ -9208,7 +9329,15 @@ fn purge_expired_stream_commands_for_ticket(
             now,
             true,
         );
-        table.id().delete(&row.id);
+        if row.commandType == "ticket_action_v3" && matches!(row.status.as_str(), "pending" | "dispatched" | "running") {
+            // Keep exact correlation for delayed result delivery, never pending execution.
+            table.id().update(TicketremoteStreamCommand {
+                status: "expired".into(), reason: "command_expired".into(),
+                updatedAt: now.into(), expiresAt: add_ms(now, HISTORY_TTL_MS), ..row.clone()
+            });
+        } else {
+            table.id().delete(&row.id);
+        }
     }
     refresh_touched_signals(ctx, &ticket_id, &touched, now);
     for backend_id in &touched {

@@ -14,11 +14,17 @@ test('client receives state without newer WebKit APIs and keeps heartbeat failur
       }
     }] });
   const connections = [], statuses = [], states = [], calls = [];
+  const ownLimits = { id: `fixture:${'a'.repeat(64)}:member-limits`, ticketId: 'fixture',
+    ownerPublicId: '1xmu', registrationCount: 1, serverAt: new Date().toISOString() };
+  const foreignLimits = { ...ownLimits, id: `fixture:${'b'.repeat(64)}:member-limits`,
+    registrationCount: 2, serverAt: '2000-01-01T00:00:00Z' };
   const context = vm.createContext({ URL, setTimeout, clearTimeout, performance, console,
     DecompressionStream: undefined,
     fixtureBuilder() {
       const handlers = {}, subscription = {};
-      const connection = { db: new Proxy({}, { has: () => true, get: () => ({ iter: () => [] }) }),
+      const connection = { db: new Proxy({}, { has: () => true, get: (_target, name) => ({
+        iter: () => ['ticketremoteMemberLimits', 'ticketremoteMemberLimitState'].includes(name)
+          ? [foreignLimits, ownLimits] : [] }) }),
         handlers, subscription, disconnect() {},
         reducers: {
           ticketremoteMemberRefreshLimitState: () => {
@@ -37,7 +43,7 @@ test('client receives state without newer WebKit APIs and keeps heartbeat failur
         subscriptionBuilder() {
           const builder = { onError(fn) { subscription.error=fn;return builder; },
             onApplied(fn) { subscription.applied=fn;return builder; },
-            subscribe() { return { unsubscribe() {} }; } };
+            subscribe(queries) { subscription.queries=queries;return { unsubscribe() {} }; } };
           return builder;
         }
       };
@@ -59,7 +65,12 @@ test('client receives state without newer WebKit APIs and keeps heartbeat failur
   const first=connections[0];first.handlers.connect(first);await Promise.resolve();
   first.subscription.applied();
   assert.equal(states.length, 1, 'subscription delivers state without DecompressionStream');
+  assert.equal(states[0].memberLimits.registrationCount, 1, 'full account key excludes a colliding alias');
+  assert(first.subscription.queries.includes('SELECT * FROM ticketremote_member_limits'));
+  assert(!first.subscription.queries.some(query => query.includes('ticketremote_member_limit_state')));
   await new Promise(setImmediate);
+  assert(states.at(-1).controlClock.serverUpperAtReceipt >= Date.parse(ownLimits.serverAt));
+  assert(states.at(-1).controlClock.serverUpperAtReceipt < Date.parse(ownLimits.serverAt) + 2000);
   assert.equal(calls.filter(([kind]) => kind === 'limit_refresh').length, 1);
   assert.equal(statuses.some(([status]) => status === 'limit_refresh_failed'), false,
     'the SDK reducer path can create a promise without native Promise.withResolvers');

@@ -96,3 +96,36 @@ pub fn fixture_execution(ctx: &ReducerContext, id: String, target: String) -> Re
     request_ticket_action_v3_impl(ctx, 3, DEFAULT_TICKET_ID, "pixel", &id, &target,
         "browser_button", "user_request", "", "pc-fixture:1", "", &actor, &now(ctx))
 }
+
+#[spacetimedb::reducer]
+pub fn fixture_limit_event(ctx: &ReducerContext, email: String, id: String, ageMillis: i64) -> Result<(), String> {
+    require_service(ctx)?;
+    assert!(admit_member_limit_event(ctx, DEFAULT_TICKET_ID, &email, "registration", &id, &add_ms(&now(ctx), -ageMillis))?.allowed);
+    Ok(())
+}
+
+#[spacetimedb::reducer]
+pub fn fixture_code_request(ctx: &ReducerContext, id: String, session: String) -> Result<(), String> {
+    let clock = now(ctx);
+    upsert_row!(ctx, ticketremote_phone_control_state, TicketremotePhoneControlState {
+        id: phone_row_id(DEFAULT_TICKET_ID, "pixel"), ticketId: DEFAULT_TICKET_ID.into(), backendId: "pixel".into(),
+        sessionId: "pc-fixture".into(), sessionGeneration: 1, contextRevision: "pc-fixture:1".into(),
+        observationSequence: 1, view: "unactivated_detail".into(), ready: true, busy: false,
+        reason: "fixture".into(), leftBasisPoints: 100, topBasisPoints: 100, rightBasisPoints: 5000,
+        bottomBasisPoints: 2000, observedAt: clock.clone(), expiresAt: add_ms(&clock, 3000),
+        updatedAt: clock.clone(), clockAt: clock.clone(),
+    });
+    command::ticketremote_member_command(ctx, 2, DEFAULT_TICKET_ID.into(), "pixel".into(), id,
+        "control_code".into(), "pc-fixture:1".into(), clock,
+        serde_json::json!({"sessionId": session, "digits": "73142658"}).to_string())
+}
+
+#[spacetimedb::reducer]
+pub fn fixture_spend_trial(ctx: &ReducerContext, id: String, expireDelivery: bool) -> Result<(), String> {
+    require_service(ctx)?;
+    let mut row = ctx.db.ticketremote_invitation().id().find(id).unwrap();
+    row.streamUsedMs = row.streamAllowanceMs;
+    if expireDelivery { row.resultDeliveryUntilMs = ctx.timestamp.to_micros_since_unix_epoch() / 1000 - 1; }
+    ctx.db.ticketremote_invitation().id().update(row);
+    Ok(())
+}
