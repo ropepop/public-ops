@@ -50,6 +50,29 @@ async fn main() -> Result<()> {
         station_checkin_enabled: cfg.feature_station_checkin,
     });
     let mut server = Server::new(cfg, app, None)?;
+    if let (Ok(origin), Ok(peer)) = (
+        std::env::var("SSO_TEST_ORIGIN"),
+        std::env::var("SSO_TEST_PEER"),
+    ) {
+        for endpoint in [&origin, &peer] {
+            let url = reqwest::Url::parse(endpoint)?;
+            assert_eq!(url.scheme(), "http");
+            assert_eq!(url.host_str(), Some("127.0.0.1"));
+        }
+        server.auth.sso = Some(telegramweb::sso::Sso::new(
+            telegramweb::sso::SsoConfig {
+                origin,
+                issuer: server.auth.issuer.issuer.clone(),
+                client_id: "vilciens-web-sso".into(),
+                peer_origin: peer.clone(),
+                peer_issuer: "https://kontrole.info/oidc".into(),
+                peer_client_id: "kontrole-web-sso".into(),
+                peer_jwks_url: format!("{peer}/oidc/jwks.json"),
+            },
+            server.auth.issuer.key.clone(),
+            server.auth.secret.clone(),
+        )?);
+    }
     // Probe-only upstream. Production AuthState keeps Telegram's fixed JWKS URL.
     if let Ok(url) = std::env::var("TRAIN_HTTP_TEST_JWKS") {
         assert!(url.starts_with("http://127.0.0.1:"));

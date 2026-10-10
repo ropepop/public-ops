@@ -2,9 +2,13 @@
 <html lang="{{.HTMLLang}}">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex, noarchive">
-  <title>vivi kontrole bot</title>
+  <meta name="color-scheme" content="light dark">
+  <meta name="darkreader-lock">
+  <title>Vilciens</title>
+  <script data-cfasync="false" src="{{.TransitJSURL}}"></script>
+  <link rel="stylesheet" href="{{.TransitCSSURL}}">
   <link rel="stylesheet" href="{{.AppCSSURL}}">
   <link rel="stylesheet" href="{{.LeafletCSSURL}}">
   <script data-cfasync="false" nonce="{{.ScriptNonce}}">
@@ -13,6 +17,7 @@
       publicBaseURL: {{.PublicBaseURL}},
       mode: {{.Mode}},
       trainId: {{.TrainID}},
+      ssoEnabled: {{if .SSOEnabled}}true{{else}}false{{end}},
       stationCheckinEnabled: {{if .StationCheckin}}true{{else}}false{{end}},
       miniAppRefreshMs: {{.MiniAppRefreshMs}},
       publicRefreshMs: {{.PublicRefreshMs}},

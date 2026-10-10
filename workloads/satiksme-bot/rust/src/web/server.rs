@@ -177,8 +177,12 @@ impl Server {
                 if !self.safe_request(req) {
                     return Ok(error(403, "cross-site request forbidden"));
                 }
+                if p == "/api/v1/auth/logout" && req.query("all") == "1" {
+                    return self.auth_logout_both(req, Time::now());
+                }
                 self.api(req, &p[7..], Time::now()).await
             }
+            p if p.starts_with("/auth/sso/") => self.auth_sso(req, &p[9..], Time::now()).await,
             _ => Ok(not_found()),
         }
     }
@@ -227,7 +231,9 @@ impl Server {
         let h = reply.headers_mut();
         header(h, "strict-transport-security", "max-age=31536000");
         header(h, "x-content-type-options", "nosniff");
-        header(h, "referrer-policy", "strict-origin-when-cross-origin");
+        if !h.contains_key("referrer-policy") {
+            header(h, "referrer-policy", "strict-origin-when-cross-origin");
+        }
         header(
             h,
             "permissions-policy",
@@ -251,6 +257,7 @@ impl Server {
             cfg["spacetimeDatabase"] = json!(self.cfg.satiksme_web_spacetime_database);
             cfg["liveTransportRealtimeEnabled"] = json!(true);
         }
+        cfg["ssoEnabled"] = json!(self.auth.sso.is_some());
         if self.snapshot_lookup() {
             cfg["liveTransportSnapshotLookupEnabled"] = json!(true);
         }
@@ -298,8 +305,12 @@ impl Server {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="darkreader-lock">
+  <meta name="color-scheme" content="light dark">
   <meta name="robots" content="noindex, noarchive">
   <title>Kontrole</title>
+  <script data-cfasync="false" src="{}"></script>
+  <link rel="stylesheet" href="{}">
   <link rel="stylesheet" href="{}">
   {leafcss}
   <script data-cfasync="false" nonce="{nonce}">window.SATIKSME_APP_CONFIG = {};</script>
@@ -313,6 +324,8 @@ impl Server {
   <div id="app"></div>
 </body>
 </html>"#,
+            asset("transit.js"),
+            asset("transit.css"),
             asset("app.css"),
             telegramweb::signing::go_json(&cfg)?,
             asset("arrow-core.js"),

@@ -25,6 +25,8 @@ impl Assets {
                     | "leaflet/leaflet.js"
                     | "arrow-core.js"
                     | "live-client.js"
+                    | "transit.css"
+                    | "transit.js"
             ) {
                 hashes.insert(
                     (*name).into(),

@@ -1,0 +1,291 @@
+:root {
+  color-scheme: light;
+  --bg: #f6f8fb;
+  --panel: #ffffff;
+  --panel-strong: #ffffff;
+  --ink: #14213d;
+  --muted: #5d697c;
+  --line: #dce1e9;
+  --accent: #1002a3;
+  --accent-soft: #eeecff;
+  --accent-contrast: #ffffff;
+  --accent-2: #a43d0c;
+  --rail: var(--accent);
+  --rail-strong: var(--accent);
+  --success: #147d43;
+  --success-soft: #e6f4ec;
+  --warning: #a43d0c;
+  --warning-soft: #fff0e4;
+  --danger: #b42331;
+  --danger-soft: #fbeaed;
+  --neutral-soft: #eef1f5;
+  --shadow: 0 8px 28px rgb(16 36 78 / 10%);
+  --radius: 12px;
+  --transit-header-height: 56px;
+  --transit-nav-height: 60px;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0b1220;
+  --panel: #151e2e;
+  --panel-strong: #1d283b;
+  --ink: #eef2f6;
+  --muted: #aebace;
+  --line: #344158;
+  --accent: #a6adff;
+  --accent-soft: #262c50;
+  --accent-contrast: #10162a;
+  --accent-2: #ffb37b;
+  --success: #80d9a6;
+  --success-soft: #17382c;
+  --warning: #ffb37b;
+  --warning-soft: #432c20;
+  --danger: #ffabb5;
+  --danger-soft: #43232e;
+  --neutral-soft: #243047;
+  --shadow: 0 8px 28px rgb(0 0 0 / 25%);
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  font-family: "Avenir Next", "Segoe UI", sans-serif;
+  line-height: 1.4;
+  color: var(--ink);
+  background: var(--bg);
+}
+:where(button, a, input, textarea, select):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+:where(.transit-button, .action, .button, button.primary, button.secondary, button.ghost, button.warning, button.danger) {
+  align-items: center;
+  justify-content: center;
+  display: inline-flex;
+  gap: 8px;
+  min-height: 44px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--ink);
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: center;
+  text-decoration: none;
+}
+:is(.transit-button, .action, .button, button).primary,
+.action-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-contrast);
+}
+:is(.transit-button, .action, .button, button).secondary,
+.action-secondary {
+  background: var(--accent-soft);
+  border-color: transparent;
+  color: var(--accent);
+}
+:is(.transit-button, .action, .button, button).ghost {
+  background: transparent;
+  border-color: var(--line);
+  color: var(--ink);
+}
+:is(.transit-button, .action, .button, button).warning {
+  background: var(--warning-soft);
+  border-color: transparent;
+  color: var(--warning);
+}
+:is(.transit-button, .action, .button, button).danger,
+.action-danger {
+  background: var(--danger-soft);
+  border-color: transparent;
+  color: var(--danger);
+}
+:where(.transit-button, .action, .button, button.primary, button.secondary, button.ghost, button.warning, button.danger):disabled {
+  opacity: .55;
+  cursor: not-allowed;
+}
+.transit-field,
+.transit-preferences select {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px;
+}
+.transit-icon { flex: 0 0 20px; width: 20px; height: 20px; }
+.transit-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--transit-header-height);
+  gap: 12px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+.transit-brand {
+  color: var(--ink);
+  font-size: 20px;
+  font-weight: 750;
+  letter-spacing: -.03em;
+  text-decoration: none;
+}
+.transit-tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  min-width: 0;
+  background: var(--panel);
+}
+.transit-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 9px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.2;
+  text-decoration: none;
+}
+.transit-tab.is-active { background: var(--accent-soft); color: var(--accent); }
+.transit-preferences { display: grid; gap: 12px; }
+.transit-preferences label { display: grid; gap: 6px; font-size: 14px; font-weight: 600; }
+.transit-menu {
+  min-width: 240px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+}
+.transit-menu a { color: var(--accent); }
+
+.leaflet-container .leaflet-control-zoom.leaflet-bar,
+.leaflet-container .map-user-location-control.leaflet-control {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+.leaflet-container .leaflet-control.leaflet-bar a {
+  background: var(--panel);
+  border-bottom-color: var(--line);
+  color: var(--accent);
+  height: 44px;
+  line-height: 44px;
+  width: 44px;
+}
+.leaflet-container .leaflet-control.leaflet-bar a:hover,
+.leaflet-container .leaflet-control.leaflet-bar a:focus-visible {
+  background: var(--accent-soft);
+}
+.leaflet-container .leaflet-control.leaflet-bar a.leaflet-disabled {
+  background: var(--neutral-soft);
+  color: var(--muted);
+  cursor: default;
+}
+.leaflet-container .map-user-location-button {
+  align-items: center;
+  background: var(--panel);
+  border: 0;
+  box-sizing: border-box;
+  color: var(--accent);
+  cursor: pointer;
+  display: flex;
+  height: 44px;
+  justify-content: center;
+  padding: 0;
+  width: 44px;
+}
+.leaflet-container .map-user-location-button:hover,
+.leaflet-container .map-user-location-button:focus-visible {
+  background: var(--accent-soft);
+}
+.leaflet-container .map-user-location-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -3px;
+}
+.leaflet-container .leaflet-control.leaflet-bar a:focus-visible { outline-offset: -3px; }
+.leaflet-container .map-user-location-button.is-pending { cursor: progress; }
+.leaflet-container .leaflet-popup a.leaflet-popup-close-button {
+  width: 44px;
+  height: 44px;
+  font-size: 24px;
+  line-height: 44px;
+  color: var(--muted);
+  border-radius: 8px;
+}
+.leaflet-container .leaflet-popup a.leaflet-popup-close-button:hover,
+.leaflet-container .leaflet-popup a.leaflet-popup-close-button:focus-visible {
+  color: var(--accent);
+  background: var(--accent-soft);
+  outline-offset: -3px;
+}
+.leaflet-container .leaflet-popup .leaflet-popup-content { padding-right: 24px; }
+
+:root[data-theme="dark"] .leaflet-container { background: var(--bg); }
+:root[data-theme="dark"] .leaflet-tile-pane {
+  filter: invert(1) hue-rotate(180deg) saturate(.35) brightness(.7) contrast(.94);
+}
+:root[data-theme="dark"] .leaflet-container .leaflet-control-attribution {
+  font: 10px/1.5 "Avenir Next", "Segoe UI", sans-serif;
+  color: var(--muted);
+  background: var(--panel);
+  padding: 2px 6px;
+}
+:root[data-theme="dark"] .leaflet-container .leaflet-control-attribution a { color: var(--ink); }
+:root[data-theme="dark"] .leaflet-container .leaflet-popup-content-wrapper,
+:root[data-theme="dark"] .leaflet-container .leaflet-popup-tip {
+  color: var(--ink);
+  background: var(--panel);
+}
+:root[data-theme="dark"] .leaflet-container .leaflet-tooltip {
+  color: var(--ink);
+  background: var(--panel);
+  border-color: var(--line);
+}
+:root[data-theme="dark"] .leaflet-container .leaflet-tooltip-top::before { border-top-color: var(--panel); }
+:root[data-theme="dark"] .leaflet-container .leaflet-tooltip-bottom::before { border-bottom-color: var(--panel); }
+:root[data-theme="dark"] .leaflet-container .leaflet-tooltip-left::before { border-left-color: var(--panel); }
+:root[data-theme="dark"] .leaflet-container .leaflet-tooltip-right::before { border-right-color: var(--panel); }
+
+@media (min-width: 1024px) {
+  :root { --transit-header-height: 64px; }
+  .transit-header { padding-inline: 24px; }
+}
+@media (max-width: 1023px) {
+  .transit-tabs {
+    min-height: calc(var(--transit-nav-height) + env(safe-area-inset-bottom));
+    padding: 4px 8px calc(4px + env(safe-area-inset-bottom));
+  }
+  .transit-tab { flex: 1 1 0; flex-direction: column; gap: 4px; min-width: 0; padding: 4px; font-size: 12px; }
+  .transit-tab span { max-width: 100%; overflow-wrap: anywhere; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *2001:db8::1ore, *2001:db8::1ter {
+    scroll-behavior: auto !important;
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
+}

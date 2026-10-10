@@ -188,8 +188,12 @@ impl Server {
                     if !self.safe_request(req) {
                         return Ok(error(403, "cross-site request forbidden"));
                     }
+                    if p == "/api/v1/auth/logout" && req.query("all") == "1" {
+                        return self.auth_logout_both(req, now);
+                    }
                     return self.api(req, &p[7..], now).await;
                 }
+                p if p.starts_with("/auth/sso/") => return self.auth_sso(req, &p[9..], now).await,
                 _ => {}
             }
         }

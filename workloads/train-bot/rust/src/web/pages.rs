@@ -57,7 +57,9 @@ pub fn secure(reply: &mut Reply, cfg: &Config) {
     if !h.contains_key("content-security-policy") {
         header(h, "content-security-policy", &csp(cfg, "", false));
         header(h, "x-frame-options", "DENY");
-        header(h, "referrer-policy", "no-referrer");
+        if !h.contains_key("referrer-policy") {
+            header(h, "referrer-policy", "no-referrer");
+        }
     }
     header(h, "x-content-type-options", "nosniff");
     header(
@@ -155,6 +157,7 @@ impl Page<'_> {
         let mut shell = include_str!("../../../internal/web/shell.html").to_string();
         for (field, on) in [
             ("StationCheckin", self.app.station_checkin_enabled),
+            ("SSOEnabled", self.cfg.train_web_sso_enabled),
             (
                 "ExternalTrainMapEnabled",
                 self.cfg.external_train_map_enabled,
@@ -181,6 +184,8 @@ impl Page<'_> {
             shell = shell.replace(&format!("{{{{.{key}}}}}"), &encoded);
         }
         for (key, file) in [
+            ("TransitCSSURL", "transit.css"),
+            ("TransitJSURL", "transit.js"),
             ("AppCSSURL", "app.css"),
             ("LeafletCSSURL", "vendor/leaflet.css"),
             ("LeafletJSURL", "vendor/leaflet.js"),

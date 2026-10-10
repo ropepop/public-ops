@@ -31,6 +31,7 @@ function eventElement(attributes) {
 
 var effects = [];
 var documentElement = { dataset: {} };
+var documentListeners = Object.create(null);
 
 global.window = {
   TRAIN_APP_CONFIG: {},
@@ -42,6 +43,7 @@ global.window = {
   },
   history: { replaceState: function () {} },
   localStorage: { getItem: function () { return null; } },
+  CustomEvent: function (type, options) { this.type = type; this.detail = options.detail; },
   ArrowJS: {
     reactive: function (value) {
       return new Proxy(value, {
@@ -68,9 +70,18 @@ global.window = {
 global.document = {
   documentElement: documentElement,
   getElementById: function () { return null; },
-  addEventListener: function () {},
+  querySelector: function () { return null; },
+  querySelectorAll: function () { return []; },
+  addEventListener: function (name, listener) {
+    documentListeners[name] = documentListeners[name] || [];
+    documentListeners[name].push(listener);
+  },
+  dispatchEvent: function (event) {
+    (documentListeners[event.type] || []).forEach(function (listener) { listener(event); });
+  },
 };
 
+require("../../../../shared-web/transit.js");
 delete require.cache[require.resolve("./app.js")];
 var arrowApp = require("./app.js");
 
@@ -86,21 +97,20 @@ test("Arrow page slots update content and expose the live route marker", functio
   assert.equal(slot.arrowRenderedHTML, "second");
 });
 
-test("Mini App Arrow rerenders keep one DOM listener and one action per click", function () {
-  var toggle = eventElement({ "data-action": "toggle-checkin-dropdown" });
+test("Mini App Arrow rerenders keep one shared navigation listener and one action per click", function () {
+  var toggle = eventElement({ "data-action": "switch-tab", "data-tab": "profile" });
   var root = {
     querySelector: function () {
       return null;
     },
     querySelectorAll: function (selector) {
-      return selector === "[data-action='toggle-checkin-dropdown']" ? [toggle] : [];
+      return selector === "[data-action='tab'], [data-action='switch-tab']" ? [toggle] : [];
     },
   };
 
   arrowApp.__test__.resetState({
     authenticated: true,
-    stationDepartures: [{ id: "train-1" }],
-    checkInDropdownOpen: false,
+    tab: "feed",
   });
 
   arrowApp.__test__.bindMiniAppEvents(root);
@@ -108,10 +118,10 @@ test("Mini App Arrow rerenders keep one DOM listener and one action per click", 
 
   assert.equal(toggle.listenerCount("click"), 1);
   toggle.dispatch("click");
-  assert.equal(arrowApp.__test__.getState().checkInDropdownOpen, true);
+  assert.equal(arrowApp.__test__.getState().tab, "profile");
 });
 
-test("same-route Arrow shell replacement reuses the Leaflet host and listeners", function () {
+test("Arrow updates and map theme changes preserve the OSM layer, host, selection, and draft", async function () {
   var originalGetElementById = global.document.getElementById;
   var originalLeaflet = global.window.L;
   var containers = Object.create(null);
@@ -119,6 +129,21 @@ test("same-route Arrow shell replacement reuses the Leaflet host and listeners",
   var stableMap = { id: "leaflet-map" };
   var mapBuilds = 0;
   var listenerRegistrations = 0;
+  var previousTheme = global.window.TransitUI.getTheme();
+  var previousFetch = global.fetch;
+  var previousMode = global.window.TRAIN_APP_CONFIG.mode;
+  var rootController = arrowApp.__test__.mapController;
+  var rootMap = rootController.map;
+  var rootTileLayer = rootController.tileLayer;
+  var rootHost = rootController.hostEl;
+  var rootFocus = rootController.focusedEntityKey;
+  var previousInput = global.document.activeElement;
+  var draftInput = { id: "location-report-description", value: "Unsent observation" };
+  var stableLayer = {
+    _url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+    options: { attribution: "OpenStreetMap contributors" },
+    setUrl: function () { throw new Error("Theme must keep the OSM basemap"); },
+  };
 
   function mapContainer(id) {
     return {
@@ -150,6 +175,7 @@ test("same-route Arrow shell replacement reuses the Leaflet host and listeners",
   global.window.L = {};
 
   var controller = arrowApp.__test__.createMapController();
+  controller.tileLayer = stableLayer;
   controller.ensureHost = function () {
     this.hostEl = stableHost;
     return stableHost;
@@ -184,10 +210,38 @@ test("same-route Arrow shell replacement reuses the Leaflet host and listeners",
     assert.equal(replacementShell.child, stableHost);
     assert.equal(controller.hostEl, stableHost);
     assert.equal(controller.map, stableMap);
+    global.window.TRAIN_APP_CONFIG.mode = "public-deferred-map";
+    global.fetch = async function () { return { ok: true, text: async function () { return JSON.stringify({ authenticated: false, messages: {}, routes: [] }); } }; };
+    global.document.dispatchEvent({ type: "DOMContentLoaded" });
+    await new Promise(function (resolve) { setImmediate(resolve); });
+    rootController.map = stableMap;
+    rootController.tileLayer = stableLayer;
+    rootController.hostEl = stableHost;
+    rootController.focusedEntityKey = "train:6321";
+    global.document.activeElement = draftInput;
+    global.window.TransitUI.setTheme("light");
+    assert.equal(documentElement.dataset.theme, "light");
+    global.window.TransitUI.setTheme("dark");
+    assert.equal(documentElement.dataset.theme, "dark");
+    assert.equal(rootController.map, stableMap);
+    assert.equal(rootController.tileLayer, stableLayer);
+    assert.equal(rootController.hostEl, stableHost);
+    assert.equal(rootController.focusedEntityKey, "train:6321");
+    assert.equal(global.document.activeElement, draftInput);
+    assert.equal(draftInput.value, "Unsent observation");
+    assert.equal(controller.map, stableMap);
     assert.equal(mapBuilds, 1);
     assert.equal(listenerRegistrations, 1);
   } finally {
     global.document.getElementById = originalGetElementById;
     global.window.L = originalLeaflet;
+    global.window.TransitUI.setTheme(previousTheme);
+    global.fetch = previousFetch;
+    global.window.TRAIN_APP_CONFIG.mode = previousMode;
+    rootController.map = rootMap;
+    rootController.tileLayer = rootTileLayer;
+    rootController.hostEl = rootHost;
+    rootController.focusedEntityKey = rootFocus;
+    global.document.activeElement = previousInput;
   }
 });

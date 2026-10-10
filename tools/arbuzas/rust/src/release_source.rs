@@ -14,6 +14,7 @@ const ROOTS: &[&str] = &[
     "tools/example.invalid",
     "workloads/shared-go",
     "workloads/shared-rust",
+    "workloads/shared-web",
     "workloads/train-bot",
     "workloads/satiksme-bot",
     "workloads/ticket-remote",

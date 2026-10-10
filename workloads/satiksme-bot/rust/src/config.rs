@@ -22,6 +22,7 @@ pub struct Config {
     pub satiksme_web_bind_addr: String,
     pub satiksme_web_port: i64,
     pub satiksme_web_public_base_url: String,
+    pub satiksme_web_sso_enabled: bool,
     pub satiksme_web_session_secret_file: String,
     pub satiksme_web_telegram_bot_username: String,
     pub satiksme_web_telegram_client_id: String,
@@ -103,6 +104,7 @@ impl Config {
             report_cooldown_minutes: integer("REPORT_COOLDOWN_MINUTES", 3)?,
             report_dedupe_seconds: integer("REPORT_DEDUPE_SECONDS", 90)?,
             satiksme_web_enabled: web_enabled,
+            satiksme_web_sso_enabled: boolean("SATIKSME_WEB_SSO_ENABLED", false)?,
             satiksme_web_bind_addr: value("SATIKSME_WEB_BIND_ADDR", "127.0.0.1"),
             satiksme_web_port: integer("SATIKSME_WEB_PORT", 9318)?,
             satiksme_web_public_base_url: value("SATIKSME_WEB_PUBLIC_BASE_URL", "")

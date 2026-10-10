@@ -2362,7 +2362,7 @@ compute_release_source_dirty() {
     printf 'unknown\n'
     return
   fi
-  if [[ -n "$(git -C "${REPO_ROOT}" status --porcelain --untracked-files=all -- infra/example.invalid/docker infra/example.invalid/qbittorrent infra/example.invalid/jellyfin infra/example.invalid/tiny-vless tools/example.invalid test_arbuzas_deploy_contract.sh test_ticket_phone_bridge_hardening.sh workloads/shared-go workloads/shared-rust workloads/train-bot workloads/satiksme-bot workloads/ticket-remote workloads/qbittorrent-housekeeper workloads/tuvuma)" ]]; then
+  if [[ -n "$(git -C "${REPO_ROOT}" status --porcelain --untracked-files=all -- infra/example.invalid/docker infra/example.invalid/qbittorrent infra/example.invalid/jellyfin infra/example.invalid/tiny-vless tools/example.invalid test_arbuzas_deploy_contract.sh test_ticket_phone_bridge_hardening.sh workloads/shared-go workloads/shared-rust workloads/shared-web workloads/train-bot workloads/satiksme-bot workloads/ticket-remote workloads/qbittorrent-housekeeper workloads/tuvuma)" ]]; then
     printf 'dirty\n'
   else
     printf 'clean\n'
@@ -2480,6 +2480,7 @@ prepare_local_release_bundle() {
   copy_tree_into_release "infra/example.invalid/tiny-vless"
   copy_tree_into_release "workloads/shared-go"
   copy_tree_into_release "workloads/shared-rust"
+  copy_tree_into_release "workloads/shared-web"
   copy_tree_into_release "workloads/train-bot"
   copy_tree_into_release "workloads/satiksme-bot"
   copy_tree_into_release "workloads/ticket-remote"
@@ -2516,11 +2517,13 @@ prepare_local_fast_release_overlay() {
       train_bot)
         copy_tree_into_fast_release_overlay "workloads/shared-go"
         copy_tree_into_fast_release_overlay "workloads/shared-rust"
+        copy_tree_into_fast_release_overlay "workloads/shared-web"
         copy_tree_into_fast_release_overlay "workloads/train-bot"
         ;;
       satiksme_bot|satiksme_analyzer)
         copy_tree_into_fast_release_overlay "workloads/shared-go"
         copy_tree_into_fast_release_overlay "workloads/shared-rust"
+        copy_tree_into_fast_release_overlay "workloads/shared-web"
         copy_tree_into_fast_release_overlay "workloads/satiksme-bot"
         ;;
       ticket_remote_spacetime_sidecar|ticket_hdr_transformer|ticket_remote)

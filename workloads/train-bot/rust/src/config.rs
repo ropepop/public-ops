@@ -35,6 +35,8 @@ pub struct Config {
     pub train_web_port: i64,
     #[serde(rename = "TrainWebPublicBaseURL")]
     pub train_web_public_base_url: String,
+    #[serde(rename = "TrainWebSSOEnabled")]
+    pub train_web_sso_enabled: bool,
     #[serde(rename = "TrainWebSessionSecretFile")]
     pub train_web_session_secret_file: String,
     #[serde(rename = "TrainWebTelegramClientID")]
@@ -127,6 +129,7 @@ impl Config {
             cooldown_min: integer("REPORT_COOLDOWN_MINUTES", 3)?,
             dedupe_sec: integer("REPORT_DEDUPE_SECONDS", 90)?,
             train_web_enabled: boolean("TRAIN_WEB_ENABLED", false)?,
+            train_web_sso_enabled: boolean("TRAIN_WEB_SSO_ENABLED", false)?,
             train_web_bind_addr: env("TRAIN_WEB_BIND_ADDR", "127.0.0.1"),
             train_web_port: integer("TRAIN_WEB_PORT", 9317)?,
             train_web_public_base_url: env("TRAIN_WEB_PUBLIC_BASE_URL", "")

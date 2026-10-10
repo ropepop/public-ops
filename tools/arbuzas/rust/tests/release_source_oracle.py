@@ -1,4 +1,4 @@
-"""Frozen deploy.sh compute_release_source_sha256, before native candidate activation."""
+"""Independent release-manifest oracle, retained from the original Python owner."""
 import hashlib
 import pathlib
 import sys
@@ -12,6 +12,7 @@ included_roots = [
     pathlib.Path("tools/example.invalid"),
     pathlib.Path("workloads/shared-go"),
     pathlib.Path("workloads/shared-rust"),
+    pathlib.Path("workloads/shared-web"),
     pathlib.Path("workloads/train-bot"),
     pathlib.Path("workloads/satiksme-bot"),
     pathlib.Path("workloads/ticket-remote"),

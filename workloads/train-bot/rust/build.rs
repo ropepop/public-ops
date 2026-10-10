@@ -7,6 +7,11 @@ fn main() {
     let root = Path::new("../internal/web/static").canonicalize().unwrap();
     let mut assets = Vec::new();
     walk(&root, &root, &mut assets);
+    let shared = Path::new("../../shared-web").canonicalize().unwrap();
+    for name in ["transit.css", "transit.js"] {
+        assets.push((name.into(), shared.join(name).to_str().unwrap().into()));
+        println!("cargo:rerun-if-changed=../../shared-web/{name}");
+    }
     assets.sort();
     let mut table = String::from("pub const ASSETS: &[(&str,&[u8])] = &[\n");
     for (name, path) in assets {

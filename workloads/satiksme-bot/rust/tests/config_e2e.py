@@ -55,9 +55,17 @@ func main() { var c config.Config; var e error; private:=len(os.Args)>1; if priv
             for out in outputs:
                 assert out.get("error", "").startswith(outputs[0]["error"].split(":")[0]+":"), outputs
                 out["error"] = out["error"].split(":")[0]
+        if "config" in outputs[1]:
+            # Cross-site sign-in was added to the native owner after the Go baseline.
+            cfg = outputs[1]["config"]
+            assert cfg.pop("satiksme_web_sso_enabled") is False
         assert outputs[0] == outputs[1], (changes, outputs)
         count += 1
     compare({})
+    result = subprocess.run([str(native)], env=dict(base, SATIKSME_WEB_SSO_ENABLED="true"), capture_output=True, check=True, timeout=5)
+    assert json.loads(result.stdout)["config"]["satiksme_web_sso_enabled"] is True
+    result = subprocess.run([str(native)], env=dict(base, SATIKSME_WEB_SSO_ENABLED="invalid"), capture_output=True, check=True, timeout=5)
+    assert "SATIKSME_WEB_SSO_ENABLED must be a boolean" in json.loads(result.stdout)["error"]
     for key in ("BOT_TOKEN", "SATIKSME_WEB_PUBLIC_BASE_URL", "SATIKSME_WEB_SESSION_SECRET_FILE", "SATIKSME_WEB_TELEGRAM_BOT_USERNAME"):
         for value in ("", " ", "\t", "  @name ", "@@name"):
             compare({key:value})

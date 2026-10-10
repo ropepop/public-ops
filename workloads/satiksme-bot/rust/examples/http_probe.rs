@@ -46,13 +46,36 @@ async fn main() -> Result<()> {
         ..Default::default()
     }));
     let dump = Arc::new(Dump::new(db.clone(), runtime.clone(), cfg.location()?));
-    let server = Arc::new(Server::new(
-        cfg.clone(),
-        catalog.clone(),
-        reports,
-        runtime,
-        Some(dump),
-    )?);
+    let mut server = Server::new(cfg.clone(), catalog.clone(), reports, runtime, Some(dump))?;
+    if let (Ok(origin), Ok(peer)) = (
+        std::env::var("SSO_TEST_ORIGIN"),
+        std::env::var("SSO_TEST_PEER"),
+    ) {
+        for endpoint in [&origin, &peer] {
+            let url = reqwest::Url::parse(endpoint)?;
+            assert_eq!(url.scheme(), "http");
+            assert_eq!(url.host_str(), Some("127.0.0.1"));
+        }
+        let issuer = server
+            .auth
+            .issuer
+            .as_ref()
+            .ok_or("fixture requires existing OIDC owner")?;
+        server.auth.sso = Some(telegramweb::sso::Sso::new(
+            telegramweb::sso::SsoConfig {
+                origin,
+                issuer: issuer.issuer.clone(),
+                client_id: "kontrole-web-sso".into(),
+                peer_origin: peer.clone(),
+                peer_issuer: "https://vilciens.kontrole.info/oidc".into(),
+                peer_client_id: "vilciens-web-sso".into(),
+                peer_jwks_url: format!("{peer}/oidc/jwks.json"),
+            },
+            issuer.key.clone(),
+            server.auth.secret.clone(),
+        )?);
+    }
+    let server = Arc::new(server);
     if std::env::args().nth(1).as_deref() == Some("serve") {
         let cancel = stop.clone();
         tokio::spawn(async move {

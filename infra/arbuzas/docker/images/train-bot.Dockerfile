@@ -9,6 +9,7 @@ WORKDIR /src/workloads/train-bot/rust
 ENV CARGO_TARGET_DIR=/src/target
 COPY workloads/train-bot /src/workloads/train-bot
 COPY workloads/shared-rust/telegramweb /src/workloads/shared-rust/telegramweb
+COPY workloads/shared-web /src/workloads/shared-web
 # Release archives can predate cached artifacts; always rebuild this package.
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
   --mount=type=cache,target=/src/target \

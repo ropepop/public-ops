@@ -2,7 +2,7 @@
   const cfg = window.TRAIN_APP_CONFIG || {};
   const reportsChannelURL = "https://t.me/vivi_kontrole_reports";
   const classicControlSiteURL = "https://kontrole.info/";
-  const languageStorageKey = "trainAppLanguage";
+  const transitUI = window.TransitUI;
   const debugTrainStateTransitions = (() => {
     try {
       if (window.location && /\btrainDebugState=1\b/.test(window.location.search || "")) {
@@ -112,6 +112,8 @@
       authState: "unknown",
       authFeedback: null,
       authInProgress: false,
+      ssoAttempted: false,
+      loginDraft: null,
       strictModeLoadError: null,
       scheduleMeta: cfg.schedule || null,
       toast: null,
@@ -1291,20 +1293,11 @@
   }
 
   function savedBrowserLanguage() {
-    try {
-      if (window.localStorage && typeof window.localStorage.getItem === "function") {
-        return normalizeLang(window.localStorage.getItem(languageStorageKey));
-      }
-    } catch (_) {}
-    return "LV";
+    return transitUI ? normalizeLang(transitUI.getLanguage("lv")) : "LV";
   }
 
   function persistBrowserLanguage(lang) {
-    try {
-      if (window.localStorage && typeof window.localStorage.setItem === "function") {
-        window.localStorage.setItem(languageStorageKey, normalizeLang(lang));
-      }
-    } catch (_) {}
+    if (transitUI) transitUI.setLanguage(lang);
   }
 
   function publicStationRoot() {
@@ -1328,7 +1321,8 @@
   }
 
   function classicControlLink() {
-    return publicStatusLink(classicControlRoot(), t("app_open_classic_control"));
+    const href = cfg.ssoEnabled ? `${classicControlRoot()}auth/sso/start?return=%2F` : classicControlRoot();
+    return publicStatusLink(href, state.lang === "EN" && transitUI ? transitUI.label("transport", "en") : t("app_open_classic_control"));
   }
 
   function publicTrainMapRoot(trainId) {
@@ -1410,7 +1404,7 @@
     app_open_public: "Open public page",
     app_open_departures: "Live feed",
     app_open_station_search: "Station search",
-    app_open_classic_control: "Classic control",
+    app_open_classic_control: "Riga transport",
     app_public_incidents_show_on_map: "Show on map",
     app_refresh: "Refresh",
     app_search: "Search",
@@ -1865,7 +1859,18 @@
   async function boot() {
     bindGlobalDocumentEvents();
     bindMapRelayoutListeners();
+    restoreLoginDraft();
     await loadMessages(state.lang);
+    const url = currentLocationURL();
+    const ssoResult = url && url.searchParams.get("sso");
+    if (ssoResult) {
+      state.ssoAttempted = true;
+      url.searchParams.delete("sso");
+      window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+      if (ssoResult === "account_conflict") {
+        state.authFeedback = { kind: "account_conflict" };
+      }
+    }
     renderLoading();
     startExternalFeedIfNeeded();
 	    if (isPublicMode()) {
@@ -1873,6 +1878,8 @@
 	      if (!handledTelegramAuth) {
 	        await ensurePublicSession();
 	      }
+	      persistBrowserLanguage(state.lang);
+	      if (ssoResult === "account_conflict") state.siteMenuOpen = true;
 	      void ensureRouteCheckInRoutes().then(() => rerenderCurrent({ preserveInputFocus: true, preserveDetail: true })).catch(() => {});
 	    }
 
@@ -2060,7 +2067,9 @@
 
     try {
       await authenticateMiniApp();
+      if (ssoResult === "account_conflict") state.siteMenuOpen = true;
       if (!state.authenticated) {
+        persistBrowserLanguage(state.lang);
         await bootMiniAppAnonymousFallback();
         return;
       }
@@ -2318,6 +2327,8 @@
 	    syncSelectedTrainToCurrentRide({ focusActiveRide: Boolean(settings.focusActiveRide) });
     syncMapSelectionToCurrentRide();
     state.lang = resolveSignedInLanguage(me.settings, payload && (payload.lang || payload.language));
+    if (transitUI) state.lang = normalizeLang(transitUI.getLanguage(state.lang));
+    persistBrowserLanguage(state.lang);
     await loadMessages(state.lang);
     return true;
   }
@@ -2742,6 +2753,13 @@
   }
 
   async function beginTelegramLogin() {
+    if (cfg.ssoEnabled && !telegramInitData() && !state.ssoAttempted) {
+      saveLoginDraft();
+      const location = window.location;
+      const returnPath = (location.pathname || "/") + (location.search || "") + (location.hash || "");
+      window.location.assign(pathFor(`/auth/sso/start?return=${encodeURIComponent(returnPath)}`));
+      return null;
+    }
     startAuthFeedback();
     let loginConfig = null;
     try {
@@ -2768,15 +2786,19 @@
     }
   }
 
-  async function logout() {
+  async function logout(allSites) {
     try {
-      await fetchJSON(pathFor("/api/v1/auth/logout"), {
+      const result = await fetchJSON(pathFor(`/api/v1/auth/logout${allSites === true ? "?all=1" : ""}`), {
         method: "POST",
         credentials: "same-origin",
 	      });
 	      clearAuthFeedback();
 	      applyAnonymousSession("anonymous");
 	      closeSiteMenus();
+	      if (allSites === true && result && result.redirect) {
+	        window.location.assign(result.redirect);
+	        return;
+	      }
 	      state.lang = savedBrowserLanguage();
 	      await loadMessages(state.lang);
 	      await refreshAfterAuthChange();
@@ -2786,37 +2808,105 @@
     }
   }
 
+  function saveLoginDraft() {
+    const fields = {};
+    ["public-filter", "public-station-query", "station-query", "incident-comment-body", "location-report-description", "location-report-radius"].forEach((id) => {
+      const input = document.getElementById(id);
+      if (input && typeof input.value === "string") fields[id] = input.value;
+    });
+    const report = document.querySelector("[data-action='popup-submit-location-report']");
+    const draft = {
+      path: window.location.pathname,
+      expiresAt: Date.now() + 300000,
+      fields,
+      comments: state.publicIncidentCommentDrafts,
+      tab: state.tab,
+      station: state.selectedStation,
+      mapTrainId: state.mapTrainId,
+      location: report ? { latitude: Number(report.getAttribute("data-latitude")), longitude: Number(report.getAttribute("data-longitude")) } : null,
+    };
+    try { window.sessionStorage.setItem("train-app-draft", JSON.stringify(draft)); } catch (_) {}
+  }
+
+  function restoreLoginDraft() {
+    try {
+      const draft = JSON.parse(window.sessionStorage.getItem("train-app-draft"));
+      window.sessionStorage.removeItem("train-app-draft");
+      if (!draft || draft.path !== window.location.pathname || !(draft.expiresAt > Date.now())
+        || !draft.fields || typeof draft.fields !== "object" || Array.isArray(draft.fields)) return;
+      if (draft.location && (!Number.isFinite(draft.location.latitude) || !Number.isFinite(draft.location.longitude))) draft.location = null;
+      state.loginDraft = draft;
+      state.publicFilterDraft = draft.fields["public-filter"] || "";
+      state.publicStationQuery = draft.fields["public-station-query"] || "";
+      state.stationQuery = draft.fields["station-query"] || "";
+      state.publicIncidentCommentDrafts = draft.comments || {};
+      state.tab = normalizeMiniAppTab(draft.tab);
+      state.selectedStation = draft.station;
+      state.mapPinnedTrainId = draft.mapTrainId || "";
+    } catch (_) {}
+  }
+
+  function restoreLoginDraftFields() {
+    if (!state.loginDraft) return;
+    Object.entries(state.loginDraft.fields).forEach(([id, value]) => {
+      const input = document.getElementById(id);
+      if (!input) return;
+      input.value = value;
+      delete state.loginDraft.fields[id];
+    });
+  }
+
 	  async function loadMessages(lang) {
-	    state.lang = normalizeLang(lang);
+	    const nextLang = normalizeLang(lang);
+	    state.lang = nextLang;
 	    try {
-	      const payload = await fetchJSON(`${cfg.basePath}/api/v1/messages?lang=${encodeURIComponent(state.lang)}`, { method: "GET" });
+	      const payload = await fetchJSON(`${cfg.basePath}/api/v1/messages?lang=${encodeURIComponent(nextLang)}`, { method: "GET" });
+	      if (state.lang !== nextLang) return;
 	      state.messages = Object.assign({}, fallbackMessages, payload.messages || {});
 	    } catch (_) {
+	      if (state.lang !== nextLang) return;
 	      state.messages = Object.assign({}, fallbackMessages);
 	    }
 	    if (document && document.documentElement) {
 	      document.documentElement.lang = state.lang.toLowerCase();
 	    }
+	    mapController.syncControlLanguage();
 	  }
 
-	  async function changeSiteLanguage(lang) {
+	  async function changeSiteLanguage(lang, options) {
 	    const nextLang = normalizeLang(lang);
-	    persistBrowserLanguage(nextLang);
 	    state.lang = nextLang;
+	    if (!options || !options.skipPersistence) persistBrowserLanguage(nextLang);
 	    if (state.authenticated) {
 	      try {
 	        const payload = await api("/settings", {
 	          method: "PATCH",
 	          body: JSON.stringify({ language: nextLang }),
 	        });
+	        if (state.lang !== nextLang) return;
 	        state.me = state.me || {};
 	        state.me.settings = Object.assign({}, state.me.settings || {}, payload || {}, { language: nextLang });
 	      } catch (_) {}
 	    }
+	    if (state.lang !== nextLang) return;
 	    await loadMessages(nextLang);
-	    closeSiteMenus();
+	    if (state.lang !== nextLang) return;
+	    const inputFocus = snapshotFocusedInput(document.activeElement && document.activeElement.id);
+	    const preferenceFocus = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.transitPreference;
+	    const formDraft = Array.from(document.querySelectorAll("input[id], select[id], textarea[id]")).map((input) => ({ id: input.id, value: input.value, checked: input.checked }));
 	    state.statusText = t("app_settings_saved");
 	    rerenderCurrent({ preserveInputFocus: true, preserveDetail: true });
+	    afterPageSlotUpdate(() => {
+	      formDraft.forEach((draft) => {
+	        const input = document.getElementById(draft.id);
+	        if (!input) return;
+	        input.value = draft.value;
+	        if (typeof draft.checked === "boolean") input.checked = draft.checked;
+	      });
+	      restoreFocusedInput(inputFocus);
+	      const preference = preferenceFocus && document.querySelector(`[data-transit-preference='${preferenceFocus}']`);
+	      if (preference) preference.focus();
+	    });
 	  }
 
   function startExternalFeedIfNeeded() {
@@ -4650,7 +4740,7 @@
   async function saveSettings() {
     const alertsEnabled = document.getElementById("settings-alerts").checked;
     const alertStyle = document.getElementById("settings-style").value;
-    const language = document.getElementById("settings-language").value;
+    const language = state.lang;
     const payload = await api("/settings", {
       method: "PATCH",
       body: JSON.stringify({ alertsEnabled, alertStyle, language }),
@@ -4658,6 +4748,7 @@
     state.me = state.me || {};
     state.me.settings = payload;
     state.lang = normalizeLang(payload.language);
+    persistBrowserLanguage(state.lang);
     await loadMessages(state.lang);
     state.statusText = t("app_settings_saved");
     renderMiniApp();
@@ -5238,6 +5329,14 @@
 
   function syncMapFromDOM(containerId, mapModel) {
     mapController.sync(containerId, mapModel);
+    const draft = state.loginDraft;
+    if (draft && draft.location && mapController.map && window.L && typeof window.L.popup === "function") {
+      const location = draft.location;
+      draft.location = null;
+      window.L.popup().setLatLng([location.latitude, location.longitude])
+        .setContent(buildLocationReportDraftHTML(location)).openOn(mapController.map);
+      restoreLoginDraftFields();
+    }
   }
 
   function materialCompare(methodName, left, right) {
@@ -6070,7 +6169,21 @@
           this.handleMapClick(event);
         });
         this.map = map;
+        this.syncControlLanguage();
         return this.map;
+      },
+
+      syncControlLanguage() {
+        const control = this.map && this.map.zoomControl;
+        const container = control && control.getContainer();
+        if (!container) return;
+        const labels = state.lang === "LV" ? ["Tuvināt", "Tālināt"] : ["Zoom in", "Zoom out"];
+        [".leaflet-control-zoom-in", ".leaflet-control-zoom-out"].forEach((selector, index) => {
+          const button = container.querySelector(selector);
+          if (!button) return;
+          button.title = labels[index];
+          button.setAttribute("aria-label", labels[index]);
+        });
       },
 
       handleMapClick(event) {
@@ -8512,6 +8625,10 @@
     if (document.body) {
       document.body.dataset.trainMapGlobalsBound = "1";
     }
+    document.addEventListener("transit-preferences", (event) => {
+      const language = event.detail && normalizeLang(event.detail.language);
+      if (language && language !== state.lang) void changeSiteLanguage(language, { skipPersistence: true });
+    });
     if (typeof window !== "undefined" && typeof window.PointerEvent === "function") {
       document.addEventListener("pointerdown", (event) => {
         mapController.recordDocumentTapStart(event);
@@ -8568,7 +8685,9 @@
         }
         return;
       }
-      if (actionButton && actionButton.getAttribute("data-action") === "site-menu-toggle") {
+      if (actionButton && (actionButton.getAttribute("data-action") === "site-menu-toggle"
+        || (actionButton.getAttribute("data-action") === "switch-tab" && actionButton.getAttribute("data-tab") === "profile"
+          && (isPublicMode() || isMiniAppPublicMapFallback())))) {
         const willOpen = !state.siteMenuOpen;
         state.siteMenuOpen = willOpen;
         if (!willOpen) {
@@ -8594,6 +8713,12 @@
 	        if (event && typeof event.preventDefault === "function") {
 	          event.preventDefault();
 	        }
+	        return;
+	      }
+	      if (actionButton && actionButton.getAttribute("data-action") === "telegram-logout-all") {
+	        closeSiteMenus();
+	        void logout(true);
+	        event.preventDefault();
 	        return;
 	      }
 	      if (actionButton && actionButton.getAttribute("data-action") === "route-checkin-login") {
@@ -8680,11 +8805,6 @@
 	      if (!target) {
 	        return;
 	      }
-	      const languageSelect = target.closest("[data-action='site-language']");
-	      if (languageSelect) {
-	        void changeSiteLanguage(languageSelect.value);
-	        return;
-	      }
 	      const routeSelect = target.closest("[data-action='route-checkin-route']");
 	      if (routeSelect) {
 	        state.routeCheckInSelectedRouteId = String(routeSelect.value || "");
@@ -8734,15 +8854,7 @@
 	  }
 
 	  function renderSiteLanguageControlHTML() {
-	    return `
-	      <label class="site-language-control">
-	        <span>${escapeHtml(t("app_language"))}</span>
-	        <select class="site-language-select" data-action="site-language" aria-label="${escapeAttr(t("app_language"))}">
-	          <option value="LV" ${state.lang === "LV" ? "selected" : ""}>${escapeHtml(t("app_language_lv"))}</option>
-	          <option value="EN" ${state.lang === "EN" ? "selected" : ""}>${escapeHtml(t("app_language_en"))}</option>
-	        </select>
-	      </label>
-	    `;
+	    return transitUI ? transitUI.preferencesHTML(state.lang) : "";
 	  }
 
 	  function routeCheckInChipHTML(options) {
@@ -8827,16 +8939,13 @@
 
 	  function renderPublicStatusBar(options) {
 	    const config = options || {};
-	    const actions = Array.isArray(config.actions) ? config.actions.filter(Boolean).join("") : "";
-	    const retryAction = retryCurrentViewAction("ghost small");
-	    const authControls = config.authControls === false ? "" : renderPublicAuthControlsHTML();
-	    const languageControl = config.languageControl === false ? "" : renderSiteLanguageControlHTML();
-	    const routeCheckInControls = config.routeCheckInControls === false ? "" : renderRouteCheckInControlsHTML();
-	    const textId = config.textId ? ` id="${escapeAttr(config.textId)}"` : "";
-	    return `
-	      <span${textId}>${escapeHtml(config.statusText || state.statusText || t("app_status_public"))}</span>
-	      <div class="button-row status-actions">${actions}${languageControl}${routeCheckInControls}${authControls}${retryAction}${config.trailingHTML || ""}</div>
-	    `;
+	    return renderCompactMapStatusBar({
+	      publicView: true,
+	      textId: config.textId,
+	      statusText: config.statusText,
+	      menuActions: config.actions,
+	      trailingHTML: config.trailingHTML,
+	    });
 	  }
 
 	  function renderCompactMapStatusBar(options) {
@@ -8848,12 +8957,16 @@
 	    const menuActions = Array.isArray(config.menuActions) ? config.menuActions.filter(Boolean).join("") : "";
 	    const retryAction = retryCurrentViewAction("ghost small");
 	    const activeRouteChip = routeCheckInChipHTML({ hideEmpty: true });
+	    const brand = cfg.mode === "mini-app" && !isMiniAppPublicMapFallback()
+	      ? '<button class="transit-brand" data-action="switch-tab" data-tab="map">Vilciens</button>'
+	      : `<a class="transit-brand" href="${escapeAttr(publicNetworkMapRoot())}">Vilciens</a>`;
 	    return `
-	      <span class="map-top-status"${textId}>${escapeHtml(statusText)}</span>
+	      <div class="map-top-heading">${brand}<span class="map-top-status"${textId}>${escapeHtml(statusText)}</span></div>
 	      <div class="button-row map-top-actions">
 	        ${activeRouteChip}
 	        ${quickActions}
-	        <button class="secondary small site-menu-toggle" data-action="site-menu-toggle" aria-expanded="${menuOpen ? "true" : "false"}">${escapeHtml(menuOpen ? t("app_menu_close") : t("app_menu"))}</button>
+	        ${retryAction}
+	        <button class="ghost small site-menu-toggle" data-action="site-menu-toggle" aria-expanded="${menuOpen ? "true" : "false"}" aria-label="${escapeAttr(menuOpen ? t("app_menu_close") : t("app_menu"))}">${transitUI ? transitUI.icon(menuOpen ? "close" : "account") : escapeHtml(t("app_menu"))}</button>
 	      </div>
 	      ${menuOpen ? `
 	        <div class="site-menu-dropdown" data-role="site-menu">
@@ -8861,25 +8974,29 @@
 	          <div class="site-menu-section">${renderSiteLanguageControlHTML()}</div>
 	          <div class="site-menu-section">${renderRouteCheckInControlsHTML({ menuContext: true })}</div>
 	          <div class="site-menu-section">${renderPublicAuthControlsHTML()}</div>
-	          ${retryAction ? `<div class="site-menu-section">${retryAction}</div>` : ""}
 	          ${config.trailingHTML ? `<div class="site-menu-section">${config.trailingHTML}</div>` : ""}
 	        </div>
 	      ` : ""}
+	      ${config.publicView || isPublicMode() || isMiniAppPublicMapFallback() ? `<div class="public-navigation">${renderTransitNavigation(true)}</div>` : ""}
 	    `;
 	  }
 
   function renderPublicAuthControlsHTML() {
+    const message = state.authFeedback && (state.authFeedback.kind === "account_conflict"
+      ? state.lang === "LV" ? "Šajā vietnē jau izmantojat citu kontu. Izrakstieties pirms konta maiņas." : "You are already using a different account here. Sign out before switching accounts."
+      : state.authFeedback.message);
+    const feedback = message
+      ? `<span class="status-pill auth-status warning">${escapeHtml(message)}</span>`
+      : "";
     if (state.authInProgress) {
       return `<span class="status-pill auth-status">${escapeHtml(t("app_signing_in"))}</span>`;
     }
     if (state.authenticated) {
       const nickname = state.me && state.me.nickname ? state.me.nickname : "";
       const signedIn = nickname ? `<span class="status-pill auth-status">${escapeHtml(t("app_signed_in_as", nickname))}</span>` : "";
-      return `${signedIn}<button class="ghost small" data-action="telegram-logout">${escapeHtml(t("app_logout"))}</button>`;
+      const allSites = cfg.ssoEnabled ? `<button class="ghost small" data-action="telegram-logout-all">${state.lang === "LV" ? "Izrakstīties abās vietnēs" : "Sign out of both sites"}</button>` : "";
+      return `${feedback}${signedIn}<button class="ghost small" data-action="telegram-logout">${escapeHtml(t("app_logout"))}</button>${allSites}`;
     }
-    const feedback = state.authFeedback && state.authFeedback.message
-      ? `<span class="status-pill auth-status warning">${escapeHtml(state.authFeedback.message)}</span>`
-      : "";
     return `${feedback}<button class="primary small" data-action="telegram-login">${escapeHtml(t("app_login_telegram"))}</button>`;
   }
 
@@ -8925,8 +9042,8 @@
       "public-dashboard-toast-root",
     ], `
       <div class="shell">
-        <div id="public-dashboard-hero-slot"></div>
         <section class="status-bar" id="public-dashboard-status-slot"></section>
+        <div id="public-dashboard-hero-slot"></div>
         <section class="panel" id="public-dashboard-list-panel">
           <div id="public-dashboard-controls-slot"></div>
           <div class="divider"></div>
@@ -8943,7 +9060,7 @@
     updatePageSlot(document.getElementById("public-dashboard-controls-slot"), "publicDashboardControlsHTML", `
       <div class="form-grid">
         <div class="field">
-          <label>${escapeHtml(t("app_dashboard_filter"))}</label>
+          <label for="public-filter">${escapeHtml(t("app_dashboard_filter"))}</label>
           <input id="public-filter" type="text" value="${escapeAttr(state.publicFilterDraft)}" placeholder="${escapeAttr(t("app_dashboard_filter"))}">
         </div>
         <div class="button-row">
@@ -8977,8 +9094,8 @@
       "public-train-toast-root",
     ], `
       <div class="shell">
-        <div id="public-train-hero-slot"></div>
         <section class="status-bar" id="public-train-status-slot"></section>
+        <div id="public-train-hero-slot"></div>
         <section class="panel" id="public-train-status-panel"></section>
       </div>
       <div id="public-train-toast-root"></div>`);
@@ -9002,6 +9119,7 @@
     return {
       inputId,
       wasFocused,
+      value: wasFocused && typeof activeElement.value === "string" ? activeElement.value : null,
       selectionStart: wasFocused && typeof activeElement.selectionStart === "number" ? activeElement.selectionStart : null,
       selectionEnd: wasFocused && typeof activeElement.selectionEnd === "number" ? activeElement.selectionEnd : null,
     };
@@ -9015,6 +9133,7 @@
     if (!input) {
       return;
     }
+    if (snapshot.value !== null) input.value = snapshot.value;
     input.focus();
     if (snapshot.selectionStart !== null && snapshot.selectionEnd !== null && typeof input.setSelectionRange === "function") {
       input.setSelectionRange(snapshot.selectionStart, snapshot.selectionEnd);
@@ -9041,6 +9160,7 @@
     return {
       hasTrain: true,
       hasMap: hasMap,
+      label: t("app_section_map"),
       html: hasMap
         ? `
           <div id="${escapeAttr(containerId)}" class="train-map-shell" aria-label="${escapeAttr(t("app_section_map"))}">
@@ -9058,6 +9178,7 @@
     const stations = locatedNetworkStations(mapData);
     return {
       hasMap: liveItems.length > 0 || stations.length > 0,
+      label: t("app_network_map_title"),
       html: liveItems.length || stations.length
         ? `
           <div id="${escapeAttr(containerId)}" class="train-map-shell" aria-label="${escapeAttr(t("app_network_map_title"))}">
@@ -9076,6 +9197,8 @@
     if (shellState.hasMap) {
       if (!currentMapEl) {
         slotEl.innerHTML = shellState.html;
+      } else {
+        currentMapEl.setAttribute("aria-label", shellState.label);
       }
       return true;
     }
@@ -9109,6 +9232,7 @@
 
   function renderPublicMapStatusBar() {
     return renderCompactMapStatusBar({
+      publicView: true,
       textId: "public-map-status-text",
       quickActions: [
         publicStatusButton("public-map-refresh", t("app_refresh"), "ghost small", "refresh-current-view"),
@@ -9218,6 +9342,7 @@
     const detailsPanel = document.getElementById("public-map-details-panel");
     const toastRoot = document.getElementById("public-map-toast-root");
     if (statusBar && mainPanel && detailsPanel && toastRoot) {
+      mainPanel.setAttribute("aria-label", t("app_public_map_title"));
       updatePageSlot(statusBar, "publicMapStatusHTML", renderPublicMapStatusBar());
       patchPublicMapMainPanel();
       updatePageSlot(toastRoot, "publicMapToastHTML", renderToast());
@@ -9263,7 +9388,7 @@
     return `
       <div class="form-grid">
         <div class="field">
-          <label>${escapeHtml(t("app_public_station_search_label"))}</label>
+          <label for="public-station-query">${escapeHtml(t("app_public_station_search_label"))}</label>
           <input id="public-station-query" type="text" value="${escapeAttr(state.publicStationQuery)}" placeholder="${escapeAttr(t("app_public_station_search_placeholder"))}">
         </div>
         <div class="button-row">
@@ -9308,6 +9433,7 @@
 
   function renderPublicNetworkMapStatusBar() {
     return renderCompactMapStatusBar({
+      publicView: true,
       textId: "public-network-map-status-text",
       quickActions: [
         publicStatusButton("public-network-map-refresh", t("app_refresh"), "ghost small", "refresh-current-view"),
@@ -9403,6 +9529,7 @@
     const mapPanel = document.getElementById("public-network-map-panel");
     const toastRoot = document.getElementById("public-network-map-toast-root");
     if (statusBar && mapPanel && toastRoot) {
+      mapPanel.setAttribute("aria-label", t("app_public_network_map_title"));
       updatePageSlot(statusBar, "publicNetworkMapStatusHTML", renderPublicNetworkMapStatusBar());
       patchPublicNetworkMapPanel();
       updatePageSlot(toastRoot, "publicNetworkMapToastHTML", renderToast());
@@ -9667,9 +9794,10 @@
       return;
     }
     if (arrowPageSlots && arrowNextTick) {
-      void arrowNextTick(callback);
+      void arrowNextTick(() => { restoreLoginDraftFields(); callback(); });
       return;
     }
+    restoreLoginDraftFields();
     callback();
   }
 
@@ -9708,8 +9836,8 @@
     }
     setAppHTML(`
       <div class="shell">
-        ${renderHero(t("app_public_incidents_eyebrow"), t("app_public_incidents_title"), t("app_public_incidents_note"))}
         <section class="status-bar" id="public-incidents-status-bar">${renderPublicIncidentsStatusBar()}</section>
+        ${renderHero(t("app_public_incidents_eyebrow"), t("app_public_incidents_title"), t("app_public_incidents_note"))}
         <div class="split incident-layout">
           <section class="panel" id="incident-list-panel">
             <div class="card-list" id="public-incidents-list-slot">${arrowPageSlots ? "" : incidentListHTML}</div>
@@ -9766,8 +9894,8 @@
       "public-stations-toast-root",
     ], `
       <div class="shell">
-        <div id="public-stations-hero-slot"></div>
         <section class="status-bar" id="public-stations-status-bar"></section>
+        <div id="public-stations-hero-slot"></div>
         <div class="stack">
           <section class="panel" id="public-stations-search-panel"></section>
           <section class="panel" id="public-stations-departures-panel"></section>
@@ -9794,7 +9922,6 @@
 	  }
 
 	  function renderMiniStatusBar() {
-	    if (state.tab === "map") {
 	      return renderCompactMapStatusBar({
 	        textId: "mini-app-status-text",
 	        statusText: state.statusText || t("app_status_telegram"),
@@ -9808,28 +9935,21 @@
 	          publicStatusLink(publicRoot(), t("app_open_public"), "", true),
 	        ],
 	      });
-	    }
-	    return `
-	      <span id="mini-app-status-text">${escapeHtml(state.statusText || t("app_status_telegram"))}</span>
-	      <div class="button-row">
-	        <a class="button ghost small" href="${escapeAttr(publicRoot())}" target="_blank" rel="noopener noreferrer">${escapeHtml(t("app_open_public"))}</a>
-	        ${renderSiteLanguageControlHTML()}
-	        ${renderRouteCheckInControlsHTML()}
-	        ${retryCurrentViewAction("ghost small")}
-	        <button class="ghost small" id="global-refresh">${escapeHtml(t("app_refresh"))}</button>
-	      </div>
-    `;
   }
 
   function renderMiniNavTabs() {
-    return `
-      <div class="nav-tabs">
-        ${renderTabButton("feed", t("app_section_incidents"))}
-        ${renderTabButton("map", t("app_section_map"))}
-        ${renderTabButton("stations", t("app_open_station_search"))}
-        ${renderTabButton("profile", t("app_section_settings"))}
-      </div>
-    `;
+    return renderTransitNavigation(false);
+  }
+
+  function renderTransitNavigation(publicView) {
+    if (!transitUI) return "";
+    const active = publicView ? cfg.mode === "public-stations" ? "stations" : cfg.mode === "public-incidents" || cfg.mode === "public-dashboard" ? "feed" : "map" : state.tab;
+    return transitUI.tabsHTML([
+      { id: "feed", label: t("app_section_incidents"), icon: "feed", href: publicView ? publicIncidentsRoot() : "" },
+      { id: "map", label: t("app_section_map"), icon: "map", href: publicView ? publicNetworkMapRoot() : "" },
+      { id: "stations", label: t("app_open_station_search"), icon: "stations", href: publicView ? publicStationRoot() : "" },
+      { id: "profile", label: t("app_section_settings"), icon: "settings" },
+    ], active);
   }
 
   function syncSelectedDetailSnapshot() {
@@ -9928,8 +10048,8 @@
       "mini-app-toast-root",
     ], `
       <div class="shell">
-        <div id="mini-app-hero-slot"></div>
         <section class="${miniStatusBarClass}" id="mini-app-status-bar"></section>
+        <div id="mini-app-hero-slot"></div>
         <section class="panel" id="mini-app-nav-panel"></section>
         <div class="layout">
           <section class="panel" id="mini-app-main-panel"></section>
@@ -10022,14 +10142,8 @@
   }
 
   function renderMiniSidebar() {
-    if (state.selectedTrain) {
-      return `<h2>${escapeHtml(t("app_live_status"))}</h2>${renderStatusDetail(state.selectedTrain, selectedTrainSidebarIncludesActions())}`;
-    }
-    return `
-      <h2>${escapeHtml(t("app_live_status"))}</h2>
-      <p class="panel-subtitle">${escapeHtml(t("app_status_hint"))}</p>
-      <div class="empty">${escapeHtml(t("app_status_empty"))}</div>
-    `;
+    if (!state.selectedTrain || state.tab === "map" || state.tab === "profile") return "";
+    return `<h2>${escapeHtml(t("app_live_status"))}</h2>${renderStatusDetail(state.selectedTrain, selectedTrainSidebarIncludesActions())}`;
   }
 
   function renderMiniMapLoadCard(mode) {
@@ -10196,10 +10310,6 @@
     `;
   }
 
-  function renderDashboardTab() {
-    return renderFeedTab();
-  }
-
   function renderStationsTab() {
     const emptyMatchesText = state.stationQuery.trim()
       ? t("app_public_station_no_matches")
@@ -10218,7 +10328,7 @@
         <section class="detail-card">
           <div class="form-grid">
             <div class="field">
-              <label>${escapeHtml(t("app_public_station_search_label"))}</label>
+              <label for="station-query">${escapeHtml(t("app_public_station_search_label"))}</label>
               <input id="station-query" value="${escapeAttr(state.stationQuery)}" placeholder="${escapeAttr(t("app_public_station_search_placeholder"))}">
             </div>
             <div class="button-row">
@@ -10236,236 +10346,6 @@
           <div class="card-list">${departures.length ? departures.map((item) => renderStationDepartureCard(item, "browse")).join("") : `<div class="empty">${escapeHtml(departuresEmptyText)}</div>`}</div>
         </section>
         ${renderStationSightingComposer()}
-      </div>
-    `;
-  }
-
-  function renderFeedIncidentPreview() {
-    const incidents = Array.isArray(state.publicIncidents) ? state.publicIncidents.slice(0, 3) : [];
-    return `
-      <section class="detail-card">
-        <div class="station-card-header">
-          <h3>${escapeHtml(t("app_section_incidents"))}</h3>
-          <button class="ghost small" data-action="tab" data-tab="incidents">${escapeHtml(t("app_open_public"))}</button>
-        </div>
-        <div class="card-list">${incidents.length ? incidents.map(renderIncidentSummaryCard).join("") : `<div class="empty">${escapeHtml(t("app_public_incidents_empty"))}</div>`}</div>
-      </section>
-    `;
-  }
-
-  function renderCurrentRideHighlight() {
-    if (!state.currentRide || !state.currentRide.train) {
-      return "";
-    }
-    const ride = state.currentRide;
-    const boardingStation = ride.boardingStationName
-      ? `<div class="badge">${escapeHtml(`${t("app_from")}: ${ride.boardingStationName}`)}</div>`
-      : "";
-    return `
-      <section class="detail-card">
-        <h3>${escapeHtml(t("app_section_my_ride"))}</h3>
-        ${boardingStation}
-        ${renderRideSummary(ride.train)}
-        ${renderActiveRideActionRow(ride)}
-      </section>
-    `;
-  }
-
-  function renderDashboardCheckInTools() {
-    const selectedDeparture = selectedCheckInDeparture();
-    const selectedTrain = selectedDeparture && selectedDeparture.trainCard ? selectedDeparture.trainCard.train : null;
-    const hasSelection = Boolean(selectedDeparture && selectedTrain);
-    const trainNumber = hasSelection ? trainNumberLabel(selectedTrain.id) : "0000";
-    const dropdown = state.checkInDropdownOpen && state.stationDepartures.length
-      ? `
-        <div class="checkin-dropdown" id="checkin-dropdown-menu">
-          ${state.stationDepartures.map((item) => {
-            const train = item.trainCard && item.trainCard.train ? item.trainCard.train : null;
-            if (!train) {
-              return "";
-            }
-            const selected = state.selectedCheckInTrainId === train.id;
-            return `
-              <button
-                class="checkin-dropdown-option ${selected ? "selected" : ""}"
-                data-action="choose-checkin-train"
-                data-train-id="${escapeAttr(train.id)}"
-                id="${selected ? "selected-checkin-option" : ""}"
-              >
-                ${escapeHtml(stationDepartureLabel(item))}
-              </button>
-            `;
-          }).join("")}
-        </div>
-      `
-      : "";
-    return `
-      <div class="stack">
-        <h3>${escapeHtml(t("app_section_checkin"))}</h3>
-        <section class="detail-card checkin-single-menu">
-          <h3>${escapeHtml(t("btn_checkin_by_station"))}</h3>
-          <p class="panel-subtitle">${escapeHtml(t("checkin_station_prompt"))}</p>
-          <div class="form-grid">
-            <div class="field">
-              <input id="station-query" value="${escapeAttr(state.stationQuery)}" placeholder="${escapeAttr(t("app_search_placeholder"))}">
-            </div>
-            <div class="button-row checkin-search-actions">
-              <button class="primary" id="station-search">${escapeHtml(t("app_find_station"))}</button>
-              <button class="secondary" data-action="tab-sightings" ${state.selectedStation ? "" : "disabled"}>${escapeHtml(t("app_report_sighting"))}</button>
-            </div>
-          </div>
-          <div class="divider"></div>
-          <div class="card-list">${state.stations.length ? state.stations.map(renderStationMatch).join("") : `<div class="empty">${escapeHtml(t("app_station_results"))}</div>`}</div>
-          ${state.selectedStation ? `<div class="badge">${escapeHtml(state.selectedStation.name || state.selectedStation.id)}</div>` : ""}
-          ${state.selectedStation && !state.stationDepartures.length ? `<div class="empty">${escapeHtml(t("no_station_trains"))}</div>` : ""}
-          ${state.stationDepartures.length ? `
-            <div class="divider"></div>
-            <div class="checkin-selector-stack">
-              <button
-                class="checkin-hero-button"
-                data-action="toggle-checkin-dropdown"
-                aria-expanded="${state.checkInDropdownOpen ? "true" : "false"}"
-              >
-                <span class="checkin-hero-time">${escapeHtml(formatClock(selectedDeparture.passAt))}</span>
-                <span class="checkin-hero-arrow">→</span>
-                <span class="checkin-hero-destination">${escapeHtml(selectedTrain.toStation)}</span>
-              </button>
-              ${dropdown}
-              <button
-                class="checkin-register-button"
-                data-action="selected-checkin"
-                data-train-id="${escapeAttr(selectedTrain.id)}"
-                data-station-id="${escapeAttr(state.selectedStation.id)}"
-              >
-                <span class="checkin-register-metric">${escapeHtml(trainNumber)}</span>
-                <span class="checkin-register-label">${escapeHtml(t("btn_checkin_confirm"))}</span>
-                <span class="checkin-register-metric">${escapeHtml(trainNumber)}</span>
-              </button>
-              <button
-                class="checkin-map-button"
-                data-action="selected-checkin-map"
-                data-train-id="${escapeAttr(selectedTrain.id)}"
-              >${escapeHtml(t("app_view_stops_map"))}</button>
-            </div>
-          ` : ""}
-        </section>
-      </div>
-    `;
-  }
-
-  function renderMyRideTab() {
-    if (!state.currentRide || !state.currentRide.train) {
-      return `<div class="stack"><h2>${escapeHtml(t("app_section_my_ride"))}</h2><div class="empty">${escapeHtml(t("my_ride_none"))}</div></div>`;
-    }
-    const ride = state.currentRide;
-    return `
-      <div class="stack">
-        <h2>${escapeHtml(t("app_section_my_ride"))}</h2>
-        ${renderStatusDetail(ride.train, false)}
-        ${renderActiveRideActionRow(ride)}
-      </div>
-    `;
-  }
-
-  function renderReportTab() {
-    if (!state.currentRide || !state.currentRide.checkIn) {
-      return `
-        <div class="stack">
-          <h2>${escapeHtml(t("app_section_report"))}</h2>
-          <div class="empty">${escapeHtml(t("report_requires_checkin"))}</div>
-          <div class="button-row">
-            <button class="primary" data-action="tab" data-tab="feed">${escapeHtml(t("btn_start_checkin"))}</button>
-          </div>
-        </div>
-      `;
-    }
-    return `
-      <div class="stack">
-        <h2>${escapeHtml(t("report_prompt"))}</h2>
-        <p class="panel-subtitle">${escapeHtml(t("app_report_notice"))}</p>
-        ${renderRideSummary(state.currentRide.train)}
-        <div class="split">
-          <button class="primary" data-action="report" data-signal="INSPECTION_STARTED">${escapeHtml(t("btn_report_started"))}</button>
-          <button class="secondary" data-action="report" data-signal="INSPECTION_IN_MY_CAR">${escapeHtml(t("btn_report_in_car"))}</button>
-          <button class="warning" data-action="report" data-signal="INSPECTION_ENDED">${escapeHtml(t("btn_report_ended"))}</button>
-        </div>
-      </div>
-    `;
-  }
-
-  function renderRideTab() {
-    if (!state.currentRide || !state.currentRide.train) {
-      return `
-        <div class="stack">
-          <h2>${escapeHtml(t("app_section_ride"))}</h2>
-          <div class="empty">${escapeHtml(t("my_ride_none"))}</div>
-          <div class="button-row">
-            <button class="primary" data-action="tab" data-tab="feed">${escapeHtml(t("btn_start_checkin"))}</button>
-          </div>
-        </div>
-      `;
-    }
-    const ride = state.currentRide;
-    return `
-      <div class="stack">
-        <h2>${escapeHtml(t("app_section_ride"))}</h2>
-        ${renderStatusDetail(ride.train, false)}
-        ${renderActiveRideActionRow(ride)}
-        <section class="detail-card">
-          <h3>${escapeHtml(t("report_prompt"))}</h3>
-          <p class="panel-subtitle">${escapeHtml(t("app_report_notice"))}</p>
-          <div class="split">
-            <button class="primary" data-action="report" data-signal="INSPECTION_STARTED">${escapeHtml(t("btn_report_started"))}</button>
-            <button class="secondary" data-action="report" data-signal="INSPECTION_IN_MY_CAR">${escapeHtml(t("btn_report_in_car"))}</button>
-            <button class="warning" data-action="report" data-signal="INSPECTION_ENDED">${escapeHtml(t("btn_report_ended"))}</button>
-          </div>
-        </section>
-      </div>
-    `;
-  }
-
-  function renderSightingsTab() {
-    if (!state.selectedStation) {
-      return `
-        <div class="stack">
-          <h2>${escapeHtml(t("app_section_sightings"))}</h2>
-          <div class="empty">${escapeHtml(t("app_sightings_empty"))}</div>
-          <div class="button-row">
-            <button class="primary" data-action="tab" data-tab="feed">${escapeHtml(t("app_sightings_choose_station"))}</button>
-          </div>
-        </div>
-      `;
-    }
-    const departures = filteredStationDepartures();
-    const selectedDeparture = selectedSightingDeparture();
-    const destinationOptions = [`<option value="">${escapeHtml(t("app_station_sighting_destination_any"))}</option>`]
-      .concat(state.stationSightingDestinations.map((item) => `<option value="${escapeAttr(item.id)}" ${state.stationSightingDestinationId === item.id ? "selected" : ""}>${escapeHtml(item.name)}</option>`))
-      .join("");
-    return `
-      <div class="stack">
-        <h2>${escapeHtml(t("app_section_sightings"))}</h2>
-        <p class="panel-subtitle">${escapeHtml(t("app_station_sighting_note"))}</p>
-        <div class="badge">${escapeHtml(state.selectedStation.name || state.selectedStation.id)}</div>
-        <section class="detail-card">
-          <div class="sighting-toolbar">
-            <div class="field">
-              <label>${escapeHtml(t("app_station_sighting_destination_label"))}</label>
-              <select id="station-sighting-destination">${destinationOptions}</select>
-            </div>
-            <div class="button-row">
-              <button class="${selectedDeparture ? "secondary" : "washed-success"}" id="station-sighting-submit">${escapeHtml(t("app_station_sighting_submit"))}</button>
-            </div>
-          </div>
-          ${selectedDeparture ? `<div class="badge">${escapeHtml(`${t("app_station_sighting_selected_departure")}: ${selectedDeparture.trainCard.train.fromStation} → ${selectedDeparture.trainCard.train.toStation}`)}</div>` : ""}
-        </section>
-        <section class="detail-card">
-          <h3>${escapeHtml(t("app_station_sighting_candidates"))}</h3>
-          <div class="card-list">${departures.length ? departures.map((item) => renderStationDepartureCard(item, "sightings")).join("") : `<div class="empty">${escapeHtml(t("app_station_sighting_departures_empty"))}</div>`}</div>
-        </section>
-        <section class="detail-card">
-          <h3>${escapeHtml(t("app_recent_platform_sightings"))}</h3>
-          ${renderStationSightings(state.stationRecentSightings)}
-        </section>
       </div>
     `;
   }
@@ -10509,80 +10389,10 @@
               <option value="DISCREET" ${settings.alertStyle === "DISCREET" ? "selected" : ""}>${escapeHtml(t("settings_style_discreet_option"))}</option>
             </select>
           </div>
-          <div class="field">
-            <label for="settings-language">${escapeHtml(t("settings_language_label"))}</label>
-            <select id="settings-language">
-              <option value="EN" ${settings.language === "EN" ? "selected" : ""}>EN</option>
-              <option value="LV" ${settings.language === "LV" ? "selected" : ""}>LV</option>
-            </select>
-          </div>
+          ${renderSiteLanguageControlHTML()}
           <div class="button-row">
             <button class="primary" id="save-settings">${escapeHtml(t("btn_confirm"))}</button>
           </div>
-        </div>
-      </div>
-    `;
-  }
-
-  function renderRouteSearchPanel() {
-    const originEmptyText = state.originQuery.trim()
-      ? t("checkin_route_origin_no_match", state.originQuery.trim())
-      : t("route_origin_search_prompt");
-    const destinationEmptyText = state.chosenOrigin
-      ? (state.destinationQuery.trim()
-        ? t("checkin_route_dest_no_match", state.destinationQuery.trim())
-        : t("route_dest_search_prompt"))
-      : t("app_choose_origin");
-    const routeEmptyText = state.chosenDestination
-      ? t("no_trains")
-      : t("app_choose_destination");
-    return `
-      <section class="detail-card">
-        <h3>${escapeHtml(t("app_find_route"))}</h3>
-        <div class="form-grid">
-          <div class="field">
-            <label>${escapeHtml(t("app_find_origin"))}</label>
-            <input id="origin-query" value="${escapeAttr(state.originQuery)}" placeholder="${escapeAttr(t("route_origin_search_prompt"))}">
-          </div>
-          <div class="button-row">
-            <button class="secondary" id="origin-search">${escapeHtml(t("app_find_origin"))}</button>
-          </div>
-        </div>
-        <div class="card-list">${state.originResults.length ? state.originResults.map(renderOriginMatch).join("") : `<div class="empty">${escapeHtml(originEmptyText)}</div>`}</div>
-        ${state.chosenOrigin ? `<div class="badge">${escapeHtml(`${t("app_from")}: ${state.chosenOrigin.name || state.chosenOrigin.id}`)}</div>` : ""}
-        <div class="divider"></div>
-        <div class="form-grid">
-          <div class="field">
-            <label>${escapeHtml(t("app_find_destination"))}</label>
-            <input id="destination-query" value="${escapeAttr(state.destinationQuery)}" placeholder="${escapeAttr(t("route_dest_search_prompt"))}" ${state.chosenOrigin ? "" : "disabled"}>
-          </div>
-          <div class="button-row">
-            <button class="secondary" id="destination-search" ${state.chosenOrigin ? "" : "disabled"}>${escapeHtml(t("app_find_destination"))}</button>
-          </div>
-        </div>
-        <div class="card-list">${state.destinationResults.length ? state.destinationResults.map(renderDestinationMatch).join("") : `<div class="empty">${escapeHtml(destinationEmptyText)}</div>`}</div>
-        ${state.chosenDestination ? `<div class="badge">${escapeHtml(`${t("app_to")}: ${state.chosenDestination.name || state.chosenDestination.id}`)}</div>` : ""}
-        <div class="button-row">
-          <button class="primary" id="route-search" ${state.chosenOrigin && state.chosenDestination ? "" : "disabled"}>${escapeHtml(t("app_find_route"))}</button>
-        </div>
-        <div class="card-list">${state.routeResults.length ? state.routeResults.map(renderRouteCard).join("") : `<div class="empty">${escapeHtml(routeEmptyText)}</div>`}</div>
-      </section>
-    `;
-  }
-
-  function renderMiniIncidentsTab() {
-    const incidents = Array.isArray(state.publicIncidents) ? state.publicIncidents : [];
-    return `
-      <div class="stack">
-        <h2>${escapeHtml(t("app_section_incidents"))}</h2>
-        <p class="panel-subtitle">${escapeHtml(t("app_public_incidents_note"))}</p>
-        <div class="split">
-          <section class="panel">
-            <div class="card-list">${incidents.length ? incidents.map(renderIncidentSummaryCard).join("") : `<div class="empty">${escapeHtml(t("app_public_incidents_empty"))}</div>`}</div>
-          </section>
-          <section class="panel">
-            ${renderIncidentDetailPanel()}
-          </section>
         </div>
       </div>
     `;
@@ -10716,6 +10526,7 @@
   }
 
   function renderHero(eyebrow, title, body) {
+    if (cfg.mode === "mini-app") return renderScheduleBanner();
     return `
       <section class="hero">
         ${eyebrow ? `<span class="eyebrow">${escapeHtml(eyebrow)}</span>` : ""}
@@ -10744,10 +10555,6 @@
       return "";
     }
     return `<div class="schedule-banner">${escapeHtml(t("schedule_fallback_notice", meta.effectiveServiceDate))}</div>`;
-  }
-
-  function renderTabButton(id, label) {
-    return `<button class="tab-button ${state.tab === id ? "active" : ""}" data-action="tab" data-tab="${escapeAttr(id)}">${escapeHtml(label)}</button>`;
   }
 
   function renderWindowButton(id, labelKey) {
@@ -10866,14 +10673,6 @@
     return true;
   }
 
-  function renderPrimaryRideAction(trainId, stationId, eligibleUntilAt, className) {
-    return "";
-  }
-
-  function renderActiveRideActionRow(ride) {
-    return "";
-  }
-
   function renderRideSummary(item) {
     const card = item.trainCard;
     const train = card.train;
@@ -10949,7 +10748,7 @@
         ${selectedDeparture ? `<div class="badge">${escapeHtml(`${t("app_station_sighting_selected_departure")}: ${selectedDeparture.trainCard.train.fromStation} → ${selectedDeparture.trainCard.train.toStation}`)}</div>` : `<div class="empty">${escapeHtml(t("app_station_sighting_select_departure_toast"))}</div>`}
         <div class="form-grid">
           <div class="field">
-            <label>${escapeHtml(t("app_station_sighting_destination_label"))}</label>
+            <label for="station-sighting-destination">${escapeHtml(t("app_station_sighting_destination_label"))}</label>
             <select id="station-sighting-destination">${destinationOptions}</select>
           </div>
           <div class="button-row">
@@ -11086,46 +10885,8 @@
     `;
   }
 
-  function renderRouteCard(item) {
-    const routeKey = `${item.fromStationId}:${item.toStationId}`;
-    const isFavorite = state.favorites.some((entry) => `${entry.fromStationId}:${entry.toStationId}` === routeKey);
-    return `
-      <article class="favorite-card">
-        <h3>${escapeHtml(item.fromStationName)} → ${escapeHtml(item.toStationName)}</h3>
-        <div class="meta">
-          <span>${escapeHtml(`${formatClock(item.fromPassAt)} → ${formatClock(item.toPassAt)}`)}</span>
-          <span>${escapeHtml(statusSummary(item.trainCard.status))}</span>
-        </div>
-        <div class="card-actions">
-          <button class="ghost small" data-action="open-status" data-train-id="${escapeAttr(item.trainCard.train.id)}">${escapeHtml(t("btn_view_status"))}</button>
-          <button class="ghost small" data-action="${isFavorite ? "remove-favorite" : "save-favorite"}" data-from-station-id="${escapeAttr(item.fromStationId)}" data-from-station-name="${escapeAttr(item.fromStationName)}" data-to-station-id="${escapeAttr(item.toStationId)}" data-to-station-name="${escapeAttr(item.toStationName)}">${escapeHtml(isFavorite ? t("btn_remove_favorite") : t("btn_save_route"))}</button>
-        </div>
-      </article>
-    `;
-  }
-
-  function renderFavoriteRoute(item) {
-    return `
-      <article class="favorite-card">
-        <h3>${escapeHtml(item.fromStationName)} → ${escapeHtml(item.toStationName)}</h3>
-        <div class="card-actions">
-          <button class="ghost small" data-action="favorite-open" data-from-station-id="${escapeAttr(item.fromStationId)}" data-from-station-name="${escapeAttr(item.fromStationName)}" data-to-station-id="${escapeAttr(item.toStationId)}" data-to-station-name="${escapeAttr(item.toStationName)}">${escapeHtml(t("btn_view_status"))}</button>
-          <button class="warning small" data-action="remove-favorite" data-from-station-id="${escapeAttr(item.fromStationId)}" data-to-station-id="${escapeAttr(item.toStationId)}">${escapeHtml(t("btn_remove_favorite"))}</button>
-        </div>
-      </article>
-    `;
-  }
-
   function renderStationMatch(item) {
     return `<button class="ghost" data-action="station-departures" data-station-id="${escapeAttr(item.id)}" data-station-name="${escapeAttr(item.name)}">${escapeHtml(item.name)}</button>`;
-  }
-
-  function renderOriginMatch(item) {
-    return `<button class="ghost" data-action="choose-origin" data-station-id="${escapeAttr(item.id)}" data-station-name="${escapeAttr(item.name)}">${escapeHtml(item.name)}</button>`;
-  }
-
-  function renderDestinationMatch(item) {
-    return `<button class="ghost" data-action="choose-destination" data-station-id="${escapeAttr(item.id)}" data-station-name="${escapeAttr(item.name)}">${escapeHtml(item.name)}</button>`;
   }
 
   function statusStateLabel(status) {
@@ -11430,7 +11191,7 @@
     if (!scope || typeof scope.querySelectorAll !== "function") {
       return;
     }
-    scope.querySelectorAll("[data-action='tab']").forEach((el) => {
+    scope.querySelectorAll("[data-action='tab'], [data-action='switch-tab']").forEach((el) => {
       bindEventOnce(el, "__trainMiniTabBound", "click", async () => {
         const previousSelectedTrainId = detailTargetTrainId();
         setMiniAppTab(el.getAttribute("data-tab"), "nav-tab");
@@ -12097,7 +11858,6 @@
         externalFeedStatusText,
         normalizeCheckInStationId,
         resolveSignedInLanguage,
-        renderMyRideTab,
         renderMiniSidebar,
         publicRiderCountText,
         renderPublicStatusBar,

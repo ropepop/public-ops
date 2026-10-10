@@ -270,6 +270,9 @@ with tempfile.TemporaryDirectory(prefix="release-source-e2e-", dir="/tmp") as di
     source = temp / "source"
     result = stage(source, False)
     assert result.returncode == 0, result.stderr
+    shared = source / "workloads/shared-web"
+    shared.mkdir(exist_ok=True)
+    (shared / "transit.js").write_bytes(b"shared presentation fixture")
     # Synthetic excluded inputs verify that staging, rather than hashing, owns
     # exclusion. No mirror, credential file or inherited deployment env is read.
     excluded = (
@@ -286,7 +289,8 @@ with tempfile.TemporaryDirectory(prefix="release-source-e2e-", dir="/tmp") as di
         path.write_text("synthetic excluded fixture")
     journeys = []
     for name, services in (
-        ("full", None), ("satiksme", ["satiksme_bot", "satiksme_analyzer"]),
+        ("full", None), ("train", ["train_bot"]),
+        ("satiksme", ["satiksme_bot", "satiksme_analyzer"]),
         ("ticket", ["ticket_remote", "ticket_remote_tunnel"]),
         ("qbit", ["qbittorrent", "qbittorrent_housekeeper"]),
         ("tunnel-only", ["train_tunnel"]),
@@ -303,6 +307,14 @@ with tempfile.TemporaryDirectory(prefix="release-source-e2e-", dir="/tmp") as di
         }, name
         digest = compare(candidate)
         assert b"ARBUZAS_RELEASE_SOURCE_SHA256=" + digest in (candidate / "release.env").read_bytes()
+        shared_asset = candidate / "workloads/shared-web/transit.js"
+        if name in ("full", "train", "satiksme"):
+            assert shared_asset.read_bytes() == b"shared presentation fixture", name
+            shared_asset.write_bytes(b"changed shared presentation fixture")
+            assert compare(candidate) != digest, "shared presentation omitted from release identity"
+            shared_asset.write_bytes(b"shared presentation fixture")
+        else:
+            assert not shared_asset.exists(), name
         assert not any("target" in Path(path).parts or "node_modules" in Path(path).parts for path in snapshots[1])
         assert not any((candidate / name).exists() for name in excluded), name
         archive, unpacked = temp / (name + ".tar"), temp / (name + "-unpacked")

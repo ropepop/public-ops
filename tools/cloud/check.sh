@@ -12,8 +12,15 @@ source tools/cloud/env.sh
 export NO_PROXY="127.0.0.1,localhost,::1${NO_PROXY:+,$NO_PROXY}${no_proxy:+,$no_proxy}"
 export no_proxy="$NO_PROXY"
 components="$(cloud_components "${1:-all}")"
+shared_web_check() {
+  if [[ "${TRANSIT_WEB_CHECKED:-0}" != 1 ]]; then
+    export TRANSIT_WEB_CHECKED=1
+    node --test workloads/shared-web/transit.test.js
+  fi
+}
 if [[ "${1:-all}" == all || "${1:-all}" == pixel ]]; then
   failed=()
+  if [[ "${1:-all}" == all ]] && ! shared_web_check; then failed+=(shared-web); fi
   for component in $components; do
     if ! bash "$ROOT/tools/cloud/check.sh" "$component"; then failed+=("$component"); fi
   done
@@ -60,11 +67,13 @@ for component in $components; do
       require_brave
       make -C workloads/ticket-remote test spacetime-build web-client-build SPACETIME="$(command -v spacetime)" ;;
     train)
+      shared_web_check
       fixture_history 95a32f5d46060c5e6020879ea708d283197369b9 cb71307f943eaac3250cb4099dd2ebd5a09c6f74
       mkdir -p output/rust-migration
       make -C workloads/train-bot spacetime-build test build runtime-test SPACETIME="$(command -v spacetime)"
       (cd workloads/train-bot/web-client && npm run build:arrow) ;;
     satiksme)
+      shared_web_check
       fixture_history e8c59de862f7d835958537d44edfdcaa0605565f
       make -C workloads/satiksme-bot test spacetime-build live-client-build
       (cd workloads/satiksme-bot/web-client && npm run build:arrow)

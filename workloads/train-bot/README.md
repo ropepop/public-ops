@@ -39,6 +39,16 @@ helper paths; `make run` supplies the local binaries.
 
 ## Runtime configuration
 
+Both transit sites share [appearance, navigation and preferences](../shared-web/README.md)
+while keeping separate domains and Leaflet map owners. Dark is the default;
+Light and System remain available. The map uses the same dark treatment as Tuvumā.
+LV/EN and appearance choices are saved on each origin.
+
+Cross-site Telegram sign-in uses the [shared authentication contract](../shared-rust/telegramweb/README.md).
+Enable `TRAIN_WEB_SSO_ENABLED` together with `SATIKSME_WEB_SSO_ENABLED`.
+Existing sessions continue locally; one fresh Telegram sign-in establishes the
+protected cookie needed for cross-site handoff.
+
 ```sh
 SCHEDULE_DIR=/srv/example.invalid/train-bot/data/schedules
 TRAIN_RUNTIME_CACHE_PATH=/srv/example.invalid/train-bot/state/train-runtime-cache.db

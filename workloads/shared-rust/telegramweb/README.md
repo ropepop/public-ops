@@ -9,6 +9,45 @@ signature checks, the existing two-part HMAC session tokens and secret loading;
 Workloads retain their own routes, cookie attributes, language policy, nonce
 cookies and issuer claims. Do not change those identities during integration.
 
+## Cross-site sign-in
+
+The optional `sso` module connects Kontrole and Vilciens through their existing
+native authentication owners. Each service retains its own RSA key, session
+secret, Telegram verifier, and database identity. Only the fixed peer's public
+keys are trusted; the database-token audience is never accepted for this flow.
+
+Enable `SATIKSME_WEB_SSO_ENABLED` and `TRAIN_WEB_SSO_ENABLED` only after both
+sites serve their expected `/oidc/jwks.json` and the new `/auth/sso/` routes.
+The registered peers are `https://kontrole.info` and
+`https://vilciens.kontrole.info`. Both owners need outbound HTTPS to the peer;
+the bounded client identifies itself as `Kontrole-SSO/1.0`.
+
+Sign-in uses top-level navigation, one-use authorization codes, S256 PKCE,
+signed host-only flow cookies, and an assertion with a dedicated audience,
+purpose, nonce, identity, and expiry. Codes last at most 60 seconds, flow cookies
+five minutes, and a destination session cannot outlive its source session.
+Missing peer sessions fall back to the existing Telegram login once; a different
+destination account is never replaced silently. No third-party cookie probe is
+required. Flow/code state is bounded and in memory; a restart fails closed.
+
+Verified sign-in establishes a `__Host-` native cookie while SSO is enabled.
+Ordinary product requests continue accepting valid legacy sessions during the
+transition, but authorization to the other site requires the protected cookie.
+Existing users may therefore need one fresh Telegram sign-in to begin cross-site
+handoff. A unique protected cookie takes precedence over legacy cookies.
+
+Both-site sign-out is an explicit current-browser action. Each origin clears
+its own cookies and browser-held credentials after a subject-matched, one-use
+logout exchange and its own-origin protected POST. A different peer account
+remains intact. Other devices' stateless sessions are not globally revoked.
+
+The two native adapters and shared core have separate real-process coverage:
+
+```sh
+python3 workloads/shared-rust/telegramweb/tests/sso_e2e.py workloads/shared-rust/telegramweb/target/debug/examples/auth_probe
+python3 workloads/shared-rust/telegramweb/tests/native_sso_journey.py
+```
+
 `auth::Auth.auth_date` and the login claim dates use Unix seconds. Session and
 login calls take explicit `chrono::DateTime<Utc>` and `chrono::Duration`, preserving
 subsecond expiry/skew boundaries. Existing session payload order and escaping are
