@@ -152,6 +152,24 @@ Preferences are saved per origin. Cross-site Telegram sign-in follows the
 `SATIKSME_WEB_SSO_ENABLED` and `TRAIN_WEB_SSO_ENABLED` must be enabled. Older
 sessions stay valid locally but need one fresh Telegram sign-in before handoff.
 
+### October 10, 2026 shared transit design acceptance
+
+Release `20261010T004657Z` runs clean source
+`c9ce47e359dace26d942957e71a01b284f88676d` for Kontrole and Vilciens.
+Both scoped source gates and standard selected-service deployment validation
+passed. Shared preferences passed five checks; Kontrole passed 182 app checks.
+The shared SSO core passed 138 checks, existing auth passed 274 compatibility
+cases, and both native owners passed the sign-in/sign-out security journeys.
+
+Brave verified Arrow rendering, current shared/app CSS hashes, saved LV/EN and
+Light/Dark preferences, existing signed-in session continuity, live map pointer
+advancement, report detail and phone map geometry. Local responsive checks
+covered 320, 390, 768, 1024 and 1440 px plus landscape; corrected the collapsed
+mobile map before release. No synthetic production report was submitted.
+The live SSO start routes and protected flow cookies were verified, but fresh
+Telegram handoff and both-site logout with the real account were not exercised.
+Real-phone gestures and the native Telegram client remain unverified.
+
 ### October 9, 2026 redesign acceptance
 
 Release `20261009T125029Z` runs source

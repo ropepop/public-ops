@@ -85,6 +85,23 @@ Verify the affected public/authenticated journey at
 owners change. Startup already imports and publishes; do not add a live writer
 for acceptance. Root guidance owns mirror reconciliation and source handover.
 
+### October 10, 2026 shared transit design acceptance
+
+Release `20261010T004657Z` runs clean source
+`c9ce47e359dace26d942957e71a01b284f88676d`. The Train source gate,
+214 app checks, native SSO journeys and standard selected-service deployment
+validation passed. The HTTP oracle retained exact CSP checks and passed
+265 compatibility cases, 14 shared-asset cases and four OIDC age cases.
+
+Brave verified current shared/app CSS hashes, Arrow rendering, retained
+signed-in sessions, LV/EN and Light/Dark preferences, real Rīga station search
+and today's departures, plus map and menu behavior. Phone maps fill the area
+between header and navigation; local checks covered 320 through 1440 px and
+landscape. Both live SSO start routes issue protected flow cookies. Fresh
+Telegram handoff, real-account both-site logout, physical-phone gestures and
+native Telegram client behavior remain unverified. The shared core/native
+fixtures cover those authentication exchanges without touching live accounts.
+
 - [Release checklist](docs/release-checklist.md)
 - [Rollback checklist](docs/rollback-checklist.md)
 - [Daily freshness](docs/daily-freshness-check.md)
