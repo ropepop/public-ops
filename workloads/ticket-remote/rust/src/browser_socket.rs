@@ -37,6 +37,7 @@ pub async fn upgrade(
     if !origin_allowed(&app, req.header("origin")) {
         return api_error(403, "bad_origin", "WebSocket origin is not allowed.");
     }
+    let authority_generation = app.authority.lock().unwrap().generation;
     let member = app
         .member(
             req,
@@ -55,6 +56,13 @@ pub async fn upgrade(
         session = member.session_id;
         if session.is_empty() {
             session = app.session_id(req);
+        }
+        let authority = app.authority.lock().unwrap();
+        if !authority.available {
+            return api_error(503, "membership_unavailable", "");
+        }
+        if authority.generation != authority_generation || !authority.members.contains(&email) {
+            return api_error(403, "membership_changed", "");
         }
     } else {
         let Ok((guest, invite)) = invitations::guest_from_request(&app, req).await else {
@@ -147,6 +155,7 @@ pub async fn upgrade(
         .max_frame_size(32768)
         .on_upgrade(move |socket| async move {
             let accepted = {
+                let authority = app.authority.lock().unwrap();
                 let mut clients = app.clients.lock().unwrap();
                 let identity = clients
                     .values()
@@ -156,7 +165,9 @@ pub async fn upgrade(
                     .values()
                     .filter(|c| c.session_id.trim() == client.session_id.trim())
                     .count();
-                if clients.len() >= 64 || identity >= 8 || sessions >= 4 {
+                if (client.trial.is_none() && (!authority.available
+                    || authority.generation != authority_generation || !authority.members.contains(&client.email)))
+                    || clients.len() >= 64 || identity >= 8 || sessions >= 4 {
                     false
                 } else {
                     clients.insert(client.id.clone(), client.clone());
@@ -274,6 +285,7 @@ async fn run_socket(
     let mut last = Instant::now();
     let mut ping: Option<(Vec<u8>, Instant)> = None;
     loop {
+        if *cancel.borrow() { break; }
         let deadline = ping
             .as_ref()
             .map(|(_, at)| *at + Duration::from_secs(3))
@@ -282,6 +294,16 @@ async fn run_socket(
                     _=cancel.changed()=>break,
                     message=reader.next()=>{let Some(Ok(message))=message else{break;};let now=now_us();let at=Instant::now();match message{
                         Message::Text(bytes)=>{last=at;let value:Value=match serde_json::from_str(&bytes){Ok(value)=>value,Err(_)=>continue};match value["type"].as_str().unwrap_or(""){
+                            "control_code_arm"|"control_code_disarm"=>{
+                                if value["version"] != 1 { continue; }
+                                let authority=app.authority.lock().unwrap();
+                                let mut queue=client.video.lock().unwrap();
+                                let request=value["requestId"].as_str().unwrap_or("");
+                                let generation=value["configGeneration"].as_u64().unwrap_or(0);
+                                if value["type"]=="control_code_disarm" {
+                                    if queue.generation==generation && queue.armed(request) {queue.disarm();}
+                                } else if authority.available && queue.arm(request,generation) {client.wake.notify_one();}
+                            },
                             "stream_feedback"=>{let(outcome,hidden)={let mut queue=client.video.lock().unwrap();let outcome=queue.feedback(bytes.as_bytes());(outcome,queue.visibility!="visible")};if let Some(trial)=&client.trial&& hidden{trial.pause(false).await;}
         if outcome.released{client.wake.notify_one();}
         if outcome.released||outcome.became_visible{runtime.request_capture();}
@@ -407,7 +429,17 @@ async fn write_loop(writer: Writer, client: Arc<Client>, runtime: Arc<Runtime>) 
                 (deadline, Message::Binary(frame.data.clone().into()))
             }
         };
-        let send = async { writer.lock().await.send(message).await };
+        let send = async {
+            let mut writer = writer.lock().await;
+            if let Item::Frame(frame) = &item
+                && let Some(candidate) = &frame.candidate
+            {
+                if !runtime.candidate_allowed(&client, candidate, frame.generation) { return Err(()); }
+                writer.send(Message::Text(candidate.announcement(frame.generation).into())).await.map_err(|_| ())?;
+                if !runtime.candidate_allowed(&client, candidate, frame.generation) { return Err(()); }
+            }
+            writer.send(message).await.map_err(|_| ())
+        };
         let result = if let Some(mut trial_cancel) = trial_cancel {
             if *trial_cancel.borrow() {
                 client.close("write_timeout");

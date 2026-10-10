@@ -15,7 +15,7 @@ use std::{
 use ticket_remote::{
     protocol::{canonical_config, now_us},
     relay::{Event, Relay},
-    video::{Item, VideoQueue},
+    video::{Candidate, Item, VideoQueue},
 };
 use tokio::{
     sync::mpsc,
@@ -127,6 +127,66 @@ fn configuration_replacement_fences_old_completions_and_freshness() {
     let mut future = frame(10, 3);
     future[37..45].copy_from_slice(&((now_us() + 300_000) as u64).to_be_bytes());
     assert!(!queue.enqueue_frame(&future));
+}
+
+#[test]
+fn exact_candidate_uses_existing_credit_and_cannot_extend_its_deadline() {
+    let mut queue=VideoQueue::default();
+    let mut config=canonical_config(10,100000);
+    config["controlCodeHandoffVersion"]=json!(1);
+    queue.enqueue_config(&serde_json::to_vec(&config).unwrap(),None,None);
+    let Some(Item::Control(config))=queue.next_item() else {panic!()};
+    queue.config_written(&config);
+    assert!(queue.arm("request-a",1));
+    assert!(matches!(queue.next_item(),Some(Item::Control(_))));
+    queue.enqueue_frame(&frame(10,1));
+    let Some(Item::Frame(first))=queue.next_item() else {panic!()};
+    queue.frame_written(&first,Instant::now());
+    let deadline=chrono::Utc::now().timestamp_millis()+10_000;
+    let candidate=|sequence,deadline|Candidate{request_id:"request-a".into(),epoch:10,sequence,ack_deadline_ms:deadline};
+    assert!(queue.enqueue_candidate(&frame(10,2),candidate(2,deadline)));
+    assert!(!queue.enqueue_frame(&frame(10,3)),"ordinary newest-frame replacement must preserve the designated result");
+    assert!(queue.next_item().is_none(),"candidate cannot bypass existing receipt debt");
+    assert!(queue.enqueue_candidate(&frame(10,4),candidate(4,deadline+10_000)));
+    assert!(queue.feedback(&feedback(10,1,1,1)).released);
+    let Some(Item::Frame(result))=queue.next_item() else {panic!()};
+    assert_eq!(result.meta.sequence,4);
+    assert_eq!(result.candidate.as_ref().unwrap().ack_deadline_ms,deadline);
+    assert!(!queue.enqueue_candidate(&frame(10,5),candidate(5,deadline)),"one designated result in flight");
+    queue.frame_written(&result,Instant::now());
+    assert!(!queue.enqueue_candidate(&frame(10,4),candidate(4,deadline)),"no replay of an already-written picture");
+    let mut hidden:Value=serde_json::from_slice(&feedback(10,1,4,4)).unwrap();
+    hidden["visibility"]=json!("hidden");
+    queue.feedback(&serde_json::to_vec(&hidden).unwrap());
+    assert!(!queue.armed("request-a"));
+    assert!(!queue.enqueue_candidate(&frame(10,6),candidate(6,deadline)));
+}
+
+#[test]
+fn config_replacement_cancels_selected_candidate_without_canceling_ordinary_viewers() {
+    for candidate in [false,true] {
+        let mut queue=VideoQueue::default();
+        let mut config=canonical_config(10,100000);
+        config["controlCodeHandoffVersion"]=json!(1);
+        queue.enqueue_config(&serde_json::to_vec(&config).unwrap(),None,None);
+        let Some(Item::Control(sent))=queue.next_item() else {panic!()};
+        queue.config_written(&sent);
+        if candidate {
+            queue.arm("request",1);
+            assert!(matches!(queue.next_item(),Some(Item::Control(_))));
+            queue.enqueue_candidate(&frame(10,1),Candidate{request_id:"request".into(),epoch:10,sequence:1,
+                ack_deadline_ms:chrono::Utc::now().timestamp_millis()+10_000});
+        } else {queue.enqueue_frame(&frame(10,1));}
+        let Some(Item::Frame(writing))=queue.next_item() else {panic!()};
+        let (cancel,receiver)=tokio::sync::watch::channel(false);
+        let client=ticket_remote::client::Client{id:"fixture".into(),email:"user@example.invalid".into(),session_id:"session".into(),
+            trial_page:String::new(),trial:None,video:std::sync::Mutex::new(queue),wake:tokio::sync::Notify::new(),cancel,
+            presented:std::sync::atomic::AtomicBool::new(false),startup_trace:String::new(),
+            log_rate:std::sync::Mutex::new(Default::default()),opening_logged:std::sync::atomic::AtomicBool::new(false)};
+        client.config(&serde_json::to_vec(&canonical_config(11,100001)).unwrap(),None,None);
+        assert_eq!(*receiver.borrow(),candidate,"configuration must cancel the transport holding an old candidate");
+        assert_eq!(writing.meta.epoch,10,"the writer still owns its selected old picture until cancellation");
+    }
 }
 
 #[derive(Clone)]

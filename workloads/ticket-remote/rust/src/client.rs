@@ -23,13 +23,16 @@ impl Client {
         }
     }
     pub fn config(&self, bytes: &[u8], frame: Option<&[u8]>, expected: Option<u64>) {
-        if self
-            .video
-            .lock()
-            .unwrap()
-            .enqueue_config(bytes, frame, expected)
-        {
-            self.wake.notify_one();
+        let mut queue = self.video.lock().unwrap();
+        let writing_candidate = queue.handoff_inflight();
+        let accepted = queue.enqueue_config(bytes, frame, expected);
+        drop(queue);
+        if accepted {
+            if writing_candidate {
+                self.close("handoff_config_changed");
+            } else {
+                self.wake.notify_one();
+            }
         }
     }
     pub fn frame(&self, bytes: &[u8]) {

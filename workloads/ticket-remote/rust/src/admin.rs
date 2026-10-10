@@ -286,7 +286,12 @@ async fn members(app: &App, req: &mut RequestContext, member: &Member) -> Respon
         value["role"] = json!(role);
     }
     let result = match app.store.reducer(reducer, value).await {
-        Ok(_) => app.store.snapshot().await,
+        Ok(_) => {
+            if reducer == "remove-member" {
+                app.revoke_member_streams(&email);
+            }
+            app.store.snapshot().await
+        }
         Err(error) => Err(error),
     };
     match result {

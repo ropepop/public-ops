@@ -8,13 +8,14 @@
 native-build:
 	cd ./rust && cargo build --locked --bin ticket-remote
 
-native-test: native-build
+native-test: native-build spacetime-sidecar-build
 	cd ./rust && TICKET_REMOTE_TEST_BINARY="$$(pwd)/target/debug/ticket-remote" cargo test --locked
 	python3 ./rust/tests/auth_config_compat.py
 	python3 ./rust/tests/auth_http_journeys.py ./rust/target/debug/ticket-remote
 	python3 ./rust/tests/monitoring_http_journeys.py ./rust/target/debug/ticket-remote
 	python3 ./rust/tests/activity_http_journeys.py ./rust/target/debug/ticket-remote
 	python3 ./rust/tests/admin_http_journeys.py ./rust/target/debug/ticket-remote
+	python3 ./rust/tests/database_journey.py ./rust/target/debug/ticket-remote
 
 invitation-test:
 	python3 ./spacetimedb/tests/test_invitations.py

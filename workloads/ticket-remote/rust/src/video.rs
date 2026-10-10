@@ -12,6 +12,27 @@ pub struct QueuedFrame {
     pub queued_at: Instant,
     pub visual_age: Duration,
     pub generation: u64,
+    pub candidate: Option<Candidate>,
+}
+#[derive(Clone)]
+pub struct Candidate {
+    pub request_id: String,
+    pub epoch: u64,
+    pub sequence: u64,
+    pub ack_deadline_ms: i64,
+}
+impl Candidate {
+    pub fn announcement(&self, generation: u64) -> String {
+        json!({"type":"control_code_candidate","version":1,"requestId":self.request_id,
+            "streamEpoch":self.epoch.to_string(),"frameSequence":self.sequence.to_string(),
+            "configGeneration":generation,"ackDeadlineUnixMillis":self.ack_deadline_ms}).to_string()
+    }
+}
+struct Arm {
+    request_id: String,
+    until: Instant,
+    ack_deadline_ms: Option<i64>,
+    authorized: bool,
 }
 impl QueuedFrame {
     pub fn expires_at(&self) -> Instant {
@@ -62,6 +83,8 @@ pub struct VideoQueue {
     presented: u64,
     last_probe: Option<Instant>,
     pub probes_dropped: u64,
+    handoff: bool,
+    arm: Option<Arm>,
 }
 impl Default for VideoQueue {
     fn default() -> Self {
@@ -89,11 +112,14 @@ impl Default for VideoQueue {
             presented: 0,
             last_probe: None,
             probes_dropped: 0,
+            handoff: false,
+            arm: None,
         }
     }
 }
 impl VideoQueue {
     pub fn close(&mut self, reason: &str) {
+        self.disarm();
         self.streaming_until = None;
         self.closed = true;
         self.close_reason = reason.into();
@@ -177,6 +203,7 @@ impl VideoQueue {
                 queued_at: Instant::now(),
                 visual_age: Duration::from_micros(age as u64),
                 generation: self.generation,
+                candidate: None,
             }));
         }
         true
@@ -186,6 +213,9 @@ impl VideoQueue {
             return false;
         }
         if message.config {
+            self.disarm();
+            self.handoff = serde_json::from_slice::<Value>(&message.data)
+                .is_ok_and(|value| value["controlCodeHandoffVersion"] == 1);
             let Some(generation) = self.generation.checked_add(1) else {
                 return false;
             };
@@ -237,6 +267,23 @@ impl VideoQueue {
         true
     }
     pub fn enqueue_frame(&mut self, data: &[u8]) -> bool {
+        self.enqueue_picture(data, None)
+    }
+    pub fn enqueue_candidate(&mut self, data: &[u8], mut candidate: Candidate) -> bool {
+        if !self.armed(&candidate.request_id) || self.inflight.as_ref().is_some_and(|frame| frame.candidate.is_some()) {
+            return false;
+        }
+        let arm = self.arm.as_mut().unwrap();
+        let deadline = arm.ack_deadline_ms.map_or(candidate.ack_deadline_ms, |old| old.min(candidate.ack_deadline_ms));
+        if deadline <= chrono::Utc::now().timestamp_millis() { return false; }
+        candidate.ack_deadline_ms = deadline;
+        if !self.enqueue_picture(data, Some(candidate)) { return false; }
+        let arm = self.arm.as_mut().unwrap();
+        arm.ack_deadline_ms = Some(deadline);
+        arm.authorized = true;
+        true
+    }
+    fn enqueue_picture(&mut self, data: &[u8], candidate: Option<Candidate>) -> bool {
         if data.len() > FRAME_MAX {
             return false;
         }
@@ -247,6 +294,10 @@ impl VideoQueue {
             return false;
         };
         if self.closed || self.generation == 0 || meta.epoch != self.epoch {
+            return false;
+        }
+        if candidate.as_ref().is_some_and(|value| value.epoch != meta.epoch || value.sequence != meta.sequence)
+            || (candidate.is_none() && self.pending.as_ref().is_some_and(|frame| frame.candidate.is_some() && !frame.expired(Instant::now()))) {
             return false;
         }
         let newest = self
@@ -264,8 +315,40 @@ impl VideoQueue {
             queued_at: Instant::now(),
             visual_age: Duration::from_micros(age as u64),
             generation: self.generation,
+            candidate,
         }));
         true
+    }
+    pub fn arm(&mut self, request: &str, generation: u64) -> bool {
+        if self.closed || !self.handoff || self.visibility != "visible" || generation != self.generation
+            || self.config_written_generation != generation || request.is_empty() || request.len() > 160
+            || !request.bytes().all(|c| c.is_ascii_alphanumeric() || b"._:-".contains(&c)) {
+            return false;
+        }
+        if self.arm.as_ref().is_some_and(|arm| arm.request_id == request
+            && (Instant::now() >= arm.until || arm.ack_deadline_ms.is_some_and(|deadline| chrono::Utc::now().timestamp_millis() >= deadline))) {
+            return false;
+        }
+        if self.arm.as_ref().is_none_or(|arm| arm.request_id != request) {
+            self.disarm();
+            self.arm = Some(Arm { request_id: request.into(), until: Instant::now() + Duration::from_secs(300), ack_deadline_ms: None, authorized: false });
+        }
+        self.enqueue_text(json!({"type":"control_code_armed","version":1,"requestId":request,"configGeneration":generation}).to_string().as_bytes())
+    }
+    pub fn armed(&self, request: &str) -> bool {
+        !self.closed && self.handoff && self.visibility == "visible" && self.arm.as_ref().is_some_and(|arm|
+            arm.request_id == request && Instant::now() < arm.until
+            && arm.ack_deadline_ms.is_none_or(|deadline| chrono::Utc::now().timestamp_millis() < deadline))
+    }
+    pub fn authorized_request(&self) -> Option<String> {
+        self.arm.as_ref().filter(|arm| arm.authorized).map(|arm| arm.request_id.clone())
+    }
+    pub fn handoff_inflight(&self) -> bool {
+        self.inflight.as_ref().is_some_and(|frame| frame.candidate.is_some())
+    }
+    pub fn disarm(&mut self) {
+        self.arm = None;
+        if self.pending.as_ref().is_some_and(|frame| frame.candidate.is_some()) { self.pending = None; }
     }
     pub fn next_item(&mut self) -> Option<Item> {
         if self.closed {
@@ -359,6 +442,7 @@ impl VideoQueue {
         if !value.visibility.is_empty() {
             self.visibility = value.visibility.clone();
         }
+        if self.visibility == "hidden" { self.disarm(); }
         outcome.became_visible = previous == "hidden" && self.visibility == "visible";
         outcome.released = early;
         if self.receipt_sequence != 0 && value.received_sequence == self.receipt_sequence {

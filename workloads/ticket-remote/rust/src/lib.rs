@@ -4,6 +4,7 @@ pub mod admin;
 pub mod app;
 pub mod auth;
 pub mod auth_routes;
+pub mod authority;
 pub mod browser_socket;
 pub mod client;
 pub mod config;

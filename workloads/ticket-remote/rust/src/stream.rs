@@ -4,6 +4,7 @@ use crate::{
     protocol::now_us,
     relay::{CaptureReceipt, Event},
     store::text,
+    video::Candidate,
 };
 use chrono::{DateTime, Utc};
 use futures_util::StreamExt;
@@ -70,6 +71,8 @@ struct State {
     capture: Capture,
     last_verdict: String,
     last_drop_total: u64,
+    handoff: Option<(u64, u64)>,
+    candidate: Option<Candidate>,
 }
 pub struct Runtime {
     app: Weak<App>,
@@ -798,6 +801,8 @@ impl Runtime {
             return;
         }
         if let Event::Disconnected(ref error) = event {
+            state.handoff = None;
+            state.candidate = None;
             if let Some(error) = error {
                 app.log_error("phone_stream_disconnected", "", error, Value::Null);
             }
@@ -825,6 +830,8 @@ impl Runtime {
         if generation != 0 {
             if state.capture.connection != 0 && state.capture.connection != generation {
                 clear_capture(&mut state.capture);
+                state.handoff = None;
+                state.candidate = None;
             }
             state.capture.connection = generation;
         }
@@ -835,9 +842,20 @@ impl Runtime {
             Event::Frame(bytes, _) => {
                 clear_capture(&mut state.capture);
                 let output = app.hub.lock().unwrap().forward(&bytes, now_us());
+                let candidate = state.candidate.take().filter(|candidate| crate::protocol::Frame::parse(&bytes)
+                    .is_some_and(|frame| frame.epoch == candidate.epoch && frame.sequence == candidate.sequence));
                 drop(state);
                 if let Some(bytes) = output {
                     for client in self.clients() {
+                        let authority = app.authority.lock().unwrap();
+                        let selected = candidate.as_ref().filter(|candidate| authority.permits(&client, &candidate.request_id, Utc::now().timestamp_millis()));
+                        if let Some(candidate) = selected {
+                            let mut queue = client.video.lock().unwrap();
+                            if queue.armed(&candidate.request_id) {
+                                if queue.enqueue_candidate(&bytes, candidate.clone()) { client.wake.notify_one(); }
+                                continue;
+                            }
+                        }
                         client.frame(&bytes);
                     }
                 }
@@ -853,6 +871,36 @@ impl Runtime {
                         app.hub.lock().unwrap().record_uptime(uptime, now_us());
                     }
                     match kind.as_str() {
+                        "control_code_handoff_ready" => {
+                            let epoch = text(&value,"streamEpoch").parse::<u64>().unwrap_or(0);
+                            let hub = app.hub.lock().unwrap();
+                            if value["version"] != 1 || generation == 0 || epoch == 0 || epoch != hub.epoch
+                                || hub.config_raw.is_empty() || serde_json::from_slice::<Value>(&hub.config_raw)
+                                    .map_or(true, |config| config["controlCodeCandidateVersion"] != 1) { return; }
+                            state.handoff = Some((generation, epoch));
+                            drop(hub);
+                            drop(state);
+                            self.advertise_handoff();
+                            return;
+                        }
+                        "control_code_candidate" => {
+                            state.candidate = None;
+                            let epoch = text(&value,"streamEpoch").parse::<u64>().unwrap_or(0);
+                            let sequence = text(&value,"frameSequence").parse::<u64>().unwrap_or(0);
+                            let request = text(&value,"requestId");
+                            let deadline = text(&value,"ackDeadlinePhoneUptimeMillis").parse::<i64>().ok();
+                            let hub = app.hub.lock().unwrap();
+                            let now = now_us();
+                            if value["version"] != 1 || state.handoff != Some((generation,epoch))
+                                || !hub.calibrated(now) || !(1..=crate::protocol::PROTOCOL_MAX).contains(&sequence)
+                                || request.is_empty() || request.len() > 160 { return; }
+                            let Some(deadline) = deadline.and_then(|deadline| deadline.checked_mul(1000))
+                                .and_then(|deadline| deadline.checked_add(hub.clock_offset))
+                                .and_then(|deadline| deadline.checked_sub(hub.uncertainty as i64))
+                                .filter(|deadline| *deadline > now && *deadline <= now.saturating_add(20_000_000)) else { return; };
+                            state.candidate = Some(Candidate { request_id:request.into(), epoch, sequence, ack_deadline_ms:deadline/1000 });
+                            return;
+                        }
                         "ticket_state_event" => return,
                         "health" => {
                             if let Some(uptime) = value["data"]["phoneUptimeMillis"].as_i64() {
@@ -861,6 +909,9 @@ impl Runtime {
                             return;
                         }
                         "config" => {
+                            state.handoff = None;
+                            state.candidate = None;
+                            value["controlCodeHandoffVersion"] = json!(0);
                             value["serverVersion"] = json!(SERVER_VERSION);
                             value["assetVersion"] = json!(asset_version());
                             value["feedbackVersion"] = json!(2);
@@ -881,10 +932,16 @@ impl Runtime {
                                 state.capture.epoch = hub.epoch;
                             }
                             let (_, frame) = hub.warm_start(now_us());
+                            let epoch = hub.epoch;
+                            let capable = value["controlCodeCandidateVersion"] == 1;
                             drop(hub);
                             drop(state);
                             for client in self.clients() {
                                 client.config(&raw, frame.as_deref(), None);
+                            }
+                            if capable {
+                                let relay = app.relay.clone();
+                                tokio::spawn(async move { let _ = relay.control_code_handoff(epoch, generation).await; });
                             }
                             return;
                         }
@@ -898,6 +955,30 @@ impl Runtime {
             }
             Event::Disconnected(_) => {}
         }
+    }
+    fn advertise_handoff(&self) {
+        let Some(app) = self.app.upgrade() else { return; };
+        let state = self.state.lock().unwrap();
+        let mut hub = app.hub.lock().unwrap();
+        let Ok(mut config) = serde_json::from_slice::<Value>(&hub.config_raw) else { return; };
+        let available = state.handoff == Some((state.capture.connection, hub.epoch))
+            && app.authority.lock().unwrap().available;
+        if config["controlCodeHandoffVersion"] == if available { 1 } else { 0 } { return; }
+        config["controlCodeHandoffVersion"] = json!(if available { 1 } else { 0 });
+        hub.config_raw = serde_json::to_vec(&config).unwrap();
+        let config = hub.config_raw.clone();
+        drop(hub);
+        drop(state);
+        // Capability changes require a fresh picture, never replay an already-written one.
+        for client in self.clients() { client.config(&config, None, None); }
+    }
+    pub fn candidate_allowed(&self, client: &Client, candidate: &Candidate, generation: u64) -> bool {
+        let Some(app) = self.app.upgrade() else { return false; };
+        let authority = app.authority.lock().unwrap();
+        let queue = client.video.lock().unwrap();
+        let now = Utc::now().timestamp_millis();
+        now < candidate.ack_deadline_ms && queue.generation == generation && queue.armed(&candidate.request_id)
+            && authority.permits(client, &candidate.request_id, now)
     }
     fn useful(&self, epoch: u64) -> bool {
         self.clients()
@@ -1131,35 +1212,47 @@ impl Runtime {
             let Some(app) = self.app.upgrade() else {
                 return;
             };
-            let response = tokio::select! {_=cancel.changed()=>return,response=app.store.events("/internal/v1/stream-control/events")=>response};
-            if let Ok(response) = response {
+            let response = tokio::select! {_=cancel.changed()=>return,response=timeout(Duration::from_secs(10),app.store.events("/internal/v1/stream-control/events"))=>response};
+            if let Ok(Ok(response)) = response {
                 let mut stream = response.bytes_stream();
                 let mut pending = Vec::new();
+                let mut deadline = Instant::now() + Duration::from_secs(15);
                 'stream: loop {
                     let chunk =
-                        tokio::select! {_=cancel.changed()=>return,chunk=stream.next()=>chunk};
-                    let Some(Ok(chunk)) = chunk else {
+                        tokio::select! {_=cancel.changed()=>return,chunk=tokio::time::timeout_at(deadline,stream.next())=>chunk};
+                    let Ok(Some(Ok(chunk))) = chunk else {
                         break;
                     };
                     pending.extend_from_slice(&chunk);
                     while let Some(end) = pending.iter().position(|&b| b == b'\n') {
-                        if end >= 16 * 1024 {
+                        if end >= 1024 * 1024 {
                             break 'stream;
                         }
                         let line: Vec<_> = pending.drain(..=end).collect();
+                        deadline = Instant::now() + Duration::from_secs(15);
                         if line.iter().all(u8::is_ascii_whitespace) {
                             continue;
                         }
-                        let Ok(value) = serde_json::from_slice(&line) else {
+                        let Ok(value) = serde_json::from_slice::<Value>(&line) else {
                             break 'stream;
                         };
-                        tokio::select! {_=cancel.changed()=>return,result=tx.send(value)=>{if result.is_err(){return;}}}
+                        if app.apply_authority(&value).is_err() { break 'stream; }
+                        self.advertise_handoff();
+                        // Private delivery grants must never become cold-state/report payloads.
+                        let cold = json!({"operationId":text(&value,"operationId"),"phase":text(&value,"phase"),
+                            "startedAt":text(&value,"startedAt"),"updatedAt":text(&value,"updatedAt"),"error":text(&value,"error")});
+                        let current = self.cold_state();
+                        if cold["operationId"] != current["operationId"] || cold["phase"] != current["phase"] {
+                            tokio::select! {_=cancel.changed()=>return,result=tx.send(cold)=>{if result.is_err(){return;}}}
+                        }
                     }
-                    if pending.len() >= 16 * 1024 {
+                    if pending.len() >= 1024 * 1024 {
                         break;
                     }
                 }
             }
+            app.invalidate_authority();
+            self.advertise_handoff();
             tokio::select! {_=cancel.changed()=>return,_=tokio::time::sleep(Duration::from_secs(1))=>{}}
         }
     }

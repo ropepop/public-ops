@@ -50,6 +50,13 @@ struct Fixture {
     committed_starts: Arc<AtomicUsize>,
     config_delay_ms: Arc<AtomicUsize>,
     statistics_mode: Arc<AtomicUsize>,
+    handoff: Arc<AtomicUsize>,
+    deliveries: Arc<Mutex<Vec<Value>>>,
+    candidate_request: Arc<Mutex<String>>,
+    authority_offline: Arc<AtomicUsize>,
+    fail_after_remove: Arc<AtomicUsize>,
+    snapshot_delay_ms: Arc<AtomicUsize>,
+    snapshot_held: Arc<AtomicUsize>,
 }
 struct Closed(Arc<AtomicUsize>);
 impl Drop for Closed {
@@ -59,8 +66,26 @@ impl Drop for Closed {
 }
 async fn phone(State(f): State<Fixture>, upgrade: WebSocketUpgrade) -> impl IntoResponse {
     upgrade.on_upgrade(move|mut socket|async move{let _closed=Closed(f.closed.clone());let epoch=f.opened.fetch_add(1,Ordering::SeqCst)as u64+100;let mut commands=f.phone_commands.subscribe();let mut configured=false;let mut sequence=0u64;
-    loop{tokio::select!{command=commands.recv()=>{if matches!(command,Ok("disconnect")){let _=socket.close().await;break;}},message=socket.next()=>{let Some(Ok(message))=message else{break;};match message{AMessage::Text(raw)=>{let value:Value=serde_json::from_str(&raw).unwrap();if value["type"]=="clock_probe"{let uptime=now_us()-1_000_000_000_000_000;let reply=json!({"type":"clock_probe_result","probeId":value["probeId"],"serverSendUnixMicros":value["serverSendUnixMicros"],"phoneReceiveUptimeMicros":uptime,"phoneSendUptimeMicros":uptime+1});if socket.send(AMessage::Text(reply.to_string().into())).await.is_err(){break;}
-if !configured{configured=true;tokio::time::sleep(Duration::from_millis(f.config_delay_ms.load(Ordering::SeqCst) as u64)).await;if socket.send(AMessage::Text(canonical_config(epoch,uptime/1000).to_string().into())).await.is_err(){break;}}}
+    loop{tokio::select!{command=commands.recv()=>{
+        if matches!(command,Ok("disconnect")){let _=socket.close().await;break;}
+        if matches!(command,Ok("candidate"|"ordinary"|"expired_candidate")) {
+            sequence+=1;
+            if !matches!(command,Ok("ordinary")) {
+                let request=f.candidate_request.lock().unwrap().clone();
+                let deadline=(now_us()-1_000_000_000_000_000)/1000+19_000;
+                let notice=json!({"type":"control_code_candidate","version":1,"requestId":request,
+                    "streamEpoch":epoch.to_string(),"frameSequence":sequence.to_string(),"ackDeadlinePhoneUptimeMillis":deadline.to_string()});
+                if socket.send(AMessage::Text(notice.to_string().into())).await.is_err(){break;}
+            }
+            let mut bytes=frame(epoch,sequence);
+            if matches!(command,Ok("expired_candidate")) {let stale=(now_us()-1_000_000_000_000_000-4_000_000) as u64;for index in 0..5 {bytes[37+index*8..45+index*8].copy_from_slice(&(stale+index as u64*10_000).to_be_bytes());}}
+            if socket.send(AMessage::Binary(bytes.into())).await.is_err(){break;}
+        }
+    },message=socket.next()=>{let Some(Ok(message))=message else{break;};match message{AMessage::Text(raw)=>{let value:Value=serde_json::from_str(&raw).unwrap();if value["type"]=="clock_probe"{let uptime=now_us()-1_000_000_000_000_000;let reply=json!({"type":"clock_probe_result","probeId":value["probeId"],"serverSendUnixMicros":value["serverSendUnixMicros"],"phoneReceiveUptimeMicros":uptime,"phoneSendUptimeMicros":uptime+1});if socket.send(AMessage::Text(reply.to_string().into())).await.is_err(){break;}
+if !configured{configured=true;tokio::time::sleep(Duration::from_millis(f.config_delay_ms.load(Ordering::SeqCst) as u64)).await;let mut config=canonical_config(epoch,uptime/1000);if f.handoff.load(Ordering::SeqCst)>0{config["controlCodeCandidateVersion"]=json!(1);}if socket.send(AMessage::Text(config.to_string().into())).await.is_err(){break;}}}
+if value["type"]=="control_code_handoff" && value["streamEpoch"]==epoch.to_string() && f.handoff.load(Ordering::SeqCst)>0 {
+    if socket.send(AMessage::Text(json!({"type":"control_code_handoff_ready","version":1,"streamEpoch":epoch.to_string()}).to_string().into())).await.is_err(){break;}
+}
 if value["type"]=="capture_demand"{if value["streamEpoch"]!=epoch{continue;}
 if value["ttlMillis"]!=2500 {f.errors.lock().unwrap().push("capture lease TTL changed".into());}f.captures.lock().unwrap().push(value);sequence+=1;if socket.send(AMessage::Binary(frame(epoch,sequence).into())).await.is_err(){break;}}},AMessage::Ping(value)=>{if socket.send(AMessage::Pong(value)).await.is_err(){break;}},AMessage::Close(_)=>break,_=>{}}}}}
 })
@@ -108,7 +133,15 @@ async fn sidecar(State(f): State<Fixture>, req: Request<Body>) -> Response {
     };
     f.calls.lock().unwrap().push((path.clone(), value.clone()));
     match path.as_str() {
-        "/snapshot" => axum::Json(f.snapshot.lock().unwrap().clone()).into_response(),
+        "/snapshot" => {
+            let snapshot=f.snapshot.lock().unwrap().clone();
+            if f.fail_after_remove.load(Ordering::SeqCst)>0 && snapshot["members"][0]["active"]==false {
+                return StatusCode::SERVICE_UNAVAILABLE.into_response();
+            }
+            let delay=f.snapshot_delay_ms.load(Ordering::SeqCst);
+            if delay>0 { f.snapshot_held.store(1,Ordering::SeqCst);tokio::time::sleep(Duration::from_millis(delay as u64)).await; }
+            axum::Json(snapshot).into_response()
+        },
         "/internal/v1/reducers/remove-member" => {
             f.snapshot.lock().unwrap()["members"][0]["active"] = json!(false);
             axum::Json(json!({"ok":true})).into_response()
@@ -158,12 +191,19 @@ async fn sidecar(State(f): State<Fixture>, req: Request<Body>) -> Response {
             axum::Json(json!({"ok":true})).into_response()
         }
         "/internal/v1/stream-control/events" => {
+            if f.authority_offline.load(Ordering::SeqCst)>0 {return StatusCode::SERVICE_UNAVAILABLE.into_response();}
             let rx = f.events.subscribe();
-            let stream = futures_util::stream::unfold(rx, |mut rx| async {
-                match rx.recv().await {
-                    Ok(value) => Some((Ok::<_, std::io::Error>(format!("{value}\n")), rx)),
-                    Err(_) => None,
-                }
+            let initial = authority_event(&f, json!({}));
+            let stream = futures_util::stream::unfold((rx, Some(initial), f.clone()), |(mut rx, initial, f)| async {
+                let value = if let Some(value) = initial { Some(value) } else {
+                    match timeout(Duration::from_secs(5), rx.recv()).await {
+                        Ok(Ok(value)) if value["disconnect"] == true => return None,
+                        Ok(Ok(value)) => Some(authority_event(&f, value)),
+                        Ok(Err(_)) => return None,
+                        Err(_) => None,
+                    }
+                };
+                Some((Ok::<_, std::io::Error>(value.map(|value| format!("{value}\n")).unwrap_or_else(|| "\n".into())), (rx, None, f)))
             });
             Response::builder()
                 .header("content-type", "application/x-ndjson")
@@ -197,6 +237,12 @@ async fn sidecar(State(f): State<Fixture>, req: Request<Body>) -> Response {
         _ => StatusCode::NOT_FOUND.into_response(),
     }
 }
+fn authority_event(f: &Fixture, mut value: Value) -> Value {
+    value["activeMemberEmails"] = json!(f.snapshot.lock().unwrap()["members"].as_array().unwrap().iter()
+        .filter(|row| row["active"] == true).map(|row| row["email"].clone()).collect::<Vec<_>>());
+    value["controlCodeDeliveries"] = json!(f.deliveries.lock().unwrap().clone());
+    value
+}
 struct Process(Child);
 impl Drop for Process {
     fn drop(&mut self) {
@@ -220,11 +266,14 @@ impl Drop for Running {
     }
 }
 fn cookie() -> String {
-    let payload=URL_SAFE_NO_PAD.encode(serde_json::to_vec(&json!({"email":"user@example.invalid","subject":"synthetic","emailVerified":true,"ver":1,"iat":chrono::Utc::now().timestamp()-60,"exp":chrono::Utc::now().timestamp()+3600})).unwrap());
+    cookie_for("user@example.invalid", "stream-contract")
+}
+fn cookie_for(email: &str, session: &str) -> String {
+    let payload=URL_SAFE_NO_PAD.encode(serde_json::to_vec(&json!({"email":email,"subject":"synthetic","emailVerified":true,"ver":1,"iat":chrono::Utc::now().timestamp()-60,"exp":chrono::Utc::now().timestamp()+3600})).unwrap());
     let mut hmac = Hmac::<Sha256>::new_from_slice(KEY.as_bytes()).unwrap();
     hmac.update(payload.as_bytes());
     format!(
-        "ticket_remote_auth=trsess1.{payload}.{}; ticket_remote_session=stream-contract",
+        "ticket_remote_auth=trsess1.{payload}.{}; ticket_remote_session={session}",
         URL_SAFE_NO_PAD.encode(hmac.finalize().into_bytes())
     )
 }
@@ -256,6 +305,13 @@ async fn start() -> Running {
         committed_starts: Arc::default(),
         config_delay_ms: Arc::default(),
         statistics_mode: Arc::default(),
+        handoff: Arc::default(),
+        deliveries: Arc::default(),
+        candidate_request: Arc::new(Mutex::new("handoff-request".into())),
+        authority_offline: Arc::default(),
+        fail_after_remove: Arc::default(),
+        snapshot_delay_ms: Arc::default(),
+        snapshot_held: Arc::default(),
     };
     let side = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let side_url = format!("http://{}", side.local_addr().unwrap());
@@ -899,4 +955,183 @@ async fn removed_access_closes_a_qualifying_stream() {
         before,
         "removed access cannot keep producing streaming samples"
     );
+}
+
+#[tokio::test]
+async fn durable_membership_event_revokes_without_an_http_snapshot() {
+    let run = start().await;
+    let mut socket = connect(&run).await;
+    let (config, frame) = picture(&mut socket).await;
+    acknowledge(&mut socket, &config, &frame).await;
+    run.fixture.snapshot.lock().unwrap()["members"][0]["active"] = json!(false);
+    run.fixture.events.send(json!({})).unwrap();
+    timeout(Duration::from_secs(2), async {
+        loop {
+            match socket.next().await {
+                Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,
+                Some(Ok(Message::Ping(value))) => socket.send(Message::Pong(value)).await.unwrap(),
+                Some(Ok(Message::Binary(_))) => {}, // Already-written bytes cannot be recalled.
+                _ => {}
+            }
+        }
+    }).await.expect("membership event must close the stream independently of HTTP");
+}
+
+async fn closed(socket: &mut Socket) {
+    timeout(Duration::from_secs(2), async {
+        loop {
+            match socket.next().await {
+                Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,
+                Some(Ok(Message::Ping(value))) => { let _=socket.send(Message::Pong(value)).await; },
+                _ => {}
+            }
+        }
+    }).await.expect("revocation must close the actual transport");
+}
+
+#[tokio::test]
+async fn membership_fences_failed_snapshot_admission_race_and_event_disconnect() {
+    {
+        let run=start().await;
+        let mut socket=connect(&run).await;
+        let (config,frame)=picture(&mut socket).await;
+        acknowledge(&mut socket,&config,&frame).await;
+        run.fixture.fail_after_remove.store(1,Ordering::SeqCst);
+        let removing=run.http.delete(format!("{}/api/v1/admin/members?email=user@example.invalid",run.origin))
+            .header("cookie",cookie()).header("origin",&run.origin).send();
+        let (_,response)=tokio::join!(closed(&mut socket),removing);
+        assert!(!response.unwrap().status().is_success(),"snapshot failure must remain visible");
+    }
+    {
+        let run=start().await;
+        run.fixture.snapshot_delay_ms.store(300,Ordering::SeqCst);
+        let auth_cookie=cookie();
+        let connecting=connect_as(&run,&auth_cookie,"");
+        let revoke=async {
+            wait_for(||run.fixture.snapshot_held.load(Ordering::SeqCst)>0,2).await;
+            run.fixture.snapshot.lock().unwrap()["members"][0]["active"]=json!(false);
+            run.fixture.events.send(json!({})).unwrap();
+        };
+        let (connection,_)=tokio::join!(connecting,revoke);
+        assert!(connection.is_err(),"old snapshot must not admit a socket after revocation");
+    }
+    {
+        let run=start().await;
+        run.fixture.snapshot_delay_ms.store(300,Ordering::SeqCst);
+        let auth_cookie=cookie();
+        let connecting=connect_as(&run,&auth_cookie,"");
+        let unrelated_update=async {
+            wait_for(||run.fixture.snapshot_held.load(Ordering::SeqCst)>0,2).await;
+            run.fixture.events.send(json!({})).unwrap();
+        };
+        let (connection,_)=tokio::join!(connecting,unrelated_update);
+        assert!(connection.is_ok(),"unchanged membership must not invalidate admission when other private state updates");
+    }
+    {
+        let run=start().await;
+        let mut socket=connect(&run).await;
+        let _=picture(&mut socket).await;
+        run.fixture.authority_offline.store(1,Ordering::SeqCst);
+        run.fixture.events.send(json!({"disconnect":true})).unwrap();
+        closed(&mut socket).await;
+        assert!(connect_as(&run,&cookie(),"").await.is_err());
+        run.fixture.authority_offline.store(0,Ordering::SeqCst);
+        let mut restored=timeout(Duration::from_secs(4),async {
+            loop {
+                if let Ok(socket)=connect_as(&run,&cookie(),"").await {break socket;}
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+        }).await.unwrap();
+        let _=picture(&mut restored).await;
+    }
+}
+
+async fn coordinated_picture(socket: &mut Socket) -> (Value,ticket_remote::protocol::Frame) {
+    let mut config=Value::Null;
+    timeout(Duration::from_secs(5),async {
+        loop {
+            match socket.next().await.unwrap().unwrap() {
+                Message::Text(raw)=>{let value:Value=serde_json::from_str(&raw).unwrap();if value["type"]=="config"{config=value;}},
+                Message::Binary(raw)=>{let frame=ticket_remote::protocol::Frame::parse(&raw).unwrap();if config["controlCodeHandoffVersion"]==1{return(config,frame);}acknowledge(socket,&config,&frame).await;},
+                Message::Ping(value)=>socket.send(Message::Pong(value)).await.unwrap(),
+                value=>panic!("unexpected coordinated startup {value:?}"),
+            }
+        }
+    }).await.expect("negotiated handoff configuration")
+}
+async fn arm(socket:&mut Socket,config:&Value,request:&str) {
+    socket.send(Message::Text(json!({"type":"control_code_arm","version":1,"requestId":request,
+        "configGeneration":config["feedbackConfigGeneration"]}).to_string().into())).await.unwrap();
+    timeout(Duration::from_secs(2),async {
+        loop {
+            match socket.next().await.unwrap().unwrap() {
+                Message::Text(raw)=>{let value:Value=serde_json::from_str(&raw).unwrap();if value["type"]=="control_code_armed"{assert_eq!(value["requestId"],request);assert_eq!(value["configGeneration"],config["feedbackConfigGeneration"]);break;}},
+                Message::Ping(value)=>socket.send(Message::Pong(value)).await.unwrap(),
+                value=>panic!("unexpected arm response {value:?}"),
+            }
+        }
+    }).await.expect("arm acknowledgement before submitting an action");
+}
+
+#[tokio::test]
+async fn coordinated_handoff_targets_exact_session_and_pins_the_ordered_picture() {
+    let run=start().await;
+    run.fixture.handoff.store(1,Ordering::SeqCst);
+    run.fixture.snapshot.lock().unwrap()["members"].as_array_mut().unwrap()
+        .push(json!({"email":"user@example.invalid","role":"member","active":true}));
+    run.fixture.deliveries.lock().unwrap().push(json!({"requestId":"handoff-request","ticketId":"stream-contract",
+        "actorId":"user@example.invalid","sessionId":"stream-contract","status":"running","expiresAt":"2099-01-01T00:00:00Z"}));
+    run.fixture.events.send(json!({})).unwrap();
+    let mut requester=timeout(Duration::from_secs(3),async {loop {
+        if let Ok(socket)=connect_as(&run,&cookie(),"").await {break socket;}
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }}).await.unwrap();
+    let (request_config,first)=coordinated_picture(&mut requester).await;
+    let mut other=connect_as(&run,&cookie_for("user@example.invalid","other-session"),"").await.unwrap();
+    let (other_config,other_first)=coordinated_picture(&mut other).await;
+    let mut other_actor=connect_as(&run,&cookie_for("user@example.invalid","stream-contract"),"").await.unwrap();
+    let (actor_config,actor_first)=coordinated_picture(&mut other_actor).await;
+    arm(&mut requester,&request_config,"handoff-request").await;
+    arm(&mut other,&other_config,"handoff-request").await; // Interest cannot claim ownership.
+    arm(&mut other_actor,&actor_config,"handoff-request").await;
+    run.fixture.phone_commands.send("candidate").unwrap();
+    acknowledge(&mut other,&other_config,&other_first).await;
+    let observed=timeout(Duration::from_secs(2),async {
+        loop {match other.next().await.unwrap().unwrap(){
+            Message::Text(raw)=>{let value:Value=serde_json::from_str(&raw).unwrap();assert_ne!(value["type"],"control_code_candidate","another session received private candidate metadata");},
+            Message::Binary(raw)=>break ticket_remote::protocol::Frame::parse(&raw).unwrap(),
+            Message::Ping(value)=>other.send(Message::Pong(value)).await.unwrap(),
+            value=>panic!("unexpected observer {value:?}"),
+        }}
+    }).await.unwrap();
+    acknowledge(&mut other_actor,&actor_config,&actor_first).await;
+    timeout(Duration::from_secs(2),async {loop {
+        match other_actor.next().await.unwrap().unwrap() {
+            Message::Text(raw)=>{let value:Value=serde_json::from_str(&raw).unwrap();assert_ne!(value["type"],"control_code_candidate","matching session ID cannot claim another actor's result");},
+            Message::Binary(_)=>break,
+            Message::Ping(value)=>other_actor.send(Message::Pong(value)).await.unwrap(),
+            value=>panic!("unexpected other actor {value:?}"),
+        }
+    }}).await.unwrap();
+    run.fixture.phone_commands.send("ordinary").unwrap();
+    acknowledge(&mut other,&other_config,&observed).await;
+    let _=timeout(Duration::from_secs(2),async {loop{if let Message::Binary(_)=other.next().await.unwrap().unwrap(){break;}}}).await.unwrap();
+    acknowledge(&mut requester,&request_config,&first).await;
+    let notice=timeout(Duration::from_secs(2),async {loop{
+        match requester.next().await.unwrap().unwrap(){
+            Message::Text(raw)=>{let value:Value=serde_json::from_str(&raw).unwrap();if value["type"]=="control_code_candidate"{break value;}},
+            Message::Ping(value)=>requester.send(Message::Pong(value)).await.unwrap(),
+            value=>panic!("candidate was overwritten or delivered without announcement: {value:?}"),
+        }
+    }}).await.unwrap();
+    let Message::Binary(bytes)=requester.next().await.unwrap().unwrap() else {panic!("candidate announcement and binary must be adjacent")};
+    let candidate=ticket_remote::protocol::Frame::parse(&bytes).unwrap();
+    assert_eq!(notice["frameSequence"],candidate.sequence.to_string());
+    assert_eq!(notice["streamEpoch"],candidate.epoch.to_string());
+    assert_eq!(notice["requestId"],"handoff-request");
+    assert_eq!(candidate.sequence,observed.sequence,"newer ordinary picture must not replace candidate");
+    assert!(candidate.visual_age(now_us()).is_some());
+    assert!(notice["ackDeadlineUnixMillis"].as_i64().unwrap()>chrono::Utc::now().timestamp_millis());
+    assert!(notice.get("actorId").is_none() && notice.get("ackDeadlinePhoneUptimeMillis").is_none());
+    assert!(run.fixture.errors.lock().unwrap().is_empty());
 }

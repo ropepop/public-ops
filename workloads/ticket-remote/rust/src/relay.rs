@@ -403,6 +403,12 @@ impl Relay {
             expires_at: sent_at + Duration::from_millis(2500),
         })
     }
+    pub async fn control_code_handoff(&self, epoch: u64, generation: u64) -> Result<(), String> {
+        let conn = self.inner.lock().unwrap().conn.clone()
+            .filter(|conn| conn.generation == generation).ok_or("phone media socket changed")?;
+        write(&conn, Message::Text(json!({"type":"control_code_handoff","version":1,
+            "streamEpoch":epoch.to_string()}).to_string().into()), Duration::from_secs(3)).await
+    }
 }
 // A canceled Sink send may have emitted a partial frame. Retire that transport
 // before another owner can send; an ambiguous physical action is never retried.
