@@ -129,3 +129,32 @@ pub fn fixture_spend_trial(ctx: &ReducerContext, id: String, expireDelivery: boo
     ctx.db.ticketremote_invitation().id().update(row);
     Ok(())
 }
+
+#[spacetimedb::reducer]
+pub fn fixture_ack_rollback(ctx: &ReducerContext, id: String, session: String, epoch: String, sequence: String) -> Result<(), String> {
+    let revision = format!("{epoch}:{sequence}");
+    ticketremote_member_confirm_control_code_browser_capture(ctx, DEFAULT_TICKET_ID.into(), "pixel".into(),
+        session, id, epoch, sequence, revision, "browser_capture_confirmed".into())?;
+    Err("fixture_ack_rollback".into())
+}
+
+#[spacetimedb::reducer]
+pub fn fixture_assert_capture(ctx: &ReducerContext, id: String, expiry: String, epoch: i64, sequence: i64) -> Result<(), String> {
+    require_service(ctx)?;
+    let owner = ctx.db.ticketremote_control_code_owner().id().find(&id).unwrap();
+    assert_eq!(parse_time_ms(&owner.expiresAt), parse_time_ms(&expiry));
+    let command = ctx.db.ticketremote_stream_command().id().find(format!("{id}:control_code_browser_capture")).unwrap();
+    let payload: serde_json::Value = serde_json::from_str(&command.payloadJson).unwrap();
+    assert_eq!(payload["candidateFrameEpoch"], epoch);
+    assert_eq!(payload["candidateFrameSequence"], sequence);
+    Ok(())
+}
+
+#[spacetimedb::reducer]
+pub fn fixture_expire_code_owner(ctx: &ReducerContext, id: String) -> Result<(), String> {
+    require_service(ctx)?;
+    let mut owner = ctx.db.ticketremote_control_code_owner().id().find(id).unwrap();
+    owner.expiresAt = add_ms(&now(ctx), -1);
+    ctx.db.ticketremote_control_code_owner().id().update(owner);
+    Ok(())
+}

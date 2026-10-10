@@ -61,6 +61,8 @@ const MEMBER_LIMIT_EVENT_TTL_MS: i64 = 30 * 24 * 60 * 60 * 1000;
 const MEMBER_ACTIVITY_RETENTION_DAYS: u64 = 37;
 const CONTROL_CODE_REQUEST_TTL_MS: i64 = 5 * 60_000;
 const CONTROL_CODE_RESULT_TTL_MS: i64 = 60_000;
+// The phone offers one initial picture and at most five replacements in its 20-second wait.
+const CONTROL_CODE_MAX_RESULT_OFFERS: usize = 6;
 const CONTROL_CODE_COMMAND_TTL_MS: i64 = 2 * 60_000;
 const TICKET_ACTIVATION_COMMAND_TTL_MS: i64 = 10 * 60_000;
 const LATEST_TICKET_RESELECT_COMMAND_TTL_MS: i64 = TICKET_ACTIVATION_COMMAND_TTL_MS;
@@ -1279,6 +1281,18 @@ pub struct TicketremoteControlCodeOwner {
     pub requestedAt: String,
     #[index(btree)]
     pub expiresAt: String,
+    #[default(None::<Vec<TicketremoteControlCodeOffer>>)]
+    pub resultOffers: Option<Vec<TicketremoteControlCodeOffer>>,
+}
+
+#[derive(Clone, SpacetimeType)]
+pub struct TicketremoteControlCodeOffer {
+    pub epoch: String,
+    pub sequence: String,
+    pub revision: String,
+    pub expiresAt: String,
+    pub proof: String,
+    pub proofAt: String,
 }
 
 #[spacetimedb::table(accessor = ticketremote_safe_operational_log,
@@ -4562,6 +4576,7 @@ fn admit_control_code_request_impl(
             digits: clean_digits.into(),
             requestedAt: now.into(),
             expiresAt: control_code_request_expires_at(now),
+            resultOffers: None,
         });
     insert_control_code_public_request(ctx, ticket_id, &request_id, &owner_public_id, now);
     let payload = serde_json::json!({
@@ -4600,17 +4615,27 @@ member_reducers! {
     }
     let frame_epoch = bounded_frame_ordinal(&candidateFrameEpoch);
     let frame_sequence = bounded_frame_ordinal(&candidateFrameSequence);
-    let (marker_epoch, marker_sequence) = control_code_result_marker(&current);
     let owner = ctx.db.ticketremote_control_code_owner().id().find(&request_id)
         .ok_or("not_found")?;
+    let owner_deadline = control_code_owner_deadline(ctx, &owner)?;
+    if parse_time_ms(&now) >= owner_deadline || parse_time_ms(&now) >= parse_time_ms(&current.expiresAt) {
+        return Err("result_expired".into());
+    }
+    let offer = if current.captureAcknowledged {
+        control_code_current_offer(&current).filter(|offer|
+            offer.epoch == current.captureFrameEpoch && offer.sequence == current.captureFrameSequence)
+    } else {
+        owner.resultOffers.as_deref().unwrap_or_default().iter()
+            .find(|offer| offer.revision == markerRevision).cloned()
+            .or_else(|| control_code_current_offer(&current).filter(|offer| offer.revision == markerRevision))
+    }.ok_or("result_marker_mismatch")?;
     require_exact_result_ack(
-        &owner.sessionId, &sessionId, &marker_epoch, &marker_sequence,
-        current.resultMarkerRevision.as_deref().unwrap_or(""),
+        &owner.sessionId, &sessionId, &offer.epoch, &offer.sequence, &offer.revision,
         &frame_epoch, &frame_sequence, &markerRevision,
     )?;
     // A replay cannot extend the display lifetime or deliver a second cleanup.
     if current.captureAcknowledged { return Ok(()); }
-    if !current.captureRequired || parse_time_ms(&current.resultExpiresAt) <= parse_time_ms(&now) {
+    if !current.captureRequired || parse_time_ms(&offer.expiresAt) <= parse_time_ms(&now) {
         return Err("result_expired".into());
     }
     let accepted_reason = non_empty(&acceptedReason, "browser_capture_confirmed");
@@ -4622,8 +4647,15 @@ member_reducers! {
             captureAcknowledged: Some(true),
             captureFrameEpoch: Some(frame_epoch.clone()),
             captureFrameSequence: Some(frame_sequence.clone()),
+            resultFrameEpoch: Some(offer.epoch),
+            resultMinFrameSequence: Some(offer.sequence),
+            resultProof: Some(offer.proof),
+            resultProofAt: Some(offer.proofAt),
+            resultExpiresAt: Some(offer.expiresAt),
             reason: Some(bounded_text(&accepted_reason, 160)),
-            expiresAt: Some(control_code_result_expires_at(&now)),
+            expiresAt: Some(iso(Timestamp::from_micros_since_unix_epoch(
+                parse_time_ms(&current.expiresAt).min(owner_deadline)
+                    .min(parse_time_ms(&now).saturating_add(CONTROL_CODE_RESULT_TTL_MS)).saturating_mul(1000)))),
             ..Default::default()
         },
         &now,
@@ -6148,10 +6180,37 @@ pub fn ticketremote_update_control_code_request(
     );
     let terminal_failure = control_code_terminal_failure_status(&clean_status);
     let succeeded = clean_status == "succeeded";
-    invitations::settle_action(ctx, &ticket.id, requestId.trim(), succeeded,
-        invitations::conclusive_code_failure(&clean_status, &incoming_reason));
     let clean_result_proof = clean_control_code_result_proof(&resultProof);
     let clean_result_proof_at = bounded_text(resultProofAt.trim(), 80);
+    let offered = if succeeded && has_marker && !existing.captureAcknowledged {
+        let Some(mut owner) = ctx.db.ticketremote_control_code_owner().id().find(&requestId) else { return Ok(()); };
+        let Ok(owner_deadline) = control_code_owner_deadline(ctx, &owner) else { return Ok(()); };
+        let offers = owner.resultOffers.get_or_insert_with(Vec::new);
+        // Preserve a pre-upgrade current marker before publishing its replacement.
+        if offers.is_empty() && let Some(previous) = control_code_current_offer(&existing) {
+            offers.push(previous);
+        }
+        let revision = format!("{}:{}", incoming_marker.0, incoming_marker.1);
+        let offer = if let Some(previous) = offers.iter().find(|offer| offer.revision == revision) {
+            previous.clone()
+        } else {
+            // Ignore excess offers so later cleanup publications can still drain.
+            if offers.len() >= CONTROL_CODE_MAX_RESULT_OFFERS { return Ok(()); }
+            let deadline = owner_deadline.min(parse_time_ms(&existing.expiresAt))
+                .min(parse_time_ms(&now).saturating_add(CONTROL_CODE_RESULT_TTL_MS));
+            let offer = TicketremoteControlCodeOffer {
+                epoch: incoming_marker.0.clone(), sequence: incoming_marker.1.clone(), revision,
+                expiresAt: iso(Timestamp::from_micros_since_unix_epoch(deadline.saturating_mul(1000))),
+                proof: clean_result_proof.clone(), proofAt: clean_result_proof_at.clone(),
+            };
+            offers.push(offer.clone());
+            offer
+        };
+        ctx.db.ticketremote_control_code_owner().id().update(owner);
+        Some(offer)
+    } else { None };
+    invitations::settle_action(ctx, &ticket.id, requestId.trim(), succeeded,
+        invitations::conclusive_code_failure(&clean_status, &incoming_reason));
     if succeeded {
         if let Some(command) = ctx.db.ticketremote_stream_command().id()
             .find(format!("{}:generate_control_code", requestId.trim())) {
@@ -6168,19 +6227,16 @@ pub fn ticketremote_update_control_code_request(
             streamEpoch: updated_ordinal(&streamEpoch, &existing.streamEpoch),
             frameSequence: updated_ordinal(&frameSequence, &existing.frameSequence),
             minFrameSequence: updated_ordinal(&minFrameSequence, &existing.minFrameSequence),
-            resultFrameEpoch: updated_ordinal(&resultFrameEpoch, &existing.resultFrameEpoch),
-            resultMinFrameSequence: updated_ordinal(
-                &resultMinFrameSequence,
-                &existing.resultMinFrameSequence,
-            ),
-            resultProof: optional_text(clean_result_proof),
-            resultProofAt: optional_text(clean_result_proof_at),
+            resultFrameEpoch: offered.as_ref().map(|offer| offer.epoch.clone()),
+            resultMinFrameSequence: offered.as_ref().map(|offer| offer.sequence.clone()),
+            resultProof: offered.as_ref().map(|offer| offer.proof.clone()),
+            resultProofAt: offered.as_ref().map(|offer| offer.proofAt.clone()),
             captureRequired: Some(succeeded && !existing.captureAcknowledged),
             cleanupPending: Some(cleanupPending),
             resultExpiresAt: Some(if existing.captureAcknowledged {
                 existing.resultExpiresAt.clone()
             } else if succeeded {
-                control_code_result_expires_at(&now)
+                offered.as_ref().map(|offer| offer.expiresAt.clone()).unwrap_or_else(|| existing.resultExpiresAt.clone())
             } else {
                 String::new()
             }),
@@ -6206,6 +6262,31 @@ pub fn ticketremote_update_control_code_request(
         );
     }
     Ok(())
+}
+
+fn control_code_current_offer(request: &TicketremoteControlCodeRequest) -> Option<TicketremoteControlCodeOffer> {
+    let (epoch, sequence) = control_code_result_marker(request);
+    let revision = format!("{epoch}:{sequence}");
+    if request.status != "succeeded" || epoch == "0" || sequence == "0"
+        || request.resultMarkerRevision.as_deref() != Some(revision.as_str())
+        || parse_time_ms(&request.resultExpiresAt) <= 0 { return None; }
+    Some(TicketremoteControlCodeOffer {
+        epoch, sequence, revision, expiresAt: request.resultExpiresAt.clone(),
+        proof: request.resultProof.clone().unwrap_or_default(),
+        proofAt: request.resultProofAt.clone().unwrap_or_default(),
+    })
+}
+
+fn control_code_owner_deadline(ctx: &ReducerContext, owner: &TicketremoteControlCodeOwner) -> Result<i64, String> {
+    use invitations::ticketremote_invitation;
+    let mut deadline = parse_time_ms(&owner.expiresAt);
+    if let Some(id) = owner.email.strip_prefix("guest:") {
+        let invitation = ctx.db.ticketremote_invitation().id().find(id.to_string()).ok_or("result_session_mismatch")?;
+        if invitation.ticketId != owner.ticketId || !invitation.revokedAt.is_empty() || !invitation.redeemedAt.is_empty()
+            || invitation.activeSessionId != owner.sessionId { return Err("result_session_mismatch".into()); }
+        deadline = deadline.min(invitation.resultDeliveryUntilMs);
+    }
+    Ok(deadline)
 }
 
 fn require_exact_result_ack(
@@ -6709,10 +6790,6 @@ fn control_code_cleanup_preserves_terminal_failure(
 
 fn updated_ordinal(value: &str, fallback: &str) -> Option<String> {
     Some(bounded_frame_ordinal(&non_empty(value, fallback)))
-}
-
-fn optional_text(value: String) -> Option<String> {
-    (!value.is_empty()).then_some(value)
 }
 
 fn control_code_request_same_payload(

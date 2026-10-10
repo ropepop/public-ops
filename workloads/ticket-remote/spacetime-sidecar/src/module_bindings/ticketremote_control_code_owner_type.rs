@@ -4,6 +4,8 @@
 #![allow(unused, clippy::all)]
 use spacetimedb_sdk::__codegen::{self as __sdk, __lib, __sats, __ws};
 
+use super::ticketremote_control_code_offer_type::TicketremoteControlCodeOffer;
+
 #[derive(__lib::ser::Serialize, __lib::de::Deserialize, Clone, PartialEq, Debug)]
 #[sats(crate = __lib)]
 pub struct TicketremoteControlCodeOwner {
@@ -14,6 +16,7 @@ pub struct TicketremoteControlCodeOwner {
     pub digits: String,
     pub requested_at: String,
     pub expires_at: String,
+    pub result_offers: Option<Vec<TicketremoteControlCodeOffer>>,
 }
 
 impl __sdk::InModule for TicketremoteControlCodeOwner {
@@ -31,6 +34,10 @@ pub struct TicketremoteControlCodeOwnerCols {
     pub digits: __sdk::__query_builder::Col<TicketremoteControlCodeOwner, String>,
     pub requested_at: __sdk::__query_builder::Col<TicketremoteControlCodeOwner, String>,
     pub expires_at: __sdk::__query_builder::Col<TicketremoteControlCodeOwner, String>,
+    pub result_offers: __sdk::__query_builder::Col<
+        TicketremoteControlCodeOwner,
+        Option<Vec<TicketremoteControlCodeOffer>>,
+    >,
 }
 
 impl __sdk::__query_builder::HasCols for TicketremoteControlCodeOwner {
@@ -44,6 +51,7 @@ impl __sdk::__query_builder::HasCols for TicketremoteControlCodeOwner {
             digits: __sdk::__query_builder::Col::new(table_name, "digits"),
             requested_at: __sdk::__query_builder::Col::new(table_name, "requested_at"),
             expires_at: __sdk::__query_builder::Col::new(table_name, "expires_at"),
+            result_offers: __sdk::__query_builder::Col::new(table_name, "result_offers"),
         }
     }
 }

@@ -117,6 +117,17 @@ def main():
                     call(service, 'ticketremote_create_invitation', TICKET, name, digest, name, 'user@example.invalid', days * 1440, minutes)
                     return digest
                 def row(name): return next(v for v in sql(service, 'ticketremote_service_invitation') if v['id'] == name)
+                def code_status(identifier, status, epoch='1', sequence='2', clock=''):
+                    call(service, 'ticketremote_update_control_code_request', TICKET, identifier, status, 'fixture', '',
+                         epoch, sequence, sequence, epoch if status == 'succeeded' else '0', sequence if status == 'succeeded' else '0',
+                         'phone_visual_generated_with_close' if status == 'succeeded' else '', clock, False, clock)
+                def stamp(offset=0):
+                    return (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(seconds=offset)).isoformat().replace('+00:00', 'Z')
+                def code_row(identifier):
+                    return next(v for v in sql(owner, 'ticketremote_control_code_request') if v['id'] == identifier)
+                def acknowledge(token, identifier, session, epoch, sequence):
+                    call(token, 'ticketremote_member_confirm_control_code_browser_capture', TICKET, 'pixel', session,
+                         identifier, str(epoch), str(sequence), f'{epoch}:{sequence}', 'browser_capture_confirmed')
                 # Reopening legacy invitations adds one stable alias without
                 # changing their original capability, deadlines or usage.
                 original = create('share-old')
@@ -191,6 +202,7 @@ def main():
                             assert row('trial') == before
                 if upgrade_from:
                     call(owner, 'fixture_code_request', 'migration-code', 'migration-browser')
+                    code_status('migration-code', 'succeeded', '9', '8', stamp())
                     request_before = next(v for v in sql(owner, 'ticketremote_control_code_request') if v['id'] == 'migration-code')
                     history = sql(owner, 'ticketremote_ticket_action_v3')
                     invitation_before = row('trial')
@@ -206,7 +218,13 @@ def main():
                     check_private_limits()
                     migration_delivery = next(v for v in sql(service, 'ticketremote_service_control_code_delivery') if v['requestId'] == 'migration-code')
                     assert migration_delivery['actorId'] == 'user@example.invalid' and migration_delivery['sessionId'] == 'migration-browser'
-                    call(owner, 'ticketremote_member_close_control_code', TICKET, 'pixel', 'migration-browser', 'migration-code', 'browser_closed')
+                    rejects(lambda: call(owner, 'fixture_ack_rollback', 'migration-code', 'migration-browser', '9', '8'), 'fixture_ack_rollback')
+                    assert code_row('migration-code') == request_before, 'legacy exact-current ACK probe rolled back'
+                    code_status('migration-code', 'succeeded', '9', '9', stamp(3))
+                    acknowledge(owner, 'migration-code', 'migration-browser', 9, 8)
+                    assert code_row('migration-code')['resultExpiresAt'] == request_before['resultExpiresAt']
+                    assert code_row('migration-code')['resultMarkerRevision'] == [0, '9:8']
+                    code_status('migration-code', 'closed')
                     print('PASS populated data-preserving upgrade stages:', len(stages), flush=True)
                 else:
                     check_retirement()
@@ -221,7 +239,7 @@ def main():
                 for token in (owner, guest, outsider):
                     assert sql(token, 'ticketremote_service_invitation') == []
                     assert sql(token, 'ticketremote_service_member_source') == []
-                    for table in ('invitation','guest_identity','invitation_action','member_source'):
+                    for table in ('invitation','guest_identity','invitation_action','member_source','control_code_owner'):
                         rejects(lambda: sql(token, 'ticketremote_' + table))
                 print('PASS presets, creator permissions, zero-cost welcome and private projections', flush=True)
                 call(service, 'ticketremote_reserve_invitation_stream', TICKET, 'trial', 'first', 1, False)
@@ -342,10 +360,72 @@ def main():
                 print('PASS bootstrap initializes a missing phone report, preserves owned reports and resets server demand', flush=True)
                 def delivery(identifier):
                     return [v for v in sql(service, 'ticketremote_service_control_code_delivery') if v['requestId'] == identifier]
-                def code_status(identifier, status):
-                    call(service, 'ticketremote_update_control_code_request', TICKET, identifier, status, 'fixture', '',
-                         '1', '2', '2', '1' if status == 'succeeded' else '0', '2' if status == 'succeeded' else '0',
-                         '', '', False, '')
+                call(owner, 'ticketremote_member_set_limit_preference', TICKET, False)
+                call(owner, 'fixture_code_request', 'delayed-ack', 'requesting-browser')
+                owner_expiry = delivery('delayed-ack')[0]['expiresAt']
+                first_proof = stamp()
+                code_status('delayed-ack', 'succeeded', '7', '42', first_proof)
+                offered = code_row('delayed-ack')
+                code_status('delayed-ack', 'succeeded', '7', '43', stamp(3))
+                acknowledge(owner, 'delayed-ack', 'requesting-browser', 7, 42)
+                selected = code_row('delayed-ack')
+                assert selected['resultMarkerRevision'] == [0, '7:42'] and selected['captureFrameSequence'] == '42', selected
+                assert selected['resultExpiresAt'] == offered['resultExpiresAt']
+                assert selected['resultProofAt'] == offered['resultProofAt']
+                assert (selected['streamEpoch'], selected['frameSequence'], selected['minFrameSequence']) == ('7', '43', '43')
+                acknowledge(owner, 'delayed-ack', 'requesting-browser', 7, 42)
+                assert code_row('delayed-ack') == selected
+                for sequence in (43, 99):
+                    rejects(lambda: acknowledge(owner, 'delayed-ack', 'requesting-browser', 7, sequence), 'result_marker_mismatch')
+                rejects(lambda: acknowledge(owner, 'delayed-ack', 'other-browser', 7, 42), 'result_session_mismatch')
+                code_status('delayed-ack', 'succeeded', '7', '44', stamp(6))
+                assert code_row('delayed-ack') == selected
+                call(service, 'fixture_assert_capture', 'delayed-ack', owner_expiry, 7, 42)
+                code_status('delayed-ack', 'closed')
+                print('PASS earlier offered ACK wins once without changing stream progress or extending deadlines', flush=True)
+                for scenario in ('offer-limit', 'duplicate-offer', 'expired-offer', 'expired-owner', 'closed-offer'):
+                    identifier = 'ack-' + scenario
+                    call(owner, 'fixture_code_request', identifier, 'requesting-browser')
+                    original_owner_expiry = delivery(identifier)[0]['expiresAt']
+                    code_status(identifier, 'succeeded', '11', '1', stamp(-61 if scenario == 'expired-offer' else 0))
+                    first = code_row(identifier)
+                    if scenario == 'offer-limit':
+                        for sequence in range(2, 7): code_status(identifier, 'succeeded', '11', str(sequence), stamp(sequence * 3))
+                        sixth = code_row(identifier)
+                        code_status(identifier, 'succeeded', '11', '7', stamp(21))
+                        assert code_row(identifier) == sixth, 'a seventh offer cannot evict an earlier picture'
+                        acknowledge(owner, identifier, 'requesting-browser', 11, 1)
+                    elif scenario == 'duplicate-offer':
+                        code_status(identifier, 'succeeded', '11', '1', stamp(35))
+                        assert code_row(identifier)['resultExpiresAt'] == first['resultExpiresAt']
+                        assert code_row(identifier)['resultProofAt'] == first['resultProofAt']
+                        acknowledge(owner, identifier, 'requesting-browser', 11, 1)
+                    elif scenario == 'expired-offer':
+                        code_status(identifier, 'succeeded', '11', '2', stamp(3))
+                        rejects(lambda: acknowledge(owner, identifier, 'requesting-browser', 11, 1), 'result_expired')
+                        rejects(lambda: acknowledge(owner, identifier, 'requesting-browser', 11, 99), 'result_marker_mismatch')
+                    elif scenario == 'expired-owner':
+                        call(service, 'fixture_expire_code_owner', identifier)
+                        rejects(lambda: acknowledge(owner, identifier, 'requesting-browser', 11, 1), 'result_expired')
+                    else:
+                        code_status(identifier, 'closed')
+                        rejects(lambda: acknowledge(owner, identifier, 'requesting-browser', 11, 1), 'request_not_ready')
+                    if scenario in ('offer-limit', 'duplicate-offer'):
+                        assert code_row(identifier)['resultExpiresAt'] == first['resultExpiresAt']
+                        call(service, 'fixture_assert_capture', identifier, original_owner_expiry, 11, 1)
+                    code_status(identifier, 'closed')
+                guest_token = create('ack-takeover')
+                call(service, 'ticketremote_start_invitation', TICKET, guest_token, 'first-browser', False)
+                first_guest, next_guest = identity(), identity()
+                call(first_guest, 'fixture_bind', 'guest', 'ack-takeover', 'first-browser')
+                call(first_guest, 'fixture_code_request', 'ack-takeover', 'first-browser')
+                code_status('ack-takeover', 'succeeded', '12', '1', stamp())
+                call(service, 'ticketremote_start_invitation', TICKET, guest_token, 'next-browser', True)
+                call(next_guest, 'fixture_bind', 'guest', 'ack-takeover', 'next-browser')
+                rejects(lambda: acknowledge(first_guest, 'ack-takeover', 'first-browser', 12, 1), 'invitation_session_changed')
+                rejects(lambda: acknowledge(next_guest, 'ack-takeover', 'first-browser', 12, 1), 'result_session_mismatch')
+                code_status('ack-takeover', 'closed')
+                print('PASS six-offer bound, immutable deadlines, unoffered/expired/closed rejection and guest takeover fencing', flush=True)
                 member = identity()
                 call(service, 'fixture_manual_member', 'user@example.invalid')
                 call(member, 'fixture_bind', 'member', 'user@example.invalid', '')

@@ -38,6 +38,11 @@ from retained private preferences and admissions, not copied from old short-key
 projections. The additive `ticketremote_service_control_code_delivery` view
 must also be present before its sidecar/relay consumer is deployed; it exposes
 requester/session/deadline authorization to the service without request digits.
+Publish the defaulted private `control_code_owner.resultOffers` column before
+deploying a browser that retains an already displayed result across replacement
+offers. The reducer signatures and relay messages stay unchanged. A legacy
+current marker remains valid after upgrade; its metadata is retained before any
+replacement. Never roll back by dropping this column or clearing request data.
 
 ## Server and phone deployment
 
