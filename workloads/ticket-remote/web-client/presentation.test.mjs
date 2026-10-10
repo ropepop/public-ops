@@ -67,6 +67,7 @@ function fixture(t) {
     resultImage: { hidden: true, decode: async () => {}, removeAttribute() {} } };
   let now = 0;
   const presentation = new Presentation(elements, { age: metadata => metadata ? now - metadata.at : Infinity,
+    now: () => Date.now(), serverNow: () => Date.now(),
     onRendered: (metadata, shown) => callbacks.push({ metadata, shown }), onFailure: reason => failures.push(reason) });
   const receive = sequence => {
     const frame = new Frame();
@@ -74,7 +75,13 @@ function fixture(t) {
     frame.close();
   };
   t.after(() => { presentation.dispose(); assert.equal(frames.size, 0, 'all retained frames released'); });
-  return { presentation, elements, receive, renderers, callbacks, failures, canvases, frames, styles, theme, samples,
+  const designate = requestId => presentation.retainResultCandidate(presentation.latest.frame, presentation.latest.metadata,
+    { requestId, ackDeadline: Date.now() + 20000 });
+  const present = (request, current) => {
+    designate(request.requestId);
+    return presentation.presentResult({ resultExpiresAt: new Date(Date.now() + 60000).toISOString(), ...request }, current);
+  };
+  return { presentation, elements, receive, designate, present, renderers, callbacks, failures, canvases, frames, styles, theme, samples,
     setSourceRGB: rgb => { sourceRGB = rgb; }, failReadback: fail => { readbackFailure = fail; }, advance: value => now += value };
 }
 
@@ -105,7 +112,7 @@ test('SDR fallback color stays unboosted while HDR owns the picture and fill', a
   assertColor([48, 59, 61]);
   const request = { requestId: 'background', status: 'succeeded', captureRequired: true,
     resultFrameEpoch: '1', resultMinFrameSequence: '1', resultMarkerRevision: '1:1' };
-  assert.equal(await p.presentResult(request, () => true), true);
+  assert.equal(await f.present(request, () => true), true);
   f.setSourceRGB([20, 30, 40]); f.receive(2); await drain();
   assertColor([48, 59, 61]);
   assert.equal(p.frozen.metadata.sequence, 1, 'new live pictures cannot recolor a frozen result');
@@ -157,7 +164,7 @@ test('stage resize shows fitted SDR until HDR is rebuilt, including a frozen res
   assert.equal(document.body.dataset.hdrLayoutFallback, 'false');
   const request = { requestId: 'resize-result', status: 'succeeded', captureRequired: true,
     resultFrameEpoch: '1', resultMinFrameSequence: '2', resultMarkerRevision: '1:2' };
-  assert.equal(await p.presentResult(request, () => true), true);
+  assert.equal(await f.present(request, () => true), true);
   p.setLayout({ stageWidth: 40, stageHeight: 80, left: 15, top: 10, width: 10, height: 60 });
   assert.equal(f.elements.resultArea.dataset.presentation, 'sdr');
   assert.equal(f.elements.resultImage.hidden, false, 'exact frozen picture remains visible during resize');
@@ -407,12 +414,95 @@ test('presentResult retains and releases exactly its accepted frame', async t =>
   p.setPreference(true, 4); f.receive(1); await drain();
   const request = { requestId: 'test', status: 'succeeded', captureRequired: true,
     resultFrameEpoch: '1', resultMinFrameSequence: '1', resultMarkerRevision: '1:1' };
-  assert.equal(await p.presentResult(request, () => true), true);
+  assert.equal(await f.present(request, () => true), true);
   assert.equal(p.frozen.displayed, true);
   assert.ok(f.frames.has(p.frozen.frame));
   const captured = p.frozen.frame;
   p.closeResult(); await drain();
   assert.equal(f.frames.has(captured), false);
+});
+
+for (const hdr of [false, true]) test(`a designated result survives newer ordinary pictures in ${hdr ? 'HDR' : 'SDR'}`, async t => {
+  const f = fixture(t), p = f.presentation;
+  p.setPreference(hdr, 4);
+  f.receive(1); await drain();
+  const original = p.latest.frame.rawId;
+  f.designate('delayed');
+  f.advance(1250); f.receive(2); await drain();
+  const request = { requestId: 'delayed', status: 'succeeded', captureRequired: true,
+    resultFrameEpoch: '1', resultMinFrameSequence: '1', resultMarkerRevision: '1:1',
+    resultExpiresAt: new Date(Date.now() + 60000).toISOString() };
+  assert.equal(await p.presentResult(request, () => true), true);
+  assert.equal(p.frozen.frame.rawId, original);
+  assert.equal(p.frozen.metadata.sequence, 1);
+  assert.equal(p.rendered.sequence, 2, 'ordinary presentation identity does not rewind');
+  assert.equal(p.elements.resultArea.dataset.presentation, hdr ? 'exact-hdr' : 'sdr');
+  const renderer = p.controller?.renderer;
+  const wait = deferred();
+  t.mock.method(ClientHDRRenderer.prototype, 'render', () => wait.promise);
+  p.closeResult();
+  if (renderer) assert.equal(renderer.disposed, true, 'the result surface is retired synchronously');
+  assert.equal(p.elements.hdrCanvas.dataset.clientHdrSurface, 'standby');
+  assert.equal(p.elements.resultArea.hidden, true);
+  wait.resolve(); await drain();
+});
+
+test('result freshness cannot expire while image decode or HDR completion is pending', async t => {
+  const f = fixture(t), p = f.presentation;
+  f.receive(1);
+  const wait = deferred();
+  f.elements.resultImage.decode = () => wait.promise;
+  const request = { requestId: 'delayed', status: 'succeeded', captureRequired: true,
+    resultFrameEpoch: '1', resultMinFrameSequence: '1', resultMarkerRevision: '1:1' };
+  const pending = f.present(request, () => true);
+  f.advance(3001); wait.resolve();
+  assert.equal(await pending, false);
+  assert.equal(p.frozen, null);
+  assert.equal(f.elements.resultArea.hidden, true);
+});
+
+test('a displayed result keeps its original deadline without a database clock or row', async t => {
+  const f = fixture(t), p = f.presentation;
+  let elapsed = 0;
+  t.mock.method(performance, 'now', () => elapsed);
+  t.mock.method(Date, 'now', () => 1800000000000 + elapsed);
+  f.receive(1);
+  const request = { requestId: 'expiry', status: 'succeeded', captureRequired: true,
+    resultFrameEpoch: '1', resultMinFrameSequence: '1', resultMarkerRevision: '1:1',
+    resultExpiresAt: new Date(Date.now() + 60000).toISOString() };
+  assert.equal(await f.present(request, () => true), true);
+  p.handlers.now = () => NaN;
+  p.setVisible(false);
+  request.resultExpiresAt = new Date(Date.now() + 120000).toISOString();
+  elapsed = 59999; assert.equal(p.resultExpired(), false);
+  elapsed = 60000; assert.equal(p.resultExpired(), true);
+  assert.equal(p.frozen.request.resultExpiresAt, '2027-01-15T08:01:00.000Z');
+});
+
+test('HDR recovery cannot reveal a result after its original deadline passes', async t => {
+  const f = fixture(t), p = f.presentation;
+  let elapsed = 0;
+  t.mock.method(Date, 'now', () => 1800000000000 + elapsed);
+  p.setPreference(true, 4); f.receive(1); await drain();
+  const request = { requestId: 'recovery-expiry', status: 'succeeded', captureRequired: true,
+    resultFrameEpoch: '1', resultMinFrameSequence: '1', resultMarkerRevision: '1:1' };
+  assert.equal(await f.present(request, () => true), true);
+  p.setVisible(false);
+  const wait = deferred();
+  t.mock.method(ClientHDRRenderer.prototype, 'render', () => wait.promise);
+  p.setVisible(true); await drain();
+  const held = p.holdover;
+  assert.ok(held, 'the previously displayed result is retained while recovery prepares');
+  let expired = 0;
+  p.handlers.onResultExpired = () => { expired++; p.closeResult(); };
+  elapsed = 60001;
+  wait.resolve(); await drain();
+  assert.equal(p.controller.surfaceVisible, false);
+  assert.equal(p.controller.snapshot().displayConfirmed, false);
+  assert.equal(expired, 1);
+  assert.equal(p.frozen, null);
+  assert.equal(p.holdover, null, 'expiry observed in GPU completion immediately erases the old visible surface');
+  assert.equal(held.controller.renderer, null);
 });
 
 test('failed background replacement releases both HDR owners and shows SDR', async t => {
@@ -453,7 +543,7 @@ test('failure shows the exact SDR code and never substitutes a newer live pictur
   p.setPreference(true, 4); f.receive(1); await drain();
   const request = { requestId: 'test', status: 'succeeded', captureRequired: true,
     resultFrameEpoch: '1', resultMinFrameSequence: '1', resultMarkerRevision: '1:1' };
-  assert.equal(await p.presentResult(request, () => true), true);
+  assert.equal(await f.present(request, () => true), true);
   f.receive(2);
   p.controller.fail('device_lost'); await drain();
   assert.equal(p.elements.resultArea.dataset.presentation, 'sdr');
@@ -475,7 +565,7 @@ test('failure during final code paint reveals its prepared SDR image before ackn
   });
   const request = { requestId: 'test', status: 'succeeded', captureRequired: true,
     resultFrameEpoch: '1', resultMinFrameSequence: '1', resultMarkerRevision: '1:1' };
-  assert.equal(await p.presentResult(request, () => true), true);
+  assert.equal(await f.present(request, () => true), true);
   assert.equal(failed, true);
   p.size(20, 40);
   assert.equal(p.elements.resultArea.dataset.presentation, 'sdr');
@@ -643,7 +733,7 @@ test('same-sequence decorated proof cannot finish a frozen raw result before raw
   const request = { requestId: 'raw', status: 'succeeded', captureRequired: true,
     resultFrameEpoch: '1', resultMinFrameSequence: '1', resultMarkerRevision: '1:1' };
   let completed = false;
-  const result = p.presentResult(request, () => true).then(value => { completed = true; return value; });
+  const result = f.present(request, () => true).then(value => { completed = true; return value; });
   await drain();
   assert.equal(completed, false);
   assert.equal(p.controller.snapshot().proofFresh, false);

@@ -15,6 +15,7 @@ const presentation = new Presentation({
   resultArea: document.getElementById('resultArea'), resultImage: document.getElementById('resultImage')
 }, {
   age: metadata => metadata ? performance.now() - metadata.capturedAt : Infinity,
+  now: () => Date.now(), serverNow: () => Date.now(),
   onRendered: (metadata, shown) => feedback.push({ ...metadata, shown }), onFailure: reason => failures.push(reason)
 });
 let sequence = 0;
@@ -277,13 +278,7 @@ async function verifySliderComposition() {
       !same(leftPixels[2], rightPixels[2]), 'drag did not move the rendered knob');
     check(presentation.rendered === sourceProof && feedback.length === sourceFeedback, 'drag changed source freshness or feedback');
     check(!controller.ensureExactProof(1, sequence), 'decorated pixels were accepted as an exact result');
-    requestRead = true;
-    const request = { requestId: 'slider-raw', status: 'succeeded', captureRequired: true,
-      resultFrameEpoch: '1', resultMinFrameSequence: String(sequence), resultMarkerRevision: `1:${sequence}` };
-    check(await presentation.presentResult(request, () => true), 'raw slider result rejected');
-    check(!same(pixels[0], pixels[1]) && same(pixels[1], pixels[2]) && same(pixels[2], pixels[3]), 'exact result retained local decoration');
-    check(presentation.frozen.metadata.capturedAt === sourceProof.capturedAt, 'raw result changed capture time');
-    presentation.setSlider(null); presentation.closeResult(); await idle();
+    presentation.setSlider(null); await idle();
 
     const coverProof = presentation.rendered, coverFeedback = feedback.length;
     requestRead = true;
@@ -334,6 +329,20 @@ async function verifySliderComposition() {
       withinOneHalfFloatStep: colorSamples.every(value => value.maxHalfSteps <= 1) };
     check(yuvColorComparison.withinOneHalfFloatStep, `outside-slider BT709 source colors changed: ${JSON.stringify(yuvColorComparison)}`);
     presentation.setSlider(null); await idle();
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, source.width, source.height);
+    ctx.fillStyle = '#252b2f'; ctx.fillRect(x, y, w, h);
+    picture(); await idle();
+    presentation.setSlider(descriptor(0)); await idle();
+    const rawProof = presentation.rendered;
+    const request = { requestId: 'slider-raw', status: 'succeeded', captureRequired: true,
+      resultFrameEpoch: '1', resultMinFrameSequence: String(sequence), resultMarkerRevision: `1:${sequence}`,
+      resultExpiresAt: new Date(Date.now() + 60000).toISOString() };
+    presentation.retainResultCandidate(presentation.latest.frame, presentation.latest.metadata,
+      { requestId: request.requestId, ackDeadline: Date.now() + 20000 });
+    requestRead = true;
+    check(await presentation.presentResult(request, () => true), 'raw slider result rejected');
+    check(!same(pixels[0], pixels[1]) && same(pixels[1], pixels[2]) && same(pixels[2], pixels[3]), 'exact result retained local decoration');
+    check(presentation.frozen.metadata.capturedAt === rawProof.capturedAt, 'raw result changed capture time');
     const intervals = completions.slice(1).map((value, index) => value - completions[index]);
     return { sourceResolution: [source.width, source.height], sourceUpdates, presentations: completions.length,
       medianIntervalMillis: percentile(intervals, 0.5), p95IntervalMillis: percentile(intervals, 0.95),
@@ -346,6 +355,7 @@ async function verifySliderComposition() {
     renderer.present = present;
     renderer.context.configure = configure;
     readback.destroy();
+    presentation.closeResult();
   }
 }
 document.getElementById('run').addEventListener('click', async event => {
@@ -359,6 +369,7 @@ document.getElementById('run').addEventListener('click', async event => {
     const openingMillis = Number(document.body.dataset.hdrRecoveryMillis);
     const quietFollowup = await verifyQuietFollowup();
     const sliderComposition = await verifySliderComposition();
+    picture(); await settled(); // Result dismissal retired its surface; establish the next ordinary picture.
     for (let i = 0; i < 10; i++) {
       const old = presentation.elements.hdrCanvas;
       const renderer = presentation.controller.renderer;
@@ -376,7 +387,10 @@ document.getElementById('run').addEventListener('click', async event => {
       check(presentation.controller.snapshot().proofFresh, 'replacement not fresh');
     }
     const request = { requestId: 'fixture', status: 'succeeded', captureRequired: true,
-      resultFrameEpoch: '1', resultMinFrameSequence: String(sequence), resultMarkerRevision: `1:${sequence}` };
+      resultFrameEpoch: '1', resultMinFrameSequence: String(sequence), resultMarkerRevision: `1:${sequence}`,
+      resultExpiresAt: new Date(Date.now() + 60000).toISOString() };
+    presentation.retainResultCandidate(presentation.latest.frame, presentation.latest.metadata,
+      { requestId: request.requestId, ackDeadline: Date.now() + 20000 });
     check(await presentation.presentResult(request, () => true), 'exact result rejected');
     presentation.setVisible(false); presentation.setVisible(true); await settled();
     const frozenFollowup = await verifyQuietFollowup();

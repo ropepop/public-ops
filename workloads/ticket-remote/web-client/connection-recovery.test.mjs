@@ -3,6 +3,128 @@ import assert from 'node:assert/strict';
 import { ConnectionRecovery, FrameSilence } from './connection-recovery.mjs';
 import { MediaSession } from './media-session.mjs';
 
+test('a valid clock reply survives a 1.25-second round trip', t => {
+  let now = 0;
+  t.mock.method(performance, 'now', () => now);
+  const sent = [];
+  const media = new MediaSession({}, {});
+  media.socket = {};
+  media.config = { feedbackConfigGeneration: 9 };
+  media.send = value => { sent.push(value); return true; };
+  media.feedback = () => {};
+  media.tick();
+  const probe = sent[0];
+  now = 1000; media.tick();
+  now = 1250;
+  media.acceptClock({ ...probe, type: 'clock_probe_result',
+    serverReceiveUnixMicros: 1800000000000000, serverSendUnixMicros: 1800000000000010 });
+  assert.ok(media.clock, 'a slower valid reply must establish picture freshness');
+  assert.equal(sent.length, 1, 'only one clock request is outstanding');
+});
+
+function mediaFixture(t, calibrated = true) {
+  let now = 0;
+  const sent = [], decoded = [], candidates = [], outputs = [];
+  t.mock.method(performance, 'now', () => now);
+  t.mock.method(Date, 'now', () => 1800000000000 + now);
+  for (const [key, value] of Object.entries({ document: { hidden: false, visibilityState: 'visible' },
+    WebSocket: { OPEN: 1 }, EncodedVideoChunk: class { constructor(value) { Object.assign(this, value); } },
+    VideoDecoder: class {
+      constructor(handlers) { this.handlers = handlers; this.state = 'configured'; this.decodeQueueSize = 0; }
+      configure() {} close() { this.state = 'closed'; }
+      decode(chunk) { outputs.push(() => this.handlers.output({ timestamp: chunk.timestamp, close() {} })); }
+    } })) {
+    const original = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { value, configurable: true });
+    t.after(() => original ? Object.defineProperty(globalThis, key, original) : delete globalThis[key]);
+  }
+  const media = new MediaSession({}, { onFrame: (_frame, metadata) => decoded.push(metadata),
+    onCandidate: (_frame, metadata, offer) => candidates.push({ metadata, offer }) });
+  media.socket = { readyState: 1, close() {} };
+  media.send = value => { sent.push(value); return true; };
+  const config = generation => media.receive(JSON.stringify({ type: 'config', frameEnvelope: 'tsf3', feedbackVersion: 2,
+    feedbackConfigGeneration: generation, controlCodeHandoffVersion: 1, streamEpoch: 7,
+    frameDependencyMode: 'all_intra', fps: 1, sourceFps: 1, keyframeIntervalFrames: 1, width: 994, height: 2046 }));
+  config(9);
+  const probe = sent.find(value => value.type === 'clock_probe');
+  const calibrate = () => media.acceptClock({ ...probe, type: 'clock_probe_result', serverReceiveUnixMicros: 1800000000000000,
+    serverSendUnixMicros: 1800000000000000 });
+  if (calibrated) calibrate();
+  const message = value => media.receive(JSON.stringify(value));
+  const announce = (sequence, extra = {}) => message({ type: 'control_code_candidate', version: 1, requestId: 'control_code_test',
+    streamEpoch: '7', frameSequence: String(sequence), configGeneration: 9, ackDeadlineUnixMillis: Date.now() + 20000, ...extra });
+  const picture = sequence => {
+    const data = [0,0,0,1,103,66,0,30,0,0,0,1,104,206,6,226,0,0,0,1,101,136];
+    const raw = new ArrayBuffer(93 + data.length), view = new DataView(raw), at = Date.now() * 1000;
+    view.setUint32(0, 0x54534633); view.setUint8(4, 1);
+    [7,sequence,sequence,1,at,at,at,at,at,1,0].forEach((n,i) => view.setBigUint64(5+i*8, BigInt(n)));
+    new Uint8Array(raw, 93).set(data); media.receive(raw);
+  };
+  t.after(() => media.close());
+  return { media, sent, decoded, candidates, outputs, message, announce, picture, config, calibrate,
+    advance: millis => { now += millis; media.lastPacketAt = now; media.tick(); } };
+}
+
+test('arming requires the exact current acknowledgement and stops at its deadline or configuration change', async t => {
+  const f = mediaFixture(t);
+  const first = f.media.armResult('control_code_test');
+  f.message({ type: 'control_code_armed', version: 1, requestId: 'other', configGeneration: 9 });
+  f.message({ type: 'control_code_armed', version: 1, requestId: 'control_code_test', configGeneration: 8 });
+  f.advance(3000);
+  await assert.rejects(first, /result_transport_unavailable/);
+  const second = f.media.armResult('control_code_test');
+  f.message({ type: 'control_code_armed', version: 1, requestId: 'control_code_test', configGeneration: 9 });
+  const arm = await second;
+  assert.doesNotThrow(() => f.media.requireResultArm(arm));
+  f.config(10);
+  assert.throws(() => f.media.requireResultArm(arm), /result_transport_unavailable/);
+});
+
+test('the announced exact picture survives decoder backpressure without retaining ordinary picture history', async t => {
+  const f = mediaFixture(t);
+  const armed = f.media.armResult('control_code_test');
+  f.message({ type: 'control_code_armed', version: 1, requestId: 'control_code_test', configGeneration: 9 });
+  await armed;
+  f.picture(1);
+  f.announce(2); f.picture(2); f.picture(3);
+  f.outputs.shift()(); f.outputs.shift()();
+  assert.deepEqual(f.decoded.map(row => row.sequence), [1, 2]);
+  assert.equal(f.outputs.length, 0, 'the intervening ordinary frame was dropped, not queued');
+  assert.deepEqual(f.candidates.map(row => row.metadata.sequence), [2]);
+  assert.equal(f.candidates[0].metadata.data, undefined, 'decoded retention does not retain encoded bytes');
+  f.picture(4); f.outputs.shift()();
+  f.media.noteRendered(f.decoded.at(-1), true);
+  f.media.noteRendered(f.candidates[0].metadata, true);
+  assert.equal(f.sent.at(-1).renderedSequence, 4);
+  assert.equal(f.sent.at(-1).presentedSequence, 4);
+});
+
+test('a candidate cannot survive a stale frame, wrong owner or configuration reset', async t => {
+  const f = mediaFixture(t);
+  const armed = f.media.armResult('control_code_test');
+  f.message({ type: 'control_code_armed', version: 1, requestId: 'control_code_test', configGeneration: 9 });
+  await armed;
+  f.announce(1, { requestId: 'other' }); f.picture(1); f.outputs.shift()();
+  assert.equal(f.candidates.length, 0);
+  f.announce(2); f.picture(2); f.advance(3001); f.outputs.shift()();
+  assert.equal(f.candidates.length, 0);
+  f.announce(3); f.config(10); f.picture(3);
+  assert.equal(f.candidates.length, 0);
+});
+
+test('the designated picture waits for the bounded initial clock reply while ordinary pictures arrive', async t => {
+  const f = mediaFixture(t, false);
+  const armed = f.media.armResult('control_code_test');
+  f.message({ type: 'control_code_armed', version: 1, requestId: 'control_code_test', configGeneration: 9 });
+  await armed;
+  f.announce(1); f.picture(1);
+  f.advance(1000); f.picture(2);
+  f.advance(250); f.calibrate();
+  f.outputs.shift()();
+  assert.deepEqual(f.candidates.map(row => row.metadata.sequence), [1]);
+  assert.deepEqual(f.decoded.map(row => row.sequence), [1]);
+});
+
 test('new receipts alone reset the visible silence deadline, independently of connection health', () => {
   const clock = new FrameSilence(0);
   const { loop, step } = fixture();

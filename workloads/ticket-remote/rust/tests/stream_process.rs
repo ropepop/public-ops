@@ -968,7 +968,12 @@ async fn durable_membership_event_revokes_without_an_http_snapshot() {
     timeout(Duration::from_secs(2), async {
         loop {
             match socket.next().await {
-                Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,
+                Some(Ok(Message::Close(Some(frame)))) => {
+                    assert_eq!(u16::from(frame.code), 1008);
+                    assert_eq!(frame.reason, "access_removed");
+                    break;
+                },
+                None | Some(Err(_)) => panic!("explicit access removal must identify the close reason"),
                 Some(Ok(Message::Ping(value))) => socket.send(Message::Pong(value)).await.unwrap(),
                 Some(Ok(Message::Binary(_))) => {}, // Already-written bytes cannot be recalled.
                 _ => {}

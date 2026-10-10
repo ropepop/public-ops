@@ -15,6 +15,7 @@ export class Presentation {
     this.latest = null;
     this.rendered = null;
     this.frozen = null;
+    this.resultCandidate = null;
     this.controller = null;
     this.enabled = false;
     this.boost = 4;
@@ -181,6 +182,8 @@ export class Presentation {
     this.visible = visible;
     this.controller?.setDocumentVisible(visible);
     if (!visible) {
+      this.clearResultCandidate();
+      if (this.frozen?.presenting) this.closeResult();
       this.cancelHDRRecovery();
       this.stopSliderAnimation();
       this.controller?.suspend();
@@ -244,12 +247,12 @@ export class Presentation {
     if (!this.visible || this.hdrBlocked) return;
     const generation = this.generation;
     const controller = new ClientHDRController({
-      canRevealSurface: () => this.enabled && this.visible,
+      canRevealSurface: () => this.enabled && this.visible && !this.checkResultExpiry(),
       canReleaseHoldover: (candidate) => Boolean(candidate.visualOnly
         ? !this.frozen && !this.holdover && samePicture(candidate, this.rendered) &&
           (candidate.restoreRaw || this.handlers.age(candidate) <= MAX_PICTURE_AGE_MS)
         : candidate.retainedResult
-        ? this.frozen?.displayed && samePicture(this.frozen.metadata, candidate)
+        ? this.frozen?.displayed && !this.checkResultExpiry() && samePicture(this.frozen.metadata, candidate)
         : this.handlers.age(candidate) <= MAX_PICTURE_AGE_MS &&
           (!this.frozen || (this.frozen.presenting && samePicture(this.frozen.metadata, candidate)))),
       onSurface: (visible, boost) => { if (generation === this.generation) this.surface(visible, boost); },
@@ -265,6 +268,7 @@ export class Presentation {
       onMetric: (event, snapshot) => {
         if (generation !== this.generation) return;
         if (event !== 'presented' || !snapshot.displayConfirmed) return;
+        if (this.checkResultExpiry()) return;
         if (this.recovering) {
           document.body.dataset.hdrRecoveryMillis = String(Math.round(performance.now() - this.recoveryStartedAt));
         }
@@ -369,6 +373,7 @@ export class Presentation {
 
   seedHDR() {
     if (this.frozen) {
+      if (this.checkResultExpiry()) return;
       if (this.frozen.displayed) {
         const frozen = this.frozen;
         this.controller?.offerFrame(frozen.frame, frozen.metadata, {
@@ -388,6 +393,29 @@ export class Presentation {
     if (this.frozen) return;
     this.offer(frame, metadata);
     this.animateSlider();
+  }
+
+  retainResultCandidate(frame, metadata, offer) {
+    if (this.frozen || !this.visible) return;
+    this.clearResultCandidate();
+    this.resultCandidate = { frame: frame.clone(), metadata, offer };
+  }
+
+  clearResultCandidate() {
+    this.resultCandidate?.frame.close();
+    this.resultCandidate = null;
+  }
+
+  resultExpired() {
+    const held = this.frozen;
+    return Boolean(held && (performance.now() >= held.monotonicDeadline || Date.now() >= held.wallDeadline ||
+      performance.now() < held.startedMonotonic));
+  }
+
+  checkResultExpiry() {
+    const expired = this.resultExpired();
+    if (expired) this.handlers.onResultExpired?.();
+    return expired;
   }
 
   offer(frame, metadata, { visualOnly = false, restoreRaw = false } = {}) {
@@ -448,31 +476,48 @@ export class Presentation {
   }
 
   async presentResult(request, isCurrent) {
-    if (this.frozen || !this.visible || !this.latest ||
-      !exactResultMatches(request, this.latest.metadata.epoch, this.latest.metadata.sequence) ||
-      this.handlers.age(this.latest.metadata) > MAX_PICTURE_AGE_MS) return false;
-    const captured = this.latest.frame.clone();
-    const metadata = { ...this.latest.metadata };
+    const candidate = this.resultCandidate;
+    const remaining = Math.min(60000, Date.parse(request.resultExpiresAt) - this.handlers.now());
+    if (this.frozen || !this.visible || !candidate || candidate.offer.requestId !== request.requestId ||
+      !exactResultMatches(request, candidate.metadata.epoch, candidate.metadata.sequence) ||
+      this.handlers.age(candidate.metadata) > MAX_PICTURE_AGE_MS || !Number.isFinite(remaining) || remaining <= 0 ||
+      !(this.handlers.serverNow() < candidate.offer.ackDeadline)) return false;
+    const captured = candidate.frame;
+    const metadata = { ...candidate.metadata };
+    this.resultCandidate = null;
+    const startedMonotonic = performance.now();
     const frozen = { requestId: request.requestId, revision: request.resultMarkerRevision,
-      metadata, frame: captured, presenting: true, displayed: false };
+      request: { ...request }, metadata, frame: captured, presenting: true, displayed: false,
+      ackDeadline: candidate.offer.ackDeadline, startedMonotonic,
+      monotonicDeadline: startedMonotonic + remaining, wallDeadline: Date.now() + remaining };
     this.frozen = frozen;
+    this.resultExpiryTimer = setTimeout(() => this.handlers.onResultExpired?.(), remaining);
+    const current = () => isCurrent(request) && this.frozen === frozen && this.visible && !this.resultExpired() &&
+      this.handlers.age(metadata) <= MAX_PICTURE_AGE_MS && this.handlers.serverNow() < frozen.ackDeadline;
     this.stopSliderAnimation();
     // A decorated stream frame can have the same sequence as the requested
     // raw result. Fence it before asking for proof of the exact captured pixels.
     this.controller?.holdLastPresentation();
     const { canvas, resultArea, resultImage } = this.elements;
+    let decodeTimer;
     try {
       const image = document.createElement('canvas');
       image.width = canvas.width;
       image.height = canvas.height;
       image.getContext('2d', { alpha: false }).drawImage(captured, 0, 0, image.width, image.height);
       resultImage.src = image.toDataURL('image/png');
-      await resultImage.decode();
-      if (!isCurrent(request) || this.frozen !== frozen || !this.visible) return false;
-      this.offer(captured, metadata);
+      const decoded = await Promise.race([resultImage.decode().then(() => true),
+        new Promise(resolve => { decodeTimer = setTimeout(() => resolve(false), Math.max(0,
+          Math.min(MAX_PICTURE_AGE_MS - this.handlers.age(metadata), frozen.ackDeadline - this.handlers.serverNow(), remaining))); })]);
+      clearTimeout(decodeTimer);
+      if (!decoded || !current()) return false;
+      // The result has its own raw SDR image; never rewind the ordinary live canvas.
+      this.controller?.offerFrame(captured, { ...metadata, offeredAt: performance.now(),
+        visualAgeMillis: this.handlers.age(metadata) }, { commitSDR: () => current() ? metadata : false });
       // The renderer reports completed presentation. Do not ask it to prove an
       // exact result before that picture has actually reached the surface.
-      const deadline = performance.now() + 2000;
+      const deadline = performance.now() + Math.min(2000, MAX_PICTURE_AGE_MS - this.handlers.age(metadata),
+        frozen.ackDeadline - this.handlers.serverNow());
       let exactHDR = false;
       while (this.enabled && this.controller?.snapshot().active && performance.now() < deadline) {
         const snapshot = this.controller.snapshot();
@@ -480,10 +525,10 @@ export class Presentation {
           exactHDR = this.controller.ensureExactProof(metadata.epoch, metadata.sequence);
           break;
         }
-        if (!isCurrent(request) || this.frozen !== frozen || !this.visible) return false;
+        if (!current()) return false;
         await paint();
       }
-      if (!isCurrent(request) || this.frozen !== frozen || !this.visible) return false;
+      if (!current()) return false;
       resultImage.hidden = exactHDR;
       resultArea.dataset.presentation = exactHDR ? 'exact-hdr' : 'sdr';
       resultArea.dataset.status = 'succeeded';
@@ -491,7 +536,7 @@ export class Presentation {
       document.body.classList.add('control-code-result-visible');
       window.scrollTo({ top: 0, behavior: 'instant' });
       await paint();
-      if (!isCurrent(request) || this.frozen !== frozen || !this.visible ||
+      if (!current() ||
         resultArea.getBoundingClientRect().width <= 0) return false;
       frozen.displayed = true;
       frozen.presenting = false;
@@ -499,12 +544,25 @@ export class Presentation {
       this.controller?.holdLastPresentation();
       return true;
     } finally {
+      clearTimeout(decodeTimer);
       if (!frozen.displayed && this.frozen === frozen) this.closeResult();
     }
   }
 
   closeResult() {
-    this.controller?.holdLastPresentation();
+    clearTimeout(this.resultExpiryTimer);
+    this.clearResultCandidate();
+    this.cancelHDRRecovery();
+    this.generation++;
+    this.controller?.dispose();
+    this.controller = null;
+    this.displayedHDR = null;
+    this.releaseHoldover();
+    this.recovering = false;
+    if (samePicture(this.latest?.metadata, this.frozen?.metadata)) {
+      this.latest.frame.close();
+      this.latest = null;
+    }
     this.frozen?.frame.close();
     this.frozen = null;
     const { resultArea, resultImage } = this.elements;
@@ -513,22 +571,22 @@ export class Presentation {
     resultImage.removeAttribute('src');
     delete resultArea.dataset.presentation;
     document.body.classList.remove('control-code-result-visible');
+    this.surface(false);
     if (this.latest && this.handlers.age(this.latest.metadata) <= MAX_PICTURE_AGE_MS) {
       this.draw(this.compose(this.latest.frame), this.latest.metadata);
-      this.seedHDR();
       this.animateSlider();
     } else {
       // A dismissed/expired result is not a live holdover. Erase it even when
       // the source has not supplied a replacement picture yet.
-      this.displayedHDR = null;
-      this.releaseHoldover();
       this.rendered = null;
       this.context.clearRect(0, 0, this.elements.canvas.width, this.elements.canvas.height);
-      this.restartHDR();
     }
+    this.restartHDR({ layoutChanged: true });
   }
 
   dispose() {
+    clearTimeout(this.resultExpiryTimer);
+    this.clearResultCandidate();
     this.cancelHDRRecovery();
     this.generation++;
     this.stopSliderAnimation();

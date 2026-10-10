@@ -352,13 +352,14 @@ async fn run_socket(
     runtime.report("video_socket_closed");
     runtime.schedule_idle("relay_no_video_clients");
     runtime.remove_viewer(&client.session_id, generation).await;
+    let revoked = client.video.lock().unwrap().close_reason == "access_removed";
     let _ = timeout(Duration::from_millis(100), async {
         writer
             .lock()
             .await
             .send(Message::Close(Some(CloseFrame {
-                code: 1000,
-                reason: "closed".into(),
+                code: if revoked { 1008 } else { 1000 },
+                reason: if revoked { "access_removed" } else { "closed" }.into(),
             })))
             .await
     })
