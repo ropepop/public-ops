@@ -257,22 +257,22 @@ pub async fn reconcile(api: &Api, cfg: &Config, now: DateTime<Utc>) -> Result<Sn
             .map(|(i, _)| i)
             .collect();
         eligible.sort_by_key(|&i| (items[i].torrent.added_on, items[i].torrent.hash.clone()));
-        for count in 1..=eligible.len() {
-            let evicted = &eligible[..count];
-            if fits(&items, candidate, used, cfg.soft_cap, evicted) {
-                for &i in evicted {
-                    api.mutate(
-                        "delete",
-                        &items[i].torrent.hash,
-                        Some(("deleteFiles", "true")),
-                    )
-                    .await?;
-                }
-                let mut status = snapshot(&items, used, cfg.soft_cap, now);
-                status.deletions_requested = count;
-                status.message = "pressure evictions submitted; admission deferred for a fresh storage measurement".to_owned();
-                return Ok(status);
+        let count = pressure_eviction_count(&items, candidate, used, cfg.soft_cap, &eligible);
+        if count > 0 {
+            for &i in &eligible[..count] {
+                api.mutate(
+                    "delete",
+                    &items[i].torrent.hash,
+                    Some(("deleteFiles", "true")),
+                )
+                .await?;
             }
+            let mut status = snapshot(&items, used, cfg.soft_cap, now);
+            status.deletions_requested = count;
+            status.message =
+                "pressure evictions submitted; admission deferred for a fresh storage measurement"
+                    .to_owned();
+            return Ok(status);
         }
         // Preserve oldest-first admission even if a smaller, newer torrent fits.
         break;
@@ -280,7 +280,7 @@ pub async fn reconcile(api: &Api, cfg: &Config, now: DateTime<Utc>) -> Result<Sn
     let mut status = snapshot(&items, used, cfg.soft_cap, now);
     status.admitted_this_poll = admitted;
     status.message = if status.waiting > 0 {
-        "one or more torrents are waiting for capacity"
+        "one or more torrents are waiting for reservation or filesystem capacity"
     } else {
         "policy reconciled"
     }
@@ -324,17 +324,47 @@ fn fits(items: &[Item], candidate: usize, used: i64, cap: i64, evicted: &[usize]
     for &i in evicted {
         predicted = (predicted - materialized_bytes(&items[i].torrent)).max(0);
     }
-    let (mut reserved, mut materialized) = (0, 0);
+    let reserved = reserved_bytes(items, candidate, evicted);
+    let mut materialized = 0;
     for (i, item) in items.iter().enumerate() {
         if i == candidate || !item.has(ADMITTED) || item.has(REJECTED) || evicted.contains(&i) {
             continue;
         }
-        reserved = add(reserved, item.torrent.size);
         materialized = add(materialized, materialized_bytes(&item.torrent));
     }
-    reserved = add(reserved, items[candidate].torrent.size);
     materialized = add(materialized, materialized_bytes(&items[candidate].torrent));
     reserved <= cap && predicted <= cap && add((predicted - materialized).max(0), reserved) <= cap
+}
+
+fn reserved_bytes(items: &[Item], candidate: usize, evicted: &[usize]) -> i64 {
+    items.iter().enumerate().fold(0, |reserved, (i, item)| {
+        if i == candidate || (item.has(ADMITTED) && !item.has(REJECTED) && !evicted.contains(&i)) {
+            add(reserved, item.torrent.size)
+        } else {
+            reserved
+        }
+    })
+}
+
+fn pressure_eviction_count(
+    items: &[Item],
+    candidate: usize,
+    used: i64,
+    cap: i64,
+    eligible: &[usize],
+) -> usize {
+    for count in 0..=eligible.len() {
+        let evicted = &eligible[..count];
+        if reserved_bytes(items, candidate, evicted) <= cap {
+            // Unreclaimed or untracked blocks must never enlarge the reservation-selected batch.
+            return if fits(items, candidate, used, cap, evicted) {
+                count
+            } else {
+                0
+            };
+        }
+    }
+    0
 }
 
 fn metadata_ready(t: &Torrent) -> bool {
@@ -439,4 +469,61 @@ fn used_bytes(path: &str) -> Result<i64> {
         .checked_mul(block_size)
         .context("usage overflow")?;
     i64::try_from(used).context("usage overflow")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn item(size: i64, completed: i64, admitted: bool) -> Item {
+        Item::new(Torrent {
+            size,
+            completed,
+            tags: if admitted { ADMITTED } else { WAITING }.into(),
+            ..Torrent::default()
+        })
+    }
+
+    #[test]
+    fn unreclaimed_blocks_do_not_trigger_another_eviction() {
+        let before = [item(40, 40, true), item(60, 60, true), item(30, 0, false)];
+        assert_eq!(pressure_eviction_count(&before, 2, 100, 100, &[0, 1]), 1);
+        let after = [item(60, 60, true), item(30, 0, false)];
+        assert_eq!(pressure_eviction_count(&after, 1, 100, 100, &[0]), 0);
+        assert!(!fits(&after, 1, 100, 100, &[]));
+        assert!(fits(&after, 1, 60, 100, &[]));
+    }
+
+    #[test]
+    fn unexplained_usage_does_not_enlarge_the_minimum_batch() {
+        let items = [item(40, 40, true), item(60, 60, true), item(30, 0, false)];
+        assert!(fits(&items, 2, 120, 100, &[0, 1]));
+        assert_eq!(pressure_eviction_count(&items, 2, 120, 100, &[0, 1]), 0);
+    }
+
+    #[test]
+    fn current_capacity_handles_downloads_and_unrelated_writes() {
+        let downloading = [item(60, 40, true), item(30, 0, false)];
+        assert!(fits(&downloading, 1, 40, 100, &[]));
+        let unrelated_writes = [item(60, 0, true), item(30, 0, false)];
+        assert!(!fits(&unrelated_writes, 1, 40, 100, &[]));
+        assert_eq!(
+            pressure_eviction_count(&unrelated_writes, 1, 40, 100, &[0]),
+            0
+        );
+    }
+
+    #[test]
+    fn partial_batch_recomputes_only_the_remaining_reservation_deficit() {
+        let before = [
+            item(20, 20, true),
+            item(40, 40, true),
+            item(40, 40, true),
+            item(50, 0, false),
+        ];
+        assert_eq!(pressure_eviction_count(&before, 3, 100, 100, &[0, 1, 2]), 2);
+        let after = [item(40, 40, true), item(40, 40, true), item(50, 0, false)];
+        assert_eq!(pressure_eviction_count(&after, 2, 100, 100, &[0, 1]), 0);
+        assert_eq!(pressure_eviction_count(&after, 2, 80, 100, &[0, 1]), 1);
+    }
 }
