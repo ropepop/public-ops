@@ -40,6 +40,17 @@ internal class TicketWebSocket(
 
   fun isOpen(): Boolean = open.get()
 
+  fun sendTextIf(value: String, canSend: () -> Boolean): Boolean = sendFrame(
+    OPCODE_TEXT, value.toByteArray(Charsets.UTF_8), canSend = canSend, closeOnFailure = true
+  )
+
+  fun sendCandidateBinaryIf(notice: String, payload: ByteArray, canSend: () -> Boolean): Boolean =
+    synchronized(writeLock) {
+      if (!sendTextIf(notice, canSend)) return@synchronized false
+      // An announced picture cannot be replaced by a later frame after cancellation.
+      sendBinaryIf(payload, canSend).also { if (!it) close() }
+    }
+
   fun sendBinaryIf(payload: ByteArray, canSend: () -> Boolean): Boolean {
     return sendFrame(
       opcode = OPCODE_BINARY,
@@ -69,7 +80,7 @@ internal class TicketWebSocket(
           }
         }
         val mask = if (masked) ByteArray(4) { input.readRequired().toByte() } else null
-        if (length > MAX_INBOUND_FRAME_BYTES) {
+        if (length < 0 || length > MAX_INBOUND_FRAME_BYTES) {
           close()
           break
         }
