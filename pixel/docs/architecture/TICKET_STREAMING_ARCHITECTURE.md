@@ -130,7 +130,7 @@ owners in this bounded migration. Actual deployed restart and user-facing
 verification remain separate from the host comparison;
 see the [history recovery index](../../../docs/archive/README.md).
 
-Access-unit assembly and the THF1/TSF3 byte/header contracts belong to the Rust
+Access-unit assembly and the THF2/TSF3 byte/header contracts belong to the Rust
 core packaged in the existing orchestrator APK. Java retains stream I/O, DTOs
 and payload copying; Rust retains the same two-MiB bounds, parameter-set cache,
 framing authority, flags, overflow/reset behavior and timestamp validation.
@@ -145,6 +145,20 @@ not extracted, mirrored or independently deployed. Ordinary app callers use
 the existing packaged-library loader. Android capture/MediaCodec/Surface and
 browser/network adapters remain outside this byte-processing boundary.
 
+THF2 is private helper IPC. Its 69-byte header bounds the encoded payload at
+2 MiB and the optional typed control-result proof at 4 KiB before allocation.
+The proof precedes the encoded payload and is validated before the picture is
+read; ordinary pictures carry a zero-length proof. Only the probe ID, result
+classification, close geometry and process-private signature/epoch travel in
+that block. They stay attached to the immutable capture through the codec input
+ledger and never enter public TSF3. A proof is admitted before posting only when
+the startup primer has finished and the ledger is empty. Primer and boundary
+outputs carry no proof; a dropped unresolved input reaches the existing encoder
+deadline before another steady input can be posted. Completed VCL access-unit
+timestamps must increase within the codec session. This establishes exclusive
+input ownership without comparing codec timestamps to the elapsed-realtime
+clock used for capture freshness and acknowledgement deadlines.
+
 Teardown attempts surface release, codec stop and codec release independently. A failed input
 picture remains pinned until codec release succeeds. Unproved surface, codec or retained-picture
 release terminates the helper with exit 70; the existing process owner observes exit/EOF and
@@ -154,6 +168,36 @@ that uncertain process. Ordinary recoverable encoder failures retain their exist
 The capture deadline, one-FPS cadence, 8 Mbps target, crop, scaling, colour matrix, SDR signalling,
 hardware codec configuration and startup primer are unchanged. Measurement and acceptance are
 recorded in the [history recovery index](../../../docs/archive/README.md).
+
+## Coordinated control-result delivery
+
+The active request selects its result from two agreeing, distinct probes attached
+to actual encoded pictures, before publishing the selected TSF3
+sequence. No previously published picture is relabeled or resent as a candidate.
+The first selection starts one 20-second elapsed-realtime acknowledgement window.
+The existing three-second observation refresh may offer at most five replacement
+pictures within that same window; waiting, reconnects and blocked writes cannot
+restart it. An acknowledgement for any exact previously offered tuple remains
+valid until the original deadline and completes the same cleanup owner once.
+
+Pixel advertises `controlCodeCandidateVersion: 1`. Each private media connection
+must opt in with `control_code_handoff`, version 1 and its decimal-string
+`streamEpoch`; Pixel replies with `control_code_handoff_ready` for that epoch.
+Every configuration replacement resets negotiation, including a same-epoch
+configuration. Only a negotiated current connection receives a
+`control_code_candidate` notice containing request ID, exact epoch/sequence and
+the original `ackDeadlinePhoneUptimeMillis` as decimal strings. One socket writer
+holds its lock across that notice and its immediately following exact binary.
+Partial writes retire the socket; an unsent stale item has no effect. The writer
+retains at most one waiting candidate, bounds its write by the remaining
+three-second source freshness and request deadline, and adds no frame history.
+Old relays receive ordinary binary media without private candidate notices.
+
+The relay independently authorizes requester delivery, and the browser retains
+only the designated picture until its private durable marker matches. The public
+TSF3 envelope, shared live picture, input admission, one-time Submit, and physical
+cleanup protections remain unchanged. Roll out relay/browser support before the
+Pixel and require the existing page reload for the updated capability contract.
 
 ## Warm reuse and explicit cold restart
 
@@ -385,7 +429,7 @@ The public media, clock, feedback and exact-frame contracts are maintained in
 
 The accepted production public capture path is root-only hardware H.264 over the existing authenticated video WebSocket:
 
-- Pixel output format: self-contained H.264 Annex B access units from the rooted hardware `MediaCodec` input-surface encoder, reported as `captureMode=root_hardware_h264`, `transport=h264-annexb-websocket`, and the exact `avc1.*` codec string when SPS is observed. Each IDR retains exact encoder bytes, gains only a missing cached SPS/PPS when necessary, and keeps exactly one trailing access-unit delimiter. The helper-to-service pipe is a length-delimited `thf1` record rather than an unbounded byte stream.
+- Pixel output format: self-contained H.264 Annex B access units from the rooted hardware `MediaCodec` input-surface encoder, reported as `captureMode=root_hardware_h264`, `transport=h264-annexb-websocket`, and the exact `avc1.*` codec string when SPS is observed. Each IDR retains exact encoder bytes, gains only a missing cached SPS/PPS when necessary, and keeps exactly one trailing access-unit delimiter. The helper-to-service pipe is a length-delimited `thf2` record rather than an unbounded byte stream.
 - example.invalid output format: `ticket_remote` forwards the single private Pixel H.264 stream to authenticated viewers over `/api/v1/stream` without decoding or re-encoding.
 - Default quality profile: 994x2046 root hardware H.264 at about 8 Mbps, cropped to the same browser-visible ticket view as before. Capture is fixed at one frame per second and every emitted frame is independently decodable. H.264 pads that visible frame to 1008x2048, keeping both the coded-pixel and Level 4 macroblock allocations inside their established ceilings. Codec, crop, BT.709 limited SDR signalling, and the single-encoder contract remain fixed.
 - Runtime: Pixel owns root capture start/stop, hardware keyframes, stream epoch, frame sequence, and fixed capture cadence. `ticket_remote` is a latest-frame fanout, not a media processor.

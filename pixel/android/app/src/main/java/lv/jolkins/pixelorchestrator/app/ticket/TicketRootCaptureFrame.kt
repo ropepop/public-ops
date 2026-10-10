@@ -12,7 +12,8 @@ data class TicketRootCaptureFrame(
   val recordEmissionUs: Long,
   val payload: ByteArray,
   val width: Int,
-  val height: Int
+  val height: Int,
+  internal val controlProof: TicketControlCodeFrameProof? = null
 ) {
   internal fun hasCurrentCaptureGeneration(currentGeneration: Long): Boolean {
     return captureGeneration > 0L && captureGeneration == currentGeneration

@@ -23,11 +23,11 @@ class TicketVideoDeliveryWriterTest {
     val writer = TicketVideoDeliveryWriter(
       backgroundScope, 100, 1_000L, { testScheduler.currentTime },
       sendConfig = { value, current -> current().also { if (it) sent += value } },
-      sendFrame = { bytes, current ->
-        if (bytes[0].toInt() == 1) unblock.await()
-        current().also { if (it) sent += bytes[0].toString() }
+      sendFrame = { frame, current ->
+        if (frame.bytes[0].toInt() == 1) unblock.await()
+        current().also { if (it) sent += frame.bytes[0].toString() }
       },
-      onConfigured = {}, onFailure = { error(it) }, requestRefresh = { error("invalid frame") }
+      onConfigured = {}, onFailure = { error(it) }, requestRefresh = { error("invalid frame") }, sendControl = { _, _ -> error("unexpected control") }
     )
     writer.configure(1L, "config")
     writer.offer(frame(1))
@@ -53,8 +53,8 @@ class TicketVideoDeliveryWriterTest {
         if (value == "old") unblock.await()
         current().also { if (it) sent += value }
       },
-      sendFrame = { bytes, current -> current().also { if (it) sent += bytes[0].toString() } },
-      onConfigured = { configured++ }, onFailure = { error(it) }, requestRefresh = { error("invalid frame") }
+      sendFrame = { frame, current -> current().also { if (it) sent += frame.bytes[0].toString() } },
+      onConfigured = { configured++ }, onFailure = { error(it) }, requestRefresh = { error("invalid frame") }, sendControl = { _, _ -> error("unexpected control") }
     )
     writer.configure(1L, "old")
     runCurrent()
@@ -85,7 +85,7 @@ class TicketVideoDeliveryWriterTest {
         true
       },
       sendFrame = { _, _ -> error("no picture may be sent") },
-      onConfigured = { configured++ }, onFailure = { failures += it }, requestRefresh = {}
+      onConfigured = { configured++ }, onFailure = { failures += it }, requestRefresh = {}, sendControl = { _, _ -> error("unexpected control") }
     )
     writer.configure(1L, "old")
     runCurrent()
@@ -108,7 +108,7 @@ class TicketVideoDeliveryWriterTest {
     val writer = TicketVideoDeliveryWriter(
       backgroundScope, 1, 1_000L, { testScheduler.currentTime },
       sendConfig = { _, current -> current() }, sendFrame = { _, _ -> false },
-      onConfigured = {}, onFailure = { failures += it }, requestRefresh = { refreshes++ }
+      onConfigured = {}, onFailure = { failures += it }, requestRefresh = { refreshes++ }, sendControl = { _, _ -> error("unexpected control") }
     )
     writer.configure(1L, "config")
     writer.offer(frame(1).copy(keyFrame = false))
@@ -122,5 +122,81 @@ class TicketVideoDeliveryWriterTest {
     writer.offer(frame(2))
     runCurrent()
     assertEquals(1, failures.size)
+  }
+
+  @Test fun negotiatedCandidateIsOneOrderedItemAndOrdinaryFramesCannotReplaceIt() = runTest {
+    val sent = mutableListOf<String>()
+    val unblock = CompletableDeferred<Unit>()
+    val writer = TicketVideoDeliveryWriter(backgroundScope, 100, 3000, { testScheduler.currentTime },
+      sendConfig = { _, current -> current().also { if (it) sent += "config" } },
+      sendFrame = { value, current ->
+        if (value.sequence == 1L) unblock.await()
+        current().also { if (it) {
+          value.candidate?.let { candidate -> sent += "notice:${candidate.sequence}" }
+          sent += "frame:${value.sequence}"
+        } }
+      }, onConfigured = {}, onFailure = { error(it) }, requestRefresh = {},
+      sendControl = { _, current -> current().also { if (it) sent += "ready" } })
+    writer.configure(1, "config")
+    assertEquals(false, writer.negotiate(2))
+    writer.negotiate(1)
+    writer.offer(frame(1))
+    runCurrent()
+    writer.offer(frame(2).copy(candidate = TicketControlCodeCandidate("request", 1, 2, 20000, 0)))
+    writer.offer(frame(3))
+    writer.offer(frame(4))
+    unblock.complete(Unit)
+    runCurrent()
+    assertEquals(listOf("config", "ready", "frame:1", "notice:2", "frame:2"), sent)
+    writer.configure(1, "same-epoch replacement")
+    writer.offer(frame(5).copy(candidate = TicketControlCodeCandidate("request", 1, 5, 20000, 0)))
+    runCurrent()
+    assertEquals(listOf("config", "frame:5"), sent.takeLast(2))
+    writer.close()
+  }
+
+  @Test fun candidateWriteUsesRemainingSourceFreshnessInsteadOfANewThreeSeconds() = runTest {
+    val unblock = CompletableDeferred<Unit>()
+    val failures = mutableListOf<String>()
+    val writer = TicketVideoDeliveryWriter(backgroundScope, 100, 3000, { testScheduler.currentTime },
+      sendConfig = { _, current -> current() },
+      sendFrame = { _, _ -> withContext(NonCancellable) { unblock.await() }; true },
+      onConfigured = {}, onFailure = failures::add, requestRefresh = {}, sendControl = { _, current -> current() })
+    writer.configure(1, "config")
+    writer.negotiate(1)
+    runCurrent()
+    advanceTimeBy(2500)
+    writer.offer(frame(1).copy(candidate = TicketControlCodeCandidate("request", 1, 1, 20000, 0)))
+    runCurrent()
+    advanceTimeBy(500)
+    runCurrent()
+    assertEquals(listOf("write_timeout"), failures)
+    unblock.complete(Unit)
+    runCurrent()
+  }
+
+  @Test fun onlyConfirmedNegotiationMayProtectACandidateFromNewerPictures() = runTest {
+    for (negotiating in listOf(false, true)) {
+      val unblock = CompletableDeferred<Unit>()
+      val sent = mutableListOf<String>()
+      val writer = TicketVideoDeliveryWriter(backgroundScope, 100, 3000, { testScheduler.currentTime },
+        sendConfig = { _, current ->
+          if (!negotiating) unblock.await()
+          current()
+        }, sendFrame = { value, current -> current().also { if (it) {
+          value.candidate?.let { sent += "notice:${it.sequence}" }
+          sent += "frame:${value.sequence}"
+        } } }, onConfigured = {}, onFailure = { error(it) }, requestRefresh = {},
+        sendControl = { _, current -> unblock.await(); current() })
+      writer.configure(1, "config")
+      if (negotiating) writer.negotiate(1)
+      runCurrent()
+      writer.offer(frame(1).copy(candidate = TicketControlCodeCandidate("request", 1, 1, 20000, 0)))
+      writer.offer(frame(2))
+      unblock.complete(Unit)
+      runCurrent()
+      assertEquals("negotiating=$negotiating", listOf("frame:2"), sent)
+      writer.close()
+    }
   }
 }

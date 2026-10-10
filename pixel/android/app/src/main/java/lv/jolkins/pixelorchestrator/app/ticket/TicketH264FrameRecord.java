@@ -7,8 +7,8 @@ import java.io.OutputStream;
 
 /** Length-delimited, versioned IPC record between the root encoder helper and Android service. */
 final class TicketH264FrameRecord {
-  static final int MAGIC = 0x54484631; // THF1
-  static final int HEADER_BYTES = 65;
+  static final int MAGIC = 0x54484632; // THF2
+  static final int HEADER_BYTES = 69;
   static final int MAX_PAYLOAD_BYTES = 2 * 1024 * 1024;
   static final int FLAG_KEY_FRAME = 1;
 
@@ -21,6 +21,7 @@ final class TicketH264FrameRecord {
   final long codecOutputUs;
   final long recordEmissionUs;
   final byte[] payload;
+  final byte[] controlProof;
 
   TicketH264FrameRecord(
     boolean keyFrame,
@@ -33,6 +34,13 @@ final class TicketH264FrameRecord {
     long recordEmissionUs,
     byte[] payload
   ) {
+    this(keyFrame, captureAttemptId, codecGeneration, captureStartUs, captureCompleteUs,
+      codecInputUs, codecOutputUs, recordEmissionUs, new byte[0], payload);
+  }
+
+  TicketH264FrameRecord(boolean keyFrame, long captureAttemptId, long codecGeneration,
+      long captureStartUs, long captureCompleteUs, long codecInputUs, long codecOutputUs,
+      long recordEmissionUs, byte[] controlProof, byte[] payload) {
     this.keyFrame = keyFrame;
     this.captureAttemptId = captureAttemptId;
     this.codecGeneration = codecGeneration;
@@ -42,6 +50,7 @@ final class TicketH264FrameRecord {
     this.codecOutputUs = codecOutputUs;
     this.recordEmissionUs = recordEmissionUs;
     this.payload = payload;
+    this.controlProof = controlProof;
   }
 
   TicketH264FrameRecord withRecordEmissionUs(long value) {
@@ -54,17 +63,20 @@ final class TicketH264FrameRecord {
       codecInputUs,
       codecOutputUs,
       value,
+      controlProof,
       payload
     );
   }
 
   static void write(OutputStream output, TicketH264FrameRecord record) throws IOException {
-    if (record == null || record.payload == null) throw new IOException("missing THF1 record");
+    if (record == null || record.payload == null || record.controlProof == null) throw new IOException("missing THF2 record");
+    NativeTicketMedia.validateThfProof(record.controlProof);
     byte[] header = NativeTicketMedia.thfHeader(record.keyFrame, new long[] {
       record.captureAttemptId, record.codecGeneration, record.captureStartUs,
       record.captureCompleteUs, record.codecInputUs, record.codecOutputUs, record.recordEmissionUs
-    }, record.payload.length);
+    }, record.payload.length, record.controlProof.length);
     output.write(header);
+    output.write(record.controlProof);
     output.write(record.payload);
   }
 
@@ -73,11 +85,14 @@ final class TicketH264FrameRecord {
     int first = input.read();
     if (first < 0) return null;
     header[0] = (byte) first;
-    readFully(input, header, 1, HEADER_BYTES - 1, "truncated THF1 header");
+    readFully(input, header, 1, HEADER_BYTES - 1, "truncated THF2 header");
     int payloadBytes = NativeTicketMedia.thfPayloadLength(header);
+    byte[] proof = new byte[NativeTicketMedia.thfProofLength(header)];
+    readFully(input, proof, 0, proof.length, "truncated THF2 proof");
+    NativeTicketMedia.validateThfProof(proof);
     byte[] payload = new byte[payloadBytes];
-    readFully(input, payload, 0, payloadBytes, "truncated THF1 payload");
-    return NativeTicketMedia.thfRecord(header, payload);
+    readFully(input, payload, 0, payloadBytes, "truncated THF2 payload");
+    return NativeTicketMedia.thfRecord(header, proof, payload);
   }
 
   private static void readFully(

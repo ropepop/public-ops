@@ -41,6 +41,20 @@ fn bytes(env: &mut JNIEnv, array: &JByteArray) -> Result<Vec<u8>, String> {
         .map_err(|_| "invalid frame bytes".into())
 }
 
+fn thf_header_bytes(env: &mut JNIEnv, array: &JByteArray) -> Result<Vec<u8>, String> {
+    if env.get_array_length(array).map_err(|_| "invalid THF2 header")? as usize != media::THF_HEADER {
+        return Err("truncated THF2 header".into());
+    }
+    bytes(env, array)
+}
+
+fn thf_proof_bytes(env: &mut JNIEnv, array: &JByteArray) -> Result<Vec<u8>, String> {
+    if env.get_array_length(array).map_err(|_| "invalid THF2 proof")? as usize > media::MAX_THF_PROOF {
+        return Err("invalid THF2 proof length".into());
+    }
+    bytes(env, array)
+}
+
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_lv_jolkins_pixelorchestrator_app_ticket_NativeTicketMedia_captureCadence(
     env: JNIEnv,
@@ -180,10 +194,29 @@ pub extern "system" fn Java_lv_jolkins_pixelorchestrator_app_ticket_NativeTicket
     key: jboolean,
     stages: JLongArray,
     payload_len: jint,
+    proof_len: jint,
 ) -> jbyteArray {
     boundary(env, "java/io/IOException", |env| {
-        let header = media::thf_header(key != 0, &metadata(env, &stages)?, payload_len as usize)?;
+        let header = media::thf_header(key != 0, &metadata(env, &stages)?, payload_len as usize, proof_len as usize)?;
         java_bytes(env, &header)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_lv_jolkins_pixelorchestrator_app_ticket_NativeTicketMedia_thfProofLength(
+    env: JNIEnv, _class: JClass, header: JByteArray,
+) -> jint {
+    boundary(env, "java/io/IOException", |env| {
+        Ok(media::parse_thf_header(&thf_header_bytes(env, &header)?)?.3 as jint)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_lv_jolkins_pixelorchestrator_app_ticket_NativeTicketMedia_validateThfProof(
+    env: JNIEnv, _class: JClass, proof: JByteArray,
+) {
+    boundary(env, "java/io/IOException", |env| {
+        media::validate_thf_proof(&thf_proof_bytes(env, &proof)?).map_err(Into::into)
     })
 }
 
@@ -194,7 +227,7 @@ pub extern "system" fn Java_lv_jolkins_pixelorchestrator_app_ticket_NativeTicket
     header: JByteArray,
 ) -> jint {
     boundary(env, "java/io/IOException", |env| {
-        Ok(media::parse_thf_header(&bytes(env, &header)?)?.2 as jint)
+        Ok(media::parse_thf_header(&thf_header_bytes(env, &header)?)?.2 as jint)
     })
 }
 
@@ -203,21 +236,25 @@ pub extern "system" fn Java_lv_jolkins_pixelorchestrator_app_ticket_NativeTicket
     env: JNIEnv,
     _class: JClass,
     header: JByteArray,
+    proof: JByteArray,
     payload: JByteArray,
 ) -> jobject {
     boundary(env, "java/io/IOException", |env| {
-        let (key, stages, size) = media::parse_thf_header(&bytes(env, &header)?)?;
+        let (key, stages, size, proof_size) = media::parse_thf_header(&thf_header_bytes(env, &header)?)?;
+        let proof_bytes = thf_proof_bytes(env, &proof)?;
+        if proof_bytes.len() != proof_size { return Err("invalid THF2 proof length".into()); }
+        media::validate_thf_proof(&proof_bytes)?;
         if env
             .get_array_length(&payload)
-            .map_err(|_| "missing THF1 record")? as usize
+            .map_err(|_| "missing THF2 record")? as usize
             != size
         {
-            return Err("invalid THF1 payload length".into());
+            return Err("invalid THF2 payload length".into());
         }
         media::validate_thf(&stages, size)?;
         env.new_object(
             "lv/jolkins/pixelorchestrator/app/ticket/TicketH264FrameRecord",
-            "(ZJJJJJJJ[B)V",
+            "(ZJJJJJJJ[B[B)V",
             &[
                 JValue::Bool(key.into()),
                 JValue::Long(stages[0]),
@@ -227,11 +264,12 @@ pub extern "system" fn Java_lv_jolkins_pixelorchestrator_app_ticket_NativeTicket
                 JValue::Long(stages[4]),
                 JValue::Long(stages[5]),
                 JValue::Long(stages[6]),
+                JValue::Object(&proof),
                 JValue::Object(&payload),
             ],
         )
         .map(|value| value.into_raw())
-        .map_err(|_| "unable to create THF1 record".into())
+        .map_err(|_| "unable to create THF2 record".into())
     })
 }
 

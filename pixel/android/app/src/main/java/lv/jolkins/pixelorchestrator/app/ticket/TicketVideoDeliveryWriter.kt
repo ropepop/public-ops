@@ -12,7 +12,8 @@ internal data class TicketVideoDeliveryFrame(
   val bytes: ByteArray,
   val keyFrame: Boolean,
   val epoch: Long,
-  val sequence: Long
+  val sequence: Long,
+  val candidate: TicketControlCodeCandidate? = null
 )
 
 /** One serial writer owns configuration and the newest waiting independent picture. */
@@ -22,12 +23,14 @@ internal class TicketVideoDeliveryWriter(
   private val timeoutMillis: Long,
   private val nowMillis: () -> Long,
   private val sendConfig: suspend (String, () -> Boolean) -> Boolean,
-  private val sendFrame: suspend (ByteArray, () -> Boolean) -> Boolean,
+  private val sendFrame: suspend (TicketVideoDeliveryFrame, () -> Boolean) -> Boolean,
   private val onConfigured: () -> Unit,
   private val onFailure: (String) -> Unit,
-  private val requestRefresh: () -> Unit
+  private val requestRefresh: () -> Unit,
+  private val sendControl: suspend (String, () -> Boolean) -> Boolean
 ) {
-  private data class Write(val generation: Long, val config: String? = null, val frame: ByteArray? = null)
+  private data class Write(val generation: Long, val config: String? = null,
+    val ready: String? = null, val frame: TicketVideoDeliveryFrame? = null)
   private val lock = Any()
   private val changed = Channel<Unit>(Channel.CONFLATED)
   private var closed = false
@@ -36,7 +39,9 @@ internal class TicketVideoDeliveryWriter(
   private var config: String? = null
   private var configured = false
   private var latestSequence = 0L
-  private var pending: ByteArray? = null
+  private var pending: TicketVideoDeliveryFrame? = null
+  private var ready: String? = null
+  private var negotiated = false
   private val job = scope.launch(start = CoroutineStart.LAZY) {
     try {
       for (signal in changed) {
@@ -44,25 +49,31 @@ internal class TicketVideoDeliveryWriter(
           val write = synchronized(lock) {
             if (closed) null
             else if (config != null) Write(generation, config = config).also { config = null }
+            else if (configured && ready != null) Write(generation, ready = ready).also { ready = null }
             else if (configured && pending != null) Write(generation, frame = pending).also { pending = null }
             else null
           } ?: break
           if (!current(write)) continue
           val completed = AtomicBoolean(false)
           val started = nowMillis()
+          val budget = write.frame?.candidate?.let {
+            minOf(timeoutMillis, it.deadlineMillis - started, it.captureStartMillis + 3000L - started)
+          } ?: timeoutMillis
+          if (budget <= 0L) continue
           // Socket writes block: a separate job must close the socket to interrupt them.
           val deadline = scope.launch {
-            delay(timeoutMillis)
+            delay(budget)
             if (completed.compareAndSet(false, true)) fail("write_timeout")
           }
           val sent = try {
             if (write.config != null) sendConfig(write.config) { current(write) }
+            else if (write.ready != null) sendControl(write.ready) { current(write) }
             else sendFrame(requireNotNull(write.frame)) { current(write) }
           } finally {
             deadline.cancel()
           }
           if (!completed.compareAndSet(false, true)) return@launch
-          if (nowMillis() - started >= timeoutMillis) {
+          if (nowMillis() - started >= budget) {
             fail("write_timeout")
             return@launch
           }
@@ -77,6 +88,7 @@ internal class TicketVideoDeliveryWriter(
             }
             if (accepted) onConfigured()
           }
+          if (write.ready != null) synchronized(lock) { if (current(write)) negotiated = true }
         }
       }
     } catch (cancelled: CancellationException) {
@@ -94,11 +106,20 @@ internal class TicketVideoDeliveryWriter(
       epoch = expectedEpoch
       generation += 1L
       configured = false
+      negotiated = false
+      ready = null
       config = message
       pending = null
       latestSequence = 0L
     }
     changed.trySend(Unit)
+  }
+
+  fun negotiate(expectedEpoch: Long): Boolean = synchronized(lock) {
+    if (closed || expectedEpoch <= 0L || expectedEpoch != epoch) return false
+    ready = "{\"type\":\"control_code_handoff_ready\",\"version\":1,\"streamEpoch\":\"$epoch\"}"
+    changed.trySend(Unit)
+    true
   }
 
   fun offer(frame: TicketVideoDeliveryFrame) {
@@ -107,7 +128,11 @@ internal class TicketVideoDeliveryWriter(
       if (!frame.keyFrame || frame.bytes.isEmpty() || frame.bytes.size > maxFrameBytes) true
       else {
         latestSequence = frame.sequence
-        pending = frame.bytes
+        val admitted = if (negotiated) frame else frame.copy(candidate = null)
+        val held = pending?.candidate
+        if (held == null || admitted.candidate != null || nowMillis() >= minOf(held.deadlineMillis, held.captureStartMillis + 3000L)) {
+          pending = admitted
+        }
         changed.trySend(Unit)
         false
       }
@@ -116,7 +141,9 @@ internal class TicketVideoDeliveryWriter(
   }
 
   private fun current(write: Write): Boolean = synchronized(lock) {
-    !closed && write.generation == generation
+    !closed && write.generation == generation && (write.frame?.candidate?.let {
+      nowMillis() < it.deadlineMillis && nowMillis() - it.captureStartMillis in 0..3000
+    } ?: true)
   }
 
   private fun fail(reason: String) {
@@ -129,6 +156,8 @@ internal class TicketVideoDeliveryWriter(
       closed = true
       pending = null
       config = null
+      ready = null
+      negotiated = false
     }
     changed.close()
     job.cancel()

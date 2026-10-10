@@ -1,6 +1,7 @@
 //! Byte contracts shared by the rooted encoder, Android service and browser.
 pub const MAX_PAYLOAD: usize = 2 * 1024 * 1024;
-pub const THF_HEADER: usize = 65;
+pub const THF_HEADER: usize = 69;
+pub const MAX_THF_PROOF: usize = 4096;
 pub const TSF_HEADER: usize = 93;
 const MAX_SAFE_INTEGER: i64 = 9_007_199_254_740_991;
 const START_CODE: &[u8] = &[0, 0, 0, 1];
@@ -236,14 +237,14 @@ fn start_code_at(data: &[u8], at: usize) -> usize {
 
 pub fn validate_thf(metadata: &[i64; 7], payload_len: usize) -> Result<(), &'static str> {
     if payload_len == 0 || payload_len > MAX_PAYLOAD {
-        return Err("invalid THF1 payload length");
+        return Err("invalid THF2 payload length");
     }
     if metadata[0] <= 0
         || metadata[1] <= 0
         || metadata[2] <= 0
         || metadata[2..].windows(2).any(|pair| pair[1] < pair[0])
     {
-        return Err("invalid THF1 stage timestamps");
+        return Err("invalid THF2 stage timestamps");
     }
     Ok(())
 }
@@ -252,27 +253,30 @@ pub fn thf_header(
     key: bool,
     metadata: &[i64; 7],
     payload_len: usize,
+    proof_len: usize,
 ) -> Result<Vec<u8>, &'static str> {
     validate_thf(metadata, payload_len)?;
+    if proof_len > MAX_THF_PROOF { return Err("invalid THF2 proof length"); }
     let mut header = Vec::with_capacity(THF_HEADER);
-    header.extend_from_slice(b"THF1");
+    header.extend_from_slice(b"THF2");
     header.push(u8::from(key));
     for value in metadata {
         header.extend_from_slice(&value.to_be_bytes());
     }
     header.extend_from_slice(&(payload_len as i32).to_be_bytes());
+    header.extend_from_slice(&(proof_len as i32).to_be_bytes());
     Ok(header)
 }
 
-pub fn parse_thf_header(header: &[u8]) -> Result<(bool, [i64; 7], usize), &'static str> {
+pub fn parse_thf_header(header: &[u8]) -> Result<(bool, [i64; 7], usize, usize), &'static str> {
     if header.len() != THF_HEADER {
-        return Err("truncated THF1 header");
+        return Err("truncated THF2 header");
     }
-    if &header[..4] != b"THF1" {
-        return Err("invalid THF1 magic");
+    if &header[..4] != b"THF2" {
+        return Err("invalid THF2 magic");
     }
     if header[4] & !1 != 0 {
-        return Err("unsupported THF1 flags");
+        return Err("unsupported THF2 flags");
     }
     let mut metadata = [0; 7];
     for (index, value) in metadata.iter_mut().enumerate() {
@@ -280,11 +284,38 @@ pub fn parse_thf_header(header: &[u8]) -> Result<(bool, [i64; 7], usize), &'stat
     }
     let size = i32::from_be_bytes(header[61..65].try_into().unwrap());
     if size <= 0 || size as usize > MAX_PAYLOAD {
-        return Err("invalid THF1 payload length");
+        return Err("invalid THF2 payload length");
     }
+    let proof_size = i32::from_be_bytes(header[65..69].try_into().unwrap());
+    if proof_size < 0 || proof_size as usize > MAX_THF_PROOF { return Err("invalid THF2 proof length"); }
     // Timestamp validation happens only after the caller reads the full payload,
     // preserving truncated-payload precedence in the existing stream interface.
-    Ok((header[4] & 1 != 0, metadata, size as usize))
+    Ok((header[4] & 1 != 0, metadata, size as usize, proof_size as usize))
+}
+
+pub fn validate_thf_proof(bytes: &[u8]) -> Result<(), &'static str> {
+    if bytes.len() > MAX_THF_PROOF { return Err("invalid THF2 proof length"); }
+    if bytes.is_empty() { return Ok(()); }
+    let proof: serde_json::Value = serde_json::from_slice(bytes).map_err(|_| "invalid THF2 proof")?;
+    let keys = ["probeId", "result", "closeBounds", "visualSignature", "visualSignatureEpoch"];
+    let object = proof.as_object().ok_or("invalid THF2 proof")?;
+    if object.len() != keys.len() || keys.iter().any(|key| !object.contains_key(*key)) {
+        return Err("invalid THF2 proof");
+    }
+    let hex = |key: &str, length| proof[key].as_str().is_some_and(|s| s.is_empty() ||
+        s.len() == length && s.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()));
+    let bounds = &proof["closeBounds"];
+    let valid_bounds = bounds.is_null() || bounds.as_array().is_some_and(|b| b.len() == 4 &&
+        b.iter().all(|v| v.as_i64().is_some_and(|n| (0..=i64::from(i32::MAX)).contains(&n))) &&
+        b[2].as_i64() > b[0].as_i64() && b[3].as_i64() > b[1].as_i64());
+    if !proof["probeId"].as_i64().is_some_and(|id| id > 0) ||
+        !matches!(proof["result"].as_str(), Some("control_popup" | "control_popup_static_ready" |
+            "control_popup_value_ready" | "control_popup_keyboard_ready" | "generated" | "raw_ticket" |
+            "ticket_list_with_registration_button" | "unknown")) ||
+        !hex("visualSignature", 24) || !hex("visualSignatureEpoch", 12) || !valid_bounds {
+        return Err("invalid THF2 proof");
+    }
+    Ok(())
 }
 
 pub fn tsf_header(

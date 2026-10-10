@@ -207,6 +207,7 @@ public final class TicketRootHardwareH264CaptureMain {
         }
         boolean visible = lastVisibilityVisible;
         boolean handedToEncoder = false;
+        byte[] controlProof = new byte[0];
         try {
           boolean shouldProbeVisibility =
             (sent < startupVisibilityFrames || started - lastVisibilityProbeAt >= VISIBILITY_PROBE_INTERVAL_MILLIS);
@@ -237,7 +238,7 @@ public final class TicketRootHardwareH264CaptureMain {
             source.retain();
             handedToEncoder = true;
             pendingFrames.offer(new PendingCapture(source, sourceCrop, captureAttemptId,
-              captureStartUs, captureCompleteUs));
+              captureStartUs, captureCompleteUs, controlProof));
           }
           if (controlCodeVisualProbeActive) {
             VisualProbeClassification visual = classifyControlCodeVisualState(
@@ -249,6 +250,10 @@ public final class TicketRootHardwareH264CaptureMain {
               visualProbeRequest.ticketCurrentOnly
             );
             String state = visual.state;
+            if (visualProbeRequest.cleanup) {
+              controlProof = TicketControlCodeFrameProof.encode(visualProbeRequest.id, state,
+                visual.closeBounds, visual.visualSignature, visual.visualSignatureEpoch);
+            }
             String boundsDiagnostic = visual.sliderBounds.isEmpty()
               ? ""
               : " slider_bounds=" + visual.sliderBounds;
@@ -319,7 +324,7 @@ public final class TicketRootHardwareH264CaptureMain {
             source.retain();
             handedToEncoder = true;
             pendingFrames.offer(new PendingCapture(source, sourceCrop, captureAttemptId,
-              captureStartUs, captureCompleteUs));
+              captureStartUs, captureCompleteUs, controlProof));
           }
         } finally {
           // Release the recognition reader; the encoder retains its independent
@@ -347,11 +352,13 @@ public final class TicketRootHardwareH264CaptureMain {
     final CapturedFrame source;
     final Rect sourceCrop;
     final long captureAttemptId, captureStartUs, captureCompleteUs;
+    final byte[] controlProof;
     PendingCapture(CapturedFrame source, Rect sourceCrop, long captureAttemptId,
-        long captureStartUs, long captureCompleteUs) {
+        long captureStartUs, long captureCompleteUs, byte[] controlProof) {
       this.source = source; this.sourceCrop = sourceCrop;
       this.captureAttemptId = captureAttemptId; this.captureStartUs = captureStartUs;
       this.captureCompleteUs = captureCompleteUs;
+      this.controlProof = controlProof;
     }
     @Override public void close() { source.close(); }
   }
@@ -439,7 +446,7 @@ public final class TicketRootHardwareH264CaptureMain {
           " bitrate=" + bitrate +
           " configured_fps=" + encoderFps +
           " keyframe_interval_frames=1 frame_dependency_mode=all_intra" +
-          " helper_frame_record=thf1 max_payload_bytes=" + TicketH264FrameRecord.MAX_PAYLOAD_BYTES
+          " helper_frame_record=thf2 max_payload_bytes=" + TicketH264FrameRecord.MAX_PAYLOAD_BYTES
       );
 
         PendingCapture packet;
@@ -469,6 +476,7 @@ public final class TicketRootHardwareH264CaptureMain {
               codecGeneration,
               packet.captureStartUs,
               packet.captureCompleteUs,
+              packet.controlProof,
               cadenceScheduler
             );
           } else {
@@ -477,6 +485,7 @@ public final class TicketRootHardwareH264CaptureMain {
             if (closeStartupPrimerAfterDrain) {
               startupPrimer.beginBoundaryDrain();
             }
+            byte[] admittedProof = codecInputLedger.proofForNextInput(packet.controlProof, startupPrimer.finished());
             drawBitmap(inputSurface, packet.source.bitmap, packet.sourceCrop, destination, paint);
             long codecInputUs = monotonicTimeUs();
             TicketCodecInputLedger.InputStage inputStage = new TicketCodecInputLedger.InputStage(
@@ -484,7 +493,8 @@ public final class TicketRootHardwareH264CaptureMain {
               codecGeneration,
               packet.captureStartUs,
               packet.captureCompleteUs,
-              codecInputUs
+              codecInputUs,
+              admittedProof
             );
             codecInputLedger.add(inputStage);
             drainEncoderUntilInputResolved(
@@ -687,6 +697,7 @@ public final class TicketRootHardwareH264CaptureMain {
     long codecGeneration,
     long captureStartUs,
     long captureCompleteUs,
+    byte[] controlProof,
     TicketCaptureCadenceScheduler cadenceScheduler
   ) throws Exception {
 
@@ -709,6 +720,7 @@ public final class TicketRootHardwareH264CaptureMain {
       }
 
       requestSyncFrame(encoder);
+      byte[] admittedProof = codecInputLedger.proofForNextInput(controlProof, false);
       drawBitmap(inputSurface, source, sourceCrop, destination, paint);
       long codecInputUs = monotonicTimeUs();
       long inputPostedAt = codecInputUs / 1_000L;
@@ -717,7 +729,8 @@ public final class TicketRootHardwareH264CaptureMain {
         codecGeneration,
         captureStartUs,
         captureCompleteUs,
-        codecInputUs
+        codecInputUs,
+        admittedProof
       ));
       primer.noteInputPosted(inputPostedAt);
       drainEncoder(
@@ -1128,6 +1141,7 @@ public final class TicketRootHardwareH264CaptureMain {
         continue;
       }
       int flags = info.flags;
+      long presentationTimeUs = info.presentationTimeUs;
       boolean eos = (flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
       byte[] data = TicketCodecOutputCopy.copyAndRelease(
         () -> encoder.getOutputBuffer(index), info.offset, info.size,
@@ -1154,7 +1168,7 @@ public final class TicketRootHardwareH264CaptureMain {
         }
         TicketH264FrameRecord frame = null;
         if (emitted != null && emitted.containsVcl) {
-          TicketCodecInputLedger.InputStage inputStage = codecInputLedger.take();
+          TicketCodecInputLedger.InputStage inputStage = codecInputLedger.take(presentationTimeUs);
           frame = new TicketH264FrameRecord(
             emitted.idrKeyFrame,
             inputStage.captureAttemptId,
@@ -1164,6 +1178,7 @@ public final class TicketRootHardwareH264CaptureMain {
             inputStage.codecInputUs,
             monotonicTimeUs(),
             0L,
+            inputStage.controlProof,
             emitted.payload
           );
         }

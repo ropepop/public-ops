@@ -103,8 +103,8 @@ class TicketStreamService : Service() {
     val receivedAtMillis: Long
   )
 
-  private class ControlCodeCaptureWait(val requestId: String, var marker: Pair<Long, Long>) {
-    val offeredFrames = mutableSetOf(marker)
+  private class ControlCodeCaptureWait(val requestId: String) {
+    val handoff = TicketControlCodeHandoff(requestId)
     val acknowledgement = CompletableDeferred<ControlCodeBrowserCaptureAck>()
   }
 
@@ -842,6 +842,12 @@ class TicketStreamService : Service() {
     val receivedAtUptimeMillis = phoneReceiveUptimeMicros / 1_000L
     val element = runCatching { json.parseToJsonElement(message).jsonObject }.getOrNull() ?: return
     when (element["type"]?.jsonPrimitive?.contentOrNull) {
+      "control_code_handoff" -> {
+        if (!mediaCommandsAllowed || element["version"]?.jsonPrimitive?.longOrNull != 1L) return
+        val rawEpoch = element["streamEpoch"]?.jsonPrimitive?.takeIf { it.isString }?.contentOrNull ?: return
+        val epoch = rawEpoch.toLongOrNull()?.takeIf { it in 1..9_007_199_254_740_991L && it.toString() == rawEpoch } ?: return
+        videoSendStates[client]?.negotiate(epoch)
+      }
       "keyframe" -> if (mediaCommandsAllowed) {
         sendCachedKeyFrameOrRequest(client, element["reason"]?.jsonPrimitive?.contentOrNull ?: "video_client_request")
       }
@@ -5337,7 +5343,7 @@ class TicketStreamService : Service() {
     val colorStandard = TicketScreenConfig.ROOT_HARDWARE_H264_COLOR_STANDARD
     val phoneUptimeMillis = SystemClock.elapsedRealtime()
     return """
-      {"type":"config","serverVersion":"$SERVER_VERSION","codec":"$codec","transport":"$transport","captureMode":"$activeCaptureMode","captureSource":${json.encodeToString(captureSource)},"captureMethod":${json.encodeToString(captureMethod)},"rootCapture":true,"frameEnvelope":"$FRAME_ENVELOPE_VERSION","frameDependencyMode":"$frameDependencyMode","streamEpoch":$configuredEpoch,"phoneUptimeMillis":$phoneUptimeMillis,"captureDemandVersion":${TicketCaptureDemandProtocol.VERSION},"captureDemandTtlMillis":${TicketCaptureDemandProtocol.TTL_MILLIS},"qualityProfile":"$qualityProfile","colorCorrection":${json.encodeToString(colorCorrection)},"colorStandard":${json.encodeToString(colorStandard)},"width":${size.width},"height":${size.height},"sourceWidth":${size.sourceWidth},"sourceHeight":${size.sourceHeight},"sourceLeftCrop":${size.sourceLeftCrop},"sourceTopCrop":${size.sourceTopCrop},"sourceRightCrop":${size.sourceRightCrop},"sourceBottomCrop":${size.sourceBottomCrop},"sourceVisibleWidth":${size.sourceVisibleWidth},"sourceVisibleHeight":${size.sourceVisibleHeight},"bitrate":$bitrate,"fps":$fps,"sourceFps":$sourceFps,"keyframeIntervalFrames":$keyframeIntervalFrames,"feedbackVersion":$feedbackVersion,"keyFrameIntervalMillis":$keyFrameInterval}
+      {"type":"config","serverVersion":"$SERVER_VERSION","codec":"$codec","transport":"$transport","captureMode":"$activeCaptureMode","captureSource":${json.encodeToString(captureSource)},"captureMethod":${json.encodeToString(captureMethod)},"rootCapture":true,"frameEnvelope":"$FRAME_ENVELOPE_VERSION","frameDependencyMode":"$frameDependencyMode","streamEpoch":$configuredEpoch,"phoneUptimeMillis":$phoneUptimeMillis,"controlCodeCandidateVersion":1,"captureDemandVersion":${TicketCaptureDemandProtocol.VERSION},"captureDemandTtlMillis":${TicketCaptureDemandProtocol.TTL_MILLIS},"qualityProfile":"$qualityProfile","colorCorrection":${json.encodeToString(colorCorrection)},"colorStandard":${json.encodeToString(colorStandard)},"width":${size.width},"height":${size.height},"sourceWidth":${size.sourceWidth},"sourceHeight":${size.sourceHeight},"sourceLeftCrop":${size.sourceLeftCrop},"sourceTopCrop":${size.sourceTopCrop},"sourceRightCrop":${size.sourceRightCrop},"sourceBottomCrop":${size.sourceBottomCrop},"sourceVisibleWidth":${size.sourceVisibleWidth},"sourceVisibleHeight":${size.sourceVisibleHeight},"bitrate":$bitrate,"fps":$fps,"sourceFps":$sourceFps,"keyframeIntervalFrames":$keyframeIntervalFrames,"feedbackVersion":$feedbackVersion,"keyFrameIntervalMillis":$keyFrameInterval}
     """.trimIndent()
   }
 
@@ -5371,7 +5377,9 @@ class TicketStreamService : Service() {
     timeoutMillis = VIDEO_CLIENT_SLOW_CLOSE_MILLIS,
     nowMillis = SystemClock::elapsedRealtime,
     sendConfig = { message, current -> client.sendConfigAndAllowBinaryIf(message, current) },
-    sendFrame = { bytes, current -> client.sendBinaryIf(bytes, current) },
+    sendFrame = { frame, current -> frame.candidate?.let {
+      client.sendCandidateBinaryIf(it.notice(), frame.bytes, current)
+    } ?: client.sendBinaryIf(frame.bytes, current) },
     onConfigured = {
       lastConfigSentAtMillis = SystemClock.elapsedRealtime()
       sendCachedKeyFrameOrRequest(client, "video_client_config_ready")
@@ -5380,7 +5388,8 @@ class TicketStreamService : Service() {
       client.close()
       recordTicketEvent("video_client_delivery_failed", "reason=$reason")
     },
-    requestRefresh = { rootHardwareH264CaptureEngine.requestImmediateRefresh("video_client_invalid_frame") }
+    requestRefresh = { rootHardwareH264CaptureEngine.requestImmediateRefresh("video_client_invalid_frame") },
+    sendControl = client::sendTextIf
   )
 
   private fun sendCachedKeyFrameOrRequest(client: TicketWebSocket, reason: String = "video_client_request"): Boolean {
@@ -5437,6 +5446,11 @@ class TicketStreamService : Service() {
       if (epoch <= 0L) return@synchronized null
       frameSequence += 1
       val sequence = frameSequence
+      val candidate = synchronized(controlCodeBrowserCaptureLock) {
+        controlCodeCaptureWait?.takeIf { !it.acknowledgement.isCompleted }?.handoff
+          ?.offer(sourceFrame, epoch, sequence, sentAtMillis)
+      }
+      if (candidate != null) controlCodeResultEncoderRefreshActive = true
       val frame = TicketTsf3FrameEnvelope.encode(
         sourceFrame.keyFrame,
         epoch,
@@ -5467,7 +5481,8 @@ class TicketStreamService : Service() {
         bytes = frame,
         keyFrame = sourceFrame.keyFrame,
         epoch = epoch,
-        sequence = sequence
+        sequence = sequence,
+        candidate = candidate
       )
     } ?: return null
     sentFrames += 1
@@ -5477,7 +5492,8 @@ class TicketStreamService : Service() {
         frame = deliveryFrame.bytes,
         keyFrame = deliveryFrame.keyFrame,
         epoch = deliveryFrame.epoch,
-        sequence = deliveryFrame.sequence
+        sequence = deliveryFrame.sequence,
+        candidate = deliveryFrame.candidate
       )
     }
     return deliveryFrame
@@ -5488,9 +5504,10 @@ class TicketStreamService : Service() {
     frame: ByteArray,
     keyFrame: Boolean,
     epoch: Long,
-    sequence: Long
+    sequence: Long,
+    candidate: TicketControlCodeCandidate? = null
   ) {
-    videoSendStates[client]?.offer(TicketVideoDeliveryFrame(frame, keyFrame, epoch, sequence))
+    videoSendStates[client]?.offer(TicketVideoDeliveryFrame(frame, keyFrame, epoch, sequence, candidate))
   }
 
   private fun handleRootHardwareH264CaptureFrame(frame: TicketRootCaptureFrame) {
@@ -6375,11 +6392,10 @@ class TicketStreamService : Service() {
     }
   }
 
-  private fun beginControlCodeBrowserCaptureWait(requestId: String, epoch: Long, sequence: Long) {
-    controlCodeResultEncoderRefreshActive = true
+  private fun beginControlCodeBrowserCaptureWait(requestId: String) {
     synchronized(controlCodeBrowserCaptureLock) {
       check(controlCodeCaptureWait == null) { "control_code_capture_wait_already_owned" }
-      controlCodeCaptureWait = ControlCodeCaptureWait(requestId, epoch to sequence)
+      controlCodeCaptureWait = ControlCodeCaptureWait(requestId)
     }
     lastControlCodeBrowserCaptureReason = "waiting"
     lastControlCodeBrowserCaptureCompletedAtMillis = 0L
@@ -6389,6 +6405,7 @@ class TicketStreamService : Service() {
     synchronized(controlCodeBrowserCaptureLock) {
       controlCodeCaptureWait?.takeIf { it.requestId == requestId }?.let {
         controlCodeCaptureWait = null
+        controlCodeResultEncoderRefreshActive = false
         it.acknowledgement.cancel()
       }
     }
@@ -6416,7 +6433,7 @@ class TicketStreamService : Service() {
       // The database can accept an earlier offered picture before a replacement
       // is published. That exact acknowledgement remains valid when it arrives.
       pending?.requestId == cleanRequestId &&
-        (!ok || (frameEpoch to frameSequence) in pending.offeredFrames) &&
+        (!ok || pending.handoff.accepts(frameEpoch, frameSequence, ack.receivedAtMillis)) &&
         pending.acknowledgement.complete(ack)
     }
     if (accepted) {
@@ -6436,35 +6453,23 @@ class TicketStreamService : Service() {
     val pending = synchronized(controlCodeBrowserCaptureLock) {
       requireNotNull(controlCodeCaptureWait?.takeIf { it.requestId == requestId })
     }
-    val startedAtMillis = SystemClock.elapsedRealtime()
-    val deadlineMillis = startedAtMillis + CONTROL_CODE_BROWSER_CAPTURE_ACK_TIMEOUT_MILLIS
+    val deadlineMillis = pending.handoff.deadlineMillis
 
     // The acknowledgement wakes the request immediately, including while an
     // optional replacement picture is being observed. This child never inputs.
     val refresh = launch {
-      while (true) {
+      repeat(5) {
         delay(3_000L)
-        if (SystemClock.elapsedRealtime() + 3_000L >= deadlineMillis) break
-        val marker = markerFirstControlCodeFrameWatermarkForBrowser(
-          "result_delivery_refresh",
-          TicketControlCodeVisualResultMode.GENERATED_WITH_CLOSE
-        ) ?: continue
-        val replace = synchronized(controlCodeBrowserCaptureLock) {
-          if (controlCodeCaptureWait === pending && !pending.acknowledgement.isCompleted &&
-            marker != pending.marker) {
-            pending.marker = marker
-            pending.offeredFrames.add(marker)
-            true
-          } else false
-        }
-        if (replace) {
-          publishGeneratedControlCode(requestId, marker.first, marker.second,
-            delivery.resultProof, System.currentTimeMillis())
-        }
+        if (SystemClock.elapsedRealtime() + 3_000L >= deadlineMillis) return@launch
+        val candidate = awaitControlCodeCandidate("result_delivery_refresh",
+          minOf(CONTROL_CODE_GENERATED_CLOSE_PROOF_TIMEOUT_MILLIS,
+            deadlineMillis - SystemClock.elapsedRealtime())) ?: return@repeat
+        publishGeneratedControlCode(requestId, candidate.epoch, candidate.sequence,
+          delivery.resultProof, System.currentTimeMillis())
       }
     }
     try {
-      val acknowledged = withTimeoutOrNull(CONTROL_CODE_BROWSER_CAPTURE_ACK_TIMEOUT_MILLIS) {
+      val acknowledged = withTimeoutOrNull((deadlineMillis - SystemClock.elapsedRealtime()).coerceAtLeast(0L)) {
         pending.acknowledgement.await()
       }
       val nowMillis = SystemClock.elapsedRealtime()
@@ -6610,6 +6615,8 @@ class TicketStreamService : Service() {
           } else {
           if (canForwardRemoteInput()) {
 
+            beginControlCodeBrowserCaptureWait(cleanRequestId)
+
             if (!refreshRequested) {
               refreshRequested = rootHardwareH264CaptureEngine.requestImmediateRefresh("control_code_gate_ready")
             }
@@ -6626,8 +6633,6 @@ class TicketStreamService : Service() {
             if (delivery.ok) {
               lastControlCodeRequestStatus = "running"
               lastControlCodeRequestReason = "generated_cleanup_pending"
-              beginControlCodeBrowserCaptureWait(cleanRequestId, delivery.streamEpoch, delivery.minFrameSequence)
-
               publishGeneratedControlCode(cleanRequestId, delivery.streamEpoch,
                 delivery.minFrameSequence, delivery.resultProof, delivery.resultProofAtMillis)
               resultSent = true
@@ -7101,34 +7106,17 @@ class TicketStreamService : Service() {
   }
 
   private suspend fun waitForGeneratedControlCodeResultAfterSubmit(): FastControlCodeDelivery {
-    val startedAtMillis = SystemClock.elapsedRealtime()
-    val deadline = startedAtMillis + CONTROL_CODE_FAST_RESULT_TIMEOUT_MILLIS
-    val proof = TicketGeneratedWithCloseProof()
     var lastState = "unknown"
-    while (SystemClock.elapsedRealtime() < deadline) {
-      val probeStarted = SystemClock.elapsedRealtime()
-      val probeId = rootHardwareH264CaptureEngine.requestControlCodeCleanupVisualProbe("control_code_after_submit")
-        ?: break
-      val probe = waitForFreshControlCodeVisualProbe(probeStarted, probeId,
-        minOf(CONTROL_CODE_VISUAL_STATE_PROBE_WAIT_MILLIS, (deadline - probeStarted).coerceAtLeast(1L)))
-      lastState = probe?.result ?: "unknown"
-      if (probe != null && proof.observe(probe)) {
-        activeControlCodeVisualResultMode = TicketControlCodeVisualResultMode.GENERATED_WITH_CLOSE
-
-        markControlCodeModeEntered("control_code_request_generated_with_close_after_submit")
-        sendControlCodeProgress(lastControlCodeRequestId.orEmpty(), "generated", "generated_waiting_for_picture")
-        val marker = markerFirstControlCodeFrameWatermarkForBrowser(
-          "control_code_result_after_phone_visual_proof",
-          TicketControlCodeVisualResultMode.GENERATED_WITH_CLOSE, probe
-        ) ?: return FastControlCodeDelivery(false, "control_code_generated_frame_watermark_unavailable")
-        return FastControlCodeDelivery(
-          ok = true, reason = "generated", streamEpoch = marker.first, minFrameSequence = marker.second,
-          resultProof = "phone_visual_generated_with_close", resultProofAtMillis = System.currentTimeMillis()
-        )
-      }
-      // Observe the single submit attempt to its deadline. Seeing the old popup
-      // cannot prove that a delayed submit did not execute, so it never authorizes another tap.
-      delay(CONTROL_CODE_VISUAL_STATE_RETRY_MILLIS)
+    val candidate = awaitControlCodeCandidate("control_code_after_submit", CONTROL_CODE_FAST_RESULT_TIMEOUT_MILLIS) {
+      lastState = it.result
+    }
+    if (candidate != null) {
+      activeControlCodeVisualResultMode = TicketControlCodeVisualResultMode.GENERATED_WITH_CLOSE
+      markControlCodeModeEntered("control_code_request_generated_with_close_after_submit")
+      return FastControlCodeDelivery(
+        ok = true, reason = "generated", streamEpoch = candidate.epoch, minFrameSequence = candidate.sequence,
+        resultProof = "phone_visual_generated_with_close", resultProofAtMillis = System.currentTimeMillis()
+      )
     }
     val reason = when (lastState) {
       TicketControlCodeVisualClassifier.CONTROL_POPUP -> "control_code_submit_still_open"
@@ -7137,6 +7125,40 @@ class TicketStreamService : Service() {
     }
     recordTicketEvent("control_code_generated_state_timeout", "last_state=$lastState")
     return FastControlCodeDelivery(false, reason)
+  }
+
+  private suspend fun awaitControlCodeCandidate(
+    reason: String,
+    timeoutMillis: Long,
+    onObservation: (TicketControlCodeVisualProbe) -> Unit = {}
+  ): TicketControlCodeCandidate? {
+    val pending = synchronized(controlCodeBrowserCaptureLock) { controlCodeCaptureWait } ?: return null
+    val handoff = pending.handoff
+    val selection = handoff.beginSelection(SystemClock.elapsedRealtime()) ?: return null
+    val deadline = minOf(SystemClock.elapsedRealtime() + timeoutMillis,
+      handoff.deadlineMillis.takeIf { it > 0L } ?: Long.MAX_VALUE)
+    try {
+      while (SystemClock.elapsedRealtime() < deadline) {
+        if (synchronized(controlCodeBrowserCaptureLock) {
+            controlCodeCaptureWait !== pending || pending.acknowledgement.isCompleted
+          }) return null
+        val started = SystemClock.elapsedRealtime()
+        rootHardwareH264CaptureEngine.requestControlCodeCleanupVisualProbe(reason) {
+          handoff.requestProbe(selection, it)
+        } ?: return null
+        val probeDeadline = minOf(deadline, started + ROOT_KEYFRAME_CACHE_MAX_AGE_MILLIS)
+        while (handoff.observed(selection) == null && SystemClock.elapsedRealtime() < probeDeadline) {
+          delay(CONTROL_CODE_VISUAL_STATE_POLL_MILLIS)
+        }
+        handoff.observed(selection)?.let(onObservation)
+        handoff.candidate(selection)?.let { return it }
+        // Re-observe only; a missed picture never authorizes another Submit or input.
+        delay(CONTROL_CODE_VISUAL_STATE_RETRY_MILLIS)
+      }
+      return null
+    } finally {
+      handoff.endSelection(selection)
+    }
   }
 
   private suspend fun waitForFreshControlCodeVisualProbe(
@@ -7155,33 +7177,6 @@ class TicketStreamService : Service() {
       expectedProbeId,
       visualProbeStartedAtMillis
     )
-  }
-
-  private suspend fun markerFirstControlCodeFrameWatermarkForBrowser(
-    reason: String,
-    expectedResultMode: TicketControlCodeVisualResultMode = TicketControlCodeVisualResultMode.NONE,
-    verifiedProbe: TicketControlCodeVisualProbe? = null
-  ): Pair<Long, Long>? {
-    if (expectedResultMode != TicketControlCodeVisualResultMode.GENERATED_WITH_CLOSE) return null
-    val epoch = streamEpoch
-    val probe = verifiedProbe ?: awaitStableGeneratedControlCodeCloseProbe() ?: return null
-    if (probe.captureStartUs <= 0L) return null
-    val deadline = SystemClock.elapsedRealtime() + CONTROL_CODE_BROWSER_MARKER_PROBE_WAIT_MILLIS
-    while (streamEpoch == epoch && SystemClock.elapsedRealtime() < deadline) {
-      val encoded = latestKeyFrame
-      if (encoded != null && encoded.epoch == epoch) {
-        // Recognition and encoding retain the same captured picture. Never bind
-        // recognition to a later frame: that was the source of browser re-recognition.
-        if (encoded.captureStartUs == probe.captureStartUs) {
-
-          return encoded.epoch to encoded.sequence
-        }
-        if (encoded.captureStartUs > probe.captureStartUs) break
-      }
-      delay(CONTROL_CODE_VISUAL_STATE_POLL_MILLIS)
-    }
-    recordTicketEvent("control_code_result_frame_unavailable", "reason=$reason")
-    return null
   }
 
   private suspend fun returnControlCodeSurfaceToRawTicket(
@@ -7706,7 +7701,7 @@ class TicketStreamService : Service() {
     private const val MAX_TICKET_EVENT_DETAIL_BYTES = 256
     private const val SESSION_START_TIMEOUT_MILLIS = 70_000L
     private const val SERVICE_DESTROY_JOIN_TIMEOUT_MILLIS = 12_000L
-    const val SERVER_VERSION = "ticket-stream-2026-10-09-self-recovery-v399"
+    const val SERVER_VERSION = "ticket-stream-2026-10-10-result-handoff-v400"
     private const val FRAME_ENVELOPE_VERSION = "tsf3"
     private const val TICKET_SESSION_IDLE = "idle"
     private const val TICKET_SESSION_STARTING = "starting"
@@ -7800,8 +7795,6 @@ class TicketStreamService : Service() {
     // browser paint handshake after the phone marker, while still staying on
     // the normal user-facing path. Keep the acknowledgement bounded, but give
     // that public handoff enough time to arrive before using fallback cleanup.
-    private const val CONTROL_CODE_BROWSER_CAPTURE_ACK_TIMEOUT_MILLIS = 20_000L
-    private const val CONTROL_CODE_VISUAL_STATE_PROBE_WAIT_MILLIS = 1_250L
     private const val CONTROL_CODE_VISUAL_STATE_POLL_MILLIS = 40L
     private const val CONTROL_CODE_VISUAL_STATE_RETRY_MILLIS = 50L
     // The rooted helper can spend more than 250 ms capturing and classifying a frame while the
@@ -7810,7 +7803,6 @@ class TicketStreamService : Service() {
     // remains mandatory; this only enlarges the transport wait inside one final proof window.
     private const val CONTROL_CODE_GENERATED_CLOSE_PROBE_WAIT_MILLIS = 1_250L
     private const val CONTROL_CODE_GENERATED_CLOSE_PROOF_TIMEOUT_MILLIS = 3_200L
-    private const val CONTROL_CODE_BROWSER_MARKER_PROBE_WAIT_MILLIS = 1_800L
     // Focus/caret animation can outlive four rooted probe frames even though the field settles
     // moments later. Extra samples are observation-only: value still needs two agreeing frames,
     // and retyping remains gated by two freshly proved static-blank frames.

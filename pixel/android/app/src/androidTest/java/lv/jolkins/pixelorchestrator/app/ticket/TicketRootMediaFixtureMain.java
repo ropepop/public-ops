@@ -23,14 +23,14 @@ public final class TicketRootMediaFixtureMain {
       TicketH264FrameRecord.write(output, new TicketH264FrameRecord(true, 1, 2, 3, 4, 5, 6, 7, unit.payload));
       TicketH264FrameRecord record = TicketH264FrameRecord.read(new ByteArrayInputStream(output.toByteArray()));
       check(record.keyFrame && record.captureAttemptId == 1 && record.recordEmissionUs == 7
-        && Arrays.equals(expected, record.payload), "THF1");
+        && Arrays.equals(expected, record.payload), "THF2");
       byte[] packet = TicketTsf3FrameEnvelope.encode(true, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, record.payload);
       check(packet.length == 93 + expected.length && packet[0] == 'T' && packet[3] == '3'
         && Arrays.equals(expected, Arrays.copyOfRange(packet, 93, packet.length)), "TSF3");
       try {
         TicketH264FrameRecord.read(new ByteArrayInputStream(Arrays.copyOf(output.toByteArray(), output.size() - 1)));
         throw new IllegalStateException("truncated payload accepted");
-      } catch (EOFException expectedEof) { check("truncated THF1 payload".equals(expectedEof.getMessage()), "EOF"); }
+      } catch (EOFException expectedEof) { check("truncated THF2 payload".equals(expectedEof.getMessage()), "EOF"); }
       assembler.accept(new byte[2 * 1024 * 1024], true, false, false);
       assembler.accept(new byte[] {1}, true, false, false);
       check(assembler.consumeOverflowed() && !assembler.consumeOverflowed(), "overflow");

@@ -81,4 +81,36 @@ class TicketMediaLifetimeRegressionTest {
   private fun record(attempt: Long) = TicketH264FrameRecord(
     true, attempt, 1, 1, 2, 3, 4, 5, byteArrayOf(1)
   )
+
+  @Test fun droppedPrimerCannotGiveItsProofToALaterPicture() {
+    val ledger = TicketCodecInputLedger()
+    val proofX = byteArrayOf(1)
+    val proofY = byteArrayOf(2)
+    val x = TicketCodecInputLedger.InputStage(1, 1, 1000, 1001, 1002,
+      ledger.proofForNextInput(proofX, false))
+    ledger.add(x)
+    val y = TicketCodecInputLedger.InputStage(2, 1, 2000, 2001, 2002,
+      ledger.proofForNextInput(proofY, false))
+    ledger.add(y)
+    // X was dropped; the first actual output is Y. FIFO retirement cannot grant X's proof.
+    assertTrue(ledger.take(5000).controlProof.isEmpty())
+    assertTrue(ledger.contains(y)) // Existing input deadline must settle/restart before another post.
+    assertTrue(ledger.proofForNextInput(byteArrayOf(3), true).isEmpty())
+    assertThrows(IllegalStateException::class.java) { ledger.take(5000) }
+    assertTrue(ledger.contains(y))
+  }
+
+  @Test fun onlyTheSoleSteadyInputAfterACompleteBoundaryOwnsProof() {
+    val ledger = TicketCodecInputLedger()
+    val boundary = TicketCodecInputLedger.InputStage(1, 1, 1000, 1001, 1002,
+      ledger.proofForNextInput(byteArrayOf(1), false))
+    ledger.add(boundary)
+    assertTrue(ledger.take(5000).controlProof.isEmpty())
+    val proof = byteArrayOf(2)
+    val steady = TicketCodecInputLedger.InputStage(2, 1, 2000, 2001, 2002,
+      ledger.proofForNextInput(proof, true))
+    ledger.add(steady)
+    assertSame(steady, ledger.take(6000))
+    assertSame(proof, steady.controlProof)
+  }
 }

@@ -12,17 +12,6 @@ class MediaParityTest {
   private val payload = byteArrayOf(0, 0, 0, 1, 0x65)
   private fun record(values: LongArray = stages, bytes: ByteArray? = payload) =
     TicketH264FrameRecord(true, values[0], values[1], values[2], values[3], values[4], values[5], values[6], bytes)
-  private fun oldRecord(values: LongArray = stages, bytes: ByteArray? = payload) =
-    LegacyTicketH264FrameRecord(true, values[0], values[1], values[2], values[3], values[4], values[5], values[6], bytes)
-  private fun bytes(old: Boolean, values: LongArray = stages, payload: ByteArray? = this.payload): Any {
-    val output = ByteArrayOutputStream()
-    return try {
-      if (old) LegacyTicketH264FrameRecord.write(output, oldRecord(values, payload))
-      else TicketH264FrameRecord.write(output, record(values, payload))
-      output.toByteArray().toList()
-    } catch (error: IOException) { listOf(error.javaClass.name, error.message, output.toByteArray().toList()) }
-  }
-
   private class Fragmented(input: ByteArray, val chunk: Int) : ByteArrayInputStream(input) {
     var count = 0
     override fun read(output: ByteArray, offset: Int, length: Int): Int {
@@ -30,54 +19,67 @@ class MediaParityTest {
       return super.read(output, offset, minOf(length, chunk))
     }
   }
-  private fun read(old: Boolean, data: ByteArray, chunk: Int = 7): Any? {
-    val input = Fragmented(data, chunk)
-    return try {
-      val output = ByteArrayOutputStream()
-      if (old) {
-        val record = LegacyTicketH264FrameRecord.read(input) ?: return null
-        LegacyTicketH264FrameRecord.write(output, record)
-      } else {
-        val record = TicketH264FrameRecord.read(input) ?: return null
-        TicketH264FrameRecord.write(output, record)
+  @Test fun thf2WireBytesBoundsAndPartialReads() {
+    val output = ByteArrayOutputStream().also { TicketH264FrameRecord.write(it, record()) }.toByteArray()
+    val golden = "5448463201" + "0000000000000001" + "0000000000000002" + "0000000000000003" +
+      "0000000000000004" + "0000000000000005" + "0000000000000006" + "0000000000000007" +
+      "00000005" + "00000000" + "0000000165"
+    assertEquals(golden, output.joinToString("") { "%02x".format(it.toInt() and 255) })
+    for (chunk in listOf(1, 7, 100)) {
+      val input = Fragmented(output + output, chunk)
+      repeat(2) {
+        val decoded = TicketH264FrameRecord.read(input)!!
+        assertEquals(1, decoded.captureAttemptId)
+        assertEquals(7, decoded.recordEmissionUs)
+        assertArrayEquals(payload, decoded.payload)
+        assertTrue(decoded.controlProof.isEmpty())
       }
-      listOf(output.toByteArray().toList(), input.available())
-    } catch (error: IOException) { listOf(error.javaClass.name, error.message, input.available()) }
+      assertNull(TicketH264FrameRecord.read(input))
+      for (end in 1 until output.size) {
+        assertThrows(EOFException::class.java) { TicketH264FrameRecord.read(Fragmented(output.copyOf(end), chunk)) }
+      }
+    }
+    for (size in listOf(-1, 0, 2 * 1024 * 1024 + 1, Int.MAX_VALUE)) {
+      val input = ByteArrayInputStream(output.clone().also { ByteBuffer.wrap(it).putInt(61, size) })
+      assertThrows(IOException::class.java) { TicketH264FrameRecord.read(input) }
+      assertEquals(payload.size, input.available())
+    }
+    for (size in listOf(-1, 4097, Int.MAX_VALUE)) {
+      val input = ByteArrayInputStream(output.clone().also { ByteBuffer.wrap(it).putInt(65, size) })
+      assertThrows(IOException::class.java) { TicketH264FrameRecord.read(input) }
+      assertEquals(payload.size, input.available())
+    }
+    assertThrows(IOException::class.java) { TicketH264FrameRecord.write(ByteArrayOutputStream(), record(bytes = ByteArray(0))) }
+    TicketH264FrameRecord.write(ByteArrayOutputStream(), record(bytes = ByteArray(2 * 1024 * 1024)))
+    assertThrows(EOFException::class.java) {
+      TicketH264FrameRecord.read(ByteArrayInputStream(output.copyOf(output.size - 1).also { ByteBuffer.wrap(it).putLong(5, -1) }))
+    }
   }
 
-  @Test fun thfWireBytesFailuresPartialReadsAndErrorPrecedenceMatch() {
-    val output = ByteArrayOutputStream().also { TicketH264FrameRecord.write(it, record()) }.toByteArray()
-    val golden = "5448463101" + "0000000000000001" + "0000000000000002" + "0000000000000003" +
-      "0000000000000004" + "0000000000000005" + "0000000000000006" + "0000000000000007" + "00000005" + "0000000165"
-    assertEquals(golden, output.joinToString("") { "%02x".format(it.toInt() and 255) })
-    val delta = ByteArrayOutputStream().also {
-      TicketH264FrameRecord.write(it, TicketH264FrameRecord(false, 1, 2, 3, 4, 5, 6, 7, payload))
-    }.toByteArray()
-    assertEquals(0, delta[4].toInt())
-    assertEquals(read(true, delta), read(false, delta))
-    assertEquals(bytes(true), bytes(false))
-    for (index in stages.indices) for (value in listOf(-1L, 0L, 1L, 2L, 3L, 4L, 7L, 8L, Long.MAX_VALUE, Long.MIN_VALUE)) {
-      val changed = stages.clone().also { it[index] = value }
-      assertEquals(bytes(true, changed), bytes(false, changed))
+  @Test fun thf2ProofIsPrivateBoundedAndValidatedBeforePictureRead() {
+    val proof = TicketControlCodeFrameProof.encode(3, "generated", "1,2,3,4", "a".repeat(24), "b".repeat(12))
+    for (body in listOf(proof, proof + ByteArray(4096 - proof.size) { 32 })) {
+      val encoded = ByteArrayOutputStream().also {
+        TicketH264FrameRecord.write(it, TicketH264FrameRecord(true, 1, 2, 3, 4, 5, 6, 7, body, payload))
+      }.toByteArray()
+      val decoded = TicketH264FrameRecord.read(Fragmented(encoded, 1))!!
+      assertArrayEquals(body, decoded.controlProof)
+      assertArrayEquals(payload, decoded.payload)
+      assertEquals(3, TicketControlCodeFrameProof.decode(decoded.controlProof)!!.probeId)
+      val public = TicketTsf3FrameEnvelope.encode(true, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, decoded.payload)
+      assertEquals(93 + payload.size, public.size)
+      assertArrayEquals(payload, public.copyOfRange(93, public.size))
     }
-    for (body in listOf(null, byteArrayOf(), payload, ByteArray(2 * 1024 * 1024), ByteArray(2 * 1024 * 1024 + 1))) {
-      assertEquals(bytes(true, payload = body), bytes(false, payload = body))
+    for (body in listOf("{}", "{\"probeId\":1}", proof.toString(Charsets.UTF_8).replace("generated", "untrusted"),
+        proof.toString(Charsets.UTF_8).replace("\"closeBounds\":[1,2,3,4],", ""))) {
+      val bytes = body.toByteArray()
+      val header = NativeTicketMedia.thfHeader(true, stages, payload.size, bytes.size)
+      val input = ByteArrayInputStream(header + bytes + payload)
+      assertThrows(IOException::class.java) { TicketH264FrameRecord.read(input) }
+      assertEquals(payload.size, input.available())
     }
-    for (end in 0..output.size) for (chunk in listOf(1, 7, 100)) {
-      val data = output.copyOf(end)
-      assertEquals(read(true, data, chunk), read(false, data, chunk))
-    }
-    val mutations = mutableListOf<ByteArray>()
-    for (offset in 0..64) for (bit in listOf(1, 16, 128)) {
-      mutations += output.clone().also { it[offset] = (it[offset].toInt() xor bit).toByte() }
-    }
-    for (size in listOf(-1, 0, 1, 2 * 1024 * 1024, 2 * 1024 * 1024 + 1, Int.MAX_VALUE)) {
-      mutations += output.clone().also { ByteBuffer.wrap(it).putInt(61, size) }
-    }
-    // An invalid timestamp does not hide a truncated payload.
-    mutations += output.copyOf(output.size - 1).also { ByteBuffer.wrap(it).putLong(5, -1) }
-    for (data in mutations) assertEquals(read(true, data), read(false, data))
-    assertEquals(read(true, output + output), read(false, output + output))
+    assertThrows(IOException::class.java) { NativeTicketMedia.validateThfProof(ByteArray(4097)) }
+    assertThrows(IOException::class.java) { NativeTicketMedia.thfProofLength(ByteArray(70)) }
   }
 
   private fun tsf(old: Boolean, values: LongArray, payload: ByteArray?): Any =
@@ -185,7 +187,7 @@ class MediaParityTest {
   }
 }
 
-/** Optional timings cover assembler -> THF1 stream -> TSF3 packet, with equal bytes. */
+/** Optional timings cover assembler -> private THF stream -> TSF3 packet, with equal bytes. */
 object MediaMeasurements {
   private class Pipeline(old: Boolean) : AutoCloseable {
     private val legacy = if (old) LegacyTicketH264EncoderOutputAssembler() else null

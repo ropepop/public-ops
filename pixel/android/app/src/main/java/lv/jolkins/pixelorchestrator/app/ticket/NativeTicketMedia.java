@@ -40,8 +40,10 @@ final class NativeTicketMedia {
   static native TicketH264EncoderOutputAssembler.EmittedAccessUnit assemblerAccept(
     long handle, byte[] data, boolean partial, boolean config, boolean key
   );
-  static native byte[] thfHeader(boolean key, long[] stages, int payloadLength) throws IOException;
+  static native byte[] thfHeader(boolean key, long[] stages, int payloadLength, int proofLength) throws IOException;
   static native int thfPayloadLength(byte[] header) throws IOException;
-  static native TicketH264FrameRecord thfRecord(byte[] header, byte[] payload) throws IOException;
+  static native int thfProofLength(byte[] header) throws IOException;
+  static native void validateThfProof(byte[] proof) throws IOException;
+  static native TicketH264FrameRecord thfRecord(byte[] header, byte[] proof, byte[] payload) throws IOException;
   static native byte[] tsfHeader(boolean key, long[] stages, int payloadLength);
 }
