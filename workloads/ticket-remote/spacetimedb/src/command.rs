@@ -123,6 +123,13 @@ pub fn ticketremote_member_command(
             Err("ticket_command_id_reused".into())
         };
     }
+    // Admission history outlives receipts; its ID cannot authorize another dispatch.
+    if ["opening", "registration", "control_code"].into_iter().any(|kind|
+        ctx.db.ticketremote_member_limit_event().id()
+            .find(member_limit_event_id(&ticket.id, &email, kind, &commandId)).is_some()
+    ) {
+        return Err("ticket_command_id_reused".into());
+    }
     // Retained receipts and queued work keep their original meaning.
     if matches!(operation.as_str(), "show_recent_activated" | "return_to_latest_unactivated") {
         return Err("invalid_ticket_action_target".into());

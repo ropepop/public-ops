@@ -189,7 +189,10 @@ pub fn fixture_snapshot_limits(ctx: &ReducerContext, compare: bool) -> Result<()
     rows.sort_by_key(|v| v[0].as_str().unwrap().to_string());
     let json = serde_json::to_string(&rows).unwrap();
     if compare { assert_eq!(ctx.db.fixture_ledger_snapshot().id().find("limits".to_string()).unwrap().rowsJson, json); }
-    else { ctx.db.fixture_ledger_snapshot().insert(FixtureLedgerSnapshot { id: "limits".into(), rowsJson: json }); }
+    else {
+        ctx.db.fixture_ledger_snapshot().id().delete("limits".to_string());
+        ctx.db.fixture_ledger_snapshot().insert(FixtureLedgerSnapshot { id: "limits".into(), rowsJson: json });
+    }
     Ok(())
 }
 #[spacetimedb::reducer]
@@ -203,5 +206,15 @@ pub fn fixture_finish_open(ctx: &ReducerContext, id: String, dispatched: bool) -
         ctx.db.ticketremote_stream_command().id().delete(command_id);
         promote_ticket_action_v3_queue(ctx, DEFAULT_TICKET_ID, "pixel", &now(ctx));
     } else { assert_eq!(row.reason, "opening_window_limit"); }
+    Ok(())
+}
+
+#[spacetimedb::reducer]
+pub fn fixture_retire_command(ctx: &ReducerContext, id: String) -> Result<(), String> {
+    require_service(ctx)?;
+    let row_id = ticket_action_v3_row_id(DEFAULT_TICKET_ID, "pixel", &id);
+    ctx.db.ticketremote_command_receipt().id().delete(&row_id);
+    ctx.db.ticketremote_ticket_action_v3().id().delete(&row_id);
+    assert!(ctx.db.ticketremote_stream_command().id().find(ticket_action_v3_command_id(DEFAULT_TICKET_ID, "pixel", &id)).is_none());
     Ok(())
 }
