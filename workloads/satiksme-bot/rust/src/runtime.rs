@@ -101,15 +101,16 @@ pub fn acquire_lock(path: &std::path::Path) -> crate::Result<std::fs::File> {
 }
 
 pub fn server_main(metadata: Runtime) {
-    let result = tokio::runtime::Builder::new_multi_thread()
+    tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
         .unwrap()
-        .block_on(server_run(metadata));
-    if let Err(error) = result {
-        eprintln!("satiksme bot stopped with error: {error}");
-        std::process::exit(1);
-    }
+        .block_on(async {
+            if let Err(error) = server_run(metadata).await {
+                eprintln!("satiksme bot stopped with error: {error}");
+                std::process::exit(1);
+            }
+        });
 }
 
 async fn server_run(metadata: Runtime) -> crate::Result<()> {
