@@ -514,14 +514,16 @@ run_provenance_check() {
 }
 assert_same_provenance() {
   local expected_commit="$1" expected_dirty="$2" expected_names="${3:-run-first-parity.sh run-second-parity.sh gradle}" route="${4:-aggregate}"
-  "$python_binary" -S - "$provenance_log" "$expected_commit" "$expected_dirty" "$expected_names" "$route" "$fixture/provenance-inits" <<'PY'
+  local expected_release="${5:-}" expected_time="${6:-}"
+  "$python_binary" -S - "$provenance_log" "$expected_commit" "$expected_dirty" "$expected_names" "$route" "$fixture/provenance-inits" "$expected_release" "$expected_time" <<'PY'
 import os, pathlib, sys
-log, commit, dirty, names, route, init_dir = sys.argv[1:7]
+log, commit, dirty, names, route, init_dir, release, time = sys.argv[1:9]
 if route not in ('aggregate', 'standalone'):
     raise SystemExit('unknown provenance route: '+route)
 text=pathlib.Path(log).read_text().splitlines()
 args=[line[5:] for line in text if line.startswith('ARGS ')]
 modes=[line[5:] for line in text if line.startswith('MODE ')]
+fields=('RELEASE','COMMIT','DIRTY','TIME')
 rows=[]
 current={}
 for line in text:
@@ -529,12 +531,13 @@ for line in text:
     if kind=='CHILD':
         if current: rows.append(current)
         current={'child': value}
+    elif kind in (*fields, 'CREDENTIAL') and kind in current:
+        raise SystemExit('duplicate provenance field in one child: '+kind)
     else:
         current[kind]=value
 if current: rows.append(current)
 if [row['child'] for row in rows]!=names.split():
     raise SystemExit('provenance children were missing or reordered: '+repr([row['child'] for row in rows]))
-fields=('RELEASE','COMMIT','DIRTY','TIME')
 first={field: rows[0][field] for field in fields}
 if any(row[field]!=first[field] for row in rows for field in fields):
     raise SystemExit('provenance changed between children')
@@ -542,6 +545,8 @@ if any(value in ('', 'UNSET') for value in first.values()):
     raise SystemExit('provenance field was missing')
 if first['COMMIT']!=commit or first['DIRTY']!=dirty:
     raise SystemExit('provenance did not follow Git truth')
+if release and first['RELEASE']!=release or time and first['TIME']!=time:
+    raise SystemExit('provenance release or time differed from the expected clock or override')
 if any(row['CREDENTIAL']!='absent' for row in rows):
     raise SystemExit('credential reached a provenance child')
 if route=='aggregate':
@@ -567,22 +572,10 @@ PY
 printf 'cached init\n' > "$fixture/provenance-inits/cached.gradle"
 run_provenance_check
 clean_commit="$(git -C "$provenance_repo" rev-parse HEAD)"
-assert_same_provenance "$clean_commit" false
-first_time="$(awk '/^TIME /{print substr($0,6); exit}' "$provenance_log")"
-first_release="$(awk '/^RELEASE /{print substr($0,9); exit}' "$provenance_log")"
-[[ "$first_time" == 2026-01-01T00:00:00Z && "$first_release" == local-20260101T000000Z ]] || {
-  echo 'The first check did not use the initial fixture clock.' >&2
-  exit 1
-}
-[[ "$(cat "$fixture/provenance.clock")" != 0 ]] || { echo 'Parity did not run after the fixture clock advanced.' >&2; exit 1; }
+assert_same_provenance "$clean_commit" false '' '' local-20260101T000000Z 2026-01-01T00:00:00Z
+[[ "$(< "$fixture/provenance.clock")" != 0 ]] || { echo 'Parity did not run after the fixture clock advanced.' >&2; exit 1; }
 run_provenance_check
-second_time="$(awk '/^TIME /{print substr($0,6); exit}' "$provenance_log")"
-second_release="$(awk '/^RELEASE /{print substr($0,9); exit}' "$provenance_log")"
-assert_same_provenance "$clean_commit" false
-[[ "$second_time" == 2026-01-01T00:00:01Z && "$second_release" == local-20260101T000001Z ]] || {
-  echo 'A later check reused the previous release identity.' >&2
-  exit 1
-}
+assert_same_provenance "$clean_commit" false '' '' local-20260101T000001Z 2026-01-01T00:00:01Z
 printf 'untracked\n' > "$provenance_repo/pixel/untracked-provenance"
 run_provenance_check
 assert_same_provenance "$clean_commit" true
@@ -595,15 +588,7 @@ run_provenance_check \
   ORCHESTRATOR_SOURCE_COMMIT="$override_commit" \
   ORCHESTRATOR_SOURCE_DIRTY='false' \
   ORCHESTRATOR_BUILD_TIME="$override_time"
-"$python_binary" -S - "$provenance_log" "$override_release" "$override_commit" "$override_time" <<'PY'
-import pathlib, sys
-text=pathlib.Path(sys.argv[1]).read_text().splitlines()
-def values(prefix):
-    return [line.split(' ', 1)[1] for line in text if line.startswith(prefix)]
-if values('RELEASE ')!=[sys.argv[2]]*3 or values('COMMIT ')!=[sys.argv[3]]*3 or values('DIRTY ')!=['false']*3 or values('TIME ')!=[sys.argv[4]]*3:
-    raise SystemExit('explicit provenance override was not preserved')
-PY
-assert_same_provenance "$override_commit" false
+assert_same_provenance "$override_commit" false '' '' "$override_release" "$override_time"
 run_provenance_check \
   ORCHESTRATOR_RELEASE_ID= \
   ORCHESTRATOR_SOURCE_COMMIT= \
