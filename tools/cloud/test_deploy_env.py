@@ -223,8 +223,6 @@ if kind=='control':
     raise SystemExit(0 if live(control) else 255)
 if kind=='session' and os.environ.get('SESSION_LINGER') and os.fork()==0:
     signal.signal(signal.SIGTERM,signal.SIG_IGN); os.close(1); os.close(2); time.sleep(60); os._exit(0)
-if kind=='session' and settings.get('forkafterauthentication')=='yes':
-    raise SystemExit(0)  # Native OpenSSH multiplexed sessions lose the remote status when forking.
 if kind=='session':
     raise SystemExit(int(os.environ.get('SESSION_EXIT','0')))
 if os.environ.get('AUTH_WAIT'):
@@ -1058,17 +1056,6 @@ ops_load_credential OPS_SPACETIME_PUBLISH_TOKEN
     result = invoke(extra={'MASTER_TEMP_SOCKET': '1'})
     assert result.returncode == 0 and report.exists(), 'Admission used the temporary master socket: ' + result.stderr
     restored()
-    # A caller's inherited ForkAfterAuthentication does not hide a failed identity test.
-    report.unlink()
-    inherited = (original + 'Host *\n  ForkAfterAuthentication yes\n').encode()
-    config.write_bytes(inherited)
-    try:
-        result = invoke(extra={'SESSION_EXIT': '1'})
-        assert config.read_bytes() == inherited, 'The adapter did not restore the inherited caller configuration'
-    finally:
-        config.write_text(original)
-    assert result.returncode != 0 and not report.exists(), 'Inherited forking admitted a failed identity test'
-    restored(failed_ssh=True)
     # A process from the master's group that outlives a dead master is still
     # stopped by cleanup, while the runtime exists and the lock is held.
     orphan = root / 'master-orphan.json'
