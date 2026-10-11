@@ -279,7 +279,7 @@ cat > "${BIN_DIR}/adb" <<'EOF_ADB'
 set -euo pipefail
 
 state_dir="${FAKE_STATE_DIR:?}"
-printf 'adb %s\n' "$*" >> "${state_dir}/transport-effects.log"
+printf 'adb %s hold=%s\n' "$*" "${FAKE_HOLD_CONNECT:-unset}" >> "${state_dir}/transport-effects.log"
 
 if [[ "${1:-}" == "-s" ]]; then
   shift 2
@@ -293,7 +293,7 @@ case "${cmd}" in
     printf 'List of devices attached\nfake-device\tdevice\n'
     ;;
   get-state)
-    if [[ "${FAKE_HOLD_CONNECT:-0}" == 1 && ! -f "${state_dir}/held" ]]; then
+    if [[ -f "${state_dir}/hold-connect" && ! -f "${state_dir}/held" ]]; then
       printf '%s\n' "$$" > "${state_dir}/adb.pid"
       printf 'held\n' > "${state_dir}/held"
       sleep 30
@@ -937,7 +937,9 @@ env.update({
     "TMPDIR": tmp,
 })
 for sig, expected in ((signal.SIGINT, 130), (signal.SIGTERM, 143)):
-    Path(state, "adb.pid").unlink(missing_ok=True)
+    for name in ("adb.pid", "held"):
+        Path(state, name).unlink(missing_ok=True)
+    Path(state, "hold-connect").write_text("1\n")
     proc = subprocess.Popen(
         [script, "--device", "fake-device", "--scope", "orchestrator", "--mode", "validate-only", "--apk", apk],
         env=env, start_new_session=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
@@ -953,7 +955,9 @@ for sig, expected in ((signal.SIGINT, 130), (signal.SIGTERM, 143)):
         time.sleep(0.05)
     if not ready:
         proc.kill()
-        raise SystemExit("signal fixture did not reach the owned adb wait: " + (proc.stdout.read() if proc.stdout else ""))
+        effects = Path(state, "transport-effects.log")
+        detail = effects.read_text() if effects.is_file() else ""
+        raise SystemExit("signal fixture did not reach the owned adb wait: " + detail + (proc.stdout.read() if proc.stdout else ""))
     os.killpg(proc.pid, sig)
     try:
         output, _ = proc.communicate(timeout=5)
