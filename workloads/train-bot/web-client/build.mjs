@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
@@ -30,7 +30,7 @@ execFileSync(
   }
 );
 
-await build({
+const built = await build({
   entryPoints: [path.join(__dirname, "src", "index.ts")],
   bundle: true,
   banner: {
@@ -41,4 +41,7 @@ await build({
   outfile: outFile,
   sourcemap: false,
   logLevel: "info",
+  write: false,
 });
+const next = Buffer.from(built.outputFiles[0].contents);
+if (!existsSync(outFile) || !readFileSync(outFile).equals(next)) writeFileSync(outFile, next);

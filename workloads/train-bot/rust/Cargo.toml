@@ -1,3 +1,8 @@
+[workspace]
+resolver = "3"
+members = [".", "server"]
+default-members = [".", "server"]
+
 [package]
 name = "train-scrape"
 version = "0.1.0"
@@ -6,10 +11,6 @@ edition = "2024"
 [[bin]]
 name = "train-bundle"
 path = "src/bundle.rs"
-
-[[bin]]
-name = "train-bot"
-path = "src/bin_runtime.rs"
 
 [dependencies]
 axum = "0.8"

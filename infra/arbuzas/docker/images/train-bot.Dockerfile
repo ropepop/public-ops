@@ -13,7 +13,7 @@ COPY workloads/shared-web /src/workloads/shared-web
 # Release archives can predate cached artifacts; always rebuild this package.
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
   --mount=type=cache,target=/src/target \
-  cargo clean --release --package train-scrape --package telegramweb \
+  cargo clean --release --package train-scrape --package train-server --package telegramweb \
   && ../scripts/ldflags.sh --rust cargo build --locked --release -j 1 \
   && cp /src/target/release/train-bot /train-bot \
   && cp /src/target/release/train-scrape /train-scrape \

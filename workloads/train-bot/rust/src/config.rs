@@ -113,6 +113,16 @@ pub struct Config {
     pub runtime_snapshot_gc_enabled: bool,
     #[serde(rename = "ReportDumpChatID")]
     pub report_dump_chat_id: i64,
+    #[serde(skip)]
+    pub commit: Option<&'static str>,
+    #[serde(skip)]
+    pub build_time: Option<&'static str>,
+    #[serde(skip)]
+    pub dirty: Option<&'static str>,
+    #[serde(skip)]
+    pub release_id: Option<&'static str>,
+    #[serde(skip)]
+    pub source_sha256: Option<&'static str>,
 }
 
 impl Config {
@@ -269,6 +279,11 @@ impl Config {
             scraper_user_agent: env("SCRAPER_USER_AGENT", "telegram-train-bot-scraper/1.0"),
             runtime_snapshot_gc_enabled: boolean("TRAIN_RUNTIME_SNAPSHOT_GC_ENABLED", false)?,
             report_dump_chat_id: integer("REPORT_DUMP_CHAT_ID", 0)?,
+            commit: None,
+            build_time: None,
+            dirty: None,
+            release_id: None,
+            source_sha256: None,
         };
         if cfg.bot_token.is_empty() {
             return Err("BOT_TOKEN is required".into());
@@ -484,5 +499,36 @@ fn runtime_state_dir(schedule: &str) -> PathBuf {
         PathBuf::from("data")
     } else {
         clean
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Config;
+
+    #[test]
+    fn baked_metadata_defaults_none_and_skips_json() {
+        let absent = Config::default();
+        assert!(
+            absent.commit.is_none()
+                && absent.build_time.is_none()
+                && absent.dirty.is_none()
+                && absent.release_id.is_none()
+                && absent.source_sha256.is_none()
+        );
+        let mut populated = absent.clone();
+        populated.commit = Some("");
+        populated.build_time = Some("2026-10-11T00:00:01Z");
+        populated.dirty = Some("clean");
+        populated.release_id = Some("release-a");
+        populated.source_sha256 = Some("ab");
+        for value in [
+            serde_json::to_value(absent).unwrap(),
+            serde_json::to_value(populated).unwrap(),
+        ] {
+            for key in ["commit", "buildTime", "dirty", "releaseId", "sourceSha256"] {
+                assert!(value.get(key).is_none(), "{key}");
+            }
+        }
     }
 }

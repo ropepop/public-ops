@@ -1,0 +1,16 @@
+[package]
+name = "train-server"
+version = "0.1.0"
+edition = "2024"
+autobins = false
+autoexamples = false
+
+[dependencies]
+train-scrape = { path = ".." }
+
+[[bin]]
+name = "train-bot"
+path = "src/main.rs"
+
+[[example]]
+name = "http_probe"

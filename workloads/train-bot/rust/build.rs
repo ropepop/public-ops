@@ -24,20 +24,6 @@ fn main() {
     )
     .unwrap();
     println!("cargo:rerun-if-changed=../internal/web/static");
-    for (name, default) in [
-        ("COMMIT", "dev"),
-        ("BUILD_TIME", "unknown"),
-        ("DIRTY", "unknown"),
-        ("RELEASE_ID", "unknown"),
-        ("SOURCE_SHA256", "unknown"),
-    ] {
-        let variable = format!("TRAIN_{name}");
-        println!("cargo:rerun-if-env-changed={variable}");
-        println!(
-            "cargo:rustc-env={variable}={}",
-            env::var(&variable).unwrap_or(default.into())
-        );
-    }
 }
 fn walk(root: &Path, dir: &Path, assets: &mut Vec<(String, String)>) {
     for entry in fs::read_dir(dir).unwrap() {

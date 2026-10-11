@@ -1668,6 +1668,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "train-server"
+version = "0.1.0"
+dependencies = [
+ "train-scrape",
+]
+
+[[package]]
 name = "try-lock"
 version = "0.2.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"

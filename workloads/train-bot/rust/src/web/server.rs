@@ -335,7 +335,7 @@ impl Server {
         let schedule = self.app.schedules.access(now);
         let date = self.app.schedules.loaded_date();
         let (available, error) = self.app.schedules.availability();
-        let mut payload = json!({"ok":true,"ready":ready,"readinessReason":reason,"now":now.seconds(),"scheduleAvailable":schedule.available,"loadedServiceDate":date,"schedule":schedule,"scheduleFallbackActive":schedule.fallback_active,"scheduleSameDayFresh":schedule.same_day_fresh,"version":{"commit":env!("TRAIN_COMMIT"),"buildTime":env!("TRAIN_BUILD_TIME"),"dirty":env!("TRAIN_DIRTY"),"releaseId":env!("TRAIN_RELEASE_ID"),"sourceSha256":env!("TRAIN_SOURCE_SHA256")},"runtime":{"instanceId":self.assets.instance},"assets":{"appJsSha256":self.assets.hash("app.js"),"appCssSha256":self.assets.hash("app.css")}});
+        let mut payload = json!({"ok":true,"ready":ready,"readinessReason":reason,"now":now.seconds(),"scheduleAvailable":schedule.available,"loadedServiceDate":date,"schedule":schedule,"scheduleFallbackActive":schedule.fallback_active,"scheduleSameDayFresh":schedule.same_day_fresh,"version":{"commit":self.cfg.commit.unwrap_or("dev"),"buildTime":self.cfg.build_time.unwrap_or("unknown"),"dirty":self.cfg.dirty.unwrap_or("unknown"),"releaseId":self.cfg.release_id.unwrap_or("unknown"),"sourceSha256":self.cfg.source_sha256.unwrap_or("unknown")},"runtime":{"instanceId":self.assets.instance},"assets":{"appJsSha256":self.assets.hash("app.js"),"appCssSha256":self.assets.hash("app.css")}});
         if let Some(metadata) = self.bundles.active().ok().flatten() {
             payload["bundle"] = json!(metadata)
         }
