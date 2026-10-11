@@ -142,6 +142,7 @@ docker() {
       [[ "$arg" != *:/stage ]] || stage="${arg%:/stage}"
     done
     printf '%s\n' "$stage" >> "$STAGES"
+    if [[ "${CANCEL_HOLD:-0}" == 1 ]]; then sleep 30; fi
     [[ "${BUILD_FAIL:-0}" != 1 ]] || return 73
     [[ -n "$stage" && -f "$stage/rust/Cargo.toml" && -f "$stage/rust/Cargo.lock" ]]
     cp "$NATIVE_BIN/arbuzas-qbittorrent-config" "$NATIVE_BIN/arbuzas-cloudflared-config" \
@@ -236,9 +237,8 @@ install_remote_config_tools
 [[ "$(stat -c '%i' "$QBITTORRENT_REMOTE_CONFIG_TOOL")" != "$inode_before" ]]
 chmod 0644 "$QBITTORRENT_REMOTE_CONFIG_TOOL"
 commands_before="$(wc -l < "$COMMANDS")"
-if install_remote_config_tools >/dev/null 2>&1; then
-  [[ "$(tail -n +"$((commands_before + 1))" "$COMMANDS")" == *'run --rm'* ]]
-fi
+install_remote_config_tools
+[[ "$(tail -n +"$((commands_before + 1))" "$COMMANDS")" == *'run --rm'* ]]
 [[ "$(stat -c '%a' "$QBITTORRENT_REMOTE_CONFIG_TOOL")" == 755 ]]
 ln "$QBITTORRENT_REMOTE_CONFIG_TOOL" "$fixture/qbit-link"
 commands_before="$(wc -l < "$COMMANDS")"
@@ -268,6 +268,14 @@ printf 'x' >> "$fixture/libexec/arbuzas-config-tools.receipt"
 commands_before="$(wc -l < "$COMMANDS")"
 install_remote_config_tools
 [[ "$(tail -n +"$((commands_before + 1))" "$COMMANDS")" == *'run --rm'* ]]
+python3 -B - "$fixture/libexec/arbuzas-config-tools.receipt" <<'PY'
+import pathlib, sys
+path = pathlib.Path(sys.argv[1])
+path.write_text(path.read_text().replace('image ', 'image  ', 1))
+PY
+commands_before="$(wc -l < "$COMMANDS")"
+install_remote_config_tools
+[[ "$(tail -n +"$((commands_before + 1))" "$COMMANDS")" == *'run --rm'* ]]
 printf 'x' >> "$QBITTORRENT_REMOTE_CONFIG_TOOL"
 commands_before="$(wc -l < "$COMMANDS")"
 install_remote_config_tools
@@ -290,6 +298,33 @@ commands_before="$(wc -l < "$COMMANDS")"
 install_remote_config_tools
 [[ "$(tail -n +"$((commands_before + 1))" "$COMMANDS")" == *'run --rm'* ]]
 cmp "$fixture/libexec/arbuzas-public-validate" "$NATIVE_BIN/arbuzas-public-validate"
+for kind in truncated relocatable; do
+  python3 -B - "$fixture/libexec/arbuzas-public-validate" "$fixture/libexec/arbuzas-config-tools.receipt" "$kind" <<'PY'
+import hashlib, pathlib, sys
+dest, receipt, kind = sys.argv[1:]
+if kind == 'truncated':
+    blob = b'\x7fELF\x02\x01' + b'\x00' * 14
+else:
+    blob = bytearray(64)
+    blob[0:4] = b'\x7fELF'
+    blob[4] = 2
+    blob[5] = 1
+    blob[16] = 1
+    blob[18] = 0x3e
+    blob[52] = 64
+    blob = bytes(blob)
+digest = hashlib.sha256(blob).hexdigest()
+pathlib.Path(dest).write_bytes(blob)
+pathlib.Path(dest).chmod(0o755)
+text = pathlib.Path(receipt).read_text().splitlines()
+text = [f'tool arbuzas-public-validate {digest}' if line.startswith('tool arbuzas-public-validate ') else line for line in text]
+pathlib.Path(receipt).write_text('\n'.join(text) + '\n')
+PY
+  commands_before="$(wc -l < "$COMMANDS")"
+  install_remote_config_tools
+  [[ "$(tail -n +"$((commands_before + 1))" "$COMMANDS")" == *'run --rm'* ]]
+  cmp "$fixture/libexec/arbuzas-public-validate" "$NATIVE_BIN/arbuzas-public-validate"
+done
 chmod 0700 "$fixture/libexec"
 if install_remote_config_tools >/dev/null 2>&1; then echo 'unsafe libexec parent accepted' >&2; exit 1; fi
 cmp "$QBITTORRENT_REMOTE_CONFIG_TOOL" "$NATIVE_BIN/arbuzas-qbittorrent-config"
@@ -310,6 +345,32 @@ cmp "$QBITTORRENT_REMOTE_CONFIG_TOOL" "$NATIVE_BIN/arbuzas-qbittorrent-config"
 [[ -z "$(find "$fixture/libexec" -name '.arbuzas-config-tools.*' -print)" ]]
 install_remote_config_tools
 cmp "$QBITTORRENT_REMOTE_CONFIG_TOOL" "$NATIVE_BIN/arbuzas-qbittorrent-config"
+exit_before="$(trap -p EXIT)"
+int_before="$(trap -p INT)"
+term_before="$(trap -p TERM)"
+archives_before="$(find /tmp -name 'arbuzas-config-source.*' -print 2>/dev/null | sort)"
+stage_count="$(wc -l < "$STAGES")"
+set -m
+CANCEL_HOLD=1
+install_remote_config_tools &
+cancel_pid=$!
+for _ in $(seq 1 100); do
+  [[ "$(wc -l < "$STAGES")" -gt "$stage_count" ]] && break
+  sleep 0.05
+done
+[[ "$(wc -l < "$STAGES")" -gt "$stage_count" ]]
+kill -TERM -- -"$cancel_pid"
+set +e
+wait "$cancel_pid"
+cancel_status=$?
+set -e
+set +m
+unset CANCEL_HOLD
+[[ "$cancel_status" == 143 ]]
+[[ ! -e "$(tail -n 1 "$STAGES")" ]]
+[[ "$(find /tmp -name 'arbuzas-config-source.*' -print 2>/dev/null | sort)" == "$archives_before" ]]
+cmp "$QBITTORRENT_REMOTE_CONFIG_TOOL" "$NATIVE_BIN/arbuzas-qbittorrent-config"
+[[ "$(trap -p EXIT)" == "$exit_before" && "$(trap -p INT)" == "$int_before" && "$(trap -p TERM)" == "$term_before" ]]
 if [[ "${CONFIG_DEPLOY_NETDATA:-0}" == 1 ]]; then
   [[ "$(cat <&4)" == "$original" ]]
   exec 4<&-
@@ -322,6 +383,12 @@ ln -s "$fixture/cloud-original" "$CLOUDFLARED_REMOTE_CONFIG_TOOL"
 if install_remote_config_tools >/dev/null 2>&1; then echo 'symlink destination accepted' >&2; exit 1; fi
 [[ -L "$CLOUDFLARED_REMOTE_CONFIG_TOOL" ]]
 cmp "$fixture/cloud-original" "$NATIVE_BIN/arbuzas-cloudflared-config"
+rm "$CLOUDFLARED_REMOTE_CONFIG_TOOL"
+cp "$fixture/cloud-original" "$CLOUDFLARED_REMOTE_CONFIG_TOOL"
+rm "$CLOUDFLARED_REMOTE_CONFIG_TOOL"
+ln -s "$fixture/missing-cloud-target" "$CLOUDFLARED_REMOTE_CONFIG_TOOL"
+if install_remote_config_tools >/dev/null 2>&1; then echo 'dangling destination accepted' >&2; exit 1; fi
+[[ -L "$CLOUDFLARED_REMOTE_CONFIG_TOOL" && ! -e "$CLOUDFLARED_REMOTE_CONFIG_TOOL" ]]
 rm "$CLOUDFLARED_REMOTE_CONFIG_TOOL"
 cp "$fixture/cloud-original" "$CLOUDFLARED_REMOTE_CONFIG_TOOL"
 
@@ -347,9 +414,12 @@ if install_remote_config_tools >/dev/null 2>&1; then echo 'failed image pull acc
 unset INSPECT_MISSING PULL_FAIL
 INSPECT_MISSING=1; export INSPECT_MISSING
 : > "$COMMANDS"
+inode_before="$(stat -c '%i' "$QBITTORRENT_REMOTE_CONFIG_TOOL")"
 install_remote_config_tools
-[[ "$(grep -c pull "$COMMANDS")" -eq 1 && "$(grep -c 'run --rm' "$COMMANDS")" -eq 1 ]]
+[[ "$(grep -c pull "$COMMANDS")" -eq 1 && "$(grep -c 'run --rm' "$COMMANDS")" -eq 0 ]]
+[[ "$(stat -c '%i' "$QBITTORRENT_REMOTE_CONFIG_TOOL")" == "$inode_before" ]]
 unset INSPECT_MISSING
+printf '\n' >> "$fixture/source/rust/src/cache-path.rs"
 NON_ELF=1; export NON_ELF
 before_public="$(sha256sum "$fixture/libexec/arbuzas-public-validate" | awk '{print $1}')"
 if install_remote_config_tools >/dev/null 2>&1; then echo 'non-ELF publication accepted' >&2; exit 1; fi

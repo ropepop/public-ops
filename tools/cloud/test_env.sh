@@ -678,7 +678,7 @@ removed="$(diff "$syntax_root/tools/cloud/check.sh" "$syntax_root/tools/cloud/ch
 rm -f "$syntax_entry" "$syntax_drain"
 new_status=0
 new_out="$(SYNTAX_ENTRY="$syntax_entry" SYNTAX_DRAIN="$syntax_drain" bash "$syntax_root/tools/cloud/check.sh" automation)" || new_status=$?
-[[ "$new_status" != 0 ]]
+[[ "$new_status" == 2 ]]
 [[ ! -e "$syntax_entry" && ! -e "$syntax_drain" ]]
 [[ "$new_out" != *'Selected source checks passed'* ]]
 rm -f "$syntax_entry" "$syntax_drain"

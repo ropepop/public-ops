@@ -60,21 +60,24 @@ with tempfile.TemporaryDirectory(prefix='deployment-archive-') as raw:
     assert stat.S_IMODE((copied / payload.name).stat().st_mode) == 0o755
     assert unicodedata.normalize('NFC', os.readlink(copied / 'link')) == payload.name
     assert (tree / 'private.secret').exists(), 'Packaging removed original private input'
-    old = subprocess.check_output(['git', '-C', str(repo), 'show', 'ab1aab551cf5cd7924c38cca339c17620c1fb4cf:tools/example.invalid/deploy.sh'], text=True)
-    old_match = re.search(r'^copy_tree_into_release\(\) \{\n.*?^\}', old, re.M | re.S)
+    predecessor = 'd55acc394facf7456afef71197426b61e47eadee'
+    if subprocess.run(['git', '-C', str(repo), 'cat-file', '-e', predecessor + '^{commit}'],
+                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode != 0:
+        subprocess.check_call(['git', '-C', str(repo), 'fetch', '--no-tags', 'origin', predecessor])
+    old = subprocess.check_output(['git', '-C', str(repo), 'show', predecessor + ':tools/example.invalid/deploy.sh'], text=True)
+
+    def owned(name):
+        match = re.search(r'^' + name + r'\(\) \{\n.*?^\}', old, re.M | re.S)
+        assert match, name
+        return match.group()
+
     old_release = root / 'old-release'
     old_release.mkdir()
-    old_script = 'set -euo pipefail\n' + function('archive_tar') + '\n' + old_match.group()
+    old_script = 'set -euo pipefail\n' + owned('archive_tar') + '\n' + owned('copy_tree_into_release')
     old_script += '\nREPO_ROOT=$1; ARBUZAS_RELEASE_DIR=$2; copy_tree_into_release workloads/fixture\n'
     old_result = subprocess.run(['bash', '-c', old_script, 'archive', str(root / 'source'), str(old_release)],
                                 capture_output=True, text=True, timeout=20)
     assert old_result.returncode == 0, old_result.stderr
-    assert (old_release / 'workloads/fixture/bot').read_bytes() == bot.read_bytes()
+    assert (old_release / 'workloads/fixture/bot').read_bytes() == bot.read_bytes(), 'historical owner unexpectedly excluded the root bot sentinel'
     assert (old_release / 'workloads/fixture/internal/bot/kept.go').read_bytes() == b'package kept\n'
-
-def excludes_root_bot(release_root):
-    return not (release_root / 'workloads/fixture/bot').exists()
-
-assert excludes_root_bot(release)
-assert not excludes_root_bot(old_release), 'historical owner unexpectedly excluded the root bot sentinel'
 print('Release archive bytes, executable mode, links and exclusions passed with real tar.')

@@ -1285,35 +1285,36 @@ config_tools_cache_query() {
     receipt=\"\${parent}/arbuzas-config-tools.receipt\"
     tools='arbuzas-qbittorrent-config arbuzas-cloudflared-config arbuzas-release-env arbuzas-tailscale-route arbuzas-jellyfin-bootstrap arbuzas-qbittorrent-storage arbuzas-deployment-validate arbuzas-public-validate'
     miss() { printf 'miss\n'; exit 0; }
+    for ancestor in /usr /usr/local; do
+      [[ -d \"\${ancestor}\" && ! -L \"\${ancestor}\" && \"\$(stat -c '%u:%g:%a' \"\${ancestor}\")\" == '0:0:755' ]] || miss
+    done
     [[ -d \"\${parent}\" && ! -L \"\${parent}\" && \"\$(stat -c '%u:%g:%a' \"\${parent}\")\" == '0:0:755' ]] || miss
     [[ -f \"\${receipt}\" && ! -L \"\${receipt}\" && \"\$(stat -c '%u:%g:%a:%h' \"\${receipt}\")\" == '0:0:644:1' ]] || miss
-    {
-      read -r key value || miss
-      [[ \"\${key}\" == image && \"\${value}\" == \"\${image_id}\" ]] || miss
-      read -r key value || miss
-      [[ \"\${key}\" == platform && \"\${value}\" == \"\${platform}\" ]] || miss
-      read -r key value || miss
-      [[ \"\${key}\" == recipe && \"\${value}\" == \"\${recipe_hash}\" ]] || miss
-      read -r key value || miss
-      [[ \"\${key}\" == source && \"\${value}\" == \"\${source_hash}\" ]] || miss
-      for tool in \${tools}; do
-        read -r key name hash || miss
-        [[ \"\${key}\" == tool && \"\${name}\" == \"\${tool}\" && \"\${hash}\" =~ ^[0-9a-f]{64}$ ]] || miss
-        path=\"\${parent}/\${tool}\"
-        [[ -f \"\${path}\" && ! -L \"\${path}\" && \"\$(stat -c '%u:%g:%a:%h' \"\${path}\")\" == '0:0:755:1' ]] || miss
-        python3 - \"\${path}\" \"\${hash}\" <<'PY' || miss
+    for tool in \${tools}; do
+      path=\"\${parent}/\${tool}\"
+      [[ -f \"\${path}\" && ! -L \"\${path}\" && \"\$(stat -c '%u:%g:%a:%h' \"\${path}\")\" == '0:0:755:1' ]] || miss
+    done
+    python3 - \"\${receipt}\" \"\${image_id}\" \"\${platform}\" \"\${recipe_hash}\" \"\${source_hash}\" <<'PY' || miss
 import hashlib, sys
-path, expected = sys.argv[1], sys.argv[2]
-data = open(path, 'rb').read()
-header = data[:20]
-if not (len(header) >= 20 and header[:4] == b'\\x7fELF' and header[4] == 2 and header[5] == 1 and header[18:20] == b'\\x3e\\x00'):
+receipt, image, platform, recipe, source = sys.argv[1:6]
+tools = ['arbuzas-qbittorrent-config', 'arbuzas-cloudflared-config', 'arbuzas-release-env', 'arbuzas-tailscale-route', 'arbuzas-jellyfin-bootstrap', 'arbuzas-qbittorrent-storage', 'arbuzas-deployment-validate', 'arbuzas-public-validate']
+data = open(receipt, 'rb').read()
+if (not data.endswith(b'\n')) or data.endswith(b'\n\n') or (b'\r' in data):
     raise SystemExit(1)
-if hashlib.sha256(data).hexdigest() != expected:
+lines = data.decode().split('\n')[:-1]
+if any(line != line.strip() or '  ' in line or '\t' in line for line in lines):
     raise SystemExit(1)
+if lines[:4] != [f'image {image}', f'platform {platform}', f'recipe {recipe}', f'source {source}'] or len(lines) != 12:
+    raise SystemExit(1)
+parent = receipt.rsplit('/', 1)[0]
+for tool, line in zip(tools, lines[4:]):
+    parts = line.split(' ')
+    if len(parts) != 3 or parts[:2] != ['tool', tool] or len(parts[2]) != 64 or any(c not in '0123456789abcdef' for c in parts[2]):
+        raise SystemExit(1)
+    blob = open(parent + '/' + tool, 'rb').read()
+    if not (len(blob) >= 64 and blob[:4] == b'\x7fELF' and blob[4] == 2 and blob[5] == 1 and blob[16:18] in (b'\x02\x00', b'\x03\x00') and blob[18:20] == b'\x3e\x00' and blob[52:54] == b'\x40\x00' and hashlib.sha256(blob).hexdigest() == parts[2]):
+        raise SystemExit(1)
 PY
-      done
-      if read -r extra; then miss; fi
-    } < \"\${receipt}\"
     printf 'hit\n'
   " 1
 }
@@ -1352,70 +1353,98 @@ config_tools_publish_eight() {
     install_root=''
     trap 'rm -rf -- \"\${stage_root}\"; [[ -z \"\${install_root}\" ]] || rm -rf -- \"\${install_root}\"' EXIT
     [[ -d \"\${stage_root}\" && ! -L \"\${stage_root}\" ]] || { echo 'unsafe native configuration staging directory' >&2; exit 1; }
-    [[ -d /usr/local/libexec && ! -L /usr/local/libexec && \"\$(stat -c '%u:%g:%a' /usr/local/libexec)\" == '0:0:755' ]] || { echo 'unsafe libexec directory' >&2; exit 1; }
-    install_root=\$(mktemp -d /usr/local/libexec/.arbuzas-config-tools.XXXXXX)
+    for ancestor in /usr /usr/local; do
+      [[ -d \"\${ancestor}\" && ! -L \"\${ancestor}\" && \"\$(stat -c '%u:%g:%a' \"\${ancestor}\")\" == '0:0:755' ]] || { echo \"unsafe configuration ancestor: \${ancestor}\" >&2; exit 1; }
+    done
+    parent=/usr/local/libexec
+    if [[ -L \"\${parent}\" ]]; then echo 'unsafe libexec directory' >&2; exit 1; fi
+    if [[ ! -e \"\${parent}\" ]]; then install -d -o root -g root -m 0755 \"\${parent}\"; fi
+    [[ -d \"\${parent}\" && ! -L \"\${parent}\" && \"\$(stat -c '%u:%g:%a' \"\${parent}\")\" == '0:0:755' ]] || { echo 'unsafe libexec directory' >&2; exit 1; }
+    install_root=\$(mktemp -d \"\${parent}/.arbuzas-config-tools.XXXXXX\")
     chmod 0700 \"\${install_root}\"
     for tool in arbuzas-qbittorrent-config arbuzas-cloudflared-config arbuzas-release-env arbuzas-tailscale-route arbuzas-jellyfin-bootstrap arbuzas-qbittorrent-storage arbuzas-deployment-validate arbuzas-public-validate; do
       source=\"\${stage_root}/native/\${tool}\"
-      destination=\"/usr/local/libexec/\${tool}\"
+      destination=\"\${parent}/\${tool}\"
       [[ -f \"\${source}\" && ! -L \"\${source}\" && -x \"\${source}\" ]] || { echo \"unsafe native configuration tool: \${tool}\" >&2; exit 1; }
-      [[ ! -e \"\${destination}\" || ( -f \"\${destination}\" && ! -L \"\${destination}\" ) ]] || { echo \"non-regular native configuration destination: \${tool}\" >&2; exit 1; }
+      if [[ -L \"\${destination}\" || ( -e \"\${destination}\" && ! -f \"\${destination}\" ) ]]; then echo \"non-regular native configuration destination: \${tool}\" >&2; exit 1; fi
       python3 - \"\${source}\" <<'PY' || { echo \"staged configuration tool is not a Linux amd64 executable: \${tool}\" >&2; exit 1; }
 import sys
-data = open(sys.argv[1], 'rb').read(20)
-raise SystemExit(0 if len(data) >= 20 and data[:4] == b'\\x7fELF' and data[4] == 2 and data[5] == 1 and data[18:20] == b'\\x3e\\x00' else 1)
+data = open(sys.argv[1], 'rb').read()
+raise SystemExit(0 if len(data) >= 64 and data[:4] == b'\x7fELF' and data[4] == 2 and data[5] == 1 and data[16:18] in (b'\x02\x00', b'\x03\x00') and data[18:20] == b'\x3e\x00' and data[52:54] == b'\x40\x00' else 1)
 PY
+      hash=\$(python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1], \"rb\").read()).hexdigest())' \"\${source}\")
+      printf '%s\\n' \"\${hash}\" > \"\${install_root}/\${tool}.sha256\"
       install -o root -g root -m 0755 \"\${source}\" \"\${install_root}/\${tool}\"
       [[ -f \"\${install_root}/\${tool}\" && ! -L \"\${install_root}/\${tool}\" && \"\$(stat -c '%u:%g:%a:%h' \"\${install_root}/\${tool}\")\" == '0:0:755:1' ]] || { echo \"unverified staged configuration tool: \${tool}\" >&2; exit 1; }
+      python3 - \"\${install_root}/\${tool}\" \"\${hash}\" <<'PY' || { echo \"unverified staged configuration tool: \${tool}\" >&2; exit 1; }
+import hashlib, sys
+data = open(sys.argv[1], 'rb').read()
+raise SystemExit(0 if len(data) >= 64 and data[:4] == b'\x7fELF' and data[4] == 2 and data[5] == 1 and data[16:18] in (b'\x02\x00', b'\x03\x00') and data[18:20] == b'\x3e\x00' and data[52:54] == b'\x40\x00' and hashlib.sha256(data).hexdigest() == sys.argv[2] else 1)
+PY
       \"\${install_root}/\${tool}\" --help >/dev/null
     done
-    receipt=/usr/local/libexec/arbuzas-config-tools.receipt
-    if [[ -e \"\${receipt}\" || -L \"\${receipt}\" ]]; then
-      [[ -f \"\${receipt}\" && ! -L \"\${receipt}\" ]] || { echo 'unsafe configuration tool receipt' >&2; exit 1; }
-      rm -f -- \"\${receipt}\"
-    fi
+    receipt=\"\${parent}/arbuzas-config-tools.receipt\"
+    if [[ -L \"\${receipt}\" || ( -e \"\${receipt}\" && ! -f \"\${receipt}\" ) ]]; then echo 'unsafe configuration tool receipt' >&2; exit 1; fi
+    rm -f -- \"\${receipt}\"
     for tool in arbuzas-qbittorrent-config arbuzas-cloudflared-config arbuzas-release-env arbuzas-tailscale-route arbuzas-jellyfin-bootstrap arbuzas-qbittorrent-storage arbuzas-deployment-validate arbuzas-public-validate; do
-      mv -fT -- \"\${install_root}/\${tool}\" \"/usr/local/libexec/\${tool}\"
+      mv -fT -- \"\${install_root}/\${tool}\" \"\${parent}/\${tool}\"
+      hash=\$(cat \"\${install_root}/\${tool}.sha256\")
+      [[ -f \"\${parent}/\${tool}\" && ! -L \"\${parent}/\${tool}\" && \"\$(stat -c '%u:%g:%a:%h' \"\${parent}/\${tool}\")\" == '0:0:755:1' ]] || { echo \"unverified published configuration tool: \${tool}\" >&2; exit 1; }
+      python3 - \"\${parent}/\${tool}\" \"\${hash}\" <<'PY' || { echo \"unverified published configuration tool: \${tool}\" >&2; exit 1; }
+import hashlib, sys
+data = open(sys.argv[1], 'rb').read()
+raise SystemExit(0 if len(data) >= 64 and data[:4] == b'\x7fELF' and data[4] == 2 and data[5] == 1 and data[16:18] in (b'\x02\x00', b'\x03\x00') and data[18:20] == b'\x3e\x00' and data[52:54] == b'\x40\x00' and hashlib.sha256(data).hexdigest() == sys.argv[2] else 1)
+PY
     done
-    receipt_tmp=\$(mktemp /usr/local/libexec/.arbuzas-config-tools.receipt.XXXXXX)
+    receipt_tmp=\$(mktemp \"\${install_root}/receipt.XXXXXX\")
     {
       printf 'image %s\\n' \"\${image_id}\"
       printf 'platform %s\\n' \"\${platform}\"
       printf 'recipe %s\\n' \"\${recipe_hash}\"
       printf 'source %s\\n' \"\${source_hash}\"
       for tool in arbuzas-qbittorrent-config arbuzas-cloudflared-config arbuzas-release-env arbuzas-tailscale-route arbuzas-jellyfin-bootstrap arbuzas-qbittorrent-storage arbuzas-deployment-validate arbuzas-public-validate; do
-        hash=\$(python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1], \"rb\").read()).hexdigest())' \"/usr/local/libexec/\${tool}\")
-        printf 'tool %s %s\\n' \"\${tool}\" \"\${hash}\"
+        printf 'tool %s %s\\n' \"\${tool}\" \"\$(cat \"\${install_root}/\${tool}.sha256\")\"
       done
     } > \"\${receipt_tmp}\"
     install -o root -g root -m 0644 \"\${receipt_tmp}\" \"\${receipt}\"
-    rm -f -- \"\${receipt_tmp}\"
+    cmp -s \"\${receipt_tmp}\" \"\${receipt}\" || { echo 'unverified configuration tool receipt' >&2; exit 1; }
     [[ -f \"\${receipt}\" && ! -L \"\${receipt}\" && \"\$(stat -c '%u:%g:%a:%h' \"\${receipt}\")\" == '0:0:644:1' ]] || { echo 'unverified configuration tool receipt' >&2; exit 1; }
   " 1
 }
 
 install_remote_config_tools() {
-  local archive="" source_hash="" image_line="" image_id="" platform="" recipe_hash="" decision="" stage_root="" status=0
-  archive="$(mktemp "${TMPDIR:-/tmp}/arbuzas-config-source.XXXXXX.tar")" || return $?
-  source_hash="$(config_tools_prepare_source "$archive")" || { rm -f -- "$archive"; return 1; }
-  [[ "$source_hash" =~ ^[0-9a-f]{64}$ ]] || { rm -f -- "$archive"; echo 'invalid configuration source identity' >&2; return 1; }
-  image_line="$(config_tools_resolve_image)" || { rm -f -- "$archive"; return 1; }
-  image_id="${image_line%% *}"
-  platform="${image_line#* }"
-  recipe_hash="$(config_tools_recipe | sha256sum | awk '{print $1}')"
-  decision="$(config_tools_cache_query "$image_id" "$platform" "$recipe_hash" "$source_hash")" || { rm -f -- "$archive"; return 1; }
-  if [[ "$decision" == hit ]]; then
-    rm -f -- "$archive"
-    return 0
-  fi
-  [[ "$decision" == miss ]] || { rm -f -- "$archive"; echo 'invalid configuration cache decision' >&2; return 1; }
-  stage_root="$(config_tools_stage_eight "$archive" "$image_id")" || { rm -f -- "$archive"; return 1; }
-  rm -f -- "$archive"
-  if ! config_tools_publish_eight "$stage_root" "$image_id" "$platform" "$recipe_hash" "$source_hash"; then
-    status=$?
-    remote_shell "rm -rf -- $(shell_quote "$stage_root")" || true
-    return "$status"
-  fi
+  (
+    local archive="" source_hash="" image_line="" image_id="" platform="" recipe_hash="" decision="" stage_root="" status=0
+    cleanup_config_tools() {
+      status=$?
+      trap - EXIT
+      [[ -z "$archive" ]] || rm -f -- "$archive" || true
+      [[ -z "$stage_root" ]] || remote_shell "rm -rf -- $(shell_quote "$stage_root")" || true
+      exit "$status"
+    }
+    trap cleanup_config_tools EXIT
+    archive="$(mktemp "${TMPDIR:-/tmp}/arbuzas-config-source.XXXXXX.tar")" || exit $?
+    source_hash="$(config_tools_prepare_source "$archive")" || exit 1
+    [[ "$source_hash" =~ ^[0-9a-f]{64}$ ]] || { echo 'invalid configuration source identity' >&2; exit 1; }
+    image_line="$(config_tools_resolve_image)" || exit 1
+    image_id="${image_line%% *}"
+    platform="${image_line#* }"
+    recipe_hash="$(config_tools_recipe | sha256sum | awk '{print $1}')"
+    decision="$(config_tools_cache_query "$image_id" "$platform" "$recipe_hash" "$source_hash")" || exit 1
+    if [[ "$decision" == hit ]]; then
+      exit 0
+    fi
+    [[ "$decision" == miss ]] || { echo 'invalid configuration cache decision' >&2; exit 1; }
+    stage_root="$(config_tools_stage_eight "$archive" "$image_id")" || exit 1
+    rm -f -- "$archive" || true
+    archive=""
+    if config_tools_publish_eight "$stage_root" "$image_id" "$platform" "$recipe_hash" "$source_hash"; then
+      stage_root=""
+    else
+      status=$?
+      exit "$status"
+    fi
+  )
 }
 
 stage_memory_report_config_to_remote() {
