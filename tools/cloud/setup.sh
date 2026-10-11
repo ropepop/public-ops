@@ -232,13 +232,16 @@ LAUNCHER
     sshd_found="$(command -v sshd || true)"
     if [[ -n "$sshd_found" && "$sshd_found" != "$sshd_launcher" ]] && sshd -V >/dev/null 2>&1; then
       :
-    elif [[ -f "$sshd_root/.sha256" ]] && (cd "$sshd_root" && sha256sum --check --status .sha256) &&
-      "$sshd_launcher" -V >/dev/null 2>&1; then
+    elif [[ -f "$sshd_root/.sha256" && -f "$sshd_launcher" && ! -L "$sshd_launcher" ]] &&
+      (cd "$sshd_root" && sha256sum --check --status .sha256) && "$sshd_launcher" -V >/dev/null 2>&1; then
       :
     else
       cloud_openssl_host || { echo 'User-local sshd requires Ubuntu 24.04 x86_64; provide a usable sshd on PATH on other hosts.' >&2; exit 1; }
+      [[ ! -L "$sshd_launcher" && ( ! -e "$sshd_launcher" || -f "$sshd_launcher" ) ]] || {
+        echo 'Refusing to replace a linked or non-regular ~/.local/bin/sshd.' >&2; exit 1;
+      }
       require_tool dpkg-deb
-      local sshd_stage sshd_path sshd_hash sshd_package sshd_package_version sshd_file sshd_files=()
+      local sshd_path sshd_hash sshd_package sshd_package_version sshd_file sshd_files=()
       while IFS=$'\t' read -r sshd_path sshd_hash sshd_package sshd_package_version; do
         sshd_file="${sshd_path##*/}"
         curl -fsSL "https://archive.ubuntu.com/ubuntu/pool/main/$sshd_path" -o "$cache/$sshd_file"
@@ -251,15 +254,24 @@ LAUNCHER
 o/openssh/openssh-server_${sshd_version#*:}_amd64.deb	dae4c1ee35cc57555f4e594805845c280350e2d40f0fecf84c6e8bb245848581	openssh-server	$sshd_version
 t/tcp-wrappers/libwrap0_7.6.q-33_amd64.deb	36118b862539868408ee056411d6e470068d14c46e5296b29bfb744770f5d2ce	libwrap0	7.6.q-33
 PACKAGES
-      sshd_stage="$(mktemp -d "$sshd_root.XXXXXX")"
-      for sshd_file in "${sshd_files[@]}"; do dpkg-deb -x "$sshd_file" "$sshd_stage"; done
-      (cd "$sshd_stage" && sha256sum usr/sbin/sshd usr/lib/x86_64-linux-gnu/libwrap.so.0 > .sha256)
-      rm -rf "$sshd_root"
-      python3 -c 'import os, sys; os.rename(sys.argv[1], sys.argv[2])' "$sshd_stage" "$sshd_root"
-      # sshd re-executes itself and needs its absolute path.
-      printf '#!/bin/sh\nexport LD_LIBRARY_PATH=%q${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}\nexec %q "$@"\n' \
-        "$sshd_root/usr/lib/x86_64-linux-gnu" "$sshd_root/usr/sbin/sshd" > "$sshd_launcher"
-      chmod 0755 "$sshd_launcher"
+      (
+        stage="" launcher=""
+        trap 'rm -rf -- ${stage:+"$stage"} ${launcher:+"$launcher"}' EXIT
+        stage="$(mktemp -d "$sshd_root.XXXXXX")"
+        for sshd_file in "${sshd_files[@]}"; do dpkg-deb -x "$sshd_file" "$stage"; done
+        # sshd re-executes itself and needs its absolute path.
+        LD_LIBRARY_PATH="$stage/usr/lib/x86_64-linux-gnu" "$stage/usr/sbin/sshd" -V >/dev/null 2>&1 || {
+          echo 'The extracted sshd cannot run on this host.' >&2; exit 1;
+        }
+        (cd "$stage" && sha256sum usr/sbin/sshd usr/lib/x86_64-linux-gnu/libwrap.so.0 > .sha256)
+        launcher="$(mktemp "$sshd_launcher.XXXXXX")"
+        printf '#!/bin/sh\nexport LD_LIBRARY_PATH=%q${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}\nexec %q "$@"\n' \
+          "$sshd_root/usr/lib/x86_64-linux-gnu" "$sshd_root/usr/sbin/sshd" > "$launcher"
+        chmod 0755 "$launcher"
+        rm -rf "$sshd_root"
+        python3 -c 'import os, sys; os.rename(sys.argv[1], sys.argv[2])' "$stage" "$sshd_root"
+        python3 -c 'import os, sys; os.replace(sys.argv[1], sys.argv[2])' "$launcher" "$sshd_launcher"
+      )
       "$sshd_launcher" -V >/dev/null 2>&1 || { echo 'The user-local sshd cannot run on this host.' >&2; exit 1; }
     fi
   fi

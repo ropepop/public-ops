@@ -133,6 +133,7 @@ if os.environ.get('FIXTURE_LINUX')=='1':
                 package.extractall(sys.argv[3])
                 for member in package.namelist():
                     if member.startswith('usr/sbin/'): os.chmod(os.path.join(sys.argv[3], member), 0o755)
+                if os.environ.get('FIXTURE_EXTRACT_FAIL')==json.loads(package.read('package.json'))['Package']: sys.exit(1)
         sys.exit(0)
     if name=='python3' and sys.argv[1:]==['-m','pip','--version']: sys.exit(0)
     if name=='python3' and sys.argv[1:2]==['-c']:
@@ -298,7 +299,7 @@ packages = {
     'o/openssh/openssh-server_9.6p1-3ubuntu13.19_amd64.deb': ('openssh-server', '1:9.6p1-3ubuntu13.19',
         'dae4c1ee35cc57555f4e594805845c280350e2d40f0fecf84c6e8bb245848581', 'usr/sbin/sshd',
         '#!/bin/sh\ncase "$0" in /*) ;; *) exit 8 ;; esac\n[ -f "${LD_LIBRARY_PATH%%:*}/libwrap.so.0" ] || exit 7\n'
-        '[ "$1" = -V ] || exit 1\necho "fixture sshd $0" >&2\n'),
+        '[ -z "$FIXTURE_SSHD_FAIL" ] || exit 9\n[ "$1" = -V ] || exit 1\necho "fixture sshd $0" >&2\n'),
     't/tcp-wrappers/libwrap0_7.6.q-33_amd64.deb': ('libwrap0', '7.6.q-33',
         '36118b862539868408ee056411d6e470068d14c46e5296b29bfb744770f5d2ce', 'usr/lib/x86_64-linux-gnu/libwrap.so.0', 'disposable library'),
 }
@@ -316,16 +317,36 @@ recipe.write_text(text)
 print(json.dumps(downloads))
 PYSSHD
 )"
-for boundary in install cache changed checksum identity host administrator; do
+sshd_snapshot() {
+  "$python_binary" -S - "$sshd_root" "$sshd_launcher" <<'PY'
+import hashlib, os, pathlib, sys
+root, launcher = map(pathlib.Path, sys.argv[1:3])
+def entry(path):
+    meta = os.lstat(path)
+    if path.is_symlink():
+        return [oct(meta.st_mode), os.readlink(path), entry(path.resolve())]
+    return [oct(meta.st_mode), hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else '']
+print([entry(launcher)] + [[str(path), entry(path)] for path in sorted(root.rglob('*'))])
+PY
+}
+for boundary in install cache changed checksum identity host administrator extract staged linked; do
   : > "$FIXTURE_COMMAND_REPORT"
-  status=0 corrupt=0 os='ubuntu 24.04' admin=0 identity=''
+  status=0 corrupt=0 os='ubuntu 24.04' admin=0 identity='' extract_fail='' sshd_fail='' before=''
   case "$boundary" in
     checksum) corrupt=1 ;; identity) identity=openssh-server ;; host) os='debian 13' ;; administrator) admin=1 ;;
     changed) printf 'changed' >> "$sshd_root/usr/sbin/sshd" ;;
+    extract) extract_fail=libwrap0 ;; staged) sshd_fail=1 ;;
+    linked) printf 'caller sshd' > "$fixture/caller-sshd"; ln -sfn "$fixture/caller-sshd" "$sshd_launcher" ;;
   esac
   [[ "$boundary" != checksum ]] || rm -rf "$sshd_root" "$sshd_launcher"
+  case "$boundary" in
+    extract|staged|linked)
+      # Invalidate the receipt to force a rebuild; the previous install must survive a failed one.
+      printf '%064d  usr/sbin/sshd\n' 0 > "$sshd_root/.sha256"
+      before="$(sshd_snapshot)" ;;
+  esac
   HOME="$fixture/home" PATH="$fixture/bin:/usr/bin:/bin" FIXTURE_LINUX=1 FIXTURE_CORRUPT="$corrupt" FIXTURE_OS="$os" \
-    FIXTURE_ADMIN="$admin" FIXTURE_WRONG_IDENTITY="$identity" \
+    FIXTURE_ADMIN="$admin" FIXTURE_WRONG_IDENTITY="$identity" FIXTURE_EXTRACT_FAIL="$extract_fail" FIXTURE_SSHD_FAIL="$sshd_fail" \
     bash "$fixture/tools/cloud/setup.sh" infra > "$fixture/sshd-$boundary.log" 2>&1 || status=$?
   "$python_binary" -S - "$FIXTURE_COMMAND_REPORT" "$boundary" "$status" <<'PY'
 import json, pathlib, sys
@@ -338,22 +359,30 @@ if boundary in ('install','changed','administrator'):
     assert status==0 and len(downloads)==2 and len(extracts)==2, (boundary, status, downloads)
 elif boundary=='cache':
     assert status==0 and not downloads and not extracts, 'A valid user-local sshd was not reused'
+elif boundary in ('extract','staged'):
+    assert status!=0 and len(downloads)==2 and len(extracts)==2, (boundary, status, downloads)
+elif boundary=='linked':
+    assert status!=0 and not downloads and not extracts, 'A linked launcher reached download or extraction'
 else:
     assert status!=0 and not extracts, 'Invalid sshd inputs reached extraction: '+boundary
     assert bool(downloads)==(boundary!='host'), 'Failure occurred at the wrong boundary: '+boundary
 PY
+  [[ -z "$before" || "$(sshd_snapshot)" == "$before" ]] || { echo "A failed sshd rebuild changed the previous install: $boundary" >&2; exit 1; }
   case "$boundary" in
     checksum) grep -Eq 'checksum|FAILED' "$fixture/sshd-$boundary.log" || exit 1 ;;
     identity) grep -Fq 'sshd package identity does not match' "$fixture/sshd-$boundary.log" || exit 1 ;;
     host) grep -Fq 'User-local sshd requires Ubuntu 24.04 x86_64' "$fixture/sshd-$boundary.log" || exit 1 ;;
+    staged) grep -Fq 'The extracted sshd cannot run on this host.' "$fixture/sshd-$boundary.log" || exit 1 ;;
+    linked) grep -Fq 'Refusing to replace a linked or non-regular' "$fixture/sshd-$boundary.log" || exit 1 ;;
   esac
-  if [[ "$status" == 0 ]]; then
+  if [[ -z "$before" && "$status" == 0 ]]; then
     [[ "$("$sshd_launcher" -V 2>&1)" == "fixture sshd $sshd_root/usr/sbin/sshd" ]] || { echo 'User-local sshd launcher is unusable.' >&2; exit 1; }
     (cd "$sshd_root" && sha256sum --check --status .sha256) || exit 1
-  elif [[ "$boundary" != host ]]; then
+  elif [[ -z "$before" && "$boundary" != host ]]; then
     [[ ! -e "$sshd_launcher" && ! -e "$sshd_root" ]] || { echo 'Rejected sshd inputs left an executable.' >&2; exit 1; }
   fi
-  ! compgen -G "$sshd_root.*" >/dev/null || { echo 'sshd staging remained.' >&2; exit 1; }
+  ! compgen -G "$sshd_root.*" >/dev/null && ! compgen -G "$sshd_launcher.*" >/dev/null ||
+    { echo "sshd staging remained: $boundary" >&2; exit 1; }
 done
 [[ "$OPS_FUTURE_RUNTIME_SECRET" == disposable-future-runtime-marker && "$OPS_TICKET_SESSION_TOKEN" == disposable-session-marker ]] || exit 1
 [[ "$HTTP_PROXY" == http://fixture.invalid:8123 && "$SSH_AUTH_SOCK" == "$FIXTURE_AGENT" && "$GIT_CONFIG_COUNT" == 0 ]] || exit 1

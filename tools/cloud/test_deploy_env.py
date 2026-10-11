@@ -223,6 +223,8 @@ if kind=='control':
     raise SystemExit(0 if live(control) else 255)
 if kind=='session' and os.environ.get('SESSION_LINGER') and os.fork()==0:
     signal.signal(signal.SIGTERM,signal.SIG_IGN); os.close(1); os.close(2); time.sleep(60); os._exit(0)
+if kind=='session' and settings.get('forkafterauthentication')=='yes':
+    raise SystemExit(0)  # Native OpenSSH multiplexed sessions lose the remote status when forking.
 if kind=='session':
     raise SystemExit(int(os.environ.get('SESSION_EXIT','0')))
 if os.environ.get('AUTH_WAIT'):
@@ -265,7 +267,13 @@ for setting, name in [('SSH_LOG_KIND','ssh-check.log'),('DAEMON_LOG_KIND','tails
             path.mkdir()
 if kind=='master' and os.environ.get('AUTH_EXIT','0')=='0':
     time.sleep(float(os.environ.get('MASTER_DELAY','0')))
-    listener=socket.socket(socket.AF_UNIX); listener.bind(control); listener.listen()
+    listener=socket.socket(socket.AF_UNIX)
+    if os.environ.get('MASTER_TEMP_SOCKET'):
+        # Like OpenSSH, listen on <ControlPath>.<16 chars> before taking the final name.
+        listener.bind(control+'.0123456789abcdef'); listener.listen(); time.sleep(1)
+        os.rename(control+'.0123456789abcdef',control)
+    else:
+        listener.bind(control); listener.listen()
     while True:
         listener.accept()[0].close()
 raise SystemExit(int(os.environ.get('AUTH_EXIT','0')))
@@ -1045,6 +1053,20 @@ ops_load_credential OPS_SPACETIME_PUBLISH_TOKEN
             assert diagnostic['ssh_exit'] == 1 and diagnostic['ssh_authenticated'] is True, diagnostic
             assert leak not in result.stdout + result.stderr
         restored(failed_ssh=session_exit == '1')
+    # Readiness waits for the final socket name, not OpenSSH's temporary one.
+    report.unlink(missing_ok=True)
+    result = invoke(extra={'MASTER_TEMP_SOCKET': '1'})
+    assert result.returncode == 0 and report.exists(), 'Admission used the temporary master socket: ' + result.stderr
+    restored()
+    # A caller's inherited ForkAfterAuthentication does not hide a failed identity test.
+    report.unlink()
+    config.write_text(original + 'Host *\n  ForkAfterAuthentication yes\n')
+    try:
+        result = invoke(extra={'SESSION_EXIT': '1'})
+    finally:
+        config.write_text(original)
+    assert result.returncode != 0 and not report.exists(), 'Inherited forking admitted a failed identity test'
+    restored(failed_ssh=True)
     # A process from the master's group that outlives a dead master is still
     # stopped by cleanup, while the runtime exists and the lock is held.
     orphan = root / 'master-orphan.json'
@@ -1365,6 +1387,7 @@ if mode=='healthy':
     out['socket']=path.is_socket() and path.name.startswith('master-') and oct(path.parent.stat().st_mode & 0o777)
     out['user']=ssh('example.invalid','id -un').stdout.strip()
     out['exits']=[ssh('example.invalid',run).returncode,ssh('example.invalid','true').returncode]
+    out['status']=ssh('example.invalid','exit 3').returncode
     subprocess.run([probe,'grandchild'],close_fds=False,check=True)
     out['clean']=[clean(os.getpid()),clean(master)]+[clean(pid) for pid in proxy_pids()]
 elif mode=='die-before':
@@ -1373,7 +1396,9 @@ elif mode=='die-before':
         time.sleep(0.01)
     out['exits']=[ssh('example.invalid',run).returncode]
 elif mode=='die-during':
-    client=subprocess.Popen(['ssh','example.invalid',run+'; exec sleep 30'],close_fds=False,stdin=subprocess.DEVNULL)
+    # Record the loopback server's sleep before the counter so cleanup can stop exactly it.
+    remote='echo $$ > '+shlex.quote(counter+'.sleep-pid')+'; '+run+'; exec sleep 30'
+    client=subprocess.Popen(['ssh','example.invalid',remote],close_fds=False,stdin=subprocess.DEVNULL)
     deadline=time.monotonic()+10
     while not pathlib.Path(counter).read_text():
         assert time.monotonic()<deadline; time.sleep(0.01)
@@ -1411,10 +1436,15 @@ raise SystemExit(out['exits'][-1])
                     return count, connections
                 time.sleep(0.05)
         native_fd = root / 'native-fd-report'
-        result = native_run('healthy', {'FD_REPORT': str(native_fd)})
+        # The generated server default overrides a caller's inherited forking.
+        config.write_text(original + 'Host example.invalid\n  ForkAfterAuthentication yes\n')
+        try:
+            result = native_run('healthy', {'FD_REPORT': str(native_fd)})
+        finally:
+            config.write_text(original)
         assert result.returncode == 0, result.stderr + ''.join(path.read_text() for path in temp.glob('ops-ssh-error.*'))
         out = json.loads(native_result.read_text())
-        assert out['socket'] == '0o700' and out['user'] == account.pw_name and out['exits'] == [0, 0], out
+        assert out['socket'] == '0o700' and out['user'] == account.pw_name and out['exits'] == [0, 0] and out['status'] == 3, out
         assert all(out['clean']) and len(out['clean']) == 3, 'Master, proxy or delegated command kept the lock or binding'
         assert authentications() == (1, 1), 'Native commands did not reuse the one network authentication'
         assert counter.read_text() == 'run\n'
@@ -1499,6 +1529,24 @@ with open(lock) as handle:
             restored()
         print('Native SSH cancellation: INT/TERM/HUP stopped command, master and proxy before config, runtime and unlock.')
     finally:
+        remote_sleep = native / 'executions.sleep-pid'
+        if remote_sleep.exists():
+            pid = int(remote_sleep.read_text())
+            try:
+                if Path('/proc/%d/cmdline' % pid).read_bytes().split(b'\0')[:2] == [b'sleep', b'30']:
+                    os.kill(pid, signal.SIGKILL)
+            except (FileNotFoundError, ProcessLookupError):
+                pass
+            def reaped():
+                try:
+                    return (Path('/proc/%d/stat' % pid).read_text().rsplit(')', 1)[1].split()[0] == 'Z'
+                            or Path('/proc/%d/cmdline' % pid).read_bytes().split(b'\0')[:2] != [b'sleep', b'30'])
+                except FileNotFoundError:
+                    return True
+            deadline = time.monotonic() + 5
+            while not reaped():
+                assert time.monotonic() < deadline, 'Loopback server sleep outlived the native fixture'
+                time.sleep(0.05)
         if sshd_process is not None:
             try:
                 os.killpg(sshd_process.pid, signal.SIGTERM)
