@@ -8,6 +8,7 @@ import tarfile
 import json
 import os
 from pathlib import Path
+import pwd
 import shutil
 import shlex
 import signal
@@ -66,6 +67,29 @@ if '--version' in sys.argv:
 if os.environ.get('NETWORK_CALL_REPORT'):
     with pathlib.Path(os.environ['NETWORK_CALL_REPORT']).open('a') as output:
         output.write(json.dumps(sys.argv[1:])+'\\n')
+if 'nc' in sys.argv:
+    # Native SSH tests count network authentications at this proxy.
+    import selectors,socket
+    if os.environ.get('PROXY_REPORT'):
+        with pathlib.Path(os.environ['PROXY_REPORT']).open('a') as output:
+            output.write(json.dumps({'pid':os.getpid()})+'\\n')
+    if not os.environ.get('LOOPBACK_SSHD_PORT'):
+        print('fixture route unavailable',file=sys.stderr); raise SystemExit(1)
+    remote=socket.create_connection(('127.0.0.1',int(os.environ['LOOPBACK_SSHD_PORT'])))
+    selector=selectors.DefaultSelector()
+    selector.register(0,selectors.EVENT_READ); selector.register(remote,selectors.EVENT_READ)
+    while True:
+        for item,_ in selector.select():
+            if item.fileobj==0:
+                data=os.read(0,65536)
+                if not data:
+                    selector.unregister(0); remote.shutdown(socket.SHUT_WR)
+                else:
+                    remote.sendall(data)
+            else:
+                data=remote.recv(65536)
+                if not data: raise SystemExit(0)
+                os.write(1,data)
 if 'status' in sys.argv:
     count=pathlib.Path(os.environ['NETWORK_STATUS_COUNT'])
     number=int(count.read_text())+1 if count.exists() else 1
@@ -128,23 +152,79 @@ with open(os.environ['FD_REPORT'],'a') as out:
     (bin_dir / 'socat').write_text('#!/bin/sh\nexit 0\n')
     (bin_dir / 'mktemp').write_text('''#!/bin/bash
 ''' + probe_line + '''if [[ "${ERROR_LOG_ALLOCATION_FAIL:-}" == 1 && "${1:-}" == *ops-ssh-error.* ]]; then exit 1; fi
+if [[ "${1:-}" == -d && "${2:-}" == */ops-deploy.* && -n "${RUNTIME_REPORT:-}" ]]; then
+  created="$(''' + shlex.quote(MKTEMP) + ''' "$@")" || exit
+  printf '%s\\n' "$created" >> "$RUNTIME_REPORT"
+  printf '%s\\n' "$created"
+  exit
+fi
 exec ''' + shlex.quote(MKTEMP) + ''' "$@"
 ''')
     # Native OpenSSH parses the generated config. The auth double protects the
-    # independent lifecycle contract without contacting production.
+    # independent lifecycle contract without contacting production: a master or
+    # unmultiplexed session is the one network authentication ('ssh' call);
+    # -O and sessions through a live control socket stay local. NATIVE_SSH runs
+    # the real client with the task config, which it otherwise reads from the passwd home.
     (bin_dir / 'ssh').write_text('''#!/usr/bin/env python3
-import json,os,pathlib,stat,subprocess,sys,time
+import json,os,pathlib,signal,socket,stat,subprocess,sys,time
 assert not os.environ.get('OPS_TICKET_SESSION_TOKEN'), 'SSH inherited Ticket browser session'
 assert 'OPS_FUTURE_RUNTIME_SECRET' not in os.environ, 'SSH inherited unknown runtime input'
 if os.environ.get('CHECK_ONLY'):
     assert not any(os.environ.get(name) for name in ['OPS_ANDROID_KEYSTORE_B64','OPS_ANDROID_KEYSTORE_FILE','OPS_ANDROID_KEYSTORE_PASSWORD','OPS_ANDROID_KEY_ALIAS','OPS_ANDROID_KEY_PASSWORD']), 'Connection check inherited signing inputs'
     assert not any(path.read_bytes()==b'disposable-keystore-marker' for path in pathlib.Path(os.environ['TMPDIR']).rglob('*') if path.is_file()), 'Connection check materialized signing identity'
+native=[os.environ['REAL_SSH'],'-F',os.environ['HOME']+'/.ssh/config']
 if '-G' in sys.argv:
-    raise SystemExit(subprocess.run([os.environ['REAL_SSH'],'-F',os.environ['HOME']+'/.ssh/config',*sys.argv[1:]]).returncode)
+    raise SystemExit(subprocess.run([*native,*sys.argv[1:]]).returncode)
+settings=dict(line.split(' ',1) for line in subprocess.run([*native,'-G',*sys.argv[1:]],capture_output=True,text=True).stdout.splitlines() if ' ' in line)
+control=settings.get('controlpath')
+def live(path):
+    try:
+        with socket.socket(socket.AF_UNIX) as client:
+            client.connect(path)
+        return True
+    except (OSError, TypeError):
+        return False
+kind='master' if '-M' in sys.argv else 'control' if '-O' in sys.argv else 'session' if live(control) else 'auth'
+if os.environ.get('FD_REPORT'):
+    subprocess.run([''' + repr(str(fd_probe)) + ''','ssh-'+kind],close_fds=False,check=True)
 pathlib.Path(os.environ['NETWORK_SSH_STARTED_FILE']).touch()
+if kind=='master' and os.environ.get('MASTER_PID_FILE'):
+    pathlib.Path(os.environ['MASTER_PID_FILE']).write_text(str(os.getpid()))
+orphan=pathlib.Path(os.environ.get('MASTER_ORPHAN') or os.devnull)
+if kind=='master' and os.environ.get('MASTER_ORPHAN') and os.fork():
+    while not orphan.with_name(orphan.name+'.pid').exists():
+        time.sleep(0.01)
+elif kind=='master' and os.environ.get('MASTER_ORPHAN'):
+    import fcntl
+    def stopped(*_):
+        probe=os.open(pathlib.Path(os.environ['HOME'])/'.local/state/ops-cloud/tailscale/runner.lock',os.O_RDONLY)
+        try:
+            fcntl.flock(probe,fcntl.LOCK_EX|fcntl.LOCK_NB); held=False
+        except BlockingIOError:
+            held=True
+        orphan.write_text(json.dumps({'held':held,'runtime':os.path.isdir(os.path.dirname(control))})); os._exit(0)
+    signal.signal(signal.SIGTERM,stopped)
+    orphan.with_name(orphan.name+'.pid').write_text(str(os.getpid()))
+    while True:
+        time.sleep(1)
+if os.environ.get('NATIVE_SSH'):
+    if kind=='master' and os.environ.get('NATIVE_OCCUPY_CONTROL'):
+        pathlib.Path(control).write_text('not-a-socket')
+    if kind=='master' and os.environ.get('NATIVE_MASTER_DIE') and os.fork()==0:
+        master=os.getppid()
+        while not (os.path.exists(control) and stat.S_ISSOCK(os.stat(control).st_mode)):
+            time.sleep(0.005)
+        os.kill(master,signal.SIGKILL); os._exit(0)
+    os.execv(native[0],[*native,*sys.argv[1:]])
 if os.environ.get('NETWORK_CALL_REPORT'):
     with pathlib.Path(os.environ['NETWORK_CALL_REPORT']).open('a') as output:
-        output.write(json.dumps(['ssh',*sys.argv[1:]])+'\\n')
+        output.write(json.dumps(['ssh' if kind in {'master','auth'} else 'ssh-'+kind,*sys.argv[1:]])+'\\n')
+if kind=='control':
+    raise SystemExit(0 if live(control) else 255)
+if kind=='session' and os.environ.get('SESSION_LINGER') and os.fork()==0:
+    signal.signal(signal.SIGTERM,signal.SIG_IGN); os.close(1); os.close(2); time.sleep(60); os._exit(0)
+if kind=='session':
+    raise SystemExit(int(os.environ.get('SESSION_EXIT','0')))
 if os.environ.get('AUTH_WAIT'):
     pathlib.Path(os.environ['AUTH_WAIT']).write_text(json.dumps({'pid':os.getpid()}))
     time.sleep(120)
@@ -183,6 +263,11 @@ for setting, name in [('SSH_LOG_KIND','ssh-check.log'),('DAEMON_LOG_KIND','tails
         path.unlink()
         if os.environ[setting] == 'directory':
             path.mkdir()
+if kind=='master' and os.environ.get('AUTH_EXIT','0')=='0':
+    time.sleep(float(os.environ.get('MASTER_DELAY','0')))
+    listener=socket.socket(socket.AF_UNIX); listener.bind(control); listener.listen()
+    while True:
+        listener.accept()[0].close()
 raise SystemExit(int(os.environ.get('AUTH_EXIT','0')))
 ''')
     for p in bin_dir.iterdir():
@@ -213,10 +298,12 @@ exec ''' + shlex.quote(shutil.which('python3')) + ''' "$@"
     unrelated.write_bytes(b'unrelated-private-file')
     unrelated.chmod(0o640)
     daemon_pid_file = root / 'daemon.pid'
+    master_pid_file = root / 'master.pid'
     daemon_state_file = root / 'daemon-state'
     status_count = root / 'status-count'
     ssh_started = root / 'ssh-started'
     ready_status = root / 'ready-status.json'
+    runtime_report = root / 'runtimes'
     ready = {'BackendState': 'Running', 'Self': {'TailscaleIPs': ['192.0.2.1']},
              'Peer': {target: {'TailscaleIPs': [address], 'InNetworkMap': True,
                                'InEngine': False, 'Active': False, 'Online': False}
@@ -225,7 +312,8 @@ exec ''' + shlex.quote(shutil.which('python3')) + ''' "$@"
     env = dict(os.environ, HOME=str(home), TMPDIR=str(temp), PATH=str(bin_dir) + ':' + os.environ['PATH'], REAL_SSH=SSH,
                NETWORK_STATUS_COUNT=str(status_count),
                NETWORK_SSH_STARTED_FILE=str(ssh_started), NETWORK_READY_STATUS_FILE=str(ready_status),
-               DAEMON_PID_FILE=str(daemon_pid_file), DAEMON_STATE_FILE=str(daemon_state_file))
+               DAEMON_PID_FILE=str(daemon_pid_file), DAEMON_STATE_FILE=str(daemon_state_file),
+               MASTER_PID_FILE=str(master_pid_file), RUNTIME_REPORT=str(runtime_report))
     env.update(OPS_DEPLOY_SSH_KEY_B64=base64.b64encode(key.read_bytes()).decode(),
                OPS_DEPLOY_KNOWN_HOSTS_B64=base64.b64encode(('192.0.2.1 ' + key.with_suffix('.pub').read_text()).encode()).decode(),
                OPS_TAILSCALE_OAUTH_SECRET='tskey-client-disposable-fixture-oauth-marker',
@@ -256,7 +344,11 @@ assert stat.S_IMODE(key.parent.stat().st_mode)==0o700
 assert settings['stricthostkeychecking']=='true'
 assert settings['controlmaster']=='false' and settings['controlpersist']=='no'
 assert settings['loglevel']=='INFO', 'Preflight verbosity changed delegated SSH configuration'
-assert 'controlpath' not in settings
+if sys.argv[1]=='example.invalid':
+    control=pathlib.Path(settings['controlpath'])
+    assert control.parent==key.parent and control.name.startswith('master-') and stat.S_ISSOCK(control.stat().st_mode), 'Server command did not receive the live private master socket'
+else:
+    assert 'controlpath' not in settings
 assert settings['proxycommand'].endswith(sys.argv[2])
 assert '--socket='+str(key.parent/'tailscale.sock') in settings['proxycommand']
 assert settings['hostname']==sys.argv[3]
@@ -313,12 +405,15 @@ else:
             assert config.read_text() == original and stat.S_IMODE(config.stat().st_mode) == 0o644
         else:
             assert not config.exists()
-        assert not list(temp.glob('ops-deploy.*')), 'Task credentials or sockets remained'
+        runtimes = runtime_report.read_text().splitlines() if runtime_report.exists() else []
+        assert not [runtime for runtime in runtimes if os.path.lexists(runtime)], 'Task credentials or sockets remained'
+        runtime_report.unlink(missing_ok=True)
         errors = list(temp.glob('ops-ssh-error.*'))
         assert len(errors) == (1 if failed_ssh else 0), 'Successful/cancelled task retained errors or failed task lost its original error'
         for error in errors:
             assert error.is_file() and not error.is_symlink() and stat.S_IMODE(error.stat().st_mode) == 0o600
             assert error.stat().st_uid == os.getuid()
+            assert error.parent == temp
             error.unlink()
         assert unrelated.read_bytes() == b'unrelated-private-file' and stat.S_IMODE(unrelated.stat().st_mode) == 0o640
         if daemon_state_file.exists():
@@ -332,10 +427,11 @@ else:
             assert stat.S_IMODE((persistent / 'runner.lock').stat().st_mode) == 0o600
             with (persistent / 'runner.lock').open() as lock:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        if daemon_pid_file.exists():
-            state = subprocess.run(['ps', '-p', daemon_pid_file.read_text(), '-o', 'stat='], capture_output=True, text=True)
-            assert not state.stdout.strip() or state.stdout.strip().startswith('Z'), 'Task VPN process remained'
-            daemon_pid_file.unlink()
+        for pid_file, name in [(daemon_pid_file, 'VPN'), (master_pid_file, 'SSH master')]:
+            if pid_file.exists():
+                state = subprocess.run(['ps', '-p', pid_file.read_text(), '-o', 'stat='], capture_output=True, text=True)
+                assert not state.stdout.strip() or state.stdout.strip().startswith('Z'), 'Task ' + name + ' process remained'
+                pid_file.unlink()
 
     signing_names = ['OPS_ANDROID_KEYSTORE_B64', 'OPS_ANDROID_KEYSTORE_FILE', 'OPS_ANDROID_KEYSTORE_PASSWORD',
                      'OPS_ANDROID_KEY_ALIAS', 'OPS_ANDROID_KEY_PASSWORD']
@@ -725,7 +821,7 @@ ops_load_credential OPS_SPACETIME_PUBLISH_TOKEN
         assert result.returncode != 0 and not report.exists(), 'Invalid peer map admitted deployment'
         assert 'peer-map prerequisite failed' in result.stderr and 'PRIVATE-LEAK-MARKER' not in result.stdout + result.stderr
         calls = [json.loads(line) for line in readiness_calls.read_text().splitlines()]
-        assert not any(call[0] == 'ssh' or 'ping' in call or 'nc' in call for call in calls), 'Invalid peer map reached an external connection'
+        assert not any(call[0].startswith('ssh') or 'ping' in call or 'nc' in call for call in calls), 'Invalid peer map reached an external connection'
         restored()
     # Spend part of the existing native-up budget, then keep only an unrelated
     # peer. A fresh 30-second budget after up would make this take 50 seconds.
@@ -740,7 +836,7 @@ ops_load_credential OPS_SPACETIME_PUBLISH_TOKEN
     assert 'peer-map prerequisite failed: startup deadline expired' in result.stderr
     calls = [json.loads(line) for line in readiness_calls.read_text().splitlines()]
     assert sum('up' in call for call in calls) == 1 and sum('status' in call for call in calls) > 1
-    assert not any(call[0] == 'ssh' or 'ping' in call or 'nc' in call for call in calls)
+    assert not any(call[0].startswith('ssh') or 'ping' in call or 'nc' in call for call in calls)
     print('Peer readiness shared startup budget: %.2fs with 20s spent in native up; no SSH or deployment.' % elapsed)
     restored()
     for provider in ['mac', 'cursor', 'cloud']:
@@ -756,6 +852,8 @@ ops_load_credential OPS_SPACETIME_PUBLISH_TOKEN
         assert result.returncode == 0, result.stderr
         proof = json.loads(report.read_text())
         assert not Path(proof['runtime']).exists()
+        # Only the server master socket needs a short runtime base; Pixel keeps TMPDIR.
+        assert target == 'server' or Path(proof['runtime']).parent == temp, proof['runtime']
         restored()
     for fields in [{'OPS_DEPLOY_SSH_KEY_B64': ''}, {'OPS_TAILSCALE_OAUTH_SECRET': ''},
                    {'OPS_TAILSCALE_OAUTH_SECRET': 'invalid oauth marker'},
@@ -928,6 +1026,55 @@ ops_load_credential OPS_SPACETIME_PUBLISH_TOKEN
     assert not state.stdout.strip() or state.stdout.strip().startswith('Z'), 'Local diagnostics left a process alive'
     print('Local failure diagnosis: %.2fs; original exit/error retained and no second target connection.' % elapsed)
     restored(failed_ssh=True)
+    # Server admission authenticates once in the master; its local check and the
+    # identity test reuse it. A failing identity test is not a master failure.
+    for session_exit in ['0', '1']:
+        network_calls.unlink(missing_ok=True)
+        report.unlink(missing_ok=True)
+        result = invoke(extra={'NETWORK_CALL_REPORT': str(network_calls), 'SESSION_EXIT': session_exit,
+                               'AUTH_DEBUG': 'authenticated', 'AUTH_DEBUG_SECRET': leak})
+        calls = [json.loads(line)[0] for line in network_calls.read_text().splitlines() if json.loads(line)[0].startswith('ssh')]
+        assert calls == ['ssh', 'ssh-control', 'ssh-session'], calls
+        if session_exit == '0':
+            assert result.returncode == 0 and report.exists(), result.stderr
+        else:
+            diagnostic = json.loads(next(line.removeprefix('Cursor network diagnostic: ') for line in result.stderr.splitlines()
+                                         if line.startswith('Cursor network diagnostic: ')))
+            assert result.returncode != 0 and not report.exists(), 'Failed identity test ran the deployment child'
+            # The identity test appends to the master's private log rather than replacing it.
+            assert diagnostic['ssh_exit'] == 1 and diagnostic['ssh_authenticated'] is True, diagnostic
+            assert leak not in result.stdout + result.stderr
+        restored(failed_ssh=session_exit == '1')
+    # A process from the master's group that outlives a dead master is still
+    # stopped by cleanup, while the runtime exists and the lock is held.
+    orphan = root / 'master-orphan.json'
+    result = invoke(extra={'AUTH_EXIT': '255', 'MASTER_ORPHAN': str(orphan)}, command=['true'])
+    assert result.returncode != 0 and 'Authenticated server preflight failed' in result.stderr, result.stderr
+    orphan_pid = Path(str(orphan) + '.pid').read_text()
+    try:
+        assert orphan.exists(), 'Cleanup did not stop the surviving master child'
+        assert json.loads(orphan.read_text()) == {'held': True, 'runtime': True}, 'Master child outlived runtime cleanup or unlock'
+    finally:
+        try:
+            os.kill(int(orphan_pid), signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    restored(failed_ssh=True)
+    # A passing identity test whose group cleanup ends after the admission
+    # deadline does not admit, although the master is still live.
+    network_calls.unlink(missing_ok=True)
+    report.unlink(missing_ok=True)
+    started = time.monotonic()
+    result = invoke(extra={'NETWORK_CALL_REPORT': str(network_calls), 'MASTER_DELAY': '16', 'SESSION_LINGER': '1'})
+    elapsed = time.monotonic() - started
+    assert result.returncode != 0 and not report.exists(), 'Late admission ran the deployment child'
+    diagnostic = json.loads(next(line.removeprefix('Cursor network diagnostic: ') for line in result.stderr.splitlines()
+                                 if line.startswith('Cursor network diagnostic: ')))
+    calls = [json.loads(line)[0] for line in network_calls.read_text().splitlines() if json.loads(line)[0].startswith('ssh')]
+    assert calls == ['ssh', 'ssh-control', 'ssh-session'] and diagnostic['ssh_exit'] == 124, (calls, diagnostic)
+    assert 20 <= elapsed < 26, elapsed
+    print('Late admission: %.2fs; identity cleanup past the deadline did not delegate.' % elapsed)
+    restored(failed_ssh=True)
     # The native kernel lock holds the entire shared connection/config lifetime.
     # A cancelled waiter must leave the active daemon and deployment untouched.
     command = ['python3', '-c', inspect, 'example.invalid', 'nc 192.0.2.1 22', '192.0.2.1', str(report), 'wait']
@@ -949,14 +1096,19 @@ ops_load_credential OPS_SPACETIME_PUBLISH_TOKEN
                 raise AssertionError('An active task did not hold the native connection lock')
         active_config = config.read_bytes()
         active_daemon = daemon_pid_file.read_text()
+        active_master = master_pid_file.read_text()
+        def active_untouched():
+            alive = subprocess.run(['ps', '-p', active_master, '-o', 'stat='], capture_output=True, text=True).stdout.strip()
+            return (config.read_bytes() == active_config and daemon_pid_file.read_text() == active_daemon
+                    and master_pid_file.read_text() == active_master and alive and not alive.startswith('Z'))
         second = invoke(command=['python3', '-c', 'import pathlib,sys; pathlib.Path(sys.argv[1]).touch()', str(waiting_report)], background=True, provider='cloud')
         time.sleep(0.4)
         assert second.poll() is None and not waiting_report.exists()
-        assert config.read_bytes() == active_config and daemon_pid_file.read_text() == active_daemon
+        assert active_untouched(), 'A waiting task changed the active connection'
         os.kill(second.pid, signal.SIGTERM)
         second.communicate(timeout=5)
         assert second.returncode != 0 and first.poll() is None
-        assert config.read_bytes() == active_config and daemon_pid_file.read_text() == active_daemon
+        assert active_untouched(), 'A cancelled waiter changed the active connection'
     finally:
         for process in [second, first]:
             if process is not None and process.poll() is None:
@@ -1042,7 +1194,7 @@ open(sys.argv[2], "w").write(str(child.pid))
             time.sleep(0.05)
         records = [json.loads(line) for line in fd_report.read_text().splitlines()]
         assert [record['argv'] for record in records if record['argv'][0] == 'uname'][-2:] == [['uname', '-s'], ['uname', '-m']], records
-        assert {'mktemp', 'command', 'detached'} <= {record['argv'][0] for record in records}, records
+        assert {'mktemp', 'command', 'detached', 'ssh-master', 'ssh-control', 'ssh-session'} <= {record['argv'][0] for record in records}, records
         assert all(record['fds'] == [] and not record['binding'] for record in records), records
         restored()
     finally:
@@ -1052,15 +1204,16 @@ open(sys.argv[2], "w").write(str(child.pid))
             pass
     # Exit and cancellation unlock only after runtime files, config and daemon are gone.
     observer_code = '''import fcntl, json, os, pathlib, subprocess, sys
-lock, temp, config, original, daemon_pid, out = sys.argv[1:]
+lock, runtimes, config, original, daemon_pid, master_pid, out = sys.argv[1:]
 pathlib.Path(out + '.waiting').touch()
+def state(path):
+    pid = pathlib.Path(path).read_text() if pathlib.Path(path).exists() else ''
+    return subprocess.run(['ps', '-p', pid, '-o', 'stat='], capture_output=True, text=True).stdout.strip() if pid else 'absent'
 with open(lock) as handle:
     fcntl.flock(handle, fcntl.LOCK_EX)
-    runtime = [name for name in os.listdir(temp) if name.startswith('ops-deploy.')]
+    runtime = [path for path in pathlib.Path(runtimes).read_text().splitlines() if os.path.lexists(path)]
     restored = pathlib.Path(config).read_text() == original
-    pid = pathlib.Path(daemon_pid).read_text() if pathlib.Path(daemon_pid).exists() else ''
-    state = subprocess.run(['ps', '-p', pid, '-o', 'stat='], capture_output=True, text=True).stdout.strip() if pid else ''
-    pathlib.Path(out).write_text(json.dumps({'runtime': runtime, 'config': restored, 'daemon': state}))
+    pathlib.Path(out).write_text(json.dumps({'runtime': runtime, 'config': restored, 'daemon': state(daemon_pid), 'master': state(master_pid)}))
 '''
     owned_ready, owned_go, observed = root / 'owned-ready', root / 'owned-go', root / 'observed.json'
     for finish in ['exit', 'cancel']:
@@ -1075,8 +1228,8 @@ with open(lock) as handle:
             while not owned_ready.exists():
                 assert process.poll() is None and time.monotonic() < deadline, 'Owned command did not start'
                 time.sleep(0.05)
-            observer = subprocess.Popen([sys.executable, '-c', observer_code, str(lock_path), str(temp), str(config),
-                                         original, str(daemon_pid_file), str(observed)])
+            observer = subprocess.Popen([sys.executable, '-c', observer_code, str(lock_path), str(runtime_report), str(config),
+                                         original, str(daemon_pid_file), str(master_pid_file), str(observed)])
             while not Path(str(observed) + '.waiting').exists():
                 assert observer.poll() is None and time.monotonic() < deadline, 'Lock observer did not start'
                 time.sleep(0.05)
@@ -1096,7 +1249,9 @@ with open(lock) as handle:
         assert process.returncode == 17 if finish == 'exit' else process.returncode != 0
         state = json.loads(observed.read_text())
         assert state['runtime'] == [] and state['config'], 'Lock was released before runtime/config cleanup: ' + finish
-        assert not state['daemon'] or state['daemon'].startswith('Z'), 'Lock was released before the daemon stopped: ' + finish
+        for name in ['daemon', 'master']:
+            assert state[name] != 'absent', 'Observer could not attribute the ' + name
+            assert not state[name] or state[name].startswith('Z'), 'Lock was released before the ' + name + ' stopped: ' + finish
         Path(str(observed) + '.waiting').unlink()
         restored()
     # The invoking Bash may read BASH_ENV once, as an identical plain Bash does;
@@ -1131,11 +1286,227 @@ with open(lock) as handle:
         assert process.returncode != 0
         if 'NETWORK_STATUS_WAIT' in fields and not fields.get('NETWORK_STATUS_WAIT_AFTER_SSH'):
             calls = [json.loads(line) for line in network_calls.read_text().splitlines()]
-            assert not any(call[0] == 'ssh' for call in calls), 'Cancelled readiness started SSH'
+            assert not any(call[0].startswith('ssh') for call in calls), 'Cancelled readiness started SSH'
         for pid in [proof['pid']] + ([proof['worker']] if 'worker' in proof else []):
             state = subprocess.run(['ps', '-p', str(pid), '-o', 'stat='], capture_output=True, text=True)
             assert not state.stdout.strip() or state.stdout.strip().startswith('Z'), 'A cancelled deployment process is still running'
         restored(failed_ssh=bool(fields.get('NETWORK_STATUS_WAIT_AFTER_SSH')))
+    # Native OpenSSH multiplexing against a loopback sshd this fixture owns:
+    # synthetic host/client keys, a private 0700 directory below the passwd home
+    # (StrictModes walks the real parents), and the current account in place of
+    # the production user. The double proves the configured user elsewhere.
+    found = shutil.which('sshd')
+    assert found, 'Native multiplexing proof requires sshd on PATH; run tools/cloud/setup.sh infra.'
+    # sshd re-executes itself by argv0, so it must run by an absolute path.
+    sshd = Path(found).absolute()
+    account = pwd.getpwuid(os.getuid())
+    native = Path(tempfile.mkdtemp(prefix='.ops-deploy-sshd.', dir=account.pw_dir))
+    native_adapter = repo / 'tools/cloud/deploy-env-native.sh'
+    sshd_process = None
+    try:
+        for name in ['host', 'other-host', 'client', 'other-client']:
+            subprocess.run([KEYGEN, '-q', '-t', 'ed25519', '-N', '', '-f', str(native / name)], check=True)
+        (native / 'authorized_keys').write_bytes((native / 'client.pub').read_bytes())
+        (native / 'authorized_keys').chmod(0o600)
+        with socket.socket() as probe:
+            probe.bind(('127.0.0.1', 0))
+            sshd_port = probe.getsockname()[1]
+        (native / 'sshd_config').write_text(f'''ListenAddress 127.0.0.1
+Port {sshd_port}
+HostKey {native / 'host'}
+AuthorizedKeysFile {native / 'authorized_keys'}
+AllowUsers {account.pw_name}
+UsePAM no
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+StrictModes yes
+PidFile none
+LogLevel VERBOSE
+''')
+        sshd_log = native / 'sshd.log'
+        with sshd_log.open('wb') as output:
+            sshd_process = subprocess.Popen([str(sshd), '-D', '-e', '-f', str(native / 'sshd_config')], stdin=subprocess.DEVNULL,
+                                            stdout=output, stderr=output, start_new_session=True)
+        deadline = time.monotonic() + 10
+        while True:
+            assert sshd_process.poll() is None and time.monotonic() < deadline, 'Loopback sshd did not start'
+            try:
+                socket.create_connection(('127.0.0.1', sshd_port), timeout=1).close()
+                break
+            except OSError:
+                time.sleep(0.05)
+        source = adapter.read_text()
+        assert source.count('user=ropepop') == 1
+        native_adapter.write_text(source.replace('user=ropepop', 'user=' + account.pw_name))
+        counter, proxies = native / 'executions', root / 'native-proxies.jsonl'
+        native_result, native_ready = root / 'native-result.json', root / 'native-ready.json'
+        native_code = '''import json,os,pathlib,re,shlex,signal,subprocess,sys,time
+mode,counter,proxies,lock,result,ready,probe=sys.argv[1:]
+ident=(os.stat(lock).st_dev,os.stat(lock).st_ino)
+def clean(pid):
+    base='/proc/%d/'%pid
+    for name in os.listdir(base+'fd'):
+        try:
+            meta=os.stat(base+'fd/'+name)
+        except OSError:
+            continue
+        if (meta.st_dev,meta.st_ino)==ident: return False
+    names={item.split(b'=',1)[0] for item in open(base+'environ','rb').read().split(b'\\0')}
+    return not names & {b'OPS_CLOUD_CURSOR_LOCK_FD',b'ops_cursor_lock_fd'}
+def ssh(*args):
+    return subprocess.run(['ssh',*args],capture_output=True,text=True,timeout=20,close_fds=False,stdin=subprocess.DEVNULL)
+def proxy_pids():
+    return [json.loads(line)['pid'] for line in pathlib.Path(proxies).read_text().splitlines()]
+master=int(re.search(r'pid=([0-9]+)',ssh('-O','check','example.invalid').stderr).group(1))
+run='echo run >> '+shlex.quote(counter)
+out={}
+if mode=='healthy':
+    path=pathlib.Path(dict(line.split(' ',1) for line in ssh('-G','example.invalid').stdout.splitlines())['controlpath'])
+    out['socket']=path.is_socket() and path.name.startswith('master-') and oct(path.parent.stat().st_mode & 0o777)
+    out['user']=ssh('example.invalid','id -un').stdout.strip()
+    out['exits']=[ssh('example.invalid',run).returncode,ssh('example.invalid','true').returncode]
+    subprocess.run([probe,'grandchild'],close_fds=False,check=True)
+    out['clean']=[clean(os.getpid()),clean(master)]+[clean(pid) for pid in proxy_pids()]
+elif mode=='die-before':
+    os.kill(master,signal.SIGKILL)
+    while os.path.exists('/proc/%d'%master) and not open('/proc/%d/stat'%master).read().rsplit(')',1)[1].split()[0]=='Z':
+        time.sleep(0.01)
+    out['exits']=[ssh('example.invalid',run).returncode]
+elif mode=='die-during':
+    client=subprocess.Popen(['ssh','example.invalid',run+'; exec sleep 30'],close_fds=False,stdin=subprocess.DEVNULL)
+    deadline=time.monotonic()+10
+    while not pathlib.Path(counter).read_text():
+        assert time.monotonic()<deadline; time.sleep(0.01)
+    os.kill(master,signal.SIGKILL)
+    out['exits']=[client.wait(timeout=20)]
+else:
+    pathlib.Path(ready).write_text(json.dumps([os.getpid(),master]+proxy_pids()))
+    time.sleep(120)
+pathlib.Path(result).write_text(json.dumps(out))
+raise SystemExit(out['exits'][-1])
+'''
+        native_env = {'NATIVE_SSH': '1', 'LOOPBACK_SSHD_PORT': str(sshd_port), 'PROXY_REPORT': str(proxies),
+                      'OPS_DEPLOY_SSH_KEY_B64': base64.b64encode((native / 'client').read_bytes()).decode(),
+                      'OPS_DEPLOY_KNOWN_HOSTS_B64': base64.b64encode(b'192.0.2.1 ' + (native / 'host.pub').read_bytes()).decode()}
+        def native_run(mode, extra=None, background=False):
+            for path in [proxies, native_result, native_ready]:
+                path.unlink(missing_ok=True)
+            counter.write_text('')
+            native_run.accepted = sshd_log.read_text().count('Accepted publickey')
+            args = ['bash', str(native_adapter), 'cursor', 'server', '--', 'python3', '-c', native_code, mode, str(counter),
+                    str(proxies), str(persistent / 'runner.lock'), str(native_result), str(native_ready), str(fd_probe)]
+            kwargs = dict(env=env | native_env | (extra or {}), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            if background:
+                return subprocess.Popen(args, start_new_session=True, **kwargs)
+            result = subprocess.run(args, timeout=60, **kwargs)
+            assert native_env['OPS_DEPLOY_SSH_KEY_B64'] not in result.stdout + result.stderr, 'A runtime value was printed'
+            return result
+        def authentications():
+            # Server-side receipt; the proxy report independently counts network connections.
+            deadline = time.monotonic() + 2
+            while True:
+                count = sshd_log.read_text().count('Accepted publickey') - native_run.accepted
+                connections = len(proxies.read_text().splitlines()) if proxies.exists() else 0
+                if count == connections or time.monotonic() > deadline:
+                    return count, connections
+                time.sleep(0.05)
+        native_fd = root / 'native-fd-report'
+        result = native_run('healthy', {'FD_REPORT': str(native_fd)})
+        assert result.returncode == 0, result.stderr + ''.join(path.read_text() for path in temp.glob('ops-ssh-error.*'))
+        out = json.loads(native_result.read_text())
+        assert out['socket'] == '0o700' and out['user'] == account.pw_name and out['exits'] == [0, 0], out
+        assert all(out['clean']) and len(out['clean']) == 3, 'Master, proxy or delegated command kept the lock or binding'
+        assert authentications() == (1, 1), 'Native commands did not reuse the one network authentication'
+        assert counter.read_text() == 'run\n'
+        records = [json.loads(line) for line in native_fd.read_text().splitlines()]
+        assert {'ssh-master', 'ssh-control', 'ssh-session', 'grandchild'} <= {record['argv'][0] for record in records}, records
+        assert all(record['fds'] == [] and not record['binding'] for record in records), records
+        restored()
+        print('Native SSH reuse: one authenticated master served admission and several delegated commands.')
+        # Credential, pin, route and master failures stop before the delegated command, without replay.
+        for name, extra, category in [
+            ('wrong key', {'OPS_DEPLOY_SSH_KEY_B64': base64.b64encode((native / 'other-client').read_bytes()).decode()}, 'permission_denied'),
+            ('wrong pin', {'OPS_DEPLOY_KNOWN_HOSTS_B64': base64.b64encode(b'192.0.2.1 ' + (native / 'other-host.pub').read_bytes()).decode()}, 'host_key_verification'),
+            ('route', {'LOOPBACK_SSHD_PORT': ''}, None),
+            ('known-dead master', {'NATIVE_MASTER_DIE': '1'}, None),
+            ('occupied control path', {'NATIVE_OCCUPY_CONTROL': '1'}, 'preflight_timeout'),
+        ]:
+            started = time.monotonic()
+            result = native_run('healthy', extra)
+            elapsed = time.monotonic() - started
+            assert result.returncode != 0 and not native_result.exists() and counter.read_text() == '', name
+            assert 'Authenticated server preflight failed; the deployment command was not run.' in result.stderr, name + ': ' + result.stderr
+            diagnostic = json.loads(next(line.removeprefix('Cursor network diagnostic: ') for line in result.stderr.splitlines()
+                                         if line.startswith('Cursor network diagnostic: ')))
+            assert category is None or diagnostic['ssh_error'] == category, (name, diagnostic['ssh_error'])
+            assert authentications()[1] == 1, name + ' opened another network connection'
+            assert (20 <= elapsed < 26) if category == 'preflight_timeout' else elapsed < 10, (name, elapsed)
+            restored(failed_ssh=True)
+        print('Native SSH admission failures: key, pin, route, known-dead master and occupied socket stopped before delegation.')
+        # Without a live master, OpenSSH connects again through the same pins and proxy.
+        result = native_run('die-before')
+        assert result.returncode == 0 and json.loads(native_result.read_text())['exits'] == [0], result.stderr
+        assert authentications() == (2, 2) and counter.read_text() == 'run\n'
+        restored()
+        # A command whose master dies mid-session fails with its own exit and is not replayed.
+        result = native_run('die-during')
+        assert result.returncode == 255 and json.loads(native_result.read_text())['exits'] == [255], result.stderr
+        time.sleep(0.5)
+        assert authentications() == (1, 1) and counter.read_text() == 'run\n', 'Interrupted command was replayed'
+        restored()
+        print('Native SSH fallback: dead socket reconnects; master death during a command fails once without replay.')
+        native_observer = '''import fcntl, json, os, pathlib, subprocess, sys
+lock, runtimes, config, original, pids, out = sys.argv[1:]
+pathlib.Path(out + '.waiting').touch()
+with open(lock) as handle:
+    fcntl.flock(handle, fcntl.LOCK_EX)
+    states = [subprocess.run(['ps', '-p', str(pid), '-o', 'stat='], capture_output=True, text=True).stdout.strip() for pid in json.loads(pids)]
+    pathlib.Path(out).write_text(json.dumps({'runtime': [path for path in pathlib.Path(runtimes).read_text().splitlines() if os.path.lexists(path)],
+                                             'config': pathlib.Path(config).read_text() == original, 'states': states}))
+'''
+        observed = root / 'native-observed.json'
+        for signum, code in [(signal.SIGINT, 130), (signal.SIGTERM, 143), (signal.SIGHUP, 143)]:
+            Path(str(observed) + '.waiting').unlink(missing_ok=True)
+            observed.unlink(missing_ok=True)
+            process = native_run('wait', background=True)
+            observer = None
+            try:
+                deadline = time.monotonic() + 15
+                while not native_ready.exists():
+                    assert process.poll() is None and time.monotonic() < deadline, 'Native task did not start'
+                    time.sleep(0.05)
+                pids = native_ready.read_text()
+                assert len(json.loads(pids)) == 3, pids
+                observer = subprocess.Popen([sys.executable, '-c', native_observer, str(persistent / 'runner.lock'), str(runtime_report),
+                                             str(config), original, pids, str(observed)])
+                while not Path(str(observed) + '.waiting').exists():
+                    assert observer.poll() is None and time.monotonic() < deadline, 'Lock observer did not start'
+                    time.sleep(0.05)
+                time.sleep(0.3)
+                assert observer.poll() is None, 'Lock observer acquired the lock during the task'
+                os.kill(process.pid, signum)
+                process.communicate(timeout=15)
+                observer.wait(timeout=10)
+            finally:
+                for child in [process, observer]:
+                    if child is not None and child.poll() is None:
+                        child.kill()
+                        child.communicate(timeout=5)
+            assert process.returncode == code, (signum, process.returncode)
+            state = json.loads(observed.read_text())
+            assert state['runtime'] == [] and state['config'], 'Lock was released before runtime/config cleanup'
+            assert all(not item or item.startswith('Z') for item in state['states']), ('Command, master or proxy outlived the lock', signum, state)
+            restored()
+        print('Native SSH cancellation: INT/TERM/HUP stopped command, master and proxy before config, runtime and unlock.')
+    finally:
+        if sshd_process is not None:
+            try:
+                os.killpg(sshd_process.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            sshd_process.wait(timeout=10)
+        native_adapter.unlink(missing_ok=True)
+        shutil.rmtree(native)
     mac_route()
     # Cloud homes without an SSH config retain that state after the task.
     config.unlink()

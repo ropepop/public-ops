@@ -251,12 +251,28 @@ Native clouds, including Cursor and Freebuff, use the existing OAuth scope
 `auth_keys` / `tag:ops-cursor` to
 enroll a preauthorized ephemeral node with native memory-only state per bounded
 invocation. The exclusive owner verifies the selected peer in the native map
-under its existing startup deadline before one SSH attempt. Graceful exit
+under its existing startup deadline before one SSH network authentication. Graceful exit
 logs out the node; interrupted-offline removal needs separate verification.
 Keep legacy private node files as recovery material, not active state.
 Codex uses its managed reusable ephemeral key, renewed before its recorded
 expiry within the accepted 90-day limit. Do not change permanent-device expiry
 or the global authentication period.
+
+On non-Mac hosts, server access authenticates once in a foreground OpenSSH
+master owned by the invocation. One 20-second deadline covers master startup,
+its private socket, the local `-O check` and the identity test through it,
+including group cleanup after that test; a master already known dead fails
+admission. Delegated `ssh example.invalid` commands reuse the socket
+`/tmp/ops-deploy.*/master-%C` (mode 0700), which stays inside the Unix socket
+length limit whatever `TMPDIR` is. Reuse is not atomic: if the socket is
+missing or the master has died, OpenSSH opens a new connection with the same
+pins and proxy, while a command whose master dies mid-session fails and is not
+replayed. Cleanup stops the delegated command, then the master and proxy, then
+restores SSH configuration and stops Tailscale before removing the runtime and
+releasing the lock. Mac and Pixel routes are unchanged. `setup.sh infra`
+provides the loopback `sshd` its fixture needs: an installed usable one, or the
+pinned official Ubuntu 24.04 package extracted privately without maintainer
+scripts, services or accounts.
 
 The first failed connection remains failed. Use the owner's bounded diagnostic
 and retained mode-0600 error file; keep it private and remove it after
