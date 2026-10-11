@@ -146,6 +146,33 @@ node. Its private log is `~/.local/state/ops-cloud/docker/dockerd.log`.
 The separate container gate requires actual daemon access, not installation
 alone. Keep private logs out of reports.
 
+### Freebuff Cloud
+
+Freebuff authenticates private `ropepop/ops` fetch and push through the offered
+`cloud_git` provider tool; this shell's plain Git has no credential source, so
+do not copy GitHub credentials or bind a token in the environment. Use the
+provider owner with an explicit branch for every remote operation.
+
+- Fetch and verify: fetch `main`, confirm the fetched revision is the expected
+  source, then fast-forward only. Keep the local `main` branch at the intended
+  HEAD and stop on divergence instead of resetting, rebasing or force-pushing.
+- When native `sync.py` stops because shell Git cannot authenticate, retain the
+  work and use the provider tool; do not invent a credential or a manual
+  environment workaround.
+- Publish ordinary exact-file commits with the repository's normal hooks, then
+  push the explicit `main` branch and fetch again for independent remote
+  verification. Stop on source divergence, unrelated committed paths or denied
+  access.
+
+Server build, deploy and validation reuse the same
+`tools/cloud/deploy-env.sh cloud server` owner documented under
+[Credentials and deployment access](#credentials-and-deployment-access); the
+three-file credential handoff needs no cloud secret environment setup.
+
+Workload tooling still requires its relevant setup and profile checks, and this
+provider's Docker/administrator limitations plus separate Pixel, signing, Ticket
+browser and Maincloud identities prevent claiming full ops parity.
+
 ## Credentials and deployment access
 
 Shared credential files live in `tools/cloud/credentials/`. Follow the
