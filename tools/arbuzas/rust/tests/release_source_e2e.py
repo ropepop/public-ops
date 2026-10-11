@@ -282,6 +282,8 @@ with tempfile.TemporaryDirectory(prefix="release-source-e2e-", dir="/tmp") as di
         "workloads/ticket-remote/web-client/src/generated/synthetic.ts",
         "workloads/train-bot/data/schedules/synthetic.json",
         "tools/example.invalid/rust/target/synthetic",
+        "tools/example.invalid/rust/tests/__pycache__/synthetic.pyc",
+        "workloads/qbittorrent-housekeeper/tests/__pycache__/synthetic.pyc",
         "workloads/satiksme-bot/nested/node_modules/synthetic",
     )
     for name in excluded:
@@ -317,7 +319,8 @@ with tempfile.TemporaryDirectory(prefix="release-source-e2e-", dir="/tmp") as di
         else:
             assert not shared_asset.exists(), name
         assert not any("target" in Path(path).parts or "node_modules" in Path(path).parts for path in snapshots[1])
-        assert not any((candidate / name).exists() for name in excluded), name
+        surviving = [path for path in excluded if (candidate / path).exists()]
+        assert not surviving, (name, surviving)
         archive, unpacked = temp / (name + ".tar"), temp / (name + "-unpacked")
         archive_flags = ["--no-xattrs"] + (["--no-mac-metadata"] if sys.platform == "darwin" else [])
         subprocess.run(["tar"] + archive_flags + ["-C", str(candidate), "-cf", str(archive), "."], check=True)

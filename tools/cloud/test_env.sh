@@ -104,9 +104,30 @@ name=pathlib.Path(sys.argv[0]).name
 with pathlib.Path(os.environ['FIXTURE_COMMAND_REPORT']).open('a') as report:
     report.write(json.dumps([name,*sys.argv[1:]])+'\\n')
 if os.environ.get('FIXTURE_LINUX')=='1':
-    if name in ('sudo','dpkg-query'): sys.exit(1)
-    if name in ('apt-get','curl'): sys.exit('Unexpected package installation or download')
+    if name=='sudo':
+        if os.environ.get('FIXTURE_ADMIN')!='1': sys.exit(1)
+        if sys.argv[1:]==['-n','true']: sys.exit(0)
+        os.execvp(sys.argv[2],sys.argv[2:])
+    if name=='dpkg-query': sys.exit(1)
+    if name=='apt-get': sys.exit(0 if os.environ.get('FIXTURE_ADMIN')=='1' else 'Unexpected package installation')
     if name=='id': print('1000'); sys.exit(0)
+    if name=='curl':
+        assert sys.argv[2]=='https://security.ubuntu.com/ubuntu/pool/main/o/openssl/libssl-dev_'+os.environ['FIXTURE_OPENSSL_VERSION']+'_amd64.deb', 'Unexpected download'
+        payload=pathlib.Path(os.environ['FIXTURE_OPENSSL_PACKAGE']).read_bytes()
+        pathlib.Path(sys.argv[4]).write_bytes(payload+b'corrupt' if os.environ.get('FIXTURE_CORRUPT')=='1' else payload)
+        sys.exit(0)
+    if name=='dpkg-deb':
+        import zipfile
+        with zipfile.ZipFile(sys.argv[2]) as package:
+            if sys.argv[1]=='-f':
+                metadata=json.loads(package.read('package.json'))
+                for field in sys.argv[3:]: print(field+': '+metadata[field])
+            else: package.extractall(sys.argv[3])
+        sys.exit(0)
+    if name=='python3' and sys.argv[1:2]==['-c']:
+        if 'platform.freedesktop_os_release' in sys.argv[2]: print(os.environ.get('FIXTURE_OS','ubuntu 24.04')); sys.exit(0)
+        if 'importlib.metadata' in sys.argv[2]: sys.exit(0)
+    if name=='go': print('go version go'+os.environ['FIXTURE_GO_VERSION']+' linux/amd64'); sys.exit(0)
     if name=='python3' and sys.argv[1:]==['--version']: print('Python '+os.environ['FIXTURE_PYTHON_VERSION']); sys.exit(0)
     if name in ('tailscale','tailscaled'): print(os.environ['FIXTURE_TAILSCALE_VERSION']); sys.exit(0)
     if name=='spacetime': print('spacetime tool version '+os.environ['FIXTURE_SPACETIME_VERSION']+';'); sys.exit(0)
@@ -116,12 +137,13 @@ if os.environ.get('FIXTURE_LINUX')=='1':
 if name=='python3': os.execv(%r,[%r,*sys.argv[1:]])
 if '--version' in sys.argv or 'version' in sys.argv: print('fixture version')
 ''' % (sys.argv[2], sys.argv[2], sys.argv[2])
-for name in ['git','python3','make','curl','jq','openssl','node','npm','cargo','rustc','rustup','cc','ar','pkg-config','cmake','go','spacetime','wasm-opt','tailscale','tailscaled','id','sudo','dpkg-query','apt-get','xz']:
+for name in ['git','python3','make','curl','jq','openssl','node','npm','cargo','rustc','rustup','cc','ar','pkg-config','cmake','go','spacetime','wasm-opt','tailscale','tailscaled','id','sudo','dpkg-query','dpkg-deb','apt-get','xz']:
     tool=directory/name
     tool.write_text(program)
     tool.chmod(0o755)
 PY
 chmod 0755 "$fixture/bin/uname"
+ln -s "$(command -v sha256sum)" "$fixture/bin/sha256sum"
 export OPS_FUTURE_RUNTIME_SECRET='disposable-future-runtime-marker' OPS_TICKET_SESSION_TOKEN='disposable-session-marker'
 export HTTP_PROXY='http://fixture.invalid:8123' SSH_AUTH_SOCK="$fixture/agent" FIXTURE_AGENT="$fixture/agent"
 export GIT_CONFIG_COUNT=0 FIXTURE_ORDINARY_INPUT=retained FIXTURE_COMMAND_REPORT="$fixture/commands.jsonl"
@@ -150,11 +172,26 @@ done
 printf '#!/bin/bash\ncase "$1" in -m) echo x86_64 ;; *) echo Linux ;; esac\n' > "$fixture/bin/uname"
 export FIXTURE_PYTHON_VERSION="$CLOUD_PYTHON_VERSION" FIXTURE_TAILSCALE_VERSION="$CLOUD_TAILSCALE_VERSION" \
   FIXTURE_SPACETIME_VERSION="$CLOUD_SPACETIME_VERSION" FIXTURE_BINARYEN_VERSION="$CLOUD_BINARYEN_VERSION" \
-  FIXTURE_NODE_VERSION="$CLOUD_NODE_VERSION"
+  FIXTURE_NODE_VERSION="$CLOUD_NODE_VERSION" FIXTURE_GO_VERSION="$CLOUD_GO_VERSION"
 mkdir -p "$fixture/home/example/share/ops-cloud/python-$CLOUD_PYTHON_VERSION/bin" \
   "$fixture/workloads/qbittorrent-housekeeper" "$fixture/workloads/operational-logging/spacetimedb" \
-  "$fixture/workloads/operational-logging/reporter"
+  "$fixture/workloads/operational-logging/reporter" "$fixture/workloads/tuvuma/web-client" "$fixture/workloads/tuvuma/server"
 ln -s "$fixture/bin/python3" "$fixture/home/example/share/ops-cloud/python-$CLOUD_PYTHON_VERSION/bin/python3"
+mkdir -p "$fixture/home/example/share/ops-cloud/brave"
+ln -s "$fixture/bin/git" "$fixture/home/example/share/ops-cloud/brave/brave"
+export FIXTURE_OPENSSL_PACKAGE="$fixture/openssl-package.zip" FIXTURE_OPENSSL_VERSION="$CLOUD_OPENSSL_VERSION"
+"$python_binary" - "$FIXTURE_OPENSSL_PACKAGE" "$fixture/tools/cloud/env.sh" "$CLOUD_OPENSSL_VERSION" "$CLOUD_OPENSSL_SHA256" <<'PYSSL'
+import hashlib, json, pathlib, sys, zipfile
+package, recipe = map(pathlib.Path, sys.argv[1:3])
+with zipfile.ZipFile(package, 'w') as archive:
+    archive.writestr('package.json', json.dumps({'Package':'libssl-dev','Version':sys.argv[3],'Architecture':'amd64'}))
+    for name in ('usr/include/openssl/ssl.h', 'usr/include/openssl/opensslv.h',
+                 'usr/include/x86_64-linux-gnu/openssl/opensslconf.h', 'usr/include/x86_64-linux-gnu/openssl/configuration.h',
+                 'usr/lib/x86_64-linux-gnu/libssl.a', 'usr/lib/x86_64-linux-gnu/libcrypto.a'):
+        archive.writestr(name, 'disposable '+name)
+# Substitute only the fixture's public package pin; SHA verification stays real.
+recipe.write_text(recipe.read_text().replace('CLOUD_OPENSSL_SHA256='+sys.argv[4], 'CLOUD_OPENSSL_SHA256='+hashlib.sha256(package.read_bytes()).hexdigest()))
+PYSSL
 for profile in housekeeper automation infra logging ticket tuvuma; do
   rm -f "$fixture/bin/cmake"
   case "$profile" in infra|ticket|tuvuma) cp "$fixture/bin/cc" "$fixture/bin/cmake" ;; esac
@@ -162,21 +199,22 @@ for profile in housekeeper automation infra logging ticket tuvuma; do
   status=0
   HOME="$fixture/home" PATH="$fixture/bin:/usr/bin:/bin" FIXTURE_LINUX=1 \
     bash "$fixture/tools/cloud/setup.sh" "$profile" > "$fixture/linux-$profile.log" 2>&1 || status=$?
-  if [[ "$profile" == ticket || "$profile" == tuvuma ]]; then
-    [[ "$status" != 0 ]] && grep -Fq 'Missing Linux packages: ca-certificates libssl-dev.' "$fixture/linux-$profile.log" || {
-      echo "Missing OpenSSL development files were not rejected for $profile." >&2; exit 1;
-    }
-  else
-    if [[ "$status" != 0 ]]; then
-      printf 'No-sudo Linux setup failed for %s.\n' "$profile" >&2
-      cat "$fixture/linux-$profile.log" >&2
-      exit 1
-    fi
-    "$python_binary" - "$FIXTURE_COMMAND_REPORT" "$profile" <<'PY'
+  if [[ "$status" != 0 ]]; then
+    printf 'No-sudo Linux setup failed for %s.\n' "$profile" >&2
+    cat "$fixture/linux-$profile.log" >&2
+    exit 1
+  fi
+  "$python_binary" - "$FIXTURE_COMMAND_REPORT" "$profile" <<'PY'
 import json, pathlib, sys
 calls=[json.loads(line) for line in pathlib.Path(sys.argv[1]).read_text().splitlines()]
 profile=sys.argv[2]
-assert not any(call[0] in ('apt-get','curl','sudo') for call in calls), 'Cached setup tried administrator access or downloads'
+assert not any(call[0]=='apt-get' for call in calls), 'No-sudo setup attempted package installation'
+if profile=='ticket':
+    assert any(call[0]=='dpkg-deb' and call[1]=='-x' for call in calls), 'Missing compiler libraries were not extracted'
+elif profile=='tuvuma':
+    assert not any(call[0] in ('curl','dpkg-deb') for call in calls), 'Complete compiler cache was not reused'
+else:
+    assert not any(call[0] in ('curl','sudo') for call in calls), 'Cached setup tried administrator access or downloads'
 if profile=='automation':
     assert not any(call[0]=='rustup' or call[0:2]==['cargo','fetch'] for call in calls), 'Automation provisioned a native workload'
 else:
@@ -187,7 +225,53 @@ if profile in ('housekeeper','infra'):
 if profile=='logging':
     assert any(call[0:3]==['rustup','target','list'] for call in calls), 'Module prerequisite was omitted'
 PY
+done
+# Fresh shells select only complete caches and retain caller-owned OpenSSL settings.
+(
+  export HOME="$fixture/home" PATH="$fixture/bin:/usr/bin:/bin" FIXTURE_LINUX=1
+  unset -f uname
+  unset OPENSSL_DIR OPENSSL_LIB_DIR OPENSSL_INCLUDE_DIR OPENSSL_STATIC OPENSSL_LIBS
+  source "$fixture/tools/cloud/env.sh"
+  [[ "$OPENSSL_STATIC" == 1 && "$OPENSSL_LIB_DIR" == "$CLOUD_OPENSSL_ROOT/usr/lib/x86_64-linux-gnu" &&
+     "$OPENSSL_INCLUDE_DIR" == "$CLOUD_OPENSSL_ROOT/usr/include" ]] || exit 1
+  unset OPENSSL_LIB_DIR OPENSSL_INCLUDE_DIR OPENSSL_STATIC
+  export X86_64_UNKNOWN_LINUX_GNU_OPENSSL_DIR="$fixture/caller-openssl"
+  source "$fixture/tools/cloud/env.sh"
+  [[ "$X86_64_UNKNOWN_LINUX_GNU_OPENSSL_DIR" == "$fixture/caller-openssl" && -z "${OPENSSL_LIB_DIR:-}" ]] || exit 1
+  unset X86_64_UNKNOWN_LINUX_GNU_OPENSSL_DIR
+  export OPENSSL_STATIC=0
+  source "$fixture/tools/cloud/env.sh"
+  [[ "$OPENSSL_STATIC" == 0 && -z "${OPENSSL_LIB_DIR:-}" ]] || exit 1
+  unset OPENSSL_STATIC
+  printf 'changed archive' >> "$CLOUD_OPENSSL_ROOT/usr/lib/x86_64-linux-gnu/libssl.a"
+  if source "$fixture/tools/cloud/env.sh" > "$fixture/cache-failure.log" 2>&1; then
+    echo 'Changed OpenSSL cache was selected.' >&2; exit 1
   fi
+  grep -Fq 'cache is incomplete or changed' "$fixture/cache-failure.log" || exit 1
+  rm -rf "$CLOUD_OPENSSL_ROOT"
+)
+for boundary in checksum host administrator; do
+  : > "$FIXTURE_COMMAND_REPORT"
+  status=0
+  corrupt=0 os='ubuntu 24.04' admin=0
+  case "$boundary" in checksum) corrupt=1 ;; host) os='debian 13' ;; administrator) admin=1 ;; esac
+  HOME="$fixture/home" PATH="$fixture/bin:/usr/bin:/bin" FIXTURE_LINUX=1 \
+    FIXTURE_CORRUPT="$corrupt" FIXTURE_OS="$os" FIXTURE_ADMIN="$admin" \
+    bash "$fixture/tools/cloud/setup.sh" tuvuma > "$fixture/ssl-$boundary.log" 2>&1 || status=$?
+  "$python_binary" - "$FIXTURE_COMMAND_REPORT" "$boundary" "$status" <<'PY'
+import json, pathlib, sys
+calls=[json.loads(line) for line in pathlib.Path(sys.argv[1]).read_text().splitlines()]
+boundary, status=sys.argv[2],int(sys.argv[3])
+if boundary=='administrator':
+    assert status==0 and any(call[0]=='apt-get' and 'libssl-dev' in call for call in calls), 'Administrator provisioning was not retained'
+    assert not any(call[0]=='dpkg-deb' for call in calls), 'Administrator provisioning used the local archive'
+else:
+    assert status!=0 and not any(call[0:2]==['cargo','fetch'] for call in calls), 'Rejected compiler inputs reached dependency preparation'
+    assert not any(call[0]=='dpkg-deb' for call in calls), 'Invalid package or unsupported host reached extraction'
+    assert any(call[0]=='curl' for call in calls)==(boundary=='checksum'), 'Failure occurred at the wrong boundary'
+PY
+  if [[ "$boundary" == checksum ]]; then grep -Eq 'checksum|FAILED' "$fixture/ssl-$boundary.log" || exit 1; fi
+  if [[ "$boundary" == host ]]; then grep -Fq 'requires Ubuntu 24.04 x86_64' "$fixture/ssl-$boundary.log" || exit 1; fi
 done
 [[ "$OPS_FUTURE_RUNTIME_SECRET" == disposable-future-runtime-marker && "$OPS_TICKET_SESSION_TOKEN" == disposable-session-marker ]] || exit 1
 [[ "$HTTP_PROXY" == http://fixture.invalid:8123 && "$SSH_AUTH_SOCK" == "$FIXTURE_AGENT" && "$GIT_CONFIG_COUNT" == 0 ]] || exit 1

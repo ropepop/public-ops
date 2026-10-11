@@ -343,11 +343,15 @@ else:
     (bin_dir / 'curl').chmod(0o755)
     for name in ['tailscale', 'tailscaled']:
         (bin_dir / name).rename(root / name)
+        # A host installation must not turn the cold bootstrap into a warm one.
+        (bin_dir / name).write_text('#!/bin/sh\nexit 1\n')
+        (bin_dir / name).chmod(0o755)
     install_env = {'DOWNLOAD_CALLS': str(download_calls), 'DOWNLOAD_ARCHIVE': str(archive)}
     installed = home / '.local/share/ops-cloud/tailscale'
-    for failure in ['DOWNLOAD_FAIL', 'DOWNLOAD_CORRUPT']:
+    for count, failure in enumerate(['DOWNLOAD_FAIL', 'DOWNLOAD_CORRUPT'], start=1):
         result = invoke(provider='cloud', extra=install_env | {failure: '1'}, command=['true'])
         assert result.returncode != 0 and not ssh_started.exists() and not daemon_pid_file.exists(), 'Unverified download reached authentication'
+        assert download_calls.read_text().splitlines() == ['download'] * count, 'Cold bootstrap reused host binaries'
         assert not installed.exists() or not list(installed.iterdir()), 'Unverified download published executable files'
         restored()
     # Cancelling a fresh bootstrap must stop download children and remove its

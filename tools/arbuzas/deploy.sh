@@ -2322,7 +2322,7 @@ copy_tree_into_release() {
       --exclude="${path}/.kotlin" \
       --exclude="${path}/.pytest_cache" \
       --exclude="${path}/.venv" \
-      --exclude="${path}/__pycache__" \
+      --exclude='__pycache__' \
       --exclude="${path}/bin" \
       --exclude="${path}/build" \
       --exclude="${path}/dogfood-output" \

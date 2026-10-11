@@ -70,9 +70,11 @@ def main():
                 "CALLER_READY": str(root / "caller-ready")}
             # This real caller is interrupted after native handoff, while its
             # independently grouped worker is still making the first CLI call.
+            # The signal victim must not inherit a nohup runner's ignored SIGHUP.
             caller = subprocess.Popen(["bash", "-c", '"$@"; printf ready > "$CALLER_READY"; sleep 30',
                 "owned-caller", str(native), "detach-report", *COMPLETE], env=environment,
                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                preexec_fn=lambda: signal.signal(signal.SIGHUP, signal.SIG_DFL),
                 start_new_session=True)
             worker = None
             try:
