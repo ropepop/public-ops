@@ -244,6 +244,8 @@ done
 (
   export HOME="$fixture/home" PATH="$fixture/bin:/usr/bin:/bin" FIXTURE_LINUX=1
   unset -f uname
+  # Direct env.sh sourcing bypasses the setup/check boundary that removes this binding.
+  unset ARBUZAS_TICKET_REMOTE_SERVICE_EVENT_TOKEN
   unset OPENSSL_DIR OPENSSL_LIB_DIR OPENSSL_INCLUDE_DIR OPENSSL_STATIC OPENSSL_LIBS
   source "$fixture/tools/cloud/env.sh"
   [[ "$OPENSSL_STATIC" == 1 && "$OPENSSL_LIB_DIR" == "$CLOUD_OPENSSL_ROOT/usr/lib/x86_64-linux-gnu" &&
