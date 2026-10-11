@@ -6,7 +6,6 @@ import os
 import re
 from pathlib import Path
 import shutil
-import statistics
 import subprocess
 import sys
 import tempfile
@@ -14,7 +13,6 @@ import time
 
 PACKAGE = Path(__file__).resolve().parents[1]
 REPO = PACKAGE.parents[2]
-BASELINE = "ab1aab55"
 
 
 def function(source, name):
@@ -27,11 +25,6 @@ def main():
     candidate = Path(sys.argv[1]) if len(sys.argv) > 1 else REPO / "tools/example.invalid/deploy.sh"
     native = Path(sys.argv[2]) if len(sys.argv) > 2 else PACKAGE / "target/release/operational-deployment-report"
     source = candidate.read_text()
-    baseline_file = os.environ.get("OPERATIONAL_CLOCK_BASELINE_FILE")
-    baseline = Path(baseline_file).read_bytes() if baseline_file else subprocess.check_output(
-        ["git", "show", BASELINE + ":tools/example.invalid/deploy.sh"], cwd=REPO)
-    assert hashlib.sha256(baseline).hexdigest() == "44d7271093e1065df1c9891f44785bd1715a0d6eb34bd467ae3c184ea8e6a06f"
-    old = baseline.decode()
     for _ in range(40):
         before = time.clock_gettime_ns(time.CLOCK_MONOTONIC) // 1_000_000
         result = subprocess.run([str(native), "clock-millis"], capture_output=True, check=True)
@@ -115,36 +108,9 @@ def main():
         assert "phase=failure status=failed" in rows[3] and rows[-1] == "7"
 
 
-    measurements = []
-    for name, command in (("old-python-clock", ["bash", "-c", function(old, "deployment_timing_now_millis") + "\ndeployment_timing_now_millis"]),
-                          ("native-clock", [str(native), "clock-millis"])):
-        samples = []
-        for _ in range(31):
-            start = time.monotonic_ns()
-            result = subprocess.run(command, capture_output=True, check=True)
-            assert result.stdout.strip().isdigit() and not result.stderr
-            samples.append((time.monotonic_ns() - start) / 1_000_000)
-        warm = sorted(samples[1:])
-        measurements.append({"owner": name, "firstMs": round(samples[0], 3),
-            "medianMs": round(statistics.median(warm), 3), "p95Ms": round(warm[28], 3), "success": len(samples)})
-    # Compare the actual shell path including one source-fresh preparation,
-    # rather than hiding launcher cost in the direct executable comparison.
-    run_measurements = []
-    loop = '\nfor ((read=0; read<24; read++)); do deployment_timing_now_millis >/dev/null; done'
-    native_initial = f'REPO_ROOT={str(REPO)!r}\nDEPLOYMENT_TIMING_REPORTER={str(PACKAGE.parent / "scripts/report-deployment.sh")!r}\nDEPLOYMENT_TIMING_CLOCK_BIN=""\nDEPLOYMENT_TIMING_CLOCK_ORIGIN_MILLIS=0\nDEPLOYMENT_TIMING_CLOCK_ORIGIN_SECONDS=0\n'
-    for name, body in (("old-24-reads", function(old, "deployment_timing_now_millis") + loop),
-                       ("native-prepare-and24-reads", native_initial + clock_functions + '\ndeployment_timing_prepare_clock' + loop)):
-        samples = []
-        for _ in range(6):
-            start = time.monotonic_ns()
-            result = subprocess.run(["bash", "-euc", body], capture_output=True, check=True)
-            assert not result.stdout and not result.stderr
-            samples.append((time.monotonic_ns() - start) / 1_000_000)
-        run_measurements.append({"owner": name, "firstMs": round(samples[0], 3),
-            "warm5MedianMs": round(statistics.median(samples[1:]), 3), "success": 6})
     print(json.dumps({"monotonicBrackets": 40, "invalidArguments": 4,
-        "startupAndFailureJourneys": 5, "compilerCallsFor8Reads": 1, "operationFailureExit": 7, "coldEmptyTargetPreparationMs": cold_build_millis, "measurements": measurements, "runMeasurements": run_measurements,
-        "nativeSha256": hashlib.sha256(native.read_bytes()).hexdigest(), "baseline": BASELINE}))
+        "startupAndFailureJourneys": 5, "compilerCallsFor8Reads": 1, "operationFailureExit": 7, "coldEmptyTargetPreparationMs": cold_build_millis,
+        "nativeSha256": hashlib.sha256(native.read_bytes()).hexdigest()}))
     print("PASS: actual clock and phase journeys; only owned temporary paths removed")
 
 

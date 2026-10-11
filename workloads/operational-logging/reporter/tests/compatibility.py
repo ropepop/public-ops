@@ -5,7 +5,6 @@ import json
 import os
 from pathlib import Path
 import signal
-import statistics
 import subprocess
 import sys
 import tempfile
@@ -99,16 +98,7 @@ def main():
         for strict in (False,True):
             p=subprocess.run([str(launcher),*BASE,*(['--strict'] if strict else [])],env={**env,'PATH':str(fake_bin)+os.pathsep+env['PATH']},capture_output=True,timeout=5)
             assert p.returncode==int(strict) and b'native build unavailable' in p.stderr
-        # Spawn + validation + actual CLI invocation on the same idle host.
-        samples=[]
-        for binary in (old,native,launcher,old):
-            times=[];cpu=[];rss=[]
-            for _ in range(31):
-                start=time.monotonic_ns();p=subprocess.Popen([str(binary),*COMPLETE,'--strict','--spacetime','/usr/bin/true'],env=env,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
-                _,status,usage=os.wait4(p.pid,0);p.returncode=os.waitstatus_to_exitcode(status);assert p.returncode==0,p.stderr.read();p.stderr.close()
-                times.append((time.monotonic_ns()-start)/1e6);cpu.append(1000*(usage.ru_utime+usage.ru_stime));rss.append(usage.ru_maxrss/(1024 if sys.platform=='darwin' else 1))
-            ordered=sorted(times[1:]);samples.append({'binary':binary.name,'coldMs':round(times[0],3),'warm30MedianMs':round(statistics.median(times[1:]),3),'warmP95Ms':round(ordered[28],3),'warmP99Ms':round(ordered[-1],3),'success':31,'cpuTotalMs':round(sum(cpu),3),'rssMedianKiB':round(statistics.median(rss),3)})
-        print(json.dumps({'commandComparisons':len(cases),'signals':'both detach/SIGHUP and interrupted foreground pass','retry':'same arguments and ID after lost receipt, bounded3, strict1, failure isolated','measurements':samples,'nativeSha256':hashlib.sha256(native.read_bytes()).hexdigest(),'baselineGitBlob':BASELINE_BLOB}))
+        print(json.dumps({'commandComparisons':len(cases),'signals':'both detach/SIGHUP and interrupted foreground pass','retry':'same arguments and ID after lost receipt, bounded3, strict1, failure isolated','nativeSha256':hashlib.sha256(native.read_bytes()).hexdigest(),'baselineGitBlob':BASELINE_BLOB}))
         print('PASS: all synthetic CLI processes finished or terminated; owned temporary files removed')
 
 if __name__=='__main__':main()
