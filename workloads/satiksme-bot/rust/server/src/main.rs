@@ -59,8 +59,16 @@ async fn run() -> Result<()> {
         signal.cancel();
     });
     let zone = cfg.location()?;
+    let commit = env!("SATIKSME_COMMIT");
+    let build_time = env!("SATIKSME_BUILD_TIME");
+    let dirty = env!("SATIKSME_DIRTY");
     let runtime = Arc::new(RwLock::new(Runtime {
         started_at: Time::now(),
+        commit: Some(commit),
+        build_time: Some(build_time),
+        dirty: Some(dirty),
+        release_id: Some(env!("SATIKSME_RELEASE_ID")),
+        source_sha256: Some(env!("SATIKSME_SOURCE_SHA256")),
         web_enabled: cfg.satiksme_web_enabled,
         web_bind_addr: if cfg.satiksme_web_bind_addr.contains(':') {
             format!("[{}]:{}", cfg.satiksme_web_bind_addr, cfg.satiksme_web_port)
@@ -167,12 +175,7 @@ async fn run() -> Result<()> {
         ));
         tasks.spawn(jobs::viewer_cleanup(db, stop.clone()));
     }
-    eprintln!(
-        "satiksme bot started ({} ({}, {}))",
-        env!("SATIKSME_COMMIT"),
-        env!("SATIKSME_BUILD_TIME"),
-        env!("SATIKSME_DIRTY")
-    );
+    eprintln!("satiksme bot started ({commit} ({build_time}, {dirty}))");
     let mut first_error = None;
     while let Some(result) = tasks.join_next().await {
         let error = match result {

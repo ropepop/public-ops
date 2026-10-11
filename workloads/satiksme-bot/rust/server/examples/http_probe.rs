@@ -39,6 +39,11 @@ async fn main() -> Result<()> {
     ));
     let runtime = Arc::new(RwLock::new(Runtime {
         started_at: Time::now(),
+        commit: Some(env!("SATIKSME_COMMIT")),
+        build_time: Some(env!("SATIKSME_BUILD_TIME")),
+        dirty: Some(env!("SATIKSME_DIRTY")),
+        release_id: Some(env!("SATIKSME_RELEASE_ID")),
+        source_sha256: Some(env!("SATIKSME_SOURCE_SHA256")),
         web_enabled: cfg.satiksme_web_enabled,
         web_listening: true,
         web_bind_addr: format!("{}:{}", cfg.satiksme_web_bind_addr, cfg.satiksme_web_port),

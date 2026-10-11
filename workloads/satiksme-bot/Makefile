@@ -10,7 +10,7 @@ test-go:
 	go test ./...
 
 test-rust: catalog-test live-test
-	cargo test --locked --manifest-path ./rust/Cargo.toml --features server -j 1
+	cargo test --locked --manifest-path ./rust/Cargo.toml --features server -p satiksme-catalog -p satiksme-server -j 1
 
 test-js:
 	node --test ./internal/web/static/*.test.js
@@ -30,15 +30,15 @@ session-native: build
 	SATIKSME_MTPROTO_EXECUTABLE="$(CURDIR)/bin/satiksme-mtproto" ./bin/satiksme-analyzer session $(SESSION_ARGS)
 
 session-native-test:
-	cargo build --locked --manifest-path ./rust/Cargo.toml --features server --bin satiksme-analyzer -j1
+	cargo build --locked --manifest-path ./rust/Cargo.toml --features server -p satiksme-catalog --bin satiksme-analyzer -j1
 	python3 ./rust/tests/session_operator_e2e.py ./rust/target/debug/satiksme-analyzer
 
 catalog-build:
-	bash ./scripts/ldflags.sh --rust cargo build --locked --release --manifest-path ./rust/Cargo.toml --target-dir ./rust/target --features server --bins -j 1
+	bash ./scripts/ldflags.sh --rust cargo build --locked --release --manifest-path ./rust/Cargo.toml --target-dir ./rust/target --features server -p satiksme-catalog -p satiksme-server --bins -j 1
 
 catalog-test: catalog-build
-	cargo fmt --check --manifest-path ./rust/Cargo.toml
-	cargo clippy --locked --manifest-path ./rust/Cargo.toml --features server --all-targets -j 1 -- -D warnings
+	cargo fmt --all --manifest-path ./rust/Cargo.toml -- --check
+	cargo clippy --locked --manifest-path ./rust/Cargo.toml --features server -p satiksme-catalog -p satiksme-server --all-targets -j 1 -- -D warnings
 	python3 ./rust/tests/catalog_e2e.py ./rust/target/release/satiksme-catalog
 
 live-test: catalog-build

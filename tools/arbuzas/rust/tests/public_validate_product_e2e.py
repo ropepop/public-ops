@@ -147,14 +147,16 @@ def run(workload):
         overlay = '''            import shutil
             overlay=d/'runtime-source'; (overlay/'rust').mkdir(parents=True)
             for name in ('Cargo.toml','Cargo.lock','build.rs'): shutil.copy2(ROOT/'rust'/name,overlay/'rust'/name)
-            for name in ('src','examples'): shutil.copytree(ROOT/'rust'/name,overlay/'rust'/name)
+            for name in ('src','examples','server'): shutil.copytree(ROOT/'rust'/name,overlay/'rust'/name)
             shutil.copytree(ROOT/'internal/web/static',overlay/'internal/web/static')
+            os.symlink(ROOT.parent/'shared-web', d/'shared-web')
             manifest=overlay/'rust/Cargo.toml'; manifest.write_text(manifest.read_text().replace('../../shared-rust/telegramweb',str(ROOT.parent/'shared-rust/telegramweb')))
+            member=overlay/'rust/server/Cargo.toml'; member.write_text(member.read_text().replace('../../../shared-rust/telegramweb',str(ROOT.parent/'shared-rust/telegramweb')))
             provider_source=overlay/'rust/src/live_fetch.rs'
             provider_source.write_text(provider_source.read_text().replace('https://www.saraksti.lv/gpsdata.ashx?gps', f'http://127.0.0.1:{provider.server_port}/feed'))
             target=d/'target'; target.mkdir()
             command(['cp', '-cR' if __import__('sys').platform=='darwin' else '--reflink=auto', str(ROOT/'rust/target/debug'), str(target/'debug')])
-            command(['cargo','build','--locked','--manifest-path',str(manifest),'--features','server','--bin','satiksme-server','--target-dir',str(target),'-j1'])
+            command(['cargo','build','--locked','--manifest-path',str(manifest),'--features','server','-p','satiksme-server','--bin','satiksme-server','--target-dir',str(target),'-j1'])
             native=target/'debug/satiksme-server'
 '''
         source = source.replace(needle, overlay + needle)

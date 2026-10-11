@@ -52,6 +52,10 @@ def proof_workload(base, workload, prefix):
     (work / '.gitignore').write_text('rust/target/\n')
     (work / 'tracked.txt').write_text('baseline\n')
     (work / 'internal/web/static/index.html').write_text('<p>owned fixture</p>')
+    shared = base / 'shared-web'
+    shared.mkdir(exist_ok=True)
+    (shared / 'transit.css').write_text('')
+    (shared / 'transit.js').write_text('')
     (work / 'rust/Cargo.toml').write_text('[package]\nname="metadata-fixture"\nversion="0.1.0"\nedition="2021"\n[features]\nserver=[]\n')
     (work / 'rust/src/main.rs').write_text('fn main() {\n' + ''.join(
         f'print!("{{}}\\0", env!("{prefix}_{field}"));\n' for field in FIELDS) + '}\n')
@@ -153,10 +157,24 @@ def proof_workload(base, workload, prefix):
     # Actual Cargo artifact readback: exact source owner, minimal real crate, no mocks.
     cargo = shutil.which('cargo')
     readings = []
-    for label, launcher, source in [('old', old, work / 'rust/legacy-build.rs'), ('native', script, ROOT / 'workloads' / workload / 'rust/build.rs')]:
+    native_build = ROOT / 'workloads' / workload / 'rust/build.rs'
+    if prefix == 'SATIKSME':
+        native_build = ROOT / 'workloads' / workload / 'rust/server/build.rs'
+    for label, launcher, source in [('old', old, work / 'rust/legacy-build.rs'), ('native', script, native_build)]:
         (work / 'rust/build.rs').write_bytes(source.read_bytes())
         target = base / f'{workload}-{label}-cargo'
         cli = ['--rust', cargo, 'build', '--manifest-path', str(work / 'rust/Cargo.toml'), '--target-dir', str(target), '--features', 'server', '-j1']
+        if prefix == 'SATIKSME' and label == 'native':
+            # The launcher compiles the root build script as its wrapper. Cargo then
+            # runs the server member's build script, which owns the five env values.
+            (work / 'rust/build.rs').write_bytes((ROOT / 'workloads/satiksme-bot/rust/build.rs').read_bytes())
+            member = work / 'rust/server'
+            (member / 'src').mkdir(parents=True)
+            (member / 'build.rs').write_bytes(source.read_bytes())
+            (member / 'src/main.rs').write_text((work / 'rust/src/main.rs').read_text())
+            (member / 'Cargo.toml').write_text('[package]\nname="metadata-fixture"\nversion="0.1.0"\nedition="2021"\n[features]\nserver=[]\n')
+            (work / 'rust/Cargo.toml').write_text('[workspace]\nresolver="3"\nmembers=["server"]\ndefault-members=["server"]\n')
+            cli = ['--rust', cargo, 'build', '--manifest-path', str(work / 'rust/Cargo.toml'), '--target-dir', str(target), '-p', 'metadata-fixture', '--features', 'server', '-j1']
         executable = target / 'debug/metadata-fixture'
         def build(clock):
             response = run(['bash', str(launcher), *cli], work, env | {'METADATA_CLOCK': clock, 'ARBUZAS_RELEASE_SOURCE_COMMIT': 'fixture-source', 'ARBUZAS_RELEASE_SOURCE_DIRTY': 'clean'})
@@ -170,7 +188,10 @@ def proof_workload(base, workload, prefix):
         check(first[0] != changed[0] and first[1] != changed[1], f'{prefix} Cargo {label} timestamp invalidates')
         readings.append([first[0].decode(), changed[0].decode()])
         # Direct Cargo still uses old dev/unknown defaults and same env override rules.
-        direct = run([cargo, 'build', '--manifest-path', str(work / 'rust/Cargo.toml'), '--target-dir', str(target), '--features', 'server', '-j1'], work, env)
+        direct_cmd = [cargo, 'build', '--manifest-path', str(work / 'rust/Cargo.toml'), '--target-dir', str(target), '--features', 'server', '-j1']
+        if prefix == 'SATIKSME' and label == 'native':
+            direct_cmd = [cargo, 'build', '--manifest-path', str(work / 'rust/Cargo.toml'), '--target-dir', str(target), '-p', 'metadata-fixture', '--features', 'server', '-j1']
+        direct = run(direct_cmd, work, env)
         check(direct.returncode == 0, f'{prefix} direct Cargo')
         check(subprocess.check_output([str(executable)]).decode().split('\0')[:-1] == ['dev', 'unknown', 'unknown', 'unknown', 'unknown'], f'{prefix} direct Cargo defaults')
     check(readings[0] == readings[1], f'{prefix} frozen/native real artifact parity')
@@ -195,6 +216,19 @@ def proof_workload(base, workload, prefix):
         check(not list((work / 'rust/target').glob('.metadata.*')), f'{prefix} {label} signal cleanup')
 
     if prefix == 'SATIKSME':
+        native_target = base / f'{workload}-native-cargo'
+        native_bin = native_target / 'debug/metadata-fixture'
+        def compiled(extra):
+            response = run([cargo, 'build', '--manifest-path', str(work / 'rust/Cargo.toml'), '--target-dir', str(native_target), '-p', 'metadata-fixture', '--features', 'server', '-j1'], work, env | extra)
+            check(response.returncode == 0, f'{prefix} compiled edge: {response.stderr.decode()}')
+            return subprocess.check_output([str(native_bin)]).decode('utf-8', 'surrogateescape').split('\0')[:-1]
+        check(compiled({'SATIKSME_COMMIT': ''})[0] == '', f'{prefix} compiled empty commit')
+        check(compiled({'SATIKSME_COMMIT': 'Rīga 🦀'})[0] == 'Rīga 🦀', f'{prefix} compiled Unicode commit')
+        check(compiled({'SATIKSME_COMMIT': 'line1\nline2'})[0] == 'line1', f'{prefix} compiled newline commit')
+        check(compiled({'SATIKSME_COMMIT': bytes([0xff]).decode('utf-8', 'surrogateescape')})[0] == 'dev', f'{prefix} compiled non-UTF8 commit')
+        check(compiled({'SATIKSME_COMMIT': 'marker-runtime-a'})[0] == 'marker-runtime-a', f'{prefix} compiled marker')
+        check(subprocess.check_output([str(native_bin)], env=env | {'SATIKSME_COMMIT': 'marker-runtime-changed'}).decode().split('\0')[0] == 'marker-runtime-a', f'{prefix} runtime override stays baked')
+        check(subprocess.check_output([str(native_bin)], env=env).decode().split('\0')[0] == 'marker-runtime-a', f'{prefix} unset runtime stays baked')
         # The retained real enrollment executable has no custom metadata stamp.
         # Even explicit wrapper metadata must not alter its build or help contract.
         source = materialize_legacy(base / 'go-legacy', FROZEN)

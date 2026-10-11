@@ -34,13 +34,14 @@ COPY workloads/satiksme-bot/rust/Cargo.toml workloads/satiksme-bot/rust/Cargo.lo
 COPY workloads/satiksme-bot/rust/build.rs ./build.rs
 COPY workloads/satiksme-bot/rust/src ./src
 COPY workloads/satiksme-bot/rust/examples ./examples
+COPY workloads/satiksme-bot/rust/server ./server
 COPY workloads/satiksme-bot/internal/web/static ../internal/web/static
 COPY workloads/satiksme-bot/scripts/ldflags.sh ../scripts/ldflags.sh
 COPY workloads/shared-rust/telegramweb /src/workloads/shared-rust/telegramweb
 COPY workloads/shared-web /src/workloads/shared-web
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
   --mount=type=cache,target=/src/workloads/satiksme-bot/rust/target \
-  cargo clean --release --package satiksme-catalog --package telegramweb && \
+  cargo clean --release --package satiksme-catalog --package satiksme-server --package telegramweb && \
   bash ../scripts/ldflags.sh --rust cargo build --locked --release --features server --bins -j 1 && \
   cp target/release/satiksme-catalog /satiksme-catalog && \
   cp target/release/satiksme-live /satiksme-live && \

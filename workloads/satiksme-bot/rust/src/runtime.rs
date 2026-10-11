@@ -17,6 +17,11 @@ pub struct CatalogStatus {
 #[derive(Clone, Default)]
 pub struct Runtime {
     pub started_at: Time,
+    pub commit: Option<&'static str>,
+    pub build_time: Option<&'static str>,
+    pub dirty: Option<&'static str>,
+    pub release_id: Option<&'static str>,
+    pub source_sha256: Option<&'static str>,
     pub analyzer_dry_run: bool,
     pub web_enabled: bool,
     pub web_listening: bool,
@@ -33,6 +38,9 @@ pub struct Runtime {
     pub dump_attempt: Time,
 }
 impl Runtime {
+    pub fn baked<'a>(value: Option<&'a str>, default: &'a str) -> &'a str {
+        value.unwrap_or(default)
+    }
     pub fn telegram_success(&mut self, at: Time, update_id: i64) {
         self.telegram_success = at.utc();
         self.telegram_errors = 0;
