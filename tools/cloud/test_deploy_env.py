@@ -1060,9 +1060,11 @@ ops_load_credential OPS_SPACETIME_PUBLISH_TOKEN
     restored()
     # A caller's inherited ForkAfterAuthentication does not hide a failed identity test.
     report.unlink()
-    config.write_text(original + 'Host *\n  ForkAfterAuthentication yes\n')
+    inherited = (original + 'Host *\n  ForkAfterAuthentication yes\n').encode()
+    config.write_bytes(inherited)
     try:
         result = invoke(extra={'SESSION_EXIT': '1'})
+        assert config.read_bytes() == inherited, 'The adapter did not restore the inherited caller configuration'
     finally:
         config.write_text(original)
     assert result.returncode != 0 and not report.exists(), 'Inherited forking admitted a failed identity test'
@@ -1351,7 +1353,7 @@ LogLevel VERBOSE
                                             stdout=output, stderr=output, start_new_session=True)
         deadline = time.monotonic() + 10
         while True:
-            assert sshd_process.poll() is None and time.monotonic() < deadline, 'Loopback sshd did not start'
+            assert sshd_process.poll() is None and time.monotonic() < deadline, 'Loopback sshd did not start: ' + sshd_log.read_text()
             try:
                 socket.create_connection(('127.0.0.1', sshd_port), timeout=1).close()
                 break
@@ -1437,9 +1439,11 @@ raise SystemExit(out['exits'][-1])
                 time.sleep(0.05)
         native_fd = root / 'native-fd-report'
         # The generated server default overrides a caller's inherited forking.
-        config.write_text(original + 'Host example.invalid\n  ForkAfterAuthentication yes\n')
+        inherited = (original + 'Host example.invalid\n  ForkAfterAuthentication yes\n').encode()
+        config.write_bytes(inherited)
         try:
             result = native_run('healthy', {'FD_REPORT': str(native_fd)})
+            assert config.read_bytes() == inherited, 'The adapter did not restore the inherited caller configuration'
         finally:
             config.write_text(original)
         assert result.returncode == 0, result.stderr + ''.join(path.read_text() for path in temp.glob('ops-ssh-error.*'))

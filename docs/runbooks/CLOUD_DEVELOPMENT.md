@@ -276,7 +276,10 @@ restores SSH configuration and stops Tailscale before removing the runtime and
 releasing the lock. Mac and Pixel routes are unchanged. `setup.sh infra`
 provides the loopback `sshd` its fixture needs: an installed usable one, or the
 pinned official Ubuntu 24.04 package extracted privately without maintainer
-scripts, services or accounts.
+scripts, services or accounts. Run as a regular user with Kerberos off, that
+fixture sshd needs no system `sshd` account; run as root it needs the existing
+privilege-separation account and its safe compiled directory, which `sshd -V`
+does not check. Outbound deployment SSH needs neither.
 
 The first failed connection remains failed. Use the owner's bounded diagnostic
 and retained mode-0600 error file; keep it private and remove it after
