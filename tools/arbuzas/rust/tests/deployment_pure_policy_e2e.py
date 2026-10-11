@@ -47,7 +47,7 @@ class Fixture:
         tracked = self.repo / "tools/example.invalid/tracked"
         tracked.write_text("original\n")
         subprocess.run(["git", "-C", str(self.repo), "add", "."], check=True)
-        subprocess.run(["git", "-C", str(self.repo), "-c", "user.name=fixture", "-c", "user.email=fixture@invalid", "commit", "-qm", "owned fixture"], check=True)
+        subprocess.run(["git", "-C", str(self.repo), "-c", "user.name=fixture", "-c", "user.email=fixture@invalid", "commit", "--no-gpg-sign", "-qm", "owned fixture"], check=True)
         self.unknown = root / "unknown"
         self.unknown.mkdir()
 
