@@ -305,8 +305,9 @@ done
 # Signals during a download inside the install temporary leave no temporary behind.
 for signal in TERM INT; do
   rm -f "$fixture/curl-blocked"
+  signal_status=0
   HOME="$fixture/home" PATH="$fixture/bin:/usr/bin:/bin" FIXTURE_LINUX=1 FIXTURE_CURL_WITNESS="$fixture/curl-blocked" \
-    "$python_binary" -S - "$fixture/tools/cloud/setup.sh" "$fixture/curl-blocked" "$signal" > "$fixture/signal-$signal.log" 2>&1 <<'PY' || exit 1
+    "$python_binary" -S - "$fixture/tools/cloud/setup.sh" "$fixture/curl-blocked" "$signal" > "$fixture/signal-$signal.log" 2>&1 <<'PY' || signal_status=$?
 import os, signal, subprocess, sys, time
 setup, witness, name = sys.argv[1:4]
 child = subprocess.Popen(['bash', setup, 'tuvuma'], start_new_session=True,
@@ -324,6 +325,7 @@ expected = {'TERM': 143, 'INT': 130}[name]
 assert status == expected, (name, status)
 PY
   assert_no_install_temp "signal-$signal"
+  [[ "$signal_status" == 0 ]] || { cat "$fixture/signal-$signal.log" >&2; exit 1; }
 done
 # Without a usable sshd, setup extracts the pinned official server privately;
 # the apt double rejects installing the server package and its maintainer scripts.

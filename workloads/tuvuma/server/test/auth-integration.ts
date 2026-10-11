@@ -37,7 +37,7 @@ function cleanup(){
 }
 for(const[signal,code]of[['SIGINT',130],['SIGTERM',143]] as const)process.once(signal,()=>{cleanup().finally(()=>process.exit(code));});
 const base='http://127.0.0.1:9363',audience='tuvuma-security-test';
-const keys=await generateKeyPair('RS256'),jwk=await exportJWK(keys.publicKey);jwk.kid=randomUUID();
+let keys:Awaited<ReturnType<typeof generateKeyPair>>,jwk:Awaited<ReturnType<typeof exportJWK>>;
 const codes=new Map<string,{nonce:string,challenge:string,redirect:string}>();
 let issuer='',pkceVerified=false,tokenFault='',slowAuth=false;
 const token=(aud:string,nonce='')=>new SignJWT({nonce}).setProtectedHeader({alg:'RS256',kid:jwk.kid}).setIssuer(issuer).setAudience(aud).setSubject('same-synthetic-account').setIssuedAt().setExpirationTime('10m').sign(keys.privateKey);
@@ -81,6 +81,7 @@ async function login(cookie='',badState=false){
   return fetch(callback,{headers:{Cookie:authCookie},redirect:'manual'});
 }
 try{
+  keys=await generateKeyPair('RS256');jwk=await exportJWK(keys.publicKey);jwk.kid=randomUUID();
   await writeFile(config,'',{mode:0o600});
   cli(['publish',name,'--bin-path','../spacetimedb/target/wasm32-unknown-unknown/release/tuvuma.opt.wasm','--yes','--delete-data=never']);published=true;
   await new Promise<void>(yes=>provider!.listen(0,'127.0.0.1',yes));issuer=`http://127.0.0.1:${(provider!.address() as any).port}`;
