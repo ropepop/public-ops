@@ -19,6 +19,7 @@ val buildPixelHealthHost by tasks.registering(Exec::class) {
   val rustProject = layout.projectDirectory.dir("pixel-health")
   inputs.files(fileTree(rustProject) { include("src/**/*.rs", "Cargo.toml", "Cargo.lock") })
   outputs.file(pixelHealthHostTarget.map { it.file("release/$hostLibraryName") })
+  outputs.upToDateWhen { false }
   commandLine(
     "cargo", "build", "--locked", "--release", "--lib",
     "--manifest-path", rustProject.file("Cargo.toml").asFile.absolutePath,
@@ -29,6 +30,9 @@ subprojects {
   if (name in setOf("core-config", "health", "supervisor", "runtime-installer", "app")) {
     tasks.withType<Test>().configureEach {
       dependsOn(rootProject.tasks.named("buildPixelHealthHost"))
+      inputs.files(rootProject.tasks.named("buildPixelHealthHost").map { it.outputs.files })
+        .withPropertyName("pixelHealthHostLibrary")
+        .withPathSensitivity(PathSensitivity.NONE)
       systemProperty("java.library.path", pixelHealthHostTarget.get().dir("release").asFile.absolutePath)
     }
   }

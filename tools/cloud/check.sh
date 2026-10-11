@@ -151,11 +151,61 @@ for component in $components; do
         exit 1
       fi
       pixel_history
-      (cd pixel/android && ./gradlew test :app:assembleDebug :app:assembleDebugAndroidTest --console=plain)
-      for parity in pixel/android/pixel-health/tests/run-*.sh; do
-        printf 'Checking Pixel JNI parity: %s\n' "${parity##*/}"
-        bash "$parity"
-      done ;;
+      if [[ "${PIXEL_HEALTH_MEASURE:-0}" == 1 || "${PIXEL_MEDIA_MEASURE:-0}" == 1 || "${PIXEL_STORE_MEASURE:-0}" == 1 || "${PIXEL_SUPERVISOR_MEASURE:-0}" == 1 || "${PIXEL_VISUAL_MEASURE:-0}" == 1 ]]; then
+        (cd pixel/android && ./gradlew test :app:assembleDebug :app:assembleDebugAndroidTest --console=plain)
+        for parity in pixel/android/pixel-health/tests/run-*.sh; do
+          printf 'Checking Pixel JNI parity: %s\n' "${parity##*/}"
+          PIXEL_PARITY_PREPARE_ONLY=0 bash "$parity"
+        done
+      else
+        parity_inits=()
+        parity_status=0
+        for parity in pixel/android/pixel-health/tests/run-*.sh; do
+          printf 'Checking Pixel JNI parity: %s\n' "${parity##*/}"
+          parity_output="$(PIXEL_PARITY_PREPARE_ONLY=1 bash "$parity")" || parity_status=$?
+          parity_count=0
+          parity_init=""
+          if [[ -n "$parity_output" ]]; then
+            while IFS= read -r parity_line || [[ -n "$parity_line" ]]; do
+              case "$parity_line" in
+                PIXEL_PARITY_INIT_SCRIPT=*)
+                  parity_count=$((parity_count + 1))
+                  parity_init="${parity_line#PIXEL_PARITY_INIT_SCRIPT=}"
+                  ;;
+                *)
+                  printf '%s\n' "$parity_line"
+                  ;;
+              esac
+            done <<<"$parity_output"
+          fi
+          if (( parity_status != 0 )); then
+            echo "Parity prepare failed for ${parity##*/}." >&2
+            break
+          fi
+          if (( parity_count != 1 )) || [[ "$parity_init" != /* || -L "$parity_init" || ! -f "$parity_init" || ! -r "$parity_init" ]]; then
+            echo "Parity prepare for ${parity##*/} did not emit exactly one readable init script." >&2
+            parity_status=1
+            break
+          fi
+          parity_inits+=("--init-script" "$parity_init")
+        done
+        if (( parity_status == 0 )); then
+          for parity_init in "${parity_inits[@]}"; do
+            [[ "$parity_init" == --init-script ]] && continue
+            if [[ "$parity_init" != /* || -L "$parity_init" || ! -f "$parity_init" || ! -r "$parity_init" ]]; then
+              echo 'A parity init script changed before Gradle.' >&2
+              parity_status=1
+              break
+            fi
+          done
+        fi
+        if (( parity_status == 0 )); then
+          (cd pixel/android && ./gradlew "${parity_inits[@]}" test :app:assembleDebug :app:assembleDebugAndroidTest :app:visualVerifyRestartIdentity --console=plain) || parity_status=$?
+        fi
+        if (( parity_status != 0 )); then
+          exit "$parity_status"
+        fi
+      fi ;;
     pixel-runtime)
       pixel_environment
       pixel_history

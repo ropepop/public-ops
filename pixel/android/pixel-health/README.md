@@ -191,6 +191,12 @@ ignored health/build/rust-parity, and uses a fixed clock. No root command is
 executed. Tests execute the public JNI boundary and compare every snapshot
 field, command text, disabled-module contracts, incomplete reports, timing
 boundaries, Unicode input and local/public remote health distinctions.
+The cloud Android check prepares each `tests/run-*.sh` owner with
+`PIXEL_PARITY_PREPARE_ONLY=1`, reads one `PIXEL_PARITY_INIT_SCRIPT=` path from
+that owner, and passes those init scripts to one unfiltered Gradle invocation.
+Standalone owners keep their historical ref argument, measurement tasks and
+Gradle flags. `PIXEL_HEALTH_PARITY_SAMPLE` still only maps a caller-owned sample;
+an absent sample skips that path.
 
 Run bash tests/run-store-parity.sh for the former configuration owners at
 d953ff9 versus the native replacement, plus the core-config suite. The former

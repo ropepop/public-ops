@@ -30,4 +30,5 @@ cd "${PROJECT_ROOT}"
 if [[ -z "${JAVA_HOME:-}" && "$(uname -s)" == Darwin ]]; then export JAVA_HOME="$(/usr/libexec/java_home -v 17)"; fi
 tasks=(:core-config:test)
 if [[ "${PIXEL_STORE_MEASURE:-0}" == 1 ]]; then tasks+=(:core-config:storeMeasureLegacy :core-config:storeMeasureRust :core-config:storeMeasureWarm); fi
-./gradlew "${tasks[@]}" --rerun-tasks --init-script "${GENERATED}/parity.gradle" --console=plain
+source "${CRATE_ROOT}/tests/parity-tail.sh"
+pixel_parity_finish "${GENERATED}/parity.gradle" "${tasks[@]}" --rerun-tasks --console=plain

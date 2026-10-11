@@ -90,18 +90,18 @@ for recipe in setup check; do cp "$(dirname "$source_env")/$recipe.sh" "$fixture
 printf '#!/bin/bash\nexit 0\n' > "$fixture/tools/example.invalid/host-mirror.sh"
 printf '#!/bin/bash\nprintf "Darwin\\n"\n' > "$fixture/bin/uname"
 python_binary="$(command -v python3)"
-"$python_binary" - "$fixture/bin" "$python_binary" <<'PY'
+"$python_binary" -S - "$fixture/bin" "$python_binary" <<'PY'
 import pathlib, sys
 directory = pathlib.Path(sys.argv[1])
 program = '''#!%s -S
-import json, os, pathlib, sys
+import json, os, sys
 assert 'OPS_FUTURE_RUNTIME_SECRET' not in os.environ, 'Unknown runtime input reached an upstream tool'
 assert 'OPS_TICKET_SESSION_TOKEN' not in os.environ, 'Browser token reached an upstream tool'
 assert os.environ['HTTP_PROXY']=='http://fixture.invalid:8123', 'Proxy input changed'
 assert os.environ['SSH_AUTH_SOCK']==os.environ['FIXTURE_AGENT'], 'Authentication input changed'
 assert os.environ['GIT_CONFIG_COUNT']=='0' and os.environ['FIXTURE_ORDINARY_INPUT']=='retained', 'Ordinary input changed'
-name=pathlib.Path(sys.argv[0]).name
-with pathlib.Path(os.environ['FIXTURE_COMMAND_REPORT']).open('a') as report:
+name=os.path.basename(sys.argv[0])
+with open(os.environ['FIXTURE_COMMAND_REPORT'], 'a') as report:
     report.write(json.dumps([name,*sys.argv[1:]])+'\\n')
 if os.environ.get('FIXTURE_LINUX')=='1':
     if name=='sudo':
@@ -113,8 +113,10 @@ if os.environ.get('FIXTURE_LINUX')=='1':
     if name=='id': print('1000'); sys.exit(0)
     if name=='curl':
         assert sys.argv[2]=='https://security.ubuntu.com/ubuntu/pool/main/o/openssl/libssl-dev_'+os.environ['FIXTURE_OPENSSL_VERSION']+'_amd64.deb', 'Unexpected download'
-        payload=pathlib.Path(os.environ['FIXTURE_OPENSSL_PACKAGE']).read_bytes()
-        pathlib.Path(sys.argv[4]).write_bytes(payload+b'corrupt' if os.environ.get('FIXTURE_CORRUPT')=='1' else payload)
+        with open(os.environ['FIXTURE_OPENSSL_PACKAGE'], 'rb') as package_file:
+            payload=package_file.read()
+        with open(sys.argv[4], 'wb') as download:
+            download.write(payload+b'corrupt' if os.environ.get('FIXTURE_CORRUPT')=='1' else payload)
         sys.exit(0)
     if name=='dpkg-deb':
         import zipfile
@@ -124,6 +126,7 @@ if os.environ.get('FIXTURE_LINUX')=='1':
                 for field in sys.argv[3:]: print(field+': '+metadata[field])
             else: package.extractall(sys.argv[3])
         sys.exit(0)
+    if name=='python3' and sys.argv[1:]==['-m','pip','--version']: sys.exit(0)
     if name=='python3' and sys.argv[1:2]==['-c']:
         if 'platform.freedesktop_os_release' in sys.argv[2]: print(os.environ.get('FIXTURE_OS','ubuntu 24.04')); sys.exit(0)
         if 'importlib.metadata' in sys.argv[2]: sys.exit(0)
@@ -159,7 +162,7 @@ for recipe in setup check; do
     failed=1
     continue
   fi
-  "$python_binary" - "$FIXTURE_COMMAND_REPORT" "$recipe" <<'PY'
+  "$python_binary" -S - "$FIXTURE_COMMAND_REPORT" "$recipe" <<'PY'
 import json, pathlib, sys
 calls=[json.loads(line) for line in pathlib.Path(sys.argv[1]).read_text().splitlines()]
 if sys.argv[2]=='setup':
@@ -180,7 +183,7 @@ ln -s "$fixture/bin/python3" "$fixture/home/example/share/ops-cloud/python-$CLOU
 mkdir -p "$fixture/home/example/share/ops-cloud/brave"
 ln -s "$fixture/bin/git" "$fixture/home/example/share/ops-cloud/brave/brave"
 export FIXTURE_OPENSSL_PACKAGE="$fixture/openssl-package.zip" FIXTURE_OPENSSL_VERSION="$CLOUD_OPENSSL_VERSION"
-"$python_binary" - "$FIXTURE_OPENSSL_PACKAGE" "$fixture/tools/cloud/env.sh" "$CLOUD_OPENSSL_VERSION" "$CLOUD_OPENSSL_SHA256" <<'PYSSL'
+"$python_binary" -S - "$FIXTURE_OPENSSL_PACKAGE" "$fixture/tools/cloud/env.sh" "$CLOUD_OPENSSL_VERSION" "$CLOUD_OPENSSL_SHA256" <<'PYSSL'
 import hashlib, json, pathlib, sys, zipfile
 package, recipe = map(pathlib.Path, sys.argv[1:3])
 with zipfile.ZipFile(package, 'w') as archive:
@@ -204,7 +207,7 @@ for profile in housekeeper automation infra logging ticket tuvuma; do
     cat "$fixture/linux-$profile.log" >&2
     exit 1
   fi
-  "$python_binary" - "$FIXTURE_COMMAND_REPORT" "$profile" <<'PY'
+  "$python_binary" -S - "$FIXTURE_COMMAND_REPORT" "$profile" <<'PY'
 import json, pathlib, sys
 calls=[json.loads(line) for line in pathlib.Path(sys.argv[1]).read_text().splitlines()]
 profile=sys.argv[2]
@@ -258,7 +261,7 @@ for boundary in checksum host administrator; do
   HOME="$fixture/home" PATH="$fixture/bin:/usr/bin:/bin" FIXTURE_LINUX=1 \
     FIXTURE_CORRUPT="$corrupt" FIXTURE_OS="$os" FIXTURE_ADMIN="$admin" \
     bash "$fixture/tools/cloud/setup.sh" tuvuma > "$fixture/ssl-$boundary.log" 2>&1 || status=$?
-  "$python_binary" - "$FIXTURE_COMMAND_REPORT" "$boundary" "$status" <<'PY'
+  "$python_binary" -S - "$FIXTURE_COMMAND_REPORT" "$boundary" "$status" <<'PY'
 import json, pathlib, sys
 calls=[json.loads(line) for line in pathlib.Path(sys.argv[1]).read_text().splitlines()]
 boundary, status=sys.argv[2],int(sys.argv[3])
@@ -298,6 +301,7 @@ pixel_environment() { :; }
 ENV
 mkdir -p "$fixture/provenance-bin"
 printf '0\n' > "$fixture/provenance.clock"
+mkdir -p "$fixture/provenance-inits"
 cat > "$fixture/provenance-bin/date" <<'DATE'
 #!/bin/bash
 if [[ "${1-}" != -u ]]; then
@@ -317,6 +321,10 @@ DATE
 chmod 0755 "$fixture/provenance-bin/date"
 cat > "$provenance_repo/pixel/android/gradlew" <<'GRADLE'
 #!/bin/bash
+if [[ " $* " == *" --rerun-tasks "* ]]; then
+  echo 'Gradle received --rerun-tasks.' >&2
+  exit 1
+fi
 {
   printf 'CHILD gradle\n'
   printf 'RELEASE %s\n' "${ORCHESTRATOR_RELEASE_ID-UNSET}"
@@ -328,6 +336,7 @@ cat > "$provenance_repo/pixel/android/gradlew" <<'GRADLE'
   else
     printf 'CREDENTIAL absent\n'
   fi
+  printf 'ARGS %s\n' "$*"
 } >> "$PROVENANCE_LOG"
 tick=0
 [[ -f "$PROVENANCE_CLOCK" ]] && tick="$(cat "$PROVENANCE_CLOCK")"
@@ -349,10 +358,28 @@ for parity_name in run-first-parity.sh run-second-parity.sh; do
   else
     printf 'CREDENTIAL absent\n'
   fi
+  if [[ "${PIXEL_PARITY_PREPARE_ONLY:-0}" == 1 ]]; then printf 'MODE prepare\n'; else printf 'MODE standalone\n'; fi
 } >> "$PROVENANCE_LOG"
 tick=0
 [[ -f "$PROVENANCE_CLOCK" ]] && tick="$(cat "$PROVENANCE_CLOCK")"
 printf '%s\n' "$((tick + 1))" > "$PROVENANCE_CLOCK"
+if [[ "${PIXEL_PARITY_PREPARE_ONLY:-0}" == 1 ]]; then
+  init="$PROVENANCE_INIT_DIR/$(basename "$0").gradle"
+  rm -f "$init"
+  printf 'gradle.projectsEvaluated {}\n' > "$init"
+  case "${PROVENANCE_PREPARE_MODE:-one}:$(basename "$0")" in
+    missing:run-second-parity.sh) ;;
+    duplicate:run-second-parity.sh)
+      printf 'PIXEL_PARITY_INIT_SCRIPT=%s\n' "$init"
+      printf 'PIXEL_PARITY_INIT_SCRIPT=%s\n' "$init"
+      ;;
+    malformed:run-second-parity.sh)
+      ln -sfn "$PROVENANCE_INIT_DIR/cached.gradle" "$init"
+      printf 'PIXEL_PARITY_INIT_SCRIPT=%s\n' "$init"
+      ;;
+    *) printf 'PIXEL_PARITY_INIT_SCRIPT=%s\n' "$init" ;;
+  esac
+fi
 PARITY
   chmod 0755 "$provenance_repo/pixel/android/pixel-health/tests/$parity_name"
 done
@@ -362,8 +389,11 @@ provenance_log="$fixture/provenance.log"
 run_provenance_check() {
   : > "$provenance_log"
   env -u ORCHESTRATOR_RELEASE_ID -u ORCHESTRATOR_SOURCE_COMMIT -u ORCHESTRATOR_SOURCE_DIRTY -u ORCHESTRATOR_BUILD_TIME \
+    -u PIXEL_PARITY_PREPARE_ONLY -u PIXEL_HEALTH_MEASURE -u PIXEL_MEDIA_MEASURE -u PIXEL_STORE_MEASURE \
+    -u PIXEL_SUPERVISOR_MEASURE -u PIXEL_VISUAL_MEASURE \
     HOME="$fixture/home" PATH="$fixture/provenance-bin:/usr/bin:/bin" PROVENANCE_LOG="$provenance_log" \
     PROVENANCE_CLOCK="$fixture/provenance.clock" \
+    PROVENANCE_INIT_DIR="$fixture/provenance-inits" \
     OPS_TICKET_SESSION_TOKEN='disposable-session-marker' \
     OPS_ANDROID_KEYSTORE_FILE="$fixture/keystore" \
     OPS_SPACETIME_PUBLISH_TOKEN='disposable-publisher-marker' \
@@ -371,12 +401,18 @@ run_provenance_check() {
     bash "$provenance_repo/tools/cloud/check.sh" pixel-android
 }
 assert_same_provenance() {
-  local expected_commit="$1" expected_dirty="$2"
-  "$python_binary" - "$provenance_log" "$expected_commit" "$expected_dirty" <<'PY'
-import pathlib, sys
+  local expected_commit="$1" expected_dirty="$2" expected_names="${3:-run-first-parity.sh run-second-parity.sh gradle}" route="${4:-aggregate}"
+  "$python_binary" -S - "$provenance_log" "$expected_commit" "$expected_dirty" "$expected_names" "$route" "$fixture/provenance-inits" <<'PY'
+import os, pathlib, sys
+log, commit, dirty, names, route, init_dir = sys.argv[1:7]
+if route not in ('aggregate', 'standalone'):
+    raise SystemExit('unknown provenance route: '+route)
+text=pathlib.Path(log).read_text().splitlines()
+args=[line[5:] for line in text if line.startswith('ARGS ')]
+modes=[line[5:] for line in text if line.startswith('MODE ')]
 rows=[]
 current={}
-for line in pathlib.Path(sys.argv[1]).read_text().splitlines():
+for line in text:
     kind, value = line.split(' ', 1)
     if kind=='CHILD':
         if current: rows.append(current)
@@ -384,21 +420,39 @@ for line in pathlib.Path(sys.argv[1]).read_text().splitlines():
     else:
         current[kind]=value
 if current: rows.append(current)
-names=[row['child'] for row in rows]
-if names!=['gradle','run-first-parity.sh','run-second-parity.sh']:
-    raise SystemExit('provenance children were missing or reordered: '+repr(names))
+if [row['child'] for row in rows]!=names.split():
+    raise SystemExit('provenance children were missing or reordered: '+repr([row['child'] for row in rows]))
 fields=('RELEASE','COMMIT','DIRTY','TIME')
 first={field: rows[0][field] for field in fields}
 if any(row[field]!=first[field] for row in rows for field in fields):
     raise SystemExit('provenance changed between children')
 if any(value in ('', 'UNSET') for value in first.values()):
     raise SystemExit('provenance field was missing')
-if first['COMMIT']!=sys.argv[2] or first['DIRTY']!=sys.argv[3]:
+if first['COMMIT']!=commit or first['DIRTY']!=dirty:
     raise SystemExit('provenance did not follow Git truth')
 if any(row['CREDENTIAL']!='absent' for row in rows):
     raise SystemExit('credential reached a provenance child')
+if route=='aggregate':
+    first_init=os.path.join(init_dir, 'run-first-parity.sh.gradle')
+    second_init=os.path.join(init_dir, 'run-second-parity.sh.gradle')
+    expected=(f'--init-script {first_init} --init-script {second_init} test :app:assembleDebug '
+              ':app:assembleDebugAndroidTest :app:visualVerifyRestartIdentity --console=plain')
+    if args!=[expected] or '--rerun-tasks' in expected:
+        raise SystemExit('aggregate gradle arguments changed: '+repr(args))
+    if modes!=['prepare', 'prepare']:
+        raise SystemExit('prepare-only was not used for both observers: '+repr(modes))
+    for path in (first_init, second_init):
+        if os.path.islink(path) or not os.path.isfile(path) or not os.access(path, os.R_OK) or os.path.getsize(path)==0:
+            raise SystemExit('tagged init was not a readable regular file')
+    if 'cached.gradle' in args[0]:
+        raise SystemExit('cached init was selected')
+else:
+    expected='test :app:assembleDebug :app:assembleDebugAndroidTest --console=plain'
+    if args!=[expected] or modes!=['standalone', 'standalone']:
+        raise SystemExit('standalone gradle arguments changed: '+repr(args)+' '+repr(modes))
 PY
 }
+printf 'cached init\n' > "$fixture/provenance-inits/cached.gradle"
 run_provenance_check
 clean_commit="$(git -C "$provenance_repo" rev-parse HEAD)"
 assert_same_provenance "$clean_commit" false
@@ -429,7 +483,7 @@ run_provenance_check \
   ORCHESTRATOR_SOURCE_COMMIT="$override_commit" \
   ORCHESTRATOR_SOURCE_DIRTY='false' \
   ORCHESTRATOR_BUILD_TIME="$override_time"
-"$python_binary" - "$provenance_log" "$override_release" "$override_commit" "$override_time" <<'PY'
+"$python_binary" -S - "$provenance_log" "$override_release" "$override_commit" "$override_time" <<'PY'
 import pathlib, sys
 text=pathlib.Path(sys.argv[1]).read_text().splitlines()
 def values(prefix):
@@ -437,18 +491,12 @@ def values(prefix):
 if values('RELEASE ')!=[sys.argv[2]]*3 or values('COMMIT ')!=[sys.argv[3]]*3 or values('DIRTY ')!=['false']*3 or values('TIME ')!=[sys.argv[4]]*3:
     raise SystemExit('explicit provenance override was not preserved')
 PY
+assert_same_provenance "$override_commit" false
 run_provenance_check \
   ORCHESTRATOR_RELEASE_ID= \
   ORCHESTRATOR_SOURCE_COMMIT= \
   ORCHESTRATOR_SOURCE_DIRTY= \
   ORCHESTRATOR_BUILD_TIME=
-"$python_binary" - "$provenance_log" <<'PY'
-import pathlib, sys
-text=pathlib.Path(sys.argv[1]).read_text().splitlines()
-values=[line.split(' ', 1)[1] for line in text if line.startswith(('RELEASE ','COMMIT ','DIRTY ','TIME '))]
-if len(values)!=12 or any(value=='' or value=='UNSET' for value in values):
-    raise SystemExit('empty provenance reached a child')
-PY
 assert_same_provenance "$clean_commit" false
 : > "$provenance_log"
 if run_provenance_check ORCHESTRATOR_SOURCE_DIRTY='not-a-boolean'; then
@@ -456,3 +504,41 @@ if run_provenance_check ORCHESTRATOR_SOURCE_DIRTY='not-a-boolean'; then
   exit 1
 fi
 [[ ! -s "$provenance_log" ]] || { echo 'Invalid dirty-state provenance started a child.' >&2; exit 1; }
+for prepare_mode in missing duplicate malformed; do
+  : > "$provenance_log"
+  if run_provenance_check "PROVENANCE_PREPARE_MODE=$prepare_mode"; then
+    echo "A $prepare_mode parity init was accepted." >&2
+    exit 1
+  fi
+  if grep -q '^CHILD gradle$' "$provenance_log"; then
+    echo "A $prepare_mode parity init still launched Gradle." >&2
+    exit 1
+  fi
+done
+run_provenance_check \
+  PIXEL_HEALTH_MEASURE=0 PIXEL_MEDIA_MEASURE=0 PIXEL_STORE_MEASURE=0 \
+  PIXEL_SUPERVISOR_MEASURE=0 PIXEL_VISUAL_MEASURE=0
+assert_same_provenance "$clean_commit" false
+for measure_flag in PIXEL_HEALTH_MEASURE PIXEL_MEDIA_MEASURE PIXEL_STORE_MEASURE PIXEL_SUPERVISOR_MEASURE PIXEL_VISUAL_MEASURE; do
+  if [[ "$measure_flag" == PIXEL_HEALTH_MEASURE ]]; then
+    run_provenance_check "$measure_flag=1" PIXEL_PARITY_PREPARE_ONLY=1
+  else
+    run_provenance_check "$measure_flag=1"
+  fi
+  assert_same_provenance "$clean_commit" false 'gradle run-first-parity.sh run-second-parity.sh' standalone
+done
+helper_init="$fixture/helper-init.gradle"
+printf 'gradle.projectsEvaluated {}\n' > "$helper_init"
+helper_out="$(PIXEL_PARITY_PREPARE_ONLY=1 PIXEL_HEALTH_PARITY_SAMPLE='/tmp/custom sample.json' \
+  bash -c 'set -euo pipefail; source "$1"; init="$2"; set -- historical-ref; pixel_parity_finish "$init" --tests sentinel; printf "REF %s\n" "$1"; printf "SAMPLE %s\n" "$PIXEL_HEALTH_PARITY_SAMPLE"' \
+  _ "$repo_root/pixel/android/pixel-health/tests/parity-tail.sh" "$helper_init")"
+"$python_binary" -S - "$helper_out" "$helper_init" <<'PY'
+import pathlib, sys
+text, init = sys.argv[1], sys.argv[2]
+rows=dict(line.split(' ', 1) for line in text.splitlines() if ' ' in line and not line.startswith('PIXEL_PARITY_INIT_SCRIPT='))
+tag=[line.split('=',1)[1] for line in text.splitlines() if line.startswith('PIXEL_PARITY_INIT_SCRIPT=')]
+if tag!=[str(pathlib.Path(init).resolve())] or rows.get('REF')!='historical-ref' or rows.get('SAMPLE')!='/tmp/custom sample.json':
+    raise SystemExit('prepare-only shifted the historical ref or custom sample: '+text)
+if pathlib.Path(init).read_text()!='gradle.projectsEvaluated {}\n':
+    raise SystemExit('prepare-only rewrote the init script')
+PY

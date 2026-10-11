@@ -40,4 +40,5 @@ cd "${PROJECT_ROOT}"
 tasks=(:health:test)
 if [[ "${PIXEL_HEALTH_MEASURE:-0}" == 1 ]]; then tasks+=(:health:healthColdKotlin :health:healthColdRust :health:healthParityMeasurements); fi
 if [[ -z "${JAVA_HOME:-}" && "$(uname -s)" == Darwin ]]; then export JAVA_HOME="$(/usr/libexec/java_home -v 17)"; fi
-./gradlew "${tasks[@]}" --rerun-tasks --init-script "${GENERATED}/parity.gradle"
+source "${CRATE_ROOT}/tests/parity-tail.sh"
+pixel_parity_finish "${GENERATED}/parity.gradle" "${tasks[@]}" --rerun-tasks

@@ -27,4 +27,5 @@ gradle.projectsEvaluated {
 GRADLE
 cd "${PROJECT_ROOT}"
 if [[ -z "${JAVA_HOME:-}" && "$(uname -s)" == Darwin ]]; then export JAVA_HOME="$(/usr/libexec/java_home -v 17)"; fi
-./gradlew :runtime-installer:test --init-script "${GENERATED}/parity.gradle" --console=plain
+source "${CRATE_ROOT}/tests/parity-tail.sh"
+pixel_parity_finish "${GENERATED}/parity.gradle" :runtime-installer:test --console=plain

@@ -56,4 +56,5 @@ cd "${PROJECT_ROOT}"
 if [[ -z "${JAVA_HOME:-}" && "$(uname -s)" == Darwin ]]; then export JAVA_HOME="$(/usr/libexec/java_home -v 17)"; fi
 tasks=(:app:testDebugUnitTest --tests '*VisualParityTest' --tests '*ControlParityTest' --tests '*TicketIdleRefreshTest' :app:visualVerifyRestartIdentity)
 if [[ "${PIXEL_VISUAL_MEASURE:-0}" == 1 ]]; then tasks+=(:app:visualMeasureLegacy :app:visualMeasureRust :app:visualMeasureLegacyAfter); fi
-./gradlew "${tasks[@]}" --init-script "${GENERATED}/parity.gradle" --console=plain
+source "${CRATE_ROOT}/tests/parity-tail.sh"
+pixel_parity_finish "${GENERATED}/parity.gradle" "${tasks[@]}" --console=plain

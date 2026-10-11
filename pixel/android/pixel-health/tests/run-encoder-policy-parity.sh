@@ -18,4 +18,5 @@ gradle.projectsEvaluated {
 GRADLE
 cd "${PROJECT_ROOT}"
 if [[ -z "${JAVA_HOME:-}" && "$(uname -s)" == Darwin ]]; then export JAVA_HOME="$(/usr/libexec/java_home -v 17)"; fi
-./gradlew :app:testDebugUnitTest --tests '*EncoderPolicyParityTest' --tests '*CaptureRecoveryParityTest' --tests '*TicketStreamStartupRecoveryPolicyTest' --tests '*TicketEncoderStartupPrimerTest' --tests '*TicketCodecInputLedgerTest' --tests '*TicketEncoderTeardownTest' --init-script "${GENERATED}/parity.gradle" --console=plain
+source "${CRATE_ROOT}/tests/parity-tail.sh"
+pixel_parity_finish "${GENERATED}/parity.gradle" :app:testDebugUnitTest --tests '*EncoderPolicyParityTest' --tests '*CaptureRecoveryParityTest' --tests '*TicketStreamStartupRecoveryPolicyTest' --tests '*TicketEncoderStartupPrimerTest' --tests '*TicketCodecInputLedgerTest' --tests '*TicketEncoderTeardownTest' --console=plain
