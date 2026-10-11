@@ -38,9 +38,6 @@ pub struct Runtime {
     pub dump_attempt: Time,
 }
 impl Runtime {
-    pub fn baked<'a>(value: Option<&'a str>, default: &'a str) -> &'a str {
-        value.unwrap_or(default)
-    }
     pub fn telegram_success(&mut self, at: Time, update_id: i64) {
         self.telegram_success = at.utc();
         self.telegram_errors = 0;

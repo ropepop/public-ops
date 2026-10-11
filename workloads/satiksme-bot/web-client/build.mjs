@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -48,7 +48,7 @@ try {
   rmSync(generatedTempDir, { recursive: true, force: true });
 }
 
-await build({
+const built = await build({
   entryPoints: [path.join(__dirname, "src", "index.ts")],
   bundle: true,
   format: "iife",
@@ -56,4 +56,7 @@ await build({
   outfile: outFile,
   sourcemap: false,
   logLevel: "info",
+  write: false,
 });
+const next = Buffer.from(built.outputFiles[0].contents);
+if (!existsSync(outFile) || !readFileSync(outFile).equals(next)) writeFileSync(outFile, next);
