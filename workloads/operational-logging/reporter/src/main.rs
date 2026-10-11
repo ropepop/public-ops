@@ -111,6 +111,72 @@ fn available(program: &str) -> bool {
     env::split_paths(&env::var_os("PATH").unwrap_or_default()).any(|p| executable(&p.join(program)))
 }
 
+const MAINCLOUD: &str = "https://maincloud.spacetimedb.com";
+const LOAD_PUBLISHER: &str = r#"
+set +x
+set -euo pipefail
+for name in ${!OPS_@}; do
+  case "$name" in
+    OPS_SPACETIME_PUBLISH_TOKEN|OPS_SPACETIME_PUBLISH_TOKEN_FILE) ;;
+    *) unset "$name" ;;
+  esac
+done
+source "$1"
+ops_load_credential OPS_SPACETIME_PUBLISH_TOKEN
+if [[ -n "${OPS_SPACETIME_PUBLISH_TOKEN+x}" ]]; then
+  export -n OPS_SPACETIME_PUBLISH_TOKEN
+fi
+unset OPS_SPACETIME_PUBLISH_TOKEN_FILE
+if [[ -n "${OPS_SPACETIME_PUBLISH_TOKEN+x}" ]]; then
+  printf '%s' "$OPS_SPACETIME_PUBLISH_TOKEN" | python3 -c 'import json,sys; value=sys.stdin.read(); sys.stdout.write("spacetimedb_token = "+json.dumps(value,ensure_ascii=False).replace(chr(127),"\u007f")+"\n")'
+fi
+"#;
+
+fn load_publisher_config() -> Result<Option<Vec<u8>>, ()> {
+    let env_sh = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../tools/cloud/env.sh");
+    let output = Command::new("bash")
+        .args(["-c", LOAD_PUBLISHER, "publisher-load", env_sh])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .map_err(|_| ())?;
+    let _private_loader_stderr = output.stderr;
+    if !output.status.success() {
+        return Err(());
+    }
+    if output.stdout.is_empty() {
+        Ok(None)
+    } else {
+        Ok(Some(output.stdout))
+    }
+}
+
+fn write_config(child: &mut std::process::Child, config: &[u8]) -> bool {
+    use std::os::unix::io::AsRawFd;
+    let Some(stdin) = child.stdin.take() else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return false;
+    };
+    let fd = stdin.as_raw_fd();
+    let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
+    if flags < 0 || unsafe { libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) } == -1 {
+        drop(stdin);
+        let _ = child.kill();
+        let _ = child.wait();
+        return false;
+    }
+    let wrote = unsafe { libc::write(fd, config.as_ptr().cast(), config.len()) };
+    drop(stdin);
+    if wrote < 0 || wrote as usize != config.len() {
+        let _ = child.kill();
+        let _ = child.wait();
+        return false;
+    }
+    true
+}
+
 fn main() {
     let mut args = env::args().skip(1);
     let command = args
@@ -181,9 +247,16 @@ fn main() {
         "OPERATIONAL_LOGGING_HOST",
         "https://maincloud.spacetimedb.com",
     );
+    let program_override = env::var("OPERATIONAL_LOGGING_SPACETIME_BIN")
+        .ok()
+        .is_some_and(|value| !value.is_empty());
+    let root_override = env::var("OPERATIONAL_LOGGING_SPACETIME_ROOT")
+        .ok()
+        .is_some_and(|value| !value.is_empty());
     let mut program = setting("OPERATIONAL_LOGGING_SPACETIME_BIN", "spacetime");
     let mut auth_root = setting("OPERATIONAL_LOGGING_SPACETIME_ROOT", "");
     let (mut asynchronous, mut strict) = (true, false);
+    let (mut explicit_program, mut explicit_root) = (false, false);
     while let Some(flag) = args.next() {
         if flag == "--wait" {
             asynchronous = false;
@@ -194,6 +267,8 @@ fn main() {
             asynchronous = false;
             continue;
         }
+        explicit_program |= flag == "--spacetime";
+        explicit_root |= flag == "--spacetime-root";
         if flag == "-h" || flag == "--help" {
             print!("{USAGE}");
             return;
@@ -298,24 +373,45 @@ fn main() {
     if !available(&program) {
         warn_or_fail(strict, &format!("spacetime CLI is unavailable: {program}"));
     }
-    let mut call = Command::new(&program);
-    if !auth_root.is_empty() {
-        call.args(["--root-dir", &auth_root]);
-    }
-    call.args([
-        "call",
-        "--no-config",
-        "-y",
-        "--server",
-        &server,
-        &database,
-        reducer,
-    ])
-    .args(values);
+    let auto = !explicit_program
+        && !explicit_root
+        && !program_override
+        && !root_override
+        && server == MAINCLOUD;
+    let config = if auto {
+        match load_publisher_config() {
+            Ok(config) => config,
+            Err(()) => warn_or_fail(strict, "publisher credential unavailable"),
+        }
+    } else {
+        None
+    };
+    let attempts = if strict { 1 } else { retries };
+    let spawn_call = |config: Option<&[u8]>| {
+        let mut call = Command::new(&program);
+        call.env_remove("OPS_SPACETIME_PUBLISH_TOKEN")
+            .env_remove("OPS_SPACETIME_PUBLISH_TOKEN_FILE");
+        if !auth_root.is_empty() {
+            call.args(["--root-dir", &auth_root]);
+        }
+        if config.is_some() {
+            call.args(["--config-path", "/dev/stdin"])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null());
+        }
+        call.args([
+            "call", "--no-config", "-y", "--server", &server, &database, reducer,
+        ])
+        .args(&values);
+        call
+    };
     if asynchronous {
-        call.stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
+        let mut call = spawn_call(config.as_deref());
+        call.stdout(Stdio::null()).stderr(Stdio::null());
+        if config.is_none() {
+            call.stdin(Stdio::null());
+        }
         // Match nohup: the single CLI invocation outlives its reporting caller.
         // No retry owner or second writer is created for a detached call.
         unsafe {
@@ -324,19 +420,40 @@ fn main() {
                 Ok(())
             });
         }
-        let _ = call.spawn();
+        match call.spawn() {
+            Ok(mut child) => {
+                if let Some(config) = &config {
+                    if !write_config(&mut child, config) {
+                        warn_or_fail(false, "SpacetimeDB call failed");
+                    }
+                }
+            }
+            Err(_) if config.is_some() => warn_or_fail(false, "SpacetimeDB call failed"),
+            Err(_) => {}
+        }
         return;
     }
-    for attempt in 0..if strict { 1 } else { retries } {
-        match call.status() {
-            Ok(status) if status.success() => return,
+    for attempt in 0..attempts {
+        match spawn_call(config.as_deref()).spawn() {
+            Ok(mut child) => {
+                let wrote = config.as_deref().is_none_or(|config| write_config(&mut child, config));
+                if wrote {
+                    match child.wait() {
+                        Ok(status) if status.success() => return,
+                        Err(error) => eprintln!(
+                            "operational deployment reporter: cannot execute CLI: {}",
+                            error.kind()
+                        ),
+                        _ => {}
+                    }
+                }
+            }
             Err(error) => eprintln!(
                 "operational deployment reporter: cannot execute CLI: {}",
                 error.kind()
             ),
-            _ => {}
         }
-        if attempt + 1 == if strict { 1 } else { retries } {
+        if attempt + 1 == attempts {
             break;
         }
         if delay > 0 {

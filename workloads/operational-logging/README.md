@@ -155,7 +155,12 @@ Use `scripts/report-deployment.sh`. It supports `run-start` and the preferred
 atomic `run-complete` command. Its existing launcher builds the workload-local
 Rust package with the locked dependencies, then runs it. A Rust toolchain is
 required in the source checkout. The reporter defaults to a detached,
-best-effort call and never receives deployment output.
+best-effort call and never receives deployment output. The default `spacetime`
+CLI for `https://maincloud.spacetimedb.com` receives the repository publisher
+file through one private config pipe, captured once and reused for retries.
+An explicit program or CLI-root override, including a nonempty environment
+override, keeps that CLI's existing login. Other servers do not receive the
+repository publisher.
 
 The repo deployment script prepares the source-fresh reporter once before the
 run starts, then uses its native `clock-millis` command for every phase. It
