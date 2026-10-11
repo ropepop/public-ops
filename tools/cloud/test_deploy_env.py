@@ -337,6 +337,16 @@ else:
             assert not state.stdout.strip() or state.stdout.strip().startswith('Z'), 'Task VPN process remained'
             daemon_pid_file.unlink()
 
+    signing_names = ['OPS_ANDROID_KEYSTORE_B64', 'OPS_ANDROID_KEYSTORE_FILE', 'OPS_ANDROID_KEYSTORE_PASSWORD',
+                     'OPS_ANDROID_KEY_ALIAS', 'OPS_ANDROID_KEY_PASSWORD']
+    def connection_only(provider):
+        for signing in [{name: '' for name in signing_names}, {}]:
+            result = invoke('pixel', provider=provider, operation='check', extra=signing | {'CHECK_ONLY': '1'})
+            assert result.returncode == 0, 'Connection-only Pixel check failed: ' + result.stderr
+            assert 'Authenticated pixel deployment access is ready.' in result.stdout
+            assert not report.exists(), 'Connection check ran the deployment child'
+            restored()
+
     def mac_route():
         leak = 'PRIVATE-LEAK-MARKER'
         # Non-Cursor routes ignore ambient lock bindings and never close stdio.
@@ -378,6 +388,7 @@ else:
     # Cursor, its installer and the lock descriptor checks need native Linux /proc;
     # other hosts still prove the Mac route before stopping.
     if sys.platform != 'linux':
+        connection_only('mac')
         mac_route()
         print('Deployment runtime: Mac route preservation passed; Linux-only Cursor checks run on Linux.')
         raise SystemExit(0)
@@ -732,15 +743,8 @@ ops_load_credential OPS_SPACETIME_PUBLISH_TOKEN
     assert not any(call[0] == 'ssh' or 'ping' in call or 'nc' in call for call in calls)
     print('Peer readiness shared startup budget: %.2fs with 20s spent in native up; no SSH or deployment.' % elapsed)
     restored()
-    signing_names = ['OPS_ANDROID_KEYSTORE_B64', 'OPS_ANDROID_KEYSTORE_FILE', 'OPS_ANDROID_KEYSTORE_PASSWORD',
-                     'OPS_ANDROID_KEY_ALIAS', 'OPS_ANDROID_KEY_PASSWORD']
     for provider in ['mac', 'cursor', 'cloud']:
-        for signing in [{name: '' for name in signing_names}, {}]:
-            result = invoke('pixel', provider=provider, operation='check', extra=signing | {'CHECK_ONLY': '1'})
-            assert result.returncode == 0, 'Connection-only Pixel check failed: ' + result.stderr
-            assert 'Authenticated pixel deployment access is ready.' in result.stdout
-            assert not report.exists(), 'Connection check ran the deployment child'
-            restored()
+        connection_only(provider)
     for name in signing_names:
         if name == 'OPS_ANDROID_KEYSTORE_FILE': continue # The runner supplies this internal temporary path.
         result = invoke('pixel', extra={name: ''})
