@@ -51,9 +51,11 @@ python3 tools/example.invalid/rust/tests/deployment_service_plan_e2e.py --native
 python3 tools/example.invalid/rust/tests/deployment_pure_policy_e2e.py tools/example.invalid/rust/target/release/arbuzas-deployment-validate
 python3 tools/example.invalid/rust/tests/deployment_upload_e2e.py tools/example.invalid/rust/target/release/arbuzas-deployment-validate --deploy tools/example.invalid/deploy.sh
 python3 -B tools/example.invalid/rust/tests/public_validate_e2e.py tools/example.invalid/rust/target/release/arbuzas-public-validate
-python3 -B tools/example.invalid/test_train_public_transport.py
-python3 -B tools/example.invalid/rust/tests/public_validate_product_e2e.py tools/example.invalid/rust/target/release/arbuzas-public-validate train
-python3 -B tools/example.invalid/rust/tests/public_validate_product_e2e.py tools/example.invalid/rust/target/release/arbuzas-public-validate satiksme
+bash tools/cloud/setup.sh infra
+source tools/cloud/env.sh
+"$CLOUD_PYTHON_ENV/bin/python3" -B tools/example.invalid/test_train_public_transport.py
+"$CLOUD_PYTHON_ENV/bin/python3" -B tools/example.invalid/rust/tests/public_validate_product_e2e.py tools/example.invalid/rust/target/release/arbuzas-public-validate train
+"$CLOUD_PYTHON_ENV/bin/python3" -B tools/example.invalid/rust/tests/public_validate_product_e2e.py tools/example.invalid/rust/target/release/arbuzas-public-validate satiksme
 python3 tools/example.invalid/rust/tests/public_bundle_cleanup_e2e.py tools/example.invalid/rust/target/release/arbuzas-deployment-validate --deploy tools/example.invalid/deploy.sh --locked
 ```
 

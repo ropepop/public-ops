@@ -377,9 +377,14 @@ module_prepare() {
   cargo_prepare "$1"
 }
 requests_prepare() {
-  if ! "$CLOUD_PYTHON_ENV/bin/python3" -c 'import importlib.metadata, sys; sys.exit(importlib.metadata.version("requests") != sys.argv[1])' "$CLOUD_REQUESTS_VERSION" >/dev/null 2>&1; then
+  local probe='import importlib.metadata, requests, sys; sys.exit(importlib.metadata.version("requests") != sys.argv[1])'
+  if ! "$CLOUD_PYTHON_ENV/bin/python3" -c "$probe" "$CLOUD_REQUESTS_VERSION" >/dev/null 2>&1; then
     [[ -x "$CLOUD_PYTHON_ENV/bin/python3" ]] || python3 -m venv "$CLOUD_PYTHON_ENV"
-    "$CLOUD_PYTHON_ENV/bin/python3" -m pip install --disable-pip-version-check "requests==$CLOUD_REQUESTS_VERSION"
+    "$CLOUD_PYTHON_ENV/bin/python3" -m pip install --disable-pip-version-check --force-reinstall "requests==$CLOUD_REQUESTS_VERSION"
+    "$CLOUD_PYTHON_ENV/bin/python3" -c "$probe" "$CLOUD_REQUESTS_VERSION" >/dev/null 2>&1 || {
+      echo 'Pinned requests import or version check failed after install.' >&2
+      exit 1
+    }
   fi
 }
 browser_prepare() {
