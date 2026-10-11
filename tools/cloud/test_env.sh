@@ -43,7 +43,7 @@ source "$fixture/tools/cloud/env.sh"
 export GRADLE_USER_HOME="$fixture/writable"
 pixel_environment
 [[ "$GRADLE_USER_HOME" == "$fixture/writable" ]] || exit 1
-[[ "$(cat "$fixture/writable/retained")" == 'retained cache' ]] || exit 1
+[[ "$(< "$fixture/writable/retained")" == 'retained cache' ]] || exit 1
 [[ ! -d "$fixture/.gradle" ]] || exit 1
 
 # A path blocked by an existing file must use the workspace cache, even as root.
@@ -51,10 +51,10 @@ printf 'preserved blocker\n' > "$fixture/blocked"
 export GRADLE_USER_HOME="$fixture/blocked/cache"
 pixel_environment
 [[ "$GRADLE_USER_HOME" == "$fixture/.gradle" ]] || { echo 'Blocked cache was not replaced with the writable workspace cache.' >&2; exit 1; }
-[[ "$(cat "$fixture/blocked")" == 'preserved blocker' ]] || exit 1
+[[ "$(< "$fixture/blocked")" == 'preserved blocker' ]] || exit 1
 printf 'warm cache\n' > "$GRADLE_USER_HOME/retained"
 pixel_environment
-[[ "$(cat "$GRADLE_USER_HOME/retained")" == 'warm cache' ]] || exit 1
+[[ "$(< "$GRADLE_USER_HOME/retained")" == 'warm cache' ]] || exit 1
 
 if [[ "$(id -u)" != 0 ]]; then
   # The cache root is writable while its existing distribution lock directory is not.
@@ -62,7 +62,7 @@ if [[ "$(id -u)" != 0 ]]; then
   export GRADLE_USER_HOME="$fixture/nested"
   pixel_environment
   [[ "$GRADLE_USER_HOME" == "$fixture/.gradle" ]] || exit 1
-  [[ "$(cat "$fixture/nested/wrapper/dists/gradle-fixture/hash/retained")" == 'retained distribution' ]] || exit 1
+  [[ "$(< "$fixture/nested/wrapper/dists/gradle-fixture/hash/retained")" == 'retained distribution' ]] || exit 1
   chmod 0755 "$fixture/nested/wrapper/dists/gradle-fixture/hash"
 fi
 
@@ -73,7 +73,7 @@ if pixel_environment > "$fixture/failure.log" 2>&1; then
   echo 'Unusable Gradle caches were incorrectly accepted.' >&2
   exit 1
 fi
-[[ "$(cat "$fixture/.gradle")" == 'workspace blocker' ]] || exit 1
+[[ "$(< "$fixture/.gradle")" == 'workspace blocker' ]] || exit 1
 
 if [[ "$system" == Darwin ]]; then
   uname() { printf '%s\n' Darwin; }
@@ -422,7 +422,7 @@ if [[ "${1-}" != -u ]]; then
   exit 1
 fi
 tick=0
-[[ -f "${PROVENANCE_CLOCK}" ]] && tick="$(cat "$PROVENANCE_CLOCK")"
+[[ -f "${PROVENANCE_CLOCK}" ]] && tick="$(< "$PROVENANCE_CLOCK")"
 case "${2-}" in
   '+%Y%m%dT%H%M%SZ')
     if [[ "$tick" == 0 ]]; then printf '20260101T000000Z\n'; else printf '20260101T000001Z\n'; fi ;;
@@ -452,7 +452,7 @@ fi
   printf 'ARGS %s\n' "$*"
 } >> "$PROVENANCE_LOG"
 tick=0
-[[ -f "$PROVENANCE_CLOCK" ]] && tick="$(cat "$PROVENANCE_CLOCK")"
+[[ -f "$PROVENANCE_CLOCK" ]] && tick="$(< "$PROVENANCE_CLOCK")"
 printf '%s\n' "$((tick + 1))" > "$PROVENANCE_CLOCK"
 GRADLE
 chmod 0755 "$provenance_repo/pixel/android/gradlew"
@@ -474,7 +474,7 @@ for parity_name in run-first-parity.sh run-second-parity.sh; do
   if [[ "${PIXEL_PARITY_PREPARE_ONLY:-0}" == 1 ]]; then printf 'MODE prepare\n'; else printf 'MODE standalone\n'; fi
 } >> "$PROVENANCE_LOG"
 tick=0
-[[ -f "$PROVENANCE_CLOCK" ]] && tick="$(cat "$PROVENANCE_CLOCK")"
+[[ -f "$PROVENANCE_CLOCK" ]] && tick="$(< "$PROVENANCE_CLOCK")"
 printf '%s\n' "$((tick + 1))" > "$PROVENANCE_CLOCK"
 if [[ "${PIXEL_PARITY_PREPARE_ONLY:-0}" == 1 ]]; then
   init="$PROVENANCE_INIT_DIR/$(basename "$0").gradle"
