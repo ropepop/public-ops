@@ -6,31 +6,10 @@ autobins = false
 autoexamples = false
 
 [features]
-server = [
-  "satiksme-catalog/server",
-  "dep:axum",
-  "dep:base64",
-  "dep:chrono",
-  "dep:reqwest",
-  "dep:serde",
-  "dep:serde_json",
-  "dep:telegramweb",
-  "telegramweb/login",
-  "dep:tokio",
-  "dep:tokio-util",
-]
+server = ["satiksme-catalog/server"]
 
 [dependencies]
 satiksme-catalog = { path = ".." }
-axum = { version = "0.8", optional = true }
-base64 = { version = "0.22", optional = true }
-chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"], optional = true }
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "gzip", "json", "stream"], optional = true }
-serde = { version = "1", features = ["derive"], optional = true }
-serde_json = { version = "1", features = ["float_roundtrip", "raw_value"], optional = true }
-telegramweb = { path = "../../../shared-rust/telegramweb", optional = true }
-tokio = { version = "1", features = ["full"], optional = true }
-tokio-util = { version = "0.7", features = ["rt"], optional = true }
 
 [[bin]]
 name = "satiksme-server"

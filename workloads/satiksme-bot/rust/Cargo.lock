@@ -1175,16 +1175,7 @@ dependencies = [
 name = "satiksme-server"
 version = "0.1.0"
 dependencies = [
- "axum",
- "base64 0.22.1",
- "chrono",
- "reqwest",
  "satiksme-catalog",
- "serde",
- "serde_json",
- "telegramweb",
- "tokio",
- "tokio-util",
 ]
 
 [[package]]

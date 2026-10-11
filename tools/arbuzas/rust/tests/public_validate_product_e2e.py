@@ -155,7 +155,6 @@ def run(workload):
             shutil.copytree(ROOT/'internal/web/static',overlay/'internal/web/static')
             os.symlink(ROOT.parent/'shared-web', d/'shared-web')
             manifest=overlay/'rust/Cargo.toml'; root_dep='../../shared-rust/telegramweb'; root_text=manifest.read_text(); assert root_text.count(root_dep)==1, root_dep; manifest.write_text(root_text.replace(root_dep,str(ROOT.parent/'shared-rust/telegramweb')))
-            member=overlay/'rust/server/Cargo.toml'; member_dep='../../../shared-rust/telegramweb'; member_text=member.read_text(); assert member_text.count(member_dep)==1, member_dep; member.write_text(member_text.replace(member_dep,str(ROOT.parent/'shared-rust/telegramweb')))
             provider_source=overlay/'rust/src/live_fetch.rs'; provider_url='https://www.saraksti.lv/gpsdata.ashx?gps'; provider_text=provider_source.read_text(); assert provider_text.count(provider_url)==1, provider_url
             provider_source.write_text(provider_text.replace(provider_url, f'http://127.0.0.1:{provider.server_port}/feed'))
             target=d/'target'; target.mkdir()
