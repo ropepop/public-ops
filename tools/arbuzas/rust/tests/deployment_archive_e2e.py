@@ -31,6 +31,11 @@ with tempfile.TemporaryDirectory(prefix='deployment-archive-') as raw:
     payload.chmod(0o755)
     (tree / 'link').symlink_to(payload.name)
     (tree / 'ordinary.txt').write_text('source stays intact\n')
+    bot = tree / 'bot'
+    bot.write_bytes(b'root bot sentinel\n')
+    kept = tree / 'internal/bot/kept.go'
+    kept.parent.mkdir(parents=True)
+    kept.write_bytes(b'package kept\n')
     for name in ['node_modules', 'target', 'build', 'state', 'output', 'ops/evidence']:
         excluded = tree / name
         excluded.mkdir(parents=True)
@@ -46,10 +51,30 @@ with tempfile.TemporaryDirectory(prefix='deployment-archive-') as raw:
     assert result.returncode == 0, result.stderr
     copied = release / 'workloads/fixture'
     names = {unicodedata.normalize('NFC', p.name) for p in copied.iterdir()}
-    assert names == {payload.name, 'link', 'ordinary.txt', 'ops'}, names
+    assert names == {payload.name, 'link', 'ordinary.txt', 'ops', 'internal'}, names
+    assert not (copied / 'bot').exists()
+    assert (copied / 'internal/bot/kept.go').read_bytes() == b'package kept\n'
+    assert bot.read_bytes() == b'root bot sentinel\n'
     assert not list((copied / 'ops').iterdir())
     assert (copied / payload.name).read_bytes() == payload.read_bytes()
     assert stat.S_IMODE((copied / payload.name).stat().st_mode) == 0o755
     assert unicodedata.normalize('NFC', os.readlink(copied / 'link')) == payload.name
     assert (tree / 'private.secret').exists(), 'Packaging removed original private input'
+    old = subprocess.check_output(['git', '-C', str(repo), 'show', 'ab1aab551cf5cd7924c38cca339c17620c1fb4cf:tools/example.invalid/deploy.sh'], text=True)
+    old_match = re.search(r'^copy_tree_into_release\(\) \{\n.*?^\}', old, re.M | re.S)
+    old_release = root / 'old-release'
+    old_release.mkdir()
+    old_script = 'set -euo pipefail\n' + function('archive_tar') + '\n' + old_match.group()
+    old_script += '\nREPO_ROOT=$1; ARBUZAS_RELEASE_DIR=$2; copy_tree_into_release workloads/fixture\n'
+    old_result = subprocess.run(['bash', '-c', old_script, 'archive', str(root / 'source'), str(old_release)],
+                                capture_output=True, text=True, timeout=20)
+    assert old_result.returncode == 0, old_result.stderr
+    assert (old_release / 'workloads/fixture/bot').read_bytes() == bot.read_bytes()
+    assert (old_release / 'workloads/fixture/internal/bot/kept.go').read_bytes() == b'package kept\n'
+
+def excludes_root_bot(release_root):
+    return not (release_root / 'workloads/fixture/bot').exists()
+
+assert excludes_root_bot(release)
+assert not excludes_root_bot(old_release), 'historical owner unexpectedly excluded the root bot sentinel'
 print('Release archive bytes, executable mode, links and exclusions passed with real tar.')

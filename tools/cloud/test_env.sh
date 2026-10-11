@@ -295,7 +295,7 @@ rm -f "$fixture/bin/sshd"
 sshd_root="$fixture/home/example/share/ops-cloud/openssh-server-9.6p1-3ubuntu13.19"
 sshd_launcher="$fixture/home/example/bin/sshd"
 export FIXTURE_DOWNLOADS
-FIXTURE_DOWNLOADS="$("$python_binary" -S - "$fixture" "$fixture/tools/cloud/setup.sh" <<'PYSSHD'
+FIXTURE_DOWNLOADS=$("$python_binary" -S - "$fixture" "$fixture/tools/cloud/setup.sh" <<'PYSSHD'
 import hashlib, json, pathlib, sys, zipfile
 fixture, recipe = map(pathlib.Path, sys.argv[1:3])
 base = 'https://archive.ubuntu.com/ubuntu/pool/main/'
@@ -320,7 +320,7 @@ for path, (name, version, pin, member, content) in packages.items():
 recipe.write_text(text)
 print(json.dumps(downloads))
 PYSSHD
-)"
+)
 sshd_snapshot() {
   "$python_binary" -S - "$sshd_root" "$sshd_launcher" <<'PY'
 import hashlib, os, pathlib, sys
@@ -591,12 +591,6 @@ run_provenance_check \
   ORCHESTRATOR_SOURCE_DIRTY='false' \
   ORCHESTRATOR_BUILD_TIME="$override_time"
 assert_same_provenance "$override_commit" false '' '' "$override_release" "$override_time"
-run_provenance_check \
-  ORCHESTRATOR_RELEASE_ID= \
-  ORCHESTRATOR_SOURCE_COMMIT= \
-  ORCHESTRATOR_SOURCE_DIRTY= \
-  ORCHESTRATOR_BUILD_TIME=
-assert_same_provenance "$clean_commit" false
 : > "$provenance_log"
 if run_provenance_check ORCHESTRATOR_SOURCE_DIRTY='not-a-boolean'; then
   echo 'Invalid dirty-state provenance reached a child.' >&2
@@ -615,6 +609,10 @@ for prepare_mode in missing duplicate malformed; do
   fi
 done
 run_provenance_check \
+  ORCHESTRATOR_RELEASE_ID= \
+  ORCHESTRATOR_SOURCE_COMMIT= \
+  ORCHESTRATOR_SOURCE_DIRTY= \
+  ORCHESTRATOR_BUILD_TIME= \
   PIXEL_HEALTH_MEASURE=0 PIXEL_MEDIA_MEASURE=0 PIXEL_STORE_MEASURE=0 \
   PIXEL_SUPERVISOR_MEASURE=0 PIXEL_VISUAL_MEASURE=0
 assert_same_provenance "$clean_commit" false
@@ -641,3 +639,51 @@ if tag!=[str(pathlib.Path(init).resolve())] or rows.get('REF')!='historical-ref'
 if pathlib.Path(init).read_text()!='gradle.projectsEvaluated {}\n':
     raise SystemExit('prepare-only rewrote the init script')
 PY
+
+# A syntax error must stop the copied runner before its cleanup trap can mask exit 0.
+syntax_root="$fixture/syntax-repo"
+syntax_entry="$fixture/syntax-entry"
+syntax_drain="$fixture/syntax-drain"
+mkdir -p "$syntax_root/tools/cloud" "$syntax_root/automation/task-executor/scripts"
+cp "$repo_root/tools/cloud/check.sh" "$syntax_root/tools/cloud/check.sh"
+cat > "$syntax_root/tools/cloud/env.sh" <<'ENV'
+#!/usr/bin/env bash
+cloud_components() {
+  case "${1:-all}" in
+    automation) printf '%s\n' automation ;;
+    *) printf 'fixture component rejected\n' >&2; return 2 ;;
+  esac
+}
+ENV
+cat > "$syntax_root/tools/cloud/test_env.sh" <<'EOF'
+#!/bin/bash
+trap 'exit 0' EXIT
+printf 'entered\n' > "$SYNTAX_ENTRY"
+FIXTURE_DOWNLOADS="$(
+EOF
+cat > "$syntax_root/automation/task-executor/scripts/drain_runner_smoke_test.sh" <<'EOF'
+#!/bin/bash
+printf 'drain\n' > "$SYNTAX_DRAIN"
+EOF
+if bash -c 'source "$1"; cloud_components infra' _ "$syntax_root/tools/cloud/env.sh"; then
+  echo 'syntax shim accepted another profile' >&2
+  exit 1
+fi
+[[ "$(bash -c 'source "$1"; cloud_components automation' _ "$syntax_root/tools/cloud/env.sh")" == automation ]]
+guard='      bash -n "$ROOT/tools/cloud/test_env.sh" || exit $?'
+[[ "$(grep -cF "$guard" "$syntax_root/tools/cloud/check.sh")" == 1 ]]
+grep -vF "$guard" "$syntax_root/tools/cloud/check.sh" > "$syntax_root/tools/cloud/check-old.sh"
+removed="$(diff "$syntax_root/tools/cloud/check.sh" "$syntax_root/tools/cloud/check-old.sh" | grep '^<' || true)"
+[[ "$removed" == "< $guard" ]]
+rm -f "$syntax_entry" "$syntax_drain"
+new_status=0
+new_out="$(SYNTAX_ENTRY="$syntax_entry" SYNTAX_DRAIN="$syntax_drain" bash "$syntax_root/tools/cloud/check.sh" automation)" || new_status=$?
+[[ "$new_status" != 0 ]]
+[[ ! -e "$syntax_entry" && ! -e "$syntax_drain" ]]
+[[ "$new_out" != *'Selected source checks passed'* ]]
+rm -f "$syntax_entry" "$syntax_drain"
+old_status=0
+old_out="$(SYNTAX_ENTRY="$syntax_entry" SYNTAX_DRAIN="$syntax_drain" bash "$syntax_root/tools/cloud/check-old.sh" automation)" || old_status=$?
+[[ "$old_status" == 0 ]]
+[[ "$(< "$syntax_entry")" == entered && "$(< "$syntax_drain")" == drain ]]
+[[ "$old_out" == *'Selected source checks passed'* ]]

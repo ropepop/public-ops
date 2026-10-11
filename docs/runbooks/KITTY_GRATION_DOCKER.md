@@ -216,10 +216,14 @@ Install or refresh the native host operator programs separately:
 ./tools/example.invalid/deploy.sh install-config-tools --ssh-host example.invalid --ssh-user ropepop
 ```
 
-This builds the existing Rust package on the host and atomically installs its
-operator programs under `/usr/local/libexec`, leaving settings and services
-untouched. The current deploy path requires the native qBittorrent and tunnel
-configuration owners and checks prerequisites before affected service changes.
+This installs eight native operator programs under `/usr/local/libexec`.
+A root-owned receipt records the source snapshot, the resolved
+`rust:1.94-bookworm` image, the build recipe, and each program hash. A matching
+receipt skips the build. A miss builds only those eight programs and replaces
+the receipt last. Netdata and MeshCentral still build from the separate
+ten-program source stage. Settings and services stay untouched. The current
+deploy path requires the native qBittorrent and tunnel configuration owners and
+checks prerequisites before affected service changes.
 Config-only deployment keeps its existing mirror-based restart scope. Use the
 operator verification reference above for check commands and remaining limits.
 

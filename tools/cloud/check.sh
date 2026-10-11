@@ -122,6 +122,7 @@ for component in $components; do
       python3 tools/example.invalid/rust/tests/release_env_e2e.py
       bash tools/example.invalid/test_satiksme_analyzer_secret_migration.sh ;;
     automation)
+      bash -n "$ROOT/tools/cloud/test_env.sh" || exit $?
       bash tools/cloud/test_env.sh
       bash automation/task-executor/scripts/drain_runner_smoke_test.sh ;;
     pixel-android)

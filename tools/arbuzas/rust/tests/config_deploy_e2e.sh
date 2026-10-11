@@ -14,6 +14,7 @@ export STAGES="$fixture/stages"
 : > "$COMMANDS"
 : > "$STAGES"
 mkdir -p "$fixture/libexec" "$fixture/releases/candidate/infra/example.invalid/qbittorrent"
+chmod 0755 "$fixture/libexec"
 
 load_function() {
   eval "$(awk -v start="$2() {" '
@@ -23,7 +24,9 @@ load_function() {
     copying { print }
   ' "$1")"
 }
-for name in archive_tar stage_config_tools_to_remote install_remote_config_tools \
+for name in shell_quote archive_tar stage_config_tools_to_remote config_tools_names config_tools_recipe \
+  config_tools_prepare_source config_tools_resolve_image config_tools_cache_query \
+  config_tools_stage_eight config_tools_publish_eight install_remote_config_tools \
   prepare_remote_qbittorrent_runtime restart_existing_qbittorrent_slice \
   render_remote_cloudflared_configs render_deploy_cloudflared_configs \
   fast_profile_requires_cloudflared_render deploy_config_from_mirror; do
@@ -75,6 +78,9 @@ remote_shell() {
 remote_root_shell() { remote_shell "$1"; }
 remote_root_command() {
   local command="$1"
+  if [[ "${ADMISSION_FAIL:-0}" == 1 && "$command" == *install_root* ]]; then
+    return 1
+  fi
   command="${command//\/usr\/local\/libexec/$fixture/libexec}"
   if [[ "${INSTALL_LIMIT:-0}" == 1 ]]; then
     bash -euo pipefail -c 'ulimit -f 1; eval "$1"' fixture "$command"
@@ -96,14 +102,41 @@ install() {
   command install "${args[@]}"
 }
 mv() {
+  if [[ "${PUBLICATION_FAIL:-0}" == 1 && "$1" == -fT && "${@: -1}" == *arbuzas-qbittorrent-config ]]; then
+    return 1
+  fi
   if [[ "$1" == -fT ]]; then shift; command mv -f "$@"
   else command mv "$@"
   fi
 }
 sudo() { [[ "$1" == -n ]]; shift; "$@"; }
+stat() {
+  if [[ "$1" == -c ]]; then
+    local format="$2" target="${@: -1}" rendered=""
+    rendered="$(command stat -c "$format" "$target")"
+    if [[ "$target" == "$fixture/libexec" || "$target" == "$fixture/libexec/"* ]]; then
+      rendered="${rendered//$(id -u):$(id -g)/0:0}"
+    fi
+    printf '%s\n' "$rendered"
+    return 0
+  fi
+  command stat "$@"
+}
+IMAGE_ID=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+export IMAGE_ID
 docker() {
   printf '%s\n' "$*" >> "$COMMANDS"
-  if [[ "$1" == run ]]; then
+  if [[ "$1" == image && "$2" == inspect ]]; then
+    if [[ "${INSPECT_DENIED:-0}" == 1 ]]; then echo 'permission denied' >&2; return 1; fi
+    if [[ "${INSPECT_DAEMON:-0}" == 1 ]]; then echo 'Cannot connect to the Docker daemon' >&2; return 1; fi
+    if [[ "${INSPECT_MISSING:-0}" == 1 ]]; then echo 'Error: No such image: rust:1.94-bookworm' >&2; return 1; fi
+    if [[ "${INSPECT_MALFORMED:-0}" == 1 ]]; then printf 'not-an-id\nsecond\n'; return 0; fi
+    if [[ "${INSPECT_PLATFORM:-0}" == 1 ]]; then printf 'sha256:%s linux/arm64\n' "$IMAGE_ID"; return 0; fi
+    printf 'sha256:%s linux/amd64\n' "$IMAGE_ID"
+  elif [[ "$1" == pull ]]; then
+    [[ "${PULL_FAIL:-0}" != 1 ]] || return 1
+    INSPECT_MISSING=0
+  elif [[ "$1" == run ]]; then
     local arg stage=""
     for arg in "$@"; do
       [[ "$arg" != *:/stage ]] || stage="${arg%:/stage}"
@@ -116,6 +149,7 @@ docker() {
       "$NATIVE_BIN/arbuzas-jellyfin-bootstrap" "$NATIVE_BIN/arbuzas-qbittorrent-storage" \
       "$NATIVE_BIN/arbuzas-deployment-validate" "$NATIVE_BIN/arbuzas-public-validate" \
       "$NATIVE_BIN/arbuzas-netdata-dashboard" "$NATIVE_BIN/arbuzas-meshcentral-renew-cert" "$stage/native/"
+    if [[ "${NON_ELF:-0}" == 1 ]]; then printf 'not elf\n' > "$stage/native/arbuzas-public-validate"; fi
   elif [[ "$1" == ps ]]; then
     local last=""
     for last in "$@"; do :; done
@@ -128,7 +162,7 @@ docker() {
   else echo "unexpected Docker effect: $*" >&2; return 95
   fi
 }
-export -f install mv sudo docker
+export -f install mv sudo docker stat
 
 # A build or short-copy failure must preserve both installed executables.
 printf '#!/bin/sh\nexit 0\n# original complete program\n' > "$QBITTORRENT_REMOTE_CONFIG_TOOL"
@@ -176,6 +210,106 @@ assert stat.S_IMODE(info.st_mode)==0o755
 PY
 done
 [[ "$(cat "$fixture/libexec/arbuzas-meshcentral-renew-cert")" == "$original" ]]
+commands_before="$(wc -l < "$COMMANDS")"
+inode_before="$(stat -c '%i' "$QBITTORRENT_REMOTE_CONFIG_TOOL")"
+install_remote_config_tools
+[[ "$(wc -l < "$COMMANDS")" -gt "$commands_before" ]]
+[[ "$(tail -n +"$((commands_before + 1))" "$COMMANDS")" != *'run --rm'* ]]
+[[ "$(stat -c '%i' "$QBITTORRENT_REMOTE_CONFIG_TOOL")" == "$inode_before" ]]
+[[ -f "$fixture/libexec/arbuzas-config-tools.receipt" ]]
+python3 -B - "$fixture/libexec/arbuzas-config-tools.receipt" <<'PY'
+import os, stat, sys
+info = os.stat(sys.argv[1])
+assert stat.S_IMODE(info.st_mode) == 0o644 and info.st_nlink == 1
+text = open(sys.argv[1], encoding='utf-8').read().splitlines()
+assert [line.split()[0] for line in text[:4]] == ['image', 'platform', 'recipe', 'source']
+assert text[1] == 'platform linux/amd64'
+assert len(text) == 12
+PY
+[[ "$(sed -n '1p' "$fixture/libexec/arbuzas-config-tools.receipt")" == "image sha256:$IMAGE_ID" ]]
+[[ "$(sed -n '3p' "$fixture/libexec/arbuzas-config-tools.receipt")" == "recipe $(config_tools_recipe | sha256sum | awk '{print $1}')" ]]
+printf '\n' >> "$fixture/source/rust/src/large-transport-fixture.txt"
+commands_before="$(wc -l < "$COMMANDS")"
+inode_before="$(stat -c '%i' "$QBITTORRENT_REMOTE_CONFIG_TOOL")"
+install_remote_config_tools
+[[ "$(tail -n +"$((commands_before + 1))" "$COMMANDS")" == *'run --rm'* ]]
+[[ "$(stat -c '%i' "$QBITTORRENT_REMOTE_CONFIG_TOOL")" != "$inode_before" ]]
+chmod 0644 "$QBITTORRENT_REMOTE_CONFIG_TOOL"
+commands_before="$(wc -l < "$COMMANDS")"
+if install_remote_config_tools >/dev/null 2>&1; then
+  [[ "$(tail -n +"$((commands_before + 1))" "$COMMANDS")" == *'run --rm'* ]]
+fi
+[[ "$(stat -c '%a' "$QBITTORRENT_REMOTE_CONFIG_TOOL")" == 755 ]]
+ln "$QBITTORRENT_REMOTE_CONFIG_TOOL" "$fixture/qbit-link"
+commands_before="$(wc -l < "$COMMANDS")"
+install_remote_config_tools
+[[ "$(tail -n +"$((commands_before + 1))" "$COMMANDS")" == *'run --rm'* ]]
+[[ "$(stat -c '%h' "$QBITTORRENT_REMOTE_CONFIG_TOOL")" == 1 ]]
+rm -f "$fixture/qbit-link"
+printf 'path\n' > "$fixture/source/rust/src/cache-path.rs"
+commands_before="$(wc -l < "$COMMANDS")"
+install_remote_config_tools
+[[ "$(tail -n +"$((commands_before + 1))" "$COMMANDS")" == *'run --rm'* ]]
+printf '\n' >> "$fixture/source/rust/Cargo.lock"
+commands_before="$(wc -l < "$COMMANDS")"
+install_remote_config_tools
+[[ "$(tail -n +"$((commands_before + 1))" "$COMMANDS")" == *'run --rm'* ]]
+saved_image="$IMAGE_ID"
+IMAGE_ID=fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210
+commands_before="$(wc -l < "$COMMANDS")"
+install_remote_config_tools
+[[ "$(tail -n +"$((commands_before + 1))" "$COMMANDS")" == *'run --rm'* ]]
+[[ "$(sed -n '1p' "$fixture/libexec/arbuzas-config-tools.receipt")" == "image sha256:$IMAGE_ID" ]]
+IMAGE_ID="$saved_image"
+commands_before="$(wc -l < "$COMMANDS")"
+install_remote_config_tools
+[[ "$(tail -n +"$((commands_before + 1))" "$COMMANDS")" == *'run --rm'* ]]
+printf 'x' >> "$fixture/libexec/arbuzas-config-tools.receipt"
+commands_before="$(wc -l < "$COMMANDS")"
+install_remote_config_tools
+[[ "$(tail -n +"$((commands_before + 1))" "$COMMANDS")" == *'run --rm'* ]]
+printf 'x' >> "$QBITTORRENT_REMOTE_CONFIG_TOOL"
+commands_before="$(wc -l < "$COMMANDS")"
+install_remote_config_tools
+[[ "$(tail -n +"$((commands_before + 1))" "$COMMANDS")" == *'run --rm'* ]]
+cmp "$QBITTORRENT_REMOTE_CONFIG_TOOL" "$NATIVE_BIN/arbuzas-qbittorrent-config"
+forged="$(mktemp)"
+printf 'not elf\n' > "$forged"
+chmod 0755 "$forged"
+forged_hash="$(sha256sum "$forged" | awk '{print $1}')"
+cp "$forged" "$fixture/libexec/arbuzas-public-validate"
+python3 -B - "$fixture/libexec/arbuzas-config-tools.receipt" "$forged_hash" <<'PY'
+import pathlib, sys
+path, digest = sys.argv[1:]
+lines = pathlib.Path(path).read_text().splitlines()
+lines = [f'tool arbuzas-public-validate {digest}' if line.startswith('tool arbuzas-public-validate ') else line for line in lines]
+pathlib.Path(path).write_text('\n'.join(lines) + '\n')
+PY
+rm -f "$forged"
+commands_before="$(wc -l < "$COMMANDS")"
+install_remote_config_tools
+[[ "$(tail -n +"$((commands_before + 1))" "$COMMANDS")" == *'run --rm'* ]]
+cmp "$fixture/libexec/arbuzas-public-validate" "$NATIVE_BIN/arbuzas-public-validate"
+chmod 0700 "$fixture/libexec"
+if install_remote_config_tools >/dev/null 2>&1; then echo 'unsafe libexec parent accepted' >&2; exit 1; fi
+cmp "$QBITTORRENT_REMOTE_CONFIG_TOOL" "$NATIVE_BIN/arbuzas-qbittorrent-config"
+chmod 0755 "$fixture/libexec"
+stage_count="$(wc -l < "$STAGES")"
+ADMISSION_FAIL=1; export ADMISSION_FAIL
+printf '\n' >> "$fixture/source/rust/src/cache-path.rs"
+if install_remote_config_tools >/dev/null 2>&1; then echo 'privilege admission failure accepted' >&2; exit 1; fi
+unset ADMISSION_FAIL
+[[ "$(wc -l < "$STAGES")" -gt "$stage_count" ]]
+[[ ! -e "$(tail -n 1 "$STAGES")" ]]
+cmp "$QBITTORRENT_REMOTE_CONFIG_TOOL" "$NATIVE_BIN/arbuzas-qbittorrent-config"
+PUBLICATION_FAIL=1; export PUBLICATION_FAIL
+if install_remote_config_tools >/dev/null 2>&1; then echo 'partial publication accepted' >&2; exit 1; fi
+unset PUBLICATION_FAIL
+[[ ! -e "$fixture/libexec/arbuzas-config-tools.receipt" ]]
+cmp "$QBITTORRENT_REMOTE_CONFIG_TOOL" "$NATIVE_BIN/arbuzas-qbittorrent-config"
+[[ -z "$(find "$fixture/libexec" -name '.arbuzas-config-tools.*' -print)" ]]
+install_remote_config_tools
+cmp "$QBITTORRENT_REMOTE_CONFIG_TOOL" "$NATIVE_BIN/arbuzas-qbittorrent-config"
 if [[ "${CONFIG_DEPLOY_NETDATA:-0}" == 1 ]]; then
   [[ "$(cat <&4)" == "$original" ]]
   exec 4<&-
@@ -190,6 +324,40 @@ if install_remote_config_tools >/dev/null 2>&1; then echo 'symlink destination a
 cmp "$fixture/cloud-original" "$NATIVE_BIN/arbuzas-cloudflared-config"
 rm "$CLOUDFLARED_REMOTE_CONFIG_TOOL"
 cp "$fixture/cloud-original" "$CLOUDFLARED_REMOTE_CONFIG_TOOL"
+
+# Image failures are not cache hits and must not be treated as a missing image.
+for mode in denied daemon malformed platform; do
+  : > "$COMMANDS"
+  case "$mode" in
+    denied) INSPECT_DENIED=1; export INSPECT_DENIED ;;
+    daemon) INSPECT_DAEMON=1; export INSPECT_DAEMON ;;
+    malformed) INSPECT_MALFORMED=1; export INSPECT_MALFORMED ;;
+    platform) INSPECT_PLATFORM=1; export INSPECT_PLATFORM ;;
+  esac
+  if install_remote_config_tools >/dev/null 2>"$fixture/inspect-$mode.log"; then echo "accepted $mode inspection" >&2; exit 1; fi
+  [[ "$(cat "$COMMANDS")" != *pull* ]]
+  [[ "$(cat "$COMMANDS")" != *'run --rm'* ]]
+  cmp "$QBITTORRENT_REMOTE_CONFIG_TOOL" "$NATIVE_BIN/arbuzas-qbittorrent-config"
+  unset INSPECT_DENIED INSPECT_DAEMON INSPECT_MALFORMED INSPECT_PLATFORM
+done
+INSPECT_MISSING=1; PULL_FAIL=1; export INSPECT_MISSING PULL_FAIL
+: > "$COMMANDS"
+if install_remote_config_tools >/dev/null 2>&1; then echo 'failed image pull accepted' >&2; exit 1; fi
+[[ "$(cat "$COMMANDS")" == *pull* && "$(cat "$COMMANDS")" != *'run --rm'* ]]
+unset INSPECT_MISSING PULL_FAIL
+INSPECT_MISSING=1; export INSPECT_MISSING
+: > "$COMMANDS"
+install_remote_config_tools
+[[ "$(grep -c pull "$COMMANDS")" -eq 1 && "$(grep -c 'run --rm' "$COMMANDS")" -eq 1 ]]
+unset INSPECT_MISSING
+NON_ELF=1; export NON_ELF
+before_public="$(sha256sum "$fixture/libexec/arbuzas-public-validate" | awk '{print $1}')"
+if install_remote_config_tools >/dev/null 2>&1; then echo 'non-ELF publication accepted' >&2; exit 1; fi
+[[ "$(sha256sum "$fixture/libexec/arbuzas-public-validate" | awk '{print $1}')" == "$before_public" ]]
+unset NON_ELF
+ln -s "$fixture/source/rust/Cargo.toml" "$fixture/source/rust/src/linked-source.rs"
+if install_remote_config_tools >/dev/null 2>&1; then echo 'source symlink accepted' >&2; exit 1; fi
+rm "$fixture/source/rust/src/linked-source.rs"
 
 # Reproduce the old missing-program ordering: it stopped both containers first.
 git -C "$repo" show "${CONFIG_DEPLOY_BASELINE:-dc6b96ff}:tools/example.invalid/deploy.sh" > "$fixture/old-deploy.sh"
