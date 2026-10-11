@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Actual executable installs, interruption and recovery in disposable directories."""
+import errno
 import hashlib
 import io
 import json
@@ -74,6 +75,26 @@ def wait_for(predicate, child):
     while not predicate():
         assert child.poll() is None and time.monotonic() < deadline, 'interruption boundary not reached'
         time.sleep(.001)
+
+
+def process_view(root="/proc"):
+    try:
+        entries = list(os.scandir(root))
+    except OSError as error:
+        raise AssertionError(f"process collector failed errno={error.errno}") from None
+    incomplete = False
+    for entry in entries:
+        if not entry.name.isdigit():
+            continue
+        try:
+            os.readlink(root + "/" + entry.name + "/exe")
+        except OSError as error:
+            if error.errno == errno.ENOENT:
+                continue
+            if error.errno is None:
+                raise AssertionError("process collector failed") from None
+            incomplete = True
+    return incomplete
 
 
 def main():
@@ -207,14 +228,24 @@ def main():
                         first = root / 'releases' / digest
                         running = subprocess.Popen([str(first / 'bin/tailscaled'), 'hold'])
                         assert Path(f'/proc/{running.pid}/exe').resolve() == first / 'bin/tailscaled'
+                running_view = process_view()
                 run(root, 'vpn', 'prune')
                 assert first.is_dir(), 'pruning removed an executing, non-current/non-previous ELF generation'
                 running.terminate(); running.wait()
+                stopped_view = process_view()
                 run(root, 'vpn', 'prune')
-                assert not first.exists(), 'fixture did not prove positive pruning after the ELF stopped'
+                if stopped_view:
+                    assert first.is_dir(), 'incomplete process view deleted a release after the ELF stopped'
+                else:
+                    assert not first.exists(), 'fixture did not prove positive pruning after the ELF stopped'
             finally:
                 if running is not None and running.poll() is None: running.kill(); running.wait()
-        print('PASS Linux /proc: actual ELF generation retained while executing and pruned after stop')
+        if stopped_view:
+            print('PASS Linux /proc: incomplete process view retained the release after the ELF stopped')
+        elif running_view:
+            print('PASS Linux /proc: complete process view removed the stopped generation')
+        else:
+            print('PASS Linux /proc: actual ELF generation retained while executing and pruned after stop')
     else:
         print('NOT CHECKED on this host: Linux /proc ELF retention (fixture runs automatically on Linux)')
 

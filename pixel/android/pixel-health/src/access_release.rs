@@ -465,7 +465,7 @@ fn confirm(root: &Path, component: &str) -> Result<()> {
     }
     Ok(())
 }
-fn prune(root: &Path, component: &str) -> Result<()> {
+fn prune(root: &Path, component: &str, process_root: &Path) -> Result<()> {
     if journal(root)?.is_some() {
         return Ok(());
     }
@@ -476,7 +476,7 @@ fn prune(root: &Path, component: &str) -> Result<()> {
         target(root, "staged")?,
     ];
     // Without process-inode evidence, retaining an old generation is safer than deleting it.
-    let Ok(processes) = fs::read_dir("/proc") else {
+    let Ok(processes) = fs::read_dir(process_root) else {
         return Ok(());
     };
     let mut executing = Vec::new();
@@ -563,7 +563,7 @@ pub fn main() -> i32 {
                 println!("pending={}", pending(&root)?);
                 Ok(())
             }
-            "prune" if argv.len() == 3 => prune(&root, component),
+            "prune" if argv.len() == 3 => prune(&root, component, Path::new("/proc")),
             _ => Err("invalid access operation".into()),
         }
     })();
@@ -573,5 +573,156 @@ pub fn main() -> i32 {
             eprintln!("Access release failed: {error}");
             1
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{finish_generation, prune, validate};
+    use std::{
+        fs,
+        io::ErrorKind,
+        path::{Path, PathBuf},
+        sync::atomic::{AtomicU64, Ordering},
+    };
+
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+
+    struct Scratch {
+        base: PathBuf,
+        root: PathBuf,
+        processes: PathBuf,
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.base);
+        }
+    }
+
+    fn scratch() -> Scratch {
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let base =
+            std::env::temp_dir().join(format!("ops-access-prune-{}-{n}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(base.join("vpn/releases")).unwrap();
+        fs::create_dir_all(base.join("vpn/bin")).unwrap();
+        fs::create_dir_all(base.join("proc")).unwrap();
+        let base = fs::canonicalize(base).unwrap();
+        Scratch {
+            root: base.join("vpn"),
+            processes: base.join("proc"),
+            base,
+        }
+    }
+
+    fn eligible(root: &Path, name: &str) -> PathBuf {
+        let dir = root.join("releases").join(name);
+        fs::create_dir_all(dir.join("bin")).unwrap();
+        for bin in ["tailscale", "tailscaled"] {
+            fs::write(dir.join("bin").join(bin), format!("{name}:{bin}")).unwrap();
+        }
+        finish_generation(&dir, "vpn").unwrap();
+        validate(root, &format!("releases/{name}"), "vpn").unwrap();
+        dir
+    }
+
+    fn protect(root: &Path, link: &str, name: &str) {
+        std::os::unix::fs::symlink(format!("releases/{name}"), root.join(link)).unwrap();
+    }
+
+    fn hold(processes: &Path, pid: &str, binary: &Path) {
+        let dir = processes.join(pid);
+        fs::create_dir_all(&dir).unwrap();
+        std::os::unix::fs::symlink(fs::canonicalize(binary).unwrap(), dir.join("exe")).unwrap();
+    }
+
+    #[test]
+    fn complete_view_deletes_eligible_generation() {
+        let scratch = scratch();
+        let old = eligible(&scratch.root, "gen-old");
+        prune(&scratch.root, "vpn", &scratch.processes).unwrap();
+        assert!(!old.exists());
+    }
+
+    #[test]
+    fn held_exe_retains_generation_until_the_entry_is_removed() {
+        let scratch = scratch();
+        let held = eligible(&scratch.root, "gen-held");
+        let old = eligible(&scratch.root, "gen-old");
+        hold(&scratch.processes, "100", &held.join("bin/tailscaled"));
+        prune(&scratch.root, "vpn", &scratch.processes).unwrap();
+        assert!(held.exists());
+        assert!(!old.exists());
+        fs::remove_dir_all(scratch.processes.join("100")).unwrap();
+        prune(&scratch.root, "vpn", &scratch.processes).unwrap();
+        assert!(!held.exists());
+    }
+
+    #[test]
+    fn missing_exe_enoent_still_deletes_eligible_generation() {
+        let scratch = scratch();
+        let old = eligible(&scratch.root, "gen-old");
+        fs::create_dir(scratch.processes.join("50")).unwrap();
+        assert_eq!(
+            fs::read_link(scratch.processes.join("50/exe"))
+                .unwrap_err()
+                .kind(),
+            ErrorKind::NotFound
+        );
+        prune(&scratch.root, "vpn", &scratch.processes).unwrap();
+        assert!(!old.exists());
+    }
+
+    #[test]
+    fn missing_process_root_retains_every_generation() {
+        let scratch = scratch();
+        let old = eligible(&scratch.root, "gen-old");
+        let other = eligible(&scratch.root, "gen-other");
+        prune(&scratch.root, "vpn", &scratch.base.join("missing-proc")).unwrap();
+        assert!(old.exists());
+        assert!(other.exists());
+    }
+
+    #[test]
+    fn regular_file_exe_retains_every_generation() {
+        let scratch = scratch();
+        let held = eligible(&scratch.root, "gen-held");
+        let old = eligible(&scratch.root, "gen-old");
+        hold(&scratch.processes, "100", &held.join("bin/tailscaled"));
+        fs::create_dir(scratch.processes.join("9")).unwrap();
+        fs::write(scratch.processes.join("9/exe"), b"regular").unwrap();
+        assert_eq!(
+            fs::read_link(scratch.processes.join("9/exe"))
+                .unwrap_err()
+                .kind(),
+            ErrorKind::InvalidInput
+        );
+        prune(&scratch.root, "vpn", &scratch.processes).unwrap();
+        assert!(held.exists());
+        assert!(old.exists());
+    }
+
+    #[test]
+    fn four_named_targets_stay_while_unlinked_generation_deletes() {
+        let scratch = scratch();
+        let protected = [
+            ("current", "keep-current"),
+            ("confirmed", "keep-confirmed"),
+            ("previous", "keep-previous"),
+            ("staged", "keep-staged"),
+        ];
+        let dirs: Vec<_> = protected
+            .iter()
+            .map(|(link, name)| {
+                let dir = eligible(&scratch.root, name);
+                protect(&scratch.root, link, name);
+                dir
+            })
+            .collect();
+        let old = eligible(&scratch.root, "gen-old");
+        prune(&scratch.root, "vpn", &scratch.processes).unwrap();
+        assert!(dirs.iter().all(|dir| dir.exists()));
+        assert!(!old.exists());
     }
 }
