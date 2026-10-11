@@ -593,6 +593,8 @@ fi
 
 if [[ -n "${SELECTED_APK}" ]]; then
   trap '[[ -z "${SELECTED_APK_DIR}" ]] || rm -rf "${SELECTED_APK_DIR}"' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
   SELECTED_APK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/pixel-selected-apk.XXXXXX")"
   chmod 0700 "${SELECTED_APK_DIR}"
   cp -- "${SELECTED_APK}" "${SELECTED_APK_DIR}/selected.apk"
@@ -1082,13 +1084,23 @@ collect_component_redeploy_timeout_summary() {
       ;;
   esac
 
+  local resume_command="" quoted=""
+  printf -v resume_command '%q' "${PIXEL_ROOT}/tools/deploy_orchestrator_apk.sh"
+  for quoted in --skip-build --profile "${PROFILE}" --action redeploy_component --component "${COMPONENT}" --component-release-dir "${COMPONENT_RELEASE_DIR}"; do
+    printf -v quoted '%q' "${quoted}"
+    resume_command+=" ${quoted}"
+  done
+  if [[ -n "${SELECTED_APK_ORIGINAL}" ]]; then
+    printf -v quoted '%q' "${SELECTED_APK_ORIGINAL}"
+    resume_command+=" --apk ${quoted}"
+  fi
   cat <<EOF
 intent_marker_seen=${ACTION_RESULT_LOG_MARKER_SEEN}
 artifact_staged=${manifest_staged}
 expected_release_id=${expected_release_id}
 live_release_path=${live_release_path:-unknown}
 process_status=${process_status}
-resume_command=${PIXEL_ROOT}/tools/deploy_orchestrator_apk.sh $(transport_cli_args_string)--skip-build --action redeploy_component --component ${COMPONENT} --component-release-dir ${COMPONENT_RELEASE_DIR}$(if [[ -n "${SELECTED_APK_ORIGINAL}" ]]; then printf ' --apk %q' "${SELECTED_APK_ORIGINAL}"; fi)
+resume_command=${resume_command}
 selectedhash=${SELECTED_APK_HASH:-none}
 EOF
 }
@@ -1253,13 +1265,14 @@ verify_runtime_assets_pre_action() {
     *)
       echo "Unable to verify runtime asset freshness before action (scope=${scope})" >&2
       printf '%s\n' "${output}" >&2
-      return 1
+      return "${rc}"
       ;;
   esac
 }
 
 verify_runtime_assets_after_action() {
   local scope="" output="" rc=0
+  require_selected_snapshot || return 1
   [[ -x "${RUNTIME_ASSET_FRESHNESS_SCRIPT}" ]] || return 0
   scope="$(post_action_runtime_freshness_scope)"
   [[ -n "${scope}" ]] || return 0

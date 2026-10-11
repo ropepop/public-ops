@@ -293,7 +293,7 @@ case "${cmd}" in
     printf 'List of devices attached\nfake-device\tdevice\n'
     ;;
   get-state)
-    if [[ -f "${state_dir}/hold-connect" && ! -f "${state_dir}/held" ]]; then
+    if [[ "${FAKE_HOLD_CONNECT:-0}" == 1 && ! -f "${state_dir}/held" ]]; then
       printf '%s\n' "$$" > "${state_dir}/adb.pid"
       printf 'held\n' > "${state_dir}/held"
       sleep 30
@@ -772,7 +772,9 @@ if ! PATH="${BIN_DIR}:${PATH}" \
   FAKE_HASH_FILE="${selected_hashes}" \
   PIXEL_RUN_ID="selected-validate" \
   "${ORCHESTRATOR_FIXTURE}/tools/redeploy.sh" \
+  --transport adb \
   --device fake-device \
+  --profile fast \
   --scope orchestrator \
   --mode validate-only \
   --apk "${selected_apk}" >"${selected_validate_log}" 2>&1; then
@@ -806,7 +808,17 @@ recovery = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")).get
 command, _, digest = recovery.partition(" selectedhash=")
 args = shlex.split(command)
 apk_arg = args[args.index("--apk") + 1]
-if not digest or pathlib.Path(apk_arg) != pathlib.Path(sys.argv[2]) or apk_arg.endswith("/selected.apk"):
+needed = {
+    "--mode": "validate-only",
+    "--scope": "orchestrator",
+    "--transport": "adb",
+    "--profile": "fast",
+    "--device": "fake-device",
+}
+for flag, value in needed.items():
+    if args[args.index(flag) + 1] != value:
+        raise SystemExit("recovery hint lost " + flag + ": " + recovery)
+if " --mode auto" in command or not digest or pathlib.Path(apk_arg) != pathlib.Path(sys.argv[2]) or apk_arg.endswith("/selected.apk"):
     raise SystemExit("recovery hint lost the original path: " + recovery)
 PY
 python3 - "${selected_apk}" "${TMP_ROOT}/missing-member.apk" <<'PY'
@@ -903,15 +915,15 @@ if not digest or pathlib.Path(apk_arg) != pathlib.Path(sys.argv[2]):
     raise SystemExit(recovery)
 PY
 rm -f "${STATE_DIR}/child-fail-deploy-invocations.log"
-if PATH="${BIN_DIR}:${PATH}" FAKE_STATE_DIR="${STATE_DIR}" FAKE_LOG_PREFIX="child-fail" \
-  FAKE_HASH_FILE="${selected_hashes}" FAKE_CHILD_EXIT=1 PIXEL_RUN_ID="child-fail" \
+child_rc=0
+PATH="${BIN_DIR}:${PATH}" FAKE_STATE_DIR="${STATE_DIR}" FAKE_LOG_PREFIX="child-fail" \
+  FAKE_HASH_FILE="${selected_hashes}" FAKE_CHILD_EXIT=7 PIXEL_RUN_ID="child-fail" \
   "${ORCHESTRATOR_FIXTURE}/tools/redeploy.sh" --device fake-device --scope orchestrator \
-  --mode auto --apk "${selected_apk}" >"${TMP_ROOT}/child-fail.log" 2>&1; then
-  echo "FAIL: a failing selected child was treated as success" >&2
-  exit 1
-fi
-if find "${TMPDIR}" -type d -name 'pixel-selected-apk.*' | grep -q .; then
-  echo "FAIL: failing selected child left its snapshot" >&2
+  --mode auto --apk "${selected_apk}" >"${TMP_ROOT}/child-fail.log" 2>&1 || child_rc=$?
+if [[ "${child_rc}" != 7 ]] || rg -q -- '--action health' "${STATE_DIR}/child-fail-deploy-invocations.log" 2>/dev/null || \
+  find "${TMPDIR}" -type d -name 'pixel-selected-apk.*' | grep -q .; then
+  echo "FAIL: selected child exit 7 was not preserved without a following health call" >&2
+  cat "${TMP_ROOT}/child-fail.log" >&2
   exit 1
 fi
 empty_rc=0
@@ -929,6 +941,8 @@ script, bindir, state, apk, hashes, tmp = sys.argv[1:]
 env = os.environ.copy()
 env.update({
     "PATH": bindir + os.pathsep + env.get("PATH", ""),
+    "ADB_BIN": str(Path(bindir) / "adb"),
+    "PIXEL_TRANSPORT": "adb",
     "FAKE_STATE_DIR": state,
     "FAKE_LOG_PREFIX": "signal-apk",
     "FAKE_HASH_FILE": hashes,
@@ -936,37 +950,65 @@ env.update({
     "PIXEL_RUN_ID": "signal-apk",
     "TMPDIR": tmp,
 })
-for sig, expected in ((signal.SIGINT, 130), (signal.SIGTERM, 143)):
-    for name in ("adb.pid", "held"):
-        Path(state, name).unlink(missing_ok=True)
-    Path(state, "hold-connect").write_text("1\n")
-    proc = subprocess.Popen(
-        [script, "--device", "fake-device", "--scope", "orchestrator", "--mode", "validate-only", "--apk", apk],
-        env=env, start_new_session=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-    )
-    deadline = time.monotonic() + 10
-    ready = False
-    while time.monotonic() < deadline:
-        if Path(state, "adb.pid").is_file() and any(Path(tmp).glob("pixel-selected-apk.*")):
-            ready = True
-            break
-        if proc.poll() is not None:
-            break
-        time.sleep(0.05)
-    if not ready:
-        proc.kill()
-        effects = Path(state, "transport-effects.log")
-        detail = effects.read_text() if effects.is_file() else ""
-        raise SystemExit("signal fixture did not reach the owned adb wait: " + detail + (proc.stdout.read() if proc.stdout else ""))
-    os.killpg(proc.pid, sig)
+for key in ("PIXEL_TRANSPORT_RESOLVED", "PIXEL_TRANSPORT_DEVICE_READY"):
+    env.pop(key, None)
+
+def reap(proc):
+    if proc is None:
+        return ""
+    if proc.poll() is None:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
     try:
         output, _ = proc.communicate(timeout=5)
     except subprocess.TimeoutExpired:
-        os.killpg(proc.pid, signal.SIGKILL)
-        proc.communicate(timeout=5)
-        raise SystemExit("signal fixture did not exit")
-    if proc.returncode != expected or any(Path(tmp).glob("pixel-selected-apk.*")):
-        raise SystemExit(f"signal {sig} status {proc.returncode}: {output}")
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        output, _ = proc.communicate(timeout=5)
+    return output or ""
+
+for sig, expected in ((signal.SIGINT, 130), (signal.SIGTERM, 143)):
+    for name in ("adb.pid", "held"):
+        Path(state, name).unlink(missing_ok=True)
+    proc = None
+    try:
+        proc = subprocess.Popen(
+            [script, "--device", "fake-device", "--scope", "orchestrator", "--mode", "validate-only", "--apk", apk],
+            env=env, start_new_session=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+        )
+        deadline = time.monotonic() + 10
+        ready = False
+        while time.monotonic() < deadline:
+            if Path(state, "adb.pid").is_file() and any(Path(tmp).glob("pixel-selected-apk.*")):
+                ready = True
+                break
+            if proc.poll() is not None:
+                break
+            time.sleep(0.05)
+        effects = Path(state, "transport-effects.log")
+        receipt = effects.read_text() if effects.is_file() else ""
+        if not ready:
+            held = Path(state, "held").is_file()
+            called = "get-state" in receipt
+            raise SystemExit(
+                "signal fixture did not reach the owned adb wait: "
+                + ("get-state present" if called else "get-state absent")
+                + ("; held marker present" if held else "; held marker absent")
+                + "\n" + receipt[-500:]
+            )
+        os.killpg(proc.pid, sig)
+        try:
+            proc.communicate(timeout=5)
+        except subprocess.TimeoutExpired:
+            raise SystemExit("signal fixture did not exit")
+        if proc.returncode != expected or any(Path(tmp).glob("pixel-selected-apk.*")):
+            raise SystemExit(f"signal {sig} status {proc.returncode}")
+    finally:
+        reap(proc)
 PY
 cp "${TMP_ROOT}/fake-freshness.sh" "${ORCHESTRATOR_FIXTURE}/tools/runtime_asset_freshness.sh"
 

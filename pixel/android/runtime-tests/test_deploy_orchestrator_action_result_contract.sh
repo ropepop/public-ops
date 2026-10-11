@@ -157,7 +157,8 @@ mkdir -p "${TEST_ROOT}/tools" \
   "${TMP_ROOT}/bin"
 cp "${SOURCE_SCRIPT}" "${TEST_ROOT}/tools/deploy_orchestrator_apk.sh"
 cp "${REPO_ROOT}/tools/verify_apk_signer.sh" "${TEST_ROOT}/tools/verify_apk_signer.sh"
-chmod +x "${TEST_ROOT}/tools/deploy_orchestrator_apk.sh"
+cp "${REPO_ROOT}/tools/runtime_asset_freshness.sh" "${TEST_ROOT}/tools/runtime_asset_freshness.sh"
+chmod +x "${TEST_ROOT}/tools/deploy_orchestrator_apk.sh" "${TEST_ROOT}/tools/runtime_asset_freshness.sh"
 cp "${REPO_ROOT}/tools/transport.sh" "${TEST_ROOT}/tools/transport.sh"
 touch "${TEST_ROOT}/android/app/build/outputs/apk/debug/app-debug.apk"
 cat > "${TEST_ROOT}/tools/build_orchestrator_apk.sh" <<'EOF_BUILD'
@@ -218,6 +219,9 @@ case "${cmd}" in
       shell_cmd="$(cat)"
     fi
     case "${shell_cmd}" in
+      "id -u"|*"id -u"*)
+        printf '0\n'
+        ;;
       *"pm path lv.jolkins.pixelorchestrator"*)
         printf 'pm-path\n' >> "${state_dir}/commands"
         if [[ -f "${state_dir}/apk-installed" && -n "${FAKE_POST_PM_OUTPUT+x}" ]]; then
@@ -228,6 +232,9 @@ case "${cmd}" in
           printf '%s\n' "${FAKE_PM_OUTPUT-package:/data/app/base.apk}"
         fi
         printf 'synthetic-private-pm-error\n' >&2
+        if [[ -f "${state_dir}/apk-installed" && -n "${FAKE_POST_PM_EXIT:-}" ]]; then
+          exit "${FAKE_POST_PM_EXIT}"
+        fi
         exit "${FAKE_PM_EXIT:-0}"
         ;;
       *"cmd deviceidle whitelist"*)
@@ -239,6 +246,9 @@ case "${cmd}" in
         ;;
       *"hash_one '/data/app/base.apk'"*)
         printf 'apk-hash\n' >> "${state_dir}/commands"
+        if [[ -f "${state_dir}/apk-installed" && -n "${FAKE_POST_HASH_EXIT:-}" ]]; then
+          exit "${FAKE_POST_HASH_EXIT}"
+        fi
         if [[ "${FAKE_HASH_EXIT:-0}" != 0 ]]; then
           exit "${FAKE_HASH_EXIT}"
         fi
@@ -247,6 +257,32 @@ case "${cmd}" in
         else
           printf '%s\n' "${FAKE_APK_HASH-e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855}"
         fi
+        ;;
+      *"hash_one '"*"/data/local/pixel-stack/bin/"*|*"hash_one '"*"/data/local/pixel-stack/templates/"*)
+        printf 'asset-hash\n' >> "${state_dir}/commands"
+        if [[ -n "${FAKE_ASSET_HASH_EXIT:-}" ]]; then
+          exit "${FAKE_ASSET_HASH_EXIT}"
+        fi
+        FAKE_SCRIPT="${shell_cmd}" python3 - "${FAKE_ASSET_HASH_FILE:?}" "${state_dir}" <<'PY'
+import os, pathlib, re, sys
+script = os.environ["FAKE_SCRIPT"]
+wanted = {}
+for line in pathlib.Path(sys.argv[1]).read_text(encoding="utf-8").splitlines():
+    if not line.strip():
+        continue
+    remote, digest = line.split("\t", 1)
+    wanted[remote] = digest
+count_path = pathlib.Path(sys.argv[2]) / "asset-hash-count"
+count = int(count_path.read_text()) if count_path.is_file() else 0
+count += 1
+count_path.write_text(str(count))
+stale_once = os.environ.get("FAKE_ASSET_STALE_ONCE") == "1" and count == 1
+for remote in re.findall(r"hash_one '([^']*)'", script):
+    digest = wanted.get(remote, "UNKNOWN")
+    if stale_once and remote.endswith("pixel-ticket-root-keyboard"):
+        digest = "0" * 64
+    print(digest)
+PY
         ;;
       *"test -s /data/local/pixel-stack/conf/runtime/components/ssh/release-manifest.json"*)
         ;;
@@ -268,7 +304,8 @@ case "${cmd}" in
       *"ps -A | grep -Eq \"dropbear.current|dropbear-service-loop\""*)
         [[ "${FAKE_PROCESS_HEALTHY:-0}" == "1" ]]
         ;;
-      *"/conf/runtime/artifacts/sha256/1e6ed65d77d6364eeaed5a745ba5c4985ae2b700dd85d7cf7f027bdf294a33fc"*)
+      *"hash_one '"*"/conf/runtime/artifacts/sha256/1e6ed65d77d6364eeaed5a745ba5c4985ae2b700dd85d7cf7f027bdf294a33fc"*)
+        printf 'artifact-hash\n' >> "${state_dir}/commands"
         printf '%s\n' '1e6ed65d77d6364eeaed5a745ba5c4985ae2b700dd85d7cf7f027bdf294a33fc'
         ;;
       *"rm -f ${result_path}"*|*"rm -f \"${result_path}\""*|*"\"rm\" \"-f\" \"${result_path}\""*)
@@ -334,6 +371,18 @@ case "${cmd}" in
 esac
 EOF_ADB
 chmod +x "${TMP_ROOT}/bin/adb"
+ASSET_HASH_FILE="${TMP_ROOT}/checkout-asset-hashes.tsv"
+: > "${ASSET_HASH_FILE}"
+for asset_scope in ssh ticket_screen; do
+  while IFS='|' read -r _label local_path remote_path; do
+    [[ -n "${local_path}" && -n "${remote_path}" ]] || continue
+    mkdir -p "$(dirname "${local_path}")"
+    if [[ ! -f "${local_path}" ]]; then
+      printf 'fixture-byte\n' > "${local_path}"
+    fi
+    printf '%s\t%s\n' "${remote_path}" "$(sha256sum "${local_path}" | awk '{print $1}')" >> "${ASSET_HASH_FILE}"
+  done < <("${TEST_ROOT}/tools/runtime_asset_freshness.sh" --print-specs --scope "${asset_scope}")
+done
 
 TIMING_CAPTURE="${TMP_ROOT}/deployment-timing.log"
 TIMING_REPORTER="${TMP_ROOT}/bin/fake-deploy-timing-reporter"
@@ -356,6 +405,7 @@ run_script() {
   DEPLOY_TIMING_CAPTURE="${TIMING_CAPTURE}" \
   DEPLOY_TIMING_TEST_SLEEP="${DEPLOY_TIMING_TEST_SLEEP:-0}" \
   PIXEL_APKSIGNER="${TMP_ROOT}/bin/apksigner" \
+  FAKE_ASSET_HASH_FILE="${FAKE_ASSET_HASH_FILE:-${ASSET_HASH_FILE}}" \
   "$@"
 }
 
@@ -446,6 +496,21 @@ for action in health health_component; do
     cat "${TMP_ROOT}/state/commands" >&2
     exit 1
   fi
+
+  mv "${TEST_ROOT}/android/app/build/outputs/apk/debug/app-debug.apk" "${TMP_ROOT}/hidden-debug.apk"
+  : > "${TMP_ROOT}/state/commands"
+  set +e
+  FAKE_DISPATCH_OUTPUT='' run_script "${TEST_ROOT}/tools/deploy_orchestrator_apk.sh" \
+    --device fake-device --skip-build "${health_args[@]}" >"${TMP_ROOT}/health-no-apk-${action}.log" 2>&1
+  health_no_apk_rc=$?
+  set -e
+  mv "${TMP_ROOT}/hidden-debug.apk" "${TEST_ROOT}/android/app/build/outputs/apk/debug/app-debug.apk"
+  if [[ "${health_no_apk_rc}" == 0 ]] || rg -q '^(build$|signer$|install |apk-hash$)' "${TMP_ROOT}/state/commands" || \
+    [[ "$(rg -c '^dispatch$' "${TMP_ROOT}/state/commands")" != 1 ]]; then
+    echo "FAIL: ${action} without a local APK built, hashed, or installed" >&2
+    cat "${TMP_ROOT}/state/commands" >&2
+    exit 1
+  fi
 done
 
 for observation in present absent failed failed-path malformed; do
@@ -475,10 +540,14 @@ for observation in present absent failed failed-path malformed; do
   fi
   case "${observation}" in
     present)
-      if rg -q '^(signer$|install )' "${TMP_ROOT}/state/commands" || \
-        [[ "$(rg -c '^dispatch$' "${TMP_ROOT}/state/commands")" != 1 ]]; then
+      if rg -q '^(signer$|install )' "${TMP_ROOT}/state/commands"; then
         echo "FAIL: matching installed bytes were installed again" >&2
         cat "${TMP_ROOT}/state/commands" >&2
+        exit 1
+      fi
+      if [[ "$(rg -c '^dispatch$' "${TMP_ROOT}/state/commands")" != 1 ]]; then
+        echo "FAIL: matching installed bytes did not reach dispatch" >&2
+        cat "${TMP_ROOT}/install-${observation}.log" >&2
         exit 1
       fi
       ;;
@@ -691,8 +760,39 @@ fi
 echo "PASS: deploy_orchestrator_apk.sh dispatches through the foreground service and prefers artifact-backed results"
 
 selected_apk="${TMP_ROOT}/selected apk.apk"
-printf 'selected-bytes\n' > "${selected_apk}"
+selected_hashes="${TMP_ROOT}/selected-asset-hashes.tsv"
+python3 - "${selected_apk}" "${selected_hashes}" <<'PY'
+import hashlib, pathlib, sys, zipfile
+apk, hashes = sys.argv[1:]
+required = [
+    ("assets/runtime/entrypoints/pixel-management-health.sh", "/data/local/pixel-stack/bin/pixel-management-health.sh"),
+    ("assets/runtime/entrypoints/pixel-runtime-cleanup.sh", "/data/local/pixel-stack/bin/pixel-runtime-cleanup.sh"),
+    ("assets/runtime/entrypoints/pixel-ssh-start.sh", "/data/local/pixel-stack/bin/pixel-ssh-start.sh"),
+    ("assets/runtime/entrypoints/pixel-ssh-stop.sh", "/data/local/pixel-stack/bin/pixel-ssh-stop.sh"),
+    ("assets/runtime/entrypoints/pixel-ticket-health.sh", "/data/local/pixel-stack/bin/pixel-ticket-health.sh"),
+    ("assets/runtime/entrypoints/pixel-ticket-lifecycle-lock.sh", "/data/local/pixel-stack/bin/pixel-ticket-lifecycle-lock.sh"),
+    ("assets/runtime/entrypoints/pixel-ticket-start.sh", "/data/local/pixel-stack/bin/pixel-ticket-start.sh"),
+    ("assets/runtime/entrypoints/pixel-ticket-stop.sh", "/data/local/pixel-stack/bin/pixel-ticket-stop.sh"),
+    ("assets/runtime/entrypoints/pixel-vpn-health.sh", "/data/local/pixel-stack/bin/pixel-vpn-health.sh"),
+    ("assets/runtime/entrypoints/pixel-vpn-start.sh", "/data/local/pixel-stack/bin/pixel-vpn-start.sh"),
+    ("assets/runtime/entrypoints/pixel-vpn-stop.sh", "/data/local/pixel-stack/bin/pixel-vpn-stop.sh"),
+    ("assets/runtime/templates/ssh/pixel-ssh-launch.sh", "/data/local/pixel-stack/templates/ssh/pixel-ssh-launch.sh"),
+    ("assets/runtime/templates/ssh/pixel-ssh-service-loop.sh", "/data/local/pixel-stack/templates/ssh/pixel-ssh-service-loop.sh"),
+    ("assets/runtime/templates/vpn/pixel-vpn-launch.sh", "/data/local/pixel-stack/templates/vpn/pixel-vpn-launch.sh"),
+    ("assets/runtime/templates/vpn/pixel-vpn-service-loop.sh", "/data/local/pixel-stack/templates/vpn/pixel-vpn-service-loop.sh"),
+    ("assets/pixel-runtime-cleanup", "/data/local/pixel-stack/bin/pixel-runtime-cleanup"),
+    ("assets/ticket-root-keyboard", "/data/local/pixel-stack/bin/pixel-ticket-root-keyboard"),
+]
+rows = []
+with zipfile.ZipFile(apk, "w") as archive:
+    for index, (member, remote) in enumerate(required):
+        payload = f"owned-bytes-{index}\n".encode()
+        archive.writestr(member, payload)
+        rows.append(remote + "\t" + hashlib.sha256(payload).hexdigest())
+pathlib.Path(hashes).write_text("\n".join(rows) + "\n", encoding="utf-8")
+PY
 selected_hash="$(sha256sum "${selected_apk}" | awk '{print $1}')"
+export FAKE_ASSET_HASH_FILE="${selected_hashes}"
 empty_hash="e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 
 reject_tmp="${TMP_ROOT}/reject-tmp"
@@ -897,18 +997,67 @@ if [[ "${mismatch_rc}" == 0 ]] || [[ "$(rg -c '^install -r ' "${TMP_ROOT}/state/
   exit 1
 fi
 
-mv "${TEST_ROOT}/android/app/build/outputs/apk/debug/app-debug.apk" "${TMP_ROOT}/hidden-debug.apk"
+: > "${TMP_ROOT}/state/commands"
+rm -f "${TMP_ROOT}/state/apk-installed" "${TMP_ROOT}/state/asset-hash-count"
+post_tmp="$(mktemp -d "${TMP_ROOT}/post-status.XXXXXX")"
+set +e
+TMPDIR="${post_tmp}" FAKE_PM_OUTPUT='' FAKE_POST_PM_EXIT=17 FAKE_DISPATCH_OUTPUT='' \
+  run_script "${TEST_ROOT}/tools/deploy_orchestrator_apk.sh" \
+  --device fake-device --apk "${selected_apk}" --action redeploy_component --component ssh \
+  --component-release-dir "${TEST_ROOT}/release" >"${TMP_ROOT}/post-status.log" 2>&1
+post_status_rc=$?
+set -e
+if [[ "${post_status_rc}" != 17 ]] || [[ "$(rg -c '^install -r ' "${TMP_ROOT}/state/commands")" != 1 ]] || \
+  rg -q '^dispatch$' "${TMP_ROOT}/state/commands" || \
+  find "${post_tmp}" -maxdepth 1 -type d -name 'pixel-selected-apk.*' | grep -q .; then
+  echo "FAIL: post-install observation did not keep status 17 without dispatch" >&2
+  cat "${TMP_ROOT}/post-status.log" >&2
+  cat "${TMP_ROOT}/state/commands" >&2
+  exit 1
+fi
+rm -f "${TMP_ROOT}/state/asset-hash-count" "${TMP_ROOT}/state/apk-installed"
+: > "${TMP_ROOT}/state/commands"
+if ! FAKE_APK_HASH="${selected_hash}" FAKE_ASSET_STALE_ONCE=1 FAKE_ACTION_RESULT_MODE=success \
+  FAKE_DISPATCH_OUTPUT='Starting service: owned acceptance witness' \
+  run_script "${TEST_ROOT}/tools/deploy_orchestrator_apk.sh" \
+  --device fake-device --profile fast --apk "${selected_apk}" --action redeploy_component --component ssh \
+  --component-release-dir "${TEST_ROOT}/release" >"${TMP_ROOT}/repair.log" 2>&1; then
+  echo "FAIL: matching signed bytes should allow one bounded asset repair" >&2
+  cat "${TMP_ROOT}/repair.log" >&2
+  exit 1
+fi
+if ! rg -Fq 'apk_refresh' "${TMP_ROOT}/repair.log" || rg -q '^install -r ' "${TMP_ROOT}/state/commands"; then
+  echo "FAIL: bounded repair did not reuse the signed selected bytes" >&2
+  cat "${TMP_ROOT}/repair.log" >&2
+  exit 1
+fi
+rm -f "${TMP_ROOT}/state/asset-hash-count" "${TMP_ROOT}/state/apk-installed"
 : > "${TMP_ROOT}/state/commands"
 set +e
-FAKE_DISPATCH_OUTPUT='' run_script "${TEST_ROOT}/tools/deploy_orchestrator_apk.sh" \
-  --device fake-device --skip-build --action health >"${TMP_ROOT}/health-no-apk.log" 2>&1
-health_no_apk_rc=$?
+FAKE_APK_HASH="${selected_hash}" FAKE_ASSET_HASH_EXIT=9 \
+  run_script "${TEST_ROOT}/tools/deploy_orchestrator_apk.sh" \
+  --device fake-device --profile fast --apk "${selected_apk}" --action start_component --component ssh \
+  >"${TMP_ROOT}/helper-error.log" 2>&1
+helper_error_rc=$?
 set -e
-mv "${TMP_ROOT}/hidden-debug.apk" "${TEST_ROOT}/android/app/build/outputs/apk/debug/app-debug.apk"
-if [[ "${health_no_apk_rc}" == 0 ]] || rg -q '^(build$|signer$|install |apk-hash$)' "${TMP_ROOT}/state/commands" || \
-  [[ "$(rg -c '^dispatch$' "${TMP_ROOT}/state/commands")" != 1 ]]; then
-  echo "FAIL: health without a local APK built, hashed, or installed" >&2
-  cat "${TMP_ROOT}/state/commands" >&2
+if [[ "${helper_error_rc}" != 9 ]] || rg -q '^dispatch$' "${TMP_ROOT}/state/commands"; then
+  echo "FAIL: freshness helper failure was not preserved before dispatch" >&2
+  cat "${TMP_ROOT}/helper-error.log" >&2
+  exit 1
+fi
+rm -f "${TMP_ROOT}/state/asset-hash-count" "${TMP_ROOT}/state/apk-installed"
+: > "${TMP_ROOT}/state/commands"
+set +e
+FAKE_APK_HASH="${selected_hash}" FAKE_ASSET_STALE_ONCE=1 \
+  run_script "${TEST_ROOT}/tools/deploy_orchestrator_apk.sh" \
+  --device fake-device --profile fast --apk "${selected_apk}" --action start_component --component ssh \
+  >"${TMP_ROOT}/lifecycle-stale.log" 2>&1
+lifecycle_rc=$?
+set -e
+if [[ "${lifecycle_rc}" == 0 ]] || ! rg -Fq 'refusing to run lifecycle-only action' "${TMP_ROOT}/lifecycle-stale.log" || \
+  rg -q '^dispatch$' "${TMP_ROOT}/state/commands"; then
+  echo "FAIL: stale lifecycle action was not refused" >&2
+  cat "${TMP_ROOT}/lifecycle-stale.log" >&2
   exit 1
 fi
 
@@ -930,43 +1079,66 @@ env.update({
     "PIXEL_APKSIGNER": str(Path(root) / "bin" / "apksigner"),
     "TMPDIR": hold,
     "FAKE_HOLD_CONNECT": "1",
+    "ADB_BIN": str(Path(root) / "bin" / "adb"),
+    "PIXEL_TRANSPORT": "adb",
+    "FAKE_ASSET_HASH_FILE": os.environ.get("FAKE_ASSET_HASH_FILE", ""),
 })
+for key in ("PIXEL_TRANSPORT_RESOLVED", "PIXEL_TRANSPORT_DEVICE_READY"):
+    env.pop(key, None)
 release = str(Path(root) / "repo" / "release")
+
+def reap(proc):
+    if proc is None:
+        return ""
+    if proc.poll() is None:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    try:
+        output, _ = proc.communicate(timeout=5)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        output, _ = proc.communicate(timeout=5)
+    return output or ""
+
 for sig, expected in ((signal.SIGINT, 130), (signal.SIGTERM, 143)):
     state = Path(root) / "state"
     (state / "commands").write_text("")
-    (state / "adb.pid").unlink(missing_ok=True)
-    (state / "apk-installed").unlink(missing_ok=True)
-    (state / "held").unlink(missing_ok=True)
-    proc = subprocess.Popen(
-        [script, "--device", "fake-device", "--apk", apk, "--action", "redeploy_component",
-         "--component", "ssh", "--component-release-dir", release],
-        env=env, start_new_session=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-    )
-    deadline = time.monotonic() + 10
-    ready = False
-    while time.monotonic() < deadline:
-        if (state / "adb.pid").is_file() and any(Path(hold).glob("pixel-selected-apk.*")):
-            ready = True
-            break
-        if proc.poll() is not None:
-            break
-        time.sleep(0.05)
-    if not ready:
-        proc.kill()
-        detail = ""
-        if (state / "commands").is_file():
-            detail = (state / "commands").read_text()
-        raise SystemExit("direct signal fixture was not ready: " + detail + (proc.stdout.read() if proc.stdout else ""))
-    os.killpg(proc.pid, sig)
+    for name in ("adb.pid", "apk-installed", "held"):
+        (state / name).unlink(missing_ok=True)
+    proc = None
     try:
-        proc.communicate(timeout=5)
-    except subprocess.TimeoutExpired:
-        os.killpg(proc.pid, signal.SIGKILL)
-        proc.communicate(timeout=5)
-        raise SystemExit("direct signal fixture did not exit")
-    if proc.returncode != expected or any(Path(hold).glob("pixel-selected-apk.*")):
-        raise SystemExit(f"signal {sig} status {proc.returncode}")
+        proc = subprocess.Popen(
+            [script, "--device", "fake-device", "--apk", apk, "--action", "redeploy_component",
+             "--component", "ssh", "--component-release-dir", release],
+            env=env, start_new_session=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+        )
+        deadline = time.monotonic() + 10
+        ready = False
+        while time.monotonic() < deadline:
+            if (state / "adb.pid").is_file() and any(Path(hold).glob("pixel-selected-apk.*")):
+                ready = True
+                break
+            if proc.poll() is not None:
+                break
+            time.sleep(0.05)
+        if not ready:
+            detail = (state / "commands").read_text() if (state / "commands").is_file() else ""
+            raise SystemExit("direct signal fixture was not ready: " + detail)
+        os.killpg(proc.pid, sig)
+        try:
+            proc.communicate(timeout=5)
+        except subprocess.TimeoutExpired:
+            raise SystemExit("direct signal fixture did not exit")
+        commands = (state / "commands").read_text() if (state / "commands").is_file() else ""
+        if proc.returncode != expected or any(Path(hold).glob("pixel-selected-apk.*")) or "install " in commands or "dispatch" in commands:
+            raise SystemExit(f"signal {sig} status {proc.returncode}: {commands}")
+    finally:
+        reap(proc)
 PY
 
 echo "PASS: selected APK install is observed once and cleaned up with the original status"

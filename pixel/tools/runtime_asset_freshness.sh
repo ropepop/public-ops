@@ -116,13 +116,13 @@ append_template_group_specs() {
   [[ -d "${local_root}" ]] || return 0
 
   local listing_file="" find_status=0
-  listing_file="$(mktemp)"
-  if ! find "${local_root}" -type f \
-      ! -path '*/__pycache__/*' \
-      ! -name '*.pyc' \
-      ! -name '.DS_Store' \
-      | sort > "${listing_file}"; then
-    find_status=$?
+  listing_file="$(mktemp)" || return $?
+  find "${local_root}" -type f \
+    ! -path '*/__pycache__/*' \
+    ! -name '*.pyc' \
+    ! -name '.DS_Store' \
+    | sort > "${listing_file}" || find_status=$?
+  if (( find_status != 0 )); then
     rm -f "${listing_file}"
     return "${find_status}"
   fi
@@ -156,7 +156,7 @@ emit_specs() {
       append_template_group_specs \
         "${APP_ROOT}/app/src/main/assets/runtime/templates/rooted" \
         "/data/local/pixel-stack/templates/rooted" \
-        "rooted"
+        "rooted" || return $?
       append_entrypoint_specs "pixel-dns-start.sh" "pixel-dns-stop.sh"
       ;;
     ssh)
@@ -164,7 +164,7 @@ emit_specs() {
       append_template_group_specs \
         "${APP_ROOT}/app/src/main/assets/runtime/templates/ssh" \
         "/data/local/pixel-stack/templates/ssh" \
-        "ssh"
+        "ssh" || return $?
       append_entrypoint_specs "pixel-ssh-start.sh" "pixel-ssh-stop.sh" "pixel-management-health.sh"
       ;;
     vpn)
@@ -172,7 +172,7 @@ emit_specs() {
       append_template_group_specs \
         "${APP_ROOT}/app/src/main/assets/runtime/templates/vpn" \
         "/data/local/pixel-stack/templates/vpn" \
-        "vpn"
+        "vpn" || return $?
       append_entrypoint_specs "pixel-vpn-start.sh" "pixel-vpn-stop.sh" "pixel-vpn-health.sh" "pixel-management-health.sh"
       ;;
     ticket_screen)
@@ -180,7 +180,7 @@ emit_specs() {
       append_template_group_specs \
         "${APP_ROOT}/app/src/main/assets/runtime/templates/ticket" \
         "/data/local/pixel-stack/templates/ticket" \
-        "ticket"
+        "ticket" || return $?
       append_entrypoint_specs "pixel-ticket-start.sh" "pixel-ticket-stop.sh" "pixel-ticket-health.sh" "pixel-ticket-lifecycle-lock.sh"
       printf 'ticket-root-keyboard|%s|%s\n' \
         "${APP_ROOT}/app/build/generated/ticketRootKeyboardAssets/ticket-root-keyboard" \
@@ -190,34 +190,34 @@ emit_specs() {
       append_template_group_specs \
         "${APP_ROOT}/app/src/main/assets/runtime/templates/train" \
         "/data/local/pixel-stack/templates/train" \
-        "train"
+        "train" || return $?
       append_entrypoint_specs "pixel-train-start.sh" "pixel-train-stop.sh"
       ;;
     satiksme_bot)
       append_template_group_specs \
         "${APP_ROOT}/app/src/main/assets/runtime/templates/satiksme" \
         "/data/local/pixel-stack/templates/satiksme" \
-        "satiksme"
+        "satiksme" || return $?
       append_entrypoint_specs "pixel-satiksme-start.sh" "pixel-satiksme-stop.sh" "pixel-satiksme-health.sh"
       ;;
     site_notifier)
       append_template_group_specs \
         "${APP_ROOT}/app/src/main/assets/runtime/templates/notifier" \
         "/data/local/pixel-stack/templates/notifier" \
-        "notifier"
+        "notifier" || return $?
       append_entrypoint_specs "pixel-notifier-start.sh" "pixel-notifier-stop.sh"
       ;;
     subscription_bot)
       append_template_group_specs \
         "${APP_ROOT}/app/src/main/assets/runtime/templates/subscription" \
         "/data/local/pixel-stack/templates/subscription" \
-        "subscription"
+        "subscription" || return $?
       append_entrypoint_specs "pixel-subscription-start.sh" "pixel-subscription-stop.sh" "pixel-subscription-health.sh"
       ;;
     readiness)
-      SCOPE="ssh" emit_specs
-      SCOPE="vpn" emit_specs
-      SCOPE="ticket_screen" emit_specs
+      SCOPE="ssh" emit_specs || return $?
+      SCOPE="vpn" emit_specs || return $?
+      SCOPE="ticket_screen" emit_specs || return $?
       append_entrypoint_specs "pixel-runtime-cleanup.sh"
       SCOPE="readiness"
       ;;
@@ -300,7 +300,7 @@ if (( PRINT_SPECS == 1 )); then
     selected_apk_specs print - || exit $?
     exit 0
   fi
-  emit_specs
+  emit_specs || exit $?
   exit 0
 fi
 
@@ -346,9 +346,9 @@ else
     echo "Runtime asset enumeration produced no rows" >&2
     exit 1
   fi
-  while IFS='|' read -r label local_path remote_path; do
-    [[ -n "${label}" ]] || continue
-    if [[ "${label}" == *"|"* || "${local_path}" == *"|"* || "${remote_path}" == *"|"* ]]; then
+  while IFS='|' read -r label local_path remote_path extra; do
+    [[ -z "${label}" && -z "${local_path}" && -z "${remote_path}" && -z "${extra}" ]] && continue
+    if [[ -n "${extra}" || -z "${label}" || -z "${local_path}" || -z "${remote_path}" ]]; then
       echo "Runtime asset enumeration produced an incomplete row" >&2
       exit 1
     fi
@@ -366,9 +366,11 @@ fi
 mismatches=0
 local_hashes=()
 remote_hashes=()
-local_hash_file="$(mktemp)"
-remote_hash_file="$(mktemp)"
+local_hash_file=""
+remote_hash_file=""
 trap 'rm -f "${local_hash_file}" "${remote_hash_file}"; [[ -z "${SELECTED_EXTRACT_DIR}" ]] || rm -rf "${SELECTED_EXTRACT_DIR}"; [[ -z "${SELECTED_SPEC_FILE}" ]] || rm -f "${SELECTED_SPEC_FILE}"; [[ -z "${DEFAULT_SPEC_FILE:-}" ]] || rm -f "${DEFAULT_SPEC_FILE}"' EXIT
+local_hash_file="$(mktemp)" || exit $?
+remote_hash_file="$(mktemp)" || exit $?
 
 python3 - "${local_paths[@]}" > "${local_hash_file}" <<'PY'
 import hashlib

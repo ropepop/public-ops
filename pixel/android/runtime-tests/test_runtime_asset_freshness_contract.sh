@@ -300,4 +300,74 @@ if [[ "${hash_exit_rc}" != 9 ]] || rg -q '^FRESH ' "${hash_exit_log}"; then
   exit 1
 fi
 
+cat > "${apk_root}/bin/find" <<'EOF_FIND'
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "${FAKE_FIND_FAIL:-0}" != 0 ]]; then
+  printf 'find-fail\n' >> "${FAKE_CALL_LOG:?}"
+  exit "${FAKE_FIND_FAIL}"
+fi
+exec /usr/bin/find "$@"
+EOF_FIND
+cat > "${apk_root}/bin/mktemp" <<'EOF_MKTEMP'
+#!/usr/bin/env bash
+set -euo pipefail
+count=0
+if [[ -n "${FAKE_MKTEMP_COUNT:-}" && -f "${FAKE_MKTEMP_COUNT}" ]]; then
+  count="$(cat "${FAKE_MKTEMP_COUNT}")"
+fi
+count=$((count + 1))
+if [[ -n "${FAKE_MKTEMP_COUNT:-}" ]]; then
+  printf '%s\n' "${count}" > "${FAKE_MKTEMP_COUNT}"
+fi
+if [[ -n "${FAKE_MKTEMP_FAIL_ON:-}" && "${count}" == "${FAKE_MKTEMP_FAIL_ON}" ]]; then
+  printf 'mktemp-fail\n' >> "${FAKE_CALL_LOG:?}"
+  exit 17
+fi
+path="$(/usr/bin/mktemp "$@")"
+if [[ -n "${FAKE_MKTEMP_PATHS:-}" ]]; then
+  printf '%s\n' "${path}" >> "${FAKE_MKTEMP_PATHS}"
+fi
+printf '%s\n' "${path}"
+EOF_MKTEMP
+chmod +x "${apk_root}/bin/find" "${apk_root}/bin/mktemp"
+rm -f "${apk_root}/adb-calls.log"
+producer_rc=0
+PATH="${apk_root}/bin:${PATH}" FAKE_FIND_FAIL=19 FAKE_CALL_LOG="${apk_root}/adb-calls.log" PIXEL_TRANSPORT=adb \
+  "${HELPER_SCRIPT}" --device fake-device --scope ssh >"${apk_root}/producer.log" 2>&1 || producer_rc=$?
+if [[ "${producer_rc}" != 19 ]] || { [[ -f "${apk_root}/adb-calls.log" ]] && rg -q '^hash-call$' "${apk_root}/adb-calls.log"; }; then
+  echo "FAIL: default enumeration did not preserve the find status or hashed remotely" >&2
+  cat "${apk_root}/producer.log" >&2
+  exit 1
+fi
+rm -f "${apk_root}/adb-calls.log" "${apk_root}/mktemp-count" "${apk_root}/mktemp-paths"
+second_rc=0
+PATH="${apk_root}/bin:${PATH}" FAKE_MKTEMP_FAIL_ON=3 FAKE_MKTEMP_COUNT="${apk_root}/mktemp-count" \
+  FAKE_MKTEMP_PATHS="${apk_root}/mktemp-paths" FAKE_CALL_LOG="${apk_root}/adb-calls.log" PIXEL_TRANSPORT=adb \
+  "${HELPER_SCRIPT}" --device fake-device --scope ticket_screen >"${apk_root}/second-mktemp.log" 2>&1 || second_rc=$?
+if [[ "${second_rc}" != 17 ]] || { [[ -f "${apk_root}/adb-calls.log" ]] && rg -q '^hash-call$' "${apk_root}/adb-calls.log"; }; then
+  echo "FAIL: the second hash allocation did not fail closed before remote hashing" >&2
+  cat "${apk_root}/second-mktemp.log" >&2
+  exit 1
+fi
+while IFS= read -r created; do
+  if [[ -n "${created}" && -e "${created}" ]]; then
+    echo "FAIL: failed allocation left ${created}" >&2
+    exit 1
+  fi
+done < "${apk_root}/mktemp-paths"
+bad_name="${REPO_ROOT}/android/app/src/main/assets/runtime/templates/ssh/bad|row"
+trap 'rm -f "${bad_name}"; rm -rf "${apk_root}"' EXIT
+printf 'bad\n' > "${bad_name}"
+rm -f "${apk_root}/adb-calls.log"
+row_rc=0
+PATH="${apk_root}/bin:${PATH}" FAKE_CALL_LOG="${apk_root}/adb-calls.log" PIXEL_TRANSPORT=adb \
+  "${HELPER_SCRIPT}" --device fake-device --scope ssh >"${apk_root}/bad-row.log" 2>&1 || row_rc=$?
+rm -f "${bad_name}"
+if [[ "${row_rc}" == 0 ]] || ! rg -q 'incomplete row' "${apk_root}/bad-row.log" || { [[ -f "${apk_root}/adb-calls.log" ]] && rg -q '^hash-call$' "${apk_root}/adb-calls.log"; }; then
+  echo "FAIL: a malformed asset row reached remote hashing" >&2
+  cat "${apk_root}/bad-row.log" >&2
+  exit 1
+fi
+
 echo "PASS: selected APK freshness reads the fixed allowlist and fails closed"

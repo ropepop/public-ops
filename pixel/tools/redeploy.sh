@@ -353,6 +353,7 @@ pixel_mirror_deploy_config() (
   done < <(pixel_mirror_affected_actions "${changed_paths_file}")
 )
 
+ORIGINAL_ARGV=("$@")
 while (( $# > 0 )); do
   if pixel_transport_parse_arg "$1" "${2:-}"; then
     shift "${PIXEL_TRANSPORT_PARSE_CONSUMED}"
@@ -1751,11 +1752,15 @@ write_summary_json() {
   export SUMMARY_SUBSCRIPTION_BOT_RECOVERY_COMMAND="${SUBSCRIPTION_BOT_RECOVERY_COMMAND}"
   export SUMMARY_SELECTED_APK_PATH="${SELECTED_APK_ORIGINAL}"
   export SUMMARY_SELECTED_APK_HASH="${SELECTED_APK_HASH}"
+  SUMMARY_SELECTED_APK_RECOVERY=""
   if [[ -n "${SELECTED_APK_ORIGINAL}" ]]; then
-    printf -v SUMMARY_SELECTED_APK_RECOVERY '%q --apk %q selectedhash=%s' \
-      "${PIXEL_ROOT}/tools/redeploy.sh" "${SELECTED_APK_ORIGINAL}" "${SELECTED_APK_HASH}"
-  else
-    SUMMARY_SELECTED_APK_RECOVERY=""
+    local original_arg="" quoted_arg=""
+    printf -v SUMMARY_SELECTED_APK_RECOVERY '%q' "${PIXEL_ROOT}/tools/redeploy.sh"
+    for original_arg in "${ORIGINAL_ARGV[@]}"; do
+      printf -v quoted_arg '%q' "${original_arg}"
+      SUMMARY_SELECTED_APK_RECOVERY+=" ${quoted_arg}"
+    done
+    SUMMARY_SELECTED_APK_RECOVERY+=" selectedhash=${SELECTED_APK_HASH}"
   fi
   export SUMMARY_SELECTED_APK_RECOVERY
   export SUMMARY_JSON_PATH="${SUMMARY_JSON}"
