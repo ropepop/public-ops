@@ -160,7 +160,7 @@ Keep values out of chat, logs, evidence and Build snapshots.
 | Server identity and selected host pins | `OPS_DEPLOY_SSH_KEY`, `OPS_DEPLOY_KNOWN_HOSTS` |
 | Existing Android signer | `OPS_ANDROID_KEYSTORE` |
 | Signing password, alias, key password | `OPS_ANDROID_KEYSTORE_PASSWORD`, `OPS_ANDROID_KEY_ALIAS`, `OPS_ANDROID_KEY_PASSWORD` |
-| Cursor OAuth | `OPS_TAILSCALE_OAUTH_SECRET` |
+| Native cloud Tailscale OAuth | `OPS_TAILSCALE_OAUTH_SECRET` |
 | Ticket browser session | `OPS_TICKET_SESSION_TOKEN` |
 | Maincloud publisher | `OPS_SPACETIME_PUBLISH_TOKEN`, or existing native CLI login |
 
@@ -182,14 +182,35 @@ declared access/signing inputs and clears the Ticket cookie. Browser children
 receive only the needed session through the browser owner. Adding a vault
 binding does not authorize every subprocess to receive it.
 
+For server-only access, use the [three-file human handoff](../../tools/cloud/credentials/README.md#server-only-cloud-handoff)
+once. Fresh cloud checkouts then need no exported deployment bindings. Keep the
+repository private: its readers and code-access integrations can receive the
+credentials retained in Git history.
+
 The existing access owner performs pinned SSH authentication before delegating
-a command. Check only the target needed for the task; use `cursor` instead
-of `codex` for Cursor:
+a command. The provider-neutral selector detects managed Codex and uses its
+supported VPN route; other Linux clouds use the existing userspace owner:
 
 ```bash
-bash tools/cloud/deploy-env.sh codex server check
-bash tools/cloud/deploy-env.sh codex pixel check
+bash tools/cloud/deploy-env.sh cloud server check
+bash tools/cloud/deploy-env.sh cloud server -- \
+  ./tools/example.invalid/deploy.sh deploy --services qbittorrent_housekeeper \
+  --validation-profile standard --ssh-host example.invalid --ssh-user ropepop
 ```
+
+Deployment is never implicit: `check` authenticates only. Existing `mac`,
+`codex` and `cursor` selectors remain valid. Pixel retains its separate access
+files and signing requirements.
+
+On native Linux, deployment installs missing Tailscale binaries in the user's
+home directory from the pinned, checksum-verified official archive. It does not
+run the broad development setup or require sudo, Docker, a TUN device, or shell
+startup edits. Installation children receive no `OPS_` bindings. The host must
+already provide the wrapper's basic shell, Python, SSH and archive/download
+tools, allow background processes and outbound Tailscale control/relay traffic,
+and have writable user storage. Workload builds retain their own prerequisites.
+Provider restrictions remain authoritative; managed Codex still needs its VPN
+and TCP grants and never starts a second Tailscale daemon.
 
 Server identity remains `example.invalid` / `ropepop` at `192.0.2.1`;
 the cloud route is `192.0.2.1:22`. Pixel is
@@ -197,7 +218,8 @@ the cloud route is `192.0.2.1:22`. Pixel is
 materialize a signer; its `-- COMMAND` route does. Preserve strict host
 pins, installed signing identity, device locks and temporary-file cleanup.
 
-Cursor uses its existing OAuth scope `auth_keys` / `tag:ops-cursor` to
+Native clouds, including Cursor and Freebuff, use the existing OAuth scope
+`auth_keys` / `tag:ops-cursor` to
 enroll a preauthorized ephemeral node with native memory-only state per bounded
 invocation. The exclusive owner verifies the selected peer in the native map
 under its existing startup deadline before one SSH attempt. Graceful exit

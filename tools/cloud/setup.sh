@@ -284,17 +284,7 @@ LAUNCHER
     fi
   fi
   # Codex owns VPN access in its sidecar; only other Linux hosts install this runtime.
-  if [[ "$managed_codex" == 0 ]] && { ! command -v tailscale >/dev/null || ! command -v tailscaled >/dev/null; }; then
-    local tailscale_file="tailscale_${CLOUD_TAILSCALE_VERSION}_${go_arch}.tgz" tailscale_hash
-    case "$go_arch" in
-      amd64) tailscale_hash=50748df1045e60b5b695f19f4c56b0da36c019948b440fb456b6584a50f0d8b9 ;;
-      arm64) tailscale_hash=9dd1e6a592a014bbaea0103167ffe299adeda4ba14e078ce9c2895364f6c4c3f ;;
-    esac
-    curl -fsSL "https://pkgs.tailscale.com/stable/$tailscale_file" -o "$cache/$tailscale_file"
-    (cd "$cache" && printf '%s  %s\n' "$tailscale_hash" "$tailscale_file" | sha256sum --check -)
-    mkdir -p "$HOME/.local/share/ops-cloud/tailscale"
-    tar -xzf "$cache/$tailscale_file" --strip-components=1 -C "$HOME/.local/share/ops-cloud/tailscale"
-  fi
+  ops_ensure_tailscale
   if [[ "$go_needed" == 1 && "$(go version 2>/dev/null || true)" != *"go$CLOUD_GO_VERSION "* ]]; then
     local go_file="go$CLOUD_GO_VERSION.linux-$go_arch.tar.gz"
     curl -fsSL "https://go.dev/dl/$go_file" -o "$cache/$go_file"

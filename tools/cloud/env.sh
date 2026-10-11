@@ -37,6 +37,118 @@ fi
 export OPS_BROWSER_PYTHON="$CLOUD_PYTHON_ENV/bin/python3"
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-1}"
 
+# This access prerequisite must work without profile provisioning or private inputs.
+ops_ensure_tailscale() (
+  set +x
+  for runtime_input in ${!OPS_@}; do unset "$runtime_input"; done
+  [[ "$(uname -s)" == Linux && ! -f /etc/codex/network-policy.json ]] || return 0
+  require_tool python3 || return
+  python3 - "$CLOUD_TAILSCALE_VERSION" "${BASH_SOURCE[0]}" "$(uname -m)" <<'PY'
+import fcntl, os, pathlib, shutil, signal, stat, subprocess, sys, tempfile, time
+version = sys.argv[1]
+repo = pathlib.Path(sys.argv[2]).resolve().parents[2]
+home = pathlib.Path.home()
+cache = home / '.local/share/ops-cloud/tailscale'
+lock_dir = home / '.local/state/ops-cloud/tailscale'
+os.umask(0o077)
+def stop(signum, frame):
+    raise SystemExit(128 + signum)
+for signum in (signal.SIGTERM, signal.SIGHUP):
+    signal.signal(signum, stop)
+
+def ready(directory=None):
+    for name in ('tailscale', 'tailscaled'):
+        executable = str(directory / name) if directory else shutil.which(name)
+        if not executable:
+            return False
+        try:
+            result = subprocess.run([executable, '--version'], capture_output=True, text=True, timeout=5)
+            if result.returncode or result.stdout.split()[0] != version:
+                return False
+        except (OSError, IndexError, subprocess.TimeoutExpired):
+            return False
+    return True
+
+if ready():
+    raise SystemExit(0)
+
+def owned_directory(path, private=False):
+    if os.path.commonpath([path.resolve(), repo]) == str(repo):
+        raise SystemExit('Tailscale installation and lock must be outside the repository.')
+    if path.is_symlink():
+        raise SystemExit('Tailscale installation cannot use linked directories.')
+    path.mkdir(exist_ok=True, mode=0o700)
+    if not path.is_dir() or path.stat().st_uid != os.getuid():
+        raise SystemExit('Tailscale installation directory has another owner or type.')
+    if private:
+        path.chmod(0o700)
+
+for path in (home / '.local', home / '.local/state', lock_dir.parent, lock_dir):
+    owned_directory(path, private=path in (lock_dir.parent, lock_dir))
+lock = lock_dir / 'runner.lock'
+if lock.exists() or lock.is_symlink():
+    if lock.is_symlink() or not lock.is_file() or lock.stat().st_uid != os.getuid():
+        raise SystemExit('Tailscale installation lock is not a private regular file.')
+with os.fdopen(os.open(lock, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600), 'r+') as held:
+    os.fchmod(held.fileno(), 0o600)
+    deadline = time.monotonic() + 30
+    while True:
+        try:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            break
+        except BlockingIOError:
+            if time.monotonic() >= deadline:
+                raise SystemExit('Tailscale installation lock deadline expired.')
+            time.sleep(0.1)
+    # Another setup or access invocation can have prepared the same cache.
+    if ready():
+        raise SystemExit(0)
+    for name in ('curl', 'tar', 'sha256sum'):
+        if not shutil.which(name):
+            raise SystemExit('Missing prerequisite: ' + name)
+    arch = sys.argv[3]
+    pins = {
+        'x86_64': ('amd64', '50748df1045e60b5b695f19f4c56b0da36c019948b440fb456b6584a50f0d8b9'),
+        'aarch64': ('arm64', '9dd1e6a592a014bbaea0103167ffe299adeda4ba14e078ce9c2895364f6c4c3f'),
+        'arm64': ('arm64', '9dd1e6a592a014bbaea0103167ffe299adeda4ba14e078ce9c2895364f6c4c3f'),
+    }
+    if arch not in pins:
+        raise SystemExit('Supported Linux architectures: x86_64 or aarch64.')
+    architecture, checksum = pins[arch]
+    for path in (home / '.local/share', cache.parent, cache):
+        owned_directory(path, private=path in (cache.parent, cache))
+    for name in ('tailscale', 'tailscaled'):
+        destination = cache / name
+        if destination.exists() or destination.is_symlink():
+            if destination.is_symlink() or not destination.is_file() or destination.stat().st_uid != os.getuid():
+                raise SystemExit('Tailscale cache executable has another owner or type.')
+    with tempfile.TemporaryDirectory(prefix='.tailscale-install-', dir=cache.parent) as temporary:
+        stage = pathlib.Path(temporary)
+        archive = stage / f'tailscale_{version}_{architecture}.tgz'
+        def run(command, message, **options):
+            try:
+                subprocess.run(command, check=True, capture_output=True, timeout=65, **options)
+            except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                raise SystemExit(message)
+        run(['curl', '-fsSL', '--connect-timeout', '10', '--max-time', '60',
+             'https://pkgs.tailscale.com/stable/' + archive.name, '-o', str(archive)],
+            'Tailscale download failed.')
+        run(['sha256sum', '--check', '-'], 'Tailscale archive checksum failed.',
+            input=f'{checksum}  {archive}\n'.encode())
+        run(['tar', '-xzf', str(archive), '--strip-components=1', '-C', str(stage)],
+            'Tailscale archive extraction failed.')
+        if not ready(stage):
+            raise SystemExit('Tailscale archive executables do not match the pinned version.')
+        # Publish verified executables atomically while the access lock excludes users.
+        for name in ('tailscale', 'tailscaled'):
+            executable = stage / name
+            if executable.is_symlink() or not stat.S_ISREG(executable.stat().st_mode):
+                raise SystemExit('Tailscale archive executable is not a regular file.')
+            executable.chmod(0o755)
+            os.replace(executable, cache / name)
+PY
+)
+
 # Explicit consumers only: setup/check must never load private credentials.
 # One raw plaintext file per scalar; existing runtime variables remain fallback.
 ops_select_credential_file() {

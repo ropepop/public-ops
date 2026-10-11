@@ -2,6 +2,9 @@
 """Task credential/configuration lifetime; authentication itself is proved in cloud trials."""
 import base64
 import fcntl
+import hashlib
+import io
+import tarfile
 import json
 import os
 from pathlib import Path
@@ -42,6 +45,8 @@ with tempfile.TemporaryDirectory(prefix='deploy-env-check-', dir='/tmp') as raw:
 import json,os,pathlib,socket,sys,time
 assert not os.environ.get('OPS_TICKET_SESSION_TOKEN'), 'VPN daemon inherited Ticket browser session'
 assert 'OPS_FUTURE_RUNTIME_SECRET' not in os.environ, 'VPN daemon inherited unknown runtime input'
+if '--version' in sys.argv:
+    print('1.102.4'); raise SystemExit(0)
 path=next(v.split('=',1)[1] for v in sys.argv if v.startswith('--socket='))
 state=next(v.split('=',1)[1] for v in sys.argv if v.startswith('--state='))
 pathlib.Path(os.environ['DAEMON_PID_FILE']).write_text(str(os.getpid()))
@@ -56,6 +61,8 @@ while True:
 import json,os,pathlib,sys,time
 assert not os.environ.get('OPS_TICKET_SESSION_TOKEN'), 'VPN client inherited Ticket browser session'
 assert 'OPS_FUTURE_RUNTIME_SECRET' not in os.environ, 'VPN client inherited unknown runtime input'
+if '--version' in sys.argv:
+    print('1.102.4'); raise SystemExit(0)
 if os.environ.get('NETWORK_CALL_REPORT'):
     with pathlib.Path(os.environ['NETWORK_CALL_REPORT']).open('a') as output:
         output.write(json.dumps(sys.argv[1:])+'\\n')
@@ -72,7 +79,7 @@ if 'status' in sys.argv:
     source=os.environ.get('NETWORK_PRE_STATUS_FILE') if number==1 else None
     if not source and not pathlib.Path(os.environ['NETWORK_SSH_STARTED_FILE']).exists():
         source=os.environ.get('NETWORK_READY_STATUS_FILE')
-    source=source or os.environ.get('NETWORK_STATUS_FILE')
+    source=source or os.environ.get('NETWORK_STATUS_FILE') or os.environ.get('NETWORK_READY_STATUS_FILE')
     print(pathlib.Path(source).read_text() if source else '{"BackendState":"Running","Peer":{}}')
     raise SystemExit(int(os.environ.get('NETWORK_STATUS_EXIT','0')))
 if 'up' in sys.argv:
@@ -88,6 +95,7 @@ if 'up' in sys.argv and os.environ.get('TAILSCALE_WAIT'):
     pathlib.Path(os.environ['TAILSCALE_WAIT']).write_text(json.dumps({'pid':os.getpid()}))
     time.sleep(120)
 ''')
+    (bin_dir / 'uname').write_text('#!/bin/sh\ncase "$1" in -s) echo Linux ;; -m) echo x86_64 ;; *) exit 1 ;; esac\n')
     (bin_dir / 'socat').write_text('#!/bin/sh\nexit 0\n')
     (bin_dir / 'mktemp').write_text('''#!/bin/bash
 if [[ "${ERROR_LOG_ALLOCATION_FAIL:-}" == 1 && "${1:-}" == *ops-ssh-error.* ]]; then exit 1; fi
@@ -298,6 +306,110 @@ else:
             assert not state.stdout.strip() or state.stdout.strip().startswith('Z'), 'Task VPN process remained'
             daemon_pid_file.unlink()
 
+    # Exercise the shared installer at its public boundary with a disposable
+    # upstream archive; checksum verification remains the real system tool.
+    archive = root / 'tailscale.tgz'
+    with tarfile.open(archive, 'w:gz') as output:
+        for name in ['tailscale', 'tailscaled']:
+            data = (bin_dir / name).read_bytes()
+            member = tarfile.TarInfo('tailscale_1.102.4_amd64/' + name)
+            member.mode = 0o755
+            member.size = len(data)
+            output.addfile(member, io.BytesIO(data))
+    env_source = repo / 'tools/cloud/env.sh'
+    env_source.write_text(env_source.read_text().replace(
+        '50748df1045e60b5b695f19f4c56b0da36c019948b440fb456b6584a50f0d8b9',
+        hashlib.sha256(archive.read_bytes()).hexdigest()).replace(
+        '9dd1e6a592a014bbaea0103167ffe299adeda4ba14e078ce9c2895364f6c4c3f',
+        hashlib.sha256(archive.read_bytes()).hexdigest()))
+    download_calls = root / 'download-calls'
+    (bin_dir / 'curl').write_text('#!' + sys.executable + '''
+import json,os,pathlib,shutil,sys,time
+assert not any(name.startswith('OPS_') for name in os.environ), 'Installer inherited deployment secrets'
+with pathlib.Path(os.environ['DOWNLOAD_CALLS']).open('a') as report:
+    report.write('download\\n')
+assert any('https://pkgs.tailscale.com/stable/tailscale_1.102.4_'+arch+'.tgz' in sys.argv for arch in ['amd64','arm64'])
+path=pathlib.Path(sys.argv[sys.argv.index('-o')+1])
+if os.environ.get('DOWNLOAD_WAIT_REPORT'):
+    pathlib.Path(os.environ['DOWNLOAD_WAIT_REPORT']).write_text(json.dumps({'pid':os.getpid(),'pgid':os.getpgrp(),'stage':str(path.parent)}))
+if os.environ.get('DOWNLOAD_DELAY'): time.sleep(float(os.environ['DOWNLOAD_DELAY']))
+if os.environ.get('DOWNLOAD_FAIL'):
+    path.write_bytes(b'incomplete-download'); raise SystemExit(22)
+if os.environ.get('DOWNLOAD_CORRUPT'):
+    path.write_bytes(b'corrupt-download')
+else:
+    shutil.copyfile(os.environ['DOWNLOAD_ARCHIVE'],path)
+''')
+    (bin_dir / 'curl').chmod(0o755)
+    for name in ['tailscale', 'tailscaled']:
+        (bin_dir / name).rename(root / name)
+    install_env = {'DOWNLOAD_CALLS': str(download_calls), 'DOWNLOAD_ARCHIVE': str(archive)}
+    installed = home / '.local/share/ops-cloud/tailscale'
+    for failure in ['DOWNLOAD_FAIL', 'DOWNLOAD_CORRUPT']:
+        result = invoke(provider='cloud', extra=install_env | {failure: '1'}, command=['true'])
+        assert result.returncode != 0 and not ssh_started.exists() and not daemon_pid_file.exists(), 'Unverified download reached authentication'
+        assert not installed.exists() or not list(installed.iterdir()), 'Unverified download published executable files'
+        restored()
+    # Cancelling a fresh bootstrap must stop download children and remove its
+    # staging directory before another invocation can acquire the same lock.
+    download_wait = root / 'download-wait.json'
+    process = invoke(provider='cloud', extra=install_env | {'DOWNLOAD_DELAY': '120',
+                     'DOWNLOAD_WAIT_REPORT': str(download_wait)}, command=['true'], background=True)
+    proof = None
+    try:
+        deadline = time.monotonic() + 10
+        while not download_wait.exists():
+            assert process.poll() is None and time.monotonic() < deadline, 'Cold installer did not start'
+            time.sleep(0.05)
+        proof = json.loads(download_wait.read_text())
+        process.terminate()
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            state = subprocess.run(['ps', '-p', str(proof['pid']), '-o', 'stat='], capture_output=True, text=True)
+            if not state.stdout.strip() or state.stdout.strip().startswith('Z'):
+                break
+            time.sleep(0.05)
+        else:
+            raise AssertionError('Cancelled bootstrap left its download process alive')
+        stdout, stderr = process.communicate(timeout=5)
+        assert process.returncode != 0 and not ssh_started.exists() and not daemon_pid_file.exists()
+        assert not Path(proof['stage']).exists(), 'Cancelled bootstrap retained download staging'
+        assert not installed.exists() or not list(installed.iterdir()), 'Cancelled bootstrap published binaries'
+    finally:
+        if proof:
+            try:
+                os.killpg(proof['pgid'], signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+        if process.poll() is None:
+            process.kill()
+        process.communicate(timeout=5)
+    restored()
+    # An overlapping installer shares the task lock: exactly one verified
+    # download is published, then both connection lifetimes remain serialized.
+    download_calls.unlink()
+    first = invoke(provider='cloud', extra=install_env | {'DOWNLOAD_DELAY': '0.4'}, command=['true'], background=True)
+    second = invoke(provider='cloud', extra=install_env, command=['true'], background=True)
+    try:
+        for process in [first, second]:
+            stdout, stderr = process.communicate(timeout=20)
+            assert process.returncode == 0, stderr
+    finally:
+        for process in [first, second]:
+            if process.poll() is None:
+                process.terminate()
+                process.communicate(timeout=10)
+    assert download_calls.read_text().splitlines() == ['download'], 'Concurrent installation downloaded or published twice'
+    assert all((installed / name).is_file() and os.access(installed / name, os.X_OK)
+               for name in ['tailscale', 'tailscaled'])
+    restored()
+    result = invoke(provider='cloud', extra=install_env | {'DOWNLOAD_FAIL': '1'}, command=['true'])
+    assert result.returncode == 0 and download_calls.read_text().splitlines() == ['download'], 'Verified cache required another download'
+    restored()
+    print('Cloud bootstrap: failed downloads and checksums block authentication; concurrent installation and warm cache preserve secret isolation.')
+    if '--install-only' in sys.argv:
+        raise SystemExit(0)
+
     # File-first credentials must work without cloud vault/base64 inputs,
     # preserve original files, and retain the old runtime binding route.
     if '--credentials-only' in sys.argv:
@@ -348,7 +460,7 @@ else:
         for path in files:
             path.rename(shared / native_names.get(path.name, path.name))
         for target in ['server', 'pixel']:
-            result = invoke(target, extra=empty_bindings)
+            result = invoke(target, provider='cloud', extra=empty_bindings)
             assert result.returncode == 0, result.stderr
             report.unlink()
             restored()
@@ -419,22 +531,25 @@ ops_load_credential OPS_SPACETIME_PUBLISH_TOKEN
     # Exercise the copied owner against disposable policy, never the host's
     # managed policy. Literal-IP CONNECT needs a matching CIDR before any SSH.
     policy = root / 'network-policy.json'
-    adapter.write_text(adapter.read_text().replace('/etc/codex/network-policy.json', str(policy)))
+    for source in [adapter, repo / 'tools/cloud/env.sh']:
+        source.write_text(source.read_text().replace('/etc/codex/network-policy.json', str(policy)))
     for target, address in [('server', '192.0.2.1'), ('pixel', '192.0.2.1')]:
         for vpn, grants in [(True, None), (True, {}), (True, {'domains': [], 'ip_ranges': []}),
                             (True, {'domains': ['example.invalid'], 'ip_ranges': []}),
                             (True, {'domains': [], 'ip_ranges': ['192.0.2.1/8']}),
                             (False, {'ip_ranges': [address + '/32']})]:
             policy.write_text(json.dumps({'vpn_configured': vpn, 'tcp_network_access': grants}))
-            result = invoke(target, provider='codex', operation='check')
+            result = invoke(target, provider='cloud', operation='check')
             assert result.returncode != 0 and 'Codex VPN/TCP grants are unavailable' in result.stderr, ('Codex accepted a policy without a target CIDR', target, grants, result.returncode, ssh_started.exists())
             assert not ssh_started.exists() and not report.exists(), 'Ungranted Codex target reached SSH or deployment'
             restored()
         for cidr in [address + '/32', '192.0.2.1/10']:
             policy.write_text(json.dumps({'vpn_configured': True, 'tcp_network_access': {'domains': [], 'ip_ranges': [cidr]}}))
-            result = invoke(target, provider='codex', operation='check')
+            result = invoke(target, provider='codex' if cidr.endswith('/32') else 'cloud', operation='check')
             assert result.returncode == 0 and ssh_started.exists(), 'Granted Codex target did not reach its SSH preflight: ' + result.stderr
             restored()
+
+    policy.unlink()
 
     # Native up can finish before control delivers the selected peer. Only the
     # final verified snapshot may precede the one SSH attempt; inactive peers
@@ -491,7 +606,7 @@ ops_load_credential OPS_SPACETIME_PUBLISH_TOKEN
     restored()
     signing_names = ['OPS_ANDROID_KEYSTORE_B64', 'OPS_ANDROID_KEYSTORE_FILE', 'OPS_ANDROID_KEYSTORE_PASSWORD',
                      'OPS_ANDROID_KEY_ALIAS', 'OPS_ANDROID_KEY_PASSWORD']
-    for provider in ['mac', 'cursor']:
+    for provider in ['mac', 'cursor', 'cloud']:
         for signing in [{name: '' for name in signing_names}, {}]:
             result = invoke('pixel', provider=provider, operation='check', extra=signing | {'CHECK_ONLY': '1'})
             assert result.returncode == 0, 'Connection-only Pixel check failed: ' + result.stderr
@@ -685,7 +800,7 @@ ops_load_credential OPS_SPACETIME_PUBLISH_TOKEN
     # A cancelled waiter must leave the active daemon and deployment untouched.
     command = ['python3', '-c', inspect, 'example.invalid', 'nc 192.0.2.1 22', '192.0.2.1', str(report), 'wait']
     report.unlink(missing_ok=True)
-    first = invoke(command=command, background=True)
+    first = invoke(command=command, background=True, provider='cloud')
     second = None
     waiting_report = root / 'waiter-ran'
     try:
@@ -702,7 +817,7 @@ ops_load_credential OPS_SPACETIME_PUBLISH_TOKEN
                 raise AssertionError('An active task did not hold the native connection lock')
         active_config = config.read_bytes()
         active_daemon = daemon_pid_file.read_text()
-        second = invoke(command=['python3', '-c', 'import pathlib,sys; pathlib.Path(sys.argv[1]).touch()', str(waiting_report)], background=True)
+        second = invoke(command=['python3', '-c', 'import pathlib,sys; pathlib.Path(sys.argv[1]).touch()', str(waiting_report)], background=True, provider='cloud')
         time.sleep(0.4)
         assert second.poll() is None and not waiting_report.exists()
         assert config.read_bytes() == active_config and daemon_pid_file.read_text() == active_daemon
