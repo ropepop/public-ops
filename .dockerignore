@@ -2,6 +2,7 @@
 .gitignore
 .codex-tmp
 .DS_Store
+tools/cloud/credentials/OPS_*
 
 **/.artifacts
 **/output
