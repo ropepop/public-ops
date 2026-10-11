@@ -138,20 +138,26 @@ def run(workload):
         needle = '        public_incidents = request(anonymous, "/api/v1/public/incidents")'
         source = source.replace(needle, '        product_checks("train", f"http://127.0.0.1:{web_port}", directory, database, "train-runtime-fixture")\n' + needle)
     else:
-        source = source.replace("command(['go', 'build', '-o', str(go), './cmd/bot'], cwd=ROOT)", "command(['go', 'build', '-o', str(go), './cmd/bot'], cwd=materialize_satiksme(d/'legacy'))")
         source = '\n'.join(line for line in source.split('\n') if not ('command([' in line and 'cargo' in line and 'build' in line))
-        source = source.replace('            def do_GET(self):\n                body', "            def do_GET(self):\n                if self.path == '/feed':\n                    raw=b'1,3,0,24.12345,56.94567,0,1,20,123,1\\n'; self.send_response(200); self.send_header('Content-Length',str(len(raw))); self.end_headers(); self.wfile.write(raw); return\n                body", 1)
-        source = source.replace("'SATIKSME_SOURCE_GTFS_URL': '', 'SATIKSME_WEB_LIVE_SNAPSHOT_DIR': '',", "'SATIKSME_SOURCE_GTFS_URL': '', 'SATIKSME_WEB_LIVE_SNAPSHOT_DIR': str(d/'live'), 'SATIKSME_LIVE_VEHICLES_SOURCE_URL': f'http://127.0.0.1:{provider.server_port}/feed', 'SATIKSME_WEB_SPACETIME_DIRECT_ONLY': 'false', 'SATIKSME_WEB_LIVE_VIEWER_HEARTBEAT_ENABLED': 'true', 'SATIKSME_LIVE_TRANSPORT_POLL_BASE_SEC': '1', 'SATIKSME_LIVE_TRANSPORT_POLL_MAX_UNCHANGED_SEC': '2',")
+        issuer = "prefix + 'SPACETIME_OIDC_ISSUER': issuer"
+        assert source.count(issuer) == 1, issuer
+        feed = '            def do_GET(self):\n                body'
+        assert source.count(feed) == 1, feed
+        source = source.replace(feed, "            def do_GET(self):\n                if self.path == '/feed':\n                    raw=b'1,3,0,24.12345,56.94567,0,1,20,123,1\\n'; self.send_response(200); self.send_header('Content-Length',str(len(raw))); self.end_headers(); self.wfile.write(raw); return\n                body", 1)
+        live = "'SATIKSME_SOURCE_GTFS_URL': '', 'SATIKSME_WEB_LIVE_SNAPSHOT_DIR': '',"
+        assert source.count(live) == 1, live
+        source = source.replace(live, "'SATIKSME_SOURCE_GTFS_URL': '', 'SATIKSME_WEB_LIVE_SNAPSHOT_DIR': str(d/'live'), 'SATIKSME_LIVE_VEHICLES_SOURCE_URL': f'http://127.0.0.1:{provider.server_port}/feed', 'SATIKSME_WEB_SPACETIME_DIRECT_ONLY': 'false', 'SATIKSME_WEB_LIVE_VIEWER_HEARTBEAT_ENABLED': 'true', 'SATIKSME_LIVE_TRANSPORT_POLL_BASE_SEC': '1', 'SATIKSME_LIVE_TRANSPORT_POLL_MAX_UNCHANGED_SEC': '2',")
         needle = "            owner = launch([str(native)], 'rust', env | {key: 'process-override' for key in baked})"
+        assert source.count(needle) == 1, needle
         overlay = '''            overlay=d/'runtime-source'; (overlay/'rust').mkdir(parents=True)
             for name in ('Cargo.toml','Cargo.lock','build.rs'): shutil.copy2(ROOT/'rust'/name,overlay/'rust'/name)
             for name in ('src','examples','server'): shutil.copytree(ROOT/'rust'/name,overlay/'rust'/name)
             shutil.copytree(ROOT/'internal/web/static',overlay/'internal/web/static')
             os.symlink(ROOT.parent/'shared-web', d/'shared-web')
-            manifest=overlay/'rust/Cargo.toml'; manifest.write_text(manifest.read_text().replace('../../shared-rust/telegramweb',str(ROOT.parent/'shared-rust/telegramweb')))
-            member=overlay/'rust/server/Cargo.toml'; member.write_text(member.read_text().replace('../../../shared-rust/telegramweb',str(ROOT.parent/'shared-rust/telegramweb')))
-            provider_source=overlay/'rust/src/live_fetch.rs'
-            provider_source.write_text(provider_source.read_text().replace('https://www.saraksti.lv/gpsdata.ashx?gps', f'http://127.0.0.1:{provider.server_port}/feed'))
+            manifest=overlay/'rust/Cargo.toml'; root_dep='../../shared-rust/telegramweb'; root_text=manifest.read_text(); assert root_text.count(root_dep)==1, root_dep; manifest.write_text(root_text.replace(root_dep,str(ROOT.parent/'shared-rust/telegramweb')))
+            member=overlay/'rust/server/Cargo.toml'; member_dep='../../../shared-rust/telegramweb'; member_text=member.read_text(); assert member_text.count(member_dep)==1, member_dep; member.write_text(member_text.replace(member_dep,str(ROOT.parent/'shared-rust/telegramweb')))
+            provider_source=overlay/'rust/src/live_fetch.rs'; provider_url='https://www.saraksti.lv/gpsdata.ashx?gps'; provider_text=provider_source.read_text(); assert provider_text.count(provider_url)==1, provider_url
+            provider_source.write_text(provider_text.replace(provider_url, f'http://127.0.0.1:{provider.server_port}/feed'))
             target=d/'target'; target.mkdir()
             command(['cp', '-cR', str(ROOT/'rust/target/debug'), str(target/'debug')] if __import__('sys').platform=='darwin' else ['cp', '-a', '--reflink=auto', str(ROOT/'rust/target/debug'), str(target/'debug')])
             command(['cargo','build','--locked','--manifest-path',str(manifest),'--features','server','-p','satiksme-server','--bin','satiksme-server','--target-dir',str(target),'-j1'], env={key: value for key, value in os.environ.items() if not key.startswith('OPS_') and not key.startswith('SATIKSME_')} | {'SATIKSME_COMMIT': '', 'SATIKSME_BUILD_TIME': '2026-10-11T00:00:01Z', 'SATIKSME_DIRTY': 'clean', 'SATIKSME_RELEASE_ID': 'release-a', 'SATIKSME_SOURCE_SHA256': 'ab' * 32})
@@ -159,6 +165,7 @@ def run(workload):
 '''
         source = source.replace(needle, overlay + needle)
         needle = "            after = call('/api/v1/public/incidents/' + incident)"
+        assert source.count(needle) == 1, needle
         source = source.replace(needle, "            deadline=time.monotonic()+20\n            while not (d/'live/active.json').exists():\n                assert time.monotonic()<deadline, 'live snapshot absent'; time.sleep(.1)\n            product_checks('satiksme', f'http://127.0.0.1:{web_port}', d, db_url, database)\n" + needle)
     sys.path.insert(0, str(fixture.parent))
     namespace = globals() | {'__name__': '__main__', '__file__': str(fixture)}
