@@ -366,6 +366,25 @@ else:
             assert process.poll() is None and time.monotonic() < deadline, 'Cold installer did not start'
             time.sleep(0.05)
         proof = json.loads(download_wait.read_text())
+        lock_path = persistent / 'runner.lock'
+        identity = lock_path.stat()
+        held = False
+        with lock_path.open() as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                held = True
+        assert held, 'Cold installer did not hold the native lock'
+        open_lock = []
+        for entry in (Path('/proc') / str(proof['pid']) / 'fd').iterdir():
+            try:
+                st = os.stat(entry)
+                flags = (Path('/proc') / str(proof['pid']) / 'fdinfo' / entry.name).read_text().split('flags:', 1)[1].split()[0]
+            except (OSError, IndexError):
+                continue
+            if (st.st_dev, st.st_ino) == (identity.st_dev, identity.st_ino):
+                open_lock.append((entry.name, flags))
+        assert open_lock == [], 'Installer descendant kept the lock descriptor'
         process.terminate()
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:
@@ -840,6 +859,66 @@ ops_load_credential OPS_SPACETIME_PUBLISH_TOKEN
     restored()
     result = invoke(command=['bash', '-c', 'exit 17'])
     assert result.returncode == 17
+    restored()
+    result = invoke(extra={'OPS_CLOUD_CURSOR_LOCK_FD': '2'}, command=['true'])
+    assert result.returncode != 0 and 'unavailable' in result.stderr, result.stderr
+    restored()
+    alien = root / 'alien-lock'
+    alien.write_bytes(b'not-the-lock')
+    alien_fd = os.open(alien, os.O_RDWR)
+    try:
+        result = subprocess.run(
+            ['bash', str(adapter), 'cursor', 'server', '--', 'true'],
+            env=env | {'OPS_CLOUD_CURSOR_LOCK_FD': str(alien_fd)}, pass_fds=(alien_fd,),
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=30)
+    finally:
+        os.close(alien_fd)
+    assert result.returncode != 0 and 'unavailable' in result.stderr, result.stderr
+    restored()
+    result = invoke(command=['python3', '-c', r'''import fcntl, os, pathlib, subprocess, sys
+lock = pathlib.Path(os.environ["HOME"]) / ".local/state/ops-cloud/tailscale/runner.lock"
+ident = (lock.stat().st_dev, lock.stat().st_ino)
+probe = chr(10).join([
+    "import fcntl, os, pathlib, sys",
+    "lock=pathlib.Path(os.environ['HOME'])/'.local/state/ops-cloud/tailscale/runner.lock'",
+    "ident=(lock.stat().st_dev, lock.stat().st_ino)",
+    "found=[]",
+    "for entry in pathlib.Path('/proc/self/fd').iterdir():",
+    "    try:",
+    "        st=os.stat(entry)",
+    "        flags=fcntl.fcntl(int(entry.name), fcntl.F_GETFD)",
+    "    except OSError:",
+    "        continue",
+    "    if (st.st_dev, st.st_ino)==ident: found.append((entry.name, flags))",
+    "sys.exit(1 if found else 0)",
+])
+def holds():
+    found = []
+    for entry in pathlib.Path("/proc/self/fd").iterdir():
+        try:
+            st = os.stat(entry)
+            flags = fcntl.fcntl(int(entry.name), fcntl.F_GETFD)
+        except OSError:
+            continue
+        if (st.st_dev, st.st_ino) == ident:
+            found.append((entry.name, flags))
+    return found
+assert holds() == [], "Ordinary command can see the lock descriptor"
+child = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True)
+assert child.returncode == 0, child.stderr or child.stdout
+'''])
+    assert result.returncode == 0, result.stderr
+    restored()
+    counter = root / 'bash-env-count'
+    starter = root / 'bash-env-start.sh'
+    starter.write_text('#!/bin/sh\nprintf \'pid %s\\n\' $$ >> "$COUNT"\n')
+    starter.chmod(0o755)
+    result = invoke(extra={'BASH_ENV': str(starter), 'COUNT': str(counter)}, command=['true'])
+    assert result.returncode == 0, result.stderr
+    # This bash can read BASH_ENV more than once in the original process.
+    # The owned re-exec clears it, so a second process must not appear.
+    pids = [line.split()[1] for line in counter.read_text().splitlines() if line.startswith('pid ')]
+    assert pids and len(set(pids)) == 1, counter.read_text()
     restored()
     for fields, delegated in [({}, command), ({'AUTH_WAIT': str(report)}, ['true']), ({'TAILSCALE_WAIT': str(report)}, ['true']),
                               ({'NETWORK_STATUS_WAIT': str(report)}, ['true']),

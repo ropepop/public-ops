@@ -71,10 +71,11 @@ export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-1}"
 # This access prerequisite must work without profile provisioning or private inputs.
 ops_ensure_tailscale() (
   set +x
+  local lock_fd="${OPS_CLOUD_CURSOR_LOCK_FD:-}"
   for runtime_input in ${!OPS_@}; do unset "$runtime_input"; done
   [[ "$(uname -s)" == Linux && ! -f /etc/codex/network-policy.json ]] || return 0
   require_tool python3 || return
-  python3 - "$CLOUD_TAILSCALE_VERSION" "${BASH_SOURCE[0]}" "$(uname -m)" <<'PY'
+  python3 - "$CLOUD_TAILSCALE_VERSION" "${BASH_SOURCE[0]}" "$(uname -m)" "$lock_fd" <<'PY'
 import fcntl, os, pathlib, shutil, signal, stat, subprocess, sys, tempfile, time
 version = sys.argv[1]
 repo = pathlib.Path(sys.argv[2]).resolve().parents[2]
@@ -116,22 +117,37 @@ def owned_directory(path, private=False):
 
 for path in (home / '.local', home / '.local/state', lock_dir.parent, lock_dir):
     owned_directory(path, private=path in (lock_dir.parent, lock_dir))
-lock = lock_dir / 'runner.lock'
-if lock.exists() or lock.is_symlink():
-    if lock.is_symlink() or not lock.is_file() or lock.stat().st_uid != os.getuid():
-        raise SystemExit('Tailscale installation lock is not a private regular file.')
-with os.fdopen(os.open(lock, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600), 'r+') as held:
-    os.fchmod(held.fileno(), 0o600)
+def acquire_lock():
+    text = sys.argv[4]
+    if text:
+        if not text.isdigit() or str(int(text)) != text or int(text) <= 2:
+            raise SystemExit('Tailscale installation lock is unavailable.')
+        src = int(text)
+        os.set_inheritable(src, False)
+        # Same open-file description as the caller. A fixed 8/9 copy can clobber
+        # a descriptor the caller already has open, so the kernel chooses a free one.
+        held = fcntl.fcntl(src, fcntl.F_DUPFD_CLOEXEC, 3)
+        os.close(src)
+        return held
+    lock = lock_dir / 'runner.lock'
+    if lock.exists() or lock.is_symlink():
+        if lock.is_symlink() or not lock.is_file() or lock.stat().st_uid != os.getuid():
+            raise SystemExit('Tailscale installation lock is not a private regular file.')
+    fd = os.open(lock, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    os.fchmod(fd, 0o600)
+    os.set_inheritable(fd, False)
     deadline = time.monotonic() + 30
     while True:
         try:
-            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            break
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return fd
         except BlockingIOError:
             if time.monotonic() >= deadline:
+                os.close(fd)
                 raise SystemExit('Tailscale installation lock deadline expired.')
             time.sleep(0.1)
-    # Another setup or access invocation can have prepared the same cache.
+held_fd = acquire_lock()
+try:
     if ready():
         raise SystemExit(0)
     for name in ('curl', 'tar', 'sha256sum'):
@@ -177,6 +193,8 @@ with os.fdopen(os.open(lock, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600), 'r+
                 raise SystemExit('Tailscale archive executable is not a regular file.')
             executable.chmod(0o755)
             os.replace(executable, cache / name)
+finally:
+    os.close(held_fd)
 PY
 )
 

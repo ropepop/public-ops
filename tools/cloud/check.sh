@@ -15,7 +15,7 @@ components="$(cloud_components "${1:-all}")"
 shared_web_check() {
   if [[ "${TRANSIT_WEB_CHECKED:-0}" != 1 ]]; then
     export TRANSIT_WEB_CHECKED=1
-    node --test workloads/shared-web/transit.test.js
+    node --test --test-isolation=none workloads/shared-web/transit.test.js
   fi
 }
 if [[ "${1:-all}" == all || "${1:-all}" == pixel ]]; then
