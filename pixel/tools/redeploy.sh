@@ -388,8 +388,12 @@ while (( $# > 0 )); do
       SKIP_BUILD=1
       ;;
     --apk)
+      if (( $# < 2 )) || [[ -z "${2:-}" ]]; then
+        echo "--apk requires a path" >&2
+        exit 2
+      fi
       shift
-      SELECTED_APK="${1:-}"
+      SELECTED_APK="$1"
       ;;
     --destructive-e2e)
       DESTRUCTIVE_E2E=1
@@ -506,6 +510,22 @@ case "${MODE}" in
     exit 2
     ;;
 esac
+
+if [[ -n "${SELECTED_APK}" ]]; then
+  trap '[[ -z "${SELECTED_APK_DIR}" ]] || rm -rf "${SELECTED_APK_DIR}"' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  SELECTED_APK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/pixel-selected-apk.XXXXXX")"
+  chmod 0700 "${SELECTED_APK_DIR}"
+  cp -- "${SELECTED_APK}" "${SELECTED_APK_DIR}/selected.apk"
+  chmod 0600 "${SELECTED_APK_DIR}/selected.apk"
+  SELECTED_APK_HASH="$(sha256_file "${SELECTED_APK_DIR}/selected.apk")"
+  SELECTED_APK_ORIGINAL="$(cd "$(dirname -- "${SELECTED_APK}")" && pwd)/$(basename -- "${SELECTED_APK}")"
+  if ! "${RUNTIME_FRESHNESS_SCRIPT}" --print-specs --apk "${SELECTED_APK_DIR}/selected.apk" >/dev/null; then
+    echo "Selected APK runtime assets are unusable" >&2
+    exit 1
+  fi
+fi
 
 REDEPLOY_STARTED_MS="$(now_ms)"
 if [[ "${PROFILE}" == "fast" ]]; then
@@ -734,8 +754,14 @@ run_deploy() {
   done < <(runtime_freshness_args)
   cmd+=(--profile "${PROFILE}" --skip-build)
   if [[ "${MODE}" != "validate-only" && "${action}" != "health" && "${action}" != "health_component" ]]; then
-    if [[ "${action}" == "redeploy_component" && "${component}" == "ticket_screen" && -n "${SELECTED_APK_ORIGINAL}" && "${APK_INSTALL_PENDING}" == 1 ]]; then
-      cmd+=(--apk "${SELECTED_APK_ORIGINAL}" --install-apk)
+    if [[ "${action}" == "redeploy_component" && "${component}" == "ticket_screen" && -n "${SELECTED_APK_DIR}" && "${APK_INSTALL_PENDING}" == 1 ]]; then
+      local current_hash=""
+      current_hash="$(sha256_file "${SELECTED_APK_DIR}/selected.apk")"
+      [[ "${current_hash}" == "${SELECTED_APK_HASH}" ]] || {
+        echo "Selected APK snapshot no longer matches its captured hash" >&2
+        return 1
+      }
+      cmd+=(--apk "${SELECTED_APK_DIR}/selected.apk" --install-apk)
       attach_install=1
     elif (( SKIP_BUILD == 0 && APK_INSTALL_PENDING == 1 )); then
       cmd+=(--install-apk)
@@ -1045,6 +1071,12 @@ run_ticket_freshness_check() {
     [[ -n "${line}" ]] && cmd+=("${line}")
   done < <(runtime_freshness_args)
   if [[ -n "${SELECTED_APK_DIR}" ]]; then
+    local current_hash=""
+    current_hash="$(sha256_file "${SELECTED_APK_DIR}/selected.apk")"
+    [[ "${current_hash}" == "${SELECTED_APK_HASH}" ]] || {
+      echo "Selected APK snapshot no longer matches its captured hash" >&2
+      return 1
+    }
     cmd+=(--apk "${SELECTED_APK_DIR}/selected.apk")
   fi
   cmd+=(--scope ticket_screen)
@@ -1717,6 +1749,15 @@ write_summary_json() {
   export SUMMARY_SATIKSME_BOT_RECOVERY_COMMAND="${SATIKSME_BOT_RECOVERY_COMMAND}"
   export SUMMARY_SITE_NOTIFIER_RECOVERY_COMMAND="${SITE_NOTIFIER_RECOVERY_COMMAND}"
   export SUMMARY_SUBSCRIPTION_BOT_RECOVERY_COMMAND="${SUBSCRIPTION_BOT_RECOVERY_COMMAND}"
+  export SUMMARY_SELECTED_APK_PATH="${SELECTED_APK_ORIGINAL}"
+  export SUMMARY_SELECTED_APK_HASH="${SELECTED_APK_HASH}"
+  if [[ -n "${SELECTED_APK_ORIGINAL}" ]]; then
+    printf -v SUMMARY_SELECTED_APK_RECOVERY '%q --apk %q selectedhash=%s' \
+      "${PIXEL_ROOT}/tools/redeploy.sh" "${SELECTED_APK_ORIGINAL}" "${SELECTED_APK_HASH}"
+  else
+    SUMMARY_SELECTED_APK_RECOVERY=""
+  fi
+  export SUMMARY_SELECTED_APK_RECOVERY
   export SUMMARY_JSON_PATH="${SUMMARY_JSON}"
 
   python3 - <<'PY'
@@ -1788,6 +1829,7 @@ payload = {
         "ticketRuntimeFreshnessReport": os.environ.get("SUMMARY_FINAL_TICKET_FRESHNESS_REPORT") or None,
     },
     "actionsExecuted": split_field("SUMMARY_ACTIONS"),
+    "selectedApkRecovery": os.environ.get("SUMMARY_SELECTED_APK_RECOVERY") or None,
     "validations": validations,
     "componentResults": {
         "trainBot": {
@@ -1863,12 +1905,8 @@ finalize() {
 
 trap finalize EXIT
 if [[ -n "${SELECTED_APK}" ]]; then
-  SELECTED_APK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/pixel-selected-apk.XXXXXX")"
-  chmod 0700 "${SELECTED_APK_DIR}"
-  cp -- "${SELECTED_APK}" "${SELECTED_APK_DIR}/selected.apk"
-  chmod 0600 "${SELECTED_APK_DIR}/selected.apk"
-  SELECTED_APK_HASH="$(sha256_file "${SELECTED_APK_DIR}/selected.apk")"
-  SELECTED_APK_ORIGINAL="$(cd "$(dirname -- "${SELECTED_APK}")" && pwd)/$(basename -- "${SELECTED_APK}")"
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
 fi
 
 main() {

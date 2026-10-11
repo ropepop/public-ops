@@ -30,6 +30,7 @@ PRINT_SPECS=0
 SELECTED_APK=""
 SELECTED_SPEC_FILE=""
 SELECTED_EXTRACT_DIR=""
+DEFAULT_SPEC_FILE=""
 TIMINGS_FILE="${PIXEL_PHASE_TIMINGS_FILE:-}"
 TIMING_TOTAL_START_MS=""
 TIMING_PHASE_START_MS=""
@@ -114,17 +115,23 @@ append_template_group_specs() {
 
   [[ -d "${local_root}" ]] || return 0
 
+  local listing_file="" find_status=0
+  listing_file="$(mktemp)"
+  if ! find "${local_root}" -type f \
+      ! -path '*/__pycache__/*' \
+      ! -name '*.pyc' \
+      ! -name '.DS_Store' \
+      | sort > "${listing_file}"; then
+    find_status=$?
+    rm -f "${listing_file}"
+    return "${find_status}"
+  fi
   while IFS= read -r local_path; do
     [[ -n "${local_path}" ]] || continue
     rel="${local_path#${local_root}/}"
     printf '%s|%s|%s\n' "${label_prefix}:${rel}" "${local_path}" "${remote_root}/${rel}"
-  done < <(
-    find "${local_root}" -type f \
-      ! -path '*/__pycache__/*' \
-      ! -name '*.pyc' \
-      ! -name '.DS_Store' \
-      | sort
-  )
+  done < "${listing_file}"
+  rm -f "${listing_file}"
 }
 
 append_entrypoint_specs() {
@@ -262,16 +269,19 @@ for name in names:
         continue
     if names.count(name) != 1:
         raise SystemExit("Selected APK duplicates " + name)
+    if any(char in name for char in ("|", "\r", "\n")):
+        raise SystemExit("Selected APK member name is not serializable")
     rel = name[len(prefix):]
     rows.append(("ticket:" + rel, name, "/data/local/pixel-stack/templates/ticket/" + rel))
 if not rows:
     raise SystemExit("Selected APK produced no runtime assets")
 out = Path(dest) if mode == "extract" else None
 for index, (label, member, remote) in enumerate(rows):
+    payload = archive.read(member)
     local = member
     if out is not None:
         target = out / str(index)
-        target.write_bytes(archive.read(member))
+        target.write_bytes(payload)
         target.chmod(0o600)
         local = str(target)
     print(f"{label}|{local}|{remote}")
@@ -295,9 +305,9 @@ if (( PRINT_SPECS == 1 )); then
 fi
 
 if [[ -n "${SELECTED_APK}" ]]; then
+  trap 'rm -rf "${SELECTED_EXTRACT_DIR}"; rm -f "${SELECTED_SPEC_FILE}"' EXIT
   SELECTED_SPEC_FILE="$(mktemp)"
   SELECTED_EXTRACT_DIR="$(mktemp -d)"
-  trap 'rm -rf "${SELECTED_EXTRACT_DIR}"; rm -f "${SELECTED_SPEC_FILE}"' EXIT
   if ! selected_apk_specs extract "${SELECTED_EXTRACT_DIR}" > "${SELECTED_SPEC_FILE}"; then
     echo "Selected APK runtime assets are unusable" >&2
     exit 1
@@ -324,17 +334,33 @@ if [[ -n "${SELECTED_APK}" ]]; then
     remote_paths+=("${remote_path}")
   done < "${SELECTED_SPEC_FILE}"
 else
+  trap 'rm -f "${DEFAULT_SPEC_FILE}"' EXIT
+  DEFAULT_SPEC_FILE="$(mktemp)"
+  spec_status=0
+  emit_specs > "${DEFAULT_SPEC_FILE}" || spec_status=$?
+  if (( spec_status != 0 )); then
+    echo "Runtime asset enumeration failed" >&2
+    exit "${spec_status}"
+  fi
+  if [[ ! -s "${DEFAULT_SPEC_FILE}" ]]; then
+    echo "Runtime asset enumeration produced no rows" >&2
+    exit 1
+  fi
   while IFS='|' read -r label local_path remote_path; do
     [[ -n "${label}" ]] || continue
+    if [[ "${label}" == *"|"* || "${local_path}" == *"|"* || "${remote_path}" == *"|"* ]]; then
+      echo "Runtime asset enumeration produced an incomplete row" >&2
+      exit 1
+    fi
     labels+=("${label}")
     local_paths+=("${local_path}")
     remote_paths+=("${remote_path}")
-  done < <(emit_specs)
+  done < "${DEFAULT_SPEC_FILE}"
 fi
 
 checked="${#labels[@]}"
-if [[ -n "${SELECTED_APK}" && "${checked}" == 0 ]]; then
-  echo "Selected APK runtime assets are unusable" >&2
+if (( checked == 0 )); then
+  echo "Runtime asset enumeration produced no rows" >&2
   exit 1
 fi
 mismatches=0
@@ -342,7 +368,7 @@ local_hashes=()
 remote_hashes=()
 local_hash_file="$(mktemp)"
 remote_hash_file="$(mktemp)"
-trap 'rm -f "${local_hash_file}" "${remote_hash_file}"; [[ -z "${SELECTED_EXTRACT_DIR}" ]] || rm -rf "${SELECTED_EXTRACT_DIR}"; [[ -z "${SELECTED_SPEC_FILE}" ]] || rm -f "${SELECTED_SPEC_FILE}"' EXIT
+trap 'rm -f "${local_hash_file}" "${remote_hash_file}"; [[ -z "${SELECTED_EXTRACT_DIR}" ]] || rm -rf "${SELECTED_EXTRACT_DIR}"; [[ -z "${SELECTED_SPEC_FILE}" ]] || rm -f "${SELECTED_SPEC_FILE}"; [[ -z "${DEFAULT_SPEC_FILE:-}" ]] || rm -f "${DEFAULT_SPEC_FILE}"' EXIT
 
 python3 - "${local_paths[@]}" > "${local_hash_file}" <<'PY'
 import hashlib
@@ -366,9 +392,11 @@ done < "${local_hash_file}"
 timing_mark "local_hashes"
 
 if (( checked > 0 )); then
-  if ! pixel_transport_remote_sha256_files "${remote_paths[@]}" > "${remote_hash_file}"; then
+  hash_status=0
+  pixel_transport_remote_sha256_files "${remote_paths[@]}" > "${remote_hash_file}" || hash_status=$?
+  if (( hash_status != 0 )); then
     echo "Failed to read remote runtime asset hashes" >&2
-    exit 1
+    exit "${hash_status}"
   fi
 fi
 while IFS= read -r remote_hash; do

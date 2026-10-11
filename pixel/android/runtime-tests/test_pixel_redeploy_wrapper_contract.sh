@@ -189,6 +189,7 @@ if [[ "${action}" == "redeploy_component" && "${component}" == "ticket_screen" &
 fi
 
 printf 'Action result source: %s\n' "${FAKE_DEPLOY_RESULT_SOURCE:-artifact}"
+exit "${FAKE_CHILD_EXIT:-0}"
 EOF_DEPLOY
 chmod +x "${ORCHESTRATOR_FIXTURE}/tools/deploy_orchestrator_apk.sh"
 
@@ -292,6 +293,11 @@ case "${cmd}" in
     printf 'List of devices attached\nfake-device\tdevice\n'
     ;;
   get-state)
+    if [[ "${FAKE_HOLD_CONNECT:-0}" == 1 && ! -f "${state_dir}/held" ]]; then
+      printf '%s\n' "$$" > "${state_dir}/adb.pid"
+      printf 'held\n' > "${state_dir}/held"
+      sleep 30
+    fi
     printf 'device\n'
     ;;
   pull)
@@ -306,13 +312,21 @@ case "${cmd}" in
       if [[ "${root_script}" == "id -u" ]]; then
         printf '0\n'
       elif [[ "${root_script}" == *"hash_one"* ]]; then
+        printf 'hash-call\n' >> "${state_dir}/adb-calls.log"
+        if [[ "${FAKE_HASH_EXIT:-0}" != 0 ]]; then
+          exit "${FAKE_HASH_EXIT}"
+        fi
         FAKE_SCRIPT="${root_script}" python3 - "${FAKE_HASH_FILE}" <<'PY'
 import os, pathlib, sys
 script = os.environ["FAKE_SCRIPT"]
+mode = os.environ.get("FAKE_HASH_MODE", "match")
 for line in pathlib.Path(sys.argv[1]).read_text(encoding="utf-8").splitlines():
     remote, digest = line.split("\t")
-    if "hash_one '" + remote + "'" in script:
-        print(digest)
+    if "hash_one '" + remote + "'" not in script:
+        continue
+    if mode == "wrong" and remote.endswith("pixel-ticket-root-keyboard"):
+        digest = "0" * 64
+    print(digest)
 PY
       fi
     elif [[ -n "${FAKE_REMOTE_TAR:-}" && "${shell_cmd}" == "su -c '/system/bin/sh -s'" ]]; then
@@ -780,6 +794,21 @@ if rg -q -- '--apk |--install-apk' "${STATE_DIR}/selected-validate-deploy-invoca
   cat "${STATE_DIR}/selected-validate-deploy-invocations.log" >&2
   exit 1
 fi
+if ! rg -Fq 'selected.apk' "${STATE_DIR}/selected-validate-freshness-invocations.log" || \
+  rg -Fq 'selected cloud apk.apk' "${STATE_DIR}/selected-validate-freshness-invocations.log"; then
+  echo "FAIL: validate-only freshness did not receive the frozen snapshot" >&2
+  cat "${STATE_DIR}/selected-validate-freshness-invocations.log" >&2
+  exit 1
+fi
+python3 - "${ORCHESTRATOR_FIXTURE}/output/pixel/redeploy/selected-validate/summary.json" "${selected_apk}" <<'PY'
+import json, pathlib, shlex, sys
+recovery = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")).get("selectedApkRecovery") or ""
+command, _, digest = recovery.partition(" selectedhash=")
+args = shlex.split(command)
+apk_arg = args[args.index("--apk") + 1]
+if not digest or pathlib.Path(apk_arg) != pathlib.Path(sys.argv[2]) or apk_arg.endswith("/selected.apk"):
+    raise SystemExit("recovery hint lost the original path: " + recovery)
+PY
 python3 - "${selected_apk}" "${TMP_ROOT}/missing-member.apk" <<'PY'
 import sys, zipfile
 src, dst = sys.argv[1:]
@@ -811,6 +840,130 @@ if [[ -e "${STATE_DIR}/missing-validate-deploy-invocations.log" ]] || rg -q 'FRE
   cat "${missing_validate_log}" >&2
   exit 1
 fi
+if find "${TMPDIR}" -type d -name 'pixel-selected-apk.*' | grep -q .; then
+  echo "FAIL: rejected selected APK left its snapshot" >&2
+  exit 1
+fi
+rm -f "${STATE_DIR}/ticket-oracle-deploy-invocations.log" "${STATE_DIR}/ticket-oracle-freshness-invocations.log"
+if ! PATH="${BIN_DIR}:${PATH}" FAKE_STATE_DIR="${STATE_DIR}" FAKE_LOG_PREFIX="ticket-oracle" \
+  FAKE_HASH_FILE="${selected_hashes}" PIXEL_RUN_ID="ticket-oracle" \
+  "${ORCHESTRATOR_FIXTURE}/tools/redeploy.sh" --device fake-device --scope ticket_screen \
+  --mode validate-only --apk "${selected_apk}" >"${TMP_ROOT}/ticket-oracle.log" 2>&1; then
+  echo "FAIL: ticket_screen validate-only should accept the selected APK oracle" >&2
+  cat "${TMP_ROOT}/ticket-oracle.log" >&2
+  exit 1
+fi
+if [[ ! -s "${STATE_DIR}/ticket-oracle-deploy-invocations.log" ]] || \
+  rg -q -- '--apk |--install-apk' "${STATE_DIR}/ticket-oracle-deploy-invocations.log" || \
+  [[ -e "${STATE_DIR}/apk-builds.log" ]]; then
+  echo "FAIL: ticket_screen validate-only built or passed install flags" >&2
+  exit 1
+fi
+rm -f "${STATE_DIR}/altered-deploy-invocations.log" "${STATE_DIR}/adb-calls.log"
+if PATH="${BIN_DIR}:${PATH}" FAKE_STATE_DIR="${STATE_DIR}" FAKE_LOG_PREFIX="altered" \
+  FAKE_HASH_FILE="${selected_hashes}" FAKE_HASH_MODE=wrong PIXEL_RUN_ID="altered-oracle" \
+  "${ORCHESTRATOR_FIXTURE}/tools/redeploy.sh" --device fake-device --scope orchestrator \
+  --mode validate-only --apk "${selected_apk}" >"${TMP_ROOT}/altered-oracle.log" 2>&1; then
+  echo "FAIL: an altered remote digest must refuse validate-only" >&2
+  exit 1
+fi
+if [[ -e "${STATE_DIR}/altered-deploy-invocations.log" ]] || ! rg -q '^hash-call$' "${STATE_DIR}/adb-calls.log"; then
+  echo "FAIL: altered digest reached health or did not hash the device" >&2
+  cat "${TMP_ROOT}/altered-oracle.log" >&2
+  exit 1
+fi
+rm -f "${STATE_DIR}/pending-deploy-invocations.log" "${STATE_DIR}/apk-builds.log"
+if ! PATH="${BIN_DIR}:${PATH}" FAKE_STATE_DIR="${STATE_DIR}" FAKE_LOG_PREFIX="pending" \
+  FAKE_HASH_FILE="${selected_hashes}" FAKE_HASH_MODE=match PIXEL_RUN_ID="pending-apk" \
+  "${ORCHESTRATOR_FIXTURE}/tools/redeploy.sh" --device fake-device --scope orchestrator \
+  --mode auto --apk "${selected_apk}" >"${TMP_ROOT}/pending-apk.log" 2>&1; then
+  echo "FAIL: a selected APK should redeploy Ticket once before health" >&2
+  cat "${TMP_ROOT}/pending-apk.log" >&2
+  exit 1
+fi
+read_lines_into_array "${STATE_DIR}/pending-deploy-invocations.log" pending_invocations
+if [[ "${#pending_invocations[@]}" != 2 ]] || \
+  [[ "${pending_invocations[0]}" != *'selected.apk'* || "${pending_invocations[0]}" != *'--install-apk'* || "${pending_invocations[0]}" != *'--action redeploy_component --component ticket_screen'* ]] || \
+  [[ "${pending_invocations[1]}" == *'--apk'* || "${pending_invocations[1]}" == *'--install-apk'* || "${pending_invocations[1]}" != *'--action health'* ]]; then
+  echo "FAIL: selected normal run did not install the frozen snapshot once before health" >&2
+  printf '%s\n' "${pending_invocations[@]}" >&2
+  exit 1
+fi
+if [[ -e "${STATE_DIR}/apk-builds.log" ]]; then
+  echo "FAIL: selected normal run built an APK" >&2
+  exit 1
+fi
+python3 - "${ORCHESTRATOR_FIXTURE}/output/pixel/redeploy/pending-apk/summary.json" "${selected_apk}" <<'PY'
+import json, pathlib, shlex, sys
+recovery = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")).get("selectedApkRecovery") or ""
+command, _, digest = recovery.partition(" selectedhash=")
+args = shlex.split(command)
+apk_arg = args[args.index("--apk") + 1]
+if not digest or pathlib.Path(apk_arg) != pathlib.Path(sys.argv[2]):
+    raise SystemExit(recovery)
+PY
+rm -f "${STATE_DIR}/child-fail-deploy-invocations.log"
+if PATH="${BIN_DIR}:${PATH}" FAKE_STATE_DIR="${STATE_DIR}" FAKE_LOG_PREFIX="child-fail" \
+  FAKE_HASH_FILE="${selected_hashes}" FAKE_CHILD_EXIT=1 PIXEL_RUN_ID="child-fail" \
+  "${ORCHESTRATOR_FIXTURE}/tools/redeploy.sh" --device fake-device --scope orchestrator \
+  --mode auto --apk "${selected_apk}" >"${TMP_ROOT}/child-fail.log" 2>&1; then
+  echo "FAIL: a failing selected child was treated as success" >&2
+  exit 1
+fi
+if find "${TMPDIR}" -type d -name 'pixel-selected-apk.*' | grep -q .; then
+  echo "FAIL: failing selected child left its snapshot" >&2
+  exit 1
+fi
+empty_rc=0
+PATH="${BIN_DIR}:${PATH}" FAKE_STATE_DIR="${STATE_DIR}" PIXEL_RUN_ID="empty-apk" \
+  "${ORCHESTRATOR_FIXTURE}/tools/redeploy.sh" --apk >"${TMP_ROOT}/empty-apk.log" 2>&1 || empty_rc=$?
+if [[ "${empty_rc}" != 2 ]] || rg -q 'workspace cleanup|Using transport' "${TMP_ROOT}/empty-apk.log"; then
+  echo "FAIL: empty --apk was not rejected before cleanup" >&2
+  cat "${TMP_ROOT}/empty-apk.log" >&2
+  exit 1
+fi
+python3 - "${ORCHESTRATOR_FIXTURE}/tools/redeploy.sh" "${BIN_DIR}" "${STATE_DIR}" "${selected_apk}" "${selected_hashes}" "${TMPDIR}" <<'PY'
+import os, signal, subprocess, sys, time
+from pathlib import Path
+script, bindir, state, apk, hashes, tmp = sys.argv[1:]
+env = os.environ.copy()
+env.update({
+    "PATH": bindir + os.pathsep + env.get("PATH", ""),
+    "FAKE_STATE_DIR": state,
+    "FAKE_LOG_PREFIX": "signal-apk",
+    "FAKE_HASH_FILE": hashes,
+    "FAKE_HOLD_CONNECT": "1",
+    "PIXEL_RUN_ID": "signal-apk",
+    "TMPDIR": tmp,
+})
+for sig, expected in ((signal.SIGINT, 130), (signal.SIGTERM, 143)):
+    Path(state, "adb.pid").unlink(missing_ok=True)
+    proc = subprocess.Popen(
+        [script, "--device", "fake-device", "--scope", "orchestrator", "--mode", "validate-only", "--apk", apk],
+        env=env, start_new_session=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+    )
+    deadline = time.monotonic() + 10
+    ready = False
+    while time.monotonic() < deadline:
+        if Path(state, "adb.pid").is_file() and any(Path(tmp).glob("pixel-selected-apk.*")):
+            ready = True
+            break
+        if proc.poll() is not None:
+            break
+        time.sleep(0.05)
+    if not ready:
+        proc.kill()
+        raise SystemExit("signal fixture did not reach the owned adb wait: " + (proc.stdout.read() if proc.stdout else ""))
+    os.killpg(proc.pid, sig)
+    try:
+        output, _ = proc.communicate(timeout=5)
+    except subprocess.TimeoutExpired:
+        os.killpg(proc.pid, signal.SIGKILL)
+        proc.communicate(timeout=5)
+        raise SystemExit("signal fixture did not exit")
+    if proc.returncode != expected or any(Path(tmp).glob("pixel-selected-apk.*")):
+        raise SystemExit(f"signal {sig} status {proc.returncode}: {output}")
+PY
 cp "${TMP_ROOT}/fake-freshness.sh" "${ORCHESTRATOR_FIXTURE}/tools/runtime_asset_freshness.sh"
 
 echo "PASS: pixel redeploy wrapper installs a fresh APK once and fast profile builds once"
@@ -925,7 +1078,23 @@ for component in ssh vpn; do
 done
 expect_direct_admitted ticket --action redeploy_component --component ticket_screen
 expect_direct_admitted ticket-enable --action redeploy_component --component ticket_screen --enable-ticket-service
-expect_direct_admitted config-current --action health --config-file "${ORCHESTRATOR_FIXTURE}/runtime/config/orchestrator-config-v1.production.json"
+health_config_log="${TMP_ROOT}/health-config.log"
+health_config_state="${TMP_ROOT}/health-config-state"
+mkdir -p "${health_config_state}"
+set +e
+PATH="${BIN_DIR}:${PATH}" FAKE_STATE_DIR="${health_config_state}" FAKE_LOG_PREFIX="health-config" \
+  PIXEL_RUN_ID="health-config" "${DIRECT_DEPLOY}" --profile standard --action health \
+  --config-file "${ORCHESTRATOR_FIXTURE}/runtime/config/orchestrator-config-v1.production.json" \
+  >"${health_config_log}" 2>&1
+health_config_rc=$?
+set -e
+if [[ "${health_config_rc}" == 2 ]] || [[ "$(cat "${health_config_state}/apk-builds.log" 2>/dev/null)" == build ]] || \
+  grep -Eq ' install |am start' "${health_config_state}/transport-effects.log" 2>/dev/null; then
+  echo "FAIL: health config admission built or installed an APK" >&2
+  cat "${health_config_log}" >&2
+  exit 1
+fi
+PHONE_SCOPE_CASES=$((PHONE_SCOPE_CASES + 1))
 for component in dns train_bot satiksme_bot site_notifier subscription_bot; do
   expect_phone_denied "release-${component}" "${DIRECT_DEPLOY}" --component-release-dir "${TMP_ROOT}/release-${component}"
 done

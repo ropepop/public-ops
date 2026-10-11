@@ -198,8 +198,10 @@ shift || true
 
 case "${cmd}" in
   get-state)
-    if [[ "${FAKE_HOLD_CONNECT:-0}" == 1 ]]; then
+    printf 'hold=%s\n' "${FAKE_HOLD_CONNECT:-}" >> "${state_dir}/commands"
+    if [[ "${FAKE_HOLD_CONNECT:-0}" == 1 && ! -f "${state_dir}/held" ]]; then
       printf '%s\n' "$$" > "${state_dir}/adb.pid"
+      printf 'held\n' > "${state_dir}/held"
       sleep 30
     fi
     printf 'device\n'
@@ -436,11 +438,12 @@ for action in health health_component; do
     --device fake-device --profile full "${health_args[@]}" >"${TMP_ROOT}/built-${action}.log" 2>&1
   built_exit=$?
   set -e
-  if (( built_exit != 1 )) ||
-    rg -q '^(signer|install )' "${TMP_ROOT}/state/commands" ||
-    [[ "$(rg -c '^build$' "${TMP_ROOT}/state/commands")" != 1 ]] ||
+  build_count="$(rg -c '^build$' "${TMP_ROOT}/state/commands" || true)"
+  if (( built_exit != 1 )) || [[ -n "${build_count}" ]] || \
+    rg -q '^(signer$|install |apk-hash$)' "${TMP_ROOT}/state/commands" || \
     [[ "$(rg -c '^dispatch$' "${TMP_ROOT}/state/commands")" != 1 ]]; then
-    echo "FAIL: ${action} a completed build unexpectedly installed the APK" >&2
+    echo "FAIL: ${action} built, hashed, or installed instead of only dispatching health" >&2
+    cat "${TMP_ROOT}/state/commands" >&2
     exit 1
   fi
 done
@@ -459,6 +462,7 @@ for observation in present absent failed failed-path malformed; do
   esac
   [[ "${observation}" == absent ]] || install_args+=(--install-apk)
   : > "${TMP_ROOT}/state/commands"
+  rm -f "${TMP_ROOT}/state/apk-installed"
   set +e
   FAKE_PM_OUTPUT="${pm_output}" FAKE_PM_EXIT="${pm_exit}" FAKE_DISPATCH_OUTPUT='' \
     run_script "${TEST_ROOT}/tools/deploy_orchestrator_apk.sh" \
@@ -470,7 +474,15 @@ for observation in present absent failed failed-path malformed; do
     exit 1
   fi
   case "${observation}" in
-    present|absent)
+    present)
+      if rg -q '^(signer$|install )' "${TMP_ROOT}/state/commands" || \
+        [[ "$(rg -c '^dispatch$' "${TMP_ROOT}/state/commands")" != 1 ]]; then
+        echo "FAIL: matching installed bytes were installed again" >&2
+        cat "${TMP_ROOT}/state/commands" >&2
+        exit 1
+      fi
+      ;;
+    absent)
       [[ "$(rg -c '^signer$' "${TMP_ROOT}/state/commands")" == 1 ]]
       [[ "$(rg -c '^install -r ' "${TMP_ROOT}/state/commands")" == 1 ]]
       [[ "$(rg -c '^dispatch$' "${TMP_ROOT}/state/commands")" == 1 ]]
@@ -693,7 +705,7 @@ TMPDIR="${reject_tmp}" run_script "${TEST_ROOT}/tools/deploy_orchestrator_apk.sh
 selected_health_rc=$?
 set -e
 if [[ "${selected_health_rc}" != 2 ]] || [[ -s "${TMP_ROOT}/state/commands" ]] || \
-  find "${reject_tmp}" -mindepth 1 -print -quit | grep -q .; then
+  find "${reject_tmp}" -maxdepth 1 -type d -name 'pixel-selected-apk.*' | grep -q .; then
   echo "FAIL: selected APK on health was not rejected before device access" >&2
   exit 1
 fi
@@ -741,7 +753,9 @@ fi
 : > "${TMP_ROOT}/state/commands"
 rm -f "${TMP_ROOT}/state/apk-installed"
 same_log="${TMP_ROOT}/selected-same.log"
-if ! FAKE_APK_HASH="${selected_hash}" FAKE_ACTION_RESULT_MODE=success FAKE_DISPATCH_OUTPUT='Starting service: owned acceptance witness' \
+same_tmp="$(mktemp -d "${TMP_ROOT}/same-tmp.XXXXXX")"
+if ! TMPDIR="${same_tmp}" FAKE_APK_HASH="${selected_hash}" FAKE_ACTION_RESULT_MODE=success \
+  FAKE_DISPATCH_OUTPUT='Starting service: owned acceptance witness' \
   run_script "${TEST_ROOT}/tools/deploy_orchestrator_apk.sh" \
   --device fake-device --profile fast --apk "${selected_apk}" --action redeploy_component --component ssh \
   --component-release-dir "${TEST_ROOT}/release" >"${same_log}" 2>&1; then
@@ -754,28 +768,24 @@ if [[ "$(rg -c '^signer$' "${TMP_ROOT}/state/commands")" != 1 ]] || rg -q '^inst
   cat "${TMP_ROOT}/state/commands" >&2
   exit 1
 fi
-if ! rg -Fq "selectedhash=${selected_hash}" "${same_log}" || ! rg -Fq -- "--apk $(printf '%q' "${selected_apk}")" "${same_log}"; then
-  echo "FAIL: recovery hint lost the original selected path or hash" >&2
-  cat "${same_log}" >&2
-  exit 1
-fi
-same_tmp="$(mktemp -d "${TMP_ROOT}/same-tmp.XXXXXX")"
-# The successful run above used the process TMPDIR. Repeat under a private directory to prove cleanup.
-rm -rf "${same_tmp}"
-mkdir -p "${same_tmp}"
-: > "${TMP_ROOT}/state/commands"
-rm -f "${TMP_ROOT}/state/apk-installed"
-if ! TMPDIR="${same_tmp}" FAKE_APK_HASH="${selected_hash}" FAKE_ACTION_RESULT_MODE=success \
-  FAKE_DISPATCH_OUTPUT='Starting service: owned acceptance witness' \
-  run_script "${TEST_ROOT}/tools/deploy_orchestrator_apk.sh" \
-  --device fake-device --profile fast --apk "${selected_apk}" --action redeploy_component --component ssh \
-  --component-release-dir "${TEST_ROOT}/release" >"${same_log}" 2>&1; then
-  echo "FAIL: matching selected APK should skip install and continue" >&2
-  cat "${same_log}" >&2
-  exit 1
-fi
 if find "${same_tmp}" -maxdepth 1 -type d -name 'pixel-selected-apk.*' | grep -q .; then
   echo "FAIL: successful selected APK run left its private snapshot" >&2
+  exit 1
+fi
+: > "${TMP_ROOT}/state/commands"
+rm -f "${TMP_ROOT}/state/apk-installed"
+set +e
+FAKE_APK_HASH="${selected_hash}" run_script "${TEST_ROOT}/tools/deploy_orchestrator_apk.sh" \
+  --device fake-device --profile fast --apk "${selected_apk}" --action redeploy_component --component ssh \
+  --component-release-dir "${TEST_ROOT}/release" >"${TMP_ROOT}/selected-timeout.log" 2>&1
+timeout_apk_rc=$?
+set -e
+if [[ "${timeout_apk_rc}" == 0 ]] || ! rg -Fq 'Redeploy recovery summary:' "${TMP_ROOT}/selected-timeout.log" || \
+  ! rg -Fq "selectedhash=${selected_hash}" "${TMP_ROOT}/selected-timeout.log" || \
+  ! rg -Fq -- "--action redeploy_component --component ssh" "${TMP_ROOT}/selected-timeout.log" || \
+  ! rg -Fq -- "--apk $(printf '%q' "${selected_apk}")" "${TMP_ROOT}/selected-timeout.log"; then
+  echo "FAIL: timeout recovery lost the original selected path, hash, or admitted action" >&2
+  cat "${TMP_ROOT}/selected-timeout.log" >&2
   exit 1
 fi
 
@@ -836,8 +846,8 @@ FAKE_HASH_EXIT=9 \
   --component-release-dir "${TEST_ROOT}/release" >"${TMP_ROOT}/selected-hash-error.log" 2>&1
 hash_error_rc=$?
 set -e
-if [[ "${hash_error_rc}" == 0 ]] || rg -q '^(signer$|install |dispatch$)' "${TMP_ROOT}/state/commands"; then
-  echo "FAIL: hash transport failure continued into install or dispatch" >&2
+if [[ "${hash_error_rc}" != 9 ]] || rg -q '^(signer$|install |dispatch$)' "${TMP_ROOT}/state/commands"; then
+  echo "FAIL: hash transport failure continued into install or dispatch (status ${hash_error_rc})" >&2
   exit 1
 fi
 
@@ -903,82 +913,60 @@ if [[ "${health_no_apk_rc}" == 0 ]] || rg -q '^(build$|signer$|install |apk-hash
 fi
 
 hold_tmp="${TMP_ROOT}/hold-tmp"
-mkdir -p "${hold_tmp}" "${TMP_ROOT}/state"
-: > "${TMP_ROOT}/state/commands"
-rm -f "${TMP_ROOT}/state/adb.pid" "${TMP_ROOT}/state/apk-installed"
-env PATH="${TMP_ROOT}/bin:${PATH}" \
-  FAKE_STATE_DIR="${TMP_ROOT}/state" \
-  FAKE_PIXEL_RUN_ID="${TEST_PIXEL_RUN_ID:-test-run-id}" \
-  PIXEL_RUN_ID="${TEST_PIXEL_RUN_ID:-test-run-id}" \
-  ORCHESTRATOR_ACTION_TIMEOUT_SEC=1 \
-  DEPLOY_TIMING_REPORTER="${TIMING_REPORTER}" \
-  DEPLOY_TIMING_CAPTURE="${TIMING_CAPTURE}" \
-  PIXEL_APKSIGNER="${TMP_ROOT}/bin/apksigner" \
-  TMPDIR="${hold_tmp}" \
-  FAKE_HOLD_CONNECT=1 \
-  "${TEST_ROOT}/tools/deploy_orchestrator_apk.sh" \
-  --device fake-device --apk "${selected_apk}" --action redeploy_component --component ssh \
-  --component-release-dir "${TEST_ROOT}/release" >"${TMP_ROOT}/hold-int.log" 2>&1 &
-hold_pid=$!
-hold_seen=0
-for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
-  if find "${hold_tmp}" -maxdepth 1 -type d -name 'pixel-selected-apk.*' | grep -q .; then
-    hold_seen=1
-    break
-  fi
-  sleep 0.05
-done
-kill -INT "${hold_pid}" 2>/dev/null || true
-set +e
-wait "${hold_pid}"
-hold_rc=$?
-set -e
-if [[ -f "${TMP_ROOT}/state/adb.pid" ]]; then
-  kill "$(cat "${TMP_ROOT}/state/adb.pid")" 2>/dev/null || true
-fi
-if [[ "${hold_seen}" != 1 ]] || [[ "${hold_rc}" != 130 ]] || find "${hold_tmp}" -maxdepth 1 -type d -name 'pixel-selected-apk.*' | grep -q .; then
-  echo "FAIL: INT did not preserve status 130 and remove the selected snapshot" >&2
-  echo "seen=${hold_seen} rc=${hold_rc}" >&2
-  find "${hold_tmp}" -maxdepth 2 -ls >&2 || true
-  exit 1
-fi
-
 mkdir -p "${hold_tmp}"
-rm -f "${TMP_ROOT}/state/adb.pid"
-env PATH="${TMP_ROOT}/bin:${PATH}" \
-  FAKE_STATE_DIR="${TMP_ROOT}/state" \
-  FAKE_PIXEL_RUN_ID="${TEST_PIXEL_RUN_ID:-test-run-id}" \
-  PIXEL_RUN_ID="${TEST_PIXEL_RUN_ID:-test-run-id}" \
-  ORCHESTRATOR_ACTION_TIMEOUT_SEC=1 \
-  DEPLOY_TIMING_REPORTER="${TIMING_REPORTER}" \
-  DEPLOY_TIMING_CAPTURE="${TIMING_CAPTURE}" \
-  PIXEL_APKSIGNER="${TMP_ROOT}/bin/apksigner" \
-  TMPDIR="${hold_tmp}" \
-  FAKE_HOLD_CONNECT=1 \
-  "${TEST_ROOT}/tools/deploy_orchestrator_apk.sh" \
-  --device fake-device --apk "${selected_apk}" --action redeploy_component --component ssh \
-  --component-release-dir "${TEST_ROOT}/release" >"${TMP_ROOT}/hold-term.log" 2>&1 &
-hold_pid=$!
-hold_seen=0
-for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
-  if find "${hold_tmp}" -maxdepth 1 -type d -name 'pixel-selected-apk.*' | grep -q .; then
-    hold_seen=1
-    break
-  fi
-  sleep 0.05
-done
-kill -TERM "${hold_pid}" 2>/dev/null || true
-set +e
-wait "${hold_pid}"
-hold_rc=$?
-set -e
-if [[ -f "${TMP_ROOT}/state/adb.pid" ]]; then
-  kill "$(cat "${TMP_ROOT}/state/adb.pid")" 2>/dev/null || true
-fi
-if [[ "${hold_seen}" != 1 ]] || [[ "${hold_rc}" != 143 ]] || find "${hold_tmp}" -maxdepth 1 -type d -name 'pixel-selected-apk.*' | grep -q .; then
-  echo "FAIL: TERM did not preserve status 143 and remove the selected snapshot" >&2
-  echo "seen=${hold_seen} rc=${hold_rc}" >&2
-  exit 1
-fi
+python3 - "${TEST_ROOT}/tools/deploy_orchestrator_apk.sh" "${TMP_ROOT}" "${hold_tmp}" "${selected_apk}" "${TIMING_REPORTER}" "${TIMING_CAPTURE}" <<'PY'
+import os, signal, subprocess, sys, time
+from pathlib import Path
+script, root, hold, apk, reporter, capture = sys.argv[1:]
+env = os.environ.copy()
+env.update({
+    "PATH": str(Path(root) / "bin") + os.pathsep + env.get("PATH", ""),
+    "FAKE_STATE_DIR": str(Path(root) / "state"),
+    "FAKE_PIXEL_RUN_ID": "test-run-id",
+    "PIXEL_RUN_ID": "test-run-id",
+    "ORCHESTRATOR_ACTION_TIMEOUT_SEC": "1",
+    "DEPLOY_TIMING_REPORTER": reporter,
+    "DEPLOY_TIMING_CAPTURE": capture,
+    "PIXEL_APKSIGNER": str(Path(root) / "bin" / "apksigner"),
+    "TMPDIR": hold,
+    "FAKE_HOLD_CONNECT": "1",
+})
+release = str(Path(root) / "repo" / "release")
+for sig, expected in ((signal.SIGINT, 130), (signal.SIGTERM, 143)):
+    state = Path(root) / "state"
+    (state / "commands").write_text("")
+    (state / "adb.pid").unlink(missing_ok=True)
+    (state / "apk-installed").unlink(missing_ok=True)
+    (state / "held").unlink(missing_ok=True)
+    proc = subprocess.Popen(
+        [script, "--device", "fake-device", "--apk", apk, "--action", "redeploy_component",
+         "--component", "ssh", "--component-release-dir", release],
+        env=env, start_new_session=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+    )
+    deadline = time.monotonic() + 10
+    ready = False
+    while time.monotonic() < deadline:
+        if (state / "adb.pid").is_file() and any(Path(hold).glob("pixel-selected-apk.*")):
+            ready = True
+            break
+        if proc.poll() is not None:
+            break
+        time.sleep(0.05)
+    if not ready:
+        proc.kill()
+        detail = ""
+        if (state / "commands").is_file():
+            detail = (state / "commands").read_text()
+        raise SystemExit("direct signal fixture was not ready: " + detail + (proc.stdout.read() if proc.stdout else ""))
+    os.killpg(proc.pid, sig)
+    try:
+        proc.communicate(timeout=5)
+    except subprocess.TimeoutExpired:
+        os.killpg(proc.pid, signal.SIGKILL)
+        proc.communicate(timeout=5)
+        raise SystemExit("direct signal fixture did not exit")
+    if proc.returncode != expected or any(Path(hold).glob("pixel-selected-apk.*")):
+        raise SystemExit(f"signal {sig} status {proc.returncode}")
+PY
 
 echo "PASS: selected APK install is observed once and cleaned up with the original status"

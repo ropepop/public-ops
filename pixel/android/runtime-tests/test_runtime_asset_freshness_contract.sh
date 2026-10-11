@@ -90,8 +90,8 @@ fi
 
 echo "PASS: runtime asset freshness helper covers active SSH, VPN, Ticket, and cleanup assets"
 
-apk_root="${TMPDIR:-/tmp}/pixel-selected-apk-fixture-$$"
-rm -rf "${apk_root}"
+apk_root="$(mktemp -d "${TMPDIR:-/tmp}/pixel-selected-apk-fixture.XXXXXX")"
+trap 'rm -rf "${apk_root}"' EXIT
 mkdir -p "${apk_root}/bin"
 apk_path="${apk_root}/sample apk.apk"
 hash_file="${apk_root}/hashes.tsv"
@@ -224,6 +224,7 @@ case "${cmd}" in
       printf '0\n'
       exit 0
     fi
+    printf 'hash-call\n' >> "${FAKE_CALL_LOG:?}"
     if [[ "${FAKE_HASH_EXIT:-0}" != 0 ]]; then
       exit "${FAKE_HASH_EXIT}"
     fi
@@ -250,7 +251,7 @@ esac
 EOF_ADB
 chmod +x "${apk_root}/bin/adb"
 fresh_log="${apk_root}/fresh.log"
-if ! PATH="${apk_root}/bin:${PATH}" FAKE_HASH_FILE="${hash_file}" PIXEL_TRANSPORT=adb \
+if ! PATH="${apk_root}/bin:${PATH}" FAKE_HASH_FILE="${hash_file}" FAKE_CALL_LOG="${apk_root}/adb-calls.log" PIXEL_TRANSPORT=adb \
   "${HELPER_SCRIPT}" --device fake-device --apk "${apk_path}" --scope ticket_screen >"${fresh_log}" 2>&1; then
   echo "FAIL: matching selected APK bytes should be fresh" >&2
   cat "${fresh_log}" >&2
@@ -263,7 +264,7 @@ if ! rg -q '^FRESH ' "${fresh_log}"; then
 fi
 stale_log="${apk_root}/stale.log"
 stale_rc=0
-PATH="${apk_root}/bin:${PATH}" FAKE_HASH_FILE="${hash_file}" FAKE_HASH_MODE=wrong PIXEL_TRANSPORT=adb \
+PATH="${apk_root}/bin:${PATH}" FAKE_HASH_FILE="${hash_file}" FAKE_CALL_LOG="${apk_root}/adb-calls.log" FAKE_HASH_MODE=wrong PIXEL_TRANSPORT=adb \
   "${HELPER_SCRIPT}" --device fake-device --apk "${apk_path}" --scope ticket_screen >"${stale_log}" 2>&1 || stale_rc=$?
 if [[ "${stale_rc}" != 3 ]] || rg -q '^FRESH ' "${stale_log}"; then
   echo "FAIL: differing selected APK bytes must be stale without claiming FRESH" >&2
@@ -272,22 +273,31 @@ if [[ "${stale_rc}" != 3 ]] || rg -q '^FRESH ' "${stale_log}"; then
 fi
 unknown_log="${apk_root}/unknown.log"
 unknown_rc=0
-PATH="${apk_root}/bin:${PATH}" FAKE_HASH_FILE="${hash_file}" FAKE_HASH_MODE=unknown PIXEL_TRANSPORT=adb \
+PATH="${apk_root}/bin:${PATH}" FAKE_HASH_FILE="${hash_file}" FAKE_CALL_LOG="${apk_root}/adb-calls.log" FAKE_HASH_MODE=unknown PIXEL_TRANSPORT=adb \
   "${HELPER_SCRIPT}" --device fake-device --apk "${apk_path}" --scope ticket_screen >"${unknown_log}" 2>&1 || unknown_rc=$?
 if [[ "${unknown_rc}" == 0 ]] || rg -q '^FRESH ' "${unknown_log}"; then
   echo "FAIL: an unusable remote hash must not report FRESH" >&2
   cat "${unknown_log}" >&2
   exit 1
 fi
+rm -f "${apk_root}/adb-calls.log"
 enum_log="${apk_root}/enum.log"
 enum_rc=0
-PATH="${apk_root}/bin:${PATH}" FAKE_HASH_FILE="${hash_file}" FAKE_HASH_MODE=unknown PIXEL_TRANSPORT=adb \
+PATH="${apk_root}/bin:${PATH}" FAKE_HASH_FILE="${hash_file}" FAKE_CALL_LOG="${apk_root}/adb-calls.log" PIXEL_TRANSPORT=adb \
   "${HELPER_SCRIPT}" --device fake-device --apk "${apk_root}/malformed.apk" --scope ticket_screen >"${enum_log}" 2>&1 || enum_rc=$?
-if [[ "${enum_rc}" == 0 ]] || rg -q '^FRESH ' "${enum_log}" || rg -q 'hash_one' "${enum_log}"; then
+if [[ "${enum_rc}" == 0 ]] || rg -q '^FRESH ' "${enum_log}" || [[ -s "${apk_root}/adb-calls.log" ]]; then
   echo "FAIL: a malformed selected APK reached remote hashing or reported FRESH" >&2
   cat "${enum_log}" >&2
   exit 1
 fi
-rm -rf "${apk_root}"
+hash_exit_log="${apk_root}/hash-exit.log"
+hash_exit_rc=0
+PATH="${apk_root}/bin:${PATH}" FAKE_HASH_FILE="${hash_file}" FAKE_CALL_LOG="${apk_root}/adb-calls.log" FAKE_HASH_EXIT=9 PIXEL_TRANSPORT=adb \
+  "${HELPER_SCRIPT}" --device fake-device --apk "${apk_path}" --scope ticket_screen >"${hash_exit_log}" 2>&1 || hash_exit_rc=$?
+if [[ "${hash_exit_rc}" != 9 ]] || rg -q '^FRESH ' "${hash_exit_log}"; then
+  echo "FAIL: remote hash transport status was not preserved (status ${hash_exit_rc})" >&2
+  cat "${hash_exit_log}" >&2
+  exit 1
+fi
 
 echo "PASS: selected APK freshness reads the fixed allowlist and fails closed"
