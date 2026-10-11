@@ -15,6 +15,12 @@ if ! rg -Fq '[[ -d "${local_root}" ]] || return 0' "${HELPER_SCRIPT}"; then
   exit 1
 fi
 
+apk_root="$(mktemp -d "${TMPDIR:-/tmp}/pixel-selected-apk-fixture.XXXXXX")"
+trap 'rm -rf "${apk_root}"' EXIT
+# Sourcing the transport creates these paths; keep them inside the owned root.
+export PIXEL_TRANSPORT_FORWARD_DIR="${apk_root}/transport/forward" PIXEL_TRANSPORT_CONTROL_DIR="${apk_root}/transport/control" \
+  PIXEL_SSH_KNOWN_HOSTS_FILE="${apk_root}/transport/known_hosts" PIXEL_SSH_IDENTITY_FILE="${apk_root}/transport/identity"
+
 specs="$("${HELPER_SCRIPT}" --scope readiness --print-specs)"
 
 if [[ -z "${specs}" ]]; then
@@ -90,8 +96,6 @@ fi
 
 echo "PASS: runtime asset freshness helper covers active SSH, VPN, Ticket, and cleanup assets"
 
-apk_root="$(mktemp -d "${TMPDIR:-/tmp}/pixel-selected-apk-fixture.XXXXXX")"
-trap 'rm -rf "${apk_root}"' EXIT
 mkdir -p "${apk_root}/bin"
 apk_path="${apk_root}/sample apk.apk"
 hash_file="${apk_root}/hashes.tsv"

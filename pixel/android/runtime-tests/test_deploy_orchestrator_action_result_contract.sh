@@ -12,6 +12,9 @@ STACK_PATHS="${REPO_ROOT}/android/core-config/src/main/kotlin/lv/jolkins/pixelor
 MANIFEST="${REPO_ROOT}/android/app/src/main/AndroidManifest.xml"
 TMP_ROOT="$(mktemp -d)"
 trap 'rm -rf "${TMP_ROOT}"' EXIT
+# Sourcing the transport creates these paths; keep them inside the owned root.
+export PIXEL_TRANSPORT_FORWARD_DIR="${TMP_ROOT}/transport/forward" PIXEL_TRANSPORT_CONTROL_DIR="${TMP_ROOT}/transport/control" \
+  PIXEL_SSH_KNOWN_HOSTS_FILE="${TMP_ROOT}/transport/known_hosts" PIXEL_SSH_IDENTITY_FILE="${TMP_ROOT}/transport/identity"
 
 if ! rg -Fq 'const val EXTRA_ACTION = "orchestrator_action"' "${SHELL_COMMANDS}"; then
   echo "FAIL: OrchestratorShellCommand missing orchestrator_action extra" >&2
