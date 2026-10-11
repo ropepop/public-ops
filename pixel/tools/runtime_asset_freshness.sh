@@ -17,6 +17,7 @@ Options:
   --ssh-host IP        Tailscale or SSH host/IP
   --ssh-port PORT      SSH port (default: 2222)
   --scope NAME         asset scope to verify (dns|remote|rooted|ssh|vpn|ticket_screen|train_bot|satiksme_bot|site_notifier|subscription_bot|readiness)
+  --apk PATH           read the active asset allowlist from this APK instead of the checkout
   --print-specs        print the local/remote asset mapping for the scope and exit
   --timings-file FILE  append JSONL phase timings to FILE
   -h, --help           show help
@@ -26,6 +27,9 @@ USAGE
 ADB_SERIAL=""
 SCOPE="readiness"
 PRINT_SPECS=0
+SELECTED_APK=""
+SELECTED_SPEC_FILE=""
+SELECTED_EXTRACT_DIR=""
 TIMINGS_FILE="${PIXEL_PHASE_TIMINGS_FILE:-}"
 TIMING_TOTAL_START_MS=""
 TIMING_PHASE_START_MS=""
@@ -72,6 +76,10 @@ while (( $# > 0 )); do
       ;;
     --print-specs)
       PRINT_SPECS=1
+      ;;
+    --apk)
+      shift
+      SELECTED_APK="${1:-}"
       ;;
     --timings-file)
       shift
@@ -209,9 +217,95 @@ emit_specs() {
   esac
 }
 
+selected_apk_specs() {
+  python3 - "$1" "${SELECTED_APK}" "$2" <<'PY'
+import sys
+import zipfile
+from pathlib import Path
+
+mode, apk_path, dest = sys.argv[1:]
+required = [
+    ("assets/runtime/entrypoints/pixel-management-health.sh", "/data/local/pixel-stack/bin/pixel-management-health.sh", "entrypoint:pixel-management-health.sh"),
+    ("assets/runtime/entrypoints/pixel-runtime-cleanup.sh", "/data/local/pixel-stack/bin/pixel-runtime-cleanup.sh", "entrypoint:pixel-runtime-cleanup.sh"),
+    ("assets/runtime/entrypoints/pixel-ssh-start.sh", "/data/local/pixel-stack/bin/pixel-ssh-start.sh", "entrypoint:pixel-ssh-start.sh"),
+    ("assets/runtime/entrypoints/pixel-ssh-stop.sh", "/data/local/pixel-stack/bin/pixel-ssh-stop.sh", "entrypoint:pixel-ssh-stop.sh"),
+    ("assets/runtime/entrypoints/pixel-ticket-health.sh", "/data/local/pixel-stack/bin/pixel-ticket-health.sh", "entrypoint:pixel-ticket-health.sh"),
+    ("assets/runtime/entrypoints/pixel-ticket-lifecycle-lock.sh", "/data/local/pixel-stack/bin/pixel-ticket-lifecycle-lock.sh", "entrypoint:pixel-ticket-lifecycle-lock.sh"),
+    ("assets/runtime/entrypoints/pixel-ticket-start.sh", "/data/local/pixel-stack/bin/pixel-ticket-start.sh", "entrypoint:pixel-ticket-start.sh"),
+    ("assets/runtime/entrypoints/pixel-ticket-stop.sh", "/data/local/pixel-stack/bin/pixel-ticket-stop.sh", "entrypoint:pixel-ticket-stop.sh"),
+    ("assets/runtime/entrypoints/pixel-vpn-health.sh", "/data/local/pixel-stack/bin/pixel-vpn-health.sh", "entrypoint:pixel-vpn-health.sh"),
+    ("assets/runtime/entrypoints/pixel-vpn-start.sh", "/data/local/pixel-stack/bin/pixel-vpn-start.sh", "entrypoint:pixel-vpn-start.sh"),
+    ("assets/runtime/entrypoints/pixel-vpn-stop.sh", "/data/local/pixel-stack/bin/pixel-vpn-stop.sh", "entrypoint:pixel-vpn-stop.sh"),
+    ("assets/runtime/templates/ssh/pixel-ssh-launch.sh", "/data/local/pixel-stack/templates/ssh/pixel-ssh-launch.sh", "ssh:pixel-ssh-launch.sh"),
+    ("assets/runtime/templates/ssh/pixel-ssh-service-loop.sh", "/data/local/pixel-stack/templates/ssh/pixel-ssh-service-loop.sh", "ssh:pixel-ssh-service-loop.sh"),
+    ("assets/runtime/templates/vpn/pixel-vpn-launch.sh", "/data/local/pixel-stack/templates/vpn/pixel-vpn-launch.sh", "vpn:pixel-vpn-launch.sh"),
+    ("assets/runtime/templates/vpn/pixel-vpn-service-loop.sh", "/data/local/pixel-stack/templates/vpn/pixel-vpn-service-loop.sh", "vpn:pixel-vpn-service-loop.sh"),
+    ("assets/pixel-runtime-cleanup", "/data/local/pixel-stack/bin/pixel-runtime-cleanup", "pixel-runtime-cleanup"),
+    ("assets/ticket-root-keyboard", "/data/local/pixel-stack/bin/pixel-ticket-root-keyboard", "ticket-root-keyboard"),
+]
+try:
+    archive = zipfile.ZipFile(apk_path)
+except zipfile.BadZipFile:
+    raise SystemExit("Selected APK is not a readable zip")
+names = archive.namelist()
+for name in names:
+    if name.startswith("/") or ".." in name.split("/"):
+        raise SystemExit("Selected APK contains a traversal entry")
+rows = []
+for member, remote, label in required:
+    if names.count(member) != 1:
+        raise SystemExit("Selected APK is missing or duplicates " + member)
+    rows.append((label, member, remote))
+prefix = "assets/runtime/templates/ticket/"
+for name in names:
+    if not name.startswith(prefix) or name.endswith("/"):
+        continue
+    if names.count(name) != 1:
+        raise SystemExit("Selected APK duplicates " + name)
+    rel = name[len(prefix):]
+    rows.append(("ticket:" + rel, name, "/data/local/pixel-stack/templates/ticket/" + rel))
+if not rows:
+    raise SystemExit("Selected APK produced no runtime assets")
+out = Path(dest) if mode == "extract" else None
+for index, (label, member, remote) in enumerate(rows):
+    local = member
+    if out is not None:
+        target = out / str(index)
+        target.write_bytes(archive.read(member))
+        target.chmod(0o600)
+        local = str(target)
+    print(f"{label}|{local}|{remote}")
+PY
+}
+
+if [[ -n "${SELECTED_APK}" ]]; then
+  if [[ -L "${SELECTED_APK}" || ! -f "${SELECTED_APK}" ]]; then
+    echo "Selected APK must be a regular file: ${SELECTED_APK}" >&2
+    exit 2
+  fi
+fi
+
 if (( PRINT_SPECS == 1 )); then
+  if [[ -n "${SELECTED_APK}" ]]; then
+    selected_apk_specs print - || exit $?
+    exit 0
+  fi
   emit_specs
   exit 0
+fi
+
+if [[ -n "${SELECTED_APK}" ]]; then
+  SELECTED_SPEC_FILE="$(mktemp)"
+  SELECTED_EXTRACT_DIR="$(mktemp -d)"
+  trap 'rm -rf "${SELECTED_EXTRACT_DIR}"; rm -f "${SELECTED_SPEC_FILE}"' EXIT
+  if ! selected_apk_specs extract "${SELECTED_EXTRACT_DIR}" > "${SELECTED_SPEC_FILE}"; then
+    echo "Selected APK runtime assets are unusable" >&2
+    exit 1
+  fi
+  if [[ ! -s "${SELECTED_SPEC_FILE}" ]]; then
+    echo "Selected APK runtime assets are unusable" >&2
+    exit 1
+  fi
 fi
 
 timing_start
@@ -222,20 +316,33 @@ timing_mark "resolve_transport"
 labels=()
 local_paths=()
 remote_paths=()
-while IFS='|' read -r label local_path remote_path; do
-  [[ -n "${label}" ]] || continue
-  labels+=("${label}")
-  local_paths+=("${local_path}")
-  remote_paths+=("${remote_path}")
-done < <(emit_specs)
+if [[ -n "${SELECTED_APK}" ]]; then
+  while IFS='|' read -r label local_path remote_path; do
+    [[ -n "${label}" ]] || continue
+    labels+=("${label}")
+    local_paths+=("${local_path}")
+    remote_paths+=("${remote_path}")
+  done < "${SELECTED_SPEC_FILE}"
+else
+  while IFS='|' read -r label local_path remote_path; do
+    [[ -n "${label}" ]] || continue
+    labels+=("${label}")
+    local_paths+=("${local_path}")
+    remote_paths+=("${remote_path}")
+  done < <(emit_specs)
+fi
 
 checked="${#labels[@]}"
+if [[ -n "${SELECTED_APK}" && "${checked}" == 0 ]]; then
+  echo "Selected APK runtime assets are unusable" >&2
+  exit 1
+fi
 mismatches=0
 local_hashes=()
 remote_hashes=()
 local_hash_file="$(mktemp)"
 remote_hash_file="$(mktemp)"
-trap 'rm -f "${local_hash_file}" "${remote_hash_file}"' EXIT
+trap 'rm -f "${local_hash_file}" "${remote_hash_file}"; [[ -z "${SELECTED_EXTRACT_DIR}" ]] || rm -rf "${SELECTED_EXTRACT_DIR}"; [[ -z "${SELECTED_SPEC_FILE}" ]] || rm -f "${SELECTED_SPEC_FILE}"' EXIT
 
 python3 - "${local_paths[@]}" > "${local_hash_file}" <<'PY'
 import hashlib

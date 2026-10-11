@@ -24,6 +24,12 @@ if [[ -n "${ORCHESTRATOR_DEPLOY_PROFILE:-}" ]]; then
 fi
 SKIP_BUILD=0
 INSTALL_APK=0
+SELECTED_APK=""
+SELECTED_APK_ORIGINAL=""
+SELECTED_APK_HASH=""
+SELECTED_APK_DIR=""
+SELECTED_APK_SIGNED=0
+DEVICE_APK_HASH=""
 RUNTIME_BUNDLE_DIR=""
 COMPONENT_RELEASE_DIR=""
 CONFIG_FILE=""
@@ -197,6 +203,9 @@ finish_deploy_timing() {
   local status="ok"
   trap - EXIT INT TERM
   cleanup_remote_deploy_staging
+  if [[ -n "${SELECTED_APK_DIR}" ]]; then
+    rm -rf "${SELECTED_APK_DIR}" || true
+  fi
   print_deploy_timings "${rc}" || true
   case "${rc}" in
     0) status="ok" ;;
@@ -273,6 +282,7 @@ Options:
                               only valid with --action redeploy_component --component ticket_screen
   --skip-build                do not build APK before deploy
   --install-apk               install the existing APK even when --skip-build is used
+  --apk PATH                  install this regular APK file instead of building one
   -h, --help                  show help
 USAGE
 }
@@ -364,6 +374,10 @@ while (( $# > 0 )); do
       ;;
     --install-apk)
       INSTALL_APK=1
+      ;;
+    --apk)
+      shift
+      SELECTED_APK="${1:-}"
       ;;
     -h|--help)
       usage
@@ -495,11 +509,41 @@ if [[ "${ACTION}" == "bootstrap" && -z "${RUNTIME_BUNDLE_DIR}" ]]; then
   exit 2
 fi
 
+if [[ -n "${SELECTED_APK}" ]]; then
+  if [[ "${ACTION}" == "health" || "${ACTION}" == "health_component" || "${DRY_RUN}" == 1 ]]; then
+    echo "Selected APK is unused for this action" >&2
+    exit 2
+  fi
+  if [[ -L "${SELECTED_APK}" || ! -f "${SELECTED_APK}" ]]; then
+    echo "Selected APK must be a regular file: ${SELECTED_APK}" >&2
+    exit 2
+  fi
+  case "${SELECTED_APK}" in
+    *.json|*.JSON|*host-mirror*|*orchestrator-config*)
+      echo "Selected APK path is a config or host-mirror input: ${SELECTED_APK}" >&2
+      exit 2
+      ;;
+  esac
+  SKIP_BUILD=1
+fi
+
 DEPLOY_STARTED_MS="$(now_ms)"
 trap finish_deploy_timing EXIT
 trap 'deployment_timing_on_signal INT' INT
 trap 'deployment_timing_on_signal TERM' TERM
 emit_deployment_timing run-start --total-duration-ms 0
+
+if [[ -n "${SELECTED_APK}" ]]; then
+  SELECTED_APK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/pixel-selected-apk.XXXXXX")"
+  chmod 0700 "${SELECTED_APK_DIR}"
+  cp -- "${SELECTED_APK}" "${SELECTED_APK_DIR}/selected.apk"
+  chmod 0600 "${SELECTED_APK_DIR}/selected.apk"
+  APK_PATH="${SELECTED_APK_DIR}/selected.apk"
+  SELECTED_APK_HASH="$(sha256_file "${APK_PATH}")"
+  SELECTED_APK_ORIGINAL="$(cd "$(dirname -- "${SELECTED_APK}")" && pwd)/$(basename -- "${SELECTED_APK}")"
+  printf 'selectedhash=%s\n' "${SELECTED_APK_HASH}"
+  printf 'resume_command=%s --apk %q\n' "${PIXEL_ROOT}/tools/deploy_orchestrator_apk.sh" "${SELECTED_APK_ORIGINAL}"
+fi
 
 if [[ -n "${RUNTIME_BUNDLE_DIR}" && "${ACTION}" != "bootstrap" ]]; then
   echo "--runtime-bundle-dir is bootstrap-only; use --component-release-dir with redeploy_component" >&2
@@ -561,26 +605,12 @@ if [[ -n "${DDNS_TOKEN_FILE}" && -n "${ACME_TOKEN_FILE}" ]]; then
   fi
 fi
 
-orchestrator_apk_needs_build() {
-  [[ -f "${APK_PATH}" ]] || return 0
-  find "${APP_ROOT}" \
-    \( -type d \( -name build -o -name .gradle \) -prune \) -o \
-    \( -type f \
-      \( -path '*/src/*' -o -name '*.gradle' -o -name '*.gradle.kts' -o -name 'gradle.properties' -o -name 'gradle-wrapper.properties' \) \
-      -newer "${APK_PATH}" -print -quit \
-    \) | grep -q .
-}
-
 if (( SKIP_BUILD == 0 )); then
-  if [[ "${PROFILE}" == "fast" && -z "${OPS_ANDROID_KEYSTORE_FILE:-}" ]] && ! orchestrator_apk_needs_build; then
-    echo "Skipping orchestrator APK build (fast profile: existing APK is current)"
-  else
-    run_phase build_apk "${PIXEL_ROOT}/tools/build_orchestrator_apk.sh" --profile "${PROFILE}"
-    APK_BUILD_PERFORMED=1
-  fi
+  run_phase build_apk "${PIXEL_ROOT}/tools/build_orchestrator_apk.sh" --profile "${PROFILE}"
+  APK_BUILD_PERFORMED=1
 fi
 
-if [[ ! -f "${APK_PATH}" ]]; then
+if [[ "${ACTION}" != "health" && "${ACTION}" != "health_component" && ! -f "${APK_PATH}" ]]; then
   echo "APK not found: ${APK_PATH}" >&2
   exit 1
 fi
@@ -601,6 +631,9 @@ record_phase_timing connect_device "${connect_started_ms}"
 runtime_freshness_args() {
   local args=()
   pixel_transport_append_cli_args args
+  if [[ -n "${SELECTED_APK_ORIGINAL}" ]]; then
+    args+=(--apk "${APK_PATH}")
+  fi
   printf '%s\n' "${args[@]}"
 }
 
@@ -614,31 +647,53 @@ transport_cli_args_string() {
 }
 
 installed_apk_path() {
-  local output="" line="" first_path=""
-  if output="$(pixel_transport_root_shell "pm path ${PKG}" 2>/dev/null)"; then
-    output="$(printf '%s' "${output}" | tr -d '\r')" || return "$?"
-  else
-    return "$?"
-  fi
+  local output="" line="" path_count=0 resolved_path=""
+  output="$(pixel_transport_root_shell "pm path ${PKG}" 2>/dev/null)" || return $?
+  output="$(printf '%s' "${output}" | tr -d '\r')" || return $?
   [[ -n "${output}" ]] || return 0
   while IFS= read -r line; do
+    [[ -n "${line}" ]] || continue
     if [[ "${line}" != package:/* || "${line}" == package:/ ]]; then
       echo "Installed APK package observation is malformed" >&2
       return 1
     fi
-    [[ -n "${first_path}" ]] || first_path="${line#package:}"
+    path_count=$((path_count + 1))
+    resolved_path="${line#package:}"
   done <<<"${output}"
-  printf '%s\n' "${first_path}"
+  if (( path_count == 0 )); then
+    return 0
+  fi
+  if (( path_count != 1 )); then
+    echo "Installed APK package observation is ambiguous" >&2
+    return 1
+  fi
+  printf '%s\n' "${resolved_path}"
+}
+
+installed_apk_hash() {
+  local remote_path="$1"
+  local remote_hash=""
+  [[ -n "${remote_path}" ]] || return 1
+  if ! remote_hash="$(pixel_transport_remote_sha256_files "${remote_path}")"; then
+    echo "Installed APK hash observation failed" >&2
+    return 1
+  fi
+  remote_hash="${remote_hash//$'\r'/}"
+  if [[ ! "${remote_hash}" =~ ^[0-9a-f]{64}$ ]]; then
+    echo "Installed APK hash observation is unusable" >&2
+    return 1
+  fi
+  printf '%s\n' "${remote_hash}"
 }
 
 installed_apk_matches_local() {
   local remote_path="$1"
   local local_hash=""
   local remote_hash=""
-  [[ -n "${remote_path}" ]] || return 1
+  [[ -n "${remote_path}" && -f "${APK_PATH}" ]] || return 1
   local_hash="$(sha256_file "${APK_PATH}")"
-  remote_hash="$(pixel_transport_remote_sha256_file "${remote_path}" 2>/dev/null || true)"
-  [[ -n "${remote_hash}" && "${remote_hash}" == "${local_hash}" ]]
+  remote_hash="$(installed_apk_hash "${remote_path}")" || return 1
+  [[ "${remote_hash}" == "${local_hash}" ]]
 }
 
 install_started_ms="$(now_ms)"
@@ -663,27 +718,50 @@ elif [[ "${ACTION}" == "health" || "${ACTION}" == "health_component" ]]; then
     exit 1
   }
   echo "Skipping APK install (health action)"
-elif (( INSTALL_APK == 1 )); then
-  install_reason="requested"
-elif [[ -z "${device_apk_path}" ]]; then
-  install_reason="package_missing"
-elif [[ "${PROFILE}" == "fast" ]]; then
-  if installed_apk_matches_local "${device_apk_path}"; then
-    echo "Skipping APK install (fast profile: installed APK matches local artifact)"
-  else
-    install_reason="artifact_changed_or_unverifiable"
-  fi
-elif (( SKIP_BUILD == 0 )); then
-  install_reason="build_completed"
 else
-  echo "Skipping APK install (--skip-build and package already present)"
+  local_apk_hash=""
+  if [[ -f "${APK_PATH}" ]]; then
+    local_apk_hash="$(sha256_file "${APK_PATH}")"
+  fi
+  if [[ -n "${device_apk_path}" && ( "${PROFILE}" == "fast" || -n "${SELECTED_APK_ORIGINAL}" ) ]]; then
+    DEVICE_APK_HASH="$(installed_apk_hash "${device_apk_path}")" || exit 1
+  fi
+  if (( INSTALL_APK == 1 )); then
+    install_reason="requested"
+  elif [[ -z "${device_apk_path}" ]]; then
+    install_reason="package_missing"
+  elif [[ "${PROFILE}" == "fast" || -n "${SELECTED_APK_ORIGINAL}" ]]; then
+    if [[ "${DEVICE_APK_HASH}" == "${local_apk_hash}" ]]; then
+      if [[ -n "${SELECTED_APK_ORIGINAL}" ]]; then
+        bash "${PIXEL_ROOT}/tools/verify_apk_signer.sh" "${APK_PATH}"
+        SELECTED_APK_SIGNED=1
+      fi
+      echo "Skipping APK install (installed APK matches local artifact)"
+    else
+      install_reason="artifact_changed"
+    fi
+  elif (( SKIP_BUILD == 0 )); then
+    install_reason="build_completed"
+  else
+    echo "Skipping APK install (--skip-build and package already present)"
+  fi
 fi
 
 if [[ -n "${install_reason}" ]]; then
   bash "${PIXEL_ROOT}/tools/verify_apk_signer.sh" "${APK_PATH}"
+  SELECTED_APK_SIGNED=1
   echo "Installing orchestrator APK (reason=${install_reason})"
   "${adb_cmd[@]}" install -r "${APK_PATH}"
   APK_INSTALLED_THIS_RUN=1
+  if ! device_apk_path="$(installed_apk_path)"; then
+    exit $?
+  fi
+  [[ -n "${device_apk_path}" ]] || { echo "Installed APK path missing after install" >&2; exit 1; }
+  DEVICE_APK_HASH="$(installed_apk_hash "${device_apk_path}")" || exit 1
+  [[ "${DEVICE_APK_HASH}" == "$(sha256_file "${APK_PATH}")" ]] || {
+    echo "Installed APK bytes do not match the local artifact" >&2
+    exit 1
+  }
 fi
 record_phase_timing install_apk "${install_started_ms}"
 
@@ -990,7 +1068,8 @@ artifact_staged=${manifest_staged}
 expected_release_id=${expected_release_id}
 live_release_path=${live_release_path:-unknown}
 process_status=${process_status}
-resume_command=${PIXEL_ROOT}/tools/deploy_orchestrator_apk.sh $(transport_cli_args_string)--skip-build --action redeploy_component --component ${COMPONENT} --component-release-dir ${COMPONENT_RELEASE_DIR}
+resume_command=${PIXEL_ROOT}/tools/deploy_orchestrator_apk.sh $(transport_cli_args_string)--skip-build --action redeploy_component --component ${COMPONENT} --component-release-dir ${COMPONENT_RELEASE_DIR}$(if [[ -n "${SELECTED_APK_ORIGINAL}" ]]; then printf ' --apk %q' "${SELECTED_APK_ORIGINAL}"; fi)
+selectedhash=${SELECTED_APK_HASH:-none}
 EOF
 }
 
@@ -1131,9 +1210,13 @@ verify_runtime_assets_pre_action() {
         return 1
       fi
       if runtime_scope_requires_current_apk "${scope}" && (( SKIP_BUILD == 1 && APK_INSTALLED_THIS_RUN == 0 )); then
-        echo "Runtime asset precheck stale (scope=${scope}) and --skip-build did not install the APK required for repair." >&2
-        printf '%s\n' "${output}" >&2
-        return 1
+        if [[ "${SELECTED_APK_SIGNED}" == "1" && -n "${SELECTED_APK_HASH}" && "${DEVICE_APK_HASH}" == "${SELECTED_APK_HASH}" ]]; then
+          RUNTIME_ASSET_REPAIR_ACTION="apk_refresh"
+        else
+          echo "Runtime asset precheck stale (scope=${scope}) and --skip-build did not install the APK required for repair." >&2
+          printf '%s\n' "${output}" >&2
+          return 1
+        fi
       fi
       if runtime_scope_requires_current_apk "${scope}"; then
         RUNTIME_ASSET_REPAIR_ACTION="apk_refresh"

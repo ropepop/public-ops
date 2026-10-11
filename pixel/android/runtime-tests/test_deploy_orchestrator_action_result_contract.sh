@@ -170,6 +170,9 @@ cat > "${TMP_ROOT}/bin/apksigner" <<'EOF_SIGNER'
 #!/usr/bin/env bash
 set -euo pipefail
 printf 'signer\n' >> "${FAKE_STATE_DIR:?}/commands"
+if [[ "${FAKE_SIGNER_EXIT:-0}" != 0 ]]; then
+  exit "${FAKE_SIGNER_EXIT}"
+fi
 printf 'Signer #1 certificate SHA-256 digest: a52b49620dbfe650b8bd23dfed9d402874670058c21169f24cd9a700945dcee9\n'
 EOF_SIGNER
 chmod +x "${TMP_ROOT}/bin/apksigner"
@@ -195,10 +198,15 @@ shift || true
 
 case "${cmd}" in
   get-state)
+    if [[ "${FAKE_HOLD_CONNECT:-0}" == 1 ]]; then
+      printf '%s\n' "$$" > "${state_dir}/adb.pid"
+      sleep 30
+    fi
     printf 'device\n'
     ;;
   install)
     printf 'install %s\n' "$*" >> "${state_dir}/commands"
+    printf 'installed\n' > "${state_dir}/apk-installed"
     ;;
   push)
     ;;
@@ -210,7 +218,13 @@ case "${cmd}" in
     case "${shell_cmd}" in
       *"pm path lv.jolkins.pixelorchestrator"*)
         printf 'pm-path\n' >> "${state_dir}/commands"
-        printf '%s\n' "${FAKE_PM_OUTPUT-package:/data/app/base.apk}"
+        if [[ -f "${state_dir}/apk-installed" && -n "${FAKE_POST_PM_OUTPUT+x}" ]]; then
+          printf '%s\n' "${FAKE_POST_PM_OUTPUT}"
+        elif [[ -f "${state_dir}/apk-installed" && -z "${FAKE_PM_OUTPUT-package:/data/app/base.apk}" ]]; then
+          printf 'package:/data/app/base.apk\n'
+        else
+          printf '%s\n' "${FAKE_PM_OUTPUT-package:/data/app/base.apk}"
+        fi
         printf 'synthetic-private-pm-error\n' >&2
         exit "${FAKE_PM_EXIT:-0}"
         ;;
@@ -223,7 +237,14 @@ case "${cmd}" in
         ;;
       *"hash_one '/data/app/base.apk'"*)
         printf 'apk-hash\n' >> "${state_dir}/commands"
-        printf '%s\n' "${FAKE_APK_HASH-e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855}"
+        if [[ "${FAKE_HASH_EXIT:-0}" != 0 ]]; then
+          exit "${FAKE_HASH_EXIT}"
+        fi
+        if [[ -f "${state_dir}/apk-installed" && -n "${FAKE_POST_APK_HASH:-}" ]]; then
+          printf '%s\n' "${FAKE_POST_APK_HASH}"
+        else
+          printf '%s\n' "${FAKE_APK_HASH-e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855}"
+        fi
         ;;
       *"test -s /data/local/pixel-stack/conf/runtime/components/ssh/release-manifest.json"*)
         ;;
@@ -656,3 +677,308 @@ if ! rg -Fq 'unscoped service logs were ignored' "${stale_success_log}"; then
 fi
 
 echo "PASS: deploy_orchestrator_apk.sh dispatches through the foreground service and prefers artifact-backed results"
+
+selected_apk="${TMP_ROOT}/selected apk.apk"
+printf 'selected-bytes\n' > "${selected_apk}"
+selected_hash="$(sha256sum "${selected_apk}" | awk '{print $1}')"
+empty_hash="e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+
+reject_tmp="${TMP_ROOT}/reject-tmp"
+mkdir -p "${reject_tmp}"
+: > "${TMP_ROOT}/state/commands"
+rm -f "${TMP_ROOT}/state/apk-installed"
+set +e
+TMPDIR="${reject_tmp}" run_script "${TEST_ROOT}/tools/deploy_orchestrator_apk.sh" \
+  --device fake-device --apk "${selected_apk}" --action health >"${TMP_ROOT}/selected-health.log" 2>&1
+selected_health_rc=$?
+set -e
+if [[ "${selected_health_rc}" != 2 ]] || [[ -s "${TMP_ROOT}/state/commands" ]] || \
+  find "${reject_tmp}" -mindepth 1 -print -quit | grep -q .; then
+  echo "FAIL: selected APK on health was not rejected before device access" >&2
+  exit 1
+fi
+set +e
+TMPDIR="${reject_tmp}" run_script "${TEST_ROOT}/tools/deploy_orchestrator_apk.sh" \
+  --device fake-device --dry-run --apk "${selected_apk}" --action cleanup >"${TMP_ROOT}/selected-dry-run.log" 2>&1
+dry_rc=$?
+set -e
+if [[ "${dry_rc}" != 2 ]]; then
+  echo "FAIL: selected APK on cleanup preview was not rejected" >&2
+  exit 1
+fi
+
+for bad_apk in "${TMP_ROOT}/missing.apk" "${TMP_ROOT}/config.json" "${TMP_ROOT}/host-mirror/app.apk"; do
+  mkdir -p "$(dirname "${bad_apk}")"
+  if [[ "${bad_apk}" != "${TMP_ROOT}/missing.apk" ]]; then
+    printf '{}\n' > "${bad_apk}"
+  fi
+  : > "${TMP_ROOT}/state/commands"
+  set +e
+  run_script "${TEST_ROOT}/tools/deploy_orchestrator_apk.sh" \
+    --device fake-device --apk "${bad_apk}" --skip-build --action redeploy_component --component ssh \
+    --component-release-dir "${TEST_ROOT}/release" >"${TMP_ROOT}/bad-apk.log" 2>&1
+  bad_rc=$?
+  set -e
+  if [[ "${bad_rc}" != 2 ]] || [[ -s "${TMP_ROOT}/state/commands" ]]; then
+    echo "FAIL: unusable APK ${bad_apk} was not rejected before device access" >&2
+    cat "${TMP_ROOT}/bad-apk.log" >&2
+    exit 1
+  fi
+done
+ln -s "${selected_apk}" "${TMP_ROOT}/linked.apk"
+: > "${TMP_ROOT}/state/commands"
+set +e
+run_script "${TEST_ROOT}/tools/deploy_orchestrator_apk.sh" \
+  --device fake-device --apk "${TMP_ROOT}/linked.apk" --action redeploy_component --component ssh \
+  --component-release-dir "${TEST_ROOT}/release" >"${TMP_ROOT}/link-apk.log" 2>&1
+link_rc=$?
+set -e
+if [[ "${link_rc}" != 2 ]] || [[ -s "${TMP_ROOT}/state/commands" ]]; then
+  echo "FAIL: symlink APK was not rejected before device access" >&2
+  exit 1
+fi
+
+: > "${TMP_ROOT}/state/commands"
+rm -f "${TMP_ROOT}/state/apk-installed"
+same_log="${TMP_ROOT}/selected-same.log"
+if ! FAKE_APK_HASH="${selected_hash}" FAKE_ACTION_RESULT_MODE=success FAKE_DISPATCH_OUTPUT='Starting service: owned acceptance witness' \
+  run_script "${TEST_ROOT}/tools/deploy_orchestrator_apk.sh" \
+  --device fake-device --profile fast --apk "${selected_apk}" --action redeploy_component --component ssh \
+  --component-release-dir "${TEST_ROOT}/release" >"${same_log}" 2>&1; then
+  echo "FAIL: matching selected APK should skip install and continue" >&2
+  cat "${same_log}" >&2
+  exit 1
+fi
+if [[ "$(rg -c '^signer$' "${TMP_ROOT}/state/commands")" != 1 ]] || rg -q '^install -r ' "${TMP_ROOT}/state/commands"; then
+  echo "FAIL: matching selected APK must be signer-checked once and not installed" >&2
+  cat "${TMP_ROOT}/state/commands" >&2
+  exit 1
+fi
+if ! rg -Fq "selectedhash=${selected_hash}" "${same_log}" || ! rg -Fq -- "--apk $(printf '%q' "${selected_apk}")" "${same_log}"; then
+  echo "FAIL: recovery hint lost the original selected path or hash" >&2
+  cat "${same_log}" >&2
+  exit 1
+fi
+same_tmp="$(mktemp -d "${TMP_ROOT}/same-tmp.XXXXXX")"
+# The successful run above used the process TMPDIR. Repeat under a private directory to prove cleanup.
+rm -rf "${same_tmp}"
+mkdir -p "${same_tmp}"
+: > "${TMP_ROOT}/state/commands"
+rm -f "${TMP_ROOT}/state/apk-installed"
+if ! TMPDIR="${same_tmp}" FAKE_APK_HASH="${selected_hash}" FAKE_ACTION_RESULT_MODE=success \
+  FAKE_DISPATCH_OUTPUT='Starting service: owned acceptance witness' \
+  run_script "${TEST_ROOT}/tools/deploy_orchestrator_apk.sh" \
+  --device fake-device --profile fast --apk "${selected_apk}" --action redeploy_component --component ssh \
+  --component-release-dir "${TEST_ROOT}/release" >"${same_log}" 2>&1; then
+  echo "FAIL: matching selected APK should skip install and continue" >&2
+  cat "${same_log}" >&2
+  exit 1
+fi
+if find "${same_tmp}" -maxdepth 1 -type d -name 'pixel-selected-apk.*' | grep -q .; then
+  echo "FAIL: successful selected APK run left its private snapshot" >&2
+  exit 1
+fi
+
+: > "${TMP_ROOT}/state/commands"
+rm -f "${TMP_ROOT}/state/apk-installed"
+diff_log="${TMP_ROOT}/selected-different.log"
+if ! FAKE_APK_HASH="${empty_hash}" FAKE_POST_APK_HASH="${selected_hash}" FAKE_ACTION_RESULT_MODE=success \
+  FAKE_DISPATCH_OUTPUT='Starting service: owned acceptance witness' \
+  run_script "${TEST_ROOT}/tools/deploy_orchestrator_apk.sh" \
+  --device fake-device --profile fast --apk "${selected_apk}" --action redeploy_component --component ssh \
+  --component-release-dir "${TEST_ROOT}/release" >"${diff_log}" 2>&1; then
+  echo "FAIL: a different installed APK should be replaced once" >&2
+  cat "${diff_log}" >&2
+  exit 1
+fi
+if [[ "$(rg -c '^install -r ' "${TMP_ROOT}/state/commands")" != 1 ]] || [[ "$(rg -c '^signer$' "${TMP_ROOT}/state/commands")" != 1 ]]; then
+  echo "FAIL: selected APK replacement was not a single signed install" >&2
+  cat "${TMP_ROOT}/state/commands" >&2
+  exit 1
+fi
+
+: > "${TMP_ROOT}/state/commands"
+rm -f "${TMP_ROOT}/state/apk-installed"
+set +e
+FAKE_PM_OUTPUT='' FAKE_POST_APK_HASH="${selected_hash}" FAKE_DISPATCH_OUTPUT='' \
+  run_script "${TEST_ROOT}/tools/deploy_orchestrator_apk.sh" \
+  --device fake-device --apk "${selected_apk}" --action redeploy_component --component ssh \
+  --component-release-dir "${TEST_ROOT}/release" >"${TMP_ROOT}/selected-absent.log" 2>&1
+absent_rc=$?
+set -e
+if [[ "${absent_rc}" == 0 ]] || [[ "$(rg -c '^install -r ' "${TMP_ROOT}/state/commands")" != 1 ]]; then
+  echo "FAIL: absent package should install the selected APK once and keep the original failure" >&2
+  cat "${TMP_ROOT}/state/commands" >&2
+  exit 1
+fi
+
+: > "${TMP_ROOT}/state/commands"
+rm -f "${TMP_ROOT}/state/apk-installed"
+set +e
+FAKE_APK_HASH=UNKNOWN \
+  run_script "${TEST_ROOT}/tools/deploy_orchestrator_apk.sh" \
+  --device fake-device --profile fast --apk "${selected_apk}" --action redeploy_component --component ssh \
+  --component-release-dir "${TEST_ROOT}/release" >"${TMP_ROOT}/selected-unknown.log" 2>&1
+unknown_rc=$?
+set -e
+if [[ "${unknown_rc}" == 0 ]] || rg -q '^(signer$|install |dispatch$)' "${TMP_ROOT}/state/commands"; then
+  echo "FAIL: unknown installed hash continued into install or dispatch" >&2
+  cat "${TMP_ROOT}/state/commands" >&2
+  exit 1
+fi
+
+: > "${TMP_ROOT}/state/commands"
+rm -f "${TMP_ROOT}/state/apk-installed"
+set +e
+FAKE_HASH_EXIT=9 \
+  run_script "${TEST_ROOT}/tools/deploy_orchestrator_apk.sh" \
+  --device fake-device --profile fast --apk "${selected_apk}" --action redeploy_component --component ssh \
+  --component-release-dir "${TEST_ROOT}/release" >"${TMP_ROOT}/selected-hash-error.log" 2>&1
+hash_error_rc=$?
+set -e
+if [[ "${hash_error_rc}" == 0 ]] || rg -q '^(signer$|install |dispatch$)' "${TMP_ROOT}/state/commands"; then
+  echo "FAIL: hash transport failure continued into install or dispatch" >&2
+  exit 1
+fi
+
+: > "${TMP_ROOT}/state/commands"
+rm -f "${TMP_ROOT}/state/apk-installed"
+set +e
+FAKE_PM_OUTPUT=$'package:/data/app/base.apk\npackage:/data/app/other.apk' \
+  run_script "${TEST_ROOT}/tools/deploy_orchestrator_apk.sh" \
+  --device fake-device --apk "${selected_apk}" --action redeploy_component --component ssh \
+  --component-release-dir "${TEST_ROOT}/release" >"${TMP_ROOT}/selected-multiple.log" 2>&1
+multiple_rc=$?
+set -e
+if [[ "${multiple_rc}" == 0 ]] || rg -q '^(signer$|install |apk-hash$|dispatch$)' "${TMP_ROOT}/state/commands"; then
+  echo "FAIL: multiple package paths continued into hashing, install, or dispatch" >&2
+  cat "${TMP_ROOT}/state/commands" >&2
+  exit 1
+fi
+
+: > "${TMP_ROOT}/state/commands"
+rm -f "${TMP_ROOT}/state/apk-installed"
+set +e
+FAKE_SIGNER_EXIT=4 FAKE_APK_HASH="${empty_hash}" \
+  run_script "${TEST_ROOT}/tools/deploy_orchestrator_apk.sh" \
+  --device fake-device --profile fast --apk "${selected_apk}" --action redeploy_component --component ssh \
+  --component-release-dir "${TEST_ROOT}/release" >"${TMP_ROOT}/selected-signer.log" 2>&1
+signer_rc=$?
+set -e
+if [[ "${signer_rc}" != 4 ]] || rg -q '^(install |dispatch$)' "${TMP_ROOT}/state/commands"; then
+  echo "FAIL: signer refusal did not keep its status or reached install" >&2
+  cat "${TMP_ROOT}/state/commands" >&2
+  exit 1
+fi
+
+: > "${TMP_ROOT}/state/commands"
+rm -f "${TMP_ROOT}/state/apk-installed"
+set +e
+FAKE_APK_HASH="${empty_hash}" FAKE_POST_APK_HASH="${empty_hash}" \
+  run_script "${TEST_ROOT}/tools/deploy_orchestrator_apk.sh" \
+  --device fake-device --profile fast --apk "${selected_apk}" --action redeploy_component --component ssh \
+  --component-release-dir "${TEST_ROOT}/release" >"${TMP_ROOT}/selected-mismatch.log" 2>&1
+mismatch_rc=$?
+set -e
+if [[ "${mismatch_rc}" == 0 ]] || [[ "$(rg -c '^install -r ' "${TMP_ROOT}/state/commands")" != 1 ]] || \
+  rg -q '^dispatch$' "${TMP_ROOT}/state/commands"; then
+  echo "FAIL: post-install mismatch installed again or dispatched" >&2
+  cat "${TMP_ROOT}/state/commands" >&2
+  exit 1
+fi
+
+mv "${TEST_ROOT}/android/app/build/outputs/apk/debug/app-debug.apk" "${TMP_ROOT}/hidden-debug.apk"
+: > "${TMP_ROOT}/state/commands"
+set +e
+FAKE_DISPATCH_OUTPUT='' run_script "${TEST_ROOT}/tools/deploy_orchestrator_apk.sh" \
+  --device fake-device --skip-build --action health >"${TMP_ROOT}/health-no-apk.log" 2>&1
+health_no_apk_rc=$?
+set -e
+mv "${TMP_ROOT}/hidden-debug.apk" "${TEST_ROOT}/android/app/build/outputs/apk/debug/app-debug.apk"
+if [[ "${health_no_apk_rc}" == 0 ]] || rg -q '^(build$|signer$|install |apk-hash$)' "${TMP_ROOT}/state/commands" || \
+  [[ "$(rg -c '^dispatch$' "${TMP_ROOT}/state/commands")" != 1 ]]; then
+  echo "FAIL: health without a local APK built, hashed, or installed" >&2
+  cat "${TMP_ROOT}/state/commands" >&2
+  exit 1
+fi
+
+hold_tmp="${TMP_ROOT}/hold-tmp"
+mkdir -p "${hold_tmp}" "${TMP_ROOT}/state"
+: > "${TMP_ROOT}/state/commands"
+rm -f "${TMP_ROOT}/state/adb.pid" "${TMP_ROOT}/state/apk-installed"
+env PATH="${TMP_ROOT}/bin:${PATH}" \
+  FAKE_STATE_DIR="${TMP_ROOT}/state" \
+  FAKE_PIXEL_RUN_ID="${TEST_PIXEL_RUN_ID:-test-run-id}" \
+  PIXEL_RUN_ID="${TEST_PIXEL_RUN_ID:-test-run-id}" \
+  ORCHESTRATOR_ACTION_TIMEOUT_SEC=1 \
+  DEPLOY_TIMING_REPORTER="${TIMING_REPORTER}" \
+  DEPLOY_TIMING_CAPTURE="${TIMING_CAPTURE}" \
+  PIXEL_APKSIGNER="${TMP_ROOT}/bin/apksigner" \
+  TMPDIR="${hold_tmp}" \
+  FAKE_HOLD_CONNECT=1 \
+  "${TEST_ROOT}/tools/deploy_orchestrator_apk.sh" \
+  --device fake-device --apk "${selected_apk}" --action redeploy_component --component ssh \
+  --component-release-dir "${TEST_ROOT}/release" >"${TMP_ROOT}/hold-int.log" 2>&1 &
+hold_pid=$!
+hold_seen=0
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+  if find "${hold_tmp}" -maxdepth 1 -type d -name 'pixel-selected-apk.*' | grep -q .; then
+    hold_seen=1
+    break
+  fi
+  sleep 0.05
+done
+kill -INT "${hold_pid}" 2>/dev/null || true
+set +e
+wait "${hold_pid}"
+hold_rc=$?
+set -e
+if [[ -f "${TMP_ROOT}/state/adb.pid" ]]; then
+  kill "$(cat "${TMP_ROOT}/state/adb.pid")" 2>/dev/null || true
+fi
+if [[ "${hold_seen}" != 1 ]] || [[ "${hold_rc}" != 130 ]] || find "${hold_tmp}" -maxdepth 1 -type d -name 'pixel-selected-apk.*' | grep -q .; then
+  echo "FAIL: INT did not preserve status 130 and remove the selected snapshot" >&2
+  echo "seen=${hold_seen} rc=${hold_rc}" >&2
+  find "${hold_tmp}" -maxdepth 2 -ls >&2 || true
+  exit 1
+fi
+
+mkdir -p "${hold_tmp}"
+rm -f "${TMP_ROOT}/state/adb.pid"
+env PATH="${TMP_ROOT}/bin:${PATH}" \
+  FAKE_STATE_DIR="${TMP_ROOT}/state" \
+  FAKE_PIXEL_RUN_ID="${TEST_PIXEL_RUN_ID:-test-run-id}" \
+  PIXEL_RUN_ID="${TEST_PIXEL_RUN_ID:-test-run-id}" \
+  ORCHESTRATOR_ACTION_TIMEOUT_SEC=1 \
+  DEPLOY_TIMING_REPORTER="${TIMING_REPORTER}" \
+  DEPLOY_TIMING_CAPTURE="${TIMING_CAPTURE}" \
+  PIXEL_APKSIGNER="${TMP_ROOT}/bin/apksigner" \
+  TMPDIR="${hold_tmp}" \
+  FAKE_HOLD_CONNECT=1 \
+  "${TEST_ROOT}/tools/deploy_orchestrator_apk.sh" \
+  --device fake-device --apk "${selected_apk}" --action redeploy_component --component ssh \
+  --component-release-dir "${TEST_ROOT}/release" >"${TMP_ROOT}/hold-term.log" 2>&1 &
+hold_pid=$!
+hold_seen=0
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+  if find "${hold_tmp}" -maxdepth 1 -type d -name 'pixel-selected-apk.*' | grep -q .; then
+    hold_seen=1
+    break
+  fi
+  sleep 0.05
+done
+kill -TERM "${hold_pid}" 2>/dev/null || true
+set +e
+wait "${hold_pid}"
+hold_rc=$?
+set -e
+if [[ -f "${TMP_ROOT}/state/adb.pid" ]]; then
+  kill "$(cat "${TMP_ROOT}/state/adb.pid")" 2>/dev/null || true
+fi
+if [[ "${hold_seen}" != 1 ]] || [[ "${hold_rc}" != 143 ]] || find "${hold_tmp}" -maxdepth 1 -type d -name 'pixel-selected-apk.*' | grep -q .; then
+  echo "FAIL: TERM did not preserve status 143 and remove the selected snapshot" >&2
+  echo "seen=${hold_seen} rc=${hold_rc}" >&2
+  exit 1
+fi
+
+echo "PASS: selected APK install is observed once and cleaned up with the original status"

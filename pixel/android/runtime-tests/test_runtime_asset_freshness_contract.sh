@@ -89,3 +89,205 @@ if printf '%s\n' "${specs}" | rg -Fq '.pyc'; then
 fi
 
 echo "PASS: runtime asset freshness helper covers active SSH, VPN, Ticket, and cleanup assets"
+
+apk_root="${TMPDIR:-/tmp}/pixel-selected-apk-fixture-$$"
+rm -rf "${apk_root}"
+mkdir -p "${apk_root}/bin"
+apk_path="${apk_root}/sample apk.apk"
+hash_file="${apk_root}/hashes.tsv"
+python3 - "${apk_path}" "${hash_file}" <<'PY'
+import hashlib, pathlib, sys, zipfile
+apk, hashes = sys.argv[1:]
+required = [
+    "assets/runtime/entrypoints/pixel-management-health.sh",
+    "assets/runtime/entrypoints/pixel-runtime-cleanup.sh",
+    "assets/runtime/entrypoints/pixel-ssh-start.sh",
+    "assets/runtime/entrypoints/pixel-ssh-stop.sh",
+    "assets/runtime/entrypoints/pixel-ticket-health.sh",
+    "assets/runtime/entrypoints/pixel-ticket-lifecycle-lock.sh",
+    "assets/runtime/entrypoints/pixel-ticket-start.sh",
+    "assets/runtime/entrypoints/pixel-ticket-stop.sh",
+    "assets/runtime/entrypoints/pixel-vpn-health.sh",
+    "assets/runtime/entrypoints/pixel-vpn-start.sh",
+    "assets/runtime/entrypoints/pixel-vpn-stop.sh",
+    "assets/runtime/templates/ssh/pixel-ssh-launch.sh",
+    "assets/runtime/templates/ssh/pixel-ssh-service-loop.sh",
+    "assets/runtime/templates/vpn/pixel-vpn-launch.sh",
+    "assets/runtime/templates/vpn/pixel-vpn-service-loop.sh",
+    "assets/pixel-runtime-cleanup",
+    "assets/ticket-root-keyboard",
+    "assets/runtime/templates/ticket/pixel-ticket-launch.sh",
+]
+dest = {
+    "assets/pixel-runtime-cleanup": "/data/local/pixel-stack/bin/pixel-runtime-cleanup",
+    "assets/ticket-root-keyboard": "/data/local/pixel-stack/bin/pixel-ticket-root-keyboard",
+}
+rows = []
+with zipfile.ZipFile(apk, "w") as archive:
+    for index, member in enumerate(required):
+        payload = f"owned-bytes-{index}\n".encode()
+        archive.writestr(member, payload)
+        remote = dest.get(member)
+        if remote is None and member.startswith("assets/runtime/entrypoints/"):
+            remote = "/data/local/pixel-stack/bin/" + member.rsplit("/", 1)[1]
+        elif remote is None and "/templates/ssh/" in member:
+            remote = "/data/local/pixel-stack/templates/ssh/" + member.rsplit("/", 1)[1]
+        elif remote is None and "/templates/vpn/" in member:
+            remote = "/data/local/pixel-stack/templates/vpn/" + member.rsplit("/", 1)[1]
+        elif remote is None:
+            remote = "/data/local/pixel-stack/templates/ticket/" + member.rsplit("/", 1)[1]
+        rows.append(remote + "\t" + hashlib.sha256(payload).hexdigest())
+pathlib.Path(hashes).write_text("\n".join(rows) + "\n", encoding="utf-8")
+PY
+
+apk_specs="$("${HELPER_SCRIPT}" --print-specs --apk "${apk_path}")"
+for remote in \
+  /data/local/pixel-stack/bin/pixel-ticket-start.sh \
+  /data/local/pixel-stack/bin/pixel-runtime-cleanup \
+  /data/local/pixel-stack/bin/pixel-ticket-root-keyboard \
+  /data/local/pixel-stack/templates/ssh/pixel-ssh-service-loop.sh \
+  /data/local/pixel-stack/templates/vpn/pixel-vpn-launch.sh \
+  /data/local/pixel-stack/templates/ticket/pixel-ticket-launch.sh; do
+  if ! printf '%s\n' "${apk_specs}" | rg -Fq "${remote}"; then
+    echo "FAIL: selected APK specs missing ${remote}" >&2
+    exit 1
+  fi
+done
+if [[ "$(printf '%s\n' "${apk_specs}" | wc -l | tr -d ' ')" != 18 ]]; then
+  echo "FAIL: selected APK specs should list 17 required members plus the optional ticket template" >&2
+  printf '%s\n' "${apk_specs}" >&2
+  exit 1
+fi
+
+expect_apk_rejected() {
+  local label="$1"
+  shift
+  local log="${apk_root}/${label}.log"
+  local rc=0
+  "${HELPER_SCRIPT}" --print-specs "$@" >"${log}" 2>&1 || rc=$?
+  if (( rc == 0 )) || rg -q 'FRESH ' "${log}"; then
+    echo "FAIL: ${label} produced a freshness success" >&2
+    cat "${log}" >&2
+    exit 1
+  fi
+}
+expect_apk_rejected missing-apk --apk "${apk_root}/missing.apk"
+ln -s "${apk_path}" "${apk_root}/link.apk"
+expect_apk_rejected symlink-apk --apk "${apk_root}/link.apk"
+python3 - "${apk_root}/missing-member.apk" "${apk_path}" <<'PY'
+import sys, zipfile
+src, dst = sys.argv[2], sys.argv[1]
+with zipfile.ZipFile(src) as incoming, zipfile.ZipFile(dst, "w") as outgoing:
+    for info in incoming.infolist():
+        if info.filename == "assets/ticket-root-keyboard":
+            continue
+        outgoing.writestr(info, incoming.read(info))
+PY
+expect_apk_rejected missing-member --apk "${apk_root}/missing-member.apk"
+python3 - "${apk_root}/duplicate.apk" "${apk_path}" <<'PY'
+import sys, warnings, zipfile
+src, dst = sys.argv[2], sys.argv[1]
+warnings.filterwarnings("ignore", message="Duplicate name")
+with zipfile.ZipFile(src) as incoming, zipfile.ZipFile(dst, "w") as outgoing:
+    for info in incoming.infolist():
+        outgoing.writestr(info, incoming.read(info))
+    outgoing.writestr("assets/ticket-root-keyboard", b"second\n")
+PY
+expect_apk_rejected duplicate-member --apk "${apk_root}/duplicate.apk"
+python3 - "${apk_root}/traversal.apk" "${apk_path}" <<'PY'
+import sys, zipfile
+src, dst = sys.argv[2], sys.argv[1]
+with zipfile.ZipFile(src) as incoming, zipfile.ZipFile(dst, "w") as outgoing:
+    for info in incoming.infolist():
+        outgoing.writestr(info, incoming.read(info))
+    outgoing.writestr("assets/runtime/templates/ticket/../escape.sh", b"nope\n")
+PY
+expect_apk_rejected traversal --apk "${apk_root}/traversal.apk"
+printf 'not a zip\n' > "${apk_root}/malformed.apk"
+expect_apk_rejected malformed --apk "${apk_root}/malformed.apk"
+
+cat > "${apk_root}/bin/adb" <<'EOF_ADB'
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "${1:-}" == "-s" ]]; then
+  shift 2
+fi
+cmd="${1:-}"
+shift || true
+case "${cmd}" in
+  get-state)
+    printf 'device\n'
+    ;;
+  shell)
+    script="$(cat)"
+    if [[ "${script}" == "id -u" ]]; then
+      printf '0\n'
+      exit 0
+    fi
+    if [[ "${FAKE_HASH_EXIT:-0}" != 0 ]]; then
+      exit "${FAKE_HASH_EXIT}"
+    fi
+    FAKE_SCRIPT="${script}" python3 - "${FAKE_HASH_FILE:?}" "${FAKE_HASH_MODE:-match}" <<'PY'
+import os, pathlib, sys
+mode = sys.argv[2]
+script = os.environ["FAKE_SCRIPT"]
+for line in pathlib.Path(sys.argv[1]).read_text(encoding="utf-8").splitlines():
+    remote, digest = line.split("\t")
+    if "hash_one '" + remote + "'" not in script and 'hash_one "' + remote + '"' not in script:
+        continue
+    if mode == "wrong" and remote.endswith("pixel-ticket-root-keyboard"):
+        digest = "0" * 64
+    elif mode == "unknown" and remote.endswith("pixel-ticket-root-keyboard"):
+        digest = "UNKNOWN"
+    print(digest)
+PY
+    ;;
+  *)
+    echo "unsupported adb invocation: ${cmd}" >&2
+    exit 1
+    ;;
+esac
+EOF_ADB
+chmod +x "${apk_root}/bin/adb"
+fresh_log="${apk_root}/fresh.log"
+if ! PATH="${apk_root}/bin:${PATH}" FAKE_HASH_FILE="${hash_file}" PIXEL_TRANSPORT=adb \
+  "${HELPER_SCRIPT}" --device fake-device --apk "${apk_path}" --scope ticket_screen >"${fresh_log}" 2>&1; then
+  echo "FAIL: matching selected APK bytes should be fresh" >&2
+  cat "${fresh_log}" >&2
+  exit 1
+fi
+if ! rg -q '^FRESH ' "${fresh_log}"; then
+  echo "FAIL: matching selected APK bytes did not report FRESH" >&2
+  cat "${fresh_log}" >&2
+  exit 1
+fi
+stale_log="${apk_root}/stale.log"
+stale_rc=0
+PATH="${apk_root}/bin:${PATH}" FAKE_HASH_FILE="${hash_file}" FAKE_HASH_MODE=wrong PIXEL_TRANSPORT=adb \
+  "${HELPER_SCRIPT}" --device fake-device --apk "${apk_path}" --scope ticket_screen >"${stale_log}" 2>&1 || stale_rc=$?
+if [[ "${stale_rc}" != 3 ]] || rg -q '^FRESH ' "${stale_log}"; then
+  echo "FAIL: differing selected APK bytes must be stale without claiming FRESH" >&2
+  cat "${stale_log}" >&2
+  exit 1
+fi
+unknown_log="${apk_root}/unknown.log"
+unknown_rc=0
+PATH="${apk_root}/bin:${PATH}" FAKE_HASH_FILE="${hash_file}" FAKE_HASH_MODE=unknown PIXEL_TRANSPORT=adb \
+  "${HELPER_SCRIPT}" --device fake-device --apk "${apk_path}" --scope ticket_screen >"${unknown_log}" 2>&1 || unknown_rc=$?
+if [[ "${unknown_rc}" == 0 ]] || rg -q '^FRESH ' "${unknown_log}"; then
+  echo "FAIL: an unusable remote hash must not report FRESH" >&2
+  cat "${unknown_log}" >&2
+  exit 1
+fi
+enum_log="${apk_root}/enum.log"
+enum_rc=0
+PATH="${apk_root}/bin:${PATH}" FAKE_HASH_FILE="${hash_file}" FAKE_HASH_MODE=unknown PIXEL_TRANSPORT=adb \
+  "${HELPER_SCRIPT}" --device fake-device --apk "${apk_root}/malformed.apk" --scope ticket_screen >"${enum_log}" 2>&1 || enum_rc=$?
+if [[ "${enum_rc}" == 0 ]] || rg -q '^FRESH ' "${enum_log}" || rg -q 'hash_one' "${enum_log}"; then
+  echo "FAIL: a malformed selected APK reached remote hashing or reported FRESH" >&2
+  cat "${enum_log}" >&2
+  exit 1
+fi
+rm -rf "${apk_root}"
+
+echo "PASS: selected APK freshness reads the fixed allowlist and fails closed"
