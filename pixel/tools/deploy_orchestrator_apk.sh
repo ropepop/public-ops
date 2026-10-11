@@ -1084,16 +1084,24 @@ collect_component_redeploy_timeout_summary() {
       ;;
   esac
 
+  local -a resume_argv=()
   local resume_command="" quoted=""
+  pixel_transport_append_cli_args resume_argv
+  resume_argv+=(
+    --skip-build
+    --profile "${PROFILE}"
+    --action redeploy_component
+    --component "${COMPONENT}"
+    --component-release-dir "${COMPONENT_RELEASE_DIR}"
+  )
+  if [[ -n "${SELECTED_APK_ORIGINAL}" ]]; then
+    resume_argv+=(--apk "${SELECTED_APK_ORIGINAL}")
+  fi
   printf -v resume_command '%q' "${PIXEL_ROOT}/tools/deploy_orchestrator_apk.sh"
-  for quoted in --skip-build --profile "${PROFILE}" --action redeploy_component --component "${COMPONENT}" --component-release-dir "${COMPONENT_RELEASE_DIR}"; do
+  for quoted in "${resume_argv[@]}"; do
     printf -v quoted '%q' "${quoted}"
     resume_command+=" ${quoted}"
   done
-  if [[ -n "${SELECTED_APK_ORIGINAL}" ]]; then
-    printf -v quoted '%q' "${SELECTED_APK_ORIGINAL}"
-    resume_command+=" --apk ${quoted}"
-  fi
   cat <<EOF
 intent_marker_seen=${ACTION_RESULT_LOG_MARKER_SEEN}
 artifact_staged=${manifest_staged}

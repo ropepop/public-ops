@@ -272,14 +272,12 @@ for line in pathlib.Path(sys.argv[1]).read_text(encoding="utf-8").splitlines():
         continue
     remote, digest = line.split("\t", 1)
     wanted[remote] = digest
-count_path = pathlib.Path(sys.argv[2]) / "asset-hash-count"
-count = int(count_path.read_text()) if count_path.is_file() else 0
-count += 1
-count_path.write_text(str(count))
-stale_once = os.environ.get("FAKE_ASSET_STALE_ONCE") == "1" and count == 1
+commands = pathlib.Path(sys.argv[2], "commands").read_text(encoding="utf-8") if pathlib.Path(sys.argv[2], "commands").is_file() else ""
+accepted = any(line == "dispatch" for line in commands.splitlines())
+stay_stale = os.environ.get("FAKE_ASSET_STAY_STALE") == "1" or not accepted
 for remote in re.findall(r"hash_one '([^']*)'", script):
     digest = wanted.get(remote, "UNKNOWN")
-    if stale_once and remote.endswith("pixel-ticket-root-keyboard"):
+    if stay_stale and remote.endswith("pixel-ticket-root-keyboard"):
         digest = "0" * 64
     print(digest)
 PY
@@ -404,7 +402,7 @@ run_script() {
   DEPLOY_TIMING_REPORTER="${TIMING_REPORTER}" \
   DEPLOY_TIMING_CAPTURE="${TIMING_CAPTURE}" \
   DEPLOY_TIMING_TEST_SLEEP="${DEPLOY_TIMING_TEST_SLEEP:-0}" \
-  PIXEL_APKSIGNER="${TMP_ROOT}/bin/apksigner" \
+  PIXEL_APKSIGNER="${PIXEL_APKSIGNER:-${TMP_ROOT}/bin/apksigner}" \
   FAKE_ASSET_HASH_FILE="${FAKE_ASSET_HASH_FILE:-${ASSET_HASH_FILE}}" \
   "$@"
 }
@@ -500,8 +498,9 @@ for action in health health_component; do
   mv "${TEST_ROOT}/android/app/build/outputs/apk/debug/app-debug.apk" "${TMP_ROOT}/hidden-debug.apk"
   : > "${TMP_ROOT}/state/commands"
   set +e
-  FAKE_DISPATCH_OUTPUT='' run_script "${TEST_ROOT}/tools/deploy_orchestrator_apk.sh" \
-    --device fake-device --skip-build "${health_args[@]}" >"${TMP_ROOT}/health-no-apk-${action}.log" 2>&1
+  PIXEL_APKSIGNER="${TMP_ROOT}/missing-apksigner" FAKE_DISPATCH_OUTPUT='' \
+    run_script "${TEST_ROOT}/tools/deploy_orchestrator_apk.sh" \
+    --device fake-device "${health_args[@]}" >"${TMP_ROOT}/health-no-apk-${action}.log" 2>&1
   health_no_apk_rc=$?
   set -e
   mv "${TMP_ROOT}/hidden-debug.apk" "${TEST_ROOT}/android/app/build/outputs/apk/debug/app-debug.apk"
@@ -882,9 +881,10 @@ timeout_apk_rc=$?
 set -e
 if [[ "${timeout_apk_rc}" == 0 ]] || ! rg -Fq 'Redeploy recovery summary:' "${TMP_ROOT}/selected-timeout.log" || \
   ! rg -Fq "selectedhash=${selected_hash}" "${TMP_ROOT}/selected-timeout.log" || \
-  ! rg -Fq -- "--action redeploy_component --component ssh" "${TMP_ROOT}/selected-timeout.log" || \
+  ! rg -Fq -- "--transport auto --device fake-device --ssh-port 2222" "${TMP_ROOT}/selected-timeout.log" || \
+  ! rg -Fq -- "--skip-build --profile fast --action redeploy_component --component ssh" "${TMP_ROOT}/selected-timeout.log" || \
   ! rg -Fq -- "--apk $(printf '%q' "${selected_apk}")" "${TMP_ROOT}/selected-timeout.log"; then
-  echo "FAIL: timeout recovery lost the original selected path, hash, or admitted action" >&2
+  echo "FAIL: timeout recovery lost the transport identity, original path, hash, or admitted action" >&2
   cat "${TMP_ROOT}/selected-timeout.log" >&2
   exit 1
 fi
@@ -997,27 +997,38 @@ if [[ "${mismatch_rc}" == 0 ]] || [[ "$(rg -c '^install -r ' "${TMP_ROOT}/state/
   exit 1
 fi
 
-: > "${TMP_ROOT}/state/commands"
-rm -f "${TMP_ROOT}/state/apk-installed" "${TMP_ROOT}/state/asset-hash-count"
-post_tmp="$(mktemp -d "${TMP_ROOT}/post-status.XXXXXX")"
-set +e
-TMPDIR="${post_tmp}" FAKE_PM_OUTPUT='' FAKE_POST_PM_EXIT=17 FAKE_DISPATCH_OUTPUT='' \
-  run_script "${TEST_ROOT}/tools/deploy_orchestrator_apk.sh" \
-  --device fake-device --apk "${selected_apk}" --action redeploy_component --component ssh \
-  --component-release-dir "${TEST_ROOT}/release" >"${TMP_ROOT}/post-status.log" 2>&1
-post_status_rc=$?
-set -e
-if [[ "${post_status_rc}" != 17 ]] || [[ "$(rg -c '^install -r ' "${TMP_ROOT}/state/commands")" != 1 ]] || \
-  rg -q '^dispatch$' "${TMP_ROOT}/state/commands" || \
-  find "${post_tmp}" -maxdepth 1 -type d -name 'pixel-selected-apk.*' | grep -q .; then
-  echo "FAIL: post-install observation did not keep status 17 without dispatch" >&2
-  cat "${TMP_ROOT}/post-status.log" >&2
-  cat "${TMP_ROOT}/state/commands" >&2
-  exit 1
-fi
+for post_case in 'pm 17' 'hash 9'; do
+  read -r post_kind post_status <<<"${post_case}"
+  : > "${TMP_ROOT}/state/commands"
+  rm -f "${TMP_ROOT}/state/apk-installed" "${TMP_ROOT}/state/asset-hash-count"
+  post_tmp="$(mktemp -d "${TMP_ROOT}/post-status.XXXXXX")"
+  post_pm_exit=""
+  post_hash_exit=""
+  if [[ "${post_kind}" == pm ]]; then
+    post_pm_exit="${post_status}"
+  else
+    post_hash_exit="${post_status}"
+  fi
+  set +e
+  TMPDIR="${post_tmp}" FAKE_PM_OUTPUT='' FAKE_POST_PM_EXIT="${post_pm_exit}" FAKE_POST_HASH_EXIT="${post_hash_exit}" \
+    FAKE_DISPATCH_OUTPUT='' \
+    run_script "${TEST_ROOT}/tools/deploy_orchestrator_apk.sh" \
+    --device fake-device --apk "${selected_apk}" --action redeploy_component --component ssh \
+    --component-release-dir "${TEST_ROOT}/release" >"${TMP_ROOT}/post-status-${post_kind}.log" 2>&1
+  post_status_rc=$?
+  set -e
+  if [[ "${post_status_rc}" != "${post_status}" ]] || [[ "$(rg -c '^install -r ' "${TMP_ROOT}/state/commands")" != 1 ]] || \
+    rg -q '^dispatch$' "${TMP_ROOT}/state/commands" || \
+    find "${post_tmp}" -maxdepth 1 -type d -name 'pixel-selected-apk.*' | grep -q .; then
+    echo "FAIL: post-install ${post_kind} observation did not keep status ${post_status} without dispatch" >&2
+    cat "${TMP_ROOT}/post-status-${post_kind}.log" >&2
+    cat "${TMP_ROOT}/state/commands" >&2
+    exit 1
+  fi
+done
 rm -f "${TMP_ROOT}/state/asset-hash-count" "${TMP_ROOT}/state/apk-installed"
 : > "${TMP_ROOT}/state/commands"
-if ! FAKE_APK_HASH="${selected_hash}" FAKE_ASSET_STALE_ONCE=1 FAKE_ACTION_RESULT_MODE=success \
+if ! FAKE_APK_HASH="${selected_hash}" FAKE_ACTION_RESULT_MODE=success \
   FAKE_DISPATCH_OUTPUT='Starting service: owned acceptance witness' \
   run_script "${TEST_ROOT}/tools/deploy_orchestrator_apk.sh" \
   --device fake-device --profile fast --apk "${selected_apk}" --action redeploy_component --component ssh \
@@ -1026,9 +1037,26 @@ if ! FAKE_APK_HASH="${selected_hash}" FAKE_ASSET_STALE_ONCE=1 FAKE_ACTION_RESULT
   cat "${TMP_ROOT}/repair.log" >&2
   exit 1
 fi
-if ! rg -Fq 'apk_refresh' "${TMP_ROOT}/repair.log" || rg -q '^install -r ' "${TMP_ROOT}/state/commands"; then
-  echo "FAIL: bounded repair did not reuse the signed selected bytes" >&2
+if ! rg -Fq 'apk_refresh' "${TMP_ROOT}/repair.log" || \
+  ! rg -Fq 'Runtime asset freshness after action: FRESH' "${TMP_ROOT}/repair.log" || \
+  rg -q '^install -r ' "${TMP_ROOT}/state/commands"; then
+  echo "FAIL: bounded repair did not reuse the signed selected bytes and recheck fresh" >&2
   cat "${TMP_ROOT}/repair.log" >&2
+  exit 1
+fi
+rm -f "${TMP_ROOT}/state/asset-hash-count" "${TMP_ROOT}/state/apk-installed"
+: > "${TMP_ROOT}/state/commands"
+set +e
+FAKE_APK_HASH="${selected_hash}" FAKE_ASSET_STAY_STALE=1 FAKE_ACTION_RESULT_MODE=success \
+  FAKE_DISPATCH_OUTPUT='Starting service: owned acceptance witness' \
+  run_script "${TEST_ROOT}/tools/deploy_orchestrator_apk.sh" \
+  --device fake-device --profile fast --apk "${selected_apk}" --action redeploy_component --component ssh \
+  --component-release-dir "${TEST_ROOT}/release" >"${TMP_ROOT}/repair-stale.log" 2>&1
+repair_stale_rc=$?
+set -e
+if [[ "${repair_stale_rc}" == 0 ]] || rg -Fq 'Runtime asset freshness after action: FRESH' "${TMP_ROOT}/repair-stale.log"; then
+  echo "FAIL: a stale post-repair observation was accepted as fresh" >&2
+  cat "${TMP_ROOT}/repair-stale.log" >&2
   exit 1
 fi
 rm -f "${TMP_ROOT}/state/asset-hash-count" "${TMP_ROOT}/state/apk-installed"
@@ -1048,7 +1076,7 @@ fi
 rm -f "${TMP_ROOT}/state/asset-hash-count" "${TMP_ROOT}/state/apk-installed"
 : > "${TMP_ROOT}/state/commands"
 set +e
-FAKE_APK_HASH="${selected_hash}" FAKE_ASSET_STALE_ONCE=1 \
+FAKE_APK_HASH="${selected_hash}" \
   run_script "${TEST_ROOT}/tools/deploy_orchestrator_apk.sh" \
   --device fake-device --profile fast --apk "${selected_apk}" --action start_component --component ssh \
   >"${TMP_ROOT}/lifecycle-stale.log" 2>&1
