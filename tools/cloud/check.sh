@@ -126,6 +126,30 @@ for component in $components; do
       bash automation/task-executor/scripts/drain_runner_smoke_test.sh ;;
     pixel-android)
       pixel_environment
+      provenance_status=0
+      provenance_output="$(bash "$ROOT/pixel/tools/build_orchestrator_apk.sh" --print-provenance)" || provenance_status=$?
+      if (( provenance_status != 0 )); then
+        exit "$provenance_status"
+      fi
+      provenance_count=0
+      while IFS='=' read -r provenance_field provenance_value || [[ -n "$provenance_field" ]]; do
+        case "$provenance_field" in
+          '') continue ;;
+          ORCHESTRATOR_RELEASE_ID|ORCHESTRATOR_SOURCE_COMMIT|ORCHESTRATOR_SOURCE_DIRTY|ORCHESTRATOR_BUILD_TIME)
+            [[ -n "$provenance_value" ]] || { echo 'Incomplete orchestrator provenance.' >&2; exit 1; }
+            export "$provenance_field=$provenance_value"
+            provenance_count=$((provenance_count + 1))
+            ;;
+          *)
+            echo 'Incomplete orchestrator provenance.' >&2
+            exit 1
+            ;;
+        esac
+      done <<<"$provenance_output"
+      if (( provenance_count != 4 )); then
+        echo 'Incomplete orchestrator provenance.' >&2
+        exit 1
+      fi
       pixel_history
       (cd pixel/android && ./gradlew test :app:assembleDebug :app:assembleDebugAndroidTest --console=plain)
       for parity in pixel/android/pixel-health/tests/run-*.sh; do

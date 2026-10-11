@@ -93,7 +93,7 @@ python_binary="$(command -v python3)"
 "$python_binary" - "$fixture/bin" "$python_binary" <<'PY'
 import pathlib, sys
 directory = pathlib.Path(sys.argv[1])
-program = '''#!%s
+program = '''#!%s -S
 import json, os, pathlib, sys
 assert 'OPS_FUTURE_RUNTIME_SECRET' not in os.environ, 'Unknown runtime input reached an upstream tool'
 assert 'OPS_TICKET_SESSION_TOKEN' not in os.environ, 'Browser token reached an upstream tool'
@@ -278,3 +278,181 @@ done
 [[ "$failed" == 0 ]] || exit 1
 
 echo 'Cloud environment checks passed: installed Brave reuse/fallback/overrides, native cache reuse/fallback, preservation, Mac behavior, no-sudo Linux profile prerequisites and runtime-input isolation at setup/build tools.'
+
+# Real pixel-android entrypoint: one provenance is shared by Gradle and every parity child.
+repo_root="$(cd "$(dirname "$source_env")/../.." && pwd)"
+provenance_repo="$fixture/provenance-repo"
+git clone --shared --no-checkout --quiet "$repo_root" "$provenance_repo"
+mkdir -p "$provenance_repo/tools/cloud" "$provenance_repo/pixel/tools" "$provenance_repo/pixel/android/pixel-health/tests"
+cp "$repo_root/tools/cloud/check.sh" "$provenance_repo/tools/cloud/check.sh"
+cp "$repo_root/pixel/tools/build_orchestrator_apk.sh" "$provenance_repo/pixel/tools/build_orchestrator_apk.sh"
+cat > "$provenance_repo/tools/cloud/env.sh" <<'ENV'
+#!/usr/bin/env bash
+cloud_components() {
+  case "${1:-all}" in
+    pixel-android) printf '%s\n' "$1" ;;
+    *) printf 'fixture component rejected\n' >&2; return 2 ;;
+  esac
+}
+pixel_environment() { :; }
+ENV
+mkdir -p "$fixture/provenance-bin"
+printf '0\n' > "$fixture/provenance.clock"
+cat > "$fixture/provenance-bin/date" <<'DATE'
+#!/bin/bash
+if [[ "${1-}" != -u ]]; then
+  echo 'unexpected date invocation' >&2
+  exit 1
+fi
+tick=0
+[[ -f "${PROVENANCE_CLOCK}" ]] && tick="$(cat "$PROVENANCE_CLOCK")"
+case "${2-}" in
+  '+%Y%m%dT%H%M%SZ')
+    if [[ "$tick" == 0 ]]; then printf '20260101T000000Z\n'; else printf '20260101T000001Z\n'; fi ;;
+  '+%Y-%m-%dT%H:%M:%SZ')
+    if [[ "$tick" == 0 ]]; then printf '2026-01-01T00:00:00Z\n'; else printf '2026-01-01T00:00:01Z\n'; fi ;;
+  *) echo 'unexpected date invocation' >&2; exit 1 ;;
+esac
+DATE
+chmod 0755 "$fixture/provenance-bin/date"
+cat > "$provenance_repo/pixel/android/gradlew" <<'GRADLE'
+#!/bin/bash
+{
+  printf 'CHILD gradle\n'
+  printf 'RELEASE %s\n' "${ORCHESTRATOR_RELEASE_ID-UNSET}"
+  printf 'COMMIT %s\n' "${ORCHESTRATOR_SOURCE_COMMIT-UNSET}"
+  printf 'DIRTY %s\n' "${ORCHESTRATOR_SOURCE_DIRTY-UNSET}"
+  printf 'TIME %s\n' "${ORCHESTRATOR_BUILD_TIME-UNSET}"
+  if [[ -n "${OPS_TICKET_SESSION_TOKEN+x}${OPS_ANDROID_KEYSTORE_FILE+x}${OPS_SPACETIME_PUBLISH_TOKEN+x}" ]]; then
+    printf 'CREDENTIAL present\n'
+  else
+    printf 'CREDENTIAL absent\n'
+  fi
+} >> "$PROVENANCE_LOG"
+tick=0
+[[ -f "$PROVENANCE_CLOCK" ]] && tick="$(cat "$PROVENANCE_CLOCK")"
+printf '%s\n' "$((tick + 1))" > "$PROVENANCE_CLOCK"
+GRADLE
+chmod 0755 "$provenance_repo/pixel/android/gradlew"
+rm -f "$provenance_repo"/pixel/android/pixel-health/tests/run-*.sh
+for parity_name in run-first-parity.sh run-second-parity.sh; do
+  cat > "$provenance_repo/pixel/android/pixel-health/tests/$parity_name" <<'PARITY'
+#!/bin/bash
+{
+  printf 'CHILD %s\n' "$(basename "$0")"
+  printf 'RELEASE %s\n' "${ORCHESTRATOR_RELEASE_ID-UNSET}"
+  printf 'COMMIT %s\n' "${ORCHESTRATOR_SOURCE_COMMIT-UNSET}"
+  printf 'DIRTY %s\n' "${ORCHESTRATOR_SOURCE_DIRTY-UNSET}"
+  printf 'TIME %s\n' "${ORCHESTRATOR_BUILD_TIME-UNSET}"
+  if [[ -n "${OPS_TICKET_SESSION_TOKEN+x}${OPS_ANDROID_KEYSTORE_FILE+x}${OPS_SPACETIME_PUBLISH_TOKEN+x}" ]]; then
+    printf 'CREDENTIAL present\n'
+  else
+    printf 'CREDENTIAL absent\n'
+  fi
+} >> "$PROVENANCE_LOG"
+tick=0
+[[ -f "$PROVENANCE_CLOCK" ]] && tick="$(cat "$PROVENANCE_CLOCK")"
+printf '%s\n' "$((tick + 1))" > "$PROVENANCE_CLOCK"
+PARITY
+  chmod 0755 "$provenance_repo/pixel/android/pixel-health/tests/$parity_name"
+done
+git -C "$provenance_repo" add -A
+git -C "$provenance_repo" -c user.email='user@example.invalid' -c user.name='provenance' commit --quiet -m 'Disposable provenance fixture'
+provenance_log="$fixture/provenance.log"
+run_provenance_check() {
+  : > "$provenance_log"
+  env -u ORCHESTRATOR_RELEASE_ID -u ORCHESTRATOR_SOURCE_COMMIT -u ORCHESTRATOR_SOURCE_DIRTY -u ORCHESTRATOR_BUILD_TIME \
+    HOME="$fixture/home" PATH="$fixture/provenance-bin:/usr/bin:/bin" PROVENANCE_LOG="$provenance_log" \
+    PROVENANCE_CLOCK="$fixture/provenance.clock" \
+    OPS_TICKET_SESSION_TOKEN='disposable-session-marker' \
+    OPS_ANDROID_KEYSTORE_FILE="$fixture/keystore" \
+    OPS_SPACETIME_PUBLISH_TOKEN='disposable-publisher-marker' \
+    "$@" \
+    bash "$provenance_repo/tools/cloud/check.sh" pixel-android
+}
+assert_same_provenance() {
+  local expected_commit="$1" expected_dirty="$2"
+  "$python_binary" - "$provenance_log" "$expected_commit" "$expected_dirty" <<'PY'
+import pathlib, sys
+rows=[]
+current={}
+for line in pathlib.Path(sys.argv[1]).read_text().splitlines():
+    kind, value = line.split(' ', 1)
+    if kind=='CHILD':
+        if current: rows.append(current)
+        current={'child': value}
+    else:
+        current[kind]=value
+if current: rows.append(current)
+names=[row['child'] for row in rows]
+if names!=['gradle','run-first-parity.sh','run-second-parity.sh']:
+    raise SystemExit('provenance children were missing or reordered: '+repr(names))
+fields=('RELEASE','COMMIT','DIRTY','TIME')
+first={field: rows[0][field] for field in fields}
+if any(row[field]!=first[field] for row in rows for field in fields):
+    raise SystemExit('provenance changed between children')
+if any(value in ('', 'UNSET') for value in first.values()):
+    raise SystemExit('provenance field was missing')
+if first['COMMIT']!=sys.argv[2] or first['DIRTY']!=sys.argv[3]:
+    raise SystemExit('provenance did not follow Git truth')
+if any(row['CREDENTIAL']!='absent' for row in rows):
+    raise SystemExit('credential reached a provenance child')
+PY
+}
+run_provenance_check
+clean_commit="$(git -C "$provenance_repo" rev-parse HEAD)"
+assert_same_provenance "$clean_commit" false
+first_time="$(awk '/^TIME /{print substr($0,6); exit}' "$provenance_log")"
+first_release="$(awk '/^RELEASE /{print substr($0,9); exit}' "$provenance_log")"
+[[ "$first_time" == 2026-01-01T00:00:00Z && "$first_release" == local-20260101T000000Z ]] || {
+  echo 'The first check did not use the initial fixture clock.' >&2
+  exit 1
+}
+[[ "$(cat "$fixture/provenance.clock")" != 0 ]] || { echo 'Parity did not run after the fixture clock advanced.' >&2; exit 1; }
+run_provenance_check
+second_time="$(awk '/^TIME /{print substr($0,6); exit}' "$provenance_log")"
+second_release="$(awk '/^RELEASE /{print substr($0,9); exit}' "$provenance_log")"
+assert_same_provenance "$clean_commit" false
+[[ "$second_time" == 2026-01-01T00:00:01Z && "$second_release" == local-20260101T000001Z ]] || {
+  echo 'A later check reused the previous release identity.' >&2
+  exit 1
+}
+printf 'untracked\n' > "$provenance_repo/pixel/untracked-provenance"
+run_provenance_check
+assert_same_provenance "$clean_commit" true
+rm -f "$provenance_repo/pixel/untracked-provenance"
+override_release='rel id=kept'
+override_commit='commit value'
+override_time='2020-01-02T03:04:05Z'
+run_provenance_check \
+  ORCHESTRATOR_RELEASE_ID="$override_release" \
+  ORCHESTRATOR_SOURCE_COMMIT="$override_commit" \
+  ORCHESTRATOR_SOURCE_DIRTY='false' \
+  ORCHESTRATOR_BUILD_TIME="$override_time"
+"$python_binary" - "$provenance_log" "$override_release" "$override_commit" "$override_time" <<'PY'
+import pathlib, sys
+text=pathlib.Path(sys.argv[1]).read_text().splitlines()
+def values(prefix):
+    return [line.split(' ', 1)[1] for line in text if line.startswith(prefix)]
+if values('RELEASE ')!=[sys.argv[2]]*3 or values('COMMIT ')!=[sys.argv[3]]*3 or values('DIRTY ')!=['false']*3 or values('TIME ')!=[sys.argv[4]]*3:
+    raise SystemExit('explicit provenance override was not preserved')
+PY
+run_provenance_check \
+  ORCHESTRATOR_RELEASE_ID= \
+  ORCHESTRATOR_SOURCE_COMMIT= \
+  ORCHESTRATOR_SOURCE_DIRTY= \
+  ORCHESTRATOR_BUILD_TIME=
+"$python_binary" - "$provenance_log" <<'PY'
+import pathlib, sys
+text=pathlib.Path(sys.argv[1]).read_text().splitlines()
+values=[line.split(' ', 1)[1] for line in text if line.startswith(('RELEASE ','COMMIT ','DIRTY ','TIME '))]
+if len(values)!=12 or any(value=='' or value=='UNSET' for value in values):
+    raise SystemExit('empty provenance reached a child')
+PY
+assert_same_provenance "$clean_commit" false
+: > "$provenance_log"
+if run_provenance_check ORCHESTRATOR_SOURCE_DIRTY='not-a-boolean'; then
+  echo 'Invalid dirty-state provenance reached a child.' >&2
+  exit 1
+fi
+[[ ! -s "$provenance_log" ]] || { echo 'Invalid dirty-state provenance started a child.' >&2; exit 1; }
