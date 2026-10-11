@@ -323,7 +323,12 @@ def train_isolation(base, cargo, env):
         'TRAIN_RELEASE_ID': 'release-b',
         'TRAIN_SOURCE_SHA256': 'cd' * 32,
     }
-    for name, value in replacements.items():
+    for index, (name, value) in enumerate(replacements.items()):
+        if index:
+            restored = artifacts({})
+            path, digest = library(pick(restored, 'train-lib', 'lib'))
+            check(pick(restored, 'train-lib', 'lib')['fresh'] is True and path == lib_path and digest == lib_hash, f'TRAIN isolation {name} baseline library')
+            check(produced() == ['250', *[baseline[field] for field in fields]], f'TRAIN isolation {name} baseline output')
         rows = artifacts({name: value})
         path, digest = library(pick(rows, 'train-lib', 'lib'))
         rebuilt = pick(rows, 'train-server-fixture', 'bin')
@@ -333,7 +338,6 @@ def train_isolation(base, cargo, env):
         expect[fields.index(name)] = value
         check(produced() == ['250', *expect], f'TRAIN isolation {name} output')
     check(artifacts({'TRAIN_COMMIT': ''}) and produced()[1] == '', 'TRAIN isolation explicit empty commit')
-    check(produced()[1] == '', 'TRAIN isolation empty survives')
     artifacts({'TRAIN_COMMIT': 'Rīga 🦀'})
     check(produced()[1] == 'Rīga 🦀', 'TRAIN isolation Unicode commit')
     artifacts({'TRAIN_COMMIT': 'line1\nline2'})
@@ -347,10 +351,14 @@ def train_isolation(base, cargo, env):
     direct = run([cargo, 'build', '--manifest-path', str(rust / 'Cargo.toml'), '--target-dir', str(target), '-j1'], work, env, timeout=180)
     check(direct.returncode == 0, f'TRAIN isolation direct: {direct.stderr.decode()[-800:]}')
     check(produced()[1:] == ['dev', 'unknown', 'unknown', 'unknown', 'unknown'], 'TRAIN isolation direct defaults')
+    restored = artifacts({})
+    path, digest = library(pick(restored, 'train-lib', 'lib'))
+    check(pick(restored, 'train-lib', 'lib')['fresh'] is True and path == lib_path and digest == lib_hash, 'TRAIN isolation pre-edit baseline library')
+    check(produced() == ['250', *[baseline[field] for field in fields]], 'TRAIN isolation pre-edit baseline output')
     (rust / 'src/lib.rs').write_text('pub fn marker() -> i32 { 251 }\n')
     changed = artifacts({})
     check(pick(changed, 'train-lib', 'lib')['fresh'] is False and pick(changed, 'train-server-fixture', 'bin')['fresh'] is False, 'TRAIN isolation export invalidates library and member')
-    check(produced()[0] == '251', 'TRAIN isolation executes 251')
+    check(produced() == ['251', *[baseline[field] for field in fields]], 'TRAIN isolation executes 251 with unchanged metadata')
 
 
 def main():

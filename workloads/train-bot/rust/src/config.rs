@@ -526,7 +526,7 @@ mod tests {
             serde_json::to_value(absent).unwrap(),
             serde_json::to_value(populated).unwrap(),
         ] {
-            for key in ["commit", "buildTime", "dirty", "releaseId", "sourceSha256"] {
+            for key in ["commit", "build_time", "dirty", "release_id", "source_sha256"] {
                 assert!(value.get(key).is_none(), "{key}");
             }
         }
