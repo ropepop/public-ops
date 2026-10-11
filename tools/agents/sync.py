@@ -10,7 +10,8 @@ import sys
 
 
 def git(*args, check=True):
-    env = {key: value for key, value in os.environ.items() if not key.startswith('OPS_')}
+    env = {key: value for key, value in os.environ.items()
+           if not key.startswith('OPS_') and key != 'ARBUZAS_TICKET_REMOTE_SERVICE_EVENT_TOKEN'}
     result = subprocess.run(['git', '--literal-pathspecs', *args], capture_output=True, text=True, env=env)
     if check and result.returncode:
         raise RuntimeError(f'Git {args[0]} failed; work retained. Inspect authentication, network or hooks locally without exposing credentials.')

@@ -2,7 +2,7 @@
 set -euo pipefail
 # Source checks and upstream build programs must not receive deployment credentials.
 for runtime_input in ${!OPS_@}; do unset "$runtime_input"; done
-unset runtime_input
+unset runtime_input ARBUZAS_TICKET_REMOTE_SERVICE_EVENT_TOKEN
 # Disposable fixture files use their canonical public modes on every host.
 umask 022
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

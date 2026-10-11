@@ -97,6 +97,7 @@ program = '''#!%s -S
 import json, os, sys
 assert 'OPS_FUTURE_RUNTIME_SECRET' not in os.environ, 'Unknown runtime input reached an upstream tool'
 assert 'OPS_TICKET_SESSION_TOKEN' not in os.environ, 'Browser token reached an upstream tool'
+assert 'ARBUZAS_TICKET_REMOTE_SERVICE_EVENT_TOKEN' not in os.environ, 'Service event token reached an upstream tool'
 assert os.environ['HTTP_PROXY']=='http://fixture.invalid:8123', 'Proxy input changed'
 assert os.environ['SSH_AUTH_SOCK']==os.environ['FIXTURE_AGENT'], 'Authentication input changed'
 assert os.environ['GIT_CONFIG_COUNT']=='0' and os.environ['FIXTURE_ORDINARY_INPUT']=='retained', 'Ordinary input changed'
@@ -157,6 +158,7 @@ PY
 chmod 0755 "$fixture/bin/uname"
 ln -s "$(command -v sha256sum)" "$fixture/bin/sha256sum"
 export OPS_FUTURE_RUNTIME_SECRET='disposable-future-runtime-marker' OPS_TICKET_SESSION_TOKEN='disposable-session-marker'
+export ARBUZAS_TICKET_REMOTE_SERVICE_EVENT_TOKEN='disposable-service-event-marker'
 export HTTP_PROXY='http://fixture.invalid:8123' SSH_AUTH_SOCK="$fixture/agent" FIXTURE_AGENT="$fixture/agent"
 export GIT_CONFIG_COUNT=0 FIXTURE_ORDINARY_INPUT=retained FIXTURE_COMMAND_REPORT="$fixture/commands.jsonl"
 failed=0
@@ -385,6 +387,7 @@ PY
     { echo "sshd staging remained: $boundary" >&2; exit 1; }
 done
 [[ "$OPS_FUTURE_RUNTIME_SECRET" == disposable-future-runtime-marker && "$OPS_TICKET_SESSION_TOKEN" == disposable-session-marker ]] || exit 1
+[[ "$ARBUZAS_TICKET_REMOTE_SERVICE_EVENT_TOKEN" == disposable-service-event-marker ]] || exit 1
 [[ "$HTTP_PROXY" == http://fixture.invalid:8123 && "$SSH_AUTH_SOCK" == "$FIXTURE_AGENT" && "$GIT_CONFIG_COUNT" == 0 ]] || exit 1
 [[ "$failed" == 0 ]] || exit 1
 
@@ -439,7 +442,7 @@ fi
   printf 'COMMIT %s\n' "${ORCHESTRATOR_SOURCE_COMMIT-UNSET}"
   printf 'DIRTY %s\n' "${ORCHESTRATOR_SOURCE_DIRTY-UNSET}"
   printf 'TIME %s\n' "${ORCHESTRATOR_BUILD_TIME-UNSET}"
-  if [[ -n "${OPS_TICKET_SESSION_TOKEN+x}${OPS_ANDROID_KEYSTORE_FILE+x}${OPS_SPACETIME_PUBLISH_TOKEN+x}" ]]; then
+  if [[ -n "${OPS_TICKET_SESSION_TOKEN+x}${OPS_ANDROID_KEYSTORE_FILE+x}${OPS_SPACETIME_PUBLISH_TOKEN+x}${ARBUZAS_TICKET_REMOTE_SERVICE_EVENT_TOKEN+x}" ]]; then
     printf 'CREDENTIAL present\n'
   else
     printf 'CREDENTIAL absent\n'
@@ -461,7 +464,7 @@ for parity_name in run-first-parity.sh run-second-parity.sh; do
   printf 'COMMIT %s\n' "${ORCHESTRATOR_SOURCE_COMMIT-UNSET}"
   printf 'DIRTY %s\n' "${ORCHESTRATOR_SOURCE_DIRTY-UNSET}"
   printf 'TIME %s\n' "${ORCHESTRATOR_BUILD_TIME-UNSET}"
-  if [[ -n "${OPS_TICKET_SESSION_TOKEN+x}${OPS_ANDROID_KEYSTORE_FILE+x}${OPS_SPACETIME_PUBLISH_TOKEN+x}" ]]; then
+  if [[ -n "${OPS_TICKET_SESSION_TOKEN+x}${OPS_ANDROID_KEYSTORE_FILE+x}${OPS_SPACETIME_PUBLISH_TOKEN+x}${ARBUZAS_TICKET_REMOTE_SERVICE_EVENT_TOKEN+x}" ]]; then
     printf 'CREDENTIAL present\n'
   else
     printf 'CREDENTIAL absent\n'
@@ -505,6 +508,7 @@ run_provenance_check() {
     OPS_TICKET_SESSION_TOKEN='disposable-session-marker' \
     OPS_ANDROID_KEYSTORE_FILE="$fixture/keystore" \
     OPS_SPACETIME_PUBLISH_TOKEN='disposable-publisher-marker' \
+    ARBUZAS_TICKET_REMOTE_SERVICE_EVENT_TOKEN='disposable-service-event-marker' \
     "$@" \
     bash "$provenance_repo/tools/cloud/check.sh" pixel-android
 }
