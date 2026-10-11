@@ -634,9 +634,12 @@ import pathlib, sys
 text, init = sys.argv[1], sys.argv[2]
 rows=dict(line.split(' ', 1) for line in text.splitlines() if ' ' in line and not line.startswith('PIXEL_PARITY_INIT_SCRIPT='))
 tag=[line.split('=',1)[1] for line in text.splitlines() if line.startswith('PIXEL_PARITY_INIT_SCRIPT=')]
-if tag!=[str(pathlib.Path(init).resolve())] or rows.get('REF')!='historical-ref' or rows.get('SAMPLE')!='/tmp/custom sample.json':
+if len(tag)!=1 or rows.get('REF')!='historical-ref' or rows.get('SAMPLE')!='/tmp/custom sample.json':
     raise SystemExit('prepare-only shifted the historical ref or custom sample: '+text)
-if pathlib.Path(init).read_text()!='gradle.projectsEvaluated {}\n':
+emitted, init_path = pathlib.Path(tag[0]), pathlib.Path(init)
+if not emitted.is_absolute() or emitted.is_symlink() or not emitted.is_file() or emitted.resolve()!=init_path.resolve():
+    raise SystemExit('prepare-only shifted the historical ref or custom sample: '+text)
+if init_path.read_text()!='gradle.projectsEvaluated {}\n':
     raise SystemExit('prepare-only rewrote the init script')
 PY
 
