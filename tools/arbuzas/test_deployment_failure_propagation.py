@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Real phase callers must retain the first failure and parent-shell state."""
 from pathlib import Path
+import os
 import re
 import shlex
 import subprocess
@@ -74,6 +75,64 @@ printf 'status=%s\n' "$status"
 """, root)
     check(result.returncode == 0 and "status=71" in result.stdout, "metadata creation continued after failed tools copy")
     check(not (root / "release/release.env").exists(), "failed metadata preparation wrote release.env")
+
+    mirror = root / "mirror/etc/example.invalid/current"
+    mirror.mkdir(parents=True)
+    snapshot = mirror / "release.env"
+    inherited = "synthetic-existing-service-token"
+    forbidden_effect = root / "must-not-source-dotenv"
+    baseline = f"ARBUZAS_RELEASE_ID=active-release\nARBUZAS_TICKET_REMOTE_SERVICE_EVENT_TOKEN={inherited}\nUNRELATED=$(touch {shlex.quote(str(forbidden_effect))})\n"
+    metadata_setup = common + metadata_defaults + f"HOST_MIRROR_ROOT={shlex.quote(str(root / 'mirror'))}\n" + """
+previous_release_id=active-release
+remote_inline_shell() { printf '1001:1001\n'; }
+copy_tree_into_release() { :; }
+compute_release_source_commit() { printf 'metadata-test-commit'; }
+compute_release_source_dirty() { printf clean; }
+compute_release_source_sha256() { printf '%064d' 0; }
+validate_release_identity_values() { :; }
+"""
+    for binding, contents, expected, succeeds, fault in [
+        (None, baseline, inherited, True, None),
+        ("", baseline, inherited, True, None),
+        (None, baseline.replace(inherited, ""), "", True, None),
+        ("synthetic-explicit-token", None, "synthetic-explicit-token", True, None),
+        (None, None, None, False, None),
+        (None, baseline.replace("active-release", "stale-release"), None, False, None),
+        (None, baseline + f"ARBUZAS_TICKET_REMOTE_SERVICE_EVENT_TOKEN={inherited}\n", None, False, None),
+        (None, baseline + "ARBUZAS_RELEASE_ID=active-release\n", None, False, None),
+        (None, baseline, None, False, "public-mode"),
+        (None, baseline, None, False, "symlink"),
+        (None, baseline, None, False, "fifo"),
+    ]:
+        snapshot.unlink(missing_ok=True)
+        if contents is not None:
+            snapshot.write_text(contents)
+            snapshot.chmod(0o644 if fault == "public-mode" else 0o600)
+            if fault == "symlink":
+                linked = root / "linked-snapshot"
+                snapshot.rename(linked)
+                snapshot.symlink_to(linked)
+            elif fault == "fifo":
+                snapshot.unlink()
+                os.mkfifo(snapshot, 0o600)
+        target = root / "release/release.env"
+        target.write_text("prior-metadata-must-survive\n")
+        binding_setup = "unset ARBUZAS_TICKET_REMOTE_SERVICE_EVENT_TOKEN\n" if binding is None else f"ARBUZAS_TICKET_REMOTE_SERVICE_EVENT_TOKEN={shlex.quote(binding)}\n"
+        result = run(["prepare_local_release_metadata"], metadata_setup + binding_setup + """
+status=0
+run_timed_phase package_release prepare_local_release_metadata || status=$?
+printf 'status=%s\n' "$status"
+""", root)
+        if succeeds:
+            check(result.returncode == 0 and "status=0" in result.stdout, "valid service-token metadata preparation failed")
+            lines = target.read_text().splitlines()
+            check([line for line in lines if line.startswith("ARBUZAS_TICKET_REMOTE_SERVICE_EVENT_TOKEN=")] == [f"ARBUZAS_TICKET_REMOTE_SERVICE_EVENT_TOKEN={expected}"], "metadata lost the inherited token or explicit nonempty precedence")
+            check(target.stat().st_mode & 0o777 == 0o600, "preserved service-token metadata was not private")
+        else:
+            check(result.returncode == 0 and re.search(r"status=[1-9][0-9]*", result.stdout), "unsafe service-token snapshot was accepted")
+            check(target.read_text() == "prior-metadata-must-survive\n", "unsafe snapshot overwrote prior metadata")
+        check(inherited not in result.stdout + result.stderr and "synthetic-explicit-token" not in result.stdout + result.stderr, "service token leaked into metadata diagnostics")
+        check(not forbidden_effect.exists(), "metadata executed an unrelated dotenv entry")
 
     for owner in ["prepare_local_release_bundle", "prepare_local_fast_release_overlay"]:
         result = run([owner], common + """

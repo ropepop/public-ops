@@ -2404,6 +2404,7 @@ validate_release_identity_values() {
 
 prepare_local_release_metadata() {
   local runtime_ids runtime_uid runtime_gid
+  local ticket_service_event_token="${ARBUZAS_TICKET_REMOTE_SERVICE_EVENT_TOKEN:-}"
   runtime_ids="$(remote_inline_shell "printf '%s:%s\\n' \"\$(id -u)\" \"\$(id -g)\"")" || return $?
   IFS=: read -r runtime_uid runtime_gid <<< "${runtime_ids}"
   [[ "${runtime_uid}" =~ ^[1-9][0-9]*$ && "${runtime_gid}" =~ ^[1-9][0-9]*$ ]] || {
@@ -2421,6 +2422,38 @@ prepare_local_release_metadata() {
   ARBUZAS_RELEASE_SOURCE_DIRTY="$(compute_release_source_dirty)" || return $?
   ARBUZAS_RELEASE_SOURCE_SHA256="$(compute_release_source_sha256)" || return $?
   validate_release_identity_values || return $?
+
+  # An unrelated service deployment must retain Ticket's private logging token.
+  if [[ -z "${ticket_service_event_token}" ]]; then
+    ticket_service_event_token="$(python3 - "${HOST_MIRROR_ROOT}/etc/example.invalid/current/release.env" "${previous_release_id:-}" <<'PY'
+import os
+import stat
+import sys
+
+path, expected_release = sys.argv[1:]
+if not expected_release:
+    sys.exit("Cannot preserve service token without the active release identity")
+try:
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), encoding="utf-8") as source:
+        metadata = os.fstat(source.fileno())
+        if not stat.S_ISREG(metadata.st_mode) or stat.S_IMODE(metadata.st_mode) & 0o077:
+            sys.exit("Service-token snapshot must be a private regular file; run mirror-pull")
+        text = source.read()
+except (OSError, UnicodeError):
+    sys.exit("Cannot read service-token snapshot; run mirror-pull")
+keys = {"ARBUZAS_RELEASE_ID": [], "ARBUZAS_TICKET_REMOTE_SERVICE_EVENT_TOKEN": []}
+for line in text.splitlines():
+    key, separator, value = line.partition("=")
+    if separator and key in keys:
+        keys[key].append(value)
+if any(len(values) != 1 for values in keys.values()):
+    sys.exit("Invalid service-token snapshot; run mirror-pull")
+if keys["ARBUZAS_RELEASE_ID"][0] != expected_release:
+    sys.exit("Stale service-token snapshot; run mirror-pull")
+sys.stdout.write(keys["ARBUZAS_TICKET_REMOTE_SERVICE_EVENT_TOKEN"][0])
+PY
+)" || return $?
+  fi
 
   (
     umask 077
@@ -2460,7 +2493,7 @@ ARBUZAS_TICKET_REMOTE_CF_ACCESS_TEAM_DOMAIN=${ARBUZAS_TICKET_REMOTE_CF_ACCESS_TE
 ARBUZAS_TICKET_REMOTE_CF_ACCESS_AUDIENCE=${ARBUZAS_TICKET_REMOTE_CF_ACCESS_AUDIENCE:-}
 ARBUZAS_TICKET_REMOTE_SPACETIME_AUTH_ISSUER=${ARBUZAS_TICKET_REMOTE_SPACETIME_AUTH_ISSUER:-https://auth.spacetimedb.com/oidc}
 ARBUZAS_TICKET_REMOTE_SPACETIME_AUTH_CLIENT_ID=${ARBUZAS_TICKET_REMOTE_SPACETIME_AUTH_CLIENT_ID:-}
-ARBUZAS_TICKET_REMOTE_SERVICE_EVENT_TOKEN=${ARBUZAS_TICKET_REMOTE_SERVICE_EVENT_TOKEN:-}
+ARBUZAS_TICKET_REMOTE_SERVICE_EVENT_TOKEN=${ticket_service_event_token}
 OPERATIONAL_LOGGING_HOST=${OPERATIONAL_LOGGING_HOST:-https://maincloud.spacetimedb.com}
 OPERATIONAL_LOGGING_DATABASE=${OPERATIONAL_LOGGING_DATABASE:-operational-logging-prod}
 ARBUZAS_CLOUDFLARED_IMAGE=${ARBUZAS_CLOUDFLARED_IMAGE}

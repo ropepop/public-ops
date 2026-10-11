@@ -97,7 +97,8 @@ def stage(destination, native, services=None, metadata_only=False, source=REPO):
         command += "COMPOSE_TARGET_SERVICES=(" + shlex.join(services) + ")\n"
         command += "prepare_local_fast_release_overlay\n"
     env = {key: os.environ[key] for key in ("PATH", "HOME", "TMPDIR", "LANG") if key in os.environ}
-    env.update(REPO_ROOT=str(source), ARBUZAS_RELEASE_DIR=str(destination), ARBUZAS_RELEASE_ID="fixture")
+    env.update(REPO_ROOT=str(source), ARBUZAS_RELEASE_DIR=str(destination), ARBUZAS_RELEASE_ID="fixture",
+               ARBUZAS_TICKET_REMOTE_SERVICE_EVENT_TOKEN="synthetic-release-source-token")
     return subprocess.run(["bash", "-c", command], env=env, capture_output=True, timeout=120)
 
 
