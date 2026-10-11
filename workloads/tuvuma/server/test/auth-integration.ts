@@ -16,7 +16,9 @@ const temporary=await mkdtemp(join(tmpdir(),'tuvuma-auth-'));
 const config=join(temporary,'cli.toml');
 const cli=(args:string[])=>execFileSync('spacetime',['--config-path',config,...args,'--server',db,'--no-config'],{stdio:'pipe'});
 const connections:DbConnection[]=[];
-let uploadToken='',server:ChildProcess|undefined,provider:ReturnType<typeof createServer>|undefined,current='',published=false,deleted=false,cleaning:Promise<void>|undefined,passed=false;
+let uploadToken='',server:ChildProcess|undefined,provider:ReturnType<typeof createServer>|undefined,current='',published=false,deleted=false,cleaning:Promise<void>|undefined,passed=false,cancelled=false;
+const writes=new Set<Promise<unknown>>();
+const live=()=>{if(cancelled)throw new Error('Auth integration test cancelled');};
 async function stop(child?:ChildProcess){
   if(!child||child.exitCode!==null||child.signalCode!==null)return;
   const exited=new Promise(done=>child.once('exit',done));
@@ -32,10 +34,10 @@ function cleanup(){
       await stop(server);
       if(provider?.listening){provider.closeAllConnections();await new Promise(done=>provider!.close(done));}
       if(published&&!deleted){cli(['delete',name,'--yes']);deleted=true;}
-    }finally{await rm(temporary,{recursive:true,force:true});}
+    }finally{await Promise.allSettled(writes);await rm(temporary,{recursive:true,force:true});}
   })();
 }
-for(const[signal,code]of[['SIGINT',130],['SIGTERM',143]] as const)process.once(signal,()=>{cleanup().finally(()=>process.exit(code));});
+for(const[signal,code]of[['SIGINT',130],['SIGTERM',143]] as const)process.once(signal,()=>{cancelled=true;cleanup().finally(()=>process.exit(code));});
 const base='http://127.0.0.1:9363',audience='tuvuma-security-test';
 let keys:Awaited<ReturnType<typeof generateKeyPair>>,jwk:Awaited<ReturnType<typeof exportJWK>>;
 const codes=new Map<string,{nonce:string,challenge:string,redirect:string}>();
@@ -60,11 +62,11 @@ provider=createServer(async(req,res)=>{
   }
   res.statusCode=404;res.end('{}');
 });
-async function connect(token?:string):Promise<{conn:DbConnection,token:string}>{return new Promise((yes,no)=>DbConnection.builder().withUri(db).withDatabaseName(name).withToken(token).withCompression('none').onConnect((conn,_id,token)=>{connections.push(conn);yes({conn,token});}).onConnectError((_ctx,error)=>no(error)).build());}
+async function connect(token?:string):Promise<{conn:DbConnection,token:string}>{live();return new Promise((yes,no)=>DbConnection.builder().withUri(db).withDatabaseName(name).withToken(token).withCompression('none').onConnect((conn,_id,token)=>{if(cancelled){conn.disconnect();return no(new Error('Auth integration test cancelled'));}connections.push(conn);yes({conn,token});}).onConnectError((_ctx,error)=>no(error)).build());}
 async function rows(conn:DbConnection){let h:any;await new Promise<void>((yes,no)=>{h=conn.subscriptionBuilder().onApplied(()=>yes()).onError(ctx=>no(ctx.event)).subscribe('SELECT * FROM snapshot');});const result=[...conn.db.snapshot.iter()];h.unsubscribe();return result;}
 const cookieSecret=randomBytes(32).toString('hex');
 let output='';
-function launch(){const binary=process.env.TUVUMA_SERVER_BINARY||'./target/debug/tuvuma-server';const child=spawn(binary,[],{env:{...process.env,PORT:'9363',HOST:'127.0.0.1',SPACETIME_URL:db,SPACETIME_DATABASE:name,MEDIA_UPLOAD_TOKEN:uploadToken,OIDC_CLIENT_ID:audience,OIDC_ISSUER:issuer,PUBLIC_ORIGIN:base,COOKIE_SECRET:cookieSecret},stdio:'pipe'});child.stdout?.on('data',b=>output+=b);child.stderr?.on('data',b=>output+=b);return child;}
+function launch(){live();const binary=process.env.TUVUMA_SERVER_BINARY||'./target/debug/tuvuma-server';const child=spawn(binary,[],{env:{...process.env,PORT:'9363',HOST:'127.0.0.1',SPACETIME_URL:db,SPACETIME_DATABASE:name,MEDIA_UPLOAD_TOKEN:uploadToken,OIDC_CLIENT_ID:audience,OIDC_ISSUER:issuer,PUBLIC_ORIGIN:base,COOKIE_SECRET:cookieSecret},stdio:'pipe'});child.stdout?.on('data',b=>output+=b);child.stderr?.on('data',b=>output+=b);return child;}
 async function ready(){for(let n=0;n<100;n++){try{if((await fetch(base+'/healthz')).ok)return;}catch{}await delay(100);}throw new Error(output);}
 async function restart(){await stop(server);server=launch();await ready();}
 const json=async(path:string,cookie='',data?:unknown)=>{const r=await fetch(base+path,{method:data===undefined?'GET':'POST',headers:{Cookie:cookie,Origin:base,'Content-Type':'application/json'},body:data===undefined?undefined:JSON.stringify(data)});return{r,v:await r.json()};};
@@ -82,9 +84,10 @@ async function login(cookie='',badState=false){
 }
 try{
   keys=await generateKeyPair('RS256');jwk=await exportJWK(keys.publicKey);jwk.kid=randomUUID();
-  await writeFile(config,'',{mode:0o600});
-  cli(['publish',name,'--bin-path','../spacetimedb/target/wasm32-unknown-unknown/release/tuvuma.opt.wasm','--yes','--delete-data=never']);published=true;
-  await new Promise<void>(yes=>provider!.listen(0,'127.0.0.1',yes));issuer=`http://127.0.0.1:${(provider!.address() as any).port}`;
+  live();const configured=writeFile(config,'',{mode:0o600});writes.add(configured);await configured;
+  live();published=true;
+  cli(['publish',name,'--bin-path','../spacetimedb/target/wasm32-unknown-unknown/release/tuvuma.opt.wasm','--yes','--delete-data=never']);
+  live();await new Promise<void>(yes=>provider!.listen(0,'127.0.0.1',yes));issuer=`http://127.0.0.1:${(provider!.address() as any).port}`;
   const uploader=await connect();uploadToken=uploader.token;
   const account=await connect(await token(audience));
   cli(['call',name,'configure',account.conn.identity!.toHexString(),uploader.conn.identity!.toHexString(),JSON.stringify(issuer),JSON.stringify(audience)]);
