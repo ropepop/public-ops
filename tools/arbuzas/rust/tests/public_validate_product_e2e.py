@@ -131,10 +131,9 @@ def negative_public(workload, upstream, directory, reference):
 def run(workload):
     fixture = ROOT / f'workloads/{workload}-bot/rust/tests/' / ('runtime_journey.py' if workload == 'train' else 'runtime_database.py')
     source = fixture.read_text()
-    # Existing published bundles are the unchanged module; no build or publish
-    # outside the original fixture's ephemeral server is introduced.
-    source = '\n'.join(line for line in source.split('\n') if not ('command([' in line and 'spacetime' in line and 'build' in line))
+    # Train keeps its published bundle. Satiksme's fixture builds a disposable module.
     if workload == 'train':
+        source = '\n'.join(line for line in source.split('\n') if not ('command([' in line and 'spacetime' in line and 'build' in line))
         sys.path.insert(0, str(fixture.parent))
         needle = '        public_incidents = request(anonymous, "/api/v1/public/incidents")'
         source = source.replace(needle, '        product_checks("train", f"http://127.0.0.1:{web_port}", directory, database, "train-runtime-fixture")\n' + needle)
@@ -143,9 +142,8 @@ def run(workload):
         source = '\n'.join(line for line in source.split('\n') if not ('command([' in line and 'cargo' in line and 'build' in line))
         source = source.replace('            def do_GET(self):\n                body', "            def do_GET(self):\n                if self.path == '/feed':\n                    raw=b'1,3,0,24.12345,56.94567,0,1,20,123,1\\n'; self.send_response(200); self.send_header('Content-Length',str(len(raw))); self.end_headers(); self.wfile.write(raw); return\n                body", 1)
         source = source.replace("'SATIKSME_SOURCE_GTFS_URL': '', 'SATIKSME_WEB_LIVE_SNAPSHOT_DIR': '',", "'SATIKSME_SOURCE_GTFS_URL': '', 'SATIKSME_WEB_LIVE_SNAPSHOT_DIR': str(d/'live'), 'SATIKSME_LIVE_VEHICLES_SOURCE_URL': f'http://127.0.0.1:{provider.server_port}/feed', 'SATIKSME_WEB_SPACETIME_DIRECT_ONLY': 'false', 'SATIKSME_WEB_LIVE_VIEWER_HEARTBEAT_ENABLED': 'true', 'SATIKSME_LIVE_TRANSPORT_POLL_BASE_SEC': '1', 'SATIKSME_LIVE_TRANSPORT_POLL_MAX_UNCHANGED_SEC': '2',")
-        needle = "            owner = launch([str(native)], 'rust', env)"
-        overlay = '''            import shutil
-            overlay=d/'runtime-source'; (overlay/'rust').mkdir(parents=True)
+        needle = "            owner = launch([str(native)], 'rust', env | {key: 'process-override' for key in baked})"
+        overlay = '''            overlay=d/'runtime-source'; (overlay/'rust').mkdir(parents=True)
             for name in ('Cargo.toml','Cargo.lock','build.rs'): shutil.copy2(ROOT/'rust'/name,overlay/'rust'/name)
             for name in ('src','examples','server'): shutil.copytree(ROOT/'rust'/name,overlay/'rust'/name)
             shutil.copytree(ROOT/'internal/web/static',overlay/'internal/web/static')
@@ -155,13 +153,14 @@ def run(workload):
             provider_source=overlay/'rust/src/live_fetch.rs'
             provider_source.write_text(provider_source.read_text().replace('https://www.saraksti.lv/gpsdata.ashx?gps', f'http://127.0.0.1:{provider.server_port}/feed'))
             target=d/'target'; target.mkdir()
-            command(['cp', '-cR' if __import__('sys').platform=='darwin' else '--reflink=auto', str(ROOT/'rust/target/debug'), str(target/'debug')])
-            command(['cargo','build','--locked','--manifest-path',str(manifest),'--features','server','-p','satiksme-server','--bin','satiksme-server','--target-dir',str(target),'-j1'])
+            command(['cp', '-cR', str(ROOT/'rust/target/debug'), str(target/'debug')] if __import__('sys').platform=='darwin' else ['cp', '-a', '--reflink=auto', str(ROOT/'rust/target/debug'), str(target/'debug')])
+            command(['cargo','build','--locked','--manifest-path',str(manifest),'--features','server','-p','satiksme-server','--bin','satiksme-server','--target-dir',str(target),'-j1'], env={key: value for key, value in os.environ.items() if not key.startswith('OPS_') and not key.startswith('SATIKSME_')} | {'SATIKSME_COMMIT': '', 'SATIKSME_BUILD_TIME': '2026-10-11T00:00:01Z', 'SATIKSME_DIRTY': 'clean', 'SATIKSME_RELEASE_ID': 'release-a', 'SATIKSME_SOURCE_SHA256': 'ab' * 32})
             native=target/'debug/satiksme-server'
 '''
         source = source.replace(needle, overlay + needle)
         needle = "            after = call('/api/v1/public/incidents/' + incident)"
         source = source.replace(needle, "            deadline=time.monotonic()+20\n            while not (d/'live/active.json').exists():\n                assert time.monotonic()<deadline, 'live snapshot absent'; time.sleep(.1)\n            product_checks('satiksme', f'http://127.0.0.1:{web_port}', d, db_url, database)\n" + needle)
+    sys.path.insert(0, str(fixture.parent))
     namespace = globals() | {'__name__': '__main__', '__file__': str(fixture)}
     exec(compile(source, str(fixture), 'exec'), namespace)
 
