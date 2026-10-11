@@ -23,7 +23,7 @@ apt_install() {
 }
 
 provision_linux() {
-  local openssl_local=0 native=0 cmake_needed=0 module_needed=0 openssl_needed=0 pixel_needed=0 pixel_tools_local=0 container_needed=0 web=0 go_needed=0 brave=0 cmake_local=0 java_local=0 java_trust_owned=0 managed_codex=0 packages=()
+  local sshd_needed=0 openssl_local=0 native=0 cmake_needed=0 module_needed=0 openssl_needed=0 pixel_needed=0 pixel_tools_local=0 container_needed=0 web=0 go_needed=0 brave=0 cmake_local=0 java_local=0 java_trust_owned=0 managed_codex=0 packages=()
   [[ ! -f /etc/codex/network-policy.json ]] || managed_codex=1
   for component in $components; do
     case "$component" in
@@ -38,6 +38,7 @@ provision_linux() {
     case "$component" in ticket|tuvuma) openssl_needed=1 ;; esac
     case "$component" in ticket|train|satiksme|pixel-access) go_needed=1 ;; esac
     case "$component" in ticket-web|ticket) brave=1 ;; esac
+    case "$component" in infra) sshd_needed=1 ;; esac
   done
   for pair in git:git python3:python3 make:make curl:curl jq:jq tar:tar xz:xz-utils openssl:openssl ssh:openssh-client ssh-agent:openssh-client scp:openssh-client; do
     command -v "${pair%%:*}" >/dev/null || packages+=("${pair#*:}")
@@ -221,6 +222,46 @@ LAUNCHER
         chmod 0755 "$HOME/.local/bin/$tool"
       fi
     done
+  fi
+  if [[ "$sshd_needed" == 1 ]]; then
+    # The deployment fixture runs a loopback sshd it owns. Without a usable one,
+    # extract the official server privately: no maintainer scripts, service,
+    # account or system SSH configuration change.
+    local sshd_version=1:9.6p1-3ubuntu13.19 sshd_root sshd_launcher="$HOME/.local/bin/sshd" sshd_found
+    sshd_root="$HOME/.local/share/ops-cloud/openssh-server-${sshd_version#*:}"
+    sshd_found="$(command -v sshd || true)"
+    if [[ -n "$sshd_found" && "$sshd_found" != "$sshd_launcher" ]] && sshd -V >/dev/null 2>&1; then
+      :
+    elif [[ -f "$sshd_root/.sha256" ]] && (cd "$sshd_root" && sha256sum --check --status .sha256) &&
+      "$sshd_launcher" -V >/dev/null 2>&1; then
+      :
+    else
+      cloud_openssl_host || { echo 'User-local sshd requires Ubuntu 24.04 x86_64; provide a usable sshd on PATH on other hosts.' >&2; exit 1; }
+      require_tool dpkg-deb
+      local sshd_stage sshd_path sshd_hash sshd_package sshd_package_version sshd_file sshd_files=()
+      while IFS=$'\t' read -r sshd_path sshd_hash sshd_package sshd_package_version; do
+        sshd_file="${sshd_path##*/}"
+        curl -fsSL "https://archive.ubuntu.com/ubuntu/pool/main/$sshd_path" -o "$cache/$sshd_file"
+        (cd "$cache" && printf '%s  %s\n' "$sshd_hash" "$sshd_file" | sha256sum --check -)
+        [[ "$(dpkg-deb -f "$cache/$sshd_file" Package Version Architecture)" == "Package: $sshd_package"$'\nVersion: '"$sshd_package_version"$'\nArchitecture: amd64' ]] || {
+          echo 'The sshd package identity does not match this recipe.' >&2; exit 1;
+        }
+        sshd_files+=("$cache/$sshd_file")
+      done <<PACKAGES
+o/openssh/openssh-server_${sshd_version#*:}_amd64.deb	dae4c1ee35cc57555f4e594805845c280350e2d40f0fecf84c6e8bb245848581	openssh-server	$sshd_version
+t/tcp-wrappers/libwrap0_7.6.q-33_amd64.deb	36118b862539868408ee056411d6e470068d14c46e5296b29bfb744770f5d2ce	libwrap0	7.6.q-33
+PACKAGES
+      sshd_stage="$(mktemp -d "$sshd_root.XXXXXX")"
+      for sshd_file in "${sshd_files[@]}"; do dpkg-deb -x "$sshd_file" "$sshd_stage"; done
+      (cd "$sshd_stage" && sha256sum usr/sbin/sshd usr/lib/x86_64-linux-gnu/libwrap.so.0 > .sha256)
+      rm -rf "$sshd_root"
+      python3 -c 'import os, sys; os.rename(sys.argv[1], sys.argv[2])' "$sshd_stage" "$sshd_root"
+      # sshd re-executes itself and needs its absolute path.
+      printf '#!/bin/sh\nexport LD_LIBRARY_PATH=%q${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}\nexec %q "$@"\n' \
+        "$sshd_root/usr/lib/x86_64-linux-gnu" "$sshd_root/usr/sbin/sshd" > "$sshd_launcher"
+      chmod 0755 "$sshd_launcher"
+      "$sshd_launcher" -V >/dev/null 2>&1 || { echo 'The user-local sshd cannot run on this host.' >&2; exit 1; }
+    fi
   fi
   if [[ "$module_needed" == 1 ]] && ! wasm-opt --version 2>/dev/null | grep -Eq "^wasm-opt version $CLOUD_BINARYEN_VERSION([[:space:]]|$)"; then
     local binaryen_arch binaryen_hash binaryen_file

@@ -109,11 +109,15 @@ if os.environ.get('FIXTURE_LINUX')=='1':
         if sys.argv[1:]==['-n','true']: sys.exit(0)
         os.execvp(sys.argv[2],sys.argv[2:])
     if name=='dpkg-query': sys.exit(1)
+    if name=='apt-get' and 'openssh-server' in sys.argv: sys.exit('Unsafe server package installation')
     if name=='apt-get': sys.exit(0 if os.environ.get('FIXTURE_ADMIN')=='1' else 'Unexpected package installation')
     if name=='id': print('1000'); sys.exit(0)
     if name=='curl':
-        assert sys.argv[2]=='https://security.ubuntu.com/ubuntu/pool/main/o/openssl/libssl-dev_'+os.environ['FIXTURE_OPENSSL_VERSION']+'_amd64.deb', 'Unexpected download'
-        with open(os.environ['FIXTURE_OPENSSL_PACKAGE'], 'rb') as package_file:
+        source=json.loads(os.environ.get('FIXTURE_DOWNLOADS','{}')).get(sys.argv[2])
+        if source is None:
+            assert sys.argv[2]=='https://security.ubuntu.com/ubuntu/pool/main/o/openssl/libssl-dev_'+os.environ['FIXTURE_OPENSSL_VERSION']+'_amd64.deb', 'Unexpected download'
+            source=os.environ['FIXTURE_OPENSSL_PACKAGE']
+        with open(source, 'rb') as package_file:
             payload=package_file.read()
         with open(sys.argv[4], 'wb') as download:
             download.write(payload+b'corrupt' if os.environ.get('FIXTURE_CORRUPT')=='1' else payload)
@@ -123,8 +127,12 @@ if os.environ.get('FIXTURE_LINUX')=='1':
         with zipfile.ZipFile(sys.argv[2]) as package:
             if sys.argv[1]=='-f':
                 metadata=json.loads(package.read('package.json'))
+                if os.environ.get('FIXTURE_WRONG_IDENTITY')==metadata['Package']: metadata['Version']='0-other'
                 for field in sys.argv[3:]: print(field+': '+metadata[field])
-            else: package.extractall(sys.argv[3])
+            else:
+                package.extractall(sys.argv[3])
+                for member in package.namelist():
+                    if member.startswith('usr/sbin/'): os.chmod(os.path.join(sys.argv[3], member), 0o755)
         sys.exit(0)
     if name=='python3' and sys.argv[1:]==['-m','pip','--version']: sys.exit(0)
     if name=='python3' and sys.argv[1:2]==['-c']:
@@ -140,7 +148,7 @@ if os.environ.get('FIXTURE_LINUX')=='1':
 if name=='python3': os.execv(%r,[%r,*sys.argv[1:]])
 if '--version' in sys.argv or 'version' in sys.argv: print('fixture version')
 ''' % (sys.argv[2], sys.argv[2], sys.argv[2])
-for name in ['git','python3','make','curl','jq','openssl','node','npm','cargo','rustc','rustup','cc','ar','pkg-config','cmake','go','spacetime','wasm-opt','tailscale','tailscaled','id','sudo','dpkg-query','dpkg-deb','apt-get','xz']:
+for name in ['git','python3','make','curl','jq','openssl','node','npm','cargo','rustc','rustup','cc','ar','pkg-config','cmake','go','spacetime','wasm-opt','tailscale','tailscaled','id','sudo','dpkg-query','dpkg-deb','apt-get','xz','sshd']:
     tool=directory/name
     tool.write_text(program)
     tool.chmod(0o755)
@@ -275,6 +283,77 @@ else:
 PY
   if [[ "$boundary" == checksum ]]; then grep -Eq 'checksum|FAILED' "$fixture/ssl-$boundary.log" || exit 1; fi
   if [[ "$boundary" == host ]]; then grep -Fq 'requires Ubuntu 24.04 x86_64' "$fixture/ssl-$boundary.log" || exit 1; fi
+done
+# Without a usable sshd, setup extracts the pinned official server privately;
+# the apt double rejects installing the server package and its maintainer scripts.
+rm -f "$fixture/bin/sshd"
+sshd_root="$fixture/home/example/share/ops-cloud/openssh-server-9.6p1-3ubuntu13.19"
+sshd_launcher="$fixture/home/example/bin/sshd"
+export FIXTURE_DOWNLOADS
+FIXTURE_DOWNLOADS="$("$python_binary" -S - "$fixture" "$fixture/tools/cloud/setup.sh" <<'PYSSHD'
+import hashlib, json, pathlib, sys, zipfile
+fixture, recipe = map(pathlib.Path, sys.argv[1:3])
+base = 'https://archive.ubuntu.com/ubuntu/pool/main/'
+packages = {
+    'o/openssh/openssh-server_9.6p1-3ubuntu13.19_amd64.deb': ('openssh-server', '1:9.6p1-3ubuntu13.19',
+        'dae4c1ee35cc57555f4e594805845c280350e2d40f0fecf84c6e8bb245848581', 'usr/sbin/sshd',
+        '#!/bin/sh\ncase "$0" in /*) ;; *) exit 8 ;; esac\n[ -f "${LD_LIBRARY_PATH%%:*}/libwrap.so.0" ] || exit 7\n'
+        '[ "$1" = -V ] || exit 1\necho "fixture sshd $0" >&2\n'),
+    't/tcp-wrappers/libwrap0_7.6.q-33_amd64.deb': ('libwrap0', '7.6.q-33',
+        '36118b862539868408ee056411d6e470068d14c46e5296b29bfb744770f5d2ce', 'usr/lib/x86_64-linux-gnu/libwrap.so.0', 'disposable library'),
+}
+downloads, text = {}, recipe.read_text()
+for path, (name, version, pin, member, content) in packages.items():
+    package = fixture / (name + '.zip')
+    with zipfile.ZipFile(package, 'w') as archive:
+        archive.writestr('package.json', json.dumps({'Package': name, 'Version': version, 'Architecture': 'amd64'}))
+        archive.writestr(member, content)
+    # Substitute only the fixture's public package pin; SHA verification stays real.
+    assert text.count(pin) == 1
+    text = text.replace(pin, hashlib.sha256(package.read_bytes()).hexdigest())
+    downloads[base + path] = str(package)
+recipe.write_text(text)
+print(json.dumps(downloads))
+PYSSHD
+)"
+for boundary in install cache changed checksum identity host administrator; do
+  : > "$FIXTURE_COMMAND_REPORT"
+  status=0 corrupt=0 os='ubuntu 24.04' admin=0 identity=''
+  case "$boundary" in
+    checksum) corrupt=1 ;; identity) identity=openssh-server ;; host) os='debian 13' ;; administrator) admin=1 ;;
+    changed) printf 'changed' >> "$sshd_root/usr/sbin/sshd" ;;
+  esac
+  [[ "$boundary" != checksum ]] || rm -rf "$sshd_root" "$sshd_launcher"
+  HOME="$fixture/home" PATH="$fixture/bin:/usr/bin:/bin" FIXTURE_LINUX=1 FIXTURE_CORRUPT="$corrupt" FIXTURE_OS="$os" \
+    FIXTURE_ADMIN="$admin" FIXTURE_WRONG_IDENTITY="$identity" \
+    bash "$fixture/tools/cloud/setup.sh" infra > "$fixture/sshd-$boundary.log" 2>&1 || status=$?
+  "$python_binary" -S - "$FIXTURE_COMMAND_REPORT" "$boundary" "$status" <<'PY'
+import json, pathlib, sys
+calls=[json.loads(line) for line in pathlib.Path(sys.argv[1]).read_text().splitlines()]
+boundary, status=sys.argv[2],int(sys.argv[3])
+downloads=[call[2] for call in calls if call[0]=='curl']
+extracts=[call for call in calls if call[0:2]==['dpkg-deb','-x']]
+assert not any(call[0]=='apt-get' and 'openssh-server' in call for call in calls), 'Setup installed a server package: '+boundary
+if boundary in ('install','changed','administrator'):
+    assert status==0 and len(downloads)==2 and len(extracts)==2, (boundary, status, downloads)
+elif boundary=='cache':
+    assert status==0 and not downloads and not extracts, 'A valid user-local sshd was not reused'
+else:
+    assert status!=0 and not extracts, 'Invalid sshd inputs reached extraction: '+boundary
+    assert bool(downloads)==(boundary!='host'), 'Failure occurred at the wrong boundary: '+boundary
+PY
+  case "$boundary" in
+    checksum) grep -Eq 'checksum|FAILED' "$fixture/sshd-$boundary.log" || exit 1 ;;
+    identity) grep -Fq 'sshd package identity does not match' "$fixture/sshd-$boundary.log" || exit 1 ;;
+    host) grep -Fq 'User-local sshd requires Ubuntu 24.04 x86_64' "$fixture/sshd-$boundary.log" || exit 1 ;;
+  esac
+  if [[ "$status" == 0 ]]; then
+    [[ "$("$sshd_launcher" -V 2>&1)" == "fixture sshd $sshd_root/usr/sbin/sshd" ]] || { echo 'User-local sshd launcher is unusable.' >&2; exit 1; }
+    (cd "$sshd_root" && sha256sum --check --status .sha256) || exit 1
+  elif [[ "$boundary" != host ]]; then
+    [[ ! -e "$sshd_launcher" && ! -e "$sshd_root" ]] || { echo 'Rejected sshd inputs left an executable.' >&2; exit 1; }
+  fi
+  ! compgen -G "$sshd_root.*" >/dev/null || { echo 'sshd staging remained.' >&2; exit 1; }
 done
 [[ "$OPS_FUTURE_RUNTIME_SECRET" == disposable-future-runtime-marker && "$OPS_TICKET_SESSION_TOKEN" == disposable-session-marker ]] || exit 1
 [[ "$HTTP_PROXY" == http://fixture.invalid:8123 && "$SSH_AUTH_SOCK" == "$FIXTURE_AGENT" && "$GIT_CONFIG_COUNT" == 0 ]] || exit 1
