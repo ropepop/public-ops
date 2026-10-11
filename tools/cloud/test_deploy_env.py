@@ -236,6 +236,8 @@ exec ''' + shlex.quote(shutil.which('python3')) + ''' "$@"
                OPS_FUTURE_RUNTIME_SECRET='disposable-future-runtime-marker',
                HTTP_PROXY='http://fixture.invalid:8123', SSH_AUTH_SOCK=str(root / 'fixture-agent'),
                FIXTURE_AGENT=str(root / 'fixture-agent'), GIT_CONFIG_COUNT='0',
+               # Bash keeps an inherited OSTYPE, so cloud selection sees the synthetic Linux host on any machine.
+               OSTYPE='linux-gnu',
                PIXEL_DEVICE_SSH_PASSWORD='disposable-bootstrap-password-marker')
     adapter = repo / 'tools/cloud/deploy-env.sh'
     report = root / 'report.json'
