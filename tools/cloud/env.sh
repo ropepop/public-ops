@@ -19,10 +19,17 @@ CLOUD_ANDROID_NDK=27.1.12297006
 CLOUD_OPENSSL_VERSION=3.0.13-0ubuntu3.16
 CLOUD_OPENSSL_SHA256=2b4734df0475e305ac03abb0a2cc5659651ed37ef02d967a1c4033a154cf714b
 CLOUD_OPENSSL_ROOT="$HOME/.local/share/ops-cloud/openssl-$CLOUD_OPENSSL_VERSION-ubuntu-24.04-amd64"
+CLOUD_ENV_DIR="${BASH_SOURCE[0]%/*}"; [[ "$CLOUD_ENV_DIR" != "${BASH_SOURCE[0]}" ]] || CLOUD_ENV_DIR=.
+# Ordinary native children never receive a Cursor deployment lock descriptor.
+ops_native() (
+  [[ ! "${ops_cursor_lock_fd:-}" =~ ^[0-9]+$ ]] || eval "exec ${ops_cursor_lock_fd}>&-"
+  unset ops_cursor_lock_fd OPS_CLOUD_CURSOR_LOCK_FD
+  "$@"
+)
 cloud_openssl_host() (
   local runtime_input
   for runtime_input in ${!OPS_@}; do unset "$runtime_input"; done
-  [[ "$(uname -m)" == x86_64 && "$(python3 -c 'import platform; r=platform.freedesktop_os_release(); print(r.get("ID", ""), r.get("VERSION_ID", ""))')" == 'ubuntu 24.04' ]]
+  [[ "$(ops_native uname -m)" == x86_64 && "$(ops_native python3 -c 'import platform; r=platform.freedesktop_os_release(); print(r.get("ID", ""), r.get("VERSION_ID", ""))')" == 'ubuntu 24.04' ]]
 )
 cloud_openssl_environment() {
   local input
@@ -36,9 +43,9 @@ cloud_openssl_environment() {
   cloud_openssl_host || { echo 'User-local OpenSSL requires Ubuntu 24.04 x86_64.' >&2; return 1; }
   [[ -d "$CLOUD_OPENSSL_ROOT" && ! -L "$CLOUD_OPENSSL_ROOT" &&
      -f "$CLOUD_OPENSSL_ROOT/.package-sha256" &&
-     "$(cat "$CLOUD_OPENSSL_ROOT/.package-sha256")" == "$CLOUD_OPENSSL_SHA256" &&
+     "$(ops_native cat "$CLOUD_OPENSSL_ROOT/.package-sha256")" == "$CLOUD_OPENSSL_SHA256" &&
      -f "$CLOUD_OPENSSL_ROOT/.sha256" ]] &&
-    (cd "$CLOUD_OPENSSL_ROOT" && sha256sum --check --status .sha256) || {
+    (cd "$CLOUD_OPENSSL_ROOT" && ops_native sha256sum --check --status .sha256) || {
       echo 'User-local OpenSSL cache is incomplete or changed; remove that cache and rerun setup.' >&2; return 1;
     }
   export OPENSSL_LIB_DIR="$CLOUD_OPENSSL_ROOT/usr/lib/x86_64-linux-gnu"
@@ -46,8 +53,8 @@ cloud_openssl_environment() {
   export OPENSSL_STATIC=1
 }
 CLOUD_PYTHON_ENV="$HOME/.local/share/ops-cloud/python"
-CLOUD_CREDENTIALS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/credentials"
-if [[ "$(uname -s)" == Linux ]]; then
+CLOUD_CREDENTIALS_DIR="$(cd "$CLOUD_ENV_DIR" && pwd)/credentials"
+if [[ "$(ops_native uname -s)" == Linux ]]; then
   CLOUD_PYTHON_ENV="$HOME/.local/share/ops-cloud/python-$CLOUD_PYTHON_VERSION"
   export PATH="$CLOUD_PYTHON_ENV/bin:$HOME/.local/share/ops-cloud/node/bin:$HOME/.local/share/ops-cloud/go/bin:$HOME/.local/share/ops-cloud/cmake/bin:$HOME/.local/share/ops-cloud/binaryen/bin:$HOME/.local/share/ops-cloud/tailscale:$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
   export RUSTUP_TOOLCHAIN="$CLOUD_RUST_VERSION"
@@ -60,7 +67,7 @@ if [[ "$(uname -s)" == Linux ]]; then
     fi
   fi
   if [[ -f /etc/codex/network-policy.json ]]; then
-    export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/.artifacts/playwright}"
+    export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$(cd "$CLOUD_ENV_DIR/../.." && pwd)/.artifacts/playwright}"
   fi
 else
   export PATH="$CLOUD_PYTHON_ENV/bin:$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
@@ -69,13 +76,15 @@ export OPS_BROWSER_PYTHON="$CLOUD_PYTHON_ENV/bin/python3"
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-1}"
 
 # This access prerequisite must work without profile provisioning or private inputs.
+# Its optional private argument is a same-description copy of a held deployment
+# lock; only the installer Python receives it, and ordinary children close it.
 ops_ensure_tailscale() (
   set +x
-  local lock_fd="${OPS_CLOUD_CURSOR_LOCK_FD:-}"
+  local ops_cursor_lock_fd="${1:-}"
   for runtime_input in ${!OPS_@}; do unset "$runtime_input"; done
-  [[ "$(uname -s)" == Linux && ! -f /etc/codex/network-policy.json ]] || return 0
+  [[ "$(ops_native uname -s)" == Linux && ! -f /etc/codex/network-policy.json ]] || return 0
   require_tool python3 || return
-  python3 - "$CLOUD_TAILSCALE_VERSION" "${BASH_SOURCE[0]}" "$(uname -m)" "$lock_fd" <<'PY'
+  python3 - "$CLOUD_TAILSCALE_VERSION" "${BASH_SOURCE[0]}" "$(ops_native uname -m)" "$ops_cursor_lock_fd" <<'PY'
 import fcntl, os, pathlib, shutil, signal, stat, subprocess, sys, tempfile, time
 version = sys.argv[1]
 repo = pathlib.Path(sys.argv[2]).resolve().parents[2]
@@ -101,7 +110,8 @@ def ready(directory=None):
             return False
     return True
 
-if ready():
+# A supplied lock is adopted before any child process; standalone keeps its early exit.
+if not sys.argv[4] and ready():
     raise SystemExit(0)
 
 def owned_directory(path, private=False):
@@ -119,17 +129,33 @@ for path in (home / '.local', home / '.local/state', lock_dir.parent, lock_dir):
     owned_directory(path, private=path in (lock_dir.parent, lock_dir))
 def acquire_lock():
     text = sys.argv[4]
+    lock = lock_dir / 'runner.lock'
     if text:
         if not text.isdigit() or str(int(text)) != text or int(text) <= 2:
             raise SystemExit('Tailscale installation lock is unavailable.')
         src = int(text)
-        os.set_inheritable(src, False)
-        # Same open-file description as the caller. A fixed 8/9 copy can clobber
-        # a descriptor the caller already has open, so the kernel chooses a free one.
-        held = fcntl.fcntl(src, fcntl.F_DUPFD_CLOEXEC, 3)
+        try:
+            meta, held = os.lstat(lock), os.fstat(src)
+            if (not stat.S_ISREG(meta.st_mode) or meta.st_uid != os.getuid() or stat.S_IMODE(meta.st_mode) != 0o600
+                    or (held.st_dev, held.st_ino) != (meta.st_dev, meta.st_ino)):
+                raise ValueError()
+            # The caller must already hold it: a fresh description sees contention,
+            # while the supplied same-description copy does not.
+            probe = os.open(lock, os.O_RDONLY | os.O_NOFOLLOW)
+            try:
+                fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                raise ValueError()
+            except BlockingIOError:
+                pass
+            finally:
+                os.close(probe)
+            fcntl.flock(src, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            # The kernel chooses a free close-on-exec number; caller descriptors stay intact.
+            fd = fcntl.fcntl(src, fcntl.F_DUPFD_CLOEXEC, 3)
+        except (OSError, ValueError):
+            raise SystemExit('Tailscale installation lock is unavailable.')
         os.close(src)
-        return held
-    lock = lock_dir / 'runner.lock'
+        return fd
     if lock.exists() or lock.is_symlink():
         if lock.is_symlink() or not lock.is_file() or lock.stat().st_uid != os.getuid():
             raise SystemExit('Tailscale installation lock is not a private regular file.')
@@ -206,7 +232,7 @@ ops_select_credential_file() {
     [[ -f "$file" && ! -L "$file" && -r "$file" && -s "$file" ]] || {
       echo "Unreadable credential file for $1" >&2; return 1;
     }
-    chmod 0600 "$file" || return
+    ops_native chmod 0600 "$file" || return
     export "$pointer=$file"
   fi
 }
@@ -236,8 +262,8 @@ cloud_components() {
 }
 
 pixel_environment() {
-  if [[ "$(uname -s)" == Darwin ]]; then
-    export JAVA_HOME="$(/usr/libexec/java_home -v 17)"
+  if [[ "$(ops_native uname -s)" == Darwin ]]; then
+    export JAVA_HOME="$(ops_native /usr/libexec/java_home -v 17)"
     export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}"
   else
     local jdk gradle_home directory probe
@@ -245,17 +271,17 @@ pixel_environment() {
     # Prepared cloud caches can be readable but unavailable for wrapper locks.
     for directory in "$gradle_home" "$gradle_home"/wrapper/dists/*/*; do
       [[ "$directory" == "$gradle_home" || -d "$directory" ]] || continue
-      if ! { mkdir -p "$directory" && probe="$(mktemp "$directory/.ops-write-check.XXXXXX")"; } 2>/dev/null; then
-        export GRADLE_USER_HOME="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/.gradle"
-        if ! { mkdir -p "$GRADLE_USER_HOME" && probe="$(mktemp "$GRADLE_USER_HOME/.ops-write-check.XXXXXX")"; } 2>/dev/null; then
+      if ! { ops_native mkdir -p "$directory" && probe="$(ops_native mktemp "$directory/.ops-write-check.XXXXXX")"; } 2>/dev/null; then
+        export GRADLE_USER_HOME="$(cd "$CLOUD_ENV_DIR/../.." && pwd)/.gradle"
+        if ! { ops_native mkdir -p "$GRADLE_USER_HOME" && probe="$(ops_native mktemp "$GRADLE_USER_HOME/.ops-write-check.XXXXXX")"; } 2>/dev/null; then
           echo 'Gradle needs a writable user cache; the existing cache and workspace cache are unavailable.' >&2
           return 1
         fi
-        rm -f "$probe"
+        ops_native rm -f "$probe"
         echo 'Using the native Gradle cache in the workspace; the inherited cache remains intact.'
         break
       fi
-      rm -f "$probe"
+      ops_native rm -f "$probe"
     done
     for jdk in "$HOME/.local/share/ops-cloud/jdk" /usr/lib/jvm/java-17-openjdk-* /usr/lib/jvm/temurin-17-*; do
       if [[ -x "$jdk/bin/java" ]]; then export JAVA_HOME="$jdk"; break; fi
@@ -271,7 +297,7 @@ pixel_environment() {
     fi
     if [[ -f /etc/codex/network-policy.json ]]; then
       local java_network_options
-      java_network_options="$(python3 - <<'PY'
+      java_network_options="$(ops_native python3 - <<'PY'
 import os
 import shlex
 from urllib.parse import urlsplit
@@ -310,10 +336,10 @@ PY
   export ANDROID_SDK_ROOT="$ANDROID_HOME"
   export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$CLOUD_ANDROID_NDK"
   export PATH="${JAVA_HOME:+$JAVA_HOME/bin:}$ANDROID_HOME/cmdline-tools/$CLOUD_ANDROID_COMMAND_TOOLS/bin:$ANDROID_HOME/platform-tools:$PATH"
-  if [[ "$(uname -s)" == Darwin && ! -x "$ANDROID_HOME/cmdline-tools/$CLOUD_ANDROID_COMMAND_TOOLS/bin/sdkmanager" ]]; then
+  if [[ "$(ops_native uname -s)" == Darwin && ! -x "$ANDROID_HOME/cmdline-tools/$CLOUD_ANDROID_COMMAND_TOOLS/bin/sdkmanager" ]]; then
     local candidate
     for candidate in "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager; do
-      if [[ -x "$candidate" ]]; then export PATH="$(dirname "$candidate"):$PATH"; break; fi
+      if [[ -x "$candidate" ]]; then export PATH="$(ops_native dirname "$candidate"):$PATH"; break; fi
     done
   fi
 }

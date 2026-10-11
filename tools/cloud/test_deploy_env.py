@@ -95,10 +95,29 @@ if 'up' in sys.argv and os.environ.get('TAILSCALE_WAIT'):
     pathlib.Path(os.environ['TAILSCALE_WAIT']).write_text(json.dumps({'pid':os.getpid()}))
     time.sleep(120)
 ''')
-    (bin_dir / 'uname').write_text('#!/bin/sh\ncase "$1" in -s) echo Linux ;; -m) echo x86_64 ;; *) exit 1 ;; esac\n')
+    # Ordinary native children record lock descriptors and bindings they inherited.
+    fd_probe = root / 'fd-probe'
+    fd_probe.write_text('#!' + sys.executable + '''
+import fcntl,json,os,pathlib,sys
+lock=pathlib.Path(os.environ['HOME'])/'.local/state/ops-cloud/tailscale/runner.lock'
+found=[]
+if lock.exists():
+    ident=(lock.stat().st_dev,lock.stat().st_ino)
+    for entry in pathlib.Path('/proc/self/fd').iterdir():
+        try:
+            st=os.stat(entry); flags=fcntl.fcntl(int(entry.name),fcntl.F_GETFD)
+        except OSError:
+            continue
+        if (st.st_dev,st.st_ino)==ident: found.append([entry.name,flags])
+with open(os.environ['FD_REPORT'],'a') as out:
+    out.write(json.dumps({'argv':sys.argv[1:],'fds':found,'binding':bool({'OPS_CLOUD_CURSOR_LOCK_FD','ops_cursor_lock_fd'} & set(os.environ))})+'\\n')
+''')
+    fd_probe.chmod(0o755)
+    probe_line = '[ -z "$FD_REPORT" ] || ' + shlex.quote(str(fd_probe)) + ' "${0##*/}" "$@" || exit 1\n'
+    (bin_dir / 'uname').write_text('#!/bin/sh\n' + probe_line + 'case "$1" in -s) echo Linux ;; -m) echo x86_64 ;; *) exit 1 ;; esac\n')
     (bin_dir / 'socat').write_text('#!/bin/sh\nexit 0\n')
     (bin_dir / 'mktemp').write_text('''#!/bin/bash
-if [[ "${ERROR_LOG_ALLOCATION_FAIL:-}" == 1 && "${1:-}" == *ops-ssh-error.* ]]; then exit 1; fi
+''' + probe_line + '''if [[ "${ERROR_LOG_ALLOCATION_FAIL:-}" == 1 && "${1:-}" == *ops-ssh-error.* ]]; then exit 1; fi
 exec ''' + shlex.quote(MKTEMP) + ''' "$@"
 ''')
     # Native OpenSSH parses the generated config. The auth double protects the
@@ -331,7 +350,7 @@ with pathlib.Path(os.environ['DOWNLOAD_CALLS']).open('a') as report:
 assert any('https://pkgs.tailscale.com/stable/tailscale_1.102.4_'+arch+'.tgz' in sys.argv for arch in ['amd64','arm64'])
 path=pathlib.Path(sys.argv[sys.argv.index('-o')+1])
 if os.environ.get('DOWNLOAD_WAIT_REPORT'):
-    pathlib.Path(os.environ['DOWNLOAD_WAIT_REPORT']).write_text(json.dumps({'pid':os.getpid(),'pgid':os.getpgrp(),'stage':str(path.parent)}))
+    pathlib.Path(os.environ['DOWNLOAD_WAIT_REPORT']).write_text(json.dumps({'pid':os.getpid(),'ppid':os.getppid(),'pgid':os.getpgrp(),'stage':str(path.parent)}))
 if os.environ.get('DOWNLOAD_DELAY'): time.sleep(float(os.environ['DOWNLOAD_DELAY']))
 if os.environ.get('DOWNLOAD_FAIL'):
     path.write_bytes(b'incomplete-download'); raise SystemExit(22)
@@ -375,16 +394,22 @@ else:
             except BlockingIOError:
                 held = True
         assert held, 'Cold installer did not hold the native lock'
-        open_lock = []
-        for entry in (Path('/proc') / str(proof['pid']) / 'fd').iterdir():
-            try:
-                st = os.stat(entry)
-                flags = (Path('/proc') / str(proof['pid']) / 'fdinfo' / entry.name).read_text().split('flags:', 1)[1].split()[0]
-            except (OSError, IndexError):
-                continue
-            if (st.st_dev, st.st_ino) == (identity.st_dev, identity.st_ino):
-                open_lock.append((entry.name, flags))
-        assert open_lock == [], 'Installer descendant kept the lock descriptor'
+        def lock_flags(pid):
+            found = []
+            for entry in (Path('/proc') / str(pid) / 'fd').iterdir():
+                try:
+                    st = os.stat(entry)
+                    flags = int((Path('/proc') / str(pid) / 'fdinfo' / entry.name).read_text().split('flags:', 1)[1].split()[0], 8)
+                except (OSError, IndexError, ValueError):
+                    continue
+                if (st.st_dev, st.st_ino) == (identity.st_dev, identity.st_ino):
+                    found.append(flags)
+            return found
+        assert lock_flags(proof['pid']) == [], 'Installer descendant kept the lock descriptor'
+        installer = lock_flags(proof['ppid'])
+        assert len(installer) == 1 and installer[0] & os.O_CLOEXEC, 'Installer did not replace its alias with one close-on-exec copy'
+        shell = int((Path('/proc') / str(proof['ppid']) / 'stat').read_text().rsplit(')', 1)[1].split()[1])
+        assert len(lock_flags(shell)) == 1, 'Installer shell kept the original lock descriptor beside its alias'
         process.terminate()
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:
@@ -428,6 +453,19 @@ else:
     restored()
     result = invoke(provider='cloud', extra=install_env | {'DOWNLOAD_FAIL': '1'}, command=['true'])
     assert result.returncode == 0 and download_calls.read_text().splitlines() == ['download'], 'Verified cache required another download'
+    restored()
+    # On a cold install, a caller descriptor of a deleted file occupies the first
+    # alias candidate and must reach the delegated command unchanged.
+    shutil.rmtree(installed)
+    download_calls.unlink()
+    occupied = root / 'occupied'
+    occupied.write_text('caller-owned-descriptor')
+    result = subprocess.run(['bash', '-c', 'exec 3<"$1"; rm -- "$1"; shift; exec "$@"', 'occupied', str(occupied),
+                             'bash', str(adapter), 'cursor', 'server', '--', 'python3', '-c',
+                             'import os; assert os.readlink("/proc/self/fd/3").endswith("(deleted)"); assert os.read(3, 64) == b"caller-owned-descriptor"'],
+                            env=env | install_env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=60)
+    assert result.returncode == 0, 'Caller descriptor was replaced: ' + result.stderr
+    assert download_calls.read_text().splitlines() == ['download'], 'Deleted-descriptor control did not take the cold installer route'
     restored()
     print('Cloud bootstrap: failed downloads and checksums block authentication; concurrent installation and warm cache preserve secret isolation.')
     if '--install-only' in sys.argv:
@@ -863,62 +901,147 @@ ops_load_credential OPS_SPACETIME_PUBLISH_TOKEN
     result = invoke(extra={'OPS_CLOUD_CURSOR_LOCK_FD': '2'}, command=['true'])
     assert result.returncode != 0 and 'unavailable' in result.stderr, result.stderr
     restored()
+    lock_path = persistent / 'runner.lock'
+    def supplied(path, hold, rival=False):
+        fd = os.open(path, os.O_RDWR)
+        other = os.open(lock_path, os.O_RDWR) if rival else None
+        try:
+            if hold:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if rival:
+                fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            result = subprocess.run(['bash', str(adapter), 'cursor', 'server', '--', 'true'],
+                                    env=env | {'OPS_CLOUD_CURSOR_LOCK_FD': str(fd)}, pass_fds=(fd,),
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=60)
+            if hold and result.returncode == 0:
+                with lock_path.open() as probe:
+                    try:
+                        fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    except BlockingIOError:
+                        pass
+                    else:
+                        raise AssertionError('Deployment released the caller-held lock description')
+            return result
+        finally:
+            os.close(fd)
+            if other is not None:
+                os.close(other)
+    # A private wrong inode reaches identity rejection even while the canonical lock is contended.
     alien = root / 'alien-lock'
     alien.write_bytes(b'not-the-lock')
-    alien_fd = os.open(alien, os.O_RDWR)
+    alien.chmod(0o600)
+    for path, hold, rival in [(lock_path, False, False), (alien, True, True)]:
+        result = supplied(path, hold, rival)
+        assert result.returncode != 0 and 'unavailable' in result.stderr, result.stderr
+        restored()
+    real_lock = persistent / 'runner.real'
+    lock_path.rename(real_lock)
+    lock_path.symlink_to(real_lock.name)
     try:
-        result = subprocess.run(
-            ['bash', str(adapter), 'cursor', 'server', '--', 'true'],
-            env=env | {'OPS_CLOUD_CURSOR_LOCK_FD': str(alien_fd)}, pass_fds=(alien_fd,),
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=30)
+        result = supplied(real_lock, True)
     finally:
-        os.close(alien_fd)
-    assert result.returncode != 0 and 'unavailable' in result.stderr, result.stderr
+        lock_path.unlink()
+        real_lock.rename(lock_path)
+    assert result.returncode != 0 and 'unavailable' in result.stderr, 'Linked lock path was accepted'
     restored()
-    result = invoke(command=['python3', '-c', r'''import fcntl, os, pathlib, subprocess, sys
-lock = pathlib.Path(os.environ["HOME"]) / ".local/state/ops-cloud/tailscale/runner.lock"
-ident = (lock.stat().st_dev, lock.stat().st_ino)
-probe = chr(10).join([
-    "import fcntl, os, pathlib, sys",
-    "lock=pathlib.Path(os.environ['HOME'])/'.local/state/ops-cloud/tailscale/runner.lock'",
-    "ident=(lock.stat().st_dev, lock.stat().st_ino)",
-    "found=[]",
-    "for entry in pathlib.Path('/proc/self/fd').iterdir():",
-    "    try:",
-    "        st=os.stat(entry)",
-    "        flags=fcntl.fcntl(int(entry.name), fcntl.F_GETFD)",
-    "    except OSError:",
-    "        continue",
-    "    if (st.st_dev, st.st_ino)==ident: found.append((entry.name, flags))",
-    "sys.exit(1 if found else 0)",
-])
-def holds():
-    found = []
-    for entry in pathlib.Path("/proc/self/fd").iterdir():
-        try:
-            st = os.stat(entry)
-            flags = fcntl.fcntl(int(entry.name), fcntl.F_GETFD)
-        except OSError:
-            continue
-        if (st.st_dev, st.st_ino) == ident:
-            found.append((entry.name, flags))
-    return found
-assert holds() == [], "Ordinary command can see the lock descriptor"
-child = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True)
-assert child.returncode == 0, child.stderr or child.stdout
-'''])
+    result = supplied(lock_path, True)
     assert result.returncode == 0, result.stderr
     restored()
+    # Early environment/installer tools, the command, and a detached descendant
+    # that outlives the task inherit neither the lock nor its binding.
+    fd_report = root / 'fd-report'
+    detached_pid = root / 'detached.pid'
+    result = invoke(extra={'FD_REPORT': str(fd_report)}, command=['python3', '-c', '''import subprocess, sys
+subprocess.run([sys.argv[1], "command"], close_fds=False, check=True)
+child = subprocess.Popen(["sh", "-c", '"$0" detached && exec sleep 30', sys.argv[1]], close_fds=False, start_new_session=True,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+open(sys.argv[2], "w").write(str(child.pid))
+''', str(fd_probe), str(detached_pid)])
+    assert result.returncode == 0, result.stderr
+    try:
+        deadline = time.monotonic() + 10
+        while '"detached"' not in (fd_report.read_text() if fd_report.exists() else ''):
+            assert time.monotonic() < deadline, 'Detached descendant did not report'
+            time.sleep(0.05)
+        records = [json.loads(line) for line in fd_report.read_text().splitlines()]
+        assert [record['argv'] for record in records if record['argv'][0] == 'uname'][-2:] == [['uname', '-s'], ['uname', '-m']], records
+        assert {'mktemp', 'command', 'detached'} <= {record['argv'][0] for record in records}, records
+        assert all(record['fds'] == [] and not record['binding'] for record in records), records
+        restored()
+    finally:
+        try:
+            os.killpg(int(detached_pid.read_text()), signal.SIGTERM)
+        except (OSError, ValueError):
+            pass
+    # Exit and cancellation unlock only after runtime files, config and daemon are gone.
+    observer_code = '''import fcntl, json, os, pathlib, subprocess, sys
+lock, temp, config, original, daemon_pid, out = sys.argv[1:]
+pathlib.Path(out + '.waiting').touch()
+with open(lock) as handle:
+    fcntl.flock(handle, fcntl.LOCK_EX)
+    runtime = [name for name in os.listdir(temp) if name.startswith('ops-deploy.')]
+    restored = pathlib.Path(config).read_text() == original
+    pid = pathlib.Path(daemon_pid).read_text() if pathlib.Path(daemon_pid).exists() else ''
+    state = subprocess.run(['ps', '-p', pid, '-o', 'stat='], capture_output=True, text=True).stdout.strip() if pid else ''
+    pathlib.Path(out).write_text(json.dumps({'runtime': runtime, 'config': restored, 'daemon': state}))
+'''
+    owned_ready, owned_go, observed = root / 'owned-ready', root / 'owned-go', root / 'observed.json'
+    for finish in ['exit', 'cancel']:
+        for path in [owned_ready, owned_go, observed, Path(str(observed) + '.waiting')]:
+            path.unlink(missing_ok=True)
+        process = invoke(command=['python3', '-c', 'import pathlib, sys, time\npathlib.Path(sys.argv[1]).touch()\n'
+                                  'while not pathlib.Path(sys.argv[2]).exists(): time.sleep(0.05)\nraise SystemExit(17)',
+                                  str(owned_ready), str(owned_go)], background=True)
+        observer = None
+        try:
+            deadline = time.monotonic() + 10
+            while not owned_ready.exists():
+                assert process.poll() is None and time.monotonic() < deadline, 'Owned command did not start'
+                time.sleep(0.05)
+            observer = subprocess.Popen([sys.executable, '-c', observer_code, str(lock_path), str(temp), str(config),
+                                         original, str(daemon_pid_file), str(observed)])
+            while not Path(str(observed) + '.waiting').exists():
+                assert observer.poll() is None and time.monotonic() < deadline, 'Lock observer did not start'
+                time.sleep(0.05)
+            time.sleep(0.3)
+            assert observer.poll() is None, 'Lock observer acquired the lock during the task'
+            if finish == 'exit':
+                owned_go.touch()
+            else:
+                os.kill(process.pid, signal.SIGTERM)
+            process.communicate(timeout=10)
+            observer.wait(timeout=10)
+        finally:
+            for child in [process, observer]:
+                if child is not None and child.poll() is None:
+                    child.kill()
+                    child.communicate(timeout=5)
+        assert process.returncode == 17 if finish == 'exit' else process.returncode != 0
+        state = json.loads(observed.read_text())
+        assert state['runtime'] == [] and state['config'], 'Lock was released before runtime/config cleanup: ' + finish
+        assert not state['daemon'] or state['daemon'].startswith('Z'), 'Lock was released before the daemon stopped: ' + finish
+        Path(str(observed) + '.waiting').unlink()
+        restored()
+    # Non-Cursor routes ignore ambient lock bindings and never close stdio.
+    result = invoke(provider='mac', extra={'OPS_CLOUD_CURSOR_LOCK_FD': '2', 'ops_cursor_lock_fd': '2'}, command=['python3', '-c',
+                    'import os, sys; os.fstat(2); assert not {"OPS_CLOUD_CURSOR_LOCK_FD", "ops_cursor_lock_fd"} & set(os.environ); print("stderr-open", file=sys.stderr)'])
+    assert result.returncode == 0 and 'stderr-open' in result.stderr, result.stderr
+    restored()
+    # The invoking Bash may read BASH_ENV once, as an identical plain Bash does;
+    # the Bash Python launcher, owned re-exec and delegated children must not.
     counter = root / 'bash-env-count'
     starter = root / 'bash-env-start.sh'
-    starter.write_text('#!/bin/sh\nprintf \'pid %s\\n\' $$ >> "$COUNT"\n')
-    starter.chmod(0o755)
-    result = invoke(extra={'BASH_ENV': str(starter), 'COUNT': str(counter)}, command=['true'])
-    assert result.returncode == 0, result.stderr
-    # This bash can read BASH_ENV more than once in the original process.
-    # The owned re-exec clears it, so a second process must not appear.
-    pids = [line.split()[1] for line in counter.read_text().splitlines() if line.startswith('pid ')]
-    assert pids and len(set(pids)) == 1, counter.read_text()
+    starter.write_text('printf x >> "$COUNT"\n')
+    control = root / 'bash-env-control.sh'
+    control.write_text('exit 0\n')
+    startup = {'BASH_ENV': str(starter), 'COUNT': str(counter)}
+    subprocess.run(['bash', str(control)], env=env | startup, check=True, timeout=10)
+    assert counter.read_text() == 'x', counter.read_text()
+    counter.unlink()
+    result = invoke(extra=startup, command=['python3', '-c', 'import os, sys; sys.exit("BASH_ENV" in os.environ)'])
+    assert result.returncode == 0, 'Delegated child inherited BASH_ENV: ' + result.stderr
+    assert counter.read_text() == 'x', 'BASH_ENV startup count differs from plain Bash: ' + counter.read_text()
+    counter.unlink()
     restored()
     for fields, delegated in [({}, command), ({'AUTH_WAIT': str(report)}, ['true']), ({'TAILSCALE_WAIT': str(report)}, ['true']),
                               ({'NETWORK_STATUS_WAIT': str(report)}, ['true']),
