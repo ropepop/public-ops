@@ -345,32 +345,6 @@ cmp "$QBITTORRENT_REMOTE_CONFIG_TOOL" "$NATIVE_BIN/arbuzas-qbittorrent-config"
 [[ -z "$(find "$fixture/libexec" -name '.arbuzas-config-tools.*' -print)" ]]
 install_remote_config_tools
 cmp "$QBITTORRENT_REMOTE_CONFIG_TOOL" "$NATIVE_BIN/arbuzas-qbittorrent-config"
-exit_before="$(trap -p EXIT)"
-int_before="$(trap -p INT)"
-term_before="$(trap -p TERM)"
-archives_before="$(find /tmp -name 'arbuzas-config-source.*' -print 2>/dev/null | sort)"
-stage_count="$(wc -l < "$STAGES")"
-set -m
-CANCEL_HOLD=1
-install_remote_config_tools &
-cancel_pid=$!
-for _ in $(seq 1 100); do
-  [[ "$(wc -l < "$STAGES")" -gt "$stage_count" ]] && break
-  sleep 0.05
-done
-[[ "$(wc -l < "$STAGES")" -gt "$stage_count" ]]
-kill -TERM -- -"$cancel_pid"
-set +e
-wait "$cancel_pid"
-cancel_status=$?
-set -e
-set +m
-unset CANCEL_HOLD
-[[ "$cancel_status" == 143 ]]
-[[ ! -e "$(tail -n 1 "$STAGES")" ]]
-[[ "$(find /tmp -name 'arbuzas-config-source.*' -print 2>/dev/null | sort)" == "$archives_before" ]]
-cmp "$QBITTORRENT_REMOTE_CONFIG_TOOL" "$NATIVE_BIN/arbuzas-qbittorrent-config"
-[[ "$(trap -p EXIT)" == "$exit_before" && "$(trap -p INT)" == "$int_before" && "$(trap -p TERM)" == "$term_before" ]]
 if [[ "${CONFIG_DEPLOY_NETDATA:-0}" == 1 ]]; then
   [[ "$(cat <&4)" == "$original" ]]
   exec 4<&-
@@ -428,6 +402,34 @@ unset NON_ELF
 ln -s "$fixture/source/rust/Cargo.toml" "$fixture/source/rust/src/linked-source.rs"
 if install_remote_config_tools >/dev/null 2>&1; then echo 'source symlink accepted' >&2; exit 1; fi
 rm "$fixture/source/rust/src/linked-source.rs"
+exit_before="$(trap -p EXIT)"
+int_before="$(trap -p INT)"
+term_before="$(trap -p TERM)"
+printf 'cancel\n' > "$fixture/source/rust/src/cancel-only.rs"
+archives_before="$(find /tmp -name 'arbuzas-config-source.*' -print 2>/dev/null | sort)"
+stage_count="$(wc -l < "$STAGES")"
+set -m
+export CANCEL_HOLD=1
+install_remote_config_tools &
+cancel_pid=$!
+for _ in $(seq 1 100); do
+  [[ "$(wc -l < "$STAGES")" -gt "$stage_count" ]] && break
+  sleep 0.05
+done
+[[ "$(wc -l < "$STAGES")" -gt "$stage_count" ]]
+kill -TERM -- -"$cancel_pid"
+set +e
+wait "$cancel_pid"
+cancel_status=$?
+set -e
+set +m
+unset CANCEL_HOLD
+[[ "$cancel_status" == 143 ]]
+[[ ! -e "$(tail -n 1 "$STAGES")" ]]
+[[ "$(find /tmp -name 'arbuzas-config-source.*' -print 2>/dev/null | sort)" == "$archives_before" ]]
+cmp "$QBITTORRENT_REMOTE_CONFIG_TOOL" "$NATIVE_BIN/arbuzas-qbittorrent-config"
+[[ "$(trap -p EXIT)" == "$exit_before" && "$(trap -p INT)" == "$int_before" && "$(trap -p TERM)" == "$term_before" ]]
+rm -f "$fixture/source/rust/src/cancel-only.rs"
 
 # Reproduce the old missing-program ordering: it stopped both containers first.
 git -C "$repo" show "${CONFIG_DEPLOY_BASELINE:-dc6b96ff}:tools/example.invalid/deploy.sh" > "$fixture/old-deploy.sh"
