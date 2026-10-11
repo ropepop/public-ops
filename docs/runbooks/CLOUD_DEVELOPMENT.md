@@ -81,7 +81,9 @@ regenerate tracked assets: inspect their diff before saving.
 
 Setup reuses Mac tools or provisions pinned Linux tools from verified sources.
 It prepares dependencies and native prerequisites, but does not synchronize
-source, publish a database, deploy or perform phone actions. Preserve existing
+source, publish a database, deploy or perform phone actions. A cached checkout
+skips setup, so `check.sh infra` restores private host-mirror modes locally
+before its tests. Preserve existing
 caches, caller Java settings, the inherited proxy and certificate trust.
 Read-only caches or missing system libraries require the harness's supported
 provisioning/review path, not changes to `HOME`, broad permissions or TLS.

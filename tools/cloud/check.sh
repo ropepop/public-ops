@@ -90,6 +90,11 @@ for component in $components; do
       fixture_history f5d84eab6a0ec4e9446977b02764eb5e8073a9da
       make -C workloads/operational-logging test build ;;
     infra)
+      if [[ -L infra || -L infra/example.invalid || -L infra/example.invalid/host-mirror ]]; then
+        echo 'Private host-mirror permissions require local, non-symlink directories.' >&2
+        exit 1
+      fi
+      bash tools/example.invalid/host-mirror.sh permissions --profile example.invalid --mirror-root infra/example.invalid/host-mirror
       python3 tools/cloud/test_deploy_env.py
       python3 tools/example.invalid/rust/tests/deployment_archive_e2e.py
       python3 tools/example.invalid/test_deployment_failure_propagation.py
