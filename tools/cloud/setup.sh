@@ -23,17 +23,19 @@ apt_install() {
 }
 
 provision_linux() {
-  local native=1 server_native=0 module_needed=0 pixel_needed=0 pixel_tools_local=0 container_needed=0 web=0 go_needed=0 brave=0 cmake_local=0 java_local=0 java_trust_owned=0 managed_codex=0 packages=()
+  local native=0 cmake_needed=0 module_needed=0 openssl_needed=0 pixel_needed=0 pixel_tools_local=0 container_needed=0 web=0 go_needed=0 brave=0 cmake_local=0 java_local=0 java_trust_owned=0 managed_codex=0 packages=()
   [[ ! -f /etc/codex/network-policy.json ]] || managed_codex=1
   for component in $components; do
     case "$component" in
       automation) ;;
       pixel-keyboard-container) container_needed=1 ;;
       pixel-*) native=1; pixel_needed=1 ;;
-      *) native=1; server_native=1 ;;
+      *) native=1 ;;
     esac
     case "$component" in ticket-web|ticket|train|satiksme|tuvuma|infra) web=1 ;; esac
     case "$component" in ticket-web|ticket|train|satiksme|tuvuma|logging) module_needed=1 ;; esac
+    case "$component" in ticket|train|satiksme|tuvuma|infra) cmake_needed=1 ;; esac
+    case "$component" in ticket|tuvuma) openssl_needed=1 ;; esac
     case "$component" in ticket|train|satiksme|pixel-access) go_needed=1 ;; esac
     case "$component" in ticket-web|ticket) brave=1 ;; esac
   done
@@ -42,29 +44,25 @@ provision_linux() {
   done
   if [[ "$brave" == 1 && "$managed_codex" == 1 ]] && ! command -v certutil >/dev/null; then packages+=(libnss3-tools); fi
   if [[ "$container_needed" == 1 ]] && ! command -v docker >/dev/null; then packages+=(docker.io); fi
-  if ! command -v socat >/dev/null; then
-    if [[ "$managed_codex" == 1 ]]; then
-      local installer="${RUNTIME_SKILL_DIR:+$RUNTIME_SKILL_DIR/scripts/ensure-socat.sh}" candidate
-      if [[ -z "$installer" ]]; then
-        for candidate in "${CODEX_HOME:-$HOME/.codex}"/plugins/cache/openai-curated-remote/cloud-environment/*/skills/runtime/scripts/ensure-socat.sh; do
-          if [[ -f "$candidate" ]]; then installer="$candidate"; break; fi
-        done
-      fi
-      # Resource-only Codex sessions have no plugin filesystem to discover.
-      [[ -n "$installer" ]] || installer="$ROOT/tools/cloud/ensure-socat.sh"
-      if [[ -f "$installer" ]]; then
-        local socat_executable
-        socat_executable="$(bash "$installer")"
-        mkdir -p "$HOME/.local/bin"
-        # The provided wrapper resolves its libraries relative to its own path.
-        rm -f "$HOME/.local/bin/socat"
-        printf '#!/usr/bin/env bash\nexec %q "$@"\n' "$socat_executable" > "$HOME/.local/bin/socat"
-        chmod 0755 "$HOME/.local/bin/socat"
-      else
-        echo 'Managed Codex TCP deployment requires the runtime socat installer at deployment preflight.'
-      fi
+  if [[ "$managed_codex" == 1 ]] && ! command -v socat >/dev/null; then
+    local installer="${RUNTIME_SKILL_DIR:+$RUNTIME_SKILL_DIR/scripts/ensure-socat.sh}" candidate
+    if [[ -z "$installer" ]]; then
+      for candidate in "${CODEX_HOME:-$HOME/.codex}"/plugins/cache/openai-curated-remote/cloud-environment/*/skills/runtime/scripts/ensure-socat.sh; do
+        if [[ -f "$candidate" ]]; then installer="$candidate"; break; fi
+      done
+    fi
+    # Resource-only Codex sessions have no plugin filesystem to discover.
+    [[ -n "$installer" ]] || installer="$ROOT/tools/cloud/ensure-socat.sh"
+    if [[ -f "$installer" ]]; then
+      local socat_executable
+      socat_executable="$(bash "$installer")"
+      mkdir -p "$HOME/.local/bin"
+      # The provided wrapper resolves its libraries relative to its own path.
+      rm -f "$HOME/.local/bin/socat"
+      printf '#!/usr/bin/env bash\nexec %q "$@"\n' "$socat_executable" > "$HOME/.local/bin/socat"
+      chmod 0755 "$HOME/.local/bin/socat"
     else
-      packages+=(socat)
+      echo 'Managed Codex TCP deployment requires the runtime socat installer at deployment preflight.'
     fi
   fi
   if [[ "$native" == 1 ]]; then
@@ -72,12 +70,13 @@ provision_linux() {
       command -v "${pair%%:*}" >/dev/null || packages+=("${pair#*:}")
     done
   fi
-  if [[ "$server_native" == 1 ]]; then
+  if [[ "$cmake_needed" == 1 ]]; then
     if ! command -v cmake >/dev/null; then
       if can_apt_install; then packages+=(cmake); else cmake_local=1; fi
     fi
+  fi
+  if [[ "$openssl_needed" == 1 ]]; then
     dpkg-query -W -f='${Status}' libssl-dev 2>/dev/null | grep -q 'install ok installed' || packages+=(libssl-dev)
-    dpkg-query -W -f='${Status}' libgomp1 2>/dev/null | grep -q 'install ok installed' || packages+=(libgomp1)
   fi
   if [[ "$pixel_needed" == 1 ]]; then
     [[ "$(uname -m)" == x86_64 ]] || { echo 'Pixel Android SDK/NDK builds require an x86_64 Linux host.' >&2; exit 1; }
@@ -270,7 +269,7 @@ LAUNCHER
       rustup toolchain install "$CLOUD_RUST_VERSION" --profile minimal --component rustfmt --component clippy
     fi
   fi
-  if [[ "$server_native" == 1 ]]; then
+  if [[ "$module_needed" == 1 ]]; then
     rustup target list --installed --toolchain "$CLOUD_RUST_VERSION" | grep -qx wasm32-unknown-unknown ||
       rustup target add wasm32-unknown-unknown --toolchain "$CLOUD_RUST_VERSION"
     if ! spacetime --version 2>/dev/null | grep -q "tool version $CLOUD_SPACETIME_VERSION;"; then
@@ -344,7 +343,7 @@ if [[ -d pixel/access && ! -L pixel && ! -L pixel/access ]]; then
 fi
 npm_prepare() { require_tool node; require_tool npm; (cd "$1" && npm ci --ignore-scripts --no-audit --no-fund); }
 cargo_prepare() {
-  for tool in cargo rustc rustup cc pkg-config cmake; do require_tool "$tool"; done
+  for tool in cargo rustc rustup cc pkg-config; do require_tool "$tool"; done
   cargo fetch --locked --manifest-path "$1/Cargo.toml"
 }
 module_prepare() {
@@ -428,6 +427,7 @@ PY
 pixel_prepared=0
 for component in $components; do
   printf 'Preparing %s dependencies\n' "$component"
+  case "$component" in ticket|train|satiksme|tuvuma|infra) require_tool cmake ;; esac
   case "$component" in
     ticket-web|ticket)
       require_brave

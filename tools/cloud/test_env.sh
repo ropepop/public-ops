@@ -103,10 +103,20 @@ assert os.environ['GIT_CONFIG_COUNT']=='0' and os.environ['FIXTURE_ORDINARY_INPU
 name=pathlib.Path(sys.argv[0]).name
 with pathlib.Path(os.environ['FIXTURE_COMMAND_REPORT']).open('a') as report:
     report.write(json.dumps([name,*sys.argv[1:]])+'\\n')
+if os.environ.get('FIXTURE_LINUX')=='1':
+    if name in ('sudo','dpkg-query'): sys.exit(1)
+    if name in ('apt-get','curl'): sys.exit('Unexpected package installation or download')
+    if name=='id': print('1000'); sys.exit(0)
+    if name=='python3' and sys.argv[1:]==['--version']: print('Python '+os.environ['FIXTURE_PYTHON_VERSION']); sys.exit(0)
+    if name in ('tailscale','tailscaled'): print(os.environ['FIXTURE_TAILSCALE_VERSION']); sys.exit(0)
+    if name=='spacetime': print('spacetime tool version '+os.environ['FIXTURE_SPACETIME_VERSION']+';'); sys.exit(0)
+    if name=='wasm-opt': print('wasm-opt version '+os.environ['FIXTURE_BINARYEN_VERSION']); sys.exit(0)
+    if name=='node': print('v'+os.environ['FIXTURE_NODE_VERSION']); sys.exit(0)
+    if name=='rustup' and sys.argv[1:3]==['target','list']: print('wasm32-unknown-unknown'); sys.exit(0)
 if name=='python3': os.execv(%r,[%r,*sys.argv[1:]])
 if '--version' in sys.argv or 'version' in sys.argv: print('fixture version')
 ''' % (sys.argv[2], sys.argv[2], sys.argv[2])
-for name in ['git','python3','make','curl','jq','openssl','node','npm','cargo','rustc','rustup','cc','pkg-config','cmake','go','spacetime']:
+for name in ['git','python3','make','curl','jq','openssl','node','npm','cargo','rustc','rustup','cc','ar','pkg-config','cmake','go','spacetime','wasm-opt','tailscale','tailscaled','id','sudo','dpkg-query','apt-get','xz']:
     tool=directory/name
     tool.write_text(program)
     tool.chmod(0o755)
@@ -136,8 +146,51 @@ else:
     assert any(call[0]=='make' and 'web-client-build' in call for call in calls) and ['npm','test'] in calls, 'Checks did not reach build/test tools'
 PY
 done
+# A no-sudo Linux host with cached tools must prepare only the selected workload.
+printf '#!/bin/bash\ncase "$1" in -m) echo x86_64 ;; *) echo Linux ;; esac\n' > "$fixture/bin/uname"
+export FIXTURE_PYTHON_VERSION="$CLOUD_PYTHON_VERSION" FIXTURE_TAILSCALE_VERSION="$CLOUD_TAILSCALE_VERSION" \
+  FIXTURE_SPACETIME_VERSION="$CLOUD_SPACETIME_VERSION" FIXTURE_BINARYEN_VERSION="$CLOUD_BINARYEN_VERSION" \
+  FIXTURE_NODE_VERSION="$CLOUD_NODE_VERSION"
+mkdir -p "$fixture/home/example/share/ops-cloud/python-$CLOUD_PYTHON_VERSION/bin" \
+  "$fixture/workloads/qbittorrent-housekeeper" "$fixture/workloads/operational-logging/spacetimedb" \
+  "$fixture/workloads/operational-logging/reporter"
+ln -s "$fixture/bin/python3" "$fixture/home/example/share/ops-cloud/python-$CLOUD_PYTHON_VERSION/bin/python3"
+for profile in housekeeper automation infra logging ticket tuvuma; do
+  rm -f "$fixture/bin/cmake"
+  case "$profile" in infra|ticket|tuvuma) cp "$fixture/bin/cc" "$fixture/bin/cmake" ;; esac
+  : > "$FIXTURE_COMMAND_REPORT"
+  status=0
+  HOME="$fixture/home" PATH="$fixture/bin:/usr/bin:/bin" FIXTURE_LINUX=1 \
+    bash "$fixture/tools/cloud/setup.sh" "$profile" > "$fixture/linux-$profile.log" 2>&1 || status=$?
+  if [[ "$profile" == ticket || "$profile" == tuvuma ]]; then
+    [[ "$status" != 0 ]] && grep -Fq 'Missing Linux packages: ca-certificates libssl-dev.' "$fixture/linux-$profile.log" || {
+      echo "Missing OpenSSL development files were not rejected for $profile." >&2; exit 1;
+    }
+  else
+    if [[ "$status" != 0 ]]; then
+      printf 'No-sudo Linux setup failed for %s.\n' "$profile" >&2
+      cat "$fixture/linux-$profile.log" >&2
+      exit 1
+    fi
+    "$python_binary" - "$FIXTURE_COMMAND_REPORT" "$profile" <<'PY'
+import json, pathlib, sys
+calls=[json.loads(line) for line in pathlib.Path(sys.argv[1]).read_text().splitlines()]
+profile=sys.argv[2]
+assert not any(call[0] in ('apt-get','curl','sudo') for call in calls), 'Cached setup tried administrator access or downloads'
+if profile=='automation':
+    assert not any(call[0]=='rustup' or call[0:2]==['cargo','fetch'] for call in calls), 'Automation provisioned a native workload'
+else:
+    assert any(call[0:2]==['cargo','fetch'] for call in calls), 'Native dependencies were not prepared'
+if profile in ('housekeeper','infra'):
+    assert [call for call in calls if call[0]=='spacetime']==[['spacetime','--version']], 'A non-module profile provisioned Spacetime'
+    assert not any(call[0:3]==['rustup','target','list'] for call in calls), 'A non-module profile provisioned WASM'
+if profile=='logging':
+    assert any(call[0:3]==['rustup','target','list'] for call in calls), 'Module prerequisite was omitted'
+PY
+  fi
+done
 [[ "$OPS_FUTURE_RUNTIME_SECRET" == disposable-future-runtime-marker && "$OPS_TICKET_SESSION_TOKEN" == disposable-session-marker ]] || exit 1
 [[ "$HTTP_PROXY" == http://fixture.invalid:8123 && "$SSH_AUTH_SOCK" == "$FIXTURE_AGENT" && "$GIT_CONFIG_COUNT" == 0 ]] || exit 1
 [[ "$failed" == 0 ]] || exit 1
 
-echo 'Cloud environment checks passed: installed Brave reuse/fallback/overrides, native cache reuse/fallback, preservation, Mac behavior and runtime-input isolation at setup/build tools.'
+echo 'Cloud environment checks passed: installed Brave reuse/fallback/overrides, native cache reuse/fallback, preservation, Mac behavior, no-sudo Linux profile prerequisites and runtime-input isolation at setup/build tools.'
