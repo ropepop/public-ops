@@ -1312,7 +1312,7 @@ for tool, line in zip(tools, lines[4:]):
     if len(parts) != 3 or parts[:2] != ['tool', tool] or len(parts[2]) != 64 or any(c not in '0123456789abcdef' for c in parts[2]):
         raise SystemExit(1)
     blob = open(parent + '/' + tool, 'rb').read()
-    if not (len(blob) >= 64 and blob[:4] == b'\x7fELF' and blob[4] == 2 and blob[5] == 1 and blob[16:18] in (b'\x02\x00', b'\x03\x00') and blob[18:20] == b'\x3e\x00' and blob[52:54] == b'\x40\x00' and hashlib.sha256(blob).hexdigest() == parts[2]):
+    if not (len(blob) >= 64 and blob[:4] == b'\x7fELF' and blob[4] == 2 and blob[5] == 1 and blob[6] == 1 and blob[16:18] in (b'\x02\x00', b'\x03\x00') and blob[18:20] == b'\x3e\x00' and blob[20:24] == b'\x01\x00\x00\x00' and blob[52:54] == b'\x40\x00' and hashlib.sha256(blob).hexdigest() == parts[2]):
         raise SystemExit(1)
 PY
     printf 'hit\n'
@@ -1370,7 +1370,7 @@ config_tools_publish_eight() {
       python3 - \"\${source}\" <<'PY' || { echo \"staged configuration tool is not a Linux amd64 executable: \${tool}\" >&2; exit 1; }
 import sys
 data = open(sys.argv[1], 'rb').read()
-raise SystemExit(0 if len(data) >= 64 and data[:4] == b'\x7fELF' and data[4] == 2 and data[5] == 1 and data[16:18] in (b'\x02\x00', b'\x03\x00') and data[18:20] == b'\x3e\x00' and data[52:54] == b'\x40\x00' else 1)
+raise SystemExit(0 if len(data) >= 64 and data[:4] == b'\x7fELF' and data[4] == 2 and data[5] == 1 and data[6] == 1 and data[16:18] in (b'\x02\x00', b'\x03\x00') and data[18:20] == b'\x3e\x00' and data[20:24] == b'\x01\x00\x00\x00' and data[52:54] == b'\x40\x00' else 1)
 PY
       hash=\$(python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1], \"rb\").read()).hexdigest())' \"\${source}\")
       printf '%s\\n' \"\${hash}\" > \"\${install_root}/\${tool}.sha256\"
@@ -1379,8 +1379,10 @@ PY
       python3 - \"\${install_root}/\${tool}\" \"\${hash}\" <<'PY' || { echo \"unverified staged configuration tool: \${tool}\" >&2; exit 1; }
 import hashlib, sys
 data = open(sys.argv[1], 'rb').read()
-raise SystemExit(0 if len(data) >= 64 and data[:4] == b'\x7fELF' and data[4] == 2 and data[5] == 1 and data[16:18] in (b'\x02\x00', b'\x03\x00') and data[18:20] == b'\x3e\x00' and data[52:54] == b'\x40\x00' and hashlib.sha256(data).hexdigest() == sys.argv[2] else 1)
+raise SystemExit(0 if len(data) >= 64 and data[:4] == b'\x7fELF' and data[4] == 2 and data[5] == 1 and data[6] == 1 and data[16:18] in (b'\x02\x00', b'\x03\x00') and data[18:20] == b'\x3e\x00' and data[20:24] == b'\x01\x00\x00\x00' and data[52:54] == b'\x40\x00' and hashlib.sha256(data).hexdigest() == sys.argv[2] else 1)
 PY
+    done
+    for tool in arbuzas-qbittorrent-config arbuzas-cloudflared-config arbuzas-release-env arbuzas-tailscale-route arbuzas-jellyfin-bootstrap arbuzas-qbittorrent-storage arbuzas-deployment-validate arbuzas-public-validate; do
       \"\${install_root}/\${tool}\" --help >/dev/null
     done
     receipt=\"\${parent}/arbuzas-config-tools.receipt\"
@@ -1393,7 +1395,7 @@ PY
       python3 - \"\${parent}/\${tool}\" \"\${hash}\" <<'PY' || { echo \"unverified published configuration tool: \${tool}\" >&2; exit 1; }
 import hashlib, sys
 data = open(sys.argv[1], 'rb').read()
-raise SystemExit(0 if len(data) >= 64 and data[:4] == b'\x7fELF' and data[4] == 2 and data[5] == 1 and data[16:18] in (b'\x02\x00', b'\x03\x00') and data[18:20] == b'\x3e\x00' and data[52:54] == b'\x40\x00' and hashlib.sha256(data).hexdigest() == sys.argv[2] else 1)
+raise SystemExit(0 if len(data) >= 64 and data[:4] == b'\x7fELF' and data[4] == 2 and data[5] == 1 and data[6] == 1 and data[16:18] in (b'\x02\x00', b'\x03\x00') and data[18:20] == b'\x3e\x00' and data[20:24] == b'\x01\x00\x00\x00' and data[52:54] == b'\x40\x00' and hashlib.sha256(data).hexdigest() == sys.argv[2] else 1)
 PY
     done
     receipt_tmp=\$(mktemp \"\${install_root}/receipt.XXXXXX\")

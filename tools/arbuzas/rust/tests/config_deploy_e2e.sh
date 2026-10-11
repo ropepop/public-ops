@@ -298,20 +298,20 @@ commands_before="$(wc -l < "$COMMANDS")"
 install_remote_config_tools
 [[ "$(tail -n +"$((commands_before + 1))" "$COMMANDS")" == *'run --rm'* ]]
 cmp "$fixture/libexec/arbuzas-public-validate" "$NATIVE_BIN/arbuzas-public-validate"
-for kind in truncated relocatable; do
-  python3 -B - "$fixture/libexec/arbuzas-public-validate" "$fixture/libexec/arbuzas-config-tools.receipt" "$kind" <<'PY'
+for kind in truncated relocatable version-zero; do
+  python3 -B - "$fixture/libexec/arbuzas-public-validate" "$fixture/libexec/arbuzas-config-tools.receipt" "$NATIVE_BIN/arbuzas-public-validate" "$kind" <<'PY'
 import hashlib, pathlib, sys
-dest, receipt, kind = sys.argv[1:]
+dest, receipt, native, kind = sys.argv[1:]
+original = pathlib.Path(native).read_bytes()
 if kind == 'truncated':
-    blob = b'\x7fELF\x02\x01' + b'\x00' * 14
+    blob = original[:20]
 else:
-    blob = bytearray(64)
-    blob[0:4] = b'\x7fELF'
-    blob[4] = 2
-    blob[5] = 1
-    blob[16] = 1
-    blob[18] = 0x3e
-    blob[52] = 64
+    blob = bytearray(original)
+    if kind == 'relocatable':
+        blob[16:18] = b'\x01\x00'
+    else:
+        blob[6] = 0
+        blob[20:24] = b'\x00\x00\x00\x00'
     blob = bytes(blob)
 digest = hashlib.sha256(blob).hexdigest()
 pathlib.Path(dest).write_bytes(blob)

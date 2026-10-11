@@ -19,14 +19,14 @@ cp -R "$repo/tools/example.invalid/rust/src" "$fixture/source/rust/"
 SCRIPT_DIR="$fixture/source"
 ARBUZAS_HOST=fixture ARBUZAS_NETDATA_PORT=19999 NETDATA_KICKSTART_URL=forbidden
 log() { printf '%s\n' "$*" >&2; }
-remote_shell() { bash -euo pipefail -c "$1"; }
+remote_shell() { printf '%s\n' 'set -euo pipefail' "$1" | bash -s; }
 remote_inline_shell() { remote_shell "$1"; }
 upload_remote_file() { cp "$1" "$2"; }
 remote_root_command() {
   local command="$1"
   command="${command//tar -C \/etc /tar -C '$fixture/etc-root' }"
   command="${command//\/var\/lib\/netdata\/cloud.d\/claim.conf/$fixture/claim.conf}"
-  bash -euo pipefail -c "$command"
+  printf '%s\n' 'set -euo pipefail' "$command" | bash -s
 }
 install() {
   local -a args=()
@@ -95,6 +95,15 @@ reset_owner() {
 }
 reset_owner
 load_function "$candidate" archive_tar
+if command tar --version 2>/dev/null | head -n 1 | grep -q 'GNU tar'; then
+  tar() {
+    if [[ "$#" -eq 8 && "$1" == --no-xattrs && "$2" == --no-mac-metadata && "$3" == -cf && "$5" == netdata.conf && "$6" == go.d && "$7" == web/example.invalid && "$8" == native-dashboard ]]; then
+      archive_tar -cf "$4" "$5" "$6" "$7" "$8"
+      return
+    fi
+    command tar "$@"
+  }
+fi
 for function in prepare_remote_netdata_rollback restore_remote_netdata_rollback; do load_function "$candidate" "$function"; done
 for source in "$fixture/frozen-deploy.sh" "$candidate"; do
   load_function "$source" stage_netdata_config_to_remote
