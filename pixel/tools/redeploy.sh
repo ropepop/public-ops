@@ -120,6 +120,10 @@ LIVE_DNS_RUNTIME_CONVERGED=0
 PLATFORM_MUTATION_PERFORMED=0
 ROOTED_CONVERGENCE_REQUIRED=0
 APK_INSTALL_PENDING=0
+SELECTED_APK=""
+SELECTED_APK_DIR=""
+SELECTED_APK_ORIGINAL=""
+SELECTED_APK_HASH=""
 REDEPLOY_STARTED_MS=""
 TOTAL_TIMING_MS=0
 
@@ -145,6 +149,7 @@ Options:
   --mode auto|force-bootstrap|force-refresh|validate-only
                               deployment mode (default: auto)
   --skip-build                skip orchestrator APK build
+  --apk PATH                  use this APK for install, or as the validate-only asset oracle
   mirror-pull                 pull Pixel deployment variables and secrets into the local plaintext mirror
   mirror-audit                compare the local Pixel mirror with the device and report drift
   mirror-push                 push local Pixel mirror changes when the device has not drifted
@@ -382,6 +387,10 @@ while (( $# > 0 )); do
     --skip-build)
       SKIP_BUILD=1
       ;;
+    --apk)
+      shift
+      SELECTED_APK="${1:-}"
+      ;;
     --destructive-e2e)
       DESTRUCTIVE_E2E=1
       ;;
@@ -447,6 +456,23 @@ try:
 except (OSError, ValueError, TypeError, AttributeError):
     raise SystemExit("Invalid phone configuration or retired workloads enabled; only Ticket and ADB/SSH access belong on the phone (use the VPS)")
 PY_PHONE_SCOPE
+fi
+
+if [[ -n "${SELECTED_APK}" ]]; then
+  if [[ -n "${MIRROR_ACTION}" ]]; then
+    echo "Selected APK is unused for this action" >&2
+    exit 2
+  fi
+  if [[ -L "${SELECTED_APK}" || ! -f "${SELECTED_APK}" ]]; then
+    echo "Selected APK must be a regular file: ${SELECTED_APK}" >&2
+    exit 2
+  fi
+  case "${SELECTED_APK}" in
+    *.json|*.JSON|*host-mirror*|*orchestrator-config*)
+      echo "Selected APK path is a config or host-mirror input: ${SELECTED_APK}" >&2
+      exit 2
+      ;;
+  esac
 fi
 
 if [[ -n "${MIRROR_ACTION}" ]]; then
@@ -694,14 +720,7 @@ run_deploy() {
   local phase_name=""
   local started_ms=""
   local operation_id=""
-  while IFS= read -r line; do
-    [[ -n "${line}" ]] && cmd+=("${line}")
-  done < <(runtime_freshness_args)
-  cmd+=(--profile "${PROFILE}" --skip-build)
-  if (( SKIP_BUILD == 0 && APK_INSTALL_PENDING == 1 )); then
-    cmd+=(--install-apk)
-  fi
-  cmd+=("$@")
+  local attach_install=0
   for line in "$@"; do
     if [[ "${previous}" == "--action" ]]; then
       action="${line}"
@@ -710,6 +729,20 @@ run_deploy() {
     fi
     previous="${line}"
   done
+  while IFS= read -r line; do
+    [[ -n "${line}" ]] && cmd+=("${line}")
+  done < <(runtime_freshness_args)
+  cmd+=(--profile "${PROFILE}" --skip-build)
+  if [[ "${MODE}" != "validate-only" && "${action}" != "health" && "${action}" != "health_component" ]]; then
+    if [[ "${action}" == "redeploy_component" && "${component}" == "ticket_screen" && -n "${SELECTED_APK_ORIGINAL}" && "${APK_INSTALL_PENDING}" == 1 ]]; then
+      cmd+=(--apk "${SELECTED_APK_ORIGINAL}" --install-apk)
+      attach_install=1
+    elif (( SKIP_BUILD == 0 && APK_INSTALL_PENDING == 1 )); then
+      cmd+=(--install-apk)
+      attach_install=1
+    fi
+  fi
+  cmd+=("$@")
   phase_name="deploy_${action}${component:+_${component}}"
   DEPLOY_OPERATION_SEQUENCE=$((DEPLOY_OPERATION_SEQUENCE + 1))
   operation_id="${PIXEL_RUN_ID}-${DEPLOY_OPERATION_SEQUENCE}-${action}${component:+-${component}}"
@@ -723,7 +756,7 @@ run_deploy() {
   rc=${PIPESTATUS[0]}
   set -e
   record_phase_timing "${phase_name}" "${started_ms}"
-  if (( rc == 0 && SKIP_BUILD == 0 && APK_INSTALL_PENDING == 1 )); then
+  if (( rc == 0 && attach_install == 1 )); then
     APK_INSTALL_PENDING=0
   fi
   LAST_DEPLOY_RESULT_SOURCE="$(sed -n 's/^Action result source: //p' "${capture_file}" | tail -n1)"
@@ -733,25 +766,17 @@ run_deploy() {
   return "${rc}"
 }
 
-orchestrator_apk_needs_build() {
-  local apk_path="${PIXEL_ROOT}/android/app/build/outputs/apk/debug/app-debug.apk"
-  [[ -f "${apk_path}" ]] || return 0
-  find "${PIXEL_ROOT}/android" \
-    \( -type d \( -name build -o -name .gradle \) -prune \) -o \
-    \( -type f \
-      \( -path '*/src/*' -o -name '*.gradle' -o -name '*.gradle.kts' -o -name 'gradle.properties' -o -name 'gradle-wrapper.properties' \) \
-      -newer "${apk_path}" -print -quit \
-    \) | grep -q .
-}
-
 build_orchestrator_if_needed() {
-  if (( SKIP_BUILD == 1 )); then
-    log "Skipping orchestrator APK build"
+  if [[ -n "${SELECTED_APK_ORIGINAL}" ]]; then
+    if [[ "${MODE}" == "validate-only" ]]; then
+      return 0
+    fi
+    APK_INSTALL_PENDING=1
+    log "Using selected orchestrator APK"
     return 0
   fi
-  if [[ "${PROFILE}" == "fast" ]] && ! orchestrator_apk_needs_build; then
-    log "Skipping orchestrator APK build (fast profile: existing APK is current)"
-    record_validation "orchestrator_apk" "reused"
+  if (( SKIP_BUILD == 1 )); then
+    log "Skipping orchestrator APK build"
     return 0
   fi
   record_action "build_orchestrator_apk"
@@ -1019,6 +1044,9 @@ run_ticket_freshness_check() {
   while IFS= read -r line; do
     [[ -n "${line}" ]] && cmd+=("${line}")
   done < <(runtime_freshness_args)
+  if [[ -n "${SELECTED_APK_DIR}" ]]; then
+    cmd+=(--apk "${SELECTED_APK_DIR}/selected.apk")
+  fi
   cmd+=(--scope ticket_screen)
   freshness_output="$("${cmd[@]}" 2>&1)" || freshness_rc=$?
   printf '%s\n' "${freshness_output}" > "${output_path}"
@@ -1061,7 +1089,7 @@ reconcile_ticket_runtime_assets() {
     return 0
   fi
 
-  if scope_is_ticket_screen_only; then
+  if scope_is_ticket_screen_only || [[ "${MODE}" != "validate-only" && -n "${SELECTED_APK_ORIGINAL}" && "${APK_INSTALL_PENDING}" == 1 ]]; then
     force_redeploy=1
   fi
   if (( force_redeploy == 1 || pre_rc == 3 )); then
@@ -1816,6 +1844,9 @@ write_phase_timings() {
 finalize() {
   local rc=$?
   local finished_ms=""
+  if [[ -n "${SELECTED_APK_DIR}" ]]; then
+    rm -rf "${SELECTED_APK_DIR}" || true
+  fi
   if (( rc != 0 )) && [[ "${RUN_STATUS}" != "success" ]]; then
     RUN_STATUS="failed"
   fi
@@ -1831,6 +1862,14 @@ finalize() {
 }
 
 trap finalize EXIT
+if [[ -n "${SELECTED_APK}" ]]; then
+  SELECTED_APK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/pixel-selected-apk.XXXXXX")"
+  chmod 0700 "${SELECTED_APK_DIR}"
+  cp -- "${SELECTED_APK}" "${SELECTED_APK_DIR}/selected.apk"
+  chmod 0600 "${SELECTED_APK_DIR}/selected.apk"
+  SELECTED_APK_HASH="$(sha256_file "${SELECTED_APK_DIR}/selected.apk")"
+  SELECTED_APK_ORIGINAL="$(cd "$(dirname -- "${SELECTED_APK}")" && pwd)/$(basename -- "${SELECTED_APK}")"
+fi
 
 main() {
   log "Using transport: $(pixel_transport_selected) ($(selected_target_label))"

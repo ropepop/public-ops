@@ -301,7 +301,21 @@ case "${cmd}" in
     ;;
   shell)
     shell_cmd="$*"
-    if [[ -n "${FAKE_REMOTE_TAR:-}" && "${shell_cmd}" == "su -c '/system/bin/sh -s'" ]]; then
+    if [[ "${shell_cmd}" == *"su -c '/system/bin/sh -s'"* && -n "${FAKE_HASH_FILE:-}" ]]; then
+      root_script="$(cat)"
+      if [[ "${root_script}" == "id -u" ]]; then
+        printf '0\n'
+      elif [[ "${root_script}" == *"hash_one"* ]]; then
+        FAKE_SCRIPT="${root_script}" python3 - "${FAKE_HASH_FILE}" <<'PY'
+import os, pathlib, sys
+script = os.environ["FAKE_SCRIPT"]
+for line in pathlib.Path(sys.argv[1]).read_text(encoding="utf-8").splitlines():
+    remote, digest = line.split("\t")
+    if "hash_one '" + remote + "'" in script:
+        print(digest)
+PY
+      fi
+    elif [[ -n "${FAKE_REMOTE_TAR:-}" && "${shell_cmd}" == "su -c '/system/bin/sh -s'" ]]; then
       root_script="$(cat)"
       if [[ "${root_script}" == *'tar -cf -'* ]]; then
         cat "${FAKE_REMOTE_TAR}"
@@ -484,8 +498,8 @@ if ! run_wrapper fast --profile fast >"${fast_log}" 2>&1; then
   exit 1
 fi
 
-if [[ -e "${STATE_DIR}/apk-builds.log" ]]; then
-  echo "FAIL: fast profile should reuse a current APK instead of rebuilding it" >&2
+if [[ "$(grep -c '^build$' "${STATE_DIR}/apk-builds.log")" != "1" ]]; then
+  echo "FAIL: fast profile should invoke the orchestrator build once" >&2
   cat "${STATE_DIR}/apk-builds.log" >&2
   exit 1
 fi
@@ -497,13 +511,16 @@ if [[ "${#fast_invocations[@]}" -lt 2 ]]; then
   exit 1
 fi
 
-for invocation in "${fast_invocations[@]}"; do
-  if [[ "${invocation}" != *"--profile fast"* || "${invocation}" != *"--skip-build"* || "${invocation}" == *"--install-apk"* ]]; then
-    echo "FAIL: fast profile should forward its profile and reuse the installed APK" >&2
-    printf '%s\n' "${fast_invocations[@]}" >&2
-    exit 1
-  fi
-done
+if [[ "${fast_invocations[0]}" != *"--profile fast"* || "${fast_invocations[0]}" != *"--skip-build"* || "${fast_invocations[0]}" != *"--install-apk"* ]]; then
+  echo "FAIL: fast profile should install the one built APK on the first deploy" >&2
+  printf '%s\n' "${fast_invocations[@]}" >&2
+  exit 1
+fi
+if [[ "${fast_invocations[1]}" != *"--profile fast"* || "${fast_invocations[1]}" != *"--skip-build"* || "${fast_invocations[1]}" == *"--install-apk"* ]]; then
+  echo "FAIL: fast profile health should not install the APK again" >&2
+  printf '%s\n' "${fast_invocations[@]}" >&2
+  exit 1
+fi
 
 rm -f "${STATE_DIR}/ticket-stale-deploy-invocations.log" \
   "${STATE_DIR}/ticket-stale-freshness-invocations.log" \
@@ -669,7 +686,134 @@ if ! rg -q 'did not converge after redeploy' "${ticket_stuck_log}"; then
   exit 1
 fi
 
-echo "PASS: pixel redeploy wrapper installs a fresh APK once and fast profile reuses a current APK"
+rm -f "${STATE_DIR}/ticket-validate-stale-deploy-invocations.log" \
+  "${STATE_DIR}/ticket-validate-stale-freshness-invocations.log"
+stale_validate_log="${TMP_ROOT}/ticket-validate-stale.log"
+if PATH="${BIN_DIR}:${PATH}" \
+  FAKE_STATE_DIR="${STATE_DIR}" \
+  FAKE_LOG_PREFIX="ticket-validate-stale" \
+  FAKE_TICKET_FRESHNESS_INITIAL=stale \
+  PIXEL_RUN_ID="ticket-validate-stale" \
+  "${ORCHESTRATOR_FIXTURE}/tools/redeploy.sh" \
+  --device fake-device \
+  --scope ticket_screen \
+  --mode validate-only >"${stale_validate_log}" 2>&1; then
+  echo "FAIL: default validate-only must refuse stale Ticket assets" >&2
+  cat "${stale_validate_log}" >&2
+  exit 1
+fi
+if [[ -e "${STATE_DIR}/ticket-validate-stale-deploy-invocations.log" ]] || ! rg -q 'stale' "${stale_validate_log}"; then
+  echo "FAIL: stale validate-only reached deployment or hid the stale result" >&2
+  cat "${stale_validate_log}" >&2
+  exit 1
+fi
+
+selected_apk="${TMP_ROOT}/selected cloud apk.apk"
+selected_hashes="${TMP_ROOT}/selected-hashes.tsv"
+python3 - "${selected_apk}" "${selected_hashes}" <<'PY'
+import hashlib, pathlib, sys, zipfile
+apk, hashes = sys.argv[1:]
+required = [
+    ("assets/runtime/entrypoints/pixel-management-health.sh", "/data/local/pixel-stack/bin/pixel-management-health.sh"),
+    ("assets/runtime/entrypoints/pixel-runtime-cleanup.sh", "/data/local/pixel-stack/bin/pixel-runtime-cleanup.sh"),
+    ("assets/runtime/entrypoints/pixel-ssh-start.sh", "/data/local/pixel-stack/bin/pixel-ssh-start.sh"),
+    ("assets/runtime/entrypoints/pixel-ssh-stop.sh", "/data/local/pixel-stack/bin/pixel-ssh-stop.sh"),
+    ("assets/runtime/entrypoints/pixel-ticket-health.sh", "/data/local/pixel-stack/bin/pixel-ticket-health.sh"),
+    ("assets/runtime/entrypoints/pixel-ticket-lifecycle-lock.sh", "/data/local/pixel-stack/bin/pixel-ticket-lifecycle-lock.sh"),
+    ("assets/runtime/entrypoints/pixel-ticket-start.sh", "/data/local/pixel-stack/bin/pixel-ticket-start.sh"),
+    ("assets/runtime/entrypoints/pixel-ticket-stop.sh", "/data/local/pixel-stack/bin/pixel-ticket-stop.sh"),
+    ("assets/runtime/entrypoints/pixel-vpn-health.sh", "/data/local/pixel-stack/bin/pixel-vpn-health.sh"),
+    ("assets/runtime/entrypoints/pixel-vpn-start.sh", "/data/local/pixel-stack/bin/pixel-vpn-start.sh"),
+    ("assets/runtime/entrypoints/pixel-vpn-stop.sh", "/data/local/pixel-stack/bin/pixel-vpn-stop.sh"),
+    ("assets/runtime/templates/ssh/pixel-ssh-launch.sh", "/data/local/pixel-stack/templates/ssh/pixel-ssh-launch.sh"),
+    ("assets/runtime/templates/ssh/pixel-ssh-service-loop.sh", "/data/local/pixel-stack/templates/ssh/pixel-ssh-service-loop.sh"),
+    ("assets/runtime/templates/vpn/pixel-vpn-launch.sh", "/data/local/pixel-stack/templates/vpn/pixel-vpn-launch.sh"),
+    ("assets/runtime/templates/vpn/pixel-vpn-service-loop.sh", "/data/local/pixel-stack/templates/vpn/pixel-vpn-service-loop.sh"),
+    ("assets/pixel-runtime-cleanup", "/data/local/pixel-stack/bin/pixel-runtime-cleanup"),
+    ("assets/ticket-root-keyboard", "/data/local/pixel-stack/bin/pixel-ticket-root-keyboard"),
+]
+rows = []
+with zipfile.ZipFile(apk, "w") as archive:
+    for index, (member, remote) in enumerate(required):
+        payload = f"cloud-bytes-{index}\n".encode()
+        archive.writestr(member, payload)
+        rows.append(remote + "\t" + hashlib.sha256(payload).hexdigest())
+pathlib.Path(hashes).write_text("\n".join(rows) + "\n", encoding="utf-8")
+PY
+cp "${ORCHESTRATOR_FIXTURE}/tools/runtime_asset_freshness.sh" "${TMP_ROOT}/fake-freshness.sh"
+cat > "${ORCHESTRATOR_FIXTURE}/tools/runtime_asset_freshness.sh" <<EOF_REAL_FRESH
+#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\\n' "\$*" >> "\${FAKE_STATE_DIR}/\${FAKE_LOG_PREFIX}-freshness-invocations.log"
+exec "${REPO_ROOT}/tools/runtime_asset_freshness.sh" "\$@"
+EOF_REAL_FRESH
+chmod +x "${ORCHESTRATOR_FIXTURE}/tools/runtime_asset_freshness.sh"
+rm -f "${STATE_DIR}/selected-validate-deploy-invocations.log" \
+  "${STATE_DIR}/selected-validate-freshness-invocations.log" \
+  "${STATE_DIR}/apk-builds.log"
+selected_validate_log="${TMP_ROOT}/selected-validate.log"
+if ! PATH="${BIN_DIR}:${PATH}" \
+  FAKE_STATE_DIR="${STATE_DIR}" \
+  FAKE_LOG_PREFIX="selected-validate" \
+  FAKE_HASH_FILE="${selected_hashes}" \
+  PIXEL_RUN_ID="selected-validate" \
+  "${ORCHESTRATOR_FIXTURE}/tools/redeploy.sh" \
+  --device fake-device \
+  --scope orchestrator \
+  --mode validate-only \
+  --apk "${selected_apk}" >"${selected_validate_log}" 2>&1; then
+  echo "FAIL: validate-only should accept an explicit selected APK as its asset oracle" >&2
+  cat "${selected_validate_log}" >&2
+  exit 1
+fi
+if [[ -e "${STATE_DIR}/apk-builds.log" ]]; then
+  echo "FAIL: validate-only selected APK built an orchestrator" >&2
+  exit 1
+fi
+if ! rg -Fq -- "--apk " "${STATE_DIR}/selected-validate-freshness-invocations.log"; then
+  echo "FAIL: validate-only did not pass the selected APK to the freshness helper" >&2
+  cat "${STATE_DIR}/selected-validate-freshness-invocations.log" >&2
+  exit 1
+fi
+if rg -q -- '--apk |--install-apk' "${STATE_DIR}/selected-validate-deploy-invocations.log"; then
+  echo "FAIL: validate-only health received the selected APK or an install flag" >&2
+  cat "${STATE_DIR}/selected-validate-deploy-invocations.log" >&2
+  exit 1
+fi
+python3 - "${selected_apk}" "${TMP_ROOT}/missing-member.apk" <<'PY'
+import sys, zipfile
+src, dst = sys.argv[1:]
+with zipfile.ZipFile(src) as incoming, zipfile.ZipFile(dst, "w") as outgoing:
+    for info in incoming.infolist():
+        if info.filename == "assets/ticket-root-keyboard":
+            continue
+        outgoing.writestr(info, incoming.read(info))
+PY
+rm -f "${STATE_DIR}/missing-validate-deploy-invocations.log" \
+  "${STATE_DIR}/missing-validate-freshness-invocations.log"
+missing_validate_log="${TMP_ROOT}/missing-validate.log"
+if PATH="${BIN_DIR}:${PATH}" \
+  FAKE_STATE_DIR="${STATE_DIR}" \
+  FAKE_LOG_PREFIX="missing-validate" \
+  FAKE_HASH_FILE="${selected_hashes}" \
+  PIXEL_RUN_ID="missing-validate" \
+  "${ORCHESTRATOR_FIXTURE}/tools/redeploy.sh" \
+  --device fake-device \
+  --scope ticket_screen \
+  --mode validate-only \
+  --apk "${TMP_ROOT}/missing-member.apk" >"${missing_validate_log}" 2>&1; then
+  echo "FAIL: validate-only must refuse a selected APK that is missing an asset" >&2
+  cat "${missing_validate_log}" >&2
+  exit 1
+fi
+if [[ -e "${STATE_DIR}/missing-validate-deploy-invocations.log" ]] || rg -q 'FRESH ' "${missing_validate_log}"; then
+  echo "FAIL: missing selected APK reached deployment or reported fresh" >&2
+  cat "${missing_validate_log}" >&2
+  exit 1
+fi
+cp "${TMP_ROOT}/fake-freshness.sh" "${ORCHESTRATOR_FIXTURE}/tools/runtime_asset_freshness.sh"
+
+echo "PASS: pixel redeploy wrapper installs a fresh APK once and fast profile builds once"
 
 PHONE_SCOPE_CASES=0
 expect_phone_denied() {
