@@ -1322,12 +1322,12 @@ with open(lock) as handle:
         assert not ssh_started.exists() and not delegated_marker.exists(), 'A bounded up failure reached SSH or the payload'
         state = subprocess.run(['ps', '-p', str(json.loads(up_wait.read_text())['pid']), '-o', 'stat='], capture_output=True, text=True)
         assert not state.stdout.strip() or state.stdout.strip().startswith('Z'), 'The bounded native up is still running'
-        restored()
     finally:
         if process is not None and process.poll() is None:
             os.killpg(process.pid, signal.SIGTERM)
             process.communicate(timeout=10)
         adapter.write_bytes(original_adapter)
+        restored()
     # Native OpenSSH multiplexing against a loopback sshd this fixture owns:
     # synthetic host/client keys, a private 0700 directory below the passwd home
     # (StrictModes walks the real parents), and the current account in place of
