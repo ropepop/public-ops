@@ -273,7 +273,7 @@ for line in pathlib.Path(sys.argv[1]).read_text(encoding="utf-8").splitlines():
     remote, digest = line.split("\t", 1)
     wanted[remote] = digest
 commands = pathlib.Path(sys.argv[2], "commands").read_text(encoding="utf-8") if pathlib.Path(sys.argv[2], "commands").is_file() else ""
-accepted = any(line == "dispatch" for line in commands.splitlines())
+accepted = any(line == "repair-accepted" for line in commands.splitlines())
 stay_stale = os.environ.get("FAKE_ASSET_STAY_STALE") == "1" or not accepted
 for remote in re.findall(r"hash_one '([^']*)'", script):
     digest = wanted.get(remote, "UNKNOWN")
@@ -293,8 +293,13 @@ PY
         printf 'dispatch\n' >> "${state_dir}/commands"
         rm -f "${state_dir}/action-result-consumed-${run_id}"
         dispatch_output='Starting service: Intent { cmp=lv.jolkins.pixelorchestrator/.app.SupervisorService }'
-        printf '%s\n' "${FAKE_DISPATCH_OUTPUT-${dispatch_output}}"
-        exit "${FAKE_DISPATCH_EXIT:-0}"
+        dispatch_output="${FAKE_DISPATCH_OUTPUT-${dispatch_output}}"
+        printf '%s\n' "${dispatch_output}"
+        dispatch_exit="${FAKE_DISPATCH_EXIT:-0}"
+        if [[ "${dispatch_exit}" == 0 ]] && grep -Eq 'Starting service:|Foreground service' <<<"${dispatch_output}" && [[ "${shell_cmd}" == *"orchestrator_action redeploy_component"* && "${shell_cmd}" == *"orchestrator_component ssh"* ]]; then
+          printf 'repair-accepted\n' >> "${state_dir}/commands"
+        fi
+        exit "${dispatch_exit}"
         ;;
       *"readlink /data/local/pixel-stack/apps/dropbear/current"*)
         printf '%s\n' "${FAKE_LIVE_RELEASE_PATH:-}"
@@ -1054,9 +1059,14 @@ FAKE_APK_HASH="${selected_hash}" FAKE_ASSET_STAY_STALE=1 FAKE_ACTION_RESULT_MODE
   --component-release-dir "${TEST_ROOT}/release" >"${TMP_ROOT}/repair-stale.log" 2>&1
 repair_stale_rc=$?
 set -e
-if [[ "${repair_stale_rc}" == 0 ]] || rg -Fq 'Runtime asset freshness after action: FRESH' "${TMP_ROOT}/repair-stale.log"; then
+if [[ "${repair_stale_rc}" == 0 ]] || \
+  [[ "$(rg -c '^dispatch$' "${TMP_ROOT}/state/commands")" != 1 ]] || \
+  ! rg -qx 'repair-accepted' "${TMP_ROOT}/state/commands" || \
+  ! rg -Fq 'Runtime asset freshness after action: STALE' "${TMP_ROOT}/repair-stale.log" || \
+  rg -Fq 'Runtime asset freshness after action: FRESH' "${TMP_ROOT}/repair-stale.log"; then
   echo "FAIL: a stale post-repair observation was accepted as fresh" >&2
   cat "${TMP_ROOT}/repair-stale.log" >&2
+  cat "${TMP_ROOT}/state/commands" >&2
   exit 1
 fi
 rm -f "${TMP_ROOT}/state/asset-hash-count" "${TMP_ROOT}/state/apk-installed"
