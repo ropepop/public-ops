@@ -6,19 +6,20 @@
 SPACETIME ?= $(HOME)/.local/bin/spacetime
 SPACETIME_SERVER ?= http://127.0.0.1:3100
 SPACETIME_ENV ?= local
+MODULE_BUNDLE := $(CURDIR)/spacetimedb/dist/bundle.js
 
 run: scraper-build
 	SCRAPER_EXECUTABLE="$(CURDIR)/rust/target/release/train-scrape" TRAIN_BUNDLE_EXECUTABLE="$(CURDIR)/rust/target/release/train-bundle" ./rust/target/release/train-bot
 
-test: scraper-build web-static-test
+test: scraper-build web-static-test spacetime-build
 	cargo test --locked --manifest-path ./rust/Cargo.toml --target-dir ./rust/target -j 1
-	$(MAKE) operator-test
+	python3 ./rust/tests/operator_journey.py --bundle "$(MODULE_BUNDLE)"
 
 legacy-test: scraper-build
 	python3 ./rust/tests/legacy_go.py --test
 
-operator-test:
-	python3 ./rust/tests/operator_journey.py
+operator-test: spacetime-build
+	python3 ./rust/tests/operator_journey.py --bundle "$(MODULE_BUNDLE)"
 
 build: scraper-build
 	mkdir -p ./bin
@@ -27,9 +28,9 @@ build: scraper-build
 scraper-build:
 	./scripts/ldflags.sh --rust cargo build --locked --release --manifest-path ./rust/Cargo.toml --target-dir ./rust/target -j 1
 
-runtime-test:
+runtime-test: spacetime-build
 	python3 ./rust/tests/http_compat.py
-	python3 ./rust/tests/runtime_journey.py
+	python3 ./rust/tests/runtime_journey.py --bundle "$(MODULE_BUNDLE)"
 	python3 ./rust/tests/notification_journey.py
 
 scrape: scraper-build
@@ -52,8 +53,8 @@ spacetime-publish-local:
 web-client-install:
 	cd ./web-client && npm install
 
-web-client-build:
-	./scripts/build_web_client.sh
+web-client-build: spacetime-build
+	./scripts/build_web_client.sh --bundle "$(MODULE_BUNDLE)"
 
 web-static-test: web-client-build
 	node --test ./internal/web/static/app.test.js ./internal/web/static/arrow-ui.test.js ./internal/web/static/external-feed.test.js ./internal/web/static/live-client.test.js

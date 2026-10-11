@@ -8,7 +8,9 @@ tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/arbuzas-deployment-reporting-test.XXXXXX")
 trap 'rm -rf "${tmp_dir}"' EXIT
 fake_bin="${tmp_dir}/bin"
 capture="${tmp_dir}/spacetime-calls"
-mkdir -p "${fake_bin}" "${tmp_dir}/mirror" "${tmp_dir}/empty-remote"
+owned_tmp="${tmp_dir}/tmp"
+ssh_witness="${tmp_dir}/ssh-blocked-after-allocation"
+mkdir -p "${fake_bin}" "${tmp_dir}/mirror" "${tmp_dir}/empty-remote" "${owned_tmp}"
 tar -C "${tmp_dir}/empty-remote" -cf "${tmp_dir}/empty-mirror.tar" .
 bash "${SCRIPT_DIR}/host-mirror.sh" pull --profile example.invalid \
   --mirror-root "${tmp_dir}/mirror" --remote-root "${tmp_dir}/empty-remote" >/dev/null
@@ -22,6 +24,7 @@ write_fake() {
 
 write_fake ssh \
   '#!/usr/bin/env bash' \
+  'if [[ -n "${DEPLOYMENT_REPORTING_TEST_SSH_WITNESS:-}" ]] && compgen -G "${TMPDIR:?}/arbuzas-host-mirror-changed.*" >/dev/null; then : > "${DEPLOYMENT_REPORTING_TEST_SSH_WITNESS}"; fi' \
   'sleep "${DEPLOYMENT_REPORTING_TEST_SSH_SLEEP_SECONDS:-0}"' \
   'if [[ "$*" == *"--ignore-failed-read"* ]]; then' \
   '  cat "${DEPLOYMENT_REPORTING_TEST_EMPTY_TAR:?}"' \
@@ -85,6 +88,13 @@ assert_capture_contains() {
   fi
 }
 
+assert_no_mirror_changed_paths() {
+  if compgen -G "${owned_tmp}/arbuzas-host-mirror-changed.*" >/dev/null; then
+    printf '%s left an allocated host-mirror changed-paths file\n' "$1" >&2
+    exit 1
+  fi
+}
+
 assert_phase_bundle() {
   local status="$1"
   if ! grep -E -- "\\\"deploy_config=${status}=[0-9]+=[0-9]+\\\"" "${capture}" >/dev/null; then
@@ -103,6 +113,7 @@ reported_env=(
   "OPERATIONAL_LOGGING_RETRY_ATTEMPTS=1"
   "OPERATIONAL_LOGGING_RETRY_BASE_DELAY_SECONDS=0"
   "PATH=${fake_bin}:${PATH}"
+  "TMPDIR=${owned_tmp}"
 )
 
 # A config-only run must report a positive measured duration in milliseconds and
@@ -114,6 +125,7 @@ env "${reported_env[@]}" \
     --ssh-host timing-test-host --ssh-user timing-test-user >/dev/null
 wait_for_calls 2
 assert_exact_calls 2
+assert_no_mirror_changed_paths 'successful deploy-config'
 config_completed="$(grep -F 'operationallog_append_deployment_completed_run' "${capture}")"
 if [[ "${config_completed}" != *'"deploy-config"'* || \
       "${config_completed}" != *'"current"'* || \
@@ -148,6 +160,7 @@ env "${reported_env[@]}" \
     --ssh-host timing-test-host --ssh-user timing-test-user >/dev/null
 wait_for_calls 2
 assert_exact_calls 2
+assert_no_mirror_changed_paths 'deploy-config with failed reporting'
 assert_capture_contains 'operational-logging-prod'
 assert_capture_contains 'operationallog_append_deployment_run'
 assert_capture_contains 'operationallog_append_deployment_completed_run'
@@ -172,6 +185,7 @@ if [[ "${failed_operation_status}" != "1" ]]; then
 fi
 wait_for_calls 2
 assert_exact_calls 2
+assert_no_mirror_changed_paths 'failed deploy-config'
 assert_capture_contains 'operationallog_append_deployment_run'
 assert_capture_contains 'operationallog_append_deployment_completed_run'
 assert_capture_contains '"failed"'
@@ -205,6 +219,7 @@ fi
 status_file="${tmp_dir}/cancel-status"
 env "${reported_env[@]}" \
   DEPLOYMENT_REPORTING_TEST_SSH_SLEEP_SECONDS=5 \
+  DEPLOYMENT_REPORTING_TEST_SSH_WITNESS="${ssh_witness}" \
   /usr/bin/python3 - "${DEPLOY_SCRIPT}" "${status_file}" <<'PY'
 import os
 from pathlib import Path
@@ -213,6 +228,7 @@ import subprocess
 import sys
 import time
 
+witness = Path(os.environ["DEPLOYMENT_REPORTING_TEST_SSH_WITNESS"])
 process = subprocess.Popen(
     ["bash", sys.argv[1], "deploy-config", "--ssh-host", "timing-test-host", "--ssh-user", "timing-test-user"],
     env=os.environ.copy(),
@@ -221,7 +237,13 @@ process = subprocess.Popen(
     stderr=subprocess.DEVNULL,
     start_new_session=True,
 )
-time.sleep(0.35)
+deadline = time.monotonic() + 10
+while not witness.exists():
+    if process.poll() is not None or time.monotonic() > deadline:
+        os.killpg(process.pid, signal.SIGKILL)
+        process.wait(timeout=10)
+        sys.exit("deploy-config never blocked in SSH after allocating its changed-paths file")
+    time.sleep(0.01)
 os.killpg(process.pid, signal.SIGTERM)
 return_code = process.wait(timeout=10)
 Path(sys.argv[2]).write_text(str(return_code), encoding="utf-8")
@@ -233,6 +255,7 @@ if [[ "${cancel_status}" != "143" ]]; then
 fi
 wait_for_calls 2
 assert_exact_calls 2
+assert_no_mirror_changed_paths 'terminated deploy-config'
 cancel_completed="$(grep -F 'operationallog_append_deployment_completed_run' "${capture}")"
 if [[ "${cancel_completed}" != *'"cancelled"'* ]]; then
   printf 'terminated deploy-config was not reported as cancelled\n' >&2

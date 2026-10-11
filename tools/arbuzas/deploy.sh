@@ -350,6 +350,9 @@ start_deployment_timing_reporting() {
       return 0
       ;;
   esac
+  trap 'deployment_timing_on_exit "$?"' EXIT
+  trap 'deployment_timing_on_signal INT' INT
+  trap 'deployment_timing_on_signal TERM' TERM
   [[ -x "${DEPLOYMENT_TIMING_REPORTER}" ]] || return 0
 
   DEPLOYMENT_TIMING_ACTIVE=1
@@ -373,9 +376,6 @@ start_deployment_timing_reporting() {
     DEPLOYMENT_TIMING_PROFILE="$(deployment_timing_safe_token_or_none "${VALIDATION_PROFILE}" 48)"
   fi
 
-  trap 'deployment_timing_on_exit "$?"' EXIT
-  trap 'deployment_timing_on_signal INT' INT
-  trap 'deployment_timing_on_signal TERM' TERM
   deployment_timing_report run-start \
     --run-id "${DEPLOYMENT_TIMING_RUN_ID}" \
     --source ops \
@@ -5854,8 +5854,9 @@ deploy_config_from_mirror() {
   local tiny_vless_changed=0
   local tiny_vless_config_rollback=""
   changed_paths_file="$(mktemp "${TMPDIR:-/tmp}/arbuzas-host-mirror-changed.XXXXXX")" || return $?
+  DEPLOYMENT_TIMING_EXIT_CLEANUP_PATH="${changed_paths_file}"
+  trap 'cleanup_remote_tiny_vless_config_rollback "${tiny_vless_config_rollback}" >/dev/null 2>&1 || true; rm -f "${changed_paths_file}"; DEPLOYMENT_TIMING_EXIT_CLEANUP_PATH=""; trap - RETURN' RETURN
   prepare_remote_tiny_vless_config_rollback tiny_vless_config_rollback || return $?
-  trap 'cleanup_remote_tiny_vless_config_rollback "${tiny_vless_config_rollback}" >/dev/null 2>&1 || true; rm -f "${changed_paths_file}"; trap - RETURN' RETURN
 
   harden_remote_release_env_permissions || return $?
   run_host_mirror_push "${changed_paths_file}" || return $?

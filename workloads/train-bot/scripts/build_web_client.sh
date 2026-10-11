@@ -25,10 +25,15 @@ if [[ ! -d "${WEB_CLIENT_DIR}/node_modules" ]]; then
   )
 fi
 
+# Relative explicit bundles name the caller's path, not web-client/.
+if [[ $# -eq 2 && "$1" == --bundle && -n "$2" && "$2" != /* ]]; then
+  set -- --bundle "${PWD}/$2"
+fi
+
 log "Building generated live client from web-client sources"
 (
   cd "${WEB_CLIENT_DIR}"
-  npm run build
+  npm run build -- "$@"
 )
 
 if [[ ! -s "${OUT_FILE}" ]]; then

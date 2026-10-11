@@ -5,6 +5,12 @@ system="$(uname -s)"
 fixture="$(mktemp -d "${TMPDIR:-/tmp}/ops-cloud-env.XXXXXX")"
 fixture="$(cd "$fixture" && pwd)"
 trap 'chmod -R u+rwX "$fixture"; rm -rf "$fixture"' EXIT
+mkdir -p "$fixture/tmp"
+export TMPDIR="$fixture/tmp"
+assert_no_install_temp() {
+  ! compgen -G "$TMPDIR/ops-cloud-install.*" >/dev/null && ! compgen -G "$TMPDIR/ops-android-install.*" >/dev/null ||
+    { echo "Setup left an install temporary: $1" >&2; exit 1; }
+}
 mkdir -p "$fixture/tools/cloud" "$fixture/writable" "$fixture/nested/wrapper/dists/gradle-fixture/hash"
 cp "$source_env" "$fixture/tools/cloud/env.sh"
 printf 'retained cache\n' > "$fixture/writable/retained"
@@ -114,6 +120,10 @@ if os.environ.get('FIXTURE_LINUX')=='1':
     if name=='apt-get': sys.exit(0 if os.environ.get('FIXTURE_ADMIN')=='1' else 'Unexpected package installation')
     if name=='id': print('1000'); sys.exit(0)
     if name=='curl':
+        if os.environ.get('FIXTURE_CURL_WITNESS'):
+            import time
+            open(os.environ['FIXTURE_CURL_WITNESS'], 'w').close()
+            time.sleep(30)
         source=json.loads(os.environ.get('FIXTURE_DOWNLOADS','{}')).get(sys.argv[2])
         if source is None:
             assert sys.argv[2]=='https://security.ubuntu.com/ubuntu/pool/main/o/openssl/libssl-dev_'+os.environ['FIXTURE_OPENSSL_VERSION']+'_amd64.deb', 'Unexpected download'
@@ -173,6 +183,7 @@ for recipe in setup check; do
     failed=1
     continue
   fi
+  assert_no_install_temp "$recipe"
   "$python_binary" -S - "$FIXTURE_COMMAND_REPORT" "$recipe" <<'PY'
 import json, pathlib, sys
 calls=[json.loads(line) for line in pathlib.Path(sys.argv[1]).read_text().splitlines()]
@@ -218,6 +229,7 @@ for profile in housekeeper automation infra logging ticket tuvuma; do
     cat "$fixture/linux-$profile.log" >&2
     exit 1
   fi
+  assert_no_install_temp "linux-$profile"
   "$python_binary" -S - "$FIXTURE_COMMAND_REPORT" "$profile" <<'PY'
 import json, pathlib, sys
 calls=[json.loads(line) for line in pathlib.Path(sys.argv[1]).read_text().splitlines()]
@@ -274,6 +286,7 @@ for boundary in checksum host administrator; do
   HOME="$fixture/home" PATH="$fixture/bin:/usr/bin:/bin" FIXTURE_LINUX=1 \
     FIXTURE_CORRUPT="$corrupt" FIXTURE_OS="$os" FIXTURE_ADMIN="$admin" \
     bash "$fixture/tools/cloud/setup.sh" tuvuma > "$fixture/ssl-$boundary.log" 2>&1 || status=$?
+  assert_no_install_temp "ssl-$boundary"
   "$python_binary" -S - "$FIXTURE_COMMAND_REPORT" "$boundary" "$status" <<'PY'
 import json, pathlib, sys
 calls=[json.loads(line) for line in pathlib.Path(sys.argv[1]).read_text().splitlines()]
@@ -288,6 +301,29 @@ else:
 PY
   if [[ "$boundary" == checksum ]]; then grep -Eq 'checksum|FAILED' "$fixture/ssl-$boundary.log" || exit 1; fi
   if [[ "$boundary" == host ]]; then grep -Fq 'requires Ubuntu 24.04 x86_64' "$fixture/ssl-$boundary.log" || exit 1; fi
+done
+# Signals during a download inside the install temporary leave no temporary behind.
+for signal in TERM INT; do
+  rm -f "$fixture/curl-blocked"
+  HOME="$fixture/home" PATH="$fixture/bin:/usr/bin:/bin" FIXTURE_LINUX=1 FIXTURE_CURL_WITNESS="$fixture/curl-blocked" \
+    "$python_binary" -S - "$fixture/tools/cloud/setup.sh" "$fixture/curl-blocked" "$signal" > "$fixture/signal-$signal.log" 2>&1 <<'PY' || exit 1
+import os, signal, subprocess, sys, time
+setup, witness, name = sys.argv[1:4]
+child = subprocess.Popen(['bash', setup, 'tuvuma'], start_new_session=True,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
+deadline = time.monotonic() + 20
+while not os.path.exists(witness) and child.poll() is None and time.monotonic() < deadline: time.sleep(0.05)
+if not os.path.exists(witness):
+    os.killpg(child.pid, signal.SIGKILL); child.wait(); sys.exit('Setup never blocked in its download')
+os.killpg(child.pid, getattr(signal, 'SIG' + name))
+try: status = child.wait(timeout=20)
+finally:
+    try: os.killpg(child.pid, signal.SIGKILL)
+    except ProcessLookupError: pass
+expected = {'TERM': 143, 'INT': 130}[name]
+assert status == expected, (name, status)
+PY
+  assert_no_install_temp "signal-$signal"
 done
 # Without a usable sshd, setup extracts the pinned official server privately;
 # the apt double rejects installing the server package and its maintainer scripts.
@@ -352,6 +388,7 @@ for boundary in install cache changed checksum identity host administrator extra
   HOME="$fixture/home" PATH="$fixture/bin:/usr/bin:/bin" FIXTURE_LINUX=1 FIXTURE_CORRUPT="$corrupt" FIXTURE_OS="$os" \
     FIXTURE_ADMIN="$admin" FIXTURE_WRONG_IDENTITY="$identity" FIXTURE_EXTRACT_FAIL="$extract_fail" FIXTURE_SSHD_FAIL="$sshd_fail" \
     bash "$fixture/tools/cloud/setup.sh" infra > "$fixture/sshd-$boundary.log" 2>&1 || status=$?
+  assert_no_install_temp "sshd-$boundary"
   "$python_binary" -S - "$FIXTURE_COMMAND_REPORT" "$boundary" "$status" <<'PY'
 import json, pathlib, sys
 calls=[json.loads(line) for line in pathlib.Path(sys.argv[1]).read_text().splitlines()]
@@ -497,7 +534,7 @@ PARITY
   chmod 0755 "$provenance_repo/pixel/android/pixel-health/tests/$parity_name"
 done
 git -C "$provenance_repo" add -A
-git -C "$provenance_repo" -c user.email='user@example.invalid' -c user.name='provenance' commit --quiet -m 'Disposable provenance fixture'
+git -C "$provenance_repo" -c user.email='user@example.invalid' -c user.name='provenance' commit --quiet --no-gpg-sign -m 'Disposable provenance fixture'
 provenance_log="$fixture/provenance.log"
 run_provenance_check() {
   : > "$provenance_log"

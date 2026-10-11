@@ -41,12 +41,13 @@ pixel_history() {
   fixture_history 2dc90853ac48a5f2a55cfc7c119bc3b62c2dc496 85fa84f5a9cc56a1c3d38aa89444b24cd7376e49 d953ff9946f7cc2325fa69161d225176298c6869 3ec2e937ff853c7d6fcc69ce8afb3fc0f0f0cd08 ea2e6df935807aa15a6f20f2d99dff499d9ff69b dd41627b4b99b873c8923ed2cc2bb897a61d23fb d6a6bbbf9f605b7110ff6c3613c52d65cf3ac3b2 c66dc93b63306f948fa3b2276d6c6e70ce78db0b 9d1aa2142b456996f498e4bf74256e2d8aa0a71e b4a66c24979136be2b95f8e923568e64a80bb945 62d10237733b7e81e07706990e06a2f466e44988 076d0ffc3b7684d5a013f2be04257c071af2e93d
 }
 tuvuma_integration() (
-  local temporary database_pid port ready=0
+  local temporary database_pid='' port ready=0
   temporary="$(mktemp -d "${TMPDIR:-/tmp}/ops-tuvuma-check.XXXXXX")"
+  trap 'if [[ -n "$database_pid" ]]; then kill "$database_pid" 2>/dev/null || true; wait "$database_pid" 2>/dev/null || true; fi; rm -rf "$temporary"' EXIT
   port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')"
-  spacetime start --listen-addr "127.0.0.1:$port" --data-dir "$temporary/database" --non-interactive >"$temporary/database.log" 2>&1 &
+  (umask 077 && : > "$temporary/cli.toml")
+  spacetime --config-path "$temporary/cli.toml" start --listen-addr "127.0.0.1:$port" --data-dir "$temporary/database" --non-interactive >"$temporary/database.log" 2>&1 &
   database_pid=$!
-  trap 'kill "$database_pid" 2>/dev/null || true; wait "$database_pid" 2>/dev/null || true; rm -rf "$temporary"' EXIT
   for attempt in {1..100}; do
     if curl -fsS "http://127.0.0.1:$port/v1/ping" >/dev/null 2>&1; then ready=1; break; fi
     kill -0 "$database_pid" 2>/dev/null || break
@@ -75,7 +76,7 @@ for component in $components; do
     satiksme)
       shared_web_check
       fixture_history e8c59de862f7d835958537d44edfdcaa0605565f
-      make -C workloads/satiksme-bot test spacetime-build live-client-build
+      make -C workloads/satiksme-bot test live-client-build
       (cd workloads/satiksme-bot/web-client && npm run build:arrow)
       cargo test --locked --manifest-path workloads/satiksme-bot/spacetimedb-rust/Cargo.toml ;;
     tuvuma)
@@ -215,7 +216,11 @@ for component in $components; do
       cargo build --locked --release --manifest-path pixel/android/pixel-health/Cargo.toml --features ticket-health-monitor,workspace-cleanup --bins
       for fixture in pixel/android/runtime-tests/test_*.sh; do
         printf 'Checking Pixel runtime fixture: %s\n' "${fixture##*/}"
-        bash "$fixture"
+        if [[ "${fixture##*/}" == test_pixel_management_health_contract.sh ]]; then
+          PIXEL_MANAGEMENT_HEALTH_EXECUTABLE="$ROOT/pixel/android/pixel-health/target/release/pixel-runtime-cleanup" bash "$fixture"
+        else
+          bash "$fixture"
+        fi
       done
       python3 pixel/android/pixel-health/tests/runtime_cleanup_e2e.py pixel/android/pixel-health/target/release/pixel-runtime-cleanup
       ;;

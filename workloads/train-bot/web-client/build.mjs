@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
@@ -9,6 +10,19 @@ const generatedDir = path.join(__dirname, "src", "generated");
 const outFile = path.join(__dirname, "..", "internal", "web", "static", "live-client.js");
 const generatedBanner = "/* Generated from web-client/src/index.ts. Edit sources under web-client/, not internal/web/static/live-client.js. */";
 
+// An explicit prepared module is admitted before bindings are replaced; no fallback build.
+const args = process.argv.slice(2);
+let bundle = null;
+if (args.length) {
+  if (args.length !== 2 || args[0] !== "--bundle") throw new Error("usage: node build.mjs [--bundle PATH]");
+  bundle = path.resolve(args[1]);
+  const info = lstatSync(bundle, { throwIfNoEntry: false });
+  if (!info?.isFile() || info.size === 0) {
+    throw new Error(`prepared module bundle must be a regular, non-linked, non-empty file: ${bundle}`);
+  }
+  console.log(`Generating bindings from prepared module ${bundle} sha256 ${createHash("sha256").update(readFileSync(bundle)).digest("hex")}`);
+}
+
 rmSync(generatedDir, { recursive: true, force: true });
 mkdirSync(generatedDir, { recursive: true });
 
@@ -16,8 +30,7 @@ execFileSync(
   "spacetime",
   [
     "generate",
-    "--module-path",
-    path.join(__dirname, "..", "spacetimedb"),
+    ...(bundle ? ["--js-path", bundle] : ["--module-path", path.join(__dirname, "..", "spacetimedb")]),
     "--lang",
     "typescript",
     "--out-dir",

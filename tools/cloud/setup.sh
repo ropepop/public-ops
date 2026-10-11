@@ -119,6 +119,10 @@ PY
   fi
   local cache arch target go_arch go_hash
   cache="$(mktemp -d "${TMPDIR:-/tmp}/ops-cloud-install.XXXXXX")"
+  # Function locals are gone when an errexit EXIT trap runs.
+  trap "rm -rf -- $(printf '%q' "$cache")" EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
   mkdir -p "$HOME/.local/bin" "$HOME/.local/share/ops-cloud"
   trap 'rm -rf "$cache"' RETURN
   case "$(uname -m)" in
@@ -399,7 +403,7 @@ PY
     fi
   fi
   rm -rf "$cache"
-  trap - RETURN
+  trap - RETURN EXIT INT TERM
 }
 
 [[ "$system" != Linux ]] || provision_linux
@@ -458,7 +462,7 @@ pixel_prepare() {
   pixel_environment
   for tool in java javac cargo rustc rustup cc unzip bzip2 rg nc expect; do require_tool "$tool"; done
   java -version 2>&1 | grep -q 'version "17\.' || { echo 'Pixel builds require the existing Java 17 installation.' >&2; return 1; }
-  local sdkmanager="$ANDROID_HOME/cmdline-tools/$CLOUD_ANDROID_COMMAND_TOOLS/bin/sdkmanager" cache package hash
+  local sdkmanager="$ANDROID_HOME/cmdline-tools/$CLOUD_ANDROID_COMMAND_TOOLS/bin/sdkmanager" package hash
   if [[ "$system" == Darwin && ! -x "$sdkmanager" ]]; then
     local candidate
     for candidate in "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager; do
@@ -472,21 +476,21 @@ pixel_prepare() {
       Darwin:x86_64) package=mac_x86_64; hash=c5a6378ab5cf7e0d5701921405115befff13e9ff7417fb588389338f8bd050f3 ;;
       *) echo 'Unsupported Android command-tools host.' >&2; return 1 ;;
     esac
-    cache="$(mktemp -d "${TMPDIR:-/tmp}/ops-android-install.XXXXXX")"
-    trap 'rm -rf "$cache"' RETURN
-    curl -fsSL "https://dl.google.com/android/repository/commandlinetools-${package}-${CLOUD_ANDROID_COMMAND_TOOLS}_latest.zip" -o "$cache/tools.zip"
-    python3 - "$cache/tools.zip" "$hash" <<'PY'
+    (
+      cache="$(mktemp -d "${TMPDIR:-/tmp}/ops-android-install.XXXXXX")"
+      trap 'rm -rf "$cache"' EXIT
+      curl -fsSL "https://dl.google.com/android/repository/commandlinetools-${package}-${CLOUD_ANDROID_COMMAND_TOOLS}_latest.zip" -o "$cache/tools.zip"
+      python3 - "$cache/tools.zip" "$hash" <<'PY'
 import hashlib, pathlib, sys
 if hashlib.sha256(pathlib.Path(sys.argv[1]).read_bytes()).hexdigest() != sys.argv[2]:
     raise SystemExit('Android command-tools checksum mismatch')
 PY
-    unzip -q "$cache/tools.zip" -d "$cache"
-    mkdir -p "$ANDROID_HOME/cmdline-tools"
-    # An interrupted extraction may leave this exact version incomplete.
-    rm -rf "$ANDROID_HOME/cmdline-tools/$CLOUD_ANDROID_COMMAND_TOOLS"
-    mv "$cache/cmdline-tools" "$ANDROID_HOME/cmdline-tools/$CLOUD_ANDROID_COMMAND_TOOLS"
-    rm -rf "$cache"
-    trap - RETURN
+      unzip -q "$cache/tools.zip" -d "$cache"
+      mkdir -p "$ANDROID_HOME/cmdline-tools"
+      # An interrupted extraction may leave this exact version incomplete.
+      rm -rf "$ANDROID_HOME/cmdline-tools/$CLOUD_ANDROID_COMMAND_TOOLS"
+      mv "$cache/cmdline-tools" "$ANDROID_HOME/cmdline-tools/$CLOUD_ANDROID_COMMAND_TOOLS"
+    )
   fi
   export PATH="$(dirname "$sdkmanager"):$PATH"
   local missing=()
