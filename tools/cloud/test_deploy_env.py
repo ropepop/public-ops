@@ -109,12 +109,22 @@ if lock.exists():
         except OSError:
             continue
         if (st.st_dev,st.st_ino)==ident: found.append([entry.name,flags])
+held=None
+if lock.exists():
+    probe=os.open(lock,os.O_RDONLY)
+    try:
+        fcntl.flock(probe,fcntl.LOCK_EX|fcntl.LOCK_NB); held=False
+    except BlockingIOError:
+        held=True
+    finally:
+        os.close(probe)
 with open(os.environ['FD_REPORT'],'a') as out:
-    out.write(json.dumps({'argv':sys.argv[1:],'fds':found,'binding':bool({'OPS_CLOUD_CURSOR_LOCK_FD','ops_cursor_lock_fd'} & set(os.environ))})+'\\n')
+    out.write(json.dumps({'argv':sys.argv[1:],'fds':found,'held':held,'binding':bool({'OPS_CLOUD_CURSOR_LOCK_FD','ops_cursor_lock_fd'} & set(os.environ))})+'\\n')
 ''')
     fd_probe.chmod(0o755)
     probe_line = '[ -z "$FD_REPORT" ] || ' + shlex.quote(str(fd_probe)) + ' "${0##*/}" "$@" || exit 1\n'
     (bin_dir / 'uname').write_text('#!/bin/sh\n' + probe_line + 'case "$1" in -s) echo Linux ;; -m) echo x86_64 ;; *) exit 1 ;; esac\n')
+    (bin_dir / 'sleep').write_text('#!/bin/sh\n' + probe_line + 'exec ' + shlex.quote(shutil.which('sleep')) + ' "$@"\n')
     (bin_dir / 'socat').write_text('#!/bin/sh\nexit 0\n')
     (bin_dir / 'mktemp').write_text('''#!/bin/bash
 ''' + probe_line + '''if [[ "${ERROR_LOG_ALLOCATION_FAIL:-}" == 1 && "${1:-}" == *ops-ssh-error.* ]]; then exit 1; fi
@@ -351,6 +361,9 @@ assert any('https://pkgs.tailscale.com/stable/tailscale_1.102.4_'+arch+'.tgz' in
 path=pathlib.Path(sys.argv[sys.argv.index('-o')+1])
 if os.environ.get('DOWNLOAD_WAIT_REPORT'):
     pathlib.Path(os.environ['DOWNLOAD_WAIT_REPORT']).write_text(json.dumps({'pid':os.getpid(),'ppid':os.getppid(),'pgid':os.getpgrp(),'stage':str(path.parent)}))
+if os.environ.get('DOWNLOAD_TERM_DELAY'):
+    import signal
+    signal.signal(signal.SIGTERM, lambda *_: (time.sleep(float(os.environ['DOWNLOAD_TERM_DELAY'])), os._exit(143)))
 if os.environ.get('DOWNLOAD_DELAY'): time.sleep(float(os.environ['DOWNLOAD_DELAY']))
 if os.environ.get('DOWNLOAD_FAIL'):
     path.write_bytes(b'incomplete-download'); raise SystemExit(22)
@@ -376,8 +389,9 @@ else:
     # Cancelling a fresh bootstrap must stop download children and remove its
     # staging directory before another invocation can acquire the same lock.
     download_wait = root / 'download-wait.json'
-    process = invoke(provider='cloud', extra=install_env | {'DOWNLOAD_DELAY': '120',
-                     'DOWNLOAD_WAIT_REPORT': str(download_wait)}, command=['true'], background=True)
+    cancel_report = root / 'cancel-fd-report'
+    process = invoke(provider='cloud', extra=install_env | {'DOWNLOAD_DELAY': '120', 'DOWNLOAD_TERM_DELAY': '0.3',
+                     'DOWNLOAD_WAIT_REPORT': str(download_wait), 'FD_REPORT': str(cancel_report)}, command=['true'], background=True)
     proof = None
     try:
         deadline = time.monotonic() + 10
@@ -423,6 +437,12 @@ else:
         assert process.returncode != 0 and not ssh_started.exists() and not daemon_pid_file.exists()
         assert not Path(proof['stage']).exists(), 'Cancelled bootstrap retained download staging'
         assert not installed.exists() or not list(installed.iterdir()), 'Cancelled bootstrap published binaries'
+        # Cleanup children run while the parent still owns the lock and inherit no copy of it.
+        records = [json.loads(line) for line in cancel_report.read_text().splitlines()]
+        cleanup = [record for record in records if record['argv'][0] == 'sleep']
+        assert cleanup, 'Cancellation cleanup did not wait for the installer group'
+        assert all(record['held'] for record in cleanup), 'Lock was released before cancellation cleanup finished'
+        assert all(record['fds'] == [] and not record['binding'] for record in records), records
     finally:
         if proof:
             try:
@@ -902,7 +922,7 @@ ops_load_credential OPS_SPACETIME_PUBLISH_TOKEN
     assert result.returncode != 0 and 'unavailable' in result.stderr, result.stderr
     restored()
     lock_path = persistent / 'runner.lock'
-    def supplied(path, hold, rival=False):
+    def supplied(path, hold, rival=False, provider='cursor', extra=None):
         fd = os.open(path, os.O_RDWR)
         other = os.open(lock_path, os.O_RDWR) if rival else None
         try:
@@ -910,8 +930,8 @@ ops_load_credential OPS_SPACETIME_PUBLISH_TOKEN
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
             if rival:
                 fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            result = subprocess.run(['bash', str(adapter), 'cursor', 'server', '--', 'true'],
-                                    env=env | {'OPS_CLOUD_CURSOR_LOCK_FD': str(fd)}, pass_fds=(fd,),
+            result = subprocess.run(['bash', str(adapter), provider, 'server', '--', 'true'],
+                                    env=env | (extra or {}) | {'OPS_CLOUD_CURSOR_LOCK_FD': str(fd)}, pass_fds=(fd,),
                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=60)
             if hold and result.returncode == 0:
                 with lock_path.open() as probe:
@@ -944,9 +964,15 @@ ops_load_credential OPS_SPACETIME_PUBLISH_TOKEN
         real_lock.rename(lock_path)
     assert result.returncode != 0 and 'unavailable' in result.stderr, 'Linked lock path was accepted'
     restored()
-    result = supplied(lock_path, True)
-    assert result.returncode == 0, result.stderr
-    restored()
+    # Pre-held supplied locks work through both names; cloud selection spawns nothing before validation.
+    supplied_report = root / 'supplied-fd-report'
+    for provider in ['cursor', 'cloud']:
+        supplied_report.unlink(missing_ok=True)
+        result = supplied(lock_path, True, provider=provider, extra={'FD_REPORT': str(supplied_report)})
+        assert result.returncode == 0, result.stderr
+        records = [json.loads(line) for line in supplied_report.read_text().splitlines()]
+        assert records and all(record['fds'] == [] and not record['binding'] for record in records), records
+        restored()
     # Early environment/installer tools, the command, and a detached descendant
     # that outlives the task inherit neither the lock nor its binding.
     fd_report = root / 'fd-report'
