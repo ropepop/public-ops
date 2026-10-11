@@ -51,9 +51,9 @@ python3 tools/example.invalid/rust/tests/deployment_service_plan_e2e.py --native
 python3 tools/example.invalid/rust/tests/deployment_pure_policy_e2e.py tools/example.invalid/rust/target/release/arbuzas-deployment-validate
 python3 tools/example.invalid/rust/tests/deployment_upload_e2e.py tools/example.invalid/rust/target/release/arbuzas-deployment-validate --deploy tools/example.invalid/deploy.sh
 python3 -B tools/example.invalid/rust/tests/public_validate_e2e.py tools/example.invalid/rust/target/release/arbuzas-public-validate
-uv run --with requests==2.32.3 python -B tools/example.invalid/test_train_public_transport.py
-uv run --with requests==2.32.3 python -B tools/example.invalid/rust/tests/public_validate_product_e2e.py tools/example.invalid/rust/target/release/arbuzas-public-validate train
-uv run --with requests==2.32.3 python -B tools/example.invalid/rust/tests/public_validate_product_e2e.py tools/example.invalid/rust/target/release/arbuzas-public-validate satiksme
+python3 -B tools/example.invalid/test_train_public_transport.py
+python3 -B tools/example.invalid/rust/tests/public_validate_product_e2e.py tools/example.invalid/rust/target/release/arbuzas-public-validate train
+python3 -B tools/example.invalid/rust/tests/public_validate_product_e2e.py tools/example.invalid/rust/target/release/arbuzas-public-validate satiksme
 python3 tools/example.invalid/rust/tests/public_bundle_cleanup_e2e.py tools/example.invalid/rust/target/release/arbuzas-deployment-validate --deploy tools/example.invalid/deploy.sh --locked
 ```
 

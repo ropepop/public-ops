@@ -376,6 +376,12 @@ module_prepare() {
   rustup target list --installed | grep -qx wasm32-unknown-unknown || { echo 'Missing prerequisite: rustup wasm32-unknown-unknown target.' >&2; exit 1; }
   cargo_prepare "$1"
 }
+requests_prepare() {
+  if ! "$CLOUD_PYTHON_ENV/bin/python3" -c 'import importlib.metadata, sys; sys.exit(importlib.metadata.version("requests") != sys.argv[1])' "$CLOUD_REQUESTS_VERSION" >/dev/null 2>&1; then
+    [[ -x "$CLOUD_PYTHON_ENV/bin/python3" ]] || python3 -m venv "$CLOUD_PYTHON_ENV"
+    "$CLOUD_PYTHON_ENV/bin/python3" -m pip install --disable-pip-version-check "requests==$CLOUD_REQUESTS_VERSION"
+  fi
+}
 browser_prepare() {
   if ! "$OPS_BROWSER_PYTHON" -c 'import importlib.metadata, sys; sys.exit(importlib.metadata.version("playwright") != sys.argv[1])' "$CLOUD_PLAYWRIGHT_VERSION" >/dev/null 2>&1; then
     [[ -x "$OPS_BROWSER_PYTHON" ]] || python3 -m venv "$CLOUD_PYTHON_ENV"
@@ -462,6 +468,7 @@ for component in $components; do
         cargo_prepare workloads/ticket-remote/spacetime-sidecar
       fi ;;
     train|satiksme)
+      requests_prepare
       require_tool go # Train's current operator tests compare frozen Go commands.
       case "$component" in train) workload=train-bot ;; satiksme) workload=satiksme-bot ;; esac
       npm_prepare "workloads/$workload/web-client"
@@ -484,6 +491,7 @@ for component in $components; do
       module_prepare workloads/operational-logging/spacetimedb
       cargo_prepare workloads/operational-logging/reporter ;;
     infra)
+      requests_prepare
       npm_prepare infra/example.invalid/netdata/web-client
       cargo_prepare infra/example.invalid/tiny-vless/rust
       cargo_prepare tools/example.invalid/rust
