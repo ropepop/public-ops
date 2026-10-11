@@ -1302,6 +1302,32 @@ with open(lock) as handle:
             state = subprocess.run(['ps', '-p', str(pid), '-o', 'stat='], capture_output=True, text=True)
             assert not state.stdout.strip() or state.stdout.strip().startswith('Z'), 'A cancelled deployment process is still running'
         restored(failed_ssh=bool(fields.get('NETWORK_STATUS_WAIT_AFTER_SSH')))
+    # A native up that never returns is stopped by its whole-command bound.
+    original_adapter = adapter.read_bytes()
+    up_wait, up_calls, delegated_marker = root / 'up-wait.json', root / 'up-calls.jsonl', root / 'up-delegated'
+    prefix = b'run_owned bounded 30 tailscale --socket='
+    process = None
+    try:
+        assert original_adapter.count(prefix) == 1, 'The native up launch is not bounded'
+        adapter.write_bytes(original_adapter.replace(prefix, b'run_owned bounded 1 tailscale --socket='))
+        process = invoke(extra={'TAILSCALE_WAIT': str(up_wait), 'NETWORK_CALL_REPORT': str(up_calls)}, background=True,
+                         command=['python3', '-c', 'import pathlib, sys; pathlib.Path(sys.argv[1]).touch()', str(delegated_marker)])
+        try:
+            stdout, stderr = process.communicate(timeout=10)
+        except subprocess.TimeoutExpired:
+            raise AssertionError('Native up outlived its whole-command bound (up started: %s)' % up_wait.exists())
+        assert process.returncode == 1 and 'Cursor Tailscale authentication failed.' in stderr, stderr
+        calls = [json.loads(line) for line in up_calls.read_text().splitlines()]
+        assert sum('up' in call for call in calls) == 1 and not any('status' in call or 'nc' in call for call in calls), calls
+        assert not ssh_started.exists() and not delegated_marker.exists(), 'A bounded up failure reached SSH or the payload'
+        state = subprocess.run(['ps', '-p', str(json.loads(up_wait.read_text())['pid']), '-o', 'stat='], capture_output=True, text=True)
+        assert not state.stdout.strip() or state.stdout.strip().startswith('Z'), 'The bounded native up is still running'
+        restored()
+    finally:
+        if process is not None and process.poll() is None:
+            os.killpg(process.pid, signal.SIGTERM)
+            process.communicate(timeout=10)
+        adapter.write_bytes(original_adapter)
     # Native OpenSSH multiplexing against a loopback sshd this fixture owns:
     # synthetic host/client keys, a private 0700 directory below the passwd home
     # (StrictModes walks the real parents), and the current account in place of

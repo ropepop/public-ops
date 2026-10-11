@@ -251,8 +251,12 @@ Native clouds, including Cursor and Freebuff, use the existing OAuth scope
 `auth_keys` / `tag:ops-cursor` to
 enroll a preauthorized ephemeral node with native memory-only state per bounded
 invocation. The exclusive owner verifies the selected peer in the native map
-under its existing startup deadline before one SSH network authentication. Graceful exit
-logs out the node; interrupted-offline removal needs separate verification.
+under its existing startup deadline before one SSH network authentication. A
+30-second stage timeout covers the native `tailscale up` command, including its
+OAuth resolution; controller startup and required cleanup lie outside that timer,
+and peer readiness keeps its original deadline. Graceful shutdown attempts
+Tailscale's native logout for the ephemeral node; backend removal after shutdown
+or interruption needs separate verification.
 Keep legacy private node files as recovery material, not active state.
 Codex uses its managed reusable ephemeral key, renewed before its recorded
 expiry within the accepted 90-day limit. Do not change permanent-device expiry
