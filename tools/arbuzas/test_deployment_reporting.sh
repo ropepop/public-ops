@@ -237,15 +237,20 @@ process = subprocess.Popen(
     stderr=subprocess.DEVNULL,
     start_new_session=True,
 )
-deadline = time.monotonic() + 10
-while not witness.exists():
-    if process.poll() is not None or time.monotonic() > deadline:
+try:
+    deadline = time.monotonic() + 10
+    while not witness.exists():
+        if process.poll() is not None or time.monotonic() > deadline:
+            sys.exit("deploy-config never blocked in SSH after allocating its changed-paths file")
+        time.sleep(0.01)
+    os.killpg(process.pid, signal.SIGTERM)
+    return_code = process.wait(timeout=10)
+finally:
+    try:
         os.killpg(process.pid, signal.SIGKILL)
-        process.wait(timeout=10)
-        sys.exit("deploy-config never blocked in SSH after allocating its changed-paths file")
-    time.sleep(0.01)
-os.killpg(process.pid, signal.SIGTERM)
-return_code = process.wait(timeout=10)
+    except ProcessLookupError:
+        pass
+    process.wait(timeout=10)
 Path(sys.argv[2]).write_text(str(return_code), encoding="utf-8")
 PY
 cancel_status="$(cat "${status_file}")"

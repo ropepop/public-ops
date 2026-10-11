@@ -312,15 +312,16 @@ import os, signal, subprocess, sys, time
 setup, witness, name = sys.argv[1:4]
 child = subprocess.Popen(['bash', setup, 'tuvuma'], start_new_session=True,
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
-deadline = time.monotonic() + 20
-while not os.path.exists(witness) and child.poll() is None and time.monotonic() < deadline: time.sleep(0.05)
-if not os.path.exists(witness):
-    os.killpg(child.pid, signal.SIGKILL); child.wait(); sys.exit('Setup never blocked in its download')
-os.killpg(child.pid, getattr(signal, 'SIG' + name))
-try: status = child.wait(timeout=20)
+try:
+    deadline = time.monotonic() + 20
+    while not os.path.exists(witness) and child.poll() is None and time.monotonic() < deadline: time.sleep(0.05)
+    if not os.path.exists(witness): sys.exit('Setup never blocked in its download')
+    os.killpg(child.pid, getattr(signal, 'SIG' + name))
+    status = child.wait(timeout=20)
 finally:
     try: os.killpg(child.pid, signal.SIGKILL)
     except ProcessLookupError: pass
+    child.wait(timeout=10)
 expected = {'TERM': 143, 'INT': 130}[name]
 assert status == expected, (name, status)
 PY
