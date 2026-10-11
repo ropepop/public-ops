@@ -136,6 +136,7 @@ fn load_publisher_config() -> Result<Option<Vec<u8>>, ()> {
     let env_sh = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../tools/cloud/env.sh");
     let output = Command::new("bash")
         .args(["-c", LOAD_PUBLISHER, "publisher-load", env_sh])
+        .env_remove("ARBUZAS_TICKET_REMOTE_SERVICE_EVENT_TOKEN")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -391,6 +392,16 @@ fn main() {
         let mut call = Command::new(&program);
         call.env_remove("OPS_SPACETIME_PUBLISH_TOKEN")
             .env_remove("OPS_SPACETIME_PUBLISH_TOKEN_FILE");
+        if auto {
+            for (key, _) in env::vars_os() {
+                let bytes = key.as_encoded_bytes();
+                if bytes.starts_with(b"OPS_")
+                    || bytes == b"ARBUZAS_TICKET_REMOTE_SERVICE_EVENT_TOKEN"
+                {
+                    call.env_remove(key);
+                }
+            }
+        }
         if !auth_root.is_empty() {
             call.args(["--root-dir", &auth_root]);
         }
