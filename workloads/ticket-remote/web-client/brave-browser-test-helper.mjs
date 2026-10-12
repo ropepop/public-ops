@@ -151,7 +151,7 @@ export async function renderBraveDOM(browser, url, options = {}) {
   if (options.windowSize) args.push(`--window-size=${options.windowSize}`);
   args.push('about:blank');
 
-  const child = spawn(browser, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+  const child = spawn(browser, args, { env: { ...process.env, TMPDIR: profile }, stdio: ['ignore', 'ignore', 'pipe'] });
   const childClosed = new Promise((resolve) => child.once('close', resolve));
   let stderr = '';
   let devToolsResolve;
