@@ -147,7 +147,7 @@ export async function renderBraveDOM(browser, url, options = {}) {
     '--remote-debugging-port=0',
     `--user-data-dir=${profile}`
   ];
-  if (!options.gpu) args.push('--disable-gpu');
+  if (!options.gpu) args.push('--disable-gpu', '--disable-frame-rate-limit');
   if (options.windowSize) args.push(`--window-size=${options.windowSize}`);
   args.push('about:blank');
 
