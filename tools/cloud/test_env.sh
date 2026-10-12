@@ -730,3 +730,247 @@ old_out="$(SYNTAX_ENTRY="$syntax_entry" SYNTAX_DRAIN="$syntax_drain" bash "$synt
 [[ "$old_status" == 0 ]]
 [[ "$(< "$syntax_entry")" == entered && "$(< "$syntax_drain")" == drain ]]
 [[ "$old_out" == *'Selected source checks passed'* ]]
+
+# Native source handoff: real history survives, private objects stay absent, and
+# missing admitted source fails before the authentication boundary.
+"$python_binary" - "$repo_root" "$fixture" <<'SERVER_HANDOFF_TEST'
+import ast, io, json, os, pathlib, shlex, shutil, signal, subprocess, sys, tarfile, time
+root, fixture = map(pathlib.Path,sys.argv[1:])
+control=fixture/'server-handoff'; control.mkdir(mode=0o700)
+environment={'PATH':os.environ['PATH'],'HOME':os.environ['HOME'],'LC_ALL':'C',
+    'GIT_CONFIG_NOSYSTEM':'1','GIT_CONFIG_GLOBAL':'/dev/null','GIT_NO_REPLACE_OBJECTS':'1',
+    'GIT_TERMINAL_PROMPT':'0'}
+def run(arguments, env=None, data=None, good=True):
+    process=subprocess.Popen(arguments,stdin=subprocess.PIPE,stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,env=env or environment,start_new_session=True,close_fds=True)
+    try: output,error=process.communicate(data,timeout=120)
+    except BaseException:
+        try: os.killpg(process.pid,signal.SIGTERM)
+        except ProcessLookupError: pass
+        try: process.communicate(timeout=5)
+        except subprocess.TimeoutExpired:
+            try: os.killpg(process.pid,signal.SIGKILL)
+            except ProcessLookupError: pass
+            try: process.communicate(timeout=3)
+            except subprocess.TimeoutExpired:
+                raise AssertionError('Private server-source controller cleanup failed') from None
+        raise
+    if good and process.returncode: raise AssertionError(error.decode(errors='replace'))
+    return process.returncode,output,error
+def git(repo,*args,data=None,good=True):
+    return run(['git','-c','core.hooksPath=/dev/null','-C',str(repo),*args],data=data,good=good)
+def capture(repo,name,interrupt=False,ignore_term=False):
+    case=control/name;case.mkdir(mode=0o700)
+    temporary=case/'temporary';temporary.mkdir(mode=0o700)
+    adapter=case/'check.sh'
+    source=(root/'tools/cloud/check.sh').read_text()
+    anchor='ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"'
+    assert source.count(anchor)==1,'Source owner anchor is ambiguous'
+    adapter.write_text(source.replace(anchor,'ROOT='+shlex.quote(str(repo))))
+    boundary=case/'boundary.sh'
+    boundary.write_text('''bash() {
+  if [[ "$1" == */tools/cloud/deploy-env.sh ]]; then
+    [[ "$3" == server && "$4" == -- && "$5" == python3 && "$#" == 7 ]] || return 91
+    cp "$7" "$SERVER_CAPTURE/payload.tar" || return
+    printf 'boundary entered\\n' > "$SERVER_CAPTURE/admitted"
+    if [[ -f "$SERVER_CAPTURE/hold" ]]; then
+      [[ ! -f "$SERVER_CAPTURE/ignore-term" ]] || trap '' TERM
+      python3 -c 'import os,pathlib; (pathlib.Path(os.environ["SERVER_CAPTURE"])/"group").write_text(str(os.getpgrp()))'
+      sleep 60
+    fi
+    return 23
+  fi
+  command bash "$@"
+}
+exec() {
+  if [[ "$1" == bash ]]; then
+    [[ "$2" == */tools/cloud/deploy-env.sh ]] || return 92
+    shift
+    bash "$@"
+    return $?
+  fi
+  builtin exec "$@"
+}
+''')
+    env=environment|{'BASH_ENV':str(boundary),'SERVER_CAPTURE':str(case),'TMPDIR':str(temporary)}
+    command=['/bin/bash',str(adapter),'--server','housekeeper']
+    if interrupt:
+        (case/'hold').touch()
+        if ignore_term: (case/'ignore-term').touch()
+        process=subprocess.Popen(command,env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE,start_new_session=True)
+        group=None
+        try:
+            deadline=time.monotonic()+60
+            while not (case/'group').exists():
+                assert process.poll() is None and time.monotonic()<deadline,'Owned boundary was never reached'
+                time.sleep(.05)
+            group=int((case/'group').read_text())
+            os.kill(process.pid,signal.SIGTERM)
+            output,error=process.communicate(timeout=10);status=process.returncode
+            deadline=time.monotonic()+2
+            while True:
+                try: os.killpg(group,0)
+                except ProcessLookupError: break
+                assert time.monotonic()<deadline,'Owned command group survived cancellation'
+                time.sleep(.05)
+        finally:
+            for pid in (group,process.pid):
+                if pid is not None:
+                    try: os.killpg(pid,signal.SIGKILL)
+                    except ProcessLookupError: pass
+            process.communicate(timeout=3)
+    else: status,output,error=run(command,env=env,good=False)
+    assert not list(temporary.iterdir()),'Source owner left its private temporary runtime'
+    return case,status,output,error
+def receive(case,name):
+    payload=case/name;payload.mkdir(mode=0o700)
+    with tarfile.open(case/'payload.tar') as archive:
+        members=archive.getmembers()
+        expected={'source.py','metadata.bundle','public.pack','overlay.tar','manifest.json','attributes','Dockerfile'}
+        assert {m.name for m in members}==expected and len(members)==len(expected)
+        for member in members:
+            assert member.isreg()
+            with (payload/member.name).open('xb') as output: shutil.copyfileobj(archive.extractfile(member),output)
+    repo=payload/'repo'
+    run([sys.executable,str(payload/'source.py'),'receive',str(repo),'housekeeper',str(payload)])
+    return payload,repo
+source_head=git(root,'rev-parse','HEAD')[1].decode().strip()
+first,status,_,error=capture(root,'clean')
+assert status==23 and (first/'admitted').is_file(),error.decode(errors='replace')
+payload,repo=receive(first,'received')
+assert git(repo,'rev-parse','HEAD')[1].decode().strip()==source_head
+readme='workloads/qbittorrent-housekeeper/README.md'
+dockerfile='workloads/qbittorrent-housekeeper/Dockerfile'
+assert (repo/readme).read_bytes()==(root/readme).read_bytes()
+assert (repo/dockerfile).stat().st_mode & 0o777 == (root/dockerfile).stat().st_mode & 0o777
+assert git(repo,'diff','--quiet','HEAD','--',readme,dockerfile,good=False)[0]==0
+oracle='2e7e783984128799c77bc9f897f7dbee2a2f20f7:orchestrator/scripts/android/deploy_orchestrator_apk.sh'
+assert git(repo,'show',oracle)[1]==git(root,'show',oracle)[1]
+assert git(repo,'ls-tree','2e7e783984128799c77bc9f897f7dbee2a2f20f7','--','orchestrator/scripts/android/deploy_orchestrator_apk.sh')[1].startswith(b'100755 blob ')
+credentials=git(root,'ls-tree','-r','--name-only',source_head,'--','tools/cloud/credentials')[1].decode().splitlines()
+private=[p for p in credentials if pathlib.PurePosixPath(p).name.startswith('OPS_')]
+assert len(private)==9,'Credential metadata inventory changed; public admission needs review'
+for path in private: assert git(repo,'cat-file','-e',source_head+':'+path,good=False)[0]!=0
+legacy='e8c59de862f7d835958537d44edfdcaa0605565f'
+assert git(repo,'cat-file','-e',legacy+':workloads/satiksme-bot/.env',good=False)[0]!=0
+archive=git(repo,'archive','--format=tar',legacy,'--','workloads/satiksme-bot')[1]
+with tarfile.open(fileobj=io.BytesIO(archive)) as native:
+    assert 'workloads/satiksme-bot/.env' not in native.getnames()
+    assert native.extractfile('workloads/satiksme-bot/go.mod').read()==git(root,'show',legacy+':workloads/satiksme-bot/go.mod')[1]
+assert not git(repo,'remote')[1] and not (repo/'.git/objects/info/alternates').exists()
+clone=control/'fixture-clone'
+run(['git','clone','--shared','--no-checkout','--quiet',str(repo),str(clone)])
+assert git(clone,'rev-parse','HEAD')[1].decode().strip()==source_head
+assert not (clone/'tools/cloud/credentials').exists()
+(clone/'public-fixture.txt').write_text('disposable native fixture\n')
+git(clone,'add','public-fixture.txt')
+git(clone,'-c','user.email=user@example.invalid','-c','user.name=fixture','commit','--no-gpg-sign','--quiet','-m','Disposable receiver fixture')
+assert git(clone,'rev-parse','HEAD^')[1].decode().strip()==source_head
+expected=(repo/readme).read_bytes()+b'\nPublic dirty overlay control.\n'
+(repo/readme).write_bytes(expected);(repo/dockerfile).unlink()
+git(repo,'add','-u','--',readme,dockerfile)
+link='workloads/qbittorrent-housekeeper/example.invalid.md'
+(repo/link).symlink_to('README.md')
+dirty,status,_,error=capture(repo,'dirty')
+assert status==23 and (dirty/'admitted').is_file(),error.decode(errors='replace')
+_,changed=receive(dirty,'received')
+assert git(changed,'rev-parse','HEAD')[1].decode().strip()==source_head
+assert (changed/readme).read_bytes()==expected and not (changed/dockerfile).exists()
+assert (changed/link).is_symlink() and os.readlink(changed/link)=='README.md'
+state=git(changed,'status','--porcelain','--',readme,dockerfile,link)[1].decode().splitlines()
+assert 'M  '+readme in state and 'D  '+dockerfile in state and '?? '+link in state,state
+expected_ignore=(repo/'.gitignore').read_bytes()+b'\npublic-overlay-control.tmp\n'
+(repo/'.gitignore').write_bytes(expected_ignore)
+(repo/'.gitattributes').write_text('*.txt text\n')
+attributes,status,_,error=capture(repo,'root-attributes')
+assert status==23,error.decode(errors='replace')
+_,changed_attributes=receive(attributes,'received')
+assert (changed_attributes/'.gitignore').read_bytes()==expected_ignore
+assert (changed_attributes/'.gitattributes').read_bytes()==b'*.txt text\n'
+unsafe='workloads/qbittorrent-housekeeper/README.index.md'
+(repo/unsafe).symlink_to('../../site-notifications/.env')
+git(repo,'add','--sparse','--',unsafe)
+(repo/unsafe).unlink();(repo/unsafe).write_text('public working file\n')
+assert git(repo,'ls-files','--stage','--',unsafe)[1].startswith(b'120000 ')
+refused,status,_,error=capture(repo,'unsafe-index-link')
+assert status==1 and b'Public source link leaves the admitted tree' in error,error.decode(errors='replace')
+assert not (refused/'admitted').exists() and not (refused/'payload.tar').exists()
+git(repo,'reset','--quiet','--',unsafe);(repo/unsafe).unlink()
+missing=control/'missing';missing.mkdir(mode=0o700)
+git(missing,'init','--quiet')
+git(missing,'bundle','unbundle',str(payload/'metadata.bundle'))
+oid=git(repo,'rev-parse',oracle)[1].decode().strip()
+inventory=git(repo,'cat-file','--batch-all-objects','--batch-check=%(objectname) %(objecttype)')[1].decode().splitlines()
+public=[line.split()[0] for line in inventory if line.endswith(' blob') and not line.startswith(oid+' ')]
+pack=git(repo,'pack-objects','--no-reuse-delta','--stdout',data=('\n'.join(public)+'\n').encode())[1]
+git(missing,'index-pack','--stdin',data=pack)
+git(missing,'update-ref','HEAD',source_head)
+(missing/'tools/cloud').mkdir(parents=True)
+shutil.copyfile(root/'tools/cloud/env.sh',missing/'tools/cloud/env.sh')
+assert git(missing,'cat-file','-e',oracle,good=False)[0]!=0
+negative,status,_,error=capture(missing,'missing-public')
+assert status==1 and b'Missing admitted public object' in error,error.decode(errors='replace')
+assert not (negative/'admitted').exists() and not (negative/'payload.tar').exists()
+cancelled,status,_,error=capture(repo,'cancelled',interrupt=True,ignore_term=True)
+assert status==143,error.decode(errors='replace')
+print('Native server-source controls passed: real current/history bytes and modes, nine private blobs absent, genuine partial clone/fixture commit, dirty staged deletion/link, pre-auth missing-public failure, original failure/cancellation status and private runtime/group cleanup.')
+
+# Real processes, not Git/SSH/Docker receipts: private launch/clock adapters reach
+# each cleanup owner without authentication, Linux admission or a live server.
+owner=(root/'tools/cloud/check.sh').read_text().split("<<'SERVER_SOURCE'\n",1)[1].split('\nSERVER_SOURCE',1)[0]
+tree=ast.parse(owner)
+dispatcher=next(n.args[0].value for n in ast.walk(tree) if isinstance(n,ast.Call) and
+    isinstance(n.func,ast.Attribute) and n.func.attr=='write_text' and n.args and
+    isinstance(n.args[0],ast.Constant) and isinstance(n.args[0].value,str) and
+    n.args[0].value.startswith('import os, pathlib, shlex'))
+remote=next(n.value.value for n in ast.parse(dispatcher).body if isinstance(n,ast.Assign) and
+    any(isinstance(t,ast.Name) and t.id=='remote' for t in n.targets))
+witness='''import os,pathlib,signal,sys,time
+signal.signal(signal.SIGTERM,signal.SIG_IGN)
+(pathlib.Path(sys.argv[1])/'witness.pid').write_text(str(os.getpid()))
+time.sleep(30)
+'''
+def process_control(label,body,call):
+    case=control/label;case.mkdir(mode=0o700)
+    program=case/'owner.py'
+    program.write_text('import os,pathlib,shlex,signal,subprocess,sys,time\n'
+        +'witness='+repr(witness)+'\ncase=pathlib.Path(sys.argv[1])\n'
+        +'env='+repr(environment)+'\n'+body+'\n'+call+'\n')
+    t0=time.monotonic()
+    try:
+        status,_,error=run([sys.executable,str(program),str(case)],good=False)
+        assert time.monotonic()-t0<4,'Cleanup outlived its private shortened controller bound'
+        pid=int((case/'witness.pid').read_text())
+        try: os.kill(pid,0)
+        except ProcessLookupError: pass
+        else: raise AssertionError('TERM-ignored process survived cleanup')
+        return status,error
+    finally:
+        if (case/'witness.pid').exists():
+            try: os.killpg(int((case/'witness.pid').read_text()),signal.SIGKILL)
+            except ProcessLookupError: pass
+git_owner=ast.unparse(next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=='git'))
+launch="command = ['git', '-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', *args]"
+assert git_owner.count(launch)==1
+git_owner=git_owner.replace(launch,"command = [sys.executable, '-c', witness, str(case)]")
+git_owner=git_owner.replace('timeout=60','timeout=0.2').replace('timeout=3','timeout=0.15').replace('time.monotonic() + 2','time.monotonic() + 0.5')
+status,error=process_control('git-term-ignored',git_owner,'git(case,[])')
+assert status!=0 and b'TimeoutExpired' in error,error.decode(errors='replace')
+remote_owner=ast.unparse(next(n for n in ast.parse(remote).body if isinstance(n,ast.FunctionDef) and n.name=='run'))
+# The resource branch is outside this process-lifetime control; it stays intact in production.
+remote_tree=ast.parse(remote_owner)
+resource=remote_tree.body[0].body[3].body[0].body[1]
+assert isinstance(resource,ast.If)
+resource.test=ast.Constant(False)
+remote_owner=ast.unparse(remote_tree).replace('timeout=1','timeout=0.05').replace('timeout=3','timeout=0.15').replace('time.monotonic() + 2','time.monotonic() + 0.5')
+status,error=process_control('remote-term-ignored',remote_owner,"run([sys.executable,'-c',witness,str(case)],0.2)")
+assert status!=0 and b'Server development stage exceeded its deadline' in error,error.decode(errors='replace')
+ssh_tree=ast.parse(dispatcher)
+for node in ast.walk(ssh_tree):
+    if isinstance(node,ast.Call) and isinstance(node.func,ast.Attribute) and node.func.attr=='Popen':
+        node.args[0]=ast.parse("[sys.executable,'-c',witness,str(case)]",mode='eval').body
+ssh_owner=ast.unparse(ssh_tree).replace('timeout=2880','timeout=0.2').replace('timeout=5','timeout=0.15').replace('timeout=3','timeout=0.15').replace('time.monotonic() + 2','time.monotonic() + 0.5')
+status,error=process_control('ssh-term-ignored',"(case/'payload').write_text('public process control\\n')\nsys.argv=[sys.argv[0],str(case/'payload')]\n"+ssh_owner,'')
+assert status==124 and b'Server development SSH stage timed out' in error,error.decode(errors='replace')
+print('Native TERM-ignored cleanup controls passed for source Git, remote command and local SSH owners; no transport or resource acceptance is implied.')
+SERVER_HANDOFF_TEST
