@@ -704,7 +704,7 @@ for component in $components; do
       cargo test --locked --manifest-path workloads/tuvuma/spacetimedb/Cargo.toml
       spacetime build --module-path workloads/tuvuma/spacetimedb
       tuvuma_integration ;;
-    housekeeper) make -C workloads/qbittorrent-housekeeper check ;;
+    housekeeper) make -j2 -C workloads/qbittorrent-housekeeper check ;;
     logging)
       fixture_history f5d84eab6a0ec4e9446977b02764eb5e8073a9da
       make -C workloads/operational-logging test build ;;
