@@ -49,6 +49,7 @@ struct Capture {
     connection: u64,
     fence: u64,
     sending: Option<AbortHandle>,
+    frame_observed_while_sending: Option<Instant>,
     receipt: Option<CaptureReceipt>,
     expiry: Option<AbortHandle>,
 }
@@ -793,6 +794,7 @@ impl Runtime {
         }
     }
     fn phone_event(self: &Arc<Self>, event: Event) {
+        let observed_at = Instant::now();
         let Some(app) = self.app.upgrade() else {
             return;
         };
@@ -840,7 +842,13 @@ impl Runtime {
                 app.hub.lock().unwrap().calibrate(t0, t1, t2, t3);
             }
             Event::Frame(bytes, _) => {
-                clear_capture(&mut state.capture);
+                // A picture settles its lease, not the write still using the socket.
+                let capture = &mut state.capture;
+                capture.frame_observed_while_sending = capture.sending.as_ref().map(|_| observed_at);
+                if let Some(timer) = capture.expiry.take() {
+                    timer.abort();
+                }
+                capture.receipt = None;
                 let output = app.hub.lock().unwrap().forward(&bytes, now_us());
                 let candidate = state.candidate.take().filter(|candidate| crate::protocol::Frame::parse(&bytes)
                     .is_some_and(|frame| frame.epoch == candidate.epoch && frame.sequence == candidate.sequence));
@@ -1020,6 +1028,7 @@ impl Runtime {
         }
         state.capture.fence = state.capture.fence.wrapping_add(1);
         let fence = state.capture.fence;
+        state.capture.frame_observed_while_sending = None;
         let weak = Arc::downgrade(self);
         state.capture.sending = Some(
             tokio::spawn(async move {
@@ -1051,6 +1060,7 @@ impl Runtime {
             return;
         }
         state.capture.sending = None;
+        let frame_observed = state.capture.frame_observed_while_sending.take();
         let Ok(receipt) = result else {
             return;
         };
@@ -1059,6 +1069,11 @@ impl Runtime {
             || receipt.connection == 0
             || (state.capture.connection != 0 && state.capture.connection != receipt.connection)
         {
+            return;
+        }
+        if frame_observed.is_some_and(|observed| observed >= receipt.sent_at) {
+            drop(state);
+            self.request_capture();
             return;
         }
         state.capture.receipt = Some(receipt.clone());
@@ -1258,6 +1273,7 @@ impl Runtime {
     }
 }
 fn clear_capture(capture: &mut Capture) {
+    capture.frame_observed_while_sending = None;
     if let Some(send) = capture.sending.take() {
         send.abort();
     }

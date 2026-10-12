@@ -973,4 +973,52 @@ ssh_owner=ast.unparse(ssh_tree).replace('timeout=2880','timeout=0.2').replace('t
 status,error=process_control('ssh-term-ignored',"(case/'payload').write_text('public process control\\n')\nsys.argv=[sys.argv[0],str(case/'payload')]\n"+ssh_owner,'')
 assert status==124 and b'Server development SSH stage timed out' in error,error.decode(errors='replace')
 print('Native TERM-ignored cleanup controls passed for source Git, remote command and local SSH owners; no transport or resource acceptance is implied.')
+
+# The daemon's error status is not an absence receipt. Execute the actual
+# remote finally with a private CLI double; it never reaches a Docker daemon.
+def docker_cleanup_controls(remote_source,label):
+    final=next(n.finalbody for n in ast.parse(remote_source).body if isinstance(n,ast.Try))
+    body=ast.unparse(ast.Module(body=final,type_ignores=[]))
+    outcomes=[]
+    for scenario in ('absent','inspect-daemon','remove-failed'):
+        case=control/(label+'-'+scenario);case.mkdir(mode=0o700)
+        task=case/'task';task.mkdir(mode=0o700);(task/'evidence').write_text('owned recovery evidence\n')
+        bins=case/'bin';bins.mkdir(mode=0o700)
+        docker=bins/'docker'
+        docker.write_text('#!'+sys.executable+'\n'+"""import json,os,pathlib,sys
+case=pathlib.Path(os.environ['SERVER_DOCKER_CASE'])
+with (case/'calls').open('a') as output:
+    output.write(json.dumps({'argv':sys.argv[1:],'pid':os.getpid(),'pgid':os.getpgrp()})+'\\n')
+scenario=os.environ['SERVER_DOCKER_SCENARIO']
+if sys.argv[1:3]==['rm','--force']:
+    if scenario=='remove-failed': print('Docker removal failed',file=sys.stderr);sys.exit(7)
+    sys.exit(0)
+if sys.argv[1:3]==['container','inspect']:
+    message='Cannot connect to the Docker daemon' if scenario=='inspect-daemon' else 'Error response from daemon: No such container: '+sys.argv[3]
+    print(message,file=sys.stderr);sys.exit(1)
+sys.exit(92)
+""")
+        docker.chmod(0o700)
+        lock=case/'owner.lock'
+        program=case/'cleanup.py'
+        program.write_text('import os,pathlib,shutil,subprocess,sys\n'
+            +'task=pathlib.Path('+repr(str(task))+')\ncontainer="owned-cleanup"\n'
+            +'lock=os.open('+repr(str(lock))+',os.O_CREAT|os.O_RDWR,0o600)\n'+body+'\n')
+        env=environment|{'PATH':str(bins)+os.pathsep+environment['PATH'],
+            'SERVER_DOCKER_CASE':str(case),'SERVER_DOCKER_SCENARIO':scenario}
+        status,_,error=run([sys.executable,str(program)],env=env,good=False)
+        calls=[json.loads(row) for row in (case/'calls').read_text().splitlines()]
+        assert [row['argv'][:2] for row in calls]==[['rm','--force'],['container','inspect']],calls
+        for row in calls:
+            try: os.kill(row['pid'],0)
+            except ProcessLookupError: pass
+            else: raise AssertionError('Private Docker command survived cleanup')
+        assert lock.is_file(),'Cleanup removed its private owner-lock evidence'
+        retained=(task/'evidence').is_file()
+        outcomes.append({'case':scenario,'status':status,'retained':retained})
+        if scenario=='absent': assert status==0 and not task.exists(),error.decode(errors='replace')
+    return outcomes
+cleanup_outcomes=docker_cleanup_controls(remote,'cleanup')
+assert all(result['status']!=0 and result['retained'] for result in cleanup_outcomes[1:]),cleanup_outcomes
+print('Server cleanup status controls passed: '+json.dumps(cleanup_outcomes))
 SERVER_HANDOFF_TEST

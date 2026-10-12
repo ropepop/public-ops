@@ -530,8 +530,10 @@ finally:
     cleanup_ok=True
     if container:
         try:
-            subprocess.run(['docker','rm','--force',container],stdout=subprocess.DEVNULL,timeout=30)
-            cleanup_ok=bool(subprocess.run(['docker','container','inspect',container],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=10).returncode)
+            removed=subprocess.run(['docker','rm','--force',container],stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,text=True,timeout=30)
+            absent=subprocess.run(['docker','container','inspect',container],stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,text=True,timeout=10)
+            cleanup_ok=removed.returncode==0 and absent.returncode==1 and absent.stderr.strip()=='Error response from daemon: No such container: '+container
+            if removed.returncode: print('Owned server development container removal failed.',file=sys.stderr)
         except (OSError,subprocess.TimeoutExpired): cleanup_ok=False
     if task and cleanup_ok: shutil.rmtree(task)
     if lock is not None: os.close(lock)

@@ -45,6 +45,7 @@ struct Fixture {
     candidate_sent: watch::Sender<Option<Vec<u8>>>,
     opened: Arc<AtomicUsize>,
     closed: Arc<AtomicUsize>,
+    phone_close_reasons: Arc<Mutex<Vec<&'static str>>>,
     captures: Arc<Mutex<Vec<Value>>>,
     invitation: Arc<Mutex<Value>>,
     reserve_mode: Arc<AtomicUsize>,
@@ -61,16 +62,17 @@ struct Fixture {
     snapshot_delay_ms: Arc<AtomicUsize>,
     snapshot_held: Arc<AtomicUsize>,
 }
-struct Closed(Arc<AtomicUsize>);
+struct Closed(Arc<AtomicUsize>, Arc<Mutex<Vec<&'static str>>>, &'static str);
 impl Drop for Closed {
     fn drop(&mut self) {
         self.0.fetch_add(1, Ordering::SeqCst);
+        self.1.lock().unwrap().push(self.2);
     }
 }
 async fn phone(State(f): State<Fixture>, upgrade: WebSocketUpgrade) -> impl IntoResponse {
-    upgrade.on_upgrade(move|mut socket|async move{let _closed=Closed(f.closed.clone());let epoch=f.opened.fetch_add(1,Ordering::SeqCst)as u64+100;let mut commands=f.phone_commands.subscribe();let mut configured=false;let mut sequence=0u64;
+    upgrade.on_upgrade(move|mut socket|async move{let mut closed=Closed(f.closed.clone(),f.phone_close_reasons.clone(),"task_cancelled");let epoch=f.opened.fetch_add(1,Ordering::SeqCst)as u64+100;let mut commands=f.phone_commands.subscribe();let mut configured=false;let mut sequence=0u64;
     loop{tokio::select!{command=commands.recv()=>{
-        if matches!(command,Ok("disconnect")){let _=socket.close().await;break;}
+        if matches!(command,Ok("disconnect")){closed.2="fixture_disconnect";let _=socket.close().await;break;}
         if matches!(command,Ok("candidate"|"ordinary"|"expired_candidate")) {
             sequence+=1;
             if !matches!(command,Ok("ordinary")) {
@@ -78,21 +80,21 @@ async fn phone(State(f): State<Fixture>, upgrade: WebSocketUpgrade) -> impl Into
                 let deadline=(now_us()-1_000_000_000_000_000)/1000+19_000;
                 let notice=json!({"type":"control_code_candidate","version":1,"requestId":request,
                     "streamEpoch":epoch.to_string(),"frameSequence":sequence.to_string(),"ackDeadlinePhoneUptimeMillis":deadline.to_string()});
-                if socket.send(AMessage::Text(notice.to_string().into())).await.is_err(){break;}
+                if socket.send(AMessage::Text(notice.to_string().into())).await.is_err(){closed.2="candidate_notice_write";break;}
             }
             let mut bytes=frame(epoch,sequence);
             if matches!(command,Ok("expired_candidate")) {let stale=(now_us()-1_000_000_000_000_000-4_000_000) as u64;for index in 0..5 {bytes[37+index*8..45+index*8].copy_from_slice(&(stale+index as u64*10_000).to_be_bytes());}}
             let candidate_bytes = matches!(command, Ok("candidate")).then(|| bytes.clone());
-            if socket.send(AMessage::Binary(bytes.into())).await.is_err(){break;}
+            if socket.send(AMessage::Binary(bytes.into())).await.is_err(){closed.2="command_frame_write";break;}
             if let Some(candidate_bytes) = candidate_bytes { f.candidate_sent.send_replace(Some(candidate_bytes)); }
         }
-    },message=socket.next()=>{let Some(Ok(message))=message else{break;};match message{AMessage::Text(raw)=>{let value:Value=serde_json::from_str(&raw).unwrap();if value["type"]=="clock_probe"{let uptime=now_us()-1_000_000_000_000_000;let reply=json!({"type":"clock_probe_result","probeId":value["probeId"],"serverSendUnixMicros":value["serverSendUnixMicros"],"phoneReceiveUptimeMicros":uptime,"phoneSendUptimeMicros":uptime+1});if socket.send(AMessage::Text(reply.to_string().into())).await.is_err(){break;}
-if !configured{configured=true;tokio::time::sleep(Duration::from_millis(f.config_delay_ms.load(Ordering::SeqCst) as u64)).await;let mut config=canonical_config(epoch,uptime/1000);if f.handoff.load(Ordering::SeqCst)>0{config["controlCodeCandidateVersion"]=json!(1);}if socket.send(AMessage::Text(config.to_string().into())).await.is_err(){break;}}}
+    },message=socket.next()=>{let Some(Ok(message))=message else{closed.2="socket_read_end";break;};match message{AMessage::Text(raw)=>{let value:Value=serde_json::from_str(&raw).unwrap();if value["type"]=="clock_probe"{let uptime=now_us()-1_000_000_000_000_000;let reply=json!({"type":"clock_probe_result","probeId":value["probeId"],"serverSendUnixMicros":value["serverSendUnixMicros"],"phoneReceiveUptimeMicros":uptime,"phoneSendUptimeMicros":uptime+1});if socket.send(AMessage::Text(reply.to_string().into())).await.is_err(){closed.2="clock_reply_write";break;}
+if !configured{configured=true;tokio::time::sleep(Duration::from_millis(f.config_delay_ms.load(Ordering::SeqCst) as u64)).await;let mut config=canonical_config(epoch,uptime/1000);if f.handoff.load(Ordering::SeqCst)>0{config["controlCodeCandidateVersion"]=json!(1);}if socket.send(AMessage::Text(config.to_string().into())).await.is_err(){closed.2="config_write";break;}}}
 if value["type"]=="control_code_handoff" && value["streamEpoch"]==epoch.to_string() && f.handoff.load(Ordering::SeqCst)>0 {
-    if socket.send(AMessage::Text(json!({"type":"control_code_handoff_ready","version":1,"streamEpoch":epoch.to_string()}).to_string().into())).await.is_err(){break;}
+    if socket.send(AMessage::Text(json!({"type":"control_code_handoff_ready","version":1,"streamEpoch":epoch.to_string()}).to_string().into())).await.is_err(){closed.2="handoff_reply_write";break;}
 }
 if value["type"]=="capture_demand"{if value["streamEpoch"]!=epoch{continue;}
-if value["ttlMillis"]!=2500 {f.errors.lock().unwrap().push("capture lease TTL changed".into());}f.captures.lock().unwrap().push(value);sequence+=1;if socket.send(AMessage::Binary(frame(epoch,sequence).into())).await.is_err(){break;}}},AMessage::Ping(value)=>{if socket.send(AMessage::Pong(value)).await.is_err(){break;}},AMessage::Close(_)=>break,_=>{}}}}}
+if value["ttlMillis"]!=2500 {f.errors.lock().unwrap().push("capture lease TTL changed".into());}f.captures.lock().unwrap().push(value);sequence+=1;if socket.send(AMessage::Binary(frame(epoch,sequence).into())).await.is_err(){closed.2="capture_frame_write";break;}}},AMessage::Ping(value)=>{if socket.send(AMessage::Pong(value)).await.is_err(){closed.2="pong_write";break;}},AMessage::Close(_)=>{closed.2="peer_close";break;},_=>{}}}}}
 })
 }
 fn frame(epoch: u64, sequence: u64) -> Vec<u8> {
@@ -423,6 +425,7 @@ async fn start() -> Running {
             phone_commands,
             opened: Arc::default(),
             closed: Arc::default(),
+            phone_close_reasons: Arc::default(),
             captures: Arc::default(),
             invitation: Arc::new(Mutex::new(
                 json!({"id":"fixture-invite","ticketId":"stream-contract","status":"trial_active","activeSessionId":"guest-session","leaseSequence":8,"streamRemainingMs":60000}),
@@ -1273,7 +1276,13 @@ async fn coordinated_handoff_targets_exact_session_and_pins_the_ordered_picture(
             value=>panic!("unexpected other actor {value:?}"),
         }
     }}).await.unwrap();
-    run.fixture.phone_commands.send("ordinary").unwrap();
+    run.fixture.phone_commands.send("ordinary").unwrap_or_else(|_| {
+        let captures=run.fixture.captures.lock().unwrap().len();
+        let reasons=run.fixture.phone_close_reasons.lock().unwrap().clone();
+        panic!("ordinary frame receiver gone: opened={} closed={} receivers={} captures={} reasons={:?}",
+            run.fixture.opened.load(Ordering::SeqCst), run.fixture.closed.load(Ordering::SeqCst),
+            run.fixture.phone_commands.receiver_count(), captures, reasons);
+    });
     acknowledge(&mut other,&other_config,&observed).await;
     let _=timeout(Duration::from_secs(2),async {loop{if let Message::Binary(_)=other.next().await.unwrap().unwrap(){break;}}}).await.unwrap();
     acknowledge(&mut requester,&request_config,&first).await;
