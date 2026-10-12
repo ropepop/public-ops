@@ -14,7 +14,9 @@ use hmac::{Hmac, Mac};
 use serde_json::{Value, json};
 use sha2::Sha256;
 use std::{
-    os::unix::fs::PermissionsExt,
+    io::{Read, Seek, SeekFrom},
+    os::unix::fs::{OpenOptionsExt, PermissionsExt},
+    path::Path,
     process::{Child, Command, Stdio},
     sync::{
         Arc, Mutex,
@@ -22,10 +24,10 @@ use std::{
     },
     time::Duration,
 };
-use ticket_remote::protocol::{canonical_config, now_us};
+use ticket_remote::protocol::{FRAME_HEADER, canonical_config, now_us};
 use tokio::{
     net::TcpListener,
-    sync::broadcast,
+    sync::{broadcast, watch},
     time::{Instant, timeout},
 };
 use tokio_tungstenite::{
@@ -40,6 +42,7 @@ struct Fixture {
     calls: Arc<Mutex<Vec<(String, Value)>>>,
     events: broadcast::Sender<Value>,
     phone_commands: broadcast::Sender<&'static str>,
+    candidate_sent: watch::Sender<Option<Vec<u8>>>,
     opened: Arc<AtomicUsize>,
     closed: Arc<AtomicUsize>,
     captures: Arc<Mutex<Vec<Value>>>,
@@ -79,7 +82,9 @@ async fn phone(State(f): State<Fixture>, upgrade: WebSocketUpgrade) -> impl Into
             }
             let mut bytes=frame(epoch,sequence);
             if matches!(command,Ok("expired_candidate")) {let stale=(now_us()-1_000_000_000_000_000-4_000_000) as u64;for index in 0..5 {bytes[37+index*8..45+index*8].copy_from_slice(&(stale+index as u64*10_000).to_be_bytes());}}
+            let candidate_bytes = matches!(command, Ok("candidate")).then(|| bytes.clone());
             if socket.send(AMessage::Binary(bytes.into())).await.is_err(){break;}
+            if let Some(candidate_bytes) = candidate_bytes { f.candidate_sent.send_replace(Some(candidate_bytes)); }
         }
     },message=socket.next()=>{let Some(Ok(message))=message else{break;};match message{AMessage::Text(raw)=>{let value:Value=serde_json::from_str(&raw).unwrap();if value["type"]=="clock_probe"{let uptime=now_us()-1_000_000_000_000_000;let reply=json!({"type":"clock_probe_result","probeId":value["probeId"],"serverSendUnixMicros":value["serverSendUnixMicros"],"phoneReceiveUptimeMicros":uptime,"phoneSendUptimeMicros":uptime+1});if socket.send(AMessage::Text(reply.to_string().into())).await.is_err(){break;}
 if !configured{configured=true;tokio::time::sleep(Duration::from_millis(f.config_delay_ms.load(Ordering::SeqCst) as u64)).await;let mut config=canonical_config(epoch,uptime/1000);if f.handoff.load(Ordering::SeqCst)>0{config["controlCodeCandidateVersion"]=json!(1);}if socket.send(AMessage::Text(config.to_string().into())).await.is_err(){break;}}}
@@ -243,7 +248,7 @@ fn authority_event(f: &Fixture, mut value: Value) -> Value {
     value["controlCodeDeliveries"] = json!(f.deliveries.lock().unwrap().clone());
     value
 }
-struct Process(Child);
+struct Process(Child, std::path::PathBuf);
 impl Drop for Process {
     fn drop(&mut self) {
         let _ = self.0.kill();
@@ -277,132 +282,281 @@ fn cookie_for(email: &str, session: &str) -> String {
         URL_SAFE_NO_PAD.encode(hmac.finalize().into_bytes())
     )
 }
+fn stderr_text(path: &Path) -> String {
+    let mut file = match std::fs::File::open(path) {
+        Ok(file) => file,
+        Err(_) => return String::new(),
+    };
+    let len = file.metadata().map(|meta| meta.len()).unwrap_or(0);
+    let start = len.saturating_sub(65_536);
+    let _ = file.seek(SeekFrom::Start(start));
+    let mut buf = Vec::new();
+    let _ = file.take(65_536).read_to_end(&mut buf);
+    let mut text = String::from_utf8_lossy(&buf).into_owned();
+    if start > 0 {
+        if let Some(index) = text.find('\n') {
+            text.replace_range(..=index, "");
+        }
+    }
+    text
+}
+fn complete_line(text: &str, expected: &str) -> bool {
+    text.lines().any(|line| line.trim_end_matches('\r') == expected)
+}
+fn bind_conflict(text: &str) -> bool {
+    let expected = if cfg!(target_os = "linux") {
+        "ticket-remote: Address already in use (os error 98)"
+    } else if cfg!(target_os = "macos") {
+        "ticket-remote: Address already in use (os error 48)"
+    } else {
+        return false;
+    };
+    !expected.is_empty() && complete_line(text, expected)
+}
+fn listening(text: &str, origin: &str) -> bool {
+    let message = format!(
+        "ticket-remote listening on {}",
+        origin.trim_start_matches("http://")
+    );
+    text.lines().any(|line| {
+        let line = line.trim_end_matches('\r');
+        if line == message {
+            return true;
+        }
+        let bytes = line.as_bytes();
+        let marked = [4, 7, 10, 13, 16, 19];
+        bytes.len() == 20 + message.len()
+            && bytes[4] == b'/'
+            && bytes[7] == b'/'
+            && bytes[10] == b' '
+            && bytes[13] == b':'
+            && bytes[16] == b':'
+            && bytes[19] == b' '
+            && (0..20).all(|index| marked.contains(&index) || bytes[index].is_ascii_digit())
+            && &line[20..] == message
+    })
+}
+enum StartupError {
+    Bind,
+    Deadline,
+    Other,
+}
+async fn retire(running: &mut Running) {
+    let _ = running.process.0.kill();
+    let _ = running.process.0.wait();
+    running.side_task.abort();
+    running.phone_task.abort();
+    let _ = (&mut running.side_task).await;
+    let _ = (&mut running.phone_task).await;
+}
+async fn ready(running: &mut Running, deadline: Instant) -> Result<(), StartupError> {
+    loop {
+        if Instant::now() >= deadline {
+            return Err(StartupError::Deadline);
+        }
+        if let Some(status) = running.process.0.try_wait().unwrap() {
+            let text = stderr_text(&running.process.1);
+            if status.code() == Some(1)
+                && bind_conflict(&text)
+                && !listening(&text, &running.origin)
+            {
+                return Err(StartupError::Bind);
+            }
+            return Err(StartupError::Other);
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(StartupError::Deadline);
+        }
+        let probe = timeout(remaining.min(Duration::from_millis(250)), async {
+            let response = running
+                .http
+                .get(format!("{}/api/v1/livez", running.origin))
+                .send()
+                .await
+                .ok()?;
+            if response.status().as_u16() != 200 {
+                return None;
+            }
+            response.text().await.ok()
+        });
+        if let Ok(Some(body)) = probe.await {
+            if serde_json::from_str::<Value>(&body)
+                .ok()
+                .as_ref()
+                .is_some_and(|value| value["ok"] == true)
+                && listening(&stderr_text(&running.process.1), &running.origin)
+                && running.process.0.try_wait().unwrap().is_none()
+            {
+                return Ok(());
+            }
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(StartupError::Deadline);
+        }
+        tokio::time::sleep(remaining.min(Duration::from_millis(30))).await;
+    }
+}
 async fn start() -> Running {
     let binary = std::env::var("TICKET_REMOTE_TEST_BINARY")
         .expect("actual Go or native executable required");
-    let temp = tempfile::tempdir().unwrap();
-    let keyfile = temp.path().join("sidecar-token");
-    std::fs::write(&keyfile, TOKEN).unwrap();
-    std::fs::set_permissions(&keyfile, std::fs::Permissions::from_mode(0o600)).unwrap();
-    let (events, _) = broadcast::channel(32);
-    let (phone_commands, _) = broadcast::channel(8);
-    let fixture = Fixture {
-        snapshot: Arc::new(Mutex::new(
-            json!({"ticket":{"id":"stream-contract","displayName":"Synthetic stream"},"members":[{"email":"user@example.invalid","role":"owner","active":true}],"viewers":[],"phone":{"id":"fixture","attachName":"Fake Pixel"},"stateBackend":"spacetime","coldRestart":{}}),
-        )),
-        calls: Arc::default(),
-        events,
-        phone_commands,
-        opened: Arc::default(),
-        closed: Arc::default(),
-        captures: Arc::default(),
-        invitation: Arc::new(Mutex::new(
-            json!({"id":"fixture-invite","ticketId":"stream-contract","status":"trial_active","activeSessionId":"guest-session","leaseSequence":8,"streamRemainingMs":60000}),
-        )),
-        reserve_mode: Arc::default(),
-        errors: Arc::default(),
-        start_delay_ms: Arc::default(),
-        committed_starts: Arc::default(),
-        config_delay_ms: Arc::default(),
-        statistics_mode: Arc::default(),
-        handoff: Arc::default(),
-        deliveries: Arc::default(),
-        candidate_request: Arc::new(Mutex::new("handoff-request".into())),
-        authority_offline: Arc::default(),
-        fail_after_remove: Arc::default(),
-        snapshot_delay_ms: Arc::default(),
-        snapshot_held: Arc::default(),
-    };
-    let side = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let side_url = format!("http://{}", side.local_addr().unwrap());
-    let f = fixture.clone();
-    let side_task = tokio::spawn(async move {
-        axum::serve(side, Router::new().fallback(any(sidecar)).with_state(f))
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let mut attempt = 0u32;
+    loop {
+        if Instant::now() >= deadline {
+            panic!("ticket startup deadline exhausted on attempt {attempt}");
+        }
+        attempt += 1;
+        let temp = tempfile::tempdir().unwrap();
+        let keyfile = temp.path().join("sidecar-token");
+        std::fs::write(&keyfile, TOKEN).unwrap();
+        std::fs::set_permissions(&keyfile, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let (events, _) = broadcast::channel(32);
+        let (phone_commands, _) = broadcast::channel(8);
+        let fixture = Fixture {
+            snapshot: Arc::new(Mutex::new(
+                json!({"ticket":{"id":"stream-contract","displayName":"Synthetic stream"},"members":[{"email":"user@example.invalid","role":"owner","active":true}],"viewers":[],"phone":{"id":"fixture","attachName":"Fake Pixel"},"stateBackend":"spacetime","coldRestart":{}}),
+            )),
+            calls: Arc::default(),
+            events,
+            phone_commands,
+            opened: Arc::default(),
+            closed: Arc::default(),
+            captures: Arc::default(),
+            invitation: Arc::new(Mutex::new(
+                json!({"id":"fixture-invite","ticketId":"stream-contract","status":"trial_active","activeSessionId":"guest-session","leaseSequence":8,"streamRemainingMs":60000}),
+            )),
+            reserve_mode: Arc::default(),
+            errors: Arc::default(),
+            start_delay_ms: Arc::default(),
+            committed_starts: Arc::default(),
+            config_delay_ms: Arc::default(),
+            statistics_mode: Arc::default(),
+            handoff: Arc::default(),
+            deliveries: Arc::default(),
+            candidate_request: Arc::new(Mutex::new("handoff-request".into())),
+            authority_offline: Arc::default(),
+            fail_after_remove: Arc::default(),
+            snapshot_delay_ms: Arc::default(),
+            snapshot_held: Arc::default(),
+            candidate_sent: watch::channel(None).0,
+        };
+        let stderr_path = temp.path().join("child.stderr");
+        let stderr_file = std::fs::OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .mode(0o600)
+            .open(&stderr_path)
+            .unwrap();
+        let http = reqwest::Client::builder()
+            .timeout(Duration::from_secs(5))
+            .build()
+            .unwrap();
+        let side = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let side_addr = side.local_addr().unwrap();
+        let side_url = format!("http://{side_addr}");
+        let phone_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let phone_addr = phone_listener.local_addr().unwrap();
+        let phone_url = format!("http://{phone_addr}");
+        let reserved = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = reserved.local_addr().unwrap().port();
+        drop(reserved);
+        let origin = format!("http://127.0.0.1:{port}");
+        let mut command = Command::new(&binary);
+        command
+            .env_clear()
+            .env("PATH", std::env::var("PATH").unwrap_or_default());
+        for (key, value) in [
+            ("BIND_ADDR", "127.0.0.1".into()),
+            ("PORT", port.to_string()),
+            ("PUBLIC_BASE_URL", origin.clone()),
+            ("TICKET_ID", "stream-contract".into()),
+            ("BOOTSTRAP_ADMIN_EMAIL", "user@example.invalid".into()),
+            ("AUTH_MODE", "spacetime".into()),
+            ("SESSION_SIGNING_KEY", KEY.into()),
+            ("SPACETIME_AUTH_CLIENT_ID", "synthetic".into()),
+            ("SPACETIME_AUTH_ISSUER", format!("{side_url}/oidc")),
+            ("STATE_BACKEND", "spacetime".into()),
+            ("SPACETIME_DATABASE", "disposable".into()),
+            ("SPACETIME_CLIENT_URL", side_url),
+            (
+                "SPACETIME_SIDECAR_WRITE_TOKEN_FILE",
+                keyfile.to_string_lossy().into_owned(),
+            ),
+            ("PHONE_BASE_URL", phone_url),
+            ("PHONE_BACKEND_ID", "fixture".into()),
+            ("PHONE_NO_VIEWER_STOP_DELAY", "0s".into()),
+            (
+                "ACTIVE_PHONE_BACKEND_FILE",
+                temp.path()
+                    .join("active.json")
+                    .to_string_lossy()
+                    .into_owned(),
+            ),
+        ] {
+            command.env(format!("TICKET_REMOTE_{key}"), value);
+        }
+        if Instant::now() >= deadline {
+            panic!("ticket startup deadline exhausted on attempt {attempt}");
+        }
+        let process = Process(
+            command
+                .stdout(Stdio::null())
+                .stderr(Stdio::from(stderr_file))
+                .spawn()
+                .unwrap(),
+            stderr_path,
+        );
+        let f = fixture.clone();
+        let side_task = tokio::spawn(async move {
+            axum::serve(side, Router::new().fallback(any(sidecar)).with_state(f))
+                .await
+                .unwrap();
+        });
+        let f = fixture.clone();
+        let phone_task = tokio::spawn(async move {
+            axum::serve(
+                phone_listener,
+                Router::new()
+                    .route("/api/v1/stream", get(phone))
+                    .with_state(f),
+            )
             .await
             .unwrap();
-    });
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let phone_url = format!("http://{}", listener.local_addr().unwrap());
-    let f = fixture.clone();
-    let phone_task = tokio::spawn(async move {
-        axum::serve(
-            listener,
-            Router::new()
-                .route("/api/v1/stream", get(phone))
-                .with_state(f),
-        )
-        .await
-        .unwrap();
-    });
-    let reserved = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let port = reserved.local_addr().unwrap().port();
-    drop(reserved);
-    let origin = format!("http://127.0.0.1:{port}");
-    let mut command = Command::new(binary);
-    command
-        .env_clear()
-        .env("PATH", std::env::var("PATH").unwrap_or_default());
-    for (key, value) in [
-        ("BIND_ADDR", "127.0.0.1".into()),
-        ("PORT", port.to_string()),
-        ("PUBLIC_BASE_URL", origin.clone()),
-        ("TICKET_ID", "stream-contract".into()),
-        ("BOOTSTRAP_ADMIN_EMAIL", "user@example.invalid".into()),
-        ("AUTH_MODE", "spacetime".into()),
-        ("SESSION_SIGNING_KEY", KEY.into()),
-        ("SPACETIME_AUTH_CLIENT_ID", "synthetic".into()),
-        ("SPACETIME_AUTH_ISSUER", format!("{side_url}/oidc")),
-        ("STATE_BACKEND", "spacetime".into()),
-        ("SPACETIME_DATABASE", "disposable".into()),
-        ("SPACETIME_CLIENT_URL", side_url),
-        (
-            "SPACETIME_SIDECAR_WRITE_TOKEN_FILE",
-            keyfile.to_string_lossy().into_owned(),
-        ),
-        ("PHONE_BASE_URL", phone_url),
-        ("PHONE_BACKEND_ID", "fixture".into()),
-        ("PHONE_NO_VIEWER_STOP_DELAY", "0s".into()),
-        (
-            "ACTIVE_PHONE_BACKEND_FILE",
-            temp.path()
-                .join("active.json")
-                .to_string_lossy()
-                .into_owned(),
-        ),
-    ] {
-        command.env(format!("TICKET_REMOTE_{key}"), value);
-    }
-    let mut process = Process(
-        command
-            .stdout(Stdio::null())
-            .stderr(Stdio::inherit())
-            .spawn()
-            .unwrap(),
-    );
-    let http = reqwest::Client::builder()
-        .timeout(Duration::from_secs(5))
-        .build()
-        .unwrap();
-    for _ in 0..100 {
-        assert!(process.0.try_wait().unwrap().is_none(), "server exited");
-        if http
-            .get(format!("{origin}/api/v1/livez"))
-            .send()
-            .await
-            .is_ok()
-        {
-            break;
+        });
+        let mut running = Running {
+            process,
+            fixture,
+            origin,
+            http,
+            _temp: temp,
+            side_task,
+            phone_task,
+        };
+        match ready(&mut running, deadline).await {
+            Ok(()) => return running,
+            Err(StartupError::Bind) if attempt < 3 && Instant::now() < deadline => {
+                retire(&mut running).await;
+                continue;
+            }
+            Err(StartupError::Bind) if attempt >= 3 => {
+                retire(&mut running).await;
+                panic!("ticket startup failed after {attempt} confirmed bind conflicts");
+            }
+            Err(StartupError::Bind) => {
+                retire(&mut running).await;
+                panic!("ticket startup deadline exhausted on attempt {attempt}");
+            }
+            Err(StartupError::Deadline) => {
+                retire(&mut running).await;
+                panic!("ticket startup deadline exhausted on attempt {attempt}");
+            }
+            Err(StartupError::Other) => {
+                retire(&mut running).await;
+                panic!("ticket startup failed on attempt {attempt}");
+            }
         }
-        tokio::time::sleep(Duration::from_millis(30)).await;
-    }
-    Running {
-        process,
-        fixture,
-        origin,
-        http,
-        _temp: temp,
-        side_task,
-        phone_task,
     }
 }
 type Socket = WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>;
@@ -1099,6 +1253,7 @@ async fn coordinated_handoff_targets_exact_session_and_pins_the_ordered_picture(
     arm(&mut requester,&request_config,"handoff-request").await;
     arm(&mut other,&other_config,"handoff-request").await; // Interest cannot claim ownership.
     arm(&mut other_actor,&actor_config,"handoff-request").await;
+    let mut candidate_sent = run.fixture.candidate_sent.subscribe();
     run.fixture.phone_commands.send("candidate").unwrap();
     acknowledge(&mut other,&other_config,&other_first).await;
     let observed=timeout(Duration::from_secs(2),async {
@@ -1134,7 +1289,21 @@ async fn coordinated_handoff_targets_exact_session_and_pins_the_ordered_picture(
     assert_eq!(notice["frameSequence"],candidate.sequence.to_string());
     assert_eq!(notice["streamEpoch"],candidate.epoch.to_string());
     assert_eq!(notice["requestId"],"handoff-request");
-    assert_eq!(candidate.sequence,observed.sequence,"newer ordinary picture must not replace candidate");
+    let emitted = timeout(Duration::from_secs(2), async {
+        loop {
+            let current = candidate_sent.borrow_and_update().clone();
+            if let Some(bytes) = current {
+                return bytes;
+            }
+            candidate_sent.changed().await.expect("candidate sender closed");
+        }
+    }).await.expect("phone successfully emitted candidate");
+    assert!(
+        bytes.len() >= FRAME_HEADER && emitted.len() >= FRAME_HEADER
+            && bytes[..37] == emitted[..37]
+            && bytes[FRAME_HEADER..] == emitted[FRAME_HEADER..],
+        "requester did not receive phone successfully emitted candidate"
+    );
     assert!(candidate.visual_age(now_us()).is_some());
     assert!(notice["ackDeadlineUnixMillis"].as_i64().unwrap()>chrono::Utc::now().timestamp_millis());
     assert!(notice.get("actorId").is_none() && notice.get("ackDeadlinePhoneUptimeMillis").is_none());

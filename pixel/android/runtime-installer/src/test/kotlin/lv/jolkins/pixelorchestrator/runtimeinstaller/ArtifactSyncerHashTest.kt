@@ -2,13 +2,16 @@ package lv.jolkins.pixelorchestrator.runtimeinstaller
 
 import java.nio.file.Files
 import kotlin.test.assertEquals
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class ArtifactSyncerHashTest {
+  @get:Rule val temporaryFolder = TemporaryFolder.builder().assureDeletion().build()
 
   @Test
   fun computesSha256() {
-    val dir = Files.createTempDirectory("artifact-syncer-test")
+    val dir = temporaryFolder.newFolder("artifact-syncer-test").toPath()
     val target = dir.resolve("a.txt")
     Files.writeString(target, "hello")
 

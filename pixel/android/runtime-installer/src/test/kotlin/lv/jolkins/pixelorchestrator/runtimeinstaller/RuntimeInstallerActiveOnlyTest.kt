@@ -12,13 +12,17 @@ import kotlinx.coroutines.cancelAndJoin
 import lv.jolkins.pixelorchestrator.coreconfig.StackConfigV1
 import lv.jolkins.pixelorchestrator.rootexec.RootExecutor
 import lv.jolkins.pixelorchestrator.rootexec.RootResult
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.test.assertEquals
 
 class RuntimeInstallerActiveOnlyTest {
+  @get:Rule val temporaryFolder = TemporaryFolder.builder().assureDeletion().build()
+
   @Test
   fun cancellationDuringRootCopyDeletesTheExtractedLocalAsset() = runBlocking {
     val extracted = CompletableDeferred<Path>()
@@ -33,7 +37,7 @@ class RuntimeInstallerActiveOnlyTest {
       }
       override suspend fun runScript(script: String, timeout: kotlin.time.Duration) = run(script, timeout)
     }
-    val installer = RuntimeInstaller(root, ArtifactSyncer(Files.createTempDirectory("cancelled-asset")))
+    val installer = RuntimeInstaller(root, ArtifactSyncer(temporaryFolder.newFolder("cancelled-asset").toPath()))
     val operation = async { installer.syncBundledRuntimeAssets(ActiveAssetProvider(), component = "ticket_screen") }
     val temporary = extracted.await()
     assertTrue(Files.exists(temporary))
@@ -44,7 +48,7 @@ class RuntimeInstallerActiveOnlyTest {
   @Test
   fun allAssetSyncInstallsOnlyActiveRuntimeFiles() = runBlocking {
     val root = RecordingRootExecutor()
-    val installer = RuntimeInstaller(root, ArtifactSyncer(Files.createTempDirectory("active-assets")))
+    val installer = RuntimeInstaller(root, ArtifactSyncer(temporaryFolder.newFolder("active-assets").toPath()))
 
     val result = installer.syncBundledRuntimeAssets(ActiveAssetProvider())
     val commands = root.commands.joinToString("\n")
@@ -69,7 +73,7 @@ class RuntimeInstallerActiveOnlyTest {
   @Test
   fun cleanupOnlySyncInstallsNativeSiblingBeforeLauncherWithoutOtherRuntimeChanges() = runBlocking {
     val root=RecordingRootExecutor()
-    val installer=RuntimeInstaller(root,ArtifactSyncer(Files.createTempDirectory("cleanup-assets")))
+    val installer=RuntimeInstaller(root,ArtifactSyncer(temporaryFolder.newFolder("cleanup-assets").toPath()))
     val result=installer.syncBundledRuntimeAssets(ActiveAssetProvider(),component="runtime_cleanup")
     val commands=root.commands.joinToString("\n")
     assertTrue(result.success)
@@ -81,7 +85,7 @@ class RuntimeInstallerActiveOnlyTest {
   @Test
   fun ticketOnlySyncInstallsNativeRootKeyboard() = runBlocking {
     val root = RecordingRootExecutor()
-    val installer = RuntimeInstaller(root, ArtifactSyncer(Files.createTempDirectory("ticket-assets")))
+    val installer = RuntimeInstaller(root, ArtifactSyncer(temporaryFolder.newFolder("ticket-assets").toPath()))
 
     val result = installer.syncBundledRuntimeAssets(ActiveAssetProvider(), component = "ticket_screen")
     val commands = root.commands.joinToString("\n")
@@ -125,7 +129,7 @@ class RuntimeInstallerActiveOnlyTest {
   fun retiredComponentSyncIsRejected() = runBlocking {
     val installer = RuntimeInstaller(
       RecordingRootExecutor(),
-      ArtifactSyncer(Files.createTempDirectory("retired-assets"))
+      ArtifactSyncer(temporaryFolder.newFolder("retired-assets").toPath())
     )
 
     val result = installer.syncBundledRuntimeAssets(ActiveAssetProvider(), component = "train_bot")
@@ -137,7 +141,7 @@ class RuntimeInstallerActiveOnlyTest {
   @Test
   fun bootstrapRequiresOnlySshAndVpnBundles() = runBlocking {
     val dropbear = "dropbear".toByteArray()
-    val artifactDir = Files.createTempDirectory("active-bootstrap")
+    val artifactDir = temporaryFolder.newFolder("active-bootstrap").toPath()
     val dropbearPath = artifactDir.resolve("dropbear.tar")
     Files.write(dropbearPath, dropbear)
     val manifest = ArtifactManifest(
@@ -156,7 +160,7 @@ class RuntimeInstallerActiveOnlyTest {
       )
     )
     val root = RecordingRootExecutor()
-    val cache = Files.createTempDirectory("active-bootstrap-sync")
+    val cache = temporaryFolder.newFolder("active-bootstrap-sync").toPath()
     val installer = RuntimeInstaller(root, ArtifactSyncer(cache))
 
     val error = assertFailsWith<IllegalStateException> {

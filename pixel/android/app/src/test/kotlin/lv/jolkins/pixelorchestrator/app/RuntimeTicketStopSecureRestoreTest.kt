@@ -4,12 +4,17 @@ import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.attribute.PosixFilePermissions
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class RuntimeTicketStopSecureRestoreTest {
+  @get:Rule val temporaryFolder = TemporaryFolder.builder().assureDeletion().build()
+
   @Test
   fun stopRestoresBothSavedValuesAndDeletesStateOnlyAfterExactReadback() {
     val fixture = Fixture(savedState = "0\nnull\n", debuggable = "1", secure = "1")
@@ -113,7 +118,7 @@ class RuntimeTicketStopSecureRestoreTest {
     assertFalse(Files.exists(fixture.stateFile))
   }
 
-  private class Fixture(
+  private inner class Fixture(
     savedState: String?,
     debuggable: String,
     secure: String,
@@ -121,7 +126,7 @@ class RuntimeTicketStopSecureRestoreTest {
     listenerStaysActive: Boolean = false,
     serviceStaysActive: Boolean = false
   ) {
-    private val root: Path = Files.createTempDirectory("ticket-stop-secure-restore")
+    private val root: Path = temporaryFolder.newFolder("ticket-stop-secure-restore").toPath()
     private val bin: Path = Files.createDirectories(root.resolve("bin"))
     private val stack: Path = Files.createDirectories(root.resolve("stack"))
     private val debugState: Path = root.resolve("debuggable")
@@ -195,8 +200,35 @@ esac
           environment()["PATH"] = "${bin}:${environment()["PATH"].orEmpty()}"
         }
         .start()
-      val output = process.inputStream.readBytes().toString(StandardCharsets.UTF_8)
-      return Result(process.waitFor(), output)
+      try {
+        assertTrue("Ticket stop fixture exceeded its deadline", process.waitFor(30, TimeUnit.SECONDS))
+        val output = process.inputStream.readBytes().toString(StandardCharsets.UTF_8)
+        return Result(process.exitValue(), output)
+      } finally {
+        var interrupted = Thread.interrupted()
+        try {
+          if (process.isAlive) {
+            process.destroy()
+            try {
+              if (!process.waitFor(2, TimeUnit.SECONDS)) process.destroyForcibly()
+            } catch (_: InterruptedException) {
+              interrupted = true
+              process.destroyForcibly()
+            }
+          }
+          while (true) {
+            try {
+              process.waitFor()
+              break
+            } catch (_: InterruptedException) {
+              interrupted = true
+              process.destroyForcibly()
+            }
+          }
+        } finally {
+          if (interrupted) Thread.currentThread().interrupt()
+        }
+      }
     }
 
     fun debuggable(): String = read(debugState)

@@ -39,7 +39,10 @@ set -euo pipefail
 printf '%s\n' "$*" >> "${PIXEL_TEST_ADB_LOG}"
 
 if [[ -n "${PIXEL_TEST_ADB_SLEEP_SEC:-}" ]]; then
-  sleep "${PIXEL_TEST_ADB_SLEEP_SEC}"
+  sleep "${PIXEL_TEST_ADB_SLEEP_SEC}" &
+  delayed_child=$!
+  ps -p "$$,${delayed_child}" -o pid=,lstart= > "${PIXEL_TEST_PROCESS_RECORD:?}"
+  wait "${delayed_child}"
 fi
 
 if [[ "${1:-}" == "devices" ]]; then
@@ -84,7 +87,12 @@ cat > "${FAKE_SSH}" <<'EOF'
 set -euo pipefail
 printf 'SSH_CALL %s\n' "$*" >> "${PIXEL_TEST_SSH_LOG}"
 if [[ "${PIXEL_TEST_SSH_DRAIN_STDIN:-0}" == 1 ]]; then cat >/dev/null; fi
-if [[ -n "${PIXEL_TEST_SSH_SLEEP:-}" ]]; then sleep "${PIXEL_TEST_SSH_SLEEP}"; fi
+if [[ -n "${PIXEL_TEST_SSH_SLEEP:-}" ]]; then
+  sleep "${PIXEL_TEST_SSH_SLEEP}" &
+  delayed_child=$!
+  ps -p "$$,${delayed_child}" -o pid=,lstart= > "${PIXEL_TEST_PROCESS_RECORD:?}"
+  wait "${delayed_child}"
+fi
 if [[ "${PIXEL_TEST_SSH_MANAGEMENT:-0}" == 1 ]]; then
   printf 'remote_uid=%s\nmanagement_enabled=1\nmanagement_healthy=1\nvpn_enabled=1\nvpn_health=%s\ntailscaled_sock=1\nguard_chain_ipv4=1\nguard_chain_ipv6=1\ntailnet_ipv4=192.0.2.1\npm_path=/system/bin/pm\nam_path=/system/bin/am\nlogcat_path=/system/bin/logcat\n' "${PIXEL_TEST_REMOTE_UID:-0}" "${PIXEL_TEST_VPN_HEALTH:-1}"
 fi
@@ -112,6 +120,9 @@ export ADB_BIN="${FAKE_ADB}"
 export PIXEL_TRANSPORT_FORWARD_DIR="${TMP_DIR}/forward"
 export PIXEL_TRANSPORT_CONTROL_DIR="${TMP_DIR}/control"
 export PIXEL_SSH_KNOWN_HOSTS_FILE="${TMP_DIR}/known_hosts"
+export PIXEL_SSH_IDENTITY_FILE="${TMP_DIR}/identity"
+printf 'fixture-owned-public-identity\n' > "${PIXEL_SSH_IDENTITY_FILE}"
+chmod 0644 "${PIXEL_SSH_IDENTITY_FILE}"
 export PIXEL_DEVICE_SSH_PASSWORD="test-password"
 
 unset PIXEL_TRANSPORT_SH_LOADED
@@ -271,13 +282,29 @@ test_adb_commands_are_bounded() {
   PIXEL_TRANSPORT_DEVICE_READY=0
   ADB_SERIAL="SER123"
   PIXEL_TRANSPORT_COMMAND_TIMEOUT_SEC=0.05
-  export PIXEL_TEST_ADB_SLEEP_SEC=1
+  export PIXEL_TEST_ADB_SLEEP_SEC=1 PIXEL_TEST_PROCESS_RECORD="${TMP_DIR}/adb-timeout-processes"
 
-  if pixel_transport_root_shell "echo timeout" >/dev/null 2>&1; then
-    fail "bounded adb command should time out"
+  local timeout_rc=0
+  pixel_transport_root_shell "echo timeout" >/dev/null 2>&1 || timeout_rc=$?
+  [[ "${timeout_rc}" != 0 ]] || fail "bounded adb command should time out"
+  timeout_rc=0
+  export PIXEL_TEST_PROCESS_RECORD="${TMP_DIR}/adb-native-timeout-processes"
+  pixel_transport_adb_run "${PIXEL_TRANSPORT_COMMAND_TIMEOUT_SEC}" shell "echo timeout" >"${TMP_DIR}/adb-native-timeout.log" 2>&1 || timeout_rc=$?
+  if [[ "${timeout_rc}" != 124 ]]; then
+    cat "${TMP_DIR}/adb-native-timeout.log" >&2
+    fail "bounded adb command must preserve timeout status 124 (got ${timeout_rc})"
   fi
 
-  unset PIXEL_TEST_ADB_SLEEP_SEC
+  python3 - "${PIXEL_TEST_PROCESS_RECORD}" <<'PY_PROCESS'
+import pathlib, subprocess, sys
+rows = pathlib.Path(sys.argv[1]).read_text().splitlines()
+assert len(rows) == 2, "timeout did not record immediate and descendant processes"
+for row in rows:
+    pid, start = row.strip().split(None, 1)
+    observed = subprocess.run(["ps", "-p", pid, "-o", "lstart="], capture_output=True, text=True)
+    assert observed.stdout.strip() != start, "timed-out transport process survived its owner"
+PY_PROCESS
+  unset PIXEL_TEST_ADB_SLEEP_SEC PIXEL_TEST_PROCESS_RECORD
   PIXEL_TRANSPORT_COMMAND_TIMEOUT_SEC=120
 }
 
@@ -379,6 +406,9 @@ test_key_auth_without_password() (
   [[ " ${args[*]} " == *" PreferredAuthentications=publickey "* ]] || fail "key authentication missing"
   [[ " ${args[*]} " == *" StrictHostKeyChecking=yes "* ]] || fail "key mode must require a known host"
   [[ " ${args[*]} " == *" BatchMode=yes "* ]] || fail "key mode must not prompt"
+  [[ " ${args[*]} " == *" -i ${PIXEL_SSH_IDENTITY_FILE} "* ]] || fail "key mode must use the fixture-owned identity"
+  [[ " ${args[*]} " == *" IdentitiesOnly=yes "* ]] || fail "key mode must restrict identities"
+  [[ "$(python3 -c 'import os, stat, sys; print(oct(stat.S_IMODE(os.stat(sys.argv[1]).st_mode)))' "${PIXEL_SSH_IDENTITY_FILE}")" == 0o600 ]] || fail "fixture identity mode must be private"
   [[ " ${args[*]} " != *"StrictHostKeyChecking=accept-new"* ]] || fail "conflicting host policy"
   # Reload the actual runner, which the other tests stub above.
   unset PIXEL_TRANSPORT_SH_LOADED
@@ -411,8 +441,17 @@ test_authenticated_management_readiness() (
   if pixel_transport_host_ssh_ready >/dev/null; then fail "readiness accepted unhealthy remote VPN"; fi
   unset PIXEL_TEST_VPN_HEALTH
   PIXEL_TRANSPORT_PROBE_TIMEOUT_SEC=0.05
-  export PIXEL_TEST_SSH_SLEEP=1
+  export PIXEL_TEST_SSH_SLEEP=1 PIXEL_TEST_PROCESS_RECORD="${TMP_DIR}/ssh-timeout-processes"
   if pixel_transport_host_ssh_ready >/dev/null; then fail "management SSH probe must be bounded"; fi
+  python3 - "${PIXEL_TEST_PROCESS_RECORD}" <<'PY_PROCESS'
+import pathlib, subprocess, sys
+rows = pathlib.Path(sys.argv[1]).read_text().splitlines()
+assert len(rows) == 2, "timeout did not record immediate and descendant processes"
+for row in rows:
+    pid, start = row.strip().split(None, 1)
+    observed = subprocess.run(["ps", "-p", pid, "-o", "lstart="], capture_output=True, text=True)
+    assert observed.stdout.strip() != start, "timed-out transport process survived its owner"
+PY_PROCESS
 )
 
 test_key_auth_without_password

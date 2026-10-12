@@ -5,13 +5,16 @@ import java.nio.file.Files
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class StackStoreCompatibilityTest {
+  @get:Rule val temporaryFolder = TemporaryFolder.builder().assureDeletion().build()
 
   @Test
   fun loadConfigOrDefaultMapsLegacyRemoteKeys() {
-    val tempDir = Files.createTempDirectory("stack-store-compat-load")
+    val tempDir = temporaryFolder.newFolder("stack-store-compat-load").toPath()
     val configPath = tempDir.resolve("orchestrator-config-v1.json")
     val statePath = tempDir.resolve("orchestrator-state-v1.json")
 
@@ -41,7 +44,7 @@ class StackStoreCompatibilityTest {
 
   @Test
   fun saveConfigWritesOnlyNewRemoteKeys() {
-    val tempDir = Files.createTempDirectory("stack-store-compat-save")
+    val tempDir = temporaryFolder.newFolder("stack-store-compat-save").toPath()
     val configPath = tempDir.resolve("orchestrator-config-v1.json")
     val statePath = tempDir.resolve("orchestrator-state-v1.json")
     val store = StackStore(configPath = configPath, statePath = statePath)

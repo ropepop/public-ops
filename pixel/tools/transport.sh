@@ -144,17 +144,66 @@ pixel_transport_run_bounded() {
   local timeout_seconds="$1"
   shift
   python3 -c '
+import os
+import signal
 import subprocess
 import sys
+import time
 
 timeout_seconds = float(sys.argv[1])
+child = None
+cancelled_signal = 0
+owned_signals = (signal.SIGHUP, signal.SIGINT, signal.SIGTERM)
+
+def cancelled(signum, _frame):
+    global cancelled_signal
+    cancelled_signal = signum
+    if child is not None:
+        raise SystemExit(128 + signum)
+
+for signum in owned_signals:
+    signal.signal(signum, cancelled)
 try:
-    completed = subprocess.run(sys.argv[2:], timeout=timeout_seconds, check=False)
+    child = subprocess.Popen(sys.argv[2:], start_new_session=True)
+    if cancelled_signal:
+        raise SystemExit(128 + cancelled_signal)
+    returncode = child.wait(timeout=timeout_seconds)
 except subprocess.TimeoutExpired:
     raise SystemExit(124)
-if completed.returncode < 0:
-    print("Pixel transport process signal:", -completed.returncode, file=sys.stderr)
-raise SystemExit(completed.returncode)
+finally:
+    if child is not None and (child.returncode != 0 or cancelled_signal):
+        for signum in owned_signals:
+            signal.signal(signum, signal.SIG_IGN)
+        try:
+            os.killpg(child.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        except OSError as error:
+            print("Pixel transport group cleanup failed:", error.errno, file=sys.stderr)
+        # The immediate process can exit before its descendants finish their traps.
+        deadline = time.monotonic() + 0.5
+        while time.monotonic() < deadline:
+            try:
+                os.killpg(child.pid, 0)
+            except ProcessLookupError:
+                break
+            except OSError as error:
+                print("Pixel transport group cleanup failed:", error.errno, file=sys.stderr)
+                break
+            time.sleep(0.01)
+        try:
+            os.killpg(child.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        except OSError as error:
+            print("Pixel transport group cleanup failed:", error.errno, file=sys.stderr)
+        try:
+            child.wait(timeout=0.5)
+        except subprocess.TimeoutExpired:
+            print("Pixel transport cleanup failed: 124", file=sys.stderr)
+if returncode < 0:
+    print("Pixel transport process signal:", -returncode, file=sys.stderr)
+raise SystemExit(returncode)
 ' "${timeout_seconds}" "$@"
 }
 

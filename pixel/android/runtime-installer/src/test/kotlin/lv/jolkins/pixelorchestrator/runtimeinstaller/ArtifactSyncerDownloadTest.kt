@@ -6,14 +6,17 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class ArtifactSyncerDownloadTest {
+  @get:Rule val temporaryFolder = TemporaryFolder.builder().assureDeletion().build()
 
   @Test
   fun syncCopiesArtifactFromAbsoluteLocalPath() {
-    val sourceDir = Files.createTempDirectory("artifact-syncer-source")
-    val cacheDir = Files.createTempDirectory("artifact-syncer-cache")
+    val sourceDir = temporaryFolder.newFolder("artifact-syncer-source").toPath()
+    val cacheDir = temporaryFolder.newFolder("artifact-syncer-cache").toPath()
     val source = sourceDir.resolve("artifact.tar")
     Files.writeString(source, "artifact-bytes")
 
@@ -34,7 +37,7 @@ class ArtifactSyncerDownloadTest {
 
   @Test
   fun syncRejectsRemoteHttpSource() {
-    val cacheDir = Files.createTempDirectory("artifact-syncer-http")
+    val cacheDir = temporaryFolder.newFolder("artifact-syncer-http").toPath()
     val syncer = ArtifactSyncer(cacheDir)
 
     val entry = ArtifactEntry(
@@ -55,7 +58,7 @@ class ArtifactSyncerDownloadTest {
 
   @Test
   fun syncFailsWhenLocalSourceMissing() {
-    val cacheDir = Files.createTempDirectory("artifact-syncer-missing")
+    val cacheDir = temporaryFolder.newFolder("artifact-syncer-missing").toPath()
     val syncer = ArtifactSyncer(cacheDir)
 
     val entry = ArtifactEntry(
@@ -76,8 +79,8 @@ class ArtifactSyncerDownloadTest {
 
   @Test
   fun syncReplacesStaleCachedArtifactWhenShaChangesUnderSameFileName() {
-    val sourceDir = Files.createTempDirectory("artifact-syncer-refresh-source")
-    val cacheDir = Files.createTempDirectory("artifact-syncer-refresh-cache")
+    val sourceDir = temporaryFolder.newFolder("artifact-syncer-refresh-source").toPath()
+    val cacheDir = temporaryFolder.newFolder("artifact-syncer-refresh-cache").toPath()
     val source = sourceDir.resolve("artifact.tar")
     Files.writeString(source, "fresh-artifact")
 
@@ -102,8 +105,8 @@ class ArtifactSyncerDownloadTest {
 
   @Test
   fun releaseDeletesOnlyThePrivateStagingCopy() {
-    val sourceDir = Files.createTempDirectory("artifact-syncer-release-source")
-    val cacheDir = Files.createTempDirectory("artifact-syncer-release-cache")
+    val sourceDir = temporaryFolder.newFolder("artifact-syncer-release-source").toPath()
+    val cacheDir = temporaryFolder.newFolder("artifact-syncer-release-cache").toPath()
     val source = sourceDir.resolve("artifact.tar")
     Files.writeString(source, "artifact-bytes")
     val syncer = ArtifactSyncer(cacheDir)
