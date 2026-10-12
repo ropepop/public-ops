@@ -1,7 +1,7 @@
 .PHONY: run test build scrape \
 	spacetime-install spacetime-build spacetime-publish-local \
 	web-client-install web-client-build web-static-test clean-local \
-	test-login-link docker-image-build scraper-build runtime-test legacy-test operator-test
+	test-login-link docker-image-build scraper-build runtime-test runtime-http-test runtime-owner-test legacy-test operator-test
 
 SPACETIME ?= $(HOME)/.local/bin/spacetime
 SPACETIME_SERVER ?= http://127.0.0.1:3100
@@ -28,10 +28,16 @@ build: scraper-build
 scraper-build:
 	./scripts/ldflags.sh --rust cargo build --locked --release --manifest-path ./rust/Cargo.toml --target-dir ./rust/target -j 1
 
+# Keep Cargo's explicit job limit separate from Make's two test jobs.
 runtime-test: spacetime-build
-	python3 ./rust/tests/http_compat.py
-	python3 ./rust/tests/runtime_journey.py --bundle "$(MODULE_BUNDLE)"
-	python3 ./rust/tests/notification_journey.py
+	$(MAKE) -j2 runtime-http-test runtime-owner-test
+
+runtime-http-test:
+	env -u MAKEFLAGS -u MFLAGS -u CARGO_MAKEFLAGS python3 ./rust/tests/http_compat.py
+
+runtime-owner-test:
+	env -u MAKEFLAGS -u MFLAGS -u CARGO_MAKEFLAGS python3 ./rust/tests/runtime_journey.py --bundle "$(MODULE_BUNDLE)"
+	env -u MAKEFLAGS -u MFLAGS -u CARGO_MAKEFLAGS python3 ./rust/tests/notification_journey.py
 
 scrape: scraper-build
 	./rust/target/release/train-scrape
