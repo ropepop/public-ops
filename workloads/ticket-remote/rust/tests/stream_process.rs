@@ -389,6 +389,8 @@ async fn ready(running: &mut Running, deadline: Instant) -> Result<(), StartupEr
                 .is_some_and(|value| value["ok"] == true)
                 && listening(&stderr_text(&running.process.1), &running.origin)
                 && running.process.0.try_wait().unwrap().is_none()
+                // watch_cold subscribes after listen; a send needs that receiver.
+                && running.fixture.events.receiver_count() > 0
             {
                 return Ok(());
             }

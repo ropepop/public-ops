@@ -684,7 +684,7 @@ for component in $components; do
     ticket)
       fixture_history 645ca9031b4a89ad3848591127fbae060bac72d5
       require_brave
-      make -C workloads/ticket-remote test spacetime-build web-client-build SPACETIME="$(command -v spacetime)" ;;
+      make -C workloads/ticket-remote test spacetime-build SPACETIME="$(command -v spacetime)" ;;
     train)
       shared_web_check
       fixture_history 95a32f5d46060c5e6020879ea708d283197369b9 cb71307f943eaac3250cb4099dd2ebd5a09c6f74 429965af750a7c7a2395f95de614c5081007bfc3

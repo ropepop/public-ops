@@ -3,19 +3,22 @@
 .PHONY: checkin-test
 .PHONY: invitation-test
 .PHONY: idle-refresh-test
-.PHONY: native-build native-test legacy-test reports-test
+.PHONY: native-build native-test native-test-fixtures web-client-test legacy-test reports-test
 
 native-build:
 	cd ./rust && cargo build --locked --bin ticket-remote
 
 native-test: native-build spacetime-sidecar-build
-	cd ./rust && TICKET_REMOTE_TEST_BINARY="$$(pwd)/target/debug/ticket-remote" cargo test --locked
-	python3 ./rust/tests/auth_config_compat.py
-	python3 ./rust/tests/auth_http_journeys.py ./rust/target/debug/ticket-remote
-	python3 ./rust/tests/monitoring_http_journeys.py ./rust/target/debug/ticket-remote
-	python3 ./rust/tests/activity_http_journeys.py ./rust/target/debug/ticket-remote
-	python3 ./rust/tests/admin_http_journeys.py ./rust/target/debug/ticket-remote
-	python3 ./rust/tests/database_journey.py ./rust/target/debug/ticket-remote
+	$(MAKE) native-test-fixtures
+
+native-test-fixtures:
+	cd ./rust && env -u MAKEFLAGS -u MFLAGS -u CARGO_MAKEFLAGS TICKET_REMOTE_TEST_BINARY="$$(pwd)/target/debug/ticket-remote" cargo test --locked -j1
+	env -u MAKEFLAGS -u MFLAGS -u CARGO_MAKEFLAGS python3 ./rust/tests/auth_config_compat.py
+	env -u MAKEFLAGS -u MFLAGS -u CARGO_MAKEFLAGS python3 ./rust/tests/auth_http_journeys.py ./rust/target/debug/ticket-remote
+	env -u MAKEFLAGS -u MFLAGS -u CARGO_MAKEFLAGS python3 ./rust/tests/monitoring_http_journeys.py ./rust/target/debug/ticket-remote
+	env -u MAKEFLAGS -u MFLAGS -u CARGO_MAKEFLAGS python3 ./rust/tests/activity_http_journeys.py ./rust/target/debug/ticket-remote
+	env -u MAKEFLAGS -u MFLAGS -u CARGO_MAKEFLAGS python3 ./rust/tests/admin_http_journeys.py ./rust/target/debug/ticket-remote
+	env -u MAKEFLAGS -u MFLAGS -u CARGO_MAKEFLAGS python3 ./rust/tests/database_journey.py ./rust/target/debug/ticket-remote
 
 invitation-test:
 	python3 ./spacetimedb/tests/test_invitations.py
@@ -36,9 +39,13 @@ statistics-test:
 
 SPACETIME ?= $(HOME)/.local/bin/spacetime
 
-test: spacetime-sidecar-bindings-check spacetime-test native-test
-	cd ./web-client && npm test
+test: spacetime-sidecar-bindings-check spacetime-test
+	$(MAKE) -j1 web-client-build native-build spacetime-sidecar-build
+	$(MAKE) -j2 native-test-fixtures web-client-test
 	cd ./spacetime-sidecar && cargo test
+
+web-client-test:
+	cd ./web-client && npm test
 
 build: native-build
 	mkdir -p ./bin
