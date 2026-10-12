@@ -734,7 +734,7 @@ old_out="$(SYNTAX_ENTRY="$syntax_entry" SYNTAX_DRAIN="$syntax_drain" bash "$synt
 # Native source handoff: real history survives, private objects stay absent, and
 # missing admitted source fails before the authentication boundary.
 "$python_binary" - "$repo_root" "$fixture" <<'SERVER_HANDOFF_TEST'
-import ast, io, json, os, pathlib, shlex, shutil, signal, subprocess, sys, tarfile, time
+import ast, hashlib, io, json, os, pathlib, shlex, shutil, signal, subprocess, sys, tarfile, time
 root, fixture = map(pathlib.Path,sys.argv[1:])
 control=fixture/'server-handoff'; control.mkdir(mode=0o700)
 environment={'PATH':os.environ['PATH'],'HOME':os.environ['HOME'],'LC_ALL':'C',
@@ -925,6 +925,93 @@ dispatcher=next(n.args[0].value for n in ast.walk(tree) if isinstance(n,ast.Call
     n.args[0].value.startswith('import os, pathlib, shlex'))
 remote=next(n.value.value for n in ast.parse(dispatcher).body if isinstance(n,ast.Assign) and
     any(isinstance(t,ast.Name) and t.id=='remote' for t in n.targets))
+
+# Exercise the real framed receive and archive boundary, not a transport receipt
+# supplied by a fake SSH command. The input pipe stays open for complete data.
+def source_transfer_controls(remote_source,label,before=False):
+    parsed=ast.parse(remote_source)
+    statements=next(n.body for n in parsed.body if isinstance(n,ast.Try))
+    start=next(i for i,n in enumerate(statements) if isinstance(n,ast.Assign) and
+        any(isinstance(t,ast.Name) and t.id=='payload' for t in n.targets))
+    finish=next(i for i,n in enumerate(statements) if isinstance(n,ast.Assign) and
+        any(isinstance(t,ast.Name) and t.id=='manifest' for t in n.targets))
+    body=ast.Module(body=statements[start:finish],type_ignores=[])
+    alarms=[n for n in ast.walk(body) if isinstance(n,ast.Call) and
+        isinstance(n.func,ast.Attribute) and isinstance(n.func.value,ast.Name) and
+        n.func.value.id=='signal' and n.func.attr=='alarm' and n.args and
+        isinstance(n.args[0],ast.Constant) and n.args[0].value==60]
+    assert len(alarms)==1,'Receive deadline owner is ambiguous'
+    alarms[0].args[0]=ast.Constant(2) # Private copy only; production retains sixty seconds.
+    stop=next(n for n in parsed.body if isinstance(n,ast.FunctionDef) and n.name=='stop')
+    handlers=next(n for n in parsed.body if isinstance(n,ast.For) and any(
+        isinstance(call,ast.Call) and isinstance(call.func,ast.Attribute) and
+        call.func.attr=='signal' for call in ast.walk(n)))
+    program=ast.unparse(ast.Module(body=[parsed.body[0],stop,handlers],type_ignores=[]))+'\n'
+    program+='task=pathlib.Path(__file__).parent/"task"\nos.umask(0o077)\n'
+    program+=ast.unparse(body)+'\n(task/"setup-marker").write_text("receive complete\\n")\n'
+    expected_names=('source.py','metadata.bundle','public.pack','overlay.tar','manifest.json','attributes','Dockerfile')
+    witness=b'public transport witness\n'
+    def archive(extra=False):
+        output=io.BytesIO()
+        with tarfile.open(fileobj=output,mode='w') as wire:
+            for name in (*expected_names,*(['unexpected'] if extra else [])):
+                entry=tarfile.TarInfo(name);entry.size=len(witness);entry.mode=0o600
+                wire.addfile(entry,io.BytesIO(witness))
+        return output.getvalue()
+    data=archive(); digest=hashlib.sha256(data).hexdigest()
+    corrupt=bytes([data[0]^1])+data[1:]
+    cases=[('complete-held',data,len(data),digest,True,142 if before else 0,None)]
+    if not before:
+        extra=archive(True)
+        cases += [
+            ('short',data[:-1],len(data),digest,False,1,b'Incomplete public source payload'),
+            ('corrupt',corrupt,len(data),digest,True,1,b'Public source payload receipt mismatch'),
+            ('over-cap',b'',80*1024**2+1,digest,True,1,b'Public source payload exceeds its transport limit'),
+            ('unexpected-member',extra,len(extra),hashlib.sha256(extra).hexdigest(),True,1,b'Unexpected public source payload member'),
+        ]
+    results=[]; deadline=time.monotonic()+15
+    for name,wire,length,sha,held,expected_status,reason in cases:
+        case=control/(label+'-'+name);case.mkdir(mode=0o700)
+        task=case/'task';task.mkdir(mode=0o700)
+        executable=case/'receive.py';executable.write_text(program);executable.chmod(0o600)
+        process=subprocess.Popen([sys.executable,str(executable),str(length),sha],stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,stderr=subprocess.PIPE,env=environment,start_new_session=True,close_fds=True)
+        t0=time.monotonic(); pipe_held=False
+        try:
+            if wire: process.stdin.write(wire);process.stdin.flush()
+            if not held: process.stdin.close();process.stdin=None
+            status=process.wait(timeout=min(3,max(.001,deadline-time.monotonic())))
+            pipe_held=bool(held and process.stdin is not None and not process.stdin.closed)
+            if process.stdin is not None: process.stdin.close();process.stdin=None
+            output,error=process.communicate(timeout=min(.5,max(.001,deadline-time.monotonic())))
+            assert status==expected_status,(name,status,error.decode(errors='replace'))
+            if reason: assert reason in error,(name,error.decode(errors='replace'))
+            marker=(task/'setup-marker').exists()
+            assert marker==(expected_status==0),(name,'Unexpected post-receive setup boundary')
+            if held: assert pipe_held,'Input EOF was supplied before the owner returned'
+            if expected_status==0:
+                assert not (task/'payload.tar').exists()
+                assert {p.name for p in task.iterdir()}==set(expected_names)|{'setup-marker'}
+                assert all((task/p).read_bytes()==witness and (task/p).stat().st_mode&0o777==0o600 for p in expected_names)
+            results.append({'case':name,'status':status,'input_pipe_held_at_exit':pipe_held,
+                'post_receive_marker':marker,'elapsed_seconds':time.monotonic()-t0})
+        finally:
+            if process.stdin is not None: process.stdin.close();process.stdin=None
+            if process.poll() is None:
+                try: os.killpg(process.pid,signal.SIGTERM)
+                except ProcessLookupError: pass
+                try: process.communicate(timeout=.5)
+                except subprocess.TimeoutExpired:
+                    try: os.killpg(process.pid,signal.SIGKILL)
+                    except ProcessLookupError: pass
+                    process.communicate(timeout=.5)
+            else: process.communicate(timeout=.5)
+            try: os.killpg(process.pid,0)
+            except ProcessLookupError: pass
+            else: raise AssertionError('Private source-receive group survived reap')
+    return results
+transfer_outcomes=source_transfer_controls(remote,'transfer')
+print('Server framed transfer controls passed: '+json.dumps(transfer_outcomes))
 witness='''import os,pathlib,signal,sys,time
 signal.signal(signal.SIGTERM,signal.SIG_IGN)
 (pathlib.Path(sys.argv[1])/'witness.pid').write_text(str(os.getpid()))

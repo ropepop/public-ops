@@ -405,7 +405,7 @@ ENV HOME=/home/ops CARGO_HOME=/home/example/.cargo RUSTUP_HOME=/usr/local/rustup
 USER 1001:1001
 WORKDIR /work
 ''')
-    (stage/'dispatcher.py').write_text(r'''import os, pathlib, shlex, signal, subprocess, sys, time
+    (stage/'dispatcher.py').write_text(r'''import os, pathlib, shlex, signal, subprocess, sys, time, hashlib
 remote = r"""import fcntl, hashlib, json, os, pathlib, shutil, signal, stat, subprocess, sys, tarfile, tempfile, time
 os.umask(0o077)
 task = None
@@ -472,13 +472,20 @@ try:
     for child in ('home','cargo'): owned(cache/child)
     task=pathlib.Path(tempfile.mkdtemp(prefix='task-',dir=state))
     payload=task/'payload.tar'
+    if len(sys.argv)!=3: raise ValueError('Invalid public source payload receipt')
+    length=int(sys.argv[1]); expected_hash=sys.argv[2]
+    if not 0 < length <= 80*1024**2: raise ValueError('Public source payload exceeds its transport limit')
+    if len(expected_hash)!=64 or any(c not in '0123456789abcdef' for c in expected_hash):
+        raise ValueError('Invalid public source payload receipt')
     signal.alarm(60)
+    receipt=hashlib.sha256()
     with payload.open('xb') as output:
         total=0
-        while chunk:=sys.stdin.buffer.read(1048576):
-            total+=len(chunk)
-            if total > 80*1024**2: raise ValueError('Public source payload exceeds its transport limit')
-            output.write(chunk)
+        while total < length:
+            chunk=sys.stdin.buffer.read(min(1048576,length-total))
+            if not chunk: raise ValueError('Incomplete public source payload')
+            total+=len(chunk); receipt.update(chunk); output.write(chunk)
+    if receipt.hexdigest()!=expected_hash: raise ValueError('Public source payload receipt mismatch')
     signal.alarm(0)
     expected={'source.py','metadata.bundle','public.pack','overlay.tar','manifest.json','attributes','Dockerfile'}
     with tarfile.open(payload) as archive:
@@ -547,8 +554,15 @@ for number in (signal.SIGINT,signal.SIGTERM,signal.SIGHUP): signal.signal(number
 try:
     # The identity probe already ran; only the admitted child opens payload stdin.
     with payload.open('rb') as source:
-        process=subprocess.Popen(['ssh','-o','BatchMode=yes','-o','StrictHostKeyChecking=yes',
-            'example.invalid','python3 -c '+shlex.quote(remote)],stdin=source,start_new_session=True,close_fds=True)
+        length=os.fstat(source.fileno()).st_size
+        if not 0 < length <= 80*1024**2: raise SystemExit('Public source payload exceeds its transport limit')
+        receipt=hashlib.sha256()
+        for chunk in iter(lambda: source.read(1048576),b''): receipt.update(chunk)
+        source.seek(0)
+        # Complete bytes are sufficient; an SSH stdin EOF is not an admission prerequisite.
+        command='python3 -c '+shlex.quote(remote)+' '+str(length)+' '+receipt.hexdigest()
+        process=subprocess.Popen(['ssh','-T','-o','BatchMode=yes','-o','StrictHostKeyChecking=yes',
+            'example.invalid',command],stdin=source,start_new_session=True,close_fds=True)
         status=process.wait(timeout=2880)
         raise SystemExit(status)
 except SystemExit as error:
