@@ -26,7 +26,9 @@ RUN set -eux; \
 
 WORKDIR /work/vuetorrent
 
-RUN set -eux; \
+RUN --mount=type=secret,id=proxy_ca \
+    set -eux; \
+    if [ -s /run/secrets/proxy_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/proxy_ca; fi; \
     npm ci; \
     npm test; \
     npm run build; \
@@ -41,6 +43,14 @@ COPY tools/example.invalid/rust/Cargo.toml tools/example.invalid/rust/Cargo.lock
 COPY tools/example.invalid/rust/src/qbittorrent_runtime.rs src/qbittorrent_runtime.rs
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/work/target \
+    --mount=type=secret,id=proxy_ca \
+    --mount=type=secret,id=proxy_ca_bundle \
+    --mount=type=tmpfs,target=/build-trust \
+    set -eu; \
+    if [ -s /run/secrets/proxy_ca ]; then \
+      { if [ -s /run/secrets/proxy_ca_bundle ]; then cat /run/secrets/proxy_ca_bundle; else cat /etc/ssl/certs/ca-certificates.crt; fi; cat /run/secrets/proxy_ca; } > /build-trust/ca.pem; \
+      export CARGO_HTTP_CAINFO=/build-trust/ca.pem; \
+    fi; \
     cargo build --locked --release --bin arbuzas-qbittorrent-runtime -j 1 && \
     install -m 0755 target/release/arbuzas-qbittorrent-runtime /arbuzas-qbittorrent-runtime
 

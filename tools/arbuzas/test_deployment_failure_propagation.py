@@ -27,7 +27,8 @@ deployment_timing_elapsed_millis() { printf 0; }
 deployment_timing_total_millis() { printf 0; }
 """
     script += "".join(function(name) for name in names) + body
-    return subprocess.run(["bash", "-c", script], cwd=directory, capture_output=True, text=True, timeout=20)
+    with tempfile.TemporaryDirectory(prefix="phase-", dir=directory) as scratch:
+        return subprocess.run(["bash", "-c", script], cwd=directory, env=dict(os.environ, TMPDIR=scratch), capture_output=True, text=True, timeout=20)
 
 
 failures = []
@@ -162,7 +163,7 @@ printf 'status=%s\n' "$status"
             effects = root / "effects"
             effects.write_text("")
             result = run(["shell_quote", owner], common + f"EFFECTS={shlex.quote(str(effects))}\n" + f"FAULT={fault}\n" + """
-ARBUZAS_RELEASE_ID=fixture ARBUZAS_HOST=fixture
+ARBUZAS_RELEASE_ID=fixture ARBUZAS_HOST=fixture VALIDATE_TINY_VLESS=0
 REMOTE_RELEASES_ROOT=/synthetic/releases REMOTE_CURRENT_LINK=/synthetic/current
 FAST_RELEASE_OVERLAY_PATHS=(release.env)
 archive_tar() { :; }
@@ -179,8 +180,75 @@ remote_shell() {
 status=0
 """ + f"run_timed_phase upload_release {owner} || status=$?\n" + "printf 'status=%s\n' \"$status\"\n", root)
             expected = "72" if fault == "upload" else "73"
-            check(result.returncode == 0 and f"status={expected}" in result.stdout, f"{owner} lost {fault} failure")
+            check(result.returncode == 0 and f"status={expected}" in result.stdout, f"{owner} lost {fault} failure: {result.stdout} {result.stderr}")
             check(effects.read_text() == ("upload\n" if fault == "upload" else "upload\nextract\n"), f"{owner} ran an effect after {fault} failure")
+
+    native_inputs = root / "native-inputs"
+    native_inputs.mkdir()
+    tiny_payloads = {name: f"retained {name}\n".encode() for name in (
+        "tiny-vless-manager", "tiny-vless-host-policy", "tiny-vless-source.sha256", "tiny-vless-binaries.sha256")}
+    for name, payload in tiny_payloads.items():
+        (native_inputs / name).write_bytes(payload)
+    tiny_source = root / "release/infra/example.invalid/tiny-vless/rust"
+    tiny_source.mkdir(parents=True)
+    (tiny_source / "Cargo.toml").write_text("staged Tiny source\n")
+    result = run(["config_tools_names", "prepare_local_release_artifacts"], common + f"NATIVE_INPUTS={shlex.quote(str(native_inputs))}\n" + """
+VALIDATION_PROFILE=standard TARGETED_MODE=1 VALIDATE_TINY_VLESS=0
+targeted_service_selected() { return 1; }
+build_local_release_images() { :; }
+build_local_native_tools() {
+  local source="$1" destination="$2" program; shift 2
+  mkdir -p "$destination"
+  for program in "$@"; do
+    if [[ -f "$NATIVE_INPUTS/$program" ]]; then cp "$NATIVE_INPUTS/$program" "$destination/$program"
+    else printf 'prior operator\n' > "$destination/$program"; fi
+  done
+  if [[ "$source" == */tiny-vless/rust ]]; then cp "$NATIVE_INPUTS/"*.sha256 "$destination/"; fi
+}
+run_timed_phase build_images prepare_local_release_artifacts
+""", root)
+    check(result.returncode == 0, "release artifact preparation failed")
+    seed = root / "release/generated/native"
+    tiny_ready = all((seed / name).is_file() for name in tiny_payloads)
+    check(tiny_ready, "bundled Tiny source lost its required artifacts when VPN validation was unselected")
+    if tiny_ready:
+        (root / "release/release.env").write_text("synthetic seed metadata\n")
+        (root / "release/release.env").chmod(0o600)
+        compose = root / "release/infra/example.invalid/docker/compose.yml"
+        compose.parent.mkdir(parents=True)
+        compose.write_text("services: {}\n")
+        overlay = root / "overlay"
+        overlay_native = overlay / "generated/native"
+        overlay_native.mkdir(parents=True)
+        (overlay / "release.env").write_text("synthetic overlay metadata\n")
+        operator = "arbuzas-qbittorrent-config"
+        (overlay_native / operator).write_bytes(b"replacement operator\n")
+        prior_operator_inode = (seed / operator).stat().st_ino
+        for directory in ("shared-go", "shared-rust", "train-bot", "satiksme-bot", "ticket-remote"):
+            (root / "release/workloads" / directory).mkdir(parents=True, exist_ok=True)
+        releases = root / "remote-releases"
+        current = root / "current"
+        current.symlink_to(root / "release", target_is_directory=True)
+        result = run(["shell_quote", "archive_tar", "copy_fast_release_overlay_to_remote"], f"ARBUZAS_RELEASE_DIR={shlex.quote(str(overlay))}\nREMOTE_RELEASES_ROOT={shlex.quote(str(releases))}\nREMOTE_CURRENT_LINK={shlex.quote(str(current))}\nARCHIVE={shlex.quote(str(root / 'uploaded.tar.gz'))}\n" + """
+ARBUZAS_RELEASE_ID=retention-fixture ARBUZAS_HOST=fixture VALIDATE_TINY_VLESS=0
+FAST_RELEASE_OVERLAY_PATHS=(release.env generated/native)
+harden_remote_release_env_permissions() { :; }
+upload_remote_file() { UPLOADED_PATH="$2"; cp "$1" "$ARCHIVE"; }
+sudo() { [[ "$1" == -n ]]; shift; "$@"; }
+export -f sudo
+remote_shell() { local script="${1//$UPLOADED_PATH/$ARCHIVE}"; bash -euo pipefail -c "$script"; }
+run_timed_phase upload_release copy_fast_release_overlay_to_remote
+""", root)
+        check(result.returncode == 0, f"fast artifact overlay failed: {result.stderr}")
+        candidate = releases / "retention-fixture/generated/native"
+        for name, payload in tiny_payloads.items():
+            check((candidate / name).is_file() and (candidate / name).read_bytes() == payload,
+                  f"unselected Tiny artifact disappeared during fast overlay: {name}")
+            check((seed / name).read_bytes() == payload, f"fast overlay changed the prior Tiny artifact: {name}")
+        check((candidate / operator).is_file() and (candidate / operator).read_bytes() == b"replacement operator\n",
+              "fast overlay did not publish the replacement operator")
+        check((seed / operator).read_bytes() == b"prior operator\n" and (seed / operator).stat().st_ino == prior_operator_inode,
+              "fast overlay overwrote the retained operator through its hard link")
 
     result = run(["copy_tree_into_fast_release_overlay", "array_contains", "append_unique"], """
 FAST_RELEASE_OVERLAY_PATHS=()

@@ -13,6 +13,14 @@ COPY workloads/ticket-remote/rust/src ./src
 COPY workloads/ticket-remote/internal/web ../internal/web
 RUN --mount=type=cache,id=ticket-native-cargo-registry,target=/usr/local/cargo/registry \
   --mount=type=cache,id=ticket-native-cargo-target,target=/src/workloads/ticket-remote/rust/target \
+  --mount=type=secret,id=proxy_ca \
+  --mount=type=secret,id=proxy_ca_bundle \
+  --mount=type=tmpfs,target=/build-trust \
+  set -eu; \
+  if [ -s /run/secrets/proxy_ca ]; then \
+    { if [ -s /run/secrets/proxy_ca_bundle ]; then cat /run/secrets/proxy_ca_bundle; else cat /etc/ssl/certs/ca-certificates.crt; fi; cat /run/secrets/proxy_ca; } > /build-trust/ca.pem; \
+    export CARGO_HTTP_CAINFO=/build-trust/ca.pem; \
+  fi; \
   cargo clean --release --package ticket-remote \
   && ARBUZAS_RELEASE_ID="${ARBUZAS_RELEASE_ID}" \
      ARBUZAS_RELEASE_SOURCE_COMMIT="${ARBUZAS_RELEASE_SOURCE_COMMIT}" \
@@ -24,8 +32,16 @@ RUN --mount=type=cache,id=ticket-native-cargo-registry,target=/usr/local/cargo/r
 
 FROM --platform=$TARGETPLATFORM debian:bookworm-slim
 
-RUN apt-get update \
-  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates curl libssl3 \
+RUN --mount=type=secret,id=proxy_ca \
+  --mount=type=secret,id=proxy_ca_bundle \
+  --mount=type=tmpfs,target=/build-trust \
+  set -eu; set --; \
+  if [ -s /run/secrets/proxy_ca ]; then \
+    { if [ -s /run/secrets/proxy_ca_bundle ]; then cat /run/secrets/proxy_ca_bundle; else cat /etc/ssl/certs/ca-certificates.crt; fi; cat /run/secrets/proxy_ca; } > /build-trust/ca.pem; \
+    set -- -o Acquire::https::CAInfo=/build-trust/ca.pem; \
+  fi; \
+  apt-get "$@" update \
+  && DEBIAN_FRONTEND=noninteractive apt-get "$@" install -y --no-install-recommends ca-certificates curl libssl3 \
   && rm -rf /var/lib/apt/lists/* \
   && mkdir -p /srv/ticket-remote/state \
   && chown -R 1001:1001 /srv/ticket-remote

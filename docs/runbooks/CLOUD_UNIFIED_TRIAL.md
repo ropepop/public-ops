@@ -1,98 +1,186 @@
-# Cloud acceptance snapshot — October 7, 2026
+# Cloud acceptance and timings - October 13, 2026
 
-Status: **unfinished**. This is the last recorded acceptance state, consolidated
-from source `12fc129186241d23ca1ac90ef4d3537d27b4a680`; the documentation
-cleanup did not rerun cloud or production trials. Use
-[Cloud development](CLOUD_DEVELOPMENT.md) for current procedures and the
-[Ticket product map](../../workloads/ticket-remote/CURRENT.md) for later releases.
+All durations are seconds. Current acceptance is **cloud elapsed <= 1.10 x eligible Mac elapsed**. Eligibility requires the same required operation and consumed public inputs, comparable cache conditions, and equivalent whole-command clock boundaries. Existing single observations remain single observations; retained medians remain historical medians. No new five-run requirement or 0.90 multiplier applies.
 
-## What was established
+This table preserves measured outcomes, including failures. Passing a source check, generating an artifact, delivering it, verifying the running service, and observing the phone are separate results. Nested phases overlap whole-command clocks and must not be added into a fabricated journey total. Model scheduling/thinking is excluded except where explicitly stated. The active machine now generates artifacts; the server receives and runs them.
 
-| Area | Dated evidence and its limit |
-| --- | --- |
-| Source handover | The October 3 Mac → Codex → Cursor → Mac documentation trial completed with exact Git receipts. This was source-only proof, including a Codex setup executor, not independent deployment parity. |
-| Cursor preparation | The October 5–6 fresh task received clean `4b6ec7dec1c46b3f113722e56b27c197770dd146`, delivered nine runtime bindings, passed setup, all twelve active source profiles, separate Docker, pinned server/Pixel access and fresh Ticket subscription restoration. It booted a prepared Build, not blank Linux. |
-| Cursor server | Release `20261005T233246Z` from `4b6ec7` passed standard validation, all four immutable release headers and mirror closure. The unchanged database module was not republished in that trial. |
-| Cursor Pixel | Original APK `2be316c1…c547` installed, but the later runtime action refused a competing mutation and the installer remained exit 1. Independent installed identity and validate-only passed. Hotfix source `eb5c0b16` subsequently installed APK `3cc874f198aa7de462fb170888d34644769facb6f1628050dc2db2a686fb0084` with exit 0; production signer, preserved app/data identity, six assets, accessibility and validation passed. |
-| Real use | Fresh Cursor activation, exact code display, dismissal and cleanup completed; same-journey natural quiet failed `capture_inactive`. After the hotfix, Mac separately verified the signed-in live picture/readiness. Quiet and warm/cold waiting were waived for that active-use repair. |
-| Published Codex task | October 7 task `00000000-0000-4000-8000-000000000000` received `0300300f66087846f26c47f948b1563181bd96fd`, passed setup and strict public HTTPS, observed eight nonempty runtime bindings, and verified source handover. TCP grants were empty; deployment/browser parity was not tested. |
-| Codex private HTTPS | October 7 published dummy task `00000000-0000-4000-8000-000000000000` reached the existing Jellyfin health endpoint on its full Tailscale hostname with HTTP 200 and normal TLS through the inherited proxy. It verified source `4f357dc7559bc15e4b9c90c1ef9d2b14f1979dfe`. This does not prove SSH, general DNS behavior or production deployment. |
-| Cloud lifecycle | Fresh and cached Cursor invocations enrolled ephemeral nodes and removed them on graceful exit. Fifteen specifically approved old offline nodes were removed; seven permanent devices retained disabled expiry. |
+## Current proof and targets
 
-## Unresolved work and preserved failures
+Source `77bc94c67fdd152fce38ad4f0a1ac908a89f678e`: the real compressed Mac Housekeeper deployment passed with exit 0 and all 25 phases successful. ROOT personally inspected Cursor's completed official command/result: **PASS, 262.246 s**, release `20261013T074726Z`. Both actual observations are preserved below; they do not establish eligible parity.
 
-1. **Codex Edit/Republish and SSH capability.** October 7 production Edit task
-   `00000000-0000-4000-8000-000000000000` failed before an executor at
-   `vpn_enrollment / command_failed`, with `environment_startup_failed`
-   and `vpn_enrollment_failed`. Publication separately reported “Couldn't
-   publish environment”; its inner cause was unavailable. The dummy Edit task
-   `00000000-0000-4000-8000-000000000000` reproduced enrollment failure at
-   16:38 UTC while its published task worked. No actual command, numeric exit,
-   stderr, timeout or consumed credential reference was exposed. Working HTTPS
-   does not repair either failed path.
-2. **Provider access and credential delivery.** Last inspected TCP domains/IP
-   grants were empty for server `192.0.2.1/32:22` and Pixel
-   `192.0.2.1/32:2222`; no TCP control was exposed by the inspected UI.
-   Native All/unrestricted HTTP and the tested wildcard/IP variants did not
-   supply those grants. The later published `ops-fresh-20261007` started with
-   the correct clean checkout but its eight declared Personal variables were
-   absent at runtime. Retain the working environment. The prepared shared-file
-   handoff is not proof that credentials were transferred or that TCP works.
-   Conflicting provider/Tailscale DNS and SSH descriptions need a supported
-   capability answer, not policy edits or another tunnel.
-3. **Support follow-up.** Case `16533296`, feedback
-   `00000000-0000-4000-8000-000000000000`, Gmail thread
-   `1a10dbd6cff701c4`. Specialist-requested recording was sent and read back
-   October 7; latest paired Edit/published-task update is
-   `1a1173f38fcc42f8`. Requested: actual enrollment diagnostics/non-secret
-   credential correlation, supported TCP control or explicit SSH limitation,
-   DNS semantics and a next update date. No root cause, repair or deadline was
-   promised. The resolved public incident is not proof of this failure's cause.
-4. **Codex deployment acceptance.** Fresh authenticated Ticket restoration,
-   independent server and Pixel deployment, exact installed artifact proof,
-   real-use acceptance and the full Mac → fresh Codex coding task → Cursor →
-   Mac handover remain unproved. Existing setup, HTTPS and source-only passes
-   must not be counted as those later gates.
-5. **Lifecycle and token limits.** The accepted Codex reusable ephemeral key
-   was observed October 6 with `tag:ops-codex` and expiry **January 3, 2027**;
-   replace it before then. Saved metadata does not prove which key a failed
-   publisher consumed. Interrupted-offline node removal and successful Codex
-   managed enrollment remain unverified. Later persistent registrations lack
-   provider/runtime correlation and are not covered by the earlier deletion
-   approval. Native ephemeral removal superseded the old 14-day-removal idea;
-   do not change permanent-device/global expiry. Production Ticket-token aging
-   and replacement were not exercised; waiting for natural expiry is not a new
-   acceptance requirement.
-6. **Historical phone failures remain failures.** The original install's
-   competing mutation owner and the alert's original list pixels were not
-   captured. The classifier defect/regression was proved; attribution of that
-   particular alert remains qualified. The repaired quiet verifier passed its
-   existing local suite, but a separate passive follow-up stopped before final
-   full-health reads and did not prove the repaired capture gate. Do not replay
-   completed actions or use later health/quiet to rewrite the failed receipts.
-7. **Inherited reduction and routing work.** At exact `4b6ec7`, the separate
-   historical footprint check still failed eight requirements: 63,976 active
-   lines / 2,572,686 bytes against a 37,622-line cap, with protected originals
-   0/10. These are dated measurements, not current counts. Keep original
-   comparison commits and limits; changing them or restoring retired code is
-   not a reduction. The obsolete local Pixel project/shortcut and old private
-   repository retirement remained pending acceptance; do not edit the app
-   database or remove recovery copies to clear that item.
+| Current measured operation | Mac | Cursor | Target/status |
+| --- | ---: | ---: | --- |
+| Whole compressed standard Housekeeper deployment | **86.241** | **262.246** | An eligible Mac pair would set a **<=94.8651 s** cloud limit; these source/cache conditions are not eligible. No parity win. |
+| Included local artifact generation | 65.839 | 2.640 | Mac compiled; Cursor's Docker layers were all cached. No compiler-speed comparison. |
+| Included compressed release upload | 3.802 | **230.154** | Cursor transferred **19,304,286 bytes**. The **41 MB in under 30 s** cloud requirement remains unmet. |
+| Included server image admission | 0.924 | 1.292 | Measured included phases. |
+| Included activation | 1.312 | 1.605 | Measured included phases. |
+| Included standard validation | 4.460 | 7.394 | Measured included phases. |
+| Included maintenance | 0.690 | 0.561 | Measured included phases. |
 
-Use the current runbook's host pins, signing/data safeguards, admission fences,
-mirror closure and private browser/credential cleanup. Source, deployment,
-durable results, physical actions and quiet are separate evidence. The earlier
-Statistics screenshot was removed locally after being exported; that removal
-did not retract the exported copy. No new sensitive screenshots belong in
-provider artifacts.
+Mac retained its existing default Colima/build caches without prewarm or pruning. The native-tools build compiled in 45.39 s with three cached steps; Housekeeper compiled in 14.14 s with four cached steps. Both compiler clocks are included in artifact generation. The verified image archive was **6,045,799 bytes**. The original complete uploaded bundle's byte length and hash were not retained after normal cleanup, so the image archive size cannot qualify a 41 MB whole-bundle transfer. No repack or redeployment was performed to fill that missing metadata.
 
-## Exact history
+The saved Git commit matches, but the consumed public-source fingerprints differ: Mac `991a7bc2...66f68ebc`, Cursor `ea56740bcb5273a449b8fc014a7b9f59dfc49605c88c83c5cabfbc8ae177163b`. Exact consumed-input equivalence is not established, and the cache classes also differ. These are qualification failures for a parity claim, not failed deployments.
 
-Completed/repetitive trial logs were removed from the working tree; their
-original receipts remain in Git at the consolidation baseline:
+The earlier raw Cursor upload was **40,898,560 bytes / 469.316 s**; the compressed upload was **19,304,286 bytes / 230.154 s**. Effective payload per included upload-phase second remains about **84 kB/s compressed versus 87 kB/s raw**. These phase rates include packaging/verification and are not isolated wire-throughput measurements. Compression reduced the payload; it did not fix the slow cloud transfer connection.
 
-- [Full acceptance ledger](https://github.com/ropepop/ops/blob/12fc129186241d23ca1ac90ef4d3537d27b4a680/docs/runbooks/CLOUD_UNIFIED_TRIAL.md)
-- [Completed source-only handover](https://github.com/ropepop/ops/blob/12fc129186241d23ca1ac90ef4d3537d27b4a680/docs/runbooks/CLOUD_HANDOVER_TRIAL.md)
-- [October 3–6 provider, setup and lifecycle diagnostics](https://github.com/ropepop/ops/tree/12fc129186241d23ca1ac90ef4d3537d27b4a680/docs/archive/cloud)
-- [Fresh Cursor parity, failed receipts and hotfix](https://github.com/ropepop/ops/blob/12fc129186241d23ca1ac90ef4d3537d27b4a680/ops/reports/2026-10-06-fresh-cursor-cloud-parity.md)
-- [Statistics deployment and mirror handover](https://github.com/ropepop/ops/blob/12fc129186241d23ca1ac90ef4d3537d27b4a680/ops/reports/2026-10-06-ticket-statistics-cloud-handover.md)
+Cursor completed its two-file metadata closure with clean audit/pull/re-audit and returned runtime ownership to ROOT. A separate independent read after owner completion closed the count acceptance: **1 admitted, 0 waiting, 0 rejected and 0 deletions**. Reported used bytes remained **7,990,878,208** and reserved bytes **7,980,083,113**. The 15 other container identities matched the Mac comparison; Satiksme analyzer health improved from unhealthy to healthy.
+
+| Final bounded diagnostic | Actual measured result | Classification |
+| --- | --- | --- |
+| Raw neutral-byte SSH probe, compression disabled | Intended 40,898,560 bytes; terminal **124 after 45.002 s** at the 45-second bound; sender wrote **6,291,456 bytes** into the SSH connection | Did not complete the stream in under 30 s. Receiver count is **unavailable**: sender-written bytes are not confirmed received bytes, and no full-stream throughput is claimed. |
+| Connection/server observation | Direct peer observed before and during the probe; read-only server inspection found no rate or CPU cap | The 50-second observation missed the active window; RTT/window remain unknown. No absolute geographic or single-cause explanation is proved. |
+
+The user accepts the San Jose-Riga routing tradeoff. This acceptance does not change the targets: **the 30-second transfer and eligible parity goals remain unmet**. The diagnostic did not repeat deployment or change source, and no new configuration change follows from this timing record.
+
+| Latest real production journey | Actual measured time | What it proves |
+| --- | ---: | --- |
+| Public Open latest, admission to final result | 10.379219 | ROOT-observed real successful production flow. Provider origin is not paired with a Mac/cloud timing baseline. |
+| Subsequent user registration | 4.538 | ROOT-observed real successful production registration. Not a provider-paired phone benchmark. |
+
+## Provider-blocked gaps
+
+| Provider/operation | Actual measured evidence | Gap |
+| --- | --- | --- |
+| Codex artifact-only generation | 217.497359 s; source after `ae9`, mixed cache | Build-only proof; no eligible current Mac pair. |
+| Codex server delivery | Stopped by the managed network-policy owner | Normal supported delivery access is unavailable; no deployment time or completed parity is claimed. |
+
+## Historical development checks
+
+S = single observed run; M = retained median of five historical observations. These are the latest recorded per-profile values in the inspected consolidated table, not a new run at source `77bc94c`.
+
+| Complete check | Mac | Cursor | Recorded qualification |
+| --- | ---: | ---: | --- |
+| Housekeeper | 5.610 M | 5.435 M | Historical matching warm source sets; no compilation in the retained Mac set. |
+| Train | 76.407 S | 76.278 M | Later published-source Mac pass versus retained Cursor set. |
+| Satiksme | 10.783229208 S | 4.387 M | Mac `10cbe357`; retained Cursor set; cache/audit differences. |
+| Logging | 17.979 M | 13.602 M | Historical matching sets, passed. |
+| Automation | 91.290 S | 38.809 S | Added-work checks, passed; latest Cursor source set `97dd37c`. |
+| Tuvuma | 41.798 S | 50.764 S | Published Make change, passed. |
+| Ticket | 135.267 M | 116.991 M | Retained Mac reference versus revised published implementation. |
+| Infrastructure | 138.648 S | 243.125 S | Platform and transient desktop-process qualification. |
+| Pixel Android | 130.331 S | 188.304 S | `97dd37c`; normal caches; cloud Java cleanup completed outside the clock. |
+| Pixel runtime | 371.766 M | 304.843 S | Mac/Linux perform different platform checks. |
+| Pixel access | 39.882 M | 35.733 S | Source checks, separate from physical-phone access. |
+| Pixel tools | 83.672 M | 60.815 M | Historical matching sets, passed. |
+| Ticket web | 31.578 S | 43.145 S | `97dd37c`; 108 tests and browser flows. |
+| Shared web, separate earlier check | 0.102 S | 0.397 S | Complete Bash/environment/Node invocation; not its nested TAP clock. |
+
+The latest seven Cursor source singles and two Mac source singles in the original table used `97dd37c`. Older retained matching medians have their own source/cache epochs. The historical Housekeeper, Logging and Pixel-tools pairs numerically meet the current 1.10 rule at their recorded scope; no current-source equivalence was established by this synthesis. Other rows are qualified observations, not automatic current parity acceptance.
+
+## Historical setup, Git and access
+
+| Operation | Mac | Cursor | Boundary/result |
+| --- | ---: | ---: | --- |
+| Normal full setup | 31.705841917 | 45.863 | Passed; already installed tools and existing caches. |
+| Fresh Cursor workspace setup | Not applicable | 51.075 | Passed; reused provider snapshot/toolchain, not blank Linux. |
+| Submit to first cloud command | Not applicable | Approx. 39.633 | Observed UTC interval includes scheduling/thinking; clock offset unmeasured. |
+| Submit to startup-script completion | Not applicable | Approx. 12.442 | Nested startup interval, not a cold toolchain clock. |
+| Useful real Git publication | 3.785 Train; 4.246 Satiksme; 3.898247167 Ticket | 2.095 | Passed; different useful real commits; not isolated edit/clone/push throughput. |
+| Git helper fixtures, earlier sample | 18.235 | 4.648 | Passed; synthetic local Git repositories, separate from real GitHub publication. |
+| Server connection/authentication, older paired sample | 1.114490083 | 5.714 | Passed; Mac direct SSH versus Cursor's repository Tailscale route. |
+| Server connection/authentication, later Cursor observation | No matching later Mac clock | 6.143 | ROOT-inspected later cloud observation; separate epoch. |
+| Phone connection/authentication | 0.435038334 | 5.680 | Passed; distinct native access routes. |
+
+## Historical local artifact generation and Housekeeper delivery
+
+These earlier values come from the two inspected local deployment receipts and ROOT's actual Cursor/Codex receipts. Each source/cache label belongs to that observation; no slow or failed observation has been replaced. The current compressed comparison is above.
+
+| Whole operation | Mac | Cursor | Codex | Qualification |
+| --- | ---: | ---: | ---: | --- |
+| Housekeeper standard deployment, first local-artifact proof | 136.96378545789048 | No paired run at this epoch | No paired run | Mac `fcb17745`; warm/mixed conditions; passed. |
+| Housekeeper standard deployment, first persistent-cache fill | 455.5354017079808 | No paired run at this epoch | No paired run | Mac `93e42962`; first dependency-cache fill; passed, no prewarm. |
+| Housekeeper standard deployment, later raw-archive cloud proof | No paired Mac run at this epoch | 587.038691 | Deployment blocked | Cursor `ef22b743`; mixed caches; passed; raw archive 40,898,560 bytes. Codex managed network policy prevents delivery. |
+| Housekeeper failed cloud attempt before building | Not applicable | 27.586034, failed | Not applicable | Fresh-checkout metadata permissions stopped packaging; no build result. |
+| Artifact-only localapp command | Separate command unmeasured; deployment phases below have different boundaries | 177.252 | 217.497359 | Cursor `93e42962`, cold; Codex source after `ae9`, mixed cache. Both are build-only evidence, not deployment. |
+| Save phase inside artifact-only command | Separate phase unmeasured | 3.737 | 0.096 | Nested measured phases; do not compare these as whole generation clocks. |
+
+| Included deployment phase | Mac `fcb17745` | Mac `93e42962`, cache fill | Cursor `ef22b743`, mixed |
+| --- | ---: | ---: | ---: |
+| Local artifact generation | 45.552 | 403.465 | 83.934 |
+| Release upload, including its existing packaging/verification boundary | 7.805 | 9.098 | 469.316 |
+| Server image admission | 1.543 | 1.479 | 1.438 |
+| Activation | 1.818 | 1.755 | 1.622 |
+| Standard validation | 35.932 | 8.512 | 7.208 |
+| Maintenance | 10.653 | 1.169 | 1.887 |
+
+These phase values are included in their respective whole deployments. Their different source/cache conditions prevent an eligible current cloud/Mac ratio. Upload is the largest measured phase of the raw-archive Cursor deployment; this does not assign a network or hardware cause.
+
+## Historical server and database operations
+
+| Operation | Mac | Cursor | Qualification/result |
+| --- | ---: | ---: | --- |
+| Standard Ticket deployment | 219.177070958 | 512.596862729 | Passed; different release/cache epochs; all 24 phases passed. |
+| Satiksme standard deployment | 227.254872834 | 648.319 | Passed; older Cursor epoch, including server compilation in that historical design. |
+| Train standard deployment | 200.127842041 | 133.05, failed | Mac passed; older cloud attempt stopped before upload/build/restart. |
+| Housekeeper fast deployment | 41.852 | 96.911 | Historical matching code/public inputs/package/six-cache-line whole-command trial; passed. |
+| Targeted standard validation | 4.518 | 21.846 | Same historical matched trial; passed. |
+| Targeted full validation | 6.169 | 34.403 | Same historical matched trial; passed. |
+| Whole-host full validation | 207.052 | 340.125 | Same historical matched trial; passed. |
+| Isolated durable-report query | 1.180 | 1.848 | Passed; separate read-only queries. |
+| Clean pre-deployment mirror audit | 0.966453125 | 7.517 | Mac `97dd37c` and older clean Cursor audit; different epochs. |
+| Post-deployment mirror audit, expected drift | 0.851463708 | 6.328 | Exit 3 is expected release-record drift, not a clean-state timing. |
+| Guarded mirror pull | 0.598130875 | 6.391 | Passed. |
+| Clean mirror re-audit | 0.477272583 | 6.359 | Passed. |
+| Server keyboard-container check | 22.417 | 22.006 | Passed; different image-acquisition/cache conditions. |
+| Full staged server-container route | 65.418 | 39.935 | Command passed; cloud's separate successful cleanup took 5.625 after initial cleanup failure. |
+| Disposable database publish/read/delete | 7.951 | 7.250 | Passed and cleaned; preparation/clock boundaries differ. |
+| Housekeeper development on server, obsolete execution design | 384.532251209 | 69.579, failed | Mac included first development-image build; cloud stopped before source receive/setup/checks. Server compilation is outside the current requested boundary. |
+| Server-development cleanup confirmation | 0.450 | 7.028 | Passed; no owned development tasks/containers, lock free. |
+| Full 13-profile server-development aggregate | Incomplete; no aggregate clock | Incomplete; no aggregate clock | The representative durations above do not establish an aggregate. Not a new requirement under the receive/run-only server boundary. |
+| Android development on server | Capacity blocked; no complete-operation clock | Capacity blocked; no complete-operation clock | Historical server capacity was below the unchanged admission threshold. Android generation belongs on the active machine now. |
+| Server-to-phone installation route | Authority/provisioning blocked; no deployment clock | Prerequisite inspection 6.586543; deployment blocked | Reachability alone did not establish provisioning or installation authority. |
+| Configuration-only deployment / rollback / destructive maintenance | No live timed receipt | No live timed receipt | Exposed owners/fixtures do not supply a measured real operation; no unnecessary production mutation was performed. |
+
+Under the current 1.10 rule, the eligible historical fast-deployment budget is 46.0372 s, standard validation 4.9698 s, targeted full validation 6.7859 s, and whole-host validation 227.7572 s. Their recorded Cursor values exceed those historical budgets. These are historical route results, not a verdict on the current compressed implementation.
+
+## Historical Android, phone and viewing measurements
+
+| Operation | Mac | Cursor | Qualification/result |
+| --- | ---: | ---: | --- |
+| Production-signed standard Android build | 74.92527625 | 92.052 | Passed; same source `97dd37c`; production signer; normal caches. |
+| Passive installed-app proof before update | 6.616861625 | 100.553 | Passed; cloud includes fetched copy/asset presence, Mac checks asset equality. |
+| Standard phone validation without installation | 24.751029459 | 83.182 | Passed; no install or force-stop; scoped identity/health qualification. |
+| Actual phone deployment/app installation | 44.27945325 | 174.870 | Passed; exactly one installation each, different APK/epoch. |
+| Installation phase inside deployment | 8.653 | 100.223 | Nested phases, not extra workflow steps. |
+| Independent installed bytes/signer/assets proof | 4.456574875 | 58.013 | Passed at each installed artifact's epoch. |
+| Post-install standard validation | 14.324955667 | 38.932 | Passed; no rebuild or second installation; different APK/epoch. |
+| Separate phone health observation | 10.757, nested in earlier pre-install validation | 7.730 | Different scopes and epochs. |
+| Separate preferences/preservation observation | Mac's separate preferences clock not recorded | 8.882; separate post-install preservation 8.833 | Passed; no combined or private-record total synthesized. |
+| Data/journal preservation after installation | 1.833 | Passed inside retained proof; separate duration not recorded | Preserve the recorded boundary rather than substitute a neighboring query clock. |
+| Fresh phone admission observation | 1.835 | Included in earlier deployment; separate duration not recorded | Different clock boundaries. |
+| Read-only durable phone admission | 5.569 | 3.502 | Passed; different query scopes/epochs. |
+| Authenticated fresh live viewing | 0.594 | 4.546057 | Passed; Mac warm existing Brave versus cloud fresh private browser. |
+| Initial Mac navigation to ready observation | 25.468 upper bound | Fresh browser whole probe 4.546057 above | Mac includes observation/tool gap; not exact page-load latency. |
+
+The historical same-code/task-count signed-build sample remains 69.656 s Mac / 79.001 s Cursor, with 22 executed and 71 up-to-date Gradle tasks on each route but different embedded provenance. That observed ratio is above 1.10; it is neither an identical-APK claim nor a replacement for the later `97dd37c` values.
+
+No private ticket identity, date, code, screenshot, account data, journal content, database identity or credential value is included.
+
+## Retained failures and genuine missing measurements
+
+- The cloud packaging failure remains 27.586034 s above. The old Mac installed-app reference failed in 0.7467205 s before its corrected 6.616861625 s proof; failure is not zero-time success.
+- Earlier bounded Android capacity attempts remain failures: 32.814 s setup/permission failure; 219.216260941 s observer/setup failure; 361.2372747170011 s attempt with an actual OOM kill. The last contained setup 248.502 s and check 112.735 s. These are private cloud capacity experiments, not completed server Android development or current speed references.
+- Mac and Cursor's current compressed `77bc94c` deployments both completed, and independent one-torrent count acceptance is closed. Their consumed public-source fingerprints and cache classes differ, so there is no eligible parity comparison. Cursor's 230.154 s upload and incomplete 45.002 s raw neutral-byte probe leave the cloud transfer requirement unmet. Codex's measured build-only command does not fill its blocked delivery cell.
+- No complete timed develop -> useful publish -> artifact generation -> deployment -> normal handover journey exists. No aggregate is inferred by adding overlapping rows. A truly cold provider workspace/toolchain comparison and an isolated real Git push clock are also absent; the observed snapshot startup and useful publication clocks remain valid at their stated scope.
+
+The remaining entries are evidence limits, not instructions to repeat benchmarks. The user accepts the routing tradeoff. A future parity claim would still require equivalent consumed public inputs/cache conditions and whole-clock boundaries. Distinct artifact-family delivery and a complete useful journey have not been measured under one current qualified flow. Codex delivery still requires supported normal network access. No broad new matrix, artificial phone installation or additional deployment was performed for this update.
+
+## Procedure, records and history
+
+Use [Cloud development](CLOUD_DEVELOPMENT.md) for the build/deploy procedure and
+[deployment timing](DEPLOYMENT_TIMING_LOG.md) for its canonical private records.
+Both October 13 compressed runs have a successful finished record and all 25
+successful phase records in operational logging. The reporter clock starts
+inside the deployment script; the larger whole-command clocks above include
+access preparation and cleanup.
+
+The [October 7 snapshot](https://github.com/ropepop/ops/blob/77bc94c67fdd152fce38ad4f0a1ac908a89f678e/docs/runbooks/CLOUD_UNIFIED_TRIAL.md)
+retains earlier failures, source handover, provider diagnostics, lifecycle and
+recovery evidence. The older [full ledger](https://github.com/ropepop/ops/blob/12fc129186241d23ca1ac90ef4d3537d27b4a680/docs/runbooks/CLOUD_UNIFIED_TRIAL.md)
+retains the original detailed receipts.
+
+The last recorded support case is `16533296`; the snapshot contains its exact
+references. The accepted Codex key was last observed October 6 with a January 3,
+2027 expiry. Neither support progress nor that expiry was refreshed in this pass.
+Keep permanent-device expiry and the existing signing, data and recovery guards.

@@ -91,7 +91,12 @@ client-hdr-real-gpu-serve:
 	cd ./web-client && npm run test:client-hdr-real-gpu:serve
 
 docker-image-build:
-	docker build -f ../../infra/example.invalid/docker/images/ticket-remote.Dockerfile -t example.invalid/ticket-remote:dev ../../
+	@set --; \
+	if [ -n "$${CODEX_PROXY_CERT:-}" ]; then \
+	  [ -r "$$CODEX_PROXY_CERT" ] && [ -r /etc/ssl/certs/ca-certificates.crt ] || { echo 'The supplied build CA and combined system trust bundle must be readable' >&2; exit 1; }; \
+	  set -- --secret "id=proxy_ca,src=$$CODEX_PROXY_CERT" --secret id=proxy_ca_bundle,src=/etc/ssl/certs/ca-certificates.crt; \
+	fi; \
+	docker build "$$@" -f ../../infra/example.invalid/docker/images/ticket-remote.Dockerfile -t example.invalid/ticket-remote:dev ../../
 
 clean-local:
 	rm -rf ./bin ./spacetimedb/node_modules ./spacetimedb/dist ./web-client/node_modules ./web-client/src/generated ./spacetime-sidecar/target

@@ -4012,8 +4012,16 @@ copy_fast_release_overlay_to_remote() {
     sudo -n rm -rf '${remote_tmp_dir}'
     sudo -n mkdir -p '${remote_tmp_dir}'
     sudo -n cp -al \"\${current_target}/.\" '${remote_tmp_dir}/'
-    sudo -n rm -rf '${remote_tmp_dir}/generated/native'
+    if [[ '${VALIDATE_TINY_VLESS}' == '0' && -d '${remote_tmp_dir}/generated/native' && ! -L '${remote_tmp_dir}/generated/native' ]]; then
+      sudo -n find '${remote_tmp_dir}/generated/native' -mindepth 1 -maxdepth 1 \
+        ! -name tiny-vless-manager ! -name tiny-vless-host-policy \
+        ! -name tiny-vless-source.sha256 ! -name tiny-vless-binaries.sha256 \
+        -exec rm -rf -- {} +
+    else
+      sudo -n rm -rf '${remote_tmp_dir}/generated/native'
+    fi
     for overlay_path in${overlay_path_args}; do
+      [[ \"\${overlay_path}\" != generated/native ]] || continue
       sudo -n rm -rf '${remote_tmp_dir}/'\"\${overlay_path}\"
     done
     if [[ -d '${remote_tmp_dir}/workloads/chatgpt-broker' ]]; then
@@ -4520,7 +4528,7 @@ prepare_local_release_artifacts() {
   [[ "${VALIDATION_PROFILE}" == fast ]] || programs+=(arbuzas-docker-gc)
   if (( TARGETED_MODE == 0 )) || targeted_service_selected meshcentral; then programs+=(arbuzas-meshcentral-renew-cert); fi
   build_local_native_tools "${ARBUZAS_RELEASE_DIR}/tools/example.invalid/rust" "${LOCAL_NATIVE_ARTIFACT_DIR}" "${programs[@]}" || return $?
-  if (( VALIDATE_TINY_VLESS == 1 )); then
+  if [[ -f "${ARBUZAS_RELEASE_DIR}/infra/example.invalid/tiny-vless/rust/Cargo.toml" ]]; then
     build_local_native_tools "${ARBUZAS_RELEASE_DIR}/infra/example.invalid/tiny-vless/rust" "${LOCAL_NATIVE_ARTIFACT_DIR}" tiny-vless-manager tiny-vless-host-policy || return $?
   fi
   build_local_release_images || return $?

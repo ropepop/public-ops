@@ -54,4 +54,9 @@ tidy:
 	go mod tidy
 
 docker-image-build:
-	docker build -f ../../infra/example.invalid/docker/images/satiksme-bot.Dockerfile -t example.invalid/satiksme-bot:dev ../../
+	@set --; \
+	if [ -n "$${CODEX_PROXY_CERT:-}" ]; then \
+	  [ -r "$$CODEX_PROXY_CERT" ] && [ -r /etc/ssl/certs/ca-certificates.crt ] || { echo 'The supplied build CA and combined system trust bundle must be readable' >&2; exit 1; }; \
+	  set -- --secret "id=proxy_ca,src=$$CODEX_PROXY_CERT" --secret id=proxy_ca_bundle,src=/etc/ssl/certs/ca-certificates.crt; \
+	fi; \
+	docker build "$$@" -f ../../infra/example.invalid/docker/images/satiksme-bot.Dockerfile -t example.invalid/satiksme-bot:dev ../../

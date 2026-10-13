@@ -88,22 +88,24 @@ caches, caller Java settings, the inherited proxy and certificate trust.
 Read-only caches or missing system libraries require the harness's supported
 provisioning/review path, not changes to `HOME`, broad permissions or TLS.
 
-`infra`, and therefore `all`, prepares the Docker client and Buildx requirements
-for artifact creation. The client must support `docker image save --platform`.
-Deployment also requires an accessible local Unix-socket engine capable of
-building Linux amd64 images. Reuse the offered healthy engine; setup does not
-start another daemon or select a remote builder. On Mac, use installed Docker
-and Buildx with the existing local engine, including an existing default Colima
-socket. Do not change global Docker contexts or add provider configuration.
-Cursor's existing Start hook remains the daemon owner; the protected keyboard
-gate keeps its separate prerequisites. Preserve managed proxy and CA trust.
-Missing engine access or unsupported platform capabilities stop artifact work;
-source checks alone do not prove cloud deployment readiness or timing parity.
-For the native operator and Housekeeper recipes, managed builds forward the
-provided `CODEX_PROXY_CERT` and outer system bundle as build secrets. Cargo uses
-their combined trust only in an ephemeral build mount; certificates never enter
-the generated program or runtime image. Mac builds without that input retain
-their ordinary certificate trust.
+Prepare missing deployment build tools with `bash tools/cloud/setup.sh infra`;
+`all` includes this profile.
+
+| Work | Owner |
+| --- | --- |
+| Build selected images and native programs from public source | Active Mac or cloud development machine |
+| Receive, verify and run completed artifacts | Server |
+| Provide VPN, network grants and authentication | Existing local or provider access owner |
+
+Local builds require Docker, Buildx and an accessible Unix-socket engine for
+Linux amd64. Deployment export also requires `docker image save --platform`. Reuse the offered healthy engine or
+existing Mac engine, including an existing default Colima socket. Preserve its
+global context and the supplied proxy and certificate trust. Build certificates
+stay out of the programs and runtime images; builds without them retain ordinary
+trust. Setup does not start another daemon or select a remote builder. Cursor's
+existing Start hook owns its daemon; the protected keyboard gate keeps its
+separate prerequisites. Source checks do not prove deployment readiness or timing
+parity.
 
 Codex's socat prerequisite uses the managed runtime skill installer. The
 resource-only fallback, `tools/cloud/ensure-socat.sh`, is the supplied
@@ -143,7 +145,7 @@ Use only supported provider controls for missing access. Never edit runtime
 policy metadata, bypass the inherited proxy, install executor-owned Tailscale
 to repair the managed sidecar, or introduce a relay. If publication or Edit
 fails before an executor, retain the working environment and report the failed
-stage. The dated [acceptance snapshot](CLOUD_UNIFIED_TRIAL.md) owns observed
+stage. The [acceptance and timing record](CLOUD_UNIFIED_TRIAL.md) owns observed
 provider gaps, support case references and the accepted key's expiry.
 
 ### Cursor Cloud
@@ -183,7 +185,7 @@ provider owner with an explicit branch for every remote operation.
   verification. Stop on source divergence, unrelated committed paths or denied
   access.
 
-Local artifact creation, server deployment and validation reuse the same
+Server deployment and validation reuse the same
 `tools/cloud/deploy-env.sh cloud server` owner documented under
 [Credentials and deployment access](#credentials-and-deployment-access); the
 three-file credential handoff needs no cloud secret environment setup.
@@ -373,15 +375,11 @@ must not silently travel with it. The ignored Satiksme analyzer credentials
 remain host-owned and excluded; absent cloud copies do not authorize deletion
 or copying them into Git.
 
-The active Mac or cloud development machine builds the selected images and
-native operator programs. Only the staged public source enters its local
-builder; private release metadata, host mirrors and deployment credentials stay
-outside that context. The server receives completed Linux amd64 artifacts,
-checks their identity and availability, and runs them. Deployment and rollback
-refuse missing artifacts before activation; they do not compile replacements
-on the server. Existing connection, mirror, validation and recovery owners
-remain in use, with no new environment keys. This applies regardless of model
-or provider; Codex's managed TCP prerequisites above still apply.
+Use the build and access owners above through the existing deployment entrypoint.
+Private release metadata, host mirrors and deployment credentials stay outside
+the staged build context. Deployment and rollback refuse missing artifacts before
+activation. Preserve the existing mirror, validation and recovery owners;
+Codex's managed TCP prerequisites still apply.
 
 From saved source, run the existing selected service deployment through the
 cloud owner. For example:

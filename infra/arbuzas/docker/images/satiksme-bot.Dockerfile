@@ -13,12 +13,28 @@ WORKDIR /src/workloads/satiksme-bot
 
 COPY workloads/satiksme-bot/go.mod workloads/satiksme-bot/go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod \
+  --mount=type=secret,id=proxy_ca \
+  --mount=type=secret,id=proxy_ca_bundle \
+  --mount=type=tmpfs,target=/build-trust \
+  set -eu; \
+  if [ -s /run/secrets/proxy_ca ]; then \
+    { if [ -s /run/secrets/proxy_ca_bundle ]; then cat /run/secrets/proxy_ca_bundle; else cat /etc/ssl/certs/ca-certificates.crt; fi; cat /run/secrets/proxy_ca; } > /build-trust/ca.pem; \
+    export SSL_CERT_FILE=/build-trust/ca.pem GIT_SSL_CAINFO=/build-trust/ca.pem; \
+  fi; \
   go mod download
 
 COPY workloads/satiksme-bot ./
 
 RUN --mount=type=cache,target=/go/pkg/mod \
   --mount=type=cache,target=/root/.cache/go-build \
+  --mount=type=secret,id=proxy_ca \
+  --mount=type=secret,id=proxy_ca_bundle \
+  --mount=type=tmpfs,target=/build-trust \
+  set -eu; \
+  if [ -s /run/secrets/proxy_ca ]; then \
+    { if [ -s /run/secrets/proxy_ca_bundle ]; then cat /run/secrets/proxy_ca_bundle; else cat /etc/ssl/certs/ca-certificates.crt; fi; cat /run/secrets/proxy_ca; } > /build-trust/ca.pem; \
+    export SSL_CERT_FILE=/build-trust/ca.pem GIT_SSL_CAINFO=/build-trust/ca.pem; \
+  fi; \
   CGO_ENABLED=0 GOOS="${TARGETOS:-linux}" GOARCH="${TARGETARCH:-amd64}" \
   go build -o /out/satiksme-mtproto ./cmd/mtproto-adapter && \
   CGO_ENABLED=0 GOOS="${TARGETOS:-linux}" GOARCH="${TARGETARCH:-amd64}" \
@@ -41,6 +57,14 @@ COPY workloads/shared-rust/telegramweb /src/workloads/shared-rust/telegramweb
 COPY workloads/shared-web /src/workloads/shared-web
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
   --mount=type=cache,target=/src/workloads/satiksme-bot/rust/target \
+  --mount=type=secret,id=proxy_ca \
+  --mount=type=secret,id=proxy_ca_bundle \
+  --mount=type=tmpfs,target=/build-trust \
+  set -eu; \
+  if [ -s /run/secrets/proxy_ca ]; then \
+    { if [ -s /run/secrets/proxy_ca_bundle ]; then cat /run/secrets/proxy_ca_bundle; else cat /etc/ssl/certs/ca-certificates.crt; fi; cat /run/secrets/proxy_ca; } > /build-trust/ca.pem; \
+    export CARGO_HTTP_CAINFO=/build-trust/ca.pem; \
+  fi; \
   cargo clean --release --package satiksme-catalog --package satiksme-server --package telegramweb && \
   bash ../scripts/ldflags.sh --rust cargo build --locked --release --features server --bins -j 1 && \
   cp target/release/satiksme-catalog /satiksme-catalog && \
@@ -50,8 +74,16 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 
 FROM --platform=$TARGETPLATFORM debian:bookworm-slim
 
-RUN apt-get update \
-  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates curl \
+RUN --mount=type=secret,id=proxy_ca \
+  --mount=type=secret,id=proxy_ca_bundle \
+  --mount=type=tmpfs,target=/build-trust \
+  set -eu; set --; \
+  if [ -s /run/secrets/proxy_ca ]; then \
+    { if [ -s /run/secrets/proxy_ca_bundle ]; then cat /run/secrets/proxy_ca_bundle; else cat /etc/ssl/certs/ca-certificates.crt; fi; cat /run/secrets/proxy_ca; } > /build-trust/ca.pem; \
+    set -- -o Acquire::https::CAInfo=/build-trust/ca.pem; \
+  fi; \
+  apt-get "$@" update \
+  && DEBIAN_FRONTEND=noninteractive apt-get "$@" install -y --no-install-recommends ca-certificates curl \
   && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /srv/satiksme-bot
