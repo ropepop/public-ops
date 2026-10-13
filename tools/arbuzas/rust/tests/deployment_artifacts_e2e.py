@@ -97,6 +97,16 @@ def main():
             'volumes': [{'type': 'bind', 'source': str(application), 'target': '/app', 'read_only': True, 'bind': {'create_host_path': False}},
                 {'type': 'bind', 'source': str(ca_path), 'target': '/etc/ssl/certs/ca-certificates.crt', 'read_only': True, 'bind': {'create_host_path': False}}]}}}
         cli('artifact-compose-programs', write('program-compose.json', model), 'qbittorrent_housekeeper')
+        # Real server Compose output omits the explicit false creation flag.
+        normalized = copy.deepcopy(model)
+        for mount in normalized['services']['qbittorrent_housekeeper']['volumes']:
+            mount['bind'] = {}
+        cli('artifact-compose-programs', write('program-compose-normalized.json', normalized), 'qbittorrent_housekeeper')
+        for index in (0, 1):
+            for value in (True, 'false', 0, []):
+                changed = copy.deepcopy(normalized)
+                changed['services']['qbittorrent_housekeeper']['volumes'][index]['bind']['create_host_path'] = value
+                cli('artifact-compose-programs', write('program-compose-invalid-creation.json', changed), 'qbittorrent_housekeeper', good=False)
         for fault in ('writable-bind', 'missing-bind', 'wrong-runtime', 'wrong-entrypoint'):
             changed = copy.deepcopy(model); service = changed['services']['qbittorrent_housekeeper']
             if fault == 'writable-bind': service['volumes'][0]['read_only'] = False

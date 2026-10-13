@@ -6,6 +6,14 @@ use std::{collections::BTreeMap, fs, os::unix::fs::PermissionsExt, path::Path};
 type Result<T> = std::result::Result<T, String>;
 const HOUSEKEEPER_RUNTIME: &str =
     "alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce";
+fn readonly_bind(mount: &Value) -> bool {
+    mount["type"] == "bind"
+        && mount["read_only"] == true
+        && mount["bind"].as_object().is_some_and(|bind| {
+            bind.get("create_host_path")
+                .is_none_or(|value| value.as_bool() == Some(false))
+        })
+}
 fn native(path: &Path) -> Result<Vec<u8>> {
     if !fs::symlink_metadata(path)
         .map_err(|e| e.to_string())?
@@ -259,10 +267,7 @@ pub fn run(args: &[String]) -> Result<()> {
             let [mount] = mounts.as_slice() else {
                 return Err("component Compose application bind is missing or ambiguous".into());
             };
-            if mount["type"] != "bind"
-                || mount["read_only"] != true
-                || mount["bind"]["create_host_path"] != false
-            {
+            if !readonly_bind(mount) {
                 return Err("component Compose application bind must be read only".into());
             }
             let source = mount["source"]
@@ -277,9 +282,7 @@ pub fn run(args: &[String]) -> Result<()> {
             let [ca_mount] = ca_mounts.as_slice() else {
                 return Err("component Compose trust bind is missing or ambiguous".into());
             };
-            if ca_mount["type"] != "bind"
-                || ca_mount["read_only"] != true
-                || ca_mount["bind"]["create_host_path"] != false
+            if !readonly_bind(ca_mount)
                 || ca_mount["source"] != format!("{source}/ca-certificates.crt")
             {
                 return Err("component Compose trust bind differs".into());
