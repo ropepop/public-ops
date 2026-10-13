@@ -12,6 +12,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 DEPLOY = ROOT / 'tools/example.invalid/deploy.sh'
+CANDIDATE = Path(os.environ.get('ARBUZAS_ROLLBACK_BINARY', ROOT / 'tools/example.invalid/go/bin/arbuzas-compose-rollback-native'))
 FAKE_DOCKER = r'''#!/usr/bin/env python3
 import hashlib,json,os,sys
 from pathlib import Path
@@ -95,6 +96,7 @@ COMPOSE_TARGET_SERVICES=(ticket_remote ticket_remote_spacetime_sidecar)
 DEPLOY_ROLLBACK_DIR={str(snapshot)!r}
 DEPLOY_ROLLBACK_KEEP=1
 require_cmd() {{ command -v "$1" >/dev/null; }}
+make() {{ :; }}
 compose_target_service_args_without_tunnels() {{ printf ' ticket_remote ticket_remote_spacetime_sidecar ticket_hdr_transformer'; }}
 compose_target_tunnel_service_args() {{ :; }}
 stabilize_remote_declared_docker_no_swap_limits() {{ :; }}
@@ -115,9 +117,41 @@ deployment_timing_on_signal() {{ exit 143; }}
     return result
 
 
+def json_admission():
+    # The current Rust decoder rejects malformed ignored fields before transport.
+    with tempfile.TemporaryDirectory(prefix='rollback-json-admission.') as raw_root:
+        root=Path(raw_root).resolve(); previous=root/'previous'; previous.mkdir()
+        sentinel=root/'unchanged'; sentinel.mkdir(); current=root/'current'
+        marker=root/'transport-called'; transport=root/'transport.sh'
+        transport.write_text('printf invoked > '+__import__('shlex').quote(str(marker))+'\nexec bash -s\n')
+        base=json.dumps({'version':1,'previous':str(previous),'current':str(current),'services':[]})[:-1]
+        cases=[]
+        for opening,closing in (('[',']'),('{"nested":','}')):
+            for depth in (127,128,129):
+                cases.append((f'nesting-{opening}-{depth}',opening*(depth-1)+'0'+closing*(depth-1),0 if depth==127 else 1))
+        cases += [('overflow','1e999',1),('underflow','1e-9999',0),('finite-large-integer','18446744073709551616',0),
+                  ('lone-high','"\\ud800"',1),('lone-low','"\\udc00"',1),('paired-surrogates','"\\ud83d\\ude00"',0),
+                  ('quoted-delimiters',json.dumps('[{"escaped":"\\\\\\""}]'*128),0)]
+        for label,ignored,status in cases:
+            if current.is_symlink(): current.unlink()
+            current.symlink_to(sentinel)
+            marker.unlink(missing_ok=True)
+            snapshot=root/'state.json'; payload=base+',"ignored":'+ignored+'}'
+            snapshot.write_text(payload); snapshot.chmod(0o600)
+            result=subprocess.run([str(CANDIDATE),'restore',str(transport),str(snapshot)],capture_output=True,text=True,timeout=5)
+            assert result.returncode==status and snapshot.read_text()==payload,(label,result)
+            if status:
+                assert not marker.exists() and not result.stdout and current.resolve()==sentinel,(label,'denial reached transport')
+            else:
+                assert marker.read_text()=='invoked' and current.resolve()==previous,(label,'valid snapshot failed')
+    print('PASS: 13 actual rollback JSON boundaries preserve transport and pointer on denial')
+
+
 def main():
-    subprocess.run(['cargo','build','--quiet','--locked','--release','--manifest-path',str(ROOT/'tools/example.invalid/rust/Cargo.toml'),'--bin','arbuzas-compose-rollback','-j1'],check=True)
-    source=DEPLOY.read_text()
+    if 'ARBUZAS_ROLLBACK_BINARY' not in os.environ:
+        subprocess.run(['make','--silent','-C',str(ROOT/'tools/example.invalid/go'),'build-compose-rollback'],check=True)
+    json_admission()
+    source=DEPLOY.read_text().replace("${SCRIPT_DIR}/go/bin/arbuzas-compose-rollback-native", str(CANDIDATE))
     baseline=subprocess.check_output(['git','show','16f37b6c:tools/example.invalid/deploy.sh'],cwd=ROOT,text=True)
     with tempfile.TemporaryDirectory(prefix='arbuzas-rollback-test.') as tmp:
         root=Path(tmp).resolve();bins=root/'bin';bins.mkdir()
@@ -172,6 +206,23 @@ def main():
         assert (snapshot/'state.json').stat().st_mode&0o777==0o600
         assert 'PRIVATE_FIXTURE' not in result.stdout+result.stderr
         captured=json.loads((snapshot/'state.json').read_text())
+        # A successful transport must receive the complete rollback script.
+        # os/exec's implicit stdin copier suppresses EPIPE from an early exit.
+        early_exit=root/'early-exit-transport.sh';early_exit.write_text('exit 0\n')
+        large=json.loads(json.dumps(captured))
+        large['services'][0]['model']['services']['ticket_remote']['environment']['PRIVATE_FIXTURE']='synthetic-not-for-output-'*65536
+        truncated=root/'truncated-transport-state.json';truncated.write_text(json.dumps(large));truncated.chmod(0o600)
+        baseline_binary=os.environ.get('ARBUZAS_ROLLBACK_TRANSPORT_BASELINE')
+        if baseline_binary:
+            before=subprocess.run([baseline_binary,'restore',str(early_exit),str(truncated)],capture_output=True,text=True,timeout=10)
+            assert before.returncode==0 and 'Restored selected' in before.stdout, before
+        rust_binary=os.environ.get('ARBUZAS_ROLLBACK_TRANSPORT_RUST_BASELINE')
+        if rust_binary:
+            original=subprocess.run([rust_binary,'restore',str(early_exit),str(truncated)],capture_output=True,text=True,timeout=10)
+            assert original.returncode and not original.stdout, original
+        failure=subprocess.run([str(CANDIDATE),'restore',str(early_exit),str(truncated)],capture_output=True,text=True,timeout=10)
+        assert failure.returncode and not failure.stdout and 'PRIVATE_FIXTURE' not in failure.stderr, failure
+        print('PASS: complete-script delivery rejects successful early transport exit')
         assert [x.get('origin') for x in captured['services'][:2]]==['ticket-old','side-old']
         # A supplied transport may omit errexit; the merged hash/image proof
         # must still reject an unavailable selected image without a snapshot.
@@ -179,7 +230,7 @@ def main():
         missing=json.loads(json.dumps(initial));missing['images'].remove(ids['go']);missing['calls']=[]
         state.write_text(json.dumps(missing))
         rejected=root/'missing-selected-image.json'
-        failure=subprocess.run([str(ROOT/'tools/example.invalid/rust/target/release/arbuzas-compose-rollback'),'capture',str(nonstrict),str(rejected),str(root/'releases'),str(root/'current'),'ticket_remote'],capture_output=True,text=True,env=dict(os.environ,PATH=str(bins)+os.pathsep+os.environ['PATH'],ROLLBACK_FIXTURE_STATE=str(state)))
+        failure=subprocess.run([str(CANDIDATE),'capture',str(nonstrict),str(rejected),str(root/'releases'),str(root/'current'),'ticket_remote'],capture_output=True,text=True,env=dict(os.environ,PATH=str(bins)+os.pathsep+os.environ['PATH'],ROLLBACK_FIXTURE_STATE=str(state)))
         assert failure.returncode and not rejected.exists()
         assert json.loads(state.read_text())['containers']==initial['containers']
         state.write_text(json.dumps(initial))
@@ -330,7 +381,7 @@ def main():
                     assert old.returncode==0 and old_state.exists(),guard
                 state.write_text(json.dumps(guarded_case))
                 rejected=root/('guarded-'+guard.replace(' ','-')+'.json')
-                result=subprocess.run([str(ROOT/'tools/example.invalid/rust/target/release/arbuzas-compose-rollback'),'capture',str(nonstrict),str(rejected),str(root/'releases'),str(root/'current'),'ticket_remote'],env=direct_env,capture_output=True)
+                result=subprocess.run([str(CANDIDATE),'capture',str(nonstrict),str(rejected),str(root/'releases'),str(root/'current'),'ticket_remote'],env=direct_env,capture_output=True)
                 assert result.returncode and not rejected.exists(),guard
                 assert not any(call[:1]==['compose'] for call in json.loads(state.read_text())['calls']),guard
             finally:

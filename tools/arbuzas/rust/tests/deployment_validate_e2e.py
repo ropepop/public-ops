@@ -150,7 +150,7 @@ def main():
         oracle = frozen_oracles(root, source)
         env = dict(os.environ, EXPECTED_RELEASE_ID='fixture-r1', EXPECTED_RELEASE_SOURCE_COMMIT='01234567', EXPECTED_RELEASE_SOURCE_DIRTY='clean', EXPECTED_RELEASE_SOURCE_SHA256='a'*64)
         checks = 0
-        def compare(command, values, suffix=(), success=None):
+        def compare(command, values, suffix=(), success=None, current_contract=False):
             nonlocal checks
             paths=[]
             for i,value in enumerate(values):
@@ -164,11 +164,13 @@ def main():
             if command.endswith('-network'):
                 stdin=Path(paths[0]).read_bytes(); old_args=[]
             else: old_args=paths+list(suffix if command=='public-container' else suffix[:1] if command=='jellyfin-inspect' else ())
-            old=subprocess.run(['python3','-B',str(oracle[command]),*old_args],input=stdin,capture_output=True,env=env,timeout=10)
+            old=None if current_contract else subprocess.run(['python3','-B',str(oracle[command]),*old_args],input=stdin,capture_output=True,env=env,timeout=10)
             new=subprocess.run([str(args.native),command,*paths,*suffix],capture_output=True,env=env,timeout=10)
-            assert (old.returncode==0)==(new.returncode==0), (command,values,suffix,old.stderr,new.stderr)
-            if success is not None: assert (old.returncode==0)==success,(command,old.stderr)
-            assert old.stdout==new.stdout==b'',(command,old.stdout,new.stdout)
+            if old is not None:
+                assert (old.returncode==0)==(new.returncode==0), (command,values,suffix,old.stderr,new.stderr)
+                assert old.stdout==new.stdout==b'',(command,old.stdout,new.stdout)
+            else: assert new.stdout==b'',(command,new.stdout)
+            if success is not None: assert (new.returncode==0)==success,(command,new.stderr)
             assert [Path(p).read_bytes() for p in paths]==before,'Read-only validator changed input'
             checks+=1
         for service,analyzer in [('train_bot',False),('satiksme_bot',False),('satiksme_bot',True)]:
@@ -190,15 +192,21 @@ def main():
                 damaged=copy.deepcopy(healthy);damaged[index]['NetworkSettings']['Networks']={'wrong':{}}
                 compare('public-container',[damaged],suffix,False)
             if service=='satiksme_bot':
-                for mutate in ['credential','command','unset','analyzer-image','analyzer-cap']:
+                for mutate in ['credential','command','unset','unicode-unset','mark-unset','unicode16-unset','unicode-flag','analyzer-image','analyzer-cap']:
                     damaged=copy.deepcopy(healthy)
                     if mutate=='credential': damaged[0]['Config']['Env'].append('SATIKSME_CHAT_ANALYZER_API_HASH=synthetic-private')
                     elif mutate=='command': damaged[0]['Config']['Cmd']=['exit 0']
                     elif mutate=='unset': damaged[0]['Config']['Cmd'][0]=damaged[0]['Config']['Cmd'][0].replace('SATIKSME_CHAT_ANALYZER_PASSWORD','WRONG')
+                    elif mutate in ['unicode-unset','mark-unset','unicode16-unset']:
+                        prefix={'unicode-unset':'é','mark-unset':'\u0301','unicode16-unset':'\u1c89'}[mutate]
+                        damaged[0]['Config']['Cmd'][0]=damaged[0]['Config']['Cmd'][0].replace('\nunset ', '\n'+prefix+'unset ')
+                    elif mutate=='unicode-flag': damaged[0]['Config']['Cmd'][0]=damaged[0]['Config']['Cmd'][0].replace('mkdir -p ', 'mkdir -pé ')
                     elif not analyzer: continue
                     elif mutate=='analyzer-image': damaged[2]['Config']['Image']='wrong'
                     else: damaged[2]['HostConfig']['CapAdd']=[]
-                    compare('public-container',[damaged],suffix,False)
+                    # Current Rust Unicode16 word boundaries include marks/new letters,
+                    # unlike the older frozen Python expression.
+                    compare('public-container',[damaged],suffix,False,current_contract=mutate in ['mark-unset','unicode16-unset'])
                 if analyzer:
                     damaged=copy.deepcopy(healthy);damaged[2]['NetworkSettings']['Ports']=['malformed']
                     compare('public-container',[damaged],suffix,False)
@@ -360,6 +368,6 @@ exec "$@"
             os.close(descriptor)
             assert process.returncode==-signal.SIGTERM and not out
             checks+=1
-        print(f'PASS {checks} actual frozen-Python/native CLI populated Docker/API/secret/denial/type/malformed/interruption comparisons; read-only inputs unchanged')
+        print(f'PASS {checks} actual frozen/current CLI populated Docker/API/secret/Unicode/denial/type/malformed/interruption cases; read-only inputs unchanged')
 
 if __name__=='__main__': main()

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Finite exported image bytes, typed identities and no-effect admission failures."""
+import argparse
 import copy
 import hashlib
 import io
@@ -33,7 +34,9 @@ def function(source, name):
 
 
 def main():
-    native = ROOT / 'tools/example.invalid/rust/target/release/arbuzas-deployment-validate'
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--native', type=Path, default=ROOT / 'tools/example.invalid/go/bin/arbuzas-deployment-validate-native')
+    native = parser.parse_args().native.resolve()
     source = (ROOT / 'tools/example.invalid/deploy.sh').read_text()
     with tempfile.TemporaryDirectory(prefix='artifact-contract-') as raw:
         root = Path(raw).resolve()

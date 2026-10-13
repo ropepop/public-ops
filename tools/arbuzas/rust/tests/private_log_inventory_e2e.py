@@ -122,7 +122,14 @@ def main():
                 traces.append(calls.read_text())
                 assert b'PRIVATE_SCHEMA_SENTINEL' not in result.stdout + result.stderr, label
                 assert IDENTITY.encode() not in result.stdout + result.stderr, label
-            assert results[0] == results[1], (label, results)
+            if options == ['-hfoo']:
+                # Current Rust treats attached short-help text as help. Older
+                # Python argparse rejects it; keep the current command contract.
+                assert results[1][0] == 0 and not results[1][2] and b'Schema-only inventory' in results[1][1], (label, results)
+                if results[0][0] == 2:
+                    assert b"ignored explicit argument 'foo'" in results[0][2], (label, results)
+                else: assert results[0] == results[1], (label, results)
+            else: assert results[0] == results[1], (label, results)
             assert traces[0] == traces[1], (label, traces)
             if expected is not None:
                 assert results[0][0] == expected, (label, results[0])

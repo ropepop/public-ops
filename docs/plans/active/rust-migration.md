@@ -51,8 +51,15 @@ The wider operations, Android, server and database migrations remain pending.
 The memory reporter is also standard-library Go. Its ordinary local installation
 passed on the host with the existing timer, report validator and permissions;
 application containers remained unchanged. Generated Go binaries are excluded
-from release inputs, and both active Go producers ignore persisted compiler
-settings. The remaining operations programs are still transitional Rust.
+from release inputs, and Go producers ignore persisted compiler settings.
+
+The complete deployment validator, release-source checker, Compose rollback,
+host mirror and local release cleanup now use standard-library Go through their
+existing entrypoints. Their command, permission, interruption and data-preserving
+contracts passed, including isolated Linux installation and real SSH mirror and
+Compose recovery checks with synthetic state. Superseded Rust source is removed;
+the seven remaining installed Rust tools and Tiny remain the next operations
+batch. Deployment observations belong in the cloud acceptance record below.
 
 ## Artifact and acceptance contract
 

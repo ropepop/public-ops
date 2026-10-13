@@ -18,21 +18,12 @@ sha2 = { version = "0.10", features = ["asm"] }
 [profile.release]
 strip = true
 
-[[bin]]
-name = "arbuzas-local-release-gc"
-path = "src/local_release_gc.rs"
 
 [[bin]]
 name = "arbuzas-docker-gc"
 path = "src/docker_gc.rs"
 
-[[bin]]
-name = "arbuzas-host-mirror"
-path = "src/host_mirror.rs"
 
-[[bin]]
-name = "arbuzas-compose-rollback"
-path = "src/compose_rollback.rs"
 
 [[bin]]
 name = "arbuzas-qbittorrent-config"
@@ -42,9 +33,6 @@ path = "src/qbittorrent_config.rs"
 name = "arbuzas-cloudflared-config"
 path = "src/cloudflared_config.rs"
 
-[[bin]]
-name = "arbuzas-release-source"
-path = "src/release_source.rs"
 
 [[bin]]
 name = "arbuzas-release-env"
@@ -70,9 +58,6 @@ path = "src/qbittorrent_storage.rs"
 name = "arbuzas-ticket-phone-bridge"
 path = "src/ticket_phone_bridge.rs"
 
-[[bin]]
-name = "arbuzas-deployment-validate"
-path = "src/deployment_validate.rs"
 
 [[bin]]
 name = "arbuzas-meshcentral-renew-cert"

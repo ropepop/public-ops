@@ -250,8 +250,8 @@ if profile in ('automation','housekeeper'):
     assert not any(call[0]=='rustup' or call[0:2]==['cargo','fetch'] for call in calls), 'A non-Rust profile provisioned Rust'
 else:
     assert any(call[0:2]==['cargo','fetch'] for call in calls), 'Native dependencies were not prepared'
-if profile=='housekeeper':
-    assert any(call[0]=='go' for call in calls), 'Housekeeper Go prerequisite was omitted'
+if profile in ('housekeeper','logging'):
+    assert any(call[0]=='go' for call in calls), 'Required Go prerequisite was omitted'
 if profile in ('housekeeper','infra'):
     assert [call for call in calls if call[0]=='spacetime']==[['spacetime','--version']], 'A non-module profile provisioned Spacetime'
     assert not any(call[0:3]==['rustup','target','list'] for call in calls), 'A non-module profile provisioned WASM'

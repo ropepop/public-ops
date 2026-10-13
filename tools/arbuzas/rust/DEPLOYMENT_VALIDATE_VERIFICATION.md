@@ -1,7 +1,9 @@
 # Native operator verification
 
-The Rust package supplies the existing deployment, validation, configuration and
-cleanup commands. Use the shared [deployment runbook](../../../docs/runbooks/KITTY_GRATION_DOCKER.md)
+The Go package supplies the deployment validator and local release source/rollback
+commands, host mirror and local release cleanup. The Rust package still supplies
+the seven other installed configuration programs and the remaining operators.
+Use the shared [deployment runbook](../../../docs/runbooks/KITTY_GRATION_DOCKER.md)
 for production operations. This reference describes repeatable checks and their
 limits; it is not a claim about the currently installed release.
 
@@ -19,9 +21,10 @@ the infrastructure gate; their source defines required arguments and platform
 prerequisites. Frozen comparisons recover their original owner from Git, so
 retain history or supply the fixture's documented oracle argument.
 
-Build the relevant native executable with the locked package:
+Build the local Go operators and the remaining locked Rust programs:
 
 ```sh
+make -C tools/example.invalid/go build
 cargo build --locked --release --manifest-path tools/example.invalid/rust/Cargo.toml -j1
 ```
 
@@ -47,16 +50,16 @@ cargo build --locked --release --manifest-path tools/example.invalid/rust/Cargo.
 Useful explicit invocations:
 
 ```sh
-python3 tools/example.invalid/rust/tests/deployment_service_plan_e2e.py --native tools/example.invalid/rust/target/release/arbuzas-deployment-validate
-python3 tools/example.invalid/rust/tests/deployment_pure_policy_e2e.py tools/example.invalid/rust/target/release/arbuzas-deployment-validate
-python3 tools/example.invalid/rust/tests/deployment_upload_e2e.py tools/example.invalid/rust/target/release/arbuzas-deployment-validate --deploy tools/example.invalid/deploy.sh
+python3 tools/example.invalid/rust/tests/deployment_service_plan_e2e.py --native tools/example.invalid/go/bin/arbuzas-deployment-validate-native
+python3 tools/example.invalid/rust/tests/deployment_pure_policy_e2e.py tools/example.invalid/go/bin/arbuzas-deployment-validate-native
+python3 tools/example.invalid/rust/tests/deployment_upload_e2e.py tools/example.invalid/go/bin/arbuzas-deployment-validate-native --deploy tools/example.invalid/deploy.sh
 python3 -B tools/example.invalid/rust/tests/public_validate_e2e.py tools/example.invalid/rust/target/release/arbuzas-public-validate
 bash tools/cloud/setup.sh infra
 source tools/cloud/env.sh
 "$CLOUD_PYTHON_ENV/bin/python3" -B tools/example.invalid/test_train_public_transport.py
 "$CLOUD_PYTHON_ENV/bin/python3" -B tools/example.invalid/rust/tests/public_validate_product_e2e.py tools/example.invalid/rust/target/release/arbuzas-public-validate train
 "$CLOUD_PYTHON_ENV/bin/python3" -B tools/example.invalid/rust/tests/public_validate_product_e2e.py tools/example.invalid/rust/target/release/arbuzas-public-validate satiksme
-python3 tools/example.invalid/rust/tests/public_bundle_cleanup_e2e.py tools/example.invalid/rust/target/release/arbuzas-deployment-validate --deploy tools/example.invalid/deploy.sh --locked
+python3 tools/example.invalid/rust/tests/public_bundle_cleanup_e2e.py tools/example.invalid/go/bin/arbuzas-deployment-validate-native --deploy tools/example.invalid/deploy.sh --locked
 ```
 
 Live-Docker, real-SSH and Linux root/mount-namespace fixtures require explicitly

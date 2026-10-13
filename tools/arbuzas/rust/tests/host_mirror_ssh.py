@@ -19,7 +19,7 @@ HOST = os.environ.get("MIRROR_TEST_HOST", "example.invalid")
 CONTAINER = "host-mirror-e2e-" + uuid.uuid4().hex[:12]
 SSH = ["/usr/bin/ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", HOST]
 P = "etc/example.invalid/env/train-bot.env"
-NATIVE = [str(ROOT / "tools/example.invalid/rust/target/debug/arbuzas-host-mirror")]
+NATIVE = [os.environ.get("MIRROR_NATIVE", str(ROOT / "tools/example.invalid/go/bin/arbuzas-host-mirror-native"))]
 BASELINE, LEGACY = host_mirror_baseline.command()
 
 
@@ -74,7 +74,7 @@ sys.exit(result.returncode)
             extra = ["--ssh-port", "2222", "--ssh-known-hosts-file", str(known_hosts)]
             env = dict(os.environ, PATH=str(tmp) + ":" + os.environ["PATH"], MIRROR_TEST_HOST=HOST, MIRROR_CONTAINER=CONTAINER, MIRROR_KNOWN_HOSTS=str(known_hosts))
             results = []
-            for name, executable in [("python", LEGACY), ("rust", NATIVE)]:
+            for name, executable in [("python", LEGACY), ("native", NATIVE)]:
                 mirror = tmp / name
                 mirror.mkdir()
                 inside("rm -rf /etc/example.invalid; mkdir -p /etc/example.invalid/env /etc/example.invalid/secrets /etc/example.invalid/cloudflared /etc/example.invalid/current; printf 'DISPOSABLE=old\\n' > /etc/example.invalid/env/train-bot.env; chmod 600 /etc/example.invalid/env/train-bot.env; printf 'release=disposable\\n' > /etc/example.invalid/current/release.env; chmod 600 /etc/example.invalid/current/release.env")
@@ -95,7 +95,7 @@ sys.exit(result.returncode)
                 call("push")
                 call("audit")
                 assert inside("stat -c %a /etc/example.invalid/env/train-bot.env").strip() == "600"
-                if name == "rust":
+                if name == "native":
                     for sig in [signal.SIGINT, signal.SIGTERM, signal.SIGHUP]:
                         (mirror / P).write_text("DISPOSABLE=interrupted\n")
                         baseline = manifest.read_bytes()
@@ -141,7 +141,7 @@ sys.exit(result.returncode)
                 call("audit")
                 assert not inside("find /tmp -maxdepth 1 -name 'host-mirror-push-*' -print").strip()
                 assert inside("test ! -e /etc/example.invalid/env/z-second.env && cat /etc/example.invalid/env/train-bot.env") == "DISPOSABLE=old\n"
-                if name == "rust":
+                if name == "native":
                     baseline = manifest.read_bytes()
                     outside = tmp / "outside"
                     outside.write_text("must not be uploaded")

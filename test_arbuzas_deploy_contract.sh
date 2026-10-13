@@ -45,7 +45,7 @@ CURRENT_RELEASE_ENV_PATH="${REPO_ROOT}/infra/example.invalid/host-mirror/etc/exa
 MESHCENTRAL_CONFIG_PATH="${REPO_ROOT}/infra/example.invalid/host-mirror/etc/example.invalid/env/meshcentral-config.json"
 TRAIN_LDFLAGS_PATH="${REPO_ROOT}/workloads/train-bot/scripts/ldflags.sh"
 SATIKSME_LDFLAGS_PATH="${REPO_ROOT}/workloads/satiksme-bot/scripts/ldflags.sh"
-MEMORY_REPORT_PATH="${REPO_ROOT}/tools/example.invalid/rust/src/memory_report.rs"
+MEMORY_REPORT_PATH="${REPO_ROOT}/tools/example.invalid/go/cmd/arbuzas-memory-report/main.go"
 LOCAL_RELEASE_GC_PATH="${REPO_ROOT}/tools/example.invalid/local_release_gc.sh"
 MEMORY_REPORT_DEFAULT_PATH="${REPO_ROOT}/infra/example.invalid/memory-report/etc/default/arbuzas-memory-report"
 MEMORY_REPORT_SERVICE_PATH="${REPO_ROOT}/infra/example.invalid/memory-report/etc/systemd/system/arbuzas-memory-report.service"
@@ -255,10 +255,9 @@ python3 "${TINY_VLESS_ROOT}/test_host_policy.py"
 # The primary fixture executes frozen selectors and actual candidate callers.
 # It covers Tiny-only empty arrays on macOS Bash3, fast Ticket, ordered scopes,
 # build/pull/tunnels, invalid plans before effects and the Tuvuma budget gate.
-cargo build --locked --release --manifest-path "${REPO_ROOT}/tools/example.invalid/rust/Cargo.toml" \
-  --bin arbuzas-deployment-validate -j 1
+make -C "${REPO_ROOT}/tools/example.invalid/go" build-validator
 python3 -B "${REPO_ROOT}/tools/example.invalid/rust/tests/deployment_service_plan_e2e.py" \
-  --native "${REPO_ROOT}/tools/example.invalid/rust/target/release/arbuzas-deployment-validate" \
+  --native "${REPO_ROOT}/tools/example.invalid/go/bin/arbuzas-deployment-validate-native" \
   --candidate-deploy "${SCRIPT_PATH}"
 
 # The native framing owner retains the conflicting-policy negative controls.
@@ -438,7 +437,7 @@ if deploy_case.index("preflight_private_configuration") > deploy_case.index("pre
     raise SystemExit("qBittorrent is stopped before fallible image/configuration preflight")
 
 qbittorrent_slice = compose.split("  qbittorrent:\n", 1)[1].split("  jellyfin:\n", 1)[0]
-if qbittorrent_slice.count("create_host_path: false") != 3:
+if qbittorrent_slice.count("create_host_path: false") != qbittorrent_slice.count("type: bind"):
     raise SystemExit("every qBittorrent bind must refuse automatic host-path creation")
 if 'published: "443"' in compose:
     raise SystemExit("qBittorrent must not publish standard HTTPS port 443")
@@ -652,7 +651,7 @@ for snippet in (
     "if jellyfin_only_deployment_selected; then",
     "label=com.docker.compose.service=jellyfin",
     'docker rm -f \\"\\${container_id}\\"',
-    "up -d --remove-orphans",
+    "up -d --no-build --pull never --remove-orphans",
 ):
     if snippet not in pre_jellyfin_rollback:
         raise SystemExit(f"Jellyfin-only rollback isolation is missing: {snippet}")
@@ -1149,9 +1148,8 @@ mesh_validator = script.split("validate_remote_meshcentral_workload_health() {",
 # PID1 mask gate; private-root ownership/policy cases run in Linux namespaces.
 repo = script_path.parents[2]
 manifest = repo / "tools/example.invalid/rust/Cargo.toml"
-native = repo / "tools/example.invalid/rust/target/release/arbuzas-deployment-validate"
-subprocess.run(["cargo", "build", "--locked", "--release", "--manifest-path", str(manifest),
-                "--bin", "arbuzas-deployment-validate"], check=True)
+native = repo / "tools/example.invalid/go/bin/arbuzas-deployment-validate-native"
+subprocess.run(["make", "-C", str(repo / "tools/example.invalid/go"), "build-validator"], check=True)
 subprocess.run([sys.executable, "-B", str(repo / "tools/example.invalid/rust/tests/meshcentral_validate_e2e.py"),
                 "--native", str(native), "--deploy", str(script_path)], check=True,
                stdout=subprocess.DEVNULL)
@@ -1212,9 +1210,8 @@ for release_build_arg in \
   "ARBUZAS_RELEASE_SOURCE_COMMIT" \
   "ARBUZAS_RELEASE_SOURCE_DIRTY" \
   "ARBUZAS_RELEASE_SOURCE_SHA256"; do
-  compose_count="$(grep -F "${release_build_arg}: \${${release_build_arg}}" "${COMPOSE_PATH}" || true)"
-  compose_count="$(printf '%s\n' "${compose_count}" | sed '/^$/d' | wc -l | tr -d ' ')"
-  if [[ "${compose_count}" -lt 2 ]]; then
+  release_image_producer="$(sed -n '/^build_local_release_images() {/,/^build_local_component_artifacts() {/p' "${SCRIPT_PATH}")"
+  if ! printf '%s\n' "${release_image_producer}" | grep -F -- "--build-arg \"${release_build_arg}=\${${release_build_arg}}\"" >/dev/null; then
     echo "FAIL: train_bot and satiksme_bot builds must receive ${release_build_arg}" >&2
     exit 1
   fi
@@ -1642,7 +1639,7 @@ ARBUZAS_QBITTORRENT_TAILSCALE_HTTPS_PORT=443 \
 ARBUZAS_JELLYFIN_TAILSCALE_HTTPS_PORT=443 \
   assert_cli_rejected "ARBUZAS_JELLYFIN_TAILSCALE_HTTPS_PORT is fixed at 29096" validate --services jellyfin
 
-if ! bash -s -- "${SCRIPT_PATH}" "${REPO_ROOT}/tools/example.invalid/rust/target/release/arbuzas-deployment-validate" <<'BASH_AUTOMATIC_GC_BEHAVIOR'
+if ! bash -s -- "${SCRIPT_PATH}" "${REPO_ROOT}/tools/example.invalid/go/bin/arbuzas-deployment-validate-native" <<'BASH_AUTOMATIC_GC_BEHAVIOR'
 set -euo pipefail
 
 script_path="$1"
@@ -1801,10 +1798,10 @@ then
 fi
 
 python3 -B "${REPO_ROOT}/tools/example.invalid/rust/tests/public_bundle_cleanup_e2e.py" \
-  "${REPO_ROOT}/tools/example.invalid/rust/target/release/arbuzas-deployment-validate" \
+  "${REPO_ROOT}/tools/example.invalid/go/bin/arbuzas-deployment-validate-native" \
   --locked --deploy "${SCRIPT_PATH}"
 python3 -B "${REPO_ROOT}/tools/example.invalid/rust/tests/deployment_pure_policy_e2e.py" \
-  "${REPO_ROOT}/tools/example.invalid/rust/target/release/arbuzas-deployment-validate"
+  "${REPO_ROOT}/tools/example.invalid/go/bin/arbuzas-deployment-validate-native"
 
 if ! python3 - "${SCRIPT_PATH}" "${COMPOSE_PATH}" "${ARBUZAS_EXAMPLE_ENV_PATH}" <<'PY'
 import sys
@@ -1897,7 +1894,7 @@ required_snippets = [
     "validate_remote_thinkpad_fan()",
     '--exclude="${path}/.env"',
     '--exclude="${path}/.env.*"',
-    '--exclude="${path}/.DS_Store"',
+    "--exclude='.DS_Store'",
     '--exclude="${path}/state"',
     '--exclude="${path}/*.env"',
     '--exclude="${path}/*.secret"',
@@ -1938,7 +1935,7 @@ required_snippets = [
     "--out '${remote_release_dir}/generated/cloudflared/train-bot.yml'",
     "--out '${remote_release_dir}/generated/cloudflared/satiksme-bot.yml'",
     "--out '${remote_release_dir}/generated/cloudflared/ticket-remote.yml'",
-    '"${SCRIPT_DIR}/rust/target/release/arbuzas-deployment-validate" service-plan',
+    '"${DEPLOYMENT_VALIDATE_LOCAL_TOOL}" service-plan',
     "local ticket_required_services=(ticket_phone_bridge ticket_remote_spacetime_sidecar ticket_remote ticket_remote_tunnel)",
     "ticket-remote Spacetime sidecar health",
     "ticket_remote_spacetime_sidecar",
@@ -2034,8 +2031,8 @@ required_snippets = [
     "'${NETDATA_REMOTE_NATIVE_DASHBOARD_PATCHER}' apply",
     "systemctl daemon-reload",
     r'mv "\${dashboard_next}" ' + "'${NETDATA_REMOTE_DASHBOARD_DIR}'",
-    'remote_tarball="/tmp/arbuzas-${ARBUZAS_RELEASE_ID}.$$.tar"',
-    'local_tarball="$(mktemp "${TMPDIR:-/tmp}/arbuzas-${ARBUZAS_RELEASE_ID}.XXXXXX.tar")"',
+    'remote_tarball="/tmp/arbuzas-${ARBUZAS_RELEASE_ID}.$$.tar.gz"',
+    'local_tarball="$(mktemp "${TMPDIR:-/tmp}/arbuzas-${ARBUZAS_RELEASE_ID}.XXXXXX.tar.gz")"',
     'log "Packing release bundle ${ARBUZAS_RELEASE_ID}"',
     'log "Uploading release bundle to ${ARBUZAS_HOST}:${remote_tarball}"',
     'upload_remote_file "${local_tarball}" "${remote_tarball}"',
@@ -2162,7 +2159,7 @@ install_memory_report_block = block_between('  install-memory-report)\n    if [[
 validate_memory_report_block = block_between('  validate-memory-report)\n    if [[ -n "${requested_release_id}" ]]; then\n', '  install-netdata)\n')
 install_block = block_between('  install-netdata)\n', '  validate-netdata)\n')
 validate_netdata_block = block_between('  validate-netdata)\n', '  install-thinkpad-fan)\n')
-install_netdata_function = block_between('install_remote_netdata() {\n', 'stage_memory_report_config_to_remote() {\n')
+install_netdata_function = block_between('install_remote_netdata() {\n', 'stage_config_tools_to_remote() {\n')
 validate_netdata_function = block_between('validate_remote_netdata() {\n', 'validate_remote_memory_report() {\n')
 install_thinkpad_fan_block = block_between('  install-thinkpad-fan)\n', '  validate-thinkpad-fan)\n')
 validate_thinkpad_fan_block = block_between('  validate-thinkpad-fan)\n', 'esac\n')
@@ -2219,7 +2216,7 @@ upload_remote_file_block = block_between('upload_remote_file() {\n', 'usage() {\
 resolve_current_release_block = block_between('resolve_remote_current_release_id() {\n', 'prepare_remote_release_image_aliases() {\n')
 all_services_block = block_between('ALL_SERVICES=(\n', ')\n\nlog() {\n')
 usage_block = block_between('usage() {\n', 'array_contains() {\n')
-native_service_plan_source = (Path(sys.argv[1]).parent / 'rust/src/deployment_service_plan.rs').read_text(encoding='utf-8')
+native_service_plan_source = (Path(sys.argv[1]).parent / 'go/cmd/arbuzas-deployment-validate/policy.go').read_text(encoding='utf-8')
 diagnostic_services_block = block_between('populate_current_diagnostic_services() {\n', 'compose_target_service_args() {\n')
 target_service_args_block = block_between('compose_target_service_args() {\n', 'compose_target_service_args_without_tunnels() {\n')
 all_tunnel_service_args_block = block_between('compose_all_tunnel_service_args() {\n', 'targeted_service_selected() {\n')
@@ -2396,7 +2393,7 @@ for rollback_name, old_release_rollback_block in (
     for rollback_guard in (
         "for retired_service in portainer chatgpt_broker chatgpt_bot subscription_bot subscription_tunnel",
         r'retired_service_args+=(--scale \"\${retired_service}=0\")',
-        r'up -d --remove-orphans \"\${retired_service_args[@]}\"',
+        r'up -d --no-build --pull never --remove-orphans \"\${retired_service_args[@]}\"',
     ):
         if rollback_guard not in old_release_rollback_block:
             raise SystemExit(f"{rollback_name} old-release rollback is missing retired Portainer guard: {rollback_guard}")
@@ -2688,18 +2685,18 @@ for rollback_snippet in (
     'absent_rollback_services=()',
     'ticket_hdr_transformer) absent_rollback_services+=',
     'rollback release is missing required selected service:',
-    'up -d --build --force-recreate --no-deps',
-    'up -d --force-recreate --no-deps',
+    r'up -d --no-build --pull never --force-recreate --no-deps \"\${rollback_services[@]}\"',
+    r'up -d --no-build --pull never --force-recreate --no-deps \"\${rollback_tunnel_services[@]}\"',
     "--filter 'label=com.docker.compose.project=example.invalid'",
     'label=com.docker.compose.service=',
-    'up -d --remove-orphans',
+    'up -d --no-build --pull never --remove-orphans',
 ):
     if rollback_snippet not in rollback_function_block:
         raise SystemExit(f"rollback function does not preserve targeted deploy scope: {rollback_snippet}")
 if not (
     rollback_function_block.index(r'declared_services=\$("\${target_compose_args[@]}" config --services)')
     < rollback_function_block.index("sudo -n ln -sfn '${remote_release_dir}' '${REMOTE_CURRENT_LINK}'")
-    < rollback_function_block.index('up -d --build --force-recreate --no-deps')
+    < rollback_function_block.index('up -d --no-build --pull never --force-recreate --no-deps')
     < rollback_function_block.index('for absent_service in')
 ):
     raise SystemExit("rollback must validate the target Compose before switching, then recreate before removing a forward-added service")
@@ -2931,7 +2928,7 @@ if '"${native_stage_root}/native/arbuzas-deployment-validate"' not in script.spl
 import subprocess
 repo = script_path.parents[2]
 subprocess.run([sys.executable, "-B", str(repo / "tools/example.invalid/rust/tests/deployment_upload_e2e.py"),
-                str(repo / "tools/example.invalid/rust/target/release/arbuzas-deployment-validate"),
+                str(repo / "tools/example.invalid/go/bin/arbuzas-deployment-validate-native"),
                 "--deploy", str(script_path)], check=True)
 if "full validation refuses a dirty or unknown release snapshot" not in release_identity_block:
     raise SystemExit("full release identity validation still accepts dirty provenance")

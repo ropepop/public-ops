@@ -43,11 +43,12 @@ try:
             script+=f'''\nremote_target() {{ printf '%s' {q(HOST)}; }}
 run_ssh() {{ ssh "$@"; }}
 require_cmd() {{ command -v "$1" >/dev/null; }}
-cargo() {{ :; }}
+build_deployment_validator() {{ :; }}
 log() {{ :; }}
 harden_remote_release_env_permissions() {{ :; }}
 clone_retained_component_artifacts() {{ :; }}
 SCRIPT_DIR={q(str(REPO/'tools/example.invalid'))}
+DEPLOYMENT_VALIDATE_LOCAL_TOOL={q(str(REPO/'tools/example.invalid/go/bin/arbuzas-deployment-validate-native'))}
 DEPLOYMENT_VALIDATE_REMOTE_TOOL=/usr/local/libexec/arbuzas-deployment-validate
 ARBUZAS_HOST=example.invalid
 VALIDATE_TINY_VLESS=0

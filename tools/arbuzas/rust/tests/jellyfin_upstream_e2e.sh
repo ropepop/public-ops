@@ -34,7 +34,7 @@ REMOTE_RELEASES_ROOT="$fixture/releases"
 JELLYFIN_REMOTE_ROOT="$fixture/runtime"
 JELLYFIN_REMOTE_ADMIN_PASSWORD_FILE="$fixture/secrets/password"
 JELLYFIN_BOOTSTRAP_REMOTE_TOOL="$native"
-DEPLOYMENT_VALIDATE_REMOTE_TOOL="$bin_dir/arbuzas-deployment-validate"
+DEPLOYMENT_VALIDATE_REMOTE_TOOL="${VALIDATOR_NATIVE:-$(cd "$(dirname "$deploy")" && pwd)/go/bin/arbuzas-deployment-validate}"
 RELEASE_ENV_REMOTE_TOOL="$bin_dir/arbuzas-release-env"
 log() { printf '%s\n' "$*" >&2; }
 remote_inline_shell() { printf '1001:1001\n'; }

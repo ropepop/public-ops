@@ -6,6 +6,7 @@ candidate="${1:-$repo/tools/example.invalid/deploy.sh}"
 fixture="$(mktemp -d "${TMPDIR:-/tmp}/netdata-deploy-e2e.XXXXXX")"
 fixture="$(cd "$fixture" && pwd -P)"
 trap 'rm -rf -- "$fixture"' EXIT
+export VALIDATOR="${VALIDATOR_NATIVE:-$repo/tools/example.invalid/go/bin/arbuzas-deployment-validate}"
 export fixture NATIVE_BIN="$repo/tools/example.invalid/rust/target/release" EFFECTS="$fixture/effects"
 : > "$EFFECTS"
 load_function() {
@@ -16,10 +17,21 @@ git -C "$repo" show 01caa654:infra/example.invalid/netdata/native-dashboard/arbu
 mkdir -p "$fixture/bin" "$fixture/source/rust"
 cp "$repo/tools/example.invalid/rust/Cargo.toml" "$repo/tools/example.invalid/rust/Cargo.lock" "$repo/tools/example.invalid/rust/Dockerfile" "$fixture/source/rust/"
 cp -R "$repo/tools/example.invalid/rust/src" "$fixture/source/rust/"
+mkdir -p "$fixture/source/go/cmd"
+cp "$repo/tools/example.invalid/go/go.mod" "$repo/tools/example.invalid/go/Makefile" "$fixture/source/go/"
+cp -R "$repo/tools/example.invalid/go/cmd/arbuzas-deployment-validate" "$fixture/source/go/cmd/"
 SCRIPT_DIR="$fixture/source"
-DEPLOYMENT_VALIDATE_LOCAL_TOOL="$NATIVE_BIN/arbuzas-deployment-validate"
+DEPLOYMENT_VALIDATE_LOCAL_TOOL="$VALIDATOR"
 require_cmd() { command -v "$1" >/dev/null; }
 cargo() { :; }
+build_deployment_validator() { :; }
+make() {
+  [[ "${@: -1}" == build-validator-linux ]] || return 95
+  local source="" previous="" arg
+  for arg in "$@"; do [[ "$previous" != -C ]] || source="$arg"; previous="$arg"; done
+  mkdir -p "$source/bin"
+  cp "$VALIDATOR" "$source/bin/arbuzas-deployment-validate"
+}
 for function in shell_quote config_tools_prepare_source build_local_native_tools stage_native_tools_to_remote; do load_function "$candidate" "$function"; done
 ARBUZAS_HOST=fixture ARBUZAS_NETDATA_PORT=19999 NETDATA_KICKSTART_URL=forbidden
 log() { printf '%s\n' "$*" >&2; }
@@ -93,7 +105,7 @@ NETDATA_REMOTE_DASHBOARD_DIR="$NETDATA_REMOTE_WEB_ROOT/example.invalid"
 NETDATA_REMOTE_NATIVE_DASHBOARD_PATCHER="$fixture/libexec/arbuzas-netdata-native-dashboard.py"
 NETDATA_REMOTE_NATIVE_DASHBOARD_SERVICE="$fixture/units/mobile.service"
 NETDATA_REMOTE_NATIVE_DASHBOARD_DROPIN="$fixture/units/dropin/mobile.conf"
-DEPLOYMENT_VALIDATE_REMOTE_TOOL="$NATIVE_BIN/arbuzas-deployment-validate"
+DEPLOYMENT_VALIDATE_REMOTE_TOOL="$VALIDATOR"
 mkdir -p "$NETDATA_CONFIG_ROOT/go.d/sd" "$NETDATA_NATIVE_DASHBOARD_ROOT" "$NETDATA_DASHBOARD_WEB_ROOT" "$fixture/libexec" "$fixture/units/dropin" "$fixture/etc-root" "$NETDATA_REMOTE_WEB_ROOT/v3"
 cp "$fixture/frozen-owner.py" "$NETDATA_NATIVE_DASHBOARD_ROOT/arbuzas_netdata_native_dashboard.py"
 cp "$repo/infra/example.invalid/netdata/native-dashboard/arbuzas-netdata-native-dashboard.service" "$NETDATA_NATIVE_DASHBOARD_ROOT/"
@@ -149,7 +161,7 @@ for source in "$fixture/frozen-deploy.sh" "$candidate"; do
       diff -r "$baseline/web" "$NETDATA_REMOTE_WEB_ROOT" >/dev/null
       [[ "$(cat "$EFFECTS")" == "$effects_before" ]]
     done
-    DEPLOYMENT_VALIDATE_REMOTE_TOOL="$NATIVE_BIN/arbuzas-deployment-validate"
+    DEPLOYMENT_VALIDATE_REMOTE_TOOL="$VALIDATOR"
   fi
   backup="$fixture/rollback"
   prepare_remote_netdata_rollback "$backup"
@@ -162,7 +174,7 @@ for source in "$fixture/frozen-deploy.sh" "$candidate"; do
     cmp "$baseline/helper" "$NETDATA_REMOTE_NATIVE_DASHBOARD_PATCHER"
     diff -r "$baseline/web" "$NETDATA_REMOTE_WEB_ROOT" >/dev/null
     [[ "$(cat "$EFFECTS")" == "$effects_before" ]]
-    DEPLOYMENT_VALIDATE_REMOTE_TOOL="$NATIVE_BIN/arbuzas-deployment-validate"
+    DEPLOYMENT_VALIDATE_REMOTE_TOOL="$VALIDATOR"
   fi
   exec 3< "$NETDATA_REMOTE_NATIVE_DASHBOARD_PATCHER"
   install_remote_netdata "$stage"

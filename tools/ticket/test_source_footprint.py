@@ -11,7 +11,7 @@ import unittest
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-CRATE = ROOT / 'tools/example.invalid/rust'
+PACKAGE = ROOT / 'tools/example.invalid/go'
 ORACLE_COMMIT = 'a6dbd7b34c4db0e48dd6dab88f8834398977f199'
 
 
@@ -27,12 +27,9 @@ class SourceFootprintTest(unittest.TestCase):
             f'{ORACLE_COMMIT}:tools/ticket/source_footprint.py',
         ]))
         cls.native = Path(os.environ.get('SOURCE_FOOTPRINT_NATIVE_BIN',
-                                       CRATE / 'target/release/arbuzas-deployment-validate'))
+                                       PACKAGE / 'bin/arbuzas-deployment-validate-native'))
         if 'SOURCE_FOOTPRINT_NATIVE_BIN' not in os.environ:
-            subprocess.run(['cargo', 'build', '--quiet', '--locked', '--release',
-                            '--manifest-path', str(CRATE / 'Cargo.toml'), '--target-dir',
-                            str(CRATE / 'target'), '--bin', 'arbuzas-deployment-validate', '-j1'],
-                           check=True)
+            subprocess.run(['make', '-C', str(PACKAGE), 'build-validator'], check=True)
         cls.env = {**os.environ, 'SOURCE_FOOTPRINT_SCRIPT_DIR': str(HERE)}
         cls.comparisons = 0
         cls.repos = {}

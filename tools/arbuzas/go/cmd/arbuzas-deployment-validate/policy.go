@@ -1,0 +1,301 @@
+package main
+
+import (
+	"bufio"
+	"crypto/sha256"
+	"fmt"
+	"io"
+	"os"
+	"runtime"
+	"strconv"
+	"strings"
+	"syscall"
+)
+
+func modeBits(m os.FileInfo) uint32 { return uint32(m.Sys().(*syscall.Stat_t).Mode) & 07777 }
+func uploadReceipt(path string) (uint64, string) {
+	f, e := os.Open(path)
+	checked(e)
+	defer f.Close()
+	hash := sha256.New()
+	size, e := io.Copy(hash, f)
+	checked(e)
+	return uint64(size), fmt.Sprintf("%x", hash.Sum(nil))
+}
+func runUploadReceipt(args []string) {
+	require(len(args) == 1, "upload-receipt requires FILE")
+	size, hash := uploadReceipt(args[0])
+	fmt.Printf("%d %s\n", size, hash)
+}
+func runUploadFinalize(args []string) {
+	require(len(args) == 5, "upload-finalize requires STAGING_DIR SOURCE DESTINATION LENGTH SHA256")
+	expectedSize, e := strconv.ParseUint(args[3], 10, 64)
+	require(e == nil, "invalid upload length")
+	require(regex(`^[0-9a-f]{64}$`).MatchString(args[4]), "invalid upload SHA256")
+	directory, e := os.Lstat(args[0])
+	checked(e)
+	source, e := os.Lstat(args[1])
+	checked(e)
+	require(directory.IsDir() && modeBits(directory) == 0700, "refusing unsafe remote upload staging directory")
+	require(source.Mode().IsRegular() && modeBits(source) == 0600, "refusing unsafe remote upload staging file")
+	if destination, e := os.Lstat(args[2]); e == nil {
+		require(destination.Mode().IsRegular(), "refusing unsafe remote upload target")
+	} else if !os.IsNotExist(e) {
+		checked(e)
+	}
+	require(uint64(source.Size()) == expectedSize, "refusing incomplete or changed remote upload")
+	size, hash := uploadReceipt(args[1])
+	require(size == expectedSize && hash == args[4], "refusing incomplete or changed remote upload")
+	checked(os.Rename(args[1], args[2]))
+	checked(os.Chmod(args[2], 0600))
+	final, e := os.Lstat(args[2])
+	checked(e)
+	require(final.Mode().IsRegular() && modeBits(final) == 0600, "remote upload target is not a private regular file")
+}
+func runSourceAdmission(args []string) {
+	require(len(args) == 3, "release-source-admission requires PROFILE SOURCE_DIRTY ALLOW_DIRTY")
+	profile, source, allow := args[0], args[1], args[2]
+	if source == "clean" {
+		return
+	}
+	if profile == "fast" {
+		require(allow == "1", fmt.Sprintf("Refusing fast deployment from %s source. Commit the release inputs or explicitly set ARBUZAS_ALLOW_DIRTY_FAST_RELEASE=1 for a temporary iteration release.", source))
+		fmt.Println("Explicit temporary dirty fast release allowed; replace it with a clean standard or full release before close-out")
+		return
+	}
+	require(false, fmt.Sprintf("Refusing %s deployment from %s source. Commit the release inputs or use an explicitly targeted fast iteration deploy first.", profile, source))
+}
+
+var allServices = []string{"train_bot", "satiksme_bot", "satiksme_analyzer", "ticket_phone_bridge", "ticket_remote_spacetime_sidecar", "ticket_remote", "train_tunnel", "satiksme_tunnel", "ticket_remote_tunnel", "qbittorrent", "qbittorrent_housekeeper", "jellyfin", "meshcentral", "tiny_vless", "tuvuma", "tuvuma_tunnel"}
+var serviceGroups = [][]string{{"train_bot", "train_tunnel"}, {"satiksme_bot", "satiksme_analyzer", "satiksme_tunnel"}, {"ticket_phone_bridge"}, {"ticket_phone_bridge", "ticket_remote_spacetime_sidecar", "ticket_remote", "ticket_remote_tunnel"}, {"qbittorrent", "qbittorrent_housekeeper"}, {"jellyfin"}, {"meshcentral"}, {}, {"tuvuma", "tuvuma_tunnel"}}
+var buildServices = []string{"train_bot", "satiksme_bot", "ticket_phone_bridge", "ticket_remote_spacetime_sidecar", "ticket_remote", "qbittorrent", "qbittorrent_housekeeper"}
+var pullServices = []string{"jellyfin", "meshcentral", "train_tunnel", "satiksme_tunnel", "ticket_remote_tunnel"}
+var defaultTunnels = []string{"train_tunnel", "satiksme_tunnel", "ticket_remote_tunnel"}
+
+func appendUnique(values, added []string) []string {
+	present := set(values...)
+	for _, v := range added {
+		if !present[v] {
+			values = append(values, v)
+			present[v] = true
+		}
+	}
+	return values
+}
+func filterServices(values []string, keep func(string) bool) []string {
+	out := []string{}
+	for _, v := range values {
+		if keep(v) {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+func servicePlan(args []string) (string, string) {
+	profile := ""
+	if len(args) > 0 {
+		profile = args[0]
+	}
+	if !set("fast", "standard", "full")[profile] {
+		return "", fmt.Sprintf("Unknown validation profile: %s; expected fast, standard, or full", profile)
+	}
+	targeted := len(args) > 1
+	compose, diagnostic := []string{}, []string{}
+	validation := []string{"0", "0", "0", "0", "0", "0", "0", "0", "0"}
+	for _, service := range args[1:] {
+		group := -1
+		targets := []string{}
+		switch service {
+		case "train_bot", "train_tunnel":
+			group = 0
+			targets = serviceGroups[0]
+		case "satiksme_bot", "satiksme_analyzer", "satiksme_tunnel":
+			group = 1
+			targets = serviceGroups[1]
+		case "ticket_phone_bridge":
+			group = 2
+			targets = serviceGroups[2]
+		case "ticket_remote":
+			group = 3
+			targets = serviceGroups[3]
+			if profile == "fast" {
+				targets = []string{"ticket_remote"}
+			}
+		case "ticket_remote_spacetime_sidecar":
+			group = 3
+			targets = []string{"ticket_remote_spacetime_sidecar", "ticket_remote"}
+			if profile == "fast" {
+				targets = targets[:1]
+			}
+		case "ticket_remote_tunnel":
+			group = 3
+			targets = []string{service}
+		case "qbittorrent":
+			group = 4
+			targets = serviceGroups[4]
+		case "qbittorrent_housekeeper":
+			group = 4
+			targets = []string{service}
+		case "jellyfin":
+			group = 5
+			targets = serviceGroups[5]
+		case "meshcentral":
+			group = 6
+			targets = serviceGroups[6]
+		case "tiny_vless":
+			group = 7
+			targets = serviceGroups[7]
+		case "tuvuma":
+			group = 8
+			targets = []string{service}
+		case "tuvuma_tunnel":
+			group = 8
+			targets = serviceGroups[8]
+		default:
+			return "", "Unknown service: " + service
+		}
+		compose = appendUnique(compose, targets)
+		diagnostic = appendUnique(diagnostic, serviceGroups[group])
+		validation[group] = "1"
+	}
+	if !targeted {
+		diagnostic = filterServices(allServices, func(s string) bool { return !set("tiny_vless", "tuvuma", "tuvuma_tunnel")[s] })
+	}
+	build, pull, tunnels := buildServices, pullServices, defaultTunnels
+	if targeted {
+		build = filterServices(compose, func(s string) bool { return set(buildServices...)[s] || s == "tuvuma" })
+		pull = filterServices(compose, func(s string) bool { return set(pullServices...)[s] || s == "tuvuma_tunnel" })
+		tunnels = filterServices(compose, func(s string) bool { return strings.HasSuffix(s, "_tunnel") })
+	}
+	all := filterServices(allServices, func(s string) bool { return !strings.HasSuffix(s, "_tunnel") && !set("tiny_vless", "tuvuma")[s] })
+	targetedWord := "0"
+	if targeted {
+		targetedWord = "1"
+	}
+	return fmt.Sprintf("targeted\t%s\ncompose\t%s\ndiagnostic\t%s\nvalidation\t%s\nbuild\t%s\npull\t%s\ntunnels\t%s\nall\t%s\nall_tunnels\t%s\n", targetedWord, strings.Join(compose, " "), strings.Join(diagnostic, " "), strings.Join(validation, " "), strings.Join(build, " "), strings.Join(pull, " "), strings.Join(tunnels, " "), strings.Join(all, " "), strings.Join(defaultTunnels, " ")), ""
+}
+func runServicePlan(args []string) {
+	out, message := servicePlan(args)
+	if message != "" {
+		fmt.Fprintln(os.Stderr, message)
+		os.Exit(2)
+	}
+	_, e := io.WriteString(os.Stdout, out)
+	if e != nil {
+		os.Exit(1)
+	}
+}
+func digits(value string) bool { return regex(`^[0-9]+$`).MatchString(value) }
+func gcResult(v string) bool {
+	require(v == "ok" || v == "failed", "automatic-gc-policy result must be ok or failed")
+	return v == "ok"
+}
+func runAutomaticGCPolicy(args []string) {
+	next, message := "", ""
+	if len(args) == 2 && args[0] == "interval" {
+		if digits(args[1]) {
+			next = "check"
+		} else {
+			next = "skip"
+			message = "Cleanup warning: invalid automatic cleanup interval; the release remains successful"
+		}
+	} else if len(args) == 3 && args[0] == "cooldown" {
+		next = "skip"
+		if !gcResult(args[1]) {
+			message = "Cleanup warning: automatic cleanup cooldown could not be checked; skipping cleanup without affecting the release"
+		} else if args[2] == "recent" {
+			message = "Cleanup: automatic Docker/release cleanup already succeeded within 24 hours"
+		} else if args[2] == "due" {
+			next = "apply"
+			message = "Cleanup: applying unused-image, old-release, and seven-day build-cache policy"
+		} else {
+			message = "Cleanup warning: automatic cleanup cooldown returned an invalid status; skipping cleanup without affecting the release"
+		}
+	} else if len(args) == 3 && args[0] == "applied" {
+		if gcResult(args[1]) {
+			next = "stamp"
+		} else {
+			next = "skip"
+			message = "Cleanup warning: Docker/release cleanup failed on " + args[2] + ", but the release remains successful"
+		}
+	} else if len(args) == 2 && args[0] == "stamped" {
+		next = "done"
+		if !gcResult(args[1]) {
+			message = "Cleanup warning: cleanup succeeded but its cooldown marker could not be written"
+		}
+	} else {
+		require(false, "automatic-gc-policy requires interval VALUE; cooldown ok|failed STATUS; applied ok|failed HOST; or stamped ok|failed")
+	}
+	fmt.Printf("%s\t%s\n", next, message)
+}
+func gcStamp(path string) string {
+	m, e := os.Lstat(path)
+	if e != nil || !m.Mode().IsRegular() {
+		return "0"
+	}
+	f, e := os.Open(path)
+	if e != nil {
+		return "0"
+	}
+	defer f.Close()
+	line, e := bufio.NewReader(f).ReadBytes('\n')
+	if e != nil || len(line) == 0 || line[len(line)-1] != '\n' {
+		return "0"
+	}
+	line = line[:len(line)-1]
+	if runtime.GOOS == "darwin" {
+		if i := strings.IndexByte(string(line), 0); i >= 0 {
+			line = line[:i]
+		}
+	} else {
+		line = []byte(strings.ReplaceAll(string(line), "\x00", ""))
+	}
+	value := strings.Trim(string(line), " \t")
+	if digits(value) {
+		return value
+	}
+	return "0"
+}
+func gcInteger(value string) (int64, bool) {
+	negative := strings.HasPrefix(value, "-")
+	if negative {
+		value = value[1:]
+	} else {
+		value = strings.TrimPrefix(value, "+")
+	}
+	if !digits(value) {
+		return 0, false
+	}
+	base := uint64(10)
+	if strings.HasPrefix(value, "0") {
+		base = 8
+	}
+	parsed := uint64(0)
+	for _, digit := range []byte(value) {
+		d := uint64(digit - '0')
+		if d >= base {
+			return 0, false
+		}
+		parsed = parsed*base + d
+	}
+	if negative {
+		parsed = 0 - parsed
+	}
+	return int64(parsed), true
+}
+func runAutomaticGCDue(args []string) {
+	require(len(args) == 3, "automatic-gc-due requires STAMP_FILE NOW INTERVAL")
+	now, nok := gcInteger(args[1])
+	last, lok := gcInteger(gcStamp(args[0]))
+	interval, iok := gcInteger(args[2])
+	if nok && lok && iok {
+		if now-last >= interval {
+			fmt.Println("due")
+		} else {
+			fmt.Println("recent")
+		}
+	} else {
+		fmt.Fprintln(os.Stderr, "Cleanup warning: invalid automatic cleanup arithmetic; skipping cleanup without affecting the release")
+		fmt.Println("recent")
+	}
+}

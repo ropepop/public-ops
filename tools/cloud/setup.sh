@@ -38,7 +38,7 @@ provision_linux() {
     case "$component" in ticket-web|ticket|train|satiksme|tuvuma|logging) module_needed=1 ;; esac
     case "$component" in ticket|train|satiksme|tuvuma|infra) cmake_needed=1 ;; esac
     case "$component" in ticket|tuvuma) openssl_needed=1 ;; esac
-    case "$component" in ticket|train|satiksme|pixel-access) go_needed=1 ;; esac
+    case "$component" in ticket|train|satiksme|pixel-access|logging) go_needed=1 ;; esac
     case "$component" in ticket-web|ticket) brave=1 ;; esac
     case "$component" in infra) sshd_needed=1 ;; esac
   done
@@ -558,6 +558,7 @@ for component in $components; do
       module_prepare workloads/tuvuma/spacetimedb ;;
     housekeeper) require_tool go ;;
     logging)
+      require_tool go
       module_prepare workloads/operational-logging/spacetimedb
       cargo_prepare workloads/operational-logging/reporter ;;
     infra)

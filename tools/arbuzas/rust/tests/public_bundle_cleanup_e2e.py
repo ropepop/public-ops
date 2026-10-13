@@ -52,6 +52,12 @@ def setup(root, workload, kind):
     elif kind == 'unknown': active.write_text('{"version":"unknown"}')
     elif kind == 'malformed': active.write_text('{')
     elif kind == 'invalid-utf8': active.write_bytes(b'\xff')
+    elif kind == 'invalid-utf8-version':
+        (versions / 'active-v1').rename(versions / '\ufffd')
+        active.write_bytes(b'{"version":"\xff"}')
+    elif kind == 'invalid-surrogate-version':
+        (versions / 'active-v1').rename(versions / '\ufffd')
+        active.write_bytes(b'{"version":"\\ud800"}')
     elif kind == 'array': active.write_text('[]')
     elif kind == 'whitespace': active.write_text('{"version":" active-v1 \\n"}')
     elif kind == 'scalar':
@@ -184,7 +190,7 @@ def main():
     global LOCKED
     LOCKED = args.locked
     common = ['missing-root', 'empty', 'missing-active', 'empty-no-versions', 'empty-active', 'missing-key',
-              'unknown', 'malformed', 'invalid-utf8', 'array', 'healthy', 'whitespace', 'scalar', 'inner-link', 'stale-link', 'fifo']
+              'unknown', 'malformed', 'invalid-utf8', 'invalid-utf8-version', 'invalid-surrogate-version', 'array', 'healthy', 'whitespace', 'scalar', 'inner-link', 'stale-link', 'fifo']
     success = {'missing-root', 'empty', 'empty-no-versions', 'healthy', 'whitespace', 'scalar', 'inner-link'}
     differences = ['nonregular-root', 'pointer-link', 'root-link', 'escaping-version', 'trailing-version', 'dot-version', 'dangling-link']
     count = 0
@@ -223,6 +229,22 @@ def main():
                 assert observations == [True, False], (workload, kind, observations)
                 print('PASS labeled former unsafe-input behavior repaired:', workload, kind)
                 count += 1
+            # The current Rust parser rejects a128th container even in ignored
+            # fields. Preserve that denial before any deletion; quoted delimiters
+            # do not consume the nesting allowance.
+            for depth in (127,128,129):
+                case=parent/f'{workload}-nesting-{depth}'; case.mkdir()
+                root=case/'root'; versions,outside=setup(root,workload,'healthy')
+                raw='{"version":"active-v1","ignored":'+'['*(depth-1)+'0'+']'*(depth-1)+',"quoted":'+json.dumps('[{"escaped":"\\\\\\""}]'*128)+'}'
+                (root/'active.json').write_text(raw); before=snapshot(root)
+                argv,env=command(binary,False,workload,root,source)
+                result=subprocess.run(argv,env=env,capture_output=True,timeout=8)
+                assert result.returncode==(0 if depth==127 else 1), (workload,depth,result.stderr)
+                if depth>=128: assert snapshot(root)==before, (workload,depth,'nesting denial changed files')
+                else: assert (versions/'active-v1').is_dir() and not (versions/'stale-v0').exists() and not (versions/'stale-v2').exists()
+                assert (outside/'unowned').read_bytes()==b'outside must remain\x00\xff'
+                count+=1
+            print('PASS current JSON nesting admission and denial before deletion:',workload)
         # A real SIGTERM interrupts real unlink operations. The current version
         # and pointer remain intact; a retry completes the residual stale tree.
         for former in (True, False):

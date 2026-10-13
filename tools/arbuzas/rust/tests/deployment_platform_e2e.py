@@ -15,7 +15,7 @@ import time
 from email.utils import formatdate
 
 ROOT = Path(os.environ['PLATFORM_REPO']) if 'PLATFORM_REPO' in os.environ else Path(__file__).resolve().parents[4]
-NATIVE = Path(os.environ.get('PLATFORM_NATIVE', ROOT / 'tools/example.invalid/rust/target/release/arbuzas-deployment-validate'))
+NATIVE = Path(os.environ.get('PLATFORM_NATIVE', ROOT / 'tools/example.invalid/go/bin/arbuzas-deployment-validate-native'))
 HASHES = ['b9ecaae9002de59dde48861ef600fe6803128200b9b02ab114ef179db191734a',
           '1898d12c91265290452020da916743d42eed76d5ade2c4949f7c71027d10f6c6',
           '5ee7c55694b0b117e3ec33ca71144ae930f1aec99c7f454b909cadf00ac23105',
@@ -100,6 +100,22 @@ def main():
             path = root/'memory.json'; path.write_text(json.dumps(value))
             compare(label, 'memory-report', [path], 0, old_args=[str(path)])
         memory_case('actual complete report')
+        # Current Rust JSON rejects an overflowing number even in a report field
+        # whose value is otherwise only tested for presence.
+        overflow=root/'overflow-memory.json'
+        overflow.write_text(json.dumps(report).replace('"total_kb": 4000', '"total_kb": 1e999'))
+        before=overflow.read_bytes()
+        denied=subprocess.run([str(NATIVE),'memory-report',str(overflow)],capture_output=True,timeout=5)
+        assert denied.returncode and not denied.stdout and overflow.read_bytes()==before, denied
+        print('PASS current JSON number admission rejects 1e999 before report policy',flush=True)
+        # Current serde bounds ignored JSON too; quoted delimiters do not nest.
+        for opening,closing in (('[',']'),('{"nested":','}')):
+            for depth in (127,128,129):
+                raw=json.dumps(report)[:-1]+',"ignored":'+opening*(depth-1)+'0'+closing*(depth-1)+',"quoted":'+json.dumps('[{"escaped":"\\\\\\""}]'*128)+'}'
+                nested=root/'nested-memory.json'; nested.write_text(raw)
+                result=subprocess.run([str(NATIVE),'memory-report',str(nested)],capture_output=True,timeout=5)
+                assert result.returncode==(0 if depth==127 else 1) and not result.stdout and nested.read_text()==raw, (depth,result)
+        print('PASS current JSON nesting127 admitted;128/129 denied before report policy',flush=True)
         for key in ['real_pressure_pct','provider_like_pct','reclaimable_cache_pct','available_kb','total_kb']:
             memory_case('missing '+key, lambda v, k=key: v.pop(k))
         memory_case('all required fields missing', lambda v: v.clear())
@@ -205,14 +221,21 @@ def main():
                     while not transport_started.is_set():
                         assert process.poll() is None and time.monotonic()<deadline
                         time.sleep(.005)
-                    children = Path(f'/proc/{process.pid}/task/{process.pid}/children').read_text().split()
+                    children = sorted({child for task in Path(f'/proc/{process.pid}/task').iterdir()
+                                       for child in (task / 'children').read_text().split()})
                     if name == 'native': assert len(children)==1,children
                     process.send_signal(sig); process.communicate(timeout=5)
                     assert process.returncode == -sig,(name,sig,process.returncode)
                     assert transport_closed.wait(5),(name,sig,'read transport survived parent termination')
                     for child in children:
                         childstat = Path(f'/proc/{child}/stat')
-                        assert not childstat.exists() or childstat.read_text().split()[2] == 'Z','live orphan transport'
+                        deadline = time.monotonic()+5
+                        while True:
+                            try: state = childstat.read_text().split()[2]
+                            except (FileNotFoundError, ProcessLookupError): break
+                            if state == 'Z': break
+                            assert time.monotonic()<deadline,'live orphan transport'
+                            time.sleep(.005)
                         try: os.waitpid(int(child),os.WNOHANG)
                         except ChildProcessError: pass
                     print('PASS actual interruption transport closure',name,sig.name)

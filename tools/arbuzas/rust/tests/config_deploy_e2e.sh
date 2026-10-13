@@ -9,7 +9,8 @@ owner="${2:-native}"
 fixture="$(mktemp -d "${TMPDIR:-/tmp}/config-deploy-e2e.XXXXXX")"
 fixture="$(cd "$fixture" && pwd -P)"
 trap 'rm -rf -- "$fixture"' EXIT
-export fixture NATIVE_BIN="$repo/tools/example.invalid/rust/target/release"
+export fixture NATIVE_BIN="${CONFIG_NATIVE_BINS:-$repo/tools/example.invalid/rust/target/release}"
+export VALIDATOR="${VALIDATOR_NATIVE:-$repo/tools/example.invalid/go/bin/arbuzas-deployment-validate}"
 export COMMANDS="$fixture/commands"
 export STAGES="$fixture/stages"
 : > "$COMMANDS"
@@ -43,19 +44,31 @@ load_function "$script" remote_inline_shell
 mkdir -p "$fixture/source/rust"
 cp -R "$repo/tools/example.invalid/rust/src" "$fixture/source/rust/"
 cp "$repo/tools/example.invalid/rust/Cargo.toml" "$repo/tools/example.invalid/rust/Cargo.lock" "$repo/tools/example.invalid/rust/Dockerfile" "$fixture/source/rust/"
-mkdir -p "$fixture/source/rust/target/release"
-cp "$NATIVE_BIN/arbuzas-deployment-validate" "$fixture/source/rust/target/release/"
+mkdir -p "$fixture/source/go/cmd"
+cp "$repo/tools/example.invalid/go/go.mod" "$repo/tools/example.invalid/go/Makefile" "$fixture/source/go/"
+cp -R "$repo/tools/example.invalid/go/cmd/arbuzas-deployment-validate" "$fixture/source/go/cmd/"
 python3 - "$fixture/source/rust/src/large-transport-fixture.txt" <<'PY'
 from pathlib import Path
 import sys
 Path(sys.argv[1]).write_bytes(b'bounded transport fixture\n' * 16000)
 PY
 SCRIPT_DIR="$fixture/source"
-DEPLOYMENT_VALIDATE_LOCAL_TOOL="$NATIVE_BIN/arbuzas-deployment-validate"
+DEPLOYMENT_VALIDATE_LOCAL_TOOL="$VALIDATOR"
 DEPLOYMENT_VALIDATE_REMOTE_TOOL="$fixture/libexec/arbuzas-deployment-validate"
 MEMORY_REPORT_CONFIG_ROOT="$repo/infra/example.invalid/memory-report"
 require_cmd() { command -v "$1" >/dev/null; }
 cargo() { :; }
+build_deployment_validator() { :; }
+# The compiler is an adapter here, as with the seven retained Rust programs;
+# the primary producer fixture separately executes the actual pinned compiler.
+make() {
+  [[ "${@: -1}" == build-validator-linux ]] || return 95
+  local source="" previous="" arg
+  for arg in "$@"; do [[ "$previous" != -C ]] || source="$arg"; previous="$arg"; done
+  [[ -f "$source/go.mod" && -f "$source/Makefile" && -f "$source/cmd/arbuzas-deployment-validate/main.go" ]]
+  mkdir -p "$source/bin"
+  cp "$VALIDATOR" "$source/bin/arbuzas-deployment-validate"
+}
 ARBUZAS_HOST=fixture
 ARBUZAS_USER=fixture
 ARBUZAS_RELEASE_ID=candidate
@@ -86,6 +99,15 @@ remote_shell() {
   local command="$1"
   command="${command//\/etc\/example.invalid\/cloudflared/$fixture/credentials}"
   streamed_remote_shell "$command"
+}
+remote_inline_shell() {
+  # Root owns this disposable installation; qBittorrent's operator remains a
+  # positive UID/GID, as it is on the real SSH boundary and regular-user host.
+  if [[ "$EUID" == 0 && "$1" == *'id -u'* && "$1" == *'id -g'* ]]; then
+    printf '1001:1001\n'
+  else
+    remote_shell "$1"
+  fi
 }
 remote_root_shell() { remote_shell "$1"; }
 remote_root_command() {
@@ -159,6 +181,7 @@ local_docker() {
     done
     printf '%s\n' active-build >> "$COMMANDS"
     printf '%s\n' "$stage" >> "$STAGES"
+    printf '%s\n' "${destination%/native}" > "$fixture/build-output"
     if [[ "${CANCEL_HOLD:-0}" == 1 ]]; then sleep 30; fi
     [[ "${BUILD_FAIL:-0}" != 1 ]] || return 73
     [[ -n "$destination" && -n "$programs" && -f "$stage/Cargo.toml" && -f "$stage/Cargo.lock" && -f "$stage/Dockerfile" ]]
@@ -265,7 +288,7 @@ if [[ "$(uname -s)" == Linux && "$(id -u)" == 0 ]]; then
       [[ "$(command stat -c '%u:%g:%a' "$file")" == 0:0:755 ]]
     done
     [[ "$(command stat -c '%u:%g:%a' "$system_root/etc/modprobe.d")" == 0:0:755 ]]
-    "$NATIVE_BIN/arbuzas-deployment-validate" memory-report "$MEMORY_REPORT_REMOTE_JSON_FILE"
+    "$VALIDATOR" memory-report "$MEMORY_REPORT_REMOTE_JSON_FILE"
     printf 'PASS: actual maintenance installers preserve all existing system ancestors; new leaves are root-owned with required modes; real reporter snapshots validate\n'
   )
 elif [[ "${3:-}" == maintenance ]]; then
@@ -311,7 +334,8 @@ cmp "$fixture/libexec/arbuzas-qbittorrent-storage" "$NATIVE_BIN/arbuzas-qbittorr
 for tool in arbuzas-qbittorrent-config arbuzas-cloudflared-config arbuzas-release-env \
   arbuzas-tailscale-route arbuzas-jellyfin-bootstrap arbuzas-qbittorrent-storage \
   arbuzas-deployment-validate arbuzas-public-validate; do
-  cmp "$fixture/libexec/$tool" "$NATIVE_BIN/$tool"
+  if [[ "$tool" == arbuzas-deployment-validate ]]; then cmp "$fixture/libexec/$tool" "$VALIDATOR"
+  else cmp "$fixture/libexec/$tool" "$NATIVE_BIN/$tool"; fi
   "$fixture/libexec/$tool" --help >/dev/null
   python3 -B - "$fixture/libexec/$tool" <<'PY'
 import os,stat,sys
@@ -324,12 +348,12 @@ commands_before="$(wc -l < "$COMMANDS")"
 
 # The dedicated memory installer receives the actual Go ELF and existing validator.
 mkdir "$fixture/memory-native"
-cp "$repo/tools/example.invalid/go/bin/arbuzas-memory-report" "$NATIVE_BIN/arbuzas-deployment-validate" "$fixture/memory-native/"
+cp "$repo/tools/example.invalid/go/bin/arbuzas-memory-report" "$VALIDATOR" "$fixture/memory-native/"
 memory_stage="$(LOCAL_NATIVE_ARTIFACT_DIR="$fixture/memory-native" stage_memory_report_config_to_remote)"
 cmp "$memory_stage/usr/local/libexec/arbuzas-memory-report" "$repo/tools/example.invalid/go/bin/arbuzas-memory-report"
 "$memory_stage/usr/local/libexec/arbuzas-memory-report" --meminfo /proc/meminfo --json \
   --write-dir "$fixture/memory-snapshots" > "$fixture/memory.json"
-"$NATIVE_BIN/arbuzas-deployment-validate" memory-report "$fixture/memory.json"
+"$VALIDATOR" memory-report "$fixture/memory.json"
 cmp "$fixture/memory.json" "$fixture/memory-snapshots/latest.json"
 for name in latest.json latest.txt latest.prom; do
   [[ "$(stat -c '%a' "$fixture/memory-snapshots/$name")" == 644 ]]
@@ -378,6 +402,13 @@ printf '\n' >> "$fixture/source/rust/Cargo.lock"
 commands_before="$(wc -l < "$COMMANDS")"
 install_remote_config_tools
 [[ "$(tail -n +"$((commands_before + 1))" "$COMMANDS")" == *'active-build'* ]]
+# Both Go policy bytes and the pinned recipe own the unchanged eight-tool identity.
+for source in "$fixture/source/go/cmd/arbuzas-deployment-validate/main.go" "$fixture/source/go/Makefile"; do
+  printf '\n' >> "$source"
+  commands_before="$(wc -l < "$COMMANDS")"
+  install_remote_config_tools
+  [[ "$(tail -n +"$((commands_before + 1))" "$COMMANDS")" == *'active-build'* ]]
+done
 saved_image="$IMAGE_ID"
 IMAGE_ID=fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210
 commands_before="$(wc -l < "$COMMANDS")"
@@ -523,6 +554,9 @@ before_public="$(sha256sum "$fixture/libexec/arbuzas-public-validate" | awk '{pr
 if install_remote_config_tools >/dev/null 2>&1; then echo 'non-ELF publication accepted' >&2; exit 1; fi
 [[ "$(sha256sum "$fixture/libexec/arbuzas-public-validate" | awk '{print $1}')" == "$before_public" ]]
 unset NON_ELF
+ln -s "$fixture/source/go/go.mod" "$fixture/source/go/cmd/arbuzas-deployment-validate/linked-source.go"
+if install_remote_config_tools >/dev/null 2>&1; then echo 'Go source symlink accepted' >&2; exit 1; fi
+rm "$fixture/source/go/cmd/arbuzas-deployment-validate/linked-source.go"
 ln -s "$fixture/source/rust/Cargo.toml" "$fixture/source/rust/src/linked-source.rs"
 if install_remote_config_tools >/dev/null 2>&1; then echo 'source symlink accepted' >&2; exit 1; fi
 rm "$fixture/source/rust/src/linked-source.rs"
@@ -549,7 +583,18 @@ set -e
 set +m
 unset CANCEL_HOLD
 [[ "$cancel_status" == 143 ]]
+# The asynchronous function wrapper can exit before its nested EXIT cleanup.
+# Bound that observation while retaining the same final cleanup assertions.
+cancel_source="$(tail -n 1 "$STAGES")"
+cancel_output="$(cat "$fixture/build-output")"
+for _ in $(seq 1 100); do
+  if [[ ! -e "$cancel_source" && ! -e "$cancel_output" && "$(find /tmp -name 'arbuzas-config-source.*' -print 2>/dev/null | sort)" == "$archives_before" ]]; then
+    break
+  fi
+  sleep 0.05
+done
 [[ ! -e "$(tail -n 1 "$STAGES")" ]]
+[[ ! -e "$cancel_output" ]]
 [[ "$(find /tmp -name 'arbuzas-config-source.*' -print 2>/dev/null | sort)" == "$archives_before" ]]
 cmp "$QBITTORRENT_REMOTE_CONFIG_TOOL" "$NATIVE_BIN/arbuzas-qbittorrent-config"
 [[ "$(trap -p EXIT)" == "$exit_before" && "$(trap -p INT)" == "$int_before" && "$(trap -p TERM)" == "$term_before" ]]
@@ -612,7 +657,8 @@ from pathlib import Path
 root=Path(sys.argv[1])
 lines=(root/'releases/candidate/release.env').read_text().splitlines()
 assert lines[0]=='UNRELATED=preserved'
-assert lines[1:]==[f'ARBUZAS_QBITTORRENT_PUID={os.getuid()}',f'ARBUZAS_QBITTORRENT_PGID={os.getgid()}',f'ARBUZAS_JELLYFIN_PUID={os.getuid()}',f'ARBUZAS_JELLYFIN_PGID={os.getgid()}']
+uid,gid=(1001,1001) if os.getuid()==0 else (os.getuid(),os.getgid())
+assert lines[1:]==[f'ARBUZAS_QBITTORRENT_PUID={uid}',f'ARBUZAS_QBITTORRENT_PGID={gid}',f'ARBUZAS_JELLYFIN_PUID={uid}',f'ARBUZAS_JELLYFIN_PGID={gid}']
 assert stat.S_IMODE((root/'releases/candidate/release.env').stat().st_mode)==0o600
 assert b'unmanaged=preserved' in (root/'qBittorrent.conf').read_bytes()
 PY

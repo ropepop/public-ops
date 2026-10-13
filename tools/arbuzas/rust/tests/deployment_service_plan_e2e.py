@@ -52,6 +52,8 @@ VALIDATE_QBITTORRENT=0; VALIDATE_JELLYFIN=0; VALIDATE_MESHCENTRAL=0; VALIDATE_TI
 COMPOSE_TARGET_SERVICES=(); DIAGNOSTIC_SERVICES=()
 require_cmd() { command -v "$1" >/dev/null; }
 cargo() { return 0; }
+build_deployment_validator() { return 0; }
+DEPLOYMENT_VALIDATE_LOCAL_TOOL="${SCRIPT_DIR:-}/go/bin/arbuzas-deployment-validate-native"
 remote_root_shell() { printf '%s\n' "$1" >> "$EFFECT_OUTPUT"; }
 remote_shell() { printf '%s\n' "$1" >> "$EFFECT_OUTPUT"; }
 REMOTE_RELEASES_ROOT=/fixture/releases
@@ -96,7 +98,7 @@ def outcome(result):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--native', type=Path, default=ROOT / 'tools/example.invalid/rust/target/release/arbuzas-deployment-validate')
+    parser.add_argument('--native', type=Path, default=ROOT / 'tools/example.invalid/go/bin/arbuzas-deployment-validate-native')
     parser.add_argument('--candidate-deploy', type=Path, default=ROOT / 'tools/example.invalid/deploy.sh')
     args = parser.parse_args()
     native = args.native.resolve()
@@ -135,7 +137,7 @@ def main():
         # Run the actual resolver and each deployment owner. The new owner must
         # retain the selected scope while moving builds off the receiving host.
         # Transport capture records generated commands without executing their effects.
-        tool = directory / 'local/rust/target/release/arbuzas-deployment-validate'
+        tool = directory / 'local/go/bin/arbuzas-deployment-validate-native'
         tool.parent.mkdir(parents=True)
         calls = directory / 'native-calls'
         tool.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$PLAN_CALLS"\nexec ' + shlex.quote(str(native)) + ' "$@"\n')

@@ -142,7 +142,7 @@ historical evidence, not a current inventory pass; rerun and classify the actual
 result before a migration. The focused comparison is:
 
 ```sh
-python3 -B tools/example.invalid/rust/tests/private_log_inventory_e2e.py tools/example.invalid/rust/target/release/arbuzas-deployment-validate
+python3 -B tools/example.invalid/rust/tests/private_log_inventory_e2e.py tools/example.invalid/go/bin/arbuzas-deployment-validate-native
 ```
 
 Run this focused command from the repository root. `--oracle` accepts the frozen

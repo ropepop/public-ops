@@ -6,6 +6,40 @@ This table preserves measured outcomes, including failures. Passing a source che
 
 ## Current proof and targets
 
+### Five Go operations owners: source and recovery checkpoint
+
+The deployment validator, release-source checker, Compose rollback, host mirror
+and local release cleanup now use the existing standard-library Go module and
+entrypoints. Their 15 superseded Rust source files and five Cargo targets are
+removed. The eight-tool receiver retains its existing receipt and installer;
+seven installed tools and Tiny still use their retained Rust producers.
+
+Infrastructure, logging and environment gates passed. The final complete
+deployment contract, isolated Linux eight-tool installation, actual SSH mirror
+and real Compose rollback with synthetic state passed. Recovery restored exact
+images, configuration, private environment and retained bind inodes while
+preserving peers; all owned test services, staging and aliases were removed.
+No production or phone action follows from those isolated checks.
+
+Cleanup also retains directory-only deletion: replacing a selected release with
+a regular file is refused without removing that file. The existing eight CLI
+cases passed on Mac and isolated Linux; old Go reproduced the deletion bug,
+while retained Rust and Python preserved the file. The Linux-tested executable
+and final executable differ only by an added explanatory comment and its line
+table; private reconstructions reproduced both byte identities exactly.
+
+| Operation | Mac | Cursor | Codex | Qualification |
+| --- | ---: | --- | --- | --- |
+| Six Go owners: native/Linux build, vet and existing reporter checks | **1.362365 s** | Pending published-source measurement | Not measured | One ordinary `make -C tools/example.invalid/go test build-linux`, 36 reporter cases, normal warm caches. UTC 23:16:05.631721–23:16:06.994332Z, exit 0. |
+| Full deployment contract | **69.339893 s** | Not repeated | Not repeated | Source/configuration and existing primary owners; no live deployment. |
+| Actual SSH mirror recovery fixture | **36.659643 s** | Not repeated | Not repeated | Synthetic state inside an isolated server container, complete cleanup. |
+| Actual SSH Compose rollback fixture | **150.936160 s** | Not repeated | Not repeated | Existing fixture with an already-retained harmless image replacing its absent historical image; five synthetic services, no production changes. |
+
+These are source/recovery observations, not a deployment speed pair. The final
+scoped production deployment and its mirror handover remain the next delivery
+step. Full native-eight conversion and the prepared Android, Train and private
+SDK replacements remain separate checkpoints.
+
 ### Selected bundle reuse: accepted Mac and Cursor releases
 
 The reuse change is saved in `afd9786afaf45af236f8398b5d5e25d8bb1ce43a`.

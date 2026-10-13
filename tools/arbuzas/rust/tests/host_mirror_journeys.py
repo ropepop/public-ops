@@ -15,7 +15,7 @@ import host_mirror_baseline
 
 ROOT = Path(__file__).resolve().parents[4]
 BASELINE, PYTHON = host_mirror_baseline.command()
-NATIVE = [str(ROOT / "tools/example.invalid/rust/target/debug/arbuzas-host-mirror")]
+NATIVE = [os.environ.get("MIRROR_NATIVE", str(ROOT / "tools/example.invalid/go/bin/arbuzas-host-mirror-native"))]
 MANIFEST = ".host-mirror-manifest.json"
 COUNT = 0
 
@@ -209,7 +209,39 @@ def analyzer_host_owned():
     print("PASS native analyzer ownership: old manifests, absent cloud copies/private local copies, exact-prefix exclusion, ordinary push/pull preservation")
 
 
+def manifest_depth_limits():
+    # Current serde owner permits127 open containers and rejects the128th.
+    with tempfile.TemporaryDirectory(prefix="mirror-manifest-depth-") as tmp:
+        for depth in [127, 128, 129]:
+            run = Run(Path(tmp) / str(depth), NATIVE, "example.invalid")
+            run.call("pull", 0)
+            manifest = json.loads((example.invalid / MANIFEST).read_text())
+            nested = 'ignored delimiters [{\\"}]'
+            for _ in range(depth - 1):
+                nested = [nested]
+            manifest["unownedNested"] = nested
+            payload = json.dumps(manifest).encode()
+            for verb in ["audit", "push", "pull"]:
+                write(example.invalid, MANIFEST, payload)
+                before = tree(example.invalid), tree(run.remote)
+                run.call(verb, 0 if depth == 127 else 1)
+                if depth >= 128:
+                    assert (tree(example.invalid), tree(run.remote)) == before
+        run = Run(Path(tmp) / "number-overflow", NATIVE, "example.invalid")
+        run.call("pull", 0)
+        manifest = json.loads((example.invalid / MANIFEST).read_text())
+        manifest["unownedNumber"] = "synthetic-number"
+        payload = json.dumps(manifest).replace('"synthetic-number"', '1e999').encode()
+        for verb in ["audit", "push", "pull"]:
+            write(example.invalid, MANIFEST, payload)
+            before = tree(example.invalid), tree(run.remote)
+            run.call(verb, 1)
+            assert (tree(example.invalid), tree(run.remote)) == before
+    print("PASS manifest nesting127 admission,128/129 and nonfinite-number refusal preserve both trees")
+
+
 def main():
+    manifest_depth_limits()
     with tempfile.TemporaryDirectory(prefix="mirror-pull-failure-") as tmp:
         run = Run(Path(tmp), NATIVE, "example.invalid")
         write(run.remote, "etc/example.invalid/current/release.env", b"release=old\n")

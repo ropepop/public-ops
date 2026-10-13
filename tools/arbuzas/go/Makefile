@@ -1,16 +1,40 @@
-.PHONY: test build build-linux
+.PHONY: test build build-linux build-validator build-validator-linux build-release-source build-compose-rollback build-host-mirror build-local-release-gc
 
 export GOTOOLCHAIN := go1.26.7
 export GOENV := off
 export CGO_ENABLED := 0
 export GOFLAGS :=
 export GOWORK := off
+export GOAMD64 := v1
 
-build:
+build: build-validator build-release-source build-compose-rollback build-host-mirror build-local-release-gc
 	GOOS= GOARCH= go build -buildvcs=false -trimpath -ldflags='-s -w' -o bin/arbuzas-memory-report-native ./cmd/arbuzas-memory-report
 
-build-linux:
+build-linux: build-validator-linux
 	GOOS=linux GOARCH=amd64 go build -buildvcs=false -trimpath -ldflags='-s -w' -o bin/arbuzas-memory-report ./cmd/arbuzas-memory-report
+	GOOS=linux GOARCH=amd64 go build -buildvcs=false -trimpath -ldflags='-s -w' -o bin/arbuzas-release-source ./cmd/arbuzas-release-source
+	GOOS=linux GOARCH=amd64 go build -buildvcs=false -trimpath -ldflags='-s -w' -o bin/arbuzas-compose-rollback ./cmd/arbuzas-compose-rollback
+	GOOS=linux GOARCH=amd64 go build -buildvcs=false -trimpath -ldflags='-s -w' -o bin/arbuzas-host-mirror ./cmd/arbuzas-host-mirror
+	GOOS=linux GOARCH=amd64 go build -buildvcs=false -trimpath -ldflags='-s -w' -o bin/arbuzas-local-release-gc ./cmd/arbuzas-local-release-gc
+
+build-validator:
+	GOOS= GOARCH= go build -buildvcs=false -trimpath -ldflags='-s -w' -o bin/arbuzas-deployment-validate-native ./cmd/arbuzas-deployment-validate
+
+build-validator-linux:
+	GOOS=linux GOARCH=amd64 go build -buildvcs=false -trimpath -ldflags='-s -w' -o bin/arbuzas-deployment-validate ./cmd/arbuzas-deployment-validate
 
 test: build
+	go vet ./cmd/...
 	python3 test_memory_report.py bin/arbuzas-memory-report-native
+
+build-release-source:
+	GOOS= GOARCH= go build -buildvcs=false -trimpath -ldflags='-s -w' -o bin/arbuzas-release-source-native ./cmd/arbuzas-release-source
+
+build-compose-rollback:
+	GOOS= GOARCH= go build -buildvcs=false -trimpath -ldflags='-s -w' -o bin/arbuzas-compose-rollback-native ./cmd/arbuzas-compose-rollback
+
+build-host-mirror:
+	GOOS= GOARCH= go build -buildvcs=false -trimpath -ldflags='-s -w' -o bin/arbuzas-host-mirror-native ./cmd/arbuzas-host-mirror
+
+build-local-release-gc:
+	GOOS= GOARCH= go build -buildvcs=false -trimpath -ldflags='-s -w' -o bin/arbuzas-local-release-gc-native ./cmd/arbuzas-local-release-gc

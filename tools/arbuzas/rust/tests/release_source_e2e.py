@@ -16,7 +16,7 @@ import tempfile
 import time
 
 REPO = Path(__file__).resolve().parents[4]
-NATIVE = REPO / "tools/example.invalid/rust/target/release/arbuzas-release-source"
+NATIVE = Path(os.environ.get("RELEASE_SOURCE_NATIVE", REPO / "tools/example.invalid/go/bin/arbuzas-release-source-native"))
 ORACLE = Path(__file__).with_name("release_source_oracle.py")
 SCRIPT = (REPO / "tools/example.invalid/deploy.sh").read_text()
 OLD = [sys.executable, str(ORACLE)]

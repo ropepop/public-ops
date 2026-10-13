@@ -24,10 +24,9 @@ def function(text, name):
 
 def main():
     source = (ROOT / 'tools/example.invalid/deploy.sh').read_text()
-    binary = Path(os.environ.get('ARBUZAS_ROLLBACK_BINARY', ROOT / 'tools/example.invalid/rust/target/release/arbuzas-compose-rollback'))
+    binary = Path(os.environ.get('ARBUZAS_ROLLBACK_BINARY', ROOT / 'tools/example.invalid/go/bin/arbuzas-compose-rollback-native'))
     if 'ARBUZAS_ROLLBACK_BINARY' not in os.environ:
-        subprocess.run(['cargo', 'build', '--quiet', '--locked', '--release', '--manifest-path',
-                        str(ROOT / 'tools/example.invalid/rust/Cargo.toml'), '--bin', 'arbuzas-compose-rollback', '-j1'], check=True)
+        subprocess.run(['make', '--silent', '-C', str(ROOT / 'tools/example.invalid/go'), 'build-compose-rollback'], check=True)
     with tempfile.TemporaryDirectory(prefix='arbuzas-rollback-live.') as tmp:
         local = Path(tmp)
         transport = local / 'transport.sh'

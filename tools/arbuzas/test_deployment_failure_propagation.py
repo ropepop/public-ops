@@ -214,12 +214,12 @@ status=0
         result = run(["build_local_component_artifacts"], common + f"FAULT={fault}\nEFFECTS={shlex.quote(str(effects))}\n" + """
 COMPOSE_BUILD_SERVICES=(qbittorrent_housekeeper)
 prepare_housekeeper_artifact_reuse() { RELEASE_REUSE_HOUSEKEEPER_BASE=""; }
-export GOFLAGS=-overlay=/outside/overlay.json GOWORK=/outside/go.work
+export GOFLAGS=-overlay=/outside/overlay.json GOWORK=/outside/go.work GOAMD64=v3
 array_contains() { return 0; }
 check_local_build() { :; }
 require_cmd() { :; }
 go() {
-  [[ "$GOENV" == off && "$GOFLAGS" == '' && "$GOWORK" == off && "$GOTOOLCHAIN" == go1.26.7 && "$CGO_ENABLED" == 0 && "$GOOS" == linux && "$GOARCH" == amd64 ]] || return 75
+  [[ "$GOENV" == off && "$GOFLAGS" == '' && "$GOWORK" == off && "$GOTOOLCHAIN" == go1.26.7 && "$CGO_ENABLED" == 0 && "$GOOS" == linux && "$GOARCH" == amd64 && "$GOAMD64" == v1 ]] || return 75
   [[ " $* " == *' -buildvcs=false '* ]] || return 75
   printf 'compile\n' >> "$EFFECTS"
   [[ "$FAULT" != go ]] || return 74
@@ -236,12 +236,34 @@ printf 'status=%s\n' "$status"
         check(effects.read_text() == ("compile\n" if fault == "go" else "compile\nexport\n"),
               f"component producer continued after {fault} failure")
 
+    for fault in ("local", "staged"):
+        effects = root / "validator-build-effects"
+        effects.write_text("")
+        body = f"SCRIPT_DIR={shlex.quote(str(ROOT / 'tools/example.invalid'))}\nFAULT={fault}\nEFFECTS={shlex.quote(str(effects))}\n"
+        body += """
+require_cmd() { :; }
+make() {
+  printf '%s\n' "${@: -1}" >> "$EFFECTS"
+  [[ "$FAULT" != local && "${@: -1}" == build-validator ]] || return 74
+}
+local_docker() { printf 'docker\n' >> "$EFFECTS"; return 75; }
+status=0
+"""
+        body += f'run_timed_phase build_native build_local_native_tools {shlex.quote(str(ROOT / "tools/example.invalid/rust"))} {shlex.quote(str(root / "validator-native"))} arbuzas-deployment-validate || status=$?\n'
+        body += 'printf "status=%s\n" "$status"\n'
+        result = run(["build_deployment_validator", "build_local_native_tools", "config_tools_prepare_source"], body, root)
+        check(result.returncode == 0 and "status=74" in result.stdout,
+              f"validator producer lost {fault} Go compiler failure: {result.stdout} {result.stderr}")
+        check(effects.read_text().splitlines() == (["build-validator"] if fault == "local" else ["build-validator", "build-validator-linux"]),
+              f"validator producer continued after {fault} compiler failure or invoked Docker for its Go-only build")
+
     # Empty GOFLAGS alone falls back to persisted config; use the actual compiler.
     memory_source = root / "memory-source"
     for name in ("go.mod", "Makefile", "cmd/arbuzas-memory-report/main.go"):
         target = memory_source / name
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / "tools/example.invalid/go" / name, target)
+    shutil.copytree(ROOT / "tools/example.invalid/go/cmd", memory_source / "cmd", dirs_exist_ok=True)
     housekeeper = root / "release/workloads/qbittorrent-housekeeper"
     for source in (ROOT / "workloads/qbittorrent-housekeeper").glob("*.go"):
         shutil.copyfile(source, housekeeper / source.name)
@@ -251,12 +273,19 @@ printf 'status=%s\n' "$status"
     persisted.write_text(f"GOFLAGS=-overlay={root / 'missing-overlay.json'}\nGOOS=windows\nGOARCH=arm64\n")
     persisted.chmod(0o600)
     env = dict(os.environ, GOENV=str(persisted), GOFLAGS="", GOOS="", GOARCH="", GOWORK="off",
-               GOTOOLCHAIN="go1.26.7", CGO_ENABLED="0")
+               GOTOOLCHAIN="go1.26.7", CGO_ENABLED="0", GOAMD64="v3")
+    cpu_override = root / "unbounded-cpu-target"
+    override_env = dict(env, GOENV="off", GOOS="linux", GOARCH="amd64", GOAMD64="v3")
+    override = subprocess.run(["go", "build", "-o", str(cpu_override), "./cmd/arbuzas-memory-report"],
+                              cwd=memory_source, env=override_env, capture_output=True, text=True, timeout=20)
+    override_info = subprocess.run(["go", "version", "-m", str(cpu_override)], capture_output=True, text=True, timeout=10)
+    check(override.returncode == 0 and "GOAMD64=v3" in override_info.stdout,
+          "ambient CPU target negative control did not reach the real compiler")
     before = subprocess.run(["go", "build", "-o", str(root / "pre-fix"), "./cmd/arbuzas-memory-report"],
                             cwd=memory_source, env=env, capture_output=True, text=True, timeout=20)
     check(before.returncode != 0 and "missing-overlay.json" in before.stderr,
           "persisted GOFLAGS negative control did not reach the real compiler")
-    bindings = f"export GOENV={shlex.quote(str(persisted))} GOFLAGS='' GOOS='' GOARCH=''\n"
+    bindings = f"export GOENV={shlex.quote(str(persisted))} GOFLAGS='' GOOS='' GOARCH='' GOAMD64=v3\n"
     bindings += "require_cmd() { command -v \"$1\" >/dev/null; }\n"
     body = bindings
     body += f"MEMORY_REPORT_SOURCE={shlex.quote(str(memory_source))}\n"
@@ -273,6 +302,19 @@ printf 'status=%s\n' "$status"
               "memory producer differs from the pinned Make artifacts")
         help_result = subprocess.run([root / "memory-native", "--help"], capture_output=True, timeout=10)
         check(help_result.returncode == 0 and b"--meminfo PATH" in help_result.stdout, "memory native producer cross-targeted")
+    for artifact in (root / "memory-linux", memory_source / "bin/arbuzas-deployment-validate", housekeeper / "qbittorrent-housekeeper-linux"):
+        if not artifact.is_file():
+            # Housekeeper's canonical Linux target is owned by its Makefile.
+            artifact = housekeeper / "bin/qbittorrent-housekeeper"
+        info = subprocess.run(["go", "version", "-m", str(artifact)], capture_output=True, text=True, timeout=10)
+        check(info.returncode == 0 and "GOAMD64=v1" in info.stdout,
+              f"Linux artifact inherited ambient GOAMD64=v3: {artifact.name}")
+    # Make's ambient control files/options must not replace immutable build inputs.
+    flags = bindings + f"export MAKEFLAGS=-e MAKEFILES={shlex.quote(str(root / 'missing-makefile'))} GNUMAKEFLAGS=-e MFLAGS=-e\n"
+    flags += f"SCRIPT_DIR={shlex.quote(str(ROOT / 'tools/example.invalid'))}\n"
+    flags += 'build_deployment_validator\n'
+    result = run(["build_deployment_validator"], flags, root)
+    check(result.returncode == 0, f"validator producer inherited ambient Make/Go control inputs: {result.stderr}")
     component = root / "release/generated/artifacts/qbittorrent_housekeeper/qbittorrent-housekeeper"
     component.unlink()
     result = run(["build_local_component_artifacts"], common + bindings + """
@@ -441,7 +483,7 @@ run_timed_phase upload_release copy_fast_release_overlay_to_remote
 
         # Exercise the one pre-pack decision through both real publication owners.
         # Only a complete byte/mode match may omit Tiny; clones preserve old inodes.
-        native = ROOT / "tools/example.invalid/rust/target/release/arbuzas-deployment-validate"
+        native = ROOT / "tools/example.invalid/go/bin/arbuzas-deployment-validate-native"
         for name, payload in tiny_payloads.items():
             mode = 0o644 if name.endswith(".sha256") else 0o755
             for directory in (seed, complete / "generated/native", overlay_native):

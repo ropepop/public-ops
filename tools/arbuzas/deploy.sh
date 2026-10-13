@@ -15,7 +15,7 @@ LOCAL_RELEASE_GC_SCRIPT="${SCRIPT_DIR}/local_release_gc.sh"
 MEMORY_REPORT_SOURCE="${SCRIPT_DIR}/go"
 MEMORY_REPORT_LOCAL_TOOL="${MEMORY_REPORT_SOURCE}/bin/arbuzas-memory-report-native"
 TAILSCALE_ROUTE_REMOTE_TOOL="/usr/local/libexec/arbuzas-tailscale-route"
-DEPLOYMENT_VALIDATE_LOCAL_TOOL="${SCRIPT_DIR}/rust/target/release/arbuzas-deployment-validate"
+DEPLOYMENT_VALIDATE_LOCAL_TOOL="${SCRIPT_DIR}/go/bin/arbuzas-deployment-validate-native"
 DEPLOYMENT_VALIDATE_REMOTE_TOOL="/usr/local/libexec/arbuzas-deployment-validate"
 PUBLIC_VALIDATE_REMOTE_TOOL="/usr/local/libexec/arbuzas-public-validate"
 DOCKER_GC_REMOTE_STATE_DIR="/etc/example.invalid/docker-gc"
@@ -469,33 +469,47 @@ local_image_inspect() {
   local_docker image inspect ${platform_args[@]+"${platform_args[@]}"} "$@"
 }
 
+build_deployment_validator() {
+  require_cmd go || return $?
+  MAKEFLAGS= MAKEFILES= MFLAGS= GNUMAKEFLAGS= make --silent --no-print-directory -C "${SCRIPT_DIR}/go" build-validator >&2 || return $?
+}
+
 build_local_native_tools() {
   (
-    local source="$1" destination="$2" package=arbuzas-tools context="" source_archive="" program=""
+    local source="$1" destination="$2" package=arbuzas-tools context="" context_q="" source_archive="" program="" validator=0
     shift 2
-    require_cmd cargo || exit $?
-    cargo build --quiet --locked --release --manifest-path "${SCRIPT_DIR}/rust/Cargo.toml" \
-      --target-dir "${SCRIPT_DIR}/rust/target" --bin arbuzas-deployment-validate -j 1 || exit $?
+    build_deployment_validator || exit $?
     (( $# > 0 )) || exit 2
-    local_docker buildx version >/dev/null || { echo 'Active-machine native builds require the Docker Buildx plugin' >&2; exit 1; }
+    local -a rust_programs=()
     for program in "$@"; do
       case "${program}" in
         arbuzas-qbittorrent-config|arbuzas-cloudflared-config|arbuzas-release-env|arbuzas-tailscale-route|arbuzas-jellyfin-bootstrap|arbuzas-qbittorrent-storage|arbuzas-deployment-validate|arbuzas-public-validate|arbuzas-netdata-dashboard|arbuzas-meshcentral-renew-cert|arbuzas-docker-gc) ;;
         tiny-vless-manager|tiny-vless-host-policy) package=tiny-vless-host-policy ;;
         *) echo 'Unsupported native artifact program' >&2; exit 2 ;;
       esac
+      if [[ "${program}" == arbuzas-deployment-validate ]]; then validator=1; else rust_programs+=("${program}"); fi
     done
     context="$(mktemp -d "${TMPDIR:-/tmp}/arbuzas-native-source.XXXXXX")" || exit $?
-    trap 'rm -rf -- "${context}"' EXIT
+    printf -v context_q '%q' "${context}"
+    trap "rm -rf -- ${context_q}" EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
     source_archive="${context}/source.tar"
-    config_tools_prepare_source "${source_archive}" "${source}" >/dev/null || exit $?
+    config_tools_prepare_source "${source_archive}" "${source}" "${package}" >/dev/null || exit $?
     tar -xf "${source_archive}" -C "${context}" || exit $?
     rm -f -- "${source_archive}" || exit $?
     cp "${SCRIPT_DIR}/rust/Dockerfile" "${context}/Dockerfile" || exit $?
     mkdir -p "${destination}" || exit $?
-    local_docker buildx build --builder default --platform linux/amd64 \
-      --build-arg "ARBUZAS_NATIVE_PACKAGE=${package}" --build-arg "ARBUZAS_NATIVE_BINS=$*" \
-      --output "type=local,dest=${destination}" "${context}" >&2 || exit $?
+    if (( ${#rust_programs[@]} > 0 )); then
+      local_docker buildx version >/dev/null || { echo 'Active-machine native builds require the Docker Buildx plugin' >&2; exit 1; }
+      local_docker buildx build --builder default --platform linux/amd64 \
+        --build-arg "ARBUZAS_NATIVE_PACKAGE=${package}" --build-arg "ARBUZAS_NATIVE_BINS=${rust_programs[*]}" \
+        --output "type=local,dest=${destination}" "${context}" >&2 || exit $?
+    fi
+    if (( validator )); then
+      MAKEFLAGS= MAKEFILES= MFLAGS= GNUMAKEFLAGS= make --silent --no-print-directory -C "${context}/go" build-validator-linux >&2 || exit $?
+      cp "${context}/go/bin/arbuzas-deployment-validate" "${destination}/arbuzas-deployment-validate" || exit $?
+    fi
     local -a programs=()
     for program in "$@"; do programs+=("${destination}/${program}"); done
     "${DEPLOYMENT_VALIDATE_LOCAL_TOOL}" artifact-native "${programs[@]}" || exit $?
@@ -783,7 +797,7 @@ build_memory_report() {
     require_cmd go || exit $?
     mkdir -p "$(dirname "${destination}")" || exit $?
     cd "${MEMORY_REPORT_SOURCE}" || exit $?
-    env GOTOOLCHAIN=go1.26.7 GOENV=off CGO_ENABLED=0 GOFLAGS= GOWORK=off GOOS="${2:-}" GOARCH="${3:-}" \
+    env GOTOOLCHAIN=go1.26.7 GOENV=off CGO_ENABLED=0 GOFLAGS= GOWORK=off GOOS="${2:-}" GOARCH="${3:-}" GOAMD64=v1 \
       go build -buildvcs=false -trimpath -ldflags='-s -w' -o "${destination}" ./cmd/arbuzas-memory-report
   )
 }
@@ -1309,12 +1323,13 @@ config_tools_names() {
 
 config_tools_recipe() {
   cat "${SCRIPT_DIR}/rust/Dockerfile" || return $?
+  cat "${SCRIPT_DIR}/go/Makefile" || return $?
   config_tools_names
 }
 
 config_tools_prepare_source() {
-  local archive="$1" source_root="${2:-${SCRIPT_DIR}/rust}"
-  python3 - "${source_root}" "$archive" <<'PY'
+  local archive="$1" source_root="${2:-${SCRIPT_DIR}/rust}" package="${3:-arbuzas-tools}"
+  python3 - "${source_root}" "$archive" "${package}" <<'PY'
 import hashlib, io, os, stat, sys, tarfile
 from pathlib import Path
 root, archive = Path(sys.argv[1]), Path(sys.argv[2])
@@ -1346,6 +1361,24 @@ for dirpath, dirnames, filenames in os.walk(source):
         if stat.S_ISLNK(mode) or not stat.S_ISREG(mode):
             raise SystemExit('unsupported configuration source entry')
         rows.append((path.relative_to(root).as_posix(), path.read_bytes()))
+rows.sort()
+if sys.argv[3] == 'arbuzas-tools':
+    go = root / 'go' if (root / 'go').exists() or (root / 'go').is_symlink() else root.parent / 'go'
+    paths = [go / 'go.mod', go / 'Makefile']
+    command = go / 'cmd' / 'arbuzas-deployment-validate'
+    for parent in (go, go / 'cmd', command):
+        mode = parent.lstat().st_mode
+        if stat.S_ISLNK(mode) or not stat.S_ISDIR(mode):
+            raise SystemExit('unsupported configuration source entry')
+    for path in sorted(command.iterdir()):
+        if path.suffix != '.go':
+            raise SystemExit('unsupported configuration source entry')
+        paths.append(path)
+    for path in paths:
+        mode = path.lstat().st_mode
+        if stat.S_ISLNK(mode) or not stat.S_ISREG(mode):
+            raise SystemExit('unsupported configuration source entry')
+        rows.append(('go/' + path.relative_to(go).as_posix(), path.read_bytes()))
 rows.sort()
 digest = hashlib.sha256()
 with tarfile.open(archive, 'w') as tar:
@@ -1445,12 +1478,15 @@ PY
 
 config_tools_stage_eight() {
   (
-    local archive="$1" image_id="$2" temporary="" local_root="${LOCAL_NATIVE_ARTIFACT_DIR:-}"
+    local archive="$1" image_id="$2" temporary="" temporary_q="" local_root="${LOCAL_NATIVE_ARTIFACT_DIR:-}"
     local -a programs=()
     while IFS= read -r program; do programs+=("${program}"); done < <(config_tools_names)
     if [[ -z "${local_root}" ]]; then
       temporary="$(mktemp -d "${TMPDIR:-/tmp}/arbuzas-native-output.XXXXXX")" || exit $?
-      trap 'rm -rf -- "${temporary}"' EXIT
+      printf -v temporary_q '%q' "${temporary}"
+      trap "rm -rf -- ${temporary_q}" EXIT
+      trap 'exit 130' INT
+      trap 'exit 143' TERM
       mkdir "${temporary}/source" || exit $?
       tar -xf "${archive}" -C "${temporary}/source" || exit $?
       local_root="${temporary}/native"
@@ -1547,6 +1583,8 @@ install_remote_config_tools() {
       exit "$status"
     }
     trap cleanup_config_tools EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
     archive="$(mktemp "${TMPDIR:-/tmp}/arbuzas-config-source.XXXXXX.tar")" || exit $?
     source_hash="$(config_tools_prepare_source "$archive")" || exit 1
     [[ "$source_hash" =~ ^[0-9a-f]{64}$ ]] || { echo 'invalid configuration source identity' >&2; exit 1; }
@@ -1771,10 +1809,8 @@ upload_remote_file() {
   local finalizer="${3:-${DEPLOYMENT_VALIDATE_REMOTE_TOOL}}"
   local finalizer_q=""
   local receipt="" upload_size="" upload_hash="" bootstrap=0
-  require_cmd cargo
-  cargo build --quiet --locked --release --manifest-path "${SCRIPT_DIR}/rust/Cargo.toml" \
-    --target-dir "${SCRIPT_DIR}/rust/target" --bin arbuzas-deployment-validate -j 1 || return $?
-  receipt="$("${SCRIPT_DIR}/rust/target/release/arbuzas-deployment-validate" upload-receipt "${local_path}")" || return $?
+  build_deployment_validator || return $?
+  receipt="$("${DEPLOYMENT_VALIDATE_LOCAL_TOOL}" upload-receipt "${local_path}")" || return $?
   [[ "${receipt}" =~ ^[0-9]+\ [a-f0-9]{64}$ ]] || { echo 'invalid native upload receipt' >&2; return 1; }
   read -r upload_size upload_hash <<< "${receipt}"
   if [[ "${finalizer}" == bootstrap-native ]]; then
@@ -2004,10 +2040,8 @@ resolve_requested_services() {
   case "${action}" in deploy|validate|rollback) ;; *) return 0 ;; esac
   local plan="" key="" values="" index=0
   local -a keys=(targeted compose diagnostic validation build pull tunnels all all_tunnels)
-  require_cmd cargo
-  cargo build --quiet --locked --release --manifest-path "${SCRIPT_DIR}/rust/Cargo.toml" \
-    --target-dir "${SCRIPT_DIR}/rust/target" --bin arbuzas-deployment-validate -j 1 || return $?
-  plan="$("${SCRIPT_DIR}/rust/target/release/arbuzas-deployment-validate" service-plan \
+  build_deployment_validator || return $?
+  plan="$("${DEPLOYMENT_VALIDATE_LOCAL_TOOL}" service-plan \
     "${VALIDATION_PROFILE}" ${REQUESTED_SERVICES[@]+"${REQUESTED_SERVICES[@]}"})" || return $?
   while IFS=$'\t' read -r key values; do
     if [[ "${key}" != "${keys[index]:-}" ]]; then
@@ -2766,10 +2800,9 @@ enforce_release_source_policy() {
 }
 
 compute_release_source_sha256() {
-  require_cmd cargo
-  cargo build --quiet --locked --release --manifest-path "${SCRIPT_DIR}/rust/Cargo.toml" \
-    --target-dir "${SCRIPT_DIR}/rust/target" --bin arbuzas-release-source -j 1 || return $?
-  "${SCRIPT_DIR}/rust/target/release/arbuzas-release-source" "${ARBUZAS_RELEASE_DIR}"
+  require_cmd go || return $?
+  MAKEFLAGS= MAKEFILES= MFLAGS= GNUMAKEFLAGS= make --silent --no-print-directory -C "${SCRIPT_DIR}/go" build-release-source >&2 || return $?
+  "${SCRIPT_DIR}/go/bin/arbuzas-release-source-native" "${ARBUZAS_RELEASE_DIR}"
 }
 
 validate_release_identity_values() {
@@ -4522,9 +4555,8 @@ prepare_remote_release_rollback() {
     append_unique services ticket_hdr_transformer
   fi
   (( ${#services[@]} > 0 )) || return 0
-  require_cmd cargo
-  cargo build --quiet --locked --release --manifest-path "${SCRIPT_DIR}/rust/Cargo.toml" \
-    --target-dir "${SCRIPT_DIR}/rust/target" --bin arbuzas-compose-rollback -j 1 || return $?
+  require_cmd go || return $?
+  MAKEFLAGS= MAKEFILES= MFLAGS= GNUMAKEFLAGS= make --silent --no-print-directory -C "${SCRIPT_DIR}/go" build-compose-rollback >&2 || return $?
   DEPLOY_ROLLBACK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/arbuzas-compose-rollback.XXXXXX")" || return $?
   # Reuse the canonical SSH/root transport; the native helper only owns the
   # snapshot and image/config comparison. Resolved secrets stay in mode 0600.
@@ -4538,7 +4570,7 @@ prepare_remote_release_rollback() {
   trap 'deployment_timing_on_exit "$?"' EXIT
   trap 'deployment_timing_on_signal INT' INT
   trap 'deployment_timing_on_signal TERM' TERM
-  "${SCRIPT_DIR}/rust/target/release/arbuzas-compose-rollback" capture \
+  "${SCRIPT_DIR}/go/bin/arbuzas-compose-rollback-native" capture \
     "${DEPLOY_ROLLBACK_DIR}/transport.sh" "${DEPLOY_ROLLBACK_DIR}/state.json" \
     "${REMOTE_RELEASES_ROOT}" "${REMOTE_CURRENT_LINK}" "${services[@]}"
 }
@@ -4773,7 +4805,7 @@ build_local_component_artifacts() {
   mkdir -p "${application}" || return $?
   require_cmd go || return $?
   (cd "${ARBUZAS_RELEASE_DIR}/workloads/qbittorrent-housekeeper" && \
-    GOTOOLCHAIN=go1.26.7 GOENV=off GOFLAGS='' GOWORK=off CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -buildvcs=false -trimpath -ldflags='-s -w' \
+    GOTOOLCHAIN=go1.26.7 GOENV=off GOFLAGS='' GOWORK=off CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOAMD64=v1 go build -buildvcs=false -trimpath -ldflags='-s -w' \
       -o "${application}/qbittorrent-housekeeper" .) || return $?
   local_docker buildx build --builder default --platform linux/amd64 --target artifact \
     --output "type=local,dest=${application}" \
@@ -6273,7 +6305,7 @@ rollback_remote_release() {
     exit 2
   fi
   if [[ -n "${DEPLOY_ROLLBACK_DIR}" && -f "${DEPLOY_ROLLBACK_DIR}/state.json" ]]; then
-    "${SCRIPT_DIR}/rust/target/release/arbuzas-compose-rollback" restore \
+    "${SCRIPT_DIR}/go/bin/arbuzas-compose-rollback-native" restore \
       "${DEPLOY_ROLLBACK_DIR}/transport.sh" "${DEPLOY_ROLLBACK_DIR}/state.json" || return $?
     DEPLOY_ROLLBACK_KEEP=0
     ARBUZAS_RELEASE_ID="${requested_release_id}"

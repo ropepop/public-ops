@@ -5,6 +5,7 @@ export GOENV := off
 export CGO_ENABLED := 0
 export GOFLAGS :=
 export GOWORK := off
+export GOAMD64 := v1
 IMAGE ?= example.invalid/qbittorrent-housekeeper:local
 
 test: build

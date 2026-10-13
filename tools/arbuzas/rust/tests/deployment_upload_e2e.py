@@ -27,9 +27,12 @@ def caller_cases(native, current, frozen):
         tool = staged / 'finalizer'
         shutil.copyfile(native, tool); tool.chmod(0o755)
         script_dir = root/'compiler-adapter'
-        local_tool = script_dir/'rust/target/release/arbuzas-deployment-validate'
+        local_tool = script_dir/'go/bin/arbuzas-deployment-validate-native'
         local_tool.parent.mkdir(parents=True)
         shutil.copyfile(native, local_tool); local_tool.chmod(0o755)
+        old_tool = script_dir/'rust/target/release/arbuzas-deployment-validate'
+        old_tool.parent.mkdir(parents=True)
+        shutil.copyfile(native, old_tool); old_tool.chmod(0o755)
         payload = root / 'input'; payload.write_bytes(b'complete\x00\xff receipt\n' * 1024)
         def invoke(owner, destination, finalizer=None, source=None, limit=False, background=False, default=None, transport=None, cargo_failure=False):
             script = '''set -euo pipefail
@@ -37,9 +40,11 @@ shell_quote() { printf '%q' "$1"; }
 remote_target() { printf owned; }
 require_cmd() { :; }
 cargo() { return "$CARGO_FAILURE"; }
+build_deployment_validator() { return "$CARGO_FAILURE"; }
 run_ssh() { if [[ -n "$TRANSFER_INPUT" ]]; then bash -euo pipefail -c "${@: -1}" < "$TRANSFER_INPUT"; else bash -euo pipefail -c "${@: -1}"; fi; }
 '''+function(frozen if owner == 'old' else current)+'''
 SCRIPT_DIR=$1; CARGO_FAILURE=$2; TRANSFER_INPUT=$3; shift 3
+DEPLOYMENT_VALIDATE_LOCAL_TOOL="$SCRIPT_DIR/go/bin/arbuzas-deployment-validate-native"
 DEPLOYMENT_VALIDATE_REMOTE_TOOL=$1
 upload_remote_file "$2" "$3" ${4+"$4"}
 '''
