@@ -159,33 +159,45 @@ printf 'status=%s\n' "$status"
 """, root)
     check(result.returncode == 0 and "status=75" in result.stdout and "clean" not in result.stdout, "failed Git inspection became clean source")
 
+    (root / "release/release.env").write_text("synthetic metadata\n")
+    (root / "release/infra/example.invalid/docker").mkdir(parents=True)
+    (root / "release/infra/example.invalid/docker/compose.yml").write_text("services: {}\n")
+    for service in ("train-bot", "satiksme-bot", "ticket-remote"):
+        asset = root / f"release/workloads/{service}/internal/web/static/app.js"
+        asset.parent.mkdir(parents=True)
+        asset.write_text("synthetic asset\n")
+    current = root / "fault-current"
+    current.symlink_to(root / "release", target_is_directory=True)
     for owner in ["copy_release_to_remote", "copy_fast_release_overlay_to_remote"]:
         for fault in ["compression", "upload", "extract", "measurement"]:
             effects = root / "effects"
             effects.write_text("")
-            result = run(["shell_quote", "pack_runtime_release", "clone_reused_tiny_release_artifacts", owner], common + f"EFFECTS={shlex.quote(str(effects))}\n" + f"FAULT={fault}\n" + """
+            result = run(["shell_quote", "archive_tar", "pack_runtime_release", "clone_reused_tiny_release_artifacts", owner], common + f"export EFFECTS={shlex.quote(str(effects))}\n" + f"export FAULT={fault}\n" + """
 ARBUZAS_RELEASE_ID=fixture ARBUZAS_HOST=fixture VALIDATE_TINY_VLESS=0
-REMOTE_RELEASES_ROOT=/synthetic/releases REMOTE_CURRENT_LINK=/synthetic/current
+REMOTE_RELEASES_ROOT="$PWD/fault-releases" REMOTE_CURRENT_LINK="$PWD/fault-current"
+ARCHIVE="$PWD/fault-upload.tar.gz"
 FAST_RELEASE_OVERLAY_PATHS=(release.env)
-archive_tar() { :; }
 gzip() { [[ "$FAULT" != compression ]] || return 78; command gzip "$@"; }
 python3() { [[ "$FAULT" != measurement ]] || { echo 'synthetic metadata failure' >&2; return 79; }; command python3 "$@"; }
 harden_remote_release_env_permissions() { :; }
-upload_remote_file() { printf 'upload\n' >> "$EFFECTS"; [[ "$FAULT" != upload ]] || return 72; }
-remote_shell() {
-  if [[ "$1" == *'tar --no-same-owner'* ]]; then
+upload_remote_file() { printf 'upload\n' >> "$EFFECTS"; [[ "$FAULT" != upload ]] || return 72; UPLOADED_PATH="$2"; cp "$1" "$ARCHIVE"; }
+sudo() { [[ "$1" == -n ]]; shift; "$@"; }
+tar() {
+  if [[ "$1" == --no-same-owner ]]; then
     printf 'extract\n' >> "$EFFECTS"
     [[ "$FAULT" != extract ]] || return 73
-  else
-    printf 'publish\n' >> "$EFFECTS"
   fi
+  command tar "$@"
 }
+mv() { printf 'publish\n' >> "$EFFECTS"; command mv "$@"; }
+export -f sudo tar mv
+remote_shell() { local script="${1//$UPLOADED_PATH/$ARCHIVE}"; bash -euo pipefail -c "$script"; }
 status=0
 """ + f"run_timed_phase upload_release {owner} || status=$?\n" + "printf 'status=%s\n' \"$status\"\n", root)
             expected = {"compression": "78", "upload": "72", "extract": "73", "measurement": "0"}[fault]
             check(result.returncode == 0 and f"status={expected}" in result.stdout, f"{owner} lost {fault} failure: {result.stdout} {result.stderr}")
             expected_effects = {"compression": "", "upload": "upload\n", "extract": "upload\nextract\n",
-                               "measurement": "upload\nextract\n" + ("publish\n" if owner == "copy_release_to_remote" else "")}
+                               "measurement": "upload\nextract\npublish\n"}
             check(effects.read_text() == expected_effects[fault], f"{owner} ran an effect after {fault} failure")
             if fault in ("compression", "measurement"):
                 check('Release archive bytes:' not in result.stdout and 'synthetic metadata failure' not in result.stderr,
@@ -233,7 +245,13 @@ run_timed_phase build_images prepare_local_release_artifacts
             "generated/artifacts/images.upload-receipt": b"image byte receipt\n",
             "generated/artifacts/source-inspect.json": b"image platform receipt\n",
             "tools/example.invalid/migrate_satiksme_analyzer_secrets.py": b"runtime migration owner\n",
-            "workloads/satiksme-bot/internal/web/static/live-client.js": b"required live asset\n",
+            "workloads/train-bot/internal/web/static/app.css": b"served Train style\n",
+            "workloads/train-bot/internal/web/static/external-feed.js": b"served Train external feed\n",
+            "workloads/train-bot/internal/web/static/vendor/leaflet.js": b"served Train map library\n",
+            "workloads/train-bot/internal/web/static/vendor/leaflet.css": b"served Train map style\n",
+            "workloads/satiksme-bot/internal/web/static/app.css": b"served Satiksme style\n",
+            "workloads/satiksme-bot/internal/web/static/leaflet/leaflet.js": b"served Satiksme map library\n",
+            "workloads/satiksme-bot/internal/web/static/leaflet/leaflet.css": b"served Satiksme map style\n",
             **{f"workloads/{service}/internal/web/static/app.js": f"served {service}\n".encode()
                for service in ("train-bot", "satiksme-bot", "ticket-remote")},
         }
@@ -245,6 +263,9 @@ run_timed_phase build_images prepare_local_release_artifacts
             "workloads/ticket-remote/rust/src/main.rs": b"application compiler source\n",
             "workloads/ticket-remote/web-client/example.test.mjs": b"developer test\n",
             "workloads/ticket-remote/README.md": b"developer guide\n",
+            "workloads/satiksme-bot/internal/web/static/live-client.js": b"embedded image asset\n",
+            "workloads/train-bot/internal/web/static/maps.svg": b"embedded image artwork\n",
+            "workloads/ticket-remote/internal/web/static/index.html": b"embedded image page\n",
         }
         for name, payload in {**retained, **omitted}.items():
             path = root / "release" / name
@@ -254,7 +275,7 @@ run_timed_phase build_images prepare_local_release_artifacts
         for name in (stale_asset, "workloads/train-bot/internal/web/static/app.js", "workloads/satiksme-bot/internal/web/static/live-client.js"):
             path = root / "source" / name
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(b"retired ignored build\n" if name == stale_asset else retained[name])
+            path.write_bytes(b"retired ignored build\n" if name == stale_asset else (retained | omitted)[name])
         result = run(["archive_tar", "copy_tree_into_release"], common + """
 run_timed_phase package_release copy_tree_into_release workloads/train-bot
 run_timed_phase package_release copy_tree_into_release workloads/satiksme-bot
@@ -408,6 +429,40 @@ pack_runtime_release "$ARCHIVE"
                 target.unlink(missing_ok=True); saved.rename(target)
             else:
                 target.write_bytes(tiny_payloads[name]); target.chmod(0o644 if name.endswith(".sha256") else 0o755)
+
+    validation_release = root / "validation-releases/fixture"
+    validation_release.mkdir(parents=True)
+    validation_link = root / "validation-current"
+    for profile in ("standard", "full"):
+        for deployed in (True, False):
+            for fault in ("none", "wrong-link", "missing-link", "missing-env"):
+                validation_link.unlink(missing_ok=True)
+                if fault != "missing-link":
+                    validation_link.symlink_to(validation_release if fault != "wrong-link" else root / "other-release")
+                metadata = validation_release / "release.env"
+                metadata.unlink(missing_ok=True)
+                if fault != "missing-env": metadata.write_text("synthetic validation metadata\n")
+                effects = root / "validation-effects"
+                effects.write_text("")
+                setup = f"REMOTE_RELEASES_ROOT={shlex.quote(str(validation_release.parent))}\nREMOTE_CURRENT_LINK={shlex.quote(str(validation_link))}\nEFFECTS={shlex.quote(str(effects))}\nVALIDATION_PROFILE={profile}\n" + """
+ARBUZAS_RELEASE_ID=fixture TARGETED_MODE=1 VALIDATE_TUVUMA=0 VALIDATE_TINY_VLESS=0
+populate_current_diagnostic_services() { :; }
+remote_compose_shell() { bash -euo pipefail -c "$2"; }
+collect_remote_validation_diagnostics() { :; }
+validate_remote_selected_workload_health() { printf 'workload\n' >> "$EFFECTS"; }
+validate_remote_host_baseline() { printf 'baseline\n' >> "$EFFECTS"; }
+status=0
+"""
+                entry = "validate_deployed_release" if deployed else "validate_remote_release fixture"
+                result = run(["resolve_remote_release_dir", "mark_remote_validation_failed", "return_remote_validation_status",
+                              "validate_remote_probe", "validate_remote_release", "validate_deployed_release"],
+                             setup + f"run_timed_phase validate_release {entry} || status=$?\nprintf 'status=%s\\n' \"$status\"\n", root)
+                admitted = fault == "none" or not deployed and fault != "missing-env"
+                check(result.returncode == 0 and f"status={int(not admitted)}" in result.stdout,
+                      f"{profile} {'deployed' if deployed else 'manual'} validation lost {fault} admission")
+                expected = "" if deployed and not admitted else "workload\n" + ("baseline\n" if profile == "full" else "")
+                check(effects.read_text() == expected,
+                      f"{profile} {'deployed' if deployed else 'manual'} validation changed workload ordering after {fault}")
 
     result = run(["copy_tree_into_fast_release_overlay", "array_contains", "append_unique"], """
 FAST_RELEASE_OVERLAY_PATHS=()

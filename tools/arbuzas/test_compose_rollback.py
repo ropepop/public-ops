@@ -173,6 +173,16 @@ def main():
         assert 'PRIVATE_FIXTURE' not in result.stdout+result.stderr
         captured=json.loads((snapshot/'state.json').read_text())
         assert [x.get('origin') for x in captured['services'][:2]]==['ticket-old','side-old']
+        # A supplied transport may omit errexit; the merged hash/image proof
+        # must still reject an unavailable selected image without a snapshot.
+        nonstrict=root/'capture-no-errexit.sh';nonstrict.write_text('exec bash -s\n')
+        missing=json.loads(json.dumps(initial));missing['images'].remove(ids['go']);missing['calls']=[]
+        state.write_text(json.dumps(missing))
+        rejected=root/'missing-selected-image.json'
+        failure=subprocess.run([str(ROOT/'tools/example.invalid/rust/target/release/arbuzas-compose-rollback'),'capture',str(nonstrict),str(rejected),str(root/'releases'),str(root/'current'),'ticket_remote'],capture_output=True,text=True,env=dict(os.environ,PATH=str(bins)+os.pathsep+os.environ['PATH'],ROLLBACK_FIXTURE_STATE=str(state)))
+        assert failure.returncode and not rejected.exists()
+        assert json.loads(state.read_text())['containers']==initial['containers']
+        state.write_text(json.dumps(initial))
         deployed=json.loads(state.read_text());deployed['calls']=[]
         deployed['containers']['ticket_remote']=container('ticket_remote','candidate',ids['rust'])
         deployed['containers']['ticket_remote_spacetime_sidecar']=container('ticket_remote_spacetime_sidecar','candidate',ids['newside'])

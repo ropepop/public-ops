@@ -35,7 +35,7 @@ try:
         local=Path(raw);local.chmod(0o700)
         release=local/'release';release.mkdir(mode=0o700)
         env=release/'release.env';env.write_text('SYNTHETIC_OWNER_TEST=1\n');env.chmod(0o600)
-        for path in ['infra/example.invalid/docker/compose.yml', *[f'workloads/{service}/internal/web/static/keep.js' for service in ('train-bot','satiksme-bot','ticket-remote')]]:
+        for path in ['infra/example.invalid/docker/compose.yml', *[f'workloads/{service}/internal/web/static/app.js' for service in ('train-bot','satiksme-bot','ticket-remote')]]:
             p=release/path;p.parent.mkdir(parents=True,exist_ok=True);p.write_text('synthetic owned source\n')
         def invoke(source, name, fast=False):
             names=['archive_tar','pack_runtime_release','clone_reused_tiny_release_artifacts','shell_quote','remote_shell','upload_remote_file','copy_fast_release_overlay_to_remote' if fast else 'copy_release_to_remote']

@@ -4067,8 +4067,16 @@ pack_runtime_release() {
     local path
     local -a paths=(release.env) exclusions=(--exclude='generated/native/arbuzas-*')
     for path in infra generated tools/example.invalid/migrate_satiksme_analyzer_secrets.py \
-      workloads/train-bot/internal/web/static workloads/satiksme-bot/internal/web/static \
-      workloads/ticket-remote/internal/web/static; do
+      workloads/train-bot/internal/web/static/app.js \
+      workloads/train-bot/internal/web/static/app.css \
+      workloads/train-bot/internal/web/static/external-feed.js \
+      workloads/train-bot/internal/web/static/vendor/leaflet.js \
+      workloads/train-bot/internal/web/static/vendor/leaflet.css \
+      workloads/satiksme-bot/internal/web/static/app.js \
+      workloads/satiksme-bot/internal/web/static/app.css \
+      workloads/satiksme-bot/internal/web/static/leaflet/leaflet.js \
+      workloads/satiksme-bot/internal/web/static/leaflet/leaflet.css \
+      workloads/ticket-remote/internal/web/static/app.js; do
       [[ ! -e "${path}" ]] || paths+=("${path}")
     done
     [[ "${RELEASE_REUSE_IMAGES:-0}" != 1 ]] || exclusions+=(--exclude=generated/artifacts/images.tar.gz)
@@ -4108,9 +4116,6 @@ copy_release_to_remote() {
     sudo -n chown \"\$(id -u):\$(id -g)\" '${remote_tmp_dir}'
     tar --no-same-owner -C '${remote_tmp_dir}' -xzf '${remote_tarball}'
     sudo -n rm -f '${remote_tarball}'
-  " || return $?
-
-  remote_shell "
     remote_tmp_dir='${remote_tmp_dir}'
     [[ -f '${remote_tmp_dir}/release.env' ]] || { echo 'incomplete upload: missing release.env in ${remote_tmp_dir}' >&2; exit 1; }
     sudo -n chown \"\$(id -u):\$(id -g)\" '${remote_tmp_dir}/release.env'
@@ -6048,10 +6053,24 @@ validate_remote_release() {
     return
   fi
 
-  validate_remote_probe "${remote_release_dir}" \
-    "release bundle exists" \
-    "[[ -f '${remote_release_dir}/release.env' ]]" \
-    ${diagnostics_services[@]+"${diagnostics_services[@]}"}
+  if [[ "${2:-0}" == 1 ]]; then
+    validate_remote_probe "${remote_release_dir}" \
+      "current release link updated and release bundle exists" \
+      "
+        current_target=\$(readlink '${REMOTE_CURRENT_LINK}')
+        [[ \"\${current_target}\" == '${remote_release_dir}' ]] || {
+          echo \"${REMOTE_CURRENT_LINK} points to \${current_target}, expected ${remote_release_dir}\" >&2
+          exit 1
+        }
+        [[ -f '${remote_release_dir}/release.env' ]]
+      " \
+      ${diagnostics_services[@]+"${diagnostics_services[@]}"} || return $?
+  else
+    validate_remote_probe "${remote_release_dir}" \
+      "release bundle exists" \
+      "[[ -f '${remote_release_dir}/release.env' ]]" \
+      ${diagnostics_services[@]+"${diagnostics_services[@]}"}
+  fi
 
   if (( TARGETED_MODE == 1 )); then
     validate_remote_selected_workload_health "${remote_release_dir}"
@@ -6080,7 +6099,7 @@ validate_deployed_release() {
     fi
     return
   fi
-  validate_remote_current_release_link "${remote_release_dir}" && validate_remote_release "${ARBUZAS_RELEASE_ID}"
+  validate_remote_release "${ARBUZAS_RELEASE_ID}" 1
 }
 
 run_post_deploy_maintenance() {

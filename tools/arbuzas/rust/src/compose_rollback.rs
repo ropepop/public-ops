@@ -348,9 +348,10 @@ fn capture(
         let hash = remote(
             transport,
             &format!(
-                "COMPOSE_PROFILES=tuvuma-preview docker compose --project-name example.invalid -f - config --hash {} <<'ARBUZAS_ROLLBACK_JSON'\n{}\nARBUZAS_ROLLBACK_JSON\n",
+                "COMPOSE_PROFILES=tuvuma-preview docker compose --project-name example.invalid -f - config --hash {} <<'ARBUZAS_ROLLBACK_JSON' || exit $?\n{}\nARBUZAS_ROLLBACK_JSON\ndocker image inspect {} >/dev/null\n",
                 quote(name),
-                model
+                model,
+                quote(image)
             ),
         )?;
         let expected = container["Config"]["Labels"]["com.docker.compose.config-hash"]
@@ -378,10 +379,6 @@ fn capture(
             }
         }
         pin(&mut model, name, pinned, origin)?;
-        remote(
-            transport,
-            &format!("docker image inspect {} >/dev/null", quote(image)),
-        )?;
         saved.push(json!({"name":name,"image":image,"originalImage":original,"origin":origin,"model":model}));
     }
     let data = json!({"version":1,"previous":previous,"current":current,"services":saved});
