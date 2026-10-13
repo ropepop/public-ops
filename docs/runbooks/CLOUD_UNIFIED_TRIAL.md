@@ -6,7 +6,7 @@ This table preserves measured outcomes, including failures. Passing a source che
 
 ## Current proof and targets
 
-### Five Go operations owners: source and recovery checkpoint
+### Five Go operations owners: accepted release and recovery checkpoint
 
 The deployment validator, release-source checker, Compose rollback, host mirror
 and local release cleanup now use the existing standard-library Go module and
@@ -34,11 +34,35 @@ table; private reconstructions reproduced both byte identities exactly.
 | Full deployment contract | **69.339893 s** | Not repeated | Not repeated | Source/configuration and existing primary owners; no live deployment. |
 | Actual SSH mirror recovery fixture | **36.659643 s** | Not repeated | Not repeated | Synthetic state inside an isolated server container, complete cleanup. |
 | Actual SSH Compose rollback fixture | **150.936160 s** | Not repeated | Not repeated | Existing fixture with an already-retained harmless image replacing its absent historical image; five synthetic services, no production changes. |
+| Whole standard selected Housekeeper deployment | **58.194126 s** | Not repeated | Not measured | Clean `b7dc379ce9954789cf2b7413c6e9b50261856dbb`; UTC 23:24:25.198667–23:25:23.392943Z, exit 0. Owner's nested 57.714 s is included, not added. |
+| Included local generation | **35.990 s** | Not repeated | Not measured | Remaining seven Rust configuration programs compiled on the Mac; server compiled nothing. |
+| Included configuration-tool installation | **4.426 s** | Not repeated | Not measured | Mixed eight-tool receipt: Go validator and seven retained Rust programs. |
+| Complete release archive | **3,743,077 bytes** | Not repeated | Not measured | Fresh selected package; not matching-source reuse. |
+| Included upload | **2.355 s** | Not repeated | Not measured | Completed delivery through the existing owner. |
+| Included component admission / activation / validation | **1.078 / 1.283 / 4.352 s** | Not repeated | Not measured | Selected Housekeeper only; ordinary standard validation passed. |
+| Source publication | **4.599280 s** | Not repeated | Not measured | UTC 23:22:04.474799–23:22:09.074338Z, exit 0; 74 intended paths reached shared `main`. |
 
-These are source/recovery observations, not a deployment speed pair. The final
-scoped production deployment and its mirror handover remain the next delivery
-step. Full native-eight conversion and the prepared Android, Train and private
-SDK replacements remain separate checkpoints.
+Release `20261013T232425Z` is clean deployed source
+`b7dc379ce9954789cf2b7413c6e9b50261856dbb`, public fingerprint
+`590ee9f4e50e6e4a389a4d54425a2d96cdd876e8ac7b6375e9d3b25b5cf8b4e1`.
+Installed `/usr/local/libexec/arbuzas-deployment-validate` is the expected
+3,317,922-byte Go executable, root-owned mode 0755, SHA-256
+`3dade058292f7e60a487ed7aa40dba768d04297413b43de693e3ba709d035398`.
+Housekeeper container `97f7867b6af1` is healthy, user 1001:1001, read-only,
+0.20 CPU, 128 MiB with no swap, zero restarts and no OOM; its running executable
+remains `04c3f1cecc6778fa3946cfb106f28ef001ac9c7b941c0343ba90ba0fd05ac981`.
+All 14 nonselected main containers and separate Tiny `4342bf6aa77a` retained
+their identities. The analyzer's pre-existing model-quota failure remains;
+it was retained and not restarted. Eight system directories remain
+root:root/0755, and prior release `20261013T214353Z` remains available.
+Mirror audit found only the release record; guarded pull changed its release
+ID, source commit and public fingerprint, plus that one manifest entry and
+update timestamp. Exact review found no other baseline changes; re-audit passed.
+
+These single observations are not a deployment speed pair. Full native-eight
+conversion and the prepared Android, Train and private SDK replacements remain
+separate checkpoints. No phone action or new authenticated browser proof was
+required for this operations-only release.
 
 ### Selected bundle reuse: accepted Mac and Cursor releases
 
