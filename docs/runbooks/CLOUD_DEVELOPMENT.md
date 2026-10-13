@@ -376,6 +376,11 @@ remain host-owned and excluded; absent cloud copies do not authorize deletion
 or copying them into Git.
 
 Use the build and access owners above through the existing deployment entrypoint.
+The main upload contains release metadata, `infra`, `generated`, the Train,
+Satiksme and Ticket served-static roots, and the existing analyzer-secret
+migration helper. Compilation-only source stays on the active build machine.
+Operator programs use their verified installation/staging owners; Tiny retains
+the source-bound inputs required to verify its received programs.
 Private release metadata, host mirrors and deployment credentials stay outside
 the staged build context. Deployment and rollback refuse missing artifacts before
 activation. Preserve the existing mirror, validation and recovery owners;

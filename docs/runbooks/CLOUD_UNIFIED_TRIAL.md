@@ -6,11 +6,68 @@ This table preserves measured outcomes, including failures. Passing a source che
 
 ## Current proof and targets
 
+Saved source `2b414d9be88e8fb45a780eae5f0a4fc96858d8d2` packs only the runtime main bundle. It removes **24,129,921 raw bytes** and retains **17,268,301 raw public bytes**; the only newly excluded served-static file is stale Train `live-client.js`. Source stays on the active build machine, operator programs use their existing verified installation/staging owners, and Tiny retains its required source-bound verification inputs.
+
+| Latest runtime-only standard Housekeeper deployment | Warm Mac | Warm Cursor | Qualification |
+| --- | ---: | ---: | --- |
+| Whole command | **24.709 s** | **179.584 s** | Eligible observed pair: cloud is **7.268 times Mac** and exceeds the **27.1799 s** limit. Parity target failed. |
+| Included local artifact generation | 4.782 s | 3.301 s | Both sets of three builds were fully cached: 6/6/7 steps, zero package compilation. |
+| Included compressed upload | 3.085 s | 146.780 s | Existing upload owner; the cloud 30-second transfer target remains unmet. |
+| Complete compressed main bundle | 11,162,077 bytes | 11,178,036 bytes | Actual upload-owner lengths; no bundle reread or repack. |
+| Included image admission | 0.939 s | 1.294 s | Completed images verified and loaded. |
+| Included service activation | 1.308 s | 1.634 s | Only Housekeeper recreated. |
+| Included standard validation | 4.954 s | 7.307 s | Selected-service acceptance passed on both. |
+
+The Mac command exited 0 with all 25 phases successful, release `20261013T095308Z`, source fingerprint `17a9145bcefbdc668b658f7c74c7c36ce00da7469927794243c96e609fe20665`. Independent acceptance verified the running image, all eleven stripped local Linux programs, eight installed programs, two received Tiny programs/receipts, served static roots and migration/config inputs. Compilation-only, duplicate and stale paths were absent. One admitted torrent/storage figures, zero requested deletions and all other 15 container identities were preserved. Mirror audit returned expected drift 3, guarded pull passed, only three public identity fields changed with all other/private fields preserved, and re-audit was clean. Runtime/source ownership returned; the temporary Mac engine was stopped, shared caches and global Docker context preserved.
+
+Cursor's enclosing command ran **10:00:05-10:03:05 UTC**, exited 0 with all 25 phases successful, and activated release `20261013T100010Z`. Its clean saved commit, public-source fingerprint `17a9145bcefbdc668b658f7c74c7c36ce00da7469927794243c96e609fe20665`, cache counts and required operation match Mac. This establishes the eligible observed warm comparison above; it does not establish compiler throughput or a hardware guarantee. The official assistant turn took **423 s**, including preparation and handover, distinct from the 179.584 s command and without a measured Mac-turn pair.
+
+ROOT's independent after-read closed all eleven acceptance checks: exact release/source/fingerprint, running image equal to the official Cursor receipt, healthy fresh status, one admitted torrent with zero waiting/rejected/requested deletions, unchanged storage and all other 15 container identities/images/start/running states. Mirror closure was clean with only three public identity changes and the private token/other fields preserved. The task Tailscale process was removed, the existing daemon preserved, and runtime ownership returned.
+
+Mac's compressed main bundle shrank **19,921,481 to 11,162,077 bytes (43.97%)**; Cursor's shrank **19,904,368 to 11,178,036 bytes (43.84%)**, with included cloud upload **239.731 to 146.780 s (38.77%)**. These are observed payload/upload reductions through the same full main owner. Warm whole commands are not qualified speed comparisons with the earlier fresh-compilation totals of 224.631/385.991 s. The current eligible parity and cloud transfer targets remain unmet.
+
+<details>
+<summary>All 25 phases in the latest runtime-only pair</summary>
+
+All phases returned `ok`; these durations are included in the whole-command clocks.
+
+| Phase | Mac seconds | Cursor seconds |
+| --- | ---: | ---: |
+| resolve_current_release | 0.129 | 0.374 |
+| snapshot_running_services | 2.237 | 4.331 |
+| package_release | 0.748 | 0.633 |
+| build_images | 4.782 | 3.301 |
+| mirror_push | 0.399 | 0.810 |
+| prepare_ticket_permissions | 0.279 | 0.722 |
+| prepare_host | 0.892 | 1.659 |
+| install_config_tools | 0.580 | 0.771 |
+| upload_release | 3.085 | 146.780 |
+| install_meshcentral_cert_runtime | 0.007 | 0.004 |
+| adopt_tiny_vless | 0.006 | 0.004 |
+| render_tunnels | 0.378 | 0.747 |
+| prepare_jellyfin | 0.007 | 0.004 |
+| prepare_compose | 0.694 | 0.902 |
+| load_images | 0.939 | 1.294 |
+| prepare_qbittorrent | 0.007 | 0.004 |
+| activate_services | 1.308 | 1.634 |
+| stabilize_limits | 1.475 | 1.747 |
+| restart_tiny_vless | 0.005 | 0.004 |
+| bootstrap_jellyfin | 0.006 | 0.004 |
+| publish_qbittorrent | 0.005 | 0.006 |
+| publish_jellyfin | 0.007 | 0.004 |
+| validate_release | 4.954 | 7.307 |
+| commit_tiny_vless | 0.007 | 0.003 |
+| post_deploy_maintenance | 0.497 | 0.556 |
+
+</details>
+
+### Earlier stripping and fresh-compilation observations
+
 Source `53f0ca3a180ddd3b2202382ef5ab8ade280f45f2` removes native release symbols and excludes stale `web-client/dist`, nested Mac metadata and Tuvuma design references from staging. No deployment path, dependency or option was added. The same nine Linux operator programs shrank from **18,721,568 to 14,677,744 bytes (21.6%)**; their Rust source, lockfile and Docker recipe were unchanged. Twenty rebuilt Mac programs shrank by **18.1%**; three checked help commands remained byte-for-byte identical. Infrastructure, logging and focused real staging/failure checks passed.
 
 The Mac completed one standard deployment, release `20261013T085010Z`, from clean saved source with all 25 phases successful. Its first new-profile build compiled dependencies for both operator packages; the Housekeeper image reused seven cached steps. The current release also includes the two required Tiny programs introduced by `ec06722d`: **eleven stripped Linux programs total**, plus two Tiny receipts. This larger program scope prevents claiming a full-bundle size win against the older nine-program Cursor package.
 
-| Latest standard Housekeeper deployment | Mac | Cursor | Qualification |
+| Earlier standard Housekeeper deployment | Mac | Cursor | Qualification |
 | --- | ---: | ---: | --- |
 | Whole command | **224.631 s** | **385.991 s** | Enclosing command, including access/cleanup; both passed. |
 | Included local artifact generation | 200.021 s | 101.141 s | Both compiled native programs; Housekeeper image cached. |
@@ -26,11 +83,11 @@ Cursor's command ran **09:00:46-09:07:12 UTC**, release `20261013T090052Z`; all 
 
 ROOT independently verified the final live image against Cursor's receipt, healthy Housekeeper, the same one admitted torrent/storage figures and zero requested deletions. All other 15 container identities, image IDs, start times and running states matched Mac's after-state. Final mirror audit/pull/exact review/re-audit passed: only release identity fields changed; all private and other release fields stayed identical. The 30-second transfer target remains unmet. The accepted routing tradeoff does not by itself explain this throughput.
 
-The next confirmed delivery simplification is to omit duplicated operator programs already handled by their verified installation/staging owners (**14,677,744 raw bytes**) and compilation-only source (**9,084,331 raw bytes**). These are inspected byte sets, not implemented exclusions or measured compressed savings. Keep runtime static assets and Tiny's source-bound verification files; adapt the existing fast-overlay closure before pruning source. Use the same upload owner rather than another deployment path.
+The runtime-only packing change above implements the delivery boundary through the same upload owner. This earlier comparison retains its original program scope, source fingerprints and cache conditions.
 
 
 <details>
-<summary>All 25 phases in the two latest completed commands</summary>
+<summary>All 25 phases in the earlier fresh-compilation comparison</summary>
 
 All phases returned `ok`; these durations are included in their whole-command clocks.
 
@@ -112,6 +169,10 @@ Its owned contexts were removed; no probe images or containers existed, and
 shared caches were preserved. Source checks for the seven build recipes and
 three developer callers passed, but this capacity failure leaves their complete
 managed-cloud build acceptance open.
+
+The subsequent live read-only Codex diagnostic found Docker **28.4 / API 1.51**, with `vfs` at `/var/lib/docker` on the root overlay. That filesystem reported **0 available bytes**, total **33,770,192,896**, used **32,827,494,400**, and **1,483,190 free inodes**. The visible Docker inventory contained one 4.421 MB image and 53 build-cache entries totaling 385.6 MB; it does not explain all root-filesystem usage. No supported capacity or driver control was offered. No build, prune, setting change or connection was attempted; the 84.936 s / exit 102 failed build remains a failure.
+
+The existing authorized server destination `192.0.2.1:22` still had **zero TCP domain/IP-range grants**, and no destination-grant tool was offered. Deployment requires provider review of the existing `192.0.2.1/32` destination and a replacement environment carrying that supported grant. Docker API compatibility and private-network enrollment do not establish writable build capacity or TCP deployment access.
 
 ## Historical development checks
 
@@ -229,7 +290,7 @@ No private ticket identity, date, code, screenshot, account data, journal conten
 
 - The cloud packaging failure remains 27.586034 s above. The old Mac installed-app reference failed in 0.7467205 s before its corrected 6.616861625 s proof; failure is not zero-time success.
 - Earlier bounded Android capacity attempts remain failures: 32.814 s setup/permission failure; 219.216260941 s observer/setup failure; 361.2372747170011 s attempt with an actual OOM kill. The last contained setup 248.502 s and check 112.735 s. These are private cloud capacity experiments, not completed server Android development or current speed references.
-- Mac and Cursor's current compressed `77bc94c` deployments both completed, and independent one-torrent count acceptance is closed. Their consumed public-source fingerprints and cache classes differ, so there is no eligible parity comparison. Cursor's 230.154 s upload and incomplete 45.002 s raw neutral-byte probe leave the cloud transfer requirement unmet. Codex's measured build-only command does not fill its blocked delivery cell.
+- Earlier `77bc94c` compressed deployments and independent one-torrent acceptance completed, but their differing public-source fingerprints/cache classes prevent parity comparison. The latest `2b414d9` warm pair is eligible and exceeds the 1.10 limit; its 146.780 s cloud upload remains above the transfer target. Codex's measured build-only command does not fill its storage/access-blocked delivery cell.
 - No complete timed develop -> useful publish -> artifact generation -> deployment -> normal handover journey exists. No aggregate is inferred by adding overlapping rows. A truly cold provider workspace/toolchain comparison and an isolated real Git push clock are also absent; the observed snapshot startup and useful publication clocks remain valid at their stated scope.
 
 The remaining entries are evidence limits, not instructions to repeat benchmarks. The user accepts the routing tradeoff. A future parity claim would still require equivalent consumed public inputs/cache conditions and whole-clock boundaries. Distinct artifact-family delivery and a complete useful journey have not been measured under one current qualified flow. Codex delivery still requires supported normal network access. No broad new matrix, artificial phone installation or additional deployment was performed for this update.
@@ -238,7 +299,7 @@ The remaining entries are evidence limits, not instructions to repeat benchmarks
 
 Use [Cloud development](CLOUD_DEVELOPMENT.md) for the build/deploy procedure and
 [deployment timing](DEPLOYMENT_TIMING_LOG.md) for its canonical private records.
-Both October 13 compressed runs have a successful finished record and all 25
+The earlier completed Mac/Cursor runs have a successful finished record and all 25
 successful phase records in operational logging. The reporter clock starts
 inside the deployment script; the larger whole-command clocks above include
 access preparation and cleanup.
