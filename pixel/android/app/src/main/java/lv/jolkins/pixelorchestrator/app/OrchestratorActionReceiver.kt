@@ -6,6 +6,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Process
 import android.util.Log
+import lv.jolkins.pixelorchestrator.app.ticket.TicketStreamService
 
 class OrchestratorActionReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent?) {
@@ -14,6 +15,22 @@ class OrchestratorActionReceiver : BroadcastReceiver() {
       return
     }
     val action = OrchestratorShellCommand.normalizeAction(intent?.getStringExtra(OrchestratorShellCommand.EXTRA_ACTION))
+    if (action == "ticket_adopt_current") {
+      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE ||
+        senderUidForLog() !in setOf(Process.ROOT_UID, Process.SHELL_UID)) {
+        Log.w(TAG, "command_rejected reason=adoption_sender_unverified")
+        return
+      }
+      val runId = intent?.getStringExtra(OrchestratorShellCommand.EXTRA_PIXEL_RUN_ID)?.trim().orEmpty()
+      if (!runId.matches(Regex("[A-Za-z0-9._:-]{1,96}"))) {
+        Log.w(TAG, "command_rejected reason=adoption_run_id_invalid")
+        return
+      }
+      if (!TicketStreamService.adoptCurrentIfRunning(runId)) {
+        Log.w(TAG, "command_rejected reason=adoption_owner_inactive")
+      }
+      return
+    }
     val component = intent?.getStringExtra(OrchestratorShellCommand.EXTRA_COMPONENT)?.trim().orEmpty()
     val pixelRunId = intent?.getStringExtra(OrchestratorShellCommand.EXTRA_PIXEL_RUN_ID)?.trim().orEmpty()
     val dryRun = intent?.getBooleanExtra(OrchestratorShellCommand.EXTRA_DRY_RUN, false) ?: false

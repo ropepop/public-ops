@@ -72,6 +72,54 @@ internal data class TicketSelfRecoveryResult(
   val ok: Boolean
 )
 
+@Serializable
+data class TicketCurrentAdoptionReceipt(
+  val runId: String = "",
+  val status: String = "idle",
+  val reason: String = ""
+)
+
+@Serializable
+internal data class TicketSupersededRecovery(
+  val runId: String,
+  val disposition: String = "SUPERSEDED",
+  val episode: TicketSelfRecoveryState
+)
+
+internal data class TicketCurrentAdoptionTransition(
+  val baseline: TicketSelfRecoveryState,
+  val superseded: TicketSupersededRecovery,
+  val receipt: TicketCurrentAdoptionReceipt
+)
+
+internal fun ticketCurrentAdoptionEligible(saved: TicketSelfRecoveryState): Boolean =
+  !saved.completed && saved.attention && saved.pending?.step == TicketSelfRecoveryStep.NAVIGATION &&
+    saved.pending.before.state == TicketVisualPhoneState.TICKET_LIST &&
+    saved.pending.navigationKind in setOf(TicketViviNavigationKind.UNUSED_DETAIL, TicketViviNavigationKind.ACTIVATED_DETAIL)
+
+internal fun ticketCurrentAdoptionTransition(
+  runId: String,
+  saved: TicketSelfRecoveryState,
+  first: TicketVisualActionObservation,
+  next: TicketVisualActionObservation
+): TicketCurrentAdoptionTransition? {
+  if (!runId.matches(Regex("[A-Za-z0-9._:-]{1,96}")) || !ticketCurrentAdoptionEligible(saved) ||
+    first.state != TicketVisualPhoneState.UNACTIVATED_DETAIL ||
+    !ticketViviReauthTerminalReadyObservation(first) || first.detailCardAnchor.isBlank() ||
+    next.state != TicketVisualPhoneState.UNACTIVATED_DETAIL ||
+    !ticketViviReauthTerminalReadyObservation(next) || next.detailCardAnchor != first.detailCardAnchor ||
+    next.probeId <= first.probeId || next.captureGeneration != first.captureGeneration ||
+    first.captureStartUs <= 0L || next.captureStartUs <= first.captureStartUs ||
+    !ticketVisualObservationsAgree(first, next)) return null
+  val identity = ticketSelfRecoveryIdentity(next) ?: return null
+  return TicketCurrentAdoptionTransition(
+    TicketSelfRecoveryState(original = identity, completed = true,
+      reason = "ticket_action_current_adopted"),
+    TicketSupersededRecovery(runId, episode = saved),
+    TicketCurrentAdoptionReceipt(runId, "succeeded", "ticket_current_adopted")
+  )
+}
+
 private fun ticketSelfRecoveryRestored(
   state: TicketSelfRecoveryState,
   observation: TicketVisualActionObservation

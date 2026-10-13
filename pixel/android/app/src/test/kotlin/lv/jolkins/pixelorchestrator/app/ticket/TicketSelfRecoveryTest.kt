@@ -124,6 +124,38 @@ class TicketSelfRecoveryTest {
     }
   }
 
+  @Test fun explicitCurrentAdoptionPreservesUncertainOldEpisodeAndRequiresReadyCurrentPair() = runBlocking {
+    val uncertain = Harness().apply { dispatchResult = false }
+    val saved = uncertain.run(list(1, card())).state
+    val first = detail(2, card = "chosen_current").copy(
+      currentAnchor = "d_" + "b".repeat(28), captureGeneration = 1, captureStartUs = 200_000L)
+    val next = first.copy(probeId = 3, captureStartUs = 300_000L)
+    val transition = ticketCurrentAdoptionTransition("operator-choice-1", saved, first, next)!!
+    assertEquals(ticketSelfRecoveryIdentity(next), transition.baseline.original)
+    assertTrue(transition.baseline.completed)
+    assertFalse(transition.baseline.attention)
+    assertNull(transition.baseline.pending)
+    assertEquals("SUPERSEDED", transition.superseded.disposition)
+    assertEquals(saved, transition.superseded.episode)
+    assertTrue(transition.superseded.episode.attention)
+    assertFalse(transition.superseded.episode.completed)
+    assertNotNull(transition.superseded.episode.pending)
+    assertEquals(TicketCurrentAdoptionReceipt("operator-choice-1", "succeeded", "ticket_current_adopted"), transition.receipt)
+    assertNull(ticketCurrentAdoptionTransition("operator-choice-1", saved.copy(completed = true), first, next))
+    assertNull(ticketCurrentAdoptionTransition("operator-choice-1", saved.copy(pending = saved.pending!!.copy(
+      step = TicketSelfRecoveryStep.RESTART)), first, next))
+    for (unproved in listOf(next.copy(state = TicketVisualPhoneState.ACTIVATED_DETAIL, sliderBounds = null),
+        next.copy(sliderBounds = null), next.copy(detailCardAnchor = ""),
+        next.copy(detailCardAnchor = "other"), next.copy(currentAnchor = anchor),
+        next.copy(captureGeneration = 2), next.copy(probeId = first.probeId),
+        next.copy(captureStartUs = first.captureStartUs))) {
+      assertNull(ticketCurrentAdoptionTransition("operator-choice-1", saved, first, unproved))
+    }
+    assertNull(ticketCurrentAdoptionTransition("operator-choice-1", saved, first.copy(detailCardAnchor = ""), next))
+    assertEquals(listOf(unused), uncertain.taps)
+    assertEquals(0, uncertain.restarts)
+  }
+
   @Test fun newEpisodeUsesNewestRememberedTicketAndRetainsSavedIdentityWhenMemoryIsAbsent() = runBlocking {
     val detailB = detail(3, card = "remembered_b").copy(currentAnchor = "d_" + "b".repeat(28))
     val remembered = ticketSelfRecoveryIdentity(detailB)

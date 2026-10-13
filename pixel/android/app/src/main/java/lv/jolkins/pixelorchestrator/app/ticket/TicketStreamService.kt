@@ -46,6 +46,7 @@ import lv.jolkins.pixelorchestrator.app.SupervisorService
 import lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationPreferencesStore
 import lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationServiceBridge
 import lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationTicketInputFence
+import lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationRootPhysicalTouchState
 import lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationViviAuthSurface
 import lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationViviLoginField
 import lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationViviLogoutClickTarget
@@ -195,6 +196,9 @@ class TicketStreamService : Service() {
   @Volatile private var selfRecoveryObservedAnchor = ""
   @Volatile private var selfRecoveryPriorObservation: TicketVisualActionObservation? = null
   @Volatile private var selfRecoveryRemembered: TicketSelfRecoveryIdentity? = null
+  @Volatile private var currentTicketAdoptionReceipt = TicketCurrentAdoptionReceipt()
+  @Volatile private var activeCurrentTicketAdoptionRunId = ""
+  @Volatile private var currentTicketAdoptionSaveUnproved = false
   @Volatile private var selfRecoveryActionObservation: Pair<String, TicketVisualActionObservation>? = null
   @Volatile private var ticketVisualActionJobOwnershipActive: Boolean = false
   @Volatile private var ticketVisualActionCaptureLeaseActive: Boolean = false
@@ -388,6 +392,7 @@ class TicketStreamService : Service() {
 
   override fun onCreate() {
     super.onCreate()
+    runningService = this
     serviceScope.launch {
       PhoneAutomationServiceBridge.accessibilityAvailability.collect { connected ->
         phoneControlState.invalidate(
@@ -490,6 +495,7 @@ class TicketStreamService : Service() {
   override fun onBind(intent: Intent?): IBinder? = null
 
   override fun onDestroy() {
+    if (runningService === this) runningService = null
     serviceLifecycleStopping = true
     secureCaptureStartupReady = false
     secureCaptureStartupReconciled.complete(false)
@@ -3372,6 +3378,7 @@ class TicketStreamService : Service() {
   }
 
   private fun persistTicketSelfRecovery(value: TicketSelfRecoveryState): Boolean {
+    if (currentTicketAdoptionSaveUnproved) return false
     val preferences = getSharedPreferences("ticket_self_recovery", Context.MODE_PRIVATE)
     val encoded = json.encodeToString(value)
     if (!preferences.edit().putString("episode", encoded).commit() ||
@@ -3380,8 +3387,166 @@ class TicketStreamService : Service() {
     return true
   }
 
+  private fun requestCurrentTicketAdoption(runId: String) {
+    if (!runId.matches(Regex("[A-Za-z0-9._:-]{1,96}"))) return
+    serviceScope.launch {
+      if (currentTicketAdoptionSaveUnproved) return@launch
+      // SharedPreferences exposes an in-memory commit before disk completion. Duplicates
+      // observe this owner's published receipt, never that in-progress map.
+      if (activeCurrentTicketAdoptionRunId == runId) return@launch
+      val preferences = getSharedPreferences("ticket_self_recovery", Context.MODE_PRIVATE)
+      val receiptKey = "adoption_receipt:$runId"
+      fun existingReceipt(): TicketCurrentAdoptionReceipt? = preferences.getString(receiptKey, null)?.let {
+        val receipt = runCatching { json.decodeFromString<TicketCurrentAdoptionReceipt>(it) }.getOrNull()
+        when {
+          receipt == null || receipt.runId != runId || receipt.status !in setOf("running", "succeeded", "failed") ->
+            TicketCurrentAdoptionReceipt(runId, "unproved", "ticket_adoption_receipt_unproved")
+          receipt.status == "running" && activeCurrentTicketAdoptionRunId != runId ->
+            TicketCurrentAdoptionReceipt(runId, "unproved", "ticket_adoption_interrupted")
+          else -> receipt
+        }
+      }
+      fun saveReceipt(receipt: TicketCurrentAdoptionReceipt): Boolean {
+        val encoded = json.encodeToString(receipt)
+        currentTicketAdoptionReceipt = receipt
+        return preferences.edit().putString(receiptKey, encoded)
+          .putString("adoption_latest_receipt", encoded).commit() && preferences.getString(receiptKey, null) == encoded
+      }
+      val handled = controlCodePhoneMutationLane.tryWithOwnership {
+        if (currentTicketAdoptionSaveUnproved) return@tryWithOwnership true
+        existingReceipt()?.let { currentTicketAdoptionReceipt = it; return@tryWithOwnership true }
+        activeCurrentTicketAdoptionRunId = runId
+        if (!saveReceipt(TicketCurrentAdoptionReceipt(runId, "running", "ticket_adoption_started"))) {
+          currentTicketAdoptionReceipt = TicketCurrentAdoptionReceipt(runId, "failed", "ticket_adoption_save_failed")
+          activeCurrentTicketAdoptionRunId = ""
+          return@tryWithOwnership true
+        }
+        val saved = loadTicketSelfRecovery()
+        if (!ticketCurrentAdoptionEligible(saved) || !ticketSelfRecoveryAvailable()) {
+          saveReceipt(TicketCurrentAdoptionReceipt(runId, "failed", "ticket_adoption_ineligible"))
+          activeCurrentTicketAdoptionRunId = ""
+          return@tryWithOwnership true
+        }
+        val epoch = streamEpoch
+        val generation = rootHardwareH264CaptureEngine.currentCaptureGeneration
+        var inputFence: PhoneAutomationTicketInputFence? = null
+        var touchFence: PhoneAutomationRootPhysicalTouchState? = null
+        fun touchUnchanged(): Boolean = touchFence?.let { before ->
+          val now = PhoneAutomationServiceBridge.currentRootPhysicalTouchState()
+          before.available && !before.active && now.available && !now.active &&
+            now.touchBeginCount == before.touchBeginCount && now.changedAtElapsedMillis == before.changedAtElapsedMillis
+        } == true
+        fun sourceCurrent(observation: TicketVisualActionObservation): Boolean =
+          ticketSelfRecoveryAvailable("ticket_adopt_current") && !ticketVisualActionJobOwnershipActive &&
+            loadTicketVisualActionJournal().actionId.isBlank() && loadTicketSelfRecovery() == saved &&
+            epoch > 0L && generation > 0L && streamEpoch == epoch && observation.captureGeneration == generation &&
+            rootHardwareH264CaptureEngine.currentCaptureGeneration == generation &&
+            ticketVisualObservationIsFreshForDispatch(observation, SystemClock.elapsedRealtime(), TICKET_CONTROL_OBSERVATION_TTL_MILLIS) &&
+            touchUnchanged()
+        suspend fun current(observation: TicketVisualActionObservation): Boolean =
+          sourceCurrent(observation) && inputFence?.let { PhoneAutomationServiceBridge.ticketInputFenceIsCurrent(it) } == true &&
+            sourceCurrent(observation)
+        val lease = newTicketPanelDarkLease("ticket_adopt_current")
+        ticketVisualActionCaptureLeaseActive = true
+        activeTicketActionPanelDarkLease = lease
+        var finalized = false
+        var committed = false
+        var atomicSaveAttempted = false
+        var failure = "ticket_adoption_timeout"
+        try {
+          withTimeoutOrNull(30_000L) {
+            failure = "ticket_adoption_panel_unproved"
+            if (!lease.acquire()) return@withTimeoutOrNull
+            inputFence = PhoneAutomationServiceBridge.captureTicketInputFence(TicketScreenConfig.VIVI_PACKAGE)
+            touchFence = PhoneAutomationServiceBridge.currentRootPhysicalTouchState()
+            failure = "ticket_adoption_observation_missing"
+            val first = awaitStableTicketVisualActionObservation("ticket_adopt_current_first", TICKET_ACTION_V3_VISUAL_TIMEOUT_MILLIS)
+              ?: return@withTimeoutOrNull
+            failure = "ticket_adoption_authority_changed"
+            if (!current(first) || !lease.beforeMutationAllowed() || !current(first)) return@withTimeoutOrNull
+            failure = "ticket_adoption_pair_unproved"
+            val next = awaitStableTicketVisualActionObservation("ticket_adopt_current_next", TICKET_ACTION_V3_VISUAL_TIMEOUT_MILLIS)
+              ?: return@withTimeoutOrNull
+            val chosen = ticketCurrentAdoptionTransition(runId, saved, first, next)?.baseline?.original
+              ?: return@withTimeoutOrNull
+            failure = "ticket_adoption_authority_changed"
+            if (!current(first) || !current(next) || !lease.beforeMutationAllowed() ||
+              !current(first) || !current(next)) return@withTimeoutOrNull
+            failure = "ticket_adoption_finalization_unproved"
+            val safe = withContext(NonCancellable) {
+              finalized = true
+              lease.releaseAfterFinalConvergence("ticket_current_adoption").safe
+            }
+            if (!safe) return@withTimeoutOrNull
+            // Panel restoration can consume picture freshness. Prove the same chosen detail again
+            // after finalization, keeping the original touch fence and capture owner throughout.
+            failure = "ticket_adoption_final_pair_unproved"
+            val finalFirst = awaitStableTicketVisualActionObservation("ticket_adopt_current_final_first", TICKET_ACTION_V3_VISUAL_TIMEOUT_MILLIS)
+              ?: return@withTimeoutOrNull
+            if (!ticketSelfRecoveryIdentityMatches(chosen, finalFirst) || !current(finalFirst)) return@withTimeoutOrNull
+            val finalNext = awaitStableTicketVisualActionObservation("ticket_adopt_current_final_next", TICKET_ACTION_V3_VISUAL_TIMEOUT_MILLIS)
+              ?: return@withTimeoutOrNull
+            val transition = ticketCurrentAdoptionTransition(runId, saved, finalFirst, finalNext) ?: return@withTimeoutOrNull
+            if (!ticketSelfRecoveryIdentityMatches(chosen, finalNext)) return@withTimeoutOrNull
+            failure = "ticket_adoption_authority_changed"
+            if (!current(finalFirst) || !current(finalNext)) return@withTimeoutOrNull
+            failure = "ticket_adoption_save_unproved"
+            val baseline = json.encodeToString(transition.baseline)
+            val superseded = json.encodeToString(transition.superseded)
+            val receipt = json.encodeToString(transition.receipt)
+            val supersededKey = "superseded_episode:$runId"
+            failure = "ticket_adoption_authority_changed"
+            if (!current(finalFirst) || !current(finalNext) ||
+              !sourceCurrent(finalFirst) || !sourceCurrent(finalNext)) return@withTimeoutOrNull
+            failure = "ticket_adoption_save_unproved"
+            atomicSaveAttempted = true
+            if (!preferences.edit().putString("episode", baseline)
+                .putString(supersededKey, superseded).putString(receiptKey, receipt)
+                .putString("adoption_latest_receipt", receipt).commit() ||
+              preferences.getString("episode", null) != baseline ||
+              preferences.getString(supersededKey, null) != superseded ||
+              preferences.getString(receiptKey, null) != receipt ||
+              preferences.getString("adoption_latest_receipt", null) != receipt) return@withTimeoutOrNull
+            selfRecoveryState = transition.baseline
+            selfRecoveryRemembered = transition.baseline.original
+            selfRecoveryObservedAnchor = "${finalNext.state.wireName}:${finalNext.currentAnchor}"
+            currentTicketAdoptionReceipt = transition.receipt
+            committed = true
+            viviStateMemory.record(finalNext.toRecoveryState(), null, "operator_current_adoption", "ticket_current_adopted")
+            updateTicketSessionState(TICKET_SESSION_LIVE, "ticket_action_current_adopted")
+          }
+        } catch (cancelled: CancellationException) {
+          failure = "ticket_adoption_interrupted"
+          throw cancelled
+        } catch (_: Throwable) {
+          failure = "ticket_adoption_failed"
+        } finally {
+          withContext(NonCancellable) {
+            if (!finalized) lease.releaseAfterFinalConvergence("ticket_current_adoption_aborted")
+            activeTicketActionPanelDarkLease = null
+            ticketVisualActionCaptureLeaseActive = false
+            activeCurrentTicketAdoptionRunId = ""
+            if (!committed) {
+              // commit() can update SharedPreferences memory before a disk failure. A second
+              // receipt-only write could flush an unproved new baseline; retain the old cache.
+              if (atomicSaveAttempted) {
+                currentTicketAdoptionSaveUnproved = true
+                currentTicketAdoptionReceipt = TicketCurrentAdoptionReceipt(runId, "unproved", "ticket_adoption_save_unproved")
+                failure = "ticket_adoption_save_unproved"
+              } else saveReceipt(TicketCurrentAdoptionReceipt(runId, "failed", failure))
+              updateTicketSessionState(TICKET_SESSION_NEEDS_ATTENTION, failure)
+            }
+          }
+        }
+        true
+      }
+      if (handled == null && activeCurrentTicketAdoptionRunId != runId && !currentTicketAdoptionSaveUnproved)
+        currentTicketAdoptionReceipt = TicketCurrentAdoptionReceipt(runId, "failed", "ticket_adoption_busy")
+    }
+  }
+
   private fun ticketSelfRecoveryAvailable(actionId: String = ""): Boolean {
-    if (!streamActive || !secureCaptureStartupReady || serviceLifecycleStopping || ticketColdRestartBlocked ||
+    if (currentTicketAdoptionSaveUnproved || !streamActive || !secureCaptureStartupReady || serviceLifecycleStopping || ticketColdRestartBlocked ||
       viviReauthCaptureLeaseActive || viviReauthSnapshot.status == "running" ||
       ticketSpacetimeControlCodeRequestActive() || controlCodeRequestActive() || controlCodeModeActive ||
       SystemClock.elapsedRealtime() < controlCodeTransitionGraceUntilMillis || ticketSessionState == TICKET_SESSION_CONTROL_EXIT ||
@@ -5878,6 +6043,13 @@ class TicketStreamService : Service() {
       },
       hardwareH264 = hardwareCapture,
       recovery = recoverySnapshot,
+      currentTicketAdoption = currentTicketAdoptionReceipt.takeIf { it.runId.isNotBlank() }
+        ?: getSharedPreferences("ticket_self_recovery", Context.MODE_PRIVATE).getString("adoption_latest_receipt", null)?.let {
+          runCatching { json.decodeFromString<TicketCurrentAdoptionReceipt>(it) }.getOrNull()?.let { receipt ->
+            if (receipt.status == "running" && activeCurrentTicketAdoptionRunId != receipt.runId)
+              receipt.copy(status = "unproved", reason = "ticket_adoption_interrupted") else receipt
+          } ?: TicketCurrentAdoptionReceipt(status = "unproved", reason = "ticket_adoption_receipt_unproved")
+        } ?: TicketCurrentAdoptionReceipt(),
       ticketState = TicketControlStateHealth(
         state = ticketSessionState,
         stateAgeMillis = ageMillis(ticketSessionStateChangedAtMillis, nowMillis),
@@ -7702,6 +7874,15 @@ class TicketStreamService : Service() {
   }
 
   companion object {
+    @Volatile private var runningService: TicketStreamService? = null
+
+    internal fun adoptCurrentIfRunning(runId: String): Boolean {
+      val owner = runningService ?: return false
+      if (!owner.streamActive || owner.serviceLifecycleStopping) return false
+      owner.requestCurrentTicketAdoption(runId)
+      return true
+    }
+
     private const val SERVER_BACKLOG = 4
     private const val SOCKET_TIMEOUT_MILLIS = 30_000
     private const val MAX_HEADER_LINE_BYTES = 131_072

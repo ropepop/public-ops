@@ -58,6 +58,7 @@ data class TicketStreamHealth(
   val actionPanelDarkLease: TicketActionPanelDarkLeaseHealth = TicketActionPanelDarkLeaseHealth(),
   val hardwareH264: TicketHardwareH264Health = TicketHardwareH264Health(),
   val recovery: TicketRecoveryHealth = TicketRecoveryHealth(),
+  val currentTicketAdoption: TicketCurrentAdoptionReceipt = TicketCurrentAdoptionReceipt(),
   val message: String
 )
 

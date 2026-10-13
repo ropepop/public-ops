@@ -299,6 +299,16 @@ After capture-owner recreation, retained navigation may settle only from two new
 agreeing observations in the current capture generation under one unchanged input
 fence and panel lease. The saved pre-dispatch observation remains immutable intent;
 its coordinates never authorize redispatch, and the original ticket and budgets remain.
+The exact detail fingerprint is private to one capture-helper process; a stable
+validity-period card anchor cannot prove the same ticket after that process changes.
+A root/shell-authenticated local `ticket_adopt_current` command with a durable run ID
+can instead adopt the human-selected, currently visible unused detail as a new target.
+It requires fresh full agreeing pictures under one input fence and capture owner,
+safe panel finalization, and a second fresh pair matching the chosen exact detail.
+One atomic save publishes the new baseline and terminal receipt while preserving
+the unresolved old episode unchanged under a run-specific `SUPERSEDED` record.
+The command sends no phone input or restart; repeated or unproved run IDs cannot
+adopt again, and public health exposes only the receipt's run ID, status and reason.
 Detailed success-phase maps are removed from control-code input, observation and cleanup.
 Overall request duration and first-input initiation remain measured; action timing
 retains admission, input and completion. This does not change exact-result
