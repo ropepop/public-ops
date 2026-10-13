@@ -40,9 +40,11 @@ retired phone workloads or change working account/access identities.
 6. Remove superseded implementations and build routes after accepted cutovers.
 
 The first artifact implementation exports Housekeeper's executable and public
-CA bundle with a checked manifest into an immutable release. Source checks and
-isolated runtime acceptance passed; live publication and delivery are pending.
-Its current Rust compiler is transitional and will be replaced by the Go port.
+CA bundle with a checked manifest into an immutable release. Source checks,
+isolated runtime acceptance and the ordinary live deployment passed. A first
+activation failure exercised automatic rollback; the corrected release passed
+server admission and health with read-only release mounts. Its current Rust
+compiler is transitional and will be replaced by the Go port.
 
 ## Artifact and acceptance contract
 

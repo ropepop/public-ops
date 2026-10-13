@@ -6,6 +6,51 @@ This table preserves measured outcomes, including failures. Passing a source che
 
 ## Current proof and targets
 
+### First executable bundle: Housekeeper
+
+Release `20261013T194900Z` serves clean source
+`664b30363e4fac70af8120a65e0bb94a34c62e05` and public source fingerprint
+`17766fede817743afeffa4b1a48ba90496dd67fd3aeb23af907d2f22049dd5a5`.
+The Mac built the executable and public certificate bundle. The server verified
+their manifest and ran them from read-only immutable release mounts using the
+pinned Alpine runtime; no server compilation or custom Housekeeper image was
+needed. Housekeeper remains Rust in this first pipeline checkpoint.
+
+| Standard Housekeeper operation | Mac seconds | Cursor | Codex | Qualification |
+| --- | ---: | --- | --- | --- |
+| First whole deployment | **87.033724** | Not measured | Not measured | Failed activation; automatic rollback and rollback validation passed. |
+| Corrected whole deployment | **74.057216** | Not measured | Not measured | Exit 0; all ordinary phases passed. |
+| Included local artifact generation | 47.789 | Not measured | Not measured | Transitional Rust application and operations tools; inherited caches. |
+| Complete compressed release | 2,865,023 bytes | Not measured | Not measured | Bundle includes a 4,610,048-byte executable and 217,769-byte public CA file. |
+| Included upload | **3.325** | Not measured | Not measured | Existing SSH owner; network phase reported separately. |
+| Included component admission | 1.258 | Not measured | Not measured | Exact manifest, Linux/amd64 target, read-only mounts and pinned runtime. |
+| Included activation | 1.447 | Not measured | Not measured | Only Housekeeper recreated. |
+| Included standard validation | 4.360 | Not measured | Not measured | Exit 0 within deployment. |
+
+The first candidate `20261013T193914Z` at source `cf6bdcbd` passed upload and
+component admission, then failed because the server's normalized Compose model
+omits explicit false `create_host_path`. The original validator rejected that
+representation. It restored release `20261013T165539Z`: rollback took 1.352 s
+and its validation 2.756 s. The primary fixture reproduced that failure before
+the repair. Both executable and CA mounts now accept omitted or Boolean false
+while rejecting true and invalid types. The final infrastructure and logging
+gates passed, including 86 artifact cases; no security configuration changed.
+
+The corrected container is healthy, running as `1001:1001`, with read-only
+root and mounts, 0.20 CPU, 128 MiB and no swap or restarts. Other container
+identities, including qBittorrent, Ticket, the analyzer and separate VPN, stayed
+unchanged in this successful attempt. The analyzer's pre-existing unhealthy
+state is a model-rate-limit processing failure; it was retained and not restarted.
+Mirror closure completed the expected release-record audit, guarded pull, exact
+diff review and clean re-audit. Only the release identity and mirror manifest
+changed. The unrelated `error.log` was untouched.
+
+Whole-command UTC boundaries: failure `19:39:13.956302–19:40:40.990135`,
+success `19:49:00.334890–19:50:14.393933`. These are different-source single
+observations with inherited caches, not an eligible speed comparison or cloud
+parity proof. No phone action or signed-in browser journey was needed for this
+Housekeeper-only release.
+
 ### Ticket cryptography: shared backend without custom initialization
 
 Current Ticket release `20261013T165539Z` serves clean source `29edf8e728fa2890aa57d5c06ac85ae51ecdb74e`, public fingerprint `f6764d43b74343a60e99d33ddd0df75919d1b3c262e392d091e20602ad127cd8`, and the retained v236 PWA. Exactly the two dependency declarations and their lockfiles changed: Reqwest 0.13.5 selects the AWS-LC backend already required for signing. No custom provider initialization, token-signing code or new test system was added. Active Mac ARM and Linux amd64 feature trees contain no Ring and one preserved AWS-LC version per service; inactive optional Ring lockfile entries remain. Existing OpenSSL consumers still require OpenSSL.
