@@ -78,6 +78,17 @@ build, and a cached Alpine runtime layer. That cache difference, not the shared
 fingerprint alone, is why the 132.918 s and 24.772 s runs are not an eligible
 pair.
 
+Cursor closed the expected release-record audit, guarded pull, exact three-file
+diff and clean re-audit, then published the handover to shared `main` in
+**3.693857 s**, `20:35:37.081616–20:35:40.775506Z`, exit 0.
+ROOT received `ff78fc9418bb0d970d510c5d0ae4951ce0295730`; the source remained
+clean apart from the retained unrelated `error.log`, and the Mac mirror audit
+was clean. The cloud task's original SSH config was absent again and its private
+network lock was released. This proves cloud build, delivery and Git publication
+through the existing repository workflow; it does not prove Codex TCP access or
+a speed win. The 51.463-second upload is a measured remaining cost, not a claim
+that the cloud meets the 41 MB / 30-second target.
+
 | Single live resource observation | Prior Rust | Go | Qualification |
 | --- | ---: | ---: | --- |
 | Process resident memory | 5,480 KiB | 10,448 KiB | Different container ages; no controlled workload benchmark. |
