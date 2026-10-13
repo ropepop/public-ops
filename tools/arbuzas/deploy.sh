@@ -2674,7 +2674,7 @@ copy_tree_into_release() {
       --exclude='target' \
       --exclude="${path}/.artifacts" \
       --exclude="${path}/.codex-tmp" \
-      --exclude="${path}/.DS_Store" \
+      --exclude='.DS_Store' \
       --exclude="${path}/.env" \
       --exclude="${path}/.env.*" \
       --exclude="${path}/.gradle" \
@@ -2701,6 +2701,8 @@ copy_tree_into_release() {
       --exclude="${path}/data/public-bundles" \
       --exclude="${path}/data/schedules/*.json" \
       --exclude="${path}/spacetimedb/dist" \
+      --exclude="${path}/web-client/dist" \
+      --exclude='workloads/tuvuma/design' \
       --exclude="${path}/tmp" \
       --exclude="${path}/web-client/src/generated" \
       -cf - "${path}"
