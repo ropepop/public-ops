@@ -25,15 +25,15 @@ It necessarily built a fresh package because the preceding release's source
 did not match. Matching-provider reuse still needs its live measurement.
 
 | Operation | Mac fresh release | Cursor matching reuse | Codex | Qualification |
-| --- | ---: | --- | --- | --- |
-| Whole standard deployment | **27.868130 s** | Awaiting live proof | Not measured | `21:36:15.583354–21:36:43.451704Z`, exit 0. |
-| Included local generation | **4.823 s** | Awaiting live proof | Not measured | Native Rust operations cache reused. |
-| Included configuration-tool installation | **5.378 s** | Awaiting live proof | Not measured | First receipt after the reporter's Cargo retirement. |
-| Complete release archive | **3,743,081 bytes** | Awaiting live proof | Not measured | Actual uploader's recorded length. |
-| Included upload | **2.969 s** | Awaiting live proof | Not measured | Network phase. |
-| Included component admission | **1.094 s** | Awaiting live proof | Not measured | Verified executable and runtime probe. |
-| Included activation | **1.219 s** | Awaiting live proof | Not measured | Housekeeper only. |
-| Included standard validation | **3.792 s** | Awaiting live proof | Not measured | Passed within deployment. |
+| --- | ---: | ---: | --- | --- |
+| Whole standard deployment | **27.868130 s** | **74.341637 s** | Not measured | Different work: Mac built the package; Cursor reused it. Not an eligible speed pair. |
+| Included local generation | **4.823 s** | **32.288 s** | Not measured | Mac reused Rust operations tools. Cursor compiled `arbuzas-tools` once and skipped Housekeeper Go/CA. |
+| Included configuration-tool installation | **5.378 s** | **0.775 s** | Not measured | Existing installed tools. |
+| Complete release archive | **3,743,081 bytes** | **492,524 bytes** | Not measured | Cursor omitted the retained Housekeeper package from upload. |
+| Included upload | **2.969 s** | **10.272 s** | Not measured | Network phase. |
+| Included component admission | **1.094 s** | **1.379 s** | Not measured | Verified executable and runtime probe. |
+| Included activation | **1.219 s** | **1.615 s** | Not measured | Housekeeper only. |
+| Included standard validation | **3.792 s** | **6.346 s** | Not measured | Passed within deployment. |
 
 The running file remains the 6,844,578-byte Go executable
 `04c3f1cecc6778fa3946cfb106f28ef001ac9c7b941c0343ba90ba0fd05ac981`.
@@ -43,6 +43,28 @@ and the separate VPN retained their identities. The expected release-record
 drift was pulled, its three public identity-field changes and manifest checksum
 were reviewed, and the re-audit was clean. System-directory ownership stayed
 root:root/0755 after the maintenance correction below.
+
+Cursor release `20261013T214353Z` checked out clean
+`d0e95bdb4d4e6e03022b258b8092c4fe2774df43` and kept public fingerprint
+`36a1d656323df394e3d4a5c1bc71ef6a223a4e2a8b10ae8e0cc45dd140452b60`.
+The wrapper clock was `21:43:48.049970–21:45:02.391661Z`, exit 0. The owner's
+nested total was 67.858 s and is not added to that clock. The log recorded
+`Reusing the verified housekeeper package for the exact public source`; there
+was no Housekeeper Go build or Alpine CA export. Tiny's build step was cached,
+and one `arbuzas-tools` compilation ran. The uploaded archive was 492,524 bytes.
+The cloned manifest still says release `20261013T213615Z` and the same
+fingerprint. The package and running file are the same 6,844,578-byte executable,
+`04c3f1cecc6778fa3946cfb106f28ef001ac9c7b941c0343ba90ba0fd05ac981`.
+New container `5173625a65ef` replaced `bc6b168395c9`; it is healthy, user
+`1001:1001`, read-only, 0.20 CPU, 128 MiB with equal memory and swap limits,
+zero restarts and no OOM. Release directory `20261013T213615Z` remains. All 14
+nonselected Compose IDs and separate Tiny `4342bf6aa77a` were unchanged.
+`satiksme_analyzer` `18db08fef039` stayed unhealthy from the existing
+model-rate-limit failure and was not restarted. The eight restored system
+directories remained `0:0:755`, and `/usr/local/libexec/arbuzas-memory-report`
+remained root-owned mode `0755`. Mirror audit found only `release.env`, the
+pull changed the release ID, source commit, that file's manifest checksum and
+`updatedEpochSeconds`, and the re-audit was clean.
 
 ### Go memory reporter: local build and host installation
 
