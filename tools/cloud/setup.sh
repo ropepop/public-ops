@@ -30,7 +30,7 @@ provision_linux() {
       automation) ;;
       housekeeper) go_needed=1 ;;
       pixel-keyboard-container) container_needed=1 ;;
-      infra) native=1; container_needed=1 ;;
+      infra) native=1; container_needed=1; go_needed=1 ;;
       pixel-*) native=1; pixel_needed=1 ;;
       *) native=1 ;;
     esac
@@ -561,6 +561,7 @@ for component in $components; do
       module_prepare workloads/operational-logging/spacetimedb
       cargo_prepare workloads/operational-logging/reporter ;;
     infra)
+      require_tool go
       require_tool docker
       docker buildx version >/dev/null || { echo 'Docker Buildx is unavailable.' >&2; exit 1; }
       docker image save --help | grep -Fq -- '--platform' || { echo 'Local image artifacts require a Docker client with image save --platform support.' >&2; exit 1; }

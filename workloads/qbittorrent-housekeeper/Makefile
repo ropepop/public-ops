@@ -1,6 +1,7 @@
 .PHONY: test vet build linux image check
 
 export GOTOOLCHAIN := go1.26.7
+export GOENV := off
 export CGO_ENABLED := 0
 export GOFLAGS :=
 export GOWORK := off

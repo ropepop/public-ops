@@ -282,6 +282,8 @@ with tempfile.TemporaryDirectory(prefix="release-source-e2e-", dir="/tmp") as di
         "workloads/ticket-remote/web-client/src/generated/synthetic.ts",
         "workloads/train-bot/data/schedules/synthetic.json",
         "tools/example.invalid/rust/target/synthetic",
+        "tools/example.invalid/go/bin/arbuzas-memory-report",
+        "tools/example.invalid/go/bin/arbuzas-memory-report-native",
         "tools/example.invalid/rust/tests/__pycache__/synthetic.pyc",
         "workloads/qbittorrent-housekeeper/tests/__pycache__/synthetic.pyc",
         "workloads/satiksme-bot/nested/node_modules/synthetic",

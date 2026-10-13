@@ -12,7 +12,8 @@ HOST_MIRROR_PROFILE="${ARBUZAS_HOST_MIRROR_PROFILE:-arbuzas}"
 REMOTE_RELEASES_ROOT="/etc/example.invalid/releases"
 REMOTE_CURRENT_LINK="/etc/example.invalid/current"
 LOCAL_RELEASE_GC_SCRIPT="${SCRIPT_DIR}/local_release_gc.sh"
-MEMORY_REPORT_MANIFEST="${SCRIPT_DIR}/rust/Cargo.toml"
+MEMORY_REPORT_SOURCE="${SCRIPT_DIR}/go"
+MEMORY_REPORT_LOCAL_TOOL="${MEMORY_REPORT_SOURCE}/bin/arbuzas-memory-report-native"
 TAILSCALE_ROUTE_REMOTE_TOOL="/usr/local/libexec/arbuzas-tailscale-route"
 DEPLOYMENT_VALIDATE_LOCAL_TOOL="${SCRIPT_DIR}/rust/target/release/arbuzas-deployment-validate"
 DEPLOYMENT_VALIDATE_REMOTE_TOOL="/usr/local/libexec/arbuzas-deployment-validate"
@@ -479,7 +480,7 @@ build_local_native_tools() {
     local_docker buildx version >/dev/null || { echo 'Active-machine native builds require the Docker Buildx plugin' >&2; exit 1; }
     for program in "$@"; do
       case "${program}" in
-        arbuzas-qbittorrent-config|arbuzas-cloudflared-config|arbuzas-release-env|arbuzas-tailscale-route|arbuzas-jellyfin-bootstrap|arbuzas-qbittorrent-storage|arbuzas-deployment-validate|arbuzas-public-validate|arbuzas-netdata-dashboard|arbuzas-meshcentral-renew-cert|arbuzas-memory-report|arbuzas-docker-gc) ;;
+        arbuzas-qbittorrent-config|arbuzas-cloudflared-config|arbuzas-release-env|arbuzas-tailscale-route|arbuzas-jellyfin-bootstrap|arbuzas-qbittorrent-storage|arbuzas-deployment-validate|arbuzas-public-validate|arbuzas-netdata-dashboard|arbuzas-meshcentral-renew-cert|arbuzas-docker-gc) ;;
         tiny-vless-manager|tiny-vless-host-policy) package=tiny-vless-host-policy ;;
         *) echo 'Unsupported native artifact program' >&2; exit 2 ;;
       esac
@@ -776,14 +777,24 @@ remote_run_docker_gc() {
   )
 }
 
+build_memory_report() {
+  (
+    local destination="$1"
+    require_cmd go || exit $?
+    mkdir -p "$(dirname "${destination}")" || exit $?
+    cd "${MEMORY_REPORT_SOURCE}" || exit $?
+    env GOTOOLCHAIN=go1.26.7 GOENV=off CGO_ENABLED=0 GOFLAGS= GOWORK=off GOOS="${2:-}" GOARCH="${3:-}" \
+      go build -buildvcs=false -trimpath -ldflags='-s -w' -o "${destination}" ./cmd/arbuzas-memory-report
+  )
+}
+
 remote_run_memory_report() {
-  require_cmd cargo
-  cargo build --quiet --locked --release --manifest-path "${MEMORY_REPORT_MANIFEST}" --target-dir "${SCRIPT_DIR}/rust/target" --bin arbuzas-memory-report -j 1
+  build_memory_report "${MEMORY_REPORT_LOCAL_TOOL}"
   (
     meminfo_file="$(mktemp "${TMPDIR:-/tmp}/arbuzas-meminfo.XXXXXX")"
     trap 'rm -f "${meminfo_file}"' EXIT
     run_ssh "$(remote_target)" 'cat /proc/meminfo' > "${meminfo_file}" || exit $?
-    "${SCRIPT_DIR}/rust/target/release/arbuzas-memory-report" \
+    "${MEMORY_REPORT_LOCAL_TOOL}" \
       --meminfo "${meminfo_file}" --source-label "/proc/meminfo on ${ARBUZAS_HOST}"
   )
 }
@@ -1563,9 +1574,16 @@ install_remote_config_tools() {
 stage_memory_report_config_to_remote() {
   (
     local remote_tmp_dir="/tmp/arbuzas-memory-report.$$" native_stage="" archive="" status=0
+    local local_root="${LOCAL_NATIVE_ARTIFACT_DIR:-}" temporary=""
     [[ -d "${MEMORY_REPORT_CONFIG_ROOT}" ]] || exit 1
-    trap 'status=$?; [[ -z "${archive}" ]] || rm -f -- "${archive}"; [[ -z "${native_stage}" ]] || remote_shell "rm -rf -- $(shell_quote "${native_stage}")" || true; exit "${status}"' EXIT
-    native_stage="$(stage_config_tools_to_remote arbuzas-deployment-validate arbuzas-memory-report)" || exit $?
+    trap 'status=$?; [[ -z "${archive}" ]] || rm -f -- "${archive}"; [[ -z "${temporary}" ]] || rm -rf -- "${temporary}"; [[ -z "${native_stage}" ]] || remote_shell "rm -rf -- $(shell_quote "${native_stage}")" || true; exit "${status}"' EXIT
+    if [[ -z "${local_root}" ]]; then
+      temporary="$(mktemp -d "${TMPDIR:-/tmp}/arbuzas-memory-native.XXXXXX")" || exit $?
+      local_root="${temporary}"
+      build_local_native_tools "${SCRIPT_DIR}/rust" "${local_root}" arbuzas-deployment-validate || exit $?
+      build_memory_report "${local_root}/arbuzas-memory-report" linux amd64 || exit $?
+    fi
+    native_stage="$(stage_native_tools_to_remote "${local_root}" arbuzas-deployment-validate arbuzas-memory-report)" || exit $?
     archive="$(mktemp "${TMPDIR:-/tmp}/arbuzas-memory-report.XXXXXX.tar")" || exit $?
     archive_tar -C "${MEMORY_REPORT_CONFIG_ROOT}" -cf "${archive}" . || exit $?
     upload_remote_file "${archive}" "${native_stage}/config.tar" "${native_stage}/native/arbuzas-deployment-validate" || exit $?
@@ -2685,6 +2703,7 @@ copy_tree_into_release() {
       --exclude="${path}/.venv" \
       --exclude='__pycache__' \
       --exclude="${path}/bin" \
+      --exclude='tools/example.invalid/go/bin' \
       --exclude="${path}/bot" \
       --exclude="${path}/build" \
       --exclude="${path}/dogfood-output" \
@@ -4706,7 +4725,7 @@ build_local_component_artifacts() {
   mkdir -p "${application}" || return $?
   require_cmd go || return $?
   (cd "${ARBUZAS_RELEASE_DIR}/workloads/qbittorrent-housekeeper" && \
-    GOTOOLCHAIN=go1.26.7 GOFLAGS='' GOWORK=off CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -buildvcs=false -trimpath -ldflags='-s -w' \
+    GOTOOLCHAIN=go1.26.7 GOENV=off GOFLAGS='' GOWORK=off CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -buildvcs=false -trimpath -ldflags='-s -w' \
       -o "${application}/qbittorrent-housekeeper" .) || return $?
   local_docker buildx build --builder default --platform linux/amd64 --target artifact \
     --output "type=local,dest=${application}" \

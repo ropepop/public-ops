@@ -19,10 +19,6 @@ sha2 = { version = "0.10", features = ["asm"] }
 strip = true
 
 [[bin]]
-name = "arbuzas-memory-report"
-path = "src/memory_report.rs"
-
-[[bin]]
 name = "arbuzas-local-release-gc"
 path = "src/local_release_gc.rs"
 

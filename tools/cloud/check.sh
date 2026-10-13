@@ -91,6 +91,7 @@ for component in $components; do
       fixture_history f5d84eab6a0ec4e9446977b02764eb5e8073a9da
       make -C workloads/operational-logging test build ;;
     infra)
+      make -C tools/example.invalid/go test build-linux
       if [[ -L infra || -L infra/example.invalid || -L infra/example.invalid/host-mirror ]]; then
         echo 'Private host-mirror permissions require local, non-symlink directories.' >&2
         exit 1

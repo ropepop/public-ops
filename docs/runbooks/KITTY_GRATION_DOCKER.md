@@ -201,11 +201,17 @@ Report the corrected host memory pressure without deploying or flushing cache:
 
 Install or refresh the host-native corrected memory report service:
 
+The reporter builds locally with Go 1.26.7 and no C toolchain or third-party
+dependencies. Installation sends its Linux amd64 executable through the existing
+native-program receiver; the independent report validator remains unchanged.
+
 ```bash
 ./tools/example.invalid/deploy.sh install-memory-report --ssh-host example.invalid --ssh-user ropepop
 ```
 
 Re-run the memory report service checks without reinstalling it:
+
+This starts the existing one-shot report service to refresh its three snapshots.
 
 ```bash
 ./tools/example.invalid/deploy.sh validate-memory-report --ssh-host example.invalid --ssh-user ropepop

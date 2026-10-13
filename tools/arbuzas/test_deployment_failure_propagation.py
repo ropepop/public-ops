@@ -4,6 +4,7 @@ from pathlib import Path
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import tempfile
 import tarfile
@@ -217,7 +218,7 @@ array_contains() { return 0; }
 check_local_build() { :; }
 require_cmd() { :; }
 go() {
-  [[ "$GOFLAGS" == '' && "$GOWORK" == off && "$GOTOOLCHAIN" == go1.26.7 && "$CGO_ENABLED" == 0 && "$GOOS" == linux && "$GOARCH" == amd64 ]] || return 75
+  [[ "$GOENV" == off && "$GOFLAGS" == '' && "$GOWORK" == off && "$GOTOOLCHAIN" == go1.26.7 && "$CGO_ENABLED" == 0 && "$GOOS" == linux && "$GOARCH" == amd64 ]] || return 75
   [[ " $* " == *' -buildvcs=false '* ]] || return 75
   printf 'compile\n' >> "$EFFECTS"
   [[ "$FAULT" != go ]] || return 74
@@ -233,6 +234,59 @@ printf 'status=%s\n' "$status"
               f"component producer lost {fault} failure: {result.stdout} {result.stderr}")
         check(effects.read_text() == ("compile\n" if fault == "go" else "compile\nexport\n"),
               f"component producer continued after {fault} failure")
+
+    # Empty GOFLAGS alone falls back to persisted config; use the actual compiler.
+    memory_source = root / "memory-source"
+    for name in ("go.mod", "Makefile", "cmd/arbuzas-memory-report/main.go"):
+        target = memory_source / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / "tools/example.invalid/go" / name, target)
+    housekeeper = root / "release/workloads/qbittorrent-housekeeper"
+    for source in (ROOT / "workloads/qbittorrent-housekeeper").glob("*.go"):
+        shutil.copyfile(source, housekeeper / source.name)
+    for name in ("go.mod", "Makefile"):
+        shutil.copyfile(ROOT / "workloads/qbittorrent-housekeeper" / name, housekeeper / name)
+    persisted = root / "synthetic-goenv"
+    persisted.write_text(f"GOFLAGS=-overlay={root / 'missing-overlay.json'}\nGOOS=windows\nGOARCH=arm64\n")
+    persisted.chmod(0o600)
+    env = dict(os.environ, GOENV=str(persisted), GOFLAGS="", GOOS="", GOARCH="", GOWORK="off",
+               GOTOOLCHAIN="go1.26.7", CGO_ENABLED="0")
+    before = subprocess.run(["go", "build", "-o", str(root / "pre-fix"), "./cmd/arbuzas-memory-report"],
+                            cwd=memory_source, env=env, capture_output=True, text=True, timeout=20)
+    check(before.returncode != 0 and "missing-overlay.json" in before.stderr,
+          "persisted GOFLAGS negative control did not reach the real compiler")
+    bindings = f"export GOENV={shlex.quote(str(persisted))} GOFLAGS='' GOOS='' GOARCH=''\n"
+    bindings += "require_cmd() { command -v \"$1\" >/dev/null; }\n"
+    body = bindings
+    body += f"MEMORY_REPORT_SOURCE={shlex.quote(str(memory_source))}\n"
+    body += f"build_memory_report {shlex.quote(str(root / 'memory-native'))}\n"
+    body += f"build_memory_report {shlex.quote(str(root / 'memory-linux'))} linux amd64\n"
+    result = run(["build_memory_report"], body, root)
+    check(result.returncode == 0, f"memory producer inherited persisted Go config: {result.stderr}")
+    for source, targets in ((memory_source, ["build", "build-linux"]), (housekeeper, ["build", "linux"])):
+        made = subprocess.run(["make", *targets], cwd=source, env=env, capture_output=True, text=True, timeout=20)
+        check(made.returncode == 0, f"{source.name} Makefile inherited persisted Go config: {made.stderr}")
+    if result.returncode == 0:
+        check((root / "memory-native").read_bytes() == (memory_source / "bin/arbuzas-memory-report-native").read_bytes()
+              and (root / "memory-linux").read_bytes() == (memory_source / "bin/arbuzas-memory-report").read_bytes(),
+              "memory producer differs from the pinned Make artifacts")
+        help_result = subprocess.run([root / "memory-native", "--help"], capture_output=True, timeout=10)
+        check(help_result.returncode == 0 and b"--meminfo PATH" in help_result.stdout, "memory native producer cross-targeted")
+    component = root / "release/generated/artifacts/qbittorrent_housekeeper/qbittorrent-housekeeper"
+    component.unlink()
+    result = run(["build_local_component_artifacts"], common + bindings + """
+COMPOSE_BUILD_SERVICES=(qbittorrent_housekeeper)
+array_contains() { return 0; }
+check_local_build() { :; }
+local_docker() { return 73; }
+status=0
+build_local_component_artifacts || status=$?
+printf 'status=%s\n' "$status"
+""", root)
+    check(result.returncode == 0 and "status=73" in result.stdout,
+          f"Housekeeper producer failed before its isolated runtime export: {result.stderr}")
+    check(component.is_file() and component.read_bytes() == (housekeeper / "bin/qbittorrent-housekeeper").read_bytes(),
+          "Housekeeper producer differs from its pinned Linux Make artifact")
 
     native_inputs = root / "native-inputs"
     native_inputs.mkdir()

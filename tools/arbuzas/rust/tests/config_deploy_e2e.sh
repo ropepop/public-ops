@@ -27,6 +27,7 @@ load_function() {
 }
 for name in shell_quote archive_tar stage_config_tools_to_remote config_tools_names config_tools_recipe \
   local_image_inspect build_local_native_tools stage_native_tools_to_remote upload_remote_file \
+  build_memory_report stage_memory_report_config_to_remote \
   compose_image_admission_script \
   config_tools_prepare_source config_tools_resolve_image config_tools_cache_query \
   config_tools_stage_eight config_tools_publish_eight install_remote_config_tools \
@@ -51,6 +52,7 @@ PY
 SCRIPT_DIR="$fixture/source"
 DEPLOYMENT_VALIDATE_LOCAL_TOOL="$NATIVE_BIN/arbuzas-deployment-validate"
 DEPLOYMENT_VALIDATE_REMOTE_TOOL="$fixture/libexec/arbuzas-deployment-validate"
+MEMORY_REPORT_CONFIG_ROOT="$repo/infra/example.invalid/memory-report"
 require_cmd() { command -v "$1" >/dev/null; }
 cargo() { :; }
 ARBUZAS_HOST=fixture
@@ -226,6 +228,22 @@ assert stat.S_IMODE(info.st_mode)==0o755
 PY
 done
 [[ "$(cat "$fixture/libexec/arbuzas-meshcentral-renew-cert")" == "$original" ]]
+commands_before="$(wc -l < "$COMMANDS")"
+
+# The dedicated memory installer receives the actual Go ELF and existing validator.
+mkdir "$fixture/memory-native"
+cp "$repo/tools/example.invalid/go/bin/arbuzas-memory-report" "$NATIVE_BIN/arbuzas-deployment-validate" "$fixture/memory-native/"
+memory_stage="$(LOCAL_NATIVE_ARTIFACT_DIR="$fixture/memory-native" stage_memory_report_config_to_remote)"
+cmp "$memory_stage/usr/local/libexec/arbuzas-memory-report" "$repo/tools/example.invalid/go/bin/arbuzas-memory-report"
+"$memory_stage/usr/local/libexec/arbuzas-memory-report" --meminfo /proc/meminfo --json \
+  --write-dir "$fixture/memory-snapshots" > "$fixture/memory.json"
+"$NATIVE_BIN/arbuzas-deployment-validate" memory-report "$fixture/memory.json"
+cmp "$fixture/memory.json" "$fixture/memory-snapshots/latest.json"
+for name in latest.json latest.txt latest.prom; do
+  [[ "$(stat -c '%a' "$fixture/memory-snapshots/$name")" == 644 ]]
+done
+rm -rf -- "$memory_stage"
+printf 'PASS: dedicated memory staging transfers the actual Go reporter through the existing ELF receiver\n'
 commands_before="$(wc -l < "$COMMANDS")"
 inode_before="$(stat -c '%i' "$QBITTORRENT_REMOTE_CONFIG_TOOL")"
 install_remote_config_tools

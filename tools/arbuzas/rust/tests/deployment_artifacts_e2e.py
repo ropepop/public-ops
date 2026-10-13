@@ -50,6 +50,8 @@ def main():
             count += 1
             return result
 
+        cli('artifact-native', ROOT / 'tools/example.invalid/go/bin/arbuzas-memory-report')
+
         compose_model = write('compose.json', {'services': {
             'qbittorrent_housekeeper': {'image': 'example.invalid/qbittorrent-housekeeper:fixture', 'depends_on': {'qbittorrent': {}}},
             'qbittorrent': {'image': 'example.invalid/qbittorrent:fixture'}}})
