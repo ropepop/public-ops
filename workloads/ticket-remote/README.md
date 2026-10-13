@@ -151,8 +151,9 @@ The registration control snapshots observation, layout and gesture on pointer
 down. A rightward gesture of at least 8 px with less vertical travel submits one
 bounded command; taps, scrolling, reverse/cancelled gestures, another pointer or
 changed context do not. Keyboard activation uses the same command. A local
-three-second card-colored cover hides activation motion without claiming success;
-its deadline survives new frames, completion and backgrounding.
+4.5-second card-colored cover hides slider activation motion without claiming
+success; other registration buttons retain three seconds. Its deadline starts
+at local acceptance and survives new frames, completion and backgrounding.
 
 The browser slider and wave are composed into the same picture before HDR.
 Sample the surrounding card from the already drawn canvas: WebKit ignores a
