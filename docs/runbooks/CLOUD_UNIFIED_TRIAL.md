@@ -6,6 +6,64 @@ This table preserves measured outcomes, including failures. Passing a source che
 
 ## Current proof and targets
 
+### Ticket v236: PWA layout and 4.5-second slider cover
+
+Release `20261013T161019Z` serves clean source `ff43368dddf3f6e21494415264d14bb45f72bab3` and public source fingerprint `d2b26f0ee8b4881f3280952ea7c87549ccdbdffd85cd104fc204c8d10432d31b`. The existing version notices advanced to `ticket-remote-2026-10-13-pwa-presentation-v236`; the signed-in Brave page automatically received `/static/app.js?v=20261013T161019Z` without a manual reload. The page protects ticket content and controls with all four safe-area insets while its HDR surface covers the actual stage. The imitation slider and assistive activation now keep their local white cover for 4.5 seconds; the separate registration button retains 3 seconds.
+
+| Ticket operation | Mac seconds | Cursor | Codex | Qualification |
+| --- | ---: | --- | --- | --- |
+| Engine startup, separate from deployment | 17.97 | Not measured | Not measured | Temporary owned Mac VM; saved settings and caches preserved. |
+| Initial deployment attempt | 616.790530667 | Not measured | Not measured | Failed in local GCC compilation before upload or activation; prior production remained healthy. |
+| Repaired whole deployment | **705.497401333** | Not measured | Not measured | Exit 0; all 25 phases passed; first Clang setup with inherited partial caches, not a warm or paired result. |
+| Included local artifact generation | 680.814 | Not measured | Not measured | Built on the Mac, not the server. |
+| Included compressed upload | **8.896** | Not measured | Not measured | Complete archive **40,991,349 bytes**: this observed Mac upload meets the 41 MB / 30 s target. |
+| Included image admission | 2.741 | Not measured | Not measured | Fresh receipt and Linux/amd64 image verified. |
+| Included web activation | 2.223 | Not measured | Not measured | Only Ticket web recreated. |
+| Included fast validation | 1.646 | Not measured | Not measured | Exit 0 within deployment. |
+| Separate Ticket-only standard validation | **8.726762042** | Not measured | Not measured | Exit 0; outside the deployment clock. |
+| Compose cleanup infrastructure gate | 154.434 | Not measured | Not measured | Exit 0; eight redundant server build declarations removed. |
+| Compiler-repair infrastructure gate | 155.15 | Not measured | Not measured | Exit 0; Clang selected only for the existing AWS-LC dependency. |
+| Final scoped Ticket source gate | Not instrumented | Not measured | Not measured | Exit 0, including 108/108 browser tests and server/database checks. |
+
+The first source gate exposed narrow Russian-label overflow; the bounded sizing fix passed the existing regression and repeated scoped gate. Eleven viewport cases, keyboard lifecycle, controlled-clock cover expiry and 45 focused presentation tests passed. Retained GPU checks covered 648,000 synthetic pixels and brightness factors 1-6 in encoded sRGB; native `srgb-linear` support was unavailable on this Mac. Signed-in live checks confirmed fresh frames, matching HDR/ordinary-video placement, details hiding the HDR surface, an empty usable code-entry dialog, fallback and restored original HDR/4x preference, with no new browser errors observed. No phone action or Pixel deployment was submitted. **Installed-iPhone visual and slider-duration acceptance awaits the user's check**; simulated safe-area checks and desktop browser proof do not establish its physical appearance.
+
+Independent release acceptance passed 20 checks: the web image and receipt matched the local artifact, eight operators matched, ten required host static files matched and all 44 current exclusions were absent. The other 15 containers, storage/counts, Tiny artifacts and pinned base were preserved. Both actual private Compose models parsed successfully and differed only by the eight removed build sections; the received runtime configuration contains no build declaration. Mirror closure completed expected audit 3, guarded pull 0, exact private comparison and clean re-audit 0; only the three public release identity fields and their manifest entry changed. Unrelated user Ticket activity is not claimed unchanged.
+
+<details>
+<summary>All 25 successful Mac deployment phases</summary>
+
+| Phase | Seconds |
+| --- | ---: |
+| resolve_current_release | 0.122 |
+| snapshot_running_services | 2.074 |
+| package_release | 0.533 |
+| build_images | 680.814 |
+| mirror_push | 0.834 |
+| prepare_ticket_permissions | 0.331 |
+| install_config_tools | 0.464 |
+| upload_release | 8.896 |
+| install_meshcentral_cert_runtime | 0.007 |
+| adopt_tiny_vless | 0.007 |
+| render_tunnels | 0.008 |
+| prepare_jellyfin | 0.006 |
+| prepare_compose | 0.572 |
+| prepare_image_aliases | 0.942 |
+| load_images | 2.741 |
+| prepare_qbittorrent | 0.006 |
+| activate_services | 2.223 |
+| stabilize_limits | 1.650 |
+| restart_tiny_vless | 0.006 |
+| bootstrap_jellyfin | 0.006 |
+| publish_qbittorrent | 0.006 |
+| publish_jellyfin | 0.006 |
+| validate_release | 1.646 |
+| commit_tiny_vless | 0.006 |
+| post_deploy_maintenance | 0.508 |
+
+Whole-command UTC boundary: `16:10:19.682883-16:22:05.180315`. Separate standard validation: `16:23:26.527501-16:23:35.254306`. Nested clocks are not added into a journey total. The compiler repair resolved an observed GCC crash; its cause was not established as Rosetta, memory pressure or transport. No Cursor/Codex Ticket deployment pair or speed-parity result is claimed.
+
+</details>
+
 ### Direct production-signed Android builds
 
 | Standard APK build | Mac first, native cached | Cursor first, native fresh | Mac matched cached | Cursor matched cached |
