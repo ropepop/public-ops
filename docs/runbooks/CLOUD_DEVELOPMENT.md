@@ -379,11 +379,14 @@ remain host-owned and excluded; absent cloud copies do not authorize deletion
 or copying them into Git.
 
 Use the build and access owners above through the existing deployment entrypoint.
-The main upload contains release metadata, `infra`, `generated`, the Train,
-Satiksme and Ticket served-static roots, and the existing analyzer-secret
-migration helper. Compilation-only source stays on the active build machine.
-Operator programs use their verified installation/staging owners; Tiny retains
-the source-bound inputs required to verify its received programs.
+The main upload contains release metadata, `infra`, required `generated`
+artifacts, ten existing host hardening/validation files from the Train,
+Satiksme and Ticket static roots, and the analyzer-secret migration helper.
+Complete compiler and embedded-static staging stays on the active build
+machine. Operator programs use their verified installation/staging owners;
+Tiny retains the source-bound inputs required to verify its received programs.
+The existing entrypoint batches remote preparation/validation calls while
+retaining their checks, failure propagation and staging/activation boundaries.
 
 The existing deployment owner omits a repeated image archive only after exact
 selected-image verification against the generated receipt. It reuses retained
@@ -412,10 +415,14 @@ bash tools/cloud/deploy-env.sh codex server -- \
   --validation-profile standard --ssh-host example.invalid --ssh-user ropepop
 ```
 
-Deployment runs its validation profile. Use the existing `validate` action
-for a required additional check or fresh uncertainty; do not repeat a deploy
-to obtain a cleaner receipt. Independently compare Ticket's `x-release-id`,
-`x-release-commit`, `x-release-dirty` and `x-release-source-sha256` with the
+Deployment runs its validation profile. Required consumers of an unchanged
+product image use their own existing owners separately. A Housekeeper-only
+release does not give unchanged Train, Satiksme and Ticket images new release
+provenance; avoid combined validation that assumes all three were rebuilt.
+Use the existing `validate` action for a required additional check or fresh
+uncertainty; do not repeat a deploy to obtain a cleaner receipt. For a Ticket
+deployment, independently compare its `x-release-id`, `x-release-commit`,
+`x-release-dirty` and `x-release-source-sha256` with the affected Ticket image's
 saved release, then verify the affected signed-in behavior. Docker validation
 does not establish database publication, device execution or physical success.
 

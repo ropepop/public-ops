@@ -6,9 +6,81 @@ This table preserves measured outcomes, including failures. Passing a source che
 
 ## Current proof and targets
 
-### Fully cached d117 deployment
+### Small payload and batched calls: changed-package and warm conditions
 
-| Latest standard Housekeeper deployment | Fully cached Mac | Fully cached Cursor | Qualification |
+| Standard Housekeeper deployment | Mac changed | Cursor changed | Mac warm | Cursor warm | Qualification |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Whole command | **70.626158 s** | **73.084 s** | **21.760799 s** | **43.153 s** | Changed-package pair passes; warm pair misses the 1.10 target. |
+| Included local artifact generation | 49.028 s | 30.142 s | 4.494 s | 3.142 s | Changed: one arbuzas-tools compile, 4/6/7 cache markers; warm: no compile, 6/6/7. |
+| Included native-tool installation | 4.646 s | 0.731 s | 0.451 s | 0.737 s | Existing verified operator owner. |
+| Included compressed upload | 2.118 s | 11.832 s | 2.171 s | 11.786 s | Exact image and Tiny reuse hits in all four runs. |
+| Complete compressed main bundle | 494,921 bytes | 494,713 bytes | 494,957 bytes | 494,727 bytes | Actual pack-owner filesystem-length output. |
+| Included image admission | 0.943 s | 1.256 s | 0.924 s | 1.268 s | Exact image verification retained. |
+| Included service activation | 1.242 s | 1.601 s | 1.194 s | 1.604 s | Only Housekeeper recreated. |
+| Included standard validation | 3.978 s | 6.272 s | 4.131 s | 6.520 s | All selected-service validations passed. |
+
+The changed-package pair is **1.034800732 times Mac (3.4800732% slower)**, below its **77.6887738 s** limit by **4.6047738 s**. The warm pair is **1.983061376 times Mac (98.30614% slower)**, missing its **23.9368789 s** limit by **19.2161211 s**. Each pair is eligible: clean source `44fd9598bbba386736ba379804f0b525cc31cfa6`, public fingerprint `40b4c7915b4607607f9ca512a937794de5fc16746219a1f5cfb38e16345a1200`, matching cache/required-operation/whole-clock conditions and independent acceptance. These are single observations; the changed-package pass does not close the warm target or full goal.
+
+All four commands exited 0 with all 25 phases successful. Mac acceptance passed 22 changed-package and 18 warm checks; ROOT closed 14 independent checks for each Cursor run. Fresh image/typed receipt, eight operators, Tiny's four files and pinned bases, ten received host static files with 43 omitted, one torrent/one admitted/zero waiting/rejected/requested deletions, storage and all other 15 containers matched. Complete 53-file build/static staging stayed local. Both conditions closed mirror audit 3/pull 0/re-audit 0 with private/other fields equal; task cleanup/ownership return completed, Mac's VM stopped and caches/global context were preserved.
+
+Compared with d117, observed warm whole commands fell **24.306051 to 21.760799 s (10.47%)** on Mac and **61.159 to 43.153 s (29.44%)** on Cursor. Warm payloads fell **2,015,466 to 494,957 bytes (75.44%)** and **2,016,855 to 494,727 bytes (75.47%)**, respectively. These changed-source observations are not performance guarantees. No transport tuning was implemented or wire/route/throttle cause established. The small bundles do not prove **41 MB in under 30 seconds**; eliminating the warm upload entirely still leaves **31.367 s**, above the **23.9368789 s** limit.
+
+<details>
+<summary>All 25 phases under both current conditions</summary>
+
+Every phase returned `ok`; these included clocks overlap the whole command and are not a journey total.
+
+| Phase | Mac changed seconds | Cursor changed seconds | Mac warm seconds | Cursor warm seconds |
+| --- | ---: | ---: | ---: | ---: |
+| resolve_current_release | 0.130 | 0.372 | 0.122 | 0.385 |
+| snapshot_running_services | 2.064 | 6.246 | 1.875 | 4.060 |
+| package_release | 0.719 | 0.611 | 0.741 | 0.585 |
+| build_images | 49.028 | 30.142 | 4.494 | 3.142 |
+| mirror_push | 0.407 | 0.793 | 0.378 | 0.810 |
+| prepare_ticket_permissions | 0.312 | 0.896 | 0.283 | 0.716 |
+| prepare_host | 0.850 | 1.753 | 0.828 | 1.769 |
+| install_config_tools | 4.646 | 0.731 | 0.451 | 0.737 |
+| upload_release | 2.118 | 11.832 | 2.171 | 11.786 |
+| install_meshcentral_cert_runtime | 0.006 | 0.004 | 0.006 | 0.003 |
+| adopt_tiny_vless | 0.006 | 0.004 | 0.006 | 0.003 |
+| render_tunnels | 0.349 | 0.764 | 0.393 | 0.793 |
+| prepare_jellyfin | 0.007 | 0.004 | 0.005 | 0.004 |
+| prepare_compose | 0.526 | 0.843 | 0.474 | 0.884 |
+| load_images | 0.943 | 1.256 | 0.924 | 1.268 |
+| prepare_qbittorrent | 0.006 | 0.003 | 0.006 | 0.003 |
+| activate_services | 1.242 | 1.601 | 1.194 | 1.604 |
+| stabilize_limits | 1.565 | 1.904 | 1.572 | 1.763 |
+| restart_tiny_vless | 0.006 | 0.003 | 0.005 | 0.005 |
+| bootstrap_jellyfin | 0.006 | 0.004 | 0.006 | 0.003 |
+| publish_qbittorrent | 0.007 | 0.003 | 0.005 | 0.004 |
+| publish_jellyfin | 0.006 | 0.004 | 0.006 | 0.003 |
+| validate_release | 3.978 | 6.272 | 4.131 | 6.520 |
+| commit_tiny_vless | 0.006 | 0.004 | 0.006 | 0.004 |
+| post_deploy_maintenance | 0.540 | 0.526 | 0.554 | 0.533 |
+
+</details>
+
+<details>
+<summary>Current command boundaries and separate consumer/source checks</summary>
+
+| Run | UTC boundary | Release | Separate assistant turn |
+| --- | --- | --- | ---: |
+| Mac changed | 12:50:22.014947-12:51:32.641200 | `20261013T125022Z` | Not measured |
+| Cursor changed | 13:02:03-13:03:16 | `20261013T130209Z` | 271 s |
+| Mac warm | 13:16:24.819244-13:16:46.580254 | `20261013T131625Z` | Not measured |
+| Cursor warm | 13:24:42-13:25:25 | `20261013T132447Z` | 209 s |
+
+Assistant turns have no Mac-turn pair and are distinct from command clocks. The affected infrastructure gate passed once; its fresh whole-gate time was not captured, and logging was not repeated. The previous infrastructure/logging clocks remain historical.
+
+Separate required Mac consumers passed against the changed-package release: Train hardening **14.003655 s**, Satiksme hardening **16.099488 s**, and Ticket-only standard validation **8.666245 s**. They are outside the Housekeeper clock; no combined three-service new-provenance validation, consumer rerun or physical input is claimed.
+
+</details>
+
+## Historical deployment observations
+
+### Earlier fully cached d117 deployment
+
+| Earlier standard Housekeeper deployment | Fully cached Mac | Fully cached Cursor | Qualification |
 | --- | ---: | ---: | --- |
 | Whole command | **24.306051 s** | **61.159 s** | **2.516204710 times Mac (151.6205% slower)**; limit **26.7366561 s**, missed by **34.4223439 s**. Parity target failed. |
 | Included local artifact generation | 4.945 s | 3.259 s | Both 6/6/7 cached markers, no package compilation. |
@@ -18,47 +90,14 @@ This table preserves measured outcomes, including failures. Passing a source che
 | Included service activation | 1.278 s | 1.671 s | Only Housekeeper recreated. |
 | Included standard validation | 4.364 s | 6.991 s | Selected-service acceptance passed on both. |
 
-Both used clean source `d1171b31ca9b776d33c7bc04f6ea154223b28d39`, public fingerprint `a881c482f23f96b3de220857ed0b4c748416712b55d33ff168257a6c71a60def`, the same required operation/cache conditions and whole-command clock boundaries. This is an **eligible observed fully cached pair**. Both exited 0 with all 25 phases successful; Mac's 19 checks and ROOT's ten independent Cursor checks passed. Releases were Mac `20261013T115137Z` and Cursor `20261013T120320Z`. Fresh image/receipt, Tiny's four files and pinned Mac base, torrent counts/storage and all other 15 containers matched; one torrent was admitted with zero waiting/rejected/requested deletions. Mirror audit 3, guarded pull 0 and clean re-audit 0 preserved all private/other fields. Task connection/config/process cleanup and lock release completed; the existing daemon, stopped Mac engine and shared caches were preserved.
+Both used clean source `d1171b31ca9b776d33c7bc04f6ea154223b28d39`, public fingerprint `a881c482f23f96b3de220857ed0b4c748416712b55d33ff168257a6c71a60def` and matching cache/operation/clock boundaries: an eligible fully cached pair. Both exited 0 with all 25 phases, Mac's 19 checks and ROOT's ten independent Cursor checks passed. Releases were Mac `20261013T115137Z` and Cursor `20261013T120320Z`; live state, other containers and private fields were preserved, with clean mirror/task closure.
 
 Cursor's command ran **12:03:14-12:04:16 UTC**; its **305 s** assistant turn is separate and has no Mac-turn pair. Both archive lengths came from the pack owner's ordinary output, without a watcher, extra content read/hash, repack or argument inspection. This does not backfill the earlier missing length or prove **41 MB in under 30 seconds**. Codex has now proved standalone Satiksme build/artifact capability, with an enclosing-status caveat and blocked delivery described in [provider proof and gaps](#provider-proof-and-gaps).
 
-<details>
-<summary>All 25 phases in the d117 fully cached pair</summary>
-
-All phases returned `ok`; durations are included in the whole-command clocks.
-
-| Phase | Mac seconds | Cursor seconds |
-| --- | ---: | ---: |
-| resolve_current_release | 0.128 | 0.373 |
-| snapshot_running_services | 2.209 | 4.130 |
-| package_release | 0.749 | 0.605 |
-| build_images | 4.945 | 3.259 |
-| mirror_push | 0.431 | 0.789 |
-| prepare_ticket_permissions | 0.325 | 0.873 |
-| prepare_host | 0.956 | 1.822 |
-| install_config_tools | 0.497 | 0.723 |
-| upload_release | 2.703 | 28.771 |
-| install_meshcentral_cert_runtime | 0.006 | 0.004 |
-| adopt_tiny_vless | 0.008 | 0.004 |
-| render_tunnels | 0.398 | 0.775 |
-| prepare_jellyfin | 0.006 | 0.004 |
-| prepare_compose | 0.584 | 0.880 |
-| load_images | 0.960 | 1.301 |
-| prepare_qbittorrent | 0.006 | 0.004 |
-| activate_services | 1.278 | 1.671 |
-| stabilize_limits | 1.535 | 1.786 |
-| restart_tiny_vless | 0.006 | 0.004 |
-| bootstrap_jellyfin | 0.006 | 0.004 |
-| publish_qbittorrent | 0.005 | 0.004 |
-| publish_jellyfin | 0.006 | 0.003 |
-| validate_release | 4.364 | 6.991 |
-| commit_tiny_vless | 0.006 | 0.004 |
-| post_deploy_maintenance | 0.627 | 0.522 |
-
-</details>
+Full d117 phase and acceptance records are preserved in the [verified saved ledger](https://github.com/ropepop/ops/blob/5673ef91bcf1134b6bf84780205e9a4b30858cbb/docs/runbooks/CLOUD_UNIFIED_TRIAL.md#fully-cached-d117-deployment).
 
 <details>
-<summary>Current source checks, connection and useful Git handover</summary>
+<summary>Historical d117 source checks, connection and useful Git handover</summary>
 
 | Operation | Actual clock | Qualification |
 | --- | ---: | --- |
@@ -70,8 +109,6 @@ All phases returned `ok`; durations are included in the whole-command clocks.
 The Git assistant turn was 74 s, separate from its command. ROOT independently received the commit, verified release metadata byte equality and manifest differences limited to the pull timestamp. This is useful normal source handover, not isolated push throughput, a provider-paired timing or a whole development journey. Historical Git/access rows remain below.
 
 </details>
-
-## Historical deployment observations
 
 ### Earlier changed-package artifact reuse
 
@@ -87,48 +124,15 @@ Saved source `59c9547a8d7fe26f3ff93bfeb71fcb85ed7b81b1` completed one standard H
 | Included service activation | 1.318 s | 1.732 s | Only Housekeeper recreated. |
 | Included standard validation | 4.332 s | 7.180 s | Both selected-service validations passed. |
 
-Mac release `20261013T110026Z` exited 0 with all 25 phases and 19 acceptance checks passed. The generated image receipt and running image matched; the received release omitted the image archive. Tiny's two programs and two receipts matched local artifacts, shared the pinned base's inodes and left that base unchanged. Eight installed operators, 54 public runtime files and required inputs matched; compiler-only, duplicate and stale paths were absent. One admitted torrent, zero waiting/rejected/requested deletions, storage and the other 15 container identities were preserved. Owned upload paths were removed and public artifacts remained regular-user accessible.
+Mac release `20261013T110026Z` exited 0 with all 25 phases and 19 acceptance checks passed. Artifact/runtime state, other containers and private fields were preserved; full acceptance is retained in the saved record below.
 
-Cursor's command ran **11:11:16-11:12:47 UTC**, exited 0 with all 25 phases successful and activated release `20261013T111121Z`. ROOT's independent observation at **11:16:34.991 UTC** closed all nine checks: exact clean release/source/image/receipt, healthy status aged 27.291518 s, preserved torrent counts/storage and all other 15 containers, absent received image archive, and all four Tiny files matching Mac's hashes/inodes/ownership/modes. The official assistant turn was **287 s**, distinct from the 91.155 s command and without a measured Mac-turn pair. Its fresh local image archive was 6,045,287 bytes; that is not the main-bundle upload length. No bundle reread, repack or redeployment filled that missing metadata.
+Cursor's command ran **11:11:16-11:12:47 UTC**, exited 0 with all 25 phases and activated release `20261013T111121Z`. ROOT closed all nine independent checks at **11:16:34.991 UTC**, with healthy status aged 27.291518 s. The **287 s** assistant turn has no Mac-turn pair. Its 6,045,287-byte local image archive is not the unavailable main upload length; no repack or redeployment filled it.
 
-Both mirror closures passed audit 3, guarded pull 0 and clean re-audit 0. Relative to Mac's accepted release, only Cursor's release ID changed; relative to saved HEAD, three public identity fields changed. All private and other release fields stayed equal. Runtime/source ownership returned to ROOT; the temporary Mac engine was stopped, caches/global context preserved, and Cursor's task connection removed with its existing Docker daemon preserved.
+Both mirror closures passed audit 3/pull 0/re-audit 0 with private/other fields equal; source/runtime ownership and task cleanup were closed.
 
 Included cloud upload fell **146.780 to 21.233 s (85.5341%)**; Mac's actual main payload fell **11,162,077 to 2,015,374 bytes (81.9445%)**. These are observed changes from the earlier runtime-only pair. No cloud byte-size reduction was measured in this pass, and these changed-package whole clocks are not a qualified comparison with fully warm pairs. This pair missed the parity target; **41 MB in under 30 seconds remained unproved**.
 
-<details>
-<summary>All 25 phases in the earlier changed-package reuse pair</summary>
-
-All phases returned `ok`; durations are included in the whole-command clocks.
-
-| Phase | Mac seconds | Cursor seconds |
-| --- | ---: | ---: |
-| resolve_current_release | 0.131 | 0.381 |
-| snapshot_running_services | 2.201 | 4.513 |
-| package_release | 0.719 | 0.597 |
-| build_images | 48.382 | 29.200 |
-| mirror_push | 0.408 | 0.799 |
-| prepare_ticket_permissions | 0.279 | 0.696 |
-| prepare_host | 0.853 | 1.834 |
-| install_config_tools | 4.703 | 0.791 |
-| upload_release | 2.496 | 21.233 |
-| install_meshcentral_cert_runtime | 0.006 | 0.005 |
-| adopt_tiny_vless | 0.006 | 0.004 |
-| render_tunnels | 0.371 | 0.777 |
-| prepare_jellyfin | 0.006 | 0.004 |
-| prepare_compose | 0.528 | 0.890 |
-| load_images | 1.010 | 1.336 |
-| prepare_qbittorrent | 0.006 | 0.004 |
-| activate_services | 1.318 | 1.732 |
-| stabilize_limits | 1.502 | 1.895 |
-| restart_tiny_vless | 0.005 | 0.003 |
-| bootstrap_jellyfin | 0.006 | 0.003 |
-| publish_qbittorrent | 0.006 | 0.004 |
-| publish_jellyfin | 0.005 | 0.003 |
-| validate_release | 4.332 | 7.180 |
-| commit_tiny_vless | 0.005 | 0.004 |
-| post_deploy_maintenance | 0.504 | 0.576 |
-
-</details>
+Full 59c9547a phase and acceptance records are preserved in the [verified saved ledger](https://github.com/ropepop/ops/blob/5673ef91bcf1134b6bf84780205e9a4b30858cbb/docs/runbooks/CLOUD_UNIFIED_TRIAL.md#earlier-changed-package-artifact-reuse).
 
 ### Earlier runtime-only warm pair
 
@@ -152,40 +156,7 @@ ROOT's independent after-read closed all eleven acceptance checks: exact release
 
 Mac's compressed main bundle shrank **19,921,481 to 11,162,077 bytes (43.97%)**; Cursor's shrank **19,904,368 to 11,178,036 bytes (43.84%)**, with included cloud upload **239.731 to 146.780 s (38.77%)**. These are observed payload/upload reductions through the same full main owner. Warm whole commands are not qualified speed comparisons with the earlier fresh-compilation totals of 224.631/385.991 s. Those warm runs missed the eligible parity and cloud transfer targets.
 
-<details>
-<summary>All 25 phases in the earlier runtime-only pair</summary>
-
-All phases returned `ok`; these durations are included in the whole-command clocks.
-
-| Phase | Mac seconds | Cursor seconds |
-| --- | ---: | ---: |
-| resolve_current_release | 0.129 | 0.374 |
-| snapshot_running_services | 2.237 | 4.331 |
-| package_release | 0.748 | 0.633 |
-| build_images | 4.782 | 3.301 |
-| mirror_push | 0.399 | 0.810 |
-| prepare_ticket_permissions | 0.279 | 0.722 |
-| prepare_host | 0.892 | 1.659 |
-| install_config_tools | 0.580 | 0.771 |
-| upload_release | 3.085 | 146.780 |
-| install_meshcentral_cert_runtime | 0.007 | 0.004 |
-| adopt_tiny_vless | 0.006 | 0.004 |
-| render_tunnels | 0.378 | 0.747 |
-| prepare_jellyfin | 0.007 | 0.004 |
-| prepare_compose | 0.694 | 0.902 |
-| load_images | 0.939 | 1.294 |
-| prepare_qbittorrent | 0.007 | 0.004 |
-| activate_services | 1.308 | 1.634 |
-| stabilize_limits | 1.475 | 1.747 |
-| restart_tiny_vless | 0.005 | 0.004 |
-| bootstrap_jellyfin | 0.006 | 0.004 |
-| publish_qbittorrent | 0.005 | 0.006 |
-| publish_jellyfin | 0.007 | 0.004 |
-| validate_release | 4.954 | 7.307 |
-| commit_tiny_vless | 0.007 | 0.003 |
-| post_deploy_maintenance | 0.497 | 0.556 |
-
-</details>
+Full 2b414d9 phase and acceptance records are preserved in the [verified saved ledger](https://github.com/ropepop/ops/blob/5673ef91bcf1134b6bf84780205e9a4b30858cbb/docs/runbooks/CLOUD_UNIFIED_TRIAL.md#earlier-runtime-only-warm-pair).
 
 ### Earlier stripping and fresh-compilation observations
 
@@ -212,40 +183,7 @@ ROOT independently verified the final live image against Cursor's receipt, healt
 The runtime-only packing change above implements the delivery boundary through the same upload owner. This earlier comparison retains its original program scope, source fingerprints and cache conditions.
 
 
-<details>
-<summary>All 25 phases in the earlier fresh-compilation comparison</summary>
-
-All phases returned `ok`; these durations are included in their whole-command clocks.
-
-| Phase | Mac seconds | Cursor seconds |
-| --- | ---: | ---: |
-| resolve_current_release | 0.135 | 0.375 |
-| snapshot_running_services | 2.395 | 6.579 |
-| package_release | 0.752 | 1.004 |
-| build_images | 200.021 | 101.141 |
-| mirror_push | 0.653 | 0.830 |
-| prepare_ticket_permissions | 0.353 | 1.243 |
-| prepare_host | 0.940 | 1.929 |
-| install_config_tools | 4.546 | 0.730 |
-| upload_release | 3.604 | 239.731 |
-| install_meshcentral_cert_runtime | 0.007 | 0.004 |
-| adopt_tiny_vless | 0.006 | 0.003 |
-| render_tunnels | 0.385 | 0.768 |
-| prepare_jellyfin | 0.007 | 0.004 |
-| prepare_compose | 0.574 | 0.893 |
-| load_images | 0.964 | 1.341 |
-| prepare_qbittorrent | 0.006 | 0.004 |
-| activate_services | 1.543 | 2.150 |
-| stabilize_limits | 1.502 | 1.892 |
-| restart_tiny_vless | 0.006 | 0.004 |
-| bootstrap_jellyfin | 0.006 | 0.003 |
-| publish_qbittorrent | 0.006 | 0.003 |
-| publish_jellyfin | 0.005 | 0.004 |
-| validate_release | 4.297 | 7.378 |
-| commit_tiny_vless | 0.007 | 0.004 |
-| post_deploy_maintenance | 0.582 | 1.804 |
-
-</details>
+Full 53f0ca3 phase and acceptance records are preserved in the [verified saved ledger](https://github.com/ropepop/ops/blob/5673ef91bcf1134b6bf84780205e9a4b30858cbb/docs/runbooks/CLOUD_UNIFIED_TRIAL.md#earlier-stripping-and-fresh-compilation-observations).
 
 ### Earlier compressed observations
 
@@ -282,6 +220,8 @@ The user accepts the San Jose-Riga routing tradeoff. This acceptance does not ch
 | Subsequent user registration | 4.538 | ROOT-observed real successful production registration. Not a provider-paired phone benchmark. |
 
 ## Provider proof and gaps
+
+Codex freshly received clean `44fd9598`, equal to shared source with ahead/behind zero. Its provider is running/connected, HTTP policy is unrestricted/enforced and VPN is configured; transport was not tested. Managed TCP still has zero domain/IP grants and no offered scoped grant tool. Execution permission is separate from managed CONNECT admission, so normal direct delivery remains unavailable. No fresh build or probe ran; existing image/caches/proxy CA were preserved. The 203.358 s readiness assistant turn is not a build/gate clock. The successful d117 standalone build and its enclosing-status caveat below remain unchanged.
 
 | Provider/operation | Actual measured evidence | Gap |
 | --- | --- | --- |
@@ -430,10 +370,10 @@ No private ticket identity, date, code, screenshot, account data, journal conten
 
 - The cloud packaging failure remains 27.586034 s above. The old Mac installed-app reference failed in 0.7467205 s before its corrected 6.616861625 s proof; failure is not zero-time success.
 - Earlier bounded Android capacity attempts remain failures: 32.814 s setup/permission failure; 219.216260941 s observer/setup failure; 361.2372747170011 s attempt with an actual OOM kill. The last contained setup 248.502 s and check 112.735 s. These are private cloud capacity experiments, not completed server Android development or current speed references.
-- Earlier `77bc94c` compressed deployments and independent one-torrent acceptance completed, but their differing public-source fingerprints/cache classes prevent parity comparison. The current d117 fully cached pair is eligible and misses the 1.10 limit; its 2,016,855-byte / 28.771 s cloud upload does not prove the 41 MB transfer target. The older `59c9547a` Cursor upload length remains unavailable. Codex's standalone build passed with the unexplained enclosing-status caveat; canonical managed TCP delivery remains externally blocked.
+- Earlier `77bc94c` deployments passed but remain ineligible due to differing inputs/caches. Current 44fd changed-package parity passes, while warm parity fails; neither closes the full goal or proves the 41 MB transfer target. The older `59c9547a` Cursor upload length remains unavailable. Codex's d117 standalone build passed with its unexplained enclosing-status caveat; fresh 44fd readiness does not close managed TCP delivery.
 - No complete timed develop -> useful publish -> artifact generation -> deployment -> normal handover journey exists. No aggregate is inferred by adding overlapping rows. A truly cold provider workspace/toolchain comparison and an isolated real Git push clock are also absent; the observed snapshot startup and useful publication clocks remain valid at their stated scope.
 
-The remaining entries are evidence limits, not instructions to repeat benchmarks. The user accepts the routing tradeoff. Other artifact-family deployments and a complete useful journey remain unmeasured as current eligible provider/Mac pairs. Codex delivery still requires supported normal network access. A ten-file payload reduction remains pending; at the observed remaining clocks, removing the entire 28.771 s upload leaves **32.388 s**, already above the **26.7366561 s** limit, so payload reduction alone would not achieve parity.
+These are evidence limits, not a new benchmark checklist. Current eligible cold/toolchain, other artifact-family and SDK comparisons, a complete useful journey, Codex normal TCP delivery and 41 MB in under 30 seconds remain open. The user accepts the routing tradeoff; no theoretical parity or overall completion is claimed.
 
 ## Procedure, records and history
 
