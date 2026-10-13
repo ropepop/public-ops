@@ -21,13 +21,13 @@ The existing manifest, upload, admission, activation and rollback owners remain.
 | Focused setup | Passed, not instrumented | **1.611555 s** | Awaiting follow-up authorization | Existing Go toolchain; no external Housekeeper modules or Rust provisioning. |
 | Final scoped source gate | **6.30 s** | **23.058443 s** | Awaiting follow-up authorization | Same 58 daemon cases; Mac final warm check versus Cursor first check, not an eligible timing pair. |
 | First natural Linux executable build during implementation | **3.08 s** | Compiler-only clock not instrumented | Not measured | Inherited caches; preceded final compiler-isolation flags, not a cold benchmark. |
-| Whole standard production deployment | **24.771564 s** | Pending deployment | Not measured | Mac exit 0; server receives and runs completed artifacts. |
-| Included local artifact generation | **4.427 s** | Pending deployment | Not measured | Includes retained operations tools and CA export; all Rust operations tools were already cached on Mac. |
-| Complete compressed release | **3,743,000 bytes** | Pending deployment | Not measured | Larger than the first Rust executable release. |
-| Included upload | **3.621 s** | Pending deployment | Not measured | Network phase, separate from build time. |
-| Included component admission | **1.090 s** | Pending deployment | Not measured | Exact package and pinned-runtime startup probe. |
-| Included activation | **1.387 s** | Pending deployment | Not measured | Housekeeper only. |
-| Included standard validation | **4.152 s** | Pending deployment | Not measured | Passed within deployment. |
+| Whole standard production deployment | **24.771564 s** | **132.918205 s** | Not measured | Same public fingerprint. Cursor compiled operations tools once, so this is not an eligible timing pair. |
+| Included local artifact generation | **4.427 s** | **36.965 s** | Not measured | Mac reused Rust operations tools. Cursor compiled `arbuzas-tools` once; Tiny and the Alpine runtime layer were cached. |
+| Complete compressed release | **3,743,000 bytes** | **3,752,864 bytes** | Not measured | Lengths differ. The Go executable bytes match. |
+| Included upload | **3.621 s** | **51.463 s** | Not measured | Network phase, separate from build time. |
+| Included component admission | **1.090 s** | **1.411 s** | Not measured | Exact package and pinned-runtime startup probe. |
+| Included activation | **1.387 s** | **1.689 s** | Not measured | Housekeeper only. |
+| Included standard validation | **4.152 s** | **6.403 s** | Not measured | Passed within deployment. |
 
 Current Rust and Go passed the same expanded 58-case daemon fixture. The real
 disposable qBittorrent trial passed admission, manual stops across restart,
@@ -56,6 +56,27 @@ were zero, and the nonselected containers retained their identities. Existing
 UID, read-only mounts, 0.20 CPU, 128 MiB and zero swap remained. The retained
 analyzer's pre-existing model-rate-limit failure remains separate. Mirror audit,
 guarded pull, exact release-identity diff and clean re-audit completed.
+Mac's Git publication of that handover took **3.542372583 s**,
+`20:20:56.622597–20:21:00.165269Z`.
+
+Cursor release `20261013T202715Z` serves clean checkout
+`1c0c7f89b9a8f7d04e111ce4a369649c865afaee` with the same public fingerprint
+`77ecad4003541895bcaea4dbfca4945a46c9df3567db0c625c7dd6d97787b6f7`.
+The whole wrapper clock was `20:27:09.783206–20:29:22.701450Z`, exit 0.
+The deployment owner's nested total was 114.359 s and is not added to the
+wrapper clock. The package and the running `/app` file are the same
+6,844,578-byte executable,
+`04c3f1cecc6778fa3946cfb106f28ef001ac9c7b941c0343ba90ba0fd05ac981`.
+The new container `9e6e778ea25a` is healthy, user `1001:1001`, read-only, with
+0.20 CPU, 128 MiB, equal memory and swap limits, and zero restarts or OOM.
+Its binds for `/app`, the public CA, and `/downloads` are read-only; `/tmp` is
+the existing bounded tmpfs. The previous release directory
+`20261013T201148Z` remains. The 14 nonselected Compose containers kept Mac's
+baseline IDs, including unhealthy `satiksme_analyzer` `18db08fef039`.
+BuildKit showed 11 cached steps, one `arbuzas-tools` compilation, a cached Tiny
+build, and a cached Alpine runtime layer. That cache difference, not the shared
+fingerprint alone, is why the 132.918 s and 24.772 s runs are not an eligible
+pair.
 
 | Single live resource observation | Prior Rust | Go | Qualification |
 | --- | ---: | ---: | --- |
@@ -68,7 +89,7 @@ Go trades a larger executable and a few extra MiB of memory for a compiler path
 without Housekeeper's Rust dependencies. The 74.057-second Rust pipeline run
 also rebuilt changed operations tools; the 24.772-second Go run reused them.
 Their whole-command difference is not attributable solely to the language.
-Other service migrations and cloud deployment proof remain pending.
+Other service migrations remain pending.
 
 ### First executable bundle: Housekeeper
 
