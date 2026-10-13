@@ -1,12 +1,22 @@
-FROM rust:1.94-bookworm AS build
+# syntax=docker/dockerfile:1.7
+FROM --platform=$TARGETPLATFORM rust:1.94.0-bookworm@sha256:365468470075493dc4583f47387001854321c5a8583ea9604b297e67f01c5a4f AS build
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY src ./src
+ARG ARBUZAS_NATIVE_PACKAGE=arbuzas-tools
+ARG ARBUZAS_NATIVE_BINS=arbuzas-docker-gc
 RUN --mount=type=cache,id=arbuzas-tools-registry,target=/usr/local/cargo/registry \
     --mount=type=cache,id=arbuzas-tools-target,target=/src/target \
-    cargo clean --release --package arbuzas-tools && \
-    cargo build --locked --release --bin arbuzas-docker-gc -j 1 && \
-    cp target/release/arbuzas-docker-gc /arbuzas-docker-gc
+    set -eu; set --; \
+    for program in $ARBUZAS_NATIVE_BINS; do set -- "$@" --bin "$program"; done; \
+    cargo clean --release --package "$ARBUZAS_NATIVE_PACKAGE"; \
+    cargo build --locked --release -j 1 "$@"; \
+    mkdir /native; \
+    for program in $ARBUZAS_NATIVE_BINS; do install -m 0755 "target/release/$program" "/native/$program"; done; \
+    if [ "$ARBUZAS_NATIVE_PACKAGE" = tiny-vless-host-policy ]; then \
+      { printf '%s\n' rust:1.94-bookworm; sha256sum Cargo.toml Cargo.lock; find src -type f -print0 | sort -z | xargs -0 sha256sum; } | sha256sum | cut -d' ' -f1 > /native/tiny-vless-source.sha256; \
+      cd /native; sha256sum tiny-vless-manager tiny-vless-host-policy > tiny-vless-binaries.sha256; \
+    fi
 
 FROM scratch
-COPY --from=build /arbuzas-docker-gc /arbuzas-docker-gc
+COPY --from=build /native/ /

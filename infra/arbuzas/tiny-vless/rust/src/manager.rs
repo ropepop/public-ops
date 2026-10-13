@@ -965,11 +965,16 @@ fn compose(arguments: &[&str], override_file: Option<&Path>) -> Result<()> {
     command(&argv, false, true, 300)?;
     Ok(())
 }
-fn recreate(override_file: Option<&Path>, never: bool) -> Result<()> {
-    let mut args = vec!["up", "-d", "--force-recreate", "--no-deps"];
-    if never {
-        args.extend(["--pull", "never"]);
-    }
+fn recreate(override_file: Option<&Path>) -> Result<()> {
+    let mut args = vec![
+        "up",
+        "-d",
+        "--no-build",
+        "--pull",
+        "never",
+        "--force-recreate",
+        "--no-deps",
+    ];
     args.push("3xui");
     compose(&args, override_file)
 }
@@ -1005,7 +1010,7 @@ fn rollback_container(image: &str, reference: &str) -> Result<()> {
         .as_bytes(),
     ))?;
     io(file.sync_all())?;
-    recreate(Some(&override_file.0), true)?;
+    recreate(Some(&override_file.0))?;
     wait_running(Some(image))
 }
 fn write_pending(
@@ -2133,6 +2138,27 @@ fn deploy(source: &Path, requested: u16, defer: bool) -> Result<()> {
     require(valid_image(image), "predeploy_image_invalid")?;
     let reference = previous["Config"]["Image"].as_str().unwrap_or("");
     require(!reference.is_empty(), "predeploy_image_reference_invalid")?;
+    run(&["docker", "image", "inspect", IMAGE])?;
+    command(
+        &[
+            "docker",
+            "compose",
+            "--project-name",
+            "tiny-vless",
+            "--env-file",
+            ENV,
+            "-f",
+            source
+                .join("docker-compose.yml")
+                .to_str()
+                .ok_or("unexpected_failure")?,
+            "config",
+            "--quiet",
+        ],
+        false,
+        true,
+        300,
+    )?;
     let units = capture_units();
     let mut snapshots = Vec::new();
     let mut recreated = false;
@@ -2148,7 +2174,7 @@ fn deploy(source: &Path, requested: u16, defer: bool) -> Result<()> {
         refresh_nginx(changed.contains(NGINX_LIMITS))?;
         compose(&["config", "--quiet"], None)?;
         recreated = true;
-        recreate(None, false)?;
+        recreate(None)?;
         wait_running(None)?;
         activate_policies()?;
         validate_component(source, "standard", requested)?;

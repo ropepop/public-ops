@@ -1,5 +1,6 @@
 //! Existing deployment checks; Docker, HTTP and root execution stay adapters.
 #![recursion_limit = "256"]
+mod deployment_artifacts;
 mod deployment_inventory;
 mod deployment_platform_validate;
 mod deployment_service_plan;
@@ -831,6 +832,9 @@ fn public_state(service: &str) -> Result<()> {
 }
 fn run() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
+    if args.first().is_some_and(|a| a.starts_with("artifact-")) {
+        return deployment_artifacts::run(&args);
+    }
     if args.first().is_some_and(|a| a == "private-log-inventory") {
         let default = args.get(1).ok_or("private-log-inventory requires classification file")?;
         std::process::exit(deployment_inventory::run(default, &args[2..]));
@@ -839,6 +843,9 @@ fn run() -> Result<()> {
         std::process::exit(source_footprint::run(&args[1..]));
     }
     if args.first().is_some_and(|a| a == "--help" || a == "-h") {
+        println!(
+            "artifact-native FILE...; artifact-build-check METADATA INSPECT REF; artifact-images-receipt RELEASE SOURCE INSPECT ARCHIVE REFERENCES...; artifact-images-check RECEIPT INSPECT RELEASE SOURCE REFERENCES..."
+        );
         println!(
             "arbuzas-deployment-validate public-state SERVICE; public-container FILE SERVICE TUNNEL NETWORK; release-identity FILE; qbittorrent-inspect FILE HOUSEKEEPER INTERNAL WEB PEER; qbittorrent-policy PREFERENCES STATUS ENV BUILD HOST INTERNAL PEER; qbittorrent-network FILE; jellyfin-password FILE; jellyfin-inspect FILE USER INTERNAL WEB; jellyfin-network FILE; meshcentral-state; meshcentral-inspect FILE HOSTPORT; netdata-route-state FILE PORT; netdata-route-previous FILE PORT; netdata-route-post BEFORE AFTER PORT; tailnet-self-name; bundle-cleanup train|satiksme ABSOLUTE_ROOT ...; upload-finalize STAGING_DIR SOURCE DESTINATION LENGTH SHA256; upload-receipt FILE; service-plan PROFILE REQUEST...; release-source-admission PROFILE SOURCE_DIRTY ALLOW_DIRTY; automatic-gc-policy PHASE INPUTS...; automatic-gc-due STAMP_FILE NOW INTERVAL; private-log-inventory CLASSIFICATION_FILE OPTIONS..."
         );

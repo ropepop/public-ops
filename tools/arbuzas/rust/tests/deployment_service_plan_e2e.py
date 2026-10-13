@@ -21,7 +21,7 @@ NAMES = ['array_contains', 'append_unique', 'validate_validation_profile',
          'compose_pull_service_args', 'targeted_service_selected',
          'tiny_vless_deployment_selected', 'require_tuvuma_budget_verification',
          'fast_profile_requires_cloudflared_render']
-EFFECTS = ['shell_quote', 'build_remote_release_images', 'validate_and_prepare_remote_release_compose',
+EFFECTS = ['shell_quote', 'validate_and_prepare_remote_release_compose',
            'activate_remote_release_services']
 
 
@@ -35,8 +35,12 @@ def driver(source, native=False, effects=False):
     names = NAMES + EFFECTS if effects else list(NAMES)
     if native:
         names += ['compose_service_args']
+        if effects:
+            names += ['release_image_recipe', 'release_image_references', 'compose_image_admission_script']
     else:
         names += ['mark_validation_group']
+        if effects:
+            names += ['build_remote_release_images']
     registry = re.search(r'^ALL_SERVICES=\(\n.*?^\)', source, re.M | re.S)
     assert registry
     initial = '''set -eu
@@ -63,7 +67,7 @@ action=${ACTION:-deploy}
     if effects:
         return body + '''require_tuvuma_budget_verification
 validate_and_prepare_remote_release_compose
-build_remote_release_images
+''' + ('release_image_references > "$IMAGE_REFERENCES"\n' if native else 'build_remote_release_images\n') + '''
 activate_remote_release_services
 '''
     return body + '''populate_current_diagnostic_services current_diagnostics
@@ -127,7 +131,8 @@ def main():
             if index % 200 == 0:
                 print(f'PASS {comparisons} actual frozen/native selector comparisons', flush=True)
 
-        # Run the actual candidate resolver and unchanged effect-generating callers.
+        # Run the actual resolver and each deployment owner. The new owner must
+        # retain the selected scope while moving builds off the receiving host.
         # Transport capture records generated commands without executing their effects.
         tool = directory / 'local/rust/target/release/arbuzas-deployment-validate'
         tool.parent.mkdir(parents=True)
@@ -146,13 +151,21 @@ def main():
             calls.write_text('')
             for label, owner in [('old', old_calls), ('native', new_calls)]:
                 effect_file = directory / (label + '-effects'); effect_file.write_text('')
-                result = execute(['bash', str(owner), *case], dict(environment, EFFECT_OUTPUT=str(effect_file)))
+                references = directory / 'references'; references.write_text('')
+                result = execute(['bash', str(owner), *case], dict(environment, EFFECT_OUTPUT=str(effect_file), IMAGE_REFERENCES=str(references)))
                 outputs.append((outcome(result), effect_file.read_bytes()))
-            assert outputs[0] == outputs[1], (case, outputs)
+            assert outputs[0][0] == outputs[1][0], (case, outputs)
             assert outputs[1][0][0] == 0
+            expected = execute(['bash', str(oracle), *case]).stdout.decode()
+            built = next(row.split('\t', 1)[1].split() for row in expected.splitlines() if row.startswith('build\t'))
+            assert len(references.read_text().splitlines()) == len(built), (case, built, references.read_text())
+            assert b' build ' not in outputs[1][1]
+            for line in outputs[1][1].splitlines():
+                if b' up -d ' in line:
+                    assert b'--no-build --pull never' in line
             assert len(calls.read_text().splitlines()) == 1, (case, calls.read_text())
             generated += 1
-        print(f'PASS {generated} actual generated caller build/pull/activation comparisons; exactly one native plan each', flush=True)
+        print(f'PASS {generated} selected artifact/activation journeys; no server builds and exactly one native plan each', flush=True)
 
         denied = 0
         for body in ['exit 127\n', 'printf "targeted\\t1\\n"; exit 2\n', 'exit 0\n', 'printf "targeted\\t1\\n"\n', 'printf "bogus\\t1\\n"\n']:

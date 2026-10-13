@@ -31,6 +31,13 @@ separate VPN project. Read only the sections needed for the operation.
    - `/etc/example.invalid/secrets/tiny-vless/`
 6. Do not set `*_WEB_BIND_ADDR` or `*_WEB_PORT` in the Train or Satiksme host env files. Do not set `TRAIN_WEB_PUBLIC_BASE_URL` in the Train host env file. Docker Compose owns those runtime values on example.invalid.
 
+The active development machine also needs Docker, Buildx, a client supporting
+`docker image save --platform`, and an accessible local engine for Linux amd64
+builds. Use the offered healthy engine or the existing Mac local engine; do not
+create another daemon, change global contexts or use a remote builder. The
+server receives verified artifacts and runs them. See [Cloud development](CLOUD_DEVELOPMENT.md)
+for preparation, managed proxy/CA preservation and Codex TCP access boundaries.
+
 ### Private configuration rules
 
 - Host environment, secret, tunnel-credential, and release environment files must be mode `0600`. Successful mirror operations repair checkout-default local modes; a refused pull preserves the local snapshot. Normal deploy and config-only deploy repair the host modes before restarting services; full validation rejects unsafe modes.
@@ -218,10 +225,11 @@ Install or refresh the native host operator programs separately:
 
 This installs eight native operator programs under `/usr/local/libexec`.
 A root-owned receipt records the source snapshot, the resolved
-`rust:1.94-bookworm` image, the build recipe, and each program hash. A matching
-receipt skips the build. A miss builds only those eight programs and replaces
-the receipt last. Netdata and MeshCentral still build from the separate
-ten-program source stage. Settings and services stay untouched. The current
+builder image, the build recipe, and each program hash. A matching receipt
+skips transfer and installation. A miss receives programs built on the active
+development machine and replaces the receipt last. Netdata, MeshCentral,
+memory reporting and Docker cleanup also receive locally built native programs.
+Settings and services stay untouched. The current
 deploy path requires the native qBittorrent and tunnel configuration owners and
 checks prerequisites before affected service changes.
 Config-only deployment keeps its existing mirror-based restart scope. Use the
@@ -243,13 +251,14 @@ success does not prove Karing/iPhone use on cellular or train Wi-Fi.
 
 ## What Deploy Does
 
-- prepares a minimal release bundle under `/etc/example.invalid/releases/<release-id>`
+- prepares a minimal source snapshot on the active development machine and builds selected Linux amd64 images and native programs there
+- transfers the release and completed artifacts into `/etc/example.invalid/releases/<release-id>`; private release metadata stays outside the local build context
 - renders Cloudflare tunnel configs inside that release bundle
 - validates the new release's Compose configuration and fetches any missing selected external images before changing the active link
 - prepares unchanged fast-profile image aliases when needed
-- builds the selected images against the new release while `/etc/example.invalid/current` still points at the working release
+- loads and verifies completed image artifacts while `/etc/example.invalid/current` still points at the working release
 - checks private Satiksme configuration before any Satiksme recreation
-- updates `/etc/example.invalid/current`, recreates the selected services without rebuilding, and applies declared no-swap limits
+- checks required images before changing `/etc/example.invalid/current`, recreates selected services with builds and implicit pulls disabled, and applies declared no-swap limits
 - when `--services` is set, rebuilds and restarts only the requested services instead of the full stack
 - when `--services tiny_vless` is set, updates only the existing external VPN
   project after taking its guarded recovery snapshot; an unscoped deploy only
@@ -271,6 +280,12 @@ umbrella, but remains outside the main `example.invalid` Compose project.
 ```
 
 Rollback prunes only expired local release artifacts after the host is healthy again. It never triggers remote image, release, or build-cache cleanup.
+
+Rollback checks required retained images before changing the active release or
+its containers. Missing artifacts stop recovery without a server build or an
+implicit pull. The saved-image recovery path preserves exact image identity;
+retained historical VPN managers are admitted only with build-free Compose
+and available images. Keep their frozen recovery owner and matched data.
 
 Before a targeted VPN rollout, the deploy path creates a consistent SQLite
 backup and snapshots the host integration state it may change. If that rollout
@@ -317,7 +332,7 @@ Implementation notes for operators:
 - Local release retention defaults to `ARBUZAS_LOCAL_RELEASE_MAX_AGE_HOURS=72` and `ARBUZAS_LOCAL_RELEASE_KEEP_PER_FAMILY=10`.
 - Set `ARBUZAS_LOCAL_RELEASE_CLEANUP_DRY_RUN=true` to preview deploy-time local cleanup without deleting bundles.
 - Cleanup state is tracked under `/etc/example.invalid/docker-gc/state.json`.
-- Docker cleanup uses `tools/example.invalid/rust` through the existing deployment entrypoint. The host Docker build cache supplies the native executable; each invocation removes its temporary source and executable afterward. State replacement is atomic and preserves existing ownership and permissions.
+- Docker cleanup uses `tools/example.invalid/rust` through the existing deployment entrypoint. The active development machine supplies the verified native executable; the server only receives and runs it, then removes its temporary staging. State replacement is atomic and preserves existing ownership and permissions.
 - Release bundle retention defaults to `DOCKER_GC_RELEASE_KEEP_PER_FAMILY=10`.
 - Journal cleanup defaults to `ARBUZAS_HOST_CLEANUP_JOURNAL_MAX_SIZE=100M`.
 - If the cleanup state file is missing or corrupted, example.invalid recreates it and starts a fresh 7-day countdown instead of deleting newly eligible images immediately.

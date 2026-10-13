@@ -261,81 +261,6 @@ python3 -B "${REPO_ROOT}/tools/example.invalid/rust/tests/deployment_service_pla
   --native "${REPO_ROOT}/tools/example.invalid/rust/target/release/arbuzas-deployment-validate" \
   --candidate-deploy "${SCRIPT_PATH}"
 
-# A housekeeper update must not rebuild, stop, configure, or republish qBittorrent.
-bash -s -- "${SCRIPT_PATH}" <<'BASH_HOUSEKEEPER_SCOPE'
-set -euo pipefail
-script_path="$1"
-SCRIPT_DIR="$(dirname "${script_path}")"
-action=deploy
-require_cmd() { command -v "$1" >/dev/null; }
-# The shared native helper was built by the primary fixture immediately above.
-cargo() { return 0; }
-for function_name in array_contains append_unique resolve_requested_services compose_service_args \
-  compose_target_service_args_without_tunnels compose_target_tunnel_service_args compose_all_service_args \
-  compose_build_service_args targeted_service_selected qbittorrent_deployment_selected \
-  prepare_remote_qbittorrent_runtime publish_remote_qbittorrent_tailscale \
-  build_remote_release_images activate_remote_release_services validate_remote_selected_workload_health; do
-  eval "$(awk -v start="${function_name}() {" '
-    $0 == start { copying = 1; print; next }
-    copying && /^[a-zA-Z_][a-zA-Z0-9_]*\(\) \{/ { exit }
-    copying { print }
-  ' "${script_path}")"
-done
-tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/arbuzas-housekeeper-scope.XXXXXX")"
-trap 'rm -rf "${tmp_dir}"' EXIT
-export SCOPE_COMMANDS="${tmp_dir}/commands"
-REMOTE_RELEASES_ROOT="${tmp_dir}/releases"
-REMOTE_CURRENT_LINK="${tmp_dir}/current"
-ARBUZAS_RELEASE_ID=candidate
-mkdir -p "${REMOTE_RELEASES_ROOT}/${ARBUZAS_RELEASE_ID}"
-docker() { printf '%s\n' "$*" >> "${SCOPE_COMMANDS}"; }
-sudo() { [[ "$1" == -n ]] && shift; "$@"; }
-export -f docker sudo
-remote_root_shell() { bash -eu -c "$1"; }
-remote_shell() { echo 'unexpected qBittorrent mutation' >&2; return 90; }
-remote_inline_shell() { echo 'unexpected qBittorrent preparation or ingress' >&2; return 91; }
-validate_remote_qbittorrent_workload_health() { validation_calls=$((validation_calls + 1)); }
-
-for profile in fast standard full; do
-  for selection in qbittorrent_housekeeper qbittorrent; do
-    VALIDATION_PROFILE="${profile}"
-    TARGETED_MODE=0
-    COMPOSE_TARGET_SERVICES=()
-    DIAGNOSTIC_SERVICES=()
-    REQUESTED_SERVICES=("${selection}")
-    VALIDATE_TRAIN=0 VALIDATE_SATIKSME=0 VALIDATE_TICKET_PHONE_BRIDGE=0 VALIDATE_QBITTORRENT=0
-    VALIDATE_JELLYFIN=0 VALIDATE_MESHCENTRAL=0 VALIDATE_TICKET_REMOTE=0 VALIDATE_TINY_VLESS=0 VALIDATE_TUVUMA=0
-    resolve_requested_services
-    expected="qbittorrent qbittorrent_housekeeper"
-    if [[ "${selection}" == qbittorrent_housekeeper ]]; then
-      expected=qbittorrent_housekeeper
-      prepare_remote_qbittorrent_runtime
-      publish_remote_qbittorrent_tailscale
-    else
-      qbittorrent_deployment_selected
-    fi
-    validation_calls=0
-    validate_remote_selected_workload_health "${REMOTE_RELEASES_ROOT}/${ARBUZAS_RELEASE_ID}"
-    [[ "${validation_calls}" == 1 ]]
-    : > "${SCOPE_COMMANDS}"
-    build_remote_release_images
-    activate_remote_release_services
-    expected_prefix="compose --project-name example.invalid --env-file ${REMOTE_RELEASES_ROOT}/${ARBUZAS_RELEASE_ID}/release.env -f ${REMOTE_RELEASES_ROOT}/${ARBUZAS_RELEASE_ID}/infra/example.invalid/docker/compose.yml"
-    expected_commands="${expected_prefix} build ${expected}
-compose --project-name example.invalid --env-file ${REMOTE_CURRENT_LINK}/release.env -f ${REMOTE_CURRENT_LINK}/infra/example.invalid/docker/compose.yml up -d --pull never --force-recreate --no-deps ${expected}"
-    [[ "$(cat "${SCOPE_COMMANDS}")" == "${expected_commands}" ]] || {
-      echo "FAIL: ${selection}/${profile} built or recreated unexpected services" >&2
-      cat "${SCOPE_COMMANDS}" >&2
-      exit 1
-    }
-  done
-done
-REQUESTED_SERVICES=()
-resolve_requested_services
-qbittorrent_deployment_selected
-case "$(compose_build_service_args) " in *' qbittorrent qbittorrent_housekeeper '*) ;; *) exit 1 ;; esac
-BASH_HOUSEKEEPER_SCOPE
-
 # The native framing owner retains the conflicting-policy negative controls.
 # The existing actual CLI fixture executes generated wrappers, checks service
 # selection/argv/shell syntax/retry delivery, and denies absent native helpers.
@@ -775,7 +700,7 @@ for snippet in (
         raise SystemExit(f"Jellyfin deploy/rollback wiring is missing: {snippet}")
 if not (
     deploy.index("prepare_remote_jellyfin_runtime")
-    < deploy.index("build_remote_release_images")
+    < deploy.index("load_remote_release_images")
     < deploy.index("activate_remote_release_services")
     < deploy.index("bootstrap_remote_jellyfin")
     < deploy.index("publish_remote_jellyfin_tailscale")
@@ -1923,7 +1848,6 @@ required_snippets = [
     "run_local_release_cleanup()",
     "remote_run_memory_report()",
     "configure_remote_journald_limit()",
-    "resolve_local_docker_gc_source()",
     "run_automatic_remote_docker_gc()",
     "compose_target_service_args_without_tunnels()",
     "compose_target_tunnel_service_args()",
@@ -1933,7 +1857,7 @@ required_snippets = [
     "compose_pull_service_args()",
     "prepare_remote_release_image_aliases()",
     "validate_and_prepare_remote_release_compose()",
-    "build_remote_release_images()",
+    "build_local_release_images()",
     "activate_remote_release_services()",
     "render_remote_cloudflared_configs()",
     "cleanup_remote_public_bundle_versions()",
@@ -1997,14 +1921,11 @@ required_snippets = [
     'MEMORY_REPORT_REMOTE_JSON_FILE="${MEMORY_REPORT_REMOTE_OUTPUT_DIR}/latest.json"',
     'MEMORY_REPORT_REMOTE_TEXT_FILE="${MEMORY_REPORT_REMOTE_OUTPUT_DIR}/latest.txt"',
     'MEMORY_REPORT_REMOTE_PROM_FILE="${MEMORY_REPORT_REMOTE_OUTPUT_DIR}/latest.prom"',
-    "archive_tar -C \"${MEMORY_REPORT_CONFIG_ROOT}\" -cf - . | base64 | tr -d '\\n'",
-    "printf '%s' '${memory_report_tree_base64}' | base64 -d | tar -xf - -C '${remote_tmp_dir}'",
     "systemctl enable arbuzas-memory-report.timer >/dev/null",
     "systemctl restart arbuzas-memory-report.timer",
     "systemctl start arbuzas-memory-report.service",
     "Validate: corrected memory report publishes real pressure and cache separately",
     "arbuzas_memory_real_pressure_percent",
-    'gc_source="$(resolve_local_docker_gc_source)"',
     'DOCKER_GC_RELEASE_KEEP_PER_FAMILY="${DOCKER_GC_RELEASE_KEEP_PER_FAMILY:-10}"',
     'DOCKER_GC_BUILD_CACHE_UNTIL="${DOCKER_GC_BUILD_CACHE_UNTIL:-168h}"',
     'DOCKER_GC_AUTOMATIC_MIN_INTERVAL_SECONDS="${DOCKER_GC_AUTOMATIC_MIN_INTERVAL_SECONDS:-86400}"',
@@ -2014,8 +1935,6 @@ required_snippets = [
     "SystemMaxUse=${ARBUZAS_HOST_CLEANUP_JOURNAL_MAX_SIZE}",
     "RuntimeMaxUse=${ARBUZAS_HOST_CLEANUP_JOURNAL_MAX_SIZE}",
     "journalctl --vacuum-size='${ARBUZAS_HOST_CLEANUP_JOURNAL_MAX_SIZE}'",
-    "missing Docker GC Rust source locally and in the selected release bundle",
-    'DOCKER_GC_SOURCE="${SCRIPT_DIR}/rust"',
     r'sudo -n \"\${gc_dir}/native/arbuzas-docker-gc\"',
     "--out '${remote_release_dir}/generated/cloudflared/train-bot.yml'",
     "--out '${remote_release_dir}/generated/cloudflared/satiksme-bot.yml'",
@@ -2267,9 +2186,9 @@ validate_release_block = block_between('validate_remote_release() {\n', 'validat
 fast_smoke_block = block_between('validate_remote_selected_smoke_health() {\n', 'validate_remote_workload_health() {\n')
 prepare_release_compose_block = block_between(
     'validate_and_prepare_remote_release_compose() {\n',
-    'build_remote_release_images() {\n',
+    'release_image_recipe() {\n',
 )
-build_release_block = block_between('build_remote_release_images() {\n', 'activate_remote_release_services() {\n')
+build_release_block = block_between('release_image_recipe() {\n', 'activate_remote_release_services() {\n')
 activate_release_block = block_between('activate_remote_release_services() {\n', 'cleanup_remote_public_bundle_versions() {\n')
 no_swap_stabilizer_block = block_between(
     'stabilize_remote_declared_docker_no_swap_limits() {\n',
@@ -2289,7 +2208,7 @@ post_deploy_maintenance_block = block_between('run_post_deploy_maintenance() {\n
 service_resolution_block = block_between('resolve_requested_services() {\n', 'populate_current_diagnostic_services() {\n')
 prepare_ticket_permissions_block = block_between('prepare_remote_ticket_runtime_permissions() {\n', 'prepare_remote_host_layout() {\n')
 prepare_host_block = block_between('prepare_remote_host_layout() {\n', 'copy_release_to_remote() {\n')
-remote_compose_shell_block = block_between('remote_compose_shell() {\n', 'resolve_local_docker_gc_source() {\n')
+remote_compose_shell_block = block_between('remote_compose_shell() {\n', 'compose_image_admission_script() {\n')
 release_identity_block = block_between('validate_remote_release_identity() {\n', 'validate_remote_satiksme_workload_health() {\n')
 private_configuration_block = block_between(
     'validate_remote_private_configuration_permissions() {\n',
@@ -2552,7 +2471,7 @@ for timed_phase in (
         raise SystemExit(f"deploy block does not time the {timed_phase} phase")
 if not (
     deploy_block.index("run_timed_phase prepare_compose validate_and_prepare_remote_release_compose")
-    < deploy_block.index("run_timed_phase build_images build_remote_release_images")
+    < deploy_block.index("run_timed_phase load_images load_remote_release_images")
     < deploy_block.index("run_timed_phase preflight_private_configuration")
     < deploy_block.index("run_timed_phase activate_services activate_remote_release_services")
     < deploy_block.index("run_timed_phase stabilize_limits")
@@ -3211,17 +3130,7 @@ targeted_service_selected() { return 1; }
 require_cmd() { echo 'unexpected compiler/host effect' >&2; return 90; }
 ''' + source[start:end] + '\nprepare_remote_release_rollback\n'
 subprocess.run(['/bin/bash', '-c', script], check=True)
-# Bash 3 must emit the literal remote build helper without interpreting its
-# heredoc locally. No SSH, build, cache or publication occurs in this check.
-start = source.index('prepare_remote_tiny_vless_native_at_source() {')
-end = source.index('\nrun_remote_tiny_vless_manager_at_source() {', start)
-script = '''set -euo pipefail
-shell_quote() { printf '%q' "$1"; }
-remote_shell() { printf '%s' "$1"; }
-''' + source[start:end] + '\nprepare_remote_tiny_vless_native_at_source /owned/source\n'
-result = subprocess.run(['/bin/bash', '-c', script], check=True, capture_output=True, text=True)
-assert 'mode=0755' in result.stdout and 'mode=0644' in result.stdout
-assert 'cargo build --locked --release' in result.stdout and result.stderr == ''
+
 PY
 
 echo "PASS: example.invalid deploy script exposes and wires the example.invalid maintenance contract"

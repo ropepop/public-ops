@@ -29,6 +29,7 @@ provision_linux() {
     case "$component" in
       automation) ;;
       pixel-keyboard-container) container_needed=1 ;;
+      infra) native=1; container_needed=1 ;;
       pixel-*) native=1; pixel_needed=1 ;;
       *) native=1 ;;
     esac
@@ -109,8 +110,14 @@ PY
   [[ "${#packages[@]}" == 0 ]] || apt_install ca-certificates "${packages[@]}"
   if [[ "$container_needed" == 1 ]]; then
     require_tool docker
-    require_tool dockerd
-    if [[ "$(id -u)" != 0 ]] && ! id -Gn "$(id -un)" | tr ' ' '\n' | grep -qx docker; then
+    [[ "$components" != pixel-keyboard-container ]] || require_tool dockerd
+    # Reuse an offered engine; deployments must not create a replacement daemon.
+    if [[ "$components" != pixel-keyboard-container ]] && ! docker buildx version >/dev/null 2>&1; then
+      if apt-cache show docker-buildx >/dev/null 2>&1; then apt_install docker-buildx
+      elif apt-cache show docker-buildx-plugin >/dev/null 2>&1; then apt_install docker-buildx-plugin
+      else echo 'Local artifact builds require the Docker Buildx plugin in the Linux base image.' >&2; exit 1; fi
+    fi
+    if [[ "$(id -u)" != 0 ]] && ! docker info >/dev/null 2>&1 && ! id -Gn "$(id -un)" | tr ' ' '\n' | grep -qx docker; then
       can_apt_install || { echo 'Docker group access requires supported administrator access in the Linux base image.' >&2; exit 1; }
       local privilege=(sudo -n)
       "${privilege[@]}" groupadd -f docker
@@ -553,6 +560,9 @@ for component in $components; do
       module_prepare workloads/operational-logging/spacetimedb
       cargo_prepare workloads/operational-logging/reporter ;;
     infra)
+      require_tool docker
+      docker buildx version >/dev/null || { echo 'Docker Buildx is unavailable.' >&2; exit 1; }
+      docker image save --help | grep -Fq -- '--platform' || { echo 'Local image artifacts require a Docker client with image save --platform support.' >&2; exit 1; }
       requests_prepare
       npm_prepare infra/example.invalid/netdata/web-client
       cargo_prepare infra/example.invalid/tiny-vless/rust

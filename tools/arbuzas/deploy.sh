@@ -11,7 +11,6 @@ HOST_MIRROR_ROOT="${ARBUZAS_HOST_MIRROR_ROOT:-${REPO_ROOT}/infra/example.invalid
 HOST_MIRROR_PROFILE="${ARBUZAS_HOST_MIRROR_PROFILE:-arbuzas}"
 REMOTE_RELEASES_ROOT="/etc/example.invalid/releases"
 REMOTE_CURRENT_LINK="/etc/example.invalid/current"
-DOCKER_GC_SOURCE="${SCRIPT_DIR}/rust"
 LOCAL_RELEASE_GC_SCRIPT="${SCRIPT_DIR}/local_release_gc.sh"
 MEMORY_REPORT_MANIFEST="${SCRIPT_DIR}/rust/Cargo.toml"
 TAILSCALE_ROUTE_REMOTE_TOOL="/usr/local/libexec/arbuzas-tailscale-route"
@@ -422,6 +421,88 @@ require_cmd() {
   fi
 }
 
+local_docker() {
+  local endpoint="${DOCKER_HOST:-}"
+  require_cmd docker || return $?
+  if [[ -z "${endpoint}" ]]; then
+    endpoint="$(docker context inspect "${DOCKER_CONTEXT:-$(docker context show)}" --format '{{.Endpoints.docker.Host}}')" || return $?
+    if [[ "${endpoint}" == unix:///var/run/docker.sock && ! -S /var/run/docker.sock && -S "${HOME}/.colima/default/docker.sock" ]]; then
+      endpoint="unix://${HOME}/.colima/default/docker.sock"
+    fi
+  fi
+  [[ "${endpoint}" == unix:///* && -S "${endpoint#unix://}" ]] || {
+    echo 'Artifact builds require the active machine local Docker Unix socket; remote builders are refused' >&2
+    return 1
+  }
+  (
+    unset DOCKER_CONTEXT BUILDX_BUILDER BUILDKIT_HOST DOCKER_TLS_VERIFY DOCKER_CERT_PATH
+    export DOCKER_HOST="${endpoint}"
+    docker "$@"
+  )
+}
+
+local_image_inspect() {
+  local -a platform_args=()
+  if local_docker image inspect --help | grep -Fq -- '--platform'; then
+    platform_args=(--platform linux/amd64)
+  fi
+  local_docker image inspect ${platform_args[@]+"${platform_args[@]}"} "$@"
+}
+
+build_local_native_tools() {
+  (
+    local source="$1" destination="$2" package=arbuzas-tools context="" source_archive="" program=""
+    shift 2
+    require_cmd cargo || exit $?
+    cargo build --quiet --locked --release --manifest-path "${SCRIPT_DIR}/rust/Cargo.toml" \
+      --target-dir "${SCRIPT_DIR}/rust/target" --bin arbuzas-deployment-validate -j 1 || exit $?
+    (( $# > 0 )) || exit 2
+    local_docker buildx version >/dev/null || { echo 'Active-machine native builds require the Docker Buildx plugin' >&2; exit 1; }
+    for program in "$@"; do
+      case "${program}" in
+        arbuzas-qbittorrent-config|arbuzas-cloudflared-config|arbuzas-release-env|arbuzas-tailscale-route|arbuzas-jellyfin-bootstrap|arbuzas-qbittorrent-storage|arbuzas-deployment-validate|arbuzas-public-validate|arbuzas-netdata-dashboard|arbuzas-meshcentral-renew-cert|arbuzas-memory-report|arbuzas-docker-gc) ;;
+        tiny-vless-manager|tiny-vless-host-policy) package=tiny-vless-host-policy ;;
+        *) echo 'Unsupported native artifact program' >&2; exit 2 ;;
+      esac
+    done
+    context="$(mktemp -d "${TMPDIR:-/tmp}/arbuzas-native-source.XXXXXX")" || exit $?
+    trap 'rm -rf -- "${context}"' EXIT
+    source_archive="${context}/source.tar"
+    config_tools_prepare_source "${source_archive}" "${source}" >/dev/null || exit $?
+    tar -xf "${source_archive}" -C "${context}" || exit $?
+    rm -f -- "${source_archive}" || exit $?
+    cp "${SCRIPT_DIR}/rust/Dockerfile" "${context}/Dockerfile" || exit $?
+    mkdir -p "${destination}" || exit $?
+    local_docker buildx build --builder default --platform linux/amd64 \
+      --build-arg "ARBUZAS_NATIVE_PACKAGE=${package}" --build-arg "ARBUZAS_NATIVE_BINS=$*" \
+      --output "type=local,dest=${destination}" "${context}" >&2 || exit $?
+    local -a programs=()
+    for program in "$@"; do programs+=("${destination}/${program}"); done
+    "${DEPLOYMENT_VALIDATE_LOCAL_TOOL}" artifact-native "${programs[@]}" || exit $?
+  )
+}
+
+stage_native_tools_to_remote() {
+  (
+    local local_root="$1" remote_root="" archive="" program=""
+    shift
+    remote_root="$(remote_shell 'umask 077; mktemp -d /tmp/arbuzas-config-tools.XXXXXX')" || exit $?
+    [[ "${remote_root}" =~ ^/tmp/arbuzas-config-tools\.[A-Za-z0-9]+$ ]] || exit 1
+    trap 'status=$?; [[ -z "${archive}" ]] || rm -f -- "${archive}"; if (( status != 0 )); then remote_shell "rm -rf -- $(shell_quote "${remote_root}")" || true; fi; exit "${status}"' EXIT
+    remote_shell "mkdir -m 0700 '${remote_root}/native'" || exit $?
+    upload_remote_file "${local_root}/arbuzas-deployment-validate" \
+      "${remote_root}/native/arbuzas-deployment-validate" bootstrap-native || exit $?
+    archive="$(mktemp "${TMPDIR:-/tmp}/arbuzas-native-artifacts.XXXXXX.tar")" || exit $?
+    archive_tar -C "${local_root}" -cf "${archive}" "$@" || exit $?
+    upload_remote_file "${archive}" "${remote_root}/programs.tar" \
+      "${remote_root}/native/arbuzas-deployment-validate" || exit $?
+    local program_args=""
+    for program in "$@"; do program_args+=" $(shell_quote "${remote_root}/native/${program}")"; done
+    remote_shell "tar --no-same-owner -xf '${remote_root}/programs.tar' -C '${remote_root}/native'; rm -f '${remote_root}/programs.tar'; '${remote_root}/native/arbuzas-deployment-validate' artifact-native${program_args}; for program in${program_args}; do \"\${program}\" --help >/dev/null; done" || exit $?
+    printf '%s\n' "${remote_root}"
+  )
+}
+
 remote_target() {
   printf '%s@%s' "${ARBUZAS_USER}" "${ARBUZAS_HOST}"
 }
@@ -580,19 +661,19 @@ remote_compose_shell() {
   "
 }
 
-resolve_local_docker_gc_source() {
-  local candidate=""
-
-  for candidate in \
-    "${DOCKER_GC_SOURCE}" \
-    "${ARBUZAS_RELEASE_DIR}/tools/example.invalid/rust"; do
-    if [[ -f "${candidate}/Cargo.toml" && -f "${candidate}/Dockerfile" ]]; then
-      printf '%s\n' "${candidate}"
-      return 0
-    fi
-  done
-
-  return 1
+compose_image_admission_script() {
+  cat <<'SH'
+  require_release_images() {
+  local release="$1" images image
+  shift
+  images="$(docker compose --project-name example.invalid --env-file "${release}/release.env" -f "${release}/infra/example.invalid/docker/compose.yml" config --images "$@")" || return $?
+  [[ -n "${images}" ]] || { echo 'No runtime image artifacts declared' >&2; return 1; }
+  while IFS= read -r image; do
+    [[ -n "${image}" ]] || continue
+    docker image inspect "${image}" >/dev/null 2>&1 || { echo 'Required runtime image artifact is unavailable; prepare it on the active machine' >&2; return 1; }
+  done <<< "${images}"
+  }
+SH
 }
 
 run_local_release_cleanup() {
@@ -635,7 +716,7 @@ run_local_release_cleanup() {
 
 remote_run_docker_gc() {
   local mode="${1:-preview}"
-  local gc_source=""
+  local local_root="${LOCAL_NATIVE_ARTIFACT_DIR:-}" temporary="" remote_root=""
   local dry_run_arg=""
 
   if [[ ! "${DOCKER_GC_RELEASE_KEEP_PER_FAMILY}" =~ ^[0-9]+$ ]]; then
@@ -654,24 +735,23 @@ remote_run_docker_gc() {
       ;;
   esac
 
-  gc_source="$(resolve_local_docker_gc_source)" || {
-    echo 'missing Docker GC Rust source locally and in the selected release bundle' >&2
-    return 1
-  }
-  archive_tar -C "${gc_source}" -cf - Cargo.toml Cargo.lock Dockerfile src | \
-    run_ssh "$(remote_target)" "
-    set -euo pipefail
-    gc_dir=\$(mktemp -d /tmp/arbuzas-docker-gc.XXXXXX)
-    trap 'rm -rf \"\${gc_dir}\"' EXIT
-    tar -xf - -C \"\${gc_dir}\"
-    DOCKER_BUILDKIT=1 docker build --quiet --output \"type=local,dest=\${gc_dir}/native\" \"\${gc_dir}\" >&2
-    sudo -n \"\${gc_dir}/native/arbuzas-docker-gc\" \
+  (
+    trap 'status=$?; [[ -z "${temporary}" ]] || rm -rf -- "${temporary}"; [[ -z "${remote_root}" ]] || remote_shell "rm -rf -- $(shell_quote "${remote_root}")" || true; exit "${status}"' EXIT
+    if [[ -z "${local_root}" ]]; then
+      temporary="$(mktemp -d "${TMPDIR:-/tmp}/arbuzas-gc-output.XXXXXX")" || exit $?
+      local_root="${temporary}"
+      build_local_native_tools "${SCRIPT_DIR}/rust" "${local_root}" arbuzas-deployment-validate arbuzas-docker-gc || exit $?
+    fi
+    remote_root="$(stage_native_tools_to_remote "${local_root}" arbuzas-deployment-validate arbuzas-docker-gc)" || exit $?
+    remote_shell "
+    sudo -n '${remote_root}/native/arbuzas-docker-gc' \
       --current-link '${REMOTE_CURRENT_LINK}' \
       --releases-root '${REMOTE_RELEASES_ROOT}' \
       --state-file '${DOCKER_GC_REMOTE_STATE_FILE}' \
       --build-cache-until '${DOCKER_GC_BUILD_CACHE_UNTIL}' \
       --release-keep-per-family '${DOCKER_GC_RELEASE_KEEP_PER_FAMILY}'${dry_run_arg}
   "
+  )
 }
 
 remote_run_memory_report() {
@@ -731,7 +811,7 @@ stage_netdata_config_to_remote() {
     echo "missing native Netdata dashboard mobile adaptation under ${NETDATA_NATIVE_DASHBOARD_ROOT}" >&2
     return 1
   }
-  native_stage_root="$(stage_config_tools_to_remote)" || return $?
+  native_stage_root="$(stage_config_tools_to_remote arbuzas-deployment-validate arbuzas-netdata-dashboard)" || return $?
   [[ "${native_stage_root}" =~ ^/tmp/arbuzas-config-tools\.[A-Za-z0-9]+$ ]] || {
     echo 'invalid native Netdata staging path' >&2
     return 1
@@ -1163,21 +1243,23 @@ install_remote_netdata() {
 }
 
 stage_config_tools_to_remote() {
-  local source_base64=""
-  source_base64="$(archive_tar -C "${SCRIPT_DIR}/rust" -cf - Cargo.toml Cargo.lock src | base64 | tr -d '\n')" || return $?
-  remote_shell "
-    stage_root=\$(mktemp -d /tmp/arbuzas-config-tools.XXXXXX)
-    trap 'rm -rf -- \"\${stage_root}\"' EXIT
-    install -d \"\${stage_root}/rust\" \"\${stage_root}/native\"
-    printf '%s' '${source_base64}' | base64 -d | tar -xf - -C \"\${stage_root}/rust\"
-    docker run --rm --cpus=1 --memory=1g --memory-swap=1g \\
-      --user \"\$(id -u):\$(id -g)\" -e CARGO_HOME=/tmp/cargo \\
-      -v \"\${stage_root}:/stage\" -w /stage/rust rust:1.94-bookworm \\
-      sh -ec 'cargo build --locked --release --bin arbuzas-qbittorrent-config --bin arbuzas-cloudflared-config --bin arbuzas-release-env --bin arbuzas-tailscale-route --bin arbuzas-jellyfin-bootstrap --bin arbuzas-qbittorrent-storage --bin arbuzas-deployment-validate --bin arbuzas-public-validate --bin arbuzas-netdata-dashboard --bin arbuzas-meshcentral-renew-cert --target-dir /tmp/target -j 1 >&2; cp /tmp/target/release/arbuzas-qbittorrent-config /tmp/target/release/arbuzas-cloudflared-config /tmp/target/release/arbuzas-release-env /tmp/target/release/arbuzas-tailscale-route /tmp/target/release/arbuzas-jellyfin-bootstrap /tmp/target/release/arbuzas-qbittorrent-storage /tmp/target/release/arbuzas-deployment-validate /tmp/target/release/arbuzas-public-validate /tmp/target/release/arbuzas-netdata-dashboard /tmp/target/release/arbuzas-meshcentral-renew-cert /stage/native/' >&2
-    rm -rf -- \"\${stage_root}/rust\"
-    trap - EXIT
-    printf '%s\\n' \"\${stage_root}\"
-  "
+  (
+    local local_root="${LOCAL_NATIVE_ARTIFACT_DIR:-}" temporary=""
+    local -a programs=()
+    if (( $# > 0 )); then
+      programs=("$@")
+    else
+      while IFS= read -r program; do programs+=("${program}"); done < <(config_tools_names)
+      programs+=(arbuzas-netdata-dashboard arbuzas-meshcentral-renew-cert)
+    fi
+    if [[ -z "${local_root}" ]]; then
+      temporary="$(mktemp -d "${TMPDIR:-/tmp}/arbuzas-native-output.XXXXXX")" || exit $?
+      trap 'rm -rf -- "${temporary}"' EXIT
+      local_root="${temporary}"
+      build_local_native_tools "${SCRIPT_DIR}/rust" "${local_root}" "${programs[@]}" || exit $?
+    fi
+    stage_native_tools_to_remote "${local_root}" "${programs[@]}"
+  )
 }
 
 config_tools_names() {
@@ -1193,12 +1275,13 @@ config_tools_names() {
 }
 
 config_tools_recipe() {
-  printf '%s' 'cargo build --locked --release --bin arbuzas-qbittorrent-config --bin arbuzas-cloudflared-config --bin arbuzas-release-env --bin arbuzas-tailscale-route --bin arbuzas-jellyfin-bootstrap --bin arbuzas-qbittorrent-storage --bin arbuzas-deployment-validate --bin arbuzas-public-validate --target-dir /tmp/target -j 1'
+  cat "${SCRIPT_DIR}/rust/Dockerfile" || return $?
+  config_tools_names
 }
 
 config_tools_prepare_source() {
-  local archive="$1"
-  python3 - "$SCRIPT_DIR/rust" "$archive" <<'PY'
+  local archive="$1" source_root="${2:-${SCRIPT_DIR}/rust}"
+  python3 - "${source_root}" "$archive" <<'PY'
 import hashlib, io, os, stat, sys, tarfile
 from pathlib import Path
 root, archive = Path(sys.argv[1]), Path(sys.argv[2])
@@ -1247,30 +1330,38 @@ PY
 }
 
 config_tools_resolve_image() {
-  remote_shell "$(cat <<'REMOTE'
-set -euo pipefail
-image=rust:1.94-bookworm
-format='{{.Id}} {{.Os}}/{{.Architecture}}'
+  (
+image=rust:1.94.0-bookworm@sha256:365468470075493dc4583f47387001854321c5a8583ea9604b297e67f01c5a4f
 err=$(mktemp)
 out=$(mktemp)
 trap 'rm -f -- "$err" "$out"' EXIT
-if ! docker image inspect --format "$format" "$image" >"$out" 2>"$err"; then
+if ! local_image_inspect "$image" >"$out" 2>"$err"; then
   if ! grep -Eq 'No such image' "$err"; then
     cat "$err" >&2
     exit 1
   fi
-  docker pull "$image" >&2 || exit 1
-  if ! docker image inspect --format "$format" "$image" >"$out" 2>"$err"; then
+  local_docker pull --platform linux/amd64 "$image" >&2 || exit 1
+  if ! local_image_inspect "$image" >"$out" 2>"$err"; then
     cat "$err" >&2
     exit 1
   fi
 fi
-[[ "$(grep -c . "$out" || true)" -eq 1 ]] || { echo 'malformed configuration image inspection' >&2; exit 1; }
-line="$(head -n 1 "$out")"
-[[ "$line" =~ ^sha256:[0-9a-f]{64}\ linux/amd64$ ]] || { echo 'unexpected configuration image platform' >&2; exit 1; }
-printf '%s\n' "$line"
-REMOTE
-)"
+python3 - "$out" <<'PY'
+import json, re, sys
+rows = json.load(open(sys.argv[1]))
+if len(rows) != 1:
+    raise SystemExit('malformed configuration image inspection')
+image = rows[0]
+platform = image.get('Descriptor', {}).get('platform', {})
+if any(image.get(key) not in (None, '', value) for key, value in [('Os', 'linux'), ('Architecture', 'amd64')]):
+    raise SystemExit('unexpected configuration image platform')
+if (image.get('Os'), image.get('Architecture')) != ('linux', 'amd64') and platform != {'os': 'linux', 'architecture': 'amd64'}:
+    raise SystemExit('unexpected configuration image platform')
+if not re.fullmatch(r'sha256:[0-9a-f]{64}', image.get('Id', '')):
+    raise SystemExit('malformed configuration image identity')
+print(image['Id'], 'linux/amd64')
+PY
+  )
 }
 
 config_tools_cache_query() {
@@ -1320,22 +1411,20 @@ PY
 }
 
 config_tools_stage_eight() {
-  local archive="$1" image_id="$2"
-  local source_base64=""
-  source_base64="$(base64 < "$archive" | tr -d '\n')" || return $?
-  remote_shell "
-    stage_root=\$(mktemp -d /tmp/arbuzas-config-tools.XXXXXX)
-    trap 'rm -rf -- \"\${stage_root}\"' EXIT
-    install -d \"\${stage_root}/rust\" \"\${stage_root}/native\"
-    printf '%s' '${source_base64}' | base64 -d | tar -xf - -C \"\${stage_root}/rust\"
-    docker run --rm --cpus=1 --memory=1g --memory-swap=1g \\
-      --user \"\$(id -u):\$(id -g)\" -e CARGO_HOME=/tmp/cargo \\
-      -v \"\${stage_root}:/stage\" -w /stage/rust ${image_id} \\
-      sh -ec '$(config_tools_recipe) >&2; cp /tmp/target/release/arbuzas-qbittorrent-config /tmp/target/release/arbuzas-cloudflared-config /tmp/target/release/arbuzas-release-env /tmp/target/release/arbuzas-tailscale-route /tmp/target/release/arbuzas-jellyfin-bootstrap /tmp/target/release/arbuzas-qbittorrent-storage /tmp/target/release/arbuzas-deployment-validate /tmp/target/release/arbuzas-public-validate /stage/native/' >&2
-    rm -rf -- \"\${stage_root}/rust\"
-    trap - EXIT
-    printf '%s\\n' \"\${stage_root}\"
-  "
+  (
+    local archive="$1" image_id="$2" temporary="" local_root="${LOCAL_NATIVE_ARTIFACT_DIR:-}"
+    local -a programs=()
+    while IFS= read -r program; do programs+=("${program}"); done < <(config_tools_names)
+    if [[ -z "${local_root}" ]]; then
+      temporary="$(mktemp -d "${TMPDIR:-/tmp}/arbuzas-native-output.XXXXXX")" || exit $?
+      trap 'rm -rf -- "${temporary}"' EXIT
+      mkdir "${temporary}/source" || exit $?
+      tar -xf "${archive}" -C "${temporary}/source" || exit $?
+      local_root="${temporary}/native"
+      build_local_native_tools "${temporary}/source" "${local_root}" "${programs[@]}" || exit $?
+    fi
+    stage_native_tools_to_remote "${local_root}" "${programs[@]}"
+  )
 }
 
 config_tools_publish_eight() {
@@ -1450,48 +1539,21 @@ install_remote_config_tools() {
 }
 
 stage_memory_report_config_to_remote() {
-  local remote_tmp_dir="/tmp/arbuzas-memory-report.$$"
-  local memory_report_tree_base64=""
-  local memory_report_source_base64=""
-  local attempt=0
-
-  [[ -d "${MEMORY_REPORT_CONFIG_ROOT}" ]] || {
-    echo "missing memory report config root: ${MEMORY_REPORT_CONFIG_ROOT}" >&2
-    return 1
-  }
-  [[ -f "${MEMORY_REPORT_MANIFEST}" ]] || {
-    echo "missing memory reporter: ${MEMORY_REPORT_MANIFEST}" >&2
-    return 1
-  }
-
-  memory_report_tree_base64="$(archive_tar -C "${MEMORY_REPORT_CONFIG_ROOT}" -cf - . | base64 | tr -d '\n')"
-  memory_report_source_base64="$(archive_tar -C "${SCRIPT_DIR}/rust" -cf - Cargo.toml Cargo.lock src | base64 | tr -d '\n')"
-
-  log "Staging memory report service config on ${ARBUZAS_HOST}:${remote_tmp_dir}"
-  for attempt in 1 2 3; do
-    if remote_inline_shell "
-      rm -rf '${remote_tmp_dir}'
-      install -d '${remote_tmp_dir}'
-      printf '%s' '${memory_report_tree_base64}' | base64 -d | tar -xf - -C '${remote_tmp_dir}'
-      install -d '${remote_tmp_dir}/usr/local/libexec' '${remote_tmp_dir}/rust'
-      printf '%s' '${memory_report_source_base64}' | base64 -d | tar -xf - -C '${remote_tmp_dir}/rust'
-      docker run --rm --cpus=1 --memory=1g --memory-swap=1g \
-        --user \"\$(id -u):\$(id -g)\" -e CARGO_HOME=/tmp/cargo \
-        -v '${remote_tmp_dir}:/stage' -w /stage/rust rust:1.94-bookworm \
-        sh -ec 'cargo build --locked --release --bin arbuzas-memory-report --target-dir /tmp/target -j 1 >&2; cp /tmp/target/release/arbuzas-memory-report /stage/usr/local/libexec/arbuzas-memory-report' >&2
-      rm -rf '${remote_tmp_dir}/rust'
-    "; then
-      printf '%s\n' "${remote_tmp_dir}"
-      return 0
-    fi
-    if (( attempt < 3 )); then
-      log "Memory report service staging attempt ${attempt} failed; retrying"
-      sleep 2
-    fi
-  done
-
-  echo "failed to stage memory report service config on ${ARBUZAS_HOST}" >&2
-  return 1
+  (
+    local remote_tmp_dir="/tmp/arbuzas-memory-report.$$" native_stage="" archive="" status=0
+    [[ -d "${MEMORY_REPORT_CONFIG_ROOT}" ]] || exit 1
+    trap 'status=$?; [[ -z "${archive}" ]] || rm -f -- "${archive}"; [[ -z "${native_stage}" ]] || remote_shell "rm -rf -- $(shell_quote "${native_stage}")" || true; exit "${status}"' EXIT
+    native_stage="$(stage_config_tools_to_remote arbuzas-deployment-validate arbuzas-memory-report)" || exit $?
+    archive="$(mktemp "${TMPDIR:-/tmp}/arbuzas-memory-report.XXXXXX.tar")" || exit $?
+    archive_tar -C "${MEMORY_REPORT_CONFIG_ROOT}" -cf "${archive}" . || exit $?
+    upload_remote_file "${archive}" "${native_stage}/config.tar" "${native_stage}/native/arbuzas-deployment-validate" || exit $?
+    remote_shell "
+      mkdir -p '${remote_tmp_dir}/usr/local/libexec'
+      tar --no-same-owner -xf '${native_stage}/config.tar' -C '${remote_tmp_dir}'
+      install -m 0755 '${native_stage}/native/arbuzas-memory-report' '${remote_tmp_dir}/usr/local/libexec/arbuzas-memory-report'
+    " || exit $?
+    printf '%s\n' "${remote_tmp_dir}"
+  )
 }
 
 install_remote_memory_report() {
@@ -1668,13 +1730,18 @@ upload_remote_file() {
   local remote_path_q=""
   local finalizer="${3:-${DEPLOYMENT_VALIDATE_REMOTE_TOOL}}"
   local finalizer_q=""
-  local receipt="" upload_size="" upload_hash=""
+  local receipt="" upload_size="" upload_hash="" bootstrap=0
   require_cmd cargo
   cargo build --quiet --locked --release --manifest-path "${SCRIPT_DIR}/rust/Cargo.toml" \
     --target-dir "${SCRIPT_DIR}/rust/target" --bin arbuzas-deployment-validate -j 1 || return $?
   receipt="$("${SCRIPT_DIR}/rust/target/release/arbuzas-deployment-validate" upload-receipt "${local_path}")" || return $?
   [[ "${receipt}" =~ ^[0-9]+\ [a-f0-9]{64}$ ]] || { echo 'invalid native upload receipt' >&2; return 1; }
   read -r upload_size upload_hash <<< "${receipt}"
+  if [[ "${finalizer}" == bootstrap-native ]]; then
+    bootstrap=1
+    [[ "${remote_path}" =~ ^/tmp/arbuzas-config-tools\.[A-Za-z0-9]+/native/arbuzas-deployment-validate$ ]] || return 1
+    "${DEPLOYMENT_VALIDATE_LOCAL_TOOL}" artifact-native "${local_path}" || return $?
+  fi
 
   remote_path_q="$(shell_quote "${remote_path}")"
   finalizer_q="$(shell_quote "${finalizer}")"
@@ -1685,12 +1752,14 @@ upload_remote_file() {
     -o ServerAliveCountMax=3 \
     "$(remote_target)" \
     "set -euo pipefail;
+     if [[ '${bootstrap}' != 1 ]]; then
      [[ -f ${finalizer_q} && ! -L ${finalizer_q} && -x ${finalizer_q} ]] || {
        echo 'missing native upload finalizer; run install-config-tools first' >&2; exit 1;
      };
      ${finalizer_q} --help | grep -Fq 'upload-finalize STAGING_DIR SOURCE DESTINATION LENGTH SHA256' || {
        echo 'native upload finalizer needs current commands; run install-config-tools first' >&2; exit 1;
      };
+     fi;
      umask 077;
      remote_path=${remote_path_q};
      remote_dir=\$(dirname -- \"\${remote_path}\");
@@ -1717,8 +1786,32 @@ upload_remote_file() {
      : > \"\${staged_path}\";
      chmod 0600 \"\${staged_path}\";
      cat > \"\${staged_path}\";
-     ${finalizer_q} upload-finalize \
-       \"\${staging_dir}\" \"\${staged_path}\" \"\${remote_path}\" '${upload_size}' '${upload_hash}';" \
+     if [[ '${bootstrap}' == 1 ]]; then
+       python3 - \"\${staged_path}\" '${upload_size}' '${upload_hash}' <<'BOOTSTRAP_PY'
+import hashlib, os, stat, sys
+filename, length, expected = sys.argv[1:]
+with os.fdopen(os.open(filename, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), 'rb') as source:
+    info = os.fstat(source.fileno())
+    if not stat.S_ISREG(info.st_mode) or stat.S_IMODE(info.st_mode) != 0o600 or info.st_size != int(length):
+        raise SystemExit('refusing incomplete native bootstrap')
+    header = source.read(64)
+    if len(header) != 64 or header[:6] != b'\\x7fELF\\x02\\x01' or header[18:20] != b'\\x3e\\x00':
+        raise SystemExit('native bootstrap is not Linux amd64')
+    source.seek(0)
+    digest = hashlib.sha256()
+    for block in iter(lambda: source.read(65536), b''):
+        digest.update(block)
+    actual = digest.hexdigest()
+    if actual != expected:
+        raise SystemExit('refusing changed native bootstrap')
+BOOTSTRAP_PY
+       chmod 0755 \"\${staged_path}\";
+       mv -f -- \"\${staged_path}\" \"\${remote_path}\";
+       \"\${remote_path}\" --help >/dev/null;
+     else
+       ${finalizer_q} upload-finalize \
+         \"\${staging_dir}\" \"\${staged_path}\" \"\${remote_path}\" '${upload_size}' '${upload_hash}';
+     fi;" \
     < "${local_path}"
 }
 
@@ -2002,30 +2095,28 @@ native_root="$release_root/generated/native"
 [[ ! -L "$release_root/generated" && ! -L "$native_root" ]] || exit 1
 source_hash=$(cd "$source_dir/rust" && { printf '%s\n' rust:1.94-bookworm; sha256sum Cargo.toml Cargo.lock; find src -type f -print0 | sort -z | xargs -0 sha256sum; } | sha256sum | cut -d' ' -f1)
 cache_valid() {
-  local root="${1:-$native_root}"
+  local root="${1:-$native_root}" strict_owner="${2:-1}"
   [[ -f "$root/tiny-vless-source.sha256" && ! -L "$root/tiny-vless-source.sha256" && $(cat "$root/tiny-vless-source.sha256") == "$source_hash" ]] || return 1
   [[ -f "$root/tiny-vless-binaries.sha256" && ! -L "$root/tiny-vless-binaries.sha256" ]] || return 1
   for bin in tiny-vless-manager tiny-vless-host-policy; do
-    [[ -f "$root/$bin" && ! -L "$root/$bin" && $(stat -c '%u:%g:%a' "$root/$bin") == 0:0:755 ]] || return 1
+    [[ -f "$root/$bin" && ! -L "$root/$bin" && -x "$root/$bin" ]] || return 1
+    [[ "$strict_owner" != 1 || $(stat -c '%u:%g:%a' "$root/$bin") == 0:0:755 ]] || return 1
     [[ $(od -An -tx1 -N6 "$root/$bin" | tr -d ' \n') == 7f454c460201 ]] || return 1
     [[ $(od -An -tx1 -j18 -N2 "$root/$bin" | tr -d ' \n') == 3e00 ]] || return 1
   done
   (cd "$root" && sha256sum tiny-vless-manager tiny-vless-host-policy | cmp -s - tiny-vless-binaries.sha256)
 }
 if cache_valid; then exit 0; fi
+cache_valid "$native_root" 0 || { echo 'missing or invalid prebuilt Tiny-VLESS artifacts; build the release on the active machine' >&2; exit 1; }
+"$native_root/tiny-vless-manager" --help >/dev/null
+"$native_root/tiny-vless-host-policy" --help >/dev/null
 stage_root=$(mktemp -d /tmp/tiny-vless-native.XXXXXX)
 install_root=''
 trap 'rm -rf -- "$stage_root"; [[ -z "$install_root" ]] || sudo -n rm -rf -- "$install_root"' EXIT
 trap 'exit 143' TERM
 trap 'exit 130' INT
-mkdir "$stage_root/rust" "$stage_root/native"
-cp -R "$source_dir/rust/Cargo.toml" "$source_dir/rust/Cargo.lock" "$source_dir/rust/src" "$stage_root/rust/"
-docker run --rm --cpus=1 --memory=1g --memory-swap=1g \
-  --user "$(id -u):$(id -g)" -e CARGO_HOME=/tmp/cargo \
-  -v "$stage_root:/stage" -w /stage/rust rust:1.94-bookworm \
-  sh -ec 'cargo build --locked --release --bin tiny-vless-manager --bin tiny-vless-host-policy --target-dir /tmp/target -j1 >&2; cp /tmp/target/release/tiny-vless-manager /tmp/target/release/tiny-vless-host-policy /stage/native/' >&2
-printf '%s\n' "$source_hash" > "$stage_root/native/tiny-vless-source.sha256"
-(cd "$stage_root/native" && sha256sum tiny-vless-manager tiny-vless-host-policy > tiny-vless-binaries.sha256)
+mkdir "$stage_root/native"
+cp "$native_root/tiny-vless-manager" "$native_root/tiny-vless-host-policy" "$native_root/tiny-vless-source.sha256" "$native_root/tiny-vless-binaries.sha256" "$stage_root/native/"
 sudo -n install -d -o root -g root -m 0755 "$release_root/generated" "$native_root"
 install_root=$(sudo -n mktemp -d "$native_root/.tiny-vless-install.XXXXXX")
 sudo -n chmod 0755 "$install_root"
@@ -2092,6 +2183,14 @@ run_remote_tiny_vless_manager_at_source() {
       echo 'missing tiny-vless component manager in release' >&2
       exit 1
     }
+    if [[ '${source_kind}' == historical ]]; then
+      # The frozen owner has no build recipe. Admit its one pinned runtime
+      # artifact before allowing its historical deploy/rollback coordination.
+      if grep -Eq '^[[:space:]]*build:' $(shell_quote "${source_dir}/docker-compose.yml"); then echo 'Historical VPN release declares a build; refusing server compilation' >&2; exit 1; fi
+      images=\$(docker compose --project-name tiny-vless --env-file /etc/example.invalid/env/tiny-vless.env -f $(shell_quote "${source_dir}/docker-compose.yml") config --images) || exit \$?
+      [[ -n \"\${images}\" ]] || exit 1
+      while IFS= read -r image; do docker image inspect \"\${image}\" >/dev/null || exit \$?; done <<< \"\${images}\"
+    fi
     ${manager_prefix}$(shell_quote "${manager_path}") $(shell_quote "${manager_action}") \\
       --source-dir $(shell_quote "${source_dir}")${level_args}${action_args}
   " 1
@@ -3574,6 +3673,8 @@ rollback_release_before_qbittorrent() {
   remote_root_shell "
     [[ -f '${remote_release_dir}/release.env' ]] || { echo 'missing rollback release: ${remote_release_dir}' >&2; exit 1; }
     [[ -f '${remote_release_dir}/infra/example.invalid/docker/compose.yml' ]] || { echo 'missing rollback compose file: ${remote_release_dir}' >&2; exit 1; }
+    $(compose_image_admission_script)
+    require_release_images '${remote_release_dir}' || exit \$?
     sudo -n ln -sfn '${remote_release_dir}' '${REMOTE_CURRENT_LINK}'
     cd '${REMOTE_CURRENT_LINK}'
     compose_args=(docker compose --project-name example.invalid \
@@ -3585,7 +3686,7 @@ rollback_release_before_qbittorrent() {
         retired_service_args+=(--scale \"\${retired_service}=0\")
       fi
     done
-    \"\${compose_args[@]}\" up -d --remove-orphans \"\${retired_service_args[@]}\"
+    \"\${compose_args[@]}\" up -d --no-build --pull never --remove-orphans \"\${retired_service_args[@]}\"
   " || return 1
   stabilize_remote_declared_docker_no_swap_limits || return 1
 
@@ -3724,9 +3825,11 @@ rollback_release_before_jellyfin() {
     # A Jellyfin-only rollback to a pre-Jellyfin release must not recreate or
     # stop unrelated Compose services. Remove only Jellyfin, then restore the
     # release pointer; the already-running services retain their state.
-    remote_shell "
+    remote_root_shell "
       [[ -f '${remote_release_dir}/release.env' ]] || { echo 'missing rollback release: ${remote_release_dir}' >&2; exit 1; }
       [[ -f '${remote_release_dir}/infra/example.invalid/docker/compose.yml' ]] || { echo 'missing rollback compose file: ${remote_release_dir}' >&2; exit 1; }
+      $(compose_image_admission_script)
+      require_release_images '${remote_release_dir}' || exit \$?
       while IFS= read -r container_id; do
         [[ -n \"\${container_id}\" ]] || continue
         docker rm -f \"\${container_id}\"
@@ -3740,6 +3843,8 @@ rollback_release_before_jellyfin() {
     remote_root_shell "
       [[ -f '${remote_release_dir}/release.env' ]] || { echo 'missing rollback release: ${remote_release_dir}' >&2; exit 1; }
       [[ -f '${remote_release_dir}/infra/example.invalid/docker/compose.yml' ]] || { echo 'missing rollback compose file: ${remote_release_dir}' >&2; exit 1; }
+      $(compose_image_admission_script)
+      require_release_images '${remote_release_dir}' || exit \$?
       sudo -n ln -sfn '${remote_release_dir}' '${REMOTE_CURRENT_LINK}'
       cd '${REMOTE_CURRENT_LINK}'
       compose_args=(docker compose --project-name example.invalid \
@@ -3751,7 +3856,7 @@ rollback_release_before_jellyfin() {
           retired_service_args+=(--scale \"\${retired_service}=0\")
         fi
       done
-      \"\${compose_args[@]}\" up -d --remove-orphans \"\${retired_service_args[@]}\"
+      \"\${compose_args[@]}\" up -d --no-build --pull never --remove-orphans \"\${retired_service_args[@]}\"
     " || return 1
   fi
 
@@ -4030,7 +4135,7 @@ install_remote_meshcentral_certificate_runtime() {
   if (( TARGETED_MODE == 1 )) && ! targeted_service_selected meshcentral; then return 0; fi
   local remote_release_dir="${REMOTE_RELEASES_ROOT}/${ARBUZAS_RELEASE_ID}"
   local stage_root="" backup_root="" remote_script=""
-  stage_root="$(stage_config_tools_to_remote)" || return $?
+  stage_root="$(stage_config_tools_to_remote arbuzas-deployment-validate arbuzas-meshcentral-renew-cert)" || return $?
   [[ "${stage_root}" =~ ^/tmp/arbuzas-config-tools\.[A-Za-z0-9]+$ ]] || return 1
   remote_script="stage_root=$(shell_quote "${stage_root}") release_root=$(shell_quote "${remote_release_dir}")"
   remote_script+=$'\n'
@@ -4242,18 +4347,198 @@ validate_and_prepare_remote_release_compose() {
   "
 }
 
-build_remote_release_images() {
-  local remote_release_dir="${REMOTE_RELEASES_ROOT}/${ARBUZAS_RELEASE_ID}"
-  local build_service_args=""
-  build_service_args="$(compose_build_service_args)"
-  [[ -n "${build_service_args}" ]] || return 0
+release_image_recipe() {
+  case "$1" in
+    train_bot) printf 'example.invalid/train-bot infra/example.invalid/docker/images/train-bot.Dockerfile .\n' ;;
+    satiksme_bot) printf 'example.invalid/satiksme-bot infra/example.invalid/docker/images/satiksme-bot.Dockerfile .\n' ;;
+    ticket_phone_bridge) printf 'example.invalid/ticket-phone-bridge infra/example.invalid/docker/images/ticket-phone-bridge.Dockerfile .\n' ;;
+    ticket_remote_spacetime_sidecar) printf 'example.invalid/ticket-remote-spacetime-sidecar infra/example.invalid/docker/images/ticket-remote-spacetime-sidecar.Dockerfile .\n' ;;
+    ticket_remote) printf 'example.invalid/ticket-remote infra/example.invalid/docker/images/ticket-remote.Dockerfile .\n' ;;
+    qbittorrent) printf 'example.invalid/qbittorrent infra/example.invalid/docker/images/qbittorrent.Dockerfile .\n' ;;
+    qbittorrent_housekeeper) printf 'example.invalid/qbittorrent-housekeeper workloads/qbittorrent-housekeeper/Dockerfile workloads/qbittorrent-housekeeper\n' ;;
+    tuvuma) printf 'example.invalid/tuvuma workloads/tuvuma/Dockerfile workloads/tuvuma\n' ;;
+    *) echo 'Unsupported release image build recipe' >&2; return 2 ;;
+  esac
+}
 
+release_image_references() {
+  local service recipe repository dockerfile context
+  for service in ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"}; do
+    recipe="$(release_image_recipe "${service}")" || return $?
+    read -r repository dockerfile context <<< "${recipe}"
+    printf '%s:%s\n' "${repository}" "${ARBUZAS_RELEASE_ID}"
+  done
+}
+
+inspect_saved_image_archive() {
+  python3 - "$@" <<'PY'
+import hashlib, json, posixpath, re, sys, tarfile
+filename, *references = sys.argv[1:]
+def fail():
+    raise SystemExit('Docker artifact archive identity or selected image scope differs')
+facts = {}
+def blob(descriptor, parse=False):
+    digest = descriptor.get('digest', '')
+    if not re.fullmatch(r'sha256:[0-9a-f]{64}', digest): fail()
+    path = 'blobs/sha256/' + digest[7:]
+    size, actual, metadata = facts.get(path, (None, None, None))
+    if size != descriptor.get('size') or actual != digest: fail()
+    if parse and metadata is None: fail()
+    return metadata if parse else path
+# Hash each stream exactly once. Random seeks in a compressed image archive
+# repeatedly inflate large layers and make transfer verification needlessly slow.
+with tarfile.open(filename, mode='r|*') as tar:
+    for member in tar:
+        name = member.name.rstrip('/') if member.isdir() else member.name
+        if name.startswith('/') or posixpath.normpath(name) != name or name in ('', '.', '..'): fail()
+        if name in facts: fail()
+        if member.isdir(): facts[name] = (None, None, None); continue
+        if not member.isfile(): fail()
+        checksum, chunks = hashlib.sha256(), []
+        with tar.extractfile(member) as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b''):
+                checksum.update(chunk)
+                if member.size <= 8 * 1024 * 1024: chunks.append(chunk)
+        metadata = None
+        if chunks:
+            try: metadata = json.loads(b''.join(chunks))
+            except (ValueError, UnicodeError): pass
+        facts[name] = (member.size, 'sha256:' + checksum.hexdigest(), metadata)
+    saved = facts.get('manifest.json', (None, None, None))[2]
+    if not isinstance(saved, list): fail()
+    tags = [tag for image in saved for tag in image.get('RepoTags') or []]
+    if len(saved) != len(references) or sorted(tags) != sorted(references): fail()
+    index = facts.get('index.json', (None, None, None))[2]
+    if ('index.json' in facts) != ('oci-layout' in facts): fail()
+    if 'index.json' in facts:
+        if not isinstance(index, dict) or index.get('schemaVersion') != 2 or not isinstance(index.get('manifests'), list): fail()
+        if facts['oci-layout'][2] != {'imageLayoutVersion': '1.0.0'} or len(index['manifests']) != len(references): fail()
+    output = []
+    for image in saved:
+        _, config_id, config = facts.get(image['Config'], (None, None, None))
+        if not config_id or not isinstance(config, dict): fail()
+        if image['Config'] not in (config_id[7:] + '.json', 'blobs/sha256/' + config_id[7:]): fail()
+        if (config.get('os'), config.get('architecture')) != ('linux', 'amd64'): fail()
+        manifest_id = None
+        if index:
+            tag = image['RepoTags'][0]
+            descriptors = []
+            for descriptor in index['manifests']:
+                annotations = descriptor.get('annotations', {})
+                name = annotations.get('io.containerd.image.name', annotations.get('org.opencontainers.image.ref.name', ''))
+                if name.removeprefix('docker.io/') == tag: descriptors.append(descriptor)
+            if len(descriptors) != 1: fail()
+            descriptor = descriptors[0]
+            manifest = blob(descriptor, True)
+            if 'manifests' in manifest: fail()
+            if manifest.get('config', {}).get('digest') != config_id or blob(manifest['config'], True) != config: fail()
+            platform = descriptor.get('platform', {})
+            if platform and (platform.get('os'), platform.get('architecture')) != ('linux', 'amd64'): fail()
+            layers = [blob(row) for row in manifest.get('layers', [])]
+            if image.get('Layers') != layers or len(layers) != len(config.get('rootfs', {}).get('diff_ids', [])): fail()
+            manifest_id = descriptor['digest']
+        else:
+            # Classic exports contain the uncompressed layer tar streams.
+            layers = image.get('Layers', [])
+            diff_ids = config.get('rootfs', {}).get('diff_ids', [])
+            if len(layers) != len(diff_ids): fail()
+            for path, expected in zip(layers, diff_ids):
+                if facts.get(path, (None, None, None))[1] != expected: fail()
+        output.append({'RepoTags': image['RepoTags'], 'ConfigId': config_id, 'ManifestId': manifest_id, 'Platform': 'linux/amd64'})
+    print(json.dumps(output, separators=(',', ':')))
+PY
+}
+
+build_local_release_images() {
+  (
+    local context="" service recipe repository dockerfile subtree reference_lines
+    local artifact_root="${ARBUZAS_RELEASE_DIR}/generated/artifacts"
+    local -a references=()
+    reference_lines="$(release_image_references)" || exit $?
+    if [[ -n "${reference_lines}" ]]; then
+      while IFS= read -r reference; do references+=("${reference}"); done <<< "${reference_lines}"
+    fi
+    (( ${#references[@]} > 0 )) || exit 0
+    local_docker image save --help | grep -Fq -- '--platform' || { echo 'Image artifacts require Docker image save --platform support on the active machine' >&2; exit 1; }
+    local api_version
+    api_version="$(local_docker version --format '{{.Server.APIVersion}}')" || exit $?
+    python3 - "${api_version}" <<'PY'
+import sys
+try: supported = tuple(map(int, sys.argv[1].split('.'))) >= (1, 48)
+except ValueError: supported = False
+if not supported: raise SystemExit('Active-machine image export requires Docker engine API 1.48 or newer')
+PY
+    [[ "$?" == 0 ]] || exit 1
+    context="$(mktemp -d "${TMPDIR:-/tmp}/arbuzas-public-build.XXXXXX")" || exit $?
+    trap 'rm -rf -- "${context}"' EXIT
+    # The staged source is finite; private release metadata and outputs never enter a build snapshot.
+    archive_tar -C "${ARBUZAS_RELEASE_DIR}" --exclude=./release.env --exclude=./generated -cf - . | tar -xf - -C "${context}" || exit $?
+    mkdir -p "${artifact_root}/build" || exit $?
+    for service in ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"}; do
+      recipe="$(release_image_recipe "${service}")" || exit $?
+      read -r repository dockerfile subtree <<< "${recipe}"
+      local_docker buildx build --builder default --platform linux/amd64 --load --provenance=false \
+        --metadata-file "${artifact_root}/build/${service}.json" \
+        --build-arg "ARBUZAS_RELEASE_ID=${ARBUZAS_RELEASE_ID}" \
+        --build-arg "ARBUZAS_RELEASE_SOURCE_COMMIT=${ARBUZAS_RELEASE_SOURCE_COMMIT}" \
+        --build-arg "ARBUZAS_RELEASE_SOURCE_DIRTY=${ARBUZAS_RELEASE_SOURCE_DIRTY}" \
+        --build-arg "ARBUZAS_RELEASE_SOURCE_SHA256=${ARBUZAS_RELEASE_SOURCE_SHA256}" \
+        -t "${repository}:${ARBUZAS_RELEASE_ID}" -f "${context}/${dockerfile}" "${context}/${subtree}" >&2 || exit $?
+    done
+    local_docker image save --platform linux/amd64 "${references[@]}" | gzip -1 > "${artifact_root}/images.tar.gz" || exit $?
+    inspect_saved_image_archive "${artifact_root}/images.tar.gz" "${references[@]}" > "${artifact_root}/archive.json" || exit $?
+    local_image_inspect "${references[@]}" > "${artifact_root}/source-inspect.json" || exit $?
+    "${DEPLOYMENT_VALIDATE_LOCAL_TOOL}" artifact-images-receipt "${ARBUZAS_RELEASE_ID}" "${ARBUZAS_RELEASE_SOURCE_SHA256}" \
+      "${artifact_root}/source-inspect.json" "${artifact_root}/archive.json" "${references[@]}" > "${artifact_root}/images.receipt" || exit $?
+    for service in ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"}; do
+      recipe="$(release_image_recipe "${service}")" || exit $?
+      read -r repository dockerfile subtree <<< "${recipe}"
+      "${DEPLOYMENT_VALIDATE_LOCAL_TOOL}" artifact-build-check "${artifact_root}/build/${service}.json" \
+        "${artifact_root}/source-inspect.json" "${repository}:${ARBUZAS_RELEASE_ID}" || exit $?
+    done
+    "${DEPLOYMENT_VALIDATE_LOCAL_TOOL}" upload-receipt "${artifact_root}/images.tar.gz" > "${artifact_root}/images.upload-receipt" || exit $?
+  )
+}
+
+prepare_local_release_artifacts() {
+  LOCAL_NATIVE_ARTIFACT_DIR="${ARBUZAS_RELEASE_DIR}/generated/native"
+  local -a programs=()
+  while IFS= read -r program; do programs+=("${program}"); done < <(config_tools_names)
+  [[ "${VALIDATION_PROFILE}" == fast ]] || programs+=(arbuzas-docker-gc)
+  if (( TARGETED_MODE == 0 )) || targeted_service_selected meshcentral; then programs+=(arbuzas-meshcentral-renew-cert); fi
+  build_local_native_tools "${ARBUZAS_RELEASE_DIR}/tools/example.invalid/rust" "${LOCAL_NATIVE_ARTIFACT_DIR}" "${programs[@]}" || return $?
+  if (( VALIDATE_TINY_VLESS == 1 )); then
+    build_local_native_tools "${ARBUZAS_RELEASE_DIR}/infra/example.invalid/tiny-vless/rust" "${LOCAL_NATIVE_ARTIFACT_DIR}" tiny-vless-manager tiny-vless-host-policy || return $?
+  fi
+  build_local_release_images || return $?
+  if [[ "${VALIDATION_PROFILE}" == fast ]]; then
+    append_unique FAST_RELEASE_OVERLAY_PATHS generated/native
+    append_unique FAST_RELEASE_OVERLAY_PATHS generated/artifacts
+  fi
+}
+
+load_remote_release_images() {
+  local remote_release_dir="${REMOTE_RELEASES_ROOT}/${ARBUZAS_RELEASE_ID}" reference_args="" reference reference_lines
+  reference_lines="$(release_image_references)" || return $?
+  if [[ -n "${reference_lines}" ]]; then
+    while IFS= read -r reference; do reference_args+=" $(shell_quote "${reference}")"; done <<< "${reference_lines}"
+  fi
+  [[ -n "${reference_args}" ]] || return 0
   remote_root_shell "
-    cd '${remote_release_dir}'
-    docker compose --project-name example.invalid \
-      --env-file '${remote_release_dir}/release.env' \
-      -f '${remote_release_dir}/infra/example.invalid/docker/compose.yml' \
-      build${build_service_args}
+    artifacts='${remote_release_dir}/generated/artifacts'
+    tmp=\$(mktemp -d /tmp/arbuzas-image-load.XXXXXX)
+    trap 'rm -rf -- \"\${tmp}\"' EXIT
+    '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-images-check \"\${artifacts}/images.receipt\" \"\${artifacts}/source-inspect.json\" '${ARBUZAS_RELEASE_ID}' '${ARBUZAS_RELEASE_SOURCE_SHA256}'${reference_args}
+    test \"\$('${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' upload-receipt \"\${artifacts}/images.tar.gz\")\" = \"\$(cat \"\${artifacts}/images.upload-receipt\")\"
+    docker image load --quiet --input \"\${artifacts}/images.tar.gz\" > \"\${tmp}/load\" 2>&1 || { echo 'Release image artifact load failed' >&2; exit 1; }
+    if grep -Ei '(^|[[:space:]])(error|failed)(:|[[:space:]])|error processing|unpack.*failed' \"\${tmp}/load\" >/dev/null; then echo 'Release image artifact unpack failed' >&2; exit 1; fi
+    platform_args=()
+    if docker image inspect --help | grep -Fq -- '--platform'; then platform_args=(--platform linux/amd64); fi
+    docker image inspect \${platform_args[@]+\"\${platform_args[@]}\"}${reference_args} > \"\${tmp}/inspect\" || exit \$?
+    '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-images-check \"\${artifacts}/images.receipt\" \"\${tmp}/inspect\" '${ARBUZAS_RELEASE_ID}' '${ARBUZAS_RELEASE_SOURCE_SHA256}'${reference_args}
+    for image in${reference_args}; do
+      timeout 30 docker run --rm --pull never --platform linux/amd64 --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true --pids-limit 32 --memory 64m --memory-swap 64m --entrypoint /bin/true \"\${image}\" || exit \$?
+    done
   "
 }
 
@@ -4276,13 +4561,15 @@ activate_remote_release_services() {
 
   if (( TARGETED_MODE == 1 )); then
     remote_root_shell "
+      $(compose_image_admission_script)
+      require_release_images '${remote_release_dir}'${non_tunnel_service_args}${tunnel_service_args} || exit \$?
       sudo -n ln -sfn '${remote_release_dir}' '${REMOTE_CURRENT_LINK}'
       cd '${REMOTE_CURRENT_LINK}'
       if [[ -n '${non_tunnel_service_args}' ]]; then
-        docker compose --project-name example.invalid --env-file '${REMOTE_CURRENT_LINK}/release.env' -f '${REMOTE_CURRENT_LINK}/infra/example.invalid/docker/compose.yml' up -d --pull never --force-recreate --no-deps${non_tunnel_service_args}
+        docker compose --project-name example.invalid --env-file '${REMOTE_CURRENT_LINK}/release.env' -f '${REMOTE_CURRENT_LINK}/infra/example.invalid/docker/compose.yml' up -d --no-build --pull never --force-recreate --no-deps${non_tunnel_service_args}
       fi
       if [[ -n '${tunnel_service_args}' ]]; then
-        docker compose --project-name example.invalid --env-file '${REMOTE_CURRENT_LINK}/release.env' -f '${REMOTE_CURRENT_LINK}/infra/example.invalid/docker/compose.yml' up -d --pull never --force-recreate --no-deps${tunnel_service_args}
+        docker compose --project-name example.invalid --env-file '${REMOTE_CURRENT_LINK}/release.env' -f '${REMOTE_CURRENT_LINK}/infra/example.invalid/docker/compose.yml' up -d --no-build --pull never --force-recreate --no-deps${tunnel_service_args}
       fi
       if [[ '${retire_ticket_hdr}' == '1' ]] && ! docker compose --project-name example.invalid --env-file '${REMOTE_CURRENT_LINK}/release.env' -f '${REMOTE_CURRENT_LINK}/infra/example.invalid/docker/compose.yml' config --services | grep -Fxq ticket_hdr_transformer; then
         docker ps -aq \
@@ -4299,11 +4586,13 @@ activate_remote_release_services() {
   fi
 
   remote_root_shell "
+    $(compose_image_admission_script)
+    require_release_images '${remote_release_dir}'${all_service_args}${tunnel_service_args} || exit \$?
     sudo -n ln -sfn '${remote_release_dir}' '${REMOTE_CURRENT_LINK}'
     cd '${REMOTE_CURRENT_LINK}'
-    docker compose --project-name example.invalid --env-file '${REMOTE_CURRENT_LINK}/release.env' -f '${REMOTE_CURRENT_LINK}/infra/example.invalid/docker/compose.yml' up -d --pull never --force-recreate --remove-orphans${all_service_args}
+    docker compose --project-name example.invalid --env-file '${REMOTE_CURRENT_LINK}/release.env' -f '${REMOTE_CURRENT_LINK}/infra/example.invalid/docker/compose.yml' up -d --no-build --pull never --force-recreate --remove-orphans${all_service_args}
     if [[ -n '${tunnel_service_args}' ]]; then
-      docker compose --project-name example.invalid --env-file '${REMOTE_CURRENT_LINK}/release.env' -f '${REMOTE_CURRENT_LINK}/infra/example.invalid/docker/compose.yml' up -d --pull never --force-recreate --no-deps${tunnel_service_args}
+      docker compose --project-name example.invalid --env-file '${REMOTE_CURRENT_LINK}/release.env' -f '${REMOTE_CURRENT_LINK}/infra/example.invalid/docker/compose.yml' up -d --no-build --pull never --force-recreate --no-deps${tunnel_service_args}
     fi
     if ! docker compose --project-name example.invalid --env-file '${REMOTE_CURRENT_LINK}/release.env' -f '${REMOTE_CURRENT_LINK}/infra/example.invalid/docker/compose.yml' config --services | grep -Fxq ticket_hdr_transformer && docker network inspect arbuzas_ticket_hdr >/dev/null 2>&1; then
       docker network ls -q --filter 'name=^arbuzas_ticket_hdr$' --filter 'label=com.docker.compose.project=example.invalid' --filter 'label=com.docker.compose.network=ticket_hdr' | grep -q . || { echo 'refusing to remove unexpected Ticket HDR network' >&2; exit 1; }
@@ -5700,6 +5989,8 @@ rollback_remote_release() {
         esac
       fi
     done
+    $(compose_image_admission_script)
+    require_release_images '${remote_release_dir}' \"\${rollback_services[@]}\" \"\${rollback_tunnel_services[@]}\" || exit \$?
     sudo -n ln -sfn '${remote_release_dir}' '${REMOTE_CURRENT_LINK}'
     cd '${REMOTE_CURRENT_LINK}'
     compose_args=(docker compose --project-name example.invalid --env-file '${REMOTE_CURRENT_LINK}/release.env' -f '${REMOTE_CURRENT_LINK}/infra/example.invalid/docker/compose.yml')
@@ -5717,10 +6008,10 @@ rollback_remote_release() {
     done
     if [[ '${TARGETED_MODE}' == '1' ]]; then
       if (( \${#rollback_services[@]} > 0 )); then
-        \"\${compose_args[@]}\" up -d --build --force-recreate --no-deps \"\${rollback_services[@]}\"
+        \"\${compose_args[@]}\" up -d --no-build --pull never --force-recreate --no-deps \"\${rollback_services[@]}\"
       fi
       if (( \${#rollback_tunnel_services[@]} > 0 )); then
-        \"\${compose_args[@]}\" up -d --force-recreate --no-deps \"\${rollback_tunnel_services[@]}\"
+        \"\${compose_args[@]}\" up -d --no-build --pull never --force-recreate --no-deps \"\${rollback_tunnel_services[@]}\"
       fi
       for absent_service in \"\${absent_rollback_services[@]}\"; do
         absent_container_ids=\$(docker ps -aq \
@@ -5732,7 +6023,7 @@ rollback_remote_release() {
         fi
       done
     else
-      \"\${compose_args[@]}\" up -d --remove-orphans \"\${rollback_services[@]}\"
+      \"\${compose_args[@]}\" up -d --no-build --pull never --remove-orphans \"\${rollback_services[@]}\"
     fi
   " || return $?
   stabilize_remote_declared_docker_no_swap_limits
@@ -5916,8 +6207,10 @@ deploy_config_from_mirror() {
   }
   if (( ${#compose_services[@]} > 0 )); then
     remote_root_shell "
+      $(compose_image_admission_script)
+      require_release_images '${REMOTE_CURRENT_LINK}'${service_args} || exit \$?
       cd '${REMOTE_CURRENT_LINK}'
-      docker compose --project-name example.invalid --env-file '${REMOTE_CURRENT_LINK}/release.env' -f '${REMOTE_CURRENT_LINK}/infra/example.invalid/docker/compose.yml' up -d --pull never --force-recreate --no-deps${service_args}
+      docker compose --project-name example.invalid --env-file '${REMOTE_CURRENT_LINK}/release.env' -f '${REMOTE_CURRENT_LINK}/infra/example.invalid/docker/compose.yml' up -d --no-build --pull never --force-recreate --no-deps${service_args}
     " || {
       if (( tiny_vless_changed == 1 )); then
         restore_remote_tiny_vless_config_rollback "${tiny_vless_config_rollback}" || true
@@ -6167,17 +6460,16 @@ case "${action}" in
     fi
     mirror_changed_paths_file="$(mktemp "${TMPDIR:-/tmp}/arbuzas-host-mirror-changed.XXXXXX")"
     DEPLOYMENT_TIMING_EXIT_CLEANUP_PATH="${mirror_changed_paths_file}"
+    run_timed_phase package_release prepare_deploy_release_payload
+    run_timed_phase build_images prepare_local_release_artifacts
     run_timed_phase mirror_push run_host_mirror_push "${mirror_changed_paths_file}"
     run_timed_phase prepare_ticket_permissions prepare_remote_ticket_runtime_permissions
-    run_timed_phase package_release prepare_deploy_release_payload
     if [[ "${VALIDATION_PROFILE}" == "fast" ]]; then
       log "Host layout preparation skipped: fast profile reuses the active complete release"
     else
       run_timed_phase prepare_host prepare_remote_host_layout
     fi
-    if [[ "${VALIDATION_PROFILE}" != fast ]] || fast_profile_requires_cloudflared_render || qbittorrent_deployment_selected || jellyfin_deployment_selected; then
-      run_timed_phase install_config_tools install_remote_config_tools || exit 1
-    fi
+    run_timed_phase install_config_tools install_remote_config_tools || exit 1
     run_timed_phase upload_release copy_deploy_release_payload
     run_timed_phase install_meshcentral_cert_runtime install_remote_meshcentral_certificate_runtime
     if ! run_timed_phase adopt_tiny_vless adopt_remote_tiny_vless; then
@@ -6197,8 +6489,8 @@ case "${action}" in
         ! run_timed_phase prepare_image_aliases prepare_remote_release_image_aliases; then
       exit 1
     fi
-    if ! run_timed_phase build_images build_remote_release_images; then
-      log "Image build failed before release activation; the current release and running services are unchanged"
+    if ! run_timed_phase load_images load_remote_release_images; then
+      log "Image artifact admission failed before release activation; the current release and running services are unchanged"
       exit 1
     fi
     if targeted_service_selected satiksme_bot && \

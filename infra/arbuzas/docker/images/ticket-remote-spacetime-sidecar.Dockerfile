@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 
-FROM --platform=$BUILDPLATFORM rust:1.94-bookworm AS build
+FROM --platform=$TARGETPLATFORM rust:1.94-bookworm AS build
 
 ARG TARGETARCH
 ARG ARBUZAS_RELEASE_ID=unknown
