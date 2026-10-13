@@ -6,6 +6,70 @@ This table preserves measured outcomes, including failures. Passing a source che
 
 ## Current proof and targets
 
+### Housekeeper Go: local compilation and production cutover
+
+Mac release `20261013T201148Z` runs clean source
+`1a73186fe232952528a28a1175ffef8883cf1d33`, public fingerprint
+`77ecad4003541895bcaea4dbfca4945a46c9df3567db0c625c7dd6d97787b6f7`.
+Housekeeper now uses Go 1.26.7 and the standard library. Its Rust source and
+Cargo files are removed. Compilation is native on the active machine, targeting
+static Linux/amd64; only public trust is exported from the pinned Alpine runtime.
+The existing manifest, upload, admission, activation and rollback owners remain.
+
+| Go Housekeeper operation | Mac | Cursor | Codex | Qualification |
+| --- | ---: | ---: | --- | --- |
+| Focused setup | Passed, not instrumented | **1.611555 s** | Awaiting follow-up authorization | Existing Go toolchain; no external Housekeeper modules or Rust provisioning. |
+| Final scoped source gate | **6.30 s** | **23.058443 s** | Awaiting follow-up authorization | Same 58 daemon cases; Mac final warm check versus Cursor first check, not an eligible timing pair. |
+| First natural Linux executable build during implementation | **3.08 s** | Compiler-only clock not instrumented | Not measured | Inherited caches; preceded final compiler-isolation flags, not a cold benchmark. |
+| Whole standard production deployment | **24.771564 s** | Pending deployment | Not measured | Mac exit 0; server receives and runs completed artifacts. |
+| Included local artifact generation | **4.427 s** | Pending deployment | Not measured | Includes retained operations tools and CA export; all Rust operations tools were already cached on Mac. |
+| Complete compressed release | **3,743,000 bytes** | Pending deployment | Not measured | Larger than the first Rust executable release. |
+| Included upload | **3.621 s** | Pending deployment | Not measured | Network phase, separate from build time. |
+| Included component admission | **1.090 s** | Pending deployment | Not measured | Exact package and pinned-runtime startup probe. |
+| Included activation | **1.387 s** | Pending deployment | Not measured | Housekeeper only. |
+| Included standard validation | **4.152 s** | Pending deployment | Not measured | Passed within deployment. |
+
+Current Rust and Go passed the same expanded 58-case daemon fixture. The real
+disposable qBittorrent trial passed admission, manual stops across restart,
+complete payload deletion, exact oldest pressure eviction, and safe waiting
+while deleted files remained open. The sentinel and surviving torrent remained;
+fixture containers and network were removed. Final infrastructure (155.50 s),
+logging (20.36 s), setup fixture (19.40 s), shell, formatting and diff checks
+passed. Final standard compiler-isolation flags received focused rechecks rather
+than another broad gate. The decoder ignores mixed-case aliases like Rust and
+rejects null/duplicate known fields; its actual daemon regression targets `safe`
+despite `Hash="all"`. Staged compilation excludes ambient overlays/workspaces
+and VCS stamping; the manifest is the release identity owner. Compiler/export
+failures stop their existing deployment phase before later effects.
+
+Cursor's native Linux executable is byte-identical to the Mac-built deployed
+Linux executable: **6,844,578 bytes**,
+`04c3f1cecc6778fa3946cfb106f28ef001ac9c7b941c0343ba90ba0fd05ac981`.
+Both use CGO disabled, amd64 v1 and trimmed paths, without VCS metadata. Its public
+CA file is 179,359 bytes. No host Mac dependencies or private build trust were
+shipped. Cursor's setup/check UTC boundaries were `20:14:51–20:14:53` and
+`20:15:03–20:15:26`; its 211-second agent turn is separate from command clocks.
+
+The Mac Go deployment UTC boundary was `20:11:48.546077–20:12:13.317730`.
+The running file matched the package, health was fresh, restarts/OOM counters
+were zero, and the nonselected containers retained their identities. Existing
+UID, read-only mounts, 0.20 CPU, 128 MiB and zero swap remained. The retained
+analyzer's pre-existing model-rate-limit failure remains separate. Mirror audit,
+guarded pull, exact release-identity diff and clean re-audit completed.
+
+| Single live resource observation | Prior Rust | Go | Qualification |
+| --- | ---: | ---: | --- |
+| Process resident memory | 5,480 KiB | 10,448 KiB | Different container ages; no controlled workload benchmark. |
+| Container memory.current | 3,411,968 bytes | 5,865,472 bytes | Includes container accounting; not the same measure as process RSS. |
+| Docker reported memory | 2.691 MiB | 4.980 MiB | Separate instantaneous samples of Docker's reported value. |
+| Process threads | 2 | 8 | Both healthy and below the existing resource limits. |
+
+Go trades a larger executable and a few extra MiB of memory for a compiler path
+without Housekeeper's Rust dependencies. The 74.057-second Rust pipeline run
+also rebuilt changed operations tools; the 24.772-second Go run reused them.
+Their whole-command difference is not attributable solely to the language.
+Other service migrations and cloud deployment proof remain pending.
+
 ### First executable bundle: Housekeeper
 
 Release `20261013T194900Z` serves clean source

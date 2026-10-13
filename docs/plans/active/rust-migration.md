@@ -39,12 +39,14 @@ retired phone workloads or change working account/access identities.
    existing schemas, permissions, schedules, identities and transaction outcomes.
 6. Remove superseded implementations and build routes after accepted cutovers.
 
-The first artifact implementation exports Housekeeper's executable and public
-CA bundle with a checked manifest into an immutable release. Source checks,
-isolated runtime acceptance and the ordinary live deployment passed. A first
-activation failure exercised automatic rollback; the corrected release passed
-server admission and health with read-only release mounts. Its current Rust
-compiler is transitional and will be replaced by the Go port.
+Housekeeper now uses standard-library Go and the first executable artifact flow:
+locally build the program, export public CA trust from the pinned runtime and
+verify both against the release manifest. Current Rust and Go passed the same
+58 daemon scenarios; isolated real qBittorrent acceptance and the ordinary Go
+production release passed. The Rust source and Cargo files are removed. A first
+pipeline activation failure exercised automatic rollback; both corrected Rust
+and Go releases passed server admission and health with read-only release mounts.
+The wider operations, Android, server and database migrations remain pending.
 
 ## Artifact and acceptance contract
 
