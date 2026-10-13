@@ -6,7 +6,67 @@ This table preserves measured outcomes, including failures. Passing a source che
 
 ## Current proof and targets
 
-Source `77bc94c67fdd152fce38ad4f0a1ac908a89f678e`: the real compressed Mac Housekeeper deployment passed with exit 0 and all 25 phases successful. ROOT personally inspected Cursor's completed official command/result: **PASS, 262.246 s**, release `20261013T074726Z`. Both actual observations are preserved below; they do not establish eligible parity.
+Source `53f0ca3a180ddd3b2202382ef5ab8ade280f45f2` removes native release symbols and excludes stale `web-client/dist`, nested Mac metadata and Tuvuma design references from staging. No deployment path, dependency or option was added. The same nine Linux operator programs shrank from **18,721,568 to 14,677,744 bytes (21.6%)**; their Rust source, lockfile and Docker recipe were unchanged. Twenty rebuilt Mac programs shrank by **18.1%**; three checked help commands remained byte-for-byte identical. Infrastructure, logging and focused real staging/failure checks passed.
+
+The Mac completed one standard deployment, release `20261013T085010Z`, from clean saved source with all 25 phases successful. Its first new-profile build compiled dependencies for both operator packages; the Housekeeper image reused seven cached steps. The current release also includes the two required Tiny programs introduced by `ec06722d`: **eleven stripped Linux programs total**, plus two Tiny receipts. This larger program scope prevents claiming a full-bundle size win against the older nine-program Cursor package.
+
+| Latest standard Housekeeper deployment | Mac | Cursor | Qualification |
+| --- | ---: | ---: | --- |
+| Whole command | **224.631 s** | **385.991 s** | Enclosing command, including access/cleanup; both passed. |
+| Included local artifact generation | 200.021 s | 101.141 s | Both compiled native programs; Housekeeper image cached. |
+| Included native-tool installation | 4.546 s | 0.730 s | Mac installed the changed tools; Cursor followed that installation. |
+| Included compressed upload | 3.604 s | 239.731 s | Bundles: Mac 19,921,481 bytes; Cursor 19,904,368 bytes, captured at the actual upload owner. |
+| Included image admission | 0.964 s | 1.341 s | Verify/load completed image. |
+| Included service activation | 1.543 s | 2.150 s | Only Housekeeper recreated. |
+| Included standard validation | 4.297 s | 7.378 s | Actual selected-service acceptance. |
+
+Mac's running image and all eleven received programs/receipts matched its generated artifacts. Eight installed programs matched with root ownership and mode 0755. Housekeeper was healthy; one admitted torrent, storage figures and all other 15 container identities were preserved, with zero requested deletions. Guarded mirror reconciliation ended clean. Its source fingerprint is `a31bddd6aa70684037adc342cee55a561442d4c0b235847747bbd10b8dd3d384`. Mac's temporary engine was stopped afterward; shared caches and global Docker context were preserved.
+
+Cursor's command ran **09:00:46-09:07:12 UTC**, release `20261013T090052Z`; all 25 phases passed. Its two native package compiles took 50.73 s and 45.80 s inside artifact generation; the Housekeeper image reused seven cached steps. The official chat reported **12 min 17 s** for the broader assistant turn, including preparation and handover; this is distinct from the 385.991 s command and has no measured Mac-turn pair. Its prepared source fingerprint is `03f0051a2f31d30a2e3abcdd21fb96cfcd9ce52163dd8ee73e1d34f716b8fd19`, differing from Mac despite the same saved source. These are actual observations, not an eligible parity result or a complete warm-run comparison. The corresponding eligible 1.10 budget would be 247.0941 s; no speed-parity win is claimed.
+
+ROOT independently verified the final live image against Cursor's receipt, healthy Housekeeper, the same one admitted torrent/storage figures and zero requested deletions. All other 15 container identities, image IDs, start times and running states matched Mac's after-state. Final mirror audit/pull/exact review/re-audit passed: only release identity fields changed; all private and other release fields stayed identical. The 30-second transfer target remains unmet. The accepted routing tradeoff does not by itself explain this throughput.
+
+The next confirmed delivery simplification is to omit duplicated operator programs already handled by their verified installation/staging owners (**14,677,744 raw bytes**) and compilation-only source (**9,084,331 raw bytes**). These are inspected byte sets, not implemented exclusions or measured compressed savings. Keep runtime static assets and Tiny's source-bound verification files; adapt the existing fast-overlay closure before pruning source. Use the same upload owner rather than another deployment path.
+
+
+<details>
+<summary>All 25 phases in the two latest completed commands</summary>
+
+All phases returned `ok`; these durations are included in their whole-command clocks.
+
+| Phase | Mac seconds | Cursor seconds |
+| --- | ---: | ---: |
+| resolve_current_release | 0.135 | 0.375 |
+| snapshot_running_services | 2.395 | 6.579 |
+| package_release | 0.752 | 1.004 |
+| build_images | 200.021 | 101.141 |
+| mirror_push | 0.653 | 0.830 |
+| prepare_ticket_permissions | 0.353 | 1.243 |
+| prepare_host | 0.940 | 1.929 |
+| install_config_tools | 4.546 | 0.730 |
+| upload_release | 3.604 | 239.731 |
+| install_meshcentral_cert_runtime | 0.007 | 0.004 |
+| adopt_tiny_vless | 0.006 | 0.003 |
+| render_tunnels | 0.385 | 0.768 |
+| prepare_jellyfin | 0.007 | 0.004 |
+| prepare_compose | 0.574 | 0.893 |
+| load_images | 0.964 | 1.341 |
+| prepare_qbittorrent | 0.006 | 0.004 |
+| activate_services | 1.543 | 2.150 |
+| stabilize_limits | 1.502 | 1.892 |
+| restart_tiny_vless | 0.006 | 0.004 |
+| bootstrap_jellyfin | 0.006 | 0.003 |
+| publish_qbittorrent | 0.006 | 0.003 |
+| publish_jellyfin | 0.005 | 0.004 |
+| validate_release | 4.297 | 7.378 |
+| commit_tiny_vless | 0.007 | 0.004 |
+| post_deploy_maintenance | 0.582 | 1.804 |
+
+</details>
+
+### Earlier compressed observations
+
+Source `77bc94c67fdd152fce38ad4f0a1ac908a89f678e`: both real compressed standard deployments passed with exit 0 and all 25 phases successful. Both actual observations are preserved below; their inputs/caches do not establish eligible parity.
 
 | Current measured operation | Mac | Cursor | Target/status |
 | --- | ---: | ---: | --- |
