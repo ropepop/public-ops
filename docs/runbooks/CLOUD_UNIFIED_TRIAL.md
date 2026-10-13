@@ -44,6 +44,14 @@ The user accepts the San Jose-Riga routing tradeoff. This acceptance does not ch
 | --- | --- | --- |
 | Codex artifact-only generation | 217.497359 s; source after `ae9`, mixed cache | Build-only proof; no eligible current Mac pair. |
 | Codex server delivery | Stopped by the managed network-policy owner | Normal supported delivery access is unavailable; no deployment time or completed parity is claimed. |
+| Codex Satiksme build on `ec06722d` | 84.936 s, exit 102; one cached step and fresh base downloads | Builder storage exhausted at `COPY workloads/shared-web`. The apt stage passed; Go download was cancelled and Cargo was not reached. No completed image or runtime certificate-file check. |
+| Codex Tuvuma build on `ec06722d` | Not attempted | The bounded pass stopped on the preceding storage failure. No timing is invented. |
+
+The failed managed build used the offered local Docker builder with `vfs`.
+Its owned contexts were removed; no probe images or containers existed, and
+shared caches were preserved. Source checks for the seven build recipes and
+three developer callers passed, but this capacity failure leaves their complete
+managed-cloud build acceptance open.
 
 ## Historical development checks
 
