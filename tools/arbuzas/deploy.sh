@@ -662,11 +662,12 @@ remote_compose_shell() {
 }
 
 compose_image_admission_script() {
+  printf 'DEPLOYMENT_VALIDATE_REMOTE_TOOL=%q\n' "${DEPLOYMENT_VALIDATE_REMOTE_TOOL}"
   cat <<'SH'
   require_release_images() {
   local release="$1" images image
   shift
-  images="$(docker compose --project-name example.invalid --env-file "${release}/release.env" -f "${release}/infra/example.invalid/docker/compose.yml" config --images "$@")" || return $?
+  images="$(docker compose --project-name example.invalid --env-file "${release}/release.env" -f "${release}/infra/example.invalid/docker/compose.yml" config --format json "$@" | "${DEPLOYMENT_VALIDATE_REMOTE_TOOL}" artifact-compose-images - "$@")" || return $?
   [[ -n "${images}" ]] || { echo 'No runtime image artifacts declared' >&2; return 1; }
   while IFS= read -r image; do
     [[ -n "${image}" ]] || continue

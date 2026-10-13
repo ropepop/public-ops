@@ -91,6 +91,33 @@ fn identity(image: &Value, expected: &Value) -> Result<()> {
 }
 pub fn run(args: &[String]) -> Result<()> {
     match args.first().map(String::as_str) {
+        Some("artifact-compose-images") if args.len() > 1 => {
+            let model = super::load(&args[1])?;
+            let services = model["services"]
+                .as_object()
+                .ok_or("missing Compose services")?;
+            let selected: Vec<_> = if args.len() == 2 {
+                services.keys().map(String::as_str).collect()
+            } else {
+                args[2..].iter().map(String::as_str).collect()
+            };
+            if selected.is_empty() {
+                return Err("no runtime services selected".into());
+            }
+            for name in selected {
+                let image = services
+                    .get(name)
+                    .and_then(|service| service["image"].as_str())
+                    .filter(|image| {
+                        !image.is_empty()
+                            && !image.starts_with('-')
+                            && !image.chars().any(char::is_whitespace)
+                    })
+                    .ok_or("selected Compose service has no valid image")?;
+                println!("{image}");
+            }
+            Ok(())
+        }
         Some("artifact-native") if args.len() > 1 => {
             for name in &args[1..] {
                 let path = Path::new(name);

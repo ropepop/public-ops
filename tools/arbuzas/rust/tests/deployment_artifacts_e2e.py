@@ -50,6 +50,15 @@ def main():
             count += 1
             return result
 
+        compose_model = write('compose.json', {'services': {
+            'qbittorrent_housekeeper': {'image': 'example.invalid/qbittorrent-housekeeper:fixture', 'depends_on': {'qbittorrent': {}}},
+            'qbittorrent': {'image': 'example.invalid/qbittorrent:fixture'}}})
+        selected = cli('artifact-compose-images', compose_model, 'qbittorrent_housekeeper')
+        assert selected.stdout.decode().splitlines() == ['example.invalid/qbittorrent-housekeeper:fixture']
+        assert set(cli('artifact-compose-images', compose_model).stdout.decode().splitlines()) == {
+            'example.invalid/qbittorrent-housekeeper:fixture', 'example.invalid/qbittorrent:fixture'}
+        cli('artifact-compose-images', compose_model, 'unknown_service', good=False)
+
         layer = io.BytesIO()
         with tarfile.open(fileobj=layer, mode='w'):
             pass
@@ -178,13 +187,13 @@ DEPLOYMENT_VALIDATE_REMOTE_TOOL="$1"
 
         # Admission precedes pointer/cleanup effects in the actual rollback.
         admission = function(source, 'compose_image_admission_script')
-        body = admission + '\n' + '''
+        body = 'DEPLOYMENT_VALIDATE_REMOTE_TOOL="$2"\n' + admission + '\n' + '''
 eval "$(compose_image_admission_script)"
-docker() { if [[ "$1" == compose ]]; then printf '%s\\n' 'example.invalid/train-bot:fixture'; else return 44; fi; }
+docker() { if [[ "$1" == compose ]]; then printf '%s\\n' '{"services":{"train_bot":{"image":"example.invalid/train-bot:fixture"}}}'; else return 44; fi; }
 require_release_images /owned/release train_bot || exit $?
 echo switched > "$1"
 '''
-        result = subprocess.run(['bash', '-c', body, 'fixture', str(root / 'switched')], capture_output=True, timeout=10)
+        result = subprocess.run(['bash', '-c', body, 'fixture', str(root / 'switched'), str(native)], capture_output=True, timeout=10)
         assert result.returncode != 0 and not (root / 'switched').exists(); count += 1
     print(f'PASS {count} artifact byte/identity/scope and receiver admission cases; no server or cloud effects')
 
