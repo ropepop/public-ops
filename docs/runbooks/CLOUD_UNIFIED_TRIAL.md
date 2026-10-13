@@ -6,6 +6,44 @@ This table preserves measured outcomes, including failures. Passing a source che
 
 ## Current proof and targets
 
+### Selected bundle reuse: accepted fresh Mac release
+
+The reuse change is saved in `afd9786afaf45af236f8398b5d5e25d8bb1ce43a`.
+It uses the existing schema-1 manifest and retained release, freezing the exact
+package path, original build identity and manifest checksum. Matching public
+source/runtime skips Housekeeper compilation, CA export and its package in both
+upload lanes. The receiver rechecks and clones that frozen package before
+publication and admission. Selected activation and rollback remain unchanged.
+The 113 primary artifact cases, infrastructure/logging gates and independent
+review passed. The conservative complete-source match can still rebuild after
+unrelated public-input changes; no new store or schema was added.
+
+Mac's first accepted release containing reuse is `20261013T213615Z`, clean
+source `251989f02f0401c0ddcfb2be808ac59116586751`, public fingerprint
+`36a1d656323df394e3d4a5c1bc71ef6a223a4e2a8b10ae8e0cc45dd140452b60`.
+It necessarily built a fresh package because the preceding release's source
+did not match. Matching-provider reuse still needs its live measurement.
+
+| Operation | Mac fresh release | Cursor matching reuse | Codex | Qualification |
+| --- | ---: | --- | --- | --- |
+| Whole standard deployment | **27.868130 s** | Awaiting live proof | Not measured | `21:36:15.583354–21:36:43.451704Z`, exit 0. |
+| Included local generation | **4.823 s** | Awaiting live proof | Not measured | Native Rust operations cache reused. |
+| Included configuration-tool installation | **5.378 s** | Awaiting live proof | Not measured | First receipt after the reporter's Cargo retirement. |
+| Complete release archive | **3,743,081 bytes** | Awaiting live proof | Not measured | Actual uploader's recorded length. |
+| Included upload | **2.969 s** | Awaiting live proof | Not measured | Network phase. |
+| Included component admission | **1.094 s** | Awaiting live proof | Not measured | Verified executable and runtime probe. |
+| Included activation | **1.219 s** | Awaiting live proof | Not measured | Housekeeper only. |
+| Included standard validation | **3.792 s** | Awaiting live proof | Not measured | Passed within deployment. |
+
+The running file remains the 6,844,578-byte Go executable
+`04c3f1cecc6778fa3946cfb106f28ef001ac9c7b941c0343ba90ba0fd05ac981`.
+Container `bc6b168395c9` is healthy, user 1001:1001, read-only, with 0.20 CPU,
+128 MiB/no swap, zero restarts and no OOM. All 14 nonselected main containers
+and the separate VPN retained their identities. The expected release-record
+drift was pulled, its three public identity-field changes and manifest checksum
+were reviewed, and the re-audit was clean. System-directory ownership stayed
+root:root/0755 after the maintenance correction below.
+
 ### Go memory reporter: local build and host installation
 
 Saved source `006bdc215605d00119216598ad955108475971c0` replaces the
@@ -62,6 +100,32 @@ overlay failure, then both Go producers and Makefiles passed with `GOENV=off`.
 Earlier Housekeeper isolation evidence covered process environment settings;
 this batch closes the persisted-settings gap. Proxy/cache environment and the
 existing component manifest remain unchanged.
+
+The initial reporter command's exit 0 did not establish safe system-directory
+ownership. The next Mac release attempt on `afd9786` failed before upload or
+activation at `install_config_tools`: `unsafe configuration ancestor: /usr`.
+Its enclosing clock was **62.830587 s**, `21:23:02.479329–21:24:05.309946Z`;
+local generation took 49.429 s and the failed configuration stage 7.350 s.
+Current release and every application container remained unchanged. Inspection
+confirmed the pre-existing reporter installer's root tar extraction had applied
+the staging user's ownership/modes to eight system directories.
+
+ROOT restored only those eight known directories to root:root/0755, without
+recursive/file changes. Source `251989f02f0401c0ddcfb2be808ac59116586751`
+corrects the two equivalent reporter/ThinkPad-fan extractors with a scoped 022
+mask and ownership/directory-preservation flags; backup restoration and private
+staging masks stay unchanged. Four actual Linux installer cases cover caller
+masks 002/077, staging UID/GID 1001, custom existing ancestor preservation,
+new directories/files and incident-owned destination leaves. Old code failed;
+corrected code passed. Infrastructure (165.25 s), logging (20.78 s), review,
+syntax and documentation checks passed.
+
+The corrected ordinary reporter reinstall passed in **8.548750 s**,
+`21:35:47.453016–21:35:56.001655Z`. Its executable checksum is unchanged;
+all four installed reporter files are root-owned with 0755/0644 modes, all eight
+system directories stayed root:root/0755, three fresh reports validated, and the
+enabled timer remained active with exit 0. Mirror audit stayed clean. The fan
+installer passed isolated ownership checks; no live fan reinstallation ran.
 
 | Single host oneshot observation | Prior Rust | Go | Qualification |
 | --- | ---: | ---: | --- |
