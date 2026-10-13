@@ -59,6 +59,53 @@ def main():
             'example.invalid/qbittorrent-housekeeper:fixture', 'example.invalid/qbittorrent:fixture'}
         cli('artifact-compose-images', compose_model, 'unknown_service', good=False)
 
+        # One primary package boundary owns byte, runtime, provenance and mode
+        # admission. A manifest by itself is never a runnable component.
+        runtime = 'alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce'
+        application = root / 'component'; application.mkdir()
+        program = application / 'qbittorrent-housekeeper'
+        elf = bytearray(64); elf[:6] = b'\x7fELF\x02\x01'; elf[18:20] = b'\x3e\x00'
+        program.write_bytes(elf); program.chmod(0o755)
+        ca = b'-----BEGIN CERTIFICATE-----\nfixture trust bytes\n-----END CERTIFICATE-----\n'
+        ca_path = application / 'ca-certificates.crt'; ca_path.write_bytes(ca); ca_path.chmod(0o644)
+        manifest_path = application / 'manifest.json'
+        manifest_path.write_bytes(cli('artifact-component-receipt', 'qbittorrent_housekeeper', application, 'fixture', SOURCE).stdout)
+        manifest_path.chmod(0o644)
+        component_manifest = manifest_path.read_bytes()
+        cli('artifact-component-check', 'qbittorrent_housekeeper', application, 'fixture', SOURCE)
+        for fault in ('bytes', 'wrong-platform', 'mode', 'manifest-only', 'extra-file', 'program-link', 'manifest-link', 'wrong-runtime', 'wrong-source', 'ca-bytes', 'ca-missing'):
+            if fault == 'bytes': program.write_bytes(elf + b'changed')
+            elif fault == 'wrong-platform':
+                changed = elf.copy(); changed[18:20] = b'\xb7\x00'; program.write_bytes(changed)
+            elif fault == 'mode': program.chmod(0o644)
+            elif fault == 'manifest-only': program.unlink()
+            elif fault == 'extra-file': (application / 'other').write_text('unselected')
+            elif fault == 'program-link': program.unlink(); program.symlink_to(root / 'input-program')
+            elif fault == 'manifest-link': manifest_path.unlink(); manifest_path.symlink_to(root / 'input-manifest')
+            elif fault == 'wrong-runtime':
+                changed = json.loads(component_manifest); changed['runtime'] = 'alpine:latest'; manifest_path.write_bytes(encode(changed))
+            elif fault == 'wrong-source':
+                changed = json.loads(component_manifest); changed['source'] = 'b' * 64; manifest_path.write_bytes(encode(changed))
+            elif fault == 'ca-bytes': ca_path.write_bytes(ca + b'changed')
+            elif fault == 'ca-missing': ca_path.unlink()
+            cli('artifact-component-check', 'qbittorrent_housekeeper', application, 'fixture', SOURCE, good=False)
+            program.unlink(missing_ok=True); program.write_bytes(elf); program.chmod(0o755)
+            manifest_path.unlink(missing_ok=True); manifest_path.write_bytes(component_manifest); manifest_path.chmod(0o644)
+            (application / 'other').unlink(missing_ok=True)
+            ca_path.write_bytes(ca); ca_path.chmod(0o644)
+        model = {'services': {'qbittorrent_housekeeper': {'image': runtime, 'entrypoint': ['/app/qbittorrent-housekeeper'],
+            'volumes': [{'type': 'bind', 'source': str(application), 'target': '/app', 'read_only': True, 'bind': {'create_host_path': False}},
+                {'type': 'bind', 'source': str(ca_path), 'target': '/etc/ssl/certs/ca-certificates.crt', 'read_only': True, 'bind': {'create_host_path': False}}]}}}
+        cli('artifact-compose-programs', write('program-compose.json', model), 'qbittorrent_housekeeper')
+        for fault in ('writable-bind', 'missing-bind', 'wrong-runtime', 'wrong-entrypoint'):
+            changed = copy.deepcopy(model); service = changed['services']['qbittorrent_housekeeper']
+            if fault == 'writable-bind': service['volumes'][0]['read_only'] = False
+            elif fault == 'missing-bind': service['volumes'] = []
+            elif fault == 'wrong-runtime': service['image'] = 'alpine:latest'
+            else: service['entrypoint'] = ['/bin/true']
+            cli('artifact-compose-programs', write('program-compose-' + fault + '.json', changed), 'qbittorrent_housekeeper', good=False)
+        cli('artifact-compose-programs', compose_model, 'qbittorrent_housekeeper')
+
         layer = io.BytesIO()
         with tarfile.open(fileobj=layer, mode='w'):
             pass
@@ -186,6 +233,11 @@ elif args[:2] == ['image', 'tag']:
         row['RepoTags'] = [tag for tag in row.get('RepoTags', []) if tag != args[3]]
     found[0]['RepoTags'].append(args[3]); engine.write_text(json.dumps(rows))
 elif args[:2] == ['run', '--rm']:
+    if '--entrypoint' in args and args[args.index('--entrypoint')+1] == '/app/qbittorrent-housekeeper':
+        if fault == 'component-loader': raise SystemExit(127)
+        print('parse SOFT_CAP_BYTES: invalid digit found in string'); raise SystemExit(1)
+    if '--entrypoint' in args and args[args.index('--entrypoint')+1] == '/bin/sh':
+        raise SystemExit(76 if fault == 'component-runtime' else 0)
     if fault == 'smoke': raise SystemExit(73)
     if not any(args[-1] in row.get('RepoTags', []) for row in rows): raise SystemExit(75)
 else: raise SystemExit(90)
@@ -196,6 +248,44 @@ else: raise SystemExit(90)
             timer = bin_dir / 'timeout'
             timer.write_text('#!/bin/sh\nshift\nexec "$@"\n'); timer.chmod(0o755)
         env = dict(os.environ, ROOT_ARTIFACT_FIXTURE=str(root), PATH=str(bin_dir) + ':' + os.environ['PATH'])
+        installed_component = release / 'qbittorrent_housekeeper'
+        shutil.copytree(application, installed_component)
+        component_harness = '''set -euo pipefail
+remote_root_shell() { bash -euo pipefail -c "$1"; }
+shell_quote() { printf '%q' "$1"; }
+array_contains() { local value="$1" item; shift; for item in "$@"; do [[ "$item" != "$value" ]] || return 0; done; return 1; }
+REMOTE_RELEASES_ROOT="$ROOT_ARTIFACT_FIXTURE/releases"
+ARBUZAS_RELEASE_ID=fixture
+ARBUZAS_RELEASE_SOURCE_SHA256=''' + SOURCE + '''
+ARBUZAS_QBITTORRENT_PUID=1000; ARBUZAS_QBITTORRENT_PGID=1000
+COMPOSE_BUILD_SERVICES=(qbittorrent_housekeeper)
+DEPLOYMENT_VALIDATE_REMOTE_TOOL="$1"
+''' + function(source, 'load_remote_component_artifacts') + '\nload_remote_component_artifacts\n'
+        for fault in ('none', 'component-loader', 'component-runtime', 'component-bytes', 'component-source'):
+            effects = root / 'effects'; effects.write_text(''); write('engine.json', [])
+            if fault == 'component-bytes': (installed_component / 'qbittorrent-housekeeper').write_bytes(elf + b'changed')
+            body = component_harness.replace(SOURCE, 'b' * 64) if fault == 'component-source' else component_harness
+            result = subprocess.run(['bash', '-c', body, 'fixture', str(native)], env=dict(env, FAULT=fault), capture_output=True, timeout=10)
+            assert (result.returncode == 0) == (fault == 'none'), (fault, result.stderr)
+            if fault in ('component-bytes', 'component-source'): assert not effects.read_text()
+            (installed_component / 'qbittorrent-housekeeper').write_bytes(elf)
+            count += 1
+
+        # A later unrelated release keeps the original build identity and
+        # executable through the actual retained-component copying owner.
+        current = root / 'current'; current.symlink_to(release.parents[1])
+        retained_harness = '''set -euo pipefail
+REMOTE_CURRENT_LINK="$ROOT_ARTIFACT_FIXTURE/current"
+REMOTE_RELEASES_ROOT="$ROOT_ARTIFACT_FIXTURE/releases"
+DEPLOYMENT_VALIDATE_REMOTE_TOOL="$1"
+remote_tmp_dir="$ROOT_ARTIFACT_FIXTURE/releases/next"
+mkdir -p "$remote_tmp_dir"
+''' + function(source, 'clone_retained_component_artifacts') + '\neval "$(clone_retained_component_artifacts)"\n'
+        result = subprocess.run(['bash', '-c', retained_harness, 'fixture', str(native)], env=env, capture_output=True, timeout=10)
+        assert result.returncode == 0, result.stderr
+        retained = root / 'releases/next/generated/artifacts/qbittorrent_housekeeper'
+        assert (retained / 'manifest.json').read_bytes() == component_manifest
+        cli('artifact-component-check', 'qbittorrent_housekeeper', retained)
         harness = '''set -euo pipefail
 remote_root_shell() { bash -euo pipefail -c "$1"; }
 release_image_references() { printf '%s\\n' 'example.invalid/train-bot:fixture'; }

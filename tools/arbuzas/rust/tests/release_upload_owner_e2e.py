@@ -46,6 +46,7 @@ require_cmd() {{ command -v "$1" >/dev/null; }}
 cargo() {{ :; }}
 log() {{ :; }}
 harden_remote_release_env_permissions() {{ :; }}
+clone_retained_component_artifacts() {{ :; }}
 SCRIPT_DIR={q(str(REPO/'tools/example.invalid'))}
 DEPLOYMENT_VALIDATE_REMOTE_TOOL=/usr/local/libexec/arbuzas-deployment-validate
 ARBUZAS_HOST=example.invalid

@@ -684,9 +684,11 @@ compose_image_admission_script() {
   printf 'DEPLOYMENT_VALIDATE_REMOTE_TOOL=%q\n' "${DEPLOYMENT_VALIDATE_REMOTE_TOOL}"
   cat <<'SH'
   require_release_images() {
-  local release="$1" images image
+  local release="$1" images image model
   shift
-  images="$(docker compose --project-name example.invalid --env-file "${release}/release.env" -f "${release}/infra/example.invalid/docker/compose.yml" config --format json "$@" | "${DEPLOYMENT_VALIDATE_REMOTE_TOOL}" artifact-compose-images - "$@")" || return $?
+  model="$(docker compose --project-name example.invalid --env-file "${release}/release.env" -f "${release}/infra/example.invalid/docker/compose.yml" config --format json "$@")" || return $?
+  images="$(printf '%s' "$model" | "${DEPLOYMENT_VALIDATE_REMOTE_TOOL}" artifact-compose-images - "$@")" || return $?
+  printf '%s' "$model" | "${DEPLOYMENT_VALIDATE_REMOTE_TOOL}" artifact-compose-programs - "$@" || return $?
   [[ -n "${images}" ]] || { echo 'No runtime image artifacts declared' >&2; return 1; }
   while IFS= read -r image; do
     [[ -n "${image}" ]] || continue
@@ -4061,6 +4063,22 @@ clone_reused_tiny_release_artifacts() {
   "
 }
 
+clone_retained_component_artifacts() {
+  cat <<REMOTE_COMPONENT_RETAIN
+    application="\${remote_tmp_dir}/generated/artifacts/qbittorrent_housekeeper"
+    if [[ ! -e "\${application}" ]]; then
+      retained=\$(readlink -f '${REMOTE_CURRENT_LINK}' 2>/dev/null || true)
+      case "\${retained}" in '${REMOTE_RELEASES_ROOT}/'*) ;; *) echo 'No retained housekeeper artifact; select qbittorrent_housekeeper for the first deployment' >&2; exit 1 ;; esac
+      retained_id=\${retained#'${REMOTE_RELEASES_ROOT}/'}
+      [[ "\${retained_id}" =~ ^[A-Za-z0-9._-]+$ && "\${retained_id}" != . && "\${retained_id}" != .. ]] || { echo 'Invalid retained component release' >&2; exit 1; }
+      '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-component-check qbittorrent_housekeeper "\${retained}/generated/artifacts/qbittorrent_housekeeper" || exit \$?
+      mkdir -p "\${remote_tmp_dir}/generated/artifacts"
+      cp -al -- "\${retained}/generated/artifacts/qbittorrent_housekeeper" "\${application}" || exit \$?
+    fi
+    '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-component-check qbittorrent_housekeeper "\${application}" || exit \$?
+REMOTE_COMPONENT_RETAIN
+}
+
 pack_runtime_release() {
   (
     cd "${ARBUZAS_RELEASE_DIR}" || exit $?
@@ -4121,6 +4139,7 @@ copy_release_to_remote() {
     sudo -n chown \"\$(id -u):\$(id -g)\" '${remote_tmp_dir}/release.env'
     sudo -n chmod 0600 '${remote_tmp_dir}/release.env'
     $(clone_reused_tiny_release_artifacts)
+    $(clone_retained_component_artifacts)
     sudo -n rm -rf '${remote_release_dir}'
     sudo -n mv '${remote_tmp_dir}' '${remote_release_dir}'
   "
@@ -4200,6 +4219,7 @@ copy_fast_release_overlay_to_remote() {
     done
     remote_tmp_dir='${remote_tmp_dir}'
     $(clone_reused_tiny_release_artifacts)
+    $(clone_retained_component_artifacts)
     sudo -n rm -rf '${remote_release_dir}'
     sudo -n mv '${remote_tmp_dir}' '${remote_release_dir}'
   "
@@ -4434,8 +4454,7 @@ prepare_remote_release_image_aliases() {
       ticket_phone_bridge=example.invalid/ticket-phone-bridge \
       ticket_remote_spacetime_sidecar=example.invalid/ticket-remote-spacetime-sidecar \
       ticket_remote=example.invalid/ticket-remote \
-      qbittorrent=example.invalid/qbittorrent \
-      qbittorrent_housekeeper=example.invalid/qbittorrent-housekeeper; do
+      qbittorrent=example.invalid/qbittorrent; do
       service_name=\${service_image%%=*}
       image_repository=\${service_image#*=}
       case ' ${non_tunnel_service_args} ' in
@@ -4501,6 +4520,10 @@ validate_and_prepare_remote_release_compose() {
   pull_image_args+=" $(shell_quote "satiksme_tunnel=${ARBUZAS_CLOUDFLARED_IMAGE}")"
   pull_image_args+=" $(shell_quote "ticket_remote_tunnel=${ARBUZAS_TICKET_CLOUDFLARED_IMAGE}")"
   pull_image_args+=" $(shell_quote "tuvuma_tunnel=${ARBUZAS_CLOUDFLARED_IMAGE}")"
+  pull_image_args+=" $(shell_quote "qbittorrent_housekeeper=alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce")"
+  if (( TARGETED_MODE == 0 )) || targeted_service_selected qbittorrent_housekeeper || targeted_service_selected qbittorrent; then
+    pull_service_args+=' qbittorrent_housekeeper'
+  fi
 
   remote_root_shell "
     cd '${remote_release_dir}'
@@ -4546,6 +4569,7 @@ release_image_recipe() {
 release_image_references() {
   local service recipe repository dockerfile context
   for service in ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"}; do
+    [[ "${service}" != qbittorrent_housekeeper ]] || continue
     recipe="$(release_image_recipe "${service}")" || return $?
     read -r repository dockerfile context <<< "${recipe}"
     printf '%s:%s\n' "${repository}" "${ARBUZAS_RELEASE_ID}"
@@ -4648,6 +4672,7 @@ build_local_release_images() {
     archive_tar -C "${ARBUZAS_RELEASE_DIR}" --exclude=./release.env --exclude=./generated -cf - . | tar -xf - -C "${context}" || exit $?
     mkdir -p "${artifact_root}/build" || exit $?
     for service in ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"}; do
+      [[ "${service}" != qbittorrent_housekeeper ]] || continue
       recipe="$(release_image_recipe "${service}")" || exit $?
       read -r repository dockerfile subtree <<< "${recipe}"
       local_docker buildx build --builder default --platform linux/amd64 --load --provenance=false \
@@ -4664,6 +4689,7 @@ build_local_release_images() {
     "${DEPLOYMENT_VALIDATE_LOCAL_TOOL}" artifact-images-receipt "${ARBUZAS_RELEASE_ID}" "${ARBUZAS_RELEASE_SOURCE_SHA256}" \
       "${artifact_root}/source-inspect.json" "${artifact_root}/archive.json" "${references[@]}" > "${artifact_root}/images.receipt" || exit $?
     for service in ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"}; do
+      [[ "${service}" != qbittorrent_housekeeper ]] || continue
       recipe="$(release_image_recipe "${service}")" || exit $?
       read -r repository dockerfile subtree <<< "${recipe}"
       "${DEPLOYMENT_VALIDATE_LOCAL_TOOL}" artifact-build-check "${artifact_root}/build/${service}.json" \
@@ -4671,6 +4697,23 @@ build_local_release_images() {
     done
     "${DEPLOYMENT_VALIDATE_LOCAL_TOOL}" upload-receipt "${artifact_root}/images.tar.gz" > "${artifact_root}/images.upload-receipt" || exit $?
   )
+}
+
+build_local_component_artifacts() {
+  array_contains qbittorrent_housekeeper ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"} || return 0
+  local application="${ARBUZAS_RELEASE_DIR}/generated/artifacts/qbittorrent_housekeeper"
+  check_local_build || return $?
+  mkdir -p "${application}" || return $?
+  local_docker buildx build --builder default --platform linux/amd64 --target artifact \
+    --output "type=local,dest=${application}" \
+    "${ARBUZAS_RELEASE_DIR}/workloads/qbittorrent-housekeeper" >&2 || return $?
+  chmod 0755 "${application%/*/*}" "${application%/*}" "${application}" "${application}/qbittorrent-housekeeper" || return $?
+  chmod 0644 "${application}/ca-certificates.crt" || return $?
+  "${DEPLOYMENT_VALIDATE_LOCAL_TOOL}" artifact-component-receipt qbittorrent_housekeeper "${application}" \
+    "${ARBUZAS_RELEASE_ID}" "${ARBUZAS_RELEASE_SOURCE_SHA256}" > "${application}/manifest.json" || return $?
+  chmod 0644 "${application}/manifest.json" || return $?
+  "${DEPLOYMENT_VALIDATE_LOCAL_TOOL}" artifact-component-check qbittorrent_housekeeper "${application}" \
+    "${ARBUZAS_RELEASE_ID}" "${ARBUZAS_RELEASE_SOURCE_SHA256}"
 }
 
 prepare_local_release_artifacts() {
@@ -4684,10 +4727,38 @@ prepare_local_release_artifacts() {
     build_local_native_tools "${ARBUZAS_RELEASE_DIR}/infra/example.invalid/tiny-vless/rust" "${LOCAL_NATIVE_ARTIFACT_DIR}" tiny-vless-manager tiny-vless-host-policy || return $?
   fi
   build_local_release_images || return $?
+  build_local_component_artifacts || return $?
   if [[ "${VALIDATION_PROFILE}" == fast ]]; then
     append_unique FAST_RELEASE_OVERLAY_PATHS generated/native
-    append_unique FAST_RELEASE_OVERLAY_PATHS generated/artifacts
+    local artifact
+    for artifact in "${ARBUZAS_RELEASE_DIR}/generated/artifacts/"*; do
+      [[ ! -e "${artifact}" ]] || append_unique FAST_RELEASE_OVERLAY_PATHS "generated/artifacts/${artifact##*/}"
+    done
   fi
+}
+
+load_remote_component_artifacts() {
+  local application="${REMOTE_RELEASES_ROOT}/${ARBUZAS_RELEASE_ID}/generated/artifacts/qbittorrent_housekeeper" expected=""
+  if array_contains qbittorrent_housekeeper ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"}; then
+    expected=" $(shell_quote "${ARBUZAS_RELEASE_ID}") $(shell_quote "${ARBUZAS_RELEASE_SOURCE_SHA256}")"
+  fi
+  remote_root_shell "
+    '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-component-check qbittorrent_housekeeper $(shell_quote "${application}")${expected} || exit \$?
+    tmp=\$(mktemp -d /tmp/arbuzas-component-check.XXXXXX)
+    trap 'rm -rf -- \"\${tmp}\"' EXIT
+    runtime='alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce'
+    timeout 30 docker run --rm --pull never --platform linux/amd64 --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+      --pids-limit 32 --memory 64m --memory-swap 64m --user '${ARBUZAS_QBITTORRENT_PUID}:${ARBUZAS_QBITTORRENT_PGID}' \
+      --mount $(shell_quote "type=bind,source=${application}/ca-certificates.crt,target=/etc/ssl/certs/ca-certificates.crt,readonly") \
+      --entrypoint /bin/sh \"\${runtime}\" -c 'test -s /etc/ssl/certs/ca-certificates.crt && command -v wget >/dev/null' || exit \$?
+    status=0
+    timeout 30 docker run --rm --pull never --platform linux/amd64 --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+      --pids-limit 32 --memory 64m --memory-swap 64m --user '${ARBUZAS_QBITTORRENT_PUID}:${ARBUZAS_QBITTORRENT_PGID}' \
+      --mount $(shell_quote "type=bind,source=${application},target=/app,readonly") --env SOFT_CAP_BYTES=invalid \
+      --mount $(shell_quote "type=bind,source=${application}/ca-certificates.crt,target=/etc/ssl/certs/ca-certificates.crt,readonly") \
+      --entrypoint /app/qbittorrent-housekeeper \"\${runtime}\" > \"\${tmp}/program\" 2>&1 || status=\$?
+    [[ \"\${status}\" == 1 ]] && grep -Fq 'parse SOFT_CAP_BYTES' \"\${tmp}/program\" || { echo 'Component executable did not run under the pinned runtime' >&2; exit 1; }
+  "
 }
 
 load_remote_release_images() {
@@ -6690,7 +6761,8 @@ case "${action}" in
         ! run_timed_phase prepare_image_aliases prepare_remote_release_image_aliases; then
       exit 1
     fi
-    if ! run_timed_phase load_images load_remote_release_images; then
+    if ! run_timed_phase load_components load_remote_component_artifacts || \
+        ! run_timed_phase load_images load_remote_release_images; then
       log "Image artifact admission failed before release activation; the current release and running services are unchanged"
       exit 1
     fi

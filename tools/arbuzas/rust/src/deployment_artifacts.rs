@@ -1,8 +1,102 @@
 //! Admit the finite prebuilt image and native-program artifacts before effects.
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, fs, path::Path};
+use sha2::{Digest, Sha256};
+use std::{collections::BTreeMap, fs, os::unix::fs::PermissionsExt, path::Path};
 
 type Result<T> = std::result::Result<T, String>;
+const HOUSEKEEPER_RUNTIME: &str =
+    "alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce";
+fn native(path: &Path) -> Result<Vec<u8>> {
+    if !fs::symlink_metadata(path)
+        .map_err(|e| e.to_string())?
+        .is_file()
+    {
+        return Err("native artifact must be a regular file".into());
+    }
+    let bytes = fs::read(path).map_err(|e| e.to_string())?;
+    if bytes.len() < 64 || bytes[..6] != *b"\x7fELF\x02\x01" || bytes[18..20] != [0x3e, 0] {
+        return Err("native artifact is not a Linux amd64 ELF program".into());
+    }
+    Ok(bytes)
+}
+fn component_receipt(component: &str, root: &str, release: &str, source: &str) -> Result<Value> {
+    if component != "qbittorrent_housekeeper"
+        || release.is_empty()
+        || !release
+            .bytes()
+            .all(|v| v.is_ascii_alphanumeric() || b"._-".contains(&v))
+        || [".", ".."].contains(&release)
+        || !digest(&format!("sha256:{source}"))
+    {
+        return Err("invalid component artifact identity".into());
+    }
+    let root = Path::new(root);
+    if !root.is_absolute() || fs::canonicalize(root).map_err(|e| e.to_string())? != root {
+        return Err("component artifact directory must be an absolute retained directory".into());
+    }
+    for entry in fs::read_dir(root).map_err(|e| e.to_string())? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        if ![
+            "qbittorrent-housekeeper",
+            "ca-certificates.crt",
+            "manifest.json",
+        ]
+        .contains(&entry.file_name().to_str().unwrap_or(""))
+            || !entry.file_type().map_err(|e| e.to_string())?.is_file()
+        {
+            return Err("component artifact contains an unexpected entry".into());
+        }
+    }
+    let path = root.join("qbittorrent-housekeeper");
+    let bytes = native(&path)?;
+    if fs::metadata(&path)
+        .map_err(|e| e.to_string())?
+        .permissions()
+        .mode()
+        & 0o7777
+        != 0o755
+    {
+        return Err("component artifact executable mode differs".into());
+    }
+    let ca_path = root.join("ca-certificates.crt");
+    let ca_metadata = fs::symlink_metadata(&ca_path).map_err(|e| e.to_string())?;
+    if !ca_metadata.is_file() || ca_metadata.permissions().mode() & 0o7777 != 0o644 {
+        return Err("component trust bundle must be a readable regular file".into());
+    }
+    let ca = fs::read(ca_path).map_err(|e| e.to_string())?;
+    if !ca.windows(27).any(|v| v == b"-----BEGIN CERTIFICATE-----") {
+        return Err("component trust bundle is empty or invalid".into());
+    }
+    Ok(
+        json!({"version":1,"component":component,"release":release,"source":source,
+        "platform":"linux/amd64","runtime":HOUSEKEEPER_RUNTIME,"entrypoint":"/app/qbittorrent-housekeeper",
+        "files":{"qbittorrent-housekeeper":{"size":bytes.len(),"sha256":format!("sha256:{:x}",Sha256::digest(&bytes)),"mode":493},
+            "ca-certificates.crt":{"size":ca.len(),"sha256":format!("sha256:{:x}",Sha256::digest(&ca)),"mode":420}}}),
+    )
+}
+fn component_check(component: &str, root: &str, expected: &[String]) -> Result<()> {
+    let manifest = Path::new(root).join("manifest.json");
+    let metadata = fs::symlink_metadata(&manifest).map_err(|e| e.to_string())?;
+    if !metadata.is_file() || metadata.permissions().mode() & 0o7777 != 0o644 {
+        return Err("component artifact manifest must be a readable regular file".into());
+    }
+    let receipt = load(manifest.to_str().ok_or("invalid component artifact path")?)?;
+    let release = receipt["release"]
+        .as_str()
+        .ok_or("missing component release")?;
+    let source = receipt["source"]
+        .as_str()
+        .ok_or("missing component source")?;
+    if !expected.is_empty()
+        && (expected.len() != 2 || expected[0] != release || expected[1] != source)
+    {
+        return Err("component artifact does not match selected release source".into());
+    }
+    if receipt != component_receipt(component, root, release, source)? {
+        return Err("component artifact bytes or runtime differ from manifest".into());
+    }
+    Ok(())
+}
 fn digest(value: &str) -> bool {
     value.strip_prefix("sha256:").is_some_and(|v| {
         v.len() == 64
@@ -120,22 +214,77 @@ pub fn run(args: &[String]) -> Result<()> {
         }
         Some("artifact-native") if args.len() > 1 => {
             for name in &args[1..] {
-                let path = Path::new(name);
-                if !fs::symlink_metadata(path)
-                    .map_err(|e| e.to_string())?
-                    .is_file()
-                {
-                    return Err("native artifact must be a regular file".into());
-                }
-                let bytes = fs::read(path).map_err(|e| e.to_string())?;
-                if bytes.len() < 64
-                    || bytes[..6] != *b"\x7fELF\x02\x01"
-                    || bytes[18..20] != [0x3e, 0]
-                {
-                    return Err("native artifact is not a Linux amd64 ELF program".into());
-                }
+                native(Path::new(name))?;
             }
             Ok(())
+        }
+        Some("artifact-component-receipt") if args.len() == 5 => {
+            println!(
+                "{}",
+                component_receipt(&args[1], &args[2], &args[3], &args[4])?
+            );
+            Ok(())
+        }
+        Some("artifact-component-check") if [3, 5].contains(&args.len()) => {
+            component_check(&args[1], &args[2], &args[3..])
+        }
+        Some("artifact-compose-programs") if args.len() > 1 => {
+            let model = super::load(&args[1])?;
+            let services = model["services"]
+                .as_object()
+                .ok_or("missing Compose services")?;
+            if args.len() > 2 && !args[2..].iter().any(|v| v == "qbittorrent_housekeeper") {
+                return Ok(());
+            }
+            let Some(service) = services.get("qbittorrent_housekeeper") else {
+                return Ok(());
+            };
+            if service["image"]
+                .as_str()
+                .is_some_and(|v| v.starts_with("example.invalid/qbittorrent-housekeeper:"))
+            {
+                return Ok(());
+            }
+            if service["image"] != HOUSEKEEPER_RUNTIME
+                || service["entrypoint"] != json!(["/app/qbittorrent-housekeeper"])
+            {
+                return Err("component Compose runtime or entrypoint differs".into());
+            }
+            let mounts: Vec<_> = service["volumes"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|v| v["target"] == "/app")
+                .collect();
+            let [mount] = mounts.as_slice() else {
+                return Err("component Compose application bind is missing or ambiguous".into());
+            };
+            if mount["type"] != "bind"
+                || mount["read_only"] != true
+                || mount["bind"]["create_host_path"] != false
+            {
+                return Err("component Compose application bind must be read only".into());
+            }
+            let source = mount["source"]
+                .as_str()
+                .ok_or("missing component artifact source")?;
+            let ca_mounts: Vec<_> = service["volumes"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|v| v["target"] == "/etc/ssl/certs/ca-certificates.crt")
+                .collect();
+            let [ca_mount] = ca_mounts.as_slice() else {
+                return Err("component Compose trust bind is missing or ambiguous".into());
+            };
+            if ca_mount["type"] != "bind"
+                || ca_mount["read_only"] != true
+                || ca_mount["bind"]["create_host_path"] != false
+                || ca_mount["source"] != format!("{source}/ca-certificates.crt")
+            {
+                return Err("component Compose trust bind differs".into());
+            }
+            component_check("qbittorrent_housekeeper", source, &[])
         }
         Some("artifact-build-check") if args.len() == 4 => {
             let metadata = load(&args[1])?;

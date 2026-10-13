@@ -1,44 +1,79 @@
-# Rust migration: remaining acceptance
+# Portable development migration
 
-The migration is not fully accepted. This is the remaining contract and routing
-index; it is not a deployment inventory. The September 29–30 chronology is
-preserved in the [original ledger](https://github.com/ropepop/ops/blob/12fc129186241d23ca1ac90ef4d3537d27b4a680/docs/plans/active/rust-migration.md).
-Use current component guidance and recheck live identities before resuming.
+## Target and completion
 
-## Scope and safeguards
+Mac, Codex Cloud and Cursor Cloud develop, publish, build and deploy through the
+same repository-owned workflow without manual cloud environment-variable setup.
+The active machine builds artifacts; the server receives, verifies and runs them.
+Prefer the fastest practical iteration and report network time separately.
 
-- Migrate active first-party non-browser logic while preserving public interfaces,
-  configuration, data, sessions, Android safety fences and release provenance.
-  Keep browser tooling, Pixel Compose UI, necessary platform adapters and upstream
-  services. Work in this canonical ops checkout, with device source in `pixel/`.
-- Pixel scope is Ticket and required device support, housekeeping, ADB/SSH and
-  existing Tailscale access. Do not revive retired phone services. The broad
-  network/Supervisor rewrite was withdrawn; preserve working access and recovery
-  artifacts. Ticket guard/input-reader repairs do not reopen that rewrite.
-- Disabled services and further Tiny-VLESS migration/redesign remain outside this
-  migration's scope. The Satiksme private analyzer's existing behavior remains
-  in scope; do not replace it with a second writer.
-- Each migrated owner needs baseline/compatibility checks, scoped deployment and
-  its affected real journey. Use disposable targets for destructive tests;
-  preserve rollback, privacy and at-most-once physical effects. Compilation is
-  not acceptance and a later pass does not erase an earlier failed receipt.
+Preserve all current features, including the private Kontrole analyzer, Ticket
+notifications and HDR. Preserve data, sessions, private/public separation,
+rollback and uncertain-action replay fences. This plan replaces the earlier
+migration toward Rust; existing production behavior is the compatibility owner.
 
-## Open acceptance and current owners
-
-| Remaining item | Evidence and next boundary |
+| Owner | Target |
 | --- | --- |
-| Train/Satiksme database modules | Recorded Rust error responses changed the existing client contract despite schema/restart parity. Retain working TypeScript business modules until that contract passes; see [Train fixture](../../../workloads/train-bot/spacetimedb-rust/README.md) and [Satiksme blocker](../../../workloads/satiksme-bot/spacetimedb-rust/BLOCKER.md). |
-| Telegram enrollment and eligible report delivery | Keep the upstream transport/session adapter and working enrollment owner. Fresh authorization needs an authorized account/code; a correctly ignored input does not prove fresh report-to-map-to-Telegram delivery. See [Satiksme verification](../../../workloads/satiksme-bot/rust/tests/server-verification.md). |
-| Pixel bootstrap, physical touch and account targets | Updating the existing phone is not fresh-device bootstrap. Preserve coupled platform/physical owners until their real target is available; see [Pixel boundary inventory](../../../archive/pixel/reports/2026-09-30-pixel-native-boundary-inventory.md) and [Ticket limits](../../../workloads/ticket-remote/CURRENT.md). |
-| Tuvumā provider login | Saved-session and synthetic-user acceptance do not prove a fresh real-provider login; see [current Tuvumā status](../../../workloads/tuvuma/CURRENT.md). |
-| qBittorrent full-size storage creation | Existing-image admission and refused creation passed; a successful fresh 25 GiB image was not proved with only about 18 GiB then available. Preserve the working creator; see [operator verification](../../../tools/example.invalid/rust/DEPLOYMENT_VALIDATE_VERIFICATION.md). |
-| Source-reduction contract | The unchanged combined cap is 37,622 lines with ten protected-file equality requirements. September 30 recorded 64,355 lines / 2,586,158 bytes and 0/10 protected files unchanged; October cloud evidence records a later still-failing snapshot. These are historical counts. Documentation deletion is not proof of passing the runtime-source contract. Do not relax the counter or restore retired phone workloads to satisfy it. |
+| Ticket, Train, Kontrole public services and Housekeeper | Go |
+| Kontrole private analyzer | Go, retaining its existing Telegram transport and separate private service |
+| Deployment, mirror, rollback, monitoring, reporting and VPN management | Go |
+| Independent phone tools, including the keyboard helper | Go |
+| Android app and one shared runtime core | Kotlin/Java |
+| Ticket private database sidecar and Tuvumā application | TypeScript |
+| Remaining Rust database modules | TypeScript |
+| Browser UI | Existing ArrowJS with JavaScript/TypeScript |
 
-The [final September 30 report](../../../ops/reports/2026-09-30-rust-migration-final.md)
-retains exact accepted source/artifact identities, phone cleanup/quiet results,
-remaining target gaps and measurement limits. The [cloud snapshot](../../runbooks/CLOUD_UNIFIED_TRIAL.md)
-records later cloud-specific failures separately. A few full deployments do
-not establish p95/p99; retain each measurement's stated scope.
+Keep useful thin Bash/Python entrypoints and upstream services. Do not revive
+retired phone workloads or change working account/access identities.
 
-Use root task-based setup/checks and current component owners for any new work.
-Do not execute superseded access-repair or rollout instructions from the ledger.
+## Implementation order
+
+1. Establish the minimal artifact flow and remove repeated dependency install,
+   binding generation and unchanged compilation from ordinary iteration.
+2. Move operations programs to Go while retaining their command contracts.
+3. Replace Android Rust, consolidate its five support modules into one JVM
+   runtime core, and retain Android capture, codec, accessibility and lifecycle.
+4. Migrate server applications, the retained analyzer and private SDK services.
+5. Convert database modules: operational logging, Tuvumā, then Ticket. Prove an
+   in-place upgrade and rollback with synthetic data before production; keep
+   existing schemas, permissions, schedules, identities and transaction outcomes.
+6. Remove superseded implementations and build routes after accepted cutovers.
+
+The first artifact implementation exports Housekeeper's executable and public
+CA bundle with a checked manifest into an immutable release. Source checks and
+isolated runtime acceptance passed; live publication and delivery are pending.
+Its current Rust compiler is transitional and will be replaced by the Go port.
+
+## Artifact and acceptance contract
+
+Build changed components and affected dependencies only. Keep browser assets,
+programs, database modules and phone utilities independent. Use one ready-to-run
+component bundle, a small manifest, pinned reusable runtimes and the existing
+deployment owner. Verify checksums, target, identity and permissions before
+activation; preserve locks, health checks and a working rollback release.
+Approved credential consumers keep private inputs outside artifacts and reports.
+
+Use focused checks during iteration and the relevant final profile once. Compare
+equivalent cold/warm builds, edit-to-running time, Git publication, transfer,
+activation, complete source handover and build/runtime resources on all three
+platforms. Record unavailable measurements explicitly. No new five-run matrix
+or fabricated aggregate of nested phase clocks is required.
+
+Done requires measured faster iteration, retained-feature parity, verified live
+releases/rollback, recorded platform results and ordinary development without
+project-owned Rust or C compilation. A source build alone is not deployed,
+authenticated, durable or physical-device proof.
+
+## Owners and recovery
+
+Root [guidance](../../../AGENTS.md) and [cloud development](../../runbooks/CLOUD_DEVELOPMENT.md)
+own source handover. [Ticket](../../../workloads/ticket-remote/CURRENT.md),
+[Pixel](../../../pixel/AGENTS.md), [Train](../../../workloads/train-bot/AGENTS.md),
+[Kontrole](../../../workloads/satiksme-bot/AGENTS.md) and each workload's current
+guide own acceptance. Keep physical actions guarded; never replay uncertain input.
+
+The old Rust migration's source-footprint comparisons and unverified acceptance
+layers remain historical evidence in the [original ledger](https://github.com/ropepop/ops/blob/12fc129186241d23ca1ac90ef4d3537d27b4a680/docs/plans/active/rust-migration.md)
+and [September report](../../../ops/reports/2026-09-30-rust-migration-final.md).
+Current delivery observations and timings belong in the existing
+[cloud acceptance record](../../runbooks/CLOUD_UNIFIED_TRIAL.md), not this plan.

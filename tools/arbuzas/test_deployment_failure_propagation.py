@@ -43,6 +43,9 @@ with tempfile.TemporaryDirectory(prefix="deployment-failure-") as raw:
     (root / "source").mkdir()
     (root / "release").mkdir()
     common = f"REPO_ROOT={shlex.quote(str(root / 'source'))}\nARBUZAS_RELEASE_DIR={shlex.quote(str(root / 'release'))}\n"
+    # Synthetic archive cases have no component; its admission/retention owner
+    # is exercised with executable payloads in deployment_artifacts_e2e.py.
+    common += "clone_retained_component_artifacts() { :; }\n"
     result = run(["archive_tar", "copy_tree_into_release", "array_contains", "append_unique", "copy_tree_into_fast_release_overlay"], common + """
 FAST_RELEASE_OVERLAY_PATHS=()
 status=0
@@ -216,6 +219,7 @@ status=0
 VALIDATION_PROFILE=standard TARGETED_MODE=1 VALIDATE_TINY_VLESS=0
 targeted_service_selected() { return 1; }
 build_local_release_images() { :; }
+build_local_component_artifacts() { :; }
 build_local_native_tools() {
   local source="$1" destination="$2" program; shift 2
   mkdir -p "$destination"

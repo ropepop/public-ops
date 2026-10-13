@@ -251,12 +251,12 @@ success does not prove Karing/iPhone use on cellular or train Wi-Fi.
 
 ## What Deploy Does
 
-- prepares a minimal source snapshot on the active development machine and builds selected Linux amd64 images and native programs there
+- prepares a minimal source snapshot on the active development machine and builds selected Linux amd64 images and native programs there; housekeeper exports its executable, public CA bundle and small release manifest for the pinned prebuilt Alpine runtime
 - transfers the release and completed artifacts into `/etc/example.invalid/releases/<release-id>`; private release metadata stays outside the local build context
 - renders Cloudflare tunnel configs inside that release bundle
 - validates the new release's Compose configuration and fetches any missing selected external images before changing the active link
 - prepares unchanged fast-profile image aliases when needed
-- loads and verifies completed image artifacts while `/etc/example.invalid/current` still points at the working release
+- verifies housekeeper package bytes and runs its existing configuration-error check without network, then loads and verifies completed image artifacts while `/etc/example.invalid/current` still points at the working release
 - checks private Satiksme configuration before any Satiksme recreation
 - checks required images before changing `/etc/example.invalid/current`, recreates selected services with builds and implicit pulls disabled, and applies declared no-swap limits
 - when `--services` is set, rebuilds and restarts only the requested services instead of the full stack

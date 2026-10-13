@@ -18,6 +18,10 @@ RUN --mount=type=cache,id=housekeeper-registry,target=/usr/local/cargo/registry 
     cargo build --release --locked -j1; \
     install -m 0755 target/release/qbittorrent-housekeeper /qbittorrent-housekeeper
 
+FROM scratch AS artifact
+COPY --from=build /qbittorrent-housekeeper /qbittorrent-housekeeper
+COPY --from=build /etc/ssl/certs/ca-certificates.crt /ca-certificates.crt
+
 FROM alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=build /qbittorrent-housekeeper /usr/local/bin/qbittorrent-housekeeper
