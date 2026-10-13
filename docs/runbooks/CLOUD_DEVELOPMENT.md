@@ -52,6 +52,10 @@ commits travel with that push: review them first. Pathless `finish` is only
 for retrying/verifying a previously saved submission, not read-only work.
 Credential files have the separate human-only handoff below.
 
+Finish already-owned cloud source and mirror edits in that same environment
+before handover. Return source ownership after the ordinary submission reaches
+shared `main`, so the next environment receives one published state.
+
 Save unfinished work with a `WIP:` message describing failed checks and
 remaining work. A checkpoint is not a verification pass. On conflict or denied
 access, retain work and report that GitHub was not synchronized. End with the
@@ -507,6 +511,13 @@ the expected-operator identity check and project only needed fields. Ordinary
 browser journeys need no operator credential.
 
 ## Pixel deployment
+
+For APK generation on the active development machine, run
+`bash pixel/tools/build_orchestrator_apk.sh --profile standard` directly.
+The builder loads the four approved repository signer files itself; no phone
+wrapper or manual credential export is needed. Existing Gradle/SDK signer
+checks still apply. `--print-provenance` loads no signer files. Building an APK
+does not connect to or install on the phone.
 
 Read [Pixel guidance](../../pixel/AGENTS.md) and reuse its transport, signer,
 freshness, installer and validate-only owners. Check current admission before

@@ -6,6 +6,41 @@ This table preserves measured outcomes, including failures. Passing a source che
 
 ## Current proof and targets
 
+### Direct production-signed Android builds
+
+| Standard APK build | Mac first, native cached | Cursor first, native fresh | Mac matched cached | Cursor matched cached |
+| --- | ---: | ---: | ---: | ---: |
+| Whole command | 73.101169417 s | 195.882210 s | **66.718909792 s** | **72.289096 s** |
+| Builder internal clock | 73.075 s | 195.867 s | 66.692 s | 72.281 s |
+| Included test and assemble phase | 72.779 s | 195.607 s | 66.393 s | 72.065 s |
+| Final Gradle actionable tasks | 95 | 93 | 93 | 93 |
+| Final executed / up-to-date tasks | 34 / 61 | 92 / 1 | 19 / 74 | 19 / 74 |
+| Native condition | JNI/keyboard up-to-date | 96 Cargo compiling lines | No native compilation; JNI/keyboard up-to-date | No native compilation; JNI/keyboard up-to-date |
+| Host Cargo clock | 0.11 s, cached | 41.29 s, compiling | 0.14 s, cached | 0.31 s, cached |
+| Actual signed APK length | 37,934,275 bytes | 37,932,603 bytes | 38,572,995 bytes | 38,571,327 bytes |
+
+The matched cached pair passed all ten independent checks and the 1.10 target: **1.0834873685041522 times Mac (8.348736850415218% slower)**, below the **73.3908007712 s** limit by **1.1017047712 s**. Both used source `562b000b74eee70e7b5b2aceaa3b4cff4d6195a3`, standard profile, 93/19/74 final task counts and no native compilation. The four actual APK-embedded fields matched: release `android-parity-warm-20261013T143227Z`, that source commit, dirty `true` and build time `2026-10-13T14:32:27Z`. This is one observed cached signed-build pass; fresh native Android compilation on Mac remains unmeasured.
+
+All four builds exited 0 after clearing eight inherited signing bindings and loading the four approved repository signer files through the builder. Actual SDK signer verification, all four embedded fields and three ARM64 bundled outputs passed; native hashes were retained within each provider's route. APK sizes/hashes differ, so no identical-APK claim is made. The first pair is **ineligible**: Mac reused native outputs while Cursor compiled them, with different task/cache conditions. Cursor's included fresh Android and keyboard native clocks were 47.10/2.93 s. Its 195.882210 s is a successful measured build, not an eligible speed failure. These nested clocks are not added into a journey total; no speed gain is attributed to the four loader calls.
+
+<details>
+<summary>Android command boundaries, artifact identities and source checks</summary>
+
+| Build | UTC command boundary | APK SHA-256 | Separate assistant turn |
+| --- | --- | --- | ---: |
+| Mac first | 14:14:42.547560-14:15:55.648897 | `b54f3ba51d8563f2ae4ee365634612574e8723c2219754920d44432b9e2cd62e` | Not measured |
+| Cursor first | 14:22:12-14:25:27 | `7860b40e0db74a2e66d76cf06cd1282c2e46493cc7ed96d48b7cdfb7ebbf7934` | 447 s |
+| Mac matched cached | 14:34:37.016397-14:35:43.735440 | `f9d716ad1c42667a4dccf4cb54569499066182f6f9d8a7ef98ed52abb383fc25` | Not measured |
+| Cursor matched cached | 14:36:38-14:37:50 | `a6fd88a66f6ab8cb11def2feada5e4f46bc5cf86454725a0ef7e176887af54f2` | 335 s |
+
+The first pair used release `android-parity-20261013T141309Z`, the same source and dirty `true`, with build time `2026-10-13T14:13:09Z`. Cursor first stopped on source reconciliation before building; that separate 64 s assistant turn is not zero build time or an SDK failure. Strict comparison admitted only the published release-record bytes and manifest pull timestamp before normal fast-forward; source stayed unchanged and no history was rewritten. The later two measured Cursor builds are recorded above. Assistant turns have no Mac-turn pair and are distinct from command clocks.
+
+The affected Mac `pixel-android` source gate passed in **127.11 s**, with its own final 126 tasks / 28 executed / 98 up-to-date. The primary fixture failed before the fix and passed afterward; wrong-signer and malformed-file cases were denied, and syntax/diff checks passed. The initial Mac launcher time-flag failure occurred before the gate. An optional broader `test_env` fixture failed on infrastructure Buildx/package prerequisites; it was not repaired or called a pass. The current full source gate was not run on Cursor. Build-table task counts use the final Gradle actionable summary, not extra or duplicate parsed task-line counters.
+
+No phone installation, physical input, server operation or business-network action followed these builds.
+
+</details>
+
 ### Small payload and batched calls: changed-package and warm conditions
 
 | Standard Housekeeper deployment | Mac changed | Cursor changed | Mac warm | Cursor warm | Qualification |
@@ -373,7 +408,7 @@ No private ticket identity, date, code, screenshot, account data, journal conten
 - Earlier `77bc94c` deployments passed but remain ineligible due to differing inputs/caches. Current 44fd changed-package parity passes, while warm parity fails; neither closes the full goal or proves the 41 MB transfer target. The older `59c9547a` Cursor upload length remains unavailable. Codex's d117 standalone build passed with its unexplained enclosing-status caveat; fresh 44fd readiness does not close managed TCP delivery.
 - No complete timed develop -> useful publish -> artifact generation -> deployment -> normal handover journey exists. No aggregate is inferred by adding overlapping rows. A truly cold provider workspace/toolchain comparison and an isolated real Git push clock are also absent; the observed snapshot startup and useful publication clocks remain valid at their stated scope.
 
-These are evidence limits, not a new benchmark checklist. Current eligible cold/toolchain, other artifact-family and SDK comparisons, a complete useful journey, Codex normal TCP delivery and 41 MB in under 30 seconds remain open. The user accepts the routing tradeoff; no theoretical parity or overall completion is claimed.
+These are evidence limits, not a new benchmark checklist. The current cached Android build pair passes, while fresh native Android compilation on Mac, eligible cold/toolchain and other artifact-family/SDK workflows, a complete useful journey, Codex normal TCP delivery and 41 MB in under 30 seconds remain open. The Housekeeper warm target still fails. The user accepts the routing tradeoff; no theoretical parity or overall completion is claimed.
 
 ## Procedure, records and history
 
