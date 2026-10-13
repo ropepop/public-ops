@@ -6,7 +6,7 @@ This table preserves measured outcomes, including failures. Passing a source che
 
 ## Current proof and targets
 
-### Selected bundle reuse: accepted fresh Mac release
+### Selected bundle reuse: accepted Mac and Cursor releases
 
 The reuse change is saved in `afd9786afaf45af236f8398b5d5e25d8bb1ce43a`.
 It uses the existing schema-1 manifest and retained release, freezing the exact
@@ -22,7 +22,8 @@ Mac's first accepted release containing reuse is `20261013T213615Z`, clean
 source `251989f02f0401c0ddcfb2be808ac59116586751`, public fingerprint
 `36a1d656323df394e3d4a5c1bc71ef6a223a4e2a8b10ae8e0cc45dd140452b60`.
 It necessarily built a fresh package because the preceding release's source
-did not match. Matching-provider reuse still needs its live measurement.
+did not match. Cursor then measured matching-source reuse through the same
+deployment owner, as recorded below.
 
 | Operation | Mac fresh release | Cursor matching reuse | Codex | Qualification |
 | --- | ---: | ---: | --- | --- |
@@ -37,7 +38,8 @@ did not match. Matching-provider reuse still needs its live measurement.
 
 The running file remains the 6,844,578-byte Go executable
 `04c3f1cecc6778fa3946cfb106f28ef001ac9c7b941c0343ba90ba0fd05ac981`.
-Container `bc6b168395c9` is healthy, user 1001:1001, read-only, with 0.20 CPU,
+At Mac acceptance, container `bc6b168395c9` was healthy, user 1001:1001,
+read-only, with 0.20 CPU,
 128 MiB/no swap, zero restarts and no OOM. All 14 nonselected main containers
 and the separate VPN retained their identities. The expected release-record
 drift was pulled, its three public identity-field changes and manifest checksum
@@ -65,6 +67,13 @@ directories remained `0:0:755`, and `/usr/local/libexec/arbuzas-memory-report`
 remained root-owned mode `0755`. Mirror audit found only `release.env`, the
 pull changed the release ID, source commit, that file's manifest checksum and
 `updatedEpochSeconds`, and the re-audit was clean.
+
+Cursor's ordinary source publisher took **2.303575 s**,
+`21:46:45.902918–21:46:48.206524Z`, exit 0. Commit
+`aa8146b4c6cce8cf3f23ac9dcb80bf3621f71f23` reached shared `main`; ROOT
+received it with no tracked edits. Cursor preserved its existing Docker daemon
+and context, released its private-network lock, and returned source and server
+ownership. ROOT's subsequent mirror audit was clean.
 
 ### Go memory reporter: local build and host installation
 
