@@ -4704,6 +4704,10 @@ build_local_component_artifacts() {
   local application="${ARBUZAS_RELEASE_DIR}/generated/artifacts/qbittorrent_housekeeper"
   check_local_build || return $?
   mkdir -p "${application}" || return $?
+  require_cmd go || return $?
+  (cd "${ARBUZAS_RELEASE_DIR}/workloads/qbittorrent-housekeeper" && \
+    GOTOOLCHAIN=go1.26.7 GOFLAGS='' GOWORK=off CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -buildvcs=false -trimpath -ldflags='-s -w' \
+      -o "${application}/qbittorrent-housekeeper" .) || return $?
   local_docker buildx build --builder default --platform linux/amd64 --target artifact \
     --output "type=local,dest=${application}" \
     "${ARBUZAS_RELEASE_DIR}/workloads/qbittorrent-housekeeper" >&2 || return $?

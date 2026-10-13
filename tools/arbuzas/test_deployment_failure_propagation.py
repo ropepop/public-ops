@@ -206,6 +206,34 @@ status=0
                 check('Release archive bytes:' not in result.stdout and 'synthetic metadata failure' not in result.stderr,
                       f"{owner} reported incomplete archive bytes or exposed a metadata-only error")
 
+    (root / "release/workloads/qbittorrent-housekeeper").mkdir(parents=True)
+    for fault, expected in (("go", "74"), ("export", "73")):
+        effects = root / "component-effects"
+        effects.write_text("")
+        result = run(["build_local_component_artifacts"], common + f"FAULT={fault}\nEFFECTS={shlex.quote(str(effects))}\n" + """
+COMPOSE_BUILD_SERVICES=(qbittorrent_housekeeper)
+export GOFLAGS=-overlay=/outside/overlay.json GOWORK=/outside/go.work
+array_contains() { return 0; }
+check_local_build() { :; }
+require_cmd() { :; }
+go() {
+  [[ "$GOFLAGS" == '' && "$GOWORK" == off && "$GOTOOLCHAIN" == go1.26.7 && "$CGO_ENABLED" == 0 && "$GOOS" == linux && "$GOARCH" == amd64 ]] || return 75
+  [[ " $* " == *' -buildvcs=false '* ]] || return 75
+  printf 'compile\n' >> "$EFFECTS"
+  [[ "$FAULT" != go ]] || return 74
+  while [[ "$1" != -o ]]; do shift; done
+  printf 'candidate bytes\n' > "$2"
+}
+local_docker() { printf 'export\n' >> "$EFFECTS"; return 73; }
+status=0
+run_timed_phase build_images build_local_component_artifacts || status=$?
+printf 'status=%s\n' "$status"
+""", root)
+        check(result.returncode == 0 and f"status={expected}" in result.stdout,
+              f"component producer lost {fault} failure: {result.stdout} {result.stderr}")
+        check(effects.read_text() == ("compile\n" if fault == "go" else "compile\nexport\n"),
+              f"component producer continued after {fault} failure")
+
     native_inputs = root / "native-inputs"
     native_inputs.mkdir()
     tiny_payloads = {name: f"retained {name}\n".encode() for name in (

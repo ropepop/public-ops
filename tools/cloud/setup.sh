@@ -28,6 +28,7 @@ provision_linux() {
   for component in $components; do
     case "$component" in
       automation) ;;
+      housekeeper) go_needed=1 ;;
       pixel-keyboard-container) container_needed=1 ;;
       infra) native=1; container_needed=1 ;;
       pixel-*) native=1; pixel_needed=1 ;;
@@ -555,7 +556,7 @@ for component in $components; do
       (cd workloads/tuvuma/server && node --input-type=module -e 'import sharp from "sharp"; await sharp({create:{width:1,height:1,channels:3,background:"black"}}).png().toBuffer();')
       cargo_prepare workloads/tuvuma/server
       module_prepare workloads/tuvuma/spacetimedb ;;
-    housekeeper) cargo_prepare workloads/qbittorrent-housekeeper ;;
+    housekeeper) require_tool go ;;
     logging)
       module_prepare workloads/operational-logging/spacetimedb
       cargo_prepare workloads/operational-logging/reporter ;;

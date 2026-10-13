@@ -110,6 +110,11 @@ assert os.environ['GIT_CONFIG_COUNT']=='0' and os.environ['FIXTURE_ORDINARY_INPU
 name=os.path.basename(sys.argv[0])
 with open(os.environ['FIXTURE_COMMAND_REPORT'], 'a') as report:
     report.write(json.dumps([name,*sys.argv[1:]])+'\\n')
+if name=='docker':
+    if sys.argv[1:3]==['buildx','version']: print('github.com/docker/buildx fixture'); sys.exit(0)
+    if sys.argv[1:]==['image','save','--help']: print('--platform'); sys.exit(0)
+    if sys.argv[1:]==['info']: sys.exit(0)
+    raise SystemExit('Unexpected Docker operation in setup fixture')
 if os.environ.get('FIXTURE_LINUX')=='1':
     if name=='sudo':
         if os.environ.get('FIXTURE_ADMIN')!='1': sys.exit(1)
@@ -160,7 +165,7 @@ if os.environ.get('FIXTURE_LINUX')=='1':
 if name=='python3': os.execv(%r,[%r,*sys.argv[1:]])
 if '--version' in sys.argv or 'version' in sys.argv: print('fixture version')
 ''' % (sys.argv[2], sys.argv[2], sys.argv[2])
-for name in ['git','python3','make','curl','jq','openssl','node','npm','cargo','rustc','rustup','cc','ar','pkg-config','cmake','go','spacetime','wasm-opt','tailscale','tailscaled','id','sudo','dpkg-query','dpkg-deb','apt-get','xz','sshd']:
+for name in ['git','python3','make','curl','jq','openssl','node','npm','cargo','rustc','rustup','cc','ar','pkg-config','cmake','go','docker','spacetime','wasm-opt','tailscale','tailscaled','id','sudo','dpkg-query','dpkg-deb','apt-get','xz','sshd']:
     tool=directory/name
     tool.write_text(program)
     tool.chmod(0o755)
@@ -241,10 +246,12 @@ elif profile=='tuvuma':
     assert not any(call[0] in ('curl','dpkg-deb') for call in calls), 'Complete compiler cache was not reused'
 else:
     assert not any(call[0] in ('curl','sudo') for call in calls), 'Cached setup tried administrator access or downloads'
-if profile=='automation':
-    assert not any(call[0]=='rustup' or call[0:2]==['cargo','fetch'] for call in calls), 'Automation provisioned a native workload'
+if profile in ('automation','housekeeper'):
+    assert not any(call[0]=='rustup' or call[0:2]==['cargo','fetch'] for call in calls), 'A non-Rust profile provisioned Rust'
 else:
     assert any(call[0:2]==['cargo','fetch'] for call in calls), 'Native dependencies were not prepared'
+if profile=='housekeeper':
+    assert any(call[0]=='go' for call in calls), 'Housekeeper Go prerequisite was omitted'
 if profile in ('housekeeper','infra'):
     assert [call for call in calls if call[0]=='spacetime']==[['spacetime','--version']], 'A non-module profile provisioned Spacetime'
     assert not any(call[0:3]==['rustup','target','list'] for call in calls), 'A non-module profile provisioned WASM'
