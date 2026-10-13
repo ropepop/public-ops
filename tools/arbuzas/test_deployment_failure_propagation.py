@@ -213,6 +213,7 @@ status=0
         effects.write_text("")
         result = run(["build_local_component_artifacts"], common + f"FAULT={fault}\nEFFECTS={shlex.quote(str(effects))}\n" + """
 COMPOSE_BUILD_SERVICES=(qbittorrent_housekeeper)
+prepare_housekeeper_artifact_reuse() { RELEASE_REUSE_HOUSEKEEPER_BASE=""; }
 export GOFLAGS=-overlay=/outside/overlay.json GOWORK=/outside/go.work
 array_contains() { return 0; }
 check_local_build() { :; }
@@ -276,6 +277,7 @@ printf 'status=%s\n' "$status"
     component.unlink()
     result = run(["build_local_component_artifacts"], common + bindings + """
 COMPOSE_BUILD_SERVICES=(qbittorrent_housekeeper)
+prepare_housekeeper_artifact_reuse() { RELEASE_REUSE_HOUSEKEEPER_BASE=""; }
 array_contains() { return 0; }
 check_local_build() { :; }
 local_docker() { return 73; }

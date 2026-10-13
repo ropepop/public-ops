@@ -16,7 +16,7 @@ report validator remains Rust for its later migration.
 
 | Memory reporter operation | Mac | Cursor | Codex | Qualification |
 | --- | ---: | --- | --- | --- |
-| Final native/Linux build and 36-case CLI gate | **1.10 s** | Not measured | Not measured | Warm inherited toolchain/cache; not a cold benchmark. |
+| Final native/Linux build and 36-case CLI gate | **1.10 s** | **0.706472 s** | Not measured | Inherited toolchain/cache; not an eligible cold timing pair. |
 | Required infrastructure gate | **154.47 s** | Not measured | Not measured | Natural run before final focused fixes; affected packaging, compiler-isolation and reporter checks passed afterward. |
 | Logging gate | **19.95 s** | Not measured | Not measured | Existing profile. |
 | Focused Housekeeper gate after build-isolation fix | **5.70 s** | Not measured | Not measured | Same 58 daemon scenarios. |
@@ -32,6 +32,19 @@ validator accepted the JSON, and the enabled timer was active with last exit 0.
 The main release remained `20261013T202715Z`; all 15 main containers and the
 separate VPN container retained their identities. Mirror audits before and after
 installation were clean, so no reconciliation pull was needed.
+The unchanged timer later published all three valid 0644 reports naturally at
+`21:17:34Z`, with exit 0; verification did not start another service run.
+
+Cursor's one build/gate clock was `21:12:39.891729–21:12:40.598257Z`, exit 0,
+on clean source `4010f45f2319bfba9961ed4d35494b431a67a287`. Its 36 cases
+passed and its executable had the same size and checksum as the installed file.
+Go 1.26.7, CGO disabled, Linux amd64 v1, trimmed paths and absent VCS metadata
+matched. Its local shell produced mode 0700; the ordinary installer owns the
+0755 installed mode. The optional broader Linux configuration fixture was not
+run because seven existing host-tool prerequisites were absent; no wider build
+was started merely to obtain them. Source stayed clean, no server action ran,
+and the existing engine/cache were preserved. The 155-second agent turn is
+separate from the 0.706-second command clock.
 
 The saved Rust executable and Go passed 126 bounded comparisons and broken-pipe
 handling; the real Linux reporter passed its 36 CLI cases. The dedicated Linux

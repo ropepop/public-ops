@@ -4083,10 +4083,21 @@ clone_reused_tiny_release_artifacts() {
 }
 
 clone_retained_component_artifacts() {
+  local expected="" receipt="${RELEASE_REUSE_HOUSEKEEPER_MANIFEST:-}"
+  if [[ -n "${RELEASE_REUSE_HOUSEKEEPER_BASE:-}" ]]; then
+    expected=" $(shell_quote "${RELEASE_REUSE_HOUSEKEEPER_RELEASE}") $(shell_quote "${ARBUZAS_RELEASE_SOURCE_SHA256}")"
+  fi
   cat <<REMOTE_COMPONENT_RETAIN
     application="\${remote_tmp_dir}/generated/artifacts/qbittorrent_housekeeper"
+    if [[ -n $(shell_quote "${RELEASE_REUSE_HOUSEKEEPER_BASE:-}") ]]; then
+      retained=$(shell_quote "${RELEASE_REUSE_HOUSEKEEPER_BASE:-}")
+      '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-component-check qbittorrent_housekeeper "\${retained}/generated/artifacts/qbittorrent_housekeeper"${expected} || exit \$?
+      [[ \$('${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' upload-receipt "\${retained}/generated/artifacts/qbittorrent_housekeeper/manifest.json") == $(shell_quote "${receipt}") ]] || { echo 'Retained housekeeper manifest changed after reuse decision' >&2; exit 1; }
+      rm -rf -- "\${application}"
+    fi
     if [[ ! -e "\${application}" ]]; then
-      retained=\$(readlink -f '${REMOTE_CURRENT_LINK}' 2>/dev/null || true)
+      retained=$(shell_quote "${RELEASE_REUSE_HOUSEKEEPER_BASE:-}")
+      [[ -n "\${retained}" ]] || retained=\$(readlink -f '${REMOTE_CURRENT_LINK}' 2>/dev/null || true)
       case "\${retained}" in '${REMOTE_RELEASES_ROOT}/'*) ;; *) echo 'No retained housekeeper artifact; select qbittorrent_housekeeper for the first deployment' >&2; exit 1 ;; esac
       retained_id=\${retained#'${REMOTE_RELEASES_ROOT}/'}
       [[ "\${retained_id}" =~ ^[A-Za-z0-9._-]+$ && "\${retained_id}" != . && "\${retained_id}" != .. ]] || { echo 'Invalid retained component release' >&2; exit 1; }
@@ -4094,7 +4105,10 @@ clone_retained_component_artifacts() {
       mkdir -p "\${remote_tmp_dir}/generated/artifacts"
       cp -al -- "\${retained}/generated/artifacts/qbittorrent_housekeeper" "\${application}" || exit \$?
     fi
-    '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-component-check qbittorrent_housekeeper "\${application}" || exit \$?
+    '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-component-check qbittorrent_housekeeper "\${application}"${expected} || exit \$?
+    if [[ -n $(shell_quote "${receipt}") ]]; then
+      [[ \$('${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' upload-receipt "\${application}/manifest.json") == $(shell_quote "${receipt}") ]] || { echo 'Cloned housekeeper manifest differs before publication' >&2; exit 1; }
+    fi
 REMOTE_COMPONENT_RETAIN
 }
 
@@ -4117,6 +4131,7 @@ pack_runtime_release() {
       [[ ! -e "${path}" ]] || paths+=("${path}")
     done
     [[ "${RELEASE_REUSE_IMAGES:-0}" != 1 ]] || exclusions+=(--exclude=generated/artifacts/images.tar.gz)
+    [[ -z "${RELEASE_REUSE_HOUSEKEEPER_BASE:-}" ]] || exclusions+=(--exclude=generated/artifacts/qbittorrent_housekeeper)
     if [[ -n "${RELEASE_REUSE_TINY_BASE:-}" ]]; then
       for path in tiny-vless-manager tiny-vless-host-policy tiny-vless-source.sha256 tiny-vless-binaries.sha256; do
         exclusions+=("--exclude=generated/native/${path}")
@@ -4718,8 +4733,41 @@ build_local_release_images() {
   )
 }
 
-build_local_component_artifacts() {
+prepare_housekeeper_artifact_reuse() {
+  RELEASE_REUSE_HOUSEKEEPER_BASE="" RELEASE_REUSE_HOUSEKEEPER_RELEASE="" RELEASE_REUSE_HOUSEKEEPER_MANIFEST=""
   array_contains qbittorrent_housekeeper ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"} || return 0
+  local decision
+  decision="$(remote_root_shell "
+    retained=\$(readlink -f '${REMOTE_CURRENT_LINK}' 2>/dev/null || true)
+    [[ -n \"\${retained}\" ]] || exit 0
+    case \"\${retained}\" in '${REMOTE_RELEASES_ROOT}/'*) ;; *) echo 'Invalid retained housekeeper release' >&2; exit 1 ;; esac
+    retained_id=\${retained#'${REMOTE_RELEASES_ROOT}/'}
+    [[ \"\${retained_id}\" =~ ^[A-Za-z0-9._-]+$ && \"\${retained_id}\" != . && \"\${retained_id}\" != .. ]] || exit 1
+    application=\"\${retained}/generated/artifacts/qbittorrent_housekeeper\"
+    [[ -e \"\${application}\" || -L \"\${application}\" ]] || exit 0
+    '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-component-check qbittorrent_housekeeper \"\${application}\" || exit \$?
+    original=\$(python3 - \"\${application}/manifest.json\" '${ARBUZAS_RELEASE_SOURCE_SHA256}' <<'PY'
+import json, sys
+manifest = json.load(open(sys.argv[1]))
+if manifest['source'] == sys.argv[2]: print(manifest['release'])
+PY
+    ) || exit \$?
+    [[ -n \"\${original}\" ]] || exit 0
+    '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-component-check qbittorrent_housekeeper \"\${application}\" \"\${original}\" '${ARBUZAS_RELEASE_SOURCE_SHA256}' || exit \$?
+    receipt=\$('${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' upload-receipt \"\${application}/manifest.json\") || exit \$?
+    printf '%s\\t%s\\t%s\\n' \"\${retained}\" \"\${original}\" \"\${receipt}\"
+  ")" || return $?
+  [[ -n "${decision}" ]] || return 0
+  IFS=$'\t' read -r RELEASE_REUSE_HOUSEKEEPER_BASE RELEASE_REUSE_HOUSEKEEPER_RELEASE RELEASE_REUSE_HOUSEKEEPER_MANIFEST <<< "${decision}"
+  [[ "${RELEASE_REUSE_HOUSEKEEPER_BASE}" == "${REMOTE_RELEASES_ROOT}/"* && "${RELEASE_REUSE_HOUSEKEEPER_BASE#"${REMOTE_RELEASES_ROOT}/"}" =~ ^[A-Za-z0-9._-]+$ && "${RELEASE_REUSE_HOUSEKEEPER_BASE##*/}" != . && "${RELEASE_REUSE_HOUSEKEEPER_BASE##*/}" != .. ]] || return 1
+  [[ "${RELEASE_REUSE_HOUSEKEEPER_RELEASE}" =~ ^[A-Za-z0-9._-]+$ && "${RELEASE_REUSE_HOUSEKEEPER_RELEASE}" != . && "${RELEASE_REUSE_HOUSEKEEPER_RELEASE}" != .. && "${RELEASE_REUSE_HOUSEKEEPER_MANIFEST}" =~ ^[1-9][0-9]*\ [0-9a-f]{64}$ ]] || return 1
+  log 'Reusing the verified housekeeper package for the exact public source'
+}
+
+build_local_component_artifacts() {
+  prepare_housekeeper_artifact_reuse || return $?
+  array_contains qbittorrent_housekeeper ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"} || return 0
+  [[ -z "${RELEASE_REUSE_HOUSEKEEPER_BASE}" ]] || return 0
   local application="${ARBUZAS_RELEASE_DIR}/generated/artifacts/qbittorrent_housekeeper"
   check_local_build || return $?
   mkdir -p "${application}" || return $?
@@ -4763,10 +4811,13 @@ prepare_local_release_artifacts() {
 load_remote_component_artifacts() {
   local application="${REMOTE_RELEASES_ROOT}/${ARBUZAS_RELEASE_ID}/generated/artifacts/qbittorrent_housekeeper" expected=""
   if array_contains qbittorrent_housekeeper ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"}; then
-    expected=" $(shell_quote "${ARBUZAS_RELEASE_ID}") $(shell_quote "${ARBUZAS_RELEASE_SOURCE_SHA256}")"
+    expected=" $(shell_quote "${RELEASE_REUSE_HOUSEKEEPER_RELEASE:-${ARBUZAS_RELEASE_ID}}") $(shell_quote "${ARBUZAS_RELEASE_SOURCE_SHA256}")"
   fi
   remote_root_shell "
     '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-component-check qbittorrent_housekeeper $(shell_quote "${application}")${expected} || exit \$?
+    if [[ -n $(shell_quote "${RELEASE_REUSE_HOUSEKEEPER_MANIFEST:-}") ]]; then
+      [[ \$('${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' upload-receipt $(shell_quote "${application}/manifest.json")) == $(shell_quote "${RELEASE_REUSE_HOUSEKEEPER_MANIFEST:-}") ]] || { echo 'Reused housekeeper manifest changed before admission' >&2; exit 1; }
+    fi
     tmp=\$(mktemp -d /tmp/arbuzas-component-check.XXXXXX)
     trap 'rm -rf -- \"\${tmp}\"' EXIT
     runtime='alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce'

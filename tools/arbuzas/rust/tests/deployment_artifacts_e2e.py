@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import shlex
 import subprocess
 import tempfile
 import tarfile
@@ -259,7 +260,8 @@ else: raise SystemExit(90)
             # The enclosing fixture process has a ten-second deadline on Mac.
             timer = bin_dir / 'timeout'
             timer.write_text('#!/bin/sh\nshift\nexec "$@"\n'); timer.chmod(0o755)
-        env = dict(os.environ, ROOT_ARTIFACT_FIXTURE=str(root), PATH=str(bin_dir) + ':' + os.environ['PATH'])
+        temporary = root / 'tmp'; temporary.mkdir()
+        env = dict(os.environ, ROOT_ARTIFACT_FIXTURE=str(root), PATH=str(bin_dir) + ':' + os.environ['PATH'], TMPDIR=str(temporary))
         installed_component = release / 'qbittorrent_housekeeper'
         shutil.copytree(application, installed_component)
         component_harness = '''set -euo pipefail
@@ -287,6 +289,7 @@ DEPLOYMENT_VALIDATE_REMOTE_TOOL="$1"
         # executable through the actual retained-component copying owner.
         current = root / 'current'; current.symlink_to(release.parents[1])
         retained_harness = '''set -euo pipefail
+shell_quote() { printf '%q' "$1"; }
 REMOTE_CURRENT_LINK="$ROOT_ARTIFACT_FIXTURE/current"
 REMOTE_RELEASES_ROOT="$ROOT_ARTIFACT_FIXTURE/releases"
 DEPLOYMENT_VALIDATE_REMOTE_TOOL="$1"
@@ -298,6 +301,166 @@ mkdir -p "$remote_tmp_dir"
         retained = root / 'releases/next/generated/artifacts/qbittorrent_housekeeper'
         assert (retained / 'manifest.json').read_bytes() == component_manifest
         cli('artifact-component-check', 'qbittorrent_housekeeper', retained)
+
+        # A selected unchanged package must reach the build owner without
+        # invoking the compiler or export engine, and keep its original receipt.
+        local_release = root / 'local-reuse'
+        (local_release / 'workloads/qbittorrent-housekeeper').mkdir(parents=True)
+        (local_release / 'release.env').write_text('SYNTHETIC_FIXTURE=1\n')
+        reuse_harness = '''set -euo pipefail
+remote_root_shell() { bash -euo pipefail -c "$1"; }
+shell_quote() { printf '%q' "$1"; }
+array_contains() { local value="$1" item; shift; for item in "$@"; do [[ "$item" != "$value" ]] || return 0; done; return 1; }
+log() { :; }
+check_local_build() { :; }
+require_cmd() { :; }
+go() { printf 'compile\\n' >> "$ROOT_ARTIFACT_FIXTURE/effects"; return 79; }
+local_docker() { printf 'export\\n' >> "$ROOT_ARTIFACT_FIXTURE/effects"; return 78; }
+REMOTE_CURRENT_LINK="$ROOT_ARTIFACT_FIXTURE/current"
+REMOTE_RELEASES_ROOT="$ROOT_ARTIFACT_FIXTURE/releases"
+ARBUZAS_RELEASE_DIR="$ROOT_ARTIFACT_FIXTURE/local-reuse"
+ARBUZAS_RELEASE_ID=reused
+ARBUZAS_RELEASE_SOURCE_SHA256=''' + SOURCE + '''
+COMPOSE_BUILD_SERVICES=(qbittorrent_housekeeper)
+DEPLOYMENT_VALIDATE_LOCAL_TOOL="$1"
+DEPLOYMENT_VALIDATE_REMOTE_TOOL="$1"
+''' + function(source, 'prepare_housekeeper_artifact_reuse') + function(source, 'build_local_component_artifacts')
+        effects.write_text('')
+        result = subprocess.run(['bash', '-c', reuse_harness + '\nbuild_local_component_artifacts\n', 'fixture', str(native)], env=env, capture_output=True, timeout=10)
+        assert result.returncode == 0 and not effects.read_text(), (result.returncode, result.stderr, effects.read_text())
+        count += 1
+
+        original_release = installed_component.parents[2]
+        (original_release / 'infra/example.invalid/docker').mkdir(parents=True)
+        (original_release / 'infra/example.invalid/docker/compose.yml').write_text('services: {}\n')
+        shutil.copytree(original_release / 'infra', local_release / 'infra')
+        for service in ('train-bot', 'satiksme-bot', 'ticket-remote'):
+            for owner in (original_release, local_release):
+                asset = owner / f'workloads/{service}/internal/web/static/app.js'
+                asset.parent.mkdir(parents=True); asset.write_text('retained asset\n')
+        for name in ('qbittorrent-housekeeper', 'ca-certificates.crt', 'manifest.json'):
+            assert (installed_component / name).read_bytes() == (application / name).read_bytes()
+        original_stats = {name: (installed_component / name).stat() for name in ('qbittorrent-housekeeper', 'ca-certificates.crt', 'manifest.json')}
+        received_owner = reuse_harness + '''
+ARBUZAS_HOST=fixture; VALIDATE_TINY_VLESS=0
+ARBUZAS_QBITTORRENT_PUID=1000; ARBUZAS_QBITTORRENT_PGID=1000
+FAST_RELEASE_OVERLAY_PATHS=(release.env)
+ARCHIVE="$ROOT_ARTIFACT_FIXTURE/reuse-upload.tar.gz"
+harden_remote_release_env_permissions() { :; }
+upload_remote_file() { UPLOADED_PATH="$2"; cp "$1" "$ARCHIVE"; cp "$1" "$ARCHIVE.capture"; }
+remote_shell() { local script="${1//$UPLOADED_PATH/$ARCHIVE}"; bash -euo pipefail -c "$script"; }
+sudo() { [[ "$1" == -n ]]; shift; "$@"; }
+mv() { printf 'publish\\n' >> "$ROOT_ARTIFACT_FIXTURE/effects"; command mv "$@"; }
+export -f sudo mv
+''' + ''.join(function(source, name) for name in ('archive_tar', 'pack_runtime_release', 'clone_reused_tiny_release_artifacts', 'clone_retained_component_artifacts', 'copy_release_to_remote', 'copy_fast_release_overlay_to_remote', 'load_remote_component_artifacts'))
+        for profile in ('standard', 'fast'):
+            # Even a stale local subtree must not be packed or replace the
+            # exact retained package chosen by the successful source check.
+            local_component = local_release / 'generated/artifacts/qbittorrent_housekeeper'
+            local_component.mkdir(parents=True, exist_ok=True)
+            (local_component / 'local-stale').write_text('must not ship\n')
+            body = received_owner + f'\nARBUZAS_RELEASE_ID=reused-{profile}\nbuild_local_component_artifacts\n'
+            body += f'copy_{"fast_release_overlay" if profile == "fast" else "release"}_to_remote\nload_remote_component_artifacts\n'
+            effects.write_text('')
+            result = subprocess.run(['bash', '-c', body, 'fixture', str(native)], env=dict(env, FAULT='none'), capture_output=True, timeout=10)
+            assert result.returncode == 0 and 'compile' not in effects.read_text() and 'export' not in effects.read_text() and 'publish' in effects.read_text(), (profile, result.stderr, effects.read_text())
+            with tarfile.open(root / 'reuse-upload.tar.gz.capture') as payload:
+                assert not any(name.startswith('generated/artifacts/qbittorrent_housekeeper') for name in payload.getnames())
+            copied = root / f'releases/reused-{profile}/generated/artifacts/qbittorrent_housekeeper'
+            assert (copied / 'manifest.json').read_bytes() == component_manifest
+            for name, metadata in original_stats.items():
+                assert (copied / name).stat().st_ino == metadata.st_ino
+                assert (installed_component / name).stat().st_mode == metadata.st_mode
+            cli('artifact-component-check', 'qbittorrent_housekeeper', copied, 'fixture', SOURCE)
+            current.unlink(); current.symlink_to(copied.parents[2])
+            count += 1
+        current.unlink(); current.symlink_to(original_release)
+
+        other = root / 'releases/other'; shutil.copytree(original_release, other)
+        other_component = other / 'generated/artifacts/qbittorrent_housekeeper'
+        (other_component / 'manifest.json').write_bytes(cli('artifact-component-receipt', 'qbittorrent_housekeeper', other_component, 'other', 'b' * 64).stdout)
+        body = received_owner + '\nARBUZAS_RELEASE_ID=frozen-reuse\nbuild_local_component_artifacts\n'
+        body += 'ln -sfn ' + shlex.quote(str(other)) + ' "$REMOTE_CURRENT_LINK"\ncopy_release_to_remote\nload_remote_component_artifacts\n'
+        result = subprocess.run(['bash', '-c', body, 'fixture', str(native)], env=dict(env, FAULT='none'), capture_output=True, timeout=10)
+        assert result.returncode == 0, result.stderr
+        frozen_component = root / 'releases/frozen-reuse/generated/artifacts/qbittorrent_housekeeper'
+        assert (frozen_component / 'manifest.json').read_bytes() == component_manifest
+        current.unlink(); current.symlink_to(original_release)
+        count += 1
+
+        # A valid source mismatch or an absent legacy package enters the fresh
+        # producer; invalid retained state stops before compiler/export effects.
+        legacy = root / 'releases/legacy'; legacy.mkdir()
+        for fault in ('source-mismatch', 'legacy', 'bytes', 'ca-missing', 'manifest', 'runtime', 'target', 'mode', 'link'):
+            shutil.rmtree(local_release / 'generated', ignore_errors=True)
+            current.unlink(); current.symlink_to(legacy if fault == 'legacy' else original_release)
+            if fault == 'bytes': (installed_component / 'qbittorrent-housekeeper').write_bytes(elf + b'changed')
+            elif fault == 'ca-missing': (installed_component / 'ca-certificates.crt').unlink()
+            elif fault == 'manifest': (installed_component / 'manifest.json').write_text('{invalid')
+            elif fault in ('runtime', 'target'):
+                changed = json.loads(component_manifest); changed['runtime' if fault == 'runtime' else 'platform'] = 'unsupported'
+                (installed_component / 'manifest.json').write_bytes(encode(changed))
+            elif fault == 'mode': (installed_component / 'qbittorrent-housekeeper').chmod(0o644)
+            elif fault == 'link':
+                (installed_component / 'qbittorrent-housekeeper').unlink(); (installed_component / 'qbittorrent-housekeeper').symlink_to(program)
+            body = reuse_harness.replace(SOURCE, 'b' * 64) if fault == 'source-mismatch' else reuse_harness
+            effects.write_text('')
+            result = subprocess.run(['bash', '-c', body + '\nbuild_local_component_artifacts\n', 'fixture', str(native)], env=env, capture_output=True, timeout=10)
+            assert result.returncode != 0, (fault, result.stderr)
+            assert effects.read_text() == ('compile\n' if fault in ('source-mismatch', 'legacy') else ''), (fault, result.stderr, effects.read_text())
+            for name, content, mode in (('qbittorrent-housekeeper', elf, 0o755), ('ca-certificates.crt', ca, 0o644), ('manifest.json', component_manifest, 0o644)):
+                target = installed_component / name; target.unlink(missing_ok=True); target.write_bytes(content); target.chmod(mode)
+            count += 1
+        current.unlink(); current.symlink_to(original_release)
+
+        fresh_producer = '''
+go() {
+  printf 'compile\\n' >> "$ROOT_ARTIFACT_FIXTURE/effects"
+  while [[ "$1" != -o ]]; do shift; done
+  cp "$ROOT_ARTIFACT_FIXTURE/component/qbittorrent-housekeeper" "$2"
+}
+local_docker() {
+  printf 'export\\n' >> "$ROOT_ARTIFACT_FIXTURE/effects"
+  local argument
+  for argument in "$@"; do
+    if [[ "$argument" == type=local,dest=* ]]; then
+      cp "$ROOT_ARTIFACT_FIXTURE/component/ca-certificates.crt" "${argument#type=local,dest=}/ca-certificates.crt"
+    fi
+  done
+}
+'''
+        for fault in ('source-mismatch', 'legacy'):
+            shutil.rmtree(local_release / 'generated', ignore_errors=True)
+            current.unlink(); current.symlink_to(legacy if fault == 'legacy' else original_release)
+            expected_source = 'b' * 64 if fault == 'source-mismatch' else SOURCE
+            body = received_owner.replace(SOURCE, expected_source) + fresh_producer
+            body += f'\nARBUZAS_RELEASE_ID=fresh-{fault}\nbuild_local_component_artifacts\ncopy_release_to_remote\nload_remote_component_artifacts\n'
+            effects.write_text('')
+            result = subprocess.run(['bash', '-c', body, 'fixture', str(native)], env=dict(env, FAULT='none'), capture_output=True, timeout=10)
+            assert result.returncode == 0 and effects.read_text().startswith('compile\nexport\npublish\n'), (fault, result.stderr, effects.read_text())
+            fresh = root / f'releases/fresh-{fault}/generated/artifacts/qbittorrent_housekeeper'
+            cli('artifact-component-check', 'qbittorrent_housekeeper', fresh, f'fresh-{fault}', expected_source)
+            with tarfile.open(root / 'reuse-upload.tar.gz.capture') as payload:
+                assert 'generated/artifacts/qbittorrent_housekeeper/qbittorrent-housekeeper' in payload.getnames()
+            count += 1
+        current.unlink(); current.symlink_to(original_release)
+
+        # After omission, late corruption/eviction must fail before publishing.
+        # A valid JSON reformat still differs from the frozen original receipt.
+        for profile in ('standard', 'fast'):
+            for fault in ('bytes', 'manifest', 'evicted'):
+                effects.write_text('')
+                body = received_owner + f'\nARBUZAS_RELEASE_ID=late-{profile}-{fault}\nbuild_local_component_artifacts\n'
+                path = str(installed_component / ('qbittorrent-housekeeper' if fault == 'bytes' else 'manifest.json'))
+                if fault == 'bytes': body += 'printf changed >> ' + shlex.quote(path) + '\n'
+                elif fault == 'manifest': body += 'printf "\\n" >> ' + shlex.quote(path) + '\n'
+                else: body += 'mv ' + shlex.quote(str(installed_component)) + ' ' + shlex.quote(str(installed_component) + '.saved') + '\n: > "$ROOT_ARTIFACT_FIXTURE/effects"\n'
+                body += f'copy_{"fast_release_overlay" if profile == "fast" else "release"}_to_remote\n'
+                result = subprocess.run(['bash', '-c', body, 'fixture', str(native)], env=dict(env, FAULT='none'), capture_output=True, timeout=10)
+                assert result.returncode != 0 and 'publish' not in effects.read_text() and not (root / f'releases/late-{profile}-{fault}').exists(), (profile, fault, result.stderr, effects.read_text())
+                if fault == 'evicted': Path(str(installed_component) + '.saved').rename(installed_component)
+                else: (installed_component / ('qbittorrent-housekeeper' if fault == 'bytes' else 'manifest.json')).write_bytes(elf if fault == 'bytes' else component_manifest)
+                count += 1
         harness = '''set -euo pipefail
 remote_root_shell() { bash -euo pipefail -c "$1"; }
 release_image_references() { printf '%s\\n' 'example.invalid/train-bot:fixture'; }
