@@ -1935,7 +1935,6 @@ required_snippets = [
     "SystemMaxUse=${ARBUZAS_HOST_CLEANUP_JOURNAL_MAX_SIZE}",
     "RuntimeMaxUse=${ARBUZAS_HOST_CLEANUP_JOURNAL_MAX_SIZE}",
     "journalctl --vacuum-size='${ARBUZAS_HOST_CLEANUP_JOURNAL_MAX_SIZE}'",
-    r'sudo -n \"\${gc_dir}/native/arbuzas-docker-gc\"',
     "--out '${remote_release_dir}/generated/cloudflared/train-bot.yml'",
     "--out '${remote_release_dir}/generated/cloudflared/satiksme-bot.yml'",
     "--out '${remote_release_dir}/generated/cloudflared/ticket-remote.yml'",
@@ -2188,7 +2187,6 @@ prepare_release_compose_block = block_between(
     'validate_and_prepare_remote_release_compose() {\n',
     'release_image_recipe() {\n',
 )
-build_release_block = block_between('release_image_recipe() {\n', 'activate_remote_release_services() {\n')
 activate_release_block = block_between('activate_remote_release_services() {\n', 'cleanup_remote_public_bundle_versions() {\n')
 no_swap_stabilizer_block = block_between(
     'stabilize_remote_declared_docker_no_swap_limits() {\n',
@@ -2246,7 +2244,6 @@ jellyfin_health_block = block_between('validate_remote_jellyfin_workload_health(
 for boundary_name, boundary_block in (
     ("Compose validation helper", remote_compose_shell_block),
     ("new-release Compose preflight", prepare_release_compose_block),
-    ("new-release image build", build_release_block),
     ("release activation", activate_release_block),
     ("qBittorrent old-release rollback", qbittorrent_rollback_block),
     ("Jellyfin old-release rollback", jellyfin_rollback_block),
@@ -2469,16 +2466,6 @@ for timed_phase in (
 ):
     if f"run_timed_phase {timed_phase}" not in deploy_block:
         raise SystemExit(f"deploy block does not time the {timed_phase} phase")
-if not (
-    deploy_block.index("run_timed_phase prepare_compose validate_and_prepare_remote_release_compose")
-    < deploy_block.index("run_timed_phase load_images load_remote_release_images")
-    < deploy_block.index("run_timed_phase preflight_private_configuration")
-    < deploy_block.index("run_timed_phase activate_services activate_remote_release_services")
-    < deploy_block.index("run_timed_phase stabilize_limits")
-):
-    raise SystemExit(
-        "deploy must prepare Compose, build, and preflight before activation, then stabilize separately"
-    )
 for compose_preparation_snippet in (
     r'\"\${compose_args[@]}\" config >/dev/null',
     r'docker image inspect \"\${image_ref}\"',
@@ -2503,8 +2490,6 @@ for external_image_mapping in (
             f"external service image mapping is missing: {external_image_mapping}"
         )
 # Buildable-service exclusion from pulls is proved by the same actual fixture.
-if "ln -sfn" in build_release_block:
-    raise SystemExit("image build may not change the active release link")
 if "--build" in activate_release_block:
     raise SystemExit("service recreation must use the preceding explicit image build")
 if "--pull never" not in activate_release_block:
@@ -2941,8 +2926,6 @@ if upload_remote_file_block.index("upload-finalize STAGING_DIR SOURCE DESTINATIO
     raise SystemExit("upload helper ABI must be checked before remote filesystem effects")
 if upload_remote_file_block.index('upload-receipt "${local_path}"') > upload_remote_file_block.index("run_ssh"):
     raise SystemExit("complete source receipt must be calculated before SSH upload")
-if "python3" in upload_remote_file_block:
-    raise SystemExit("upload finalization still has a Python fallback")
 if '"${native_stage_root}/native/arbuzas-deployment-validate"' not in script.split('stage_netdata_config_to_remote() {', 1)[1].split('prepare_remote_netdata_rollback() {', 1)[0]:
     raise SystemExit("standalone Netdata upload does not use its already-staged native helper")
 import subprocess

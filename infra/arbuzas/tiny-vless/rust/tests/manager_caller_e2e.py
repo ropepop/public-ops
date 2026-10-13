@@ -48,6 +48,12 @@ remote_root_command() {
   printf '%s\\n' execute >> /caller-events
   bash -ec "$1"
 }
+docker() {
+  if [[ "$1" == compose ]]; then printf '%s\n' 'fixture/vpn@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+  elif [[ "$1 $2" == 'image inspect' ]]; then return 0;
+  else return 90; fi
+}
+export -f docker
 '''+function+'\nrun_remote_tiny_vless_manager_at_source "$1" "$2" full\n'
     owner = "#!/usr/bin/env python3\nimport json,sys\nprint(json.dumps({'owner':OWNER,'argv':sys.argv[1:]}))\n"
     native = ROOT / 'generated/native/tiny-vless-manager'
@@ -55,6 +61,7 @@ remote_root_command() {
     manifest = SOURCE / 'rust/Cargo.toml'
     write(native, owner.replace('OWNER', "'native'"), 0o755)
     write(legacy, owner.replace('OWNER', "'historical'"))
+    write(SOURCE / 'docker-compose.yml', 'services:\n  3xui:\n    image: fixture/vpn@sha256:' + 'a' * 64 + '\n')
     write(manifest, '[package]\nname="fixture"\n')
 
     def invoke(action='validate', source=SOURCE, fail_query=0, fail_prepare=0):

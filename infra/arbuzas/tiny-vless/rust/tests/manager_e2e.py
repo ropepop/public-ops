@@ -81,18 +81,20 @@ def platform(program, args):
     if state.get('fail_command') == [program, *args]: return 1
     if program == 'docker':
         if args[0] == 'inspect': print(json.dumps([inspect(state)])); return 0
+        if args[:2] == ['image', 'inspect']: return 0
         if args[0] == 'exec':
             if args[-1] == 'version': print('Xray 26.7.11 fixture'); return 0
             print('42'); return 0
         if args[0] == 'stop': state['running'] = False; save(state); return 0
         if args[0] == 'compose':
-            if 'config' in args: return 1 if state.get('compose_failure') else 0
+            overrides = [args[i+1] for i, v in enumerate(args) if v == '-f']
+            if 'config' in args:
+                return 1 if state.get('compose_failure') and overrides[0] == '/opt/tiny-vless/docker-compose.yml' else 0
             assert 'up' in args
             state['running'] = True
-            if '--pull' in args:
+            if len(overrides) > 1:
                 state['image_id'] = 'sha256:' + '1' * 64
                 # The exact prior reference is carried by the actual rollback file.
-                overrides = [args[i+1] for i, v in enumerate(args) if v == '-f']
                 state['image_reference'] = json.loads(Path(overrides[-1]).read_text().split('image: ', 1)[1].strip())
             else:
                 state['image_id'] = 'sha256:' + '2' * 64
@@ -331,6 +333,7 @@ def traced_stage(command, source, tick):
 
 
 def stage_timer_case(command,source,old_source,policy,failure=False):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
     import test_rate_limit as limiter
     reset(old_source);ready_state()
     observed=[];removed=False

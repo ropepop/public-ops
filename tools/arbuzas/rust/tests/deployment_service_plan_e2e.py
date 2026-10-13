@@ -56,6 +56,7 @@ remote_root_shell() { printf '%s\n' "$1" >> "$EFFECT_OUTPUT"; }
 remote_shell() { printf '%s\n' "$1" >> "$EFFECT_OUTPUT"; }
 REMOTE_RELEASES_ROOT=/fixture/releases
 REMOTE_CURRENT_LINK=/fixture/current
+DEPLOYMENT_VALIDATE_REMOTE_TOOL=/fixture/libexec/arbuzas-deployment-validate
 ARBUZAS_RELEASE_ID=fixture-release
 ARBUZAS_CLOUDFLARED_IMAGE=fixture/cloudflare
 ARBUZAS_TICKET_CLOUDFLARED_IMAGE=fixture/ticket-cloudflare

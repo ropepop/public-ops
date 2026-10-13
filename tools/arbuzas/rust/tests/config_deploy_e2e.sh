@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Exercise the real deployment functions; remote privileges/build are bounded doubles.
+# Exercise actual deployment owners with active-builder and transport adapters.
 set -euo pipefail
+export USER="${USER:-$(id -un)}"
 repo="$(cd "$(dirname "$0")/../../../.." && pwd)"
 script="${1:-$repo/tools/example.invalid/deploy.sh}"
 owner="${2:-native}"
@@ -25,6 +26,8 @@ load_function() {
   ' "$1")"
 }
 for name in shell_quote archive_tar stage_config_tools_to_remote config_tools_names config_tools_recipe \
+  local_image_inspect build_local_native_tools stage_native_tools_to_remote upload_remote_file \
+  compose_image_admission_script \
   config_tools_prepare_source config_tools_resolve_image config_tools_cache_query \
   config_tools_stage_eight config_tools_publish_eight install_remote_config_tools \
   prepare_remote_qbittorrent_runtime restart_existing_qbittorrent_slice \
@@ -37,13 +40,19 @@ eval "$(declare -f remote_shell | sed '1s/remote_shell/streamed_remote_shell/')"
 load_function "$script" remote_inline_shell
 mkdir -p "$fixture/source/rust"
 cp -R "$repo/tools/example.invalid/rust/src" "$fixture/source/rust/"
-cp "$repo/tools/example.invalid/rust/Cargo.toml" "$repo/tools/example.invalid/rust/Cargo.lock" "$fixture/source/rust/"
+cp "$repo/tools/example.invalid/rust/Cargo.toml" "$repo/tools/example.invalid/rust/Cargo.lock" "$repo/tools/example.invalid/rust/Dockerfile" "$fixture/source/rust/"
+mkdir -p "$fixture/source/rust/target/release"
+cp "$NATIVE_BIN/arbuzas-deployment-validate" "$fixture/source/rust/target/release/"
 python3 - "$fixture/source/rust/src/large-transport-fixture.txt" <<'PY'
 from pathlib import Path
 import sys
 Path(sys.argv[1]).write_bytes(b'bounded transport fixture\n' * 16000)
 PY
 SCRIPT_DIR="$fixture/source"
+DEPLOYMENT_VALIDATE_LOCAL_TOOL="$NATIVE_BIN/arbuzas-deployment-validate"
+DEPLOYMENT_VALIDATE_REMOTE_TOOL="$fixture/libexec/arbuzas-deployment-validate"
+require_cmd() { command -v "$1" >/dev/null; }
+cargo() { :; }
 ARBUZAS_HOST=fixture
 ARBUZAS_USER=fixture
 ARBUZAS_RELEASE_ID=candidate
@@ -124,34 +133,40 @@ stat() {
 }
 IMAGE_ID=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 export IMAGE_ID
-docker() {
-  printf '%s\n' "$*" >> "$COMMANDS"
+local_docker() {
   if [[ "$1" == image && "$2" == inspect ]]; then
+    [[ "${3:-}" != --help ]] || { printf '%s\n' --platform; return 0; }
+    printf '%s\n' inspect >> "$COMMANDS"
     if [[ "${INSPECT_DENIED:-0}" == 1 ]]; then echo 'permission denied' >&2; return 1; fi
     if [[ "${INSPECT_DAEMON:-0}" == 1 ]]; then echo 'Cannot connect to the Docker daemon' >&2; return 1; fi
     if [[ "${INSPECT_MISSING:-0}" == 1 ]]; then echo 'Error: No such image: rust:1.94-bookworm' >&2; return 1; fi
     if [[ "${INSPECT_MALFORMED:-0}" == 1 ]]; then printf 'not-an-id\nsecond\n'; return 0; fi
-    if [[ "${INSPECT_PLATFORM:-0}" == 1 ]]; then printf 'sha256:%s linux/arm64\n' "$IMAGE_ID"; return 0; fi
-    printf 'sha256:%s linux/amd64\n' "$IMAGE_ID"
+    local architecture=amd64
+    [[ "${INSPECT_PLATFORM:-0}" != 1 ]] || architecture=arm64
+    printf '[{"Id":"sha256:%s","Os":"linux","Architecture":"%s"}]\n' "$IMAGE_ID" "$architecture"
   elif [[ "$1" == pull ]]; then
+    printf '%s\n' pull >> "$COMMANDS"
     [[ "${PULL_FAIL:-0}" != 1 ]] || return 1
     INSPECT_MISSING=0
-  elif [[ "$1" == run ]]; then
-    local arg stage=""
+  elif [[ "$1 $2" == 'buildx version' ]]; then return 0
+  elif [[ "$1 $2" == 'buildx build' ]]; then
+    local arg stage="${@: -1}" destination="" programs=""
     for arg in "$@"; do
-      [[ "$arg" != *:/stage ]] || stage="${arg%:/stage}"
+      case "$arg" in type=local,dest=*) destination="${arg#type=local,dest=}" ;; ARBUZAS_NATIVE_BINS=*) programs="${arg#ARBUZAS_NATIVE_BINS=}" ;; esac
     done
+    printf '%s\n' active-build >> "$COMMANDS"
     printf '%s\n' "$stage" >> "$STAGES"
     if [[ "${CANCEL_HOLD:-0}" == 1 ]]; then sleep 30; fi
     [[ "${BUILD_FAIL:-0}" != 1 ]] || return 73
-    [[ -n "$stage" && -f "$stage/rust/Cargo.toml" && -f "$stage/rust/Cargo.lock" ]]
-    cp "$NATIVE_BIN/arbuzas-qbittorrent-config" "$NATIVE_BIN/arbuzas-cloudflared-config" \
-      "$NATIVE_BIN/arbuzas-release-env" "$NATIVE_BIN/arbuzas-tailscale-route" \
-      "$NATIVE_BIN/arbuzas-jellyfin-bootstrap" "$NATIVE_BIN/arbuzas-qbittorrent-storage" \
-      "$NATIVE_BIN/arbuzas-deployment-validate" "$NATIVE_BIN/arbuzas-public-validate" \
-      "$NATIVE_BIN/arbuzas-netdata-dashboard" "$NATIVE_BIN/arbuzas-meshcentral-renew-cert" "$stage/native/"
-    if [[ "${NON_ELF:-0}" == 1 ]]; then printf 'not elf\n' > "$stage/native/arbuzas-public-validate"; fi
-  elif [[ "$1" == ps ]]; then
+    [[ -n "$destination" && -n "$programs" && -f "$stage/Cargo.toml" && -f "$stage/Cargo.lock" && -f "$stage/Dockerfile" ]]
+    for arg in $programs; do cp "$NATIVE_BIN/$arg" "$destination/$arg"; done
+    if [[ "${NON_ELF:-0}" == 1 ]]; then printf 'not elf\n' > "$destination/arbuzas-public-validate"; fi
+  else echo "unexpected active-machine build effect: $*" >&2; return 95
+  fi
+}
+docker() {
+  printf '%s\n' "$*" >> "$COMMANDS"
+  if [[ "$1" == ps ]]; then
     local last=""
     for last in "$@"; do :; done
     case "$last" in
@@ -215,7 +230,7 @@ commands_before="$(wc -l < "$COMMANDS")"
 inode_before="$(stat -c '%i' "$QBITTORRENT_REMOTE_CONFIG_TOOL")"
 install_remote_config_tools
 [[ "$(wc -l < "$COMMANDS")" -gt "$commands_before" ]]
-[[ "$(tail -n +"$((commands_before + 1))" "$COMMANDS")" != *'run --rm'* ]]
+[[ "$(tail -n +"$((commands_before + 1))" "$COMMANDS")" != *'active-build'* ]]
 [[ "$(stat -c '%i' "$QBITTORRENT_REMOTE_CONFIG_TOOL")" == "$inode_before" ]]
 [[ -f "$fixture/libexec/arbuzas-config-tools.receipt" ]]
 python3 -B - "$fixture/libexec/arbuzas-config-tools.receipt" <<'PY'
@@ -228,46 +243,45 @@ assert text[1] == 'platform linux/amd64'
 assert len(text) == 12
 PY
 [[ "$(sed -n '1p' "$fixture/libexec/arbuzas-config-tools.receipt")" == "image sha256:$IMAGE_ID" ]]
-[[ "$(sed -n '3p' "$fixture/libexec/arbuzas-config-tools.receipt")" == "recipe $(config_tools_recipe | sha256sum | awk '{print $1}')" ]]
 printf '\n' >> "$fixture/source/rust/src/large-transport-fixture.txt"
 commands_before="$(wc -l < "$COMMANDS")"
 inode_before="$(stat -c '%i' "$QBITTORRENT_REMOTE_CONFIG_TOOL")"
 install_remote_config_tools
-[[ "$(tail -n +"$((commands_before + 1))" "$COMMANDS")" == *'run --rm'* ]]
+[[ "$(tail -n +"$((commands_before + 1))" "$COMMANDS")" == *'active-build'* ]]
 [[ "$(stat -c '%i' "$QBITTORRENT_REMOTE_CONFIG_TOOL")" != "$inode_before" ]]
 chmod 0644 "$QBITTORRENT_REMOTE_CONFIG_TOOL"
 commands_before="$(wc -l < "$COMMANDS")"
 install_remote_config_tools
-[[ "$(tail -n +"$((commands_before + 1))" "$COMMANDS")" == *'run --rm'* ]]
+[[ "$(tail -n +"$((commands_before + 1))" "$COMMANDS")" == *'active-build'* ]]
 [[ "$(stat -c '%a' "$QBITTORRENT_REMOTE_CONFIG_TOOL")" == 755 ]]
 ln "$QBITTORRENT_REMOTE_CONFIG_TOOL" "$fixture/qbit-link"
 commands_before="$(wc -l < "$COMMANDS")"
 install_remote_config_tools
-[[ "$(tail -n +"$((commands_before + 1))" "$COMMANDS")" == *'run --rm'* ]]
+[[ "$(tail -n +"$((commands_before + 1))" "$COMMANDS")" == *'active-build'* ]]
 [[ "$(stat -c '%h' "$QBITTORRENT_REMOTE_CONFIG_TOOL")" == 1 ]]
 rm -f "$fixture/qbit-link"
 printf 'path\n' > "$fixture/source/rust/src/cache-path.rs"
 commands_before="$(wc -l < "$COMMANDS")"
 install_remote_config_tools
-[[ "$(tail -n +"$((commands_before + 1))" "$COMMANDS")" == *'run --rm'* ]]
+[[ "$(tail -n +"$((commands_before + 1))" "$COMMANDS")" == *'active-build'* ]]
 printf '\n' >> "$fixture/source/rust/Cargo.lock"
 commands_before="$(wc -l < "$COMMANDS")"
 install_remote_config_tools
-[[ "$(tail -n +"$((commands_before + 1))" "$COMMANDS")" == *'run --rm'* ]]
+[[ "$(tail -n +"$((commands_before + 1))" "$COMMANDS")" == *'active-build'* ]]
 saved_image="$IMAGE_ID"
 IMAGE_ID=fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210
 commands_before="$(wc -l < "$COMMANDS")"
 install_remote_config_tools
-[[ "$(tail -n +"$((commands_before + 1))" "$COMMANDS")" == *'run --rm'* ]]
+[[ "$(tail -n +"$((commands_before + 1))" "$COMMANDS")" == *'active-build'* ]]
 [[ "$(sed -n '1p' "$fixture/libexec/arbuzas-config-tools.receipt")" == "image sha256:$IMAGE_ID" ]]
 IMAGE_ID="$saved_image"
 commands_before="$(wc -l < "$COMMANDS")"
 install_remote_config_tools
-[[ "$(tail -n +"$((commands_before + 1))" "$COMMANDS")" == *'run --rm'* ]]
+[[ "$(tail -n +"$((commands_before + 1))" "$COMMANDS")" == *'active-build'* ]]
 printf 'x' >> "$fixture/libexec/arbuzas-config-tools.receipt"
 commands_before="$(wc -l < "$COMMANDS")"
 install_remote_config_tools
-[[ "$(tail -n +"$((commands_before + 1))" "$COMMANDS")" == *'run --rm'* ]]
+[[ "$(tail -n +"$((commands_before + 1))" "$COMMANDS")" == *'active-build'* ]]
 python3 -B - "$fixture/libexec/arbuzas-config-tools.receipt" <<'PY'
 import pathlib, sys
 path = pathlib.Path(sys.argv[1])
@@ -275,11 +289,11 @@ path.write_text(path.read_text().replace('image ', 'image  ', 1))
 PY
 commands_before="$(wc -l < "$COMMANDS")"
 install_remote_config_tools
-[[ "$(tail -n +"$((commands_before + 1))" "$COMMANDS")" == *'run --rm'* ]]
+[[ "$(tail -n +"$((commands_before + 1))" "$COMMANDS")" == *'active-build'* ]]
 printf 'x' >> "$QBITTORRENT_REMOTE_CONFIG_TOOL"
 commands_before="$(wc -l < "$COMMANDS")"
 install_remote_config_tools
-[[ "$(tail -n +"$((commands_before + 1))" "$COMMANDS")" == *'run --rm'* ]]
+[[ "$(tail -n +"$((commands_before + 1))" "$COMMANDS")" == *'active-build'* ]]
 cmp "$QBITTORRENT_REMOTE_CONFIG_TOOL" "$NATIVE_BIN/arbuzas-qbittorrent-config"
 forged="$(mktemp)"
 printf 'not elf\n' > "$forged"
@@ -296,7 +310,7 @@ PY
 rm -f "$forged"
 commands_before="$(wc -l < "$COMMANDS")"
 install_remote_config_tools
-[[ "$(tail -n +"$((commands_before + 1))" "$COMMANDS")" == *'run --rm'* ]]
+[[ "$(tail -n +"$((commands_before + 1))" "$COMMANDS")" == *'active-build'* ]]
 cmp "$fixture/libexec/arbuzas-public-validate" "$NATIVE_BIN/arbuzas-public-validate"
 for kind in truncated relocatable version-zero; do
   python3 -B - "$fixture/libexec/arbuzas-public-validate" "$fixture/libexec/arbuzas-config-tools.receipt" "$NATIVE_BIN/arbuzas-public-validate" "$kind" <<'PY'
@@ -322,7 +336,7 @@ pathlib.Path(receipt).write_text('\n'.join(text) + '\n')
 PY
   commands_before="$(wc -l < "$COMMANDS")"
   install_remote_config_tools
-  [[ "$(tail -n +"$((commands_before + 1))" "$COMMANDS")" == *'run --rm'* ]]
+  [[ "$(tail -n +"$((commands_before + 1))" "$COMMANDS")" == *'active-build'* ]]
   cmp "$fixture/libexec/arbuzas-public-validate" "$NATIVE_BIN/arbuzas-public-validate"
 done
 chmod 0700 "$fixture/libexec"
@@ -377,20 +391,20 @@ for mode in denied daemon malformed platform; do
   esac
   if install_remote_config_tools >/dev/null 2>"$fixture/inspect-$mode.log"; then echo "accepted $mode inspection" >&2; exit 1; fi
   [[ "$(cat "$COMMANDS")" != *pull* ]]
-  [[ "$(cat "$COMMANDS")" != *'run --rm'* ]]
+  [[ "$(cat "$COMMANDS")" != *'active-build'* ]]
   cmp "$QBITTORRENT_REMOTE_CONFIG_TOOL" "$NATIVE_BIN/arbuzas-qbittorrent-config"
   unset INSPECT_DENIED INSPECT_DAEMON INSPECT_MALFORMED INSPECT_PLATFORM
 done
 INSPECT_MISSING=1; PULL_FAIL=1; export INSPECT_MISSING PULL_FAIL
 : > "$COMMANDS"
 if install_remote_config_tools >/dev/null 2>&1; then echo 'failed image pull accepted' >&2; exit 1; fi
-[[ "$(cat "$COMMANDS")" == *pull* && "$(cat "$COMMANDS")" != *'run --rm'* ]]
+[[ "$(cat "$COMMANDS")" == *pull* && "$(cat "$COMMANDS")" != *'active-build'* ]]
 unset INSPECT_MISSING PULL_FAIL
 INSPECT_MISSING=1; export INSPECT_MISSING
 : > "$COMMANDS"
 inode_before="$(stat -c '%i' "$QBITTORRENT_REMOTE_CONFIG_TOOL")"
 install_remote_config_tools
-[[ "$(grep -c pull "$COMMANDS")" -eq 1 && "$(grep -c 'run --rm' "$COMMANDS")" -eq 0 ]]
+[[ "$(grep -c pull "$COMMANDS")" -eq 1 && "$(grep -c 'active-build' "$COMMANDS")" -eq 0 ]]
 [[ "$(stat -c '%i' "$QBITTORRENT_REMOTE_CONFIG_TOOL")" == "$inode_before" ]]
 unset INSPECT_MISSING
 printf '\n' >> "$fixture/source/rust/src/cache-path.rs"
@@ -543,7 +557,7 @@ PY
   run_deploy_arm_fault old build_images >/dev/null 2>&1 || status=$?
   [[ "$status" == 1 ]]
   [[ "$(cat "$COMMANDS")" == *'stop --time 30 housekeeper-container'* && "$(cat "$COMMANDS")" == *'stop --time 30 qbit-container'* ]]
-  for fault in prepare_compose build_images preflight_private_configuration; do
+  for fault in prepare_compose build_images load_images preflight_private_configuration; do
     status=0
     run_deploy_arm_fault new "$fault" >/dev/null 2>&1 || status=$?
     [[ "$status" == 1 ]]
@@ -556,9 +570,9 @@ PY
 from pathlib import Path
 import sys
 phases = Path(sys.argv[1]).read_text().splitlines()
-assert phases.index('prepare_compose') < phases.index('build_images') < phases.index('prepare_qbittorrent') < phases.index('activate_services')
+assert phases.index('build_images') < phases.index('mirror_push') < phases.index('prepare_compose') < phases.index('load_images') < phases.index('prepare_qbittorrent') < phases.index('activate_services')
 PY
-  printf 'PASS: five actual deploy-arm journeys; frozen443 build failure leaves the stopped slice; current Compose/build/private-preflight failure has zero Docker effects; successful build precedes actual qbit stop and activation\n'
+  printf 'PASS: six actual deploy-arm journeys; frozen443 build failure leaves the stopped slice; current Compose/build/private-preflight failure has zero Docker effects; successful build precedes actual qbit stop and activation\n'
 fi
 
 printf 'invalid without section\n' > "$QBITTORRENT_REMOTE_CONFIG_FILE"

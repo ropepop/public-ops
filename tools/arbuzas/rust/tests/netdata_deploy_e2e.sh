@@ -14,9 +14,13 @@ load_function() {
 git -C "$repo" show af78e96f:tools/example.invalid/deploy.sh > "$fixture/frozen-deploy.sh"
 git -C "$repo" show 01caa654:infra/example.invalid/netdata/native-dashboard/arbuzas_netdata_native_dashboard.py > "$fixture/frozen-owner.py"
 mkdir -p "$fixture/bin" "$fixture/source/rust"
-cp "$repo/tools/example.invalid/rust/Cargo.toml" "$repo/tools/example.invalid/rust/Cargo.lock" "$fixture/source/rust/"
+cp "$repo/tools/example.invalid/rust/Cargo.toml" "$repo/tools/example.invalid/rust/Cargo.lock" "$repo/tools/example.invalid/rust/Dockerfile" "$fixture/source/rust/"
 cp -R "$repo/tools/example.invalid/rust/src" "$fixture/source/rust/"
 SCRIPT_DIR="$fixture/source"
+DEPLOYMENT_VALIDATE_LOCAL_TOOL="$NATIVE_BIN/arbuzas-deployment-validate"
+require_cmd() { command -v "$1" >/dev/null; }
+cargo() { :; }
+for function in shell_quote config_tools_prepare_source build_local_native_tools stage_native_tools_to_remote; do load_function "$candidate" "$function"; done
 ARBUZAS_HOST=fixture ARBUZAS_NETDATA_PORT=19999 NETDATA_KICKSTART_URL=forbidden
 log() { printf '%s\n' "$*" >&2; }
 remote_shell() { printf '%s\n' 'set -euo pipefail' "$1" | bash -s; }
@@ -45,6 +49,17 @@ docker() {
   for arg in "$@"; do [[ "$arg" != *:/stage ]] || stage="${arg%:/stage}"; done
   [[ -f "$stage/rust/src/netdata_dashboard.rs" ]]
   cp "$NATIVE_BIN/arbuzas-netdata-dashboard" "$stage/native/"
+}
+local_docker() {
+  [[ "$1 $2" != 'buildx version' ]] || return 0
+  [[ "$1 $2" == 'buildx build' ]] || return 95
+  printf 'active-build\n' >> "$EFFECTS"
+  [[ "${BUILD_FAIL:-0}" != 1 ]] || return 73
+  local arg destination="" programs=""
+  for arg in "$@"; do
+    case "$arg" in type=local,dest=*) destination="${arg#type=local,dest=}" ;; ARBUZAS_NATIVE_BINS=*) programs="${arg#ARBUZAS_NATIVE_BINS=}" ;; esac
+  done
+  for arg in $programs; do cp "$NATIVE_BIN/$arg" "$destination/$arg"; done
 }
 export -f install chown mv docker
 cat > "$fixture/bin/tailscale" <<'SH'
