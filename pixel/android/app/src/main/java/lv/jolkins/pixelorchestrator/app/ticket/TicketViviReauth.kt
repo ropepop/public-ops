@@ -298,6 +298,16 @@ internal fun ticketViviNavigationTransition(
   if (after == null || after.probeId <= before.probeId) {
     return TicketViviReauthRestoreTransitionStatus.WAITING
   }
+  return ticketViviNavigationPostcondition(mode, original, target, before, after)
+}
+
+internal fun ticketViviNavigationPostcondition(
+  mode: TicketViviNavigationMode,
+  original: TicketViviReauthReturnTarget?,
+  target: TicketViviNavigationTarget,
+  before: TicketVisualActionObservation,
+  after: TicketVisualActionObservation
+): TicketViviReauthRestoreTransitionStatus {
   if (mode == TicketViviNavigationMode.EXACT) {
     val expectedKind = when (original?.state) {
       TicketVisualPhoneState.UNACTIVATED_DETAIL -> TicketViviNavigationKind.UNUSED_DETAIL

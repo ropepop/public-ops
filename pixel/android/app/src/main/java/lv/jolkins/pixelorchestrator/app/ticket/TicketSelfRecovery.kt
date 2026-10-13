@@ -81,6 +81,7 @@ internal suspend fun recoverTicket(
   dispatch: suspend (TicketVisualActionObservation, TicketVisualProbeBounds) -> Boolean,
   restart: suspend (TicketVisualActionObservation) -> Boolean,
   observe: suspend () -> TicketVisualActionObservation?,
+  reconciliationAllowed: suspend (TicketVisualActionObservation, TicketVisualActionObservation) -> Boolean,
   dismissOnly: Boolean = false
 ): TicketSelfRecoveryResult {
   var state = retained
@@ -112,7 +113,7 @@ internal suspend fun recoverTicket(
   fun fresh(after: TicketVisualActionObservation, before: TicketVisualActionObservation): Boolean =
     after.probeId > before.probeId && after.captureGeneration == before.captureGeneration
 
-  fun transition(pending: TicketSelfRecoveryPending): TicketViviReauthRestoreTransitionStatus {
+  fun transition(pending: TicketSelfRecoveryPending, currentConsensus: Boolean = false): TicketViviReauthRestoreTransitionStatus {
     val kind = pending.navigationKind ?: return TicketViviReauthRestoreTransitionStatus.REJECTED
     if (kind == TicketViviNavigationKind.UNUSED_DETAIL || kind == TicketViviNavigationKind.ACTIVATED_DETAIL) {
       return if (restored()) TicketViviReauthRestoreTransitionStatus.PROVED
@@ -120,12 +121,11 @@ internal suspend fun recoverTicket(
         TicketViviReauthRestoreTransitionStatus.WAITING else TicketViviReauthRestoreTransitionStatus.REJECTED
     }
     // ORIGINAL validates intermediate route edges; exact identity is enforced separately at list and detail.
-    return ticketViviNavigationTransition(
-      if (state.original == null) TicketViviNavigationMode.LATEST else TicketViviNavigationMode.ORIGINAL,
-      state.original?.let { TicketViviReauthReturnTarget(it.state, it.detailAnchor) },
-      TicketViviNavigationTarget(kind, requireNotNull(pending.bounds), pending.selectedAnchor),
-      pending.before, observation
-    )
+    val mode = if (state.original == null) TicketViviNavigationMode.LATEST else TicketViviNavigationMode.ORIGINAL
+    val original = state.original?.let { TicketViviReauthReturnTarget(it.state, it.detailAnchor) }
+    val target = TicketViviNavigationTarget(kind, requireNotNull(pending.bounds), pending.selectedAnchor)
+    return if (currentConsensus) ticketViviNavigationPostcondition(mode, original, target, pending.before, observation)
+      else ticketViviNavigationTransition(mode, original, target, pending.before, observation)
   }
 
   if (state.dismissedNotices.size > 2 || state.dismissedNotices.distinct().size != state.dismissedNotices.size ||
@@ -144,7 +144,28 @@ internal suspend fun recoverTicket(
       }
       if (dismissOnly) return finished(noticeOnly = true)
     }
-    return failed("ticket_action_navigation_dispatch_uncertain")
+    if (pending.step == TicketSelfRecoveryStep.NAVIGATION) {
+      val first = observation
+      val currentConsensus = !fresh(first, pending.before)
+      if (currentConsensus) {
+        if (!allowed(first)) return failed("ticket_action_navigation_dispatch_uncertain")
+        val next = observe() ?: return failed("ticket_action_navigation_dispatch_uncertain")
+        if (!fresh(next, first) || first.captureStartUs <= 0L || next.captureStartUs <= first.captureStartUs ||
+          !ticketVisualObservationsAgree(first, next)) {
+          return failed("ticket_action_navigation_dispatch_uncertain")
+        }
+        observation = next
+      }
+      if (transition(pending, currentConsensus) != TicketViviReauthRestoreTransitionStatus.PROVED) {
+        return failed("ticket_action_navigation_dispatch_uncertain")
+      }
+      if (currentConsensus && !reconciliationAllowed(first, observation)) {
+        return failed("ticket_action_navigation_dispatch_uncertain")
+      }
+      if (!save(state.copy(pending = null, attention = false))) {
+        return failed("ticket_action_self_recovery_journal_failed")
+      }
+    } else return failed("ticket_action_navigation_dispatch_uncertain")
   }
   if (state.attention) return TicketSelfRecoveryResult(state.reason, observation, state, false)
   if (state.completed) return if (restored()) finished()
@@ -207,10 +228,16 @@ internal suspend fun recoverTicket(
     }
     val dispatched = if (pending.step == TicketSelfRecoveryStep.RESTART) restart(observation)
       else dispatch(observation, requireNotNull(pending.bounds))
-    if (!dispatched) return failed("ticket_action_navigation_dispatch_uncertain")
+    if (!dispatched && pending.step != TicketSelfRecoveryStep.NAVIGATION) {
+      return failed("ticket_action_navigation_dispatch_uncertain")
+    }
     val after = observe()?.takeIf { fresh(it, observation) }
-      ?: return failed("ticket_action_visual_transition_unproved")
+      ?: return failed(if (dispatched) "ticket_action_visual_transition_unproved"
+        else "ticket_action_navigation_dispatch_uncertain")
     observation = after
+    if (!dispatched && transition(pending) != TicketViviReauthRestoreTransitionStatus.PROVED) {
+      return failed("ticket_action_navigation_dispatch_uncertain")
+    }
     if (!ticketSelfRecoveryRecognized(observation)) return failed("ticket_action_self_recovery_screen_protected")
     var interrupted = if (pending.step == TicketSelfRecoveryStep.NAVIGATION &&
         observation.state == TicketVisualPhoneState.VIVI_NOTICE) pending else state.interruptedNavigation

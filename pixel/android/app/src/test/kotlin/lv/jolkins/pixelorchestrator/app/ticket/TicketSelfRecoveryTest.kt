@@ -43,6 +43,7 @@ class TicketSelfRecoveryTest {
     var stored: TicketSelfRecoveryState? = null
     var persistAllowed = true
     var admission: (TicketVisualActionObservation) -> Boolean = { true }
+    var reconciliationAdmission: (TicketVisualActionObservation, TicketVisualActionObservation) -> Boolean = { _, _ -> true }
     var dispatchResult = true
     var restartResult = true
     var crashOnDispatch = false
@@ -76,7 +77,8 @@ class TicketSelfRecoveryTest {
         restarts++
         restartResult
       },
-      observe = { observations.removeFirstOrNull() }, dismissOnly = dismissOnly)
+      observe = { observations.removeFirstOrNull() },
+      reconciliationAllowed = { first, next -> reconciliationAdmission(first, next) }, dismissOnly = dismissOnly)
   }
 
   @Test fun noticeRestoresExactUnusedAndActivatedTicketInsteadOfLatest() = runBlocking {
@@ -268,6 +270,111 @@ class TicketSelfRecoveryTest {
       val h = Harness(after)
       assertFalse(h.run(notice(1)).ok)
       assertEquals(listOf(close), h.taps)
+      assertEquals(0, h.restarts)
+    }
+    for (after in listOf(home(2), home(2).copy(state = TicketVisualPhoneState.UNKNOWN),
+        home(2).copy(state = TicketVisualPhoneState.LOGIN_REQUIRED),
+        list(1, card()), list(2, card()).copy(captureGeneration = 3))) {
+      val h = Harness(after)
+      h.dispatchResult = false
+      val stopped = h.run(home(1))
+      assertFalse(stopped.ok)
+      assertNotNull(stopped.state.pending)
+      assertTrue(stopped.state.attention)
+      assertEquals(listOf(tickets), h.taps)
+      assertEquals(0, h.restarts)
+      val resumed = Harness()
+      assertFalse(resumed.run(after, stopped.state).ok)
+      assertTrue(resumed.taps.isEmpty())
+      assertEquals(0, resumed.restarts)
+    }
+  }
+
+  @Test fun lostNavigationAcknowledgementAcceptsTypedSuccessorWithoutRepeatingInput() = runBlocking {
+    val single = TicketVisualActionObservation(2, TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY,
+      timeTicketsTabBounds = time, bottomTab = TicketViviBottomTab.TICKETS, captureGeneration = 2)
+    for (retained in listOf(false, true)) {
+      val h: Harness
+      val result: TicketSelfRecoveryResult
+      if (retained) {
+        val uncertain = Harness()
+        uncertain.dispatchResult = false
+        val saved = uncertain.run(home(1)).state
+        h = Harness(list(3, card(), card("newest", true)), detail(4))
+        h.dispatchResult = false
+        result = h.run(single, saved)
+      } else {
+        h = Harness(single, list(3, card(), card("newest", true)), detail(4))
+        h.dispatchResult = false
+        result = h.run(home(1))
+      }
+      assertTrue(result.ok)
+      assertEquals(if (retained) listOf(time, unused) else listOf(tickets, time, unused), h.taps)
+      assertEquals(state().original, result.state.original)
+      assertEquals(3, result.state.navigationCount)
+      assertFalse(result.state.restartUsed)
+      assertEquals(0, h.restarts)
+      assertNull(result.state.pending)
+      assertFalse(result.state.attention)
+      assertEquals("original", result.observation.detailCardAnchor)
+    }
+  }
+
+  @Test fun recreatedCaptureOwnerReconcilesSavedNavigationUsingCurrentConsensus() = runBlocking {
+    val uncertain = Harness()
+    uncertain.dispatchResult = false
+    val saved = uncertain.run(home(571).copy(captureGeneration = 88)).state
+    val current = TicketVisualActionObservation(2, TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY,
+      timeTicketsTabBounds = time, bottomTab = TicketViviBottomTab.TICKETS,
+      captureGeneration = 1, captureStartUs = 200_000)
+    val h = Harness(current.copy(probeId = 3, captureStartUs = 300_000),
+      list(4, card(), card("newest", true)).copy(captureGeneration = 1),
+      detail(5).copy(captureGeneration = 1))
+    h.reconciliationAdmission = { first, next ->
+      assertEquals(current, first)
+      assertEquals(3L, next.probeId)
+      assertEquals(1L, next.captureGeneration)
+      true
+    }
+    val result = h.run(current, saved)
+    assertTrue(result.ok)
+    assertEquals(listOf(time, unused), h.taps)
+    assertEquals(saved.original, result.state.original)
+    assertEquals(3, result.state.navigationCount)
+    assertEquals(saved.restartUsed, result.state.restartUsed)
+    assertEquals(0, h.restarts)
+    assertNull(result.state.pending)
+    assertEquals("original", result.observation.detailCardAnchor)
+    assertEquals(571L, saved.pending!!.before.probeId)
+    assertEquals(88L, saved.pending.before.captureGeneration)
+  }
+
+  @Test fun recreatedCaptureOwnerCannotReconcileUnprovedConsensusAuthorityOrJournal() = runBlocking {
+    val uncertain = Harness()
+    uncertain.dispatchResult = false
+    val saved = uncertain.run(home(571).copy(captureGeneration = 88)).state
+    val current = TicketVisualActionObservation(2, TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY,
+      timeTicketsTabBounds = time, bottomTab = TicketViviBottomTab.TICKETS,
+      captureGeneration = 1, captureStartUs = 200_000)
+    val next = current.copy(probeId = 3, captureStartUs = 300_000)
+    val blocked = listOf(
+      Harness(next.copy(state = TicketVisualPhoneState.UNKNOWN)),
+      Harness(next.copy(state = TicketVisualPhoneState.TICKETS_TIME_EMPTY)),
+      Harness(next.copy(captureGeneration = 2)), Harness(next.copy(probeId = 2)),
+      Harness(next.copy(captureStartUs = 200_000)),
+      Harness(next).also { it.admission = { false } },
+      Harness(next).also { it.reconciliationAdmission = { _, _ -> false } },
+      Harness(next).also { it.persistAllowed = false }
+    )
+    for (h in blocked) {
+      val result = h.run(current, saved)
+      assertFalse(result.ok)
+      assertTrue(result.state.attention)
+      assertEquals(saved.pending, result.state.pending)
+      assertEquals(saved.original, result.state.original)
+      assertEquals(saved.navigationCount, result.state.navigationCount)
+      assertEquals(saved.restartUsed, result.state.restartUsed)
+      assertTrue(h.taps.isEmpty())
       assertEquals(0, h.restarts)
     }
   }

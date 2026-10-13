@@ -294,8 +294,12 @@ final panel/keyboard cleanup decide when control readiness may be published.
 Foreground monitoring cannot independently rewrite the request's code state.
 An expired foreground check is refreshed before control-code input admission.
 New and retained navigation dispatches share one transition reconciler; the next
-tap requires a matching typed successor and a verified journal write. Detailed
-success-phase maps are removed from control-code input, observation and cleanup.
+tap requires a matching typed successor and a verified journal write.
+After capture-owner recreation, retained navigation may settle only from two new,
+agreeing observations in the current capture generation under one unchanged input
+fence and panel lease. The saved pre-dispatch observation remains immutable intent;
+its coordinates never authorize redispatch, and the original ticket and budgets remain.
+Detailed success-phase maps are removed from control-code input, observation and cleanup.
 Overall request duration and first-input initiation remain measured; action timing
 retains admission, input and completion. This does not change exact-result
 acknowledgement, keyboard restoration or final panel convergence requirements.

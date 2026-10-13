@@ -3591,6 +3591,9 @@ class TicketStreamService : Service() {
           latest?.takeIf { ticketVisualObservationIsFreshForDispatch(
             it, SystemClock.elapsedRealtime(), TICKET_CONTROL_OBSERVATION_TTL_MILLIS) }
         },
+        reconciliationAllowed = { first, next ->
+          current(first) && current(next) && lease.beforeMutationAllowed() && current(first) && current(next)
+        },
         dismissOnly = dismissOnly
       )
     } } finally { selfRecoveryExecuting = false }
