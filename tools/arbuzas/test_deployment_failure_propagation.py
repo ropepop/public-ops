@@ -162,7 +162,7 @@ printf 'status=%s\n' "$status"
         for fault in ["upload", "extract"]:
             effects = root / "effects"
             effects.write_text("")
-            result = run(["shell_quote", owner], common + f"EFFECTS={shlex.quote(str(effects))}\n" + f"FAULT={fault}\n" + """
+            result = run(["shell_quote", "pack_runtime_release", owner], common + f"EFFECTS={shlex.quote(str(effects))}\n" + f"FAULT={fault}\n" + """
 ARBUZAS_RELEASE_ID=fixture ARBUZAS_HOST=fixture VALIDATE_TINY_VLESS=0
 REMOTE_RELEASES_ROOT=/synthetic/releases REMOTE_CURRENT_LINK=/synthetic/current
 FAST_RELEASE_OVERLAY_PATHS=(release.env)
@@ -212,43 +212,111 @@ run_timed_phase build_images prepare_local_release_artifacts
     tiny_ready = all((seed / name).is_file() for name in tiny_payloads)
     check(tiny_ready, "bundled Tiny source lost its required artifacts when VPN validation was unselected")
     if tiny_ready:
-        (root / "release/release.env").write_text("synthetic seed metadata\n")
+        retained = {
+            "release.env": b"synthetic seed metadata\n",
+            "infra/example.invalid/docker/compose.yml": b"services: {}\n",
+            "infra/example.invalid/qbittorrent/install-storage.sh": b"runtime storage owner\n",
+            "infra/example.invalid/meshcentral/arbuzas-meshcentral-cert-renew.timer": b"runtime timer\n",
+            "infra/example.invalid/tiny-vless/rust/Cargo.lock": b"source-bound Tiny lock\n",
+            "infra/example.invalid/tiny-vless/rust/src/main.rs": b"source-bound Tiny code\n",
+            "generated/cloudflared/train-bot.yml": b"runtime tunnel config\n",
+            "generated/artifacts/images.tar.gz": b"completed image\n",
+            "generated/artifacts/images.receipt": b"image identity receipt\n",
+            "generated/artifacts/images.upload-receipt": b"image byte receipt\n",
+            "generated/artifacts/source-inspect.json": b"image platform receipt\n",
+            "tools/example.invalid/migrate_satiksme_analyzer_secrets.py": b"runtime migration owner\n",
+            "workloads/satiksme-bot/internal/web/static/live-client.js": b"required live asset\n",
+            **{f"workloads/{service}/internal/web/static/app.js": f"served {service}\n".encode()
+               for service in ("train-bot", "satiksme-bot", "ticket-remote")},
+        }
+        omitted = {
+            "tools/example.invalid/rust/src/main.rs": b"compiler source\n",
+            "tools/example.invalid/rust/tests/example.py": b"developer test\n",
+            "workloads/shared-go/example.go": b"shared compiler source\n",
+            "workloads/shared-rust/example.rs": b"shared compiler source\n",
+            "workloads/ticket-remote/rust/src/main.rs": b"application compiler source\n",
+            "workloads/ticket-remote/web-client/example.test.mjs": b"developer test\n",
+            "workloads/ticket-remote/README.md": b"developer guide\n",
+        }
+        for name, payload in {**retained, **omitted}.items():
+            path = root / "release" / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(payload)
+        stale_asset = "workloads/train-bot/internal/web/static/live-client.js"
+        for name in (stale_asset, "workloads/train-bot/internal/web/static/app.js", "workloads/satiksme-bot/internal/web/static/live-client.js"):
+            path = root / "source" / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"retired ignored build\n" if name == stale_asset else retained[name])
+        result = run(["archive_tar", "copy_tree_into_release"], common + """
+run_timed_phase package_release copy_tree_into_release workloads/train-bot
+run_timed_phase package_release copy_tree_into_release workloads/satiksme-bot
+""", root)
+        check(result.returncode == 0 and not (root / "release" / stale_asset).exists(),
+              "initial staging retained Train's retired ignored live asset")
         (root / "release/release.env").chmod(0o600)
-        compose = root / "release/infra/example.invalid/docker/compose.yml"
-        compose.parent.mkdir(parents=True)
-        compose.write_text("services: {}\n")
-        overlay = root / "overlay"
-        overlay_native = overlay / "generated/native"
-        overlay_native.mkdir(parents=True)
-        (overlay / "release.env").write_text("synthetic overlay metadata\n")
         operator = "arbuzas-qbittorrent-config"
-        (overlay_native / operator).write_bytes(b"replacement operator\n")
-        prior_operator_inode = (seed / operator).stat().st_ino
-        for directory in ("shared-go", "shared-rust", "train-bot", "satiksme-bot", "ticket-remote"):
-            (root / "release/workloads" / directory).mkdir(parents=True, exist_ok=True)
+        local_operator_inode = (seed / operator).stat().st_ino
         releases = root / "remote-releases"
-        current = root / "current"
-        current.symlink_to(root / "release", target_is_directory=True)
-        result = run(["shell_quote", "archive_tar", "copy_fast_release_overlay_to_remote"], f"ARBUZAS_RELEASE_DIR={shlex.quote(str(overlay))}\nREMOTE_RELEASES_ROOT={shlex.quote(str(releases))}\nREMOTE_CURRENT_LINK={shlex.quote(str(current))}\nARCHIVE={shlex.quote(str(root / 'uploaded.tar.gz'))}\n" + """
-ARBUZAS_RELEASE_ID=retention-fixture ARBUZAS_HOST=fixture VALIDATE_TINY_VLESS=0
-FAST_RELEASE_OVERLAY_PATHS=(release.env generated/native)
+        transport = f"REMOTE_RELEASES_ROOT={shlex.quote(str(releases))}\nARCHIVE={shlex.quote(str(root / 'uploaded.tar.gz'))}\n" + """
+ARBUZAS_HOST=fixture VALIDATE_TINY_VLESS=0
 harden_remote_release_env_permissions() { :; }
 upload_remote_file() { UPLOADED_PATH="$2"; cp "$1" "$ARCHIVE"; }
 sudo() { [[ "$1" == -n ]]; shift; "$@"; }
 export -f sudo
 remote_shell() { local script="${1//$UPLOADED_PATH/$ARCHIVE}"; bash -euo pipefail -c "$script"; }
+"""
+        result = run(["shell_quote", "archive_tar", "pack_runtime_release", "copy_release_to_remote"],
+                     common + transport + "ARBUZAS_RELEASE_ID=complete-fixture\nrun_timed_phase upload_release copy_release_to_remote\n", root)
+        check(result.returncode == 0, f"standard runtime delivery failed: {result.stderr}")
+        complete = releases / "complete-fixture"
+        for name, payload in retained.items():
+            check((complete / name).is_file() and (complete / name).read_bytes() == payload,
+                  f"standard delivery lost runtime file: {name}")
+        for name in omitted:
+            check(not (complete / name).exists(), f"standard delivery included compiler/developer file: {name}")
+            check((root / "release" / name).read_bytes() == omitted[name], f"packing changed local source: {name}")
+        check(not (complete / stale_asset).exists(), "standard delivery retained Train's retired live asset")
+        check(not list((complete / "generated/native").glob("arbuzas-*")), "standard delivery duplicated installed operator programs")
+        check((seed / operator).read_bytes() == b"prior operator\n" and (seed / operator).stat().st_ino == local_operator_inode,
+              "standard packing changed the local operator artifact")
+        overlay = root / "overlay"
+        overlay_native = overlay / "generated/native"
+        overlay_native.mkdir(parents=True)
+        (overlay / "release.env").write_text("synthetic overlay metadata\n")
+        (overlay_native / operator).write_bytes(b"replacement operator\n")
+        asset = "workloads/ticket-remote/internal/web/static/app.js"
+        (overlay / asset).parent.mkdir(parents=True)
+        (overlay / asset).write_bytes(b"replacement served asset\n")
+        (overlay / "workloads/ticket-remote/rust").mkdir()
+        (overlay / "workloads/ticket-remote/rust/Cargo.toml").write_bytes(b"local build input\n")
+        prior_asset_inode = (complete / asset).stat().st_ino
+        current = root / "current"
+        current.symlink_to(complete, target_is_directory=True)
+        result = run(["shell_quote", "archive_tar", "pack_runtime_release", "copy_fast_release_overlay_to_remote"],
+                     f"ARBUZAS_RELEASE_DIR={shlex.quote(str(overlay))}\nREMOTE_CURRENT_LINK={shlex.quote(str(current))}\n" + transport + """
+ARBUZAS_RELEASE_ID=retention-fixture
+FAST_RELEASE_OVERLAY_PATHS=(release.env workloads/ticket-remote generated/native)
 run_timed_phase upload_release copy_fast_release_overlay_to_remote
 """, root)
         check(result.returncode == 0, f"fast artifact overlay failed: {result.stderr}")
-        candidate = releases / "retention-fixture/generated/native"
+        candidate = releases / "retention-fixture"
         for name, payload in tiny_payloads.items():
-            check((candidate / name).is_file() and (candidate / name).read_bytes() == payload,
+            check((candidate / "generated/native" / name).is_file() and (candidate / "generated/native" / name).read_bytes() == payload,
                   f"unselected Tiny artifact disappeared during fast overlay: {name}")
-            check((seed / name).read_bytes() == payload, f"fast overlay changed the prior Tiny artifact: {name}")
-        check((candidate / operator).is_file() and (candidate / operator).read_bytes() == b"replacement operator\n",
-              "fast overlay did not publish the replacement operator")
-        check((seed / operator).read_bytes() == b"prior operator\n" and (seed / operator).stat().st_ino == prior_operator_inode,
-              "fast overlay overwrote the retained operator through its hard link")
+            check((complete / "generated/native" / name).read_bytes() == payload, f"fast overlay changed the prior Tiny artifact: {name}")
+        check(not list((candidate / "generated/native").glob("arbuzas-*")), "fast delivery duplicated installed operator programs")
+        check((candidate / asset).is_file() and (candidate / asset).read_bytes() == b"replacement served asset\n",
+              "fast overlay did not publish the selected served asset")
+        check((complete / asset).read_bytes() == retained[asset] and (complete / asset).stat().st_ino == prior_asset_inode,
+              "fast overlay overwrote the retained asset through its hard link")
+        for name, payload in retained.items():
+            if name in (asset, "release.env"):
+                continue
+            check((candidate / name).is_file() and (candidate / name).read_bytes() == payload,
+                  f"fast overlay lost retained runtime file: {name}")
+        check(not (candidate / "workloads/ticket-remote/rust").exists(), "fast delivery included compiler input")
+        check(not (candidate / stale_asset).exists(), "fast delivery retained Train's retired live asset")
+        check((overlay_native / operator).read_bytes() == b"replacement operator\n", "fast packing changed local operator output")
 
     result = run(["copy_tree_into_fast_release_overlay", "array_contains", "append_unique"], """
 FAST_RELEASE_OVERLAY_PATHS=()

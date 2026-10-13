@@ -35,11 +35,11 @@ try:
         local=Path(raw);local.chmod(0o700)
         release=local/'release';release.mkdir(mode=0o700)
         env=release/'release.env';env.write_text('SYNTHETIC_OWNER_TEST=1\n');env.chmod(0o600)
-        for path in ['infra/example.invalid/docker/compose.yml','workloads/shared-go/keep','workloads/shared-rust/keep','workloads/train-bot/keep','workloads/satiksme-bot/keep','workloads/ticket-remote/keep']:
+        for path in ['infra/example.invalid/docker/compose.yml', *[f'workloads/{service}/internal/web/static/keep.js' for service in ('train-bot','satiksme-bot','ticket-remote')]]:
             p=release/path;p.parent.mkdir(parents=True,exist_ok=True);p.write_text('synthetic owned source\n')
         def invoke(source, name, fast=False):
-            names=['archive_tar','shell_quote','remote_shell','upload_remote_file','copy_fast_release_overlay_to_remote' if fast else 'copy_release_to_remote']
-            script='set -euo pipefail\numask 077\n'+''.join(function(CURRENT if n in ['archive_tar','shell_quote','remote_shell','upload_remote_file'] else source,n) for n in names)
+            names=['archive_tar','pack_runtime_release','shell_quote','remote_shell','upload_remote_file','copy_fast_release_overlay_to_remote' if fast else 'copy_release_to_remote']
+            script='set -euo pipefail\numask 077\n'+''.join(function(CURRENT if n in ['archive_tar','pack_runtime_release','shell_quote','remote_shell','upload_remote_file'] else source,n) for n in names)
             script+=f'''\nremote_target() {{ printf '%s' {q(HOST)}; }}
 run_ssh() {{ ssh "$@"; }}
 require_cmd() {{ command -v "$1" >/dev/null; }}
@@ -49,6 +49,7 @@ harden_remote_release_env_permissions() {{ :; }}
 SCRIPT_DIR={q(str(REPO/'tools/example.invalid'))}
 DEPLOYMENT_VALIDATE_REMOTE_TOOL=/usr/local/libexec/arbuzas-deployment-validate
 ARBUZAS_HOST=example.invalid
+VALIDATE_TINY_VLESS=0
 ARBUZAS_RELEASE_ID={q(name)}
 ARBUZAS_RELEASE_DIR={q(str(release))}
 REMOTE_RELEASES_ROOT={q(remote+'/releases')}

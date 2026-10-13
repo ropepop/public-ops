@@ -2703,6 +2703,7 @@ copy_tree_into_release() {
       --exclude="${path}/spacetimedb/dist" \
       --exclude="${path}/web-client/dist" \
       --exclude='workloads/tuvuma/design' \
+      --exclude='workloads/train-bot/internal/web/static/live-client.js' \
       --exclude="${path}/tmp" \
       --exclude="${path}/web-client/src/generated" \
       -cf - "${path}"
@@ -3940,6 +3941,21 @@ harden_remote_release_env_permissions() {
   "
 }
 
+pack_runtime_release() {
+  (
+    cd "${ARBUZAS_RELEASE_DIR}" || exit $?
+    local path
+    local -a paths=(release.env)
+    for path in infra generated tools/example.invalid/migrate_satiksme_analyzer_secrets.py \
+      workloads/train-bot/internal/web/static workloads/satiksme-bot/internal/web/static \
+      workloads/ticket-remote/internal/web/static; do
+      [[ ! -e "${path}" ]] || paths+=("${path}")
+    done
+    # Operator programs use their verified install/staging owners; Tiny stays release-bound.
+    archive_tar --exclude='generated/native/arbuzas-*' -cf - "${paths[@]}" | gzip -1 > "$1"
+  )
+}
+
 copy_release_to_remote() {
   local remote_release_dir="${REMOTE_RELEASES_ROOT}/${ARBUZAS_RELEASE_ID}"
   local remote_tmp_dir="${remote_release_dir}.uploading.$$"
@@ -3950,10 +3966,7 @@ copy_release_to_remote() {
   trap "rm -f '${local_tarball}'; trap - RETURN" RETURN
 
   log "Packing release bundle ${ARBUZAS_RELEASE_ID}"
-  (
-    cd "${ARBUZAS_RELEASE_DIR}" || exit $?
-    archive_tar -cf - . | gzip -1 > "${local_tarball}"
-  ) || return $?
+  pack_runtime_release "${local_tarball}" || return $?
 
   harden_remote_release_env_permissions || return $?
   log "Uploading release bundle to ${ARBUZAS_HOST}:${remote_tarball}"
@@ -3996,10 +4009,7 @@ copy_fast_release_overlay_to_remote() {
   trap "rm -f '${local_tarball}'; trap - RETURN" RETURN
 
   log "Packing selected-service release overlay ${ARBUZAS_RELEASE_ID}"
-  (
-    cd "${ARBUZAS_RELEASE_DIR}" || exit $?
-    archive_tar -cf - . | gzip -1 > "${local_tarball}"
-  ) || return $?
+  pack_runtime_release "${local_tarball}" || return $?
 
   harden_remote_release_env_permissions || return $?
   log "Uploading selected-service release overlay to ${ARBUZAS_HOST}:${remote_tarball}"
@@ -4045,7 +4055,7 @@ copy_fast_release_overlay_to_remote() {
     sudo -n chown \"\$(id -u):\$(id -g)\" '${remote_tmp_dir}/release.env'
     sudo -n chmod 0600 '${remote_tmp_dir}/release.env'
     [[ -f '${remote_tmp_dir}/infra/example.invalid/docker/compose.yml' ]] || { echo 'incomplete fast overlay: missing compose.yml' >&2; exit 1; }
-    for required_root in workloads/shared-go workloads/shared-rust workloads/train-bot workloads/satiksme-bot workloads/ticket-remote; do
+    for required_root in workloads/train-bot/internal/web/static workloads/satiksme-bot/internal/web/static workloads/ticket-remote/internal/web/static; do
       [[ -d '${remote_tmp_dir}/'\"\${required_root}\" ]] || {
         echo \"incomplete fast overlay: missing \${required_root}\" >&2
         exit 1
