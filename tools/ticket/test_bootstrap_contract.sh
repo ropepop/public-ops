@@ -48,6 +48,18 @@ then
 fi
 [[ ! -e "${ssh_marker}" ]] || fail "server mode probed the target before requiring --execute"
 
+phone_marker="${fake_bin}/phone-called"
+printf '#!/usr/bin/env bash\ntouch %q\nexit 99\n' "${phone_marker}" > "${fake_bin}/adb"
+printf '#!/usr/bin/env bash\nexit 0\n' > "${fake_bin}/docker"
+chmod 755 "${fake_bin}/adb" "${fake_bin}/docker"
+if readiness_output="$(DOCKER_HOST=tcp://example.invalid:2375 PATH="${fake_bin}:${PATH}" "${SCRIPT}" all --execute \
+  --server-host example.invalid --server-user root --ticket-adb-target 192.0.2.1:5555 \
+  --server-mirror-root "${fake_bin}/missing-mirror" --pixel-transport adb --pixel-device fixture 2>&1)"; then
+  fail "combined recovery accepted a remote artifact builder"
+fi
+grep -Fq 'remote builders are refused' <<<"${readiness_output}" || fail "combined recovery did not diagnose local build readiness first"
+[[ ! -e "${ssh_marker}" && ! -e "${phone_marker}" ]] || fail "combined recovery contacted a target before refusing its builder"
+
 if "${SCRIPT}" pixel --execute --pixel-transport adb >/dev/null 2>&1; then
   fail "pixel mode accepted no explicit device"
 fi

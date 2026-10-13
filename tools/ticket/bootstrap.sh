@@ -968,13 +968,14 @@ fi
 trap cleanup_server_working_mirror EXIT
 
 if mode_needs_server; then
+  require_file "${OPS_ROOT}/tools/example.invalid/deploy.sh"
+  "${OPS_ROOT}/tools/example.invalid/deploy.sh" check-local-build
   validate_server_options
   prepare_server_known_hosts
   require_cmd ssh
   require_cmd scp
   require_cmd tar
   require_cmd python3
-  require_file "${OPS_ROOT}/tools/example.invalid/deploy.sh"
   preflight_server_mirror
   preflight_server_access
   if (( INSTALL_SERVER_PREREQUISITES == 1 )); then

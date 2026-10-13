@@ -82,7 +82,7 @@ printf 'status=%s\n' "$status"
     inherited = "synthetic-existing-service-token"
     forbidden_effect = root / "must-not-source-dotenv"
     baseline = f"ARBUZAS_RELEASE_ID=active-release\nARBUZAS_TICKET_REMOTE_SERVICE_EVENT_TOKEN={inherited}\nUNRELATED=$(touch {shlex.quote(str(forbidden_effect))})\n"
-    metadata_setup = common + metadata_defaults + f"HOST_MIRROR_ROOT={shlex.quote(str(root / 'mirror'))}\n" + """
+    metadata_setup = common + metadata_defaults + f"HOST_MIRROR_ROOT={shlex.quote(str(root / 'mirror'))}\nHOST_MIRROR_SCRIPT={shlex.quote(str(ROOT / 'tools/example.invalid/host-mirror.sh'))}\nHOST_MIRROR_PROFILE=example.invalid\n" + """
 previous_release_id=active-release
 remote_inline_shell() { printf '1001:1001\n'; }
 copy_tree_into_release() { :; }
@@ -100,7 +100,7 @@ validate_release_identity_values() { :; }
         (None, baseline.replace("active-release", "stale-release"), None, False, None),
         (None, baseline + f"ARBUZAS_TICKET_REMOTE_SERVICE_EVENT_TOKEN={inherited}\n", None, False, None),
         (None, baseline + "ARBUZAS_RELEASE_ID=active-release\n", None, False, None),
-        (None, baseline, None, False, "public-mode"),
+        (None, baseline, inherited, True, "public-mode"),
         (None, baseline, None, False, "symlink"),
         (None, baseline, None, False, "fifo"),
     ]:
@@ -128,6 +128,8 @@ printf 'status=%s\n' "$status"
             lines = target.read_text().splitlines()
             check([line for line in lines if line.startswith("ARBUZAS_TICKET_REMOTE_SERVICE_EVENT_TOKEN=")] == [f"ARBUZAS_TICKET_REMOTE_SERVICE_EVENT_TOKEN={expected}"], "metadata lost the inherited token or explicit nonempty precedence")
             check(target.stat().st_mode & 0o777 == 0o600, "preserved service-token metadata was not private")
+            if fault == "public-mode":
+                check(snapshot.stat().st_mode & 0o777 == 0o600, "fresh-checkout service-token snapshot was not repaired")
         else:
             check(result.returncode == 0 and re.search(r"status=[1-9][0-9]*", result.stdout), "unsafe service-token snapshot was accepted")
             check(target.read_text() == "prior-metadata-must-survive\n", "unsafe snapshot overwrote prior metadata")

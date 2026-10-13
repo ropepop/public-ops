@@ -446,6 +446,20 @@ local_docker() {
   )
 }
 
+check_local_build() {
+  require_cmd python3
+  local_docker buildx version >/dev/null || { echo 'Active-machine native builds require the Docker Buildx plugin' >&2; return 1; }
+  local_docker image save --help | grep -Fq -- '--platform' || { echo 'Image artifacts require Docker image save --platform support on the active machine' >&2; return 1; }
+  local api_version
+  api_version="$(local_docker version --format '{{.Server.APIVersion}}')" || return $?
+  python3 - "${api_version}" <<'PY'
+import sys
+try: supported = tuple(map(int, sys.argv[1].split('.'))) >= (1, 48)
+except ValueError: supported = False
+if not supported: raise SystemExit('Active-machine image export requires Docker engine API 1.48 or newer')
+PY
+}
+
 local_image_inspect() {
   local -a platform_args=()
   if local_docker image inspect --help | grep -Fq -- '--platform'; then
@@ -1826,6 +1840,7 @@ usage() {
 Usage: deploy.sh ACTION [options]
 
 Actions:
+  check-local-build  Check local Docker build/export readiness without building or contacting the live host
   deploy            Prepare, build, activate, and validate a release on the live host
   validate          Validate the active or requested release on the live host
   rollback          Point /etc/example.invalid/current at a previous release and redeploy it
@@ -2770,6 +2785,7 @@ prepare_local_release_metadata() {
 
   # An unrelated service deployment must retain Ticket's private logging token.
   if [[ -z "${ticket_service_event_token}" ]]; then
+    bash "${HOST_MIRROR_SCRIPT}" permissions --profile "${HOST_MIRROR_PROFILE}" --mirror-root "${HOST_MIRROR_ROOT}" || return $?
     ticket_service_event_token="$(python3 - "${HOST_MIRROR_ROOT}/etc/example.invalid/current/release.env" "${previous_release_id:-}" <<'PY'
 import os
 import stat
@@ -3925,16 +3941,16 @@ harden_remote_release_env_permissions() {
 copy_release_to_remote() {
   local remote_release_dir="${REMOTE_RELEASES_ROOT}/${ARBUZAS_RELEASE_ID}"
   local remote_tmp_dir="${remote_release_dir}.uploading.$$"
-  local remote_tarball="/tmp/arbuzas-${ARBUZAS_RELEASE_ID}.$$.tar"
+  local remote_tarball="/tmp/arbuzas-${ARBUZAS_RELEASE_ID}.$$.tar.gz"
   local local_tarball=""
 
-  local_tarball="$(mktemp "${TMPDIR:-/tmp}/arbuzas-${ARBUZAS_RELEASE_ID}.XXXXXX.tar")" || return $?
+  local_tarball="$(mktemp "${TMPDIR:-/tmp}/arbuzas-${ARBUZAS_RELEASE_ID}.XXXXXX.tar.gz")" || return $?
   trap "rm -f '${local_tarball}'; trap - RETURN" RETURN
 
   log "Packing release bundle ${ARBUZAS_RELEASE_ID}"
   (
     cd "${ARBUZAS_RELEASE_DIR}" || exit $?
-    archive_tar -cf "${local_tarball}" .
+    archive_tar -cf - . | gzip -1 > "${local_tarball}"
   ) || return $?
 
   harden_remote_release_env_permissions || return $?
@@ -3945,7 +3961,7 @@ copy_release_to_remote() {
     rm -rf '${remote_tmp_dir}'
     sudo -n mkdir -p '${remote_tmp_dir}'
     sudo -n chown \"\$(id -u):\$(id -g)\" '${remote_tmp_dir}'
-    tar --no-same-owner -C '${remote_tmp_dir}' -xf '${remote_tarball}'
+    tar --no-same-owner -C '${remote_tmp_dir}' -xzf '${remote_tarball}'
     sudo -n rm -f '${remote_tarball}'
   " || return $?
 
@@ -3961,7 +3977,7 @@ copy_release_to_remote() {
 copy_fast_release_overlay_to_remote() {
   local remote_release_dir="${REMOTE_RELEASES_ROOT}/${ARBUZAS_RELEASE_ID}"
   local remote_tmp_dir="${remote_release_dir}.uploading.$$"
-  local remote_tarball="/tmp/arbuzas-${ARBUZAS_RELEASE_ID}.$$.overlay.tar"
+  local remote_tarball="/tmp/arbuzas-${ARBUZAS_RELEASE_ID}.$$.overlay.tar.gz"
   local local_tarball=""
   local overlay_path=""
   local overlay_path_args=""
@@ -3974,13 +3990,13 @@ copy_fast_release_overlay_to_remote() {
     return 2
   fi
 
-  local_tarball="$(mktemp "${TMPDIR:-/tmp}/arbuzas-${ARBUZAS_RELEASE_ID}.XXXXXX.overlay.tar")" || return $?
+  local_tarball="$(mktemp "${TMPDIR:-/tmp}/arbuzas-${ARBUZAS_RELEASE_ID}.XXXXXX.overlay.tar.gz")" || return $?
   trap "rm -f '${local_tarball}'; trap - RETURN" RETURN
 
   log "Packing selected-service release overlay ${ARBUZAS_RELEASE_ID}"
   (
     cd "${ARBUZAS_RELEASE_DIR}" || exit $?
-    archive_tar -cf "${local_tarball}" .
+    archive_tar -cf - . | gzip -1 > "${local_tarball}"
   ) || return $?
 
   harden_remote_release_env_permissions || return $?
@@ -4013,7 +4029,7 @@ copy_fast_release_overlay_to_remote() {
     # The seed directories are newly created; files may be retained hard links.
     # Change only directory ownership, then extract new files as the deploy user.
     sudo -n find '${remote_tmp_dir}' -type d -exec chown \"\$(id -u):\$(id -g)\" {} +
-    tar --no-same-owner -C '${remote_tmp_dir}' -xf '${remote_tarball}'
+    tar --no-same-owner -C '${remote_tmp_dir}' -xzf '${remote_tarball}'
     sudo -n rm -f '${remote_tarball}'
     [[ -f '${remote_tmp_dir}/release.env' ]] || { echo 'incomplete fast overlay: missing release.env' >&2; exit 1; }
     sudo -n chown \"\$(id -u):\$(id -g)\" '${remote_tmp_dir}/release.env'
@@ -4465,16 +4481,7 @@ build_local_release_images() {
       while IFS= read -r reference; do references+=("${reference}"); done <<< "${reference_lines}"
     fi
     (( ${#references[@]} > 0 )) || exit 0
-    local_docker image save --help | grep -Fq -- '--platform' || { echo 'Image artifacts require Docker image save --platform support on the active machine' >&2; exit 1; }
-    local api_version
-    api_version="$(local_docker version --format '{{.Server.APIVersion}}')" || exit $?
-    python3 - "${api_version}" <<'PY'
-import sys
-try: supported = tuple(map(int, sys.argv[1].split('.'))) >= (1, 48)
-except ValueError: supported = False
-if not supported: raise SystemExit('Active-machine image export requires Docker engine API 1.48 or newer')
-PY
-    [[ "$?" == 0 ]] || exit 1
+    check_local_build || exit $?
     context="$(mktemp -d "${TMPDIR:-/tmp}/arbuzas-public-build.XXXXXX")" || exit $?
     trap 'rm -rf -- "${context}"' EXIT
     # The staged source is finite; private release metadata and outputs never enter a build snapshot.
@@ -6269,7 +6276,7 @@ deploy_config_from_mirror() {
 
 while (( $# > 0 )); do
   case "$1" in
-    deploy|validate|rollback|cleanup-docker|memory-report|install-memory-report|install-config-tools|validate-memory-report|install-netdata|validate-netdata|install-thinkpad-fan|validate-thinkpad-fan|mirror-pull|mirror-audit|mirror-push|deploy-config)
+    check-local-build|deploy|validate|rollback|cleanup-docker|memory-report|install-memory-report|install-config-tools|validate-memory-report|install-netdata|validate-netdata|install-thinkpad-fan|validate-thinkpad-fan|mirror-pull|mirror-audit|mirror-push|deploy-config)
       if [[ -n "${action}" ]]; then
         echo "Only one action is allowed" >&2
         exit 2
@@ -6399,6 +6406,11 @@ fi
 if (( CLEANUP_DOCKER_APPLY == 1 )) && [[ "${action}" != "cleanup-docker" ]]; then
   echo "--apply is only supported for cleanup-docker" >&2
   exit 2
+fi
+
+if [[ "${action}" == check-local-build ]]; then
+  check_local_build
+  exit $?
 fi
 
 resolve_requested_services

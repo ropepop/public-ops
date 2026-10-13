@@ -22,6 +22,12 @@ Use `tools/ticket/bootstrap.sh` for a repeatable Ticket recovery. Its
 default `plan` mode is read-only. `server`, `pixel`, and `all` refuse to make
 changes without both explicit targets and `--execute`.
 
+Before probing or changing either target, `preflight`, `server`, and `all`
+run `tools/example.invalid/deploy.sh check-local-build`. The active machine must have
+a working local Docker engine, Buildx, image export with `--platform`, and
+engine API 1.48 or newer. Remote builders are refused. This check builds
+nothing and does not contact the server or phone.
+
 ```bash
 ./tools/ticket/bootstrap.sh plan \
   --server-host '<new-vps>' \
