@@ -153,6 +153,10 @@ trap print_total_timing EXIT
 
 source "${PIXEL_ROOT}/../tools/cloud/env.sh"
 pixel_environment
+ops_select_credential_file OPS_ANDROID_KEYSTORE
+ops_load_credential OPS_ANDROID_KEYSTORE_PASSWORD
+ops_load_credential OPS_ANDROID_KEY_ALIAS
+ops_load_credential OPS_ANDROID_KEY_PASSWORD
 
 cd "${APP_ROOT}"
 gradle_options=(--no-daemon)
