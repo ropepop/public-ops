@@ -349,6 +349,20 @@ class TicketSelfRecoveryTest {
     assertEquals(88L, saved.pending.before.captureGeneration)
   }
 
+  @Test fun navigationPostconditionRequiresExactReadyDetail() = runBlocking {
+    val partial = detail(2).copy(detailCardAnchor = "", sliderBounds = null)
+    val ready = detail(3)
+    assertEquals(partial.currentAnchor, ready.currentAnchor)
+    val uncertain = Harness()
+    uncertain.dispatchResult = false
+    val saved = uncertain.run(list(1, card())).state
+    val pending = requireNotNull(saved.pending)
+    assertEquals(TicketViviReauthRestoreTransitionStatus.REJECTED,
+      ticketSelfRecoveryNavigationTransition(saved, pending, partial, currentConsensus = true))
+    assertEquals(TicketViviReauthRestoreTransitionStatus.PROVED,
+      ticketSelfRecoveryNavigationTransition(saved, pending, ready, currentConsensus = true))
+  }
+
   @Test fun recreatedCaptureOwnerCannotReconcileUnprovedConsensusAuthorityOrJournal() = runBlocking {
     val uncertain = Harness()
     uncertain.dispatchResult = false

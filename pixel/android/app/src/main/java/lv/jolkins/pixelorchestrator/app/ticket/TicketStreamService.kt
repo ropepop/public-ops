@@ -3574,7 +3574,9 @@ class TicketStreamService : Service() {
           }
         },
         observe = {
-          val before = loadTicketSelfRecovery().pending?.before
+          val saved = loadTicketSelfRecovery()
+          val pending = saved.pending
+          val before = pending?.before
           val deadline = SystemClock.elapsedRealtime() + TICKET_ACTION_V3_VISUAL_TIMEOUT_MILLIS +
             TICKET_ACTION_V3_FINAL_CONVERGENCE_MILLIS
           var latest: TicketVisualActionObservation? = null
@@ -3584,7 +3586,10 @@ class TicketStreamService : Service() {
               allowUnknown = true)
             if (observed != null) {
               latest = observed
-              if (observed.state != TicketVisualPhoneState.UNKNOWN &&
+              if (pending?.step == TicketSelfRecoveryStep.NAVIGATION) {
+                if (ticketSelfRecoveryNavigationTransition(saved, pending, observed, currentConsensus = true) ==
+                  TicketViviReauthRestoreTransitionStatus.PROVED) break
+              } else if (observed.state != TicketVisualPhoneState.UNKNOWN &&
                 (before == null || !ticketVisualObservationsAgree(before, observed))) break
             }
           }
