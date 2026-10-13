@@ -6,6 +6,7 @@ import re
 import shlex
 import subprocess
 import tempfile
+import tarfile
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = (ROOT / "tools/example.invalid/deploy.sh").read_text()
@@ -38,7 +39,7 @@ def check(condition, message):
 
 
 with tempfile.TemporaryDirectory(prefix="deployment-failure-") as raw:
-    root = Path(raw)
+    root = Path(raw).resolve()
     (root / "source").mkdir()
     (root / "release").mkdir()
     common = f"REPO_ROOT={shlex.quote(str(root / 'source'))}\nARBUZAS_RELEASE_DIR={shlex.quote(str(root / 'release'))}\n"
@@ -162,7 +163,7 @@ printf 'status=%s\n' "$status"
         for fault in ["upload", "extract"]:
             effects = root / "effects"
             effects.write_text("")
-            result = run(["shell_quote", "pack_runtime_release", owner], common + f"EFFECTS={shlex.quote(str(effects))}\n" + f"FAULT={fault}\n" + """
+            result = run(["shell_quote", "pack_runtime_release", "clone_reused_tiny_release_artifacts", owner], common + f"EFFECTS={shlex.quote(str(effects))}\n" + f"FAULT={fault}\n" + """
 ARBUZAS_RELEASE_ID=fixture ARBUZAS_HOST=fixture VALIDATE_TINY_VLESS=0
 REMOTE_RELEASES_ROOT=/synthetic/releases REMOTE_CURRENT_LINK=/synthetic/current
 FAST_RELEASE_OVERLAY_PATHS=(release.env)
@@ -260,12 +261,12 @@ run_timed_phase package_release copy_tree_into_release workloads/satiksme-bot
         transport = f"REMOTE_RELEASES_ROOT={shlex.quote(str(releases))}\nARCHIVE={shlex.quote(str(root / 'uploaded.tar.gz'))}\n" + """
 ARBUZAS_HOST=fixture VALIDATE_TINY_VLESS=0
 harden_remote_release_env_permissions() { :; }
-upload_remote_file() { UPLOADED_PATH="$2"; cp "$1" "$ARCHIVE"; }
+upload_remote_file() { UPLOADED_PATH="$2"; cp "$1" "$ARCHIVE"; cp "$1" "$ARCHIVE.capture"; }
 sudo() { [[ "$1" == -n ]]; shift; "$@"; }
 export -f sudo
 remote_shell() { local script="${1//$UPLOADED_PATH/$ARCHIVE}"; bash -euo pipefail -c "$script"; }
 """
-        result = run(["shell_quote", "archive_tar", "pack_runtime_release", "copy_release_to_remote"],
+        result = run(["shell_quote", "archive_tar", "pack_runtime_release", "clone_reused_tiny_release_artifacts", "copy_release_to_remote"],
                      common + transport + "ARBUZAS_RELEASE_ID=complete-fixture\nrun_timed_phase upload_release copy_release_to_remote\n", root)
         check(result.returncode == 0, f"standard runtime delivery failed: {result.stderr}")
         complete = releases / "complete-fixture"
@@ -292,7 +293,7 @@ remote_shell() { local script="${1//$UPLOADED_PATH/$ARCHIVE}"; bash -euo pipefai
         prior_asset_inode = (complete / asset).stat().st_ino
         current = root / "current"
         current.symlink_to(complete, target_is_directory=True)
-        result = run(["shell_quote", "archive_tar", "pack_runtime_release", "copy_fast_release_overlay_to_remote"],
+        result = run(["shell_quote", "archive_tar", "pack_runtime_release", "clone_reused_tiny_release_artifacts", "copy_fast_release_overlay_to_remote"],
                      f"ARBUZAS_RELEASE_DIR={shlex.quote(str(overlay))}\nREMOTE_CURRENT_LINK={shlex.quote(str(current))}\n" + transport + """
 ARBUZAS_RELEASE_ID=retention-fixture
 FAST_RELEASE_OVERLAY_PATHS=(release.env workloads/ticket-remote generated/native)
@@ -317,6 +318,85 @@ run_timed_phase upload_release copy_fast_release_overlay_to_remote
         check(not (candidate / "workloads/ticket-remote/rust").exists(), "fast delivery included compiler input")
         check(not (candidate / stale_asset).exists(), "fast delivery retained Train's retired live asset")
         check((overlay_native / operator).read_bytes() == b"replacement operator\n", "fast packing changed local operator output")
+
+        # Exercise the one pre-pack decision through both real publication owners.
+        # Only a complete byte/mode match may omit Tiny; clones preserve old inodes.
+        native = ROOT / "tools/example.invalid/rust/target/release/arbuzas-deployment-validate"
+        for name, payload in tiny_payloads.items():
+            mode = 0o644 if name.endswith(".sha256") else 0o755
+            for directory in (seed, complete / "generated/native", overlay_native):
+                path = directory / name
+                path.write_bytes(payload)
+                path.chmod(mode)
+        tiny_before = {name: (complete / "generated/native" / name).stat() for name in tiny_payloads}
+        reuse_names = ["shell_quote", "archive_tar", "release_image_cache_script", "tiny_release_reuse_script",
+                       "prepare_release_artifact_reuse", "clone_reused_tiny_release_artifacts", "pack_runtime_release",
+                       "copy_release_to_remote", "copy_fast_release_overlay_to_remote", "copy_deploy_release_payload"]
+        reuse_setup = transport + f"REMOTE_CURRENT_LINK={shlex.quote(str(current))}\nDEPLOYMENT_VALIDATE_LOCAL_TOOL={shlex.quote(str(native))}\nDEPLOYMENT_VALIDATE_REMOTE_TOOL={shlex.quote(str(native))}\n" + """
+ARBUZAS_RELEASE_SOURCE_SHA256=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+release_image_references() { :; }
+remote_root_shell() { bash -euo pipefail -c "$1"; }
+stat() {
+  if [[ "$1" == -c && "$2" == %a ]]; then python3 -c 'import os,sys; print(format(os.stat(sys.argv[1]).st_mode & 0o7777, "o"))' "$3"
+  else command stat "$@"; fi
+}
+export -f stat
+"""
+        for profile in ("standard", "fast"):
+            local_release = root / "release" if profile == "standard" else overlay
+            setup = reuse_setup + f"ARBUZAS_RELEASE_DIR={shlex.quote(str(local_release))}\nVALIDATION_PROFILE={profile}\nARBUZAS_RELEASE_ID=reuse-{profile}\n" + """
+FAST_RELEASE_OVERLAY_PATHS=(release.env workloads/ticket-remote generated/native)
+run_timed_phase upload_release copy_deploy_release_payload
+"""
+            result = run(reuse_names, setup, root)
+            check(result.returncode == 0, f"{profile} exact Tiny reuse failed: {result.stderr}")
+            if result.returncode != 0:
+                raise SystemExit("\n".join(failures))
+            with tarfile.open(root / "uploaded.tar.gz.capture") as archive:
+                names = set(archive.getnames())
+            check(not any("generated/native/" + name in names for name in tiny_payloads), f"{profile} retransferred proved Tiny bytes")
+            reused = releases / f"reuse-{profile}"
+            for name, payload in tiny_payloads.items():
+                prior = complete / "generated/native" / name
+                new = reused / "generated/native" / name
+                check(new.is_file() and new.read_bytes() == payload and new.stat().st_ino == tiny_before[name].st_ino,
+                      f"{profile} did not clone the exact retained Tiny inode: {name}")
+                check((prior.stat().st_ino, prior.stat().st_uid, prior.stat().st_gid, prior.stat().st_mode, prior.read_bytes()) ==
+                      (tiny_before[name].st_ino, tiny_before[name].st_uid, tiny_before[name].st_gid, tiny_before[name].st_mode, payload),
+                      f"{profile} changed prior Tiny inode/owner/mode/content: {name}")
+            late = setup.replace(f"ARBUZAS_RELEASE_ID=reuse-{profile}", f"ARBUZAS_RELEASE_ID=corrupt-{profile}")
+            late = late.replace("run_timed_phase upload_release copy_deploy_release_payload", f"""
+upload_remote_file() {{ UPLOADED_PATH="$2"; cp "$1" "$ARCHIVE"; printf changed > {shlex.quote(str(complete / 'generated/native/tiny-vless-source.sha256'))}; }}
+status=0
+run_timed_phase upload_release copy_deploy_release_payload || status=$?
+printf 'status=%s\\n' "$status"
+""")
+            result = run(reuse_names, late, root)
+            check(result.returncode == 0 and re.search(r"status=[1-9][0-9]*", result.stdout) and not (releases / f"corrupt-{profile}").exists(),
+                  f"{profile} published after retained Tiny corruption: {result.stdout} {result.stderr}")
+            (complete / "generated/native/tiny-vless-source.sha256").write_bytes(tiny_payloads["tiny-vless-source.sha256"])
+        for fault in ("missing", "mode", "source", "symlink"):
+            name = "tiny-vless-source.sha256" if fault == "source" else "tiny-vless-manager"
+            target = (seed if fault == "source" else complete / "generated/native") / name
+            saved = target.with_name(name + ".saved")
+            if fault in ("missing", "symlink"):
+                target.rename(saved)
+                if fault == "symlink": target.symlink_to(saved)
+            elif fault == "mode": target.chmod(0o700)
+            else: target.write_bytes(b"different fresh source binding\n")
+            result = run(reuse_names, reuse_setup + f"ARBUZAS_RELEASE_DIR={shlex.quote(str(root / 'release'))}\nARBUZAS_RELEASE_ID=miss-fixture\n" + """
+prepare_release_artifact_reuse
+[[ -z "$RELEASE_REUSE_TINY_BASE" ]]
+pack_runtime_release "$ARCHIVE"
+""", root)
+            check(result.returncode == 0, f"Tiny {fault} did not use normal delivery: {result.stderr}")
+            with tarfile.open(root / "uploaded.tar.gz") as archive:
+                names = set(archive.getnames())
+            check(all("generated/native/" + name in names for name in tiny_payloads), f"Tiny {fault} omitted part of the fresh group")
+            if fault in ("missing", "symlink"):
+                target.unlink(missing_ok=True); saved.rename(target)
+            else:
+                target.write_bytes(tiny_payloads[name]); target.chmod(0o644 if name.endswith(".sha256") else 0o755)
 
     result = run(["copy_tree_into_fast_release_overlay", "array_contains", "append_unique"], """
 FAST_RELEASE_OVERLAY_PATHS=()

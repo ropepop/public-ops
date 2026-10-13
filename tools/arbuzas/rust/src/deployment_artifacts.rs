@@ -209,7 +209,7 @@ pub fn run(args: &[String]) -> Result<()> {
             );
             Ok(())
         }
-        Some("artifact-images-check") if args.len() > 5 => {
+        Some("artifact-images-check" | "artifact-images-cache-check") if args.len() > 5 => {
             let receipt = load(&args[1])?;
             if receipt["version"] != 1
                 || receipt["release"] != args[3]
@@ -227,7 +227,34 @@ pub fn run(args: &[String]) -> Result<()> {
             {
                 return Err("artifact receipt contains unselected images".into());
             }
-            let inspected = images(&load(&args[2])?, &references)?;
+            let payload = load(&args[2])?;
+            if args[0] == "artifact-images-cache-check" {
+                let inspected = payload.as_array().ok_or("invalid image inspection")?;
+                let mut aliases = Vec::new();
+                for (reference, expected) in entries {
+                    let candidates: BTreeMap<_, _> = inspected
+                        .iter()
+                        .filter(|image| platform(image) && identity(image, expected).is_ok())
+                        .filter_map(|image| {
+                            image["Id"]
+                                .as_str()
+                                .filter(|id| digest(id))
+                                .map(|id| (id, image))
+                        })
+                        .collect();
+                    let mut candidates = candidates.keys();
+                    let id = candidates
+                        .next()
+                        .ok_or_else(|| format!("artifact image is not cached: {reference}"))?;
+                    if candidates.next().is_some() {
+                        return Err(format!("cached artifact image is ambiguous: {reference}"));
+                    }
+                    aliases.push(format!("{id}\t{reference}"));
+                }
+                println!("{}", aliases.join("\n"));
+                return Ok(());
+            }
+            let inspected = images(&payload, &references)?;
             for (reference, expected) in entries {
                 identity(&inspected[reference], expected)
                     .map_err(|_| format!("loaded artifact image differs: {reference}"))?;

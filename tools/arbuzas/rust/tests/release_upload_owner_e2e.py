@@ -38,8 +38,8 @@ try:
         for path in ['infra/example.invalid/docker/compose.yml', *[f'workloads/{service}/internal/web/static/keep.js' for service in ('train-bot','satiksme-bot','ticket-remote')]]:
             p=release/path;p.parent.mkdir(parents=True,exist_ok=True);p.write_text('synthetic owned source\n')
         def invoke(source, name, fast=False):
-            names=['archive_tar','pack_runtime_release','shell_quote','remote_shell','upload_remote_file','copy_fast_release_overlay_to_remote' if fast else 'copy_release_to_remote']
-            script='set -euo pipefail\numask 077\n'+''.join(function(CURRENT if n in ['archive_tar','pack_runtime_release','shell_quote','remote_shell','upload_remote_file'] else source,n) for n in names)
+            names=['archive_tar','pack_runtime_release','clone_reused_tiny_release_artifacts','shell_quote','remote_shell','upload_remote_file','copy_fast_release_overlay_to_remote' if fast else 'copy_release_to_remote']
+            script='set -euo pipefail\numask 077\n'+''.join(function(CURRENT if n in ['archive_tar','pack_runtime_release','clone_reused_tiny_release_artifacts','shell_quote','remote_shell','upload_remote_file'] else source,n) for n in names)
             script+=f'''\nremote_target() {{ printf '%s' {q(HOST)}; }}
 run_ssh() {{ ssh "$@"; }}
 require_cmd() {{ command -v "$1" >/dev/null; }}

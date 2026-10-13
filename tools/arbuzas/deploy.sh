@@ -3941,18 +3941,144 @@ harden_remote_release_env_permissions() {
   "
 }
 
+release_image_cache_script() {
+  cat <<'REMOTE_IMAGE_CACHE'
+  check_cached_release_images() {
+    local receipt="$1" inspected="$2" release="$3" source="$4" candidate_lines candidate
+    shift 4
+    candidate_lines=$(python3 - "$receipt" <<'PY'
+import json, re, sys
+images = json.load(open(sys.argv[1]))['images']
+ids = {entry[key] for entry in images.values() for key in ('config', 'manifest') if entry.get(key)}
+if not ids or any(not re.fullmatch(r'sha256:[0-9a-f]{64}', value) for value in ids):
+    raise SystemExit('invalid cached image identities')
+print('\n'.join(sorted(ids)))
+PY
+    ) || return $?
+    local -a candidates=() platform_args=()
+    while IFS= read -r candidate; do candidates+=("$candidate"); done <<< "$candidate_lines"
+    if docker image inspect --help | grep -Fq -- '--platform'; then platform_args=(--platform linux/amd64); fi
+    docker image inspect ${platform_args[@]+"${platform_args[@]}"} "${candidates[@]}" > "$inspected" 2>/dev/null || true
+    "$DEPLOYMENT_VALIDATE_REMOTE_TOOL" artifact-images-cache-check "$receipt" "$inspected" "$release" "$source" "$@"
+  }
+REMOTE_IMAGE_CACHE
+}
+
+tiny_release_reuse_script() {
+  cat <<'REMOTE_TINY_REUSE'
+  tiny_reuse_valid() {
+    local release="$1" expected="$2" name mode size hash path
+    [[ -n "$expected" && -d "$release" && ! -L "$release" && $(readlink -f "$release") == "$release" ]] || return 1
+    [[ -d "$release/generated" && ! -L "$release/generated" && -d "$release/generated/native" && ! -L "$release/generated/native" ]] || return 1
+    while read -r name mode size hash; do
+      path="$release/generated/native/$name"
+      [[ -f "$path" && ! -L "$path" && $(stat -c '%a' "$path") == "$mode" ]] || return 1
+      [[ $("$DEPLOYMENT_VALIDATE_REMOTE_TOOL" upload-receipt "$path") == "$size $hash" ]] || return 1
+    done <<< "$expected"
+  }
+REMOTE_TINY_REUSE
+}
+
+prepare_release_artifact_reuse() {
+  RELEASE_REUSE_IMAGES=0 RELEASE_REUSE_TINY_BASE="" RELEASE_REUSE_TINY_RECEIPT=""
+  local reference_lines reference reference_args="" image_receipt="" file mode expected_mode receipt decision key value
+  local -a references=()
+  reference_lines="$(release_image_references)" || return $?
+  if [[ -n "${reference_lines}" ]]; then
+    while IFS= read -r reference; do
+      references+=("${reference}")
+      reference_args+=" $(shell_quote "${reference}")"
+    done <<< "${reference_lines}"
+    "${DEPLOYMENT_VALIDATE_LOCAL_TOOL}" artifact-images-check "${ARBUZAS_RELEASE_DIR}/generated/artifacts/images.receipt" \
+      "${ARBUZAS_RELEASE_DIR}/generated/artifacts/source-inspect.json" "${ARBUZAS_RELEASE_ID}" "${ARBUZAS_RELEASE_SOURCE_SHA256}" \
+      "${references[@]}" || return $?
+    image_receipt="$(cat "${ARBUZAS_RELEASE_DIR}/generated/artifacts/images.receipt")" || return $?
+  fi
+  for file in tiny-vless-manager tiny-vless-host-policy tiny-vless-source.sha256 tiny-vless-binaries.sha256; do
+    if [[ ! -f "${ARBUZAS_RELEASE_DIR}/generated/native/${file}" || -L "${ARBUZAS_RELEASE_DIR}/generated/native/${file}" ]]; then
+      RELEASE_REUSE_TINY_RECEIPT=""
+      break
+    fi
+    if [[ "$(uname -s)" == Darwin ]]; then mode="$(stat -f '%Lp' "${ARBUZAS_RELEASE_DIR}/generated/native/${file}")" || return $?
+    else mode="$(stat -c '%a' "${ARBUZAS_RELEASE_DIR}/generated/native/${file}")" || return $?; fi
+    expected_mode=755
+    [[ "${file}" != *.sha256 ]] || expected_mode=644
+    if [[ "${mode}" != "${expected_mode}" ]]; then RELEASE_REUSE_TINY_RECEIPT=""; break; fi
+    receipt="$("${DEPLOYMENT_VALIDATE_LOCAL_TOOL}" upload-receipt "${ARBUZAS_RELEASE_DIR}/generated/native/${file}")" || return $?
+    RELEASE_REUSE_TINY_RECEIPT+="${file} ${mode} ${receipt}"$'\n'
+  done
+  RELEASE_REUSE_TINY_RECEIPT="${RELEASE_REUSE_TINY_RECEIPT%$'\n'}"
+  decision="$(remote_root_shell "
+    DEPLOYMENT_VALIDATE_REMOTE_TOOL=$(shell_quote "${DEPLOYMENT_VALIDATE_REMOTE_TOOL}")
+    $(release_image_cache_script)
+    $(tiny_release_reuse_script)
+    umask 077
+    tmp=\$(mktemp -d /tmp/arbuzas-artifact-reuse.XXXXXX)
+    trap 'rm -rf -- \"\${tmp}\"' EXIT
+    images=0
+    if [[ -n $(shell_quote "${image_receipt}") ]]; then
+      printf '%s' $(shell_quote "${image_receipt}") > \"\${tmp}/receipt\"
+      if check_cached_release_images \"\${tmp}/receipt\" \"\${tmp}/inspect\" '${ARBUZAS_RELEASE_ID}' '${ARBUZAS_RELEASE_SOURCE_SHA256}'${reference_args} >/dev/null 2>&1; then images=1; fi
+    fi
+    printf 'images\\t%s\\n' \"\${images}\"
+    base=\$(readlink -f '${REMOTE_CURRENT_LINK}' 2>/dev/null || true)
+    case \"\${base}\" in '${REMOTE_RELEASES_ROOT}/'*) ;; *) base='' ;; esac
+    child=\${base#'${REMOTE_RELEASES_ROOT}/'}
+    if [[ -n \"\${base}\" && \"\${child}\" != */* && \"\${child}\" != . && \"\${child}\" != .. ]] && \
+        tiny_reuse_valid \"\${base}\" $(shell_quote "${RELEASE_REUSE_TINY_RECEIPT}"); then
+      printf 'tiny\\t%s\\n' \"\${base}\"
+    else printf 'tiny\\t\\n'; fi
+  ")" || return $?
+  while IFS=$'\t' read -r key value; do
+    case "${key}" in
+      images) [[ "${value}" == 0 || "${value}" == 1 ]] || return 1; RELEASE_REUSE_IMAGES="${value}" ;;
+      tiny)
+        if [[ -n "${value}" ]]; then
+          [[ "${value}" == "${REMOTE_RELEASES_ROOT}/"* && "${value#"${REMOTE_RELEASES_ROOT}/"}" =~ ^[A-Za-z0-9._-]+$ ]] || return 1
+          [[ "${value##*/}" != . && "${value##*/}" != .. ]] || return 1
+        fi
+        RELEASE_REUSE_TINY_BASE="${value}"
+        ;;
+      *) echo 'invalid artifact reuse decision' >&2; return 1 ;;
+    esac
+  done <<< "${decision}"
+  [[ "${RELEASE_REUSE_IMAGES}" == 0 ]] || log 'Reusing exact selected image artifacts already present on the server'
+  [[ -z "${RELEASE_REUSE_TINY_BASE}" ]] || log 'Reusing the exact retained Tiny-VLESS programs and receipts'
+}
+
+clone_reused_tiny_release_artifacts() {
+  [[ -n "${RELEASE_REUSE_TINY_BASE:-}" ]] || return 0
+  printf '%s\n' "
+    DEPLOYMENT_VALIDATE_REMOTE_TOOL=$(shell_quote "${DEPLOYMENT_VALIDATE_REMOTE_TOOL}")
+    $(tiny_release_reuse_script)
+    tiny_reuse_valid $(shell_quote "${RELEASE_REUSE_TINY_BASE}") $(shell_quote "${RELEASE_REUSE_TINY_RECEIPT}") || { echo 'retained Tiny-VLESS artifacts changed after packing' >&2; exit 1; }
+    mkdir -p \"\${remote_tmp_dir}/generated/native\"
+    for file in tiny-vless-manager tiny-vless-host-policy tiny-vless-source.sha256 tiny-vless-binaries.sha256; do
+      sudo -n rm -f -- \"\${remote_tmp_dir}/generated/native/\${file}\"
+      sudo -n cp -al -- $(shell_quote "${RELEASE_REUSE_TINY_BASE}/generated/native/")\"\${file}\" \"\${remote_tmp_dir}/generated/native/\${file}\"
+    done
+    tiny_reuse_valid \"\${remote_tmp_dir}\" $(shell_quote "${RELEASE_REUSE_TINY_RECEIPT}") || { echo 'cloned Tiny-VLESS artifacts differ before publication' >&2; exit 1; }
+  "
+}
+
 pack_runtime_release() {
   (
     cd "${ARBUZAS_RELEASE_DIR}" || exit $?
     local path
-    local -a paths=(release.env)
+    local -a paths=(release.env) exclusions=(--exclude='generated/native/arbuzas-*')
     for path in infra generated tools/example.invalid/migrate_satiksme_analyzer_secrets.py \
       workloads/train-bot/internal/web/static workloads/satiksme-bot/internal/web/static \
       workloads/ticket-remote/internal/web/static; do
       [[ ! -e "${path}" ]] || paths+=("${path}")
     done
-    # Operator programs use their verified install/staging owners; Tiny stays release-bound.
-    archive_tar --exclude='generated/native/arbuzas-*' -cf - "${paths[@]}" | gzip -1 > "$1"
+    [[ "${RELEASE_REUSE_IMAGES:-0}" != 1 ]] || exclusions+=(--exclude=generated/artifacts/images.tar.gz)
+    if [[ -n "${RELEASE_REUSE_TINY_BASE:-}" ]]; then
+      for path in tiny-vless-manager tiny-vless-host-policy tiny-vless-source.sha256 tiny-vless-binaries.sha256; do
+        exclusions+=("--exclude=generated/native/${path}")
+      done
+    fi
+    # Operator programs use their install owners; exact retained artifacts need no second transfer.
+    archive_tar "${exclusions[@]}" -cf - "${paths[@]}" | gzip -1 > "$1"
   )
 }
 
@@ -3981,9 +4107,11 @@ copy_release_to_remote() {
   " || return $?
 
   remote_shell "
+    remote_tmp_dir='${remote_tmp_dir}'
     [[ -f '${remote_tmp_dir}/release.env' ]] || { echo 'incomplete upload: missing release.env in ${remote_tmp_dir}' >&2; exit 1; }
     sudo -n chown \"\$(id -u):\$(id -g)\" '${remote_tmp_dir}/release.env'
     sudo -n chmod 0600 '${remote_tmp_dir}/release.env'
+    $(clone_reused_tiny_release_artifacts)
     sudo -n rm -rf '${remote_release_dir}'
     sudo -n mv '${remote_tmp_dir}' '${remote_release_dir}'
   "
@@ -4024,7 +4152,7 @@ copy_fast_release_overlay_to_remote() {
     sudo -n rm -rf '${remote_tmp_dir}'
     sudo -n mkdir -p '${remote_tmp_dir}'
     sudo -n cp -al \"\${current_target}/.\" '${remote_tmp_dir}/'
-    if [[ '${VALIDATE_TINY_VLESS}' == '0' && -d '${remote_tmp_dir}/generated/native' && ! -L '${remote_tmp_dir}/generated/native' ]]; then
+    if [[ '${VALIDATE_TINY_VLESS}' == '0' && -z $(shell_quote "${RELEASE_REUSE_TINY_BASE:-}") && -d '${remote_tmp_dir}/generated/native' && ! -L '${remote_tmp_dir}/generated/native' ]]; then
       sudo -n find '${remote_tmp_dir}/generated/native' -mindepth 1 -maxdepth 1 \
         ! -name tiny-vless-manager ! -name tiny-vless-host-policy \
         ! -name tiny-vless-source.sha256 ! -name tiny-vless-binaries.sha256 \
@@ -4061,6 +4189,8 @@ copy_fast_release_overlay_to_remote() {
         exit 1
       }
     done
+    remote_tmp_dir='${remote_tmp_dir}'
+    $(clone_reused_tiny_release_artifacts)
     sudo -n rm -rf '${remote_release_dir}'
     sudo -n mv '${remote_tmp_dir}' '${remote_release_dir}'
   "
@@ -4088,6 +4218,7 @@ prepare_deploy_release_payload() {
 }
 
 copy_deploy_release_payload() {
+  prepare_release_artifact_reuse || return $?
   if [[ "${VALIDATION_PROFILE}" == "fast" ]]; then
     copy_fast_release_overlay_to_remote
   else
@@ -4558,13 +4689,20 @@ load_remote_release_images() {
   fi
   [[ -n "${reference_args}" ]] || return 0
   remote_root_shell "
+    DEPLOYMENT_VALIDATE_REMOTE_TOOL=$(shell_quote "${DEPLOYMENT_VALIDATE_REMOTE_TOOL}")
+    $(release_image_cache_script)
     artifacts='${remote_release_dir}/generated/artifacts'
     tmp=\$(mktemp -d /tmp/arbuzas-image-load.XXXXXX)
     trap 'rm -rf -- \"\${tmp}\"' EXIT
     '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-images-check \"\${artifacts}/images.receipt\" \"\${artifacts}/source-inspect.json\" '${ARBUZAS_RELEASE_ID}' '${ARBUZAS_RELEASE_SOURCE_SHA256}'${reference_args}
-    test \"\$('${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' upload-receipt \"\${artifacts}/images.tar.gz\")\" = \"\$(cat \"\${artifacts}/images.upload-receipt\")\"
-    docker image load --quiet --input \"\${artifacts}/images.tar.gz\" > \"\${tmp}/load\" 2>&1 || { echo 'Release image artifact load failed' >&2; exit 1; }
-    if grep -Ei '(^|[[:space:]])(error|failed)(:|[[:space:]])|error processing|unpack.*failed' \"\${tmp}/load\" >/dev/null; then echo 'Release image artifact unpack failed' >&2; exit 1; fi
+    if [[ -f \"\${artifacts}/images.tar.gz\" ]]; then
+      test \"\$('${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' upload-receipt \"\${artifacts}/images.tar.gz\")\" = \"\$(cat \"\${artifacts}/images.upload-receipt\")\"
+      docker image load --quiet --input \"\${artifacts}/images.tar.gz\" > \"\${tmp}/load\" 2>&1 || { echo 'Release image artifact load failed' >&2; exit 1; }
+      if grep -Ei '(^|[[:space:]])(error|failed)(:|[[:space:]])|error processing|unpack.*failed' \"\${tmp}/load\" >/dev/null; then echo 'Release image artifact unpack failed' >&2; exit 1; fi
+    else
+      check_cached_release_images \"\${artifacts}/images.receipt\" \"\${tmp}/cached-inspect\" '${ARBUZAS_RELEASE_ID}' '${ARBUZAS_RELEASE_SOURCE_SHA256}'${reference_args} > \"\${tmp}/aliases\" || { echo 'Release image artifact cache changed after packing' >&2; exit 1; }
+      while IFS=\$'\\t' read -r image reference; do docker image tag \"\${image}\" \"\${reference}\" || exit \$?; done < \"\${tmp}/aliases\"
+    fi
     platform_args=()
     if docker image inspect --help | grep -Fq -- '--platform'; then platform_args=(--platform linux/amd64); fi
     docker image inspect \${platform_args[@]+\"\${platform_args[@]}\"}${reference_args} > \"\${tmp}/inspect\" || exit \$?

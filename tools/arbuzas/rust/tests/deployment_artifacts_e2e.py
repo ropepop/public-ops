@@ -35,7 +35,7 @@ def main():
     native = ROOT / 'tools/example.invalid/rust/target/release/arbuzas-deployment-validate'
     source = (ROOT / 'tools/example.invalid/deploy.sh').read_text()
     with tempfile.TemporaryDirectory(prefix='artifact-contract-') as raw:
-        root = Path(raw)
+        root = Path(raw).resolve()
         count = 0
 
         def write(name, value):
@@ -106,6 +106,12 @@ def main():
         cli('artifact-images-check', receipt, write('single-manifest.json', single), 'fixture', SOURCE, REF)
         classic = [{'RepoTags': [REF], 'Id': config_id, 'Os': 'linux', 'Architecture': 'amd64'}]
         cli('artifact-images-check', receipt, write('classic.json', classic), 'fixture', SOURCE, REF)
+        for rows, expected_id in ((modern, manifest_id), (classic, config_id)):
+            cached = copy.deepcopy(rows)
+            cached[0]['RepoTags'] = ['example.invalid/train-bot:retained']
+            cached_path = write('cached.json', cached)
+            assert cli('artifact-images-cache-check', receipt, cached_path, 'fixture', SOURCE, REF).stdout.decode() == f'{expected_id}\t{REF}\n'
+            cli('artifact-images-check', receipt, cached_path, 'fixture', SOURCE, REF, good=False)
         metadata = write('metadata.json', {'containerimage.digest': manifest_id})
         cli('artifact-build-check', metadata, inspected, REF)
         cli('artifact-build-check', write('race.json', {'containerimage.digest': 'sha256:' + 'b' * 64}), inspected, REF, good=False)
@@ -118,6 +124,8 @@ def main():
             elif change == 'absent': rows = []
             else: rows *= 2
             cli('artifact-images-check', receipt, write(change + '.json', rows), 'fixture', SOURCE, REF, good=False)
+            if change != 'ambiguous':
+                cli('artifact-images-cache-check', receipt, write(change + '.json', rows), 'fixture', SOURCE, REF, good=False)
         cli('artifact-images-check', receipt, inspected, 'fixture', 'c' * 64, REF, good=False)
         cli('artifact-images-check', receipt, inspected, 'fixture', SOURCE, REF, 'example.invalid/ticket-remote:fixture', good=False)
         altered = json.loads(receipt.read_bytes()); altered['images']['example.invalid/extra:fixture'] = altered['images'][REF]
@@ -150,16 +158,37 @@ def main():
         (release / 'images.receipt').write_bytes(receipt.read_bytes())
         (release / 'source-inspect.json').write_bytes(inspected.read_bytes())
         (release / 'images.upload-receipt').write_bytes(cli('upload-receipt', release / 'images.tar.gz').stdout)
+        (release.parents[1] / 'release.env').write_text('SYNTHETIC_FIXTURE=1\n')
         bin_dir = root / 'bin'; bin_dir.mkdir()
         docker = bin_dir / 'docker'
-        docker.write_text('''#!/bin/sh
-printf '%s\\n' "$1 $2" >> "$ROOT_ARTIFACT_FIXTURE/effects"
-case "$1 $2" in
-  'image load') [ "$FAULT" != load ] || exit 71; [ "$FAULT" != unpack ] || echo 'Error: unpack failed'; exit 0 ;;
-  'image inspect') [ "${3:-}" != --help ] || exit 0; [ "$FAULT" != inspect ] || exit 72; cat "$ROOT_ARTIFACT_FIXTURE/inspect.json" ;;
-  'run --rm') [ "$FAULT" != smoke ] || exit 73 ;;
-  *) exit 90 ;;
-esac
+        docker.write_text('''#!/usr/bin/env python3
+import json, os, sys
+from pathlib import Path
+root = Path(os.environ['ROOT_ARTIFACT_FIXTURE']); args = sys.argv[1:]; fault = os.environ['FAULT']
+with (root / 'effects').open('a') as out: out.write(' '.join(args[:2]) + '\\n')
+engine = root / 'engine.json'
+rows = json.loads(engine.read_text())
+if args[:2] == ['image', 'load']:
+    if fault == 'load': raise SystemExit(71)
+    if fault == 'unpack': print('Error: unpack failed')
+    engine.write_bytes((root / 'inspect.json').read_bytes())
+elif args[:2] == ['image', 'inspect']:
+    if args[2:] == ['--help']: raise SystemExit(0)
+    if fault == 'inspect': raise SystemExit(72)
+    refs = args[2:]
+    found = [row for row in rows if row['Id'] in refs or any(tag in refs for tag in row.get('RepoTags', []))]
+    print(json.dumps(found))
+    if not found: raise SystemExit(1)
+elif args[:2] == ['image', 'tag']:
+    found = [row for row in rows if row['Id'] == args[2]]
+    if not found or fault == 'evicted': raise SystemExit(74)
+    for row in rows:
+        row['RepoTags'] = [tag for tag in row.get('RepoTags', []) if tag != args[3]]
+    found[0]['RepoTags'].append(args[3]); engine.write_text(json.dumps(rows))
+elif args[:2] == ['run', '--rm']:
+    if fault == 'smoke': raise SystemExit(73)
+    if not any(args[-1] in row.get('RepoTags', []) for row in rows): raise SystemExit(75)
+else: raise SystemExit(90)
 ''')
         docker.chmod(0o755)
         if not shutil.which('timeout'):
@@ -175,14 +204,63 @@ REMOTE_RELEASES_ROOT="$ROOT_ARTIFACT_FIXTURE/releases"
 ARBUZAS_RELEASE_ID=fixture
 ARBUZAS_RELEASE_SOURCE_SHA256=''' + SOURCE + '''
 DEPLOYMENT_VALIDATE_REMOTE_TOOL="$1"
-''' + function(source, 'load_remote_release_images') + '\nload_remote_release_images\n'
+''' + function(source, 'release_image_cache_script') + function(source, 'load_remote_release_images') + '\nload_remote_release_images\n'
         for fault in ('none', 'load', 'unpack', 'inspect', 'smoke', 'corrupt-transfer'):
             effects = root / 'effects'; effects.write_text('')
+            write('engine.json', [])
             if fault == 'corrupt-transfer': (release / 'images.tar.gz').write_bytes(b'broken transfer')
             result = subprocess.run(['bash', '-c', harness, 'fixture', str(native)], env=dict(env, FAULT=fault), capture_output=True, timeout=10)
             assert (result.returncode == 0) == (fault == 'none'), (fault, result.stderr)
             if fault == 'corrupt-transfer': assert not effects.read_text()
             if fault in ('load', 'unpack', 'inspect'): assert 'run --rm' not in effects.read_text()
+            count += 1
+
+        # The real pre-pack decision and receiving owner share exact cache proof.
+        # Changed/missing content ships normally; late eviction never tags or loads.
+        (release / 'images.tar.gz').write_bytes((root / 'images.tar.gz').read_bytes())
+        probe = harness[:harness.index(function(source, 'load_remote_release_images'))]
+        probe += '''
+remote_root_shell() { bash -euo pipefail -c "$1"; }
+log() { :; }
+ARBUZAS_RELEASE_DIR="$ROOT_ARTIFACT_FIXTURE/releases/fixture"
+REMOTE_CURRENT_LINK="$ROOT_ARTIFACT_FIXTURE/current"
+DEPLOYMENT_VALIDATE_LOCAL_TOOL="$1"
+''' + function(source, 'archive_tar') + function(source, 'pack_runtime_release') + function(source, 'tiny_release_reuse_script') + function(source, 'prepare_release_artifact_reuse') + '''
+prepare_release_artifact_reuse
+pack_runtime_release "$ROOT_ARTIFACT_FIXTURE/payload.tar.gz"
+printf 'reuse=%s\\n' "$RELEASE_REUSE_IMAGES"
+'''
+        for fault, rows, reuse in (
+                ('cached', [{'RepoTags': ['example.invalid/train-bot:retained'], 'Id': config_id, 'Os': 'linux', 'Architecture': 'amd64'}], True),
+                ('missing', [], False),
+                ('changed', [{'RepoTags': [REF], 'Id': 'sha256:' + 'b' * 64, 'Os': 'linux', 'Architecture': 'amd64'}], False),
+                ('wrong-platform', [{'RepoTags': [], 'Id': config_id, 'Os': 'linux', 'Architecture': 'arm64'}], False)):
+            write('engine.json', rows); effects.write_text('')
+            result = subprocess.run(['bash', '-c', probe, 'fixture', str(native)], env=dict(env, FAULT=fault), capture_output=True, timeout=10)
+            assert result.returncode == 0 and f'reuse={int(reuse)}' in result.stdout.decode(), (fault, result.stderr)
+            assert 'image tag' not in effects.read_text() and 'image load' not in effects.read_text()
+            with tarfile.open(root / 'payload.tar.gz') as payload:
+                names = set(payload.getnames())
+            assert ('generated/artifacts/images.tar.gz' not in names) == reuse
+            assert {'generated/artifacts/images.receipt', 'generated/artifacts/source-inspect.json', 'generated/artifacts/images.upload-receipt'} <= names
+            if reuse:
+                (release / 'images.tar.gz').unlink()
+                result = subprocess.run(['bash', '-c', harness, 'fixture', str(native)], env=dict(env, FAULT=fault), capture_output=True, timeout=10)
+                assert result.returncode == 0 and 'image tag' in effects.read_text() and 'image load' not in effects.read_text(), result.stderr
+                for late_fault in ('missing', 'wrong-platform', 'evicted', 'wrong-source'):
+                    write('engine.json', [] if late_fault == 'missing' else rows)
+                    if late_fault == 'wrong-platform':
+                        changed = copy.deepcopy(rows); changed[0]['Architecture'] = 'arm64'; write('engine.json', changed)
+                    effects.write_text('')
+                    late_harness = harness.replace(SOURCE, 'c' * 64) if late_fault == 'wrong-source' else harness
+                    result = subprocess.run(['bash', '-c', late_harness, 'fixture', str(native)], env=dict(env, FAULT=late_fault), capture_output=True, timeout=10)
+                    assert result.returncode != 0 and 'image load' not in effects.read_text() and 'run --rm' not in effects.read_text(), (late_fault, result.stderr)
+                    if late_fault != 'evicted': assert 'image tag' not in effects.read_text()
+                    count += 1
+                (release / 'images.tar.gz').write_bytes((root / 'images.tar.gz').read_bytes())
+            else:
+                result = subprocess.run(['bash', '-c', harness, 'fixture', str(native)], env=dict(env, FAULT=fault), capture_output=True, timeout=10)
+                assert result.returncode == 0 and 'image load' in effects.read_text() and 'image tag' not in effects.read_text() and 'run --rm' in effects.read_text(), (fault, result.stderr)
             count += 1
 
         # Admission precedes pointer/cleanup effects in the actual rollback.
