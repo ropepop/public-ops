@@ -28,6 +28,7 @@ load_function() {
 for name in shell_quote archive_tar stage_config_tools_to_remote config_tools_names config_tools_recipe \
   local_image_inspect build_local_native_tools stage_native_tools_to_remote upload_remote_file \
   build_memory_report stage_memory_report_config_to_remote \
+  install_remote_memory_report install_remote_thinkpad_fan \
   compose_image_admission_script \
   config_tools_prepare_source config_tools_resolve_image config_tools_cache_query \
   config_tools_stage_eight config_tools_publish_eight install_remote_config_tools \
@@ -181,6 +182,97 @@ docker() {
   fi
 }
 export -f install mv sudo docker stat
+
+# Real Linux extraction must preserve system ancestors from operator-owned stages.
+if [[ "$(uname -s)" == Linux && "$(id -u)" == 0 ]]; then
+  (
+    system_root="$fixture/system-root"
+    export system_root
+    umask 022
+    ancestors=("$system_root" "$system_root/etc" "$system_root/etc/default"
+      "$system_root/etc/systemd" "$system_root/etc/systemd/system" "$system_root/usr"
+      "$system_root/usr/local" "$system_root/usr/local/libexec")
+    mkdir -p "${ancestors[@]}"
+    chmod 0755 "${ancestors[@]}"
+    command chown 2002:2003 "$system_root/etc/default"
+    chmod 0750 "$system_root/etc/default"
+    before="$(command stat -c '%n %u:%g:%a' "${ancestors[@]}")"
+    MEMORY_REPORT_REMOTE_DEFAULT_FILE="$system_root/etc/default/arbuzas-memory-report"
+    MEMORY_REPORT_REMOTE_SERVICE_FILE="$system_root/etc/systemd/system/arbuzas-memory-report.service"
+    MEMORY_REPORT_REMOTE_TIMER_FILE="$system_root/etc/systemd/system/arbuzas-memory-report.timer"
+    MEMORY_REPORT_REMOTE_SCRIPT_FILE="$system_root/usr/local/libexec/arbuzas-memory-report"
+    MEMORY_REPORT_REMOTE_OUTPUT_DIR="$system_root/var/lib/example.invalid/memory-report"
+    MEMORY_REPORT_REMOTE_JSON_FILE="$MEMORY_REPORT_REMOTE_OUTPUT_DIR/latest.json"
+    MEMORY_REPORT_REMOTE_TEXT_FILE="$MEMORY_REPORT_REMOTE_OUTPUT_DIR/latest.txt"
+    MEMORY_REPORT_REMOTE_PROM_FILE="$MEMORY_REPORT_REMOTE_OUTPUT_DIR/latest.prom"
+    THINKPAD_FAN_REMOTE_DEFAULT_FILE="$system_root/etc/default/arbuzas-thinkpad-fan"
+    THINKPAD_FAN_REMOTE_MODPROBE_FILE="$system_root/etc/modprobe.d/arbuzas-thinkpad-fan.conf"
+    THINKPAD_FAN_REMOTE_SERVICE_FILE="$system_root/etc/systemd/system/arbuzas-thinkpad-fan.service"
+    THINKPAD_FAN_REMOTE_SCRIPT_FILE="$system_root/usr/local/libexec/arbuzas-thinkpad-fan.py"
+    THINKPAD_FAN_REMOTE_PROC_FILE="$fixture/fan-control"
+    THINKPAD_FAN_REMOTE_PARAM_FILE="$fixture/fan-enabled"
+    printf 'Y\n' > "$THINKPAD_FAN_REMOTE_PARAM_FILE"
+    : > "$THINKPAD_FAN_REMOTE_PROC_FILE"
+    systemctl() {
+      if [[ "$*" == 'start arbuzas-memory-report.service' ]]; then
+        "$system_root/usr/local/libexec/arbuzas-memory-report" \
+          --write-dir "$system_root/var/lib/example.invalid/memory-report" >/dev/null
+      fi
+    }
+    export -f systemctl
+    remote_root_command() {
+      local command="$1"
+      command="${command// -C \/ -xf -/ -C '$system_root' -xf -}"
+      printf '%s\n' 'set -euo pipefail' "umask $caller_mask" "$command" | bash -s
+    }
+    for caller_mask in 002 077; do
+      for component in memory-report thinkpad-fan; do
+        stage="$fixture/stage-$component"
+        (umask 002; mkdir -p "$stage"; cp -R "$repo/infra/example.invalid/$component/." "$stage/")
+        if [[ "$component" == memory-report ]]; then
+          (umask 002; mkdir -p "$stage/usr/local/libexec")
+          cp "$repo/tools/example.invalid/go/bin/arbuzas-memory-report" "$stage/usr/local/libexec/"
+        fi
+        public_directory="etc/ownership-$component-$caller_mask"
+        (umask 002; mkdir -p "$stage/$public_directory"; printf 'synthetic public leaf\n' > "$stage/$public_directory/leaf")
+        find "$stage" -type d -exec chmod 0775 {} +
+        command chown -R 1001:1001 "$stage"
+        # Reinstallation must also replace leaves carrying the incident's owner.
+        while IFS= read -r file; do
+          destination="$system_root${file#"$stage"}"
+          [[ ! -f "$destination" ]] || command chown 1001:1001 "$destination"
+        done < <(find "$stage" -type f -print)
+        case "$component" in
+          memory-report) install_remote_memory_report "$stage" ;;
+          thinkpad-fan) install_remote_thinkpad_fan "$stage" ;;
+        esac
+        [[ "$(command stat -c '%n %u:%g:%a' "${ancestors[@]}")" == "$before" ]] || {
+          echo "$component installation changed existing system directory ownership or permissions" >&2
+          exit 1
+        }
+        [[ ! -e "$stage" ]]
+        [[ "$(command stat -c '%u:%g:%a' "$system_root/$public_directory")" == 0:0:755 ]]
+        [[ "$(command stat -c '%u:%g:%a' "$system_root/$public_directory/leaf")" == 0:0:644 ]]
+      done
+    done
+    for file in "$MEMORY_REPORT_REMOTE_DEFAULT_FILE" "$MEMORY_REPORT_REMOTE_SERVICE_FILE" \
+      "$MEMORY_REPORT_REMOTE_TIMER_FILE" "$THINKPAD_FAN_REMOTE_DEFAULT_FILE" \
+      "$THINKPAD_FAN_REMOTE_MODPROBE_FILE" "$THINKPAD_FAN_REMOTE_SERVICE_FILE" \
+      "$MEMORY_REPORT_REMOTE_JSON_FILE" "$MEMORY_REPORT_REMOTE_TEXT_FILE" "$MEMORY_REPORT_REMOTE_PROM_FILE"; do
+      [[ "$(command stat -c '%u:%g:%a' "$file")" == 0:0:644 ]]
+    done
+    for file in "$MEMORY_REPORT_REMOTE_SCRIPT_FILE" "$THINKPAD_FAN_REMOTE_SCRIPT_FILE"; do
+      [[ "$(command stat -c '%u:%g:%a' "$file")" == 0:0:755 ]]
+    done
+    [[ "$(command stat -c '%u:%g:%a' "$system_root/etc/modprobe.d")" == 0:0:755 ]]
+    "$NATIVE_BIN/arbuzas-deployment-validate" memory-report "$MEMORY_REPORT_REMOTE_JSON_FILE"
+    printf 'PASS: actual maintenance installers preserve all existing system ancestors; new leaves are root-owned with required modes; real reporter snapshots validate\n'
+  )
+elif [[ "${3:-}" == maintenance ]]; then
+  echo 'Maintenance ownership regression requires root in an isolated Linux fixture' >&2
+  exit 1
+fi
+[[ "${3:-}" != maintenance ]] || exit 0
 
 # A build or short-copy failure must preserve both installed executables.
 printf '#!/bin/sh\nexit 0\n# original complete program\n' > "$QBITTORRENT_REMOTE_CONFIG_TOOL"

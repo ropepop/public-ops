@@ -1609,7 +1609,7 @@ install_remote_memory_report() {
     trap 'rm -rf \"${remote_stage_root}\"' EXIT
 
     '${remote_stage_root}/usr/local/libexec/arbuzas-memory-report' --format json >/dev/null
-    tar -C '${remote_stage_root}' -cf - . | tar -C / -xf -
+    tar -C '${remote_stage_root}' -cf - . | (umask 022; tar --no-overwrite-dir --no-same-owner --no-same-permissions -C / -xf -)
     chmod 0644 '${MEMORY_REPORT_REMOTE_DEFAULT_FILE}' '${MEMORY_REPORT_REMOTE_SERVICE_FILE}' '${MEMORY_REPORT_REMOTE_TIMER_FILE}'
     chmod 0755 '${MEMORY_REPORT_REMOTE_SCRIPT_FILE}'
     install -d -m 0755 '${MEMORY_REPORT_REMOTE_OUTPUT_DIR}'
@@ -1684,7 +1684,7 @@ install_remote_thinkpad_fan() {
 
     trap 'rm -rf \"${remote_stage_root}\"' EXIT
 
-    tar -C '${remote_stage_root}' -cf - . | tar -C / -xf -
+    tar -C '${remote_stage_root}' -cf - . | (umask 022; tar --no-overwrite-dir --no-same-owner --no-same-permissions -C / -xf -)
     chmod 0644 '${THINKPAD_FAN_REMOTE_DEFAULT_FILE}' '${THINKPAD_FAN_REMOTE_MODPROBE_FILE}' '${THINKPAD_FAN_REMOTE_SERVICE_FILE}'
     chmod 0755 '${THINKPAD_FAN_REMOTE_SCRIPT_FILE}'
 
