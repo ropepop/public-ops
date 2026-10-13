@@ -6,9 +6,32 @@ This table preserves measured outcomes, including failures. Passing a source che
 
 ## Current proof and targets
 
+### Ticket cryptography: shared backend without custom initialization
+
+Current Ticket release `20261013T165539Z` serves clean source `29edf8e728fa2890aa57d5c06ac85ae51ecdb74e`, public fingerprint `f6764d43b74343a60e99d33ddd0df75919d1b3c262e392d091e20602ad127cd8`, and the retained v236 PWA. Exactly the two dependency declarations and their lockfiles changed: Reqwest 0.13.5 selects the AWS-LC backend already required for signing. No custom provider initialization, token-signing code or new test system was added. Active Mac ARM and Linux amd64 feature trees contain no Ring and one preserved AWS-LC version per service; inactive optional Ring lockfile entries remain. Existing OpenSSL consumers still require OpenSSL.
+
+| Crypto-change operation | Mac seconds | Cursor | Codex | Qualification |
+| --- | ---: | --- | --- | --- |
+| Changed dependency preparation | 1.677823666 | Not measured | Not measured | Exit 0; existing Ticket setup owner. |
+| Scoped Ticket source gate | **261.659934125** | Not measured | Not measured | Exit 0; native builds, real HTTPS proxy/Web Push, signing/auth/database and 108 browser tests. |
+| Whole two-service deployment | **746.904413167** | Not measured | Not measured | Exit 0; all 25 phases passed, no retry; changed dependencies, not a fully warm or paired observation. |
+| Included local artifact generation | 699.509 | Not measured | Not measured | Both Linux amd64 images compiled on the Mac. |
+| Complete compressed main bundle | 50,488,550 bytes | Not measured | Not measured | Ordinary pack-owner filesystem length. |
+| Included compressed upload | **18.386** | Not measured | Not measured | This observed Mac upload also meets the 30 s target, with a larger bundle. |
+| Included image admission | 3.046 | Not measured | Not measured | Both fresh image receipts matched. |
+| Included two-service activation | 14.458 | Not measured | Not measured | Web and sidecar only. |
+| Included fast validation | 1.343 | Not measured | Not measured | Exit 0, within deployment. |
+| Separate Ticket-only standard validation | **8.221460583** | Not measured | Not measured | Exit 0, outside deployment. |
+
+The native certificate verifier replaces HTTP's bundled roots with the operating system's certificate store; both runtime images already install certificates, and certificate/hostname checks remain enabled. Independent acceptance passed all 24 checks. The new sidecar process connected, registered and subscribed over its existing SDK WSS path, and its actual Reqwest HTTPS logging request succeeded at `17:09:54Z`. Main media uses private WS in production; its unchanged WebPKI WSS-root configuration was source-reviewed, not live-handshake tested. The existing HTTPS fixture explicitly trusts its test CA, so it does not establish default-root loading or bad-certificate rejection. The ordinary same-profile web sign-in reached the identity provider's magic-link form: **full web token exchange/JWKS verification awaits the user's sign-in**. An old valid session is not substituted as that proof. No email, token or phone action was submitted for this check.
+
+Both selected images and their Linux/amd64 receipts matched the local artifacts. The other 14 containers, storage/counts, Tiny artifacts, eight operators, ten required host static files and all 44 exclusions passed acceptance. The sidecar's retained AWS-LC 0.42 built with its unchanged compiler; the web's retained 0.45 built with the previously verified Clang repair. Mirror audit 3, guarded pull 0, exact private comparison and clean re-audit 0 completed; only the three public release identity fields and their manifest entry changed. The owned local VM was stopped without pruning caches or changing saved settings/global context.
+
+These measurements establish a deployed simplification, not a paired speed gain. The next small build candidate is removing the web recipe's one-job restriction: the sidecar already uses standard concurrency. Cargo shares its job budget with native compilation but does not automatically throttle for RAM; parallel-build memory and speed remain unmeasured.
+
 ### Ticket v236: PWA layout and 4.5-second slider cover
 
-Release `20261013T161019Z` serves clean source `ff43368dddf3f6e21494415264d14bb45f72bab3` and public source fingerprint `d2b26f0ee8b4881f3280952ea7c87549ccdbdffd85cd104fc204c8d10432d31b`. The existing version notices advanced to `ticket-remote-2026-10-13-pwa-presentation-v236`; the signed-in Brave page automatically received `/static/app.js?v=20261013T161019Z` without a manual reload. The page protects ticket content and controls with all four safe-area insets while its HDR surface covers the actual stage. The imitation slider and assistive activation now keep their local white cover for 4.5 seconds; the separate registration button retains 3 seconds.
+PWA release `20261013T161019Z` introduced clean source `ff43368dddf3f6e21494415264d14bb45f72bab3` and public source fingerprint `d2b26f0ee8b4881f3280952ea7c87549ccdbdffd85cd104fc204c8d10432d31b`. The existing version notices advanced to `ticket-remote-2026-10-13-pwa-presentation-v236`; the signed-in Brave page automatically received `/static/app.js?v=20261013T161019Z` without a manual reload. The page protects ticket content and controls with all four safe-area insets while its HDR surface covers the actual stage. The imitation slider and assistive activation now keep their local white cover for 4.5 seconds; the separate registration button retains 3 seconds. The later crypto release above retains this browser behavior.
 
 | Ticket operation | Mac seconds | Cursor | Codex | Qualification |
 | --- | ---: | --- | --- | --- |
@@ -30,37 +53,39 @@ The first source gate exposed narrow Russian-label overflow; the bounded sizing 
 Independent release acceptance passed 20 checks: the web image and receipt matched the local artifact, eight operators matched, ten required host static files matched and all 44 current exclusions were absent. The other 15 containers, storage/counts, Tiny artifacts and pinned base were preserved. Both actual private Compose models parsed successfully and differed only by the eight removed build sections; the received runtime configuration contains no build declaration. Mirror closure completed expected audit 3, guarded pull 0, exact private comparison and clean re-audit 0; only the three public release identity fields and their manifest entry changed. Unrelated user Ticket activity is not claimed unchanged.
 
 <details>
-<summary>All 25 successful Mac deployment phases</summary>
+<summary>All 25 successful Mac Ticket deployment phases</summary>
 
-| Phase | Seconds |
-| --- | ---: |
-| resolve_current_release | 0.122 |
-| snapshot_running_services | 2.074 |
-| package_release | 0.533 |
-| build_images | 680.814 |
-| mirror_push | 0.834 |
-| prepare_ticket_permissions | 0.331 |
-| install_config_tools | 0.464 |
-| upload_release | 8.896 |
-| install_meshcentral_cert_runtime | 0.007 |
-| adopt_tiny_vless | 0.007 |
-| render_tunnels | 0.008 |
-| prepare_jellyfin | 0.006 |
-| prepare_compose | 0.572 |
-| prepare_image_aliases | 0.942 |
-| load_images | 2.741 |
-| prepare_qbittorrent | 0.006 |
-| activate_services | 2.223 |
-| stabilize_limits | 1.650 |
-| restart_tiny_vless | 0.006 |
-| bootstrap_jellyfin | 0.006 |
-| publish_qbittorrent | 0.006 |
-| publish_jellyfin | 0.006 |
-| validate_release | 1.646 |
-| commit_tiny_vless | 0.006 |
-| post_deploy_maintenance | 0.508 |
+| Phase | PWA web seconds | Crypto web + sidecar seconds |
+| --- | ---: | ---: |
+| resolve_current_release | 0.122 | 0.127 |
+| snapshot_running_services | 2.074 | 3.717 |
+| package_release | 0.533 | 0.500 |
+| build_images | 680.814 | 699.509 |
+| mirror_push | 0.834 | 0.670 |
+| prepare_ticket_permissions | 0.331 | 0.324 |
+| install_config_tools | 0.464 | 0.494 |
+| upload_release | 8.896 | 18.386 |
+| install_meshcentral_cert_runtime | 0.007 | 0.006 |
+| adopt_tiny_vless | 0.007 | 0.006 |
+| render_tunnels | 0.008 | 0.007 |
+| prepare_jellyfin | 0.006 | 0.006 |
+| prepare_compose | 0.572 | 0.502 |
+| prepare_image_aliases | 0.942 | 0.721 |
+| load_images | 2.741 | 3.046 |
+| prepare_qbittorrent | 0.006 | 0.006 |
+| activate_services | 2.223 | 14.458 |
+| stabilize_limits | 1.650 | 1.509 |
+| restart_tiny_vless | 0.006 | 0.006 |
+| bootstrap_jellyfin | 0.006 | 0.005 |
+| publish_qbittorrent | 0.006 | 0.005 |
+| publish_jellyfin | 0.006 | 0.006 |
+| validate_release | 1.646 | 1.343 |
+| commit_tiny_vless | 0.006 | 0.006 |
+| post_deploy_maintenance | 0.508 | 0.475 |
 
 Whole-command UTC boundary: `16:10:19.682883-16:22:05.180315`. Separate standard validation: `16:23:26.527501-16:23:35.254306`. Nested clocks are not added into a journey total. The compiler repair resolved an observed GCC crash; its cause was not established as Rosetta, memory pressure or transport. No Cursor/Codex Ticket deployment pair or speed-parity result is claimed.
+
+Crypto whole command: `16:55:39.338490-17:08:06.243936`; separate standard validation: `17:09:52.242155-17:10:00.463671`. The two columns have different selected-service and dependency/cache conditions and are not an eligible speed comparison.
 
 </details>
 
