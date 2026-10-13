@@ -41,7 +41,7 @@ RUN --mount=type=cache,id=ticket-native-cargo-registry,target=/usr/local/cargo/r
      ARBUZAS_RELEASE_SOURCE_SHA256="${ARBUZAS_RELEASE_SOURCE_SHA256}" \
      ARBUZAS_RELEASE_BUILD_TIME="$(date -u '+%Y-%m-%dT%H:%M:%SZ')" \
      AWS_LC_SYS_CC=clang \
-     cargo build --locked --release -j 1 --bin ticket-remote \
+     cargo build --locked --release --bin ticket-remote \
   && cp target/release/ticket-remote /ticket-remote
 
 FROM --platform=$TARGETPLATFORM debian:bookworm-slim
