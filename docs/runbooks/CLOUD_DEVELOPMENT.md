@@ -241,14 +241,12 @@ supported VPN route; other Linux clouds use the existing userspace owner:
 
 ```bash
 bash tools/cloud/deploy-env.sh cloud server check
-bash tools/cloud/deploy-env.sh cloud server -- \
-  ./tools/example.invalid/deploy.sh deploy --services qbittorrent_housekeeper \
-  --validation-profile standard --ssh-host example.invalid --ssh-user ropepop
 ```
 
-Deployment is never implicit: `check` authenticates only. Existing `mac`,
-`codex` and `cursor` selectors remain valid. Pixel retains its separate access
-files and signing requirements.
+Deployment is never implicit: `check` authenticates only. For authorized
+deployment, follow [Server deployment and mirror closure](#server-deployment-and-mirror-closure).
+Existing `mac`, `codex` and `cursor` selectors remain valid. Pixel retains its
+separate access files and signing requirements.
 
 On native Linux, deployment installs missing Tailscale binaries in the user's
 home directory from the pinned, checksum-verified official archive. It does not
@@ -412,8 +410,9 @@ Close the server handover through the same cloud wrapper:
 3. Audit again after reconciliation. Require no unresolved task drift/conflict.
 4. Save only intended files with `sync.py finish`. Release-only reconciliation
    normally changes `infra/example.invalid/host-mirror/etc/example.invalid/current/release.env`
-   and `infra/example.invalid/host-mirror/.host-mirror-manifest.json`; keep sanitized
-   acceptance in the existing product map rather than a new trial log.
+   and `infra/example.invalid/host-mirror/.host-mirror-manifest.json`. Keep product-local
+   behavior context in its owning guide and cross-provider comparisons and
+   deployment acceptance in [Cloud acceptance and timings](CLOUD_UNIFIED_TRIAL.md).
 5. Verify task-owned connection/credential cleanup and regular-user access;
    classify retained edits and return source ownership.
 

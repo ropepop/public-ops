@@ -5,6 +5,9 @@ module under `workloads/operational-logging`. The production target is
 `operational-logging-prod`, and all timing rows live in the single private
 `operationallog_event` table alongside other bounded operational domains.
 
+For current Mac/provider capability and timing comparisons, see
+[Cloud acceptance and timings](CLOUD_UNIFIED_TRIAL.md).
+
 For module publication, reporter enrollment, privacy checks, migration, and
 legacy-database retirement, follow
 [`OPERATIONAL_LOGGING.md`](./OPERATIONAL_LOGGING.md).
