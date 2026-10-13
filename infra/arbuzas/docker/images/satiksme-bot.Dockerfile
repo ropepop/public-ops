@@ -40,11 +40,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
   CGO_ENABLED=0 GOOS="${TARGETOS:-linux}" GOARCH="${TARGETARCH:-amd64}" \
   go build -o /out/satiksme-chat-analyzer-session ./cmd/chat-analyzer-session
 
-FROM --platform=$TARGETPLATFORM rust:1.94-bookworm AS catalog-build
-ARG ARBUZAS_RELEASE_ID=unknown
-ARG ARBUZAS_RELEASE_SOURCE_COMMIT=nogit
-ARG ARBUZAS_RELEASE_SOURCE_DIRTY=unknown
-ARG ARBUZAS_RELEASE_SOURCE_SHA256=unknown
+FROM scratch AS catalog-source
 WORKDIR /src/workloads/satiksme-bot/rust
 COPY workloads/satiksme-bot/rust/Cargo.toml workloads/satiksme-bot/rust/Cargo.lock ./
 COPY workloads/satiksme-bot/rust/build.rs ./build.rs
@@ -55,6 +51,14 @@ COPY workloads/satiksme-bot/internal/web/static ../internal/web/static
 COPY workloads/satiksme-bot/scripts/ldflags.sh ../scripts/ldflags.sh
 COPY workloads/shared-rust/telegramweb /src/workloads/shared-rust/telegramweb
 COPY workloads/shared-web /src/workloads/shared-web
+
+FROM --platform=$TARGETPLATFORM rust:1.94-bookworm AS catalog-build
+ARG ARBUZAS_RELEASE_ID=unknown
+ARG ARBUZAS_RELEASE_SOURCE_COMMIT=nogit
+ARG ARBUZAS_RELEASE_SOURCE_DIRTY=unknown
+ARG ARBUZAS_RELEASE_SOURCE_SHA256=unknown
+WORKDIR /src/workloads/satiksme-bot/rust
+COPY --from=catalog-source /src/ /src/
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
   --mount=type=cache,target=/src/workloads/satiksme-bot/rust/target \
   --mount=type=secret,id=proxy_ca \
@@ -88,11 +92,7 @@ RUN --mount=type=secret,id=proxy_ca \
 
 WORKDIR /srv/satiksme-bot
 
-COPY --from=catalog-build /satiksme-catalog /usr/local/bin/satiksme-catalog
-COPY --from=catalog-build /satiksme-live /usr/local/bin/satiksme-live
-COPY --from=catalog-build /satiksme-server /usr/local/bin/satiksme-server
-COPY --from=catalog-build /satiksme-analyzer /usr/local/bin/satiksme-analyzer
-COPY --from=build /out/satiksme-mtproto /usr/local/bin/satiksme-mtproto
-COPY --from=build /out/satiksme-chat-analyzer-session /usr/local/bin/satiksme-chat-analyzer-session
+COPY --from=catalog-build /satiksme-catalog /satiksme-live /satiksme-server /satiksme-analyzer /usr/local/bin/
+COPY --from=build /out/satiksme-mtproto /out/satiksme-chat-analyzer-session /usr/local/bin/
 
 CMD ["/usr/local/bin/satiksme-server"]
