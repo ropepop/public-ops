@@ -379,6 +379,14 @@ Satiksme and Ticket served-static roots, and the existing analyzer-secret
 migration helper. Compilation-only source stays on the active build machine.
 Operator programs use their verified installation/staging owners; Tiny retains
 the source-bound inputs required to verify its received programs.
+
+The existing deployment owner omits a repeated image archive only after exact
+selected-image verification against the generated receipt. It reuses retained
+Tiny programs and two receipts only when their modes, lengths and hashes match,
+rechecking the pinned base and staged copies before publication. A cache miss
+uses the normal transfer; the active development machine still generates
+artifacts, and existing upload, staging and activation checks remain in force.
+
 Private release metadata, host mirrors and deployment credentials stay outside
 the staged build context. Deployment and rollback refuse missing artifacts before
 activation. Preserve the existing mirror, validation and recovery owners;
