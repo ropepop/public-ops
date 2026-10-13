@@ -4078,7 +4078,11 @@ pack_runtime_release() {
       done
     fi
     # Operator programs use their install owners; exact retained artifacts need no second transfer.
-    archive_tar "${exclusions[@]}" -cf - "${paths[@]}" | gzip -1 > "$1"
+    archive_tar "${exclusions[@]}" -cf - "${paths[@]}" | gzip -1 > "$1" || exit $?
+    python3 - "$1" <<'PY' 2>/dev/null || true
+import os, sys
+print(f'Release archive bytes: {os.stat(sys.argv[1]).st_size}')
+PY
   )
 }
 

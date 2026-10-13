@@ -160,7 +160,7 @@ printf 'status=%s\n' "$status"
     check(result.returncode == 0 and "status=75" in result.stdout and "clean" not in result.stdout, "failed Git inspection became clean source")
 
     for owner in ["copy_release_to_remote", "copy_fast_release_overlay_to_remote"]:
-        for fault in ["upload", "extract"]:
+        for fault in ["compression", "upload", "extract", "measurement"]:
             effects = root / "effects"
             effects.write_text("")
             result = run(["shell_quote", "pack_runtime_release", "clone_reused_tiny_release_artifacts", owner], common + f"EFFECTS={shlex.quote(str(effects))}\n" + f"FAULT={fault}\n" + """
@@ -168,6 +168,8 @@ ARBUZAS_RELEASE_ID=fixture ARBUZAS_HOST=fixture VALIDATE_TINY_VLESS=0
 REMOTE_RELEASES_ROOT=/synthetic/releases REMOTE_CURRENT_LINK=/synthetic/current
 FAST_RELEASE_OVERLAY_PATHS=(release.env)
 archive_tar() { :; }
+gzip() { [[ "$FAULT" != compression ]] || return 78; command gzip "$@"; }
+python3() { [[ "$FAULT" != measurement ]] || { echo 'synthetic metadata failure' >&2; return 79; }; command python3 "$@"; }
 harden_remote_release_env_permissions() { :; }
 upload_remote_file() { printf 'upload\n' >> "$EFFECTS"; [[ "$FAULT" != upload ]] || return 72; }
 remote_shell() {
@@ -180,9 +182,14 @@ remote_shell() {
 }
 status=0
 """ + f"run_timed_phase upload_release {owner} || status=$?\n" + "printf 'status=%s\n' \"$status\"\n", root)
-            expected = "72" if fault == "upload" else "73"
+            expected = {"compression": "78", "upload": "72", "extract": "73", "measurement": "0"}[fault]
             check(result.returncode == 0 and f"status={expected}" in result.stdout, f"{owner} lost {fault} failure: {result.stdout} {result.stderr}")
-            check(effects.read_text() == ("upload\n" if fault == "upload" else "upload\nextract\n"), f"{owner} ran an effect after {fault} failure")
+            expected_effects = {"compression": "", "upload": "upload\n", "extract": "upload\nextract\n",
+                               "measurement": "upload\nextract\n" + ("publish\n" if owner == "copy_release_to_remote" else "")}
+            check(effects.read_text() == expected_effects[fault], f"{owner} ran an effect after {fault} failure")
+            if fault in ("compression", "measurement"):
+                check('Release archive bytes:' not in result.stdout and 'synthetic metadata failure' not in result.stderr,
+                      f"{owner} reported incomplete archive bytes or exposed a metadata-only error")
 
     native_inputs = root / "native-inputs"
     native_inputs.mkdir()
@@ -269,6 +276,8 @@ remote_shell() { local script="${1//$UPLOADED_PATH/$ARCHIVE}"; bash -euo pipefai
         result = run(["shell_quote", "archive_tar", "pack_runtime_release", "clone_reused_tiny_release_artifacts", "copy_release_to_remote"],
                      common + transport + "ARBUZAS_RELEASE_ID=complete-fixture\nrun_timed_phase upload_release copy_release_to_remote\n", root)
         check(result.returncode == 0, f"standard runtime delivery failed: {result.stderr}")
+        check(re.findall(r"^Release archive bytes: ([0-9]+)$", result.stdout, re.M) == [str((root / "uploaded.tar.gz.capture").stat().st_size)],
+              "standard delivery did not report the completed archive's actual byte length")
         complete = releases / "complete-fixture"
         for name, payload in retained.items():
             check((complete / name).is_file() and (complete / name).read_bytes() == payload,
@@ -300,6 +309,8 @@ FAST_RELEASE_OVERLAY_PATHS=(release.env workloads/ticket-remote generated/native
 run_timed_phase upload_release copy_fast_release_overlay_to_remote
 """, root)
         check(result.returncode == 0, f"fast artifact overlay failed: {result.stderr}")
+        check(re.findall(r"^Release archive bytes: ([0-9]+)$", result.stdout, re.M) == [str((root / "uploaded.tar.gz.capture").stat().st_size)],
+              "fast delivery did not report the completed archive's actual byte length")
         candidate = releases / "retention-fixture"
         for name, payload in tiny_payloads.items():
             check((candidate / "generated/native" / name).is_file() and (candidate / "generated/native" / name).read_bytes() == payload,

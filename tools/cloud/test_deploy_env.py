@@ -487,6 +487,82 @@ else:
         assert 'Cursor network diagnostic: ' not in result.stdout + result.stderr
         restored()
 
+    # Run the real cleanup on owned Unix sockets even where cloud admission is
+    # Linux-only. The master reports graceful exit or the retained signal fallback.
+    owner = adapter.read_text()
+    cleanup_owner = ''
+    for name in ['bounded', 'stop_command', 'cleanup']:
+        start = owner.index(name + '() {')
+        cleanup_owner += owner[start:owner.index('\n}\n', start) + 3] + '\n'
+    cleanup_bin = root / 'cleanup-bin'; cleanup_bin.mkdir()
+    (cleanup_bin / 'ssh').write_text('''#!/usr/bin/env python3
+import os, socket, sys, time
+mode = os.environ['CLOSE_MODE']
+if mode == 'failed': raise SystemExit(255)
+if mode == 'stalled': time.sleep(30)
+with socket.socket(socket.AF_UNIX) as client:
+    client.connect(sys.argv[sys.argv.index('-S') + 1])
+    client.sendall(b'exit'); client.recv(1)
+''')
+    (cleanup_bin / 'ssh').chmod(0o755)
+    worker = '''import json, pathlib, signal, socket, sys, time
+role, raw, mode = sys.argv[1:]; root = pathlib.Path(raw)
+def record(reason):
+    (root / (role + '-stopped')).write_text(json.dumps({'reason': reason, 'config': (root / 'home/.ssh/config').read_text(), 'runtime': (root / 'runtime').is_dir()}))
+def stopped(*_):
+    record('TERM')
+    if role == 'master' and mode == 'failed': return
+    raise SystemExit(0)
+signal.signal(signal.SIGTERM, stopped)
+if role == 'master':
+    listener = socket.socket(socket.AF_UNIX)
+    listener.bind(str(root / 'runtime' / ('master-' + 'a' * 40) if mode != 'pixel' else root / 'runtime/control/master'))
+    listener.listen(); (root / 'master-ready').touch()
+    while True:
+        client, _ = listener.accept()
+        if client.recv(4) == b'exit':
+            record('exit'); client.sendall(b'1'); raise SystemExit(0)
+else:
+    (root / 'daemon-ready').touch()
+    while True: time.sleep(1)
+'''
+    for mode in ['graceful', 'failed', 'stalled', 'pixel']:
+        case = root / ('cleanup-' + mode)
+        (case / 'home/.ssh').mkdir(parents=True)
+        (case / 'home/.ssh/config').write_text('temporary')
+        (case / 'runtime/control').mkdir(parents=True)
+        (case / 'runtime/original-config').write_text('original')
+        script = '''set -euo pipefail
+ops_native() { "$@"; }
+HOME="$1/home" runtime="$1/runtime" target="$2" port=22 user=fixture host=fixture
+config_changed=1 had_config=1 command_pid='' master_pid='' daemon_pid='' ops_cursor_lock_fd=''
+''' + cleanup_owner + '''
+set -m
+python3 -c "$3" master "$1" "$CLOSE_MODE" &
+worker_pid=$!
+[[ "$target" == pixel ]] || master_pid=$worker_pid
+python3 -c "$3" daemon "$1" "$CLOSE_MODE" &
+daemon_pid=$!
+set +m
+trap cleanup EXIT
+for attempt in {1..100}; do
+  [[ ! -f "$1/master-ready" || ! -f "$1/daemon-ready" ]] || break
+  sleep 0.01
+done
+[[ -f "$1/master-ready" && -f "$1/daemon-ready" ]]
+exit 17
+'''
+        result = subprocess.run(['bash', '-c', script, 'cleanup', str(case), 'pixel' if mode == 'pixel' else 'server', worker],
+                                env=os.environ | {'CLOSE_MODE': mode, 'PATH': str(cleanup_bin) + ':' + os.environ['PATH']},
+                                capture_output=True, text=True, timeout=12)
+        assert result.returncode == 17, (mode, result.stderr)
+        master = json.loads((case / 'master-stopped').read_text())
+        daemon = json.loads((case / 'daemon-stopped').read_text())
+        assert master == {'reason': 'exit' if mode in ['graceful', 'pixel'] else 'TERM', 'config': 'temporary', 'runtime': True}, (mode, master)
+        assert daemon == {'reason': 'TERM', 'config': 'original', 'runtime': True}, (mode, daemon)
+        assert not (case / 'runtime').exists() and (case / 'home/.ssh/config').read_text() == 'original'
+    print('Owned SSH cleanup: graceful server/Pixel close, failed/stalled close fallback, restoration order and nonzero status passed.')
+
     # Cursor, its installer and the lock descriptor checks need native Linux /proc;
     # other hosts still prove the Mac route before stopping.
     if sys.platform != 'linux':
@@ -1039,7 +1115,9 @@ ops_load_credential OPS_SPACETIME_PUBLISH_TOKEN
         report.unlink(missing_ok=True)
         result = invoke(extra={'NETWORK_CALL_REPORT': str(network_calls), 'SESSION_EXIT': session_exit,
                                'AUTH_DEBUG': 'authenticated', 'AUTH_DEBUG_SECRET': leak})
-        calls = [json.loads(line)[0] for line in network_calls.read_text().splitlines() if json.loads(line)[0].startswith('ssh')]
+        calls = [json.loads(line) for line in network_calls.read_text().splitlines()]
+        calls = [call[0] for call in calls if call[0].startswith('ssh')
+                 and not any(left == '-O' and right == 'exit' for left, right in zip(call, call[1:]))]
         assert calls == ['ssh', 'ssh-control', 'ssh-session'], calls
         if session_exit == '0':
             assert result.returncode == 0 and report.exists(), result.stderr
@@ -1081,7 +1159,9 @@ ops_load_credential OPS_SPACETIME_PUBLISH_TOKEN
     assert result.returncode != 0 and not report.exists(), 'Late admission ran the deployment child'
     diagnostic = json.loads(next(line.removeprefix('Cursor network diagnostic: ') for line in result.stderr.splitlines()
                                  if line.startswith('Cursor network diagnostic: ')))
-    calls = [json.loads(line)[0] for line in network_calls.read_text().splitlines() if json.loads(line)[0].startswith('ssh')]
+    calls = [json.loads(line) for line in network_calls.read_text().splitlines()]
+    calls = [call[0] for call in calls if call[0].startswith('ssh')
+             and not any(left == '-O' and right == 'exit' for left, right in zip(call, call[1:]))]
     assert calls == ['ssh', 'ssh-control', 'ssh-session'] and diagnostic['ssh_exit'] == 124, (calls, diagnostic)
     assert 20 <= elapsed < 26, elapsed
     print('Late admission: %.2fs; identity cleanup past the deadline did not delegate.' % elapsed)
