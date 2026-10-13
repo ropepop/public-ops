@@ -6,11 +6,78 @@ This table preserves measured outcomes, including failures. Passing a source che
 
 ## Current proof and targets
 
-### Exact unchanged-artifact reuse
+### Fully cached d117 deployment
+
+| Latest standard Housekeeper deployment | Fully cached Mac | Fully cached Cursor | Qualification |
+| --- | ---: | ---: | --- |
+| Whole command | **24.306051 s** | **61.159 s** | **2.516204710 times Mac (151.6205% slower)**; limit **26.7366561 s**, missed by **34.4223439 s**. Parity target failed. |
+| Included local artifact generation | 4.945 s | 3.259 s | Both 6/6/7 cached markers, no package compilation. |
+| Included compressed upload | 2.703 s | 28.771 s | Exact image/Tiny reuse; this measured small bundle phase completed in under 30 s. |
+| Complete compressed main bundle | 2,015,466 bytes | 2,016,855 bytes | Normal owner output from filesystem metadata before cleanup. |
+| Included image admission | 0.960 s | 1.301 s | Existing exact verification retained on reuse hits. |
+| Included service activation | 1.278 s | 1.671 s | Only Housekeeper recreated. |
+| Included standard validation | 4.364 s | 6.991 s | Selected-service acceptance passed on both. |
+
+Both used clean source `d1171b31ca9b776d33c7bc04f6ea154223b28d39`, public fingerprint `a881c482f23f96b3de220857ed0b4c748416712b55d33ff168257a6c71a60def`, the same required operation/cache conditions and whole-command clock boundaries. This is an **eligible observed fully cached pair**. Both exited 0 with all 25 phases successful; Mac's 19 checks and ROOT's ten independent Cursor checks passed. Releases were Mac `20261013T115137Z` and Cursor `20261013T120320Z`. Fresh image/receipt, Tiny's four files and pinned Mac base, torrent counts/storage and all other 15 containers matched; one torrent was admitted with zero waiting/rejected/requested deletions. Mirror audit 3, guarded pull 0 and clean re-audit 0 preserved all private/other fields. Task connection/config/process cleanup and lock release completed; the existing daemon, stopped Mac engine and shared caches were preserved.
+
+Cursor's command ran **12:03:14-12:04:16 UTC**; its **305 s** assistant turn is separate and has no Mac-turn pair. Both archive lengths came from the pack owner's ordinary output, without a watcher, extra content read/hash, repack or argument inspection. This does not backfill the earlier missing length or prove **41 MB in under 30 seconds**. Codex has now proved standalone Satiksme build/artifact capability, with an enclosing-status caveat and blocked delivery described in [provider proof and gaps](#provider-proof-and-gaps).
+
+<details>
+<summary>All 25 phases in the d117 fully cached pair</summary>
+
+All phases returned `ok`; durations are included in the whole-command clocks.
+
+| Phase | Mac seconds | Cursor seconds |
+| --- | ---: | ---: |
+| resolve_current_release | 0.128 | 0.373 |
+| snapshot_running_services | 2.209 | 4.130 |
+| package_release | 0.749 | 0.605 |
+| build_images | 4.945 | 3.259 |
+| mirror_push | 0.431 | 0.789 |
+| prepare_ticket_permissions | 0.325 | 0.873 |
+| prepare_host | 0.956 | 1.822 |
+| install_config_tools | 0.497 | 0.723 |
+| upload_release | 2.703 | 28.771 |
+| install_meshcentral_cert_runtime | 0.006 | 0.004 |
+| adopt_tiny_vless | 0.008 | 0.004 |
+| render_tunnels | 0.398 | 0.775 |
+| prepare_jellyfin | 0.006 | 0.004 |
+| prepare_compose | 0.584 | 0.880 |
+| load_images | 0.960 | 1.301 |
+| prepare_qbittorrent | 0.006 | 0.004 |
+| activate_services | 1.278 | 1.671 |
+| stabilize_limits | 1.535 | 1.786 |
+| restart_tiny_vless | 0.006 | 0.004 |
+| bootstrap_jellyfin | 0.006 | 0.004 |
+| publish_qbittorrent | 0.005 | 0.004 |
+| publish_jellyfin | 0.006 | 0.003 |
+| validate_release | 4.364 | 6.991 |
+| commit_tiny_vless | 0.006 | 0.004 |
+| post_deploy_maintenance | 0.627 | 0.522 |
+
+</details>
+
+<details>
+<summary>Current source checks, connection and useful Git handover</summary>
+
+| Operation | Actual clock | Qualification |
+| --- | ---: | --- |
+| Ordinary infrastructure / logging checks | 151.676600 / 20.421664 s | Cleanup/archive-metric source checks passed; separate from deployment. |
+| Satiksme service source check | 11.56 s | Passed; source-copy recipe remains 98 lines with 11 additions/11 deletions. |
+| Cursor connection-only command on `07b85993` | 5.438759 s | 11:45:16-11:45:21 UTC; passed; SSH config/runtime/processes cleaned and lock released. No Mac pair or full-deploy timing. |
+| Cursor useful mirror-source handover | 2.565424 s | 12:23:47-12:23:50 UTC, exit 0; the two accepted mirror paths reached shared `main` as `5695c7ad0cbaf6d1c7bd6a763446c6af37d30f08`, remote equal/ahead 0/incoming 0/clean. |
+
+The Git assistant turn was 74 s, separate from its command. ROOT independently received the commit, verified release metadata byte equality and manifest differences limited to the pull timestamp. This is useful normal source handover, not isolated push throughput, a provider-paired timing or a whole development journey. Historical Git/access rows remain below.
+
+</details>
+
+## Historical deployment observations
+
+### Earlier changed-package artifact reuse
 
 Saved source `59c9547a8d7fe26f3ff93bfeb71fcb85ed7b81b1` completed one standard Housekeeper deployment on each machine. Both compiled the changed `arbuzas-tools` package once, retained dependency/layer caches with 3/6/7 cached markers, and hit exact image/Tiny reuse. Their clean source, public fingerprint `0cd32128c6a7567f424231f5828d74ff536211c72660550b52a8e6539d69c8cc`, required operation and whole-command clock boundaries match. Independent acceptance closed: this is an **eligible observed changed-package pair**, not a fully warm pair.
 
-| Latest artifact-reuse standard Housekeeper deployment | Mac, changed tools | Cursor, changed tools | Qualification |
+| Earlier artifact-reuse standard Housekeeper deployment | Mac, changed tools | Cursor, changed tools | Qualification |
 | --- | ---: | ---: | --- |
 | Whole command | **70.931259 s** | **91.155 s** | **1.285117468 times Mac (28.51% slower)**; limit **78.0243849 s**, missed by **13.1306151 s**. Parity target failed. |
 | Included local artifact generation | 48.382 s | 29.200 s | Each compiled `arbuzas-tools` once; Tiny and Housekeeper had no package compilation. |
@@ -26,10 +93,10 @@ Cursor's command ran **11:11:16-11:12:47 UTC**, exited 0 with all 25 phases succ
 
 Both mirror closures passed audit 3, guarded pull 0 and clean re-audit 0. Relative to Mac's accepted release, only Cursor's release ID changed; relative to saved HEAD, three public identity fields changed. All private and other release fields stayed equal. Runtime/source ownership returned to ROOT; the temporary Mac engine was stopped, caches/global context preserved, and Cursor's task connection removed with its existing Docker daemon preserved.
 
-Included cloud upload fell **146.780 to 21.233 s (85.5341%)**; Mac's actual main payload fell **11,162,077 to 2,015,374 bytes (81.9445%)**. These are observed changes from the earlier runtime-only pair. No current cloud byte-size reduction is measured, and these changed-package whole clocks are not a qualified comparison with the earlier fully warm pair. The current parity target failed; **41 MB in under 30 seconds remains unproved**.
+Included cloud upload fell **146.780 to 21.233 s (85.5341%)**; Mac's actual main payload fell **11,162,077 to 2,015,374 bytes (81.9445%)**. These are observed changes from the earlier runtime-only pair. No cloud byte-size reduction was measured in this pass, and these changed-package whole clocks are not a qualified comparison with fully warm pairs. This pair missed the parity target; **41 MB in under 30 seconds remained unproved**.
 
 <details>
-<summary>All 25 phases in the unchanged-artifact reuse pair</summary>
+<summary>All 25 phases in the earlier changed-package reuse pair</summary>
 
 All phases returned `ok`; durations are included in the whole-command clocks.
 
@@ -71,7 +138,7 @@ Saved source `2b414d9be88e8fb45a780eae5f0a4fc96858d8d2` packs only the runtime m
 | --- | ---: | ---: | --- |
 | Whole command | **24.709 s** | **179.584 s** | Eligible observed pair: cloud is **7.268 times Mac** and exceeds the **27.1799 s** limit. Parity target failed. |
 | Included local artifact generation | 4.782 s | 3.301 s | Both sets of three builds were fully cached: 6/6/7 steps, zero package compilation. |
-| Included compressed upload | 3.085 s | 146.780 s | Existing upload owner; the cloud 30-second transfer target remains unmet. |
+| Included compressed upload | 3.085 s | 146.780 s | Existing upload owner; that warm cloud upload exceeded 30 seconds. |
 | Complete compressed main bundle | 11,162,077 bytes | 11,178,036 bytes | Actual upload-owner lengths; no bundle reread or repack. |
 | Included image admission | 0.939 s | 1.294 s | Completed images verified and loaded. |
 | Included service activation | 1.308 s | 1.634 s | Only Housekeeper recreated. |
@@ -184,7 +251,7 @@ All phases returned `ok`; these durations are included in their whole-command cl
 
 Source `77bc94c67fdd152fce38ad4f0a1ac908a89f678e`: both real compressed standard deployments passed with exit 0 and all 25 phases successful. Both actual observations are preserved below; their inputs/caches do not establish eligible parity.
 
-| Current measured operation | Mac | Cursor | Target/status |
+| Earlier measured operation | Mac | Cursor | Target/status |
 | --- | ---: | ---: | --- |
 | Whole compressed standard Housekeeper deployment | **86.241** | **262.246** | An eligible Mac pair would set a **<=94.8651 s** cloud limit; these source/cache conditions are not eligible. No parity win. |
 | Included local artifact generation | 65.839 | 2.640 | Mac compiled; Cursor's Docker layers were all cached. No compiler-speed comparison. |
@@ -214,24 +281,29 @@ The user accepts the San Jose-Riga routing tradeoff. This acceptance does not ch
 | Public Open latest, admission to final result | 10.379219 | ROOT-observed real successful production flow. Provider origin is not paired with a Mac/cloud timing baseline. |
 | Subsequent user registration | 4.538 | ROOT-observed real successful production registration. Not a provider-paired phone benchmark. |
 
-## Provider-blocked gaps
+## Provider proof and gaps
 
 | Provider/operation | Actual measured evidence | Gap |
 | --- | --- | --- |
+| Codex standalone Satiksme Make build on `d1171b31` | **359.363928231 s, Make exit 0**; five cache hits and real Go/Rust compilation | Successful local image/artifact capability; outer command-tool status 1 remains unexplained. Default `unknown`/`nogit` metadata, no canonical receipt or paired comparator. |
 | Codex artifact-only generation | 217.497359 s; source after `ae9`, mixed cache | Build-only proof; no eligible current Mac pair. |
 | Codex server delivery | Stopped by the managed network-policy owner | Normal supported delivery access is unavailable; no deployment time or completed parity is claimed. |
 | Codex Satiksme build on `ec06722d` | 84.936 s, exit 102; one cached step and fresh base downloads | Builder storage exhausted at `COPY workloads/shared-web`. The apt stage passed; Go download was cancelled and Cargo was not reached. No completed image or runtime certificate-file check. |
 | Codex Tuvuma build on `ec06722d` | Not attempted | The bounded pass stopped on the preceding storage failure. No timing is invented. |
 
-The failed managed build used the offered local Docker builder with `vfs`.
+The d117 standalone build ran **12:04:26.675219392-12:10:26.051476792 UTC** on approved public staging without server access. Its Linux amd64 image measured **160,924,112 bytes**; isolated inspection exited 0 for six executables, readable CA bundle and temporary-secret absence. The enclosing command tools reported exit 1 for build and inspection, although retained wrappers ended with captured status 0 and no failed step or termination trace explained the outer statuses. No rerun occurred. Sessions terminated with automatic container removal; background processes and owned staging/helper/CID were absent, while the image and shared caches were preserved. This is successful build/artifact proof with an enclosing-status caveat, not a clean canonical deployment.
+
+The first d117 canonical-preparation attempt started no build: the retained temporary driver/native validator was absent and its path needed unavailable server runtime metadata. It was not a compiler failure. Assistant turns of **239.978 s** for preparation, **1003.756 s** for the build task and **110.506 s** for diagnosis are separate from the measured Make command and have no Mac pair.
+
+The earlier failed managed build used the offered local Docker builder with `vfs`.
 Its owned contexts were removed; no probe images or containers existed, and
 shared caches were preserved. Source checks for the seven build recipes and
-three developer callers passed; complete managed-cloud build acceptance remains
-open without a fresh successful build.
+three developer callers passed. The later standalone build above proves
+compiler/artifact capability; canonical deployment acceptance remains open.
 
 Before cleanup, the live read-only Codex diagnostic found Docker **28.4 / API 1.51**, with `vfs` at `/var/lib/docker` on the root overlay. That filesystem reported **0 available bytes**, total **33,770,192,896**, used **32,827,494,400**, and **1,483,190 free inodes**. The visible Docker inventory contained one 4.421 MB image and 53 build-cache entries totaling 385.6 MB; it does not explain all root-filesystem usage. No supported capacity or driver control was offered. That diagnostic attempted no build, prune, setting change or connection; the 84.936 s / exit 102 failed build remains a failure.
 
-The subsequent bounded cleanup first removed one proven Go source-COPY cache leaf, reclaiming **922,972,160 physical bytes**, then exactly eight further proven source-COPY leaves, reclaiming **12,869,017,600 physical bytes**. Across the eight-leaf step, task-available space rose **130,908,160 to 12,999,925,760 bytes**, physical free space **1,865,670,656 to 14,734,688,256 bytes**, and cache inventory changed **52 to 44 entries / 385,543,697 to 383,629,080 logical bytes**. All other cache/image identities and base/toolchain/WORKDIR parents were preserved. Capacity was recovered, but no fresh build followed: new build acceptance remains open and the original failed build is unchanged.
+The subsequent bounded cleanup first removed one proven Go source-COPY cache leaf, reclaiming **922,972,160 physical bytes**, then exactly eight further proven source-COPY leaves, reclaiming **12,869,017,600 physical bytes**. Across the eight-leaf step, task-available space rose **130,908,160 to 12,999,925,760 bytes**, physical free space **1,865,670,656 to 14,734,688,256 bytes**, and cache inventory changed **52 to 44 entries / 385,543,697 to 383,629,080 logical bytes**. All other cache/image identities and base/toolchain/WORKDIR parents were preserved. Capacity was recovered; the subsequent d117 standalone build passed, while the original failed build remains unchanged.
 
 <details>
 <summary>Eight-leaf cleanup clocks</summary>
@@ -358,10 +430,10 @@ No private ticket identity, date, code, screenshot, account data, journal conten
 
 - The cloud packaging failure remains 27.586034 s above. The old Mac installed-app reference failed in 0.7467205 s before its corrected 6.616861625 s proof; failure is not zero-time success.
 - Earlier bounded Android capacity attempts remain failures: 32.814 s setup/permission failure; 219.216260941 s observer/setup failure; 361.2372747170011 s attempt with an actual OOM kill. The last contained setup 248.502 s and check 112.735 s. These are private cloud capacity experiments, not completed server Android development or current speed references.
-- Earlier `77bc94c` compressed deployments and independent one-torrent acceptance completed, but their differing public-source fingerprints/cache classes prevent parity comparison. The latest `59c9547a` changed-package pair is eligible and misses the 1.10 limit; its 21.233 s cloud upload has unavailable bundle length and does not prove the 41 MB transfer target. Codex recovered capacity without a fresh build, and managed TCP delivery remains externally blocked.
+- Earlier `77bc94c` compressed deployments and independent one-torrent acceptance completed, but their differing public-source fingerprints/cache classes prevent parity comparison. The current d117 fully cached pair is eligible and misses the 1.10 limit; its 2,016,855-byte / 28.771 s cloud upload does not prove the 41 MB transfer target. The older `59c9547a` Cursor upload length remains unavailable. Codex's standalone build passed with the unexplained enclosing-status caveat; canonical managed TCP delivery remains externally blocked.
 - No complete timed develop -> useful publish -> artifact generation -> deployment -> normal handover journey exists. No aggregate is inferred by adding overlapping rows. A truly cold provider workspace/toolchain comparison and an isolated real Git push clock are also absent; the observed snapshot startup and useful publication clocks remain valid at their stated scope.
 
-The remaining entries are evidence limits, not instructions to repeat benchmarks. The user accepts the routing tradeoff. A future parity claim would still require equivalent consumed public inputs/cache conditions and whole-clock boundaries. Distinct artifact-family delivery and a complete useful journey have not been measured under one current qualified flow. Codex delivery still requires supported normal network access. No broad new matrix, artificial phone installation or additional deployment was performed for this update.
+The remaining entries are evidence limits, not instructions to repeat benchmarks. The user accepts the routing tradeoff. Other artifact-family deployments and a complete useful journey remain unmeasured as current eligible provider/Mac pairs. Codex delivery still requires supported normal network access. A ten-file payload reduction remains pending; at the observed remaining clocks, removing the entire 28.771 s upload leaves **32.388 s**, already above the **26.7366561 s** limit, so payload reduction alone would not achieve parity.
 
 ## Procedure, records and history
 

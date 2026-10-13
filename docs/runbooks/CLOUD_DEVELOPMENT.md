@@ -97,6 +97,11 @@ Prepare missing deployment build tools with `bash tools/cloud/setup.sh infra`;
 | Receive, verify and run completed artifacts | Server |
 | Provide VPN, network grants and authentication | Existing local or provider access owner |
 
+Satiksme's existing Docker recipe collects Rust/shared source in a scratch
+stage, then copies it together into the Rust build stage. This preserves its
+input set and build commands while avoiding repeated source-copy snapshots
+inside the full compiler base.
+
 Local builds require Docker, Buildx and an accessible Unix-socket engine for
 Linux amd64. Deployment export also requires `docker image save --platform`. Reuse the offered healthy engine or
 existing Mac engine, including an existing default Colima socket. Preserve its
@@ -386,6 +391,12 @@ Tiny programs and two receipts only when their modes, lengths and hashes match,
 rechecking the pinned base and staged copies before publication. A cache miss
 uses the normal transfer; the active development machine still generates
 artifacts, and existing upload, staging and activation checks remain in force.
+
+After successful compression, the pack owner emits `Release archive bytes: N`
+from filesystem metadata before cleanup. Record that normal output with the
+deployment receipt; a missing line remains unavailable, and length alone does
+not prove completed delivery. Current measurements live in
+[Cloud acceptance and timings](CLOUD_UNIFIED_TRIAL.md).
 
 Private release metadata, host mirrors and deployment credentials stay outside
 the staged build context. Deployment and rollback refuse missing artifacts before
