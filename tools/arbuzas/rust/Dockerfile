@@ -7,7 +7,15 @@ ARG ARBUZAS_NATIVE_PACKAGE=arbuzas-tools
 ARG ARBUZAS_NATIVE_BINS=arbuzas-docker-gc
 RUN --mount=type=cache,id=arbuzas-tools-registry,target=/usr/local/cargo/registry \
     --mount=type=cache,id=arbuzas-tools-target,target=/src/target \
-    set -eu; set --; \
+    --mount=type=secret,id=proxy_ca \
+    --mount=type=secret,id=proxy_ca_bundle \
+    --mount=type=tmpfs,target=/build-trust \
+    set -eu; \
+    if [ -s /run/secrets/proxy_ca ]; then \
+      { if [ -s /run/secrets/proxy_ca_bundle ]; then cat /run/secrets/proxy_ca_bundle; else cat /etc/ssl/certs/ca-certificates.crt; fi; cat /run/secrets/proxy_ca; } > /build-trust/ca.pem; \
+      export CARGO_HTTP_CAINFO=/build-trust/ca.pem; \
+    fi; \
+    set --; \
     for program in $ARBUZAS_NATIVE_BINS; do set -- "$@" --bin "$program"; done; \
     cargo clean --release --package "$ARBUZAS_NATIVE_PACKAGE"; \
     cargo build --locked --release -j 1 "$@"; \

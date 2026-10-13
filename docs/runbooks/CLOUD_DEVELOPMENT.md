@@ -99,6 +99,11 @@ Cursor's existing Start hook remains the daemon owner; the protected keyboard
 gate keeps its separate prerequisites. Preserve managed proxy and CA trust.
 Missing engine access or unsupported platform capabilities stop artifact work;
 source checks alone do not prove cloud deployment readiness or timing parity.
+For the native operator and Housekeeper recipes, managed builds forward the
+provided `CODEX_PROXY_CERT` and outer system bundle as build secrets. Cargo uses
+their combined trust only in an ephemeral build mount; certificates never enter
+the generated program or runtime image. Mac builds without that input retain
+their ordinary certificate trust.
 
 Codex's socat prerequisite uses the managed runtime skill installer. The
 resource-only fallback, `tools/cloud/ensure-socat.sh`, is the supplied

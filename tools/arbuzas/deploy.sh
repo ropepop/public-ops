@@ -423,6 +423,11 @@ require_cmd() {
 
 local_docker() {
   local endpoint="${DOCKER_HOST:-}"
+  if [[ "${1:-} ${2:-}" == 'buildx build' && -n "${CODEX_PROXY_CERT:-}" ]]; then
+    [[ -r "${CODEX_PROXY_CERT}" && -r /etc/ssl/certs/ca-certificates.crt ]] || { echo 'The supplied build CA and combined system trust bundle must be readable' >&2; return 1; }
+    set -- "$1" "$2" --secret "id=proxy_ca,src=${CODEX_PROXY_CERT}" \
+      --secret id=proxy_ca_bundle,src=/etc/ssl/certs/ca-certificates.crt "${@:3}"
+  fi
   require_cmd docker || return $?
   if [[ -z "${endpoint}" ]]; then
     endpoint="$(docker context inspect "${DOCKER_CONTEXT:-$(docker context show)}" --format '{{.Endpoints.docker.Host}}')" || return $?
@@ -6461,8 +6466,10 @@ case "${action}" in
     fi
     mirror_changed_paths_file="$(mktemp "${TMPDIR:-/tmp}/arbuzas-host-mirror-changed.XXXXXX")"
     DEPLOYMENT_TIMING_EXIT_CLEANUP_PATH="${mirror_changed_paths_file}"
-    run_timed_phase package_release prepare_deploy_release_payload
-    run_timed_phase build_images prepare_local_release_artifacts
+    if ! run_timed_phase package_release prepare_deploy_release_payload || \
+        ! run_timed_phase build_images prepare_local_release_artifacts; then
+      exit 1
+    fi
     run_timed_phase mirror_push run_host_mirror_push "${mirror_changed_paths_file}"
     run_timed_phase prepare_ticket_permissions prepare_remote_ticket_runtime_permissions
     if [[ "${VALIDATION_PROFILE}" == "fast" ]]; then
