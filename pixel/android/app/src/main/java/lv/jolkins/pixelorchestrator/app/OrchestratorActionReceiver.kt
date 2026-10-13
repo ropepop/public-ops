@@ -8,16 +8,16 @@ import android.os.Process
 import android.util.Log
 import lv.jolkins.pixelorchestrator.app.ticket.TicketStreamService
 
+internal fun ticketAdoptionSenderVerified(sdk: Int, uid: Int, flags: Int): Boolean =
+  sdk >= 34 && (uid == Process.ROOT_UID || uid == Process.SHELL_UID ||
+    // Android 16 strips this hidden flag from every sender except root/shell before delivery.
+    (sdk == 36 && uid == Process.INVALID_UID && (flags and 0x00400000) != 0))
+
 class OrchestratorActionReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent?) {
-    if (!isTrustedSender()) {
-      Log.w(TAG, "command_rejected reason=untrusted_sender uid=${senderUidForLog()}")
-      return
-    }
     val action = OrchestratorShellCommand.normalizeAction(intent?.getStringExtra(OrchestratorShellCommand.EXTRA_ACTION))
     if (action == "ticket_adopt_current") {
-      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE ||
-        senderUidForLog() !in setOf(Process.ROOT_UID, Process.SHELL_UID)) {
+      if (!ticketAdoptionSenderVerified(Build.VERSION.SDK_INT, senderUidForLog(), intent?.flags ?: 0)) {
         Log.w(TAG, "command_rejected reason=adoption_sender_unverified")
         return
       }
@@ -29,6 +29,10 @@ class OrchestratorActionReceiver : BroadcastReceiver() {
       if (!TicketStreamService.adoptCurrentIfRunning(runId)) {
         Log.w(TAG, "command_rejected reason=adoption_owner_inactive")
       }
+      return
+    }
+    if (!isTrustedSender()) {
+      Log.w(TAG, "command_rejected reason=untrusted_sender uid=${senderUidForLog()}")
       return
     }
     val component = intent?.getStringExtra(OrchestratorShellCommand.EXTRA_COMPONENT)?.trim().orEmpty()
