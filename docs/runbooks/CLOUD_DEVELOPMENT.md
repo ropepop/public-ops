@@ -75,54 +75,6 @@ commands in a fresh cloud shell; it does not load private credentials.
 | `pixel`, `all` | All Pixel profiles; all active source profiles |
 | `pixel-keyboard-container` | Separate isolated process gate requiring running Docker |
 
-### Server source checks
-
-```bash
-bash tools/cloud/check.sh --server housekeeper
-```
-
-The server route accepts one ordinary profile from the table, including
-`ticket-web`; `all`, `pixel` and the protected keyboard container gate remain
-separate. It uses the existing cloud/Mac server admission owner and repository
-credential files. The admitted child opens the staged source payload after the
-SSH identity probe, so that probe cannot consume its input. No credential,
-session, original Git configuration, remote, hook, host mirror or cloud build
-cache is sent to the server, and the isolated check has no Git publishing
-authority.
-
-The public source catalogue retains the real source commit, all required
-historical comparison files, Git modes, staged changes, deletions and permitted
-relative links. Native Git transports commit/tree metadata and only explicitly
-admitted public blobs. A missing required public blob fails before admission or
-transfer. Receiver-local archive attributes exclude private historical paths;
-they never hide a missing admitted public file. Ordinary setup/check recipes and
-their genuine partial Git fixture clones remain unchanged.
-
-The isolated image pins official Rust 1.94.0 on Debian, with system prerequisites
-baked into the image. Setup/check runs as UID/GID 1001, with read-only Rust tools
-and its own user cache. The public input, fresh work directory and dedicated
-tool cache are its only directory bindings. It has one CPU, no swap allowance,
-256 processes, a 256 MiB temporary filesystem, a read-only image and no extra
-capabilities, host networking, published ports or production Docker socket.
-Image creation uses the legacy builder's explicit CPU/memory flags and verifies
-the actual CPU and memory limits before installation; an unsupported builder fails.
-Creating a missing declared image disables layer reuse so that this check really
-runs. The accepted whole image may be reused. Build commands request CPU, memory
-and swap limits. The other listed isolation settings apply to the check container.
-Image pulls and Docker daemon allocations remain outside these limits.
-This resource boundary still requires native server acceptance before use.
-
-Ordinary profiles request 1 GiB; Android preserves its real 4 GiB JVM requirement.
-Admission requires the requested memory plus 512 MiB of available memory, and
-at least 8 GiB free disk. The current 4 GiB server cannot admit that Android request.
-Disk and memory reserves are monitored, not filesystem quotas. Image creation
-has a 900-second stage deadline, setup/check 1800 seconds, and cleanup has its own
-bound. Source work and the owned container disappear on exit; the declared
-public image and tool cache remain. A failed cleanup remains failed. Fresh
-workspaces do not retain compiled targets, so comparisons must distinguish this
-cold build work from Mac checks with compiled caches. Whole-command timings
-include export, authentication, transfer, setup/check and cleanup.
-
 Changes to deployment behavior need `infra` and `logging`; `all` already
 runs reporting integration once. Retired modules are excluded. Checks may
 regenerate tracked assets: inspect their diff before saving.
