@@ -48,6 +48,12 @@ pipeline activation failure exercised automatic rollback; both corrected Rust
 and Go releases passed server admission and health with read-only release mounts.
 The wider operations, Android, server and database migrations remain pending.
 
+The memory reporter is also standard-library Go. Its ordinary local installation
+passed on the host with the existing timer, report validator and permissions;
+application containers remained unchanged. Generated Go binaries are excluded
+from release inputs, and both active Go producers ignore persisted compiler
+settings. The remaining operations programs are still transitional Rust.
+
 ## Artifact and acceptance contract
 
 Build changed components and affected dependencies only. Keep browser assets,

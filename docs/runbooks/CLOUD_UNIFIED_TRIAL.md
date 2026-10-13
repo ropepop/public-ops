@@ -6,6 +6,60 @@ This table preserves measured outcomes, including failures. Passing a source che
 
 ## Current proof and targets
 
+### Go memory reporter: local build and host installation
+
+Saved source `006bdc215605d00119216598ad955108475971c0` replaces the
+memory reporter with standard-library Go. Existing commands, report fields and
+values, text/metrics, three individually atomic 0644 snapshots, timer paths and
+the eight installed configuration-tool receipt remain unchanged. The independent
+report validator remains Rust for its later migration.
+
+| Memory reporter operation | Mac | Cursor | Codex | Qualification |
+| --- | ---: | --- | --- | --- |
+| Final native/Linux build and 36-case CLI gate | **1.10 s** | Not measured | Not measured | Warm inherited toolchain/cache; not a cold benchmark. |
+| Required infrastructure gate | **154.47 s** | Not measured | Not measured | Natural run before final focused fixes; affected packaging, compiler-isolation and reporter checks passed afterward. |
+| Logging gate | **19.95 s** | Not measured | Not measured | Existing profile. |
+| Focused Housekeeper gate after build-isolation fix | **5.70 s** | Not measured | Not measured | Same 58 daemon scenarios. |
+| Whole ordinary reporter installation | **25.653434 s** | Not measured | Not measured | Includes local Go build, transitional native Rust validator build, delivery, installation and live validation. |
+
+The installation clock was `21:06:46.462598–21:07:12.115999Z`, exit 0.
+The server received and ran the completed Linux amd64 executable; it did not
+compile. Installed SHA256
+`0a3b56ca1cfad3a604c2ebc525bcc67840098345ed5939c1e2851faf73ddc853`
+matched the local artifact: 2,154,658 bytes, mode 0755, existing regular-user
+ownership. All three fresh reports were root-owned 0644, the independent
+validator accepted the JSON, and the enabled timer was active with last exit 0.
+The main release remained `20261013T202715Z`; all 15 main containers and the
+separate VPN container retained their identities. Mirror audits before and after
+installation were clean, so no reconciliation pull was needed.
+
+The saved Rust executable and Go passed 126 bounded comparisons and broken-pipe
+handling; the real Linux reporter passed its 36 CLI cases. The dedicated Linux
+delivery fixture passed twice, including the actual ELF receiver, reports and
+permissions. Its broader pre-existing configuration/cancellation fixture did
+not complete cleanly under local amd64 emulation; a bounded diagnostic timed out
+before cancellation. No guards were weakened and its owned container/processes
+were removed. This gap is separate from the verified real-host installation.
+
+Review caught generated Go binaries entering ordinary staging and persisted Go
+settings bypassing an empty `GOFLAGS`. Both are fixed in the existing owners.
+The actual staging/fingerprint regression failed before and passed after repair;
+a real compiler using private synthetic persisted settings reproduced the old
+overlay failure, then both Go producers and Makefiles passed with `GOENV=off`.
+Earlier Housekeeper isolation evidence covered process environment settings;
+this batch closes the persisted-settings gap. Proxy/cache environment and the
+existing component manifest remain unchanged.
+
+| Single host oneshot observation | Prior Rust | Go | Qualification |
+| --- | ---: | ---: | --- |
+| Executable size | 599,344 bytes | 2,154,658 bytes | Actual installed files. |
+| Last service duration | 48.039 ms | 46.319 ms | Natural timer versus installation validation; different live inputs, not an eligible benchmark pair. |
+| Last service CPU usage | 27.355 ms | 32.258 ms | Systemd accounting for the complete oneshot. |
+| Last service memory peak | 1,884,160 bytes | 3,493,888 bytes | Single systemd observations, including the existing shell/hostname owner. |
+
+Go simplifies the reporter's compiler/dependency path but increases its executable
+and observed memory footprint. These samples do not establish a runtime speed win.
+
 ### Housekeeper Go: local compilation and production cutover
 
 Mac release `20261013T201148Z` runs clean source
