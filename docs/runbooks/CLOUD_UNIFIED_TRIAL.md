@@ -24,10 +24,10 @@ public fingerprint `d73a41a5aa42bcd6b529181418fcb69aff2d9c5a12a1b48f740a5f7f019b
 | First public Go deployment | **105.946414 s, failed** | Not measured | Not measured | Source `a01fa62a`; actual Linux receiver passed, then an old curl-only retired-route check failed. Exact prior images restored; subsequent public 200/private-health 401 independently verified. |
 | Actual Alpine retired-route check | **0.765483 s** | Not measured | Not measured | Corrected source-generated check uses existing wget, requires both retired POST routes to return 410, and submits no phone action. |
 | Infrastructure profile after that correction | **196.540685 s** | Not measured | Not measured | Exit 0; no product, browser or database source changed. |
-| Corrected whole standard deployment | **85.628144 s** | Not measured | Not measured | Exit 0; all existing owner phases passed; active Mac builds, server receives/runs. |
-| Included build/package / upload / receiver / activation / validation | **10.132 / 3.608 / 3.992 / 14.577 / 37.726 s** | Not measured | Not measured | Nested phases, not additive journey clocks; release archive 6,901,592 bytes. Upload includes packing/verification, not isolated throughput. |
-| Independent live release/runtime proof | **2.527689 s** | Not measured | Not measured | All five served release facts, exact program/CA/manifest, protected UID1001 runtime, public 200/private-health 401; all 11 nonselected containers retain exact identity/image. |
-| Guarded mirror audit / pull / clean re-audit | **0.803562 / 0.446843 / 0.512843 s** | Not measured | Not measured | Exactly the three public release fields and manifest entry changed; all other private lines preserved. |
+| Corrected whole standard deployment | **85.628144 s** | **820.716159 s** | Not measured | Exit 0. Cursor wrapper 2026-10-14T15:35:51Z–15:49:32Z; owner total 813.638 s. Different consumed fingerprint, archive and cache, so not an eligible speed pair. |
+| Included build/package / upload / receiver / activation / validation | **10.132 / 3.608 / 3.992 / 14.577 / 37.726 s** | **19.239+0.931 / 690.189 / 5.211+2.415 / 17.732 / 47.217 s** | Not measured | Nested phases, not additive. Cursor order is build_images+package / upload / load_components+load_images / activate / validate. Archive 43,111,759 bytes. |
+| Independent live release/runtime proof | **2.527689 s** | **7.310214 s** | Not measured | Cursor figure includes wrapper admission and container inventory. Public livez served all five facts; page 200; private health 401; program/CA/manifest matched; UID 1001. |
+| Guarded mirror audit / pull / clean re-audit | **0.803562 / 0.446843 / 0.512843 s** | **6.313502 / 6.426011 / 6.187426 s** | Not measured | Cursor figures include wrapper admission. Audit exit 3 on `release.env` only. Three public fields and two manifest fields changed. Re-audit clean. |
 
 The one-line test scope correction retains every active Go package and all
 original assertions without changing the historical oracle or product behavior.
@@ -37,6 +37,26 @@ its login, mounts Arrow, uses the intended app asset release, and presents
 921 ms and 1,652 ms observed visual age; no browser errors. Ticket state was
 registered at this observation, so unchanged user activity is not claimed.
 These are current source/runtime/browser results, not cross-provider speed parity.
+
+Cursor then deployed `ticket_remote` from shared `4282c59fd0722dd07ba257bc63c4e1a3a2ea1b76`.
+The mirror permissions owner restored the private checkout mode before packaging.
+Release `20261014T153557Z` is clean source fingerprint
+`9a3b0e0a7c098deaf181cae6084f05997d10452e0fa820d58802664f7f4805f9`,
+build time `2026-10-14T15:36:34Z`. Rust tool-image steps were cached. The
+phone-bridge Debian base was extracted and its packages downloaded. Go
+downloaded webpush-go v1.4.0, jwt/v5 v5.2.1 and x/crypto v0.31.0. The Alpine
+CA artifact was cached, and the retained Tiny-VLESS programs were reused. The
+log did not record selected-image reuse. Public livez served the five release
+facts above; the HTML page returned 200 without those headers, and
+`/api/v1/health` returned 401. The running program, CA and manifest hashes
+matched the local receipt. The process is UID 1001, read-only, with all
+capabilities dropped. `ticket_remote` had restart count 1 and was healthy.
+Activation also recreated the Ticket tunnel, sidecar and phone bridge; the
+phone-bridge image changed. Twelve other container identities were unchanged.
+`satiksme_analyzer` kept its container and was unhealthy at the post check.
+The approved Ticket token opened a disposable signed-in page: authenticated,
+subscription ready, zero console and page errors, and a presented video
+socket. The screenshot was removed. No phone action was submitted.
 
 The separate complete private Ticket TypeScript database candidate passed its
 cached typecheck/build/native-generation POC in **2.040467 s**: **0.923201 /
