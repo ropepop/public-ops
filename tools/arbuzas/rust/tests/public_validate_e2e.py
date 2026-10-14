@@ -42,7 +42,7 @@ def sql_rows(rows):
              'rows': [[row[key] for key in keys] for row in rows]}]
 
 
-def execute_caller(script, binary, workload, kind, directory, root_url, database, page, expected=True):
+def execute_caller(script, binary, workload, kind, directory, root_url, database, page, expected=True, container_http=None):
     """Execute the actual generated shell, temporary files, and native CLI.
 
     Only the HTTPS address is remapped to this fixture's loopback HTTP peer.
@@ -61,6 +61,18 @@ def execute_caller(script, binary, workload, kind, directory, root_url, database
     helper.chmod(0o755)
     owned = directory / 'caller-temporary'; owned.mkdir(exist_ok=True)
     quoted = shlex.quote
+    compose = 'compose() { [[ "$1 $2 $3 $4 $5" == "exec -T ' + workload + '_bot sh -lc" ]]; shift 3; "$@"; }'
+    if container_http is not None:
+        # Only the container's installed HTTP tool is modeled; the shell, GET and native privacy owner are real.
+        container = directory / ('container-' + container_http); container.mkdir(exist_ok=True)
+        client = container / container_http
+        client.write_text('#!' + sys.executable + '\nimport sys,urllib.request\na=sys.argv[1:]\n' +
+                          ('assert a[:-1]==["-fsS"]\n' if container_http == 'curl' else 'assert a[:-1]==["-q","-T","8","-O","-"]\n') +
+                          'assert a[-1]==' + repr(root_url + '/') + '\n' +
+                          'with urllib.request.urlopen(a[-1],timeout=8) as response: sys.stdout.buffer.write(response.read())\n')
+        client.chmod(0o755)
+        compose = 'compose() { [[ "$1 $2 $3 $4 $5" == "exec -T ' + workload + '_bot sh -lc" ]]; shift 3; ' + \
+                  '/bin/bash --noprofile --norc -c \'PATH="$1"; eval "$2"\' fixture ' + quoted(str(container)) + ' "$3"; }'
     program = function + '\n' + '\n'.join([
         'PUBLIC_VALIDATE_REMOTE_TOOL=' + quoted(str(helper)),
         'ARBUZAS_' + workload.upper() + '_BOT_HOSTNAME=fixture.invalid',
@@ -70,7 +82,7 @@ def execute_caller(script, binary, workload, kind, directory, root_url, database
         '_tunnel" ]]; local generated="$3"; bash -n <<< "$generated"; ( set -e; eval "$generated"; ); }',
         'wait_until_ok() { "$@"; }',
         'wait_until_ok_for() { [[ "$1" == 240 ]]; shift; "$@"; }',
-        'compose() { [[ "$1 $2 $3 $4 $5" == "exec -T ' + workload + '_bot sh -lc" ]]; shift 3; "$@"; }',
+        compose,
         name + ' ' + quoted(str(ROOT)),
     ])
     env = os.environ | {'TMPDIR': str(owned)}
@@ -244,7 +256,8 @@ def main():
                         assert not trace, 'invalid configuration reached HTTP'
                 assert observations == [expected]*len(commands), (workload, name, observations)
                 if name == 'populated' and args.deploy:
-                    execute_caller(args.deploy, binary, workload, 'anonymous_data_denial', directory, f'http://127.0.0.1:{server.server_port}', f'http://127.0.0.1:{server.server_port}', page)
+                    for container_http in ('curl', 'wget') if workload == 'train' else (None,):
+                        execute_caller(args.deploy, binary, workload, 'anonymous_data_denial', directory, f'http://127.0.0.1:{server.server_port}', f'http://127.0.0.1:{server.server_port}', page, container_http=container_http)
                     denied = execute_caller(args.deploy, binary, workload, 'public_hardening', directory, f'http://127.0.0.1:{server.server_port}', f'http://127.0.0.1:{server.server_port}', page, expected=False)
                     assert b'no-store' in denied.stderr, 'source caller denied at a different boundary'
             print(f'PASS {len(cases)} former/native anonymous CLI cases: populated schemas, privacy, auth precedence, malformed inputs, no POST replay, no source writes or credential headers')

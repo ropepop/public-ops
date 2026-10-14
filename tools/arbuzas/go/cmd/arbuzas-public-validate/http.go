@@ -70,6 +70,11 @@ func newSession(root string) *session {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.ForceAttemptHTTP2 = false
 	transport.TLSNextProto = map[string]func(string, *tls.Conn) http.RoundTripper{}
+	if transport.TLSClientConfig == nil {
+		transport.TLSClientConfig = &tls.Config{}
+	}
+	// DefaultTransport.Clone can retain HTTP/2 advertisement after its handler is disabled.
+	transport.TLSClientConfig.NextProtos = []string{"http/1.1"}
 	transport.MaxIdleConns, transport.MaxIdleConnsPerHost, transport.MaxConnsPerHost = 1, 1, 1
 	transport.DisableCompression = true
 	transport.TLSHandshakeTimeout = 10 * time.Second

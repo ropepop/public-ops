@@ -5080,7 +5080,7 @@ validate_remote_train_anonymous_data_denial() {
 html_tmp=\$(mktemp)
 config_tmp=\$(mktemp)
 trap 'rm -f \"\${html_tmp}\" \"\${config_tmp}\"' EXIT
-wait_until_ok compose exec -T train_bot sh -lc 'curl -fsS http://127.0.0.1:${ARBUZAS_TRAIN_BOT_PORT}/' > \"\${html_tmp}\"
+wait_until_ok compose exec -T train_bot sh -lc 'if command -v curl >/dev/null; then curl -fsS http://127.0.0.1:${ARBUZAS_TRAIN_BOT_PORT}/; else wget -q -T 8 -O - http://127.0.0.1:${ARBUZAS_TRAIN_BOT_PORT}/; fi' > \"\${html_tmp}\"
 wait_until_ok compose exec -T train_bot sh -lc 'printf \"%s\n%s\n\" \"\${TRAIN_WEB_SPACETIME_HOST}\" \"\${TRAIN_WEB_SPACETIME_DATABASE}\"' > \"\${config_tmp}\"
 wait_until_ok_for 240 '${PUBLIC_VALIDATE_REMOTE_TOOL}' anonymous train \"\${html_tmp}\" \"\${config_tmp}\"" \
     train_bot train_tunnel
