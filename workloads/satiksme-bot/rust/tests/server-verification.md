@@ -63,13 +63,18 @@ exercises the real 180-second IPC watchdog; do not replace it with a test-only
 short timeout. `SATIKSME_WORKER_PROBE` can select the optimized
 `rust/target/release/examples/worker_probe`.
 
-Run the shared Train/Satiksme build metadata fixture from the repo root:
+Run the Satiksme build metadata fixture from the repo root:
 
 ```sh
 python3 workloads/satiksme-bot/rust/tests/build_metadata_e2e.py
 ```
 
-The metadata wrapper requires `rustc` and a writable `rust/target`. Fixtures
+Train’s five compiled release facts and actual three-program producer are
+checked by the existing [deployment artifact check](../../../../tools/example.invalid/rust/tests/deployment_artifacts_e2e.py)
+in the scoped `infra` gate. The metadata fixture above retains the Satiksme
+wrapper, real Cargo cache/signal checks and unchanged Go enrollment contract.
+
+The Satiksme metadata wrapper requires `rustc` and a writable `rust/target`. Fixtures
 recover frozen complete Go modules from Git; they do not keep another active
 business implementation in the checkout. Owned temporary servers, keys, sessions,
 databases and processes must be removed after checks. A missing platform or

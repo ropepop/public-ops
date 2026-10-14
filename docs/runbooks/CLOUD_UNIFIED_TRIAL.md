@@ -6,6 +6,57 @@ This table preserves measured outcomes, including failures. Passing a source che
 
 ## Current proof and targets
 
+### Train Go runtime: accepted production checkpoint
+
+The complete Train public runtime, schedule importer and bundle publisher use
+Go. The active machine builds three executables, exports public CA trust from
+the pinned Alpine runtime and sends the existing small component manifest.
+The server verifies and runs these files without compilation. Current Python
+runtime, notification, bot and operator journeys remain; the canonical database
+and browser remain TypeScript/ArrowJS. The 54 superseded Rust/build/comparison
+files and their obsolete cross-workload Train metadata fixture are retired.
+Satiksme's retained metadata assertions and Go enrollment checks are unchanged.
+
+| Operation | Mac | Cursor | Codex | Qualification |
+| --- | ---: | --- | --- | --- |
+| Train source profile | **62.233373 s** | Not measured on this source | Not measured | Current Go helpers/auth, 214 web checks, 62 HTTP, 123 runtime, notification, 330 operator and 45 bot cases; single normal-cache run. |
+| Final deployment-repair infrastructure / logging gates | **198.402714 / 19.904614 s** | Not repeated | Not repeated | Once on final source; 147 component/identity/scope cases and 304 retained/current validator cases passed. |
+| Real three-program producer and identity fixture | **18.618991 s** | Not measured | Not measured | Source-fresh Go builds through the actual owner; only public CA export is modeled. Served production facts are independently checked below. |
+| First ordinary Go deployment | **142.721825 s, failed** | Not measured | Not measured | Missing in-container curl and HTTPS negotiation caused admission failure; automatic rollback restored the prior accepted release. |
+| Functional Go deployment before metadata repair | **63.338355 s, exit 0** | Not measured | Not measured | Real timetable/sign-in/map passed, but independent health inspection found unknown release/source labels. Not complete acceptance; retirement remained gated. |
+| Final ordinary standard Train deployment | **51.886770 s** | Not measured | Not measured | UTC 04:15:00.113989–04:15:52.000746Z, clean source `b543632ab81e38de39da1314cb489a256dbeee68`, all five served facts verified. |
+| Included active-machine artifact preparation | **6.907 s** | Not measured | Not measured | Go programs and pinned public CA export, no Rust or server compilation. |
+| Included compressed upload / activation / validation | **3.616 / 2.386 / 20.593 s** | Not measured | Not measured | Nested phases; do not add them to the whole-command clock. Not a 41 MB transfer benchmark. |
+| Repair publication and remote verification | **4.495756 s** | Not measured | Not measured | Four intended paths, shared main verified. Different useful publication than earlier samples. |
+| Independent running-file, health and container proof | **0.933006 s** | Not measured | Not measured | All three programs/CA bytes, modes, UID/GID, read-only mounts and original Ticket headers match. |
+| Expected mirror drift / guarded pull / clean re-audit | **0.750396 / 0.597148 / 0.429287 s** | Not measured | Not measured | Exit 3 then 0/0; all 36 nonpublic release assignments unchanged. |
+
+Release `20261014T041500Z` serves the clean source above, fingerprint
+`334d01a150685e8d22f75f7364b12a30b3fd5bbb8e244792aabeba25cb067a50`,
+build time `2026-10-14T04:15:11Z` and its exact release ID. The three received
+executables and CA match the active-machine producer. UID/GID is 1001:1001;
+programs are 0755, CA 0644, root filesystem and both program/CA mounts are
+read-only. Train is healthy with zero restarts and a same-day fresh timetable.
+Thirteen nonselected container IDs/images/running states/restart counts and
+Ticket's original release headers remain unchanged. Prior accepted release
+`20261014T015037Z` remains available.
+
+The existing signed-in Brave session reports active Telegram sign-in, mounts
+Arrow and displays current station/train positions with no observed errors.
+The functional release's station/departure/itinerary journey is retained; the
+final metadata-only repair rechecked sign-in and the live map. No report,
+notification or phone action was submitted. This is not physical-device proof.
+
+Two pipeline defects were repaired at their existing owners: the public HTTPS
+validator no longer negotiates unsupported HTTP/2, and the local Train producer
+explicitly passes its existing four release facts into the compiler. Fast
+selected readiness now invokes the existing identity check and requires valid
+build time; a healthy unknown-label build is denied. Matching dirty development
+source remains allowed, legacy missing-source behavior and unselected services
+remain unchanged. No metadata sidecar, executable parser or new artifact layer
+was added. These different release/cache observations do not establish a
+controlled language-speed comparison or current cloud deployment parity.
+
 ### Ticket private TypeScript SDK sidecar: accepted production checkpoint
 
 The complete private sidecar now uses official SpacetimeDB SDK 2.6.1 and pinned

@@ -78,6 +78,16 @@ A sidecar-only deployment builds and activates that service alone while retainin
 full Ticket validation. Source gates and populated database transition/recovery
 checks passed; production acceptance is recorded with its release below.
 
+Train's complete public runtime, importer and bundle publisher now use Go.
+The active machine builds three executables and public CA trust for the pinned
+Alpine runtime; server admission checks the same small component manifest.
+Current source, database/runtime, bot and operator checks passed. Production
+serves all five compiled release facts, a fresh timetable and the retained
+signed-in Arrow map. The 54 superseded Rust/build/comparison files are removed;
+current Python journeys remain, and the canonical database stays TypeScript.
+The old Rust release is retained for rollback. Timings and the repaired first
+deployment failures are recorded in the cloud acceptance record.
+
 ## Artifact and acceptance contract
 
 Build changed components and affected dependencies only. Keep browser assets,

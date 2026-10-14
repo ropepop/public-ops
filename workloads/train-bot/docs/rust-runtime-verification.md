@@ -78,8 +78,9 @@ advance the calendar date before choosing that origin.
   candidate receipt did not record separate deployed acceptance. Verify release
   ancestry and the affected behavior before treating that historical gap as
   closed; do not infer deployment from a local test.
-- The [database fixture](../spacetimedb-rust/README.md) remains blocked on its
-  String procedure error contract. Storage compatibility alone is insufficient.
+- The [Rust database fixture](../spacetimedb-rust/README.md) records the historical
+  String procedure error blocker. The active database remains TypeScript; its
+  current disposable journeys above own ordinary acceptance.
 
 Dated migration logs, measurements and exact old release identities are
 recoverable from Git; they are not requirements to repeat every historical test
