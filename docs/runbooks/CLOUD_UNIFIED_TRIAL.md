@@ -209,6 +209,33 @@ Neither run forced cache eviction or repeated an unchanged timing matrix. The
 profile is faster on the observed Cursor run; its independent small JS build is
 slower. These singles do not establish overall Mac/cloud deployment parity.
 
+### Tiny-VLESS canonical Go checkpoint: compiler and storage POC
+
+The two prepared commands now reside in the existing ops Go module. Its locked
+pure-Go SQLite driver uses the real online backup API; no host SQLite command,
+new module or deployment wrapper was introduced. The active Rust/C deployment
+and kernel owners remain until their separate accepted cutover.
+
+| Actual operation | Mac | Cursor | Codex | Qualification |
+| --- | ---: | --- | --- | --- |
+| Locked cached dependency preparation | **0.035642 s** | Not measured | Not measured | Go 1.26.7, network disabled for this private preparation; fifteen cached modules, zero downloads. |
+| Three existing SQLite/HTTP cases | **1.416359 s** | Not measured | Not measured | Actual online WAL backup, private modes, read-only denial, response handling and one failed-stdin attempt; exit 0. |
+| Native manager / policy builds | **0.587545 / 0.129238 s** | Not measured | Not measured | Existing flags, Mac ARM64 Mach-O; no source repair. |
+| Linux AMD64 manager / policy cross-builds | **0.540139 / 0.129127 s** | Not measured | Not measured | Real static ELF64 AMD64, no interpreter, CGO disabled; compilation only. |
+| Whole private compiler/test/metadata window | **3.024101 s** | Not measured | Not measured | Includes the nested operations above and four real artifact metadata reads; all owned processes/state cleaned. |
+| Existing scoped infrastructure setup | **1.584090 s** | Not measured | Not measured | Exit 0; ordinary dependency owner, three existing npm packages prepared. |
+| Existing scoped infrastructure check | **198.527153 s** | Not measured | Not measured | Exit 0; complete affected source/fixture gate, separate from program build speed; 19:05:48Z–19:09:07Z. |
+
+The current-source Linux manager is 6,930,594 bytes,
+`5dedf1d5413471dc4757030896dff3d5975454c1344529e2d615c1a5470b6f94`;
+policy is 2,826,402 bytes,
+`f1f895b52e092e28e079f54c6be9d2745fdddc03d7bce7c41f83e19f043484a8`.
+All four products are mode 0755 and regular-user-owned. The twenty saved source
+inputs match the private proved checkpoint. Current canonical-module native
+AMD64 execution, publication/process tracing, owned veth and real kernel/live
+rollback acceptance remain pending. Earlier ARM process evidence and failed Mac
+Rosetta attempts are retained, not replayed or relabelled as current AMD64 proof.
+
 ### Android Go/JVM source checkpoint
 
 The five support projects are consolidated into one shared runtime core. The

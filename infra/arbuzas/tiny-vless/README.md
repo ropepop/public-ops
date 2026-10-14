@@ -58,6 +58,14 @@ that program together with the launchers. Its existing lock and database paths
 stay unchanged. Retained historical releases without a Rust manifest use only
 their frozen Python manager for explicit rollback, until those releases retire.
 
+## Inactive Go checkpoint
+
+The prepared replacement source is in `tools/example.invalid/go/cmd/tiny-vless-manager`
+and `tiny-vless-host-policy`, using the existing ops Go module and pinned pure-Go
+SQLite backup driver. Deployment, receipts and launchers still select the current
+Rust programs. Native AMD64 process/publication and real network-kernel proof
+must pass before switching that owner; the prior ARM process receipt is separate.
+
 ## Host integrations
 
 A clean target needs Docker with the Compose plugin, Python 3, SQLite tooling,
