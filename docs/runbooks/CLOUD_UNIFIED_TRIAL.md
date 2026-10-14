@@ -102,9 +102,9 @@ HTTP 410 checks.
 | Infrastructure profile after scope/guard changes | **203.492292 s** | Not measured | Not measured | Exit 0; existing artifact, selector, activation and rollback checks passed. Ran concurrently with Ticket. |
 | Go reporting source profile | **17.190461 s** | Not measured | Not measured | Exit 0; current CLI/retry/detach/clock/inventory and active Rust database checks passed. |
 | Real completed-check report / bounded readback | **2.530079 / 1.076903 s** | Not measured | Not measured | Go reporter exit 0; its own run and phase observed with exact 17,190 ms values, no unrelated rows read. |
-| Whole public-only standard deployment | **59.771941 s** | Not measured | Not measured | Exit 0; owner total 59.204 s; active Mac builds and server verifies/runs. |
-| Included build+package / upload / receiver / activation / validation | **5.572+0.621 / 4.374 / 4.003 / 1.976 / 26.041 s** | Not measured | Not measured | Nested clocks; updated native configuration tools also installed in 8.639 s. No bridge image export. |
-| Independent live proof | **1.000083 s** | Not measured | Not measured | Five compiled facts and exact program/CA/manifest; actual UID1001, protected runtime; 15 other containers retain exact identity/image and all current health passes. |
+| Whole public-only standard deployment | **59.771941 s** | **186.536222 s** | Not measured | Exit 0. Cursor wrapper 2026-10-14T17:12:30Z–17:15:37Z; owner total 180.391 s. Same workload fingerprint, different embedded commit and upload; not an eligible speed pair. |
+| Included build+package / upload / receiver / activation / validation | **5.572+0.621 / 4.374 / 4.003 / 1.976 / 26.041 s** | **3.620+0.610 / 117.312 / 5.345+0.005 / 2.511 / 34.658 s** | Not measured | Nested clocks. Cursor order is build_images+package / upload / load_components+load_images / activate / validate. Archive 6,858,361 bytes. No image export; config tools already current at 0.755 s. |
+| Independent live proof | **1.000083 s** | **6.913150 s** | Not measured | Cursor figure includes wrapper admission and inventory. Five public livez facts, exact program/CA/manifest, UID 1001; 15 other containers kept identity, image and current health. |
 
 The signed-in Brave page was reloaded from its stale older tab onto the intended
 asset release, then reported `LIVE_FRESH`, live database connection, fresh state,
@@ -117,6 +117,33 @@ durations were not retained after correcting the comparison's timestamp key;
 no pull was replayed. Compared with the earlier 85.628144 s Mac deployment,
 this whole observation is about 30 percent shorter, with deliberately smaller
 work and retained caches; it is not an exact controlled provider speed pair.
+
+Cursor deployed the same public-only selector from shared
+`4c9f504cf56dbfbac8609392f7d7db9d259be3eb`. Release `20261014T171235Z`
+embeds that commit, stays clean, and keeps Mac's workload fingerprint
+`293a84ab96c465524dd7bbc3bd9ee441e2f985336c55b2c5f9c60a8b5afbda85`.
+Build time is `2026-10-14T17:12:47Z`. Rust tool steps and the Alpine CA
+artifact were cached. No Go module download, phone-bridge Dockerfile, sidecar
+rebuild, or `images.tar.gz` occurred. Tiny-VLESS programs were reused.
+The prior `20261014T153557Z` `images.tar.gz` is 36,184,435 bytes and its
+receipt names only `example.invalid/ticket-phone-bridge:20261014T153557Z`, which
+accounts for most of that deployment's 43,111,759-byte archive. It was not
+rebuilt or uploaded. Public livez served the five facts; the HTML page
+returned 200 and `/api/v1/health` returned 401. Program
+`18fe209d8e951bb76bff18a1802d86f7be32c440f7f37bf160872564e5459779`, CA
+`b8d837841b88bfaa1a0fa827cbca8e2576418dd47c9fc4bb7f1f9d89c83111b9` and
+manifest `90cab9deb7ada8ba95db80005bd4ae9798a43a16cf27908c3dada03436fd65cf`
+matched the running files. The process is UID 1001, read-only, with all
+capabilities dropped. Only `ticket_remote` was recreated, with restart count
+0 and healthy status. Bridge, sidecar, tunnel and the other twelve containers
+kept their identities and images, and current health passed. The approved
+Ticket token opened a disposable signed-in page: authenticated, subscription
+ready, zero console and page errors, and a presented video socket. The
+screenshot was removed. No phone action was submitted. Post-deploy audit,
+pull and re-audit were 6.344612 / 6.278524 / 6.881338 s, wrapper included,
+exits 3/0/0. Only the release id, embedded commit, manifest timestamp and
+release-record digest changed. The fingerprint and every private line stayed
+exact.
 
 The 43 inactive public Rust files and four inactive reporter Rust inputs are
 removed after their accepted replacement checks. Current behavior fixtures and
