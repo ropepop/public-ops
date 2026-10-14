@@ -78,6 +78,8 @@ Satiksme's retained metadata assertions and Go enrollment checks are unchanged.
 | Train source profile | **62.233373 s** | Not measured on this source | Not measured | Current Go helpers/auth, 214 web checks, 62 HTTP, 123 runtime, notification, 330 operator and 45 bot cases; single normal-cache run. |
 | Current ordinary test/vet/native/Linux build, first Cursor observation | **7.658010 s** | **41.368504 s** | Not measured | Source `ea13af03b7ce005eb4bf254ed1c273edc618d527`; Cursor fetched seven locked module archives during its clock, while Mac reused normal caches. Not a controlled cold/warm pair. |
 | One subsequent Cursor build with normal caches | Prior observation above | **3.203690 s** | Not measured | Same command/source, no downloads or cache warming. Go 1.26.7; importer/publisher Linux bytes match Mac exactly. Main executable inputs differ as explained below; whole-command parity remains unproved. |
+| Corrected ordinary Linux three-program build | **2.209236 s** | Not measured after correction | Not measured | Existing natural cache, Go 1.26.7; all 102 consumed public inputs now match production. Actual main 22,425,877 bytes; both helper bytes unchanged. |
+| Corrected source profile | **62.028703 s** | Not repeated | Not repeated | One ordinary Train profile; existing artifact admission and all five compiled facts passed separately. Production compiler inputs remain unchanged. |
 | Final deployment-repair infrastructure / logging gates | **198.402714 / 19.904614 s** | Not repeated | Not repeated | Once on final source; 147 component/identity/scope cases and 304 retained/current validator cases passed. |
 | Real three-program producer and identity fixture | **18.618991 s** | Not measured | Not measured | Source-fresh Go builds through the actual owner; only public CA export is modeled. Served production facts are independently checked below. |
 | First ordinary Go deployment | **142.721825 s, failed** | Not measured | Not measured | Missing in-container curl and HTTPS negotiation caused admission failure; automatic rollback restored the prior accepted release. |
@@ -115,12 +117,15 @@ remain unchanged. No metadata sidecar, executable parser or new artifact layer
 was added. These different release/cache observations do not establish a
 controlled language-speed comparison or current cloud deployment parity.
 
-The ordinary Mac build still consumes one unused ignored generated file,
+The earlier ordinary Mac build consumed one unused ignored generated file,
 `internal/web/static/live-client.js`, through its broad local staging archive.
-Fresh Cursor and production archives omit it, and the public server explicitly
-denies that asset. This explains the differing main executable sizes despite
-matching published source and helper bytes. A small producer exclusion is the
-next correction before treating these command clocks as matching-input parity.
+Fresh Cursor and production archives omitted it, and the public server explicitly
+denies that asset. One matching exclusion now removes 376,349 source bytes and
+376,840 executable bytes; all 102 remaining inputs match production exactly.
+The developer browser fixture retains its own asset. No runtime behavior,
+compiler flags, metadata interface, temporary cleanup or production input changed.
+The earlier provider clocks still do not establish matching-input parity; the
+corrected build observation above is not a controlled before/after speed result.
 Cursor retains its latest offered Grok model; model thinking is outside these
 command clocks.
 

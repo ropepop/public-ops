@@ -15,7 +15,7 @@ mkdir -p "$output"
 output="$(cd "$output" && pwd -P)"
 stage="$(mktemp -d "${TMPDIR:-/tmp}/train-go-source.XXXXXX")"
 trap 'rm -rf -- "$stage"' EXIT
-tar -C "${ROOT%/*}" --exclude='*/bin' --exclude='*/target' --exclude='*/node_modules' --exclude='*/.artifacts' -cf - \
+tar -C "${ROOT%/*}" --exclude='*/bin' --exclude='*/target' --exclude='*/node_modules' --exclude='*/.artifacts' --exclude='train-bot/internal/web/static/live-client.js' -cf - \
   train-bot/go.mod train-bot/go.sum train-bot/cmd train-bot/internal train-bot/scripts/ldflags.sh \
   shared-go shared-web/transit.js shared-web/transit.css | tar -C "$stage" -xf -
 cp "$stage/shared-web/transit.js" "$stage/shared-web/transit.css" "$stage/train-bot/internal/web/static/"
