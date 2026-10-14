@@ -7,7 +7,7 @@ COMPOSE_PATH="${REPO_ROOT}/infra/example.invalid/docker/compose.yml"
 TRAIN_DOCKERFILE_PATH="${REPO_ROOT}/infra/example.invalid/docker/images/train-bot.Dockerfile"
 SATIKSME_DOCKERFILE_PATH="${REPO_ROOT}/infra/example.invalid/docker/images/satiksme-bot.Dockerfile"
 TICKET_PHONE_BRIDGE_DOCKERFILE_PATH="${REPO_ROOT}/infra/example.invalid/docker/images/ticket-phone-bridge.Dockerfile"
-TICKET_PHONE_BRIDGE_NATIVE_SOURCE_PATH="${REPO_ROOT}/tools/example.invalid/rust/src/ticket_phone_bridge.rs"
+TICKET_PHONE_BRIDGE_NATIVE_SOURCE_PATH="${REPO_ROOT}/tools/example.invalid/go/cmd/arbuzas-ticket-phone-bridge/main.go"
 ARBUZAS_EXAMPLE_ENV_PATH="${REPO_ROOT}/infra/example.invalid/docker/env/example.invalid.example.env"
 QBITTORRENT_DOCKERFILE_PATH="${REPO_ROOT}/infra/example.invalid/docker/images/qbittorrent.Dockerfile"
 QBITTORRENT_ENTRYPOINT_PATH="${REPO_ROOT}/infra/example.invalid/docker/images/qbittorrent-entrypoint.sh"
@@ -762,7 +762,7 @@ for ticket_phone_bridge_image_snippet in \
   "curl" \
   "android-tools-adb" \
   "socat" \
-  "--bin arbuzas-ticket-phone-bridge" \
+  "tools/example.invalid/go/bin/arbuzas-ticket-phone-bridge" \
   "/usr/local/bin/ticket-phone-bridge-loop" \
   "ln -s ticket-phone-bridge-loop /usr/local/bin/ticket-phone-bridge-health" \
   "USER 1002:1002" \
@@ -1145,7 +1145,6 @@ mesh_validator = script.split("validate_remote_meshcentral_workload_health() {",
 # Execute the actual frozen/native Mesh container caller, including the real
 # PID1 mask gate; private-root ownership/policy cases run in Linux namespaces.
 repo = script_path.parents[2]
-manifest = repo / "tools/example.invalid/rust/Cargo.toml"
 native = repo / "tools/example.invalid/go/bin/arbuzas-deployment-validate-native"
 subprocess.run(["make", "-C", str(repo / "tools/example.invalid/go"), "build-validator"], check=True)
 subprocess.run([sys.executable, "-B", str(repo / "tools/example.invalid/rust/tests/meshcentral_validate_e2e.py"),

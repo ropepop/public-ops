@@ -103,8 +103,6 @@ for component in $components; do
       python3 tools/example.invalid/test_deployment_failure_propagation.py
       fixture_history 16f37b6c3bcc9b9502fd6e0000bc13cffd399433 bebfb8c9659a132a0e089ecf673b310a49a95fe2 2bb58075c1b537676b9ee3c1d71831ce68d08937
       fixture_history 8589d879a351b09d7ab8c164443e9735e1308b79 2cb5a13795c8acd1e01564b223c17ec5ea23f7b9 01caa654b79c42ba62e8aed5340ee53d0be20fd6 e51fae56f9adf2334c5ab4640970ecf6d8b1b670 af78e96f2882d51e0d96a18b202cd2bb0954c5ef cb71307f943eaac3250cb4099dd2ebd5a09c6f74 2762d220045464de79d2c1e9fe20f8439b9aa2b5 ab1aab551cf5cd7924c38cca339c17620c1fb4cf 7d8d7f8e007696c42d77d2ca70724cc61f4c76c9
-      cargo test --locked --manifest-path tools/example.invalid/rust/Cargo.toml
-      cargo build --locked --release --manifest-path tools/example.invalid/rust/Cargo.toml --bins
       python3 tools/example.invalid/rust/tests/deployment_artifacts_e2e.py
       python3 tools/example.invalid/rust/tests/config_e2e.py
       python3 tools/example.invalid/rust/tests/config_policy_e2e.py
@@ -114,6 +112,8 @@ for component in $components; do
       python3 tools/example.invalid/rust/tests/deployment_service_plan_e2e.py
       python3 tools/example.invalid/rust/tests/deployment_pure_policy_e2e.py tools/example.invalid/go/bin/arbuzas-deployment-validate-native
       python3 tools/example.invalid/rust/tests/qbittorrent_runtime_e2e.py
+      python3 tools/example.invalid/rust/tests/phonebridge_health_e2e.py
+      python3 tools/example.invalid/rust/tests/phonebridge_loop_e2e.py --config-only
       python3 tools/example.invalid/rust/tests/tailscale_route_e2e.py
       cargo test --locked --manifest-path workloads/shared-rust/telegramweb/Cargo.toml --all-features
       cargo test --locked --manifest-path infra/example.invalid/tiny-vless/rust/Cargo.toml

@@ -7,16 +7,14 @@ fixture="$(mktemp -d "${TMPDIR:-/tmp}/netdata-deploy-e2e.XXXXXX")"
 fixture="$(cd "$fixture" && pwd -P)"
 trap 'rm -rf -- "$fixture"' EXIT
 export VALIDATOR="${VALIDATOR_NATIVE:-$repo/tools/example.invalid/go/bin/arbuzas-deployment-validate}"
-export fixture NATIVE_BIN="$repo/tools/example.invalid/rust/target/release" EFFECTS="$fixture/effects"
+export fixture NATIVE_BIN="$repo/tools/example.invalid/go/bin" EFFECTS="$fixture/effects"
 : > "$EFFECTS"
 load_function() {
   eval "$(awk -v start="$2() {" '$0 == start { copying=1; print; next } copying && /^[a-zA-Z_][a-zA-Z0-9_]*\(\) \{/ { exit } copying { print }' "$1")"
 }
 git -C "$repo" show af78e96f:tools/example.invalid/deploy.sh > "$fixture/frozen-deploy.sh"
 git -C "$repo" show 01caa654:infra/example.invalid/netdata/native-dashboard/arbuzas_netdata_native_dashboard.py > "$fixture/frozen-owner.py"
-mkdir -p "$fixture/bin" "$fixture/source/rust"
-cp "$repo/tools/example.invalid/rust/Cargo.toml" "$repo/tools/example.invalid/rust/Cargo.lock" "$repo/tools/example.invalid/rust/Dockerfile" "$fixture/source/rust/"
-cp -R "$repo/tools/example.invalid/rust/src" "$fixture/source/rust/"
+mkdir -p "$fixture/bin"
 mkdir -p "$fixture/source/go/cmd"
 cp "$repo/tools/example.invalid/go/go.mod" "$repo/tools/example.invalid/go/go.sum" "$repo/tools/example.invalid/go/Makefile" "$fixture/source/go/"
 cp -R "$repo/tools/example.invalid/go/cmd/." "$fixture/source/go/cmd/"
@@ -27,11 +25,13 @@ require_cmd() { command -v "$1" >/dev/null; }
 cargo() { :; }
 build_deployment_validator() { :; }
 make() {
-  [[ "${@: -1}" == build-validator-linux ]] || return 95
+  local target="${@: -1}" program
+  case "$target" in build-validator-linux) program=arbuzas-deployment-validate ;; build-arbuzas-*-linux) program="${target#build-}";program="${program%-linux}" ;; *) return 95 ;; esac
+  [[ "${BUILD_FAIL:-0}" != 1 ]] || return 73
   local source="" previous="" arg
   for arg in "$@"; do [[ "$previous" != -C ]] || source="$arg"; previous="$arg"; done
   mkdir -p "$source/bin"
-  cp "$VALIDATOR" "$source/bin/arbuzas-deployment-validate"
+  cp "$NATIVE_BIN/$program" "$source/bin/$program"
 }
 for function in shell_quote config_tools_prepare_source build_local_native_tools stage_native_tools_to_remote; do load_function "$candidate" "$function"; done
 ARBUZAS_HOST=fixture ARBUZAS_NETDATA_PORT=19999 NETDATA_KICKSTART_URL=forbidden
@@ -55,26 +55,7 @@ install() {
 }
 chown() { :; }
 mv() { if [[ "$1" == -fT ]]; then shift; command mv -f "$@"; else command mv "$@"; fi; }
-docker() {
-  printf 'build %s\n' "$*" >> "$EFFECTS"
-  [[ "${BUILD_FAIL:-0}" != 1 ]] || return 73
-  local arg stage=""
-  for arg in "$@"; do [[ "$arg" != *:/stage ]] || stage="${arg%:/stage}"; done
-  [[ -f "$stage/rust/src/netdata_dashboard.rs" ]]
-  cp "$NATIVE_BIN/arbuzas-netdata-dashboard" "$stage/native/"
-}
-local_docker() {
-  [[ "$1 $2" != 'buildx version' ]] || return 0
-  [[ "$1 $2" == 'buildx build' ]] || return 95
-  printf 'active-build\n' >> "$EFFECTS"
-  [[ "${BUILD_FAIL:-0}" != 1 ]] || return 73
-  local arg destination="" programs=""
-  for arg in "$@"; do
-    case "$arg" in type=local,dest=*) destination="${arg#type=local,dest=}" ;; ARBUZAS_NATIVE_BINS=*) programs="${arg#ARBUZAS_NATIVE_BINS=}" ;; esac
-  done
-  for arg in $programs; do cp "$NATIVE_BIN/$arg" "$destination/$arg"; done
-}
-export -f install chown mv docker
+export -f install chown mv
 cat > "$fixture/bin/tailscale" <<'SH'
 #!/bin/sh
 if [ "$*" = 'status --json' ]; then printf '{"Self":{"DNSName":"netdata.fixture."}}\n'

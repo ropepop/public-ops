@@ -570,7 +570,6 @@ for component in $components; do
       requests_prepare
       npm_prepare infra/example.invalid/netdata/web-client
       cargo_prepare infra/example.invalid/tiny-vless/rust
-      cargo_prepare tools/example.invalid/rust
       cargo_prepare workloads/shared-rust/telegramweb ;;
     automation) ;;
     pixel-android|pixel-runtime|pixel-access|pixel-tools)

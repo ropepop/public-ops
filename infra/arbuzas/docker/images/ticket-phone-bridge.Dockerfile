@@ -1,24 +1,6 @@
 # syntax=docker/dockerfile:1.7
 
-FROM --platform=$TARGETPLATFORM rust:1.94-bookworm AS native-build
-WORKDIR /src/tools/example.invalid/rust
-COPY tools/example.invalid/rust/Cargo.toml tools/example.invalid/rust/Cargo.lock ./
-COPY tools/example.invalid/rust/src ./src
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
-  --mount=type=cache,target=/usr/local/cargo/git \
-  --mount=type=cache,target=/src/tools/example.invalid/rust/target \
-  --mount=type=secret,id=proxy_ca \
-  --mount=type=secret,id=proxy_ca_bundle \
-  --mount=type=tmpfs,target=/build-trust \
-  set -eu; \
-  if [ -s /run/secrets/proxy_ca ]; then \
-    { if [ -s /run/secrets/proxy_ca_bundle ]; then cat /run/secrets/proxy_ca_bundle; else cat /etc/ssl/certs/ca-certificates.crt; fi; cat /run/secrets/proxy_ca; } > /build-trust/ca.pem; \
-    export CARGO_HTTP_CAINFO=/build-trust/ca.pem; \
-  fi; \
-  cargo build --locked --release -j 1 --bin arbuzas-ticket-phone-bridge \
-  && install -D -m 0755 target/release/arbuzas-ticket-phone-bridge /out/ticket-phone-bridge-loop
-
-FROM debian:bookworm-slim
+FROM debian:bookworm-slim@sha256:7c7b2c966bc9ee8cedfeef67e0e279108992c77681fa595db4a9d65c06ccc587
 
 RUN --mount=type=secret,id=proxy_ca \
   --mount=type=secret,id=proxy_ca_bundle \
@@ -35,7 +17,7 @@ RUN --mount=type=secret,id=proxy_ca \
   && install -d -o 1002 -g 1002 -m 0700 /home/example/.android \
   && rm -rf /var/lib/apt/lists/*
 
-COPY --from=native-build /out/ticket-phone-bridge-loop /usr/local/bin/ticket-phone-bridge-loop
+COPY --chmod=0755 tools/example.invalid/go/bin/arbuzas-ticket-phone-bridge /usr/local/bin/ticket-phone-bridge-loop
 RUN ln -s ticket-phone-bridge-loop /usr/local/bin/ticket-phone-bridge-health
 
 ENV HOME=/home/ticketbridge

@@ -8,7 +8,7 @@ import tempfile
 
 ROOT = (Path(os.environ['QB_RUNTIME_REPO']) if 'QB_RUNTIME_REPO' in os.environ
         else Path(__file__).resolve().parents[4])
-NATIVE = Path(os.environ.get('QB_RUNTIME_NATIVE', ROOT / 'tools/example.invalid/rust/target/release/arbuzas-qbittorrent-runtime'))
+NATIVE = Path(os.environ.get('QB_RUNTIME_NATIVE', ROOT / 'tools/example.invalid/go/bin/arbuzas-qbittorrent-runtime-native'))
 OLD_PATH = 'infra/example.invalid/docker/images/qbittorrent-memory-health.sh'
 OLD_SHA = '6f48af2fe6804715eee90eeaf3ee5ecdbdf5ce2a1c99e7b42584c779bbfd9895'
 BASE = {'memory.max': b'805306368\n', 'memory.swap.max': b'0\n',

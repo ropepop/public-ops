@@ -91,7 +91,7 @@ fi
 # Exercise the actual recipe entry points with disposable upstream tools. An
 # unknown future runtime binding must stop at the owner, before npm/build tools.
 mkdir -p "$fixture/bin" "$fixture/home" "$fixture/tools/example.invalid" \
-  "$fixture/infra/example.invalid/netdata/web-client" "$fixture/workloads/ticket-remote/web-client"
+  "$fixture/infra/example.invalid/netdata/web-client" "$fixture/workloads/ticket-remote/web-client" "$fixture/workloads/ticket-remote/spacetime-sidecar"
 for recipe in setup check; do cp "$(dirname "$source_env")/$recipe.sh" "$fixture/tools/cloud/$recipe.sh"; done
 printf '#!/bin/bash\nexit 0\n' > "$fixture/tools/example.invalid/host-mirror.sh"
 printf '#!/bin/bash\nprintf "Darwin\\n"\n' > "$fixture/bin/uname"

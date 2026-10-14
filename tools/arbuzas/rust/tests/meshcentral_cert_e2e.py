@@ -7,7 +7,7 @@ Docker is an executable adapter, so there is no DNS, ACME or live restart.
 import hashlib,json,os,pathlib,resource,signal,subprocess,sys,tempfile,time
 
 REPO=pathlib.Path(__file__).resolve().parents[4]
-NATIVE=pathlib.Path(os.environ.get('MESH_NATIVE',REPO/'tools/example.invalid/rust/target/release/arbuzas-meshcentral-renew-cert'))
+NATIVE=pathlib.Path(os.environ.get('MESH_NATIVE',REPO/'tools/example.invalid/go/bin/arbuzas-meshcentral-renew-cert-native'))
 TARGETS={'state':'/srv/example.invalid/meshcentral/certbot','secrets':'/etc/example.invalid/secrets/meshcentral','current':'/etc/example.invalid/current','run':'/run'}
 CASES=['issue','renew','unconfigured','compose-failure','lock-held','certbot-failure','name-conflict','missing-secret','short-write','second-publish-failure','interrupted-certbot','fifo-secret']
 TOKEN=b'owned-synthetic-token\r\nnext\n'

@@ -208,6 +208,27 @@ status=0
                 check('Release archive bytes:' not in result.stdout and 'synthetic metadata failure' not in result.stderr,
                       f"{owner} reported incomplete archive bytes or exposed a metadata-only error")
 
+    # Each runtime image must stop before Docker if native payload compilation fails.
+    for service, program in (("qbittorrent", "arbuzas-qbittorrent-runtime"),
+                             ("ticket_phone_bridge", "arbuzas-ticket-phone-bridge")):
+        effects = root / (service + "-image-effects")
+        effects.write_text("")
+        body = common + f"COMPOSE_BUILD_SERVICES=({service})\nEFFECTS={shlex.quote(str(effects))}\n"
+        body += """
+release_image_references() { printf 'example.invalid/fixture:source\n'; }
+release_image_recipe() { printf 'example.invalid/fixture fixture.Dockerfile .\n'; }
+check_local_build() { :; }
+build_local_native_tools() { printf '%s\n' "${@: -1}" >> "$EFFECTS"; return 71; }
+local_docker() { printf 'unexpected Docker\n' >> "$EFFECTS"; return 73; }
+status=0
+run_timed_phase build_images build_local_release_images || status=$?
+printf 'status=%s\n' "$status"
+"""
+        result = run(["archive_tar", "build_local_release_images"], body, root)
+        check(result.returncode == 0 and "status=71" in result.stdout,
+              f"{service} image producer lost native compiler failure: {result.stdout} {result.stderr}")
+        check(effects.read_text() == program + "\n", f"{service} image producer ran Docker after failed native compilation")
+
     (root / "release/workloads/qbittorrent-housekeeper").mkdir(parents=True)
     for fault, expected in (("go", "74"), ("export", "73")):
         effects = root / "component-effects"
@@ -250,7 +271,7 @@ make() {
 local_docker() { printf 'docker\n' >> "$EFFECTS"; return 75; }
 status=0
 """
-        body += f'run_timed_phase build_native build_local_native_tools {shlex.quote(str(ROOT / "tools/example.invalid/rust"))} {shlex.quote(str(root / "validator-native"))} arbuzas-deployment-validate || status=$?\n'
+        body += f'run_timed_phase build_native build_local_native_tools {shlex.quote(str(ROOT / "tools/example.invalid/go"))} {shlex.quote(str(root / "validator-native"))} arbuzas-deployment-validate || status=$?\n'
         body += 'printf "status=%s\n" "$status"\n'
         result = run(["build_deployment_validator", "build_local_native_tools", "config_tools_prepare_source"], body, root)
         check(result.returncode == 0 and "status=74" in result.stdout,
@@ -325,7 +346,7 @@ status=0
     body = flags.removesuffix('build_deployment_validator\n')
     body += f"DEPLOYMENT_VALIDATE_LOCAL_TOOL={shlex.quote(str(ROOT / 'tools/example.invalid/go/bin/arbuzas-deployment-validate-native'))}\n"
     body += "local_docker() { echo 'Go-only producer invoked Docker' >&2; return 75; }\n"
-    body += 'build_local_native_tools ' + shlex.quote(str(ROOT / 'tools/example.invalid/rust')) + ' ' + shlex.quote(str(destination)) + ' ' + ' '.join(eight) + '\n'
+    body += 'build_local_native_tools ' + shlex.quote(str(ROOT / 'tools/example.invalid/go')) + ' ' + shlex.quote(str(destination)) + ' ' + ' '.join(eight) + '\n'
     started = time.perf_counter()
     result = run(["build_deployment_validator", "build_local_native_tools", "config_tools_prepare_source"], body, root)
     elapsed = time.perf_counter() - started

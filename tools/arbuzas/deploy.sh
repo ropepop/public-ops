@@ -483,12 +483,12 @@ build_local_native_tools() {
     local -a rust_programs=() go_programs=()
     for program in "$@"; do
       case "${program}" in
-        arbuzas-qbittorrent-config|arbuzas-cloudflared-config|arbuzas-release-env|arbuzas-tailscale-route|arbuzas-jellyfin-bootstrap|arbuzas-qbittorrent-storage|arbuzas-deployment-validate|arbuzas-public-validate|arbuzas-netdata-dashboard|arbuzas-meshcentral-renew-cert|arbuzas-docker-gc) ;;
+        arbuzas-qbittorrent-config|arbuzas-cloudflared-config|arbuzas-release-env|arbuzas-tailscale-route|arbuzas-jellyfin-bootstrap|arbuzas-qbittorrent-storage|arbuzas-deployment-validate|arbuzas-public-validate|arbuzas-netdata-dashboard|arbuzas-meshcentral-renew-cert|arbuzas-ticket-phone-bridge|arbuzas-qbittorrent-runtime|arbuzas-docker-gc) ;;
         tiny-vless-manager|tiny-vless-host-policy) package=tiny-vless-host-policy ;;
         *) echo 'Unsupported native artifact program' >&2; exit 2 ;;
       esac
       case "${program}" in
-        arbuzas-qbittorrent-config|arbuzas-cloudflared-config|arbuzas-release-env|arbuzas-tailscale-route|arbuzas-jellyfin-bootstrap|arbuzas-qbittorrent-storage|arbuzas-deployment-validate|arbuzas-public-validate|arbuzas-docker-gc) go_programs+=("${program}") ;;
+        arbuzas-qbittorrent-config|arbuzas-cloudflared-config|arbuzas-release-env|arbuzas-tailscale-route|arbuzas-jellyfin-bootstrap|arbuzas-qbittorrent-storage|arbuzas-deployment-validate|arbuzas-public-validate|arbuzas-docker-gc|arbuzas-netdata-dashboard|arbuzas-meshcentral-renew-cert|arbuzas-ticket-phone-bridge|arbuzas-qbittorrent-runtime) go_programs+=("${program}") ;;
         *) rust_programs+=("${program}") ;;
       esac
     done
@@ -501,9 +501,9 @@ build_local_native_tools() {
     config_tools_prepare_source "${source_archive}" "${source}" "${package}" >/dev/null || exit $?
     tar -xf "${source_archive}" -C "${context}" || exit $?
     rm -f -- "${source_archive}" || exit $?
-    cp "${SCRIPT_DIR}/rust/Dockerfile" "${context}/Dockerfile" || exit $?
     mkdir -p "${destination}" || exit $?
     if (( ${#rust_programs[@]} > 0 )); then
+      (( ${#go_programs[@]} == 0 )) || exit 2
       local_docker buildx version >/dev/null || { echo 'Active-machine native builds require the Docker Buildx plugin' >&2; exit 1; }
       local_docker buildx build --builder default --platform linux/amd64 \
         --build-arg "ARBUZAS_NATIVE_PACKAGE=${package}" --build-arg "ARBUZAS_NATIVE_BINS=${rust_programs[*]}" \
@@ -782,7 +782,7 @@ remote_run_docker_gc() {
     if [[ -z "${local_root}" ]]; then
       temporary="$(mktemp -d "${TMPDIR:-/tmp}/arbuzas-gc-output.XXXXXX")" || exit $?
       local_root="${temporary}"
-      build_local_native_tools "${SCRIPT_DIR}/rust" "${local_root}" arbuzas-deployment-validate arbuzas-docker-gc || exit $?
+      build_local_native_tools "${SCRIPT_DIR}/go" "${local_root}" arbuzas-deployment-validate arbuzas-docker-gc || exit $?
     fi
     remote_root="$(stage_native_tools_to_remote "${local_root}" arbuzas-deployment-validate arbuzas-docker-gc)" || exit $?
     remote_shell "
@@ -857,7 +857,7 @@ stage_netdata_config_to_remote() {
     echo "missing built example.invalid dashboard under ${NETDATA_DASHBOARD_WEB_ROOT}" >&2
     return 1
   }
-  [[ -f "${SCRIPT_DIR}/rust/src/netdata_dashboard.rs" && \
+  [[ -f "${SCRIPT_DIR}/go/cmd/arbuzas-netdata-dashboard/main.go" && \
      -f "${NETDATA_NATIVE_DASHBOARD_ROOT}/arbuzas-netdata-native-dashboard.service" && \
      -f "${NETDATA_NATIVE_DASHBOARD_ROOT}/netdata-native-dashboard.conf" ]] || {
     echo "missing native Netdata dashboard mobile adaptation under ${NETDATA_NATIVE_DASHBOARD_ROOT}" >&2
@@ -1308,7 +1308,7 @@ stage_config_tools_to_remote() {
       temporary="$(mktemp -d "${TMPDIR:-/tmp}/arbuzas-native-output.XXXXXX")" || exit $?
       trap 'rm -rf -- "${temporary}"' EXIT
       local_root="${temporary}"
-      build_local_native_tools "${SCRIPT_DIR}/rust" "${local_root}" "${programs[@]}" || exit $?
+      build_local_native_tools "${SCRIPT_DIR}/go" "${local_root}" "${programs[@]}" || exit $?
     fi
     stage_native_tools_to_remote "${local_root}" "${programs[@]}"
   )
@@ -1327,13 +1327,13 @@ config_tools_names() {
 }
 
 config_tools_recipe() {
-  cat "${SCRIPT_DIR}/rust/Dockerfile" || return $?
   cat "${SCRIPT_DIR}/go/Makefile" || return $?
+  declare -f build_local_native_tools || return $?
   config_tools_names
 }
 
 config_tools_prepare_source() {
-  local archive="$1" source_root="${2:-${SCRIPT_DIR}/rust}" package="${3:-arbuzas-tools}"
+  local archive="$1" source_root="${2:-${SCRIPT_DIR}/go}" package="${3:-arbuzas-tools}"
   python3 - "${source_root}" "$archive" "${package}" <<'PY'
 import hashlib, io, os, stat, sys, tarfile
 from pathlib import Path
@@ -1341,40 +1341,16 @@ root, archive = Path(sys.argv[1]), Path(sys.argv[2])
 if root.is_symlink() or not root.is_dir():
     raise SystemExit('unsupported configuration source entry')
 rows = []
-for name in ('Cargo.toml', 'Cargo.lock'):
-    path = root / name
-    info = path.lstat() if path.exists() or path.is_symlink() else None
-    if info is None or stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
-        raise SystemExit('unsupported configuration source entry')
-    rows.append((name, path.read_bytes()))
-source = root / 'src'
-info = source.lstat() if source.exists() or source.is_symlink() else None
-if info is None or stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
-    raise SystemExit('unsupported configuration source entry')
-for dirpath, dirnames, filenames in os.walk(source):
-    current = Path(dirpath)
-    if current.is_symlink():
-        raise SystemExit('unsupported configuration source entry')
-    for name in list(dirnames):
-        child = current / name
-        mode = child.lstat().st_mode
-        if stat.S_ISLNK(mode) or not stat.S_ISDIR(mode):
-            raise SystemExit('unsupported configuration source entry')
-    for name in filenames:
-        path = current / name
-        mode = path.lstat().st_mode
-        if stat.S_ISLNK(mode) or not stat.S_ISREG(mode):
-            raise SystemExit('unsupported configuration source entry')
-        rows.append((path.relative_to(root).as_posix(), path.read_bytes()))
-rows.sort()
 if sys.argv[3] == 'arbuzas-tools':
-    go = root / 'go' if (root / 'go').exists() or (root / 'go').is_symlink() else root.parent / 'go'
+    go = root / 'go' if (root / 'go').exists() or (root / 'go').is_symlink() else root
     paths = [go / 'go.mod', go / 'go.sum', go / 'Makefile']
     commands = ('arbuzas-deployment-validate', 'arbuzas-qbittorrent-config',
                 'arbuzas-cloudflared-config', 'arbuzas-release-env',
                 'arbuzas-tailscale-route', 'arbuzas-jellyfin-bootstrap',
                 'arbuzas-qbittorrent-storage', 'arbuzas-public-validate',
-                'arbuzas-docker-gc')
+                'arbuzas-docker-gc', 'arbuzas-netdata-dashboard',
+                'arbuzas-meshcentral-renew-cert', 'arbuzas-ticket-phone-bridge',
+                'arbuzas-qbittorrent-runtime')
     directories = [go / 'cmd' / name for name in commands]
     directories.append(go / 'internal' / 'configutil')
     for parent in (go, go / 'cmd', go / 'internal', *directories):
@@ -1393,6 +1369,32 @@ if sys.argv[3] == 'arbuzas-tools':
         if stat.S_ISLNK(mode) or not stat.S_ISREG(mode):
             raise SystemExit('unsupported configuration source entry')
         rows.append(('go/' + path.relative_to(go).as_posix(), path.read_bytes()))
+else:
+    for name in ('Cargo.toml', 'Cargo.lock', 'Dockerfile'):
+        path = root / name
+        info = path.lstat() if path.exists() or path.is_symlink() else None
+        if info is None or stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
+            raise SystemExit('unsupported configuration source entry')
+        rows.append((name, path.read_bytes()))
+    source = root / 'src'
+    info = source.lstat() if source.exists() or source.is_symlink() else None
+    if info is None or stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
+        raise SystemExit('unsupported configuration source entry')
+    for dirpath, dirnames, filenames in os.walk(source):
+        current = Path(dirpath)
+        if current.is_symlink():
+            raise SystemExit('unsupported configuration source entry')
+        for name in list(dirnames):
+            child = current / name
+            mode = child.lstat().st_mode
+            if stat.S_ISLNK(mode) or not stat.S_ISDIR(mode):
+                raise SystemExit('unsupported configuration source entry')
+        for name in filenames:
+            path = current / name
+            mode = path.lstat().st_mode
+            if stat.S_ISLNK(mode) or not stat.S_ISREG(mode):
+                raise SystemExit('unsupported configuration source entry')
+            rows.append((path.relative_to(root).as_posix(), path.read_bytes()))
 rows.sort()
 digest = hashlib.sha256()
 with tarfile.open(archive, 'w') as tar:
@@ -1409,46 +1411,11 @@ print(digest.hexdigest())
 PY
 }
 
-config_tools_resolve_image() {
-  (
-image=rust:1.94.0-bookworm@sha256:365468470075493dc4583f47387001854321c5a8583ea9604b297e67f01c5a4f
-err=$(mktemp)
-out=$(mktemp)
-trap 'rm -f -- "$err" "$out"' EXIT
-if ! local_image_inspect "$image" >"$out" 2>"$err"; then
-  if ! grep -Eq 'No such image' "$err"; then
-    cat "$err" >&2
-    exit 1
-  fi
-  local_docker pull --platform linux/amd64 "$image" >&2 || exit 1
-  if ! local_image_inspect "$image" >"$out" 2>"$err"; then
-    cat "$err" >&2
-    exit 1
-  fi
-fi
-python3 - "$out" <<'PY'
-import json, re, sys
-rows = json.load(open(sys.argv[1]))
-if len(rows) != 1:
-    raise SystemExit('malformed configuration image inspection')
-image = rows[0]
-platform = image.get('Descriptor', {}).get('platform', {})
-if any(image.get(key) not in (None, '', value) for key, value in [('Os', 'linux'), ('Architecture', 'amd64')]):
-    raise SystemExit('unexpected configuration image platform')
-if (image.get('Os'), image.get('Architecture')) != ('linux', 'amd64') and platform != {'os': 'linux', 'architecture': 'amd64'}:
-    raise SystemExit('unexpected configuration image platform')
-if not re.fullmatch(r'sha256:[0-9a-f]{64}', image.get('Id', '')):
-    raise SystemExit('malformed configuration image identity')
-print(image['Id'], 'linux/amd64')
-PY
-  )
-}
-
 config_tools_cache_query() {
-  local image_id="$1" platform="$2" recipe_hash="$3" source_hash="$4"
-  [[ "$image_id" =~ ^sha256:[0-9a-f]{64}$ && "$platform" == linux/amd64 && "$recipe_hash" =~ ^[0-9a-f]{64}$ && "$source_hash" =~ ^[0-9a-f]{64}$ ]] || return 1
+  local toolchain="$1" platform="$2" recipe_hash="$3" source_hash="$4"
+  [[ "$toolchain" == go1.26.7 && "$platform" == linux/amd64 && "$recipe_hash" =~ ^[0-9a-f]{64}$ && "$source_hash" =~ ^[0-9a-f]{64}$ ]] || return 1
   remote_root_command "
-    image_id='$image_id'
+    toolchain='$toolchain'
     platform='$platform'
     recipe_hash='$recipe_hash'
     source_hash='$source_hash'
@@ -1465,9 +1432,9 @@ config_tools_cache_query() {
       path=\"\${parent}/\${tool}\"
       [[ -f \"\${path}\" && ! -L \"\${path}\" && \"\$(stat -c '%u:%g:%a:%h' \"\${path}\")\" == '0:0:755:1' ]] || miss
     done
-    python3 - \"\${receipt}\" \"\${image_id}\" \"\${platform}\" \"\${recipe_hash}\" \"\${source_hash}\" <<'PY' || miss
+    python3 - \"\${receipt}\" \"\${toolchain}\" \"\${platform}\" \"\${recipe_hash}\" \"\${source_hash}\" <<'PY' || miss
 import hashlib, sys
-receipt, image, platform, recipe, source = sys.argv[1:6]
+receipt, toolchain, platform, recipe, source = sys.argv[1:6]
 tools = ['arbuzas-qbittorrent-config', 'arbuzas-cloudflared-config', 'arbuzas-release-env', 'arbuzas-tailscale-route', 'arbuzas-jellyfin-bootstrap', 'arbuzas-qbittorrent-storage', 'arbuzas-deployment-validate', 'arbuzas-public-validate']
 data = open(receipt, 'rb').read()
 if (not data.endswith(b'\n')) or data.endswith(b'\n\n') or (b'\r' in data):
@@ -1475,7 +1442,7 @@ if (not data.endswith(b'\n')) or data.endswith(b'\n\n') or (b'\r' in data):
 lines = data.decode().split('\n')[:-1]
 if any(line != line.strip() or '  ' in line or '\t' in line for line in lines):
     raise SystemExit(1)
-if lines[:4] != [f'image {image}', f'platform {platform}', f'recipe {recipe}', f'source {source}'] or len(lines) != 12:
+if lines[:4] != [f'toolchain {toolchain}', f'platform {platform}', f'recipe {recipe}', f'source {source}'] or len(lines) != 12:
     raise SystemExit(1)
 parent = receipt.rsplit('/', 1)[0]
 for tool, line in zip(tools, lines[4:]):
@@ -1492,7 +1459,7 @@ PY
 
 config_tools_stage_eight() {
   (
-    local archive="$1" image_id="$2" temporary="" temporary_q="" local_root="${LOCAL_NATIVE_ARTIFACT_DIR:-}"
+    local archive="$1" temporary="" temporary_q="" local_root="${LOCAL_NATIVE_ARTIFACT_DIR:-}"
     local -a programs=()
     while IFS= read -r program; do programs+=("${program}"); done < <(config_tools_names)
     if [[ -z "${local_root}" ]]; then
@@ -1511,14 +1478,14 @@ config_tools_stage_eight() {
 }
 
 config_tools_publish_eight() {
-  local stage_root="$1" image_id="$2" platform="$3" recipe_hash="$4" source_hash="$5"
+  local stage_root="$1" toolchain="$2" platform="$3" recipe_hash="$4" source_hash="$5"
   [[ "${stage_root}" =~ ^/tmp/arbuzas-config-tools\.[A-Za-z0-9]+$ ]] || {
     echo 'invalid native configuration staging path' >&2
     return 1
   }
   remote_root_command "
     stage_root='${stage_root}'
-    image_id='${image_id}'
+    toolchain='${toolchain}'
     platform='${platform}'
     recipe_hash='${recipe_hash}'
     source_hash='${source_hash}'
@@ -1572,7 +1539,7 @@ PY
     done
     receipt_tmp=\$(mktemp \"\${install_root}/receipt.XXXXXX\")
     {
-      printf 'image %s\\n' \"\${image_id}\"
+      printf 'toolchain %s\\n' \"\${toolchain}\"
       printf 'platform %s\\n' \"\${platform}\"
       printf 'recipe %s\\n' \"\${recipe_hash}\"
       printf 'source %s\\n' \"\${source_hash}\"
@@ -1588,7 +1555,7 @@ PY
 
 install_remote_config_tools() {
   (
-    local archive="" source_hash="" image_line="" image_id="" platform="" recipe_hash="" decision="" stage_root="" status=0
+    local archive="" source_hash="" toolchain=go1.26.7 platform=linux/amd64 recipe_hash="" decision="" stage_root="" status=0
     cleanup_config_tools() {
       status=$?
       trap - EXIT
@@ -1602,19 +1569,16 @@ install_remote_config_tools() {
     archive="$(mktemp "${TMPDIR:-/tmp}/arbuzas-config-source.XXXXXX.tar")" || exit $?
     source_hash="$(config_tools_prepare_source "$archive")" || exit 1
     [[ "$source_hash" =~ ^[0-9a-f]{64}$ ]] || { echo 'invalid configuration source identity' >&2; exit 1; }
-    image_line="$(config_tools_resolve_image)" || exit 1
-    image_id="${image_line%% *}"
-    platform="${image_line#* }"
     recipe_hash="$(config_tools_recipe | sha256sum | awk '{print $1}')"
-    decision="$(config_tools_cache_query "$image_id" "$platform" "$recipe_hash" "$source_hash")" || exit 1
+    decision="$(config_tools_cache_query "$toolchain" "$platform" "$recipe_hash" "$source_hash")" || exit 1
     if [[ "$decision" == hit ]]; then
       exit 0
     fi
     [[ "$decision" == miss ]] || { echo 'invalid configuration cache decision' >&2; exit 1; }
-    stage_root="$(config_tools_stage_eight "$archive" "$image_id")" || exit 1
+    stage_root="$(config_tools_stage_eight "$archive")" || exit 1
     rm -f -- "$archive" || true
     archive=""
-    if config_tools_publish_eight "$stage_root" "$image_id" "$platform" "$recipe_hash" "$source_hash"; then
+    if config_tools_publish_eight "$stage_root" "$toolchain" "$platform" "$recipe_hash" "$source_hash"; then
       stage_root=""
     else
       status=$?
@@ -1632,7 +1596,7 @@ stage_memory_report_config_to_remote() {
     if [[ -z "${local_root}" ]]; then
       temporary="$(mktemp -d "${TMPDIR:-/tmp}/arbuzas-memory-native.XXXXXX")" || exit $?
       local_root="${temporary}"
-      build_local_native_tools "${SCRIPT_DIR}/rust" "${local_root}" arbuzas-deployment-validate || exit $?
+      build_local_native_tools "${SCRIPT_DIR}/go" "${local_root}" arbuzas-deployment-validate || exit $?
       build_memory_report "${local_root}/arbuzas-memory-report" linux amd64 || exit $?
     fi
     native_stage="$(stage_native_tools_to_remote "${local_root}" arbuzas-deployment-validate arbuzas-memory-report)" || exit $?
@@ -4738,7 +4702,7 @@ PY
 
 build_local_release_images() {
   (
-    local context="" service recipe repository dockerfile subtree reference_lines
+    local context="" context_q="" service recipe repository dockerfile subtree reference_lines program
     local artifact_root="${ARBUZAS_RELEASE_DIR}/generated/artifacts"
     local -a references=()
     reference_lines="$(release_image_references)" || exit $?
@@ -4748,7 +4712,8 @@ build_local_release_images() {
     (( ${#references[@]} > 0 )) || exit 0
     check_local_build || exit $?
     context="$(mktemp -d "${TMPDIR:-/tmp}/arbuzas-public-build.XXXXXX")" || exit $?
-    trap 'rm -rf -- "${context}"' EXIT
+    printf -v context_q '%q' "${context}"
+    trap "rm -rf -- ${context_q}" EXIT
     # The staged source is finite; private release metadata and outputs never enter a build snapshot.
     archive_tar -C "${ARBUZAS_RELEASE_DIR}" --exclude=./release.env --exclude=./generated -cf - . | tar -xf - -C "${context}" || exit $?
     mkdir -p "${artifact_root}/build" || exit $?
@@ -4756,6 +4721,14 @@ build_local_release_images() {
       [[ "${service}" != qbittorrent_housekeeper ]] || continue
       recipe="$(release_image_recipe "${service}")" || exit $?
       read -r repository dockerfile subtree <<< "${recipe}"
+      case "${service}" in
+        qbittorrent) program=arbuzas-qbittorrent-runtime ;;
+        ticket_phone_bridge) program=arbuzas-ticket-phone-bridge ;;
+        *) program="" ;;
+      esac
+      if [[ -n "${program}" ]]; then
+        build_local_native_tools "${context}/tools/example.invalid/go" "${context}/tools/example.invalid/go/bin" "${program}" || exit $?
+      fi
       local_docker buildx build --builder default --platform linux/amd64 --load --provenance=false \
         --metadata-file "${artifact_root}/build/${service}.json" \
         --build-arg "ARBUZAS_RELEASE_ID=${ARBUZAS_RELEASE_ID}" \
@@ -4840,7 +4813,7 @@ prepare_local_release_artifacts() {
   while IFS= read -r program; do programs+=("${program}"); done < <(config_tools_names)
   [[ "${VALIDATION_PROFILE}" == fast ]] || programs+=(arbuzas-docker-gc)
   if (( TARGETED_MODE == 0 )) || targeted_service_selected meshcentral; then programs+=(arbuzas-meshcentral-renew-cert); fi
-  build_local_native_tools "${ARBUZAS_RELEASE_DIR}/tools/example.invalid/rust" "${LOCAL_NATIVE_ARTIFACT_DIR}" "${programs[@]}" || return $?
+  build_local_native_tools "${ARBUZAS_RELEASE_DIR}/tools/example.invalid/go" "${LOCAL_NATIVE_ARTIFACT_DIR}" "${programs[@]}" || return $?
   if [[ -f "${ARBUZAS_RELEASE_DIR}/infra/example.invalid/tiny-vless/rust/Cargo.toml" ]]; then
     build_local_native_tools "${ARBUZAS_RELEASE_DIR}/infra/example.invalid/tiny-vless/rust" "${LOCAL_NATIVE_ARTIFACT_DIR}" tiny-vless-manager tiny-vless-host-policy || return $?
   fi

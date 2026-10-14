@@ -22,9 +22,11 @@ Ticket consumer, health, privacy, ingress and OIDC validation.
 | Required Ticket profile | **121.146439 s** | Not measured | Not measured | One final source gate, including normal real database membership/reconnection, private binding generation, browser/public/module checks and actual HTTP/signing owners. |
 | Required infrastructure profile | **201.190824 s** | Not repeated | Not repeated | Existing artifact, finite producer, source/archive, selector/activation and recovery authorities. |
 | Required logging profile | **20.955817 s** | Not repeated | Not repeated | Existing failure-isolation and reporter checks. |
+| SDK type check, bundle and focused process/signing checks | **2.331027 s** | **2.876487 s** | Not measured | Same published source, command, Node 26.9.0 and exact output; normal caches retained. Separate dependency installation, single observations rather than a controlled cold pair. |
+| Locked SDK dependency installation | Existing clean vendor tree reused | **1.652752 s** | Not measured | Cursor's first install of fourteen locked packages; outside its check/build/test clock, no broad setup or Rust compilation. |
 | Source footprint owner | **11.903254 s** | Not repeated | Not repeated | Five tests and 46 original/native CLI comparisons; seven handwritten TS files counted, generated bindings excluded. Historical combined footprint cap remains unmet. |
 | Actual Linux ARM64 image build and runtime fixture | **11.954011 / 1.060199 s** | Not measured | Not measured | Natural private producer setup/build and separate runtime observation; first vendor pull excluded. Not AMD64 production or a controlled speed pair. |
-| Bundled executable | **251,905 bytes** | Not measured | Not measured | Clean Mac and actual Linux ARM64 producers agree exactly, SHA-256 `56caee0b0869433421c6b8f706daa9ba4224574499e4b9b593e3c768e6366a50`; excludes Node runtime. |
+| Bundled executable | **251,905 bytes** | **251,905 bytes** | Not measured | Clean Mac, actual Linux ARM64 and Cursor producers agree exactly, SHA-256 `56caee0b0869433421c6b8f706daa9ba4224574499e4b9b593e3c768e6366a50`; excludes Node runtime. |
 | Whole standard sidecar-only deployment | **119.442211 s** | Not measured | Not measured | Clean `ea0077c1bd98b04e3b2edf628c0cd4c69d2a2730`; UTC 00:48:15.928885–00:50:15.372150Z, exit 0. Nested 118.567 s is included. First production Node image, seven observed cached markers. |
 | Included local generation | **38.663 s** | Not measured | Not measured | Actual Linux AMD64 image and Go operations, zero Rust compilation lines. Unchanged public server was not rebuilt. |
 | Included configuration-tool installation | **14.313 s** | Not measured | Not measured | Existing eight-tool receipt, changed Go selector included. |
@@ -41,6 +43,16 @@ Those synthetic notification checks transmitted no push and contacted no phone.
 Independent connected review found no remaining issue; syntax, links and final
 diff checks passed. All owned disposable processes, listeners, keys, databases,
 CLI state, containers and private image tags were removed. Shared caches remain.
+
+Cursor's source-only follow-up received clean `92f6435f518914a7273669164ef6898a156bf547`.
+Its SDK check/build/test clock was UTC 01:10:51.241375–01:10:54.117894Z;
+Mac's private source-copy clock was 01:10:30.807240–01:10:33.138424Z, both exit 0.
+Both passed the same 28 process and 18 signing outcomes without a database or
+phone. Cursor's dependency install was 01:10:43.200626–01:10:44.853448Z, exit 0.
+It retained its existing Docker daemon/context and made no source or runtime
+changes. Mac's earlier 0.173-second private-copy failure flattened npm launcher
+symlinks before any compiler ran; corrected staging preserved them. That failed
+attempt is excluded from the passing clock and is not a product failure.
 
 Publication scope contains 159 current source files and 212 retired sidecar
 Cargo/Rust files. Generated private bindings stay complete; browser bindings
@@ -81,6 +93,39 @@ Eight protected system directories retain root:root/0755 and prior release
 `20261014T002142Z` remains available. Guarded mirror pull changed only the three
 public release identity fields, their manifest entry and update timestamp;
 private fields stayed unchanged and re-audit passed.
+
+### Four final operations owners: source and isolated acceptance checkpoint
+
+Netdata, Mesh certificate renewal, the phone bridge and qBittorrent runtime use
+complete standard-library Go commands through their existing entrypoints. The
+operations Cargo package, compiler Dockerfile and five remaining Rust sources
+are retired; useful original Python/shell primary fixtures remain. Tiny retains
+its separate Rust owner and unchanged recovery contract for this checkpoint.
+The runtime images receive executables compiled on the active machine. Native
+configuration installation records `toolchain go1.26.7` in its existing twelve-line
+receipt, preserves source/recipe/target/mode/hash checks and needs no local Docker
+image or engine. A cache hit causes no command or inode change.
+
+| Operation | Mac | Cursor | Codex | Qualification |
+| --- | ---: | --- | --- | --- |
+| Four native Go program builds | **0.751165 s** | Not measured | Not measured | Actual warm pinned producer; Linux cross-build/vet also passed, no controlled cold comparison. |
+| Native-eight finite generation | **1.196499 s** | Not measured | Not measured | Final focused active-machine producer, no Docker or Rust. Earlier infrastructure observation 1.246959 s has its separate clock. |
+| Complete Linux receipt/cache/installation fixture | **192.339341 s** | Not repeated | Not repeated | Linux AMD64, two CPU/256 MiB/no swap, no network/host mounts/socket; original per-step deadlines and atomic/interruption assertions retained. |
+| Infrastructure / logging / cloud environment gates | PASS, wall time not instrumented | Not repeated | Not repeated | Existing profiles plus final focused input/cleanup/fixture checks. No fabricated total. |
+| Production deployment | Pending this checkpoint | Not measured | Not measured | Source and synthetic acceptance do not establish live behavior. |
+
+Connected controls reproduced and repaired explicit-empty Netdata manifest and
+Go-only phone interval syntax before any effects. Final Netdata primary passed
+seventy CLI/filesystem cases. Both runtime image callers preserve compiler
+failure 71 and clean staging before Docker effects. An obsolete cache-hit
+fixture expected the removed image inspection; its final assertion now requires
+zero effects. The first 17.145-second fixture and 16.657-second diagnostic trace
+are distinct failed support observations, followed by the complete passing run.
+Owned containers and public staging are absent; source hashes and regular-user
+ownership were verified. Existing qBittorrent, configured Netdata, certificate
+publication/recovery and native ARM64 phone-loop proofs remain separate evidence.
+Literal mounted-file EBUSY for Mesh and physical-phone/AMD64 cadence acceptance
+remain unverified; deployment and mirror closure still belong to the live owner.
 
 ### Eight further Go operations owners: accepted release and installer checkpoint
 

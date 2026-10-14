@@ -1,9 +1,11 @@
 # Native operator verification
 
 The Go package supplies all eight installed configuration programs, Docker cleanup,
-local release source/rollback commands, host mirror and local release cleanup.
-The Rust package supplies the remaining Netdata, MeshCentral, phone-bridge and
-qBittorrent runtime operators.
+local release source/rollback commands, host mirror, local release cleanup, Netdata,
+MeshCentral renewal, the phone bridge and qBittorrent runtime checks.
+The `rust/tests` directory retains the existing process fixtures and historical
+comparisons; it contains no active operator Rust package. Tiny-VLESS retains its
+separate Rust owner until its own migration is accepted.
 Use the shared [deployment runbook](../../../docs/runbooks/KITTY_GRATION_DOCKER.md)
 for production operations. This reference describes repeatable checks and their
 limits; it is not a claim about the currently installed release.
@@ -22,12 +24,32 @@ the infrastructure gate; their source defines required arguments and platform
 prerequisites. Frozen comparisons recover their original owner from Git, so
 retain history or supply the fixture's documented oracle argument.
 
-Build the local Go operators and the remaining locked Rust programs:
+Build the local Go operators and their Linux artifacts:
 
 ```sh
-make -C tools/example.invalid/go build
-cargo build --locked --release --manifest-path tools/example.invalid/rust/Cargo.toml -j1
+make -C tools/example.invalid/go build build-linux
 ```
+
+The active machine cross-compiles with Go1.26.7, CGO disabled and Linux/amd64v1.
+The finite source archive, pinned Make/producer recipe and exact executable hashes
+own the installed-tool receipt. Its first line is `toolchain go1.26.7`; older
+`image` receipts are ordinary cache misses. The remaining 11 lines and eight-tool
+order are unchanged. The receiver checks each ELF, root ownership/mode and hash,
+then runs all eight help commands before publishing; standalone installation does
+not require a compiler image or Docker admission container.
+
+Standalone runtime images prepare their Go payload before Docker:
+
+```sh
+make -C tools/example.invalid/go image-qbittorrent
+make -C tools/example.invalid/go image-phone-bridge
+```
+
+The ordinary release producer performs the same native compilation from its
+staged public source. Runtime images copy ready executables; the server and image
+builder do not compile these Go programs. Phone bridge packages, user 1002,
+health alias and runtime paths remain unchanged. Its official Bookworm Slim
+multiarchitecture base is pinned; qBittorrent retains its existing runtime pin.
 
 | Owner | Focused checks under `tools/example.invalid/` |
 | --- | --- |
@@ -124,3 +146,12 @@ The qBittorrent fresh-volume limit remains in its
 [storage owner](../../../infra/example.invalid/qbittorrent/README.md); VPN client/device
 acceptance remains in [Tiny-VLESS](../../../infra/example.invalid/tiny-vless/README.md).
 Historical migration receipts are recoverable from Git.
+
+The optional-owner preparation includes a disposable Linux Netdata configured-page,
+permission and interrupted-write proof, and Mesh renewal/error/CID cleanup with
+an actual second-publication permission refusal followed by successful recovery.
+That Mesh refusal is distinct from the original bind-mount EBUSY fixture; no
+privileged or host-mounted environment was used. Retained installed Linux Rust
+executables are behavior comparisons, not fresh source-bound Rust rebuilds.
+Phone's real transport/lifetime preparation passed on native Linux ARM64 with
+synthetic peers; AMD64 runtime and physical-device acceptance remain separate.

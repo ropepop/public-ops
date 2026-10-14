@@ -64,9 +64,12 @@ qBittorrent storage, public validation and Docker cleanup. All eight installed
 configuration tools now compile on the active machine without Rust or a Docker
 build. The existing finite source receipt and receiver remain unchanged. The
 complete Linux installation, interruption and recovery journey passed before
-publication; Netdata, Mesh, the phone bridge, qBittorrent runtime and Tiny remain
-separate migration work. Deployment observations belong in the cloud acceptance
-record below.
+publication. Netdata, Mesh certificate renewal, the phone bridge and qBittorrent
+runtime now also use Go through the same callers; their source and isolated
+acceptance passed. The operations Rust package and compiler route are removed.
+The eight-tool receipt records the actual Go toolchain and needs no local Docker
+admission step. Tiny remains separate migration work. Their live acceptance and
+deployment observations belong in the cloud acceptance record below.
 
 Ticket's private database sidecar now uses the official TypeScript SDK and Node's
 existing signing facilities, with one bundled executable. The public Rust

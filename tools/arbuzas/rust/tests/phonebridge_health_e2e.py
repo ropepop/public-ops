@@ -2,7 +2,7 @@
 """Frozen/native public health CLI proof using real child adapter executables."""
 import json,os,pathlib,subprocess,sys,tempfile
 REPO=pathlib.Path(__file__).resolve().parents[4]
-NATIVE=pathlib.Path(os.environ.get('PHONE_NATIVE',REPO/'tools/example.invalid/rust/target/release/arbuzas-ticket-phone-bridge'))
+NATIVE=pathlib.Path(os.environ.get('PHONE_NATIVE',REPO/'tools/example.invalid/go/bin/arbuzas-ticket-phone-bridge-native'))
 CASES=[]
 with tempfile.TemporaryDirectory(prefix='phone-health-cli-') as temporary:
     base=pathlib.Path(temporary);bin=base/'bin';bin.mkdir()

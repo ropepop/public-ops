@@ -7,7 +7,7 @@ export GOFLAGS :=
 export GOWORK := off
 export GOAMD64 := v1
 
-OPS_PROGRAMS := arbuzas-qbittorrent-config arbuzas-cloudflared-config arbuzas-release-env arbuzas-tailscale-route arbuzas-jellyfin-bootstrap arbuzas-qbittorrent-storage arbuzas-public-validate arbuzas-docker-gc
+OPS_PROGRAMS := arbuzas-qbittorrent-config arbuzas-cloudflared-config arbuzas-release-env arbuzas-tailscale-route arbuzas-jellyfin-bootstrap arbuzas-qbittorrent-storage arbuzas-public-validate arbuzas-docker-gc arbuzas-netdata-dashboard arbuzas-meshcentral-renew-cert arbuzas-ticket-phone-bridge arbuzas-qbittorrent-runtime
 OPS_NATIVE_TARGETS := $(addprefix build-,$(OPS_PROGRAMS))
 OPS_LINUX_TARGETS := $(addsuffix -linux,$(OPS_NATIVE_TARGETS))
 .PHONY: $(OPS_NATIVE_TARGETS) $(OPS_LINUX_TARGETS)
@@ -50,3 +50,11 @@ build-host-mirror:
 
 build-local-release-gc:
 	GOOS= GOARCH= go build -buildvcs=false -trimpath -ldflags='-s -w' -o bin/arbuzas-local-release-gc-native ./cmd/arbuzas-local-release-gc
+
+# Standalone image callers prepare their native Linux payload before Docker.
+.PHONY: image-qbittorrent image-phone-bridge
+image-qbittorrent: build-arbuzas-qbittorrent-runtime-linux
+	cd ../../.. && docker build --platform linux/amd64 -f infra/example.invalid/docker/images/qbittorrent.Dockerfile -t example.invalid/qbittorrent:dev .
+
+image-phone-bridge: build-arbuzas-ticket-phone-bridge-linux
+	cd ../../.. && docker build --platform linux/amd64 -f infra/example.invalid/docker/images/ticket-phone-bridge.Dockerfile -t example.invalid/ticket-phone-bridge:dev .

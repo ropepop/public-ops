@@ -3,8 +3,8 @@ FROM --platform=$TARGETPLATFORM rust:1.94.0-bookworm@sha256:365468470075493dc458
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY src ./src
-ARG ARBUZAS_NATIVE_PACKAGE=arbuzas-tools
-ARG ARBUZAS_NATIVE_BINS=arbuzas-netdata-dashboard
+ARG ARBUZAS_NATIVE_PACKAGE=tiny-vless-host-policy
+ARG ARBUZAS_NATIVE_BINS=tiny-vless-manager tiny-vless-host-policy
 RUN --mount=type=cache,id=arbuzas-tools-registry,target=/usr/local/cargo/registry \
     --mount=type=cache,id=arbuzas-tools-target,target=/src/target \
     --mount=type=secret,id=proxy_ca \

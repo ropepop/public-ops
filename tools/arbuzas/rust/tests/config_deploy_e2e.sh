@@ -31,7 +31,7 @@ for name in shell_quote archive_tar stage_config_tools_to_remote config_tools_na
   build_memory_report stage_memory_report_config_to_remote \
   install_remote_memory_report install_remote_thinkpad_fan \
   compose_image_admission_script \
-  config_tools_prepare_source config_tools_resolve_image config_tools_cache_query \
+  config_tools_prepare_source config_tools_cache_query \
   config_tools_stage_eight config_tools_publish_eight install_remote_config_tools \
   prepare_remote_qbittorrent_runtime restart_existing_qbittorrent_slice \
   render_remote_cloudflared_configs render_deploy_cloudflared_configs \
@@ -41,17 +41,14 @@ done
 load_function "$script" remote_shell
 eval "$(declare -f remote_shell | sed '1s/remote_shell/streamed_remote_shell/')"
 load_function "$script" remote_inline_shell
-mkdir -p "$fixture/source/rust"
-cp -R "$repo/tools/example.invalid/rust/src" "$fixture/source/rust/"
-cp "$repo/tools/example.invalid/rust/Cargo.toml" "$repo/tools/example.invalid/rust/Cargo.lock" "$repo/tools/example.invalid/rust/Dockerfile" "$fixture/source/rust/"
 mkdir -p "$fixture/source/go/cmd"
 cp "$repo/tools/example.invalid/go/go.mod" "$repo/tools/example.invalid/go/go.sum" "$repo/tools/example.invalid/go/Makefile" "$fixture/source/go/"
 cp -R "$repo/tools/example.invalid/go/cmd/." "$fixture/source/go/cmd/"
 cp -R "$repo/tools/example.invalid/go/internal" "$fixture/source/go/"
-python3 - "$fixture/source/rust/src/large-transport-fixture.txt" <<'PY'
+python3 - "$fixture/source/go/cmd/arbuzas-qbittorrent-config/large_transport_fixture.go" <<'PY'
 from pathlib import Path
 import sys
-Path(sys.argv[1]).write_bytes(b'bounded transport fixture\n' * 16000)
+Path(sys.argv[1]).write_bytes(b'package main\nvar _ = `'+b'bounded transport fixture\n' * 16000+b'`\n')
 PY
 SCRIPT_DIR="$fixture/source"
 DEPLOYMENT_VALIDATE_LOCAL_TOOL="$VALIDATOR"
@@ -170,40 +167,8 @@ stat() {
   fi
   command stat "$@"
 }
-IMAGE_ID=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
-export IMAGE_ID
-local_docker() {
-  if [[ "$1" == image && "$2" == inspect ]]; then
-    [[ "${3:-}" != --help ]] || { printf '%s\n' --platform; return 0; }
-    printf '%s\n' inspect >> "$COMMANDS"
-    if [[ "${INSPECT_DENIED:-0}" == 1 ]]; then echo 'permission denied' >&2; return 1; fi
-    if [[ "${INSPECT_DAEMON:-0}" == 1 ]]; then echo 'Cannot connect to the Docker daemon' >&2; return 1; fi
-    if [[ "${INSPECT_MISSING:-0}" == 1 ]]; then echo 'Error: No such image: rust:1.94-bookworm' >&2; return 1; fi
-    if [[ "${INSPECT_MALFORMED:-0}" == 1 ]]; then printf 'not-an-id\nsecond\n'; return 0; fi
-    local architecture=amd64
-    [[ "${INSPECT_PLATFORM:-0}" != 1 ]] || architecture=arm64
-    printf '[{"Id":"sha256:%s","Os":"linux","Architecture":"%s"}]\n' "$IMAGE_ID" "$architecture"
-  elif [[ "$1" == pull ]]; then
-    printf '%s\n' pull >> "$COMMANDS"
-    [[ "${PULL_FAIL:-0}" != 1 ]] || return 1
-    INSPECT_MISSING=0
-  elif [[ "$1 $2" == 'buildx version' ]]; then return 0
-  elif [[ "$1 $2" == 'buildx build' ]]; then
-    local arg stage="${@: -1}" destination="" programs=""
-    for arg in "$@"; do
-      case "$arg" in type=local,dest=*) destination="${arg#type=local,dest=}" ;; ARBUZAS_NATIVE_BINS=*) programs="${arg#ARBUZAS_NATIVE_BINS=}" ;; esac
-    done
-    printf '%s\n' active-build >> "$COMMANDS"
-    printf '%s\n' "$stage" >> "$STAGES"
-    printf '%s\n' "${destination%/native}" > "$fixture/build-output"
-    if [[ "${CANCEL_HOLD:-0}" == 1 ]]; then sleep 30; fi
-    [[ "${BUILD_FAIL:-0}" != 1 ]] || return 73
-    [[ -n "$destination" && -n "$programs" && -f "$stage/Cargo.toml" && -f "$stage/Cargo.lock" && -f "$stage/Dockerfile" ]]
-    for arg in $programs; do cp "$NATIVE_BIN/$arg" "$destination/$arg"; done
-    if [[ "${NON_ELF:-0}" == 1 ]]; then printf 'not elf\n' > "$destination/arbuzas-public-validate"; fi
-  else echo "unexpected active-machine build effect: $*" >&2; return 95
-  fi
-}
+local_docker() { echo 'Go configuration producer unexpectedly invoked Docker' >&2; return 95; }
+
 docker() {
   printf '%s\n' "$*" >> "$COMMANDS"
   if [[ "$1" == ps ]]; then
@@ -377,7 +342,7 @@ printf 'PASS: dedicated memory staging transfers the actual Go reporter through 
 commands_before="$(wc -l < "$COMMANDS")"
 inode_before="$(stat -c '%i' "$QBITTORRENT_REMOTE_CONFIG_TOOL")"
 install_remote_config_tools
-[[ "$(wc -l < "$COMMANDS")" -gt "$commands_before" ]]
+[[ "$(wc -l < "$COMMANDS")" -eq "$commands_before" ]]
 [[ "$(tail -n +"$((commands_before + 1))" "$COMMANDS")" != *'active-build'* ]]
 [[ "$(stat -c '%i' "$QBITTORRENT_REMOTE_CONFIG_TOOL")" == "$inode_before" ]]
 [[ -f "$fixture/libexec/arbuzas-config-tools.receipt" ]]
@@ -386,12 +351,12 @@ import os, stat, sys
 info = os.stat(sys.argv[1])
 assert stat.S_IMODE(info.st_mode) == 0o644 and info.st_nlink == 1
 text = open(sys.argv[1], encoding='utf-8').read().splitlines()
-assert [line.split()[0] for line in text[:4]] == ['image', 'platform', 'recipe', 'source']
+assert [line.split()[0] for line in text[:4]] == ['toolchain', 'platform', 'recipe', 'source']
 assert text[1] == 'platform linux/amd64'
 assert len(text) == 12
 PY
-[[ "$(sed -n '1p' "$fixture/libexec/arbuzas-config-tools.receipt")" == "image sha256:$IMAGE_ID" ]]
-printf '\n' >> "$fixture/source/rust/src/large-transport-fixture.txt"
+[[ "$(sed -n '1p' "$fixture/libexec/arbuzas-config-tools.receipt")" == "toolchain go1.26.7" ]]
+printf '\n' >> "$fixture/source/go/cmd/arbuzas-qbittorrent-config/large_transport_fixture.go"
 commands_before="$(wc -l < "$COMMANDS")"
 inode_before="$(stat -c '%i' "$QBITTORRENT_REMOTE_CONFIG_TOOL")"
 install_remote_config_tools
@@ -408,11 +373,11 @@ install_remote_config_tools
 [[ "$(tail -n +"$((commands_before + 1))" "$COMMANDS")" == *'active-build'* ]]
 [[ "$(stat -c '%h' "$QBITTORRENT_REMOTE_CONFIG_TOOL")" == 1 ]]
 rm -f "$fixture/qbit-link"
-printf 'path\n' > "$fixture/source/rust/src/cache-path.rs"
+printf 'package main\n' > "$fixture/source/go/cmd/arbuzas-qbittorrent-config/cache_path.go"
 commands_before="$(wc -l < "$COMMANDS")"
 install_remote_config_tools
 [[ "$(tail -n +"$((commands_before + 1))" "$COMMANDS")" == *'active-build'* ]]
-printf '\n' >> "$fixture/source/rust/Cargo.lock"
+printf '\n' >> "$fixture/source/go/go.mod"
 commands_before="$(wc -l < "$COMMANDS")"
 install_remote_config_tools
 [[ "$(tail -n +"$((commands_before + 1))" "$COMMANDS")" == *'active-build'* ]]
@@ -429,16 +394,17 @@ commands_before="$(wc -l < "$COMMANDS")"
 install_remote_config_tools
 [[ "$(tail -n +"$((commands_before + 1))" "$COMMANDS")" != *'active-build'* ]]
 cmp "$fixture/test-only-receipt" "$fixture/libexec/arbuzas-config-tools.receipt"
-saved_image="$IMAGE_ID"
-IMAGE_ID=fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210
-commands_before="$(wc -l < "$COMMANDS")"
-install_remote_config_tools
-[[ "$(tail -n +"$((commands_before + 1))" "$COMMANDS")" == *'active-build'* ]]
-[[ "$(sed -n '1p' "$fixture/libexec/arbuzas-config-tools.receipt")" == "image sha256:$IMAGE_ID" ]]
-IMAGE_ID="$saved_image"
-commands_before="$(wc -l < "$COMMANDS")"
-install_remote_config_tools
-[[ "$(tail -n +"$((commands_before + 1))" "$COMMANDS")" == *'active-build'* ]]
+# Historical image receipts and a different compiler version are ordinary misses.
+for first_line in 'image sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef' 'toolchain go1.26.6'; do
+  python3 - "$fixture/libexec/arbuzas-config-tools.receipt" "$first_line" <<'PY_RECEIPT'
+import pathlib,sys
+path=pathlib.Path(sys.argv[1]);rows=path.read_text().splitlines();rows[0]=sys.argv[2];path.write_text('\n'.join(rows)+'\n')
+PY_RECEIPT
+  commands_before="$(wc -l < "$COMMANDS")"
+  install_remote_config_tools
+  [[ "$(tail -n +"$((commands_before + 1))" "$COMMANDS")" == *'active-build'* ]]
+  [[ "$(sed -n '1p' "$fixture/libexec/arbuzas-config-tools.receipt")" == 'toolchain go1.26.7' ]]
+done
 printf 'x' >> "$fixture/libexec/arbuzas-config-tools.receipt"
 commands_before="$(wc -l < "$COMMANDS")"
 install_remote_config_tools
@@ -446,7 +412,7 @@ install_remote_config_tools
 python3 -B - "$fixture/libexec/arbuzas-config-tools.receipt" <<'PY'
 import pathlib, sys
 path = pathlib.Path(sys.argv[1])
-path.write_text(path.read_text().replace('image ', 'image  ', 1))
+path.write_text(path.read_text().replace('toolchain ', 'toolchain  ', 1))
 PY
 commands_before="$(wc -l < "$COMMANDS")"
 install_remote_config_tools
@@ -506,7 +472,7 @@ cmp "$QBITTORRENT_REMOTE_CONFIG_TOOL" "$NATIVE_BIN/arbuzas-qbittorrent-config"
 chmod 0755 "$fixture/libexec"
 stage_count="$(wc -l < "$STAGES")"
 ADMISSION_FAIL=1; export ADMISSION_FAIL
-printf '\n' >> "$fixture/source/rust/src/cache-path.rs"
+printf '\n' >> "$fixture/source/go/cmd/arbuzas-qbittorrent-config/cache_path.go"
 if install_remote_config_tools >/dev/null 2>&1; then echo 'privilege admission failure accepted' >&2; exit 1; fi
 unset ADMISSION_FAIL
 [[ "$(wc -l < "$STAGES")" -gt "$stage_count" ]]
@@ -541,34 +507,7 @@ if install_remote_config_tools >/dev/null 2>&1; then echo 'dangling destination 
 rm "$CLOUDFLARED_REMOTE_CONFIG_TOOL"
 cp "$fixture/cloud-original" "$CLOUDFLARED_REMOTE_CONFIG_TOOL"
 
-# Image failures are not cache hits and must not be treated as a missing image.
-for mode in denied daemon malformed platform; do
-  : > "$COMMANDS"
-  case "$mode" in
-    denied) INSPECT_DENIED=1; export INSPECT_DENIED ;;
-    daemon) INSPECT_DAEMON=1; export INSPECT_DAEMON ;;
-    malformed) INSPECT_MALFORMED=1; export INSPECT_MALFORMED ;;
-    platform) INSPECT_PLATFORM=1; export INSPECT_PLATFORM ;;
-  esac
-  if install_remote_config_tools >/dev/null 2>"$fixture/inspect-$mode.log"; then echo "accepted $mode inspection" >&2; exit 1; fi
-  [[ "$(cat "$COMMANDS")" != *pull* ]]
-  [[ "$(cat "$COMMANDS")" != *'active-build'* ]]
-  cmp "$QBITTORRENT_REMOTE_CONFIG_TOOL" "$NATIVE_BIN/arbuzas-qbittorrent-config"
-  unset INSPECT_DENIED INSPECT_DAEMON INSPECT_MALFORMED INSPECT_PLATFORM
-done
-INSPECT_MISSING=1; PULL_FAIL=1; export INSPECT_MISSING PULL_FAIL
-: > "$COMMANDS"
-if install_remote_config_tools >/dev/null 2>&1; then echo 'failed image pull accepted' >&2; exit 1; fi
-[[ "$(cat "$COMMANDS")" == *pull* && "$(cat "$COMMANDS")" != *'active-build'* ]]
-unset INSPECT_MISSING PULL_FAIL
-INSPECT_MISSING=1; export INSPECT_MISSING
-: > "$COMMANDS"
-inode_before="$(stat -c '%i' "$QBITTORRENT_REMOTE_CONFIG_TOOL")"
-install_remote_config_tools
-[[ "$(grep -c pull "$COMMANDS")" -eq 1 && "$(grep -c 'active-build' "$COMMANDS")" -eq 0 ]]
-[[ "$(stat -c '%i' "$QBITTORRENT_REMOTE_CONFIG_TOOL")" == "$inode_before" ]]
-unset INSPECT_MISSING
-printf '\n' >> "$fixture/source/rust/src/cache-path.rs"
+printf '\n' >> "$fixture/source/go/cmd/arbuzas-qbittorrent-config/cache_path.go"
 NON_ELF=1; export NON_ELF
 before_public="$(sha256sum "$fixture/libexec/arbuzas-public-validate" | awk '{print $1}')"
 if install_remote_config_tools >/dev/null 2>&1; then echo 'non-ELF publication accepted' >&2; exit 1; fi
@@ -577,13 +516,15 @@ unset NON_ELF
 ln -s "$fixture/source/go/go.mod" "$fixture/source/go/cmd/arbuzas-deployment-validate/linked-source.go"
 if install_remote_config_tools >/dev/null 2>&1; then echo 'Go source symlink accepted' >&2; exit 1; fi
 rm "$fixture/source/go/cmd/arbuzas-deployment-validate/linked-source.go"
-ln -s "$fixture/source/rust/Cargo.toml" "$fixture/source/rust/src/linked-source.rs"
-if install_remote_config_tools >/dev/null 2>&1; then echo 'source symlink accepted' >&2; exit 1; fi
-rm "$fixture/source/rust/src/linked-source.rs"
+mv "$fixture/source/go/cmd" "$fixture/source/go/owned-cmd"
+ln -s "$fixture/source/go/owned-cmd" "$fixture/source/go/cmd"
+if install_remote_config_tools >/dev/null 2>&1; then echo 'Go command ancestor symlink accepted' >&2; exit 1; fi
+rm "$fixture/source/go/cmd"
+mv "$fixture/source/go/owned-cmd" "$fixture/source/go/cmd"
 exit_before="$(trap -p EXIT)"
 int_before="$(trap -p INT)"
 term_before="$(trap -p TERM)"
-printf 'cancel\n' > "$fixture/source/rust/src/cancel-only.rs"
+printf 'package main\n' > "$fixture/source/go/cmd/arbuzas-qbittorrent-config/cancel_only.go"
 archives_before="$(find /tmp -name 'arbuzas-config-source.*' -print 2>/dev/null | sort)"
 stage_count="$(wc -l < "$STAGES")"
 set -m
@@ -618,7 +559,7 @@ done
 [[ "$(find /tmp -name 'arbuzas-config-source.*' -print 2>/dev/null | sort)" == "$archives_before" ]]
 cmp "$QBITTORRENT_REMOTE_CONFIG_TOOL" "$NATIVE_BIN/arbuzas-qbittorrent-config"
 [[ "$(trap -p EXIT)" == "$exit_before" && "$(trap -p INT)" == "$int_before" && "$(trap -p TERM)" == "$term_before" ]]
-rm -f "$fixture/source/rust/src/cancel-only.rs"
+rm -f "$fixture/source/go/cmd/arbuzas-qbittorrent-config/cancel_only.go"
 
 # Reproduce the old missing-program ordering: it stopped both containers first.
 git -C "$repo" show "${CONFIG_DEPLOY_BASELINE:-dc6b96ff}:tools/example.invalid/deploy.sh" > "$fixture/old-deploy.sh"

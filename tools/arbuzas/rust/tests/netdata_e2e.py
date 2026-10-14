@@ -8,7 +8,7 @@ changes observable output/files. Existing coverage only inspects Python source.
 import json,os,pathlib,resource,stat,subprocess,sys,tempfile
 
 REPO=pathlib.Path(__file__).resolve().parents[4]
-NATIVE=pathlib.Path(os.environ.get('NETDATA_NATIVE',REPO/'tools/example.invalid/rust/target/release/arbuzas-netdata-dashboard'))
+NATIVE=pathlib.Path(os.environ.get('NETDATA_NATIVE',REPO/'tools/example.invalid/go/bin/arbuzas-netdata-dashboard-native'))
 ENTRIES=['index.html','v3/agent.html','v3/index.html','v3/local-agent.html']
 SCRIPT='native-mobile.ABCDEF12.js';CSS='native-mobile.ABCDEF12.css'
 VIEWPORT='width=device-width, initial-scale=1, viewport-fit=cover'
@@ -102,6 +102,13 @@ with tempfile.TemporaryDirectory(prefix='netdata-oracle-') as temporary:
     def parent_link(root):
         (root/'v3').rename(root/'actual-v3');(root/'v3').symlink_to('actual-v3',target_is_directory=True)
     case('parent directory symlink accepted',prepare=parent_link,actions=('apply','check','remove'))
+    def alias_parent(root):
+        setup(root/'v3');(root/'v3/nested').mkdir();(root/'alias').symlink_to('v3/nested',target_is_directory=True)
+    def selected_parent(root,outputs):
+        files=outputs[0]['files']
+        assert bytes.fromhex(files['index.html']['bytes']).decode()==BASE,'unselected root was changed by lexical path cleanup'
+        assert BLOCK in bytes.fromhex(files['v3/index.html']['bytes']).decode(),'kernel-selected parent was not patched'
+    case('web-root symlink parent traversal retains selected directory',prepare=alias_parent,actions=('apply','check','remove'),extra=('--web-root={ROOT}/alias/..',),expect=selected_parent)
     case('hardlink old inode retained',prepare=lambda r:(r/'original.html').hardlink_to(r/'index.html'),actions=('apply','check','apply'))
     case('FIFO entrypoint refused',prepare=lambda r:((r/ENTRIES[-1]).unlink(),os.mkfifo(r/ENTRIES[-1])),expect=failure)
     for label,data in [('malformed JSON','{'),('wrong native contract','{}'),('unsafe asset',json.dumps({**MANIFEST,'nativeMobile':{**MANIFEST['nativeMobile'],'script':'../escape.js'}}))]:
@@ -114,4 +121,17 @@ with tempfile.TemporaryDirectory(prefix='netdata-oracle-') as temporary:
     case('CLI missing option value',extra=('--manifest',),expect=lambda r,o:assert_code(o,2))
     case('CLI option is not a filename value',extra=('--manifest','--best-effort'),expect=lambda r,o:assert_code(o,2))
     case('non-object manifest remains fatal with best effort',prepare=lambda r:(r/'example.invalid/build.json').write_text('[]'),extra=('--best-effort',),expect=failure)
+    # Current Rust distinguishes omitted from explicitly empty manifest paths.
+    with tempfile.TemporaryDirectory(prefix='netdata-empty-manifest-') as tmp:
+        root=pathlib.Path(tmp);setup(root);before=snapshot(root)
+        result=invoke([str(NATIVE)],root,extra=('--manifest=',))
+        assert result['rc']==1 and result['stderr'] and not result['stdout']
+        assert snapshot(root)==before,'explicit missing manifest must deny before any write'
+    CASES.append('explicit empty manifest denies before writes')
+    with tempfile.TemporaryDirectory(prefix='netdata-number-argument-') as tmp:
+        root=pathlib.Path(tmp);setup(root);before=snapshot(root)
+        result=invoke([str(NATIVE)],root,extra=('--manifest','-0x1p0'))
+        assert result['rc']==2 and result['stderr'] and not result['stdout']
+        assert snapshot(root)==before
+    CASES.append('current CLI rejects Go-only negative number spelling')
     print(json.dumps({'cliFilesystemCases':len(CASES),'passed':CASES},indent=2))

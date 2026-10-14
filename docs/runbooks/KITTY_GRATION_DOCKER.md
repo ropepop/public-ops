@@ -233,8 +233,10 @@ This installs eight native operator programs under `/usr/local/libexec`.
 They compile on the active machine with pinned Go 1.26.7. The admitted source
 includes production command/helper files and locked module hashes; test-only
 files do not invalidate the artifact cache.
-A root-owned receipt records the source snapshot, the resolved
-builder image, the build recipe, and each program hash. A matching receipt
+A root-owned receipt records the source snapshot, pinned Go toolchain,
+build recipe and each program hash. Standalone installation needs no local
+Docker image or engine. The server checks all eight programs before publishing
+the receipt; older image receipts cause an ordinary cache miss. A matching receipt
 skips transfer and installation. A miss receives programs built on the active
 development machine and replaces the receipt last. Netdata, MeshCentral,
 memory reporting and Docker cleanup also receive locally built native programs.
