@@ -6,7 +6,7 @@ This table preserves measured outcomes, including failures. Passing a source che
 
 ## Current proof and targets
 
-### Ticket private TypeScript SDK sidecar: source checkpoint
+### Ticket private TypeScript SDK sidecar: accepted production checkpoint
 
 The complete private sidecar now uses official SpacetimeDB SDK 2.6.1 and pinned
 Node 26.9.0. One 251,905-byte executable contains its runtime dependency;
@@ -25,6 +25,13 @@ Ticket consumer, health, privacy, ingress and OIDC validation.
 | Source footprint owner | **11.903254 s** | Not repeated | Not repeated | Five tests and 46 original/native CLI comparisons; seven handwritten TS files counted, generated bindings excluded. Historical combined footprint cap remains unmet. |
 | Actual Linux ARM64 image build and runtime fixture | **11.954011 / 1.060199 s** | Not measured | Not measured | Natural private producer setup/build and separate runtime observation; first vendor pull excluded. Not AMD64 production or a controlled speed pair. |
 | Bundled executable | **251,905 bytes** | Not measured | Not measured | Clean Mac and actual Linux ARM64 producers agree exactly, SHA-256 `56caee0b0869433421c6b8f706daa9ba4224574499e4b9b593e3c768e6366a50`; excludes Node runtime. |
+| Whole standard sidecar-only deployment | **119.442211 s** | Not measured | Not measured | Clean `ea0077c1bd98b04e3b2edf628c0cd4c69d2a2730`; UTC 00:48:15.928885–00:50:15.372150Z, exit 0. Nested 118.567 s is included. First production Node image, seven observed cached markers. |
+| Included local generation | **38.663 s** | Not measured | Not measured | Actual Linux AMD64 image and Go operations, zero Rust compilation lines. Unchanged public server was not rebuilt. |
+| Included configuration-tool installation | **14.313 s** | Not measured | Not measured | Existing eight-tool receipt, changed Go selector included. |
+| Complete compressed release archive | **89,475,096 bytes** | Not measured | Not measured | Includes first Node runtime image; this is not the 251,905-byte app bundle size. |
+| Included upload | **30.651 s** | Not measured | Not measured | Completed transfer through the existing owner; network phase. |
+| Included image admission / activation / validation | **6.437 / 11.429 / 7.364 s** | Not measured | Not measured | Only sidecar recreated; full standard Ticket checks passed. |
+| Source publication | **8.017328 s** | Not measured | Not measured | UTC 00:47:31.527620–00:47:39.545043Z, 373 intended paths, remote verified. |
 
 The shared-source gate passed 28 actual process/SDK assertions and 18 signing
 cases. Retained earlier evidence includes 147 populated Rust-to-TS-to-Rust
@@ -38,9 +45,42 @@ CLI state, containers and private image tags were removed. Shared caches remain.
 Publication scope contains 159 current source files and 212 retired sidecar
 Cargo/Rust files. Generated private bindings stay complete; browser bindings
 stay with their existing owner. The source-count manifest now includes TS in
-that existing sidecar rule without changing its thresholds. Actual AMD64 release,
-original public provenance, signed-in browser and mirror acceptance follow from
-the saved-source deployment; source and ARM64 fixtures do not establish them.
+that existing sidecar rule without changing its thresholds.
+
+Production release `20261014T004816Z` serves clean sidecar source
+`ea0077c1bd98b04e3b2edf628c0cd4c69d2a2730`, fingerprint
+`038960342f65e26f42741ec77215b8b88960b98ea9a36e48b57b4012b6e0ec80`.
+Sidecar `5f66bfec4ea0`, image
+`6b56faa21010ceafc4610ad17c05c8971581f3a05eb1f1493751d53f8ddf4803`,
+is healthy with zero restarts/OOM, UID 1001:1001, read-only and PID limit 128.
+Actual runtime is Node v26.9.0, Linux x64; its program matches the exact bundle
+bytes/hash/mode above. Connection, service registration and subscriptions are
+ready; operational logging is configured with no observed error.
+
+The public container `12c2e829c2c8` and image `404ec606…`, bridge, tunnel, all
+fourteen nonselected main containers and separate Tiny kept their identities.
+Public image labels and all four release headers are unchanged: original
+`20261013T165539Z`, source `29edf8e728fa2890aa57d5c06ac85ae51ecdb74e`, clean,
+fingerprint `f6764d43b74343a60e99d33ddd0df75919d1b3c262e392d091e20602ad127cd8`.
+The existing signed-in Brave page retained its session, mounted HDR, confirmed
+the same unused-ticket state and ready controls, and reported `LIVE_FRESH` with
+1,356 ms rendered visual age and fresh database state. No observed browser
+errors or submitted phone action; control-code presentation remained idle.
+This does not prove physical iPhone brightness/appearance or real push delivery.
+
+| Single viewing-time resource observation | Prior Rust sidecar | Node sidecar | Qualification |
+| --- | ---: | ---: | --- |
+| Container memory | 20.8 MiB | 61.7 MiB | One snapshot on each side of the cutover, not a controlled load benchmark. |
+| CPU / process count | 0.31% / 8 | 0.37% / 11 | Different observation windows; not throughput proof. |
+
+The Node image is 259,525,556 bytes uncompressed. Compilation no longer uses
+Rust, but the larger runtime and increased memory are measured trade-offs.
+Separating the small app bundle from its reusable runtime remains the next
+pipeline optimization; this first image transfer is not a warm iteration claim.
+Eight protected system directories retain root:root/0755 and prior release
+`20261014T002142Z` remains available. Guarded mirror pull changed only the three
+public release identity fields, their manifest entry and update timestamp;
+private fields stayed unchanged and re-audit passed.
 
 ### Eight further Go operations owners: accepted release and installer checkpoint
 
