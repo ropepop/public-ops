@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -64,7 +65,12 @@ func run(args []string) {
 				require(ok, "missing "+row[1])
 				got := py(defaultValue(version, row[0], ""), false)
 				require(got == want, fmt.Sprintf("version.%s=%s, expected %s", row[0], py(got, true), py(want, true)))
+				require(got != "" && got != "unknown" && got != "nogit" && got != "dev", "release identity contains an unknown build fact")
 			}
+			built, ok := get(version, "buildTime").(string)
+			require(ok, "release identity is missing build time")
+			_, e := time.Parse(time.RFC3339, built)
+			require(e == nil, "release identity build time is invalid")
 			return
 		case "qbittorrent-network":
 			network(load(args[1]), false)

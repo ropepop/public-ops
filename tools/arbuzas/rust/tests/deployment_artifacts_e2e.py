@@ -2,6 +2,7 @@
 """Finite exported image bytes, typed identities and no-effect admission failures."""
 import argparse
 import copy
+import datetime
 import hashlib
 import io
 import json
@@ -11,6 +12,7 @@ import re
 import shutil
 import shlex
 import subprocess
+import sys
 import tempfile
 import tarfile
 
@@ -122,18 +124,116 @@ def main():
             cli('artifact-compose-programs', write('program-compose-' + fault + '.json', changed), 'qbittorrent_housekeeper', good=False)
         cli('artifact-compose-programs', compose_model, 'qbittorrent_housekeeper')
 
-        # The same package boundary admits exactly Train's three named programs.
-        train_application = root / 'train-component'; train_application.mkdir()
+        # Exercise the actual producer with shell-local (unexported) release
+        # facts. Only the public CA export is modeled; all three programs are
+        # source-fresh Go builds through the existing build owner.
+        train_release = root / 'train-release'; train_release.mkdir()
+        (train_release/'workloads').symlink_to(ROOT/'workloads', target_is_directory=True)
+        train_application = train_release/'generated/artifacts/train_bot'
+        compiler_directory=root/'compiler';compiler_directory.mkdir()
+        compiler=compiler_directory/'go';linker_facts=root/'train-linker-facts.json'
+        real_go=shutil.which('go');assert real_go
+        compiler.write_text('#!'+sys.executable+'\nimport json,os,sys\nfrom pathlib import Path\na=sys.argv[1:]\n'
+            +'if "-ldflags" in a:\n Path('+repr(str(linker_facts))+').write_text(json.dumps(a[a.index("-ldflags")+1]))\n'
+            +'os.execv('+repr(real_go)+',['+repr(real_go)+']+a)\n')
+        compiler.chmod(0o755)
+        producer = '''set -euo pipefail
+array_contains() { local needle="$1"; shift; local item; for item in "$@"; do [[ "$item" != "$needle" ]] || return 0; done; return 1; }
+prepare_housekeeper_artifact_reuse() { :; }
+check_local_build() { :; }
+require_cmd() { command -v "$1" >/dev/null; }
+local_docker() {
+  local argument
+  for argument in "$@"; do
+    if [[ "$argument" == type=local,dest=* ]]; then
+      cp "$FIXTURE_CA" "${argument#type=local,dest=}/ca-certificates.crt"
+    fi
+  done
+}
+unset ARBUZAS_RELEASE_ID ARBUZAS_RELEASE_SOURCE_COMMIT ARBUZAS_RELEASE_SOURCE_DIRTY ARBUZAS_RELEASE_SOURCE_SHA256
+ARBUZAS_RELEASE_DIR="$2"
+ARBUZAS_RELEASE_ID=fixture
+ARBUZAS_RELEASE_SOURCE_COMMIT=''' + 'c' * 40 + '''
+ARBUZAS_RELEASE_SOURCE_DIRTY=clean
+ARBUZAS_RELEASE_SOURCE_SHA256=''' + SOURCE + '''
+COMPOSE_BUILD_SERVICES=(train_bot)
+DEPLOYMENT_VALIDATE_LOCAL_TOOL="$1"
+''' + function(source, 'build_local_component_artifacts') + '\nbuild_local_component_artifacts\n'
+        build_env=dict(os.environ, GOPROXY='off', FIXTURE_CA=str(ca_path),
+            PATH=str(compiler_directory)+os.pathsep+os.environ['PATH'])
+        result = subprocess.run(['bash', '-c', producer, 'fixture', str(native), str(train_release)],
+            env=build_env, capture_output=True, timeout=120)
+        assert result.returncode == 0, result.stderr
+        count += 1
+        # Evaluate the actual version owner with the same linker input used for
+        # the Linux main; do not add a product flag or parse executable bytes.
+        witness=root/'train-version';witness.mkdir()
+        for name in ('go.mod','go.sum'):
+            shutil.copy2(ROOT/'workloads/train-bot'/name,witness/name)
+        shutil.copytree(ROOT/'workloads/train-bot/internal/version',witness/'internal/version')
+        (witness/'main.go').write_text('package main\nimport("encoding/json";"os";v "github.com/ropepop/ops/workloads/train-bot/internal/version")\n'
+            +'func main(){json.NewEncoder(os.Stdout).Encode(map[string]string{"releaseId":v.ReleaseID,"commit":v.Commit,"dirty":v.Dirty,"sourceSha256":v.SourceSHA256,"buildTime":v.BuildTime})}\n')
+        witness_program=witness/'version'
+        result=subprocess.run([real_go,'build','-mod=readonly','-p=1','-buildvcs=false','-trimpath',
+            '-ldflags',json.loads(linker_facts.read_text()),'-o',str(witness_program),'.'],cwd=witness,
+            env=dict(build_env,GOTOOLCHAIN='go1.26.7',GOENV='off',CGO_ENABLED='0',GOFLAGS='',GOWORK='off',
+                GOOS='',GOARCH='',GOMAXPROCS='2'),capture_output=True,timeout=30)
+        assert result.returncode==0,result.stderr
+        result=subprocess.run([str(witness_program)],capture_output=True,timeout=5)
+        assert result.returncode==0,result.stderr
+        facts=json.loads(result.stdout)
+        assert {key:facts[key] for key in ('releaseId','commit','dirty','sourceSha256')}=={
+            'releaseId':'fixture','commit':'c'*40,'dirty':'clean','sourceSha256':SOURCE},facts
+        assert datetime.datetime.fromisoformat(facts['buildTime']).utcoffset()==datetime.timedelta(0),facts
+        health=write('compiled-train-version.json',{'version':facts})
+        identity_env=dict(os.environ,EXPECTED_RELEASE_ID='fixture',EXPECTED_RELEASE_SOURCE_COMMIT='c'*40,
+            EXPECTED_RELEASE_SOURCE_DIRTY='clean',EXPECTED_RELEASE_SOURCE_SHA256=SOURCE)
+        result=subprocess.run([str(native),'release-identity',str(health)],env=identity_env,capture_output=True,timeout=5)
+        assert result.returncode==0,result.stderr
+        count+=1
+        # The fast caller must admit the served identity after readiness, rather
+        # than accepting any healthy process. Old releases lacking source facts
+        # keep their existing skip; unselected Train is never queried.
+        release_env=train_release/'release.env'
+        release_facts=''.join(key.replace('EXPECTED_','ARBUZAS_')+'='+value+'\n'
+            for key,value in identity_env.items() if key.startswith('EXPECTED_RELEASE_'))
+        smoke=function(source,'validate_remote_selected_smoke_health')
+        defaults=''.join(name+'=fixture\n' for name in sorted(set(re.findall(r'\$\{([A-Z][A-Z0-9_]+)',smoke))))
+        caller='set -euo pipefail\n'+defaults+'''
+compose_target_service_args() { printf ' train_bot'; }
+populate_current_diagnostic_services() { :; }
+validate_remote_probe() {
+  [[ "$2" != 'batched selected-service smoke readiness' ]] || return 0
+  bash -euo pipefail -c "$3"
+}
+compose() { printf 'identity\\n' >> "$FIXTURE_EFFECTS"; cat "$FIXTURE_HEALTH"; }
+export -f compose
+VALIDATE_SATIKSME=0 VALIDATE_TICKET_PHONE_BRIDGE=0 VALIDATE_QBITTORRENT=0 VALIDATE_JELLYFIN=0
+VALIDATE_MESHCENTRAL=0 VALIDATE_TICKET_REMOTE=0
+VALIDATION_PROFILE=fast REMOTE_CURRENT_LINK=fixture
+DEPLOYMENT_VALIDATE_REMOTE_TOOL="$1"
+ARBUZAS_FAST_SMOKE_TIMEOUT_SECONDS=4
+VALIDATE_TRAIN="$3"
+''' + function(source,'validate_remote_release_identity') + smoke + '\nvalidate_remote_selected_smoke_health "$2" 1\n'
+        effects_path=root/'identity-effects';temporary=root/'identity-temporary';temporary.mkdir()
+        caller_env=dict(os.environ,FIXTURE_HEALTH=str(health),FIXTURE_EFFECTS=str(effects_path),TMPDIR=str(temporary))
+        for fault in ('none','releaseId','commit','dirty','sourceSha256','buildTime','legacy','unselected'):
+            release_env.write_text('' if fault=='legacy' else release_facts)
+            served=copy.deepcopy(facts)
+            if fault in served:served[fault]='unknown'
+            health.write_bytes(encode({'version':served}));effects_path.write_text('')
+            result=subprocess.run(['bash','-c',caller,'fixture',str(native),str(train_release),
+                '0' if fault=='unselected' else '1'],env=caller_env,capture_output=True,timeout=10)
+            assert (result.returncode==0)==(fault in ('none','legacy','unselected')),(fault,result.stderr)
+            assert effects_path.read_text()==('' if fault in ('legacy','unselected') else 'identity\n'),fault
+            assert not list(temporary.iterdir()),'identity caller left temporary health data'
+            count+=1
+        health.write_bytes(encode({'version':facts}));release_env.write_text(release_facts)
         ready_programs = {}
         for name in ('train-bot','train-scrape','train-bundle'):
-            ready = root / ('ready-' + name)
-            ready.write_bytes(elf);ready.chmod(0o755)
+            ready = root / ('ready-' + name); shutil.copy2(train_application/name,ready)
             ready_programs[name] = ready
-        for name,ready in ready_programs.items():
-            shutil.copy2(ready,train_application/name);(train_application/name).chmod(0o755)
-        (train_application/'ca-certificates.crt').write_bytes(ca);(train_application/'ca-certificates.crt').chmod(0o644)
-        train_manifest=cli('artifact-component-receipt','train_bot',train_application,'fixture',SOURCE).stdout
-        (train_application/'manifest.json').write_bytes(train_manifest);(train_application/'manifest.json').chmod(0o644)
+        train_manifest=(train_application/'manifest.json').read_bytes()
         cli('artifact-component-check','train_bot',train_application,'fixture',SOURCE)
         value=json.loads(train_manifest)
         assert set(value['files'])=={'train-bot','train-scrape','train-bundle','ca-certificates.crt'}

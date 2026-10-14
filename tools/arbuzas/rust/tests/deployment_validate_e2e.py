@@ -248,11 +248,26 @@ def main():
             for key in ['IPAM','Containers','Options'] if jelly_network else ['IPAM','Containers']:
                 damaged=copy.deepcopy(network);damaged[0][key]={}
                 compare(command,[damaged],success=False)
-        version={'version':{'releaseId':'fixture-r1','commit':'01234567','dirty':'clean','sourceSha256':'a'*64},'privateFixture':'never printed'}
+        version={'version':{'releaseId':'fixture-r1','commit':'01234567','dirty':'clean','sourceSha256':'a'*64,'buildTime':'2026-10-14T03:18:47Z'},'privateFixture':'never printed'}
         compare('release-identity',[version],success=True)
+        dirty=copy.deepcopy(version);dirty['version']['dirty']='dirty'
+        env['EXPECTED_RELEASE_SOURCE_DIRTY']='dirty'
+        compare('release-identity',[dirty],success=True)
+        env['EXPECTED_RELEASE_SOURCE_DIRTY']='clean'
         for key in version['version']:
             damaged=copy.deepcopy(version);damaged['version'][key]='wrong'
-            compare('release-identity',[damaged],success=False)
+            compare('release-identity',[damaged],success=False,current_contract=key=='buildTime')
+        for key,expected in [('releaseId','EXPECTED_RELEASE_ID'),('commit','EXPECTED_RELEASE_SOURCE_COMMIT'),
+                ('dirty','EXPECTED_RELEASE_SOURCE_DIRTY'),('sourceSha256','EXPECTED_RELEASE_SOURCE_SHA256')]:
+            damaged=copy.deepcopy(version);damaged['version'][key]='unknown'
+            original=env[expected];env[expected]='unknown'
+            compare('release-identity',[damaged],success=False,current_contract=True)
+            env[expected]=original
+        for value in (None,'','unknown','2026-99-99T00:00:00Z'):
+            damaged=copy.deepcopy(version);damaged['version']['buildTime']=value
+            compare('release-identity',[damaged],success=False,current_contract=True)
+        damaged=copy.deepcopy(version);del damaged['version']['buildTime']
+        compare('release-identity',[damaged],success=False,current_contract=True)
         for value in [None,[],{}, {'version':None}]: compare('release-identity',[value],success=False)
         for value,accepted in [('x'*32,True),(' \n'+'é'*32+'\r\n',True),('x'*31,False),('x'*32+' y',False),('\u001c'+'z'*32+'\u001f',True),('x'*31+'\u200b',True),('x'*32+'\u0085y',False),('x'*32+'\ufeff',True), (b'\xff',False)]:
             compare('jellyfin-password',[value],success=accepted)

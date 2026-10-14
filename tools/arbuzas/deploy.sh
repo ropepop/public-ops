@@ -4825,7 +4825,11 @@ build_local_component_artifacts() {
     local application="${ARBUZAS_RELEASE_DIR}/generated/artifacts/train_bot"
     check_local_build || return $?
     require_cmd go || return $?
-    "${ARBUZAS_RELEASE_DIR}/workloads/train-bot/scripts/build.sh" linux "${application}" || return $?
+    ARBUZAS_RELEASE_ID="${ARBUZAS_RELEASE_ID}" \
+    ARBUZAS_RELEASE_SOURCE_COMMIT="${ARBUZAS_RELEASE_SOURCE_COMMIT}" \
+    ARBUZAS_RELEASE_SOURCE_DIRTY="${ARBUZAS_RELEASE_SOURCE_DIRTY}" \
+    ARBUZAS_RELEASE_SOURCE_SHA256="${ARBUZAS_RELEASE_SOURCE_SHA256}" \
+      "${ARBUZAS_RELEASE_DIR}/workloads/train-bot/scripts/build.sh" linux "${application}" || return $?
     local_docker buildx build --builder default --platform linux/amd64 --target artifact \
       --output "type=local,dest=${application}" \
       "${ARBUZAS_RELEASE_DIR}/workloads/qbittorrent-housekeeper" >&2 || return $?
@@ -5925,7 +5929,10 @@ validate_remote_selected_smoke_health() {
       fi
       sleep 1
     done
-  " ${diagnostics_services[@]+"${diagnostics_services[@]}"}
+  " ${diagnostics_services[@]+"${diagnostics_services[@]}"} || return $?
+  if (( VALIDATE_TRAIN == 1 )); then
+    validate_remote_release_identity "${remote_release_dir}" train_bot "${ARBUZAS_TRAIN_BOT_PORT}" || return $?
+  fi
 }
 
 validate_remote_workload_health() {
