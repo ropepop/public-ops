@@ -87,7 +87,7 @@ for profile in fast standard full; do
   output="$(run_fixture_build "$profile")"
   case "$profile" in
     fast) expected='--no-daemon :app:assembleDebug' ;;
-    standard) expected='--no-daemon test :app:assembleDebug' ;;
+    standard) expected='--no-daemon :runtime-core:test :app:testDebugUnitTest :app:assembleDebug' ;;
     full) expected=$'--no-daemon test\n--no-daemon :app:assembleDebug' ;;
   esac
   [[ "$(cat "$BUILD_ARGUMENTS_FILE")" == "$expected" ]] || {
@@ -116,7 +116,7 @@ signing_environment=(EXPECT_SIGNING=1 EXPECTED_KEYSTORE="$credentials/OPS_ANDROI
   PIXEL_APKSIGNER="$fixture/apksigner" FIXTURE_CERTIFICATE=a52b49620dbfe650b8bd23dfed9d402874670058c21169f24cd9a700945dcee9)
 : > "$BUILD_ARGUMENTS_FILE"
 output="$(run_fixture_build standard "${signing_environment[@]}")"
-[[ "$(cat "$BUILD_ARGUMENTS_FILE")" == $'--no-daemon test :app:assembleDebug\nsigner' ]] || exit 1
+[[ "$(cat "$BUILD_ARGUMENTS_FILE")" == $'--no-daemon :runtime-core:test :app:testDebugUnitTest :app:assembleDebug\nsigner' ]] || exit 1
 grep -Fxq 'APK signing certificate matches the existing Pixel release' <<< "$output"
 
 # Malformed signing inputs stop before Gradle, while provenance-only output
@@ -134,7 +134,7 @@ printf 'disposable keystore\n' > "$credentials/OPS_ANDROID_KEYSTORE"
 if run_fixture_build standard "${signing_environment[@]}" FIXTURE_CERTIFICATE=another-signer > "$fixture/signer-rejected.log" 2>&1; then
   echo 'FAIL: another APK signer was accepted' >&2; exit 1
 fi
-[[ "$(cat "$BUILD_ARGUMENTS_FILE")" == $'--no-daemon test :app:assembleDebug\nsigner' ]] || exit 1
+[[ "$(cat "$BUILD_ARGUMENTS_FILE")" == $'--no-daemon :runtime-core:test :app:testDebugUnitTest :app:assembleDebug\nsigner' ]] || exit 1
 grep -Fxq 'APK signing certificate does not match the existing Pixel release' "$fixture/signer-rejected.log"
 
 echo "PASS: orchestrator provenance, build profiles and direct signer input boundary"

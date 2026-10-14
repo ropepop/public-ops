@@ -54,8 +54,8 @@ usage() {
 Usage: $(basename "$0") [options]
 
 Options:
-  --profile fast|standard|full     fast builds the APK only; standard runs tests and build together;
-                                   full preserves the strict two-step test then build path
+  --profile fast|standard|full     fast builds the APK only; standard runs core/debug tests and build together;
+                                   full tests all variants before building the APK
   --print-provenance               Print the release identity that would be embedded, then exit
   -h, --help                       Show this help
 USAGE
@@ -165,7 +165,7 @@ case "${PROFILE}" in
     run_phase assemble_debug ./gradlew "${gradle_options[@]}" :app:assembleDebug
     ;;
   standard)
-    run_phase test_and_assemble ./gradlew "${gradle_options[@]}" test :app:assembleDebug
+    run_phase test_and_assemble ./gradlew "${gradle_options[@]}" :runtime-core:test :app:testDebugUnitTest :app:assembleDebug
     ;;
   full)
     run_phase test ./gradlew "${gradle_options[@]}" test

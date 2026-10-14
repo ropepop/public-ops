@@ -22,7 +22,7 @@ acceptance are recorded separately below.
 | Existing cloud environment fixture | **31.039135 s** | Not measured | Not measured | Actual launcher/provenance/credential isolation with existing disposable child witnesses. |
 | Final runtime / host-tools profiles | **307.652042 / 80.343277 s** | Not measured | Not measured | Complete affected existing source gates; these are not APK build clocks. |
 | Source-fresh four-program Linux AMD64 build | **1.220663 s** | Not measured | Not measured | Go 1.26.7, CGO disabled, real ELF/build information and executable modes verified. |
-| Signed ordinary standard APK build | **64.256415 s** | Not measured | Not measured | Existing caches, source-dirty POC, 38,486,353 bytes; final cosmetic Go EOF normalization still requires the saved-source release build. |
+| Earlier all-variant standard APK build | **64.256415 s** | Not measured | Not measured | Existing caches, source-dirty POC, 38,486,353 bytes; the subsequent saved-source release is recorded below. |
 | Missing native Linux executable-retention case | **1.030514 s** | Not measured | Not measured | Existing unchanged case; whole isolated ARM64 container window 21.720763 s, including acquisition and cleanup. |
 | Passive phone observation / exact recovery APK copy | **2.830079 / 4.363202 s** | Not measured | Not measured | No submitted physical action; installed recovery 38,985,531 bytes and original signing certificate verified. |
 | Read-only durable lane observation | **9.862122 s** | Not measured | Not measured | Pinned operator verified; no active actions, waiting intents, commands, code cleanup, reauthentication or pending activation. A fresh guard is still required before installation. |
@@ -88,6 +88,32 @@ on the strength of loader refusal or stream proof alone. An initial private
 loader-script quoting error stopped before any phone command and was corrected;
 the first passive health probe's long Mac temporary socket path likewise failed
 before the read and was corrected with a task-only short directory.
+
+### Android ordinary build: duplicate release tests removed
+
+The standard APK owner now runs the 118 shared-core and 592 debug-app tests and
+packages the signed debug APK in one invocation. The full profile retains all
+variant tests. Signing, provenance, both Go assets and installer rules are
+unchanged; this build-recipe change requires no phone installation.
+
+| Operation | Mac | Cursor | Codex | Qualification |
+| --- | ---: | --- | --- | --- |
+| Existing profile/provenance/signer wrapper fixture | **1.016467 s** | Not measured | Not measured | Existing boundary owner; no compiler started. |
+| Ordinary signed standard APK build | **38.176067 s** | Not measured | Not measured | Normal warm caches; 118 core cases reused, 592 debug cases newly executed; zero failures/errors/skips, no release task or download. |
+
+The actual command was `bash pixel/tools/build_orchestrator_apk.sh --profile
+standard`, UTC `2026-10-14T13:09:34.587679Z–13:10:12.763804Z`, exit 0. It ran 53
+actionable tasks: 12 executed and 41 up-to-date. Source was `0fa5a7f9` plus the
+four intended recipe/docs/fixture edits, with truthful dirty provenance. The
+39,109,101-byte APK has SHA-256
+`ccb29ec3ffa300a62fe897bdfd7ca4219f168e6d437623855b2668311fbb3c61` and the
+original production signer. Packaged keyboard and cleanup hashes match the
+installed accepted Go tools above. Actual DEX release facts, existing wrapper
+fixture, shell syntax, docs links and whitespace checks passed. This APK was
+not installed. The older 64.256 s sample used different caches and work, so
+these observations do not establish a controlled improvement or cloud parity.
+Native resource statistics cover the wrapper/client, not the combined compiler
+JVM peak. Matched published-source cloud measurements remain open.
 
 ### Ticket reusable runtime and small bundle: accepted production checkpoint
 

@@ -514,6 +514,8 @@ browser journeys need no operator credential.
 
 For APK generation on the active development machine, run
 `bash pixel/tools/build_orchestrator_apk.sh --profile standard` directly.
+This runs all runtime-core and app debug unit tests and builds the signed debug
+APK in one Gradle invocation; `--profile full` retains all variant unit tests.
 The builder loads the four approved repository signer files itself; no phone
 wrapper or manual credential export is needed. Existing Gradle/SDK signer
 checks still apply. `--print-provenance` loads no signer files. Building an APK
