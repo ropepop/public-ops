@@ -1,15 +1,29 @@
-.PHONY: run test test-go test-rust test-js web-static-test live-client-build build session-native session-native-test catalog-build catalog-test live-test spacetime-build spacetime-publish tidy docker-image-build
+.PHONY: run test test-go test-rust test-js web-static-test live-client-build vet build linux runtime-owner-test session-native session-native-test catalog-build catalog-test live-test spacetime-build spacetime-publish tidy docker-image-build
+.NOTPARALLEL:
+
+export GOTOOLCHAIN := go1.27.2
+export GOENV := off
+export CGO_ENABLED := 0
+export GOFLAGS :=
+export GOWORK := off
+export GOAMD64 := v1
+export GOMAXPROCS := 2
 
 run: build
 	./bin/satiksme-server
 
-test: test-go test-rust test-js
+test: test-go test-rust test-js catalog-test live-test
 
-# Go remains only at the upstream MTProto/session boundary.
 test-go:
-	go test ./...
+	go test -mod=readonly -p=1 -tags=timetzdata ./...
+	(cd ../shared-go && go test -mod=readonly -p=1 ./telegramweb)
 
-test-rust: catalog-test live-test
+vet:
+	test -z "$$(gofmt -l cmd internal)"
+	go vet -mod=readonly -p=1 -tags=timetzdata ./...
+
+# Retained migration authorities; not the ordinary Go producer.
+test-rust:
 	cargo test --locked --manifest-path ./rust/Cargo.toml --features server -p satiksme-catalog -p satiksme-server -j 1
 
 test-js:
@@ -20,29 +34,30 @@ web-static-test: test-js
 live-client-build:
 	cd ./web-client && npm run build
 
-build: catalog-build
-	CGO_ENABLED=0 go build -o ./bin/satiksme-mtproto ./cmd/mtproto-adapter
-	CGO_ENABLED=0 go build -o ./bin/satiksme-chat-analyzer-session ./cmd/chat-analyzer-session
-	cp ./rust/target/release/satiksme-catalog ./rust/target/release/satiksme-live ./rust/target/release/satiksme-server ./rust/target/release/satiksme-analyzer ./bin/
+build:
+	./scripts/build.sh native "$(CURDIR)/bin"
 
-# The original enrollment command remains available until fresh-account proof.
+linux:
+	./scripts/build.sh linux "$(CURDIR)/bin/linux-amd64"
+
+runtime-owner-test: build
+	python3 ./rust/tests/http_compat.py --program "$(CURDIR)/bin/satiksme-server"
+
+# Retain the original SDK enrollment helper until fresh-account proof.
 session-native: build
 	SATIKSME_MTPROTO_EXECUTABLE="$(CURDIR)/bin/satiksme-mtproto" ./bin/satiksme-analyzer session $(SESSION_ARGS)
 
-session-native-test:
-	cargo build --locked --manifest-path ./rust/Cargo.toml --features server -p satiksme-catalog --bin satiksme-analyzer -j1
-	python3 ./rust/tests/session_operator_e2e.py ./rust/target/debug/satiksme-analyzer
+session-native-test: build
+	python3 ./rust/tests/session_operator_e2e.py ./bin/satiksme-analyzer
 
 catalog-build:
-	bash ./scripts/ldflags.sh --rust cargo build --locked --release --manifest-path ./rust/Cargo.toml --target-dir ./rust/target --features server -p satiksme-catalog -p satiksme-server --bins -j 1
+	./scripts/build.sh native "$(CURDIR)/bin" satiksme-catalog satiksme-live
 
 catalog-test: catalog-build
-	cargo fmt --all --manifest-path ./rust/Cargo.toml -- --check
-	cargo clippy --locked --manifest-path ./rust/Cargo.toml --features server -p satiksme-catalog -p satiksme-server --all-targets -j 1 -- -D warnings
-	python3 ./rust/tests/catalog_e2e.py ./rust/target/release/satiksme-catalog
+	python3 ./rust/tests/catalog_e2e.py ./bin/satiksme-catalog
 
 live-test: catalog-build
-	python3 ./rust/tests/live_e2e.py ./rust/target/release/satiksme-live
+	python3 ./rust/tests/live_e2e.py ./bin/satiksme-live
 
 spacetime-build:
 	cd ./spacetimedb && npm run build
@@ -59,4 +74,4 @@ docker-image-build:
 	  [ -r "$$CODEX_PROXY_CERT" ] && [ -r /etc/ssl/certs/ca-certificates.crt ] || { echo 'The supplied build CA and combined system trust bundle must be readable' >&2; exit 1; }; \
 	  set -- --secret "id=proxy_ca,src=$$CODEX_PROXY_CERT" --secret id=proxy_ca_bundle,src=/etc/ssl/certs/ca-certificates.crt; \
 	fi; \
-	docker build "$$@" -f ../../infra/example.invalid/docker/images/satiksme-bot.Dockerfile -t example.invalid/satiksme-bot:dev ../../
+	docker build "$$@" --platform linux/amd64 -f ../../infra/example.invalid/docker/images/satiksme-bot.Dockerfile -t example.invalid/satiksme-bot:dev ../../

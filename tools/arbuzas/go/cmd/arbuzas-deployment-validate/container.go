@@ -106,7 +106,19 @@ func publicContainer(payload any, service, tunnelName, network string) {
 		require(strictEqual(get(get(analyzer, "HostConfig"), "CapAdd"), []any{"DAC_READ_SEARCH"}), "private analyzer has unexpected read capability policy")
 		require(setEqual(keys(get(get(analyzer, "NetworkSettings"), "Networks")), set("arbuzas_satiksme_analyzer_egress")), "private analyzer shares a public application network")
 		noPorts(get(get(analyzer, "NetworkSettings"), "Ports"), "private analyzer publishes host ports")
-		objectEqual(mounts(analyzer), map[string]any{"/srv/satiksme-chat-analyzer/state": []any{"/srv/example.invalid/satiksme-chat-analyzer/state", true}, "/srv/satiksme-bot/data/catalog/generated": []any{"/srv/example.invalid/satiksme-bot/data/catalog/generated", false}, "/etc/example.invalid/env/satiksme-chat-analyzer.env": []any{"/etc/example.invalid/env/satiksme-chat-analyzer.env", false}, "/etc/example.invalid/secrets/satiksme-chat-analyzer": []any{"/etc/example.invalid/secrets/satiksme-chat-analyzer", false}, "/etc/example.invalid/secrets/satiksme-bot-spacetime.key": []any{"/etc/example.invalid/secrets/satiksme-bot-spacetime.key", false}}, "private analyzer has unexpected mounts")
+		analyzerMounts := map[string]any{"/srv/satiksme-chat-analyzer/state": []any{"/srv/example.invalid/satiksme-chat-analyzer/state", true}, "/srv/satiksme-bot/data/catalog/generated": []any{"/srv/example.invalid/satiksme-bot/data/catalog/generated", false}, "/etc/example.invalid/env/satiksme-chat-analyzer.env": []any{"/etc/example.invalid/env/satiksme-chat-analyzer.env", false}, "/etc/example.invalid/secrets/satiksme-chat-analyzer": []any{"/etc/example.invalid/secrets/satiksme-chat-analyzer", false}, "/etc/example.invalid/secrets/satiksme-bot-spacetime.key": []any{"/etc/example.invalid/secrets/satiksme-bot-spacetime.key", false}}
+		if strictEqual(get(get(analyzer, "Config"), "Image"), housekeeperRuntime) {
+			programs := items(get(mounts(analyzer), "/usr/local/bin"))
+			require(len(programs) == 2, "private analyzer executable bind is missing")
+			source, ok := programs[0].(string)
+			require(ok && filepath.Clean(source) == source && regex(`^/etc/example.invalid/releases/[A-Za-z0-9._-]+/generated/artifacts/satiksme_bot$`).MatchString(source), "private analyzer executable bind has an unsafe source")
+			analyzerMounts["/usr/local/bin"] = []any{source, false}
+			analyzerMounts["/etc/ssl/certs/ca-certificates.crt"] = []any{source + "/ca-certificates.crt", false}
+			require(strictEqual(get(mounts(app), "/usr/local/bin"), []any{source, false}) && strictEqual(get(mounts(app), "/etc/ssl/certs/ca-certificates.crt"), []any{source + "/ca-certificates.crt", false}), "private analyzer does not share the verified executable release")
+			entrypoint := get(get(analyzer, "Config"), "Entrypoint")
+			require(entrypoint == nil || strictEqual(entrypoint, []any{}), "private analyzer runtime has an unexpected entrypoint")
+		}
+		objectEqual(mounts(analyzer), analyzerMounts, "private analyzer has unexpected mounts")
 		require(strictEqual(get(get(analyzer, "Config"), "Image"), get(get(app, "Config"), "Image")), "private analyzer does not share the verified application release")
 	}
 	if !train {
@@ -169,11 +181,11 @@ func publicContainer(payload any, service, tunnelName, network string) {
 		path := "/etc/example.invalid/secrets/" + name
 		expected[path] = []any{path, false}
 	}
-	if train && strictEqual(get(get(app, "Config"), "Image"), housekeeperRuntime) {
+	if strictEqual(get(get(app, "Config"), "Image"), housekeeperRuntime) {
 		programs := items(get(mounts(app), "/usr/local/bin"))
 		require(len(programs) == 2, "Train executable bind is missing")
 		source, ok := programs[0].(string)
-		require(ok && filepath.Clean(source) == source && regex(`^/etc/example.invalid/releases/[A-Za-z0-9._-]+/generated/artifacts/train_bot$`).MatchString(source), "Train executable bind has an unsafe release source")
+		require(ok && filepath.Clean(source) == source && regex(`^/etc/example.invalid/releases/[A-Za-z0-9._-]+/generated/artifacts/`+service+`$`).MatchString(source), "public executable bind has an unsafe release source")
 		expected["/usr/local/bin"] = []any{source, false}
 		expected["/etc/ssl/certs/ca-certificates.crt"] = []any{source + "/ca-certificates.crt", false}
 		entrypoint := get(get(app, "Config"), "Entrypoint")

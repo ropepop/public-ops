@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Private claims and public receipts against an unchanged disposable database."""
 import base64
+import argparse
 from contextlib import contextmanager
 from datetime import datetime, timezone
 import hashlib
@@ -9,6 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
 import socket
+import shutil
 import subprocess
 import tempfile
 import threading
@@ -37,6 +39,12 @@ def fixture():
     """Shared real module + independent OIDC signer; all state is temporary."""
     with tempfile.TemporaryDirectory(prefix='satiksme-effects-db-') as tmp:
         directory = Path(tmp)
+        cli = ['spacetime', f"--config-path={directory / 'cli.toml'}"]
+        module = directory / 'module'; module.mkdir()
+        shutil.copytree(ROOT / 'spacetimedb/src', module / 'src')
+        for name in ('package.json', 'package-lock.json', 'tsconfig.json'):
+            shutil.copy2(ROOT / 'spacetimedb' / name, module / name)
+        (module / 'node_modules').symlink_to((ROOT / 'spacetimedb/node_modules').resolve(strict=True), target_is_directory=True)
         key = directory / 'key.pem'
         command(['openssl', 'genrsa', '-out', str(key), '2048'])
         key.chmod(0o600)
@@ -62,7 +70,7 @@ def fixture():
 
         def start():
             with (directory / 'database.log').open('a') as log:
-                child = subprocess.Popen(['spacetime', 'start', '--listen-addr', f'127.0.0.1:{db_port}', '--data-dir', str(directory / 'database'), '--page_pool_max_size', '134217728', '--non-interactive'], cwd=directory, stdout=log, stderr=log)
+                child = subprocess.Popen([*cli, 'start', '--listen-addr', f'127.0.0.1:{db_port}', '--data-dir', str(directory / 'database'), '--page_pool_max_size', '134217728', '--non-interactive'], cwd=directory, stdout=log, stderr=log)
             children.append(child)
             deadline = time.monotonic() + 30
             while time.monotonic() < deadline:
@@ -77,9 +85,9 @@ def fixture():
             raise AssertionError('database startup timeout')
 
         try:
-            command(['spacetime', 'build', '--module-path', str(ROOT / 'spacetimedb')])
+            command([*cli, 'build', '--module-path', str(module)], cwd=directory)
             child = start()
-            command(['spacetime', 'publish', '--server', host, '--no-config', '--anonymous', '--yes', '--js-path', str(ROOT / 'spacetimedb/dist/bundle.js'), '--delete-data=never', database], cwd=directory)
+            command([*cli, 'publish', '--server', host, '--no-config', '--anonymous', '--yes', '--js-path', str(module / 'dist/bundle.js'), '--delete-data=never', database], cwd=directory)
             yield {'directory': directory, 'key': key, 'host': host, 'db_url': host, 'database': database, 'db_name': database, 'issuer': issuer, 'db_port': db_port, 'start': start, 'process': child}
         finally:
             for child in reversed(children): stop(child)
@@ -87,7 +95,11 @@ def fixture():
 
 
 def main():
-    old, native = build()
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--baseline-probe', type=Path)
+    parser.add_argument('--current-probe', type=Path)
+    args = parser.parse_args()
+    old, native = build(args.baseline_probe, args.current_probe)
     checks = 0
     with fixture() as state:
         environment = env(state['host'], state['database'], state['key'], state['issuer'])

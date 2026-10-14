@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
 """Private worker finalization, retry and restart against the unchanged real module."""
-import http.client,json,os,socket,subprocess,threading,time
+import argparse,http.client,json,os,socket,subprocess,threading,time
 from datetime import datetime,timedelta,timezone
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
-from effects_compat import build as effects_build,env,invoke as effect_call
+from effects_compat import ROOT,build as effects_build,command,env,invoke as effect_call
 from effects_database import fixture,stop
 from worker_compat import build,invoke
 
 def main():
- old,native=build();_,effects=effects_build();checks=0;model_calls=[];plan=[]
+ parser=argparse.ArgumentParser();parser.add_argument('--prepared',type=Path);prepared=parser.parse_args().prepared
+ if prepared is None:command([str(ROOT/'scripts/build.sh'),'native',str(ROOT/'bin'),'satiksme-analyzer'])
+ old,native=build(prepared/'worker-go-baseline' if prepared else None,prepared/'worker-go-current' if prepared else None)
+ _,effects=effects_build(prepared/'effects-go-baseline' if prepared else None,prepared/'effects-go-current' if prepared else None);checks=0;model_calls=[];plan=[]
  class Model(BaseHTTPRequestHandler):
   def log_message(self,*_):pass
   def do_POST(self):
@@ -157,7 +160,7 @@ for line in sys.stdin:
    lock=state['directory']/'worker.lock'
    runtime_env=environment|{'PATH':str(state['directory'])+os.pathsep+environment['PATH'],'SATIKSME_CATALOG_OUTPUT_PATH':str(catalog),'SINGLE_INSTANCE_LOCK_PATH':str(lock),'TZ':'UTC','SATIKSME_CHAT_ANALYZER_CHAT_ID':'channel:55:999','SATIKSME_CHAT_ANALYZER_PROCESS_START':'00:00','SATIKSME_CHAT_ANALYZER_PROCESS_END':'23:59','SATIKSME_CHAT_ANALYZER_POLL_INTERVAL':'50ms'}
    runtime_env.pop('SATIKSME_MTPROTO_EXECUTABLE',None)
-   binary=native.parent.parent/'satiksme-analyzer'
+   binary=prepared/'satiksme-analyzer' if prepared else ROOT/'bin/satiksme-analyzer'
    def start_worker():return subprocess.Popen([str(binary)],env=runtime_env,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
    def health():
     connection=http.client.HTTPConnection('127.0.0.1',9319,timeout=1);connection.request('GET','/health');response=connection.getresponse();value=json.loads(response.read());connection.close();return response.status,value

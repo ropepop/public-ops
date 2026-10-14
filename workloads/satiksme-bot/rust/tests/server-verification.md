@@ -1,12 +1,42 @@
 # Satiksme verification reference
 
-The public server and private analyzer are native. Go remains at the gotd
-transport/session boundary. This index preserves repeatable checks from the
+The public server, catalog/live helpers and private analyzer use Go. The gotd
+transport/session boundary and original enrollment helper remain intact. This index preserves repeatable checks from the
 migration; it does not assert the currently deployed release or require every
 historical fixture for unrelated changes. Use the workload
 [README](../../README.md) for the normal check/deployment path.
 
-## Public runtime checks
+## Current Go producer
+
+From `workloads/satiksme-bot`, use `make build linux vet` for the six existing
+native program names and the exact Linux ready producer. It pins Go1.27.2,
+CGO off, bounded compile concurrency, read-only module resolution and embedded
+standard timezone data. The producer stages current shared transit assets without
+checking duplicate copies into source. Only public release/source facts reach the
+linker; live environment values cannot replace compiled identity.
+
+`make catalog-test live-test` runs the original helper assertions against current
+Go executables. Both primary drivers accept `--compare PATH` for a prepared
+independent oracle. Go1.27.2 must retain the saved Garay identity
+`vehicle:pub-22a649fe`; the previous Go1.26.7 candidate changed it.
+
+`make test` retains the current Rust unit authority until its Go assertions are
+connected and accepted. The legacy metadata fixture and Docker target keep the
+existing `--rust` caller working during that transition. The Cargo commands below
+are retained migration authorities, not the ordinary ready-artifact producer.
+The scoped source gate and dedicated durability, private worker, collection,
+schedule and artifact checks exercise the current Go adapters. The retained
+commands below preserve the original boundaries; source acceptance does not
+replace live cutover and rollback verification. Keep the 180-second IPC watchdog.
+
+The existing deployment artifact owner checks one schema1 manifest containing all
+six Linux programs plus its CA file, paired read-only public/private bundle binds,
+private credential separation, receiver retention and legacy rollback. Source-only
+routing checks do not prove that an ELF loads, TLS works or Riga/DST conversion
+runs in the pinned Alpine image. Perform that native-runtime acceptance before
+activation and complete the existing deployment/mirror handover.
+
+## Retained public runtime authorities
 
 From `workloads/satiksme-bot`:
 
@@ -74,8 +104,9 @@ checked by the existing [deployment artifact check](../../../../tools/example.in
 in the scoped `infra` gate. The metadata fixture above retains the Satiksme
 wrapper, real Cargo cache/signal checks and unchanged Go enrollment contract.
 
-The Satiksme metadata wrapper requires `rustc` and a writable `rust/target`. Fixtures
-recover frozen complete Go modules from Git; they do not keep another active
+The retained Rust metadata checks require `rustc` and a writable `rust/target`;
+the ordinary Go producer does not. Fixtures recover frozen complete Go modules
+from Git; they do not keep another active
 business implementation in the checkout. Owned temporary servers, keys, sessions,
 databases and processes must be removed after checks. A missing platform or
 network-denial prerequisite is an omitted check, not a pass.
@@ -111,8 +142,9 @@ network-denial prerequisite is an omitted check, not a pass.
   correctly ignored message, but no fresh eligible report and delivery.
   Preserve that acceptance gap; never replay uncertain rows or manufacture
   reports to close it.
-- The [database blocker](../../spacetimedb-rust/BLOCKER.md) is unresolved.
-  A schema fixture does not prove live procedure, view or scheduled behavior.
+- The existing TypeScript database stays canonical; the unused Rust schema
+  experiment was removed. Native app rollback still needs its retained source
+  and running-service snapshot until live Go acceptance.
 
 Old release hashes, private receipt locations and completed migration narratives
 are recoverable from Git. Recheck actual runtime/source identity for a new task.

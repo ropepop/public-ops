@@ -83,6 +83,13 @@ directory. The startup image is read-only, runs as an unprivileged user, and has
 bounded CPU, memory and temporary storage. It publishes no host port. Its
 dedicated Cloudflare Quick Tunnel shares only the `tuvuma_ingress` network.
 
+The active development machine builds the application, its locked Linux Sharp
+dependencies and browser assets. The existing release owner transfers that
+file package and verifies its bytes before mounting it read-only under `/app`.
+The pinned Node26.9.0 image is shared with the Ticket SDK service and stays on
+the server. App-only updates preserve the tunnel; earlier image releases remain
+valid rollback targets. The server does no compilation or dependency installation.
+
 ## Database setup
 
 Publish the complete JavaScript module with `--js-path spacetimedb/dist/bundle.js`

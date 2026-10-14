@@ -17,17 +17,37 @@ make build
 make run
 ```
 
-`make test-go` checks the retained SDK/session boundary. `make test-rust`
-checks native runtimes and catalog/live helpers; `make test-js` covers browser
-behavior. `make spacetime-build` builds the canonical database module.
-`make docker-image-build` builds the image. Prepare only dependencies needed
-by the task; do not overwrite an existing local configuration with an example.
+`make test-go` checks current Go packages and the retained SDK/session boundary;
+`make catalog-test live-test` checks the actual current native helpers, and
+`make test-js` covers browser behavior. `make vet` checks current Go source.
+`make spacetime-build` builds the canonical database module. The existing Rust
+authorities stay in `make test` through `make test-rust` and the focused comparisons
+until their equivalent Go assertions and runtime cutover are accepted.
+`make docker-image-build` builds a Linux amd64 development image through the same
+six-program Go producer; ordinary deployment uses the ready bundle below.
+Prepare only dependencies needed by the task; do not overwrite an existing local
+configuration with an example.
 
 For runtime changes, run the repo-level `bash tools/cloud/check.sh satiksme`
 gate and the relevant [focused comparisons](rust/tests/server-verification.md).
 They recover replaced Go owners from pinned Git source into disposable storage.
 Rebuild changed Arrow source/dependencies with
 `(cd web-client && npm run build:arrow)`.
+
+`make build` produces the six existing native program names. `make linux` produces
+their Linux amd64 counterparts on the machine doing development and deployment.
+The workload pins Go1.27.2 for stable Unicode vehicle identities and embeds the
+standard timezone database for Riga/DST behavior. The public server embeds the
+existing five release/source facts, never read from runtime overrides.
+
+Ordinary deployment sends one executable bundle, its CA trust file and the existing
+manifest. Both isolated public/private containers use the same pinned Alpine
+runtime and read-only bundle. The private session, credential and persistent-lock
+mounts remain exclusive to the analyzer. The server verifies and runs these
+artifacts; it does not compile them. Select `satiksme_bot` for the first cutover
+because a historical release has no ready bundle to retain. Stop both old owners
+and reap the analyzer helper before starting their replacements; keep the session,
+lock inode, checkpoints, claims and outbox. Never replay an uncertain effect.
 
 ## Runtime paths and publication
 
@@ -277,5 +297,6 @@ The September 30 peer-policy release had verified ingestion and a correct
 ignored outcome, but no fresh eligible report/delivery after that change.
 That historical acceptance gap and native enrollment remain explicit until
 fresh proof closes them. [Focused verification](rust/tests/server-verification.md)
-records further limits; [database compatibility](spacetimedb-rust/BLOCKER.md)
-blocks a Rust database replacement. Root guidance owns mirror/source handover.
+records further limits. The existing TypeScript database stays canonical;
+the unused Rust schema experiment was removed. Root guidance owns mirror/source
+handover.

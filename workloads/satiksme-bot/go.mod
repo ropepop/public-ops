@@ -2,7 +2,7 @@ module satiksmebot
 
 go 1.26.0
 
-toolchain go1.26.7
+toolchain go1.27.2
 
 require github.com/gotd/td v0.161.0
 
@@ -47,3 +47,7 @@ require (
 	gopkg.in/yaml.v2 v2.4.0 // indirect
 	rsc.io/qr v0.2.0 // indirect
 )
+
+require github.com/ropepop/ops/workloads/shared-go v0.0.0
+
+replace github.com/ropepop/ops/workloads/shared-go => ../shared-go

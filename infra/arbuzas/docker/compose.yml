@@ -1,7 +1,9 @@
 services:
   tuvuma:
     profiles: [tuvuma-preview]
-    image: example.invalid/tuvuma:${ARBUZAS_RELEASE_ID}
+    image: node:26.9.0-bookworm-slim@sha256:582460f614631b59b824ac6020533b9bf339c7fdf3a6d7db31abb6b4065f0212
+    entrypoint: []
+    working_dir: /app/server
     user: "1000:1000"
     read_only: true
     cap_drop: [ALL]
@@ -17,12 +19,19 @@ services:
       NODE_ENV: production
       PORT: "9340"
       WEB_DIST_DIR: /app/web-client/dist
+      PATH: /app/server/dist:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
     command:
       - /bin/sh
       - -ec
       - |
         test "$${TUVUMA_ACCOUNT_ENERGY_CAP_VERIFIED:-}" = "40000" || { echo 'Tuvuma requires verified 40000-TeV account monthly spending protection before startup' >&2; exit 1; }
         exec tuvuma-server
+    volumes:
+      - type: bind
+        source: /etc/example.invalid/releases/${ARBUZAS_RELEASE_ID}/generated/artifacts/tuvuma
+        target: /app
+        read_only: true
+        bind: {create_host_path: false}
     tmpfs:
       - /tmp:rw,noexec,nosuid,nodev,size=32m,mode=1777
     logging:
@@ -192,7 +201,8 @@ services:
       - train_ingress
 
   satiksme_bot:
-    image: example.invalid/satiksme-bot:${ARBUZAS_RELEASE_ID}
+    image: alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce
+    entrypoint: []
     working_dir: /srv/satiksme-bot
     user: "1001:1001"
     read_only: true
@@ -292,7 +302,7 @@ services:
       test:
         [
           "CMD-SHELL",
-          "curl -fsS http://127.0.0.1:${ARBUZAS_SATIKSME_BOT_PORT}/api/v1/health >/dev/null",
+          "if command -v curl >/dev/null; then curl -fsS http://127.0.0.1:${ARBUZAS_SATIKSME_BOT_PORT}/api/v1/health; else wget -q -T 8 -O - http://127.0.0.1:${ARBUZAS_SATIKSME_BOT_PORT}/api/v1/health; fi >/dev/null",
         ]
       interval: 30s
       timeout: 10s
@@ -304,6 +314,18 @@ services:
       - 192.0.2.1
       - 192.0.2.1
     volumes:
+      - type: bind
+        source: /etc/example.invalid/releases/${ARBUZAS_RELEASE_ID}/generated/artifacts/satiksme_bot
+        target: /usr/local/bin
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /etc/example.invalid/releases/${ARBUZAS_RELEASE_ID}/generated/artifacts/satiksme_bot/ca-certificates.crt
+        target: /etc/ssl/certs/ca-certificates.crt
+        read_only: true
+        bind:
+          create_host_path: false
       - type: bind
         source: /srv/example.invalid/satiksme-bot/state
         target: /srv/satiksme-bot/state
@@ -352,7 +374,8 @@ services:
       - satiksme_ingress
 
   satiksme_analyzer:
-    image: example.invalid/satiksme-bot:${ARBUZAS_RELEASE_ID}
+    image: alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce
+    entrypoint: []
     working_dir: /srv/satiksme-chat-analyzer
     user: "0:0"
     read_only: true
@@ -381,7 +404,7 @@ services:
         set +a
         exec /usr/local/bin/satiksme-analyzer
     healthcheck:
-      test: [CMD, curl, -fsS, http://127.0.0.1:9319/health]
+      test: [CMD-SHELL, "if command -v curl >/dev/null; then curl -fsS http://127.0.0.1:9319/health; else wget -q -T 8 -O - http://127.0.0.1:9319/health; fi >/dev/null"]
       interval: 30s
       timeout: 10s
       retries: 5
@@ -389,6 +412,18 @@ services:
     restart: unless-stopped
     dns: [192.0.2.1, 192.0.2.1, 192.0.2.1]
     volumes:
+      - type: bind
+        source: /etc/example.invalid/releases/${ARBUZAS_RELEASE_ID}/generated/artifacts/satiksme_bot
+        target: /usr/local/bin
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /etc/example.invalid/releases/${ARBUZAS_RELEASE_ID}/generated/artifacts/satiksme_bot/ca-certificates.crt
+        target: /etc/ssl/certs/ca-certificates.crt
+        read_only: true
+        bind:
+          create_host_path: false
       - type: bind
         source: /srv/example.invalid/satiksme-chat-analyzer/state
         target: /srv/satiksme-chat-analyzer/state

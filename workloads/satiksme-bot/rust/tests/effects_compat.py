@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import random
+import shutil
 import subprocess
 import tarfile
 import tempfile
@@ -23,18 +24,36 @@ def command(args, **kwargs):
     return result.stdout
 
 
-def build():
+def build(old=None, native=None):
+    if old is not None or native is not None:
+        if old is None or native is None:
+            raise ValueError('both prepared effects programs are required')
+        old, native = Path(old).resolve(strict=True), Path(native).resolve(strict=True)
+        if old.samefile(native):
+            raise ValueError('effects comparison requires independent programs')
+        return old, native
     old = ROOT / 'rust/target/effects-go-baseline'
+    native = ROOT / 'rust/target/effects-go-current'
     with tempfile.TemporaryDirectory(prefix='satiksme-effects-oracle-') as tmp:
         directory = Path(tmp)
-        archive = command(['git', 'archive', BASELINE, 'workloads/satiksme-bot', 'workloads/shared-go'], cwd=ROOT.parents[1])
+        archive = command(['git', 'archive', BASELINE, 'workloads/satiksme-bot/go.mod', 'workloads/satiksme-bot/go.sum', 'workloads/satiksme-bot/internal', 'workloads/shared-go'], cwd=ROOT.parents[1])
         with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
             tar.extractall(directory, filter='data')
         source = directory / 'workloads/satiksme-bot'
         (source / 'internal/chatanalyzer/effects_probe_test.go').write_bytes((ROOT / 'rust/tests/support/effects_probe.go.txt').read_bytes())
-        command(['go', 'test', '-c', '-vet=off', '-o', str(old), './internal/chatanalyzer'], cwd=source, env=os.environ | {'GOARCH': 'amd64', 'CGO_ENABLED': '0'})
-    command(['cargo', 'build', '--locked', '--manifest-path', str(ROOT / 'rust/Cargo.toml'), '--features', 'server', '--example', 'effects_probe', '-j1'])
-    return old, ROOT / 'rust/target/debug/examples/effects_probe'
+        command(['go', 'test', '-c', '-mod=readonly', '-p=1', '-vet=off', '-o', str(old), './internal/chatanalyzer'], cwd=source,
+                env=os.environ | {'GOTOOLCHAIN':'go1.26.7','GOENV':'off','GOFLAGS':'','GOWORK':'off','GOARCH':'amd64','CGO_ENABLED':'0','GOMAXPROCS':'2'})
+    with tempfile.TemporaryDirectory(prefix='satiksme-effects-current-') as tmp:
+        directory = Path(tmp)
+        source = directory / 'satiksme-bot'; source.mkdir()
+        for name in ('go.mod', 'go.sum'):
+            shutil.copy2(ROOT / name, source / name)
+        shutil.copytree(ROOT / 'internal', source / 'internal')
+        shutil.copytree(ROOT.parent / 'shared-go', directory / 'shared-go')
+        (source / 'internal/chatanalyzer/effects_probe_test.go').write_bytes((ROOT / 'rust/tests/support/effects_current_probe.go.txt').read_bytes())
+        command(['go', 'test', '-c', '-mod=readonly', '-p=1', '-vet=off', '-trimpath', '-tags=timetzdata', '-o', str(native), './internal/chatanalyzer'], cwd=source,
+                env=os.environ | {'GOTOOLCHAIN':'go1.27.2','GOENV':'off','GOFLAGS':'','GOWORK':'off','GOOS':'','GOARCH':'','CGO_ENABLED':'0','GOMAXPROCS':'2'})
+    return old, native
 
 
 def env(host, database, key, issuer='effects-fixture'):
@@ -44,7 +63,7 @@ def env(host, database, key, issuer='effects-fixture'):
 
 
 def invoke(executable, query, environment):
-    args = [str(executable)] + (['-test.run=^TestEffectsProbe$'] if 'go-baseline' in str(executable) else [])
+    args = [str(executable)] + (['-test.run=^TestEffectsProbe$'] if 'effects-go-' in str(executable) else [])
     result = command(args, input=(json.dumps(query) + '\n').encode(), env=environment)
     try:
         return json.loads(result)

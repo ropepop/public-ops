@@ -19,6 +19,14 @@ COPY server/build.mjs ./
 COPY server/src ./src
 RUN npm run build && npm prune --omit=dev --ignore-scripts && npm cache clean --force
 
+FROM server AS artifact-files
+RUN rm -rf /app/server/node_modules/.bin
+
+FROM scratch AS artifact
+COPY --from=artifact-files /app/server/dist /server/dist
+COPY --from=artifact-files /app/server/node_modules /server/node_modules
+COPY --from=web /app/web-client/dist /web-client/dist
+
 FROM node:26.9.0-bookworm-slim@sha256:582460f614631b59b824ac6020533b9bf339c7fdf3a6d7db31abb6b4065f0212
 WORKDIR /app/server
 COPY --from=server /app/server/dist ./dist

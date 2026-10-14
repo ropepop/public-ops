@@ -72,9 +72,8 @@ for component in $components; do
     satiksme)
       shared_web_check
       fixture_history e8c59de862f7d835958537d44edfdcaa0605565f
-      make -C workloads/satiksme-bot test live-client-build
-      (cd workloads/satiksme-bot/web-client && npm run build:arrow)
-      cargo test --locked --manifest-path workloads/satiksme-bot/spacetimedb-rust/Cargo.toml ;;
+      make -C workloads/satiksme-bot test vet live-client-build
+      (cd workloads/satiksme-bot/web-client && npm run build:arrow) ;;
     tuvuma)
       make -j2 -C workloads/tuvuma check
       tuvuma_integration ;;

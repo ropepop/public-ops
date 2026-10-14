@@ -539,15 +539,16 @@ for component in $components; do
     satiksme)
       requests_prepare
       require_tool go
+      require_tool spacetime
+      spacetime --version | grep -q "tool version $CLOUD_SPACETIME_VERSION;" || { echo "Requires SpacetimeDB CLI $CLOUD_SPACETIME_VERSION." >&2; exit 1; }
       workload=satiksme-bot
       npm_prepare "workloads/$workload/web-client"
       npm_prepare "workloads/$workload/spacetimedb"
       cargo_prepare "workloads/$workload/rust"
-      module_prepare "workloads/$workload/spacetimedb-rust"
       if [[ "$component" == satiksme ]]; then
         require_tool go
-        (cd workloads/satiksme-bot && go mod download)
-        (cd workloads/shared-go && go mod download)
+        (cd workloads/satiksme-bot && GOENV=off GOFLAGS= GOWORK=off GOTOOLCHAIN=go1.27.2 go mod download)
+        (cd workloads/shared-go && GOENV=off GOFLAGS= GOWORK=off GOTOOLCHAIN=go1.27.2 go mod download)
       fi ;;
     tuvuma)
       npm_prepare workloads/tuvuma/web-client

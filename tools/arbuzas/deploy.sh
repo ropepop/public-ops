@@ -4139,6 +4139,23 @@ REMOTE_COMPONENT_RETAIN
     '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-component-check train_bot "\${application}"${expected} || exit \$?
 REMOTE_TRAIN_RETAIN
   expected=""
+  if array_contains satiksme_bot ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"}; then
+    expected=" $(shell_quote "${ARBUZAS_RELEASE_ID}") $(shell_quote "${ARBUZAS_RELEASE_SOURCE_SHA256}")"
+  fi
+  cat <<REMOTE_SATIKSME_RETAIN
+    application="\${remote_tmp_dir}/generated/artifacts/satiksme_bot"
+    if [[ ! -e "\${application}" ]]; then
+      retained=\$(readlink -f '${REMOTE_CURRENT_LINK}' 2>/dev/null || true)
+      case "\${retained}" in '${REMOTE_RELEASES_ROOT}/'*) ;; *) echo 'No retained Satiksme artifact; select satiksme_bot for the first deployment' >&2; exit 1 ;; esac
+      retained_id=\${retained#'${REMOTE_RELEASES_ROOT}/'}
+      [[ "\${retained_id}" =~ ^[A-Za-z0-9._-]+$ && "\${retained_id}" != . && "\${retained_id}" != .. ]] || exit 1
+      '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-component-check satiksme_bot "\${retained}/generated/artifacts/satiksme_bot" || exit \$?
+      mkdir -p "\${remote_tmp_dir}/generated/artifacts"
+      cp -al -- "\${retained}/generated/artifacts/satiksme_bot" "\${application}" || exit \$?
+    fi
+    '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-component-check satiksme_bot "\${application}"${expected} || exit \$?
+REMOTE_SATIKSME_RETAIN
+  expected=""
   if array_contains ticket_remote_spacetime_sidecar ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"}; then
     expected=" $(shell_quote "${ARBUZAS_RELEASE_ID}") $(shell_quote "${ARBUZAS_RELEASE_SOURCE_SHA256}")"
   fi
@@ -4172,6 +4189,25 @@ REMOTE_TICKET_SIDECAR_RETAIN
     fi
     '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-component-check ticket_remote "\${application}"${expected} || exit \$?
 REMOTE_TICKET_PUBLIC_RETAIN
+  expected=""
+  if array_contains tuvuma ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"}; then
+    expected=" $(shell_quote "${ARBUZAS_RELEASE_ID}") $(shell_quote "${ARBUZAS_RELEASE_SOURCE_SHA256}")"
+  fi
+  cat <<REMOTE_TUVUMA_RETAIN
+    application="\${remote_tmp_dir}/generated/artifacts/tuvuma"
+    retained=\$(readlink -f '${REMOTE_CURRENT_LINK}' 2>/dev/null || true)
+    if [[ ! -e "\${application}" && -n "\${retained}" && -e "\${retained}/generated/artifacts/tuvuma" ]]; then
+      case "\${retained}" in '${REMOTE_RELEASES_ROOT}/'*) ;; *) echo 'Invalid retained Tuvuma release' >&2; exit 1 ;; esac
+      retained_id=\${retained#'${REMOTE_RELEASES_ROOT}/'}
+      [[ "\${retained_id}" =~ ^[A-Za-z0-9._-]+$ && "\${retained_id}" != . && "\${retained_id}" != .. ]] || exit 1
+      '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-component-check tuvuma "\${retained}/generated/artifacts/tuvuma" || exit \$?
+      mkdir -p "\${remote_tmp_dir}/generated/artifacts"
+      cp -al -- "\${retained}/generated/artifacts/tuvuma" "\${application}" || exit \$?
+    fi
+    if [[ -e "\${application}" || -n $(shell_quote "${expected}") ]]; then
+      '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-component-check tuvuma "\${application}"${expected} || exit \$?
+    fi
+REMOTE_TUVUMA_RETAIN
 }
 
 pack_runtime_release() {
@@ -4615,8 +4651,17 @@ validate_and_prepare_remote_release_compose() {
   pull_image_args+=" $(shell_quote "tuvuma_tunnel=${ARBUZAS_CLOUDFLARED_IMAGE}")"
   pull_image_args+=" $(shell_quote "qbittorrent_housekeeper=alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce")"
   pull_image_args+=" $(shell_quote "train_bot=alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce")"
+  pull_image_args+=" $(shell_quote "satiksme_bot=alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce")"
+  pull_image_args+=" $(shell_quote "satiksme_analyzer=alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce")"
+  if (( TARGETED_MODE == 0 )) || targeted_service_selected satiksme_bot || targeted_service_selected satiksme_analyzer; then
+    pull_service_args+=' satiksme_bot satiksme_analyzer'
+  fi
   pull_image_args+=" $(shell_quote "ticket_remote_spacetime_sidecar=node:26.9.0-bookworm-slim@sha256:582460f614631b59b824ac6020533b9bf339c7fdf3a6d7db31abb6b4065f0212")"
   pull_image_args+=" $(shell_quote "ticket_remote=alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce")"
+  pull_image_args+=" $(shell_quote "tuvuma=node:26.9.0-bookworm-slim@sha256:582460f614631b59b824ac6020533b9bf339c7fdf3a6d7db31abb6b4065f0212")"
+  if targeted_service_selected tuvuma; then
+    pull_service_args+=' tuvuma'
+  fi
   if (( TARGETED_MODE == 0 )) || targeted_service_selected ticket_remote_spacetime_sidecar; then
     pull_service_args+=' ticket_remote_spacetime_sidecar'
   fi
@@ -4631,15 +4676,6 @@ validate_and_prepare_remote_release_compose() {
     cd '${remote_release_dir}'
     compose_args=(docker compose --project-name example.invalid --env-file '${remote_release_dir}/release.env' -f '${remote_release_dir}/infra/example.invalid/docker/compose.yml')
     \"\${compose_args[@]}\" config >/dev/null
-    # The preview is excluded from unscoped builds; keep its running image
-    # addressable from the next release for later app-only config changes.
-    if [[ '${VALIDATE_TUVUMA}' != '1' ]] && ! docker image inspect 'example.invalid/tuvuma:${ARBUZAS_RELEASE_ID}' >/dev/null 2>&1; then
-      tuvuma_container=\$(docker ps -q --filter 'label=com.docker.compose.project=example.invalid' --filter 'label=com.docker.compose.service=tuvuma' | head -n 1)
-      if [[ -n \"\${tuvuma_container}\" ]]; then
-        tuvuma_image=\$(docker inspect --format '{{.Image}}' \"\${tuvuma_container}\")
-        docker image tag \"\${tuvuma_image}\" 'example.invalid/tuvuma:${ARBUZAS_RELEASE_ID}'
-      fi
-    fi
     if [[ -n '${pull_service_args}' ]]; then
       for service_image in${pull_image_args}; do
         service_name=\${service_image%%=*}
@@ -4669,7 +4705,7 @@ release_image_recipe() {
 release_image_references() {
   local service recipe repository dockerfile context
   for service in ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"}; do
-    [[ "${service}" != qbittorrent_housekeeper && "${service}" != train_bot && "${service}" != ticket_remote_spacetime_sidecar && "${service}" != ticket_remote ]] || continue
+    [[ "${service}" != qbittorrent_housekeeper && "${service}" != train_bot && "${service}" != satiksme_bot && "${service}" != ticket_remote_spacetime_sidecar && "${service}" != ticket_remote && "${service}" != tuvuma ]] || continue
     recipe="$(release_image_recipe "${service}")" || return $?
     read -r repository dockerfile context <<< "${recipe}"
     printf '%s:%s\n' "${repository}" "${ARBUZAS_RELEASE_ID}"
@@ -4773,7 +4809,7 @@ build_local_release_images() {
     archive_tar -C "${ARBUZAS_RELEASE_DIR}" --exclude=./release.env --exclude=./generated -cf - . | tar -xf - -C "${context}" || exit $?
     mkdir -p "${artifact_root}/build" || exit $?
     for service in ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"}; do
-      [[ "${service}" != qbittorrent_housekeeper && "${service}" != train_bot && "${service}" != ticket_remote_spacetime_sidecar && "${service}" != ticket_remote ]] || continue
+      [[ "${service}" != qbittorrent_housekeeper && "${service}" != train_bot && "${service}" != satiksme_bot && "${service}" != ticket_remote_spacetime_sidecar && "${service}" != ticket_remote && "${service}" != tuvuma ]] || continue
       recipe="$(release_image_recipe "${service}")" || exit $?
       read -r repository dockerfile subtree <<< "${recipe}"
       case "${service}" in
@@ -4798,7 +4834,7 @@ build_local_release_images() {
     "${DEPLOYMENT_VALIDATE_LOCAL_TOOL}" artifact-images-receipt "${ARBUZAS_RELEASE_ID}" "${ARBUZAS_RELEASE_SOURCE_SHA256}" \
       "${artifact_root}/source-inspect.json" "${artifact_root}/archive.json" "${references[@]}" > "${artifact_root}/images.receipt" || exit $?
     for service in ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"}; do
-      [[ "${service}" != qbittorrent_housekeeper && "${service}" != train_bot && "${service}" != ticket_remote_spacetime_sidecar && "${service}" != ticket_remote ]] || continue
+      [[ "${service}" != qbittorrent_housekeeper && "${service}" != train_bot && "${service}" != satiksme_bot && "${service}" != ticket_remote_spacetime_sidecar && "${service}" != ticket_remote && "${service}" != tuvuma ]] || continue
       recipe="$(release_image_recipe "${service}")" || exit $?
       read -r repository dockerfile subtree <<< "${recipe}"
       "${DEPLOYMENT_VALIDATE_LOCAL_TOOL}" artifact-build-check "${artifact_root}/build/${service}.json" \
@@ -4905,6 +4941,26 @@ build_local_component_artifacts() {
     "${DEPLOYMENT_VALIDATE_LOCAL_TOOL}" artifact-component-check ticket_remote "${application}" \
       "${ARBUZAS_RELEASE_ID}" "${ARBUZAS_RELEASE_SOURCE_SHA256}" || return $?
   fi
+  if array_contains satiksme_bot ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"}; then
+    local application="${ARBUZAS_RELEASE_DIR}/generated/artifacts/satiksme_bot"
+    check_local_build || return $?
+    require_cmd go || return $?
+    ARBUZAS_RELEASE_ID="${ARBUZAS_RELEASE_ID}" \
+    ARBUZAS_RELEASE_SOURCE_COMMIT="${ARBUZAS_RELEASE_SOURCE_COMMIT}" \
+    ARBUZAS_RELEASE_SOURCE_DIRTY="${ARBUZAS_RELEASE_SOURCE_DIRTY}" \
+    ARBUZAS_RELEASE_SOURCE_SHA256="${ARBUZAS_RELEASE_SOURCE_SHA256}" \
+      "${ARBUZAS_RELEASE_DIR}/workloads/satiksme-bot/scripts/build.sh" linux "${application}" || return $?
+    local_docker buildx build --builder default --platform linux/amd64 --target artifact \
+      --output "type=local,dest=${application}" \
+      "${ARBUZAS_RELEASE_DIR}/workloads/qbittorrent-housekeeper" >&2 || return $?
+    chmod 0755 "${application%/*/*}" "${application%/*}" "${application}" "${application}/satiksme-server" "${application}/satiksme-catalog" "${application}/satiksme-live" "${application}/satiksme-analyzer" "${application}/satiksme-mtproto" "${application}/satiksme-chat-analyzer-session" || return $?
+    chmod 0644 "${application}/ca-certificates.crt" || return $?
+    "${DEPLOYMENT_VALIDATE_LOCAL_TOOL}" artifact-component-receipt satiksme_bot "${application}" \
+      "${ARBUZAS_RELEASE_ID}" "${ARBUZAS_RELEASE_SOURCE_SHA256}" > "${application}/manifest.json" || return $?
+    chmod 0644 "${application}/manifest.json" || return $?
+    "${DEPLOYMENT_VALIDATE_LOCAL_TOOL}" artifact-component-check satiksme_bot "${application}" \
+      "${ARBUZAS_RELEASE_ID}" "${ARBUZAS_RELEASE_SOURCE_SHA256}" || return $?
+  fi
   if array_contains ticket_remote_spacetime_sidecar ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"}; then
     local application="${ARBUZAS_RELEASE_DIR}/generated/artifacts/ticket_remote_spacetime_sidecar"
     require_cmd node || return $?
@@ -4927,6 +4983,19 @@ build_local_component_artifacts() {
       "${ARBUZAS_RELEASE_ID}" "${ARBUZAS_RELEASE_SOURCE_SHA256}" > "${application}/manifest.json" || return $?
     chmod 0644 "${application}/manifest.json" || return $?
     "${DEPLOYMENT_VALIDATE_LOCAL_TOOL}" artifact-component-check ticket_remote_spacetime_sidecar "${application}" \
+      "${ARBUZAS_RELEASE_ID}" "${ARBUZAS_RELEASE_SOURCE_SHA256}" || return $?
+  fi
+  if array_contains tuvuma ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"}; then
+    local application="${ARBUZAS_RELEASE_DIR}/generated/artifacts/tuvuma"
+    check_local_build || return $?
+    local_docker buildx build --builder default --platform linux/amd64 --target artifact \
+      --output "type=local,dest=${application}" \
+      "${ARBUZAS_RELEASE_DIR}/workloads/tuvuma" >&2 || return $?
+    chmod 0755 "${application%/*/*}" "${application%/*}" "${application}" "${application}/server/dist/tuvuma-server" || return $?
+    "${DEPLOYMENT_VALIDATE_LOCAL_TOOL}" artifact-component-receipt tuvuma "${application}" \
+      "${ARBUZAS_RELEASE_ID}" "${ARBUZAS_RELEASE_SOURCE_SHA256}" > "${application}/manifest.json" || return $?
+    chmod 0644 "${application}/manifest.json" || return $?
+    "${DEPLOYMENT_VALIDATE_LOCAL_TOOL}" artifact-component-check tuvuma "${application}" \
       "${ARBUZAS_RELEASE_ID}" "${ARBUZAS_RELEASE_SOURCE_SHA256}" || return $?
   fi
 }
@@ -5001,6 +5070,36 @@ load_remote_component_artifacts() {
         grep -Fq \"usage: train-bundle\" /tmp/train-bundle-admission
       ' || exit \$?
   " || return $?
+  local satiksme_application="${REMOTE_RELEASES_ROOT}/${ARBUZAS_RELEASE_ID}/generated/artifacts/satiksme_bot" satiksme_expected=""
+  if array_contains satiksme_bot ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"}; then
+    satiksme_expected=" $(shell_quote "${ARBUZAS_RELEASE_ID}") $(shell_quote "${ARBUZAS_RELEASE_SOURCE_SHA256}")"
+  fi
+  remote_root_shell "
+    '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-component-check satiksme_bot $(shell_quote "${satiksme_application}")${satiksme_expected} || exit \$?
+    runtime='alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce'
+    timeout 30 docker run --rm --pull never --platform linux/amd64 --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+      --pids-limit 32 --memory 64m --memory-swap 64m --user 1001:1001 --tmpfs /tmp:rw,noexec,nosuid,nodev,size=8m,mode=1777 \
+      --mount $(shell_quote "type=bind,source=${satiksme_application},target=/usr/local/bin,readonly") \
+      --mount $(shell_quote "type=bind,source=${satiksme_application}/ca-certificates.crt,target=/etc/ssl/certs/ca-certificates.crt,readonly") \
+      --entrypoint /bin/sh \"\${runtime}\" -c '
+        set -eu
+        test -s /etc/ssl/certs/ca-certificates.crt
+        command -v wget >/dev/null
+        command -v nslookup >/dev/null
+        satiksme-server --help >/dev/null
+        satiksme-analyzer --help >/dev/null
+        satiksme-chat-analyzer-session -help >/dev/null 2>&1
+        satiksme-mtproto </dev/null
+        status=0
+        satiksme-catalog >/tmp/satiksme-catalog-admission 2>&1 || status=\$?
+        test \"\$status\" = 1
+        grep -Fq \"usage: satiksme-catalog\" /tmp/satiksme-catalog-admission
+        status=0
+        satiksme-live </dev/null >/tmp/satiksme-live-admission 2>&1 || status=\$?
+        test \"\$status\" = 1
+        grep -Fq \"decode live request\" /tmp/satiksme-live-admission
+      ' || exit \$?
+  " || return $?
   local ticket_application="${REMOTE_RELEASES_ROOT}/${ARBUZAS_RELEASE_ID}/generated/artifacts/ticket_remote_spacetime_sidecar" ticket_expected=""
   if array_contains ticket_remote_spacetime_sidecar ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"}; then
     ticket_expected=" $(shell_quote "${ARBUZAS_RELEASE_ID}") $(shell_quote "${ARBUZAS_RELEASE_SOURCE_SHA256}")"
@@ -5044,6 +5143,27 @@ load_remote_component_artifacts() {
       ' || exit \$?
   " || return $?
 
+  local tuvuma_application="${REMOTE_RELEASES_ROOT}/${ARBUZAS_RELEASE_ID}/generated/artifacts/tuvuma" tuvuma_expected=""
+  if array_contains tuvuma ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"}; then
+    tuvuma_expected=" $(shell_quote "${ARBUZAS_RELEASE_ID}") $(shell_quote "${ARBUZAS_RELEASE_SOURCE_SHA256}")"
+  fi
+  remote_root_shell "
+    if [[ -e $(shell_quote "${tuvuma_application}") || -n $(shell_quote "${tuvuma_expected}") ]]; then
+      '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-component-check tuvuma $(shell_quote "${tuvuma_application}")${tuvuma_expected} || exit \$?
+      runtime='node:26.9.0-bookworm-slim@sha256:582460f614631b59b824ac6020533b9bf339c7fdf3a6d7db31abb6b4065f0212'
+      timeout 30 docker run --rm --pull never --platform linux/amd64 --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+        --pids-limit 128 --memory 512m --memory-swap 512m --user 1000:1000 --workdir /app/server \
+        --mount $(shell_quote "type=bind,source=${tuvuma_application},target=/app,readonly") \
+        --entrypoint node \"\${runtime}\" --input-type=module -e '
+          import sharp from \"sharp\";
+          await sharp({create:{width:1,height:1,channels:3,background:\"black\"}}).webp().toBuffer();
+        ' || exit \$?
+      timeout 30 docker run --rm --pull never --platform linux/amd64 --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+        --pids-limit 128 --memory 512m --memory-swap 512m --user 1000:1000 \
+        --mount $(shell_quote "type=bind,source=${tuvuma_application},target=/app,readonly") \
+        --entrypoint node \"\${runtime}\" --check /app/server/dist/tuvuma-server || exit \$?
+    fi
+  " || return $?
 }
 
 load_remote_release_images() {
@@ -5375,7 +5495,7 @@ validate_remote_release_identity() {
   local service_name="$2"
   local service_port="$3"
   local script health_get="curl -fsS"
-  if [[ "${service_name}" == train_bot ]]; then health_get="wget -q -T 8 -O -"; fi
+  if [[ "${service_name}" == train_bot || "${service_name}" == satiksme_bot ]]; then health_get="wget -q -T 8 -O -"; fi
 
   read -r -d '' script <<REMOTE || true
     set -euo pipefail
@@ -5420,11 +5540,11 @@ validate_remote_satiksme_workload_health() {
 
   validate_remote_running_services "${remote_release_dir}" "expected services running" satiksme_bot satiksme_tunnel
   validate_remote_probe "${remote_release_dir}" "private Satiksme analyzer session health" \
-    "if compose config --services | grep -Fxq satiksme_analyzer; then wait_until_ok compose exec -T satiksme_analyzer curl -fsS http://127.0.0.1:9319/health >/dev/null; fi" \
+    "if compose config --services | grep -Fxq satiksme_analyzer; then wait_until_ok compose exec -T satiksme_analyzer sh -lc 'if command -v curl >/dev/null; then curl -fsS http://127.0.0.1:9319/health; else wget -q -T 8 -O - http://127.0.0.1:9319/health; fi >/dev/null'; fi" \
     satiksme_analyzer
   validate_remote_public_app_container_boundary "${remote_release_dir}" satiksme_bot satiksme_tunnel satiksme_ingress
   validate_remote_probe "${remote_release_dir}" "satiksme local health" \
-    "wait_until_ok compose exec -T satiksme_bot sh -lc 'curl -fsS http://127.0.0.1:${ARBUZAS_SATIKSME_BOT_PORT}/api/v1/health >/dev/null 2>/dev/null'" \
+    "wait_until_ok compose exec -T satiksme_bot sh -lc 'if command -v curl >/dev/null; then curl -fsS http://127.0.0.1:${ARBUZAS_SATIKSME_BOT_PORT}/api/v1/health; else wget -q -T 8 -O - http://127.0.0.1:${ARBUZAS_SATIKSME_BOT_PORT}/api/v1/health; fi >/dev/null 2>/dev/null'" \
     satiksme_bot satiksme_tunnel
   validate_remote_release_identity "${remote_release_dir}" satiksme_bot "${ARBUZAS_SATIKSME_BOT_PORT}"
   validate_remote_satiksme_dependency_dns "${remote_release_dir}"
@@ -5435,7 +5555,7 @@ validate_remote_satiksme_workload_health() {
     "wait_until_ok sh -lc 'headers=\$(curl -fsSI https://${ARBUZAS_SATIKSME_BOT_HOSTNAME}/app | tr -d \"\\r\"); printf \"%s\\n\" \"\${headers}\" | grep -Fi \"content-security-policy:\" | grep -F \"frame-ancestors https://web.telegram.org\" >/dev/null && ! printf \"%s\\n\" \"\${headers}\" | grep -Fi \"x-frame-options:\" >/dev/null'" \
     satiksme_bot satiksme_tunnel
   validate_remote_probe "${remote_release_dir}" "satiksme local internal health is detailed" \
-    "wait_until_ok compose exec -T satiksme_bot sh -lc 'body=\$(curl -fsS http://127.0.0.1:${ARBUZAS_SATIKSME_BOT_PORT}/api/v1/internal/health) && printf %s \"\${body}\" | grep -F runtime >/dev/null && printf %s \"\${body}\" | grep -F assets >/dev/null && printf %s \"\${body}\" | grep -F catalog >/dev/null'" \
+    "wait_until_ok compose exec -T satiksme_bot sh -lc 'body=\$(if command -v curl >/dev/null; then curl -fsS http://127.0.0.1:${ARBUZAS_SATIKSME_BOT_PORT}/api/v1/internal/health; else wget -q -T 8 -O - http://127.0.0.1:${ARBUZAS_SATIKSME_BOT_PORT}/api/v1/internal/health; fi) && printf %s \"\${body}\" | grep -F runtime >/dev/null && printf %s \"\${body}\" | grep -F assets >/dev/null && printf %s \"\${body}\" | grep -F catalog >/dev/null'" \
     satiksme_bot satiksme_tunnel
   validate_remote_probe "${remote_release_dir}" "satiksme public health is minimal" \
     "wait_until_ok sh -lc 'root=https://${ARBUZAS_SATIKSME_BOT_HOSTNAME}; body=\$(curl -fsS \"\${root}/api/v1/health\") && printf %s \"\${body}\" | grep -F ok >/dev/null && for needle in runtime assets catalog telegram reportDump db web bundle liveSnapshot version catalogStops; do if printf %s \"\${body}\" | grep -F \"\${needle}\" >/dev/null; then exit 1; fi; done && livez=\$(curl -fsS \"\${root}/api/v1/livez\") && printf %s \"\${livez}\" | grep -F ok >/dev/null && for needle in runtime assets catalog telegram reportDump db web bundle liveSnapshot version; do if printf %s \"\${livez}\" | grep -F \"\${needle}\" >/dev/null; then exit 1; fi; done && code=\$(curl -sS -o /dev/null -w \"%{http_code}\" \"\${root}/api/v1/internal/health\") && test \"\${code}\" = 404'" \
@@ -5460,11 +5580,10 @@ validate_remote_satiksme_dependency_dns() {
     while (( SECONDS < deadline )); do
       if compose exec -T satiksme_bot sh -lc '
         if command -v getent >/dev/null; then
-          getent hosts maincloud.spacetimedb.com >/dev/null 2>/dev/null && getent hosts api.telegram.org >/dev/null 2>/dev/null
+          getent hosts maincloud.spacetimedb.com >/dev/null 2>/dev/null && getent hosts api.telegram.org >/dev/null 2>/dev/null && getent hosts saraksti.rigassatiksme.lv >/dev/null 2>/dev/null
         else
-          nslookup maincloud.spacetimedb.com >/dev/null 2>/dev/null && nslookup api.telegram.org >/dev/null 2>/dev/null
-        fi &&
-        getent hosts saraksti.rigassatiksme.lv >/dev/null 2>/dev/null
+          nslookup maincloud.spacetimedb.com >/dev/null 2>/dev/null && nslookup api.telegram.org >/dev/null 2>/dev/null && nslookup saraksti.rigassatiksme.lv >/dev/null 2>/dev/null
+        fi
       '; then
         exit 0
       fi
@@ -5496,7 +5615,7 @@ validate_remote_satiksme_dependency_dns() {
     docker exec \"\${cid}\" sh -lc 'if command -v getent >/dev/null; then getent hosts api.telegram.org; else nslookup api.telegram.org; fi' >&2 || true
 
     echo '--- satiksme_bot DNS lookup: saraksti.rigassatiksme.lv ---' >&2
-    docker exec \"\${cid}\" sh -lc 'getent hosts saraksti.rigassatiksme.lv' >&2 || true
+    docker exec \"\${cid}\" sh -lc 'if command -v getent >/dev/null; then getent hosts saraksti.rigassatiksme.lv; else nslookup saraksti.rigassatiksme.lv; fi' >&2 || true
   " || true
   collect_remote_validation_diagnostics "${remote_release_dir}" satiksme_bot satiksme_tunnel
   exit 1
@@ -5980,7 +6099,7 @@ validate_remote_selected_smoke_health() {
         curl -fsS --connect-timeout 2 --max-time 4 https://${ARBUZAS_TRAIN_BOT_HOSTNAME}/api/v1/health >/dev/null 2>&1 || return 1
       fi
       if [[ '${VALIDATE_SATIKSME}' == '1' ]]; then
-        compose exec -T satiksme_bot sh -lc 'curl -fsS http://127.0.0.1:${ARBUZAS_SATIKSME_BOT_PORT}/api/v1/health >/dev/null' >/dev/null 2>&1 || return 1
+        compose exec -T satiksme_bot sh -lc 'if command -v curl >/dev/null; then curl -fsS http://127.0.0.1:${ARBUZAS_SATIKSME_BOT_PORT}/api/v1/health; else wget -q -T 8 -O - http://127.0.0.1:${ARBUZAS_SATIKSME_BOT_PORT}/api/v1/health; fi >/dev/null' >/dev/null 2>&1 || return 1
         curl -fsS --connect-timeout 2 --max-time 4 https://${ARBUZAS_SATIKSME_BOT_HOSTNAME}/api/v1/health >/dev/null 2>&1 || return 1
       fi
       if [[ '${VALIDATE_TICKET_PHONE_BRIDGE}' == '1' ]]; then

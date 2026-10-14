@@ -46,8 +46,9 @@ def call(binary, payload, ok=True):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
+    parser.add_argument("--compare", type=Path)
     args = parser.parse_args()
-    native, old = args.binary.resolve(), baseline()
+    native, old = args.binary.resolve(), args.compare.resolve() if args.compare else baseline()
     count = 0
 
     def compare(value, ok=True):
