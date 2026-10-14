@@ -259,7 +259,6 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "jni",
- "serde",
  "serde_json",
  "sha2",
  "tempfile",

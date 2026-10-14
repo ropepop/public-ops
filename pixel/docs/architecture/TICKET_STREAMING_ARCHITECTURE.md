@@ -421,8 +421,8 @@ Control-code generated state is semantic; browser result capture remains separat
 
 The local read-only [Ticket health monitor](../runbooks/TICKET_HEALTH_MONITOR.md) distinguishes active viewing, bounded page warmth with no browser video client, and settled idle. Warmth is proven from the existing server relay report; it never grants frame/action authority. Absolute capture time, relay report update time, direct phone observation time and monitor report creation time remain separate evidence. The collector is local tooling, not a phone service or another recovery owner.
 
-The local monitor has an opt-in Rust command in the existing `pixel-health`
-package. Normal Android/JNI builds exclude that binary. It retains the collector's
+The local monitor uses the standard-library Go command in `tools/go`.
+It retains the collector's
 bounded commands, strict schemas, safe projection, verdicts and atomic reports;
 native macOS `curl` owns credential-free HTTPS without redirects or `.curlrc`.
 The existing Python caller path is a minimal `os.execv` launcher for that built

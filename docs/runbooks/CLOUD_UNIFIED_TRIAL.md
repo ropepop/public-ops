@@ -12,9 +12,10 @@ The five support projects are consolidated into one shared runtime core. The
 existing APK owner packages Go Android ARM64 PIE keyboard and cleanup tools;
 owned JNI is absent. Host runtime, workspace cleanup and Ticket monitoring use
 the same Go module. Original signing/provenance/deployment owners remain. The
-39 original Rust/Cargo files and four comparison owners are retained until phone
-acceptance. The source checkpoint and the subsequent bounded installed-app
-acceptance are recorded separately below.
+two superseded host Rust programs are removed after the Go monitor and workspace
+cleanup acceptance. The 37 remaining phone Rust/Cargo files and four comparison
+owners are retained until their phone acceptance. The source checkpoint and the
+subsequent bounded installed-app acceptance are recorded separately below.
 
 | Operation | Mac | Cursor | Codex | Qualification |
 | --- | ---: | --- | --- | --- |
@@ -100,6 +101,7 @@ unchanged; this build-recipe change requires no phone installation.
 | --- | ---: | --- | --- | --- |
 | Existing profile/provenance/signer wrapper fixture | **1.016467 s** | Not measured | Not measured | Existing boundary owner; no compiler started. |
 | Ordinary signed standard APK build | **38.176067 s** | Not measured | Not measured | Normal warm caches; 118 core cases reused, 592 debug cases newly executed; zero failures/errors/skips, no release task or download. |
+| Same published-source ordinary signed command | **36.646192 s** | **71.547469 s, failed** | Not measured | Source `bb6beed2`; Mac 11 executed/42 up-to-date, Cursor 20 executed/24 up-to-date; no downloads. Cursor stopped before debug tests and produced no APK. |
 
 The actual command was `bash pixel/tools/build_orchestrator_apk.sh --profile
 standard`, UTC `2026-10-14T13:09:34.587679Z–13:10:12.763804Z`, exit 0. It ran 53
@@ -113,7 +115,44 @@ fixture, shell syntax, docs links and whitespace checks passed. This APK was
 not installed. The older 64.256 s sample used different caches and work, so
 these observations do not establish a controlled improvement or cloud parity.
 Native resource statistics cover the wrapper/client, not the combined compiler
-JVM peak. Matched published-source cloud measurements remain open.
+JVM peak.
+
+The subsequent published-source Mac command ran at
+`13:23:41.307579–13:24:17.954118Z`, exit 0, with 118 core results reused and 592
+debug cases newly executed. Its 39,109,101-byte signed APK has SHA-256
+`ca22967677cf2e73253d2c40f00681452734839af9acca70f0f2a7f20b9796ab`;
+native SDK XML independently verifies all four actual packaged release facts.
+Automatic dirty provenance is true solely because unrelated unread `error.log`
+remains untracked; no source exception was added.
+
+Cursor used the existing installed Java/SDK/Go/Gradle and repository signer
+consumers, with setup skipped and no manual cloud environment changes. Its
+single command ran at `13:27:21.956735–13:28:33.505166Z`, exit 1. Core ran all 118
+cases; one supervisor save-count assertion expected one and observed two.
+No debug results or APK were produced. Both generated Go assets match the
+accepted hashes above. The older cached APK on Cursor is explicitly excluded.
+This failed run is retained; it is neither a completed build nor speed parity.
+
+The assertion raced the first legitimate background health-cycle save. A
+four-line handoff in that existing test now lets it verify startup before
+releasing the probe for the first cycle. All seven assertions and production
+behavior remain unchanged. The corrected 118-case/15-suite core gate passed
+freshly in 34.415551 s in a private current-source stage with installed offline
+dependencies; no failure/error/skip or remaining child process. Natural Mac
+baseline execution passed, so the saved Linux failure remains the actual
+pre-repair evidence. A 500-repeat warm diagnostic attempt (15.945867 s) added no
+acceptance or timing credit and was stopped without further repetition.
+The repaired ordinary Cursor build is still required before closing that failure.
+
+The two inactive host Rust monitor/workspace programs and their unused direct
+build entries are removed (2,639 source lines). All 30 accepted Go/helper source
+hashes remain unchanged. The existing `pixel-tools` profile passed once on the
+resulting source in 73.213088 s, including all nine monitor methods, 44 verdicts,
+22 configurations, 49 compatibility cases and actual workspace filesystem,
+signal, failed-index and protected-data checks. Offline locked Cargo metadata
+accepts the retained phone crate and its sole cleanup binary. Docs links and
+whitespace passed. No runtime bytes changed or phone installation was required;
+37 phone Rust/Cargo files and four calibration comparisons remain gated.
 
 ### Ticket reusable runtime and small bundle: accepted production checkpoint
 

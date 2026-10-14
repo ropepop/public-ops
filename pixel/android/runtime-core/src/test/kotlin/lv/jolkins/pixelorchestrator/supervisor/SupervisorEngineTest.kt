@@ -165,6 +165,7 @@ class SupervisorEngineTest {
   @Test
   fun savesStateOncePerLoopCycleAndIgnoresInconclusiveRemotePublicProbeFailures() = runBlocking {
     val store = InMemoryStackStore()
+    val allowProbe = CompletableDeferred<Unit>()
     val dns = CountingController("dns")
     val ssh = CountingController("ssh")
     val trainBot = CountingController("train_bot")
@@ -178,6 +179,7 @@ class SupervisorEngineTest {
     )
     val checker = RuntimeHealthChecker(
       CommandRunner {
+        allowProbe.await()
         CommandResult(
           ok = true,
           stdout = probeOutput(
@@ -215,6 +217,7 @@ class SupervisorEngineTest {
     try {
       engine.startAll()
       assertEquals(1, store.saveStateCalls, "startAll should persist final state once")
+      allowProbe.complete(Unit)
 
       assertTrue(waitFor(timeoutMs = 1_000) { store.saveStateCalls >= 2 }, "loop cycle did not complete")
       assertEquals(2, store.saveStateCalls, "single loop cycle should save once")
@@ -223,6 +226,7 @@ class SupervisorEngineTest {
       assertEquals(ServiceStatus.DEGRADED, store.state.services["remote"]?.status)
       assertEquals(ServiceStatus.RUNNING, store.state.services["dns"]?.status)
     } finally {
+      allowProbe.complete(Unit)
       engine.stopAll()
     }
   }
