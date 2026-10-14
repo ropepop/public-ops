@@ -94,7 +94,7 @@ Eight protected system directories retain root:root/0755 and prior release
 public release identity fields, their manifest entry and update timestamp;
 private fields stayed unchanged and re-audit passed.
 
-### Four final operations owners: source and isolated acceptance checkpoint
+### Four final operations owners: accepted production checkpoint
 
 Netdata, Mesh certificate renewal, the phone bridge and qBittorrent runtime use
 complete standard-library Go commands through their existing entrypoints. The
@@ -109,10 +109,15 @@ image or engine. A cache hit causes no command or inode change.
 | Operation | Mac | Cursor | Codex | Qualification |
 | --- | ---: | --- | --- | --- |
 | Four native Go program builds | **0.751165 s** | Not measured | Not measured | Actual warm pinned producer; Linux cross-build/vet also passed, no controlled cold comparison. |
+| Eighteen Go owners: native/Linux builds, vet and existing unit/reporter checks | **2.971559 s** | **2.734968 s** | Not measured | Same published source and ordinary Make command. Normal caches retained; four new owners had not previously built on Cursor. Single observations, not a controlled cold pair. |
 | Native-eight finite generation | **1.196499 s** | Not measured | Not measured | Final focused active-machine producer, no Docker or Rust. Earlier infrastructure observation 1.246959 s has its separate clock. |
 | Complete Linux receipt/cache/installation fixture | **192.339341 s** | Not repeated | Not repeated | Linux AMD64, two CPU/256 MiB/no swap, no network/host mounts/socket; original per-step deadlines and atomic/interruption assertions retained. |
 | Infrastructure / logging / cloud environment gates | PASS, wall time not instrumented | Not repeated | Not repeated | Existing profiles plus final focused input/cleanup/fixture checks. No fabricated total. |
-| Production deployment | Pending this checkpoint | Not measured | Not measured | Source and synthetic acceptance do not establish live behavior. |
+| Standard qBittorrent, phone bridge and Mesh deployment | **207.706716 s** | Not measured | Not measured | One complete ordinary transaction; Housekeeper included by the existing qBittorrent selector. All generation on Mac; server receives and runs. |
+| Included local image preparation | **104.548 s** | Not measured | Not measured | First changed qBittorrent/phone runtime images; compilation and image packaging share this phase. |
+| Included compressed release upload | **18.285 s** | Not measured | Not measured | Packing plus transfer of 133,813,242 bytes; included in the whole deployment clock. |
+| Separate Netdata installation and live acceptance | **23.610612 s** | Not measured | Not measured | Existing installer after confirmed rollback and SSH delivery repair; unchanged installed Netdata package retained. |
+| SSH delivery repair: required infrastructure / logging gates | **207.739154 / 21.264604 s** | Not repeated | Not repeated | Affected profiles passed; distinct verification clocks, not program build or deployment timings. |
 
 Connected controls reproduced and repaired explicit-empty Netdata manifest and
 Go-only phone interval syntax before any effects. Final Netdata primary passed
@@ -125,7 +130,47 @@ Owned containers and public staging are absent; source hashes and regular-user
 ownership were verified. Existing qBittorrent, configured Netdata, certificate
 publication/recovery and native ARM64 phone-loop proofs remain separate evidence.
 Literal mounted-file EBUSY for Mesh and physical-phone/AMD64 cadence acceptance
-remain unverified; deployment and mirror closure still belong to the live owner.
+remain unverified.
+
+Clean source `39e886468e48291732b35ad270415ac45a077794` produced release
+`20261014T015037Z`, source fingerprint
+`55102cc60206a8143f47eff5f199d8c3631d8423cb03988658368b172e5247af`.
+The enclosing deployment ran UTC 01:50:37.645013–01:54:05.352372Z.
+qBittorrent, Housekeeper, Mesh and the bridge are healthy with zero restarts;
+received qBittorrent/bridge/Mesh bytes exactly match locally built Go products,
+root-owned mode 0755. Eleven nonselected main containers retained identities.
+Public Ticket retains its original image, clean release `20261013T165539Z`,
+source `29edf8e728fa2890aa57d5c06ac85ae51ecdb74e` and all four local release
+headers; the signed-in Brave page remains live/fresh with no observed errors.
+
+Cursor's enclosing Make run was UTC 01:56:59.974688–01:57:02.709716Z;
+Mac's was 01:58:10.231786–01:58:13.203456Z. Both produced eighteen native and
+Linux programs, passed vet/unit checks and all 36 reporter cases. New four
+Linux byte lengths, modes and hashes match exactly. Thirteen prior hashes are
+unchanged; the validator's intentional toolchain-receipt change gives matching
+new SHA256 `c68266f3e3c4c550de48d9250e55a8739ceec7bfcbce847a551809582e8a35b2`.
+Cursor was 7.96% faster in these normal-cache observations; no cold-build or
+whole-journey speed claim follows.
+
+The first Netdata installation failed after 28.346736 s during read-only
+validation: repeated SSH multiplex descriptor errors with the replicated
+8,057-byte command. Its existing rollback restored the exact previous helper
+and running service. Source `0794312311fb00021e5114d956642814ce752bc7`
+streams root scripts on stdin through the existing privilege boundary, retaining
+timeouts and retries. The actual read-only validation and existing rollback
+transport regression passed. An intermediate infrastructure run failed after
+191.171157 s only because its adapter compared the former encoded Docker
+command text; the final assertion retains privilege/mount/executable identity
+and actual script/output/error behavior. These failures are separate evidence.
+
+The corrected Netdata installer ran UTC 02:11:39.888719–02:12:03.499482Z.
+Its exact 2,646,178-byte Go executable matches SHA256
+`dea0d68a5030bb4e5dcc1ab2bfd07a5725cc0558ec840645c4fda5ea903cd6e9`,
+root-owned mode 0755; live private API, responsive native pages, dashboard,
+charts, route and monitoring checks passed. Brave displays current host signals.
+Post-release mirror audit found only the expected release record. Guarded pull
+changed three public release fields and its manifest entry/timestamp, preserving
+the other 37 release fields; the re-audit is clean. No phone action was submitted.
 
 ### Eight further Go operations owners: accepted release and installer checkpoint
 

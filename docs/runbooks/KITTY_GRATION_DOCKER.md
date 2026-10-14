@@ -68,6 +68,8 @@ Deployment phases run in the caller's shell so their release and rollback state
 survives. Critical steps must explicitly return a failed command's status; the
 phase-reporting condition suppresses Bash's automatic exit-on-error inside its
 callees. Packaging or upload failure must stop before the next publication step.
+Root scripts travel on SSH stdin; keep the command message bounded instead of
+duplicating an encoded script through the root, sudo and Docker dispatch branches.
 
 Check the existing host configuration without displaying its values:
 
