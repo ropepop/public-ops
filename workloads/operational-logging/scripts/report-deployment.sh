@@ -4,7 +4,8 @@ set -uo pipefail
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 package_dir="${script_dir}/../reporter"
 # Keep the established command and source-fresh build, using the existing Go owner.
-if ! make -s -C "${script_dir}/../../../tools/example.invalid/go" build-deployment-reporter; then
+# Parent make flags must not add directory notices to the clock output.
+if ! make --no-print-directory -s -C "${script_dir}/../../../tools/example.invalid/go" build-deployment-reporter; then
   for argument in "$@"; do
     if [[ "${argument}" == --strict ]]; then
       printf 'operational deployment reporter: native build unavailable\n' >&2

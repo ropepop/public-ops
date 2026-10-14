@@ -173,12 +173,18 @@ whole **1.683229 s**, exit 0. Its 1,580,745-byte bundle is
 | Actual operation | Mac | Cursor | Codex | Qualification |
 | --- | ---: | --- | --- | --- |
 | Saved-source dependencies/check/build | **1.683229 s** | Not measured | Not measured | Cached offline dependencies; no Rust build. |
+| Canonical cached current-source build | **0.924608 s** | Not run after the first profile failure | Not measured | Exit 0 on `9e1df27b`; typecheck and native JS builder, same 1,580,745-byte bundle/hash. Excludes dependency setup. |
 | First in-place Maincloud JS publication | **2.000602 s** | Not measured | Not measured | Existing native operator; `--delete-data=never`; 17:40:22–17:40:24Z. |
 | Schema/writers/older completed-run/schedule readback | **5.698022 s** | Not measured | Not measured | Three private tables and retained metadata exact; two writer rows and own older run/phase byte-exact. |
 | Real completed-build report through Go | **1.708931 s** | Not measured | Not measured | Its actual 1,683 ms build and three phases were accepted, then read back. |
 | Production rollback / JS restoration | **1.653545 / 2.232053 s** | Not measured | Not measured | Explicit retained source-bound Rust artifact, then the same JS bundle; deletion disabled. |
 | Whole rollback/privacy/data/schedule verification | **16.541227 s** | Not measured | Not measured | Nested publications above; new and old selected records, both writer rows and schema retained; anonymous private reads denied. |
 | Resulting ordinary logging profile | **21.946835 s** | Not measured | Not measured | Exit 0; current TS domain/1001→1→0 cleanup, Go reporter and existing integration/history/inventory checks. Includes additional native coverage; not a speed pair with the earlier Rust profile. |
+| First Cursor logging setup | Not instrumented | **1.932323 s** | Not measured | Exit 0, 18:27:39Z–18:27:41Z; pinned tools installed, ten module packages added in 601 ms, no Go downloads reported. |
+| First Cursor logging profile | Not repeated | **11.439666 s, exit 2** | Not measured | 18:27:53Z–18:28:04Z; current JS domain and reporter compatibility passed, then clock preparation failed. Remaining profile owners and canonical build were not run. |
+| Profile after portable clock repair | **21.695329 s** | Pending | Not measured | Exit 0, 18:41:32Z–18:41:54Z; current JS domain, reporter/clock, deployment/history/inventory owners and JS build passed. |
+| Native domain/cleanup inside those profiles | **2.854211 s** | **3.273701 s** | Not measured | Both passed 63 checks and actual 1001→1→0 cleanup; nested times, separate from the whole profile. Single OS/cache-qualified observations. |
+| Natural production schedule observation | **1.187326 s** | Not measured | Not measured | Exit 0; observed a later scheduled tick without a manual refresh or cleanup. Five-minute cadence and 1,000-row batch preserved. |
 
 Final production is TypeScript. The source-bound 437,613-byte Rust rollback
 artifact `bf7b142acc0d27c9faca3c6ab3d056935406cc072a401a6949ae274168c6a251`
@@ -189,6 +195,15 @@ JS builder, with no permanent mixed-language staging wrapper. The five-minute,
 inventory had exactly one private canonical log table and zero unclassified
 candidates; three existing paused databases remain explicitly uninspected.
 No server/phone deployment, input, new database or user-data deletion ran.
+
+Cursor's first profile exposed inherited `MAKEFLAGS=w` directory notices on the
+reporter launcher's standard output, so its monotonic clock was not admitted.
+The existing clock owner reproduced that failure on the Mac. The launcher now
+suppresses those notices without changing build freshness or failure handling;
+its existing empty-target journey explicitly covers the inherited flag and
+passes. The failed Cursor receipt is retained and is not a completed-profile
+timing. Cursor left source, server and production untouched and cleaned its
+synthetic local resources. The follow-up uses the repaired shared source.
 
 ### Android Go/JVM source checkpoint
 

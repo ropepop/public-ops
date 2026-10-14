@@ -65,9 +65,9 @@ def main():
             assert not result.stderr
             return result.stdout.decode().splitlines()
 
-        # A genuinely empty target compiles through the existing launcher once.
+        # An empty target compiles once, even under a parent's directory notices.
         started = time.monotonic()
-        rows = run('deployment_timing_prepare_clock; printf "%s\\n" "${DEPLOYMENT_TIMING_CLOCK_BIN}"; deployment_timing_now_millis')
+        rows = run('deployment_timing_prepare_clock; printf "%s\\n" "${DEPLOYMENT_TIMING_CLOCK_BIN}"; deployment_timing_now_millis', {"MAKEFLAGS": "w"})
         cold_build_millis = round((time.monotonic() - started) * 1000, 3)
         assert rows[0] == str(binary) and rows[1].isdigit()
         counted_bin = root / "counted-compiler"
