@@ -983,7 +983,7 @@ apps = {
         "root": "satiksme-bot",
         "network": "satiksme_ingress",
         "tmp_size": "16m",
-        "mount_count": 8,
+        "mount_count": 10,
         "secrets": (
             "satiksme-bot-spacetime.key",
             "satiksme-bot-web-session-secret",
@@ -1220,58 +1220,56 @@ for release_build_arg in \
   done
 done
 
-for ldflags_path in "${SATIKSME_LDFLAGS_PATH}"; do
-  metadata_owner="$(dirname "${ldflags_path}")/../rust/build.rs"
-  for ldflags_snippet in \
-    "ARBUZAS_RELEASE_ID" \
-    "ARBUZAS_RELEASE_SOURCE_COMMIT" \
-    "ARBUZAS_RELEASE_SOURCE_DIRTY" \
-    "ARBUZAS_RELEASE_SOURCE_SHA256"; do
-    if ! grep -F "${ldflags_snippet}" "${metadata_owner}" >/dev/null; then
-      echo "FAIL: $(basename "${metadata_owner}") must stamp ${ldflags_snippet}" >&2
-      exit 1
-    fi
-  done
-done
-
-# Train stamps the ready executable on the active machine before packaging it.
-(
-  fixture="$(mktemp -d "${TMPDIR:-/tmp}/train-provenance-contract.XXXXXX")"
-  trap 'rm -rf -- "$fixture"' EXIT
-  cat > "$fixture/compiler" <<'PY_TRAIN_COMPILER'
-#!/usr/bin/env python3
-import json, sys
-print(json.dumps(sys.argv[1:]))
-PY_TRAIN_COMPILER
-  chmod 0755 "$fixture/compiler"
-  ARBUZAS_RELEASE_ID=contract-release ARBUZAS_RELEASE_SOURCE_COMMIT=contract-commit \
-    ARBUZAS_RELEASE_SOURCE_DIRTY=clean ARBUZAS_RELEASE_SOURCE_SHA256=contract-sha \
-    bash "${TRAIN_LDFLAGS_PATH}" --go "$fixture/compiler" build -trimpath ./cmd/bot > "$fixture/arguments"
-  python3 - "$fixture/arguments" <<'PY_TRAIN_PROVENANCE'
-import json, pathlib, re, shlex, sys
-arguments = json.loads(pathlib.Path(sys.argv[1]).read_text())
-assert arguments[:2] == ['build', '-ldflags'] and arguments[3:] == ['-trimpath', './cmd/bot'], arguments
-flags = shlex.split(arguments[2])
-assert len(flags) == 10 and flags[2001:db8::1] == ['-X'] * 5, flags
-package = 'github.com/ropepop/ops/workloads/train-bot/internal/version.'
-facts = dict(value.removeprefix(package).split('=', 1) for value in flags[2001:db8::1])
-assert all(value.startswith(package) for value in flags[2001:db8::1]), flags
-built = facts.pop('BuildTime')
-assert re.fullmatch(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z', built), built
-assert facts == dict(Commit='contract-commit', Dirty='clean', ReleaseID='contract-release', SourceSHA256='contract-sha'), facts
-PY_TRAIN_PROVENANCE
-)
-# Docker ARG values still reach Satiksme's existing Rust exec boundary.
-if ! grep -F 'bash ../scripts/ldflags.sh --rust cargo build --locked --release' "${SATIKSME_DOCKERFILE_PATH}" >/dev/null; then
-  echo 'FAIL: Satiksme image must build through its Rust provenance launcher' >&2
+# Satiksme's Docker build uses the same Linux producer as ready artifacts.
+if ! grep -F 'bash scripts/build.sh linux /out' "${SATIKSME_DOCKERFILE_PATH}" >/dev/null; then
+  echo 'FAIL: Satiksme image must build through its ready artifact producer' >&2
   exit 1
 fi
-stamp="$(ARBUZAS_RELEASE_ID=contract-release ARBUZAS_RELEASE_SOURCE_COMMIT=contract-commit \
-  ARBUZAS_RELEASE_SOURCE_DIRTY=clean ARBUZAS_RELEASE_SOURCE_SHA256=contract-sha \
-  bash "${SATIKSME_LDFLAGS_PATH}" --rust sh -c 'printf "%s|%s|%s|%s" "$SATIKSME_RELEASE_ID" "$SATIKSME_COMMIT" "$SATIKSME_DIRTY" "$SATIKSME_SOURCE_SHA256"')"
-[[ "${stamp}" == 'contract-release|contract-commit|clean|contract-sha' ]] || {
-  echo 'FAIL: Satiksme Rust executable must receive exact release provenance' >&2; exit 1;
-}
+
+# Both launchers and Satiksme's producer stamp five facts before packaging.
+(
+  fixture="$(mktemp -d "${TMPDIR:-/tmp}/go-provenance-contract.XXXXXX")"
+  trap 'rm -rf -- "$fixture"' EXIT
+  cat > "$fixture/go" <<'PY_GO_COMPILER'
+#!/usr/bin/env python3
+import json, os, sys
+print(json.dumps(dict(arguments=sys.argv[1:], target=[os.getenv(key) for key in ('GOOS', 'GOARCH', 'CGO_ENABLED')])))
+PY_GO_COMPILER
+  chmod 0755 "$fixture/go"
+  export ARBUZAS_RELEASE_ID=contract-release ARBUZAS_RELEASE_SOURCE_COMMIT=contract-commit \
+    ARBUZAS_RELEASE_SOURCE_DIRTY=clean ARBUZAS_RELEASE_SOURCE_SHA256=contract-sha
+  for ldflags_path in "${TRAIN_LDFLAGS_PATH}" "${SATIKSME_LDFLAGS_PATH}"; do
+    bash "${ldflags_path}" --go "$fixture/go" build -trimpath ./cmd/bot >> "$fixture/arguments"
+  done
+  PATH="$fixture:$PATH" bash "$(dirname "${SATIKSME_LDFLAGS_PATH}")/build.sh" linux "$fixture/out" >> "$fixture/arguments"
+  python3 - "$fixture/arguments" "$fixture/out" <<'PY_GO_PROVENANCE'
+import json, pathlib, re, shlex, sys
+rows = [json.loads(line) for line in pathlib.Path(sys.argv[1]).read_text().splitlines()]
+output = pathlib.Path(sys.argv[2]).resolve()
+assert len(rows) == 8, rows
+for index, row in enumerate(rows):
+    arguments = row['arguments']
+    assert arguments[:2] == ['build', '-ldflags'], arguments
+    flags = shlex.split(arguments[2])
+    package = 'github.com/ropepop/ops/workloads/train-bot/internal/version.' if index == 0 else 'satiksmebot/internal/version.'
+    if index != 0:
+        assert flags[:2] == ['-s', '-w'], flags
+        flags = flags[2:]
+    assert len(flags) == 10 and flags[2001:db8::1] == ['-X'] * 5, flags
+    facts = dict(value.removeprefix(package).split('=', 1) for value in flags[2001:db8::1])
+    assert all(value.startswith(package) for value in flags[2001:db8::1]), flags
+    built = facts.pop('BuildTime')
+    assert re.fullmatch(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z', built), built
+    assert facts == dict(Commit='contract-commit', Dirty='clean', ReleaseID='contract-release', SourceSHA256='contract-sha'), facts
+    if index < 2:
+        assert arguments[3:] == ['-trimpath', './cmd/bot'], arguments
+    else:
+        program = ('satiksme-server', 'satiksme-catalog', 'satiksme-live', 'satiksme-analyzer', 'satiksme-mtproto', 'satiksme-chat-analyzer-session')[index - 2]
+        command = {'satiksme-mtproto': 'mtproto-adapter', 'satiksme-chat-analyzer-session': 'chat-analyzer-session'}.get(program, program)
+        assert row['target'] == ['linux', 'amd64', '0'], row
+        assert arguments[3:] == ['-mod=readonly', '-p=1', '-buildvcs=false', '-trimpath', '-tags=timetzdata', '-o', str(output / program), './cmd/' + command], arguments
+PY_GO_PROVENANCE
+)
 
 for ticket_remote_runtime_snippet in \
   'export TICKET_REMOTE_AUTH_MODE="$${TICKET_REMOTE_AUTH_MODE:-spacetime}"' \
