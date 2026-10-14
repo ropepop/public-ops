@@ -6,6 +6,62 @@ This table preserves measured outcomes, including failures. Passing a source che
 
 ## Current proof and targets
 
+### Ticket reusable runtime and small bundle: accepted production checkpoint
+
+The operator now builds the locked SDK script locally and sends that script plus
+the existing small manifest. The server verifies the received bytes, syntax and
+missing-configuration refusal under the pinned official Node 26.9.0 runtime;
+it performs no compilation. A single read-only script mount preserves the
+runtime's own Node/npm. The three existing private file mounts remain read-only
+and refuse missing host inputs. No new artifact layer, CA bundle, dependency,
+configuration option or metadata sidecar was added. The custom sidecar image
+recipe is retired; all 142 SDK source/package/build inputs and accepted script
+bytes are unchanged.
+
+| Operation | Mac | Cursor | Codex | Qualification |
+| --- | ---: | --- | --- | --- |
+| Actual standalone local script producer | **1.603865 s** | Not measured | Not measured | Existing locked installation, type check and bundle; 251,905 bytes, 0755, identical to the earlier accepted script. Separate source-copy observation, not the deployment phase. |
+| Component checker / existing artifact cases | **0.761252 / 23.439174 s** | Not repeated | Not repeated | Existing owner, 185 current artifact cases; no SDK or database matrix replay. |
+| Existing service selection/effect checks | **17.308890 s** | Not repeated | Not repeated | Explicit SDK-only selection, retained/unselected bundle and rollback boundaries. |
+| Final infrastructure / logging profiles | **229.706221 / 19.870527 s** | Not repeated | Not repeated | Once on the seven intended paths; source and bundle inputs unchanged. |
+| Useful source publication and remote verification | **4.665269 s** | Not measured | Not measured | Clean source `d6357eb0284c06bec6748c84fcce2ff92423d05e`; UTC 05:06:07.424629–05:06:12.089856Z. |
+| Whole ordinary standard SDK-only deployment | **55.423371 s** | Not measured | Not measured | UTC 05:15:38.775842–05:16:34.199505Z, exit 0. First official runtime pull on the server is included; nested phases are not added to this total. |
+| Included local artifact generation | **5.755 s** | Not measured | Not measured | SDK script and current Go deployment programs; no custom image or Rust compilation. |
+| Included configuration-tool installation | **9.471 s** | Not measured | Not measured | Existing checked eight-program installation owner. |
+| Complete compressed release archive / upload | **552,920 bytes / 2.557 s** | Not measured | Not measured | Completed existing transfer; runtime download is separate. This is not a 41 MB network benchmark. |
+| Included runtime preparation / received-component admission | **6.780 / 3.350 s** | Not measured | Not measured | First pinned Node pull, then actual Linux AMD64 byte/syntax/missing-config checks. |
+| Included activation / standard Ticket validation | **11.374 / 8.243 s** | Not measured | Not measured | Only the private SDK service recreated; full existing consumer, privacy, ingress and health checks passed. |
+| Independent received/running-file and live connection proof | **0.886347 s** | Not measured | Not measured | Exact file/hash/mode, Node, UID/GID, four read-only binds, database subscription and successful logging; fourteen other services unchanged. |
+| Expected mirror drift / guarded pull / clean re-audit | **0.802524 / 0.500630 / 0.442787 s** | Not measured | Not measured | Exit 3 then 0/0; all nonpublic release lines unchanged against both the before-state and shared source. |
+
+Release `20261014T051539Z` serves the clean source above. Received and running
+script SHA-256 remains
+`56caee0b0869433421c6b8f706daa9ba4224574499e4b9b593e3c768e6366a50`.
+Actual runtime is Node v26.9.0 on Linux AMD64, UID/GID 1001:1001, with a read-only
+root filesystem and four read-only file binds. Health is ready, connection,
+registration and subscriptions are established, operational logging has a
+successful event and no observed error, and restart count is zero. The previous
+accepted Train release directory `20261014T041500Z` remains available.
+
+All fourteen nonselected container identities, images, start times, running
+states and restart counts agree with the pre-deployment snapshot. The public
+Ticket container and its four original release headers remain unchanged.
+The existing signed-in Brave session mounts Arrow, displays a live visually
+confirmed ticket and reports `LIVE_FRESH`, 1,185 ms rendered visual age and
+ready controls. No new browser error or submitted phone action was observed;
+the inspection-code stage stayed idle. Physical iPhone HDR/layout acceptance
+and real push delivery remain unverified.
+
+The earlier custom-image release took 119.442211 seconds and transferred
+89,475,096 bytes; this release took 55.423371 seconds and transferred 552,920
+bytes. These different release/cache observations demonstrate the delivered
+pipeline change, not a controlled language benchmark or cloud deployment parity.
+Initial private producer proof rejected a Mac alias directory before the
+component was published; canonical staging then passed without weakening the
+guard. Root's initial independent health probe used the host rather than the
+container endpoint and was corrected before deployment; no product change or
+retry of a physical action resulted.
+
 ### Train Go runtime: accepted production checkpoint
 
 The complete Train public runtime, schedule importer and bundle publisher use
@@ -20,6 +76,8 @@ Satiksme's retained metadata assertions and Go enrollment checks are unchanged.
 | Operation | Mac | Cursor | Codex | Qualification |
 | --- | ---: | --- | --- | --- |
 | Train source profile | **62.233373 s** | Not measured on this source | Not measured | Current Go helpers/auth, 214 web checks, 62 HTTP, 123 runtime, notification, 330 operator and 45 bot cases; single normal-cache run. |
+| Current ordinary test/vet/native/Linux build, first Cursor observation | **7.658010 s** | **41.368504 s** | Not measured | Source `ea13af03b7ce005eb4bf254ed1c273edc618d527`; Cursor fetched seven locked module archives during its clock, while Mac reused normal caches. Not a controlled cold/warm pair. |
+| One subsequent Cursor build with normal caches | Prior observation above | **3.203690 s** | Not measured | Same command/source, no downloads or cache warming. Go 1.26.7; importer/publisher Linux bytes match Mac exactly. Main executable inputs differ as explained below; whole-command parity remains unproved. |
 | Final deployment-repair infrastructure / logging gates | **198.402714 / 19.904614 s** | Not repeated | Not repeated | Once on final source; 147 component/identity/scope cases and 304 retained/current validator cases passed. |
 | Real three-program producer and identity fixture | **18.618991 s** | Not measured | Not measured | Source-fresh Go builds through the actual owner; only public CA export is modeled. Served production facts are independently checked below. |
 | First ordinary Go deployment | **142.721825 s, failed** | Not measured | Not measured | Missing in-container curl and HTTPS negotiation caused admission failure; automatic rollback restored the prior accepted release. |
@@ -57,7 +115,16 @@ remain unchanged. No metadata sidecar, executable parser or new artifact layer
 was added. These different release/cache observations do not establish a
 controlled language-speed comparison or current cloud deployment parity.
 
-### Ticket private TypeScript SDK sidecar: accepted production checkpoint
+The ordinary Mac build still consumes one unused ignored generated file,
+`internal/web/static/live-client.js`, through its broad local staging archive.
+Fresh Cursor and production archives omit it, and the public server explicitly
+denies that asset. This explains the differing main executable sizes despite
+matching published source and helper bytes. A small producer exclusion is the
+next correction before treating these command clocks as matching-input parity.
+Cursor retains its latest offered Grok model; model thinking is outside these
+command clocks.
+
+### Ticket private TypeScript SDK sidecar: earlier accepted image checkpoint
 
 The complete private sidecar now uses official SpacetimeDB SDK 2.6.1 and pinned
 Node 26.9.0. One 251,905-byte executable contains its runtime dependency;
@@ -138,8 +205,8 @@ This does not prove physical iPhone brightness/appearance or real push delivery.
 
 The Node image is 259,525,556 bytes uncompressed. Compilation no longer uses
 Rust, but the larger runtime and increased memory are measured trade-offs.
-Separating the small app bundle from its reusable runtime remains the next
-pipeline optimization; this first image transfer is not a warm iteration claim.
+The subsequent small-bundle checkpoint above separates the app bundle from its
+reusable runtime. This first image transfer is not a warm iteration claim.
 Eight protected system directories retain root:root/0755 and prior release
 `20261014T002142Z` remains available. Guarded mirror pull changed only the three
 public release identity fields, their manifest entry and update timestamp;

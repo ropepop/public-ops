@@ -77,6 +77,10 @@ service, database schema, browser bindings and phone remain their current owners
 A sidecar-only deployment builds and activates that service alone while retaining
 full Ticket validation. Source gates and populated database transition/recovery
 checks passed; production acceptance is recorded with its release below.
+The sidecar now sends only its checked script and existing manifest, mounted
+read-only into the pinned reusable Node runtime. It no longer builds or transfers
+a custom runtime image. Actual AMD64 receiver checks, live database/logging
+connection, signed-in fresh Ticket and unchanged nonselected services passed.
 
 Train's complete public runtime, importer and bundle publisher now use Go.
 The active machine builds three executables and public CA trust for the pinned
