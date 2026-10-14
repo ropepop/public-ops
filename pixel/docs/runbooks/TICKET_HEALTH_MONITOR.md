@@ -10,7 +10,7 @@ page-warm hold is demand-gated; active viewers still require fresh live pictures
 The phone's corresponding `demand_idle` watchdog state is recognized without granting
 any picture-freshness exemption to active viewers.
 
-`tools/ticket_health_monitor.py` is the existing caller path for the repository-owned, read-only Ticket health contract. Its minimal launcher replaces itself with the built native monitor in the existing `pixel-health` package. Rust owns collection, interpretation and report writing. It checks the public protection boundary, example.invalid containers and local endpoints, bounded host memory/disk/Docker usage, narrow public Spacetime state, Pixel-local health, Pixel battery/thermal/RAM/disk usage, rooted capture readiness, stream freshness, and portrait lock. The legacy `hardwareH264` field name does not establish the deployed codec.
+`tools/ticket_health_monitor.py` is the existing caller path for the repository-owned, read-only Ticket health contract. Its minimal launcher replaces itself with the built Go monitor in `tools/go`. The command owns collection, interpretation and report writing. It checks the public protection boundary, example.invalid containers and local endpoints, bounded host memory/disk/Docker usage, narrow public Spacetime state, Pixel-local health, Pixel battery/thermal/RAM/disk usage, rooted capture readiness, stream freshness, and portrait lock. The legacy `hardwareH264` field name does not establish the deployed codec.
 
 The classifier distinguishes `healthy_live`, `healthy_warm`, and `healthy_idle`. Active browser viewing requires live transport, capture and ticket state plus pictures within the three-second product boundary. Intentional page warmth requires zero browser video clients, retained stream demand, a fresh relay report with a bounded non-expired `pageOpenWarm` count/expiry, connected phone transport and healthy capture readiness. It does not require continuing browser frame delivery and grants no fresh-picture or action proof. Missing/expired warmth, stale relay reports, disconnected transport, stopped capture and failed recovery remain failures. Active viewers never borrow the warm-state freshness exemption. Settled idle requires stopped capture and settled phone/ticket state; an older unchanged idle report alone is not a fault.
 
@@ -54,27 +54,24 @@ python3 -B -m unittest discover -s tools/tests -p 'test_ticket_health_monitor*.p
 
 ## Native local command
 
-The opt-in `ticket-health-monitor` binary lives in the existing `pixel-health`
-package. It is independent of the Android/JNI library and its feature is disabled
-for normal APK builds. The existing Python filename only calls `os.execv` with
+The `ticket-health-monitor` binary lives in the standard-library-only
+`tools/go` module. It is independent of Android and is not part of an APK build. The existing Python filename only calls `os.execv` with
 the same arguments. The native process inherits the caller's process ID, working
 directory, environment, standard streams and signal delivery. There is no runtime
-Python collector, automatic Cargo build, fallback, second schedule or recovery
+Python collector, automatic build, fallback, second schedule or recovery
 path. If the built command is missing or unavailable, the launcher prints the
 build command to standard error and exits 2 without probing or writing a report.
 
 Build the local command once:
 
 ```bash
-cargo build --locked --release \
-  --manifest-path android/pixel-health/Cargo.toml \
-  --features ticket-health-monitor --bin ticket-health-monitor
+make -C tools/go bin/ticket-health-monitor
 ```
 
 Use the same arguments and exit meanings with the built binary:
 
 ```bash
-android/pixel-health/target/release/ticket-health-monitor \
+tools/go/bin/ticket-health-monitor \
   --config tools/ticket_health_monitor.config.json --check-config
 ```
 
@@ -97,12 +94,11 @@ These checks do not contact production or the phone:
 
 ```bash
 python3 -B -m unittest discover -s tools/tests \
-  -p 'test_ticket_health_monitor_rust.py'
+  -p 'test_ticket_health_monitor_go.py'
 ```
 
-The [historical verification](../../../docs/archive/README.md)
-and [historical verification](../../../docs/archive/README.md)
-record the local comparisons and separate actual-invocation acceptance requirements.
+The [historical verification](../../../docs/archive/README.md) records earlier
+local comparisons and separate actual-invocation acceptance requirements.
 
 Roll out the Ticket relay's warm-report projection before relying on `healthy_warm`. An older relay missing that projection is explicitly uncovered when there is demand but no browser video client; the monitor must not infer warmth from the absence of clients.
 

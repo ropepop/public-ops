@@ -23,7 +23,7 @@ apt_install() {
 }
 
 provision_linux() {
-  local sshd_needed=0 openssl_local=0 native=0 cmake_needed=0 module_needed=0 typescript_module_needed=0 openssl_needed=0 pixel_needed=0 pixel_tools_local=0 container_needed=0 web=0 go_needed=0 brave=0 cmake_local=0 java_local=0 java_trust_owned=0 managed_codex=0 packages=()
+  local sshd_needed=0 openssl_local=0 native=0 cmake_needed=0 module_needed=0 typescript_module_needed=0 openssl_needed=0 pixel_needed=0 pixel_runtime_needed=0 pixel_tools_local=0 container_needed=0 web=0 go_needed=0 brave=0 cmake_local=0 java_local=0 java_trust_owned=0 managed_codex=0 packages=()
   [[ ! -f /etc/codex/network-policy.json ]] || managed_codex=1
   for component in $components; do
     case "$component" in
@@ -31,7 +31,8 @@ provision_linux() {
       housekeeper|train) go_needed=1 ;;
       pixel-keyboard-container) container_needed=1 ;;
       infra) native=1; container_needed=1; go_needed=1 ;;
-      pixel-*) native=1; pixel_needed=1 ;;
+      pixel-android|pixel-access) pixel_needed=1; pixel_runtime_needed=1; go_needed=1 ;;
+      pixel-runtime|pixel-tools) pixel_runtime_needed=1; go_needed=1 ;;
       *) native=1 ;;
     esac
     case "$component" in ticket-web|ticket|train|satiksme|tuvuma|infra) web=1 ;; esac
@@ -81,15 +82,20 @@ provision_linux() {
   if [[ "$openssl_needed" == 1 ]] && ! dpkg-query -W -f='${Status}' libssl-dev 2>/dev/null | grep -q 'install ok installed'; then
     if can_apt_install; then packages+=(libssl-dev); else openssl_local=1; fi
   fi
-  if [[ "$pixel_needed" == 1 ]]; then
-    [[ "$(uname -m)" == x86_64 ]] || { echo 'Pixel Android SDK/NDK builds require an x86_64 Linux host.' >&2; exit 1; }
-    for pair in unzip:unzip bzip2:bzip2 cpp:cpp rg:ripgrep ps:procps; do
+  if [[ "$pixel_runtime_needed" == 1 ]]; then
+    for pair in rg:ripgrep ps:procps; do
       command -v "${pair%%:*}" >/dev/null || packages+=("${pair#*:}")
     done
     for pair in nc:netcat-openbsd expect:expect; do
       if ! command -v "${pair%%:*}" >/dev/null; then
         if can_apt_install; then packages+=("${pair#*:}"); else pixel_tools_local=1; fi
       fi
+    done
+  fi
+  if [[ "$pixel_needed" == 1 ]]; then
+    [[ "$(uname -m)" == x86_64 ]] || { echo 'Pixel Android SDK builds require an x86_64 Linux host.' >&2; exit 1; }
+    for pair in unzip:unzip bzip2:bzip2 cpp:cpp; do
+      command -v "${pair%%:*}" >/dev/null || packages+=("${pair#*:}")
     done
     if [[ "$managed_codex" == 1 ]]; then
       java_trust_owned="$(python3 - <<'PY'
@@ -469,60 +475,67 @@ browser_prepare() {
   fi
 }
 pixel_prepare() {
-  pixel_environment
-  for tool in java javac cargo rustc rustup cc unzip bzip2 rg nc expect; do require_tool "$tool"; done
-  java -version 2>&1 | grep -q 'version "17\.' || { echo 'Pixel builds require the existing Java 17 installation.' >&2; return 1; }
-  local sdkmanager="$ANDROID_HOME/cmdline-tools/$CLOUD_ANDROID_COMMAND_TOOLS/bin/sdkmanager" package hash
-  if [[ "$system" == Darwin && ! -x "$sdkmanager" ]]; then
-    local candidate
-    for candidate in "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager; do
-      if [[ -x "$candidate" ]]; then sdkmanager="$candidate"; break; fi
-    done
-  fi
-  if [[ ! -x "$sdkmanager" ]]; then
-    case "$system:$(uname -m)" in
-      Linux:x86_64) package=linux; hash=4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583 ;;
-      Darwin:arm64) package=mac_arm64; hash=835b62a26162b229b441d1f6d4680383815a270809eb33522c0d480fa5002c4e ;;
-      Darwin:x86_64) package=mac_x86_64; hash=c5a6378ab5cf7e0d5701921405115befff13e9ff7417fb588389338f8bd050f3 ;;
-      *) echo 'Unsupported Android command-tools host.' >&2; return 1 ;;
-    esac
-    (
-      cache="$(mktemp -d "${TMPDIR:-/tmp}/ops-android-install.XXXXXX")"
-      trap 'rm -rf "$cache"' EXIT
-      curl -fsSL "https://dl.google.com/android/repository/commandlinetools-${package}-${CLOUD_ANDROID_COMMAND_TOOLS}_latest.zip" -o "$cache/tools.zip"
-      python3 - "$cache/tools.zip" "$hash" <<'PY'
+  local pixel_sdk=0 pixel_ndk=0 component
+  for component in $components; do
+    case "$component" in pixel-android|pixel-access) pixel_sdk=1 ;; esac
+    [[ "$component" != pixel-access ]] || pixel_ndk=1
+  done
+  for tool in go rg nc expect; do require_tool "$tool"; done
+  if [[ "$pixel_sdk" == 1 ]]; then
+    pixel_environment "$pixel_ndk"
+    for tool in java javac unzip bzip2; do require_tool "$tool"; done
+    java -version 2>&1 | grep -q 'version "17\.' || { echo 'Pixel builds require the existing Java 17 installation.' >&2; return 1; }
+    local sdkmanager="$ANDROID_HOME/cmdline-tools/$CLOUD_ANDROID_COMMAND_TOOLS/bin/sdkmanager" package hash
+    if [[ "$system" == Darwin && ! -x "$sdkmanager" ]]; then
+      local candidate
+      for candidate in "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager; do
+        if [[ -x "$candidate" ]]; then sdkmanager="$candidate"; break; fi
+      done
+    fi
+    if [[ ! -x "$sdkmanager" ]]; then
+      case "$system:$(uname -m)" in
+        Linux:x86_64) package=linux; hash=4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583 ;;
+        Darwin:arm64) package=mac_arm64; hash=835b62a26162b229b441d1f6d4680383815a270809eb33522c0d480fa5002c4e ;;
+        Darwin:x86_64) package=mac_x86_64; hash=c5a6378ab5cf7e0d5701921405115befff13e9ff7417fb588389338f8bd050f3 ;;
+        *) echo 'Unsupported Android command-tools host.' >&2; return 1 ;;
+      esac
+      (
+        cache="$(mktemp -d "${TMPDIR:-/tmp}/ops-android-install.XXXXXX")"
+        trap 'rm -rf "$cache"' EXIT
+        curl -fsSL "https://dl.google.com/android/repository/commandlinetools-${package}-${CLOUD_ANDROID_COMMAND_TOOLS}_latest.zip" -o "$cache/tools.zip"
+        python3 - "$cache/tools.zip" "$hash" <<'PY'
 import hashlib, pathlib, sys
 if hashlib.sha256(pathlib.Path(sys.argv[1]).read_bytes()).hexdigest() != sys.argv[2]:
     raise SystemExit('Android command-tools checksum mismatch')
 PY
-      unzip -q "$cache/tools.zip" -d "$cache"
-      mkdir -p "$ANDROID_HOME/cmdline-tools"
-      # An interrupted extraction may leave this exact version incomplete.
-      rm -rf "$ANDROID_HOME/cmdline-tools/$CLOUD_ANDROID_COMMAND_TOOLS"
-      mv "$cache/cmdline-tools" "$ANDROID_HOME/cmdline-tools/$CLOUD_ANDROID_COMMAND_TOOLS"
-    )
-  fi
-  export PATH="$(dirname "$sdkmanager"):$PATH"
-  local missing=()
-  [[ -d "$ANDROID_HOME/platforms/android-$CLOUD_ANDROID_PLATFORM" ]] || missing+=("platforms;android-$CLOUD_ANDROID_PLATFORM")
-  [[ -d "$ANDROID_HOME/build-tools/$CLOUD_ANDROID_BUILD_TOOLS" ]] || missing+=("build-tools;$CLOUD_ANDROID_BUILD_TOOLS")
-  [[ -d "$ANDROID_NDK_HOME/toolchains" ]] || missing+=("ndk;$CLOUD_ANDROID_NDK")
-  [[ -x "$ANDROID_HOME/platform-tools/adb" ]] || missing+=(platform-tools)
-  if [[ "${#missing[@]}" != 0 ]]; then
-    printf 'y\n%.0s' {1..100} | "$sdkmanager" --sdk_root="$ANDROID_HOME" --licenses >/dev/null
-    "$sdkmanager" --sdk_root="$ANDROID_HOME" "${missing[@]}"
+        unzip -q "$cache/tools.zip" -d "$cache"
+        mkdir -p "$ANDROID_HOME/cmdline-tools"
+        # An interrupted extraction may leave this exact version incomplete.
+        rm -rf "$ANDROID_HOME/cmdline-tools/$CLOUD_ANDROID_COMMAND_TOOLS"
+        mv "$cache/cmdline-tools" "$ANDROID_HOME/cmdline-tools/$CLOUD_ANDROID_COMMAND_TOOLS"
+      )
+    fi
+    export PATH="$(dirname "$sdkmanager"):$PATH"
+    local missing=()
+    [[ -d "$ANDROID_HOME/platforms/android-$CLOUD_ANDROID_PLATFORM" ]] || missing+=("platforms;android-$CLOUD_ANDROID_PLATFORM")
+    [[ -d "$ANDROID_HOME/build-tools/$CLOUD_ANDROID_BUILD_TOOLS" ]] || missing+=("build-tools;$CLOUD_ANDROID_BUILD_TOOLS")
+    [[ "$pixel_ndk" == 0 || -d "$ANDROID_NDK_HOME/toolchains" ]] || missing+=("ndk;$CLOUD_ANDROID_NDK")
+    [[ -x "$ANDROID_HOME/platform-tools/adb" ]] || missing+=(platform-tools)
+    if [[ "${#missing[@]}" != 0 ]]; then
+      printf 'y\n%.0s' {1..100} | "$sdkmanager" --sdk_root="$ANDROID_HOME" --licenses >/dev/null
+      "$sdkmanager" --sdk_root="$ANDROID_HOME" "${missing[@]}"
+    fi
   fi
   if ! python3 -c 'import yaml, jsonschema' >/dev/null 2>&1; then
     python3 -m venv "$CLOUD_PYTHON_ENV"
     "$CLOUD_PYTHON_ENV/bin/python3" -m pip install --disable-pip-version-check 'PyYAML==6.0.3' 'jsonschema==4.26.0'
     export PATH="$CLOUD_PYTHON_ENV/bin:$PATH"
   fi
-  rustup target list --installed | grep -qx aarch64-linux-android || rustup target add aarch64-linux-android
-  cargo fetch --locked --manifest-path pixel/android/pixel-health/Cargo.toml
-  cargo fetch --locked --manifest-path pixel/android/ticket-root-keyboard/Cargo.toml
-  cargo build --locked --release --manifest-path pixel/android/pixel-health/Cargo.toml --features ticket-health-monitor,workspace-cleanup --bins
-  (cd pixel/android && ./gradlew \
-    :app:checkDebugAarMetadata :app:checkDebugAndroidTestAarMetadata --console=plain)
+  make -C pixel/tools/go build
+  if [[ "$pixel_sdk" == 1 ]]; then
+    (cd pixel/android && ./gradlew --no-daemon \
+      :app:checkDebugAarMetadata :app:checkDebugAndroidTestAarMetadata --console=plain)
+  fi
 }
 pixel_prepared=0
 for component in $components; do

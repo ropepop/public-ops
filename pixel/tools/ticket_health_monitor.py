@@ -7,7 +7,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-BINARY = ROOT / "android/pixel-health/target/release/ticket-health-monitor"
+BINARY = ROOT / "tools/go/bin/ticket-health-monitor"
 
 
 def main() -> int:
@@ -16,8 +16,7 @@ def main() -> int:
   except OSError:
     print(
       "Ticket health monitor native command is unavailable. Build it with:\n"
-      f"cargo build --locked --release --manifest-path {ROOT / 'android/pixel-health/Cargo.toml'} "
-      "--features ticket-health-monitor --bin ticket-health-monitor",
+      f"make -C {ROOT / 'tools/go'} bin/ticket-health-monitor",
       file=sys.stderr,
     )
     return 2

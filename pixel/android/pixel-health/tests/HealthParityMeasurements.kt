@@ -15,7 +15,7 @@ object HealthParityMeasurements {
     val stdout = (type.getDeclaredMethod("report", Map::class.java, String::class.java).apply { isAccessible = true }.invoke(fixture, fields, "\n") as String).replace("1700000000", epoch.toString())
     val runner = CommandRunner { CommandResult(true, stdout, "") }
     val legacy = LegacyRuntimeHealthChecker(runner, epoch)
-    val native = RuntimeHealthChecker(runner)
+    val current = RuntimeHealthChecker(runner)
     val bean = ManagementFactory.getThreadMXBean()
     if (bean.isCurrentThreadCpuTimeSupported && !bean.isThreadCpuTimeEnabled) bean.isThreadCpuTimeEnabled = true
     fun sample(action: suspend () -> Unit): Pair<Long, Long> {
@@ -25,18 +25,18 @@ object HealthParityMeasurements {
       return (System.nanoTime() - start) to (bean.currentThreadCpuTime - cpu)
     }
     if (args.isNotEmpty()) {
-      val cold = sample { if (args[0] == "Kotlin") legacy.check(config) else native.check(config) }
+      val cold = sample { if (args[0] == "LegacyKotlin") legacy.check(config) else current.check(config) }
       println("${args[0]} fresh_process_first_check_ms=${cold.first / 1e6} cpu_ms=${cold.second / 1e6}")
       return
     }
     val oldCold = sample { legacy.check(config) }
-    val newCold = sample { native.check(config) }
-    repeat(50) { legacyRun(legacy, native, config) }
+    val newCold = sample { current.check(config) }
+    repeat(50) { legacyRun(legacy, current, config) }
     val oldSamples = mutableListOf<Pair<Long, Long>>()
     val newSamples = mutableListOf<Pair<Long, Long>>()
     repeat(500) {
       oldSamples += sample { legacy.check(config) }
-      newSamples += sample { native.check(config) }
+      newSamples += sample { current.check(config) }
     }
     fun summary(name: String, cold: Pair<Long, Long>, values: List<Pair<Long, Long>>) {
       val walls = values.map { it.first }.sorted()
@@ -45,7 +45,7 @@ object HealthParityMeasurements {
     }
     println("Local complete checker comparison: synthetic root response, actual root-command cost excluded.")
     summary("Kotlin baseline", oldCold, oldSamples)
-    summary("Rust JNI", newCold, newSamples)
+    summary("Current Kotlin", newCold, newSamples)
   }
 
   private fun legacyRun(old: LegacyRuntimeHealthChecker, current: RuntimeHealthChecker, config: StackConfigV1) = runBlocking {

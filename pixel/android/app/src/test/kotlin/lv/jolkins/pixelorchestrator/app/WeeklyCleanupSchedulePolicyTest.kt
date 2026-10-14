@@ -8,6 +8,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WeeklyCleanupSchedulePolicyTest {
+  @Test
+  fun exactScheduledInstantRequiresTheFollowingWeek() {
+    val now = ZonedDateTime.of(2026, 3, 23, 3, 0, 0, 0, ZoneId.of("UTC"))
+    val next = WeeklyCleanupSchedulePolicy.nextRunAfter(now)
+    assertEquals(30, next.dayOfMonth)
+    assertEquals(3, next.hour)
+    assertEquals(0, next.minute)
+    assertTrue(next.isAfter(now))
+  }
 
   @Test
   fun schedulesSameMondayWhenBeforeThreeAm() {

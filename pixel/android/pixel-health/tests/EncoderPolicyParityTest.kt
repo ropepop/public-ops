@@ -47,7 +47,7 @@ class EncoderPolicyParityTest {
     }
    }
   for(current in listOf(Long.MIN_VALUE,-1L,0L,Long.MAX_VALUE)) for(now in listOf(Long.MIN_VALUE,-1L,0L,Long.MAX_VALUE)) {
-   assertEquals(maxOf(current+1,now),NativeTicketMedia.nextEncoderGeneration(current,now));comparisons++
+   assertEquals(maxOf(current+1,now),TicketRootHardwareH264CaptureMain.nextEncoderGeneration(current,now));comparisons++
   }
   println("CODEC_INPUT_PARITY_OK comparisons=$comparisons")
  }

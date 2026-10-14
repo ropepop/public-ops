@@ -11,6 +11,23 @@ import lv.jolkins.pixelorchestrator.rootexec.RootExecutor
 import lv.jolkins.pixelorchestrator.rootexec.RootResult
 
 class AndroidTouchBrightnessDeviceControllerTest {
+  @Test fun malformedSavedPanelPathFailsBeforeAnyBrightnessWrite() = runTest {
+    val root = QueuedRootExecutor(ArrayDeque(listOf(okResult("mode=0\nvalue=0\ndisplay_percentage=0"))))
+    val controller = AndroidTouchBrightnessDeviceController(ContextWrapper(null), root)
+    var rejected = false
+    try {
+      controller.restoreBrightnessState(ScreenBrightnessState(0, 51, panelPath = "/sys/panel-\uD800",
+        panelBrightness = 788, panelActualBrightness = 788, panelMaxBrightness = 3939))
+    } catch (e: IllegalArgumentException) {
+      assertEquals("invalid brightness panel path", e.message)
+      rejected = true
+    }
+    assertTrue(rejected)
+    assertEquals(1, root.scripts.size)
+    assertFalse(root.scripts.single().contains("settings put"))
+    assertFalse(root.scripts.single().contains("echo "))
+  }
+
   @Test
   fun matchingRequestedBrightnessCannotSkipOpeningBlankGate() = runTest {
     val matching = "mode=0\nvalue=127\ndisplay_percentage=50\npanel_brightness=1969\npanel_actual_brightness=1969\npanel_max_brightness=3939\n"

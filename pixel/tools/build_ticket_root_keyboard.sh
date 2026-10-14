@@ -3,40 +3,20 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PIXEL_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
-CRATE_ROOT="${PIXEL_ROOT}/android/ticket-root-keyboard"
+PROJECT_ROOT="${SCRIPT_DIR}/go"
 OUTPUT="${1:-${PIXEL_ROOT}/android/app/build/generated/ticketRootKeyboardAssets/ticket-root-keyboard}"
-SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-${HOME}/Library/Android/sdk}}"
-NDK_ROOT="${ANDROID_NDK_HOME:-}"
-
-if [[ -z "${NDK_ROOT}" ]]; then
-  NDK_ROOT="$(find "${SDK_ROOT}/ndk" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort -V | tail -1)"
-fi
-if [[ -z "${NDK_ROOT}" || ! -d "${NDK_ROOT}" ]]; then
-  echo "Android NDK not found" >&2
-  exit 2
-fi
+case "${OUTPUT}" in /*) ;; *) OUTPUT="${PWD}/${OUTPUT}" ;; esac
 
 case "$(uname -s)" in
-  Darwin) host_tag="darwin-x86_64" ;;
-  Linux) host_tag="linux-x86_64" ;;
+  Darwin|Linux) ;;
   *) echo "unsupported build host: $(uname -s)" >&2; exit 2 ;;
 esac
 
-clang="${NDK_ROOT}/toolchains/llvm/prebuilt/${host_tag}/bin/aarch64-linux-android29-clang"
-if [[ ! -x "${clang}" ]]; then
-  echo "Android arm64 clang not found: ${clang}" >&2
-  exit 2
-fi
-
-if ! command -v cargo >/dev/null 2>&1; then
-  echo "Rust Cargo not found; install Rust and the aarch64-linux-android target" >&2
-  exit 2
-fi
-
-TARGET_DIR="${PIXEL_ROOT}/android/app/build/ticketRootKeyboardRust"
-CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="${clang}" \
-  cargo build --manifest-path "${CRATE_ROOT}/Cargo.toml" \
-    --locked --offline --release --target aarch64-linux-android --target-dir "${TARGET_DIR}"
+command -v go >/dev/null 2>&1 || { echo "Go not found" >&2; exit 2; }
 mkdir -p "$(dirname "${OUTPUT}")"
-cp "${TARGET_DIR}/aarch64-linux-android/release/ticket-root-keyboard" "${OUTPUT}"
+cd "${PROJECT_ROOT}"
+GOENV=off GOFLAGS= GOWORK=off GOTOOLCHAIN=go1.26.7 GOMAXPROCS=2 \
+  CGO_ENABLED=0 GOOS=android GOARCH=arm64 \
+  go build -mod=readonly -p=1 -trimpath -buildvcs=false -buildmode=pie \
+    -ldflags='-s -w' -o "${OUTPUT}" ./cmd/ticket-root-keyboard
 chmod 0755 "${OUTPUT}"

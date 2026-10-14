@@ -1,5 +1,6 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.gradle.api.tasks.Exec
+import org.gradle.api.tasks.testing.Test
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.security.KeyStore
@@ -101,9 +102,9 @@ android {
 val ticketRootKeyboardAssetDir = layout.buildDirectory.dir("generated/ticketRootKeyboardAssets")
 val ticketRootKeyboardAsset = ticketRootKeyboardAssetDir.map { it.file("ticket-root-keyboard") }
 val buildTicketRootKeyboard by tasks.registering(Exec::class) {
-  val rustProject = layout.projectDirectory.dir("../ticket-root-keyboard")
+  val goProject = layout.projectDirectory.dir("../../tools/go")
   val buildScript = layout.projectDirectory.file("../../tools/build_ticket_root_keyboard.sh")
-  inputs.files(fileTree(rustProject) { include("src/**/*.rs", "Cargo.toml", "Cargo.lock") })
+  inputs.files(fileTree(goProject) { include("cmd/ticket-root-keyboard/**/*.go", "go.mod", "go.sum") })
   inputs.file(buildScript)
   outputs.file(ticketRootKeyboardAsset)
   doFirst {
@@ -120,30 +121,37 @@ val checkComponentRegistry by tasks.registering(Exec::class) {
   commandLine("python3", generator.asFile.absolutePath, "--check")
 }
 
-val pixelHealthJniDir = layout.buildDirectory.dir("generated/pixelHealthJni")
 val pixelRuntimeCleanupAssetDir = layout.buildDirectory.dir("generated/pixelRuntimeCleanupAsset")
 val pixelRuntimeCleanupAsset = pixelRuntimeCleanupAssetDir.map {it.file("pixel-runtime-cleanup")}
-val buildPixelHealthAndroid by tasks.registering(Exec::class) {
-  val rustProject = layout.projectDirectory.dir("../pixel-health")
-  val buildScript = layout.projectDirectory.file("../../tools/build_pixel_health.sh")
-  val library = pixelHealthJniDir.map { it.file("arm64-v8a/libpixel_health.so") }
-  inputs.files(fileTree(rustProject) { include("src/**/*.rs", "Cargo.toml", "Cargo.lock") })
+val buildPixelRuntimeCleanup by tasks.registering(Exec::class) {
+  val goProject = layout.projectDirectory.dir("../../tools/go")
+  val buildScript = layout.projectDirectory.file("../../tools/build_runtime_cleanup.sh")
+  inputs.files(fileTree(goProject) {
+    include("cmd/pixel-runtime-cleanup/**/*.go", "internal/jsonvalue/**/*.go", "go.mod")
+    exclude("**/*_test.go")
+  })
   inputs.file(buildScript)
-  outputs.file(library)
   outputs.file(pixelRuntimeCleanupAsset)
-  commandLine(buildScript.asFile.absolutePath, library.get().asFile.absolutePath, pixelRuntimeCleanupAsset.get().asFile.absolutePath)
+  commandLine(buildScript.asFile.absolutePath, pixelRuntimeCleanupAsset.get().asFile.absolutePath)
 }
-android.sourceSets.getByName("main").jniLibs.srcDir(pixelHealthJniDir)
-tasks.matching { it.name.startsWith("merge") && it.name.endsWith("JniLibFolders") }.configureEach {
-  dependsOn(buildPixelHealthAndroid)
+
+val buildPixelRuntimeCleanupHost by tasks.registering(Exec::class) {
+  val goProject = layout.projectDirectory.dir("../../tools/go")
+  inputs.files(fileTree(goProject) {
+    include("cmd/pixel-runtime-cleanup/**/*.go", "internal/jsonvalue/**/*.go", "go.mod", "Makefile")
+    exclude("**/*_test.go")
+  })
+  outputs.file(goProject.file("bin/pixel-runtime-cleanup"))
+  commandLine("make", "-C", goProject.asFile.absolutePath, "bin/pixel-runtime-cleanup")
 }
+tasks.withType<Test>().configureEach { dependsOn(buildPixelRuntimeCleanupHost) }
 
 android.sourceSets.getByName("main").assets.srcDir(ticketRootKeyboardAssetDir)
 android.sourceSets.getByName("main").assets.srcDir(pixelRuntimeCleanupAssetDir)
 tasks.matching { task ->
   task.name.startsWith("merge") && task.name.endsWith("Assets") || task.name.contains("Lint", ignoreCase = true)
 }.configureEach {
-  dependsOn(buildTicketRootKeyboard, checkComponentRegistry, buildPixelHealthAndroid)
+  dependsOn(buildTicketRootKeyboard, checkComponentRegistry, buildPixelRuntimeCleanup)
 }
 
 kotlin {
@@ -153,11 +161,7 @@ kotlin {
 }
 
 dependencies {
-  implementation(project(":core-config"))
-  implementation(project(":root-exec"))
-  implementation(project(":runtime-installer"))
-  implementation(project(":supervisor"))
-  implementation(project(":health"))
+  implementation(project(":runtime-core"))
 
   implementation("androidx.core:core-ktx:1.13.1")
   implementation("androidx.appcompat:appcompat:1.7.0")

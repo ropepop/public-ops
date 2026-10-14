@@ -4,6 +4,7 @@ import java.time.DayOfWeek
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import java.time.temporal.TemporalAdjusters
 
 internal object WeeklyCleanupSchedulePolicy {
   val TARGET_DAY_OF_WEEK: DayOfWeek = DayOfWeek.MONDAY
@@ -18,10 +19,10 @@ internal object WeeklyCleanupSchedulePolicy {
   ): ZonedDateTime {
     val candidate = now
       .toLocalDate()
-      .plusDays(NativeCleanupSchedule.daysAhead(now.dayOfWeek.value, dayOfWeek.value))
+      .with(TemporalAdjusters.nextOrSame(dayOfWeek))
       .atTime(hour, minute)
       .atZone(now.zone)
-    return if (NativeCleanupSchedule.nextWeek(now.toEpochSecond(), now.nano, candidate.toEpochSecond(), candidate.nano)) {
+    return if (!candidate.isAfter(now)) {
       candidate.toLocalDate().plusWeeks(1).atTime(hour, minute).atZone(now.zone)
     } else candidate
   }
@@ -36,12 +37,4 @@ internal object WeeklyCleanupSchedulePolicy {
     val now = ZonedDateTime.ofInstant(Instant.ofEpochMilli(nowMillis), zoneId)
     return nextRunAfter(now, dayOfWeek, hour, minute).toInstant().toEpochMilli()
   }
-}
-
-/** Java resolves the device time-zone rules; Rust decides dates and admission. */
-internal object NativeCleanupSchedule {
-  init { System.loadLibrary("pixel_health") }
-  @JvmStatic external fun daysAhead(currentDay: Int, targetDay: Int): Long
-  @JvmStatic external fun nextWeek(nowSeconds: Long, nowNanos: Int, candidateSeconds: Long, candidateNanos: Int): Boolean
-  @JvmStatic external fun exactAlarm(sdk: Int, granted: Boolean): Boolean
 }

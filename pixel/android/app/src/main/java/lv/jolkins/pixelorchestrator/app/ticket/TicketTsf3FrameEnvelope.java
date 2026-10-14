@@ -1,6 +1,6 @@
 package lv.jolkins.pixelorchestrator.app.ticket;
 
-import java.util.Arrays;
+import java.nio.ByteBuffer;
 
 /** Exact phone-produced TSF3 envelope shared with the relay and browser. */
 final class TicketTsf3FrameEnvelope {
@@ -27,12 +27,29 @@ final class TicketTsf3FrameEnvelope {
     long uncertaintyUs,
     byte[] payload
   ) {
-    byte[] header = NativeTicketMedia.tsfHeader(keyFrame, new long[] {
+    long[] stages = {
       epoch, sequence, captureAttemptId, codecGeneration, captureStartUs,
       captureCompleteUs, codecInputUs, codecOutputUs, recordEmissionUs, calibrationGeneration, uncertaintyUs
-    }, payload == null ? 0 : payload.length);
-    byte[] result = Arrays.copyOf(header, header.length + payload.length);
-    System.arraycopy(payload, 0, result, header.length, payload.length);
-    return result;
+    };
+    for (int index = 0; index < 2; index++) {
+      if (stages[index] <= 0 || stages[index] > MAX_SAFE_INTEGER) throw new IllegalArgumentException("TSF3 epoch and sequence must be positive");
+    }
+    for (int index = 2; index < 5; index++) {
+      if (stages[index] <= 0 || stages[index] > MAX_SAFE_INTEGER) throw new IllegalArgumentException("invalid TSF3 stage metadata");
+    }
+    for (int index = 5; index < 9; index++) {
+      if (stages[index] < stages[index - 1] || stages[index] > MAX_SAFE_INTEGER) throw new IllegalArgumentException("invalid TSF3 stage metadata");
+    }
+    for (int index = 9; index < 11; index++) {
+      if (stages[index] < 0 || stages[index] > MAX_SAFE_INTEGER) throw new IllegalArgumentException("invalid TSF3 stage metadata");
+    }
+    if (payload == null || payload.length == 0 || payload.length > TicketH264FrameRecord.MAX_PAYLOAD_BYTES) {
+      throw new IllegalArgumentException("invalid TSF3 payload length");
+    }
+    ByteBuffer result = ByteBuffer.allocate(HEADER_BYTES + payload.length);
+    result.putInt(MAGIC).put(keyFrame ? FLAG_KEY_FRAME : (byte) 0);
+    for (long value : stages) result.putLong(value);
+    result.put(payload);
+    return result.array();
   }
 }

@@ -8,7 +8,7 @@ SHELL_COMMANDS="${REPO_ROOT}/android/app/src/main/java/lv/jolkins/pixelorchestra
 ACTION_RECEIVER="${REPO_ROOT}/android/app/src/main/java/lv/jolkins/pixelorchestrator/app/OrchestratorActionReceiver.kt"
 SUPERVISOR_SERVICE="${REPO_ROOT}/android/app/src/main/java/lv/jolkins/pixelorchestrator/app/SupervisorService.kt"
 FACADE="${REPO_ROOT}/android/app/src/main/java/lv/jolkins/pixelorchestrator/app/OrchestratorFacade.kt"
-STACK_PATHS="${REPO_ROOT}/android/core-config/src/main/kotlin/lv/jolkins/pixelorchestrator/coreconfig/StackPaths.kt"
+STACK_PATHS="${REPO_ROOT}/android/runtime-core/src/main/kotlin/lv/jolkins/pixelorchestrator/coreconfig/StackPaths.kt"
 MANIFEST="${REPO_ROOT}/android/app/src/main/AndroidManifest.xml"
 TMP_ROOT="$(mktemp -d)"
 trap 'rm -rf "${TMP_ROOT}"' EXIT

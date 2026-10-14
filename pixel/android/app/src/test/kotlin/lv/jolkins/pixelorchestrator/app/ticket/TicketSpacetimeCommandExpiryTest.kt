@@ -165,4 +165,40 @@ class TicketSpacetimeCommandExpiryTest {
     results.retain(emptySet())
     assertNull(results.peek("command"))
   }
+  @Test
+  fun malformedUnicodeAndOverdeepMessagesNeverGrantCommandAuthority() {
+    for (raw in listOf(
+      "{\"IdentityToken\":\"\\uD800\"}",
+      "{\"ignored\":\"\uD800🔒\"}",
+      "{\"ignored\":" + "[".repeat(127) + "0" + "]".repeat(127) + "}"
+    )) {
+      val message = parseTicketSpacetimeCommandSubscriptionMessage(raw, "ticket", "pixel", now = now)
+      assertEquals(TicketSpacetimeCommandSubscriptionMessageKind.ERROR, message.kind)
+      assertTrue(message.commands.isEmpty())
+      assertFalse(message.toString().contains("IdentityToken"))
+    }
+    val admitted = parseTicketSpacetimeCommandSubscriptionMessage(
+      "{\"ignored\":" + "[".repeat(126) + "0" + "]".repeat(126) + "}", "ticket", "pixel", now = now)
+    assertEquals(TicketSpacetimeCommandSubscriptionMessageKind.IGNORED, admitted.kind)
+  }
+
+  @Test
+  fun directSettlementPreservesCommandPriorityAndTerminalPublicationOwner() {
+    val action = pendingCommand("action").copy(commandType = "ticket_action_v3")
+    val first = pendingCommand("first")
+    val stop = pendingCommand("stop").copy(commandType = "cold_stop")
+    val second = pendingCommand("second")
+    val commands = listOf(action, first, stop, second)
+    assertEquals(listOf(first, second, action, stop), prioritizePendingCommandsForStreamState(commands, false))
+    assertEquals(commands, prioritizePendingCommandsForStreamState(commands, true))
+    assertNull(ticketCommandAcknowledgement("start", TicketSpacetimeCommandResult(true, "pending", "streaming", terminal = false)))
+    assertNull(ticketCommandAcknowledgement("ticket_action_v3", TicketSpacetimeCommandResult(true, "done", "streaming", ticketActionV3 = TicketVisualActionSnapshot())))
+    assertNull(ticketCommandAcknowledgement("vivi_reauth", TicketSpacetimeCommandResult(true, "done", "streaming", viviReauth = TicketViviReauthSnapshot())))
+    assertNull(ticketCommandAcknowledgement("generate_control_code", TicketSpacetimeCommandResult(true, "done", "streaming")))
+    assertEquals(TicketCommandAcknowledgement("failed", "pixel_direct_failed"),
+      ticketCommandAcknowledgement("cold_stop", TicketSpacetimeCommandResult(false, " ", "streaming")))
+    assertEquals(TicketCommandAcknowledgement("acknowledged", "verified"),
+      ticketCommandAcknowledgement("start", TicketSpacetimeCommandResult(true, "verified", "streaming")))
+  }
+
 }

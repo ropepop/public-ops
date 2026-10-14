@@ -16,11 +16,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "pixel-root-orchestrator"
 
-include(
-  ":app",
-  ":core-config",
-  ":root-exec",
-  ":runtime-installer",
-  ":supervisor",
-  ":health"
-)
+include(":app", ":runtime-core")

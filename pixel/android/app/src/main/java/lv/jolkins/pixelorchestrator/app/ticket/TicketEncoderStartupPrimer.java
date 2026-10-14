@@ -1,54 +1,88 @@
 package lv.jolkins.pixelorchestrator.app.ticket;
 
-/** Rust priming state with one Java frame reference retained for the platform pipe owner. */
+/** Bounds encoder priming; the caller owns capture, codec I/O and the selected frame. */
 final class TicketEncoderStartupPrimer {
   static final int MAX_INPUTS = 3;
   static final long INPUT_SPACING_MILLIS = 100L;
   enum OutputDisposition { FORWARD, BUFFER_BOUNDARY, SUPPRESS }
-  private final long[] state = new long[9];
+
+  private final int inputLimit;
+  private int inputPosts;
+  private int mediaOutputs;
+  private long lastInputAtMillis = -1L;
+  private boolean firstKeyFrameForwarded;
+  private boolean fallbackWaitingForFirstKeyFrame;
+  private boolean boundaryDrainActive;
   private TicketH264FrameRecord boundaryAccessUnit;
-  TicketEncoderStartupPrimer(int requestedFrames) { decide(0, requestedFrames, false, false, false); }
-  private long decide(int operation, long now, boolean vcl, boolean key, boolean validFrame) {
-    long[] result = NativeTicketMedia.encoderStartup(operation, state, now, vcl, key, validFrame);
-    System.arraycopy(result, 0, state, 0, state.length);
-    if (result[10] == 1L) throw new IllegalStateException("startup primer input is not due");
-    if (result[10] == 2L) throw new IllegalStateException("startup primer boundary drain is not available");
-    if (result[10] == 3L) throw new IllegalStateException("startup primer boundary access unit is not valid");
-    return result[9];
+  private boolean boundaryAccessUnitForwarded;
+  private boolean finished;
+
+  TicketEncoderStartupPrimer(int requestedFrames) {
+    inputLimit = requestedFrames > 0 ? Math.min(MAX_INPUTS, requestedFrames) : MAX_INPUTS;
   }
-  boolean canPostInput(long now) { return decide(1, now, false, false, false) != 0L; }
-  boolean canPostAnotherInput() { return decide(2, 0L, false, false, false) != 0L; }
-  long millisUntilNextInput(long now) { return decide(3, now, false, false, false); }
-  void noteInputPosted(long now) { decide(4, now, false, false, false); }
+  boolean canPostInput(long now) {
+    return canPostAnotherInput() && millisUntilNextInput(now) == 0L;
+  }
+  boolean canPostAnotherInput() {
+    return !finished && !firstKeyFrameForwarded && inputPosts < inputLimit;
+  }
+  long millisUntilNextInput(long now) {
+    if (!canPostAnotherInput() || lastInputAtMillis < 0L) return 0L;
+    return Math.max(0L, lastInputAtMillis + INPUT_SPACING_MILLIS - now);
+  }
+  void noteInputPosted(long now) {
+    if (!canPostInput(now)) throw new IllegalStateException("startup primer input is not due");
+    inputPosts += 1;
+    lastInputAtMillis = now;
+  }
   OutputDisposition classifyCompleteAccessUnit(boolean vcl, boolean key, long now) {
-    return OutputDisposition.values()[(int) decide(5, now, vcl, key, false)];
+    // Configuration and delimiters do not consume a primed picture decision.
+    if (finished || !vcl) return OutputDisposition.FORWARD;
+    mediaOutputs += 1;
+    if (key && !firstKeyFrameForwarded) {
+      firstKeyFrameForwarded = true;
+      return OutputDisposition.FORWARD;
+    }
+    return boundaryDrainActive && key ? OutputDisposition.BUFFER_BOUNDARY : OutputDisposition.SUPPRESS;
   }
   OutputDisposition classifyCompleteAccessUnit(TicketH264FrameRecord frame, boolean vcl, boolean key, long now) {
     OutputDisposition disposition = classifyCompleteAccessUnit(vcl, key, now);
     if (disposition == OutputDisposition.BUFFER_BOUNDARY) bufferBoundaryAccessUnit(frame);
     return disposition;
   }
-  void beginBoundaryDrain() { decide(6, 0L, false, false, false); boundaryAccessUnit = null; }
+  void beginBoundaryDrain() {
+    if (finished || !firstKeyFrameForwarded || boundaryDrainActive) {
+      throw new IllegalStateException("startup primer boundary drain is not available");
+    }
+    boundaryDrainActive = true;
+    boundaryAccessUnit = null;
+    boundaryAccessUnitForwarded = false;
+  }
   void bufferBoundaryAccessUnit(TicketH264FrameRecord frame) {
-    decide(7, 0L, false, false, frame != null && frame.payload.length != 0);
+    // The current adapter evaluates its frame argument before admitting the state transition.
+    boolean validFrame = frame != null && frame.payload.length != 0;
+    if (!boundaryDrainActive || !validFrame) {
+      throw new IllegalStateException("startup primer boundary access unit is not valid");
+    }
     boundaryAccessUnit = frame;
   }
   TicketH264FrameRecord completeBoundaryDrain() {
-    if (decide(8, 0L, false, false, false) == 0L) return null;
+    if (!boundaryDrainActive) return null;
+    boundaryDrainActive = false;
     TicketH264FrameRecord selected = boundaryAccessUnit;
     boundaryAccessUnit = null;
     return selected;
   }
-  void noteBoundaryAccessUnitForwarded() { decide(9, 0L, false, false, false); }
-  void finish() { decide(10, 0L, false, false, false); boundaryAccessUnit = null; }
-  void beginFallbackWait() { decide(11, 0L, false, false, false); }
-  boolean firstKeyFrameForwarded() { return state[4] != 0L; }
-  boolean fallbackWaitingForFirstKeyFrame() { return state[5] != 0L; }
-  boolean boundaryDrainActive() { return state[6] != 0L; }
-  boolean boundaryAccessUnitForwarded() { return state[7] != 0L; }
-  boolean finished() { return state[8] != 0L; }
-  int inputLimit() { return (int) state[0]; }
-  int inputPosts() { return (int) state[1]; }
-  int mediaOutputs() { return (int) state[2]; }
-  long lastInputAtMillis() { return state[3]; }
+  void noteBoundaryAccessUnitForwarded() { boundaryAccessUnitForwarded = true; }
+  void finish() { boundaryDrainActive = false; boundaryAccessUnit = null; finished = true; }
+  void beginFallbackWait() { fallbackWaitingForFirstKeyFrame = true; }
+  boolean firstKeyFrameForwarded() { return firstKeyFrameForwarded; }
+  boolean fallbackWaitingForFirstKeyFrame() { return fallbackWaitingForFirstKeyFrame; }
+  boolean boundaryDrainActive() { return boundaryDrainActive; }
+  boolean boundaryAccessUnitForwarded() { return boundaryAccessUnitForwarded; }
+  boolean finished() { return finished; }
+  int inputLimit() { return inputLimit; }
+  int inputPosts() { return inputPosts; }
+  int mediaOutputs() { return mediaOutputs; }
+  long lastInputAtMillis() { return lastInputAtMillis; }
 }

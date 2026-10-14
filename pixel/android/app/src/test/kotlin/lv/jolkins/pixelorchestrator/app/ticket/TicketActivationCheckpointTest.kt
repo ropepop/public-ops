@@ -12,6 +12,45 @@ import org.junit.Test
 class TicketActivationCheckpointTest {
 
   @Test
+  fun lostDispatchAcknowledgementKeepsTheDurableReplayFenceAfterRestart() {
+    var retained: TicketActivationCheckpoint? = null
+    val backend = object : TicketActivationCheckpointBackend {
+      override fun load() = retained
+      override fun save(checkpoint: TicketActivationCheckpoint): Boolean {
+        retained = checkpoint
+        return checkpoint.stage != TicketActivationCheckpointStage.ACTIVATION_DISPATCHING
+      }
+      override fun clear(): Boolean { retained = null; return true }
+    }
+    val store = TicketActivationCheckpointStore(backend)
+    val fresh = requireNotNull(store.recordFreshTicketProven("command", "revision", "attempt"))
+    assertNull(store.recordActivationDispatching(fresh, 1))
+    val restarted = TicketActivationCheckpointStore(backend)
+    val dispatching = requireNotNull(restarted.loadFor("command", "revision", "attempt"))
+    assertEquals(TicketActivationCheckpointStage.ACTIVATION_DISPATCHING, dispatching.stage)
+    assertThrows(IllegalArgumentException::class.java) { restarted.recordActivationDispatching(dispatching, 1) }
+    assertThrows(IllegalArgumentException::class.java) { restarted.recordActivationDispatching(dispatching, 2) }
+    assertNull(restarted.recordFreshTicketProven("replacement", "revision", "replacement"))
+    assertEquals("outcome_unknown", ticketActivationFailureTerminalPhase(dispatching))
+    assertFalse(ticketActivationCheckpointSafeToClearAfterTerminalFinalization(dispatching, "command",
+      activationTerminal("needs_attention", "outcome_unknown", "ticket_action_activation_outcome_unknown",
+        TicketVisualActionView.UNKNOWN, false)))
+  }
+
+  @Test
+  fun opaqueIdentityMatchingNeverRepairsDistinctTypedCharacters() {
+    val store = TicketActivationCheckpointStore(InMemoryTicketActivationCheckpointBackend())
+    val first = "command-\uD800"
+    val other = "command-\uD801"
+    val saved = requireNotNull(store.recordFreshTicketProven(first, "revision", "attempt"))
+    assertEquals(first, saved.commandId)
+    assertEquals(saved, store.loadFor(first, "revision", "attempt"))
+    assertNull(store.loadFor(other, "revision", "attempt"))
+    assertFalse(store.clearIfMatches(other, "attempt"))
+    assertEquals(saved, store.load())
+  }
+
+  @Test
   fun preInputRejectionSettlesWithoutBlockingTheNextActionButUncertainInputDoesNot() {
     val store = TicketActivationCheckpointStore(InMemoryTicketActivationCheckpointBackend())
     val fresh = requireNotNull(store.recordFreshTicketProven("command", "revision", "attempt"))

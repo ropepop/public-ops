@@ -406,7 +406,7 @@ class OrchestratorFacade(
             )
           }
           installRollbackMetadata = installResult.rollbackMetadata
-          if (spec.rollbackStrategy == NativeRedeployPolicy.RollbackStrategy.PREVIOUS_CURRENT_RELEASE && installRollbackMetadata == null) {
+          if (spec.rollbackStrategy == RollbackStrategy.PREVIOUS_CURRENT_RELEASE && installRollbackMetadata == null) {
             return@runCatching FacadeOperationResult(
               success = false,
               message = "[install_failed] Component release install for $normalized completed without rollback metadata",
@@ -481,7 +481,7 @@ class OrchestratorFacade(
           )
         }
 
-        if (spec.rollbackStrategy == NativeRedeployPolicy.RollbackStrategy.PREVIOUS_CURRENT_RELEASE && installRollbackMetadata != null) {
+        if (spec.rollbackStrategy == RollbackStrategy.PREVIOUS_CURRENT_RELEASE && installRollbackMetadata != null) {
           val rollbackOutcome = rollbackFailedRedeploy(
             spec = spec,
             config = config,
@@ -713,17 +713,33 @@ class OrchestratorFacade(
     )
   }
 
-  private fun componentEnabledInConfig(config: StackConfigV1, component: String): Boolean =
-    NativeRedeployPolicy.enabled(config, component)
+  private fun componentEnabledInConfig(config: StackConfigV1, component: String): Boolean {
+    val moduleEnabled = config.modules[component]?.enabled ?: true
+    return when (component) {
+      "vpn" -> moduleEnabled && config.vpn.enabled
+      else -> moduleEnabled
+    }
+  }
 
-  private fun componentHealthy(snapshot: HealthSnapshot, component: String): Boolean =
-    NativeRedeployPolicy.healthy(snapshot, component)
+  private fun componentHealthy(snapshot: HealthSnapshot, component: String): Boolean {
+    return snapshot.moduleHealth[component]?.healthy ?: when (component) {
+      "ssh" -> snapshot.sshHealthy
+      "vpn" -> snapshot.vpnHealthy
+      "cpu_frequency" -> snapshot.moduleHealth["cpu_frequency"]?.healthy ?: false
+      "management" -> snapshot.managementHealthy
+      "ticket_screen" -> snapshot.moduleHealth["ticket_screen"]?.healthy ?: false
+      else -> false
+    }
+  }
 
   private fun componentReadyForRedeploy(
     snapshot: HealthSnapshot,
     component: String,
     disabledHealthGates: Set<String>
-  ): Boolean = NativeRedeployPolicy.ready(snapshot, component, disabledHealthGates)
+  ): Boolean {
+    return componentHealthy(snapshot, component) ||
+      (component in disabledHealthGates && snapshot.moduleHealth[component]?.status == "disabled")
+  }
 
   private suspend fun waitForStabilizedHealth(
     scope: HealthScope,
@@ -747,40 +763,101 @@ class OrchestratorFacade(
   }
 
   private suspend fun waitForRedeployHealth(
-    spec: NativeRedeployPolicy.Spec,
+    spec: RedeploySpec,
     preMutation: HealthSnapshot,
-    policy: NativeRedeployPolicy.Policy,
+    policy: RedeployPolicy,
     disabledHealthGates: Set<String>
   ): PostDeployEvaluation {
-    var state = NativeRedeployPolicy.begin(
-      System.currentTimeMillis(), policy, preMutation, spec.targetComponents, SUPPORTED_COMPONENTS
-    )
+    val deadline = System.currentTimeMillis() + policy.healthWaitMillis
+    val watchedNeighbors = healthyNeighborsOutsideTarget(preMutation, spec.targetComponents)
     var health = supervisor.runHealthCheck(HealthScope.FULL)
+    var targetHealthySince: Long? = null
+    val regressedNeighborSince = mutableMapOf<String, Long>()
+
     while (true) {
-      val decision = NativeRedeployPolicy.step(
-        System.currentTimeMillis(), policy, state, health, spec.healthGateComponents, disabledHealthGates
-      )
-      state = decision.state
-      if (decision.terminal) {
+      val now = System.currentTimeMillis()
+      val gateHealthy = spec.healthGateComponents.all { gateComponent ->
+        componentReadyForRedeploy(health, gateComponent, disabledHealthGates)
+      }
+      val currentRegressedNeighbors = watchedNeighbors.filter { neighbor -> !componentHealthy(health, neighbor) }
+
+      if (!gateHealthy) {
+        targetHealthySince = null
+        regressedNeighborSince.clear()
+      } else {
+        if (targetHealthySince == null) {
+          targetHealthySince = now
+        }
+        regressedNeighborSince.keys.toList()
+          .filter { neighbor -> neighbor !in currentRegressedNeighbors }
+          .forEach(regressedNeighborSince::remove)
+        currentRegressedNeighbors.forEach { neighbor ->
+          regressedNeighborSince.putIfAbsent(neighbor, now)
+        }
+        val persistentRegressedNeighbors =
+          currentRegressedNeighbors.filter { neighbor ->
+            now - (regressedNeighborSince[neighbor] ?: now) >= policy.neighborGraceMillis
+          }
+        val healthySince = targetHealthySince ?: now
+        val stabilityWindowSatisfied =
+          currentRegressedNeighbors.isEmpty() &&
+            now - healthySince >= policy.neighborGraceMillis
+        if (persistentRegressedNeighbors.isNotEmpty()) {
+          return PostDeployEvaluation(
+            success = false,
+            gateHealthy = true,
+            regressedNeighbors = persistentRegressedNeighbors,
+            stabilityWindowSatisfied = true,
+            healthSnapshot = health
+          )
+        }
+        if (stabilityWindowSatisfied) {
+          return PostDeployEvaluation(
+            success = true,
+            gateHealthy = true,
+            regressedNeighbors = emptyList(),
+            stabilityWindowSatisfied = true,
+            healthSnapshot = health
+          )
+        }
+      }
+
+      if (now >= deadline) {
         return PostDeployEvaluation(
-          success = decision.success,
-          gateHealthy = decision.gateHealthy,
-          regressedNeighbors = decision.regressedNeighbors,
-          stabilityWindowSatisfied = decision.stabilityWindowSatisfied,
+          success = false,
+          gateHealthy = gateHealthy,
+          regressedNeighbors = currentRegressedNeighbors,
+          stabilityWindowSatisfied = false,
           healthSnapshot = health
         )
       }
+
+      val remainingSeconds = ((deadline - now) / 1000L).coerceAtLeast(0L)
       logStep(
-        "redeploy: pending component=${spec.requestedComponent} gateHealthy=${decision.gateHealthy} " +
-          "regressedNeighbors=${decision.regressedNeighbors.joinToString(",").ifBlank { "none" }} remaining=${decision.remainingSeconds}s"
+        "redeploy: pending component=${spec.requestedComponent} gateHealthy=$gateHealthy " +
+          "regressedNeighbors=${currentRegressedNeighbors.joinToString(",").ifBlank { "none" }} remaining=${remainingSeconds}s"
       )
       delay(policy.healthRetryMillis)
       health = supervisor.runHealthCheck(HealthScope.FULL)
     }
   }
 
-  private fun resolveRedeployPolicy(config: StackConfigV1): NativeRedeployPolicy.Policy =
-    NativeRedeployPolicy.policy(config)
+  private fun healthyNeighborsOutsideTarget(
+    preMutation: HealthSnapshot,
+    targetComponents: Set<String>
+  ): List<String> {
+    return SUPPORTED_COMPONENTS
+      .filter { it !in targetComponents }
+      .filter { neighbor -> componentHealthy(preMutation, neighbor) }
+  }
+
+  private fun resolveRedeployPolicy(config: StackConfigV1): RedeployPolicy {
+    return RedeployPolicy(
+      healthWaitMillis = config.redeploy.healthWaitSeconds.coerceAtLeast(1).toLong() * 1000L,
+      healthRetryMillis = config.redeploy.healthRetrySeconds.coerceAtLeast(1).toLong() * 1000L,
+      neighborGraceMillis = config.redeploy.neighborGraceSeconds.coerceAtLeast(0).toLong() * 1000L
+    )
+  }
 
   /**
    * The inner Ticket iteration lane proves only the mutated local service. It deliberately keeps
@@ -831,7 +908,7 @@ class OrchestratorFacade(
     )
   }
 
-  private suspend fun stopAndQuiesceComponent(spec: NativeRedeployPolicy.Spec): StopAndQuiesceOutcome {
+  private suspend fun stopAndQuiesceComponent(spec: RedeploySpec): StopAndQuiesceOutcome {
     supervisor.stopComponent(spec.stopComponent)
     val initial = waitForComponentQuiescence(spec)
     if (initial.quiescent) {
@@ -866,7 +943,7 @@ class OrchestratorFacade(
     )
   }
 
-  private suspend fun waitForComponentQuiescence(spec: NativeRedeployPolicy.Spec): QuiescenceProbe {
+  private suspend fun waitForComponentQuiescence(spec: RedeploySpec): QuiescenceProbe {
     if (!spec.requiresQuiescentInstall || spec.quiescenceProbeScript.isBlank()) {
       return QuiescenceProbe(quiescent = true, detail = "quiescence_not_required")
     }
@@ -879,7 +956,7 @@ class OrchestratorFacade(
     return probe
   }
 
-  private suspend fun probeComponentQuiescence(spec: NativeRedeployPolicy.Spec): QuiescenceProbe {
+  private suspend fun probeComponentQuiescence(spec: RedeploySpec): QuiescenceProbe {
     if (spec.quiescenceProbeScript.isBlank()) {
       return QuiescenceProbe(quiescent = true, detail = "quiescence_not_required")
     }
@@ -894,7 +971,7 @@ class OrchestratorFacade(
     return QuiescenceProbe(quiescent = detail == "QUIESCENT", detail = detail)
   }
 
-  private fun buildQuiescenceFailureMessage(spec: NativeRedeployPolicy.Spec, outcome: StopAndQuiesceOutcome): String {
+  private fun buildQuiescenceFailureMessage(spec: RedeploySpec, outcome: StopAndQuiesceOutcome): String {
     val detail = outcome.detail.ifBlank { "component still running after stop" }
     return "[${outcome.failureCode}] Redeploy failed for ${spec.requestedComponent}: $detail"
   }
@@ -930,10 +1007,10 @@ class OrchestratorFacade(
   }
 
   private suspend fun rollbackFailedRedeploy(
-    spec: NativeRedeployPolicy.Spec,
+    spec: RedeploySpec,
     config: StackConfigV1,
     rollbackMetadata: ReleaseRollbackMetadata?,
-    policy: NativeRedeployPolicy.Policy,
+    policy: RedeployPolicy,
     disabledHealthGates: Set<String>
   ): RollbackOutcome {
     if (spec.requiresQuiescentInstall) {
@@ -995,7 +1072,7 @@ class OrchestratorFacade(
     )
   }
 
-  private suspend fun pruneRedeployReleases(config: StackConfigV1, spec: NativeRedeployPolicy.Spec) {
+  private suspend fun pruneRedeployReleases(config: StackConfigV1, spec: RedeploySpec) {
     val releaseComponent = spec.releaseInstallComponent ?: return
     val pruneResult = runtimeInstaller.pruneComponentReleases(config, releaseComponent, keepReleases = 3)
     if (!pruneResult.success) {
@@ -1007,13 +1084,33 @@ class OrchestratorFacade(
     gateHealthy: Boolean,
     regressedNeighbors: List<String>,
     stabilityWindowSatisfied: Boolean
-  ): String = NativeRedeployPolicy.rollbackCode(gateHealthy, regressedNeighbors, stabilityWindowSatisfied)
+  ): String {
+    return when {
+      !gateHealthy && regressedNeighbors.isNotEmpty() -> "post_deploy_failed_rolled_back"
+      !gateHealthy -> "health_gate_failed_rolled_back"
+      !stabilityWindowSatisfied && regressedNeighbors.isEmpty() -> "stabilization_window_failed_rolled_back"
+      else -> "neighbor_regression_rolled_back"
+    }
+  }
 
   private fun buildPostDeployIssues(
     gateHealthy: Boolean,
     regressedNeighbors: List<String>,
     stabilityWindowSatisfied: Boolean
-  ): String = NativeRedeployPolicy.issues(gateHealthy, regressedNeighbors, stabilityWindowSatisfied)
+  ): String {
+    val issues = buildList {
+      if (!gateHealthy) {
+        add("health gate failed")
+      }
+      if (gateHealthy && !stabilityWindowSatisfied) {
+        add("stabilization window incomplete")
+      }
+      if (regressedNeighbors.isNotEmpty()) {
+        add("healthy neighbors regressed: ${regressedNeighbors.joinToString(", ")}")
+      }
+    }
+    return issues.joinToString("; ").ifBlank { "unknown post-deploy failure" }
+  }
 
   suspend fun syncDdnsNow(): FacadeOperationResult {
     requireRootAccess(operation = "sync_ddns")?.let { return it }
@@ -1314,33 +1411,183 @@ class OrchestratorFacade(
     error("Failed to $operationName: $failureDetail")
   }
 
-  private fun resolveRedeploySpec(component: String): NativeRedeployPolicy.Spec {
-    val spec = NativeRedeployPolicy.spec(component)
-    // Existing Android root-probe command adapters; routing and acceptance belong to Rust.
-    val probe = when (spec.quiescenceProbeAdapter) {
-      "train_bot" -> trainBotQuiescenceProbeScript()
-      "satiksme_bot" -> satiksmeBotQuiescenceProbeScript()
-      "site_notifier" -> siteNotifierQuiescenceProbeScript()
-      "subscription_bot" -> subscriptionBotQuiescenceProbeScript()
-      else -> ""
+  private fun resolveRedeploySpec(component: String): RedeploySpec {
+    return when (component) {
+      "dns" -> RedeploySpec(
+        requestedComponent = component,
+        runtimeConfigComponent = "dns",
+        runtimeAssetComponent = "dns",
+        releaseManifestComponent = "dns",
+        releaseInstallComponent = "dns",
+        runtimeAction = "restart_component",
+        runtimeActionComponent = "dns",
+        healthGateComponents = listOf("dns"),
+        targetComponents = setOf("dns")
+      )
+      "ssh" -> RedeploySpec(
+        requestedComponent = component,
+        runtimeConfigComponent = "ssh",
+        runtimeAssetComponent = "ssh",
+        releaseManifestComponent = "ssh",
+        releaseInstallComponent = "ssh",
+        runtimeAction = "restart_component",
+        runtimeActionComponent = "ssh",
+        healthGateComponents = listOf("ssh"),
+        rollbackStrategy = RollbackStrategy.PREVIOUS_CURRENT_RELEASE,
+        targetComponents = setOf("ssh")
+      )
+      "vpn" -> RedeploySpec(
+        requestedComponent = component,
+        runtimeConfigComponent = "vpn",
+        runtimeAssetComponent = "vpn",
+        releaseManifestComponent = "vpn",
+        releaseInstallComponent = "vpn",
+        runtimeAction = "restart_component",
+        runtimeActionComponent = "vpn",
+        healthGateComponents = listOf("vpn"),
+        rollbackStrategy = RollbackStrategy.PREVIOUS_CURRENT_RELEASE,
+        targetComponents = setOf("vpn")
+      )
+      "ddns" -> RedeploySpec(
+        requestedComponent = component,
+        runtimeConfigComponent = "ddns",
+        runtimeAssetComponent = "ddns",
+        releaseManifestComponent = null,
+        releaseInstallComponent = null,
+        runtimeAction = "sync_ddns",
+        runtimeActionComponent = "ddns",
+        healthGateComponents = listOf("ddns"),
+        targetComponents = setOf("ddns")
+      )
+      "train_bot" -> RedeploySpec(
+        requestedComponent = component,
+        runtimeConfigComponent = "train_bot",
+        runtimeAssetComponent = "train_bot",
+        releaseManifestComponent = "train_bot",
+        releaseInstallComponent = "train_bot",
+        runtimeAction = "restart_component",
+        runtimeActionComponent = "train_bot",
+        stopComponent = "train_bot",
+        requiresQuiescentInstall = true,
+        quiescenceProbeScript = trainBotQuiescenceProbeScript(),
+        staleCleanupCommand = "sh /data/local/pixel-stack/bin/pixel-train-stop.sh",
+        rollbackStrategy = RollbackStrategy.PREVIOUS_CURRENT_RELEASE,
+        rollbackComponent = "train_bot",
+        retryBudget = 1,
+        healthGateComponents = listOf("train_bot"),
+        targetComponents = setOf("train_bot")
+      )
+      "satiksme_bot" -> RedeploySpec(
+        requestedComponent = component,
+        runtimeConfigComponent = "satiksme_bot",
+        runtimeAssetComponent = "satiksme_bot",
+        releaseManifestComponent = "satiksme_bot",
+        releaseInstallComponent = "satiksme_bot",
+        runtimeAction = "restart_component",
+        runtimeActionComponent = "satiksme_bot",
+        stopComponent = "satiksme_bot",
+        requiresQuiescentInstall = true,
+        quiescenceProbeScript = satiksmeBotQuiescenceProbeScript(),
+        staleCleanupCommand = "sh /data/local/pixel-stack/bin/pixel-satiksme-stop.sh",
+        rollbackStrategy = RollbackStrategy.PREVIOUS_CURRENT_RELEASE,
+        rollbackComponent = "satiksme_bot",
+        retryBudget = 1,
+        healthGateComponents = listOf("satiksme_bot"),
+        targetComponents = setOf("satiksme_bot")
+      )
+      "site_notifier" -> RedeploySpec(
+        requestedComponent = component,
+        runtimeConfigComponent = "site_notifier",
+        runtimeAssetComponent = "site_notifier",
+        releaseManifestComponent = "site_notifier",
+        releaseInstallComponent = "site_notifier",
+        runtimeAction = "restart_component",
+        runtimeActionComponent = "site_notifier",
+        stopComponent = "site_notifier",
+        requiresQuiescentInstall = true,
+        quiescenceProbeScript = siteNotifierQuiescenceProbeScript(),
+        staleCleanupCommand = "sh /data/local/pixel-stack/bin/pixel-notifier-stop.sh",
+        rollbackStrategy = RollbackStrategy.PREVIOUS_CURRENT_RELEASE,
+        rollbackComponent = "site_notifier",
+        retryBudget = 1,
+        healthGateComponents = listOf("site_notifier"),
+        targetComponents = setOf("site_notifier")
+      )
+      "subscription_bot" -> RedeploySpec(
+        requestedComponent = component,
+        runtimeConfigComponent = "subscription_bot",
+        runtimeAssetComponent = "subscription_bot",
+        releaseManifestComponent = "subscription_bot",
+        releaseInstallComponent = "subscription_bot",
+        runtimeAction = "restart_component",
+        runtimeActionComponent = "subscription_bot",
+        stopComponent = "subscription_bot",
+        requiresQuiescentInstall = true,
+        quiescenceProbeScript = subscriptionBotQuiescenceProbeScript(),
+        staleCleanupCommand = "sh /data/local/pixel-stack/bin/pixel-subscription-stop.sh",
+        rollbackStrategy = RollbackStrategy.PREVIOUS_CURRENT_RELEASE,
+        rollbackComponent = "subscription_bot",
+        retryBudget = 1,
+        healthGateComponents = listOf("subscription_bot"),
+        targetComponents = setOf("subscription_bot")
+      )
+      "ticket_screen" -> RedeploySpec(
+        requestedComponent = component,
+        runtimeConfigComponent = "ticket_screen",
+        runtimeAssetComponent = "ticket_screen",
+        releaseManifestComponent = null,
+        releaseInstallComponent = null,
+        runtimeAction = "restart_component",
+        runtimeActionComponent = "ticket_screen",
+        healthGateComponents = emptyList(),
+        targetComponents = setOf("ticket_screen")
+      )
+      "remote" -> RedeploySpec(
+        requestedComponent = component,
+        runtimeConfigComponent = "dns",
+        runtimeAssetComponent = "dns",
+        releaseManifestComponent = "dns",
+        releaseInstallComponent = "dns",
+        runtimeAction = "restart_component",
+        runtimeActionComponent = "dns",
+        healthGateComponents = listOf("dns", "remote"),
+        targetComponents = setOf("dns", "remote")
+      )
+      else -> error("Unsupported redeploy component: $component")
     }
-    return spec.copy(quiescenceProbeScript = probe)
   }
 
   private fun detectNeighborRegressions(
     preMutation: HealthSnapshot,
     postMutation: HealthSnapshot,
     targetComponents: Set<String>
-  ): List<String> = NativeRedeployPolicy.neighbors(
-    preMutation, targetComponents, SUPPORTED_COMPONENTS, postMutation
-  )
+  ): List<String> {
+    return SUPPORTED_COMPONENTS
+      .filter { it !in targetComponents }
+      .filter { componentHealthy(preMutation, it) && !componentHealthy(postMutation, it) }
+  }
 
   private fun buildRedeployMessage(
-    spec: NativeRedeployPolicy.Spec,
+    spec: RedeploySpec,
     gateHealthy: Boolean,
     regressedNeighbors: List<String>
-  ): String = NativeRedeployPolicy.message(spec, gateHealthy, regressedNeighbors)
-
+  ): String {
+    val issues = buildList {
+      if (!gateHealthy) {
+        add("health gate failed for ${spec.healthGateComponents.joinToString(", ")}")
+      }
+      if (regressedNeighbors.isNotEmpty()) {
+        add("healthy neighbors regressed: ${regressedNeighbors.joinToString(", ")}")
+      }
+    }
+    if (issues.isNotEmpty()) {
+      return "Redeploy failed for ${spec.requestedComponent}: ${issues.joinToString("; ")}"
+    }
+    if (spec.requestedComponent == "remote") {
+      return "Redeploy complete for remote via dns-owned release path"
+    }
+    return "Redeploy complete for ${spec.requestedComponent}"
+  }
   private suspend fun requireRootAccess(operation: String): FacadeOperationResult? {
     if (rootExecutor.isRootAvailable()) {
       return null
@@ -1822,6 +2069,39 @@ class OrchestratorFacade(
     const val MAX_ERROR_FIELD_LENGTH = 600
     const val MUTATION_LOCK_PATH = "${StackPaths.RUN}/orchestrator-mutation.lock"
   }
+
+  private data class RedeploySpec(
+    val requestedComponent: String,
+    val runtimeConfigComponent: String,
+    val runtimeAssetComponent: String,
+    val releaseManifestComponent: String?,
+    val releaseInstallComponent: String?,
+    val runtimeAction: String,
+    val runtimeActionComponent: String,
+    val stopComponent: String = runtimeActionComponent,
+    val requiresQuiescentInstall: Boolean = false,
+    val quiescenceProbeScript: String = "",
+    val staleCleanupCommand: String = "",
+    val rollbackStrategy: RollbackStrategy = RollbackStrategy.NONE,
+    val rollbackComponent: String = requestedComponent,
+    val retryBudget: Int = 0,
+    val healthGateComponents: List<String>,
+    val targetComponents: Set<String>
+  ) {
+    val requiresReleaseManifest: Boolean
+      get() = releaseManifestComponent != null && releaseInstallComponent != null
+  }
+
+  private enum class RollbackStrategy {
+    NONE,
+    PREVIOUS_CURRENT_RELEASE
+  }
+
+  private data class RedeployPolicy(
+    val healthWaitMillis: Long,
+    val healthRetryMillis: Long,
+    val neighborGraceMillis: Long
+  )
 
   private data class PostDeployEvaluation(
     val success: Boolean,

@@ -1,6 +1,5 @@
 package lv.jolkins.pixelorchestrator.app.ticket;
 
-import android.os.Debug;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.EOFException;
@@ -39,11 +38,8 @@ public final class TicketRootMediaFixtureMain {
     }
     byte[] partial = new byte[512 * 1024];
     for (int i = 0; i < 16; i++) cycle(partial);
-    long before = Debug.getNativeHeapAllocatedSize();
     for (int i = 0; i < 256; i++) cycle(partial);
-    long growth = Debug.getNativeHeapAllocatedSize() - before;
-    check(growth < 8 * 1024 * 1024, "native session allocations retained");
-    System.out.println("NATIVE_MEDIA_OK rounds=256 heap_growth_bytes=" + growth);
+    System.out.println("MEDIA_OK rounds=256 assembler=java frame_codec=java");
   }
 
   private static void cycle(byte[] partial) {
@@ -56,6 +52,6 @@ public final class TicketRootMediaFixtureMain {
   }
 
   private static void check(boolean value, String operation) {
-    if (!value) throw new IllegalStateException("native media fixture failed: " + operation);
+    if (!value) throw new IllegalStateException("media fixture failed: " + operation);
   }
 }

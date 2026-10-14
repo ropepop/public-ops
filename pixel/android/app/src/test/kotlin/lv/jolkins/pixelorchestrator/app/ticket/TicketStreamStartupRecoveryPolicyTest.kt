@@ -5,6 +5,23 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TicketStreamStartupRecoveryPolicyTest {
+  @Test fun firstUsefulFrameGraceRequiresCurrentTimelyFrameEvidence() {
+    fun pending(active: Boolean = true, state: String = "active", start: Long? = 1000,
+      frame: Long? = null, source: Long? = null) =
+      TicketStreamStartupRecoveryPolicy.waitingForFirstUsefulFrame(active, state, start,
+        frame, source, 5000, 3000)
+    assertTrue(pending())
+    assertTrue(pending(frame = 1001, source = 0))
+    assertTrue(pending(frame = 1000, source = 3001))
+    assertFalse(pending(frame = 1000, source = 3000))
+    assertFalse(pending(start = 5000))
+    assertFalse(pending(start = -1))
+    assertFalse(pending(start = null))
+    assertFalse(pending(active = false, state = "idle"))
+    assertTrue(pending(active = false, state = "starting"))
+    assertTrue(pending(active = false, state = "restarting"))
+  }
+
   private fun canContinue(expected: Boolean, demandAge: Long?, active: Boolean = true): Boolean =
     TicketStreamStartupRecoveryPolicy.canContinueCurrentEncoder(
       encoderActive = active,

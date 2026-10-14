@@ -4,7 +4,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 MANAGEMENT_SCRIPT="${REPO_ROOT}/android/app/src/main/assets/runtime/entrypoints/pixel-management-health.sh"
-NATIVE="${PIXEL_MANAGEMENT_HEALTH_EXECUTABLE:-${REPO_ROOT}/android/pixel-health/target/release/pixel-runtime-cleanup}"
+NATIVE="${PIXEL_MANAGEMENT_HEALTH_EXECUTABLE:-${REPO_ROOT}/tools/go/bin/pixel-runtime-cleanup}"
 
 tmpdir="$(mktemp -d)"
 trap 'rm -rf "${tmpdir}"' EXIT
@@ -12,7 +12,7 @@ legacy_script="${tmpdir}/legacy-management-health.sh"
 git -C "${REPO_ROOT}/.." show b4a66c24979136be2b95f8e923568e64a80bb945:orchestrator/android-orchestrator/app/src/main/assets/runtime/entrypoints/pixel-management-health.sh > "${legacy_script}"
 [[ "$(shasum -a 256 "${legacy_script}" | awk '{print $1}')" == c721a6daa577bd105ff4b6ef902e9a03ff68c78bd7511263f8ce2d7bcf852df8 ]] || { echo 'FAIL: management oracle changed' >&2; exit 1; }
 if [[ -z "${PIXEL_MANAGEMENT_HEALTH_EXECUTABLE:-}" ]]; then
-  cargo build --locked --release --manifest-path "${REPO_ROOT}/android/pixel-health/Cargo.toml" --bin pixel-runtime-cleanup
+  make -C "${REPO_ROOT}/tools/go" bin/pixel-runtime-cleanup
 fi
 [[ -x "${NATIVE}" ]] || { echo 'FAIL: native management executable missing' >&2; exit 1; }
 mkdir "${tmpdir}/native-bundle"

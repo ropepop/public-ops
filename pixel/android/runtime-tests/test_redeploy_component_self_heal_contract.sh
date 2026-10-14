@@ -4,7 +4,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 FACADE_FILE="${REPO_ROOT}/android/app/src/main/java/lv/jolkins/pixelorchestrator/app/OrchestratorFacade.kt"
-INSTALLER_FILE="${REPO_ROOT}/android/runtime-installer/src/main/kotlin/lv/jolkins/pixelorchestrator/runtimeinstaller/RuntimeInstaller.kt"
+INSTALLER_FILE="${REPO_ROOT}/android/runtime-core/src/main/kotlin/lv/jolkins/pixelorchestrator/runtimeinstaller/RuntimeInstaller.kt"
 
 if ! rg -Fq 'requiresQuiescentInstall' "${FACADE_FILE}"; then
   echo "FAIL: OrchestratorFacade missing quiescent install contract" >&2

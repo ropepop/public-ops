@@ -13,9 +13,9 @@ TEST_ROOT="$(mktemp -d)"
 trap 'rm -rf "${TEST_ROOT}"' EXIT
 
 if [[ -z "${PIXEL_RUNTIME_CLEANUP_EXECUTABLE:-}" ]]; then
-  cargo build --locked --release --manifest-path "${REPO_ROOT}/pixel-health/Cargo.toml" --bin pixel-runtime-cleanup
+  make -C "${REPO_ROOT}/../tools/go" bin/pixel-runtime-cleanup
   mkdir "${TEST_ROOT}/bin"
-  cp "${REPO_ROOT}/pixel-health/target/release/pixel-runtime-cleanup" "${TEST_ROOT}/bin/pixel-runtime-cleanup"
+  cp "${REPO_ROOT}/../tools/go/bin/pixel-runtime-cleanup" "${TEST_ROOT}/bin/pixel-runtime-cleanup"
   cp "${SCRIPT_PATH}" "${TEST_ROOT}/bin/pixel-runtime-cleanup.sh"
   SCRIPT_PATH="${TEST_ROOT}/bin/pixel-runtime-cleanup.sh"
 fi

@@ -144,4 +144,18 @@ class TicketVisualTerminalOwnershipTest {
         ticketViviNavigationTransition(mode, original, target, before, after))
     }
   }
+  @Test
+  fun malformedActionIdentityCannotBecomeRegistrationAuthority() {
+    val invalid = "pc-\uD800🔒"
+    val payload = kotlinx.serialization.json.Json.parseToJsonElement(
+      "{\"version\":3,\"actionId\":\"\\uD800🔒\",\"target\":\"register_current\",\"attemptId\":\"\\uD800🔒\",\"expectedInteractionRevision\":\"pc-context\"}").let { it as kotlinx.serialization.json.JsonObject }
+    val failure = runCatching { parseTicketVisualActionRequest(payload) }.exceptionOrNull()
+    assertEquals(IllegalArgumentException::class.java, failure?.javaClass)
+    assertEquals("invalid action input", failure?.message)
+    assertEquals(null, ticketRegistrationProofRevisionForRegisterCurrent(invalid, invalid))
+    val proof = TicketRegistrationProof("unactivated_ready", "", "pc-context", 0, 0, 0, 0,
+      ticketAnchor = "ticket", detailAnchor = invalid)
+    assertEquals(false, ticketRegistrationProofMatchesVisualDetail(proof, invalid))
+  }
+
 }

@@ -106,21 +106,20 @@ cp "${PACKAGE_COMPONENT_SCRIPT}" "${TMP_ROOT}/tools/package_component_release.sh
 # package workspace; its command contract is checked and the real executable runs.
 source "${HELPER_SCRIPT}"
 pixel_workspace_cleanup_native workspace "${WORKSPACE_ROOT}" --help >/dev/null
-fixture_crate="${TMP_ROOT}/android/pixel-health"
-mkdir -p "${fixture_crate}/target/release" "${TMP_ROOT}/compiler"
-cp "${WORKSPACE_ROOT}/android/pixel-health/target/release/pixel-workspace-cleanup" \
-  "${fixture_crate}/target/release/"
-cp "${WORKSPACE_ROOT}/android/pixel-health/Cargo.toml" "${fixture_crate}/"
-cat > "${TMP_ROOT}/compiler/cargo" <<'CARGO'
+fixture_project="${TMP_ROOT}/tools/go"
+mkdir -p "${fixture_project}/bin" "${TMP_ROOT}/compiler"
+cp "${WORKSPACE_ROOT}/tools/go/bin/pixel-workspace-cleanup" "${fixture_project}/bin/"
+cp "${WORKSPACE_ROOT}/tools/go/Makefile" "${fixture_project}/"
+cat > "${TMP_ROOT}/compiler/make" <<'MAKE'
 #!/usr/bin/env bash
 set -euo pipefail
 fixture_root="$(cd "$(dirname "$0")/.." && pwd)"
-crate="${fixture_root}/android/pixel-health"
-[[ "$*" == "build --quiet --locked --release --manifest-path ${crate}/Cargo.toml --target-dir ${crate}/target --features workspace-cleanup --bin pixel-workspace-cleanup -j 1" ]]
-[[ -f "${crate}/Cargo.toml" && -x "${crate}/target/release/pixel-workspace-cleanup" ]]
+project="${fixture_root}/tools/go"
+[[ "$*" == "-s -C ${project} bin/pixel-workspace-cleanup" ]]
+[[ -f "${project}/Makefile" && -x "${project}/bin/pixel-workspace-cleanup" ]]
 printf '%s\n' "$*" >> "${fixture_root}/compiler-receipts.txt"
-CARGO
-chmod +x "${TMP_ROOT}/compiler/cargo"
+MAKE
+chmod +x "${TMP_ROOT}/compiler/make"
 export PATH="${TMP_ROOT}/compiler:${PATH}"
 chmod +x \
   "${TMP_ROOT}/tools/cleanup_workspace.sh" \

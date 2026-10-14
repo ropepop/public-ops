@@ -4,9 +4,17 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class ScreenBrightnessControlTest {
+  @Test fun restorePanelPathRejectsMalformedTextAndKeepsValidUnicode() {
+    val state = ScreenBrightnessState(0, 51, panelPath = "/sys/panel-\uD800", panelBrightness = 788)
+    assertThrows(IllegalArgumentException::class.java) { ScreenBrightnessControl.buildRestorePanelScript(state) }
+    assertTrue(ScreenBrightnessControl.buildRestorePanelScript(state.copy(panelPath = "/sys/panel-Ω🌿"))
+      .contains("panel_dir='/sys/panel-Ω🌿'"))
+  }
+
   @Test
   fun setPercentScriptUsesLiveDisplayBrightnessWithLegacyFallback() {
     val script = ScreenBrightnessControl.buildSetPercentScript(100)

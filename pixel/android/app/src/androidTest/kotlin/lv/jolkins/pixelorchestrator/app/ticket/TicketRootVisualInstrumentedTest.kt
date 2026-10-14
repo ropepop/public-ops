@@ -17,16 +17,15 @@ class TicketRootVisualInstrumentedTest {
     val instrumentation = InstrumentationRegistry.getInstrumentation()
     val product = instrumentation.targetContext.applicationInfo.sourceDir
     val fixture = instrumentation.context.applicationInfo.sourceDir
-    val library = ShellEscaper.singleQuote("$product!/lib/arm64-v8a/libpixel_health.so")
-    val pattern = Regex("NATIVE_VISUAL_OK date=([0-9a-f]{24}) detail=(d_[0-9a-f]{28}) (cold_us=\\d+ p95_us=\\d+ cpu_us=\\d+ native_heap_bytes=\\d+)")
+    val pattern = Regex("VISUAL_OK date=([0-9a-f]{24}) detail=(d_[0-9a-f]{28}) (cold_us=\\d+ p95_us=\\d+ cpu_us=\\d+ java_heap_bytes=\\d+ native_heap_bytes=\\d+)")
     val runs = (1..2).map {
       val result = SuRootExecutor().runScript(
         "CLASSPATH=${ShellEscaper.singleQuote("$product:$fixture")} app_process " +
-          "-Dpixel.media.native.library=$library /system/bin " +
+          "/system/bin " +
           "lv.jolkins.pixelorchestrator.app.ticket.TicketRootVisualFixtureMain",
         20.seconds
       )
-      assertEquals("Root native synthetic recognition: ${result.stderr}", 0, result.exitCode)
+      assertEquals("Root synthetic recognition: ${result.stderr}", 0, result.exitCode)
       requireNotNull(pattern.matchEntire(result.stdout.trim())) { "Root visual fixture result missing" }
     }
     assertEquals("Persisted date salt must survive root VM restart", runs[0].groupValues[1], runs[1].groupValues[1])

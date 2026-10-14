@@ -5,289 +5,219 @@ routes operational work. Historical migration receipts are recoverable through
 [the history index](../../../docs/archive/README.md); they do not establish the
 currently installed version or replace device acceptance.
 
-Rust owns the existing health probe construction, marker parsing, decisions,
-module status and evidence fields. Android retains the single root-command
-execution and the public Kotlin configuration/snapshot types. No new process,
-polling loop or recovery action is introduced. The library also owns the existing
-StackStore file reads/atomic replacement, legacy alias decisions and inline
-token masking. The deployed library name remains pixel_health so this migration
-does not add another loader or native package.
+The current typed Kotlin health owner constructs and interprets its bounded
+probe directly. Android retains the single root-command execution and unchanged
+public configuration/snapshot types. This directory retains only the separate
+root/local CLI sources until their own Go replacements are accepted.
 
-Kotlin retains synchronized StackStore methods, DTOs and JSON serialization.
-AppGraph still supplies its existing app-private stack-store paths; external
-root config import remains in OrchestratorFacade. Rust reads UTF-8 and writes a
-0600 same-directory temporary file, then atomically replaces the destination.
-Read errors and corrupt serialized data preserve the existing default behavior
-without repairing files. Native loading/bridge failures remain visible.
-Failed writes preserve the destination and remove only their own temporary
-file; process death may leave a staging file that reads ignore. No directory
-sweep, cross-process lock or new fsync guarantee is introduced.
+Kotlin owns private StackStore reads and same-directory atomic replacement,
+legacy alias decisions and inline token masking. StackStore retains its
+synchronized methods, DTOs, JSON serialization and AppGraph-owned app-private
+paths. Platform file operations create a private 0600 staging file and atomically
+replace the destination. Read errors and corrupt serialized data load defaults
+without repairing files. Failed writes preserve the destination and remove
+only their own staging file; process death can leave an orphan that reads ignore.
+No directory sweep, cross-process lock or new fsync guarantee is introduced.
+Malformed UTF-16 is rejected when writing stored bytes.
 
-Legacy aliases return key selections to Kotlin, which retains the original
-values, unknown fields, key order and caller's formatting behavior. The current
-nonblank key wins. Secret masking keeps includeSecrets behavior and only masks
-the existing inline DoH token. No DTO, config identity, secret location or
-stored-state schema changed.
+Aliases retain the original values, unknown fields, key order and caller's
+formatting. The current nonblank key wins. Secret masking keeps includeSecrets
+behavior and masks only the existing inline DoH token. DTOs, secret locations,
+configuration identities and persisted-state schemas are unchanged.
 
-Rust owns supervisor state updates and network observations in this same
-library. The Kotlin engine still calls controllers in the existing order,
-checks health again before a restart, and owns coroutines, restart/backoff
-policy, locks and persistence. Native calls are pure: they receive typed JSON
-and an explicit epoch, then return the updated state and network flags. No
-service action is planned in advance or dispatched from Rust. Each effect's
-result is recorded at its original call position. Existing DTOs, map order,
-100-event retention, status/count/timestamp rules and file identities remain.
-serde_json's preserve_order option retains existing saved collection order.
-Health results explicitly retain their prior sorted object order, so this
-option does not reorder the already-deployed health snapshot maps.
-Disabled services are excluded from this migration. Their existing policies,
-including DDNS scheduling and remote health observation, remain in Kotlin.
+Supervisor state reductions, network observations and restart backoff execute
+on the existing typed Kotlin objects. The engine retains controller effect
+ordering, health rechecks, coroutines, clocks, locks and persistence. Collection
+order, 100-event retention, statuses, count/timestamp rules and signed arithmetic
+remain unchanged. Typed state never passes through a lossy text conversion.
+Health results retain their prior sorted object order. Existing DDNS scheduling
+and remote-health observations remain at their Kotlin call sites.
 
-Rust also owns Ticket access-unit assembly and the unchanged THF1/TSF3 frame
-headers. Java retains its record DTO, InputStream/OutputStream transfers and
-payload copying. The root encoder still owns MediaCodec, Surface, capture and
-network behavior. The two-MiB bounds, cached SPS/PPS authority, partial-buffer
-flags, overflow recovery, validation order and timestamp limits are unchanged.
-Native calls use byte/long arrays rather than JSON for media.
+Artifact admission, cache checks, local source selection and private-cache
+release execute on the current typed manifests. Files and MessageDigest own
+streaming SHA-256. Copy/root fallback and mismatch cleanup retain their existing
+owners. Source paths reject malformed UTF-16 before a copy can select a different
+file. Missing-file and access-denied errors keep their named exception types;
+other read failures use a bounded operational description.
 
-The assembler has one native allocation owned by the Java AutoCloseable adapter.
-Every operation and close is synchronized; close zeros its private handle, and
-later calls fail before JNI. EncodingOwner wraps the entire codec session in
-try-with-resources, including codec-creation failure and teardown exceptions.
-There is no global native registry, finalizer, worker or second media owner.
+Java owns Ticket access-unit assembly in the existing synchronized AutoCloseable
+owner. Its private copied buffers retain the two-MiB bound, cached SPS/PPS
+framing authority, partial/config/key flags, overflow recovery and reset/close
+behavior. The codec session retains its existing try-with-resources lifetime.
+Closed owners reject all operations and clear pending/cache references.
 
-Normal Android loading uses the already-packaged pixel_health library. The
-root app_process VM receives pixel.media.native.library naming the uncompressed
-library inside the exact same installed APK as its CLASSPATH. System.load reads
-that APK entry directly; no library is extracted or separately deployed.
+Java retains the record DTOs and stream transfers and now owns the same
+THF2/TSF3 header bytes, bounds, flags and timestamp validation directly. Kotlin
+admits the bounded private proof with strict UTF-8, JSON syntax, finite numbers
+and the existing exact typed schema before picture bytes are read. These media
+owners no longer call JNI. The root encoder still owns MediaCodec, Surface,
+capture, HDR and network behavior. No global registry, finalizer, new worker or
+second media owner is introduced.
 
-Rust also owns Ticket date glyphs, action-state and route proofs, popup/result
-classification, proved input/close/slider bounds and signature quantization.
-The Java classes retain their public result types, wire formatting, LocalDate
-clock, private date-anchor salt file, and process-private signature salt/SHA-256.
-The same library and root VM loader are reused. Native recognition is stateless;
-it adds no capture, action, thread, input authority or persistent store. The
-existing component, palette, confidence, ambiguity and four-phase header gates
-are unchanged. Malformed cleanup arrays now return unknown, matching the other
-entry points; valid frames retain exact compatibility.
+Java owns the synchronized capture cadence clock directly, including demand
+expiry/coalescing, proof bypass and the fixed one-second deadline. Its typed
+methods retain the same bounds, wrapping clock arithmetic and error ordering.
+The root helper's monotonic clock, waits and command wakeups are unchanged.
+Capture request admission, startup recovery and proof-stream cleanup execute
+directly in their existing typed Kotlin owners. The existing Java encoder owner directly
+advances its restart generation with the same wrapping increment and clock
+maximum; the media JNI module has no remaining entrypoints and is retired.
 
-Rust owns the Ticket activation checkpoint transitions, dispatch ordinal
+The fixed sparse-page/black-capture visibility guard runs directly in Java with
+its prior RGB integer luminance and calibrated range, eight-bright-sample,
+dark-ratio and mean thresholds. Alpha is ignored; null/empty samples remain
+invisible. The root helper still supplies the same owned fixed-probe pixels.
+
+Java directly owns the existing startup primer and typed codec input admission.
+Its three-input/100-ms priming limit, suppression/newest-boundary selection and
+reference cleanup are unchanged. The current proof-bearing input ledger keeps
+its eight-input capacity, timestamp ordering, output retirement and sole steady
+input proof association. These owners do not call JNI or add an effect/thread.
+
+The three existing Java visual owners directly recognize date glyphs, Ticket
+state/routes, popup/results, slider/input/close geometry and signature samples.
+They preserve the current calibrated source sizes/crops, color/component/shape
+thresholds, embedded masks, ambiguity/header phase gates and captured-picture
+lifetime. Current notice dismissal and activated-only card identity stay exact.
+Wider entered digits retain the current distinct-column/row safeguard rather
+than borrowing blank placeholder authority. Malformed dimensions/probes fail
+closed. DTOs/wire fields and the single local calendar clock are unchanged.
+
+The original date salt file/atomic adapter and process-private control salt,
+epoch, quantization/SHA-256 domains stay in Java. No pixels/text leave recognition
+or enter history. No capture, dispatcher, clock, thread, input authority or new
+store is introduced. Root `app_process` loads product APK classes directly;
+NativeTicketMedia, packaged JNI loading and library build hooks are retired.
+
+Kotlin directly owns the Ticket activation checkpoint transitions, dispatch ordinal
 admission, failure phase, matching identity and conclusive terminal-retirement
 decisions. The Kotlin store retains the single SharedPreferences slot, unchanged
 file/key identities, synchronous commit and exact readback at the original
-effect positions. Native calls are stateless and return either the candidate
-checkpoint or a preserved conclusive checkpoint; they perform no input or
-persistence. A failed commit or mismatching readback never proves dispatch.
+effect positions. Typed decisions return either the candidate checkpoint or a preserved
+conclusive checkpoint; no internal JSON/JNI conversion remains. A failed commit or mismatching readback never proves dispatch.
 Dispatching and generic attention checkpoints remain durable replay fences
 after terminal delivery. The physical-touch observations, executor, visual
 consensus and phone-control session/publication owner remain Android adapters
 with the current pure-state native boundaries documented below.
 
-Rust owns the bounded Ticket command subscription message decoding and row
-selection in this same library. It receives the existing ticket/backend scope
-and an explicit nanosecond clock, then returns the unchanged Kotlin message,
-command, desired-state and monitoring types. The three table names, six command
-types, pending status, expiry, option encodings, 128-command capacity and original
-UTF-16/UTF-8 message, row and payload limits are unchanged. Quoted command fields
-remain mandatory; literal spelling, duplicate-key order and Java Instant edge
-semantics are retained. Identity-token contents never cross back or enter errors.
-Kotlin still owns OkHttp, the subscription handshake, reconnect policy, atomic
-current inbox, expiry revalidation, retained result delivery and every effect or
-durable journal. The decoder creates no socket, timer, queue or phone action.
+The existing typed subscription/worker own command wire decoding, one atomic
+inbox and expiry/start/priority/result decisions directly. All current scopes,
+quoted-field/literal/null/duplicate rules, nanosecond deadlines, size/depth/row/
+capacity bounds, stable replacement/deletion order and protocol admission remain
+at the same boundary. Reconnect/cancellation, retained terminal outcomes, private
+journals and physical effects retain their existing owners; no internal command
+JSON/JNI conversion or second socket/snapshot remains.
 
-The native interface accepts default-inclusive StackConfigV1 JSON. Probe
-construction returns the same shell command used by the installed Android
-helpers. Interpretation takes command success, complete stdout and an explicit
-epoch second; missing required sections invalidate the whole sample. Invalid
-configuration and native bridge errors throw, while incomplete probe output
-retains the existing failed-probe snapshot.
-
-The interface exports buildProbe and interpretProbe on
-lv.jolkins.pixelorchestrator.health.NativeHealth. JSON values and raw probe
-contents are never included in native error messages.
+The existing runtime-core RuntimeHealthChecker consumes StackConfigV1 directly,
+builds the same single atomic shell probe and returns HealthSnapshot directly.
+Its complete marker parser and health decisions retain required sections,
+first nonblank values, enabled-module defaults, command-success admission,
+listener/authentication/public-vs-local rules, sorted detail/evidence maps and
+one captured epoch for every age decision. Incomplete output keeps the existing
+failed-probe snapshot; coroutine cancellation and runner failures propagate.
+Malformed UTF-16 in shell-quoted configuration values fails before dispatch,
+without lossy path replacement or including those values in errors.
+NativeHealth buildProbe/interpretProbe and the Rust config/probe/parser/decision
+owner are retired; no JSON/JNI health roundtrip remains. The configured
+compatibility fields and disabled historical workloads keep their existing
+semantics and do not authorize new device services.
 
 ## Verification
 
-Run `bash tests/run-command-decoder-parity.sh` for the former decoder at
-`c66dc93` and the current adapter through actual host JNI. Generated legacy code
-stays only in ignored app build output. The comparison covers both row shapes,
-scopes, allowlists, deadlines down to a nanosecond, byte/character/capacity bounds,
-malformed rows, numeric/literal and optional values, duplicate fields and forged
-literal tags. Existing expiry/result checks and real loopback WebSockets cover
-identity/initial/update/delete/close/reconnect, stale snapshot removal, wrong
-protocol and sequence rejection, and retaining a result after a lost
-acknowledgement until authoritative deletion. These checks perform no phone
-effect and do not prove installed Android receipt or physical execution. See
-the [history index](../../../docs/archive/README.md).
+Normal unit gates use actual current owners. `tests/run-visual-parity.sh` routes
+Notice/Idle/control-pixel/control-proof cases without Git extraction, native
+compilation or generated comparator classes. Small independent control cases
+retain entered-value/placeholder target admission, high-resolution sparse close
+proof with compact denial, static identity's metadata domain and malformed-probe
+rejection. Current primary suites retain storage/health/artifact/supervisor,
+media/codec/checkpoint/capture/brightness/calendar/redeploy and command replay
+checks. Dated original/current-native comparisons remain private migration
+evidence instead of ordinary bootstrap. Installed runtime/media/visual fixtures
+remain separate from JVM and source proof; they cannot submit a phone action.
 
-Run `bash tests/run-checkpoint-parity.sh` for the previous checkpoint owner at
-`d6a6bbb` and the current Android adapter through actual host JNI. Generated
-legacy code stays only in ignored app build output. Comparisons cover every
-stage and ordinal, transition rejection, Unicode/whitespace identities, exact
-checkpoint fields, durable effect order, failed commits, lost acknowledgements,
-readback mismatch and every terminal identity/outcome fence. Existing checkpoint
-tests remain. A lost dispatch acknowledgement retains the dispatching checkpoint
-and rejects both a repeat and a second stroke; no physical input is performed.
+The three Go CLI owners are separate: pixel-runtime-cleanup dispatches
+cleanup, ticket lifecycle, management health and access release; pixel-workspace-cleanup
+owns local generated-output retention; ticket-health-monitor is strictly read-only.
+Their retained Rust source/comparators cannot retire until the packaged Go tools,
+release/rollback and affected physical acceptance are verified.
 
-After coordinated deployment, run only
-`lv.jolkins.pixelorchestrator.app.ticket.TicketActivationCheckpointInstrumentedTest`
-with `checkpoint_phase=write`, then `checkpoint_phase=read` in a separate
-instrumentation invocation. This uses installed JNI and the production
-preferences adapter remapped to the disposable `ticket_checkpoint_native_acceptance`
-store. Distinct process IDs prove the uncertain dispatch survives Android
-restart without admitting another stroke. Read removes its own fixture;
-`checkpoint_phase=cleanup` removes only that named fixture after interruption.
-The live checkpoint, ticket capture and phone input are never used. Restore the
-normal supervisor afterward, and verify normal service, signed-in page and final
-quiet-state behavior separately. Local comparisons and APK builds do not prove
-those deployed layers. See the [history index](../../../docs/archive/README.md).
-
-Run bash tests/run-visual-parity.sh for the former three Java classifiers at
-85fa84f against actual host JNI. Generated legacy copies remain only under
-app/build/rust-visual-parity. The tests use retained synthetic fixtures and all
-embedded digit masks, compare complete states/wire/bounds/opaque identities,
-exercise faint and ambiguous dates, all native header sample phases, multi-card
-selection, popup/value/keyboard and sparse high-resolution cleanup shapes, and
-check identity continuity within a process and invalidation after restart.
-They never capture or operate a phone. PIXEL_VISUAL_MEASURE=1 adds separate JVM
-Java/Rust/Java measurements of full classification + route + date calls.
-After coordinated deployment, run only
-`lv.jolkins.pixelorchestrator.app.ticket.TicketRootVisualInstrumentedTest`. It
-uses synthetic pixels in two root VMs to check the installed JNI, existing
-persistent date salt and changed process identity, and performs no capture or
-input. Restore the normal supervisor afterward.
-Host parity is not deployed acceptance: the same APK must pass actual root VM
-loading and live capture-to-proof, browser control-code/cleanup, restart and
-quiet-state checks before this replacement is accepted. Do not repeat an
-uncertain action or use registration as a test. Current evidence and remaining
-historical gates are recoverable through the history index.
-
-Run bash tests/run-supervisor-parity.sh for the previous Kotlin engine at
-ea2e6df and the current engine with identical test-only fixed clocks. Generated
-copies exist only under supervisor/build/rust-parity; production has no clock
-override. Comparisons exercise actual JNI and include exact serialized state,
-all service statuses, restart-count overflow, log retention, Unicode/missing
-values, network changes, convergence boundaries, active controller recovery,
-success/failure outcomes and the exact order of controller calls. The existing
-supervisor suite remains. PIXEL_SUPERVISOR_MEASURE=1 measures fresh-process and
-500 paired warm policy cycles through disposable state save/reload.
-
-After deployment, run only
-lv.jolkins.pixelorchestrator.app.health.SupervisorStateInstrumentedTest.
-It uses the installed JNI, actual engine and private disposable store, while
-its test Ticket controller performs no network, phone or service effect. It
-verifies a failed start, health recheck, stop/start recovery, recorded outcomes,
-heartbeat, active resume, manual health, stop and stopped-resume behavior. Live config bytes remain
-unchanged and removes its fixture. Restore the normal supervisor after the
-instrumentation runner exits, then verify normal and saved health, existing
-active service continuity separately. This fixture does not prove an actual
-network transition or recovery of a failed live service.
-
-Run cargo fmt --check and cargo clippy --locked -- -D warnings in this directory.
-Run bash tests/run-parity.sh from any directory for the original Kotlin checker
-versus Rust comparison and the existing health suite. It reads the original
-checker from the committed baseline (default 2dc9085), materializes it only under
-ignored health/build/rust-parity, and uses a fixed clock. No root command is
-executed. Tests execute the public JNI boundary and compare every snapshot
-field, command text, disabled-module contracts, incomplete reports, timing
-boundaries, Unicode input and local/public remote health distinctions.
-The cloud Android check prepares each `tests/run-*.sh` owner with
-`PIXEL_PARITY_PREPARE_ONLY=1`, reads one `PIXEL_PARITY_INIT_SCRIPT=` path from
-that owner, and passes those init scripts to one unfiltered Gradle invocation.
-Standalone owners keep their historical ref argument, measurement tasks and
-Gradle flags. `PIXEL_HEALTH_PARITY_SAMPLE` still only maps a caller-owned sample;
-an absent sample skips that path.
-
-Run bash tests/run-store-parity.sh for the former configuration owners at
-d953ff9 versus the native replacement, plus the core-config suite. The former
-sources exist only in ignored build output. Cases cover alias precedence,
-non-string/Unicode values, unknown large numbers, formatting, malformed data,
-exact saved bytes and populated records. StackStorePersistenceTest checks
-private permissions, unreadable/corrupt data, strict UTF-16 writing, denied
-writes, symlink replacement, concurrent atomic readers, fresh JVM reloads and
-a real OS file-size limit interrupting a partial write. Set
-PIXEL_STORE_MEASURE=1 for fresh-process and 250 paired warm full config/state
-save/read measurements using disposable files. No live state is used.
-
-After deployment, run only
-lv.jolkins.pixelorchestrator.app.health.StackStoreInstrumentedTest with
-store_phase=write, then in a separate instrumentation invocation with
-store_phase=read. Distinct reported process IDs prove that synthetic config and
-populated state survived a process restart. Tests check installed JNI loading,
-exact serialization, permissions, corruption defaults, ignored partial staging,
-legacy config and secret masking in app-private disposable files. The read
-phase removes its fixture. store_phase=cleanup removes only this named fixture
-if an interrupted test requires cleanup. The default roundtrip phase is a
-single-process check and does not establish restart proof.
-
-Instrumentation stops the supervisor owner. Restore the existing
-SupervisorService null-action resume path after testing, then require normal
-service health and the AppGraph-owned saved health to agree. A HEALTH action
-can resume an already-running persisted supervisor; stopped or absent supervision
-stays stopped. Verify the test package and fixture are removed. Record that
-installed acceptance separately from local persistence comparisons.
-
-Run bash tests/run-media-parity.sh to compare the former Java owners at 3ec2e93
-with the native media interfaces. Golden frame bytes, partial/zero-progress
-reads, EOF/error precedence, size/flag/timestamp limits, malformed/ambiguous
-NALs, every configuration split, deterministic fragment sequences, overflow,
-reset and closed-owner rejection are covered. The existing assembler tests
-remain and now close their native owners. PIXEL_MEDIA_MEASURE=1 adds fresh-JVM
-and 500 paired warm synthetic 64-KiB assembler -> THF1 -> TSF3 journeys.
-
-The test-only TicketRootNativeLoadInstrumentedTest proved loading the earlier
-packaged library in the actual root app_process before migration. For each new
-media deployment, run TicketRootMediaInstrumentedTest: the root fixture uses
-the production VM property and installed symbols, verifies synthetic frame
-bytes, and repeats 256 allocation/partial-frame/close cycles with a native-heap
-growth limit. It emits no real pixels and performs no capture or input. This
-does not replace signed-in live-stream, reconnect, process restart and final
-quiet-state verification after deployment. Restore supervision after Android
-instrumentation as described above.
-
-Set PIXEL_HEALTH_MEASURE=1 to also measure separate fresh-JVM first calls and
-500 paired warm calls. These measurements include the complete checker and
-JNI/JSON conversion but substitute a synthetic root response. They exclude
-the actual device/root-command latency and are not phone resource evidence.
-
-After installing the product and test APK, run only
-lv.jolkins.pixelorchestrator.app.health.RuntimeHealthInstrumentedTest with
-the existing AndroidJUnitRunner. It reads the installed config, invokes the
-real root probe once, checks root/report integrity and observed listener state,
-and verifies config bytes remain unchanged. Android instrumentation stops the
-target app and its Ticket listener, so this test does not require that stopped
-owner to be healthy. Normal running-service health must pass separately after
-instrumentation exits. Passing health_parity_capture=true returns a redacted sample in
-the instrumentation status, without writing it on the phone. Save the JSON
-value from health_parity_sample to a caller-owned restricted file, then run
-PIXEL_HEALTH_PARITY_SAMPLE=/absolute/sample.json bash tests/run-parity.sh to
-compare the installed snapshot, original checker and native host library.
-Without that captured file, the actual-device comparison is explicitly skipped.
-
-The old implementation is retained in Git for rollback and parity only; it
-must not remain a second production health owner after integration. The
-baseline can be selected with tests/run-parity.sh COMMIT.
-
-This local comparison does not establish actual-device acceptance. APK library
-loading, root probe execution, supervisor/displayed health, restart continuity,
-and the final quiet state must be verified on the Pixel after deployment.
-
-Command inbox/expiry/start/ACK policy and monitoring observation/cadence state now
-use this same library. Android keeps socket admission, synchronized calls, clocks,
-RAM retained-result DTOs, capture and delivery. Reproduce the former-owner checks
-with `tests/run-command-state-parity.sh` and `tests/run-monitoring-parity.sh`.
-`TicketNativePolicyInstrumentedTest` checks installed Android JNI with synthetic
-state and no network, capture or input. The dated service report records actual
-browser/device acceptance separately.
-
-Telemetry metadata policy shares this library: validation, eviction/expiry,
-in-flight exclusion, due priority and retry arithmetic. Payload DTOs, the current
-lock, clock/entropy and transport await stay Kotlin-owned and RAM-only. Run
+Telemetry metadata policy executes directly in the existing typed Kotlin owner:
+validation, eviction/expiry, in-flight exclusion, due priority and retry arithmetic.
+Payload DTOs, the current lock, clock/entropy and transport await remain RAM-only.
+The eleven-scalar external reducer body and exact UTF-8 byte accounting are
+unchanged; no internal queue JSON/JNI conversion or NativeTelemetry remains. Run
 `tests/run-telemetry-parity.sh` for full former-owner queue effects; installed
-`OrchestratorTelemetryNativeInstrumentedTest` uses synthetic RAM events and sends
+`OrchestratorTelemetryInstrumentedTest` uses synthetic RAM events and sends
 nothing to a network.
 
-Capture and phone-control previous-owner checks:
-`tests/run-capture-parity.sh` and `tests/run-phone-control-parity.sh`.
+Capture checks use current typed primary suites through
+`tests/run-capture-parity.sh`; phone-control comparisons still use
+`tests/run-phone-control-parity.sh`. Capture request field/literal/safe-integer
+bounds, wrapping monotonic TTL admission, helper acceptance before generation
+consumption, parked/first-useful grace and exact no-viewer cleanup leases remain
+unchanged. Android owns the existing socket, locked helper delivery, encoder
+recheck/restart and lazy cleanup job. NativeTicketCapture and its Rust owner
+are retired; dated comparisons remain migration evidence.
 
 Visual action decision comparison: `tests/run-visual-policy-parity.sh`.
+
+Weekly cleanup calendar and alarm mode decisions execute directly in Kotlin
+with Java time, preserving timezone gaps/overlaps, nanosecond equality and the
+strictly following occurrence. Android retains cancellation, PendingIntent,
+exact-alarm permission admission and the existing cleanup effect. No maintenance
+JNI owner remains. Run `tests/run-maintenance-parity.sh` for the current
+BackoffPolicyTest and WeeklyCleanup primary suites; dated migration comparisons
+remain evidence rather than an ordinary Rust/history bootstrap.
+
+Brightness numeric conversion and the existing private restore/target/panel
+verification helpers execute directly in Kotlin. Current Float comparisons,
+NaN/infinity handling, integer wrapping, two-value/half-percent tolerances and
+20-percent visible fallback remain unchanged. Android retains raw-touch and
+lease arbitration, cancellation/join, restore checkpoints, sysfs/settings
+scripts and verified effect ordering. Saved panel paths reject malformed UTF-16
+before a write can select a repaired path. No NativeTouchBrightness remains.
+Run `tests/run-brightness-parity.sh` for current primary device/runtime/brightness
+suites. `BrightnessPolicyInstrumentedTest` reads actual panel state without a
+brightness/touch/power mutation; it does not establish physical light behavior.
+
+Redeploy admission, neighbor/stability health waits, route specs and rollback
+reasons execute directly in the existing OrchestratorFacade typed private owner.
+The current SSH/VPN previous-release rollback strategy, disabled-gate behavior,
+active component set, effect/cancellation order and health snapshot schemas
+remain unchanged. No NativeRedeployPolicy or internal JSON/JNI roundtrip remains.
+Run `tests/run-redeploy-parity.sh` for current Facade primary journeys; historical
+comparisons remain retained migration evidence rather than ordinary bootstrap.
+
+Cleanup protection, script-record parsing, summaries/outcomes and existing-report
+health execute directly in NightlyCleanupSupport and RuntimeCleanupComponentController.
+The existing typed public report/config schemas, wrapping byte sums, UTF-16 ordering,
+protected-generation order, preview capability/pruning isolation and path-free
+durable summaries are preserved. Malformed artifact source text fails closed
+before a protected list or cleanup invocation. NativeCleanupPolicy and its Rust
+JNI export/module are retired. The current cleanup Facade journeys and read-only
+installed report check remain; dated migration comparisons stay private. This
+port does not change standalone cleanup target admission or physical deletion.
+
+Command wire decoding and inbox/expiry/start/priority/terminal-ACK policy execute
+directly in TicketSpacetimeCommandSubscription and TicketSpacetimeWorker. Their
+current typed schemas, scoped strings/literal primitives, size/depth bounds,
+command snapshot ordering/capacity, single captured snapshot time, reconnect
+authority and retained terminal outcomes are preserved. Incoming malformed
+Unicode fails closed. NativeTicketCommand, its two exports and command-state
+Rust owner are retired. The shared command/action parser helpers retire with the complete typed
+Action/Control family below. Normal command checks use current socket/expiry/replay journeys;
+dated native migration comparisons remain private.
+
+The remaining phone context/evidence/clock/publication and visual-action metadata
+policy execute directly in their existing TicketPhoneControlState and
+TicketVisualAction typed Kotlin owners. Current fences, journals, replay/outcome
+identity, geometry agreement, lifecycle/cancellation and protected-input action
+ordering are preserved. NativeTicketControl/NativeTicketAction, both exports and
+all remaining command/control/action Rust policy modules are retired. Known
+action/proof identity strings reject malformed UTF-16 before admission. Normal
+checks keep current publisher/evidence/terminal/idle recovery journeys; native
+migration comparisons remain private. All sixteen visual interfaces execute
+in the original Java semantic owners; no Android native library remains. The
+three root/local CLI sources still require their independent Go replacements
+before the package can be fully removed. Real APK/asset, capture calibration,
+HDR, rooted process and physical acceptance remain explicit delivery gates.

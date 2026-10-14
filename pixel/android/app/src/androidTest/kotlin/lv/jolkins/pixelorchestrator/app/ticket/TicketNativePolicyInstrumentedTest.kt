@@ -6,10 +6,10 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Installed Android JNI contracts, with synthetic state and no socket, capture or phone input. */
+/** Installed typed monitoring/capture/control/action/Java policy contracts, with synthetic state and no socket, capture or phone input. */
 @RunWith(AndroidJUnit4::class)
 class TicketNativePolicyInstrumentedTest {
-  @Test fun monitoringAndCommandAuthorityRemainFencedAcrossNativeTransitions() {
+  @Test fun monitoringAndCommandAuthorityRemainFencedAcrossOwnerTransitions() {
     val schedule = TicketMonitoringSchedule()
     assertTrue(schedule.configure(TicketMonitoringConfig(true,"synthetic"),1_000L))
     val problem = ticketMonitoringObservation(null,true,1_000L)
@@ -31,7 +31,7 @@ class TicketNativePolicyInstrumentedTest {
     assertNull(ticketCommandAcknowledgement("ticket_action_v3",TicketSpacetimeCommandResult(true,"done","streaming",ticketActionV3=TicketVisualActionSnapshot())))
     assertEquals(TicketCommandAcknowledgement("failed","pixel_direct_failed"),ticketCommandAcknowledgement("start",TicketSpacetimeCommandResult(false,"","idle")))
   }
-  @Test fun captureDemandAndFreshControlEvidenceRemainNativeAndFenced() {
+  @Test fun captureDemandAndFreshControlEvidenceRemainFenced() {
     val cadence = TicketCaptureCadenceScheduler(1000L)
     cadence.parkOrdinaryCapture()
     assertEquals(-1L, cadence.waitMillis(1000L,false))
@@ -59,7 +59,7 @@ class TicketNativePolicyInstrumentedTest {
     assertNull(control.exactContext(revision,2001L))
   }
 
-  @Test fun nativeVisualActionAdmissionAndRetainedOutcomeNeverGrantAnotherAttempt() {
+  @Test fun visualActionAdmissionAndRetainedOutcomeNeverGrantAnotherAttempt() {
     val request = TicketVisualActionRequest("synthetic",TicketVisualActionTarget.OPEN_LATEST_UNACTIVATED,"test","","","","","","")
     val journal = TicketVisualActionJournalState(actionId="synthetic",target="open_latest_unactivated",phase="terminal",
       terminalStatus="succeeded",terminalView="latest_unactivated",terminalReason="done",terminalOk=true,semanticProof=true)

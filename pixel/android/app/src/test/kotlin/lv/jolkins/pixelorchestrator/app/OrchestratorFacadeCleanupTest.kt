@@ -272,6 +272,63 @@ class OrchestratorFacadeCleanupTest {
     assertEquals("another runtime mutation is active", report.failureReason)
   }
 
+  @Test
+  fun cleanupRejectsMalformedArtifactPathBeforeProtectedListOrDeletion() = runBlocking {
+    val manifest = basicRuntimeManifestJson().replace(
+      "/data/local/pixel-stack/conf/runtime/artifacts/adguardhome-rootfs-arm64.tar",
+      "/synthetic-\\uD800🔒"
+    )
+    val rootExecutor = FakeCleanupRootExecutor(manifest, emptyMap(), "")
+    val result = buildFacade(rootExecutor).runCleanup(CleanupTrigger.MANUAL, dryRun = true)
+    assertFalse(result.success)
+    assertTrue(result.message.contains("Cleanup artifact source contains malformed UTF-16"))
+    assertFalse(rootExecutor.commands.any { it.contains("--protected-list") })
+    assertFalse(rootExecutor.anyWrittenBodyContains("synthetic-"))
+    assertEquals(1, rootExecutor.decodeCleanupReport(result.outputPath).summary.failureCount)
+  }
+
+  @Test
+  fun runtimeCleanupHealthReadsReportsAndDeniesMissingFailedDryAndStaleEvidence() = runBlocking {
+    var result = RootResult(0, "", "", "fixture", 0)
+    val commands = mutableListOf<String>()
+    val root = object : RootExecutor {
+      override suspend fun isRootAvailable() = true
+      override suspend fun run(command: String, timeout: Duration): RootResult {
+        commands += command
+        return result
+      }
+      override suspend fun runScript(script: String, timeout: Duration): RootResult = error("Unexpected health mutation")
+    }
+    val controller = RuntimeCleanupComponentController(root, json)
+    suspend fun check(reason: String, healthy: Boolean = false) {
+      val state = controller.moduleHealthState()
+      assertEquals(reason, state.details["failure_reason"])
+      assertEquals(healthy, state.healthy)
+    }
+    result = result.copy(exitCode = 1, stderr = "fixture read failed")
+    check("report_probe_failed")
+    result = result.copy(exitCode = 0, stdout = "", stderr = "")
+    check("no_report")
+    result = result.copy(stdout = "REPORT_PATH\t/fixture\nREPORT_BODY\n")
+    check("report_body_missing")
+    result = result.copy(stdout = "REPORT_PATH\t/fixture\nREPORT_BODY\ninvalid")
+    check("report_parse_failed")
+    for ((status, dry, age, reason) in listOf(
+      listOf("completed", false, 1L, "ok"),
+      listOf("failed", false, 1L, "latest_cleanup_failed"),
+      listOf("completed", true, 1L, "latest_cleanup_was_dry_run"),
+      listOf("completed", false, 691205L, "latest_cleanup_stale"),
+      listOf("completed", false, -5L, "latest_cleanup_stale")
+    )) {
+      val stamp = java.time.Instant.now().minusSeconds(age as Long).toString()
+      val report = CleanupReport(trigger = "manual", dryRun = dry as Boolean, status = status as String, startedAt = stamp, finishedAt = stamp)
+      result = result.copy(stdout = "REPORT_PATH\t/fixture\nREPORT_BODY\n" + json.encodeToString(report))
+      check(reason as String, reason == "ok")
+    }
+    assertEquals(9, commands.size)
+    assertTrue(commands.all { it.contains("REPORT_BODY") && !it.contains("pixel-runtime-cleanup.sh") })
+  }
+
   private fun basicRuntimeManifestJson(): String =
     json.encodeToString(
       ArtifactManifest.serializer(),

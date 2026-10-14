@@ -8,15 +8,12 @@ PIXEL_ARTIFACT_RETENTION_HOURS="${PIXEL_ARTIFACT_RETENTION_HOURS:-72}"
 
 pixel_workspace_cleanup_native() {
   local pixel_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-  local crate="${pixel_root}/android/pixel-health"
-  command -v cargo >/dev/null 2>&1 || {
-    echo 'workspace cleanup requires cargo' >&2
+  command -v go >/dev/null 2>&1 || {
+    echo 'workspace cleanup requires go' >&2
     return 2
   }
-  cargo build --quiet --locked --release --manifest-path "${crate}/Cargo.toml" \
-    --target-dir "${crate}/target" --features workspace-cleanup \
-    --bin pixel-workspace-cleanup -j 1 || return $?
-  "${crate}/target/release/pixel-workspace-cleanup" "$@"
+  make -s -C "${pixel_root}/tools/go" bin/pixel-workspace-cleanup || return $?
+  "${pixel_root}/tools/go/bin/pixel-workspace-cleanup" "$@"
 }
 
 pixel_artifact_retention_warn() {

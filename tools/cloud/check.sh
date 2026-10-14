@@ -38,7 +38,7 @@ fixture_history() {
   done
 }
 pixel_history() {
-  fixture_history 2dc90853ac48a5f2a55cfc7c119bc3b62c2dc496 85fa84f5a9cc56a1c3d38aa89444b24cd7376e49 d953ff9946f7cc2325fa69161d225176298c6869 3ec2e937ff853c7d6fcc69ce8afb3fc0f0f0cd08 ea2e6df935807aa15a6f20f2d99dff499d9ff69b dd41627b4b99b873c8923ed2cc2bb897a61d23fb d6a6bbbf9f605b7110ff6c3613c52d65cf3ac3b2 c66dc93b63306f948fa3b2276d6c6e70ce78db0b 9d1aa2142b456996f498e4bf74256e2d8aa0a71e b4a66c24979136be2b95f8e923568e64a80bb945 62d10237733b7e81e07706990e06a2f466e44988 076d0ffc3b7684d5a013f2be04257c071af2e93d
+  fixture_history 9d1aa2142b456996f498e4bf74256e2d8aa0a71e b4a66c24979136be2b95f8e923568e64a80bb945 62d10237733b7e81e07706990e06a2f466e44988 076d0ffc3b7684d5a013f2be04257c071af2e93d 2e7e783984128799c77bc9f897f7dbee2a2f20f7
 }
 tuvuma_integration() (
   local temporary database_pid='' port ready=0
@@ -153,98 +153,42 @@ for component in $components; do
         echo 'Incomplete orchestrator provenance.' >&2
         exit 1
       fi
-      pixel_history
-      if [[ "${PIXEL_HEALTH_MEASURE:-0}" == 1 || "${PIXEL_MEDIA_MEASURE:-0}" == 1 || "${PIXEL_STORE_MEASURE:-0}" == 1 || "${PIXEL_SUPERVISOR_MEASURE:-0}" == 1 || "${PIXEL_VISUAL_MEASURE:-0}" == 1 ]]; then
-        (cd pixel/android && ./gradlew test :app:assembleDebug :app:assembleDebugAndroidTest --console=plain)
-        for parity in pixel/android/pixel-health/tests/run-*.sh; do
-          printf 'Checking Pixel JNI parity: %s\n' "${parity##*/}"
-          PIXEL_PARITY_PREPARE_ONLY=0 bash "$parity"
-        done
-      else
-        parity_inits=()
-        parity_status=0
-        for parity in pixel/android/pixel-health/tests/run-*.sh; do
-          printf 'Checking Pixel JNI parity: %s\n' "${parity##*/}"
-          parity_output="$(PIXEL_PARITY_PREPARE_ONLY=1 bash "$parity")" || parity_status=$?
-          parity_count=0
-          parity_init=""
-          if [[ -n "$parity_output" ]]; then
-            while IFS= read -r parity_line || [[ -n "$parity_line" ]]; do
-              case "$parity_line" in
-                PIXEL_PARITY_INIT_SCRIPT=*)
-                  parity_count=$((parity_count + 1))
-                  parity_init="${parity_line#PIXEL_PARITY_INIT_SCRIPT=}"
-                  ;;
-                *)
-                  printf '%s\n' "$parity_line"
-                  ;;
-              esac
-            done <<<"$parity_output"
-          fi
-          if (( parity_status != 0 )); then
-            echo "Parity prepare failed for ${parity##*/}." >&2
-            break
-          fi
-          if (( parity_count != 1 )) || [[ "$parity_init" != /* || -L "$parity_init" || ! -f "$parity_init" || ! -r "$parity_init" ]]; then
-            echo "Parity prepare for ${parity##*/} did not emit exactly one readable init script." >&2
-            parity_status=1
-            break
-          fi
-          parity_inits+=("--init-script" "$parity_init")
-        done
-        if (( parity_status == 0 )); then
-          for parity_init in "${parity_inits[@]}"; do
-            [[ "$parity_init" == --init-script ]] && continue
-            if [[ "$parity_init" != /* || -L "$parity_init" || ! -f "$parity_init" || ! -r "$parity_init" ]]; then
-              echo 'A parity init script changed before Gradle.' >&2
-              parity_status=1
-              break
-            fi
-          done
-        fi
-        if (( parity_status == 0 )); then
-          (cd pixel/android && ./gradlew "${parity_inits[@]}" test :app:assembleDebug :app:assembleDebugAndroidTest :app:visualVerifyRestartIdentity --console=plain) || parity_status=$?
-        fi
-        if (( parity_status != 0 )); then
-          exit "$parity_status"
-        fi
-      fi ;;
+      (cd pixel/android && ./gradlew --no-daemon test :app:assembleDebug :app:assembleDebugAndroidTest --console=plain)
+      python3 pixel/tools/tests/test_control_code_cleanup_handoff.py ;;
     pixel-runtime)
-      pixel_environment
       pixel_history
-      cargo test --locked --manifest-path pixel/android/pixel-health/Cargo.toml --all-features
-      cargo build --locked --release --manifest-path pixel/android/pixel-health/Cargo.toml --features ticket-health-monitor,workspace-cleanup --bins
+      make -C pixel/tools/go test build
       for fixture in pixel/android/runtime-tests/test_*.sh; do
         printf 'Checking Pixel runtime fixture: %s\n' "${fixture##*/}"
         if [[ "${fixture##*/}" == test_pixel_management_health_contract.sh ]]; then
-          PIXEL_MANAGEMENT_HEALTH_EXECUTABLE="$ROOT/pixel/android/pixel-health/target/release/pixel-runtime-cleanup" bash "$fixture"
+          PIXEL_MANAGEMENT_HEALTH_EXECUTABLE="$ROOT/pixel/tools/go/bin/pixel-runtime-cleanup" bash "$fixture"
         else
           bash "$fixture"
         fi
       done
-      python3 pixel/android/pixel-health/tests/runtime_cleanup_e2e.py pixel/android/pixel-health/target/release/pixel-runtime-cleanup
+      python3 pixel/tools/go/tests/runtime_cleanup_e2e.py pixel/tools/go/bin/pixel-runtime-cleanup
       ;;
     pixel-access)
-      pixel_environment
+      pixel_environment 1
       bash pixel/tools/test_transport.sh
       python3 pixel/tools/test_mirror_pull.py
       python3 pixel/tools/test_adb_boot.py
       bash pixel/tools/build_dropbear_android_prebuilt.sh --ndk-root "$ANDROID_NDK_HOME" --out-dir "$ROOT/pixel/.artifacts/access/dropbear/2025.89"
       bash pixel/tools/build_tailscale_android_bundle.sh --version v1.80.3 --out-dir "$ROOT/pixel/.artifacts/access/tailscale/v1.80.3" ;;
     pixel-tools)
-      pixel_environment
       pixel_history
+      make -C pixel/tools/go build
       python3 pixel/tools/sync_component_registry.py --check
       python3 pixel/tools/validate_contracts.py
-      python3 pixel/tools/tests/test_ticket_health_monitor_rust.py
-      python3 pixel/tools/tests/test_workspace_cleanup_rust.py
-      python3 pixel/tools/tests/test_control_code_cleanup_handoff.py ;;
+      python3 pixel/tools/tests/test_ticket_health_monitor_go.py
+      python3 pixel/tools/tests/test_workspace_cleanup_go.py ;;
     pixel-keyboard-container)
       require_tool docker
       docker info >/dev/null
       docker run --rm --init --network none --cpus=1 --memory=1g --memory-swap=1g \
-        -v "$ROOT/pixel/android/ticket-root-keyboard:/input:ro" -w /work "rust:$CLOUD_RUST_VERSION-bookworm" \
-        bash -c 'cp -R /input/. /work/ && cargo build --locked --offline --release && python3 tests/process_contract.py target/release/ticket-root-keyboard' ;;
+        -v "$ROOT/pixel/tools/go:/input:ro" \
+        -v "$ROOT/pixel/android/ticket-root-keyboard/tests:/tests:ro" -w /work "golang:$CLOUD_GO_VERSION-bookworm" \
+        bash -c 'mkdir -p cmd/ticket-root-keyboard; cp /input/go.mod .; cp /input/cmd/ticket-root-keyboard/*.go cmd/ticket-root-keyboard/; GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=0 GOMAXPROCS=2 go build -mod=readonly -p=1 -trimpath -buildvcs=false -o /work/ticket-root-keyboard ./cmd/ticket-root-keyboard && python3 /tests/process_contract.py /work/ticket-root-keyboard' ;;
   esac
 done
 echo 'Selected source checks passed. Builds can refresh tracked generated assets; inspect the diff before saving. Live deployment, signed-in sessions and phone behavior require separate verification.'

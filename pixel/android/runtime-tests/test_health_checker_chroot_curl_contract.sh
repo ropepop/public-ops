@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-HEALTH_FILE="${ROOT}/pixel-health/src/probe.rs"
+HEALTH_FILE="${ROOT}/runtime-core/src/main/kotlin/lv/jolkins/pixelorchestrator/health/RuntimeHealthChecker.kt"
 
 if ! rg -Fq 'rootfs_path/usr/bin/env' "${HEALTH_FILE}" || ! rg -Fq '/usr/bin/curl -V' "${HEALTH_FILE}"; then
   echo "FAIL: Native health probe does not validate chroot curl through /usr/bin/env with a clean PATH" >&2

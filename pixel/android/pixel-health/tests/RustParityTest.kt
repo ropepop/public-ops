@@ -12,7 +12,6 @@ import lv.jolkins.pixelorchestrator.coreconfig.*
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 
 class RustParityTest {
@@ -109,9 +108,23 @@ class RustParityTest {
       LegacyRuntimeHealthChecker(CommandRunner { CommandResult(ok, output, "") }).check(config)
     }
     val expected = json.parseToJsonElement(json.encodeToString(legacy))
-    val actual = json.parseToJsonElement(NativeHealth.interpretProbe(json.encodeToString(config), ok, output, now))
+    val actual = json.parseToJsonElement(json.encodeToString(interpret(config, ok, output, now)))
     assertEquals(expected, actual, "Full snapshot mismatch")
     assertFalse(actual.toString().contains("synthetic-secret"))
+  }
+
+  private fun buildProbe(config: StackConfigV1): String {
+    val checker = RuntimeHealthChecker(CommandRunner { error("command construction must not dispatch") })
+    return RuntimeHealthChecker::class.java.getDeclaredMethod("buildProbeCommand", StackConfigV1::class.java).apply {
+      isAccessible = true
+    }.invoke(checker, config) as String
+  }
+
+  private fun interpret(config: StackConfigV1, ok: Boolean, stdout: String, epoch: Long): HealthSnapshot {
+    val checker = RuntimeHealthChecker(CommandRunner { error("pure interpretation must not dispatch") })
+    return RuntimeHealthChecker::class.java.getDeclaredMethod("interpretProbe", StackConfigV1::class.java, CommandResult::class.java, java.lang.Long.TYPE).apply {
+      isAccessible = true
+    }.invoke(checker, config, CommandResult(ok, stdout, ""), epoch) as HealthSnapshot
   }
 
   @Test fun commandAndAllFieldsPreserveConfiguredContracts() {
@@ -129,7 +142,7 @@ class RustParityTest {
       val legacy = LegacyRuntimeHealthChecker(CommandRunner { error("no root command should run") })
       val method = LegacyRuntimeHealthChecker::class.java.getDeclaredMethod("buildProbeCommand", StackConfigV1::class.java)
       method.isAccessible = true
-      assertEquals(method.invoke(legacy, config), NativeHealth.buildProbe(json.encodeToString(config)), "Atomic probe command changed")
+      assertEquals(method.invoke(legacy, config), buildProbe(config), "Atomic probe command changed")
       compare(report(), config)
       compare("", config)
       compare(report(), config, ok = false)
@@ -166,13 +179,6 @@ class RustParityTest {
     }
   }
 
-  @Test fun invalidConfigurationCannotBecomeHealthy() {
-    for (invalid in listOf("", "{", "null", "{}", """{"modules":{}}""")) {
-      assertFailsWith<IllegalStateException> { NativeHealth.buildProbe(invalid) }
-      assertFailsWith<IllegalStateException> { NativeHealth.interpretProbe(invalid, true, report(), now) }
-    }
-  }
-
   @Test fun capturedDeviceReportMatchesOriginalAndInstalledChecker() {
     val path = System.getProperty("pixel.health.parity.sample")
     assumeTrue("Actual-device parity needs a captured read-only root sample", path != null)
@@ -187,6 +193,6 @@ class RustParityTest {
     }
     val original = json.parseToJsonElement(json.encodeToString(expected))
     assertEquals(original, captured.getValue("snapshot"), "Installed checker changed current health semantics")
-    assertEquals(original, json.parseToJsonElement(NativeHealth.interpretProbe(configText, ok, stdout, epoch)))
+    assertEquals(original, json.parseToJsonElement(json.encodeToString(interpret(config, ok, stdout, epoch))))
   }
 }

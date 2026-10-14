@@ -142,9 +142,9 @@ class RuntimeTicketStopSecureRestoreTest {
       Files.write(debugState, debuggable.toByteArray(StandardCharsets.UTF_8))
       Files.write(secureState, secure.toByteArray(StandardCharsets.UTF_8))
       val native = listOf(
-        Path.of("../pixel-health/target/release/pixel-runtime-cleanup"),
-        Path.of("pixel-health/target/release/pixel-runtime-cleanup"),
-        Path.of("pixel/android/pixel-health/target/release/pixel-runtime-cleanup")
+        Path.of("../../tools/go/bin/pixel-runtime-cleanup"),
+        Path.of("../tools/go/bin/pixel-runtime-cleanup"),
+        Path.of("pixel/tools/go/bin/pixel-runtime-cleanup")
       ).firstOrNull(Files::isExecutable) ?: error("Build existing host pixel-runtime-cleanup before lifecycle JVM tests")
       Files.copy(native, Files.createDirectories(stack.resolve("bin")).resolve("pixel-runtime-cleanup"))
       executable("am", "exit 0\n")

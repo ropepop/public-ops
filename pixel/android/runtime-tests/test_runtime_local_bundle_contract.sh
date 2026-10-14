@@ -6,7 +6,7 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 BUILD_SCRIPT="${REPO_ROOT}/tools/build_orchestrator_apk.sh"
 DEPLOY_SCRIPT="${REPO_ROOT}/tools/deploy_orchestrator_apk.sh"
 FACADE_FILE="${REPO_ROOT}/android/app/src/main/java/lv/jolkins/pixelorchestrator/app/OrchestratorFacade.kt"
-INSTALLER_FILE="${REPO_ROOT}/android/runtime-installer/src/main/kotlin/lv/jolkins/pixelorchestrator/runtimeinstaller/RuntimeInstaller.kt"
+INSTALLER_FILE="${REPO_ROOT}/android/runtime-core/src/main/kotlin/lv/jolkins/pixelorchestrator/runtimeinstaller/RuntimeInstaller.kt"
 
 if rg -Fq -- '--runtime-release-base-url' "${BUILD_SCRIPT}"; then
   echo "FAIL: build_orchestrator_apk.sh still exposes --runtime-release-base-url" >&2

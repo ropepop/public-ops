@@ -4,6 +4,7 @@ import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.ByteBuffer;
 
 /** Length-delimited, versioned IPC record between the root encoder helper and Android service. */
 final class TicketH264FrameRecord {
@@ -70,12 +71,15 @@ final class TicketH264FrameRecord {
 
   static void write(OutputStream output, TicketH264FrameRecord record) throws IOException {
     if (record == null || record.payload == null || record.controlProof == null) throw new IOException("missing THF2 record");
-    NativeTicketMedia.validateThfProof(record.controlProof);
-    byte[] header = NativeTicketMedia.thfHeader(record.keyFrame, new long[] {
-      record.captureAttemptId, record.codecGeneration, record.captureStartUs,
-      record.captureCompleteUs, record.codecInputUs, record.codecOutputUs, record.recordEmissionUs
-    }, record.payload.length, record.controlProof.length);
-    output.write(header);
+    TicketFrameProofValidation.validate(record.controlProof);
+    validateStages(record.payload.length, record.captureAttemptId, record.codecGeneration,
+      record.captureStartUs, record.captureCompleteUs, record.codecInputUs, record.codecOutputUs, record.recordEmissionUs);
+    ByteBuffer header = ByteBuffer.allocate(HEADER_BYTES);
+    header.putInt(MAGIC).put((byte) (record.keyFrame ? FLAG_KEY_FRAME : 0));
+    header.putLong(record.captureAttemptId).putLong(record.codecGeneration).putLong(record.captureStartUs)
+      .putLong(record.captureCompleteUs).putLong(record.codecInputUs).putLong(record.codecOutputUs).putLong(record.recordEmissionUs);
+    header.putInt(record.payload.length).putInt(record.controlProof.length);
+    output.write(header.array());
     output.write(record.controlProof);
     output.write(record.payload);
   }
@@ -86,13 +90,48 @@ final class TicketH264FrameRecord {
     if (first < 0) return null;
     header[0] = (byte) first;
     readFully(input, header, 1, HEADER_BYTES - 1, "truncated THF2 header");
-    int payloadBytes = NativeTicketMedia.thfPayloadLength(header);
-    byte[] proof = new byte[NativeTicketMedia.thfProofLength(header)];
+    ByteBuffer fields = parseHeader(header);
+    int payloadBytes = fields.getInt(61);
+    byte[] proof = new byte[fields.getInt(65)];
     readFully(input, proof, 0, proof.length, "truncated THF2 proof");
-    NativeTicketMedia.validateThfProof(proof);
+    TicketFrameProofValidation.validate(proof);
     byte[] payload = new byte[payloadBytes];
     readFully(input, payload, 0, payloadBytes, "truncated THF2 payload");
-    return NativeTicketMedia.thfRecord(header, proof, payload);
+    fields = parseHeader(header);
+    if (proof.length != fields.getInt(65)) throw new IOException("invalid THF2 proof length");
+    TicketFrameProofValidation.validate(proof);
+    if (payload.length != fields.getInt(61)) throw new IOException("invalid THF2 payload length");
+    ((java.nio.Buffer) fields).position(5);
+    long attempt = fields.getLong();
+    long generation = fields.getLong();
+    long start = fields.getLong();
+    long complete = fields.getLong();
+    long codecInput = fields.getLong();
+    long codecOutput = fields.getLong();
+    long emission = fields.getLong();
+    // Full payload EOF retains precedence over invalid stage timestamps.
+    validateStages(payload.length, attempt, generation, start, complete, codecInput, codecOutput, emission);
+    return new TicketH264FrameRecord((header[4] & FLAG_KEY_FRAME) != 0, attempt, generation,
+      start, complete, codecInput, codecOutput, emission, proof, payload);
+  }
+
+  private static ByteBuffer parseHeader(byte[] header) throws IOException {
+    ByteBuffer fields = ByteBuffer.wrap(header);
+    if (fields.getInt(0) != MAGIC) throw new IOException("invalid THF2 magic");
+    if ((header[4] & ~FLAG_KEY_FRAME) != 0) throw new IOException("unsupported THF2 flags");
+    int size = fields.getInt(61);
+    if (size <= 0 || size > MAX_PAYLOAD_BYTES) throw new IOException("invalid THF2 payload length");
+    int proof = fields.getInt(65);
+    if (proof < 0 || proof > 4096) throw new IOException("invalid THF2 proof length");
+    return fields;
+  }
+
+  private static void validateStages(int size, long attempt, long generation, long start, long complete,
+      long input, long output, long emission) throws IOException {
+    if (size <= 0 || size > MAX_PAYLOAD_BYTES) throw new IOException("invalid THF2 payload length");
+    if (attempt <= 0 || generation <= 0 || start <= 0 || complete < start || input < complete || output < input || emission < output) {
+      throw new IOException("invalid THF2 stage timestamps");
+    }
   }
 
   private static void readFully(

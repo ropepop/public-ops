@@ -30,6 +30,7 @@ build/
 out/
 dist/
 target/
+tools/go/bin/
 local.properties
 *.apk
 *.aab

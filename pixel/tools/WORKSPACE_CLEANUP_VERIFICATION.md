@@ -1,8 +1,8 @@
 # Local workspace cleanup contract
 
-The cleanup/retention shell entrypoints call the feature-gated
-`pixel-workspace-cleanup` binary in the existing `pixel-health` package.
-Cargo's locked incremental build owns source freshness. Existing packaging and
+The cleanup/retention shell entrypoints call the Go
+`pixel-workspace-cleanup` binary in `pixel/tools/go`.
+Its pinned Go Makefile owns source freshness. Existing packaging and
 best-effort retention hooks remain the callers; this tool has no phone authority.
 
 Keep cleanup scoped to approved generated directories under the Pixel subtree.
@@ -13,7 +13,7 @@ reporting pipe must fail before deletion. Permission failures report remaining
 output, and interrupted deletion must be safe to rerun without removing recent
 or protected files.
 
-`python3 pixel/tools/tests/test_workspace_cleanup_rust.py` compares the real
+`python3 pixel/tools/tests/test_workspace_cleanup_go.py` compares the real
 old executables frozen at `62d1023` with the native CLI over disposable Git/filesystem
 journeys. It also checks unsafe retention/link inputs, permission and reporting
 failures, interruption and restart. The deployment-artifact retention contract

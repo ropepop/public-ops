@@ -3,7 +3,6 @@ import java.nio.file.attribute.PosixFilePermissions
 
 plugins {
   id("com.android.application") version "8.5.2" apply false
-  id("com.android.library") version "8.5.2" apply false
   id("org.jetbrains.kotlin.android") version "2.1.10" apply false
   id("org.jetbrains.kotlin.jvm") version "2.1.10" apply false
   id("org.jetbrains.kotlin.plugin.compose") version "2.1.10" apply false
@@ -33,35 +32,4 @@ if (Files.getFileStore(gradle.gradleUserHomeDir.toPath()).supportsFileAttributeV
       .filter { it.isNotEmpty() }.joinToString(",")
   )
   System.setProperty("kotlin.daemon.log.path", kotlinDaemonCache.resolve("logs").absolutePath)
-}
-
-// JVM adapters share the Rust library packaged into Android. Host tests
-// exercise that real JNI boundary, including file persistence.
-val pixelHealthHostTarget = layout.buildDirectory.dir("pixelHealthHostRust")
-val hostLibraryName = when {
-  System.getProperty("os.name").startsWith("Mac") -> "libpixel_health.dylib"
-  System.getProperty("os.name").startsWith("Windows") -> "pixel_health.dll"
-  else -> "libpixel_health.so"
-}
-val buildPixelHealthHost by tasks.registering(Exec::class) {
-  val rustProject = layout.projectDirectory.dir("pixel-health")
-  inputs.files(fileTree(rustProject) { include("src/**/*.rs", "Cargo.toml", "Cargo.lock") })
-  outputs.file(pixelHealthHostTarget.map { it.file("release/$hostLibraryName") })
-  outputs.upToDateWhen { false }
-  commandLine(
-    "cargo", "build", "--locked", "--release", "--lib",
-    "--manifest-path", rustProject.file("Cargo.toml").asFile.absolutePath,
-    "--target-dir", pixelHealthHostTarget.get().asFile.absolutePath
-  )
-}
-subprojects {
-  if (name in setOf("core-config", "health", "supervisor", "runtime-installer", "app")) {
-    tasks.withType<Test>().configureEach {
-      dependsOn(rootProject.tasks.named("buildPixelHealthHost"))
-      inputs.files(rootProject.tasks.named("buildPixelHealthHost").map { it.outputs.files })
-        .withPropertyName("pixelHealthHostLibrary")
-        .withPathSensitivity(PathSensitivity.NONE)
-      systemProperty("java.library.path", pixelHealthHostTarget.get().dir("release").asFile.absolutePath)
-    }
-  }
 }

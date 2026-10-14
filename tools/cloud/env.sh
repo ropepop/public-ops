@@ -291,7 +291,7 @@ pixel_environment() {
        { [[ ! -x "$ANDROID_HOME/cmdline-tools/$CLOUD_ANDROID_COMMAND_TOOLS/bin/sdkmanager" ]] ||
          [[ ! -d "$ANDROID_HOME/platforms/android-$CLOUD_ANDROID_PLATFORM" ]] ||
          [[ ! -d "$ANDROID_HOME/build-tools/$CLOUD_ANDROID_BUILD_TOOLS" ]] ||
-         [[ ! -d "$ANDROID_HOME/ndk/$CLOUD_ANDROID_NDK/toolchains" ]] ||
+         [[ "${1:-0}" == 1 && ! -d "$ANDROID_HOME/ndk/$CLOUD_ANDROID_NDK/toolchains" ]] ||
          [[ ! -x "$ANDROID_HOME/platform-tools/adb" ]]; }; then
       export ANDROID_HOME="$HOME/.local/share/ops-cloud/android-sdk"
     fi

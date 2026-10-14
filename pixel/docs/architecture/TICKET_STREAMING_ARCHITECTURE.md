@@ -2,14 +2,14 @@
 
 ## Native keyboard implementation
 
-The bundled root keyboard is built from the dependency-free Rust package
-`android/ticket-root-keyboard`, using the existing NDK
-Android ARM64 API 29 linker and Gradle asset task. Its APK asset name, installed
+The bundled root keyboard is built from the standard-library Go command
+`tools/go/cmd/ticket-root-keyboard` as Android ARM64 PIE through the existing
+build script and Gradle asset task. Its APK asset name, installed
 path, input arguments, stdin digits and exit codes are unchanged. It keeps the
 2.7-second monotonic deadline, parent-death termination, bounded child cleanup,
 secure buffer erasure, and existing InputManager event batch. The Android action
 lane, keyboard suppression lease, visual proof, panel protection and physical-touch
-preemption retain all authority; Rust does not add another input path or daemon.
+preemption retain all authority; Go does not add another input path or daemon.
 Process-contract tests are separate from live browser and physical-device acceptance.
 
 This is the deep Pixel stream and capture note. It is not the first Ticket document.
@@ -104,46 +104,77 @@ The encoding owner copies a dequeued output buffer and snapshots its flags, then
 buffer before access-unit assembly, startup filtering, output pacing or pipe I/O. Complete frame
 writes remain the single flush boundary. There is no additional delivery thread or queue.
 
-The three Ticket visual classifiers now use the same packaged Rust library for
-pixel decisions, date recognition, action/route proofs, bounds and signature
-quantization. Java keeps the result DTOs, wire format, local calendar clock and
-existing private salts/SHA-256 identity. Pixel buffers cross JNI only within the
-existing process. No capture owner, dispatcher, action clock or replay path is
-added. The existing registration, physical-touch, fresh-frame, ambiguity,
-control-result and cleanup fences remain callers of exactly the same result
-contract. Date salts retain their existing path and atomic private-file adapter;
-control signatures retain their process-only epoch. A malformed cleanup probe
-returns unknown instead of an array exception and cannot grant an action.
-Deployed verification remains a separate gate from host JNI comparisons; see
-the [history recovery index](../../../docs/archive/README.md).
+The three existing Java Ticket classifiers directly own pixel decisions, date
+glyphs, action/route proofs, input/close/slider geometry and signature quantization.
+Their DTOs/wire values, source crops, RGB luminance, component/ambiguity gates,
+rendered glyph masks, confidence thresholds and four-phase header proof are
+unchanged. The same immutable capture supplies all readers and no pixels are
+retained by recognition. Ordinary and detail-only paths preserve their current
+precedence, activated-only list identities and one captured calendar clock.
+A notice grants only its structurally proved close target and bounded private
+identity; forms, code results, ambiguous controls and coarse frames never gain
+notice dismissal. The current entered-value geometry distinguishes a wider
+digit pattern from the Latvian placeholder without recognizing its text.
 
-The activation checkpoint's pure transition, ordinal admission, identity matching,
-failure-phase and terminal-retirement decisions also belong to the same Rust
-core. The existing Kotlin adapter owns the single SharedPreferences slot,
-unchanged preference/key names, commit and exact readback. Rust receives typed
-checkpoint data and returns a candidate or a preserved conclusive checkpoint;
-it performs no physical effect or persistent write. Failed or unconfirmed writes
-still block dispatch. An uncertain dispatch remains retained after terminal
-delivery and never admits replay. Phone-control sessions, freshness/consensus,
-physical-touch observations and dispatch ordering remain with their existing
-owners in this bounded migration. Actual deployed restart and user-facing
-verification remain separate from the host comparison;
-see the [history recovery index](../../../docs/archive/README.md).
+Date anchors retain their existing private salt path, atomic file adapter and
+epoch-day encoding. Detail/control signatures retain the process-only salt,
+SHA-256, quantization domains and restart epoch. Standard Java implementations
+own those primitives; no internal JNI or second cryptographic protocol remains.
+Malformed arrays/dimensions return empty or unknown and cannot grant an action.
+Installed root-process, capture/HDR/calibration and physical acceptance remain
+separate from synthetic JVM comparisons.
 
-Access-unit assembly and the THF2/TSF3 byte/header contracts belong to the Rust
-core packaged in the existing orchestrator APK. Java retains stream I/O, DTOs
-and payload copying; Rust retains the same two-MiB bounds, parameter-set cache,
-framing authority, flags, overflow/reset behavior and timestamp validation.
-The assembler's native state has one synchronized AutoCloseable Java owner.
-The whole codec session uses try-with-resources so setup failure, interruption,
-normal end and teardown failure all release that state. Closed owners cannot
-reenter JNI. There is no global native registry, finalizer or new worker.
+The Kotlin activation checkpoint owner directly decides transitions, ordinal
+admission, identity matching, failure phase and terminal retirement on its
+existing typed state. SharedPreferences keeps the same slot/key, synchronous
+commit and exact readback. Failed or unconfirmed writes block dispatch; an
+uncertain dispatch stays retained after terminal delivery and never admits
+replay. Phone-control sessions, freshness/consensus, physical-touch observations
+and dispatch ordering remain with their existing owners.
 
-The root app_process receives the native library path inside the same APK used
-for its CLASSPATH. It loads that uncompressed APK entry directly; the library is
-not extracted, mirrored or independently deployed. Ordinary app callers use
-the existing packaged-library loader. Android capture/MediaCodec/Surface and
-browser/network adapters remain outside this byte-processing boundary.
+Access-unit assembly belongs to the existing synchronized AutoCloseable Java
+owner. It retains the two-MiB bounds, private parameter-set cache, framing
+authority, flags and overflow/reset behavior. Inputs and emitted bytes cannot
+change cached parameter sets, and close releases the pending/cache references.
+The whole codec session still uses try-with-resources for setup failure,
+interruption, normal end and teardown failure. Closed owners reject every
+operation. There is no global registry, finalizer or new worker.
+
+The existing Java frame record and envelope owners produce and admit the same
+THF2/TSF3 bytes, bounds, flags and timestamp order directly. The bounded private
+proof is admitted in Kotlin with strict UTF-8, JSON syntax, finite numbers and
+its existing exact typed schema before picture bytes are read. Proof bytes stay
+attached to their frame and never enter public TSF3. This byte-processing
+replacement leaves capture, HDR, codec startup/cadence and visual proof owners
+unchanged.
+
+The synchronized Java capture clock owns its fixed one-second deadline and one
+pending ordinary demand opportunity directly. Demand expiry, proof coalescing,
+no catch-up frames and deadline-error ordering are unchanged. The existing root
+helper keeps its same monotonic clock, waits, command wakeups and capture
+ownership; the clock adds no thread or effect. Capture demand/recovery policy
+executes directly in its existing typed Kotlin owner.
+
+The root helper's existing fixed-probe sparse-page/black-capture classifier runs
+directly in Java. It retains the same RGB-weighted integer luminance, eight
+bright-sample floor, range/mean thresholds and two-percent dark-sample floor.
+Alpha is ignored, and null/empty samples remain invisible. The sampled crop,
+capture buffer and visibility decision's effect positions are unchanged.
+
+The existing Java encoder startup primer directly owns the same bounded three
+input posts, 100-ms spacing, first-keyframe/late-sibling decisions and newest
+boundary frame reference. The codec input ledger admits its typed immutable
+stages directly and retains the same eight-input bound, error order, increasing
+output timestamps and exclusive steady-input proof ownership. Codec I/O,
+output pacing, cancellation and teardown stay with the existing helper owners.
+The same Java encoder owner advances its restart generation with the wrapping
+long increment and monotonic-clock maximum directly; this scalar no longer
+loads or calls the native library.
+
+The root app_process uses the same APK for its CLASSPATH and executes its Java
+capture helper directly. It has no owned JNI library to load or deploy.
+Android capture/MediaCodec/Surface and browser/network adapters remain outside
+this byte-processing boundary.
 
 THF2 is private helper IPC. Its 69-byte header bounds the encoded payload at
 2 MiB and the optional typed control-result proof at 4 KiB before allocation.
@@ -338,6 +369,10 @@ renew the three-second control authority. Enabling monitoring or reconnecting re
 evidence; missing observations remain distinguishable from a classified non-ticket screen.
 Current phone work, physical touch and lifecycle guards override reused observations before
 publication. The existing command worker supplies monitoring wakeups, including while disabled.
+The existing Kotlin observation and schedule owner directly applies the same
+freshness, epoch-reset, five-minute report and bounded fifteen-second recheck
+rules with wrapping monotonic clock arithmetic. Its typed DTO schemas and
+caller guards are unchanged; no internal schedule JSON/JNI roundtrip remains.
 While a warm stream has paused ordinary capture, a successfully dispatched classifier probe
 remains pending until its real observation arrives through that owner. It must not publish a
 synthetic capture failure ahead of the result. Failed dispatch still reports unavailable;
@@ -370,16 +405,15 @@ The single capture owner shares one immutable picture between classification and
 
 The command worker publishes retained progress and outcomes through an independent result publisher. Its acknowledgement ledger atomically tombstones settled IDs so late callbacks cannot revive execution. Network retry resends the recorded result only. Existing private dispatch journals and the full two-observation pre-input fence remain mandatory. Browser registration binds the current phone-context revision rather than an encoded frame.
 
-The same packaged `pixel_health` library owns bounded command-message decoding
-and selection of the existing command, desired-state and monitoring rows.
-Kotlin retains the single OkHttp subscription, identity/initial-snapshot
-handshake, reconnect policy, atomic current inbox, expiry revalidation, result
-publisher and effect/journal owners. The native decoder receives an explicit
-nanosecond clock and the existing ticket/backend scope; it preserves table/type
-allowlists, quoted command fields, wire DTOs and all existing size/capacity
-limits. It cannot dispatch an action or retain a second snapshot. Local JNI
-comparison and real loopback socket checks are documented in the
-[historical verification](../../../docs/archive/README.md).
+The existing Kotlin subscription and worker directly decode bounded command
+messages and select command, desired-state and monitoring rows. OkHttp remains
+the sole subscription owner, with identity/initial-snapshot handshake, reconnect
+policy, one atomic inbox, expiry revalidation and retained-result publication.
+The current ticket/backend scope, table/type allowlists, quoted command fields,
+literal/null/duplicate behavior, UTF-16/UTF-8/depth/capacity bounds and single
+nanosecond snapshot time remain mandatory. Malformed data fails before command
+authority. Re-delivery publishes the retained terminal outcome and cannot
+replay an effect or create another snapshot owner.
 
 Control-code generated state is semantic; browser result capture remains separately bound to streamed pixels. After proving original-detail restoration and completing panel protection cleanup, the phone sends a session-bound cleanup revision without requesting another encoded picture. Cleanup cannot renew current control readiness; the observation publisher is its sole owner.
 
@@ -719,16 +753,33 @@ Known caveats:
 - The strict freshness lane intentionally has no degraded admission fallback in this release. If calibrated one-way source age remains above 3 seconds, the relay holds the last good picture instead of admitting late media, so a persistently high-delay connection can preserve continuity while not visibly advancing. JIT demand, latest-only fanout, and proof bypass improve recovery around spikes and loss, but do not make a physically late frame fresh.
 - Reports can preserve dated measurements, but architecture updates should describe the stable behavior after changes land.
 
-## Native pure-state owners
+## Pure-state owners
 
-The existing packaged native library owns bounded command inbox replacement,
-ordered selection, expiry, result-ledger reductions, capture cadence/demand
-admission, proof-session state, action admission and journal/outcome decisions.
-Kotlin/Java retain the single live inbox, persistence/readback, clocks, coroutine
-scheduling, JNI ownership and all physical/network effects. No native decision
-may bypass the exact action context, physical-touch, checkpoint, panel, freshness
-or acknowledgement fences described above. Native comparison tests and installed
-device acceptance remain separate evidence.
+The existing Kotlin/Java owners directly decide storage, health, artifact
+admission, supervisor/backoff, cleanup calendar/metadata, brightness/redeploy,
+telemetry, command inbox/expiry/results, capture admission/cadence/recovery,
+activation checkpoints and action/control journals/evidence/publication.
+They retain their typed schemas, private paths, locks, clocks, cancellation,
+persistence/readback, rollback and physical/network effect positions. Internal
+JSON/JNI policy dispatch and the visual JNI library are removed; the existing
+JSON library still admits real wire data at its bounded trust boundary.
+
+Malformed command/action/proof identities fail closed. Retired navigation
+targets remain denied while valid historical terminal settlement stays readable.
+Current context, input/focus/touch/capture identity, freshness, ambiguity,
+checkpoint, dark-panel lease and acknowledgement fences remain action authority.
+The public detail/registration/code-result protocols and generated-artifact
+identities are unchanged. `app_process` loads the existing product APK classes
+without extracting or naming a native library; no new process/framework is added.
+
+Current unit checks exercise these owners directly. Original/current-native
+migration comparisons stay private instead of being regenerated from Git during
+ordinary checks. Installed root runtime/media/visual fixtures preserve their
+real assertions, date-salt persistence, process-identity invalidation and measured
+cold/p95/CPU values; Java and platform heap measurements are distinguished.
+A JVM pass does not prove Android packaging, rooted capture, HDR, calibrated
+hardware or a physical action. The separate root/local CLI replacements and
+full Rust package retirement remain gated on their own accepted cutovers.
 
 Removed release diaries and measurements are recoverable through
 [the history index](../../../docs/archive/README.md). Keep current contracts here

@@ -4,32 +4,31 @@ CRATE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PROJECT_ROOT="$(cd "${CRATE_ROOT}/.." && pwd)"
 REPO_ROOT="$(cd "${PROJECT_ROOT}/../.." && pwd)"
 BASELINE_REF="${1:-ea2e6df}"
-GENERATED="${PROJECT_ROOT}/supervisor/build/rust-parity"
+GENERATED="${PROJECT_ROOT}/runtime-core/build/rust-supervisor-parity"
 SOURCE="orchestrator/android-orchestrator/supervisor/src/main/kotlin/lv/jolkins/pixelorchestrator/supervisor/SupervisorEngine.kt"
 mkdir -p "${GENERATED}/src"
 # Both real owners receive the same deterministic clock only in generated tests.
 git -C "${REPO_ROOT}" show "${BASELINE_REF}:${SOURCE}" |
   sed -e 's/class SupervisorEngine(/class LegacySupervisorEngine(/' -e 's/System.currentTimeMillis() \/ 1000/SupervisorParityClock.now/g' > "${GENERATED}/src/LegacySupervisorEngine.kt"
-sed -e 's/class SupervisorEngine(/class RustSupervisorEngine(/' -e 's/System.currentTimeMillis() \/ 1000/SupervisorParityClock.now/g' "${PROJECT_ROOT}/${SOURCE#orchestrator/android-orchestrator/}" > "${GENERATED}/src/RustSupervisorEngine.kt"
+sed -e 's/class SupervisorEngine(/class RustSupervisorEngine(/' -e 's/System.currentTimeMillis() \/ 1000/SupervisorParityClock.now/g' "${PROJECT_ROOT}/runtime-core/src/main/kotlin/lv/jolkins/pixelorchestrator/supervisor/SupervisorEngine.kt" > "${GENERATED}/src/RustSupervisorEngine.kt"
 cp "${CRATE_ROOT}/tests/SupervisorParityTest.kt" "${GENERATED}/src/"
 cat > "${GENERATED}/parity.gradle" <<'GRADLE'
 gradle.projectsEvaluated {
-  def supervisor = gradle.rootProject.project(':supervisor')
-  supervisor.kotlin.sourceSets.test.kotlin.srcDir(new File(supervisor.buildDir, 'rust-parity/src'))
+  def supervisor = gradle.rootProject.project(':runtime-core')
+  supervisor.kotlin.sourceSets.test.kotlin.srcDir(new File(supervisor.buildDir, 'rust-supervisor-parity/src'))
   ['Legacy', 'Rust', 'Warm'].each { engine ->
     supervisor.tasks.register('supervisorMeasure' + engine, JavaExec) {
-      dependsOn supervisor.tasks.named('testClasses'), gradle.rootProject.tasks.named('buildPixelHealthHost')
+      dependsOn supervisor.tasks.named('testClasses')
       classpath = supervisor.sourceSets.test.runtimeClasspath
       mainClass = 'lv.jolkins.pixelorchestrator.supervisor.SupervisorMeasurements'
       args engine
-      systemProperty 'java.library.path', new File(supervisor.rootDir, 'build/pixelHealthHostRust/release').absolutePath
     }
   }
 }
 GRADLE
 cd "${PROJECT_ROOT}"
 if [[ -z "${JAVA_HOME:-}" && "$(uname -s)" == Darwin ]]; then export JAVA_HOME="$(/usr/libexec/java_home -v 17)"; fi
-tasks=(:supervisor:test)
-if [[ "${PIXEL_SUPERVISOR_MEASURE:-0}" == 1 ]]; then tasks+=(:supervisor:supervisorMeasureLegacy :supervisor:supervisorMeasureRust :supervisor:supervisorMeasureWarm); fi
+tasks=(:runtime-core:test)
+if [[ "${PIXEL_SUPERVISOR_MEASURE:-0}" == 1 ]]; then tasks+=(:runtime-core:supervisorMeasureLegacy :runtime-core:supervisorMeasureRust :runtime-core:supervisorMeasureWarm); fi
 source "${CRATE_ROOT}/tests/parity-tail.sh"
 pixel_parity_finish "${GENERATED}/parity.gradle" "${tasks[@]}" --rerun-tasks --console=plain

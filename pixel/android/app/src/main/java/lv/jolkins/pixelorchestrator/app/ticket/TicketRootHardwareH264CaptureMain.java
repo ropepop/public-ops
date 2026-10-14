@@ -54,6 +54,10 @@ public final class TicketRootHardwareH264CaptureMain {
 
   private TicketRootHardwareH264CaptureMain() {}
 
+  static long nextEncoderGeneration(long current, long now) {
+    return Math.max(current + 1L, now);
+  }
+
   public static void main(String[] args) throws Exception {
     int width = intArg(args, "--width", 0);
     int height = intArg(args, "--height", 0);
@@ -400,7 +404,7 @@ public final class TicketRootHardwareH264CaptureMain {
           // exception text; failed output and unavailable capture are distinct signals.
           System.err.println("ENCODER_SESSION state=failed");
           if (pendingFrames.isClosed()) return;
-          codecGeneration = NativeTicketMedia.nextEncoderGeneration(codecGeneration, SystemClock.elapsedRealtime());
+          codecGeneration = nextEncoderGeneration(codecGeneration, SystemClock.elapsedRealtime());
           try { Thread.sleep(500L); } catch (InterruptedException stopped) { interrupt(); return; }
         }
       }

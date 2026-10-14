@@ -92,6 +92,17 @@ current Python journeys remain, and the canonical database stays TypeScript.
 The old Rust release is retained for rollback. Timings and the repaired first
 deployment failures are recorded in the cloud acceptance record.
 
+Android source now uses one Kotlin/Java runtime core instead of five support
+projects, with Go for the packaged root tools and host monitoring/cleanup.
+The ordinary APK path no longer compiles owned Rust/JNI or requires an NDK;
+the separate upstream Dropbear build retains its NDK requirement. Existing
+signing, provenance, installation, calibration and action ownership stay with
+their current callers. Scoped Mac checks, a signed source-dirty APK and an
+isolated native Linux executable-retention check passed. The inherited workspace
+cleanup index-failure gap now stops before deletion. Phone installation and
+physical input acceptance remain pending; the 39 original Rust/Cargo files and
+four comparison owners remain until that accepted cutover.
+
 ## Artifact and acceptance contract
 
 Build changed components and affected dependencies only. Keep browser assets,

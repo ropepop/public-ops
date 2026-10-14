@@ -54,6 +54,6 @@ rg -Fq 'owned_pid' "${VPN_STOP}" || fail "VPN stop lacks process ownership check
 rg -Fq 'while [ "${attempt}" -lt 20 ]; do' "${VPN_STOP}" || fail "VPN stop lacks one bounded shutdown poll"
 
 
-python3 "${REPO_ROOT}/android/pixel-health/tests/ticket_lifecycle_e2e.py" --policy-only
+python3 "${REPO_ROOT}/tools/go/tests/ticket_lifecycle_e2e.py" --policy-only
 
 echo "PASS: active SSH, VPN, management and native Ticket lifecycle contracts"

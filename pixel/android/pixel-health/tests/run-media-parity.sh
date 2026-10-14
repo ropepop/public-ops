@@ -17,13 +17,12 @@ cat > "${GENERATED}/parity.gradle" <<'GRADLE'
 gradle.projectsEvaluated {
   def app = gradle.rootProject.project(':app')
   app.android.sourceSets.getByName('test').java.srcDir(new File(app.buildDir, 'rust-media-parity/src'))
-  ['Legacy', 'Rust', 'Warm'].each { engine ->
+  ['Legacy', 'Java', 'Warm'].each { engine ->
     app.tasks.register('mediaMeasure' + engine, JavaExec) {
       dependsOn app.tasks.named('testDebugUnitTest')
       classpath = app.tasks.named('testDebugUnitTest').get().classpath
       mainClass = 'lv.jolkins.pixelorchestrator.app.ticket.MediaMeasurements'
       args engine
-      systemProperty 'java.library.path', new File(app.rootDir, 'build/pixelHealthHostRust/release').absolutePath
     }
   }
 }
@@ -31,6 +30,6 @@ GRADLE
 cd "${PROJECT_ROOT}"
 if [[ -z "${JAVA_HOME:-}" && "$(uname -s)" == Darwin ]]; then export JAVA_HOME="$(/usr/libexec/java_home -v 17)"; fi
 tasks=(:app:testDebugUnitTest --tests '*MediaParityTest' --tests '*TicketH264EncoderOutputAssemblerTest')
-if [[ "${PIXEL_MEDIA_MEASURE:-0}" == 1 ]]; then tasks+=(:app:mediaMeasureLegacy :app:mediaMeasureRust :app:mediaMeasureWarm); fi
+if [[ "${PIXEL_MEDIA_MEASURE:-0}" == 1 ]]; then tasks+=(:app:mediaMeasureLegacy :app:mediaMeasureJava :app:mediaMeasureWarm); fi
 source "${CRATE_ROOT}/tests/parity-tail.sh"
 pixel_parity_finish "${GENERATED}/parity.gradle" "${tasks[@]}" --console=plain

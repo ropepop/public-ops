@@ -3,7 +3,7 @@
 Current configuration sources, relative to the Pixel subtree:
 
 - `runtime/config/orchestrator-config-v1.example.json`: provisioning example.
-- `android/core-config/src/main/kotlin/lv/jolkins/pixelorchestrator/coreconfig/StackConfigV1.kt`: typed model and defaults.
+- `android/runtime-core/src/main/kotlin/lv/jolkins/pixelorchestrator/coreconfig/StackConfigV1.kt`: typed model and defaults.
 - `runtime/modules.yaml` and `runtime/modules/`: active component ownership.
 - The app-private `stack-store/`: persisted installed configuration.
 - `.artifacts/host-mirror/`: ignored local deployment mirror; synchronize it with

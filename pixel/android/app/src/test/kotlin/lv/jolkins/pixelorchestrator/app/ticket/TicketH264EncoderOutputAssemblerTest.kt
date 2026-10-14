@@ -18,6 +18,16 @@ class TicketH264EncoderOutputAssemblerTest {
     (nal.size ushr 8).toByte(), nal.size.toByte()
   ) + nal
 
+  @Test fun configurationAndReturnedPayloadCannotChangeParameterCache() {
+    val assembler = assembler()
+    val configuration = annex(sps) + annex(pps)
+    val emitted = assembler.accept(configuration, false, true, false)!!
+    configuration.fill(0)
+    emitted.payload.fill(0)
+    assertArrayEquals(annex(sps) + annex(pps) + annex(idr) + delimiter,
+      assembler.accept(annex(idr), false, false, true)!!.payload)
+  }
+
   @Test fun partialLengthPrefixAndFlagsBelongToOneAccessUnit() {
     val assembler = assembler()
     val configuration = length(sps) + length(pps)

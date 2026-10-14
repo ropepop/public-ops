@@ -5,7 +5,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 PIXEL_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd -P)"
 OUTPUT_FILE="${PIXEL_ROOT}/docs/reference/orchestrator/CONFIG.md"
 TEMPLATE_FILE="${PIXEL_ROOT}/runtime/config/orchestrator-config-v1.example.json"
-STACK_CONFIG_FILE="${PIXEL_ROOT}/android/core-config/src/main/kotlin/lv/jolkins/pixelorchestrator/coreconfig/StackConfigV1.kt"
+STACK_CONFIG_FILE="${PIXEL_ROOT}/android/runtime-core/src/main/kotlin/lv/jolkins/pixelorchestrator/coreconfig/StackConfigV1.kt"
 
 command -v jq >/dev/null 2>&1 || {
   echo "jq is required for generate_config_reference.sh" >&2

@@ -10,7 +10,7 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Production preferences adapter and installed JNI, using only a named disposable store. */
+/** Production preferences adapter and typed decisions, using only a named disposable store. */
 @RunWith(AndroidJUnit4::class)
 class TicketActivationCheckpointInstrumentedTest {
   @Test fun installedCheckpointKeepsUncertainDispatchAcrossProcesses() {

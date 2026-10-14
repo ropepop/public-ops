@@ -442,11 +442,11 @@ done
 
 echo 'Cloud environment checks passed: installed Brave reuse/fallback/overrides, native cache reuse/fallback, preservation, Mac behavior, no-sudo Linux profile prerequisites and runtime-input isolation at setup/build tools.'
 
-# Real pixel-android entrypoint: one provenance is shared by Gradle and every parity child.
+# Real pixel-android entrypoint: one provenance is shared by Gradle and the JVM fixture.
 repo_root="$(cd "$(dirname "$source_env")/../.." && pwd)"
 provenance_repo="$fixture/provenance-repo"
 git clone --shared --no-checkout --quiet "$repo_root" "$provenance_repo"
-mkdir -p "$provenance_repo/tools/cloud" "$provenance_repo/pixel/tools" "$provenance_repo/pixel/android/pixel-health/tests"
+mkdir -p "$provenance_repo/tools/cloud" "$provenance_repo/pixel/tools" "$provenance_repo/pixel/android"
 cp "$repo_root/tools/cloud/check.sh" "$provenance_repo/tools/cloud/check.sh"
 cp "$repo_root/pixel/tools/build_orchestrator_apk.sh" "$provenance_repo/pixel/tools/build_orchestrator_apk.sh"
 cat > "$provenance_repo/tools/cloud/env.sh" <<'ENV'
@@ -461,7 +461,6 @@ pixel_environment() { :; }
 ENV
 mkdir -p "$fixture/provenance-bin"
 printf '0\n' > "$fixture/provenance.clock"
-mkdir -p "$fixture/provenance-inits"
 cat > "$fixture/provenance-bin/date" <<'DATE'
 #!/bin/bash
 if [[ "${1-}" != -u ]]; then
@@ -503,12 +502,14 @@ tick=0
 printf '%s\n' "$((tick + 1))" > "$PROVENANCE_CLOCK"
 GRADLE
 chmod 0755 "$provenance_repo/pixel/android/gradlew"
-rm -f "$provenance_repo"/pixel/android/pixel-health/tests/run-*.sh
-for parity_name in run-first-parity.sh run-second-parity.sh; do
-  cat > "$provenance_repo/pixel/android/pixel-health/tests/$parity_name" <<'PARITY'
+cat > "$fixture/provenance-bin/python3" <<'JVM'
 #!/bin/bash
+[[ $# == 1 && "$1" == pixel/tools/tests/test_control_code_cleanup_handoff.py ]] || {
+  echo 'Unexpected JVM fixture invocation.' >&2
+  exit 2
+}
 {
-  printf 'CHILD %s\n' "$(basename "$0")"
+  printf 'CHILD control-code\n'
   printf 'RELEASE %s\n' "${ORCHESTRATOR_RELEASE_ID-UNSET}"
   printf 'COMMIT %s\n' "${ORCHESTRATOR_SOURCE_COMMIT-UNSET}"
   printf 'DIRTY %s\n' "${ORCHESTRATOR_SOURCE_DIRTY-UNSET}"
@@ -518,42 +519,18 @@ for parity_name in run-first-parity.sh run-second-parity.sh; do
   else
     printf 'CREDENTIAL absent\n'
   fi
-  if [[ "${PIXEL_PARITY_PREPARE_ONLY:-0}" == 1 ]]; then printf 'MODE prepare\n'; else printf 'MODE standalone\n'; fi
+  printf 'ARGS %s\n' "$*"
 } >> "$PROVENANCE_LOG"
-tick=0
-[[ -f "$PROVENANCE_CLOCK" ]] && tick="$(< "$PROVENANCE_CLOCK")"
-printf '%s\n' "$((tick + 1))" > "$PROVENANCE_CLOCK"
-if [[ "${PIXEL_PARITY_PREPARE_ONLY:-0}" == 1 ]]; then
-  init="$PROVENANCE_INIT_DIR/$(basename "$0").gradle"
-  rm -f "$init"
-  printf 'gradle.projectsEvaluated {}\n' > "$init"
-  case "${PROVENANCE_PREPARE_MODE:-one}:$(basename "$0")" in
-    missing:run-second-parity.sh) ;;
-    duplicate:run-second-parity.sh)
-      printf 'PIXEL_PARITY_INIT_SCRIPT=%s\n' "$init"
-      printf 'PIXEL_PARITY_INIT_SCRIPT=%s\n' "$init"
-      ;;
-    malformed:run-second-parity.sh)
-      ln -sfn "$PROVENANCE_INIT_DIR/cached.gradle" "$init"
-      printf 'PIXEL_PARITY_INIT_SCRIPT=%s\n' "$init"
-      ;;
-    *) printf 'PIXEL_PARITY_INIT_SCRIPT=%s\n' "$init" ;;
-  esac
-fi
-PARITY
-  chmod 0755 "$provenance_repo/pixel/android/pixel-health/tests/$parity_name"
-done
+JVM
+chmod 0755 "$fixture/provenance-bin/python3"
 git -C "$provenance_repo" add -A
 git -C "$provenance_repo" -c user.email='user@example.invalid' -c user.name='provenance' commit --quiet --no-gpg-sign -m 'Disposable provenance fixture'
 provenance_log="$fixture/provenance.log"
 run_provenance_check() {
   : > "$provenance_log"
   env -u ORCHESTRATOR_RELEASE_ID -u ORCHESTRATOR_SOURCE_COMMIT -u ORCHESTRATOR_SOURCE_DIRTY -u ORCHESTRATOR_BUILD_TIME \
-    -u PIXEL_PARITY_PREPARE_ONLY -u PIXEL_HEALTH_MEASURE -u PIXEL_MEDIA_MEASURE -u PIXEL_STORE_MEASURE \
-    -u PIXEL_SUPERVISOR_MEASURE -u PIXEL_VISUAL_MEASURE \
     HOME="$fixture/home" PATH="$fixture/provenance-bin:/usr/bin:/bin" PROVENANCE_LOG="$provenance_log" \
     PROVENANCE_CLOCK="$fixture/provenance.clock" \
-    PROVENANCE_INIT_DIR="$fixture/provenance-inits" \
     OPS_TICKET_SESSION_TOKEN='disposable-session-marker' \
     OPS_ANDROID_KEYSTORE_FILE="$fixture/keystore" \
     OPS_SPACETIME_PUBLISH_TOKEN='disposable-publisher-marker' \
@@ -562,16 +539,12 @@ run_provenance_check() {
     bash "$provenance_repo/tools/cloud/check.sh" pixel-android
 }
 assert_same_provenance() {
-  local expected_commit="$1" expected_dirty="$2" expected_names="${3:-run-first-parity.sh run-second-parity.sh gradle}" route="${4:-aggregate}"
-  local expected_release="${5:-}" expected_time="${6:-}"
-  "$python_binary" -S - "$provenance_log" "$expected_commit" "$expected_dirty" "$expected_names" "$route" "$fixture/provenance-inits" "$expected_release" "$expected_time" <<'PY'
-import os, pathlib, sys
-log, commit, dirty, names, route, init_dir, release, time = sys.argv[1:9]
-if route not in ('aggregate', 'standalone'):
-    raise SystemExit('unknown provenance route: '+route)
+  local expected_commit="$1" expected_dirty="$2" expected_release="${3:-}" expected_time="${4:-}"
+  "$python_binary" -S - "$provenance_log" "$expected_commit" "$expected_dirty" "$expected_release" "$expected_time" <<'PY'
+import pathlib, sys
+log, commit, dirty, release, time = sys.argv[1:6]
 text=pathlib.Path(log).read_text().splitlines()
 args=[line[5:] for line in text if line.startswith('ARGS ')]
-modes=[line[5:] for line in text if line.startswith('MODE ')]
 fields=('RELEASE','COMMIT','DIRTY','TIME')
 rows=[]
 current={}
@@ -585,7 +558,7 @@ for line in text:
     else:
         current[kind]=value
 if current: rows.append(current)
-if [row['child'] for row in rows]!=names.split():
+if [row['child'] for row in rows]!=['gradle', 'control-code']:
     raise SystemExit('provenance children were missing or reordered: '+repr([row['child'] for row in rows]))
 first={field: rows[0][field] for field in fields}
 if any(row[field]!=first[field] for row in rows for field in fields):
@@ -598,33 +571,17 @@ if release and first['RELEASE']!=release or time and first['TIME']!=time:
     raise SystemExit('provenance release or time differed from the expected clock or override')
 if any(row['CREDENTIAL']!='absent' for row in rows):
     raise SystemExit('credential reached a provenance child')
-if route=='aggregate':
-    first_init=os.path.join(init_dir, 'run-first-parity.sh.gradle')
-    second_init=os.path.join(init_dir, 'run-second-parity.sh.gradle')
-    expected=(f'--init-script {first_init} --init-script {second_init} test :app:assembleDebug '
-              ':app:assembleDebugAndroidTest :app:visualVerifyRestartIdentity --console=plain')
-    if args!=[expected] or '--rerun-tasks' in expected:
-        raise SystemExit('aggregate gradle arguments changed: '+repr(args))
-    if modes!=['prepare', 'prepare']:
-        raise SystemExit('prepare-only was not used for both observers: '+repr(modes))
-    for path in (first_init, second_init):
-        if os.path.islink(path) or not os.path.isfile(path) or not os.access(path, os.R_OK) or os.path.getsize(path)==0:
-            raise SystemExit('tagged init was not a readable regular file')
-    if 'cached.gradle' in args[0]:
-        raise SystemExit('cached init was selected')
-else:
-    expected='test :app:assembleDebug :app:assembleDebugAndroidTest --console=plain'
-    if args!=[expected] or modes!=['standalone', 'standalone']:
-        raise SystemExit('standalone gradle arguments changed: '+repr(args)+' '+repr(modes))
+expected='--no-daemon test :app:assembleDebug :app:assembleDebugAndroidTest --console=plain'
+if args!=[expected, 'pixel/tools/tests/test_control_code_cleanup_handoff.py']:
+    raise SystemExit('Android build or JVM fixture arguments changed: '+repr(args))
 PY
 }
-printf 'cached init\n' > "$fixture/provenance-inits/cached.gradle"
 run_provenance_check
 clean_commit="$(git -C "$provenance_repo" rev-parse HEAD)"
-assert_same_provenance "$clean_commit" false '' '' local-20260101T000000Z 2026-01-01T00:00:00Z
-[[ "$(< "$fixture/provenance.clock")" != 0 ]] || { echo 'Parity did not run after the fixture clock advanced.' >&2; exit 1; }
+assert_same_provenance "$clean_commit" false local-20260101T000000Z 2026-01-01T00:00:00Z
+[[ "$(< "$fixture/provenance.clock")" != 0 ]] || { echo 'Gradle did not advance the fixture clock.' >&2; exit 1; }
 run_provenance_check
-assert_same_provenance "$clean_commit" false '' '' local-20260101T000001Z 2026-01-01T00:00:01Z
+assert_same_provenance "$clean_commit" false local-20260101T000001Z 2026-01-01T00:00:01Z
 printf 'untracked\n' > "$provenance_repo/pixel/untracked-provenance"
 run_provenance_check
 assert_same_provenance "$clean_commit" true
@@ -637,58 +594,19 @@ run_provenance_check \
   ORCHESTRATOR_SOURCE_COMMIT="$override_commit" \
   ORCHESTRATOR_SOURCE_DIRTY='false' \
   ORCHESTRATOR_BUILD_TIME="$override_time"
-assert_same_provenance "$override_commit" false '' '' "$override_release" "$override_time"
+assert_same_provenance "$override_commit" false "$override_release" "$override_time"
 : > "$provenance_log"
 if run_provenance_check ORCHESTRATOR_SOURCE_DIRTY='not-a-boolean'; then
   echo 'Invalid dirty-state provenance reached a child.' >&2
   exit 1
 fi
 [[ ! -s "$provenance_log" ]] || { echo 'Invalid dirty-state provenance started a child.' >&2; exit 1; }
-for prepare_mode in missing duplicate malformed; do
-  : > "$provenance_log"
-  if run_provenance_check "PROVENANCE_PREPARE_MODE=$prepare_mode"; then
-    echo "A $prepare_mode parity init was accepted." >&2
-    exit 1
-  fi
-  if grep -q '^CHILD gradle$' "$provenance_log"; then
-    echo "A $prepare_mode parity init still launched Gradle." >&2
-    exit 1
-  fi
-done
 run_provenance_check \
   ORCHESTRATOR_RELEASE_ID= \
   ORCHESTRATOR_SOURCE_COMMIT= \
   ORCHESTRATOR_SOURCE_DIRTY= \
-  ORCHESTRATOR_BUILD_TIME= \
-  PIXEL_HEALTH_MEASURE=0 PIXEL_MEDIA_MEASURE=0 PIXEL_STORE_MEASURE=0 \
-  PIXEL_SUPERVISOR_MEASURE=0 PIXEL_VISUAL_MEASURE=0
+  ORCHESTRATOR_BUILD_TIME=
 assert_same_provenance "$clean_commit" false
-for measure_flag in PIXEL_HEALTH_MEASURE PIXEL_MEDIA_MEASURE PIXEL_STORE_MEASURE PIXEL_SUPERVISOR_MEASURE PIXEL_VISUAL_MEASURE; do
-  if [[ "$measure_flag" == PIXEL_HEALTH_MEASURE ]]; then
-    run_provenance_check "$measure_flag=1" PIXEL_PARITY_PREPARE_ONLY=1
-  else
-    run_provenance_check "$measure_flag=1"
-  fi
-  assert_same_provenance "$clean_commit" false 'gradle run-first-parity.sh run-second-parity.sh' standalone
-done
-helper_init="$fixture/helper-init.gradle"
-printf 'gradle.projectsEvaluated {}\n' > "$helper_init"
-helper_out="$(PIXEL_PARITY_PREPARE_ONLY=1 PIXEL_HEALTH_PARITY_SAMPLE='/tmp/custom sample.json' \
-  bash -c 'set -euo pipefail; source "$1"; init="$2"; set -- historical-ref; pixel_parity_finish "$init" --tests sentinel; printf "REF %s\n" "$1"; printf "SAMPLE %s\n" "$PIXEL_HEALTH_PARITY_SAMPLE"' \
-  _ "$repo_root/pixel/android/pixel-health/tests/parity-tail.sh" "$helper_init")"
-"$python_binary" -S - "$helper_out" "$helper_init" <<'PY'
-import pathlib, sys
-text, init = sys.argv[1], sys.argv[2]
-rows=dict(line.split(' ', 1) for line in text.splitlines() if ' ' in line and not line.startswith('PIXEL_PARITY_INIT_SCRIPT='))
-tag=[line.split('=',1)[1] for line in text.splitlines() if line.startswith('PIXEL_PARITY_INIT_SCRIPT=')]
-if len(tag)!=1 or rows.get('REF')!='historical-ref' or rows.get('SAMPLE')!='/tmp/custom sample.json':
-    raise SystemExit('prepare-only shifted the historical ref or custom sample: '+text)
-emitted, init_path = pathlib.Path(tag[0]), pathlib.Path(init)
-if not emitted.is_absolute() or emitted.is_symlink() or not emitted.is_file() or emitted.resolve()!=init_path.resolve():
-    raise SystemExit('prepare-only shifted the historical ref or custom sample: '+text)
-if init_path.read_text()!='gradle.projectsEvaluated {}\n':
-    raise SystemExit('prepare-only rewrote the init script')
-PY
 
 # A syntax error must stop the copied runner before its cleanup trap can mask exit 0.
 syntax_root="$fixture/syntax-repo"

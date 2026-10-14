@@ -1,8 +1,9 @@
 # Ticket root keyboard
 
-The Android ARM64 Rust executable replaces the native C helper at the same
+The Android ARM64 Go executable replaces the native Rust/C helper at the same
 `ticket-root-keyboard` APK asset and `/data/local/pixel-stack/bin/pixel-ticket-root-keyboard`
-runtime path. No Rust dependencies, extra daemon, JNI bridge or new phone protocol.
+runtime path. It uses only the standard library in the existing Pixel tools
+module, with no extra daemon, JNI bridge or new phone protocol.
 
 It accepts the existing `--input-x`, `--input-y` and optional paired
 `--open-x`, `--open-y` arguments, reads 2–8 decimal digits from stdin, and runs
@@ -14,10 +15,10 @@ preemption and panel protection still own that decision.
 
 ## Build
 
-Use installed Rust with `rustup target add aarch64-linux-android` and the existing
-Android NDK. `../../tools/build_ticket_root_keyboard.sh` builds the
-locked, offline package using the NDK's Android API 29 linker. Gradle's existing
-`buildTicketRootKeyboard` task packages it and tracks the Rust source/manifest.
+`../../tools/build_ticket_root_keyboard.sh` builds the pinned Go command as an
+Android ARM64 PIE, without Cargo, C compilation or the NDK. Gradle's existing
+`buildTicketRootKeyboard` task packages it and tracks only that command and its
+module inputs.
 The ordinary APK build and `ticket_screen` deployment stay authoritative.
 
 ## Process contract check
@@ -28,8 +29,8 @@ Run only in a disposable Linux Docker container; it refuses an existing
 
 ```sh
 docker run --rm --init --network none --cpus=1 --memory=1g --memory-swap=1g \
-  -v "$PWD:/input:ro" -w /work rust:1.94-bookworm \
-  bash -c 'cp -R /input/. /work/ && cargo build --locked --offline --release && python3 tests/process_contract.py target/release/ticket-root-keyboard'
+  -v "$PWD/../../tools/go:/input:ro" -v "$PWD/tests:/tests:ro" -w /work golang:1.26.7-bookworm \
+  bash -c 'mkdir -p cmd/ticket-root-keyboard; cp /input/go.mod .; cp /input/cmd/ticket-root-keyboard/*.go cmd/ticket-root-keyboard/; GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=0 GOMAXPROCS=2 go build -mod=readonly -p=1 -trimpath -buildvcs=false -o /work/ticket-root-keyboard ./cmd/ticket-root-keyboard && python3 /tests/process_contract.py /work/ticket-root-keyboard'
 ```
 
 It checks the exact command order and arguments, digit/coordinate refusals,

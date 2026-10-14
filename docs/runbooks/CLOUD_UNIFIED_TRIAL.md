@@ -6,6 +6,42 @@ This table preserves measured outcomes, including failures. Passing a source che
 
 ## Current proof and targets
 
+### Android Go/JVM source checkpoint
+
+The five support projects are consolidated into one shared runtime core. The
+existing APK owner packages Go Android ARM64 PIE keyboard and cleanup tools;
+owned JNI is absent. Host runtime, workspace cleanup and Ticket monitoring use
+the same Go module. Original signing/provenance/deployment owners remain. The
+39 original Rust/Cargo files and four comparison owners are retained until phone
+acceptance. This checkpoint is source and artifact proof, not phone deployment.
+
+| Operation | Mac | Cursor | Codex | Qualification |
+| --- | ---: | --- | --- | --- |
+| Final Android source profile | **60.593857 s** | Not measured | Not measured | 118 core tests; 592 app tests per debug/release variant; 22 cleanup-handoff cases; no failures or skips. |
+| Existing cloud environment fixture | **31.039135 s** | Not measured | Not measured | Actual launcher/provenance/credential isolation with existing disposable child witnesses. |
+| Final runtime / host-tools profiles | **307.652042 / 80.343277 s** | Not measured | Not measured | Complete affected existing source gates; these are not APK build clocks. |
+| Source-fresh four-program Linux AMD64 build | **1.220663 s** | Not measured | Not measured | Go 1.26.7, CGO disabled, real ELF/build information and executable modes verified. |
+| Signed ordinary standard APK build | **64.256415 s** | Not measured | Not measured | Existing caches, source-dirty POC, 38,486,353 bytes; final cosmetic Go EOF normalization still requires the saved-source release build. |
+| Missing native Linux executable-retention case | **1.030514 s** | Not measured | Not measured | Existing unchanged case; whole isolated ARM64 container window 21.720763 s, including acquisition and cleanup. |
+| Passive phone observation / exact recovery APK copy | **2.830079 / 4.363202 s** | Not measured | Not measured | No submitted physical action; installed recovery 38,985,531 bytes and original signing certificate verified. |
+| Read-only durable lane observation | **9.862122 s** | Not measured | Not measured | Pinned operator verified; no active actions, waiting intents, commands, code cleanup, reauthentication or pending activation. A fresh guard is still required before installation. |
+
+Durations use monotonic clocks. Some host UTC endpoints jumped during this pass
+and cannot be treated as continuous elapsed time. Caches and source differ from
+older samples; no cross-platform or cold-build improvement is claimed. The
+first Android gate (106.493420 s) passed while one secure-restore test still used
+cached Rust. Its seven unchanged assertions were redirected to current Go and
+passed (24.549144 s whole, 3.909 s test execution) before the final gate above.
+An inherited corrupt-index cleanup bug was reproduced with disposable tracked
+data; the corrected owner preserves all files and its focused existing case
+passed in 1.306068 s. No production cleanup ran.
+
+The first Linux container attempt failed before fixture startup because input
+copying into its read-only filesystem was refused (24.310201 s). Corrected
+task-only startup retained isolation and the original assertions, and passed.
+All owned containers/images/processes were removed. No phone, database or server
+deployment occurred in these source checks; unrelated `error.log` was untouched.
+
 ### Ticket reusable runtime and small bundle: accepted production checkpoint
 
 The operator now builds the locked SDK script locally and sends that script plus

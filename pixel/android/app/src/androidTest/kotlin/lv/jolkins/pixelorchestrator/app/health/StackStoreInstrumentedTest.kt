@@ -15,7 +15,7 @@ import org.junit.runner.RunWith
 /** Two instrumentation invocations prove Android process-restart persistence. */
 @RunWith(AndroidJUnit4::class)
 class StackStoreInstrumentedTest {
-  @Test fun installedNativeStorePreservesDisposableStateAcrossProcesses() {
+  @Test fun installedStorePreservesDisposableStateAcrossProcesses() {
     val instrumentation = InstrumentationRegistry.getInstrumentation()
     val context = instrumentation.targetContext
     val liveConfig = File(context.filesDir, "stack-store/orchestrator-config-v1.json")

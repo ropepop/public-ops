@@ -4,7 +4,7 @@ import java.util.Random
 import org.junit.Assert.*
 import org.junit.Test
 
-/** Native ABI compared with the prior working owner across clock, epoch and evidence boundaries. */
+/** Current typed owner compared with the prior working owner across clock, epoch and evidence boundaries. */
 class MonitoringParityTest {
   @Test fun observationsAndStatefulCadenceMatchPreviousOwner() {
     val clocks = listOf(Long.MIN_VALUE, Long.MIN_VALUE + 30_000, -1L, 0L, 1L, 999L,

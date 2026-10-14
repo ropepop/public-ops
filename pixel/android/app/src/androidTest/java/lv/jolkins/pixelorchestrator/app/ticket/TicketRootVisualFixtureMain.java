@@ -69,6 +69,6 @@ public final class TicketRootVisualFixtureMain {
       samples[i]=(System.nanoTime()-start)/1000;
     }
     cpu=(Debug.threadCpuTimeNanos()-cpu)/1000;Arrays.sort(samples);
-    System.out.println("NATIVE_VISUAL_OK date="+anchor+" detail="+first.currentAnchor+" cold_us="+coldUs+" p95_us="+samples[30]+" cpu_us="+cpu+" native_heap_bytes="+Debug.getNativeHeapAllocatedSize());
+    System.out.println("VISUAL_OK date="+anchor+" detail="+first.currentAnchor+" cold_us="+coldUs+" p95_us="+samples[30]+" cpu_us="+cpu+" java_heap_bytes="+(Runtime.getRuntime().totalMemory()-Runtime.getRuntime().freeMemory())+" native_heap_bytes="+Debug.getNativeHeapAllocatedSize());
   }
 }

@@ -73,13 +73,13 @@ class MediaParityTest {
     for (body in listOf("{}", "{\"probeId\":1}", proof.toString(Charsets.UTF_8).replace("generated", "untrusted"),
         proof.toString(Charsets.UTF_8).replace("\"closeBounds\":[1,2,3,4],", ""))) {
       val bytes = body.toByteArray()
-      val header = NativeTicketMedia.thfHeader(true, stages, payload.size, bytes.size)
+      val header = ByteArrayOutputStream().also { TicketH264FrameRecord.write(it, record()) }.toByteArray().copyOf(TicketH264FrameRecord.HEADER_BYTES)
+      ByteBuffer.wrap(header).putInt(65, bytes.size)
       val input = ByteArrayInputStream(header + bytes + payload)
       assertThrows(IOException::class.java) { TicketH264FrameRecord.read(input) }
       assertEquals(payload.size, input.available())
     }
-    assertThrows(IOException::class.java) { NativeTicketMedia.validateThfProof(ByteArray(4097)) }
-    assertThrows(IOException::class.java) { NativeTicketMedia.thfProofLength(ByteArray(70)) }
+    assertThrows(IOException::class.java) { TicketH264FrameRecord.write(ByteArrayOutputStream(), TicketH264FrameRecord(true, 1, 2, 3, 4, 5, 6, 7, ByteArray(4097), payload)) }
   }
 
   private fun tsf(old: Boolean, values: LongArray, payload: ByteArray?): Any =
@@ -120,7 +120,11 @@ class MediaParityTest {
     val corpus = listOf(null, byteArrayOf(), annex(sps), annex(pps), annex(idr),
       annex(sps) + annex(pps), length(sps) + length(pps), length(idr), annex(byteArrayOf(0x41)),
       byteArrayOf(0, 0, 0, 8, 0x67), length(ByteArray(0x167) { 0x67 }), annex(byteArrayOf(0xe5.toByte())),
-      annex(byteArrayOf(0)), annex(idr) + byteArrayOf(0, 0, 1), byteArrayOf(0, 0, 0, 1, 9, 16))
+      annex(byteArrayOf(0)), annex(idr) + byteArrayOf(0, 0, 1), byteArrayOf(0, 0, 0, 1, 9, 16),
+      byteArrayOf(0, 0, 1) + sps + annex(pps),
+      annex(sps) + annex(byteArrayOf(0x67, 0x42, 0x22)) + annex(pps),
+      annex(sps) + annex(pps) + annex(byteArrayOf(0x68, 0x44)) + annex(idr),
+      annex(sps) + byteArrayOf(0) + byteArrayOf(0, 0, 1, 9, 16))
     repeat(100) {
       val old = LegacyTicketH264EncoderOutputAssembler()
       TicketH264EncoderOutputAssembler().use { new ->
@@ -169,7 +173,7 @@ class MediaParityTest {
     }
   }
 
-  @Test fun closedOwnersRejectEveryOperationBeforeReenteringNativeState() {
+  @Test fun closedOwnersRejectEveryOperationAfterClose() {
     repeat(100) {
       val owner = TicketH264EncoderOutputAssembler()
       owner.accept(ByteArray(512 * 1024), true, true, false)
@@ -180,7 +184,7 @@ class MediaParityTest {
         { owner.reset() }, { owner.consumeOverflowed() }
       )
       calls.forEach { call ->
-        try { call(); fail("closed owner must reject native access") }
+        try { call(); fail("closed owner must reject access") }
         catch (expected: IllegalStateException) { assertEquals("assembler is closed", expected.message) }
       }
     }
@@ -240,7 +244,7 @@ object MediaMeasurements {
         if (index % 2 == 0) { oldTimes += sample(old::frame); newTimes += sample(new::frame) }
         else { newTimes += sample(new::frame); oldTimes += sample(old::frame) }
       }
-      for ((engine, values) in listOf("Legacy" to oldTimes, "Rust" to newTimes)) {
+      for ((engine, values) in listOf("Legacy" to oldTimes, "Java" to newTimes)) {
         val wall = values.map { it.first }.sorted()
         val core = values.map { it.second }.sorted()
         println("$engine 500 64KiB media journeys: success=500 p50_ms=${wall[250]} p95_ms=${wall[475]} cpu_p50_ms=${core[250]}")

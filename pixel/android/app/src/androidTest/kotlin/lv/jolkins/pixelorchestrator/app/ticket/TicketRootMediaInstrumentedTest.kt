@@ -13,19 +13,18 @@ import kotlin.time.Duration.Companion.seconds
 
 @RunWith(AndroidJUnit4::class)
 class TicketRootMediaInstrumentedTest {
-  @Test fun rootHelperUsesInstalledNativeByteContractsAndReleasesEachSession() = runBlocking {
+  @Test fun rootHelperUsesInstalledAssemblerAndFrameContractsAndClosesEachSession() = runBlocking {
     val instrumentation = InstrumentationRegistry.getInstrumentation()
     val product = instrumentation.targetContext.applicationInfo.sourceDir
     val fixture = instrumentation.context.applicationInfo.sourceDir
-    val library = ShellEscaper.singleQuote("$product!/lib/arm64-v8a/libpixel_health.so")
     val result = SuRootExecutor().runScript(
       "CLASSPATH=${ShellEscaper.singleQuote("$product:$fixture")} app_process " +
-        "-Dpixel.media.native.library=$library /system/bin " +
+        "/system/bin " +
         "lv.jolkins.pixelorchestrator.app.ticket.TicketRootMediaFixtureMain",
       12.seconds
     )
-    assertEquals("Root media bytes and native lifetime: ${result.stderr}", 0, result.exitCode)
-    assertTrue(result.stdout.trim().matches(Regex("NATIVE_MEDIA_OK rounds=256 heap_growth_bytes=-?\\d+")))
+    assertEquals("Root media bytes and owner lifetime: ${result.stderr}", 0, result.exitCode)
+    assertEquals("MEDIA_OK rounds=256 assembler=java frame_codec=java", result.stdout.trim())
     instrumentation.sendStatus(0, Bundle().apply { putString("root_media_result", result.stdout.trim()) })
   }
 }

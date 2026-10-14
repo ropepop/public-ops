@@ -52,7 +52,7 @@ Key roles:
 
 - `SupervisorService` receives deploy, boot, start, stop, restart, health, and cleanup actions.
 - The phone UI is one lifecycle-aware Material 3 Compose scroll. It presents state through `DashboardUiState` and typed `DashboardAction` values, while operations that can outlive the Activity run in `SupervisorService` and report back through bounded action results.
-- `OrchestratorFacade` applies component ownership, config writes and runtime mutation order; the existing native library owns redeploy route and acceptance decisions.
+- `OrchestratorFacade` applies component ownership, config writes, runtime mutation order and typed redeploy admission.
 - `RuntimeInstaller` syncs bundled runtime assets and installs component releases.
 - `SupervisorEngine` starts, stops, restarts, and health-checks runtime components.
 - Manual restart starts only after a successful stop. A failed stop saves the existing failed/degraded state and reaches the caller as a failure; an old healthy listener cannot mask it. Cancellation propagates without a normal failure receipt.
@@ -61,7 +61,7 @@ Key roles:
 - `StackStore` persists app-private config and state.
 
 Ticket's rooted start/stop/health entrypoint paths are small exec adapters to
-the existing packaged `pixel-runtime-cleanup` standalone binary. Its native
+the packaged `pixel-runtime-cleanup` Go command in `tools/go`. Its
 `ticket_lifecycle` owner chooses flags, config equality, waits, PID lock
 arbitration and secure-setting restore/readback. POSIX env sourcing and the
 existing Android/network tools perform effects. Original entrypoint basenames
@@ -80,31 +80,46 @@ ordered report and readiness result. POSIX SSH/VPN/DDNS config sourcing,
 Android observation commands and upstream network tools remain effect adapters.
 Full, SSH, VPN and management asset sync publishes the native owner before
 this caller. Local probes remain local; explicit deep probes retain their
-bounded public-IP/banner checks. Report translation remains in the existing
-native general-health owner, with unchanged authentication acceptance policy.
+bounded public-IP/banner checks. Report translation remains in the existing typed Kotlin general-health owner,
+with unchanged authentication acceptance policy.
 
-Redeploy configuration bounds, route metadata, module-health precedence,
-disabled readiness, watched-neighbor ordering, stability windows, timeout and
-rollback/result classifications belong to `redeploy_policy` in the same JNI
-library. Kotlin keeps typed ingress/results and the original coroutine clock,
-probe, delay, logging, installation, stop/start and rollback effect sequence.
-Legacy quiescence probe command builders remain Android root-command adapters;
-native metadata selects them. No extra poller, state store or binary is used.
+## Implementation boundaries
 
-## Native implementation boundaries
+The Android build has two modules: `app` for Android entrypoints and device
+effects, and the pure Kotlin/JVM `runtime-core` for configuration, root-command
+execution, installation, supervision and health. The core retains the existing
+package names, public APIs, serialized data and private persistence paths.
+Private StackStore file I/O and migration/redaction, artifact admission and
+SHA-256 hashing, supervisor state reductions and restart backoff execute in
+Kotlin using the existing typed APIs and platform file/crypto operations.
+General-health probe construction, complete marker admission and snapshot
+decisions also execute directly in Kotlin using the typed configuration and
+result. Redeploy route/config admission, neighbor health stabilization and
+rollback reasons execute directly in the existing typed OrchestratorFacade;
+its mutation, cancellation, install and rollback effect positions are unchanged.
 
-The existing `pixel-health` package owns general-health probe construction and
-marker validation, private StackStore file I/O, supervisor state reductions,
-maintenance date/restart decisions and RAM telemetry admission/retry arithmetic.
+Weekly cleanup calendar and exact-alarm decisions execute directly in Kotlin
+with Java time and the existing Android alarm adapter. No maintenance JNI
+entrypoints remain.
+Telemetry admission, retry arithmetic and bounded RAM queue decisions execute
+directly in the existing typed Kotlin owner. Its external scalar reducer bytes,
+process-only lifetime, current lock, in-flight exclusion and transport effects
+are unchanged; no internal JSON/JNI metadata conversion remains.
 Kotlin retains public DTOs, synchronization, clocks and device calendar conversion,
 controller calls, root/network effects, coroutine scheduling and existing writes.
-The JNI library retains 16-KiB ELF/ZIP alignment. These boundaries add no service,
-state store, polling loop or physical-action authority.
+Ticket capture/codec policy and calibrated action/date/control classifiers execute
+in Java at their existing Android effect boundaries. The app has no separately
+built JNI decision library. The Go root commands keep the existing packaged asset
+and executable paths, and remain outside the JVM core. These boundaries add no
+service, state store, polling loop or physical-action authority.
 
 StackStore uses private same-directory atomic replacement. Corrupt or unreadable
-files load defaults without a repair write; library failures stay visible rather
-than silently resetting configuration. Interrupted temporary files are ignored,
-and a failed write removes only its own staging file. Telemetry selection and
+files load defaults without a repair write. Write failures stay visible and
+preserve the previous destination. Interrupted temporary files are ignored,
+and a failed write removes only its own staging file. Malformed UTF-16 is rejected
+for stored bytes and artifact source paths; supervisor values are never repaired
+by a lossy text conversion. Generic file errors stay bounded while named artifact
+missing-file and access-denied exceptions remain visible. Telemetry selection and
 marking stay atomic under the existing lock, delivery stays outside it, and the
 queue remains memory-only. Weekly cleanup preserves device timezone gaps/overlaps
 and the existing Monday 03:00 alarm with permission-dependent exactness.
@@ -291,3 +306,13 @@ These boundaries are architectural constraints:
 Historical rollout measurements and removed release notes are recoverable through
 [the repository history index](../../../docs/archive/README.md). They do not prove
 the installed version or current device acceptance.
+
+Android cleanup decisions are typed Kotlin inside their existing caller owners:
+NightlyCleanupSupport retains protected active/rollback generations, two newest
+notifier cohorts, report summaries and path-free persistence;
+RuntimeCleanupComponentController retains read-only health/protocol/freshness
+decisions. Their internal JSON/JNI dispatch and NativeCleanupPolicy are removed.
+Existing cleanup locking, preview admission, root commands, cancellation behavior
+and report pruning stay in place. Malformed artifact paths are rejected before
+cleanup. Standalone cleanup target admission and physical effects retain their
+separate owner and require integrated device acceptance.
