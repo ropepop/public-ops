@@ -71,9 +71,14 @@ The eight-tool receipt records the actual Go toolchain and needs no local Docker
 admission step. Tiny remains separate migration work. Their live acceptance and
 deployment observations belong in the cloud acceptance record below.
 
+Deployment reporting now uses Go through the existing launcher and private
+publisher. Its source checks and a real completed-run write/readback passed;
+the four inactive Rust reporter inputs are removed. Logging's database remains
+Rust while its separate TypeScript migration awaits production acceptance.
+
 Ticket's private database sidecar now uses the official TypeScript SDK and Node's
-existing signing facilities, with one bundled executable. The public Rust
-service, database schema, browser bindings and phone remain their current owners.
+existing signing facilities, with one bundled executable. The public service is
+Go; the database, browser bindings and phone retain their current owners.
 A sidecar-only deployment builds and activates that service alone while retaining
 full Ticket validation. Source gates and populated database transition/recovery
 checks passed; production acceptance is recorded with its release below.
@@ -89,7 +94,22 @@ and current database sources are unchanged. Actual Linux receiver execution,
 the standard public-service release and signed-in fresh-browser acceptance passed.
 Production public Ticket now runs Go. The first attempt exercised exact Rust
 rollback after an old curl-only check failed; the corrected existing check uses
-the smaller runtime's wget. Rust source retirement remains a separate step.
+the smaller runtime's wget. The 43 inactive public Rust/build/comparison files
+are removed; current Go/Python behavior checks and immutable rollback images
+remain. Public selection now builds and activates only the public service across
+all profiles, retaining full Ticket diagnostics and validation. Changed companions
+are selected explicitly. Existing negative scans are grouped without dropping
+checks; actual release timings belong in the cloud acceptance record.
+
+The complete Ticket TypeScript database source is checkpointed beside the active
+Rust module. Real local membership, numeric/string and raw-metadata checks passed,
+including defaults, permissions, schedules and view dispatch order. A populated
+Rust-to-TypeScript-to-Rust journey also preserved members, invitations, sessions
+and revocations. This is not a production cutover; populated activity and the
+remaining action/calendar behavior still need acceptance. Keep Rust active until
+affected behavior and production migration pass. Stage only the 38 TypeScript inputs for its
+explicit native `--js-path` publication; never use implicit mixed Cargo/package
+selection. No generated bundle or audit inventory is shared as product source.
 
 Train's complete public runtime, importer and bundle publisher now use Go.
 The active machine builds three executables and public CA trust for the pinned

@@ -105,6 +105,41 @@
       "kind": "application_state",
       "expectedAccess": "private",
       "note": "durable Telegram delivery state and deduplication receipts"
+    },
+    {
+      "database": "ticket-remote-prod-v3",
+      "table": "ticketremote_activation_history",
+      "kind": "application_state",
+      "expectedAccess": "private",
+      "note": "durable activation idempotency and physical-result reconciliation state"
+    },
+    {
+      "database": "ticket-remote-prod-v3",
+      "table": "ticketremote_member_daily_activity",
+      "kind": "application_state",
+      "expectedAccess": "private",
+      "note": "server-time daily account usage aggregate and coverage state"
+    },
+    {
+      "database": "ticket-remote-prod-v3",
+      "table": "ticketremote_member_limit_event",
+      "kind": "application_state",
+      "expectedAccess": "private",
+      "note": "durable registration, opening, and control-code quota admission state"
+    },
+    {
+      "database": "ticket-remote-prod-v3",
+      "table": "ticketremote_vivi_reauth_attempt",
+      "kind": "application_state",
+      "expectedAccess": "public",
+      "note": "privacy-safe explicit reauthentication request status; credentials remain private"
+    },
+    {
+      "database": "train-bot",
+      "table": "trainbot_incident_vote_event",
+      "kind": "application_state",
+      "expectedAccess": "private",
+      "note": "incident vote history used for rolling action admission and account cleanup"
     }
   ]
 }

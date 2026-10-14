@@ -133,9 +133,8 @@ Paused and otherwise uninspectable databases are named and make the default
 result incomplete. `--allow-incomplete` is available only after those databases
 have been deliberately reviewed; it does not waive unknown candidate tables or
 the core contract that exactly one private canonical log-data table must exist.
-The existing launcher builds the locked shared Rust operator package and runs
-its schema-only inventory mode; a Rust toolchain is required. The former Python
-interpreter override is retired. The fixture-backed inventory contract is
+The existing launcher builds the shared Go operator package and runs its
+schema-only inventory mode. The former Python interpreter override is retired. The fixture-backed inventory contract is
 included in `make test`. The last recorded authenticated inventory (September 30)
 was incomplete: paused databases and unclassified candidates remained. That is
 historical evidence, not a current inventory pass; rerun and classify the actual
@@ -152,9 +151,9 @@ SIGKILL and arbitrary grandchildren are not exhaustively proved.
 ## Deployment timing reporter
 
 Use `scripts/report-deployment.sh`. It supports `run-start` and the preferred
-atomic `run-complete` command. Its existing launcher builds the workload-local
-Rust package with the locked dependencies, then runs it. A Rust toolchain is
-required in the source checkout. The reporter defaults to a detached,
+atomic `run-complete` command. Its existing launcher builds the command in the
+shared operations Go module with its pinned dependencies, then runs it at the
+established workload-local path. The reporter defaults to a detached,
 best-effort call and never receives deployment output. The default `spacetime`
 CLI for `https://maincloud.spacetimedb.com` receives the repository publisher
 file through one private config pipe, captured once and reused for retries.
@@ -166,7 +165,7 @@ The repo deployment script prepares the source-fresh reporter once before the
 run starts, then uses its native `clock-millis` command for every phase. It
 starts reporting through `detach-report`, which launches the same executable
 in a new session with `--wait`; bounded retries and network latency stay outside
-the deployment path. Cargo is not invoked per phase or reporting event. Build,
+the deployment path. The Go compiler is not invoked per phase or reporting event. Build,
 clock, and logging failures remain best effort; the standalone reporter's
 `--strict` option returns a failure. The established launcher validates sources
 before execution, so a previous build cannot silently hide edits.

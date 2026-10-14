@@ -583,7 +583,7 @@ for component in $components; do
     logging)
       require_tool go
       module_prepare workloads/operational-logging/spacetimedb
-      cargo_prepare workloads/operational-logging/reporter ;;
+      (cd tools/example.invalid/go && GOENV=off GOFLAGS= GOWORK=off GOTOOLCHAIN=go1.26.7 go mod download) ;;
     infra)
       require_tool go
       (cd tools/example.invalid/go && GOENV=off GOFLAGS= GOWORK=off GOTOOLCHAIN=go1.26.7 go mod download)

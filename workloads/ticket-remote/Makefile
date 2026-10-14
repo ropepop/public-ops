@@ -1,4 +1,4 @@
-.PHONY: test build spacetime-build spacetime-test activation-report spacetime-sidecar-bindings spacetime-sidecar-bindings-check spacetime-sidecar-build spacetime-sidecar-test web-client-install web-client-build client-hdr-real-gpu-serve docker-image-build clean-local
+.PHONY: test build spacetime-build spacetime-test activation-report spacetime-sidecar-bindings spacetime-sidecar-bindings-check spacetime-sidecar-build spacetime-sidecar-test web-client-install web-client-build client-hdr-real-gpu-serve clean-local
 .PHONY: statistics-test
 .PHONY: checkin-test
 .PHONY: invitation-test
@@ -22,7 +22,7 @@ native-test: native-build spacetime-sidecar-build
 	$(MAKE) native-test-fixtures
 
 native-test-fixtures:
-	$(GO) test -mod=readonly -p=1 ./cmd/... ./internal/... ./proof/...
+	$(GO) test -mod=readonly -p=1 ./...
 	env -u MAKEFLAGS -u MFLAGS -u CARGO_MAKEFLAGS python3 ./tests/auth_http_journeys.py ./bin/ticket-remote
 	env -u MAKEFLAGS -u MFLAGS -u CARGO_MAKEFLAGS python3 ./tests/monitoring_http_journeys.py ./bin/ticket-remote
 	env -u MAKEFLAGS -u MFLAGS -u CARGO_MAKEFLAGS python3 ./tests/activity_http_journeys.py ./bin/ticket-remote
@@ -93,14 +93,6 @@ web-client-build:
 
 client-hdr-real-gpu-serve:
 	cd ./web-client && npm run test:client-hdr-real-gpu:serve
-
-docker-image-build:
-	@set --; \
-	if [ -n "$${CODEX_PROXY_CERT:-}" ]; then \
-	  [ -r "$$CODEX_PROXY_CERT" ] && [ -r /etc/ssl/certs/ca-certificates.crt ] || { echo 'The supplied build CA and combined system trust bundle must be readable' >&2; exit 1; }; \
-	  set -- --secret "id=proxy_ca,src=$$CODEX_PROXY_CERT" --secret id=proxy_ca_bundle,src=/etc/ssl/certs/ca-certificates.crt; \
-	fi; \
-	docker build "$$@" -f ../../infra/example.invalid/docker/images/ticket-remote.Dockerfile -t example.invalid/ticket-remote:dev ../../
 
 clean-local:
 	rm -rf ./bin ./spacetimedb/node_modules ./spacetimedb/dist ./web-client/node_modules ./web-client/src/generated ./spacetime-sidecar/dist ./spacetime-sidecar/node_modules

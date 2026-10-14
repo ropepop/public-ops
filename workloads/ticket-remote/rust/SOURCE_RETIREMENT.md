@@ -1,32 +1,32 @@
-# Ticket server source and comparison boundary
+# Ticket source and comparison boundary
 
-The current server and Docker image build Rust. `make build` writes
-`bin/ticket-remote`; `make test` covers native process, authentication, HTTP,
-browser, database-module and sidecar checks. Only the four current
-`internal/web/{static,diagnostic,pwa,welcome}` asset directories are embedded.
+The accepted public server is Go in `cmd/ticket-remote/` and `internal/`.
+`make build` writes `bin/ticket-remote`; `make test` exercises current Go process,
+authentication, HTTP, browser, database-module and private SDK owners. The
+existing deployment owner builds the Linux program locally and ships its checked
+program, public CA trust and small manifest to the pinned Alpine runtime.
 
-The accepted Go implementation is frozen at
-`645ca9031b4a89ad3848591127fbae060bac72d5`.
-`rust/tests/legacy_go.py` materializes its complete module, command, packages,
-metadata helper and browser assets in an owned temporary tree. Compatibility
-fixtures and `make legacy-test` use that immutable boundary. Missing history
-fails the test; do not replace it with current or rewritten source.
+The inactive public Rust package, its comparison helpers and Rust Docker recipe
+were retired after source, production, signed-in browser and exact rollback
+acceptance. They remain recoverable at shared revision
+`4282c59fd0722dd07ba257bc63c4e1a3a2ea1b76` under their original
+`workloads/ticket-remote/rust/` paths. The earlier accepted Go comparison module
+remains at `645ca9031b4a89ad3848591127fbae060bac72d5`.
+These exact Git references preserve meaningful historical authorities without
+keeping a second normal build route. Do not substitute current source when
+reconstructing an old comparison.
 
-The synthetic Go authorization and standard-library push receiver remain test
-support and are not shipped in the Rust image. Authentication comparison builds
-Go for AMD64, matching the production host: overflowing JWT numbers differ under
-Go ARM64. ARM Macs need the appropriate executable support for that comparison.
-The pinned Go toolchain remains a test dependency.
+The current complete Rust database package in `spacetimedb/`, private SDK sources
+and generated bindings, browser source/assets and all durable application data
+retain their separate owners. Current behavioral Python journeys live in
+`tests/`; read-only report proof remains in `rust/tests/operator_reports_e2e.py`.
+The distinct `rust/tests/executable_contract.rs` source is retained pending its
+own contract review; it is historical evidence, not a current executable gate.
+No obsolete Cargo or comparison route is kept to run it.
 
-Read-only operator reports run as subcommands of the existing native executable;
-see [report contracts](OPERATOR_REPORTS_VERIFICATION.md). Deployment/bootstrap
-scripts remain operator tools, upstream transport/platform binaries retain their
-own boundaries, and browser build scripts remain the asset-building owner.
-There is no claim that every first-party script or Pixel Kotlin policy is Rust.
-
-Source retirement is distinct from runtime deployment and live acceptance.
-Historical binary/image identities, measured comparisons, source-size totals,
-and exact rollback receipts are recoverable through the
-[history index](../../../docs/archive/README.md). Do not infer a current deployed
-version, preserved rollback image or live account/device acceptance from those
-dated records. Current product limits are in [CURRENT.md](../CURRENT.md).
+Read-only operator reports use the current Go executable;
+see [report contracts](OPERATOR_REPORTS_VERIFICATION.md).
+Source retirement deletes no immutable release, image, deployment history or
+rollback admission. Those retain their exact verified identities and existing
+owner. Current limits are in [CURRENT.md](../CURRENT.md); dated proof is
+recoverable through the [history index](../../../docs/archive/README.md).

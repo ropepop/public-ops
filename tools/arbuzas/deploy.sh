@@ -4547,7 +4547,6 @@ prepare_remote_release_image_aliases() {
       train_bot=example.invalid/train-bot \
       satiksme_bot=example.invalid/satiksme-bot \
       ticket_phone_bridge=example.invalid/ticket-phone-bridge \
-      ticket_remote=example.invalid/ticket-remote \
       qbittorrent=example.invalid/qbittorrent; do
       service_name=\${service_image%%=*}
       image_repository=\${service_image#*=}
@@ -4659,7 +4658,6 @@ release_image_recipe() {
     train_bot) printf 'example.invalid/train-bot infra/example.invalid/docker/images/train-bot.Dockerfile .\n' ;;
     satiksme_bot) printf 'example.invalid/satiksme-bot infra/example.invalid/docker/images/satiksme-bot.Dockerfile .\n' ;;
     ticket_phone_bridge) printf 'example.invalid/ticket-phone-bridge infra/example.invalid/docker/images/ticket-phone-bridge.Dockerfile .\n' ;;
-    ticket_remote) printf 'example.invalid/ticket-remote infra/example.invalid/docker/images/ticket-remote.Dockerfile .\n' ;;
     qbittorrent) printf 'example.invalid/qbittorrent infra/example.invalid/docker/images/qbittorrent.Dockerfile .\n' ;;
     qbittorrent_housekeeper) printf 'example.invalid/qbittorrent-housekeeper workloads/qbittorrent-housekeeper/Dockerfile workloads/qbittorrent-housekeeper\n' ;;
     tuvuma) printf 'example.invalid/tuvuma workloads/tuvuma/Dockerfile workloads/tuvuma\n' ;;
@@ -5844,28 +5842,9 @@ validate_remote_ticket_remote_workload_health() {
       trap \"rm -f \\\"\${app_js}\\\"\" EXIT
       cat > \"\${app_js}\"
       test -s \"\${app_js}\"
-      grep -aE \"claim-dialog|confirmClaim\" \"\${binary}\" >/dev/null && exit 1
-      grep -aE \"mozBrightness|AmbientLightSensor|screen\\\\.brightness|setBrightness\" \"\${binary}\" >/dev/null && exit 1
-      grep -aE \"ticket_remote_spacetime_token|ticket_remote_pkce\" \"\${binary}\" >/dev/null && exit 1
-      grep -aF \"send({ type: '\\''tap'\\'', x: options.tap.x\" \"\${binary}\" >/dev/null && exit 1
-      grep -aF \"snapTarget: '\\''control_code_button'\\''\" \"\${binary}\" >/dev/null && exit 1
-      grep -aF \"type: '\\''quick_claim_tap'\\''\" \"\${binary}\" >/dev/null && exit 1
-      grep -aF \"runControlMutation\" \"\${binary}\" >/dev/null && exit 1
-      grep -aF \"claimControl()\" \"\${binary}\" >/dev/null && exit 1
-      grep -aF \"releaseControl(\" \"\${binary}\" >/dev/null && exit 1
-      grep -aF \"revokeControl(\" \"\${binary}\" >/dev/null && exit 1
-      grep -aF \"inputQueueLimit = 30\" \"\${binary}\" >/dev/null && exit 1
-      grep -aF \"inputDrainDelayMs = 35\" \"\${binary}\" >/dev/null && exit 1
-      grep -aF \"RTCPeerConnection\" \"\${app_js}\" >/dev/null && exit 1
-      grep -aF \"webrtc_ice_config\" \"\${app_js}\" >/dev/null && exit 1
-      grep -aF \"webrtcVideo\" \"\${app_js}\" >/dev/null && exit 1
-      grep -aF \"iceTransportPolicy\" \"\${app_js}\" >/dev/null && exit 1
-      grep -aF \"Savieno WebRTC video\" \"\${app_js}\" >/dev/null && exit 1
-      grep -aF \"TURN\" \"\${app_js}\" >/dev/null && exit 1
-      grep -aF \"legacy_frame_in_tsf2_stream\" \"\${app_js}\" >/dev/null && exit 1
-      grep -aF \"version: '\\''legacy'\\''\" \"\${app_js}\" >/dev/null && exit 1
-      grep -aF \"configuredFrameEnvelope\" \"\${app_js}\" >/dev/null && exit 1
-      grep -aF \"|| '\\''legacy'\\''\" \"\${app_js}\" >/dev/null && exit 1
+      grep -aE -e \"claim-dialog|confirmClaim\" -e \"mozBrightness|AmbientLightSensor|screen\\\\.brightness|setBrightness\" -e \"ticket_remote_spacetime_token|ticket_remote_pkce\" \"\${binary}\" >/dev/null && exit 1
+      grep -aF -e \"send({ type: '\\''tap'\\'', x: options.tap.x\" -e \"snapTarget: '\\''control_code_button'\\''\" -e \"type: '\\''quick_claim_tap'\\''\" -e \"runControlMutation\" -e \"claimControl()\" -e \"releaseControl(\" -e \"revokeControl(\" -e \"inputQueueLimit = 30\" -e \"inputDrainDelayMs = 35\" \"\${binary}\" >/dev/null && exit 1
+      grep -aF -e \"RTCPeerConnection\" -e \"webrtc_ice_config\" -e \"webrtcVideo\" -e \"iceTransportPolicy\" -e \"Savieno WebRTC video\" -e \"TURN\" -e \"legacy_frame_in_tsf2_stream\" -e \"version: '\\''legacy'\\''\" -e \"configuredFrameEnvelope\" -e \"|| '\\''legacy'\\''\" \"\${app_js}\" >/dev/null && exit 1
       # Rust may lower these literal comparisons into machine instructions.
       # Prove the retired HTTP contract instead of searching executable bytes.
       for retired_route in request close; do
@@ -5880,12 +5859,9 @@ validate_remote_ticket_remote_workload_health() {
       grep -aF \"control_code_request\" \"\${binary}\" >/dev/null
       grep -aF \"generate_control_code\" \"\${binary}\" >/dev/null && exit 1
       grep -aF \"requestControlCode\" \"\${binary}\" >/dev/null
-      grep -aF \"navigator.wakeLock.request\" \"\${binary}\" >/dev/null && exit 1
-      grep -aF \"requestFullscreen\" \"\${binary}\" >/dev/null && exit 1
-      grep -aF \"toolbarCollapseAnchorPx\" \"\${binary}\" >/dev/null && exit 1
+      grep -aF -e \"navigator.wakeLock.request\" -e \"requestFullscreen\" -e \"toolbarCollapseAnchorPx\" \"\${binary}\" >/dev/null && exit 1
       grep -aF -- \"--ticket-viewport-height\" \"\${binary}\" >/dev/null
-      grep -aF \"gesturechange\" \"\${binary}\" >/dev/null && exit 1
-      grep -aF \"dblclick\" \"\${binary}\" >/dev/null && exit 1
+      grep -aF -e \"gesturechange\" -e \"dblclick\" \"\${binary}\" >/dev/null && exit 1
       grep -aF \"touch-action: pan-y\" \"\${binary}\" >/dev/null
       grep -aF \"VideoDecoder\" \"\${binary}\" >/dev/null
       grep -aF \"EncodedVideoChunk\" \"\${binary}\" >/dev/null

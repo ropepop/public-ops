@@ -117,10 +117,7 @@ func servicePlan(args []string) (string, string) {
 			targets = serviceGroups[2]
 		case "ticket_remote":
 			group = 3
-			targets = serviceGroups[3]
-			if profile == "fast" {
-				targets = []string{"ticket_remote"}
-			}
+			targets = []string{"ticket_remote"}
 		case "ticket_remote_spacetime_sidecar":
 			group = 3
 			targets = []string{"ticket_remote_spacetime_sidecar"}

@@ -44,8 +44,9 @@ inside `spacetime-sidecar/`; public browser bindings keep their existing pruning
 The existing deployment owner builds the Linux program on the active development
 machine and sends it with public CA trust and the small component manifest for
 the pinned Alpine runtime. The server verifies and runs it; it does not compile.
-The previous Rust source and release are retained through the first Go cutover;
-see [the historical comparison record](rust/SOURCE_RETIREMENT.md).
+The inactive public Rust compiler and comparison routes have been retired after
+the accepted Go cutover. Their exact source remains in Git; immutable historical
+images remain available for rollback. See [the source and comparison boundary](rust/SOURCE_RETIREMENT.md).
 
 The reusable real-GPU HDR check lives at `web-client/client-hdr-real-gpu.html`. Serve that directory from localhost in a browser with WebGPU enabled; it renders and reads back the internal 1x identity patch plus the 2x, 3x, 4x, 5x, and 6x user-selectable patches through both the linear-canvas and encoded-sRGB paths. This verifies the GPU signal values, not physical display brightness.
 

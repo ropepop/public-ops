@@ -23,10 +23,18 @@ for each task; a historical release number is not current-state proof.
 
 The public server source is Go; its private Spacetime SDK sidecar is TypeScript/Node.
 The Go public service has passed source, production and signed-in browser
-acceptance. Retained Rust source and its immutable release remain available for
-the separate source-retirement and rollback work.
+acceptance. Previous public Rust source is recoverable from Git; immutable
+retained releases keep their verified rollback identities. The durable database
+module remains Rust until its separate accepted cutover.
 Edit browser sources, never generated bundles.
 Server and Pixel releases are separate deployment targets.
+
+The database's Rust producer remains active. A complete TypeScript source
+checkpoint is stored alongside it; local metadata and selected real-runtime
+checks and a selected populated upgrade/rollback passed. Remaining action,
+activity, calendar and production acceptance are pending.
+Use a finite TypeScript-only stage and explicit `--js-path` when testing that
+candidate; implicit module selection still chooses the retained Rust package.
 
 ## Current behavior
 

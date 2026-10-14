@@ -3,10 +3,8 @@ set -uo pipefail
 
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 package_dir="${script_dir}/../reporter"
-# The established command remains available from a source checkout. Cargo's
-# dependency checks prevent a previously built reporter from hiding source edits.
-if ! cargo build --quiet --locked --release --manifest-path "${package_dir}/Cargo.toml" \
-  --target-dir "${package_dir}/target" -j1; then
+# Keep the established command and source-fresh build, using the existing Go owner.
+if ! make -s -C "${script_dir}/../../../tools/example.invalid/go" build-deployment-reporter; then
   for argument in "$@"; do
     if [[ "${argument}" == --strict ]]; then
       printf 'operational deployment reporter: native build unavailable\n' >&2

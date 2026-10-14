@@ -4,7 +4,7 @@ build:
 	spacetime build
 
 reporter-build:
-	cargo build --locked --release --manifest-path ./reporter/Cargo.toml -j1
+	$(MAKE) -C ../../tools/example.invalid/go build-deployment-reporter
 
 reporter-test: reporter-build
 	bash ./scripts/report-deployment_test.sh

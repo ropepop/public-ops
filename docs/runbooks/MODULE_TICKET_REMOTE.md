@@ -53,7 +53,9 @@ Run from the ops root, with the intended release identity:
 ./tools/example.invalid/deploy.sh validate --services ticket_remote --release-id "<release-id>" --ssh-host example.invalid --ssh-user ropepop
 ```
 
-The selector includes the bridge, sidecar, web service and tunnel. There is no
+This builds and activates only the public web service, while standard and full
+validation still check the bridge, sidecar, web service and tunnel. Select each
+changed companion explicitly; initial setup must select all four. There is no
 server HDR transformer. The bridge alone owns the read-only Android ADB keys
 and reaches the Pixel over private Tailscale/ADB. Preserve the `example.invalid` Compose
 project, private networks and single public ingress. Phone releases follow
@@ -79,8 +81,8 @@ No separate trust bundle is carried: Node uses its public certificate roots.
 This activates only the sidecar while retaining full standard Ticket
 health, privacy, ingress and consumer checks. The unchanged public image keeps
 its original release headers and container identity; compare those with its
-saved release rather than assigning the new sidecar release to it. Explicit
-public or mixed selections retain their ordinary scope.
+saved release rather than assigning the new sidecar release to it. Mixed
+selections build and activate only their selected Ticket components.
 
 After deployment, complete the host mirror audit/reconciliation and scoped
 source handover described in the cloud runbook. A pushed commit does not prove

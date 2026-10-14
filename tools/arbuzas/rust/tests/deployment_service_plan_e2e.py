@@ -97,18 +97,22 @@ def outcome(result):
 
 
 def current_expected(result, case, legacy=False):
-    # The sidecar now activates alone; unchanged public consumers still receive
-    # the Ticket group's standard checks and keep their original image identity.
+    # Public and sidecar selections activate alone while keeping full Ticket checks.
     # Explicit mixed selections can change first-seen order, so compare only
-    # membership for the two intentionally changed rows; other rows stay exact.
-    if result.returncode == 0 and case[0] in ('standard', 'full') and 'ticket_remote_spacetime_sidecar' in case[1:]:
+    # membership for the four intentionally changed rows; other rows stay exact.
+    requested = set(case[1:])
+    if result.returncode == 0 and case[0] in ('standard', 'full') and requested & {'ticket_remote', 'ticket_remote_spacetime_sidecar'}:
         lines = []
         for line in result.stdout.decode().splitlines():
             key, value = line.split('\t', 1)
-            if key in ('compose', 'build'):
+            if key in ('compose', 'build', 'pull', 'tunnels'):
                 services = value.split()
-                if legacy and 'ticket_remote' not in case[1:]:
-                    services = [service for service in services if service != 'ticket_remote']
+                if legacy:
+                    if 'ticket_remote' in requested:
+                        companions = {'ticket_phone_bridge', 'ticket_remote_spacetime_sidecar', 'ticket_remote_tunnel'}
+                        services = [service for service in services if service not in companions or service in requested]
+                    else:
+                        services = [service for service in services if service != 'ticket_remote']
                 value = ' '.join(sorted(services))
             lines.append(key + '\t' + value)
         result.stdout = ('\n'.join(lines) + '\n').encode()
@@ -186,9 +190,10 @@ def main():
                 if b' up -d ' in line:
                     assert b'--no-build --pull never' in line
             assert len(calls.read_text().splitlines()) == 1, (case, calls.read_text())
-            if case == ('standard', 'ticket_remote_spacetime_sidecar'):
+            if case[0] in ('standard', 'full') and len(case) == 2 and case[1] in ('ticket_remote', 'ticket_remote_spacetime_sidecar'):
                 plan = dict(line.split('\t', 1) for line in expected.splitlines())
-                assert plan['compose'] == plan['build'] == 'ticket_remote_spacetime_sidecar'
+                assert plan['compose'] == plan['build'] == case[1]
+                assert plan['pull'] == plan['tunnels'] == ''
                 assert plan['validation'] == '0 0 0 1 0 0 0 0 0'
                 assert plan['diagnostic'] == 'ticket_phone_bridge ticket_remote_spacetime_sidecar ticket_remote ticket_remote_tunnel'
                 activated = []
@@ -196,8 +201,8 @@ def main():
                     if b' up -d ' not in line: continue
                     arguments = shlex.split(line.decode())
                     activated.extend(arguments[arguments.index('--no-deps') + 1:])
-                assert activated == ['ticket_remote_spacetime_sidecar'], activated
-                print('PASS intentional standard sidecar-only image/activation with full Ticket diagnostics and validation', flush=True)
+                assert activated == [case[1]], activated
+                print(f'PASS intentional {case[0]} {case[1]}-only image/activation with full Ticket diagnostics and validation', flush=True)
             generated += 1
         print(f'PASS {generated} selected artifact/activation journeys; no server builds and exactly one native plan each', flush=True)
 

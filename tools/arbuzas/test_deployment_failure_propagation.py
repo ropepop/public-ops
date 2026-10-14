@@ -432,7 +432,7 @@ run_timed_phase build_images prepare_local_release_artifacts
             "tools/example.invalid/rust/tests/example.py": b"developer test\n",
             "workloads/shared-go/example.go": b"shared compiler source\n",
             "workloads/shared-rust/example.rs": b"shared compiler source\n",
-            "workloads/ticket-remote/rust/src/main.rs": b"application compiler source\n",
+            "workloads/ticket-remote/cmd/ticket-remote/main.go": b"application compiler source\n",
             "workloads/ticket-remote/web-client/example.test.mjs": b"developer test\n",
             "workloads/ticket-remote/README.md": b"developer guide\n",
             "workloads/satiksme-bot/internal/web/static/live-client.js": b"embedded image asset\n",
@@ -490,8 +490,8 @@ remote_shell() { local script="${1//$UPLOADED_PATH/$ARCHIVE}"; bash -euo pipefai
         asset = "workloads/ticket-remote/internal/web/static/app.js"
         (overlay / asset).parent.mkdir(parents=True)
         (overlay / asset).write_bytes(b"replacement served asset\n")
-        (overlay / "workloads/ticket-remote/rust").mkdir()
-        (overlay / "workloads/ticket-remote/rust/Cargo.toml").write_bytes(b"local build input\n")
+        (overlay / "workloads/ticket-remote/cmd").mkdir()
+        (overlay / "workloads/ticket-remote/cmd/main.go").write_bytes(b"local build input\n")
         prior_asset_inode = (complete / asset).stat().st_ino
         current = root / "current"
         current.symlink_to(complete, target_is_directory=True)
@@ -519,7 +519,7 @@ run_timed_phase upload_release copy_fast_release_overlay_to_remote
                 continue
             check((candidate / name).is_file() and (candidate / name).read_bytes() == payload,
                   f"fast overlay lost retained runtime file: {name}")
-        check(not (candidate / "workloads/ticket-remote/rust").exists(), "fast delivery included compiler input")
+        check(not (candidate / "workloads/ticket-remote/cmd").exists(), "fast delivery included compiler input")
         check(not (candidate / stale_asset).exists(), "fast delivery retained Train's retired live asset")
         check((overlay_native / operator).read_bytes() == b"replacement operator\n", "fast packing changed local operator output")
 

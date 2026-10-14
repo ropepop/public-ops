@@ -47,8 +47,11 @@ def main():
         package = root / "workloads/operational-logging/reporter"
         (package / "src").mkdir(parents=True)
         (package / "target/release").mkdir(parents=True)
-        for relative in ("src/main.rs", "Cargo.toml", "Cargo.lock", "usage.txt"):
-            shutil.copy2(PACKAGE / relative, package / relative)
+        module = root / "tools/example.invalid/go"
+        command = module / "cmd/operational-deployment-report"
+        command.mkdir(parents=True)
+        for relative in ("go.mod", "go.sum", "Makefile", "cmd/operational-deployment-report/main.go", "cmd/operational-deployment-report/usage.txt"):
+            shutil.copy2(REPO / "tools/example.invalid/go" / relative, module / relative)
         scripts = package.parent / "scripts"
         scripts.mkdir()
         launcher = scripts / "report-deployment.sh"
@@ -69,27 +72,27 @@ def main():
         assert rows[0] == str(binary) and rows[1].isdigit()
         counted_bin = root / "counted-compiler"
         counted_bin.mkdir()
-        counted_cargo = counted_bin / "cargo"
-        counted_cargo.write_text('#!/bin/sh\nprintf "call\\n" >> "$CLOCK_BUILD_COUNTER"\nexec "$CLOCK_REAL_CARGO" "$@"\n')
-        counted_cargo.chmod(0o755)
+        counted_go = counted_bin / "go"
+        counted_go.write_text('#!/bin/sh\nprintf "call\\n" >> "$CLOCK_BUILD_COUNTER"\nexec "$CLOCK_REAL_GO" "$@"\n')
+        counted_go.chmod(0o755)
         counter = root / "build-count"
         rows = run('deployment_timing_prepare_clock; for read in 1 2 3 4 5 6 7 8; do deployment_timing_now_millis; printf "\\n"; done',
                    {"PATH": str(counted_bin) + os.pathsep + os.environ["PATH"],
-                    "CLOCK_BUILD_COUNTER": str(counter), "CLOCK_REAL_CARGO": shutil.which("cargo")})
+                    "CLOCK_BUILD_COUNTER": str(counter), "CLOCK_REAL_GO": shutil.which("go")})
         assert len(rows) == 8 and all(row.isdigit() for row in rows)
         assert counter.read_text().splitlines() == ["call"]
         # Compiler unavailability never changes the operation's success.
         fake_bin = root / "missing-compiler"
         fake_bin.mkdir()
-        fake_cargo = fake_bin / "cargo"
-        fake_cargo.write_text("#!/bin/sh\nexit 7\n")
-        fake_cargo.chmod(0o755)
+        fake_go = fake_bin / "go"
+        fake_go.write_text("#!/bin/sh\nexit 7\n")
+        fake_go.chmod(0o755)
         started = time.monotonic()
         rows = run('deployment_timing_prepare_clock; printf "%s\\n" "${DEPLOYMENT_TIMING_CLOCK_BIN}"; deployment_timing_now_millis',
                    {"PATH": str(fake_bin) + os.pathsep + os.environ["PATH"]})
         assert rows[0] == "" and rows[1].isdigit() and time.monotonic() - started < .5
         # Source edits must be rebuilt before the native clock is selected.
-        with (package / "src/main.rs").open("a") as output:
+        with (command / "main.go").open("a") as output:
             output.write("\n// owned source-freshness fixture\n")
         previous = binary.stat().st_mtime_ns
         rows = run('deployment_timing_prepare_clock; printf "%s\\n" "${DEPLOYMENT_TIMING_CLOCK_BIN}"')

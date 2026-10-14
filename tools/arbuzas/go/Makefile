@@ -58,3 +58,7 @@ image-qbittorrent: build-arbuzas-qbittorrent-runtime-linux
 
 image-phone-bridge: build-arbuzas-ticket-phone-bridge-linux
 	cd ../../.. && docker build --platform linux/amd64 -f infra/example.invalid/docker/images/ticket-phone-bridge.Dockerfile -t example.invalid/ticket-phone-bridge:dev .
+
+.PHONY: build-deployment-reporter
+build-deployment-reporter:
+	GOOS= GOARCH= go build -mod=readonly -buildvcs=false -trimpath -ldflags='-s -w -X "main.envSh=$(abspath ../../../tools/cloud/env.sh)"' -o ../../../workloads/operational-logging/reporter/target/release/operational-deployment-report ./cmd/operational-deployment-report

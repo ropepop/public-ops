@@ -94,7 +94,7 @@ def main():
             wait(capture.with_suffix('.pid').exists);os.killpg(p.pid,signal.SIGTERM);assert p.wait(3) in (-15,143)
             time.sleep(.1);assert len(capture.read_text().splitlines())==1 and not capture.with_suffix('.done').exists()
         # A compiler failure also remains isolated from the deployment.
-        fake_bin=root/'build-failure';fake_bin.mkdir();cargo=fake_bin/'cargo';cargo.write_text('#!/bin/sh\nexit 7\n');cargo.chmod(0o755)
+        fake_bin=root/'build-failure';fake_bin.mkdir();go=fake_bin/'go';go.write_text('#!/bin/sh\nexit 7\n');go.chmod(0o755)
         for strict in (False,True):
             p=subprocess.run([str(launcher),*BASE,*(['--strict'] if strict else [])],env={**env,'PATH':str(fake_bin)+os.pathsep+env['PATH']},capture_output=True,timeout=5)
             assert p.returncode==int(strict) and b'native build unavailable' in p.stderr

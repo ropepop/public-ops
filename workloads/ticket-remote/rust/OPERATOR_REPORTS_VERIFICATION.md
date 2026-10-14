@@ -2,7 +2,7 @@
 
 The existing `ticket-remote` executable handles `activation-report` and
 `trace-spacetime` before loading server runtime. Existing script entrypoints
-build it through Cargo's cache, then exec that subcommand:
+build it through the existing pinned Go native owner, then exec that subcommand:
 
 ```sh
 ./scripts/report-activation-ledger.sh --help

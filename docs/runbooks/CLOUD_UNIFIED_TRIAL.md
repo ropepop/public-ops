@@ -62,8 +62,49 @@ The separate complete private Ticket TypeScript database candidate passed its
 cached typecheck/build/native-generation POC in **2.040467 s**: **0.923201 /
 0.817270 / 0.285926 s** respectively. Its actual bundle is 1,866,746 bytes;
 native generated output retains all 62 table names, 27 views and compound-index
-definitions. This is not runtime, populated migration, rollback or deployment
-acceptance; production still uses the existing database.
+definitions. Subsequent complete-module native membership/removal/reconnect
+passed in **2.017956 s**. The composed source checkpoint passed typecheck,
+build, 13 native numeric/string cases and raw descriptor capture in **3.639476 s**,
+including cleanup: **0.933627 / 0.804409 / 1.895437 s**. Its 1,867,753-byte bundle
+is `ced661883c107d685e35347850ab2fe472b2ea1a2b5f38c26dae781b581b4319`.
+Canonical metadata matches Rust: 62 tables/629 columns, 31 defaults, privacy,
+constraints, sequences, six schedules, 93 reducers/three lifecycles, 78 original
+domain types and 27 views including dispatch order. The SDK's additional argument
+products are unchanged. Integer-string relay compatibility was repaired after a
+real pre-fix failure; command versions remain numeric-only. Only 38 source inputs
+are saved; the unused audit inventory stays outside product source. Production
+still uses Rust. A subsequent existing real-login journey completed populated
+Rust-to-TypeScript-to-Rust update/rollback in **3.639233 s**, including cleanup;
+TS build/update/rollback were **0.839026 / 0.196336 / 0.167331 s**. Its whole
+execution window was **141.468126 s**, including a failed snapshot alignment and
+correction; that is separate from the aligned journey clock. All 145 original
+HTTP checks passed. Two members/one invitation survived update, and three
+members/one invitation survived rollback, with preserved sessions and revocation.
+Activity had zero rows. Native action-finalizer/calendar, populated activity and
+post-retirement action-ID fencing, full populated coverage and production behavior
+remain separate unfinished acceptance.
+
+### Public deployment scope and reporting cleanup
+
+The current public selector builds/activates only `ticket_remote`, while all
+four Ticket services retain standard/full validation. Changed companions and
+first setup remain explicit selections. This removes an unnecessary bridge
+image build/export from ordinary public edits. Archive size and live timing need
+the subsequent actual release; the old 43 MB payload attribution remains a
+hypothesis until inspected. The guard groups equivalent negative scans while
+retaining all patterns, required checks and both HTTP 410 checks.
+
+| Operation | Mac | Cursor | Codex | Qualification |
+| --- | ---: | --- | --- | --- |
+| Ticket source profile after cleanup | **144.181844 s** | Not measured | Not measured | Exit 0; all 108 browser cases and current Go/HTTP/database owners passed. |
+| Infrastructure profile after scope/guard changes | **203.492292 s** | Not measured | Not measured | Exit 0; existing artifact, selector, activation and rollback checks passed. Ran concurrently with Ticket. |
+| Go reporting source profile | **17.190461 s** | Not measured | Not measured | Exit 0; current CLI/retry/detach/clock/inventory and active Rust database checks passed. |
+| Real completed-check report / bounded readback | **2.530079 / 1.076903 s** | Not measured | Not measured | Go reporter exit 0; its own run and phase observed with exact 17,190 ms values, no unrelated rows read. |
+
+The 43 inactive public Rust files and four inactive reporter Rust inputs are
+removed after their accepted replacement checks. Current behavior fixtures and
+immutable release recovery remain. These source-check clocks use retained caches
+and are not build timings or matched provider speed pairs.
 
 ### Android Go/JVM source checkpoint
 
