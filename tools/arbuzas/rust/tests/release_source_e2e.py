@@ -280,6 +280,7 @@ with tempfile.TemporaryDirectory(prefix="release-source-e2e-", dir="/tmp") as di
         "workloads/ticket-remote/.env",
         "workloads/ticket-remote/state/synthetic.json",
         "workloads/ticket-remote/web-client/src/generated/synthetic.ts",
+        "workloads/ticket-remote/spacetime-sidecar/dist/ticket-remote-spacetime-sidecar",
         "workloads/train-bot/data/schedules/synthetic.json",
         "tools/example.invalid/rust/target/synthetic",
         "tools/example.invalid/go/bin/arbuzas-memory-report",

@@ -535,7 +535,7 @@ for component in $components; do
       if [[ "$component" == ticket ]]; then
         require_tool go # Frozen Go comparisons remain part of native-test.
         cargo_prepare workloads/ticket-remote/rust
-        cargo_prepare workloads/ticket-remote/spacetime-sidecar
+        npm_prepare workloads/ticket-remote/spacetime-sidecar
       fi ;;
     train|satiksme)
       requests_prepare

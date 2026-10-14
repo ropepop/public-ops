@@ -5,7 +5,7 @@
   "scope_policy": {
     "included": [
       "Ticket Remote production runtime, browser source, build source, and static source assets",
-      "Ticket Remote Rust HTTP runtime, SpacetimeDB module and Rust sidecar hand-written source",
+      "Ticket Remote Rust HTTP runtime, SpacetimeDB module and TypeScript sidecar hand-written source",
       "dedicated example.invalid Ticket bridge and container source",
       "Pixel Ticket Android runtime, dedicated Rust media/visual/checkpoint/command source, native keyboard helper, and runtime shell assets",
       "dedicated Pixel Ticket browser, setup, deployment, and health-monitor source"
@@ -63,7 +63,7 @@
         {
           "label": "sidecar-runtime",
           "prefix": "workloads/ticket-remote/spacetime-sidecar/src/",
-          "extensions": [".rs"]
+          "extensions": [".rs", ".ts"]
         },
         {
           "label": "browser-source",

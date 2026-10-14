@@ -2771,6 +2771,7 @@ copy_tree_into_release() {
       --exclude="${path}/data/schedules/*.json" \
       --exclude="${path}/spacetimedb/dist" \
       --exclude="${path}/web-client/dist" \
+      --exclude="${path}/spacetime-sidecar/dist" \
       --exclude='workloads/tuvuma/design' \
       --exclude='workloads/train-bot/internal/web/static/live-client.js' \
       --exclude="${path}/tmp" \

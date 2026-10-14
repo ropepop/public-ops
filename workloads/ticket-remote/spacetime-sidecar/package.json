@@ -1,0 +1,22 @@
+{
+  "name": "ticket-remote-spacetime-sidecar",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "node dist/ticket-remote-spacetime-sidecar",
+    "check": "tsc -p tsconfig.json",
+    "test": "node test/build-preload.mjs && python3 test/http_journeys.py ./dist/ticket-remote-spacetime-sidecar && node test/signing_journeys.mjs"
+  },
+  "engines": {
+    "node": ">=26"
+  },
+  "dependencies": {
+    "spacetimedb": "2.6.1"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12",
+    "typescript": "~5.6.2",
+    "@types/node": "24.19.0"
+  }
+}

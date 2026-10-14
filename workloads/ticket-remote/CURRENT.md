@@ -21,7 +21,8 @@ for each task; a historical release number is not current-state proof.
 | Recovery limits and standby acceptance | [Disaster recovery](../../docs/runbooks/TICKET_REMOTE_DISASTER_RECOVERY.md) |
 | Historical releases, measurements and removed documentation | [Recovery index](../../docs/archive/README.md) |
 
-The server is Rust. The accepted Go baseline remains in Git for migration
+The public server is Rust; its private Spacetime SDK sidecar is TypeScript/Node.
+The accepted Go baseline remains in Git for migration
 comparisons, not production. Edit browser sources, never generated bundles.
 Server and Pixel releases are separate deployment targets.
 

@@ -96,6 +96,25 @@ def outcome(result):
     return result.returncode, result.stdout, result.stderr
 
 
+def current_expected(result, case, legacy=False):
+    # The sidecar now activates alone; unchanged public consumers still receive
+    # the Ticket group's standard checks and keep their original image identity.
+    # Explicit mixed selections can change first-seen order, so compare only
+    # membership for the two intentionally changed rows; other rows stay exact.
+    if result.returncode == 0 and case[0] in ('standard', 'full') and 'ticket_remote_spacetime_sidecar' in case[1:]:
+        lines = []
+        for line in result.stdout.decode().splitlines():
+            key, value = line.split('\t', 1)
+            if key in ('compose', 'build'):
+                services = value.split()
+                if legacy and 'ticket_remote' not in case[1:]:
+                    services = [service for service in services if service != 'ticket_remote']
+                value = ' '.join(sorted(services))
+            lines.append(key + '\t' + value)
+        result.stdout = ('\n'.join(lines) + '\n').encode()
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--native', type=Path, default=ROOT / 'tools/example.invalid/go/bin/arbuzas-deployment-validate-native')
@@ -123,9 +142,9 @@ def main():
         cases += [(profile, *request) for profile in ['fast', 'standard', 'full'] for bad in ['', 'bogus', 'ticket_remote,tiny_vless', 'Train_Bot', 'ticket-remote', 'x\ntrain_bot', '$(touch marker)'] for request in [(bad,), ('train_bot', bad)]]
         cases += [()]
         for index, case in enumerate(cases):
-            expected = execute(['bash', str(oracle), *case])
+            expected = current_expected(execute(['bash', str(oracle), *case]), case, legacy=True)
             got = execute([str(native), 'service-plan', *case])
-            assert outcome(expected) == outcome(got), (case, outcome(expected), outcome(got))
+            assert outcome(expected) == outcome(current_expected(got, case)), (case, outcome(expected), outcome(got))
             if got.returncode == 0:
                 assert len(got.stdout.splitlines()) == 9 and len(got.stdout) < 2048
             else:
@@ -159,7 +178,7 @@ def main():
                 outputs.append((outcome(result), effect_file.read_bytes()))
             assert outputs[0][0] == outputs[1][0], (case, outputs)
             assert outputs[1][0][0] == 0
-            expected = execute(['bash', str(oracle), *case]).stdout.decode()
+            expected = current_expected(execute(['bash', str(oracle), *case]), case, legacy=True).stdout.decode()
             built = next(row.split('\t', 1)[1].split() for row in expected.splitlines() if row.startswith('build\t'))
             assert len(references.read_text().splitlines()) == len([service for service in built if service != 'qbittorrent_housekeeper']), (case, built, references.read_text())
             assert b' build ' not in outputs[1][1]
@@ -167,6 +186,18 @@ def main():
                 if b' up -d ' in line:
                     assert b'--no-build --pull never' in line
             assert len(calls.read_text().splitlines()) == 1, (case, calls.read_text())
+            if case == ('standard', 'ticket_remote_spacetime_sidecar'):
+                plan = dict(line.split('\t', 1) for line in expected.splitlines())
+                assert plan['compose'] == plan['build'] == 'ticket_remote_spacetime_sidecar'
+                assert plan['validation'] == '0 0 0 1 0 0 0 0 0'
+                assert plan['diagnostic'] == 'ticket_phone_bridge ticket_remote_spacetime_sidecar ticket_remote ticket_remote_tunnel'
+                activated = []
+                for line in outputs[1][1].splitlines():
+                    if b' up -d ' not in line: continue
+                    arguments = shlex.split(line.decode())
+                    activated.extend(arguments[arguments.index('--no-deps') + 1:])
+                assert activated == ['ticket_remote_spacetime_sidecar'], activated
+                print('PASS intentional standard sidecar-only image/activation with full Ticket diagnostics and validation', flush=True)
             generated += 1
         print(f'PASS {generated} selected artifact/activation journeys; no server builds and exactly one native plan each', flush=True)
 

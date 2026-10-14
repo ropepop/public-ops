@@ -38,7 +38,9 @@ make web-client-build
 
 The server runs from `rust/`. `make build` writes the native executable to
 `bin/ticket-remote`; `make test` exercises it along with the browser, database and
-sidecar checks. Migration comparisons use the accepted Go source frozen at
+private TypeScript SDK sidecar checks. Its unpruned generated bindings remain
+inside `spacetime-sidecar/`; public browser bindings keep their existing pruning.
+Migration comparisons use the accepted Go source frozen at
 `645ca9031b4a89ad3848591127fbae060bac72d5`, including its module and asset context.
 `make legacy-test` runs those historical Go tests in a disposable directory.
 Go remains a test tool; the current Docker image builds only the Rust server.
@@ -60,7 +62,7 @@ output private.
 ## Runtime Model
 
 - Streaming time is sampled once per UTC second by the relay after a fresh picture is successfully written to an authenticated account. Concurrent tabs share one account total. Expired or closed streams stop qualifying; one save runs at a time with a two-second timeout, and missed or failed samples are skipped without retries or catch-up. Earlier page-visible totals are retained separately. The browser’s independent activity check now refreshes versions only.
-- Browser failures retain their stage and a fixed error category; raw SDK errors never leave the browser. Reports use the existing authenticated video socket, at most once per reason every 30 seconds after a successful send. Delivery remains best-effort while that socket is unavailable. Statistics calculations live in `spacetimedb/src/member_activity.rs` and `spacetime-sidecar/src/statistics.rs`; `rust/src/pages.rs` serves their existing projection. Schemas and administrative access remain unchanged.
+- Browser failures retain their stage and a fixed error category; raw SDK errors never leave the browser. Reports use the existing authenticated video socket, at most once per reason every 30 seconds after a successful send. Delivery remains best-effort while that socket is unavailable. Statistics calculations live in `spacetimedb/src/member_activity.rs` and `spacetime-sidecar/src/app.ts`; `rust/src/pages.rs` serves their existing projection. Schemas and administrative access remain unchanged.
 
 - General mode: linked users can view the ViVi ticket stream together.
 - Trial invitations and their lookup limits follow the [invitation contract](#invitations-and-lookup-limits) below.

@@ -68,6 +68,13 @@ publication; Netdata, Mesh, the phone bridge, qBittorrent runtime and Tiny remai
 separate migration work. Deployment observations belong in the cloud acceptance
 record below.
 
+Ticket's private database sidecar now uses the official TypeScript SDK and Node's
+existing signing facilities, with one bundled executable. The public Rust
+service, database schema, browser bindings and phone remain their current owners.
+A sidecar-only deployment builds and activates that service alone while retaining
+full Ticket validation. Source gates and populated database transition/recovery
+checks passed; production acceptance is recorded with its release below.
+
 ## Artifact and acceptance contract
 
 Build changed components and affected dependencies only. Keep browser assets,

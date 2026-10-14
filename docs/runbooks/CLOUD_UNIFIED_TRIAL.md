@@ -6,6 +6,42 @@ This table preserves measured outcomes, including failures. Passing a source che
 
 ## Current proof and targets
 
+### Ticket private TypeScript SDK sidecar: source checkpoint
+
+The complete private sidecar now uses official SpacetimeDB SDK 2.6.1 and pinned
+Node 26.9.0. One 251,905-byte executable contains its runtime dependency;
+strictly checked source and locked installation replace its separate Cargo
+compiler/dependency route. Node's signing facilities preserve the existing key,
+issuer, audience, roles and token lifetimes. The public Rust server, database,
+browser and Pixel remain their unchanged owners. A sidecar-only selector now
+builds and activates only that service for every profile, retaining full standard
+Ticket consumer, health, privacy, ingress and OIDC validation.
+
+| Operation | Mac | Cursor | Codex | Qualification |
+| --- | ---: | --- | --- | --- |
+| Required Ticket profile | **121.146439 s** | Not measured | Not measured | One final source gate, including normal real database membership/reconnection, private binding generation, browser/public/module checks and actual HTTP/signing owners. |
+| Required infrastructure profile | **201.190824 s** | Not repeated | Not repeated | Existing artifact, finite producer, source/archive, selector/activation and recovery authorities. |
+| Required logging profile | **20.955817 s** | Not repeated | Not repeated | Existing failure-isolation and reporter checks. |
+| Source footprint owner | **11.903254 s** | Not repeated | Not repeated | Five tests and 46 original/native CLI comparisons; seven handwritten TS files counted, generated bindings excluded. Historical combined footprint cap remains unmet. |
+| Actual Linux ARM64 image build and runtime fixture | **11.954011 / 1.060199 s** | Not measured | Not measured | Natural private producer setup/build and separate runtime observation; first vendor pull excluded. Not AMD64 production or a controlled speed pair. |
+| Bundled executable | **251,905 bytes** | Not measured | Not measured | Clean Mac and actual Linux ARM64 producers agree exactly, SHA-256 `56caee0b0869433421c6b8f706daa9ba4224574499e4b9b593e3c768e6366a50`; excludes Node runtime. |
+
+The shared-source gate passed 28 actual process/SDK assertions and 18 signing
+cases. Retained earlier evidence includes 147 populated Rust-to-TS-to-Rust
+transition checks with the unchanged public service, plus sixteen actual result
+and notification-claim checks at the genuine five-minute monitoring boundary.
+Those synthetic notification checks transmitted no push and contacted no phone.
+Independent connected review found no remaining issue; syntax, links and final
+diff checks passed. All owned disposable processes, listeners, keys, databases,
+CLI state, containers and private image tags were removed. Shared caches remain.
+
+Publication scope contains 159 current source files and 212 retired sidecar
+Cargo/Rust files. Generated private bindings stay complete; browser bindings
+stay with their existing owner. The source-count manifest now includes TS in
+that existing sidecar rule without changing its thresholds. Actual AMD64 release,
+original public provenance, signed-in browser and mirror acceptance follow from
+the saved-source deployment; source and ARM64 fixtures do not establish them.
+
 ### Eight further Go operations owners: accepted release and installer checkpoint
 
 qBittorrent configuration, cloudflared configuration, release metadata,

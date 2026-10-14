@@ -42,7 +42,7 @@ SPACETIME ?= $(HOME)/.local/bin/spacetime
 test: spacetime-sidecar-bindings-check spacetime-test
 	$(MAKE) -j1 web-client-build native-build spacetime-sidecar-build
 	$(MAKE) -j2 native-test-fixtures web-client-test
-	cd ./spacetime-sidecar && cargo test
+	cd ./spacetime-sidecar && npm test
 
 web-client-test:
 	cd ./web-client && npm test
@@ -52,10 +52,10 @@ build: native-build
 	cp ./rust/target/debug/ticket-remote ./bin/ticket-remote
 
 spacetime-sidecar-build:
-	cd ./spacetime-sidecar && cargo build
+	cd ./spacetime-sidecar && npm run check && npm run build
 
-spacetime-sidecar-test: spacetime-sidecar-bindings-check
-	cd ./spacetime-sidecar && cargo test
+spacetime-sidecar-test: spacetime-sidecar-bindings-check spacetime-sidecar-build
+	cd ./spacetime-sidecar && npm test
 
 legacy-test:
 	python3 ./rust/tests/legacy_go.py --test
@@ -73,12 +73,12 @@ reports-test:
 	python3 ./rust/tests/operator_reports_e2e.py
 
 spacetime-sidecar-bindings:
-	$(SPACETIME) generate --lang rust --out-dir ./spacetime-sidecar/src/module_bindings --module-path ./spacetimedb --yes
+	$(SPACETIME) generate --lang typescript --out-dir ./spacetime-sidecar/src/module_bindings --module-path ./spacetimedb --yes
 
 spacetime-sidecar-bindings-check:
 	@bindings_tmp="$$(mktemp -d)"; \
 	trap 'rm -rf "$$bindings_tmp"' EXIT; \
-	$(SPACETIME) generate --lang rust --out-dir "$$bindings_tmp" --module-path ./spacetimedb --yes; \
+	$(SPACETIME) generate --lang typescript --out-dir "$$bindings_tmp" --module-path ./spacetimedb --yes; \
 	diff -ru ./spacetime-sidecar/src/module_bindings "$$bindings_tmp"
 
 web-client-install:
@@ -99,4 +99,4 @@ docker-image-build:
 	docker build "$$@" -f ../../infra/example.invalid/docker/images/ticket-remote.Dockerfile -t example.invalid/ticket-remote:dev ../../
 
 clean-local:
-	rm -rf ./bin ./spacetimedb/node_modules ./spacetimedb/dist ./web-client/node_modules ./web-client/src/generated ./spacetime-sidecar/target
+	rm -rf ./bin ./spacetimedb/node_modules ./spacetimedb/dist ./web-client/node_modules ./web-client/src/generated ./spacetime-sidecar/dist ./spacetime-sidecar/node_modules

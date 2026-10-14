@@ -59,6 +59,18 @@ and reaches the Pixel over private Tailscale/ADB. Preserve the `example.invalid`
 project, private networks and single public ingress. Phone releases follow
 [Pixel operations](../../pixel/docs/runbooks/ROOT_OPERATIONS.md).
 
+For a private TypeScript SDK sidecar change, select that service directly:
+
+```sh
+./tools/example.invalid/deploy.sh deploy --services ticket_remote_spacetime_sidecar --validation-profile standard --ssh-host example.invalid --ssh-user ropepop
+```
+
+This builds and activates only the sidecar while retaining full standard Ticket
+health, privacy, ingress and consumer checks. The unchanged public image keeps
+its original release headers and container identity; compare those with its
+saved release rather than assigning the new sidecar release to it. Explicit
+public or mixed selections retain their ordinary scope.
+
 After deployment, complete the host mirror audit/reconciliation and scoped
 source handover described in the cloud runbook. A pushed commit does not prove
 deployment or mirror agreement. A later mirror/documentation commit does not
@@ -161,7 +173,7 @@ Configure a self-hosted Access app for `example.invalid`.
 - Bootstrap admin/member email: `user@example.invalid`.
 - Service validates `Cf-Access-Jwt-Assertion`; set the app audience tag in `TICKET_REMOTE_CF_ACCESS_AUDIENCE`.
 - SpacetimeDB controls linked ticket membership after Cloudflare confirms identity.
-- After that membership check, the isolated Rust sidecar signs a five-minute member-proxy token with its real issuer and audience. The Spacetime module requires the dedicated proxy role, exact subject/email binding, verified email, and current membership; it does not grant the service role.
+- After that membership check, the isolated TypeScript SDK sidecar signs a five-minute member-proxy token with its real issuer and audience. The Spacetime module requires the dedicated proxy role, exact subject/email binding, verified email, and current membership; it does not grant the service role.
 
 Historical cutovers and measured releases are recoverable through the
 [history index](../archive/README.md). They are not current deployment instructions.

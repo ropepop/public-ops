@@ -36,7 +36,7 @@ with tempfile.TemporaryDirectory(prefix='deployment-archive-') as raw:
     kept = tree / 'internal/bot/kept.go'
     kept.parent.mkdir(parents=True)
     kept.write_bytes(b'package kept\n')
-    for name in ['node_modules', 'target', 'build', 'state', 'output', 'ops/evidence']:
+    for name in ['node_modules', 'target', 'build', 'state', 'output', 'ops/evidence', 'spacetime-sidecar/dist']:
         excluded = tree / name
         excluded.mkdir(parents=True)
         (excluded / 'excluded').write_text('not release source\n')
@@ -51,11 +51,12 @@ with tempfile.TemporaryDirectory(prefix='deployment-archive-') as raw:
     assert result.returncode == 0, result.stderr
     copied = release / 'workloads/fixture'
     names = {unicodedata.normalize('NFC', p.name) for p in copied.iterdir()}
-    assert names == {payload.name, 'link', 'ordinary.txt', 'ops', 'internal'}, names
+    assert names == {payload.name, 'link', 'ordinary.txt', 'ops', 'internal', 'spacetime-sidecar'}, names
     assert not (copied / 'bot').exists()
     assert (copied / 'internal/bot/kept.go').read_bytes() == b'package kept\n'
     assert bot.read_bytes() == b'root bot sentinel\n'
     assert not list((copied / 'ops').iterdir())
+    assert not list((copied / 'spacetime-sidecar').iterdir())
     assert (copied / payload.name).read_bytes() == payload.read_bytes()
     assert stat.S_IMODE((copied / payload.name).stat().st_mode) == 0o755
     assert unicodedata.normalize('NFC', os.readlink(copied / 'link')) == payload.name
