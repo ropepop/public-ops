@@ -25,6 +25,7 @@ bytes are unchanged.
 | Existing service selection/effect checks | **17.308890 s** | Not repeated | Not repeated | Explicit SDK-only selection, retained/unselected bundle and rollback boundaries. |
 | Final infrastructure / logging profiles | **229.706221 / 19.870527 s** | Not repeated | Not repeated | Once on the seven intended paths; source and bundle inputs unchanged. |
 | Useful source publication and remote verification | **4.665269 s** | Not measured | Not measured | Clean source `d6357eb0284c06bec6748c84fcce2ff92423d05e`; UTC 05:06:07.424629–05:06:12.089856Z. |
+| Useful mirror/documentation publication | **3.674719 s** | **2.091397 s** | Not measured | Different useful changes: Mac four paths, Cursor three; ordinary shared-main publication and remote verification, not isolated push throughput. |
 | Whole ordinary standard SDK-only deployment | **55.423371 s** | **65.205211 s** | Not measured | Mac included the first Node pull. Cursor reused that runtime image. Different route and cache, not a controlled speed gain. |
 | Included local artifact generation | **5.755 s** | **4.915 s** | Not measured | SDK script and current Go deployment programs; no custom image or Rust compilation. Cursor's Go tool steps were cached. |
 | Included configuration-tool installation | **9.471 s** | **0.782 s** | Not measured | Existing checked eight-program installation owner. |
@@ -75,6 +76,16 @@ times, running states and restart counts. Public Ticket headers remain release
 fingerprint `f6764d43b74343a60e99d33ddd0df75919d1b3c262e392d091e20602ad127cd8`.
 The 65.205 s and 55.423 s clocks are different cache and transfer routes, not a
 controlled speed gain.
+Root independently rechecked Cursor's exact running script, UID/GID, read-only
+mounts, ready subscription/logging, original public headers and all fourteen
+nonselected services in 1.548851 seconds. The received source commit contains
+only the three approved mirror/documentation paths; all nonpublic release lines
+remain unchanged. Root's independent mirror re-audit passed in 0.828103 seconds.
+The existing signed-in Brave session then reloaded, mounted Arrow and reported
+`LIVE_FRESH`, 1,551 ms rendered visual age and idle inspection-code presentation,
+with no browser error or submitted phone action. Cursor used the existing
+repository credential consumers and wrapper; no manual cloud environment or
+account configuration was added.
 Initial private producer proof rejected a Mac alias directory before the
 component was published; canonical staging then passed without weakening the
 guard. Root's initial independent health probe used the host rather than the
