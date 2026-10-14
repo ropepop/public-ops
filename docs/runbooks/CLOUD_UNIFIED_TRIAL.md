@@ -6,7 +6,7 @@ This table preserves measured outcomes, including failures. Passing a source che
 
 ## Current proof and targets
 
-### Eight further Go operations owners: source and installer checkpoint
+### Eight further Go operations owners: accepted release and installer checkpoint
 
 qBittorrent configuration, cloudflared configuration, release metadata,
 Tailscale routes, Jellyfin bootstrap, qBittorrent storage, public validation and
@@ -20,9 +20,18 @@ paths, absent VCS metadata and read-only modules retain compiler isolation.
 | Operation | Mac | Cursor | Codex | Qualification |
 | --- | ---: | --- | --- | --- |
 | Native-eight generation and ELF admission | **1.112887 s** | Not measured | Not measured | Actual pinned producer on the active Mac, normal warm cache; no Rust compilation or Docker build. Part of the final infrastructure gate, not the whole deployment. |
+| Fourteen Go owners: native/Linux builds, vet and existing unit/reporter checks | **2.182721 s** | **4.247589 s** | Not measured | Same ordinary Make command and production inputs. Mac warm cache; Cursor's eight new owners not previously built there. Single qualified observations, not a controlled cold pair. |
+| Changed locked Go module download | Setup passed, not instrumented | **0.785493 s** | Not measured | Cursor used the existing infrastructure owner's download command only; no Rust compile or broader setup matrix. Outside its Make clock. |
 | Final infrastructure gate | **181.387 s** | Not repeated | Not repeated | Includes full deployment contract, public transport, producer isolation and actual source-fresh product fixtures. |
 | Final logging gate | **20.129 s** | Not repeated | Not repeated | Existing scoped check, exit 0. |
 | Complete original Linux eight-tool installer fixture | **188.175 s** | Not repeated | Not repeated | Local isolated Linux amd64, 2 CPU/256 MiB/no swap, cached image, no network or host mounts. Original assertions and per-step deadlines unchanged. |
+| Whole standard selected Housekeeper deployment | **28.834667 s** | Not repeated | Not measured | Clean saved `9741717ab64d223a7a31ecb3eb460c511e4862c4`; UTC 00:21:42.526212–00:22:11.361025Z, exit 0. Nested 28.212 s is included, not added. |
+| Included local generation | **5.397 s** | Not repeated | Not measured | Fresh component package and Go operations; zero Rust compilation lines. Tiny's existing retained programs/receipts reused; server compiled nothing. |
+| Included configuration-tool installation | **5.196 s** | Not repeated | Not measured | Existing receipt received all eight Go programs, exact generated/installed bytes and root permissions verified. |
+| Complete release archive | **3,743,001 bytes** | Not repeated | Not measured | Owner's completed packed archive, delivered through the existing upload. |
+| Included upload | **2.404 s** | Not repeated | Not measured | Network phase, not local build time. |
+| Included component admission / activation / validation | **1.163 / 1.340 / 4.367 s** | Not repeated | Not measured | Housekeeper only; standard validation passed. |
+| Source publication | **4.315218 s** | Not repeated | Not measured | UTC 00:21:20.464122–00:21:24.779442Z; 62 intended paths reached shared `main`, exit 0. |
 
 The full installer proved receipt/source/cache checks, atomic publication,
 interruption cleanup, missing-program refusal before Docker effects and six
@@ -41,10 +50,35 @@ while progressing, and one lacked the fixture's required ownership capability.
 Those attempts are failures, not passing lifecycle receipts; their exact
 containers were removed before the complete run above.
 
-Live release acceptance is recorded after the saved-source deployment. These
-source and isolated installer results do not establish a production cutover,
-authenticated browser behavior or phone execution. Netdata, Mesh, phone bridge,
-qBittorrent runtime and Tiny retain their separate Rust producers for now.
+Cursor's source-only follow-up used clean `9741717ab64d223a7a31ecb3eb460c511e4862c4`.
+All fourteen Linux lengths and hashes match Mac output, with retained reporter
+mode 0700 and the other thirteen programs 0755. It made no source or server
+changes and retained Docker context `default` and daemon PID 2436. Its Make UTC
+boundary was 00:24:57.939663–00:25:02.187291Z; Mac's was
+00:27:01.053353–00:27:03.236147Z. Setup and model scheduling are excluded. These
+whole Make clocks have different scope from the 1.112887-second finite producer.
+
+Production release `20261014T002142Z` serves clean source
+`9741717ab64d223a7a31ecb3eb460c511e4862c4`, fingerprint
+`f52e9d8b6949789f36ddd433daf52d5767b791db891101769aa41d8e7ac913ab`.
+All eight installed Go programs have exact canonical bytes and root:root/0755.
+Housekeeper `d0bfe5e6ba65` is healthy, user 1001:1001, read-only, 0.20 CPU,
+128 MiB/no swap, zero restarts and no OOM. Its running program remains
+`04c3f1cecc6778fa3946cfb106f28ef001ac9c7b941c0343ba90ba0fd05ac981`.
+All fourteen nonselected main containers and separate Tiny retained their
+identities; the analyzer's pre-existing quota failure remains unchanged. The
+eight protected system directories retain root:root/0755 and prior release
+`20261013T232425Z` remains available. Expected mirror drift was guarded-pulled;
+exact review found only the release's three public identity fields, its manifest
+entry and update timestamp changed. Re-audit passed; private fields are unchanged.
+
+The previous 58.194126-second deployment spent 35.990 seconds generating the
+remaining Rust tools. This observation spent 5.397 seconds in generation and
+28.834667 seconds overall; source/compiler/cache work changed, so this is an
+observed migration improvement rather than a controlled cross-platform pair.
+No phone action or new authenticated browser proof was needed for this
+operations-only release. Netdata, Mesh, phone bridge, qBittorrent runtime and
+Tiny retain their separate Rust producers for now.
 
 ### Five Go operations owners: earlier accepted release and recovery checkpoint
 
