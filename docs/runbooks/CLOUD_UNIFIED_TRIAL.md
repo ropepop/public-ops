@@ -1796,7 +1796,35 @@ private-enum, outside-package module-name and unordered-default observer failure
 are retained. Existing field, argument-type and access assertions were preserved.
 The 64.616714-second continuation includes per-table provider readbacks; it excludes
 the earlier publication/observer repair and is not a whole-release timing.
-Original Rust rollback sources remain until the matching app's live acceptance.
+The matching app-only release `20261014T214357Z` used clean source `949b31cd`
+and fingerprint `335c7a7bc2edb78251e8d3a9021352e07133648232064f86fb88093a108cf237`.
+The actual image build was at 21:44:15 UTC. It was healthy, had zero restarts,
+and retained its unprivileged read-only restrictions. All fourteen unselected
+service IDs/images, including the existing Quick Tunnel, stayed unchanged.
+
+| Current Mac owner | Seconds | Scope |
+| --- | ---: | --- |
+| Canonical application typecheck and build | 1.063536 | Cached ordinary owner |
+| Final canonical JavaScript database build | 1.148072 | After Rust retirement; same code as published bundle, full-line path comments differ |
+| Final complete `tuvuma` check profile | 41.055219 | Passed; database built once, HTTP/auth/Sharp/uploader/transport owners and cleanup |
+| App-only deployment | 82.272576 | Whole access/build/upload/activation/validation owner |
+| Image/artifact build | 17.492 | Nested phase; cached dependencies except changed app packages |
+| Upload phase | 18.105 | Nested phase; 92,614,232-byte release, includes owner overhead |
+| Receiver components / images | 4.085 / 2.514 | Separate nested phases |
+| Activation / standard validation | 1.336 / 29.951 | Separate nested phases |
+| Original app rollback / same app restore | 34.816474 / 34.168318 | Actual existing receiver; no rebuild, upload or database reset |
+| Scoped live fixture seed / verification / privacy / cleanup | 3.963014 / 5.048405 / 3.313669 / 3.213534 | Fresh unlocated guests only; all passed |
+
+The existing linked moderator approved only the matching neutral test image in
+Brave. Consent/revocation, blocking, unauthorized reads/moderation/origin,
+idempotent messages, streaming/reconnect and both guests' cleanup passed through
+the normal live API. The restored app's account and conversations view worked;
+fresh provider sign-in and physical iPhone behavior were not repeated.
+The expected three release-key changes and manifest hash/timestamp were received
+by guarded mirror pull; the final audit was clean. The original database artifact
+and receiver rollback remain available. Only after this acceptance were the
+43 superseded Rust files retired and the redundant first database build removed.
+These are Mac measurements; matching current Cursor/Codex timings are pending.
 
 Use [Cloud development](CLOUD_DEVELOPMENT.md) for the build/deploy procedure and
 [deployment timing](DEPLOYMENT_TIMING_LOG.md) for its canonical private records.

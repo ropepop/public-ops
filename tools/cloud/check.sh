@@ -76,7 +76,7 @@ for component in $components; do
       (cd workloads/satiksme-bot/web-client && npm run build:arrow)
       cargo test --locked --manifest-path workloads/satiksme-bot/spacetimedb-rust/Cargo.toml ;;
     tuvuma)
-      make -j2 -C workloads/tuvuma check spacetime-build
+      make -j2 -C workloads/tuvuma check
       tuvuma_integration ;;
     housekeeper) make -j2 -C workloads/qbittorrent-housekeeper check ;;
     logging)

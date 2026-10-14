@@ -1,21 +1,34 @@
 # Tuvumā preview status
 
-This is the last recorded September 30, 2026 handover, not a fresh runtime
-inspection. Recheck the active source/release, public address and provider cap
-before changing or reporting current availability.
+This is the recorded October 15, 2026 handover. Recheck the active
+source/release, public address and provider cap before changing or reporting
+current availability.
 
 - Host: `example.invalid` (`192.0.2.1`), Compose project `example.invalid`.
 - Recorded public origin:
   `https://absence-operators-pioneer-cleaners.trycloudflare.com`.
 - Database: independent Maincloud `tuvuma-preview`.
-- Last connector receipt: `rust-tuvuma-connector-20260930-r2`, source
-  `d4d1a19d` with explicitly dirty provenance preserving the already-live
-  automatic-location UI. It is not a clean-source deployment claim.
+- Application: Node26/TypeScript with its locked Sharp and SpacetimeDB SDK.
+- Database module: TypeScript. The actual Maincloud upgrade, original Rust
+  rollback and restoration of the same JavaScript artifact preserved the
+  eighteen private tables, metadata and recorded row counts without deleting data.
+- Last app-only release: `20261014T214357Z`, clean source `949b31cd`.
+  The application was healthy with no restarts; all fourteen unselected
+  services, including the existing tunnel and address, were preserved.
+- The existing receiver also restored the original application release
+  `20261014T205825Z` in 34.816 seconds, then restored `20261014T214357Z` in
+  34.168 seconds. Both passed standard validation without rebuilding,
+  uploading again or changing the database.
 - Account-wide monthly energy limit: 40,000 TeV, last verified enabled at that
   handover. The setting is shared with other databases.
-- Existing linked moderator session, media consent/revocation, ordinary-user
-  denial, messaging, WebSocket reconnect and fixture cleanup passed at that
-  handover. Fresh provider sign-in was not repeated for the connector change.
+- The existing linked moderator session and fresh owned guest checks passed:
+  photo approval, media consent/revocation, blocking, ordinary-user denial,
+  messaging, nonce handling, streaming and WebSocket reconnect. Both temporary
+  guests were cleaned up. Fresh provider sign-in was not repeated.
+- Superseded Rust sources are retired. The verified original database artifact
+  remains in the ignored build output for rollback. The explicit history check
+  independently reads its immutable Rust baseline from Git; normal development
+  and artifact production use JavaScript and do not compile Rust.
 
 ## Product constraints and remaining proof
 
