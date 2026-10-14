@@ -21,7 +21,7 @@ import (
 	"github.com/ropepop/ops/workloads/ticket-remote/internal/phone"
 )
 
-const ServerVersion = "ticket-remote-2026-10-13-pwa-presentation-v236"
+const ServerVersion = "ticket-remote-2026-10-14-typescript-database-v237"
 
 type App struct {
 	cfg               config.Config

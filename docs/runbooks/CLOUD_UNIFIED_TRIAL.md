@@ -20,12 +20,13 @@ No phone action was submitted.
 | Operation | Mac | Cursor | Codex | Qualification |
 | --- | ---: | --- | --- | --- |
 | Ordinary JS check/build, binding generation and browser build | **2.649280 s** | Not measured | Not measured | Frozen private final-state copy; exit 0. Cached dependencies. |
-| Complete release profile | **129.592822 s** | Not measured | Not measured | Exit 0; all 108 browser cases, Go, HTTP, real membership/reconnect and SDK/signing owners. Includes deliberate lifecycle waits; not a compilation clock. |
+| Complete release profile | **129.592822 s** | **131.056980 s, failed** | Not measured | Mac exit 0, all 108 browser cases and existing owners; Cursor exit 2 at the first background code-dialog clearance check, with Go/HTTP/database owners passing. Cursor sidecar tests and later viewports were not reached. Includes deliberate lifecycle waits; not a compilation clock or a passing speed pair. |
 | Original production Rust rollback build | **1.722131 s** | Not measured | Not measured | Existing warm canonical build before retirement; actual production authority, not a fixture artifact. |
 | Actual production JS update / Rust rollback / JS restore | **2.328914 / 2.389135 / 2.200744 s** | Not measured | Not measured | Three real successful native Maincloud publications; not local substitutes. |
 | Whole guarded publish/readback/rollback/restore window | **20.493246 s** | Not measured | Not measured | Includes repeated schema and six count-only readbacks; excludes earlier source preparation and gate pause call. |
-| Canonical dependency setup after adoption | **1.689166 s** | Not measured | Not measured | Existing `ticket` setup owner; installs the locked module dependencies, with no runtime environment setup. |
+| Canonical dependency setup after adoption | **1.689166 s** | **2.407804 s** | Not measured | Existing `ticket` setup owner; locked module dependencies, no runtime environment setup. Cursor exact `da30950f`, 20:14:05Z–20:14:08Z, three npm packages groups installed, no Go module downloads. |
 | Canonical browser rebuild after setup and failure cleanup | **1.603342 s** | Not measured | Not measured | Exit 0; native JS build/code generation and browser assets; public SDK matches the complete release check. |
+| Independent cached current public/module/private-SDK build | Not measured | **5.055117 s** | Not measured | Cursor exit 0, 20:18:04Z–20:18:09Z; module already current, sidecar rebuilt, Go toolchain 1.26.7 downloaded. Separate successful build after the failed profile. |
 
 The existing native metadata comparison preserves all 62 tables, ordered
 columns, privacy, defaults, reducers, views and dispatch ordinals. Six selected
@@ -41,8 +42,42 @@ The first canonical browser build failed before module dependency setup
 (`0.332075 s`) incorrectly reused it. Make's built-in failure cleanup now removes
 such outputs. The real Make boundary reproduced the pre-fix failure and confirmed
 the corrected cleanup before the successful rebuild. No new builder or test
-framework was introduced. Matching component release and signed-in acceptance
-are recorded separately below when completed.
+framework was introduced.
+
+The matching public/private-SDK release `20261014T201351Z` passed the existing
+standard deployment in **85.189446 s**, clean source `da30950f` and public
+fingerprint `11893ec6d96a306bcf4edd9108d5296d2c0ba9b05b00fe001910ff8dcadc158d`.
+Nested owner phases were build **7.992 s**, upload **4.432 s**, receiver
+**4.392 s**, activation **12.819 s**, and validation **25.269 s**; the archive
+was 6,899,207 bytes. Both selected services are healthy, restricted to UID 1001,
+read-only and with all capabilities dropped. Thirteen unselected container
+identities/images stayed intact. The public service had one initial bootstrap
+retry while the private SDK was not ready; its existing container policy
+recovered and standard validation passed. Actual five release facts agree.
+The mirror audit/pull/clean re-audit passed in **0.769714 / 0.512112 /
+0.506489 s**, with only the expected release-record/manifest changes.
+
+The signed-in existing Brave page remains connected with its established UI,
+but retained the old asset URLs because the server-version marker was unchanged.
+A bounded v237 update and fresh automatic-reload acceptance follow; this initial
+release is not claimed as fresh browser-asset acceptance. Cursor's public SDK
+is byte-identical to Mac (150,519 bytes, `c354e5c26b1d49ca86789edcde0ebadb04f35aa951c5025b9766f58a589f51c0`).
+Its native module/private bundle sizes reflect different build paths and are
+not asserted byte-identical. The real cloud layout failure is retained rather
+than counted as a pass; its focused diagnosis does not replay the full profile.
+
+The existing background layout owner reproduced the same failure with a real
+native classic scrollbar: the retained stage was 415 px while the visual
+viewport/dialog widened to 430 px. The dialog kept an 18 px viewport margin but
+only 3 px inside the measured stage. One right-inset expression now includes
+that measured gap, without a device or guessed scrollbar offset. Its unchanged
+margin assertion fails on the old source and passes after repair. The original
+matrix plus one retained classic-scrollbar case passed **432 assertions in
+9.004345 s**; the existing keyboard/rotation/limited-height dialog owner passed
+**17 assertions in 0.886724 s**. All phone-action counters stayed zero. The
+canonical browser rebuild passed in **0.738959 s**. The source uses the existing
+v237 server marker to trigger refresh of already-open pages; fresh deployment
+and real Cursor numeric confirmation remain separate receipts.
 
 ### Ticket public Go cutover
 
