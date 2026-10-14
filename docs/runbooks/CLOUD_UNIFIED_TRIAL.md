@@ -88,11 +88,13 @@ remain separate unfinished acceptance.
 
 The current public selector builds/activates only `ticket_remote`, while all
 four Ticket services retain standard/full validation. Changed companions and
-first setup remain explicit selections. This removes an unnecessary bridge
-image build/export from ordinary public edits. Archive size and live timing need
-the subsequent actual release; the old 43 MB payload attribution remains a
-hypothesis until inspected. The guard groups equivalent negative scans while
-retaining all patterns, required checks and both HTTP 410 checks.
+first setup remain explicit selections. Actual Mac release `20261014T164214Z`
+passed without a custom image build/export: clean source `d4b25d995b9e9498d5695c8980bc9a544a375a60`,
+fingerprint `293a84ab96c465524dd7bbc3bd9ee441e2f985336c55b2c5f9c60a8b5afbda85`,
+build time `2026-10-14T16:42:22Z`. Its package was **6,838,450 bytes**. The old
+43 MB payload attribution remains a hypothesis until inspected. The guard groups
+equivalent negative scans while retaining every pattern, required check and both
+HTTP 410 checks.
 
 | Operation | Mac | Cursor | Codex | Qualification |
 | --- | ---: | --- | --- | --- |
@@ -100,6 +102,21 @@ retaining all patterns, required checks and both HTTP 410 checks.
 | Infrastructure profile after scope/guard changes | **203.492292 s** | Not measured | Not measured | Exit 0; existing artifact, selector, activation and rollback checks passed. Ran concurrently with Ticket. |
 | Go reporting source profile | **17.190461 s** | Not measured | Not measured | Exit 0; current CLI/retry/detach/clock/inventory and active Rust database checks passed. |
 | Real completed-check report / bounded readback | **2.530079 / 1.076903 s** | Not measured | Not measured | Go reporter exit 0; its own run and phase observed with exact 17,190 ms values, no unrelated rows read. |
+| Whole public-only standard deployment | **59.771941 s** | Not measured | Not measured | Exit 0; owner total 59.204 s; active Mac builds and server verifies/runs. |
+| Included build+package / upload / receiver / activation / validation | **5.572+0.621 / 4.374 / 4.003 / 1.976 / 26.041 s** | Not measured | Not measured | Nested clocks; updated native configuration tools also installed in 8.639 s. No bridge image export. |
+| Independent live proof | **1.000083 s** | Not measured | Not measured | Five compiled facts and exact program/CA/manifest; actual UID1001, protected runtime; 15 other containers retain exact identity/image and all current health passes. |
+
+The signed-in Brave page was reloaded from its stale older tab onto the intended
+asset release, then reported `LIVE_FRESH`, live database connection, fresh state,
+idle code capture, 974 ms rendered age and zero browser errors. Only controls
+were retained as visual proof; no ticket/code pixels or phone actions.
+Mirror audit/pull/re-audit completed with exits 3/0/0. Only the three public
+release fields and manifest timestamp/digest changed; every other private line
+is exact. A final clean re-audit took 0.722323 s. The first three operation
+durations were not retained after correcting the comparison's timestamp key;
+no pull was replayed. Compared with the earlier 85.628144 s Mac deployment,
+this whole observation is about 30 percent shorter, with deliberately smaller
+work and retained caches; it is not an exact controlled provider speed pair.
 
 The 43 inactive public Rust files and four inactive reporter Rust inputs are
 removed after their accepted replacement checks. Current behavior fixtures and
