@@ -27,6 +27,9 @@ No phone action was submitted.
 | Canonical dependency setup after adoption | **1.689166 s** | **2.407804 s** | Not measured | Existing `ticket` setup owner; locked module dependencies, no runtime environment setup. Cursor exact `da30950f`, 20:14:05Z–20:14:08Z, three npm packages groups installed, no Go module downloads. |
 | Canonical browser rebuild after setup and failure cleanup | **1.603342 s** | Not measured | Not measured | Exit 0; native JS build/code generation and browser assets; public SDK matches the complete release check. |
 | Independent cached current public/module/private-SDK build | Not measured | **5.055117 s** | Not measured | Cursor exit 0, 20:18:04Z–20:18:09Z; module already current, sidecar rebuilt, Go toolchain 1.26.7 downloaded. Separate successful build after the failed profile. |
+| Matched fixed-source cached public/module/private-SDK build | **2.573679 s** | **2.592415 s** | Not measured | Both exit 0 on `2d9e9f2f`; normal existing build owner, same pins and consumed source, warm dependencies. Mac ARM64 and Cursor Linux AMD64; single observations, not medians. Cursor is 0.73% slower, within the accepted 10% range. |
+| Fixed-source browser check profile | **35.448693 s** | **42.126969 s** | Not measured | Both exit 0, all 108 browser tests, including 12 background cases/432 assertions and 17 keyboard assertions. Mac `adfc8dfd`, 21:22:11Z–21:22:46Z; Cursor `2d9e9f2f`, 21:00:48Z–21:01:30Z, same browser sources/assets; the later Make prefix leaves Mac's actual Node26 unchanged. No Go/HTTP/database replay; OS/browser/cache qualified single observations. |
+| Corrected ordinary private-SDK/signing owner | **2.543602 s** | **2.999507 s** | Not measured | Both exit 0; all 28 HTTP/process and 18 synthetic signing/TTL assertions. Cursor `adfc8dfd`, 21:16:41Z–21:16:44Z, actual pinned Node26.9.0 from the existing managed cache; no database or phone. Separate single clocks, not a claim of whole-workflow parity. |
 
 The existing native metadata comparison preserves all 62 tables, ordered
 columns, privacy, defaults, reducers, views and dispatch ordinals. Six selected
@@ -88,7 +91,32 @@ execute. Ticket's existing Make owner now consistently prepends the installed
 tool directory for every recipe, replacing the previous browser-only prefix.
 The corrected ordinary private-SDK owner passed in **2.543602 s** on Mac,
 including all 28 process and 18 signing/TTL assertions; no new runtime or wrapper.
-Focused Cursor repair verification remains pending.
+The first prefix matched Mac's local tool location but omitted the cloud Node
+cache, so the same Cloud signing boundary truthfully failed again in
+**2.645461 s** before the 18 cases ran. The final one-line prefix uses the actual
+existing managed Node directory from `tools/cloud/env.sh`; the cloud signing
+owner then passed in **2.999507 s**. All earlier failed receipts remain retained.
+No full Go/HTTP/database profile was replayed to check these bounded repairs.
+
+Ticket v237 is deployed as `20261014T205825Z`, clean runtime source `2d9e9f2f`
+and fingerprint `959f6187449eed744bde7bbd195aa11c70ee1f84ab14a08e61277ad9614c2f49`.
+The public-only standard deployment passed in **51.581165 s**; nested build,
+upload, receiver, activation and validation were **5.943 / 3.333 / 3.841 /
+1.973 / 25.500 s**, with a 6,838,692-byte archive. The actual running public
+component is healthy, restart count zero, UID1001, read-only and all capabilities
+dropped. Fourteen other component IDs/images, including the unchanged SDK
+service, remained intact. Five release facts and the v237 marker agree.
+
+The preserved signed-in Brave tab automatically reloaded, with no manual
+refresh or sign-in. Its app/activity/SDK URLs now use this exact release; Arrow
+is mounted, database state is live, a fresh stream was presented at observed
+visual age **1,690 ms**, code state is idle, and no new browser errors were
+captured. No phone action was submitted. Current app and public-SDK bytes/hashes
+are independently identical on Mac and Cursor. Physical iPhone appearance is
+still unverified. Final mirror audit/pull/clean re-audit passed in **0.769043 /
+0.525286 / 0.453882 s**, with only expected release-record/manifest fields changed.
+Later build-only and mirror/documentation commits do not replace the runtime
+source identity or require another deployment.
 
 ### Ticket public Go cutover
 
