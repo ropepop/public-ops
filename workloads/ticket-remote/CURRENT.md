@@ -12,7 +12,7 @@ for each task; a historical release number is not current-state proof.
 | Product behavior, privacy, configuration and media protocol | [README.md](README.md) |
 | Checks and browser acceptance | [AGENTS.md](AGENTS.md) |
 | Public page and admin UI | `web-client/`; rebuild with `make web-client-build` |
-| HTTP authentication, pages and media relay | `rust/src/` |
+| HTTP authentication, pages and media relay | `internal/auth/`, `internal/web/`, `internal/phone/` |
 | Durable admissions, membership, quotas and schedules | `spacetimedb/src/` |
 | Private database access and reports | `spacetime-sidecar/src/` |
 | Physical input, capture, visual proof and cleanup | [Pixel streaming architecture](../../pixel/docs/architecture/TICKET_STREAMING_ARCHITECTURE.md) |
@@ -21,9 +21,10 @@ for each task; a historical release number is not current-state proof.
 | Recovery limits and standby acceptance | [Disaster recovery](../../docs/runbooks/TICKET_REMOTE_DISASTER_RECOVERY.md) |
 | Historical releases, measurements and removed documentation | [Recovery index](../../docs/archive/README.md) |
 
-The public server is Rust; its private Spacetime SDK sidecar is TypeScript/Node.
-The accepted Go baseline remains in Git for migration
-comparisons, not production. Edit browser sources, never generated bundles.
+The public server source is Go; its private Spacetime SDK sidecar is TypeScript/Node.
+The first Go public-service release is pending live acceptance. The retained Rust
+source and release remain the comparison and rollback authorities until then.
+Edit browser sources, never generated bundles.
 Server and Pixel releases are separate deployment targets.
 
 ## Current behavior

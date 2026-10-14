@@ -3,28 +3,37 @@
 .PHONY: checkin-test
 .PHONY: invitation-test
 .PHONY: idle-refresh-test
-.PHONY: native-build native-test native-test-fixtures web-client-test legacy-test reports-test
+.PHONY: native-build native-test native-test-fixtures web-client-test reports-test
+
+GO ?= go
+export GOTOOLCHAIN := go1.26.7
+export GOENV := off
+export GOWORK := off
+export GOFLAGS :=
+export CGO_ENABLED := 0
+export GOAMD64 := v1
+export GOMAXPROCS := 2
 
 native-build:
-	cd ./rust && cargo build --locked --bin ticket-remote
+	mkdir -p ./bin
+	GOOS= GOARCH= $(GO) build -mod=readonly -p=1 -trimpath -buildvcs=false -o ./bin/ticket-remote ./cmd/ticket-remote
 
 native-test: native-build spacetime-sidecar-build
 	$(MAKE) native-test-fixtures
 
 native-test-fixtures:
-	cd ./rust && env -u MAKEFLAGS -u MFLAGS -u CARGO_MAKEFLAGS TICKET_REMOTE_TEST_BINARY="$$(pwd)/target/debug/ticket-remote" cargo test --locked -j1
-	env -u MAKEFLAGS -u MFLAGS -u CARGO_MAKEFLAGS python3 ./rust/tests/auth_config_compat.py
-	env -u MAKEFLAGS -u MFLAGS -u CARGO_MAKEFLAGS python3 ./rust/tests/auth_http_journeys.py ./rust/target/debug/ticket-remote
-	env -u MAKEFLAGS -u MFLAGS -u CARGO_MAKEFLAGS python3 ./rust/tests/monitoring_http_journeys.py ./rust/target/debug/ticket-remote
-	env -u MAKEFLAGS -u MFLAGS -u CARGO_MAKEFLAGS python3 ./rust/tests/activity_http_journeys.py ./rust/target/debug/ticket-remote
-	env -u MAKEFLAGS -u MFLAGS -u CARGO_MAKEFLAGS python3 ./rust/tests/admin_http_journeys.py ./rust/target/debug/ticket-remote
-	env -u MAKEFLAGS -u MFLAGS -u CARGO_MAKEFLAGS python3 ./rust/tests/database_journey.py ./rust/target/debug/ticket-remote
+	$(GO) test -mod=readonly -p=1 ./cmd/... ./internal/... ./proof/...
+	env -u MAKEFLAGS -u MFLAGS -u CARGO_MAKEFLAGS python3 ./tests/auth_http_journeys.py ./bin/ticket-remote
+	env -u MAKEFLAGS -u MFLAGS -u CARGO_MAKEFLAGS python3 ./tests/monitoring_http_journeys.py ./bin/ticket-remote
+	env -u MAKEFLAGS -u MFLAGS -u CARGO_MAKEFLAGS python3 ./tests/activity_http_journeys.py ./bin/ticket-remote
+	env -u MAKEFLAGS -u MFLAGS -u CARGO_MAKEFLAGS python3 ./tests/admin_http_journeys.py ./bin/ticket-remote
+	env -u MAKEFLAGS -u MFLAGS -u CARGO_MAKEFLAGS python3 ./tests/database_journey.py ./bin/ticket-remote
 
 invitation-test:
 	python3 ./spacetimedb/tests/test_invitations.py
 	cd ./web-client && node --test ./invitation.browser.test.mjs
 	$(MAKE) native-build
-	python3 ./rust/tests/auth_http_journeys.py ./rust/target/debug/ticket-remote
+	python3 ./tests/auth_http_journeys.py ./bin/ticket-remote
 
 idle-refresh-test:
 	python3 ./spacetimedb/tests/test_idle_refresh.py
@@ -48,17 +57,12 @@ web-client-test:
 	cd ./web-client && npm test
 
 build: native-build
-	mkdir -p ./bin
-	cp ./rust/target/debug/ticket-remote ./bin/ticket-remote
 
 spacetime-sidecar-build:
 	cd ./spacetime-sidecar && npm run check && npm run build
 
 spacetime-sidecar-test: spacetime-sidecar-bindings-check spacetime-sidecar-build
 	cd ./spacetime-sidecar && npm test
-
-legacy-test:
-	python3 ./rust/tests/legacy_go.py --test
 
 spacetime-build:
 	cd ./spacetimedb && $(SPACETIME) build

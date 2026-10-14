@@ -27,7 +27,7 @@ ROOT=Path(__file__).resolve().parents[1]
 WORKLOAD=ROOT.parent
 REPO=WORKLOAD.parents[1]
 ORACLE='d07a4763ca0531b29eaf78b3a1abd7c411eb05e3'
-NATIVE=ROOT/'target/debug/ticket-remote'
+NATIVE=WORKLOAD/'bin/ticket-remote'
 TABLES={
  'TicketremoteActivationHistory':'ticketremote_activation_history',
  'TicketremoteStreamDesiredState':'ticketremote_stream_desired_state',
@@ -67,7 +67,7 @@ def main():
   old={}
   for action,name in [('activation-report','report-activation-ledger.sh'),('trace-spacetime','trace-spacetime.sh')]:
    p=stage/name;p.write_bytes(subprocess.check_output(['git','-C',str(REPO),'show',ORACLE+':workloads/ticket-remote/scripts/'+name]));p.chmod(0o700);old[action]=p
-  if '--skip-build' not in sys.argv:run(['cargo','build','--locked','--manifest-path',str(ROOT/'Cargo.toml'),'--bin','ticket-remote','-j1'])
+  if '--skip-build' not in sys.argv:run(['make','--no-print-directory','-s','-C',str(WORKLOAD),'native-build'])
   module=stage/'module';(module/'src').mkdir(parents=True)
   for name in ('Cargo.toml','Cargo.lock'):shutil.copy2(WORKLOAD/'spacetimedb'/name,module/name)
   declarations=[];fields={};arms=[]

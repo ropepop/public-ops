@@ -64,7 +64,6 @@ for component in $components; do
       make -C workloads/ticket-remote web-client-build SPACETIME="$(command -v spacetime)"
       (cd workloads/ticket-remote/web-client && npm test) ;;
     ticket)
-      fixture_history 645ca9031b4a89ad3848591127fbae060bac72d5
       require_brave
       make -C workloads/ticket-remote test spacetime-build SPACETIME="$(command -v spacetime)" ;;
     train)

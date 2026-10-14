@@ -59,6 +59,11 @@ and reaches the Pixel over private Tailscale/ADB. Preserve the `example.invalid`
 project, private networks and single public ingress. Phone releases follow
 [Pixel operations](../../pixel/docs/runbooks/ROOT_OPERATIONS.md).
 
+The public Go service builds on the active development machine. Its program,
+public CA trust and existing manifest run read-only under the pinned Alpine
+runtime. The first Go release must select `ticket_remote`; later releases reuse
+only a verified retained artifact. The prior Rust release remains rollback-safe.
+
 For a private TypeScript SDK sidecar change, select that service directly:
 
 ```sh
@@ -123,7 +128,7 @@ inspect the existing bridge and sidecar before attributing them to the browser:
 
 ```sh
 ssh example.invalid 'docker compose -p example.invalid --env-file /etc/example.invalid/current/release.env -f /etc/example.invalid/current/infra/example.invalid/docker/compose.yml exec -T ticket_phone_bridge /usr/local/bin/ticket-phone-bridge-health'
-ssh example.invalid 'docker compose -p example.invalid --env-file /etc/example.invalid/current/release.env -f /etc/example.invalid/current/infra/example.invalid/docker/compose.yml exec -T ticket_remote sh -lc "curl -fsS http://ticket_phone_bridge:9388/api/v1/health"'
+ssh example.invalid 'docker compose -p example.invalid --env-file /etc/example.invalid/current/release.env -f /etc/example.invalid/current/infra/example.invalid/docker/compose.yml exec -T ticket_remote sh -lc "wget -q -T 8 -O - http://ticket_phone_bridge:9388/api/v1/health"'
 ssh example.invalid "docker compose -p example.invalid --env-file /etc/example.invalid/current/release.env -f /etc/example.invalid/current/infra/example.invalid/docker/compose.yml exec -T ticket_remote_spacetime_sidecar node -e 'fetch(\"http://127.0.0.1:9346/healthz\",{signal:AbortSignal.timeout(8000),redirect:\"manual\"}).then(r=>{if(!r.ok)throw Error();return r.json()}).then(b=>{if(b.status!==\"ok\")throw Error()}).catch(()=>process.exit(1))'"
 ```
 

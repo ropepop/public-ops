@@ -82,11 +82,11 @@ read-only into the pinned reusable Node runtime. It no longer builds or transfer
 a custom runtime image. Actual AMD64 receiver checks, live database/logging
 connection, signed-in fresh Ticket and unchanged nonselected services passed.
 
-The complete public Go service remains a private adoption candidate. Its current
+The complete public Go service is adopted in shared source. Its current
 full database authority journey passed with authenticated member removal and
 reconnect state, and its existing package/selection checks passed. Browser assets
-and current database sources are unchanged. Actual Linux receiver execution,
-shared-source adoption and the first public-service deployment still remain;
+and current database sources are unchanged. Actual Linux receiver execution
+and the first public-service deployment still remain;
 production public Ticket continues to run its accepted Rust release.
 
 Train's complete public runtime, importer and bundle publisher now use Go.

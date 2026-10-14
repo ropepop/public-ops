@@ -6,6 +6,25 @@ This table preserves measured outcomes, including failures. Passing a source che
 
 ## Current proof and targets
 
+### Ticket public Go cutover
+
+The public service and reports now build with pinned Go 1.26.7 through the
+existing owners. Browser assets, the private SDK service and the production
+database source are unchanged. The existing small executable/CA manifest and
+pinned Alpine receiver replace the public service's custom Rust image build.
+Production cutover and its receiver/browser acceptance remain pending.
+
+| Operation | Mac | Cursor | Codex | Qualification |
+| --- | ---: | --- | --- | --- |
+| First shared-copy Ticket profile | **123.016332 s, failed** | Not measured | Not measured | Active Go tests and 108 browser tests passed; retained historical Go oracle was wrongly discovered as a current package. |
+| Corrected scoped Ticket profile | **42.363958 s** | Not measured | Not measured | Exit 0; current Go paths, real database membership/revocation journey, SDK/signing, database build and 108 browser tests. Warm caches; Go process tests from the first run were reused. |
+| Affected infrastructure profile | **198.948544 s** | Not measured | Not measured | Exit 0; real Go operator/ELF generation, artifact/selection/admission, archive, rollback, configuration and private mirror boundaries. Existing caches; no production effects. |
+
+The one-line test scope correction retains every active Go package and all
+original assertions without changing the historical oracle or product behavior.
+No physical action was submitted. These source checks do not establish runtime
+or cross-provider speed parity.
+
 ### Android Go/JVM source checkpoint
 
 The five support projects are consolidated into one shared runtime core. The

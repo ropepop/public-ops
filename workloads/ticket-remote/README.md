@@ -36,15 +36,16 @@ make spacetime-build
 make web-client-build
 ```
 
-The server runs from `rust/`. `make build` writes the native executable to
+The server runs from `cmd/ticket-remote/` and `internal/` using pinned Go 1.26.7.
+`make build` writes the native executable to
 `bin/ticket-remote`; `make test` exercises it along with the browser, database and
 private TypeScript SDK sidecar checks. Its unpruned generated bindings remain
 inside `spacetime-sidecar/`; public browser bindings keep their existing pruning.
-Migration comparisons use the accepted Go source frozen at
-`645ca9031b4a89ad3848591127fbae060bac72d5`, including its module and asset context.
-`make legacy-test` runs those historical Go tests in a disposable directory.
-Go remains a test tool; the current Docker image builds only the Rust server.
-See [source retirement verification](rust/SOURCE_RETIREMENT.md).
+The existing deployment owner builds the Linux program on the active development
+machine and sends it with public CA trust and the small component manifest for
+the pinned Alpine runtime. The server verifies and runs it; it does not compile.
+The previous Rust source and release are retained through the first Go cutover;
+see [the historical comparison record](rust/SOURCE_RETIREMENT.md).
 
 The reusable real-GPU HDR check lives at `web-client/client-hdr-real-gpu.html`. Serve that directory from localhost in a browser with WebGPU enabled; it renders and reads back the internal 1x identity patch plus the 2x, 3x, 4x, 5x, and 6x user-selectable patches through both the linear-canvas and encoded-sRGB paths. This verifies the GPU signal values, not physical display brightness.
 
@@ -62,7 +63,7 @@ output private.
 ## Runtime Model
 
 - Streaming time is sampled once per UTC second by the relay after a fresh picture is successfully written to an authenticated account. Concurrent tabs share one account total. Expired or closed streams stop qualifying; one save runs at a time with a two-second timeout, and missed or failed samples are skipped without retries or catch-up. Earlier page-visible totals are retained separately. The browser’s independent activity check now refreshes versions only.
-- Browser failures retain their stage and a fixed error category; raw SDK errors never leave the browser. Reports use the existing authenticated video socket, at most once per reason every 30 seconds after a successful send. Delivery remains best-effort while that socket is unavailable. Statistics calculations live in `spacetimedb/src/member_activity.rs` and `spacetime-sidecar/src/app.ts`; `rust/src/pages.rs` serves their existing projection. Schemas and administrative access remain unchanged.
+- Browser failures retain their stage and a fixed error category; raw SDK errors never leave the browser. Reports use the existing authenticated video socket, at most once per reason every 30 seconds after a successful send. Delivery remains best-effort while that socket is unavailable. Statistics calculations live in `spacetimedb/src/member_activity.rs` and `spacetime-sidecar/src/app.ts`; `internal/web/pages.go` serves their existing projection. Schemas and administrative access remain unchanged.
 
 - General mode: linked users can view the ViVi ticket stream together.
 - Trial invitations and their lookup limits follow the [invitation contract](#invitations-and-lookup-limits) below.
@@ -120,7 +121,7 @@ Unknown-code lookup uses one in-memory service limiter: at most 20 checks/minute
 for that visitor is exempt for five minutes. A wrong form submission can consume
 two lookups through its ordinary request/redirect path. Limits reset on service
 restart and do not represent a durable distributed abuse budget. The owner is
-`rust/src/invitations.rs`; do not add a second browser/database retry loop.
+`internal/web/invitations.go`; do not add a second browser/database retry loop.
 
 ## Statistics and check-in presentation
 
