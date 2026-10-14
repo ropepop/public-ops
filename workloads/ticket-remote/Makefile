@@ -6,7 +6,7 @@
 .PHONY: native-build native-test native-test-fixtures web-client-test reports-test
 .DELETE_ON_ERROR:
 
-export PATH := $(HOME)/.local/bin:$(PATH)
+export PATH := $(HOME)/.local/share/ops-cloud/node/bin:$(HOME)/.local/bin:$(PATH)
 GO ?= go
 export GOTOOLCHAIN := go1.26.7
 export GOENV := off
