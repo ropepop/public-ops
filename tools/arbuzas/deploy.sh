@@ -640,20 +640,18 @@ remote_inline_shell() {
 remote_root_command() {
   local script="$1"
   local max_attempts="${2:-3}"
-  local script_base64=""
   local attempt=0
 
   [[ "${max_attempts}" =~ ^[1-9][0-9]*$ ]] || {
     echo "remote_root_command retry count must be a positive integer" >&2
     return 2
   }
-  script_base64="$(printf '%s\n' 'set -euo pipefail' "${script}" | base64 | tr -d '\n')"
   for (( attempt = 1; attempt <= max_attempts; attempt++ )); do
-    if run_ssh \
+    if { printf '%s\n' 'set -euo pipefail' "${script}"; } | run_ssh \
       -o ConnectTimeout=15 \
       -o ServerAliveInterval=15 \
       -o ServerAliveCountMax=3 \
-      "$(remote_target)" "$(remote_root_dispatch "bash -lc \"printf '%s' '${script_base64}' | base64 -d | bash -s\"")"; then
+      "$(remote_target)" "$(remote_root_dispatch 'bash -s')"; then
       return 0
     fi
     if (( attempt < max_attempts )); then

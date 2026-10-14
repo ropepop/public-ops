@@ -183,7 +183,11 @@ def main():
                     for owner in [frozen,source]:
                         state.write_text(json.dumps(initial));Path(str(state)+'.ssh').write_text('')
                         result=run_fixture(owner,root,bins,state,wrapper+' '+__import__('shlex').quote(payload),'',False,privilege)
-                        results.append((result.returncode,result.stdout,result.stderr,json.loads(state.read_text())['calls'],Path(str(state)+'.ssh').read_text()))
+                        calls=json.loads(state.read_text())['calls']
+                        if wrapper=='remote_root_command' and privilege=='docker':
+                            # Keep the privilege/mount boundary; actual execution below proves script delivery.
+                            calls=[call[:call.index('chroot')+3] if call[:1]==['run'] else call for call in calls]
+                        results.append((result.returncode,result.stdout,result.stderr,calls,Path(str(state)+'.ssh').read_text()))
                     assert results[0]==results[1] and results[1][0]==status,(wrapper,privilege,results)
                     assert results[1][-1]=='ssh'*(3 if status and wrapper.endswith(('command','inline_shell')) else 1)
                     if not status: assert results[1][1]=='quotes " $ \\\\ ā\n' and 'diagnostic' in results[1][2]
@@ -192,6 +196,13 @@ def main():
             result=run_fixture(source,root,bins,state,"remote_root_command 'exit 37' "+attempts,'',False)
             assert result.returncode==status and Path(str(state)+'.ssh').read_text()==('ssh' if attempts=='1' else '')
         print('PASS: 28 transport cases preserve quoting, delivery, privilege, retries, errors and single-attempt/invalid retry limits')
+        # Real SSH also limits its command message; this adapter bounds that boundary.
+        (bins/'ssh').write_text('#!/usr/bin/env python3\nimport os,sys\nfrom pathlib import Path\nPath(os.environ["ROLLBACK_FIXTURE_STATE"]+".ssh").open("a").write("ssh")\nif len(sys.argv[-1].encode())>4096: raise SystemExit(90)\nos.execvp("bash",["bash","-c",sys.argv[-1]])\n')
+        payload='# '+('Rīga quoted owner '*250)+'\nprintf "%s\\n" "streamed owner: Rīga"\n'
+        for owner,status in [(frozen,1),(source,0)]:
+            result=run_fixture(owner,root,bins,state,'remote_root_command '+__import__('shlex').quote(payload)+' 1','',False)
+            assert result.returncode==status and result.stdout==('streamed owner: Rīga\n' if status==0 else ''),result
+        print('PASS: large Unicode root script is streamed; prior encoded command exceeds bounded transport')
         state.write_text(json.dumps(initial))
         # Demonstrated failure on the real old owner: rebuilding the prior global
         # release chooses Rust, even though the actual prior Ticket image is Go.
