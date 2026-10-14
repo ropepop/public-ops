@@ -36,6 +36,9 @@ export const AuthorizedMedia = __t.object("AuthorizedMedia", {
 });
 export type AuthorizedMedia = __Infer<typeof AuthorizedMedia>;
 
+export const AuthorizedMediaView = __t.object("AuthorizedMediaView", {});
+export type AuthorizedMediaView = __Infer<typeof AuthorizedMediaView>;
+
 export const Binding = __t.object("Binding", {
   identity: __t.identity(),
   profile: __t.string(),
@@ -191,3 +194,6 @@ export const Snapshot = __t.object("Snapshot", {
   json: __t.string(),
 });
 export type Snapshot = __Infer<typeof Snapshot>;
+
+export const SnapshotView = __t.object("SnapshotView", {});
+export type SnapshotView = __Infer<typeof SnapshotView>;

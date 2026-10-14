@@ -56,17 +56,22 @@ provider=createServer(async(req,res)=>{
     let body='';for await(const c of req)body+=c;const form=new URLSearchParams(body),code=form.get('code')||'',saved=codes.get(code);codes.delete(code);
     if(!saved||saved.redirect!==form.get('redirect_uri')||saved.challenge!==createHash('sha256').update(form.get('code_verifier')||'').digest('base64url')){res.statusCode=400;return res.end('{}');}
     pkceVerified=true;
-    let idToken=await new SignJWT({nonce:tokenFault==='nonce'?'wrong':saved.nonce}).setProtectedHeader({alg:'RS256',kid:jwk.kid}).setIssuer(tokenFault==='issuer'?'https://invalid.example':issuer).setAudience(tokenFault==='audience'?'other-client':audience).setSubject('same-synthetic-account').setIssuedAt().setExpirationTime(tokenFault==='expiry'?'0s':'10m').sign(keys.privateKey);
+    if(tokenFault==='nbf-rounded'){const phase=Date.now()%1000;await delay((1000-phase)%1000+20);}
+    const signed:Record<string,unknown>={nonce:tokenFault==='nonce'?'wrong':saved.nonce,iss:tokenFault==='issuer'?'https://invalid.example':tokenFault==='issuer-array'?[issuer]:tokenFault==='issuer-array-other'?['https://invalid.example']:issuer};
+    if(tokenFault==='nbf-rounded')signed.nbf=Math.floor(Date.now()/1000)+0.25;
+    if(tokenFault==='nbf-negative')signed.nbf=-1;
+    if(tokenFault==='nbf-overflow')signed.nbf=2**64;
+    let idToken=await new SignJWT(signed).setProtectedHeader({alg:'RS256',kid:jwk.kid}).setAudience(tokenFault==='audience'?'other-client':audience).setSubject('same-synthetic-account').setIssuedAt().setExpirationTime(tokenFault==='expiry'?'0s':'10m').sign(keys.privateKey);
     if(tokenFault==='signature'){const parts=idToken.split('.');parts[2]=(parts[2][0]==='A'?'B':'A')+parts[2].slice(1);idToken=parts.join('.');}
     return res.end(JSON.stringify({id_token:idToken,token_type:'Bearer'}));
   }
   res.statusCode=404;res.end('{}');
 });
 async function connect(token?:string):Promise<{conn:DbConnection,token:string}>{live();return new Promise((yes,no)=>DbConnection.builder().withUri(db).withDatabaseName(name).withToken(token).withCompression('none').onConnect((conn,_id,token)=>{if(cancelled){conn.disconnect();return no(new Error('Auth integration test cancelled'));}connections.push(conn);yes({conn,token});}).onConnectError((_ctx,error)=>no(error)).build());}
-async function rows(conn:DbConnection){let h:any;await new Promise<void>((yes,no)=>{h=conn.subscriptionBuilder().onApplied(()=>yes()).onError(ctx=>no(ctx.event)).subscribe('SELECT * FROM snapshot');});const result=[...conn.db.snapshot.iter()];h.unsubscribe();return result;}
+async function rows(conn:DbConnection){let h:any;await new Promise<void>((yes,no)=>{h=conn.subscriptionBuilder().onApplied(()=>yes()).onError(ctx=>no(ctx.event)).subscribe('SELECT * FROM snapshot');});const result=[...conn.db.snapshot_view.iter()];h.unsubscribe();return result;}
 const cookieSecret=randomBytes(32).toString('hex');
 let output='';
-function launch(){live();const binary=process.env.TUVUMA_SERVER_BINARY||'./target/debug/tuvuma-server';const child=spawn(binary,[],{env:{...process.env,PORT:'9363',HOST:'127.0.0.1',SPACETIME_URL:db,SPACETIME_DATABASE:name,MEDIA_UPLOAD_TOKEN:uploadToken,OIDC_CLIENT_ID:audience,OIDC_ISSUER:issuer,PUBLIC_ORIGIN:base,COOKIE_SECRET:cookieSecret},stdio:'pipe'});child.stdout?.on('data',b=>output+=b);child.stderr?.on('data',b=>output+=b);return child;}
+function launch(){live();const binary=process.env.TUVUMA_SERVER_BINARY||'./dist/tuvuma-server';const child=spawn(binary,[],{env:{...process.env,PORT:'9363',HOST:'127.0.0.1',SPACETIME_URL:db,SPACETIME_DATABASE:name,MEDIA_UPLOAD_TOKEN:uploadToken,OIDC_CLIENT_ID:audience,OIDC_ISSUER:issuer,PUBLIC_ORIGIN:base,COOKIE_SECRET:cookieSecret},stdio:'pipe'});child.stdout?.on('data',b=>output+=b);child.stderr?.on('data',b=>output+=b);return child;}
 async function ready(){for(let n=0;n<100;n++){try{if((await fetch(base+'/healthz')).ok)return;}catch{}await delay(100);}throw new Error(output);}
 async function restart(){await stop(server);server=launch();await ready();}
 const json=async(path:string,cookie='',data?:unknown)=>{const r=await fetch(base+path,{method:data===undefined?'GET':'POST',headers:{Cookie:cookie,Origin:base,'Content-Type':'application/json'},body:data===undefined?undefined:JSON.stringify(data)});return{r,v:await r.json()};};
@@ -86,7 +91,7 @@ try{
   keys=await generateKeyPair('RS256');jwk=await exportJWK(keys.publicKey);jwk.kid=randomUUID();
   live();const configured=writeFile(config,'',{mode:0o600});writes.add(configured);await configured;
   live();published=true;
-  cli(['publish',name,'--bin-path','../spacetimedb/target/wasm32-unknown-unknown/release/tuvuma.opt.wasm','--yes','--delete-data=never']);
+  cli(['publish',name,'--js-path','../spacetimedb/dist/bundle.js','--yes','--delete-data=never']);
   live();await new Promise<void>(yes=>provider!.listen(0,'127.0.0.1',yes));issuer=`http://127.0.0.1:${(provider!.address() as any).port}`;
   const uploader=await connect();uploadToken=uploader.token;
   const account=await connect(await token(audience));
@@ -99,6 +104,9 @@ try{
   const oldGuest=await connect(current.split('=')[1]);
   const rejected=await login(current,true);assert.equal(rejected.status,400,'State mismatch is rejected');
   for(const fault of ['signature','nonce','issuer','audience','expiry']){tokenFault=fault;const denied=await login(current);assert.equal(denied.status,400,`Invalid ${fault} must fail before account claim`);assert(!denied.headers.getSetCookie().some(v=>v.startsWith('tuvuma_session=')));}tokenFault='';
+  for(const fault of ['nbf-negative','nbf-overflow','issuer-array-other']){tokenFault=fault;const denied=await login(current);assert.equal(denied.status,400,`Invalid ${fault} denied before claim`);assert(!denied.headers.getSetCookie().some(v=>v.startsWith('tuvuma_session=')));}
+  tokenFault='nbf-rounded';const rounded=await login(current);assert.equal(rounded.status,302,'Finite nonnegative nbf rounds as the current signed-claim owner does');current=sessionCookie(rounded);
+  tokenFault='issuer-array';const arrayIssuer=await login(current);assert.equal(arrayIssuer.status,503,'Trusted issuer-array passes the application signature guard and is denied by the database identity format');assert(!arrayIssuer.headers.getSetCookie().some(v=>v.startsWith('tuvuma_session=')));tokenFault='';
   // Each provider step fits its own deadline; request receipt must not impose
   // a shorter overall deadline on a valid callback after its body is complete.
   slowAuth=true;const result=await login(current);slowAuth=false;assert.equal(result.status,302,await result.text());assert(pkceVerified);current=sessionCookie(result);

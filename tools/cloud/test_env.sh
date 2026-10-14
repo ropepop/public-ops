@@ -121,7 +121,6 @@ if os.environ.get('FIXTURE_LINUX')=='1':
         if os.environ.get('FIXTURE_ADMIN')!='1': sys.exit(1)
         if sys.argv[1:]==['-n','true']: sys.exit(0)
         os.execvp(sys.argv[2],sys.argv[2:])
-    if name=='dpkg-query': sys.exit(1)
     if name=='apt-get' and 'openssh-server' in sys.argv: sys.exit('Unsafe server package installation')
     if name=='apt-get': sys.exit(0 if os.environ.get('FIXTURE_ADMIN')=='1' else 'Unexpected package installation')
     if name=='id': print('1000'); sys.exit(0)
@@ -131,9 +130,7 @@ if os.environ.get('FIXTURE_LINUX')=='1':
             open(os.environ['FIXTURE_CURL_WITNESS'], 'w').close()
             time.sleep(30)
         source=json.loads(os.environ.get('FIXTURE_DOWNLOADS','{}')).get(sys.argv[2])
-        if source is None:
-            assert sys.argv[2]=='https://security.ubuntu.com/ubuntu/pool/main/o/openssl/libssl-dev_'+os.environ['FIXTURE_OPENSSL_VERSION']+'_amd64.deb', 'Unexpected download'
-            source=os.environ['FIXTURE_OPENSSL_PACKAGE']
+        assert source is not None, 'Unexpected download'
         with open(source, 'rb') as package_file:
             payload=package_file.read()
         with open(sys.argv[4], 'wb') as download:
@@ -166,7 +163,7 @@ if os.environ.get('FIXTURE_LINUX')=='1':
 if name=='python3': os.execv(%r,[%r,*sys.argv[1:]])
 if '--version' in sys.argv or 'version' in sys.argv: print('fixture version')
 ''' % (sys.argv[2], sys.argv[2], sys.argv[2])
-for name in ['git','python3','make','curl','jq','openssl','node','npm','cargo','rustc','rustup','cc','ar','pkg-config','cmake','go','docker','spacetime','wasm-opt','tailscale','tailscaled','id','sudo','dpkg-query','dpkg-deb','apt-get','xz','sshd']:
+for name in ['git','python3','make','curl','jq','openssl','node','npm','cargo','rustc','rustup','cc','ar','pkg-config','cmake','go','docker','spacetime','wasm-opt','tailscale','tailscaled','id','sudo','dpkg-deb','apt-get','xz','sshd']:
     tool=directory/name
     tool.write_text(program)
     tool.chmod(0o755)
@@ -206,26 +203,14 @@ export FIXTURE_PYTHON_VERSION="$CLOUD_PYTHON_VERSION" FIXTURE_TAILSCALE_VERSION=
   FIXTURE_NODE_VERSION="$CLOUD_NODE_VERSION" FIXTURE_GO_VERSION="$CLOUD_GO_VERSION"
 mkdir -p "$fixture/home/example/share/ops-cloud/python-$CLOUD_PYTHON_VERSION/bin" \
   "$fixture/workloads/qbittorrent-housekeeper" "$fixture/workloads/operational-logging/spacetimedb" \
-  "$fixture/workloads/operational-logging/reporter" "$fixture/workloads/tuvuma/web-client" "$fixture/workloads/tuvuma/server"
+  "$fixture/workloads/operational-logging/reporter" "$fixture/workloads/tuvuma/web-client" "$fixture/workloads/tuvuma/server" \
+  "$fixture/workloads/tuvuma/spacetimedb"
 ln -s "$fixture/bin/python3" "$fixture/home/example/share/ops-cloud/python-$CLOUD_PYTHON_VERSION/bin/python3"
 mkdir -p "$fixture/home/example/share/ops-cloud/brave"
 ln -s "$fixture/bin/git" "$fixture/home/example/share/ops-cloud/brave/brave"
-export FIXTURE_OPENSSL_PACKAGE="$fixture/openssl-package.zip" FIXTURE_OPENSSL_VERSION="$CLOUD_OPENSSL_VERSION"
-"$python_binary" -S - "$FIXTURE_OPENSSL_PACKAGE" "$fixture/tools/cloud/env.sh" "$CLOUD_OPENSSL_VERSION" "$CLOUD_OPENSSL_SHA256" <<'PYSSL'
-import hashlib, json, pathlib, sys, zipfile
-package, recipe = map(pathlib.Path, sys.argv[1:3])
-with zipfile.ZipFile(package, 'w') as archive:
-    archive.writestr('package.json', json.dumps({'Package':'libssl-dev','Version':sys.argv[3],'Architecture':'amd64'}))
-    for name in ('usr/include/openssl/ssl.h', 'usr/include/openssl/opensslv.h',
-                 'usr/include/x86_64-linux-gnu/openssl/opensslconf.h', 'usr/include/x86_64-linux-gnu/openssl/configuration.h',
-                 'usr/lib/x86_64-linux-gnu/libssl.a', 'usr/lib/x86_64-linux-gnu/libcrypto.a'):
-        archive.writestr(name, 'disposable '+name)
-# Substitute only the fixture's public package pin; SHA verification stays real.
-recipe.write_text(recipe.read_text().replace('CLOUD_OPENSSL_SHA256='+sys.argv[4], 'CLOUD_OPENSSL_SHA256='+hashlib.sha256(package.read_bytes()).hexdigest()))
-PYSSL
 for profile in housekeeper automation infra logging ticket tuvuma; do
   rm -f "$fixture/bin/cmake"
-  case "$profile" in infra|tuvuma) cp "$fixture/bin/cc" "$fixture/bin/cmake" ;; esac
+  case "$profile" in infra) cp "$fixture/bin/cc" "$fixture/bin/cmake" ;; esac
   : > "$FIXTURE_COMMAND_REPORT"
   status=0
   HOME="$fixture/home" PATH="$fixture/bin:/usr/bin:/bin" FIXTURE_LINUX=1 \
@@ -241,13 +226,8 @@ import json, pathlib, sys
 calls=[json.loads(line) for line in pathlib.Path(sys.argv[1]).read_text().splitlines()]
 profile=sys.argv[2]
 assert not any(call[0]=='apt-get' for call in calls), 'No-sudo setup attempted package installation'
-if profile=='ticket':
-    assert any(call[0]=='dpkg-deb' and call[1]=='-x' for call in calls), 'Missing compiler libraries were not extracted'
-elif profile=='tuvuma':
-    assert not any(call[0] in ('curl','dpkg-deb') for call in calls), 'Complete compiler cache was not reused'
-else:
-    assert not any(call[0] in ('curl','sudo') for call in calls), 'Cached setup tried administrator access or downloads'
-if profile in ('automation','housekeeper','logging','ticket'):
+assert not any(call[0] in ('curl','sudo','dpkg-deb') for call in calls), 'Cached setup tried administrator access or downloads'
+if profile in ('automation','housekeeper','logging','ticket','tuvuma'):
     assert not any(call[0]=='rustup' or call[0:2]==['cargo','fetch'] for call in calls), 'A non-Rust profile provisioned Rust'
 else:
     assert any(call[0:2]==['cargo','fetch'] for call in calls), 'Native dependencies were not prepared'
@@ -256,92 +236,17 @@ if profile in ('housekeeper','logging'):
 if profile in ('housekeeper','infra'):
     assert [call for call in calls if call[0]=='spacetime']==[['spacetime','--version']], 'A non-module profile provisioned Spacetime'
     assert not any(call[0:3]==['rustup','target','list'] for call in calls), 'A non-module profile provisioned WASM'
-if profile=='logging':
-    assert not any(call[0:3]==['rustup','target','list'] for call in calls), 'TypeScript logging provisioned WASM'
-    assert any(call[0:2]==['npm','ci'] for call in calls), 'Locked logging module dependencies were omitted'
+if profile in ('logging','tuvuma'):
+    assert not any(call[0:3]==['rustup','target','list'] for call in calls), 'TypeScript profile provisioned WASM'
+    assert any(call[0:2]==['npm','ci'] for call in calls), 'Locked TypeScript module dependencies were omitted'
 if profile=='ticket':
     assert any(call[0:2]==['npm','ci'] for call in calls), 'Ticket TypeScript dependencies were not prepared'
     assert not any(call[0] in ('cmake','wasm-opt') or call[0:3]==['rustup','target','list'] for call in calls), 'Ticket provisioned retired compiler prerequisites'
 PY
 done
-# Fresh shells select only complete caches and retain caller-owned OpenSSL settings.
-(
-  export HOME="$fixture/home" PATH="$fixture/bin:/usr/bin:/bin" FIXTURE_LINUX=1
-  unset -f uname
-  # Direct env.sh sourcing bypasses the setup/check boundary that removes this binding.
-  unset ARBUZAS_TICKET_REMOTE_SERVICE_EVENT_TOKEN
-  unset OPENSSL_DIR OPENSSL_LIB_DIR OPENSSL_INCLUDE_DIR OPENSSL_STATIC OPENSSL_LIBS
-  source "$fixture/tools/cloud/env.sh"
-  [[ "$OPENSSL_STATIC" == 1 && "$OPENSSL_LIB_DIR" == "$CLOUD_OPENSSL_ROOT/usr/lib/x86_64-linux-gnu" &&
-     "$OPENSSL_INCLUDE_DIR" == "$CLOUD_OPENSSL_ROOT/usr/include" ]] || exit 1
-  unset OPENSSL_LIB_DIR OPENSSL_INCLUDE_DIR OPENSSL_STATIC
-  export X86_64_UNKNOWN_LINUX_GNU_OPENSSL_DIR="$fixture/caller-openssl"
-  source "$fixture/tools/cloud/env.sh"
-  [[ "$X86_64_UNKNOWN_LINUX_GNU_OPENSSL_DIR" == "$fixture/caller-openssl" && -z "${OPENSSL_LIB_DIR:-}" ]] || exit 1
-  unset X86_64_UNKNOWN_LINUX_GNU_OPENSSL_DIR
-  export OPENSSL_STATIC=0
-  source "$fixture/tools/cloud/env.sh"
-  [[ "$OPENSSL_STATIC" == 0 && -z "${OPENSSL_LIB_DIR:-}" ]] || exit 1
-  unset OPENSSL_STATIC
-  printf 'changed archive' >> "$CLOUD_OPENSSL_ROOT/usr/lib/x86_64-linux-gnu/libssl.a"
-  if source "$fixture/tools/cloud/env.sh" > "$fixture/cache-failure.log" 2>&1; then
-    echo 'Changed OpenSSL cache was selected.' >&2; exit 1
-  fi
-  grep -Fq 'cache is incomplete or changed' "$fixture/cache-failure.log" || exit 1
-  rm -rf "$CLOUD_OPENSSL_ROOT"
-)
-for boundary in checksum host administrator; do
-  : > "$FIXTURE_COMMAND_REPORT"
-  status=0
-  corrupt=0 os='ubuntu 24.04' admin=0
-  case "$boundary" in checksum) corrupt=1 ;; host) os='debian 13' ;; administrator) admin=1 ;; esac
-  HOME="$fixture/home" PATH="$fixture/bin:/usr/bin:/bin" FIXTURE_LINUX=1 \
-    FIXTURE_CORRUPT="$corrupt" FIXTURE_OS="$os" FIXTURE_ADMIN="$admin" \
-    bash "$fixture/tools/cloud/setup.sh" tuvuma > "$fixture/ssl-$boundary.log" 2>&1 || status=$?
-  assert_no_install_temp "ssl-$boundary"
-  "$python_binary" -S - "$FIXTURE_COMMAND_REPORT" "$boundary" "$status" <<'PY'
-import json, pathlib, sys
-calls=[json.loads(line) for line in pathlib.Path(sys.argv[1]).read_text().splitlines()]
-boundary, status=sys.argv[2],int(sys.argv[3])
-if boundary=='administrator':
-    assert status==0 and any(call[0]=='apt-get' and 'libssl-dev' in call for call in calls), 'Administrator provisioning was not retained'
-    assert not any(call[0]=='dpkg-deb' for call in calls), 'Administrator provisioning used the local archive'
-else:
-    assert status!=0 and not any(call[0:2]==['cargo','fetch'] for call in calls), 'Rejected compiler inputs reached dependency preparation'
-    assert not any(call[0]=='dpkg-deb' for call in calls), 'Invalid package or unsupported host reached extraction'
-    assert any(call[0]=='curl' for call in calls)==(boundary=='checksum'), 'Failure occurred at the wrong boundary'
-PY
-  if [[ "$boundary" == checksum ]]; then grep -Eq 'checksum|FAILED' "$fixture/ssl-$boundary.log" || exit 1; fi
-  if [[ "$boundary" == host ]]; then grep -Fq 'requires Ubuntu 24.04 x86_64' "$fixture/ssl-$boundary.log" || exit 1; fi
-done
-# Signals during a download inside the install temporary leave no temporary behind.
-for signal in TERM INT; do
-  rm -f "$fixture/curl-blocked"
-  signal_status=0
-  HOME="$fixture/home" PATH="$fixture/bin:/usr/bin:/bin" FIXTURE_LINUX=1 FIXTURE_CURL_WITNESS="$fixture/curl-blocked" \
-    "$python_binary" -S - "$fixture/tools/cloud/setup.sh" "$fixture/curl-blocked" "$signal" > "$fixture/signal-$signal.log" 2>&1 <<'PY' || signal_status=$?
-import os, signal, subprocess, sys, time
-setup, witness, name = sys.argv[1:4]
-child = subprocess.Popen(['bash', setup, 'tuvuma'], start_new_session=True,
-                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
-try:
-    deadline = time.monotonic() + 20
-    while not os.path.exists(witness) and child.poll() is None and time.monotonic() < deadline: time.sleep(0.05)
-    if not os.path.exists(witness): sys.exit('Setup never blocked in its download')
-    os.killpg(child.pid, getattr(signal, 'SIG' + name))
-    status = child.wait(timeout=20)
-finally:
-    try: os.killpg(child.pid, signal.SIGKILL)
-    except ProcessLookupError: pass
-    child.wait(timeout=10)
-expected = {'TERM': 143, 'INT': 130}[name]
-assert status == expected, (name, status)
-PY
-  assert_no_install_temp "signal-$signal"
-  [[ "$signal_status" == 0 ]] || { cat "$fixture/signal-$signal.log" >&2; exit 1; }
-done
 # Without a usable sshd, setup extracts the pinned official server privately;
 # the apt double rejects installing the server package and its maintainer scripts.
+cp "$fixture/bin/cc" "$fixture/bin/cmake"
 rm -f "$fixture/bin/sshd"
 sshd_root="$fixture/home/example/share/ops-cloud/openssh-server-9.6p1-3ubuntu13.19"
 sshd_launcher="$fixture/home/example/bin/sshd"
@@ -372,6 +277,32 @@ recipe.write_text(text)
 print(json.dumps(downloads))
 PYSSHD
 )
+# Signals during a download inside the install temporary leave no temporary behind.
+for signal in TERM INT; do
+  rm -f "$fixture/curl-blocked"
+  signal_status=0
+  HOME="$fixture/home" PATH="$fixture/bin:/usr/bin:/bin" FIXTURE_LINUX=1 FIXTURE_CURL_WITNESS="$fixture/curl-blocked" \
+    "$python_binary" -S - "$fixture/tools/cloud/setup.sh" "$fixture/curl-blocked" "$signal" > "$fixture/signal-$signal.log" 2>&1 <<'PY' || signal_status=$?
+import os, signal, subprocess, sys, time
+setup, witness, name = sys.argv[1:4]
+child = subprocess.Popen(['bash', setup, 'infra'], start_new_session=True,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
+try:
+    deadline = time.monotonic() + 20
+    while not os.path.exists(witness) and child.poll() is None and time.monotonic() < deadline: time.sleep(0.05)
+    if not os.path.exists(witness): sys.exit('Setup never blocked in its download')
+    os.killpg(child.pid, getattr(signal, 'SIG' + name))
+    status = child.wait(timeout=20)
+finally:
+    try: os.killpg(child.pid, signal.SIGKILL)
+    except ProcessLookupError: pass
+    child.wait(timeout=10)
+expected = {'TERM': 143, 'INT': 130}[name]
+assert status == expected, (name, status)
+PY
+  assert_no_install_temp "signal-$signal"
+  [[ "$signal_status" == 0 ]] || { cat "$fixture/signal-$signal.log" >&2; exit 1; }
+done
 sshd_snapshot() {
   "$python_binary" -S - "$sshd_root" "$sshd_launcher" <<'PY'
 import hashlib, os, pathlib, sys

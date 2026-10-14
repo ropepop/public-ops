@@ -1777,6 +1777,27 @@ These are evidence limits, not a new benchmark checklist. The current cached And
 
 ## Procedure, records and history
 
+Tuvumā's current production database completed a guarded TypeScript → original
+Rust → identical TypeScript cutover on October 14. Native publication clocks were
+2.143499 / 1.686938 / 2.041507 seconds. All 18 table counts, their private access,
+ordered fields, indexes, defaults, reducers and caller-scoped views were preserved
+at each step with `--delete-data=never`. The existing native operator, authentication
+configuration and separate uploader were checked without exposing their values.
+The live preview had existing profiles and listings, with zero messages or media;
+these counts do not prove byte equality of arbitrary private data. The prior
+populated 18-table loopback proof remains the separate data/permission evidence.
+
+The complete accepted candidate is 1,716,016 bytes, SHA256
+`d8d50f0bb4a0dc3b73eecb1c0ff7e6dc565cbf57406e3f3cf602ff38b546c73b`.
+The actual original optimized rollback is 559,185 bytes, SHA256
+`0e5b475c778544aebea8a3df30148e98601863ddeda4b1d643b4561045469fbf`;
+its cached canonical Mac build took 0.957911 seconds. The native readback's initial
+private-enum, outside-package module-name and unordered-default observer failures
+are retained. Existing field, argument-type and access assertions were preserved.
+The 64.616714-second continuation includes per-table provider readbacks; it excludes
+the earlier publication/observer repair and is not a whole-release timing.
+Original Rust rollback sources remain until the matching app's live acceptance.
+
 Use [Cloud development](CLOUD_DEVELOPMENT.md) for the build/deploy procedure and
 [deployment timing](DEPLOYMENT_TIMING_LOG.md) for its canonical private records.
 The earlier completed Mac/Cursor runs have a successful finished record and all 25

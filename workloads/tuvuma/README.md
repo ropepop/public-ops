@@ -2,30 +2,37 @@
 
 Latvia-focused, mobile-first adult meetup preview. Latvian is the default;
 English and Russian are available throughout. The ArrowJS client is served by
-the Rust application. A dedicated Rust SpacetimeDB module owns application data,
+the TypeScript application. A dedicated TypeScript SpacetimeDB module owns application data,
 including image bytes. No application database or photo directory belongs on
 the VPS.
 
 ## Local development
 
-- `web-client/`: `npm ci && npm run build`; output is `web-client/dist`.
-- `server/`: `npm ci && cargo run --locked`; default listener is port `9340`.
-  The install supplies the pinned libvips image library; the deployed process
-  does not need Node. `npm start` also launches this Rust application.
-- `spacetimedb/`: the independent database module, published to `tuvuma-preview`.
-- `make check` builds and tests the client, checks the Rust server and its
+- Prepare locked dependencies once with `bash tools/cloud/setup.sh tuvuma` from the repo root.
+- `web-client/`: `npm run build`; output is `web-client/dist`.
+- `server/`: `npm run build && npm start`; default listener is port `9340`.
+  The Node26 application uses the locked Sharp image library and SpacetimeDB
+  SDK. The browser and dedicated database module retain their existing owners.
+- From the workload directory, `make spacetime-build` builds the complete
+  JavaScript module in `spacetimedb/`, published to `tuvuma-preview`.
+  `make sdk` regenerates the existing public client
+  bindings from that same module; canonical table and SQL names remain unchanged.
+- `make check` builds and tests the client, checks the TypeScript server and its
   independent behavior harness, and verifies deployment gates.
 - `make integration-test` runs the real HTTP/database journeys and account
   recovery checks against a loopback SpacetimeDB server at
   `http://127.0.0.1:9350`. Both tests publish their own temporary databases from
-  the module's existing optimized WASM file and delete them afterward; they
+  the module's current JavaScript bundle and delete them afterward; they
   refuse Maincloud. Build the latest module before running these checks.
 - `make deployment-check` verifies the deployment spending gate without SSH.
-- The history integration fixture upgrades the actual pre-change module,
+- `make history-test` is the explicit migration/scan-counter owner, required for
+  history/schema changes and before a database migration. It upgrades the actual pre-change module,
   verifies interrupted migration and permissions, and compares host rows/bytes
   scanned for 128 versus 8,192 messages. It builds revision `2e63151e` in a
   temporary directory; `TUVUMA_BASELINE_WASM` can supply a verified baseline.
-  `TUVUMA_HISTORY_REPORT` optionally saves its synthetic counter results.
+  `TUVUMA_HISTORY_REPORT` optionally saves its synthetic counter results. This
+  retained historical owner needs its original Rust toolchain or an existing
+  verified baseline WASM; ordinary current development checks do not compile Rust.
 
 For runtime changes, run the repo-level `bash tools/cloud/check.sh tuvuma` gate
 and the affected multi-user/browser acceptance. Prepare dependencies only when
@@ -78,7 +85,9 @@ dedicated Cloudflare Quick Tunnel shares only the `tuvuma_ingress` network.
 
 ## Database setup
 
-After publishing the Rust module, create a separate upload identity using the
+Publish the complete JavaScript module with `--js-path spacetimedb/dist/bundle.js`
+and `--delete-data=never` after verifying the saved spending cap and the data
+preconditions below. Then create a separate upload identity using the
 provided helper from `workloads/tuvuma/server`. It writes the secret directly
 to a new file with mode `0600` and prints only the non-secret identity:
 
@@ -89,18 +98,17 @@ node --import tsx provision-uploader.ts \
   "$tuvuma_bootstrap_dir/uploader.token"
 ```
 
-The documented helper builds the cached Rust application and replaces its Node
-process with the native `provision-uploader` command. The native command publishes
+The documented helper builds the TypeScript application and runs its
+`provision-uploader` command. The command publishes
 the complete private token atomically without replacing an existing file or
 symlink. It retains the original fifteen-second connection deadline. Local
 proof is reproducible from `server/` with:
 
 ```sh
-cargo build --locked -j1
+npm run build
 node --import tsx test/provision-uploader.ts
 node test/transport.mjs
 npm run check
-cargo clippy --locked -j1 -- -D warnings
 ```
 
 The uploader fixture owns its loopback database and checks private no-clobber

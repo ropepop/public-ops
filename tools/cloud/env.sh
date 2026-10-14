@@ -16,9 +16,6 @@ CLOUD_ANDROID_COMMAND_TOOLS=15859902
 CLOUD_ANDROID_PLATFORM=35
 CLOUD_ANDROID_BUILD_TOOLS=34.0.0
 CLOUD_ANDROID_NDK=27.1.12297006
-CLOUD_OPENSSL_VERSION=3.0.13-0ubuntu3.16
-CLOUD_OPENSSL_SHA256=2b4734df0475e305ac03abb0a2cc5659651ed37ef02d967a1c4033a154cf714b
-CLOUD_OPENSSL_ROOT="$HOME/.local/share/ops-cloud/openssl-$CLOUD_OPENSSL_VERSION-ubuntu-24.04-amd64"
 CLOUD_ENV_DIR="${BASH_SOURCE[0]%/*}"; [[ "$CLOUD_ENV_DIR" != "${BASH_SOURCE[0]}" ]] || CLOUD_ENV_DIR=.
 # Ordinary native children never receive a Cursor deployment lock descriptor.
 ops_native() (
@@ -26,39 +23,17 @@ ops_native() (
   unset ops_cursor_lock_fd OPS_CLOUD_CURSOR_LOCK_FD
   "$@"
 )
-cloud_openssl_host() (
+cloud_ubuntu_amd64_host() (
   local runtime_input
   for runtime_input in ${!OPS_@}; do unset "$runtime_input"; done
   [[ "$(ops_native uname -m)" == x86_64 && "$(ops_native python3 -c 'import platform; r=platform.freedesktop_os_release(); print(r.get("ID", ""), r.get("VERSION_ID", ""))')" == 'ubuntu 24.04' ]]
 )
-cloud_openssl_environment() {
-  local input
-  for input in OPENSSL_DIR OPENSSL_LIB_DIR OPENSSL_INCLUDE_DIR OPENSSL_STATIC OPENSSL_LIBS \
-    X86_64_UNKNOWN_LINUX_GNU_OPENSSL_DIR X86_64_UNKNOWN_LINUX_GNU_OPENSSL_LIB_DIR \
-    X86_64_UNKNOWN_LINUX_GNU_OPENSSL_INCLUDE_DIR X86_64_UNKNOWN_LINUX_GNU_OPENSSL_STATIC \
-    X86_64_UNKNOWN_LINUX_GNU_OPENSSL_LIBS; do
-    [[ -z "${!input+x}" ]] || return 0
-  done
-  [[ -e "$CLOUD_OPENSSL_ROOT" || -L "$CLOUD_OPENSSL_ROOT" ]] || return 0
-  cloud_openssl_host || { echo 'User-local OpenSSL requires Ubuntu 24.04 x86_64.' >&2; return 1; }
-  [[ -d "$CLOUD_OPENSSL_ROOT" && ! -L "$CLOUD_OPENSSL_ROOT" &&
-     -f "$CLOUD_OPENSSL_ROOT/.package-sha256" &&
-     "$(ops_native cat "$CLOUD_OPENSSL_ROOT/.package-sha256")" == "$CLOUD_OPENSSL_SHA256" &&
-     -f "$CLOUD_OPENSSL_ROOT/.sha256" ]] &&
-    (cd "$CLOUD_OPENSSL_ROOT" && ops_native sha256sum --check --status .sha256) || {
-      echo 'User-local OpenSSL cache is incomplete or changed; remove that cache and rerun setup.' >&2; return 1;
-    }
-  export OPENSSL_LIB_DIR="$CLOUD_OPENSSL_ROOT/usr/lib/x86_64-linux-gnu"
-  export OPENSSL_INCLUDE_DIR="$CLOUD_OPENSSL_ROOT/usr/include"
-  export OPENSSL_STATIC=1
-}
 CLOUD_PYTHON_ENV="$HOME/.local/share/ops-cloud/python"
 CLOUD_CREDENTIALS_DIR="$(cd "$CLOUD_ENV_DIR" && pwd)/credentials"
 if [[ "$(ops_native uname -s)" == Linux ]]; then
   CLOUD_PYTHON_ENV="$HOME/.local/share/ops-cloud/python-$CLOUD_PYTHON_VERSION"
   export PATH="$CLOUD_PYTHON_ENV/bin:$HOME/.local/share/ops-cloud/node/bin:$HOME/.local/share/ops-cloud/go/bin:$HOME/.local/share/ops-cloud/cmake/bin:$HOME/.local/share/ops-cloud/binaryen/bin:$HOME/.local/share/ops-cloud/tailscale:$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
   export RUSTUP_TOOLCHAIN="$CLOUD_RUST_VERSION"
-  cloud_openssl_environment || return 1
   if [[ -z "${TICKET_BRAVE_BIN:-}" ]]; then
     if command -v brave-browser >/dev/null 2>&1; then
       export TICKET_BRAVE_BIN="$(command -v brave-browser)"

@@ -23,11 +23,11 @@ apt_install() {
 }
 
 provision_linux() {
-  local sshd_needed=0 openssl_local=0 native=0 cmake_needed=0 module_needed=0 typescript_module_needed=0 openssl_needed=0 pixel_needed=0 pixel_runtime_needed=0 pixel_tools_local=0 container_needed=0 web=0 go_needed=0 brave=0 cmake_local=0 java_local=0 java_trust_owned=0 managed_codex=0 packages=()
+  local sshd_needed=0 native=0 cmake_needed=0 module_needed=0 typescript_module_needed=0 pixel_needed=0 pixel_runtime_needed=0 pixel_tools_local=0 container_needed=0 web=0 go_needed=0 brave=0 cmake_local=0 java_local=0 java_trust_owned=0 managed_codex=0 packages=()
   [[ ! -f /etc/codex/network-policy.json ]] || managed_codex=1
   for component in $components; do
     case "$component" in
-      automation|ticket-web) ;;
+      automation|ticket-web|tuvuma) ;;
       housekeeper|train|ticket|logging) go_needed=1 ;;
       pixel-keyboard-container) container_needed=1 ;;
       infra) native=1; container_needed=1; go_needed=1 ;;
@@ -36,9 +36,8 @@ provision_linux() {
       *) native=1 ;;
     esac
     case "$component" in ticket-web|ticket|train|satiksme|tuvuma|logging|infra) web=1 ;; esac
-    case "$component" in satiksme|tuvuma) module_needed=1 ;; ticket-web|ticket|train|logging) typescript_module_needed=1 ;; esac
-    case "$component" in satiksme|tuvuma|infra) cmake_needed=1 ;; esac
-    case "$component" in tuvuma) openssl_needed=1 ;; esac
+    case "$component" in satiksme) module_needed=1 ;; ticket-web|ticket|train|logging|tuvuma) typescript_module_needed=1 ;; esac
+    case "$component" in satiksme|infra) cmake_needed=1 ;; esac
     case "$component" in ticket|train|satiksme|pixel-access|logging) go_needed=1 ;; esac
     case "$component" in ticket-web|ticket) brave=1 ;; esac
     case "$component" in infra) sshd_needed=1 ;; esac
@@ -78,9 +77,6 @@ provision_linux() {
     if ! command -v cmake >/dev/null; then
       if can_apt_install; then packages+=(cmake); else cmake_local=1; fi
     fi
-  fi
-  if [[ "$openssl_needed" == 1 ]] && ! dpkg-query -W -f='${Status}' libssl-dev 2>/dev/null | grep -q 'install ok installed'; then
-    if can_apt_install; then packages+=(libssl-dev); else openssl_local=1; fi
   fi
   if [[ "$pixel_runtime_needed" == 1 ]]; then
     for pair in rg:ripgrep ps:procps; do
@@ -178,28 +174,6 @@ PY
     }
     hash -r
   fi
-  if [[ "$openssl_local" == 1 && ! -d "$CLOUD_OPENSSL_ROOT" ]]; then
-    cloud_openssl_host || { echo 'User-local OpenSSL requires Ubuntu 24.04 x86_64; use supported administrator provisioning on other hosts.' >&2; exit 1; }
-    require_tool dpkg-deb
-    local openssl_file="libssl-dev_${CLOUD_OPENSSL_VERSION}_amd64.deb"
-    curl -fsSL "https://security.ubuntu.com/ubuntu/pool/main/o/openssl/$openssl_file" -o "$cache/$openssl_file"
-    (cd "$cache" && printf '%s  %s\n' "$CLOUD_OPENSSL_SHA256" "$openssl_file" | sha256sum --check -)
-    [[ "$(dpkg-deb -f "$cache/$openssl_file" Package Version Architecture)" == $'Package: libssl-dev\nVersion: '"$CLOUD_OPENSSL_VERSION"$'\nArchitecture: amd64' ]] || {
-      echo 'The OpenSSL development package identity does not match this recipe.' >&2; exit 1;
-    }
-    (
-      stage="$(mktemp -d "$CLOUD_OPENSSL_ROOT.XXXXXX")"
-      trap 'rm -rf "$stage"' EXIT
-      dpkg-deb -x "$cache/$openssl_file" "$stage"
-      # openssl-sys accepts one include path; retain the package's generated headers.
-      cp "$stage/usr/include/x86_64-linux-gnu/openssl/"{opensslconf,configuration}.h "$stage/usr/include/openssl/"
-      (cd "$stage" && sha256sum usr/include/openssl/*.h \
-        usr/lib/x86_64-linux-gnu/lib{ssl,crypto}.a > .sha256)
-      printf '%s\n' "$CLOUD_OPENSSL_SHA256" > "$stage/.package-sha256"
-      python3 -c 'import os, sys; os.rename(sys.argv[1], sys.argv[2])' "$stage" "$CLOUD_OPENSSL_ROOT"
-    )
-    cloud_openssl_environment
-  fi
   if [[ "$pixel_tools_local" == 1 ]]; then
     require_tool dpkg-deb
     local glibc_version tool_root package_path package_hash package_file tool
@@ -254,7 +228,7 @@ LAUNCHER
       (cd "$sshd_root" && sha256sum --check --status .sha256) && "$sshd_launcher" -V >/dev/null 2>&1; then
       :
     else
-      cloud_openssl_host || { echo 'User-local sshd requires Ubuntu 24.04 x86_64; provide a usable sshd on PATH on other hosts.' >&2; exit 1; }
+      cloud_ubuntu_amd64_host || { echo 'User-local sshd requires Ubuntu 24.04 x86_64; provide a usable sshd on PATH on other hosts.' >&2; exit 1; }
       [[ ! -L "$sshd_launcher" && ( ! -e "$sshd_launcher" || -f "$sshd_launcher" ) ]] || {
         echo 'Refusing to replace a linked or non-regular ~/.local/bin/sshd.' >&2; exit 1;
       }
@@ -540,7 +514,7 @@ PY
 pixel_prepared=0
 for component in $components; do
   printf 'Preparing %s dependencies\n' "$component"
-  case "$component" in satiksme|tuvuma|infra) require_tool cmake ;; esac
+  case "$component" in satiksme|infra) require_tool cmake ;; esac
   case "$component" in
     ticket-web|ticket)
       require_brave
@@ -579,8 +553,9 @@ for component in $components; do
       npm_prepare workloads/tuvuma/web-client
       npm_prepare workloads/tuvuma/server
       (cd workloads/tuvuma/server && node --input-type=module -e 'import sharp from "sharp"; await sharp({create:{width:1,height:1,channels:3,background:"black"}}).png().toBuffer();')
-      cargo_prepare workloads/tuvuma/server
-      module_prepare workloads/tuvuma/spacetimedb ;;
+      require_tool spacetime
+      spacetime --version | grep -q "tool version $CLOUD_SPACETIME_VERSION;" || { echo "Requires SpacetimeDB CLI $CLOUD_SPACETIME_VERSION." >&2; exit 1; }
+      npm_prepare workloads/tuvuma/spacetimedb ;;
     housekeeper) require_tool go ;;
     logging)
       require_tool go
