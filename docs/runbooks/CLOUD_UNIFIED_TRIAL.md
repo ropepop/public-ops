@@ -102,6 +102,7 @@ unchanged; this build-recipe change requires no phone installation.
 | Existing profile/provenance/signer wrapper fixture | **1.016467 s** | Not measured | Not measured | Existing boundary owner; no compiler started. |
 | Ordinary signed standard APK build | **38.176067 s** | Not measured | Not measured | Normal warm caches; 118 core cases reused, 592 debug cases newly executed; zero failures/errors/skips, no release task or download. |
 | Same published-source ordinary signed command | **36.646192 s** | **71.547469 s, failed** | Not measured | Source `bb6beed2`; Mac 11 executed/42 up-to-date, Cursor 20 executed/24 up-to-date; no downloads. Cursor stopped before debug tests and produced no APK. |
+| Corrected same-source ordinary signed command | **36.473715 s** | **55.328548 s** | Not measured | Source `042023b3`; both freshly ran 118 core and 592 debug cases with no failure/error/skip or download; Mac 13 executed/40 up-to-date, Cursor 15 executed/38 up-to-date. Different normal cache/work counts, not controlled parity. |
 
 The actual command was `bash pixel/tools/build_orchestrator_apk.sh --profile
 standard`, UTC `2026-10-14T13:09:34.587679Z–13:10:12.763804Z`, exit 0. It ran 53
@@ -142,7 +143,26 @@ dependencies; no failure/error/skip or remaining child process. Natural Mac
 baseline execution passed, so the saved Linux failure remains the actual
 pre-repair evidence. A 500-repeat warm diagnostic attempt (15.945867 s) added no
 acceptance or timing credit and was stopped without further repetition.
-The repaired ordinary Cursor build is still required before closing that failure.
+The subsequent ordinary builds both passed from shared source
+`042023b3a74503039478f9bf89ebbca16838a8b5`. Mac ran at
+`13:52:03.027883–13:52:39.501991Z`; Cursor ran at
+`13:50:56.851247–13:51:52.179855Z`. Both used the existing direct signer and
+toolchain consumers, with no setup or manual cloud environment changes. All
+710 tests freshly executed, original production signer and actual packaged
+release facts passed, Go assets remained exact, and owned JNI is absent.
+The repaired cloud failure is closed. These commands built artifacts only;
+no server, database or phone deployment occurred. The 55.329 s and 36.474 s
+observations still do not meet the speed goal, and their task/cache counts differ.
+
+The Mac APK is 39,109,101 bytes, SHA-256
+`55c3bcf22bf2544a07cd0500a21cb5d5c87c0fa4920809e449da18caca9dd5be`.
+Cursor's APK is 39,971,013 bytes, SHA-256
+`cdb7143e67956d1a8e1883224e53706b01db4789b74586bac3a5f8f40ff692c1`.
+Both ZIPs have 951 entries and identical resource-table bytes. Cloud entry
+payload totals are 68 bytes smaller; archive overhead accounts for the larger
+861,912-byte file. The cloud ZIP has 1,478,034 bytes of inter-entry padding.
+No stale owned JNI or retired support-module filename was observed. This
+read-only clarification required no rebuild and does not claim identical APKs.
 
 The two inactive host Rust monitor/workspace programs and their unused direct
 build entries are removed (2,639 source lines). All 30 accepted Go/helper source
