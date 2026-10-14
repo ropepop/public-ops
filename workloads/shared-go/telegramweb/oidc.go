@@ -169,7 +169,7 @@ func (i *Issuer) IssueTelegramToken(auth Auth, now time.Time, opts IssueTokenOpt
 	for key, value := range opts.ExtraClaims {
 		claims[key] = value
 	}
-	token, err := i.signClaims(claims)
+	token, err := i.SignClaims(claims)
 	if err != nil {
 		return IssuedToken{}, err
 	}
@@ -179,7 +179,7 @@ func (i *Issuer) IssueTelegramToken(auth Auth, now time.Time, opts IssueTokenOpt
 	}, nil
 }
 
-func (i *Issuer) signClaims(claims map[string]any) (string, error) {
+func (i *Issuer) SignClaims(claims map[string]any) (string, error) {
 	headerJSON, err := json.Marshal(map[string]any{
 		"typ": "JWT",
 		"alg": "RS256",

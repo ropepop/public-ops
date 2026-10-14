@@ -122,6 +122,49 @@ def main():
             cli('artifact-compose-programs', write('program-compose-' + fault + '.json', changed), 'qbittorrent_housekeeper', good=False)
         cli('artifact-compose-programs', compose_model, 'qbittorrent_housekeeper')
 
+        # The same package boundary admits exactly Train's three named programs.
+        train_application = root / 'train-component'; train_application.mkdir()
+        ready_programs = {}
+        for name in ('train-bot','train-scrape','train-bundle'):
+            ready = root / ('ready-' + name)
+            ready.write_bytes(elf);ready.chmod(0o755)
+            ready_programs[name] = ready
+        for name,ready in ready_programs.items():
+            shutil.copy2(ready,train_application/name);(train_application/name).chmod(0o755)
+        (train_application/'ca-certificates.crt').write_bytes(ca);(train_application/'ca-certificates.crt').chmod(0o644)
+        train_manifest=cli('artifact-component-receipt','train_bot',train_application,'fixture',SOURCE).stdout
+        (train_application/'manifest.json').write_bytes(train_manifest);(train_application/'manifest.json').chmod(0o644)
+        cli('artifact-component-check','train_bot',train_application,'fixture',SOURCE)
+        value=json.loads(train_manifest)
+        assert set(value['files'])=={'train-bot','train-scrape','train-bundle','ca-certificates.crt'}
+        assert value['entrypoint']=='/usr/local/bin/train-bot' and value['runtime']==runtime
+        for name,ready in ready_programs.items():
+            for fault in ('bytes','mode','missing','link','platform'):
+                target=train_application/name
+                if fault=='bytes':target.write_bytes(target.read_bytes()+b'changed')
+                elif fault=='mode':target.chmod(0o644)
+                elif fault=='missing':target.unlink()
+                elif fault=='link':target.unlink();target.symlink_to(ready)
+                else:
+                    changed=bytearray(target.read_bytes());changed[18:20]=b'\xb7\x00';target.write_bytes(changed)
+                cli('artifact-component-check','train_bot',train_application,'fixture',SOURCE,good=False)
+                target.unlink(missing_ok=True);shutil.copy2(ready,target);target.chmod(0o755)
+        train_model={'services':{'train_bot':{'image':runtime,'entrypoint':[],
+            'command':['/bin/sh','-lc','export SCRAPER_EXECUTABLE="/usr/local/bin/train-scrape"\nexport TRAIN_BUNDLE_EXECUTABLE="/usr/local/bin/train-bundle"\nexec /usr/local/bin/train-bot'],
+            'volumes':[{'type':'bind','source':str(train_application),'target':'/usr/local/bin','read_only':True,'bind':{'create_host_path':False}},
+                {'type':'bind','source':str(train_application/'ca-certificates.crt'),'target':'/etc/ssl/certs/ca-certificates.crt','read_only':True,'bind':{'create_host_path':False}}]}}}
+        cli('artifact-compose-programs',write('train-compose.json',train_model),'train_bot')
+        for fault in ('writable','missing-helper-export','wrong-command','wrong-runtime','wrong-ca'):
+            changed=copy.deepcopy(train_model);service=changed['services']['train_bot']
+            if fault=='writable':service['volumes'][0]['read_only']=False
+            elif fault=='missing-helper-export':service['command'][2]='exec /usr/local/bin/train-bot'
+            elif fault=='wrong-command':service['command'][2]+='\nexec /bin/true'
+            elif fault=='wrong-runtime':service['image']='alpine:latest'
+            else:service['volumes'][1]['source']=str(application/'ca-certificates.crt')
+            cli('artifact-compose-programs',write('train-denial.json',changed),'train_bot',good=False)
+        cli('artifact-compose-programs',write('legacy-train-compose.json',{'services':{'train_bot':{'image':REF}}}),'train_bot')
+        cli('artifact-component-check','unsupported',train_application,good=False)
+
         layer = io.BytesIO()
         with tarfile.open(fileobj=layer, mode='w'):
             pass
@@ -222,6 +265,7 @@ def main():
         (release / 'source-inspect.json').write_bytes(inspected.read_bytes())
         (release / 'images.upload-receipt').write_bytes(cli('upload-receipt', release / 'images.tar.gz').stdout)
         (release.parents[1] / 'release.env').write_text('SYNTHETIC_FIXTURE=1\n')
+        shutil.copytree(train_application,release/'train_bot')
         bin_dir = root / 'bin'; bin_dir.mkdir()
         docker = bin_dir / 'docker'
         docker.write_text('''#!/usr/bin/env python3
@@ -293,6 +337,8 @@ DEPLOYMENT_VALIDATE_REMOTE_TOOL="$1"
         current = root / 'current'; current.symlink_to(release.parents[1])
         retained_harness = '''set -euo pipefail
 shell_quote() { printf '%q' "$1"; }
+array_contains() { local value="$1" item; shift; for item in "$@"; do [[ "$item" != "$value" ]] || return 0; done; return 1; }
+COMPOSE_BUILD_SERVICES=()
 REMOTE_CURRENT_LINK="$ROOT_ARTIFACT_FIXTURE/current"
 REMOTE_RELEASES_ROOT="$ROOT_ARTIFACT_FIXTURE/releases"
 DEPLOYMENT_VALIDATE_REMOTE_TOOL="$1"
@@ -394,6 +440,7 @@ export -f sudo mv
         # A valid source mismatch or an absent legacy package enters the fresh
         # producer; invalid retained state stops before compiler/export effects.
         legacy = root / 'releases/legacy'; legacy.mkdir()
+        shutil.copytree(train_application,legacy/'generated/artifacts/train_bot')
         for fault in ('source-mismatch', 'legacy', 'bytes', 'ca-missing', 'manifest', 'runtime', 'target', 'mode', 'link'):
             shutil.rmtree(local_release / 'generated', ignore_errors=True)
             current.unlink(); current.symlink_to(legacy if fault == 'legacy' else original_release)

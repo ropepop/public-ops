@@ -1,7 +1,7 @@
 # Train app
 
 Vilciens serves the public web app and Telegram entrypoints from example.invalid.
-The Rust `train-scrape` importer reads ViVi's official GTFS, `train-bundle`
+The Go `train-scrape` importer reads ViVi's official GTFS, `train-bundle`
 writes versioned public schedule files, and `train-bot` owns the service,
 schedule jobs, database update, bot polling and notifications. PDF timetables
 are not merged into live journeys. Persistent state is under
@@ -17,9 +17,10 @@ make build
 make run
 ```
 
-These targets build the locked native executables. Use `make scrape` when
+These targets build the pinned Go executables on the active machine; they do not rebuild unchanged browser/database sources. Use `make scrape` when
 checking the official feed/importer; it downloads data and writes a local
-snapshot. `make docker-image-build` builds the runtime image. Rebuild changed
+snapshot. `make docker-image-build` packages already built Linux programs for local development.
+Normal deployment binds the verified schema1 program/CA bundle into the pinned Alpine runtime; the server never compiles. Rebuild changed
 Arrow sources with `(cd web-client && npm run build:arrow)`.
 Prepare only dependencies needed by the task; docs/read-only work needs no
 runtime setup.
@@ -28,9 +29,9 @@ For runtime changes, the repo-level gate is `bash tools/cloud/check.sh train`.
 [Runtime verification](docs/rust-runtime-verification.md) maps focused process,
 database, bot and operator checks. `make runtime-test` uses disposable real
 SpacetimeDB/HTTP owners; `make operator-test` covers native commands.
-`make legacy-test` recovers the frozen Go module from Git only for comparison.
-These need Git history, Go, Cargo, Python, SpacetimeDB and module npm dependencies;
-they do not use production state.
+Old language comparisons are retained migration evidence, not fresh-cloud bootstrap.
+These need pinned Go, Python, SpacetimeDB and the affected npm dependencies;
+they use explicit disposable loopback state and private CLI configuration.
 
 The importer retains `-date`, `-out-dir`, `-min-trains`, `-timeout-sec`,
 `-vivi-gtfs-url`, `SCRAPER_*` and `TZ` settings.
@@ -44,7 +45,8 @@ while keeping separate domains and Leaflet map owners. Dark is the default;
 Light and System remain available. The map uses the same dark treatment as Tuvumā.
 LV/EN and appearance choices are saved on each origin.
 
-Cross-site Telegram sign-in uses the [shared authentication contract](../shared-rust/telegramweb/README.md).
+Cross-site Telegram sign-in uses the existing shared contract through
+`workloads/shared-go/telegramweb`; remaining shared Rust consumers retain their owner.
 Enable `TRAIN_WEB_SSO_ENABLED` together with `SATIKSME_WEB_SSO_ENABLED`.
 Existing sessions continue locally; one fresh Telegram sign-in establishes the
 protected cookie needed for cross-site handoff.

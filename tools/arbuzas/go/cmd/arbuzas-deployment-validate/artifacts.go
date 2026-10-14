@@ -29,8 +29,20 @@ func nativeArtifact(path string) []byte {
 	require(len(b) >= 64 && bytes.Equal(b[:6], []byte{0x7f, 'E', 'L', 'F', 2, 1}) && bytes.Equal(b[18:20], []byte{0x3e, 0}), "native artifact is not a Linux amd64 ELF program")
 	return b
 }
+func componentPrograms(component string) ([]string, string) {
+	switch component {
+	case "qbittorrent_housekeeper":
+		return []string{"qbittorrent-housekeeper"}, "/app/qbittorrent-housekeeper"
+	case "train_bot":
+		return []string{"train-bot", "train-scrape", "train-bundle"}, "/usr/local/bin/train-bot"
+	default:
+		require(false, "unsupported component artifact")
+		return nil, ""
+	}
+}
 func componentReceipt(component, root, release, source string) any {
-	require(component == "qbittorrent_housekeeper" && regex(`^[A-Za-z0-9._-]+$`).MatchString(release) && release != "." && release != ".." && digest("sha256:"+source), "invalid component artifact identity")
+	programs, entrypoint := componentPrograms(component)
+	require(regex(`^[A-Za-z0-9._-]+$`).MatchString(release) && release != "." && release != ".." && digest("sha256:"+source), "invalid component artifact identity")
 	canonical, e := filepath.EvalSymlinks(root)
 	checked(e)
 	absolute, e := filepath.Abs(canonical)
@@ -38,24 +50,30 @@ func componentReceipt(component, root, release, source string) any {
 	require(filepath.IsAbs(root) && absolute == root, "component artifact directory must be an absolute retained directory")
 	children, e := os.ReadDir(root)
 	checked(e)
+	allowed := set(append(append([]string{}, programs...), "ca-certificates.crt", "manifest.json")...)
 	for _, entry := range children {
 		m, e := entry.Info()
 		checked(e)
-		require(set("qbittorrent-housekeeper", "ca-certificates.crt", "manifest.json")[entry.Name()] && m.Mode().IsRegular(), "component artifact contains an unexpected entry")
+		require(allowed[entry.Name()] && m.Mode().IsRegular(), "component artifact contains an unexpected entry")
 	}
-	path := filepath.Join(root, "qbittorrent-housekeeper")
-	b := nativeArtifact(path)
-	m, e := os.Stat(path)
-	checked(e)
-	require(modeBits(m) == 0755, "component artifact executable mode differs")
+	files := map[string]any{}
+	for _, program := range programs {
+		path := filepath.Join(root, program)
+		b := nativeArtifact(path)
+		m, e := os.Stat(path)
+		checked(e)
+		require(modeBits(m) == 0755, "component artifact executable mode differs")
+		files[program] = map[string]any{"size": uint64(len(b)), "sha256": fmt.Sprintf("sha256:%x", sha256.Sum256(b)), "mode": 493}
+	}
 	caPath := filepath.Join(root, "ca-certificates.crt")
-	m, e = os.Lstat(caPath)
+	m, e := os.Lstat(caPath)
 	checked(e)
 	require(m.Mode().IsRegular() && modeBits(m) == 0644, "component trust bundle must be a readable regular file")
 	ca, e := os.ReadFile(caPath)
 	checked(e)
 	require(bytes.Contains(ca, []byte("-----BEGIN CERTIFICATE-----")), "component trust bundle is empty or invalid")
-	return map[string]any{"version": 1, "component": component, "release": release, "source": source, "platform": "linux/amd64", "runtime": housekeeperRuntime, "entrypoint": "/app/qbittorrent-housekeeper", "files": map[string]any{"qbittorrent-housekeeper": map[string]any{"size": uint64(len(b)), "sha256": fmt.Sprintf("sha256:%x", sha256.Sum256(b)), "mode": 493}, "ca-certificates.crt": map[string]any{"size": uint64(len(ca)), "sha256": fmt.Sprintf("sha256:%x", sha256.Sum256(ca)), "mode": 420}}}
+	files["ca-certificates.crt"] = map[string]any{"size": uint64(len(ca)), "sha256": fmt.Sprintf("sha256:%x", sha256.Sum256(ca)), "mode": 420}
+	return map[string]any{"version": 1, "component": component, "release": release, "source": source, "platform": "linux/amd64", "runtime": housekeeperRuntime, "entrypoint": entrypoint, "files": files}
 }
 func componentCheck(component, root string, expected []string) {
 	manifest := filepath.Join(root, "manifest.json")
@@ -164,34 +182,54 @@ func runArtifacts(args []string) {
 		case "artifact-compose-programs":
 			services, ok := get(load(args[1]), "services").(map[string]any)
 			require(ok, "missing Compose services")
-			if len(args) > 2 && !set(args[2:]...)["qbittorrent_housekeeper"] {
-				return
-			}
-			service, ok := services["qbittorrent_housekeeper"]
-			if !ok {
-				return
-			}
-			if image, ok := get(service, "image").(string); ok && strings.HasPrefix(image, "example.invalid/qbittorrent-housekeeper:") {
-				return
-			}
-			require(strictEqual(get(service, "image"), housekeeperRuntime) && strictEqual(get(service, "entrypoint"), []any{"/app/qbittorrent-housekeeper"}), "component Compose runtime or entrypoint differs")
-			volumes, _ := get(service, "volumes").([]any)
-			app, ca := []any{}, []any{}
-			for _, v := range volumes {
-				if strictEqual(get(v, "target"), "/app") {
-					app = append(app, v)
+			for _, component := range []string{"qbittorrent_housekeeper", "train_bot"} {
+				if len(args) > 2 && !set(args[2:]...)[component] {
+					continue
 				}
-				if strictEqual(get(v, "target"), "/etc/ssl/certs/ca-certificates.crt") {
-					ca = append(ca, v)
+				service, ok := services[component]
+				if !ok {
+					continue
 				}
+				legacyImage := "example.invalid/qbittorrent-housekeeper:"
+				applicationTarget := "/app"
+				_, entrypoint := componentPrograms(component)
+				expectedEntrypoint := []any{entrypoint}
+				if component == "train_bot" {
+					legacyImage = "example.invalid/train-bot:"
+					applicationTarget = "/usr/local/bin"
+					expectedEntrypoint = []any{}
+				}
+				if image, ok := get(service, "image").(string); ok && strings.HasPrefix(image, legacyImage) {
+					continue
+				}
+				if component == "train_bot" {
+					command, ok := get(service, "command").([]any)
+					require(ok && len(command) == 3 && command[0] == "/bin/sh" && command[1] == "-lc", "Train component command differs")
+					body, ok := command[2].(string)
+					require(ok && strings.HasSuffix(strings.TrimSpace(body), "exec /usr/local/bin/train-bot"), "Train component command does not execute its program")
+					for _, export := range []string{`export SCRAPER_EXECUTABLE="/usr/local/bin/train-scrape"`, `export TRAIN_BUNDLE_EXECUTABLE="/usr/local/bin/train-bundle"`} {
+						require(strings.Contains(body, export), "Train component helper override is missing")
+					}
+				}
+				require(strictEqual(get(service, "image"), housekeeperRuntime) && strictEqual(get(service, "entrypoint"), expectedEntrypoint), "component Compose runtime or entrypoint differs")
+				volumes, _ := get(service, "volumes").([]any)
+				app, ca := []any{}, []any{}
+				for _, v := range volumes {
+					if strictEqual(get(v, "target"), applicationTarget) {
+						app = append(app, v)
+					}
+					if strictEqual(get(v, "target"), "/etc/ssl/certs/ca-certificates.crt") {
+						ca = append(ca, v)
+					}
+				}
+				require(len(app) == 1, "component Compose application bind is missing or ambiguous")
+				require(readonlyBind(app[0]), "component Compose application bind must be read only")
+				source, ok := get(app[0], "source").(string)
+				require(ok, "missing component artifact source")
+				require(len(ca) == 1, "component Compose trust bind is missing or ambiguous")
+				require(readonlyBind(ca[0]) && strictEqual(get(ca[0], "source"), source+"/ca-certificates.crt"), "component Compose trust bind differs")
+				componentCheck(component, source, nil)
 			}
-			require(len(app) == 1, "component Compose application bind is missing or ambiguous")
-			require(readonlyBind(app[0]), "component Compose application bind must be read only")
-			source, ok := get(app[0], "source").(string)
-			require(ok, "missing component artifact source")
-			require(len(ca) == 1, "component Compose trust bind is missing or ambiguous")
-			require(readonlyBind(ca[0]) && strictEqual(get(ca[0], "source"), source+"/ca-certificates.crt"), "component Compose trust bind differs")
-			componentCheck("qbittorrent_housekeeper", source, nil)
 			return
 		}
 	}

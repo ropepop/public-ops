@@ -23,20 +23,20 @@ apt_install() {
 }
 
 provision_linux() {
-  local sshd_needed=0 openssl_local=0 native=0 cmake_needed=0 module_needed=0 openssl_needed=0 pixel_needed=0 pixel_tools_local=0 container_needed=0 web=0 go_needed=0 brave=0 cmake_local=0 java_local=0 java_trust_owned=0 managed_codex=0 packages=()
+  local sshd_needed=0 openssl_local=0 native=0 cmake_needed=0 module_needed=0 typescript_module_needed=0 openssl_needed=0 pixel_needed=0 pixel_tools_local=0 container_needed=0 web=0 go_needed=0 brave=0 cmake_local=0 java_local=0 java_trust_owned=0 managed_codex=0 packages=()
   [[ ! -f /etc/codex/network-policy.json ]] || managed_codex=1
   for component in $components; do
     case "$component" in
       automation) ;;
-      housekeeper) go_needed=1 ;;
+      housekeeper|train) go_needed=1 ;;
       pixel-keyboard-container) container_needed=1 ;;
       infra) native=1; container_needed=1; go_needed=1 ;;
       pixel-*) native=1; pixel_needed=1 ;;
       *) native=1 ;;
     esac
     case "$component" in ticket-web|ticket|train|satiksme|tuvuma|infra) web=1 ;; esac
-    case "$component" in ticket-web|ticket|train|satiksme|tuvuma|logging) module_needed=1 ;; esac
-    case "$component" in ticket|train|satiksme|tuvuma|infra) cmake_needed=1 ;; esac
+    case "$component" in ticket-web|ticket|satiksme|tuvuma|logging) module_needed=1 ;; train) typescript_module_needed=1 ;; esac
+    case "$component" in ticket|satiksme|tuvuma|infra) cmake_needed=1 ;; esac
     case "$component" in ticket|tuvuma) openssl_needed=1 ;; esac
     case "$component" in ticket|train|satiksme|pixel-access|logging) go_needed=1 ;; esac
     case "$component" in ticket-web|ticket) brave=1 ;; esac
@@ -359,6 +359,8 @@ PACKAGES
   if [[ "$module_needed" == 1 ]]; then
     rustup target list --installed --toolchain "$CLOUD_RUST_VERSION" | grep -qx wasm32-unknown-unknown ||
       rustup target add wasm32-unknown-unknown --toolchain "$CLOUD_RUST_VERSION"
+  fi
+  if [[ "$module_needed" == 1 || "$typescript_module_needed" == 1 ]]; then
     if ! spacetime --version 2>/dev/null | grep -q "tool version $CLOUD_SPACETIME_VERSION;"; then
       local spacetime_dir="$HOME/.local/share/spacetime/bin/$CLOUD_SPACETIME_VERSION"
       mkdir -p "$spacetime_dir"
@@ -525,7 +527,7 @@ PY
 pixel_prepared=0
 for component in $components; do
   printf 'Preparing %s dependencies\n' "$component"
-  case "$component" in ticket|train|satiksme|tuvuma|infra) require_tool cmake ;; esac
+  case "$component" in ticket|satiksme|tuvuma|infra) require_tool cmake ;; esac
   case "$component" in
     ticket-web|ticket)
       require_brave
@@ -537,10 +539,18 @@ for component in $components; do
         cargo_prepare workloads/ticket-remote/rust
         npm_prepare workloads/ticket-remote/spacetime-sidecar
       fi ;;
-    train|satiksme)
+    train)
+      require_tool go
+      require_tool spacetime
+      spacetime --version | grep -q "tool version $CLOUD_SPACETIME_VERSION;" || { echo "Requires SpacetimeDB CLI $CLOUD_SPACETIME_VERSION." >&2; exit 1; }
+      npm_prepare workloads/train-bot/web-client
+      npm_prepare workloads/train-bot/spacetimedb
+      (cd workloads/train-bot && GOENV=off GOFLAGS= GOWORK=off GOTOOLCHAIN=go1.26.7 go mod download)
+      (cd workloads/shared-go && GOENV=off GOFLAGS= GOWORK=off GOTOOLCHAIN=go1.26.7 go mod download) ;;
+    satiksme)
       requests_prepare
-      require_tool go # Train's current operator tests compare frozen Go commands.
-      case "$component" in train) workload=train-bot ;; satiksme) workload=satiksme-bot ;; esac
+      require_tool go
+      workload=satiksme-bot
       npm_prepare "workloads/$workload/web-client"
       npm_prepare "workloads/$workload/spacetimedb"
       cargo_prepare "workloads/$workload/rust"

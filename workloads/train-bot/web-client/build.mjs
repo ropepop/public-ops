@@ -23,10 +23,13 @@ if (args.length) {
   console.log(`Generating bindings from prepared module ${bundle} sha256 ${createHash("sha256").update(readFileSync(bundle)).digest("hex")}`);
 }
 
-rmSync(generatedDir, { recursive: true, force: true });
-mkdirSync(generatedDir, { recursive: true });
-
-execFileSync(
+const generated = lstatSync(path.join(generatedDir, "index.ts"), { throwIfNoEntry: false });
+const generationInputs = [bundle, path.join(__dirname, "package-lock.json"), fileURLToPath(import.meta.url)].filter(Boolean);
+const bindingsCurrent = bundle && generated?.isFile() && generationInputs.every(file => lstatSync(file).mtimeMs <= generated.mtimeMs);
+if (!bindingsCurrent) {
+  rmSync(generatedDir, { recursive: true, force: true });
+  mkdirSync(generatedDir, { recursive: true });
+  execFileSync(
   "spacetime",
   [
     "generate",
@@ -41,7 +44,8 @@ execFileSync(
     cwd: path.join(__dirname, ".."),
     stdio: "inherit",
   }
-);
+  );
+}
 
 const built = await build({
   entryPoints: [path.join(__dirname, "src", "index.ts")],

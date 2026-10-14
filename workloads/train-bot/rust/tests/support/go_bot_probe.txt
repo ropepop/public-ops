@@ -3,16 +3,16 @@ package bot
 import (
 	"context"
 	"encoding/json"
+	"github.com/ropepop/ops/workloads/train-bot/internal/config"
+	"github.com/ropepop/ops/workloads/train-bot/internal/domain"
+	"github.com/ropepop/ops/workloads/train-bot/internal/i18n"
+	"github.com/ropepop/ops/workloads/train-bot/internal/reports"
+	"github.com/ropepop/ops/workloads/train-bot/internal/ride"
+	"github.com/ropepop/ops/workloads/train-bot/internal/schedule"
+	"github.com/ropepop/ops/workloads/train-bot/internal/spacetime"
+	"github.com/ropepop/ops/workloads/train-bot/internal/store"
 	"os"
 	"strings"
-	"telegramtrainapp/internal/config"
-	"telegramtrainapp/internal/domain"
-	"telegramtrainapp/internal/i18n"
-	"telegramtrainapp/internal/reports"
-	"telegramtrainapp/internal/ride"
-	"telegramtrainapp/internal/schedule"
-	"telegramtrainapp/internal/spacetime"
-	"telegramtrainapp/internal/store"
 	"testing"
 	"time"
 )
@@ -29,7 +29,7 @@ type probeInput struct {
 func TestNativeBotProbe(t *testing.T) {
 	path := os.Getenv("TRAIN_BOT_PROBE_INPUT")
 	if path == "" {
-		t.Skip("executable parity probe")
+		t.Skip("current bot executable fixture")
 	}
 	var input probeInput
 	b, e := os.ReadFile(path)
@@ -91,7 +91,7 @@ func runNativeBotProbe(input probeInput) (map[string]any, error) {
 	client := NewClient("fixture", 2*time.Second)
 	client.baseURL = input.Base
 	catalog := i18n.NewCatalog()
-	notifier := NewNotifier(client, st, catalog, loc, input.Web, input.DumpChat)
+	notifier := NewNotifier(client, db, catalog, loc, input.Web, input.DumpChat)
 	enabled := input.StationEnabledValue == nil || *input.StationEnabledValue
 	service := NewService(client, notifier, st, sched, ride.NewService(st), reports.NewService(st, 10*time.Minute, 30*time.Second), catalog, loc, 1, enabled, input.Web)
 	service.versionLine = "Bot fixture"
@@ -111,11 +111,7 @@ func runNativeBotProbe(input probeInput) (map[string]any, error) {
 			return nil, e
 		}
 		if op.Kind == "split" {
-			items := []reportDumpItem{}
-			for _, v := range op.Items {
-				items = append(items, reportDumpItem{entry: v})
-			}
-			results = append(results, splitReportDumpItems(items, op.Limit))
+			results = append(results, splitDump(op.Items, op.Limit))
 			continue
 		}
 		if op.Kind == "client" {
@@ -131,22 +127,11 @@ func runNativeBotProbe(input probeInput) (map[string]any, error) {
 			continue
 		}
 		switch {
-		case op.Kind == "dump_run":
-			runCtx, cancel := context.WithTimeout(ctx, 2200*time.Millisecond)
-			e = notifier.Run(runCtx)
-			cancel()
 		case op.Update != nil:
 			e = service.handleUpdate(ctx, *op.Update)
 		case op.Kind == "configure":
 			service.configureBot(ctx)
 			e = nil
-		case op.Kind == "ride":
-			now, _ := time.Parse(time.RFC3339, op.Now)
-			e = notifier.DispatchRideAlert(ctx, RideAlertPayload{TrainID: op.Train, Signal: domain.SignalType(op.Signal), ReporterID: op.Reporter, ReportedAt: now}, now)
-		case op.Kind == "sighting":
-			now, _ := time.Parse(time.RFC3339, op.Now)
-			op.Event.UserID = op.Reporter
-			e = notifier.DispatchStationSighting(ctx, op.Event, now)
 		case op.Kind == "poll":
 			pollCtx, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
 			e = service.Start(pollCtx)
@@ -158,5 +143,5 @@ func runNativeBotProbe(input probeInput) (map[string]any, error) {
 		}
 		results = append(results, msg)
 	}
-	return map[string]any{"results": results, "catalog": map[string]any{"EN": catalog.Messages(domain.LanguageEN), "LV": catalog.Messages(domain.LanguageLV)}}, nil
+	return map[string]any{"results": results}, nil
 }

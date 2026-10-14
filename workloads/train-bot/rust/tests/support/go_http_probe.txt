@@ -1,4 +1,115 @@
 package main
-import("bufio";"context";"encoding/json";"fmt";"io";"net/http/httptest";"os";"strings";"time";"telegramtrainapp/internal/config";"telegramtrainapp/internal/store";"telegramtrainapp/internal/spacetime";"telegramtrainapp/internal/reports";"telegramtrainapp/internal/schedule";"telegramtrainapp/internal/app";"telegramtrainapp/internal/ride";"telegramtrainapp/internal/i18n";"telegramtrainapp/internal/web")
-func main(){if e:=run();e!=nil{panic(e)}}
-func run()error{cfg,e:=config.Load();if e!=nil{return e};loc,_:=time.LoadLocation(cfg.Timezone);db,e:=spacetime.NewSyncer(spacetime.SyncConfig{Host:cfg.TrainRuntimeSpacetimeHost,Database:cfg.TrainRuntimeSpacetimeDatabase,Issuer:cfg.TrainRuntimeSpacetimeOIDCIssuer,Audience:cfg.TrainRuntimeSpacetimeOIDCAudience,JWTPrivateKeyFile:cfg.TrainRuntimeSpacetimeJWTPrivateKeyFile,ServiceSubject:cfg.TrainRuntimeSpacetimeServiceSubject,ServiceRoles:cfg.TrainRuntimeSpacetimeServiceRoles,TokenTTL:time.Duration(cfg.TrainRuntimeSpacetimeTokenTTLSec)*time.Second,HTTPTimeout:time.Duration(cfg.HTTPTimeoutSec)*time.Second});if e!=nil{return e};state:=store.NewSpacetimeStore(db,loc);cache,e:=store.NewSQLiteStore(os.Args[1]);if e!=nil{return e};defer cache.Close();st:=store.NewRoutedStore(cache,state);sm:=schedule.NewManager(st,cfg.ScheduleDir,loc,cfg.ScraperDailyHour);if e=sm.LoadForAccess(context.Background(),time.Now().In(loc));e!=nil{return e};r:=reports.NewService(st,time.Duration(cfg.CooldownMin)*time.Minute,time.Duration(cfg.DedupeSec)*time.Second);a:=app.NewService(st,sm,ride.NewService(st),r,loc,cfg.FeatureStationCheckin);s,e:=web.NewServer(cfg,a,i18n.NewCatalog(),loc);if e!=nil{return e};scanner:=bufio.NewScanner(os.Stdin);scanner.Buffer(make([]byte,4096),1000000);for scanner.Scan(){var req struct{Method,URL,Body,Remote string;Headers map[string]string;BodyBytes []byte};if e=json.Unmarshal(scanner.Bytes(),&req);e!=nil{return e};if req.BodyBytes!=nil{req.Body=string(req.BodyBytes)};q:=httptest.NewRequest(req.Method,req.URL,strings.NewReader(req.Body));for k,v:=range req.Headers{q.Header.Set(k,v)};if req.Remote!=""{q.RemoteAddr=req.Remote};w:=httptest.NewRecorder();s.ServeHTTP(w,q);body,_:=io.ReadAll(w.Result().Body);result:=map[string]any{"status":w.Code,"headers":w.Result().Header,"body":string(body)};raw,e:=json.Marshal(result);if e!=nil{return e};fmt.Println(string(raw))};return scanner.Err()}
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"github.com/ropepop/ops/workloads/train-bot/internal/app"
+	"github.com/ropepop/ops/workloads/train-bot/internal/config"
+	"github.com/ropepop/ops/workloads/train-bot/internal/i18n"
+	"github.com/ropepop/ops/workloads/train-bot/internal/reports"
+	"github.com/ropepop/ops/workloads/train-bot/internal/ride"
+	"github.com/ropepop/ops/workloads/train-bot/internal/schedule"
+	"github.com/ropepop/ops/workloads/train-bot/internal/spacetime"
+	"github.com/ropepop/ops/workloads/train-bot/internal/store"
+	"github.com/ropepop/ops/workloads/train-bot/internal/web"
+	"io"
+	"net/http/httptest"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+	"time"
+)
+
+func main() {
+	if e := run(); e != nil {
+		panic(e)
+	}
+}
+func run() error {
+	if len(os.Args) < 2 {
+		return fmt.Errorf("HTTP probe requires its disposable cache path")
+	}
+	cfg, e := config.Load()
+	if e != nil {
+		return e
+	}
+	loc, _ := time.LoadLocation(cfg.Timezone)
+	db, e := spacetime.NewSyncer(spacetime.SyncConfig{Host: cfg.TrainRuntimeSpacetimeHost, Database: cfg.TrainRuntimeSpacetimeDatabase, Issuer: cfg.TrainRuntimeSpacetimeOIDCIssuer, Audience: cfg.TrainRuntimeSpacetimeOIDCAudience, JWTPrivateKeyFile: cfg.TrainRuntimeSpacetimeJWTPrivateKeyFile, ServiceSubject: cfg.TrainRuntimeSpacetimeServiceSubject, ServiceRoles: cfg.TrainRuntimeSpacetimeServiceRoles, TokenTTL: time.Duration(cfg.TrainRuntimeSpacetimeTokenTTLSec) * time.Second, HTTPTimeout: time.Duration(cfg.HTTPTimeoutSec) * time.Second})
+	if e != nil {
+		return e
+	}
+	state := store.NewSpacetimeStore(db, loc)
+	cache, e := store.NewSQLiteStore(os.Args[1])
+	if e != nil {
+		return e
+	}
+	defer cache.Close()
+	if e = cache.Migrate(context.Background()); e != nil {
+		return e
+	}
+	if len(os.Args) > 2 && os.Args[2] != "serve" {
+		if len(os.Args) != 4 {
+			return fmt.Errorf("usage: HTTP probe CACHE [SNAPSHOT SERVICE_DATE | serve]")
+		}
+		date := os.Args[3]
+		version, trains, stops, err := schedule.LoadSnapshotFile(os.Args[2], date)
+		if err != nil {
+			return err
+		}
+		if err = store.ImportTrainData(context.Background(), cache, date, version, trains, stops); err != nil {
+			return err
+		}
+	}
+	st := store.NewRoutedStore(cache, state)
+	sm := schedule.NewManager(st, cfg.ScheduleDir, loc, cfg.ScraperDailyHour)
+	if e = sm.LoadForAccess(context.Background(), time.Now().In(loc)); e != nil {
+		return e
+	}
+	r := reports.NewService(st, time.Duration(cfg.CooldownMin)*time.Minute, time.Duration(cfg.DedupeSec)*time.Second)
+	a := app.NewService(st, sm, ride.NewService(st), r, loc, cfg.FeatureStationCheckin)
+	s, e := web.NewServer(cfg, a, i18n.NewCatalog(), loc)
+	if e != nil {
+		return e
+	}
+	defer s.Close()
+	if len(os.Args) > 2 && os.Args[2] == "serve" {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		return s.Run(ctx)
+	}
+	scanner := bufio.NewScanner(os.Stdin)
+	scanner.Buffer(make([]byte, 4096), 1000000)
+	for scanner.Scan() {
+		var req struct {
+			Method, URL, Body, Remote string
+			Headers                   map[string]string
+			BodyBytes                 []byte
+		}
+		if e = json.Unmarshal(scanner.Bytes(), &req); e != nil {
+			return e
+		}
+		if req.BodyBytes != nil {
+			req.Body = string(req.BodyBytes)
+		}
+		q := httptest.NewRequest(req.Method, req.URL, strings.NewReader(req.Body))
+		for k, v := range req.Headers {
+			q.Header.Set(k, v)
+		}
+		if req.Remote != "" {
+			q.RemoteAddr = req.Remote
+		}
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, q)
+		body, _ := io.ReadAll(w.Result().Body)
+		result := map[string]any{"status": w.Code, "headers": w.Result().Header, "body": string(body)}
+		raw, e := json.Marshal(result)
+		if e != nil {
+			return e
+		}
+		fmt.Println(string(raw))
+	}
+	return scanner.Err()
+}

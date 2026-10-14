@@ -180,7 +180,7 @@ def main():
             assert outputs[1][0][0] == 0
             expected = current_expected(execute(['bash', str(oracle), *case]), case, legacy=True).stdout.decode()
             built = next(row.split('\t', 1)[1].split() for row in expected.splitlines() if row.startswith('build\t'))
-            assert len(references.read_text().splitlines()) == len([service for service in built if service != 'qbittorrent_housekeeper']), (case, built, references.read_text())
+            assert len(references.read_text().splitlines()) == len([service for service in built if service not in {'qbittorrent_housekeeper', 'train_bot'}]), (case, built, references.read_text())
             assert b' build ' not in outputs[1][1]
             for line in outputs[1][1].splitlines():
                 if b' up -d ' in line:

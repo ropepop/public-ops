@@ -1,53 +1,52 @@
 # Train runtime verification
 
 Use the workload [README](../README.md) for the normal check and deployment
-path. These focused fixtures exercise native owners against frozen Go sources
-and disposable state. Their historical success is not current production proof.
+path. The current Go owners have focused source, HTTP, database, operator and
+Telegram checks; old language comparisons remain historical acceptance evidence.
+Their success is not current production/browser proof.
 
 From `workloads/train-bot`:
 
 ```sh
+make test vet build
 make runtime-test
 make operator-test
-make legacy-test
-cargo clippy --locked --manifest-path rust/Cargo.toml --all-targets -j1 -- -D warnings
+make bot-test
 ```
 
-`runtime-test` runs `rust/tests/http_compat.py` and
-`rust/tests/runtime_journey.py`, plus `rust/tests/notification_journey.py`. They cover HTTP/auth/session behavior,
-SQLite and real SpacetimeDB handoff, Go → Rust → Go retained data, GTFS import,
-bundle publication, authorization/privacy, partial-import abort, lost
-acknowledgement without mutation replay, shutdown drain and owned child cleanup.
-`operator_journey.py` covers sync/profile/ticket commands, flags, private files,
-populated storage, real failures and rollback. A killed operator's pending
-import may require an explicit abort before retry; automatic cleanup is not
-assumed.
+The existing primary Python owners under `rust/tests/` retain their filenames
+but run the current Go programs. They accept explicit prepared program/probe
+paths and a regular, non-linked, non-empty `--bundle`; ordinary checks never
+materialize historical source or compile Rust. Current package probes use
+private compiler overlays only, never production flags, legacy SQLite state or
+an inline notification sender. Build probes with the existing fixed
+`http`, `bot`, `runtime` preparation kinds; Make owns their pinned inputs.
 
-For the separate Telegram handler comparison, materialize the old workload
-with `python3 rust/tests/legacy_go.py /path/to/disposable-oracle`. Its printed
-directory is the Go working directory. Map added
-`internal/bot/native_probe_test.go` to
-`rust/tests/support/go_bot_probe.txt` through Go's `-overlay` option and
-build with `go test -c ./internal/bot`. Build the native fixture with
-`cargo test --manifest-path rust/Cargo.toml --lib --no-run -j1`, then use a
-disposable RSA key:
+`runtime-test` covers independent HTTP/auth/session/current asset contracts and
+real GTFS→database→cache→bundle→served behavior. Current Go stop/restart retains
+cookies, settings, routes and separate users. Partial import abort, mutation
+acknowledgement uncertainty, committed-write drain, held publisher lock,
+malformed feed, owned child interruption and final quiet remain explicit.
+`operator-test` covers actual sync/profile/ticket flags, private files, populated
+storage, exact effects and failure/retry contracts. A killed operator's pending
+import may require explicit abort; automatic cleanup is not assumed.
+`bot-test` asserts current menu/check-in/report/settings/provider/cancellation
+outcomes; bare old-language equality is not an ordinary gate.
 
-```sh
-python3 rust/tests/bot_http_journeys.py --go /path/to/go-bot-test --rust /path/to/native-lib-test --key /path/to/disposable-key.pem
-```
+All primary runtime providers are loopback-only, with disposable keys/state and
+explicit private CLI configuration. They do not authorize real Telegram
+messages. Shared Go package checks own auth/SSO lifetimes; source freshness,
+durable synthetic acceptance, deployment and signed-in browser behavior are
+separate layers.
 
-These fixtures reject non-loopback peers. They do not authorize live Telegram
-messages or prove real notification delivery. Independent build metadata checks
-are in `workloads/satiksme-bot/rust/tests/build_metadata_e2e.py` (repo root).
-
-The notification journey publishes the prior and candidate TypeScript modules
-over the same populated disposable database with deletion disabled. It checks
-the previously missing atomic enqueue, rollback, recipient/wording continuity,
+The notification journey admits the prepared canonical TypeScript bundle and
+builds one disposable current module with its existing fixture procedures. It
+publishes with deletion disabled and checks atomic enqueue, rollback, recipients,
 acceptance-time preferences, restart, current opt-outs, original-report warning
 deadlines, history catch-up, report latency, Telegram cooldown and receipt-write
 failures. Its additional database inspection/time controls are appended only
-to disposable module copies, never to the canonical module. The frozen Go
-notification no-retry expectations are superseded by this real-owner contract.
+to disposable module copies, never to the canonical module. The prior-module
+upgrade comparison remains frozen migration evidence.
 
 The importer clock test uses explicit Riga timestamps for both daylight-saving
 changes and trips above 24:00 on and before those dates. GTFS counts elapsed
@@ -57,8 +56,8 @@ advance the calendar date before choosing that origin.
 ## Runtime and acceptance boundaries
 
 - Keep the existing SQLite migrations, database identities, service signing,
-  cookie format, public redaction and single-instance lock. Frozen Go source
-  belongs only in temporary comparison directories or retained rollback releases.
+  cookie format, public redaction and single-instance lock. The current Go executable owns these contracts; old language snapshots
+  are historical evidence only.
 - The importer writes a validated snapshot before the one runtime owner commits
   the schedule and publishes bundles. Check `trainbot_service_day.importedAt`,
   its embedded stations and stored trips; the retired station projection and

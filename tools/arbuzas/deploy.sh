@@ -4120,6 +4120,23 @@ clone_retained_component_artifacts() {
       [[ \$('${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' upload-receipt "\${application}/manifest.json") == $(shell_quote "${receipt}") ]] || { echo 'Cloned housekeeper manifest differs before publication' >&2; exit 1; }
     fi
 REMOTE_COMPONENT_RETAIN
+  expected=""
+  if array_contains train_bot ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"}; then
+    expected=" $(shell_quote "${ARBUZAS_RELEASE_ID}") $(shell_quote "${ARBUZAS_RELEASE_SOURCE_SHA256}")"
+  fi
+  cat <<REMOTE_TRAIN_RETAIN
+    application="\${remote_tmp_dir}/generated/artifacts/train_bot"
+    if [[ ! -e "\${application}" ]]; then
+      retained=\$(readlink -f '${REMOTE_CURRENT_LINK}' 2>/dev/null || true)
+      case "\${retained}" in '${REMOTE_RELEASES_ROOT}/'*) ;; *) echo 'No retained Train artifact; select train_bot for the first deployment' >&2; exit 1 ;; esac
+      retained_id=\${retained#'${REMOTE_RELEASES_ROOT}/'}
+      [[ "\${retained_id}" =~ ^[A-Za-z0-9._-]+$ && "\${retained_id}" != . && "\${retained_id}" != .. ]] || exit 1
+      '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-component-check train_bot "\${retained}/generated/artifacts/train_bot" || exit \$?
+      mkdir -p "\${remote_tmp_dir}/generated/artifacts"
+      cp -al -- "\${retained}/generated/artifacts/train_bot" "\${application}" || exit \$?
+    fi
+    '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-component-check train_bot "\${application}"${expected} || exit \$?
+REMOTE_TRAIN_RETAIN
 }
 
 pack_runtime_release() {
@@ -4564,6 +4581,7 @@ validate_and_prepare_remote_release_compose() {
   pull_image_args+=" $(shell_quote "ticket_remote_tunnel=${ARBUZAS_TICKET_CLOUDFLARED_IMAGE}")"
   pull_image_args+=" $(shell_quote "tuvuma_tunnel=${ARBUZAS_CLOUDFLARED_IMAGE}")"
   pull_image_args+=" $(shell_quote "qbittorrent_housekeeper=alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce")"
+  pull_image_args+=" $(shell_quote "train_bot=alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce")"
   if (( TARGETED_MODE == 0 )) || targeted_service_selected qbittorrent_housekeeper || targeted_service_selected qbittorrent; then
     pull_service_args+=' qbittorrent_housekeeper'
   fi
@@ -4612,7 +4630,7 @@ release_image_recipe() {
 release_image_references() {
   local service recipe repository dockerfile context
   for service in ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"}; do
-    [[ "${service}" != qbittorrent_housekeeper ]] || continue
+    [[ "${service}" != qbittorrent_housekeeper && "${service}" != train_bot ]] || continue
     recipe="$(release_image_recipe "${service}")" || return $?
     read -r repository dockerfile context <<< "${recipe}"
     printf '%s:%s\n' "${repository}" "${ARBUZAS_RELEASE_ID}"
@@ -4716,7 +4734,7 @@ build_local_release_images() {
     archive_tar -C "${ARBUZAS_RELEASE_DIR}" --exclude=./release.env --exclude=./generated -cf - . | tar -xf - -C "${context}" || exit $?
     mkdir -p "${artifact_root}/build" || exit $?
     for service in ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"}; do
-      [[ "${service}" != qbittorrent_housekeeper ]] || continue
+      [[ "${service}" != qbittorrent_housekeeper && "${service}" != train_bot ]] || continue
       recipe="$(release_image_recipe "${service}")" || exit $?
       read -r repository dockerfile subtree <<< "${recipe}"
       case "${service}" in
@@ -4741,7 +4759,7 @@ build_local_release_images() {
     "${DEPLOYMENT_VALIDATE_LOCAL_TOOL}" artifact-images-receipt "${ARBUZAS_RELEASE_ID}" "${ARBUZAS_RELEASE_SOURCE_SHA256}" \
       "${artifact_root}/source-inspect.json" "${artifact_root}/archive.json" "${references[@]}" > "${artifact_root}/images.receipt" || exit $?
     for service in ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"}; do
-      [[ "${service}" != qbittorrent_housekeeper ]] || continue
+      [[ "${service}" != qbittorrent_housekeeper && "${service}" != train_bot ]] || continue
       recipe="$(release_image_recipe "${service}")" || exit $?
       read -r repository dockerfile subtree <<< "${recipe}"
       "${DEPLOYMENT_VALIDATE_LOCAL_TOOL}" artifact-build-check "${artifact_root}/build/${service}.json" \
@@ -4784,8 +4802,7 @@ PY
 
 build_local_component_artifacts() {
   prepare_housekeeper_artifact_reuse || return $?
-  array_contains qbittorrent_housekeeper ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"} || return 0
-  [[ -z "${RELEASE_REUSE_HOUSEKEEPER_BASE}" ]] || return 0
+  if array_contains qbittorrent_housekeeper ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"} && [[ -z "${RELEASE_REUSE_HOUSEKEEPER_BASE}" ]]; then
   local application="${ARBUZAS_RELEASE_DIR}/generated/artifacts/qbittorrent_housekeeper"
   check_local_build || return $?
   mkdir -p "${application}" || return $?
@@ -4802,7 +4819,24 @@ build_local_component_artifacts() {
     "${ARBUZAS_RELEASE_ID}" "${ARBUZAS_RELEASE_SOURCE_SHA256}" > "${application}/manifest.json" || return $?
   chmod 0644 "${application}/manifest.json" || return $?
   "${DEPLOYMENT_VALIDATE_LOCAL_TOOL}" artifact-component-check qbittorrent_housekeeper "${application}" \
-    "${ARBUZAS_RELEASE_ID}" "${ARBUZAS_RELEASE_SOURCE_SHA256}"
+    "${ARBUZAS_RELEASE_ID}" "${ARBUZAS_RELEASE_SOURCE_SHA256}" || return $?
+  fi
+  if array_contains train_bot ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"}; then
+    local application="${ARBUZAS_RELEASE_DIR}/generated/artifacts/train_bot"
+    check_local_build || return $?
+    require_cmd go || return $?
+    "${ARBUZAS_RELEASE_DIR}/workloads/train-bot/scripts/build.sh" linux "${application}" || return $?
+    local_docker buildx build --builder default --platform linux/amd64 --target artifact \
+      --output "type=local,dest=${application}" \
+      "${ARBUZAS_RELEASE_DIR}/workloads/qbittorrent-housekeeper" >&2 || return $?
+    chmod 0755 "${application%/*/*}" "${application%/*}" "${application}" "${application}/train-bot" "${application}/train-scrape" "${application}/train-bundle" || return $?
+    chmod 0644 "${application}/ca-certificates.crt" || return $?
+    "${DEPLOYMENT_VALIDATE_LOCAL_TOOL}" artifact-component-receipt train_bot "${application}" \
+      "${ARBUZAS_RELEASE_ID}" "${ARBUZAS_RELEASE_SOURCE_SHA256}" > "${application}/manifest.json" || return $?
+    chmod 0644 "${application}/manifest.json" || return $?
+    "${DEPLOYMENT_VALIDATE_LOCAL_TOOL}" artifact-component-check train_bot "${application}" \
+      "${ARBUZAS_RELEASE_ID}" "${ARBUZAS_RELEASE_SOURCE_SHA256}" || return $?
+  fi
 }
 
 prepare_local_release_artifacts() {
@@ -4850,6 +4884,30 @@ load_remote_component_artifacts() {
       --mount $(shell_quote "type=bind,source=${application}/ca-certificates.crt,target=/etc/ssl/certs/ca-certificates.crt,readonly") \
       --entrypoint /app/qbittorrent-housekeeper \"\${runtime}\" > \"\${tmp}/program\" 2>&1 || status=\$?
     [[ \"\${status}\" == 1 ]] && grep -Fq 'parse SOFT_CAP_BYTES' \"\${tmp}/program\" || { echo 'Component executable did not run under the pinned runtime' >&2; exit 1; }
+  " || return $?
+  local train_application="${REMOTE_RELEASES_ROOT}/${ARBUZAS_RELEASE_ID}/generated/artifacts/train_bot" train_expected=""
+  if array_contains train_bot ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"}; then
+    train_expected=" $(shell_quote "${ARBUZAS_RELEASE_ID}") $(shell_quote "${ARBUZAS_RELEASE_SOURCE_SHA256}")"
+  fi
+  remote_root_shell "
+    '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-component-check train_bot $(shell_quote "${train_application}")${train_expected} || exit \$?
+    runtime='alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce'
+    timeout 30 docker run --rm --pull never --platform linux/amd64 --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+      --pids-limit 32 --memory 64m --memory-swap 64m --user 1001:1001 --tmpfs /tmp:rw,noexec,nosuid,nodev,size=8m,mode=1777 \
+      --mount $(shell_quote "type=bind,source=${train_application},target=/usr/local/bin,readonly") \
+      --mount $(shell_quote "type=bind,source=${train_application}/ca-certificates.crt,target=/etc/ssl/certs/ca-certificates.crt,readonly") \
+      --entrypoint /bin/sh \"\${runtime}\" -c '
+        set -eu
+        test -s /etc/ssl/certs/ca-certificates.crt
+        command -v wget >/dev/null
+        command -v nslookup >/dev/null
+        train-bot spacetime-sync -help >/dev/null 2>&1
+        train-scrape -help >/dev/null 2>&1
+        status=0
+        train-bundle >/tmp/train-bundle-admission 2>&1 || status=\$?
+        test \"\$status\" = 1
+        grep -Fq \"usage: train-bundle\" /tmp/train-bundle-admission
+      ' || exit \$?
   "
 }
 
@@ -5106,7 +5164,7 @@ validate_remote_train_workload_health() {
   validate_remote_running_services "${remote_release_dir}" "expected services running" train_bot train_tunnel
   validate_remote_public_app_container_boundary "${remote_release_dir}" train_bot train_tunnel train_ingress
   validate_remote_probe "${remote_release_dir}" "train local health" \
-    "wait_until_ok compose exec -T train_bot sh -lc 'curl -fsS http://127.0.0.1:${ARBUZAS_TRAIN_BOT_PORT}/api/v1/health >/dev/null 2>/dev/null'" \
+    "wait_until_ok compose exec -T train_bot sh -lc 'if command -v curl >/dev/null; then curl -fsS http://127.0.0.1:${ARBUZAS_TRAIN_BOT_PORT}/api/v1/health; else wget -q -T 8 -O - http://127.0.0.1:${ARBUZAS_TRAIN_BOT_PORT}/api/v1/health; fi >/dev/null 2>/dev/null'" \
     train_bot train_tunnel
   validate_remote_release_identity "${remote_release_dir}" train_bot "${ARBUZAS_TRAIN_BOT_PORT}"
   validate_remote_train_dependency_dns "${remote_release_dir}"
@@ -5138,8 +5196,11 @@ validate_remote_train_dependency_dns() {
     deadline=\$((SECONDS + 120))
     while (( SECONDS < deadline )); do
       if compose exec -T train_bot sh -lc '
-        getent hosts maincloud.spacetimedb.com >/dev/null 2>/dev/null &&
-        getent hosts api.telegram.org >/dev/null 2>/dev/null
+        if command -v getent >/dev/null; then
+          getent hosts maincloud.spacetimedb.com >/dev/null 2>/dev/null && getent hosts api.telegram.org >/dev/null 2>/dev/null
+        else
+          nslookup maincloud.spacetimedb.com >/dev/null 2>/dev/null && nslookup api.telegram.org >/dev/null 2>/dev/null
+        fi
       '; then
         exit 0
       fi
@@ -5165,10 +5226,10 @@ validate_remote_train_dependency_dns() {
     docker inspect --format '{{range \$name, \$network := .NetworkSettings.Networks}}{{printf \"%s\\n\" \$name}}{{end}}' \"\${cid}\" >&2 || true
 
     echo '--- train_bot DNS lookup: maincloud.spacetimedb.com ---' >&2
-    docker exec \"\${cid}\" sh -lc 'getent hosts maincloud.spacetimedb.com' >&2 || true
+    docker exec \"\${cid}\" sh -lc 'if command -v getent >/dev/null; then getent hosts maincloud.spacetimedb.com; else nslookup maincloud.spacetimedb.com; fi' >&2 || true
 
     echo '--- train_bot DNS lookup: api.telegram.org ---' >&2
-    docker exec \"\${cid}\" sh -lc 'getent hosts api.telegram.org' >&2 || true
+    docker exec \"\${cid}\" sh -lc 'if command -v getent >/dev/null; then getent hosts api.telegram.org; else nslookup api.telegram.org; fi' >&2 || true
   " || true
   collect_remote_validation_diagnostics "${remote_release_dir}" train_bot train_tunnel
   exit 1
@@ -5178,7 +5239,8 @@ validate_remote_release_identity() {
   local remote_release_dir="$1"
   local service_name="$2"
   local service_port="$3"
-  local script
+  local script health_get="curl -fsS"
+  if [[ "${service_name}" == train_bot ]]; then health_get="wget -q -T 8 -O -"; fi
 
   read -r -d '' script <<REMOTE || true
     set -euo pipefail
@@ -5199,7 +5261,7 @@ validate_remote_release_identity() {
     trap 'rm -f "\${tmp}"' EXIT
     deadline=\$((SECONDS + 90))
     while :; do
-      if compose exec -T ${service_name} sh -lc 'curl -fsS http://127.0.0.1:${service_port}/api/v1/internal/health' >"\${tmp}" 2>/dev/null; then
+      if compose exec -T ${service_name} sh -lc 'if command -v curl >/dev/null; then curl -fsS http://127.0.0.1:${service_port}/api/v1/internal/health; else ${health_get} http://127.0.0.1:${service_port}/api/v1/internal/health; fi' >"\${tmp}" 2>/dev/null; then
         break
       fi
       if (( SECONDS >= deadline )); then
@@ -5262,8 +5324,11 @@ validate_remote_satiksme_dependency_dns() {
     deadline=\$((SECONDS + 120))
     while (( SECONDS < deadline )); do
       if compose exec -T satiksme_bot sh -lc '
-        getent hosts maincloud.spacetimedb.com >/dev/null 2>/dev/null &&
-        getent hosts api.telegram.org >/dev/null 2>/dev/null &&
+        if command -v getent >/dev/null; then
+          getent hosts maincloud.spacetimedb.com >/dev/null 2>/dev/null && getent hosts api.telegram.org >/dev/null 2>/dev/null
+        else
+          nslookup maincloud.spacetimedb.com >/dev/null 2>/dev/null && nslookup api.telegram.org >/dev/null 2>/dev/null
+        fi &&
         getent hosts saraksti.rigassatiksme.lv >/dev/null 2>/dev/null
       '; then
         exit 0
@@ -5290,10 +5355,10 @@ validate_remote_satiksme_dependency_dns() {
     docker inspect --format '{{range \$name, \$network := .NetworkSettings.Networks}}{{printf \"%s\\n\" \$name}}{{end}}' \"\${cid}\" >&2 || true
 
     echo '--- satiksme_bot DNS lookup: maincloud.spacetimedb.com ---' >&2
-    docker exec \"\${cid}\" sh -lc 'getent hosts maincloud.spacetimedb.com' >&2 || true
+    docker exec \"\${cid}\" sh -lc 'if command -v getent >/dev/null; then getent hosts maincloud.spacetimedb.com; else nslookup maincloud.spacetimedb.com; fi' >&2 || true
 
     echo '--- satiksme_bot DNS lookup: api.telegram.org ---' >&2
-    docker exec \"\${cid}\" sh -lc 'getent hosts api.telegram.org' >&2 || true
+    docker exec \"\${cid}\" sh -lc 'if command -v getent >/dev/null; then getent hosts api.telegram.org; else nslookup api.telegram.org; fi' >&2 || true
 
     echo '--- satiksme_bot DNS lookup: saraksti.rigassatiksme.lv ---' >&2
     docker exec \"\${cid}\" sh -lc 'getent hosts saraksti.rigassatiksme.lv' >&2 || true
@@ -5791,7 +5856,7 @@ validate_remote_selected_smoke_health() {
       done
 
       if [[ '${VALIDATE_TRAIN}' == '1' ]]; then
-        compose exec -T train_bot sh -lc 'curl -fsS http://127.0.0.1:${ARBUZAS_TRAIN_BOT_PORT}/api/v1/health >/dev/null' >/dev/null 2>&1 || return 1
+        compose exec -T train_bot sh -lc 'if command -v curl >/dev/null; then curl -fsS http://127.0.0.1:${ARBUZAS_TRAIN_BOT_PORT}/api/v1/health; else wget -q -T 4 -O - http://127.0.0.1:${ARBUZAS_TRAIN_BOT_PORT}/api/v1/health; fi >/dev/null' >/dev/null 2>&1 || return 1
         curl -fsS --connect-timeout 2 --max-time 4 https://${ARBUZAS_TRAIN_BOT_HOSTNAME}/api/v1/health >/dev/null 2>&1 || return 1
       fi
       if [[ '${VALIDATE_SATIKSME}' == '1' ]]; then

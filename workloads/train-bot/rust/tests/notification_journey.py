@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Real report transactions and native delivery over disposable database/Telegram owners."""
+import argparse
 import base64
 import hashlib
 import hmac
@@ -9,26 +10,39 @@ import json
 import os
 from pathlib import Path
 import shutil
+import signal
 import subprocess
 import tempfile
 import threading
 import time
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
-from runtime_journey import Browser, command, port, wait as await_condition
+from runtime_journey import Browser, command, module_bundle, prepared_program, port, wait as await_condition
 
 def wait(check, seconds=40):
     return await_condition(check, seconds)
 
 WORKLOAD = Path(__file__).resolve().parents[2]
 ROOT = WORKLOAD / 'rust'
-BASELINE = '429965af750a7c7a2395f95de614c5081007bfc3'
 
 
 def main():
+    def deadline(_signal,_frame): raise TimeoutError("notification fixture exceeded its eight-minute envelope")
+    signal.signal(signal.SIGALRM,deadline)
+    signal.setitimer(signal.ITIMER_REAL,480)
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--bundle', required=True)
+    parser.add_argument('--program', default=str(WORKLOAD / 'bin/train-bot-fixture'))
+    parser.add_argument('--scraper', default=str(WORKLOAD / 'bin/train-scrape'))
+    parser.add_argument('--publisher', default=str(WORKLOAD / 'bin/train-bundle'))
+    options = parser.parse_args()
+    canonical_bundle = module_bundle(['--bundle', options.bundle])
+    program, scraper, publisher = map(prepared_program, (options.program, options.scraper, options.publisher))
     children, servers, logs = [], [], []
     with tempfile.TemporaryDirectory(prefix='train-notifications-') as temp:
         d = Path(temp)
+        cli_home=d/'cli-home';cli_home.mkdir(mode=0o700)
+        (cli_home/'cli.toml').touch(mode=0o600)
         def launch(args, env=None):
             log = (d / f'process-{len(logs)}.log').open('w+')
             logs.append(log)
@@ -86,21 +100,21 @@ def main():
             issuer = f'http://127.0.0.1:{provider.server_port}/issuer'
             fixtures = (ROOT / 'tests/support/notification_fixture.ts').read_text()
             modules = []
-            for name, source in [('baseline', command(['git', 'show', f'{BASELINE}:workloads/train-bot/spacetimedb/src/index.ts']).decode()), ('candidate', (WORKLOAD / 'spacetimedb/src/index.ts').read_text())]:
+            for name, source in [('current', (WORKLOAD / 'spacetimedb/src/index.ts').read_text())]:
                 module = d / name
                 (module / 'src').mkdir(parents=True)
                 for file in ('package.json', 'package-lock.json', 'tsconfig.json'): shutil.copy2(WORKLOAD / 'spacetimedb' / file, module / file)
                 (module / 'node_modules').symlink_to(WORKLOAD / 'spacetimedb/node_modules', target_is_directory=True)
-                (module / 'src/index.ts').write_text(source + '\n' + (fixtures.split('export const fixtureNotificationDeadlines')[0] if name == 'baseline' else fixtures))
-                command(['spacetime', 'build', '--module-path', str(module)])
+                (module / 'src/index.ts').write_text(source + '\n' + fixtures)
+                command(['spacetime', '--config-path', str(cli_home/'cli.toml'), 'build', '--module-path', str(module)])
                 modules.append(module / 'dist/bundle.js')
             db_port, web_port = port(), port()
             db_url = f'http://127.0.0.1:{db_port}'
-            db = launch(['spacetime', 'start', '--listen-addr', f'127.0.0.1:{db_port}', '--data-dir', str(d / 'database'), '--page_pool_max_size', '134217728', '--non-interactive'])
+            db = launch(['spacetime', '--config-path', str(cli_home/'cli.toml'), 'start', '--listen-addr', f'127.0.0.1:{db_port}', '--data-dir', str(d / 'database'), '--page_pool_max_size', '134217728', '--non-interactive'])
             wait(lambda: Browser(db_port).request('/v1/ping')[0] == 200 and db.poll() is None)
-            cli_config = d / 'cli.toml'
+            cli_config = cli_home / 'cli.toml'
             def publish(bundle, name, anonymous=False):
-                args = ['spacetime'] + ([] if anonymous else [f'--config-path={cli_config}'])
+                args = ['spacetime', f'--config-path={cli_config}']
                 command(args + ['publish', '--server', db_url, '--no-config'] + (['--anonymous'] if anonymous else []) + ['--yes', '--js-path', str(bundle), '--delete-data=never', name], cwd=d)
             publish(modules[0], 'train-owner-fixture', True)
             identity = d / 'identity.ts'
@@ -150,11 +164,6 @@ setTimeout(()=>{{conn.disconnect();process.exit(3);}},10000).unref();''')
             for person in people.values(): call('service_put_rider', [json.dumps(person)])
             call('service_put_rider', [json.dumps(dict(people[78], stableId='retired-fixture', telegramUserId='not-a-telegram-id'))])
             for user in (80, 87): call('service_upsert_route_checkin', [f'telegram:{user}', 'ogre', 'Ogre', json.dumps(['riga', 'ogre']), old, future])
-            assert 'accepted report has no durable notification' in call('fixture_notification_report', ['baseline', 'report', 0, False], expected=500), 'baseline must fail at the absent durable enqueue'
-            print('PASS pre-fix accepted report lacks durable notification', flush=True)
-            before = call('service_get_rider', ['telegram:77'])
-            publish(modules[1], database)
-            assert call('service_get_rider', ['telegram:77']) == before
             call('fixture_notification_report', ['cutover', 'report', 0, False])
             assert call('service_next_notification_event')['event'] is None, 'unconfigured target must not mean disabled history'
             call('service_configure_notifications', ['-500'])
@@ -164,11 +173,7 @@ setTimeout(()=>{{conn.disconnect();process.exit(3);}},10000).unref();''')
             assert len(rows()['events']) == 2
             assert 'fixture abort after report and notification' in call('fixture_notification_report', ['abort', 'report', 0, True], expected=500)
             assert not any(e['id'] == 'abort' for e in rows()['events'])
-            print('PASS populated additive upgrade, accepted enqueue, and rollback', flush=True)
-            # Existing native runtime probe substitutes only the Telegram endpoint.
-            command(['cargo', 'build', '--locked', '--manifest-path', str(ROOT / 'Cargo.toml'), '--bins', '-j1'])
-            built = command(['cargo', 'test', '--locked', '--manifest-path', str(ROOT / 'Cargo.toml'), '--lib', '--no-run', '--message-format=json', '-j1'])
-            native = next(json.loads(line)['executable'] for line in built.splitlines() if json.loads(line).get('executable'))
+            print('PASS current real report enqueue, retained history and atomic rollback', flush=True)
             snapshot = {'source_version': 'fixture', 'trains': [{'id': t['id'], 'service_date': date, 'from_station': t['fromStationName'], 'to_station': t['toStationName'], 'departure_at': t['departureAt'], 'arrival_at': t['arrivalAt'], 'stops': [{'station_name': s['stationName'], 'seq': s['seq'], 'departure_at': s['departureAt']} for s in t['stops']]} for t in trains]}
             schedules = d / 'schedules'; schedules.mkdir(); (schedules / (date + '.json')).write_text(json.dumps(snapshot))
             secret = d / 'session-secret'; secret.write_text('disposable-session-secret-more-than32'); secret.chmod(0o600)
@@ -186,10 +191,10 @@ setTimeout(()=>{{conn.disconnect();process.exit(3);}},10000).unref();''')
                         self.send_response(response.status); self.send_header('Content-Length', str(len(body))); self.end_headers(); self.wfile.write(body)
                     finally: c.close()
             proxy = serve(Proxy)
-            env = {'PATH': os.environ['PATH'], 'TZ': 'Europe/Riga', 'BOT_TOKEN': '123:disposable', 'SINGLE_INSTANCE_LOCK_PATH': str(d / 'owner.lock'),
+            env = {'PATH': os.environ['PATH'], 'GOMAXPROCS':'2', 'TZ': 'Europe/Riga', 'BOT_TOKEN': '123:disposable', 'SINGLE_INSTANCE_LOCK_PATH': str(d / 'owner.lock'),
                 'SCHEDULE_DIR': str(schedules), 'TRAIN_RUNTIME_CACHE_PATH': str(d / 'cache.db'), 'SCRAPER_VIVI_GTFS_URL': f'http://127.0.0.1:{provider.server_port}/not-feed', 'REPORT_DUMP_CHAT_ID': '-500',
-                'SCRAPER_EXECUTABLE': str(ROOT / 'target/debug/train-scrape'), 'SCRAPER_OUTPUT_DIR': str(schedules),
-                'TRAIN_BUNDLE_EXECUTABLE': str(ROOT / 'target/debug/train-bundle'), 'TRAIN_WEB_BUNDLE_DIR': str(d / 'bundles'),
+                'SCRAPER_EXECUTABLE': str(scraper), 'SCRAPER_OUTPUT_DIR': str(schedules),
+                'TRAIN_BUNDLE_EXECUTABLE': str(publisher), 'TRAIN_WEB_BUNDLE_DIR': str(d / 'bundles'),
                 'TRAIN_RUNTIME_SPACETIME_HOST': f'http://127.0.0.1:{proxy.server_port}', 'TRAIN_RUNTIME_SPACETIME_DATABASE': database,
                 'TRAIN_RUNTIME_SPACETIME_JWT_PRIVATE_KEY_FILE': str(key), 'TRAIN_RUNTIME_SPACETIME_OIDC_ISSUER': issuer, 'TRAIN_RUNTIME_SPACETIME_OIDC_AUDIENCE': 'train-bot-web',
                 'TRAIN_RUNTIME_TEST_TELEGRAM': f'http://127.0.0.1:{provider.server_port}/botfixture', 'HTTP_TIMEOUT_SEC': '2', 'LONG_POLL_TIMEOUT': '0',
@@ -197,7 +202,7 @@ setTimeout(()=>{{conn.disconnect();process.exit(3);}},10000).unref();''')
                 'TRAIN_WEB_SESSION_SECRET_FILE': str(secret), 'TRAIN_WEB_SPACETIME_JWT_PRIVATE_KEY_FILE': str(key), 'TRAIN_WEB_SPACETIME_OIDC_ISSUER': issuer,
                 'TRAIN_WEB_SPACETIME_HOST': db_url, 'TRAIN_WEB_SPACETIME_DATABASE': database, 'TRAIN_WEB_SPACETIME_OIDC_AUDIENCE': 'train-bot-web'}
             def start():
-                service = launch([native, '--exact', 'runtime::tests::probe', '--ignored', '--nocapture'], env)
+                service = launch([str(program)], env)
                 wait(lambda: service.poll() is None and Browser(web_port).request('/api/v1/health')[0] == 200)
                 return service
             def done(id):
@@ -243,7 +248,7 @@ setTimeout(()=>{{conn.disconnect();process.exit(3);}},10000).unref();''')
             for id in ('stale-train', 'stale-station'):
                 values = [v for v in rows()['deliveries'] if v['eventId'] == id]
                 assert all(v['status'] == ('sent' if v['watchKind'] == 'history' else 'expired') for v in values)
-            print('PASS native audience/wording, receipt replay, frozen preferences, restart and stale-warning/history split', flush=True)
+            print('PASS Go audience/wording, receipt replay, frozen preferences, restart and stale-warning/history split', flush=True)
             # A slow provider must not delay a report response.
             browser = Browser(web_port)
             payload = enc(json.dumps({'user_id': 84, 'iat': int(time.time()), 'exp': int(time.time()) + 300, 'language': 'EN'}, separators=(',', ':')).encode())
@@ -293,11 +298,7 @@ setTimeout(()=>{{conn.disconnect();process.exit(3);}},10000).unref();''')
             assert all(v['messageId'] for v in rows()['deliveries'] if v['eventId'] == 'malformed')
             assert call('fixture_notification_deadlines')['checks'] == 8
             print('PASS exact claim/pre-send/post-retry deadlines and uncapped history retries', flush=True)
-            print(json.dumps({'notification_contracts': 'passed', 'populated_upgrade': True, 'live_messages': False}), flush=True)
-        except Exception:
-            for log in logs:
-                log.flush(); log.seek(0); print(log.read()[-2500:])
-            raise
+            print(json.dumps({'notification_contracts': 'passed', 'independentCurrentOwner': True, 'canonicalModuleSha256': hashlib.sha256(canonical_bundle.read_bytes()).hexdigest(), 'programSha256': hashlib.sha256(program.read_bytes()).hexdigest(), 'live_messages': False}), flush=True)
         finally:
             release.set()
             for process in reversed(children):
@@ -307,6 +308,7 @@ setTimeout(()=>{{conn.disconnect();process.exit(3);}},10000).unref();''')
                     except subprocess.TimeoutExpired: process.kill(); process.wait()
             for server in servers: server.shutdown(); server.server_close()
             for log in logs: log.close()
+            signal.setitimer(signal.ITIMER_REAL,0)
 
 
 if __name__ == '__main__': main()

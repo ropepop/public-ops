@@ -44,7 +44,7 @@ func TestVerifyIDToken(t *testing.T) {
 	}
 
 	now := time.Date(2026, 4, 23, 12, 0, 0, 0, time.UTC)
-	token, err := issuer.signClaims(map[string]any{
+	token, err := issuer.SignClaims(map[string]any{
 		"iss":                TelegramLoginIssuer,
 		"aud":                "123456789",
 		"sub":                "telegram-login-test-user",
@@ -107,7 +107,7 @@ func TestVerifyIDTokenCachesJWKS(t *testing.T) {
 
 	now := time.Date(2026, 4, 23, 12, 0, 0, 0, time.UTC)
 	for index := 0; index < 2; index++ {
-		token, err := issuer.signClaims(map[string]any{
+		token, err := issuer.SignClaims(map[string]any{
 			"iss":       TelegramLoginIssuer,
 			"aud":       "123456789",
 			"sub":       "telegram-login-test-user",
@@ -160,7 +160,7 @@ func TestVerifyIDTokenSharesConcurrentJWKSRefresh(t *testing.T) {
 	}
 
 	now := time.Date(2026, 4, 23, 12, 0, 0, 0, time.UTC)
-	token, err := issuer.signClaims(map[string]any{
+	token, err := issuer.SignClaims(map[string]any{
 		"iss":       TelegramLoginIssuer,
 		"aud":       "123456789",
 		"sub":       "telegram-login-test-user",
@@ -198,6 +198,106 @@ func TestVerifyIDTokenSharesConcurrentJWKSRefresh(t *testing.T) {
 	}
 	if got := atomic.LoadInt32(&fetches); got != 1 {
 		t.Fatalf("JWKS fetches = %d, want 1 shared refresh", got)
+	}
+}
+
+func TestSharedJWKSReadSurvivesCanceledInitiator(t *testing.T) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	issuer := &Issuer{keyID: oidcKeyID(&key.PublicKey), privateKey: key, publicKey: &key.PublicKey}
+	started, release := make(chan struct{}, 1), make(chan struct{})
+	var count atomic.Int32
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		count.Add(1)
+		select {
+		case started <- struct{}{}:
+		default:
+		}
+		select {
+		case <-release:
+			_ = json.NewEncoder(w).Encode(issuer.JWKS())
+		case <-r.Context().Done():
+		}
+	}))
+	defer provider.Close()
+	verifier, err := NewLoginVerifier(LoginVerifierConfig{ClientID: "123", JWKSURL: provider.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer verifier.Close()
+	now := time.Now().UTC()
+	token, err := issuer.SignClaims(map[string]any{"iss": TelegramLoginIssuer, "aud": "123", "sub": "777001", "id": 777001, "iat": now.Unix(), "exp": now.Add(time.Hour).Unix()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	first := make(chan error, 1)
+	go func() { _, err := verifier.VerifyIDToken(ctx, token, "", now); first <- err }()
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("provider request did not start")
+	}
+	cancel()
+	select {
+	case err := <-first:
+		if err == nil {
+			t.Fatal("canceled request completed")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("canceled waiter did not return")
+	}
+	second := make(chan error, 1)
+	go func() { _, err := verifier.VerifyIDToken(context.Background(), token, "", now); second <- err }()
+	close(release)
+	select {
+	case err := <-second:
+		if err != nil {
+			t.Fatalf("remaining waiter: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("remaining waiter stranded")
+	}
+	if got := count.Load(); got != 1 {
+		t.Fatalf("cancellation restarted shared provider read: requests=%d, want1", got)
+	}
+}
+
+func TestCloseCancelsCacheOwnedJWKSRead(t *testing.T) {
+	started, stopped := make(chan struct{}), make(chan struct{})
+	provider := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { close(started); <-r.Context().Done(); close(stopped) }))
+	defer provider.Close()
+	verifier, err := NewLoginVerifier(LoginVerifierConfig{ClientID: "123", JWKSURL: provider.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer verifier.Close()
+	done := make(chan error, 1)
+	token := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"RS256","kid":"test-key"}`)) + ".e30."
+	go func() { _, err := verifier.VerifyIDToken(context.Background(), token, "", time.Now()); done <- err }()
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("provider read did not start")
+	}
+	closed := make(chan struct{})
+	go func() { verifier.Close(); close(closed) }()
+	for _, event := range []<-chan struct{}{stopped, closed} {
+		select {
+		case <-event:
+		case <-time.After(time.Second):
+			t.Fatal("Close did not end the owned read")
+		}
+	}
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("shutdown admitted a key")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("shutdown stranded a waiter")
 	}
 }
 
@@ -246,7 +346,7 @@ func TestVerifyIDTokenRefreshesJWKSForUnknownKeyID(t *testing.T) {
 		t.Fatalf("NewLoginVerifier() error = %v", err)
 	}
 	now := time.Date(2026, 4, 23, 12, 0, 0, 0, time.UTC)
-	firstToken, err := firstIssuer.signClaims(map[string]any{
+	firstToken, err := firstIssuer.SignClaims(map[string]any{
 		"iss":       TelegramLoginIssuer,
 		"aud":       "123456789",
 		"sub":       "telegram-login-test-user",
@@ -262,7 +362,7 @@ func TestVerifyIDTokenRefreshesJWKSForUnknownKeyID(t *testing.T) {
 	if _, err := verifier.VerifyIDToken(context.Background(), firstToken, "nonce-123", now); err != nil {
 		t.Fatalf("VerifyIDToken(first) error = %v", err)
 	}
-	secondToken, err := secondIssuer.signClaims(map[string]any{
+	secondToken, err := secondIssuer.SignClaims(map[string]any{
 		"iss":       TelegramLoginIssuer,
 		"aud":       "123456789",
 		"sub":       "telegram-login-test-user",
@@ -321,7 +421,7 @@ func TestVerifyIDTokenIgnoresUnrelatedUnsupportedJWKSKeys(t *testing.T) {
 	}
 
 	now := time.Date(2026, 4, 23, 12, 0, 0, 0, time.UTC)
-	token, err := issuer.signClaims(map[string]any{
+	token, err := issuer.SignClaims(map[string]any{
 		"iss":       TelegramLoginIssuer,
 		"aud":       "123456789",
 		"sub":       "telegram-login-test-user",
@@ -387,7 +487,7 @@ func TestVerifyIDTokenRetriesPreviouslyUnknownKeyAfterRefreshInterval(t *testing
 		t.Fatalf("NewLoginVerifier() error = %v", err)
 	}
 	now := time.Date(2026, 4, 23, 12, 0, 0, 0, time.UTC)
-	firstToken, err := firstIssuer.signClaims(map[string]any{
+	firstToken, err := firstIssuer.SignClaims(map[string]any{
 		"iss":       TelegramLoginIssuer,
 		"aud":       "123456789",
 		"sub":       "telegram-login-test-user",
@@ -403,7 +503,7 @@ func TestVerifyIDTokenRetriesPreviouslyUnknownKeyAfterRefreshInterval(t *testing
 	if _, err := verifier.VerifyIDToken(context.Background(), firstToken, "nonce-123", now); err != nil {
 		t.Fatalf("VerifyIDToken(first) error = %v", err)
 	}
-	secondToken, err := secondIssuer.signClaims(map[string]any{
+	secondToken, err := secondIssuer.SignClaims(map[string]any{
 		"iss":       TelegramLoginIssuer,
 		"aud":       "123456789",
 		"sub":       "telegram-login-test-user",
@@ -465,7 +565,7 @@ func TestVerifyIDTokenThrottlesAndCapsUniqueUnknownKeyIDs(t *testing.T) {
 	}
 
 	now := time.Date(2026, 4, 23, 12, 0, 0, 0, time.UTC)
-	validToken, err := issuer.signClaims(map[string]any{
+	validToken, err := issuer.SignClaims(map[string]any{
 		"iss":       TelegramLoginIssuer,
 		"aud":       "123456789",
 		"sub":       "telegram-login-test-user",
@@ -528,7 +628,7 @@ func TestVerifyIDTokenUsesNumericSubjectAsTelegramID(t *testing.T) {
 	}
 
 	now := time.Date(2026, 4, 23, 12, 0, 0, 0, time.UTC)
-	token, err := issuer.signClaims(map[string]any{
+	token, err := issuer.SignClaims(map[string]any{
 		"iss":       TelegramLoginIssuer,
 		"aud":       "123456789",
 		"sub":       "777001",
@@ -668,7 +768,7 @@ func TestVerifyIDTokenRejectsInvalidClaims(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			claims := cloneMap(baseClaims)
 			tc.mutate(claims)
-			token, err := issuer.signClaims(claims)
+			token, err := issuer.SignClaims(claims)
 			if err != nil {
 				t.Fatalf("signClaims() error = %v", err)
 			}
@@ -709,7 +809,7 @@ func TestVerifyIDTokenRejectsInvalidSignature(t *testing.T) {
 	}
 
 	now := time.Date(2026, 4, 23, 12, 0, 0, 0, time.UTC)
-	token, err := issuer.signClaims(map[string]any{
+	token, err := issuer.SignClaims(map[string]any{
 		"iss":   TelegramLoginIssuer,
 		"aud":   "123456789",
 		"sub":   "telegram-login-test-user",

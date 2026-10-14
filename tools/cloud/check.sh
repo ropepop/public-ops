@@ -69,10 +69,7 @@ for component in $components; do
       make -C workloads/ticket-remote test spacetime-build SPACETIME="$(command -v spacetime)" ;;
     train)
       shared_web_check
-      fixture_history 95a32f5d46060c5e6020879ea708d283197369b9 cb71307f943eaac3250cb4099dd2ebd5a09c6f74 429965af750a7c7a2395f95de614c5081007bfc3
-      mkdir -p output/rust-migration
-      make -C workloads/train-bot spacetime-build test build runtime-test SPACETIME="$(command -v spacetime)"
-      (cd workloads/train-bot/web-client && npm run build:arrow) ;;
+      make -C workloads/train-bot check SPACETIME="$(command -v spacetime)" ;;
     satiksme)
       shared_web_check
       fixture_history e8c59de862f7d835958537d44edfdcaa0605565f

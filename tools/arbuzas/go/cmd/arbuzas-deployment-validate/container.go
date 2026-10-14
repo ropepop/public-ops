@@ -169,6 +169,16 @@ func publicContainer(payload any, service, tunnelName, network string) {
 		path := "/etc/example.invalid/secrets/" + name
 		expected[path] = []any{path, false}
 	}
+	if train && strictEqual(get(get(app, "Config"), "Image"), housekeeperRuntime) {
+		programs := items(get(mounts(app), "/usr/local/bin"))
+		require(len(programs) == 2, "Train executable bind is missing")
+		source, ok := programs[0].(string)
+		require(ok && filepath.Clean(source) == source && regex(`^/etc/example.invalid/releases/[A-Za-z0-9._-]+/generated/artifacts/train_bot$`).MatchString(source), "Train executable bind has an unsafe release source")
+		expected["/usr/local/bin"] = []any{source, false}
+		expected["/etc/ssl/certs/ca-certificates.crt"] = []any{source + "/ca-certificates.crt", false}
+		entrypoint := get(get(app, "Config"), "Entrypoint")
+		require(entrypoint == nil || strictEqual(entrypoint, []any{}), "Train executable runtime has an unexpected entrypoint")
+	}
 	objectEqual(mounts(app), expected, "unexpected "+service+" mounts")
 	tunnelMounts := mounts(tunnel)
 	require(setEqual(keys(tunnelMounts), set("/etc/cloudflared/config.yml", "/run/example.invalid/cloudflared/credentials.json")), "unexpected "+tunnelName+" mounts: "+py(tunnelMounts, true))
