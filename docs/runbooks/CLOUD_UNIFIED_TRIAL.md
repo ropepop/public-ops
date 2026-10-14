@@ -1824,7 +1824,25 @@ The expected three release-key changes and manifest hash/timestamp were received
 by guarded mirror pull; the final audit was clean. The original database artifact
 and receiver rollback remain available. Only after this acceptance were the
 43 superseded Rust files retired and the redundant first database build removed.
-These are Mac measurements; matching current Cursor/Codex timings are pending.
+The same clean `2df561dc` passed Cursor's existing owners without manual cloud
+environment setup. Node26 came from the existing managed tool directory while
+ambient Node22 stayed unchanged. Its existing Docker process remained PID2436;
+all temporary loopback resources were removed and no deployment was requested.
+
+| Matched current owner | Mac seconds | Cursor seconds | Observed comparison |
+| --- | ---: | ---: | --- |
+| Tuvumā dependency setup | 2.381313 | 2.369584 | Cursor 0.49% faster; installed package/cache states differ |
+| Complete Tuvumā check profile | 41.055219 | 42.497309 | Cursor 3.51% slower; within the 10% target |
+| Independent cached app check/build + database build | 2.008806 | 3.199665 | Cursor 59.28% slower; target remains unmet for this small build |
+
+Cursor clocks were 22:03:49–22:03:51 UTC for setup, 22:04:03–22:04:46 for the
+profile, and 22:05:30–22:05:33 for the cached build. Both platforms passed the
+existing 13 async actions, 151-message/51-window pagination, permission and
+account-recovery journeys, 18 image/thumbnail comparisons and 54 provisioning
+checks. The app (215,568 bytes), database (1,714,756 bytes), browser JavaScript,
+CSS and HTML were independently byte-identical on Mac and Cursor. No repeated
+timing samples or whole cloud deployment parity are inferred from these clocks.
+Current Codex measurements and the smaller file-artifact route remain pending.
 
 Use [Cloud development](CLOUD_DEVELOPMENT.md) for the build/deploy procedure and
 [deployment timing](DEPLOYMENT_TIMING_LOG.md) for its canonical private records.
