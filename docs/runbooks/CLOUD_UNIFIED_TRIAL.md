@@ -79,6 +79,17 @@ canonical browser rebuild passed in **0.738959 s**. The source uses the existing
 v237 server marker to trigger refresh of already-open pages; fresh deployment
 and real Cursor numeric confirmation remain separate receipts.
 
+Cursor's focused original-owner diagnostic independently confirmed the same
+415 px stage / 430 px visual viewport / panel right 412 px versus allowed 397 px
+in **0.697323 s**. Its separate private-SDK owner stopped after 28 passing HTTP
+assertions in **2.706049 s**: the direct Make caller selected an ambient Node22
+instead of the already installed pinned Node26, so the signing cases did not
+execute. Ticket's existing Make owner now consistently prepends the installed
+tool directory for every recipe, replacing the previous browser-only prefix.
+The corrected ordinary private-SDK owner passed in **2.543602 s** on Mac,
+including all 28 process and 18 signing/TTL assertions; no new runtime or wrapper.
+Focused Cursor repair verification remains pending.
+
 ### Ticket public Go cutover
 
 The public service and reports now build with pinned Go 1.26.7 through the

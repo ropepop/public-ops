@@ -6,6 +6,7 @@
 .PHONY: native-build native-test native-test-fixtures web-client-test reports-test
 .DELETE_ON_ERROR:
 
+export PATH := $(HOME)/.local/bin:$(PATH)
 GO ?= go
 export GOTOOLCHAIN := go1.26.7
 export GOENV := off
@@ -94,7 +95,7 @@ web-client-install:
 	cd ./web-client && npm install
 
 web-client-build:
-	cd ./web-client && PATH="$(HOME)/.local/bin:$(PATH)" npm run build
+	cd ./web-client && npm run build
 
 client-hdr-real-gpu-serve:
 	cd ./web-client && npm run test:client-hdr-real-gpu:serve
