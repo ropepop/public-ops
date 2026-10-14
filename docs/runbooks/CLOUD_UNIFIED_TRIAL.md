@@ -173,7 +173,7 @@ whole **1.683229 s**, exit 0. Its 1,580,745-byte bundle is
 | Actual operation | Mac | Cursor | Codex | Qualification |
 | --- | ---: | --- | --- | --- |
 | Saved-source dependencies/check/build | **1.683229 s** | Not measured | Not measured | Cached offline dependencies; no Rust build. |
-| Canonical cached current-source build | **0.924608 s** | Not run after the first profile failure | Not measured | Exit 0 on `9e1df27b`; typecheck and native JS builder, same 1,580,745-byte bundle/hash. Excludes dependency setup. |
+| Canonical cached current-source build | **0.924608 s** | **1.687874 s** | Not measured | Both exit 0; Mac `9e1df27b`, Cursor `a83ce953`, unchanged module inputs and byte-identical 1,580,745-byte bundle/hash. Cursor 18:45:31Z–18:45:33Z. Excludes dependency setup; single OS/cache-qualified observations. |
 | First in-place Maincloud JS publication | **2.000602 s** | Not measured | Not measured | Existing native operator; `--delete-data=never`; 17:40:22–17:40:24Z. |
 | Schema/writers/older completed-run/schedule readback | **5.698022 s** | Not measured | Not measured | Three private tables and retained metadata exact; two writer rows and own older run/phase byte-exact. |
 | Real completed-build report through Go | **1.708931 s** | Not measured | Not measured | Its actual 1,683 ms build and three phases were accepted, then read back. |
@@ -182,8 +182,8 @@ whole **1.683229 s**, exit 0. Its 1,580,745-byte bundle is
 | Resulting ordinary logging profile | **21.946835 s** | Not measured | Not measured | Exit 0; current TS domain/1001→1→0 cleanup, Go reporter and existing integration/history/inventory checks. Includes additional native coverage; not a speed pair with the earlier Rust profile. |
 | First Cursor logging setup | Not instrumented | **1.932323 s** | Not measured | Exit 0, 18:27:39Z–18:27:41Z; pinned tools installed, ten module packages added in 601 ms, no Go downloads reported. |
 | First Cursor logging profile | Not repeated | **11.439666 s, exit 2** | Not measured | 18:27:53Z–18:28:04Z; current JS domain and reporter compatibility passed, then clock preparation failed. Remaining profile owners and canonical build were not run. |
-| Profile after portable clock repair | **21.695329 s** | Pending | Not measured | Exit 0, 18:41:32Z–18:41:54Z; current JS domain, reporter/clock, deployment/history/inventory owners and JS build passed. |
-| Native domain/cleanup inside those profiles | **2.854211 s** | **3.273701 s** | Not measured | Both passed 63 checks and actual 1001→1→0 cleanup; nested times, separate from the whole profile. Single OS/cache-qualified observations. |
+| Profile after portable clock repair | **21.695329 s** | **17.868046 s** | Not measured | Both exit 0 on the repaired source; Mac 18:41:32Z–18:41:54Z, Cursor 18:44:50Z–18:45:08Z. Current JS domain, reporter/clock, deployment/history/inventory owners and JS build passed. No cloud downloads; single OS/cache-qualified observations. |
+| Native domain/cleanup, Mac repaired / Cursor first profiles | **2.854211 s** | **3.273701 s** | Not measured | Both passed 63 checks and actual 1001→1→0 cleanup; nested times, separate from the whole profile. Cursor's repaired run also passed but did not separately report this internal clock. |
 | Natural production schedule observation | **1.187326 s** | Not measured | Not measured | Exit 0; observed a later scheduled tick without a manual refresh or cleanup. Five-minute cadence and 1,000-row batch preserved. |
 
 Final production is TypeScript. The source-bound 437,613-byte Rust rollback
@@ -203,7 +203,11 @@ suppresses those notices without changing build freshness or failure handling;
 its existing empty-target journey explicitly covers the inherited flag and
 passes. The failed Cursor receipt is retained and is not a completed-profile
 timing. Cursor left source, server and production untouched and cleaned its
-synthetic local resources. The follow-up uses the repaired shared source.
+synthetic local resources. The follow-up on `a83ce953` passed, including its
+110.712 ms empty-target clock preparation, and produced the exact Mac bundle.
+Neither run forced cache eviction or repeated an unchanged timing matrix. The
+profile is faster on the observed Cursor run; its independent small JS build is
+slower. These singles do not establish overall Mac/cloud deployment parity.
 
 ### Android Go/JVM source checkpoint
 
