@@ -15,7 +15,7 @@ import tempfile
 import time
 
 REPO = Path(__file__).resolve().parents[4]
-NATIVE = Path(os.environ.get('RELEASE_ENV_BIN', REPO / 'tools/example.invalid/rust/target/release/arbuzas-release-env')).resolve()
+NATIVE = Path(os.environ.get('RELEASE_ENV_BIN', REPO / 'tools/example.invalid/go/bin/arbuzas-release-env-native')).resolve()
 BASELINE = os.environ.get('RELEASE_ENV_BASELINE', '7d8d7f8e')
 UID, GID = '00555', '00666'  # File ownership must not change to these values.
 SUFFIX = (f'ARBUZAS_QBITTORRENT_PUID={UID}\nARBUZAS_QBITTORRENT_PGID={GID}\n'
@@ -69,6 +69,13 @@ def setup(root, case):
         target.rename(root / 'actual' / target.name)
         (root / 'alias').symlink_to(root / 'actual', target_is_directory=True)
         target = root / 'alias' / target.name
+    elif kind == 'parent-link-raw':
+        (root / 'actual' / 'sub').mkdir(parents=True)
+        target.rename(root / 'actual' / target.name)
+        (root / 'release.env').write_bytes(b'CLEANED_PARENT=preserved\n')
+        (root / 'alias').symlink_to(root / 'actual' / 'sub', target_is_directory=True)
+        target = root / 'alias' / '..' / target.name
+        root.chmod(0o500)
     elif kind == 'hardlink': os.link(target, root / 'retained.env')
     if kind == 'unwritable-parent': root.chmod(0o500)
     return target, body
@@ -261,15 +268,19 @@ def main():
         {'kind': 'parent-link'}, {'kind': 'hardlink'},
         {'body': b'KEEP=' + b'x' * 8192 + b'\n', 'limited': True, 'failure': True},
     ]
-    if os.getuid() != 0: cases.append({'kind': 'unwritable-parent', 'failure': True})
+    if os.getuid() != 0:
+        cases += [{'kind': 'unwritable-parent', 'failure': True}, {'kind': 'parent-link-raw', 'currentOnly': True}]
     else: cases.append({'owner': (65534, 65534), 'mode': 0o640})
     other_group = next((group for group in os.getgroups() if group != os.getgid()), None)
     if other_group is not None: cases.append({'group': other_group})
     with tempfile.TemporaryDirectory(prefix='release-env-e2e-') as temporary:
         root = Path(temporary).resolve()
         for index, case in enumerate(cases):
-            results = [execute(command, root / f'case-{index}-{version}', case) for version, command in enumerate(commands)]
-            assert results[0] == results[1], case
+            # The accepted Rust owner preserves raw traversal; the older Python
+            # reference cleans it before staging, so it is not this contract's oracle.
+            selected = commands[1:] if case.get('currentOnly') else commands
+            results = [execute(command, root / f'case-{index}-{version}', case) for version, command in enumerate(selected)]
+            if not case.get('currentOnly'): assert results[0] == results[1], case
         prefix, ownership_error = ownership_denial(root)
         if prefix:
             for version, command in enumerate(commands):

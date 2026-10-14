@@ -4,7 +4,7 @@ WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY src ./src
 ARG ARBUZAS_NATIVE_PACKAGE=arbuzas-tools
-ARG ARBUZAS_NATIVE_BINS=arbuzas-docker-gc
+ARG ARBUZAS_NATIVE_BINS=arbuzas-netdata-dashboard
 RUN --mount=type=cache,id=arbuzas-tools-registry,target=/usr/local/cargo/registry \
     --mount=type=cache,id=arbuzas-tools-target,target=/src/target \
     --mount=type=secret,id=proxy_ca \

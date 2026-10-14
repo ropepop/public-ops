@@ -10,7 +10,7 @@ separate VPN project. Read only the sections needed for the operation.
 - Existing external VPN project source: `infra/example.invalid/tiny-vless/`
 - Host Netdata config: `infra/example.invalid/netdata/`
 - Active deploy entrypoint: `tools/example.invalid/deploy.sh`
-- Active tunnel config renderer: `tools/example.invalid/rust/src/cloudflared_config.rs`, installed as `/usr/local/libexec/arbuzas-cloudflared-config`
+- Active tunnel config renderer: `tools/example.invalid/go/cmd/arbuzas-cloudflared-config/main.go`, installed as `/usr/local/libexec/arbuzas-cloudflared-config`
 - Native operator checks and acceptance limits: [operator verification](../../tools/example.invalid/rust/DEPLOYMENT_VALIDATE_VERIFICATION.md)
 
 ## Initial Setup
@@ -230,6 +230,9 @@ Install or refresh the native host operator programs separately:
 ```
 
 This installs eight native operator programs under `/usr/local/libexec`.
+They compile on the active machine with pinned Go 1.26.7. The admitted source
+includes production command/helper files and locked module hashes; test-only
+files do not invalidate the artifact cache.
 A root-owned receipt records the source snapshot, the resolved
 builder image, the build recipe, and each program hash. A matching receipt
 skips transfer and installation. A miss receives programs built on the active
@@ -338,7 +341,7 @@ Implementation notes for operators:
 - Local release retention defaults to `ARBUZAS_LOCAL_RELEASE_MAX_AGE_HOURS=72` and `ARBUZAS_LOCAL_RELEASE_KEEP_PER_FAMILY=10`.
 - Set `ARBUZAS_LOCAL_RELEASE_CLEANUP_DRY_RUN=true` to preview deploy-time local cleanup without deleting bundles.
 - Cleanup state is tracked under `/etc/example.invalid/docker-gc/state.json`.
-- Docker cleanup uses `tools/example.invalid/rust` through the existing deployment entrypoint. The active development machine supplies the verified native executable; the server only receives and runs it, then removes its temporary staging. State replacement is atomic and preserves existing ownership and permissions.
+- Docker cleanup uses `tools/example.invalid/go/cmd/arbuzas-docker-gc` through the existing deployment entrypoint. The active development machine supplies the verified native executable; the server only receives and runs it, then removes its temporary staging. State replacement is atomic and preserves existing ownership and permissions.
 - Release bundle retention defaults to `DOCKER_GC_RELEASE_KEEP_PER_FAMILY=10`.
 - Journal cleanup defaults to `ARBUZAS_HOST_CLEANUP_JOURNAL_MAX_SIZE=100M`.
 - If the cleanup state file is missing or corrupted, example.invalid recreates it and starts a fresh 7-day countdown instead of deleting newly eligible images immediately.

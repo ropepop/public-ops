@@ -12,7 +12,7 @@ import tempfile
 import time
 
 REPO = Path(__file__).resolve().parents[4]
-BIN = REPO / 'tools/example.invalid/rust/target/release'
+BIN = REPO / 'tools/example.invalid/go/bin'
 BASELINE = os.environ.get('CONFIG_BASELINE', '8589d879')
 UID, GID = os.getuid(), os.getgid()
 
@@ -113,7 +113,7 @@ def main():
         *[{'kind':kind} for kind in ['final-link','dangling-link','parent-link','directory','loop']],
         {'kind':'new','umask':0o027},
         {'credential_link':'existing'}, {'credential_link':'dangling'},
-        {'hostname':'-1'},
+        {'hostname':'-1'}, {'hostname':'-١'}, {'payload':'{"TunnelID":1e6}'},
     ]
     if UID != 0: cloud.append({'mode':0o400})
     with tempfile.TemporaryDirectory(prefix='config-rust-e2e-') as tmp:
@@ -125,7 +125,7 @@ def main():
             originals[owner]=original
         count=0
         for owner,cases in [('qbittorrent',qb),('cloudflared',cloud)]:
-            native=BIN/f'arbuzas-{owner}-config'
+            native=BIN/f'arbuzas-{owner}-config-native'
             for index,case in enumerate(cases):
                 left=base/f'{owner}-old-{index}';right=base/f'{owner}-new-{index}'
                 a,old,_,_=execute(['python3',str(originals[owner])],left,owner,case)
@@ -148,17 +148,26 @@ def main():
                 case={'kind':'final-link'} if owner=='cloudflared' else {}
                 target,args,_=setup(root,owner,case)
                 before=snapshot(root)
-                command=['python3',str(originals[owner])] if implementation=='old' else [str(BIN/f'arbuzas-{owner}-config')]
+                command=['python3',str(originals[owner])] if implementation=='old' else [str(BIN/f'arbuzas-{owner}-config-native')]
                 result=subprocess.run([*command,*args],capture_output=True,preexec_fn=short_write,timeout=20)
                 assert result.returncode!=0,result.stdout
                 if owner=='cloudflared' and implementation=='old':
                     assert target.is_symlink() and len(target.read_bytes())==32 and snapshot(root)!=before
                 else: assert snapshot(root)==before,(owner,implementation,result.stderr)
                 assert not list(root.glob('.config.yml.*')) and not list(root.glob('.qBittorrent.conf.*'))
+        # Retain the accepted Rust JSON boundary before any file publication.
+        for depth in (127, 128, 129):
+            root=base/f'cloud-json-depth-{depth}'
+            payload='{"TunnelID":"fixture", "ignored":'+'['*(depth-1)+'null'+']'*(depth-1)+'}'
+            target,args,_=setup(root,'cloudflared',{'payload':payload})
+            before=snapshot(root)
+            result=subprocess.run([str(BIN/'arbuzas-cloudflared-config-native'),*args],capture_output=True,timeout=20)
+            assert (result.returncode==0)==(depth<128),(depth,result.stderr)
+            if depth>=128: assert snapshot(root)==before,(depth,'invalid JSON changed prior output')
         # Pause a real staged write; the resolved target must retain complete old bytes.
         root=base/'cloud-interrupted';target,args,_=setup(root,'cloudflared',{'kind':'final-link','payload':{'TunnelID':'x'*(32*1024*1024)}})
         before=target.read_bytes();metadata=target.stat()
-        proc=subprocess.Popen([str(BIN/'arbuzas-cloudflared-config'),*args],stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+        proc=subprocess.Popen([str(BIN/'arbuzas-cloudflared-config-native'),*args],stdout=subprocess.PIPE,stderr=subprocess.PIPE)
         try:
             deadline=time.monotonic()+10
             while not list(root.glob('.actual.yml.*')) and proc.poll() is None and time.monotonic()<deadline: time.sleep(.0002)
@@ -169,7 +178,7 @@ def main():
             assert target.read_bytes()==before
         finally:
             if proc.poll() is None: os.kill(proc.pid,signal.SIGKILL);proc.wait()
-        retry=subprocess.run([str(BIN/'arbuzas-cloudflared-config'),*args],capture_output=True,timeout=20)
+        retry=subprocess.run([str(BIN/'arbuzas-cloudflared-config-native'),*args],capture_output=True,timeout=20)
         assert retry.returncode==0,retry.stderr
         assert target.is_symlink() and target.read_bytes().startswith(b'tunnel: '+b'x'*1024)
         after=target.stat();assert (after.st_mode,after.st_uid,after.st_gid)==(metadata.st_mode,metadata.st_uid,metadata.st_gid)

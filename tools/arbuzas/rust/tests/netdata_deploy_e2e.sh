@@ -18,8 +18,9 @@ mkdir -p "$fixture/bin" "$fixture/source/rust"
 cp "$repo/tools/example.invalid/rust/Cargo.toml" "$repo/tools/example.invalid/rust/Cargo.lock" "$repo/tools/example.invalid/rust/Dockerfile" "$fixture/source/rust/"
 cp -R "$repo/tools/example.invalid/rust/src" "$fixture/source/rust/"
 mkdir -p "$fixture/source/go/cmd"
-cp "$repo/tools/example.invalid/go/go.mod" "$repo/tools/example.invalid/go/Makefile" "$fixture/source/go/"
-cp -R "$repo/tools/example.invalid/go/cmd/arbuzas-deployment-validate" "$fixture/source/go/cmd/"
+cp "$repo/tools/example.invalid/go/go.mod" "$repo/tools/example.invalid/go/go.sum" "$repo/tools/example.invalid/go/Makefile" "$fixture/source/go/"
+cp -R "$repo/tools/example.invalid/go/cmd/." "$fixture/source/go/cmd/"
+cp -R "$repo/tools/example.invalid/go/internal" "$fixture/source/go/"
 SCRIPT_DIR="$fixture/source"
 DEPLOYMENT_VALIDATE_LOCAL_TOOL="$VALIDATOR"
 require_cmd() { command -v "$1" >/dev/null; }
@@ -153,7 +154,7 @@ for source in "$fixture/frozen-deploy.sh" "$candidate"; do
     [[ ! -e "$stage/native-dashboard/arbuzas_netdata_native_dashboard.py" ]]
     cmp "$stage/native-dashboard/arbuzas-netdata-native-dashboard" "$NATIVE_BIN/arbuzas-netdata-dashboard"
     effects_before="$(cat "$EFFECTS")"
-    for rejected_helper in "$fixture/missing-validator" "$NATIVE_BIN/arbuzas-public-validate"; do
+    for rejected_helper in "$fixture/missing-validator" "$repo/tools/example.invalid/go/bin/arbuzas-public-validate"; do
       DEPLOYMENT_VALIDATE_REMOTE_TOOL="$rejected_helper"
       if install_remote_netdata "$stage" >"$fixture/preflight.log" 2>&1; then echo 'missing or incompatible policy owner accepted' >&2; exit 1; fi
       grep -Fq 'run install-config-tools first' "$fixture/preflight.log"

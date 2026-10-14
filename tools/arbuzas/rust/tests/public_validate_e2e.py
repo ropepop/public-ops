@@ -207,6 +207,10 @@ def main():
             cases.append((workload, 'auth-precedence-' + marker, {'call': call, 'response': marker}, False))
         cases.append((workload, 'ambiguous-post', {'call': call, 'drop': True}, False))
 
+    for depth in (127,128,129):
+        response='[{"ignored":'+('['*(depth-2))+'null'+(']'*(depth-2))+'}]'
+        cases.append(('satiksme','json-depth-'+str(depth),{'table':'satiksmebot_stop_catalog','response':response,'nativeOnly':True},depth<128))
+
     try:
         with tempfile.TemporaryDirectory(prefix='public-validate-cli-') as raw:
             directory = Path(raw)
@@ -223,6 +227,7 @@ def main():
                 before = config.read_bytes(), page.read_bytes()
                 commands = [[sys.executable, '-B', str(files[workload])],
                             [str(binary), 'anonymous', workload] + ([str(page)] if workload == 'train' else []) + [str(config)]]
+                if scenario.get('nativeOnly'): commands=commands[1:]
                 observations = []
                 for command in commands:
                     trace.clear()
@@ -237,7 +242,7 @@ def main():
                             assert re.search(rb'curl_code=[1-9][0-9]* elapsed_millis=[0-9]+', result.stderr), result.stderr
                     if name.startswith('empty-config') or 'browser-config' in name:
                         assert not trace, 'invalid configuration reached HTTP'
-                assert observations == [expected, expected], (workload, name, observations)
+                assert observations == [expected]*len(commands), (workload, name, observations)
                 if name == 'populated' and args.deploy:
                     execute_caller(args.deploy, binary, workload, 'anonymous_data_denial', directory, f'http://127.0.0.1:{server.server_port}', f'http://127.0.0.1:{server.server_port}', page)
                     denied = execute_caller(args.deploy, binary, workload, 'public_hardening', directory, f'http://127.0.0.1:{server.server_port}', f'http://127.0.0.1:{server.server_port}', page, expected=False)

@@ -11,7 +11,7 @@ assert_no_install_temp() {
   ! compgen -G "$TMPDIR/ops-cloud-install.*" >/dev/null && ! compgen -G "$TMPDIR/ops-android-install.*" >/dev/null ||
     { echo "Setup left an install temporary: $1" >&2; exit 1; }
 }
-mkdir -p "$fixture/tools/cloud" "$fixture/writable" "$fixture/nested/wrapper/dists/gradle-fixture/hash"
+mkdir -p "$fixture/tools/cloud" "$fixture/tools/example.invalid/go" "$fixture/writable" "$fixture/nested/wrapper/dists/gradle-fixture/hash"
 cp "$source_env" "$fixture/tools/cloud/env.sh"
 printf 'retained cache\n' > "$fixture/writable/retained"
 printf 'retained distribution\n' > "$fixture/nested/wrapper/dists/gradle-fixture/hash/retained"

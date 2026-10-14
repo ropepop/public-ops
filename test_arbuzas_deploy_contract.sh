@@ -13,12 +13,12 @@ QBITTORRENT_DOCKERFILE_PATH="${REPO_ROOT}/infra/example.invalid/docker/images/qb
 QBITTORRENT_ENTRYPOINT_PATH="${REPO_ROOT}/infra/example.invalid/docker/images/qbittorrent-entrypoint.sh"
 QBITTORRENT_MEMORY_HEALTH_PATH="${REPO_ROOT}/infra/example.invalid/docker/images/qbittorrent-memory-health.sh"
 QBITTORRENT_STORAGE_INSTALLER_PATH="${REPO_ROOT}/infra/example.invalid/qbittorrent/install-storage.sh"
-QBITTORRENT_CONFIG_RECONCILER_PATH="${REPO_ROOT}/tools/example.invalid/rust/src/qbittorrent_config.rs"
+QBITTORRENT_CONFIG_RECONCILER_PATH="${REPO_ROOT}/tools/example.invalid/go/cmd/arbuzas-qbittorrent-config/main.go"
 QBITTORRENT_MOUNT_UNIT_PATH="${REPO_ROOT}/infra/example.invalid/qbittorrent/etc/systemd/system/srv-arbuzas-qbittorrent-storage.mount"
 QBITTORRENT_LOOP_MODULE_PATH="${REPO_ROOT}/infra/example.invalid/host-security/modules-load/arbuzas-qbittorrent-loop.conf"
 QBITTORRENT_LOOP_ORDERING_PATH="${REPO_ROOT}/infra/example.invalid/host-security/systemd/srv-arbuzas-qbittorrent-storage.mount.d/10-loop-module-ordering.conf"
 QBITTORRENT_RUNBOOK_PATH="${REPO_ROOT}/docs/runbooks/QBITTORRENT_TAILSCALE.md"
-JELLYFIN_BOOTSTRAP_PATH="${REPO_ROOT}/tools/example.invalid/rust/src/jellyfin_bootstrap.rs"
+JELLYFIN_BOOTSTRAP_PATH="${REPO_ROOT}/tools/example.invalid/go/cmd/arbuzas-jellyfin-bootstrap/main.go"
 TINY_VLESS_ROOT="${REPO_ROOT}/infra/example.invalid/tiny-vless"
 TINY_VLESS_COMPOSE_PATH="${TINY_VLESS_ROOT}/docker-compose.yml"
 TINY_VLESS_MANAGER_PATH="${TINY_VLESS_ROOT}/rust/src/manager.rs"
@@ -263,12 +263,10 @@ python3 -B "${REPO_ROOT}/tools/example.invalid/rust/tests/deployment_service_pla
 # The native framing owner retains the conflicting-policy negative controls.
 # The existing actual CLI fixture executes generated wrappers, checks service
 # selection/argv/shell syntax/retry delivery, and denies absent native helpers.
-cargo test --locked --manifest-path "${REPO_ROOT}/tools/example.invalid/rust/Cargo.toml" \
-  --bin arbuzas-public-validate framing_rejects_conflicting_telegram_policies
-cargo build --locked --release --manifest-path "${REPO_ROOT}/tools/example.invalid/rust/Cargo.toml" \
-  --bin arbuzas-public-validate
+make -C "${REPO_ROOT}/tools/example.invalid/go" build-arbuzas-public-validate
+(cd "${REPO_ROOT}/tools/example.invalid/go" && GOENV=off GOFLAGS= GOWORK=off CGO_ENABLED=0 GOTOOLCHAIN=go1.26.7 go test ./cmd/arbuzas-public-validate)
 python3 -B "${REPO_ROOT}/tools/example.invalid/rust/tests/public_validate_e2e.py" \
-  "${REPO_ROOT}/tools/example.invalid/rust/target/release/arbuzas-public-validate" --deploy "${SCRIPT_PATH}"
+  "${REPO_ROOT}/tools/example.invalid/go/bin/arbuzas-public-validate-native" --deploy "${SCRIPT_PATH}"
 
 for ssh_known_hosts_contract in \
   'ARBUZAS_SSH_KNOWN_HOSTS_FILE="${ARBUZAS_SSH_KNOWN_HOSTS_FILE:-}"' \

@@ -7,10 +7,21 @@ export GOFLAGS :=
 export GOWORK := off
 export GOAMD64 := v1
 
-build: build-validator build-release-source build-compose-rollback build-host-mirror build-local-release-gc
+OPS_PROGRAMS := arbuzas-qbittorrent-config arbuzas-cloudflared-config arbuzas-release-env arbuzas-tailscale-route arbuzas-jellyfin-bootstrap arbuzas-qbittorrent-storage arbuzas-public-validate arbuzas-docker-gc
+OPS_NATIVE_TARGETS := $(addprefix build-,$(OPS_PROGRAMS))
+OPS_LINUX_TARGETS := $(addsuffix -linux,$(OPS_NATIVE_TARGETS))
+.PHONY: $(OPS_NATIVE_TARGETS) $(OPS_LINUX_TARGETS)
+
+$(OPS_NATIVE_TARGETS): build-%:
+	GOOS= GOARCH= go build -mod=readonly -buildvcs=false -trimpath -ldflags='-s -w' -o bin/$*-native ./cmd/$*
+
+$(OPS_LINUX_TARGETS): build-%-linux:
+	GOOS=linux GOARCH=amd64 go build -mod=readonly -buildvcs=false -trimpath -ldflags='-s -w' -o bin/$* ./cmd/$*
+
+build: build-validator build-release-source build-compose-rollback build-host-mirror build-local-release-gc $(OPS_NATIVE_TARGETS)
 	GOOS= GOARCH= go build -buildvcs=false -trimpath -ldflags='-s -w' -o bin/arbuzas-memory-report-native ./cmd/arbuzas-memory-report
 
-build-linux: build-validator-linux
+build-linux: build-validator-linux $(OPS_LINUX_TARGETS)
 	GOOS=linux GOARCH=amd64 go build -buildvcs=false -trimpath -ldflags='-s -w' -o bin/arbuzas-memory-report ./cmd/arbuzas-memory-report
 	GOOS=linux GOARCH=amd64 go build -buildvcs=false -trimpath -ldflags='-s -w' -o bin/arbuzas-release-source ./cmd/arbuzas-release-source
 	GOOS=linux GOARCH=amd64 go build -buildvcs=false -trimpath -ldflags='-s -w' -o bin/arbuzas-compose-rollback ./cmd/arbuzas-compose-rollback
@@ -25,6 +36,7 @@ build-validator-linux:
 
 test: build
 	go vet ./cmd/...
+	go test ./cmd/arbuzas-public-validate ./cmd/arbuzas-jellyfin-bootstrap ./cmd/arbuzas-docker-gc
 	python3 test_memory_report.py bin/arbuzas-memory-report-native
 
 build-release-source:

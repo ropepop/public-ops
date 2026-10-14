@@ -563,6 +563,7 @@ for component in $components; do
       cargo_prepare workloads/operational-logging/reporter ;;
     infra)
       require_tool go
+      (cd tools/example.invalid/go && GOENV=off GOFLAGS= GOWORK=off GOTOOLCHAIN=go1.26.7 go mod download)
       require_tool docker
       docker buildx version >/dev/null || { echo 'Docker Buildx is unavailable.' >&2; exit 1; }
       docker image save --help | grep -Fq -- '--platform' || { echo 'Local image artifacts require a Docker client with image save --platform support.' >&2; exit 1; }

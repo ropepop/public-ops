@@ -50,7 +50,7 @@ for name in publish_remote_qbittorrent_tailscale publish_remote_jellyfin_tailsca
   rollback_release_before_qbittorrent remove_remote_jellyfin_tailscale_route; do
   load_function "$name"
 done
-TAILSCALE_ROUTE_REMOTE_TOOL="$repo/tools/example.invalid/rust/target/release/arbuzas-tailscale-route"
+TAILSCALE_ROUTE_REMOTE_TOOL="$repo/tools/example.invalid/go/bin/arbuzas-tailscale-route-native"
 ARBUZAS_QBITTORRENT_TAILSCALE_HTTPS_PORT=24680
 ARBUZAS_QBITTORRENT_TAILSCALE_HOSTNAME=example.invalid
 ARBUZAS_QBITTORRENT_WEBUI_PORT=8080

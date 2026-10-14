@@ -1,8 +1,9 @@
 # Native operator verification
 
-The Go package supplies the deployment validator and local release source/rollback
-commands, host mirror and local release cleanup. The Rust package still supplies
-the seven other installed configuration programs and the remaining operators.
+The Go package supplies all eight installed configuration programs, Docker cleanup,
+local release source/rollback commands, host mirror and local release cleanup.
+The Rust package supplies the remaining Netdata, MeshCentral, phone-bridge and
+qBittorrent runtime operators.
 Use the shared [deployment runbook](../../../docs/runbooks/KITTY_GRATION_DOCKER.md)
 for production operations. This reference describes repeatable checks and their
 limits; it is not a claim about the currently installed release.
@@ -53,12 +54,12 @@ Useful explicit invocations:
 python3 tools/example.invalid/rust/tests/deployment_service_plan_e2e.py --native tools/example.invalid/go/bin/arbuzas-deployment-validate-native
 python3 tools/example.invalid/rust/tests/deployment_pure_policy_e2e.py tools/example.invalid/go/bin/arbuzas-deployment-validate-native
 python3 tools/example.invalid/rust/tests/deployment_upload_e2e.py tools/example.invalid/go/bin/arbuzas-deployment-validate-native --deploy tools/example.invalid/deploy.sh
-python3 -B tools/example.invalid/rust/tests/public_validate_e2e.py tools/example.invalid/rust/target/release/arbuzas-public-validate
+python3 -B tools/example.invalid/rust/tests/public_validate_e2e.py tools/example.invalid/go/bin/arbuzas-public-validate-native
 bash tools/cloud/setup.sh infra
 source tools/cloud/env.sh
 "$CLOUD_PYTHON_ENV/bin/python3" -B tools/example.invalid/test_train_public_transport.py
-"$CLOUD_PYTHON_ENV/bin/python3" -B tools/example.invalid/rust/tests/public_validate_product_e2e.py tools/example.invalid/rust/target/release/arbuzas-public-validate train
-"$CLOUD_PYTHON_ENV/bin/python3" -B tools/example.invalid/rust/tests/public_validate_product_e2e.py tools/example.invalid/rust/target/release/arbuzas-public-validate satiksme
+"$CLOUD_PYTHON_ENV/bin/python3" -B tools/example.invalid/rust/tests/public_validate_product_e2e.py tools/example.invalid/go/bin/arbuzas-public-validate-native train
+"$CLOUD_PYTHON_ENV/bin/python3" -B tools/example.invalid/rust/tests/public_validate_product_e2e.py tools/example.invalid/go/bin/arbuzas-public-validate-native satiksme
 python3 tools/example.invalid/rust/tests/public_bundle_cleanup_e2e.py tools/example.invalid/go/bin/arbuzas-deployment-validate-native --deploy tools/example.invalid/deploy.sh --locked
 ```
 
@@ -107,8 +108,8 @@ action. A denied sandbox/platform prerequisite is an omitted check, not a pass.
   prove fresh certificate issuance or signed-in management.
 - Tailscale updates preserve peer Serve configuration and remove only owned
   routes. Never blindly replay an uncertain route operation.
-- Public validation never retries a sent POST or OPTIONS. Curl code 28 permits
-  setup retry only when no outbound HTTP occurred, including redirects.
+- Public validation never retries a sent POST or OPTIONS. Setup timeout permits
+  retry only when no outbound HTTP occurred, including redirects.
   GET/HEAD retain at most two failed wire attempts. The local SpacetimeDB 2.6
   probe's `WHERE 1=0` rejection is distinct from Maincloud behavior.
 - Public bundle maintenance uses the publisher's persistent guard and preserves

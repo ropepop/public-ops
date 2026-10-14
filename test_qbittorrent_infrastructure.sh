@@ -2,9 +2,8 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-RECONCILER="${REPO_ROOT}/tools/example.invalid/rust/target/release/arbuzas-qbittorrent-config"
-cargo build --quiet --locked --release --manifest-path "${REPO_ROOT}/tools/example.invalid/rust/Cargo.toml" \
-  --bin arbuzas-qbittorrent-config -j 1
+RECONCILER="${REPO_ROOT}/tools/example.invalid/go/bin/arbuzas-qbittorrent-config-native"
+make --silent -C "${REPO_ROOT}/tools/example.invalid/go" build-arbuzas-qbittorrent-config
 COMPOSE_PATH="${REPO_ROOT}/infra/example.invalid/docker/compose.yml"
 MEMORY_HEALTH="${REPO_ROOT}/infra/example.invalid/docker/images/qbittorrent-memory-health.sh"
 QBITTORRENT_DOCKERFILE="${REPO_ROOT}/infra/example.invalid/docker/images/qbittorrent.Dockerfile"

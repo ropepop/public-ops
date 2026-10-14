@@ -58,8 +58,15 @@ host mirror and local release cleanup now use standard-library Go through their
 existing entrypoints. Their command, permission, interruption and data-preserving
 contracts passed, including isolated Linux installation and real SSH mirror and
 Compose recovery checks with synthetic state. Superseded Rust source is removed;
-the seven remaining installed Rust tools and Tiny remain the next operations
-batch. Deployment observations belong in the cloud acceptance record below.
+the next eight operations owners now also use Go: qBittorrent configuration,
+cloudflared configuration, release metadata, Tailscale routes, Jellyfin bootstrap,
+qBittorrent storage, public validation and Docker cleanup. All eight installed
+configuration tools now compile on the active machine without Rust or a Docker
+build. The existing finite source receipt and receiver remain unchanged. The
+complete Linux installation, interruption and recovery journey passed before
+publication; Netdata, Mesh, the phone bridge, qBittorrent runtime and Tiny remain
+separate migration work. Deployment observations belong in the cloud acceptance
+record below.
 
 ## Artifact and acceptance contract
 

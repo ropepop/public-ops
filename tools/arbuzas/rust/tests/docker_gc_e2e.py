@@ -11,7 +11,7 @@ import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parents[4]
-NATIVE = ROOT / "tools/example.invalid/rust/target/release/arbuzas-docker-gc"
+NATIVE = Path(os.environ.get("DOCKER_GC_EXECUTABLE", ROOT / "tools/example.invalid/go/bin/arbuzas-docker-gc-native"))
 fixture = (ROOT / "test_arbuzas_docker_gc.sh").read_text().split('cat > "${FAKE_DOCKER_BIN}/docker" <<\'PY\'\n', 1)[1].split('\nPY\n', 1)[0]
 fixture = fixture.replace('args = sys.argv[1:]', '''args = sys.argv[1:]
 if args[:2] == ["image", "rm"] and os.environ.get("GC_FAIL_DELETE"):
@@ -89,6 +89,7 @@ def main():
     for prefix in ['20260901T0000', 'ticket-20260929-v', 'ticket-2026-09-29-v', 'unknown-']:
         names=[(prefix+f'{i:02}'+('Z' if prefix.startswith('2026') else ''),i) for i in range(15)]
         cases.append({"releases":[("current",300),*names],"args":["--release-keep-per-family","2"]})
+    reference = Path(os.environ['DOCKER_GC_REFERENCE_EXECUTABLE']) if os.environ.get('DOCKER_GC_REFERENCE_EXECUTABLE') else None
     with tempfile.TemporaryDirectory(prefix='rust-docker-gc-') as tmp:
         base=Path(tmp); old=base/'old.py'; old.write_bytes(baseline)
         for index,case in enumerate(cases):
@@ -100,6 +101,49 @@ def main():
             assert bool(a.stderr)==bool(b.stderr),(index,case,a.stderr,b.stderr)
             assert astate==bstate,(index,case,astate,bstate)
             assert (right/'state.json').stat().st_mode & 0o777 == 0o640
+        def container_json(ignored):
+            return '[{"Id":"sha256:used","Image":"sha256:used","Config":{"Image":"sha256:used","Labels":null},"State":{"Pid":0,"Running":false},"Mounts":[],"ignored":'+ignored+'}]'
+        ledger='"images":{"sha256:candidate":{"first_seen_unused_at":1}}'
+        wire_cases=[]
+        for value in ['0e999','1e-999','0e999999999999999999999','1e-999999999999999999999','18446744073709551616','1e999',r'"\ud800"',r'"\udfff"']:
+            wire_cases.append({'raw':'{"ignored":'+value+','+ledger+'}', 'wire_accept':value not in ['1e999',r'"\ud800"',r'"\udfff"']})
+            wire_cases.append({'inspect':container_json(value), 'wire_accept':value not in ['1e999',r'"\ud800"',r'"\udfff"']})
+        for depth in (127,128,129):
+            wire_cases.append({'raw':'{"ignored":'+('['*(depth-1))+'null'+(']'*(depth-1))+','+ledger+'}', 'wire_accept':depth<128})
+            wire_cases.append({'inspect':container_json(('['*(depth-2))+'null'+(']'*(depth-2))), 'wire_accept':depth<128})
+        wire_cases += [{'inspect':container_json('null').replace('"Pid":0','"Pid":'+v), 'wire_accept':False} for v in ('0.0','0e0','-0','false','"0"')]
+        wire_cases += [{'raw':'{"ignored":"literal braces [ ] { }",'+ledger+'}'}, {'raw':'{"ignored":"\\\\ud800",'+ledger+'}'}]
+        for index,case in enumerate(wire_cases):
+            root=base/f'native-wire-{index}';args,env=setup(root,case);before=snapshot(root)
+            result=subprocess.run([str(NATIVE),*args],env=env,capture_output=True,timeout=20)
+            accepted=case.get('wire_accept',True)
+            if 'inspect' in case and not accepted:
+                assert result.returncode==1 and snapshot(root)==before,(index,result.stdout,result.stderr)
+            else:
+                assert result.returncode==0,(index,result.stderr)
+                retained='sha256:candidate\t' in (root/'docker-state/images.tsv').read_text()
+                assert retained==(not accepted),(index,result.stdout,result.stderr)
+                assert bool(result.stderr)==(not accepted),(index,result.stderr)
+            assert (root/'state.json').stat().st_mode & 0o777==0o640
+        print(f'PASS {len(wire_cases)} JSON/PID admission effects: invalid inventory has zero effects; invalid ledger starts fresh grace',flush=True)
+        if reference is not None:
+            assert reference.resolve()!=NATIVE.resolve(),'reference must be an independent retained executable'
+            for index,case in enumerate(wire_cases):
+                left=base/f'rust-reference-{index}';right=base/f'go-candidate-{index}'
+                a,astate=run([str(reference)],left,case);b,bstate=run([str(NATIVE)],right,case)
+                assert a.returncode==b.returncode and a.stdout==b.stdout and bool(a.stderr)==bool(b.stderr),(index,case,a.returncode,b.returncode,a.stdout,b.stdout,a.stderr,b.stderr)
+                assert astate==bstate,(index,case,astate,bstate)
+                assert (right/'state.json').stat().st_mode & 0o777==0o640
+            print(f'PASS {len(wire_cases)} current Rust/Go process-effect comparisons, including JSON nesting/UTF16/numeric range and exact unsigned PID admission',flush=True)
+        # An unavailable stdout descriptor preserves the original output-sink behavior.
+        for label,binary in [('native',NATIVE)]+([('reference',reference)] if reference is not None else []):
+            root=base/f'output-failure-{label}';args,env=setup(root,{'images':[],'containers':[]})
+            destination=root/'unwritable-output';destination.write_text('preserve')
+            with destination.open('rb') as output:
+                result=subprocess.run([str(binary),*args],env=env,stdout=output,stderr=subprocess.PIPE,timeout=20)
+            assert result.returncode==0 and not result.stderr and destination.read_text()=='preserve'
+            assert json.loads((root/'state.json').read_text())['images']=={} and not list(root.glob('.*.tmp'))
+        print('PASS unavailable stdout preserves the original output-sink behavior and completed ledger/cache effects',flush=True)
         # A real short write must preserve the complete old age ledger and clean staging.
         root=base/'short-write'; args,env=setup(root,{"images":[],"containers":[]})
         before=(root/'state.json').read_bytes()

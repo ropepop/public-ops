@@ -59,35 +59,85 @@ class NativeSession:
 
 
 def compile_native(root, source=None):
-    source = source or Path(__file__).parent / 'rust/src/public_http.rs'
-    # The only fixture setting is its private CA. Actual production transport,
-    # deadlines, callbacks and retry policy compile unchanged below it.
-    copied = root / 'public_http.rs'
-    copied.write_bytes(source.read_bytes() + b'\npub fn fixture_ca(s:&Session,p:&str) { s.string(10065,p).unwrap(); }\n')
-    driver = root / 'driver.rs'
-    driver.write_text('''#[path=SOURCE] mod public_http;
-use std::io::{self,BufRead,Write};
-fn decode(s:&str)->Vec<u8> { (0..s.len()).step_by(2).map(|n|u8::from_str_radix(&s[n..n+2],16).unwrap()).collect() }
-fn hex(s:&[u8])->String {s.iter().map(|v|format!("{v:02x}")).collect()}
-fn main() {
- let root=std::env::args().nth(1).unwrap();let mut session=public_http::Session::new(&root).unwrap();
- if let Some(ca)=std::env::args().nth(2) { public_http::fixture_ca(&session,&ca); }
- for line in io::stdin().lock().lines() {
-  let line=line.unwrap();let parts:Vec<_>=line.split('\\t').collect();
-  let data=(parts[3]!="-").then(||String::from_utf8(decode(parts[3])).unwrap());
-  let headers:Vec<_>=parts[4..].chunks(2).map(|v|(v[0],v[1])).collect();
-  let result=if parts[0]=="POST-PLAIN" {session.post_plain(parts[1],data.as_deref().unwrap())}
-   else {session.fetch(parts[1],parts[0],data.as_deref(),&headers,parts[2]!="false")};
-  match result {
-   Ok(r)=>{println!("STATUS {}",r.status);for (k,v) in r.headers {println!("HEADER {k} {}",hex(v.as_bytes()));}println!("BODY {}",hex(&r.body));},
-   Err(e)=>println!("ERROR {e}")
-  }
-  println!("END");io::stdout().flush().unwrap();
- }
+    source = source or Path(__file__).parent / 'go/cmd/arbuzas-public-validate/http.go'
+    # The private driver changes only its CA; transport/deadlines/retries remain production code.
+    (root / 'http.go').write_bytes(source.read_bytes())
+    (root / 'go.mod').write_bytes((Path(__file__).parent / 'go/go.mod').read_bytes())
+    (root / 'main.go').write_text(r'''package main
+
+import (
+	"bufio"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/hex"
+	"fmt"
+	"os"
+	"strings"
+)
+
+func main() {
+	s := newSession(os.Args[1])
+	defer s.close()
+	if len(os.Args) > 2 {
+		roots, _ := x509.SystemCertPool()
+		if roots == nil {
+			roots = x509.NewCertPool()
+		}
+		raw, err := os.ReadFile(os.Args[2])
+		if err != nil {
+			panic(err)
+		}
+		if !roots.AppendCertsFromPEM(raw) {
+			panic("invalid fixture CA")
+		}
+		s.transport.TLSClientConfig = &tls.Config{RootCAs: roots}
+	}
+	scanner := bufio.NewScanner(os.Stdin)
+	scanner.Buffer(make([]byte, 4096), 1<<24)
+	for scanner.Scan() {
+		parts := strings.Split(scanner.Text(), "\t")
+		var data *string
+		if parts[3] != "-" {
+			raw, err := hex.DecodeString(parts[3])
+			if err != nil {
+				panic(err)
+			}
+			str := string(raw)
+			data = &str
+		}
+		var headers [][2]string
+		for i := 4; i < len(parts); i += 2 {
+			headers = append(headers, [2]string{parts[i], parts[i+1]})
+		}
+		var r response
+		var err error
+		if parts[0] == "POST-PLAIN" {
+			r, err = s.postPlain(parts[1], *data)
+		} else {
+			r, err = s.fetch(parts[1], parts[0], data, headers, parts[2] != "false")
+		}
+		if err != nil {
+			fmt.Println("ERROR", err)
+		} else {
+			fmt.Println("STATUS", r.status)
+			for k, v := range r.headers {
+				fmt.Println("HEADER", k, hex.EncodeToString([]byte(v)))
+			}
+			fmt.Println("BODY", hex.EncodeToString(r.body))
+		}
+		fmt.Println("END")
+	}
+	if scanner.Err() != nil {
+		panic(scanner.Err())
+	}
 }
-'''.replace('SOURCE', '"' + str(copied) + '"'))
+''')
     binary = root / 'driver'
-    subprocess.run(['rustc', '--edition', '2024', '-D', 'warnings', str(driver), '-o', str(binary)], check=True)
+    import os
+    env = os.environ | {'GOENV': 'off', 'GOFLAGS': '', 'GOWORK': 'off', 'CGO_ENABLED': '0',
+                        'GOTOOLCHAIN': 'go1.26.7', 'GOOS': '', 'GOARCH': '', 'GOAMD64': 'v1'}
+    subprocess.run(['go', 'build', '-buildvcs=false', '-trimpath', '-o', str(binary), '.'],
+                   cwd=root, env=env, check=True)
     return binary
 
 
@@ -147,6 +197,7 @@ ARBUZAS_SATIKSME_BOT_HOSTNAME=example.test
                 self.connection.shutdown(socket.SHUT_RDWR)
                 self.close_connection = True
                 return
+            if self.path == '/pooled-delay': time.sleep(6)
             status = 302 if self.path in ('/redirect', '/redirect-drop') else 401 if self.path == '/denied' else 200
             self.send_response(status)
             self.send_header('Content-Length', str(len(body)))
@@ -179,6 +230,9 @@ ARBUZAS_SATIKSME_BOT_HOSTNAME=example.test
             assert len(headers['set-cookie'].splitlines()) == 2
         assert probe['served_asset_hash']('test.bin') == hashlib.sha256(body).hexdigest()
         assert len(connections) == 1, 'page and asset probes did not reuse one connection'
+        time.sleep(8)
+        assert request('/pooled-delay')[0] == 200
+        assert calls[('GET', '/pooled-delay')] == 1 and len(connections) == 1, 'idle pool time shortened the response deadline or closed a reusable connection'
         assert request('/redirect', follow_redirects=False)[0] == 302
         redirected = request('/redirect')
         assert redirected[0] == 200

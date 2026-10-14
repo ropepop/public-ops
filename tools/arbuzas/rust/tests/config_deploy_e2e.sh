@@ -9,7 +9,7 @@ owner="${2:-native}"
 fixture="$(mktemp -d "${TMPDIR:-/tmp}/config-deploy-e2e.XXXXXX")"
 fixture="$(cd "$fixture" && pwd -P)"
 trap 'rm -rf -- "$fixture"' EXIT
-export fixture NATIVE_BIN="${CONFIG_NATIVE_BINS:-$repo/tools/example.invalid/rust/target/release}"
+export fixture NATIVE_BIN="${CONFIG_NATIVE_BINS:-$repo/tools/example.invalid/go/bin}"
 export VALIDATOR="${VALIDATOR_NATIVE:-$repo/tools/example.invalid/go/bin/arbuzas-deployment-validate}"
 export COMMANDS="$fixture/commands"
 export STAGES="$fixture/stages"
@@ -45,8 +45,9 @@ mkdir -p "$fixture/source/rust"
 cp -R "$repo/tools/example.invalid/rust/src" "$fixture/source/rust/"
 cp "$repo/tools/example.invalid/rust/Cargo.toml" "$repo/tools/example.invalid/rust/Cargo.lock" "$repo/tools/example.invalid/rust/Dockerfile" "$fixture/source/rust/"
 mkdir -p "$fixture/source/go/cmd"
-cp "$repo/tools/example.invalid/go/go.mod" "$repo/tools/example.invalid/go/Makefile" "$fixture/source/go/"
-cp -R "$repo/tools/example.invalid/go/cmd/arbuzas-deployment-validate" "$fixture/source/go/cmd/"
+cp "$repo/tools/example.invalid/go/go.mod" "$repo/tools/example.invalid/go/go.sum" "$repo/tools/example.invalid/go/Makefile" "$fixture/source/go/"
+cp -R "$repo/tools/example.invalid/go/cmd/." "$fixture/source/go/cmd/"
+cp -R "$repo/tools/example.invalid/go/internal" "$fixture/source/go/"
 python3 - "$fixture/source/rust/src/large-transport-fixture.txt" <<'PY'
 from pathlib import Path
 import sys
@@ -59,15 +60,28 @@ MEMORY_REPORT_CONFIG_ROOT="$repo/infra/example.invalid/memory-report"
 require_cmd() { command -v "$1" >/dev/null; }
 cargo() { :; }
 build_deployment_validator() { :; }
-# The compiler is an adapter here, as with the seven retained Rust programs;
+# The compiler is an adapter here for the admitted eight Go programs;
 # the primary producer fixture separately executes the actual pinned compiler.
 make() {
-  [[ "${@: -1}" == build-validator-linux ]] || return 95
+  local target="${@: -1}" program
+  case "$target" in
+    build-validator-linux) program=arbuzas-deployment-validate ;;
+    build-arbuzas-*-linux) program="${target#build-}"; program="${program%-linux}" ;;
+    *) return 95 ;;
+  esac
   local source="" previous="" arg
   for arg in "$@"; do [[ "$previous" != -C ]] || source="$arg"; previous="$arg"; done
   [[ -f "$source/go.mod" && -f "$source/Makefile" && -f "$source/cmd/arbuzas-deployment-validate/main.go" ]]
+  if [[ "$program" == arbuzas-qbittorrent-config ]]; then
+    printf '%s\n' active-build >> "$COMMANDS"
+    printf '%s\n' "${source%/go}" >> "$STAGES"
+    printf '%s\n' "${destination%/native}" > "$fixture/build-output"
+    if [[ "${CANCEL_HOLD:-0}" == 1 ]]; then sleep 30; fi
+    [[ "${BUILD_FAIL:-0}" != 1 ]] || return 73
+  fi
   mkdir -p "$source/bin"
-  cp "$VALIDATOR" "$source/bin/arbuzas-deployment-validate"
+  cp "$NATIVE_BIN/$program" "$source/bin/$program"
+  if [[ "$program" == arbuzas-public-validate && "${NON_ELF:-0}" == 1 ]]; then printf 'not elf\n' > "$source/bin/$program"; fi
 }
 ARBUZAS_HOST=fixture
 ARBUZAS_USER=fixture
@@ -403,12 +417,18 @@ commands_before="$(wc -l < "$COMMANDS")"
 install_remote_config_tools
 [[ "$(tail -n +"$((commands_before + 1))" "$COMMANDS")" == *'active-build'* ]]
 # Both Go policy bytes and the pinned recipe own the unchanged eight-tool identity.
-for source in "$fixture/source/go/cmd/arbuzas-deployment-validate/main.go" "$fixture/source/go/Makefile"; do
+for source in "$fixture/source/go/cmd/arbuzas-deployment-validate/main.go" "$fixture/source/go/Makefile" "$fixture/source/go/go.sum" "$fixture/source/go/internal/configutil/atomic.go"; do
   printf '\n' >> "$source"
   commands_before="$(wc -l < "$COMMANDS")"
   install_remote_config_tools
   [[ "$(tail -n +"$((commands_before + 1))" "$COMMANDS")" == *'active-build'* ]]
 done
+cp "$fixture/libexec/arbuzas-config-tools.receipt" "$fixture/test-only-receipt"
+printf 'package main\n' > "$fixture/source/go/cmd/arbuzas-public-validate/ignored_test.go"
+commands_before="$(wc -l < "$COMMANDS")"
+install_remote_config_tools
+[[ "$(tail -n +"$((commands_before + 1))" "$COMMANDS")" != *'active-build'* ]]
+cmp "$fixture/test-only-receipt" "$fixture/libexec/arbuzas-config-tools.receipt"
 saved_image="$IMAGE_ID"
 IMAGE_ID=fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210
 commands_before="$(wc -l < "$COMMANDS")"

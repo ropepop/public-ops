@@ -476,18 +476,21 @@ build_deployment_validator() {
 
 build_local_native_tools() {
   (
-    local source="$1" destination="$2" package=arbuzas-tools context="" context_q="" source_archive="" program="" validator=0
+    local source="$1" destination="$2" package=arbuzas-tools context="" context_q="" source_archive="" program="" target=""
     shift 2
     build_deployment_validator || exit $?
     (( $# > 0 )) || exit 2
-    local -a rust_programs=()
+    local -a rust_programs=() go_programs=()
     for program in "$@"; do
       case "${program}" in
         arbuzas-qbittorrent-config|arbuzas-cloudflared-config|arbuzas-release-env|arbuzas-tailscale-route|arbuzas-jellyfin-bootstrap|arbuzas-qbittorrent-storage|arbuzas-deployment-validate|arbuzas-public-validate|arbuzas-netdata-dashboard|arbuzas-meshcentral-renew-cert|arbuzas-docker-gc) ;;
         tiny-vless-manager|tiny-vless-host-policy) package=tiny-vless-host-policy ;;
         *) echo 'Unsupported native artifact program' >&2; exit 2 ;;
       esac
-      if [[ "${program}" == arbuzas-deployment-validate ]]; then validator=1; else rust_programs+=("${program}"); fi
+      case "${program}" in
+        arbuzas-qbittorrent-config|arbuzas-cloudflared-config|arbuzas-release-env|arbuzas-tailscale-route|arbuzas-jellyfin-bootstrap|arbuzas-qbittorrent-storage|arbuzas-deployment-validate|arbuzas-public-validate|arbuzas-docker-gc) go_programs+=("${program}") ;;
+        *) rust_programs+=("${program}") ;;
+      esac
     done
     context="$(mktemp -d "${TMPDIR:-/tmp}/arbuzas-native-source.XXXXXX")" || exit $?
     printf -v context_q '%q' "${context}"
@@ -506,10 +509,12 @@ build_local_native_tools() {
         --build-arg "ARBUZAS_NATIVE_PACKAGE=${package}" --build-arg "ARBUZAS_NATIVE_BINS=${rust_programs[*]}" \
         --output "type=local,dest=${destination}" "${context}" >&2 || exit $?
     fi
-    if (( validator )); then
-      MAKEFLAGS= MAKEFILES= MFLAGS= GNUMAKEFLAGS= make --silent --no-print-directory -C "${context}/go" build-validator-linux >&2 || exit $?
-      cp "${context}/go/bin/arbuzas-deployment-validate" "${destination}/arbuzas-deployment-validate" || exit $?
-    fi
+    for program in ${go_programs[@]+"${go_programs[@]}"}; do
+      target="build-${program}-linux"
+      [[ "${program}" != arbuzas-deployment-validate ]] || target=build-validator-linux
+      MAKEFLAGS= MAKEFILES= MFLAGS= GNUMAKEFLAGS= make --silent --no-print-directory -C "${context}/go" "${target}" >&2 || exit $?
+      cp "${context}/go/bin/${program}" "${destination}/${program}" || exit $?
+    done
     local -a programs=()
     for program in "$@"; do programs+=("${destination}/${program}"); done
     "${DEPLOYMENT_VALIDATE_LOCAL_TOOL}" artifact-native "${programs[@]}" || exit $?
@@ -1364,16 +1369,25 @@ for dirpath, dirnames, filenames in os.walk(source):
 rows.sort()
 if sys.argv[3] == 'arbuzas-tools':
     go = root / 'go' if (root / 'go').exists() or (root / 'go').is_symlink() else root.parent / 'go'
-    paths = [go / 'go.mod', go / 'Makefile']
-    command = go / 'cmd' / 'arbuzas-deployment-validate'
-    for parent in (go, go / 'cmd', command):
+    paths = [go / 'go.mod', go / 'go.sum', go / 'Makefile']
+    commands = ('arbuzas-deployment-validate', 'arbuzas-qbittorrent-config',
+                'arbuzas-cloudflared-config', 'arbuzas-release-env',
+                'arbuzas-tailscale-route', 'arbuzas-jellyfin-bootstrap',
+                'arbuzas-qbittorrent-storage', 'arbuzas-public-validate',
+                'arbuzas-docker-gc')
+    directories = [go / 'cmd' / name for name in commands]
+    directories.append(go / 'internal' / 'configutil')
+    for parent in (go, go / 'cmd', go / 'internal', *directories):
         mode = parent.lstat().st_mode
         if stat.S_ISLNK(mode) or not stat.S_ISDIR(mode):
             raise SystemExit('unsupported configuration source entry')
-    for path in sorted(command.iterdir()):
-        if path.suffix != '.go':
-            raise SystemExit('unsupported configuration source entry')
-        paths.append(path)
+    for directory in directories:
+        for path in sorted(directory.iterdir()):
+            if path.name.endswith('_test.go'):
+                continue
+            if path.suffix != '.go':
+                raise SystemExit('unsupported configuration source entry')
+            paths.append(path)
     for path in paths:
         mode = path.lstat().st_mode
         if stat.S_ISLNK(mode) or not stat.S_ISREG(mode):

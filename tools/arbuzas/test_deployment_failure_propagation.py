@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import tempfile
 import tarfile
+import time
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = (ROOT / "tools/example.invalid/deploy.sh").read_text()
@@ -259,11 +260,12 @@ status=0
 
     # Empty GOFLAGS alone falls back to persisted config; use the actual compiler.
     memory_source = root / "memory-source"
-    for name in ("go.mod", "Makefile", "cmd/arbuzas-memory-report/main.go"):
+    for name in ("go.mod", "go.sum", "Makefile", "cmd/arbuzas-memory-report/main.go"):
         target = memory_source / name
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / "tools/example.invalid/go" / name, target)
     shutil.copytree(ROOT / "tools/example.invalid/go/cmd", memory_source / "cmd", dirs_exist_ok=True)
+    shutil.copytree(ROOT / "tools/example.invalid/go/internal", memory_source / "internal")
     housekeeper = root / "release/workloads/qbittorrent-housekeeper"
     for source in (ROOT / "workloads/qbittorrent-housekeeper").glob("*.go"):
         shutil.copyfile(source, housekeeper / source.name)
@@ -315,6 +317,25 @@ status=0
     flags += 'build_deployment_validator\n'
     result = run(["build_deployment_validator"], flags, root)
     check(result.returncode == 0, f"validator producer inherited ambient Make/Go control inputs: {result.stderr}")
+    # Exercise the complete real Go-only producer from its admitted immutable source.
+    eight = ["arbuzas-qbittorrent-config", "arbuzas-cloudflared-config", "arbuzas-release-env",
+             "arbuzas-tailscale-route", "arbuzas-jellyfin-bootstrap", "arbuzas-qbittorrent-storage",
+             "arbuzas-deployment-validate", "arbuzas-public-validate"]
+    destination = root / "eight-native"
+    body = flags.removesuffix('build_deployment_validator\n')
+    body += f"DEPLOYMENT_VALIDATE_LOCAL_TOOL={shlex.quote(str(ROOT / 'tools/example.invalid/go/bin/arbuzas-deployment-validate-native'))}\n"
+    body += "local_docker() { echo 'Go-only producer invoked Docker' >&2; return 75; }\n"
+    body += 'build_local_native_tools ' + shlex.quote(str(ROOT / 'tools/example.invalid/rust')) + ' ' + shlex.quote(str(destination)) + ' ' + ' '.join(eight) + '\n'
+    started = time.perf_counter()
+    result = run(["build_deployment_validator", "build_local_native_tools", "config_tools_prepare_source"], body, root)
+    elapsed = time.perf_counter() - started
+    check(result.returncode == 0, f"complete native-eight Go producer failed: {result.stderr}")
+    if result.returncode == 0:
+        for program in eight:
+            actual = destination / program
+            check(actual.read_bytes() == (ROOT / 'tools/example.invalid/go/bin' / program).read_bytes(),
+                  f"immutable native-eight producer differs from canonical Linux output: {program}")
+        print(f"Native-eight Go-only generation: {elapsed:.6f}s; actual staged compiler and ELF admission; current warm cache.")
     component = root / "release/generated/artifacts/qbittorrent_housekeeper/qbittorrent-housekeeper"
     component.unlink()
     result = run(["build_local_component_artifacts"], common + bindings + """

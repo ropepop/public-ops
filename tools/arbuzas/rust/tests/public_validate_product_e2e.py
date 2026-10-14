@@ -167,8 +167,14 @@ def run(workload):
         assert source.count(needle) == 1, needle
         source = source.replace(needle, "            deadline=time.monotonic()+20\n            while not (d/'live/active.json').exists():\n                assert time.monotonic()<deadline, 'live snapshot absent'; time.sleep(.1)\n            product_checks('satiksme', f'http://127.0.0.1:{web_port}', d, db_url, database)\n" + needle)
     sys.path.insert(0, str(fixture.parent))
+    saved_argv = sys.argv
+    if workload == 'train':
+        sys.argv = [str(fixture), '--bundle', str(ROOT/'workloads/train-bot/spacetimedb/dist/bundle.js')]
     namespace = globals() | {'__name__': '__main__', '__file__': str(fixture)}
-    exec(compile(source, str(fixture), 'exec'), namespace)
+    try:
+        exec(compile(source, str(fixture), 'exec'), namespace)
+    finally:
+        sys.argv = saved_argv
 
 
 if __name__ == '__main__':

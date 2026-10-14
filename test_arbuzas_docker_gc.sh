@@ -3,9 +3,9 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [[ -z "${DOCKER_GC_EXECUTABLE:-}" ]]; then
-  cargo build --quiet --locked --release --manifest-path "${REPO_ROOT}/tools/example.invalid/rust/Cargo.toml" --bin arbuzas-docker-gc
+  make --silent -C "${REPO_ROOT}/tools/example.invalid/go" build-arbuzas-docker-gc
 fi
-GC=("${DOCKER_GC_EXECUTABLE:-${REPO_ROOT}/tools/example.invalid/rust/target/release/arbuzas-docker-gc}")
+GC=("${DOCKER_GC_EXECUTABLE:-${REPO_ROOT}/tools/example.invalid/go/bin/arbuzas-docker-gc-native}")
 
 tmpdir="$(mktemp -d)"
 trap 'rm -rf "${tmpdir}"' EXIT
