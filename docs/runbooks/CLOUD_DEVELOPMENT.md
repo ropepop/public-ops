@@ -459,12 +459,13 @@ Ticket cookie and fixture CLI identity are not publication credentials.
 With an existing native login:
 
 ```bash
-(cd workloads/ticket-remote && spacetime publish ticket-remote-prod-v3 \
-  --server maincloud --module-path ./spacetimedb --delete-data=never --yes)
+(cd workloads/ticket-remote && make spacetime-build && \
+  spacetime publish ticket-remote-prod-v3 --server maincloud \
+    --js-path ./spacetimedb/dist/bundle.js --delete-data=never --yes)
 ```
 
 If temporary login is necessary, first build the saved module with runtime
-bindings removed and set `built_wasm` to its actual artifact. Then run this
+bindings removed and set `built_module` to its actual `dist/bundle.js` artifact. Then run this
 in an owned **Bash** child with output captured privately; it preserves the
 task's global CLI login:
 
@@ -495,7 +496,7 @@ except (OSError, KeyError, ValueError):
 PY
 unset publisher_token
 spacetime --config-path "$publisher_dir/cli.toml" publish ticket-remote-prod-v3 \
-  --server maincloud --bin-path "$built_wasm" --no-config --delete-data=never --yes
+  --server maincloud --js-path "$built_module" --no-config --delete-data=never --yes
 ```
 
 Native login may exit zero without saving its config; keep the private exact

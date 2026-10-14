@@ -6,6 +6,44 @@ This table preserves measured outcomes, including failures. Passing a source che
 
 ## Current proof and targets
 
+### Ticket production TypeScript database cutover
+
+The complete 38-input producer passed the existing native journeys and complete
+Ticket release profile before the actual production update. Production now runs
+that TypeScript bundle. On October 14 at 20:02:49Z–20:03:09Z, the existing
+maintenance gate protected an empty action/cleanup lane while the native
+Maincloud publisher updated the existing database, restored the source-bound
+original Rust artifact, and restored the same JavaScript artifact. Every
+publication used `--delete-data=never`. Original admissions were then restored.
+No phone action was submitted.
+
+| Operation | Mac | Cursor | Codex | Qualification |
+| --- | ---: | --- | --- | --- |
+| Ordinary JS check/build, binding generation and browser build | **2.649280 s** | Not measured | Not measured | Frozen private final-state copy; exit 0. Cached dependencies. |
+| Complete release profile | **129.592822 s** | Not measured | Not measured | Exit 0; all 108 browser cases, Go, HTTP, real membership/reconnect and SDK/signing owners. Includes deliberate lifecycle waits; not a compilation clock. |
+| Original production Rust rollback build | **1.722131 s** | Not measured | Not measured | Existing warm canonical build before retirement; actual production authority, not a fixture artifact. |
+| Actual production JS update / Rust rollback / JS restore | **2.328914 / 2.389135 / 2.200744 s** | Not measured | Not measured | Three real successful native Maincloud publications; not local substitutes. |
+| Whole guarded publish/readback/rollback/restore window | **20.493246 s** | Not measured | Not measured | Includes repeated schema and six count-only readbacks; excludes earlier source preparation and gate pause call. |
+| Canonical dependency setup after adoption | **1.689166 s** | Not measured | Not measured | Existing `ticket` setup owner; installs the locked module dependencies, with no runtime environment setup. |
+| Canonical browser rebuild after setup and failure cleanup | **1.603342 s** | Not measured | Not measured | Exit 0; native JS build/code generation and browser assets; public SDK matches the complete release check. |
+
+The existing native metadata comparison preserves all 62 tables, ordered
+columns, privacy, defaults, reducers, views and dispatch ordinals. Six selected
+membership, invitation, preference and durable-history counts remained equal
+through all three publications. These production aggregate checks do not claim
+byte-for-byte inspection of every private row. The separate populated native
+journeys cover retained waiting/private state and older SDK compatibility;
+authentication, invitations, check-in, idle recovery, reports, queues, role
+demotion and spring/autumn Riga boundaries passed their existing owners.
+
+The first canonical browser build failed before module dependency setup
+(`0.283108 s`), leaving a partial JavaScript file; the next attempt after setup
+(`0.332075 s`) incorrectly reused it. Make's built-in failure cleanup now removes
+such outputs. The real Make boundary reproduced the pre-fix failure and confirmed
+the corrected cleanup before the successful rebuild. No new builder or test
+framework was introduced. Matching component release and signed-in acceptance
+are recorded separately below when completed.
+
 ### Ticket public Go cutover
 
 The public service and reports now build with pinned Go 1.26.7 through the
@@ -73,7 +111,7 @@ domain types and 27 views including dispatch order. The SDK's additional argumen
 products are unchanged. Integer-string relay compatibility was repaired after a
 real pre-fix failure; command versions remain numeric-only. Only 38 source inputs
 are saved; the unused audit inventory stays outside product source. Production
-still uses Rust. A subsequent existing real-login journey completed populated
+still used Rust at that checkpoint. A subsequent existing real-login journey completed populated
 Rust-to-TypeScript-to-Rust update/rollback in **3.639233 s**, including cleanup;
 TS build/update/rollback were **0.839026 / 0.196336 / 0.167331 s**. Its whole
 execution window was **141.468126 s**, including a failed snapshot alignment and

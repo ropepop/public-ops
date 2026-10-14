@@ -26,7 +26,7 @@ function versionFrom(label, relativePath, pattern) {
 }
 
 export function verifySpacetimeVersions(versions) {
-  const { browserSDK, bundledSDK, serverSDK, bindingsCLI } = versions;
+  const { browserSDK, bundledSDK, moduleSDK, bindingsCLI } = versions;
   const expectedLine = releaseLine(browserSDK);
   for (const [label, key] of [
     ["package-lock root SpacetimeDB dependency", "rootLockSDK"],
@@ -39,28 +39,38 @@ export function verifySpacetimeVersions(versions) {
       throw new Error(`${label} is ${JSON.stringify(version)}; expected ${JSON.stringify(browserSDK)}`);
     }
   }
-  for (const [label, version] of [
-    ["server SpacetimeDB crate", serverSDK],
-    ["generated bindings CLI", bindingsCLI],
+  for (const [label, key] of [
+    ["module package-lock root SpacetimeDB dependency", "moduleRootLockSDK"],
+    ["module package-lock resolved SpacetimeDB version", "moduleResolvedSDK"],
+    ["installed module SpacetimeDB version", "moduleInstalledSDK"],
   ]) {
-    if (releaseLine(version) !== expectedLine) {
-      throw new Error(`${label} ${version} is incompatible with the Ticket server release line ${expectedLine}.x`);
+    if (versions[key] !== moduleSDK) {
+      throw new Error(`${label} is ${JSON.stringify(versions[key])}; expected ${JSON.stringify(moduleSDK)}`);
     }
   }
+  releaseLine(moduleSDK);
+  // Producer and client SDK releases differ; generated wire types use the CLI line.
+  if (releaseLine(bindingsCLI) !== expectedLine) {
+    throw new Error(`generated bindings CLI ${bindingsCLI} is incompatible with the Ticket browser release line ${expectedLine}.x`);
+  }
 
-  return { browserSDK, bundledSDK, serverSDK, bindingsCLI };
+  return { browserSDK, bundledSDK, moduleSDK, bindingsCLI };
 }
 
 export function verifySpacetimeSDKCompatibility() {
   const packageJSON = read("package.json", true);
   const packageLock = read("package-lock.json", true);
+  const modulePackage = read("../spacetimedb/package.json", true);
+  const moduleLock = read("../spacetimedb/package-lock.json", true);
   return verifySpacetimeVersions({
     browserSDK: packageJSON.dependencies?.spacetimedb,
     rootLockSDK: packageLock.packages?.[""]?.dependencies?.spacetimedb,
     resolvedSDK: packageLock.packages?.["node_modules/spacetimedb"]?.version,
     installedSDK: read("node_modules/spacetimedb/package.json", true).version,
-    serverSDK: versionFrom("server SpacetimeDB crate version", "../spacetimedb/Cargo.lock",
-      /\[\[package\]\]\nname = "spacetimedb"\nversion = "([^"]+)"/),
+    moduleSDK: modulePackage.dependencies?.spacetimedb,
+    moduleRootLockSDK: moduleLock.packages?.[""]?.dependencies?.spacetimedb,
+    moduleResolvedSDK: moduleLock.packages?.["node_modules/spacetimedb"]?.version,
+    moduleInstalledSDK: read("../spacetimedb/node_modules/spacetimedb/package.json", true).version,
     bindingsCLI: versionFrom("generated bindings CLI version", "src/generated/index.ts",
       /generated using spacetimedb cli version (\d+\.\d+\.\d+)/i),
     bundledSDK: versionFrom("browser bundle SpacetimeDB SDK version", "../internal/web/static/spacetime-client.js",
@@ -70,5 +80,5 @@ export function verifySpacetimeSDKCompatibility() {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const versions = verifySpacetimeSDKCompatibility();
-  console.log(`SpacetimeDB compatibility verified: browser SDK ${versions.browserSDK}, bundle ${versions.bundledSDK}, server crate ${versions.serverSDK}, generated bindings CLI ${versions.bindingsCLI}.`);
+  console.log(`SpacetimeDB compatibility verified: browser SDK ${versions.browserSDK}, bundle ${versions.bundledSDK}, module SDK ${versions.moduleSDK}, generated bindings CLI ${versions.bindingsCLI}.`);
 }

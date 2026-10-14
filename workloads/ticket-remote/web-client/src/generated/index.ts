@@ -56,19 +56,19 @@ import TicketremoteOwnerSetHdrDisplayBoostReducer from "./ticketremote_owner_set
 
 // Import all table schema definitions
 import TicketremoteControlCodeRequestRow from "./ticketremote_control_code_request_table";
-import TicketremoteMemberCheckinRow from "./ticketremote_member_checkin_table";
-import TicketremoteMemberCheckinGroupsRow from "./ticketremote_member_checkin_groups_table";
+import TicketremoteMemberCheckinViewRow from "./ticketremote_member_checkin_view_table";
+import TicketremoteMemberCheckinGroupsViewRow from "./ticketremote_member_checkin_groups_view_table";
 import TicketremoteMemberHdrBoostStateRow from "./ticketremote_member_hdr_boost_state_table";
 import TicketremoteMemberHdrStateRow from "./ticketremote_member_hdr_state_table";
-import TicketremoteMemberLimitsRow from "./ticketremote_member_limits_table";
-import TicketremoteMemberOpeningLimitsRow from "./ticketremote_member_opening_limits_table";
-import TicketremoteMemberStreamStateRow from "./ticketremote_member_stream_state_table";
-import TicketremoteMemberTicketSwitchRow from "./ticketremote_member_ticket_switch_table";
-import TicketremoteOwnerViviCredentialsRow from "./ticketremote_owner_vivi_credentials_table";
+import TicketremoteMemberLimitsViewRow from "./ticketremote_member_limits_view_table";
+import TicketremoteMemberOpeningLimitsViewRow from "./ticketremote_member_opening_limits_view_table";
+import TicketremoteMemberStreamStateViewRow from "./ticketremote_member_stream_state_view_table";
+import TicketremoteMemberTicketSwitchViewRow from "./ticketremote_member_ticket_switch_view_table";
+import TicketremoteOwnerViviCredentialsViewRow from "./ticketremote_owner_vivi_credentials_view_table";
 import TicketremotePhoneControlStateRow from "./ticketremote_phone_control_state_table";
-import TicketremotePrivilegedRelayReportRow from "./ticketremote_privileged_relay_report_table";
-import TicketremotePrivilegedViewersRow from "./ticketremote_privileged_viewers_table";
-import TicketremoteServicePhoneCurrentReportRow from "./ticketremote_service_phone_current_report_table";
+import TicketremotePrivilegedRelayReportViewRow from "./ticketremote_privileged_relay_report_view_table";
+import TicketremotePrivilegedViewersViewRow from "./ticketremote_privileged_viewers_view_table";
+import TicketremoteServicePhoneCurrentReportViewRow from "./ticketremote_service_phone_current_report_view_table";
 import TicketremoteTicketActionV3Row from "./ticketremote_ticket_action_v_3_table";
 import TicketremoteViviCredentialStateRow from "./ticketremote_vivi_credential_state_table";
 import TicketremoteViviReauthAttemptRow from "./ticketremote_vivi_reauth_attempt_table";
@@ -258,76 +258,76 @@ const tablesSchema = __schema({
       { name: 'ticketremote_vivi_reauth_attempt_id_key', constraint: 'unique', columns: ['id'] },
     ],
   }, TicketremoteViviReauthAttemptRow),
-  ticketremote_member_checkin: __table({
+  ticketremote_member_checkin__view: __table({
     name: 'ticketremote_member_checkin',
     indexes: [
     ],
     constraints: [
     ],
-  }, TicketremoteMemberCheckinRow),
-  ticketremote_member_checkin_groups: __table({
+  }, TicketremoteMemberCheckinViewRow),
+  ticketremote_member_checkin_groups_view: __table({
     name: 'ticketremote_member_checkin_groups',
     indexes: [
     ],
     constraints: [
     ],
-  }, TicketremoteMemberCheckinGroupsRow),
-  ticketremote_member_limits: __table({
+  }, TicketremoteMemberCheckinGroupsViewRow),
+  ticketremote_member_limits_view: __table({
     name: 'ticketremote_member_limits',
     indexes: [
     ],
     constraints: [
     ],
-  }, TicketremoteMemberLimitsRow),
-  ticketremote_member_opening_limits: __table({
+  }, TicketremoteMemberLimitsViewRow),
+  ticketremote_member_opening_limits_view: __table({
     name: 'ticketremote_member_opening_limits',
     indexes: [
     ],
     constraints: [
     ],
-  }, TicketremoteMemberOpeningLimitsRow),
-  ticketremote_member_stream_state: __table({
+  }, TicketremoteMemberOpeningLimitsViewRow),
+  ticketremote_member_stream_state_view: __table({
     name: 'ticketremote_member_stream_state',
     indexes: [
     ],
     constraints: [
     ],
-  }, TicketremoteMemberStreamStateRow),
-  ticketremote_member_ticket_switch: __table({
+  }, TicketremoteMemberStreamStateViewRow),
+  ticketremote_member_ticket_switch_view: __table({
     name: 'ticketremote_member_ticket_switch',
     indexes: [
     ],
     constraints: [
     ],
-  }, TicketremoteMemberTicketSwitchRow),
-  ticketremote_owner_vivi_credentials: __table({
+  }, TicketremoteMemberTicketSwitchViewRow),
+  ticketremote_owner_vivi_credentials_view: __table({
     name: 'ticketremote_owner_vivi_credentials',
     indexes: [
     ],
     constraints: [
     ],
-  }, TicketremoteOwnerViviCredentialsRow),
-  ticketremote_privileged_relay_report: __table({
+  }, TicketremoteOwnerViviCredentialsViewRow),
+  ticketremote_privileged_relay_report_view: __table({
     name: 'ticketremote_privileged_relay_report',
     indexes: [
     ],
     constraints: [
     ],
-  }, TicketremotePrivilegedRelayReportRow),
-  ticketremote_privileged_viewers: __table({
+  }, TicketremotePrivilegedRelayReportViewRow),
+  ticketremote_privileged_viewers_view: __table({
     name: 'ticketremote_privileged_viewers',
     indexes: [
     ],
     constraints: [
     ],
-  }, TicketremotePrivilegedViewersRow),
-  ticketremote_service_phone_current_report: __table({
+  }, TicketremotePrivilegedViewersViewRow),
+  ticketremote_service_phone_current_report_view: __table({
     name: 'ticketremote_service_phone_current_report',
     indexes: [
     ],
     constraints: [
     ],
-  }, TicketremoteServicePhoneCurrentReportRow),
+  }, TicketremoteServicePhoneCurrentReportViewRow),
 });
 
 /** The schema information for all reducers in this module. This is defined the same way as the reducers would have been defined in the server, except the body of the reducer is omitted in code generation. */

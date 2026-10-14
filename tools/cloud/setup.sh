@@ -27,8 +27,8 @@ provision_linux() {
   [[ ! -f /etc/codex/network-policy.json ]] || managed_codex=1
   for component in $components; do
     case "$component" in
-      automation) ;;
-      housekeeper|train|logging) go_needed=1 ;;
+      automation|ticket-web) ;;
+      housekeeper|train|ticket|logging) go_needed=1 ;;
       pixel-keyboard-container) container_needed=1 ;;
       infra) native=1; container_needed=1; go_needed=1 ;;
       pixel-android|pixel-access) pixel_needed=1; pixel_runtime_needed=1; go_needed=1 ;;
@@ -36,9 +36,9 @@ provision_linux() {
       *) native=1 ;;
     esac
     case "$component" in ticket-web|ticket|train|satiksme|tuvuma|logging|infra) web=1 ;; esac
-    case "$component" in ticket-web|ticket|satiksme|tuvuma) module_needed=1 ;; train|logging) typescript_module_needed=1 ;; esac
-    case "$component" in ticket|satiksme|tuvuma|infra) cmake_needed=1 ;; esac
-    case "$component" in ticket|tuvuma) openssl_needed=1 ;; esac
+    case "$component" in satiksme|tuvuma) module_needed=1 ;; ticket-web|ticket|train|logging) typescript_module_needed=1 ;; esac
+    case "$component" in satiksme|tuvuma|infra) cmake_needed=1 ;; esac
+    case "$component" in tuvuma) openssl_needed=1 ;; esac
     case "$component" in ticket|train|satiksme|pixel-access|logging) go_needed=1 ;; esac
     case "$component" in ticket-web|ticket) brave=1 ;; esac
     case "$component" in infra) sshd_needed=1 ;; esac
@@ -540,13 +540,15 @@ PY
 pixel_prepared=0
 for component in $components; do
   printf 'Preparing %s dependencies\n' "$component"
-  case "$component" in ticket|satiksme|tuvuma|infra) require_tool cmake ;; esac
+  case "$component" in satiksme|tuvuma|infra) require_tool cmake ;; esac
   case "$component" in
     ticket-web|ticket)
       require_brave
       browser_prepare
       npm_prepare workloads/ticket-remote/web-client
-      module_prepare workloads/ticket-remote/spacetimedb
+      require_tool spacetime
+      spacetime --version | grep -q "tool version $CLOUD_SPACETIME_VERSION;" || { echo "Requires SpacetimeDB CLI $CLOUD_SPACETIME_VERSION." >&2; exit 1; }
+      npm_prepare workloads/ticket-remote/spacetimedb
       if [[ "$component" == ticket ]]; then
         require_tool go
         (cd workloads/ticket-remote && GOENV=off GOFLAGS= GOWORK=off GOTOOLCHAIN=go1.26.7 go mod download)

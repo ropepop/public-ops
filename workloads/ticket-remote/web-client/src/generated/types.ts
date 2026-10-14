@@ -37,6 +37,12 @@ export const TicketremoteControlCodeRequest = __t.object("TicketremoteControlCod
 });
 export type TicketremoteControlCodeRequest = __Infer<typeof TicketremoteControlCodeRequest>;
 
+export const TicketremoteMemberCheckinGroupsView = __t.object("TicketremoteMemberCheckinGroupsView", {});
+export type TicketremoteMemberCheckinGroupsView = __Infer<typeof TicketremoteMemberCheckinGroupsView>;
+
+export const TicketremoteMemberCheckinView = __t.object("TicketremoteMemberCheckinView", {});
+export type TicketremoteMemberCheckinView = __Infer<typeof TicketremoteMemberCheckinView>;
+
 export const TicketremoteMemberHdrBoostState = __t.object("TicketremoteMemberHdrBoostState", {
   id: __t.string(),
   ticketId: __t.string(),
@@ -57,6 +63,12 @@ export const TicketremoteMemberHdrState = __t.object("TicketremoteMemberHdrState
 });
 export type TicketremoteMemberHdrState = __Infer<typeof TicketremoteMemberHdrState>;
 
+export const TicketremoteMemberLimitsView = __t.object("TicketremoteMemberLimitsView", {});
+export type TicketremoteMemberLimitsView = __Infer<typeof TicketremoteMemberLimitsView>;
+
+export const TicketremoteMemberOpeningLimitsView = __t.object("TicketremoteMemberOpeningLimitsView", {});
+export type TicketremoteMemberOpeningLimitsView = __Infer<typeof TicketremoteMemberOpeningLimitsView>;
+
 export const TicketremoteMemberStreamState = __t.object("TicketremoteMemberStreamState", {
   id: __t.string(),
   coldRestartId: __t.option(__t.string()),
@@ -66,6 +78,9 @@ export const TicketremoteMemberStreamState = __t.object("TicketremoteMemberStrea
 });
 export type TicketremoteMemberStreamState = __Infer<typeof TicketremoteMemberStreamState>;
 
+export const TicketremoteMemberStreamStateView = __t.object("TicketremoteMemberStreamStateView", {});
+export type TicketremoteMemberStreamStateView = __Infer<typeof TicketremoteMemberStreamStateView>;
+
 export const TicketremoteMemberTicketSwitch = __t.object("TicketremoteMemberTicketSwitch", {
   id: __t.string(),
   ticketId: __t.string(),
@@ -74,6 +89,12 @@ export const TicketremoteMemberTicketSwitch = __t.object("TicketremoteMemberTick
   expiresAt: __t.string(),
 });
 export type TicketremoteMemberTicketSwitch = __Infer<typeof TicketremoteMemberTicketSwitch>;
+
+export const TicketremoteMemberTicketSwitchView = __t.object("TicketremoteMemberTicketSwitchView", {});
+export type TicketremoteMemberTicketSwitchView = __Infer<typeof TicketremoteMemberTicketSwitchView>;
+
+export const TicketremoteOwnerViviCredentialsView = __t.object("TicketremoteOwnerViviCredentialsView", {});
+export type TicketremoteOwnerViviCredentialsView = __Infer<typeof TicketremoteOwnerViviCredentialsView>;
 
 export const TicketremotePhoneControlState = __t.object("TicketremotePhoneControlState", {
   id: __t.string(),
@@ -97,6 +118,66 @@ export const TicketremotePhoneControlState = __t.object("TicketremotePhoneContro
   clockAt: __t.string(),
 });
 export type TicketremotePhoneControlState = __Infer<typeof TicketremotePhoneControlState>;
+
+export const TicketremotePrivilegedRelayReportView = __t.object("TicketremotePrivilegedRelayReportView", {});
+export type TicketremotePrivilegedRelayReportView = __Infer<typeof TicketremotePrivilegedRelayReportView>;
+
+export const TicketremotePrivilegedViewersView = __t.object("TicketremotePrivilegedViewersView", {});
+export type TicketremotePrivilegedViewersView = __Infer<typeof TicketremotePrivilegedViewersView>;
+
+export const TicketremoteServiceActionStatisticsTrackingView = __t.object("TicketremoteServiceActionStatisticsTrackingView", {});
+export type TicketremoteServiceActionStatisticsTrackingView = __Infer<typeof TicketremoteServiceActionStatisticsTrackingView>;
+
+export const TicketremoteServiceControlCodeDeliveryView = __t.object("TicketremoteServiceControlCodeDeliveryView", {});
+export type TicketremoteServiceControlCodeDeliveryView = __Infer<typeof TicketremoteServiceControlCodeDeliveryView>;
+
+export const TicketremoteServiceInvitationView = __t.object("TicketremoteServiceInvitationView", {});
+export type TicketremoteServiceInvitationView = __Infer<typeof TicketremoteServiceInvitationView>;
+
+export const TicketremoteServiceLatestTicketReselectScheduleView = __t.object("TicketremoteServiceLatestTicketReselectScheduleView", {});
+export type TicketremoteServiceLatestTicketReselectScheduleView = __Infer<typeof TicketremoteServiceLatestTicketReselectScheduleView>;
+
+export const TicketremoteServiceMemberAccountView = __t.object("TicketremoteServiceMemberAccountView", {});
+export type TicketremoteServiceMemberAccountView = __Infer<typeof TicketremoteServiceMemberAccountView>;
+
+export const TicketremoteServiceMemberDailyActionsView = __t.object("TicketremoteServiceMemberDailyActionsView", {});
+export type TicketremoteServiceMemberDailyActionsView = __Infer<typeof TicketremoteServiceMemberDailyActionsView>;
+
+export const TicketremoteServiceMemberDailyActivityView = __t.object("TicketremoteServiceMemberDailyActivityView", {});
+export type TicketremoteServiceMemberDailyActivityView = __Infer<typeof TicketremoteServiceMemberDailyActivityView>;
+
+export const TicketremoteServiceMemberSourceView = __t.object("TicketremoteServiceMemberSourceView", {});
+export type TicketremoteServiceMemberSourceView = __Infer<typeof TicketremoteServiceMemberSourceView>;
+
+export const TicketremoteServiceMonitoringHealthView = __t.object("TicketremoteServiceMonitoringHealthView", {});
+export type TicketremoteServiceMonitoringHealthView = __Infer<typeof TicketremoteServiceMonitoringHealthView>;
+
+export const TicketremoteServicePhoneBackendView = __t.object("TicketremoteServicePhoneBackendView", {});
+export type TicketremoteServicePhoneBackendView = __Infer<typeof TicketremoteServicePhoneBackendView>;
+
+export const TicketremoteServicePhoneCurrentReportView = __t.object("TicketremoteServicePhoneCurrentReportView", {});
+export type TicketremoteServicePhoneCurrentReportView = __Infer<typeof TicketremoteServicePhoneCurrentReportView>;
+
+export const TicketremoteServicePushDeliveryView = __t.object("TicketremoteServicePushDeliveryView", {});
+export type TicketremoteServicePushDeliveryView = __Infer<typeof TicketremoteServicePushDeliveryView>;
+
+export const TicketremoteServicePushSubscriptionView = __t.object("TicketremoteServicePushSubscriptionView", {});
+export type TicketremoteServicePushSubscriptionView = __Infer<typeof TicketremoteServicePushSubscriptionView>;
+
+export const TicketremoteServiceStreamCommandView = __t.object("TicketremoteServiceStreamCommandView", {});
+export type TicketremoteServiceStreamCommandView = __Infer<typeof TicketremoteServiceStreamCommandView>;
+
+export const TicketremoteServiceStreamDesiredStateView = __t.object("TicketremoteServiceStreamDesiredStateView", {});
+export type TicketremoteServiceStreamDesiredStateView = __Infer<typeof TicketremoteServiceStreamDesiredStateView>;
+
+export const TicketremoteServiceTicketMemberView = __t.object("TicketremoteServiceTicketMemberView", {});
+export type TicketremoteServiceTicketMemberView = __Infer<typeof TicketremoteServiceTicketMemberView>;
+
+export const TicketremoteServiceTicketView = __t.object("TicketremoteServiceTicketView", {});
+export type TicketremoteServiceTicketView = __Infer<typeof TicketremoteServiceTicketView>;
+
+export const TicketremoteServiceViviCredentialsView = __t.object("TicketremoteServiceViviCredentialsView", {});
+export type TicketremoteServiceViviCredentialsView = __Infer<typeof TicketremoteServiceViviCredentialsView>;
 
 export const TicketremoteViviCredentialState = __t.object("TicketremoteViviCredentialState", {
   id: __t.string(),

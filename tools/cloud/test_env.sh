@@ -91,7 +91,8 @@ fi
 # Exercise the actual recipe entry points with disposable upstream tools. An
 # unknown future runtime binding must stop at the owner, before npm/build tools.
 mkdir -p "$fixture/bin" "$fixture/home" "$fixture/tools/example.invalid" \
-  "$fixture/infra/example.invalid/netdata/web-client" "$fixture/workloads/ticket-remote/web-client" "$fixture/workloads/ticket-remote/spacetime-sidecar"
+  "$fixture/infra/example.invalid/netdata/web-client" "$fixture/workloads/ticket-remote/web-client" "$fixture/workloads/ticket-remote/spacetime-sidecar" \
+  "$fixture/workloads/ticket-remote/spacetimedb"
 for recipe in setup check; do cp "$(dirname "$source_env")/$recipe.sh" "$fixture/tools/cloud/$recipe.sh"; done
 printf '#!/bin/bash\nexit 0\n' > "$fixture/tools/example.invalid/host-mirror.sh"
 printf '#!/bin/bash\nprintf "Darwin\\n"\n' > "$fixture/bin/uname"
@@ -224,7 +225,7 @@ recipe.write_text(recipe.read_text().replace('CLOUD_OPENSSL_SHA256='+sys.argv[4]
 PYSSL
 for profile in housekeeper automation infra logging ticket tuvuma; do
   rm -f "$fixture/bin/cmake"
-  case "$profile" in infra|ticket|tuvuma) cp "$fixture/bin/cc" "$fixture/bin/cmake" ;; esac
+  case "$profile" in infra|tuvuma) cp "$fixture/bin/cc" "$fixture/bin/cmake" ;; esac
   : > "$FIXTURE_COMMAND_REPORT"
   status=0
   HOME="$fixture/home" PATH="$fixture/bin:/usr/bin:/bin" FIXTURE_LINUX=1 \
@@ -246,7 +247,7 @@ elif profile=='tuvuma':
     assert not any(call[0] in ('curl','dpkg-deb') for call in calls), 'Complete compiler cache was not reused'
 else:
     assert not any(call[0] in ('curl','sudo') for call in calls), 'Cached setup tried administrator access or downloads'
-if profile in ('automation','housekeeper','logging'):
+if profile in ('automation','housekeeper','logging','ticket'):
     assert not any(call[0]=='rustup' or call[0:2]==['cargo','fetch'] for call in calls), 'A non-Rust profile provisioned Rust'
 else:
     assert any(call[0:2]==['cargo','fetch'] for call in calls), 'Native dependencies were not prepared'
@@ -258,6 +259,9 @@ if profile in ('housekeeper','infra'):
 if profile=='logging':
     assert not any(call[0:3]==['rustup','target','list'] for call in calls), 'TypeScript logging provisioned WASM'
     assert any(call[0:2]==['npm','ci'] for call in calls), 'Locked logging module dependencies were omitted'
+if profile=='ticket':
+    assert any(call[0:2]==['npm','ci'] for call in calls), 'Ticket TypeScript dependencies were not prepared'
+    assert not any(call[0] in ('cmake','wasm-opt') or call[0:3]==['rustup','target','list'] for call in calls), 'Ticket provisioned retired compiler prerequisites'
 PY
 done
 # Fresh shells select only complete caches and retain caller-owned OpenSSL settings.

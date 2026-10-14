@@ -25,18 +25,21 @@ The public server source is Go; its private Spacetime SDK sidecar is TypeScript/
 The Go public service has passed source, production and signed-in browser
 acceptance. Previous public Rust source is recoverable from Git; immutable
 retained releases keep their verified rollback identities. The durable database
-module remains Rust until its separate accepted cutover.
+module is TypeScript following its retained-data production cutover and rollback.
 Edit browser sources, never generated bundles.
 Server and Pixel releases are separate deployment targets.
 
-The database's Rust producer remains active. A complete TypeScript source
-checkpoint is stored alongside it; local metadata and selected real-runtime
-checks and a selected populated upgrade/rollback passed. Selected native action,
-post-receipt durable fencing, rolling quota and Riga midnight/autumn-DST checks
-also passed. Full queue/populated coverage, spring DST and production acceptance
-remain pending.
-Use a finite TypeScript-only stage and explicit `--js-path` when testing that
-candidate; implicit module selection still chooses the retained Rust package.
+The database producer is the TypeScript package in `spacetimedb/`. The ordinary
+build, generated bindings and private fixtures use its native JavaScript bundle;
+production publication uses the saved bundle with `--delete-data=never`.
+Authentication, invitations, check-in, idle recovery, reports, queue handling,
+durable replay fencing, rolling quotas and both Riga DST boundaries passed the
+existing native checks. The original schema, privacy and older-client contracts
+remain compatible. Selected production membership, invitation and history counts
+survived the actual update, Rust rollback and TypeScript restore. Arbitrary
+population of all 62 tables is not claimed. The previous Rust producer is
+recoverable from Git for an explicit retained-data upgrade or rollback comparison;
+it is not part of ordinary development checks.
 
 ## Current behavior
 

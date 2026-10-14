@@ -65,7 +65,7 @@ function pickAccessor<T = any>(source: any, candidates: string[]): T {
 
 function tableAccessor(source: any, name: string): any {
   const title = name.split("_").map((part) => part[0].toUpperCase() + part.slice(1)).join("");
-  return pickAccessor(source, [`ticketremote${title}`, `ticketRemote${title}`, `ticketremote_${name}`]);
+  return pickAccessor(source, [`ticketremote${title}`, `ticketRemote${title}`, `ticketremote_${name}`, `ticketremote_${name}_view`, `ticketremote_${name}__view`]);
 }
 
 function sqlString(value: string): string {

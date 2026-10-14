@@ -4,6 +4,7 @@
 .PHONY: invitation-test
 .PHONY: idle-refresh-test
 .PHONY: native-build native-test native-test-fixtures web-client-test reports-test
+.DELETE_ON_ERROR:
 
 GO ?= go
 export GOTOOLCHAIN := go1.26.7
@@ -47,6 +48,8 @@ statistics-test:
 	cd ./web-client && npm run test:statistics-browser
 
 SPACETIME ?= $(HOME)/.local/bin/spacetime
+MODULE_BUNDLE := $(CURDIR)/spacetimedb/dist/bundle.js
+MODULE_SOURCES := $(wildcard spacetimedb/src/*.ts) spacetimedb/package.json spacetimedb/package-lock.json spacetimedb/tsconfig.json
 
 test: spacetime-sidecar-bindings-check spacetime-test
 	$(MAKE) -j1 web-client-build native-build spacetime-sidecar-build
@@ -64,11 +67,13 @@ spacetime-sidecar-build:
 spacetime-sidecar-test: spacetime-sidecar-bindings-check spacetime-sidecar-build
 	cd ./spacetime-sidecar && npm test
 
-spacetime-build:
+spacetime-build: $(MODULE_BUNDLE)
+
+$(MODULE_BUNDLE): $(MODULE_SOURCES)
 	cd ./spacetimedb && $(SPACETIME) build
 
 spacetime-test:
-	cd ./spacetimedb && cargo test
+	cd ./spacetimedb && npm run check
 
 activation-report:
 	./scripts/report-activation-ledger.sh
@@ -76,13 +81,13 @@ activation-report:
 reports-test:
 	python3 ./rust/tests/operator_reports_e2e.py
 
-spacetime-sidecar-bindings:
-	$(SPACETIME) generate --lang typescript --out-dir ./spacetime-sidecar/src/module_bindings --module-path ./spacetimedb --yes
+spacetime-sidecar-bindings: spacetime-build
+	$(SPACETIME) generate --lang typescript --out-dir ./spacetime-sidecar/src/module_bindings --js-path "$(MODULE_BUNDLE)" --yes
 
-spacetime-sidecar-bindings-check:
+spacetime-sidecar-bindings-check: spacetime-build
 	@bindings_tmp="$$(mktemp -d)"; \
 	trap 'rm -rf "$$bindings_tmp"' EXIT; \
-	$(SPACETIME) generate --lang typescript --out-dir "$$bindings_tmp" --module-path ./spacetimedb --yes; \
+	$(SPACETIME) generate --lang typescript --out-dir "$$bindings_tmp" --js-path "$(MODULE_BUNDLE)" --yes; \
 	diff -ru ./spacetime-sidecar/src/module_bindings "$$bindings_tmp"
 
 web-client-install:

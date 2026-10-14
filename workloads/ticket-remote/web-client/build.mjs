@@ -7,7 +7,13 @@ import { verifySpacetimeSDKCompatibility } from "./check-spacetime-sdk.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const generatedDir = path.join(__dirname, "src", "generated");
+const moduleBundle = path.join(__dirname, "..", "spacetimedb", "dist", "bundle.js");
 const generatedBanner = `/* Generated from web-client/src/index.ts. Built with SpacetimeDB browser SDK ${JSON.parse(readFileSync(path.join(__dirname, "package.json"), "utf8")).dependencies.spacetimedb}. Edit sources under web-client/, not internal/web/static/spacetime-client.js. */`;
+
+execFileSync("make", ["--no-print-directory", "spacetime-build"], {
+  cwd: path.join(__dirname, ".."),
+  stdio: "inherit",
+});
 
 rmSync(generatedDir, { recursive: true, force: true });
 mkdirSync(generatedDir, { recursive: true });
@@ -16,8 +22,8 @@ execFileSync(
   "spacetime",
   [
     "generate",
-    "--module-path",
-    path.join(__dirname, "..", "spacetimedb"),
+    "--js-path",
+    moduleBundle,
     "--lang",
     "typescript",
     "--out-dir",
@@ -45,7 +51,9 @@ const allowedGeneratedFiles = new Set([
   "index.ts", "types.ts", path.join("types", "procedures.ts"), path.join("types", "reducers.ts"),
   ...[...keptBindings].map((name) => `${name}.ts`),
 ]);
-const keepsType = (name) => keptBindings.has(`ticketremote_${name.slice(12).replace(/[A-Z]/g, (letter, offset) => `${offset ? "_" : ""}${letter.toLowerCase()}`)}_table`);
+const canonicalBinding = (name) => name.replace(/_+view_table$/, "_table");
+const keepsBinding = (name) => keptBindings.has(canonicalBinding(name));
+const keepsType = (name) => keepsBinding(`ticketremote_${name.slice(12).replace(/[A-Z]/g, (letter, offset) => `${offset ? "_" : ""}${letter.toLowerCase()}`)}_table`);
 
 function rewrite(relativeFile, update) {
   const file = path.join(generatedDir, relativeFile);
@@ -55,7 +63,7 @@ function rewrite(relativeFile, update) {
 function pruneBindings(relativeFile, importPattern, referencePattern) {
   rewrite(relativeFile, (source) => {
     for (const [line, symbol, name] of source.matchAll(importPattern)) {
-      if (keptBindings.has(name)) continue;
+      if (keepsBinding(name)) continue;
       source = source.replace(`${line}\n`, "").replace(referencePattern(symbol, name), "");
     }
     return source;
@@ -85,7 +93,8 @@ if (missingReducerImports.length > 0) {
 }
 for (const relativeFile of readdirSync(generatedDir, { recursive: true })) {
   const file = path.join(generatedDir, relativeFile);
-  if (statSync(file).isFile() && !allowedGeneratedFiles.has(relativeFile)) rmSync(file, { force: true });
+  const keptView = relativeFile.endsWith("_view_table.ts") && keepsBinding(relativeFile.slice(0, -3));
+  if (statSync(file).isFile() && !allowedGeneratedFiles.has(relativeFile) && !keptView) rmSync(file, { force: true });
 }
 
 await build({

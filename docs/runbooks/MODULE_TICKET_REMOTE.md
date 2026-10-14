@@ -18,7 +18,8 @@ are separate; choose their order from actual producer/consumer compatibility.
 For an additive database change, publish from `workloads/ticket-remote/`:
 
 ```sh
-spacetime publish ticket-remote-prod-v3 --server maincloud --module-path ./spacetimedb --delete-data=never --yes
+make spacetime-build
+spacetime publish ticket-remote-prod-v3 --server maincloud --js-path ./spacetimedb/dist/bundle.js --delete-data=never --yes
 ```
 
 Keep the existing production database. Never publish a local fixture module.

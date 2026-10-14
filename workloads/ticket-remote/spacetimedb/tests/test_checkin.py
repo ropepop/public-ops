@@ -2,7 +2,6 @@
 """Real database transactions, views and timers; disposable loopback service only."""
 import concurrent.futures
 import json
-import os
 from pathlib import Path
 import runpy
 import shutil
@@ -18,133 +17,133 @@ SOURCE = Path(__file__).resolve().parents[1]
 HELPERS = runpy.run_path(str(SOURCE.parent / 'scripts/test-action-statistics.py'))
 PRIVATE = ('stream_desired_state', 'stream_viewer_focus', 'phone_current_report', 'relay_current_report')
 FIXTURE = r'''
-use checkin::{ticketremote_train_checkin, ticketremote_train_checkin_account};
-#[spacetimedb::reducer]
-pub fn fixture_member(ctx: &ReducerContext, email: String, role: String, active: bool) {
-    let clock = now(ctx);
-    ensure_ticket(ctx, "fixture", "Fixture", &clock);
-    upsert_row!(ctx, ticketremote_ticket_member, TicketremoteTicketMember {
-        id: member_id("fixture", &email), ticketId: "fixture".into(), email: email.clone(),
-        role, active, createdAt: clock.clone(), updatedAt: clock.clone() });
-    upsert_member_identity(ctx, "fixture", &email, &clock);
-}
-#[spacetimedb::reducer]
-pub fn fixture_seed(ctx: &ReducerContext) {
-    let clock = now(ctx);
-    upsert_stream_viewer_focus(ctx, "fixture", "pixel", "private-session", "user@example.invalid", true, &clock);
-    upsert_stream_desired_state(ctx, "fixture", "pixel", true, 7, "fixture", "rev", "fixture", &clock);
-    upsert_relay_current_report(ctx, "fixture", "pixel", 7, "live", "0", "0", "{}", &clock);
-}
-#[spacetimedb::reducer]
-pub fn fixture_age(ctx: &ReducerContext, email: String, ageMs: i64) {
-    let clock = ctx.timestamp.to_micros_since_unix_epoch() / 1000;
-    let mut row = ctx.db.ticketremote_train_checkin().id().find(member_id("fixture", &email)).unwrap();
-    row.checkedInAtMs = clock - ageMs;
-    row.activeUntilMs = row.checkedInAtMs + 40 * 60_000;
-    row.historyUntilMs = row.checkedInAtMs + 120 * 60_000;
-    ctx.db.ticketremote_train_checkin().id().update(row);
-    // Invoke the real expiry routine; its next boundary uses the real scheduler.
-    checkin::expire(ctx, "fixture", &email);
-}
-#[spacetimedb::reducer]
-pub fn fixture_notice_due(ctx: &ReducerContext, email: String) {
-    let mut row = ctx.db.ticketremote_train_checkin_account().id().find(member_id("fixture", &email)).unwrap();
-    row.noticeUntilMs = ctx.timestamp.to_micros_since_unix_epoch() / 1000;
-    ctx.db.ticketremote_train_checkin_account().id().update(row);
-}
-#[spacetimedb::reducer]
-pub fn fixture_age_assert(ctx: &ReducerContext, email: String, ageMs: i64, expectedStatus: String) {
-    fixture_age(ctx, email.clone(), ageMs);
-    // Assert in this transaction: a one-millisecond boundary may pass before an HTTP read.
-    let row = ctx.db.ticketremote_train_checkin().id().find(member_id("fixture", &email));
-    assert_eq!(row.map(|v| v.status).unwrap_or_default(), expectedStatus);
-}
-#[spacetimedb::reducer]
-pub fn fixture_notice_boundary(ctx: &ReducerContext, email: String, offsetMs: i64) {
-    let id = member_id("fixture", &email);
-    let clock = ctx.timestamp.to_micros_since_unix_epoch() / 1000;
-    let mut row = ctx.db.ticketremote_train_checkin_account().id().find(&id).unwrap();
-    row.noticePageId = "previous".into();
-    row.noticeUntilMs = clock + offsetMs;
-    ctx.db.ticketremote_train_checkin_account().id().update(row);
-    checkin::ticketremote_member_claim_checkin_notice(ctx, "fixture".into(), "boundary".into()).unwrap();
-    let row = ctx.db.ticketremote_train_checkin_account().id().find(&id).unwrap();
-    assert_eq!(row.noticePageId, if offsetMs > 0 { "previous" } else { "boundary" });
-    assert_eq!(row.noticeUntilMs, clock + if offsetMs > 0 { offsetMs } else { 120 * 60_000 });
-}
-#[spacetimedb::reducer]
-pub fn fixture_limit_policy(ctx: &ReducerContext, bypass: bool) {
-    let email = client_email_from_auth(ctx, "fixture").unwrap();
-    let clock = now(ctx);
-    assert_eq!(member_limit_effective_config(ctx, "fixture", &email), (!bypass, bypass, !bypass));
-    for kind in ["registration", "control_code"] {
-        for sequence in 0..3 {
-            let request = format!("limits-{bypass}-{kind}-{sequence}");
-            let expected = bypass || sequence < if kind == "registration" { 1 } else { 2 };
-            for _ in 0..2 {
-                let result = admit_member_limit_event(ctx, "fixture", &email, kind, &request, &clock).unwrap();
-                assert_eq!(result.allowed, expected);
-            }
-        }
-        let events: Vec<_> = ctx.db.ticketremote_member_limit_event().ticketEmailKindAt()
-            .filter((&"fixture".to_string(), &email, kind)).filter(|row| row.counted == !bypass).collect();
-        assert_eq!(events.len(), if bypass { 3 } else if kind == "registration" { 1 } else { 2 });
+import {clientEmail,upsertMemberIdentity} from './auth';
+import {memberId} from './primitives';
+import {upsertDesiredState} from './stream';
+import {expireCheckin,ticketremote_member_claim_checkin_notice} from './checkin';
+import {admitLimitEvent,refreshLimits} from './limits';
+
+const fixtureAssert=(ok:boolean)=>{if(!ok)throw Error('fixture_assert');};
+export const fixture_member=db.reducer({email:t.string(),role:t.string(),active:t.bool()},(ctx,{email,role,active})=>{
+  const clock=now(ctx);ensureTicket(ctx,'fixture','Fixture',clock);
+  const table=ctx.db.ticketremote_ticket_member,row={id:memberId('fixture',email),ticketId:'fixture',email,role,active,createdAt:clock,updatedAt:clock};
+  if(table.id.find(row.id))table.id.update(row);else table.insert(row);
+  upsertMemberIdentity(ctx,'fixture',email,clock);
+});
+export const fixture_seed=db.reducer(ctx=>{
+  const clock=now(ctx);
+  upsertViewerFocus(ctx,'fixture','pixel','private-session','user@example.invalid',true,clock);
+  upsertDesiredState(ctx,'fixture','pixel',true,7,'fixture','rev','fixture',clock);
+  upsertRelayReport(ctx,'fixture','pixel',7,'live','0','0','{}',clock);
+});
+export const fixture_age=db.reducer({email:t.string(),ageMs:t.i64()},(ctx,{email,ageMs})=>{
+  const clock=ctx.timestamp.microsSinceUnixEpoch/1000n,table=ctx.db.ticketremote_train_checkin,row=table.id.find(memberId('fixture',email));
+  if(!row)throw Error('fixture_checkin_missing');
+  row.checkedInAtMs=clock-ageMs;row.activeUntilMs=row.checkedInAtMs+40n*60000n;row.historyUntilMs=row.checkedInAtMs+120n*60000n;
+  table.id.update(row);
+  // The actual expiry owner installs the next real scheduler boundary.
+  expireCheckin(ctx,'fixture',email);
+});
+export const fixture_notice_due=db.reducer({email:t.string()},(ctx,{email})=>{
+  const table=ctx.db.ticketremote_train_checkin_account,row=table.id.find(memberId('fixture',email));
+  if(!row)throw Error('fixture_account_missing');
+  row.noticeUntilMs=ctx.timestamp.microsSinceUnixEpoch/1000n;table.id.update(row);
+});
+export const fixture_age_assert=db.reducer({email:t.string(),ageMs:t.i64(),expectedStatus:t.string()},(ctx,{email,ageMs,expectedStatus})=>{
+  fixture_age(ctx,{email,ageMs});
+  // Assert in the same transaction; a one-ms boundary may pass before HTTP reads.
+  fixtureAssert((ctx.db.ticketremote_train_checkin.id.find(memberId('fixture',email))?.status??'')===expectedStatus);
+});
+export const fixture_notice_boundary=db.reducer({email:t.string(),offsetMs:t.i64()},(ctx,{email,offsetMs})=>{
+  const id=memberId('fixture',email),clock=ctx.timestamp.microsSinceUnixEpoch/1000n,table=ctx.db.ticketremote_train_checkin_account,row=table.id.find(id);
+  if(!row)throw Error('fixture_account_missing');
+  row.noticePageId='previous';row.noticeUntilMs=clock+offsetMs;table.id.update(row);
+  ticketremote_member_claim_checkin_notice(ctx,{ticketId:'fixture',pageId:'boundary'});
+  const saved=table.id.find(id);if(!saved)throw Error('fixture_account_missing');
+  fixtureAssert(saved.noticePageId===(offsetMs>0n?'previous':'boundary'));
+  fixtureAssert(saved.noticeUntilMs===clock+(offsetMs>0n?offsetMs:120n*60000n));
+});
+export const fixture_limit_policy=db.reducer({bypass:t.bool()},(ctx,{bypass})=>{
+  const email=clientEmail(ctx,'fixture'),clock=now(ctx),config=refreshLimits(ctx,'fixture',email,clock);
+  fixtureAssert(config.obeyLimits===!bypass&&config.canBypass===bypass&&config.effectiveLimited===!bypass);
+  for(const kind of ['registration','control_code']){
+    // The current five-code quota needs a sixth attempt to prove denial.
+    for(let sequence=0;sequence<6;sequence++){
+      const request=`limits-${bypass}-${kind}-${sequence}`,expected=bypass||sequence<(kind==='registration'?1:5);
+      for(let replay=0;replay<2;replay++)fixtureAssert(admitLimitEvent(ctx,'fixture',email,kind,request,clock).allowed===expected);
     }
-}
-#[spacetimedb::reducer]
-pub fn fixture_no_phone_actions(ctx: &ReducerContext) {
-    assert_eq!(ctx.db.ticketremote_stream_command().iter().count(), 0);
-    assert_eq!(ctx.db.ticketremote_ticket_action_v3().iter().count(), 0);
-    assert_eq!(ctx.db.ticketremote_control_code_request().iter().count(), 0);
-    assert_eq!(ctx.db.ticketremote_ticket_action_v3_queued_intent().iter().count(), 0);
-}
+    const events=Array.from(ctx.db.ticketremote_member_limit_event.ticketEmailKindAt.filter(['fixture',email,kind])).filter(row=>row.counted===!bypass);
+    fixtureAssert(events.length===(bypass?6:kind==='registration'?1:5));
+  }
+});
+export const fixture_no_phone_actions=db.reducer(ctx=>{
+  fixtureAssert(Array.from(ctx.db.ticketremote_stream_command.iter()).length===0);
+  fixtureAssert(Array.from(ctx.db.ticketremote_ticket_action_v3.iter()).length===0);
+  fixtureAssert(Array.from(ctx.db.ticketremote_control_code_request.iter()).length===0);
+  fixtureAssert(Array.from(ctx.db.ticketremote_ticket_action_v3_queued_intent.iter()).length===0);
+});
 '''
+
 
 def main():
     with tempfile.TemporaryDirectory(prefix='ticket-checkin-test-') as temp:
         directory = Path(temp)
-        module = directory / 'module'
-        shutil.copytree(SOURCE / 'src', module / 'src')
-        for name in ('Cargo.toml', 'Cargo.lock'):
-            shutil.copy2(SOURCE / name, module / name)
-        source = (module / 'src/lib.rs').read_text()
-        source = HELPERS['replace_function'](source, 'client_email_from_auth', '''
-            let binding = ctx.db.ticketremote_member_identity().byIdentity().filter(&ctx.sender()).next().ok_or("auth required")?;
-            if binding.ticketId != ticket_id || !is_member(ctx, ticket_id, &binding.email) { return Err("membership_required".into()); }
-            Ok(binding.email)
-        ''')
-        source = HELPERS['replace_function'](source, 'identity_connected', '\n let _ = ctx; Ok(())\n') + FIXTURE
-        env = {**os.environ, 'CARGO_TARGET_DIR': str(SOURCE / 'target/checkin-fixture')}
-        def build(body, name):
-            (module / 'src/lib.rs').write_text(body)
-            result = subprocess.run(['spacetime', 'build', '--module-path', str(module)], env=env, cwd=directory, capture_output=True, text=True)
-            if result.returncode: raise RuntimeError(result.stdout + result.stderr)
+        cli = ['spacetime', f"--config-path={directory / 'cli.toml'}"]
+        module = HELPERS['stage_typescript_module'](SOURCE, directory / 'module')
+        auth = module / 'src/auth.ts'
+        auth.write_text(HELPERS['replace_function'](auth.read_text(), 'clientEmail', '''
+            const binding=Array.from(ctx.db.ticketremote_member_identity.byIdentity.filter(ctx.sender))[0];
+            if(!binding)throw new SenderError('auth required');
+            if(binding.ticketId!==ticket||!isMember(ctx,ticket,binding.email))throw new SenderError('membership_required');
+            return binding.email;
+        '''))
+        service = module / 'src/service.ts'
+        service.write_text(HELPERS['replace_function'](service.read_text(), 'identity_connected', ''))
+        reports = module / 'src/phone_reports.ts'
+        reports.write_text(reports.read_text() + FIXTURE)
+        index = module / 'src/index.ts'
+        index.write_text(index.read_text() + "\nexport {fixture_member,fixture_seed,fixture_age,fixture_notice_due,fixture_age_assert,fixture_notice_boundary,fixture_limit_policy,fixture_no_phone_actions} from './phone_reports';\n")
+        def build(source, name):
+            HELPERS['run']([*cli, 'build', '--module-path', str(source)], cwd=directory)
             output = directory / name
-            shutil.copy2(Path(env['CARGO_TARGET_DIR']) / 'wasm32-unknown-unknown/release/ticket_remote_spacetimedb.wasm', output)
+            shutil.copy2(source / 'dist/bundle.js', output)
             return output
-        current = build(source, 'private.wasm')
-        # Publish the previous focus-row shape first, then prove the new email
-        # column preserves its rows before the next authenticated focus update.
-        public_source = source.replace('    #[default(None::<String>)]\n    pub email: Option<String>,\n', '')
-        public_source = public_source.replace('            expiresAt: stream_viewer_focus_expires_at(now),\n            email: Some(clean_email(email)),',
-                                              '            expiresAt: stream_viewer_focus_expires_at(now),')
+        current = build(module, 'private.js')
+        # The same current TS owner supplies the previous public focus shape.
+        # Upgrade must preserve its rows and add the real optional email default.
+        compatibility = HELPERS['stage_typescript_module'](module, directory / 'compatibility')
+        types = compatibility / 'src/types.ts'
+        old_email = '  email:t.option(t.string()).default(undefined),\n'
+        body = types.read_text()
+        if body.count(old_email) != 1: raise RuntimeError('fixture focus email shape changed')
+        types.write_text(body.replace(old_email, ''))
+        reports = compatibility / 'src/phone_reports.ts'
+        old_email = ',email:cleanEmail(email)'
+        body = reports.read_text()
+        if body.count(old_email) != 1: raise RuntimeError('fixture focus writer changed')
+        reports.write_text(body.replace(old_email, ''))
+        schema = compatibility / 'src/schema.ts'
+        body = schema.read_text()
         for table in PRIVATE:
-            public_source = public_source.replace(f'accessor = ticketremote_{table},', f'accessor = ticketremote_{table}, public,').replace(f'accessor = ticketremote_{table})', f'accessor = ticketremote_{table}, public)')
-        before = build(public_source, 'compatibility.wasm')
+            old = f'"name":"ticketremote_{table}"'
+            if body.count(old) != 1: raise RuntimeError('fixture private table shape changed: ' + table)
+            body = body.replace(old, old + ',"public":true')
+        schema.write_text(body)
+        before = build(compatibility, 'compatibility.js')
         with socket.socket() as probe:
             probe.bind(('127.0.0.1', 0))
             port = probe.getsockname()[1]
         url = f'http://127.0.0.1:{port}'
         with (directory / 'server.log').open('w') as log:
-            server = subprocess.Popen(['spacetime', 'start', '--listen-addr', f'127.0.0.1:{port}', '--data-dir', str(directory / 'data'), '--non-interactive'], stdout=log, stderr=log)
+            server = subprocess.Popen([*cli, 'start', '--listen-addr', f'127.0.0.1:{port}', '--data-dir', str(directory / 'data'), '--non-interactive'], stdout=log, stderr=log)
             try:
                 for _ in range(100):
                     try:
                         urllib.request.urlopen(url + '/v1/ping', timeout=1).close(); break
                     except OSError: time.sleep(.1)
                 args = ['--server', url, '--no-config', '--yes']
-                def publish(wasm):
-                    HELPERS['run'](['spacetime', 'publish', *args, '--bin-path', str(wasm), '--delete-data=never', 'checkin-fixture'], cwd=directory)
+                def publish(bundle):
+                    HELPERS['run']([*cli, 'publish', *args, '--js-path', str(bundle), '--delete-data=never', 'checkin-fixture'], cwd=directory)
                 def http(path, data=b'', token=None):
                     headers = {'Content-Type': 'application/json'}
                     if token: headers['Authorization'] = 'Bearer ' + token

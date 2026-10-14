@@ -127,38 +127,38 @@ import TicketremoteActivationEligibilityRow from "./ticketremote_activation_elig
 import TicketremoteControlCodeFastStateRow from "./ticketremote_control_code_fast_state_table";
 import TicketremoteControlCodeRequestRow from "./ticketremote_control_code_request_table";
 import TicketremoteLatencyLinkV1Row from "./ticketremote_latency_link_v_1_table";
-import TicketremoteMemberCheckinRow from "./ticketremote_member_checkin_table";
-import TicketremoteMemberCheckinGroupsRow from "./ticketremote_member_checkin_groups_table";
+import TicketremoteMemberCheckinViewRow from "./ticketremote_member_checkin_view_table";
+import TicketremoteMemberCheckinGroupsViewRow from "./ticketremote_member_checkin_groups_view_table";
 import TicketremoteMemberHdrBoostStateRow from "./ticketremote_member_hdr_boost_state_table";
 import TicketremoteMemberHdrEngineStateRow from "./ticketremote_member_hdr_engine_state_table";
 import TicketremoteMemberHdrStateRow from "./ticketremote_member_hdr_state_table";
-import TicketremoteMemberLimitsRow from "./ticketremote_member_limits_table";
-import TicketremoteMemberOpeningLimitsRow from "./ticketremote_member_opening_limits_table";
-import TicketremoteMemberStreamStateRow from "./ticketremote_member_stream_state_table";
-import TicketremoteMemberTicketSwitchRow from "./ticketremote_member_ticket_switch_table";
+import TicketremoteMemberLimitsViewRow from "./ticketremote_member_limits_view_table";
+import TicketremoteMemberOpeningLimitsViewRow from "./ticketremote_member_opening_limits_view_table";
+import TicketremoteMemberStreamStateViewRow from "./ticketremote_member_stream_state_view_table";
+import TicketremoteMemberTicketSwitchViewRow from "./ticketremote_member_ticket_switch_view_table";
 import TicketremoteMonitoringConfigRow from "./ticketremote_monitoring_config_table";
-import TicketremoteOwnerViviCredentialsRow from "./ticketremote_owner_vivi_credentials_table";
+import TicketremoteOwnerViviCredentialsViewRow from "./ticketremote_owner_vivi_credentials_view_table";
 import TicketremotePhoneControlStateRow from "./ticketremote_phone_control_state_table";
-import TicketremotePrivilegedRelayReportRow from "./ticketremote_privileged_relay_report_table";
-import TicketremotePrivilegedViewersRow from "./ticketremote_privileged_viewers_table";
-import TicketremoteServiceActionStatisticsTrackingRow from "./ticketremote_service_action_statistics_tracking_table";
-import TicketremoteServiceControlCodeDeliveryRow from "./ticketremote_service_control_code_delivery_table";
-import TicketremoteServiceInvitationRow from "./ticketremote_service_invitation_table";
-import TicketremoteServiceLatestTicketReselectScheduleRow from "./ticketremote_service_latest_ticket_reselect_schedule_table";
-import TicketremoteServiceMemberAccountRow from "./ticketremote_service_member_account_table";
-import TicketremoteServiceMemberDailyActionsRow from "./ticketremote_service_member_daily_actions_table";
-import TicketremoteServiceMemberDailyActivityRow from "./ticketremote_service_member_daily_activity_table";
-import TicketremoteServiceMemberSourceRow from "./ticketremote_service_member_source_table";
-import TicketremoteServiceMonitoringHealthRow from "./ticketremote_service_monitoring_health_table";
-import TicketremoteServicePhoneBackendRow from "./ticketremote_service_phone_backend_table";
-import TicketremoteServicePhoneCurrentReportRow from "./ticketremote_service_phone_current_report_table";
-import TicketremoteServicePushDeliveryRow from "./ticketremote_service_push_delivery_table";
-import TicketremoteServicePushSubscriptionRow from "./ticketremote_service_push_subscription_table";
-import TicketremoteServiceStreamCommandRow from "./ticketremote_service_stream_command_table";
-import TicketremoteServiceStreamDesiredStateRow from "./ticketremote_service_stream_desired_state_table";
-import TicketremoteServiceTicketRow from "./ticketremote_service_ticket_table";
-import TicketremoteServiceTicketMemberRow from "./ticketremote_service_ticket_member_table";
-import TicketremoteServiceViviCredentialsRow from "./ticketremote_service_vivi_credentials_table";
+import TicketremotePrivilegedRelayReportViewRow from "./ticketremote_privileged_relay_report_view_table";
+import TicketremotePrivilegedViewersViewRow from "./ticketremote_privileged_viewers_view_table";
+import TicketremoteServiceActionStatisticsTrackingViewRow from "./ticketremote_service_action_statistics_tracking_view_table";
+import TicketremoteServiceControlCodeDeliveryViewRow from "./ticketremote_service_control_code_delivery_view_table";
+import TicketremoteServiceInvitationViewRow from "./ticketremote_service_invitation_view_table";
+import TicketremoteServiceLatestTicketReselectScheduleViewRow from "./ticketremote_service_latest_ticket_reselect_schedule_view_table";
+import TicketremoteServiceMemberAccountViewRow from "./ticketremote_service_member_account_view_table";
+import TicketremoteServiceMemberDailyActionsViewRow from "./ticketremote_service_member_daily_actions_view_table";
+import TicketremoteServiceMemberDailyActivityViewRow from "./ticketremote_service_member_daily_activity_view_table";
+import TicketremoteServiceMemberSourceViewRow from "./ticketremote_service_member_source_view_table";
+import TicketremoteServiceMonitoringHealthViewRow from "./ticketremote_service_monitoring_health_view_table";
+import TicketremoteServicePhoneBackendViewRow from "./ticketremote_service_phone_backend_view_table";
+import TicketremoteServicePhoneCurrentReportViewRow from "./ticketremote_service_phone_current_report_view_table";
+import TicketremoteServicePushDeliveryViewRow from "./ticketremote_service_push_delivery_view_table";
+import TicketremoteServicePushSubscriptionViewRow from "./ticketremote_service_push_subscription_view_table";
+import TicketremoteServiceStreamCommandViewRow from "./ticketremote_service_stream_command_view_table";
+import TicketremoteServiceStreamDesiredStateViewRow from "./ticketremote_service_stream_desired_state_view_table";
+import TicketremoteServiceTicketViewRow from "./ticketremote_service_ticket_view_table";
+import TicketremoteServiceTicketMemberViewRow from "./ticketremote_service_ticket_member_view_table";
+import TicketremoteServiceViviCredentialsViewRow from "./ticketremote_service_vivi_credentials_view_table";
 import TicketremoteStreamCommandSignalRow from "./ticketremote_stream_command_signal_table";
 import TicketremoteTicketActionV3Row from "./ticketremote_ticket_action_v_3_table";
 import TicketremoteTicketInteractionRow from "./ticketremote_ticket_interaction_table";
@@ -568,195 +568,195 @@ const tablesSchema = __schema({
       { name: 'ticketremote_vivi_reauth_attempt_id_key', constraint: 'unique', columns: ['id'] },
     ],
   }, TicketremoteViviReauthAttemptRow),
-  ticketremote_member_checkin: __table({
+  ticketremote_member_checkin__view: __table({
     name: 'ticketremote_member_checkin',
     indexes: [
     ],
     constraints: [
     ],
-  }, TicketremoteMemberCheckinRow),
-  ticketremote_member_checkin_groups: __table({
+  }, TicketremoteMemberCheckinViewRow),
+  ticketremote_member_checkin_groups_view: __table({
     name: 'ticketremote_member_checkin_groups',
     indexes: [
     ],
     constraints: [
     ],
-  }, TicketremoteMemberCheckinGroupsRow),
-  ticketremote_member_limits: __table({
+  }, TicketremoteMemberCheckinGroupsViewRow),
+  ticketremote_member_limits_view: __table({
     name: 'ticketremote_member_limits',
     indexes: [
     ],
     constraints: [
     ],
-  }, TicketremoteMemberLimitsRow),
-  ticketremote_member_opening_limits: __table({
+  }, TicketremoteMemberLimitsViewRow),
+  ticketremote_member_opening_limits_view: __table({
     name: 'ticketremote_member_opening_limits',
     indexes: [
     ],
     constraints: [
     ],
-  }, TicketremoteMemberOpeningLimitsRow),
-  ticketremote_member_stream_state: __table({
+  }, TicketremoteMemberOpeningLimitsViewRow),
+  ticketremote_member_stream_state_view: __table({
     name: 'ticketremote_member_stream_state',
     indexes: [
     ],
     constraints: [
     ],
-  }, TicketremoteMemberStreamStateRow),
-  ticketremote_member_ticket_switch: __table({
+  }, TicketremoteMemberStreamStateViewRow),
+  ticketremote_member_ticket_switch_view: __table({
     name: 'ticketremote_member_ticket_switch',
     indexes: [
     ],
     constraints: [
     ],
-  }, TicketremoteMemberTicketSwitchRow),
-  ticketremote_owner_vivi_credentials: __table({
+  }, TicketremoteMemberTicketSwitchViewRow),
+  ticketremote_owner_vivi_credentials_view: __table({
     name: 'ticketremote_owner_vivi_credentials',
     indexes: [
     ],
     constraints: [
     ],
-  }, TicketremoteOwnerViviCredentialsRow),
-  ticketremote_privileged_relay_report: __table({
+  }, TicketremoteOwnerViviCredentialsViewRow),
+  ticketremote_privileged_relay_report_view: __table({
     name: 'ticketremote_privileged_relay_report',
     indexes: [
     ],
     constraints: [
     ],
-  }, TicketremotePrivilegedRelayReportRow),
-  ticketremote_privileged_viewers: __table({
+  }, TicketremotePrivilegedRelayReportViewRow),
+  ticketremote_privileged_viewers_view: __table({
     name: 'ticketremote_privileged_viewers',
     indexes: [
     ],
     constraints: [
     ],
-  }, TicketremotePrivilegedViewersRow),
-  ticketremote_service_action_statistics_tracking: __table({
+  }, TicketremotePrivilegedViewersViewRow),
+  ticketremote_service_action_statistics_tracking_view: __table({
     name: 'ticketremote_service_action_statistics_tracking',
     indexes: [
     ],
     constraints: [
     ],
-  }, TicketremoteServiceActionStatisticsTrackingRow),
-  ticketremote_service_control_code_delivery: __table({
+  }, TicketremoteServiceActionStatisticsTrackingViewRow),
+  ticketremote_service_control_code_delivery_view: __table({
     name: 'ticketremote_service_control_code_delivery',
     indexes: [
     ],
     constraints: [
     ],
-  }, TicketremoteServiceControlCodeDeliveryRow),
-  ticketremote_service_invitation: __table({
+  }, TicketremoteServiceControlCodeDeliveryViewRow),
+  ticketremote_service_invitation_view: __table({
     name: 'ticketremote_service_invitation',
     indexes: [
     ],
     constraints: [
     ],
-  }, TicketremoteServiceInvitationRow),
-  ticketremote_service_latest_ticket_reselect_schedule: __table({
+  }, TicketremoteServiceInvitationViewRow),
+  ticketremote_service_latest_ticket_reselect_schedule_view: __table({
     name: 'ticketremote_service_latest_ticket_reselect_schedule',
     indexes: [
     ],
     constraints: [
     ],
-  }, TicketremoteServiceLatestTicketReselectScheduleRow),
-  ticketremote_service_member_account: __table({
+  }, TicketremoteServiceLatestTicketReselectScheduleViewRow),
+  ticketremote_service_member_account_view: __table({
     name: 'ticketremote_service_member_account',
     indexes: [
     ],
     constraints: [
     ],
-  }, TicketremoteServiceMemberAccountRow),
-  ticketremote_service_member_daily_actions: __table({
+  }, TicketremoteServiceMemberAccountViewRow),
+  ticketremote_service_member_daily_actions_view: __table({
     name: 'ticketremote_service_member_daily_actions',
     indexes: [
     ],
     constraints: [
     ],
-  }, TicketremoteServiceMemberDailyActionsRow),
-  ticketremote_service_member_daily_activity: __table({
+  }, TicketremoteServiceMemberDailyActionsViewRow),
+  ticketremote_service_member_daily_activity_view: __table({
     name: 'ticketremote_service_member_daily_activity',
     indexes: [
     ],
     constraints: [
     ],
-  }, TicketremoteServiceMemberDailyActivityRow),
-  ticketremote_service_member_source: __table({
+  }, TicketremoteServiceMemberDailyActivityViewRow),
+  ticketremote_service_member_source_view: __table({
     name: 'ticketremote_service_member_source',
     indexes: [
     ],
     constraints: [
     ],
-  }, TicketremoteServiceMemberSourceRow),
-  ticketremote_service_monitoring_health: __table({
+  }, TicketremoteServiceMemberSourceViewRow),
+  ticketremote_service_monitoring_health_view: __table({
     name: 'ticketremote_service_monitoring_health',
     indexes: [
     ],
     constraints: [
     ],
-  }, TicketremoteServiceMonitoringHealthRow),
-  ticketremote_service_phone_backend: __table({
+  }, TicketremoteServiceMonitoringHealthViewRow),
+  ticketremote_service_phone_backend_view: __table({
     name: 'ticketremote_service_phone_backend',
     indexes: [
     ],
     constraints: [
     ],
-  }, TicketremoteServicePhoneBackendRow),
-  ticketremote_service_phone_current_report: __table({
+  }, TicketremoteServicePhoneBackendViewRow),
+  ticketremote_service_phone_current_report_view: __table({
     name: 'ticketremote_service_phone_current_report',
     indexes: [
     ],
     constraints: [
     ],
-  }, TicketremoteServicePhoneCurrentReportRow),
-  ticketremote_service_push_delivery: __table({
+  }, TicketremoteServicePhoneCurrentReportViewRow),
+  ticketremote_service_push_delivery_view: __table({
     name: 'ticketremote_service_push_delivery',
     indexes: [
     ],
     constraints: [
     ],
-  }, TicketremoteServicePushDeliveryRow),
-  ticketremote_service_push_subscription: __table({
+  }, TicketremoteServicePushDeliveryViewRow),
+  ticketremote_service_push_subscription_view: __table({
     name: 'ticketremote_service_push_subscription',
     indexes: [
     ],
     constraints: [
     ],
-  }, TicketremoteServicePushSubscriptionRow),
-  ticketremote_service_stream_command: __table({
+  }, TicketremoteServicePushSubscriptionViewRow),
+  ticketremote_service_stream_command_view: __table({
     name: 'ticketremote_service_stream_command',
     indexes: [
     ],
     constraints: [
     ],
-  }, TicketremoteServiceStreamCommandRow),
-  ticketremote_service_stream_desired_state: __table({
+  }, TicketremoteServiceStreamCommandViewRow),
+  ticketremote_service_stream_desired_state_view: __table({
     name: 'ticketremote_service_stream_desired_state',
     indexes: [
     ],
     constraints: [
     ],
-  }, TicketremoteServiceStreamDesiredStateRow),
-  ticketremote_service_ticket: __table({
+  }, TicketremoteServiceStreamDesiredStateViewRow),
+  ticketremote_service_ticket__view: __table({
     name: 'ticketremote_service_ticket',
     indexes: [
     ],
     constraints: [
     ],
-  }, TicketremoteServiceTicketRow),
-  ticketremote_service_ticket_member: __table({
+  }, TicketremoteServiceTicketViewRow),
+  ticketremote_service_ticket_member_view: __table({
     name: 'ticketremote_service_ticket_member',
     indexes: [
     ],
     constraints: [
     ],
-  }, TicketremoteServiceTicketMemberRow),
-  ticketremote_service_vivi_credentials: __table({
+  }, TicketremoteServiceTicketMemberViewRow),
+  ticketremote_service_vivi_credentials_view: __table({
     name: 'ticketremote_service_vivi_credentials',
     indexes: [
     ],
     constraints: [
     ],
-  }, TicketremoteServiceViviCredentialsRow),
+  }, TicketremoteServiceViviCredentialsViewRow),
 });
 
 /** The schema information for all reducers in this module. This is defined the same way as the reducers would have been defined in the server, except the body of the reducer is omitted in code generation. */

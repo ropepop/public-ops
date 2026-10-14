@@ -41,6 +41,10 @@ The server runs from `cmd/ticket-remote/` and `internal/` using pinned Go 1.26.7
 `bin/ticket-remote`; `make test` exercises it along with the browser, database and
 private TypeScript SDK sidecar checks. Its unpruned generated bindings remain
 inside `spacetime-sidecar/`; public browser bindings keep their existing pruning.
+The database producer is the TypeScript package in `spacetimedb/`.
+`make spacetime-test` checks its types, and `make spacetime-build` writes
+`spacetimedb/dist/bundle.js`. Both binding generators use that same built bundle.
+Feature journeys retain their existing commands and private fixtures.
 The existing deployment owner builds the Linux program on the active development
 machine and sends it with public CA trust and the small component manifest for
 the pinned Alpine runtime. The server verifies and runs it; it does not compile.
@@ -64,7 +68,7 @@ output private.
 ## Runtime Model
 
 - Streaming time is sampled once per UTC second by the relay after a fresh picture is successfully written to an authenticated account. Concurrent tabs share one account total. Expired or closed streams stop qualifying; one save runs at a time with a two-second timeout, and missed or failed samples are skipped without retries or catch-up. Earlier page-visible totals are retained separately. The browser’s independent activity check now refreshes versions only.
-- Browser failures retain their stage and a fixed error category; raw SDK errors never leave the browser. Reports use the existing authenticated video socket, at most once per reason every 30 seconds after a successful send. Delivery remains best-effort while that socket is unavailable. Statistics calculations live in `spacetimedb/src/member_activity.rs` and `spacetime-sidecar/src/app.ts`; `internal/web/pages.go` serves their existing projection. Schemas and administrative access remain unchanged.
+- Browser failures retain their stage and a fixed error category; raw SDK errors never leave the browser. Reports use the existing authenticated video socket, at most once per reason every 30 seconds after a successful send. Delivery remains best-effort while that socket is unavailable. Statistics calculations live in `spacetimedb/src/statistics.ts` and `spacetime-sidecar/src/app.ts`; `internal/web/pages.go` serves their existing projection. Schemas and administrative access remain unchanged.
 
 - General mode: linked users can view the ViVi ticket stream together.
 - Trial invitations and their lookup limits follow the [invitation contract](#invitations-and-lookup-limits) below.
