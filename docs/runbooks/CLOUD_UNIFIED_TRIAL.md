@@ -25,12 +25,12 @@ bytes are unchanged.
 | Existing service selection/effect checks | **17.308890 s** | Not repeated | Not repeated | Explicit SDK-only selection, retained/unselected bundle and rollback boundaries. |
 | Final infrastructure / logging profiles | **229.706221 / 19.870527 s** | Not repeated | Not repeated | Once on the seven intended paths; source and bundle inputs unchanged. |
 | Useful source publication and remote verification | **4.665269 s** | Not measured | Not measured | Clean source `d6357eb0284c06bec6748c84fcce2ff92423d05e`; UTC 05:06:07.424629–05:06:12.089856Z. |
-| Whole ordinary standard SDK-only deployment | **55.423371 s** | Not measured | Not measured | UTC 05:15:38.775842–05:16:34.199505Z, exit 0. First official runtime pull on the server is included; nested phases are not added to this total. |
-| Included local artifact generation | **5.755 s** | Not measured | Not measured | SDK script and current Go deployment programs; no custom image or Rust compilation. |
-| Included configuration-tool installation | **9.471 s** | Not measured | Not measured | Existing checked eight-program installation owner. |
-| Complete compressed release archive / upload | **552,920 bytes / 2.557 s** | Not measured | Not measured | Completed existing transfer; runtime download is separate. This is not a 41 MB network benchmark. |
-| Included runtime preparation / received-component admission | **6.780 / 3.350 s** | Not measured | Not measured | First pinned Node pull, then actual Linux AMD64 byte/syntax/missing-config checks. |
-| Included activation / standard Ticket validation | **11.374 / 8.243 s** | Not measured | Not measured | Only the private SDK service recreated; full existing consumer, privacy, ingress and health checks passed. |
+| Whole ordinary standard SDK-only deployment | **55.423371 s** | **65.205211 s** | Not measured | Mac included the first Node pull. Cursor reused that runtime image. Different route and cache, not a controlled speed gain. |
+| Included local artifact generation | **5.755 s** | **4.915 s** | Not measured | SDK script and current Go deployment programs; no custom image or Rust compilation. Cursor's Go tool steps were cached. |
+| Included configuration-tool installation | **9.471 s** | **0.782 s** | Not measured | Existing checked eight-program installation owner. |
+| Complete compressed release archive / upload | **552,920 bytes / 2.557 s** | **553,286 bytes / 9.257 s** | Not measured | Completed existing transfer; runtime download is separate. This is not a 41 MB network benchmark. |
+| Included runtime preparation / received-component admission | **6.780 / 3.350 s** | image reused / **4.220 s** | Not measured | Mac pulled pinned Node. Cursor's sidecar image id was already present. |
+| Included activation / standard Ticket validation | **11.374 / 8.243 s** | **11.723 / 13.665 s** | Not measured | Only the private SDK service recreated; full existing consumer, privacy, ingress and health checks passed. |
 | Independent received/running-file and live connection proof | **0.886347 s** | Not measured | Not measured | Exact file/hash/mode, Node, UID/GID, four read-only binds, database subscription and successful logging; fourteen other services unchanged. |
 | Expected mirror drift / guarded pull / clean re-audit | **0.802524 / 0.500630 / 0.442787 s** | Not measured | Not measured | Exit 3 then 0/0; all nonpublic release lines unchanged against both the before-state and shared source. |
 
@@ -56,6 +56,25 @@ The earlier custom-image release took 119.442211 seconds and transferred
 89,475,096 bytes; this release took 55.423371 seconds and transferred 552,920
 bytes. These different release/cache observations demonstrate the delivered
 pipeline change, not a controlled language benchmark or cloud deployment parity.
+
+Cursor release `20261014T055003Z` serves clean checkout
+`8efc36b4bfa0335d191b8934d1c2f11f72fc9362`, fingerprint
+`88961d8b7b2f005b1a48dfc9b0dd9711e6c028bc0593397953f945efdfffcc44`.
+The wrapper clock was `05:49:58.642069–05:51:03.847319Z`, exit 0. The owner's
+nested total was 59.052 s and is not added to that clock. The running script is
+251,905 bytes, mode 0755, SHA-256
+`56caee0b0869433421c6b8f706daa9ba4224574499e4b9b593e3c768e6366a50`.
+Node is v26.9.0 on Linux x64. The container is user `1001:1001`, read-only,
+with four read-only binds, zero restarts, and a ready database subscription.
+Operational logging is configured, has a success, and has no current error.
+The pinned Node image id was unchanged, so this trial reused Mac's runtime
+instead of repeating the first pull. Only the SDK container was recreated.
+Train and the other thirteen main containers kept their ids, images, start
+times, running states and restart counts. Public Ticket headers remain release
+`20261013T165539Z`, commit `29edf8e728fa2890aa57d5c06ac85ae51ecdb74e`, clean,
+fingerprint `f6764d43b74343a60e99d33ddd0df75919d1b3c262e392d091e20602ad127cd8`.
+The 65.205 s and 55.423 s clocks are different cache and transfer routes, not a
+controlled speed gain.
 Initial private producer proof rejected a Mac alias directory before the
 component was published; canonical staging then passed without weakening the
 guard. Root's initial independent health probe used the host rather than the
@@ -79,6 +98,7 @@ Satiksme's retained metadata assertions and Go enrollment checks are unchanged.
 | Current ordinary test/vet/native/Linux build, first Cursor observation | **7.658010 s** | **41.368504 s** | Not measured | Source `ea13af03b7ce005eb4bf254ed1c273edc618d527`; Cursor fetched seven locked module archives during its clock, while Mac reused normal caches. Not a controlled cold/warm pair. |
 | One subsequent Cursor build with normal caches | Prior observation above | **3.203690 s** | Not measured | Same command/source, no downloads or cache warming. Go 1.26.7; importer/publisher Linux bytes match Mac exactly. Main executable inputs differ as explained below; whole-command parity remains unproved. |
 | Corrected ordinary Linux three-program build | **2.209236 s** | Not measured after correction | Not measured | Existing natural cache, Go 1.26.7; all 102 consumed public inputs now match production. Actual main 22,425,877 bytes; both helper bytes unchanged. |
+| Ordinary test/vet/native/Linux build after the producer exclusion | **8.605074 s** | **3.467313 s** | Not measured | Source `8efc36b4bfa0335d191b8934d1c2f11f72fc9362`, no downloads. Cursor cached four test packages and re-ran `train-scrape`. Linux helper hashes match the accepted files. Main hashes differ by build time. Not a controlled speed gain. |
 | Corrected source profile | **62.028703 s** | Not repeated | Not repeated | One ordinary Train profile; existing artifact admission and all five compiled facts passed separately. Production compiler inputs remain unchanged. |
 | Final deployment-repair infrastructure / logging gates | **198.402714 / 19.904614 s** | Not repeated | Not repeated | Once on final source; 147 component/identity/scope cases and 304 retained/current validator cases passed. |
 | Real three-program producer and identity fixture | **18.618991 s** | Not measured | Not measured | Source-fresh Go builds through the actual owner; only public CA export is modeled. Served production facts are independently checked below. |
@@ -126,6 +146,13 @@ The developer browser fixture retains its own asset. No runtime behavior,
 compiler flags, metadata interface, temporary cleanup or production input changed.
 The earlier provider clocks still do not establish matching-input parity; the
 corrected build observation above is not a controlled before/after speed result.
+Cursor's aligned command was `05:47:51.145663–05:47:54.613030Z`, exit 0, with
+no module downloads. Linux `train-scrape` and `train-bundle` kept the accepted
+hashes `0be1ffb5aac628d204d1d94a0357226aec5396d3549fa16637086ca9f4ecc52b` and
+`b1a34122e29be677782d014f732892582efddfb66067649774746929cd6498b3`. Both main
+files are 22,425,877 bytes and mode 0755, with distinct hashes
+`90e0136c9a38ca11111a636887f5e344f494f2b98fdcfb507b41a18c07059288` and
+`1ac3c1323e7ff44237024c08dda2c4b9bf8a2d6695e72b9031ec86dd7a1da8d6`.
 Cursor retains its latest offered Grok model; model thinking is outside these
 command clocks.
 
