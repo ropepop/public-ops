@@ -1,10 +1,80 @@
-# Cloud acceptance and timings - October 14, 2026
+# Cloud acceptance and timings - October 15, 2026
 
 All durations are seconds. The current migration targets **the fastest practical development and deployment from Mac, Codex Cloud and Cursor Cloud**, with network time reported separately. Earlier 1.10 x eligible Mac limits remain historical comparison data rather than a current whole-workflow completion gate. Comparisons require the same operation and consumed public inputs, comparable cache conditions, and equivalent whole-command clock boundaries. Existing single observations remain single observations; retained medians remain historical medians. No new five-run requirement or 0.90 multiplier applies.
 
 This table preserves measured outcomes, including failures. Passing a source check, generating an artifact, delivering it, verifying the running service, and observing the phone are separate results. Nested phases overlap whole-command clocks and must not be added into a fabricated journey total. Model scheduling/thinking is excluded except where explicitly stated. The active machine now generates artifacts; the server receives and runs them.
 
 ## Current proof and targets
+
+### Kontrole Go and Tuvumā file-package release
+
+The actual current release is `20261014T225732Z`, clean source `f02e422f`,
+source fingerprint `20dae5b39a25c97dad26588535202405b8a5c9a99aea01eb940792a95fadfe6b`.
+Kontrole's compiled build time is `2026-10-14T22:57:43Z`. The Mac generated all
+artifacts; the server verified and ran the existing Alpine/Node bases. Tuvumā
+uses one read-only application directory. The public/private Kontrole owners,
+private credentials, session and persistent lock keep their original boundaries.
+
+| Current operation | Mac seconds | Cursor seconds | Scope/result |
+| --- | ---: | ---: | --- |
+| Satiksme setup after source retirement | 1.412846 | Not measured | Existing owner; no Rust/WASM/CMake requirement |
+| Complete current Satiksme check | 9.081683 | Not measured | Go, shared auth, original nine Riga/DST assertions, catalog/live and browser owners; warm dependencies |
+| Combined standard deployment | 76.680966 | Not measured | Four selected services; 35,772,021-byte archive; all checks passed |
+| Artifact build | 7.852 | Not measured | Nested phase; two logical app packages |
+| Upload phase | 10.161 | Not measured | Nested phase, includes transfer-owner overhead; not pure wire throughput |
+| Component receipt/load | 6.325 | Not measured | Nested phase; no server compilation |
+| Activation / standard validation | 3.776 / 29.779 | Not measured | Separate nested phases |
+| Old Tuvumā image restoration | 34.856484 | Not measured | Actual `20261014T214357Z`; no rebuild, upload or database change |
+| Old Kontrole image restoration | 25.155926 | Not measured | Actual `20261012T081411Z`, including private analyzer |
+| Same combined file-release restoration | 36.441342 | Not measured | Actual `20261014T225732Z`; standard validation passed |
+| Mirror audit / guarded pull / clean re-audit | 0.738632 / 0.506185 / 0.425467 | Not measured | Audit first returned expected release-record drift; exact three-key diff |
+
+All eleven unselected service IDs/images, including Tuvumā's tunnel and public
+address, stayed unchanged through deployment and both legacy restorations.
+The restored apps were healthy with zero restarts. Kontrole's five compiled
+facts matched the accepted release unchanged after restoration. Brave checked
+the map, incidents/details and `/app`, with Arrow mounted and no new errors
+after completed restoration. Its live HTTPS pointer advanced from
+`20261014T230411Z-ae62843d1908` to `20261014T231320Z-d10ec9603f16` through the
+existing server route. Direct standalone Mac JSON navigation was denied; the
+working browser application and server route are separate evidence.
+Tuvumā's existing signed-in page loaded; prior full privacy/media/guest proof
+was unchanged, rather than replayed for the packaging change.
+
+The analyzer remained authorized, with zero collection/process/maintenance
+errors and successful natural collection. Its persistent private lock inode,
+session ownership/mode/length and configured `05:30–01:00 Europe/Riga` window
+survived every restoration. These metadata checks do not assert secret byte
+equality. Natural model processing/delivery was outside that window and was not
+forced. No synthetic production report, vote, comment or fresh enrollment ran.
+Only after acceptance were 63 superseded Rust source/assets (20,002 lines)
+retired; five prompt/schema counterparts remain byte-identical in Go. The
+optional historical assertions recover immutable source from Git.
+
+The first 79.478913-second deployment was rejected before Compose activation
+because the validator misread Compose's escaped dollar signs; it automatically
+restored and validated the previous images. Its 35,772,226-byte upload phase
+was 19.030 seconds. The correction retains the actual spending command and
+40,000-TeV cap; 24 focused native cases and the 70.628393-second complete
+deployment contract passed. A 1.621279-second attempted combined legacy
+rollback was also refused before effects: the Tuvumā-only target had no
+Kontrole image. Each original component epoch then restored successfully.
+These failures remain failures, not passing deployment clocks. Mac package
+uploads below 30 seconds do not establish cloud upload or ±10% provider parity.
+
+### Tiny native Go readiness
+
+Both accepted Go binaries passed the original 62 manager journeys on native
+Linux AMD64 in 159.515530 seconds, including real SQLite, locks and HTTP. The
+unchanged fresh-network-namespace kernel owner passed in 2.138919 seconds:
+limiter no-op/repair/invalid settings, firewall parity and duplicate cleanup.
+Owned containers were removed; live VPN state was untouched. The observer's
+two focused stage/timer journeys passed first in 7.532170 seconds. Its original
+failure and correction remain recorded; every original assertion was retained.
+These proofs establish native readiness, not live VPN cutover or rollback.
+The private runtime image was built on the Mac in 36.312708 seconds and exported
+in 0.802270 seconds. Its 52,752,655-byte finite packet transfer took 19.058568
+seconds including access preflight. No compiler was installed on the server.
 
 ### Ticket production TypeScript database cutover
 

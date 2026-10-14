@@ -20,9 +20,10 @@ make run
 `make test-go` checks current Go packages and the retained SDK/session boundary;
 `make catalog-test live-test` checks the actual current native helpers, and
 `make test-js` covers browser behavior. `make vet` checks current Go source.
-`make spacetime-build` builds the canonical database module. The existing Rust
-authorities stay in `make test` through `make test-rust` and the focused comparisons
-until their equivalent Go assertions and runtime cutover are accepted.
+`make spacetime-build` builds the canonical database module. The original Riga
+clock regression runs in the Go package checks. `make test-rust` is an optional
+historical check recovered from immutable Git source; ordinary checks and cloud
+setup do not compile or install Rust for this workload.
 `make docker-image-build` builds a Linux amd64 development image through the same
 six-program Go producer; ordinary deployment uses the ready bundle below.
 Prepare only dependencies needed by the task; do not overwrite an existing local
@@ -187,6 +188,22 @@ size; it does not establish free-tier eligibility. `verified_free` requires
 explicit provider metadata.
 
 ## Deployment and acceptance
+
+The October 15 Go cutover runs release `20261014T225732Z`, clean source
+`f02e422f`. The Mac built and packaged the public server and private analyzer;
+the receiver only verified and ran them. Standard validation and Brave map,
+incidents and app views passed. The live pointer advanced, and the original
+private session, persistent lock and processing window survived the actual
+legacy rollback and restoration. Collection succeeded with no errors; natural
+model processing and Telegram delivery were not tested outside their window.
+
+The prior actual image belongs to `20261012T081411Z`; its rollback passed in
+25.156 seconds. Restoration of the combined current release passed in
+36.441 seconds. Select the component's actual retained release for older image
+rollbacks. Current measurements and qualifications live in
+[Cloud acceptance and timings](../../docs/runbooks/CLOUD_UNIFIED_TRIAL.md).
+Only after these checks were the 63 superseded Rust source/assets retired;
+optional historical assertions still recover their immutable Git source.
 
 Kontrole and Vilciens keep separate domains and Leaflet map owners while sharing
 [appearance, navigation and preferences](../shared-web/README.md). Dark is the

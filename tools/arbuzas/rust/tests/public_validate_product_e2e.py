@@ -149,18 +149,15 @@ def run(workload):
         source = source.replace(live, "'SATIKSME_SOURCE_GTFS_URL': '', 'SATIKSME_WEB_LIVE_SNAPSHOT_DIR': str(d/'live'), 'SATIKSME_LIVE_VEHICLES_SOURCE_URL': f'http://127.0.0.1:{provider.server_port}/feed', 'SATIKSME_WEB_SPACETIME_DIRECT_ONLY': 'false', 'SATIKSME_WEB_LIVE_VIEWER_HEARTBEAT_ENABLED': 'true', 'SATIKSME_LIVE_TRANSPORT_POLL_BASE_SEC': '1', 'SATIKSME_LIVE_TRANSPORT_POLL_MAX_UNCHANGED_SEC': '2',")
         needle = "            owner = launch([str(native)], 'rust', env | {key: 'process-override' for key in baked})"
         assert source.count(needle) == 1, needle
-        overlay = '''            overlay=d/'runtime-source'; (overlay/'rust').mkdir(parents=True)
-            for name in ('Cargo.toml','Cargo.lock','build.rs'): shutil.copy2(ROOT/'rust'/name,overlay/'rust'/name)
-            for name in ('src','examples','server'): shutil.copytree(ROOT/'rust'/name,overlay/'rust'/name)
-            shutil.copytree(ROOT/'internal/web/static',overlay/'internal/web/static')
-            os.symlink(ROOT.parent/'shared-web', d/'shared-web')
-            manifest=overlay/'rust/Cargo.toml'; root_dep='../../shared-rust/telegramweb'; root_text=manifest.read_text(); assert root_text.count(root_dep)==1, root_dep; manifest.write_text(root_text.replace(root_dep,str(ROOT.parent/'shared-rust/telegramweb')))
+        overlay = '''            overlay=rust
+            manifest=overlay/'rust/Cargo.toml'; root_dep='../../shared-rust/telegramweb'; root_text=manifest.read_text(); assert root_text.count(root_dep)==1, root_dep; manifest.write_text(root_text.replace(root_dep,str(overlay.parent/'shared-rust/telegramweb')))
             provider_source=overlay/'rust/src/live_fetch.rs'; provider_url='https://www.saraksti.lv/gpsdata.ashx?gps'; provider_text=provider_source.read_text(); assert provider_text.count(provider_url)==1, provider_url
             provider_source.write_text(provider_text.replace(provider_url, f'http://127.0.0.1:{provider.server_port}/feed'))
             target=d/'target'; target.mkdir()
             command(['cp', '-cR', str(ROOT/'rust/target/debug'), str(target/'debug')] if __import__('sys').platform=='darwin' else ['cp', '-a', '--reflink=auto', str(ROOT/'rust/target/debug'), str(target/'debug')])
-            command(['cargo','build','--locked','--manifest-path',str(manifest),'--features','server','-p','satiksme-server','--bin','satiksme-server','--target-dir',str(target),'-j1'], env={key: value for key, value in os.environ.items() if not key.startswith('OPS_') and not key.startswith('SATIKSME_')} | {'SATIKSME_COMMIT': '', 'SATIKSME_BUILD_TIME': '2026-10-11T00:00:01Z', 'SATIKSME_DIRTY': 'clean', 'SATIKSME_RELEASE_ID': 'release-a', 'SATIKSME_SOURCE_SHA256': 'ab' * 32})
+            command(['cargo','build','--locked','--manifest-path',str(manifest),'--features','server','-p','satiksme-catalog','-p','satiksme-server','--bin','satiksme-server','--bin','satiksme-catalog','--bin','satiksme-live','--target-dir',str(target),'-j1'], env={key: value for key, value in os.environ.items() if not key.startswith('OPS_') and not key.startswith('SATIKSME_')} | {'SATIKSME_COMMIT': '', 'SATIKSME_BUILD_TIME': '2026-10-11T00:00:01Z', 'SATIKSME_DIRTY': 'clean', 'SATIKSME_RELEASE_ID': 'release-a', 'SATIKSME_SOURCE_SHA256': 'ab' * 32})
             native=target/'debug/satiksme-server'
+            env.update(SATIKSME_CATALOG_EXECUTABLE=str(target/'debug/satiksme-catalog'), SATIKSME_LIVE_EXECUTABLE=str(target/'debug/satiksme-live'))
 '''
         source = source.replace(needle, overlay + needle)
         needle = "            after = call('/api/v1/public/incidents/' + incident)"

@@ -23,12 +23,12 @@ apt_install() {
 }
 
 provision_linux() {
-  local sshd_needed=0 native=0 cmake_needed=0 module_needed=0 typescript_module_needed=0 pixel_needed=0 pixel_runtime_needed=0 pixel_tools_local=0 container_needed=0 web=0 go_needed=0 brave=0 cmake_local=0 java_local=0 java_trust_owned=0 managed_codex=0 packages=()
+  local sshd_needed=0 native=0 cmake_needed=0 typescript_module_needed=0 pixel_needed=0 pixel_runtime_needed=0 pixel_tools_local=0 container_needed=0 web=0 go_needed=0 brave=0 cmake_local=0 java_local=0 java_trust_owned=0 managed_codex=0 packages=()
   [[ ! -f /etc/codex/network-policy.json ]] || managed_codex=1
   for component in $components; do
     case "$component" in
       automation|ticket-web|tuvuma) ;;
-      housekeeper|train|ticket|logging) go_needed=1 ;;
+      housekeeper|train|satiksme|ticket|logging) go_needed=1 ;;
       pixel-keyboard-container) container_needed=1 ;;
       infra) native=1; container_needed=1; go_needed=1 ;;
       pixel-android|pixel-access) pixel_needed=1; pixel_runtime_needed=1; go_needed=1 ;;
@@ -36,8 +36,8 @@ provision_linux() {
       *) native=1 ;;
     esac
     case "$component" in ticket-web|ticket|train|satiksme|tuvuma|logging|infra) web=1 ;; esac
-    case "$component" in satiksme) module_needed=1 ;; ticket-web|ticket|train|logging|tuvuma) typescript_module_needed=1 ;; esac
-    case "$component" in satiksme|infra) cmake_needed=1 ;; esac
+    case "$component" in ticket-web|ticket|train|satiksme|logging|tuvuma) typescript_module_needed=1 ;; esac
+    case "$component" in infra) cmake_needed=1 ;; esac
     case "$component" in ticket|train|satiksme|pixel-access|logging) go_needed=1 ;; esac
     case "$component" in ticket-web|ticket) brave=1 ;; esac
     case "$component" in infra) sshd_needed=1 ;; esac
@@ -267,18 +267,6 @@ PACKAGES
       "$sshd_launcher" -V >/dev/null 2>&1 || { echo 'The user-local sshd cannot run on this host.' >&2; exit 1; }
     fi
   fi
-  if [[ "$module_needed" == 1 ]] && ! wasm-opt --version 2>/dev/null | grep -Eq "^wasm-opt version $CLOUD_BINARYEN_VERSION([[:space:]]|$)"; then
-    local binaryen_arch binaryen_hash binaryen_file
-    case "$arch" in
-      x64) binaryen_arch=x86_64; binaryen_hash=0a18362361ad05465118cd8eeb72edaeec89de6894bc283576ef4e07aa3babcc ;;
-      arm64) binaryen_arch=aarch64; binaryen_hash=e6ae6e09ac40f4e14bc5be6f687c58e2995c84170013975fa641809dd3b480a0 ;;
-    esac
-    binaryen_file="binaryen-version_${CLOUD_BINARYEN_VERSION}-${binaryen_arch}-linux.tar.gz"
-    curl -fsSL "https://github.com/WebAssembly/binaryen/releases/download/version_$CLOUD_BINARYEN_VERSION/$binaryen_file" -o "$cache/$binaryen_file"
-    (cd "$cache" && printf '%s  %s\n' "$binaryen_hash" "$binaryen_file" | sha256sum --check -)
-    mkdir -p "$HOME/.local/share/ops-cloud/binaryen"
-    tar -xzf "$cache/$binaryen_file" --strip-components=1 -C "$HOME/.local/share/ops-cloud/binaryen" "binaryen-version_$CLOUD_BINARYEN_VERSION/bin/wasm-opt"
-  fi
   if [[ "$java_local" == 1 ]]; then
     local java_file="OpenJDK17U-jdk_x64_linux_hotspot_${CLOUD_JAVA_VERSION}_${CLOUD_JAVA_BUILD}.tar.gz"
     curl -fsSL "https://github.com/adoptium/temurin17-binaries/releases/download/jdk-${CLOUD_JAVA_VERSION}%2B${CLOUD_JAVA_BUILD}/$java_file" -o "$cache/$java_file"
@@ -336,11 +324,7 @@ PACKAGES
       rustup toolchain install "$CLOUD_RUST_VERSION" --profile minimal --component rustfmt --component clippy
     fi
   fi
-  if [[ "$module_needed" == 1 ]]; then
-    rustup target list --installed --toolchain "$CLOUD_RUST_VERSION" | grep -qx wasm32-unknown-unknown ||
-      rustup target add wasm32-unknown-unknown --toolchain "$CLOUD_RUST_VERSION"
-  fi
-  if [[ "$module_needed" == 1 || "$typescript_module_needed" == 1 ]]; then
+  if [[ "$typescript_module_needed" == 1 ]]; then
     if ! spacetime --version 2>/dev/null | grep -q "tool version $CLOUD_SPACETIME_VERSION;"; then
       local spacetime_dir="$HOME/.local/share/spacetime/bin/$CLOUD_SPACETIME_VERSION"
       mkdir -p "$spacetime_dir"
@@ -414,14 +398,6 @@ npm_prepare() { require_tool node; require_tool npm; (cd "$1" && npm ci --ignore
 cargo_prepare() {
   for tool in cargo rustc rustup cc pkg-config; do require_tool "$tool"; done
   cargo fetch --locked --manifest-path "$1/Cargo.toml"
-}
-module_prepare() {
-  require_tool wasm-opt
-  require_tool spacetime
-  spacetime --version | grep -q "tool version $CLOUD_SPACETIME_VERSION;" || { echo "Requires SpacetimeDB CLI $CLOUD_SPACETIME_VERSION." >&2; exit 1; }
-  require_tool rustup
-  rustup target list --installed | grep -qx wasm32-unknown-unknown || { echo 'Missing prerequisite: rustup wasm32-unknown-unknown target.' >&2; exit 1; }
-  cargo_prepare "$1"
 }
 requests_prepare() {
   local probe='import importlib.metadata, requests, sys; sys.exit(importlib.metadata.version("requests") != sys.argv[1])'
@@ -514,7 +490,7 @@ PY
 pixel_prepared=0
 for component in $components; do
   printf 'Preparing %s dependencies\n' "$component"
-  case "$component" in satiksme|infra) require_tool cmake ;; esac
+  case "$component" in infra) require_tool cmake ;; esac
   case "$component" in
     ticket-web|ticket)
       require_brave
@@ -537,19 +513,13 @@ for component in $components; do
       (cd workloads/train-bot && GOENV=off GOFLAGS= GOWORK=off GOTOOLCHAIN=go1.26.7 go mod download)
       (cd workloads/shared-go && GOENV=off GOFLAGS= GOWORK=off GOTOOLCHAIN=go1.26.7 go mod download) ;;
     satiksme)
-      requests_prepare
       require_tool go
       require_tool spacetime
       spacetime --version | grep -q "tool version $CLOUD_SPACETIME_VERSION;" || { echo "Requires SpacetimeDB CLI $CLOUD_SPACETIME_VERSION." >&2; exit 1; }
-      workload=satiksme-bot
-      npm_prepare "workloads/$workload/web-client"
-      npm_prepare "workloads/$workload/spacetimedb"
-      cargo_prepare "workloads/$workload/rust"
-      if [[ "$component" == satiksme ]]; then
-        require_tool go
-        (cd workloads/satiksme-bot && GOENV=off GOFLAGS= GOWORK=off GOTOOLCHAIN=go1.27.2 go mod download)
-        (cd workloads/shared-go && GOENV=off GOFLAGS= GOWORK=off GOTOOLCHAIN=go1.27.2 go mod download)
-      fi ;;
+      npm_prepare workloads/satiksme-bot/web-client
+      npm_prepare workloads/satiksme-bot/spacetimedb
+      (cd workloads/satiksme-bot && GOENV=off GOFLAGS= GOWORK=off GOTOOLCHAIN=go1.27.2 go mod download)
+      (cd workloads/shared-go && GOENV=off GOFLAGS= GOWORK=off GOTOOLCHAIN=go1.27.2 go mod download) ;;
     tuvuma)
       npm_prepare workloads/tuvuma/web-client
       npm_prepare workloads/tuvuma/server

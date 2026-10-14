@@ -204,11 +204,12 @@ export FIXTURE_PYTHON_VERSION="$CLOUD_PYTHON_VERSION" FIXTURE_TAILSCALE_VERSION=
 mkdir -p "$fixture/home/example/share/ops-cloud/python-$CLOUD_PYTHON_VERSION/bin" \
   "$fixture/workloads/qbittorrent-housekeeper" "$fixture/workloads/operational-logging/spacetimedb" \
   "$fixture/workloads/operational-logging/reporter" "$fixture/workloads/tuvuma/web-client" "$fixture/workloads/tuvuma/server" \
-  "$fixture/workloads/tuvuma/spacetimedb"
+  "$fixture/workloads/tuvuma/spacetimedb" "$fixture/workloads/satiksme-bot/web-client" \
+  "$fixture/workloads/satiksme-bot/spacetimedb" "$fixture/workloads/shared-go"
 ln -s "$fixture/bin/python3" "$fixture/home/example/share/ops-cloud/python-$CLOUD_PYTHON_VERSION/bin/python3"
 mkdir -p "$fixture/home/example/share/ops-cloud/brave"
 ln -s "$fixture/bin/git" "$fixture/home/example/share/ops-cloud/brave/brave"
-for profile in housekeeper automation infra logging ticket tuvuma; do
+for profile in housekeeper automation infra logging ticket tuvuma satiksme; do
   rm -f "$fixture/bin/cmake"
   case "$profile" in infra) cp "$fixture/bin/cc" "$fixture/bin/cmake" ;; esac
   : > "$FIXTURE_COMMAND_REPORT"
@@ -227,21 +228,21 @@ calls=[json.loads(line) for line in pathlib.Path(sys.argv[1]).read_text().splitl
 profile=sys.argv[2]
 assert not any(call[0]=='apt-get' for call in calls), 'No-sudo setup attempted package installation'
 assert not any(call[0] in ('curl','sudo','dpkg-deb') for call in calls), 'Cached setup tried administrator access or downloads'
-if profile in ('automation','housekeeper','logging','ticket','tuvuma'):
+if profile in ('automation','housekeeper','logging','ticket','tuvuma','satiksme'):
     assert not any(call[0]=='rustup' or call[0:2]==['cargo','fetch'] for call in calls), 'A non-Rust profile provisioned Rust'
 else:
     assert any(call[0:2]==['cargo','fetch'] for call in calls), 'Native dependencies were not prepared'
-if profile in ('housekeeper','logging'):
+if profile in ('housekeeper','logging','satiksme'):
     assert any(call[0]=='go' for call in calls), 'Required Go prerequisite was omitted'
 if profile in ('housekeeper','infra'):
     assert [call for call in calls if call[0]=='spacetime']==[['spacetime','--version']], 'A non-module profile provisioned Spacetime'
     assert not any(call[0:3]==['rustup','target','list'] for call in calls), 'A non-module profile provisioned WASM'
-if profile in ('logging','tuvuma'):
+if profile in ('logging','tuvuma','satiksme'):
     assert not any(call[0:3]==['rustup','target','list'] for call in calls), 'TypeScript profile provisioned WASM'
     assert any(call[0:2]==['npm','ci'] for call in calls), 'Locked TypeScript module dependencies were omitted'
-if profile=='ticket':
-    assert any(call[0:2]==['npm','ci'] for call in calls), 'Ticket TypeScript dependencies were not prepared'
-    assert not any(call[0] in ('cmake','wasm-opt') or call[0:3]==['rustup','target','list'] for call in calls), 'Ticket provisioned retired compiler prerequisites'
+if profile in ('ticket','satiksme'):
+    assert any(call[0:2]==['npm','ci'] for call in calls), 'TypeScript dependencies were not prepared'
+    assert not any(call[0] in ('cmake','wasm-opt') or call[0:3]==['rustup','target','list'] for call in calls), 'TypeScript workload provisioned retired compiler prerequisites'
 PY
 done
 # Without a usable sshd, setup extracts the pinned official server privately;

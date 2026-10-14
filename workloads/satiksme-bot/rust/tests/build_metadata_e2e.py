@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Real Satiksme metadata CLI and Cargo cache contracts, without app builds."""
+"""Retained Satiksme metadata CLI and Cargo cache contracts, without app builds."""
 import json
 import hashlib
 from datetime import datetime, timezone
@@ -12,7 +12,7 @@ import subprocess
 import tempfile
 import time
 
-from legacy_source import materialize_legacy
+from legacy_source import materialize_legacy, RUST_BASELINE
 
 ROOT = Path(__file__).resolve().parents[4]
 FROZEN = os.environ.get('METADATA_LEGACY_REF', 'be01e299bf068e5805064776d05c5a6d93c10269')
@@ -39,15 +39,16 @@ def frozen(path):
 
 
 def proof_workload(base, workload, prefix):
+    reference = materialize_legacy(base / 'rust-legacy', RUST_BASELINE) if prefix == 'SATIKSME' else ROOT / 'workloads' / workload
     work = base / workload
     (work / 'scripts').mkdir(parents=True)
     (work / 'rust/src').mkdir(parents=True)
     (work / 'internal/web/static').mkdir(parents=True)
     script = work / 'scripts/ldflags.sh'
     old = work / 'scripts/legacy-ldflags.sh'
-    script.write_bytes((ROOT / 'workloads' / workload / 'scripts/ldflags.sh').read_bytes())
+    script.write_bytes((reference / 'scripts/ldflags.sh').read_bytes())
     old.write_bytes(frozen(f'workloads/{workload}/scripts/ldflags.sh'))
-    (work / 'rust/build.rs').write_bytes((ROOT / 'workloads' / workload / 'rust/build.rs').read_bytes())
+    (work / 'rust/build.rs').write_bytes((reference / 'rust/build.rs').read_bytes())
     (work / 'rust/legacy-build.rs').write_bytes(frozen(f'workloads/{workload}/rust/build.rs'))
     (work / '.gitignore').write_text('rust/target/\n')
     (work / 'tracked.txt').write_text('baseline\n')
@@ -157,9 +158,9 @@ def proof_workload(base, workload, prefix):
     # Actual Cargo artifact readback: exact source owner, minimal real crate, no mocks.
     cargo = shutil.which('cargo')
     readings = []
-    native_build = ROOT / 'workloads' / workload / 'rust/build.rs'
+    native_build = reference / 'rust/build.rs'
     if prefix in ('SATIKSME', 'TRAIN'):
-        native_build = ROOT / 'workloads' / workload / 'rust/server/build.rs'
+        native_build = reference / 'rust/server/build.rs'
     for label, launcher, source in [('old', old, work / 'rust/legacy-build.rs'), ('native', script, native_build)]:
         (work / 'rust/build.rs').write_bytes(source.read_bytes())
         target = base / f'{workload}-{label}-cargo'
@@ -167,7 +168,7 @@ def proof_workload(base, workload, prefix):
         if prefix in ('SATIKSME', 'TRAIN') and label == 'native':
             # The launcher compiles the root build script as its wrapper. Cargo then
             # runs the server member's build script, which owns the five env values.
-            (work / 'rust/build.rs').write_bytes((ROOT / 'workloads' / workload / 'rust/build.rs').read_bytes())
+            (work / 'rust/build.rs').write_bytes((reference / 'rust/build.rs').read_bytes())
             member = work / 'rust/server'
             (member / 'src').mkdir(parents=True)
             (member / 'build.rs').write_bytes(source.read_bytes())
@@ -201,7 +202,7 @@ def proof_workload(base, workload, prefix):
         check(subprocess.check_output([str(executable)]).decode().split('\0')[:-1] == ['dev', 'unknown', 'unknown', 'unknown', 'unknown'], f'{prefix} direct Cargo defaults')
     check(readings[0] == readings[1], f'{prefix} frozen/native real artifact parity')
     # Restore candidate build script after old Cargo fixtures.
-    (work / 'rust/build.rs').write_bytes((ROOT / 'workloads' / workload / 'rust/build.rs').read_bytes())
+    (work / 'rust/build.rs').write_bytes((reference / 'rust/build.rs').read_bytes())
     for label, launcher in [('old', old), ('native', script)]:
         started = time.monotonic()
         response = run(['bash', str(launcher), *command], work, env)

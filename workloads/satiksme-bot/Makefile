@@ -12,7 +12,7 @@ export GOMAXPROCS := 2
 run: build
 	./bin/satiksme-server
 
-test: test-go test-rust test-js catalog-test live-test
+test: test-go test-js catalog-test live-test
 
 test-go:
 	go test -mod=readonly -p=1 -tags=timetzdata ./...
@@ -22,9 +22,9 @@ vet:
 	test -z "$$(gofmt -l cmd internal)"
 	go vet -mod=readonly -p=1 -tags=timetzdata ./...
 
-# Retained migration authorities; not the ordinary Go producer.
+# Optional original assertions recovered from immutable Git source.
 test-rust:
-	cargo test --locked --manifest-path ./rust/Cargo.toml --features server -p satiksme-catalog -p satiksme-server -j 1
+	python3 ./rust/tests/legacy_source.py
 
 test-js:
 	node --test ./internal/web/static/*.test.js

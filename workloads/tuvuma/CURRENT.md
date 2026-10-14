@@ -12,9 +12,16 @@ current availability.
 - Database module: TypeScript. The actual Maincloud upgrade, original Rust
   rollback and restoration of the same JavaScript artifact preserved the
   eighteen private tables, metadata and recorded row counts without deleting data.
-- Last app-only release: `20261014T214357Z`, clean source `949b31cd`.
-  The application was healthy with no restarts; all fourteen unselected
-  services, including the existing tunnel and address, were preserved.
+- Current file-package release: `20261014T225732Z`, clean source `f02e422f`,
+  deployed together with Kontrole. The existing Node base runs the application
+  from one read-only release directory; compilation and packaging ran on the Mac.
+  All eleven unselected services, including the existing tunnel and address,
+  were preserved. Both apps were healthy with no restarts after restoration.
+- The actual old full-image Tuvumā release `20261014T214357Z` restored in
+  34.856 seconds; the current combined file release restored in 36.441 seconds.
+  Both passed standard validation without rebuilding, uploading or changing
+  the database. Use each component's actual retained release for legacy rollback;
+  a Tuvumā-only release does not contain a Kontrole image for a combined rollback.
 - The existing receiver also restored the original application release
   `20261014T205825Z` in 34.816 seconds, then restored `20261014T214357Z` in
   34.168 seconds. Both passed standard validation without rebuilding,

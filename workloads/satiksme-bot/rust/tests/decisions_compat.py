@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Actual old/new analyzer decision rules; synthetic private inputs, no network."""
-import copy,io,json,os,random,select,subprocess,sys,tarfile,tempfile
+import copy,json,os,random,select,subprocess,sys,tempfile
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[2]
+from legacy_source import materialize_legacy, RUST_BASELINE
 BASELINE='1e5b09bd'
 def command(args,**kw):
  r=subprocess.run(args,capture_output=True,**kw)
@@ -12,11 +13,11 @@ def command(args,**kw):
 def main():
  processes=[];count=0
  with tempfile.TemporaryDirectory(prefix='satiksme-decisions-') as temporary:
-  p=Path(temporary).resolve();archive=command(['git','archive',BASELINE,'workloads/satiksme-bot','workloads/shared-go'],cwd=ROOT.parents[1])
-  with tarfile.open(fileobj=io.BytesIO(archive))as tar:tar.extractall(p,filter='data')
-  oldroot=p/'workloads/satiksme-bot';overlay=p/'overlay.json';overlay.write_text(json.dumps({'Replace':{str(oldroot/'internal/chatanalyzer/decision_probe_test.go'):str(ROOT/'rust/tests/support/decision_probe.go.txt')}}))
+  p=Path(temporary).resolve();oldroot=materialize_legacy(p/'go-baseline',BASELINE)
+  rust=materialize_legacy(p/'rust-baseline',RUST_BASELINE)
+  overlay=p/'overlay.json';overlay.write_text(json.dumps({'Replace':{str(oldroot/'internal/chatanalyzer/decision_probe_test.go'):str(ROOT/'rust/tests/support/decision_probe.go.txt')}}))
   command(['go','test','-c','-vet=off','-overlay',str(overlay),'-o',str(p/'old'),'./internal/chatanalyzer'],cwd=oldroot,env=os.environ|{'GOARCH':'amd64','CGO_ENABLED':'0'})
-  command(['cargo','build','--locked','--manifest-path',str(ROOT/'rust/Cargo.toml'),'--features','server','--example','decision_probe','-j1'])
+  command(['cargo','build','--locked','--manifest-path',str(rust/'rust/Cargo.toml'),'--features','server','--example','decision_probe','--target-dir',str(ROOT/'rust/target'),'-j1'])
   env={'PATH':os.environ['PATH'],'HTTP_PROXY':'http://127.0.0.1:1','HTTPS_PROXY':'http://127.0.0.1:1','NO_PROXY':'127.0.0.1,localhost'}
   processes=[subprocess.Popen(args,cwd=p,env=env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)for args in [[str(p/'old'),'-test.run=^TestDecisionProbe$'],[str(ROOT/'rust/target/debug/examples/decision_probe')]]]
   def normalize(result):

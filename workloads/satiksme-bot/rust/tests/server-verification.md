@@ -20,10 +20,11 @@ Go executables. Both primary drivers accept `--compare PATH` for a prepared
 independent oracle. Go1.27.2 must retain the saved Garay identity
 `vehicle:pub-22a649fe`; the previous Go1.26.7 candidate changed it.
 
-`make test` retains the current Rust unit authority until its Go assertions are
-connected and accepted. The legacy metadata fixture and Docker target keep the
-existing `--rust` caller working during that transition. The Cargo commands below
-are retained migration authorities, not the ordinary ready-artifact producer.
+`make test` uses current Go package, browser and catalog/live checks. Its Go
+package check includes the original nine Riga clock assertions across both DST
+transitions. `make test-rust` recovers the complete original Rust unit authority
+from immutable Git source only when explicitly requested. The historical metadata
+fixture recovers its original launcher too; current builds accept `--go` only.
 The scoped source gate and dedicated durability, private worker, collection,
 schedule and artifact checks exercise the current Go adapters. The retained
 commands below preserve the original boundaries; source acceptance does not
@@ -38,7 +39,9 @@ activation and complete the existing deployment/mirror handover.
 
 ## Retained public runtime authorities
 
-From `workloads/satiksme-bot`:
+The Cargo commands in this section and the private analyzer section run from
+the complete immutable Rust context recovered by `legacy_source.py`, not the
+current source tree. The original comparison assertions remain available.
 
 ```sh
 cargo build --locked --manifest-path rust/Cargo.toml --features server -j1 \
@@ -104,8 +107,8 @@ checked by the existing [deployment artifact check](../../../../tools/example.in
 in the scoped `infra` gate. The metadata fixture above retains the Satiksme
 wrapper, real Cargo cache/signal checks and unchanged Go enrollment contract.
 
-The retained Rust metadata checks require `rustc` and a writable `rust/target`;
-the ordinary Go producer does not. Fixtures recover frozen complete Go modules
+The explicit historical Rust checks require `rustc` and a writable `rust/target`;
+the ordinary Go producer and source profile do not. Fixtures recover frozen complete Go modules
 from Git; they do not keep another active
 business implementation in the checkout. Owned temporary servers, keys, sessions,
 databases and processes must be removed after checks. A missing platform or
@@ -143,8 +146,8 @@ network-denial prerequisite is an omitted check, not a pass.
   Preserve that acceptance gap; never replay uncertain rows or manufacture
   reports to close it.
 - The existing TypeScript database stays canonical; the unused Rust schema
-  experiment was removed. Native app rollback still needs its retained source
-  and running-service snapshot until live Go acceptance.
+  experiment was removed. Native app rollback uses its retained release artifacts and matched persistent
+  state; source history is kept for independent comparison.
 
 Old release hashes, private receipt locations and completed migration narratives
 are recoverable from Git. Recheck actual runtime/source identity for a new task.

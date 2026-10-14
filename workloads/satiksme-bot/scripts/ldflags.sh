@@ -26,8 +26,5 @@ if [[ $# -ge 3 && "$1" == --go && "$3" == build ]]; then
   flags="-s -w -X ${package}.Commit=${commit} -X ${package}.BuildTime=${built} -X ${package}.Dirty=${dirty} -X ${package}.ReleaseID=${release} -X ${package}.SourceSHA256=${source}"
   exec "$compiler" build -ldflags "$flags" "$@"
 fi
-mkdir -p "$ROOT_DIR/rust/target"
-metadata="$(mktemp "$ROOT_DIR/rust/target/.metadata.XXXXXX")"
-trap 'rm -f "$metadata"' EXIT
-rustc "$ROOT_DIR/rust/build.rs" -o "$metadata"
-exec "$metadata" --metadata-wrapper "$ROOT_DIR" "$0" "$@"
+echo 'usage: ldflags.sh --go COMPILER build [ARG...]' >&2
+exit 2
