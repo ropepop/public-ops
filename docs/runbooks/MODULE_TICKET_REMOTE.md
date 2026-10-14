@@ -65,7 +65,13 @@ For a private TypeScript SDK sidecar change, select that service directly:
 ./tools/example.invalid/deploy.sh deploy --services ticket_remote_spacetime_sidecar --validation-profile standard --ssh-host example.invalid --ssh-user ropepop
 ```
 
-This builds and activates only the sidecar while retaining full standard Ticket
+This builds the locked private JavaScript bundle on the operator host, sends its
+checked bytes and manifest, and runs it under the pinned official Node26.9.0
+runtime. The server does not compile the sidecar. The first bundle deployment
+must select the sidecar; later unrelated releases retain its checked artifact.
+No separate trust bundle is carried: Node uses its public certificate roots.
+
+This activates only the sidecar while retaining full standard Ticket
 health, privacy, ingress and consumer checks. The unchanged public image keeps
 its original release headers and container identity; compare those with its
 saved release rather than assigning the new sidecar release to it. Explicit
@@ -118,8 +124,13 @@ inspect the existing bridge and sidecar before attributing them to the browser:
 ```sh
 ssh example.invalid 'docker compose -p example.invalid --env-file /etc/example.invalid/current/release.env -f /etc/example.invalid/current/infra/example.invalid/docker/compose.yml exec -T ticket_phone_bridge /usr/local/bin/ticket-phone-bridge-health'
 ssh example.invalid 'docker compose -p example.invalid --env-file /etc/example.invalid/current/release.env -f /etc/example.invalid/current/infra/example.invalid/docker/compose.yml exec -T ticket_remote sh -lc "curl -fsS http://ticket_phone_bridge:9388/api/v1/health"'
-ssh example.invalid 'docker compose -p example.invalid --env-file /etc/example.invalid/current/release.env -f /etc/example.invalid/current/infra/example.invalid/docker/compose.yml exec -T ticket_remote_spacetime_sidecar curl -fsS http://127.0.0.1:9346/healthz'
+ssh example.invalid "docker compose -p example.invalid --env-file /etc/example.invalid/current/release.env -f /etc/example.invalid/current/infra/example.invalid/docker/compose.yml exec -T ticket_remote_spacetime_sidecar node -e 'fetch(\"http://127.0.0.1:9346/healthz\",{signal:AbortSignal.timeout(8000),redirect:\"manual\"}).then(r=>{if(!r.ok)throw Error();return r.json()}).then(b=>{if(b.status!==\"ok\")throw Error()}).catch(()=>process.exit(1))'"
 ```
+
+For a retained older sidecar image, use its existing `curl -fsS
+http://127.0.0.1:9346/healthz` through the same Compose exec route. Ordinary
+standard and smoke validation select Node when installed and preserve this
+legacy curl path during rollback.
 
 The bridge checks boot completion, the exact ADB forward and the forwarded
 endpoint; a listening proxy alone is insufficient. Source media contract,

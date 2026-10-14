@@ -4137,6 +4137,23 @@ REMOTE_COMPONENT_RETAIN
     fi
     '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-component-check train_bot "\${application}"${expected} || exit \$?
 REMOTE_TRAIN_RETAIN
+  expected=""
+  if array_contains ticket_remote_spacetime_sidecar ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"}; then
+    expected=" $(shell_quote "${ARBUZAS_RELEASE_ID}") $(shell_quote "${ARBUZAS_RELEASE_SOURCE_SHA256}")"
+  fi
+  cat <<REMOTE_TICKET_SIDECAR_RETAIN
+    application="\${remote_tmp_dir}/generated/artifacts/ticket_remote_spacetime_sidecar"
+    if [[ ! -e "\${application}" ]]; then
+      retained=\$(readlink -f '${REMOTE_CURRENT_LINK}' 2>/dev/null || true)
+      case "\${retained}" in '${REMOTE_RELEASES_ROOT}/'*) ;; *) echo 'No retained Ticket sidecar artifact; select ticket_remote_spacetime_sidecar for the first deployment' >&2; exit 1 ;; esac
+      retained_id=\${retained#'${REMOTE_RELEASES_ROOT}/'}
+      [[ "\${retained_id}" =~ ^[A-Za-z0-9._-]+$ && "\${retained_id}" != . && "\${retained_id}" != .. ]] || exit 1
+      '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-component-check ticket_remote_spacetime_sidecar "\${retained}/generated/artifacts/ticket_remote_spacetime_sidecar" || exit \$?
+      mkdir -p "\${remote_tmp_dir}/generated/artifacts"
+      cp -al -- "\${retained}/generated/artifacts/ticket_remote_spacetime_sidecar" "\${application}" || exit \$?
+    fi
+    '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-component-check ticket_remote_spacetime_sidecar "\${application}"${expected} || exit \$?
+REMOTE_TICKET_SIDECAR_RETAIN
 }
 
 pack_runtime_release() {
@@ -4513,7 +4530,6 @@ prepare_remote_release_image_aliases() {
       train_bot=example.invalid/train-bot \
       satiksme_bot=example.invalid/satiksme-bot \
       ticket_phone_bridge=example.invalid/ticket-phone-bridge \
-      ticket_remote_spacetime_sidecar=example.invalid/ticket-remote-spacetime-sidecar \
       ticket_remote=example.invalid/ticket-remote \
       qbittorrent=example.invalid/qbittorrent; do
       service_name=\${service_image%%=*}
@@ -4582,6 +4598,10 @@ validate_and_prepare_remote_release_compose() {
   pull_image_args+=" $(shell_quote "tuvuma_tunnel=${ARBUZAS_CLOUDFLARED_IMAGE}")"
   pull_image_args+=" $(shell_quote "qbittorrent_housekeeper=alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce")"
   pull_image_args+=" $(shell_quote "train_bot=alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce")"
+  pull_image_args+=" $(shell_quote "ticket_remote_spacetime_sidecar=node:26.9.0-bookworm-slim@sha256:582460f614631b59b824ac6020533b9bf339c7fdf3a6d7db31abb6b4065f0212")"
+  if (( TARGETED_MODE == 0 )) || targeted_service_selected ticket_remote_spacetime_sidecar; then
+    pull_service_args+=' ticket_remote_spacetime_sidecar'
+  fi
   if (( TARGETED_MODE == 0 )) || targeted_service_selected qbittorrent_housekeeper || targeted_service_selected qbittorrent; then
     pull_service_args+=' qbittorrent_housekeeper'
   fi
@@ -4618,7 +4638,6 @@ release_image_recipe() {
     train_bot) printf 'example.invalid/train-bot infra/example.invalid/docker/images/train-bot.Dockerfile .\n' ;;
     satiksme_bot) printf 'example.invalid/satiksme-bot infra/example.invalid/docker/images/satiksme-bot.Dockerfile .\n' ;;
     ticket_phone_bridge) printf 'example.invalid/ticket-phone-bridge infra/example.invalid/docker/images/ticket-phone-bridge.Dockerfile .\n' ;;
-    ticket_remote_spacetime_sidecar) printf 'example.invalid/ticket-remote-spacetime-sidecar infra/example.invalid/docker/images/ticket-remote-spacetime-sidecar.Dockerfile .\n' ;;
     ticket_remote) printf 'example.invalid/ticket-remote infra/example.invalid/docker/images/ticket-remote.Dockerfile .\n' ;;
     qbittorrent) printf 'example.invalid/qbittorrent infra/example.invalid/docker/images/qbittorrent.Dockerfile .\n' ;;
     qbittorrent_housekeeper) printf 'example.invalid/qbittorrent-housekeeper workloads/qbittorrent-housekeeper/Dockerfile workloads/qbittorrent-housekeeper\n' ;;
@@ -4630,7 +4649,7 @@ release_image_recipe() {
 release_image_references() {
   local service recipe repository dockerfile context
   for service in ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"}; do
-    [[ "${service}" != qbittorrent_housekeeper && "${service}" != train_bot ]] || continue
+    [[ "${service}" != qbittorrent_housekeeper && "${service}" != train_bot && "${service}" != ticket_remote_spacetime_sidecar ]] || continue
     recipe="$(release_image_recipe "${service}")" || return $?
     read -r repository dockerfile context <<< "${recipe}"
     printf '%s:%s\n' "${repository}" "${ARBUZAS_RELEASE_ID}"
@@ -4734,7 +4753,7 @@ build_local_release_images() {
     archive_tar -C "${ARBUZAS_RELEASE_DIR}" --exclude=./release.env --exclude=./generated -cf - . | tar -xf - -C "${context}" || exit $?
     mkdir -p "${artifact_root}/build" || exit $?
     for service in ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"}; do
-      [[ "${service}" != qbittorrent_housekeeper && "${service}" != train_bot ]] || continue
+      [[ "${service}" != qbittorrent_housekeeper && "${service}" != train_bot && "${service}" != ticket_remote_spacetime_sidecar ]] || continue
       recipe="$(release_image_recipe "${service}")" || exit $?
       read -r repository dockerfile subtree <<< "${recipe}"
       case "${service}" in
@@ -4759,7 +4778,7 @@ build_local_release_images() {
     "${DEPLOYMENT_VALIDATE_LOCAL_TOOL}" artifact-images-receipt "${ARBUZAS_RELEASE_ID}" "${ARBUZAS_RELEASE_SOURCE_SHA256}" \
       "${artifact_root}/source-inspect.json" "${artifact_root}/archive.json" "${references[@]}" > "${artifact_root}/images.receipt" || exit $?
     for service in ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"}; do
-      [[ "${service}" != qbittorrent_housekeeper && "${service}" != train_bot ]] || continue
+      [[ "${service}" != qbittorrent_housekeeper && "${service}" != train_bot && "${service}" != ticket_remote_spacetime_sidecar ]] || continue
       recipe="$(release_image_recipe "${service}")" || exit $?
       read -r repository dockerfile subtree <<< "${recipe}"
       "${DEPLOYMENT_VALIDATE_LOCAL_TOOL}" artifact-build-check "${artifact_root}/build/${service}.json" \
@@ -4841,6 +4860,30 @@ build_local_component_artifacts() {
     "${DEPLOYMENT_VALIDATE_LOCAL_TOOL}" artifact-component-check train_bot "${application}" \
       "${ARBUZAS_RELEASE_ID}" "${ARBUZAS_RELEASE_SOURCE_SHA256}" || return $?
   fi
+  if array_contains ticket_remote_spacetime_sidecar ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"}; then
+    local application="${ARBUZAS_RELEASE_DIR}/generated/artifacts/ticket_remote_spacetime_sidecar"
+    require_cmd node || return $?
+    require_cmd npm || return $?
+    [[ "$(node --version)" == v26.9.0 ]] || { echo 'Ticket sidecar producer requires Node26.9.0' >&2; return 1; }
+    (
+      umask 077
+      stage="$(mktemp -d "${TMPDIR:-/tmp}/ticket-sidecar-source.XXXXXX")" || exit $?
+      trap 'rm -rf -- "$stage"' EXIT
+      archive_tar -C "${ARBUZAS_RELEASE_DIR}/workloads/ticket-remote/spacetime-sidecar" -cf - \
+        package.json package-lock.json tsconfig.json build.mjs src | tar -C "$stage" -xf - || exit $?
+      cd "$stage" || exit $?
+      npm ci --ignore-scripts --no-audit --no-fund >&2 && npm run check >&2 && npm run build >&2 || exit $?
+      node --check dist/ticket-remote-spacetime-sidecar || exit $?
+      mkdir -p "${application}" || exit $?
+      cp dist/ticket-remote-spacetime-sidecar "${application}/ticket-remote-spacetime-sidecar" || exit $?
+    ) || return $?
+    chmod 0755 "${application%/*/*}" "${application%/*}" "${application}" "${application}/ticket-remote-spacetime-sidecar" || return $?
+    "${DEPLOYMENT_VALIDATE_LOCAL_TOOL}" artifact-component-receipt ticket_remote_spacetime_sidecar "${application}" \
+      "${ARBUZAS_RELEASE_ID}" "${ARBUZAS_RELEASE_SOURCE_SHA256}" > "${application}/manifest.json" || return $?
+    chmod 0644 "${application}/manifest.json" || return $?
+    "${DEPLOYMENT_VALIDATE_LOCAL_TOOL}" artifact-component-check ticket_remote_spacetime_sidecar "${application}" \
+      "${ARBUZAS_RELEASE_ID}" "${ARBUZAS_RELEASE_SOURCE_SHA256}" || return $?
+  fi
 }
 
 prepare_local_release_artifacts() {
@@ -4912,7 +4955,28 @@ load_remote_component_artifacts() {
         test \"\$status\" = 1
         grep -Fq \"usage: train-bundle\" /tmp/train-bundle-admission
       ' || exit \$?
-  "
+  " || return $?
+  local ticket_application="${REMOTE_RELEASES_ROOT}/${ARBUZAS_RELEASE_ID}/generated/artifacts/ticket_remote_spacetime_sidecar" ticket_expected=""
+  if array_contains ticket_remote_spacetime_sidecar ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"}; then
+    ticket_expected=" $(shell_quote "${ARBUZAS_RELEASE_ID}") $(shell_quote "${ARBUZAS_RELEASE_SOURCE_SHA256}")"
+  fi
+  remote_root_shell "
+    '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-component-check ticket_remote_spacetime_sidecar $(shell_quote "${ticket_application}")${ticket_expected} || exit \$?
+    tmp=\$(mktemp -d /tmp/arbuzas-ticket-sidecar-check.XXXXXX)
+    trap 'rm -rf -- \"\${tmp}\"' EXIT
+    runtime='node:26.9.0-bookworm-slim@sha256:582460f614631b59b824ac6020533b9bf339c7fdf3a6d7db31abb6b4065f0212'
+    timeout 30 docker run --rm --pull never --platform linux/amd64 --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+      --pids-limit 32 --memory 128m --memory-swap 128m --user 1001:1001 \
+      --mount $(shell_quote "type=bind,source=${ticket_application}/ticket-remote-spacetime-sidecar,target=/usr/local/bin/ticket-remote-spacetime-sidecar,readonly") \
+      --entrypoint node \"\${runtime}\" --check /usr/local/bin/ticket-remote-spacetime-sidecar || exit \$?
+    status=0
+    timeout 30 docker run --rm --pull never --platform linux/amd64 --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+      --pids-limit 32 --memory 128m --memory-swap 128m --user 1001:1001 \
+      --mount $(shell_quote "type=bind,source=${ticket_application}/ticket-remote-spacetime-sidecar,target=/usr/local/bin/ticket-remote-spacetime-sidecar,readonly") \
+      --entrypoint node \"\${runtime}\" /usr/local/bin/ticket-remote-spacetime-sidecar > \"\${tmp}/program\" 2>&1 || status=\$?
+    [[ \"\${status}\" == 2 ]] && grep -Fxq 'ticket_remote_spacetime_sidecar config error: TICKET_REMOTE_SPACETIME_DATABASE is required' \"\${tmp}/program\" || { echo 'Ticket sidecar did not run under the pinned runtime' >&2; exit 1; }
+  " || return $?
+
 }
 
 load_remote_release_images() {
@@ -5613,6 +5677,7 @@ validate_remote_ticket_remote_workload_health() {
   local remote_release_dir="$1"
   local ticket_hdr_declared=0
   local ticket_declared_services=''
+  local ticket_sidecar_health="if command -v node >/dev/null; then node -e 'fetch(\"http://127.0.0.1:9346/healthz\",{signal:AbortSignal.timeout(8000),redirect:\"manual\"}).then(r=>{if(!r.ok)throw Error();return r.json()}).then(b=>{if(b.status!==\"ok\")throw Error()}).catch(()=>process.exit(1))'; else curl -fsS http://127.0.0.1:9346/healthz | grep -F '\"status\":\"ok\"' >/dev/null; fi"
   local ticket_required_services=(ticket_phone_bridge ticket_remote_spacetime_sidecar ticket_remote ticket_remote_tunnel)
 
   if ! ticket_declared_services="$(remote_root_shell "
@@ -5639,7 +5704,7 @@ validate_remote_ticket_remote_workload_health() {
     "wait_until_ok compose exec -T ticket_remote sh -lc 'curl -fsS http://ticket_phone_bridge:9388/api/v1/health >/dev/null 2>/dev/null'" \
     ticket_phone_bridge ticket_remote
   validate_remote_probe "${remote_release_dir}" "ticket-remote Spacetime sidecar health" \
-    "wait_until_ok compose exec -T ticket_remote_spacetime_sidecar sh -lc 'curl -fsS http://127.0.0.1:9346/healthz | grep -F \"\\\"status\\\":\\\"ok\\\"\" >/dev/null'" \
+    "wait_until_ok compose exec -T ticket_remote_spacetime_sidecar sh -lc $(shell_quote "${ticket_sidecar_health}")" \
     ticket_remote_spacetime_sidecar ticket_remote
   if (( ticket_hdr_declared == 1 )); then
     validate_remote_probe "${remote_release_dir}" "ticket HDR transformer health" \
@@ -5761,6 +5826,7 @@ validate_remote_selected_smoke_health() {
   local require_current_link="${2:-0}"
   local selected_service_args=""
   local diagnostics_services=()
+  local ticket_sidecar_health="if command -v node >/dev/null; then node -e 'fetch(\"http://127.0.0.1:9346/healthz\",{signal:AbortSignal.timeout(8000),redirect:\"manual\"}).then(r=>{if(!r.ok)throw Error();return r.json()}).then(b=>{if(!Object.hasOwn(b,\"status\"))throw Error()}).catch(()=>process.exit(1))'; else curl -fsS http://127.0.0.1:9346/healthz | grep -F '\"status\"' >/dev/null; fi"
 
   if ! [[ "${ARBUZAS_FAST_SMOKE_TIMEOUT_SECONDS}" =~ ^[1-9][0-9]*$ ]]; then
     echo "ARBUZAS_FAST_SMOKE_TIMEOUT_SECONDS must be a positive integer" >&2
@@ -5909,7 +5975,7 @@ validate_remote_selected_smoke_health() {
         fi
         start_ticket_smoke_probe 'ticket phone bridge local health' \"compose exec -T ticket_phone_bridge sh -lc '/usr/local/bin/ticket-phone-bridge-health >/dev/null'\" || return 1
         start_ticket_smoke_probe 'Ticket Remote direct bridge health' \"compose exec -T ticket_remote sh -lc 'curl -fsS http://ticket_phone_bridge:9388/api/v1/health >/dev/null'\" || return 1
-        start_ticket_smoke_probe 'Ticket Remote Spacetime sidecar health' \"compose exec -T ticket_remote_spacetime_sidecar sh -lc 'curl -fsS http://127.0.0.1:9346/healthz | grep -F \\\"status\\\" >/dev/null'\" || return 1
+        start_ticket_smoke_probe 'Ticket Remote Spacetime sidecar health' $(shell_quote "compose exec -T ticket_remote_spacetime_sidecar sh -lc $(shell_quote "${ticket_sidecar_health}")") || return 1
         if printf '%s\\n' \"\${declared_services}\" | grep -Fxq ticket_hdr_transformer; then
           start_ticket_smoke_probe 'Ticket HDR transformer health' \"compose exec -T ticket_hdr_transformer sh -lc 'curl -fsS http://127.0.0.1:9352/healthz | grep -F \\\"jpeg-iso-21496-gainmap\\\" >/dev/null'\" || return 1
         fi
