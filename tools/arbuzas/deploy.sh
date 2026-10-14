@@ -5869,7 +5869,12 @@ validate_remote_ticket_remote_workload_health() {
       # Rust may lower these literal comparisons into machine instructions.
       # Prove the retired HTTP contract instead of searching executable bytes.
       for retired_route in request close; do
-        status=\$(curl -sS -o /dev/null -w \"%{http_code}\" -X POST \"http://127.0.0.1:9338/api/v1/control-code/\${retired_route}\")
+        if command -v curl >/dev/null; then
+          status=\$(curl -sS -o /dev/null -w \"%{http_code}\" -X POST \"http://127.0.0.1:9338/api/v1/control-code/\${retired_route}\")
+        else
+          headers=\$(wget -S -O /dev/null --post-data=\"\" \"http://127.0.0.1:9338/api/v1/control-code/\${retired_route}\" 2>&1) || true
+          status=\$(printf \"%s\\n\" \"\${headers}\" | sed -n \"s/^[[:space:]]*HTTP\\/[^ ]*[[:space:]]\\([0-9][0-9][0-9]\\).*/\\1/p\" | tail -1)
+        fi
         test \"\${status}\" = 410
       done
       grep -aF \"control_code_request\" \"\${binary}\" >/dev/null

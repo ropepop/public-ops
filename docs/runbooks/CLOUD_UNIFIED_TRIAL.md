@@ -19,11 +19,21 @@ Production cutover and its receiver/browser acceptance remain pending.
 | First shared-copy Ticket profile | **123.016332 s, failed** | Not measured | Not measured | Active Go tests and 108 browser tests passed; retained historical Go oracle was wrongly discovered as a current package. |
 | Corrected scoped Ticket profile | **42.363958 s** | Not measured | Not measured | Exit 0; current Go paths, real database membership/revocation journey, SDK/signing, database build and 108 browser tests. Warm caches; Go process tests from the first run were reused. |
 | Affected infrastructure profile | **198.948544 s** | Not measured | Not measured | Exit 0; real Go operator/ELF generation, artifact/selection/admission, archive, rollback, configuration and private mirror boundaries. Existing caches; no production effects. |
+| First public Go deployment | **105.946414 s, failed** | Not measured | Not measured | Source `a01fa62a`; actual Linux receiver passed, then an old curl-only retired-route check failed. Exact prior images restored; subsequent public 200/private-health 401 independently verified. |
+| Actual Alpine retired-route check | **0.765483 s** | Not measured | Not measured | Corrected source-generated check uses existing wget, requires both retired POST routes to return 410, and submits no phone action. |
+| Infrastructure profile after that correction | **196.540685 s** | Not measured | Not measured | Exit 0; no product, browser or database source changed. |
 
 The one-line test scope correction retains every active Go package and all
 original assertions without changing the historical oracle or product behavior.
 No physical action was submitted. These source checks do not establish runtime
 or cross-provider speed parity.
+
+The separate complete private Ticket TypeScript database candidate passed its
+cached typecheck/build/native-generation POC in **2.040467 s**: **0.923201 /
+0.817270 / 0.285926 s** respectively. Its actual bundle is 1,866,746 bytes;
+native generated output retains all 62 table names, 27 views and compound-index
+definitions. This is not runtime, populated migration, rollback or deployment
+acceptance; production still uses the existing database.
 
 ### Android Go/JVM source checkpoint
 
