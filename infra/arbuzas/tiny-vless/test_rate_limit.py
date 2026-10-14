@@ -11,7 +11,7 @@ import sys
 import tempfile
 
 
-NATIVE = Path(__file__).parent / "rust/target/release/tiny-vless-host-policy"
+NATIVE = Path(__file__).resolve().parents[3] / "tools/example.invalid/go/bin/tiny-vless-host-policy-native"
 
 
 FAKE_DOCKER = """#!/bin/sh

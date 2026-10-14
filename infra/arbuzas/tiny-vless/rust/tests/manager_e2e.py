@@ -16,6 +16,7 @@ from pathlib import Path
 import shutil
 import signal
 import sqlite3
+import struct
 import subprocess
 import sys
 import threading
@@ -265,15 +266,15 @@ def pending_encoding_case(command,source):
 
 
 def traced_stage(command, source, tick):
-    """Pause an owned Linux child at actual publication syscalls, without owner hooks."""
-    class Registers(ctypes.Structure):
-        _fields_=[(name,ctypes.c_ulonglong) for name in 'r15 r14 r13 r12 rbp rbx r11 r10 r9 r8 rax rcx rdx rsi rdi orig_rax rip cs eflags rsp ss fs_base gs_base ds es fs gs'.split()]
+    """Pause every thread of the owned process at actual publication syscalls."""
     libc=ctypes.CDLL(None,use_errno=True)
     libc.ptrace.restype=ctypes.c_long
     libc.ptrace.argtypes=[ctypes.c_uint,ctypes.c_int,ctypes.c_void_p,ctypes.c_void_p]
     def trace(request,pid,address=0,data=0):
         ctypes.set_errno(0)
         value=libc.ptrace(request,pid,ctypes.c_void_p(address),ctypes.c_void_p(data))
+        # Exit-group can remove another stopped thread before its resume.
+        if value==-1 and request==24 and ctypes.get_errno()==3:return value
         assert value!=-1 or ctypes.get_errno()==0,('ptrace',request,ctypes.get_errno())
         return value
     def path_at(pid,address):
@@ -293,43 +294,71 @@ def traced_stage(command, source, tick):
         os.execvp(command[0],[*command,'adopt','--source-dir',str(source)])
     os.close(out_write);os.close(err_write)
     _,status=os.waitpid(pid,0);assert os.WIFSTOPPED(status)
-    trace(0x4200,pid,0,1)  # syscall-stop flag, only this helper-owned child
-    entering=True;published=None;pending=None;closing=False;count=0;writable_publications=0
+    trace(0x4200,pid,0,1|8)  # syscall-stop flag and only this process's cloned threads
+    threads={pid};unassociated=set();entered={};final_status=None;pending=None;count=0;writable_publications=0
+    trace(24,pid)
     try:
-        while True:
-            trace(24,pid)
-            _,status=os.waitpid(pid,0)
-            if os.WIFEXITED(status) or os.WIFSIGNALED(status):break
-            if os.WSTOPSIG(status)!=signal.SIGTRAP|0x80:continue
-            registers=Registers();trace(12,pid,0,ctypes.addressof(registers))
-            if entering:
-                number=registers.orig_rax
-                closing=number==3 and pending is not None and registers.rdi==pending[1]
-                address={82:registers.rsi,264:registers.r10,316:registers.r10,87:registers.rdi,263:registers.rsi}.get(number)
-                published=path_at(pid,address) if address else None
-                if published not in {Path(dest) for _,dest,_ in FILES}|{POLICY}:published=None
-                # Launcher unlinks precede restoration publication in both owners.
-                if number in (87,263) and published!=POLICY:published=None
-            else:
-                if published is not None and registers.rax==0:
-                    writer=None
-                    for descriptor in Path(f'/proc/{pid}/fd').iterdir():
-                        try:
-                            target=Path(os.readlink(descriptor))
-                            flags=next(line for line in Path(f'/proc/{pid}/fdinfo/{descriptor.name}').read_text().splitlines() if line.startswith('flags:'))
-                        except (OSError,StopIteration):continue
-                        if target==published and int(flags.split()[1],8)&3:
-                            writer=int(descriptor.name);break
-                    if writer is None:tick(published);count+=1
-                    else:pending=(published,writer);writable_publications+=1
-                elif closing and registers.rax==0:
-                    tick(pending[0]);count+=1;pending=None
-            entering=not entering
+        while threads:
+            tid,status=os.waitpid(-1,0x40000000)
+            if tid not in threads:
+                # A cloned thread's initial stop can precede its parent's event.
+                assert status==(signal.SIGSTOP<<8)|0x7f,('unexpected trace child',tid,status)
+                identity=Path(f'/proc/{tid}/status').read_text()
+                assert f'Tgid:\t{pid}\n' in identity and f'TracerPid:\t{os.getpid()}\n' in identity,('unexpected trace child',tid)
+                threads.add(tid);unassociated.add(tid)
+                continue
+            assert tid in threads,('unexpected trace child',tid)
+            if os.WIFEXITED(status) or os.WIFSIGNALED(status):
+                threads.remove(tid);entered.pop(tid,None)
+                if tid==pid:final_status=status
+                continue
+            event=status>>16
+            if event==3:
+                child=ctypes.c_ulonglong();trace(0x4201,tid,0,ctypes.addressof(child))
+                assert f'Tgid:\t{pid}\n' in Path(f'/proc/{child.value}/status').read_text()
+                assert child.value not in threads or child.value in unassociated,('duplicate trace child',child.value)
+                threads.add(child.value)
+                if child.value in unassociated:
+                    unassociated.remove(child.value);trace(24,child.value)
+            elif os.WSTOPSIG(status)==signal.SIGTRAP|0x80:
+                information=ctypes.create_string_buffer(88)
+                trace(0x420e,tid,ctypes.sizeof(information),ctypes.addressof(information))
+                raw=information.raw;operation=raw[0];arch=struct.unpack_from('=I',raw,4)[0]
+                assert arch in (0xc000003e,0xc00000b7),('unsupported syscall architecture',arch)
+                arm=arch==0xc00000b7
+                if operation==1:
+                    number=struct.unpack_from('=Q',raw,24)[0];arguments=struct.unpack_from('=6Q',raw,32)
+                    closing=number==(57 if arm else 3) and pending is not None and arguments[0]==pending[1]
+                    addresses={38:arguments[3],276:arguments[3],35:arguments[1]} if arm else {82:arguments[1],264:arguments[3],316:arguments[3],87:arguments[0],263:arguments[1]}
+                    address=addresses.get(number);published=path_at(tid,address) if address else None
+                    if published not in {Path(dest) for _,dest,_ in FILES}|{POLICY}:published=None
+                    if number in ((35,) if arm else (87,263)) and published!=POLICY:published=None
+                    entered[tid]=(published,closing)
+                elif operation==2:
+                    published,closing=entered.pop(tid,(None,False));result=struct.unpack_from('=q',raw,24)[0]
+                    if published is not None and result==0:
+                        writer=None
+                        for descriptor in Path(f'/proc/{pid}/fd').iterdir():
+                            try:
+                                target=Path(os.readlink(descriptor))
+                                flags=next(line for line in Path(f'/proc/{pid}/fdinfo/{descriptor.name}').read_text().splitlines() if line.startswith('flags:'))
+                            except (OSError,StopIteration):continue
+                            if target==published and int(flags.split()[1],8)&3:writer=int(descriptor.name);break
+                        if writer is None:tick(published);count+=1
+                        else:pending=(published,writer);writable_publications+=1
+                    elif closing and result==0:tick(pending[0]);count+=1;pending=None
+                else:raise AssertionError(('unexpected syscall stop',operation))
+            trace(24,tid)
     finally:
-        if not (os.WIFEXITED(status) or os.WIFSIGNALED(status)):
-            os.kill(pid,signal.SIGKILL);os.waitpid(pid,0)
+        if final_status is None:
+            os.kill(pid,signal.SIGKILL)
+            while threads:
+                tid,status=os.waitpid(-1,0x40000000)
+                if os.WIFEXITED(status) or os.WIFSIGNALED(status):threads.discard(tid)
+    assert not unassociated,('unassociated trace children',sorted(unassociated))
+    assert final_status is not None
     with os.fdopen(out_read,'rb') as out,os.fdopen(err_read,'rb') as err:
-        return os.waitstatus_to_exitcode(status),out.read(),err.read(),count,writable_publications
+        return os.waitstatus_to_exitcode(final_status),out.read(),err.read(),count,writable_publications
 
 
 def stage_timer_case(command,source,old_source,policy,failure=False):

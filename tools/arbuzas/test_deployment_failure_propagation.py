@@ -380,9 +380,9 @@ printf 'status=%s\n' "$status"
         "tiny-vless-manager", "tiny-vless-host-policy", "tiny-vless-source.sha256", "tiny-vless-binaries.sha256")}
     for name, payload in tiny_payloads.items():
         (native_inputs / name).write_bytes(payload)
-    tiny_source = root / "release/infra/example.invalid/tiny-vless/rust"
+    tiny_source = root / "release/tools/example.invalid/go/cmd/tiny-vless-manager"
     tiny_source.mkdir(parents=True)
-    (tiny_source / "Cargo.toml").write_text("staged Tiny source\n")
+    (tiny_source / "main.go").write_text("staged Tiny Go source\n")
     result = run(["config_tools_names", "prepare_local_release_artifacts"], common + f"NATIVE_INPUTS={shlex.quote(str(native_inputs))}\n" + """
 VALIDATION_PROFILE=standard TARGETED_MODE=1 VALIDATE_TINY_VLESS=0
 targeted_service_selected() { return 1; }
@@ -395,7 +395,7 @@ build_local_native_tools() {
     if [[ -f "$NATIVE_INPUTS/$program" ]]; then cp "$NATIVE_INPUTS/$program" "$destination/$program"
     else printf 'prior operator\n' > "$destination/$program"; fi
   done
-  if [[ "$source" == */tiny-vless/rust ]]; then cp "$NATIVE_INPUTS/"*.sha256 "$destination/"; fi
+  if [[ " $* " == *' tiny-vless-manager '* ]]; then cp "$NATIVE_INPUTS/"*.sha256 "$destination/"; fi
 }
 run_timed_phase build_images prepare_local_release_artifacts
 """, root)

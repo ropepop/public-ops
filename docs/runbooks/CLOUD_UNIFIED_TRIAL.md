@@ -17,8 +17,11 @@ private credentials, session and persistent lock keep their original boundaries.
 
 | Current operation | Mac seconds | Cursor seconds | Scope/result |
 | --- | ---: | ---: | --- |
-| Satiksme setup after source retirement | 1.412846 | Not measured | Existing owner; no Rust/WASM/CMake requirement |
-| Complete current Satiksme check | 9.081683 | Not measured | Go, shared auth, original nine Riga/DST assertions, catalog/live and browser owners; warm dependencies |
+| Satiksme setup after source retirement, warm | 1.412846 | 1.216923 | Existing owner; no Rust/WASM/CMake requirement |
+| First current-toolchain Satiksme setup | Not measured | 5.094801 | Cursor includes the Go 1.27.2 download; not a warm comparison |
+| Complete current Satiksme check | 9.081683 | 122.279112 | Both passed; Mac warm, Cursor's first Go 1.27.2 profile; warm cloud profile remains unmeasured |
+| Six native and six Linux program builds, cached | 8.126722 | 3.599834 | Same consumed source and Go 1.27.2; whole ordinary command; single observations |
+| First current-toolchain native and Linux build | Not measured | 51.932238 | No downloads reported; cold compiler-cache explanation is inferred |
 | Combined standard deployment | 76.680966 | Not measured | Four selected services; 35,772,021-byte archive; all checks passed |
 | Artifact build | 7.852 | Not measured | Nested phase; two logical app packages |
 | Upload phase | 10.161 | Not measured | Nested phase, includes transfer-owner overhead; not pure wire throughput |
@@ -61,6 +64,17 @@ rollback was also refused before effects: the Tuvumā-only target had no
 Kontrole image. Each original component epoch then restored successfully.
 These failures remain failures, not passing deployment clocks. Mac package
 uploads below 30 seconds do not establish cloud upload or ±10% provider parity.
+
+The October 14 23:30–23:36Z Cursor measurement used clean `ce958b2b`, Go
+1.27.2, Node 26.9.0 and Spacetime CLI 2.6.0. Setup, the complete scoped
+profile and both builds exited successfully. The second now-cached build took
+3.599834 seconds versus the Mac's same-source 8.126722 seconds, 55.7% faster.
+Both clocks include the six native and six Linux program builds; build-time
+version stamps differ. Public SDK and Arrow assets match exactly. The existing
+Docker process and clean checkout were preserved, and owned fixtures were
+removed. This measurement did not deploy, publish Git changes or perform phone
+actions. The first profile and first build remain separate startup observations;
+they do not establish warm development-check parity.
 
 ### Tiny native Go readiness
 

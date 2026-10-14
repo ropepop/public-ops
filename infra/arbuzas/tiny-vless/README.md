@@ -55,16 +55,22 @@ The current-source contract builds both native programs into each release's
 firewall launchers share one policy program at
 `/usr/local/libexec/tiny-vless-host-policy`; the manager snapshots and restores
 that program together with the launchers. Its existing lock and database paths
-stay unchanged. Retained historical releases without a Rust manifest use only
-their frozen Python manager for explicit rollback, until those releases retire.
+stay unchanged. Retained Rust releases admit their own source-bound prebuilt
+pair; older releases without a native manifest use their frozen Python manager
+for explicit rollback, until those releases retire.
 
-## Inactive Go checkpoint
+## Go development and deployment
 
-The prepared replacement source is in `tools/example.invalid/go/cmd/tiny-vless-manager`
+The manager and policy source is in `tools/example.invalid/go/cmd/tiny-vless-manager`
 and `tiny-vless-host-policy`, using the existing ops Go module and pinned pure-Go
-SQLite backup driver. Deployment, receipts and launchers still select the current
-Rust programs. Native AMD64 process/publication and real network-kernel proof
-must pass before switching that owner; the prior ARM process receipt is separate.
+SQLite backup driver. The existing Go Makefile builds native development programs
+and static Linux AMD64 release programs on the active Mac or cloud machine.
+The server validates the existing source/binary receipts, installs and runs them;
+it does not compile. The existing six manager actions, timer/firewall launchers,
+pending rollback record and separate VPN project remain unchanged. Native AMD64
+process/publication and fresh-namespace tc/firewall checks passed before this
+route changed. Actual live VPN rollout and retained-release rollback remain
+separate acceptance steps; Rust/C source is retained until those pass.
 
 ## Host integrations
 

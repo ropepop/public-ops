@@ -476,20 +476,15 @@ build_deployment_validator() {
 
 build_local_native_tools() {
   (
-    local source="$1" destination="$2" package=arbuzas-tools context="" context_q="" source_archive="" program="" target=""
+    local source="$1" destination="$2" package=arbuzas-tools context="" context_q="" source_archive="" source_hash="" program="" target=""
     shift 2
     build_deployment_validator || exit $?
     (( $# > 0 )) || exit 2
-    local -a rust_programs=() go_programs=()
     for program in "$@"; do
       case "${program}" in
         arbuzas-qbittorrent-config|arbuzas-cloudflared-config|arbuzas-release-env|arbuzas-tailscale-route|arbuzas-jellyfin-bootstrap|arbuzas-qbittorrent-storage|arbuzas-deployment-validate|arbuzas-public-validate|arbuzas-netdata-dashboard|arbuzas-meshcentral-renew-cert|arbuzas-ticket-phone-bridge|arbuzas-qbittorrent-runtime|arbuzas-docker-gc) ;;
-        tiny-vless-manager|tiny-vless-host-policy) package=tiny-vless-host-policy ;;
+        tiny-vless-manager|tiny-vless-host-policy) package=tiny-vless-go ;;
         *) echo 'Unsupported native artifact program' >&2; exit 2 ;;
-      esac
-      case "${program}" in
-        arbuzas-qbittorrent-config|arbuzas-cloudflared-config|arbuzas-release-env|arbuzas-tailscale-route|arbuzas-jellyfin-bootstrap|arbuzas-qbittorrent-storage|arbuzas-deployment-validate|arbuzas-public-validate|arbuzas-docker-gc|arbuzas-netdata-dashboard|arbuzas-meshcentral-renew-cert|arbuzas-ticket-phone-bridge|arbuzas-qbittorrent-runtime) go_programs+=("${program}") ;;
-        *) rust_programs+=("${program}") ;;
       esac
     done
     context="$(mktemp -d "${TMPDIR:-/tmp}/arbuzas-native-source.XXXXXX")" || exit $?
@@ -498,18 +493,11 @@ build_local_native_tools() {
     trap 'exit 130' INT
     trap 'exit 143' TERM
     source_archive="${context}/source.tar"
-    config_tools_prepare_source "${source_archive}" "${source}" "${package}" >/dev/null || exit $?
+    source_hash="$(config_tools_prepare_source "${source_archive}" "${source}" "${package}")" || exit $?
     tar -xf "${source_archive}" -C "${context}" || exit $?
     rm -f -- "${source_archive}" || exit $?
     mkdir -p "${destination}" || exit $?
-    if (( ${#rust_programs[@]} > 0 )); then
-      (( ${#go_programs[@]} == 0 )) || exit 2
-      local_docker buildx version >/dev/null || { echo 'Active-machine native builds require the Docker Buildx plugin' >&2; exit 1; }
-      local_docker buildx build --builder default --platform linux/amd64 \
-        --build-arg "ARBUZAS_NATIVE_PACKAGE=${package}" --build-arg "ARBUZAS_NATIVE_BINS=${rust_programs[*]}" \
-        --output "type=local,dest=${destination}" "${context}" >&2 || exit $?
-    fi
-    for program in ${go_programs[@]+"${go_programs[@]}"}; do
+    for program in "$@"; do
       target="build-${program}-linux"
       [[ "${program}" != arbuzas-deployment-validate ]] || target=build-validator-linux
       MAKEFLAGS= MAKEFILES= MFLAGS= GNUMAKEFLAGS= make --silent --no-print-directory -C "${context}/go" "${target}" >&2 || exit $?
@@ -518,6 +506,19 @@ build_local_native_tools() {
     local -a programs=()
     for program in "$@"; do programs+=("${destination}/${program}"); done
     "${DEPLOYMENT_VALIDATE_LOCAL_TOOL}" artifact-native "${programs[@]}" || exit $?
+    if [[ "${package}" == tiny-vless-go ]]; then
+      python3 - "${destination}" "${source_hash}" <<'PY' || exit $?
+import hashlib, sys
+from pathlib import Path
+root = Path(sys.argv[1])
+(root / 'tiny-vless-source.sha256').write_text(sys.argv[2] + '\n')
+(root / 'tiny-vless-binaries.sha256').write_text(''.join(
+    hashlib.sha256((root / name).read_bytes()).hexdigest() + '  ' + name + '\n'
+    for name in ('tiny-vless-manager', 'tiny-vless-host-policy')))
+for name in ('tiny-vless-source.sha256', 'tiny-vless-binaries.sha256'):
+    (root / name).chmod(0o644)
+PY
+    fi
   )
 }
 
@@ -1339,7 +1340,7 @@ root, archive = Path(sys.argv[1]), Path(sys.argv[2])
 if root.is_symlink() or not root.is_dir():
     raise SystemExit('unsupported configuration source entry')
 rows = []
-if sys.argv[3] == 'arbuzas-tools':
+if sys.argv[3] in ('arbuzas-tools', 'tiny-vless-go'):
     go = root / 'go' if (root / 'go').exists() or (root / 'go').is_symlink() else root
     paths = [go / 'go.mod', go / 'go.sum', go / 'Makefile']
     commands = ('arbuzas-deployment-validate', 'arbuzas-qbittorrent-config',
@@ -1349,9 +1350,13 @@ if sys.argv[3] == 'arbuzas-tools':
                 'arbuzas-docker-gc', 'arbuzas-netdata-dashboard',
                 'arbuzas-meshcentral-renew-cert', 'arbuzas-ticket-phone-bridge',
                 'arbuzas-qbittorrent-runtime')
+    if sys.argv[3] == 'tiny-vless-go':
+        commands = ('tiny-vless-manager', 'tiny-vless-host-policy')
     directories = [go / 'cmd' / name for name in commands]
+    parents = [go, go / 'cmd']
     directories.append(go / 'internal' / 'configutil')
-    for parent in (go, go / 'cmd', go / 'internal', *directories):
+    parents.append(go / 'internal')
+    for parent in (*parents, *directories):
         mode = parent.lstat().st_mode
         if stat.S_ISLNK(mode) or not stat.S_ISDIR(mode):
             raise SystemExit('unsupported configuration source entry')
@@ -2136,15 +2141,45 @@ prepare_remote_tiny_vless_native_at_source() {
   remote_script+=$'\n'
   remote_script+="$(cat <<'REMOTE_TINY_NATIVE'
 source_dir=$(readlink -f "$source_dir")
-[[ -d "$source_dir" && ! -L "$source_dir/rust" ]] || exit 1
-for path in Cargo.toml Cargo.lock src/main.rs src/manager.rs; do
-  [[ -f "$source_dir/rust/$path" && ! -L "$source_dir/rust/$path" ]] || exit 1
-done
-[[ -z $(find "$source_dir/rust/src" -type l -print -quit) ]] || exit 1
+[[ -d "$source_dir" ]] || exit 1
 release_root=$(dirname "$(dirname "$(dirname "$source_dir")")")
 native_root="$release_root/generated/native"
 [[ ! -L "$release_root/generated" && ! -L "$native_root" ]] || exit 1
-source_hash=$(cd "$source_dir/rust" && { printf '%s\n' rust:1.94-bookworm; sha256sum Cargo.toml Cargo.lock; find src -type f -print0 | sort -z | xargs -0 sha256sum; } | sha256sum | cut -d' ' -f1)
+go_root="$release_root/tools/example.invalid/go"
+# Retained Cargo source must not select the old producer in a current Go release.
+if [[ -f "$go_root/Makefile" ]] && grep -Eq '^OPS_PROGRAMS[[:space:]]*:=[^#]*[[:space:]]tiny-vless-manager([[:space:]]|$)' "$go_root/Makefile"; then
+  source_hash=$(python3 - "$go_root" <<'PY'
+import hashlib, stat, sys
+from pathlib import Path
+root = Path(sys.argv[1])
+directories = [root / 'cmd' / name for name in ('tiny-vless-manager', 'tiny-vless-host-policy')]
+directories.append(root / 'internal' / 'configutil')
+for parent in (root.parent.parent, root.parent, root, root / 'cmd', root / 'internal', *directories):
+    if not stat.S_ISDIR(parent.lstat().st_mode) or parent.is_symlink():
+        raise SystemExit('unsupported configuration source entry')
+paths = [root / name for name in ('go.mod', 'go.sum', 'Makefile')]
+for directory in directories:
+    for path in sorted(directory.iterdir()):
+        if path.name.endswith('_test.go'): continue
+        if path.suffix != '.go': raise SystemExit('unsupported configuration source entry')
+        paths.append(path)
+digest = hashlib.sha256()
+for path in sorted(paths):
+    if not stat.S_ISREG(path.lstat().st_mode) or path.is_symlink():
+        raise SystemExit('unsupported configuration source entry')
+    digest.update(('go/' + path.relative_to(root).as_posix()).encode() + b'\0')
+    digest.update(hashlib.sha256(path.read_bytes()).digest())
+print(digest.hexdigest())
+PY
+  ) || exit $?
+else
+  [[ ! -L "$source_dir/rust" ]] || exit 1
+  for path in Cargo.toml Cargo.lock src/main.rs src/manager.rs; do
+    [[ -f "$source_dir/rust/$path" && ! -L "$source_dir/rust/$path" ]] || exit 1
+  done
+  [[ -z $(find "$source_dir/rust/src" -type l -print -quit) ]] || exit 1
+  source_hash=$(cd "$source_dir/rust" && { printf '%s\n' rust:1.94-bookworm; sha256sum Cargo.toml Cargo.lock; find src -type f -print0 | sort -z | xargs -0 sha256sum; } | sha256sum | cut -d' ' -f1)
+fi
 cache_valid() {
   local root="${1:-$native_root}" strict_owner="${2:-1}"
   [[ -f "$root/tiny-vless-source.sha256" && ! -L "$root/tiny-vless-source.sha256" && $(cat "$root/tiny-vless-source.sha256") == "$source_hash" ]] || return 1
@@ -2201,10 +2236,13 @@ run_remote_tiny_vless_manager_at_source() {
   source_kind="$(remote_shell "
     [[ -d $(shell_quote "${source_dir}") ]] || exit 1
     manifest=$(shell_quote "${source_dir}/rust/Cargo.toml")
+    go_recipe=$(shell_quote "${source_dir%/infra/example.invalid/tiny-vless}/tools/example.invalid/go/Makefile")
     if [[ -L \"\${manifest}\" || ( -e \"\${manifest}\" && ! -f \"\${manifest}\" ) ]]; then
       echo 'invalid tiny-vless native manifest in release' >&2
       exit 1
-    elif [[ -f \"\${manifest}\" ]]; then
+    elif [[ -f \"\${manifest}\" ]] || {
+      [[ -f \"\${go_recipe}\" ]] && grep -Eq '^OPS_PROGRAMS[[:space:]]*:=[^#]*[[:space:]]tiny-vless-manager([[:space:]]|$)' \"\${go_recipe}\"
+    }; then
       printf '%s\\n' native
     else
       [[ -f $(shell_quote "${source_dir}/manage.py") && ! -L $(shell_quote "${source_dir}/manage.py") ]] || exit 1
@@ -3250,6 +3288,7 @@ qbittorrent_deployment_selected() {
 }
 
 stabilize_remote_declared_docker_no_swap_limits() {
+  if (( TARGETED_MODE == 1 && ${#COMPOSE_TARGET_SERVICES[@]} == 0 )); then return 0; fi
   remote_root_command "
     command -v docker >/dev/null 2>&1 || { echo 'docker is required to stabilize declared no-swap limits' >&2; exit 1; }
     command -v systemctl >/dev/null 2>&1 || { echo 'systemctl is required to stabilize declared no-swap limits' >&2; exit 1; }
@@ -5007,8 +5046,8 @@ prepare_local_release_artifacts() {
   [[ "${VALIDATION_PROFILE}" == fast ]] || programs+=(arbuzas-docker-gc)
   if (( TARGETED_MODE == 0 )) || targeted_service_selected meshcentral; then programs+=(arbuzas-meshcentral-renew-cert); fi
   build_local_native_tools "${ARBUZAS_RELEASE_DIR}/tools/example.invalid/go" "${LOCAL_NATIVE_ARTIFACT_DIR}" "${programs[@]}" || return $?
-  if [[ -f "${ARBUZAS_RELEASE_DIR}/infra/example.invalid/tiny-vless/rust/Cargo.toml" ]]; then
-    build_local_native_tools "${ARBUZAS_RELEASE_DIR}/infra/example.invalid/tiny-vless/rust" "${LOCAL_NATIVE_ARTIFACT_DIR}" tiny-vless-manager tiny-vless-host-policy || return $?
+  if [[ -f "${ARBUZAS_RELEASE_DIR}/tools/example.invalid/go/cmd/tiny-vless-manager/main.go" ]]; then
+    build_local_native_tools "${ARBUZAS_RELEASE_DIR}/tools/example.invalid/go" "${LOCAL_NATIVE_ARTIFACT_DIR}" tiny-vless-manager tiny-vless-host-policy || return $?
   fi
   build_local_release_images || return $?
   build_local_component_artifacts || return $?
@@ -5218,7 +5257,9 @@ activate_remote_release_services() {
   if (( TARGETED_MODE == 1 )); then
     remote_root_shell "
       $(compose_image_admission_script)
-      require_release_images '${remote_release_dir}'${non_tunnel_service_args}${tunnel_service_args} || exit \$?
+      if [[ -n '${non_tunnel_service_args}${tunnel_service_args}' ]]; then
+        require_release_images '${remote_release_dir}'${non_tunnel_service_args}${tunnel_service_args} || exit \$?
+      fi
       sudo -n ln -sfn '${remote_release_dir}' '${REMOTE_CURRENT_LINK}'
       cd '${REMOTE_CURRENT_LINK}'
       if [[ -n '${non_tunnel_service_args}' ]]; then
@@ -6617,6 +6658,10 @@ rollback_remote_release() {
   remote_root_shell "
     [[ -f '${remote_release_dir}/release.env' ]] || { echo 'missing release bundle: ${remote_release_dir}' >&2; exit 1; }
     [[ -f '${remote_release_dir}/infra/example.invalid/docker/compose.yml' ]] || { echo 'missing rollback Compose file: ${remote_release_dir}' >&2; exit 1; }
+    if [[ -z '${rollback_service_args}${rollback_tunnel_service_args}' ]]; then
+      sudo -n ln -sfn '${remote_release_dir}' '${REMOTE_CURRENT_LINK}'
+      exit 0
+    fi
     if [[ '${VALIDATE_TUVUMA}' == '1' ]]; then export COMPOSE_PROFILES=tuvuma-preview; fi
     target_compose_args=(docker compose --project-name example.invalid --env-file '${remote_release_dir}/release.env' -f '${remote_release_dir}/infra/example.invalid/docker/compose.yml')
     declared_services=\$("\${target_compose_args[@]}" config --services)
@@ -6654,7 +6699,7 @@ rollback_remote_release() {
       fi
     done
     $(compose_image_admission_script)
-    require_release_images '${remote_release_dir}' \"\${rollback_services[@]}\" \"\${rollback_tunnel_services[@]}\" || exit \$?
+    require_release_images '${remote_release_dir}' \${rollback_services[@]+\"\${rollback_services[@]}\"} \${rollback_tunnel_services[@]+\"\${rollback_tunnel_services[@]}\"} || exit \$?
     sudo -n ln -sfn '${remote_release_dir}' '${REMOTE_CURRENT_LINK}'
     cd '${REMOTE_CURRENT_LINK}'
     compose_args=(docker compose --project-name example.invalid --env-file '${REMOTE_CURRENT_LINK}/release.env' -f '${REMOTE_CURRENT_LINK}/infra/example.invalid/docker/compose.yml')
@@ -6677,7 +6722,7 @@ rollback_remote_release() {
       if (( \${#rollback_tunnel_services[@]} > 0 )); then
         \"\${compose_args[@]}\" up -d --no-build --pull never --force-recreate --no-deps \"\${rollback_tunnel_services[@]}\"
       fi
-      for absent_service in \"\${absent_rollback_services[@]}\"; do
+      for absent_service in \${absent_rollback_services[@]+\"\${absent_rollback_services[@]}\"}; do
         absent_container_ids=\$(docker ps -aq \
           --filter 'label=com.docker.compose.project=example.invalid' \
           --filter \"label=com.docker.compose.service=\${absent_service}\")

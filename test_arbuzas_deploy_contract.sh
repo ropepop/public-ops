@@ -21,7 +21,7 @@ QBITTORRENT_RUNBOOK_PATH="${REPO_ROOT}/docs/runbooks/QBITTORRENT_TAILSCALE.md"
 JELLYFIN_BOOTSTRAP_PATH="${REPO_ROOT}/tools/example.invalid/go/cmd/arbuzas-jellyfin-bootstrap/main.go"
 TINY_VLESS_ROOT="${REPO_ROOT}/infra/example.invalid/tiny-vless"
 TINY_VLESS_COMPOSE_PATH="${TINY_VLESS_ROOT}/docker-compose.yml"
-TINY_VLESS_MANAGER_PATH="${TINY_VLESS_ROOT}/rust/src/manager.rs"
+TINY_VLESS_MANAGER_PATH="${REPO_ROOT}/tools/example.invalid/go/cmd/tiny-vless-manager/main.go"
 TINY_VLESS_CLEARNET_INSTALLER_PATH="${REPO_ROOT}/tools/example.invalid/configure_tiny_vless_clearnet_sub.py"
 TINY_VLESS_MOBILITY_CONFIGURATOR_PATH="${REPO_ROOT}/tools/example.invalid/configure_tiny_vless_mobility.py"
 TINY_VLESS_KARING_CONFIGURATOR_PATH="${REPO_ROOT}/tools/example.invalid/configure_tiny_vless_karing_compat.py"
@@ -73,8 +73,7 @@ fi
 for tiny_vless_file in \
   "${TINY_VLESS_COMPOSE_PATH}" \
   "${TINY_VLESS_MANAGER_PATH}" \
-  "${TINY_VLESS_ROOT}/rust/Cargo.toml" \
-  "${TINY_VLESS_ROOT}/rust/Cargo.lock" \
+  "${REPO_ROOT}/tools/example.invalid/go/cmd/tiny-vless-host-policy/main.go" \
   "${TINY_VLESS_CLEARNET_INSTALLER_PATH}" \
   "${TINY_VLESS_MOBILITY_CONFIGURATOR_PATH}" \
   "${TINY_VLESS_KARING_CONFIGURATOR_PATH}" \
@@ -92,30 +91,23 @@ for tiny_vless_file in \
   fi
 done
 
-cargo build --locked --release --manifest-path "${TINY_VLESS_ROOT}/rust/Cargo.toml" \
-  --bin tiny-vless-manager --bin tiny-vless-host-policy -j1
+make -C "${REPO_ROOT}/tools/example.invalid/go" build-tiny-vless-manager build-tiny-vless-host-policy
 
 python3 - "${SCRIPT_PATH}" "${COMPOSE_PATH}" "${TINY_VLESS_COMPOSE_PATH}" "${TINY_VLESS_MANAGER_PATH}" "${TINY_VLESS_CLEARNET_INSTALLER_PATH}" "${TINY_VLESS_MOBILITY_CONFIGURATOR_PATH}" "${TINY_VLESS_KARING_CONFIGURATOR_PATH}" "${TINY_VLESS_MOBILITY_TEST_PATH}" "${TINY_VLESS_SUSTAINED_TEST_PATH}" <<'PY_TINY_VLESS_CONTRACT'
 from pathlib import Path
 import subprocess
 import sys
-import tomllib
 
 script = Path(sys.argv[1]).read_text(encoding="utf-8")
 main_compose = Path(sys.argv[2]).read_text(encoding="utf-8")
 tiny_compose = Path(sys.argv[3]).read_text(encoding="utf-8")
 tiny_root = Path(sys.argv[3]).parent
-native_manager = tiny_root / "rust/target/release/tiny-vless-manager"
+native_manager = tiny_root.parents[2] / "tools/example.invalid/go/bin/tiny-vless-manager-native"
 clearnet_installer = Path(sys.argv[5]).read_text(encoding="utf-8")
 mobility_configurator = Path(sys.argv[6]).read_text(encoding="utf-8")
 karing_configurator = Path(sys.argv[7]).read_text(encoding="utf-8")
 mobility_test = Path(sys.argv[8]).read_text(encoding="utf-8")
 sustained_test = Path(sys.argv[9]).read_text(encoding="utf-8")
-manifest = tomllib.loads((tiny_root / "rust/Cargo.toml").read_text())
-if {item["name"]: item["path"] for item in manifest["bin"]} != {
-    "tiny-vless-manager": "src/manager.rs", "tiny-vless-host-policy": "src/main.rs",
-}:
-    raise SystemExit("tiny-VLESS source bundle does not build both native owners")
 for action, label in (("rate-limit", "tiny-vless-rate-limit"), ("abuse-blocks", "tiny-vless-abuse-blocks")):
     launcher = tiny_root / "host" / label
     if launcher.read_text() != f'#!/bin/sh\nexec /usr/local/libexec/tiny-vless-host-policy {action} "$@"\n':

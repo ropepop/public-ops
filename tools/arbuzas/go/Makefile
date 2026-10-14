@@ -7,7 +7,7 @@ export GOFLAGS :=
 export GOWORK := off
 export GOAMD64 := v1
 
-OPS_PROGRAMS := arbuzas-qbittorrent-config arbuzas-cloudflared-config arbuzas-release-env arbuzas-tailscale-route arbuzas-jellyfin-bootstrap arbuzas-qbittorrent-storage arbuzas-public-validate arbuzas-docker-gc arbuzas-netdata-dashboard arbuzas-meshcentral-renew-cert arbuzas-ticket-phone-bridge arbuzas-qbittorrent-runtime
+OPS_PROGRAMS := arbuzas-qbittorrent-config arbuzas-cloudflared-config arbuzas-release-env arbuzas-tailscale-route arbuzas-jellyfin-bootstrap arbuzas-qbittorrent-storage arbuzas-public-validate arbuzas-docker-gc arbuzas-netdata-dashboard arbuzas-meshcentral-renew-cert arbuzas-ticket-phone-bridge arbuzas-qbittorrent-runtime tiny-vless-manager tiny-vless-host-policy
 OPS_NATIVE_TARGETS := $(addprefix build-,$(OPS_PROGRAMS))
 OPS_LINUX_TARGETS := $(addsuffix -linux,$(OPS_NATIVE_TARGETS))
 .PHONY: $(OPS_NATIVE_TARGETS) $(OPS_LINUX_TARGETS)
@@ -36,7 +36,7 @@ build-validator-linux:
 
 test: build
 	go vet ./cmd/...
-	go test ./cmd/arbuzas-public-validate ./cmd/arbuzas-jellyfin-bootstrap ./cmd/arbuzas-docker-gc
+	go test ./cmd/arbuzas-public-validate ./cmd/arbuzas-jellyfin-bootstrap ./cmd/arbuzas-docker-gc ./cmd/tiny-vless-manager
 	python3 test_memory_report.py bin/arbuzas-memory-report-native
 
 build-release-source:

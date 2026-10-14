@@ -542,7 +542,6 @@ for component in $components; do
       docker image save --help | grep -Fq -- '--platform' || { echo 'Local image artifacts require a Docker client with image save --platform support.' >&2; exit 1; }
       requests_prepare
       npm_prepare infra/example.invalid/netdata/web-client
-      cargo_prepare infra/example.invalid/tiny-vless/rust
       cargo_prepare workloads/shared-rust/telegramweb ;;
     automation) ;;
     pixel-android|pixel-runtime|pixel-access|pixel-tools)

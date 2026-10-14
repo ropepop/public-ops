@@ -67,7 +67,7 @@ def function(text, name):
     return text[start:end]
 
 
-def run_fixture(source, root, bin_dir, state, mode, snapshot, check=True, privilege="sudo"):
+def run_fixture(source, root, bin_dir, state, mode, snapshot, check=True, privilege="sudo", selected=None):
     names = ['remote_target','run_ssh','remote_root_shell','rollback_remote_release']
     if mode.startswith('remote_'):
         names += ['remote_shell', 'remote_inline_shell', 'remote_root_command']
@@ -75,6 +75,10 @@ def run_fixture(source, root, bin_dir, state, mode, snapshot, check=True, privil
         names.insert(2, 'remote_root_dispatch')
     if mode=='capture':
         names += ['prepare_remote_release_rollback','append_unique','array_contains','targeted_service_selected']
+    if 'compose_image_admission_script() {' in source:
+        names.append('compose_image_admission_script')
+    if mode=='activate':
+        names += ['activate_remote_release_services','targeted_service_selected','compose_all_service_args','compose_all_tunnel_service_args']
     funcs = '\n'.join(function(source,n) for n in names)
     # Actual functions/transport, with paths redirected into this owned fixture.
     script = f'''set -euo pipefail
@@ -86,6 +90,7 @@ ARBUZAS_USER=fixture
 ARBUZAS_SSH_PORT=''
 ARBUZAS_SSH_KNOWN_HOSTS_FILE=''
 ROOT_FALLBACK_IMAGE=unused
+DEPLOYMENT_VALIDATE_REMOTE_TOOL={str(ROOT / "tools/example.invalid/go/bin/arbuzas-deployment-validate-native")!r}
 TARGETED_MODE=1
 VALIDATE_TUVUMA=0
 VALIDATION_PROFILE=fast
@@ -104,8 +109,17 @@ deployment_timing_on_exit() {{ exit "$1"; }}
 deployment_timing_on_signal() {{ exit 143; }}
 {funcs}
 '''
+    if selected is not None:
+        script += 'COMPOSE_TARGET_SERVICES=('+' '.join(selected)+')\n'
+        script += 'COMPOSE_ALL_SERVICES=(); COMPOSE_ALL_TUNNEL_SERVICES=()\n'
+        script += 'COMPOSE_TUNNEL_SERVICES=('+' '.join(s for s in selected if s.endswith('_tunnel'))+')\n'
+        script += '\n'.join(function(source,n) for n in ['array_contains','compose_service_args','compose_target_service_args_without_tunnels','compose_target_tunnel_service_args'])
+        script += '\n'+function(source,'stabilize_remote_declared_docker_no_swap_limits')
+        script += '\nremote_root_command() { printf stabilized > "${ROLLBACK_FIXTURE_STATE}.stabilized"; }\n'
     if mode=='capture':
         script += 'prepare_remote_release_rollback\nprintf "SNAPSHOT=%s\\n" "$DEPLOY_ROLLBACK_DIR"\n'
+    elif mode=='activate':
+        script += 'ARBUZAS_RELEASE_ID=global-r7\nactivate_remote_release_services\nstabilize_remote_declared_docker_no_swap_limits\n'
     elif mode.startswith('remote_'):
         script += 'log() { :; }; sleep() { :; }\n' + mode + '\n'
     else:
@@ -115,6 +129,42 @@ deployment_timing_on_signal() {{ exit 143; }}
     if check and result.returncode:
         raise AssertionError(result.stdout+result.stderr)
     return result
+
+
+def selected_release_admission(source, root, bins, state, initial):
+    # Tiny's separate manager owns its artifacts; no main selection means no
+    # main image admission, cleanup, recreation or host-wide stabilization.
+    config=root/'releases/global-r7/infra/example.invalid/docker/compose.yml';original=config.read_bytes()
+    model=json.loads(original)
+    for name, row in model['services'].items(): row['image']='example.invalid/'+name.replace('_','-')+':global-r7'
+    config.write_text(json.dumps(model))
+    for mode in ('restore','activate'):
+        for selected, missing in (([], True), (['ticket_remote_spacetime_sidecar'], True), (['ticket_remote_spacetime_sidecar'], False)):
+            case=json.loads(json.dumps(initial));case['calls']=[]
+            if missing: case['images']=[]
+            case['tags']['example.invalid/ticket-remote-spacetime-sidecar:global-r7']=initial['containers']['ticket_remote_spacetime_sidecar']['Image']
+            state.write_text(json.dumps(case))
+            current=root/'current';current.unlink();current.symlink_to(root/'releases/candidate')
+            stabilized=Path(str(state)+'.stabilized');stabilized.unlink(missing_ok=True)
+            result=run_fixture(source,root,bins,state,mode,'',False,selected=selected)
+            got=json.loads(state.read_text())
+            if not selected:
+                assert result.returncode==0 and current.resolve()==root/'releases/global-r7', result.stderr
+                assert got['containers']==case['containers'] and not got['calls'] and not stabilized.exists(), (got, stabilized.exists())
+            elif missing:
+                assert result.returncode and current.resolve()==root/'releases/candidate', result.stderr
+                assert got['containers']==case['containers'] and not stabilized.exists()
+                assert not any('up' in c or c[:2]==['rm','-f'] for c in got['calls']), got
+            else:
+                assert result.returncode==0 and current.resolve()==root/'releases/global-r7', result.stderr
+                ups=[c for c in got['calls'] if 'up' in c]
+                assert len(ups)==1 and ups[0][-1]=='ticket_remote_spacetime_sidecar' and '--no-build' in ups[0] and '--no-deps' in ups[0]
+                assert got['containers']['ticket_remote']==case['containers']['ticket_remote']
+                assert got['containers']['train_bot']==case['containers']['train_bot'] and stabilized.exists()
+    config.write_bytes(original)
+    current.unlink();current.symlink_to(root/'releases/global-r7')
+    state.write_text(json.dumps(initial))
+    print('PASS: Tiny-only activation/rollback changes only its pointer; selected main images admit before effects and change only their selected service')
 
 
 def json_admission():
@@ -175,6 +225,7 @@ def main():
             return {'Image':image,'Config':{'Image':r['image'],'Labels':{'com.docker.compose.config-hash':__import__('hashlib').sha256(json.dumps({k:v for k,v in r.items() if k!='build'},sort_keys=True).encode()).hexdigest()},'Env':r['environment']}}
         initial={'containers':{'ticket_remote':container('ticket_remote','ticket-old',ids['go']),'ticket_remote_spacetime_sidecar':container('ticket_remote_spacetime_sidecar','side-old',ids['side']),'train_bot':{'Image':ids['train'],'Config':{'unchanged':'yes'}}},'images':list(ids.values()),'tags':{},'calls':[],'build_image':ids['rust']}
         state=root/'docker.json';state.write_text(json.dumps(initial))
+        selected_release_admission(source,root,bins,state,initial)
         frozen=subprocess.check_output(['git','show','bebfb8c:tools/example.invalid/deploy.sh'],cwd=ROOT,text=True)
         for wrapper in ['remote_shell','remote_inline_shell','remote_root_shell','remote_root_command']:
             for privilege in ['root','sudo','docker']:

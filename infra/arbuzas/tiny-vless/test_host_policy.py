@@ -11,7 +11,7 @@ import tempfile
 import test_rate_limit as limiter
 
 ROOT = Path(__file__).resolve().parent
-NATIVE = ROOT / "rust/target/release/tiny-vless-host-policy"
+NATIVE = ROOT.parents[2] / "tools/example.invalid/go/bin/tiny-vless-host-policy-native"
 if len(sys.argv) > 1:
     NATIVE = Path(sys.argv[1]).resolve()
 
