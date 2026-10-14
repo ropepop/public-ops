@@ -12,7 +12,9 @@ The public service and reports now build with pinned Go 1.26.7 through the
 existing owners. Browser assets, the private SDK service and the production
 database source are unchanged. The existing small executable/CA manifest and
 pinned Alpine receiver replace the public service's custom Rust image build.
-Production cutover and its receiver/browser acceptance remain pending.
+Production cutover and its receiver/browser acceptance passed on release
+`20261014T150824Z`, clean source `3dde4c14f8b9d40ea342b59cca8b6f20d5c24698`,
+public fingerprint `d73a41a5aa42bcd6b529181418fcb69aff2d9c5a12a1b48f740a5f7f019bf545`.
 
 | Operation | Mac | Cursor | Codex | Qualification |
 | --- | ---: | --- | --- | --- |
@@ -22,11 +24,19 @@ Production cutover and its receiver/browser acceptance remain pending.
 | First public Go deployment | **105.946414 s, failed** | Not measured | Not measured | Source `a01fa62a`; actual Linux receiver passed, then an old curl-only retired-route check failed. Exact prior images restored; subsequent public 200/private-health 401 independently verified. |
 | Actual Alpine retired-route check | **0.765483 s** | Not measured | Not measured | Corrected source-generated check uses existing wget, requires both retired POST routes to return 410, and submits no phone action. |
 | Infrastructure profile after that correction | **196.540685 s** | Not measured | Not measured | Exit 0; no product, browser or database source changed. |
+| Corrected whole standard deployment | **85.628144 s** | Not measured | Not measured | Exit 0; all existing owner phases passed; active Mac builds, server receives/runs. |
+| Included build/package / upload / receiver / activation / validation | **10.132 / 3.608 / 3.992 / 14.577 / 37.726 s** | Not measured | Not measured | Nested phases, not additive journey clocks; release archive 6,901,592 bytes. Upload includes packing/verification, not isolated throughput. |
+| Independent live release/runtime proof | **2.527689 s** | Not measured | Not measured | All five served release facts, exact program/CA/manifest, protected UID1001 runtime, public 200/private-health 401; all 11 nonselected containers retain exact identity/image. |
+| Guarded mirror audit / pull / clean re-audit | **0.803562 / 0.446843 / 0.512843 s** | Not measured | Not measured | Exactly the three public release fields and manifest entry changed; all other private lines preserved. |
 
 The one-line test scope correction retains every active Go package and all
 original assertions without changing the historical oracle or product behavior.
-No physical action was submitted. These source checks do not establish runtime
-or cross-provider speed parity.
+No physical action was submitted. The existing signed-in Brave profile retains
+its login, mounts Arrow, uses the intended app asset release, and presents
+`LIVE_FRESH` with live command state, idle code result, first presentation at
+921 ms and 1,652 ms observed visual age; no browser errors. Ticket state was
+registered at this observation, so unchanged user activity is not claimed.
+These are current source/runtime/browser results, not cross-provider speed parity.
 
 The separate complete private Ticket TypeScript database candidate passed its
 cached typecheck/build/native-generation POC in **2.040467 s**: **0.923201 /

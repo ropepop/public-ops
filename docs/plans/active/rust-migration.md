@@ -85,9 +85,11 @@ connection, signed-in fresh Ticket and unchanged nonselected services passed.
 The complete public Go service is adopted in shared source. Its current
 full database authority journey passed with authenticated member removal and
 reconnect state, and its existing package/selection checks passed. Browser assets
-and current database sources are unchanged. Actual Linux receiver execution
-and the first public-service deployment still remain;
-production public Ticket continues to run its accepted Rust release.
+and current database sources are unchanged. Actual Linux receiver execution,
+the standard public-service release and signed-in fresh-browser acceptance passed.
+Production public Ticket now runs Go. The first attempt exercised exact Rust
+rollback after an old curl-only check failed; the corrected existing check uses
+the smaller runtime's wget. Rust source retirement remains a separate step.
 
 Train's complete public runtime, importer and bundle publisher now use Go.
 The active machine builds three executables and public CA trust for the pinned

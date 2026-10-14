@@ -22,8 +22,9 @@ for each task; a historical release number is not current-state proof.
 | Historical releases, measurements and removed documentation | [Recovery index](../../docs/archive/README.md) |
 
 The public server source is Go; its private Spacetime SDK sidecar is TypeScript/Node.
-The first Go public-service release is pending live acceptance. The retained Rust
-source and release remain the comparison and rollback authorities until then.
+The Go public service has passed source, production and signed-in browser
+acceptance. Retained Rust source and its immutable release remain available for
+the separate source-retirement and rollback work.
 Edit browser sources, never generated bundles.
 Server and Pixel releases are separate deployment targets.
 
