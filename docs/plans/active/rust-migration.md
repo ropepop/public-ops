@@ -99,9 +99,12 @@ the separate upstream Dropbear build retains its NDK requirement. Existing
 signing, provenance, installation, calibration and action ownership stay with
 their current callers. Scoped Mac checks, a signed source-dirty APK and an
 isolated native Linux executable-retention check passed. The inherited workspace
-cleanup index-failure gap now stops before deletion. Phone installation and
-physical input acceptance remain pending; the 39 original Rust/Cargo files and
-four comparison owners remain until that accepted cutover.
+cleanup index-failure gap now stops before deletion. The saved-source APK is
+installed with its original signer, exact packaged Go tools and a fresh signed-in
+Ticket stream. Runtime capability and keyboard invalid-input refusal execute on
+Android. Actual keyboard entry, restoration, touch/brightness acceptance and
+current cloud measurements remain pending; the 39 original Rust/Cargo files and
+four comparison owners remain until those accepted boundaries.
 
 ## Artifact and acceptance contract
 

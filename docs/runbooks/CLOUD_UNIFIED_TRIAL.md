@@ -13,7 +13,8 @@ existing APK owner packages Go Android ARM64 PIE keyboard and cleanup tools;
 owned JNI is absent. Host runtime, workspace cleanup and Ticket monitoring use
 the same Go module. Original signing/provenance/deployment owners remain. The
 39 original Rust/Cargo files and four comparison owners are retained until phone
-acceptance. This checkpoint is source and artifact proof, not phone deployment.
+acceptance. The source checkpoint and the subsequent bounded installed-app
+acceptance are recorded separately below.
 
 | Operation | Mac | Cursor | Codex | Qualification |
 | --- | ---: | --- | --- | --- |
@@ -41,6 +42,52 @@ copying into its read-only filesystem was refused (24.310201 s). Corrected
 task-only startup retained isolation and the original assertions, and passed.
 All owned containers/images/processes were removed. No phone, database or server
 deployment occurred in these source checks; unrelated `error.log` was untouched.
+
+The subsequent release `android-go-20261014T123337Z` was assembled from saved
+source `20924161d14da6b80755944de9c45c1b463ffd15` through the existing build-only
+route in **12.989394 s**. Previous source gates were already complete. It reused
+cached compilation and rebuilt the changed Go leaf asset input; this is not the
+64.256 s standard-test/build clock or a cold-build sample. The existing explicit
+provenance binding records clean intended source after independently verifying
+that only unrelated `error.log` remained untracked; that file was not read.
+The immutable signed APK is **38,487,761 bytes**, SHA-256
+`201fd9beb1405a11d85cabf7e6fb659fa99e3964a243055b76df61b24237370a`.
+The original public signer fingerprint matches. Actual DEX carries the saved
+release, commit and build-time strings. No owned JNI library is packaged.
+
+| Installed release operation | Mac | Cursor | Codex | Qualification |
+| --- | ---: | --- | --- | --- |
+| Exact source publication / remote verification | **8.084608 s** | Not measured | Not measured | 263 source paths plus the two existing plan/timing documents; shared main verified. |
+| Existing saved-source build-only APK route | **12.989394 s** | Not measured | Not measured | Compilation caches reused; tests already passed on the changed logic. |
+| Maintenance pause and drained-lane confirmation | **13.334867 s** | Not measured | Not measured | Existing operator gate; all relevant work counts zero. |
+| Fresh phone admission observation | **1.700410 s** | Not measured | Not measured | Original recovery bytes still installed, no human-visible/input owner or mutation lock, terminal prior work. |
+| Whole standard prebuilt Ticket installation | **65.503016 s** | Not measured | Not measured | Existing installer; no local or server compilation within this command. |
+| Included APK transfer/install / action wait / runtime postcheck | **9.276 / 43.640 / 1.950 s** | Not measured | Not measured | Nested owner phases; transfer/install is combined and is not an isolated network-throughput measurement. |
+| Independent installed-byte and live-stream proof | **1.752751 s** | Not measured | Not measured | Exact APK/two helper hashes, healthy live H.264, one encoder, no stale capture process or mutation lock. |
+| Existing APK-scoped runtime freshness | **2.662738 s** | Not measured | Not measured | Actual fixed allowlist against the selected APK passed. |
+| Android tool execution/refusal proof | **1.081191 s** | Not measured | Not measured | Cleanup capability query and keyboard refusal 40 before any input; both root-owned 0755. Not real keyboard-entry proof. |
+| Resume actions and drained-lane confirmation | **13.326755 s** | Not measured | Not measured | Existing gate returned false; relevant work counts remain zero. |
+| Mirror audit / guarded pull / exact clean review / re-audit | **1.744821 / 1.438279 / no tracked changes / 1.081292 s** | Not measured | Not measured | No configuration edits or unrelated changes; mirror remained clean. |
+
+Received and executing cleanup is **2,949,416 bytes**, SHA-256
+`93e62cf947dac088616e39000265edb63d8ee1edb3b8db04f001d4607c856735`;
+keyboard is **1,900,840 bytes**, SHA-256
+`5636302e99d39ff897f9283de817980c314646b9c0e5a05cb227853ef208c1c0`.
+Both are Android ARM64 PIE. The existing signed-in Brave profile reloaded,
+mounted Arrow, showed the same unused ticket with ready controls and
+`LIVE_FRESH` at 1,184 ms rendered visual age, idle code presentation and no
+browser error. No registration or control-code request was submitted. Temporary
+maintenance was released. Existing access/signing identities and the recovery
+APK were preserved; no uninstall, data clearing or configuration push occurred.
+
+Physical keyboard entry/restoration, touch/brightness, installed-iPhone visual
+acceptance and a current matched Mac/Cursor/Codex build/deploy comparison remain
+unverified. These observations do not prove the whole speed goal or 41 MB in
+under 30 seconds across clouds. Retained Rust/comparison sources are not retired
+on the strength of loader refusal or stream proof alone. An initial private
+loader-script quoting error stopped before any phone command and was corrected;
+the first passive health probe's long Mac temporary socket path likewise failed
+before the read and was corrected with a task-only short directory.
 
 ### Ticket reusable runtime and small bundle: accepted production checkpoint
 
