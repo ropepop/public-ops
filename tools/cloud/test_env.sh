@@ -246,7 +246,7 @@ elif profile=='tuvuma':
     assert not any(call[0] in ('curl','dpkg-deb') for call in calls), 'Complete compiler cache was not reused'
 else:
     assert not any(call[0] in ('curl','sudo') for call in calls), 'Cached setup tried administrator access or downloads'
-if profile in ('automation','housekeeper'):
+if profile in ('automation','housekeeper','logging'):
     assert not any(call[0]=='rustup' or call[0:2]==['cargo','fetch'] for call in calls), 'A non-Rust profile provisioned Rust'
 else:
     assert any(call[0:2]==['cargo','fetch'] for call in calls), 'Native dependencies were not prepared'
@@ -256,7 +256,8 @@ if profile in ('housekeeper','infra'):
     assert [call for call in calls if call[0]=='spacetime']==[['spacetime','--version']], 'A non-module profile provisioned Spacetime'
     assert not any(call[0:3]==['rustup','target','list'] for call in calls), 'A non-module profile provisioned WASM'
 if profile=='logging':
-    assert any(call[0:3]==['rustup','target','list'] for call in calls), 'Module prerequisite was omitted'
+    assert not any(call[0:3]==['rustup','target','list'] for call in calls), 'TypeScript logging provisioned WASM'
+    assert any(call[0:2]==['npm','ci'] for call in calls), 'Locked logging module dependencies were omitted'
 PY
 done
 # Fresh shells select only complete caches and retain caller-owned OpenSSL settings.

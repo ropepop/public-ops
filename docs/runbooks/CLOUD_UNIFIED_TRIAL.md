@@ -80,9 +80,20 @@ execution window was **141.468126 s**, including a failed snapshot alignment and
 correction; that is separate from the aligned journey clock. All 145 original
 HTTP checks passed. Two members/one invitation survived update, and three
 members/one invitation survived rollback, with preserved sessions and revocation.
-Activity had zero rows. Native action-finalizer/calendar, populated activity and
-post-retirement action-ID fencing, full populated coverage and production behavior
-remain separate unfinished acceptance.
+That populated rollback had zero activity rows. A separate native action journey
+passed in **3.139124 s**, including cleanup: admission, identical retries,
+changed envelopes, mismatched-finalization rollback, generated numeric version-3
+completion, conflicting uncertain completion and the actual durable reused-ID
+fence after synthetic seven-hour receipt cleanup. A further native quota/calendar
+journey passed in **1.684538 s**, including cleanup, with **0.847220 s** TS build
+and **0.181524 s** business calls/readback: five-event exhaustion, refusal one
+millisecond before release, acceptance at release, Riga midnight and both autumn
+repeated-hour offsets. Six durable admissions and three activity-day rows were
+read back. Two preceding fixture-build failures (**0.979805 / 1.002895 s**) ran
+no native cases and are retained separately. Candidate source stayed unchanged.
+These use scratch-only auth/clock hooks; real authentication remains the separate
+accepted journey. Spring DST, full queue/populated coverage, production behavior
+and phone actions are not established by these checks.
 
 ### Public deployment scope and reporting cleanup
 
@@ -91,8 +102,9 @@ four Ticket services retain standard/full validation. Changed companions and
 first setup remain explicit selections. Actual Mac release `20261014T164214Z`
 passed without a custom image build/export: clean source `d4b25d995b9e9498d5695c8980bc9a544a375a60`,
 fingerprint `293a84ab96c465524dd7bbc3bd9ee441e2f985336c55b2c5f9c60a8b5afbda85`,
-build time `2026-10-14T16:42:22Z`. Its package was **6,838,450 bytes**. The old
-43 MB payload attribution remains a hypothesis until inspected. The guard groups
+build time `2026-10-14T16:42:22Z`. Its package was **6,838,450 bytes**. Cursor's
+later read-only inspection confirmed the old 36,184,435-byte bridge image export
+described below. The guard groups
 equivalent negative scans while retaining every pattern, required check and both
 HTTP 410 checks.
 
@@ -149,6 +161,34 @@ The 43 inactive public Rust files and four inactive reporter Rust inputs are
 removed after their accepted replacement checks. Current behavior fixtures and
 immutable release recovery remain. These source-check clocks use retained caches
 and are not build timings or matched provider speed pairs.
+
+### Logging TypeScript module: accepted production cutover
+
+The saved four-input module at `2a5773b0527e6b617635861747e7b8642f5de50e`
+built on the active Mac with runtime bindings removed. Offline locked dependency
+preparation, typecheck and native JS build took **0.560337 / 0.718643 / 0.404229 s**;
+whole **1.683229 s**, exit 0. Its 1,580,745-byte bundle is
+`d26db02b357a5b940d0e523d01cd5d2e7857174bfd740ef52477f17393fb4f34`.
+
+| Actual operation | Mac | Cursor | Codex | Qualification |
+| --- | ---: | --- | --- | --- |
+| Saved-source dependencies/check/build | **1.683229 s** | Not measured | Not measured | Cached offline dependencies; no Rust build. |
+| First in-place Maincloud JS publication | **2.000602 s** | Not measured | Not measured | Existing native operator; `--delete-data=never`; 17:40:22–17:40:24Z. |
+| Schema/writers/older completed-run/schedule readback | **5.698022 s** | Not measured | Not measured | Three private tables and retained metadata exact; two writer rows and own older run/phase byte-exact. |
+| Real completed-build report through Go | **1.708931 s** | Not measured | Not measured | Its actual 1,683 ms build and three phases were accepted, then read back. |
+| Production rollback / JS restoration | **1.653545 / 2.232053 s** | Not measured | Not measured | Explicit retained source-bound Rust artifact, then the same JS bundle; deletion disabled. |
+| Whole rollback/privacy/data/schedule verification | **16.541227 s** | Not measured | Not measured | Nested publications above; new and old selected records, both writer rows and schema retained; anonymous private reads denied. |
+| Resulting ordinary logging profile | **21.946835 s** | Not measured | Not measured | Exit 0; current TS domain/1001→1→0 cleanup, Go reporter and existing integration/history/inventory checks. Includes additional native coverage; not a speed pair with the earlier Rust profile. |
+
+Final production is TypeScript. The source-bound 437,613-byte Rust rollback
+artifact `bf7b142acc0d27c9faca3c6ab3d056935406cc072a401a6949ae274168c6a251`
+remains at its existing local target; the three obsolete Rust source inputs are
+retired after the actual rollback gate. Ordinary builds use the canonical native
+JS builder, with no permanent mixed-language staging wrapper. The five-minute,
+1,000-row schedule was reconciled through its existing owner. Current schema-only
+inventory had exactly one private canonical log table and zero unclassified
+candidates; three existing paused databases remain explicitly uninspected.
+No server/phone deployment, input, new database or user-data deletion ran.
 
 ### Android Go/JVM source checkpoint
 

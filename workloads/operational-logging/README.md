@@ -110,7 +110,25 @@ make test
 make build
 ```
 
-`make build` compiles the module. It does not publish it.
+`make build` typechecks and builds the locked TypeScript module into
+`spacetimedb/dist/bundle.js`; it does not publish. The accepted production
+cutover and rollback are recorded in [Cloud timings](../../docs/runbooks/CLOUD_UNIFIED_TRIAL.md#logging-typescript-module-accepted-production-cutover).
+Ordinary builds have one TypeScript owner. Prepare dependencies through scoped
+`logging` setup.
+
+`make test` owns the accepted module domain and genuine 1001→1→0 cleanup
+journey once, plus the existing reporter, deployment integration, retained-
+history and inventory journeys. `make module-test` runs the module boundary
+alone without Rust or production credentials. `make module-upgrade-test`
+separately covers populated Rust→TS→Rust/scheduler rollback from the three
+immutable `0fa5a7f` Rust inputs and requires its Rust toolchain; it does not
+replay the domain cases. The retained schema snapshot is the independent wire
+contract; matching SDK argument-type extras remain qualified.
+
+First publish only a saved-source JS bundle through the existing Maincloud
+publisher with explicit `--js-path`, `--no-config` and `--delete-data=never`.
+The obsolete Rust source is retained in Git. Keep its verified source-bound
+rollback artifact; source history does not replace that database artifact.
 
 ## Private database inventory
 
@@ -135,10 +153,11 @@ have been deliberately reviewed; it does not waive unknown candidate tables or
 the core contract that exactly one private canonical log-data table must exist.
 The existing launcher builds the shared Go operator package and runs its
 schema-only inventory mode. The former Python interpreter override is retired. The fixture-backed inventory contract is
-included in `make test`. The last recorded authenticated inventory (September 30)
-was incomplete: paused databases and unclassified candidates remained. That is
-historical evidence, not a current inventory pass; rerun and classify the actual
-result before a migration. The focused comparison is:
+included in `make test`. The October 14 authenticated inventory described seven
+of ten databases: exactly one private canonical log table, zero unclassified
+candidates and three existing paused databases. Those paused schemas remain
+uninspected; rerun and classify the actual result before a migration. The focused
+comparison is:
 
 ```sh
 python3 -B tools/example.invalid/rust/tests/private_log_inventory_e2e.py tools/example.invalid/go/bin/arbuzas-deployment-validate-native

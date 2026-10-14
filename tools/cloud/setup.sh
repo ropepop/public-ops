@@ -28,15 +28,15 @@ provision_linux() {
   for component in $components; do
     case "$component" in
       automation) ;;
-      housekeeper|train) go_needed=1 ;;
+      housekeeper|train|logging) go_needed=1 ;;
       pixel-keyboard-container) container_needed=1 ;;
       infra) native=1; container_needed=1; go_needed=1 ;;
       pixel-android|pixel-access) pixel_needed=1; pixel_runtime_needed=1; go_needed=1 ;;
       pixel-runtime|pixel-tools) pixel_runtime_needed=1; go_needed=1 ;;
       *) native=1 ;;
     esac
-    case "$component" in ticket-web|ticket|train|satiksme|tuvuma|infra) web=1 ;; esac
-    case "$component" in ticket-web|ticket|satiksme|tuvuma|logging) module_needed=1 ;; train) typescript_module_needed=1 ;; esac
+    case "$component" in ticket-web|ticket|train|satiksme|tuvuma|logging|infra) web=1 ;; esac
+    case "$component" in ticket-web|ticket|satiksme|tuvuma) module_needed=1 ;; train|logging) typescript_module_needed=1 ;; esac
     case "$component" in ticket|satiksme|tuvuma|infra) cmake_needed=1 ;; esac
     case "$component" in ticket|tuvuma) openssl_needed=1 ;; esac
     case "$component" in ticket|train|satiksme|pixel-access|logging) go_needed=1 ;; esac
@@ -582,7 +582,9 @@ for component in $components; do
     housekeeper) require_tool go ;;
     logging)
       require_tool go
-      module_prepare workloads/operational-logging/spacetimedb
+      require_tool spacetime
+      spacetime --version | grep -q "tool version $CLOUD_SPACETIME_VERSION;" || { echo "Requires SpacetimeDB CLI $CLOUD_SPACETIME_VERSION." >&2; exit 1; }
+      npm_prepare workloads/operational-logging/spacetimedb
       (cd tools/example.invalid/go && GOENV=off GOFLAGS= GOWORK=off GOTOOLCHAIN=go1.26.7 go mod download) ;;
     infra)
       require_tool go

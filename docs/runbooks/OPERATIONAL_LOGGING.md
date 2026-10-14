@@ -26,8 +26,17 @@ Review the configured `OPERATOR_IDENTITY` before publishing. Then, as a
 separate approved production action:
 
 ```bash
-spacetime publish operational-logging-prod --yes
+spacetime publish operational-logging-prod --server maincloud --no-config \
+  --js-path ./spacetimedb/dist/bundle.js --delete-data=never --yes
 ```
+
+The first TS update uses the same native publisher and existing database.
+Build from saved source in a finite four-input stage even while Cargo is
+retained. Reuse the private publisher import/expected-operator procedure in
+[Cloud development](CLOUD_DEVELOPMENT.md#ticket-database-publication), including
+umask 077 and exact 0600 config verification; keep the global login unchanged.
+Keep a compatible Rust artifact bound to its saved source before live update
+and source retirement. A container rollback does not undo a database update.
 
 When updating an existing database, `init` does not run again. Immediately
 reconcile the existing schedule with the current module settings:

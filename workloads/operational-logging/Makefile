@@ -1,7 +1,16 @@
-.PHONY: build test reporter-build reporter-test deploy-integration-test migration-test inventory-test
+.PHONY: build test module-check module-test module-upgrade-test reporter-build reporter-test deploy-integration-test migration-test inventory-test
 
-build:
-	spacetime build
+module-check:
+	cd ./spacetimedb && npm run check
+
+build: module-check
+	spacetime build --module-path ./spacetimedb
+
+module-test:
+	python3 ./scripts/module_contract_test.py
+
+module-upgrade-test:
+	python3 ./scripts/module_contract_test.py --upgrade
 
 reporter-build:
 	$(MAKE) -C ../../tools/example.invalid/go build-deployment-reporter
@@ -21,8 +30,8 @@ migration-test:
 inventory-test:
 	bash ./scripts/inventory-private-log-sources_test.sh
 
-test:
-	cargo test --manifest-path ./spacetimedb/Cargo.toml
+test: module-check
+	$(MAKE) module-test
 	$(MAKE) reporter-test
 	$(MAKE) deploy-integration-test
 	$(MAKE) migration-test

@@ -31,8 +31,10 @@ Server and Pixel releases are separate deployment targets.
 
 The database's Rust producer remains active. A complete TypeScript source
 checkpoint is stored alongside it; local metadata and selected real-runtime
-checks and a selected populated upgrade/rollback passed. Remaining action,
-activity, calendar and production acceptance are pending.
+checks and a selected populated upgrade/rollback passed. Selected native action,
+post-receipt durable fencing, rolling quota and Riga midnight/autumn-DST checks
+also passed. Full queue/populated coverage, spring DST and production acceptance
+remain pending.
 Use a finite TypeScript-only stage and explicit `--js-path` when testing that
 candidate; implicit module selection still chooses the retained Rust package.
 
