@@ -825,7 +825,7 @@ pixel_transport_forward_start() {
       pixel_transport_adb_run "${PIXEL_TRANSPORT_COMMAND_TIMEOUT_SEC}" forward "tcp:${local_port}" "tcp:${remote_port}" >/dev/null
       ;;
     ssh)
-      local socket_file="${PIXEL_TRANSPORT_FORWARD_DIR}/ssh-forward-${local_port}.sock"
+      local socket_file="${PIXEL_TRANSPORT_FORWARD_DIR}/f${local_port}.sock"
       local -a ssh_args=()
       pixel_transport_forward_stop "${local_port}" >/dev/null 2>&1 || true
       pixel_transport_build_ssh_args ssh_args
@@ -845,11 +845,13 @@ pixel_transport_forward_stop() {
       fi
       ;;
     ssh)
-      local socket_file="${PIXEL_TRANSPORT_FORWARD_DIR}/ssh-forward-${local_port}.sock"
-      if [[ -S "${socket_file}" ]]; then
-        ssh -S "${socket_file}" -O exit -p "${PIXEL_SSH_PORT}" "${PIXEL_SSH_USER}@${PIXEL_SSH_HOST}" >/dev/null 2>&1 || true
-        rm -f "${socket_file}" >/dev/null 2>&1 || true
-      fi
+      local socket_file=""
+      for socket_file in "${PIXEL_TRANSPORT_FORWARD_DIR}/f${local_port}.sock" "${PIXEL_TRANSPORT_FORWARD_DIR}/ssh-forward-${local_port}.sock"; do
+        if [[ -S "${socket_file}" ]]; then
+          ssh -S "${socket_file}" -O exit -p "${PIXEL_SSH_PORT}" "${PIXEL_SSH_USER}@${PIXEL_SSH_HOST}" >/dev/null 2>&1 || true
+          rm -f "${socket_file}" >/dev/null 2>&1 || true
+        fi
+      done
       ;;
   esac
 }
@@ -860,7 +862,7 @@ pixel_transport_forward_cleanup() {
     [[ -n "${socket_file}" ]] || continue
     ssh -S "${socket_file}" -O exit -p "${PIXEL_SSH_PORT}" "${PIXEL_SSH_USER}@${PIXEL_SSH_HOST}" >/dev/null 2>&1 || true
     rm -f "${socket_file}" >/dev/null 2>&1 || true
-  done < <(find "${PIXEL_TRANSPORT_FORWARD_DIR}" -maxdepth 1 -type s -name 'ssh-forward-*.sock' 2>/dev/null | sort)
+  done < <(find "${PIXEL_TRANSPORT_FORWARD_DIR}" -maxdepth 1 -type s \( -name 'f[0-9]*.sock' -o -name 'ssh-forward-[0-9]*.sock' \) 2>/dev/null | sort)
 }
 
 pixel_transport_adb_compat() {

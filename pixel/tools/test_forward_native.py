@@ -30,8 +30,10 @@ def main():
     transport = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).with_name("transport.sh")).resolve()
     failures = []
     os.umask(0o077)
-    with tempfile.TemporaryDirectory(prefix="pixel-forward-native-", dir="/tmp") as directory:
+    with tempfile.TemporaryDirectory(prefix="pixel-forward-native-", dir="/tmp") as directory, \
+            tempfile.TemporaryDirectory(prefix="pf-") as long_directory:
         root = Path(directory)
+        forward = Path(long_directory) / "forward"
         user = pwd.getpwuid(os.getuid()).pw_name
         for name in ("host", "client"):
             subprocess.run([keygen, "-q", "-t", "ed25519", "-N", "", "-f", str(root / name)],
@@ -61,7 +63,7 @@ def main():
             PIXEL_SSH_PORT=str(server_port), PIXEL_SSH_USER=user,
             PIXEL_SSH_IDENTITY_FILE=str(root / "client"),
             PIXEL_SSH_KNOWN_HOSTS_FILE=str(root / "known_hosts"),
-            PIXEL_TRANSPORT_FORWARD_DIR=str(root / "forward"),
+            PIXEL_TRANSPORT_FORWARD_DIR=str(forward),
             PIXEL_TRANSPORT_CONTROL_DIR=str(root / "control"),
             PIXEL_SSH_CONNECT_TIMEOUT_SEC="2", PIXEL_TRANSPORT_COMMAND_TIMEOUT_SEC="5")
 
@@ -107,8 +109,10 @@ def main():
                     with socket.socket() as reservation:
                         reservation.bind(("127.0.0.1", 0))
                         port = reservation.getsockname()[1]
-                    if owner("pixel_transport_forward_start", port, target.getsockname()[1]).returncode:
-                        raise RuntimeError("native forward failed despite available port and authenticated server")
+                    forwarded = owner("pixel_transport_forward_start", port, target.getsockname()[1])
+                    if forwarded.returncode:
+                        raise RuntimeError("native forward failed despite available port and authenticated server: " +
+                                           forwarded.stderr.decode(errors="replace").strip())
                     payload = b"pixel-native-forward-regression"
 
                     def echo():
@@ -131,7 +135,7 @@ def main():
                     if addresses != [f"n127.0.0.1:{port}"]:
                         failures.append("inherited GatewayPorts widened the listener")
                     owner("pixel_transport_forward_stop", port)
-                    if (root / "forward" / f"ssh-forward-{port}.sock").exists():
+                    if any(forward.iterdir()):
                         failures.append("owned forward socket survived stop")
                     try:
                         with socket.create_connection(("127.0.0.1", port), timeout=0.2):
