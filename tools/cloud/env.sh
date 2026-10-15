@@ -345,10 +345,9 @@ pixel_environment() {
     done
     [[ -n "$selected_sdk" ]] || selected_sdk="$(cloud_writable_directory "$android_home" "$CLOUD_HOME_TOOLS/android-sdk" "$CLOUD_WORKSPACE_TOOLS/android-sdk")" || return
     export ANDROID_HOME="$selected_sdk"
-    if [[ -f /etc/codex/network-policy.json ]]; then
-      local java_network_options option_variable option java_trust="$CLOUD_HOME_TOOLS/java-cacerts"
-      [[ ! -f "$CLOUD_WORKSPACE_TOOLS/java-cacerts" ]] || java_trust="$CLOUD_WORKSPACE_TOOLS/java-cacerts"
-      java_network_options="$(cloud_public_tool python3 - "$java_trust" "$CLOUD_HOME_TOOLS/java-cacerts" "$CLOUD_WORKSPACE_TOOLS/java-cacerts" <<'PY'
+    local java_network_options option_variable option java_trust="$CLOUD_HOME_TOOLS/java-cacerts"
+    [[ ! -f "$CLOUD_WORKSPACE_TOOLS/java-cacerts" ]] || java_trust="$CLOUD_WORKSPACE_TOOLS/java-cacerts"
+    java_network_options="$(cloud_public_tool python3 - "$java_trust" "$CLOUD_HOME_TOOLS/java-cacerts" "$CLOUD_WORKSPACE_TOOLS/java-cacerts" <<'PY'
 import os
 import shlex
 import sys
@@ -362,6 +361,11 @@ except ValueError:
 existing = [option for values in options.values() for option in values]
 def has_property(name):
     return any(option == f'-D{name}' or option.startswith(f'-D{name}=') for option in existing)
+android_selectors = ('ANDROID_USER_HOME', 'ANDROID_PREFS_ROOT', 'ANDROID_SDK_HOME')
+if not any(name in os.environ for name in (*android_selectors, 'TEST_TMPDIR', 'XDG_CONFIG_HOME')) and not any(has_property(name) for name in (*android_selectors, 'user.home', 'XDG_CONFIG_HOME')):
+    print('ANDROID_USER_HOME\t' + os.path.join(os.environ['HOME'], '.android'))
+if not os.path.isfile('/etc/codex/network-policy.json'):
+    raise SystemExit
 for scheme in ('http', 'https'):
     if has_property(f'{scheme}.proxyHost'):
         continue
@@ -392,11 +396,20 @@ if os.path.isfile(trust) and all(option in owned for option in properties):
                 print(name + '\t' + shlex.quote(selected))
 PY
 )" || return
-      if [[ -n "$java_network_options" ]]; then
-        while IFS=$'\t' read -r option_variable option; do
+    if [[ -n "$java_network_options" ]]; then
+      while IFS=$'\t' read -r option_variable option; do
+        if [[ "$option_variable" == ANDROID_USER_HOME ]]; then
+          # Never switch away from an existing Android identity directory.
+          if [[ -e "$option" || -L "$option" ]]; then
+            option="$(cloud_writable_directory "$option")" || return
+          else
+            option="$(umask 077; cloud_writable_directory "$option" "$CLOUD_WORKSPACE_TOOLS/android-user")" || return
+          fi
+          export ANDROID_USER_HOME="$option"
+        else
           export "$option_variable=${!option_variable:-} $option"
-        done <<< "$java_network_options"
-      fi
+        fi
+      done <<< "$java_network_options"
     fi
   fi
   export ANDROID_SDK_ROOT="$ANDROID_HOME"

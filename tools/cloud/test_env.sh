@@ -10,6 +10,7 @@ export TMPDIR="$fixture/tmp"
 unset GOCACHE GOMODCACHE npm_config_cache NPM_CONFIG_CACHE npm_config_logs_dir NPM_CONFIG_LOGS_DIR
 export HOME="$fixture/home"
 unset JAVA_HOME ANDROID_HOME ANDROID_SDK_ROOT ANDROID_NDK_HOME JAVA_TOOL_OPTIONS _JAVA_OPTIONS JDK_JAVA_OPTIONS SDKMAN_DISABLE_CACHE
+unset ANDROID_USER_HOME ANDROID_PREFS_ROOT ANDROID_SDK_HOME TEST_TMPDIR XDG_CONFIG_HOME
 assert_no_install_temp() {
   ! compgen -G "$TMPDIR/ops-cloud-install.*" >/dev/null && ! compgen -G "$TMPDIR/ops-android-install.*" >/dev/null ||
     { echo "Setup left an install temporary: $1" >&2; exit 1; }
@@ -52,6 +53,7 @@ source "$fixture/tools/cloud/env.sh"
 export GRADLE_USER_HOME="$fixture/writable"
 pixel_environment
 [[ "$GRADLE_USER_HOME" == "$fixture/writable" ]] || exit 1
+[[ "$ANDROID_USER_HOME" == "$HOME/.android" ]] || exit 1
 [[ "$(< "$fixture/writable/retained")" == 'retained cache' ]] || exit 1
 [[ ! -d "$fixture/.gradle" ]] || exit 1
 
@@ -84,11 +86,13 @@ if pixel_environment > "$fixture/failure.log" 2>&1; then
 fi
 [[ "$(< "$fixture/.gradle")" == 'workspace blocker' ]] || exit 1
 
+unset ANDROID_USER_HOME
 if [[ "$system" == Darwin ]]; then
   uname() { printf '%s\n' Darwin; }
   export GRADLE_USER_HOME="$fixture/mac-cache"
   pixel_environment
   [[ "$GRADLE_USER_HOME" == "$fixture/mac-cache" && ! -e "$fixture/mac-cache" ]] || exit 1
+  [[ -z "${ANDROID_USER_HOME+x}" ]] || exit 1
 fi
 
 # Exercise the actual recipe entry points with disposable upstream tools. An
@@ -168,7 +172,7 @@ if os.environ.get('FIXTURE_LINUX')=='1':
         import pathlib, shutil
         sdk=pathlib.Path(next(arg.split('=',1)[1] for arg in sys.argv if arg.startswith('--sdk_root=')))
         if 'SDKMAN_DISABLE_CACHE' not in os.environ:
-            cache=pathlib.Path(os.environ['HOME'])/'.android/cache'
+            cache=pathlib.Path(os.environ.get('ANDROID_USER_HOME',os.environ['HOME']+'/.android'))/'cache'
             try: cache.mkdir(parents=True,exist_ok=True)
             except OSError: pass
             (cache/'manifest').write_bytes(b'fixture SDK manifest')
@@ -180,6 +184,11 @@ if os.environ.get('FIXTURE_LINUX')=='1':
             if package.startswith('platforms;'): (directory/'android.jar').touch()
             if package=='platform-tools': shutil.copy2(__file__,directory/'adb')
         sys.exit(0)
+    if name=='gradlew':
+        import pathlib
+        preferences=pathlib.Path(os.environ.get('ANDROID_USER_HOME',os.environ['HOME']+'/.android'))
+        preferences.mkdir(parents=True,exist_ok=True)
+        (preferences/'gradle-preferences').write_bytes(b'fixture Gradle preferences')
     if name=='keytool':
         import pathlib
         store=pathlib.Path(sys.argv[sys.argv.index('-keystore')+1])
@@ -474,12 +483,51 @@ if ! HOME="$fallback_home" PATH="$fixture/apk-bin" FIXTURE_LINUX=1 FIXTURE_MISSI
   cat "$fixture/android-fallback.log" >&2
   exit 1
 fi
-chmod 0755 "$fallback_home"
 [[ ! -e "$fallback_home/.android" ]] || { echo 'Android setup wrote to the protected user directory.' >&2; exit 1; }
+[[ -f "$fixture/.artifacts/ops-cloud/android-user/cache/manifest" && -f "$fixture/.artifacts/ops-cloud/android-user/gradle-preferences" ]] || exit 1
+mkdir -p "$fixture/inherited-android/.android"
+printf 'retained Android preferences\n' > "$fixture/inherited-android/retained"
 HOME="$fallback_home" PATH="$fixture/bin:/usr/bin:/bin" FIXTURE_LINUX=1 FIXTURE_MISSING_JAVA=1 ANDROID_HOME= ANDROID_SDK_ROOT= JAVA_HOME= \
   bash -euc 'source "$1"; pixel_environment;
     [[ "$JAVA_HOME" == "$2/.artifacts/ops-cloud/jdk" && "$ANDROID_HOME" == "$2/.artifacts/ops-cloud/android-sdk" ]];
-    [[ "$(cloud_public_tool javac -version)" == "javac 17.0.18" ]]' _ "$fixture/tools/cloud/env.sh" "$fixture"
+    [[ "$ANDROID_USER_HOME" == "$2/.artifacts/ops-cloud/android-user" && "$(cloud_public_tool javac -version)" == "javac 17.0.18" ]];
+    for selector in ANDROID_USER_HOME ANDROID_PREFS_ROOT ANDROID_SDK_HOME TEST_TMPDIR XDG_CONFIG_HOME; do
+      (
+        unset ANDROID_USER_HOME
+        export "$selector=$2/inherited-android"
+        pixel_environment
+        [[ "${!selector}" == "$2/inherited-android" ]]
+        [[ "$selector" == ANDROID_USER_HOME || -z "${ANDROID_USER_HOME+x}" ]]
+      )
+    done
+    for setting in JAVA_TOOL_OPTIONS:ANDROID_USER_HOME _JAVA_OPTIONS:ANDROID_PREFS_ROOT JDK_JAVA_OPTIONS:ANDROID_SDK_HOME JDK_JAVA_OPTIONS:user.home; do
+      (
+        unset ANDROID_USER_HOME
+        variable="${setting%%:*}"
+        value="-D${setting#*:}=\"$2/inherited Android\" -Dfixture.keep=yes"
+        export "$variable=$value"
+        pixel_environment
+        [[ "${!variable}" == "$value" && -z "${ANDROID_USER_HOME+x}" ]]
+      )
+    done
+    export ANDROID_USER_HOME="$2/inherited-android" ANDROID_PREFS_ROOT="$2/conflicting-android"
+    pixel_environment
+    [[ "$ANDROID_USER_HOME" == "$2/inherited-android" && "$ANDROID_PREFS_ROOT" == "$2/conflicting-android" ]]' \
+    _ "$fixture/tools/cloud/env.sh" "$fixture"
+chmod 0755 "$fallback_home"
+[[ "$(< "$fixture/inherited-android/retained")" == 'retained Android preferences' && ! -e "$fixture/.artifacts/ops-cloud/android-user/retained" ]] || exit 1
+if [[ "$(id -u)" != 0 ]]; then
+  mkdir -p "$fixture/readonly-android/.android"
+  printf 'retained Android state\n' > "$fixture/readonly-android/.android/retained"
+  chmod 0555 "$fixture/readonly-android/.android"
+  if HOME="$fixture/readonly-android" PATH="$fixture/bin:/usr/bin:/bin" FIXTURE_LINUX=1 \
+    bash -euc 'source "$1"; pixel_environment' _ "$fixture/tools/cloud/env.sh" > "$fixture/android-preservation.log" 2>&1; then
+    echo 'Existing read-only Android state was silently replaced.' >&2
+    exit 1
+  fi
+  [[ "$(< "$fixture/readonly-android/.android/retained")" == 'retained Android state' ]] || exit 1
+  chmod 0755 "$fixture/readonly-android/.android"
+fi
 "$python_binary" -S - "$FIXTURE_COMMAND_REPORT" <<'PY'
 import json,sys
 calls=[json.loads(line) for line in open(sys.argv[1])]

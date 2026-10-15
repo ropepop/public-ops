@@ -458,9 +458,8 @@ PY
     [[ "$pixel_ndk" == 0 || -d "$ANDROID_NDK_HOME/toolchains" ]] || missing+=("ndk;$CLOUD_ANDROID_NDK")
     [[ -x "$ANDROID_HOME/platform-tools/adb" ]] || missing+=(platform-tools)
     if [[ "${#missing[@]}" != 0 ]]; then
-      # Avoid SDK manifest-cache writes under a read-only managed HOME.
-      printf 'y\n%.0s' {1..100} | SDKMAN_DISABLE_CACHE=1 "$sdkmanager" --sdk_root="$ANDROID_HOME" --licenses >/dev/null
-      SDKMAN_DISABLE_CACHE=1 "$sdkmanager" --sdk_root="$ANDROID_HOME" "${missing[@]}"
+      printf 'y\n%.0s' {1..100} | "$sdkmanager" --sdk_root="$ANDROID_HOME" --licenses >/dev/null
+      "$sdkmanager" --sdk_root="$ANDROID_HOME" "${missing[@]}"
     fi
   fi
   if ! python3 -c 'import yaml, jsonschema' >/dev/null 2>&1; then
