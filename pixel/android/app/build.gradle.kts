@@ -6,6 +6,8 @@ import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.security.KeyStore
 import java.security.MessageDigest
+import java.util.Properties
+import java.util.zip.ZipFile
 
 plugins {
   id("com.android.application")
@@ -93,7 +95,7 @@ android {
   packaging { dex.useLegacyPackaging = true }
 }
 
-// Changing release identity only repackages the APK; it does not change compiled code.
+// Release identity belongs to APK packaging, outside the JVM test classpath.
 val orchestratorProvenanceDir = layout.buildDirectory.dir("generated/orchestratorProvenance")
 val writeOrchestratorProvenance by tasks.registering(WriteProperties::class) {
   destinationFile.set(orchestratorProvenanceDir.map { it.file("orchestrator-release.properties") })
@@ -102,9 +104,28 @@ val writeOrchestratorProvenance by tasks.registering(WriteProperties::class) {
   property("sourceDirty", orchestratorSourceDirty)
   property("builtAt", orchestratorBuildTime)
 }
-android.sourceSets.getByName("main").resources.srcDir(orchestratorProvenanceDir)
-tasks.matching { it.name.startsWith("process") && it.name.endsWith("JavaRes") }.configureEach {
-  dependsOn(writeOrchestratorProvenance)
+android.sourceSets.getByName("main").assets.srcDir(orchestratorProvenanceDir)
+tasks.matching { it.name == "assembleDebug" }.configureEach {
+  doLast {
+    ZipFile(layout.buildDirectory.file("outputs/apk/debug/app-debug.apk").get().asFile).use { apk ->
+      check(apk.getEntry("orchestrator-release.properties") == null) { "Obsolete Java release resource is packaged" }
+      val entry = checkNotNull(apk.getEntry("assets/orchestrator-release.properties")) {
+        "Packaged release provenance is missing"
+      }
+      val properties = Properties().apply { apk.getInputStream(entry).use { load(it) } }
+      val expected = mapOf(
+        "releaseId" to orchestratorReleaseId,
+        "sourceCommit" to orchestratorSourceCommit,
+        "sourceDirty" to orchestratorSourceDirty.toString(),
+        "builtAt" to orchestratorBuildTime
+      )
+      check(properties.stringPropertyNames() == expected.keys) { "Packaged release provenance fields differ" }
+      for ((name, value) in expected) {
+        check(properties.getProperty(name) == value) { "Packaged release provenance differs for $name" }
+      }
+    }
+    println("APK release provenance matches the current build")
+  }
 }
 
 val ticketRootKeyboardAssetDir = layout.buildDirectory.dir("generated/ticketRootKeyboardAssets")
@@ -159,7 +180,7 @@ android.sourceSets.getByName("main").assets.srcDir(pixelRuntimeCleanupAssetDir)
 tasks.matching { task ->
   task.name.startsWith("merge") && task.name.endsWith("Assets") || task.name.contains("Lint", ignoreCase = true)
 }.configureEach {
-  dependsOn(buildTicketRootKeyboard, checkComponentRegistry, buildPixelRuntimeCleanup)
+  dependsOn(writeOrchestratorProvenance, buildTicketRootKeyboard, checkComponentRegistry, buildPixelRuntimeCleanup)
 }
 
 kotlin {

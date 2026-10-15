@@ -605,7 +605,8 @@ class OrchestratorFacade(
       message = result.message,
       outputPath = result.outputPath,
       healthSnapshot = result.healthSnapshot,
-      recordedAt = Instant.now().toString()
+      recordedAt = Instant.now().toString(),
+      releaseProvenance = OrchestratorReleaseProvenance.current(assetProvider)
     )
     val encoded = Base64.getEncoder().encodeToString(
       json.encodeToString(OrchestratorActionResult.serializer(), payload).toByteArray(Charsets.UTF_8)

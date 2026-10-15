@@ -1,6 +1,7 @@
 package lv.jolkins.pixelorchestrator.app
 
 import kotlinx.serialization.Serializable
+import lv.jolkins.pixelorchestrator.runtimeinstaller.AssetProvider
 import java.util.Properties
 
 @Serializable
@@ -11,11 +12,9 @@ data class OrchestratorReleaseProvenance(
   val builtAt: String
 ) {
   companion object {
-    fun current(): OrchestratorReleaseProvenance {
+    fun current(assets: AssetProvider): OrchestratorReleaseProvenance {
       val properties = Properties()
-      checkNotNull(OrchestratorReleaseProvenance::class.java.getResourceAsStream("/orchestrator-release.properties")) {
-        "Packaged release provenance is missing"
-      }.use { properties.load(it) }
+      assets.open("orchestrator-release.properties").use { properties.load(it) }
       fun required(name: String): String = checkNotNull(properties.getProperty(name)?.takeIf { it.isNotBlank() }) {
         "Packaged release provenance is missing $name"
       }

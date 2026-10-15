@@ -558,7 +558,7 @@ class SupervisorService : Service() {
       while (isActive) {
         val configured = OrchestratorTelemetryRuntime.initialize(
           rootExecutor = rootExecutor,
-          buildId = OrchestratorReleaseProvenance.current().releaseId
+          buildId = OrchestratorReleaseProvenance.current(AndroidAssetProvider(assets)).releaseId
         )
         if (configured && !sessionRecorded) {
           OrchestratorTelemetryRuntime.enqueueIfReady(

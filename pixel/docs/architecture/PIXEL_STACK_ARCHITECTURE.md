@@ -113,11 +113,14 @@ built JNI decision library. The Go root commands keep the existing packaged asse
 and executable paths, and remain outside the JVM core. These boundaries add no
 service, state store, polling loop or physical-action authority.
 
-The signed APK carries its four release-provenance values in one generated Java
-resource. The existing `OrchestratorReleaseProvenance.current()` owner reads it
-for action receipts, dashboard identity and telemetry. Per-build identity changes
-repackage and sign the APK without changing compiled application code; missing
-or malformed packaged identity fails rather than inventing a fallback.
+The signed APK carries its four release-provenance values in one generated asset.
+The existing `OrchestratorReleaseProvenance.current(assets)` owner reads it through
+the shared asset provider for action receipts, dashboard identity and telemetry.
+Per-build identity changes repackage and sign the APK without invalidating JVM
+tests or compiled application code. Assembly verifies all four packaged values
+against the current build; missing or malformed identity fails rather than
+inventing a fallback. Current action results always include that identity;
+historical results without it remain readable with an absent provenance value.
 Android's native DEX compression keeps this as one signed APK, received and
 verified by the existing installer without a separate transfer format.
 

@@ -14,5 +14,5 @@ data class OrchestratorActionResult(
   val healthSnapshot: HealthSnapshot? = null,
   val recordedAt: String,
   val resultSource: String = "artifact",
-  val releaseProvenance: OrchestratorReleaseProvenance = OrchestratorReleaseProvenance.current()
+  val releaseProvenance: OrchestratorReleaseProvenance? = null
 )

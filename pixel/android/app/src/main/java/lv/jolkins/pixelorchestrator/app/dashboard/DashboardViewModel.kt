@@ -25,6 +25,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import lv.jolkins.pixelorchestrator.BuildConfig
 import lv.jolkins.pixelorchestrator.app.AppGraph
+import lv.jolkins.pixelorchestrator.app.AndroidAssetProvider
 import lv.jolkins.pixelorchestrator.app.FacadeOperationResult
 import lv.jolkins.pixelorchestrator.app.OrchestratorFacade
 import lv.jolkins.pixelorchestrator.app.OrchestratorReleaseProvenance
@@ -805,7 +806,7 @@ internal class DashboardViewModel(
   }
 
   private fun buildIdentity(): String {
-    val provenance = OrchestratorReleaseProvenance.current()
+    val provenance = OrchestratorReleaseProvenance.current(AndroidAssetProvider(appContext.assets))
     val commit = provenance.sourceCommit.take(8)
     val source = if (provenance.sourceDirty) "$commit + local changes" else commit
     return "${provenance.releaseId}  •  $source  •  ${BuildConfig.VERSION_NAME}"
