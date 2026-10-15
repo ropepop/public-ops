@@ -45,26 +45,3 @@ COPY --chmod=0755 --from=vuetorrent-builder /work/vuetorrent/vuetorrent /vuetorr
 COPY --chmod=0755 tools/example.invalid/go/bin/arbuzas-qbittorrent-runtime /arbuzas-qbittorrent-runtime
 COPY --chmod=0755 infra/example.invalid/docker/images/qbittorrent-entrypoint.sh /qbittorrent-entrypoint
 COPY --chmod=0755 infra/example.invalid/docker/images/qbittorrent-memory-health.sh /qbittorrent-memory-health
-
-# Retain the standalone image target until the file-package cutover is accepted.
-FROM lscr.io/linuxserver/qbittorrent:5.2.3@sha256:1a4641fa759dee784708ed277ece10adbbc5810ebb8bb9fdfe1cf00031f5ab2b AS runtime
-
-LABEL org.opencontainers.image.title="example.invalid qBittorrent" \
-      org.opencontainers.image.description="Pinned qBittorrent with pinned VueTorrent mobile WebUI" \
-      org.opencontainers.image.version="5.2.3-vuetorrent-2.34.1" \
-      org.opencontainers.image.source="https://github.com/ropepop/ops" \
-      example.invalid.qbittorrent.base-manifest="sha256:1a4641fa759dee784708ed277ece10adbbc5810ebb8bb9fdfe1cf00031f5ab2b" \
-      example.invalid.vuetorrent.version="2.34.1" \
-      example.invalid.vuetorrent.source-sha256="af29d17312bcf0c1d8b496f96ae74e511cbf3d31a25071d38e7eb5b61c7dcfb4" \
-      example.invalid.vuetorrent.patch="ios-drag-materialize-v1"
-
-COPY --from=vuetorrent-builder /work/vuetorrent/vuetorrent /vuetorrent
-
-COPY --chmod=0755 tools/example.invalid/go/bin/arbuzas-qbittorrent-runtime /usr/local/bin/arbuzas-qbittorrent-runtime
-
-COPY --chmod=0755 infra/example.invalid/docker/images/qbittorrent-entrypoint.sh \
-    /usr/local/bin/qbittorrent-entrypoint
-COPY --chmod=0755 infra/example.invalid/docker/images/qbittorrent-memory-health.sh \
-    /usr/local/bin/qbittorrent-memory-health
-
-ENTRYPOINT ["/usr/local/bin/qbittorrent-entrypoint"]

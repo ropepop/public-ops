@@ -38,18 +38,19 @@ order are unchanged. The receiver checks each ELF, root ownership/mode and hash,
 then runs all eight help commands before publishing; standalone installation does
 not require a compiler image or Docker admission container.
 
-Standalone runtime images prepare their Go payload before Docker:
+The standalone phone bridge image prepares its Go payload before Docker:
 
 ```sh
-make -C tools/example.invalid/go image-qbittorrent
 make -C tools/example.invalid/go image-phone-bridge
 ```
 
 The ordinary release producer performs the same native compilation from its
-staged public source. Runtime images copy ready executables; the server and image
-builder do not compile these Go programs. Phone bridge packages, user 1002,
-health alias and runtime paths remain unchanged. Its official Bookworm Slim
-multiarchitecture base is pinned; qBittorrent retains its existing runtime pin.
+staged public source. The phone bridge image copies its ready executable; the
+server and image builder do not compile these Go programs. Phone bridge packages,
+user 1002, health alias and runtime paths remain unchanged. Its official Bookworm
+Slim multiarchitecture base is pinned. qBittorrent uses the verified file package
+with its pinned upstream runtime described in the
+[qBittorrent runbook](../../../docs/runbooks/QBITTORRENT_TAILSCALE.md).
 
 | Owner | Focused checks under `tools/example.invalid/` |
 | --- | --- |

@@ -58,11 +58,8 @@ build-host-mirror:
 build-local-release-gc:
 	GOOS= GOARCH= go build -buildvcs=false -trimpath -ldflags='-s -w' -o bin/arbuzas-local-release-gc-native ./cmd/arbuzas-local-release-gc
 
-# Standalone image callers prepare their native Linux payload before Docker.
-.PHONY: image-qbittorrent image-phone-bridge
-image-qbittorrent: build-arbuzas-qbittorrent-runtime-linux
-	cd ../../.. && docker build --platform linux/amd64 -f infra/example.invalid/docker/images/qbittorrent.Dockerfile -t example.invalid/qbittorrent:dev .
-
+# The standalone phone bridge prepares its native Linux payload before Docker.
+.PHONY: image-phone-bridge
 image-phone-bridge: build-arbuzas-ticket-phone-bridge-linux
 	cd ../../.. && docker build --platform linux/amd64 -f infra/example.invalid/docker/images/ticket-phone-bridge.Dockerfile -t example.invalid/ticket-phone-bridge:dev .
 

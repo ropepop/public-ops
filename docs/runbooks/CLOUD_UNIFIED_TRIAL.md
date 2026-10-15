@@ -758,7 +758,7 @@ commit was needed. The old target remains retained; current is
 `20261015T155917Z`. Fresh final Brave page/API acceptance passed with zero
 browser errors and no action.
 
-The next bounded cleanup can retire the standalone image producer and its
+The bounded cleanup now retires the standalone image producer and its
 documented caller together. A separate measured startup opportunity is one native
 `start_interval: 2s` setting for qBittorrent, matching Housekeeper. Actual server
 Docker 26.1.5/API 1.45 and Compose 2.26.1 already store Housekeeper's two-second
@@ -766,9 +766,36 @@ setting. qBittorrent has no startup interval; it started at 16:01:59.137096908Z,
 and its healthy-dependent Housekeeper started 30.910 seconds later. That is
 consistent with the measured 32.712-second activation wait. Retained health
 logs contain only the latest steady-state checks, so the first probe timestamp
-was not recovered. The cadence change and its speed result are **not yet
-implemented or measured**. No additional polling loop or weakened readiness
-check is proposed. Codex remains at its separately reported provider failure.
+was not recovered. The two-second cadence is now implemented, retaining the
+existing check, normal interval, startup allowance, retries and healthy dependency;
+its live speed result is **not yet measured**. No polling loop was added.
+
+The five-file code/test/documentation cleanup removes 52 lines overall:
+production/tooling +3/-28, tests +2/-30 and documentation +7/-6. The old image
+stage, standalone Make caller and its documented command were removed together.
+Historical baked-image admission and rollback were retained. The legacy root
+test's direct installed-path shell call failed on Mac (exit 126, 0.192098 seconds)
+before editing; its duplicate cgroup checks were removed in favor of the existing
+native runtime fixture. Configuration, symlink, resource/security and independent
+builder pin/checksum/DnD/npm/PWA contracts remain. The focused root check then
+passed in 0.255618 seconds. Independent review, shell syntax, documentation links
+and whitespace passed. The single final infrastructure profile passed in
+262.661020 seconds, including 296 artifact cases, 54 configuration processes and
+37 native health cases. Actual producer export and live cadence acceptance follow
+after source publication; no speed gain is inferred from these source checks.
+
+A read-only audit confirmed the phone bridge is the last ordinary owned-image
+exporter. It still requires packaged ADB, curl, socat, public CA roots and its
+existing user/home layout; bare pinned Debian does not provide that contract.
+Retaining this real image path is simpler than adding a runtime registry or
+dependency-distribution layer. Its archive/reuse/loading/platform guards remain
+production code. Unreachable older recipe arms can be cleaned separately; no
+performance benefit was measured by that source-only audit.
+
+Codex's existing publication UI was inspected again after the acknowledged issue
+report. It still shows the unconfirmed-save investigation state, with Save and
+Retry disabled and no Check status control. No new publication, retry, access
+change or duplicate report was attempted; backend readiness remains unconfirmed.
 
 ### SDK reuse before admission batching
 

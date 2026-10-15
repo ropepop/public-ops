@@ -765,6 +765,7 @@ services:
           "/usr/local/bin/qbittorrent-memory-health && curl -fsS -H 'Host: ${ARBUZAS_QBITTORRENT_TAILSCALE_HOSTNAME}:${ARBUZAS_QBITTORRENT_INTERNAL_WEBUI_PORT}' http://127.0.0.1:${ARBUZAS_QBITTORRENT_INTERNAL_WEBUI_PORT}/api/v2/app/version | grep -Fx v5.2.3 >/dev/null",
         ]
       interval: 30s
+      start_interval: 2s
       timeout: 10s
       retries: 5
       start_period: 90s
