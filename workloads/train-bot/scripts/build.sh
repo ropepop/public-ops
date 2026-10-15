@@ -27,6 +27,6 @@ for program in "${programs[@]}"; do
   if [[ "$program" == train-bot ]]; then
     (cd "$stage/train-bot" && "$ROOT/scripts/ldflags.sh" --go go build -mod=readonly -p=1 -buildvcs=false -trimpath -o "$output/$program" "$package")
   else
-    (cd "$stage/train-bot" && go build -mod=readonly -p=1 -buildvcs=false -trimpath -o "$output/$program" "$package")
+    (cd "$stage/train-bot" && go build -mod=readonly -p=1 -buildvcs=false -trimpath -ldflags='-s -w' -o "$output/$program" "$package")
   fi
 done
