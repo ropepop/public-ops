@@ -575,7 +575,7 @@ order remained identical. Root restored local private mirror modes through the
 existing permissions owner after Git reception. Existing engines/contexts and
 unrelated `error.log` were preserved; original deployment processes ended.
 
-### Measured qBittorrent smaller-payload candidate
+### qBittorrent file-package delivery, rollback and startup cadence
 
 A read-only POC used the existing cached Mac image
 `example.invalid/qbittorrent:20261014T015037Z`, manifest `38df750b…`, linux/amd64. Its ten
@@ -610,8 +610,9 @@ decompression and all file identities passed. The Go helper remains the accepted
 1,740,962-byte `4d178375…` program. Final infrastructure/logging profiles passed
 once in 233.051277/24.079514 seconds, including 296 artifact-owner cases and
 retained rollback refusal before service stopping. These initial source/local
-package checks preceded the deployment acceptance recorded below. The temporary
-standalone image producer remains for its coordinated caller/test retirement.
+package checks preceded the deployment acceptance recorded below. The standalone
+image producer and its coordinated callers/tests were subsequently retired in
+the cleanup recorded below.
 
 The first ordinary Mac cutover on `c503d27c`, release `20261015T153948Z`,
 failed during activation: its four new Compose mounts incorrectly consumed the
@@ -754,21 +755,22 @@ all 14 unrelated observations stayed identical through both switches, and all
 one admitted torrent were retained, zero deletions requested; used/committed
 accounting increased another 4,096 bytes. The final mirror audit was already
 clean (0.763280 seconds, exit 0), exact private diff empty, so no pull or
-commit was needed. The old target remains retained; current is
-`20261015T155917Z`. Fresh final Brave page/API acceptance passed with zero
-browser errors and no action.
+commit was needed. The old target remained retained. This drill restored
+`20261015T155917Z`; the later cadence releases are recorded below. Fresh final
+Brave page/API acceptance passed with zero browser errors and no action.
 
-The bounded cleanup now retires the standalone image producer and its
-documented caller together. A separate measured startup opportunity is one native
-`start_interval: 2s` setting for qBittorrent, matching Housekeeper. Actual server
+The subsequent cleanup retired the standalone image producer and its documented
+caller together, and added one native `start_interval: 2s` setting for
+qBittorrent, matching Housekeeper. Actual server
 Docker 26.1.5/API 1.45 and Compose 2.26.1 already store Housekeeper's two-second
-setting. qBittorrent has no startup interval; it started at 16:01:59.137096908Z,
+setting. Before the change, qBittorrent had no startup interval; it started at
+16:01:59.137096908Z,
 and its healthy-dependent Housekeeper started 30.910 seconds later. That is
 consistent with the measured 32.712-second activation wait. Retained health
 logs contain only the latest steady-state checks, so the first probe timestamp
-was not recovered. The two-second cadence is now implemented, retaining the
-existing check, normal interval, startup allowance, retries and healthy dependency;
-its live speed result is **not yet measured**. No polling loop was added.
+was not recovered. The two-second cadence retains the existing check, normal
+interval, startup allowance, retries and healthy dependency. Its live results
+are recorded below. No polling loop was added.
 
 The five-file code/test/documentation cleanup removes 52 lines overall:
 production/tooling +3/-28, tests +2/-30 and documentation +7/-6. The old image
@@ -781,8 +783,100 @@ builder pin/checksum/DnD/npm/PWA contracts remain. The focused root check then
 passed in 0.255618 seconds. Independent review, shell syntax, documentation links
 and whitespace passed. The single final infrastructure profile passed in
 262.661020 seconds, including 296 artifact cases, 54 configuration processes and
-37 native health cases. Actual producer export and live cadence acceptance follow
-after source publication; no speed gain is inferred from these source checks.
+37 native health cases. Actual producer export and live cadence results are
+recorded next, separately from these source checks.
+
+Both ordinary cadence deployments are now accepted, using the standard profile
+and public source fingerprint
+`03dd50a50b685638c7594578c73a3a5aa9e38669bcaece9b4dfd2398b1248d23`.
+Mac ran from clean `36c34f4e`, UTC 16:28:16.525035–16:29:12.811120Z,
+release `20261015T162816Z`. Cursor ran from its mirror-only successor
+`256aefc9`, UTC 16:36:51–16:40:05Z, release `20261015T163657Z`.
+Both original commands ended exit 0, all 26 native phases passed, and the
+frontend artifact export succeeded after the obsolete runtime stage was removed.
+Current measurements below are seconds except the archive byte count; the earlier
+table remains the pre-cadence baseline.
+
+| Current measurement | Mac | Cursor | Codex |
+| --- | ---: | ---: | --- |
+| Whole command | 56.286062 | 193.868795 | Provider blocked |
+| Complete archive (bytes) | 14,919,216 | 7,699,619 | Provider blocked |
+| resolve_current_release | 0.134 | 0.374 | Provider blocked |
+| snapshot_running_services | 5.730 | 11.882 | Provider blocked |
+| package_release | 0.597 | 0.642 | Provider blocked |
+| build_images | 6.721 | 3.946 | Provider blocked |
+| mirror_push | 0.409 | 0.626 | Provider blocked |
+| prepare_ticket_permissions | 0.285 | 0.593 | Provider blocked |
+| prepare_host | 0.919 | 1.838 | Provider blocked |
+| install_config_tools | 9.295 | 0.771 | Provider blocked |
+| upload_release | 7.421 | 136.817 | Provider blocked |
+| install_meshcentral_cert_runtime | 0.006 | 0.004 | Provider blocked |
+| adopt_tiny_vless | 0.006 | 0.005 | Provider blocked |
+| render_tunnels | 0.408 | 0.780 | Provider blocked |
+| prepare_jellyfin | 0.006 | 0.004 | Provider blocked |
+| prepare_compose | 0.436 | 0.953 | Provider blocked |
+| load_components | 5.807 | 5.792 | Provider blocked |
+| load_images | 0.007 | 0.006 | Provider blocked |
+| prepare_qbittorrent | 5.298 | 6.719 | Provider blocked |
+| activate_services | 4.414 | 4.745 | Provider blocked |
+| stabilize_limits | 1.654 | 2.026 | Provider blocked |
+| restart_tiny_vless | 0.008 | 0.005 | Provider blocked |
+| bootstrap_jellyfin | 0.007 | 0.004 | Provider blocked |
+| publish_qbittorrent | 0.737 | 1.647 | Provider blocked |
+| publish_jellyfin | 0.007 | 0.004 | Provider blocked |
+| validate_release | 4.391 | 6.796 | Provider blocked |
+| commit_tiny_vless | 0.006 | 0.005 | Provider blocked |
+| post_deploy_maintenance | 0.615 | 0.690 | Provider blocked |
+| Mirror drift audit | 0.732487 | 6.173324 | Provider blocked |
+| Guarded mirror pull | 0.588599 | 6.281914 | Provider blocked |
+| Clean mirror re-audit | 0.694785 | 6.006973 | Provider blocked |
+
+Activation fell **32.384 → 4.414 seconds on Mac** (86.37% shorter) and
+**32.712 → 4.745 seconds on Cursor** (85.49% shorter). Whole-command observations
+fell 72.401381 → 56.286062 seconds (22.26%) and 209.003716 → 193.868795 seconds
+(7.24%) respectively. These totals remain qualified route observations, not a
+controlled parity pair. Mac built Housekeeper, refreshed operator tools in
+9.295 seconds and missed Tiny reuse: the shared Makefile change altered its source
+receipt despite identical actual programs and binary receipt. The ordinary packer
+therefore included those files. Cursor reused the exact Housekeeper/Tiny packages
+and operator tools. Both used normal frontend BuildKit caches; none was manually
+prewarmed. Cursor's 136.817-second upload owner, which also includes packing and
+verification, accounts for most of its total. No pure network clock, ±10% whole
+workflow parity or 41 MB-in-30-seconds result is inferred.
+
+Immediate post-command observations retained each startup probe: Mac's qBit probe
+began 2.007389 seconds after startup, Cursor's 2.010586 seconds; both exited 0.
+Their healthy-dependent Housekeepers started after 2.874544/2.864074 seconds.
+Actual qBit settings on both were startup interval 2 seconds, normal interval
+30 seconds, timeout 10 seconds, retries 5 and startup period 90 seconds. The
+observations recorded only probe times/exit codes, without output or environment
+values. Mac's capture began 31.803 ms after terminal success; Cursor's separate
+capture ran 16:40:06–16:40:12Z and retained the startup entry.
+
+Both routes independently verified all 276 running file hashes/sizes/modes,
+277 received files, the pinned upstream image, four individual read-only artifact
+mounts and the same two writable storage mounts. All 16 image identities were
+retained, selected services were healthy with zero restarts/OOM termination,
+and all 14 unrelated container identities/configurations were unchanged. During
+Cursor's observation the analyzer's health changed from unhealthy to healthy
+without a restart; no analyzer repair or cause is claimed. Storage metadata,
+reservation, one admitted torrent and zero requested deletions were retained.
+Mac's used/committed accounting rose 4,096 bytes; Cursor's before/after values
+were equal at 7,990,833,152 bytes. These remain metadata/count observations,
+not stored-payload hashes. Prior file packages and the legacy rollback target
+remain retained; no second rollback drill was run for the cadence setting.
+Root's fresh private Brave page and v5.2.3 endpoint passed after each release,
+with zero fresh page errors and no torrent action or settings change.
+
+Both mirror handovers passed guarded pull, exact private review and clean re-audit.
+Mac closure `256aefc9` and Cursor closure `5150515a` reached shared main. Root
+independently reviewed both exact diffs: only the expected public release values
+and corresponding manifest hash/time changed, with all other bytes/order retained.
+Private modes were restored through the existing owner after reception. Original
+processes and task network runtimes ended; Docker/context remained unchanged.
+Current private qBit release is `20261015T163657Z`; this does not change the
+separate public Ticket release. The unrelated untracked `error.log` stayed unread
+and untouched.
 
 A read-only audit confirmed the phone bridge is the last ordinary owned-image
 exporter. It still requires packaged ADB, curl, socat, public CA roots and its
