@@ -78,8 +78,9 @@ they do not establish warm development-check parity.
 
 ### Tiny Go release and native readiness
 
-The current VPN release is `20261015T002152Z`, clean source `bdf302a2`,
-source fingerprint `1e262c7e8902891957a750398331b1f6a6159da7396bb621385ad748b9046654`.
+The current VPN release is `20261015T012415Z`, clean source
+`703de64ad2b31ffcaa35d1ee3f54ead1251e5493`, source fingerprint
+`014b5a69ebd18f2080e3c40b7e2315f0402af9d8dc7835c8e47f5fb6f03339e4`.
 Cursor built the finished programs; the server received and ran them. The
 existing four Tiny artifacts and deployment/rollback owner remain. The receiver
 also receives their finite 21-file public Go context for source verification;
@@ -87,8 +88,54 @@ no tests, extra operator executables, new manifest or server compiler were added
 
 | Current operation | Mac seconds | Cursor seconds | Scope/result |
 | --- | ---: | ---: | --- |
+| Four ordinary Tiny native/Linux build targets, warm | 0.982256 | 0.196547 | Go 1.26.7; same Linux bytes; single observations, native platform differs |
+| Complete Tiny deployment, full validation | 36.826494 | 135.826120 | Both passed; Mac ran first and populated the updated tools cache |
+| Build / package phases | 2.362 / 0.612 | 1.503 / 0.608 | Separate nested phases; all artifacts built on the active development machine |
+| Deployment tools preparation/delivery | 5.107 | 0.734 | Composite nested stage; Cursor recorded no compile/staging lines or explicit cache-decision label |
+| Main archive upload | 3.646 | 89.915 | Nested phase, not pure wire throughput; Mac archive 5,130,683 bytes, Cursor 5,139,842 bytes |
+| Tiny VPN adoption | 4.151 | 5.659 | Separate nested receiver stage |
+| Component receipt/load | 6.140 | 8.341 | Nested phase; no server compilation |
+| VPN recreation / full validation | 6.416 / 3.148 | 7.682 / 7.047 | Separate nested phases; both full profiles passed |
+| Transaction commit / post-check | 0.945 / 0.458 | 2.390 / 0.664 | Separate nested phases |
+| Mirror audit / guarded pull / clean re-audit | 0.714276 / 0.613220 / 0.757739 | 6.335 / 6.043 / 5.992 | Expected audit drift, exact two-file review and clean final audit |
+| Git publication | Not separately measured | 2.110358 | Mirror-only publication, independently verified on shared main |
+| Source receive through deployment and publication | Not measured | 376.816346 | Actual 01:21:57–01:28:14Z; includes assistant execution/thinking, not a CLI or matched Mac clock |
+
+Mac's full command ran at 01:11:53–01:12:30Z and produced
+`20261015T011154Z` from saved implementation `8ac686f2`. Its ordinary build ran
+at 01:18:17Z. Cursor used `703de64a`, differing only in mirror records; the
+consumed public build and recipe inputs matched. Its ordinary build ran at
+01:23:24Z, with exactly two Go builds and two atomic native-to-Linux copies;
+all four resulting artifacts
+matched the expected bytes. Its full command ran once at 01:24:10–01:26:26Z
+without persistent manual cloud environment setup. All five protected stable
+tables, certificates, complete Tailscale configuration and all 15 main application
+IDs/images remained equal. Tiny's image and policy remained equal, its new
+container was healthy with zero restarts, integrity was clean and no transaction
+remained pending. The mirror-only Mac publication `703de64a` and Cursor
+publication `73c62c1440a532a55ba985ae1eef2c9ea7dc01ad` reached shared main.
+Owned connections, temporary Tailscale state and deployment files were cleaned;
+Cursor's existing Docker process/context remained unchanged.
+
+The updated Cursor deployment was 74.9% shorter than its earlier 540.464843-second
+command; the tools stage fell from 421.008 to 0.734 seconds. The latest ordinary
+build was 80.0% faster than Mac's single warm observation. These are workflow
+observations, not controlled CPU/provider comparisons: native platforms and cache
+conditions differ, and the earlier deployment used standard rather than full
+validation. The current full Cursor command still took 3.69 times the Mac command,
+and its 89.915-second upload missed the 30-second target. Whole-deployment ±10%
+parity remains unproved.
+
+#### Earlier Tiny measurements before the optimization
+
+The earlier Cursor release was `20261015T002152Z`, clean source `bdf302a2`,
+source fingerprint `1e262c7e8902891957a750398331b1f6a6159da7396bb621385ad748b9046654`.
+The measurements and accepted legacy rollback below remain historical evidence.
+
+| Earlier operation | Mac seconds | Cursor seconds | Scope/result |
+| --- | ---: | ---: | --- |
 | Four ordinary Tiny native/Linux build targets, warm | 1.021533 | 2.332549 | Go 1.26.7; identical Linux bytes; single observations, native platform differs |
-| Full targeted Go deployment | 35.032187 | 540.464843 | Successful releases; Mac 5,161,777-byte archive, Cursor 5,139,689 bytes; tool-cache conditions differ |
+| Complete targeted Go deployment | 35.032187 | 540.464843 | Successful releases; Mac full, Cursor standard validation; Mac 5,161,777-byte archive, Cursor 5,139,689 bytes; tool-cache conditions differ |
 | Build / upload phases | 2.106 / 4.261 | 1.935 / 77.134 | Separate nested phases; upload is not pure wire throughput |
 | Deployment tools preparation/delivery | Not separately measured | 421.008 | Composite stage; tools were built before this stage; not a 421-second compilation |
 | Package / component receipt/load | Not separately measured | 1.052 / 7.892 | Separate nested phases; no server compilation |
@@ -97,7 +144,7 @@ no tests, extra operator executables, new manifest or server compiler were added
 | Source receive through deployment and publication | Not measured | 838.526856 | Actual 00:19:06–00:33:04Z; includes cloud assistant execution/thinking, not a CLI or matched Mac clock |
 | Produced legacy rollback | 13.659280 | Not measured | Exact `rust-native-tiny-20260930-r2`, source-bound to the original installed policy |
 | Same Go release restoration | 12.821007 | Not measured | Exact `20261015T000136Z`; no rebuild or upload |
-| Mirror audit / guarded pull / clean re-audit | 0.729326 / 0.604833 / 0.708779 | Not measured | Exact three-key release-record change and manifest receipt/time |
+| Mirror audit / guarded pull / clean re-audit | 0.729326 / 0.604833 / 0.708779 | 6.155 / 6.179 / 6.172 | Exact three-key release-record change and manifest receipt/time |
 | Final infrastructure / logging profiles | 211.452527 / 22.052436 | Not measured | Final packing variant passed; logging interfaces unchanged |
 
 Every live stage preserved the typed stable data in all five discovered protected
@@ -128,8 +175,8 @@ Cursor's warm command ran on clean `6aa6e675` at 00:02:38–00:02:41Z on October
 Linux files matched the accepted Linux programs exactly. Mac builds native
 Darwin ARM64 plus Linux AMD64; Cursor builds native Linux AMD64 plus Linux
 AMD64. These are ordinary workflow clocks rather than a CPU benchmark. Cursor
-was 128.3% slower in this single comparison, so the ±10% target remains unmet for
-these targets. Its existing Docker process/context were preserved.
+was 128.3% slower in that single pre-optimization comparison; the newer ordinary
+build above supersedes that result. Its existing Docker process/context were preserved.
 
 The subsequent Cursor deployment ran once at 00:21:47–00:30:48Z. It built and
 packaged on Cursor and used the existing Tailscale/SSH owner without persistent
@@ -146,7 +193,7 @@ separate measured bottlenecks; neither is a compilation clock or a passing
 source epochs and validation profiles, so these whole-deployment values do not
 establish provider parity. No additional rollback or physical phone action ran.
 
-The cache recipe hashes Bash's printed build function. The same saved source
+The former cache recipe hashed Bash's printed build function. The same saved source
 prints as 2,652 bytes on both systems but produces
 `f1dabe0cce1bec7f73381b9af4ac10e41eb3f8060adc00e1a2e5b706a24ea40b`
 under Mac Bash3 and
@@ -173,8 +220,8 @@ passed in 87.754349 seconds. Source/owner/Make/module/shared-helper changes,
 permission and hardlink damage still invalidate or repair the cache; ignored
 test-only changes retain reuse. The complete unchanged matrix was retained,
 while an earlier larger emulator slice hit its 120-second limit and remains
-incomplete. Actual optimized cloud timing is pending; artifact admission controls
-are retained. Whole deployment-owner changes invalidate conservatively.
+incomplete. The optimized live clocks are recorded above; artifact admission
+controls are retained. Whole deployment-owner changes invalidate conservatively.
 
 ### Current development cleanup and remaining provider boundary
 
@@ -192,8 +239,9 @@ production authentication source, sessions and identity boundaries are unchanged
 The existing first-launch preflight now requires Go for the Go keyboard rather
 than an unused Android NDK compiler. Matching Linux AMD64 builds reuse the freshly
 built native outputs for the server targets, preserving atomic publication;
-other platforms retain their ordinary cross-build. Actual optimized cloud timing
-and complete remaining phone calibration/typing acceptance are still required.
+other platforms retain their ordinary cross-build. The optimized cloud build and
+full deployment passed as recorded above; remaining phone calibration/typing
+acceptance is still required.
 Adopted cloud setup/automation checks passed in 13.634875 seconds; the actual
 first-launch bootstrap check passed in 2.197476 seconds, including acceptance
 without an NDK and rejection without Go. The final infrastructure/logging checks
