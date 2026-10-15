@@ -64,7 +64,10 @@ assertions; historical Rust comparisons remain optional.
 | Current Linux access-release fixture | Not measured | 1.047315 | Passed the conservative incomplete-process-scan retention branch; positive pruning unproved here |
 | Current Linux MeshCentral fixture attempt | Not measured | 0.134357 | Failed before its 22 cases: selected historical revision lacks a staged source file |
 | Corrected complete Linux MeshCentral fixture | Not measured | 11.015837 | Passed all 22 cases on clean `4078c7f3`, 07:47:53–07:48:04Z |
-| Signed Android APK build | 12.119504 | 37.656912 | Both passed; Mac `1b989a4d`, Cursor `f320864b`; different compiler/metadata, separate observations rather than matched speed parity |
+| Current signed Android APK build | 13.061820 | 37.656912 | Both passed; Mac `7ee07b5e`, Cursor `f320864b`, identical product inputs; both package Go1.26.7 helpers; Java patch/provenance/cache/host differ |
+| Current Ticket SDK TypeScript bundle | 0.979238 | 1.978835 | Both passed on `7ee07b5e`, Node26.9.0/npm11.19.1; identical 252,443-byte executable bundle |
+| Separate SDK bundle syntax check | 0.039527 | 0.031785 | Both passed; separate clocks, not part of the producer timing |
+| Current standard SDK-only deployment | Not measured | 256.539850 | Passed once on `7ee07b5e`; includes due daily maintenance; earlier Mac/Cursor release clocks remain historical below |
 | Scoped signed APK deployment | 31.791051 | Not measured | Passed once, 07:32:49–07:33:21Z; install phase 6.827 s |
 | Fresh eight-digit phone owner / operational cleanup | 17.296 / 18.262 | Not measured | Successful exact result/frame acknowledgement and completed cleanup; separate overlapping clocks |
 | Documentation links | 0.281910 | Not measured | Passed; 43 local links in seven changed documents |
@@ -173,6 +176,95 @@ processes ended, and Docker stayed PID 2436/default. No source was pushed and
 no server, phone or database action occurred. This fills the current Cursor
 artifact-generation observation; equivalent-source/toolchain speed parity and
 delivery remain separate.
+
+One current Mac APK-only build at 09:01:10.262406–09:01:23.324267Z passed in
+13.061820 seconds: assembly 12.673 seconds, builder total 12.985, seven tasks
+executed and 36 reused, including both Go helpers. All 18 source assets and 17
+runtime entries matched, the existing signer passed, and version stayed 1/0.1.0.
+Its 38,486,353-byte APK has SHA256
+`7f3cfaa360350c55b92d98bb47e4ac862411ca02dbcb203e9f04318a6f02d728`,
+release `local-20261015T090110Z`, source `7ee07b5e`, automatic dirty true solely
+from the preserved unread `error.log`. It is owned by the regular user at 0644.
+The earlier 12.119504-second Mac observation at `1b989a4d` remains historical;
+the new row replaces it as the current APK measurement.
+
+Current product/build inputs are unchanged between Cursor's `f320864b` and Mac's
+`7ee07b5e`; only documentation differs. Packaged build information proves both
+Mac helpers use Go1.26.7, Android ARM64 PIE and CGO disabled, with the same lengths
+reported by Cursor. Ambient Mac Go1.26.0 was not invoked for these reused tasks.
+Java differs (Mac17.0.18, Cursor17.0.20.1); Mac reports Gradle9.3.1/AGP8.5.2.
+These are single warm same-product observations, not a controlled hardware/cache
+comparison or proof of speed parity. No duplicate Gradle invocation was found
+in the ordinary APK-only build/install path, so no speculative cache or daemon
+option was added.
+
+The existing Ticket SDK producer then passed independently on both machines
+with installed dependencies and no downloads. Mac ran at 09:07:50–09:07:51Z;
+Cursor at 09:07:41–09:07:43Z. Both output the same executable Node ESM bundle:
+252,443 bytes, mode0755, SHA256
+`2dfe74eae6dfbcb5a6c98b69ba9238e35d6e8dfaf8781f9515b95c21422212f7`.
+The ordinary producer includes TypeScript checking and bundling; esbuild reported
+23ms on Mac and 47ms on Cursor. Both use Node26.9.0/npm11.19.1. Source is clean
+`7ee07b5e`; its whole Git tree is `de20f6e9247283b3c4697aad8ca2042cf849e419`,
+and the sidecar tree is `78d3d562ca3fa972926b91767c7d61dd6f6d4dce`.
+Tracked/generated files stayed unchanged and producer processes ended. Cursor's
+Docker remained PID2436/default. This proves matching producer bytes and syntax;
+canonical release receipt, receiver and deployment acceptance are separate.
+
+### Current Cursor SDK file-package release
+
+The ordinary selected deployment ran once from clean `7ee07b5e` at
+09:23:48–09:28:04Z, exit zero. Release `20261015T092353Z` has source fingerprint
+`c2ce0d58630f86931208f9dcce7e71853f9489da8d623bbbc2b1316bbccc9bf1`.
+The existing cloud wrapper consumed its approved repository credentials without
+manual persistent environment setup. Cursor generated the artifact; the server
+verified and ran it without compilation.
+
+| Current Cursor deployment clock | Seconds | Scope |
+| --- | ---: | --- |
+| Whole wrapper command | 256.539850 | Includes access preparation, deployment and cleanup; excludes assistant preparation and later mirror handover |
+| Included deployment owner | 250.599 | Nested total; do not add to the wrapper clock |
+| Included local artifact generation | 5.747 | Locked 14-package install, TypeScript check/bundle and existing Go tools; esbuild 21ms |
+| Included configuration-tool installation | 0.798 | Existing verified owner, no server compilation |
+| Included upload owner | 108.745 | Complete 5,200,639-byte compressed archive; includes remote checks, not isolated wire throughput |
+| Included received-component admission | 8.666 | Existing manifest, byte, mode, target and runtime checks |
+| Included selected activation | 11.818 | Only the private SDK service recreated |
+| Included standard validation | 29.977 | Full existing Ticket consumer, health, privacy and ingress checks |
+| Included daily maintenance | 71.479 | Normal retention owner was due; its existing 24-hour cooldown limits repetition |
+
+The canonical manifest, received file and running bind agree on the same
+252,443-byte SHA256 recorded above. The executable is 0755 and the manifest 0644,
+owned by server operator 1001. The existing pinned Node26.9.0 image is reused;
+the running container reports v26.9.0 and zero restarts; sidecar health passed.
+All fifteen unselected container/image identities stayed unchanged and running with zero
+restarts, including the analyzer and separate VPN project. Public Ticket retains
+release `20261014T205825Z`, clean commit `2d9e9f2f738153d8bc024461a2677c3b41f6911e`
+and source `959f6187449eed744bde7bbd195aa11c70ee1f84ab14a08e61277ad9614c2f49`.
+
+Fresh admission at 09:20:01–09:20:32Z found all seven durable counts zero, code
+cleanup clear, both phone action owners absent and the mutation lock absent.
+No phone action or database publication was submitted. After deployment, the
+existing signed-in Brave session mounted Arrow, showed a fresh ticket and
+reported LIVE_FRESH, live database connection, 1,879ms rendered visual age and
+idle code stage, with zero captured browser errors. This is desktop browser
+acceptance; physical iPhone appearance was not checked.
+
+Mirror audit found only expected release metadata drift. Guarded pull, exact
+three-field release diff review and clean re-audit completed. The dirty flag and
+all other release values stayed unchanged; only the matching manifest checksum
+and timestamp changed. The two intended mirror files reached shared main in
+`8983045a700c34dde4784f142909f967d2ace93a`; Root received and reviewed them before
+resuming source ownership. Deployment processes ended, private evidence remained
+0600, and Cursor's original Docker PID2436/default stayed intact. One malformed
+read-only verification command was corrected; deployment was not repeated.
+
+The current build samples do not establish the requested speed parity. This
+delivery also differs from the older 55.423371/65.205211-second SDK pair: current
+inputs, a larger archive, routing/cache state and due maintenance differ. No
+aggregate journey or 41 MB under 30 seconds result is inferred. Cleanup remains
+protected by its existing retention and cooldown rules; there is no separate scheduled
+Docker-retention owner. Its staging redundantly transfers the validator, but
+inner clocks are absent, so no savings or causal share of 71.479 seconds is claimed.
 
 ### Current Kontrole location repair release
 
@@ -298,10 +390,11 @@ correction now requires successful source synchronization and conditional setup
 for the relevant profile. Browser draft saving was rejected without a named
 field; one supported native draft update then returned `status: saved` with
 `requires_publish: true`. A fresh page confirmed the corrected field, its setup
-review completed, and publication started through the normal owner. At 08:56Z
-the UI still reported publication in progress after six minutes. No completed
-publication or new-runtime acceptance is claimed. The working environment,
-Only me, HTTP policy, credential bindings and Tailscale identity were retained;
+review completed, and publication started once through the normal owner. The UI
+later twice could not confirm status; its offered Check status action returned
+the same pending publication, most recently at 43m45s elapsed. No second publish
+was started. No completed publication or new-runtime acceptance is claimed.
+The working environment, Only me, HTTP policy, credential bindings and Tailscale identity were retained;
 no TCP grant, mount change or replacement workaround was introduced.
 
 ### Kontrole Go and Tuvumā file-package release
@@ -2403,7 +2496,7 @@ No private ticket identity, date, code, screenshot, account data, journal conten
 - Earlier `77bc94c` deployments passed but remain ineligible due to differing inputs/caches. Current 44fd changed-package parity passes, while warm parity fails; neither closes the full goal or proves the 41 MB transfer target. The older `59c9547a` Cursor upload length remains unavailable. Codex's d117 standalone build passed with its unexplained enclosing-status caveat; fresh 44fd readiness does not close managed TCP delivery.
 - No complete timed develop -> useful publish -> artifact generation -> deployment -> normal handover journey exists. No aggregate is inferred by adding overlapping rows. A truly cold provider workspace/toolchain comparison and an isolated real Git push clock are also absent; the observed snapshot startup and useful publication clocks remain valid at their stated scope.
 
-These are evidence limits, not a new benchmark checklist. The current cached Android build pair passes, while fresh native Android compilation on Mac, eligible cold/toolchain and other artifact-family/SDK workflows, a complete useful journey, Codex normal TCP delivery and 41 MB in under 30 seconds remain open. The Housekeeper warm target still fails. The user accepts the routing tradeoff; no theoretical parity or overall completion is claimed.
+These are evidence limits, not a new benchmark checklist. The earlier cached Android pair met its stated target; the current warm APK and SDK observations above do not prove speed parity. Comparable cold/toolchain builds, remaining artifact-family/provider delivery, a complete useful journey, Codex normal TCP delivery and 41 MB in under 30 seconds remain open. The Housekeeper warm target still fails. The user accepts the routing tradeoff; no theoretical parity or overall completion is claimed.
 
 ## Procedure, records and history
 
@@ -2472,7 +2565,8 @@ account-recovery journeys, 18 image/thumbnail comparisons and 54 provisioning
 checks. The app (215,568 bytes), database (1,714,756 bytes), browser JavaScript,
 CSS and HTML were independently byte-identical on Mac and Cursor. No repeated
 timing samples or whole cloud deployment parity are inferred from these clocks.
-Current Codex measurements and the smaller file-artifact route remain pending.
+Current Codex measurements and remaining provider acceptance of these file
+packages remain pending; the Mac file-package route is already accepted above.
 
 Use [Cloud development](CLOUD_DEVELOPMENT.md) for the build/deploy procedure and
 [deployment timing](DEPLOYMENT_TIMING_LOG.md) for its canonical private records.
