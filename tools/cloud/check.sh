@@ -46,7 +46,9 @@ tuvuma_integration() (
   trap 'if [[ -n "$database_pid" ]]; then kill "$database_pid" 2>/dev/null || true; wait "$database_pid" 2>/dev/null || true; fi; rm -rf "$temporary"' EXIT
   port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')"
   (umask 077 && : > "$temporary/cli.toml")
-  spacetime --config-path "$temporary/cli.toml" start --listen-addr "127.0.0.1:$port" --data-dir "$temporary/database" --non-interactive >"$temporary/database.log" 2>&1 &
+  spacetime --config-path "$temporary/cli.toml" start --listen-addr "127.0.0.1:$port" --data-dir "$temporary/database" \
+    --jwt-pub-key-path "$temporary/id_ecdsa.pub" --jwt-priv-key-path "$temporary/id_ecdsa" \
+    --non-interactive >"$temporary/database.log" 2>&1 &
   database_pid=$!
   for attempt in {1..100}; do
     if curl -fsS "http://127.0.0.1:$port/v1/ping" >/dev/null 2>&1; then ready=1; break; fi

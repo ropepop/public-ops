@@ -120,6 +120,13 @@ if name!='sdkmanager': assert 'SDKMAN_DISABLE_CACHE' not in os.environ, 'SDK cac
 with open(os.environ['FIXTURE_COMMAND_REPORT'], 'a') as report:
     report.write(json.dumps([name,*sys.argv[1:]])+'\\n')
 if name=='spacetime' and 'start' in sys.argv:
+    import pathlib
+    flags=('--jwt-pub-key-path','--jwt-priv-key-path')
+    assert all(flag in sys.argv for flag in flags), 'Disposable database JWT key paths are missing'
+    keys=[pathlib.Path(sys.argv[sys.argv.index(flag)+1]) for flag in flags]
+    owner=pathlib.Path(sys.argv[sys.argv.index('--data-dir')+1]).parent
+    assert keys[0]!=keys[1] and all(key.parent==owner for key in keys), 'Disposable database JWT keys escape their runtime owner'
+    assert pathlib.Path(sys.argv[sys.argv.index('--config-path')+1]).parent==owner and owner.stat().st_mode & 0o777==0o700, 'Disposable database runtime owner is not private'
     print('Synthetic database startup exception pid='+str(os.getpid()),file=sys.stderr); sys.exit(17)
 if name=='curl' and any(arg.startswith('http://127.0.0.1:') and arg.endswith('/v1/ping') for arg in sys.argv): sys.exit(1)
 if name=='docker':
@@ -290,7 +297,7 @@ HOME="$fixture/home" PATH="$fixture/bin:$PATH" \
 import os,pathlib,re,sys
 output=pathlib.Path(sys.argv[1]).read_text()
 failure=re.search(r'Synthetic database startup exception pid=(\d+)',output)
-assert failure, 'Disposable database startup cause was discarded: '+output
+assert failure, 'Disposable database startup diagnostic or key isolation failed: '+output
 try: os.kill(int(failure[1]),0)
 except ProcessLookupError: pass
 else: raise AssertionError('Disposable database process was left running')
