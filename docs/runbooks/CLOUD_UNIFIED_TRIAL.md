@@ -629,6 +629,10 @@ assets stayed unchanged; independent review passed.
 | Current included native validate_release phase | **5.153** | **5.319** | Blocked |
 | Separate operator-tool refresh | 7.086270 | Not repeated | Blocked |
 | Current read-only mirror audit, exit 0 | 0.769114 | 6.068184 | Blocked |
+| Train Go-owner validation wrapper | **21.023594** | **28.299365** | Blocked |
+| Train included native validate_release phase | **20.520** | **22.448** | Blocked |
+| Separate Train operator-tool refresh | 7.229080 | Not repeated | Blocked |
+| Train read-only mirror audit, exit 0 | 0.721048 | 6.017907 | Blocked |
 
 These standalone validation clocks are separate from the accepted 26-phase
 deployment table above. Runtime configuration, applications and assets did not
@@ -665,6 +669,26 @@ Validation wrappers are 62.24%/54.93% shorter and their native phases
 Cursor's native phase is **3.22% slower**, within ±10% for this pair only;
 its wrapper is still **103.10% slower** with access overhead included. No new
 whole-deployment clock or resource/parity claim follows from this validation win.
+
+Train source `27f39c2e` moves four public readiness probes into the existing Go
+hardening owner, retaining their 90-second deadline and five-second cadence and
+running the authentication suite once. It removes four SSH calls, not the Bash
+deployment driver. Native/caller checks passed in 5.631639 seconds; product checks
+passed in 121.721548 seconds, including 5.280-second recovery and the preserved
+90.352-second terminal empty-header refusal. The initial 22.163-second product
+invocation lacked `requests` and remains a failure; the prepared existing Python
+then passed without installation. Infra/logging passed once in
+317.669896/22.122666 seconds, with all 264 retained assets exact.
+Mac installed the validator at 21:22:21.147183–21:22:28.376314Z and validated at
+21:22:30.789922–21:22:51.813292Z. Cursor's same-source validation passed at
+21:26:28–21:26:56Z. Only the public validator changed; all sixteen container
+snapshots, Train's three programs/certificate/manifest and its mounted
+release `20261015T130827Z` stayed unchanged. That release is distinct from global
+release `180458Z`. Both clean mirror audits required no pull; credential/network
+helpers ended and existing Docker state was retained. Cursor's included native
+phase is **9.40% slower**, within ±10% for this phase pair only; its wrapper is
+**34.61% slower**, outside that range. This is validation-only evidence, not
+another deployment or whole-workflow parity.
 
 ### Earlier SDK baseline with shared component admission
 
@@ -2362,9 +2386,14 @@ unchanged; this build-recipe change requires no phone installation.
 | Ordinary signed standard APK build | **38.176067 s** | Not measured | Not measured | Normal warm caches; 118 core cases reused, 592 debug cases newly executed; zero failures/errors/skips, no release task or download. |
 | Same published-source ordinary signed command | **36.646192 s** | **71.547469 s, failed** | Not measured | Source `bb6beed2`; Mac 11 executed/42 up-to-date, Cursor 20 executed/24 up-to-date; no downloads. Cursor stopped before debug tests and produced no APK. |
 | Corrected same-source ordinary signed command | **36.473715 s** | **55.328548 s** | Not measured | Source `042023b3`; both freshly ran 118 core and 592 debug cases with no failure/error/skip or download; Mac 13 executed/40 up-to-date, Cursor 15 executed/38 up-to-date. Different normal cache/work counts, not controlled parity. |
-| Current Android tests and assembly profile | **56.162230 s** | Not repeated | Not measured | Source `c8a75bc1`, exit 0; complete profile, not an APK-only comparator. All 264 retained generated/static/binding/Android files match their original bytes. |
+| Earlier Android tests and assembly profile | **56.162230 s** | Not repeated | Not measured | Source `c8a75bc1`, exit 0; complete profile, not an APK-only comparator. All 264 retained generated/static/binding/Android files match their original bytes. |
 | First native Android setup | Not repeated | Not repeated | **0.467153 s, exit 1** | Source `c8a75bc1`; unused access-tool installer hit read-only user storage before downloads, JDK/SDK/trust/signing or APK work. |
 | Corrected native Android setup | Not repeated | Not repeated | **24.950689 s, exit 1** | Source `c1fda412`; Java, command-line SDK tools and managed trust prepared, then SDK manifest/package installation failed. Gradle, APK and signing were not reached. |
+| SDK metadata diagnostic | Not repeated | Not repeated | **3.236380 s, exit 0, no metadata** | Zero remote rows; command success did not establish usable SDK package metadata. |
+| SDK cache correction: ordinary setup | Not repeated | Not repeated | **89.015646 s, exit 1** | Source `843f55eb`; required SDK packages installed, then Gradle refused read-only Android preferences. APK/signing not reached. |
+| Shared-preferences Android tests and assembly profile | **55.680983 s** | Not repeated | Not measured | Source `cc731f32`, exit 0; concurrent with automation, not a controlled performance comparison. All 264 retained assets match bytes and modes. |
+| Shared-preferences native Android setup | Not repeated | Not repeated | **67.522207 s, exit 0** | Source `cc731f32`; normal source-owned setup, retained tools/packages, not a cold bootstrap comparison. |
+| Existing signed APK producer, `fast` profile | Not repeated | Not repeated | **124.014256 s, exit 0** | Clean `cc731f32`; original signer verified. Different profile/cache boundary from earlier Mac/Cursor standard commands. |
 
 The public Android recipe now selects writable JDK 17, SDK and managed Java
 trust storage, validates `javac 17` in fresh shells and reuses complete read-only
@@ -2389,10 +2418,53 @@ The corrected native Codex attempt ran at
 17.0.18+8, successfully ran both Java and `javac`, installed command-line tools
 15859902 and prepared managed Java trust. SDK setup then reported failed source
 list/manifest downloads and could not find `platforms;android-35`; that platform,
-build-tools 34 and `adb` remain absent. The underlying transport/policy cause is
-unconfirmed. The command ended without retry, Gradle, APK/signing or phone work.
+build-tools 34 and `adb` were absent. The underlying cause was unconfirmed at
+that point. The command ended without retry, Gradle, APK/signing or phone work.
 No OOM was observed; available storage changed from 2,583,777,280 to
 2,068,246,528 bytes, which establishes no general capacity requirement.
+
+The subsequent read-only metadata diagnostic ran at
+21:15:10.719864–21:15:13.956278Z, returning no remote packages despite exit zero.
+It captured a missing manifest-cache file beneath the read-only user home;
+pinned SDK classes, proxy selection and prepared CA matched, and no HTTP/TLS
+failure was captured. The temporary `843f55eb` SDK-only cache correction passed
+its regression (12.826396 s, exit 1, before; 27.472137 s, exit 0, after) and
+automation once in 27.402481 s. Its actual Codex setup ran at
+21:27:54.392247–21:29:23.407924Z: API 35 revision 2, build-tools 34,
+platform-tools 37.0.1 and Python dependencies installed, and Gradle 9.3.1 was
+prepared. Gradle then failed applying the Android application plugin because
+the default Android preferences directory was read-only. APK/signing did not
+start; the command and single-use Gradle daemon ended. No OOM or capacity failure
+was observed; available storage changed from 2,067,775,488 to 906,809,344 bytes.
+
+Current `cc731f32` replaces the temporary cache-only workaround with one shared
+Android preferences owner in the existing environment recipe. Unconfigured
+Linux tools use writable user-home or ignored workspace storage; new directories
+are private 0700. Explicit environment/JVM/XDG/test selectors, Mac behavior and
+existing identities are preserved; a read-only existing identity is refused,
+not moved. SDK and Gradle share the selected path across fresh shells, with no
+private state copied. The existing regression reproduced the Gradle failure in
+12.609464 s and passed after in 28.273651 s. Automation/Android profiles passed
+in 28.417457/55.680983 s, concurrently; all 264 retained assets remain exact.
+
+Actual native Codex setup passed at 21:40:45.817953–21:41:53.340142Z, followed by
+the existing `--profile fast` APK producer at 21:42:21.632159–21:44:25.646396Z.
+No manual environment workaround or phone/server/database action was used.
+JDK/SDK/trust/Gradle were reused, with no explicit downloads logged. Shared
+preferences are ignored workspace storage, owner 1000:1000, mode 0700. The
+17,465,934-byte APK is regular 0600, owner 1000:1000, with the original signer,
+clean `cc731f32` provenance and release `local-20261015T214221Z`; SHA-256 is
+`fcbb7e539b3f16e31bea78243e3ca4fec642e70732bab3fcdcd381b963cfbf3c`.
+Available storage changed from 906,797,056 to 322,707,456 bytes with no observed
+OOM. This accepts setup and this producer, not matched cold/standard timing or
+whole-workflow parity.
+
+A separate preservation assertion failed: the home directory's nanosecond
+timestamp changed, while selected owner/mode/inode metadata matched and its
+`.android` directory stayed absent. The new timestamp is 12.555298 seconds after
+APK completion; no entry baseline or cause was established, so complete home
+preservation is unproved. Build children were reaped; one defunct Gradle process
+remained. No build or profile was repeated to investigate that observation.
 
 The actual command was `bash pixel/tools/build_orchestrator_apk.sh --profile
 standard`, UTC `2026-10-14T13:09:34.587679Z–13:10:12.763804Z`, exit 0. It ran 53

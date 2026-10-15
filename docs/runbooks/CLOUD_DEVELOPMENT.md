@@ -94,7 +94,8 @@ effective Go/npm caches and npm
 logs use writable user storage or the ignored `.artifacts/ops-cloud` workspace store;
 valid prepared read-only tools remain reusable. Missing Python packages use a
 writable environment with the same base interpreter. This source-owned fallback
-preserves credentials, proxy/checksum trust, `HOME`, VPN/Docker and requires no
+retains credentials, proxy/checksum trust, the inherited `HOME` value and
+VPN/Docker, and requires no
 persistent manual environment setup or new filesystem permission. New Linux
 Spacetime installs use the pinned native CLI directly, without an updater;
 Mac tools and existing pinned installations remain reusable. Source-only
@@ -105,9 +106,15 @@ read-only SDKs and caller-owned writable partial SDKs. Managed Java trust storag
 uses the same writable fallback, preserving independent JVM options and existing
 certificate checks; recipe-owned trust paths stay consistent across all three
 JVM option variables. Standalone `pixel-android` skips unused `nc`/`expect`
-prerequisites; runtime/access/tools and combined profiles retain them. Actual
-Codex Go and logging TypeScript setup/source builds passed through this recipe;
-Android cloud acceptance and broader profiles/publishing are recorded separately.
+prerequisites; runtime/access/tools and combined profiles retain them. Unconfigured
+Linux Android tools share writable `HOME/.android` or ignored workspace
+`android-user` storage between SDK and Gradle, creating new directories as 0700.
+Explicit environment/JVM/XDG/test selectors are preserved; an existing read-only
+identity directory is refused rather than moved, and private state is not copied.
+Actual Codex Go, logging TypeScript and Android setup/source builds passed through
+this recipe, including a signed Android `fast` APK. A separate Android preservation
+check observed an unexplained home-directory timestamp change; complete directory
+preservation is not proved. Broader profiles/publishing remain separate acceptance.
 Actual harness denials, missing system libraries and Tailscale stores still
 require their existing supported owners; the fallback does not bypass them.
 
