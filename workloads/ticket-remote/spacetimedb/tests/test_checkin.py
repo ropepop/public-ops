@@ -135,7 +135,7 @@ def main():
             port = probe.getsockname()[1]
         url = f'http://127.0.0.1:{port}'
         with (directory / 'server.log').open('w') as log:
-            server = subprocess.Popen([*cli, 'start', '--listen-addr', f'127.0.0.1:{port}', '--data-dir', str(directory / 'data'), '--non-interactive'], stdout=log, stderr=log)
+            server = subprocess.Popen([*cli, 'start', '--listen-addr', f'127.0.0.1:{port}', '--data-dir', str(directory / 'data'), '--jwt-pub-key-path', str(directory / 'id_ecdsa.pub'), '--jwt-priv-key-path', str(directory / 'id_ecdsa'), '--non-interactive'], stdout=log, stderr=log)
             try:
                 for _ in range(100):
                     try:

@@ -468,7 +468,8 @@ def main():
         with (directory / "server.log").open("w") as log:
             def start():
                 process = subprocess.Popen([*cli, "start", "--listen-addr", f"127.0.0.1:{port}",
-                    "--data-dir", str(directory / "data"), "--non-interactive"], stdout=log, stderr=log)
+                    "--data-dir", str(directory / "data"), "--jwt-pub-key-path", str(directory / "id_ecdsa.pub"),
+                    "--jwt-priv-key-path", str(directory / "id_ecdsa"), "--non-interactive"], stdout=log, stderr=log)
                 for _ in range(100):
                     try:
                         urllib.request.urlopen(server_url + "/v1/ping", timeout=1).close()

@@ -110,7 +110,7 @@ def main():
                 modules.append(module / 'dist/bundle.js')
             db_port, web_port = port(), port()
             db_url = f'http://127.0.0.1:{db_port}'
-            db = launch(['spacetime', '--config-path', str(cli_home/'cli.toml'), 'start', '--listen-addr', f'127.0.0.1:{db_port}', '--data-dir', str(d / 'database'), '--page_pool_max_size', '134217728', '--non-interactive'])
+            db = launch(['spacetime', '--config-path', str(cli_home/'cli.toml'), 'start', '--listen-addr', f'127.0.0.1:{db_port}', '--data-dir', str(d / 'database'), '--jwt-pub-key-path', str(d / 'id_ecdsa.pub'), '--jwt-priv-key-path', str(d / 'id_ecdsa'), '--page_pool_max_size', '134217728', '--non-interactive'])
             wait(lambda: Browser(db_port).request('/v1/ping')[0] == 200 and db.poll() is None)
             cli_config = cli_home / 'cli.toml'
             def publish(bundle, name, anonymous=False):

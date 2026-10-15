@@ -70,7 +70,7 @@ def fixture():
 
         def start():
             with (directory / 'database.log').open('a') as log:
-                child = subprocess.Popen([*cli, 'start', '--listen-addr', f'127.0.0.1:{db_port}', '--data-dir', str(directory / 'database'), '--page_pool_max_size', '134217728', '--non-interactive'], cwd=directory, stdout=log, stderr=log)
+                child = subprocess.Popen([*cli, 'start', '--listen-addr', f'127.0.0.1:{db_port}', '--data-dir', str(directory / 'database'), '--jwt-pub-key-path', str(directory / 'id_ecdsa.pub'), '--jwt-priv-key-path', str(directory / 'id_ecdsa'), '--page_pool_max_size', '134217728', '--non-interactive'], cwd=directory, stdout=log, stderr=log)
             children.append(child)
             deadline = time.monotonic() + 30
             while time.monotonic() < deadline:
