@@ -1818,6 +1818,28 @@ Mac and Cursor produced these same sizes: **10,459,236 raw bytes removed
 (29.52%)**. All three current files are static stripped Linux AMD64 executables.
 This is a raw-program comparison, not a compressed-archive reduction claim.
 
+A bounded compression comparison used one fixed 24,975,360-byte tar per machine
+of these three programs: Mac Apple gzip 487.0.1 at 13:28:07–13:28:08Z, then
+Cursor GNU gzip 1.12 at 13:37:01–13:37:02Z. Each pair compressed the same local
+tar; generated metadata and gzip implementations differ between machines.
+
+| Machine | Compression level | Compressed bytes | Wall seconds | Child CPU seconds |
+| --- | ---: | ---: | ---: | ---: |
+| Mac | 1 | 11,030,041 | 0.230554083 | 0.227551 |
+| Mac | 6 | 10,008,561 | 0.736547417 | 0.733448 |
+| Cursor | 1 | 11,048,569 | 0.361 | 0.361 |
+| Cursor | 6 | 10,028,133 | 1.058 | 1.058 |
+
+Level 6 saved 1,021,480 bytes (9.2609%) for 0.505993334 additional wall seconds
+on Mac, and 1,020,436 bytes (9.2359%) for 0.697 additional seconds on Cursor.
+All four outputs decompressed exactly. This proves only the fixed program subset,
+not a whole-release size or network gain. Temporary tar/compressed files were
+removed and private receipts retained. The shared release packer now selects
+level 6 for both standard and fast paths; Docker-image inner compression is
+unchanged. Required infrastructure and logging checks passed once in
+220.061404 and 22.615681 seconds; generated tracked assets stayed unchanged.
+Production delivery of this flag change remains pending. Level 9 was not needed.
+
 | Current Train operation | Mac seconds | Cursor seconds | Qualification |
 | --- | ---: | ---: | --- |
 | Ordinary Linux build before stripping | 4.508850 | 0.800082 | Separate warm observations; Cursor clean `0055224b`, UTC 12:56:42–12:56:43Z. |
@@ -1962,11 +1984,16 @@ image or engine. A cache hit causes no command or inode change.
 | Native-eight finite generation | **1.196499 s** | Not measured | Not measured | Final focused active-machine producer, no Docker or Rust. Earlier infrastructure observation 1.246959 s has its separate clock. |
 | Complete Linux receipt/cache/installation fixture | **192.339341 s** | Not repeated | Not repeated | Linux AMD64, two CPU/256 MiB/no swap, no network/host mounts/socket; original per-step deadlines and atomic/interruption assertions retained. |
 | Infrastructure / logging / cloud environment gates | PASS, wall time not instrumented | Not repeated | Not repeated | Existing profiles plus final focused input/cleanup/fixture checks. No fabricated total. |
-| Standard qBittorrent, phone bridge and Mesh deployment | **207.706716 s** | Not measured | Not measured | One complete ordinary transaction; Housekeeper included by the existing qBittorrent selector. All generation on Mac; server receives and runs. |
+| Historical standard qBittorrent, phone bridge and Mesh deployment | **207.706716 s** | Not measured | Not measured | One complete ordinary transaction; Housekeeper included by the existing qBittorrent selector. All generation on Mac; not paired with the current single-service Cursor operation. |
 | Included local image preparation | **104.548 s** | Not measured | Not measured | First changed qBittorrent/phone runtime images; compilation and image packaging share this phase. |
 | Included compressed release upload | **18.285 s** | Not measured | Not measured | Packing plus transfer of 133,813,242 bytes; included in the whole deployment clock. |
 | Separate Netdata installation and live acceptance | **23.610612 s** | Not measured | Not measured | Existing installer after confirmed rollback and SSH delivery repair; unchanged installed Netdata package retained. |
 | SSH delivery repair: required infrastructure / logging gates | **207.739154 / 21.264604 s** | Not repeated | Not repeated | Affected profiles passed; distinct verification clocks, not program build or deployment timings. |
+| Current Mesh-only standard deployment | Not measured for this scope | **175.424344 s** | Not measured | One clean `d6812346` command, exit 0, UTC 13:27:01–13:29:56Z; 5,139,845-byte archive. |
+| Included active-machine build / config-tool installation | Not measured for this scope | 1.466 / 0.824 s | Not measured | Native owner phases; server receives and runs. |
+| Included upload / Mesh certificate installation / component loading | Not measured for this scope | 80.762 / 56.567 / 9.160 s | Not measured | Nested phases; upload is not pure wire time and phases must not be added to the whole command. |
+| Included activation / validation / maintenance | Not measured for this scope | 1.943 / 6.689 / 0.712 s | Not measured | Standard HTTPS, private state, container health and boundary checks passed. |
+| Mesh mirror drift / guarded pull / clean re-audit | Not repeated | 6.157996 / 6.045982 / 6.112381 s | Not measured | Exit 3 then 0/0, UTC 13:30:50–13:30:56Z, 13:31:03–13:31:09Z and 13:31:27–13:31:33Z. |
 
 Connected controls reproduced and repaired explicit-empty Netdata manifest and
 Go-only phone interval syntax before any effects. Final Netdata primary passed
@@ -2020,6 +2047,34 @@ charts, route and monitoring checks passed. Brave displays current host signals.
 Post-release mirror audit found only the expected release record. Guarded pull
 changed three public release fields and its manifest entry/timestamp, preserving
 the other 37 release fields; the re-audit is clean. No phone action was submitted.
+
+Cursor's current Mesh-only release `20261015T132706Z` uses clean source
+`d6812346` and fingerprint
+`6898fa22c00bec6d190ecd340d1526e18da75192997f55610b9a634a9c39f572`.
+Its source change from the accepted Train release is metadata only. The owner
+recreated only Mesh; independent before/after identities for all other containers
+were not captured. Normal renewal ran once, with no forced or second job.
+Certificate installation retains its backup; a later global release rollback
+is not proof of restoration of host certificate files.
+
+Independent installed-file inspection found the 2,187,426-byte helper at
+root:root/0755, SHA256
+`19e8dd2246768534aec4493a9c67c9e47f41020183e97d52ce176b26aae28e52`;
+both unit files were 0644 and matched source hashes. The renewal service reported
+Result success, ExecMainStatus 0 and inactive/dead, its normal completed oneshot
+state; its timer was enabled and active. No new phone or browser proof is claimed.
+
+Mirror review retained the clean dirty-state value and fingerprint, changing
+only two public release keys and manifest hash/time. Publication
+`40ac51a37ad02210f072902d95c4d88e6b70171b` was remotely verified; owned process
+and temporary runtime state was cleared. Private cloud files remained 0600/user
+owned and the existing Docker process/context remained. Root received the same
+mirror commit, reviewed the exact diff and restored local private file modes.
+The Go phone bridge already has accepted Cursor release `20261014T153557Z` and
+Housekeeper its 132.918205-second Go deployment; Mesh delivery is now accepted.
+Current qBittorrent Go cloud delivery remains unmeasured, and Codex remains
+blocked as recorded above. These are artifact-family gaps, not missing language
+migrations or a reason to pair unrelated deployment scopes.
 
 ### Eight further Go operations owners: accepted release and installer checkpoint
 
