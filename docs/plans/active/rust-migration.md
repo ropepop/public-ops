@@ -44,9 +44,9 @@ retired phone workloads or change working account/access identities.
 | Area | Accepted implementation | Remaining boundary |
 | --- | --- | --- |
 | Server applications | Ticket, Train, Kontrole and Housekeeper use Go; the private Kontrole analyzer, session and persistent lock remain separate. Current Kontrole publication/product journeys use Go and TypeScript and retain all 83 original assertions. The repaired public location response passed deployed and signed-in browser checks. | Complete remaining provider delivery and timing evidence. |
-| Operations | Deployment validation, mirror, rollback, release/configuration tools, monitoring, reporting and Tiny VPN management use Go. Active-machine builds and guarded live releases/restorations passed. The host-mirror convenience check and both executable witnesses use Go. | Complete the adopted privileged and process-retention fixtures on native Linux. |
+| Operations | Deployment validation, mirror, rollback, release/configuration tools, monitoring, reporting and Tiny VPN management use Go. Active-machine builds and guarded live releases/restorations passed. The host-mirror convenience check and both executable witnesses use Go; the complete 22-case privileged Linux fixture passed. | Complete remaining provider timing/delivery evidence; keep incomplete-process-scan pruning fail-closed. |
 | SDK services and databases | Ticket's private SDK sidecar and Tuvumā application use TypeScript. Operational logging, Tuvumā and Ticket databases passed retained-data TypeScript cutovers and rollback. Train's canonical database remains TypeScript; its obsolete Rust investigation is removed, retaining all-current-table storage/privacy checks in the existing journey. | Historical Rust artifacts remain available for verified recovery; finish remaining provider acceptance. |
-| Android | One Kotlin/Java runtime core and packaged Go root tools are installed with the existing signer. Ordinary APK builds require neither owned Rust/JNI nor the NDK. | Finish code-length, restoration and calibrated hardware acceptance before retiring the retained phone comparisons. |
+| Android | One Kotlin/Java runtime core and packaged Go root tools are installed with the existing signer. The 37 obsolete Rust/Cargo files and unused builder are removed; all 39 current check files remain. Android and all 42 runtime fixtures passed after removal. | Complete remaining provider measurements; retain the existing physical calibration/effect owners. |
 | Artifact flow | Selected components are built on the active machine and verified by the existing receiver in pinned reusable runtimes. Ticket's sidecar and Tuvumā use small file packages. Matching Linux builds reuse native outputs. | Complete matched provider results and reduce remaining cloud upload overhead. |
 
 Four-digit and fresh eight-digit Ticket entry/result/acknowledgement/cleanup
@@ -54,15 +54,18 @@ journeys passed on installed Go/JVM releases. An earlier eight-digit request
 failed its visual Submit guard and settled safely; its cause remains unproved,
 and the successful later sample does not erase it. Physical touch, emitted
 brightness and installed-iPhone appearance are separate acceptance boundaries.
-The 37 retained Android Rust/Cargo files and four comparison owners remain outside
-ordinary APK inputs until their own accepted disposition. Third-party Dropbear's
-explicit access build retains its Android NDK requirement.
+Retired Android source is recoverable from Git; its pure policies no longer own
+any runtime input. Current JVM/Go checks and physical-effect/calibration owners
+remain. The former four-comparison label was stale and did not identify four
+deletion targets. Third-party Dropbear's explicit access build retains its Android
+NDK requirement. Current owned source contains no Rust or C implementation files.
 
 Mac and Cursor have accepted source builds, Git handovers and live artifact
 delivery. Their latest warm development checks/builds and complete deployments
 are recorded in the existing cloud acceptance ledger. Cloud upload and whole
-workflow timings still miss the requested comparison. Codex's offered engine and
-managed network permissions still block normal server delivery; complete its
+workflow timings still miss the requested comparison. Codex's supported network
+permission restored local Docker access; its managed server TCP grant remains
+absent. Complete its
 actual provider route and deployment proof rather than substituting server-side
 compilation or bypassing the permission owner.
 

@@ -144,6 +144,10 @@ bare diagnostic environment does not own production bindings.
 - When the active harness offers and requires `request_permissions`, obtain
   its `permissions.network.enabled: true` grant before network commands.
   This is turn-scoped execution permission, separate from saved policy/VPN.
+  The supported network-only grant also restores local Docker access. Do not add
+  a filesystem grant for the socket file: the current sandbox treats it as a
+  directory and fails before command execution. Verify Docker and target policy
+  separately after the network grant; it does not add a managed TCP destination.
   Do not invent a parameter when that tool is absent.
 - Direct deployment additionally requires the managed VPN and reviewed TCP
   grants for `192.0.2.1/32` (server port 22) and

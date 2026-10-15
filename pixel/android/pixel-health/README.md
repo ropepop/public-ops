@@ -1,4 +1,4 @@
-# Pixel native core
+# Pixel runtime reference
 
 This is an implementation and verification reference. The [Pixel context map](../../docs/CONTEXT.md)
 routes operational work. Historical migration receipts are recoverable through
@@ -7,8 +7,9 @@ currently installed version or replace device acceptance.
 
 The current typed Kotlin health owner constructs and interprets its bounded
 probe directly. Android retains the single root-command execution and unchanged
-public configuration/snapshot types. This directory retains only the separate
-root/local CLI sources until their own Go replacements are accepted.
+public configuration/snapshot types. Active implementation lives in the app,
+runtime core and `pixel/tools/go`; this directory keeps the existing checks and
+reference. Retired Rust source remains recoverable from Git.
 
 Kotlin owns private StackStore reads and same-directory atomic replacement,
 legacy alias decisions and inline token masking. StackStore retains its
@@ -138,8 +139,9 @@ remain separate from JVM and source proof; they cannot submit a phone action.
 The three Go CLI owners are separate: pixel-runtime-cleanup dispatches
 cleanup, ticket lifecycle, management health and access release; pixel-workspace-cleanup
 owns local generated-output retention; ticket-health-monitor is strictly read-only.
-Their retained Rust source/comparators cannot retire until the packaged Go tools,
-release/rollback and affected physical acceptance are verified.
+The packaged Go tools retain their existing CLI, release/rollback and guarded
+live acceptance owners. Their current executable comparisons and primary JVM
+checks remain; ordinary APK builds do not compile Rust or load JNI.
 
 Telemetry metadata policy executes directly in the existing typed Kotlin owner:
 validation, eviction/expiry, in-flight exclusion, due priority and retry arithmetic.
@@ -218,6 +220,7 @@ action/proof identity strings reject malformed UTF-16 before admission. Normal
 checks keep current publisher/evidence/terminal/idle recovery journeys; native
 migration comparisons remain private. All sixteen visual interfaces execute
 in the original Java semantic owners; no Android native library remains. The
-three root/local CLI sources still require their independent Go replacements
-before the package can be fully removed. Real APK/asset, capture calibration,
-HDR, rooted process and physical acceptance remain explicit delivery gates.
+Go root/local commands are built and packaged by their existing owners. Source
+retirement preserves all current checks and does not claim physical touch,
+emitted brightness, capture calibration or installed-iPhone acceptance. Those
+remain separate product verification boundaries.

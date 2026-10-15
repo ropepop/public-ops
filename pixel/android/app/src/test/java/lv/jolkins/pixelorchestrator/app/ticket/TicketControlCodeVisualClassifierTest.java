@@ -45,6 +45,18 @@ public class TicketControlCodeVisualClassifierTest {
     }
   }
 
+  @Test public void shortestHorizontalValueKeepsTargetsAndRejectsCaret() {
+    for (int shade : new int[] {0xff3c3c3c, 0xff4b4b4b}) {
+      int[] value = submit(), caret = submit();
+      paint(value, 96, 32, 65, 34, 66, shade);
+      paint(caret, 96, 32, 65, 33, 67, shade);
+      assertEquals("control_popup_value_ready", TicketControlCodeVisualClassifier.classifySubmitLayout(value));
+      assertEquals("28,63,68,71", TicketControlCodeVisualClassifier.submitInputBounds(value));
+      assertEquals("62,73,84,82", TicketControlCodeVisualClassifier.submitButtonBounds(value));
+      assertNotEquals("control_popup_value_ready", TicketControlCodeVisualClassifier.classifySubmitLayout(caret));
+    }
+  }
+
   @Test public void enteredValueAndMeasuredPlaceholderKeepDistinctAdmissionAndTargets() {
     int[] empty = submit(), placeholder = empty.clone(), entered = empty.clone();
     paint(placeholder, 96, 32, 65, 41, 66, 0xff202020);

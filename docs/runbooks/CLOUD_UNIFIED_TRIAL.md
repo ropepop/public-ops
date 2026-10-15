@@ -8,6 +8,32 @@ This table preserves measured outcomes, including failures. Passing a source che
 
 ### Current portability checks and bounded repairs
 
+The final owned Rust source retirement is verified locally: 37 obsolete Android
+Rust/Cargo files plus its unused builder (509,390 bytes, 14,221 lines), and the
+335-line dormant Ticket Rust process test. All 39 existing Android check files
+remain byte-identical. The Ticket test's meaningful HTTP authorization, session,
+viewer privacy, static access and retired-route assertions now execute in the
+existing Python admin journey; all 43 original Python assertions remain.
+The current file inventory contains no owned Rust/C implementation or Cargo
+manifest. Historical releases and Git recovery remain; no ignored cache or
+unrelated `error.log` was removed or read.
+
+| Final source retirement gate | Mac seconds | Result |
+| --- | ---: | --- |
+| Ticket | 132.018939 | Passed once, 07:52:16–07:54:28Z; 99 admin HTTP checks, 108 browser cases; 194 generated tracked assets unchanged |
+| Android | 63.493362 | Passed once, 07:57:35–07:58:39Z; 1,188 app cases plus 22 cleanup caller/outbox cases |
+| Pixel runtime | 275.330281 | Passed once, 07:58:46–08:03:21Z; all 42 fixture owners and 26 real cleanup CLI/filesystem/process comparisons |
+
+The existing classifier test now retains the shortest horizontal entered-value
+case at two luminances and refuses the equivalent vertical caret, without another
+live phone request or production change. All 213 frozen main JVM/Go/build inputs
+stayed unchanged. The runtime profile followed Android sequentially because their
+existing fixture owners share a generated host executable. These are complete
+source-check clocks, not APK compilation times. The accepted signed APK needed no
+second installation for removal of unused source and test-only changes. Physical
+light output, human touch feel and installed-iPhone appearance remain unverified;
+the unchanged Android effect/calibration owners and their checks remain.
+
 The obsolete Train Rust database investigation has been retired: nine files,
 60,845 bytes and 1,938 lines. Its unchanged schema parser and useful all-table
 storage/privacy assertions moved into the existing TypeScript operator journey.
@@ -37,6 +63,7 @@ assertions; historical Rust comparisons remain optional.
 | Current native Pixel cleanup build | Not measured | 0.062450 | Passed on Linux; existing ordinary target |
 | Current Linux access-release fixture | Not measured | 1.047315 | Passed the conservative incomplete-process-scan retention branch; positive pruning unproved here |
 | Current Linux MeshCentral fixture attempt | Not measured | 0.134357 | Failed before its 22 cases: selected historical revision lacks a staged source file |
+| Corrected complete Linux MeshCentral fixture | Not measured | 11.015837 | Passed all 22 cases on clean `4078c7f3`, 07:47:53–07:48:04Z |
 | Signed diagnostic APK build | 12.119504 | Not measured | Passed; existing signer, version, 18 source assets, two Go helpers and 17 runtime asset rows verified |
 | Scoped signed APK deployment | 31.791051 | Not measured | Passed once, 07:32:49–07:33:21Z; install phase 6.827 s |
 | Fresh eight-digit phone owner / operational cleanup | 17.296 / 18.262 | Not measured | Successful exact result/frame acknowledgement and completed cleanup; separate overlapping clocks |
@@ -76,7 +103,13 @@ No automatic retry or production change was made.
 The adopted correction derives only this rollback-test mount's capacity from
 the old/new file sizes plus native allocation rounding. The separate 4 KiB
 early-write-failure case, actual fill-to-ENOSPC, failed-restore byte assertion and
-later recovery remain unchanged. Its corrected full native run is pending.
+later recovery remain unchanged. The corrected single full Linux run passed in
+11.015837 seconds at 07:47:53–07:48:04Z with all 22 case results and no live
+effects. Original assertions proved real root/non-root help execution, fixed
+installation order, rejected publication and the actual disk-full atomic rollback
+protections. Both earlier failures remain recorded. Source/remote were clean at
+`4078c7f3`, Docker remained PID 2436/default, and owned processes, mounts, units
+and temporary directories were absent after cleanup. No other profile repeated.
 
 The publication journey first failed in 39.595 seconds because the Go incident
 response dropped `sightingLocation`. Restoring its existing optional public field
@@ -150,6 +183,26 @@ pointer advanced from 07:40:19 to 07:40:55Z. Existing sign-in controls remained;
 only the task-created same-profile tab was closed. An earlier direct Mac Python
 request received HTTP 403 and was not retried or bypassed; the signed-in browser
 and ordinary server checks provide their own successful evidence.
+
+### Fresh Codex permission-owner verification
+
+The existing Sol 6.1 Extra High verification task was refreshed at 07:55:14–15Z:
+running environment revision 166, 4,138,786,816 available workspace bytes and
+1,487,460 free inodes, unrestricted enforced HTTP, configured VPN and zero
+managed TCP domain/IP-range grants. Initial Docker access was denied.
+
+The offered `request_permissions` owner then granted network access and narrow
+socket-file filesystem access for one turn. Both subsequent commands failed
+before execution at 08:01:25Z: the sandbox tried creating `.git`/`.aws` directories
+under `/run/docker.sock`. Those failures do not establish Docker or policy state.
+A concrete network-only grant, with no filesystem request, succeeded next. At
+08:04:36Z both read-only commands actually ran with exit zero: Docker responded
+with driver `vfs` and data root `/var/lib/docker`. Managed policy still had zero
+TCP grants and did not admit `192.0.2.1:22`. No denied TCP connection, policy
+edit, alternate tunnel, daemon/context change or production action occurred.
+The grant is turn-scoped and does not configure a managed destination. Native
+build/development measurements can now proceed through the supported grant;
+normal server delivery still needs its policy owner.
 
 ### Kontrole Go and Tuvumā file-package release
 

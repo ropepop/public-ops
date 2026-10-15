@@ -16,13 +16,14 @@ These exact Git references preserve meaningful historical authorities without
 keeping a second normal build route. Do not substitute current source when
 reconstructing an old comparison.
 
-The current complete Rust database package in `spacetimedb/`, private SDK sources
+The current TypeScript database package in `spacetimedb/`, private SDK sources
 and generated bindings, browser source/assets and all durable application data
 retain their separate owners. Current behavioral Python journeys live in
 `tests/`; read-only report proof remains in `rust/tests/operator_reports_e2e.py`.
-The distinct `rust/tests/executable_contract.rs` source is retained pending its
-own contract review; it is historical evidence, not a current executable gate.
-No obsolete Cargo or comparison route is kept to run it.
+The former `rust/tests/executable_contract.rs` process assertions now belong to
+the current auth and admin HTTP journeys in `tests/`. Its historical comparison
+source remains recoverable from the exact Git revision above; no obsolete Cargo
+or comparison route is kept to run it.
 
 Read-only operator reports use the current Go executable;
 see [report contracts](OPERATOR_REPORTS_VERIFICATION.md).
