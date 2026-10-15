@@ -56,7 +56,8 @@ assertions; historical Rust comparisons remain optional.
 
 | October 15 operation | Mac seconds | Cursor seconds | Scope/result |
 | --- | ---: | ---: | --- |
-| Adopted Android scoped check | 74.664775 | Not measured | Passed; 1,186 app test cases and 22 cleanup cases, existing credential owner |
+| Earlier adopted Android scoped check | 74.664775 | Not measured | Passed; 1,186 app test cases and 22 cleanup cases, existing credential owner |
+| Current complete Android scoped check | 63.493362 | 92.969834 | Both passed; 1,188 app cases and 22 cleanup cases; same Android inputs, cache/Java/host differences remain |
 | Adopted Satiksme scoped check | 9.839227 | Not measured | Passed, 02:37:43–02:37:53Z; generated tracked assets unchanged |
 | Adopted automation scoped check | 14.336335 | 9.946155 | Both passed; actual repository provenance fixtures; single warm observations |
 | Adopted infrastructure scoped check | Not measured | 288.717454 | Passed on actual Linux AMD64, 02:47:19–02:52:07Z; not compilation-only time |
@@ -198,6 +199,21 @@ comparison or proof of speed parity. No duplicate Gradle invocation was found
 in the ordinary APK-only build/install path, so no speculative cache or daemon
 option was added.
 
+The current Cursor `pixel-android` profile then passed once at
+09:59:41–10:01:14Z in 92.969834s on clean `e9d2a172`. Android inputs, its builder,
+offline cleanup journey and cloud check/environment owners are unchanged from
+the accepted `19087b65` retirement tree. It executed 594 debug and 594 release app
+tests, 79 suites each, with zero failures/errors/skips; all 22 offline cleanup cases
+passed. Debug and debug-androidTest APK assembly completed. Gradle9.3.1 reported
+107 tasks: 51 executed and 56 up-to-date; runtime-core tests, host cleanup and both
+Android Go helpers were reused rather than re-executed. No downloads or nested
+phase clocks were printed. Java17.0.20.1 and Go1.26.7 came from its existing
+toolchain. This source/disposable observation used no deployment secrets or
+phone action. Tracked/generated files stayed clean, owned processes ended and
+Docker PID2436/default stayed unchanged. The Mac 63.493362s reference is the
+current retirement gate above, with its own cache/Java/host conditions; these
+single observations do not establish controlled speed parity or physical proof.
+
 The existing Ticket SDK producer then passed independently on both machines
 with installed dependencies and no downloads. Mac ran at 09:07:50–09:07:51Z;
 Cursor at 09:07:41–09:07:43Z. Both output the same executable Node ESM bundle:
@@ -263,8 +279,43 @@ delivery also differs from the older 55.423371/65.205211-second SDK pair: curren
 inputs, a larger archive, routing/cache state and due maintenance differ. No
 aggregate journey or 41 MB under 30 seconds result is inferred. Cleanup remains
 protected by its existing retention and cooldown rules; there is no separate scheduled
-Docker-retention owner. Its staging redundantly transfers the validator, but
-inner clocks are absent, so no savings or causal share of 71.479 seconds is claimed.
+Docker-retention owner. That release still transferred its validator twice;
+the following source fix removes the duplicate. Inner clocks are absent, so no
+savings or causal share of its 71.479 seconds is claimed.
+
+### Current operator staging simplification
+
+Clean source `e9d2a172d7690e5a554b66c92978ad314beb723f` changes one production
+line: the tools archive omits the fresh validator already uploaded and checked
+in that same private stage. It reuses that exact bootstrap, not an older
+installed executable. Every requested program retains receipt, native-artifact,
+executable, failure and stage-cleanup checks. No cache, option, timer, dependency
+or retention-policy change was added.
+
+The existing receiver journey rejected the former duplicate member in 2.653860s;
+the candidate passed real Linux ELF staging in 4.777710s and its existing
+eight-tool/memory delivery in 19.036693s. Missing and malformed validator/program
+inputs rejected and removed their stages. Validator-only staging produced a
+valid empty remaining archive. Actual Mac BSD tar passed the same archive
+contract in 0.078678s; the retained offline Linux fixture used GNU tar. Mandatory
+infrastructure 216.259491s and logging 23.705128s passed once on unchanged final
+code; these overlapping check clocks are not isolated speed benchmarks.
+
+| Read-only cloud cleanup preview | Cursor seconds | Scope/result |
+| --- | ---: | --- |
+| Before, clean `99c707e2` | 98.253683 | Passed once, 09:42:56–09:44:34Z; no deletion, pruning, state update or restart |
+| After, clean `e9d2a172` | 58.129444 | Passed once, 09:53:38–09:54:36Z; same owner and no deletion, pruning, state update or restart |
+
+Both runs preserved all 16 container/image identities, running states and
+restart counts, and current release link `20261015T092353Z`; their snapshots also
+agree with each other. Both selected zero images/releases and reported preview
+only. The later whole command was 40.124239s shorter (40.84%); no inner
+compile/cache/transfer clocks were exposed. Local build and remote staging are
+included. One sample per revision cannot establish controlled routing/cache
+parity, assign all elapsed savings to the excluded copy, or imply a causal share
+of the previous 71.479-second due maintenance pass. Baseline receipts were
+preserved. Source and generated files stayed clean, original Docker PID2436 and
+default context remained, and both task-owned wrapper/staging sets ended.
 
 ### Current Kontrole location repair release
 
@@ -391,9 +442,11 @@ for the relevant profile. Browser draft saving was rejected without a named
 field; one supported native draft update then returned `status: saved` with
 `requires_publish: true`. A fresh page confirmed the corrected field, its setup
 review completed, and publication started once through the normal owner. The UI
-later twice could not confirm status; its offered Check status action returned
-the same pending publication, most recently at 43m45s elapsed. No second publish
-was started. No completed publication or new-runtime acceptance is claimed.
+later could not confirm status; its offered Check status action returned
+the same pending publication, most recently after a page refresh at 60m51s elapsed.
+The status assistant's Send control was disabled during publication; an unsent
+read-only request was cleared. No second publish was started. No completed
+publication or new-runtime acceptance is claimed.
 The working environment, Only me, HTTP policy, credential bindings and Tailscale identity were retained;
 no TCP grant, mount change or replacement workaround was introduced.
 

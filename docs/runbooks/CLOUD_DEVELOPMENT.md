@@ -141,6 +141,8 @@ bare diagnostic environment does not own production bindings.
 - Install: `bash tools/cloud/setup.sh all` for environment provisioning.
 - Start guidance: read root guidance, synchronize source, then follow the
   task-based preparation above; do not repeat the full install each turn.
+- After publication, verify the updated setup in a new task. Existing tasks keep
+  their own files and installed tools; see the [official environment lifecycle](https://learn.chatgpt.com/docs/environments/cloud-environments#reuse-and-update-saved-state).
 - Preserve Only me, the approved All/unrestricted HTTP policy, managed
   Tailscale configuration and scoped credential delivery.
 - When the active harness offers and requires `request_permissions`, obtain
@@ -404,6 +406,10 @@ Tiny programs and two receipts only when their modes, lengths and hashes match,
 rechecking the pinned base and staged copies before publication. A cache miss
 uses the normal transfer; the active development machine still generates
 artifacts, and existing upload, staging and activation checks remain in force.
+
+Temporary operator staging uploads its fresh validator once. That verified copy
+also checks the following tools archive, which omits the duplicate validator.
+All requested programs still pass the existing native and executable checks.
 
 After successful compression, the pack owner emits `Release archive bytes: N`
 from filesystem metadata before cleanup. Record that normal output with the
