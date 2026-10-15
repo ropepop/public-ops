@@ -8,7 +8,7 @@ This table preserves measured outcomes, including failures. Passing a source che
 
 ### Kontrole Go and Tuvumā file-package release
 
-The actual current release is `20261014T225732Z`, clean source `f02e422f`,
+The current Kontrole/Tuvumā component release remains `20261014T225732Z`, clean source `f02e422f`,
 source fingerprint `20dae5b39a25c97dad26588535202405b8a5c9a99aea01eb940792a95fadfe6b`.
 Kontrole's compiled build time is `2026-10-14T22:57:43Z`. The Mac generated all
 artifacts; the server verified and ran the existing Alpine/Node bases. Tuvumā
@@ -76,7 +76,57 @@ removed. This measurement did not deploy, publish Git changes or perform phone
 actions. The first profile and first build remain separate startup observations;
 they do not establish warm development-check parity.
 
-### Tiny native Go readiness
+### Tiny Go release and native readiness
+
+The current VPN release is `20261015T000136Z`, clean source `162abaca`,
+source fingerprint `c9fc4fec096909d314a86da647c0e47bf50a8201a781d9063cf3ece650796fc7`.
+The Mac built the finished programs; the server received and ran them. The
+existing four Tiny artifacts and deployment/rollback owner remain. The receiver
+also receives their finite 21-file public Go context for source verification;
+no tests, extra operator executables, new manifest or server compiler were added.
+
+| Current operation | Mac seconds | Cursor seconds | Scope/result |
+| --- | ---: | ---: | --- |
+| Four ordinary Tiny native/Linux build targets, warm | 1.021533 | 2.332549 | Go 1.26.7; identical Linux bytes; single observations, native platform differs |
+| Full targeted Go deployment | 35.032187 | Not measured | Actual successful release; 5,161,777-byte archive |
+| Build / upload phases | 2.106 / 4.261 | Not measured | Separate nested phases; upload is not pure wire throughput |
+| VPN recreation / full validation phases | 7.054 / 3.245 | Not measured | Existing guarded owner; subscription, firewall, timer, limiter and routes passed |
+| Produced legacy rollback | 13.659280 | Not measured | Exact `rust-native-tiny-20260930-r2`, source-bound to the original installed policy |
+| Same Go release restoration | 12.821007 | Not measured | Exact `20261015T000136Z`; no rebuild or upload |
+| Mirror audit / guarded pull / clean re-audit | 0.729326 / 0.604833 / 0.708779 | Not measured | Exact three-key release-record change and manifest receipt/time |
+| Final infrastructure / logging profiles | 211.452527 / 22.052436 | Not measured | Final packing variant passed; logging interfaces unchanged |
+
+Every live stage preserved the typed stable data in all five discovered protected
+tables (5 inbounds, 5 clients, 5 attachments, 96 settings and 1 user), the
+certificate tree, complete Tailscale Serve/Funnel configuration, and all 15 main
+application container IDs/images. Volatile traffic/online fields are excluded.
+The VPN's immutable application image stayed unchanged through recreation.
+Each accepted stage ended with no pending transaction and zero restarts; the
+policy returned to its exact legacy artifact, then the same accepted Go artifact.
+Full validation checked both directions of the 100-Mbit limiter, scheduled timer,
+firewall, intended routes and matching/concealed subscription responses. These
+checks do not prove a real external client tunnel or iPhone/Karing mobility.
+
+The first source-profile attempt failed after 25.220326 seconds on a Cargo-era
+fixture; the corrected earlier packing variant passed in 206.751896 seconds.
+The first live attempt failed after 17.924931 seconds before activation: its
+5,125,693-byte package had the valid Go programs/receipts but omitted the Go
+context, causing legacy-source selection. Independent readback proved the VPN,
+policy, protected state and all main applications unchanged. The existing cache
+fixture reproduced that failure, then its 15 original journeys plus one real
+Go pack/receiver/cache journey passed with the small archive correction.
+Only after live deployment, legacy rollback and same-Go restoration were the five
+superseded Cargo/Docker/source files (3,146 lines) retired. The original fixture
+paths and source-bound retained-release recovery remain available.
+
+Cursor's warm command ran on clean `6aa6e675` at 00:02:38–00:02:41Z on October
+15, without downloads or source/production changes. Its two native files and two
+Linux files matched the accepted Linux programs exactly. Mac builds native
+Darwin ARM64 plus Linux AMD64; Cursor builds native Linux AMD64 plus Linux
+AMD64. These are ordinary workflow clocks rather than a CPU benchmark. Cursor
+was 128.3% slower in this single comparison, so the ±10% target remains unmet for
+these targets. Its existing Docker process/context were preserved. Fresh cloud
+deployment and publishing remain separate measurements.
 
 Both accepted Go binaries passed the original 62 manager journeys on native
 Linux AMD64 in 159.515530 seconds, including real SQLite, locks and HTTP. The
@@ -85,7 +135,7 @@ limiter no-op/repair/invalid settings, firewall parity and duplicate cleanup.
 Owned containers were removed; live VPN state was untouched. The observer's
 two focused stage/timer journeys passed first in 7.532170 seconds. Its original
 failure and correction remain recorded; every original assertion was retained.
-These proofs establish native readiness, not live VPN cutover or rollback.
+These disposable-fixture proofs are independent of the live acceptance above.
 The private runtime image was built on the Mac in 36.312708 seconds and exported
 in 0.802270 seconds. Its 52,752,655-byte finite packet transfer took 19.058568
 seconds including access preflight. No compiler was installed on the server.

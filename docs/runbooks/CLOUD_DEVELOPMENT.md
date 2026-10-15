@@ -101,10 +101,10 @@ Prepare missing deployment build tools with `bash tools/cloud/setup.sh infra`;
 | Receive, verify and run completed artifacts | Server |
 | Provide VPN, network grants and authentication | Existing local or provider access owner |
 
-Satiksme's existing Docker recipe collects Rust/shared source in a scratch
-stage, then copies it together into the Rust build stage. This preserves its
-input set and build commands while avoiding repeated source-copy snapshots
-inside the full compiler base.
+Satiksme's build owner compiles its six Go programs on the active Mac or
+cloud machine. Deployment places the completed programs in the existing pinned
+Alpine runtime; the server receives verified artifacts and does not compile.
+The analyzer and its session helpers remain part of the same build.
 
 Local builds require Docker, Buildx and an accessible Unix-socket engine for
 Linux amd64. Deployment export also requires `docker image save --platform`. Reuse the offered healthy engine or

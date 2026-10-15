@@ -50,6 +50,8 @@ and `kernel_e2e.sh`; inspect their required arguments before running. The manage
 fixture requires a marked disposable Linux container and frozen baseline, never
 the real host's SQLite or firewall. The policy installs before its launchers;
 rollback restores launchers first. Files are closed before atomic publication.
+The cache fixture also takes the native preparation helper and full deployment
+script, with the public Go producer context staged at `/fixture/go-release`.
 The current-source contract builds both native programs into each release's
 `generated/native/` directory before a manager action. The managed timer and
 firewall launchers share one policy program at
@@ -69,8 +71,12 @@ The server validates the existing source/binary receipts, installs and runs them
 it does not compile. The existing six manager actions, timer/firewall launchers,
 pending rollback record and separate VPN project remain unchanged. Native AMD64
 process/publication and fresh-namespace tc/firewall checks passed before this
-route changed. Actual live VPN rollout and retained-release rollback remain
-separate acceptance steps; Rust/C source is retained until those pass.
+route changed. Superseded Rust/Cargo build inputs are removed after live
+rollout and retained-release rollback acceptance. Retained releases keep their
+frozen source-bound prebuilt pair. The original manager and kernel fixtures
+stay at their existing `rust/tests/` paths. Historical build inputs are
+recoverable from [the pre-retirement source](https://github.com/ropepop/ops/tree/ce958b2b72aadb4148ac699b3076d40db7b95d05/infra/example.invalid/tiny-vless/rust)
+when rerunning retained-source fixtures.
 
 ## Host integrations
 
