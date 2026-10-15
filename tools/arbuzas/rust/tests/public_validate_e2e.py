@@ -19,9 +19,43 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 
 ROOT = next((p for p in Path(__file__).resolve().parents if (p / 'AGENTS.md').exists()), Path.cwd())
 BASELINE = 'e51fae56'
+
+def train_readiness_checks(binary, release):
+    state, calls = {}, []
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = 'HTTP/1.1'
+        def log_message(self, *_): pass
+        def do_GET(self):
+            calls.append((self.command,self.path,time.monotonic()))
+            status=503 if self.path=='/' else 200
+            if state.get('redirect') and self.path=='/api/v1/health': status=302
+            self.send_response(status)
+            if status==302: self.send_header('Location','/must-not-follow')
+            if self.path=='/app':
+                self.send_header('Content-Security-Policy','default-src self')
+                self.send_header('Content-Security-Policy','frame-ancestors https://web.telegram.org')
+            self.send_header('Content-Length','0');self.end_headers()
+        do_HEAD=do_GET
+    server=ThreadingHTTPServer(('127.0.0.1',0),Handler);server.daemon_threads=True
+    worker=threading.Thread(target=server.serve_forever,daemon=True);worker.start()
+    root=f'http://127.0.0.1:{server.server_port}'
+    cases=[('healthy',{}),('unfollowed-redirect',{'redirect':True})]
+    try:
+        for name,changes in cases:
+            state.clear();state.update(changes);calls.clear()
+            result=subprocess.run([str(binary),'hardening','train',root,str(release)],capture_output=True,timeout=20)
+            routes=[(method,path) for method,path,_ in calls]
+            expected=[('GET','/api/v1/health'),('GET','/api/v1/ready'),('HEAD','/app'),('GET','/api/v1/public/dashboard?limit=3'),('GET','/')]
+            assert routes==expected,(name,'native readiness must precede once-only hardening',routes)
+            assert result.returncode and b'GET / returned 503, want 200' in result.stderr,(name,result.stderr)
+            assert routes.count(('GET','/'))==1 and not any(method=='POST' for method,_ in routes),(name,'hardening suite replayed or fixture reached authentication')
+    finally:
+        server.shutdown();server.server_close();worker.join()
+    return len(cases)
 
 
 def frozen_sources(frozen_deploy=None):
@@ -111,6 +145,8 @@ def main():
     parser.add_argument('--deploy', type=Path)
     args = parser.parse_args()
     binary = args.binary.resolve()
+    assert train_readiness_checks(binary, ROOT) == 2
+    print('PASS native Train readiness order, unfollowed redirect and multi-value Telegram framing before once-only hardening')
     sources = frozen_sources(args.frozen_deploy)
     state, trace = {}, []
     blocked, release = threading.Event(), threading.Event()
@@ -136,6 +172,12 @@ def main():
             encoded = b'spacetimeHost: ""; spacetimeDatabase: ""'
             self.send_response(200); self.send_header('Content-Length', str(len(encoded)))
             self.end_headers(); self.wfile.write(encoded)
+
+        def do_HEAD(self):
+            assert self.path == '/app', self.path
+            self.send_response(200)
+            self.send_header('Content-Security-Policy', 'frame-ancestors https://web.telegram.org')
+            self.send_header('Content-Length', '0'); self.end_headers()
 
         def do_POST(self):
             raw = self.rfile.read(int(self.headers.get('Content-Length', 0)))

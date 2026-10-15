@@ -1,6 +1,11 @@
 package main
 
-import "strings"
+import (
+	"fmt"
+	"os"
+	"strings"
+	"time"
+)
 
 func (p *probe) common() {
 	r := p.status("/", "GET", 200, nil, nil)
@@ -194,7 +199,39 @@ func health(p *probe) {
 		require(has(v, "ok"), "health payload missing ok")
 	}
 }
+func trainReadiness(p *probe) bool {
+	ready := true
+	for _, check := range []struct{ label, method, path string }{
+		{"train public health", "GET", "/api/v1/health"},
+		{"train current timetable is ready", "GET", "/api/v1/ready"},
+		{"train Telegram Mini App embeds in Telegram Web", "HEAD", "/app"},
+		{"train public dashboard feed", "GET", "/api/v1/public/dashboard?limit=3"},
+	} {
+		fmt.Println("Validate: " + check.label)
+		deadline := time.Now().Add(90 * time.Second)
+		for {
+			result, err := p.s.fetch(check.path, check.method, nil, nil, false)
+			passed := err == nil && result.status < 400
+			if check.path == "/app" {
+				_, blocked := result.headers["x-frame-options"]
+				passed = passed && !blocked && strings.Contains(h(result, "content-security-policy"), "frame-ancestors https://web.telegram.org")
+			}
+			if passed {
+				break
+			}
+			if !time.Now().Before(deadline) {
+				fmt.Fprintln(os.Stderr, "Validation failed: "+check.label)
+				ready = false
+				break
+			}
+			time.Sleep(5 * time.Second)
+		}
+	}
+	return ready
+}
+
 func trainHardening(p *probe) {
+	ready := trainReadiness(p)
 	p.common()
 	for _, c := range []struct {
 		path, mode string
@@ -344,6 +381,7 @@ func trainHardening(p *probe) {
 		index(path, r)
 		jsonCache(path, r)
 	}
+	require(ready, "train public readiness failed")
 }
 func manifestDir(manifest string) string {
 	dir := manifest

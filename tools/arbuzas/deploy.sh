@@ -5544,20 +5544,8 @@ validate_remote_train_workload_health() {
     train_bot train_tunnel
   validate_remote_release_identity "${remote_release_dir}" train_bot "${ARBUZAS_TRAIN_BOT_PORT}"
   validate_remote_train_dependency_dns "${remote_release_dir}"
-  validate_remote_probe "${remote_release_dir}" "train public health" \
-    "wait_until_ok sh -lc 'curl -fsS https://${ARBUZAS_TRAIN_BOT_HOSTNAME}/api/v1/health >/dev/null 2>/dev/null'" \
-    train_bot train_tunnel
-  validate_remote_probe "${remote_release_dir}" "train current timetable is ready" \
-    "wait_until_ok sh -lc 'curl -fsS https://${ARBUZAS_TRAIN_BOT_HOSTNAME}/api/v1/ready >/dev/null 2>/dev/null'" \
-    train_bot train_tunnel
-  validate_remote_probe "${remote_release_dir}" "train Telegram Mini App embeds in Telegram Web" \
-    "wait_until_ok sh -lc 'headers=\$(curl -fsSI https://${ARBUZAS_TRAIN_BOT_HOSTNAME}/app | tr -d \"\\r\"); printf \"%s\\n\" \"\${headers}\" | grep -Fi \"content-security-policy:\" | grep -F \"frame-ancestors https://web.telegram.org\" >/dev/null && ! printf \"%s\\n\" \"\${headers}\" | grep -Fi \"x-frame-options:\" >/dev/null'" \
-    train_bot train_tunnel
   validate_remote_probe "${remote_release_dir}" "train public OIDC metadata" \
     "wait_until_ok sh -lc 'body=\$(curl -fsS https://${ARBUZAS_TRAIN_BOT_HOSTNAME}/oidc/.well-known/openid-configuration) && printf %s \"\${body}\" | grep -F \"\\\"issuer\\\":\\\"https://${ARBUZAS_TRAIN_BOT_HOSTNAME}/oidc\\\"\" >/dev/null && printf %s \"\${body}\" | grep -F \"\\\"jwks_uri\\\":\\\"https://${ARBUZAS_TRAIN_BOT_HOSTNAME}/oidc/jwks.json\\\"\" >/dev/null'" \
-    train_bot train_tunnel
-  validate_remote_probe "${remote_release_dir}" "train public dashboard feed" \
-    "wait_until_ok sh -lc 'curl -fsS https://${ARBUZAS_TRAIN_BOT_HOSTNAME}/api/v1/public/dashboard?limit=3 >/dev/null 2>/dev/null'" \
     train_bot train_tunnel
   validate_remote_train_public_hardening "${remote_release_dir}"
   validate_remote_train_anonymous_data_denial "${remote_release_dir}"

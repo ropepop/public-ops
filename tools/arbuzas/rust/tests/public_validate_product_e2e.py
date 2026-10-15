@@ -18,6 +18,7 @@ import sys
 import tarfile
 import tempfile
 import threading
+import time
 from public_validate_e2e import execute_caller
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -88,15 +89,19 @@ def product_checks(workload, url, directory, database, name):
 
 def negative_public(workload, upstream, directory, reference):
     """Mutate actual product responses, asserting the intended denial reason."""
-    mode = ['']
+    mode, requests = [''], []
     class Handler(BaseHTTPRequestHandler):
         protocol_version = 'HTTP/1.1'
         def log_message(self, *_): pass
         def do_GET(self):
+            requests.append((self.command, self.path))
             body = self.rfile.read(int(self.headers.get('Content-Length', 0)))
             connection = http.client.HTTPConnection(upstream.split('://')[1], timeout=10)
             connection.request(self.command, self.path, body or None, dict(self.headers))
             response = connection.getresponse(); data, headers = response.read(), response.getheaders(); connection.close()
+            status = response.status
+            if mode[0] == 'readiness-recovery' and (self.command, self.path) == ('GET', '/api/v1/health') and requests.count(('GET', self.path)) == 1: status, data = 503, b''
+            if mode[0] == 'readiness-deadline' and (self.command, self.path) == ('HEAD', '/app') and requests.count(('HEAD', self.path)) <= 19: headers.append(('X-Frame-Options', ''))
             if self.path == '/':
                 if mode[0] == 'csp': headers = [(k, "script-src 'unsafe-inline'; frame-ancestors 'none'" if k.lower() == 'content-security-policy' else v) for k, v in headers]
                 if mode[0] == 'cache': headers = [(k, 'public' if k.lower() == 'cache-control' else v) for k, v in headers]
@@ -104,7 +109,7 @@ def negative_public(workload, upstream, directory, reference):
                 if mode[0] == 'metadata': data += b'<meta property="og:title" content="private">'
                 if mode[0] == 'nonce' and self.command != 'HEAD': data = re.sub(rb'\bnonce="[^"]*"', b'', data)
             if mode[0] == 'asset' and self.path == '/assets/app.js': data += b'\nchanged asset bytes\n'
-            self.send_response(response.status)
+            self.send_response(status)
             for key, value in headers:
                 if key.lower() not in ('content-length', 'transfer-encoding', 'connection'): self.send_header(key, value)
             self.send_header('Content-Length', str(len(data))); self.end_headers()
@@ -125,6 +130,21 @@ def negative_public(workload, upstream, directory, reference):
                 expected = marker
                 assert expected.lower() in result.stderr.decode().lower(), (workload, mutation, result.stderr[-600:])
         print(f'PASS {len(cases)} actual {workload} response mutations: CSP, cache, private headers, metadata, source asset' + (', script nonce' if workload == 'train' else ''), flush=True)
+        if workload == 'train':
+            for mutation in ['readiness-recovery'] + (['readiness-deadline'] if READINESS_DEADLINE else []):
+                mode[0] = mutation; requests.clear(); tick = time.monotonic()
+                result = subprocess.run([str(BINARY), 'hardening', workload, url, str(ROOT)], capture_output=True, timeout=120)
+                elapsed = time.monotonic() - tick
+                assert requests.count(('GET', '/')) == requests.count(('GET', '/api/v1/auth/telegram/config')) == 1, (mutation, 'hardening suite replayed')
+                assert requests.count(('POST', '/api/v1/auth/telegram')) == 3, (mutation, 'authentication suite replayed or skipped')
+                if mutation == 'readiness-recovery':
+                    assert result.returncode == 0 and 5 <= elapsed < 25, (mutation, elapsed, result.stderr[-600:])
+                    assert requests[:2] == [('GET', '/api/v1/health')] * 2, (mutation, requests[:2])
+                else:
+                    assert result.returncode and 90 <= elapsed < 115, (mutation, elapsed, result.stderr[-600:])
+                    assert b'Validation failed: train Telegram Mini App embeds in Telegram Web' in result.stderr and b'train public readiness failed' in result.stderr, result.stderr[-600:]
+                    assert requests[2:21] == [('HEAD', '/app')] * 19 and requests[21:23] == [('GET', '/api/v1/public/dashboard?limit=3'), ('GET', '/')], requests[:23]
+                print(f'PASS actual Train {mutation}: {elapsed:.3f}s; all readiness probes, authentication suite once, aggregate outcome retained', flush=True)
     finally:
         server.shutdown(); server.server_close(); worker.join()
 
@@ -171,5 +191,5 @@ def run(workload):
 
 
 if __name__ == '__main__':
-    parser = argparse.ArgumentParser(); parser.add_argument('binary', type=Path); parser.add_argument('workload', choices=('train', 'satiksme')); parser.add_argument('--deploy', type=Path)
-    args = parser.parse_args(); BINARY = args.binary.resolve(); DEPLOY = args.deploy; run(args.workload)
+    parser = argparse.ArgumentParser(); parser.add_argument('binary', type=Path); parser.add_argument('workload', choices=('train', 'satiksme')); parser.add_argument('--deploy', type=Path); parser.add_argument('--readiness-deadline', action='store_true')
+    args = parser.parse_args(); BINARY = args.binary.resolve(); DEPLOY = args.deploy; READINESS_DEADLINE = args.readiness_deadline; run(args.workload)
