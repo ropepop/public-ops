@@ -82,7 +82,8 @@ assertions; historical Rust comparisons remain optional.
 | Later native-compressed signed APK recovery inputs | 6.855225 | 8.164858 | Both passed on `92057ff3`; Mac access-wrapper versus direct cloud builder; fresh provenance, 951 unchanged entries; Mac dirty true, cloud clean; host/cache differences remain |
 | Current Ticket SDK TypeScript bundle | 0.979238 | 1.978835 | Both passed on `7ee07b5e`, Node26.9.0/npm11.19.1; identical 252,443-byte executable bundle |
 | Separate SDK bundle syntax check | 0.039527 | 0.031785 | Both passed; separate clocks, not part of the producer timing |
-| Current standard SDK-only deployment, matched warm reuse | 61.677156 | 83.905651 | Both passed with the same public fingerprint, Tiny reuse and installed-tool cache hits; Cursor is 36.04% slower, so the ±10% target is unmet; initial Mac seed 70.425886 s and earlier Cursor 256.539850 s remain distinct below |
+| Current standard SDK-only deployment, batched admission and warm reuse | 59.160412 | 95.488792 | Both passed with the same public fingerprint and verified reuse; Cursor is 61.41% slower, so the ±10% target is unmet; separate Mac host-tool preparation took 9.611910 s |
+| Earlier standard SDK-only deployment, matched warm reuse before admission batching | 61.677156 | 83.905651 | Both passed; Cursor was 36.04% slower; initial Mac seed 70.425886 s and earlier Cursor 256.539850 s remain distinct below |
 | Scoped signed APK deployment | 31.791051 | 220.355898 | Both passed; Mac diagnostic APK versus later Cursor resource APK, different routes/artifacts; included install phases 6.827 / 134.021 s |
 | Native-compressed signed APK deployment | 38.041992 | 141.501620 | Both passed; Mac recovery driver `d98fdf6a`/APK `92057ff3` versus cloud `e5d81c9a`; different provenance/routes/caches, not controlled parity; combined install 4.939 / 65.881 s |
 | Rejected permission-shortcut APK deployment | Not measured | 133.300709 | Failed on `92057ff3` despite successful package installation and artifact result; final input readiness false; not a speed win |
@@ -485,7 +486,116 @@ Tracked/generated files stayed unchanged and producer processes ended. Cursor's
 Docker remained PID2436/default. This proves matching producer bytes and syntax;
 canonical release receipt, receiver and deployment acceptance are separate.
 
-### Current SDK reuse and matched warm deployment measurements
+### Current SDK deployment with shared component admission
+
+Source `1b824308` combines the six existing remote component-admission scripts
+into one remote-shell call. Six isolated subshells preserve their order,
+runtime/byte/source checks, first-failure behavior and both temporary-directory
+cleanup traps. It adds no transport, artifact schema, cache layer or dependency.
+The existing owner fixture first failed the intended one-call assertion on the
+original six-call implementation in 6.067219 seconds. Final infrastructure and
+logging profiles then passed once, sequentially, in 223.110480 and 23.053271
+seconds. The real artifact owner passed 261 cases, including conditional-call
+allocation and cleanup failures. Generated tracked files stayed unchanged.
+The fixture counts remote-shell calls; live TCP connections were not instrumented.
+
+Mac separately refreshed the eight existing host programs through the ordinary
+`install-config-tools` owner in **9.611910 seconds**, exit zero, at
+14:55:49.153054–14:55:58.765032Z. The existing recipe includes the whole deployment
+script, so that preparation is a real edited-source cost. It is outside both warm
+deployment clocks below. Programs compiled on Mac; no application restart or
+settings change was part of that installation. Both subsequent deployments
+verified the installed-tool cache and retained Tiny programs normally.
+
+| Operation | Mac warm | Cursor warm | Codex | Qualification |
+| --- | ---: | ---: | --- | --- |
+| Whole deployment wrapper | **59.160412 s** | **95.488792 s** | Not measured | One invocation each; later mirror and assistant work are outside this clock. |
+| Current-release resolution | 0.126 s | 0.511 s | Not measured | Existing owner. |
+| Running-service snapshot | 2.516 s | 6.589 s | Not measured | Existing rollback/provenance owner. |
+| Release packaging | 0.696 s | 0.742 s | Not measured | Local source and metadata. |
+| Active-machine artifact generation | 4.146 s | 3.616 s | Not measured | Same SDK bundle and existing Go producers; no server compiler. |
+| Mirror push | 0.489 s | 0.792 s | Not measured | No unrelated configuration changed. |
+| Ticket permission preparation | 0.273 s | 0.793 s | Not measured | Existing protected-file checks. |
+| Host preparation | 0.866 s | 2.383 s | Not measured | Existing owner. |
+| Configuration-tool cache query | 0.513 s | 0.965 s | Not measured | Verified hits, no reinstallation. |
+| Complete compressed archive | **453,083 bytes** | **453,391 bytes** | Not measured | Verified Tiny reuse; no image archive. |
+| Upload owner | 3.710 s | 14.945 s | Not measured | Includes reuse checks, packing and delivery; not isolated wire throughput. |
+| Tunnel rendering | 0.434 s | 0.941 s | Not measured | Existing selected-release preparation. |
+| Compose preparation | 0.663 s | 1.267 s | Not measured | Existing owner. |
+| Received-component admission | **4.942 s** | **5.618 s** | Not measured | One shared remote-shell request, all existing checks retained. |
+| Selected activation | 11.447 s | 11.954 s | Not measured | Only the private SDK service recreated. |
+| Container-limit stabilisation | 1.623 s | 2.154 s | Not measured | Existing limits retained. |
+| Standard Ticket validation | 25.085 s | 34.920 s | Not measured | Existing consumer, health, privacy and ingress checks. |
+| Normal maintenance | 0.719 s | 0.876 s | Not measured | No forced second job. |
+| Mirror drift audit | 0.773471 s | 7.003971 s | Not measured | Exit 3, only the expected release record. |
+| Guarded mirror pull | 0.610824 s | 7.238418 s | Not measured | Exit 0, exact diff reviewed. |
+| Clean mirror re-audit | 0.710183 s | 6.729098 s | Not measured | Exit 0. |
+
+Mac ran UTC 14:56:21.311941–14:57:20.472468Z, clean source `1b824308`, release
+`20261015T145621Z`. Cursor ran 15:05:25–15:07:00Z, clean `691038c3`, release
+`20261015T150531Z`. Both exited zero with public fingerprint
+`5fd16f9793978b0e549ffa38c03673c5498ae7535ca506624c22f6b8c5ae5c16`;
+the intervening commit contains only mirror metadata. The active machine built
+the artifacts; the server received, verified and ran them. Cursor used its
+existing approved credential handoff without manual persistent environment setup.
+
+Cursor is **61.4066% slower**, a 36.328380-second difference; the ±10% objective
+remains unmet. Both component-phase observations are lower than the earlier
+6.275/8.317-second Mac/Cursor pair, but the whole Cursor observation is higher
+than its earlier 83.905651 seconds. Snapshot, upload and validation also took
+longer. These single observations do not establish the cause of those changes,
+a per-call latency, or an overall cloud speed improvement. No deployment was
+replayed to obtain a better timing. Codex remains unmeasured at its recorded
+provider boundary.
+
+Both owners compared all sixteen running containers before and after: only the
+SDK container changed, and all sixteen image identities were retained. Mac
+verified zero restarts; Cursor's identity snapshot did not capture restart counts
+or comprehensive health. The actual SDK bundle and Tiny identities remain those
+listed below. Root independently checked Cursor's received four Tiny files and
+the running SDK's exact hash, read-only bind and actual Node 26.9.0. Public Ticket
+retained its own `20261014T205825Z` release and four public release facts. Root's
+existing signed-in Brave page was connected, indicated a visually confirmed open
+unused ticket displayed live, and reported no captured browser errors. No ticket
+action was submitted; installed-iPhone appearance remains unverified.
+
+The analyzer was already unhealthy before Mac deployment: session authorized,
+collection/maintenance successful, two processing failures with the generic
+`model_request_failed` code. It recovered naturally: a batch completed at
+15:01:52.726885032Z, and the single read-only check at 15:04:19.832657Z returned
+HTTP 200 with all three error counters zero. No restart, credential/session change
+or manual model request occurred. The conditional private batch query was skipped;
+the original failure's exact cause is unknown. Successful processing is not
+independent proof of Telegram delivery.
+
+Mirror closure reached shared main as `691038c3` (Mac) and `81c2ab35` (Cursor).
+Root reviewed the received Cursor diff: only release ID/source commit and the
+corresponding manifest checksum/time changed; every other release line and its
+order remained identical. Root restored local private mirror modes through the
+existing permissions owner after Git reception. Existing engines/contexts and
+unrelated `error.log` were preserved; original deployment processes ended.
+
+### Measured qBittorrent smaller-payload candidate
+
+A read-only POC used the existing cached Mac image
+`example.invalid/qbittorrent:20261014T015037Z`, manifest `38df750b…`, linux/amd64. Its ten
+pinned-base layers are an exact prefix, followed by four custom layers. The final
+merged `/vuetorrent` tree, current Go helper and two current scripts contain
+**13,386,453 bytes** across 276 regular files and three directories. Their
+deterministic tar is **13,608,960 bytes**; one gzip-level-6 pass produced
+**7,187,054 bytes in 0.302557 seconds**. Native image save took 3.066616 seconds.
+Exact decompression, every selected hash/mode and the current helper/script
+identities passed. No selected links or whiteouts occurred.
+
+The future file-package owner must preserve the existing VueTorrent modes:
+files 0444, nested directories 0555, root 0755; the three executables are 0755.
+This is a measured custom payload from an older cached image, **not** a completed
+release archive, a deployed cutover or a transfer-speed result. The existing
+101,477,344-byte Cursor release is a different artifact. No build, pull,
+container operation, server action or source change was part of this POC.
+Only the small private receipt remains; temporary image/package data was removed.
+
+### SDK reuse before admission batching
 
 Source `9eae7ebb` fixes the shared native producer's executable modes with one
 line. A private `umask 077` previously exported programs as 0700, while the
