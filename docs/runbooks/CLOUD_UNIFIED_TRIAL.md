@@ -2375,7 +2375,7 @@ before the read and was corrected with a task-only short directory.
 
 ### Android ordinary build: duplicate release tests removed
 
-The standard APK owner now runs the 118 shared-core and 592 debug-app tests and
+The standard APK owner runs the shared-core and debug-app tests and
 packages the signed debug APK in one invocation. The full profile retains all
 variant tests. Signing, provenance, both Go assets and installer rules are
 unchanged; this build-recipe change requires no phone installation.
@@ -2394,6 +2394,19 @@ unchanged; this build-recipe change requires no phone installation.
 | Shared-preferences Android tests and assembly profile | **55.680983 s** | Not repeated | Not measured | Source `cc731f32`, exit 0; concurrent with automation, not a controlled performance comparison. All 264 retained assets match bytes and modes. |
 | Shared-preferences native Android setup | Not repeated | Not repeated | **67.522207 s, exit 0** | Source `cc731f32`; normal source-owned setup, retained tools/packages, not a cold bootstrap comparison. |
 | Existing signed APK producer, `fast` profile | Not repeated | Not repeated | **124.014256 s, exit 0** | Clean `cc731f32`; original signer verified. Different profile/cache boundary from earlier Mac/Cursor standard commands. |
+| Same published-source signed `standard` producer | **30.948867041 s** | **44.402749 s** | **64.738081732 s** | Clean `9d2a0def`, one run each, exit 0; original signer matched, zero test failures/errors/skips, no downloads logged. Normal caches and executed/reused work differ. |
+
+These latest `bash pixel/tools/build_orchestrator_apk.sh --profile standard`
+commands ran on 2026-10-15: Mac at 21:54:30.885131–21:55:01.834090Z,
+Cursor at 21:55:29–21:56:13Z and Codex at
+21:54:14.930530–21:55:19.668593Z. Mac and Cursor each executed six Gradle tasks
+and reused 48, reusing all 118 core results and freshly running 594 debug cases.
+Codex executed 15 tasks and reused 39, freshly running all 118 core and 594 debug
+cases. Cursor was **43.47% slower** and Codex **109.18% slower** than Mac.
+These are same-producer normal-cache observations, not equal-work or hardware
+speed parity. Fresh release metadata differs, so APK byte parity is not claimed.
+Codex server delivery remains unverified; the separate HOME timestamp caveat
+below is unchanged.
 
 The public Android recipe now selects writable JDK 17, SDK and managed Java
 trust storage, validates `javac 17` in fresh shells and reuses complete read-only
