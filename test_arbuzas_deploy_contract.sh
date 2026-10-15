@@ -1244,9 +1244,8 @@ for index, row in enumerate(rows):
     assert arguments[:2] == ['build', '-ldflags'], arguments
     flags = shlex.split(arguments[2])
     package = 'github.com/ropepop/ops/workloads/train-bot/internal/version.' if index == 0 else 'satiksmebot/internal/version.'
-    if index != 0:
-        assert flags[:2] == ['-s', '-w'], flags
-        flags = flags[2:]
+    assert flags[:2] == ['-s', '-w'], flags
+    flags = flags[2:]
     assert len(flags) == 10 and flags[2001:db8::1] == ['-X'] * 5, flags
     facts = dict(value.removeprefix(package).split('=', 1) for value in flags[2001:db8::1])
     assert all(value.startswith(package) for value in flags[2001:db8::1]), flags
@@ -1960,8 +1959,10 @@ required_snippets = [
     "https://${ARBUZAS_TRAIN_BOT_HOSTNAME}/oidc",
     "jwks.json",
     "/api/v1/livez",
-    "claim-dialog|confirmClaim",
-    "ticket_remote_spacetime_token|ticket_remote_pkce",
+    "claim-dialog",
+    "confirmClaim",
+    "ticket_remote_spacetime_token",
+    "ticket_remote_pkce",
     "options.tap.x",
     "control_code_button",
     "quick_claim_tap",
@@ -1981,7 +1982,10 @@ required_snippets = [
     "requestFullscreen",
     "toolbarCollapseAnchorPx",
     "--ticket-viewport-height",
-    "mozBrightness|AmbientLightSensor",
+    "mozBrightness",
+    "AmbientLightSensor",
+    "screen.brightness",
+    "setBrightness",
     "gesturechange",
     "dblclick",
     "touch-action: pan-y",
@@ -2696,11 +2700,12 @@ for rollback_snippet in (
 ):
     if rollback_snippet not in rollback_function_block:
         raise SystemExit(f"rollback function does not preserve targeted deploy scope: {rollback_snippet}")
+rollback_service_block = rollback_function_block[rollback_function_block.index('target_compose_args=(docker compose --project-name example.invalid'):]
 if not (
-    rollback_function_block.index(r'declared_services=\$("\${target_compose_args[@]}" config --services)')
-    < rollback_function_block.index("sudo -n ln -sfn '${remote_release_dir}' '${REMOTE_CURRENT_LINK}'")
-    < rollback_function_block.index('up -d --no-build --pull never --force-recreate --no-deps')
-    < rollback_function_block.index('for absent_service in')
+    rollback_service_block.index(r'declared_services=\$("\${target_compose_args[@]}" config --services)')
+    < rollback_service_block.index("sudo -n ln -sfn '${remote_release_dir}' '${REMOTE_CURRENT_LINK}'")
+    < rollback_service_block.index('up -d --no-build --pull never --force-recreate --no-deps')
+    < rollback_service_block.index('for absent_service in')
 ):
     raise SystemExit("rollback must validate the target Compose before switching, then recreate before removing a forward-added service")
 targeted_rollback_block = rollback_function_block.split("if [[ '${TARGETED_MODE}' == '1' ]]; then", 1)[1].split("    else\n", 1)[0]

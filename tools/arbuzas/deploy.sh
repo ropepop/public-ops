@@ -6083,9 +6083,9 @@ validate_remote_ticket_remote_workload_health() {
       trap \"rm -f \\\"\${app_js}\\\"\" EXIT
       cat > \"\${app_js}\"
       test -s \"\${app_js}\"
-      grep -aE -e \"claim-dialog|confirmClaim\" -e \"mozBrightness|AmbientLightSensor|screen\\\\.brightness|setBrightness\" -e \"ticket_remote_spacetime_token|ticket_remote_pkce\" \"\${binary}\" >/dev/null && exit 1
-      grep -aF -e \"send({ type: '\\''tap'\\'', x: options.tap.x\" -e \"snapTarget: '\\''control_code_button'\\''\" -e \"type: '\\''quick_claim_tap'\\''\" -e \"runControlMutation\" -e \"claimControl()\" -e \"releaseControl(\" -e \"revokeControl(\" -e \"inputQueueLimit = 30\" -e \"inputDrainDelayMs = 35\" \"\${binary}\" >/dev/null && exit 1
-      grep -aF -e \"RTCPeerConnection\" -e \"webrtc_ice_config\" -e \"webrtcVideo\" -e \"iceTransportPolicy\" -e \"Savieno WebRTC video\" -e \"TURN\" -e \"legacy_frame_in_tsf2_stream\" -e \"version: '\\''legacy'\\''\" -e \"configuredFrameEnvelope\" -e \"|| '\\''legacy'\\''\" \"\${app_js}\" >/dev/null && exit 1
+      grep -aqF -e \"claim-dialog\" -e \"confirmClaim\" -e \"mozBrightness\" -e \"AmbientLightSensor\" -e \"screen.brightness\" -e \"setBrightness\" -e \"ticket_remote_spacetime_token\" -e \"ticket_remote_pkce\" \"\${binary}\" >/dev/null && exit 1
+      grep -aqF -e \"send({ type: '\\''tap'\\'', x: options.tap.x\" -e \"snapTarget: '\\''control_code_button'\\''\" -e \"type: '\\''quick_claim_tap'\\''\" -e \"runControlMutation\" -e \"claimControl()\" -e \"releaseControl(\" -e \"revokeControl(\" -e \"inputQueueLimit = 30\" -e \"inputDrainDelayMs = 35\" \"\${binary}\" >/dev/null && exit 1
+      grep -aqF -e \"RTCPeerConnection\" -e \"webrtc_ice_config\" -e \"webrtcVideo\" -e \"iceTransportPolicy\" -e \"Savieno WebRTC video\" -e \"TURN\" -e \"legacy_frame_in_tsf2_stream\" -e \"version: '\\''legacy'\\''\" -e \"configuredFrameEnvelope\" -e \"|| '\\''legacy'\\''\" \"\${app_js}\" >/dev/null && exit 1
       # Rust may lower these literal comparisons into machine instructions.
       # Prove the retired HTTP contract instead of searching executable bytes.
       for retired_route in request close; do
@@ -6097,16 +6097,16 @@ validate_remote_ticket_remote_workload_health() {
         fi
         test \"\${status}\" = 410
       done
-      grep -aF \"control_code_request\" \"\${binary}\" >/dev/null
-      grep -aF \"generate_control_code\" \"\${binary}\" >/dev/null && exit 1
-      grep -aF \"requestControlCode\" \"\${binary}\" >/dev/null
-      grep -aF -e \"navigator.wakeLock.request\" -e \"requestFullscreen\" -e \"toolbarCollapseAnchorPx\" \"\${binary}\" >/dev/null && exit 1
-      grep -aF -- \"--ticket-viewport-height\" \"\${binary}\" >/dev/null
-      grep -aF -e \"gesturechange\" -e \"dblclick\" \"\${binary}\" >/dev/null && exit 1
-      grep -aF \"touch-action: pan-y\" \"\${binary}\" >/dev/null
-      grep -aF \"VideoDecoder\" \"\${binary}\" >/dev/null
-      grep -aF \"EncodedVideoChunk\" \"\${binary}\" >/dev/null
-      grep -aF \"tsf3\" \"\${binary}\" >/dev/null
+      grep -aqF \"control_code_request\" \"\${binary}\" >/dev/null
+      grep -aqF \"generate_control_code\" \"\${binary}\" >/dev/null && exit 1
+      grep -aqF \"requestControlCode\" \"\${binary}\" >/dev/null
+      grep -aqF -e \"navigator.wakeLock.request\" -e \"requestFullscreen\" -e \"toolbarCollapseAnchorPx\" \"\${binary}\" >/dev/null && exit 1
+      grep -aqF -- \"--ticket-viewport-height\" \"\${binary}\" >/dev/null
+      grep -aqF -e \"gesturechange\" -e \"dblclick\" \"\${binary}\" >/dev/null && exit 1
+      grep -aqF \"touch-action: pan-y\" \"\${binary}\" >/dev/null
+      grep -aqF \"VideoDecoder\" \"\${binary}\" >/dev/null
+      grep -aqF \"EncodedVideoChunk\" \"\${binary}\" >/dev/null
+      grep -aqF \"tsf3\" \"\${binary}\" >/dev/null
     ' < '${remote_release_dir}/workloads/ticket-remote/internal/web/static/app.js'" \
     ticket_remote
 }
