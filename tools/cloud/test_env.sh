@@ -9,7 +9,7 @@ mkdir -p "$fixture/tmp"
 export TMPDIR="$fixture/tmp"
 unset GOCACHE GOMODCACHE npm_config_cache NPM_CONFIG_CACHE npm_config_logs_dir NPM_CONFIG_LOGS_DIR
 export HOME="$fixture/home"
-unset JAVA_HOME ANDROID_HOME ANDROID_SDK_ROOT ANDROID_NDK_HOME JAVA_TOOL_OPTIONS _JAVA_OPTIONS JDK_JAVA_OPTIONS
+unset JAVA_HOME ANDROID_HOME ANDROID_SDK_ROOT ANDROID_NDK_HOME JAVA_TOOL_OPTIONS _JAVA_OPTIONS JDK_JAVA_OPTIONS SDKMAN_DISABLE_CACHE
 assert_no_install_temp() {
   ! compgen -G "$TMPDIR/ops-cloud-install.*" >/dev/null && ! compgen -G "$TMPDIR/ops-android-install.*" >/dev/null ||
     { echo "Setup left an install temporary: $1" >&2; exit 1; }
@@ -112,6 +112,7 @@ assert os.environ['HTTP_PROXY']=='http://fixture.invalid:8123', 'Proxy input cha
 assert os.environ['SSH_AUTH_SOCK']==os.environ['FIXTURE_AGENT'], 'Authentication input changed'
 assert os.environ['GIT_CONFIG_COUNT']=='0' and os.environ['FIXTURE_ORDINARY_INPUT']=='retained', 'Ordinary input changed'
 name=os.path.basename(sys.argv[0])
+if name!='sdkmanager': assert 'SDKMAN_DISABLE_CACHE' not in os.environ, 'SDK cache setting reached an unrelated tool'
 with open(os.environ['FIXTURE_COMMAND_REPORT'], 'a') as report:
     report.write(json.dumps([name,*sys.argv[1:]])+'\\n')
 if name=='docker':
@@ -166,6 +167,11 @@ if os.environ.get('FIXTURE_LINUX')=='1':
     if name=='sdkmanager':
         import pathlib, shutil
         sdk=pathlib.Path(next(arg.split('=',1)[1] for arg in sys.argv if arg.startswith('--sdk_root=')))
+        if 'SDKMAN_DISABLE_CACHE' not in os.environ:
+            cache=pathlib.Path(os.environ['HOME'])/'.android/cache'
+            try: cache.mkdir(parents=True,exist_ok=True)
+            except OSError: pass
+            (cache/'manifest').write_bytes(b'fixture SDK manifest')
         if '--licenses' in sys.argv: sys.stdin.read(); sys.exit(0)
         for package in sys.argv[1:]:
             if package.startswith('--'): continue
@@ -461,12 +467,15 @@ for tool in bash cat chmod cmp cp dirname grep head ln mkdir mktemp mv ps rm scp
   ln -s "$(command -v "$tool")" "$fixture/apk-bin/$tool"
 done
 : > "$FIXTURE_COMMAND_REPORT"
+chmod 0555 "$fallback_home"
 if ! HOME="$fallback_home" PATH="$fixture/apk-bin" FIXTURE_LINUX=1 FIXTURE_MISSING_JAVA=1 FIXTURE_DOWNLOADS="$fallback_downloads" \
   ANDROID_HOME= ANDROID_SDK_ROOT= JAVA_HOME= bash "$fixture/tools/cloud/setup.sh" pixel-android > "$fixture/android-fallback.log" 2>&1; then
   echo 'Android setup did not use the available workspace JDK and SDK directories.' >&2
   cat "$fixture/android-fallback.log" >&2
   exit 1
 fi
+chmod 0755 "$fallback_home"
+[[ ! -e "$fallback_home/.android" ]] || { echo 'Android setup wrote to the protected user directory.' >&2; exit 1; }
 HOME="$fallback_home" PATH="$fixture/bin:/usr/bin:/bin" FIXTURE_LINUX=1 FIXTURE_MISSING_JAVA=1 ANDROID_HOME= ANDROID_SDK_ROOT= JAVA_HOME= \
   bash -euc 'source "$1"; pixel_environment;
     [[ "$JAVA_HOME" == "$2/.artifacts/ops-cloud/jdk" && "$ANDROID_HOME" == "$2/.artifacts/ops-cloud/android-sdk" ]];
