@@ -600,6 +600,48 @@ Private mirror modes were restored through the existing owner. Original processe
 ended and existing Docker contexts/engines were retained. Codex remains blocked
 at its recorded environment-publication boundary; no deployment clock exists.
 
+### Validation-only follow-up: one forbidden-program scan
+
+Source `0a27d19b` merges five forbidden executable scans into one 23-literal
+union, retaining all seven required-program, ten browser-source and HTTP 410
+checks. It also explicitly rejects read/tool errors from the forbidden scan.
+The production change is four lines added and six removed, with no dependency,
+helper, layer or tracked test file. One same-live-binary read-only POC ran at
+18:21:25.914106–18:21:41.824879Z, exit zero, 15.910785 seconds overall. The two
+sequential scans took 9.852550/5.227307 seconds: **4.625243 seconds, 46.94%,
+shorter**. Normal caches and the actual program/image/browser source remained
+unchanged; this POC did not execute HTTP 410 checks.
+
+A separate rendered-source check passed 84 case pairs in 12.012388 seconds.
+All other decisions agreed; it deliberately proved the old read-error
+suppression and new rejection. The initial private fixture preparation failed
+before execution and remains recorded. Canonical infra and logging profiles ran
+once, sequentially, at 18:27:55–18:32:41Z and 18:32:41–18:33:03Z, passing in
+286.082886/22.245508 seconds. Candidate source, HEAD and all 252 tracked generated
+assets stayed unchanged; independent review passed.
+
+| Standalone validation operation | Mac seconds | Cursor seconds | Codex |
+| --- | ---: | ---: | --- |
+| Whole standard selected Ticket validation wrapper | **14.954521** | **25.442179** | Blocked |
+| Included native validate_release phase | 14.297 | 19.503 | Blocked |
+| Read-only mirror audit, exit 0 | 0.731441 | 6.010826 | Blocked |
+
+These standalone validation clocks are separate from the accepted 26-phase
+deployment table above. Runtime configuration, applications and assets did not
+change, and no unused service was rebuilt or restarted to measure validation.
+Mac ran once at 18:35:49.475976–18:36:04.430561Z against unchanged release
+`20261015T180458Z`; the ordinary retired-HTTP-410 checks and reporting passed.
+Cursor ran once at 18:48:48–18:49:13Z, also exit zero, against the same release
+and verified `0a27d19b` client. Its separate before/after state observations took
+7.316724/6.876619 seconds, outside the validation wrapper.
+All sixteen container identities, images, configuration, status, health, restart
+counts and OOM flags matched before/after on both machines, as did the running
+public executable. Both clean read-only mirror audits required no pull; original
+processes and credential/network helpers ended, retaining existing Docker state.
+Do not subtract the scan POC saving to invent another whole-deployment result;
+the earlier 40.474976/63.690506-second deployment pair and unmet ±10% boundary
+remain unchanged.
+
 ### Earlier SDK baseline with shared component admission
 
 Source `1b824308` combines the six existing remote component-admission scripts
@@ -1234,10 +1276,20 @@ The small `004f7f6b` correction records `reportDump.lastDeliveryAt` only after a
 successful Telegram API response, before outbox cleanup. It is internal,
 process-local and reset on restart; rejected sends and empty queues do not
 advance it. Its existing provider/outbox, HTTP and scoped checks passed above.
-The later Cursor release exposes the actual field as null: no natural API
-acceptance was observed after restart. This is neither per-report correlation
-nor proof a person read a message. Natural area-analysis processing does not
-enqueue this Telegram outbox, so its successful batch cannot close that gap.
+The original Cursor handover observed this field as null, so natural API
+acceptance was unproved then. A bounded read-only observation at 18:29:53Z on
+current Go release `20261015T121209Z`, with healthy containers, found the analyzer
+authorized, dry-run false and error streaks zero, with processing completed at
+17:25:07Z. `reportDump.lastDeliveryAt` was 17:25:15.106479734Z after restart,
+pending count zero and no current error. The source records this field only
+after `SendMessage` succeeds; its client requires HTTP success and Telegram
+`ok: true`. Natural Telegram API acceptance is therefore now proved. The public
+feed contained nine incidents, three with post-restart times; the 18:30:34Z
+follow-up found all three list/detail pairs consistent. Exact analyzer-input to
+specific-public-report to specific-delivery correlation and human receipt remain
+unproved. Public events intentionally redact source kind/ID, not a defect. No
+input, send, login/session refresh or repair was forced. Natural area-analysis
+processing alone does not enqueue the Telegram outbox or prove delivery.
 
 ### Fresh Codex permission-owner verification
 
@@ -1358,6 +1410,8 @@ At 17:51Z a fresh read-only check of that original publication showed 541m02s
 elapsed, the same investigation/unconfirmed-save failure and disabled Save/Retry.
 The earlier single issue-report acknowledgement remains the only submission;
 no new report, publication or replacement was started. The diagnostic tab closed.
+A later check of the same original job showed 592m20s elapsed, then the same
+terminal failure; no publication, retry, report or access change followed.
 
 ### Kontrole Go and Tuvumā file-package release
 
@@ -2068,6 +2122,46 @@ synthetic local resources. The follow-up on `a83ce953` passed, including its
 Neither run forced cache eviction or repeated an unchanged timing matrix. The
 profile is faster on the observed Cursor run; its independent small JS build is
 slower. These singles do not establish overall Mac/cloud deployment parity.
+
+### Cursor isolated Maincloud publication and retained-state proof
+
+Cursor's existing canonical logging-module builder ran locally with cached
+dependencies, Node26.9.0/CLI2.6.0 and runtime credentials unset, without setup.
+It produced the same 1,580,745-byte `d26db02b…fb4f34` bundle as the Mac above.
+The private changed-code variant was byte-different: 1,581,551 bytes,
+`06b20db9…f5a6be9`. Existing publishing credentials and the native operator
+published into task-created isolated databases, not production databases.
+
+| Isolated operation | Mac seconds | Cursor seconds | Codex | Result/boundary |
+| --- | --- | ---: | --- | --- |
+| Canonical local build | Not measured | **1.662169** | Blocked | Exit 0; retained for the fresh attempt, not rebuilt there. |
+| Private changed-code variant builds | Not measured | **0.766281 / 0.747786** | Blocked | Both exit 0; identical variant bytes. |
+| Fresh canonical publication | Not measured | **1.222492** | Blocked | Exit 0, 18:54:20.800231–18:54:22.022719Z; once on that identity. |
+| Changed-code publication | Not measured | **1.355533** | Blocked | Exit 0, 18:56:02.510547–18:56:03.866077Z; deletion forbidden. |
+| Post-update state reads and exact comparisons | Not measured | **0.715324** | Blocked | Combined two SQL calls/comparisons; complete event and schedule output unchanged. |
+| Fresh first / same-identity continuation wrappers | Not measured | **2.595230 / 5.888162** | Blocked | Both exit 1 at private checks; these are separate clocks, not a passing journey total. |
+| Exact task-database deletion | Not measured | **0.437532** | Blocked | Trap stdout clock; no independently saved exit code. Later native describe returned No such database/HTTP 404. |
+
+The first synthetic event and five-minute/1,000-row schedule were byte-identical
+after publishing changed code. A second append was accepted and the actual ID
+list contained exactly the two expected records. An unnecessary unaliased
+`COUNT(*)` was then rejected, so the whole continuation failed and its later
+exact-ID query never ran. The exit trap deleted that exact task-created database;
+the later independent 404 proves absence, without inventing a delete exit code.
+
+Earlier failures remain separate: the initial 1.942497-second attempt exited 1
+at a private helper import before login/publication, despite the successful local
+build. Its first continuation published once in 1.177474 seconds and completed
+one synthetic write/read, then failed by decoding native CLI text as JSON; its
+own database was deleted in 0.405860 seconds, exit zero, and absence verified.
+After that known absence, the fresh attempt above published once, hit a local
+post-publication helper error, and continued only on the positively identified
+same database without republishing. These are proved build/publication/update/
+retention results alongside failed checkers, not a fully passing end-to-end
+script or a matched Mac/cloud parity measurement. No further live database call
+was made after the final absence check. A final read-only local check confirmed
+task login, variant stage and all proof processes absent, with private evidence
+preserved and existing global CLI login/metadata and Docker state unchanged.
 
 ### Tiny-VLESS canonical Go checkpoint: compiler and storage POC
 
