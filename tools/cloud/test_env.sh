@@ -8,6 +8,8 @@ trap 'chmod -R u+rwX "$fixture"; rm -rf "$fixture"' EXIT
 mkdir -p "$fixture/tmp"
 export TMPDIR="$fixture/tmp"
 unset GOCACHE GOMODCACHE npm_config_cache NPM_CONFIG_CACHE npm_config_logs_dir NPM_CONFIG_LOGS_DIR
+export HOME="$fixture/home"
+unset JAVA_HOME ANDROID_HOME ANDROID_SDK_ROOT ANDROID_NDK_HOME JAVA_TOOL_OPTIONS _JAVA_OPTIONS JDK_JAVA_OPTIONS
 assert_no_install_temp() {
   ! compgen -G "$TMPDIR/ops-cloud-install.*" >/dev/null && ! compgen -G "$TMPDIR/ops-android-install.*" >/dev/null ||
     { echo "Setup left an install temporary: $1" >&2; exit 1; }
@@ -150,11 +152,45 @@ if os.environ.get('FIXTURE_LINUX')=='1':
                     if member.startswith('usr/sbin/'): os.chmod(os.path.join(sys.argv[3], member), 0o755)
                 if os.environ.get('FIXTURE_EXTRACT_FAIL')==json.loads(package.read('package.json'))['Package']: sys.exit(1)
         sys.exit(0)
+    if name in ('java','javac'):
+        version='21.0.12' if os.environ.get('FIXTURE_MISSING_JAVA')=='1' and os.path.realpath(__file__)==os.path.realpath(os.environ['FIXTURE_OLD_'+name.upper()]) else '17.0.18'
+        print('javac '+version if name=='javac' else 'openjdk version "'+version+'"'); sys.exit(0)
+    if name=='unzip':
+        import pathlib, zipfile
+        with zipfile.ZipFile(sys.argv[2]) as package:
+            package.extractall(sys.argv[4])
+            for member in package.namelist():
+                if '/bin/' in member: pathlib.Path(sys.argv[4],member).chmod(0o755)
+        sys.exit(0)
+    if name=='sdkmanager':
+        import pathlib, shutil
+        sdk=pathlib.Path(next(arg.split('=',1)[1] for arg in sys.argv if arg.startswith('--sdk_root=')))
+        if '--licenses' in sys.argv: sys.stdin.read(); sys.exit(0)
+        for package in sys.argv[1:]:
+            if package.startswith('--'): continue
+            directory=sdk.joinpath(*package.split(';')); directory.mkdir(parents=True,exist_ok=True)
+            if package.startswith('ndk;'): (directory/'toolchains').mkdir()
+            if package.startswith('platforms;'): (directory/'android.jar').touch()
+            if package=='platform-tools': shutil.copy2(__file__,directory/'adb')
+        sys.exit(0)
+    if name=='keytool':
+        import pathlib
+        store=pathlib.Path(sys.argv[sys.argv.index('-keystore')+1])
+        if '-exportcert' in sys.argv:
+            payload=store.read_bytes()
+            if b'proxy=' not in payload: sys.exit(1)
+            sys.stdout.buffer.write(payload.rsplit(b'proxy=',1)[1]); sys.exit(0)
+        certificate=pathlib.Path(sys.argv[sys.argv.index('-file')+1]).read_bytes()
+        store.write_bytes(store.read_bytes()+b'\\nproxy='+certificate); sys.exit(0)
+    if name=='openssl' and sys.argv[1:2]==['x509']:
+        import pathlib
+        pathlib.Path(sys.argv[sys.argv.index('-out')+1]).write_bytes(pathlib.Path(sys.argv[sys.argv.index('-in')+1]).read_bytes()); sys.exit(0)
     if name=='python3' and sys.argv[1:]==['-m','pip','--version']: sys.exit(0)
     if name=='python3' and sys.argv[1:4]==['-m','pip','install']:
         assert os.path.realpath(__file__)!=os.path.realpath(os.environ.get('FIXTURE_READONLY_PYTHON','')), 'Package installation reached the prepared read-only environment'
         sys.exit(0)
     if name=='python3' and sys.argv[1:2]==['-c']:
+        if sys.argv[2]=='import yaml, jsonschema': sys.exit(0)
         if 'platform.freedesktop_os_release' in sys.argv[2]: print(os.environ.get('FIXTURE_OS','ubuntu 24.04')); sys.exit(0)
         if 'importlib.metadata' in sys.argv[2]: sys.exit(int(os.path.realpath(__file__)==os.path.realpath(os.environ.get('FIXTURE_READONLY_PYTHON',''))))
         if 'sys._base_executable' in sys.argv[2]: print(os.environ['FIXTURE_BASE_PYTHON']); sys.exit(0)
@@ -192,7 +228,7 @@ if os.environ.get('FIXTURE_LINUX')=='1':
 if name=='python3': os.execv(%r,[%r,*sys.argv[1:]])
 if '--version' in sys.argv or 'version' in sys.argv: print('fixture version')
 ''' % (sys.argv[2], sys.argv[2], sys.argv[2])
-for name in ['git','python3','make','curl','jq','openssl','node','npm','cargo','rustc','rustup','cmake','go','docker','spacetime','wasm-opt','tailscale','tailscaled','id','sudo','dpkg-deb','apt-get','xz','sshd']:
+for name in ['git','python3','make','curl','jq','openssl','node','npm','cargo','rustc','rustup','cmake','go','docker','spacetime','wasm-opt','tailscale','tailscaled','id','sudo','dpkg-deb','apt-get','xz','sshd','java','javac','keytool','sdkmanager','adb','unzip','bzip2','cpp','rg','nc','expect']:
     tool=directory/name
     tool.write_text(program)
     tool.chmod(0o755)
@@ -298,9 +334,10 @@ mkdir -p "$fallback_home/.local"
 printf 'retained tool parent\n' > "$fallback_home/.local/share"
 printf 'retained build cache parent\n' > "$fallback_home/.cache"
 printf 'retained module cache parent\n' > "$fallback_home/go"
-export FIXTURE_BASE_PYTHON="$fixture/bin/python3" FIXTURE_OLD_GO="$fixture/bin/go" FIXTURE_OLD_NODE="$fixture/bin/node" FIXTURE_OLD_SPACETIME="$fixture/bin/spacetime"
+export FIXTURE_BASE_PYTHON="$fixture/bin/python3" FIXTURE_OLD_GO="$fixture/bin/go" FIXTURE_OLD_NODE="$fixture/bin/node" FIXTURE_OLD_SPACETIME="$fixture/bin/spacetime" \
+  FIXTURE_OLD_JAVA="$fixture/bin/java" FIXTURE_OLD_JAVAC="$fixture/bin/javac"
 fallback_downloads="$("$python_binary" -S - "$fixture" <<'PYGO'
-import hashlib, io, json, pathlib, tarfile, sys
+import hashlib, io, json, pathlib, tarfile, sys, zipfile
 root=pathlib.Path(sys.argv[1]); payload=(root/'bin/go').read_bytes()
 archive=root/'go-fixture.tar.gz'
 with tarfile.open(archive,'w:gz') as output:
@@ -309,20 +346,36 @@ with tarfile.open(archive,'w:gz') as output:
 recipe=root/'tools/cloud/setup.sh'; source=recipe.read_text()
 source=source.replace('ffb5f8de10c62550dfddab66b36b57030721e0a44a3218e9e1181d7b59f121ca',hashlib.sha256(archive.read_bytes()).hexdigest())
 recipe.write_text(source)
-node=root/'node-fixture.tar.xz'; payload=(root/'bin/node').read_bytes()
+node=root/'node-fixture.tar.xz'
 with tarfile.open(node,'w:xz') as output:
-    entry=tarfile.TarInfo('node/bin/node'); entry.mode=0o755; entry.size=len(payload)
-    output.addfile(entry,io.BytesIO(payload))
+    for name in ('node','npm'):
+        payload=(root/'bin'/name).read_bytes()
+        entry=tarfile.TarInfo('node/bin/'+name); entry.mode=0o755; entry.size=len(payload)
+        output.addfile(entry,io.BytesIO(payload))
 checksums=root/'node-checksums'; checksums.write_text(hashlib.sha256(node.read_bytes()).hexdigest()+'  node-v26.9.0-linux-x64.tar.xz\n')
 spacetime=root/'spacetime-fixture.tar.gz'; payload=(root/'bin/spacetime').read_bytes()
 with tarfile.open(spacetime,'w:gz') as output:
     for name in ('spacetimedb-cli','spacetimedb-standalone'):
         entry=tarfile.TarInfo(name); entry.mode=0o755; entry.size=len(payload)
         output.addfile(entry,io.BytesIO(payload))
+jdk=root/'jdk-fixture.tar.gz'
+with tarfile.open(jdk,'w:gz') as output:
+    for name in ('java','javac','keytool'):
+        payload=(root/'bin'/name).read_bytes()
+        entry=tarfile.TarInfo('jdk-17/bin/'+name); entry.mode=0o755; entry.size=len(payload)
+        output.addfile(entry,io.BytesIO(payload))
+android=root/'android-fixture.zip'
+with zipfile.ZipFile(android,'w') as output:
+    output.writestr('cmdline-tools/bin/sdkmanager',(root/'bin/sdkmanager').read_bytes())
+source=recipe.read_text().replace('0c94cbb54325c40dcf026143eb621562017db5525727f2d9131a11250f72c450',hashlib.sha256(jdk.read_bytes()).hexdigest())
+source=source.replace('4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583',hashlib.sha256(android.read_bytes()).hexdigest())
+recipe.write_text(source)
 print(json.dumps({'https://go.dev/dl/go1.26.7.linux-amd64.tar.gz':str(archive),
  'https://nodejs.org/dist/v26.9.0/node-v26.9.0-linux-x64.tar.xz':str(node),
  'https://nodejs.org/dist/v26.9.0/SHASUMS256.txt':str(checksums),
- 'https://github.com/clockworklabs/SpacetimeDB/releases/download/v2.6.0/spacetime-x86_64-unknown-linux-gnu.tar.gz':str(spacetime)}))
+ 'https://github.com/clockworklabs/SpacetimeDB/releases/download/v2.6.0/spacetime-x86_64-unknown-linux-gnu.tar.gz':str(spacetime),
+ 'https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.18%2B8/OpenJDK17U-jdk_x64_linux_hotspot_17.0.18_8.tar.gz':str(jdk),
+ 'https://dl.google.com/android/repository/commandlinetools-linux-15859902_latest.zip':str(android)}))
 PYGO
 )"
 : > "$FIXTURE_COMMAND_REPORT"
@@ -394,6 +447,51 @@ for boundary in cache logs; do
       else [[ "$npm_config_cache" == "$2/npm-logs" && "$npm_config_logs_dir" == "$2/.artifacts/ops-cloud/npm/_logs" ]]; fi
       cloud_public_tool npm ci' _ "$fixture/tools/cloud/env.sh" "$fixture" "$boundary"
   [[ "$(< "$blocked_npm")" == 'retained npm obstruction' ]]
+done
+mkdir -p "$fixture/pixel/tools/go" "$fixture/pixel/android"
+printf '#!/bin/sh\nexit 0\n' > "$fixture/pixel/android/gradlew"
+chmod 0755 "$fixture/pixel/android/gradlew"
+: > "$FIXTURE_COMMAND_REPORT"
+if ! HOME="$fallback_home" PATH="$fixture/bin:/usr/bin:/bin" FIXTURE_LINUX=1 FIXTURE_MISSING_JAVA=1 FIXTURE_DOWNLOADS="$fallback_downloads" \
+  ANDROID_HOME= ANDROID_SDK_ROOT= JAVA_HOME= bash "$fixture/tools/cloud/setup.sh" pixel-android > "$fixture/android-fallback.log" 2>&1; then
+  echo 'Android setup did not use the available workspace JDK and SDK directories.' >&2
+  cat "$fixture/android-fallback.log" >&2
+  exit 1
+fi
+HOME="$fallback_home" PATH="$fixture/bin:/usr/bin:/bin" FIXTURE_LINUX=1 FIXTURE_MISSING_JAVA=1 ANDROID_HOME= ANDROID_SDK_ROOT= JAVA_HOME= \
+  bash -euc 'source "$1"; pixel_environment;
+    [[ "$JAVA_HOME" == "$2/.artifacts/ops-cloud/jdk" && "$ANDROID_HOME" == "$2/.artifacts/ops-cloud/android-sdk" ]];
+    [[ "$(cloud_public_tool javac -version)" == "javac 17.0.18" ]]' _ "$fixture/tools/cloud/env.sh" "$fixture"
+"$python_binary" -S - "$FIXTURE_COMMAND_REPORT" <<'PY'
+import json,sys
+calls=[json.loads(line) for line in open(sys.argv[1])]
+downloads=[call[2] for call in calls if call[0]=='curl']
+assert len(downloads)==2 and any('OpenJDK17U' in url for url in downloads) and any('commandlinetools-linux' in url for url in downloads), downloads
+assert any(call[0]=='sdkmanager' and 'platforms;android-35' in call for call in calls), 'Required SDK packages were omitted'
+assert not any(arg.startswith('ndk;') for call in calls for arg in call), 'Ordinary Android setup installed the access-only NDK'
+PY
+mkdir -p "$fixture/stale-home/.local/share/ops-cloud/jdk/bin"
+cp "$fixture/bin/java" "$fixture/stale-home/.local/share/ops-cloud/jdk/bin/java"
+cp "$fixture/bin/javac" "$fixture/stale-home/.local/share/ops-cloud/jdk/bin/javac"
+HOME="$fixture/stale-home" PATH="$fixture/stale-home/.local/share/ops-cloud/jdk/bin:$fixture/bin:/usr/bin:/bin" FIXTURE_LINUX=1 FIXTURE_MISSING_JAVA=1 \
+  FIXTURE_OLD_JAVA="$fixture/stale-home/.local/share/ops-cloud/jdk/bin/java" FIXTURE_OLD_JAVAC="$fixture/stale-home/.local/share/ops-cloud/jdk/bin/javac" \
+  ANDROID_HOME= ANDROID_SDK_ROOT= JAVA_HOME= bash -euc 'source "$1"; pixel_environment;
+    [[ "$JAVA_HOME" == "$2/.artifacts/ops-cloud/jdk" && "$(cloud_public_tool javac -version)" == "javac 17.0.18" ]]' _ "$fixture/tools/cloud/env.sh" "$fixture"
+caller_sdk="$fixture/caller-sdk"
+mkdir -p "$caller_sdk/platforms/android-$CLOUD_ANDROID_PLATFORM"
+printf 'retained partial SDK\n' > "$caller_sdk/retained"
+for profile in pixel-android pixel-access; do
+  : > "$FIXTURE_COMMAND_REPORT"
+  HOME="$fallback_home" PATH="$fixture/bin:/usr/bin:/bin" FIXTURE_LINUX=1 FIXTURE_DOWNLOADS="$fallback_downloads" \
+    ANDROID_HOME="$caller_sdk" ANDROID_SDK_ROOT= JAVA_HOME= bash "$fixture/tools/cloud/setup.sh" "$profile" > "$fixture/caller-$profile.log" 2>&1
+  [[ "$(< "$caller_sdk/retained")" == 'retained partial SDK' ]]
+  "$python_binary" -S - "$FIXTURE_COMMAND_REPORT" "$profile" "$caller_sdk" <<'PY'
+import json,sys
+calls=[json.loads(line) for line in open(sys.argv[1])]
+assert all('--sdk_root='+sys.argv[3] in call for call in calls if call[0]=='sdkmanager'), 'The writable caller SDK was replaced'
+assert any(arg.startswith('ndk;') for call in calls for arg in call)==(sys.argv[2]=='pixel-access'), 'NDK provisioning escaped its access-only profile'
+assert not any(call[0]=='curl' and 'OpenJDK17U' in call[2] for call in calls), 'A prepared Java compiler was downloaded again'
+PY
 done
 if [[ "$(id -u)" != 0 ]]; then
   # A prepared read-only interpreter is reusable; missing packages need a new venv.
@@ -581,6 +679,58 @@ PY
   ! compgen -G "$sshd_root.*" >/dev/null && ! compgen -G "$sshd_launcher.*" >/dev/null ||
     { echo "sshd staging remained: $boundary" >&2; exit 1; }
 done
+if [[ "$(id -u)" != 0 ]]; then
+  managed_home="$fixture/managed-home"
+  managed_tools="$managed_home/.local/share/ops-cloud"
+  managed_sdk="$managed_tools/android-sdk"
+  mkdir -p "$managed_tools/jdk/bin" "$managed_tools/python-$CLOUD_PYTHON_VERSION/bin" \
+    "$managed_sdk/cmdline-tools/$CLOUD_ANDROID_COMMAND_TOOLS/bin" "$managed_sdk/platform-tools" \
+    "$managed_sdk/platforms/android-$CLOUD_ANDROID_PLATFORM" "$managed_sdk/build-tools/$CLOUD_ANDROID_BUILD_TOOLS"
+  for tool in java javac keytool; do cp "$fixture/bin/$tool" "$managed_tools/jdk/bin/$tool"; done
+  cp "$fixture/bin/python3" "$managed_tools/python-$CLOUD_PYTHON_VERSION/bin/python3"
+  cp "$fixture/bin/sdkmanager" "$managed_sdk/cmdline-tools/$CLOUD_ANDROID_COMMAND_TOOLS/bin/sdkmanager"
+  cp "$fixture/bin/adb" "$managed_sdk/platform-tools/adb"
+  printf 'system trust\nproxy=old-proxy' > "$managed_tools/java-cacerts"
+  printf 'system trust\n' > "$fixture/system-java-cacerts"
+  printf '{}\n' > "$fixture/managed-network-policy.json"
+  "$python_binary" -S - "$fixture" <<'PY'
+import pathlib,sys
+root=pathlib.Path(sys.argv[1])
+for name in ('env.sh','setup.sh'):
+    path=root/'tools/cloud'/name
+    path.write_text(path.read_text().replace('/etc/codex/network-policy.json',str(root/'managed-network-policy.json'))
+        .replace('/etc/ssl/certs/java/cacerts',str(root/'system-java-cacerts')))
+PY
+  chmod -R a-w "$managed_tools"
+  for phase in initial reuse refresh independent; do
+    certificate=current-proxy
+    [[ "$phase" != refresh && "$phase" != independent ]] || certificate=next-proxy
+    printf '%s' "$certificate" > "$fixture/managed-proxy.crt"
+    trust="$managed_tools/java-cacerts"
+    [[ "$phase" != refresh ]] || trust="$fixture/.artifacts/ops-cloud/java-cacerts"
+    [[ "$phase" != independent ]] || trust="$fixture/independent-java-cacerts"
+    : > "$FIXTURE_COMMAND_REPORT"
+    HOME="$managed_home" PATH="$fixture/bin:/usr/bin:/bin" FIXTURE_LINUX=1 \
+      ANDROID_HOME= ANDROID_SDK_ROOT= JAVA_HOME= CODEX_PROXY_CERT="$fixture/managed-proxy.crt" \
+      JAVA_TOOL_OPTIONS="-Xmx128m -Dfixture.keep=\"two words\" -Djavax.net.ssl.trustStore=$trust" \
+      _JAVA_OPTIONS="-Djavax.net.ssl.trustStore=$trust" JDK_JAVA_OPTIONS="-Djavax.net.ssl.trustStore=$trust" \
+      bash "$fixture/tools/cloud/setup.sh" pixel-android > "$fixture/managed-$phase.log" 2>&1
+    "$python_binary" -S - "$FIXTURE_COMMAND_REPORT" "$phase" "$fixture" "$managed_tools" "$certificate" <<'PY'
+import json,pathlib,sys
+calls=[json.loads(line) for line in open(sys.argv[1])]
+phase,root,prepared,certificate=sys.argv[2:]
+assert not any(call[0]=='curl' for call in calls), 'Prepared read-only Java/SDK tools were downloaded again'
+imports=[call for call in calls if call[0]=='keytool' and '-importcert' in call]
+assert len(imports)==int(phase in ('initial','refresh')), (phase,imports)
+store=pathlib.Path(root)/'.artifacts/ops-cloud/java-cacerts'
+assert store.read_bytes().endswith(b'proxy=next-proxy' if phase=='independent' else ('proxy='+certificate).encode()), 'Managed trust did not refresh the effective store'
+if phase in ('reuse','refresh'):
+    exports=[call for call in calls if call[0]=='keytool' and '-exportcert' in call]
+    assert exports and all(call[call.index('-keystore')+1]==str(store) for call in exports), 'The stale HOME store shadowed the effective workspace store'
+assert pathlib.Path(prepared,'java-cacerts').read_bytes()==b'system trust\nproxy=old-proxy', 'Prepared HOME trust changed'
+PY
+  done
+fi
 [[ "$OPS_FUTURE_RUNTIME_SECRET" == disposable-future-runtime-marker && "$OPS_TICKET_SESSION_TOKEN" == disposable-session-marker ]] || exit 1
 [[ "$ARBUZAS_TICKET_REMOTE_SERVICE_EVENT_TOKEN" == disposable-service-event-marker ]] || exit 1
 [[ "$HTTP_PROXY" == http://fixture.invalid:8123 && "$SSH_AUTH_SOCK" == "$FIXTURE_AGENT" && "$GIT_CONFIG_COUNT" == 0 ]] || exit 1

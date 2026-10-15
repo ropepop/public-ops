@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Source before running workload commands in a new cloud shell. Mac tools stay native.
 CLOUD_NODE_VERSION=26.9.0
-CLOUD_RUST_VERSION=1.94.0
 CLOUD_GO_VERSION=1.26.7
 CLOUD_SPACETIME_VERSION=2.6.0
 CLOUD_BINARYEN_VERSION=130
@@ -103,7 +102,6 @@ if [[ "$(ops_native uname -s)" == Linux ]]; then
     cloud_go_caches || return
   fi
   [[ ! -d "$CLOUD_WORKSPACE_TOOLS/npm" ]] || cloud_npm_cache || return
-  export RUSTUP_TOOLCHAIN="$CLOUD_RUST_VERSION"
   if [[ -z "${TICKET_BRAVE_BIN:-}" ]]; then
     if command -v brave-browser >/dev/null 2>&1; then
       export TICKET_BRAVE_BIN="$(command -v brave-browser)"
@@ -311,7 +309,7 @@ pixel_environment() {
     export JAVA_HOME="$(ops_native /usr/libexec/java_home -v 17)"
     export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}"
   else
-    local jdk gradle_home directory probe
+    local jdk jdk_version gradle_home directory probe android_home selected_sdk=''
     gradle_home="${GRADLE_USER_HOME:-$HOME/.gradle}"
     # Prepared cloud caches can be readable but unavailable for wrapper locks.
     for directory in "$gradle_home" "$gradle_home"/wrapper/dists/*/*; do
@@ -328,29 +326,40 @@ pixel_environment() {
       fi
       ops_native rm -f "$probe"
     done
-    for jdk in "$HOME/.local/share/ops-cloud/jdk" /usr/lib/jvm/java-17-openjdk-* /usr/lib/jvm/temurin-17-*; do
-      if [[ -x "$jdk/bin/java" ]]; then export JAVA_HOME="$jdk"; break; fi
+    for jdk in "${JAVA_HOME:-}" "$CLOUD_HOME_TOOLS/jdk" "$CLOUD_WORKSPACE_TOOLS/jdk" /usr/lib/jvm/java-17-openjdk-* /usr/lib/jvm/temurin-17-*; do
+      if [[ -n "$jdk" && -x "$jdk/bin/java" && -x "$jdk/bin/javac" ]] &&
+         jdk_version="$(cloud_public_tool "$jdk/bin/javac" -version 2>&1)" && [[ "$jdk_version" =~ (^|$'\n')javac\ 17\. ]]; then
+        export JAVA_HOME="$jdk"; break
+      fi
     done
-    export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/.local/share/ops-cloud/android-sdk}}"
-    if [[ ! -w "$ANDROID_HOME" ]] &&
-       { [[ ! -x "$ANDROID_HOME/cmdline-tools/$CLOUD_ANDROID_COMMAND_TOOLS/bin/sdkmanager" ]] ||
-         [[ ! -d "$ANDROID_HOME/platforms/android-$CLOUD_ANDROID_PLATFORM" ]] ||
-         [[ ! -d "$ANDROID_HOME/build-tools/$CLOUD_ANDROID_BUILD_TOOLS" ]] ||
-         [[ "${1:-0}" == 1 && ! -d "$ANDROID_HOME/ndk/$CLOUD_ANDROID_NDK/toolchains" ]] ||
-         [[ ! -x "$ANDROID_HOME/platform-tools/adb" ]]; }; then
-      export ANDROID_HOME="$HOME/.local/share/ops-cloud/android-sdk"
-    fi
+    android_home="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$CLOUD_HOME_TOOLS/android-sdk}}"
+    for directory in "$android_home" "$CLOUD_HOME_TOOLS/android-sdk" "$CLOUD_WORKSPACE_TOOLS/android-sdk"; do
+      if { [[ -x "$directory/cmdline-tools/$CLOUD_ANDROID_COMMAND_TOOLS/bin/sdkmanager" &&
+              -d "$directory/platforms/android-$CLOUD_ANDROID_PLATFORM" &&
+              -d "$directory/build-tools/$CLOUD_ANDROID_BUILD_TOOLS" &&
+              ( "${1:-0}" == 0 || -d "$directory/ndk/$CLOUD_ANDROID_NDK/toolchains" ) &&
+              -x "$directory/platform-tools/adb" ]] ||
+           { [[ -d "$directory" ]] && cloud_writable_directory "$directory" >/dev/null; }; } 2>/dev/null; then
+        selected_sdk="$directory"; break
+      fi
+    done
+    [[ -n "$selected_sdk" ]] || selected_sdk="$(cloud_writable_directory "$android_home" "$CLOUD_HOME_TOOLS/android-sdk" "$CLOUD_WORKSPACE_TOOLS/android-sdk")" || return
+    export ANDROID_HOME="$selected_sdk"
     if [[ -f /etc/codex/network-policy.json ]]; then
-      local java_network_options
-      java_network_options="$(ops_native python3 - <<'PY'
+      local java_network_options option_variable option java_trust="$CLOUD_HOME_TOOLS/java-cacerts"
+      [[ ! -f "$CLOUD_WORKSPACE_TOOLS/java-cacerts" ]] || java_trust="$CLOUD_WORKSPACE_TOOLS/java-cacerts"
+      java_network_options="$(cloud_public_tool python3 - "$java_trust" "$CLOUD_HOME_TOOLS/java-cacerts" "$CLOUD_WORKSPACE_TOOLS/java-cacerts" <<'PY'
 import os
 import shlex
+import sys
 from urllib.parse import urlsplit
 
+names = ('JAVA_TOOL_OPTIONS', '_JAVA_OPTIONS', 'JDK_JAVA_OPTIONS')
 try:
-    existing = shlex.split(' '.join(os.environ.get(name, '') for name in ('JAVA_TOOL_OPTIONS', '_JAVA_OPTIONS', 'JDK_JAVA_OPTIONS')))
+    options = {name: shlex.split(os.environ.get(name, '')) for name in names}
 except ValueError:
     raise SystemExit('Malformed inherited Java options.')
+existing = [option for values in options.values() for option in values]
 def has_property(name):
     return any(option == f'-D{name}' or option.startswith(f'-D{name}=') for option in existing)
 for scheme in ('http', 'https'):
@@ -365,16 +374,28 @@ for scheme in ('http', 'https'):
             raise SystemExit('Managed Java requires a valid inherited HTTP proxy URL.')
         if proxy.scheme not in ('http', 'https') or not proxy.hostname or any(c.isspace() or ord(c) in (34, 39) for c in proxy.hostname):
             raise SystemExit('Managed Java requires a valid inherited HTTP proxy URL.')
-        print(f'-D{scheme}.proxyHost={proxy.hostname}')
+        print(f'JAVA_TOOL_OPTIONS\t-D{scheme}.proxyHost={proxy.hostname}')
         if not has_property(f'{scheme}.proxyPort'):
-            print(f'-D{scheme}.proxyPort={port}')
-trust = os.path.expanduser('~/.local/share/ops-cloud/java-cacerts')
-if not has_property('javax.net.ssl.trustStore') and os.path.isfile(trust):
-    print(f'-Djavax.net.ssl.trustStore={trust}')
+            print(f'JAVA_TOOL_OPTIONS\t-D{scheme}.proxyPort={port}')
+trust = sys.argv[1]
+prefix = '-Djavax.net.ssl.trustStore='
+owned = {prefix + path for path in sys.argv[2:]}
+properties = [option for option in existing if option == prefix[:-1] or option.startswith(prefix)]
+if os.path.isfile(trust) and all(option in owned for option in properties):
+    selected = prefix + trust
+    if not properties:
+        print('JAVA_TOOL_OPTIONS\t' + shlex.quote(selected))
+    else:
+        for name, values in options.items():
+            configured = [option for option in values if option in owned]
+            if configured and configured[-1] != selected:
+                print(name + '\t' + shlex.quote(selected))
 PY
 )" || return
       if [[ -n "$java_network_options" ]]; then
-        export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:-} ${java_network_options//$'\n'/ }"
+        while IFS=$'\t' read -r option_variable option; do
+          export "$option_variable=${!option_variable:-} $option"
+        done <<< "$java_network_options"
       fi
     fi
   fi

@@ -61,14 +61,14 @@ provision_linux() {
       command -v "${pair%%:*}" >/dev/null || packages+=("${pair#*:}")
     done
     if [[ "$managed_codex" == 1 ]]; then
-      java_trust_owned="$(python3 - <<'PY'
-import os, shlex
+      java_trust_owned="$(cloud_public_tool python3 - "$CLOUD_HOME_TOOLS/java-cacerts" "$CLOUD_WORKSPACE_TOOLS/java-cacerts" <<'PY'
+import os, shlex, sys
 try:
     options = shlex.split(' '.join(os.environ.get(name, '') for name in ('JAVA_TOOL_OPTIONS', '_JAVA_OPTIONS', 'JDK_JAVA_OPTIONS')))
 except ValueError:
     raise SystemExit('Malformed inherited Java options.')
-owned = '-Djavax.net.ssl.trustStore=' + os.path.expanduser('~/.local/share/ops-cloud/java-cacerts')
-print(int(any((option == '-Djavax.net.ssl.trustStore' or option.startswith('-Djavax.net.ssl.trustStore=')) and option != owned for option in options)))
+owned = {'-Djavax.net.ssl.trustStore=' + path for path in sys.argv[1:]}
+print(int(any((option == '-Djavax.net.ssl.trustStore' or option.startswith('-Djavax.net.ssl.trustStore=')) and option not in owned for option in options)))
 PY
 )"
     fi
@@ -245,31 +245,34 @@ PACKAGES
     fi
   fi
   if [[ "$java_local" == 1 ]]; then
-    local java_file="OpenJDK17U-jdk_x64_linux_hotspot_${CLOUD_JAVA_VERSION}_${CLOUD_JAVA_BUILD}.tar.gz"
+    local java_root java_file="OpenJDK17U-jdk_x64_linux_hotspot_${CLOUD_JAVA_VERSION}_${CLOUD_JAVA_BUILD}.tar.gz"
+    java_root="$(cloud_writable_directory "$CLOUD_HOME_TOOLS/jdk" "$CLOUD_WORKSPACE_TOOLS/jdk")" || return
     curl -fsSL "https://github.com/adoptium/temurin17-binaries/releases/download/jdk-${CLOUD_JAVA_VERSION}%2B${CLOUD_JAVA_BUILD}/$java_file" -o "$cache/$java_file"
     (cd "$cache" && printf '%s  %s\n' 0c94cbb54325c40dcf026143eb621562017db5525727f2d9131a11250f72c450 "$java_file" | sha256sum --check -)
-    mkdir -p "$HOME/.local/share/ops-cloud/jdk"
-    tar -xzf "$cache/$java_file" --strip-components=1 -C "$HOME/.local/share/ops-cloud/jdk"
+    tar -xzf "$cache/$java_file" --strip-components=1 -C "$java_root"
     pixel_environment
   fi
   if [[ "$managed_codex" == 1 && "$pixel_needed" == 1 && "$java_trust_owned" == 0 ]]; then
     pixel_environment
+    local java_trust="$CLOUD_HOME_TOOLS/java-cacerts" java_trust_directory
+    [[ ! -f "$CLOUD_WORKSPACE_TOOLS/java-cacerts" ]] || java_trust="$CLOUD_WORKSPACE_TOOLS/java-cacerts"
     [[ -r "${CODEX_PROXY_CERT:-}" && -r /etc/ssl/certs/java/cacerts ]] || {
       echo 'Managed Java requires the provided proxy certificate and readable system Java trust store.' >&2; exit 1;
     }
     # Prepared images may expose this installed store read-only. Reuse it only
     # while its proxy certificate matches the current managed connection.
-    if [[ -r "$HOME/.local/share/ops-cloud/java-cacerts" ]] &&
+    if [[ -r "$java_trust" ]] &&
       "$JAVA_HOME/bin/keytool" -exportcert -alias ops-cloud-proxy \
-        -keystore "$HOME/.local/share/ops-cloud/java-cacerts" -storepass changeit > "$cache/saved-proxy.der" 2>/dev/null &&
+        -keystore "$java_trust" -storepass changeit > "$cache/saved-proxy.der" 2>/dev/null &&
       openssl x509 -in "$CODEX_PROXY_CERT" -outform DER -out "$cache/current-proxy.der" &&
       cmp -s "$cache/saved-proxy.der" "$cache/current-proxy.der"; then
       echo 'Managed Java proxy trust is current; reusing the installed store.'
     else
+      java_trust_directory="$(cloud_writable_directory "${java_trust%/*}" "$CLOUD_HOME_TOOLS" "$CLOUD_WORKSPACE_TOOLS")" || return
       cp /etc/ssl/certs/java/cacerts "$cache/java-cacerts"
       "$JAVA_HOME/bin/keytool" -importcert -noprompt -trustcacerts -alias ops-cloud-proxy \
         -file "$CODEX_PROXY_CERT" -keystore "$cache/java-cacerts" -storepass changeit >/dev/null
-      mv "$cache/java-cacerts" "$HOME/.local/share/ops-cloud/java-cacerts"
+      mv "$cache/java-cacerts" "$java_trust_directory/java-cacerts"
     fi
     pixel_environment
   fi
