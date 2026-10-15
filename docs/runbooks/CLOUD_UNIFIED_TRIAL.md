@@ -20,9 +20,9 @@ private credentials, session and persistent lock keep their original boundaries.
 | Satiksme setup after source retirement, warm | 1.412846 | 1.216923 | Existing owner; no Rust/WASM/CMake requirement |
 | First current-toolchain Satiksme setup | Not measured | 5.094801 | Cursor includes the Go 1.27.2 download; not a warm comparison |
 | Earlier complete Satiksme check | 9.081683 | 122.279112 | Both passed; Mac warm, Cursor's first Go 1.27.2 profile |
-| Latest Satiksme check after matching-platform Make change | 9.650506 | Not measured | Mac passed; current warm cloud profile remains unmeasured |
+| Latest Satiksme check after matching-platform Make change | 9.650506 | 4.961936 | Both passed with cached Go1.27.2 and current public inputs; single warm observations |
 | Earlier six native and six Linux program builds, cached | 8.126722 | 3.599834 | Same consumed source and Go 1.27.2; whole ordinary command; single observations |
-| Latest ordinary native/Linux program build | 7.129690 | Not measured | Actual Mac built six Mach-O ARM64 and six ELF AMD64 programs; matching Linux reuse is not yet an application timing |
+| Latest ordinary native/Linux program build | 7.129690 | 2.193108 | Mac builds ARM64 plus Linux; Cursor reuses matching Linux outputs; all six cloud pairs match exactly |
 | First current-toolchain native and Linux build | Not measured | 51.932238 | No downloads reported; cold compiler-cache explanation is inferred |
 | Combined standard deployment | 76.680966 | Not measured | Four selected services; 35,772,021-byte archive; all checks passed |
 | Artifact build | 7.852 | Not measured | Nested phase; two logical app packages |
@@ -84,8 +84,21 @@ used actual Go1.27.2 and real Linux executables with simulated host selection:
 twelve calls became six, retaining exact bytes, all five release facts and
 permissions. Actual Mac cross-build behavior and compiler/copy failure protection
 passed. The adopted Mac scoped check and ordinary application build passed in
-9.650506 and 7.129690 seconds. The fresh deployment producer remains unchanged;
-this is a development-build improvement, not a measured deployment speedup.
+9.650506 and 7.129690 seconds. Cursor's warm scoped check and ordinary build on
+clean `605fbf2d` passed in 4.961936 and 2.193108 seconds at 02:01:03–02:01:08Z
+and 02:01:21–02:01:23Z. All six native/Linux pairs matched exactly with ordinary
+0755 permissions. The normal log shows one native producer; its six-program loop
+and matching copy branch support the compiler-count reduction, while individual
+Go/copy commands were not separately instrumented in this application run.
+The profile preserved the public SDK/Arrow assets and passed the existing five
+shared-web, 184 browser, 28 catalog and 295 live-process comparisons. Existing
+tools, caches, Docker process/context and clean remotely verified source remained;
+no setup, download, deployment, phone action or new Git publication occurred.
+Cursor's check was 48.6% shorter and build 69.2% shorter than the single warm Mac
+observations; native platforms and output reuse differ. Ordinary builds retain
+unknown release-ID/source-fingerprint defaults rather than inventing release
+metadata. The fresh deployment producer remains unchanged; this is a
+development-build improvement, not a measured deployment speedup.
 
 ### Tiny Go release and native readiness
 
