@@ -44,7 +44,7 @@ retired phone workloads or change working account/access identities.
 | Area | Accepted implementation | Remaining boundary |
 | --- | --- | --- |
 | Server applications | Ticket, Train, Kontrole and Housekeeper use Go; the private Kontrole analyzer, session and persistent lock remain separate. Current Kontrole publication/product journeys use Go and TypeScript and retain all 83 original assertions. The repaired public location response passed deployed and signed-in browser checks. | Complete remaining provider delivery and timing evidence. |
-| Operations | Deployment validation, mirror, rollback, release/configuration tools, monitoring, reporting and Tiny VPN management use Go. Active-machine builds and guarded live releases/restorations passed. The host-mirror convenience check and both executable witnesses use Go; the complete 22-case privileged Linux fixture passed. | Complete remaining provider timing/delivery evidence; keep incomplete-process-scan pruning fail-closed. |
+| Operations | Go operations programs handle validation, mirror, rollback, release/configuration, monitoring, reporting and Tiny VPN management, with remaining Bash deployment and acceptance policy. Ticket's full workload validation now uses one Go call instead of sixteen SSH calls; native Mac/Cursor checks passed in 5.153/5.319 seconds. | Remaining Bash units include component runtime admission (~184 lines), private configuration boundaries (~122 lines), and four Train public probes duplicating the mandatory Go owner; these are not yet simplified. Complete provider evidence and retain incomplete-process-scan refusal. |
 | SDK services and databases | Ticket's private SDK sidecar and Tuvumā application use TypeScript. Operational logging, Tuvumā and Ticket databases passed retained-data TypeScript cutovers and rollback. Train's canonical database remains TypeScript; its obsolete Rust investigation is removed, retaining all-current-table storage/privacy checks in the existing journey. | Historical Rust artifacts remain available for verified recovery; finish remaining provider acceptance. |
 | Android | One Kotlin/Java runtime core and packaged Go root tools are installed with the existing signer. The 37 obsolete Rust/Cargo files and unused builder are removed; all 39 current check files remain. Android and all 42 runtime fixtures passed after removal. | Complete remaining provider measurements; retain the existing physical calibration/effect owners. |
 | Artifact flow | Selected components build on the active machine and use the existing receiver/pinned runtimes. Ticket's sidecar and Tuvumā use small file packages; selected SDK and Housekeeper packages reuse verified retained bytes only for the exact public source, preserving original manifests. Matching Linux builds reuse native outputs. | Latest SDK warm deployments passed on Mac/Cursor at 40.474976/63.690506 seconds; Cursor remains 57.36% slower, outside ±10%. Complete Codex publication/provider acceptance and remaining matched workflow evidence. |
@@ -64,10 +64,13 @@ Mac and Cursor have accepted source builds, Git handovers and live artifact
 delivery. Their latest warm development checks/builds and complete deployments
 are recorded in the existing cloud acceptance ledger. Cloud upload and whole
 workflow timings still miss the requested comparison. Codex's supported network
-permission restored local Docker access; its compiler-install directory remains
-read-only even after an exact directory grant, and managed server TCP admission
-remains absent. Complete its actual provider route and deployment proof rather than
-substituting server-side compilation or bypassing the permission owner.
+permission restored local Docker access. The preferred user tool store remains
+read-only, but the writable-workspace preflight and source-owned automatic public
+tool/cache fallback now address that path choice. Native Codex Go-only setup,
+58-case check and ordinary native/Linux build passed on `b3fbbce2`. Spacetime
+and Android preparation, unconfirmed environment publication and absent managed
+server TCP admission remain distinct acceptance boundaries. Complete them through
+their existing owners; compilation remains on the active development machine.
 
 ## Artifact and acceptance contract
 

@@ -600,7 +600,7 @@ Private mirror modes were restored through the existing owner. Original processe
 ended and existing Docker contexts/engines were retained. Codex remains blocked
 at its recorded environment-publication boundary; no deployment clock exists.
 
-### Validation-only follow-up: one forbidden-program scan
+### Ticket validation: scan reduction and native owner
 
 Source `0a27d19b` merges five forbidden executable scans into one 23-literal
 union, retaining all seven required-program, ten browser-source and HTTP 410
@@ -622,9 +622,13 @@ assets stayed unchanged; independent review passed.
 
 | Standalone validation operation | Mac seconds | Cursor seconds | Codex |
 | --- | ---: | ---: | --- |
-| Whole standard selected Ticket validation wrapper | **14.954521** | **25.442179** | Blocked |
-| Included native validate_release phase | 14.297 | 19.503 | Blocked |
-| Read-only mirror audit, exit 0 | 0.731441 | 6.010826 | Blocked |
+| Earlier scan-union validation wrapper | **14.954521** | **25.442179** | Blocked |
+| Earlier included native validate_release phase | 14.297 | 19.503 | Blocked |
+| Earlier read-only mirror audit, exit 0 | 0.731441 | 6.010826 | Blocked |
+| Current Go-owner validation wrapper | **5.646094** | **11.467117** | Blocked |
+| Current included native validate_release phase | **5.153** | **5.319** | Blocked |
+| Separate operator-tool refresh | 7.086270 | Not repeated | Blocked |
+| Current read-only mirror audit, exit 0 | 0.769114 | 6.068184 | Blocked |
 
 These standalone validation clocks are separate from the accepted 26-phase
 deployment table above. Runtime configuration, applications and assets did not
@@ -641,6 +645,26 @@ processes and credential/network helpers ended, retaining existing Docker state.
 Do not subtract the scan POC saving to invent another whole-deployment result;
 the earlier 40.474976/63.690506-second deployment pair and unmet ±10% boundary
 remain unchanged.
+
+Subsequent `59418ad1` moves the complete Ticket workload's sixteen SSH calls
+into one existing Go owner; the deployment driver still contains Bash policy.
+Infra/logging passed once, sequentially, in 313.907969/22.900898 seconds with
+source and 252 tracked assets unchanged. The 68-case focused run took 122.261591
+seconds including one 90-second deadline; ten final HDR/real-Bash cases passed
+in 3.063859 seconds. Only the installed validator changed among eight operator
+programs; the 3,444,898-byte `c2e179db…99817c4` file matched its normal receipt,
+root-owned 0755. Mac's separate installation ran 19:37:57.087068–19:38:04.173366Z;
+validation ran 19:38:09.724832–19:38:15.370985Z. Cursor's one validation ran
+19:42:11–19:42:23Z. Both passed standard checks, exact retired empty POST 410
+and normal operational reporting. Each clean mirror audit required no pull.
+All sixteen container identities/images/configuration/health/restarts/OOM flags,
+the actual public program, staged browser source and release `180458Z` stayed
+unchanged; no application restart, configuration or physical action occurred.
+Validation wrappers are 62.24%/54.93% shorter and their native phases
+63.96%/72.73% shorter against the preceding Mac/Cursor pair.
+Cursor's native phase is **3.22% slower**, within ±10% for this pair only;
+its wrapper is still **103.10% slower** with access overhead included. No new
+whole-deployment clock or resource/parity claim follows from this validation win.
 
 ### Earlier SDK baseline with shared component admission
 
@@ -1359,15 +1383,45 @@ read-only directory, `/home/example/.local/share/ops-cloud`:
 | --- | --- | ---: | --- |
 | Network-only execution grant | 08:37:17.142625472Z | 0.030576 | Exit 1; compiler-install directory read-only |
 | Exact directory read/write plus network grant | 08:38:19.163508162Z | 0.028144 | Exit 1; same read-only directory after granted turn-scoped permission |
-| Dependent check and native/Linux build | Not started | Not measured | Correctly gated on successful preparation |
+| Earlier dependent check and native/Linux build | Not started | Not measured | Correctly gated on failed preparation |
+| Automatic workspace fallback: Housekeeper setup | 20:00:29.901513Z | **19.689561** | Exit 0 on `b3fbbce2`; actual checksum-verified Python/Go installation. |
+| Housekeeper source check | 20:01:21.108075Z | **24.624701** | Exit 0; all 58 disposable E2E cases. |
+| Ordinary native/Linux build in a fresh shell | 20:02:05.615011Z | **0.310031** | Exit 0; warm after checks, not an empty-cache compiler comparison. |
 
-The client explicitly granted read/write for that exact directory; it remained
-absent with `ENOENT`. No compiler, download, output pair or release metadata was
-produced. Workspace availability was 4,125,224,960 bytes and 1,486,451 inodes;
+In those earlier failed attempts, the client explicitly granted read/write for
+that exact directory; it remained absent with `ENOENT`. No compiler, download,
+output pair or release metadata was produced. Workspace availability was
+4,125,224,960 bytes and 1,486,451 inodes;
 there was no observed out-of-memory failure. No third attempt, cache relocation,
 broader filesystem grant, managed-policy change, denied connection or production
-action occurred. The supported provider configuration owner must resolve
-provisioning before a build timing can be measured.
+action occurred. At that point the preferred install root stopped provisioning;
+the later source-owned fallback is recorded below rather than replacing these
+failed attempts.
+
+The 19:25:46–19:26:24Z read-only preflight on `f320864b` confirmed that the
+preferred user tool root was absent beneath a read-only parent, while the
+workspace had 4,125,220,864 writable bytes and 1,486,450 free inodes. A private
+write/remove probe in its existing ignored binary directory passed. No compiler,
+setup or grant ran. Source `b3fbbce2` now automatically selects writable ignored
+workspace storage for public Python/Node/Go tools and effective Go caches,
+reusing valid prepared read-only tools. The copied original recipe reproduced
+the blocked-root failure in 7.436110 seconds; the settled POC passed in
+18.124919 seconds. The three-file repair adds 79 production and 129 fixture lines.
+Final automation/deployment-environment checks passed once
+in parallel in 16.523884/10.142175 seconds with source/generated files unchanged;
+synthetic fixture corrections preceded those successes. The fixtures alone did
+not establish a cloud download. The actual frozen-`b3fbbce2` native Codex run
+then passed all three commands above through an offered network-only grant,
+with no filesystem grant or persistent policy change. It checksum-verified
+Python3.14.3/Go1.26.7 into the ignored workspace store and used its Go build/module
+caches in a fresh shell. Both native/Linux outputs were regular user-owned
+0755 files, exactly 6,844,578 bytes with the accepted `04c3f1ce…5ac981` hash.
+Source, inherited proxy/CA trust, shared caches and the read-only HOME parent
+were retained; workspace free space changed from 4,124,225,536 to 3,491,385,344
+bytes with no observed OOM. Commands ended without a daemon. This accepts the
+repository-owned public Go tool path, not full Spacetime/Android preparation or
+server delivery; environment publication and managed TCP admission remain
+separate boundaries.
 
 The fresh supported environment editor exposed HTTP domain controls and the
 existing configured Tailscale identity, but no TCP destination or filesystem
@@ -1410,8 +1464,9 @@ At 17:51Z a fresh read-only check of that original publication showed 541m02s
 elapsed, the same investigation/unconfirmed-save failure and disabled Save/Retry.
 The earlier single issue-report acknowledgement remains the only submission;
 no new report, publication or replacement was started. The diagnostic tab closed.
-A later check of the same original job showed 592m20s elapsed, then the same
-terminal failure; no publication, retry, report or access change followed.
+Later checks of the same original job showed 592m20s and then 616m46s elapsed,
+with the same terminal unconfirmed-save failure; no publication, retry, report
+or access change followed.
 
 ### Kontrole Go and Tuvumā file-package release
 
@@ -3146,8 +3201,8 @@ The existing manifest, upload, admission, activation and rollback owners remain.
 
 | Go Housekeeper operation | Mac | Cursor | Codex | Qualification |
 | --- | ---: | ---: | --- | --- |
-| Focused setup | Passed, not instrumented | **1.611555 s** | Awaiting follow-up authorization | Existing Go toolchain; no external Housekeeper modules or Rust provisioning. |
-| Final scoped source gate | **6.30 s** | **23.058443 s** | Awaiting follow-up authorization | Same 58 daemon cases; Mac final warm check versus Cursor first check, not an eligible timing pair. |
+| Focused setup | Passed, not instrumented | **1.611555 s** | **19.689561 s, Oct 15** | Codex `b3fbbce2` installed verified public Python/Go through the workspace fallback; not paired with these earlier Mac/Cursor preparations. |
+| Final scoped source gate | **6.30 s** | **23.058443 s** | **24.624701 s, Oct 15** | All 58 daemon cases; Mac warm, Cursor first check and later Codex run are not a controlled timing trio. |
 | First natural Linux executable build during implementation | **3.08 s** | Compiler-only clock not instrumented | Not measured | Inherited caches; preceded final compiler-isolation flags, not a cold benchmark. |
 | Whole standard production deployment | **24.771564 s** | **132.918205 s** | Not measured | Same public fingerprint. Cursor compiled operations tools once, so this is not an eligible timing pair. |
 | Included local artifact generation | **4.427 s** | **36.965 s** | Not measured | Mac reused Rust operations tools. Cursor compiled `arbuzas-tools` once; Tiny and the Alpine runtime layer were cached. |
@@ -3156,8 +3211,32 @@ The existing manifest, upload, admission, activation and rollback owners remain.
 | Included component admission | **1.090 s** | **1.411 s** | Not measured | Exact package and pinned-runtime startup probe. |
 | Included activation | **1.387 s** | **1.689 s** | Not measured | Housekeeper only. |
 | Included standard validation | **4.152 s** | **6.403 s** | Not measured | Passed within deployment. |
+| Current compiler-only empty-cache build | **3.589520 s** | **6.947424 s** | Not measured | One task-owned empty compiler cache per host; existing toolchain/dependency/OS caches retained. |
+| Current immediate warm compiler-only build | **0.163376 s** | **0.154986 s** | Not measured | Same private cache immediately afterward; all four outputs byte-identical. |
+| Compiler user CPU, cold / warm | 12.63 / 0.16 s | 18.222944 / 0.180787 s | Not measured | Parallel CPU accounting, not elapsed time. |
+| Compiler system CPU, cold / warm | 3.38 / 0.37 s | 2.752003 / 0.060594 s | Not measured | Native OS collectors; not a whole-workflow resource comparison. |
+| Reported peak RSS, cold / warm | 316.547 / 124.125 MiB | 288.449 / 121.055 MiB | Not measured | Process/child high-water marks, not aggregate compiler-tree memory. |
+| Current Codex ordinary native/Linux build | Not paired | Not paired | **0.310031 s** | Fresh shell on `b3fbbce2`, warm after checks; both outputs match the accepted Linux bytes. |
 
-Current Rust and Go passed the same expanded 58-case daemon fixture. The real
+The current compiler pair uses `3e0a1678`, identical five-file input fingerprint
+`8ae59b33dae6b8f07cdb1514839c38f67713dec2875177f8bba7a2b44e94c65d`, and
+the existing native Go1.26.7 Linux/amd64 stripped, CGO-free producer. Mac has
+twelve CPUs/24 GiB; Cursor has four CPUs in its affinity and no own/parent CPU
+or memory quota. Mac ran 19:09:32.845295–19:09:36.599125Z; Cursor ran
+19:15:52.286482–19:15:59.409112Z. All four exited zero and produced the existing
+6,844,578-byte hash below. Mac used native `time -l` RSS bytes; Cursor lacked
+GNU time and used a fresh standard-library Python child-usage collector per
+build, converting KiB to MiB. These differently reported peaks are not identical
+memory-demand measurements. Cursor was **93.55% slower cold, 5.14% faster warm**;
+the warm pair alone meets ±10%, on different hardware. Artifact receipts, CA
+export, compression, upload and deployment are excluded. Mac's initial offline
+dispatcher preflight and Cursor's missing-time preflight failed before builds;
+Mac's postprocessing display assertion was recovered without rebuilding. Trust
+settings/global caches were retained; owned caches/outputs were removed, with
+no runtime effects or new deployment timing.
+
+At the Housekeeper cutover, Rust and Go passed the same expanded 58-case daemon
+fixture. The real
 disposable qBittorrent trial passed admission, manual stops across restart,
 complete payload deletion, exact oldest pressure eviction, and safe waiting
 while deleted files remained open. The sentinel and surviving torrent remained;

@@ -89,8 +89,15 @@ source, publish a database, deploy or perform phone actions. A cached checkout
 skips setup, so `check.sh infra` restores private host-mirror modes locally
 before its tests. Preserve existing
 caches, caller Java settings, the inherited proxy and certificate trust.
-Read-only caches or missing system libraries require the harness's supported
-provisioning/review path, not changes to `HOME`, broad permissions or TLS.
+On Linux, public Python/Node/Go installs and effective Go caches automatically
+use writable user storage or the ignored `.artifacts/ops-cloud` workspace store;
+valid prepared read-only tools remain reusable. Missing Python packages use a
+writable environment with the same base interpreter. This source-owned fallback
+preserves credentials, proxy/checksum trust, `HOME`, VPN/Docker and requires no
+persistent manual environment setup or new filesystem permission. Actual harness
+denials, missing system libraries and outside-workspace Spacetime updater, Android SDK
+or Tailscale stores still require their existing supported owners; the fallback
+does not bypass them.
 
 Prepare missing deployment build tools with `bash tools/cloud/setup.sh infra`;
 `all` includes this profile.
