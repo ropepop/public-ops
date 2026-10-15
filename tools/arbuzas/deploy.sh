@@ -4253,8 +4253,11 @@ pack_runtime_release() {
   (
     cd "${ARBUZAS_RELEASE_DIR}" || exit $?
     local path
-    local -a paths=(release.env) exclusions=(--exclude='generated/native/arbuzas-*')
+    local -a paths=(release.env) exclusions=(--exclude='generated/native/arbuzas-*' --exclude='tools/example.invalid/go/*_test.go')
     for path in infra generated tools/example.invalid/migrate_satiksme_analyzer_secrets.py \
+      tools/example.invalid/go/go.mod tools/example.invalid/go/go.sum tools/example.invalid/go/Makefile \
+      tools/example.invalid/go/cmd/tiny-vless-manager tools/example.invalid/go/cmd/tiny-vless-host-policy \
+      tools/example.invalid/go/internal/configutil \
       workloads/train-bot/internal/web/static/app.js \
       workloads/train-bot/internal/web/static/app.css \
       workloads/train-bot/internal/web/static/external-feed.js \

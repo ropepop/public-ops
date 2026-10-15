@@ -68,7 +68,7 @@ def clean():
     assert not list(NATIVE.glob('.tiny-vless-install.*'))
 
 
-def invoke(helper,fault=None,wait=True):
+def invoke(helper,fault=None,wait=True,source=SOURCE):
     # remote_shell executes the exact same stdin body locally in this fixture.
     script='''set -euo pipefail
 shell_quote() { printf '%q' "$1"; }
@@ -79,11 +79,46 @@ prepare_remote_tiny_vless_native_at_source "$2"
     environment=os.environ.copy()
     if fault:environment['TINY_CACHE_FIXTURE_FAULT']=fault
     else:environment.pop('TINY_CACHE_FIXTURE_FAULT',None)
-    process=subprocess.Popen(['bash','-c',script,'fixture',str(helper),str(SOURCE)],stdout=subprocess.PIPE,stderr=subprocess.PIPE,env=environment)
+    process=subprocess.Popen(['bash','-c',script,'fixture',str(helper),str(source)],stdout=subprocess.PIPE,stderr=subprocess.PIPE,env=environment)
     if not wait:return process
     out,err=process.communicate(timeout=10)
     clean()
     return process.returncode,out,err
+
+
+
+def packed_go_release(helper, deploy):
+    """Exercise the real archive and receiver with the producer's public Go pair."""
+    producer=Path('/fixture/go-release')
+    packed=Path('/releases/packed-go-fixture');packed.mkdir()
+    script=deploy.read_text()
+    start=script.index('archive_tar() {')
+    end=script.index('\nrun_ssh() {',start)
+    archive=script[start:end]
+    start=script.index('pack_runtime_release() {')
+    end=script.index('\ncopy_release_to_remote() {',start)
+    harness=archive+'\n'+script[start:end]+'\npack_runtime_release "$1"\n'
+    environment=dict(os.environ,ARBUZAS_RELEASE_DIR=str(producer))
+    bundle=Path('/packed-go-fixture.tar.gz')
+    subprocess.run(['bash','-eu','-c',harness,'fixture',str(bundle)],env=environment,check=True,capture_output=True,timeout=10)
+    subprocess.run(['tar','--no-same-owner','-xzf',str(bundle),'-C',str(packed)],check=True,capture_output=True,timeout=10)
+    native=packed/'generated/native'
+    for name in ('tiny-vless-manager','tiny-vless-host-policy'):
+        os.chown(native/name,1001,1001)
+    before=calls()
+    code,out,err=invoke(helper,source=packed/'infra/example.invalid/tiny-vless')
+    assert code==0,err.decode()
+    assert {p.name for p in native.iterdir()}=={'tiny-vless-manager','tiny-vless-host-policy','tiny-vless-source.sha256','tiny-vless-binaries.sha256'}
+    go=packed/'tools/example.invalid/go'
+    files=[p for p in go.rglob('*') if p.is_file()]
+    assert len(files)==21 and not any(p.name.endswith('_test.go') for p in files), 'packed release must carry the finite public Go receipt context'
+    assert {p.relative_to(go) for p in files}=={p.relative_to(producer/'tools/example.invalid/go') for p in (producer/'tools/example.invalid/go').rglob('*') if p.is_file() and not p.name.endswith('_test.go')}
+    assert calls()==before+1
+    assert all((native/name).stat().st_uid==0 and (native/name).stat().st_gid==0 and (native/name).stat().st_mode&0o777==0o755 for name in ('tiny-vless-manager','tiny-vless-host-policy'))
+    assert not list(native.glob('.tiny-vless-install.*'))
+    assert invoke(helper,source=packed/'infra/example.invalid/tiny-vless')[0]==0 and calls()==before+1
+    assert (native/'tiny-vless-source.sha256').read_bytes()==(producer/'generated/native/tiny-vless-source.sha256').read_bytes()
+    assert (native/'tiny-vless-binaries.sha256').read_bytes()==(producer/'generated/native/tiny-vless-binaries.sha256').read_bytes()
 
 
 def main():
@@ -154,6 +189,7 @@ def main():
     lock=rust/'Cargo.lock';saved_lock=lock.read_bytes();lock.unlink();lock.symlink_to(FIXTURE/'Cargo.lock')
     assert invoke(helper)[0]!=0 and calls()==6
     lock.unlink();lock.write_bytes(saved_lock);count+=1
+    packed_go_release(helper,Path(sys.argv[2]));count+=1
     print(f'manager_cache_journeys={count} all_passed=true exact_uploaded_pair_source_receipts=true atomic_replacement_signal_cleanup=true live_vpn_mutated=false')
 
 
