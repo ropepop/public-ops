@@ -69,6 +69,7 @@ assertions; historical Rust comparisons remain optional.
 | Report-delivery acknowledgement HTTP journey | 36.169690 | Not measured | Passed; overlapped the provider/outbox run, so not a sequential performance comparison |
 | Satiksme scoped check after acknowledgement correction | 9.342036 | Not measured | Passed; generated tracked assets unchanged |
 | Current complete Ticket profile | 132.018939 | 127.534841 | Both passed with unchanged consumed Ticket inputs; 108 browser cases, 99 admin checks and existing HTTP/database/SDK/signing owners; single warm OS/cache-qualified observations |
+| Current stripped Train scoped check | 65.947979 | 69.003766 | Both passed; 123 runtime, 371 ordinary CLI, 45 bot and 214 browser cases plus existing HTTP/shared owners; normal caches retained, no live effects |
 | Adopted automation scoped check | 14.336335 | 9.946155 | Both passed; actual repository provenance fixtures; single warm observations |
 | Adopted infrastructure scoped check | Not measured | 288.717454 | Passed on actual Linux AMD64, 02:47:19–02:52:07Z; not compilation-only time |
 | Current native Pixel cleanup build | Not measured | 0.062450 | Passed on Linux; existing ordinary target |
@@ -720,7 +721,13 @@ review completed, and publication started once through the normal owner. The UI
 later could not confirm status; its offered Check status action returned
 the same pending publication: after a page refresh at 60m51s, then through the
 existing status control at 118m49s, 138m06s, 158m10s, 178m06s, 197m57s
-(12:08Z) and 218m02s (12:28Z) elapsed. No publication was restarted.
+(12:08Z), 218m02s (12:28Z) and 242m08s (about 12:52Z) elapsed.
+At about 13:12Z the response changed to "Couldn't publish" and the environment
+panel to "Publishing needs investigation": it could not confirm that setup was
+saved and requested an issue report before another start. Save draft and Retry
+were disabled; Check status was no longer offered. Draft values remained.
+This UI failure leaves the backend outcome unconfirmed; it proves neither
+successful publication nor rollback. No report, retry or replacement was made.
 The status assistant's Send control was disabled during publication; an unsent
 read-only request was cleared. No second publish was started. No completed
 publication or new-runtime acceptance is claimed.
@@ -1748,7 +1755,7 @@ Satiksme's retained metadata assertions and Go enrollment checks are unchanged.
 | Independent running-file, health and container proof | **0.933006 s** | Not measured | Not measured | All three programs/CA bytes, modes, UID/GID, read-only mounts and original Ticket headers match. |
 | Expected mirror drift / guarded pull / clean re-audit | **0.750396 / 0.597148 / 0.429287 s** | Not measured | Not measured | Exit 3 then 0/0; all 36 nonpublic release assignments unchanged. |
 
-Release `20261014T041500Z` serves the clean source above, fingerprint
+Earlier accepted release `20261014T041500Z` served the clean source above, fingerprint
 `334d01a150685e8d22f75f7364b12a30b3fd5bbb8e244792aabeba25cb067a50`,
 build time `2026-10-14T04:15:11Z` and its exact release ID. The three received
 executables and CA match the active-machine producer. UID/GID is 1001:1001;
@@ -1792,6 +1799,61 @@ files are 22,425,877 bytes and mode 0755, with distinct hashes
 `1ac3c1323e7ff44237024c08dda2c4b9bf8a2d6695e72b9031ec86dd7a1da8d6`.
 Cursor retains its latest offered Grok model; model thinking is outside these
 command clocks.
+
+The current two-line producer change strips debug data from the three ordinary
+programs, retaining all five compiled release facts and Go's readable runtime
+function/source information. Actual native CLI checks and an importer SIGQUIT
+stack passed; this was a signal-stack check, not an induced panic. No dependency,
+artifact layer or cache policy was added. Debug stripping does not establish a
+RAM or runtime-speed improvement.
+
+| Linux AMD64 program | Before bytes | Current bytes |
+| --- | ---: | ---: |
+| `train-bot` | 22,425,877 | 15,904,930 |
+| `train-scrape` | 9,419,459 | 6,647,970 |
+| `train-bundle` | 3,583,602 | 2,416,802 |
+| Total | **35,428,938** | **24,969,702** |
+
+Mac and Cursor produced these same sizes: **10,459,236 raw bytes removed
+(29.52%)**. All three current files are static stripped Linux AMD64 executables.
+This is a raw-program comparison, not a compressed-archive reduction claim.
+
+| Current Train operation | Mac seconds | Cursor seconds | Qualification |
+| --- | ---: | ---: | --- |
+| Ordinary Linux build before stripping | 4.508850 | 0.800082 | Separate warm observations; Cursor clean `0055224b`, UTC 12:56:42–12:56:43Z. |
+| Ordinary Linux build after stripping | 1.722080 | 0.597604 | Cursor clean `8457654`, UTC 13:01:40–13:01:41Z; existing caches, no downloads. Not a controlled before/after speed result. |
+| Complete scoped Train check | 65.947979 | 69.003766 | Both exit 0; Mac UTC 12:53:29–12:54:35Z, Cursor 13:00:14–13:01:23Z. |
+| Native CLI and readable signal-stack smoke | 0.584440 | Not repeated separately | Actual ordinary native programs; no live effects. |
+| Ordinary standard Train deployment | Not repeated on stripped source | **325.806068** | Exit 0, UTC 13:08:21–13:13:47Z; 16,303,005-byte archive. Earlier Mac 51.886770 s used a different unstripped release and is historical, not matched parity. |
+| Included active-machine build / config-tool installation | Not repeated | 2.834 / 0.757 | Nested owner phases; existing config-tool admission remained unchanged. |
+| Included release upload / activation / validation | Not repeated | 259.752 / 2.888 / 26.936 | Nested phases, not additive journey clocks; upload includes packing/transfer/finalization and is not pure wire time. |
+| Expected mirror drift / guarded pull / clean re-audit | Not repeated | 6.153308 / 6.109577 / 6.097521 | Exit 3 then 0/0 at 13:14:45–13:14:51Z, 13:15:04–13:15:10Z and 13:15:39–13:15:45Z. |
+
+The complete profile retained 123 runtime journeys, 371 ordinary service CLI
+checks, 45 bot cases, 214 browser cases and the existing 62 HTTP, 14 shared-asset
+and four OIDC cases. Cursor's source and generated tracked assets stayed clean.
+The active cloud machine compiled; the server admitted and ran the files.
+The existing owner recreated only Train and its tunnel, preserving mounts and
+rollback. Before/after identities of all thirteen other containers were not
+separately captured for this release.
+
+Current release `20261015T130827Z` serves clean source
+`8457654117644cf0ec8fd2c25b1fcd2e56f8c417`, fingerprint
+`6898fa22c00bec6d190ecd340d1526e18da75192997f55610b9a634a9c39f572`
+and build time `2026-10-15T13:08:39Z`. Independent running-service health
+readback matched all five compiled facts, readiness and the October 15 timetable.
+The retained Brave session mounted Arrow, reported active Telegram sign-in,
+loaded fresh Rīga search/departures, a Rīga–Jelgava itinerary and live positions
+with no observed browser errors. No report, notification or phone action was
+submitted; physical-device behavior was not checked.
+
+Mirror review changed only the three public release keys and manifest hash/time;
+the clean dirty-state value remained. Native publication `d55a9720` reached shared
+main and was separately untimed. Cloud mirror files retained mode 0600/user
+ownership; deployment, SSH and Tailscale temporary state was cleared, while the
+existing Docker process/context remained. The 259.752-second upload is still
+the dominant recorded phase; this pass does not claim the requested transfer
+target or complete cross-provider timing parity.
 
 ### Ticket private TypeScript SDK sidecar: earlier accepted image checkpoint
 
