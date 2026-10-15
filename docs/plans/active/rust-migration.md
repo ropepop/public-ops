@@ -46,7 +46,7 @@ retired phone workloads or change working account/access identities.
 | Server applications | Ticket, Train, Kontrole and Housekeeper use Go; the private Kontrole analyzer, session and persistent lock remain separate. Current Kontrole publication/product journeys use Go and TypeScript and retain all 83 original assertions. The repaired public location response passed deployed and signed-in browser checks. | Complete remaining provider delivery and timing evidence. |
 | Operations | Go operations programs handle validation, mirror, rollback, release/configuration, monitoring, reporting and Tiny VPN management, with remaining Bash deployment and acceptance policy. Ticket's full workload validation now uses one Go call instead of sixteen SSH calls; native Mac/Cursor checks passed in 5.153/5.319 seconds. | Remaining Bash units include component runtime admission (~184 lines) and private configuration boundaries (~122 lines). Train's four public probes retain 90-second/5-second readiness polling: move that policy into the existing Go owner before removing them. Complete provider evidence and retain incomplete-process-scan refusal. |
 | SDK services and databases | Ticket's private SDK sidecar and Tuvumā application use TypeScript. Operational logging, Tuvumā and Ticket databases passed retained-data TypeScript cutovers and rollback. Train's canonical database remains TypeScript; its obsolete Rust investigation is removed, retaining all-current-table storage/privacy checks in the existing journey. | Historical Rust artifacts remain available for verified recovery; finish remaining provider acceptance. |
-| Android | One Kotlin/Java runtime core and packaged Go root tools are installed with the existing signer. The 37 obsolete Rust/Cargo files and unused builder are removed; all 39 current check files remain. Android and all 42 runtime fixtures passed after removal. | Complete remaining provider measurements; retain the existing physical calibration/effect owners. |
+| Android | One Kotlin/Java runtime core and packaged Go root tools are installed with the existing signer. The 37 obsolete Rust/Cargo files and unused builder are removed; all 39 current check files remain. Android and all 42 runtime fixtures passed after removal. Public JDK 17/SDK/managed Java trust use the existing writable fallback; standalone Android setup omits unused access-tool prerequisites. | Native Codex prepared JDK/SDK command-line tools/trust, then SDK manifest/package installation failed; Gradle/APK/signing were not reached and the cause remains unconfirmed. Retain physical calibration/effect owners and complete remaining provider measurements. |
 | Artifact flow | Selected components build on the active machine and use the existing receiver/pinned runtimes. Ticket's sidecar and Tuvumā use small file packages; selected SDK and Housekeeper packages reuse verified retained bytes only for the exact public source, preserving original manifests. Matching Linux builds reuse native outputs. | Latest SDK warm deployments passed on Mac/Cursor at 40.474976/63.690506 seconds; Cursor remains 57.36% slower, outside ±10%. Complete Codex publication/provider acceptance and remaining matched workflow evidence. |
 
 Four-digit and fresh eight-digit Ticket entry/result/acknowledgement/cleanup
@@ -69,8 +69,9 @@ read-only, but the writable-workspace preflight and source-owned automatic publi
 tool/cache fallback now address that path choice. Native Codex Go-only setup,
 58-case check and ordinary native/Linux build passed on `b3fbbce2`; logging
 TypeScript setup/source build then passed on `9d3f649a` with the exact Mac bundle.
-Broader database profiles/publication, Android preparation, unconfirmed environment
-publication and absent managed server TCP admission remain distinct boundaries.
+Broader database profiles/publication, Android SDK package installation/APK proof,
+unconfirmed environment publication and absent managed server TCP admission remain
+distinct boundaries.
 Complete them through their existing owners; compilation stays on the active machine.
 
 ## Artifact and acceptance contract

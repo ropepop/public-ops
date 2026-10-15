@@ -89,7 +89,8 @@ source, publish a database, deploy or perform phone actions. A cached checkout
 skips setup, so `check.sh infra` restores private host-mirror modes locally
 before its tests. Preserve existing
 caches, caller Java settings, the inherited proxy and certificate trust.
-On Linux, public Python/Node/Go/Spacetime installs, effective Go/npm caches and npm
+On Linux, public Python/Node/Go/Spacetime/JDK 17 installs, Android SDK storage,
+effective Go/npm caches and npm
 logs use writable user storage or the ignored `.artifacts/ops-cloud` workspace store;
 valid prepared read-only tools remain reusable. Missing Python packages use a
 writable environment with the same base interpreter. This source-owned fallback
@@ -99,11 +100,16 @@ Spacetime installs use the pinned native CLI directly, without an updater;
 Mac tools and existing pinned installations remain reusable. Source-only
 TypeScript module builds and binding generation use `/dev/null` as their
 Spacetime CLI configuration, keeping account settings outside the build;
-publishing retains its existing credential owner. Actual Codex Go and logging
-TypeScript setup/source builds passed through this recipe; broader profiles and
-publishing have separate acceptance. Actual harness denials,
-missing system libraries and Android SDK or Tailscale stores still require their
-existing supported owners; the fallback does not bypass them.
+publishing retains its existing credential owner. Android setup reuses complete
+read-only SDKs and caller-owned writable partial SDKs. Managed Java trust storage
+uses the same writable fallback, preserving independent JVM options and existing
+certificate checks; recipe-owned trust paths stay consistent across all three
+JVM option variables. Standalone `pixel-android` skips unused `nc`/`expect`
+prerequisites; runtime/access/tools and combined profiles retain them. Actual
+Codex Go and logging TypeScript setup/source builds passed through this recipe;
+Android cloud acceptance and broader profiles/publishing are recorded separately.
+Actual harness denials, missing system libraries and Tailscale stores still
+require their existing supported owners; the fallback does not bypass them.
 
 Prepare missing deployment build tools with `bash tools/cloud/setup.sh infra`;
 `all` includes this profile.

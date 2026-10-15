@@ -2362,6 +2362,37 @@ unchanged; this build-recipe change requires no phone installation.
 | Ordinary signed standard APK build | **38.176067 s** | Not measured | Not measured | Normal warm caches; 118 core cases reused, 592 debug cases newly executed; zero failures/errors/skips, no release task or download. |
 | Same published-source ordinary signed command | **36.646192 s** | **71.547469 s, failed** | Not measured | Source `bb6beed2`; Mac 11 executed/42 up-to-date, Cursor 20 executed/24 up-to-date; no downloads. Cursor stopped before debug tests and produced no APK. |
 | Corrected same-source ordinary signed command | **36.473715 s** | **55.328548 s** | Not measured | Source `042023b3`; both freshly ran 118 core and 592 debug cases with no failure/error/skip or download; Mac 13 executed/40 up-to-date, Cursor 15 executed/38 up-to-date. Different normal cache/work counts, not controlled parity. |
+| Current Android tests and assembly profile | **56.162230 s** | Not repeated | Not measured | Source `c8a75bc1`, exit 0; complete profile, not an APK-only comparator. All 264 retained generated/static/binding/Android files match their original bytes. |
+| First native Android setup | Not repeated | Not repeated | **0.467153 s, exit 1** | Source `c8a75bc1`; unused access-tool installer hit read-only user storage before downloads, JDK/SDK/trust/signing or APK work. |
+| Corrected native Android setup | Not repeated | Not repeated | **24.950689 s, exit 1** | Source `c1fda412`; Java, command-line SDK tools and managed trust prepared, then SDK manifest/package installation failed. Gradle, APK and signing were not reached. |
+
+The public Android recipe now selects writable JDK 17, SDK and managed Java
+trust storage, validates `javac 17` in fresh shells and reuses complete read-only
+or caller-owned writable partial SDKs. It retains independent JVM options,
+certificate rotation and TLS checks; recipe-owned trust relocation updates all
+three JVM option variables. Two unused Rust environment settings were removed;
+recovery artifacts remain. Native Java option/re-entry checks passed in
+1.126357 s and automation in 26.767629 s before the Mac profile above.
+The first Codex setup failed at `20:53:57.055496–20:53:57.522672Z` on October 15;
+it changed no source or user-home settings and ran no Android build. This was
+the source choosing read-only storage for an unused tool; no broader access or
+disk-capacity failure was established.
+
+The two-file correction removes `nc`/`expect` only from standalone
+`pixel-android` preparation; runtime/access/tools and combined profiles keep
+their existing prerequisites. A real restricted-path setup changed from
+11.480139 s, exit 1, to 26.704686 s, exit 0. Final automation passed once in
+26.145230 s, with all 264 retained assets exact. The Android profile does not
+invoke setup, so its completed 56.162230 s run was not repeated for this change.
+The corrected native Codex attempt ran at
+`21:00:54.230652–21:01:19.181375Z` on October 15. It checksum-verified JDK
+17.0.18+8, successfully ran both Java and `javac`, installed command-line tools
+15859902 and prepared managed Java trust. SDK setup then reported failed source
+list/manifest downloads and could not find `platforms;android-35`; that platform,
+build-tools 34 and `adb` remain absent. The underlying transport/policy cause is
+unconfirmed. The command ended without retry, Gradle, APK/signing or phone work.
+No OOM was observed; available storage changed from 2,583,777,280 to
+2,068,246,528 bytes, which establishes no general capacity requirement.
 
 The actual command was `bash pixel/tools/build_orchestrator_apk.sh --profile
 standard`, UTC `2026-10-14T13:09:34.587679Z–13:10:12.763804Z`, exit 0. It ran 53
