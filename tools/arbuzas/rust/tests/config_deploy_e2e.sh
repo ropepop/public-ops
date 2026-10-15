@@ -41,6 +41,17 @@ done
 load_function "$script" remote_shell
 eval "$(declare -f remote_shell | sed '1s/remote_shell/streamed_remote_shell/')"
 load_function "$script" remote_inline_shell
+eval "$(declare -f upload_remote_file | sed '1s/upload_remote_file/checked_upload_remote_file/')"
+upload_remote_file() {
+  printf '%s\n' "$2" >> "$fixture/native-upload-paths"
+  if [[ "$2" == */programs.tar ]]; then
+    tar -tf "$1" > "$fixture/native-archive-members" || return $?
+    if grep -Fxq arbuzas-deployment-validate "$fixture/native-archive-members"; then
+      echo 'native archive repeats the verified bootstrap' >&2; return 1
+    fi
+  fi
+  checked_upload_remote_file "$@"
+}
 mkdir -p "$fixture/source/go/cmd"
 cp "$script" "$fixture/source/deploy.sh"
 cp "$repo/tools/example.invalid/go/go.mod" "$repo/tools/example.invalid/go/go.sum" "$repo/tools/example.invalid/go/Makefile" "$fixture/source/go/"
@@ -276,6 +287,30 @@ elif [[ "${3:-}" == maintenance ]]; then
   exit 1
 fi
 [[ "${3:-}" != maintenance ]] || exit 0
+
+# The fresh bootstrap also serves a validator-only request with an empty archive.
+native_stage="$(stage_native_tools_to_remote "$NATIVE_BIN" arbuzas-deployment-validate)"
+[[ ! -s "$fixture/native-archive-members" ]]
+cmp "$native_stage/native/arbuzas-deployment-validate" "$VALIDATOR"
+[[ "$(stat -c '%a' "$native_stage")" == 700 ]]
+rm -rf -- "$native_stage"
+mkdir "$fixture/staging-inputs"
+for fault in missing-validator invalid-validator missing-program invalid-program; do
+  cp "$VALIDATOR" "$NATIVE_BIN/arbuzas-public-validate" "$fixture/staging-inputs/"
+  case "$fault" in
+    missing-validator) rm "$fixture/staging-inputs/arbuzas-deployment-validate" ;;
+    invalid-validator) printf 'not ELF\n' > "$fixture/staging-inputs/arbuzas-deployment-validate" ;;
+    missing-program) rm "$fixture/staging-inputs/arbuzas-public-validate" ;;
+    invalid-program) printf 'not ELF\n' > "$fixture/staging-inputs/arbuzas-public-validate" ;;
+  esac
+  : > "$fixture/native-upload-paths"
+  if stage_native_tools_to_remote "$fixture/staging-inputs" arbuzas-deployment-validate arbuzas-public-validate > /dev/null 2> "$fixture/staging-error"; then
+    echo "native staging accepted $fault" >&2; exit 1
+  fi
+  native_stage="$(head -n 1 "$fixture/native-upload-paths")"
+  [[ ! -e "${native_stage%/native/arbuzas-deployment-validate}" ]]
+done
+printf 'PASS: one fresh bootstrap, validator-only staging, and missing/invalid native inputs reject with stage cleanup\n'
 
 # A build or short-copy failure must preserve both installed executables.
 printf '#!/bin/sh\nexit 0\n# original complete program\n' > "$QBITTORRENT_REMOTE_CONFIG_TOOL"

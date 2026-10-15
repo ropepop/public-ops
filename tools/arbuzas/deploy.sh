@@ -533,7 +533,7 @@ stage_native_tools_to_remote() {
     upload_remote_file "${local_root}/arbuzas-deployment-validate" \
       "${remote_root}/native/arbuzas-deployment-validate" bootstrap-native || exit $?
     archive="$(mktemp "${TMPDIR:-/tmp}/arbuzas-native-artifacts.XXXXXX.tar")" || exit $?
-    archive_tar -C "${local_root}" -cf "${archive}" "$@" || exit $?
+    archive_tar -C "${local_root}" --exclude=arbuzas-deployment-validate -cf "${archive}" "$@" || exit $?
     upload_remote_file "${archive}" "${remote_root}/programs.tar" \
       "${remote_root}/native/arbuzas-deployment-validate" || exit $?
     local program_args=""
