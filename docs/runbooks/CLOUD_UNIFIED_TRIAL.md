@@ -59,7 +59,7 @@ assertions; historical Rust comparisons remain optional.
 | --- | ---: | ---: | --- |
 | Earlier adopted Android scoped check | 74.664775 | Not measured | Passed; 1,186 app test cases and 22 cleanup cases, existing credential owner |
 | Complete Android scoped check before provenance packaging | 63.493362 | 92.969834 | Both passed; 1,188 app cases and 22 cleanup cases; same Android inputs, cache/Java/host differences remain |
-| Resource-packaged Android scoped check | 61.085546 | Pending published-source check | Mac passed once; 1,188 app cases and 22 cleanup cases; first affected release/instrumentation compilation is included |
+| Resource-packaged Android scoped check | 61.085546 | 74.260832 | Both passed; 1,188 app cases and 22 cleanup cases each; first affected variant compilation is included |
 | Adopted Satiksme scoped check | 9.839227 | Not measured | Passed, 02:37:43–02:37:53Z; generated tracked assets unchanged |
 | Adopted automation scoped check | 14.336335 | 9.946155 | Both passed; actual repository provenance fixtures; single warm observations |
 | Adopted infrastructure scoped check | Not measured | 288.717454 | Passed on actual Linux AMD64, 02:47:19–02:52:07Z; not compilation-only time |
@@ -68,11 +68,11 @@ assertions; historical Rust comparisons remain optional.
 | Current Linux MeshCentral fixture attempt | Not measured | 0.134357 | Failed before its 22 cases: selected historical revision lacks a staged source file |
 | Corrected complete Linux MeshCentral fixture | Not measured | 11.015837 | Passed all 22 cases on clean `4078c7f3`, 07:47:53–07:48:04Z |
 | Signed Android APK before provenance packaging | 13.061820 | 18.048017 | Both passed; earlier Cursor observation 37.656912 retained below; fresh Cursor baseline `e9d2a172`; Java/provenance/cache/host differ |
-| Resource-packaged Android APK, two warm POC builds | 6.084969 / 5.096231 | Pending published-source comparison | Both Mac builds passed; fresh automatic identities, unchanged compiled-code bytes and approved signer |
+| Resource-packaged signed Android APK, two warm builds | 6.084969 / 5.096231 | 7.789351 / 7.275369 | All passed; fresh automatic identities, unchanged compiled-code bytes within each pair, approved signer; host/Java/cache differences remain |
 | Current Ticket SDK TypeScript bundle | 0.979238 | 1.978835 | Both passed on `7ee07b5e`, Node26.9.0/npm11.19.1; identical 252,443-byte executable bundle |
 | Separate SDK bundle syntax check | 0.039527 | 0.031785 | Both passed; separate clocks, not part of the producer timing |
 | Current standard SDK-only deployment | Not measured | 256.539850 | Passed once on `7ee07b5e`; includes due daily maintenance; earlier Mac/Cursor release clocks remain historical below |
-| Scoped signed APK deployment | 31.791051 | Not measured | Passed once, 07:32:49–07:33:21Z; install phase 6.827 s |
+| Scoped signed APK deployment | 31.791051 | 220.355898 | Both passed; Mac diagnostic APK versus later Cursor resource APK, different routes/artifacts; included install phases 6.827 / 134.021 s |
 | Fresh eight-digit phone owner / operational cleanup | 17.296 / 18.262 | Not measured | Successful exact result/frame acknowledgement and completed cleanup; separate overlapping clocks |
 | Documentation links | 0.281910 | Not measured | Passed; 43 local links in seven changed documents |
 | Repaired mirror convenience fixture | 25.033613 | Not measured | Private candidate; 160 unchanged comparisons and existing interruption/permission cases |
@@ -254,10 +254,78 @@ at 10:21:03–10:25:40Z in 276.629298s, with all 42 existing fixture owners and 
 actual CLI/filesystem/process comparisons. Its updated provenance fixture passed;
 all six candidate file hashes stayed unchanged through both profiles. These are
 complete source gates, separate from the 5–6 second APK iteration observations.
-Published-source cloud timing and actual Android resource loading remain pending
-at this source checkpoint. The installed Android 35 platform sources support APK
-resource lookup, but host tests and ZIP
-presence alone do not establish that installed execution.
+Cursor then received clean published `347f6f6e`. Its Android profile passed once
+at 10:29:59–10:31:13Z in 74.260832s, with 594 debug and 594 release app tests,
+zero failures, and 22 cleanup cases. Gradle reported 108 tasks: 29 executed and
+79 reused; no downloads. Both ordinary signed builds then passed with fresh
+automatic identity at 10:31:34–10:31:42Z and 10:32:02–10:32:09Z, in 7.789351s and
+7.275369s. Each executed five packaging/resource tasks and reused 39, including
+Kotlin, Java and both application DEX tasks. All 13 packaged DEX hashes match
+between these builds. Java `Properties` independently decoded all four intended
+values, source `347f6f6e`, dirty=false; the existing signer passed each time.
+This removes unnecessary code compilation from unchanged-product rebuilds; it
+does not claim the same compilation became faster or establish controlled
+hardware/cache parity. The latest cloud pre-change sample remains 18.048017s.
+
+The second cloud APK is frozen at
+`pixel/.artifacts/evidence/orchestrator/app-debug-347f6f6e-fast-2.apk`,
+38,503,168 bytes, SHA256
+`f7a53f8a0ae613bea0d226ab254e37dd0cee57c15628822afeb677df18393890`,
+release `local-20261015T103202Z`, builtAt `2026-10-15T10:32:02Z`, regular-user
+owned at 0644. Its approved-signer pre-change recovery copy is retained in the
+same ignored artifact directory, with the exact baseline hash above. Logs are
+0600, tracked/generated source stayed clean and Docker remained PID2436/default.
+The one real Cursor-to-Pixel deployment then passed at 10:38:03–10:41:43Z in
+220.355898s, exit 0, run `20261015T103809Z-15857`. The normal credential/network
+wrapper required no manual persistent cloud environment setup. It selected the
+frozen APK without rebuilding, replaced the package with application data kept,
+verified the approved signer and exact installed whole-file hash, and received
+fresh `SUCCESS via artifact` / `Action result source: artifact`. All 17 Ticket
+runtime entries were `FRESH`. The installed app must load and parse all four
+packaged values before constructing that new receipt; combined with exact APK
+identity, this establishes actual Android classloader execution without an
+extra probe, health action, instrumentation or host-output change. No registration
+or control-code action was submitted. Recovery bytes stayed unchanged.
+
+| Included Cursor phone-deployment phase | Seconds |
+| --- | ---: |
+| Deployment owner total | 214.426 |
+| Connect device | 0.014 |
+| Combined APK transfer, installation and byte checks | 134.021 |
+| Battery whitelist | 1.952 |
+| Suppress superuser toasts | 4.148 |
+| Runtime precheck | 5.269 |
+| Provision/stage | 0.010 |
+| Process preparation | 0.010 |
+| Permission readiness | 18.607 |
+| Action dispatch | 2.105 |
+| Artifact result wait | 27.575 |
+| Runtime postcheck | 5.239 |
+
+These printed phases are nested in the 220.355898s wrapper clock. There is no
+separate wire-transfer clock; the 134.021s install owner must not be reported as
+pure upload. Staging, receipt and task-owned wrapper/credential/forward resources
+were removed; source stayed clean and Docker stayed PID2436/default.
+
+The existing maintenance owner preserved its initially false state: one pause
+was acknowledged at 10:35:52Z, and one restoration acknowledged at 10:45:10Z.
+That observed guard window includes operator coordination and verification,
+not just deployment execution. All seven durable work counts, actual idle/cold
+predicates and four phone ownership checks were clear under pause; final work
+counts were 0 through 10:45:21Z and phone guards clear at 10:45:22Z. Normal viewing
+warmth remained. Root verified signed-in Arrow UI, `LIVE_FRESH`, 1091ms visual age
+and zero browser errors after restoration. The Mac mirror audited clean, guarded
+pull retained all 37 managed file entries exactly (only capture time changed),
+and the re-audit was clean. This closes this APK's runtime handover; physical
+iPhone appearance and human input remain separate, untested boundaries.
+
+Read-only payload classification identifies the next native packaging POC:
+13 uncompressed DEX members occupy 34,520,916 bytes, 89.66% of the local post-check
+APK. Assets are already compressed and ZIP/signing overhead is only 0.48%.
+Installed AGP 8.5.2 exposes `packaging.dex.useLegacyPackaging=true`, selecting
+standard compressed DEX; no custom delta/artifact protocol is needed. It has not
+been enabled. Build/transfer/install/startup tradeoffs and the merged manifest's
+embedded-DEX constraint still need a bounded POC before adoption.
 
 The existing Ticket SDK producer then passed independently on both machines
 with installed dependencies and no downloads. Mac ran at 09:07:50–09:07:51Z;
@@ -488,7 +556,8 @@ field; one supported native draft update then returned `status: saved` with
 `requires_publish: true`. A fresh page confirmed the corrected field, its setup
 review completed, and publication started once through the normal owner. The UI
 later could not confirm status; its offered Check status action returned
-the same pending publication, most recently after a page refresh at 60m51s elapsed.
+the same pending publication: after a page refresh at 60m51s, then through the
+existing status control at 118m49s elapsed. No publication was restarted.
 The status assistant's Send control was disabled during publication; an unsent
 read-only request was cleared. No second publish was started. No completed
 publication or new-runtime acceptance is claimed.
