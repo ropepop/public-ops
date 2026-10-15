@@ -784,25 +784,25 @@ services:
         mode: host
     volumes:
       - type: bind
-        source: ${ARBUZAS_RELEASE_DIR}/generated/artifacts/qbittorrent/vuetorrent
+        source: /etc/example.invalid/releases/${ARBUZAS_RELEASE_ID}/generated/artifacts/qbittorrent/vuetorrent
         target: /vuetorrent
         read_only: true
         bind:
           create_host_path: false
       - type: bind
-        source: ${ARBUZAS_RELEASE_DIR}/generated/artifacts/qbittorrent/arbuzas-qbittorrent-runtime
+        source: /etc/example.invalid/releases/${ARBUZAS_RELEASE_ID}/generated/artifacts/qbittorrent/arbuzas-qbittorrent-runtime
         target: /usr/local/bin/arbuzas-qbittorrent-runtime
         read_only: true
         bind:
           create_host_path: false
       - type: bind
-        source: ${ARBUZAS_RELEASE_DIR}/generated/artifacts/qbittorrent/qbittorrent-entrypoint
+        source: /etc/example.invalid/releases/${ARBUZAS_RELEASE_ID}/generated/artifacts/qbittorrent/qbittorrent-entrypoint
         target: /usr/local/bin/qbittorrent-entrypoint
         read_only: true
         bind:
           create_host_path: false
       - type: bind
-        source: ${ARBUZAS_RELEASE_DIR}/generated/artifacts/qbittorrent/qbittorrent-memory-health
+        source: /etc/example.invalid/releases/${ARBUZAS_RELEASE_ID}/generated/artifacts/qbittorrent/qbittorrent-memory-health
         target: /usr/local/bin/qbittorrent-memory-health
         read_only: true
         bind:

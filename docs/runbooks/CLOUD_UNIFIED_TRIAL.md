@@ -613,6 +613,37 @@ retained rollback refusal before service stopping. These are source/local packag
 checks; production transfer, startup and the cross-format rollback drill are
 pending. The old standalone image target is retained until live acceptance.
 
+The first ordinary Mac cutover on `c503d27c`, release `20261015T153948Z`,
+failed during activation: its four new Compose mounts incorrectly consumed the
+local-only `ARBUZAS_RELEASE_DIR`, resolving the manifest beneath `/generated`.
+The original command ended **exit 1 in 80.459715 seconds**, including its existing
+automatic recovery and successful 30.462-second rollback validation. Local
+generation took 6.798 seconds, the operator-tool refresh 11.436 seconds, the
+complete **10,675,895-byte** archive upload 6.848 seconds, first pinned-runtime
+preparation 2.040 seconds and component admission 5.710 seconds. These are failed
+attempt measurements, not an accepted deployment or matched cloud comparison.
+The pinned upstream runtime was absent before this attempt and is now cached.
+
+Independent recovery observations proved the previous global release
+`20261015T150531Z`, all 16 original images, 14 unrelated container identities and
+configuration hashes, and the two selected services' exact old mounts restored.
+All containers were running with zero restarts and no OOM termination. Selected
+containers were recreated by recovery. Capped-storage metadata and filtered
+Housekeeper counts/accounting were unchanged: one admitted torrent, zero requested
+deletions. This is metadata/count evidence, not a hash of stored user payloads.
+Mirror audit, guarded pull, exact review and clean re-audit passed; `d2e045a7`
+publishes only the corresponding manifest and four unchanged ownership-setting
+lines moving position. No values changed and no deployment was replayed.
+
+The correction uses the same `/etc/example.invalid/releases/${ARBUZAS_RELEASE_ID}` paths
+as every other component: four changed source lines, no additional environment
+input. Actual server Compose parsing and both existing image/program admission
+owners passed against the exact candidate and already-received package in
+0.691101 seconds, with the local staging variable absent. No running service or
+server file changed during that check. The affected infrastructure profile passed
+in 262.883940 seconds. Corrected startup and the cross-format rollback drill
+remain pending.
+
 ### SDK reuse before admission batching
 
 Source `9eae7ebb` fixes the shared native producer's executable modes with one
