@@ -119,6 +119,9 @@ name=os.path.basename(sys.argv[0])
 if name!='sdkmanager': assert 'SDKMAN_DISABLE_CACHE' not in os.environ, 'SDK cache setting reached an unrelated tool'
 with open(os.environ['FIXTURE_COMMAND_REPORT'], 'a') as report:
     report.write(json.dumps([name,*sys.argv[1:]])+'\\n')
+if name=='spacetime' and 'start' in sys.argv:
+    print('Synthetic database startup exception pid='+str(os.getpid()),file=sys.stderr); sys.exit(17)
+if name=='curl' and any(arg.startswith('http://127.0.0.1:') and arg.endswith('/v1/ping') for arg in sys.argv): sys.exit(1)
 if name=='docker':
     if sys.argv[1:3]==['buildx','version']: print('github.com/docker/buildx fixture'); sys.exit(0)
     if sys.argv[1:]==['image','save','--help']: print('--platform'); sys.exit(0)
@@ -277,6 +280,21 @@ else:
     assert any(call[0]=='make' and 'web-client-build' in call for call in calls) and ['npm','test'] in calls, 'Checks did not reach build/test tools'
 PY
 done
+# A failed disposable database must report its cause before cleanup removes it.
+tuvuma_status=0
+HOME="$fixture/home" PATH="$fixture/bin:$PATH" \
+  bash "$fixture/tools/cloud/check.sh" tuvuma > "$fixture/tuvuma-startup.log" 2>&1 || tuvuma_status=$?
+[[ "$tuvuma_status" == 1 ]] || { echo 'Disposable database startup failure was accepted.' >&2; exit 1; }
+! compgen -G "$TMPDIR/ops-tuvuma-check.*" >/dev/null || { echo 'Disposable database startup left temporary state.' >&2; exit 1; }
+"$python_binary" -S - "$fixture/tuvuma-startup.log" <<'PY'
+import os,pathlib,re,sys
+output=pathlib.Path(sys.argv[1]).read_text()
+failure=re.search(r'Synthetic database startup exception pid=(\d+)',output)
+assert failure, 'Disposable database startup cause was discarded: '+output
+try: os.kill(int(failure[1]),0)
+except ProcessLookupError: pass
+else: raise AssertionError('Disposable database process was left running')
+PY
 # Ordinary Makefiles must retain tools already selected by the cloud environment.
 make_binary="$(command -v make)"
 mkdir -p "$fixture/selected-tools" "$fixture/stale-home/.local/bin" "$fixture/stale-home/.local/share/ops-cloud/node/bin"

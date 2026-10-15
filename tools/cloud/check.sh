@@ -53,7 +53,7 @@ tuvuma_integration() (
     kill -0 "$database_pid" 2>/dev/null || break
     sleep 0.1
   done
-  [[ "$ready" == 1 ]] || { echo 'Disposable Tuvuma database failed to start.' >&2; return 1; }
+  [[ "$ready" == 1 ]] || { echo 'Disposable Tuvuma database failed to start.' >&2; cat "$temporary/database.log" >&2; return 1; }
   SPACETIME_URL="http://127.0.0.1:$port" make -C workloads/tuvuma integration-test
 )
 for component in $components; do
