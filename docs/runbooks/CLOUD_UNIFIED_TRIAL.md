@@ -82,7 +82,7 @@ assertions; historical Rust comparisons remain optional.
 | Later native-compressed signed APK recovery inputs | 6.855225 | 8.164858 | Both passed on `92057ff3`; Mac access-wrapper versus direct cloud builder; fresh provenance, 951 unchanged entries; Mac dirty true, cloud clean; host/cache differences remain |
 | Current Ticket SDK TypeScript bundle | 0.979238 | 1.978835 | Both passed on `7ee07b5e`, Node26.9.0/npm11.19.1; identical 252,443-byte executable bundle |
 | Separate SDK bundle syntax check | 0.039527 | 0.031785 | Both passed; separate clocks, not part of the producer timing |
-| Current standard SDK-only deployment | Not measured | 256.539850 | Passed once on `7ee07b5e`; includes due daily maintenance; earlier Mac/Cursor release clocks remain historical below |
+| Current standard SDK-only deployment, matched warm reuse | 61.677156 | 83.905651 | Both passed with the same public fingerprint, Tiny reuse and installed-tool cache hits; Cursor is 36.04% slower, so the ±10% target is unmet; initial Mac seed 70.425886 s and earlier Cursor 256.539850 s remain distinct below |
 | Scoped signed APK deployment | 31.791051 | 220.355898 | Both passed; Mac diagnostic APK versus later Cursor resource APK, different routes/artifacts; included install phases 6.827 / 134.021 s |
 | Native-compressed signed APK deployment | 38.041992 | 141.501620 | Both passed; Mac recovery driver `d98fdf6a`/APK `92057ff3` versus cloud `e5d81c9a`; different provenance/routes/caches, not controlled parity; combined install 4.939 / 65.881 s |
 | Rejected permission-shortcut APK deployment | Not measured | 133.300709 | Failed on `92057ff3` despite successful package installation and artifact result; final input readiness false; not a speed win |
@@ -485,7 +485,99 @@ Tracked/generated files stayed unchanged and producer processes ended. Cursor's
 Docker remained PID2436/default. This proves matching producer bytes and syntax;
 canonical release receipt, receiver and deployment acceptance are separate.
 
-### Current Cursor SDK file-package release
+### Current SDK reuse and matched warm deployment measurements
+
+Source `9eae7ebb` fixes the shared native producer's executable modes with one
+line. A private `umask 077` previously exported programs as 0700, while the
+existing retained-artifact check requires 0755. The original real-producer
+fixture failed all eight intended mode assertions in 17.320488 seconds before
+the fix. Final infrastructure and logging profiles passed in 225.163651 and
+22.387149 seconds; actual native-eight generation took 1.159945 seconds within
+the infrastructure profile. No cache layer or dependency was added.
+
+The first fixed Mac release transferred the corrected Tiny programs because
+the retained files were actually 0700. Cursor then reported the ordinary
+“Reusing the exact retained Tiny-VLESS programs and receipts” hit. A final Mac
+run used those same normal hits without clearing or prewarming caches. Both
+warm runs also accepted the installed configuration tools without reinstalling
+them. The Mac receipt's unchanged modification and change times predate both
+warm invocations.
+
+All three ordinary commands selected only `ticket_remote_spacetime_sidecar`,
+used the standard profile and exited zero. The active machine built the bundle;
+the server received, checked and ran it without compilation or manual persistent
+cloud environment setup. These are single observations, with nested phases
+listed separately from the enclosing command.
+
+| Operation | Mac initial seed | Mac warm | Cursor warm | Codex | Qualification |
+| --- | ---: | ---: | ---: | --- | --- |
+| Whole deployment wrapper | **70.425886 s** | **61.677156 s** | **83.905651 s** | Not measured | Includes access preparation and cleanup; later mirror and assistant work are outside this clock. |
+| Running-service snapshot | 2.810 s | 2.770 s | 5.018 s | Not measured | Existing rollback/provenance owner. |
+| Release packaging | 0.641 s | 0.718 s | 0.593 s | Not measured | Local metadata and source packaging. |
+| Active-machine artifact generation | 4.132 s | 4.710 s | 3.679 s | Not measured | SDK bundle, existing Go producers and pinned CA artifact; no server compiler. |
+| Mirror push | 0.475 s | 0.498 s | 0.619 s | Not measured | No unrelated desired configuration travelled with the release. |
+| Ticket permission preparation | 0.277 s | 0.408 s | 0.606 s | Not measured | Existing protected-file checks. |
+| Host preparation | 0.904 s | 1.034 s | 1.800 s | Not measured | Existing owner; no added host configuration. |
+| Configuration-tool installation/query | 7.752 s | 0.516 s | 0.750 s | Not measured | Initial new recipe installation versus normal verified hits. |
+| Complete compressed archive | **4,700,369 bytes** | **453,073 bytes** | **453,392 bytes** | Not measured | Seed includes Tiny programs; both warm archives omit the verified retained copies. |
+| Upload owner | 4.062 s | 3.650 s | 9.484 s | Not measured | Includes packing, reuse checks and delivery; not isolated wire throughput. |
+| Tunnel rendering | 0.481 s | 0.476 s | 0.777 s | Not measured | Existing selected-release preparation. |
+| Compose preparation | 0.478 s | 0.493 s | 0.752 s | Not measured | No image archive was loaded. |
+| Received-component admission | 6.552 s | 6.275 s | 8.317 s | Not measured | Existing byte, mode, source and runtime checks retained. |
+| Selected activation | 11.426 s | 11.356 s | 11.751 s | Not measured | Only the private SDK service recreated. |
+| Container-limit stabilisation | 1.509 s | 1.570 s | 1.936 s | Not measured | Existing limits retained. |
+| Standard Ticket validation | 27.150 s | 25.203 s | 30.868 s | Not measured | Existing consumer, health, privacy and ingress checks. |
+| Normal maintenance | 0.528 s | 0.690 s | 0.674 s | Not measured | No forced second job or retention bypass. |
+| Mirror drift audit | 0.737931 s | 0.723689 s | 6.137604 s | Not measured | Exit 3, only the expected release record. |
+| Guarded mirror pull | 0.883074 s | 0.751357 s | 6.111604 s | Not measured | Exit 0; exact diff reviewed before publication. |
+| Clean mirror re-audit | 0.722639 s | 0.778573 s | 6.115650 s | Not measured | Exit 0. |
+
+The seed ran UTC 14:20:47.375514–14:21:57.801861Z, clean source `882eb4ac`,
+release `20261015T142047Z`. Cursor ran 14:27:08–14:28:32Z, clean `466e4153`,
+release `20261015T142714Z`. The final Mac run was
+14:34:52.390276–14:35:54.067799Z, clean `4fc46f43`, release
+`20261015T143452Z`. All share public fingerprint
+`5be3ec2ead01752f6f67ff02fdcb8ded5fbc3011ec429a73b6413fb0a3a52f1e`;
+the intervening source commits contain only mirror metadata.
+
+The matched warm pair is **36.0401% slower on Cursor**, a 22.228495-second
+difference; the ±10% objective is not met. Cursor's local generation is faster.
+The upload-owner difference is 5.834 seconds, and the remaining difference spans
+access preparation and remote snapshot, admission and validation phases. These
+observations do not isolate a per-call latency or establish a new network limit.
+The initial seed is not the matched warm baseline, and the older 256.539850-second
+Cursor release also included 71.479 seconds of due maintenance.
+
+All received Tiny lengths, hashes and modes match the generated files:
+6,930,594- and 2,826,402-byte programs are 0755, and their two receipts are 0644.
+Root independently read back Cursor's four received files. The SDK bundle remains
+252,443 bytes, SHA256
+`2dfe74eae6dfbcb5a6c98b69ba9238e35d6e8dfaf8781f9515b95c21422212f7`.
+Actual running read-only bind inspection, file hashing and `node --version`
+confirmed that bundle and Node 26.9.0; service health was good with zero restarts.
+Both Mac acceptance records independently retain all fifteen unselected container
+identities and all sixteen image identities, running with zero restarts. Cursor's
+owner reported only the SDK recreation; no independent all-container before/after
+comparison is claimed for that run.
+
+The existing signed-in Brave page remains connected and displays the live ticket
+with no captured browser errors. Its actual `/api/v1/livez` response returned 200
+and retained all four public release facts: `20261014T205825Z`, clean `2d9e9f2f`,
+fingerprint `959f6187449eed744bde7bbd195aa11c70ee1f84ab14a08e61277ad9614c2f49`.
+An initial unsupported `/livez` command-line probe returned 404 and was not used
+as health evidence. These checks submitted no ticket action or database
+publication; installed-iPhone appearance remains unverified.
+
+Exact mirror closure reached shared main as `466e4153` (seed), `4fc46f43`
+(Cursor) and `9b8119b0` (warm Mac). Only the expected public release values and
+matching manifest checksum/time changed; unchanged runtime-ID lines were merely
+reordered during the seed. Other private bytes were retained. Root received and
+reviewed the cloud diff, and all private evidence/mirrors retained restricted
+regular-user ownership. Original processes ended and existing Docker engines and
+contexts remained. The goal remains active; Codex's recorded provider boundary
+and further pipeline work are separate from this accepted repair.
+
+### Earlier Cursor SDK file-package release before the permissions fix
 
 The ordinary selected deployment ran once from clean `7ee07b5e` at
 09:23:48–09:28:04Z, exit zero. Release `20261015T092353Z` has source fingerprint
@@ -1838,7 +1930,9 @@ removed and private receipts retained. The shared release packer now selects
 level 6 for both standard and fast paths; Docker-image inner compression is
 unchanged. Required infrastructure and logging checks passed once in
 220.061404 and 22.615681 seconds; generated tracked assets stayed unchanged.
-Production delivery of this flag change remains pending. Level 9 was not needed.
+Production delivery passed in the single `3be1f639` qBittorrent release recorded
+below. Its whole archive has no matching level-1 baseline, so no whole-release
+compression speedup is claimed. Level 9 was not needed.
 
 | Current Train operation | Mac seconds | Cursor seconds | Qualification |
 | --- | ---: | ---: | --- |
@@ -1970,8 +2064,8 @@ private fields stayed unchanged and re-audit passed.
 Netdata, Mesh certificate renewal, the phone bridge and qBittorrent runtime use
 complete standard-library Go commands through their existing entrypoints. The
 operations Cargo package, compiler Dockerfile and five remaining Rust sources
-are retired; useful original Python/shell primary fixtures remain. Tiny retains
-its separate Rust owner and unchanged recovery contract for this checkpoint.
+are retired; useful original Python/shell primary fixtures remain. Tiny's current
+Go owner and retained recovery contract are recorded above.
 The runtime images receive executables compiled on the active machine. Native
 configuration installation records `toolchain go1.26.7` in its existing twelve-line
 receipt, preserves source/recipe/target/mode/hash checks and needs no local Docker
@@ -1994,6 +2088,10 @@ image or engine. A cache hit causes no command or inode change.
 | Included upload / Mesh certificate installation / component loading | Not measured for this scope | 80.762 / 56.567 / 9.160 s | Not measured | Nested phases; upload is not pure wire time and phases must not be added to the whole command. |
 | Included activation / validation / maintenance | Not measured for this scope | 1.943 / 6.689 / 0.712 s | Not measured | Standard HTTPS, private state, container health and boundary checks passed. |
 | Mesh mirror drift / guarded pull / clean re-audit | Not repeated | 6.157996 / 6.045982 / 6.112381 s | Not measured | Exit 3 then 0/0, UTC 13:30:50–13:30:56Z, 13:31:03–13:31:09Z and 13:31:27–13:31:33Z. |
+| Current qBittorrent-only standard selection | Not measured for this scope | **1,892.921865 s** | Not measured | One clean `3be1f639` command, exit 0, UTC 13:42:57–14:14:30Z; existing selector also includes Housekeeper. |
+| Included local image generation / config-tool installation | Not measured for this scope | 51.451 / 151.099 s | Not measured | Fresh pinned Node/base layers and VueTorrent build; unrelated script edit invalidated the existing whole-script tool receipt. Neither clock is compilation alone. |
+| Included upload / activation / validation | Not measured for this scope | 1,609.492 / 32.508 / 6.623 s | Not measured | Delivered 101,477,344 bytes; no matched smaller-archive or wire-speed comparison. |
+| qBittorrent mirror drift / guarded pull / clean re-audit | Not repeated | 6.040787 / 6.110446 / 7.186034 s | Not measured | Exit 3 then 0/0; expected release record only, normal exact review and publication. |
 
 Connected controls reproduced and repaired explicit-empty Netdata manifest and
 Go-only phone interval syntax before any effects. Final Netdata primary passed
@@ -2071,10 +2169,39 @@ and temporary runtime state was cleared. Private cloud files remained 0600/user
 owned and the existing Docker process/context remained. Root received the same
 mirror commit, reviewed the exact diff and restored local private file modes.
 The Go phone bridge already has accepted Cursor release `20261014T153557Z` and
-Housekeeper its 132.918205-second Go deployment; Mesh delivery is now accepted.
-Current qBittorrent Go cloud delivery remains unmeasured, and Codex remains
-blocked as recorded above. These are artifact-family gaps, not missing language
-migrations or a reason to pair unrelated deployment scopes.
+Housekeeper its 132.918205-second Go deployment; Mesh delivery is accepted.
+
+Cursor's qBittorrent Go delivery is now accepted: release `20261015T134302Z`,
+clean `3be1f639`, fingerprint
+`b651279ea1770b3fb73c2615c569a82576547ac7610afaf2916f864b0c8dbaf6`.
+The original detached process was followed through observation timeouts without
+a second deployment. Only qBittorrent and Housekeeper were recreated according
+to the owner; independent all-container before/after identities were not captured.
+Standard capped-storage, managed-preference, WebUI/peer and private-page checks
+passed. Those checks did not record a storage-object count, so none is claimed.
+No manual torrent, deletion, phone, database or certificate action was submitted.
+
+Root independently checked both running services as healthy with zero restarts.
+The actual image config is
+`sha256:0b0088c30900f01fbc3005f58f9d4043f2f4573603abffc8a9a87ad3f6cd2230`.
+The installed 1,740,962-byte qBittorrent helper is root:root/0755 and matches the
+local Go output, SHA256
+`4d17837518490fa4b6f3c4d89c3fe57fc30e70ee97e7fca4b9b1a670a886a32e`.
+The actual 6,844,578-byte Housekeeper program is operator-owned/0755 and matches
+its received manifest, SHA256
+`04c3f1cecc6778fa3946cfb106f28ef001ac9c7b941c0343ba90ba0fd05ac981`.
+The original generated Tiny programs were 0700 and reuse did not occur; the
+later accepted shared-producer fix and warm SDK measurements above retain that
+failure as the original result.
+
+Mirror commit `882eb4ac` followed normal audit, guarded pull, exact review and
+clean re-audit. Only three public release values changed, with four unchanged
+runtime-ID lines reordered; every other line was retained. The manifest changed
+only its corresponding checksum and pull time. Root received the commit,
+verified the exact diff/hash and restored local private modes. Cloud processes
+and temporary runtime state ended; protected files remained 0600/user-owned and
+Docker 2436/default remained. Codex remains blocked as recorded above; no missing
+language migration or controlled Mac/cloud qBittorrent speed pair is inferred.
 
 ### Eight further Go operations owners: accepted release and installer checkpoint
 
