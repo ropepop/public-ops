@@ -90,6 +90,7 @@ for component in $components; do
       bash tools/example.invalid/host-mirror.sh permissions --profile example.invalid --mirror-root infra/example.invalid/host-mirror
       python3 tools/cloud/test_deploy_env.py
       fixture_history d55acc394facf7456afef71197426b61e47eadee
+      fixture_history 92f6435f518914a7273669164ef6898a156bf547
       python3 tools/example.invalid/rust/tests/deployment_archive_e2e.py
       python3 tools/example.invalid/test_deployment_failure_propagation.py
       fixture_history 16f37b6c3bcc9b9502fd6e0000bc13cffd399433 bebfb8c9659a132a0e089ecf673b310a49a95fe2 2bb58075c1b537676b9ee3c1d71831ce68d08937

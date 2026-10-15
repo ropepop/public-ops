@@ -19,7 +19,12 @@ assertions; historical Rust comparisons remain optional.
 | --- | ---: | ---: | --- |
 | Adopted Android scoped check | 74.664775 | Not measured | Passed; 1,186 app test cases and 22 cleanup cases, existing credential owner |
 | Adopted Satiksme scoped check | 9.839227 | Not measured | Passed, 02:37:43–02:37:53Z; generated tracked assets unchanged |
-| Adopted automation scoped check | 14.336335 | Not measured | Passed, 02:37:43–02:37:58Z; actual repository provenance fixtures |
+| Adopted automation scoped check | 14.336335 | 9.946155 | Both passed; actual repository provenance fixtures; single warm observations |
+| Adopted infrastructure scoped check | Not measured | 288.717454 | Passed on actual Linux AMD64, 02:47:19–02:52:07Z; not compilation-only time |
+| Current native Pixel cleanup build | Not measured | 0.062450 | Passed on Linux; existing ordinary target |
+| Current Linux access-release fixture | Not measured | 1.047315 | Passed the conservative incomplete-process-scan retention branch; positive pruning unproved here |
+| Current Linux MeshCentral fixture attempt | Not measured | 0.134357 | Failed before its 22 cases: selected historical revision lacks a staged source file |
+| Signed diagnostic APK build | 12.119504 | Not measured | Passed; existing signer, version, 18 source assets, two Go helpers and 17 runtime asset rows verified |
 | Documentation links | 0.281910 | Not measured | Passed; 43 local links in seven changed documents |
 | Repaired mirror convenience fixture | 25.033613 | Not measured | Private candidate; 160 unchanged comparisons and existing interruption/permission cases |
 | Current populated database publication/restart | 10.074353 | Not measured | Private candidate; 55 unchanged assertions and 41 HTTP journeys |
@@ -32,6 +37,19 @@ Their actual Linux ARM64 runtime proof took 0.505666 seconds, covering `/proc`
 generation retention and real privileged/unprivileged identities without a Linux
 compiler. This is separate from the pending full native Cursor infrastructure
 fixture. All 79 original access/installation assertion expressions are retained.
+Cursor received clean shared `1b989a4d` and kept its existing Docker process
+PID 2436/default context, model, caches and environment. No dependencies were
+installed. Its access fixture retained the original incomplete-`/proc`-view guard.
+The MeshCentral attempt did not reach the new Go witness: `meshcentral_cert.rs`
+does not exist in the fixture's selected `af78e96f` source. The subsequent clock
+wrapper also failed to decode a buffered log; the saved log establishes the
+actual fixture failure independently. Neither failure is a passing native case.
+The correction retains the original shell/assembly references and all 58
+assertions, selecting only the four historical compiler inputs from the final
+legacy tree `92f6435f518914a7273669164ef6898a156bf547`. All seven historical
+file reads pass. The ordinary history-preparation owner receives that immutable
+revision when absent. The full direct Linux fixture still needs its corrected
+run; the already-passing infrastructure profile is not repeated for this pin.
 
 The publication journey first failed in 39.595 seconds because the Go incident
 response dropped `sightingLocation`. Restoring its existing optional public field
@@ -50,9 +68,44 @@ release and a fresh guarded request identify the cause. No phone installation or
 physical action occurred during these source checks. These clocks are not a
 matched cloud comparison or a completed deployment journey.
 
+The signed APK is 38,486,353 bytes, SHA256
+`d89f8a81e2b2fb9fed8f03165732d1b85b60f72d5a06f90e000784113e529ca2`,
+release `android-code-diagnostic-20261015T024526Z`, source `1b989a4d`.
+The existing automatic dirty flag is true solely because the unrelated unread
+`error.log` remains untracked; tracked source was clean before and after the
+build. Installation and the fresh eight-digit diagnosis remain pending.
+
+### Current Kontrole location repair release
+
+The Mac deployed clean `1b989a4d` as `20261015T024737Z`, source fingerprint
+`86e3b6268fd191bce9678b6993413d8d416fc0a58b95267a5300a6f4ee5d0a16`.
+The existing grouped owner builds all six programs locally and recreates its
+three selected services. No database, permission, configuration or login change
+was made; the server received ready artifacts and did not compile.
+
+| Current Mac operation | Seconds | Scope/result |
+| --- | ---: | --- |
+| Complete standard Kontrole deployment | 65.447101 | Passed, 02:47:37–02:48:42Z |
+| Ready artifact build / source packaging | 8.825 / 0.629 | Separate nested phases |
+| Upload owner | 10.755 | 26,397,335-byte archive; includes remote checks, not pure wire throughput |
+| Receipt / recreation / standard validation | 6.204 / 2.956 / 21.663 | Separate nested phases |
+| Mirror audit / guarded pull / clean re-audit | 0.596193 / 1.842955 / 0.585103 | Expected release record drift, exact four metadata fields reviewed, then clean |
+
+The live feed and detail agree on the existing rounded/bounded location: six
+public incidents, one with a location. Recursive raw-scope and live-row identifier
+redaction passed. Hidden-record behavior remains the separate disposable-fixture
+proof. All twelve unselected containers/images and the existing Tiny database,
+certificate, Tailscale and policy projections stayed unchanged. Selected services
+are healthy with zero restarts. Private analyzer authorization and its persistent
+lock survived; its existing atomic session refresh changed file bytes/inode, so
+session byte equality is not claimed. Natural collection returned zero messages;
+model processing and Telegram delivery were not forced. Signed-in Brave map and
+detail acceptance remains pending. A direct Mac Python public request received
+HTTP 403 and was not retried or bypassed; existing server acceptance passed.
+
 ### Kontrole Go and Tuvumā file-package release
 
-The current Kontrole/Tuvumā component release remains `20261014T225732Z`, clean source `f02e422f`,
+The accepted combined Kontrole/Tuvumā release was `20261014T225732Z`, clean source `f02e422f`,
 source fingerprint `20dae5b39a25c97dad26588535202405b8a5c9a99aea01eb940792a95fadfe6b`.
 Kontrole's compiled build time is `2026-10-14T22:57:43Z`. The Mac generated all
 artifacts; the server verified and ran the existing Alpine/Node bases. Tuvumā
