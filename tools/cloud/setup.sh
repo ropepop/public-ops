@@ -326,7 +326,8 @@ PACKAGES
       "${privilege[@]}" install -m 0644 "$cache/brave-browser.sources" /etc/apt/sources.list.d/brave-browser.sources
       apt_install brave-browser
     else
-      local brave_release brave_version brave_file
+      local brave_release brave_version brave_file brave_root
+      brave_root="$(cloud_writable_directory "$CLOUD_HOME_TOOLS/brave" "$CLOUD_WORKSPACE_TOOLS/brave")" || return
       brave_release="$(curl -fsSL --output /dev/null --write-out '%{url_effective}' https://github.com/brave/brave-browser/releases/latest)"
       brave_version="${brave_release##*/v}"
       [[ "$brave_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'Could not resolve the official Brave stable release.' >&2; exit 1; }
@@ -335,7 +336,7 @@ PACKAGES
       curl -fsSL "https://github.com/brave/brave-browser/releases/download/v$brave_version/$brave_file.sha256" -o "$cache/brave-checksum"
       (cd "$cache" && sha256sum --check brave-checksum)
       # ZIP extraction needs the publisher's executable permission bits too.
-      python3 - "$cache/$brave_file" "$HOME/.local/share/ops-cloud/brave" <<'PY'
+      python3 - "$cache/$brave_file" "$brave_root" <<'PY'
 import pathlib, stat, sys, zipfile
 destination = pathlib.Path(sys.argv[2])
 with zipfile.ZipFile(sys.argv[1]) as archive:
@@ -345,7 +346,7 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
         if mode:
             path.chmod(mode)
 PY
-      export TICKET_BRAVE_BIN="$HOME/.local/share/ops-cloud/brave/brave"
+      export TICKET_BRAVE_BIN="$brave_root/brave"
       "$TICKET_BRAVE_BIN" --version
     fi
   fi

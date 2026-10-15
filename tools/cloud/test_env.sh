@@ -148,6 +148,8 @@ if os.environ.get('FIXTURE_LINUX')=='1':
             import time
             open(os.environ['FIXTURE_CURL_WITNESS'], 'w').close()
             time.sleep(30)
+        if sys.argv[1:]==['-fsSL','--output','/dev/null','--write-out','%%{url_effective}','https://github.com/brave/brave-browser/releases/latest']:
+            print('https://github.com/brave/brave-browser/releases/tag/v1.2.3'); sys.exit(0)
         source=json.loads(os.environ.get('FIXTURE_DOWNLOADS','{}')).get(sys.argv[2])
         assert source is not None, 'Unexpected download'
         with open(source, 'rb') as package_file:
@@ -408,13 +410,22 @@ with tarfile.open(jdk,'w:gz') as output:
 android=root/'android-fixture.zip'
 with zipfile.ZipFile(android,'w') as output:
     output.writestr('cmdline-tools/bin/sdkmanager',(root/'bin/sdkmanager').read_bytes())
+brave=root/'brave-fixture.zip'
+with zipfile.ZipFile(brave,'w') as output:
+    entry=zipfile.ZipInfo('brave'); entry.external_attr=0o100755 << 16
+    output.writestr(entry,(root/'bin/git').read_bytes())
+brave_checksum=root/'brave-checksum'; brave_checksum.write_text(hashlib.sha256(brave.read_bytes()).hexdigest()+'  brave-browser-1.2.3-linux-amd64.zip\n')
 source=recipe.read_text().replace('0c94cbb54325c40dcf026143eb621562017db5525727f2d9131a11250f72c450',hashlib.sha256(jdk.read_bytes()).hexdigest())
 source=source.replace('4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583',hashlib.sha256(android.read_bytes()).hexdigest())
+# Simulated Linux must not accept the real Mac application.
+source=source.replace('[[ "$system" != Linux ]] || provision_linux','require_brave() { [[ -x "${TICKET_BRAVE_BIN:-/usr/bin/brave-browser}" ]]; }\n[[ "$system" != Linux ]] || provision_linux')
 recipe.write_text(source)
 print(json.dumps({'https://go.dev/dl/go1.26.7.linux-amd64.tar.gz':str(archive),
  'https://nodejs.org/dist/v26.9.0/node-v26.9.0-linux-x64.tar.xz':str(node),
  'https://nodejs.org/dist/v26.9.0/SHASUMS256.txt':str(checksums),
  'https://github.com/clockworklabs/SpacetimeDB/releases/download/v2.6.0/spacetime-x86_64-unknown-linux-gnu.tar.gz':str(spacetime),
+ 'https://github.com/brave/brave-browser/releases/download/v1.2.3/brave-browser-1.2.3-linux-amd64.zip':str(brave),
+ 'https://github.com/brave/brave-browser/releases/download/v1.2.3/brave-browser-1.2.3-linux-amd64.zip.sha256':str(brave_checksum),
  'https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.18%2B8/OpenJDK17U-jdk_x64_linux_hotspot_17.0.18_8.tar.gz':str(jdk),
  'https://dl.google.com/android/repository/commandlinetools-linux-15859902_latest.zip':str(android)}))
 PYGO
@@ -477,6 +488,30 @@ downloads=[json.loads(line)[2] for line in open(sys.argv[1]) if json.loads(line)
 assert downloads==['https://github.com/clockworklabs/SpacetimeDB/releases/download/v2.6.0/spacetime-x86_64-unknown-linux-gnu.tar.gz'], downloads
 PY
 [[ "$(< "$fallback_home/.npm")" == 'retained npm cache parent' ]]
+: > "$FIXTURE_COMMAND_REPORT"
+if ! HOME="$fallback_home" PATH="$fixture/bin:/usr/bin:/bin" FIXTURE_LINUX=1 FIXTURE_DOWNLOADS="$fallback_downloads" TICKET_BRAVE_BIN= \
+  bash "$fixture/tools/cloud/setup.sh" ticket > "$fixture/brave-fallback.log" 2>&1; then
+  echo 'Ticket setup did not use the available workspace Brave directory.' >&2
+  cat "$fixture/brave-fallback.log" >&2
+  exit 1
+fi
+assert_no_install_temp brave-fallback
+cmp "$fixture/bin/git" "$fixture/.artifacts/ops-cloud/brave/brave"
+chmod -R a-w "$fixture/.artifacts/ops-cloud/brave"
+HOME="$fallback_home" PATH="$fixture/bin:/usr/bin:/bin" FIXTURE_LINUX=1 TICKET_BRAVE_BIN= \
+  bash -euc 'source "$1"; [[ "$TICKET_BRAVE_BIN" == "$2/.artifacts/ops-cloud/brave/brave" && -x "$TICKET_BRAVE_BIN" ]];
+    export TICKET_BRAVE_BIN="$2/bin/git"; source "$1"; [[ "$TICKET_BRAVE_BIN" == "$2/bin/git" ]]' _ "$fixture/tools/cloud/env.sh" "$fixture"
+chmod -R u+w "$fixture/.artifacts/ops-cloud/brave"
+"$python_binary" -S - "$FIXTURE_COMMAND_REPORT" <<'PY'
+import json,sys
+calls=[json.loads(line) for line in open(sys.argv[1])]
+downloads=[next(arg for arg in call if arg.startswith('https://')) for call in calls if call[0]=='curl']
+assert downloads==['https://github.com/brave/brave-browser/releases/latest',
+ 'https://github.com/brave/brave-browser/releases/download/v1.2.3/brave-browser-1.2.3-linux-amd64.zip',
+ 'https://github.com/brave/brave-browser/releases/download/v1.2.3/brave-browser-1.2.3-linux-amd64.zip.sha256'], downloads
+assert any(call[:2]==['npm','ci'] for call in calls) and any(call[:3]==['go','mod','download'] for call in calls), 'Ticket setup did not finish ordinary dependency preparation'
+PY
+[[ "$(< "$fallback_home/.local/share")" == 'retained tool parent' ]]
 for boundary in cache logs; do
   npm_cache="$fixture/npm-$boundary"
   mkdir -p "$npm_cache/_cacache"

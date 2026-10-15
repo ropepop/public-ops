@@ -107,6 +107,8 @@ if [[ "$(ops_native uname -s)" == Linux ]]; then
       export TICKET_BRAVE_BIN="$(command -v brave-browser)"
     elif [[ -x "$HOME/.local/share/ops-cloud/brave/brave" ]]; then
       export TICKET_BRAVE_BIN="$HOME/.local/share/ops-cloud/brave/brave"
+    elif [[ -x "$CLOUD_WORKSPACE_TOOLS/brave/brave" ]]; then
+      export TICKET_BRAVE_BIN="$CLOUD_WORKSPACE_TOOLS/brave/brave"
     fi
   fi
   if [[ -f /etc/codex/network-policy.json ]]; then
