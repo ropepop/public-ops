@@ -7129,8 +7129,8 @@ case "${action}" in
       exit 1
     fi
     run_timed_phase mirror_push run_host_mirror_push "${mirror_changed_paths_file}"
-    run_timed_phase prepare_ticket_permissions prepare_remote_ticket_runtime_permissions
     if [[ "${VALIDATION_PROFILE}" == "fast" ]]; then
+      run_timed_phase prepare_ticket_permissions prepare_remote_ticket_runtime_permissions
       log "Host layout preparation skipped: fast profile reuses the active complete release"
     else
       run_timed_phase prepare_host prepare_remote_host_layout

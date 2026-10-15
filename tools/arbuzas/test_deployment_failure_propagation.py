@@ -48,6 +48,41 @@ with tempfile.TemporaryDirectory(prefix="deployment-failure-") as raw:
     # Synthetic archive cases have no component; its admission/retention owner
     # is exercised with executable payloads in deployment_artifacts_e2e.py.
     common += "clone_retained_component_artifacts() { :; }\n"
+    deploy_body = SOURCE.split('\n  deploy)\n', 1)[1].split('\n    ;;\n', 1)[0]
+    preparation_stubs = "".join(name + "() { :; }\n" for name in (
+        "require_cmd", "enforce_release_source_policy", "resolve_remote_current_release_id",
+        "prepare_remote_release_rollback", "csv_join_services", "prepare_deploy_release_payload",
+        "prepare_local_release_artifacts", "run_host_mirror_push", "install_remote_config_tools",
+        "copy_deploy_release_payload", "install_remote_meshcentral_certificate_runtime",
+        "adopt_remote_tiny_vless", "render_deploy_cloudflared_configs", "prepare_remote_jellyfin_runtime",
+        "validate_and_prepare_remote_release_compose", "prepare_remote_release_image_aliases",
+        "load_remote_component_artifacts", "load_remote_release_images", "prepare_remote_qbittorrent_runtime"))
+    for profile in ("standard", "full", "fast"):
+        for fault in ("none", "permissions"):
+            effects = root / "permission-effects"
+            effects.write_text("")
+            setup = preparation_stubs + f"VALIDATION_PROFILE={profile} FAULT={fault}\nEFFECTS={shlex.quote(str(effects))}\n" + """
+ARBUZAS_RELEASE_ID=fixture LOCAL_RELEASES_ROOT="$PWD" ARBUZAS_HOST=fixture
+TARGETED_MODE=1 VALIDATE_TRAIN=0 VALIDATE_SATIKSME=1 DEPLOY_ROLLBACK_DIR=''
+DOCKER_GC_REMOTE_STATE_FILE=/synthetic/state.json
+REQUESTED_SERVICES=(satiksme_bot)
+tiny_vless_deployment_selected() { return 1; }
+targeted_service_selected() { [[ "$1" == satiksme_bot ]]; }
+remote_root_command() { printf 'layout\n' >> "$EFFECTS"; }
+configure_remote_journald_limit() { printf 'journal\n' >> "$EFFECTS"; }
+prepare_remote_ticket_runtime_permissions() {
+  printf 'permissions\n' >> "$EFFECTS"
+  [[ "$FAULT" != permissions ]]
+}
+preflight_remote_satiksme_private_configuration() { printf 'private\n' >> "$EFFECTS"; }
+activate_remote_release_services() { printf 'activate\n' >> "$EFFECTS"; exit 0; }
+"""
+            result = run(["prepare_remote_host_layout"], setup + deploy_body, root)
+            expected = ("layout\njournal\n" if profile != "fast" else "") + "permissions\n"
+            if fault == "none": expected += "private\nactivate\n"
+            check((result.returncode == 0) == (fault == "none") and effects.read_text() == expected,
+                  f"{profile} {fault} changed permission ownership or reached a private/activation effect: {effects.read_text()!r} {result.stderr}")
+
     # Explicit retained rollback must admit its files/images before either
     # qBittorrent member is stopped for preference reconciliation.
     rollback_body = SOURCE.split('\n  rollback)\n', 1)[1].split('\n    ;;\n', 1)[0]
