@@ -49,11 +49,13 @@ provision_linux() {
     for pair in rg:ripgrep ps:procps; do
       command -v "${pair%%:*}" >/dev/null || packages+=("${pair#*:}")
     done
-    for pair in nc:netcat-openbsd expect:expect; do
-      if ! command -v "${pair%%:*}" >/dev/null; then
-        if can_apt_install; then packages+=("${pair#*:}"); else pixel_tools_local=1; fi
-      fi
-    done
+    if [[ "$components" != pixel-android ]]; then
+      for pair in nc:netcat-openbsd expect:expect; do
+        if ! command -v "${pair%%:*}" >/dev/null; then
+          if can_apt_install; then packages+=("${pair#*:}"); else pixel_tools_local=1; fi
+        fi
+      done
+    fi
   fi
   if [[ "$pixel_needed" == 1 ]]; then
     [[ "$(uname -m)" == x86_64 ]] || { echo 'Pixel Android SDK builds require an x86_64 Linux host.' >&2; exit 1; }
@@ -411,7 +413,10 @@ pixel_prepare() {
     case "$component" in pixel-android|pixel-access) pixel_sdk=1 ;; esac
     [[ "$component" != pixel-access ]] || pixel_ndk=1
   done
-  for tool in go rg nc expect; do require_tool "$tool"; done
+  for tool in go rg; do require_tool "$tool"; done
+  if [[ "$components" != pixel-android ]]; then
+    for tool in nc expect; do require_tool "$tool"; done
+  fi
   if [[ "$pixel_sdk" == 1 ]]; then
     pixel_environment "$pixel_ndk"
     for tool in java javac unzip bzip2; do require_tool "$tool"; done

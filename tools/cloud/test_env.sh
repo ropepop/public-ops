@@ -127,6 +127,7 @@ if os.environ.get('FIXTURE_LINUX')=='1':
     if name=='apt-get' and 'openssh-server' in sys.argv: sys.exit('Unsafe server package installation')
     if name=='apt-get': sys.exit(0 if os.environ.get('FIXTURE_ADMIN')=='1' else 'Unexpected package installation')
     if name=='id': print('1000'); sys.exit(0)
+    if name=='getconf': print('glibc 2.38'); sys.exit(0)
     if name=='curl':
         if os.environ.get('FIXTURE_CURL_WITNESS'):
             import time
@@ -228,7 +229,7 @@ if os.environ.get('FIXTURE_LINUX')=='1':
 if name=='python3': os.execv(%r,[%r,*sys.argv[1:]])
 if '--version' in sys.argv or 'version' in sys.argv: print('fixture version')
 ''' % (sys.argv[2], sys.argv[2], sys.argv[2])
-for name in ['git','python3','make','curl','jq','openssl','node','npm','cargo','rustc','rustup','cmake','go','docker','spacetime','wasm-opt','tailscale','tailscaled','id','sudo','dpkg-deb','apt-get','xz','sshd','java','javac','keytool','sdkmanager','adb','unzip','bzip2','cpp','rg','nc','expect']:
+for name in ['git','python3','make','curl','jq','openssl','node','npm','cargo','rustc','rustup','cmake','go','docker','spacetime','wasm-opt','tailscale','tailscaled','id','sudo','dpkg-deb','apt-get','xz','sshd','java','javac','keytool','sdkmanager','adb','unzip','bzip2','cpp','rg','nc','expect','getconf']:
     tool=directory/name
     tool.write_text(program)
     tool.chmod(0o755)
@@ -449,10 +450,18 @@ for boundary in cache logs; do
   [[ "$(< "$blocked_npm")" == 'retained npm obstruction' ]]
 done
 mkdir -p "$fixture/pixel/tools/go" "$fixture/pixel/android"
-printf '#!/bin/sh\nexit 0\n' > "$fixture/pixel/android/gradlew"
-chmod 0755 "$fixture/pixel/android/gradlew"
+cp "$fixture/bin/make" "$fixture/pixel/android/gradlew"
+# Keep nc and expect genuinely absent, including the host's system copies.
+mkdir -p "$fixture/apk-bin"
+for tool in "$fixture/bin/"*; do
+  case "${tool##*/}" in nc|expect) continue ;; esac
+  ln -s "$tool" "$fixture/apk-bin/${tool##*/}"
+done
+for tool in bash cat chmod cmp cp dirname grep head ln mkdir mktemp mv ps rm scp sort ssh ssh-agent tar; do
+  ln -s "$(command -v "$tool")" "$fixture/apk-bin/$tool"
+done
 : > "$FIXTURE_COMMAND_REPORT"
-if ! HOME="$fallback_home" PATH="$fixture/bin:/usr/bin:/bin" FIXTURE_LINUX=1 FIXTURE_MISSING_JAVA=1 FIXTURE_DOWNLOADS="$fallback_downloads" \
+if ! HOME="$fallback_home" PATH="$fixture/apk-bin" FIXTURE_LINUX=1 FIXTURE_MISSING_JAVA=1 FIXTURE_DOWNLOADS="$fallback_downloads" \
   ANDROID_HOME= ANDROID_SDK_ROOT= JAVA_HOME= bash "$fixture/tools/cloud/setup.sh" pixel-android > "$fixture/android-fallback.log" 2>&1; then
   echo 'Android setup did not use the available workspace JDK and SDK directories.' >&2
   cat "$fixture/android-fallback.log" >&2
@@ -469,6 +478,20 @@ downloads=[call[2] for call in calls if call[0]=='curl']
 assert len(downloads)==2 and any('OpenJDK17U' in url for url in downloads) and any('commandlinetools-linux' in url for url in downloads), downloads
 assert any(call[0]=='sdkmanager' and 'platforms;android-35' in call for call in calls), 'Required SDK packages were omitted'
 assert not any(arg.startswith('ndk;') for call in calls for arg in call), 'Ordinary Android setup installed the access-only NDK'
+assert ['make','-C','pixel/tools/go','build'] in calls and any(call[0]=='gradlew' for call in calls), 'APK setup did not reach its Go and Gradle owners'
+assert not any(call[0] in ('nc','expect','getconf','apt-get') for call in calls), 'APK setup required unused transport tools'
+PY
+: > "$FIXTURE_COMMAND_REPORT"
+if HOME="$fallback_home" PATH="$fixture/apk-bin" FIXTURE_LINUX=1 \
+  bash "$fixture/tools/cloud/setup.sh" pixel-runtime > "$fixture/transport-required.log" 2>&1; then
+  echo 'Phone runtime setup accepted missing transport tools.' >&2
+  exit 1
+fi
+grep -Fq "$fallback_home/.local/share" "$fixture/transport-required.log"
+"$python_binary" -S - "$FIXTURE_COMMAND_REPORT" <<'PY'
+import json,sys
+calls=[json.loads(line) for line in open(sys.argv[1])]
+assert not any(call[0] in ('curl','make','gradlew') for call in calls), 'Phone runtime setup continued after its required tools failed'
 PY
 mkdir -p "$fixture/stale-home/.local/share/ops-cloud/jdk/bin"
 cp "$fixture/bin/java" "$fixture/stale-home/.local/share/ops-cloud/jdk/bin/java"
