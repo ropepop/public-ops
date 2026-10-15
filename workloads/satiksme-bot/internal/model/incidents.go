@@ -78,20 +78,21 @@ type IncidentAreaContext struct {
 }
 
 type IncidentSummary struct {
-	ID             string                  `json:"id"`
-	Scope          string                  `json:"scope"`
-	SubjectID      string                  `json:"subjectId,omitempty"`
-	SubjectName    string                  `json:"subjectName"`
-	StopID         string                  `json:"stopId,omitempty"`
-	LastReportName string                  `json:"lastReportName"`
-	LastReportAt   time.Time               `json:"lastReportAt"`
-	LastReporter   string                  `json:"lastReporter"`
-	CommentCount   int                     `json:"commentCount"`
-	Votes          IncidentVoteSummary     `json:"votes"`
-	Active         bool                    `json:"active"`
-	Resolved       bool                    `json:"resolved"`
-	Vehicle        *IncidentVehicleContext `json:"vehicle,omitempty"`
-	Area           *IncidentAreaContext    `json:"area,omitempty"`
+	SightingLocation *ReportLocation         `json:"sightingLocation,omitempty"`
+	ID               string                  `json:"id"`
+	Scope            string                  `json:"scope"`
+	SubjectID        string                  `json:"subjectId,omitempty"`
+	SubjectName      string                  `json:"subjectName"`
+	StopID           string                  `json:"stopId,omitempty"`
+	LastReportName   string                  `json:"lastReportName"`
+	LastReportAt     time.Time               `json:"lastReportAt"`
+	LastReporter     string                  `json:"lastReporter"`
+	CommentCount     int                     `json:"commentCount"`
+	Votes            IncidentVoteSummary     `json:"votes"`
+	Active           bool                    `json:"active"`
+	Resolved         bool                    `json:"resolved"`
+	Vehicle          *IncidentVehicleContext `json:"vehicle,omitempty"`
+	Area             *IncidentAreaContext    `json:"area,omitempty"`
 }
 
 type IncidentEvent struct {

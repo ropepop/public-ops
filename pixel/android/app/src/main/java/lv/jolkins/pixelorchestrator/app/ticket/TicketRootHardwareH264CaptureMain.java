@@ -995,7 +995,7 @@ public final class TicketRootHardwareH264CaptureMain {
           TicketControlCodeVisualClassifier.submitButtonBounds(pixels),
           "",
           "",
-          ""
+          "value_span_rejected=" + TicketControlCodeVisualClassifier.submitValueSpanRejected(pixels)
         );
       }
       if (ticketActionProbe) {

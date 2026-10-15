@@ -220,8 +220,12 @@ def main():
             try:
                 for label in ['first', 'second', 'third']:
                     executable = base / label
-                    code = '#include <stdio.h>\n#include <string.h>\n#include <unistd.h>\nint main(int n,char**a){if(n>1&&!strcmp(a[1],"hold")){sleep(30);return 0;}puts("' + label + '");return 0;}\n'
-                    subprocess.run(['cc', '-x', 'c', '-O0', '-o', str(executable), '-'], input=code, text=True, check=True)
+                    source = base / (label + '.go')
+                    source.write_text('package main\nimport ("fmt"; "os"; "time")\n'
+                                      'func main() { if len(os.Args)>1 && os.Args[1]=="hold" { time.Sleep(30*time.Second); return }; fmt.Println("' + label + '") }\n')
+                    subprocess.run(['go', 'build', '-mod=readonly', '-p=1', '-trimpath', '-buildvcs=false', '-o', str(executable), str(source)],
+                                   env=dict(os.environ, GOTOOLCHAIN='go1.26.7', GOENV='off', GOWORK='off', GOFLAGS='', CGO_ENABLED='0',
+                                            GOOS='', GOARCH='', GOAMD64='v1', GOMAXPROCS='2'), check=True)
                     payload, digest = archive(base, names, {name: executable.read_bytes() for name in names})
                     install(root, 'vpn', payload, digest, lock); run(root, 'vpn', 'confirm')
                     if label == 'first':

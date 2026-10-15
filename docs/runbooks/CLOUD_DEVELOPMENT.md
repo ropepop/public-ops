@@ -551,8 +551,9 @@ bash tools/cloud/deploy-env.sh codex pixel -- \
 
 For an existing verified APK, `pixel/tools/deploy_orchestrator_apk.sh` accepts
 `--skip-build --install-apk --action redeploy_component --component ticket_screen`
-with the same profile/transport. High-level `redeploy.sh --skip-build` also
-suppresses installation: it is not the prebuilt installer route.
+with the same profile/transport. High-level `redeploy.sh --skip-build` without
+`--apk` suppresses installation. For Ticket, explicit `--apk PATH` snapshots the
+selected bytes and passes them to the same installer, including with `--skip-build`.
 
 Keep build, fresh admission, one installer invocation and independent validation
 in order. Verify actual installed APK hash, production signing certificate,

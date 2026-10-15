@@ -23,17 +23,16 @@ apt_install() {
 }
 
 provision_linux() {
-  local sshd_needed=0 native=0 typescript_module_needed=0 pixel_needed=0 pixel_runtime_needed=0 pixel_tools_local=0 container_needed=0 web=0 go_needed=0 brave=0 java_local=0 java_trust_owned=0 managed_codex=0 packages=()
+  local sshd_needed=0 typescript_module_needed=0 pixel_needed=0 pixel_runtime_needed=0 pixel_tools_local=0 container_needed=0 web=0 go_needed=0 brave=0 java_local=0 java_trust_owned=0 managed_codex=0 packages=()
   [[ ! -f /etc/codex/network-policy.json ]] || managed_codex=1
   for component in $components; do
     case "$component" in
       automation|ticket-web|tuvuma) ;;
       housekeeper|train|satiksme|ticket|logging) go_needed=1 ;;
       pixel-keyboard-container) container_needed=1 ;;
-      infra) native=1; container_needed=1; go_needed=1 ;;
+      infra) container_needed=1; go_needed=1 ;;
       pixel-android|pixel-access) pixel_needed=1; pixel_runtime_needed=1; go_needed=1 ;;
       pixel-runtime|pixel-tools) pixel_runtime_needed=1; go_needed=1 ;;
-      *) native=1 ;;
     esac
     case "$component" in ticket-web|ticket|train|satiksme|tuvuma|logging|infra) web=1 ;; esac
     case "$component" in ticket-web|ticket|train|satiksme|logging|tuvuma) typescript_module_needed=1 ;; esac
@@ -66,11 +65,6 @@ provision_linux() {
     else
       echo 'Managed Codex TCP deployment requires the runtime socat installer at deployment preflight.'
     fi
-  fi
-  if [[ "$native" == 1 ]]; then
-    for pair in cc:build-essential ar:binutils pkg-config:pkg-config; do
-      command -v "${pair%%:*}" >/dev/null || packages+=("${pair#*:}")
-    done
   fi
   if [[ "$pixel_runtime_needed" == 1 ]]; then
     for pair in rg:ripgrep ps:procps; do

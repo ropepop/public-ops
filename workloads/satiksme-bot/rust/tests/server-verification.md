@@ -37,6 +37,17 @@ routing checks do not prove that an ELF loads, TLS works or Riga/DST conversion
 runs in the pinned Alpine image. Perform that native-runtime acceptance before
 activation and complete the existing deployment/mirror handover.
 
+## Current database publication acceptance
+
+From this workload, run `python3 rust/tests/runtime_database.py` before an
+additive database publication. It builds the current Go server/catalog/live
+helpers once, plus the independent older Go client and old/current TypeScript
+modules in disposable storage. Original report, vote, comment, authorization,
+privacy, coordinate, identity, notification, analyzer retention and restart
+assertions remain; older-client continuity is checked against populated state.
+This current publication journey requires no Rust compiler. Its test-only module
+procedures are appended to temporary copies and must never reach production.
+
 ## Retained public runtime authorities
 
 The Cargo commands in this section and the private analyzer section run from
@@ -53,14 +64,14 @@ python3 rust/tests/catalog_runtime_e2e.py rust/target/debug/examples/catalog_pro
 python3 rust/tests/http_compat.py rust/target/debug/examples/http_probe --runtime-only
 python3 rust/tests/http_compat.py rust/target/debug/examples/http_probe --runtime-only --timezone Local
 python3 rust/tests/telegram_compat.py rust/target/debug/examples/telegram_probe
-python3 rust/tests/runtime_database.py
 cargo clippy --locked --manifest-path rust/Cargo.toml --features server --all-targets -j1 -- -D warnings
 ```
 
 These cover configuration and secret admission, real HTTP/provider contracts,
 catalog files/restart, auth/session/privacy, public bundle bytes/permissions,
-single-owner lifecycle, shutdown drain, durable outbox behavior and populated
-Go → Rust → Go database handoff. TLS peers use disposable verified certificates.
+single-owner lifecycle, shutdown drain and durable outbox behavior. The current
+populated database handoff is documented above. TLS peers use disposable verified
+certificates.
 `make catalog-test live-test` covers catalog and live-feed executable cases.
 The runtime-only option preserves the bundle/lifecycle checks without treating
 the frozen Go page HTML as the current theme/SSO contract. The populated database

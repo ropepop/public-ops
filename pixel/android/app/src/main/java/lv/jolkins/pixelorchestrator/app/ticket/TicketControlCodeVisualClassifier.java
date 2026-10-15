@@ -687,6 +687,15 @@ public final class TicketControlCodeVisualClassifier {
     return UNKNOWN;
   }
 
+  /** Reports the existing value-span rejection without retaining samples or granting input. */
+  public static boolean submitValueSpanRejected(int[] pixels) {
+    if (pixels == null || pixels.length != SUBMIT_SAMPLE_WIDTH * SUBMIT_SAMPLE_HEIGHT ||
+        !submitFrameHasStaticReadyControlCodePopup(pixels)) return false;
+    IntensityStats value = submitIntensityStats(pixels, 28, 64, 68, 72, 90, true);
+    return value.pixels >= 2 && value.columns >= 2 && value.span > 20 &&
+      value.columns <= value.maximumRow + 1;
+  }
+
   /** Returns the actually detected popup input area; no device coordinate is assumed. */
   public static String submitInputBounds(int[] pixels) {
     String state = classifySubmitLayout(pixels);

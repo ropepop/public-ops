@@ -28,6 +28,23 @@ public class TicketControlCodeVisualClassifierTest {
     return pixels;
   }
 
+  @Test public void valueSpanDiagnosticPreservesPopupAdmissionAndTargets() {
+    int[] narrow = submit(), wide = submit(), multiline = submit();
+    paint(narrow, 96, 32, 65, 40, 66, 0xff202020);
+    paint(wide, 96, 32, 65, 58, 66, 0xff202020);
+    paint(multiline, 96, 32, 65, 46, 66, 0xff202020);
+    paint(multiline, 96, 46, 66, 58, 67, 0xff202020);
+    int[][] probes = {narrow, wide, multiline};
+    for (int i = 0; i < probes.length; i++) {
+      boolean rejected = i == 1;
+      assertEquals(rejected ? "control_popup_static_ready" : "control_popup_value_ready",
+        TicketControlCodeVisualClassifier.classifySubmitLayout(probes[i]));
+      assertEquals(rejected, TicketControlCodeVisualClassifier.submitValueSpanRejected(probes[i]));
+      assertEquals("28,63,68,71", TicketControlCodeVisualClassifier.submitInputBounds(probes[i]));
+      assertEquals("62,73,84,82", TicketControlCodeVisualClassifier.submitButtonBounds(probes[i]));
+    }
+  }
+
   @Test public void enteredValueAndMeasuredPlaceholderKeepDistinctAdmissionAndTargets() {
     int[] empty = submit(), placeholder = empty.clone(), entered = empty.clone();
     paint(placeholder, 96, 32, 65, 41, 66, 0xff202020);

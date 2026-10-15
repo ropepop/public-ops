@@ -67,7 +67,6 @@ if __name__=='__main__':
  parser=argparse.ArgumentParser();parser.add_argument('binary',type=Path);parser.add_argument('--blocking',action='store_true');args=parser.parse_args()
  BINARY=args.binary.resolve();BLOCKING=args.blocking
  fixture=ROOT/'workloads/satiksme-bot/rust/tests/runtime_database.py';sys.path.insert(0,str(fixture.parent));source=fixture.read_text()
- source='\n'.join(line for line in source.split('\n') if not ('command([' in line and ("'go'" in line or "'cargo'" in line or ("'spacetime'" in line and "'build'" in line))) and 'legacy = materialize_legacy' not in line)
  start=source.index("            owner = launch([str(go)], 'go', env)");end=source.index('        finally:',start)
  source=source[:start]+'            run_cancel_fixture(d,env,launch,request,ready,catalog,sql)\n'+source[end:]
  exec(compile(source,str(fixture),'exec'),globals()|{'__name__':'__main__','__file__':str(fixture)})

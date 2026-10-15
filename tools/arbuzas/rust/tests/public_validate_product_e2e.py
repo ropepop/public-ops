@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Run the public CLI inside the existing real product/database journeys.
 
-All state, sessions, keys and providers are disposable. Original checker and
-Go sources come from Git. The Satiksme overlay changes only the fixed provider
-URL to our loopback feed; no handler, schema or validation is substituted.
+All state, sessions, keys and providers are disposable. Original checkers and
+the older Go client come from Git. The Satiksme overlay uses current Go source
+and changes only its fixed provider URL to our loopback feed; no handler, schema
+or validation is substituted.
 """
 import argparse
 import http.client
@@ -138,7 +139,6 @@ def run(workload):
         needle = '        public_incidents = request(anonymous, "/api/v1/public/incidents")'
         source = source.replace(needle, '        product_checks("train", f"http://127.0.0.1:{web_port}", directory, database, "train-runtime-fixture")\n' + needle)
     else:
-        source = '\n'.join(line for line in source.split('\n') if not ('command([' in line and 'cargo' in line and 'build' in line))
         issuer = "prefix + 'SPACETIME_OIDC_ISSUER': issuer"
         assert source.count(issuer) == 1, issuer
         feed = '            def do_GET(self):\n                body'
@@ -147,18 +147,14 @@ def run(workload):
         live = "'SATIKSME_SOURCE_GTFS_URL': '', 'SATIKSME_WEB_LIVE_SNAPSHOT_DIR': '',"
         assert source.count(live) == 1, live
         source = source.replace(live, "'SATIKSME_SOURCE_GTFS_URL': '', 'SATIKSME_WEB_LIVE_SNAPSHOT_DIR': str(d/'live'), 'SATIKSME_LIVE_VEHICLES_SOURCE_URL': f'http://127.0.0.1:{provider.server_port}/feed', 'SATIKSME_WEB_SPACETIME_DIRECT_ONLY': 'false', 'SATIKSME_WEB_LIVE_VIEWER_HEARTBEAT_ENABLED': 'true', 'SATIKSME_LIVE_TRANSPORT_POLL_BASE_SEC': '1', 'SATIKSME_LIVE_TRANSPORT_POLL_MAX_UNCHANGED_SEC': '2',")
-        needle = "            owner = launch([str(native)], 'rust', env | {key: 'process-override' for key in baked})"
+        needle = "            for program in ('satiksme-server', 'satiksme-catalog', 'satiksme-live'):"
         assert source.count(needle) == 1, needle
-        overlay = '''            overlay=rust
-            manifest=overlay/'rust/Cargo.toml'; root_dep='../../shared-rust/telegramweb'; root_text=manifest.read_text(); assert root_text.count(root_dep)==1, root_dep; manifest.write_text(root_text.replace(root_dep,str(overlay.parent/'shared-rust/telegramweb')))
-            provider_source=overlay/'rust/src/live_fetch.rs'; provider_url='https://www.saraksti.lv/gpsdata.ashx?gps'; provider_text=provider_source.read_text(); assert provider_text.count(provider_url)==1, provider_url
+        overlay = """            provider_source = current / 'internal/live/vehicles.go'
+            provider_url = 'https://www.saraksti.lv/gpsdata.ashx?gps'
+            provider_text = provider_source.read_text()
+            assert provider_text.count(provider_url) == 1, provider_url
             provider_source.write_text(provider_text.replace(provider_url, f'http://127.0.0.1:{provider.server_port}/feed'))
-            target=d/'target'; target.mkdir()
-            command(['cp', '-cR', str(ROOT/'rust/target/debug'), str(target/'debug')] if __import__('sys').platform=='darwin' else ['cp', '-a', '--reflink=auto', str(ROOT/'rust/target/debug'), str(target/'debug')])
-            command(['cargo','build','--locked','--manifest-path',str(manifest),'--features','server','-p','satiksme-catalog','-p','satiksme-server','--bin','satiksme-server','--bin','satiksme-catalog','--bin','satiksme-live','--target-dir',str(target),'-j1'], env={key: value for key, value in os.environ.items() if not key.startswith('OPS_') and not key.startswith('SATIKSME_')} | {'SATIKSME_COMMIT': '', 'SATIKSME_BUILD_TIME': '2026-10-11T00:00:01Z', 'SATIKSME_DIRTY': 'clean', 'SATIKSME_RELEASE_ID': 'release-a', 'SATIKSME_SOURCE_SHA256': 'ab' * 32})
-            native=target/'debug/satiksme-server'
-            env.update(SATIKSME_CATALOG_EXECUTABLE=str(target/'debug/satiksme-catalog'), SATIKSME_LIVE_EXECUTABLE=str(target/'debug/satiksme-live'))
-'''
+"""
         source = source.replace(needle, overlay + needle)
         needle = "            after = call('/api/v1/public/incidents/' + incident)"
         assert source.count(needle) == 1, needle

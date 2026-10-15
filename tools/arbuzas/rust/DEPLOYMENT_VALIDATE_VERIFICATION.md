@@ -4,8 +4,8 @@ The Go package supplies all eight installed configuration programs, Docker clean
 local release source/rollback commands, host mirror, local release cleanup, Netdata,
 MeshCentral renewal, the phone bridge and qBittorrent runtime checks.
 The `rust/tests` directory retains the existing process fixtures and historical
-comparisons; it contains no active operator Rust package. Tiny-VLESS retains its
-separate Rust owner until its own migration is accepted.
+comparisons; it contains no active operator Rust package. Tiny-VLESS uses its
+separate current Go producer.
 Use the shared [deployment runbook](../../../docs/runbooks/KITTY_GRATION_DOCKER.md)
 for production operations. This reference describes repeatable checks and their
 limits; it is not a claim about the currently installed release.
@@ -78,12 +78,19 @@ python3 tools/example.invalid/rust/tests/deployment_pure_policy_e2e.py tools/exa
 python3 tools/example.invalid/rust/tests/deployment_upload_e2e.py tools/example.invalid/go/bin/arbuzas-deployment-validate-native --deploy tools/example.invalid/deploy.sh
 python3 -B tools/example.invalid/rust/tests/public_validate_e2e.py tools/example.invalid/go/bin/arbuzas-public-validate-native
 bash tools/cloud/setup.sh infra
+# The real product/database journeys also need their current workload dependencies.
+bash tools/cloud/setup.sh train
+bash tools/cloud/setup.sh satiksme
 source tools/cloud/env.sh
 "$CLOUD_PYTHON_ENV/bin/python3" -B tools/example.invalid/test_train_public_transport.py
 "$CLOUD_PYTHON_ENV/bin/python3" -B tools/example.invalid/rust/tests/public_validate_product_e2e.py tools/example.invalid/go/bin/arbuzas-public-validate-native train
 "$CLOUD_PYTHON_ENV/bin/python3" -B tools/example.invalid/rust/tests/public_validate_product_e2e.py tools/example.invalid/go/bin/arbuzas-public-validate-native satiksme
 python3 tools/example.invalid/rust/tests/public_bundle_cleanup_e2e.py tools/example.invalid/go/bin/arbuzas-deployment-validate-native --deploy tools/example.invalid/deploy.sh --locked
 ```
+
+The Satiksme product and bundle-lock journeys use the current Go runtime and
+canonical TypeScript module with disposable state. Historical checker assertions
+and the older Go client remain independent references; no Rust compiler is needed.
 
 Live-Docker, real-SSH and Linux root/mount-namespace fixtures require explicitly
 owned disposable containers, mounts and state. Never run fixed-path entrypoint,

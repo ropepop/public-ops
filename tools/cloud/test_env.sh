@@ -163,7 +163,7 @@ if os.environ.get('FIXTURE_LINUX')=='1':
 if name=='python3': os.execv(%r,[%r,*sys.argv[1:]])
 if '--version' in sys.argv or 'version' in sys.argv: print('fixture version')
 ''' % (sys.argv[2], sys.argv[2], sys.argv[2])
-for name in ['git','python3','make','curl','jq','openssl','node','npm','cargo','rustc','rustup','cc','ar','pkg-config','cmake','go','docker','spacetime','wasm-opt','tailscale','tailscaled','id','sudo','dpkg-deb','apt-get','xz','sshd']:
+for name in ['git','python3','make','curl','jq','openssl','node','npm','cargo','rustc','rustup','cmake','go','docker','spacetime','wasm-opt','tailscale','tailscaled','id','sudo','dpkg-deb','apt-get','xz','sshd']:
     tool=directory/name
     tool.write_text(program)
     tool.chmod(0o755)
@@ -243,7 +243,7 @@ PY
 done
 # Without a usable sshd, setup extracts the pinned official server privately;
 # the apt double rejects installing the server package and its maintainer scripts.
-cp "$fixture/bin/cc" "$fixture/bin/cmake"
+cp "$fixture/bin/git" "$fixture/bin/cmake"
 rm -f "$fixture/bin/sshd"
 sshd_root="$fixture/home/example/share/ops-cloud/openssh-server-9.6p1-3ubuntu13.19"
 sshd_launcher="$fixture/home/example/bin/sshd"

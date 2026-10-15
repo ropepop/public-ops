@@ -105,8 +105,11 @@ Database publication is separate from the Docker deployment. Publish to the
 explicit configured server and database with `--delete-data=never`; never reset
 the database for this additive update. Before publishing, run
 `python3 rust/tests/runtime_database.py` from this workload. It upgrades a populated
-disposable baseline database, checks reports/votes/comments and saved positions,
-then verifies persistence and older-client compatibility after restart.
+disposable baseline database with the canonical TypeScript module and current Go
+server/catalog/live helpers, checks reports/votes/comments and saved positions,
+then verifies persistence and older Go client compatibility after restart. All
+programs and module bundles are built on this machine into disposable storage;
+this publication check does not compile Rust or use live credentials.
 
 ## Private analyzer operations
 

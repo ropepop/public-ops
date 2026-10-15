@@ -69,7 +69,7 @@ identity. Package the existing pinned executables with `package_runtime_bundle.s
 --platform-only`, then `package_component_release.sh --component ssh|vpn`; deploy
 SSH first and verify authenticated access before Tailscale. The direct installer
 accepts `--skip-build --install-apk` for the independently verified APK; high-level
-`redeploy.sh --skip-build` does not install it. Explicit `--profile fast` avoids
+`redeploy.sh --skip-build` without `--apk` does not install it. Explicit `--profile fast` avoids
 force-stop/log reset while SSH/VPN retain their full readiness checks. Do not use
 bootstrap merely to exercise this migration, and do not intentionally break
 production access to test rollback. Interruption, failed readiness and retention

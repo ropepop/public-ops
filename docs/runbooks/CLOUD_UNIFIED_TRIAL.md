@@ -6,6 +6,50 @@ This table preserves measured outcomes, including failures. Passing a source che
 
 ## Current proof and targets
 
+### Current portability checks and bounded repairs
+
+The adopted source removes the final two owned C test producers and their unused
+host compiler provisioning. Existing process-retention and privileged-installation
+assertions are unchanged. The host-mirror convenience check also stops invoking
+a deleted Cargo manifest. Current Kontrole database publication, product security
+and cancellation checks use Go and TypeScript, retaining all 83 original Python
+assertions; historical Rust comparisons remain optional.
+
+| October 15 operation | Mac seconds | Cursor seconds | Scope/result |
+| --- | ---: | ---: | --- |
+| Adopted Android scoped check | 74.664775 | Not measured | Passed; 1,186 app test cases and 22 cleanup cases, existing credential owner |
+| Adopted Satiksme scoped check | 9.839227 | Not measured | Passed, 02:37:43–02:37:53Z; generated tracked assets unchanged |
+| Adopted automation scoped check | 14.336335 | Not measured | Passed, 02:37:43–02:37:58Z; actual repository provenance fixtures |
+| Documentation links | 0.281910 | Not measured | Passed; 43 local links in seven changed documents |
+| Repaired mirror convenience fixture | 25.033613 | Not measured | Private candidate; 160 unchanged comparisons and existing interruption/permission cases |
+| Current populated database publication/restart | 10.074353 | Not measured | Private candidate; 55 unchanged assertions and 41 HTTP journeys |
+| Current product security/privacy fixture | 10.268441 | Not measured | Private candidate; 12 unchanged assertions, bad-response and anonymous-access cases |
+| Current bundle cancellation/recovery fixture | 22.920493 | Not measured | Private candidate; 16 unchanged assertions, real publication/restart and cancellation |
+| Go access-release fixture | 3.578424 | Not measured | Private Mac candidate; full existing fixture |
+
+The new Go executable witnesses compiled on the active Mac in 9.952601 seconds.
+Their actual Linux ARM64 runtime proof took 0.505666 seconds, covering `/proc`
+generation retention and real privileged/unprivileged identities without a Linux
+compiler. This is separate from the pending full native Cursor infrastructure
+fixture. All 79 original access/installation assertion expressions are retained.
+
+The publication journey first failed in 39.595 seconds because the Go incident
+response dropped `sightingLocation`. Restoring its existing optional public field
+passed the retained rounded-location and hidden-position checks; no database or
+API permission change was made. Live deployment remains pending. The broken
+mirror baseline failed in 2.573839 seconds before its two-line correction.
+Private fixture preparation failures (toolchain verification, staging imports,
+missing Git metadata and command-guard setup) are not passing measurements; the
+actual adopted automation profile resolves the private Git-metadata limitation.
+
+Android now emits one private fixed-category diagnostic after a completed
+post-typing visual wait. It records no code, image or coordinates and changes no
+input, timing or Submit authority. Its existing classifier test and negative
+control passed. The eight-digit live failure remains unresolved until the signed
+release and a fresh guarded request identify the cause. No phone installation or
+physical action occurred during these source checks. These clocks are not a
+matched cloud comparison or a completed deployment journey.
+
 ### Kontrole Go and Tuvumā file-package release
 
 The current Kontrole/Tuvumā component release remains `20261014T225732Z`, clean source `f02e422f`,

@@ -605,6 +605,12 @@ cleanup retains the checkpoint and blocks later input. Startup and service
 replacement fail closed on an unresolved keyboard ownership marker. Private
 signatures cannot authorize replay after their helper epoch changes.
 
+Each completed post-typing visual-proof wait records one bounded operational
+outcome: capture availability, fixed classification or existing value-span
+rejection, agreeing-pair completion and target presence. Details contain only
+existing numeric/boolean fields; no digits, pixels, coordinates or signatures.
+These observations neither establish input focus nor authorize Submit.
+
 ### Result Vs Cleanup
 
 The product result and cleanup are separate decisions. ViVi control-code delivery is final once `ticket_remote` accepts requester-browser capture proof for the active request, and the browser may send that proof only after its decoded image passes the two-frame visible-paint check. Cleanup is allowed only after browser proof, explicit close acknowledgement, or a named browser-capture failure. Pixel runs the long ViVi generation job off its direct Spacetime command worker so browser-capture acknowledgements can be consumed while the phone result is held. `ticket_remote` keeps publishing that acknowledgement until Pixel reports cleanup, because a successful database write is not treated as phone receipt. Cleanup failure after accepted browser capture records attention-needed state instead of delaying, revoking, or renaming the already accepted request. A generic `raw_ticket` label or a changed rotating Aztec is never promoted into success: the result requires the causal Submit transition plus two matching probes of the stable generated code, digits strip, and result X; that freshly re-proved X is the only cleanup tap after browser acknowledgement.

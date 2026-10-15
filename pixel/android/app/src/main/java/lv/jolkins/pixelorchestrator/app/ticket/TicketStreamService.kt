@@ -7125,11 +7125,33 @@ class TicketStreamService : Service() {
       val current = probeId?.let {
         waitForFreshControlCodeVisualProbe(started, it, CONTROL_CODE_SUBMIT_VISUAL_PROBE_WAIT_MILLIS)
       }
+      fun recordProof(proved: Boolean) {
+        if (!afterTyping) return
+        val state = when {
+          probeId == null -> "capture_unavailable"
+          current == null -> "capture_missing"
+          current.valueSpanRejected -> "value_span_rejected"
+          current.result == TicketControlCodeVisualClassifier.CONTROL_POPUP_STATIC_READY -> "static_ready"
+          current.result == TicketControlCodeVisualClassifier.CONTROL_POPUP_VALUE_READY -> "value_ready"
+          current.result == TicketControlCodeVisualClassifier.CONTROL_POPUP_KEYBOARD_READY -> "keyboard_ready"
+          else -> "unknown"
+        }
+        recordTicketEvent("control_code_submit_visual_$state",
+          "count=${attempt + 1} available=${probeId != null} complete=$proved " +
+            "popup_input_present=${current?.inputBounds != null} popup_submit_present=${current?.submitBounds != null}")
+      }
       if (afterTyping && (probeId == null ||
-          current?.result == TicketControlCodeVisualClassifier.CONTROL_POPUP_KEYBOARD_READY)) return null
+          current?.result == TicketControlCodeVisualClassifier.CONTROL_POPUP_KEYBOARD_READY)) {
+        recordProof(false)
+        return null
+      }
       // One pair proves the state and exact targets for either the bounded retype
       // or submission; neither uses geometry retained from before typing.
-      if (proof.observe(current, requireGeometry)) return current
+      if (proof.observe(current, requireGeometry)) {
+        recordProof(true)
+        return current
+      }
+      if (attempt + 1 == samples) recordProof(false)
       if (attempt + 1 < samples) delay(if (afterTyping) CONTROL_CODE_SUBMIT_VISUAL_SAMPLE_GAP_MILLIS
         else CONTROL_CODE_FAST_POLL_MILLIS)
     }
