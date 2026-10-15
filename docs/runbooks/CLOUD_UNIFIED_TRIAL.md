@@ -61,7 +61,7 @@ assertions; historical Rust comparisons remain optional.
 | Complete Android scoped check before provenance packaging | 63.493362 | 92.969834 | Both passed; 1,188 app cases and 22 cleanup cases; same Android inputs, cache/Java/host differences remain |
 | Resource-packaged Android scoped check | 61.085546 | 74.260832 | Both passed; 1,188 app cases and 22 cleanup cases each; first affected variant compilation is included |
 | Native-compressed Android scoped check | 55.909531 | 60.281933 | Both passed; 1,188 app cases and 22 cleanup cases each; warm inputs, Mac core test output reused |
-| Already-ready permission POC runtime check | 282.938566 | Not measured | Passed once; all 42 runtime fixture owners and 26 actual cleanup comparisons; no APK build |
+| Rejected already-ready permission POC runtime check | 282.938566 | Not measured | Source checks passed, but subsequent cloud deployment failed final input readiness; shortcut withdrawn |
 | Adopted Satiksme scoped check | 9.839227 | Not measured | Passed, 02:37:43–02:37:53Z; generated tracked assets unchanged |
 | Adopted automation scoped check | 14.336335 | 9.946155 | Both passed; actual repository provenance fixtures; single warm observations |
 | Adopted infrastructure scoped check | Not measured | 288.717454 | Passed on actual Linux AMD64, 02:47:19–02:52:07Z; not compilation-only time |
@@ -410,8 +410,18 @@ The existing permission fixture failed on the old owner for the intended rewrite
 regression and passed after the change in 1.074817s. One `pixel-runtime` profile
 then passed at 11:19:49.867108–11:24:32.805923Z in 282.938566s, exit 0, covering
 all 42 fixtures and 26 cleanup comparisons. No dependency setup or APK compilation
-was needed. Actual cloud timing remains pending; an unready attempt gains the
-existing readiness reads, so a speed improvement is not yet claimed.
+was needed. The subsequent cloud installation on clean `92057ff3` failed at
+11:33:19–11:35:33Z in 133.300709s, exit 1, run `20261015T113325Z-3633`.
+The exact 17,466,114-byte APK was installed, with approved signer, fresh artifact
+`SUCCESS` and all 17 assets current, but the final enabled-and-bound input gate
+failed. Its permission phase was 7.471s; this is a failed deployment, not a speed
+win. Passive observation at 11:39:15Z found input ready again without repair,
+which does not erase that failure or establish its cause. The shortcut was
+withdrawn and the host owner restored byte-for-byte to accepted `2508370d`.
+One five-line addition to the existing fixture now requires fresh installations
+to refresh the grants even when input initially appears ready: it failed on the
+shortcut and passed on the restored owner in 0.732633s. Recovery and the final
+runtime check remain pending at this checkpoint.
 
 The existing Ticket SDK producer then passed independently on both machines
 with installed dependencies and no downloads. Mac ran at 09:07:50–09:07:51Z;

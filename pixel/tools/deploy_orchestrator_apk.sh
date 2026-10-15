@@ -890,10 +890,7 @@ PY
   }
 
   for attempt in 1 2 3; do
-    if pixel_transport_root_shell "cmd appops set ${PKG} ACCESS_RESTRICTED_SETTINGS allow" >/dev/null &&
-      phone_automation_permissions_ready; then
-      return 0
-    fi
+    pixel_transport_root_shell "cmd appops set ${PKG} ACCESS_RESTRICTED_SETTINGS allow" >/dev/null || true
 
     current="$(pixel_transport_root_shell "settings get secure enabled_accessibility_services" 2>/dev/null | tr -d '\r' | sed -n '1p')"
     next="$(merge_enabled_service_component "${current}" "${accessibility_component}")"
