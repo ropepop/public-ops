@@ -37,8 +37,18 @@ live-client-build:
 build:
 	./scripts/build.sh native "$(CURDIR)/bin"
 
+ifeq ($(shell GOTOOLCHAIN=go1.27.2 GOENV=off CGO_ENABLED=0 GOFLAGS= GOWORK=off GOOS= GOARCH= GOAMD64=v1 go env GOHOSTOS GOHOSTARCH),linux amd64)
+linux: build
+	mkdir -p "$(CURDIR)/bin/linux-amd64"
+	@set -e; for program in satiksme-server satiksme-catalog satiksme-live satiksme-analyzer satiksme-mtproto satiksme-chat-analyzer-session; do \
+	  tmp=$$(mktemp "$(CURDIR)/bin/linux-amd64/$$program.XXXXXX") || exit $$?; \
+	  trap 'rm -f "$$tmp"' EXIT; \
+	  cp -p "$(CURDIR)/bin/$$program" "$$tmp" && mv -f "$$tmp" "$(CURDIR)/bin/linux-amd64/$$program" || exit $$?; \
+	done
+else
 linux:
 	./scripts/build.sh linux "$(CURDIR)/bin/linux-amd64"
+endif
 
 runtime-owner-test: build
 	python3 ./rust/tests/http_compat.py --program "$(CURDIR)/bin/satiksme-server"

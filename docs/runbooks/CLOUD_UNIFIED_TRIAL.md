@@ -19,8 +19,10 @@ private credentials, session and persistent lock keep their original boundaries.
 | --- | ---: | ---: | --- |
 | Satiksme setup after source retirement, warm | 1.412846 | 1.216923 | Existing owner; no Rust/WASM/CMake requirement |
 | First current-toolchain Satiksme setup | Not measured | 5.094801 | Cursor includes the Go 1.27.2 download; not a warm comparison |
-| Complete current Satiksme check | 9.081683 | 122.279112 | Both passed; Mac warm, Cursor's first Go 1.27.2 profile; warm cloud profile remains unmeasured |
-| Six native and six Linux program builds, cached | 8.126722 | 3.599834 | Same consumed source and Go 1.27.2; whole ordinary command; single observations |
+| Earlier complete Satiksme check | 9.081683 | 122.279112 | Both passed; Mac warm, Cursor's first Go 1.27.2 profile |
+| Latest Satiksme check after matching-platform Make change | 9.650506 | Not measured | Mac passed; current warm cloud profile remains unmeasured |
+| Earlier six native and six Linux program builds, cached | 8.126722 | 3.599834 | Same consumed source and Go 1.27.2; whole ordinary command; single observations |
+| Latest ordinary native/Linux program build | 7.129690 | Not measured | Actual Mac built six Mach-O ARM64 and six ELF AMD64 programs; matching Linux reuse is not yet an application timing |
 | First current-toolchain native and Linux build | Not measured | 51.932238 | No downloads reported; cold compiler-cache explanation is inferred |
 | Combined standard deployment | 76.680966 | Not measured | Four selected services; 35,772,021-byte archive; all checks passed |
 | Artifact build | 7.852 | Not measured | Nested phase; two logical app packages |
@@ -75,6 +77,15 @@ Docker process and clean checkout were preserved, and owned fixtures were
 removed. This measurement did not deploy, publish Git changes or perform phone
 actions. The first profile and first build remain separate startup observations;
 they do not establish warm development-check parity.
+
+The matching-platform Make change removes six redundant compiler invocations
+from combined native/Linux builds on Linux AMD64. Its private producer proof
+used actual Go1.27.2 and real Linux executables with simulated host selection:
+twelve calls became six, retaining exact bytes, all five release facts and
+permissions. Actual Mac cross-build behavior and compiler/copy failure protection
+passed. The adopted Mac scoped check and ordinary application build passed in
+9.650506 and 7.129690 seconds. The fresh deployment producer remains unchanged;
+this is a development-build improvement, not a measured deployment speedup.
 
 ### Tiny Go release and native readiness
 
@@ -265,8 +276,30 @@ temporary connections closed, accepted identities remained equal and Ticket
 stayed healthy. No production history cleanup, app restart or phone input ran.
 The first 47.986-second attempt hit an undersized timeout after three cases;
 it remains incomplete, with cleanup proved before the corrected isolated run.
-Keyboard entry/restoration and physical brightness/calibration remain unverified;
-unused phone comparison source is retained until its own acceptance completes.
+Physical brightness/calibration and the complete code-length range remain
+unverified; unused phone comparison source is retained until its own acceptance
+completes.
+
+One eight-digit code-only request failed with `control_code_submit_target_unproved`
+after a 16.711-second phone-owner run. Android input completion did not prove
+that the field consumed the digits. Submit was withheld, no result was generated,
+cleanup completed and the original ticket returned ready. The request was not
+replayed. Source review found matching commands, timing and guards in the original
+C, retained Rust and current Go helper; it cannot distinguish missed focus from
+post-entry visual recognition in that past request.
+
+After the failure conclusively settled, one separately admitted four-digit POC
+passed through the existing signed-in Brave UI: exact requester presentation,
+matching result/capture frame pair, browser acknowledgement and completed cleanup.
+The phone-owner duration was 18.246 seconds; its operational cleanup event was
+19.187 seconds after request start. First input to browser acknowledgement took
+9.009 seconds and acknowledgement to cleanup took 6.978 seconds on phone uptime;
+the first UI result observation was at most 20.960 seconds, an observation bound
+rather than exact display latency. Installed APK/helpers remained byte-identical,
+the cleanup checkpoint cleared, protection released and the original fresh ticket
+was ready after local dismissal. This proves ordinary live Go entry/result/cleanup,
+not the failed eight-digit boundary, physical brightness or the full 2–8 range.
+No software update, registration, instrumentation or uncertain replay occurred.
 
 The fresh read-only Codex diagnostic at 00:32:42Z found a running, connected
 environment (revision147), 4,138,786,816 available bytes and 1,487,460 free
