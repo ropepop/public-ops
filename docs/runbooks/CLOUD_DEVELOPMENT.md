@@ -116,8 +116,10 @@ existing Start hook owns its daemon; the protected keyboard gate keeps its
 separate prerequisites. Source checks do not prove deployment readiness or timing
 parity.
 
-Codex's socat prerequisite uses the managed runtime skill installer. The
-resource-only fallback, `tools/cloud/ensure-socat.sh`, is the supplied
+Codex prepares missing socat at deployment preflight, after validating managed
+TCP admission; source setup does not require forwarding tools. The prerequisite
+uses the managed runtime skill installer. The resource-only fallback,
+`tools/cloud/ensure-socat.sh`, is the supplied
 cloud-environment 0.1.2 installer copied on October 7, 2026. Keep it aligned
 with that provider installer; remove it when supported executors expose the
 plugin filesystem. Installing socat does not grant TCP access.

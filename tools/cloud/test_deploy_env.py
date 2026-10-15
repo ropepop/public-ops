@@ -491,6 +491,63 @@ else:
         assert 'Cursor network diagnostic: ' not in result.stdout + result.stderr
         restored()
 
+    # Codex prepares its forwarding tool only after admission, without exposing
+    # credentials to an installer or touching an existing maintained executable.
+    policy = root / 'socat-network-policy.json'
+    original_sources = {path: path.read_text() for path in [adapter, repo / 'tools/cloud/env.sh']}
+    for path, text in original_sources.items():
+        path.write_text(text.replace('/etc/codex/network-policy.json', str(policy)))
+    skill = root / 'runtime-skill/scripts'; skill.mkdir(parents=True)
+    install_report = root / 'socat-installs'
+    installer = skill / 'ensure-socat.sh'
+    installer.write_text('''#!/usr/bin/env bash
+set -euo pipefail
+[[ -z "${!OPS_@}${ARBUZAS_TICKET_REMOTE_SERVICE_EVENT_TOKEN+x}" ]] || { echo 'Installer inherited credentials' >&2; exit 1; }
+printf 'install\\n' >> "$SOCAT_INSTALL_REPORT"
+printf '%s\\n' "$SOCAT_EXECUTABLE"
+''')
+    fallback = repo / 'tools/cloud/ensure-socat.sh'
+    fallback.write_text('#!/bin/sh\nexit 81\n')
+    # Omit only Socat from this disposable PATH; system installations cannot
+    # accidentally satisfy the cold-path proof on another developer machine.
+    codex_bin = root / 'codex-bin'; codex_bin.mkdir()
+    for name in ['bash', 'python3', 'ssh', 'uname', 'mkdir', 'rm', 'chmod', 'mktemp', 'cp', 'cat', 'sleep', 'ssh-keygen']:
+        executable = bin_dir / name
+        (codex_bin / name).symlink_to(executable if executable.exists() else shutil.which(name))
+    tool = bin_dir / 'socat'
+    tool_before = (tool.read_bytes(), tool.stat().st_mode, tool.stat().st_mtime_ns)
+    installed = home / '.local/bin/socat'
+    prerequisite_env = {'RUNTIME_SKILL_DIR': str(skill.parent), 'CODEX_HOME': str(root / 'empty-codex'),
+                        'SOCAT_INSTALL_REPORT': str(install_report), 'SOCAT_EXECUTABLE': str(tool),
+                        'ARBUZAS_TICKET_REMOTE_SERVICE_EVENT_TOKEN': 'disposable-service-event-marker', 'CHECK_ONLY': '1'}
+    try:
+        policy.write_text(json.dumps({'vpn_configured': True, 'tcp_network_access': {'ip_ranges': ['192.0.2.1/32']}}))
+        result = invoke('pixel', provider='codex', operation='check', extra=prerequisite_env)
+        assert result.returncode == 0 and not install_report.exists(), 'Existing Socat unexpectedly ran an installer: ' + result.stderr
+        restored()
+        cold_env = prerequisite_env | {'PATH': str(codex_bin)}
+        result = invoke('pixel', provider='codex', operation='check', extra=cold_env)
+        assert result.returncode == 0, 'Cold Codex deployment did not prepare maintained Socat: ' + result.stderr
+        assert install_report.read_text().splitlines() == ['install'], 'Maintained installer did not own cold preparation'
+        assert installed.is_file() and not installed.is_symlink() and stat.S_IMODE(installed.stat().st_mode) == 0o755 and installed.stat().st_uid == os.getuid()
+        assert subprocess.run([str(installed)], env=env, capture_output=True).returncode == 0, 'Installed Socat wrapper cannot execute its maintained runtime'
+        restored()
+        result = invoke('pixel', provider='codex', operation='check', extra=cold_env)
+        assert result.returncode == 0 and install_report.read_text().splitlines() == ['install'], 'Warm Codex deployment repeated installation'
+        restored()
+        installed.unlink()
+        policy.write_text(json.dumps({'vpn_configured': True, 'tcp_network_access': {'ip_ranges': []}}))
+        result = invoke('pixel', provider='codex', operation='check', extra=cold_env)
+        assert result.returncode != 0 and 'Codex VPN/TCP grants are unavailable' in result.stderr
+        assert install_report.read_text().splitlines() == ['install'] and not ssh_started.exists() and not installed.exists(), 'Unadmitted deployment ran installation or SSH'
+        restored()
+        assert (tool.read_bytes(), tool.stat().st_mode, tool.stat().st_mtime_ns) == tool_before, 'Existing Socat was modified'
+    finally:
+        installed.unlink(missing_ok=True)
+        policy.unlink(missing_ok=True)
+        for path, text in original_sources.items(): path.write_text(text)
+    print('Codex prerequisite: cold/warm maintained tool, clean installer environment and admission before installation passed.')
+
     # Run the real cleanup on owned Unix sockets even where cloud admission is
     # Linux-only. The master reports graceful exit or the retained signal fallback.
     owner = adapter.read_text()

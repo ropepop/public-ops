@@ -45,27 +45,6 @@ provision_linux() {
   done
   if [[ "$brave" == 1 && "$managed_codex" == 1 ]] && ! command -v certutil >/dev/null; then packages+=(libnss3-tools); fi
   if [[ "$container_needed" == 1 ]] && ! command -v docker >/dev/null; then packages+=(docker.io); fi
-  if [[ "$managed_codex" == 1 ]] && ! command -v socat >/dev/null; then
-    local installer="${RUNTIME_SKILL_DIR:+$RUNTIME_SKILL_DIR/scripts/ensure-socat.sh}" candidate
-    if [[ -z "$installer" ]]; then
-      for candidate in "${CODEX_HOME:-$HOME/.codex}"/plugins/cache/openai-curated-remote/cloud-environment/*/skills/runtime/scripts/ensure-socat.sh; do
-        if [[ -f "$candidate" ]]; then installer="$candidate"; break; fi
-      done
-    fi
-    # Resource-only Codex sessions have no plugin filesystem to discover.
-    [[ -n "$installer" ]] || installer="$ROOT/tools/cloud/ensure-socat.sh"
-    if [[ -f "$installer" ]]; then
-      local socat_executable
-      socat_executable="$(bash "$installer")"
-      mkdir -p "$HOME/.local/bin"
-      # The provided wrapper resolves its libraries relative to its own path.
-      rm -f "$HOME/.local/bin/socat"
-      printf '#!/usr/bin/env bash\nexec %q "$@"\n' "$socat_executable" > "$HOME/.local/bin/socat"
-      chmod 0755 "$HOME/.local/bin/socat"
-    else
-      echo 'Managed Codex TCP deployment requires the runtime socat installer at deployment preflight.'
-    fi
-  fi
   if [[ "$pixel_runtime_needed" == 1 ]]; then
     for pair in rg:ripgrep ps:procps; do
       command -v "${pair%%:*}" >/dev/null || packages+=("${pair#*:}")

@@ -77,8 +77,8 @@ assertions; historical Rust comparisons remain optional.
 The new Go executable witnesses compiled on the active Mac in 9.952601 seconds.
 Their actual Linux ARM64 runtime proof took 0.505666 seconds, covering `/proc`
 generation retention and real privileged/unprivileged identities without a Linux
-compiler. This is separate from the pending full native Cursor infrastructure
-fixture. All 79 original access/installation assertion expressions are retained.
+compiler. The full native Cursor infrastructure check subsequently passed as
+recorded above. All 79 original access/installation assertions are retained.
 Cursor received clean shared `1b989a4d` and kept its existing Docker process
 PID 2436/default context, model, caches and environment. No dependencies were
 installed. Its access fixture retained the original incomplete-`/proc`-view guard.
@@ -90,8 +90,8 @@ The correction retains the original shell/assembly references and all 58
 assertions, selecting only the four historical compiler inputs from the final
 legacy tree `92f6435f518914a7273669164ef6898a156bf547`. All seven historical
 file reads pass. The ordinary history-preparation owner receives that immutable
-revision when absent. The full direct Linux fixture still needs its corrected
-run; the already-passing infrastructure profile is not repeated for this pin.
+revision when absent. The corrected direct Linux runs are recorded below;
+the already-passing infrastructure profile was not repeated for this pin.
 The corrected direct run at 07:41:55–07:42:05Z failed in 9.223873 seconds at case
 18, `rollback-write-failure`; the first 17 cases completed, including the Go
 privilege witness, while the final four did not run. Its native helper is
@@ -114,7 +114,7 @@ and temporary directories were absent after cleanup. No other profile repeated.
 The publication journey first failed in 39.595 seconds because the Go incident
 response dropped `sightingLocation`. Restoring its existing optional public field
 passed the retained rounded-location and hidden-position checks; no database or
-API permission change was made. Live deployment remains pending. The broken
+API permission change was made. The accepted live release is recorded below. The broken
 mirror baseline failed in 2.573839 seconds before its two-line correction.
 Private fixture preparation failures (toolchain verification, staging imports,
 missing Git metadata and command-guard setup) are not passing measurements; the
@@ -203,6 +203,46 @@ edit, alternate tunnel, daemon/context change or production action occurred.
 The grant is turn-scoped and does not configure a managed destination. Native
 build/development measurements can now proceed through the supported grant;
 normal server delivery still needs its policy owner.
+
+The clean `19087b6` source was then received through guarded sync with zero
+local divergence. Its first scoped Satiksme setup failed before dependency
+provisioning: `tools/cloud/ensure-socat.sh:16` could not create the runtime cache
+under the read-only `/home/example/.cache/cloud-environment`. That setup attempted
+to prepare a deployment-only TCP helper even for a development profile. The
+correction moves preparation to its existing deployment owner, after managed
+TCP admission and before credentials are loaded. Source setup no longer needs
+forwarding tools; provider-owned cache access and destination admission remain
+deployment prerequisites.
+
+| Actual Codex attempt | UTC start | Seconds | Exit/result |
+| --- | --- | ---: | --- |
+| Scoped Satiksme setup | 08:13:09.889844339Z | 0.033202 | 1; deployment-helper cache creation failed before build dependencies |
+| Scoped Satiksme check | 08:14:27.674630340Z | 0.142782 | 2; five shared-web cases passed, then unsuitable `go` command |
+| Ordinary native/Linux build | 08:14:54.782490126Z | 0.055532 | 2; stopped before compilation |
+
+The selected `/usr/bin/go` rejected `version`, `env`, `test` and `build` with
+`Go: Unknown option`; its binary identity was not inspected. No compiler result
+or six-program artifact generation was established. These are failed preparation
+attempts, not valid speed comparisons. All commands are terminal and source
+remains clean. No cache relocation, manual directory/policy change, extra grant,
+denied destination probe, server or phone action occurred. Workspace availability
+was 4,125,483,008 bytes and 1,486,475 inodes at handover.
+
+The bounded setup/deployment correction passed its required Mac checks once:
+
+| Correction verification | Seconds | Result |
+| --- | ---: | --- |
+| Automation profile | 13.951307 | Passed, 08:29:47–08:30:00Z |
+| Infrastructure profile | 215.156925 | Passed, 08:30:07–08:33:43Z; includes the existing deployment fixture |
+| Logging profile | 22.745915 | Passed, 08:33:48–08:34:11Z |
+| Documentation links | 0.313688 | Passed; shell syntax, Python parse and whitespace checks also passed |
+
+The deployment fixture exercised cold and warm preparation, retained an existing
+maintained executable unchanged, checked the installer's credential-free
+environment and refused unadmitted deployment before installation or SSH. Its
+original cold case failed before the fix and passed afterward. No new helper,
+cache location, configuration flag or dependency was introduced. These are
+verification clocks; corrected native Codex setup/build still needs its own run.
 
 ### Kontrole Go and Tuvumā file-package release
 
