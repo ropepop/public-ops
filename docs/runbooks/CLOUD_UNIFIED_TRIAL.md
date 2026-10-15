@@ -62,6 +62,8 @@ assertions; historical Rust comparisons remain optional.
 | Resource-packaged Android scoped check | 61.085546 | 74.260832 | Both passed; 1,188 app cases and 22 cleanup cases each; first affected variant compilation is included |
 | Native-compressed Android scoped check | 55.909531 | 60.281933 | Both passed; 1,188 app cases and 22 cleanup cases each; warm inputs, Mac core test output reused |
 | Rejected already-ready permission POC runtime check | 282.938566 | Not measured | Source checks passed, but subsequent cloud deployment failed final input readiness; shortcut withdrawn |
+| Restored permission-owner runtime check | Not repeated | 189.631827 | Passed once on `d98fdf6a`; 42 fixture files and 27 Linux cleanup comparisons; accepted original driver and added regression fixture |
+| Rejected permission POC focused fixture | 1.074817 | 0.461276 | Both source checks passed; subsequent cloud final input failure remains a failure |
 | Adopted Satiksme scoped check | 9.839227 | Not measured | Passed, 02:37:43–02:37:53Z; generated tracked assets unchanged |
 | Adopted automation scoped check | 14.336335 | 9.946155 | Both passed; actual repository provenance fixtures; single warm observations |
 | Adopted infrastructure scoped check | Not measured | 288.717454 | Passed on actual Linux AMD64, 02:47:19–02:52:07Z; not compilation-only time |
@@ -72,11 +74,13 @@ assertions; historical Rust comparisons remain optional.
 | Signed Android APK before provenance packaging | 13.061820 | 18.048017 | Both passed; earlier Cursor observation 37.656912 retained below; fresh Cursor baseline `e9d2a172`; Java/provenance/cache/host differ |
 | Resource-packaged signed Android APK, two warm builds | 6.084969 / 5.096231 | 7.789351 / 7.275369 | All passed; fresh automatic identities, unchanged compiled-code bytes within each pair, approved signer; host/Java/cache differences remain |
 | Native-compressed signed Android APK, two warm builds | 4.883710 / 5.068162 | 7.446760 / 7.182666 | All passed; 54.64% smaller, unchanged decompressed payload and approved signer; actual cloud installation passed below |
+| Later native-compressed signed APK recovery inputs | 6.855225 | 8.164858 | Both passed on `92057ff3`; Mac access-wrapper versus direct cloud builder; fresh provenance, 951 unchanged entries; Mac dirty true, cloud clean; host/cache differences remain |
 | Current Ticket SDK TypeScript bundle | 0.979238 | 1.978835 | Both passed on `7ee07b5e`, Node26.9.0/npm11.19.1; identical 252,443-byte executable bundle |
 | Separate SDK bundle syntax check | 0.039527 | 0.031785 | Both passed; separate clocks, not part of the producer timing |
 | Current standard SDK-only deployment | Not measured | 256.539850 | Passed once on `7ee07b5e`; includes due daily maintenance; earlier Mac/Cursor release clocks remain historical below |
 | Scoped signed APK deployment | 31.791051 | 220.355898 | Both passed; Mac diagnostic APK versus later Cursor resource APK, different routes/artifacts; included install phases 6.827 / 134.021 s |
-| Native-compressed signed APK deployment | Not measured | 141.501620 | Passed once on `e5d81c9a`; exact installed APK, fresh artifact result and 17 fresh Ticket assets; combined install phase 65.881 s |
+| Native-compressed signed APK deployment | 38.041992 | 141.501620 | Both passed; Mac recovery driver `d98fdf6a`/APK `92057ff3` versus cloud `e5d81c9a`; different provenance/routes/caches, not controlled parity; combined install 4.939 / 65.881 s |
+| Rejected permission-shortcut APK deployment | Not measured | 133.300709 | Failed on `92057ff3` despite successful package installation and artifact result; final input readiness false; not a speed win |
 | Fresh eight-digit phone owner / operational cleanup | 17.296 / 18.262 | Not measured | Successful exact result/frame acknowledgement and completed cleanup; separate overlapping clocks |
 | Documentation links | 0.281910 | Not measured | Passed; 43 local links in seven changed documents |
 | Repaired mirror convenience fixture | 25.033613 | Not measured | Private candidate; 160 unchanged comparisons and existing interruption/permission cases |
@@ -291,25 +295,26 @@ identity, this establishes actual Android classloader execution without an
 extra probe, health action, instrumentation or host-output change. No registration
 or control-code action was submitted. Recovery bytes stayed unchanged.
 
-| Included Cursor phone-deployment phase | Resource-packaged seconds | Native-compressed seconds |
-| --- | ---: | ---: |
-| Deployment owner total | 214.426 | 135.765 |
-| Connect device | 0.014 | 0.013 |
-| Combined APK transfer, installation and byte checks | 134.021 | 65.881 |
-| Battery whitelist | 1.952 | 2.052 |
-| Suppress superuser toasts | 4.148 | 4.148 |
-| Runtime precheck | 5.269 | 5.620 |
-| Provision/stage | 0.010 | 0.010 |
-| Process preparation | 0.010 | 0.010 |
-| Permission readiness | 18.607 | 19.111 |
-| Action dispatch | 2.105 | 2.158 |
-| Artifact result wait | 27.575 | 15.169 |
-| Runtime postcheck | 5.239 | 5.771 |
+| Included phone-deployment phase | Cursor resource-packaged seconds | Cursor native-compressed seconds | Mac recovery seconds |
+| --- | ---: | ---: | ---: |
+| Deployment owner total | 214.426 | 135.765 | 37.507 |
+| Connect device | 0.014 | 0.013 | 0.023 |
+| Combined APK transfer, installation and byte checks | 134.021 | 65.881 | 4.939 |
+| Battery whitelist | 1.952 | 2.052 | 0.168 |
+| Suppress superuser toasts | 4.148 | 4.148 | 0.346 |
+| Runtime precheck | 5.269 | 5.620 | 1.513 |
+| Provision/stage | 0.010 | 0.010 | 0.018 |
+| Process preparation | 0.010 | 0.010 | 0.017 |
+| Permission readiness | 18.607 | 19.111 | 2.733 |
+| Action dispatch | 2.105 | 2.158 | 0.312 |
+| Artifact result wait | 27.575 | 15.169 | 23.732 |
+| Runtime postcheck | 5.239 | 5.771 | 1.784 |
 
-These printed phases are nested in their respective 220.355898s / 141.501620s
-wrapper clocks. There is no separate wire-transfer clock; neither install owner
-is pure upload. Staging, receipt and task-owned wrapper/credential/forward resources
-were removed; source stayed clean and Docker stayed PID2436/default.
+These printed phases are nested in their respective 220.355898s / 141.501620s /
+38.041992s wrapper clocks. There is no separate wire-transfer clock; no install
+owner is pure upload. For both Cursor commands, staging, receipt and task-owned
+wrapper/credential/forward resources were removed; source stayed clean and Docker
+stayed PID2436/default.
 
 The existing maintenance owner preserved its initially false state: one pause
 was acknowledged at 10:35:52Z, and one restoration acknowledged at 10:45:10Z.
@@ -403,9 +408,9 @@ The existing Mac Pixel mirror audit, guarded pull and clean re-audit passed in
 1.212895s / 1.040194s / 1.052716s. All 37 managed files were identical; only the
 manifest capture time changed, with no ownership drift.
 
-The next bounded host-only POC checks existing input readiness after a successful
+A bounded host-only POC checked existing input readiness after a successful
 restricted-settings allowance, before rewriting accessibility grants. Unready
-or failed-allowance cases retain the existing repair/rebind path and final gate.
+or failed-allowance cases retained the existing repair/rebind path and final gate.
 The existing permission fixture failed on the old owner for the intended rewrite
 regression and passed after the change in 1.074817s. One `pixel-runtime` profile
 then passed at 11:19:49.867108–11:24:32.805923Z in 282.938566s, exit 0, covering
@@ -420,8 +425,47 @@ which does not erase that failure or establish its cause. The shortcut was
 withdrawn and the host owner restored byte-for-byte to accepted `2508370d`.
 One five-line addition to the existing fixture now requires fresh installations
 to refresh the grants even when input initially appears ready: it failed on the
-shortcut and passed on the restored owner in 0.732633s. Recovery and the final
-runtime check remain pending at this checkpoint.
+shortcut and passed on the restored owner in 0.732633s. The restored owner is
+published as `d98fdf6a`; its one cloud `pixel-runtime` profile passed at
+11:42:09–11:45:19Z in 189.631827s, exit 0: 42 fixture files, 27 actual Linux cleanup
+CLI/filesystem/process comparisons, 158 PASS lines and zero FAIL lines, including
+53 frozen management contracts and 133 phone-entrypoint admission cases. Go vet
+passed; four command packages have no tests. The module cache was reused without
+downloads. Source/generated files stayed clean, processes ended, Docker remained
+PID2436/default and the private log stayed 0600. The accepted original driver did
+not need another unchanged Mac full-profile run. Linux's 27 cleanup comparisons
+versus the retained Mac's 26 are not identical inputs or a controlled speed ratio.
+
+The ordinary signed `92057ff3` APK builds passed at 11:28:48.912722–11:28:55.767995Z
+on Mac in 6.855225s and 11:29:20–11:29:29Z on Cursor in 8.164858s. Mac includes
+the deployment-access wrapper; Cursor times the direct builder. Included
+assembly/builder clocks were 6.141s / 6.372s and 7.956s / 8.139s, respectively.
+Both reused 39 of 44 tasks without downloads, retained the approved signer, and
+matched all 951 unchanged entries including 77 META-INF files. The Mac APK is
+17,465,934 bytes, SHA256
+`24536d001d89b2d89ec9b2f7f74daf563cdb8c8457c7a43a4ee14f3e0c1f6f78`,
+release `local-20261015T112849Z`, sourceDirty true from preserved unread
+`error.log`. The clean cloud APK is 17,466,114 bytes, SHA256
+`6583986dafccd3f7c8c353213bbfafdf37e9720a72f2b7fe839f23ea55df7121`,
+release `local-20261015T112920Z`; its focused permission fixture passed at
+11:29:01–11:29:02Z in 0.461276s. These builds retain fresh provenance, not identical
+whole-APK bytes across hosts.
+
+The Mac recovery then used the restored `d98fdf6a` driver and its frozen local
+`24536d…6f78` APK once at 11:40:25.020192–11:41:03.062352Z: 38.041992s, exit 0,
+run `20261015T114025Z-356`. Actual replacement, exact installed hash, approved
+signer, fresh artifact `SUCCESS`, all 17 assets `FRESH`, targeted health and the
+final input gate passed. That Mac APK is the current installed package; the cloud
+`658398…7121` APK belongs to the earlier failed POC. One ordinary browser reload
+restored signed-in Arrow UI, `LIVE_FRESH`, 1387ms visual age and zero errors.
+The pause began at 11:31:26Z; one false-state restoration ran at
+11:42:57.248087–11:42:58.846245Z and durable false was verified at 11:42:59.917347Z.
+All work counts stayed zero through 11:43:09.536407Z and all four phone guards
+were clear at 11:43:10Z. Mirror audit / guarded pull / clean re-audit passed in
+1.317035s / 0.973612s / 1.064027s; all 37 managed files matched, only capture time
+changed, and ownership stayed correct. Different revisions, provenance, routes
+and caches prevent treating this recovery and the accepted cloud compressed run
+as a controlled parity comparison.
 
 The existing Ticket SDK producer then passed independently on both machines
 with installed dependencies and no downloads. Mac ran at 09:07:50–09:07:51Z;
@@ -560,6 +604,15 @@ only the task-created same-profile tab was closed. An earlier direct Mac Python
 request received HTTP 403 and was not retried or bypassed; the signed-in browser
 and ordinary server checks provide their own successful evidence.
 
+Read-only observation at 11:21–11:28Z confirmed that release's Go analyzer handled
+a natural nonempty batch at 11:21:15Z: two messages, one report, one ignored,
+one applied and zero errors. Three earlier batches at 11:02, 11:07 and 11:11Z failed
+with `model_unavailable` endpoint server errors before recovery. Docker health
+was transiently unhealthy, then naturally passed three probes with zero failures;
+no repair or forced batch ran. Correlation with a public projected report and a
+Telegram API acknowledgement remain unproved; opaque identifiers and successful
+empty-queue health checks do not establish that delivery.
+
 ### Fresh Codex permission-owner verification
 
 The existing Sol 6.1 Extra High verification task was refreshed at 07:55:14–15Z:
@@ -653,7 +706,7 @@ field; one supported native draft update then returned `status: saved` with
 review completed, and publication started once through the normal owner. The UI
 later could not confirm status; its offered Check status action returned
 the same pending publication: after a page refresh at 60m51s, then through the
-existing status control at 118m49s and 138m06s elapsed. No publication was restarted.
+existing status control at 118m49s, 138m06s, 158m10s and 178m06s elapsed. No publication was restarted.
 The status assistant's Send control was disabled during publication; an unsent
 read-only request was cleared. No second publish was started. No completed
 publication or new-runtime acceptance is claimed.
@@ -704,8 +757,9 @@ The analyzer remained authorized, with zero collection/process/maintenance
 errors and successful natural collection. Its persistent private lock inode,
 session ownership/mode/length and configured `05:30–01:00 Europe/Riga` window
 survived every restoration. These metadata checks do not assert secret byte
-equality. Natural model processing/delivery was outside that window and was not
-forced. No synthetic production report, vote, comment or fresh enrollment ran.
+equality. Earlier checks did not observe natural model processing or delivery;
+the later bounded processing result is recorded with the current Kontrole release
+above. No synthetic production report, vote, comment or fresh enrollment ran.
 Only after acceptance were 63 superseded Rust source/assets (20,002 lines)
 retired; five prompt/schema counterparts remain byte-identical in Go. The
 optional historical assertions recover immutable source from Git.
