@@ -82,7 +82,8 @@ assertions; historical Rust comparisons remain optional.
 | Later native-compressed signed APK recovery inputs | 6.855225 | 8.164858 | Both passed on `92057ff3`; Mac access-wrapper versus direct cloud builder; fresh provenance, 951 unchanged entries; Mac dirty true, cloud clean; host/cache differences remain |
 | Current Ticket SDK TypeScript bundle | 0.979238 | 1.978835 | Both passed on `7ee07b5e`, Node26.9.0/npm11.19.1; identical 252,443-byte executable bundle |
 | Separate SDK bundle syntax check | 0.039527 | 0.031785 | Both passed; separate clocks, not part of the producer timing |
-| Current standard SDK-only deployment, verified package reuse and shorter validation | 40.474976 | 63.690506 | Both passed with the same public fingerprint and ordinary reuse/cache hits; Cursor is 57.36% slower, so the ±10% target remains unmet; complete phase table below |
+| Earlier standard SDK-only deployment, verified package reuse | 40.474976 | 63.690506 | Both passed; original 26-phase observations retained below |
+| Current standard SDK-only deployment, one permission owner and native validation | 26.260175 | 47.532779 | Both passed with the same public fingerprint and ordinary reuse/cache hits; 35.12%/25.37% shorter than the preceding pair; Cursor remains 81.01% slower, outside ±10%; all 25 phases below |
 | Earlier standard SDK-only deployment, batched admission and warm reuse | 59.160412 | 95.488792 | Both passed; Cursor was 61.41% slower; separate Mac host-tool preparation took 9.611910 s |
 | Earlier standard SDK-only deployment, matched warm reuse before admission batching | 61.677156 | 83.905651 | Both passed; Cursor was 36.04% slower; initial Mac seed 70.425886 s and earlier Cursor 256.539850 s remain distinct below |
 | Scoped signed APK deployment | 31.791051 | 220.355898 | Both passed; Mac diagnostic APK versus later Cursor resource APK, different routes/artifacts; included install phases 6.827 / 134.021 s |
@@ -487,7 +488,101 @@ Tracked/generated files stayed unchanged and producer processes ended. Cursor's
 Docker remained PID2436/default. This proves matching producer bytes and syntax;
 canonical release receipt, receiver and deployment acceptance are separate.
 
-### Current SDK deployment with verified package reuse
+### Current SDK deployment: one permission owner and native validation
+
+The current ordinary deployment includes Ticket's single Go validation owner
+and `b0376105`'s removal of duplicate permission preparation. Standard/full
+prepare permissions once after host layout; fast retains its existing early
+step. The existing three-profile failure fixture failed before the repair in
+19.319369 seconds and passed afterward in 18.196359. Final infra/logging checks
+passed once in 319.744051/22.819099 seconds, with all 264 public assets unchanged.
+
+The first new-source Mac deployment passed in **33.505117 seconds** at
+22:10:30.941564–22:11:04.446739Z, release `20261015T221031Z`, source `1c5c37e3`.
+Its actual archive was 452,995 bytes. SDK and operator tools refreshed; this is
+a seed observation, separate from the retained-artifact comparison below.
+
+| Current SDK operation | Mac warm seconds | Cursor warm seconds | Native Codex |
+| --- | ---: | ---: | --- |
+| Whole deployment wrapper | **26.260175** | **47.532779** | No server admission |
+| resolve_current_release | 0.122 | 0.501 | No server admission |
+| snapshot_running_services | 2.469 | 6.325 | No server admission |
+| package_release | 0.618 | 0.763 | No server admission |
+| build_images | 2.657 | 2.551 | No server admission |
+| mirror_push | 0.386 | 0.817 | No server admission |
+| prepare_host | 0.829 | 2.399 | No server admission |
+| install_config_tools | 0.424 | 0.902 | No server admission |
+| upload_release | 3.688 | 8.657 | No server admission |
+| install_meshcentral_cert_runtime | 0.005 | 0.004 | No server admission |
+| adopt_tiny_vless | 0.005 | 0.005 | No server admission |
+| render_tunnels | 0.374 | 0.910 | No server admission |
+| prepare_jellyfin | 0.006 | 0.004 | No server admission |
+| prepare_compose | 0.472 | 1.002 | No server admission |
+| load_components | 5.345 | 5.970 | No server admission |
+| load_images | 0.007 | 0.005 | No server admission |
+| prepare_qbittorrent | 0.006 | 0.005 | No server admission |
+| activate_services | 1.370 | 1.845 | No server admission |
+| stabilize_limits | 1.530 | 1.963 | No server admission |
+| restart_tiny_vless | 0.006 | 0.004 | No server admission |
+| bootstrap_jellyfin | 0.006 | 0.005 | No server admission |
+| publish_qbittorrent | 0.006 | 0.004 | No server admission |
+| publish_jellyfin | 0.006 | 0.004 | No server admission |
+| validate_release | 4.481 | 5.591 | No server admission |
+| commit_tiny_vless | 0.007 | 0.005 | No server admission |
+| post_deploy_maintenance | 0.616 | 0.828 | No server admission |
+| Complete archive, bytes | **402,282** | **401,941** | No server admission |
+| Mirror audit, exit 3 | 0.739083 | 7.072024 | No server admission |
+| Guarded mirror pull, exit 0 | 0.793016 | 6.148437 | No server admission |
+| Clean mirror re-audit, exit 0 | 0.703730 | 6.325798 | No server admission |
+
+Mac ran 22:18:01.809895–22:18:28.070134Z from `716042a3`, release
+`20261015T221801Z`; Cursor ran 22:23:25–22:24:12Z from `edaf7a78`, release
+`20261015T222331Z`. Both used public fingerprint
+`10255acec7bbfca2323f758a9520b47e586323b6d427d39b4105bfca56b7bb62`, the same
+operation and ordinary SDK/Tiny/operator reuse hits. All 25 actual phases passed;
+standard/full no longer emit the duplicate `prepare_ticket_permissions` phase.
+Inactive phases remain measured no-op wrappers. SDK compilation was skipped;
+`build_images` still includes local native preparation and reuse checks.
+Archive sizes come from the existing packer's actual log; upload is the complete
+packing/admission/delivery phase, not isolated network throughput. These small
+packages do not establish a 41 MB transfer in under 30 seconds.
+
+Both retained the original seed SDK manifest (release `221031Z`, source above,
+SHA256 `307692f9…09a12d`) and the same 252,443-byte executable bundle
+`2dfe74ea…22212f7`. Their device/inodes stayed 2049/2498747 and 2049/2498746,
+with modes 0644/0755 and uid/gid 1001. Each new release mounts those retained
+bytes read-only. The operator receipt's bytes and metadata stayed unchanged.
+Node26.9.0 ran under Docker init; first actual startup probes began
+2.009022/2.007292 seconds after startup and passed. All sixteen images and
+fifteen unselected container snapshots stayed unchanged; all sixteen remained
+running, with zero restarts/OOM flags. Only SDK identity/configuration changed.
+
+The running public Ticket program and release headers retained `205825Z`.
+The staged `app.js` bytes stayed identical; Cursor's new staged copy was 0600,
+versus the preceding copy's 0644. This is not a downloaded served-body comparison.
+Root's existing signed-in Brave page stayed connected, reported the live ticket,
+showed four enabled main actions and seven visible controls, with no captured
+browser warnings/errors. No ticket action was submitted. Physical iPhone/HDR
+appearance and graceful application draining were not checked.
+
+Mirror closure published `716042a3` (seed), `edaf7a78` (Mac warm) and
+`87f92eb4` (Cursor warm). Drift was only `etc/example.invalid/current/release.env`;
+guarded pulls, exact private-byte-preserving reviews and clean re-audits passed.
+Root independently received and reviewed Cursor's exact two-file commit. Original
+processes ended, caches and Docker engines/contexts were retained. Cursor's
+official 604-second assistant turn includes preparation, proof and handover;
+there is no matching Mac assistant-turn clock.
+
+The complete wrappers are **35.12%/25.37% shorter** than the preceding pair;
+Cursor remains **21.272604 seconds, 81.01%, slower** than Mac. These are single
+normal-cache observations, not a hardware guarantee or ±10% acceptance.
+Native Codex's current managed runtime/VPN metadata was rechecked at
+22:12:33 UTC: no managed server TCP grant was offered. No connection was tried;
+its earlier environment-publication failure is separate. Source builds and
+ordinary Git publication are accepted, but no native server-deployment clock
+exists.
+
+### Earlier SDK deployment with verified package reuse
 
 Source `0f27a7cc` adds the existing Docker init process, two-second startup
 health checks and exact-public-source reuse for selected SDK and Housekeeper
@@ -516,7 +611,7 @@ SDK and refreshed operator tools in **48.636418 seconds**, exit zero, at
 Its 453,014-byte archive and 5.897-second tool refresh are outside the warm
 comparison below.
 
-| Current SDK operation | Mac warm seconds | Cursor warm seconds | Codex |
+| Earlier SDK operation | Mac warm seconds | Cursor warm seconds | Codex |
 | --- | ---: | ---: | --- |
 | Whole deployment wrapper | **40.474976** | **63.690506** | Blocked |
 | resolve_current_release | 0.129 | 0.379 | Blocked |
@@ -4047,7 +4142,7 @@ environment setup. Node26 came from the existing managed tool directory while
 ambient Node22 stayed unchanged. Its existing Docker process remained PID2436;
 all temporary loopback resources were removed and no deployment was requested.
 
-| Matched current owner | Mac seconds | Cursor seconds | Observed comparison |
+| Earlier matched owner | Mac seconds | Cursor seconds | Observed comparison |
 | --- | ---: | ---: | --- |
 | Tuvumā dependency setup | 2.381313 | 2.369584 | Cursor 0.49% faster; installed package/cache states differ |
 | Complete Tuvumā check profile | 41.055219 | 42.497309 | Cursor 3.51% slower; within the 10% target |
@@ -4060,8 +4155,80 @@ account-recovery journeys, 18 image/thumbnail comparisons and 54 provisioning
 checks. The app (215,568 bytes), database (1,714,756 bytes), browser JavaScript,
 CSS and HTML were independently byte-identical on Mac and Cursor. No repeated
 timing samples or whole cloud deployment parity are inferred from these clocks.
-Current Codex measurements and its file-package acceptance remain pending;
-Mac and Cursor file-package delivery are accepted above.
+Native Codex's first Tuvumā setup passed on clean `edaf7a78` at
+22:23:12.271800–22:23:15.548375Z in **3.276596 seconds**, installing 42 packages
+through the existing tool/cache owner. The first profile failed at
+22:23:50.748971–22:23:54.161067Z in **3.412114 seconds**, exit 1, at disposable
+database startup. Web build, both typechecks, 13 async cases, 151-message/51-window
+pagination, meeting/location fixtures and deployment-refusal checks passed first.
+The owner deleted the startup log, so that attempt's underlying error is unknown.
+
+`134f5fa5` makes the existing failure branch print that fresh database log before
+its normal cleanup. Its regression failed before the repair in 4.688286 seconds;
+final Mac automation/Tuvumā passed in **29.862458/40.212911 seconds**, with all
+297 existing generated files unchanged. One changed-recipe native attempt then
+failed on clean `134f5fa5` at 22:34:18.624347–22:34:21.322626Z in
+**2.698243 seconds**, exit 1, exposing `Read-only file system (os error 30)`.
+The database executable printed its banner but never reached readiness; the
+error did not name a path. These short failures are not complete-profile clocks.
+Both attempts preserved tracked bytes/modes/owners, selected HOME metadata and
+earlier receipts, with no OOM or retained disk-full error. Available task space
+after the second attempt was 49,074,176 bytes.
+
+Pinned [SpacetimeDB 2.6.0 startup](https://github.com/clockworklabs/SpacetimeDB/blob/v2.6.0/crates/cli/src/subcommands/start.rs#L49-L95)
+passes a default HOME-based key directory independently of the temporary CLI
+file. Both explicit key paths override that default and generate a fresh pair
+when absent, as confirmed by its [key owner](https://github.com/clockworklabs/SpacetimeDB/blob/v2.6.0/crates/core/src/auth/mod.rs#L48-L69).
+`3f15fac9` supplies those two supported paths inside the existing private
+temporary directory, preserving HOME and cloud settings. The existing real-caller
+fixture failed before the repair in 4.364035 seconds; Mac automation and full
+Tuvumā passed once in **29.932228/40.979161 seconds**, including actual fresh-key
+generation and integration. All 297 generated files retained bytes, modes and
+ownership. There is no extra key-generation program, dependency or environment
+setup. These source checks established the missing isolation; the subsequent
+native results follow.
+
+The outer-key repair's native run on `3f15fac9` reached readiness and passed
+HTTP/database, authentication and transport integration. It then failed at the
+uploader fixture's separate database startup at 22:40:56.316670–22:41:39.028612Z
+in **42.711960 seconds**, exit 2. That owner still omitted both key paths; its
+underlying startup exception was not retained, so no exact runtime cause is
+assigned. All 70 selected public files, HOME metadata and prior receipts stayed
+unchanged, OOM remained zero and no active owned processes or new fixture
+temporary entries survived. Task-available space after cleanup was 47,022,080 bytes.
+
+`9bf2c420` adds the same two supported paths to that existing uploader launcher:
+one changed line, retaining its 0700 owner, page-pool limit, 54 assertions and
+cleanup. The final Mac Tuvumā profile passed once at
+22:44:38.997718–22:45:20.794117Z in **41.796188 seconds**, including actual second
+database/key generation and all 54 uploader checks. All 297 existing generated
+files retained bytes/modes/owners; no setup or duplicate fixture was run.
+The same repaired profile then passed natively on clean `9bf2c420` at
+22:46:56.083008–22:47:40.477945Z, with no setup or explicitly logged downloads.
+
+| Current repaired complete Tuvumā profile | Mac | Cursor | Native Codex |
+| --- | ---: | --- | ---: |
+| Whole profile, seconds | **41.796188** | New run unconfirmed | **44.394953** |
+| Exit | 0 | No command clock | 0 |
+| Actual uploader checks passed | 54 | Earlier result retained above | 54 |
+
+Both current runs passed typechecks/builds, all 13 async cases, 151-message/51-window
+pagination, HTTP/database, authentication, transport, deployment-refusal and
+all 54 uploader checks. Native Codex is **6.22% slower** in these single
+normal-cache observations, within ±10% for this complete profile only. This is
+not a hardware or whole-workflow guarantee. Native preserved all 70 selected
+existing public files' bytes/modes/owners, selected HOME metadata, clean Git and
+all three failed receipts. Task-available bytes changed 46,944,256 → 46,891,008;
+OOM counters stayed zero. The command was reaped, no active owned process or new
+fixture temporary entry remained; six defunct processes remained under PID 1.
+Mac and Cursor file-package delivery are accepted above; native server delivery
+still has no managed TCP admission.
+
+The attempted fresh Cursor source check has no confirmed dispatch or result:
+its draft stayed in the composer while the page reported elevated Grok errors.
+No new check clock is available; the earlier successful 42.497309-second result
+is retained. The completed
+47.532779-second SDK deployment above remains accepted.
 
 Use [Cloud development](CLOUD_DEVELOPMENT.md) for the build/deploy procedure and
 [deployment timing](DEPLOYMENT_TIMING_LOG.md) for its canonical private records.
