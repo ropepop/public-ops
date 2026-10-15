@@ -82,7 +82,8 @@ assertions; historical Rust comparisons remain optional.
 | Later native-compressed signed APK recovery inputs | 6.855225 | 8.164858 | Both passed on `92057ff3`; Mac access-wrapper versus direct cloud builder; fresh provenance, 951 unchanged entries; Mac dirty true, cloud clean; host/cache differences remain |
 | Current Ticket SDK TypeScript bundle | 0.979238 | 1.978835 | Both passed on `7ee07b5e`, Node26.9.0/npm11.19.1; identical 252,443-byte executable bundle |
 | Separate SDK bundle syntax check | 0.039527 | 0.031785 | Both passed; separate clocks, not part of the producer timing |
-| Current standard SDK-only deployment, batched admission and warm reuse | 59.160412 | 95.488792 | Both passed with the same public fingerprint and verified reuse; Cursor is 61.41% slower, so the ±10% target is unmet; separate Mac host-tool preparation took 9.611910 s |
+| Current standard SDK-only deployment, verified package reuse and shorter validation | 40.474976 | 63.690506 | Both passed with the same public fingerprint and ordinary reuse/cache hits; Cursor is 57.36% slower, so the ±10% target remains unmet; complete phase table below |
+| Earlier standard SDK-only deployment, batched admission and warm reuse | 59.160412 | 95.488792 | Both passed; Cursor was 61.41% slower; separate Mac host-tool preparation took 9.611910 s |
 | Earlier standard SDK-only deployment, matched warm reuse before admission batching | 61.677156 | 83.905651 | Both passed; Cursor was 36.04% slower; initial Mac seed 70.425886 s and earlier Cursor 256.539850 s remain distinct below |
 | Scoped signed APK deployment | 31.791051 | 220.355898 | Both passed; Mac diagnostic APK versus later Cursor resource APK, different routes/artifacts; included install phases 6.827 / 134.021 s |
 | Native-compressed signed APK deployment | 38.041992 | 141.501620 | Both passed; Mac recovery driver `d98fdf6a`/APK `92057ff3` versus cloud `e5d81c9a`; different provenance/routes/caches, not controlled parity; combined install 4.939 / 65.881 s |
@@ -486,7 +487,120 @@ Tracked/generated files stayed unchanged and producer processes ended. Cursor's
 Docker remained PID2436/default. This proves matching producer bytes and syntax;
 canonical release receipt, receiver and deployment acceptance are separate.
 
-### Current SDK deployment with shared component admission
+### Current SDK deployment with verified package reuse
+
+Source `0f27a7cc` adds the existing Docker init process, two-second startup
+health checks and exact-public-source reuse for selected SDK and Housekeeper
+packages. The first Mac init seed took **64.768839 seconds**, exit zero, release
+`20261015T172150Z`; it rebuilt SDK, refreshed operator tools and stopped the old
+runtime. It is separate from the later new-source seed and warm pair. Infra and
+Ticket checks passed in 280.731364/126.466991 seconds. Final `884b6b8c` also uses
+quiet fixed-string matching for the existing literal public-program and browser
+source checks. Its Mac infra profile passed in **284.677920 seconds**. A separate
+controlled run passed all 108 rendered check cases; the focused original contract
+block passed in 1.838459 seconds. All 252 tracked assets stayed unchanged at both
+source-check stages.
+Two standalone legacy-wrapper attempts remain failures at pre-existing assertions
+(54.406649/64.892947 seconds). Their minimal fixture repairs demonstrated failure
+before and success after repair; the final original Python contract block passed.
+There was no third whole-wrapper run.
+
+The same-input scan POC took 16.926150 seconds with the existing matcher,
+13.671989 with quiet matching and 9.850915 with quiet fixed-string matching.
+All 13 expected decisions agreed in one sequential observation per variant on
+the same public executable and copied browser source. It excluded HTTP 410
+checks and changed no production configuration; its 41.80% scan reduction is
+not a complete-deployment result. The subsequent Mac new-source seed rebuilt
+SDK and refreshed operator tools in **48.636418 seconds**, exit zero, at
+17:50:55.879280–17:51:44.515753Z, release `20261015T175056Z` from `884b6b8c`.
+Its 453,014-byte archive and 5.897-second tool refresh are outside the warm
+comparison below.
+
+| Current SDK operation | Mac warm seconds | Cursor warm seconds | Codex |
+| --- | ---: | ---: | --- |
+| Whole deployment wrapper | **40.474976** | **63.690506** | Blocked |
+| resolve_current_release | 0.129 | 0.379 | Blocked |
+| snapshot_running_services | 2.736 | 5.128 | Blocked |
+| package_release | 0.608 | 0.639 | Blocked |
+| build_images | 2.601 | 2.264 | Blocked |
+| mirror_push | 0.406 | 0.619 | Blocked |
+| prepare_ticket_permissions | 0.282 | 0.601 | Blocked |
+| prepare_host | 0.834 | 1.844 | Blocked |
+| install_config_tools | 0.522 | 0.773 | Blocked |
+| upload_release | 3.705 | 9.953 | Blocked |
+| install_meshcentral_cert_runtime | 0.005 | 0.004 | Blocked |
+| adopt_tiny_vless | 0.005 | 0.005 | Blocked |
+| render_tunnels | 0.383 | 0.767 | Blocked |
+| prepare_jellyfin | 0.005 | 0.004 | Blocked |
+| prepare_compose | 0.429 | 0.830 | Blocked |
+| load_components | 5.824 | 5.975 | Blocked |
+| load_images | 0.008 | 0.005 | Blocked |
+| prepare_qbittorrent | 0.006 | 0.005 | Blocked |
+| activate_services | 1.468 | 1.724 | Blocked |
+| stabilize_limits | 1.567 | 2.085 | Blocked |
+| restart_tiny_vless | 0.007 | 0.005 | Blocked |
+| bootstrap_jellyfin | 0.007 | 0.004 | Blocked |
+| publish_qbittorrent | 0.006 | 0.005 | Blocked |
+| publish_jellyfin | 0.007 | 0.005 | Blocked |
+| validate_release | 17.334 | 23.460 | Blocked |
+| commit_tiny_vless | 0.005 | 0.004 | Blocked |
+| post_deploy_maintenance | 0.589 | 0.675 | Blocked |
+| Complete archive, bytes | **402,296** | **401,948** | Blocked |
+| Mirror audit, exit 3 | 0.718489 | 6.060682 | Blocked |
+| Guarded mirror pull, exit 0 | 0.718482 | 5.892393 | Blocked |
+| Clean mirror re-audit, exit 0 | 0.740675 | 5.938820 | Blocked |
+
+Each deployment ran once and all 26 native phases passed. Inactive component
+phases are measured no-op wrappers, not deployment timings for those components.
+`build_images` includes preparation and verified reuse queries here; SDK was not
+compiled. Upload includes reuse checks, packing and delivery, not isolated wire
+throughput. Mirror and assistant work are outside the whole-command clocks.
+
+Mac ran 17:55:54.379465–17:56:34.854450Z, clean source `2e22e357`, release
+`20261015T175554Z`. Cursor ran 18:04:53–18:05:57Z, clean `ce1b81c8`, release
+`20261015T180458Z`. Both share public fingerprint
+`c295885ce51cc7d6dbee7229680835ae7caa5238c78d372aa2df59f61f170156`, the same
+runtime/SDK bytes and ordinary package, Tiny and operator cache hits. Release
+metadata and archive sizes differ; whole-archive bytes are not claimed identical.
+Against the earlier 59.160412/95.488792-second warm pair, these observations are
+**31.58% shorter on Mac and 33.30% shorter on Cursor**. Cursor is still
+**23.215530 seconds, 57.36%, slower** than current Mac: the ±10% target remains
+unmet. The gap spans several phases; no isolated network cause, matched cold/full
+matrix or resource comparison was established.
+
+Both retained the original SDK manifest from `20261015T175056Z`, its source and
+the same 252,443-byte 0755 bundle `2dfe74ea…22212f7`. Actual bundle/manifest
+device 2049 and inodes 2498225/2498226 stayed unchanged, with new read-only code
+binds beneath each global release. Both omitted the local SDK subtree and npm
+build, verified the operator cache and retained Tiny normally. Actual Node26.9.0
+ran under Docker init; the first real probes began 2.006806/2.009636 seconds after
+startup. Startup cadence is two seconds, normal cadence 30 seconds; the existing
+20-second start period, 10-second timeout and five retries remain. Only SDK
+container identity/configuration changed. All sixteen images, fifteen peers'
+identities/configuration/health/restarts/OOM flags were retained; all sixteen
+containers were running, with zero restarts/OOM flags.
+
+The actual running public Ticket executable and four HTTP release headers stayed
+unchanged, retaining its separate `20261014T205825Z` release. The Mac named
+`app.js` hash covers staged public source, not independently downloaded served
+JavaScript. Cursor's anonymous `/static/app.js` request returned 401, so it did
+not establish served-body bytes. After Cursor's deployment, Root reloaded the
+existing signed-in Brave page: it settled connected, reported the open ticket
+registered and visually confirmed, displayed the live ticket and seven existing
+controls, and captured no browser errors. No action was submitted by this
+verification. No phone action or database publication occurred; physical
+appearance and graceful draining remain unverified.
+
+Mirror closure reached shared main as `2e22e357` (seed), `ce1b81c8` (Mac warm)
+and `a4d8f915` (Cursor warm). Exact two-file reviews found only release ID/source
+commit and the corresponding manifest checksum/time changed; every other line
+and its order stayed identical. Each drift audit preceded its guarded pull,
+exact diff review and clean re-audit.
+Private mirror modes were restored through the existing owner. Original processes
+ended and existing Docker contexts/engines were retained. Codex remains blocked
+at its recorded environment-publication boundary; no deployment clock exists.
+
+### Earlier SDK baseline with shared component admission
 
 Source `1b824308` combines the six existing remote component-admission scripts
 into one remote-shell call. Six isolated subshells preserve their order,
@@ -1240,6 +1354,10 @@ only the environment name and visible failure through the offered Report issue
 form. The UI confirmed "Thanks for your feedback"; no case ID was shown. No
 publication retry, environment replacement or access change followed. Reporting
 the issue does not establish a ready Codex runtime.
+At 17:51Z a fresh read-only check of that original publication showed 541m02s
+elapsed, the same investigation/unconfirmed-save failure and disabled Save/Retry.
+The earlier single issue-report acknowledgement remains the only submission;
+no new report, publication or replacement was started. The diagnostic tab closed.
 
 ### Kontrole Go and Tuvumā file-package release
 

@@ -406,6 +406,11 @@ Tiny programs and two receipts only when their modes, lengths and hashes match,
 rechecking the pinned base and staged copies before publication. A cache miss
 uses the normal transfer; the active development machine still generates
 artifacts, and existing upload, staging and activation checks remain in force.
+Selected SDK and Housekeeper packages reuse a retained release only when its
+complete public source fingerprint matches and its existing artifact checks pass.
+Reuse preserves the original manifest and rechecks it before and after staging;
+missing or different source takes the normal local build path, while invalid
+retained artifacts stop deployment.
 
 Temporary operator staging uploads its fresh validator once. That verified copy
 also checks the following tools archive, which omits the duplicate validator.
