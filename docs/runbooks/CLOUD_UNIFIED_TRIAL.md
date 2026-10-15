@@ -60,7 +60,7 @@ assertions; historical Rust comparisons remain optional.
 | Earlier adopted Android scoped check | 74.664775 | Not measured | Passed; 1,186 app test cases and 22 cleanup cases, existing credential owner |
 | Complete Android scoped check before provenance packaging | 63.493362 | 92.969834 | Both passed; 1,188 app cases and 22 cleanup cases; same Android inputs, cache/Java/host differences remain |
 | Resource-packaged Android scoped check | 61.085546 | 74.260832 | Both passed; 1,188 app cases and 22 cleanup cases each; first affected variant compilation is included |
-| Native-compressed Android scoped check | 55.909531 | Pending published-source check | Mac passed; 1,188 app cases and 22 cleanup cases; core test output reused |
+| Native-compressed Android scoped check | 55.909531 | 60.281933 | Both passed; 1,188 app cases and 22 cleanup cases each; warm inputs, Mac core test output reused |
 | Adopted Satiksme scoped check | 9.839227 | Not measured | Passed, 02:37:43–02:37:53Z; generated tracked assets unchanged |
 | Adopted automation scoped check | 14.336335 | 9.946155 | Both passed; actual repository provenance fixtures; single warm observations |
 | Adopted infrastructure scoped check | Not measured | 288.717454 | Passed on actual Linux AMD64, 02:47:19–02:52:07Z; not compilation-only time |
@@ -70,11 +70,12 @@ assertions; historical Rust comparisons remain optional.
 | Corrected complete Linux MeshCentral fixture | Not measured | 11.015837 | Passed all 22 cases on clean `4078c7f3`, 07:47:53–07:48:04Z |
 | Signed Android APK before provenance packaging | 13.061820 | 18.048017 | Both passed; earlier Cursor observation 37.656912 retained below; fresh Cursor baseline `e9d2a172`; Java/provenance/cache/host differ |
 | Resource-packaged signed Android APK, two warm builds | 6.084969 / 5.096231 | 7.789351 / 7.275369 | All passed; fresh automatic identities, unchanged compiled-code bytes within each pair, approved signer; host/Java/cache differences remain |
-| Native-compressed signed Android APK, two warm POC builds | 4.883710 / 5.068162 | Pending published-source comparison | Local POC passed; 54.64% smaller, identical decompressed product payload and signer; installed cost remains pending |
+| Native-compressed signed Android APK, two warm builds | 4.883710 / 5.068162 | 7.446760 / 7.182666 | All passed; 54.64% smaller, unchanged decompressed payload and approved signer; actual cloud installation passed below |
 | Current Ticket SDK TypeScript bundle | 0.979238 | 1.978835 | Both passed on `7ee07b5e`, Node26.9.0/npm11.19.1; identical 252,443-byte executable bundle |
 | Separate SDK bundle syntax check | 0.039527 | 0.031785 | Both passed; separate clocks, not part of the producer timing |
 | Current standard SDK-only deployment | Not measured | 256.539850 | Passed once on `7ee07b5e`; includes due daily maintenance; earlier Mac/Cursor release clocks remain historical below |
 | Scoped signed APK deployment | 31.791051 | 220.355898 | Both passed; Mac diagnostic APK versus later Cursor resource APK, different routes/artifacts; included install phases 6.827 / 134.021 s |
+| Native-compressed signed APK deployment | Not measured | 141.501620 | Passed once on `e5d81c9a`; exact installed APK, fresh artifact result and 17 fresh Ticket assets; combined install phase 65.881 s |
 | Fresh eight-digit phone owner / operational cleanup | 17.296 / 18.262 | Not measured | Successful exact result/frame acknowledgement and completed cleanup; separate overlapping clocks |
 | Documentation links | 0.281910 | Not measured | Passed; 43 local links in seven changed documents |
 | Repaired mirror convenience fixture | 25.033613 | Not measured | Private candidate; 160 unchanged comparisons and existing interruption/permission cases |
@@ -289,24 +290,24 @@ identity, this establishes actual Android classloader execution without an
 extra probe, health action, instrumentation or host-output change. No registration
 or control-code action was submitted. Recovery bytes stayed unchanged.
 
-| Included Cursor phone-deployment phase | Seconds |
-| --- | ---: |
-| Deployment owner total | 214.426 |
-| Connect device | 0.014 |
-| Combined APK transfer, installation and byte checks | 134.021 |
-| Battery whitelist | 1.952 |
-| Suppress superuser toasts | 4.148 |
-| Runtime precheck | 5.269 |
-| Provision/stage | 0.010 |
-| Process preparation | 0.010 |
-| Permission readiness | 18.607 |
-| Action dispatch | 2.105 |
-| Artifact result wait | 27.575 |
-| Runtime postcheck | 5.239 |
+| Included Cursor phone-deployment phase | Resource-packaged seconds | Native-compressed seconds |
+| --- | ---: | ---: |
+| Deployment owner total | 214.426 | 135.765 |
+| Connect device | 0.014 | 0.013 |
+| Combined APK transfer, installation and byte checks | 134.021 | 65.881 |
+| Battery whitelist | 1.952 | 2.052 |
+| Suppress superuser toasts | 4.148 | 4.148 |
+| Runtime precheck | 5.269 | 5.620 |
+| Provision/stage | 0.010 | 0.010 |
+| Process preparation | 0.010 | 0.010 |
+| Permission readiness | 18.607 | 19.111 |
+| Action dispatch | 2.105 | 2.158 |
+| Artifact result wait | 27.575 | 15.169 |
+| Runtime postcheck | 5.239 | 5.771 |
 
-These printed phases are nested in the 220.355898s wrapper clock. There is no
-separate wire-transfer clock; the 134.021s install owner must not be reported as
-pure upload. Staging, receipt and task-owned wrapper/credential/forward resources
+These printed phases are nested in their respective 220.355898s / 141.501620s
+wrapper clocks. There is no separate wire-transfer clock; neither install owner
+is pure upload. Staging, receipt and task-owned wrapper/credential/forward resources
 were removed; source stayed clean and Docker stayed PID2436/default.
 
 The existing maintenance owner preserved its initially false state: one pause
@@ -347,10 +348,59 @@ failures/errors/skips, 22 cleanup cases, and 118 core tests reused. Gradle repor
 compilation. Fresh debug and test APKs contain compressed code; the profile does
 not assemble a release APK, and an older unsigned release artifact is excluded.
 The accepted build-file hash stayed unchanged; generated tracked source and
-process cleanup passed. Published-source Cursor comparison and actual
-installation/startup cost remain pending at this source checkpoint. Native
-compression can move work into installation; local size and build clocks alone
-do not establish the complete deployment improvement.
+process cleanup passed.
+
+Cursor received clean shared `e5d81c9a` and passed the same Android profile once
+at 10:59:55–11:00:55Z in 60.281933s, exit 0: 594 debug and 594 release app tests,
+zero failures, and 22 cleanup cases. Gradle reported 108 tasks: 10 executed and
+98 up-to-date, with no downloads. Two ordinary signed fast builds then passed at
+11:01:13–11:01:20Z and 11:01:38–11:01:45Z in 7.446760s and 7.182666s, exit 0.
+Their included assembly clocks were 7.241s / 6.978s and builder clocks
+7.427s / 7.162s. Both reused 39 of 44 tasks, including Kotlin/Java/DEX
+compilation, and retained the approved signer. These are warm observations;
+host, Java and cache differences remain rather than a matched cold-build result.
+
+The second compressed cloud APK is frozen at
+`pixel/.artifacts/evidence/orchestrator/app-debug-e5d81c9a-fast-2.apk`,
+17,466,112 bytes, SHA256
+`633534c4a7308044d6e1d9a1322e02118a90e2dd55c56aba80342e7c4f4312ab`,
+release `local-20261015T110138Z`, builtAt `2026-10-15T11:01:38Z`, sourceDirty false.
+Its 13 deflated DEX entries occupy 13,492,354 compressed bytes and retain all
+34,520,912 decompressed bytes of the earlier cloud `347f6f6e` artifact. The retained
+baseline and frozen fast-2 APK each contain 952 entries: all 951 unchanged entries,
+including all 77 non-signature META-INF files, match exactly; only the intended
+provenance entry differs. Neither contains root JAR signature/manifest entries.
+The first build's complete member-hash record also matches those 951 entries;
+its raw APK was replaced by fast-2 and is not retained.
+
+One actual Cursor-to-Pixel installation of that frozen APK passed at
+11:10:15–11:12:37Z in 141.501620s, exit 0, run `20261015T111021Z-5619`, without
+rebuilding or manual persistent cloud environment setup. Actual package replacement,
+the approved signer and exact installed whole-file hash passed, followed by fresh
+`SUCCESS via artifact` / `Action result source: artifact`, all 17 Ticket assets
+`FRESH` and targeted health. Normal staging, receipt, credential and forward cleanup
+completed; source stayed clean and Docker stayed PID2436/default. Root's signed-in
+page was initially stale after replacement; one ordinary reload restored Arrow UI,
+`LIVE_FRESH`, 1009ms visual age and zero browser errors. This accepts the complete
+compressed deployment, including Android's installation work. The earlier
+220.355898s whole command and 134.021s combined install phase remain separate single
+warm route observations; the new 65.881s combined install phase is neither a
+controlled causal comparison nor proof of a wire transfer under 30 seconds.
+The original false maintenance state was restored once at 11:15:03Z and verified
+at 11:15:05Z. Pre-restore work and all four phone guards were clear. One ordinary
+action appeared after reopening and had naturally settled by 11:16:14Z; nothing
+was cancelled or replayed. The pause included coordination and verification,
+not just the timed deployment. The signed-in viewer remained `LIVE_FRESH` with
+Arrow UI and zero browser errors after restoration.
+
+One passive sample at 11:15:51–11:15:52Z confirmed the installed APK again.
+Before/after PSS was 70,899 / 91,809 KiB, RSS 170,556 / 174,680 KiB, and package
+allocated disk 25,811 / 16,387 KiB. These used different processes and workloads;
+they do not establish a compression-related memory change. Allocated disk is
+not logical APK size. Private receipts remained regular-user owned and restricted.
+The existing Mac Pixel mirror audit, guarded pull and clean re-audit passed in
+1.212895s / 1.040194s / 1.052716s. All 37 managed files were identical; only the
+manifest capture time changed, with no ownership drift.
 
 The existing Ticket SDK producer then passed independently on both machines
 with installed dependencies and no downloads. Mac ran at 09:07:50–09:07:51Z;
@@ -582,7 +632,7 @@ field; one supported native draft update then returned `status: saved` with
 review completed, and publication started once through the normal owner. The UI
 later could not confirm status; its offered Check status action returned
 the same pending publication: after a page refresh at 60m51s, then through the
-existing status control at 118m49s elapsed. No publication was restarted.
+existing status control at 118m49s and 138m06s elapsed. No publication was restarted.
 The status assistant's Send control was disabled during publication; an unsent
 read-only request was cleared. No second publish was started. No completed
 publication or new-runtime acceptance is claimed.
