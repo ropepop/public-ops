@@ -2394,7 +2394,7 @@ unchanged; this build-recipe change requires no phone installation.
 | Shared-preferences Android tests and assembly profile | **55.680983 s** | Not repeated | Not measured | Source `cc731f32`, exit 0; concurrent with automation, not a controlled performance comparison. All 264 retained assets match bytes and modes. |
 | Shared-preferences native Android setup | Not repeated | Not repeated | **67.522207 s, exit 0** | Source `cc731f32`; normal source-owned setup, retained tools/packages, not a cold bootstrap comparison. |
 | Existing signed APK producer, `fast` profile | Not repeated | Not repeated | **124.014256 s, exit 0** | Clean `cc731f32`; original signer verified. Different profile/cache boundary from earlier Mac/Cursor standard commands. |
-| Same published-source signed `standard` producer | **30.948867041 s** | **44.402749 s** | **64.738081732 s** | Clean `9d2a0def`, one run each, exit 0; original signer matched, zero test failures/errors/skips, no downloads logged. Normal caches and executed/reused work differ. |
+| Same published-source signed `standard` producer | **30.948867041 s** | **44.402749 s** | **64.738081732 s** | Source `9d2a0def`, one run each, exit 0; original signer matched, zero test failures/errors/skips, no downloads logged. Normal caches and executed/reused work differ. |
 
 These latest `bash pixel/tools/build_orchestrator_apk.sh --profile standard`
 commands ran on 2026-10-15: Mac at 21:54:30.885131–21:55:01.834090Z,
@@ -2405,8 +2405,17 @@ Codex executed 15 tasks and reused 39, freshly running all 118 core and 594 debu
 cases. Cursor was **43.47% slower** and Codex **109.18% slower** than Mac.
 These are same-producer normal-cache observations, not equal-work or hardware
 speed parity. Fresh release metadata differs, so APK byte parity is not claimed.
+Mac retained unread `error.log`: tracked source stayed unchanged, but its normal
+APK provenance reported `sourceDirty=true`; both cloud checkouts reported clean.
 Codex server delivery remains unverified; the separate HOME timestamp caveat
 below is unchanged.
+
+Native Codex subsequently committed these measurements in the two existing
+documents and pushed `6975c144` through ordinary `sync.py finish`. The handover
+ran at 22:08:07.442273–22:08:09.534525Z in **2.092267 seconds**, exit zero, with
+remote verification and a clean checkout. Root independently received and
+reviewed that exact commit. This proves native Git publication, not server delivery;
+the clock excludes document editing and model scheduling.
 
 The public Android recipe now selects writable JDK 17, SDK and managed Java
 trust storage, validates `javac 17` in fresh shells and reuses complete read-only
