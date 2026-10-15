@@ -118,6 +118,8 @@ resource. The existing `OrchestratorReleaseProvenance.current()` owner reads it
 for action receipts, dashboard identity and telemetry. Per-build identity changes
 repackage and sign the APK without changing compiled application code; missing
 or malformed packaged identity fails rather than inventing a fallback.
+Android's native DEX compression keeps this as one signed APK, received and
+verified by the existing installer without a separate transfer format.
 
 StackStore uses private same-directory atomic replacement. Corrupt or unreadable
 files load defaults without a repair write. Write failures stay visible and

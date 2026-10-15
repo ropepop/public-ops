@@ -60,6 +60,7 @@ assertions; historical Rust comparisons remain optional.
 | Earlier adopted Android scoped check | 74.664775 | Not measured | Passed; 1,186 app test cases and 22 cleanup cases, existing credential owner |
 | Complete Android scoped check before provenance packaging | 63.493362 | 92.969834 | Both passed; 1,188 app cases and 22 cleanup cases; same Android inputs, cache/Java/host differences remain |
 | Resource-packaged Android scoped check | 61.085546 | 74.260832 | Both passed; 1,188 app cases and 22 cleanup cases each; first affected variant compilation is included |
+| Native-compressed Android scoped check | 55.909531 | Pending published-source check | Mac passed; 1,188 app cases and 22 cleanup cases; core test output reused |
 | Adopted Satiksme scoped check | 9.839227 | Not measured | Passed, 02:37:43–02:37:53Z; generated tracked assets unchanged |
 | Adopted automation scoped check | 14.336335 | 9.946155 | Both passed; actual repository provenance fixtures; single warm observations |
 | Adopted infrastructure scoped check | Not measured | 288.717454 | Passed on actual Linux AMD64, 02:47:19–02:52:07Z; not compilation-only time |
@@ -69,6 +70,7 @@ assertions; historical Rust comparisons remain optional.
 | Corrected complete Linux MeshCentral fixture | Not measured | 11.015837 | Passed all 22 cases on clean `4078c7f3`, 07:47:53–07:48:04Z |
 | Signed Android APK before provenance packaging | 13.061820 | 18.048017 | Both passed; earlier Cursor observation 37.656912 retained below; fresh Cursor baseline `e9d2a172`; Java/provenance/cache/host differ |
 | Resource-packaged signed Android APK, two warm builds | 6.084969 / 5.096231 | 7.789351 / 7.275369 | All passed; fresh automatic identities, unchanged compiled-code bytes within each pair, approved signer; host/Java/cache differences remain |
+| Native-compressed signed Android APK, two warm POC builds | 4.883710 / 5.068162 | Pending published-source comparison | Local POC passed; 54.64% smaller, identical decompressed product payload and signer; installed cost remains pending |
 | Current Ticket SDK TypeScript bundle | 0.979238 | 1.978835 | Both passed on `7ee07b5e`, Node26.9.0/npm11.19.1; identical 252,443-byte executable bundle |
 | Separate SDK bundle syntax check | 0.039527 | 0.031785 | Both passed; separate clocks, not part of the producer timing |
 | Current standard SDK-only deployment | Not measured | 256.539850 | Passed once on `7ee07b5e`; includes due daily maintenance; earlier Mac/Cursor release clocks remain historical below |
@@ -323,9 +325,32 @@ Read-only payload classification identifies the next native packaging POC:
 13 uncompressed DEX members occupy 34,520,916 bytes, 89.66% of the local post-check
 APK. Assets are already compressed and ZIP/signing overhead is only 0.48%.
 Installed AGP 8.5.2 exposes `packaging.dex.useLegacyPackaging=true`, selecting
-standard compressed DEX; no custom delta/artifact protocol is needed. It has not
-been enabled. Build/transfer/install/startup tradeoffs and the merged manifest's
-embedded-DEX constraint still need a bounded POC before adoption.
+standard compressed DEX. A one-setting local POC now enables it. Both merged
+debug/release manifests have no embedded-DEX override; minSdk29/target35 and
+native-library packaging remain unchanged. The retained production-signed local
+baseline is 38,502,990 bytes. The initial ordinary signed build passed at
+10:53:15–10:53:24Z in 9.476829s, producing 17,465,934 bytes. Two fresh automatic
+warm builds passed at 10:53:24–10:53:35Z in 4.883710s and 5.068162s; both were
+17,466,111 bytes, 54.6370% smaller than baseline. Each reused 39 of 44 tasks,
+including all Kotlin/Java/DEX compilation; the same five identity/packaging tasks
+executed. Standard DEX compression reduced its stored payload to 13,492,289 bytes.
+
+Every decompressed product entry, including all 13 DEX files, all runtime assets,
+Go helpers and the binary manifest, matches the retained baseline. Only intended
+fresh provenance and signature records differ. Each exact four-field identity
+and the original production signer were independently verified. No dependency,
+version, cache, daemon, command option, split APK or custom transfer protocol was
+added. The final Mac Android profile passed once at 10:55:34–10:56:30Z in
+55.909531s: 594 debug and 594 release app tests freshly executed, zero
+failures/errors/skips, 22 cleanup cases, and 118 core tests reused. Gradle reported
+108 tasks: 9 executed and 99 up-to-date; no downloads or Kotlin/Java/DEX
+compilation. Fresh debug and test APKs contain compressed code; the profile does
+not assemble a release APK, and an older unsigned release artifact is excluded.
+The accepted build-file hash stayed unchanged; generated tracked source and
+process cleanup passed. Published-source Cursor comparison and actual
+installation/startup cost remain pending at this source checkpoint. Native
+compression can move work into installation; local size and build clocks alone
+do not establish the complete deployment improvement.
 
 The existing Ticket SDK producer then passed independently on both machines
 with installed dependencies and no downloads. Mac ran at 09:07:50–09:07:51Z;

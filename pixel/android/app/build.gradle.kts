@@ -89,6 +89,8 @@ android {
     compose = true
     buildConfig = true
   }
+
+  packaging { dex.useLegacyPackaging = true }
 }
 
 // Changing release identity only repackages the APK; it does not change compiled code.
