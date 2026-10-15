@@ -65,6 +65,10 @@ assertions; historical Rust comparisons remain optional.
 | Restored permission-owner runtime check | Not repeated | 189.631827 | Passed once on `d98fdf6a`; 42 fixture files and 27 Linux cleanup comparisons; accepted original driver and added regression fixture |
 | Rejected permission POC focused fixture | 1.074817 | 0.461276 | Both source checks passed; subsequent cloud final input failure remains a failure |
 | Adopted Satiksme scoped check | 9.839227 | Not measured | Passed, 02:37:43–02:37:53Z; generated tracked assets unchanged |
+| Report-delivery acknowledgement provider/outbox checks | 52.835182 | Not measured | Passed 89 disposable TLS/provider/outbox cases on `004f7f6b`; no live send |
+| Report-delivery acknowledgement HTTP journey | 36.169690 | Not measured | Passed; overlapped the provider/outbox run, so not a sequential performance comparison |
+| Satiksme scoped check after acknowledgement correction | 9.342036 | Not measured | Passed; generated tracked assets unchanged |
+| Current complete Ticket profile | 132.018939 | 127.534841 | Both passed with unchanged consumed Ticket inputs; 108 browser cases, 99 admin checks and existing HTTP/database/SDK/signing owners; single warm OS/cache-qualified observations |
 | Adopted automation scoped check | 14.336335 | 9.946155 | Both passed; actual repository provenance fixtures; single warm observations |
 | Adopted infrastructure scoped check | Not measured | 288.717454 | Passed on actual Linux AMD64, 02:47:19–02:52:07Z; not compilation-only time |
 | Current native Pixel cleanup build | Not measured | 0.062450 | Passed on Linux; existing ordinary target |
@@ -613,6 +617,15 @@ no repair or forced batch ran. Correlation with a public projected report and a
 Telegram API acknowledgement remain unproved; opaque identifiers and successful
 empty-queue health checks do not establish that delivery.
 
+The small `004f7f6b` correction records `reportDump.lastDeliveryAt` only after a
+successful Telegram API response, before outbox cleanup. It is internal,
+process-local and reset on restart; rejected sends and empty queues do not
+advance it. Its existing provider/outbox, HTTP and scoped checks passed above.
+The later Cursor release exposes the actual field as null: no natural API
+acceptance was observed after restart. This is neither per-report correlation
+nor proof a person read a message. Natural area-analysis processing does not
+enqueue this Telegram outbox, so its successful batch cannot close that gap.
+
 ### Fresh Codex permission-owner verification
 
 The existing Sol 6.1 Extra High verification task was refreshed at 07:55:14–15Z:
@@ -706,7 +719,8 @@ field; one supported native draft update then returned `status: saved` with
 review completed, and publication started once through the normal owner. The UI
 later could not confirm status; its offered Check status action returned
 the same pending publication: after a page refresh at 60m51s, then through the
-existing status control at 118m49s, 138m06s, 158m10s and 178m06s elapsed. No publication was restarted.
+existing status control at 118m49s, 138m06s, 158m10s, 178m06s, 197m57s
+(12:08Z) and 218m02s (12:28Z) elapsed. No publication was restarted.
 The status assistant's Send control was disabled during publication; an unsent
 read-only request was cleared. No second publish was started. No completed
 publication or new-runtime acceptance is claimed.
@@ -715,7 +729,7 @@ no TCP grant, mount change or replacement workaround was introduced.
 
 ### Kontrole Go and Tuvumā file-package release
 
-The accepted combined Kontrole/Tuvumā release was `20261014T225732Z`, clean source `f02e422f`,
+The Mac's accepted combined Kontrole/Tuvumā release was `20261014T225732Z`, clean source `f02e422f`,
 source fingerprint `20dae5b39a25c97dad26588535202405b8a5c9a99aea01eb940792a95fadfe6b`.
 Kontrole's compiled build time is `2026-10-14T22:57:43Z`. The Mac generated all
 artifacts; the server verified and ran the existing Alpine/Node bases. Tuvumā
@@ -731,15 +745,77 @@ private credentials, session and persistent lock keep their original boundaries.
 | Earlier six native and six Linux program builds, cached | 8.126722 | 3.599834 | Same consumed source and Go 1.27.2; whole ordinary command; single observations |
 | Latest ordinary native/Linux program build | 7.129690 | 2.193108 | Mac builds ARM64 plus Linux; Cursor reuses matching Linux outputs; all six cloud pairs match exactly |
 | First current-toolchain native and Linux build | Not measured | 51.932238 | No downloads reported; cold compiler-cache explanation is inferred |
-| Combined standard deployment | 76.680966 | Not measured | Four selected services; 35,772,021-byte archive; all checks passed |
-| Artifact build | 7.852 | Not measured | Nested phase; two logical app packages |
-| Upload phase | 10.161 | Not measured | Nested phase, includes transfer-owner overhead; not pure wire throughput |
-| Component receipt/load | 6.325 | Not measured | Nested phase; no server compilation |
-| Activation / standard validation | 3.776 / 29.779 | Not measured | Separate nested phases |
+| Combined standard deployment | 76.680966 | 940.136493 | Both passed; four selected services, different source/archive/cache epochs; not a controlled speed pair |
+| Resolution / state snapshot | Not separately recorded | 0.382 / 19.495 | Separate nested phases |
+| Artifact build | 7.852 | 3.865 | Nested phase; two logical app packages, visible Cursor image steps cached |
+| Source packaging | Not separately recorded | 0.588 | Nested phase |
+| Deployment mirror push / host preparation | Not separately recorded | 0.572 / 1.895 | Separate nested phases; distinct from final mirror reconciliation |
+| Configuration-tool installation | Not separately recorded | 166.220 | Composite nested owner: local cached validator calls, transfer, installation and verification; not compilation-only or wire time |
+| Complete compressed archive | 35,772,021 bytes | 40,503,267 bytes | Actual emitted archive lengths; not throughput measurements |
+| Upload phase | 10.161 | 686.425 | Nested pack/transfer/finalization owner, not pure wire throughput |
+| Rendering / Compose check | Not separately recorded | 0.757 / 0.862 | Separate nested phases |
+| Component receipt/load | 6.325 | 8.559 | Nested phase; no server compilation |
+| Activation / standard validation | 3.776 / 29.779 | 4.180 / 36.432 | Separate nested phases |
+| Stabilization | Not separately recorded | 2.097 | Nested phase |
+| Daily maintenance | Not separately recorded | 0.768 | Normal retention was not due within its existing 24-hour cooldown |
 | Old Tuvumā image restoration | 34.856484 | Not measured | Actual `20261014T214357Z`; no rebuild, upload or database change |
 | Old Kontrole image restoration | 25.155926 | Not measured | Actual `20261012T081411Z`, including private analyzer |
 | Same combined file-release restoration | 36.441342 | Not measured | Actual `20261014T225732Z`; standard validation passed |
-| Mirror audit / guarded pull / clean re-audit | 0.738632 / 0.506185 / 0.425467 | Not measured | Audit first returned expected release-record drift; exact three-key diff |
+| Mirror audit / guarded pull / clean re-audit | 0.738632 / 0.506185 / 0.425467 | 6.139258 / 6.492632 / 6.021096 | Separate wrapper clocks; first audit exit 3 for expected release-record drift, pull and clean re-audit exit 0; exact three-key diff |
+| Useful source publication / mirror publication | Not separately recorded | Passed; not separately recorded | Cursor `b8e2e489` / `fbcbe73c` reached shared main |
+| Entire useful edit through normal deployment handover | Not measured | Completed; no enclosing clock | Do not add overlapping commands or phases into a fabricated journey total |
+
+Cursor's completed wrapper ran at 12:12:04–12:27:44Z, exit zero, producing release
+`20261015T121209Z` from clean `b8e2e489c717bd5e13168219169d9af05e72a8c5`,
+fingerprint `789c7b46049be543729882ccb5e83d43499c6a1962cdefdb97f37245d31b72d4`.
+It first clarified the API-acceptance wording and published that useful edit,
+then generated six Go1.27.2 Linux AMD64/CGO-disabled executables and both app
+packages on Cursor. Native validation accepted the compiled release identity.
+Root independently matched the four release identity fields and observed compiled
+build time `2026-10-15T12:12:31Z`. The server verified and ran the received files
+without compilation. The saved, enabled 40,000 spending cap was checked at
+11:54:35Z; only the existing
+command-scoped attestation was supplied, without an account change or manual
+persistent cloud environment setup.
+
+All four selected services were recreated healthy with zero restarts; eleven
+unselected IDs, images, start times and restart counts remained unchanged,
+including Tuvumā's tunnel and exact public origin. Private analyzer authorization
+and health passed. Its persistent lock inode stayed unchanged; its protected,
+root-owned 0600 session remained nonempty. Its changed inode is consistent with
+the SDK's atomic save; no secret byte equality is established.
+Collection, processing and maintenance error streaks were zero; the process's
+post-restart success marker remained unset, separate from the earlier 11:21 batch.
+Root's preserved Brave profile passed Kontrole map/incidents/details with Arrow
+mounted and Tuvumā's existing linked-account page at the same origin, with zero
+new browser errors. Two native server HTTPS reads proved the public live pointer
+advanced from 12:37:38Z to 12:38:48Z. No live report, model request, Telegram send,
+phone action or database publication was submitted.
+
+The same Cursor owner completed mirror audit, guarded pull, exact three-key
+release review and clean re-audit, publishing only the two intended mirror files
+as `fbcbe73c`. Root received and reviewed them before resuming source ownership.
+Private receipts remained 0600, owned processes and temporary Tailscale access
+were cleaned, and the original Docker PID2436/default context survived. The
+166.220-second tool stage and 686.425-second upload owner are measured delays,
+not isolated compilation or network-throughput clocks; the upload target was
+missed and controlled whole-workflow parity remains unproved. An earlier
+foreground launch stopped after 513 ms without output, a captured process ID
+or a final receipt. Its log was overwritten; prior server contact is unproved.
+The later completed process is a
+separate successful run, not proof the earlier launch succeeded or had no effect.
+
+Cursor's subsequent complete `ticket` profile passed on clean `fbcbe73c` at
+12:36:31–12:38:38Z in 127.534841 seconds. All 108 browser cases, 80 HTTP auth,
+63 monitoring, 15 activity/version and 99 admin checks passed, with the existing
+disposable database/sidecar membership journey, 28 process assertions and 18
+synthetic signing/TTL cases. Cached auth/config packages were reused; the web
+package ran for 106.683 seconds. The database bundle was already current and
+browser regeneration changed no tracked assets. Processes ended, the private
+log remained 0600 and the original Docker context/process survived. This closes
+the passing current complete cloud profile gap; the earlier failed 131.056980
+seconds remains recorded below. This single qualified pair does not prove
+whole-provider parity.
 
 All eleven unselected service IDs/images, including Tuvumā's tunnel and public
 address, stayed unchanged through deployment and both legacy restorations.
@@ -2811,9 +2887,9 @@ No private ticket identity, date, code, screenshot, account data, journal conten
 - The cloud packaging failure remains 27.586034 s above. The old Mac installed-app reference failed in 0.7467205 s before its corrected 6.616861625 s proof; failure is not zero-time success.
 - Earlier bounded Android capacity attempts remain failures: 32.814 s setup/permission failure; 219.216260941 s observer/setup failure; 361.2372747170011 s attempt with an actual OOM kill. The last contained setup 248.502 s and check 112.735 s. These are private cloud capacity experiments, not completed server Android development or current speed references.
 - Earlier `77bc94c` deployments passed but remain ineligible due to differing inputs/caches. The earlier `44fd` changed-package comparison passed; its warm comparison failed. Neither closes the full goal or proves the 41 MB transfer target. The older `59c9547a` Cursor upload length remains unavailable. Codex's d117 standalone build passed with its unexplained enclosing-status caveat; fresh 44fd readiness does not close managed TCP delivery.
-- No complete timed develop -> useful publish -> artifact generation -> deployment -> normal handover journey exists. No aggregate is inferred by adding overlapping rows. A truly cold provider workspace/toolchain comparison and an isolated real Git push clock are also absent; the observed snapshot startup and useful publication clocks remain valid at their stated scope.
+- Cursor completed useful edit -> Git publication -> artifact generation -> deployment -> normal handover, but no enclosing journey clock was recorded. No aggregate is inferred by adding overlapping rows. A matched Mac journey, truly cold provider workspace/toolchain comparison and isolated real Git push clock are also absent; the observed snapshot startup and useful publication clocks remain valid at their stated scope.
 
-These are evidence limits, not a new benchmark checklist. The earlier cached Android pair met its stated target; the current warm APK and SDK observations above do not prove speed parity. Comparable cold/toolchain builds, remaining artifact-family/provider delivery, a complete useful journey, Codex normal TCP delivery and 41 MB in under 30 seconds remain open. The earlier Housekeeper warm comparison missed its stated target. The user accepts the routing tradeoff; no theoretical parity or overall completion is claimed.
+These are evidence limits, not a new benchmark checklist. The earlier cached Android pair met its stated target; the current warm APK and SDK observations above do not prove speed parity. Comparable cold/toolchain builds, remaining artifact-family/provider delivery, matched complete-journey timing, Codex normal TCP delivery and 41 MB in under 30 seconds remain open. The earlier Housekeeper warm comparison missed its stated target. The user accepts the routing tradeoff; no theoretical parity or overall completion is claimed.
 
 ## Procedure, records and history
 
@@ -2882,8 +2958,8 @@ account-recovery journeys, 18 image/thumbnail comparisons and 54 provisioning
 checks. The app (215,568 bytes), database (1,714,756 bytes), browser JavaScript,
 CSS and HTML were independently byte-identical on Mac and Cursor. No repeated
 timing samples or whole cloud deployment parity are inferred from these clocks.
-Current Codex measurements and remaining provider acceptance of these file
-packages remain pending; the Mac file-package route is already accepted above.
+Current Codex measurements and its file-package acceptance remain pending;
+Mac and Cursor file-package delivery are accepted above.
 
 Use [Cloud development](CLOUD_DEVELOPMENT.md) for the build/deploy procedure and
 [deployment timing](DEPLOYMENT_TIMING_LOG.md) for its canonical private records.
