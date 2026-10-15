@@ -83,7 +83,8 @@ assertions; historical Rust comparisons remain optional.
 | Current Ticket SDK TypeScript bundle | 0.979238 | 1.978835 | Both passed on `7ee07b5e`, Node26.9.0/npm11.19.1; identical 252,443-byte executable bundle |
 | Separate SDK bundle syntax check | 0.039527 | 0.031785 | Both passed; separate clocks, not part of the producer timing |
 | Earlier standard SDK-only deployment, verified package reuse | 40.474976 | 63.690506 | Both passed; original 26-phase observations retained below |
-| Current standard SDK-only deployment, one permission owner and native validation | 26.260175 | 47.532779 | Both passed with the same public fingerprint and ordinary reuse/cache hits; 35.12%/25.37% shorter than the preceding pair; Cursor remains 81.01% slower, outside ±10%; all 25 phases below |
+| Latest matched standard SDK-only deployment, one permission owner and native validation | 26.260175 | 47.532779 | Both passed with the same public fingerprint and ordinary reuse/cache hits; 35.12%/25.37% shorter than the preceding pair; Cursor remains 81.01% slower, outside ±10%; all 25 phases below |
+| Later Mac SDK-only warm deployment, deferred operator builds | 25.766251 | Not rerun | Passed; different public source, not a new matched cloud comparison; seed and included phases below |
 | Earlier standard SDK-only deployment, batched admission and warm reuse | 59.160412 | 95.488792 | Both passed; Cursor was 61.41% slower; separate Mac host-tool preparation took 9.611910 s |
 | Earlier standard SDK-only deployment, matched warm reuse before admission batching | 61.677156 | 83.905651 | Both passed; Cursor was 36.04% slower; initial Mac seed 70.425886 s and earlier Cursor 256.539850 s remain distinct below |
 | Scoped signed APK deployment | 31.791051 | 220.355898 | Both passed; Mac diagnostic APK versus later Cursor resource APK, different routes/artifacts; included install phases 6.827 / 134.021 s |
@@ -581,6 +582,51 @@ Native Codex's current managed runtime/VPN metadata was rechecked at
 its earlier environment-publication failure is separate. Source builds and
 ordinary Git publication are accepted, but no native server-deployment clock
 exists.
+
+### Latest Mac SDK deployment: deferred operator builds
+
+`ff4cb911` ties the installed eight-tool identity to the Makefile and production
+Go inputs rather than the deployment driver, and builds missing tools only after
+the existing verified cache miss. Advance validator/cleanup, MeshCentral and Tiny
+consumers and their refusal checks remain. Final isolated Linux, infra and logging
+checks passed in 194.808460/324.866132/22.071579 seconds; the Linux fixture overlapped
+infra, so these are acceptance clocks. All 297 public files stayed unchanged.
+Earlier isolated attempts failed on copied Git ownership (187.337682 seconds,
+exit 128) and an omitted public fixture launcher (187.806947 seconds, exit 1).
+Correcting staging required no production workaround.
+
+| Mac SDK deployment | New-source seed | Retained-artifact warm |
+| --- | ---: | ---: |
+| Whole wrapper, seconds | **32.735425** | **25.766251** |
+| Included build_images | 3.424 | 1.481 |
+| Included install_config_tools | 5.488 | 0.425 |
+| Included upload_release | 3.556 | 3.615 |
+| Included load_components | 5.799 | 5.981 |
+| Included validate_release | 4.640 | 4.566 |
+| Actual complete archive, bytes | 453,005 | 402,288 |
+| Exit / successful native phases | 0 / 25 | 0 / 25 |
+
+On October 15, 2026 UTC, seed ran 23:26:49.213680–23:27:21.949194Z from `ff4cb911`, release
+`20261015T232649Z`; warm ran 23:29:29.396721–23:29:55.163067Z from `45b7d611`,
+release `20261015T232929Z`. Both share public fingerprint
+`619569a0bc57a66d43edb309d4b0e2cb82b2791e851bb146da38f9e6789991c3`.
+Seed generated a fresh SDK manifest; warm retained its original release/source,
+exact manifest and bundle bytes, inodes, modes and owners. The installed operator
+receipt's bytes, mtime and ctime also stayed unchanged. Only SDK container
+identity/configuration changed; all fifteen peers stayed identical, all sixteen
+containers remained running with zero restarts/OOM flags, and eleven were healthy.
+The first actual SDK startup probe passed 2.008790 seconds after startup.
+Public Ticket state and release headers stayed unchanged; signed-in Brave showed
+a connected live ticket and eight enabled controls without alerts or captured
+warnings/errors. No phone action was submitted.
+
+Both mirror handovers closed through audit, guarded pull, exact review and clean
+re-audit; warm changed only release ID/source commit and its manifest entry.
+Source handovers reached shared main as `45b7d611` and `7247ac38`.
+The warm clock is 1.88% shorter than the earlier Mac 26.260175-second observation,
+but the public source differs. Seed/warm have different cache work, and there is
+no new Cursor clock: the 26.260175/47.532779-second pair above remains the latest
+matched Mac/Cursor deployment. No whole-workflow speed improvement is inferred.
 
 ### Earlier SDK deployment with verified package reuse
 
@@ -4229,6 +4275,40 @@ its draft stayed in the composer while the page reported elevated Grok errors.
 No new check clock is available; the earlier successful 42.497309-second result
 is retained. The completed
 47.532779-second SDK deployment above remains accepted.
+
+### Disposable database keys and the remaining native logging failure
+
+`591a4ad6` gives the remaining sixteen disposable starts in twelve files explicit
+temporary signing-key paths, completing all eighteen owned starts. Restarts reuse
+the same owned pair; HOME/account configuration is not rebound. The existing
+report journey now resolves the installed public SpacetimeDB CLI directly, uses
+its private CLI configuration and omits an unused output-pointer write. Mac logging, Train,
+Satiksme and Ticket profiles passed in 22.776093/64.814596/8.192898/127.881036 seconds.
+Final report and Satiksme runtime fixtures passed separately in 8.469950 seconds
+(97 checks) and 11.408157 seconds (41 HTTP/eight projection checks). The existing
+idle/restart POC passed 27 checks in 13.694567 seconds. All 297 public files retained
+bytes, modes and owners. These are source/disposable checks, with no live action.
+
+| Native Codex logging attempt | October 15, 2026 UTC boundary | Seconds | Result |
+| --- | --- | ---: | --- |
+| Clean `591a4ad6` | 23:09:04.331085–23:09:21.516613Z | **17.185547** | Exit 2 after 63 database/schema/build/compatibility/clock checks; timestamp assertion failed; report fixture not run |
+| Clean `ff4cb911` after marker repair | 23:26:56.435101–23:27:13.148343Z | **16.713273** | Exit 2 after the same 63 checks; absent-marker assertion failed because the marker existed; report fixture not run |
+
+`8e4a3483` replaced the timestamp assertion with stale-marker removal and an
+absence check. A same-binary, equal-timestamp POC failed before that repair in
+2.835771 seconds and passed afterward in 2.741894 seconds. A later targeted POC
+also proved that the fixture's version probe incorrectly wrote its publisher
+marker; distinguishing the exact version probe preserves the real publisher-call
+guard. Original native arguments were not retained, so neither POC establishes
+the exact native cause. Native logging/reporting remains unaccepted pending a
+repaired native run. The two attempts preserved 85/90 selected public files and
+selected HOME metadata; the later task retained 39,669,760 available bytes with
+zero OOM events. Neither attempt ran setup or the report fixture.
+
+One fresh Cursor send was attempted after the provider banner changed to fixing
+monitoring, but its draft remained in the composer, with no confirmed dispatch,
+running state or result. Older 22:54 logs are not attributed to that later send.
+No new Cursor clock or native server TCP admission follows from this pass.
 
 Use [Cloud development](CLOUD_DEVELOPMENT.md) for the build/deploy procedure and
 [deployment timing](DEPLOYMENT_TIMING_LOG.md) for its canonical private records.

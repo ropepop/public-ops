@@ -44,10 +44,10 @@ retired phone workloads or change working account/access identities.
 | Area | Accepted implementation | Remaining boundary |
 | --- | --- | --- |
 | Server applications | Ticket, Train, Kontrole and Housekeeper use Go; the private Kontrole analyzer, session and persistent lock remain separate. Current Kontrole publication/product journeys use Go and TypeScript and retain all 83 original assertions. The repaired public location response passed deployed and signed-in browser checks. | Complete remaining provider delivery and timing evidence. |
-| Operations | Go operations programs handle validation, mirror, rollback, release/configuration, monitoring, reporting and Tiny VPN management, with remaining Bash deployment and acceptance policy. Ticket's full workload validation now uses one Go call instead of sixteen SSH calls; native Mac/Cursor checks passed in 5.153/5.319 seconds. Train's four public readiness probes now run in the existing Go owner, retaining 90-second/5-second polling and one authentication suite; native checks passed in 20.520/22.448 seconds. | Remaining Bash units include component runtime admission (~184 lines) and private configuration boundaries (~122 lines). Complete provider evidence and retain incomplete-process-scan refusal. |
-| SDK services and databases | Ticket's private SDK sidecar and Tuvumā application use TypeScript. Operational logging, Tuvumā and Ticket databases passed retained-data TypeScript cutovers and rollback. Train's canonical database remains TypeScript; its obsolete Rust investigation is removed, retaining all-current-table storage/privacy checks in the existing journey. | Historical Rust artifacts remain available for verified recovery; finish remaining provider acceptance. |
+| Operations | Go operations programs handle validation, mirror, rollback, release/configuration, monitoring, reporting and Tiny VPN management, with remaining Bash deployment and acceptance policy. Ticket's full workload validation now uses one Go call instead of sixteen SSH calls; native Mac/Cursor checks passed in 5.153/5.319 seconds. Train's four public readiness probes now run in the existing Go owner, retaining 90-second/5-second polling and one authentication suite; native checks passed in 20.520/22.448 seconds. Installed operator tools now build only after the existing verified cache miss; their identity follows the Makefile and Go inputs. | Remaining Bash units include component runtime admission (~184 lines) and private configuration boundaries (~122 lines). Complete provider evidence and retain incomplete-process-scan refusal. |
+| SDK services and databases | Ticket's private SDK sidecar and Tuvumā application use TypeScript. Operational logging, Tuvumā and Ticket databases passed retained-data TypeScript cutovers and rollback. Train's canonical database remains TypeScript; its obsolete Rust investigation is removed, retaining all-current-table storage/privacy checks in the existing journey. All 18 owned disposable database starts now use temporary signing-key paths. | Native Codex logging still fails a reporter-fixture invocation assertion after its 63 database checks; report checks have not run there. Historical Rust artifacts remain available for verified recovery; finish remaining provider acceptance. |
 | Android | One Kotlin/Java runtime core and packaged Go root tools are installed with the existing signer. The 37 obsolete Rust/Cargo files and unused builder are removed; all 39 current check files remain. Android and all 42 runtime fixtures passed after removal. Public JDK 17/SDK/managed Java trust use the existing writable fallback; standalone setup omits unused access prerequisites. SDK and Gradle share one preferences owner. Native Codex setup/signed `fast` APK passed in 67.522207/124.014256 seconds. The same `9d2a0def` signed `standard` producer passed on Mac/Cursor/Codex in 30.948867/44.402749/64.738082 seconds. | Cursor/Codex remained 43.47%/109.18% slower than Mac with different executed/reused work; equal-work and hardware speed parity are unproved. A separate home-directory timestamp preservation check failed with no established cause. Retain physical calibration/effect owners and complete remaining provider delivery evidence. |
-| Artifact flow | Selected components build on the active machine and use the existing receiver/pinned runtimes. Ticket's sidecar and Tuvumā use small file packages; selected SDK and Housekeeper packages reuse verified retained bytes only for the exact public source, preserving original manifests. Matching Linux builds reuse native outputs. Standard/full deployment now prepares permissions once after host layout. | Latest 25-phase SDK warm deployments passed on Mac/Cursor at 26.260175/47.532779 seconds, 35.12%/25.37% shorter than the previous pair. Cursor remains 81.01% slower, outside ±10%. Complete Codex database publication, server delivery and remaining matched workflow evidence. |
+| Artifact flow | Selected components build on the active machine and use the existing receiver/pinned runtimes. Ticket's sidecar and Tuvumā use small file packages; selected SDK and Housekeeper packages reuse verified retained bytes only for the exact public source, preserving original manifests. Matching Linux builds reuse native outputs. Standard/full deployment now prepares permissions once after host layout. | Latest matched 25-phase SDK warm deployments passed on Mac/Cursor at 26.260175/47.532779 seconds; Cursor remains 81.01% slower. The later Mac-only warm run passed in 25.766251 seconds, with no new Cursor clock. Complete Codex database publication, server delivery and remaining matched workflow evidence. |
 
 Four-digit and fresh eight-digit Ticket entry/result/acknowledgement/cleanup
 journeys passed on installed Go/JVM releases. An earlier eight-digit request
@@ -89,21 +89,24 @@ Cursor check has no confirmed result while its page reported elevated Grok error
 its earlier 42.497309-second pass remains separately qualified. Server delivery
 and other database profiles are not proved by this source-check result.
 
+The remaining 16 disposable starts in 12 files now retain one owned temporary
+key pair through restarts. Mac logging, Train, Satiksme and Ticket profiles passed;
+the final report and Satiksme runtime owners passed separately. Native Codex's
+logging attempts still fail the reporter fixture after 63 database checks.
+The timestamp-based assertion was replaced, but the later invocation-marker
+assertion also failed; its cause is unresolved and reporting remains unaccepted.
+
 Next bounded changes, in order:
 
-1. Finish temporary signing-key ownership at the remaining 16 disposable database
-   launch sites in 12 files. Keep the same owned pair through fixture restarts;
-   preserve existing account/configuration separation without rebinding HOME.
-2. Keep operator-tool identity tied to its Makefile and production Go inputs,
-   and build the eight installed tools only after the existing cache miss.
-   Preserve advance validator/cleanup, MeshCentral and Tiny consumers.
-3. Move Android's four changing release values to the existing APK asset owner,
+1. Move Android's four changing release values to the existing APK asset owner,
    so fresh packaging does not rerun unchanged unit tests. Verify packaged values,
    signer and normal invalidation; do not exclude real test inputs.
-4. Give the existing SDK manifest an optional component-input digest while
+2. Give the existing SDK manifest an optional component-input digest while
    retaining its original source/release. Legacy manifests rebuild once;
    unrelated repository changes may reuse only proved-equal consumed inputs.
    Do not weaken the current source comparison without updating clone/admission.
+3. Move the remaining component-admission and private-configuration Bash policy
+   into the existing Go owners, preserving errors, ordering and rollback.
 
 ## Artifact and acceptance contract
 
