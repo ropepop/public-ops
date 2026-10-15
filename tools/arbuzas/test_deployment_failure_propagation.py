@@ -462,11 +462,13 @@ printf 'status=%s\n' "$status"
     tiny_source = root / "release/tools/example.invalid/go/cmd/tiny-vless-manager"
     tiny_source.mkdir(parents=True)
     (tiny_source / "main.go").write_text("staged Tiny Go source\n")
-    result = run(["config_tools_names", "prepare_local_release_artifacts"], common + f"NATIVE_INPUTS={shlex.quote(str(native_inputs))}\n" + """
-VALIDATION_PROFILE=standard TARGETED_MODE=1 VALIDATE_TINY_VLESS=0
-targeted_service_selected() { return 1; }
+    preparation = common + f"NATIVE_INPUTS={shlex.quote(str(native_inputs))}\n" + """
+VALIDATE_TINY_VLESS=0
+FAST_RELEASE_OVERLAY_PATHS=()
+targeted_service_selected() { [[ "$1" == meshcentral && "$MESH_SELECTED" == 1 ]]; }
 build_local_release_images() { :; }
 build_local_component_artifacts() { :; }
+build_deployment_validator() { printf 'host-validator\n'; }
 build_local_native_tools() {
   local source="$1" destination="$2" program; shift 2
   mkdir -p "$destination"
@@ -476,10 +478,35 @@ build_local_native_tools() {
   done
   if [[ " $* " == *' tiny-vless-manager '* ]]; then cp "$NATIVE_INPUTS/"*.sha256 "$destination/"; fi
 }
-run_timed_phase build_images prepare_local_release_artifacts
-""", root)
-    check(result.returncode == 0, "release artifact preparation failed")
+"""
     seed = root / "release/generated/native"
+    for profile, targeted, mesh, expected in (
+        ("full", 0, 0, {"arbuzas-deployment-validate", "arbuzas-docker-gc", "arbuzas-meshcentral-renew-cert"}),
+        ("fast", 1, 0, set()),
+        ("fast", 1, 1, {"arbuzas-deployment-validate", "arbuzas-meshcentral-renew-cert"}),
+        ("standard", 1, 0, {"arbuzas-deployment-validate", "arbuzas-docker-gc"}),
+    ):
+        shutil.rmtree(seed, ignore_errors=True)
+        body = preparation + f"VALIDATION_PROFILE={profile} TARGETED_MODE={targeted} MESH_SELECTED={mesh}\n"
+        result = run(["append_unique", "config_tools_names", "prepare_local_release_artifacts"],
+                     body + "run_timed_phase build_images prepare_local_release_artifacts\n", root)
+        check(result.returncode == 0, f"{profile} release artifact preparation failed: {result.stderr}")
+        check(seed.is_dir() and {path.name for path in seed.iterdir()} == expected | set(tiny_payloads),
+              f"{profile} advance preparation rebuilt deferred configuration tools or lost independent consumers")
+        if profile == "fast" and not mesh:
+            check("host-validator" in result.stdout, "fast preparation omitted its host artifact validator")
+    for profile in ("standard", "fast"):
+        body = preparation + f"VALIDATION_PROFILE={profile} TARGETED_MODE=1 MESH_SELECTED=0\n" + """
+build_deployment_validator() { return 73; }
+build_local_native_tools() { return 73; }
+build_local_release_images() { printf 'later-build\n'; }
+status=0
+run_timed_phase build_images prepare_local_release_artifacts || status=$?
+printf 'status=%s\n' "$status"
+"""
+        result = run(["config_tools_names", "prepare_local_release_artifacts"], body, root)
+        check(result.returncode == 0 and "status=73" in result.stdout and "later-build" not in result.stdout,
+              f"{profile} native preparation failure continued to later artifacts: {result.stderr}")
     tiny_ready = all((seed / name).is_file() for name in tiny_payloads)
     check(tiny_ready, "bundled Tiny source lost its required artifacts when VPN validation was unselected")
     if tiny_ready:
@@ -534,7 +561,7 @@ run_timed_phase package_release copy_tree_into_release workloads/satiksme-bot
         check(result.returncode == 0 and not (root / "release" / stale_asset).exists(),
               "initial staging retained Train's retired ignored live asset")
         (root / "release/release.env").chmod(0o600)
-        operator = "arbuzas-qbittorrent-config"
+        operator = "arbuzas-deployment-validate"
         local_operator_inode = (seed / operator).stat().st_ino
         releases = root / "remote-releases"
         transport = f"REMOTE_RELEASES_ROOT={shlex.quote(str(releases))}\nARCHIVE={shlex.quote(str(root / 'uploaded.tar.gz'))}\n" + """

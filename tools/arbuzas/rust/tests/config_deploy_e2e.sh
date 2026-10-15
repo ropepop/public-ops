@@ -81,6 +81,7 @@ make() {
   local source="" previous="" arg
   for arg in "$@"; do [[ "$previous" != -C ]] || source="$arg"; previous="$arg"; done
   [[ -f "$source/go.mod" && -f "$source/Makefile" && -f "$source/cmd/arbuzas-deployment-validate/main.go" ]]
+  printf 'native-build %s\n' "$program" >> "$COMMANDS"
   if [[ "$program" == arbuzas-qbittorrent-config ]]; then
     printf '%s\n' active-build >> "$COMMANDS"
     printf '%s\n' "${source%/go}" >> "$STAGES"
@@ -394,19 +395,54 @@ PY
 [[ "$(sed -n '1p' "$fixture/libexec/arbuzas-config-tools.receipt")" == "toolchain go1.26.7" ]]
 # A missing recipe owner must stop before rebuilding or publishing.
 cp "$fixture/libexec/arbuzas-config-tools.receipt" "$fixture/recipe-receipt"
-mv "$fixture/source/deploy.sh" "$fixture/recipe-owner"
+mv "$fixture/source/go/Makefile" "$fixture/recipe-owner"
 commands_before="$(wc -l < "$COMMANDS")"
 inode_before="$(stat -c '%i' "$QBITTORRENT_REMOTE_CONFIG_TOOL")"
 if install_remote_config_tools >/dev/null 2>&1; then echo 'missing recipe owner accepted' >&2; exit 1; fi
 [[ "$(wc -l < "$COMMANDS")" -eq "$commands_before" && "$(stat -c '%i' "$QBITTORRENT_REMOTE_CONFIG_TOOL")" == "$inode_before" ]]
 cmp "$fixture/recipe-receipt" "$fixture/libexec/arbuzas-config-tools.receipt"
-mv "$fixture/recipe-owner" "$fixture/source/deploy.sh"
+mv "$fixture/recipe-owner" "$fixture/source/go/Makefile"
+printf '\n# unrelated deployment policy\n' >> "$fixture/source/deploy.sh"
+commands_before="$(wc -l < "$COMMANDS")"
+install_remote_config_tools
+[[ "$(wc -l < "$COMMANDS")" -eq "$commands_before" && "$(stat -c '%i' "$QBITTORRENT_REMOTE_CONFIG_TOOL")" == "$inode_before" ]]
+cmp "$fixture/recipe-receipt" "$fixture/libexec/arbuzas-config-tools.receipt"
+# A miss completes the existing advance output without rebuilding its validator.
+mkdir "$fixture/partial-native"
+cp "$VALIDATOR" "$fixture/partial-native/arbuzas-deployment-validate"
+validator_inode="$(stat -c '%i' "$fixture/partial-native/arbuzas-deployment-validate")"
 printf '\n' >> "$fixture/source/go/cmd/arbuzas-qbittorrent-config/large_transport_fixture.go"
 commands_before="$(wc -l < "$COMMANDS")"
 inode_before="$(stat -c '%i' "$QBITTORRENT_REMOTE_CONFIG_TOOL")"
-install_remote_config_tools
-[[ "$(tail -n +"$((commands_before + 1))" "$COMMANDS")" == *'active-build'* ]]
+LOCAL_NATIVE_ARTIFACT_DIR="$fixture/partial-native" install_remote_config_tools
+new_builds="$(tail -n +"$((commands_before + 1))" "$COMMANDS" | sed -n 's/^native-build //p')"
+[[ "$(printf '%s\n' "$new_builds" | wc -l)" -eq 7 && "$new_builds" != *arbuzas-deployment-validate* ]]
+[[ "$(stat -c '%i' "$fixture/partial-native/arbuzas-deployment-validate")" == "$validator_inode" ]]
 [[ "$(stat -c '%i' "$QBITTORRENT_REMOTE_CONFIG_TOOL")" != "$inode_before" ]]
+commands_before="$(wc -l < "$COMMANDS")"
+LOCAL_NATIVE_ARTIFACT_DIR="$fixture/partial-native" install_remote_config_tools
+[[ "$(wc -l < "$COMMANDS")" -eq "$commands_before" ]]
+cp "$fixture/libexec/arbuzas-config-tools.receipt" "$fixture/partial-receipt"
+cp "$fixture/partial-native/arbuzas-public-validate" "$fixture/partial-public"
+printf '\n' >> "$fixture/source/go/cmd/arbuzas-qbittorrent-config/large_transport_fixture.go"
+for fault in malformed symlink dangling; do
+  rm "$fixture/partial-native/arbuzas-public-validate"
+  case "$fault" in
+    malformed) printf 'not ELF\n' > "$fixture/partial-native/arbuzas-public-validate" ;;
+    symlink) ln -s "$fixture/partial-public" "$fixture/partial-native/arbuzas-public-validate" ;;
+    dangling) ln -s "$fixture/absent-public" "$fixture/partial-native/arbuzas-public-validate" ;;
+  esac
+  if LOCAL_NATIVE_ARTIFACT_DIR="$fixture/partial-native" install_remote_config_tools >/dev/null 2>&1; then
+    echo "invalid prepared output accepted: $fault" >&2; exit 1
+  fi
+  [[ "$(wc -l < "$COMMANDS")" -eq "$commands_before" ]]
+  cmp "$fixture/partial-receipt" "$fixture/libexec/arbuzas-config-tools.receipt"
+  if [[ "$fault" == malformed ]]; then [[ "$(cat "$fixture/partial-native/arbuzas-public-validate")" == 'not ELF' ]]
+  else [[ -L "$fixture/partial-native/arbuzas-public-validate" ]]; fi
+  rm "$fixture/partial-native/arbuzas-public-validate"
+  cp "$fixture/partial-public" "$fixture/partial-native/arbuzas-public-validate"
+done
+rm -rf "$fixture/partial-native"
 chmod 0644 "$QBITTORRENT_REMOTE_CONFIG_TOOL"
 commands_before="$(wc -l < "$COMMANDS")"
 install_remote_config_tools
@@ -427,7 +463,7 @@ commands_before="$(wc -l < "$COMMANDS")"
 install_remote_config_tools
 [[ "$(tail -n +"$((commands_before + 1))" "$COMMANDS")" == *'active-build'* ]]
 # Both Go policy bytes and the pinned recipe own the unchanged eight-tool identity.
-for source in "$fixture/source/deploy.sh" "$fixture/source/go/cmd/arbuzas-deployment-validate/main.go" "$fixture/source/go/Makefile" "$fixture/source/go/go.sum" "$fixture/source/go/internal/configutil/atomic.go"; do
+for source in "$fixture/source/go/cmd/arbuzas-deployment-validate/main.go" "$fixture/source/go/Makefile" "$fixture/source/go/go.sum" "$fixture/source/go/internal/configutil/atomic.go"; do
   printf '\n' >> "$source"
   commands_before="$(wc -l < "$COMMANDS")"
   install_remote_config_tools

@@ -1328,7 +1328,6 @@ config_tools_names() {
 
 config_tools_recipe() {
   cat "${SCRIPT_DIR}/go/Makefile" || return $?
-  cat "${SCRIPT_DIR}/deploy.sh" || return $?
   config_tools_names
 }
 
@@ -1464,9 +1463,14 @@ PY
 config_tools_stage_eight() {
   (
     local archive="$1" temporary="" temporary_q="" local_root="${LOCAL_NATIVE_ARTIFACT_DIR:-}"
-    local -a programs=()
+    local -a programs=() missing=()
     while IFS= read -r program; do programs+=("${program}"); done < <(config_tools_names)
-    if [[ -z "${local_root}" ]]; then
+    for program in "${programs[@]}"; do
+      if [[ -z "${local_root}" || ( ! -e "${local_root}/${program}" && ! -L "${local_root}/${program}" ) ]]; then
+        missing+=("${program}")
+      fi
+    done
+    if (( ${#missing[@]} > 0 )); then
       temporary="$(mktemp -d "${TMPDIR:-/tmp}/arbuzas-native-output.XXXXXX")" || exit $?
       printf -v temporary_q '%q' "${temporary}"
       trap "rm -rf -- ${temporary_q}" EXIT
@@ -1474,8 +1478,8 @@ config_tools_stage_eight() {
       trap 'exit 143' TERM
       mkdir "${temporary}/source" || exit $?
       tar -xf "${archive}" -C "${temporary}/source" || exit $?
-      local_root="${temporary}/native"
-      build_local_native_tools "${temporary}/source" "${local_root}" "${programs[@]}" || exit $?
+      [[ -n "${local_root}" ]] || local_root="${temporary}/native"
+      build_local_native_tools "${temporary}/source" "${local_root}" "${missing[@]}" || exit $?
     fi
     stage_native_tools_to_remote "${local_root}" "${programs[@]}"
   )
@@ -5083,10 +5087,14 @@ build_local_component_artifacts() {
 prepare_local_release_artifacts() {
   LOCAL_NATIVE_ARTIFACT_DIR="${ARBUZAS_RELEASE_DIR}/generated/native"
   local -a programs=()
-  while IFS= read -r program; do programs+=("${program}"); done < <(config_tools_names)
   [[ "${VALIDATION_PROFILE}" == fast ]] || programs+=(arbuzas-docker-gc)
   if (( TARGETED_MODE == 0 )) || targeted_service_selected meshcentral; then programs+=(arbuzas-meshcentral-renew-cert); fi
-  build_local_native_tools "${ARBUZAS_RELEASE_DIR}/tools/example.invalid/go" "${LOCAL_NATIVE_ARTIFACT_DIR}" "${programs[@]}" || return $?
+  if (( ${#programs[@]} > 0 )); then
+    build_local_native_tools "${ARBUZAS_RELEASE_DIR}/tools/example.invalid/go" "${LOCAL_NATIVE_ARTIFACT_DIR}" arbuzas-deployment-validate "${programs[@]}" || return $?
+  else
+    build_deployment_validator || return $?
+    mkdir -p "${LOCAL_NATIVE_ARTIFACT_DIR}" || return $?
+  fi
   if [[ -f "${ARBUZAS_RELEASE_DIR}/tools/example.invalid/go/cmd/tiny-vless-manager/main.go" ]]; then
     build_local_native_tools "${ARBUZAS_RELEASE_DIR}/tools/example.invalid/go" "${LOCAL_NATIVE_ARTIFACT_DIR}" tiny-vless-manager tiny-vless-host-policy || return $?
   fi
